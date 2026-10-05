@@ -46,6 +46,13 @@
  *      Ohne neue Stufe: members in chatInfo der Netz-Chats mit key und avatarId (Bilder der Teilnehmer einer WhatsApp-Gruppe),
  *      eingegangene Nachrichten in Gruppen und Netz-Gruppen mit senderAvatarId (Bild am Absender). Ältere Handys schicken
  *      beides nicht – dann wie bisher Initialen bzw. das Bild aus dem Einzelchat mit dem Absender
+ *  16  Medien eines Chats, Anrufliste und eigenes Profil wie in der App: „gallery“ {chat, tab: media|docs|links,
+ *      beforeTime, beforeId, limit} → {chat, items, more, counts} („Medien, Links und Doks“, seitenweise neueste zuerst,
+ *      Einträge wie Nachrichten im Chat, counts {media, docs, links, total} nur auf der ersten Seite); „calls“ {limit} →
+ *      {calls: [{id, chat, peerKey, title, avatarId, group, network, netLabel, outgoing, status, missed, video, time, sec}]}
+ *      und Ereignis „calls“ bei jeder Änderung (status: answered, missed, unanswered, declined, failed); „profileSet“
+ *      {name, about, avatarUpload, avatarSize, avatarRemove} – Name, Info und Profilbild (Bild vorher per „upload“),
+ *      danach Ereignis „profile“. Ältere Handys: keine Medienübersicht, keine Anrufliste, Profil nur am Handy
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -55,7 +62,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 15;
+  const API_LEVEL = 16;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -72,6 +79,7 @@
   const LEVEL_13 = 'netWatch';
   const LEVEL_14 = 'chatUnread netArchive';
   const LEVEL_15 = 'forwardTargets';
+  const LEVEL_16 = 'gallery calls profileSet';
 
   /** Anfrage → nötige Stufe; was hier fehlt, gibt es seit Stufe 1. */
   const REQUEST_LEVEL = Object.freeze(
@@ -84,6 +92,7 @@
       ...LEVEL_13.split(' ').map((t) => [t, 13]),
       ...LEVEL_14.split(' ').map((t) => [t, 14]),
       ...LEVEL_15.split(' ').map((t) => [t, 15]),
+      ...LEVEL_16.split(' ').map((t) => [t, 16]),
     ]),
   );
 
@@ -111,6 +120,9 @@
     markUnread: 14,
     netArchive: 14,
     forwardContacts: 15,
+    gallery: 16,
+    callLog: 16,
+    profileEdit: 16,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

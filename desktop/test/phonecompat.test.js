@@ -62,7 +62,20 @@ test('Nötige Stufe je Anfrage und Funktion', () => {
   assert.ok(C.supports(15, 'forwardContacts'));
   assert.equal(C.requiredLevel('forwardTargets'), 15);
   assert.equal(C.requiredLevel('forward'), 2, '„forward“ selbst bleibt Stufe 2 (mit chats wie bisher)');
-  assert.equal(C.API_LEVEL, 15, 'Stufe 15: Weiterleiten an Kontakte ohne Chat');
+  // Stufe 16: „Medien, Links und Doks“ eines Chats, Anrufliste, eigenes Profil bearbeiten.
+  for (const t of ['gallery', 'calls', 'profileSet']) assert.equal(C.requiredLevel(t), 16, t);
+  for (const f of ['gallery', 'callLog', 'profileEdit']) {
+    assert.ok(!C.supports(15, f), `${f} erst ab Stufe 16`);
+    assert.ok(C.supports(16, f), f);
+    assert.ok(C.supports(null, f), `${f}: unbekannte Stufe erst einmal erlaubt`);
+  }
+  assert.ok(C.supports(3, 'calls'), 'Anrufe über den Computer bleiben Stufe 3 – die Anrufliste ist „callLog“');
+  assert.equal(C.requiredLevel('callStart'), 3);
+  // Bilder und Dateien der Übersicht kommen über die Anfragen aus dem Chat.
+  for (const t of ['fileInfo', 'fileChunk', 'download']) assert.equal(C.requiredLevel(t), 2, t);
+  assert.equal(C.requiredLevel('media'), 1);
+  assert.equal(C.requiredLevel('upload'), 2, 'Profilbild vorher per „upload“');
+  assert.equal(C.API_LEVEL, 16, 'Stufe 16: Medien eines Chats, Anrufliste, eigenes Profil');
 });
 
 test('Veraltet ist, was eine Funktion dieses Computers nicht kann', () => {

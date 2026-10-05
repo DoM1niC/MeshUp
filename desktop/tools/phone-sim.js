@@ -11,11 +11,14 @@
  * nach drei Sekunden „Lucas“ an (--video: als Videoanruf, --group: die Gruppe „Schweden 2026“).
  * Ton und Bild kommen als Echo zurück – im Gruppen-Videoanruf das eigene Bild von jedem, der drin ist.
  * Mit --sos meldet „Lucas“ nach zwei Sekunden einen Notruf (Ereignis „sos“), der nach einer Minute endet.
+ * Mit --api 16 meldet es Stufe 16: „Medien, Links und Doks“ je Chat (gallery), Anrufliste (calls, auch als Ereignis) und
+ * eigenes Profil bearbeiten (profileSet, Profilbild per upload) – ohne --api wie bisher Stufe 7.
  *
  * Mit --videos hat der Chat „Mama“ Videos (mit ffmpeg erzeugt, H.264 + AAC, in desktop/build-test/
  * phone-sim): ein kurzes, ein hohes, ein GIF-artiges ohne Ton, ein langes, das langsam kommt, und
  * eins, das erst aufs Handy geladen werden muss. Dateien gehen in Stücken wie in DesktopApi.kt.
  */
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const net = require('node:net');
 const path = require('node:path');
@@ -214,6 +217,8 @@ class DemoCalls {
     this.call = null;
     this.connectedAt = null;
     this.timers = [];
+    /** Anruf zu Ende (call, connectedAt, reason) – für die Anrufliste (Stufe 16, demoHandler). */
+    this.onEnded = null;
   }
 
   attach(phone) {
@@ -248,6 +253,7 @@ class DemoCalls {
   end(reason) {
     this.timers.forEach(clearTimeout);
     this.timers = [];
+    if (this.call && this.call.phase !== 'ended') this.onEnded?.(this.call, this.connectedAt, reason);
     this.update({ phase: 'ended', endReason: reason, here: false });
     this.connectedAt = null;
     this.later(1500, () => this.set(null));
@@ -338,6 +344,64 @@ class DemoCalls {
 function chunkSizeFor(size) {
   const rounded = Math.ceil(Math.ceil(size / 4096) / 65536) * 65536;
   return Math.min(512 * 1024, Math.max(256 * 1024, rounded));
+}
+
+const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
+  let c = n;
+  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  return c >>> 0;
+});
+
+function crc32(bytes) {
+  let c = 0xffffffff;
+  for (const b of bytes) c = CRC_TABLE[(c ^ b) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+/**
+ * Beispielbild als PNG (Verlauf von rgb nach dunkel) in w × h – für Fotos in „Medien, Links und Doks“ (Stufe 16), damit
+ * die Übersicht ohne echte Fotos etwas zeigt. Das Handy schickt JPEG; der Computer nimmt den Typ aus der Antwort.
+ */
+function demoPng(w, h, [r, g, b]) {
+  const chunk = (type, data) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const body = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(body));
+    return Buffer.concat([len, body, crc]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = 8; // Bit je Kanal
+  ihdr[9] = 2; // RGB
+  const raw = Buffer.alloc((w * 3 + 1) * h);
+  for (let y = 0; y < h; y++) {
+    const row = y * (w * 3 + 1);
+    for (let x = 0; x < w; x++) {
+      const f = 1 - 0.55 * ((x / w + y / h) / 2);
+      raw[row + 1 + x * 3] = Math.round(r * f);
+      raw[row + 2 + x * 3] = Math.round(g * f);
+      raw[row + 3 + x * 3] = Math.round(b * f);
+    }
+  }
+  const zlib = require('node:zlib');
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+
+/** Typ eines Bildes an seinen ersten Bytes (JPEG, PNG, GIF, WebP); null = kein Bild, das das Handy lesen könnte. */
+function imageMime(bytes) {
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
+  if (bytes.length >= 8 && bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
+  if (bytes.length >= 6 && /^GIF8[79]a$/.test(bytes.subarray(0, 6).toString('latin1'))) return 'image/gif';
+  if (bytes.length >= 12 && bytes.subarray(0, 4).toString('latin1') === 'RIFF' && bytes.subarray(8, 12).toString('latin1') === 'WEBP') return 'image/webp';
+  return null;
+}
+
+/** Fehler mit Code wie DesktopApi.fail (ab Stufe 4). */
+function coded(message, code) {
+  return Object.assign(new Error(message), { code });
 }
 
 /**
@@ -488,9 +552,11 @@ class DemoSos {
 
 /**
  * Beispieldaten, damit die Oberfläche etwas zeigt; calls = DemoCalls für Anrufe, sos = DemoSos für
- * Notrufe, files = DemoFiles mit Videos für „Mama“.
+ * Notrufe, files = DemoFiles mit Videos für „Mama“, emit = Ereignis an den Computer (etwa phone.send) – Stufe 16:
+ * „profile“ nach „profileSet“, „calls“, wenn ein Demo-Anruf endet. Dazu wie DesktopApi.kt „gallery“ (Medien, Links und
+ * Doks je Chat, mit älteren Fotos, Dokumenten und Links nur dort), „calls“ (Anrufliste), „upload“ und „avatar“.
  */
-function demoHandler(calls = null, sos = null, files = null) {
+function demoHandler(calls = null, sos = null, files = null, emit = null) {
   const now = Date.now();
   const min = 60000;
   const chats = [
@@ -611,13 +677,166 @@ function demoHandler(calls = null, sos = null, files = null) {
       video('bv5', { time: now - 26.1 * 60 * min }),
     ];
   }
+  // Stufe 16: eigenes Profil („profileSet“), Bilder dazu per „avatar“, Dateien vom Computer („upload“).
+  const profile = { name: 'Anna', about: 'Hallo!', key: me, shortId: 'abcd1234', avatarId: null };
+  const avatars = new Map();
+  const uploads = new Map();
+  const UPLOAD_ERROR = 'Übertragung vom Computer unvollständig – bitte noch einmal';
+  // Ältere Fotos, Dokumente und Links je Chat – nur in „Medien, Links und Doks“ (gallery), im Chat selbst stehen sie nicht
+  // (die Demo hat keine ältere Geschichte für „more“). Fotos kommen als PNG (demoPng), Dokumente sind klein.
+  const day = 24 * 60 * min;
+  const galleryImages = new Map();
+  const galleryDocs = new Map();
+  const photo = (id, o, [w, h], rgb) => {
+    galleryImages.set(id, { w, h, rgb });
+    return msg(id, { kind: 1, image: { w, h }, ...o });
+  };
+  const doc = (id, o, name, mime, content) => {
+    const bytes = Buffer.from(content);
+    galleryDocs.set(id, { bytes, name, mime });
+    const file = { name, size: bytes.length, mime, complete: true, have: 1, chunks: 1, own: !!o.outgoing, wanted: false, thumb: false, w: 0, h: 0, ms: 0, audio: null, music: null };
+    return msg(id, { kind: 5, file, ...o });
+  };
+  const linked = (id, o, url, title, description) => msg(id, { text: url, link: { url, title, description, hasImage: false }, ...o });
+  const tom = { sender: 'Tom Kälkert', senderKey: 'dd44' };
+  const steven = { sender: 'Steven Burghardt', senderKey: 'cc33' };
+  const own = { outgoing: true, sender: 'Du' };
+  const older = {
+    g1: [
+      photo('gp1', { ...tom, text: 'Der See vom letzten Jahr', time: now - 9 * day }, [1600, 1200], [52, 120, 190]),
+      photo('gp2', { ...steven, time: now - 9 * day + 2 * min, album: { id: 'ga1', index: 0 } }, [1200, 1600], [70, 150, 90]),
+      photo('gp3', { ...steven, time: now - 9 * day + 2 * min + 1, album: { id: 'ga1', index: 1 } }, [1600, 1200], [200, 140, 60]),
+      photo('gp4', { ...own, time: now - 8 * day }, [1080, 1080], [180, 80, 120]),
+      doc('gd1', { ...tom, time: now - 7 * day }, 'Packliste.pdf', 'application/pdf', '%PDF-1.4\n% Demo\n'),
+      doc('gd2', { ...own, text: 'Die Route', time: now - 6 * day }, 'Route_Schweden.gpx', 'application/gpx+xml', '<gpx version="1.1"/>'),
+      linked('gl1', { ...tom, time: now - 5 * day }, 'https://3dns.eu/faehre', 'Fähre nach Trelleborg', 'Abfahrten und Preise'),
+    ],
+    aa11: [
+      photo('ap1', { sender: 'Lucas Brandt', senderKey: 'aa11', time: now - 4 * day }, [1600, 900], [90, 90, 160]),
+      linked('al1', { ...own, time: now - 3 * day }, 'https://git.3dns.eu/dom1nic/meshup', 'MeshUp', 'Nachrichten übers Mesh'),
+    ],
+    bb22: [
+      photo('bp1', { sender: 'Mama', senderKey: 'bb22', text: 'Opa im Garten', time: now - 30 * day }, [1200, 1600], [120, 170, 80]),
+      photo('bp2', { sender: 'Mama', senderKey: 'bb22', time: now - 29 * day }, [1600, 1200], [210, 180, 120]),
+    ],
+    cc33: [doc('cd1', { ...steven, time: now - 10 * day }, 'Angebot_Zelt.txt', 'text/plain', 'Zelt für 4 Personen, 120 €')],
+  };
+  const isMedia = (m) => m.kind === 1 || (m.kind === 5 && /^(image|video)\//.test(m.file?.mime || ''));
+  const isDoc = (m) => m.kind === 5 && !isMedia(m);
+  const isLink = (m) => !!m.link;
+  const GALLERY_TABS = { media: isMedia, docs: isDoc, links: isLink };
+  // Anrufliste wie DesktopCallLog.kt (Stufe 16), neueste zuerst; dazu Demo-Anrufe, sobald sie enden.
+  const callLog = [
+    { id: 'cl1', chat: 'aa11', peerKey: 'a1'.repeat(32), title: 'Lucas Brandt', avatarId: null, group: false, network: null, netLabel: null, outgoing: false, status: 'missed', missed: true, video: false, time: now - 35 * min, sec: 0 },
+    { id: 'cl2', chat: 'g1', peerKey: null, title: 'Schweden 2026', avatarId: null, group: true, network: null, netLabel: null, outgoing: true, status: 'answered', missed: false, video: true, time: now - 3 * 60 * min, sec: 1520 },
+    { id: 'cl3', chat: 'bb22', peerKey: 'b2'.repeat(32), title: 'Mama', avatarId: null, group: false, network: null, netLabel: null, outgoing: true, status: 'answered', missed: false, video: false, time: now - 26 * 60 * min, sec: 754 },
+    { id: 'cl4', chat: 'bb22', peerKey: 'b2'.repeat(32), title: 'Mama', avatarId: null, group: false, network: null, netLabel: null, outgoing: true, status: 'unanswered', missed: false, video: false, time: now - 27 * 60 * min, sec: 0 },
+    { id: 'cl5', chat: 'cc33', peerKey: 'c3'.repeat(32), title: 'Steven Burghardt', avatarId: null, group: false, network: null, netLabel: null, outgoing: false, status: 'declined', missed: false, video: true, time: now - 3 * day, sec: 0 },
+    // Chat gelöscht: chat null, zurückrufen über startChat mit peerKey.
+    { id: 'cl6', chat: null, peerKey: 'd4'.repeat(32), title: 'Tom Kälkert', avatarId: null, group: false, network: null, netLabel: null, outgoing: false, status: 'answered', missed: false, video: false, time: now - 5 * day, sec: 63 },
+    // Anruf in WhatsApp (über die Bridge): kein MeshUp-Kontakt, zurückrufen nur am Handy.
+    { id: 'cl7', chat: null, peerKey: null, title: 'Oma Gerda', avatarId: null, group: false, network: 'whatsapp', netLabel: 'WhatsApp', outgoing: false, status: 'missed', missed: true, video: false, time: now - 6 * day, sec: 0 },
+    { id: 'cl8', chat: 'aa11', peerKey: 'a1'.repeat(32), title: 'Lucas Brandt', avatarId: null, group: false, network: null, netLabel: null, outgoing: false, status: 'failed', missed: false, video: false, time: now - 8 * day, sec: 0 },
+  ];
+  if (calls) {
+    calls.onEnded = (c, connectedAt, reason) => {
+      const end = Date.now();
+      const status = connectedAt ? 'answered' : reason === 'Abgelehnt' ? 'declined' : c.outgoing ? 'unanswered' : 'missed';
+      const sec = connectedAt ? Math.round((end - connectedAt) / 1000) : 0;
+      callLog.unshift({ id: `cl${end}`, chat: c.chat, peerKey: c.group ? null : c.peerKey, title: c.name, avatarId: c.avatar ?? null, group: !!c.group, network: null, netLabel: null, outgoing: !!c.outgoing, status, missed: status === 'missed', video: !!c.video, time: end - sec * 1000, sec });
+      emit?.({ t: 'event', e: 'calls', calls: callLog.slice(0, 100) });
+    };
+  }
+  const intIn = (v, dflt, lo, hi) => Math.min(hi, Math.max(lo, Number.isInteger(v) ? v : dflt));
   const fileOrDemo = (req, fallback) => (files ? files.handle(req).then((r) => r ?? fallback()) : fallback());
   // Stand der Dateien (auf dem Handy geladen …) immer frisch, wie bei jeder Liste aus DesktopApi.kt.
   const fresh = (m) => (files?.files.has(m.id) ? { ...m, file: files.json(m.id) } : m);
   return (req) => fileOrDemo(req, () => {
     switch (req.t) {
       case 'profile':
-        return { name: 'Anna', about: 'Hallo!', key: 'ab'.repeat(32), shortId: 'abcd1234', avatarId: null };
+        return { ...profile };
+      case 'avatar': {
+        // Eigenes Profilbild nach „profileSet“; sonst wie bisher.
+        const a = avatars.get(req.avatarId);
+        if (!a) throw new Error('Nur auf dem Handy verfügbar');
+        return { mime: a.mime, data: a.data.toString('base64') };
+      }
+      case 'upload': {
+        // Wie DesktopApi.upload: Stücke der Reihe nach, offset 0 beginnt neu.
+        const offset = Number(req.offset) || 0;
+        const prev = offset === 0 ? Buffer.alloc(0) : uploads.get(req.upload)?.bytes;
+        if (!req.upload || !prev || prev.length !== offset) throw coded(UPLOAD_ERROR, 'UPLOAD');
+        const bytes = Buffer.concat([prev, Buffer.from(String(req.data || ''), 'base64')]);
+        uploads.set(req.upload, { name: req.name, bytes });
+        return { received: bytes.length };
+      }
+      case 'profileSet': {
+        // Wie DesktopApi.profileSet (Stufe 16): erst alles prüfen, dann speichern; danach das Ereignis „profile“.
+        const name = req.name == null ? null : String(req.name).trim();
+        const remove = req.avatarRemove === true;
+        if (name === '') throw coded('Der Name darf nicht leer sein', 'NAME_EMPTY');
+        if (req.avatarUpload != null && remove) throw coded('Ungültige Anfrage', 'BAD_REQUEST');
+        let picture = null;
+        if (req.avatarUpload != null) {
+          const bytes = uploads.get(String(req.avatarUpload))?.bytes;
+          if (!bytes || (req.avatarSize != null && bytes.length !== Number(req.avatarSize))) throw coded(UPLOAD_ERROR, 'UPLOAD');
+          const mime = imageMime(bytes);
+          uploads.delete(String(req.avatarUpload));
+          if (!mime) throw coded('Bild konnte nicht gelesen werden', 'IMAGE');
+          picture = { mime, data: bytes };
+        }
+        if (name == null && req.about == null && !picture && !remove) return {};
+        if (name != null) profile.name = name.slice(0, 64);
+        if (req.about != null) profile.about = String(req.about).trim().slice(0, 140);
+        if (picture) {
+          // Wie das Handy: der Name des Bildes trägt seinen Hash (ändert sich mit dem Bild).
+          profile.avatarId = `me_${crypto.createHash('sha256').update(picture.data).digest('hex').slice(0, 12)}.jpg`;
+          avatars.set(profile.avatarId, picture);
+        } else if (remove) {
+          profile.avatarId = null;
+        }
+        emit?.({ ...profile, t: 'event', e: 'profile' });
+        return {};
+      }
+      case 'gallery': {
+        // Wie DesktopApi.gallery (Stufe 16): „Medien, Links und Doks“ eines Chats, neueste zuerst nach (time, id), seitenweise.
+        if (!req.chat) throw coded('Chat fehlt', 'CHAT_MISSING');
+        if (!chats.some((c) => c.id === req.chat)) throw coded('Chat nicht gefunden', 'CHAT_NOT_FOUND');
+        const inTab = Object.hasOwn(GALLERY_TABS, req.tab) ? GALLERY_TABS[req.tab] : null;
+        if (!inTab) throw coded('Ungültige Anfrage', 'BAD_REQUEST');
+        const all = [...(messages[req.chat] || []), ...(older[req.chat] || [])].map(fresh).filter((m) => !m.deleted && !m.viewOnce && (m.kind === 1 || m.kind === 5 || isLink(m)));
+        const limit = intIn(req.limit, 60, 1, 200);
+        const before = typeof req.beforeTime === 'number' ? req.beforeTime : null;
+        const beforeId = String(req.beforeId ?? '');
+        const list = all
+          .filter(inTab)
+          .filter((m) => before == null || m.time < before || (m.time === before && m.id < beforeId))
+          .sort((a, b) => b.time - a.time || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
+        const r = { chat: req.chat, items: list.slice(0, limit).map((m) => ({ ...m, chat: req.chat })), more: list.length > limit };
+        if (before == null) r.counts = { media: all.filter(isMedia).length, docs: all.filter(isDoc).length, links: all.filter(isLink).length, total: all.length };
+        return r;
+      }
+      case 'media': {
+        // Fotos aus „Medien, Links und Doks“ (auch als Vorschau); sonst wie bisher nur auf dem Handy.
+        const img = galleryImages.get(req.message);
+        if (!img || req.link || req.map || req.card || req.cover) throw new Error('Nur auf dem Handy verfügbar');
+        return { mime: 'image/png', data: demoPng(Math.round(img.w / 8), Math.round(img.h / 8), img.rgb).toString('base64') };
+      }
+      case 'fileInfo':
+      case 'fileChunk':
+      case 'download': {
+        // Dokumente aus „Medien, Links und Doks“: klein, ganz auf dem Handy, ein Stück.
+        const d = galleryDocs.get(req.message);
+        if (!d) throw new Error('Nur auf dem Handy verfügbar');
+        if (req.t === 'download') return {};
+        if (req.t === 'fileInfo') return { name: d.name, mime: d.mime, size: d.bytes.length, chunkSize: chunkSizeFor(d.bytes.length), chunks: 1, have: 1, complete: true, wanted: false };
+        const index = Number(req.index) || 0;
+        if (index !== 0) throw new Error('Die Datei ist noch nicht vollständig auf dem Handy');
+        return { index, data: d.bytes.toString('base64') };
+      }
+      case 'calls':
+        // Anrufliste wie DesktopApi (Stufe 16), neueste zuerst.
+        return { calls: callLog.slice(0, intIn(req.limit, 100, 1, 300)) };
       case 'chats':
         return { chats };
       case 'open':
@@ -810,11 +1029,15 @@ function simIdentity() {
 if (require.main === module) {
   // Weitere Schalter: --old (erste Desktop-Version der App: ohne Stufe, nur Chats), --silent-after <s>
   // (verstummt nach s Sekunden wie ein eingeschlafenes Handy), --keys <datei>, --pair (mit Geheimnis
-  // koppeln, auch mit gespeichertem Schlüssel), --name <Name>.
+  // koppeln, auch mit gespeichertem Schlüssel), --name <Name>, --api <n> (Stufe im Hello, ohne: 7; ab 16 kommt die
+  // Anrufliste auch als Ereignis, wenn der Computer sie kennt).
   (async () => {
     const pairing = parsePairing(process.argv[2] || '');
     const { identity, known } = simIdentity();
     const old = process.argv.includes('--old');
+    const api = Number(arg('api')) || 7;
+    // Wie DesktopBridge: die Anrufliste als Ereignis nur, wenn beide Stufe 16 können.
+    const callLogEvents = () => api >= 16 && Number(phone?.info?.api) >= 16;
     const { chats } = await demoHandler()({ t: 'chats' });
     const calls = new DemoCalls(chats);
     const sos = new DemoSos();
@@ -827,7 +1050,7 @@ if (require.main === module) {
           pushTimer = setTimeout(async () => phone?.send({ t: 'event', e: 'messages', chat: 'bb22', messages: (await handler({ t: 'open', chat: 'bb22' })).messages }), 150);
         })
       : null;
-    const handler = demoHandler(calls, sos, files);
+    const handler = demoHandler(calls, sos, files, (m) => (m.e !== 'calls' || callLogEvents()) && phone?.send(m));
     phone = await connectPhone({
       address: pairing.addresses.find((a) => a.startsWith('127.')) || pairing.addresses[0],
       desktopKey: pairing.key,
@@ -840,7 +1063,7 @@ if (require.main === module) {
             return handler(req);
           }
         : handler,
-      features: old ? {} : { calls: 1, api: 7, appVersion: '0.1.sim' },
+      features: old ? {} : { calls: 1, api, appVersion: '0.1.sim' },
     });
     calls.attach(phone);
     sos.attach(phone);
@@ -855,6 +1078,7 @@ if (require.main === module) {
     console.log('Verbunden mit', phone.info);
     phone.send({ t: 'event', e: 'chats', chats });
     phone.send({ t: 'event', e: 'call', call: null });
+    if (callLogEvents()) phone.send({ t: 'event', e: 'calls', calls: (await handler({ t: 'calls' })).calls });
     if (process.argv.includes('--incoming')) setTimeout(() => calls.ring(process.argv.includes('--group') ? 'g1' : 'aa11', process.argv.includes('--video')), 3000);
     if (process.argv.includes('--sos')) {
       setTimeout(() => sos.raise(), 2000);

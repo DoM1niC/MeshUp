@@ -484,6 +484,7 @@ node tools/phone-sim.js '<Kopplungs-Link>' # simuliertes Handy mit Beispielchats
 node tools/phone-sim.js '<Link>' --incoming --video  # … das nach 3 s per Video anruft (Echo)
 node tools/phone-sim.js '<Link>' --incoming --video --group  # … Gruppen-Videoanruf (Echo je Teilnehmer)
 node tools/phone-sim.js '<Link>' --old      # … mit der ersten Desktop-Version der App (Stufe 1)
+node tools/phone-sim.js '<Link>' --api 16   # … mit Stufe 16: Medien, Links und Doks je Chat, Anrufliste, Profil bearbeiten
 node tools/phone-sim.js '<Link>' --silent-after 5 --keys sim.key  # … das nach 5 s verstummt
 node tools/call-e2e.js --shots /tmp/shots  # Anrufe Ende zu Ende: unsichtbares MeshUp + simuliertes Handy
 node tools/voice-e2e.js --shots /tmp/shots # Sprachnachrichten Ende zu Ende (Sprache als Mikrofon-Attrappe)
@@ -642,8 +643,34 @@ Gleich wie in der Android-App (`desktop/DesktopLink.kt`, `DesktopBridge.kt`):
     senken; im Gruppenanruf an Absender `to`). Ton und Bild ohne `id`: `{t: "ca", d}` (u16 seq |
     ADPCM-Block) und `{t: "cv", f: […]}` (alle Fragmente eines Bildes; geteilter Bildschirm mit
     Flag Bit 2)
+  - Stufe 16 – Medien eines Chats, Anrufliste, eigenes Profil (wie in der App):
+    - `gallery {chat, tab, beforeTime?, beforeId?, limit?}` → `{chat, items, more, counts?}`: „Medien, Links und
+      Doks“ eines Chats (`tab` = `media` Fotos und Videos, `docs` übrige Dateien, `links` Nachrichten mit
+      Linkvorschau – ein Foto mit Link steht in beiden), ohne Gelöschtes und „Einmal ansehen“. Neueste zuerst
+      nach (`time`, `id`), `limit` 60 (höchstens 200); die nächste Seite beginnt hinter `time`/`id` des letzten
+      Eintrags (`beforeTime`/`beforeId`), `more` = es gibt ältere. Jeder Eintrag ist die Nachricht wie in `open`
+      (`id`, `kind`, `time`, `outgoing`, `sender`, `image`, `file`, `link`, `album` …) samt `chat`. `counts` =
+      `{media, docs, links, total}` nur auf der ersten Seite (`total` = die Zahl neben „Medien, Links und Doks“).
+      Bilder, Vorschaubilder, Linkbilder und Dateien wie im Chat über `media`, `fileInfo`, `fileChunk`,
+      `download` – für Nachrichten jedes Chats. Fehler: `CHAT_MISSING`, `CHAT_NOT_FOUND` (auch Chats, die die
+      Chatliste nicht zeigt), `BAD_REQUEST` (unbekannter Reiter)
+    - `calls {limit?}` → `{calls: [{id, chat, peerKey, title, avatarId, group, network, netLabel, outgoing,
+      status, missed, video, time, sec}]}`: Anrufliste wie im Reiter „Anrufe“, neueste zuerst (`limit` 100,
+      höchstens 300). `status` = `answered`, `missed` (eingehend verpasst), `unanswered` (ausgehend, keine
+      Antwort), `declined` oder `failed`; `missed` = eingehend und nicht angenommen (rot); `chat` = Chat zum
+      Öffnen (Einzelchat, Gruppe bzw. Netz-Chat), null, wenn es ihn nicht mehr gibt; `peerKey` nur bei
+      Einzelanrufen mit MeshUp-Kontakten; `network`/`netLabel` bei Anrufen in einem anderen Netz (zurückrufen
+      nur am Handy); `time` Beginn in ms, `sec` Dauer
+    - `profileSet {name?, about?, avatarUpload?, avatarSize?, avatarRemove?}` → `{}`: eigenes Profil wie im
+      Profil-Editor der App (Name höchstens 64, Info höchstens 140 Zeichen, getrimmt; an Kontakte und eigene
+      Geräte). Das Profilbild kommt vorher per `upload` (`avatarUpload` = dessen ID, mit `avatarSize` prüft
+      das Handy, ob es ganz da ist); nicht quadratische Bilder schneidet das Handy mittig zu – besser schneidet
+      der Computer selbst zu. Danach kommt das Ereignis `profile` (mit neuer `avatarId`). Fehler: `NAME_EMPTY`,
+      `UPLOAD`, `IMAGE`, `BAD_REQUEST` (`avatarUpload` und `avatarRemove` zugleich); bei einem Fehler ändert
+      sich nichts
   - Ereignisse vom Handy: `{t: "event", e: "chats" | "messages" | "profile" | "stories" |
-    "progress", …}`; für Anrufe `call` (Stand oder `null`, mit `profile`, `screenSharing` und im
+    "progress" | "calls", …}` (`calls`: Anrufliste wie die Antwort auf `calls`, die neuesten 100, beim
+    Verbinden und bei jeder Änderung – nur an Computer ab Stufe 16); für Anrufe `call` (Stand oder `null`, mit `profile`, `screenSharing` und im
     Gruppenanruf `participants[].camera`), `ca`/`cv` (Ton bzw. ein Videofragment von Teilnehmer
     `k`, je Absender eigene Nummern), `callKeyframe`, `callSlow`, `callVideoDrop`
   Lebenszeichen mit `{t: "ping"}`/`{t: "pong"}`, siehe Verbindung zum Handy.
@@ -723,7 +750,9 @@ eine ältere Gegenstelle nicht schickt, wird erschlossen.
   beenden (`poll` mit `endsAt`, `pollClose`), 7 Bitte um den Live-Standort (`locationRequest`,
   `locationShare`, `locationDecline`, Blasen der Art 8), 8 neue Push-Adresse während der Verbindung
   (`push`, `pushOk`), 9 über den Mesh-Node (QR-Code mit `r=1`, Tunnel), `{t: "unlinked"}` auch vom Computer
-  ans Handy und `{t: "pushOk", push: null}`, wenn der Computer eine Adresse nicht wecken kann. Ohne `api` gilt `calls` als Stufe 3, sonst fragt der Computer
+  ans Handy und `{t: "pushOk", push: null}`, wenn der Computer eine Adresse nicht wecken kann (10 bis 15 siehe
+  `phonecompat.js`), 16 Medien eines Chats, Anrufliste und eigenes Profil (`gallery`, `calls` samt Ereignis,
+  `profileSet`). Ohne `api` gilt `calls` als Stufe 3, sonst fragt der Computer
   einmal mit einer Suche ohne Text nach (Stufe 2) – „Unbekannte Anfrage“ heißt Stufe 1. Ist die App
   auf dem Handy für eine Funktion zu alt, sagt das der Hinweis oben in der Chatliste (mit Version
   und Link zur Nightly), die Knöpfe sind gesperrt, und statt „Unbekannte Anfrage“ heißt es „Dafür
