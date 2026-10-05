@@ -1,5 +1,13 @@
 package eu.threedns.meshup.ui.stories
 
+import androidx.compose.foundation.layout.width
+import eu.threedns.meshup.ui.components.rememberWindowShape
+import eu.threedns.meshup.ui.components.KeepPortrait
+import eu.threedns.meshup.ui.components.safeSides
+import eu.threedns.meshup.ui.components.safeTop
+import eu.threedns.meshup.ui.components.safeBottom
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.WindowInsets
 import android.graphics.Bitmap
 import android.graphics.Matrix
 import android.net.Uri
@@ -214,6 +222,10 @@ fun StoryEditorScreen(
         mode = EditMode.NONE
         editingId = null
     }
+    // Zeichnen und Text setzen nur im Hochformat: Der Status ist hochkant, quer bliebe dafür nur ein schmaler Streifen
+    // in der Mitte (Striche und Text liegen relativ zum Bild, sie passen danach in jedem Format). Danach dreht die
+    // App wieder frei.
+    KeepPortrait(mode != EditMode.NONE)
 
     fun send() {
         val list = overlays.toList()
@@ -373,7 +385,7 @@ fun StoryEditorScreen(
             Modifier
                 .fillMaxWidth()
                 .graphicsLayer { alpha = controlsAlpha }
-                .statusBarsPadding()
+                .windowInsetsPadding(WindowInsets.safeTop)
                 .padding(horizontal = 4.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -409,18 +421,28 @@ fun StoryEditorScreen(
         }
 
         if (mode == EditMode.DRAW) {
-            ColorColumn(drawColor, onPick = { drawColor = it }, modifier = Modifier.align(Alignment.CenterEnd).padding(end = 10.dp))
+            ColorColumn(drawColor, onPick = { drawColor = it }, modifier = Modifier.align(Alignment.CenterEnd).windowInsetsPadding(WindowInsets.safeSides).padding(end = 10.dp))
         }
 
-        // Unten: Bildunterschrift, Empfänger, Senden
+        // Unten: Bildunterschrift, Empfänger, Senden – im Querformat (niedrig) alles in einer Zeile, sonst deckte die
+        // Leiste das halbe Bild zu.
         if (mode == EditMode.NONE) {
+            val oneRow = rememberWindowShape().compactHeight
+            val privacy: @Composable () -> Unit = { PrivacyChip(settings.storyPrivacy) { nav.open(StoryPrivacySettings) } }
+            val sendButton: @Composable () -> Unit = {
+                FloatingActionButton(
+                    onClick = { send() },
+                    containerColor = MeshTheme.accent.a500,
+                    contentColor = Color.White,
+                ) { Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.story_send)) }
+            }
             Column(
                 Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .graphicsLayer { alpha = controlsAlpha }
                     .background(Color.Black.copy(alpha = 0.35f))
-                    .navigationBarsPadding()
+                    .windowInsetsPadding(WindowInsets.safeBottom)
                     .imePadding()
                     .padding(horizontal = 12.dp, vertical = 10.dp),
             ) {
@@ -432,36 +454,47 @@ fun StoryEditorScreen(
                         modifier = Modifier.padding(bottom = 8.dp),
                     )
                 }
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(Color.White.copy(alpha = 0.15f))
-                        .padding(horizontal = 18.dp, vertical = 12.dp),
-                ) {
-                    if (caption.state.text.isEmpty()) Text(stringResource(R.string.story_caption_hint), color = Color.White.copy(alpha = 0.7f))
-                    BasicTextField(
-                        state = caption.state,
-                        inputTransformation = caption.inputTransformation,
-                        textStyle = TextStyle(color = Color.White, fontSize = 16.sp),
-                        cursorBrush = SolidColor(Color.White),
-                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                        lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 4),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                val captionField: @Composable (Modifier) -> Unit = { fieldModifier ->
+                    Box(
+                        fieldModifier
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(Color.White.copy(alpha = 0.15f))
+                            .padding(horizontal = 18.dp, vertical = 12.dp),
+                    ) {
+                        if (caption.state.text.isEmpty()) Text(stringResource(R.string.story_caption_hint), color = Color.White.copy(alpha = 0.7f))
+                        BasicTextField(
+                            state = caption.state,
+                            inputTransformation = caption.inputTransformation,
+                            textStyle = TextStyle(color = Color.White, fontSize = 16.sp),
+                            cursorBrush = SolidColor(Color.White),
+                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                            lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 4),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
-                Spacer(Modifier.height(10.dp))
-                netTarget?.let { target ->
+                netTarget?.takeIf { oneRow }?.let { target ->
                     NetStatusToggle(target.displayName, alsoNet, { alsoNet = it }, Modifier.padding(bottom = 10.dp))
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    PrivacyChip(settings.storyPrivacy) { nav.open(StoryPrivacySettings) }
-                    Spacer(Modifier.weight(1f))
-                    FloatingActionButton(
-                        onClick = { send() },
-                        containerColor = MeshTheme.accent.a500,
-                        contentColor = Color.White,
-                    ) { Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.story_send)) }
+                if (oneRow) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        privacy()
+                        Spacer(Modifier.width(10.dp))
+                        captionField(Modifier.weight(1f))
+                        Spacer(Modifier.width(10.dp))
+                        sendButton()
+                    }
+                } else {
+                    captionField(Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(10.dp))
+                    netTarget?.let { target ->
+                        NetStatusToggle(target.displayName, alsoNet, { alsoNet = it }, Modifier.padding(bottom = 10.dp))
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        privacy()
+                        Spacer(Modifier.weight(1f))
+                        sendButton()
+                    }
                 }
             }
         }
@@ -623,7 +656,7 @@ private fun TextInputLayer(initial: String, initialColor: Int, initialSize: Floa
             onClick = { onDone(text, color, size) },
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .statusBarsPadding()
+                .windowInsetsPadding(WindowInsets.safeTop)
                 .padding(8.dp),
         ) { Text(stringResource(R.string.story_done), color = Color.White, fontSize = 17.sp) }
         BasicTextField(

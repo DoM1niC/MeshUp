@@ -1,5 +1,12 @@
 package eu.threedns.meshup.ui.stories
 
+import eu.threedns.meshup.ui.components.rememberSheetState
+import eu.threedns.meshup.ui.components.navigationBottom
+import eu.threedns.meshup.ui.components.rememberWindowShape
+import eu.threedns.meshup.ui.components.safeTop
+import eu.threedns.meshup.ui.components.safeBottom
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.WindowInsets
 import android.os.SystemClock
 import android.widget.Toast
 import androidx.compose.animation.core.Animatable
@@ -24,7 +31,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -258,7 +264,9 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
     val saveText = if (current.kind == StoryKind.TEXT) eu.threedns.meshup.ui.chat.previewText(current.text.orEmpty()) else null
     val fontResolver = LocalFontFamilyResolver.current
     val fontScale = LocalDensity.current.fontScale
-    val screenWidthDp = LocalConfiguration.current.screenWidthDp
+    val windowShape = rememberWindowShape()
+    // Gespeichert wird ein Textstatus im Hochformat – auch wenn das Handy gerade quer liegt (dann zählt die kurze Seite).
+    val screenWidthDp = LocalConfiguration.current.let { minOf(it.screenWidthDp, it.screenHeightDp) }
 
     // Speichern pausiert wie ein Menü; lädt ein Video erst noch, läuft der Status weiter, die Meldung kommt später.
     fun save(story: StoryEntity) {
@@ -333,7 +341,8 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
             Modifier
                 .fillMaxWidth()
                 .storyTopScrim(chrome.scrim)
-                .statusBarsPadding()
+                // Auch seitlich: im Querformat liegen Navigationsleiste und Kamera-Aussparung links/rechts.
+                .windowInsetsPadding(WindowInsets.safeTop)
                 .padding(top = 6.dp),
         ) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -464,7 +473,7 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .storyBottomScrim(chrome.scrim)
-                .navigationBarsPadding()
+                .windowInsetsPadding(WindowInsets.safeBottom)
                 .imePadding()
                 .padding(bottom = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -509,6 +518,8 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
                     canLike = current.network == null,
                     onLike = { vm.setLiked(current.id, !likedNow) },
                     onFocus = { typing = it },
+                    // Quer ist Platz neben dem Feld: Schnell-Emojis wie bei WhatsApp.
+                    quickReplies = if (windowShape.landscape && windowShape.widthDp >= 600f) QuickReplies else emptyList(),
                     onSend = { text ->
                         vm.reply(current, text) { ok ->
                             Toast.makeText(context, if (ok) R.string.story_reply_sent else R.string.story_reply_failed, Toast.LENGTH_SHORT).show()
@@ -522,7 +533,7 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
 
     if (showViews) {
         val list2 = views[current.id].orEmpty()
-        ModalBottomSheet(onDismissRequest = { showViews = false }) {
+        ModalBottomSheet(onDismissRequest = { showViews = false }, sheetState = rememberSheetState()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.story_viewed_by), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 // Wie bei WhatsApp oben die Zahl der Aufrufe und daneben die der Likes.
@@ -550,7 +561,7 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
                 )
-                else -> LazyColumn(Modifier.navigationBarsPadding()) {
+                else -> LazyColumn(Modifier.windowInsetsPadding(WindowInsets.navigationBottom)) {
                     items(list2, key = { it.viewerKey }) { v ->
                         // MeshUp-Kontakte und (P6) Betrachter aus dem Netz, gemischt nach Zeit; die aus dem Netz mit Plakette.
                         val p = people[v.viewerKey]
@@ -652,6 +663,8 @@ private fun ReplyBar(
     onLike: () -> Unit,
     onFocus: (Boolean) -> Unit,
     onSend: (String) -> Unit,
+    /** Schnell-Emojis neben dem Feld (im Querformat wie bei WhatsApp): antippen schickt sie als Antwort. */
+    quickReplies: List<String> = emptyList(),
 ) {
     // Emoticons wie „:)“ beim Tippen zu Emojis (wie im Eingabefeld des Chats, ohne Neustart der Tastatur).
     val typing = rememberEmoticonTyping(emoticons)
@@ -696,6 +709,17 @@ private fun ReplyBar(
             )
         }
         Spacer(Modifier.width(8.dp))
+        if (text.isBlank()) {
+            quickReplies.forEach { emoji ->
+                Box(
+                    Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .clickable(role = Role.Button) { onSend(emoji) },
+                    contentAlignment = Alignment.Center,
+                ) { Text(emoji, fontSize = 24.sp) }
+            }
+        }
         if (text.isNotBlank()) {
             IconButton(onClick = { send() }) { ChromeIcon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.story_send), chrome) }
         } else if (canLike) {
@@ -703,6 +727,9 @@ private fun ReplyBar(
         }
     }
 }
+
+/** Schnell-Emojis der Antwortleiste im Querformat (wie bei WhatsApp). */
+private val QuickReplies = listOf("😂", "😮", "😍", "😢", "👏", "🔥")
 
 /** Herz der Status-Likes (wie bei Instagram/WhatsApp), hell und dunkel gut sichtbar. */
 private val LikeRed = Color(0xFFFF3040)

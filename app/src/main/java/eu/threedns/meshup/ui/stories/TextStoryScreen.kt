@@ -1,5 +1,10 @@
 package eu.threedns.meshup.ui.stories
 
+import eu.threedns.meshup.ui.components.safeSides
+import eu.threedns.meshup.ui.components.safeTop
+import eu.threedns.meshup.ui.components.safeBottom
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -11,9 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
@@ -110,7 +113,7 @@ fun TextStoryScreen(initialText: String = "") {
             // Vom gezeigten Maßstab aus: Wer über den Rand hinaus aufgezogen hat, wird beim Zusammenziehen sofort kleiner.
             .pointerInput(Unit) { detectPinch { zoom -> textScale = Stories.textScale(currentShown * zoom) } },
     ) {
-        Box(Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = TextStoryLayout.PADDING_H)) {
+        Box(Modifier.align(Alignment.Center).fillMaxWidth().windowInsetsPadding(WindowInsets.safeSides).padding(horizontal = TextStoryLayout.PADDING_H)) {
             if (text.isEmpty()) {
                 BasicText(hint, style = TextStoryLayout.style(hint, font, shown, Color.White.copy(alpha = 0.6f)), modifier = Modifier.fillMaxWidth())
             }
@@ -128,7 +131,8 @@ fun TextStoryScreen(initialText: String = "") {
         Row(
             Modifier
                 .fillMaxWidth()
-                .statusBarsPadding()
+                // Auch seitlich: im Querformat liegen Navigationsleiste und Kamera-Aussparung links/rechts.
+                .windowInsetsPadding(WindowInsets.safeTop)
                 .padding(horizontal = 4.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -145,7 +149,7 @@ fun TextStoryScreen(initialText: String = "") {
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .navigationBarsPadding()
+                .windowInsetsPadding(WindowInsets.safeBottom)
                 .padding(horizontal = 12.dp, vertical = 12.dp),
         ) {
             netTarget?.let { target ->
