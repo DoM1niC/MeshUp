@@ -452,6 +452,18 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     val netSync by vm.netSync.collectAsStateWithLifecycle()
     val mediaProblems by vm.mediaProblems.collectAsStateWithLifecycle()
     val netCaps = remember(conversation?.capabilities) { eu.threedns.meshup.networks.NetCaps.parse(conversation?.capabilities) }
+    // Bearbeiten (Stift in der Auswahl-Leiste, nach links wischen): eigene Textnachricht; im Netz-Chat, solange das Netz es zulässt.
+    fun editable(m: eu.threedns.meshup.data.db.MessageEntity): Boolean = if (isNetwork) {
+        m.outgoing && !m.deleted && m.kind == MessageKind.TEXT && m.status != MessageStatus.PENDING && netCaps.canEdit(m.sentAt)
+    } else {
+        eu.threedns.meshup.data.ChatRepository.canEdit(m)
+    }
+    fun startEdit(row: MessageRow) {
+        selection = emptySet()
+        replyTo = null
+        editing = row
+        setText(row.message.text.orEmpty())
+    }
     // Netz-Chat: Kann die Bridge Kontakte und Termine senden (Bridge-Link 1.3, rich.v1)? Name des Netzes für die Blasen.
     val netCards by vm.netCards.collectAsStateWithLifecycle()
     val netLabel = conversation?.takeIf { isNetwork }?.let { container.networks.displayName(it.network) }
@@ -813,26 +825,16 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                         if (selected.size == 1 && !selected[0].message.deleted && selected[0].message.kind != MessageKind.SYSTEM) {
                             IconButton(onClick = { replyTo = selected[0]; selection = emptySet() }) { Icon(Icons.AutoMirrored.Filled.Reply, stringResource(R.string.chat_reply)) }
                         }
-                        val editable = selected.size == 1 && if (isNetwork) {
-                            selected[0].message.let { m -> m.outgoing && !m.deleted && m.kind == MessageKind.TEXT && m.status != eu.threedns.meshup.data.db.MessageStatus.PENDING && netCaps.canEdit(m.sentAt) }
-                        } else {
-                            eu.threedns.meshup.data.ChatRepository.canEdit(selected[0].message)
-                        }
+                        val canEditSelected = selected.size == 1 && editable(selected[0].message)
                         // Bearbeiten als Stift gleich sichtbar in der Leiste (nicht erst im ⋮-Menü).
-                        if (editable) {
-                            IconButton(onClick = {
-                                val target = selected[0]
-                                selection = emptySet()
-                                replyTo = null
-                                editing = target
-                                setText(target.message.text.orEmpty())
-                            }) { Icon(Icons.Filled.Edit, stringResource(R.string.chat_edit)) }
+                        if (canEditSelected) {
+                            IconButton(onClick = { startEdit(selected[0]) }) { Icon(Icons.Filled.Edit, stringResource(R.string.chat_edit)) }
                         }
                         // Stern wie bei WhatsApp: sind alle schon markiert, nimmt er die Markierung wieder weg. Auf schmalen
                         // Handys wandert er mit dem Stift ins ⋮-Menü, damit die Leiste nicht überläuft.
                         val starrable = selected.filter { eu.threedns.meshup.data.ChatRepository.canStar(it.message) }
                         val allStarred = starrable.isNotEmpty() && starrable.all { it.message.starredAt > 0 }
-                        val starInMenu = starrable.isNotEmpty() && editable && LocalConfiguration.current.screenWidthDp < NARROW_TOOLBAR_DP
+                        val starInMenu = starrable.isNotEmpty() && canEditSelected && LocalConfiguration.current.screenWidthDp < NARROW_TOOLBAR_DP
                         if (starrable.isNotEmpty() && !starInMenu) {
                             IconButton(onClick = {
                                 vm.setStarred(starrable.map { it.message.id }, !allStarred)
@@ -1266,6 +1268,12 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                                     }
                                                 },
                                                 onReply = { if (!m.deleted && m.kind != MessageKind.CALL) replyTo = row },
+                                                // Nach links wischen = bearbeiten (abschaltbar), nicht während der Auswahl.
+                                                onEdit = if (settings.swipeToEdit && selection.isEmpty() && item.album == null && editable(m)) {
+                                                    { startEdit(row) }
+                                                } else {
+                                                    null
+                                                },
                                                 onImage = {
                                                     if (selection.isNotEmpty()) {
                                                         toggle()

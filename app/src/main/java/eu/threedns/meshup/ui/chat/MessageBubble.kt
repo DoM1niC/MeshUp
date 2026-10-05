@@ -49,6 +49,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.outlined.BrokenImage
 import androidx.compose.material.icons.filled.Star
@@ -364,6 +365,8 @@ data class BubbleActions(
     val network: String? = null,
     val onLongClick: () -> Unit,
     val onReply: () -> Unit,
+    /** Nach links wischen: diese eigene Nachricht bearbeiten; null = nicht bearbeitbar (bzw. Geste abgeschaltet). */
+    val onEdit: (() -> Unit)? = null,
     val onImage: () -> Unit,
     val onQuote: () -> Unit,
     val onTogglePlay: () -> Unit,
@@ -504,19 +507,24 @@ fun MessageItem(
             }
             .clickable(onClick = actions.onClick, indication = null, interactionSource = null)
             .pointerInput(m.id) {
+                // Nach rechts: antworten; nach links (nur bearbeitbare eigene Nachrichten): bearbeiten.
                 var fired = false
                 detectHorizontalDragGestures(
                     onDragStart = { fired = false },
                     onDragEnd = {
-                        if (swipe.value >= trigger) currentActions.onReply()
+                        when {
+                            swipe.value >= trigger -> currentActions.onReply()
+                            swipe.value <= -trigger -> currentActions.onEdit?.invoke()
+                        }
                         scope.launch { swipe.animateTo(0f) }
                     },
                     onDragCancel = { scope.launch { swipe.animateTo(0f) } },
                 ) { change, drag ->
-                    val next = (swipe.value + drag * 0.6f).coerceIn(0f, maxSwipe)
+                    val min = if (currentActions.onEdit != null) -maxSwipe else 0f
+                    val next = (swipe.value + drag * 0.6f).coerceIn(min, maxSwipe)
                     if (abs(drag) > 0) change.consume()
                     scope.launch { swipe.snapTo(next) }
-                    if (!fired && next >= trigger) {
+                    if (!fired && abs(next) >= trigger) {
                         fired = true
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     }
@@ -524,7 +532,7 @@ fun MessageItem(
             }
             .padding(horizontal = 6.dp, vertical = if (tail) 3.dp else 1.dp),
     ) {
-        // Antwort-Symbol erscheint beim Wischen links.
+        // Antwort-Symbol erscheint beim Wischen nach rechts links, der Stift beim Wischen nach links rechts.
         Icon(
             Icons.AutoMirrored.Filled.Reply,
             null,
@@ -537,6 +545,20 @@ fun MessageItem(
                 .padding(6.dp)
                 .size(18.dp),
         )
+        if (actions.onEdit != null) {
+            Icon(
+                Icons.Filled.Edit,
+                null,
+                tint = colors.onDateChip,
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 8.dp)
+                    .alpha((-swipe.value / trigger).coerceIn(0f, 1f))
+                    .background(colors.dateChip, CircleShape)
+                    .padding(6.dp)
+                    .size(18.dp),
+            )
+        }
         Row(
             Modifier
                 .fillMaxWidth()

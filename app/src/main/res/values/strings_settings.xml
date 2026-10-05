@@ -51,6 +51,8 @@
     <string name="settings_enter_to_send">Enter is send</string>
     <string name="settings_enter_to_send_summary">The Enter key will send your message</string>
     <string name="settings_emoticons">Convert emoticons to emoji</string>
+    <string name="settings_swipe_to_edit">Swipe left to edit</string>
+    <string name="settings_swipe_to_edit_summary">Swipe your own message to the left to edit it – swiping right still replies</string>
     <string name="settings_emoticons_summary">Typing :) turns into 🙂, &lt;3 into ❤️ – Backspace right after brings the emoticon back</string>
     <string name="settings_chats_media">Media</string>
     <string name="settings_media_quality">Media upload quality</string>
