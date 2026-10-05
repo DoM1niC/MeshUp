@@ -49,6 +49,7 @@ const { JsonFile, SeenStore, loadIdentity, ensureDir } = require('./store');
 const translate = require('./translate');
 const { Compat } = require('./compat');
 const { MediaStore, INLINE_MAX, THUMB_MAX } = require('./media');
+const oggopus = require('./oggopus');
 const fs = require('node:fs');
 
 const VERSION = '0.1.0';
@@ -105,6 +106,17 @@ const PRESENCE_CACHE_MS = 10 * 60 * 1000;
 const MAX_PRESENCE_CACHE = 2000;
 
 const newId = () => crypto.randomUUID();
+
+/** Größer lädt das Gateway eine Sprachnachricht nicht zum Umpacken in den Speicher (sie geht dann unverändert). */
+const VOICE_REMUX_MAX = 32 * 1024 * 1024;
+
+/** Datei einer Sprachnachricht als sauberes Ogg Opus (oggopus.js); was kein Ogg Opus oder zu groß ist, bleibt die Datei. */
+function voiceSource(file) {
+  if (fs.statSync(file).size > VOICE_REMUX_MAX) return file;
+  const data = fs.readFileSync(file);
+  const fixed = oggopus.remux(data);
+  return fixed === data ? file : fixed;
+}
 
 class Gateway {
   /**
@@ -949,14 +961,15 @@ class Gateway {
         const mime = sniffImage(inner.image);
         uploaded = await this.putMedia(inner.image, { name: `foto${extOf(mime)}`, mime, kind: translate.mediaKindFor(mime), w: inner.imageWidth || inner.width, h: inner.imageHeight || inner.height });
       } else if (inner.audio) {
-        uploaded = await this.putMedia(inner.audio, { name: 'Sprachnachricht.ogg', mime: 'audio/ogg; codecs=opus', kind: 'audio', voice: true, durationMs: inner.audioDurationMs, waveform: inner.waveform });
+        // Sprachnachricht als sauberes Ogg Opus (oggopus.js) – so wie Android sie aufnimmt, spielt WhatsApp auf dem iPhone sie nicht ab.
+        uploaded = await this.putMedia(oggopus.remux(Buffer.from(inner.audio)), { name: 'Sprachnachricht.ogg', mime: 'audio/ogg; codecs=opus', kind: 'audio', voice: true, durationMs: inner.audioDurationMs, waveform: inner.waveform });
       } else {
         const offer = inner.file;
         if (this.now() - o.at > UPLOAD_DEADLINE_MS) throw Object.assign(new Error('Die Datei kam nicht rechtzeitig vom Gerät'), { code: 'timeout' });
         plain = await this.media.receiveOffer(o.device, offer);
         const voice = inner.audioDurationMs > 0 && String(offer.mime).startsWith('audio/');
         const kind = translate.mediaKindFor(offer.mime, { voice, gifAsVideo: ffmpeg, videoConvert: ffmpeg });
-        uploaded = await this.putMedia(plain.path, {
+        uploaded = await this.putMedia(voice ? voiceSource(plain.path) : plain.path, {
           name: offer.name,
           mime: voice ? 'audio/ogg; codecs=opus' : offer.mime,
           kind,
