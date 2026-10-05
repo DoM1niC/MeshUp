@@ -441,7 +441,8 @@ interface MessageDao {
     @Query(
         """
         SELECT m.*,
-          COALESCE(sc.alias, NULLIF(sc.name, ''), gm.name) AS senderName, sc.avatarPath AS senderAvatar,
+          COALESCE(sc.alias, NULLIF(sc.name, ''), NULLIF(gm.name, ''), xc.name) AS senderName,
+          COALESCE(sc.avatarPath, xc.avatarPath) AS senderAvatar,
           c.type AS chatType, c.title AS chatTitle, c.avatarPath AS chatAvatar, p.name AS peerName, p.alias AS peerAlias,
           f.name AS fileName, f.mime AS fileMime,
           (SELECT COUNT(*) FROM group_members bm WHERE bm.groupId = m.conversationId) AS chatMembers
@@ -449,6 +450,7 @@ interface MessageDao {
         INNER JOIN conversations c ON c.id = m.conversationId
         LEFT JOIN contacts sc ON sc.`key` = m.senderKey
         LEFT JOIN group_members gm ON gm.groupId = m.conversationId AND gm.memberKey = m.senderKey
+        LEFT JOIN ext_contacts xc ON xc.id = m.senderKey
         LEFT JOIN contacts p ON p.`key` = c.peerKey
         LEFT JOIN files f ON f.fileId = m.fileId
         WHERE m.starredAt > 0 AND m.deleted = 0 AND (:conversationId IS NULL OR m.conversationId = :conversationId)
