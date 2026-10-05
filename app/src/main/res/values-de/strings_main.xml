@@ -283,7 +283,7 @@
 
     <!-- call -->
     <string name="call_connecting">Verbinde …</string>
-    <string name="call_ringing">Klingelt …</string>
+    <string name="call_ringing">Es klingelt …</string>
     <string name="call_incoming_voice">Eingehender Sprachanruf</string>
     <string name="call_reconnecting">Verbindung wird wiederhergestellt …</string>
     <string name="call_ended">Anruf beendet</string>

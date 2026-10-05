@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Anrufansicht nach dem Vorbild von WhatsApp: Knöpfe, Verkleinern -->
+    <string name="call_ui_minimize">Minimize call</string>
+    <string name="call_ui_speaker">Speaker</string>
+    <string name="call_ui_mute">Mute</string>
+    <string name="call_ui_unmute">Unmute</string>
+    <string name="call_ui_more">More</string>
+    <string name="call_ui_more_options">More options</string>
+    <string name="call_ui_chat">Chat</string>
+    <string name="call_ui_open_chat">Open chat</string>
+    <string name="call_ui_share">Share</string>
+    <string name="call_ui_camera">Camera</string>
+    <string name="call_ui_flip">Flip</string>
+    <string name="call_ui_end">End</string>
+    <string name="call_ui_audio_output">Audio output</string>
+    <string name="call_ui_video_unavailable">Video isn\'t available in this call – start a video call instead</string>
+    <!-- Leiste „zurück zum Anruf“ oben in der App: „Dominic – Es klingelt“ -->
+    <string name="call_ui_back_to_call">Back to call</string>
+    <string name="call_ui_banner_connecting">Connecting</string>
+    <string name="call_ui_banner_ringing">Ringing</string>
+    <string name="call_ui_banner_incoming">Incoming call</string>
+    <string name="call_ui_banner_reconnecting">Reconnecting</string>
+    <string name="call_ui_banner_ended">Call ended</string>
+</resources>
