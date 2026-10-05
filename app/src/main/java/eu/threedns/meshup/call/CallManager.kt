@@ -1070,8 +1070,11 @@ class CallManager(
         val targets = if (inGroupCall(s)) r.audioTargets() else emptySet()
         // Wer gegangen ist, braucht keinen Jitterpuffer und keinen Decoder mehr.
         (audioAccounts - targets).forEach { audio?.removeStream(it) }
+        val newcomers = targets - audioAccounts
         audioAccounts = targets
         audioTargets = targets.flatMapTo(LinkedHashSet()) { groupDevices[it]?.takeIf { d -> d.isNotEmpty() } ?: setOf(it) }
+        // Neu im Gespräch: Läuft mein Bild schon, erfahren sie es gleich – mein JOIN bzw. VIDEO_ON kann vor ihnen rausgegangen sein.
+        if (s.video && cameraAnnounced == true) newcomers.forEach { sendToAccount(it, CallSignal(s.callId, CallSignal.VIDEO_ON, groupId = s.groupId)) }
         if (s.video && videoSender != null) {
             targets.forEach { key -> addReceiver(key) { type -> sendToAccount(key, CallSignal(s.callId, type, groupId = s.groupId)) } }
             (receivers.keys - targets).forEach { removeReceiver(it) }
@@ -1862,7 +1865,19 @@ class CallManager(
             serviceScreen = screen
             platform.startService()
         }
-        if (mediaDevice != null) return
+        if (mediaDevice != null) {
+            // Bild auf dem Computer: seine Kamera bzw. seinen geteilten Bildschirm (setDeviceCamera) melden, sobald verbunden –
+            // auch wenn er sie schon vor dem Verbinden gemeldet hat. Sonst sähen die anderen nur das Profilbild, bis man die
+            // Kamera einmal aus- und wieder einschaltet.
+            if (s != null && s.video && s.phase == CallPhase.CONNECTED) {
+                val on = s.cameraOn || s.screenSharing
+                if (cameraAnnounced != on) {
+                    cameraAnnounced = on
+                    sendToPeers(s, CallSignal(s.callId, if (on) CallSignal.VIDEO_ON else CallSignal.VIDEO_OFF, CallSignal.REASON_CAMERA_OFF, groupId = s.groupId))
+                }
+            }
+            return
+        }
         val v = videoSender ?: return
         if (s == null) return
         val profile = when {
