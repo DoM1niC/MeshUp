@@ -459,11 +459,14 @@ function galleryItems() {
  * Vollbild zum Durchblättern; Videos spielen darin mit derselben Leiste wie in der Blase (video.js) –
  * kommt eins aus der Blase, läuft es an derselben Stelle weiter und beim Schließen dort weiter.
  */
-function openViewer(messageId) {
+function openViewer(messageId, source = null) {
   closeFloating();
   document.querySelector('.viewer')?.closeViewer?.();
   document.querySelector('.viewer')?.remove();
-  let list = galleryItems();
+  // source (gallery.js): eigene Liste zum Blättern – etwa „Medien, Links und Doks“ mit älteren, nicht geladenen Fotos –
+  // und „Im Chat zeigen“.
+  const items = source?.items || galleryItems;
+  let list = items();
   // Nur das angetippte Medium: Fehlt es in der Liste, lieber nichts öffnen als ein anderes (früher das erste des Chats).
   let index = list.findIndex((m) => m.id === messageId);
   if (index < 0) return;
@@ -500,7 +503,7 @@ function openViewer(messageId) {
   }
 
   function go(d) {
-    list = galleryItems();
+    list = items();
     const at = list.findIndex((m) => m.id === current.id);
     const n = (at < 0 ? index : at) + d;
     if (n < 0 || n >= list.length) return;
@@ -524,7 +527,10 @@ function openViewer(messageId) {
     const copy = m.kind === KIND.IMAGE || imageFile
       ? h('button', { class: 'icon-btn', title: t('copy_image'), onclick: () => (imageFile ? copyImageFileMessage(m, shown.fullLoaded()) : copyImageMessage(m)) }, icon('copy'))
       : null;
-    tools.replaceChildren(...[copy, save, h('button', { class: 'icon-btn', title: t('close'), onclick: close }, icon('close'))].filter(Boolean));
+    const inChat = source?.showInChat
+      ? h('button', { class: 'icon-btn', title: t('show_in_chat'), onclick: () => { close(); source.showInChat(m); } }, icon('open'))
+      : null;
+    tools.replaceChildren(...[inChat, copy, save, h('button', { class: 'icon-btn', title: t('close'), onclick: close }, icon('close'))].filter(Boolean));
     if (m.kind === KIND.IMAGE) {
       const img = h('img', { alt: '' });
       body.replaceChildren(img);

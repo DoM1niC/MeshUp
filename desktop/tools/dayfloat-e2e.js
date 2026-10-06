@@ -249,17 +249,24 @@ async function main() {
     // ------------------------------------------------------------ Mausrad: Pille mit dem Tag oben
     const box = await page.eval("(() => { const r = document.getElementById('messages').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()");
     const before = await page.eval("document.getElementById('messages').scrollTop");
-    await page.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: box.x, y: box.y, deltaX: 0, deltaY: -700 });
-    // Sanftes Scrollen abwarten (scrollTop steht still), dann innerhalb der Sekunde danach prüfen.
     let last = -1;
-    await waitFor('Mausrad gescrollt', async () => {
-      const now = await page.eval("document.getElementById('messages').scrollTop");
-      const still = now === last && now < before;
-      last = now;
-      return still;
-    }, 3000, 80);
-    await sleep(60);
-    s = await page.eval(STATE);
+    // Steht nach dem Scrollen gerade ein Trenner oben, weicht die Pille ihm absichtlich aus – dann noch ein Stück weiter
+    // (wo die Zeilen liegen, hängt an Schrift und Fenster).
+    for (let n = 0, delta = -700; n < 4; n++, delta = -160) {
+      const from = await page.eval("document.getElementById('messages').scrollTop");
+      await page.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: box.x, y: box.y, deltaX: 0, deltaY: delta });
+      // Sanftes Scrollen abwarten (scrollTop steht still), dann innerhalb der Sekunde danach prüfen.
+      last = -1;
+      await waitFor('Mausrad gescrollt', async () => {
+        const now = await page.eval("document.getElementById('messages').scrollTop");
+        const still = now === last && now < from;
+        last = now;
+        return still;
+      }, 3000, 80);
+      await sleep(60);
+      s = await page.eval(STATE);
+      if (!s.topIsDay) break;
+    }
     check('Mausrad: Pille erscheint mit dem Tag der obersten Nachricht', s.shown && s.text === s.topDay, `${JSON.stringify(s)} (${before} → ${last})`);
     await page.capture(shots, 'computer-mausrad');
     check('Pille nimmt keine Klicks an', await page.eval("(() => { const r = document.querySelector('#day-float span').getBoundingClientRect(); const el = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!el && !el.closest('#day-float'); })()"));

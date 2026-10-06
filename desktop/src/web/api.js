@@ -745,6 +745,12 @@ class WebClient {
         // alsoNet (Stufe 12): auch als Status im Netz einer Bridge; ältere Handys überlesen es.
         return session.request('storyPost', { upload: r.upload, size: r.size, caption: caption || null, ...(alsoNet ? { alsoNet: true } : {}) }, 60000);
       }),
+      // Eigenes Profilbild (Stufe 16): hochladen, das Handy schneidet zu und verteilt es wie in der App.
+      setProfilePhoto: call(async ({ token, bytes: data, name }) => {
+        const session = c.phone();
+        const r = await files.upload(session, source({ token, bytes: data, name: name || 'profile.png' }));
+        return session.request('profileSet', { avatarUpload: r.upload }, 60000);
+      }),
       mediaFile: call(async (ref, name) => ({ url: (await media(ref, name, false)).url })),
       // Bytes einer Datei vom Handy (etwa „Bild kopieren“ bei einem Foto als Datei) – aus dem Speicher bzw. geladen.
       mediaBytes: call(async (ref, name) => new Uint8Array(await (await media(ref, name, false)).blob.arrayBuffer())),

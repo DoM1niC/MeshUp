@@ -226,7 +226,7 @@
     // laufende Einblend-Animation (offsetWidth/offsetHeight statt des skalierten Rechtecks).
     const top = parseFloat(menu.style.top) || 0;
     const left = parseFloat(menu.style.left) || 0;
-    if (top + menu.offsetHeight > window.innerHeight - 8) menu.style.top = `${Math.max(8, window.innerHeight - 8 - menu.offsetHeight)}px`;
+    if (top + menu.offsetHeight > window.innerHeight - 8) menu.style.top = `${Math.max(floatTop(), window.innerHeight - 8 - menu.offsetHeight)}px`;
     if (left + menu.offsetWidth > window.innerWidth - 8) menu.style.left = `${Math.max(8, window.innerWidth - 8 - menu.offsetWidth)}px`;
   }
 
@@ -268,6 +268,18 @@
       toast(t('install_failed'), 6000);
     }
   }
+
+  // Version und Updatesuche auch in Einstellungen → Hilfe und Info (nav.js).
+  document.addEventListener('meshup-settings', (e) => {
+    if (e.detail.page !== 'help' || !st) return;
+    if (!st.enabled) {
+      e.detail.add({ kind: 'info', title: t('version', { version: st.version }), value: t(`off_${st.reason}`) });
+      return;
+    }
+    const downloading = st.status === 'downloading';
+    const label = st.status === 'ready' ? t('menu_restart') : downloading ? t('menu_downloading', { percent: percent(st.percent) }) : t('menu_check');
+    e.detail.add({ kind: 'button', iconName: 'download', title: label, sub: t('version', { version: st.version }), disabled: downloading, onClick: st.status === 'ready' ? install : check });
+  });
 
   new MutationObserver(place).observe(document.getElementById('root'), { childList: true, subtree: true });
   new MutationObserver((records) => {

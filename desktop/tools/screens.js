@@ -8,6 +8,7 @@
  *
  *   node tools/screens.js --out <Ordner> [--dir <absoluter Datenordner>] [--langs "de en"] [--themes "dark light"]
  *                         [--width 1440] [--height 900] [--scale 2] [--port 47596] [--debug-port 9406]
+ *                         [--scenes "chat group settings profile calls"]
  *
  * Ergebnis: desktop-chat-<theme>-<sprache>.png und desktop-group-<theme>-<sprache>.png (unverkleinert, 2880×1800);
  * tools/screens-pack.py macht daraus WebP und screens.json. Uhrzeiten beziehen sich auf heute 09:41 wie die Uhr auf den
@@ -414,12 +415,39 @@ function demo(lang) {
   /** Kartenausschnitt je Standort-Nachricht (OSM-Kacheln, wird von außen gefüllt). */
   const maps = new Map();
 
+  /** Anrufliste (Stufe 16) für den Bereich „Anrufe“ – passend zu „Verpasster Sprachanruf“ von Lukas in der Chatliste. */
+  const call = (slot, o) => ({ chat: key(slot), peerKey: key(slot), title: name(slot), avatarId: P[slot].avatarId, group: false, network: null, netLabel: null, outgoing: false, status: 'answered', missed: false, video: false, sec: 0, ...o });
+  const calls = [
+    call('lena', { id: 'c1', outgoing: true, video: true, time: at(0, 8, 52), sec: 754 }),
+    call('lukas', { id: 'c2', status: 'missed', missed: true, time: at(1, 11, 15) }),
+    call('lukas', { id: 'c3', status: 'missed', missed: true, time: at(1, 11, 9) }),
+    { id: 'c4', chat: hiking, peerKey: null, title: hikingTitle, avatarId: groupAvatar[hiking], group: true, network: null, netLabel: null, outgoing: false, status: 'answered', missed: false, video: true, time: at(1, 19, 30), sec: 1630 },
+    call('mama', { id: 'c5', time: at(2, 17, 4), sec: 1312 }),
+    call('jonas', { id: 'c6', outgoing: true, status: 'unanswered', time: at(2, 9, 58) }),
+    call('sophie', { id: 'c7', video: true, time: at(3, 20, 15), sec: 2405 }),
+    call('paul', { id: 'c8', outgoing: true, time: at(4, 12, 1), sec: 96 }),
+  ];
+
   const handler = (images) => async (req) => {
     switch (req.t) {
       case 'profile':
         return { name: myName, about: tr('Hier und jetzt ✨', 'Here and now ✨'), key: me, shortId: '96e94eb7', avatarId: myAvatar };
       case 'chats':
         return { chats };
+      case 'calls':
+        return { calls };
+      case 'gallery': {
+        // „Medien, Links und Doks“ (Stufe 16): aus den Nachrichten des Chats, neueste zuerst, Aufteilung wie am Handy.
+        const media = (m) => m.kind === 1 || (m.kind === 5 && /^(image|video)\//.test(m.file?.mime || ''));
+        const docs = (m) => m.kind === 5 && !media(m);
+        const links = (m) => !!m.link;
+        const all = (messages[req.chat] || []).filter((m) => !m.deleted);
+        const pick = { media, docs, links }[req.tab] || media;
+        const items = all.filter(pick).sort((a, b) => b.time - a.time).filter((m) => !req.beforeTime || m.time < req.beforeTime).map((m) => ({ ...m, chat: req.chat }));
+        const page = items.slice(0, req.limit || 60);
+        const counts = req.beforeTime ? undefined : { media: all.filter(media).length, docs: all.filter(docs).length, links: all.filter(links).length, total: all.filter((m) => media(m) || docs(m) || links(m)).length };
+        return { chat: req.chat, items: page, more: items.length > page.length, ...(counts ? { counts } : {}) };
+      }
       case 'open':
         return { chat: req.chat, messages: (messages[req.chat] || []).map((m) => (polls[m.id] ? { ...m, poll: pollJson(polls[m.id]) } : m)) };
       case 'more':
@@ -494,7 +522,7 @@ async function serveLink() {
   await app.exited;
 }
 
-async function shoot(lang, { out, dir, themes, width, height, scale, port, debugPort }) {
+async function shoot(lang, { out, dir, themes, scenes, width, height, scale, port, debugPort }) {
   const app = startElectron({ dir: path.join(dir, lang), port, debugPort, lang });
   let page = null;
   let phone = null;
@@ -519,7 +547,7 @@ async function shoot(lang, { out, dir, themes, width, height, scale, port, debug
       secret: link.secret,
       name: lang === 'de' ? 'Annas Handy' : "Sarah's phone",
       handler: data.handler(images),
-      features: { calls: 1, api: 8, appVersion: 'dev' },
+      features: { calls: 1, api: 16, appVersion: 'dev' },
     });
     await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile: false });
     await waitFor('verbunden', () => page.eval('S.app?.connected === true && S.chats.length > 0'), 20000);
@@ -553,6 +581,35 @@ async function shoot(lang, { out, dir, themes, width, height, scale, port, debug
       await sleep(400);
       await capture(`desktop-group-${theme}-${lang}`);
       await page.eval('closeChat()');
+      // Bereiche der Leiste links (nav.js), nur auf Wunsch (--scenes „… settings profile calls“).
+      if (scenes.includes('menu')) {
+        // Menü ⋮ im Chatkopf mit Symbolen und Trennern.
+        await page.eval(`closeFloating(); showSection('chats'); openChat(${JSON.stringify(data.chats.lena)})`);
+        await waitFor('Chat offen', () => page.eval("document.querySelectorAll('.msg').length > 3"));
+        await page.eval("document.getElementById('conv-menu').click()");
+        await waitFor('Menü', () => page.eval("!!document.querySelector('.menu.chat-menu')"), 3000);
+        await settle();
+        await capture(`desktop-menu-${theme}-${lang}`);
+        await page.eval('closeFloating(); closeChat()');
+      }
+      if (scenes.includes('gallery')) {
+        // „Medien, Links und Doks“ in der Leiste rechts (gallery.js).
+        await page.eval(`closeFloating(); showSection('chats'); openChat(${JSON.stringify(data.chats.lena)})`);
+        await waitFor('Chat offen', () => page.eval("document.querySelectorAll('.msg').length > 3"));
+        await page.eval("openGallery('media')");
+        await waitFor('Galerie', () => page.eval("!!document.querySelector('#panel .gallery-tile, #panel .empty-list')"), 8000);
+        await settle();
+        await capture(`desktop-gallery-${theme}-${lang}`);
+        await page.eval('closeChat()');
+      }
+      for (const scene of scenes.filter((x) => ['settings', 'settings-chats', 'profile', 'calls'].includes(x))) {
+        const [section, page2] = scene.split('-');
+        await page.eval(`closeFloating(); closeChat(); showSection(${JSON.stringify(section)}); ${page2 ? `openSettingsPage(${JSON.stringify(page2)})` : ''}`);
+        if (scene === 'calls') await waitFor('Anrufliste', () => page.eval("document.querySelectorAll('#call-list .call-row').length > 3"), 8000);
+        await settle();
+        await capture(`desktop-${scene}-${theme}-${lang}`);
+      }
+      await page.eval("showSection('chats')");
     }
   } finally {
     phone?.close();
@@ -574,6 +631,7 @@ async function main() {
     out,
     dir,
     themes: arg('themes', 'dark light').split(/\s+/).filter(Boolean),
+    scenes: arg('scenes', 'chat group').split(/\s+/).filter(Boolean),
     width: Number(arg('width', 1440)),
     height: Number(arg('height', 900)),
     scale: Number(arg('scale', 2)),

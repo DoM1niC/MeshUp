@@ -26,6 +26,47 @@ const INITIALS_LIGHT = [['#ffe8d5', '#a35a1d'], ['#d7eefb', '#1a6ca0'], ['#ddf5e
 const INITIALS_DARK = [['#3e2d23', '#f2a65a'], ['#0f3349', '#53bdeb'], ['#1c3a2b', '#7fd99b'], ['#34254a', '#c58af9'], ['#123a3a', '#4fd1c5'], ['#3e1f2e', '#ff72a1'], ['#3f2020', '#ff8a80'], ['#3a3418', '#ffd54f']];
 const darkMode = window.matchMedia('(prefers-color-scheme: dark)');
 
+/**
+ * Design wie in der App: „system“ (Standard), „light“ oder „dark“ – gewählt in den Einstellungen und hier gemerkt.
+ * data-theme an <html> schaltet die Farben in style.css; ohne Attribut gilt das System.
+ */
+let themeChoice = storedTheme();
+applyTheme();
+
+function storedTheme() {
+  try {
+    const v = localStorage.getItem('theme');
+    return v === 'light' || v === 'dark' ? v : 'system';
+  } catch {
+    return 'system';
+  }
+}
+
+function applyTheme() {
+  if (themeChoice === 'system') delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = themeChoice;
+  // Am Computer folgen auch Dialoge des Systems und der Fensterhintergrund (titlebar.js, main.js).
+  window.meshupWindow?.setTheme(themeChoice);
+}
+
+function isDark() {
+  return themeChoice === 'dark' || (themeChoice === 'system' && darkMode.matches);
+}
+
+function setTheme(choice) {
+  if (choice === themeChoice) return;
+  themeChoice = choice;
+  try {
+    if (choice === 'system') localStorage.removeItem('theme');
+    else localStorage.setItem('theme', choice);
+  } catch {
+    // nur für diese Sitzung
+  }
+  applyTheme();
+  // Namens- und Initialenfarben hängen am Design: alles neu zeichnen.
+  if (S.layout === 'main') renderMain();
+}
+
 const ICONS = {
   more: 'M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z',
   search: 'M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z',
@@ -79,6 +120,25 @@ const ICONS = {
   block: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zM4 12c0-4.42 3.58-8 8-8 1.85 0 3.55.63 4.9 1.69L5.69 16.9A7.902 7.902 0 0 1 4 12zm8 8c-1.85 0-3.55-.63-4.9-1.69L18.31 7.1A7.902 7.902 0 0 1 20 12c0 4.42-3.58 8-8 8z',
   timer: 'M15 1H9v2h6V1zm-4 13h2V8h-2v6zm8.03-6.61 1.42-1.42c-.43-.51-.9-.99-1.41-1.41l-1.42 1.42A8.962 8.962 0 0 0 12 4c-4.97 0-9 4.03-9 9s4.02 9 9 9 9-4.03 9-9c0-2.12-.74-4.07-1.97-5.61zM12 20c-3.87 0-7-3.13-7-7s3.13-7 7-7 7 3.13 7 7-3.13 7-7 7z',
   add: 'M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z',
+  // Leiste links (nav.js): Bereiche und Einstellungen, Material-Symbole wie in der App
+  chat: 'M20 2H4c-1.1 0-1.99.9-1.99 2L2 22l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM6 9h12v2H6V9zm8 5H6v-2h8v2zm4-6H6V6h12v2z',
+  settings:
+    'M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.488.488 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z',
+  bell: 'M12 22c1.1 0 2-.9 2-2h-4c0 1.1.89 2 2 2zm6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z',
+  keyboard:
+    'M20 5H4c-1.1 0-1.99.9-1.99 2L2 17c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm-9 3h2v2h-2V8zm0 3h2v2h-2v-2zM8 8h2v2H8V8zm0 3h2v2H8v-2zm-1 2H5v-2h2v2zm0-3H5V8h2v2zm9 7H8v-2h8v2zm0-4h-2v-2h2v2zm0-3h-2V8h2v2zm3 3h-2v-2h2v2zm0-3h-2V8h2v2z',
+  help: 'M11 18h2v-2h-2v2zm1-16C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-14c-2.21 0-4 1.79-4 4h2c0-1.1.9-2 2-2s2 .9 2 2c0 2-3 1.75-3 5h2c0-2.25 3-2.5 3-5 0-2.21-1.79-4-4-4z',
+  logout: 'M17 7l-1.41 1.41L18.17 11H8v2h10.17l-2.58 2.58L17 17l5-5zM4 5h8V3H4c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h8v-2H4V5z',
+  palette:
+    'M12 3c-4.97 0-9 4.03-9 9s4.03 9 9 9c.83 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c2.76 0 5-2.24 5-5 0-4.42-4.03-8-9-8zm-5.5 9c-.83 0-1.5-.67-1.5-1.5S5.67 9 6.5 9 8 9.67 8 10.5 7.33 12 6.5 12zm3-4C8.67 8 8 7.33 8 6.5S8.67 5 9.5 5s1.5.67 1.5 1.5S10.33 8 9.5 8zm5 0c-.83 0-1.5-.67-1.5-1.5S13.67 5 14.5 5s1.5.67 1.5 1.5S15.33 8 14.5 8zm3 4c-.83 0-1.5-.67-1.5-1.5S16.67 9 17.5 9s1.5.67 1.5 1.5-.67 1.5-1.5 1.5z',
+  camera:
+    'M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2 7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z',
+  callMade: 'M9 5v2h6.59L4 18.59 5.41 20 17 8.41V15h2V5z',
+  callReceived: 'M20 5.41 18.59 4 7 15.59V9H5v10h10v-2H8.41z',
+  callMissed: 'M19.59 7 12 14.59 6.41 9H11V7H3v8h2v-4.59l7 7 9-9z',
+  callMissedOut: 'M3 8.41l9 9 7-7V15h2V7h-8v2h4.59L12 14.59 4.41 7 3 8.41z',
+  gallery: 'M22 16V4c0-1.1-.9-2-2-2H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2zm-11-4 2.03 2.71L16 11l4 5H8l3-4zM2 6v14c0 1.1.9 2 2 2h14v-2H4V6H2z',
+  link: 'M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1zM8 13h8v-2H8v2zm9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1s-1.39 3.1-3.1 3.1h-4V17h4c2.76 0 5-2.24 5-5s-2.24-5-5-5z',
   star: 'M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z',
   drag: 'M20 9H4v2h16V9zM4 15h16v-2H4v2z',
   text: 'M2.5 4v3h5v12h3V7h5V4h-13zm19 5h-9v3h3v7h3v-7h3V9z',
@@ -188,6 +248,11 @@ const S = {
   restoreScroll: null,
   /** Chatliste dieser Verbindung schon da? Bis dahin Platzhalter statt „Noch keine Chats“. */
   chatsLoaded: false,
+  /** Bereiche der Leiste links (nav.js): offene Seite der Einstellungen, Feld des Profils in Bearbeitung, Anrufliste. */
+  settingsPage: null,
+  profileEdit: null,
+  calls: null,
+  callsSeen: 0,
 };
 
 // ------------------------------------------------------------------ Hilfsfunktionen
@@ -237,7 +302,7 @@ function javaHash(s) {
 }
 
 function senderColor(key) {
-  const palette = darkMode.matches ? NAMES_DARK : NAMES_LIGHT;
+  const palette = isDark() ? NAMES_DARK : NAMES_LIGHT;
   return palette[(javaHash(key || '') & 0x7fffffff) % palette.length];
 }
 
@@ -283,15 +348,15 @@ function loadMedia(key, params) {
 function avatar(avatarId, size, name, colorKey, group = false) {
   const el = h('div', { class: 'avatar', style: { width: `${size}px`, height: `${size}px`, fontSize: `${Math.round(size * 0.4)}px` } });
   const initials = group ? null : initialsOf(name);
-  const pairs = darkMode.matches ? INITIALS_DARK : INITIALS_LIGHT;
+  const pairs = isDark() ? INITIALS_DARK : INITIALS_LIGHT;
   if (initials) {
     const [bg, fg] = pairs[(((javaHash(colorKey || name || '') % pairs.length) + pairs.length) % pairs.length)];
     el.style.background = bg;
     el.style.color = fg;
     el.textContent = initials;
   } else {
-    el.style.background = darkMode.matches ? '#3b4a54' : '#dfe5e7';
-    el.style.color = darkMode.matches ? '#aebac1' : '#ffffff';
+    el.style.background = isDark() ? '#3b4a54' : '#dfe5e7';
+    el.style.color = isDark() ? '#aebac1' : '#ffffff';
     const i = icon(group === 'broadcast' ? 'broadcast' : group ? 'group' : 'person');
     i.style.width = i.style.height = `${Math.round(size * 0.6)}px`;
     el.append(i);
@@ -457,15 +522,23 @@ function toggledShut(selector) {
  * el fest neben anchor (Element oder schon gemessenes Rechteck, etwa von einem inzwischen geschlossenen Menü). Gemessen
  * wird die Größe ohne die laufende Einblend-Animation (offsetWidth); das Menü wächst aus der Ecke am Anker.
  */
+/** Oberste Stelle für Menüs und Popover: unter der eigenen Titelleiste am Computer (titlebar.js), sonst 8 px. */
+function floatTop() {
+  return 8 + (parseFloat(getComputedStyle(document.body).getPropertyValue('--titlebar-h')) || 0);
+}
+
 function placeNear(el, anchor, above = true) {
   document.body.append(el);
   const a = anchor instanceof Element ? anchor.getBoundingClientRect() : anchor;
   const w = el.offsetWidth;
   const hgt = el.offsetHeight;
+  const minTop = floatTop();
   let left = Math.min(Math.max(8, a.left + a.width / 2 - w / 2), window.innerWidth - w - 8);
   let top = above ? a.top - hgt - 8 : a.bottom + 6;
-  if (top < 8) top = a.bottom + 6;
-  if (top + hgt > window.innerHeight - 8) top = Math.max(8, a.top - hgt - 8);
+  if (top < minTop) top = a.bottom + 6;
+  if (top + hgt > window.innerHeight - 8) top = Math.max(minTop, a.top - hgt - 8);
+  // Steht der Anker selbst schon oben aus dem Bild (weggescrollt): wenigstens ganz zu sehen, nie unter der Titelleiste.
+  top = Math.max(minTop, top);
   el.style.left = `${left}px`;
   el.style.top = `${top}px`;
   const originX = Math.min(Math.max(0, a.left + a.width / 2 - left), w);
@@ -574,7 +647,13 @@ function renderMain() {
     // Von der Kopplungsseite (gerade gekoppelt) bzw. beim Start: die Hauptansicht blendet ein.
     const fromPairing = S.layout === 'pair';
     S.layout = 'main';
-    const app = h('div', { class: 'app' }, h('aside', { class: 'sidebar', id: 'sidebar' }), h('main', { class: 'conversation', id: 'conversation' }));
+    const app = h(
+      'div',
+      { class: 'app' },
+      h('nav', { class: 'rail', id: 'rail', 'aria-label': t('menu') }),
+      h('aside', { class: 'sidebar', id: 'sidebar' }),
+      h('main', { class: 'conversation', id: 'conversation' }),
+    );
     document.getElementById('root').replaceChildren(app);
     MeshMotion.enter(app, fromPairing ? [{ opacity: 0, transform: 'scale(0.98)' }, { opacity: 1, transform: 'none' }] : [{ opacity: 0 }, { opacity: 1 }], MeshMotion.DUR.slow);
   }
@@ -594,6 +673,8 @@ function renderSidebar() {
       for (const el of side.children) MeshMotion.enter(el, [{ opacity: 0, transform: `translateX(${back ? 16 : -16}px)` }, { opacity: 1, transform: 'none' }], MeshMotion.DUR.slow);
     });
   }
+  refreshRail();
+  if (S.sideMode === 'calls' || S.sideMode === 'settings' || S.sideMode === 'profile') return side.replaceChildren(...navSidebar());
   if (S.sideMode === 'contacts') return side.replaceChildren(...contactsSidebar());
   if (S.sideMode === 'status') return side.replaceChildren(...statusSidebar());
   if (S.sideMode === 'starred') return side.replaceChildren(...starredSidebar());
@@ -601,14 +682,12 @@ function renderSidebar() {
   // Wer gerade im Suchfeld tippt, tippt nach dem Neuzeichnen (neuer Stand vom Handy) dort weiter.
   const typing = document.activeElement?.id === 'search' ? document.activeElement : null;
   const caret = typing ? [typing.selectionStart, typing.selectionEnd] : null;
-  const me = S.profile;
+  // Wie die App: oben „MeshUp“ in der Titelfarbe; Profil und Status stehen jetzt in der Leiste links (nav.js).
   const head = h(
     'div',
     { class: 'side-head' },
-    avatar(me?.avatarId, 40, me?.name || st.phone?.name, me?.key),
-    h('h2', {}, t('chats')),
-    h('button', { class: 'icon-btn', title: lockTitle('status', t('status')), disabled: !st.connected || !canUse('status'), onclick: () => showStatus() }, icon('status')),
-    h('button', { class: 'icon-btn', title: lockTitle('contacts', t('new_chat')), disabled: !st.connected || !canUse('contacts'), onclick: () => showContacts() }, icon('chatAdd')),
+    h('h2', { class: 'brand' }, 'MeshUp'),
+    h('button', { class: 'icon-btn fab-btn', title: lockTitle('contacts', t('new_chat')), 'aria-label': t('new_chat'), disabled: !st.connected || !canUse('contacts'), onclick: () => showContacts() }, icon('chatAdd')),
     h('button', { class: 'icon-btn', title: t('menu'), onclick: (e) => { e.stopPropagation(); openMainMenu(e.currentTarget); } }, icon('more')),
   );
   const banner = linkBanner(st);
@@ -814,9 +893,12 @@ function openMainMenu(anchor) {
   if (toggledShut('.menu.main-menu')) return;
   const st = S.app;
   const phone = st.phone;
+  // Eintrag mit Symbol; feature: nötige Funktion der App auf dem Handy (sonst gesperrt mit Erklärung).
+  const mainItem = (iconName, label, onClick, feature = null) =>
+    h('button', { disabled: !!feature && !canUse(feature), title: feature && !canUse(feature) ? t('needs_update') : null, onclick: onClick }, icon(iconName), h('span', {}, label));
   const menu = h(
     'div',
-    { class: 'menu main-menu' },
+    { class: 'menu with-icons main-menu' },
     h(
       'div',
       { class: 'menu-info' },
@@ -825,33 +907,30 @@ function openMainMenu(anchor) {
       h('div', {}, t(st.web ? 'web_this_browser' : 'this_computer', { name: st.name })),
       st.web ? h('div', { class: 'web-origin' }, t('web_origin_short', { origin: st.origin || '', node: st.relay?.label || '' })) : null,
     ),
-    st.connected ? h('button', { disabled: !canUse('contacts'), title: canUse('contacts') ? null : t('needs_update'), onclick: () => showContacts() }, t('new_chat')) : null,
-    st.connected ? h('button', { disabled: !canUse('groups'), title: canUse('groups') ? null : t('needs_update'), onclick: () => newGroup() }, t('new_group')) : null,
-    st.connected ? h('button', { disabled: !canUse('broadcast'), title: canUse('broadcast') ? null : t('needs_update'), onclick: () => newBroadcast() }, t('new_broadcast')) : null,
-    st.connected ? h('button', { disabled: !canUse('status'), title: canUse('status') ? null : t('needs_update'), onclick: () => showStatus() }, t('status')) : null,
-    st.connected ? h('button', { onclick: () => showStarred() }, t('starred_messages')) : null,
-    h('button', { onclick: () => { closeFloating(); document.getElementById('search')?.focus(); } }, t('search_chats')),
-    h('button', { onclick: () => openRelinkDialog() }, t('relink')),
-    h(
-      'button',
-      {
-        class: 'danger',
-        onclick: () => {
-          closeFloating();
-          // Im Browser heißt es „Abmelden“ – und löscht alles, was dieser Browser gespeichert hat.
-          dialog({
-            title: t(st.web ? 'web_logout_title' : 'unlink_title'),
-            text: t(st.web ? 'web_logout_text' : 'unlink_text'),
-            confirm: t(st.web ? 'web_logout_confirm' : 'unlink_confirm'),
-            danger: true,
-            onConfirm: () => api.unlink(),
-          });
-        },
-      },
-      t(st.web ? 'web_logout' : 'unlink'),
-    ),
+    st.connected ? mainItem('chatAdd', t('new_chat'), () => showContacts(), 'contacts') : null,
+    st.connected ? mainItem('group', t('new_group'), () => newGroup(), 'groups') : null,
+    st.connected ? mainItem('broadcast', t('new_broadcast'), () => newBroadcast(), 'broadcast') : null,
+    st.connected ? mainItem('star', t('starred_messages'), () => showStarred()) : null,
+    mainItem('search', t('search_chats'), () => { closeFloating(); document.getElementById('search')?.focus(); }),
+    h('div', { class: 'menu-sep' }),
+    mainItem('phone', t('relink'), () => openRelinkDialog()),
+    mainItem('settings', t('settings'), () => showSection('settings')),
+    h('button', { class: 'danger', onclick: () => confirmUnlink() }, icon('logout'), h('span', {}, t(st.web ? 'web_logout' : 'unlink'))),
   );
   placeNear(menu, anchor, false);
+}
+
+/** Entkoppeln (am Computer) bzw. Abmelden (im Browser – löscht alles, was dieser Browser gespeichert hat). */
+function confirmUnlink() {
+  closeFloating();
+  const web = !!S.app?.web;
+  dialog({
+    title: t(web ? 'web_logout_title' : 'unlink_title'),
+    text: t(web ? 'web_logout_text' : 'unlink_text'),
+    confirm: t(web ? 'web_logout_confirm' : 'unlink_confirm'),
+    danger: true,
+    onConfirm: () => api.unlink(),
+  });
 }
 
 /** Filter der Chatliste wählen und für den nächsten Start merken. */
@@ -941,13 +1020,13 @@ function chatRowEl(c) {
       ),
     ),
   );
-  row._av = JSON.stringify([c.avatarId ?? null, c.title, c.id, avatarKind(c), !!c.online, darkMode.matches]);
+  row._av = JSON.stringify([c.avatarId ?? null, c.title, c.id, avatarKind(c), !!c.online, isDark()]);
   return row;
 }
 
 /** Stand einer Zeile – ändert er sich, wird sie neu gezeichnet (auch die Uhrzeit „Gestern“ zählt). */
 function chatRowSig(c) {
-  return JSON.stringify([c, c.id === S.open, darkMode.matches, chatTime(c.lastTime)]);
+  return JSON.stringify([c, c.id === S.open, isDark(), chatTime(c.lastTime)]);
 }
 
 /** Zeile auf den neuen Stand bringen, ohne sie zu ersetzen (Hover, Position für FLIP bleiben); Plakette ein- bzw. aus. */
@@ -1048,6 +1127,8 @@ function netBadge(c) {
 }
 
 function welcome() {
+  const section = sectionWelcome();
+  if (section) return section;
   return h(
     'div',
     { class: 'welcome' },
@@ -2200,7 +2281,7 @@ function rowContext(chat) {
     S.profile?.avatarId ?? null,
     S.profile?.name ?? null,
     S.profile?.key ?? null,
-    darkMode.matches,
+    isDark(),
     S.app?.phoneApi ?? null,
     S.app?.unsupported ?? null,
     !!S.app?.connected,
@@ -2941,16 +3022,21 @@ function onChats(chats) {
   const visible = S.focused ? S.open : null;
   const r = S.notifier.update(chats, { visible });
   r.close.forEach((id) => api.closeNotifications?.(id));
-  for (const { chat: c, key, unread } of r.notify) {
+  // Einstellungen → Benachrichtigungen (nav.js): ganz aus bzw. ohne den Text der Nachricht.
+  const prefs = notifyPrefs();
+  for (const { chat: c, key, unread } of prefs.messages ? r.notify : []) {
     // Ohne Markierungszeichen der Formatierung – Benachrichtigungen können nicht formatieren. Je Chat eine: Mit
     // mehreren Ungelesenen steht ihre Zahl hinter dem Namen.
     const title = unread > 1 ? `${c.title} (${unread > 99 ? '99+' : unread})` : c.title;
-    api.notify({ title, body: plainPreview(c.lastText, c.lastKind) || t('new_message'), chat: c.id, key, avatarId: c.avatarId || null });
+    const body = prefs.preview ? plainPreview(c.lastText, c.lastKind) || t('new_message') : t('new_message');
+    api.notify({ title, body, chat: c.id, key, avatarId: c.avatarId || null });
   }
   api.badge(r.badge);
   S.chats = chats;
   S.chatsLoaded = true;
   renderChatList();
+  refreshRail();
+  MeshBoot.done();
   updateConversationHead();
   syncNetWatch();
   if (S.open && S.focused && currentChat()?.unread > 0) markRead();
@@ -2970,7 +3056,10 @@ async function loadAll() {
     renderSidebar();
     if (S.open) openChat(S.open);
     else renderComposer();
+    // Anrufliste (Stufe 16) im Hintergrund – für den Zähler verpasster Anrufe an der Leiste.
+    loadCalls(true);
   } catch (e) {
+    MeshBoot.done();
     toast(t('load_failed', { error: errorText(e) }));
   }
 }
@@ -2980,6 +3069,9 @@ function onEvent(m) {
   else if (m.e === 'stories') {
     S.stories = m.authors;
     if (S.sideMode === 'status') renderSidebar();
+    else refreshRail();
+  } else if (m.e === 'calls') {
+    onCallsEvent(m.calls || []);
   } else if (m.e === 'chats') {
     S.chatsSeq++;
     onChats(m.chats);
@@ -3028,6 +3120,15 @@ function refreshLocks() {
   refreshCallHead();
 }
 
+/** Ladebildschirm (boot.js): was gerade passiert – beim Koppeln weg, sonst bis die Chatliste da ist. */
+function bootStep(st) {
+  if (!MeshBoot.active) return;
+  if (!st.paired) return MeshBoot.done();
+  if (st.connected) return MeshBoot.step(0.7, t('boot_chats'));
+  if (st.link?.state === 'node') return MeshBoot.step(0.3, t('boot_node'));
+  return MeshBoot.step(0.45, t('boot_phone', { phone: st.phone?.name || t('your_phone') }));
+}
+
 function onState(st) {
   const wasConnected = S.app?.connected;
   const wasPaired = S.app?.paired;
@@ -3040,6 +3141,7 @@ function onState(st) {
   refreshRelinkDialog();
   // Ohne Handy kein Anruf am Computer (das Handy schickt den Stand nach dem Verbinden neu).
   if (wasConnected && !st.connected) onCallDisconnected();
+  bootStep(st);
   if (!st.paired) {
     S.profile = null;
     S.chats = [];
@@ -3103,7 +3205,11 @@ document.addEventListener('keydown', (e) => {
       renderComposer();
     } else if (S.panel) {
       closePanel();
-    } else if (S.sideMode !== 'chats') {
+    } else if (S.sideMode === 'settings' && S.settingsPage) {
+      S.settingsPage = null;
+      renderSidebar();
+    } else if (S.sideMode === 'contacts' || S.sideMode === 'starred') {
+      // Unteransichten der Chats; Bereiche der Leiste (Status, Anrufe …) bleiben offen.
       S.sideMode = 'chats';
       renderSidebar();
     } else {
@@ -3116,7 +3222,8 @@ document.addEventListener('keydown', (e) => {
 });
 
 darkMode.addEventListener('change', () => {
-  if (S.layout === 'main') renderMain();
+  // Folgt das Design dem System, zeichnet ein Wechsel dort alles neu (Namens- und Initialenfarben).
+  if (themeChoice === 'system' && S.layout === 'main') renderMain();
 });
 
 setInterval(() => {
@@ -3126,6 +3233,7 @@ setInterval(() => {
 }, 60000);
 
 (async () => {
+  MeshBoot.step(0.15, t('boot_loading'));
   api.onState(onState);
   api.onEvent(onEvent);
   api.onTransfer(onTransfer);

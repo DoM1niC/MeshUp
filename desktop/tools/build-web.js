@@ -76,12 +76,14 @@ async function build({ out, relay, minify = false, quiet = false }) {
   files.set('index.html', fs.readFileSync(path.join(WEB, 'index.html'), 'utf8').replace(/%VERSION%/g, ver));
   files.set('manifest.webmanifest', fs.readFileSync(path.join(WEB, 'manifest.webmanifest'), 'utf8'));
   for (const icon of fs.readdirSync(path.join(WEB, 'icons'))) files.set(icon, fs.readFileSync(path.join(WEB, 'icons', icon)));
+  // Schrift (Roboto wie die App) samt Lizenz – app.css verweist auf fonts/…, wie style.css am Computer.
+  for (const font of fs.readdirSync(path.join(RENDERER, 'fonts'))) files.set(`fonts/${font}`, fs.readFileSync(path.join(RENDERER, 'fonts', font)));
   if (/<script>|\son\w+=/i.test(files.get('index.html'))) throw new Error('index.html darf keine Inline-Skripte enthalten (CSP)');
 
   const hash = crypto.createHash('sha256');
   for (const [name, data] of [...files].sort(([a], [b]) => a.localeCompare(b))) hash.update(name).update(data);
   const cacheName = `meshup-web-${hash.digest('hex').slice(0, 12)}`;
-  const shell = ['index.html', 'app.js', 'app.css', 'callcodec.js', 'callworklet.js', 'manifest.webmanifest', ...[...files.keys()].filter((n) => /\.(png|svg)$/.test(n))];
+  const shell = ['index.html', 'app.js', 'app.css', 'callcodec.js', 'callworklet.js', 'manifest.webmanifest', ...[...files.keys()].filter((n) => /\.(png|svg|woff2)$/.test(n))];
   files.set(
     'sw.js',
     fs
@@ -96,7 +98,10 @@ async function build({ out, relay, minify = false, quiet = false }) {
     if (name === 'README.md') continue;
     fs.rmSync(path.join(out, name), { recursive: true, force: true });
   }
-  for (const [name, data] of files) fs.writeFileSync(path.join(out, name), data);
+  for (const [name, data] of files) {
+    fs.mkdirSync(path.dirname(path.join(out, name)), { recursive: true });
+    fs.writeFileSync(path.join(out, name), data);
+  }
   const size = (n) => `${Math.round(Buffer.byteLength(files.get(n)) / 1024)} KiB`;
   if (!quiet) console.log(`MeshUp im Browser ${ver} → ${path.relative(process.cwd(), out) || '.'} (app.js ${size('app.js')}, app.css ${size('app.css')}, Cache ${cacheName}, Mesh-Node ${relay})`);
   return { out, version: ver, cacheName, files: [...files.keys()] };

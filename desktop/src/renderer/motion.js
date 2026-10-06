@@ -1,5 +1,5 @@
 'use strict';
-/* global MeshI18n */
+/* global floatTop, MeshI18n */
 
 /*
  * Bewegung der Oberfläche wie bei WhatsApp Web: kurze, dezente Übergänge (nur transform und opacity) statt hartem
@@ -303,12 +303,27 @@
     menu.insertBefore(item, menu.querySelector('button.danger'));
     // Das Menü steht schon; mit der neuen Zeile darf es nicht aus dem Fenster ragen (Höhe ohne laufende Animation).
     const top = parseFloat(menu.style.top) || 0;
-    if (top + menu.offsetHeight > window.innerHeight - 8) menu.style.top = `${Math.max(8, window.innerHeight - 8 - menu.offsetHeight)}px`;
+    if (top + menu.offsetHeight > window.innerHeight - 8) menu.style.top = `${Math.max(floatTop(), window.innerHeight - 8 - menu.offsetHeight)}px`;
   }
 
   new MutationObserver((records) => {
     for (const r of records) for (const n of r.addedNodes) if (n instanceof HTMLElement && n.classList.contains('menu')) extendMenu(n);
   }).observe(document.body, { childList: true });
+
+  // Derselbe Schalter in Einstellungen → Chats (nav.js).
+  document.addEventListener('meshup-settings', (e) => {
+    if (e.detail.page !== 'chats') return;
+    const { t } = MeshI18n;
+    e.detail.add({
+      kind: 'toggle',
+      cls: 'motion-setting',
+      title: t('motion'),
+      sub: reduce.matches ? t('motion_system_off') : t('motion_hint'),
+      checked: userEnabled() && !reduce.matches,
+      disabled: reduce.matches,
+      onChange: (on) => setEnabled(on),
+    });
+  });
 
   window.MeshMotion = Object.freeze({ DUR, EASE, EASE_IN, enabled, userEnabled, setEnabled, leave, animateRemoval, show, hide, enter, flip });
 })();

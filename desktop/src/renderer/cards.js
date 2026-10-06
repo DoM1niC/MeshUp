@@ -1,5 +1,5 @@
 'use strict';
-/* global h, icon, t, api, toast, errorText, simpleDialog, openMessageFile, saveMessageFile, initialsOf, javaHash, darkMode,
+/* global h, icon, t, api, toast, errorText, simpleDialog, openMessageFile, saveMessageFile, initialsOf, javaHash, isDark,
    INITIALS_DARK, INITIALS_LIGHT, LOCALE, fmtTime */
 
 /*
@@ -39,7 +39,7 @@ function cardAvatar(c, size) {
     return el;
   }
   const initials = initialsOf(c.name);
-  const pairs = darkMode.matches ? INITIALS_DARK : INITIALS_LIGHT;
+  const pairs = isDark() ? INITIALS_DARK : INITIALS_LIGHT;
   if (initials) {
     const [bg, fg] = pairs[((javaHash(c.name || '') % pairs.length) + pairs.length) % pairs.length];
     el.style.background = bg;

@@ -1,5 +1,5 @@
 'use strict';
-/* global api, S, h, icon, t, toast, errorText, closeFloating, placeNear, dialog, KIND, STATUS, fmtTime, avatar, renderComposer, renderMessages,
+/* global floatTop, api, S, h, icon, t, toast, errorText, closeFloating, placeNear, dialog, KIND, STATUS, fmtTime, avatar, renderComposer, renderMessages,
    openReactions, copyImageMessage, saveMessageFile, openMessageFile, overlayRoot, replyText, quoteEl, setStarred, setPinned, quoteThumb, canUse,
    lockTitle, openPanel, closePanel, panelHead, sameDay, isYesterday, fmtDayMonth, fmtFull, plainText, emojiCount, bigEmojiEl, bubbleEl, tickIcon,
    fmtShort, metaEl, currentChat, avatarKind, MeshDelivery, cardEl, openCard, saveCard, netBadge */
@@ -70,7 +70,7 @@ function openMessageMenu(m, anchor, point) {
     // An der Maus; gemessen ohne die laufende Einblend-Animation, es wächst aus der Ecke an der Maus.
     document.body.append(menu);
     const left = Math.min(point.x, window.innerWidth - menu.offsetWidth - 8);
-    const top = Math.min(point.y, window.innerHeight - menu.offsetHeight - 8);
+    const top = Math.max(floatTop(), Math.min(point.y, window.innerHeight - menu.offsetHeight - 8));
     menu.style.left = `${left}px`;
     menu.style.top = `${top}px`;
     menu.style.transformOrigin = `${Math.round(point.x - left)}px ${Math.round(point.y - top)}px`;

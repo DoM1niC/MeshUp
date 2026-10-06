@@ -549,8 +549,9 @@ async function main() {
     await sleep(300);
     await page.click('.compose-box .icon-btn');
     await waitFor('Panel', () => page.eval(`!!document.querySelector('.emoji-panel .ep-cell')`), 3000);
-    const colors = await page.eval(`(() => { const p = document.querySelector('.emoji-panel'); const probe = document.body.appendChild(Object.assign(document.createElement('i'), { style: 'color: var(--panel)' })); const c = getComputedStyle(probe).color; probe.remove(); return { bg: getComputedStyle(p).backgroundColor, panel: c, text: getComputedStyle(document.querySelector('.ep-title')).color }; })()`);
-    check('Dunkel: Panel in der dunklen Fläche', colors.bg === colors.panel && colors.bg === 'rgb(17, 27, 33)', JSON.stringify(colors));
+    const colors = await page.eval(`(() => { const p = document.querySelector('.emoji-panel'); const probe = document.body.appendChild(Object.assign(document.createElement('i'), { style: 'color: var(--raised)' })); const c = getComputedStyle(probe).color; probe.remove(); return { bg: getComputedStyle(p).backgroundColor, panel: c, text: getComputedStyle(document.querySelector('.ep-title')).color }; })()`);
+    // Schwebende Flächen wie in der App auf surfaceContainer (--raised), nicht auf dem Hintergrund.
+    check('Dunkel: Panel in der dunklen Fläche', colors.bg === colors.panel && colors.bg === 'rgb(26, 33, 37)', JSON.stringify(colors));
     await page.shot(shots, 'panel');
     await page.click(`.ep-tab[data-key="nature"]`);
     await nextFrame();
@@ -561,7 +562,7 @@ async function main() {
     await page.type(':bee');
     await nextFrame();
     const darkList = await page.eval(`getComputedStyle(document.querySelector('.emoji-suggest')).backgroundColor`);
-    check('Dunkel: Vorschläge in der dunklen Fläche', darkList === 'rgb(17, 27, 33)', darkList);
+    check('Dunkel: Vorschläge in der dunklen Fläche', darkList === 'rgb(26, 33, 37)', darkList);
     await page.shot(shots, 'vorschlaege');
     await page.key('Escape');
     await clearInput();

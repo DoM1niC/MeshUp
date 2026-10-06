@@ -37,40 +37,48 @@ function openChatMenu(anchor) {
   if (toggledShut('.menu.chat-menu')) return;
   const c = currentChat();
   if (!c) return;
-  const item = (label, fn, danger = false) => h('button', { class: danger ? 'danger' : '', onclick: () => { closeFloating(); fn(); } }, label);
+  // Mit Symbolen und Trennern wie WhatsApp Web (Symbole „clear“, „exit“ … aus chatmenu.js).
+  addChatMenuIcons();
+  const item = (label, iconName, fn, danger = false) => h('button', { class: danger ? 'danger' : '', onclick: () => { closeFloating(); fn(); } }, icon(iconName), h('span', {}, label));
+  const sep = () => h('div', { class: 'menu-sep' });
   const set = (params) => api.rpc('chatSet', { chat: c.id, ...params }).catch((e) => toast(errorText(e)));
   if (c.broadcast) {
     // Broadcast-Liste: Es kommt nichts herein, und es gilt die Nachrichtendauer der Einzelchats.
     const broadcastItems = [
-      item(t('broadcast_info'), () => openPanel('info')),
-      item(t('search_in_chat'), () => openPanel('search')),
-      item(c.pinned ? t('cm_unpin') : t('cm_pin'), () => set({ pinned: !c.pinned })),
-      item(c.favorite ? t('remove_favorite') : t('add_favorite'), () => set({ favorite: !c.favorite })),
-      item(t('clear_chat'), () => dialog({ title: t('clear_chat_title'), text: t('clear_chat_text'), confirm: t('clear_chat'), danger: true, onConfirm: () => api.rpc('clearChat', { chat: c.id }).catch((e) => toast(errorText(e))) }), true),
-      item(t('delete_broadcast'), () => deleteBroadcastDialog(c), true),
+      item(t('broadcast_info'), 'info', () => openPanel('info')),
+      item(t('search_in_chat'), 'search', () => openPanel('search')),
+      sep(),
+      item(c.pinned ? t('cm_unpin') : t('cm_pin'), 'pin', () => set({ pinned: !c.pinned })),
+      item(c.favorite ? t('remove_favorite') : t('add_favorite'), c.favorite ? 'star' : 'starOutline', () => set({ favorite: !c.favorite })),
+      sep(),
+      item(t('clear_chat'), 'clear', () => dialog({ title: t('clear_chat_title'), text: t('clear_chat_text'), confirm: t('clear_chat'), danger: true, onConfirm: () => api.rpc('clearChat', { chat: c.id }).catch((e) => toast(errorText(e))) }), true),
+      item(t('delete_broadcast'), 'delete', () => deleteBroadcastDialog(c), true),
     ];
-    placeNear(h('div', { class: 'menu chat-menu' }, broadcastItems), anchor, false);
+    placeNear(h('div', { class: 'menu with-icons chat-menu' }, broadcastItems), anchor, false);
     return;
   }
   const items = [
-    item(c.group ? t('group_info') : t('contact_info'), () => openPanel('info')),
-    item(t('search_in_chat'), () => openPanel('search')),
-    item(c.muted ? t('cm_unmute') : t('cm_mute'), () => set({ muted: !c.muted })),
-    item(c.pinned ? t('cm_unpin') : t('cm_pin'), () => set({ pinned: !c.pinned })),
-    item(c.favorite ? t('remove_favorite') : t('add_favorite'), () => set({ favorite: !c.favorite })),
+    item(c.group ? t('group_info') : t('contact_info'), 'info', () => openPanel('info')),
+    item(t('search_in_chat'), 'search', () => openPanel('search')),
+    canUse('gallery') ? item(t('media_links_docs'), 'gallery', () => openGallery('media')) : null,
+    sep(),
+    item(c.muted ? t('cm_unmute') : t('cm_mute'), c.muted ? 'bell' : 'muted', () => set({ muted: !c.muted })),
+    item(c.pinned ? t('cm_unpin') : t('cm_pin'), 'pin', () => set({ pinned: !c.pinned })),
+    item(c.favorite ? t('remove_favorite') : t('add_favorite'), c.favorite ? 'star' : 'starOutline', () => set({ favorite: !c.favorite })),
   ];
-  if (!c.group || (c.active && c.admin)) items.push(item(t('disappearing'), () => timerDialog(c)));
-  items.push(item(t('clear_chat'), () => dialog({ title: t('clear_chat_title'), text: t('clear_chat_text'), confirm: t('clear_chat'), danger: true, onConfirm: () => api.rpc('clearChat', { chat: c.id }).catch((e) => toast(errorText(e))) }), true));
+  if (!c.group || (c.active && c.admin)) items.push(item(t('disappearing'), 'timer', () => timerDialog(c)));
+  items.push(sep());
+  items.push(item(t('clear_chat'), 'clear', () => dialog({ title: t('clear_chat_title'), text: t('clear_chat_text'), confirm: t('clear_chat'), danger: true, onConfirm: () => api.rpc('clearChat', { chat: c.id }).catch((e) => toast(errorText(e))) }), true));
   // Netz-Chats: Blockieren und Verlassen kann die App dort nicht (wie im Menü der Chatliste, chatmenu.js).
   if (!c.group && c.peerKey && !c.network) {
-    items.push(item(c.blocked ? t('unblock') : t('block'), () => blockDialog(c), !c.blocked));
+    items.push(item(c.blocked ? t('unblock') : t('block'), 'block', () => blockDialog(c), !c.blocked));
   } else if (c.group && c.active && !c.network) {
-    items.push(item(t('leave_group'), () => dialog({ title: t('leave_group_title', { name: c.title }), text: t('leave_group_text'), confirm: t('leave_group'), danger: true, onConfirm: () => api.rpc('group', { chat: c.id, action: 'leave' }).catch((e) => toast(errorText(e))) }), true));
+    items.push(item(t('leave_group'), 'exit', () => dialog({ title: t('leave_group_title', { name: c.title }), text: t('leave_group_text'), confirm: t('leave_group'), danger: true, onConfirm: () => api.rpc('group', { chat: c.id, action: 'leave' }).catch((e) => toast(errorText(e))) }), true));
   }
   items.push(
-    item(t('delete_chat'), () => dialog({ title: t('delete_chat_title'), text: t('delete_chat_text'), confirm: t('delete_chat'), danger: true, onConfirm: () => api.rpc('deleteChat', { chat: c.id }).then(() => closeChatAfterDelete(c.id)).catch((e) => toast(errorText(e))) }), true),
+    item(t('delete_chat'), 'delete', () => dialog({ title: t('delete_chat_title'), text: t('delete_chat_text'), confirm: t('delete_chat'), danger: true, onConfirm: () => api.rpc('deleteChat', { chat: c.id }).then(() => closeChatAfterDelete(c.id)).catch((e) => toast(errorText(e))) }), true),
   );
-  placeNear(h('div', { class: 'menu chat-menu' }, items), anchor, false);
+  placeNear(h('div', { class: 'menu with-icons chat-menu' }, items.filter(Boolean)), anchor, false);
 }
 
 function closeChatAfterDelete(id) {
@@ -163,6 +171,11 @@ async function renderPanel() {
     renderMessageInfoPanel(panel);
     return;
   }
+  if (S.panel === 'gallery') {
+    // „Medien, Links und Doks“ (gallery.js).
+    renderGalleryPanel(panel);
+    return;
+  }
   const chat = S.open;
   panel.replaceChildren(panelHead(infoTitle(currentChat())), h('div', { class: 'panel-body' }, h('div', { class: 'spinner center' })));
   try {
@@ -239,6 +252,7 @@ function networkInfoEl(info) {
           info.aboutAt ? h('div', { class: 'info-sub' }, new Date(info.aboutAt).toLocaleDateString()) : null,
         )
       : null,
+    galleryCard(c?.id),
     h('div', { class: 'info-card' }, h('div', { class: 'info-label' }, t('net_security_title')), h('div', {}, info.security || '')),
     h('div', { class: 'info-card' }, starredAction()),
     info.group && members.length
@@ -269,6 +283,7 @@ function contactInfoEl(info) {
       h('div', { class: 'info-badges' }, info.verified ? h('span', { class: 'chip ok' }, icon('check'), t('verified')) : null, !info.saved ? h('span', { class: 'chip' }, t('not_in_contacts')) : null),
     ),
     info.about ? h('div', { class: 'info-card' }, h('div', { class: 'info-label' }, t('about')), h('div', {}, info.about)) : null,
+    galleryCard(c?.id),
     h('div', { class: 'info-card' }, h('button', { class: 'info-action', onclick: () => timerDialog(c) }, icon('timer'), h('span', {}, t('disappearing')), h('span', { class: 'info-value' }, timerLabel(info.disappearing))), starredAction()),
     info.groups?.length
       ? h(
@@ -296,6 +311,7 @@ function groupInfoEl(info) {
       h('div', { class: 'info-sub' }, t('group_members', { count: info.members.length })),
       info.admin && info.active ? h('button', { class: 'link-btn', onclick: () => renameDialog(c, info.title) }, t('rename_group')) : null,
     ),
+    galleryCard(c?.id),
     h('div', { class: 'info-card' }, h('button', { class: 'info-action', disabled: !(info.admin && info.active), onclick: () => timerDialog(c) }, icon('timer'), h('span', {}, t('disappearing')), h('span', { class: 'info-value' }, timerLabel(info.disappearing))), starredAction()),
     h(
       'div',
@@ -848,7 +864,8 @@ function statusSidebar() {
     renderSidebar();
   };
   return [
-    h('div', { class: 'side-head sub' }, h('button', { class: 'icon-btn', title: t('back'), onclick: () => { S.sideMode = 'chats'; renderSidebar(); } }, icon('back')), h('h2', {}, t('status'))),
+    // Bereich der Leiste links (nav.js): ohne Zurück-Pfeil.
+    sectionHead(t('status')),
     h(
       'div',
       { class: 'chat-list' },

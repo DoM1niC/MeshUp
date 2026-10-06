@@ -1,5 +1,5 @@
 'use strict';
-/* global h, icon, toast */
+/* global floatTop, h, icon, toast */
 
 /*
  * Emoticons beim Tippen zu Emojis wie bei WhatsApp Web und Telegram: „:)“ → 🙂, „:D“ → 😀, „<3“ → ❤️ … – dieselbe
@@ -396,7 +396,7 @@
     menu.insertBefore(item, menu.querySelector('button.danger'));
     // app.js hat das Menü schon platziert; mit der neuen Zeile darf es nicht aus dem Fenster ragen.
     const r = menu.getBoundingClientRect();
-    if (r.bottom > window.innerHeight - 8) menu.style.top = `${Math.max(8, window.innerHeight - 8 - r.height)}px`;
+    if (r.bottom > window.innerHeight - 8) menu.style.top = `${Math.max(floatTop(), window.innerHeight - 8 - r.height)}px`;
   }
 
   if (typeof document !== 'undefined' && typeof MutationObserver === 'function' && typeof module === 'undefined') {
@@ -405,6 +405,13 @@
         for (const node of record.addedNodes) if (node instanceof HTMLElement && node.classList.contains('menu')) extendMenu(node);
       }
     }).observe(document.body, { childList: true });
+    // Derselbe Schalter in Einstellungen → Chats (nav.js).
+    document.addEventListener('meshup-settings', (e) => {
+      if (e.detail.page !== 'chats') return;
+      const lang = globalThis.MeshI18n?.lang || 'en';
+      const texts = Object.hasOwn(TEXTS, lang) ? TEXTS[lang] : TEXTS.en;
+      e.detail.add({ kind: 'toggle', cls: 'emoticons-setting', title: texts.label, sub: texts.hint, checked: enabled(), onChange: (on) => setEnabled(on) });
+    });
   }
 
   return { TABLE, words, fresh, before, allowed, edit, finish, attach, finishField, enabled, setEnabled };

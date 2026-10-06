@@ -1,0 +1,275 @@
+'use strict';
+/* global S, h, icon, t, api, toast, errorText, canUse, loadMedia, setImageSource, openPanel, renderPanel, openViewer, openMessageFile,
+   saveMessageFile, jumpTo, closePanel, bytes, duration, isVideo, KIND, MeshImageFile, MeshI18n */
+
+/*
+ * „Medien, Links und Doks“ eines Chats wie in der App (ui/chat/MediaGalleryScreen.kt): in der Info rechts eine Karte mit
+ * Anzahl und den neuesten Fotos, ein Klick öffnet die Übersicht in derselben Leiste – Reiter Medien (Raster nach Monaten),
+ * Dokumente und Links. Die Einträge kommen seitenweise vom Handy (Stufe 16, Anfrage „gallery“, neueste zuerst); Fotos und
+ * Videos öffnen das Vollbild zum Durchblättern, mit „Im Chat zeigen“.
+ */
+
+const GALLERY_PAGE = 60;
+
+/** Karte in der Kontakt-, Gruppen- bzw. Netz-Info: Titel, Anzahl, bis zu vier neueste Fotos und Videos. */
+function galleryCard(chat) {
+  if (!chat || !canUse('gallery')) return null;
+  const count = h('span', { class: 'info-value' });
+  const strip = h('div', { class: 'gallery-strip', hidden: true });
+  const card = h(
+    'div',
+    { class: 'info-card gallery-card' },
+    h('button', { class: 'info-action', onclick: () => openGallery('media') }, icon('gallery'), h('span', {}, t('media_links_docs')), count, icon('right', 'set-chev')),
+    strip,
+  );
+  api
+    .rpc('gallery', { chat, tab: 'media', limit: 4 })
+    .then((r) => {
+      if (r.counts) count.textContent = String(r.counts.total);
+      if (!r.items?.length) return;
+      strip.hidden = false;
+      strip.replaceChildren(...r.items.map((m) => galleryTile(m, () => openGallery('media', m.id))));
+    })
+    .catch(() => {});
+  return card;
+}
+
+/** Übersicht öffnen (Reiter tab); openId: danach gleich dieses Foto bzw. Video im Vollbild. */
+function openGallery(tab, openId = null) {
+  S.gallery = { chat: S.open, tab, items: [], more: true, loading: false, counts: S.gallery?.chat === S.open ? S.gallery.counts : null, seq: 0, openId };
+  openPanel('gallery');
+}
+
+function renderGalleryPanel(panel) {
+  const g = S.gallery;
+  if (!g || g.chat !== S.open) {
+    S.panel = 'info';
+    renderPanel();
+    return;
+  }
+  const tabs = [
+    ['media', t('gallery_media'), g.counts?.media],
+    ['docs', t('gallery_docs'), g.counts?.docs],
+    ['links', t('gallery_links'), g.counts?.links],
+  ];
+  const body = h('div', { class: 'panel-body gallery-body', id: 'gallery-body', onscroll: (e) => nearEnd(e.currentTarget) && loadGallery() });
+  panel.replaceChildren(
+    h(
+      'div',
+      { class: 'panel-head' },
+      h('button', { class: 'icon-btn', title: t('back'), 'aria-label': t('back'), onclick: () => openPanel('info') }, icon('back')),
+      h('h3', {}, t('media_links_docs')),
+    ),
+    h(
+      'div',
+      { class: 'gallery-tabs', role: 'tablist' },
+      tabs.map(([key, label, n]) =>
+        h(
+          'button',
+          { class: g.tab === key ? 'on' : '', role: 'tab', 'aria-selected': String(g.tab === key), onclick: () => switchGalleryTab(key) },
+          label,
+          typeof n === 'number' ? h('span', { class: 'gallery-n' }, String(n)) : null,
+        ),
+      ),
+    ),
+    body,
+  );
+  fillGallery(body);
+  if (!g.items.length && g.more && !g.loading) loadGallery();
+}
+
+function switchGalleryTab(tab) {
+  const g = S.gallery;
+  if (!g || g.tab === tab) return;
+  S.gallery = { ...g, tab, items: [], more: true, loading: false, seq: g.seq + 1, openId: null };
+  renderPanel();
+}
+
+const nearEnd = (el) => el.scrollTop + el.clientHeight > el.scrollHeight - 400;
+
+/** Nächste Seite vom Handy – hinter dem ältesten geladenen Eintrag. */
+async function loadGallery() {
+  const g = S.gallery;
+  if (!g || g.loading || !g.more) return;
+  g.loading = true;
+  const seq = g.seq;
+  const last = g.items.at(-1);
+  const params = { chat: g.chat, tab: g.tab, limit: GALLERY_PAGE };
+  if (last) Object.assign(params, { beforeTime: last.time, beforeId: last.id });
+  const body = document.getElementById('gallery-body');
+  if (body && !g.items.length) body.replaceChildren(h('div', { class: 'spinner center' }));
+  try {
+    const r = await api.rpc('gallery', params);
+    if (S.gallery !== g || g.seq !== seq) return;
+    g.items.push(...(r.items || []));
+    g.more = !!r.more;
+    if (r.counts) {
+      const fresh = !g.counts;
+      g.counts = r.counts;
+      // Erste Zahlen: Reiter mit Anzahl neu zeichnen (die Liste bleibt).
+      if (fresh && S.panel === 'gallery') {
+        g.loading = false;
+        renderPanel();
+        return;
+      }
+    }
+  } catch (e) {
+    g.more = false;
+    toast(errorText(e));
+  }
+  g.loading = false;
+  const el = document.getElementById('gallery-body');
+  if (!el || S.gallery !== g) return;
+  fillGallery(el);
+  if (g.openId) {
+    const id = g.openId;
+    g.openId = null;
+    openGalleryViewer(id);
+  }
+  // Füllt die erste Seite die Leiste nicht, gleich weiterladen.
+  if (g.more && nearEnd(el)) loadGallery();
+}
+
+function fillGallery(body) {
+  const g = S.gallery;
+  if (!g.items.length) {
+    body.replaceChildren(g.more ? h('div', { class: 'spinner center' }) : h('div', { class: 'empty-list' }, t(`gallery_empty_${g.tab}`)));
+    return;
+  }
+  const scroll = body.scrollTop;
+  if (g.tab === 'media') body.replaceChildren(...mediaSections(g.items));
+  else body.replaceChildren(h('div', { class: 'gallery-list' }, g.items.map(g.tab === 'docs' ? docRow : linkRow)));
+  if (g.more) body.append(h('div', { class: 'gallery-more' }, h('div', { class: 'spinner center' })));
+  body.scrollTop = scroll;
+}
+
+/** Raster je Monat, neueste zuerst – wie die Galerie am Handy. */
+function mediaSections(items) {
+  const fmt = new Intl.DateTimeFormat(MeshI18n.locale, { month: 'long', year: 'numeric' });
+  const groups = [];
+  for (const m of items) {
+    const label = fmt.format(new Date(m.time));
+    if (groups.at(-1)?.label !== label) groups.push({ label, items: [] });
+    groups.at(-1).items.push(m);
+  }
+  return groups.flatMap((gr) => [h('div', { class: 'list-label gallery-month' }, gr.label), h('div', { class: 'gallery-grid' }, gr.items.map((m) => galleryTile(m, () => openGalleryViewer(m.id))))]);
+}
+
+function isGalleryVideo(m) {
+  return m.kind === KIND.FILE && isVideo(m.file?.mime);
+}
+
+/** Quadratische Kachel: Foto bzw. Vorschaubild, Videos mit Dauer. */
+function galleryTile(m, onClick) {
+  const img = h('img', { alt: '', loading: 'lazy' });
+  const video = isGalleryVideo(m);
+  const tile = h(
+    'button',
+    { class: 'gallery-tile', title: m.text || '', onclick: onClick },
+    img,
+    video ? h('span', { class: 'gallery-video' }, icon('video'), m.file?.ms ? duration(m.file.ms) : null) : null,
+  );
+  const p = m.kind === KIND.IMAGE ? loadMedia(m.id, { message: m.id }) : m.file?.thumb ? loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true }) : null;
+  p?.then((url) => setImageSource(img, url)).catch(() => tile.classList.add('broken'));
+  if (!p) tile.classList.add('broken');
+  return tile;
+}
+
+/** Vollbild über die geladenen Fotos und Videos der Übersicht (älteste zuerst, wie im Chat), mit „Im Chat zeigen“. */
+function openGalleryViewer(id) {
+  const chat = S.gallery?.chat;
+  openViewer(id, {
+    items: () => [...(S.gallery?.items || [])].filter((m) => m.kind === KIND.IMAGE || isGalleryVideo(m) || MeshImageFile.showsAsImage(m)).reverse(),
+    showInChat: (m) => {
+      closePanel();
+      jumpTo(chat, m.id);
+    },
+  });
+}
+
+function fileExt(name) {
+  const m = /\.([a-z0-9]{1,5})$/i.exec(name || '');
+  return m ? m[1].toUpperCase() : '';
+}
+
+function galleryDate(time) {
+  return new Date(time).toLocaleDateString(MeshI18n.locale, { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+/** „Im Chat zeigen“ an einer Zeile (Dokumente, Links). */
+function showInChatBtn(m) {
+  const chat = S.gallery?.chat;
+  return h(
+    'button',
+    {
+      class: 'icon-btn',
+      title: t('show_in_chat'),
+      'aria-label': t('show_in_chat'),
+      onclick: (e) => {
+        e.stopPropagation();
+        closePanel();
+        jumpTo(chat, m.id);
+      },
+    },
+    icon('open'),
+  );
+}
+
+function docRow(m) {
+  const f = m.file || {};
+  const ext = fileExt(f.name);
+  return h(
+    'div',
+    { class: 'gallery-row', role: 'button', tabindex: '0', title: f.name || '', onclick: () => openMessageFile(m), onkeydown: (e) => e.key === 'Enter' && openMessageFile(m) },
+    h('span', { class: 'gallery-doc' }, icon('doc'), ext ? h('b', {}, ext) : null),
+    h('span', { class: 'gallery-text' }, h('span', { class: 'gallery-title' }, f.name || t('file')), h('span', { class: 'gallery-sub' }, [f.size ? bytes(f.size) : null, galleryDate(m.time)].filter(Boolean).join(' · '))),
+    h(
+      'button',
+      {
+        class: 'icon-btn',
+        title: t('save_as'),
+        'aria-label': t('save_as'),
+        onclick: (e) => {
+          e.stopPropagation();
+          saveMessageFile(m);
+        },
+      },
+      icon('download'),
+    ),
+    showInChatBtn(m),
+  );
+}
+
+function linkRow(m) {
+  const link = m.link || {};
+  let host = link.url || '';
+  try {
+    host = new URL(link.url).hostname.replace(/^www\./, '');
+  } catch {
+    // keine gültige Adresse – dann eben so, wie sie ist
+  }
+  const thumb = h('span', { class: 'gallery-link-img' }, icon('link'));
+  if (link.hasImage) {
+    loadMedia(`${m.id}#link`, { message: m.id, link: true })
+      .then((url) => {
+        const img = h('img', { alt: '' });
+        setImageSource(img, url);
+        thumb.replaceChildren(img);
+      })
+      .catch(() => {});
+  }
+  const open = () => link.url && api.openExternal(link.url);
+  return h(
+    'div',
+    { class: 'gallery-row link', role: 'button', tabindex: '0', title: link.url || '', onclick: open, onkeydown: (e) => e.key === 'Enter' && open() },
+    thumb,
+    h(
+      'span',
+      { class: 'gallery-text' },
+      h('span', { class: 'gallery-title' }, link.title || host),
+      link.description ? h('span', { class: 'gallery-desc' }, link.description) : null,
+      h('span', { class: 'gallery-sub accent' }, host),
+    ),
+    showInChatBtn(m),
+  );
+}

@@ -41,6 +41,7 @@ contextBridge.exposeInMainWorld('meshup', {
   sendMedia: (args) => ipcRenderer.invoke('send-media', args),
   sendVoice: (args) => ipcRenderer.invoke('send-voice', args),
   postStoryImage: (args) => ipcRenderer.invoke('post-story-image', args),
+  setProfilePhoto: (args) => ipcRenderer.invoke('set-profile-photo', args),
   mediaFile: (ref, name) => ipcRenderer.invoke('media-file', ref, name),
   // Bytes einer Datei vom Handy (etwa „Bild kopieren“ bei einem Foto als Datei).
   mediaBytes: (ref, name) => ipcRenderer.invoke('media-bytes', ref, name),
@@ -69,6 +70,17 @@ contextBridge.exposeInMainWorld('meshup', {
   // Kennung oder null (abgebrochen).
   onScreenPick: on('screen-pick'),
   screenPicked: (id, source) => ipcRenderer.send('screen-picked', id, source),
+});
+
+// Eigene Titelleiste (renderer/titlebar.js): Fensterknöpfe, Maximiert-Zustand und das gewählte Design fürs Fenster.
+contextBridge.exposeInMainWorld('meshupWindow', {
+  platform: process.platform,
+  minimize: () => ipcRenderer.send('window:minimize'),
+  toggleMaximize: () => ipcRenderer.send('window:maximize'),
+  close: () => ipcRenderer.send('window:close'),
+  isMaximized: () => ipcRenderer.invoke('window:maximized'),
+  onMaximized: on('window:maximized'),
+  setTheme: (choice) => ipcRenderer.send('window:theme', choice),
 });
 
 // Updates: Hauptprozess in main/updater.js, Anzeige in renderer/update.js.

@@ -1,5 +1,5 @@
 'use strict';
-/* global api, S, CL, ICONS, h, icon, t, toast, errorText, closeFloating, placeNear, canUse, lockTitle, dialog, openChat, closeChat,
+/* global floatTop, api, S, CL, ICONS, h, icon, t, toast, errorText, closeFloating, placeNear, canUse, lockTitle, dialog, openChat, closeChat,
    openPanel, blockDialog, renderChatList, renderMessages, updateConversationHead, MeshPhoneCompat, MeshChatMenu */
 
 /*
@@ -184,7 +184,7 @@ function placeAtPoint(menu, point) {
   let left = point.x + w > window.innerWidth - 8 ? point.x - w : point.x;
   let top = point.y + hgt > window.innerHeight - 8 ? point.y - hgt : point.y;
   left = Math.max(8, Math.min(left, window.innerWidth - w - 8));
-  top = Math.max(8, Math.min(top, window.innerHeight - hgt - 8));
+  top = Math.max(floatTop(), Math.min(top, window.innerHeight - hgt - 8));
   menu.style.left = `${left}px`;
   menu.style.top = `${top}px`;
   // Es wächst aus der Ecke an der Maus.

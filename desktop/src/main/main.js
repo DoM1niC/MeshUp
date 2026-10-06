@@ -164,6 +164,11 @@ async function pushState() {
   win.webContents.send('state', await state());
 }
 
+/** Hintergrund des Fensters vor dem ersten Bild und beim Vergrößern – wie die Fläche der Oberfläche (style.css --panel). */
+function windowBackground() {
+  return nativeTheme.shouldUseDarkColors ? '#0b141a' : '#ffffff';
+}
+
 function createWindow() {
   win = new BrowserWindow({
     width: 1180,
@@ -174,7 +179,10 @@ function createWindow() {
     icon: ICON,
     show: false,
     autoHideMenuBar: true,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#0b141a' : '#f0f2f5',
+    // Eigene Titelleiste in den Farben des Designs (renderer/titlebar.js); am Mac bleiben die Ampelknöpfe.
+    titleBarStyle: 'hidden',
+    ...(process.platform === 'darwin' ? { trafficLightPosition: { x: 14, y: 12 } } : {}),
+    backgroundColor: windowBackground(),
     webPreferences: {
       preload: path.join(__dirname, '..', 'preload.js'),
       contextIsolation: true,
@@ -208,6 +216,8 @@ function createWindow() {
   });
   win.on('show', updateActivity);
   win.on('hide', updateActivity);
+  win.on('maximize', () => win.webContents.send('window:maximized', true));
+  win.on('unmaximize', () => win.webContents.send('window:maximized', false));
   // Neu geladen oder geschlossen: Eine offene Auswahl zum Bildschirm teilen beantwortet niemand mehr.
   win.webContents.on('did-start-loading', () => screens?.cancelAll());
   win.on('closed', () => {
@@ -467,6 +477,20 @@ async function openPath(file) {
  * Dateien, Zwischenablage und Medien. Pfade bleiben im Hauptprozess; die Oberfläche bekommt
  * Kennungen und meshup-media:-Adressen (siehe files.js).
  */
+function wireWindow() {
+  // Eigene Titelleiste (renderer/titlebar.js): Fensterknöpfe; Schließen geht denselben Weg wie das Kreuz des Systems
+  // (mit Symbol im Infobereich nur ausblenden).
+  ipcMain.on('window:minimize', () => win?.minimize());
+  ipcMain.on('window:maximize', () => (win?.isMaximized() ? win.unmaximize() : win?.maximize()));
+  ipcMain.on('window:close', () => win?.close());
+  ipcMain.handle('window:maximized', () => !!win?.isMaximized());
+  // Design aus den Einstellungen: auch Dialoge des Systems und der Fensterhintergrund folgen.
+  ipcMain.on('window:theme', (_e, choice) => {
+    nativeTheme.themeSource = choice === 'light' || choice === 'dark' ? choice : 'system';
+    if (win && !win.isDestroyed()) win.setBackgroundColor(windowBackground());
+  });
+}
+
 function wireFiles() {
   cache = new files.MediaCache(files.cacheDir());
   cache.prune().catch(() => {});
@@ -517,6 +541,13 @@ function wireFiles() {
     const r = await files.upload(session, file ? { path: file, name } : { bytes, name: name || 'status.png' });
     // alsoNet (Stufe 12): auch als Status im Netz einer Bridge; ältere Handys überlesen es.
     return session.request('storyPost', { upload: r.upload, size: r.size, caption: caption || null, ...(alsoNet ? { alsoNet: true } : {}) }, 60000);
+  });
+  // Eigenes Profilbild (Stufe 16): hochladen, das Handy schneidet zu und verteilt es wie in der App.
+  handle('set-profile-photo', async (_e, { token, bytes, name }) => {
+    const session = phone();
+    const file = token ? local.path(token) : null;
+    const r = await files.upload(session, file ? { path: file, name } : { bytes, name: name || 'profile.png' });
+    return session.request('profileSet', { avatarUpload: r.upload }, 60000);
   });
 
   handle('media-file', async (_e, ref, name) => {
@@ -748,6 +779,7 @@ async function start() {
   });
   ipcMain.on('badge', (_e, count) => setBadge(count));
   wireFiles();
+  wireWindow();
   wireScreenShare();
 
   if (process.platform === 'darwin') {

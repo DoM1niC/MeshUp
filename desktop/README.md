@@ -127,7 +127,7 @@ Was geht:
   laufen, „MeshUp beenden“ im Menü des Symbols beendet
 - **Aktualisiert sich selbst** als AppImage und unter Windows (siehe Automatische Updates)
 - **Im App-Menü und Dock** auch als AppImage unter Linux: trägt sich selbst ein, damit das Dock das
-  richtige Symbol zeigt und sich MeshUp anheften lässt; abschaltbar im Menü ⋮ (siehe Linux: AppImage im
+  richtige Symbol zeigt und sich MeshUp anheften lässt; abschaltbar unter Einstellungen → Hilfe und Info bzw. im Menü ⋮ (siehe Linux: AppImage im
   App-Menü und Dock)
 - **Verbindung, die hält:** Schläft das Handy oder verschwindet es, merkt der Computer das binnen
   20 bis 45 Sekunden und sagt es ehrlich („Handy schläft – verbinde neu …“); nach dem Aufwachen
@@ -135,13 +135,32 @@ Was geht:
   schlafendes Handy selbst (siehe Verbindung zum Handy)
 - **Veraltete App auf dem Handy:** klarer Hinweis mit Link zur Nightly, nicht verfügbare Knöpfe
   sind gesperrt und sagen warum; **anderes Handy:** dezenter Hinweis und „Neu koppeln“
+- **Aufbau wie WhatsApp Web** (`renderer/nav.js`): links eine Leiste mit Chats (Zahl der Chats mit Ungelesenem),
+  Status (Punkt bei neuen) und Anrufe (Zahl neuer verpasster), unten Einstellungen und das eigene Profilbild – im
+  schmalen Fenster wird sie zur Leiste unten wie in der App. Beim Start ein **Ladebildschirm** (`renderer/boot.js`:
+  Logo, „Deine Chats werden geladen …“ bzw. „Verbinde mit …“, Fortschritt, „Ende-zu-Ende-verschlüsselt“), bis die
+  Chatliste vom Handy da ist – höchstens 9 s, dann erklärt der Hinweis links, worauf MeshUp wartet. Farben wie die App
+  (`ui/theme/Theme.kt`, hell und dunkel), Schrift Roboto wie die App (mitgeliefert in `renderer/fonts/`, siehe
+  Lizenzhinweise). Am Computer eine **eigene Titelleiste** im Design (`renderer/titlebar.js`): Logo, das verbundene Handy
+  als Pille, runde Knöpfe zum Minimieren, Maximieren und Schließen (am Mac die Ampel des Systems)
+- **Einstellungen** (Leiste links): Design System/Hell/Dunkel, Emoticons → Emojis, Animationen; Benachrichtigungen an
+  bzw. aus und mit bzw. ohne Text der Nachricht (im Browser dazu die Erlaubnis der Seite); das verknüpfte Handy (neu
+  koppeln, entkoppeln bzw. abmelden), Tastaturkürzel, Hilfe und Info (Version, Updates, App-Menü, Lizenz). Gemerkt auf
+  diesem Computer bzw. in diesem Browser
+- **Profil bearbeiten** (Stufe 16): Name, Info und Profilbild (hochladen, entfernen, ansehen) – das Handy speichert und
+  verteilt sie wie der Profil-Editor der App; dazu die MeshUp-ID zum Kopieren
+- **Anrufliste** (Stufe 16) wie in der App: Richtung als Pfeil, verpasste rot, gleiche hintereinander als „(2)“, Dauer;
+  Klick öffnet den Chat, rechts erneut anrufen. Neue verpasste zählt die Leiste links
+- **Medien, Links und Doks** (Stufe 16, `renderer/gallery.js`) in der Kontakt-, Gruppen- und Netz-Info: Anzahl und die
+  neuesten Fotos, ein Klick öffnet die Übersicht in der Leiste rechts – Fotos und Videos nach Monaten (Vollbild zum
+  Blättern, „Im Chat zeigen“), Dokumente (öffnen, speichern) und Links (mit Vorschaubild); seitenweise vom Handy
 - **Flüssig wie WhatsApp Web** (`renderer/motion.js`): Chatwechsel, neue Nachrichten, Menüs, Dialoge, Hinweise,
   die Leiste rechts und die Emoji-Auswahl blenden kurz ein und aus (nur transform/opacity, 120–240 ms); rückt
   ein Chat nach oben, gleitet die Chatliste nach, Plaketten erscheinen und verschwinden weich. Ein schon geöffneter
   Chat steht beim Zurückwechseln sofort da, an der gemerkten Stelle; beim ersten Öffnen Platzhalter statt leerer
   Fläche. Neue Stände vom Handy zeichnen nur, was sich geändert hat (ein neuer Haken tauscht nur den Haken – Hover,
-  Textauswahl und laufende Wiedergabe bleiben). Folgt „weniger Bewegung“ des Systems und lässt sich im Menü ⋮ unter
-  „Animationen“ abschalten. Im Browser auch am Handy benutzbar (schmales Fenster: Chatliste oder Gespräch)
+  Textauswahl und laufende Wiedergabe bleiben). Folgt „weniger Bewegung“ des Systems und lässt sich in den
+  Einstellungen (Chats) bzw. im Menü ⋮ unter „Animationen“ abschalten. Im Browser auch am Handy benutzbar (schmales Fenster: Chatliste oder Gespräch)
 
 ## Download (Nightly)
 
@@ -511,7 +530,7 @@ node tools/emoticons-e2e.js --dir "$PWD/build-test/emoticons" --shots build-test
 node tools/netavatar-e2e.js --dir "$PWD/build-test/netavatar" --shots build-test/shots  # Profilbilder in WhatsApp-Gruppen: am Absender (auch Sprachnachricht) und bei den Teilnehmern der Gruppeninfo, ohne Bild Initialen, ältere App wie bisher (Ports 47548, 9548)
 node tools/chatmenu-e2e.js --dir "$PWD/build-test/chatmenu" --shots build-test/shots  # Menü zum Chat in der Chatliste: Rechtsklick an der Maus, Pfeil beim Überfahren, Tastatur, Einträge je Art Chat (auch über eine Bridge), jede Aktion mit Anfrage und gezielt nachgezogener Zeile (FLIP beim Anheften), Rückfragen, Löschen des offenen Chats, ältere App ausgegraut (Ports 47310, 9310)
 node tools/build-emoji.js                  # src/renderer/emojidata.js aus emojibase-data neu erzeugen (nach einem Update; --check prüft nur)
-node tools/screens.js --out build-test/screens-out  # Bildschirmfotos für die Landingpage: Demodaten, 1440 × 900 bei 2×, de/en, hell/dunkel (Ports 47596, 9406)
+node tools/screens.js --out build-test/screens-out  # Bildschirmfotos für die Landingpage: Demodaten, 1440 × 900 bei 2×, de/en, hell/dunkel (Ports 47596, 9406); --scenes "chat group gallery menu settings settings-chats profile calls" nimmt weitere Bereiche mit auf
 node tools/phone-sim.js '<Link>' --videos  # simuliertes Handy mit Videos im Chat „Mama“
 node tools/call-vectors.js                 # test/call_vectors.json aus den Kotlin-Quellen neu erzeugen
 ```
@@ -762,6 +781,11 @@ Gespeichert wird nur der eigene Schlüssel (wenn möglich über den Schlüsselbu
 verschlüsselt) und welches Handy gekoppelt ist – keine Chats.
 
 ## Lizenzhinweise (NOTICE)
+
+Die Schrift Roboto in `src/renderer/fonts/` (variabel, lateinisch samt Erweiterungen, aus dem npm-Paket
+`@fontsource-variable/roboto` 5.3.0) steht unter der SIL Open Font License 1.1 – Copyright 2011 The Roboto Project Authors
+(https://github.com/googlefonts/roboto-classic); der vollständige Lizenztext liegt daneben in `LICENSE-Roboto.txt` und
+wird mit MeshUp im Browser unter `fonts/` ausgeliefert.
 
 Die Emoji-Daten in `src/renderer/emojidata.js` (und damit im `app.js` von MeshUp im Browser) stammen aus
 emojibase-data; dessen Namen und Suchbegriffe aus dem Unicode CLDR. Beide Hinweise stehen auch im Kopf der Datei.

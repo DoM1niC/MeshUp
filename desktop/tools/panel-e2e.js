@@ -39,6 +39,11 @@ function check(name, ok, detail = '') {
   return !!ok;
 }
 
+/** Höhe der eigenen Titelleiste am Computer (0 ohne). */
+function titlebarHeight(page) {
+  return page.eval("parseFloat(getComputedStyle(document.body).getPropertyValue('--titlebar-h')) || 0");
+}
+
 async function waitFor(what, fn, timeout = 8000, interval = 50) {
   const until = Date.now() + timeout;
   let last;
@@ -293,7 +298,9 @@ async function checkScroll(page, label, { box, head, scroller, last, spot }, sho
     l ? `Eintrag ${Math.round(l.top)}–${Math.round(l.bottom)}, Liste ${Math.round(end.top)}–${Math.round(end.bottom)}, Fenster ${end.vh}` : last,
   );
   const app = await metrics(page, '.app');
-  check(`${label}: Seite selbst nicht verschoben`, app.top === 0 && app.bottom <= app.vh + 0.5, `.app ${Math.round(app.top)}–${Math.round(app.bottom)}`);
+  // Am Computer beginnt die Seite unter der eigenen Titelleiste (titlebar.js, --titlebar-h).
+  const tb = await titlebarHeight(page);
+  check(`${label}: Seite selbst nicht verschoben`, app.top === tb && app.bottom <= app.vh + 0.5, `.app ${Math.round(app.top)}–${Math.round(app.bottom)}`);
   // Bildschirmfoto ganz unten, z. B. „gruppeninfo-820x560.png“
   await page.shot(shots, label.replace('×', 'x').replace(/[^\wäöüß]+/gi, '-').toLowerCase());
 }
@@ -396,7 +403,8 @@ async function round(page, width, height, shots) {
     document.body.classList.remove('has-call-bar');
     return r;
   })()`);
-  check(`Gruppeninfo ${size} mit Anrufleiste: passt ins Fenster und scrollt`, bar.top === 44 && bar.bottom <= height && bar.scrolls, `${bar.top}–${bar.bottom}`);
+  const tb = await titlebarHeight(page);
+  check(`Gruppeninfo ${size} mit Anrufleiste: passt ins Fenster und scrollt`, bar.top === 44 + tb && bar.bottom <= height && bar.scrolls, `${bar.top}–${bar.bottom}`);
 
   await openInfo(page, 'aa11', "document.querySelectorAll('#panel .member-row').length >= 30");
   await checkComposer(page, `Kontaktinfo ${size}`);

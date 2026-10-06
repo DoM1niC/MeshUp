@@ -52,6 +52,8 @@ function el(tag, props = {}, ...children) {
 
 /** Vollbild-Hinweis über der Oberfläche (anderer Tab, abgemeldet, Fehler). */
 function cover({ title, text, button, onClick }) {
+  // Der Ladebildschirm (renderer/boot.js) wartete auf Chats, die so nicht kommen.
+  globalThis.MeshBoot?.done();
   document.querySelector('.web-cover')?.remove();
   const box = el(
     'div',
