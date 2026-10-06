@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+6a9ac08e – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+abd82d0d – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -35,18 +35,18 @@
   };
   var __toCommonJS = (mod2) => __copyProps(__defProp({}, "__esModule", { value: true }), mod2);
 
-  // ../../../../desktop/node_modules/qrcode/lib/can-promise.js
+  // node_modules/qrcode/lib/can-promise.js
   var require_can_promise = __commonJS({
-    "../../../../desktop/node_modules/qrcode/lib/can-promise.js"(exports, module) {
+    "node_modules/qrcode/lib/can-promise.js"(exports, module) {
       module.exports = function() {
         return typeof Promise === "function" && Promise.prototype && Promise.prototype.then;
       };
     }
   });
 
-  // ../../../../desktop/node_modules/qrcode/lib/core/utils.js
+  // node_modules/qrcode/lib/core/utils.js
   var require_utils = __commonJS({
-    "../../../../desktop/node_modules/qrcode/lib/core/utils.js"(exports) {
+    "node_modules/qrcode/lib/core/utils.js"(exports) {
       var toSJISFunction;
       var CODEWORDS_COUNT = [
         0,
@@ -123,9 +123,9 @@
     }
   });
 
-  // ../../../../desktop/node_modules/qrcode/lib/core/error-correction-level.js
+  // node_modules/qrcode/lib/core/error-correction-level.js
   var require_error_correction_level = __commonJS({
-    "../../../../desktop/node_modules/qrcode/lib/core/error-correction-level.js"(exports) {
+    "node_modules/qrcode/lib/core/error-correction-level.js"(exports) {
       exports.L = { bit: 1 };
       exports.M = { bit: 0 };
       exports.Q = { bit: 3 };
@@ -168,9 +168,9 @@
     }
   });
 
-  // ../../../../desktop/node_modules/qrcode/lib/core/bit-buffer.js
+  // node_modules/qrcode/lib/core/bit-buffer.js
   var require_bit_buffer = __commonJS({
-    "../../../../desktop/node_modules/qrcode/lib/core/bit-buffer.js"(exports, module) {
+    "node_modules/qrcode/lib/core/bit-buffer.js"(exports, module) {
       function BitBuffer() {
         this.buffer = [];
         this.length = 0;
@@ -203,9 +203,9 @@
     }
   });
 
-  // ../../../../desktop/node_modules/qrcode/lib/core/bit-matrix.js
+  // node_modules/qrcode/lib/core/bit-matrix.js
   var require_bit_matrix = __commonJS({
-    "../../../../desktop/node_modules/qrcode/lib/core/bit-matrix.js"(exports, module) {
+    "node_modules/qrcode/lib/core/bit-matrix.js"(exports, module) {
       function BitMatrix(size) {
         if (!size || size < 1) {
           throw new Error("BitMatrix size must be defined and greater than 0");
@@ -232,9 +232,9 @@
     }
   });
 
-  // ../../../../desktop/node_modules/qrcode/lib/core/alignment-pattern.js
+  // node_modules/qrcode/lib/core/alignment-pattern.js
   var require_alignment_pattern = __commonJS({
-    "../../../../desktop/node_modules/qrcode/lib/core/alignment-pattern.js"(exports) {
+    "node_modules/qrcode/lib/core/alignment-pattern.js"(exports) {
       var getSymbolSize = require_utils().getSymbolSize;
       exports.getRowColCoords = function getRowColCoords(version) {
         if (version === 1) return [];
@@ -267,9 +267,9 @@
     }
   });
 
-  // ../../../../desktop/node_modules/qrcode/lib/core/finder-pattern.js
+  // node_modules/qrcode/lib/core/finder-pattern.js
   var require_finder_pattern = __commonJS({
-    "../../../../desktop/node_modules/qrcode/lib/core/finder-pattern.js"(exports) {
+    "node_modules/qrcode/lib/core/finder-pattern.js"(exports) {
       var getSymbolSize = require_utils().getSymbolSize;
       var FINDER_PATTERN_SIZE = 7;
       exports.getPositions = function getPositions(version) {
@@ -286,9 +286,9 @@
     }
   });
 
-  // ../../../../desktop/node_modules/qrcode/lib/core/mask-pattern.js
+  // node_modules/qrcode/lib/core/mask-pattern.js
   var require_mask_pattern = __commonJS({
-    "../../../../desktop/node_modules/qrcode/lib/core/mask-pattern.js"(exports) {
+    "node_modules/qrcode/lib/core/mask-pattern.js"(exports) {
       exports.Patterns = {
         PATTERN000: 0,
         PATTERN001: 1,
@@ -428,9 +428,9 @@
     }
   });
 
-  // ../../../../desktop/node_modules/qrcode/lib/core/error-correction-code.js
+  // node_modules/qrcode/lib/core/error-correction-code.js
   var require_error_correction_code = __commonJS({
-    "../../../../desktop/node_modules/qrcode/lib/core/error-correction-code.js"(exports) {
+    "node_modules/qrcode/lib/core/error-correction-code.js"(exports) {
       var ECLevel = require_error_correction_level();
       var EC_BLOCKS_TABLE = [
         // L  M  Q  H
@@ -789,9 +789,9 @@
     }
   });
 
-  // ../../../../desktop/node_modules/qrcode/lib/core/galois-field.js
+  // node_modules/qrcode/lib/core/galois-field.js
   var require_galois_field = __commonJS({
-    "../../../../desktop/node_modules/qrcode/lib/core/galois-field.js"(exports) {
+    "node_modules/qrcode/lib/core/galois-field.js"(exports) {
       var EXP_TABLE = new Uint8Array(512);
       var LOG_TABLE = new Uint8Array(256);
       (function initTables() {
@@ -822,9 +822,9 @@
     }
   });
 
-  // ../../../../desktop/node_modules/qrcode/lib/core/polynomial.js
+  // node_modules/qrcode/lib/core/polynomial.js
   var require_polynomial = __commonJS({
-    "../../../../desktop/node_modules/qrcode/lib/core/polynomial.js"(exports) {
+    "node_modules/qrcode/lib/core/polynomial.js"(exports) {
       var GF = require_galois_field();
       exports.mul = function mul(p1, p2) {
         const coeff = new Uint8Array(p1.length + p2.length - 1);
@@ -858,9 +858,9 @@
     }
   });
 
-  // ../../../../desktop/node_modules/qrcode/lib/core/reed-solomon-encoder.js
+  // node_modules/qrcode/lib/core/reed-solomon-encoder.js
   var require_reed_solomon_encoder = __commonJS({
-    "../../../../desktop/node_modules/qrcode/lib/core/reed-solomon-encoder.js"(exports, module) {
+    "node_modules/qrcode/lib/core/reed-solomon-encoder.js"(exports, module) {
       var Polynomial = require_polynomial();
       function ReedSolomonEncoder(degree) {
         this.genPoly = void 0;
@@ -890,18 +890,18 @@
     }
   });
 
-  // ../../../../desktop/node_modules/qrcode/lib/core/version-check.js
+  // node_modules/qrcode/lib/core/version-check.js
   var require_version_check = __commonJS({
-    "../../../../desktop/node_modules/qrcode/lib/core/version-check.js"(exports) {
+    "node_modules/qrcode/lib/core/version-check.js"(exports) {
       exports.isValid = function isValid(version) {
         return !isNaN(version) && version >= 1 && version <= 40;
       };
     }
   });
 
-  // ../../../../desktop/node_modules/qrcode/lib/core/regex.js
+  // node_modules/qrcode/lib/core/regex.js
   var require_regex = __commonJS({
-    "../../../../desktop/node_modules/qrcode/lib/core/regex.js"(exports) {
+    "node_modules/qrcode/lib/core/regex.js"(exports) {
       var numeric = "[0-9]+";
       var alphanumeric = "[A-Z $%*+\\-./:]+";
       var kanji = "(?:[u3000-u303F]|[u3040-u309F]|[u30A0-u30FF]|[uFF00-uFFEF]|[u4E00-u9FAF]|[u2605-u2606]|[u2190-u2195]|u203B|[u2010u2015u2018u2019u2025u2026u201Cu201Du2225u2260]|[u0391-u0451]|[u00A7u00A8u00B1u00B4u00D7u00F7])+";
@@ -927,9 +927,9 @@
     }
   });
 
-  // ../../../../desktop/node_modules/qrcode/lib/core/mode.js
+  // node_modules/qrcode/lib/core/mode.js
   var require_mode = __commonJS({
-    "../../../../desktop/node_modules/qrcode/lib/core/mode.js"(exports) {
+    "node_modules/qrcode/lib/core/mode.js"(exports) {
       var VersionCheck = require_version_check();
       var Regex = require_regex();
       exports.NUMERIC = {
@@ -1008,9 +1008,9 @@
     }
   });
 
-  // ../../../../desktop/node_modules/qrcode/lib/core/version.js
+  // node_modules/qrcode/lib/core/version.js
   var require_version = __commonJS({
-    "../../../../desktop/node_modules/qrcode/lib/core/version.js"(exports) {
+    "node_modules/qrcode/lib/core/version.js"(exports) {
       var Utils = require_utils();
       var ECCode = require_error_correction_code();
       var ECLevel = require_error_correction_level();
@@ -1103,9 +1103,9 @@
     }
   });
 
-  // ../../../../desktop/node_modules/qrcode/lib/core/format-info.js
+  // node_modules/qrcode/lib/core/format-info.js
   var require_format_info = __commonJS({
-    "../../../../desktop/node_modules/qrcode/lib/core/format-info.js"(exports) {
+    "node_modules/qrcode/lib/core/format-info.js"(exports) {
       var Utils = require_utils();
       var G15 = 1 << 10 | 1 << 8 | 1 << 5 | 1 << 4 | 1 << 2 | 1 << 1 | 1 << 0;
       var G15_MASK = 1 << 14 | 1 << 12 | 1 << 10 | 1 << 4 | 1 << 1;
@@ -1121,9 +1121,9 @@
     }
   });
 
-  // ../../../../desktop/node_modules/qrcode/lib/core/numeric-data.js
+  // node_modules/qrcode/lib/core/numeric-data.js
   var require_numeric_data = __commonJS({
-    "../../../../desktop/node_modules/qrcode/lib/core/numeric-data.js"(exports, module) {
+    "node_modules/qrcode/lib/core/numeric-data.js"(exports, module) {
       var Mode = require_mode();
       function NumericData(data) {
         this.mode = Mode.NUMERIC;
@@ -1156,9 +1156,9 @@
     }
   });
 
-  // ../../../../desktop/node_modules/qrcode/lib/core/alphanumeric-data.js
+  // node_modules/qrcode/lib/core/alphanumeric-data.js
   var require_alphanumeric_data = __commonJS({
-    "../../../../desktop/node_modules/qrcode/lib/core/alphanumeric-data.js"(exports, module) {
+    "node_modules/qrcode/lib/core/alphanumeric-data.js"(exports, module) {
       var Mode = require_mode();
       var ALPHA_NUM_CHARS = [
         "0",
@@ -1235,9 +1235,9 @@
     }
   });
 
-  // ../../../../desktop/node_modules/qrcode/lib/core/byte-data.js
+  // node_modules/qrcode/lib/core/byte-data.js
   var require_byte_data = __commonJS({
-    "../../../../desktop/node_modules/qrcode/lib/core/byte-data.js"(exports, module) {
+    "node_modules/qrcode/lib/core/byte-data.js"(exports, module) {
       var Mode = require_mode();
       function ByteData(data) {
         this.mode = Mode.BYTE;
@@ -1265,9 +1265,9 @@
     }
   });
 
-  // ../../../../desktop/node_modules/qrcode/lib/core/kanji-data.js
+  // node_modules/qrcode/lib/core/kanji-data.js
   var require_kanji_data = __commonJS({
-    "../../../../desktop/node_modules/qrcode/lib/core/kanji-data.js"(exports, module) {
+    "node_modules/qrcode/lib/core/kanji-data.js"(exports, module) {
       var Mode = require_mode();
       var Utils = require_utils();
       function KanjiData(data) {
@@ -1304,9 +1304,9 @@
     }
   });
 
-  // ../../../../desktop/node_modules/dijkstrajs/dijkstra.js
+  // node_modules/dijkstrajs/dijkstra.js
   var require_dijkstra = __commonJS({
-    "../../../../desktop/node_modules/dijkstrajs/dijkstra.js"(exports, module) {
+    "node_modules/dijkstrajs/dijkstra.js"(exports, module) {
       "use strict";
       var dijkstra = {
         single_source_shortest_paths: function(graph, s, d) {
@@ -1405,9 +1405,9 @@
     }
   });
 
-  // ../../../../desktop/node_modules/qrcode/lib/core/segments.js
+  // node_modules/qrcode/lib/core/segments.js
   var require_segments = __commonJS({
-    "../../../../desktop/node_modules/qrcode/lib/core/segments.js"(exports) {
+    "node_modules/qrcode/lib/core/segments.js"(exports) {
       var Mode = require_mode();
       var NumericData = require_numeric_data();
       var AlphanumericData = require_alphanumeric_data();
@@ -1591,9 +1591,9 @@
     }
   });
 
-  // ../../../../desktop/node_modules/qrcode/lib/core/qrcode.js
+  // node_modules/qrcode/lib/core/qrcode.js
   var require_qrcode = __commonJS({
-    "../../../../desktop/node_modules/qrcode/lib/core/qrcode.js"(exports) {
+    "node_modules/qrcode/lib/core/qrcode.js"(exports) {
       var Utils = require_utils();
       var ECLevel = require_error_correction_level();
       var BitBuffer = require_bit_buffer();
@@ -1852,9 +1852,9 @@
     }
   });
 
-  // ../../../../desktop/node_modules/qrcode/lib/renderer/utils.js
+  // node_modules/qrcode/lib/renderer/utils.js
   var require_utils2 = __commonJS({
-    "../../../../desktop/node_modules/qrcode/lib/renderer/utils.js"(exports) {
+    "node_modules/qrcode/lib/renderer/utils.js"(exports) {
       function hex2rgba(hex) {
         if (typeof hex === "number") {
           hex = hex.toString();
@@ -1932,9 +1932,9 @@
     }
   });
 
-  // ../../../../desktop/node_modules/qrcode/lib/renderer/canvas.js
+  // node_modules/qrcode/lib/renderer/canvas.js
   var require_canvas = __commonJS({
-    "../../../../desktop/node_modules/qrcode/lib/renderer/canvas.js"(exports) {
+    "node_modules/qrcode/lib/renderer/canvas.js"(exports) {
       var Utils = require_utils2();
       function clearCanvas(ctx, canvas, size) {
         ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -1985,9 +1985,9 @@
     }
   });
 
-  // ../../../../desktop/node_modules/qrcode/lib/renderer/svg-tag.js
+  // node_modules/qrcode/lib/renderer/svg-tag.js
   var require_svg_tag = __commonJS({
-    "../../../../desktop/node_modules/qrcode/lib/renderer/svg-tag.js"(exports) {
+    "node_modules/qrcode/lib/renderer/svg-tag.js"(exports) {
       var Utils = require_utils2();
       function getColorAttrib(color, attrib) {
         const alpha = color.a / 255;
@@ -2043,9 +2043,9 @@
     }
   });
 
-  // ../../../../desktop/node_modules/qrcode/lib/browser.js
+  // node_modules/qrcode/lib/browser.js
   var require_browser = __commonJS({
-    "../../../../desktop/node_modules/qrcode/lib/browser.js"(exports) {
+    "node_modules/qrcode/lib/browser.js"(exports) {
       var canPromise = require_can_promise();
       var QRCode = require_qrcode();
       var CanvasRenderer = require_canvas();
@@ -2261,7 +2261,7 @@
     }
   });
 
-  // ../../../../desktop/node_modules/@noble/hashes/_u64.js
+  // node_modules/@noble/hashes/_u64.js
   function fromBig(n, le = false) {
     if (le)
       return { h: Number(n & U32_MASK64), l: Number(n >> _32n & U32_MASK64) };
@@ -2289,7 +2289,7 @@
   }
   var U32_MASK64, _32n, fromNumH, fromNumL, shrSH, shrSL, rotrSH, rotrSL, rotrBH, rotrBL, add3L, add3H, add4L, add4H, add5L, add5H;
   var init_u64 = __esm({
-    "../../../../desktop/node_modules/@noble/hashes/_u64.js"() {
+    "node_modules/@noble/hashes/_u64.js"() {
       U32_MASK64 = /* @__PURE__ */ (() => BigInt(2 ** 32 - 1))();
       _32n = /* @__PURE__ */ BigInt(32);
       fromNumH = (n) => n / 2 ** 32 | 0;
@@ -2309,7 +2309,7 @@
     }
   });
 
-  // ../../../../desktop/node_modules/@noble/hashes/utils.js
+  // node_modules/@noble/hashes/utils.js
   function isBytes(a) {
     return a instanceof Uint8Array || ArrayBuffer.isView(a) && a.constructor.name === "Uint8Array" && "BYTES_PER_ELEMENT" in a && a.BYTES_PER_ELEMENT === 1;
   }
@@ -2462,7 +2462,7 @@
   }
   var atitle, aobject, aopts, hasHexBuiltin, hexes, oidNist;
   var init_utils = __esm({
-    "../../../../desktop/node_modules/@noble/hashes/utils.js"() {
+    "node_modules/@noble/hashes/utils.js"() {
       atitle = (title) => title ? `"${title}" ` : "";
       aobject = (value, label) => {
         if (value === null || typeof value !== "object" || Array.isArray(value))
@@ -2489,7 +2489,7 @@
     }
   });
 
-  // ../../../../desktop/node_modules/@noble/hashes/_md.js
+  // node_modules/@noble/hashes/_md.js
   function Chi(a, b, c) {
     return a & b ^ ~a & c;
   }
@@ -2498,7 +2498,7 @@
   }
   var HashMD, SHA256_IV, SHA224_IV, SHA384_IV, SHA512_IV;
   var init_md = __esm({
-    "../../../../desktop/node_modules/@noble/hashes/_md.js"() {
+    "node_modules/@noble/hashes/_md.js"() {
       init_u64();
       init_utils();
       HashMD = class {
@@ -2655,7 +2655,7 @@
     }
   });
 
-  // ../../../../desktop/node_modules/@noble/hashes/sha2.js
+  // node_modules/@noble/hashes/sha2.js
   var sha2_exports = {};
   __export(sha2_exports, {
     _SHA224: () => _SHA224,
@@ -2673,7 +2673,7 @@
   });
   var SHA256_K, SHA256_W, SHA2_32B, _SHA256, _SHA224, K512, SHA512_Kh, SHA512_Kl, SHA512_W_H, SHA512_W_L, SHA2_64B, _SHA512, _SHA384, T224_IV, T256_IV, _SHA512_224, _SHA512_256, sha256, sha224, sha512, sha384, sha512_256, sha512_224;
   var init_sha2 = __esm({
-    "../../../../desktop/node_modules/@noble/hashes/sha2.js"() {
+    "node_modules/@noble/hashes/sha2.js"() {
       init_md();
       init_u64();
       init_utils();
@@ -3147,7 +3147,7 @@
     }
   });
 
-  // ../../../../desktop/node_modules/@noble/curves/utils.js
+  // node_modules/@noble/curves/utils.js
   function aarray(item, title, inner = () => {
   }) {
     if (!Array.isArray(item))
@@ -3282,7 +3282,7 @@
   }
   var abytes2, anumber2, bytesToHex2, concatBytes2, hexToBytes2, isBytes2, randomBytes2, _0n, _1n, atitle2, bitMask, notImplemented;
   var init_utils2 = __esm({
-    "../../../../desktop/node_modules/@noble/curves/utils.js"() {
+    "node_modules/@noble/curves/utils.js"() {
       init_utils();
       /*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
       abytes2 = (value, length, title) => abytes(value, length, title);
@@ -3305,7 +3305,7 @@
     }
   });
 
-  // ../../../../desktop/node_modules/@noble/curves/abstract/modular.js
+  // node_modules/@noble/curves/abstract/modular.js
   function mod(a, b) {
     if (b <= _0n2)
       throw new Error("mod: expected positive modulus, got " + b);
@@ -3610,7 +3610,7 @@
   }
   var _0n2, _1n2, _2n, _3n, _4n, _5n, _7n, _8n, _9n, _15n, _16n, POW_WINDOWED_MIN, isNegativeLE, FIELD_FIELDS, FIELD_SQRT, _Field;
   var init_modular = __esm({
-    "../../../../desktop/node_modules/@noble/curves/abstract/modular.js"() {
+    "node_modules/@noble/curves/abstract/modular.js"() {
       init_utils2();
       /*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
       _0n2 = /* @__PURE__ */ BigInt(0);
@@ -3783,7 +3783,7 @@
     }
   });
 
-  // ../../../../desktop/node_modules/@noble/curves/abstract/curve.js
+  // node_modules/@noble/curves/abstract/curve.js
   function validatePointCons(Point) {
     const pc = Point;
     if (typeof pc !== "function")
@@ -3958,7 +3958,7 @@
   }
   var _0n3, _1n3, _4n2, BLIND_BYTES, BLIND_BITS, FW_WINDOW, TABLE_BYTES_MAX, pointWindowSizes, ScalarMultiplier;
   var init_curve = __esm({
-    "../../../../desktop/node_modules/@noble/curves/abstract/curve.js"() {
+    "node_modules/@noble/curves/abstract/curve.js"() {
       init_utils2();
       init_modular();
       /*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
@@ -4178,7 +4178,7 @@
     }
   });
 
-  // ../../../../desktop/node_modules/@noble/curves/abstract/edwards.js
+  // node_modules/@noble/curves/abstract/edwards.js
   function isEdValidXY(Fp2, CURVE, x, y) {
     const x2 = Fp2.sqr(x);
     const y2 = Fp2.sqr(y);
@@ -4625,7 +4625,7 @@
   }
   var _0n4, _1n4, _2n2, _4n3, _8n2, PrimeEdwardsPoint;
   var init_edwards = __esm({
-    "../../../../desktop/node_modules/@noble/curves/abstract/edwards.js"() {
+    "node_modules/@noble/curves/abstract/edwards.js"() {
       init_utils2();
       init_curve();
       init_modular();
@@ -4718,7 +4718,7 @@
     }
   });
 
-  // ../../../../desktop/node_modules/@noble/curves/abstract/fft.js
+  // node_modules/@noble/curves/abstract/fft.js
   function checkU32(n, title = "n") {
     if (typeof n !== "number")
       throw new TypeError(`wrong u32 integer "${title}": expected number, got type=${typeof n}`);
@@ -4948,12 +4948,12 @@
     };
   }
   var init_fft = __esm({
-    "../../../../desktop/node_modules/@noble/curves/abstract/fft.js"() {
+    "node_modules/@noble/curves/abstract/fft.js"() {
       init_modular();
     }
   });
 
-  // ../../../../desktop/node_modules/@noble/curves/abstract/hash-to-curve.js
+  // node_modules/@noble/curves/abstract/hash-to-curve.js
   function i2osp(value, length) {
     asafenumber(value);
     asafenumber(length);
@@ -5148,7 +5148,7 @@
   }
   var os2ip, _DST_scalar;
   var init_hash_to_curve = __esm({
-    "../../../../desktop/node_modules/@noble/curves/abstract/hash-to-curve.js"() {
+    "node_modules/@noble/curves/abstract/hash-to-curve.js"() {
       init_utils2();
       init_modular();
       os2ip = bytesToNumberBE;
@@ -5156,7 +5156,7 @@
     }
   });
 
-  // ../../../../desktop/node_modules/@noble/curves/abstract/frost.js
+  // node_modules/@noble/curves/abstract/frost.js
   function createFROST(opts) {
     validateObject(opts, {
       name: "string",
@@ -5886,7 +5886,7 @@
   }
   var validateSigners, validateCommitmentsNum, AggErr;
   var init_frost = __esm({
-    "../../../../desktop/node_modules/@noble/curves/abstract/frost.js"() {
+    "node_modules/@noble/curves/abstract/frost.js"() {
       init_utils();
       init_utils2();
       init_curve();
@@ -5914,7 +5914,7 @@
     }
   });
 
-  // ../../../../desktop/node_modules/@noble/curves/abstract/montgomery.js
+  // node_modules/@noble/curves/abstract/montgomery.js
   function cmask(P, swap) {
     return P + swap - (swap >> _1n5 << _1n5);
   }
@@ -6059,7 +6059,7 @@
   }
   var _0n5, _1n5, _2n3;
   var init_montgomery = __esm({
-    "../../../../desktop/node_modules/@noble/curves/abstract/montgomery.js"() {
+    "node_modules/@noble/curves/abstract/montgomery.js"() {
       init_utils2();
       init_curve();
       init_modular();
@@ -6070,7 +6070,7 @@
     }
   });
 
-  // ../../../../desktop/node_modules/@noble/curves/abstract/oprf.js
+  // node_modules/@noble/curves/abstract/oprf.js
   function createOPRF(opts) {
     validateObject(opts, {
       name: "string",
@@ -6339,7 +6339,7 @@
   }
   var _DST_scalarBytes;
   var init_oprf = __esm({
-    "../../../../desktop/node_modules/@noble/curves/abstract/oprf.js"() {
+    "node_modules/@noble/curves/abstract/oprf.js"() {
       init_utils2();
       init_curve();
       init_hash_to_curve();
@@ -6349,7 +6349,7 @@
     }
   });
 
-  // ../../../../desktop/node_modules/@noble/curves/ed25519.js
+  // node_modules/@noble/curves/ed25519.js
   var ed25519_exports = {};
   __export(ed25519_exports, {
     ED25519_TORSION_SUBGROUP: () => ED25519_TORSION_SUBGROUP,
@@ -6506,7 +6506,7 @@
   }
   var _0n6, _1n6, _2n4, _3n2, _5n2, _8n3, ed25519_CURVE_p, ed25519_CURVE, ED25519_SQRT_M1, ed25519_Point, Fp, Fn, ed25519, ed25519ctx, ed25519ph, ed25519_FROST, x25519, ELL2_C1, ELL2_C2, ELL2_C3, ELL2_J, ELL2_C1_EDWARDS, ed25519_hasher, SQRT_M1, SQRT_AD_MINUS_ONE, INVSQRT_A_MINUS_D, ONE_MINUS_D_SQ, D_MINUS_ONE_SQ, invertSqrt, MAX_255B, bytes255ToNumberLE, _RistrettoPoint, ristretto255, ristretto255_hasher, ristretto255_oprf, ristretto255_FROST, ED25519_TORSION_SUBGROUP;
   var init_ed25519 = __esm({
-    "../../../../desktop/node_modules/@noble/curves/ed25519.js"() {
+    "node_modules/@noble/curves/ed25519.js"() {
       init_sha2();
       init_utils();
       init_edwards();
@@ -6786,7 +6786,7 @@
     }
   });
 
-  // ../../../../desktop/node_modules/@noble/hashes/hmac.js
+  // node_modules/@noble/hashes/hmac.js
   var hmac_exports = {};
   __export(hmac_exports, {
     _HMAC: () => _HMAC,
@@ -6794,7 +6794,7 @@
   });
   var _HMAC, hmac;
   var init_hmac = __esm({
-    "../../../../desktop/node_modules/@noble/hashes/hmac.js"() {
+    "node_modules/@noble/hashes/hmac.js"() {
       init_utils();
       _HMAC = class {
         oHash;
@@ -6874,7 +6874,7 @@
     }
   });
 
-  // ../../../../desktop/node_modules/@noble/ciphers/utils.js
+  // node_modules/@noble/ciphers/utils.js
   function isBytes3(a) {
     return a instanceof Uint8Array || ArrayBuffer.isView(a) && a.constructor.name === "Uint8Array" && "BYTES_PER_ELEMENT" in a && a.BYTES_PER_ELEMENT === 1;
   }
@@ -7008,7 +7008,7 @@
   }
   var atitle3, aobject3, isLE, swap32IfBE, wrapCipher;
   var init_utils3 = __esm({
-    "../../../../desktop/node_modules/@noble/ciphers/utils.js"() {
+    "node_modules/@noble/ciphers/utils.js"() {
       /*! noble-ciphers - MIT License (c) 2023 Paul Miller (paulmillr.com) */
       atitle3 = (title) => title ? `"${title}" ` : "";
       aobject3 = (value, label) => {
@@ -7067,7 +7067,7 @@
     }
   });
 
-  // ../../../../desktop/node_modules/@noble/ciphers/_arx.js
+  // node_modules/@noble/ciphers/_arx.js
   function rotl(a, b) {
     return a << b | a >>> 32 - b;
   }
@@ -7191,7 +7191,7 @@
   }
   var encodeStr, sigma16_32, sigma32_32, BLOCK_LEN, BLOCK_LEN32, MAX_COUNTER, U32_EMPTY, _XorStreamPRG, createPRG;
   var init_arx = __esm({
-    "../../../../desktop/node_modules/@noble/ciphers/_arx.js"() {
+    "node_modules/@noble/ciphers/_arx.js"() {
       init_utils3();
       encodeStr = (str) => Uint8Array.from(str.split(""), (c) => c.charCodeAt(0));
       sigma16_32 = /* @__PURE__ */ (() => swap32IfBE(u32(encodeStr("expand 16-byte k"))))();
@@ -7303,13 +7303,13 @@
     }
   });
 
-  // ../../../../desktop/node_modules/@noble/ciphers/_poly1305.js
+  // node_modules/@noble/ciphers/_poly1305.js
   function u8to16(a, i) {
     return a[i++] & 255 | (a[i++] & 255) << 8;
   }
   var Poly1305, poly1305;
   var init_poly1305 = __esm({
-    "../../../../desktop/node_modules/@noble/ciphers/_poly1305.js"() {
+    "node_modules/@noble/ciphers/_poly1305.js"() {
       init_utils3();
       Poly1305 = class {
         blockLen = 16;
@@ -7560,7 +7560,7 @@
     }
   });
 
-  // ../../../../desktop/node_modules/@noble/ciphers/chacha.js
+  // node_modules/@noble/ciphers/chacha.js
   var chacha_exports = {};
   __export(chacha_exports, {
     __TESTS: () => __TESTS,
@@ -7699,7 +7699,7 @@
   }
   var chacha20orig, chacha20, xchacha20, chacha8, chacha12, __TESTS, ZEROS16, updatePadded, ZEROS32, _poly1305_aead, chacha20poly1305, xchacha20poly1305, rngChacha20, rngChacha8;
   var init_chacha = __esm({
-    "../../../../desktop/node_modules/@noble/ciphers/chacha.js"() {
+    "node_modules/@noble/ciphers/chacha.js"() {
       init_arx();
       init_poly1305();
       init_utils3();
@@ -10457,7 +10457,7 @@
   var { TabLock } = require_tabs();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+6a9ac08e" : "dev";
+  var VERSION = true ? "0.1.0+abd82d0d" : "dev";
   function storage(fn, fallback = null) {
     try {
       return fn();
@@ -22753,7 +22753,15 @@ function statusSidebar() {
             // öffnet immer das Menü.
             h(
               'div',
-              { class: 'chat-row my-status', onclick: (e) => (mine ? openStoryViewer(mine.key) : statusAddMenu(e.currentTarget)) },
+              {
+                class: 'chat-row my-status',
+                onclick: (e) => {
+                  if (mine) return openStoryViewer(mine.key);
+                  // Sonst schlösse derselbe Klick (app.js, Klick aufs Dokument) das eben geöffnete Menü gleich wieder.
+                  e.stopPropagation();
+                  statusAddMenu(e.currentTarget);
+                },
+              },
               h(
                 'div',
                 { class: 'my-status-face' },
