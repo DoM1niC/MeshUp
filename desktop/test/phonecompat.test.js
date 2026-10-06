@@ -79,11 +79,25 @@ test('Nötige Stufe je Anfrage und Funktion', () => {
 });
 
 test('Stufe 17: Neuer Chat auch mit Kontakten im Netz', () => {
-  assert.equal(C.API_LEVEL, 17);
+  assert.ok(C.API_LEVEL >= 17);
   assert.equal(C.requiredLevel('startTarget'), 17);
   assert.ok(C.supports(17, 'newChatTargets'));
   assert.ok(!C.supports(16, 'newChatTargets'), 'ältere Handys: Netz-Kontakte ohne Chat gesperrt');
   assert.ok(C.supports(15, 'forwardContacts'), 'die Liste selbst gibt es seit Stufe 15');
+});
+
+test('Stufe 18: Status am Computer erstellen wie in der App', () => {
+  assert.equal(C.API_LEVEL, 18);
+  for (const t of ['storyPrivacy', 'storyPrivacySet']) assert.equal(C.requiredLevel(t), 18, t);
+  for (const f of ['storyVideo', 'storyPrivacy']) {
+    assert.ok(!C.supports(17, f), `${f} erst ab Stufe 18`);
+    assert.ok(C.supports(18, f), f);
+    assert.ok(C.supports(null, f), `${f}: unbekannte Stufe erst einmal erlaubt`);
+  }
+  // Videos gehen über dieselbe Anfrage wie Fotos – ältere Handys läsen sie als Foto, darum die Funktion storyVideo.
+  assert.equal(C.requiredLevel('storyPost'), 2);
+  assert.equal(C.requiredLevel('upload'), 2);
+  assert.ok(C.supports(2, 'status'), 'Text- und Fotostatus wie bisher');
 });
 
 test('Veraltet ist, was eine Funktion dieses Computers nicht kann', () => {

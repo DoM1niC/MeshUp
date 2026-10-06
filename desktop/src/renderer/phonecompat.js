@@ -53,6 +53,14 @@
  *      und Ereignis „calls“ bei jeder Änderung (status: answered, missed, unanswered, declined, failed); „profileSet“
  *      {name, about, avatarUpload, avatarSize, avatarRemove} – Name, Info und Profilbild (Bild vorher per „upload“),
  *      danach Ereignis „profile“. Ältere Handys: keine Medienübersicht, keine Anrufliste, Profil nur am Handy
+ *  17  Neuer Chat auch mit Kontakten im Netz: „startTarget“ {target} mit der ID eines Ziels aus „forwardTargets“ → {chat}
+ *      (ein Kontakt im Netz bekommt seinen Chat über die Bridge). Ältere Handys: nur MeshUp-Kontakte
+ *  18  Status am Computer erstellen wie in der App: „storyPost“ {upload, size, caption, alsoNet, mime} mit mime video/…
+ *      postet einen Videostatus (das Handy wandelt um und kürzt auf die ersten 30 s – Profil storyVideoMaxMs; das dauert,
+ *      lange genug warten; Fehler VIDEO, SEND_FAILED); „storyPrivacy“ → {mode: contacts|except|only, except, only}
+ *      (Schlüssel wie in „contacts“) und „storyPrivacySet“ {mode, except, only} – „Status-Datenschutz“, gespeichert wie
+ *      in der App. Ältere Handys: nur Text- und Fotostatus (ein Video läse das Handy als Foto: IMAGE), Datenschutz nur
+ *      am Handy
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -62,7 +70,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 17;
+  const API_LEVEL = 18;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -81,6 +89,7 @@
   const LEVEL_15 = 'forwardTargets';
   const LEVEL_16 = 'gallery calls profileSet';
   const LEVEL_17 = 'startTarget';
+  const LEVEL_18 = 'storyPrivacy storyPrivacySet';
 
   /** Anfrage → nötige Stufe; was hier fehlt, gibt es seit Stufe 1. */
   const REQUEST_LEVEL = Object.freeze(
@@ -95,6 +104,7 @@
       ...LEVEL_15.split(' ').map((t) => [t, 15]),
       ...LEVEL_16.split(' ').map((t) => [t, 16]),
       ...LEVEL_17.split(' ').map((t) => [t, 17]),
+      ...LEVEL_18.split(' ').map((t) => [t, 18]),
     ]),
   );
 
@@ -127,6 +137,9 @@
     profileEdit: 16,
     // Neuer Chat auch mit Kontakten im Netz (WhatsApp …) über „startTarget“.
     newChatTargets: 17,
+    // Status am Computer erstellen: Video über „storyPost“ (mit mime), „Status-Datenschutz“ lesen und ändern.
+    storyVideo: 18,
+    storyPrivacy: 18,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

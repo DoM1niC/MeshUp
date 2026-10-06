@@ -12,7 +12,9 @@
  * Ton und Bild kommen als Echo zurück – im Gruppen-Videoanruf das eigene Bild von jedem, der drin ist.
  * Mit --sos meldet „Lucas“ nach zwei Sekunden einen Notruf (Ereignis „sos“), der nach einer Minute endet.
  * Mit --api 16 meldet es Stufe 16: „Medien, Links und Doks“ je Chat (gallery), Anrufliste (calls, auch als Ereignis) und
- * eigenes Profil bearbeiten (profileSet, Profilbild per upload) – ohne --api wie bisher Stufe 7.
+ * eigenes Profil bearbeiten (profileSet, Profilbild per upload) – ohne --api wie bisher Stufe 7. Mit --api 18 dazu Status
+ * vom Computer: Text, Foto und Video posten (storyPost, das Video laut mime bzw. Kopf der Datei, im Profil storyVideoMaxMs)
+ * und „Status-Datenschutz“ (storyPrivacy, storyPrivacySet). Beantwortet werden die Anfragen auf jeder Stufe.
  *
  * Mit --videos hat der Chat „Mama“ Videos (mit ffmpeg erzeugt, H.264 + AAC, in desktop/build-test/
  * phone-sim): ein kurzes, ein hohes, ein GIF-artiges ohne Ton, ein langes, das langsam kommt, und
@@ -399,6 +401,30 @@ function imageMime(bytes) {
   return null;
 }
 
+/** Hauptmarken von Bildern im ISO-Container (HEIC, AVIF …) – wie DesktopStories.kt Fotos, keine Videos. */
+const IMAGE_BRANDS = new Set(['heic', 'heix', 'heim', 'heis', 'hevc', 'hevx', 'hevm', 'hevs', 'mif1', 'mif2', 'msf1', 'avif', 'avis', 'avio']);
+
+/** Video am Kopf der Datei wie DesktopStories.sniffsAsVideo: MP4, MOV, 3GP (nicht HEIC/AVIF), WebM bzw. Matroska, AVI. */
+function sniffsAsVideo(bytes) {
+  const ascii = (from, len) => (bytes.length >= from + len ? bytes.subarray(from, from + len).toString('latin1') : null);
+  if (ascii(4, 4) === 'ftyp') return ascii(8, 4) != null && !IMAGE_BRANDS.has(ascii(8, 4).toLowerCase());
+  if (bytes.length >= 4 && bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3) return true;
+  return ascii(0, 4) === 'RIFF' && ascii(8, 4) === 'AVI ';
+}
+
+/** Dauer eines MP4/MOV in ms aus „mvhd“; null, wenn sie nicht darin steht. */
+function mp4DurationMs(bytes) {
+  const i = bytes.indexOf('mvhd');
+  if (i < 4 || bytes.length < i + (bytes[i + 4] === 1 ? 36 : 24)) return null;
+  const v1 = bytes[i + 4] === 1;
+  const scale = bytes.readUInt32BE(i + (v1 ? 24 : 16));
+  const duration = v1 ? Number(bytes.readBigUInt64BE(i + 28)) : bytes.readUInt32BE(i + 20);
+  return scale ? Math.round((duration * 1000) / scale) : null;
+}
+
+/** Videostatus kürzt das Handy auf den Anfang (Stories.MAX_VIDEO_MS, im Profil storyVideoMaxMs – Stufe 18). */
+const STORY_VIDEO_MAX_MS = 30000;
+
 /** Fehler mit Code wie DesktopApi.fail (ab Stufe 4). */
 function coded(message, code) {
   return Object.assign(new Error(message), { code });
@@ -555,6 +581,10 @@ class DemoSos {
  * Notrufe, files = DemoFiles mit Videos für „Mama“, emit = Ereignis an den Computer (etwa phone.send) – Stufe 16:
  * „profile“ nach „profileSet“, „calls“, wenn ein Demo-Anruf endet. Dazu wie DesktopApi.kt „gallery“ (Medien, Links und
  * Doks je Chat, mit älteren Fotos, Dokumenten und Links nur dort), „calls“ (Anrufliste), „upload“ und „avatar“.
+ * Stufe 18: „storyPrivacy“/„storyPrivacySet“ (Stand bleibt, Schlüssel der Demo-Kontakte) und „storyPost“ mit Text, Foto
+ * oder Video (Video laut mime oder Kopf der Datei) – jeder gepostete steht als eigener Status in „stories“ (vorher ist die
+ * Liste leer) samt Ereignis „stories“, Foto bzw. Vorschaubild per „storyMedia“, das Video per „fileInfo“/„fileChunk“ mit
+ * story. Was gepostet wurde, steht zum Prüfen in handler.storyPosts.
  */
 function demoHandler(calls = null, sos = null, files = null, emit = null) {
   const now = Date.now();
@@ -678,10 +708,34 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
     ];
   }
   // Stufe 16: eigenes Profil („profileSet“), Bilder dazu per „avatar“, Dateien vom Computer („upload“).
-  const profile = { name: 'Anna', about: 'Hallo!', key: me, shortId: 'abcd1234', avatarId: null };
+  // Stufe 18 ohne eigene Stufe: storyVideoMaxMs – so lang wird ein Videostatus höchstens.
+  const profile = { name: 'Anna', about: 'Hallo!', key: me, shortId: 'abcd1234', avatarId: null, storyVideoMaxMs: STORY_VIDEO_MAX_MS };
   const avatars = new Map();
   const uploads = new Map();
   const UPLOAD_ERROR = 'Übertragung vom Computer unvollständig – bitte noch einmal';
+  const BAD_REQUEST = 'Ungültige Anfrage';
+  // Kontakte wie „contacts“ (alle gespeichert, keiner blockiert) – auch die Auswahl im „Status-Datenschutz“.
+  const contactList = [...recipients, { key: 'd4'.repeat(32), name: 'Tom Kälkert', about: 'Zelt!', avatarId: null }].map((c) => ({ ...c, shortId: c.key.slice(0, 16), verified: false, blocked: false }));
+  // Stufe 18: „Status-Datenschutz“ wie SettingsRepository (beide Listen bleiben gespeichert) und eigene Status vom Computer.
+  const privacy = { mode: 'contacts', except: [], only: [] };
+  const myStories = [];
+  /** Datei je Videostatus (story → {bytes, mime, name}) für „fileInfo“/„fileChunk“ und Foto bzw. Vorschaubild für „storyMedia“. */
+  const storyFiles = new Map();
+  const storyImages = new Map();
+  const storyPosts = [];
+  const storiesJson = () => ({
+    authors: myStories.length ? [{ key: me, mine: true, name: profile.name, avatarId: profile.avatarId, network: null, netLabel: null, unseen: false, muted: false, stories: myStories }] : [],
+    netStatus: null,
+  });
+  const storiesChanged = () => emit?.({ ...storiesJson(), t: 'event', e: 'stories' });
+  /** Eigener Status wie storyJson in DesktopApi.kt. */
+  const ownStory = (kind, o) => {
+    const created = Date.now();
+    const story = { id: `st${created}${myStories.length}`, kind, text: null, background: '#0078D4', font: 0, textScale: 1, w: 0, h: 0, ms: 0, created, expires: created + 24 * 60 * min, viewed: true, views: 0, likes: 0, liked: false, hasMedia: kind !== 2, video: kind === 1, network: null, netLabel: null, canLike: true, alsoNet: false, netAccount: null, link: null, ...o };
+    myStories.push(story);
+    storiesChanged();
+    return story.id;
+  };
   // Ältere Fotos, Dokumente und Links je Chat – nur in „Medien, Links und Doks“ (gallery), im Chat selbst stehen sie nicht
   // (die Demo hat keine ältere Geschichte für „more“). Fotos kommen als PNG (demoPng), Dokumente sind klein.
   const day = 24 * 60 * min;
@@ -751,7 +805,7 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
   const fileOrDemo = (req, fallback) => (files ? files.handle(req).then((r) => r ?? fallback()) : fallback());
   // Stand der Dateien (auf dem Handy geladen …) immer frisch, wie bei jeder Liste aus DesktopApi.kt.
   const fresh = (m) => (files?.files.has(m.id) ? { ...m, file: files.json(m.id) } : m);
-  return (req) => fileOrDemo(req, () => {
+  const handler = (req) => fileOrDemo(req, () => {
     switch (req.t) {
       case 'profile':
         return { ...profile };
@@ -825,18 +879,92 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
       case 'fileInfo':
       case 'fileChunk':
       case 'download': {
-        // Dokumente aus „Medien, Links und Doks“: klein, ganz auf dem Handy, ein Stück.
-        const d = galleryDocs.get(req.message);
+        // Dokumente aus „Medien, Links und Doks“ (klein) bzw. Videostatus vom Computer (story): ganz auf dem Handy.
+        const d = req.story != null ? storyFiles.get(req.story) : galleryDocs.get(req.message);
         if (!d) throw new Error('Nur auf dem Handy verfügbar');
         if (req.t === 'download') return {};
-        if (req.t === 'fileInfo') return { name: d.name, mime: d.mime, size: d.bytes.length, chunkSize: chunkSizeFor(d.bytes.length), chunks: 1, have: 1, complete: true, wanted: false };
+        const chunkSize = chunkSizeFor(d.bytes.length);
+        const chunks = Math.max(1, Math.ceil(d.bytes.length / chunkSize));
+        if (req.t === 'fileInfo') return { name: d.name, mime: d.mime, size: d.bytes.length, chunkSize, chunks, have: chunks, complete: true, wanted: false };
         const index = Number(req.index) || 0;
-        if (index !== 0) throw new Error('Die Datei ist noch nicht vollständig auf dem Handy');
-        return { index, data: d.bytes.toString('base64') };
+        if (index < 0 || index >= chunks) throw new Error('Die Datei ist noch nicht vollständig auf dem Handy');
+        return { index, data: d.bytes.subarray(index * chunkSize, (index + 1) * chunkSize).toString('base64') };
       }
       case 'calls':
         // Anrufliste wie DesktopApi (Stufe 16), neueste zuerst.
         return { calls: callLog.slice(0, intIn(req.limit, 100, 1, 300)) };
+      case 'storyPrivacy':
+        // Wie DesktopApi (Stufe 18): Art und beide Listen, so wie gespeichert.
+        return { mode: privacy.mode, except: [...privacy.except].sort(), only: [...privacy.only].sort() };
+      case 'storyPrivacySet': {
+        // Wie DesktopStories.privacyChange/privacyKeys: nur die Liste der gewählten Art; fehlt sie, bleibt die gespeicherte;
+        // Schlüssel, die die Auswahl nicht anbietet und die nicht schon darin stehen, fallen weg; leer ist erlaubt.
+        if (!['contacts', 'except', 'only'].includes(req.mode)) throw coded(BAD_REQUEST, 'BAD_REQUEST');
+        if (req.mode !== 'contacts') {
+          const list = req[req.mode];
+          if (list != null && !Array.isArray(list)) throw coded(BAD_REQUEST, 'BAD_REQUEST');
+          if (list != null) {
+            const stored = privacy[req.mode];
+            const offered = new Set(contactList.filter((c) => !c.blocked).map((c) => c.key));
+            privacy[req.mode] = [...new Set(list.filter((k) => typeof k === 'string' && (offered.has(k) || stored.includes(k))))];
+          }
+        }
+        privacy.mode = req.mode;
+        return {};
+      }
+      case 'stories':
+        return storiesJson();
+      case 'storyPost': {
+        // Wie DesktopApi.storyPost: Text, sonst die Datei aus „upload“ – ab Stufe 18 auch als Video (laut mime oder Kopf).
+        const alsoNet = req.alsoNet === true;
+        const caption = req.caption == null ? null : String(req.caption).trim().slice(0, 700) || null;
+        if (req.upload == null) {
+          const text = String(req.text ?? '').trim();
+          if (!text) throw coded('Kein Text', 'NO_TEXT');
+          storyPosts.push({ kind: 'text', text, alsoNet });
+          return { story: ownStory(2, { text: text.slice(0, 700), background: /^#[0-9a-f]{6}$/i.test(req.background ?? '') ? req.background.toUpperCase() : '#0078D4', font: Number(req.font) || 0, hasMedia: false, alsoNet }) };
+        }
+        const up = uploads.get(String(req.upload));
+        if (!up || (req.size != null && up.bytes.length !== Number(req.size))) throw coded(UPLOAD_ERROR, 'UPLOAD');
+        uploads.delete(String(req.upload));
+        if (/^video\//i.test(String(req.mime ?? '').trim()) || sniffsAsVideo(up.bytes)) {
+          // Das Handy liest es erst beim Umwandeln – der Simulator nur am Kopf.
+          if (!sniffsAsVideo(up.bytes)) throw coded('Video konnte nicht gelesen werden', 'VIDEO');
+          // Er wandelt nicht um und kürzt nicht, nennt aber die Dauer, wie das Handy sie nach dem Kürzen hätte.
+          const full = mp4DurationMs(up.bytes);
+          storyPosts.push({ kind: 'video', mime: req.mime ?? null, size: up.bytes.length, name: up.name, caption, alsoNet, ms: full });
+          const id = ownStory(1, { text: caption, w: 720, h: 1280, ms: Math.min(full ?? STORY_VIDEO_MAX_MS, STORY_VIDEO_MAX_MS), alsoNet });
+          storyFiles.set(id, { bytes: up.bytes, mime: 'video/mp4', name: `Status_${id}.mp4` });
+          storyImages.set(id, { mime: 'image/png', data: demoPng(90, 160, [40, 40, 60]) });
+          return { story: id };
+        }
+        const mime = imageMime(up.bytes);
+        if (!mime) throw coded('Bild konnte nicht gelesen werden', 'IMAGE');
+        storyPosts.push({ kind: 'image', mime, size: up.bytes.length, name: up.name, caption, alsoNet });
+        const id = ownStory(0, { text: caption, alsoNet });
+        storyImages.set(id, { mime, data: up.bytes });
+        return { story: id };
+      }
+      case 'storyMedia':
+      case 'storyDelete':
+      case 'storyViews':
+      case 'storySeen': {
+        // Nur die eben vom Computer geposteten – alle anderen wie bisher nur auf dem Handy.
+        const i = myStories.findIndex((x) => x.id === req.story);
+        if (i < 0) throw new Error('Nur auf dem Handy verfügbar');
+        if (req.t === 'storyMedia') {
+          const img = storyImages.get(req.story);
+          return { mime: img.mime, data: img.data.toString('base64') };
+        }
+        if (req.t === 'storyViews') return { views: [] };
+        if (req.t === 'storyDelete') {
+          myStories.splice(i, 1);
+          storyFiles.delete(req.story);
+          storyImages.delete(req.story);
+          storiesChanged();
+        }
+        return {};
+      }
       case 'chats':
         return { chats };
       case 'open':
@@ -927,7 +1055,7 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
           members: [{ key: 'ab'.repeat(32), name: 'Anna', me: true, admin: true, anonymous: false, avatarId: null }, ...GROUP_MEMBERS.map((m) => ({ ...m, me: false, admin: false, anonymous: false, avatarId: null }))],
         };
       case 'contacts':
-        return { contacts: [...recipients, { key: 'd4'.repeat(32), name: 'Tom Kälkert', about: 'Zelt!', avatarId: null }].map((c) => ({ ...c, shortId: c.key.slice(0, 16), verified: false, blocked: false })) };
+        return { contacts: contactList.map((c) => ({ ...c })) };
       case 'info': {
         // Nachrichteninfo einer Rundnachricht: Stand je Empfänger, wie neuere Apps mit Zustellweg („route“) bzw.
         // Grund („pending“, Text in der Sprache des Handys für Computer, die den Grund nicht kennen).
@@ -987,6 +1115,8 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
         throw new Error('Nur auf dem Handy verfügbar');
     }
   });
+  handler.storyPosts = storyPosts;
+  return handler;
 }
 
 /** Videos für den Chat „Mama“ (--videos): kurz, hoch, GIF-artig, langsam, erst aufs Handy zu laden. */
