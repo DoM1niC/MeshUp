@@ -640,6 +640,13 @@ sealed class Payload {
     /**
      * Bridge → Geräte: ein Schritt des Logins ([type]: user_input, cookies, display_and_wait, webauthn, complete, error,
      * cancelled) – flüchtig, geht nur an verbundene Geräte. Die App rendert ihn generisch (Plan §5.6).
+     *
+     * Cookie-Login (Bridge-Link 1.11, cookielogin.v1; wie LoginCookiesParams von bridgev2): Die App lädt [url] in einer
+     * frischen WebView mit [userAgent] (null = der der WebView), führt [extractJs] aus (ergibt ein Promise mit Feld-ID →
+     * Wert), sammelt die Werte der [fields] aus ihren [NetLoginField.sources] und schickt sie als
+     * [NetLoginSubmit.cookies] (Schlüssel = Feld-ID), sobald alle Pflichtfelder da sind und die Seite [waitForUrl] (Regex,
+     * null = egal) erreicht hat. [hidden]: die Seite unsichtbar laden – ohne Zutun des Nutzers. Ältere Gateways schicken die
+     * Felder nicht; dann bleibt nur das Einfügen von Hand.
      */
     @Serializable
     @SerialName("net-login")
@@ -659,6 +666,14 @@ sealed class Payload {
         /** Bei [type] complete: der neue Login. */
         val loginId: String? = null,
         val error: NetError? = null,
+        /** Cookie-Login (Bridge-Link 1.11): User-Agent der WebView, etwa der eines Desktop-Browsers; null = Standard. */
+        val userAgent: String? = null,
+        /** Cookie-Login: Regex für die Adresse, ab der die Anmeldung als fertig gilt; null = ohne. */
+        val waitForUrl: String? = null,
+        /** Cookie-Login: JavaScript, das zu einem Promise mit Feld-ID → Wert auswertet (einige oder alle Felder). */
+        val extractJs: String? = null,
+        /** Cookie-Login: Seite unsichtbar laden und auswerten (kein Eingreifen des Nutzers nötig). */
+        val hidden: Boolean = false,
     ) : Payload()
 
     /** Gerät → Bridge: Login beginnen ([flow] aus [NetNetwork.loginFlows]; [override] = Login, der neu angemeldet wird). */
@@ -880,14 +895,35 @@ data class NetError(val code: String, val message: String? = null, val retryable
 @Serializable
 data class NetLoginDisplay(val type: String, val data: String? = null, val expiresAt: Long = 0)
 
+/**
+ * Feld eines Login-Schritts. Beim Cookie-Login (Bridge-Link 1.11) zusätzlich: [required] = ohne diesen Wert geht die
+ * Anmeldung nicht, [sources] = woher die App den Wert nehmen kann (eine Quelle genügt). [type] und [name] dürfen dort
+ * fehlen (bridgev2 kennt für Cookie-Felder nur die ID).
+ */
 @Serializable
 data class NetLoginField(
     val id: String,
-    val type: String,
-    val name: String,
+    val type: String = "",
+    val name: String = "",
     val description: String? = null,
     val pattern: String? = null,
     val options: List<String> = emptyList(),
+    val required: Boolean = false,
+    val sources: List<NetLoginFieldSource> = emptyList(),
+)
+
+/**
+ * Quelle eines Cookie-Felds (Bridge-Link 1.11, wie LoginCookieFieldSource von bridgev2). [type]: cookie (Cookie [name]
+ * der Domain [cookieDomain]), local_storage (Schlüssel [name]), request_header bzw. request_body (Kopfzeile bzw. Feld
+ * [name] einer Anfrage an eine Adresse, die [requestUrlRegex] trifft), special (eigene Behandlung, [name] mit Namensraum).
+ * Unbekannte Arten überliest die App.
+ */
+@Serializable
+data class NetLoginFieldSource(
+    val type: String,
+    val name: String,
+    val cookieDomain: String? = null,
+    val requestUrlRegex: String? = null,
 )
 
 /** Mitglied eines Netz-Chats ([membership] join, invite, leave …; [role] admin, member). */
