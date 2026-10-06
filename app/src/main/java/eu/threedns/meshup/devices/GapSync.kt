@@ -186,6 +186,8 @@ data class GapItem(
     val poll: GapPoll? = null,
     val reactions: List<GapReaction> = emptyList(),
     val receipts: List<GapReceipt> = emptyList(),
+    /** Erwähnungen in [text] (wie Payload.Message.mentions); ältere eigene Geräte überlesen sie. */
+    val mentions: List<eu.threedns.meshup.mesh.protocol.Mention> = emptyList(),
 )
 
 @Serializable

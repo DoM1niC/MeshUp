@@ -189,18 +189,21 @@ class Notifier(
     // Verbindungsdiensts mit, also schon ab der ersten Nachricht. Gruppen und Zusammenfassung regelt
     // jetzt NotificationGroups.
 
-    /** Zeigt bzw. aktualisiert die Benachrichtigung eines Chats aus den ungelesenen Nachrichten. */
+    /**
+     * Zeigt bzw. aktualisiert die Benachrichtigung eines Chats aus den ungelesenen Nachrichten. Stumm: nur, wenn ich in einer
+     * davon erwähnt bin (persönlich oder „@alle“, wie bei WhatsApp) – dann mit genau diesen ([MentionNotifications]).
+     */
     suspend fun notifyConversation(conversationId: String, force: Boolean = false, fallbackText: String? = null) {
         if (!settings.settings.value.notifications || !canPost()) return
         val conv = db.conversations().get(conversationId) ?: return
-        if (conv.muted) return
+        val unread = MentionNotifications.shown(conv.muted, db.messages().unreadForNotification(conversationId, MAX_MESSAGES)).reversed()
+        if (conv.muted && unread.isEmpty()) return
         // App-Sperre mit verborgenem Inhalt: eine gemeinsame Benachrichtigung ohne Namen und Text.
         if (settings.settings.value.hideNotificationContent) {
             cancelConversation(conversationId)
             postHidden(force)
             return
         }
-        val unread = db.messages().unreadForNotification(conversationId, MAX_MESSAGES).reversed()
         if (unread.isEmpty() && !force) {
             cancelConversation(conversationId)
             return
@@ -233,13 +236,13 @@ class Notifier(
         }
         if (chat !in visible) return
         val conv = db.conversations().get(conversationId)
-        // Stumm, abgeschaltet oder ohne Inhalt: nichts neu zeigen, nur Gelöschtes entfernen.
-        val remaining = if (conv == null || conv.muted || !s.notifications || s.hideNotificationContent) {
+        // Abgeschaltet oder ohne Inhalt: nichts neu zeigen, nur Gelöschtes entfernen. Stumm: nur, wo ich erwähnt bin.
+        val remaining = if (conv == null || !s.notifications || s.hideNotificationContent) {
             emptyList()
         } else {
             NotificationRefresh.remaining(
                 db.messages().getMany(shownChat.orEmpty()),
-                db.messages().unreadForNotification(conversationId, MAX_MESSAGES),
+                MentionNotifications.shown(conv.muted, db.messages().unreadForNotification(conversationId, MAX_MESSAGES)),
                 deleted,
                 MAX_MESSAGES,
             )
@@ -265,8 +268,9 @@ class Notifier(
             perform(reconcile(), null)
             (chat in groups.members) to messagesOf[chat]
         }
-        val conv = db.conversations().get(conversationId)?.takeIf { !it.muted } ?: return
-        val unread = db.messages().unreadForNotification(conversationId, MAX_MESSAGES).map { it.id }.reversed()
+        val conv = db.conversations().get(conversationId) ?: return
+        // Stumm: Gezeigt werden nur Nachrichten, in denen ich erwähnt bin.
+        val unread = MentionNotifications.shown(conv.muted, db.messages().unreadForNotification(conversationId, MAX_MESSAGES)).map { it.id }.reversed()
         when (val action = NotificationRefresh.edited(visible, shownChat, ids.toSet(), unread)) {
             is NotificationRefresh.Action.Update -> {
                 val list = db.messages().getMany(action.messageIds).filter { !it.deleted }.sortedBy { it.timestamp }
@@ -382,8 +386,8 @@ class Notifier(
                 viewOnce == eu.threedns.meshup.data.ViewOnce.Kind.PHOTO -> "📷 " + Strings.get(R.string.vo_preview_photo)
                 viewOnce == eu.threedns.meshup.data.ViewOnce.Kind.VIDEO -> "🎬 " + Strings.get(R.string.vo_preview_video)
                 viewOnce == eu.threedns.meshup.data.ViewOnce.Kind.VOICE -> "🎤 " + Strings.get(R.string.vo_preview_voice)
-                // Text und Bildunterschriften formatiert wie im Chat, ohne Markierungszeichen.
-                m.kind == MessageKind.IMAGE -> notificationText("📷 " + (m.text ?: Strings.get(R.string.data_photo)))
+                // Text und Bildunterschriften formatiert wie im Chat, ohne Markierungszeichen; Erwähnungen fett.
+                m.kind == MessageKind.IMAGE -> notificationText("📷 " + (m.text ?: Strings.get(R.string.data_photo)), mentionsOf(m), offset = "📷 ".length)
                 m.kind == MessageKind.VOICE -> if (m.radio) {
                     "📻 " + Strings.get(R.string.radio_message_duration, formatDuration(m.mediaDuration / 1000))
                 } else {
@@ -403,7 +407,7 @@ class Notifier(
                 m.kind == MessageKind.LOCATION_REQUEST -> eu.threedns.meshup.data.LocationRequests.preview(m.outgoing)
                 m.kind == MessageKind.CONTACT || m.kind == MessageKind.EVENT ->
                     eu.threedns.meshup.cards.Cards.preview(m.kind, m.text, eu.threedns.meshup.data.AppTexts).orEmpty()
-                m.kind == MessageKind.TEXT -> notificationText(m.text ?: "")
+                m.kind == MessageKind.TEXT -> notificationText(m.text ?: "", mentionsOf(m))
                 else -> m.text ?: ""
             }
             // null = vom Nutzer selbst (MessagingStyle zeigt dann „Du“ mit eigenem Bild).
@@ -470,6 +474,8 @@ class Notifier(
             .setNumber(unread.count { !it.outgoing })
             .addAction(replyAction)
             .addAction(readAction)
+        // Ich bin erwähnt (persönlich oder „@alle“): „@“ im Kopf der Benachrichtigung, wie bei WhatsApp auch im stummen Chat.
+        if (MentionNotifications.marked(unread)) builder.setSubText(Strings.get(R.string.notif_mentioned))
         // Offene Bitte um den Live-Standort: „Teilen · 1 Stunde“ gleich hier, wenn Android es aus der Benachrichtigung erlaubt.
         unread.lastOrNull { it.kind == MessageKind.LOCATION_REQUEST && !it.outgoing }?.let { eu.threedns.meshup.location.LocationRequestShare.shareAction(context, it, System.currentTimeMillis()) }
             ?.let(builder::addAction)
@@ -518,6 +524,9 @@ class Notifier(
             .build()
         post(ID_HIDDEN_MESSAGES, notification)
     }
+
+    /** Erwähnungen einer Nachricht für die fette Hervorhebung im Text (nur die, deren Bereich passt). */
+    private fun mentionsOf(m: MessageEntity) = eu.threedns.meshup.util.Mentions.clean(eu.threedns.meshup.util.Mentions.decode(m.mentions), m.text)
 
     private fun openChatIntent(conversationId: String): Intent =
         Intent(context, MainActivity::class.java)

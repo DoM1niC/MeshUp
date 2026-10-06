@@ -164,6 +164,9 @@ import eu.threedns.meshup.ui.components.MeshDropdownMenu
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import eu.threedns.meshup.R
+import eu.threedns.meshup.mesh.protocol.Mention
+import eu.threedns.meshup.data.MentionPeople
+import eu.threedns.meshup.util.Mentions
 import eu.threedns.meshup.util.Strings
 
 private sealed interface ChatItem {
@@ -272,7 +275,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     val pins by vm.pins.collectAsStateWithLifecycle()
     val scheduled by vm.scheduled.collectAsStateWithLifecycle()
     // Geplante Nachrichten: Text (und Antwort) beim langen Druck auf Senden, Liste, Bearbeiten.
-    var scheduleDraft by remember { mutableStateOf<Pair<String, String?>?>(null) }
+    var scheduleDraft by remember { mutableStateOf<Triple<String, String?, List<Mention>>?>(null) }
     var scheduledSheet by remember { mutableStateOf(false) }
     var scheduledEdit by remember { mutableStateOf<eu.threedns.meshup.data.db.ScheduledMessageEntity?>(null) }
     val exactAlarms = rememberExactAlarms { vm.canScheduleExact() }
@@ -308,7 +311,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     // Emoticons wie „:)“ werden beim Tippen zu Emojis, ohne dass die Tastatur neu startet; von außen gesetzter Text
     // (Entwurf, Bearbeiten, Geteiltes) bleibt. Text und Gedächtnis überstehen einen Neuaufbau der Activity.
     val input = eu.threedns.meshup.ui.components.rememberEmoticonTyping(settings.emoticons)
-    fun setText(value: String) = input.set(value)
+    fun setText(value: String, mentions: List<Mention> = emptyList()) = input.set(value, mentions)
     /** Vor dem Senden bzw. Planen: getippte Emoticons, die noch dastehen, im Feld ersetzen; der Text danach. */
     fun finishText(): String = input.finish()
     // Vom Nutzer geändert (nicht Entwurf, Bearbeiten, Leeren nach dem Senden): Linkvorschau und „schreibt …“.
@@ -362,7 +365,8 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
         onPauseOrDispose {
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) activity?.setLocusContext(null, null)
             vm.onHidden()
-            vm.saveDraft(input.text)
+            // Entwurf samt Erwähnungen (in Gruppen per „@“ gewählt).
+            vm.saveDraft(input.text, input.mentions)
             if (vm.isRecording) {
                 vm.stopRecording(send = false, replyTo = null)
                 recordMode = RecordMode.IDLE
@@ -372,7 +376,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     LaunchedEffect(Unit) {
         if (!draftLoaded) {
             draftLoaded = true
-            vm.draft()?.let { if (input.text.isEmpty()) setText(it) }
+            vm.draftWithMentions()?.let { (text, mentions) -> if (input.text.isEmpty()) setText(text, mentions) }
         }
     }
     // An MeshUp Geteiltes: Fotos/Videos in den Sendedialog, Dateien zur Bestätigung, Text ins Eingabefeld.
@@ -460,7 +464,8 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
         selection = emptySet()
         replyTo = null
         editing = row
-        setText(row.message.text.orEmpty())
+        // Erwähnungen bleiben beim Bearbeiten erhalten (und lassen sich ergänzen).
+        setText(row.message.text.orEmpty(), Mentions.decode(row.message.mentions))
     }
     // Netz-Chat: Kann die Bridge Kontakte und Termine senden (Bridge-Link 1.3, rich.v1, und das Netz laut Fähigkeiten)?
     // Name des Netzes für die Blasen.
@@ -471,6 +476,23 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     val canReply = !isNetwork || netCaps.reply
     val netLabel = conversation?.takeIf { isNetwork }?.let { container.networks.displayName(it.network) }
     val netGroup = isNetwork && conversation?.peerKey == null
+    // Erwähnungen (@Name) wie bei WhatsApp – nur in Gruppen und Netz-Gruppen, in denen man schreiben darf.
+    val mentionPeople by vm.mentionPeople.collectAsStateWithLifecycle()
+    val mentionAllLabel = stringResource(R.string.mention_all)
+    val canMention = (isGroup || netGroup) && conversation?.active == true && conversation?.netKind != "channel"
+    val mentionQuery by remember(input) {
+        derivedStateOf {
+            val sel = input.state.selection
+            if (sel.collapsed) Mentions.query(input.state.text.toString(), sel.start, input.mentions) else null
+        }
+    }
+    val mentionItems = remember(mentionQuery, mentionPeople, mentionAllLabel, canMention, recordMode) {
+        mentionQuery?.takeIf { canMention && recordMode == RecordMode.IDLE }?.let { q -> MentionPeople.suggestions(mentionPeople.values, q.text, mentionAllLabel) }.orEmpty()
+    }
+    // Erwähnungen in den Blasen: hervorgehoben, antippbar → Kontakt-Info (im Netz die Info dort); während der Auswahl nicht.
+    val mentionLookup = remember(mentionPeople, vm.selfKey, isGroup, netGroup) {
+        if (!(isGroup || netGroup)) null else MentionLookup(mentionPeople, vm::isMe) { id -> if (selection.isEmpty()) nav.open(ContactInfo(id)) }
+    }
     val complete = loaded && !vm.canLoadMore
     // Bis die erste Seite da ist, bleibt die Liste leer. Sonst merkt sie sich den Hinweis zur
     // Verschlüsselung als Anker und springt nach dem Laden ganz nach oben statt zum Neuesten.
@@ -1253,6 +1275,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                         MessageItem(
                                             row = row,
                                             videoNotes = videoNotes,
+                                            mentions = mentionLookup,
                                             tail = item.tail,
                                             showSender = item.showSender,
                                             selected = ids.any { it in selection },
@@ -1452,6 +1475,19 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                         },
                         modifier = Modifier.align(Alignment.TopCenter),
                     )
+                    // „@“ in Gruppen: Vorschläge direkt über dem Eingabefeld, so breit wie das Feld (ohne den Senden-Knopf).
+                    if (mentionItems.isNotEmpty()) {
+                        MentionSuggestions(
+                            mentionItems,
+                            onPick = { s ->
+                                mentionQuery?.let { q -> input.insertMention(q, s.person?.id ?: Mention.ALL, s.person?.label ?: mentionAllLabel) }
+                            },
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(start = 6.dp, end = 60.dp, bottom = 4.dp)
+                                .fillMaxWidth(),
+                        )
+                    }
                 }
 
                 // Fortschritt beim Vorbereiten über dem Eingabefeld, mit Bewegung ein- und ausgeblendet;
@@ -1526,14 +1562,14 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                             val out = finishText()
                             if (target != null) {
                                 if (out.isNotBlank()) {
-                                    vm.editMessage(target.message.id, out) { ok ->
+                                    vm.editMessage(target.message.id, out, input.mentions) { ok ->
                                         if (!ok) scope.launch { snackbar.showSnackbar(Strings.get(R.string.chat_edit_too_late)) }
                                     }
                                     editing = null
                                     setText("")
                                 }
                             } else if (out.isNotBlank()) {
-                                vm.sendText(out, replyTo?.message?.id)
+                                vm.sendText(out, replyTo?.message?.id, input.mentions)
                                 setText("")
                                 replyTo = null
                             }
@@ -1556,7 +1592,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                         focusRequester = inputFocus,
                         voiceViewOnce = voiceViewOnce,
                         onVoiceViewOnce = if (isNetwork) null else { v: Boolean -> voiceViewOnce = v },
-                        onSchedule = { scheduleDraft = finishText() to replyTo?.message?.id },
+                        onSchedule = { scheduleDraft = Triple(finishText(), replyTo?.message?.id, input.mentions) },
                         // Netz-Chats: Anhänge, Kamera und Sprachnachrichten, soweit das Netz sie laut Fähigkeiten annimmt
                         // (ohne „einmal ansehen“, siehe voiceViewOnce); ein Netz nur für Text (etwa Snapchat) zeigt nur Senden.
                         textOnly = false,
@@ -2052,13 +2088,13 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
         onDispose { viewOnceOpen?.let { vm.closeViewOnce(it.id) } }
     }
 
-    scheduleDraft?.let { (text, reply) ->
+    scheduleDraft?.let { (text, reply, mentions) ->
         ScheduleTimePicker(
             initial = null,
             confirmLabel = stringResource(R.string.sched_confirm),
             onPick = { at ->
                 scheduleDraft = null
-                vm.schedule(text, reply, at) { ok ->
+                vm.schedule(text, reply, at, mentions) { ok ->
                     if (!ok) {
                         scope.launch { snackbar.showSnackbar(Strings.get(R.string.sched_error_time)) }
                         return@schedule

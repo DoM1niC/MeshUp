@@ -10,7 +10,7 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 
 /** Aktuelle Schemaversion – auch für die Kontoübertragung (neuere Backups ablehnen). */
-const val DB_VERSION = 29
+const val DB_VERSION = 30
 
 /**
  * 11 → 12: Likes für Status (story_views.liked und likedAt). Von Hand statt als AutoMigration: nur zwei
@@ -280,6 +280,20 @@ val MIGRATION_VIDEO_NOTES = Migration(28, 29) { connection ->
     connection.execSQL("ALTER TABLE `messages` ADD COLUMN `videoNote` INTEGER NOT NULL DEFAULT 0")
 }
 
+/**
+ * 29 → 30: Erwähnungen in Gruppen – messages.mentions (Bereiche als JSON) und mentionsMe (ich bin gemeint, mit Index je Chat
+ * für das „@“ in der Chatliste), conversations.draftMentions (im Entwurf) und scheduled_messages.mentions (geplant). Nur
+ * neue Spalten und ein Index (MentionsMigrationTest vergleicht mit den Schema-Dateien); in sich geschlossen, damit sie sich
+ * beim Zusammenführen umnummerieren lässt.
+ */
+val MIGRATION_MENTIONS = Migration(29, 30) { connection ->
+    connection.execSQL("ALTER TABLE `messages` ADD COLUMN `mentions` TEXT")
+    connection.execSQL("ALTER TABLE `messages` ADD COLUMN `mentionsMe` INTEGER NOT NULL DEFAULT 0")
+    connection.execSQL("CREATE INDEX IF NOT EXISTS `index_messages_conversationId_mentionsMe` ON `messages` (`conversationId`, `mentionsMe`)")
+    connection.execSQL("ALTER TABLE `conversations` ADD COLUMN `draftMentions` TEXT")
+    connection.execSQL("ALTER TABLE `scheduled_messages` ADD COLUMN `mentions` TEXT")
+}
+
 @Database(
     entities = [
         ContactEntity::class,
@@ -354,7 +368,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_LOCATION_REQUESTS, MIGRATION_DELIVERY_ROUTE, MIGRATION_DEVICE_SYNC, MIGRATION_OWN_STATE,
                     MIGRATION_PSEUDONYM_DEVICES, MIGRATION_NETWORKS, MIGRATION_NET_INFO, MIGRATION_NET_STORIES,
                     MIGRATION_NET_CHAT_STATE, MIGRATION_NET_MEMBER_JOINED, MIGRATION_STORY_NET_LINKS, MIGRATION_STORY_LINKS,
-                    MIGRATION_VIDEO_NOTES,
+                    MIGRATION_VIDEO_NOTES, MIGRATION_MENTIONS,
                 )
                 .build()
     }

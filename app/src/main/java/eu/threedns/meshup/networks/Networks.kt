@@ -40,6 +40,7 @@ import eu.threedns.meshup.mesh.MeshEngine
 import eu.threedns.meshup.mesh.NetSignalHandler
 import eu.threedns.meshup.mesh.protocol.Codec
 import eu.threedns.meshup.mesh.protocol.LinkPreviewInfo
+import eu.threedns.meshup.mesh.protocol.Mention
 import eu.threedns.meshup.mesh.protocol.NetCall
 import eu.threedns.meshup.mesh.protocol.NetError
 import eu.threedns.meshup.mesh.protocol.NetPresence
@@ -52,6 +53,7 @@ import eu.threedns.meshup.net.LinkPreviewImages
 import eu.threedns.meshup.net.LinkPreviewParser
 import eu.threedns.meshup.net.firstUrl
 import eu.threedns.meshup.notifications.Notifier
+import eu.threedns.meshup.util.Mentions
 import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -185,7 +187,14 @@ class Networks(
     val problems: SharedFlow<Problem> = _problems.asSharedFlow()
 
     /** Eigene Bearbeitungen, Reaktionen und Löschungen, deren Bestätigung noch aussteht (Kennung → Art, Nachricht). */
-    private class PendingOp(val kind: Int, val conversationId: String, val messageId: String, val previous: String?)
+    private class PendingOp(
+        val kind: Int,
+        val conversationId: String,
+        val messageId: String,
+        val previous: String?,
+        /** Bearbeiten: Erwähnungen der vorigen Fassung (util.Mentions.encode) – kommen beim Zurücknehmen wieder. */
+        val previousMentions: String? = null,
+    )
 
     private val pending = ConcurrentHashMap<String, PendingOp>()
 
@@ -629,9 +638,11 @@ class Networks(
             onCall(b, conv, ev, call, sender, quiet)
             return
         }
+        // Erwähnungen (Bridge-Link 1.13, mentions.v1): IDs der Bridge → wie in der App (x:-ID bzw. das eigene Konto).
+        val network = ev.network.ifBlank { conv.network ?: NETWORK_FALLBACK }
         when (inner) {
-            is Payload.Message -> onMessage(conv, ev, inner, sender, quiet, backfill)
-            is Payload.Edit -> onEdit(conv, ev, inner, sender)
+            is Payload.Message -> onMessage(conv, ev, inner, sender, quiet, backfill, fromNet(b, network, inner.mentions))
+            is Payload.Edit -> onEdit(conv, ev, inner, sender, fromNet(b, network, inner.mentions))
             is Payload.Delete -> onDelete(conv, ev, inner, sender)
             is Payload.Reaction -> onReaction(conv, ev, inner, sender, quiet)
             is Payload.Vote -> onVote(conv, ev, inner, sender)
@@ -687,7 +698,45 @@ class Networks(
 
     private fun timeOf(at: Long, now: Long): Long = at.takeIf { it > 0 }?.coerceAtMost(now) ?: now
 
-    private suspend fun onMessage(conv: ConversationEntity, ev: Payload.NetEvent, m: Payload.Message, sender: String, quiet: Boolean, backfill: Boolean) {
+    /**
+     * Erwähnungen aus dem Netz ([Payload.Message.mentions] mit IDs der Bridge) → IDs wie in der App: der Besitzer der Bridge
+     * wird das eigene Konto, ein Ghost seine x:-ID, „*“ (alle) bleibt; anderes fällt weg.
+     */
+    private fun fromNet(b: BridgeEntity, network: String, mentions: List<Mention>): List<Mention> = mentions.mapNotNull { m ->
+        when {
+            m.id == Mention.ALL -> m
+            NetIds.isOwner(m.id, b.remoteOwner) -> m.copy(id = myKey)
+            NetIds.isGhostId(m.id) -> m.copy(id = NetIds.ghost(b.key, network, m.id))
+            else -> null
+        }
+    }
+
+    /**
+     * Erwähnungen der App (x:-IDs, das eigene Konto, „*“) → IDs der Bridge des Chats [conv] (Ghost-IDs aus NetChat.members,
+     * Besitzer-ID für mich). Wen die Bridge nicht kennt, der fällt weg – sein „@Name“ steht trotzdem im Text.
+     */
+    private suspend fun toNet(conv: ConversationEntity, mentions: List<Mention>): List<Mention> {
+        if (mentions.isEmpty()) return mentions
+        val owner = conv.bridgeKey?.let { net.bridge(it) }?.remoteOwner.orEmpty()
+        return mentions.mapNotNull { m ->
+            when {
+                m.id == Mention.ALL -> m
+                m.id == myKey -> owner.takeIf { it.isNotEmpty() }?.let { m.copy(id = it) }
+                NetIds.isExternal(m.id) -> (net.extContact(m.id)?.remoteUserId ?: NetIds.ghostIdOf(m.id))?.let { m.copy(id = it) }
+                else -> null
+            }
+        }
+    }
+
+    private suspend fun onMessage(
+        conv: ConversationEntity,
+        ev: Payload.NetEvent,
+        m: Payload.Message,
+        sender: String,
+        quiet: Boolean,
+        backfill: Boolean,
+        mentions: List<Mention> = emptyList(),
+    ) {
         val now = System.currentTimeMillis()
         // Echo einer eigenen Sendung (von hier oder einem anderen eigenen Gerät): Ereignis-ID übernehmen, „gesendet“.
         if (ev.fromMe && ev.txn != null) {
@@ -748,6 +797,8 @@ class Networks(
         // schon empfangenen desselben Absenders ein.
         val album = m.album?.takeIf { albumOk(it) && (mediaPath != null || fileId != null) && !voice && !voiceFile && card == null }
         val timestamp = albumTimestamp(album?.let { messages.albumMember(conv.id, it.id, sender) }, album?.index ?: 0, timeOf(ev.at, now))
+        // Erwähnungen nur in Netz-Gruppen und nur am Text der Nachricht (nicht an Standort, Umfrage, Karte).
+        val spans = if (conv.peerKey == null && card == null && pollOptions == null && location == null && m.poll == null) Mentions.clean(mentions, text) else emptyList()
         val entity = MessageEntity(
             id = ev.eventId,
             conversationId = conv.id,
@@ -801,6 +852,9 @@ class Networks(
             albumIndex = album?.index ?: 0,
             // Videonotiz aus dem Netz (WhatsApp „PTV“), sobald das Gateway das Kennzeichen am Datei-Angebot mitschickt.
             videoNote = fileId != null && eu.threedns.meshup.files.VideoNote.accepts(m.file, voiceFile),
+            mentions = Mentions.encode(spans),
+            // Ich bin gemeint (mein Konto bzw. „@alle“) – auf jedem eigenen Gerät gleich, die Bridge nennt sie alle gleich.
+            mentionsMe = !fromMe && repo.mentionsMe(conv, spans),
         )
         var inserted = false
         db.withWriteTransaction {
@@ -830,13 +884,13 @@ class Networks(
         }
     }
 
-    private suspend fun onEdit(conv: ConversationEntity, ev: Payload.NetEvent, e: Payload.Edit, sender: String) {
+    private suspend fun onEdit(conv: ConversationEntity, ev: Payload.NetEvent, e: Payload.Edit, sender: String, mentions: List<Mention> = emptyList()) {
         val m = find(e.id)?.takeIf { it.conversationId == conv.id && !it.deleted } ?: return
         // Nur der Absender bearbeitet (die Bridge prüft das im Netz; hier gegen Verwechslungen).
         if (m.senderKey != sender) return
         val editedAt = e.editedAt.takeIf { it > 0 } ?: ev.at
         if (editedAt <= m.editedAt) return
-        repo.applyEdit(m, e.text.take(ChatRepository.MAX_TEXT), editedAt)
+        repo.applyEdit(m, e.text.take(ChatRepository.MAX_TEXT), editedAt, mentions)
         if (!m.outgoing) notifier.onMessagesEdited(conv.id, listOf(m.id))
     }
 
@@ -1144,11 +1198,13 @@ class Networks(
         story: StoryEntity? = null,
         link: LinkPreviewInfo? = null,
         latePreview: Boolean = false,
+        mentions: List<Mention> = emptyList(),
     ): String? {
         val bridge = conv.bridgeKey ?: return null
         val chat = conv.remoteChatId ?: return null
         val caps = NetCaps.parse(conv.capabilities)
-        val body = text.trim().let { if (caps.maxTextLength > 0) it.take(caps.maxTextLength) else it.take(ChatRepository.MAX_TEXT) }
+        // Erwähnungen nur in Netz-Gruppen; sie rücken mit, wenn außen Leerraum wegfällt.
+        val (body, spans) = Mentions.trimmed(text, mentions.takeIf { conv.peerKey == null && story == null }.orEmpty(), if (caps.maxTextLength > 0) caps.maxTextLength else ChatRepository.MAX_TEXT)
         if (body.isEmpty()) return null
         val txn = id ?: UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
@@ -1173,13 +1229,14 @@ class Networks(
             linkTitle = ready?.title,
             linkDescription = ready?.description,
             linkImagePath = ready?.image?.let { media.saveLinkImage(txn, it) },
+            mentions = Mentions.encode(spans),
         )
         db.withWriteTransaction {
             messages.insertIgnore(m)
             conversations.setLast(conv.id, txn, now)
             if (!keepDraft) conversations.setDraft(conv.id, null)
         }
-        val payload = Payload.Message(id = txn, sentAt = now, text = body, replyTo = story?.netEventId ?: reply, link = ready)
+        val payload = Payload.Message(id = txn, sentAt = now, text = body, replyTo = story?.netEventId ?: reply, link = ready, mentions = toNet(conv, spans))
         val wait = url.takeIf { ready == null && latePreview && settings.settings.value.linkPreviews }
         if (wait == null) {
             if (!sendNet(bridge, chat, txn, payload)) messages.setStatus(txn, MessageStatus.FAILED)
@@ -1217,7 +1274,8 @@ class Networks(
         val replyTo = m.replyToId ?: m.storyId?.let { stories.get(it)?.netEventId }
         // Die Vorschau geht beim neuen Versuch wieder mit.
         val link = m.linkUrl?.takeIf { canSendPreviews(bridge) }?.let { LinkPreviewInfo(it, m.linkTitle, m.linkDescription, media.read(m.linkImagePath)) }
-        val ok = sendNet(bridge, chat, txn, Payload.Message(id = txn, sentAt = m.sentAt, text = m.text, replyTo = replyTo, link = link))
+        val mentions = toNet(conv, Mentions.decode(m.mentions))
+        val ok = sendNet(bridge, chat, txn, Payload.Message(id = txn, sentAt = m.sentAt, text = m.text, replyTo = replyTo, link = link, mentions = mentions))
         if (!ok) messages.setStatus(m.id, MessageStatus.FAILED)
         return ok
     }
@@ -1233,8 +1291,8 @@ class Networks(
         val existing = messages.get(id)
         val txn = existing?.netTxn ?: id
         net.prepareSend(id, txn)
-        // Netz-Chats haben keine Gruppen-ID und kein „einmal ansehen“ (die Bridge lehnt es ab).
-        val ok = sendNet(bridge, chat, txn, payload.copy(groupId = null, id = txn))
+        // Netz-Chats haben keine Gruppen-ID und kein „einmal ansehen“ (die Bridge lehnt es ab); Erwähnungen mit den IDs der Bridge.
+        val ok = sendNet(bridge, chat, txn, payload.copy(groupId = null, id = txn, mentions = toNet(conv, payload.mentions)))
         if (!ok) messages.setStatus(id, MessageStatus.FAILED)
         return ok
     }
@@ -1276,17 +1334,17 @@ class Networks(
         sendNet(bridge, chat, txn, Payload.Reaction(m.id, value, at = now))
     }
 
-    /** Eigene Nachricht bearbeiten – im Zeitfenster laut Fähigkeiten des Chats. */
-    suspend fun edit(conv: ConversationEntity, m: MessageEntity, text: String): Boolean {
+    /** Eigene Nachricht bearbeiten – im Zeitfenster laut Fähigkeiten des Chats; [mentions] mit den IDs der App. */
+    suspend fun edit(conv: ConversationEntity, m: MessageEntity, text: String, mentions: List<Mention> = emptyList()): Boolean {
         val caps = NetCaps.parse(conv.capabilities)
         if (!m.outgoing || m.deleted || m.kind != MessageKind.TEXT || !caps.canEdit(m.sentAt)) return false
         val bridge = conv.bridgeKey ?: return false
         val chat = conv.remoteChatId ?: return false
         val editedAt = eu.threedns.meshup.devices.LogicalClock.next(System.currentTimeMillis(), m.editedAt.takeIf { it > 0 })
         val txn = UUID.randomUUID().toString()
-        pending[txn] = PendingOp(OP_EDIT, conv.id, m.id, m.text)
-        repo.applyEdit(m, text, editedAt)
-        return sendNet(bridge, chat, txn, Payload.Edit(m.id, text, editedAt))
+        pending[txn] = PendingOp(OP_EDIT, conv.id, m.id, m.text, m.mentions)
+        repo.applyEdit(m, text, editedAt, mentions)
+        return sendNet(bridge, chat, txn, Payload.Edit(m.id, text, editedAt, toNet(conv, mentions)))
     }
 
     /** Eigene Nachrichten für alle löschen – im Zeitfenster laut Fähigkeiten des Chats. */
@@ -1609,6 +1667,19 @@ class Networks(
      * Einzelchat im Netz mit dem Verfasser eines Status – vorhanden oder neu angelegt (für die Status-Antwort und „Chat
      * öffnen“ im Status-Betrachter). null, wenn es keinen gibt und die Bridge keinen anlegen kann.
      */
+    /**
+     * Einzelchat im Netz mit dem Kontakt [contactId] (x:-ID, etwa ein erwähntes Mitglied einer Netz-Gruppe): der vorhandene
+     * oder neu über die Bridge (create_dm); null = keiner möglich.
+     */
+    suspend fun directChatWith(contactId: String): String? {
+        net.chatWith(contactId)?.takeIf { it.netKind == null || it.netKind == KIND_DM }?.let { return it.id }
+        val contact = net.extContact(contactId) ?: return null
+        return startChat(contact.bridgeKey, contact.network, contact.remoteUserId, contact.name).getOrElse {
+            Log.w(TAG, "Einzelchat zur Erwähnung nicht angelegt: ${it.message}")
+            null
+        }
+    }
+
     suspend fun directChatForStatus(story: StoryEntity): ConversationEntity? {
         if (story.network == null) return null
         net.chatWith(story.authorKey)?.takeIf { it.netKind == null || it.netKind == KIND_DM }?.let { return it }
@@ -1965,7 +2036,7 @@ class Networks(
         val reason = errorText(error)
         val m = messages.get(op.messageId)
         when (op.kind) {
-            OP_EDIT -> if (m != null && op.previous != null) repo.applyEdit(m, op.previous, m.editedAt + 1)
+            OP_EDIT -> if (m != null && op.previous != null) repo.applyEdit(m, op.previous, m.editedAt + 1, Mentions.decode(op.previousMentions))
             OP_REACT -> if (op.previous.isNullOrEmpty()) {
                 db.reactions().delete(op.messageId, myKey)
             } else {

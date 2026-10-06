@@ -3,6 +3,7 @@ package eu.threedns.meshup.devices
 import eu.threedns.meshup.data.db.MessageEntity
 import eu.threedns.meshup.data.db.MessageKind
 import eu.threedns.meshup.data.db.MessageStatus
+import eu.threedns.meshup.util.Mentions
 
 /**
  * Mehrgeräte Phase 5b: was eine Lieferung des Lückenfüllers ([GapItem]) hier bewirkt – ohne Android. Eine fehlende
@@ -49,13 +50,15 @@ object GapItems {
      * [linkImagePath]) und dem Manifest einer P2P-Datei ([fileId]). null = nicht übernehmen: ungültig, nur ein Zustand oder
      * schon abgelaufen (selbstlöschend). Zeiten nie in der Zukunft; „Einmal ansehen“ kommt ohne Medium – eingehend gilt es
      * hier als geöffnet. Ein eigener Live-Standort, den dieses Gerät ([myDevice]) gar nicht teilt, läuft mit dem Gerät, das
-     * ihn teilt; Sterne bleiben je Gerät.
+     * ihn teilt; Sterne bleiben je Gerät. Erwähnungen nur in Gruppen; ob ich gemeint bin, entscheidet dieses Gerät wie beim
+     * Empfang (der Lückenfüller kennt nur Chats der Hauptidentität – gemeint ist also das Konto).
      */
     fun entity(item: GapItem, myKey: String, myDevice: String, now: Long, mediaPath: String?, linkImagePath: String?, fileId: String?): MessageEntity? {
         if (!item.full || !valid(item, myKey)) return null
         if (item.expiresAt in 1..now) return null
         val deleted = item.deleted
         val live = item.outgoing && item.kind == MessageKind.LOCATION && item.liveUntil > now
+        val mentions = if (deleted || !isGroup(item.chat)) emptyList() else Mentions.clean(item.mentions, item.text)
         return MessageEntity(
             id = item.id,
             conversationId = item.chat,
@@ -100,6 +103,8 @@ object GapItems {
             requestState = item.requestState.coerceIn(0, 3),
             requestUntil = item.requestUntil.coerceAtLeast(0),
             liveDevice = item.liveDevice?.takeIf { live && it != myDevice && KEY.matches(it) },
+            mentions = Mentions.encode(mentions),
+            mentionsMe = !item.outgoing && Mentions.mentionsMe(mentions, myKey, myKey),
         )
     }
 

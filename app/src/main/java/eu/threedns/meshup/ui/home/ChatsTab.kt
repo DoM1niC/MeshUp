@@ -20,6 +20,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
@@ -407,6 +409,20 @@ private fun ChatRow(
                 }
                 if (c.muted) Icon(Icons.Filled.VolumeOff, stringResource(R.string.home_muted), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (c.pinned) Icon(Icons.Filled.PushPin, stringResource(R.string.home_pinned), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                // Ungelesene Erwähnung (persönlich oder „@alle“): rundes „@“ vor der Zahl wie bei WhatsApp.
+                if (row.unreadMention) {
+                    val mentioned = stringResource(R.string.home_mentioned)
+                    Spacer(Modifier.width(6.dp))
+                    Box(
+                        Modifier
+                            .size(22.dp)
+                            .background(colors.unreadBadge, CircleShape)
+                            .semantics { contentDescription = mentioned },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("@", color = colors.onUnreadBadge, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
                 if (unread) {
                     Spacer(Modifier.width(6.dp))
                     Box(

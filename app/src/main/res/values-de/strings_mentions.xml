@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Erwähnungen in Gruppen (@Name) wie bei WhatsApp -->
+    <!-- Steht hinter „@“ im Text: „@alle“ erwähnt alle Mitglieder (in der Sprache des Absenders). -->
+    <string name="mention_all">alle</string>
+    <string name="mention_all_hint">Erwähne alle Mitglieder in diesem Chat.</string>
+    <string name="mention_suggestions">Mitglieder zum Erwähnen</string>
+    <string name="notif_mentioned">@ Du wurdest erwähnt</string>
+    <string name="home_mentioned">Du wurdest erwähnt</string>
+</resources>

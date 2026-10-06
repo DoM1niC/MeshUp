@@ -63,6 +63,12 @@ sealed class Payload {
         val vcard: String? = null,
         /** Geteilter Termin als iCalendar mit genau einem VEVENT (siehe cards.ICal); [text] wie bei [vcard]. */
         val ics: String? = null,
+        /**
+         * Erwähnungen „@Name“ in [text] (Gruppen, siehe [Mention]). Der Name steht immer im Klartext im Text – ältere
+         * Versionen überlesen das Feld und zeigen ihn lesbar. Leer = keine, wird dann nicht kodiert (dieselben Bytes wie
+         * bisher).
+         */
+        val mentions: List<Mention> = emptyList(),
     ) : Payload()
 
     /** Lesebestätigung. Zustellbestätigungen laufen über die Umschlag-Quittung (DONE). */
@@ -142,10 +148,13 @@ sealed class Payload {
     @SerialName("delete")
     data class Delete(val ids: List<String>) : Payload()
 
-    /** Eigene Nachricht nachträglich geändert („Bearbeitet“). [editedAt] in der Uhr des Absenders. */
+    /**
+     * Eigene Nachricht nachträglich geändert („Bearbeitet“). [editedAt] in der Uhr des Absenders. [mentions] wie bei
+     * [Message.mentions], bezogen auf den neuen [text]; die bisherigen gelten nicht mehr.
+     */
     @Serializable
     @SerialName("edit")
-    data class Edit(val id: String, val text: String, val editedAt: Long) : Payload()
+    data class Edit(val id: String, val text: String, val editedAt: Long, val mentions: List<Mention> = emptyList()) : Payload()
 
     /**
      * Linkvorschau, die erst nach dem Senden fertig wurde, für die eigene Textnachricht [id] – gilt nur,
@@ -1245,6 +1254,23 @@ data class Hello(
         /** Was diese Version kann – im Hello und in den Mehrgeräte-Hüllen. */
         const val FEATURES = FEATURE_DEVICE_LISTS or FEATURE_MULTI_DEVICE or FEATURE_DEVICE_SYNC or FEATURE_DEVICE_CALLS or FEATURE_DEVICE_GROUPS or
             FEATURE_NETWORKS
+    }
+}
+
+/**
+ * Erwähnung eines Mitglieds in einem Text ([Payload.Message.mentions], [Payload.Edit.mentions]). [id] = Schlüssel des
+ * Mitglieds, wie es in dieser Gruppe auftritt (Konto bzw. Pseudonym, Hex), in Netz-Chats die ID aus NetChat.members
+ * (Ghost-ID bzw. Besitzer-ID der Bridge = ich), [ALL] = alle im Chat. [start] und [length] in UTF-16-Einheiten des Texts
+ * (wie String-Indizes in Kotlin und JavaScript); der Bereich umfasst das sichtbare „@Name“ samt „@“. Mit Formatierung
+ * (util.TextFormat) bezieht er sich auf den Rohtext samt Markierungszeichen.
+ */
+@Serializable
+data class Mention(val id: String, val start: Int, val length: Int) {
+    val end: Int get() = start + length
+
+    companion object {
+        /** „@alle“: erwähnt jedes Mitglied – jede/r bekommt die Benachrichtigung wie bei einer persönlichen Erwähnung. */
+        const val ALL = "*"
     }
 }
 

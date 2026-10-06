@@ -195,7 +195,8 @@ fun senderColor(key: String, palette: List<Color>): Color = palette[(key.hashCod
  * Nachrichtentext in der Blase: wie bei WhatsApp formatiert (siehe [formatted]), Links anklickbar – auch „3dns.eu“
  * oder „www.…“ ohne Schema (siehe [LinkFinder]).
  */
-fun bubbleText(text: String, linkColor: Color, onBubble: Color): AnnotatedString = formatted(text, linkColor, onBubble.copy(alpha = 0.08f))
+fun bubbleText(text: String, linkColor: Color, onBubble: Color, mentions: List<MentionMark> = emptyList()): AnnotatedString =
+    formatted(text, linkColor, onBubble.copy(alpha = 0.08f), mentions = mentions)
 
 /**
  * Text und Zeit/Häkchen wie bei WhatsApp: passt die Zeit noch in die letzte
@@ -462,8 +463,12 @@ fun MessageItem(
     onBounds: ((Rect) -> Unit)? = null,
     /** Wiedergabe der Videonotizen des Chats; null = nur das Vorschaubild (siehe [VideoNoteBubble]). */
     videoNotes: VideoNotePlayback? = null,
+    /** Erwähnungen in Gruppen hervorheben und antippbar machen; null = keine (Einzelchats). */
+    mentions: MentionLookup? = null,
 ) {
     val m = row.message
+    // Erwähnungen: Text mit den Namen, unter denen ich die Personen kenne, samt Bereichen; null = wie gesendet.
+    val mentioned = remember(m.text, m.mentions, mentions) { mentions?.shown(m.text, m.mentions) }
     val colors = MeshTheme.chat
     val flashColor by animateColorAsState(if (flash) colors.selection else Color.Transparent, tween(if (flash) 200 else 900), label = "flash")
     val haptics = LocalHapticFeedback.current
@@ -622,7 +627,7 @@ fun MessageItem(
                         // Mit Weiterleiten-Knopf etwas schmaler, damit er neben großen Fotos Platz hat.
                         val maxWidth = (LocalConfiguration.current.screenWidthDp * 0.82f).dp.coerceAtMost(440.dp) -
                             (if (forward != null) 50.dp else 0.dp)
-                        Bubble(row, tail, showSender, myKey, myAvatar, myName, senderAvatar, playback, actions, file, transfer, highlight, maxWidth, extras)
+                        Bubble(row, tail, showSender, myKey, myAvatar, myName, senderAvatar, playback, actions, file, transfer, highlight, maxWidth, extras, mentioned)
                     }
                 }
                 if (netProblem != null && file?.complete != true) NetMediaProblem(netProblem, onNetRequest)
@@ -782,10 +787,13 @@ private fun Bubble(
     highlight: String?,
     maxWidth: Dp,
     extras: BubbleExtras,
+    /** Text mit hervorgehobenen Erwähnungen ([MentionLookup.shown]); null = wie gesendet. */
+    mentioned: MentionText? = null,
 ) {
     val m = row.message
     val colors = MeshTheme.chat
     val outgoing = m.outgoing
+    val bodyText = mentioned?.text ?: m.text
     val mark = colors.unreadBadge.copy(alpha = 0.35f)
     val background = if (outgoing) colors.bubbleOut else colors.bubbleIn
     val isImageOnly = m.kind == MessageKind.IMAGE && m.text.isNullOrBlank() && !m.deleted
@@ -841,7 +849,7 @@ private fun Bubble(
                         ImageContent(row, isImageOnly, actions.onImage)
                         if (!isImageOnly) {
                             TextWithMeta(
-                                bubbleText(m.text ?: "", colors.tickRead, colors.onBubble).highlighted(highlight, mark),
+                                bubbleText(bodyText ?: "", colors.tickRead, colors.onBubble, mentioned?.marks.orEmpty()).highlighted(highlight, mark),
                                 colors.onBubble,
                                 meta = { MessageMeta(row) },
                                 modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 2.dp),
@@ -866,7 +874,7 @@ private fun Bubble(
                         if (!fileCard(row, file, actions, maxWidth)) FileContent(row, file, transfer, actions)
                         if (!m.text.isNullOrBlank()) {
                             TextWithMeta(
-                                bubbleText(m.text, colors.tickRead, colors.onBubble).highlighted(highlight, mark),
+                                bubbleText(bodyText ?: m.text, colors.tickRead, colors.onBubble, mentioned?.marks.orEmpty()).highlighted(highlight, mark),
                                 colors.onBubble,
                                 meta = { MessageMeta(row) },
                                 modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 2.dp),
@@ -897,7 +905,7 @@ private fun Bubble(
                         // Volle Breite der Blase: Ist sie wegen eines Zitats oder einer Linkvorschau breiter als der Text,
                         // steht die Uhrzeit trotzdem rechts unten (metaLayout mit minWidth) – nicht direkt am Textende.
                         TextWithMeta(
-                            bubbleText(m.text ?: "", colors.tickRead, colors.onBubble).highlighted(highlight, mark),
+                            bubbleText(bodyText ?: "", colors.tickRead, colors.onBubble, mentioned?.marks.orEmpty()).highlighted(highlight, mark),
                             colors.onBubble,
                             meta = { MessageMeta(row) },
                             modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 3.dp, bottom = 2.dp),

@@ -22,6 +22,7 @@ import eu.threedns.meshup.mesh.protocol.Hello
 import eu.threedns.meshup.mesh.protocol.LinkPreviewInfo
 import eu.threedns.meshup.mesh.protocol.LinkProfile
 import eu.threedns.meshup.mesh.protocol.LocationInfo
+import eu.threedns.meshup.mesh.protocol.Mention
 import eu.threedns.meshup.mesh.protocol.NetCall
 import eu.threedns.meshup.mesh.protocol.NetError
 import eu.threedns.meshup.mesh.protocol.NetLoginDisplay
@@ -224,6 +225,20 @@ class GatewayVectorsTest {
         add(payload("profile-bridge", Payload.Profile(name = "WhatsApp-Bridge", about = "Gateway", version = 1)))
         add(payload("delete", Payload.Delete(listOf("m-1"))))
         add(payload("edit", Payload.Edit("m-1", "Hallo (bearbeitet)", t0 + 60_000)))
+        // Erwähnungen (Bridge-Link 1.13, mentions.v1): UTF-16-Bereiche samt „@“, „*“ = alle; in Netz-Chats Ghost-/Besitzer-IDs.
+        add(
+            payload(
+                "msg-mentions",
+                Payload.Message(
+                    "m-mn",
+                    t0 + 12,
+                    groupId = "6f1c3c1e-0000-4000-8000-000000000001",
+                    text = "😀 @Anna und @alle",
+                    mentions = listOf(Mention("ab".repeat(32), 3, 5), Mention(Mention.ALL, 13, 5)),
+                ),
+            ),
+        )
+        add(payload("edit-mentions", Payload.Edit("m-mn", "@Bea bitte", t0 + 61_000, listOf(Mention("@whatsapp_lid-222:bridge.meshup.invalid", 0, 4)))))
         add(payload("react", Payload.Reaction("m-1", "👍", at = t0 + 1)))
         add(payload("react-removed", Payload.Reaction("m-1", "", at = t0 + 2)))
         add(payload("vote", Payload.Vote("m-full", listOf(0, 2), at = t0 + 3)))

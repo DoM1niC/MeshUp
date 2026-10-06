@@ -6,16 +6,23 @@ import android.text.Spanned
 import android.text.style.StrikethroughSpan
 import android.text.style.StyleSpan
 import android.text.style.TypefaceSpan
+import eu.threedns.meshup.mesh.protocol.Mention
 import eu.threedns.meshup.util.TextFormat
 
 /**
  * Nachrichtentext für Benachrichtigungen: formatiert wie im Chat (fett, kursiv, durchgestrichen, Monospace), soweit
- * Android es dort zeigt – die Markierungszeichen selbst nie (siehe [TextFormat]). Aufzählungen mit „• “.
+ * Android es dort zeigt – die Markierungszeichen selbst nie (siehe [TextFormat]). Aufzählungen mit „• “. Erwähnungen
+ * ([mentions], im Text ab [offset] – etwa hinter „📷 “) fett wie im Chat.
  */
-internal fun notificationText(text: String): CharSequence {
+internal fun notificationText(text: String, mentions: List<Mention> = emptyList(), offset: Int = 0): CharSequence {
     val parsed = TextFormat.parse(text)
-    if (parsed.markers.isEmpty()) return text
+    if (parsed.markers.isEmpty() && mentions.isEmpty()) return text
     val out = SpannableString(parsed.display)
+    for (m in mentions) {
+        val start = parsed.toDisplay((m.start + offset).coerceIn(0, text.length))
+        val end = parsed.toDisplay((m.end + offset).coerceIn(0, text.length))
+        if (end > start) out.setSpan(StyleSpan(Typeface.BOLD), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
     for (span in parsed.spans) {
         val start = parsed.toDisplay(span.start)
         val end = parsed.toDisplay(span.end)

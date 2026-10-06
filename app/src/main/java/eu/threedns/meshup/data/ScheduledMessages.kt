@@ -8,6 +8,8 @@ import android.os.Build
 import android.util.Log
 import eu.threedns.meshup.data.db.AppDatabase
 import eu.threedns.meshup.data.db.ScheduledMessageEntity
+import eu.threedns.meshup.mesh.protocol.Mention
+import eu.threedns.meshup.util.Mentions
 import eu.threedns.meshup.notifications.ScheduledSendReceiver
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
@@ -46,24 +48,32 @@ class ScheduledMessages(
     /** Dürfen exakte Wecker gestellt werden? (bis Android 11 immer) */
     fun canScheduleExact(): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarms?.canScheduleExactAlarms() == true
 
-    /** Nachricht planen; null = leer, Chat unbekannt oder Zeitpunkt ungültig (vorbei bzw. mehr als ein Jahr hin). */
-    suspend fun schedule(conversationId: String, text: String, replyTo: String?, at: Long): String? {
+    /**
+     * Nachricht planen; null = leer, Chat unbekannt oder Zeitpunkt ungültig (vorbei bzw. mehr als ein Jahr hin). [mentions] =
+     * Erwähnungen im Text (gehen zum Zeitpunkt mit).
+     */
+    suspend fun schedule(conversationId: String, text: String, replyTo: String?, at: Long, mentions: List<Mention> = emptyList()): String? {
         val now = System.currentTimeMillis()
-        val clean = text.trim().take(ChatRepository.MAX_TEXT).takeIf { it.isNotEmpty() } ?: return null
+        val (body, spans) = Mentions.trimmed(text, mentions, ChatRepository.MAX_TEXT)
+        val clean = body.takeIf { it.isNotEmpty() } ?: return null
         if (!Scheduling.isValid(at, now) || repo.getConversation(conversationId) == null) return null
         val id = UUID.randomUUID().toString()
-        dao.upsert(ScheduledMessageEntity(id, conversationId, clean, replyTo, at, now))
+        dao.upsert(ScheduledMessageEntity(id, conversationId, clean, replyTo, at, now, Mentions.encode(spans)))
         arm()
         return id
     }
 
-    /** Text und Zeitpunkt ändern; false = nicht (mehr) da oder ungültig. */
+    /**
+     * Text und Zeitpunkt ändern; false = nicht (mehr) da oder ungültig. Erwähnungen wandern mit dem geänderten Text mit
+     * ([Mentions.edit]); was darin geändert wurde, wird zu gewöhnlichem Text (der Text bleibt, wie eingegeben).
+     */
     suspend fun update(id: String, text: String, at: Long): Boolean {
-        val clean = text.trim().take(ChatRepository.MAX_TEXT).takeIf { it.isNotEmpty() } ?: return false
+        val raw = text.trim().take(ChatRepository.MAX_TEXT).takeIf { it.isNotEmpty() } ?: return false
         if (!Scheduling.isValid(at, System.currentTimeMillis())) return false
         val updated = mutex.withLock {
             val existing = dao.get(id) ?: return@withLock false
-            dao.upsert(existing.copy(text = clean, sendAt = at))
+            val spans = Mentions.edit(existing.text, raw, Mentions.decode(existing.mentions), expand = false).mentions
+            dao.upsert(existing.copy(text = raw, sendAt = at, mentions = Mentions.encode(Mentions.clean(spans, raw))))
             true
         }
         if (updated) arm()
@@ -115,7 +125,7 @@ class ScheduledMessages(
      */
     private suspend fun send(m: ScheduledMessageEntity): Boolean {
         val id = try {
-            repo.sendText(m.conversationId, m.text, m.replyToId, keepDraft = true)
+            repo.sendText(m.conversationId, m.text, m.replyToId, keepDraft = true, mentions = Mentions.decode(m.mentions))
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {

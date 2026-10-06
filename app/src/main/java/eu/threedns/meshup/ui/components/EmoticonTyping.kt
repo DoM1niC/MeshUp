@@ -8,12 +8,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.text.TextRange
+import eu.threedns.meshup.mesh.protocol.Mention
 import eu.threedns.meshup.util.Emoticons
+import eu.threedns.meshup.util.Mentions
 
 /**
  * Eingabefeld mit Emoticons → Emojis ([Emoticons]) auf Basis von [TextFieldState]: Eingabefeld des Chats (auch beim
@@ -30,6 +34,10 @@ import eu.threedns.meshup.util.Emoticons
  * Sonst gälte danach aller Text als „gesetzt“, und ein getipptes „:D“ am Ende würde beim Senden nicht mehr ersetzt.
  *
  * [maxLength]: höchstens so viele Zeichen (Text-Status, Bildunterschrift eines Status); zu viel wird hinten abgeschnitten.
+ *
+ * Erwähnungen ([mentions], util.Mentions): Was in Gruppen per „@“ ausgewählt wurde ([insertMention]), wandert im selben
+ * Bearbeitungsschritt mit – getippt, eingefügt, aus dem Emoji-Fach. Wer in eine Erwähnung hinein löscht, löscht sie ganz;
+ * wer darin tippt, macht sie zu Text. [set] setzt sie mit dem Text (Entwurf, Bearbeiten), nach dem Senden leer.
  */
 @Stable
 class EmoticonTyping private constructor(
@@ -38,11 +46,18 @@ class EmoticonTyping private constructor(
     /** Text, auf den sich [memo] bezieht – weicht der Feldinhalt ab (von außen geändert), wird nachgetragen. */
     private var seen: String,
     private val maxLength: Int,
+    mentions: List<Mention> = emptyList(),
+    /** Text, auf den sich [mentions] bezieht (wie [seen] für die Emoticons). */
+    private var mentionBasis: String = seen,
 ) {
     constructor(initial: String = "", maxLength: Int = Int.MAX_VALUE) : this(cut(initial, maxLength), maxLength, Unit)
 
     private constructor(text: String, maxLength: Int, @Suppress("UNUSED_PARAMETER") marker: Unit) :
         this(TextFieldState(text, TextRange(text.length)), Emoticons.fresh(text), text, maxLength)
+
+    /** Erwähnungen im Feld (Bereiche im Text samt „@“); beobachtbar für Hervorhebung und Vorschläge. */
+    var mentions: List<Mention> by mutableStateOf(mentions)
+        private set
 
     /** Gedächtnis des Felds (für Tests sichtbar). */
     var memo: Emoticons.Memo = memo
@@ -66,6 +81,7 @@ class EmoticonTyping private constructor(
                 replace(end, length, "")
             }
             convert(other = false)
+            trackMentions(expand = true)
         }
     }
 
@@ -77,16 +93,41 @@ class EmoticonTyping private constructor(
         state.edit {
             block()
             convert(other = false)
+            trackMentions(expand = true)
         }
     }
 
-    /** Text von außen gesetzt (Entwurf, Bearbeiten, Geteiltes, nach dem Senden geleert): Emoticons darin bleiben. */
-    fun set(text: String) {
+    /**
+     * Text von außen gesetzt (Entwurf, Bearbeiten, Geteiltes, nach dem Senden geleert): Emoticons darin bleiben, Erwähnungen
+     * sind [mentions] (geprüft gegen den Text).
+     */
+    fun set(text: String, mentions: List<Mention> = emptyList()) {
         val t = cut(text, maxLength)
         state.setTextAndPlaceCursorAtEnd(t)
         state.undoState.clearHistory()
         memo = Emoticons.fresh(t)
         seen = t
+        this.mentions = Mentions.clean(mentions, t)
+        mentionBasis = t
+    }
+
+    /**
+     * Statt der angefangenen Suche [query] („@an“) die Erwähnung „@[name] “ einsetzen und merken – zählt wie Getipptes
+     * (Linkvorschau, „schreibt …“); die Schreibmarke steht danach hinter dem Leerzeichen.
+     */
+    fun insertMention(query: Mentions.Query, id: String, name: String) {
+        state.edit {
+            val before = toString()
+            catchUpMentions(before)
+            if (query.end > before.length || before.getOrNull(query.start) != '@') return@edit
+            val result = Mentions.insert(before, mentions, query, id, name)
+            replaceChanged(result.text)
+            selection = TextRange(result.caret.coerceAtMost(length))
+            // Für die Emoticons wie Eingefügtes (wird nicht umgewandelt); merkt auch die Änderung durch den Nutzer.
+            convert(other = true)
+            mentions = Mentions.clean(result.mentions, toString())
+            mentionBasis = toString()
+        }
     }
 
     /** Vor dem Senden: getippte Emoticons, die noch dastehen (etwa am Textende), im Feld ersetzen. Gibt den Text zurück. */
@@ -102,6 +143,7 @@ class EmoticonTyping private constructor(
                 selection = TextRange(step.value.selectionStart, step.value.selectionEnd)
             }
             seen = step.value.text
+            trackMentions(expand = false)
         }
         return text
     }
@@ -113,6 +155,33 @@ class EmoticonTyping private constructor(
     private fun catchUp(current: String) {
         if (current != seen) memo = Emoticons.edit(Emoticons.Value(seen), Emoticons.Value(current), memo, other = true).memo
         seen = current
+    }
+
+    /** Erwähnungen nachziehen, wenn sich der Text ohne dieses Objekt geändert hat (etwa Rückgängig): sie werden höchstens Text. */
+    private fun catchUpMentions(current: String) {
+        if (current != mentionBasis && mentions.isNotEmpty()) mentions = Mentions.edit(mentionBasis, current, mentions, expand = false).mentions
+        mentionBasis = current
+    }
+
+    /**
+     * Nach einer Änderung im Puffer: Erwähnungen wandern mit; [expand] = eine Erwähnung, in die hinein gelöscht wurde, fällt
+     * ganz weg (der Puffer wird entsprechend gekürzt, die Schreibmarke steht dann an ihrer Stelle).
+     */
+    private fun TextFieldBuffer.trackMentions(expand: Boolean) {
+        catchUpMentions(originalText.toString())
+        val now = toString()
+        if (mentions.isEmpty()) {
+            mentionBasis = now
+            return
+        }
+        val caret = if (selection.collapsed) selection.start else null
+        val change = Mentions.edit(mentionBasis, now, mentions, caret, expand)
+        if (change.text != now) {
+            replaceChanged(change.text)
+            change.caret?.let { selection = TextRange(it.coerceIn(0, length)) }
+        }
+        mentions = change.mentions
+        mentionBasis = change.text
     }
 
     private fun TextFieldBuffer.convert(other: Boolean) {
@@ -150,6 +219,8 @@ class EmoticonTyping private constructor(
                     typing.seen,
                     ArrayList(typing.memo.keep.flatMap { listOf(it.start, it.end) }),
                     undo?.let { arrayListOf(it.text, it.caret, it.start, it.emoticon, it.emoji) },
+                    Mentions.encode(typing.mentions),
+                    typing.mentionBasis,
                 )
             },
             restore = { saved ->
@@ -157,7 +228,8 @@ class EmoticonTyping private constructor(
                 val state = list[0]?.let { TextFieldState.Saver.restore(it) } ?: TextFieldState()
                 val keep = (list[2] as List<*>).map { it as Int }.chunked(2) { Emoticons.Range(it[0], it[1]) }
                 val undo = (list[3] as List<*>?)?.let { Emoticons.Undo(it[0] as String, it[1] as Int, it[2] as Int, it[3] as String, it[4] as String) }
-                EmoticonTyping(state, Emoticons.Memo(keep, undo), list[1] as String, maxLength)
+                val seen = list[1] as String
+                EmoticonTyping(state, Emoticons.Memo(keep, undo), seen, maxLength, Mentions.decode(list.getOrNull(4) as String?), list.getOrNull(5) as String? ?: seen)
             },
         )
     }

@@ -187,6 +187,8 @@ class OwnGapStore(
             } else {
                 emptyList()
             },
+            // Erwähnungen gehören zum Text: nur, wenn er mitgeht.
+            mentions = if (m.deleted || !(full || m.editedAt > 0)) emptyList() else eu.threedns.meshup.util.Mentions.decode(m.mentions),
         )
     }
 
@@ -341,7 +343,7 @@ class OwnGapStore(
                 notifier.onMessagesDeleted(local.conversationId, listOf(local.id))
             }
         }
-        change.edit?.let { (text, at) -> if (!change.delete) repo.applyEdit(local, text.take(ChatRepository.MAX_TEXT), at) }
+        change.edit?.let { (text, at) -> if (!change.delete) repo.applyEdit(local, text.take(ChatRepository.MAX_TEXT), at, item.mentions) }
         if (change.read) {
             messages.markReadIds(local.conversationId, listOf(local.id))
             touched[local.conversationId] = touched[local.conversationId] ?: 0

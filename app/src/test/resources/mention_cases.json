@@ -1,0 +1,75 @@
+{
+  "about": "Gemeinsame Fälle der Erwähnungen (@Name) – geprüft von MentionsTest.kt (App) und desktop/test/mentions.test.js (Computer), damit beide gleich zählen. Eine Erwähnung ist [id, start, length] in UTF-16-Einheiten samt „@“. edit: Text old → new (caret = Schreibmarke danach, null = unbekannt; expand false = nie ganz löschen) mit den Erwähnungen mentions; text, out und outCaret sind das Ergebnis. query: angefangene Suche an der Schreibmarke cursor (null = keine). insert: Vorschlag gewählt. display: Anzeige mit den eigenen Namen (names). trimmed: vor dem Senden. match: Rang der Suche (0 Anfang, 1 Wort, 2 Nummer, null nichts). isMe: bin ich gemeint (self = meine Identität im Chat, main = mein Konto, own = weitere eigene Schlüssel).",
+  "edit": [
+    { "name": "hinter der Erwähnung weitertippen", "old": "@Anna ", "new": "@Anna x", "caret": 7, "mentions": [["a", 0, 5]], "text": "@Anna x", "out": [["a", 0, 5]], "outCaret": null },
+    { "name": "davor tippen verschiebt", "old": "@Anna", "new": "x@Anna", "caret": 1, "mentions": [["a", 0, 5]], "text": "x@Anna", "out": [["a", 1, 5]], "outCaret": null },
+    { "name": "Rücktaste am Ende löscht sie ganz", "old": "@Anna hi", "new": "@Ann hi", "caret": 4, "mentions": [["a", 0, 5]], "text": " hi", "out": [], "outCaret": 0 },
+    { "name": "Rücktaste im „nn“ (mehrdeutig) löscht sie ganz", "old": "@Anna", "new": "@Ana", "caret": 3, "mentions": [["a", 0, 5]], "text": "", "out": [], "outCaret": 0 },
+    { "name": "Rücktaste ganz am Ende eines doppelten Buchstabens", "old": "@Annaa", "new": "@Anna", "caret": 4, "mentions": [["a", 0, 5]], "text": "a", "out": [], "outCaret": 0 },
+    { "name": "Leerzeichen dahinter löschen lässt sie stehen", "old": "@Anna x", "new": "@Annax", "caret": 5, "mentions": [["a", 0, 5]], "text": "@Annax", "out": [["a", 0, 5]], "outCaret": null },
+    { "name": "darin tippen macht sie zu Text", "old": "@Anna", "new": "@Anxna", "caret": 4, "mentions": [["a", 0, 5]], "text": "@Anxna", "out": [], "outCaret": null },
+    { "name": "ganz markiert und gelöscht", "old": "hi @Anna x", "new": "hi  x", "caret": 3, "mentions": [["a", 3, 5]], "text": "hi  x", "out": [], "outCaret": null },
+    { "name": "Auswahl über den Rand wird Text", "old": "hi @Anna", "new": "hna", "caret": 1, "mentions": [["a", 3, 5]], "text": "hna", "out": [], "outCaret": null },
+    { "name": "zweite rückt nach, wenn die erste wegfällt", "old": "@A @Bea", "new": "@ @Bea", "caret": 1, "mentions": [["a", 0, 2], ["b", 3, 4]], "text": " @Bea", "out": [["b", 1, 4]], "outCaret": 0 },
+    { "name": "Emoji davor zählt zwei Einheiten", "old": "😀 @Anna", "new": "😀x @Anna", "caret": 3, "mentions": [["a", 3, 5]], "text": "😀x @Anna", "out": [["a", 4, 5]], "outCaret": null },
+    { "name": "Einfügen dahinter", "old": "@Anna hi", "new": "@Anna hello", "caret": 11, "mentions": [["a", 0, 5]], "text": "@Anna hello", "out": [["a", 0, 5]], "outCaret": null },
+    { "name": "fertiger Text (expand false): angebrochen wird Text", "old": "@Anna hi", "new": "@Ann hi", "caret": 4, "expand": false, "mentions": [["a", 0, 5]], "text": "@Ann hi", "out": [], "outCaret": null },
+    { "name": "ohne Schreibmarke: kleinster Bereich", "old": "Hallo @Bea und @Cem", "new": "Hallo @Bea, und @Cem", "caret": null, "mentions": [["b", 6, 4], ["c", 15, 4]], "text": "Hallo @Bea, und @Cem", "out": [["b", 6, 4], ["c", 16, 4]], "outCaret": null }
+  ],
+  "query": [
+    { "text": "@", "cursor": 1, "mentions": [], "expect": [0, 1, ""] },
+    { "text": "hi @an", "cursor": 6, "mentions": [], "expect": [3, 6, "an"] },
+    { "text": "mail@x", "cursor": 6, "mentions": [], "expect": null },
+    { "text": "(@an", "cursor": 4, "mentions": [], "expect": [1, 4, "an"] },
+    { "text": "*@an", "cursor": 4, "mentions": [], "expect": [1, 4, "an"] },
+    { "text": "@Anna ", "cursor": 6, "mentions": [["a", 0, 5]], "expect": null },
+    { "text": "@Anna", "cursor": 5, "mentions": [["a", 0, 5]], "expect": null },
+    { "text": "@an\nb", "cursor": 5, "mentions": [], "expect": null },
+    { "text": "@ an", "cursor": 4, "mentions": [], "expect": null },
+    { "text": "@Dominic Kei", "cursor": 12, "mentions": [], "expect": [0, 12, "Dominic Kei"] },
+    { "text": "@a b c d", "cursor": 8, "mentions": [], "expect": null },
+    { "text": "@an xyz", "cursor": 3, "mentions": [], "expect": [0, 3, "an"] },
+    { "text": "@Anna @b", "cursor": 8, "mentions": [["a", 0, 5]], "expect": [6, 8, "b"] }
+  ],
+  "insert": [
+    { "text": "hi @an", "mentions": [], "query": [3, 6], "id": "k", "name": "Anna Müller", "out": "hi @Anna Müller ", "spans": [["k", 3, 12]], "caret": 16 },
+    { "text": "@an x", "mentions": [], "query": [0, 3], "id": "k", "name": "Anna", "out": "@Anna x", "spans": [["k", 0, 5]], "caret": 6 },
+    { "text": "@b @Bea", "mentions": [["b", 3, 4]], "query": [0, 2], "id": "k", "name": "Anna", "out": "@Anna @Bea", "spans": [["k", 0, 5], ["b", 6, 4]], "caret": 6 },
+    { "text": "@al", "mentions": [], "query": [0, 3], "id": "*", "name": "alle", "out": "@alle ", "spans": [["*", 0, 5]], "caret": 6 },
+    { "text": "@x", "mentions": [], "query": [0, 2], "id": "k", "name": " Zwei\nZeilen ", "out": "@Zwei Zeilen ", "spans": [["k", 0, 12]], "caret": 13 }
+  ],
+  "display": [
+    { "text": "@Anna hi @Bea", "mentions": [["a", 0, 5], ["b", 9, 4]], "names": { "a": "Mama" }, "out": "@Mama hi @Bea", "spans": [["a", 0, 5], ["b", 9, 4]] },
+    { "text": "@Anna hi @Bea", "mentions": [["a", 0, 5], ["b", 9, 4]], "names": { "a": "Anna-Lena" }, "out": "@Anna-Lena hi @Bea", "spans": [["a", 0, 10], ["b", 14, 4]] },
+    { "text": "@Anna hi", "mentions": [["a", 0, 5]], "names": { "a": "*Star*" }, "out": "@Anna hi", "spans": [["a", 0, 5]] },
+    { "text": "*@Anna* hi", "mentions": [["a", 1, 5]], "names": { "a": "Mama" }, "out": "*@Mama* hi", "spans": [["a", 1, 5]] },
+    { "text": "@Bea", "mentions": [["b", 0, 4]], "names": {}, "out": "@Bea", "spans": [["b", 0, 4]] }
+  ],
+  "trimmed": [
+    { "text": "  @Anna hi ", "mentions": [["a", 2, 5]], "max": 100, "out": "@Anna hi", "spans": [["a", 0, 5]] },
+    { "text": "@Anna hi", "mentions": [["a", 0, 5]], "max": 4, "out": "@Ann", "spans": [] },
+    { "text": "\n@Anna\n", "mentions": [["a", 1, 5], ["b", 0, 3]], "max": 100, "out": "@Anna", "spans": [["a", 0, 5]] }
+  ],
+  "match": [
+    { "name": "Anna Müller", "query": "anna", "rank": 0 },
+    { "name": "Anna Müller", "query": "mü", "rank": 1 },
+    { "name": "Anna Müller", "query": "x", "rank": null },
+    { "name": "Zoë", "query": "zoe", "rank": 0 },
+    { "name": "Bea", "query": "", "rank": 0 },
+    { "name": "Bea", "query": "151", "extra": "+49 151 2345", "rank": 2 },
+    { "name": "Bea", "query": "15", "extra": "+49 151 2345", "rank": 2 },
+    { "name": "Bea", "query": "99", "extra": "+49 151 2345", "rank": null },
+    { "name": "Tom", "query": "al", "extra": "Tom Kälkert", "rank": null },
+    { "name": "Tom", "query": "kä", "extra": "Tom Kälkert", "rank": 2 },
+    { "name": "Carla", "query": "15123", "extra": "+4915123", "rank": 2 }
+  ],
+  "isMe": [
+    { "id": "*", "self": "A", "main": "A", "own": [], "me": true },
+    { "id": "A", "self": "A", "main": "A", "own": [], "me": true },
+    { "id": "B", "self": "A", "main": "A", "own": [], "me": false },
+    { "id": "A", "self": "P", "main": "A", "own": [], "me": false },
+    { "id": "P", "self": "P", "main": "A", "own": [], "me": true },
+    { "id": "D", "self": "A", "main": "A", "own": ["D"], "me": true },
+    { "id": "D", "self": "P", "main": "A", "own": ["D"], "me": false }
+  ]
+}

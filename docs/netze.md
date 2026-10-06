@@ -134,6 +134,14 @@ einem Tablet oder am Computer zeigen. Verlassen der Seite bricht den Vorgang ab
   eigenen Handy oder von Kontakten) erscheinen als Raster, in App und am Computer; Teile, die später kommen, reihen sich
   an ihrer Position ein. Ohne `album.v1` bei der Bridge (oder aus älteren App-Versionen ohne Zahlen) gehen die Teile
   einzeln wie bisher.
+- **Erwähnungen** (Bridge-Link 1.13, `mentions.v1`): `Payload.Message.mentions` bzw. `Payload.Edit.mentions` der App ⇄
+  `NetContent.mentionSpans` (`{id, start, length}` in UTF-16-Einheiten des Texts samt „@“) – id = Ghost-ID aus
+  `NetChat.members`, die Besitzer-ID der Bridge (in der App: man selbst) bzw. „*“ für „@alle“; dazu `NetContent.mentions`
+  mit den IDs ohne „*“. Die App speichert die IDs wie in MeshUp-Gruppen (x:-ID bzw. das eigene Konto) und rechnet beim
+  Senden zurück. Das Gateway gibt beides nur an eine Bridge mit `mentions.v1` weiter – sonst geht nur der Text mit dem
+  „@Name“; eingehend rücken Erwähnungen in Bildunterschriften hinter die Medienbeschreibung, Bearbeitungen und das Echo
+  an die eigenen Geräte tragen sie ebenso. Bei WhatsApp setzt die Bridge den Namen samt „@“ in den Text (ein Ghost ohne
+  Namen erscheint als „@Nummer“, mehrfache Leerzeichen können zu einem werden), bei Matrix wird `@room` zu „@alle“.
 - **Anrufe** (Bridge-Link 1.9, `call.v1`, Stufe 2 „sichtbar“): Statt des englischen Hinweises („Incoming call. Use the
   WhatsApp app to answer.“) kommen Anrufe wie eigene: in der **Anrufliste** mit Plakette „über WhatsApp“ (Videoanrufe mit
   Kamerasymbol) und im **Chat** als Anrufeintrag in der App-Sprache – „Eingehender Sprachanruf“ (klingelt am Handy),

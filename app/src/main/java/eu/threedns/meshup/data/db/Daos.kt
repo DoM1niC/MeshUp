@@ -38,6 +38,8 @@ data class ChatListRow(
     val lastVideoNote: Boolean? = null,
     /** Gruppen und Broadcast-Listen: Zahl der Mitglieder bzw. Empfänger (für „3 Empfänger“). */
     val memberCount: Int = 0,
+    /** Ungelesene Nachricht, in der ich erwähnt bin (persönlich oder „@alle“) – „@“ in der Chatliste wie bei WhatsApp. */
+    val unreadMention: Boolean = false,
 )
 
 data class MessageRow(
@@ -206,7 +208,8 @@ interface ConversationDao {
           p.name AS peerName, p.alias AS peerAlias, COALESCE(p.avatarPath, xp.avatarPath) AS peerAvatar, p.saved AS peerSaved,
           f.name AS lastFileName, f.mime AS lastFileMime, f.fileId AS lastFileId, (f.complete OR f.own) AS lastFileReady, f.size AS lastFileSize,
           m.viewOnce AS lastViewOnce, m.radio AS lastRadio, m.videoNote AS lastVideoNote,
-          (SELECT COUNT(*) FROM group_members bm WHERE bm.groupId = c.id) AS memberCount
+          (SELECT COUNT(*) FROM group_members bm WHERE bm.groupId = c.id) AS memberCount,
+          EXISTS (SELECT 1 FROM messages um WHERE um.conversationId = c.id AND um.mentionsMe = 1 AND um.read = 0 AND um.outgoing = 0 AND um.deleted = 0) AS unreadMention
         FROM conversations c
         LEFT JOIN messages m ON m.id = c.lastMessageId
         LEFT JOIN files f ON f.fileId = m.fileId
@@ -276,8 +279,8 @@ interface ConversationDao {
     @Query("UPDATE conversations SET muted = :muted WHERE id = :id")
     suspend fun setMuted(id: String, muted: Boolean)
 
-    @Query("UPDATE conversations SET draft = :draft WHERE id = :id")
-    suspend fun setDraft(id: String, draft: String?)
+    @Query("UPDATE conversations SET draft = :draft, draftMentions = :mentions WHERE id = :id")
+    suspend fun setDraft(id: String, draft: String?, mentions: String? = null)
 
     @Query("UPDATE conversations SET disappearingMs = :ms WHERE id = :id")
     suspend fun setDisappearing(id: String, ms: Long)
@@ -492,8 +495,8 @@ interface MessageDao {
     @Query("SELECT COUNT(*) FROM messages WHERE conversationId = :conversationId AND starredAt > 0 AND deleted = 0")
     fun observeStarredCount(conversationId: String): Flow<Int>
 
-    @Query("UPDATE messages SET text = :text, editedAt = :editedAt WHERE id = :id AND deleted = 0")
-    suspend fun editText(id: String, text: String, editedAt: Long)
+    @Query("UPDATE messages SET text = :text, editedAt = :editedAt, mentions = :mentions, mentionsMe = :mentionsMe WHERE id = :id AND deleted = 0")
+    suspend fun editText(id: String, text: String, editedAt: Long, mentions: String? = null, mentionsMe: Boolean = false)
 
     @Query("UPDATE messages SET linkUrl = NULL, linkTitle = NULL, linkDescription = NULL, linkImagePath = NULL WHERE id = :id")
     suspend fun clearLink(id: String)

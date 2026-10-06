@@ -50,6 +50,7 @@ import eu.threedns.meshup.mesh.protocol.GroupMember
 import eu.threedns.meshup.mesh.protocol.LinkPreviewInfo
 import eu.threedns.meshup.mesh.protocol.LocationInfo
 import eu.threedns.meshup.mesh.protocol.LocationRequestInfo
+import eu.threedns.meshup.mesh.protocol.Mention
 import eu.threedns.meshup.mesh.protocol.Payload
 import eu.threedns.meshup.mesh.protocol.PayloadBudget
 import eu.threedns.meshup.mesh.protocol.ProtocolException
@@ -57,6 +58,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import eu.threedns.meshup.net.firstUrl
 import eu.threedns.meshup.networks.NetIds
+import eu.threedns.meshup.util.Mentions
 import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -344,7 +346,8 @@ class ChatRepository(
      * Textnachricht senden. Ohne fertige Vorschau [link] reicht [latePreview] sie für den ersten Link
      * hinterher nach ([addLinkPreview]) – auch beim Senden vom Computer oder aus der Benachrichtigung.
      * In Netz-Chats geht nachreichen nicht: Dort wartet die Nachricht kurz auf die Vorschau (Networks.sendText).
-     * [keepDraft] = Entwurf im Chat stehen lassen (geplante Nachrichten).
+     * [keepDraft] = Entwurf im Chat stehen lassen (geplante Nachrichten). [mentions] = Erwähnungen in [text] (nur in Gruppen,
+     * siehe [Mentions]) – sie rücken mit, wenn außen Leerraum wegfällt.
      */
     suspend fun sendText(
         conversationId: String,
@@ -353,11 +356,13 @@ class ChatRepository(
         link: LinkPreviewInfo? = null,
         latePreview: Boolean = true,
         keepDraft: Boolean = false,
+        mentions: List<Mention> = emptyList(),
     ): String? {
+        val (body, spans) = Mentions.trimmed(text, mentions, MAX_TEXT)
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return null
         val preview = link?.takeIf { trimmed.contains(it.url.removePrefix("https://").removePrefix("http://").take(40)) }
-        val id = sendMessage(conversationId, MessageKind.TEXT, trimmed.take(MAX_TEXT), null, replyTo, Extras(link = preview, keepDraft = keepDraft, latePreview = latePreview))
+        val id = sendMessage(conversationId, MessageKind.TEXT, body, null, replyTo, Extras(link = preview, keepDraft = keepDraft, latePreview = latePreview, mentions = spans))
         if (id != null && preview == null && latePreview && conversations.get(conversationId)?.type != ConversationType.NETWORK) {
             firstUrl(trimmed)?.let { url -> onSentWithoutPreview?.invoke(id, url) }
         }
@@ -1482,7 +1487,23 @@ class ChatRepository(
         val requestUntil: Long = 0,
         /** Live-Standort als Antwort auf diese Anfrage (ID beim Anfragenden). */
         val answersRequest: String? = null,
+        /** Erwähnungen im Text bzw. in der Bildunterschrift (nur in Gruppen, siehe [mentionsFor]). */
+        val mentions: List<Mention> = emptyList(),
     )
+
+    /**
+     * Erwähnungen, die mit [text] in [conv] gehen: nur in Gruppen (auch Netz-Gruppen) – wie bei WhatsApp nicht in
+     * Einzelchats und nicht an Broadcast-Listen; geprüft gegen den Text.
+     */
+    private fun mentionsFor(conv: ConversationEntity, text: String?, mentions: List<Mention>): List<Mention> =
+        if (conv.type == ConversationType.GROUP || conv.type == ConversationType.NETWORK && conv.peerKey == null) Mentions.clean(mentions, text) else emptyList()
+
+    /**
+     * Bin ich in [mentions] gemeint – unter der Identität, mit der ich in [conv] auftrete (Konto bzw. Pseudonym), oder als
+     * „@alle“ ([Mentions.isMe])? Gilt auf jedem eigenen Gerät gleich: Die IDs nennen das Konto, nicht ein Gerät.
+     */
+    fun mentionsMe(conv: ConversationEntity, mentions: List<Mention>): Boolean =
+        Mentions.mentionsMe(mentions, selfOf(conv), myKey, identities.local::isOwnKey)
 
     private suspend fun sendMessage(
         conversationId: String,
@@ -1500,7 +1521,10 @@ class ChatRepository(
         // nicht an; Kontakte und Termine nur, wenn die Bridge sie kann (rich.v1).
         if (conv.type == ConversationType.NETWORK) {
             if (kind == MessageKind.TEXT && attachment == null) {
-                return networks?.sendText(conv, text.orEmpty(), replyTo, extras.id, keepDraft = extras.keepDraft, link = extras.link, latePreview = extras.latePreview)
+                return networks?.sendText(
+                    conv, text.orEmpty(), replyTo, extras.id, keepDraft = extras.keepDraft, link = extras.link, latePreview = extras.latePreview,
+                    mentions = extras.mentions,
+                )
             }
             val supported = (kind == MessageKind.IMAGE || kind == MessageKind.VOICE) && attachment != null ||
                 kind == MessageKind.LOCATION && (extras.location?.liveUntil ?: 0L) == 0L ||
@@ -1559,6 +1583,7 @@ class ChatRepository(
             radio = extras.radio && kind == MessageKind.VOICE,
             broadcastId = id.takeIf { broadcast },
             requestUntil = extras.requestUntil.takeIf { kind == MessageKind.LOCATION_REQUEST } ?: 0,
+            mentions = Mentions.encode(mentionsFor(conv, text, extras.mentions)),
         )
         // Neuer Versuch nach gescheitertem Vorbereiten: Der Platzhalter macht der echten Nachricht Platz.
         val replaced = extras.id?.let { unsentRow(it) }
@@ -1628,6 +1653,8 @@ class ChatRepository(
             locationRequest = if (m.kind == MessageKind.LOCATION_REQUEST) LocationRequestInfo(m.requestUntil) else null,
             vcard = card.takeIf { m.kind == MessageKind.CONTACT },
             ics = card.takeIf { m.kind == MessageKind.EVENT },
+            // Erwähnungen nur, wo der Text der Nachricht ihr Text ist (nicht der Rückfall einer Karte).
+            mentions = if (card == null) Mentions.decode(m.mentions) else emptyList(),
         )
     }
 
@@ -2159,14 +2186,16 @@ class ChatRepository(
      * Eigene Textnachricht oder Bildunterschrift ändern – wie bei WhatsApp nur innerhalb von
      * 15 Minuten. Die Empfänger zeigen danach „Bearbeitet“.
      */
-    suspend fun editMessage(id: String, newText: String): Boolean {
+    suspend fun editMessage(id: String, newText: String, newMentions: List<Mention> = emptyList()): Boolean {
         val m = messages.get(id) ?: return false
-        val text = newText.trim().take(MAX_TEXT)
-        // Netz-Chat: Zeitfenster laut Fähigkeiten des Chats (networks.NetCaps), gesendet wird an die Bridge.
-        val network = conversations.get(m.conversationId)?.takeIf { it.type == ConversationType.NETWORK }
-        if (network != null) return text.isNotEmpty() && text != m.text && networks?.edit(network, m, text) == true
-        if (!canEdit(m) || text.isEmpty() || text == m.text) return false
+        val (text, spans) = Mentions.trimmed(newText, newMentions, MAX_TEXT)
         val conv = conversations.get(m.conversationId) ?: return false
+        val mentions = mentionsFor(conv, text, spans)
+        // Nur die Erwähnungen geändert (etwa „@Anna“ jetzt als Erwähnung statt als Text): zählt auch als Änderung.
+        val unchanged = text == m.text && Mentions.encode(mentions) == m.mentions
+        // Netz-Chat: Zeitfenster laut Fähigkeiten des Chats (networks.NetCaps), gesendet wird an die Bridge.
+        if (conv.type == ConversationType.NETWORK) return text.isNotEmpty() && !unchanged && networks?.edit(conv, m, text, mentions) == true
+        if (!canEdit(m) || text.isEmpty() || unchanged) return false
         val now = System.currentTimeMillis()
         if (conv.type == ConversationType.BROADCAST) {
             // Rundnachricht: jede Kopie bei ihrem Empfänger ändern, dann das Original.
@@ -2177,16 +2206,16 @@ class ChatRepository(
             applyEdit(m, text, now)
             return true
         }
-        return editSingle(m, conv, text, now)
+        return editSingle(m, conv, text, now, mentions)
     }
 
-    private suspend fun editSingle(m: MessageEntity, conv: ConversationEntity, text: String, now: Long): Boolean {
+    private suspend fun editSingle(m: MessageEntity, conv: ConversationEntity, text: String, now: Long, mentions: List<Mention> = emptyList()): Boolean {
         val sender = senderOf(conv) ?: return false
         // Logische Uhr: Eine Bearbeitung ist nie älter als die letzte bekannte (auch von einem anderen eigenen Gerät).
         val editedAt = eu.threedns.meshup.devices.LogicalClock.next(now, m.editedAt.takeIf { it > 0 })
-        val payload = Payload.Edit(m.id, text, editedAt)
+        val payload = Payload.Edit(m.id, text, editedAt, mentions)
         val ids = sealToChat(conv, payload, sender)
-        applyEdit(m, text, editedAt)
+        applyEdit(m, text, editedAt, mentions)
         outbox.announce(ids)
         return true
     }
@@ -2226,9 +2255,15 @@ class ChatRepository(
         messages.setLink(id, link.url, link.title, link.description, link.image?.let { media.saveLinkImage(id, it) })
     }
 
-    /** Neuer Text für eine Nachricht; eine Linkvorschau bleibt nur, wenn der Link noch drinsteht. */
-    suspend fun applyEdit(m: MessageEntity, text: String, editedAt: Long) {
-        messages.editText(m.id, text, editedAt)
+    /**
+     * Neuer Text für eine Nachricht; eine Linkvorschau bleibt nur, wenn der Link noch drinsteht. [mentions] gehören zum neuen
+     * Text (die bisherigen gelten nicht mehr); bin ich in einer eingegangenen jetzt gemeint, zählt das wie beim Empfang –
+     * ohne neue Benachrichtigung.
+     */
+    suspend fun applyEdit(m: MessageEntity, text: String, editedAt: Long, mentions: List<Mention> = emptyList()) {
+        val conv = conversations.get(m.conversationId)
+        val clean = conv?.let { mentionsFor(it, text, mentions) }.orEmpty()
+        messages.editText(m.id, text, editedAt, Mentions.encode(clean), !m.outgoing && conv != null && mentionsMe(conv, clean))
         if (m.linkUrl != null && firstUrl(text) != m.linkUrl) {
             messages.clearLink(m.id)
             deleteUnreferencedMedia(listOf(m.linkImagePath), listOfNotNull(m.broadcastId))
@@ -2347,8 +2382,11 @@ class ChatRepository(
         return ok
     }
 
-    suspend fun saveDraft(conversationId: String, draft: String?) =
-        conversations.setDraft(conversationId, draft?.ifBlank { null })
+    /** Entwurf samt seinen Erwähnungen (bleiben beim Wiederöffnen des Chats erhalten). */
+    suspend fun saveDraft(conversationId: String, draft: String?, mentions: List<Mention> = emptyList()) {
+        val text = draft?.ifBlank { null }
+        conversations.setDraft(conversationId, text, Mentions.encode(Mentions.clean(mentions, text)))
+    }
 
     private suspend fun refreshLast(conversationId: String) {
         conversations.setLast(conversationId, messages.latestId(conversationId), 0)

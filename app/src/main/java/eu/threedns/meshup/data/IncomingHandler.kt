@@ -686,6 +686,9 @@ class IncomingHandler(
         val timestamp = album?.let { a ->
             messages.albumMember(conv.id, a.id, senderKey)?.let { it.timestamp - it.albumIndex + a.index }
         } ?: now
+        // Erwähnungen: nur in Gruppen und nur, wo der Text der Text der Nachricht ist (nicht bei Karten, Umfragen, Anfragen).
+        val text = card?.summary ?: (m.text ?: locationRequest?.let { LocationRequests.fallbackText() })?.take(if (pollOptions != null) Polls.MAX_QUESTION else ChatRepository.MAX_TEXT)
+        val mentions = if (m.groupId != null && card == null && pollOptions == null) eu.threedns.meshup.util.Mentions.clean(m.mentions, text) else emptyList()
         val entity = MessageEntity(
             id = m.id,
             conversationId = conv.id,
@@ -704,7 +707,7 @@ class IncomingHandler(
                 else -> MessageKind.TEXT
             },
             // Karte: Namen bzw. Titel (für Suche und Vorschau) statt des Rückfalltextes für ältere Versionen.
-            text = card?.summary ?: (m.text ?: locationRequest?.let { LocationRequests.fallbackText() })?.take(if (pollOptions != null) Polls.MAX_QUESTION else ChatRepository.MAX_TEXT),
+            text = text,
             mediaPath = mediaPath,
             mediaWidth = if (fileId != null && !voiceFile) m.file!!.width else m.imageWidth,
             mediaHeight = if (fileId != null && !voiceFile) m.file!!.height else m.imageHeight,
@@ -743,6 +746,9 @@ class IncomingHandler(
             requestUntil = locationRequest?.let { LocationRequests.localUntil(it.until, m.sentAt, now) } ?: 0,
             // Videonotiz: rund im Chat; ältere Absender kennen das Kennzeichen nicht – dann ein gewöhnliches Video.
             videoNote = fileId != null && eu.threedns.meshup.files.VideoNote.accepts(m.file, voiceFile, viewOnce),
+            mentions = eu.threedns.meshup.util.Mentions.encode(mentions),
+            // Gemeint bin ich unter der Identität, mit der ich in dieser Gruppe auftrete – auf jedem eigenen Gerät gleich.
+            mentionsMe = repo.mentionsMe(conv, mentions),
         )
         if (entity.text == null && mediaPath == null && fileId == null && location == null) return false
         var stored = entity
@@ -1565,7 +1571,7 @@ class IncomingHandler(
         // Beide Zeitpunkte stammen aus der Uhr des Absenders – das Zeitfenster lässt sich also prüfen.
         if (e.editedAt - m.sentAt > ChatRepository.EDIT_WINDOW_MS + 60_000 || e.editedAt <= m.editedAt) return
         val text = e.text.take(ChatRepository.MAX_TEXT).takeIf { it.isNotBlank() } ?: return
-        repo.applyEdit(m, text, e.editedAt)
+        repo.applyEdit(m, text, e.editedAt, e.mentions)
         // Wie beim Löschen: eine Benachrichtigung, die den alten Text zeigt, still auffrischen – nicht neu klingeln.
         notifier.onMessagesEdited(m.conversationId, listOf(m.id))
     }

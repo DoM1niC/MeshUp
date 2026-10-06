@@ -47,10 +47,14 @@ import eu.threedns.meshup.net.LinkPreview
 import eu.threedns.meshup.net.LinkPreviewFetcher
 import eu.threedns.meshup.net.firstUrl
 import eu.threedns.meshup.mesh.protocol.LinkPreviewInfo
+import eu.threedns.meshup.mesh.protocol.Mention
+import eu.threedns.meshup.util.Mentions
 import kotlinx.coroutines.delay
 import eu.threedns.meshup.R
 import eu.threedns.meshup.data.Broadcasts
 import eu.threedns.meshup.data.ChatRepository
+import eu.threedns.meshup.data.MentionPeople
+import eu.threedns.meshup.data.MentionPerson
 import eu.threedns.meshup.util.Strings
 
 data class ChatHeader(
@@ -128,6 +132,20 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
     }.distinctUntilChanged()
         .flatMapLatest { ids -> NetAvatars.observe(ids, c.db.net()::observeExtContactsIn) }
         .map { list -> list.associateBy { it.id } }
+
+    /**
+     * Wen man in diesem Chat erwähnen kann bzw. wer in den Blasen erwähnt ist (MentionPeople) – nur in Gruppen und
+     * Netz-Gruppen; sonst leer. Anonyme Mitglieder nur mit ihrem Namen in der Gruppe.
+     */
+    val mentionPeople: StateFlow<Map<String, MentionPerson>> = combine(conversation, members, memberContacts, netPeople) { conv, list, contacts, ext ->
+        val group = conv?.type == ConversationType.GROUP || conv?.type == ConversationType.NETWORK && conv.peerKey == null
+        if (!group) emptyMap() else MentionPeople.of(list, contacts, ext, c.identities::isMine, c.networks::identifiersOf)
+    }
+        .flowOn(Dispatchers.Default)
+        .state(emptyMap())
+
+    /** Bin ich mit [id] gemeint (meine Identität in diesem Chat bzw. „@alle“, util.Mentions.isMe)? */
+    fun isMe(id: String): Boolean = Mentions.isMe(id, selfKey, myKey, c.identities.local::isOwnKey)
 
     /** Profilbilder der Gruppenmitglieder (soweit sie sie mit uns teilen) – in Netz-Gruppen die der Kontakte im Netz. */
     val memberAvatars: StateFlow<Map<String, String?>> = combine(memberContacts, netPeople, netSenders) { contacts, ext, senders ->
@@ -232,8 +250,8 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
         onResult(repo.setPinned(messageId, durationMs))
     }
 
-    fun editMessage(messageId: String, text: String, onResult: (Boolean) -> Unit) = viewModelScope.launch {
-        onResult(repo.editMessage(messageId, text))
+    fun editMessage(messageId: String, text: String, mentions: List<Mention> = emptyList(), onResult: (Boolean) -> Unit) = viewModelScope.launch {
+        onResult(repo.editMessage(messageId, text, mentions))
     }
 
     data class Preparing(val label: String, val progress: Float)
@@ -492,7 +510,7 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
 
     // ---------------------------------------------------------------- Senden
 
-    fun sendText(text: String, replyTo: String?) {
+    fun sendText(text: String, replyTo: String?, mentions: List<Mention> = emptyList()) {
         stopTyping()
         val preview = _linkPreview.value?.takeIf { it.url == firstUrl(text) }?.preview
         val link = preview?.let { LinkPreviewInfo(it.url, it.title, it.description, it.image) }
@@ -501,7 +519,7 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
         previewJob?.cancel()
         _linkPreview.value = null
         dismissedUrl = null
-        viewModelScope.launch { repo.sendText(conversationId, text, replyTo, link, latePreview = late) }
+        viewModelScope.launch { repo.sendText(conversationId, text, replyTo, link, latePreview = late, mentions = mentions) }
     }
 
     // ---------------------------------------------------------------- Geplante Nachrichten
@@ -509,13 +527,13 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
     /** Geplante Nachrichten dieses Chats, die nächste zuerst. */
     val scheduled: StateFlow<List<eu.threedns.meshup.data.db.ScheduledMessageEntity>> = c.scheduler.observe(conversationId).state(emptyList())
 
-    /** Text aus dem Eingabefeld für [at] planen; [onResult] false = Zeitpunkt ungültig. */
-    fun schedule(text: String, replyTo: String?, at: Long, onResult: (Boolean) -> Unit) {
+    /** Text aus dem Eingabefeld (samt Erwähnungen) für [at] planen; [onResult] false = Zeitpunkt ungültig. */
+    fun schedule(text: String, replyTo: String?, at: Long, mentions: List<Mention> = emptyList(), onResult: (Boolean) -> Unit) {
         stopTyping()
         previewJob?.cancel()
         _linkPreview.value = null
         dismissedUrl = null
-        viewModelScope.launch { onResult(c.scheduler.schedule(conversationId, text, replyTo, at) != null) }
+        viewModelScope.launch { onResult(c.scheduler.schedule(conversationId, text, replyTo, at, mentions) != null) }
     }
 
     fun updateScheduled(id: String, text: String, at: Long, onResult: (Boolean) -> Unit) =
@@ -854,8 +872,8 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
 
     val isAnonymous: Boolean get() = conversation.value?.selfKey != null
 
-    fun saveDraft(text: String) {
-        viewModelScope.launch { repo.saveDraft(conversationId, text) }
+    fun saveDraft(text: String, mentions: List<Mention> = emptyList()) {
+        viewModelScope.launch { repo.saveDraft(conversationId, text, mentions) }
     }
 
     // ---------------------------------------------------------------- Sprachnachrichten
@@ -1175,6 +1193,10 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
     fun clearChat() = viewModelScope.launch { repo.clearChat(conversationId) }
 
     suspend fun draft(): String? = repo.conversation(conversationId).first()?.draft
+
+    /** Entwurf samt seinen Erwähnungen; null = keiner. */
+    suspend fun draftWithMentions(): Pair<String, List<Mention>>? =
+        repo.conversation(conversationId).first()?.let { conv -> conv.draft?.let { it to Mentions.decode(conv.draftMentions) } }
 
     override fun onCleared() {
         onHidden()

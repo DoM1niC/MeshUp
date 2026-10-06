@@ -101,6 +101,17 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   bisherigen Texts
 - Nachrichten aus 1–3 Emojis erscheinen groß ohne Blase; in Gruppen Profilbilder neben den
   Nachrichten; Links auch ohne „https://" („3dns.eu")
+- **Erwähnungen** in Gruppen wie bei WhatsApp: „@“ am Wortanfang öffnet direkt über dem Eingabefeld eine Karte mit
+  „@alle“ (Erklärung darunter) und den Mitgliedern ohne einen selbst (Profilbild bzw. Initialen, Name, in Netz-Gruppen die
+  Nummer), gefiltert nach dem Weitergetippten; gewählt steht „@Name “ im Text – der Name, unter dem das Mitglied in der
+  Gruppe heißt (bei Pseudonymen nie etwas von der echten Identität). Die Erwähnung wandert beim Weitertippen mit, die
+  Rücktaste in sie hinein löscht sie ganz, Tippen darin macht sie zu Text; Entwürfe, Bearbeiten und geplante Nachrichten
+  behalten sie, Weiterleiten nicht. In der Blase hervorgehoben (die eigene und „@alle“ stärker) und mit dem eigenen Namen
+  für die Person, antippbar → Kontakt-Info; wer erwähnt ist, bekommt die Benachrichtigung auch in stummen Gruppen (mit
+  „@“), die Chatliste zeigt ein „@“ vor der Zahl, solange die Erwähnung ungelesen ist – auf allen eigenen Geräten. Im
+  Protokoll `Payload.Message.mentions` bzw. `Payload.Edit.mentions` (`util/Mentions.kt`); ältere Versionen zeigen den
+  Text. Über eine Bridge bei WhatsApp und Matrix als echte Erwähnung (`mentions.v1`, siehe netze.md), am Computer ab
+  Funktionsstufe 21. Noch nicht in Bildunterschriften des Sendedialogs
 - **Reaktionen** (👍 ❤️ 😂 😮 😢 🙏 und mehr) per langem Druck – die Leiste schwebt wie bei WhatsApp
   direkt über der Nachricht bzw. dem Album –, mit Übersicht, wer wie reagiert hat
 - **Umfragen** wie bei WhatsApp: „Abstimmung erstellen" mit 2–12 Optionen (per Ziehgriff

@@ -111,6 +111,8 @@ data class ConversationEntity(
      * so bleiben Favoriten, die nur in MeshUp gesetzt sind (oder das Netz nicht übernehmen konnte), bestehen.
      */
     @ColumnInfo(defaultValue = "0") val netFavorite: Boolean = false,
+    /** Erwähnungen im Entwurf [draft] (util.Mentions.encode, JSON); null = keine. */
+    val draftMentions: String? = null,
 )
 
 /**
@@ -200,7 +202,10 @@ object MessageStatus {
 
 @Entity(
     tableName = "messages",
-    indices = [Index(value = ["conversationId", "timestamp"]), Index("senderKey"), Index("broadcastId"), Index("netTxn")],
+    indices = [
+        Index(value = ["conversationId", "timestamp"]), Index("senderKey"), Index("broadcastId"), Index("netTxn"),
+        Index(value = ["conversationId", "mentionsMe"]),
+    ],
 )
 data class MessageEntity(
     @PrimaryKey val id: String,
@@ -294,6 +299,16 @@ data class MessageEntity(
      * dort stumm in Schleife, angetippt größer mit Ton. Sonst ein gewöhnliches Video bzw. keins.
      */
     @ColumnInfo(defaultValue = "0") val videoNote: Boolean = false,
+    /**
+     * Erwähnungen „@Name“ in [text] (Payload.Message.mentions, util.Mentions.encode als JSON): IDs wie in der App – Konto bzw.
+     * Pseudonym, in Netz-Chats die x:-ID bzw. das eigene Konto, „*“ = alle. null = keine.
+     */
+    val mentions: String? = null,
+    /**
+     * Eingehend: Ich bin erwähnt (oder alle, util.Mentions.isMe) – die Benachrichtigung kommt dann auch in stummen Chats, die
+     * Chatliste zeigt „@“, solange sie ungelesen ist.
+     */
+    @ColumnInfo(defaultValue = "0") val mentionsMe: Boolean = false,
 )
 
 /**
@@ -329,6 +344,8 @@ data class ScheduledMessageEntity(
     val replyToId: String? = null,
     val sendAt: Long,
     val createdAt: Long,
+    /** Erwähnungen in [text] (util.Mentions.encode); null = keine. */
+    val mentions: String? = null,
 )
 
 /** Reaktion (Emoji) einer Person auf eine Nachricht — höchstens eine je Person und Nachricht. */

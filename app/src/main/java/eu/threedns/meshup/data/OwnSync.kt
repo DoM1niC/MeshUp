@@ -322,6 +322,10 @@ class OwnSync(
             videoNote = fileId != null && eu.threedns.meshup.files.VideoNote.accepts(m.file, voiceFile, viewOnce),
             // Eigene Bitte um den Live-Standort: Restlaufzeit wie beim sendenden Gerät, ab jetzt.
             requestUntil = locationRequest?.let { LocationRequests.localUntil(it.until, m.sentAt, now) } ?: 0,
+            // Eigene Erwähnungen wie auf dem sendenden Gerät (nur in Gruppen, nur am Text der Nachricht).
+            mentions = eu.threedns.meshup.util.Mentions.encode(
+                if (m.groupId != null && card == null && pollOptions == null) eu.threedns.meshup.util.Mentions.clean(m.mentions, m.text?.take(ChatRepository.MAX_TEXT)) else emptyList(),
+            ),
         )
         var inserted = false
         db.withWriteTransaction {
@@ -490,7 +494,7 @@ class OwnSync(
         if (m.kind != MessageKind.TEXT && m.kind != MessageKind.IMAGE) return
         if (!LogicalClock.wins(e.editedAt, m.editedAt.takeIf { it > 0 })) return
         val text = e.text.take(ChatRepository.MAX_TEXT).takeIf { it.isNotBlank() } ?: return
-        repo.applyEdit(m, text, e.editedAt)
+        repo.applyEdit(m, text, e.editedAt, e.mentions)
         // Kopie einer Rundnachricht (Phase 7): Das Original in der Liste ändert sich mit – wie auf dem sendenden Gerät.
         Broadcasts.masterIdOf(m)?.let { messages.get(it) }?.takeIf { it.outgoing && !it.deleted }?.let { master ->
             if (LogicalClock.wins(e.editedAt, master.editedAt.takeIf { it > 0 }) && master.text != text) repo.applyEdit(master, text, e.editedAt)

@@ -67,6 +67,22 @@ private fun styleOf(style: TextFormat.Style, codeBackground: Color): SpanStyle =
     TextFormat.Style.CODE -> SpanStyle(fontFamily = FontFamily.Monospace, background = codeBackground)
 }
 
+/** Kennung der antippbaren Erwähnungen ([LinkAnnotation.Clickable]). */
+private const val MENTION_TAG = "mention"
+
+/**
+ * Erwähnung „@Name“ für [formatted]: Bereich [start, end) im Rohtext (samt Markierungszeichen, wie util.Mentions sie hält),
+ * [me] = ich bin gemeint (oder alle) – stärker hervorgehoben, [onClick] = antippbar (Kontakt-Info), null = nur hervorgehoben.
+ */
+@androidx.compose.runtime.Immutable
+class MentionMark(val start: Int, val end: Int, val me: Boolean, val onClick: (() -> Unit)? = null)
+
+/**
+ * Stil einer Erwähnung wie bei WhatsApp: in der Farbe der Links, ohne Unterstrich, halbfett; meine fett und hinterlegt.
+ */
+private fun mentionStyle(color: Color, me: Boolean): SpanStyle =
+    if (me) SpanStyle(color = color, fontWeight = FontWeight.Bold, background = color.copy(alpha = 0.16f)) else SpanStyle(color = color, fontWeight = FontWeight.SemiBold)
+
 /** Links im Text (LinkFinder) für [TextFormat.withLinks]. */
 private val findLinks = { text: String -> LinkFinder.findAll(text).map { TextFormat.Link(it.start, it.end, it.url) } }
 
@@ -74,7 +90,8 @@ private val findLinks = { text: String -> LinkFinder.findAll(text).map { TextFor
  * Nachrichtentext formatiert wie bei WhatsApp: fett, kursiv, durchgestrichen, Monospace, Code, Zitat-, Listen- und
  * nummerierte Zeilen – ohne die Markierungen. Links (auch „3dns.eu“ ohne Schema, siehe LinkFinder) bleiben anklickbar,
  * auch in formatierten Stellen. [compact] für einzeilige Vorschauen: ohne Einzüge und Zitatstriche. [onLink]: Ein Tipp auf
- * einen Link geht hierhin statt an den UriHandler (Status-Betrachter: Meldung, wenn kein Browser da ist).
+ * einen Link geht hierhin statt an den UriHandler (Status-Betrachter: Meldung, wenn kein Browser da ist). [mentions]:
+ * Erwähnungen ([MentionMark]) in [linkColor], auch in formatierten Stellen.
  */
 fun formatted(
     text: String,
@@ -83,9 +100,10 @@ fun formatted(
     links: Boolean = true,
     compact: Boolean = false,
     onLink: ((String) -> Unit)? = null,
+    mentions: List<MentionMark> = emptyList(),
 ): AnnotatedString {
     val (parsed, found) = if (links) TextFormat.withLinks(text, findLinks) else TextFormat.parse(text) to emptyList()
-    if (parsed.markers.isEmpty() && parsed.lines.isEmpty() && found.isEmpty()) return AnnotatedString(text)
+    if (parsed.markers.isEmpty() && parsed.lines.isEmpty() && found.isEmpty() && mentions.isEmpty()) return AnnotatedString(text)
     val shown = parsed.display
     // Compose beginnt jeden Absatz (ParagraphStyle) ohnehin auf einer neuen Zeile – der Zeilenumbruch vor und nach einer
     // Zitat- bzw. Listenzeile ergäbe sonst je eine Leerzeile. Er wird zum Leerzeichen am Ende des Absatzes davor bzw. der
@@ -135,6 +153,14 @@ fun formatted(
                 start,
                 end,
             )
+        }
+        for (m in mentions) {
+            val start = parsed.toDisplay(m.start)
+            val end = parsed.toDisplay(m.end)
+            if (end <= start) continue
+            val style = mentionStyle(linkColor, m.me)
+            val click = m.onClick
+            if (click != null) addLink(LinkAnnotation.Clickable(MENTION_TAG, TextLinkStyles(style = style)) { click() }, start, end) else addStyle(style, start, end)
         }
     }
 }
@@ -223,9 +249,17 @@ fun FormattedText(
  * die Markierungen sind schwächer gefärbt, der Inhalt formatiert. Links zählen wie in der Blase nicht als Markierung.
  * Für das Eingabefeld mit [androidx.compose.foundation.text.input.TextFieldState] – nur Stile, der Text bleibt gleich.
  */
-class FormatOutputTransformation(private val markerColor: Color, private val codeBackground: Color) : OutputTransformation {
+class FormatOutputTransformation(
+    private val markerColor: Color,
+    private val codeBackground: Color,
+    /** Erwähnungen im Feld (Bereiche im Rohtext) und ihre Farbe – hervorgehoben wie in der Blase. */
+    private val mentions: () -> List<eu.threedns.meshup.mesh.protocol.Mention> = { emptyList() },
+    private val mentionColor: Color = Color.Unspecified,
+) : OutputTransformation {
     override fun TextFieldBuffer.transformOutput() {
         val raw = toString()
+        // Gelesen wird der Zustand hier: Ändern sich die Erwähnungen, zeichnet das Feld neu.
+        for (m in mentions()) if (m.start >= 0 && m.end <= raw.length && raw[m.start] == '@') addStyle(mentionStyle(mentionColor, me = false), m.start, m.end)
         if (raw.none { it in TextFormat.MARK_CHARS || it == '>' || it == '-' }) return
         val parsed = TextFormat.parse(raw, LinkFinder.findAll(raw).map { TextFormat.Range(it.start, it.end) })
         if (parsed.markers.isEmpty()) return
@@ -234,9 +268,10 @@ class FormatOutputTransformation(private val markerColor: Color, private val cod
     }
 
     override fun equals(other: Any?): Boolean =
-        other is FormatOutputTransformation && other.markerColor == markerColor && other.codeBackground == codeBackground
+        other is FormatOutputTransformation && other.markerColor == markerColor && other.codeBackground == codeBackground &&
+            other.mentions === mentions && other.mentionColor == mentionColor
 
-    override fun hashCode(): Int = markerColor.hashCode() * 31 + codeBackground.hashCode()
+    override fun hashCode(): Int = (markerColor.hashCode() * 31 + codeBackground.hashCode()) * 31 + mentionColor.hashCode()
 }
 
 /** Ein Format für das Kontextmenü der Auswahl: Schlüssel, Beschriftung, Markierung. */

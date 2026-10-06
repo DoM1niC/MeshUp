@@ -167,7 +167,10 @@ fun ChatInputBar(
     // Formatierung wie bei WhatsApp: Live-Vorschau (Markierungen schwächer) und Formate im Menü der Textauswahl.
     val formatActions = rememberFormatActions()
     val onSurface = MaterialTheme.colorScheme.onSurface
-    val formatting = remember(onSurface) { FormatOutputTransformation(onSurface.copy(alpha = 0.4f), onSurface.copy(alpha = 0.08f)) }
+    // Erwähnungen im Feld wie in der Blase hervorgehoben (in Gruppen per „@“ gewählt, siehe EmoticonTyping.mentions).
+    val formatting = remember(onSurface, input, colors.tickRead) {
+        FormatOutputTransformation(onSurface.copy(alpha = 0.4f), onSurface.copy(alpha = 0.08f), mentions = { input.mentions }, mentionColor = colors.tickRead)
+    }
     val currentOnSend by rememberUpdatedState(onSend)
     // Hardware-Tastatur: Enter sendet bzw. speichert (Einstellung „Enter zum Senden“), Umschalt+Enter bricht um, Strg+Enter sendet.
     val enterKeys = rememberEnterKeyHandler(input, enterToSend) { currentOnSend() }
