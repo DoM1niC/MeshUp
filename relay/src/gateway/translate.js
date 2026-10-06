@@ -20,6 +20,9 @@
  * media.put hoch (opts.previewImage = URI). Bei WhatsApp erzeugt der Absender die Vorschau – ohne sie sähen die Empfänger
  * im Netz nur den nackten Link.
  *
+ * Videonotizen (Bridge-Link 1.12, videonote.v1): NetContent.videoNote ⇄ FileOffer.videoNote am Video (Payload.Message.file);
+ * beim Senden geht das Vorschaubild des Angebots als media.thumb mit (gateway.js uploadMedia). Ohne das Feature der Bridge
+ * geht eine Videonotiz als normales Video.
  * Alben (Bridge-Link 1.8, album.v1): NetContent.album ⇄ Payload.Message.album (AlbumInfo: id, index, count, videos) – nur an
  * Fotos und Videos. Aus dem Netz trägt jedes Foto bzw. Video eines Albums dieselbe ID, die App zeigt die Teile als Raster;
  * aus MeshUp braucht die Bridge count und videos, um das Album im Netz vor dem ersten Teil anzukündigen.
@@ -374,6 +377,8 @@ function contentToPayload(ev, prepared = null, opts = {}) {
         const album = albumInfo(c.album);
         if (album) msg.album = album;
       }
+      // Videonotiz (videonote.v1): Kennzeichen am Datei-Angebot des Videos – ältere Apps zeigen ein normales Video.
+      if (c.videoNote && c.media?.kind === 'video' && prepared?.file) msg.file = { ...prepared.file, videoNote: true };
       return { inner: msg, notice: null };
     }
     case 'vote': {
@@ -503,6 +508,8 @@ function payloadToContent(p, uploaded = null, opts = {}) {
         const album = albumInfo(p.album);
         if (album) c.album = album;
       }
+      // Videonotiz (videonote.v1): nur an einem Video, nie in einem Album. Ohne das Feature geht sie als normales Video.
+      if (opts.videoNote && p.file?.videoNote && c.media?.kind === 'video' && !c.album) c.videoNote = true;
       // Linkvorschau des Absenders (preview.v1): nur an Text ohne Medium und Standort.
       if (opts.preview && p.link && c.text && !c.media && !c.location) {
         const pv = previewContent(p.link, c.text, opts.previewImage);

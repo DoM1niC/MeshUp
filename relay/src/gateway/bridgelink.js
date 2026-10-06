@@ -39,7 +39,7 @@ const MINOR = 11;
  */
 const FEATURES = [
   'media.v1', 'backfill.v1', 'login.v1', 'cmd.v1', 'story.style', 'media.request', 'ghost.info', 'cmd.chat', 'status.v1', 'rich.v1', 'presence.v1',
-  'status.own', 'favorites.v1', 'preview.v1', 'album.v1', 'call.v1', 'statuspreview.v1', 'cookielogin.v1',
+  'status.own', 'favorites.v1', 'preview.v1', 'album.v1', 'call.v1', 'statuspreview.v1', 'cookielogin.v1', 'videonote.v1',
 ];
 const MAX_FRAME = 4 * 1024 * 1024;
 const ABSOLUTE_MAX_FRAME = 16 * 1024 * 1024;

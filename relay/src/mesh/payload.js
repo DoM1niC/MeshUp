@@ -40,6 +40,8 @@ const CLASSES = {
     f('width', 'int', 0),
     f('height', 'int', 0),
     f('durationMs', 'int', 0),
+    // Videonotiz (rund im Chat, FileOffer.videoNote in der App); Netz-Chats: NetContent.videoNote (videonote.v1).
+    f('videoNote', 'bool', false),
   ],
   LinkPreviewInfo: [f('url', 'string'), f('title', 'string', null), f('description', 'string', null), f('image', 'media', null)],
   LocationInfo: [

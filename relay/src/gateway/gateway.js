@@ -1125,6 +1125,17 @@ class Gateway {
           gif: offer.mime === 'image/gif' && kind === 'video',
         }, conn);
         this.media.adoptUpload(offer);
+        // Videonotiz (videonote.v1): Das Vorschaubild geht mit – WhatsApp zeigt es, bis das Video geladen ist, und kann
+        // es aus dem MP4 nicht selbst erzeugen. Scheitert nur das Bild, geht die Notiz ohne.
+        if (offer.videoNote && kind === 'video' && offer.thumbnail?.length && conn?.knows('videonote.v1')) {
+          try {
+            const mime = sniffImage(offer.thumbnail);
+            uploaded.thumb = (await this.putMedia(Buffer.from(offer.thumbnail), { name: `vorschau${extOf(mime)}`, mime, kind: 'image' }, conn)).uri;
+          } catch (err) {
+            if (err.retryable && this.now() - o.at < UPLOAD_DEADLINE_MS) throw err;
+            this.log(`Vorschaubild der Videonotiz ${String(txn).slice(0, 8)} nicht hochgeladen (${err.message}) – ohne Bild`);
+          }
+        }
       }
       o.content = translate.payloadToContent(inner, uploaded, this.sendOptions(conn));
       o.stage = 'send';
@@ -1488,6 +1499,7 @@ class Gateway {
       preview: has('preview.v1'),
       statusPreview: has('statuspreview.v1'),
       album: has('album.v1'),
+      videoNote: has('videonote.v1'),
       pollIds: (id) => this.pollIds(id),
       title: conn ? `die ${conn.title}` : undefined,
     };
