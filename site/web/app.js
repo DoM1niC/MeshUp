@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+38d6dac1 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+75108c45 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -10453,7 +10453,7 @@
   var { TabLock } = require_tabs();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+38d6dac1" : "dev";
+  var VERSION = true ? "0.1.0+75108c45" : "dev";
   function storage(fn, fallback = null) {
     try {
       return fn();
@@ -19317,7 +19317,33 @@ document.addEventListener('fullscreenchange', () => {
     return { network: chat?.network || null, label: chat?.netLabel || chat?.network || '', state, error: null, sent: state === 'sent' ? m.time : null, hints: [{ key: 'oldPhone' }] };
   }
 
-  return Object.freeze({ REASONS, NET_HINTS, elapsed, remaining, ago, since, expiresIn, reasonText, detailsText, routeText, routeIcon, netHintText, netDirectRows, netLegacy });
+  /** So lange gilt eine eigene Nachricht im Fenster als „gleich vom Handy übernommen“ (wie die Übernahme der Zeile). */
+  const PENDING_WINDOW = 5 * MINUTE;
+  /** Um so viel darf die Uhr des Handys hinter der des Computers liegen. */
+  const CLOCK_SLACK = MINUTE;
+
+  /**
+   * Eben am Computer geschriebene Nachrichten (id „pending-…“), die eine neue Liste vom Handy noch nicht enthält: Das
+   * Handy schickt die neueste Seite eines Chats bei jeder Änderung (Lesebestätigung, andere Nachricht, Häkchen) – oft
+   * bevor es die neue Nachricht gespeichert hat. Ohne das verschwand sie bei langsamer Verbindung kurz und kam mit der
+   * nächsten Liste wieder. Übernommen ist sie, sobald die Liste eine eigene Nachricht mit demselben Text hat, die nicht
+   * älter ist als sie (eine Minute Spielraum für die Uhr des Handys) – jede eigene nur für eine wartende, damit ein
+   * zweimal geschriebenes „ok“ nicht an der älteren hängt. Sonst bleibt sie stehen, bis das Zeitfenster um ist.
+   */
+  function stillPending(current, incoming, now = Date.now()) {
+    const used = new Set();
+    const out = [];
+    for (const p of current || []) {
+      if (!String(p.id).startsWith('pending-')) continue;
+      if (now - (p.time || 0) > PENDING_WINDOW) continue;
+      const taken = (incoming || []).find((m) => !used.has(m.id) && m.outgoing && m.text === p.text && (m.time || 0) > (p.time || 0) - CLOCK_SLACK && (m.time || 0) - (p.time || 0) < PENDING_WINDOW);
+      if (taken) used.add(taken.id);
+      else out.push(p);
+    }
+    return out;
+  }
+
+  return Object.freeze({ REASONS, NET_HINTS, PENDING_WINDOW, elapsed, remaining, ago, since, expiresIn, reasonText, detailsText, routeText, routeIcon, netHintText, netDirectRows, netLegacy, stillPending });
 });
 
 
@@ -31607,15 +31633,19 @@ function renderMessages(toBottom = false, { animate = false, restore = null } = 
   }
 }
 
-/** Neue Seite vom Handy (die neuesten n) in die geladene Liste einsortieren. */
+/**
+ * Neue Seite vom Handy (die neuesten n) in die geladene Liste einsortieren. Eben geschriebene Nachrichten, die das Handy
+ * noch nicht kennt, bleiben unten stehen (MeshDelivery.stillPending) – sonst verschwänden sie kurz.
+ */
 function mergeLatest(list) {
+  const pending = MeshDelivery.stillPending(S.msgs, list);
   if (!list.length) {
-    S.msgs = [];
+    S.msgs = pending;
     return;
   }
   const from = list[0].time;
   const ids = new Set(list.map((m) => m.id));
-  S.msgs = [...S.msgs.filter((m) => m.time < from && !ids.has(m.id)), ...list];
+  S.msgs = [...S.msgs.filter((m) => m.time < from && !ids.has(m.id) && !m.id.startsWith('pending-')), ...list, ...pending];
 }
 
 /** So viele Chats merkt sich der Wechsel (zuletzt geöffnete); je Chat höchstens so viele Nachrichten. */
@@ -31690,7 +31720,7 @@ async function openChat(id) {
       mergeLatest(r.messages);
       S.hasMore = true;
     } else {
-      S.msgs = r.messages;
+      S.msgs = [...r.messages, ...MeshDelivery.stillPending(S.msgs, r.messages)];
       S.hasMore = r.messages.length >= PAGE;
     }
     S.loading = null;
