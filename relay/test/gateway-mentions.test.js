@@ -102,6 +102,46 @@ test('NetContent → Payload: mentionSpans werden mentions, auch an Bilduntersch
   assert.equal(translate.contentToPayload({ ...ev, inner: { type: 'edit', id: '$m:x', text: 'ohne', editedAt: 7 } }).inner.mentions, undefined);
 });
 
+/** Vektoren der Bridge (Bridge-Link 1.13, test/vectors/bridge-link.json): genau das, was sie schickt bzw. erwartet. */
+const BRIDGE = require('./vectors/bridge-link.json').filter((v) => v.name.includes('mention'));
+
+test('Vektoren der Bridge: Erwähnungen aus dem Netz werden zu mentions, dieselben Stellen im Text', () => {
+  const events = BRIDGE.filter((v) => v.type === 'net.event').map((v) => [v.name, v.decoded.b]);
+  for (const v of BRIDGE.filter((x) => x.type === 'net.backfill')) v.decoded.b.events.forEach((ev, i) => events.push([`${v.name}[${i}]`, ev]));
+  assert.ok(events.length >= 8, 'Vektoren mit Erwähnungen');
+  for (const [name, ev] of events) {
+    const c = ev.inner;
+    const { inner } = translate.contentToPayload(ev);
+    assert.ok(inner, name);
+    const text = inner.text;
+    assert.equal(inner.mentions.length, c.mentionSpans.length, name);
+    inner.mentions.forEach((m, i) => {
+      const src = c.mentionSpans[i];
+      assert.equal(m.id, src.id, name);
+      // Dieselbe Stelle wie im Text der Bridge – auch hinter der Beschreibung eines Mediums („📷 Bild – …“).
+      assert.equal(text.substr(m.start, m.length), c.text.substr(src.start, src.length), name);
+      assert.equal(text[m.start], '@', name);
+    });
+    // So kommt es in der App an (Medien als Byte-String wie im NetEvent).
+    assert.deepEqual(plain(payload.decodePayload(payload.encodePayload(inner, payload.BYTE_STRINGS)).mentions), plain(inner.mentions), name);
+  }
+});
+
+test('Vektoren der Bridge: was die App sendet, wird genau der NetContent, den die Bridge erwartet', () => {
+  const sends = BRIDGE.filter((v) => v.type === 'net.send');
+  assert.ok(sends.length >= 2);
+  for (const v of sends) {
+    const want = v.decoded.b.inner;
+    const p = want.type === 'edit'
+      ? { $type: 'edit', id: want.id, text: want.text, editedAt: 1, mentions: want.mentionSpans }
+      : { $type: 'msg', id: 'txn', sentAt: 1, text: want.text, mentions: want.mentionSpans };
+    const c = translate.payloadToContent(payload.decodePayload(payload.encodePayload(p)), null, { mentions: true });
+    assert.deepEqual(plain(c.mentionSpans), plain(want.mentionSpans), v.name);
+    assert.deepEqual(plain(c.mentions), plain(want.mentions), v.name);
+    assert.equal(c.text, want.text, v.name);
+  }
+});
+
 let seq = 0;
 
 /** Gateway mit Bridge (mit bzw. ohne mentions.v1), Konto A gekoppelt, eine Netz-Gruppe mit Anna und Bea. */
