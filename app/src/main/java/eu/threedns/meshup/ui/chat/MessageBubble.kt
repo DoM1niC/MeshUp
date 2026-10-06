@@ -1611,22 +1611,30 @@ fun CenterChip(text: String, system: Boolean = false, onClick: (() -> Unit)? = n
     }
 }
 
+/**
+ * „n ungelesene Nachrichten“ wie bei WhatsApp: eine runde Pille in der Mitte (Farben der Datums-Pille) statt eines
+ * Bands über die ganze Breite. Für den Bildschirmleser eine Überschrift – damit springt man zum ersten Ungelesenen.
+ */
 @Composable
 fun UnreadDivider(count: Int) {
     val colors = MeshTheme.chat
     Box(
         Modifier
             .fillMaxWidth()
-            .padding(vertical = 6.dp)
-            .background(colors.dateChip.copy(alpha = 0.7f))
-            .padding(vertical = 5.dp),
+            .semantics { heading() }
+            .padding(vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             pluralStringResource(R.plurals.chat_unread_divider, count, count),
             color = colors.onDateChip,
             fontSize = 12.5.sp,
+            lineHeight = 17.sp,
             fontWeight = FontWeight.Medium,
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .background(colors.dateChip)
+                .padding(horizontal = 14.dp, vertical = 5.dp),
         )
     }
 }
