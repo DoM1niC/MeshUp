@@ -1761,11 +1761,19 @@ body.has-titlebar :is(.boot, .call-layer, .overlay, .send-dialog, .sos-overlay, 
   background: var(--quote-out);
 }
 
-.link-card img {
+/* Platz fürs Bild der Vorschau – steht schon, bevor es vom Handy kommt (app.js linkCardEl). */
+.link-card .lc-img {
   width: 84px;
   height: 84px;
-  object-fit: cover;
   flex: none;
+  background: var(--skeleton);
+}
+
+.link-card .lc-img img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .link-card .lc-body {

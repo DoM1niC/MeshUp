@@ -1190,6 +1190,8 @@ function renderConversation() {
   document.querySelector('.app')?.classList.toggle('chat-open', !!S.open);
   if (!S.open) {
     delete conv.dataset.chat;
+    stickToBottom.disconnect();
+    stickToBottom.box = null;
     conv.replaceChildren(welcome());
     // Ohne Chat keine Leiste rechts (sie blendet aus).
     renderPanel();
@@ -1238,17 +1240,56 @@ function renderConversation() {
   renderComposer();
   renderSendingCard();
   renderPanel();
+  watchList(messages);
   renderMessages(!anchor, { restore: anchor });
-  if (stickToBottom.box) stickToBottom.unobserve(stickToBottom.box);
-  stickToBottom.box = messages;
-  stickToBottom.observe(messages);
   if (!same) MeshMotion.enter(messages, [{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }]);
 }
 
-/** Wird die Liste niedriger (Antwort-Leiste, mehrzeiliges Eingabefeld, Sendekarte …), bleibt das Ende im Bild. */
-const stickToBottom = new ResizeObserver((entries) => {
-  for (const e of entries) if (S.atBottom && e.target.isConnected) e.target.scrollTop = e.target.scrollHeight;
+/**
+ * Unten bleibt unten: Folgt der Verlauf dem Ende (S.atBottom), zieht er nach, sobald die Liste niedriger wird
+ * (Antwort-Leiste, mehrzeiliges Eingabefeld, Sendekarte …) oder eine ihrer Zeilen wächst – Link-Vorschau, Foto, Video,
+ * Karte, Album, nachgeladene Schrift. Beobachtet werden die Liste und die Zeilen, die gerade in ihr stehen
+ * (renderMessages meldet neue an und entfernte ab). Der ResizeObserver meldet sich nach dem Layout und vor dem
+ * Zeichnen, höchstens einmal je Frame – das Ende ist also nie kurz verdeckt. Scrollen ändert keine Größe: keine Schleife.
+ */
+const stickToBottom = new ResizeObserver(() => {
+  const box = stickToBottom.box;
+  if (S.atBottom && box?.isConnected) pinToEnd(box);
 });
+stickToBottom.gen = 0;
+
+/** Neu aufgebaute Liste beobachten (renderConversation) – die bisherige samt ihren Zeilen nicht mehr. */
+function watchList(box) {
+  stickToBottom.disconnect();
+  stickToBottom.gen++;
+  stickToBottom.box = box;
+  stickToBottom.observe(box);
+}
+
+/** Ans Ende, ohne Bewegung; der Verlauf folgt ihm (S.atBottom). */
+function pinToEnd(box) {
+  box.scrollTop = box.scrollHeight;
+  box._top = box.scrollTop;
+  S.atBottom = true;
+}
+
+/** Abstand des sichtbaren Bereichs zum Ende des Verlaufs. */
+const endGap = (box) => box.scrollHeight - box.scrollTop - box.clientHeight;
+
+/**
+ * Folgt der Verlauf (noch) dem Ende? Maßgeblich ist, wie sich die Stelle seit dem letzten Mal (box._top) bewegt hat –
+ * nicht allein der Abstand zum Ende: Wächst unten etwas nach (Link-Vorschau, Foto, Schrift), bevor das Scroll-Ereignis
+ * zum eigenen Scrollen ans Ende kommt, ist der Abstand kurz groß, man steht aber weiter unten. Wer selbst nach oben
+ * scrollt, verlässt das Ende (außer er steht noch ganz unten) – Nachwachsendes reißt ihn nicht zurück. Wer nach unten
+ * scrollt, folgt ab 120 px vor dem Ende wieder.
+ */
+function followsEnd(box) {
+  const gap = endGap(box);
+  const moved = box.scrollTop - (box._top ?? box.scrollTop);
+  if (moved < -1) return gap < 2;
+  if (moved > 1) return S.atBottom || gap < 120;
+  return S.atBottom;
+}
 
 /**
  * Stelle im Verlauf: unten, oder die oberste sichtbare Nachricht und ihr Abstand zum oberen Rand. Tagestrenner und
@@ -1256,7 +1297,7 @@ const stickToBottom = new ResizeObserver((entries) => {
  */
 function scrollAnchor(box) {
   if (!box || !box.isConnected) return null;
-  if (box.scrollHeight - box.scrollTop - box.clientHeight < 120) return { bottom: true };
+  if (followsEnd(box) || endGap(box) < 120) return { bottom: true };
   const top = box.getBoundingClientRect().top;
   for (const el of box.children) {
     if (!el._key || !(el.classList.contains('msg') || el.classList.contains('system'))) continue;
@@ -1309,8 +1350,10 @@ function updateConversationHead() {
 function onMessagesScroll(e) {
   const box = e.currentTarget;
   if (box.scrollTop < 160) loadMore();
-  S.atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
-  const away = box.scrollHeight - box.scrollTop - box.clientHeight > 300;
+  S.atBottom = followsEnd(box);
+  box._top = box.scrollTop;
+  // Folgt der Verlauf dem Ende, ist ein großer Abstand nur Nachwachsendes, das gleich nachgezogen wird – kein Knopf.
+  const away = !S.atBottom && endGap(box) > 300;
   // „Nach unten“ blendet ein bzw. aus (motion.js) – nur bei einem Wechsel, nicht bei jedem Scroll-Ereignis.
   const btn = document.getElementById('to-bottom');
   if (btn && btn._away !== away) {
@@ -1434,9 +1477,11 @@ function scrollToBottom(smooth = false) {
   if (!box) return;
   const end = box.scrollHeight - box.clientHeight;
   if (!smooth || !MeshMotion.enabled() || end - box.scrollTop <= 0) {
-    box.scrollTop = box.scrollHeight;
+    pinToEnd(box);
     return;
   }
+  // Schon auf dem Weg nach unten folgt der Verlauf dem Ende (scrollt man dabei selbst nach oben, nicht mehr).
+  S.atBottom = true;
   if (end - box.scrollTop > box.clientHeight * 2.5) box.scrollTop = end - box.clientHeight;
   box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' });
 }
@@ -2012,19 +2057,23 @@ function linkCardEl(m) {
   } catch {
     host = link.url;
   }
+  // Hat die Vorschau ein Bild, steht sein Platz von Anfang an da: Kommt es vom Handy, bricht der Text nicht neu um und
+  // die Blase wird nicht nachträglich höher. Nur wenn es ausbleibt, fällt der Platz weg.
+  const slot = link.hasImage ? h('div', { class: 'lc-img' }) : null;
   const card = h(
     'a',
     { class: 'link-card', href: '#', 'data-url': link.url },
+    slot,
     h('div', { class: 'lc-body' }, link.title ? h('div', { class: 'lc-title' }, link.title) : null, link.description ? h('div', { class: 'lc-desc' }, link.description) : null, h('div', { class: 'lc-host' }, host)),
   );
-  if (link.hasImage) {
+  if (slot) {
     loadMedia(`${m.id}#link`, { message: m.id, link: true })
       .then((url) => {
         const img = h('img', { alt: '' });
         setImageSource(img, url);
-        card.prepend(img);
+        slot.replaceChildren(img);
       })
-      .catch(() => {});
+      .catch(() => slot.remove());
   }
   return card;
 }
@@ -2403,9 +2452,9 @@ const MR = { chat: null, rows: new Map() };
 
 /**
  * Verlauf auf den Stand von S.msgs bringen. Vorhandene Zeilen bleiben stehen; neu gebaut wird nur, was neu ist oder sich
- * geändert hat (nur ein anderer Haken: nur der Haken). Die Stelle bleibt: unten bleibt unten (toBottom: ans Ende), sonst
- * hält der Abstand zum Ende (ältere Nachrichten oben dazu) bzw. restore (scrollAnchor). animate: neue Nachrichten unten
- * gleiten herein – nicht beim ersten Laden, beim Nachladen älterer oder beim Neuzeichnen einer Blase.
+ * geändert hat (nur ein anderer Haken: nur der Haken). Die Stelle bleibt: unten bleibt unten (toBottom: ans Ende; Neues
+ * unten auch knapp darüber), sonst hält die oberste sichtbare Zeile bzw. restore (scrollAnchor). animate: neue Nachrichten
+ * unten gleiten herein – nicht beim ersten Laden, beim Nachladen älterer oder beim Neuzeichnen einer Blase.
  */
 function renderMessages(toBottom = false, { animate = false, restore = null } = {}) {
   const box = document.getElementById('messages');
@@ -2416,11 +2465,13 @@ function renderMessages(toBottom = false, { animate = false, restore = null } = 
   }
   // Leere Liste (gerade aufgebaut): nichts zu messen – das erspart ein Layout des ganzen Gesprächs.
   const empty = !box.firstChild;
-  const nearBottom = empty || box.scrollHeight - box.scrollTop - box.clientHeight < 120;
+  // Folgt der Verlauf dem Ende, bleibt er dort – auch wenn darunter gerade etwas gewachsen ist (followsEnd).
+  const follow = empty || followsEnd(box);
+  const gap = empty ? 0 : endGap(box);
   const fromBottom = empty ? 0 : box.scrollHeight - box.scrollTop;
   // Mitten im Verlauf: Die oberste sichtbare Zeile bleibt, wo sie ist – egal, ob oben Älteres dazukommt, unten Neues
   // oder eine Blase dazwischen höher wird (vorher hielt nur der Abstand zum Ende, Neues unten schob den Verlauf).
-  const anchor = toBottom || nearBottom || restore ? null : scrollAnchor(box);
+  const anchor = toBottom || follow || restore ? null : scrollAnchor(box);
   const hadRows = !!box.querySelector(':scope > .msg');
   // Ein laufendes Video wird dabei nur umgehängt (videoBox) – den Fokus nimmt es mit (Leertaste).
   const focused = document.activeElement;
@@ -2461,37 +2512,36 @@ function renderMessages(toBottom = false, { animate = false, restore = null } = 
     out.push(el);
   }
   const keep = new Set(out);
-  for (const [key, el] of MR.rows) if (!keep.has(el)) MR.rows.delete(key);
+  for (const [key, el] of MR.rows) {
+    if (keep.has(el)) continue;
+    MR.rows.delete(key);
+    stickToBottom.unobserve(el);
+  }
   placeChildren(box, out);
+  // Jede Zeile in der Liste beobachten (stickToBottom): Wächst sie nachträglich, bleibt das Ende im Bild.
+  for (const el of out) {
+    if (el._watch === stickToBottom.gen) continue;
+    el._watch = stickToBottom.gen;
+    stickToBottom.observe(el);
+  }
   if (focused !== document.activeElement && focused?.isConnected && box.contains(focused)) focused.focus({ preventScroll: true });
   sweepVideos();
-  if (restore && !restore.bottom) restoreAnchor(box, restore);
-  else if (toBottom || nearBottom || restore?.bottom) box.scrollTop = box.scrollHeight;
+  // Neu unten angekommen (eigene oder fremde).
+  const arrived = out.slice(lastKept + 1).filter((el) => fresh.has(el));
+  const end = !(restore && !restore.bottom) && (toBottom || follow || restore?.bottom || (arrived.length > 0 && gap < 120));
+  if (end) box.scrollTop = box.scrollHeight;
+  else if (restore) restoreAnchor(box, restore);
   else if (anchor?.key && MR.rows.get(anchor.key)?.parentNode === box) restoreAnchor(box, anchor);
   else box.scrollTop = box.scrollHeight - fromBottom;
-  S.atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
-  // Neu unten angekommen (eigene oder fremde), solange man unten ist: gleitet kurz herein. Ein ganzer Schwung (nach dem
-  // Verbinden) kommt ohne – das wäre nur Unruhe.
-  if (animate && hadRows && S.atBottom) {
-    const tail = out.slice(lastKept + 1).filter((el) => fresh.has(el));
-    if (tail.length <= 6) tail.forEach((el, i) => MeshMotion.enter(el, [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], MeshMotion.DUR.base, i * 40));
+  // Am Ende folgt der Verlauf ihm, auch wenn darunter noch etwas wächst (Bilder, Karten, Schrift); sonst nur ganz unten.
+  S.atBottom = end || endGap(box) < 2;
+  box._top = box.scrollTop;
+  // Neu unten angekommen, solange man unten ist: gleitet kurz herein. Ein ganzer Schwung (nach dem Verbinden) kommt
+  // ohne – das wäre nur Unruhe.
+  if (animate && hadRows && S.atBottom && arrived.length <= 6) {
+    arrived.forEach((el, i) => MeshMotion.enter(el, [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], MeshMotion.DUR.base, i * 40));
   }
 }
-
-// Bilder laden nach dem Scrollen: Wer unten war, bleibt unten. Nachgezogen wird höchstens einmal je Frame, nicht bei
-// jedem geladenen Foto (beim Öffnen kommen oft mehrere zugleich – jedes erzwang sonst ein eigenes Layout).
-let stickFrame = 0;
-document.addEventListener(
-  'load',
-  (e) => {
-    if (e.target.tagName !== 'IMG' || !S.atBottom || stickFrame || !e.target.closest('#messages')) return;
-    stickFrame = requestAnimationFrame(() => {
-      stickFrame = 0;
-      if (S.atBottom) scrollToBottom();
-    });
-  },
-  true,
-);
 
 /** Neue Seite vom Handy (die neuesten n) in die geladene Liste einsortieren. */
 function mergeLatest(list) {
