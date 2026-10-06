@@ -66,11 +66,11 @@ class DesktopLevel19Test {
 
     @Test
     fun videoTrimCameWithLevel19() {
-        assertEquals(19, DesktopProtocol.API_LEVEL)
+        assertTrue(DesktopProtocol.API_LEVEL >= 19)
         assertEquals(19, DesktopVideoTrim.API)
         assertTrue(DesktopProtocol.API_LEVEL >= DesktopStories.API)
         val hello = DesktopProtocol.hello("Handy", null, "1.0", null)
-        assertEquals(19, hello.int("api"))
+        assertTrue(hello.int("api")!! >= 19)
     }
 
     @Test
@@ -115,7 +115,7 @@ class DesktopLevel19Test {
     @Test
     fun computerKnowsLevel19() {
         val compat = File("../desktop/src/renderer/phonecompat.js").readText()
-        assertEquals(19, Regex("""const API_LEVEL = (\d+);""").find(compat)!!.groupValues[1].toInt())
+        assertTrue(Regex("""const API_LEVEL = (\d+);""").find(compat)!!.groupValues[1].toInt() >= 19)
         assertTrue(Regex("""\bvideoTrim: 19,""").containsMatchIn(compat))
         // Nur Felder, keine neue Anfrage – wie die Stufen 10 bis 12 ohne eigene Liste.
         assertFalse(compat.contains("LEVEL_19"))

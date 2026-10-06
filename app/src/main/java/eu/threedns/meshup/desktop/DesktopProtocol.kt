@@ -117,13 +117,19 @@ import kotlinx.serialization.json.JsonObject
  *     - Das Profil trägt `storyVideoMaxMs` = 90000: Status-Videos bis 90 s (vorher 30 s, auch für ältere Computer).
  *     Ältere Handys überlesen die Felder und schicken das ganze Video (Status: dessen Anfang) – daher die Stufe; der Computer
  *     bietet das Zuschneiden erst ab ihr an (phonecompat.js, Funktion `videoTrim`).
+ * 20. Aus dem Status in den Chat wie im Betrachter der App ([DesktopStories]): `{t: "storyChat", story}` → `{chat}` – der
+ *     Chat mit dem Verfasser eines fremden Status (ChatRepository.chatForStory): bei MeshUp-Kontakten der Einzelchat (bei
+ *     Bedarf angelegt), bei Status aus einem anderen Netz der Einzelchat dort (über die Bridge angelegt, falls nötig,
+ *     höchstens 15 s). Fehler STORY_NOT_FOUND, NOT_ALLOWED (eigener Status), START_FAILED (kein Chat möglich). Ältere
+ *     Handys: Der Computer nimmt bei MeshUp-Kontakten „startChat“ und bietet es bei Status aus einem anderen Netz nicht an
+ *     (phonecompat.js, Funktion `storyChat`).
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 19
+    const val API_LEVEL = 20
     const val VERSION = 1
     const val CALLS = 1
 

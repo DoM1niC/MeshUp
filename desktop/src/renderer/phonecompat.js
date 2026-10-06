@@ -70,6 +70,11 @@
  *      voice, files, typing} – was das Netz laut Bridge kann (netcaps.js; etwa Snapchat: nur Text, Antworten, Reaktionen);
  *      canEdit und canRevoke an Nachrichten in Netz-Chats nach dessen Fristen. Ältere Handys schicken netCaps nicht – dann
  *      gilt wie bisher alles
+ *  20  Aus dem Status in den Chat wie im Betrachter der App (Avatar und Name bzw. „Chat öffnen“ im Menü ⋮): „storyChat“
+ *      {story} → {chat} – der Chat mit dem Verfasser eines fremden Status; bei MeshUp-Kontakten der Einzelchat (bei Bedarf
+ *      angelegt), bei Status aus einem anderen Netz der Einzelchat dort (über die Bridge, höchstens 15 s). Fehler
+ *      STORY_NOT_FOUND, NOT_ALLOWED (eigener), START_FAILED. Ältere Handys: bei MeshUp-Kontakten über „startChat“ {key},
+ *      bei Status aus einem anderen Netz nicht angeboten (storymedia.js, chatWay)
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -79,7 +84,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 19;
+  const API_LEVEL = 20;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -99,6 +104,7 @@
   const LEVEL_16 = 'gallery calls profileSet';
   const LEVEL_17 = 'startTarget';
   const LEVEL_18 = 'storyPrivacy storyPrivacySet';
+  const LEVEL_20 = 'storyChat';
 
   /** Anfrage → nötige Stufe; was hier fehlt, gibt es seit Stufe 1. */
   const REQUEST_LEVEL = Object.freeze(
@@ -114,6 +120,7 @@
       ...LEVEL_16.split(' ').map((t) => [t, 16]),
       ...LEVEL_17.split(' ').map((t) => [t, 17]),
       ...LEVEL_18.split(' ').map((t) => [t, 18]),
+      ...LEVEL_20.split(' ').map((t) => [t, 20]),
     ]),
   );
 
@@ -151,6 +158,8 @@
     storyPrivacy: 18,
     // Videos zuschneiden: trimStartMs/trimEndMs an „storyPost“ und den Videos in „sendMedia“ (nur Felder, keine neue Anfrage).
     videoTrim: 19,
+    // Aus dem Status-Betrachter in den Chat mit dem Verfasser über „storyChat“ – auch bei Status aus einem anderen Netz.
+    storyChat: 20,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

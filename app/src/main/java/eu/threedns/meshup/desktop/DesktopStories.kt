@@ -8,8 +8,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 /**
- * Status am Computer erstellen wie in der App (Funktionsstufe 18): Videostatus und „Status-Datenschutz“. Ohne Android, damit
- * es sich testen lässt; beantwortet wird in [DesktopApi].
+ * Status am Computer erstellen wie in der App (Funktionsstufe 18): Videostatus und „Status-Datenschutz“; dazu (Stufe 20) aus
+ * dem Status in den Chat mit dem Verfasser. Ohne Android, damit es sich testen lässt; beantwortet wird in [DesktopApi].
  *
  * Videostatus: „storyPost“ `{upload, size, caption?, alsoNet?, mime?}` – ist [isVideo] (`mime` video/… oder die Datei ist
  * am Kopf ein Video), geht sie denselben Weg wie ein Video, das man in der App als Status wählt (StoryRepository.postVideo):
@@ -26,6 +26,14 @@ import kotlinx.serialization.json.JsonPrimitive
  *    gespeicherte (wie „Fertig“ ohne Änderung). Schlüssel, die die Auswahl der App nicht anbietet (gespeicherte, nicht
  *    blockierte Kontakte) und die nicht schon in der Liste stehen, fallen weg; eine leere Liste ist erlaubt (wie in der
  *    App: „Nur teilen mit …“ ohne Auswahl sieht niemand). Unbekannte Art oder eine Liste, die keine ist: BAD_REQUEST.
+ *
+ * Stufe 20 – aus dem Status in den Chat wie im Betrachter der App (Avatar und Name antippen bzw. „Chat öffnen“ im Menü):
+ *  - [CHAT] `{story}` → `{chat}`: der Chat mit dem Verfasser eines fremden Status (ChatRepository.chatForStory) – bei
+ *    MeshUp-Kontakten der Einzelchat (bei Bedarf angelegt), bei Status aus einem anderen Netz der Einzelchat dort (über die
+ *    Bridge angelegt, falls es ihn noch nicht gibt; höchstens [CHAT_TIMEOUT_MS]). Fehler STORY_NOT_FOUND, NOT_ALLOWED
+ *    (eigener Status), START_FAILED (kein Chat möglich, etwa Bridge nicht erreichbar). Ältere Handys kennen die Anfrage
+ *    nicht – der Computer nimmt dann bei MeshUp-Kontakten „startChat“ und bietet es bei Status aus einem anderen Netz
+ *    nicht an (phonecompat.js, Funktion `storyChat`).
  */
 internal object DesktopStories {
     /** Ab dieser Stufe des Handys gibt es die Anfragen und Videostatus vom Computer (DesktopProtocol.API_LEVEL, phonecompat.js). */
@@ -33,6 +41,18 @@ internal object DesktopStories {
 
     const val PRIVACY = "storyPrivacy"
     const val PRIVACY_SET = "storyPrivacySet"
+
+    /** Ab dieser Stufe des Handys gibt es [CHAT] (DesktopProtocol.API_LEVEL, phonecompat.js). */
+    const val CHAT_API = 20
+
+    /** Chat mit dem Verfasser eines Status (Stufe [CHAT_API]). */
+    const val CHAT = "storyChat"
+
+    /**
+     * So lange darf das Anlegen des Einzelchats im Netz für [CHAT] höchstens dauern – wie „startTarget“ (Stufe 17,
+     * Networks.PICKER_START_TIMEOUT_MS), damit die Antwort kommt, bevor der Computer aufgibt (er wartet 20 s).
+     */
+    const val CHAT_TIMEOUT_MS = 15_000L
 
     /** Die neuen Anfragen der Stufe [API] – „storyPost“ selbst gibt es seit Stufe 2. */
     val REQUESTS = listOf(PRIVACY, PRIVACY_SET)

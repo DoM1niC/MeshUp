@@ -101,15 +101,26 @@ test('Stufe 18: Status am Computer erstellen wie in der App', () => {
 });
 
 test('Stufe 19: Videos zuschneiden – nur Felder, keine neue Anfrage', () => {
-  assert.equal(C.API_LEVEL, 19);
+  assert.ok(C.API_LEVEL >= 19);
   assert.ok(!C.supports(18, 'videoTrim'), 'ältere Handys überlesen trimStartMs/trimEndMs');
   assert.ok(C.supports(19, 'videoTrim'));
   assert.ok(C.supports(null, 'videoTrim'), 'unbekannte Stufe erst einmal erlaubt');
   // Dieselben Anfragen wie bisher.
   for (const t of ['storyPost', 'sendMedia', 'upload']) assert.equal(C.requiredLevel(t), 2, t);
-  const highest = Math.max(...Object.values(C.REQUEST_LEVEL));
-  assert.equal(highest, 18, 'keine Anfrage der Stufe 19');
+  assert.ok(!Object.values(C.REQUEST_LEVEL).includes(19), 'keine Anfrage der Stufe 19');
   assert.ok(C.supports(18, 'storyVideo'), 'Videostatus selbst gibt es seit Stufe 18');
+});
+
+test('Stufe 20: aus dem Status in den Chat mit dem Verfasser', () => {
+  assert.equal(C.API_LEVEL, 20);
+  assert.equal(C.requiredLevel('storyChat'), 20);
+  assert.ok(!C.supports(19, 'storyChat'), 'ältere Handys kennen „storyChat“ nicht');
+  assert.ok(C.supports(20, 'storyChat'));
+  assert.ok(C.supports(null, 'storyChat'), 'unbekannte Stufe erst einmal erlaubt');
+  // Ausweg älterer Handys bei MeshUp-Kontakten: „startChat“ gibt es seit Stufe 2.
+  assert.equal(C.requiredLevel('startChat'), 2);
+  const highest = Math.max(...Object.values(C.REQUEST_LEVEL));
+  assert.equal(highest, 20, 'storyChat ist die neueste Anfrage');
 });
 
 test('Veraltet ist, was eine Funktion dieses Computers nicht kann', () => {

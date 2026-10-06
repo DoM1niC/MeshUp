@@ -1,10 +1,10 @@
 'use strict';
 
 // Handy-Simulator (tools/phone-sim.js), Stufe 18: Status-Datenschutz und Status vom Computer wie DesktopApi.kt;
-// Stufe 19: Videos zuschneiden (trimStartMs/trimEndMs an storyPost und sendMedia).
+// Stufe 19: Videos zuschneiden (trimStartMs/trimEndMs an storyPost und sendMedia); Stufe 20: aus dem Status in den Chat.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { demoHandler } = require('../tools/phone-sim');
+const { demoHandler, demoStoryAuthors } = require('../tools/phone-sim');
 
 const ALL = ['a1', 'b2', 'c3', 'd4'].map((k) => k.repeat(32));
 
@@ -191,4 +191,48 @@ test('Stufe 19: sendMedia mit Zuschnitt an Videos, alles vor dem Senden geprüft
   // Mit korrektem Zuschnitt geht es danach.
   await ask(h, { t: 'sendMedia', chat: 'aa11', items: [{ upload: 'up-m4', size: x, as: 'video', trimEndMs: 40400 }] });
   assert.deepEqual(h.mediaSends.at(-1).items[0].trim, { startMs: 0, endMs: 40000 });
+});
+
+test('Stufe 20: aus dem Status in den Chat wie DesktopApi.storyChat, ältere Handys über startChat', async () => {
+  const events = [];
+  const h = demoHandler(null, null, null, (m) => events.push(m));
+  h.storyAuthors.push(...demoStoryAuthors());
+  const authors = (await ask(h, { t: 'stories' })).authors;
+  assert.deepEqual(authors.map((a) => a.name), ['Lucas Brandt', 'Oma Gerda']);
+
+  // MeshUp-Kontakt: sein bestehender Einzelchat, kein neuer.
+  assert.deepEqual(await ask(h, { t: 'storyChat', story: 'demo-lucas-1' }), { chat: 'aa11' });
+  assert.equal(events.length, 0);
+  // Kontakt in WhatsApp: Der Einzelchat dort entsteht (Ereignis „chats“), beim zweiten Mal derselbe.
+  const { chat } = await ask(h, { t: 'storyChat', story: 'demo-gerda-0' });
+  const net = (await ask(h, { t: 'chats' })).chats.find((c) => c.id === chat);
+  assert.equal(net.network, 'whatsapp');
+  assert.equal(net.netLabel, 'WhatsApp');
+  assert.equal(net.title, 'Oma Gerda');
+  assert.equal(net.peerKey, null, 'Netz-Chats ohne MeshUp-Schlüssel');
+  assert.equal(events.at(-1).e, 'chats');
+  assert.deepEqual(await ask(h, { t: 'storyChat', story: 'demo-gerda-0' }), { chat });
+  assert.deepEqual(h.storyChats.map((x) => x.t), ['storyChat', 'storyChat', 'storyChat']);
+
+  // Fehler wie das Handy: unbekannter bzw. eigener Status, Bridge antwortet nicht (nur beim Anlegen).
+  await assert.rejects(ask(h, { t: 'storyChat', story: 'gibt-es-nicht' }), { code: 'STORY_NOT_FOUND' });
+  const { story: own } = await ask(h, { t: 'storyPost', text: 'Meiner' });
+  await assert.rejects(ask(h, { t: 'storyChat', story: own }), { code: 'NOT_ALLOWED' });
+  const tom = { key: 'x:0a1b2c3d:whatsapp:4917000000000', mine: false, name: 'Tom (WhatsApp)', network: 'whatsapp', netLabel: 'WhatsApp', unseen: true, muted: false, bridgeDown: true, stories: [{ ...authors[1].stories[0], id: 'demo-tom-0' }] };
+  h.storyAuthors.push(tom);
+  assert.ok(!(await ask(h, { t: 'stories' })).authors.some((a) => 'bridgeDown' in a), 'nur Felder wie vom Handy');
+  await assert.rejects(ask(h, { t: 'storyChat', story: 'demo-tom-0' }), { code: 'START_FAILED' });
+
+  // Ältere Handys: „startChat“ mit dem Schlüssel – nur MeshUp-Kontakte, neue Einzelchats tragen den Schlüssel als ID.
+  assert.deepEqual(await ask(h, { t: 'startChat', key: 'a1'.repeat(32) }), { chat: 'aa11' });
+  assert.deepEqual(await ask(h, { t: 'startChat', key: 'd4'.repeat(32) }), { chat: 'd4'.repeat(32) });
+  await assert.rejects(ask(h, { t: 'startChat', key: h.storyAuthors[1].key }), { code: 'CONTACT_MISSING' });
+
+  // Stummschalten aus dem Betrachter: auch Kontakte in anderen Netzen.
+  await ask(h, { t: 'storyMute', key: h.storyAuthors[1].key, muted: true });
+  assert.equal((await ask(h, { t: 'stories' })).authors.find((a) => a.name === 'Oma Gerda').muted, true);
+  await assert.rejects(ask(h, { t: 'storyMute', key: 'kaputt' }), { code: 'CONTACT_MISSING' });
+  // Gesehen auch bei fremden Status.
+  await ask(h, { t: 'storySeen', story: 'demo-lucas-0' });
+  assert.equal(h.storyAuthors[0].stories[0].viewed, true);
 });

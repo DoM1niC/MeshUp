@@ -15,8 +15,9 @@
  * eigenes Profil bearbeiten (profileSet, Profilbild per upload) – ohne --api wie bisher Stufe 7. Mit --api 18 dazu Status
  * vom Computer: Text, Foto und Video posten (storyPost, das Video laut mime bzw. Kopf der Datei, im Profil storyVideoMaxMs)
  * und „Status-Datenschutz“ (storyPrivacy, storyPrivacySet). Mit --api 19 Videos zuschneiden: trimStartMs/trimEndMs an
- * storyPost und an den Videos in sendMedia, geprüft wie das Handy (Länge aus dem MP4). Beantwortet werden die Anfragen auf
- * jeder Stufe.
+ * storyPost und an den Videos in sendMedia, geprüft wie das Handy (Länge aus dem MP4). Mit --api 20 aus dem Status in den
+ * Chat (storyChat); mit --stories gibt es dafür fremde Status: Lucas (MeshUp-Kontakt, Chat „Lucas Brandt“) und Oma Gerda
+ * (über WhatsApp, ihr Einzelchat entsteht erst „über die Bridge“). Beantwortet werden die Anfragen auf jeder Stufe.
  *
  * Mit --videos hat der Chat „Mama“ Videos (mit ffmpeg erzeugt, H.264 + AAC, in desktop/build-test/
  * phone-sim): ein kurzes, ein hohes, ein GIF-artiges ohne Ton, ein langes, das langsam kommt, und
@@ -624,6 +625,10 @@ class DemoSos {
  * Stufe 19: Zuschnitt (trimStartMs/trimEndMs) an „storyPost“ und an den Videos in „sendMedia“ wie das Handy geprüft
  * ([trimOf]); „sendMedia“ nimmt die Dateien aus „upload“ an, antwortet mit {job} und meldet gleich darauf das Ereignis
  * „progress“ mit done – gesendet wird nichts, was ankam, steht zum Prüfen in handler.mediaSends (je Teil trim).
+ * Stufe 20: fremde Status stehen in handler.storyAuthors (leer; Verfasser wie in „stories“, dazu bridgeDown: Die Bridge
+ * antwortet nicht) – „storyChat“ liefert den Chat mit dem Verfasser wie DesktopApi.storyChat, „startChat“ (ältere Handys)
+ * den Einzelchat eines MeshUp-Kontakts, beide legen ihn bei Bedarf an (Ereignis „chats“); „storyMute“ schaltet stumm.
+ * Was gefragt wurde, steht in handler.storyChats.
  */
 function demoHandler(calls = null, sos = null, files = null, emit = null) {
   const now = Date.now();
@@ -764,10 +769,31 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
   const storyPosts = [];
   // Stufe 19: was „sendMedia“ bekam (je Teil mit dem geprüften Zuschnitt).
   const mediaSends = [];
+  // Stufe 20: fremde Status (Verfasser wie in „stories“, dazu bridgeDown) und was „storyChat“/„startChat“ lieferten.
+  const storyAuthors = [];
+  const storyChats = [];
   const storiesJson = () => ({
-    authors: myStories.length ? [{ key: me, mine: true, name: profile.name, avatarId: profile.avatarId, network: null, netLabel: null, unseen: false, muted: false, stories: myStories }] : [],
+    authors: [
+      ...(myStories.length ? [{ key: me, mine: true, name: profile.name, avatarId: profile.avatarId, network: null, netLabel: null, unseen: false, muted: false, stories: myStories }] : []),
+      ...storyAuthors.map(({ bridgeDown, ...a }) => a),
+    ],
     netStatus: null,
   });
+  /**
+   * Einzelchat mit [key] wie ChatRepository.chatForStory bzw. startChat: MeshUp-Kontakte über peerKey (neu mit dem Schlüssel
+   * als ID wie in der App), Kontakte in einem anderen Netz über ihren Netz-Chat (neu wie über die Bridge angelegt).
+   */
+  const netChats = new Map();
+  const directChat = (key, name, network = null, netLabel = null) => {
+    const found = network ? netChats.get(key) : chats.find((c) => !c.group && !c.broadcast && c.peerKey === key)?.id;
+    if (found && chats.some((c) => c.id === found)) return found;
+    const id = network ? `net${chats.length}${Date.now()}` : key;
+    const base = { id, title: name || `~${key.slice(0, 8)}`, group: false, avatarId: null, lastText: null, lastKind: null, lastOutgoing: null, lastStatus: null, lastTime: 0, unread: 0, muted: false, pinned: false, favorite: false, online: false, status: '', typing: false };
+    chats.unshift(network ? { ...base, peerKey: null, network, netLabel, netKind: 'dm' } : { ...base, peerKey: key });
+    if (network) netChats.set(key, id);
+    emit?.({ t: 'event', e: 'chats', chats });
+    return id;
+  };
   const storiesChanged = () => emit?.({ ...storiesJson(), t: 'event', e: 'stories' });
   /** Eigener Status wie storyJson in DesktopApi.kt. */
   const ownStory = (kind, o) => {
@@ -1010,12 +1036,47 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
         setTimeout(() => emit?.({ t: 'event', e: 'progress', chat: req.chat, job, done: true, error: null }), 0);
         return { job };
       }
+      case 'storyChat': {
+        // Wie DesktopApi.storyChat (Stufe 20) mit ChatRepository.chatForStory: eigener Status NOT_ALLOWED; MeshUp-Kontakt:
+        // sein Einzelchat; Kontakt in einem anderen Netz: der Einzelchat dort – antwortet die Bridge nicht, START_FAILED.
+        if (myStories.some((x) => x.id === req.story)) throw coded('Bei dieser Nachricht nicht möglich', 'NOT_ALLOWED');
+        const author = storyAuthors.find((a) => a.stories.some((x) => x.id === req.story));
+        if (!author) throw coded('Status nicht gefunden', 'STORY_NOT_FOUND');
+        if (author.network && author.bridgeDown) throw coded('Chat ließ sich nicht anlegen', 'START_FAILED');
+        const chat = directChat(author.key, author.name, author.network || null, author.netLabel || null);
+        storyChats.push({ t: 'storyChat', story: req.story, chat });
+        return { chat };
+      }
+      case 'startChat': {
+        // Wie DesktopApi „startChat“ (ältere Handys auch aus dem Status): nur MeshUp-Schlüssel, der Einzelchat bei Bedarf neu.
+        const key = String(req.key ?? '');
+        if (!/^[0-9a-f]{64}$/.test(key)) throw coded('Kontakt fehlt', 'CONTACT_MISSING');
+        const chat = directChat(key, contactList.find((c) => c.key === key)?.name || storyAuthors.find((a) => a.key === key)?.name);
+        storyChats.push({ t: 'startChat', key, chat });
+        return { chat };
+      }
+      case 'storyMute': {
+        // Wie DesktopApi: MeshUp-Schlüssel oder Kontakt in einem anderen Netz (x:-ID), sonst CONTACT_MISSING.
+        const key = String(req.key ?? '');
+        if (!/^[0-9a-f]{64}$/.test(key) && !/^x:[0-9a-f]{8}:[a-z0-9]{1,32}:[A-Za-z0-9._=-]{1,96}$/.test(key)) throw coded('Kontakt fehlt', 'CONTACT_MISSING');
+        const author = storyAuthors.find((a) => a.key === key);
+        if (author) {
+          author.muted = req.muted !== false;
+          storiesChanged();
+        }
+        return {};
+      }
       case 'storyMedia':
       case 'storyDelete':
       case 'storyViews':
       case 'storySeen': {
-        // Nur die eben vom Computer geposteten – alle anderen wie bisher nur auf dem Handy.
+        // Nur die eben vom Computer geposteten – alle anderen wie bisher nur auf dem Handy; fremde (Stufe 20) gesehen.
         const i = myStories.findIndex((x) => x.id === req.story);
+        const other = storyAuthors.flatMap((a) => a.stories).find((x) => x.id === req.story);
+        if (i < 0 && other && req.t === 'storySeen') {
+          other.viewed = true;
+          return {};
+        }
         if (i < 0) throw new Error('Nur auf dem Handy verfügbar');
         if (req.t === 'storyMedia') {
           const img = storyImages.get(req.story);
@@ -1182,7 +1243,23 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
   });
   handler.storyPosts = storyPosts;
   handler.mediaSends = mediaSends;
+  handler.storyAuthors = storyAuthors;
+  handler.storyChats = storyChats;
   return handler;
+}
+
+/**
+ * Fremde Status (--stories, Stufe 20): Lucas (MeshUp-Kontakt mit Chat „Lucas Brandt“) mit zwei Textstatus und Oma Gerda
+ * über WhatsApp (Kontakt in einem anderen Netz, ihr Einzelchat entsteht erst über die Bridge).
+ */
+function demoStoryAuthors() {
+  const now = Date.now();
+  const min = 60000;
+  const story = (id, o) => ({ id, kind: 2, text: '', background: '#0078D4', font: 0, textScale: 1, w: 0, h: 0, ms: 0, created: now - 60 * min, expires: now + 20 * 60 * min, viewed: false, views: null, likes: null, liked: false, hasMedia: false, video: false, network: null, netLabel: null, canLike: true, alsoNet: false, netAccount: null, link: null, ...o });
+  return [
+    { key: 'a1'.repeat(32), mine: false, name: 'Lucas Brandt', avatarId: null, network: null, netLabel: null, unseen: true, muted: false, stories: [story('demo-lucas-0', { text: 'Morgens am See 🌅', background: '#1F7A72', created: now - 90 * min }), story('demo-lucas-1', { text: 'Neues Fahrrad! 🚲', background: '#7B47B8', created: now - 30 * min })] },
+    { key: 'x:0a1b2c3d:whatsapp:4915112345678', mine: false, name: 'Oma Gerda', avatarId: null, network: 'whatsapp', netLabel: 'WhatsApp', unseen: true, muted: false, stories: [story('demo-gerda-0', { text: 'Grüße aus dem Garten 🌻', background: '#E65100', created: now - 15 * min, network: 'whatsapp', netLabel: 'WhatsApp', canLike: false })] },
+  ];
 }
 
 /** Videos für den Chat „Mama“ (--videos): kurz, hoch, GIF-artig, langsam, erst aufs Handy zu laden. */
@@ -1198,7 +1275,7 @@ function demoFiles(dir, onChange) {
   return files;
 }
 
-module.exports = { connectPhone, phoneAtRelay, parsePairing, demoHandler, DemoCalls, DemoSos, DemoFiles, demoFiles, makeDemoVideos, chunkSizeFor };
+module.exports = { connectPhone, phoneAtRelay, parsePairing, demoHandler, demoStoryAuthors, DemoCalls, DemoSos, DemoFiles, demoFiles, makeDemoVideos, chunkSizeFor };
 
 /** Was die erste Desktop-Version der App konnte (Stufe 1); alles andere: „Unbekannte Anfrage“. */
 const STAGE_1 = new Set(['profile', 'chats', 'avatar', 'open', 'close', 'more', 'send', 'react', 'read', 'media']);
@@ -1226,7 +1303,8 @@ if (require.main === module) {
   // Weitere Schalter: --old (erste Desktop-Version der App: ohne Stufe, nur Chats), --silent-after <s>
   // (verstummt nach s Sekunden wie ein eingeschlafenes Handy), --keys <datei>, --pair (mit Geheimnis
   // koppeln, auch mit gespeichertem Schlüssel), --name <Name>, --api <n> (Stufe im Hello, ohne: 7; ab 16 kommt die
-  // Anrufliste auch als Ereignis, wenn der Computer sie kennt; 19: Videos zuschneiden).
+  // Anrufliste auch als Ereignis, wenn der Computer sie kennt; 19: Videos zuschneiden; 20: aus dem Status in den Chat),
+  // --stories (fremde Status von Lucas und – über WhatsApp – Oma Gerda).
   (async () => {
     const pairing = parsePairing(process.argv[2] || '');
     const { identity, known } = simIdentity();
@@ -1247,6 +1325,7 @@ if (require.main === module) {
         })
       : null;
     const handler = demoHandler(calls, sos, files, (m) => (m.e !== 'calls' || callLogEvents()) && phone?.send(m));
+    if (process.argv.includes('--stories')) handler.storyAuthors.push(...demoStoryAuthors());
     phone = await connectPhone({
       address: pairing.addresses.find((a) => a.startsWith('127.')) || pairing.addresses[0],
       desktopKey: pairing.key,

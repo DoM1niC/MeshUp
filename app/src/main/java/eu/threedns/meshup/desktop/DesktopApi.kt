@@ -403,6 +403,8 @@ internal class DesktopApi(
             settings.setStoryMuted(key, request.bool("muted") != false)
             obj()
         }
+        // Stufe 20: aus dem Status-Betrachter in den Chat mit dem Verfasser (DesktopStories).
+        DesktopStories.CHAT -> storyChat(request)
         "callStart", "callAccept", "callDecline", "callHangUp", "callJoin", "callTake", "callTransfer", "callMute", "callCamera", "callSignal" ->
             calls.handle(session, request)
         "sosAlerts" -> obj("alerts" to sosJson(session, sos.incoming().first()))
@@ -2125,6 +2127,26 @@ internal class DesktopApi(
 
     private suspend fun storyOf(request: JsonObject): StoryEntity =
         stories.get(request.str("story") ?: fail(R.string.desktop_error_story_not_found)) ?: fail(R.string.desktop_error_story_not_found)
+
+    /**
+     * Stufe 20 ([DesktopStories.CHAT]): Chat mit dem Verfasser eines fremden Status – derselbe Weg wie Kopfzeile bzw.
+     * „Chat öffnen“ im Betrachter der App (ChatRepository.chatForStory): MeshUp-Kontakte bekommen ihren Einzelchat (bei
+     * Bedarf angelegt), Kontakte in einem anderen Netz den Einzelchat dort (über die Bridge, höchstens
+     * [DesktopStories.CHAT_TIMEOUT_MS]). Eigene Status: NOT_ALLOWED; kein Chat möglich: START_FAILED.
+     */
+    private suspend fun storyChat(request: JsonObject): JsonObject {
+        val story = storyOf(request)
+        if (story.authorKey == stories.myKey) fail(R.string.desktop_error_not_allowed)
+        val chat = try {
+            withTimeoutOrNull(DesktopStories.CHAT_TIMEOUT_MS) { repo.chatForStory(story.authorKey, story.id) }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Chat zum Status nicht gefunden bzw. angelegt", e)
+            null
+        }
+        return obj("chat" to (chat ?: fail(R.string.desktop_error_start_failed)))
+    }
 
     private suspend fun storyViews(storyId: String): JsonObject {
         val views = stories.observeOwnViews().first().filter { it.storyId == storyId }.sortedByDescending { it.viewedAt }

@@ -556,6 +556,7 @@ node tools/phone-sim.js '<Link>' --old      # … mit der ersten Desktop-Version
 node tools/phone-sim.js '<Link>' --api 16   # … mit Stufe 16: Medien, Links und Doks je Chat, Anrufliste, Profil bearbeiten
 node tools/phone-sim.js '<Link>' --api 18   # … mit Stufe 18: Video- und Fotostatus posten, Status-Datenschutz
 node tools/phone-sim.js '<Link>' --api 19   # … mit Stufe 19: Videos zuschneiden (Status und sendMedia)
+node tools/phone-sim.js '<Link>' --api 20 --stories  # … mit Stufe 20 und fremden Status: aus dem Status in den Chat
 node tools/phone-sim.js '<Link>' --silent-after 5 --keys sim.key  # … das nach 5 s verstummt
 node tools/call-e2e.js --shots /tmp/shots  # Anrufe Ende zu Ende: unsichtbares MeshUp + simuliertes Handy
 node tools/voice-e2e.js --shots /tmp/shots # Sprachnachrichten Ende zu Ende (Sprache als Mikrofon-Attrappe)
@@ -781,6 +782,13 @@ Gleich wie in der Android-App (`desktop/DesktopLink.kt`, `DesktopBridge.kt`):
     - Im Profil `storyVideoMaxMs` = 90000: Status-Videos bis 90 s
     - Ältere Handys überlesen die Felder und schicken das ganze Video (Status: dessen Anfang) – darum die Funktion
       `videoTrim` in `phonecompat.js`; Zuschneiden erst ab dieser Stufe anbieten
+  - Stufe 20 – aus dem Status in den Chat wie im Betrachter der App (Handy: `desktop/DesktopStories.kt`): `storyChat
+    {story}` → `{chat}`, der Chat mit dem Verfasser eines fremden Status (`ChatRepository.chatForStory`) – bei
+    MeshUp-Kontakten der Einzelchat (bei Bedarf angelegt), bei Status aus einem anderen Netz der Einzelchat dort (über
+    die Bridge angelegt, falls es ihn noch nicht gibt, höchstens 15 s). Fehler: `STORY_NOT_FOUND`, `NOT_ALLOWED`
+    (eigener Status), `START_FAILED` (kein Chat möglich, etwa Bridge nicht erreichbar). Ältere Handys: bei
+    MeshUp-Kontakten `startChat {key}`, bei Status aus einem anderen Netz nicht angeboten (Funktion `storyChat` in
+    `phonecompat.js`, Weg in `storymedia.js` `chatWay`)
   - Ereignisse vom Handy: `{t: "event", e: "chats" | "messages" | "profile" | "stories" |
     "progress" | "calls" | "storyUpload", …}` (`calls`: Anrufliste wie die Antwort auf `calls`, die neuesten 100, beim
     Verbinden und bei jeder Änderung – nur an Computer ab Stufe 16; `storyUpload`: Fortschritt eines eigenen Status beim
@@ -867,7 +875,8 @@ eine ältere Gegenstelle nicht schickt, wird erschlossen.
   ans Handy und `{t: "pushOk", push: null}`, wenn der Computer eine Adresse nicht wecken kann (10 bis 15 siehe
   `phonecompat.js`), 16 Medien eines Chats, Anrufliste und eigenes Profil (`gallery`, `calls` samt Ereignis,
   `profileSet`), 17 Neuer Chat mit Kontakten im Netz (`startTarget`), 18 Status am Computer erstellen wie in der App
-  (Videostatus über `storyPost` mit `mime`, `storyPrivacy`, `storyPrivacySet`). Ohne `api` gilt `calls` als Stufe 3, sonst fragt der Computer
+  (Videostatus über `storyPost` mit `mime`, `storyPrivacy`, `storyPrivacySet`), 19 Videos zuschneiden (`trimStartMs`,
+  `trimEndMs`), 20 aus dem Status in den Chat (`storyChat`). Ohne `api` gilt `calls` als Stufe 3, sonst fragt der Computer
   einmal mit einer Suche ohne Text nach (Stufe 2) – „Unbekannte Anfrage“ heißt Stufe 1. Ist die App
   auf dem Handy für eine Funktion zu alt, sagt das der Hinweis oben in der Chatliste (mit Version
   und Link zur Nightly), die Knöpfe sind gesperrt, und statt „Unbekannte Anfrage“ heißt es „Dafür
