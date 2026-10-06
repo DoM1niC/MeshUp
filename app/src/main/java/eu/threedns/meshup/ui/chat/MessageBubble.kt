@@ -839,7 +839,7 @@ private fun Bubble(
                                 bubbleText(m.text ?: "", colors.tickRead, colors.onBubble).highlighted(highlight, mark),
                                 colors.onBubble,
                                 meta = { MessageMeta(row) },
-                                modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 2.dp),
+                                modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 2.dp),
                             )
                         }
                     }
@@ -864,7 +864,7 @@ private fun Bubble(
                                 bubbleText(m.text, colors.tickRead, colors.onBubble).highlighted(highlight, mark),
                                 colors.onBubble,
                                 meta = { MessageMeta(row) },
-                                modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 2.dp),
+                                modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 2.dp),
                             )
                         }
                     }
@@ -889,11 +889,13 @@ private fun Bubble(
                     m.kind == MessageKind.LOCATION_REQUEST -> LocationRequestContent(row, extras.locating, actions.onShareLocation, actions.onDeclineLocation)
                     else -> {
                         if (m.linkUrl != null) LinkCard(row, actions.onLink)
+                        // Volle Breite der Blase: Ist sie wegen eines Zitats oder einer Linkvorschau breiter als der Text,
+                        // steht die Uhrzeit trotzdem rechts unten (metaLayout mit minWidth) – nicht direkt am Textende.
                         TextWithMeta(
                             bubbleText(m.text ?: "", colors.tickRead, colors.onBubble).highlighted(highlight, mark),
                             colors.onBubble,
                             meta = { MessageMeta(row) },
-                            modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 3.dp, bottom = 2.dp),
+                            modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 3.dp, bottom = 2.dp),
                         )
                     }
                 }
