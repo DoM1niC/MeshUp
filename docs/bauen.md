@@ -25,13 +25,15 @@ Voraussetzungen: JDK 21, Android SDK mit Plattform 37.
 
 | Variante | Befehl | Paket-ID | Name | Wofür |
 |---|---|---|---|---|
-| debug | `./gradlew :app:assembleDebug` | `eu.threedns.meshup` | MeshUp | Entwickeln und Testen; Debug-Key, kein Update in der App (außer mit `MESHUP_UPDATE_URL`, siehe [Versionsnummer](#versionsnummer)), Demodaten für Bildschirmfotos |
+| debug | `./gradlew :app:assembleDebug` | `eu.threedns.meshup.debug` | MeshUp Debug | Entwickeln und Testen, läuft neben der Nightly; Debug-Key, kein Update in der App (außer mit `MESHUP_UPDATE_URL`, siehe [Versionsnummer](#versionsnummer)), Demodaten für Bildschirmfotos |
 | peer | `./gradlew :app:assemblePeer` | `eu.threedns.meshup.peer` | MeshUp B | zweite Instanz mit eigener Identität auf demselben Gerät |
 | peer2 | `./gradlew :app:assemblePeer2` | `eu.threedns.meshup.peer2` | MeshUp C | dritte Instanz, etwa als Gegenüber zu einem Konto auf debug und peer (Mehrgeräte) |
 | release | `./gradlew :app:assembleRelease` | `eu.threedns.meshup` | MeshUp | mit R8 verkleinert, mit dem Release-Keystore signiert (ohne ihn mit dem Debug-Key und ohne Update in der App); so baut die Nightly |
 
-peer und peer2 bauen auf debug auf. Debug- und Release-Build haben dieselbe Paket-ID, aber
-verschiedene Signaturen – vor dem Wechsel deinstallieren.
+peer und peer2 bauen auf debug auf. Debug hat eine eigene Paket-ID (`.debug`) und überschreibt die
+Nightly nicht; beide lassen sich nebeneinander installieren, jede mit eigener Identität und eigenen Daten.
+Klassen und Intent-Aktionen heißen in allen Varianten `eu.threedns.meshup.…`, bei `am start -n` also
+`<Paket-ID>/eu.threedns.meshup.MainActivity` angeben (nicht `/.MainActivity`).
 
 ## Versionsnummer
 
@@ -114,7 +116,7 @@ anlegen. `adb logcat -s Discovery` zeigt, wie lange die Prüfsummen gedauert hab
 Teilen an MeshUp lässt sich ohne andere App ausprobieren, etwa mit
 `adb shell am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT "Hallo"`
 oder mit einem Bild aus dem Medienspeicher (`--eu android.intent.extra.STREAM content://media/…`
-und `-t image/jpeg`). Die App-Shortcuts zeigt `adb shell cmd shortcut get-shortcuts --user 0 eu.threedns.meshup`.
+und `-t image/jpeg`). Die App-Shortcuts zeigt `adb shell cmd shortcut get-shortcuts --user 0 eu.threedns.meshup.debug`.
 
 ## Demodaten und Bildschirmfotos
 
@@ -126,7 +128,7 @@ wird nichts; ein neuer Lauf ersetzt die Demodaten des letzten, andere Chats blei
 (`app/src/debug/java/eu/threedns/meshup/demo/`):
 
 ```bash
-D="-a eu.threedns.meshup.DEBUG_DEMO -p eu.threedns.meshup -f 0x20"
+D="-a eu.threedns.meshup.DEBUG_DEMO -p eu.threedns.meshup.debug -f 0x20"
 adb shell am broadcast $D --es lang de --es theme dark   # bzw. lang en, theme light/system
 adb shell am broadcast $D --es cmd format --es lang de   # dazu eine Nachricht mit allen Formaten bei Lena
 adb shell am broadcast $D --es cmd voice --es lang de    # dazu Sprachnachrichten in allen Zuständen (abspielbar)

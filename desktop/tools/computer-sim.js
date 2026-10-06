@@ -9,7 +9,7 @@
  *        [--quality low|medium|high|original] [--port 47560] [--address 10.0.2.2:47560] [--go <Datei>]
  *
  * Der Kopplungs-Link steht danach in <dir>/pairing.txt (und auf stdout); auf dem Handy öffnen, z. B.
- *   adb shell am start -a android.intent.action.VIEW -d '<Link>' eu.threedns.meshup
+ *   adb shell am start -a android.intent.action.VIEW -d '<Link>' eu.threedns.meshup.debug
  * und dort „Verknüpfen“ antippen. Verbunden steht „connected“ in <dir>/state.txt. Gesendet wird, sobald die Datei
  * --go existiert (ohne --go gleich): hochladen in Stücken wie files.js, dann „sendMedia“ an den Chat --chat.
  * Fortschritt und Ergebnis (Ereignis „progress“) kommen mit Zeitstempel auf stdout; danach endet das Programm

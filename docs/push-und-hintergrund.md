@@ -61,11 +61,12 @@ Mesh-Node (`mesh-node1.3xd.eu`, siehe [relay/README.md](../relay/README.md#fcm-w
 meldet dafür die Adresse `https://mesh-node1.3xd.eu/fcm/<FCM-Token>`. Einrichten:
 
 1. In der [Firebase-Konsole](https://console.firebase.google.com) ein Projekt anlegen (Analytics
-   nicht nötig) und zwei Android-Apps hinzufügen: **`eu.threedns.meshup`** (Debug, Release,
-   Nightly) und **`eu.threedns.meshup.peer`** (Test-Instanz „MeshUp B“). Unter Projekteinstellungen >
+   nicht nötig) und Android-Apps hinzufügen: **`eu.threedns.meshup`** (Release, Nightly),
+   **`eu.threedns.meshup.debug`** (Debug) und **`eu.threedns.meshup.peer`** (Test-Instanz „MeshUp B“).
+   Fehlt eine davon, hat diese Variante kein FCM. Unter Projekteinstellungen >
    Cloud Messaging muss die „Firebase Cloud Messaging API (V1)“ aktiv sein (bei neuen Projekten
    Standard).
-2. `google-services.json` herunterladen (nachdem beide Apps angelegt sind, enthält sie beide) und
+2. `google-services.json` herunterladen (nachdem alle Apps angelegt sind, enthält sie alle) und
    als **`app/google-services.json`** ablegen und committen – sie ist kein Geheimnis: Firebase
    beschreibt die Werte als öffentliche Kennungen, sie stehen ohnehin in jeder APK, und die
    Nightly-CI baut so ohne weiteres Secret. Optional den API-Schlüssel in der Google-Cloud-Konsole

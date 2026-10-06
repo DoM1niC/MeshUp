@@ -34,7 +34,9 @@ want() { [[ " $SCENES " == *" $1 "* ]]; }
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SDK=${ANDROID_SDK_ROOT:-/mnt/1TB_SSD/android/sdk}
 ADB="$SDK/platform-tools/adb -s $SERIAL"
-PKG=eu.threedns.meshup
+PKG=eu.threedns.meshup.debug
+# Namensraum der Klassen und Intent-Aktionen (unabhängig von der Paket-ID der Variante).
+NS=eu.threedns.meshup
 PEER=eu.threedns.meshup.peer
 # Datenordner des Computers für „devices“ – je Lauf frisch (neuer Schlüssel, der frische Emulator kennt ihn nicht).
 DESK="$ROOT/desktop/build-test/screens-link"
@@ -74,8 +76,8 @@ tap() {
   sleep 1.5
 }
 shot() { adb exec-out screencap -p > "$OUT/android-$1.png"; log "android-$1.png"; }
-restart() { adb shell am force-stop $PKG; adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 5; }
-open_chat() { adb shell am start -n $PKG/.MainActivity -a $PKG.OPEN_CHAT --es conversation "$1" >/dev/null 2>&1; sleep "${2:-3}"; }
+restart() { adb shell am force-stop $PKG; adb shell am start -n $PKG/$NS.MainActivity >/dev/null; sleep 5; }
+open_chat() { adb shell am start -n $PKG/$NS.MainActivity -a $NS.OPEN_CHAT --es conversation "$1" >/dev/null 2>&1; sleep "${2:-3}"; }
 back() { adb shell input keyevent KEYCODE_BACK; sleep 1; }
 # Im Anruf: Steuerleiste einblenden, bis das Element da ist; mit „tap“ auch antippen.
 call_el() {
@@ -94,7 +96,7 @@ seed() {
   adb logcat -c
   local extra=()
   [ -n "${3:-}" ] && extra=(--es peer "'$3'")
-  adb shell am broadcast -a $PKG.DEBUG_DEMO -p $PKG -f 0x20 --es lang "$1" --es theme "$2" "${extra[@]}" >/dev/null
+  adb shell am broadcast -a $NS.DEBUG_DEMO -p $PKG -f 0x20 --es lang "$1" --es theme "$2" "${extra[@]}" >/dev/null
   local line=""
   for _ in $(seq 1 60); do
     line=$(adb logcat -d -s MeshUpDemo:I | grep "Demo-IDs" | tail -1)
@@ -160,7 +162,7 @@ quiet
 # Zweite Instanz einrichten (Name „Jonas“), falls noch nicht geschehen – ihre Oberfläche ist englisch (System).
 PEER_CARD=""
 if want call; then
-  adb shell am start -n $PEER/eu.threedns.meshup.MainActivity >/dev/null
+  adb shell am start -n $PEER/$NS.MainActivity >/dev/null
   if TAP_WAIT=10 tap "Let's go"; then
     log "Zweite Instanz einrichten"
     TAP_WAIT=10 tap "Your name" && adb shell input text "Jonas" && sleep 1
@@ -229,10 +231,10 @@ for L in $LANGS; do
     for _ in $(seq 1 30); do grep -q "PAIRING" "$WORK/desk.log" 2>/dev/null && break; sleep 1; done
     LINK=$(grep -o 'meshup://link[^ ]*' "$WORK/desk.log" | tail -1)
     if [ -n "$LINK" ]; then
-      adb shell am start -n $PKG/.MainActivity -a android.intent.action.VIEW -d "'$LINK'" >/dev/null; sleep 3
+      adb shell am start -n $PKG/$NS.MainActivity -a android.intent.action.VIEW -d "'$LINK'" >/dev/null; sleep 3
       # Schon gekoppelt (zweite Sprache): dann fragt die App nicht mehr.
       TAP_WAIT=3 tap "$T_LINK"; sleep 6
-      adb shell am broadcast -a $PKG.DEBUG_DEMO -p $PKG --es cmd desktop-name --es name "'$LAPTOP'" >/dev/null; sleep 2
+      adb shell am broadcast -a $NS.DEBUG_DEMO -p $PKG --es cmd desktop-name --es name "'$LAPTOP'" >/dev/null; sleep 2
     fi
     restart; tap "$T_MENU" && tap "$T_LINKED" && sleep 3 && shot "devices-dark-$L"
     kill $DESK_PID 2>/dev/null; wait $DESK_PID 2>/dev/null
@@ -255,12 +257,12 @@ for L in $LANGS; do
     MY_KEY=$(python3 -c "import base64,sys,urllib.parse as u; q=u.parse_qs(u.urlparse(sys.argv[1]).query); print(base64.urlsafe_b64decode(q['k'][0]+'=').hex())" "$MY_CARD")
     # Nur eine Anruf-Benachrichtigung in der Statusleiste: die der zweiten Instanz aus.
     adb shell pm revoke $PEER android.permission.POST_NOTIFICATIONS 2>/dev/null
-    adb shell am start -n $PEER/eu.threedns.meshup.MainActivity -a android.intent.action.VIEW -d "'$MY_CARD'" >/dev/null
+    adb shell am start -n $PEER/$NS.MainActivity -a android.intent.action.VIEW -d "'$MY_CARD'" >/dev/null
     TAP_WAIT=5 tap "Add"
     adb shell am force-stop $PEER
     adb emu multidisplay add 1 720 1280 320 0 >/dev/null; sleep 3
     D2=$(adb shell dumpsys display | grep -o 'Display [0-9]*:' | grep -v 'Display 0:' | head -1 | grep -o '[0-9]*')
-    adb shell am start --display "$D2" -n $PEER/eu.threedns.meshup.MainActivity -a $PKG.OPEN_CHAT --es conversation "$MY_KEY" >/dev/null
+    adb shell am start --display "$D2" -n $PEER/$NS.MainActivity -a $NS.OPEN_CHAT --es conversation "$MY_KEY" >/dev/null
     sleep 8
     # Positionen auf dem zweiten Display (720×1280 bei 320 dpi): Videoanruf, dann Rückkamera (virtuelle Szene).
     adb shell input -d "$D2" tap 472 112; sleep 3

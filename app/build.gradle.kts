@@ -152,7 +152,12 @@ android {
         // Debug-Builds sind anders signiert als die Nightly, ein Update aus dem Release ließe sich
         // nicht installieren: kein Update in der App. Zum Testen lässt es sich mit eigener Adresse
         // einschalten, z. B. MESHUP_UPDATE_URL=http://10.0.2.2:8765/meshup-nightly.json (Emulator → Rechner).
+        // Eigene Paket-ID, damit Debug neben der Nightly auf demselben Handy läuft und sie nicht überschreibt.
         debug {
+            applicationIdSuffix = ".debug"
+            manifestPlaceholders["appLabel"] = "MeshUp Debug"
+            // Eigene App in Firebase („eu.threedns.meshup.debug“); fehlt sie in google-services.json, gibt es hier kein FCM.
+            fcmFields(baseApplicationId + applicationIdSuffix.orEmpty())
             val testUpdateUrl = providers.environmentVariable("MESHUP_UPDATE_URL").orNull?.trim()?.takeIf { it.isNotEmpty() }
             buildConfigField("boolean", "SELF_UPDATE", "${testUpdateUrl != null}")
             if (testUpdateUrl != null) buildConfigField("String", "UPDATE_URL", "\"$testUpdateUrl\"")
