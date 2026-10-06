@@ -9,7 +9,7 @@ import java.io.File
 class DesktopLevel17Test {
     @Test
     fun startTargetCameWithLevel17() {
-        assertEquals(17, DesktopProtocol.API_LEVEL)
+        assertTrue(DesktopProtocol.API_LEVEL >= 17)
         assertEquals(17, DesktopProtocol.START_TARGET_API)
         assertEquals("startTarget", DesktopProtocol.START_TARGET)
         assertTrue(DesktopProtocol.START_TARGET_API > DesktopProtocol.FORWARD_TARGETS_API)
@@ -29,7 +29,7 @@ class DesktopLevel17Test {
     @Test
     fun computerKnowsLevel17() {
         val compat = File("../desktop/src/renderer/phonecompat.js").readText()
-        assertEquals(17, Regex("""const API_LEVEL = (\d+);""").find(compat)!!.groupValues[1].toInt())
+        assertTrue(Regex("""const API_LEVEL = (\d+);""").find(compat)!!.groupValues[1].toInt() >= 17)
         assertEquals("startTarget", Regex("""const LEVEL_17 = '([^']*)';""").find(compat)!!.groupValues[1])
         assertTrue(Regex("""\bnewChatTargets: 17,""").containsMatchIn(compat))
     }

@@ -81,6 +81,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -370,6 +373,9 @@ internal class DesktopApi(
             obj("messageId" to (repo.sendStoryReply(story.authorKey, story.id, text) ?: fail(R.string.desktop_error_send_failed)))
         }
         "storyPost" -> storyPost(request)
+        // Stufe 18: „Status-Datenschutz“ wie in der App (DesktopStories).
+        DesktopStories.PRIVACY -> settings.settings.value.let { DesktopStories.privacyJson(it.storyPrivacy, it.storyExcept, it.storyOnly) }
+        DesktopStories.PRIVACY_SET -> storyPrivacySet(request)
         "storyDelete" -> {
             val story = storyOf(request)
             val netDeleted = stories.delete(story.id)
@@ -577,6 +583,8 @@ internal class DesktopApi(
             "avatarId" to p.avatarPath?.let(session::register),
             // Vorauswahl der Qualität beim Senden wie in der App (ohne neue Stufe, ältere Computer überlesen es).
             "mediaQuality" to DesktopProtocol.qualityName(settings.settings.value.mediaQuality),
+            // Videostatus (Stufe 18): Längere kürzt das Handy auf den Anfang wie die App – für den Hinweis am Computer.
+            "storyVideoMaxMs" to DesktopStories.MAX_VIDEO_MS,
         )
     }
 
@@ -2080,8 +2088,9 @@ internal class DesktopApi(
     }
 
     /**
-     * Textstatus oder Foto vom Computer (Foto ohne Editor, mit Bildunterschrift). Steht ein Link darin, lädt das Handy die
-     * Linkvorschau vor dem Verteilen (kurz, wie beim Senden vom Computer im Chat; nur mit eingeschalteten Linkvorschauen).
+     * Textstatus, Foto oder (Stufe 18) Video vom Computer (ohne Editor, mit Bildunterschrift). Steht ein Link darin, lädt das
+     * Handy die Linkvorschau vor dem Verteilen (kurz, wie beim Senden vom Computer im Chat; nur mit eingeschalteten
+     * Linkvorschauen).
      */
     private suspend fun storyPost(request: JsonObject): JsonObject {
         val uploadId = request.str("upload")
@@ -2093,6 +2102,9 @@ internal class DesktopApi(
             stories.postText(text, background, request.int("font") ?: 0, alsoNet = alsoNet, fetchLink = true)
         } else {
             val file = uploadedFile(uploadIdOf(request), request.long("size"))
+            // Stufe 18: Videos (laut Typ oder am Kopf der Datei) wie in der App als Videostatus, sonst ein Foto wie bisher.
+            val head = withContext(Dispatchers.IO) { runCatching { head(file) }.getOrDefault(ByteArray(0)) }
+            if (DesktopStories.isVideo(request.str("mime"), head)) return obj("story" to storyVideo(file, request.str("caption"), alsoNet))
             try {
                 val bitmap = withContext(Dispatchers.IO) { decodeScaled(file) } ?: fail(R.string.desktop_error_image)
                 stories.postImage(bitmap, request.str("caption"), alsoNet = alsoNet, fetchLink = true)
@@ -2101,6 +2113,63 @@ internal class DesktopApi(
             }
         }
         return obj("story" to (id ?: fail(R.string.desktop_error_send_failed)))
+    }
+
+    /** Anfang einer Datei vom Computer – genug, um ein Video zu erkennen ([DesktopStories.sniffsAsVideo]). */
+    private fun head(file: File): ByteArray = file.inputStream().use { input ->
+        val buffer = ByteArray(DesktopStories.HEAD_BYTES)
+        var n = 0
+        while (n < buffer.size) {
+            val read = input.read(buffer, n, buffer.size - n)
+            if (read < 0) break
+            n += read
+        }
+        buffer.copyOf(n)
+    }
+
+    /**
+     * Videostatus vom Computer (Stufe 18) – derselbe Weg wie ein Video, das man in der App als Status wählt
+     * (StoryRepository.postVideo): umwandeln, über [DesktopStories.MAX_VIDEO_MS] auf den Anfang kürzen, Vorschaubild, an alle,
+     * die den Status sehen dürfen, mit [alsoNet] auch ins Netz. Wie in der App läuft das unter dem Vordergrunddienst (mit
+     * „Abbrechen“ in der Benachrichtigung) und im Bereich der Verknüpfung weiter, auch wenn der Computer nicht mehr wartet –
+     * der neue Status kommt dann mit dem Ereignis „stories“. Fehler VIDEO (nicht lesbar), SEND_FAILED (gescheitert bzw. am
+     * Handy abgebrochen – dann mit dessen Text „Abgebrochen“).
+     */
+    private suspend fun storyVideo(file: File, caption: String?, alsoNet: Boolean): String {
+        val posting = scope.async {
+            try {
+                stories.postVideo(Uri.fromFile(file), overlay = null, caption = caption, alsoNet = alsoNet, fetchLink = true)
+            } finally {
+                file.parentFile?.deleteRecursively()
+            }
+        }
+        val id = try {
+            posting.await()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // Die Verbindung ist weg: weiterwerfen (das Video wird trotzdem fertig); sonst wurde das Posten selbst beendet.
+            currentCoroutineContext().ensureActive()
+            fail(R.string.desktop_error_send_failed)
+        } catch (e: eu.threedns.meshup.files.PreparationCancelledException) {
+            throw DesktopError(ERROR_CODES.getValue(R.string.desktop_error_send_failed), e.message)
+        } catch (e: Exception) {
+            Log.w(TAG, "Videostatus vom Computer nicht gepostet", e)
+            fail(R.string.desktop_error_send_failed)
+        }
+        return id ?: fail(R.string.desktop_error_video)
+    }
+
+    /**
+     * „Status-Datenschutz“ vom Computer (Stufe 18, [DesktopStories]): geprüft und gespeichert wie in StoryPrivacyScreen
+     * (SettingsRepository.setStoryPrivacy, samt Abgleich mit den eigenen Geräten). Angeboten werden dort die gespeicherten,
+     * nicht blockierten Kontakte – dieselben wie in „contacts“ ohne `blocked`.
+     */
+    private suspend fun storyPrivacySet(request: JsonObject): JsonObject {
+        val change = DesktopStories.privacyChange(request) ?: fail(R.string.desktop_error_bad_request)
+        val s = settings.settings.value
+        val stored = if (change.mode == eu.threedns.meshup.data.StoryPrivacy.ONLY) s.storyOnly else s.storyExcept
+        val offered = if (change.keys == null) emptySet() else repo.savedContacts().first().filter { !it.blocked }.mapTo(HashSet()) { it.key }
+        settings.setStoryPrivacy(change.mode, DesktopStories.privacyKeys(change, stored, offered))
+        return obj()
     }
 
     /** Foto richtig gedreht (EXIF bzw. HEIF), auf höchstens [STORY_MAX_SIDE] Pixel verkleinert. */
@@ -2189,6 +2258,7 @@ internal class DesktopApi(
                 R.string.desktop_error_start_failed to "START_FAILED",
                 R.string.desktop_error_story_not_found to "STORY_NOT_FOUND",
                 R.string.desktop_error_upload to "UPLOAD",
+                R.string.desktop_error_video to "VIDEO",
                 R.string.desktop_error_voice to "VOICE",
             )
         }

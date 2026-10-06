@@ -199,6 +199,8 @@
     <string name="desktop_error_name_empty">Der Name darf nicht leer sein</string>
     <string name="desktop_error_start_failed">Chat ließ sich nicht anlegen</string>
     <string name="desktop_sending">Wird vom Computer gesendet …</string>
+    <!-- Status am Computer erstellen (Funktionsstufe 18) -->
+    <string name="desktop_error_video">Video konnte nicht gelesen werden</string>
 
     <!-- Standort und Karten -->
     <string name="loc_svc_osm_attribution">© OpenStreetMap-Mitwirkende</string>

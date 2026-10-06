@@ -88,13 +88,30 @@ import kotlinx.serialization.json.JsonObject
  *     ein Kontakt im Netz über die Bridge (create_dm, höchstens 15 s) – derselbe Weg wie beim Weiterleiten. Fehler
  *     BAD_REQUEST (ohne `target`), CHAT_NOT_FOUND (kein Ziel der Auswahl), START_FAILED (mit dem Grund der Bridge, etwa
  *     „Diese Nummer ist nicht im Netz“).
+ * 18. Status am Computer erstellen wie in der App ([DesktopStories]):
+ *     - Videostatus: „storyPost“ `{upload, size, caption?, alsoNet?, mime?}` mit `mime` video/… (oder einer Datei, die am
+ *       Kopf ein Video ist: MP4, MOV, 3GP, WebM, AVI) geht wie ein in der App gewähltes Video als Status – umgewandelt
+ *       (720p), länger als 30 s auf den Anfang gekürzt (die App kürzt selbst), mit Vorschaubild, mit `alsoNet` auch ins
+ *       Netz der Bridge; → `{story}`, sobald er verteilt ist (das Umwandeln dauert – der Computer wartet lange genug; geht
+ *       die Verbindung vorher verloren, wird er trotzdem fertig und kommt mit dem Ereignis „stories“). Fehler VIDEO (nicht
+ *       lesbar), SEND_FAILED (gescheitert bzw. am Handy abgebrochen – dann „Abgebrochen“), UPLOAD. Fotos (`mime`
+ *       image/… bzw. ohne) wie bisher. Ohne neue Anfrage – ältere Handys versuchen ein Video als Foto (IMAGE), daher die
+ *       Stufe.
+ *     - Ohne eigene Stufe (nur ein zusätzliches Feld): Das Profil trägt `storyVideoMaxMs` (30000) – so lang wird ein
+ *       Videostatus höchstens, längere kürzt das Handy auf den Anfang.
+ *     - `{t: "storyPrivacy"}` → `{mode, except, only}` (`mode` contacts, except oder only wie „Status-Datenschutz“ der App,
+ *       beide Listen mit Schlüsseln immer, so wie gespeichert); `{t: "storyPrivacySet", mode, except?, only?}` → `{}` –
+ *       gespeichert wie in der App (nur die Liste der gewählten Art, fehlt sie: bleibt die gespeicherte; Schlüssel, die
+ *       die App nicht anbietet, fallen weg; leer ist erlaubt), abgeglichen mit den eigenen Geräten. Angeboten werden die
+ *       gespeicherten, nicht blockierten Kontakte – Namen und Bilder liefert „contacts“. Fehler BAD_REQUEST (unbekannte
+ *       Art, Liste kein Array). Kein Ereignis: Der Computer fragt beim Öffnen neu.
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 17
+    const val API_LEVEL = 18
     const val VERSION = 1
     const val CALLS = 1
 
