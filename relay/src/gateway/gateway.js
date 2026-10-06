@@ -1340,7 +1340,15 @@ class Gateway {
     conn.data.hello = next;
     this.state.save();
     const which = this.bridges.multi ? `Die ${conn.title} („${conn.name}“)` : 'Die Bridge';
-    if (b.owner && this.owner.bound && !b.owner.startsWith(`@a_${this.owner.account.slice(0, 8)}`)) {
+    // Die Geräte kennen nur EINEN Besitzer (netHello: der der ersten Bridge). Nennt eine weitere Bridge einen anderen, fehlt
+    // in ihren Chats der eigene Eintrag – die App zeigt dort „kein Mitglied“. Das wiegt schwerer als ein Besitzer, der nicht
+    // zum gekoppelten Konto passt (der ist nur ein Name); umstellen nur bei einer Bridge ohne Logins, die hängen daran.
+    const differing = this.bridges.list.find((c) => c !== conn && c.hello?.owner && b.owner && c.hello.owner !== b.owner);
+    if (differing) {
+      this.log(
+        `Warnung: ${which} nennt Besitzer ${b.owner}, die Bridge „${differing.name}“ aber ${differing.hello.owner} – in den Chats einer von beiden zeigt die App „kein Mitglied“. meshup.owner in allen Bridges gleich setzen (bei bestehenden Logins nicht einfach umstellen: sie hängen am Besitzer)`,
+      );
+    } else if (b.owner && this.owner.bound && !this.bridges.multi && !b.owner.startsWith(`@a_${this.owner.account.slice(0, 8)}`)) {
       this.log(`Hinweis: ${which} nennt Besitzer ${b.owner}, gekoppelt ist ${this.owner.account.slice(0, 8)} (meshup.owner in der Bridge-Konfiguration)`);
     }
     for (const n of conn.networks) {
