@@ -53,6 +53,9 @@ class DesktopLevel21Test {
         assertEquals(true, all.getValue("me").jsonPrimitive.boolean)
         assertEquals(false, all.getValue("open").jsonPrimitive.boolean)
         assertNull(DesktopMentions.json(text, null, people) { false })
+        // Eigene Nachricht: Darin bin ich nie gemeint, auch nicht mit „@alle“.
+        val own = DesktopMentions.json(text, encoded, people, outgoing = true) { it == Mention.ALL }!!
+        assertTrue(own.none { it.jsonObject.getValue("me").jsonPrimitive.boolean })
     }
 
     @Test

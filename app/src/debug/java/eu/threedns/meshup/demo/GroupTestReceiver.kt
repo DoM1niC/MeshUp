@@ -26,7 +26,8 @@ import kotlinx.coroutines.launch
  *   am broadcast $T --es cmd net --ez lan false --ez bluetooth false --es nodes 10.0.2.2:47596
  *                                                          Test-Netz: WLAN-Suche/Bluetooth aus, nur diese Mesh-Nodes
  *                                                          (z. B. ein lokaler relay/ statt mesh-node1.3xd.eu; "" = keine)
- *   am broadcast $T --es cmd dump --es chat <id>           Mitglieder und Nachrichten (mit Häkchen-Status) ins Log
+ *   am broadcast $T --es cmd mute --es chat <id> [--ez on false]   Chat stumm schalten (Erwähnungen melden sich trotzdem)
+ *   am broadcast $T --es cmd dump --es chat <id>           Mitglieder und Nachrichten (mit Häkchen-Status und Erwähnungen) ins Log
  *
  * Über `adb shell` laufen die Argumente durch die Shell des Geräts: Links (mit &) und Texte mit Leerzeichen in einfache
  * Anführungszeichen setzen. Gestoppte Instanzen (`am force-stop`) startet `-f 0x20` wieder – zum Beobachten einer
@@ -81,6 +82,10 @@ class GroupTestReceiver : BroadcastReceiver() {
                         Log.i(TAG, "net lan=${now.lanEnabled} bluetooth=${now.bluetoothEnabled} nodes=${now.meshNodes.takeIf { now.meshNodesEnabled }}")
                     }
                     "invite" ->Log.i(TAG, "invite=${c.repository.invite(chat)?.toUri()}")
+                    "mute" -> {
+                        c.repository.setMuted(chat, intent.getBooleanExtra("on", true))
+                        Log.i(TAG, "muted=${c.db.conversations().get(chat)?.muted}")
+                    }
                     "join" -> {
                         val invite = GroupInvite.parse(intent.getStringExtra("link").orEmpty()) ?: error("Link ungültig")
                         val id = c.repository.joinGroup(invite, intent.getStringExtra("name") ?: "", intent.getBooleanExtra("anonymous", false))
@@ -95,7 +100,7 @@ class GroupTestReceiver : BroadcastReceiver() {
                         Log.i(TAG, "conv=${conv?.id} title=${conv?.title} version=${conv?.groupVersion} active=${conv?.active} self=${conv?.selfKey?.take(8)}")
                         c.db.groups().members(chat).forEach { Log.i(TAG, "member ${it.memberKey.take(8)} '${it.name}' admin=${it.admin} anon=${it.anonymous}") }
                         c.repository.messages(chat, 50).first().reversed().map { it.message }.forEach {
-                            Log.i(TAG, "msg ${it.id.take(8)} from=${it.senderKey.take(8)} out=${it.outgoing} read=${it.read} status=${it.status} kind=${it.kind} '${it.text}'")
+                            Log.i(TAG, "msg ${it.id.take(8)} from=${it.senderKey.take(8)} out=${it.outgoing} read=${it.read} status=${it.status} kind=${it.kind} '${it.text}' mentions=${it.mentions} me=${it.mentionsMe}")
                         }
                     }
                     else -> Log.w(TAG, "Unbekannter Befehl")

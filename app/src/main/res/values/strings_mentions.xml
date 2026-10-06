@@ -5,6 +5,8 @@
     <string name="mention_all">all</string>
     <string name="mention_all_hint">Mention all members in this chat.</string>
     <string name="mention_suggestions">Members to mention</string>
+    <!-- Titel der Benachrichtigung, wenn ich erwähnt bin: „@“ vor dem Namen der Gruppe. -->
+    <string name="notif_mentioned_title">@ %1$s</string>
     <string name="notif_mentioned">@ You were mentioned</string>
     <string name="home_mentioned">You were mentioned</string>
 </resources>

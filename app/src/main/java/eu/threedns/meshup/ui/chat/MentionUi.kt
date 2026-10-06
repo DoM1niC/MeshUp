@@ -51,15 +51,18 @@ class MentionLookup(
     private val isMe: (String) -> Boolean,
     private val onOpen: (String) -> Unit,
 ) {
-    /** Text samt Erwähnungen zur Anzeige ([MentionText]) – null, wenn nichts hervorzuheben ist. */
-    fun shown(text: String?, encoded: String?): MentionText? {
+    /**
+     * Text samt Erwähnungen zur Anzeige ([MentionText]) – null, wenn nichts hervorzuheben ist. [outgoing] = eigene Nachricht:
+     * Darin bin ich nie „gemeint“ (auch nicht mit „@alle“), alle Erwähnungen sehen gleich aus.
+     */
+    fun shown(text: String?, encoded: String?, outgoing: Boolean = false): MentionText? {
         if (text.isNullOrEmpty() || encoded.isNullOrEmpty()) return null
         val known = Mentions.clean(Mentions.decode(encoded), text).filter { it.id == Mention.ALL || isMe(it.id) || people.containsKey(it.id) }
         if (known.isEmpty()) return null
         // Wie bei WhatsApp der Name, unter dem ich die Person kenne – nicht bei mir und nicht bei „@alle“.
         val shown = Mentions.display(text, known) { id -> people[id]?.takeIf { !it.me && !isMe(id) }?.known }
         val marks = shown.mentions.map { m ->
-            val me = m.id == Mention.ALL || isMe(m.id)
+            val me = !outgoing && (m.id == Mention.ALL || isMe(m.id))
             val open = people[m.id]?.takeIf { it.openable && !me }?.let { { onOpen(m.id) } }
             MentionMark(m.start, m.end, me, open)
         }

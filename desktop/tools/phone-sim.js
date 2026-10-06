@@ -217,11 +217,11 @@ const GROUP_MEMBERS = [
  * Erwähnungen einer Nachricht wie DesktopMentions.json: nur bekannte IDs, me für mich und „*“, name = wie ich die Person
  * kenne (null = wie gesendet), open = Klick öffnet den Chat mit ihr.
  */
-function mentionsJson(spans, me) {
+function mentionsJson(spans, me, outgoing = false) {
   const known = new Map(GROUP_MEMBERS.map((m) => [m.key, m]));
   return (spans || [])
     .filter((s) => s.id === '*' || s.id === me || known.has(s.id))
-    .map((s) => ({ id: s.id, start: s.start, length: s.length, me: s.id === '*' || s.id === me, name: known.get(s.id)?.name ?? null, open: known.has(s.id) }));
+    .map((s) => ({ id: s.id, start: s.start, length: s.length, me: !outgoing && (s.id === '*' || s.id === me), name: known.get(s.id)?.name ?? null, open: known.has(s.id) }));
 }
 
 /**
@@ -1183,7 +1183,7 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
         // Stufe 21: mit Erwähnungen – sie stehen an der Nachricht wie bei DesktopMentions.json.
         textSends.push({ chat: req.chat, text: req.text, mentions: req.mentions ?? null });
         const list = (messages[req.chat] ||= []);
-        const mentions = mentionsJson(req.mentions, me);
+        const mentions = mentionsJson(req.mentions, me, true);
         list.push(msg(`x${Date.now()}`, { outgoing: true, sender: 'Du', text: req.text, time: Date.now(), status: 1, ...(mentions.length ? { mentions } : {}) }));
         // Mit Erwähnungen gleich der neue Verlauf (wie das Handy nach dem Speichern) – sonst wie bisher erst beim nächsten.
         if (mentions.length) emit?.({ t: 'event', e: 'messages', chat: req.chat, messages: list.map(fresh) });
@@ -1195,7 +1195,7 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
         if (!m?.outgoing) throw coded('Nicht erlaubt', 'NOT_ALLOWED');
         m.text = req.text;
         m.edited = true;
-        m.mentions = mentionsJson(req.mentions, me);
+        m.mentions = mentionsJson(req.mentions, me, true);
         return {};
       }
       case 'mentionChat': {

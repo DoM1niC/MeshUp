@@ -336,6 +336,8 @@ async function main() {
     await sleep(300);
     s = await get();
     check('… danach leer, ohne Erwähnungen', s.value === '' && s.mentions?.length === 0, JSON.stringify({ value: s.value, mentions: s.mentions }));
+    const ownMarks = await waitFor('eigene Blase', () => page.eval(`(() => { const b = [...document.querySelectorAll('.msg.out')].at(-1); const m = b && [...b.querySelectorAll('.mention')]; return m?.length ? m.map((x) => x.className) : null; })()`), 3000).catch(() => null);
+    check('Eigene Nachricht: Erwähnungen hervorgehoben, „@alle“ darin aber nicht wie meine', ownMarks?.length === 2 && ownMarks.every((c) => c === 'mention'), JSON.stringify(ownMarks));
 
     // ------------------------------------------------------------ Rücktaste, Klick, Esc
     await focusInput();

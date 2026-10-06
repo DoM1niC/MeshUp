@@ -914,7 +914,7 @@ internal class DesktopApi(
                 messageJson(
                     session, it, group, peerName, reactions[m.id].orEmpty(), files, polls[m.id], votes[m.id].orEmpty(), me, people, now, pins, storyGone,
                     peerBlocked, cards[m.id], cardTexts[m.id], m.id in heard, if (m.outgoing) null else senderAvatars[m.senderKey], netCaps,
-                    conv?.let { c -> DesktopMentions.json(m.text, m.mentions, mentionPeople) { id -> isMe(c, id) } },
+                    conv?.let { c -> DesktopMentions.json(m.text, m.mentions, mentionPeople, m.outgoing) { id -> isMe(c, id) } },
                 )
             },
         )

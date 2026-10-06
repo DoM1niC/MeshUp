@@ -33,14 +33,17 @@ internal object DesktopMentions {
 
     const val CHAT = "mentionChat"
 
-    /** Erwähnungen einer Nachricht für den Computer; null = keine (bzw. keine bekannte). */
-    fun json(text: String?, encoded: String?, people: Map<String, MentionPerson>, isMe: (String) -> Boolean): JsonArray? {
+    /**
+     * Erwähnungen einer Nachricht für den Computer; null = keine (bzw. keine bekannte). In eigenen Nachrichten ([outgoing])
+     * bin ich nie gemeint, auch nicht mit „@alle“.
+     */
+    fun json(text: String?, encoded: String?, people: Map<String, MentionPerson>, outgoing: Boolean = false, isMe: (String) -> Boolean): JsonArray? {
         if (text.isNullOrEmpty() || encoded.isNullOrEmpty()) return null
         val known = Mentions.clean(Mentions.decode(encoded), text).filter { it.id == Mention.ALL || isMe(it.id) || people.containsKey(it.id) }
         if (known.isEmpty()) return null
         return JsonArray(
             known.map { m ->
-                val me = m.id == Mention.ALL || isMe(m.id)
+                val me = !outgoing && (m.id == Mention.ALL || isMe(m.id))
                 val p = people[m.id]
                 obj(
                     "id" to m.id,

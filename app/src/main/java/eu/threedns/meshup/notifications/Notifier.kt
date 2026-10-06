@@ -344,7 +344,10 @@ class Notifier(
             peerName = if (isGroup) null else contactName(conv.peerKey!!),
             groupFallback = Strings.get(R.string.data_group),
         )
+        // Ich bin erwähnt (persönlich oder „@alle“): „@“ vor dem Namen der Gruppe – Android zeigt Unterhaltungen ohne Untertitel.
+        val mentioned = MentionNotifications.marked(unread)
         val title = head.title
+        val shownTitle = if (mentioned) Strings.get(R.string.notif_mentioned_title, title) else title
         if (network) ensureNetworkChannel()
         val profile = settings.profile.value
         val me = Person.Builder()
@@ -353,7 +356,7 @@ class Notifier(
             .setIcon(personIcon(profile.name, profile.name, profile.avatarPath))
             .build()
         val style = NotificationCompat.MessagingStyle(me)
-            .setConversationTitle(if (head.groupStyle) title else null)
+            .setConversationTitle(if (head.groupStyle) shownTitle else null)
             .setGroupConversation(head.groupStyle)
         val persons = HashMap<String, Person>()
         // Namen wie im Chat: Kontakt, sonst der Name aus dem Gruppenstand – anonyme Mitglieder sind bewusst keine Kontakte.
@@ -460,7 +463,7 @@ class Notifier(
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(BRAND_COLOR)
             .setStyle(style)
-            .setContentTitle(title)
+            .setContentTitle(shownTitle)
             .setContentText(lastText)
             .setWhen(lastTime)
             .setShowWhen(true)
@@ -475,7 +478,7 @@ class Notifier(
             .addAction(replyAction)
             .addAction(readAction)
         // Ich bin erwähnt (persönlich oder „@alle“): „@“ im Kopf der Benachrichtigung, wie bei WhatsApp auch im stummen Chat.
-        if (MentionNotifications.marked(unread)) builder.setSubText(Strings.get(R.string.notif_mentioned))
+        if (mentioned) builder.setSubText(Strings.get(R.string.notif_mentioned))
         // Offene Bitte um den Live-Standort: „Teilen · 1 Stunde“ gleich hier, wenn Android es aus der Benachrichtigung erlaubt.
         unread.lastOrNull { it.kind == MessageKind.LOCATION_REQUEST && !it.outgoing }?.let { eu.threedns.meshup.location.LocationRequestShare.shareAction(context, it, System.currentTimeMillis()) }
             ?.let(builder::addAction)

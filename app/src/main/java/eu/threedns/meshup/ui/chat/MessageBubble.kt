@@ -468,7 +468,7 @@ fun MessageItem(
 ) {
     val m = row.message
     // Erwähnungen: Text mit den Namen, unter denen ich die Personen kenne, samt Bereichen; null = wie gesendet.
-    val mentioned = remember(m.text, m.mentions, mentions) { mentions?.shown(m.text, m.mentions) }
+    val mentioned = remember(m.text, m.mentions, m.outgoing, mentions) { mentions?.shown(m.text, m.mentions, m.outgoing) }
     val colors = MeshTheme.chat
     val flashColor by animateColorAsState(if (flash) colors.selection else Color.Transparent, tween(if (flash) 200 else 900), label = "flash")
     val haptics = LocalHapticFeedback.current
