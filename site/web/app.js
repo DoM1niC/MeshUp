@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+4d6341b3 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+e92b1dc0 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -8049,7 +8049,7 @@
         if (typeof module === "object" && module.exports) module.exports = api;
         else root.MeshPhoneCompat = api;
       })(globalThis, () => {
-        const API_LEVEL = 16;
+        const API_LEVEL = 17;
         const NEEDED = 3;
         const UPDATE_URL = "https://git.3dns.eu/dom1nic/meshup/releases/tag/nightly";
         const LEVEL_2 = "around upload sendMedia sendVoice poll vote edit delete forward retry info votes reactors typing chatSet clearChat deleteChat chatInfo contacts startChat block createGroup group fileInfo fileChunk download search stories storyMedia storySeen storyReply storyPost storyDelete storyViews";
@@ -8061,6 +8061,7 @@
         const LEVEL_14 = "chatUnread netArchive";
         const LEVEL_15 = "forwardTargets";
         const LEVEL_16 = "gallery calls profileSet";
+        const LEVEL_17 = "startTarget";
         const REQUEST_LEVEL = Object.freeze(
           Object.fromEntries([
             ...LEVEL_2.split(" ").map((t2) => [t2, 2]),
@@ -8071,7 +8072,8 @@
             ...LEVEL_13.split(" ").map((t2) => [t2, 13]),
             ...LEVEL_14.split(" ").map((t2) => [t2, 14]),
             ...LEVEL_15.split(" ").map((t2) => [t2, 15]),
-            ...LEVEL_16.split(" ").map((t2) => [t2, 16])
+            ...LEVEL_16.split(" ").map((t2) => [t2, 16]),
+            ...LEVEL_17.split(" ").map((t2) => [t2, 17])
           ])
         );
         const FEATURE_LEVEL = Object.freeze({
@@ -8099,7 +8101,9 @@
           forwardContacts: 15,
           gallery: 16,
           callLog: 16,
-          profileEdit: 16
+          profileEdit: 16,
+          // Neuer Chat auch mit Kontakten im Netz (WhatsApp …) über „startTarget“.
+          newChatTargets: 17
         });
         function levelOf(hello) {
           const api = Number(hello?.api);
@@ -10432,7 +10436,7 @@
   var { TabLock } = require_tabs();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+4d6341b3" : "dev";
+  var VERSION = true ? "0.1.0+e92b1dc0" : "dev";
   function storage(fn, fallback = null) {
     try {
       return fn();
@@ -11365,6 +11369,9 @@
     gallery_empty_links: 'No links',
     show_in_chat: 'Show in chat',
     copy: 'Copy',
+    status_loading_slow: 'Your phone is taking a little longer …',
+    status_load_failed: 'Couldn’t load the status',
+    retry_load: 'Try again',
     window_minimize: 'Minimise',
     window_maximize: 'Maximise',
     window_restore: 'Restore',
@@ -12164,6 +12171,9 @@
     gallery_empty_links: 'Keine Links',
     show_in_chat: 'Im Chat zeigen',
     copy: 'Kopieren',
+    status_loading_slow: 'Dein Handy braucht etwas länger …',
+    status_load_failed: 'Status konnte nicht geladen werden',
+    retry_load: 'Erneut versuchen',
     window_minimize: 'Minimieren',
     window_maximize: 'Maximieren',
     window_restore: 'Wiederherstellen',
@@ -12278,16 +12288,15 @@
 'use strict';
 
 /*
- * Eigene Titelleiste am Computer (nicht im Browser): Logo, „MeshUp“, das verbundene Handy als Pille und runde Knöpfe
- * zum Minimieren, Maximieren und Schließen – in den Farben des Designs (style.css, --rail) statt der Leiste des Systems.
+ * Eigene Titelleiste am Computer (nicht im Browser): Logo, „MeshUp“ und runde Knöpfe zum Minimieren, Maximieren und
+ * Schließen – in den Farben des Designs (style.css, --rail) statt der Leiste des Systems.
  * Das Fenster ist dafür rahmenlos (titleBarStyle „hidden“, main/main.js), gezogen wird an der Leiste
  * (-webkit-app-region). Am Mac zeichnet das System die Ampelknöpfe links – dort nur Platz dafür.
  */
 (function () {
   const win = window.meshupWindow;
-  const api = window.meshup;
   const bar = document.getElementById('titlebar');
-  if (!win || !api || !bar) return;
+  if (!win || !bar) return;
   const { t } = window.MeshI18n;
   const mac = win.platform === 'darwin';
 
@@ -12324,9 +12333,8 @@
 
   const logo = document.querySelector('#boot .boot-logo')?.cloneNode(true);
   logo?.setAttribute('class', 'tb-logo');
-  const phone = el('span', 'tb-phone', el('i', 'tb-dot'), el('span', 'tb-phone-name'));
   const max = button('tb-max', t('window_maximize'), PATHS.maximize, () => win.toggleMaximize());
-  bar.append(logo, el('span', 'tb-name', 'MeshUp'), phone, el('span', 'tb-space'));
+  bar.append(logo, el('span', 'tb-name', 'MeshUp'), el('span', 'tb-space'));
   if (!mac) {
     bar.append(
       el(
@@ -12350,25 +12358,12 @@
   }
   win.onMaximized(maximized);
   win.isMaximized().then(maximized, () => {});
-
-  /** Pille: verbundenes Handy (grün), schläft bzw. Verbindung weg (gelb), wartet (grau); ungekoppelt ausgeblendet. */
-  function state(st) {
-    if (!st) return;
-    phone.hidden = !st.paired;
-    const link = st.link?.state || 'waiting';
-    phone.className = `tb-phone${st.connected ? ' on' : link === 'sleeping' || link === 'lost' ? ' away' : ''}`;
-    const name = st.phone?.name || t('phone');
-    phone.querySelector('.tb-phone-name').textContent = st.connected ? name : `${name} · ${t('not_connected')}`;
-    phone.title = st.connected ? `${name} · ${t('connected')}` : `${name} · ${t('not_connected')}`;
-  }
-  api.onState(state);
-  api.state().then(state, () => {});
 })();
 
 
 // ---- src/renderer/motion.js ----
 'use strict';
-/* global floatTop, MeshI18n */
+/* global MeshI18n */
 
 /*
  * Bewegung der Oberfläche wie bei WhatsApp Web: kurze, dezente Übergänge (nur transform und opacity) statt hartem
@@ -12646,40 +12641,7 @@
   reduce.addEventListener('change', apply);
   apply();
 
-  /** Schalter „Animationen“ im Menü ⋮ (wie der App-Menü-Eintrag aus desktopentry.js: vor „Entkoppeln“). */
-  function extendMenu(menu) {
-    if (!menu.querySelector('.menu-info') || menu.querySelector('.motion-menu')) return;
-    const { t } = MeshI18n;
-    const on = userEnabled();
-    const item = document.createElement('button');
-    item.className = 'motion-menu';
-    item.setAttribute('role', 'menuitemcheckbox');
-    item.setAttribute('aria-checked', String(on && !reduce.matches));
-    // Stellt das System Bewegung ab (weniger Bewegung), gilt das – der Schalter ist dann gesperrt.
-    item.disabled = reduce.matches;
-    item.title = reduce.matches ? t('motion_system_off') : t('motion_hint');
-    const label = document.createElement('span');
-    label.textContent = t('motion');
-    const state = document.createElement('span');
-    state.className = 'motion-state';
-    state.textContent = on && !reduce.matches ? t('on') : t('off');
-    item.append(label, state);
-    item.onclick = () => {
-      // Erst umschalten: Ausgeschaltet verschwindet schon das Menü ohne Animation.
-      setEnabled(!on);
-      menu.remove();
-    };
-    menu.insertBefore(item, menu.querySelector('button.danger'));
-    // Das Menü steht schon; mit der neuen Zeile darf es nicht aus dem Fenster ragen (Höhe ohne laufende Animation).
-    const top = parseFloat(menu.style.top) || 0;
-    if (top + menu.offsetHeight > window.innerHeight - 8) menu.style.top = `${Math.max(floatTop(), window.innerHeight - 8 - menu.offsetHeight)}px`;
-  }
-
-  new MutationObserver((records) => {
-    for (const r of records) for (const n of r.addedNodes) if (n instanceof HTMLElement && n.classList.contains('menu')) extendMenu(n);
-  }).observe(document.body, { childList: true });
-
-  // Derselbe Schalter in Einstellungen → Chats (nav.js).
+  // Schalter „Animationen“ in Einstellungen → Chats (nav.js).
   document.addEventListener('meshup-settings', (e) => {
     if (e.detail.page !== 'chats') return;
     const { t } = MeshI18n;
@@ -12763,7 +12725,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 16;
+  const API_LEVEL = 17;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -12781,6 +12743,7 @@
   const LEVEL_14 = 'chatUnread netArchive';
   const LEVEL_15 = 'forwardTargets';
   const LEVEL_16 = 'gallery calls profileSet';
+  const LEVEL_17 = 'startTarget';
 
   /** Anfrage → nötige Stufe; was hier fehlt, gibt es seit Stufe 1. */
   const REQUEST_LEVEL = Object.freeze(
@@ -12794,6 +12757,7 @@
       ...LEVEL_14.split(' ').map((t) => [t, 14]),
       ...LEVEL_15.split(' ').map((t) => [t, 15]),
       ...LEVEL_16.split(' ').map((t) => [t, 16]),
+      ...LEVEL_17.split(' ').map((t) => [t, 17]),
     ]),
   );
 
@@ -12824,6 +12788,8 @@
     gallery: 16,
     callLog: 16,
     profileEdit: 16,
+    // Neuer Chat auch mit Kontakten im Netz (WhatsApp …) über „startTarget“.
+    newChatTargets: 17,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */
@@ -13390,7 +13356,7 @@
 
 // ---- src/renderer/emoticons.js ----
 'use strict';
-/* global floatTop, h, icon, toast */
+/* global h, icon, toast */
 
 /*
  * Emoticons beim Tippen zu Emojis wie bei WhatsApp Web und Telegram: „:)“ → 🙂, „:D“ → 😀, „<3“ → ❤️ … – dieselbe
@@ -13762,41 +13728,8 @@
     },
   };
 
-  /** Schalter im ⋮-Menü aus app.js (erkennbar an .menu-info) – vor „Entkoppeln“ bzw. „Abmelden“. */
-  function extendMenu(menu) {
-    if (!menu.querySelector('.menu-info') || menu.querySelector('.emoticons-menu')) return;
-    const lang = globalThis.MeshI18n?.lang || 'en';
-    const texts = Object.hasOwn(TEXTS, lang) ? TEXTS[lang] : TEXTS.en;
-    const on = enabled();
-    const item = h(
-      'button',
-      {
-        class: 'emoticons-menu',
-        role: 'menuitemcheckbox',
-        'aria-checked': on ? 'true' : 'false',
-        title: texts.hint,
-        onclick: () => {
-          menu.remove();
-          setEnabled(!on);
-          toast(on ? texts.off : texts.on);
-        },
-      },
-      h('span', {}, texts.label),
-      icon('check'),
-    );
-    menu.insertBefore(item, menu.querySelector('button.danger'));
-    // app.js hat das Menü schon platziert; mit der neuen Zeile darf es nicht aus dem Fenster ragen.
-    const r = menu.getBoundingClientRect();
-    if (r.bottom > window.innerHeight - 8) menu.style.top = `${Math.max(floatTop(), window.innerHeight - 8 - r.height)}px`;
-  }
-
-  if (typeof document !== 'undefined' && typeof MutationObserver === 'function' && typeof module === 'undefined') {
-    new MutationObserver((records) => {
-      for (const record of records) {
-        for (const node of record.addedNodes) if (node instanceof HTMLElement && node.classList.contains('menu')) extendMenu(node);
-      }
-    }).observe(document.body, { childList: true });
-    // Derselbe Schalter in Einstellungen → Chats (nav.js).
+  if (typeof document !== 'undefined' && typeof module === 'undefined') {
+    // Schalter in Einstellungen → Chats (nav.js).
     document.addEventListener('meshup-settings', (e) => {
       if (e.detail.page !== 'chats') return;
       const lang = globalThis.MeshI18n?.lang || 'en';
@@ -20771,6 +20704,8 @@ const TIMERS = [0, 24 * 3600000, 7 * 24 * 3600000, 90 * 24 * 3600000];
 const BROADCAST_MAX = 256;
 const STORY_BACKGROUNDS = ['#0078D4', '#7B47B8', '#1F7A72', '#B23A6B', '#E65100', '#2E7D4F', '#37474F', '#C2185B', '#5C6BC0', '#8D6E63'];
 const STORY_SHOW_MS = 6000;
+/** So lange darf das Bild eines Foto-Status auf sich warten lassen, bevor ein Hinweis erscheint. */
+const STORY_SLOW_MS = 6000;
 const STORY_KIND = { IMAGE: 0, VIDEO: 1, TEXT: 2 };
 /** Breite eines Handys (dp), auf die sich Schrift und Rand des Textstatus beziehen – der Rahmen hier rechnet um. */
 const STORY_PHONE_WIDTH = 400;
@@ -21432,36 +21367,78 @@ async function showContacts() {
   closeFloating();
   S.sideMode = 'contacts';
   S.contacts = null;
+  S.netTargets = null;
+  S.contactQuery = '';
   renderSidebar();
+  loadNetTargets();
   try {
     S.contacts = (await api.rpc('contacts')).contacts;
   } catch (e) {
     toast(errorText(e));
     S.contacts = [];
   }
-  if (S.sideMode === 'contacts') renderSidebar();
+  if (S.sideMode === 'contacts') renderContactRows();
+}
+
+/**
+ * Kontakte im Netz (WhatsApp …) für „Neuer Chat“ – dieselbe Auswahl wie beim Weiterleiten (Stufe 15, „forwardTargets“,
+ * nur die Abschnitte der Netze: Einzelchats und Kontakte ohne Chat). Gesucht wird auf dem Handy (Namen und Nummern);
+ * kommt die Kontaktliste des Netzes noch, kurz darauf noch einmal.
+ */
+const NT = { asked: 0, timer: 0, typing: 0 };
+
+async function loadNetTargets() {
+  clearTimeout(NT.timer);
+  if (!canUse('forwardContacts')) return;
+  const mine = ++NT.asked;
+  try {
+    const r = await api.rpc('forwardTargets', { query: (S.contactQuery || '').trim() });
+    if (mine !== NT.asked || S.sideMode !== 'contacts') return;
+    S.netTargets = { sections: (r.sections || []).filter((sec) => sec.section === 'network'), loading: r.loading || null };
+    if (r.loading) NT.timer = setTimeout(loadNetTargets, 1500);
+  } catch {
+    if (mine !== NT.asked) return;
+    S.netTargets = { sections: [], loading: null };
+  }
+  if (S.sideMode === 'contacts') renderContactRows();
 }
 
 function contactsSidebar() {
-  const q = (S.contactQuery || '').trim().toLowerCase();
-  const list = (S.contacts || []).filter((x) => !x.blocked && (!q || x.name.toLowerCase().includes(q)));
   return [
     h('div', { class: 'side-head sub' }, h('button', { class: 'icon-btn', title: t('back'), onclick: () => { S.sideMode = 'chats'; renderSidebar(); } }, icon('back')), h('h2', {}, t('new_chat'))),
-    h('label', { class: 'search' }, icon('search'), h('input', { type: 'search', placeholder: t('search_contacts'), value: S.contactQuery || '', oninput: (e) => { S.contactQuery = e.target.value; renderContactRows(); } })),
-    h('div', { class: 'chat-list', id: 'contact-list' }, contactRows(list)),
+    h(
+      'label',
+      { class: 'search' },
+      icon('search'),
+      h('input', {
+        type: 'search',
+        placeholder: t('search_contacts'),
+        value: S.contactQuery || '',
+        oninput: (e) => {
+          S.contactQuery = e.target.value;
+          renderContactRows();
+          // Im Netz sucht das Handy – kurz nach dem letzten Tastendruck.
+          clearTimeout(NT.typing);
+          NT.typing = setTimeout(loadNetTargets, 200);
+        },
+      }),
+    ),
+    h('div', { class: 'chat-list', id: 'contact-list' }, contactRows()),
   ];
 }
 
 function renderContactRows() {
-  const q = (S.contactQuery || '').trim().toLowerCase();
-  document.getElementById('contact-list')?.replaceChildren(...contactRows((S.contacts || []).filter((x) => !x.blocked && (!q || x.name.toLowerCase().includes(q)))));
+  document.getElementById('contact-list')?.replaceChildren(...contactRows());
 }
 
-function contactRows(list) {
+function contactRows() {
   if (!S.contacts) return [h('div', { class: 'empty-list' }, h('div', { class: 'spinner center' }))];
+  const q = (S.contactQuery || '').trim().toLowerCase();
+  const list = S.contacts.filter((x) => !x.blocked && (!q || x.name.toLowerCase().includes(q)));
+  const net = netTargetRows();
   return [
-    h('div', { class: 'chat-row', onclick: () => newGroup() }, h('span', { class: 'round-icon big' }, icon('group')), h('div', { class: 'body' }, h('span', { class: 'title' }, t('new_group')))),
-    h('div', { class: 'list-label' }, t('contacts')),
+    q ? null : h('div', { class: 'chat-row', onclick: () => newGroup() }, h('span', { class: 'round-icon big' }, icon('group')), h('div', { class: 'body' }, h('span', { class: 'title' }, t('new_group')))),
+    list.length || !net.length ? h('div', { class: 'list-label' }, t('contacts')) : null,
     ...(list.length
       ? list.map((x) =>
           h(
@@ -21471,8 +21448,69 @@ function contactRows(list) {
             h('div', { class: 'body' }, h('div', { class: 'line' }, h('span', { class: 'title' }, x.name)), h('div', { class: 'line' }, h('span', { class: 'preview' }, x.about || shortIdText(x.shortId)))),
           ),
         )
-      : [h('div', { class: 'empty-list' }, t('no_contacts'))]),
-  ];
+      : net.length
+        ? []
+        : [h('div', { class: 'empty-list' }, t('no_contacts'))]),
+    ...net,
+  ].filter(Boolean);
+}
+
+/** Abschnitte „Über WhatsApp“ …: Klick öffnet den Chat bzw. legt ihn über die Bridge an (Stufe 17). */
+function netTargetRows() {
+  const nt = S.netTargets;
+  if (!nt) return [];
+  const rows = [];
+  for (const sec of nt.sections) {
+    if (!sec.targets?.length) continue;
+    rows.push(h('div', { class: 'list-label' }, t('forward_via', { name: sec.network || t('forward_contacts') })));
+    for (const tg of sec.targets) {
+      const chat = S.chats.some((c) => c.id === tg.id);
+      const locked = !chat && !canUse('newChatTargets');
+      const busy = S.startingTarget === tg.id;
+      rows.push(
+        h(
+          'div',
+          {
+            class: `chat-row${locked ? ' locked' : ''}${busy ? ' busy' : ''}`,
+            title: locked ? lockTitle('newChatTargets', tg.title) : null,
+            onclick: () => !locked && !S.startingTarget && startNetChat(tg),
+          },
+          avatar(tg.avatarId ?? null, 49, tg.title, tg.id, !!tg.group),
+          h('div', { class: 'body' }, h('div', { class: 'line' }, h('span', { class: 'title' }, tg.title)), tg.subtitle ? h('div', { class: 'line' }, h('span', { class: 'preview' }, tg.subtitle)) : null),
+          busy ? h('div', { class: 'spinner small' }) : null,
+        ),
+      );
+    }
+  }
+  if (nt.loading) {
+    const last = nt.sections.at(-1);
+    if (!(last?.network === nt.loading && last.targets?.length)) rows.push(h('div', { class: 'list-label' }, t('forward_via', { name: nt.loading })));
+    rows.push(h('div', { class: 'pick-loading' }, h('div', { class: 'spinner small' }), h('span', {}, t('forward_contacts_loading'))));
+  }
+  return rows;
+}
+
+async function startNetChat(tg) {
+  // Schon ein Chat (Einzelchat im Netz): gleich öffnen.
+  if (S.chats.some((c) => c.id === tg.id)) {
+    S.sideMode = 'chats';
+    renderSidebar();
+    openChat(tg.id);
+    return;
+  }
+  S.startingTarget = tg.id;
+  renderContactRows();
+  try {
+    const r = await api.rpc('startTarget', { target: tg.id });
+    S.sideMode = 'chats';
+    renderSidebar();
+    openChat(r.chat);
+  } catch (e) {
+    toast(errorText(e));
+  } finally {
+    S.startingTarget = null;
+    if (S.sideMode === 'contacts') renderContactRows();
+  }
 }
 
 async function startChatWith(key) {
@@ -21904,6 +21942,8 @@ function openStoryViewer(authorKey, storyId = null) {
   let elapsed = 0;
   let length = STORY_SHOW_MS;
   let paused = false;
+  // Das Bild eines Foto-Status kommt noch vom Handy: Die Zeit steht still (showStoryImage).
+  let loading = false;
   const bars = h('div', { class: 'sv-bars' });
   const head = h('div', { class: 'sv-head' });
   const stage = h('div', { class: 'sv-stage' });
@@ -21986,7 +22026,7 @@ function openStoryViewer(authorKey, storyId = null) {
   }
 
   function tick() {
-    if (paused) return;
+    if (paused || loading) return;
     const now = performance.now();
     const video = stage.querySelector('video');
     const p = video && video.duration ? video.currentTime / video.duration : (elapsed + (now - started)) / length;
@@ -22104,12 +22144,71 @@ function openStoryViewer(authorKey, storyId = null) {
     paused = v;
     const video = stage.querySelector('video');
     if (v) {
-      elapsed += performance.now() - started;
+      if (!loading) elapsed += performance.now() - started;
       video?.pause();
     } else {
       started = performance.now();
       video?.play().catch(() => {});
     }
+  }
+
+  /**
+   * Foto-Status: Bis das Bild vom Handy da ist, steht die Zeit still und ein Ladekreis da – sonst liefe der Status
+   * ab, bevor man ihn sieht. Dauert es länger als STORY_SLOW_MS, sagt ein Hinweis darunter, dass das Handy noch lädt;
+   * schlägt es fehl, gibt es „Erneut versuchen“.
+   */
+  function showStoryImage(s) {
+    loading = true;
+    const still = () => authors[ai]?.stories[si] === s;
+    const wait = h('div', { class: 'v-msg sv-wait' }, h('div', { class: 'spinner' }));
+    stage.replaceChildren(wait);
+    const slow = setTimeout(() => {
+      if (still() && loading) wait.append(h('span', {}, t('status_loading_slow')));
+    }, STORY_SLOW_MS);
+    loadStoryMedia(s)
+      .then((url) => {
+        clearTimeout(slow);
+        if (!still()) return;
+        const img = h('img', { alt: '' });
+        img.src = url;
+        stage.replaceChildren(img);
+        loading = false;
+        started = performance.now();
+      })
+      .catch(() => {
+        clearTimeout(slow);
+        if (still()) stage.replaceChildren(storyFailed(icon('image'), t('status_load_failed'), () => showStoryImage(s)));
+      });
+  }
+
+  /** Hinweis statt des Mediums, mit „Erneut versuchen“ (die Zeit bleibt stehen). */
+  function storyFailed(sym, text, retry) {
+    loading = true;
+    return h(
+      'div',
+      { class: 'v-msg sv-wait' },
+      sym,
+      h('span', {}, text),
+      h(
+        'button',
+        {
+          class: 'pill',
+          onclick: (e) => {
+            e.stopPropagation();
+            retry();
+          },
+        },
+        icon('replay'),
+        t('retry_load'),
+      ),
+    );
+  }
+
+  /** Das nächste Foto schon holen, damit es beim Weiterblättern gleich dasteht. */
+  function preloadNext() {
+    const a = authors[ai];
+    const next = a?.stories[si + 1] || authors[ai + 1]?.stories[0];
+    if (next?.kind === STORY_KIND.IMAGE) loadStoryMedia(next).catch(() => {});
   }
 
   function show() {
@@ -22120,6 +22219,7 @@ function openStoryViewer(authorKey, storyId = null) {
     elapsed = 0;
     started = performance.now();
     paused = false;
+    loading = false;
     length = STORY_SHOW_MS;
     bars.replaceChildren(...a.stories.map((x, i) => h('span', { class: i < si ? 'done' : i === si ? 'on' : '' }, h('i'))));
     // replaceChildren machte aus null den Text „null“ – leere Plätze vorher herausnehmen.
@@ -22170,9 +22270,7 @@ function openStoryViewer(authorKey, storyId = null) {
       stage.replaceChildren(text);
       fitTextStory(text, s.textScale);
     } else if (s.kind === STORY_KIND.IMAGE) {
-      const img = h('img', { alt: '' });
-      stage.replaceChildren(img);
-      loadStoryMedia(s).then((url) => { img.src = url; }).catch(() => stage.replaceChildren(h('div', { class: 'v-msg' }, t('photo_unavailable'))));
+      showStoryImage(s);
     } else {
       setPaused(true);
       const wait = h('div', { class: 'v-msg' }, h('div', { class: 'spinner' }));
@@ -22187,8 +22285,11 @@ function openStoryViewer(authorKey, storyId = null) {
           started = performance.now();
           playVideo(v);
         })
-        .catch((e) => stage.replaceChildren(h('div', { class: 'v-msg' }, errorText(e))));
+        .catch((e) => {
+          if (authors[ai]?.stories[si] === s) stage.replaceChildren(storyFailed(icon('video'), errorText(e), () => show()));
+        });
     }
+    preloadNext();
     if (a.mine) {
       foot.replaceChildren(...[linkCard, caption, h('button', { class: 'sv-views', onclick: () => storyViews(s) }, icon('eye'), t('views_n', { count: s.views || 0 }), likeCount(s.likes))].filter(Boolean));
     } else {
@@ -22437,7 +22538,7 @@ function loadStoryMedia(s) {
  *   - Anrufe: die Anrufliste vom Handy (Stufe 16, Anfrage „calls“ und Ereignis „calls“), Zähler für neue verpasste.
  *   - Einstellungen: was dieser Computer bzw. Browser selbst einstellt (Design, Benachrichtigungen …), dazu das
  *     verknüpfte Handy, Tastaturkürzel und Hilfe. Andere Teile hängen eigene Zeilen über das Ereignis
- *     „meshup-settings“ ein (motion.js, emoticons.js, update.js, desktopentry.js) – siehe settingsExtras.
+ *     „meshup-settings“ ein (motion.js, emoticons.js, update.js, desktopentry.js – im Menü ⋮ stehen sie nicht mehr).
  *   - Profil: Name, Info und Profilbild – geändert auf dem Handy (Stufe 16, Anfrage „profileSet“).
  */
 
@@ -22614,10 +22715,8 @@ function settingsExtras(page) {
         disabled: !!r.disabled,
         hint: r.hint,
         cls: r.cls || '',
-        onChange: (v) => {
-          r.onChange(v);
-          renderSidebar();
-        },
+        // Manches speichert erst asynchron (App-Menü): danach neu zeichnen, sonst spränge der Schalter kurz zurück.
+        onChange: (v) => Promise.resolve(r.onChange(v)).finally(() => renderSidebar()),
       });
     }
     if (r.kind === 'button') return setRow({ iconName: r.iconName || null, title: r.title, sub: r.sub, onClick: r.onClick, chevron: false, disabled: !!r.disabled });
@@ -22839,7 +22938,7 @@ function profilePhotoMenu(anchor) {
   const me = S.profile;
   const menu = h(
     'div',
-    { class: 'menu profile-photo-menu' },
+    { class: 'menu with-icons profile-photo-menu' },
     me?.avatarId ? menuButton(t('photo_view'), 'eye', () => openAvatarViewer(me.avatarId, me.name)) : null,
     menuButton(t('photo_upload'), 'image', () => pickProfilePhoto()),
     me?.avatarId ? menuButton(t('photo_remove'), 'delete', () => removeProfilePhoto(), true) : null,
@@ -23195,19 +23294,96 @@ function isGalleryVideo(m) {
   return m.kind === KIND.FILE && isVideo(m.file?.mime);
 }
 
-/** Quadratische Kachel: Foto bzw. Vorschaubild, Videos mit Dauer. */
+/**
+ * Bilder der Übersicht laden: nur Kacheln, die (gleich) zu sehen sind, und höchstens GALLERY_PARALLEL zugleich – mit
+ * 60 Fotos auf einmal liefen Anfragen sonst ins Zeitlimit und Kacheln blieben leer. Schlägt eins fehl, noch einmal nach
+ * kurzer Zeit; danach steht ein Symbol da, ein Klick versucht es erneut.
+ */
+const GALLERY_PARALLEL = 4;
+const GQ = { running: 0, queue: [], observer: null };
+
+function galleryObserver() {
+  if (!GQ.observer) {
+    GQ.observer = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          if (!e.isIntersecting) continue;
+          GQ.observer.unobserve(e.target);
+          e.target.loadTile?.();
+        }
+      },
+      { rootMargin: '300px' },
+    );
+  }
+  return GQ.observer;
+}
+
+function pumpGallery() {
+  while (GQ.running < GALLERY_PARALLEL && GQ.queue.length) {
+    const job = GQ.queue.shift();
+    // Inzwischen weg (anderer Reiter, Leiste zu): nicht mehr laden.
+    if (!job.tile.isConnected) continue;
+    GQ.running++;
+    job.run().finally(() => {
+      GQ.running--;
+      pumpGallery();
+    });
+  }
+}
+
+/** Foto bzw. Vorschaubild einer Kachel; null, wenn es keins gibt (Video ohne Vorschaubild). */
+function tileSource(m) {
+  if (m.kind === KIND.IMAGE) return () => loadMedia(m.id, { message: m.id });
+  if (m.file?.thumb) return () => loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true });
+  return null;
+}
+
+/** Quadratische Kachel: Foto bzw. Vorschaubild, Videos mit Dauer; ohne Bild ein Symbol. */
 function galleryTile(m, onClick) {
-  const img = h('img', { alt: '', loading: 'lazy' });
+  const img = h('img', { alt: '' });
   const video = isGalleryVideo(m);
   const tile = h(
     'button',
-    { class: 'gallery-tile', title: m.text || '', onclick: onClick },
+    { class: 'gallery-tile loading', title: m.text || '' },
+    h('span', { class: 'gallery-ph' }, icon(video ? 'video' : 'image')),
     img,
     video ? h('span', { class: 'gallery-video' }, icon('video'), m.file?.ms ? duration(m.file.ms) : null) : null,
   );
-  const p = m.kind === KIND.IMAGE ? loadMedia(m.id, { message: m.id }) : m.file?.thumb ? loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true }) : null;
-  p?.then((url) => setImageSource(img, url)).catch(() => tile.classList.add('broken'));
-  if (!p) tile.classList.add('broken');
+  const source = tileSource(m);
+  let tries = 0;
+  const load = () => {
+    if (!source) {
+      tile.classList.replace('loading', 'broken');
+      return;
+    }
+    tile.classList.remove('broken');
+    tile.classList.add('loading');
+    GQ.queue.push({
+      tile,
+      run: () =>
+        source()
+          .then((url) => {
+            setImageSource(img, url);
+            tile.classList.remove('loading', 'broken');
+          })
+          .catch(() => {
+            tries++;
+            if (tries < 2) setTimeout(load, 1500);
+            else tile.classList.replace('loading', 'broken');
+          }),
+    });
+    pumpGallery();
+  };
+  tile.loadTile = load;
+  tile.onclick = (e) => {
+    // Ohne Bild: noch einmal versuchen; das Vollbild öffnet trotzdem (es lädt selbst).
+    if (tile.classList.contains('broken') && source) {
+      tries = 0;
+      load();
+    }
+    onClick(e);
+  };
+  galleryObserver().observe(tile);
   return tile;
 }
 
@@ -30709,10 +30885,10 @@ setInterval(() => {
 
 /*
  * Update-Hinweis der Oberfläche (Hauptprozess: main/updater.js). Läuft neben app.js, ohne es
- * anzufassen: ein Banner oben in der Seitenleiste bzw. über der Kopplungskarte, im ⋮-Menü die
- * Version und „Nach Updates suchen“. app.js baut Seitenleiste, Kopplungsseite und Menü bei jedem
- * Rendern neu auf; MutationObserver hängen die Teile dann wieder ein. Texte en/de, Sprache wie
- * in i18n.js.
+ * anzufassen: ein Banner oben in der Seitenleiste bzw. über der Kopplungskarte, in Einstellungen →
+ * Hilfe und Info die Version und „Nach Updates suchen“ (Ereignis „meshup-settings“, nav.js). app.js
+ * baut Seitenleiste und Kopplungsseite bei jedem Rendern neu auf; ein MutationObserver hängt das
+ * Banner dann wieder ein. Texte en/de, Sprache wie in i18n.js.
  */
 (() => {
   const api = window.meshupUpdate;
@@ -30904,39 +31080,6 @@ setInterval(() => {
     banner.classList.toggle('in-pair', !!card);
   }
 
-  /** Ergänzt das ⋮-Menü aus app.js um Version und Updatesuche. */
-  function extendMenu(menu) {
-    const info = menu.querySelector('.menu-info');
-    if (!info || !st || menu.querySelector('.update-menu')) return;
-    info.append(el('div', { class: 'update-version' }, t('version', { version: st.version })));
-    if (!st.enabled) {
-      info.append(el('div', {}, t(`off_${st.reason}`)));
-    } else {
-      const downloading = st.status === 'downloading';
-      const label = st.status === 'ready' ? t('menu_restart') : downloading ? t('menu_downloading', { percent: percent(st.percent) }) : t('menu_check');
-      const action = st.status === 'ready' ? install : check;
-      const item = el(
-        'button',
-        {
-          class: 'update-menu',
-          disabled: downloading,
-          onclick: () => {
-            menu.remove();
-            action();
-          },
-        },
-        label,
-      );
-      menu.insertBefore(item, menu.querySelector('button.danger'));
-    }
-    // app.js hat das Menü schon platziert; mit den neuen Zeilen darf es nicht aus dem Fenster ragen. Gemessen ohne die
-    // laufende Einblend-Animation (offsetWidth/offsetHeight statt des skalierten Rechtecks).
-    const top = parseFloat(menu.style.top) || 0;
-    const left = parseFloat(menu.style.left) || 0;
-    if (top + menu.offsetHeight > window.innerHeight - 8) menu.style.top = `${Math.max(floatTop(), window.innerHeight - 8 - menu.offsetHeight)}px`;
-    if (left + menu.offsetWidth > window.innerWidth - 8) menu.style.left = `${Math.max(8, window.innerWidth - 8 - menu.offsetWidth)}px`;
-  }
-
   function apply(next) {
     if (!next) return;
     st = next;
@@ -30976,7 +31119,7 @@ setInterval(() => {
     }
   }
 
-  // Version und Updatesuche auch in Einstellungen → Hilfe und Info (nav.js).
+  // Version und Updatesuche in Einstellungen → Hilfe und Info (nav.js).
   document.addEventListener('meshup-settings', (e) => {
     if (e.detail.page !== 'help' || !st) return;
     if (!st.enabled) {
@@ -30989,11 +31132,6 @@ setInterval(() => {
   });
 
   new MutationObserver(place).observe(document.getElementById('root'), { childList: true, subtree: true });
-  new MutationObserver((records) => {
-    for (const record of records) {
-      for (const node of record.addedNodes) if (node instanceof HTMLElement && node.classList.contains('menu')) extendMenu(node);
-    }
-  }).observe(document.body, { childList: true });
 
   api.onState(apply);
   api.state().then((initial) => st || apply(initial));
@@ -31002,15 +31140,14 @@ setInterval(() => {
 
 // ---- src/renderer/desktopentry.js ----
 'use strict';
-/* global floatTop, h, icon, toast */
+/* global h, icon, toast */
 
 /*
- * „Im App-Menü anzeigen“ im ⋮-Menü – nur wenn MeshUp unter Linux als AppImage läuft (Hauptprozess:
- * main/desktopentry.js legt meshup.desktop und die Symbole an bzw. entfernt sie). Eine eigene
- * Einstellungsseite gibt es nicht; im ⋮-Menü stehen schon Version und Updates. Das Symbol im
- * Infobereich taugt nicht als einziger Ort: Unter GNOME – wo das Problem auffällt – fehlt der
- * Infobereich ohne Erweiterung. Wie update.js hängt sich der Eintrag per MutationObserver in das
- * Menü aus app.js. Texte en/de, Sprache wie in i18n.js.
+ * „Im App-Menü anzeigen“ in Einstellungen → Hilfe und Info – nur wenn MeshUp unter Linux als AppImage
+ * läuft (Hauptprozess: main/desktopentry.js legt meshup.desktop und die Symbole an bzw. entfernt sie).
+ * Das Symbol im Infobereich taugt nicht als einziger Ort: Unter GNOME – wo das Problem auffällt – fehlt
+ * der Infobereich ohne Erweiterung. Wie update.js hängt sich der Schalter über das Ereignis
+ * „meshup-settings“ ein (nav.js). Texte en/de, Sprache wie in i18n.js.
  */
 (() => {
   const api = window.meshupDesktopEntry;
@@ -31046,38 +31183,7 @@ setInterval(() => {
     }
   }
 
-  /** Ergänzt das ⋮-Menü aus app.js (erkennbar an .menu-info) um den Schalter – vor „Entkoppeln“. */
-  function extendMenu(menu) {
-    if (!st?.available || !menu.querySelector('.menu-info') || menu.querySelector('.desktop-entry-menu')) return;
-    const item = h(
-      'button',
-      {
-        class: 'desktop-entry-menu',
-        role: 'menuitemcheckbox',
-        'aria-checked': st.enabled ? 'true' : 'false',
-        title: texts.hint,
-        onclick: () => {
-          menu.remove();
-          toggle(!st.enabled);
-        },
-      },
-      h('span', {}, texts.label),
-      icon('check'),
-    );
-    menu.insertBefore(item, menu.querySelector('button.danger'));
-    // app.js hat das Menü schon platziert; mit der neuen Zeile darf es nicht aus dem Fenster ragen (Höhe ohne laufende
-    // Einblend-Animation).
-    const top = parseFloat(menu.style.top) || 0;
-    if (top + menu.offsetHeight > window.innerHeight - 8) menu.style.top = `${Math.max(floatTop(), window.innerHeight - 8 - menu.offsetHeight)}px`;
-  }
-
-  new MutationObserver((records) => {
-    for (const record of records) {
-      for (const node of record.addedNodes) if (node instanceof HTMLElement && node.classList.contains('menu')) extendMenu(node);
-    }
-  }).observe(document.body, { childList: true });
-
-  // Derselbe Schalter in Einstellungen → Hilfe und Info (nav.js).
+  // Schalter in Einstellungen → Hilfe und Info (nav.js).
   document.addEventListener('meshup-settings', (e) => {
     if (e.detail.page !== 'help' || !st?.available) return;
     e.detail.add({ kind: 'toggle', cls: 'desktop-entry-setting', title: texts.label, sub: texts.hint, checked: !!st.enabled, onChange: (on) => toggle(on) });
