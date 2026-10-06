@@ -260,6 +260,7 @@
     contact_info: 'Contact info',
     network_info: 'Chat info',
     via_network: 'via {name}',
+    net_no_files: '{name} chats don’t take files – only text.',
     net_badge_title: 'Chat in {name} via your bridge',
     // Menü zum Chat in der Chatliste (chatmenu.js)
     cm_menu: 'Chat menu',
@@ -1098,6 +1099,7 @@
     contact_info: 'Kontaktinfo',
     network_info: 'Chatinfo',
     via_network: 'über {name}',
+    net_no_files: 'In {name}-Chats gehen keine Dateien – nur Text.',
     net_badge_title: 'Chat in {name} über deine Bridge',
     // Menü zum Chat in der Chatliste (chatmenu.js)
     cm_menu: 'Menü zum Chat',

@@ -4,7 +4,7 @@
    openSendMenu, videoBox, sweepVideos, pauseVideos, MeshPhoneCompat, pollMessages, locationRequestEl, requestLiveLocation, canRequestLiveLocation, cardEl, cardPreview, openMessageInfo,
    musicEl, isAudioFile, pauseMusic, musicPreview, toggleEmojiPanel, openReactionPicker, attachEmojiSuggest, updateEmojiSuggest, hideEmojiSuggest, emojiUsed,
    MeshNotify, MeshMotion, pollEnded, pollStatus, schedulePollRender, locreqState, locreqUntil, scheduleLocreqRender, locreqConfirm,
-   MeshEmoticons, chatRowMenuButton, onChatRowContextMenu, onChatRowMenuKey, MeshImageFile, callDuration */
+   MeshEmoticons, chatRowMenuButton, onChatRowContextMenu, onChatRowMenuKey, MeshImageFile, callDuration, MeshNetCaps */
 
 /*
  * Oberfläche von MeshUp am Computer. Alle Daten kommen per RPC vom Handy (window.meshup.rpc);
@@ -2141,16 +2141,17 @@ function actionsEl(m) {
     openMessageMenu(m, more);
   };
   if (m.deleted) return h('div', { class: 'actions' }, more);
-  // In einer Broadcast-Liste sähe niemand eine Reaktion – reagiert wird im Einzelchat.
-  const react = currentChat()?.broadcast ? null : h('button', { title: t('react') }, icon('emoji'));
+  // In einer Broadcast-Liste sähe niemand eine Reaktion – reagiert wird im Einzelchat. Netz-Chats: nur, was das Netz kann.
+  const chat = currentChat();
+  const react = chat?.broadcast || !MeshNetCaps.allows(chat, 'react') ? null : h('button', { title: t('react') }, icon('emoji'));
   if (react) {
     react.onclick = (e) => {
       e.stopPropagation();
       openReactions(m, react);
     };
   }
-  const reply = h('button', { title: t('reply') }, icon('reply'));
-  reply.onclick = () => startReply(m);
+  const reply = MeshNetCaps.allows(chat, 'reply') ? h('button', { title: t('reply') }, icon('reply')) : null;
+  if (reply) reply.onclick = () => startReply(m);
   return h('div', { class: 'actions' }, (m.outgoing ? [more, react, reply] : [reply, react, more]).filter(Boolean));
 }
 
@@ -2778,12 +2779,14 @@ function renderComposer() {
   if (!box) return;
   const connected = S.app.connected;
   const recording = !!S.recording && S.recording.chat === S.open;
-  // Netz-Chats: Medien und Sprachnachrichten erst mit Stufe 11 auf dem Handy (vorher nur Text über die Bridge).
-  const mediaFeature = currentChat()?.network ? 'netMedia' : 'media';
-  const voiceFeature = currentChat()?.network ? 'netMedia' : 'voice';
+  // Netz-Chats: Medien und Sprachnachrichten erst mit Stufe 11 auf dem Handy (vorher nur Text über die Bridge) – und nur,
+  // soweit das Netz sie annimmt (netcaps.js; etwa Snapchat: nur Text, dann weder Büroklammer noch Mikrofon).
+  const chat = currentChat();
+  const mediaFeature = chat?.network ? 'netMedia' : 'media';
+  const voiceFeature = chat?.network ? 'netMedia' : 'voice';
   // Was die Eingabezeile bestimmt. Bleibt es gleich (neuer Stand vom Handy, Antworten, Abbrechen …), bleibt das Feld
   // stehen – mit Fokus, Cursor, Rückgängig und angefangener Eingabe (IME); nur die Leiste darüber wechselt.
-  const rowSig = JSON.stringify([S.open, connected, recording, S.editing?.id ?? null, canUse(mediaFeature), lockTitle(mediaFeature, ''), canUse(voiceFeature), lockTitle(voiceFeature, '')]);
+  const rowSig = JSON.stringify([S.open, connected, recording, S.editing?.id ?? null, canUse(mediaFeature), lockTitle(mediaFeature, ''), canUse(voiceFeature), lockTitle(voiceFeature, ''), MeshNetCaps.signature(chat)]);
   const topSig = recording ? null : JSON.stringify(S.editing ? ['edit', S.editing.id, S.editing.text] : S.replyTo ? ['reply', S.replyTo.id, S.replyTo.outgoing, S.replyTo.sender, replyText(S.replyTo), S.replyTo.kind] : null);
   const oldTop = box.querySelector(':scope > .reply-bar:not(.leaving)');
   if (box._row === rowSig && box.querySelector(recording ? '.compose-row.recording' : '#input')) {
@@ -2849,11 +2852,13 @@ function renderComposer() {
     e.stopPropagation();
     toggleEmojiPanel(input);
   };
-  const attachBtn = h('button', { class: 'icon-btn', title: lockTitle(mediaFeature, t('attach')), disabled: !connected || !!S.editing || !canUse(mediaFeature) }, icon('attach'));
-  attachBtn.onclick = (e) => {
-    e.stopPropagation();
-    openAttachMenu(attachBtn);
-  };
+  const attachBtn = MeshNetCaps.attach(chat) ? h('button', { class: 'icon-btn', title: lockTitle(mediaFeature, t('attach')), disabled: !connected || !!S.editing || !canUse(mediaFeature) }, icon('attach')) : null;
+  if (attachBtn) {
+    attachBtn.onclick = (e) => {
+      e.stopPropagation();
+      openAttachMenu(attachBtn);
+    };
+  }
   // Rechts wie bei Element X: leer ein schlichtes Mikrofon, mit Text (oder beim Bearbeiten) der runde
   // Senden-Knopf – beide am selben Platz, composerChanged() schaltet um.
   const voiceTitle = lockTitle(voiceFeature, t('record_voice'));
@@ -2976,7 +2981,8 @@ function composerChanged() {
   const action = document.getElementById('compose-action');
   if (!input || !action) return;
   if (S.open && !S.editing) S.drafts.set(S.open, input.value);
-  const ready = !!S.editing || !!input.value.trim();
+  // Ein Netz ohne Sprachnachrichten (netcaps.js): immer der Senden-Knopf statt des Mikrofons.
+  const ready = !!S.editing || !!input.value.trim() || !MeshNetCaps.allows(currentChat(), 'voice');
   action.classList.toggle('ready', ready);
   // Der ausgeblendete Knopf ist sofort weder klick- noch fokussierbar, auch während er noch ausblendet.
   document.getElementById('mic-btn').inert = ready;
@@ -2985,16 +2991,18 @@ function composerChanged() {
 
 function openAttachMenu(anchor) {
   if (toggledShut('.menu.attach-menu')) return;
+  const chat = currentChat();
   const item = (name, label, fn) => h('button', { onclick: () => { closeFloating(); fn(); } }, icon(name), h('span', {}, label));
   const lockedItem = (name, label, feature, fn) =>
     h('button', { disabled: !canUse(feature), title: canUse(feature) ? null : lockTitle(feature, label), onclick: () => { closeFloating(); fn(); } }, icon(name), h('span', {}, label));
   const menu = h(
     'div',
     { class: 'menu with-icons attach-menu' },
-    item('image', t('photos_videos'), () => pickAndSend(false)),
-    item('doc', t('document'), () => pickAndSend(true)),
+    // Netz-Chats: nur, was das Netz laut Fähigkeiten annimmt (netcaps.js).
+    MeshNetCaps.media(chat) ? item('image', t('photos_videos'), () => pickAndSend(false)) : null,
+    MeshNetCaps.allows(chat, 'files') ? item('doc', t('document'), () => pickAndSend(true)) : null,
     // Umfragen nicht an Broadcast-Listen (abgestimmt würde in jedem Einzelchat für sich); in Netz-Chats ab Stufe 12, ohne Laufzeit.
-    currentChat()?.broadcast ? null : currentChat()?.network ? lockedItem('poll', t('poll'), 'netPolls', () => pollDialog()) : item('poll', t('poll'), () => pollDialog()),
+    chat?.broadcast || !MeshNetCaps.allows(chat, 'poll') ? null : chat?.network ? lockedItem('poll', t('poll'), 'netPolls', () => pollDialog()) : item('poll', t('poll'), () => pollDialog()),
     // Bitte um den Live-Standort: nur in Einzelchats; mit älterer App auf dem Handy gesperrt (Stufe 7).
     canRequestLiveLocation() && !currentChat()?.network ? lockedItem('place', t('locreq_request'), 'locationRequest', () => requestLiveLocation()) : null,
   );

@@ -2,7 +2,7 @@
 /* global floatTop, api, S, h, icon, t, toast, errorText, closeFloating, placeNear, dialog, KIND, STATUS, fmtTime, avatar, renderComposer, renderMessages,
    openReactions, copyImageMessage, saveMessageFile, openMessageFile, overlayRoot, replyText, quoteEl, setStarred, setPinned, quoteThumb, canUse,
    lockTitle, openPanel, closePanel, panelHead, sameDay, isYesterday, fmtDayMonth, fmtFull, plainText, emojiCount, bigEmojiEl, bubbleEl, tickIcon,
-   fmtShort, metaEl, currentChat, avatarKind, MeshDelivery, cardEl, openCard, saveCard, netBadge */
+   fmtShort, metaEl, currentChat, avatarKind, MeshDelivery, cardEl, openCard, saveCard, netBadge, MeshNetCaps */
 
 /*
  * Was man mit einer Nachricht tun kann (Menü per Rechtsklick oder ⌄): antworten, reagieren,
@@ -26,9 +26,11 @@ function openMessageMenu(m, anchor, point) {
   closeFloating();
   const items = [];
   if (!m.deleted && m.kind !== KIND.CALL && !m.system) {
-    items.push(menuButton(t('reply'), 'reply', () => startReply(m)));
+    // Netz-Chats: Antworten und Reaktionen nur, wenn das Netz sie kennt (netcaps.js).
+    const chat = currentChat();
+    if (MeshNetCaps.allows(chat, 'reply')) items.push(menuButton(t('reply'), 'reply', () => startReply(m)));
     // In einer Broadcast-Liste sähe niemand eine Reaktion – reagiert wird im Einzelchat.
-    if (!currentChat()?.broadcast) items.push(menuButton(t('react'), 'emoji', () => openReactions(m, anchor || document.querySelector(`.msg[data-id="${CSS.escape(m.id)}"] .bubble`))));
+    if (!chat?.broadcast && MeshNetCaps.allows(chat, 'react')) items.push(menuButton(t('react'), 'emoji', () => openReactions(m, anchor || document.querySelector(`.msg[data-id="${CSS.escape(m.id)}"] .bubble`))));
   }
   // Wie in der App: Text, Bildunterschrift bzw. die Frage einer Umfrage.
   if (!m.deleted && m.text && (m.kind === KIND.TEXT || m.kind === KIND.IMAGE || m.kind === KIND.FILE || m.kind === KIND.POLL)) {

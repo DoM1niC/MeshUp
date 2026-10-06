@@ -66,6 +66,10 @@
  *      prüft gegen seine Länge (0 ≤ Anfang < Ende ≤ Länge, beim Status höchstens 90 s – sonst BAD_REQUEST, Länge nicht
  *      lesbar: VIDEO) und schickt nur den Ausschnitt. Status-Videos bis 90 s (Profil storyVideoMaxMs = 90000). Ältere
  *      Handys überlesen die Felder und schicken das ganze Video (Status: dessen Anfang) – Zuschneiden erst ab dieser Stufe
+ *      Ohne neue Stufe: an Netz-Chats netCaps {reply, react, edit, delete, poll, location, cards, images, videos, audio,
+ *      voice, files, typing} – was das Netz laut Bridge kann (netcaps.js; etwa Snapchat: nur Text, Antworten, Reaktionen);
+ *      canEdit und canRevoke an Nachrichten in Netz-Chats nach dessen Fristen. Ältere Handys schicken netCaps nicht – dann
+ *      gilt wie bisher alles
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */

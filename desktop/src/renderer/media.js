@@ -1,7 +1,7 @@
 'use strict';
 /* global api, S, h, setChildren, icon, t, toast, errorText, closeFloating, KIND, loadMedia, bytes, duration, renderComposer, renderMessages, fmtTime, senderOf, overlayRoot, MeshVoiceWave,
    videoTransfer, viewerVideo, leaveViewerVideo, toggleViewerVideo, videoEscape, MeshVoiceLimits, currentChat, MeshMusicInfo, MeshMotion, setImageSource,
-   MeshEmoticons, MeshImageFile */
+   MeshEmoticons, MeshImageFile, MeshNetCaps */
 
 /*
  * Medien am Computer: Fotos, Videos und Dateien senden (Auswahl, Ziehen & Ablegen, Einfügen aus der
@@ -37,12 +37,24 @@ async function fromFileList(list) {
   return out;
 }
 
+/**
+ * Nimmt der offene Chat überhaupt Dateien? Ein Netz nur für Text (netcaps.js, etwa Snapchat) nicht – dann ein Hinweis
+ * statt des Sendedialogs.
+ */
+function filesAccepted() {
+  const chat = currentChat();
+  if (MeshNetCaps.anyFile(chat)) return true;
+  toast(t('net_no_files', { name: chat?.netLabel || chat?.network || '' }));
+  return false;
+}
+
 /** Einfügen (Strg+V) im Eingabefeld: Bilder und kopierte Dateien werden zu Anhängen. */
 async function onPaste(e) {
   if (!S.open || !S.app.connected) return;
   const items = e.clipboardData?.files;
   if (items && items.length) {
     e.preventDefault();
+    if (!filesAccepted()) return;
     const files = await fromFileList(items);
     if (files.length) openSendDialog(files.map((f) => attachment(f)));
     return;
@@ -52,6 +64,8 @@ async function onPaste(e) {
   const text = e.clipboardData?.getData('text/plain') || '';
   const copied = copiedFilePaths(e.clipboardData?.getData('text/uri-list') || '', text);
   if (text && !copied) return;
+  // Netz nur für Text: Text bleibt einfügbar, Dateien und Bilder aus der Zwischenablage nicht.
+  if (!MeshNetCaps.anyFile(currentChat())) return;
   e.preventDefault();
   const input = e.target;
   try {
@@ -108,6 +122,7 @@ function wireDrop(el) {
     hint()?.remove();
     if (!S.open || !e.dataTransfer?.files?.length) return;
     e.preventDefault();
+    if (!filesAccepted()) return;
     try {
       const files = await fromFileList(e.dataTransfer.files);
       if (files.length) openSendDialog(files.map((f) => attachment(f)));
