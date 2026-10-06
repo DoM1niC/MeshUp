@@ -32,6 +32,12 @@
  * Anrufliste und Chat zusammen. Ältere Apps kennen NetEvent.call nicht; für sie hängt gateway.js an das erste Ereignis
  * eines Anrufs einen Hinweis (NetNotice „call“) mit einer lesbaren Zeile.
  *
+ * Erwähnungen (Bridge-Link 1.13, mentions.v1): NetContent.mentionSpans [{id, start, length}] ⇄ Payload.Message.mentions bzw.
+ * Payload.Edit.mentions – id = Ghost-ID bzw. Besitzer-ID der Bridge (in der App: ich), „*“ = alle im Chat; start/length in
+ * UTF-16-Einheiten des Texts, der Bereich umfasst das sichtbare „@Name“ samt „@“. Der Text trägt den Namen immer im Klartext:
+ * Ältere Apps und Bridges ohne das Feature zeigen bzw. senden nur ihn. Richtung Bridge geht dazu NetContent.mentions (die
+ * IDs ohne „*“), beides nur an eine Bridge mit mentions.v1.
+ *
  * Status (P6): NetContent „story“ ⇄ Payload.Story – Text mit Hintergrund (ARGB) und Schrift (netzneutral wie in MeshUp:
  * 0 normal, 1 Serifen, 2 Schreibschrift), Bild inline bzw. als Datei-Angebot, Video als Datei-Angebot. Die Laufzeit gilt
  * ab NetEvent.at (Zeit des Netzes); expiresInMs ist immer die volle Laufzeit eines Status.
@@ -71,6 +77,38 @@ function albumInfo(a) {
 /** Medium, das bei WhatsApp & Co. Teil eines Albums sein kann. */
 function albumKind(kind) {
   return kind === 'image' || kind === 'video';
+}
+
+/** Höchstens so viele Erwähnungen je Nachricht (wie Mentions.MAX in der App) und so lang eine ID. */
+const MENTION_MAX = 100;
+const MENTION_ID_MAX = 255;
+
+/**
+ * Erwähnungen prüfen (beide Richtungen): nur Bereiche, die ganz in text liegen, mit „@“ beginnen und sich nicht überlappen,
+ * nach Lage sortiert, höchstens MENTION_MAX; offset verschiebt sie (Text mit vorangestellter Beschreibung). [] = keine.
+ */
+function mentionSpans(list, text, offset = 0) {
+  if (!Array.isArray(list) || typeof text !== 'string' || !text) return [];
+  const spans = list
+    .filter((m) => m && typeof m.id === 'string' && m.id && m.id.length <= MENTION_ID_MAX && Number.isInteger(m.start) && Number.isInteger(m.length))
+    .map((m) => ({ id: m.id, start: m.start + offset, length: m.length }))
+    .filter((m) => m.start >= 0 && m.length >= 2 && m.start + m.length <= text.length && text[m.start] === '@')
+    .sort((a, b) => a.start - b.start);
+  const out = [];
+  for (const m of spans) {
+    if (out.length && m.start < out[out.length - 1].start + out[out.length - 1].length) continue;
+    out.push(m);
+    if (out.length >= MENTION_MAX) break;
+  }
+  return out;
+}
+
+/** Erwähnungen der App → Felder des NetContent (mentionSpans und die IDs in mentions, ohne „*“ = alle); {} = keine. */
+function mentionContent(list, text) {
+  const spans = mentionSpans(list, text);
+  if (!spans.length) return {};
+  const ids = [...new Set(spans.map((m) => m.id).filter((id) => id !== '*'))];
+  return { mentionSpans: spans, ...(ids.length ? { mentions: ids } : {}) };
 }
 
 /** Grenzen einer Linkvorschau wie in der App (LinkPreview.MAX_TITLE_LENGTH, MAX_DESCRIPTION_LENGTH). */
@@ -379,6 +417,12 @@ function contentToPayload(ev, prepared = null, opts = {}) {
       }
       // Videonotiz (videonote.v1): Kennzeichen am Datei-Angebot des Videos – ältere Apps zeigen ein normales Video.
       if (c.videoNote && c.media?.kind === 'video' && prepared?.file) msg.file = { ...prepared.file, videoNote: true };
+      // Erwähnungen (mentions.v1) im Text bzw. in der Bildunterschrift – steht davor die Beschreibung des Mediums
+      // („📷 Bild – …“), rücken sie mit. Nicht an Umfragen, Karten und Standorten (dort ist der Text etwas anderes).
+      if (c.mentionSpans && c.text && !own && msg.text?.endsWith(c.text)) {
+        const mentions = mentionSpans(c.mentionSpans, msg.text, msg.text.length - c.text.length);
+        if (mentions.length) msg.mentions = mentions;
+      }
       return { inner: msg, notice: null };
     }
     case 'vote': {
@@ -388,8 +432,12 @@ function contentToPayload(ev, prepared = null, opts = {}) {
       const choices = [...new Set((c.choices || []).map((id) => ids.indexOf(id)).filter((i) => i >= 0))].sort((a, b) => a - b);
       return { inner: { $type: 'vote', pollId: c.pollId, choices, at: c.at || ev.at }, notice: null };
     }
-    case 'edit':
-      return { inner: { $type: 'edit', id: c.id, text: c.text ?? '', editedAt: c.editedAt || ev.at }, notice: null };
+    case 'edit': {
+      const edit = { $type: 'edit', id: c.id, text: c.text ?? '', editedAt: c.editedAt || ev.at };
+      const mentions = mentionSpans(c.mentionSpans, edit.text);
+      if (mentions.length) edit.mentions = mentions;
+      return { inner: edit, notice: null };
+    }
     case 'delete':
       return { inner: { $type: 'delete', ids: c.ids || [] }, notice: null };
     case 'react':
@@ -469,7 +517,8 @@ const POLL_MAX_OPTION = 100;
  * trägt (gateway.js lädt es vorher hoch). opts.rich = die Bridge kann Kontakte und Termine (rich.v1); opts.pollIds wie
  * bei contentToPayload (Stimme: Index der Antwort → Options-ID); opts.preview = die Bridge nimmt Linkvorschauen
  * (preview.v1), opts.previewImage = URI des schon hochgeladenen Vorschaubilds; opts.album = die Bridge fasst Alben im Netz
- * zusammen (album.v1); opts.statusPreview = die Bridge nimmt Linkvorschauen an Text-Status (statuspreview.v1);
+ * zusammen (album.v1); opts.statusPreview = die Bridge nimmt Linkvorschauen an Text-Status (statuspreview.v1); opts.mentions =
+ * die Bridge kennt Erwähnungen (mentions.v1) – sonst geht nur der Text mit dem „@Name“;
  * opts.title = wie die Bridge in Fehlern heißt („Bridge für Snapchat“). Umfragen und Stimmen gehen erst seit rich.v1 – mit
  * opts.rich === false (die Bridge hat es nicht genannt) nicht; ohne Angabe wie früher.
  */
@@ -515,10 +564,15 @@ function payloadToContent(p, uploaded = null, opts = {}) {
         const pv = previewContent(p.link, c.text, opts.previewImage);
         if (pv) c.preview = pv;
       }
+      // Erwähnungen (mentions.v1) im Text bzw. in der Bildunterschrift; ohne das Feature nur der Text.
+      if (opts.mentions && p.mentions?.length && c.text) Object.assign(c, mentionContent(p.mentions, c.text));
       return c;
     }
-    case 'edit':
-      return { type: 'edit', id: p.id, text: p.text, editedAt: p.editedAt };
+    case 'edit': {
+      const c = { type: 'edit', id: p.id, text: p.text, editedAt: p.editedAt };
+      if (opts.mentions && p.mentions?.length) Object.assign(c, mentionContent(p.mentions, p.text));
+      return c;
+    }
     case 'delete':
       return { type: 'delete', ids: p.ids };
     case 'react':
@@ -732,6 +786,8 @@ module.exports = {
   previewContent,
   albumInfo,
   ALBUM_MAX,
+  mentionSpans,
+  MENTION_MAX,
   callInfo,
   callText,
   POLL_MAX_OPTIONS,

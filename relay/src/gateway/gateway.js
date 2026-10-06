@@ -1488,8 +1488,8 @@ class Gateway {
 
   /**
    * Was translate beim Senden über die Bridge conn wissen muss: kann sie Kontakte, Termine und Umfragen (rich.v1),
-   * Linkvorschauen (preview.v1, an Text-Status statuspreview.v1) bzw. Alben (album.v1), Options-IDs der Umfragen, wie sie
-   * in Fehlern heißt. Maßgeblich ist ihr letztes hello – auch, solange sie gerade nicht verbunden ist.
+   * Linkvorschauen (preview.v1, an Text-Status statuspreview.v1), Alben (album.v1), Videonotizen (videonote.v1) bzw.
+   * Erwähnungen (mentions.v1), Options-IDs der Umfragen, wie sie in Fehlern heißt. Maßgeblich ist ihr letztes hello – auch, solange sie gerade nicht verbunden ist.
    */
   sendOptions(conn) {
     const has = (f) => !!conn?.knows(f);
@@ -1500,6 +1500,7 @@ class Gateway {
       statusPreview: has('statuspreview.v1'),
       album: has('album.v1'),
       videoNote: has('videonote.v1'),
+      mentions: has('mentions.v1'),
       pollIds: (id) => this.pollIds(id),
       title: conn ? `die ${conn.title}` : undefined,
     };

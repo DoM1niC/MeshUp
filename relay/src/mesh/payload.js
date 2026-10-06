@@ -65,6 +65,9 @@ const CLASSES = {
     f('file', 'FileOffer', null),
   ],
   LocationRequestInfo: [f('until', 'long')],
+  // Erwähnung „@Name“ in text (Payload.kt Mention): id = Kontoschlüssel bzw. in Netz-Chats Ghost-/Besitzer-ID, „*“ = alle;
+  // start/length in UTF-16-Einheiten von text, samt „@“. Netz-Chats: NetContent.mentionSpans (mentions.v1).
+  Mention: [f('id', 'string'), f('start', 'int'), f('length', 'int')],
   // Netze über eine Bridge
   NetNetwork: [f('id', 'string'), f('displayName', 'string'), f('loginFlows', 'list:NetLoginFlow', []), f('caps', 'string', null)],
   NetLoginFlow: [f('id', 'string'), f('name', 'string'), f('description', 'string', '')],
@@ -151,6 +154,7 @@ const PAYLOADS = {
     f('locationRequest', 'LocationRequestInfo', null),
     f('vcard', 'string', null),
     f('ics', 'string', null),
+    f('mentions', 'list:Mention', []),
   ],
   read: [f('ids', 'list:string'), f('at', 'long')],
   profile: [
@@ -164,7 +168,7 @@ const PAYLOADS = {
     f('viaDirectory', 'bool', false),
   ],
   delete: [f('ids', 'list:string')],
-  edit: [f('id', 'string'), f('text', 'string'), f('editedAt', 'long')],
+  edit: [f('id', 'string'), f('text', 'string'), f('editedAt', 'long'), f('mentions', 'list:Mention', [])],
   react: [f('messageId', 'string'), f('emoji', 'string'), f('groupId', 'string', null), f('at', 'long')],
   vote: [f('pollId', 'string'), f('choices', 'list:int'), f('groupId', 'string', null), f('at', 'long')],
   timer: [f('groupId', 'string', null), f('disappearingMs', 'long'), f('at', 'long', 0)],
