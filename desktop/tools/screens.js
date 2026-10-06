@@ -431,7 +431,7 @@ function demo(lang) {
   const handler = (images) => async (req) => {
     switch (req.t) {
       case 'profile':
-        return { name: myName, about: tr('Hier und jetzt ✨', 'Here and now ✨'), key: me, shortId: '96e94eb7', avatarId: myAvatar };
+        return { name: myName, about: tr('Hier und jetzt ✨', 'Here and now ✨'), key: me, shortId: '96e94eb7', avatarId: myAvatar, storyVideoMaxMs: 90000 };
       case 'chats':
         return { chats };
       case 'calls':
@@ -547,7 +547,7 @@ async function shoot(lang, { out, dir, themes, scenes, width, height, scale, por
       secret: link.secret,
       name: lang === 'de' ? 'Annas Handy' : "Sarah's phone",
       handler: data.handler(images),
-      features: { calls: 1, api: 18, appVersion: 'dev' },
+      features: { calls: 1, api: 19, appVersion: 'dev' },
     });
     await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile: false });
     await waitFor('verbunden', () => page.eval('S.app?.connected === true && S.chats.length > 0'), 20000);

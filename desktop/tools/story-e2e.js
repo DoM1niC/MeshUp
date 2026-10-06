@@ -234,7 +234,7 @@ async function main() {
       secret: link.secret,
       name: 'Simuliertes Handy',
       handler: sim.handler,
-      features: { calls: 1, api: 18, appVersion: '0.1.sim' },
+      features: { calls: 1, api: 19, appVersion: '0.1.sim' },
     });
     page = await Page.open(debugPort);
     await page.send('Runtime.enable');
