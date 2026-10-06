@@ -404,11 +404,13 @@ async function main() {
     await sleep(200);
 
     await page.eval(`(async () => { const [f] = await api.registerPaths(${JSON.stringify([pngA])}); photoStatusDialog(f); })()`);
-    await waitFor('Foto-Status', () => page.eval(`!!document.querySelector('.story-dialog input.field')`), 5000);
+    // Foto-Status in der Sendeansicht (sendview.js): Bildunterschrift unten, „Senden“ rechts.
+    await waitFor('Foto-Status', () => page.eval(`!!document.querySelector('.send-dialog.sd-status .sd-caption')`), 5000);
+    await page.eval(`document.querySelector('.send-dialog .sd-caption').focus()`);
     await page.typeChars('Abendrot :) herrlich :O');
-    const photoCaption = await page.eval(`document.querySelector('.story-dialog input.field').value`);
+    const photoCaption = await page.eval(`document.querySelector('.send-dialog .sd-caption').value`);
     check('Foto-Status: „Abendrot 🙂 herrlich :O“ beim Tippen', photoCaption === 'Abendrot 🙂 herrlich :O', JSON.stringify(photoCaption));
-    await page.eval(`[...document.querySelectorAll('.story-dialog .buttons button')].at(-1).click()`);
+    await page.eval(`document.querySelector('.send-dialog .send').click()`);
     await waitFor('Foto-Status gepostet', () => state.stories.length === 2, 8000).catch(() => false);
     check('… gepostet mit „Abendrot 🙂 herrlich 😮“', state.stories[1]?.caption === 'Abendrot 🙂 herrlich 😮', JSON.stringify(state.stories));
     await sleep(200);

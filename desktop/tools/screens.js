@@ -582,6 +582,28 @@ async function shoot(lang, { out, dir, themes, scenes, width, height, scale, por
       await capture(`desktop-group-${theme}-${lang}`);
       await page.eval('closeChat()');
       // Bereiche der Leiste links (nav.js), nur auf Wunsch (--scenes „… settings profile calls“).
+      if (scenes.includes('send') || scenes.includes('crop')) {
+        // Sendeansicht im Chat (sendview.js) mit dem gemalten Seebild – und auf Wunsch gleich im Zuschneiden.
+        await page.eval(`closeFloating(); showSection('chats'); openChat(${JSON.stringify(data.chats.lena)})`);
+        await waitFor('Chat offen', () => page.eval("document.querySelectorAll('.msg').length > 3"));
+        await page.eval(`(() => {
+          const raw = atob(${JSON.stringify(images.get('l5'))});
+          const bytes = Uint8Array.from(raw, (c) => c.charCodeAt(0));
+          const blob = new Blob([bytes], { type: 'image/jpeg' });
+          openSendDialog([attachment({ bytes, name: 'see.jpg', size: bytes.length, mime: 'image/jpeg', url: URL.createObjectURL(blob) })]);
+        })()`);
+        await waitFor('Sendeansicht', () => page.eval("!!document.querySelector('.send-dialog .sd-stage img')"), 5000);
+        await settle();
+        if (scenes.includes('send')) await capture(`desktop-send-${theme}-${lang}`);
+        if (scenes.includes('crop')) {
+          await page.eval("document.querySelector('.send-dialog .sd-tools .icon-btn').click()");
+          await waitFor('Zuschneiden', () => page.eval("!!document.querySelector('.send-dialog .crop-box')"), 5000);
+          await page.eval("[...document.querySelectorAll('.sd-ratios button')].find((b) => b.textContent === '4:3').click()");
+          await sleep(300);
+          await capture(`desktop-crop-${theme}-${lang}`);
+        }
+        await page.eval("document.querySelector('.send-dialog')?.closeView?.(); closeChat()");
+      }
       if (scenes.includes('menu')) {
         // Menü ⋮ im Chatkopf mit Symbolen und Trennern.
         await page.eval(`closeFloating(); showSection('chats'); openChat(${JSON.stringify(data.chats.lena)})`);

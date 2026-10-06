@@ -497,7 +497,8 @@ async function addMembersDialog(c, info) {
  * steht über der Liste.
  */
 function pickContacts(title, contacts, onDone, confirmLabel = t('add'), options = {}) {
-  const chosen = new Set();
+  // options.selected: schon gewählt (Status-Datenschutz); options.allowEmpty: auch ohne Auswahl bestätigen.
+  const chosen = new Set(options.selected || []);
   let query = '';
   const max = options.max ?? Infinity;
   const list = h('div', { class: 'pick-list' });
@@ -547,7 +548,7 @@ function pickContacts(title, contacts, onDone, confirmLabel = t('add'), options 
     );
     overlay.querySelector('.pick-names').textContent = contacts.filter((x) => chosen.has(x.key)).map((x) => x.name).join(', ');
     if (counter) counter.textContent = t('broadcast_selected', { count: chosen.size, max: options.limit ?? max });
-    okBtn.disabled = chosen.size === 0;
+    okBtn.disabled = chosen.size === 0 && !options.allowEmpty;
   }
   okBtn.onclick = async () => {
     overlay.remove();
@@ -969,21 +970,32 @@ function statusSidebar() {
     renderSidebar();
   };
   return [
-    // Bereich der Leiste links (nav.js): ohne Zurück-Pfeil.
-    sectionHead(t('status')),
+    // Bereich der Leiste links (nav.js): ohne Zurück-Pfeil; rechts ⋮ (Status-Datenschutz) und „+“ (neuer Status) wie
+    // bei WhatsApp Web.
+    sectionHead(
+      t('status'),
+      h('button', { class: 'icon-btn', title: t('menu'), 'aria-label': t('menu'), onclick: (e) => { e.stopPropagation(); statusMoreMenu(e.currentTarget); } }, icon('more')),
+      h('button', { class: 'icon-btn status-add', title: t('new_status'), 'aria-label': t('new_status'), onclick: (e) => { e.stopPropagation(); statusAddMenu(e.currentTarget); } }, icon('addCircle')),
+    ),
     h(
       'div',
       { class: 'chat-list' },
       authors === null || authors === undefined
         ? h('div', { class: 'empty-list' }, h('div', { class: 'spinner center' }))
         : [
+            // Mein Status: ohne eigenen Status öffnet ein Klick das Menü „neuer Status“, sonst den eigenen; das „+“ am Bild
+            // öffnet immer das Menü.
             h(
               'div',
-              { class: 'chat-row', onclick: () => (mine ? openStoryViewer(mine.key) : null) },
-              h('div', { class: `story-ring${mine ? ' own' : ' none'}` }, avatar(S.profile?.avatarId, 44, S.profile?.name, S.profile?.key)),
+              { class: 'chat-row my-status', onclick: (e) => (mine ? openStoryViewer(mine.key) : statusAddMenu(e.currentTarget)) },
+              h(
+                'div',
+                { class: 'my-status-face' },
+                h('div', { class: `story-ring${mine ? ' own' : ' none'}` }, avatar(S.profile?.avatarId, 44, S.profile?.name, S.profile?.key)),
+                h('button', { class: 'story-add-badge', title: t('new_status'), 'aria-label': t('new_status'), onclick: (e) => { e.stopPropagation(); statusAddMenu(e.currentTarget.closest('.chat-row')); } }, icon('add')),
+              ),
               h('div', { class: 'body' }, h('div', { class: 'line' }, h('span', { class: 'title' }, t('my_status'))), h('div', { class: 'line' }, h('span', { class: 'preview' }, mine ? t('status_count', { count: mine.stories.length }) : t('status_add_hint')))),
             ),
-            h('div', { class: 'status-actions' }, h('button', { class: 'pill', onclick: () => textStatusDialog() }, icon('text'), t('text_status')), h('button', { class: 'pill', onclick: () => photoStatus() }, icon('image'), t('photo_status')), h('button', { class: 'pill icon-only', title: t('paste_status_hint'), 'aria-label': t('paste_status_hint'), onclick: () => pasteStatus() }, icon('paste'))),
             // h() glättet nur eine Ebene: die Zeilen ausbreiten, sonst stünde dort „[object HTMLDivElement]“.
             fresh.length ? h('div', { class: 'list-label' }, t('recent_updates')) : null,
             ...fresh.map((a) => row(a)),
@@ -995,6 +1007,27 @@ function statusSidebar() {
           ],
     ),
   ];
+}
+
+/** Neuer Status wie bei WhatsApp Web: Fotos & Videos, Text oder ein Bild aus der Zwischenablage. */
+function statusAddMenu(anchor) {
+  if (toggledShut('.menu.status-add-menu')) return;
+  const menu = h(
+    'div',
+    { class: 'menu with-icons status-add-menu' },
+    menuButton(t(canUse('storyVideo') ? 'photo_video_status' : 'photo_status'), 'gallery', () => photoStatus()),
+    menuButton(t('text_status'), 'edit', () => textStatusDialog()),
+    menuButton(t('paste_status'), 'paste', () => pasteStatus()),
+  );
+  // An der Zeile „Mein Status“ unter dem Bild, am „+“ oben darunter.
+  const r = anchor.getBoundingClientRect();
+  placeNear(menu, anchor.classList.contains('chat-row') ? { left: r.left + 40, width: 40, top: r.top, bottom: r.bottom - 6 } : anchor, false);
+}
+
+/** ⋮ in der Status-Übersicht: Status-Datenschutz. */
+function statusMoreMenu(anchor) {
+  if (toggledShut('.menu.status-more-menu')) return;
+  placeNear(h('div', { class: 'menu with-icons status-more-menu' }, menuButton(t('status_privacy'), 'lock', () => storyPrivacyDialog(), false, 'storyPrivacy')), anchor, false);
 }
 
 /**
@@ -1074,8 +1107,10 @@ function textStatusDialog() {
 
 async function photoStatus() {
   try {
-    const files = (await api.pickFiles({ media: true })).filter((f) => /^image\//.test(f.mime));
-    if (files.length) photoStatusDialog(files[0]);
+    // Ab Stufe 18 auch Videos (wie in der App); mehrere werden je ein eigener Status.
+    const kinds = canUse('storyVideo') ? /^(image|video)\// : /^image\//;
+    const files = (await api.pickFiles({ media: true })).filter((f) => kinds.test(f.mime));
+    if (files.length) openSendView({ items: files.map((f) => attachment(f)), status: true });
   } catch (e) {
     toast(errorText(e));
   }
@@ -1131,53 +1166,12 @@ document.addEventListener('paste', (e) => {
 });
 
 /**
- * Foto-Status mit Bildunterschrift für die gewählte Datei f (getrennt von der Auswahl – so auch im Test ohne Dateidialog).
- * Ein im Dialog eingefügtes Bild (Strg+V) ersetzt das gezeigte; Bildunterschrift und Schalter bleiben.
+ * Foto- bzw. Video-Status für die gewählte Datei f (getrennt von der Auswahl – so auch im Test ohne Dateidialog) in der
+ * Ansicht wie bei WhatsApp Web (sendview.js): zuschneiden, Bildunterschrift, weitere hinzufügen, wer ihn sieht. Ein
+ * eingefügtes Bild (Strg+V) ersetzt das gezeigte; Bildunterschrift und Schalter bleiben.
  */
-function photoStatusDialog(f, { caption: initial = '', alsoNet } = {}) {
-  let cur = f;
-  const caption = h('input', { type: 'text', class: 'field', maxlength: '700', placeholder: t('add_caption') });
-  caption.value = initial;
-  // Emoticons wie „:)“ beim Tippen zu Emojis (emoticons.js); was beim Posten noch dasteht, wird dann ersetzt.
-  MeshEmoticons.attach(caption);
-  const net = netStatusToggle(alsoNet);
-  const img = h('img', { src: cur.url, alt: '' });
-  const dlg = h(
-    'div',
-    { class: 'dialog story-dialog', role: 'dialog' },
-    h('div', { class: 'story-preview photo' }, img),
-    caption,
-    net.el,
-    h(
-      'div',
-      { class: 'buttons' },
-      h('button', { onclick: () => overlay.remove() }, t('cancel')),
-      h('button', {
-        onclick: async () => {
-          const text = MeshEmoticons.finishField(caption).trim();
-          overlay.remove();
-          toast(t('status_posting'));
-          try {
-            await api.postStoryImage({ token: cur.token, bytes: cur.bytes, name: cur.name, caption: text, alsoNet: net.checked() });
-            toast(t('status_posted'));
-            loadStories();
-          } catch (e) {
-            toast(errorText(e));
-          }
-        },
-      }, t('post')),
-    ),
-  );
-  dlg.addEventListener('paste', (e) =>
-    pasteStatusImage(e, (file) => {
-      cur = file;
-      img.src = file.url;
-    }),
-  );
-  const overlay = h('div', { class: 'overlay', onclick: (e) => e.target === overlay && overlay.remove() }, dlg);
-  overlayRoot().append(overlay);
-  caption.focus();
-  caption.setSelectionRange(caption.value.length, caption.value.length);
+function photoStatusDialog(f, { caption = '', alsoNet } = {}) {
+  openSendView({ items: [{ ...attachment(f), caption }], status: true, alsoNet });
 }
 
 /** Automatische Schriftgröße eines Textstatus nach Länge – wie textStorySize in der App (sp). */

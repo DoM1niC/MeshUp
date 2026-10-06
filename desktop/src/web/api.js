@@ -739,11 +739,12 @@ class WebClient {
         const r = await files.upload(session, { bytes: data, name: 'voice.webm' });
         return session.request('sendVoice', { chat, upload: r.upload, size: r.size, durationMs, waveform, replyTo: replyTo || null }, 60000);
       }),
-      postStoryImage: call(async ({ token, bytes: data, name, caption, alsoNet }) => {
+      postStoryImage: call(async ({ token, bytes: data, name, mime, caption, alsoNet }) => {
         const session = c.phone();
         const r = await files.upload(session, source({ token, bytes: data, name: name || 'status.png' }));
-        // alsoNet (Stufe 12): auch als Status im Netz einer Bridge; ältere Handys überlesen es.
-        return session.request('storyPost', { upload: r.upload, size: r.size, caption: caption || null, ...(alsoNet ? { alsoNet: true } : {}) }, 60000);
+        // alsoNet (Stufe 12): auch als Status im Netz einer Bridge; mime (Stufe 18): Videos als Video-Status – das Handy
+        // rechnet sie erst um (bis zu 5 Minuten warten). Ältere Handys überlesen beides.
+        return session.request('storyPost', { upload: r.upload, size: r.size, caption: caption || null, ...(mime ? { mime } : {}), ...(alsoNet ? { alsoNet: true } : {}) }, 300000);
       }),
       // Eigenes Profilbild (Stufe 16): hochladen, das Handy schneidet zu und verteilt es wie in der App.
       setProfilePhoto: call(async ({ token, bytes: data, name }) => {

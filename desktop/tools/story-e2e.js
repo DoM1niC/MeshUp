@@ -404,25 +404,34 @@ async function main() {
       const el = ${target};
       el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
     })()`);
+    // Foto-Status in der Sendeansicht (sendview.js): Bild in der Mitte, Bildunterschrift unten.
     const photoDialog = (w) => waitFor(`Foto-Dialog (${w} px)`, () => page.eval(`(() => {
-      const img = document.querySelector('.story-dialog .story-preview.photo img');
+      const img = document.querySelector('.send-dialog.sd-status .sd-stage img');
       if (!img?.complete || img.naturalWidth !== ${w}) return null;
-      return { w: img.naturalWidth, caption: document.querySelector('.story-dialog input.field').value };
+      return { w: img.naturalWidth, caption: document.querySelector('.send-dialog .sd-caption').value };
     })()`), 5000).catch(() => null);
     await page.eval("S.sideMode = 'status'; renderSidebar(); document.activeElement?.blur()");
-    await waitFor('Status-Übersicht', () => page.eval("!!document.querySelector('.status-actions')"));
-    check('Status-Übersicht: Knopf „Einfügen“ (Symbol mit Tooltip) neben Text und Foto', await page.eval("(() => { const b = [...document.querySelectorAll('.status-actions .pill')]; return b.map((x) => x.textContent).join('|') === 'Text|Foto|' && /Zwischenablage/.test(b[2].title) && b[2].getAttribute('aria-label') === b[2].title; })()"));
-    const fit = await page.eval("(() => { const a = document.querySelector('.status-actions'); const r = a.getBoundingClientRect(); const cs = getComputedStyle(a); return { fits: a.scrollWidth <= a.clientWidth && [...a.children].every((b) => b.getBoundingClientRect().right <= r.right - parseFloat(cs.paddingRight) + 0.5), rows: new Set([...a.children].map((b) => Math.round(b.getBoundingClientRect().top))).size, pills: [...a.children].map((b) => Math.round(b.getBoundingClientRect().width)), width: Math.round(r.width) }; })()");
-    check('… alle drei in einer Reihe, ganz sichtbar', fit.fits && fit.rows === 1, JSON.stringify(fit));
+    await waitFor('Status-Übersicht', () => page.eval("!!document.querySelector('#sidebar .my-status')"));
+    // Neuer Status wie bei WhatsApp Web: „+“ oben öffnet ein Menü – ebenso ein Klick auf „Mein Status“ ohne eigenen Status.
+    await page.eval("document.querySelector('#sidebar .side-head .status-add').click()");
+    const addMenu = await page.eval("[...document.querySelectorAll('.menu.status-add-menu:not(.leaving) button')].map((b) => b.textContent)");
+    // „Fotos & Videos“ ab Stufe 18 (Video-Status), sonst „Foto“.
+    check('Status-Übersicht: „+“ öffnet Foto (bzw. Fotos & Videos), „Text“, „Aus der Zwischenablage“', /^(Foto|Fotos & Videos)\|Text\|Aus der Zwischenablage$/.test(addMenu.join('|')), addMenu.join('|'));
+    await page.eval('closeFloating()');
+    await sleep(200);
+    const ownMenu = await page.eval("(() => { const mine = S.stories?.some((a) => a.mine); document.querySelector('#sidebar .my-status .story-add-badge').click(); return { mine, open: !!document.querySelector('.menu.status-add-menu:not(.leaving)') }; })()");
+    check('… ebenso das „+“ am Bild von „Mein Status“', ownMenu.open, JSON.stringify(ownMenu));
+    await page.eval('closeFloating()');
+    await sleep(200);
     await page.shot(shots, 'status-einfuegen');
     await page.shot(shots, 'status-einfuegen', true);
     await page.eval(`(() => { const dt = new DataTransfer(); dt.setData('text/plain', 'nur Text'); document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); })()`);
     await sleep(300);
-    check('Text eingefügt: kein Dialog', !(await page.eval("!!document.querySelector('.overlay')")));
+    check('Text eingefügt: kein Dialog', !(await page.eval("!!document.querySelector('.overlay, .send-dialog')")));
     await pasteImage('document.body', 64, 48);
     let pd = await photoDialog(64);
     check('Strg+V in der Status-Übersicht: Foto-Dialog mit dem Bild', !!pd, JSON.stringify(pd));
-    await page.eval(`(() => { const c = document.querySelector('.story-dialog input.field'); c.value = 'Vom Bildschirm 📸'; [...document.querySelectorAll('.story-dialog .buttons button')].at(-1).click(); })()`);
+    await page.eval(`(() => { const c = document.querySelector('.send-dialog .sd-caption'); c.value = 'Vom Bildschirm 📸'; c.dispatchEvent(new Event('input')); document.querySelector('.send-dialog .send').click(); })()`);
     const posted = await waitFor('Status gepostet', () => sim.rpcs.find((r) => r.t === 'storyPost'), 10000).catch(() => null);
     const bytes = posted ? Buffer.concat(sim.uploads.get(posted.upload) || []) : Buffer.alloc(0);
     check('… gepostet mit Bildunterschrift und dem eingefügten PNG', posted?.caption === 'Vom Bildschirm 📸' && bytes.subarray(1, 4).toString() === 'PNG' && posted.size === bytes.length, JSON.stringify({ caption: posted?.caption, size: posted?.size, bytes: bytes.length }));
@@ -430,12 +439,12 @@ async function main() {
     await page.eval(`(() => { const x = document.querySelector('.story-text-input'); x.value = 'Gruß aus dem Büro'; })()`);
     await pasteImage("document.querySelector('.story-text-input')", 40, 30);
     pd = await photoDialog(40);
-    check('Bild im Textstatus eingefügt: Foto-Dialog, Text als Bildunterschrift', pd?.caption === 'Gruß aus dem Büro' && (await page.eval("document.querySelectorAll('.overlay').length")) === 1, JSON.stringify(pd));
-    await pasteImage("document.querySelector('.story-dialog input.field')", 32, 32);
+    check('Bild im Textstatus eingefügt: Foto-Dialog, Text als Bildunterschrift', pd?.caption === 'Gruß aus dem Büro' && (await page.eval("!document.querySelector('.overlay:not(.leaving)') && document.querySelectorAll('.send-dialog').length === 1")), JSON.stringify(pd));
+    await pasteImage("document.querySelector('.send-dialog .sd-caption')", 32, 32);
     pd = await photoDialog(32);
     check('Bild im Foto-Dialog eingefügt: ersetzt das Bild, Bildunterschrift bleibt', pd?.caption === 'Gruß aus dem Büro', JSON.stringify(pd));
     await page.shot(shots, 'status-eingefuegt');
-    await page.eval("[...document.querySelectorAll('.story-dialog .buttons button')][0].click()");
+    await page.eval("document.querySelector('.send-dialog .sd-head .icon-btn').click()");
     check('Abbrechen: nichts weiter gepostet', sim.rpcs.filter((r) => r.t === 'storyPost').length === 1);
     const problems = page.problems.filter((p) => !/Electron Security Warning/.test(p));
     check('Keine Fehler oder Warnungen in der Oberfläche', problems.length === 0, problems.slice(0, 5).join(' | '));

@@ -42,6 +42,8 @@ contextBridge.exposeInMainWorld('meshup', {
   sendVoice: (args) => ipcRenderer.invoke('send-voice', args),
   postStoryImage: (args) => ipcRenderer.invoke('post-story-image', args),
   setProfilePhoto: (args) => ipcRenderer.invoke('set-profile-photo', args),
+  // Bytes einer ausgewählten Datei (Kennung aus pickFiles) – zum Zuschneiden vor dem Senden (renderer/sendview.js).
+  localBytes: (token) => ipcRenderer.invoke('local-bytes', token),
   mediaFile: (ref, name) => ipcRenderer.invoke('media-file', ref, name),
   // Bytes einer Datei vom Handy (etwa „Bild kopieren“ bei einem Foto als Datei).
   mediaBytes: (ref, name) => ipcRenderer.invoke('media-bytes', ref, name),

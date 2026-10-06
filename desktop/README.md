@@ -28,7 +28,12 @@ Was geht:
   Reagieren mit jedem Emoji über „+“ neben den schnellen Reaktionen (siehe [Emojis](#emojis))
 - **Fotos, Videos und Dateien senden** – auswählen, hineinziehen oder mit **Strg+V aus der
   Zwischenablage einfügen** (Bildschirmfotos, Bilder aus dem Browser, im Dateimanager kopierte
-  Dateien). Vorschau mit Bildunterschrift und Qualität wie in der App; mehrere werden ein Album
+  Dateien). Vorschau wie bei WhatsApp Web (`renderer/sendview.js`) über dem Gespräch – Chatkopf und Chatliste bleiben
+  zu sehen: oben die Werkzeuge (**Zuschneiden und drehen** wie in der App – Rahmen mit Griffen, Drittel-Linien, 90°
+  drehen, frei, 1:1, 4:3, 3:4 oder 16:9; Qualität; Teil entfernen), in der Mitte groß das Teil, darunter die
+  Bildunterschrift als Pille mit Emoji-Auswahl, unten alle Teile mit „+“ und der runde Senden-Knopf; mehrere werden ein
+  Album. Zugeschnitten geht eine neue Bilddatei hinaus (PNG bleibt PNG, sonst JPEG), das Original bleibt zum erneuten
+  Bearbeiten
 - **Bild kopieren** und **Speichern unter …**; Dateien öffnen und speichern, Vollbild zum Durchblättern
 - **Videos direkt im Chat** wie bei Telegram am Computer: Vorschaubild mit Dauer und Größe, ein Klick
   spielt in der Blase ab (das Seitenverhältnis bleibt) mit eigener schlanker Leiste – Play/Pause,
@@ -97,7 +102,10 @@ Was geht:
 - Neuer Chat mit Kontakten – ab Stufe 17 auch mit **Kontakten aus WhatsApp** (Abschnitt „Über WhatsApp“, der Chat
   entsteht über die Bridge wie beim Weiterleiten) –, **neue Gruppe**
 - **Status:** ansehen, beantworten und liken (Herz neben „Antworten“), eigene Text- und
-  Fotostatus posten, Aufrufe samt Likes sehen; stummgeschaltete Kontakte eingeklappt ganz unten
+  Foto-Status posten – über „+“ oben bzw. „Mein Status“ (Menü „Fotos & Videos“, „Text“, „Aus der Zwischenablage“) in
+  derselben Ansicht wie beim Senden (zuschneiden, mehrere auf einmal, je einer ein Status); ab Stufe 18 auch
+  **Video-Status** und der **Status-Datenschutz** wie in der App (Meine Kontakte, … außer, Nur teilen mit; ⋮ oben bzw.
+  die Pille unten links). Aufrufe samt Likes sehen; stummgeschaltete Kontakte eingeklappt ganz unten
   (Rechtsklick auf einen Status: stummschalten bzw. aufheben). Klick auf das Status-Zitat einer
   Antwort öffnet den Status genau dort (sonst „Status nicht mehr verfügbar“). Lädt ein Foto-Status noch, steht die Zeit still
   (Ladekreis, nach 6 s „Dein Handy braucht etwas länger …“); schlägt es fehl, „Erneut versuchen“. Das nächste Foto lädt

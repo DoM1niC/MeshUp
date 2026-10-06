@@ -1,0 +1,681 @@
+'use strict';
+/* global S, h, icon, t, api, toast, errorText, canUse, lockTitle, closeFloating, setChildren, overlayRoot, renderComposer,
+   setSending, previewEl, attachment, MeshEmoticons, MeshImageFile, openEmojiPanel, insertIntoField, loadStories,
+   storyPrivacyDialog, storyPrivacyLabel, QUALITIES, MAX_ATTACH */
+
+/*
+ * Fotos, Videos und Dateien vor dem Senden – bzw. Fotos und Videos für einen Status – wie bei WhatsApp Web: oben die
+ * Werkzeuge (Zuschneiden und drehen, Qualität, Teil entfernen), in der Mitte groß das gewählte Teil, darunter die
+ * Bildunterschrift als Pille mit Emoji-Knopf, unten alle Teile mit „+“ und rechts der runde Senden-Knopf. Für einen Chat
+ * liegt die Ansicht über dem Gespräch (Kopf und Chatliste bleiben zu sehen), für einen Status über dem ganzen Fenster –
+ * dort unten links, wer ihn sieht (Status-Datenschutz wie in der App) und ob er auch ins Netz einer Bridge geht.
+ *
+ * Zuschneiden und drehen wie in der App (ui/chat/PhotoEditDialog.kt): Rahmen mit Griffen, Drittel-Linien, außen
+ * abgedunkelt, drehen in 90°-Schritten, Seitenverhältnis frei, 1:1, 4:3, 3:4 oder 16:9. Das Ergebnis ist eine neue
+ * Bilddatei (PNG bleibt PNG, sonst JPEG) und geht als Bytes hinaus wie ein eingefügtes Bild; das Original bleibt
+ * zum erneuten Bearbeiten.
+ */
+
+/** Seitenverhältnisse beim Zuschneiden: Breite/Höhe in Pixeln, null = frei. */
+const CROP_RATIOS = [
+  ['free', null],
+  ['1:1', 1],
+  ['4:3', 4 / 3],
+  ['3:4', 3 / 4],
+  ['16:9', 16 / 9],
+];
+/** Kleinster Rahmen (Anteil der Bildbreite bzw. -höhe). */
+const CROP_MIN = 0.06;
+const FULL_CROP = Object.freeze({ x: 0, y: 0, w: 1, h: 1 });
+
+/**
+ * Ansicht öffnen. items: Anhänge (attachment in media.js); status: für einen Status statt den offenen Chat (nur Fotos und
+ * Videos, jedes wird ein eigener Status); alsoNet: Vorauswahl „auch ins Netz“.
+ */
+function openSendView({ items: initial, status = false, alsoNet } = {}) {
+  const chat = status ? null : S.open;
+  if (!status && !chat) return;
+  closeFloating();
+  document.querySelector('.send-dialog')?.closeView?.();
+  document.querySelector('.send-dialog')?.remove();
+  const items = initial.slice(0, MAX_ATTACH);
+  if (!items.length) return;
+  let index = 0;
+  // Wie in der App: jedes Mal die Vorauswahl aus den Einstellungen des Handys – eine Wahl gilt nur für diese Ansicht.
+  let quality = MeshImageFile.defaultQuality(S.profile);
+  let net = alsoNet ?? !!S.storiesNet?.default;
+  let crop = null; // Zuschneiden läuft: Zustand des Editors
+  const replyTo = status ? null : S.replyTo?.id || null;
+
+  const stage = h('div', { class: 'sd-stage' });
+  const caption = h('input', {
+    class: 'sd-caption',
+    type: 'text',
+    placeholder: t('add_caption'),
+    maxlength: status ? '700' : '4000',
+    oninput: (e) => {
+      items[index].caption = e.target.value;
+    },
+    onkeydown: (e) => {
+      if (e.key === 'Enter' && !e.isComposing) {
+        e.preventDefault();
+        submit();
+      }
+    },
+  });
+  // Emoticons wie „:)“ beim Tippen zu Emojis wie im Eingabefeld (emoticons.js, gleiche Einstellung); was beim Wechsel zu
+  // einem anderen Teil bzw. beim Senden noch dasteht (etwa „:D“ am Ende), wird dann ersetzt (leave, submit).
+  MeshEmoticons.attach(caption);
+  const emojiBtn = h('button', { class: 'icon-btn sd-emoji', type: 'button', title: t('emoji'), 'aria-label': t('emoji') }, icon('emoji'));
+  emojiBtn.onclick = (e) => {
+    e.stopPropagation();
+    if (document.querySelector('.emoji-panel:not(.leaving)')) return closeFloating();
+    openEmojiPanel({ anchor: emojiBtn, keepOpen: true, onPick: (emoji) => insertIntoField(caption, emoji), onClose: () => caption.focus() });
+  };
+  const head = h('div', { class: 'sd-head' });
+  const strip = h('div', { class: 'sd-strip' });
+  const sendBtn = h('button', { class: 'send', title: t(status ? 'post' : 'send'), 'aria-label': t(status ? 'post' : 'send'), onclick: () => submit() }, icon('send'));
+  const counter = h('span', { class: 'sd-count' });
+  const audience = h('div', { class: 'sd-audience' });
+  // Status-Video: Wie die App kürzt das Handy auf die ersten Sekunden (storyVideoMaxMs im Profil, Stufe 18).
+  const note = h('div', { class: 'sd-note', hidden: true });
+  const bottom = h(
+    'div',
+    { class: 'sd-bottom' },
+    note,
+    h('div', { class: 'sd-capbox' }, caption, emojiBtn),
+    h('div', { class: 'sd-row' }, audience, strip, h('div', { class: 'sd-send' }, counter, sendBtn)),
+  );
+  const overlay = h('div', { class: `send-dialog${status ? ' sd-status' : ''}`, role: 'dialog', 'aria-label': t(status ? 'status' : 'send') }, head, stage, bottom);
+
+  // Status: eingefügtes Bild (Strg+V) ersetzt das gezeigte – Bildunterschrift und Schalter bleiben.
+  if (status) {
+    overlay.addEventListener('paste', (e) =>
+      pasteStatusImage(e, (file) => {
+        const keep = items[index].caption || caption.value;
+        items[index] = { ...attachment(file), caption: keep };
+        render();
+      }),
+    );
+  }
+
+  /** Bildunterschrift des gezeigten Teils abschließen (Emoticons am Ende ersetzen), bevor ein anderer Teil kommt. */
+  function leave() {
+    if (items[index]) items[index].caption = MeshEmoticons.finishField(caption);
+  }
+
+  function close() {
+    resizer.disconnect();
+    window.removeEventListener('resize', place);
+    document.removeEventListener('keydown', onKey, true);
+    overlay.remove();
+  }
+  overlay.closeView = close;
+
+  function onKey(e) {
+    if (e.key !== 'Escape' || document.querySelector('.emoji-panel:not(.leaving), .menu:not(.leaving), .overlay:not(.leaving)')) return;
+    e.stopPropagation();
+    if (crop) endCrop(false);
+    else close();
+  }
+
+  /** Für einen Chat über dem Gespräch unter dessen Kopf (wie WhatsApp Web), im schmalen Fenster und für Status ganz. */
+  function place() {
+    const conv = document.getElementById('conversation');
+    if (status || !conv || window.innerWidth <= 720) {
+      overlay.classList.remove('in-chat');
+      overlay.style.removeProperty('top');
+      overlay.style.removeProperty('left');
+      overlay.style.removeProperty('width');
+      overlay.style.removeProperty('height');
+      return;
+    }
+    const r = conv.getBoundingClientRect();
+    const top = conv.querySelector('.conv-head')?.getBoundingClientRect().bottom ?? r.top;
+    overlay.classList.add('in-chat');
+    Object.assign(overlay.style, { top: `${top}px`, left: `${r.left}px`, width: `${r.width}px`, height: `${Math.max(0, r.bottom - top)}px` });
+  }
+  const resizer = new ResizeObserver(() => place());
+
+  const isImage = (it) => it.as === 'image' && !!it.url;
+
+  /** Werkzeugleiste oben – beim Zuschneiden die des Editors. */
+  function renderHead() {
+    const item = items[index];
+    if (crop) {
+      head.replaceChildren(
+        h('button', { class: 'icon-btn', title: t('cancel'), 'aria-label': t('cancel'), onclick: () => endCrop(false) }, icon('close')),
+        h(
+          'div',
+          { class: 'sd-tools' },
+          h('button', { class: 'icon-btn', title: t('rotate_left'), 'aria-label': t('rotate_left'), onclick: () => crop.rotate() }, icon('rotateLeft')),
+          h(
+            'div',
+            { class: 'sd-ratios', role: 'radiogroup', 'aria-label': t('aspect_ratio') },
+            CROP_RATIOS.map(([key, ratio]) =>
+              h('button', { class: crop.ratioKey === key ? 'on' : '', role: 'radio', 'aria-checked': String(crop.ratioKey === key), onclick: () => crop.setRatio(key, ratio) }, key === 'free' ? t('crop_free') : key),
+            ),
+          ),
+          h('button', { class: 'icon-btn', title: t('crop_reset'), 'aria-label': t('crop_reset'), onclick: () => crop.reset() }, icon('replay')),
+        ),
+        h('button', { class: 'sd-done', onclick: () => endCrop(true) }, icon('check'), h('span', {}, t('crop_apply'))),
+      );
+      return;
+    }
+    const visual = !status && items.some((it) => it.as !== 'file');
+    head.replaceChildren(
+      h('button', { class: 'icon-btn', title: t('cancel'), 'aria-label': t('cancel'), onclick: () => close() }, icon('close')),
+      h(
+        'div',
+        { class: 'sd-tools' },
+        isImage(item) ? h('button', { class: 'icon-btn', title: t('crop_rotate'), 'aria-label': t('crop_rotate'), onclick: () => startCrop() }, icon('crop')) : null,
+      ),
+      h(
+        'div',
+        { class: 'sd-right' },
+        // Qualität wie in der App (vier Stufen; Fotos in „Original“ gehen als Datei).
+        visual ? h('div', { class: 'sd-quality', role: 'radiogroup', 'aria-label': t('quality') }, QUALITIES.map((q) => h('button', { class: q === quality ? 'on' : '', role: 'radio', 'aria-checked': String(q === quality), title: t(`quality_${q}`), onclick: () => { quality = q; renderHead(); } }, t(`quality_${q}`)))) : null,
+        h('button', { class: 'icon-btn', title: t('remove'), 'aria-label': t('remove'), onclick: () => removeItem(index) }, icon('delete')),
+      ),
+    );
+  }
+
+  function renderAudience() {
+    if (!status) return audience.replaceChildren();
+    const who = h(
+      'button',
+      { class: 'sd-pill', title: canUse('storyPrivacy') ? t('status_privacy') : lockTitle('storyPrivacy', t('status_privacy')), disabled: !canUse('storyPrivacy'), onclick: () => storyPrivacyDialog(() => renderAudience()) },
+      icon('status'),
+      h('span', {}, storyPrivacyLabel()),
+    );
+    const sn = S.storiesNet;
+    const alsoNetBtn = sn
+      ? h('button', { class: `sd-pill${net ? ' on' : ''}`, role: 'switch', 'aria-checked': String(net), title: t('also_net_hint', { name: sn.label }), onclick: () => { net = !net; renderAudience(); } }, icon(net ? 'check' : 'bridge'), h('span', {}, t('also_net_status', { name: sn.label })))
+      : null;
+    setChildren(audience, who, alsoNetBtn);
+  }
+
+  function render() {
+    if (!items.length) return close();
+    index = Math.min(index, items.length - 1);
+    const item = items[index];
+    overlay.classList.toggle('cropping', !!crop);
+    renderHead();
+    if (!crop) stage.replaceChildren(previewEl(item, true));
+    caption.value = item.caption || '';
+    counter.textContent = items.length > 1 ? String(items.length) : '';
+    const maxMs = S.profile?.storyVideoMaxMs;
+    note.hidden = !(status && maxMs && /^video\//.test(item.mime || ''));
+    note.textContent = note.hidden ? '' : t('status_video_trim', { count: Math.round(maxMs / 1000) });
+    renderAudience();
+    // Bei voller Auswahl ohne „+“ – setChildren lässt den leeren Platz weg.
+    setChildren(
+      strip,
+      ...items.map((it, i) =>
+        h(
+          'div',
+          {
+            class: `sd-thumb${i === index ? ' on' : ''}${it.edit ? ' edited' : ''}`,
+            role: 'button',
+            tabindex: '0',
+            onclick: () => {
+              if (i === index) return;
+              leave();
+              index = i;
+              render();
+            },
+          },
+          previewEl(it),
+          h('button', { class: 'sd-remove', title: t('remove'), onclick: (e) => { e.stopPropagation(); removeItem(i); } }, icon('close')),
+        ),
+      ),
+      items.length < MAX_ATTACH ? h('button', { class: 'sd-add', title: t('add_more'), 'aria-label': t('add_more'), onclick: () => addMore() }, icon('add')) : null,
+    );
+    if (!crop) caption.focus({ preventScroll: true });
+  }
+
+  function removeItem(i) {
+    if (i === index) leave();
+    items.splice(i, 1);
+    if (i < index) index--;
+    render();
+  }
+
+  async function addMore() {
+    leave();
+    try {
+      // Status: nur Fotos und Videos; im Chat Dokumente nur zu Dokumenten.
+      const docs = !status && items.every((it) => it.as === 'file');
+      const files = (await api.pickFiles({ media: !docs })).filter((f) => !status || /^(image|video)\//.test(f.mime));
+      for (const f of files) if (items.length < MAX_ATTACH) items.push(attachment(f, docs));
+      index = items.length - 1;
+      render();
+    } catch (err) {
+      toast(errorText(err));
+    }
+  }
+
+  // ---------------------------------------------------------------- Zuschneiden
+
+  async function startCrop() {
+    const item = items[index];
+    if (!isImage(item)) return;
+    leave();
+    stage.replaceChildren(h('div', { class: 'spinner center' }));
+    try {
+      const bitmap = await sourceBitmap(item);
+      crop = cropEditor(stage, bitmap, item.edit, () => renderHead());
+      render();
+    } catch (err) {
+      crop = null;
+      toast(errorText(err));
+      render();
+    }
+  }
+
+  async function endCrop(apply) {
+    const c = crop;
+    crop = null;
+    if (apply && c) {
+      const item = items[index];
+      try {
+        await applyEdit(item, c.bitmap, c.state());
+      } catch (err) {
+        toast(errorText(err));
+      }
+    }
+    c?.dispose();
+    render();
+  }
+
+  // ---------------------------------------------------------------- Senden
+
+  async function submit() {
+    if (!items.length || crop) return;
+    leave();
+    const list = items.map((it) => ({ token: it.token, bytes: it.bytes, name: it.name, size: it.size, mime: it.mime, as: it.as, caption: (it.caption || '').trim() }));
+    close();
+    if (status) return postStatuses(list, net);
+    if (S.replyTo?.id === replyTo) S.replyTo = null;
+    renderComposer();
+    setSending(chat, { label: t('uploading'), progress: 0 });
+    try {
+      await api.sendMedia({ chat, items: list, quality, replyTo });
+    } catch (err) {
+      setSending(chat, null);
+      toast(t('send_failed', { error: errorText(err) }));
+    }
+  }
+
+  document.addEventListener('keydown', onKey, true);
+  window.addEventListener('resize', place);
+  overlayRoot().append(overlay);
+  const conv = document.getElementById('conversation');
+  if (conv) resizer.observe(conv);
+  place();
+  render();
+  // Status: wer ihn sieht, frisch vom Handy (in der App lässt es sich inzwischen geändert haben).
+  if (status) loadStoryPrivacy().then(() => overlay.isConnected && renderAudience());
+}
+
+/** Jedes Foto bzw. Video wird ein eigener Status, nacheinander; Videos erst ab Stufe 18 (vorher nur Fotos). */
+async function postStatuses(list, alsoNet) {
+  const media = list.filter((it) => /^image\//.test(it.mime) || (/^video\//.test(it.mime) && canUse('storyVideo')));
+  if (media.length < list.length) toast(lockTitle('storyVideo', t('status_video')));
+  if (!media.length) return;
+  let posted = 0;
+  for (const it of media) {
+    toast(media.length > 1 ? t('status_posting_n', { n: posted + 1, count: media.length }) : t('status_posting'));
+    try {
+      await api.postStoryImage({ token: it.token, bytes: it.bytes, name: it.name, mime: it.mime, size: it.size, caption: it.caption, alsoNet });
+      posted++;
+    } catch (e) {
+      toast(errorText(e));
+      break;
+    }
+  }
+  if (posted) {
+    toast(t('status_posted'));
+    loadStories();
+  }
+}
+
+// ------------------------------------------------------------------ Bild laden und bearbeiten
+
+/** Das Original eines Anhangs als Bild zum Zeichnen – nie aus einer fremden Adresse (sonst ließe das Canvas nichts heraus). */
+async function sourceBitmap(item) {
+  const o = item.original || item;
+  if (o.bitmap) return o.bitmap;
+  let blob = null;
+  if (o.bytes) blob = new Blob([o.bytes], { type: o.mime });
+  else if (o.token && api.localBytes) blob = new Blob([await api.localBytes(o.token)], { type: o.mime });
+  let bitmap;
+  if (blob) {
+    bitmap = await createImageBitmap(blob, { imageOrientation: 'from-image' });
+  } else {
+    // Im Browser: blob:-Adresse derselben Seite.
+    const img = new Image();
+    img.src = o.url;
+    await img.decode();
+    bitmap = await createImageBitmap(img);
+  }
+  o.bitmap = bitmap;
+  if (!item.original) item.original = o === item ? { token: item.token, bytes: item.bytes, url: item.url, name: item.name, mime: item.mime, size: item.size, bitmap } : o;
+  return bitmap;
+}
+
+/** Breite und Höhe nach Drehung um rot Vierteldrehungen im Uhrzeigersinn. */
+function rotatedSize(bitmap, rot) {
+  return rot % 2 ? [bitmap.height, bitmap.width] : [bitmap.width, bitmap.height];
+}
+
+/** Gedrehtes Bild ins Canvas (Kontext g), Ursprung oben links des gedrehten Bildes. */
+function drawRotated(g, bitmap, rot, scale = 1) {
+  const [rw, rh] = rotatedSize(bitmap, rot);
+  g.save();
+  g.scale(scale, scale);
+  if (rot === 1) {
+    g.translate(rw, 0);
+    g.rotate(Math.PI / 2);
+  } else if (rot === 2) {
+    g.translate(rw, rh);
+    g.rotate(Math.PI);
+  } else if (rot === 3) {
+    g.translate(0, rh);
+    g.rotate(-Math.PI / 2);
+  }
+  g.drawImage(bitmap, 0, 0);
+  g.restore();
+}
+
+/**
+ * Zuschnitt übernehmen: neue Bilddatei aus dem Original (gedreht, zugeschnitten). Unverändert (ganzes Bild, nicht gedreht)
+ * gilt wieder das Original.
+ */
+async function applyEdit(item, bitmap, { rot, crop, ratioKey }) {
+  const o = item.original;
+  const untouched = rot === 0 && crop.x <= 0.0005 && crop.y <= 0.0005 && crop.w >= 0.999 && crop.h >= 0.999;
+  if (untouched) {
+    Object.assign(item, { token: o.token, bytes: o.bytes, url: o.url, name: o.name, mime: o.mime, size: o.size, edit: null });
+    return;
+  }
+  const [rw, rh] = rotatedSize(bitmap, rot);
+  const sx = Math.round(crop.x * rw);
+  const sy = Math.round(crop.y * rh);
+  const sw = Math.max(1, Math.round(crop.w * rw));
+  const sh = Math.max(1, Math.round(crop.h * rh));
+  const canvas = document.createElement('canvas');
+  canvas.width = sw;
+  canvas.height = sh;
+  const g = canvas.getContext('2d');
+  g.translate(-sx, -sy);
+  drawRotated(g, bitmap, rot);
+  const png = o.mime === 'image/png';
+  const blob = await new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error(t('photo_unavailable')))), png ? 'image/png' : 'image/jpeg', 0.92));
+  const data = new Uint8Array(await blob.arrayBuffer());
+  if (item.url && item.url !== o.url) URL.revokeObjectURL(item.url);
+  const base = (o.name || 'image').replace(/\.[^.]*$/, '');
+  Object.assign(item, { token: undefined, bytes: data, url: URL.createObjectURL(blob), mime: blob.type, size: data.length, name: `${base}.${png ? 'png' : 'jpg'}`, edit: { rot, crop: { ...crop }, ratioKey } });
+}
+
+/**
+ * Editor zum Zuschneiden und Drehen in host: Bild als Canvas, darüber der Rahmen (Anteile 0…1 des gedrehten Bildes).
+ * Ziehen im Rahmen verschiebt ihn, an Ecken und Kanten ändert es die Größe (mit festem Seitenverhältnis nur an den Ecken).
+ */
+function cropEditor(host, bitmap, edit, onChange) {
+  let rot = edit?.rot || 0;
+  let rect = { ...(edit?.crop || FULL_CROP) };
+  let ratioKey = edit?.ratioKey || 'free';
+  let ratio = CROP_RATIOS.find(([k]) => k === ratioKey)?.[1] ?? null;
+  const canvas = h('canvas', { class: 'crop-canvas' });
+  // Abgedunkelt wird in einer eigenen, beschnittenen Ebene – die Griffe am Rahmen dürfen über den Bildrand ragen.
+  const hole = h('div', { class: 'crop-hole' });
+  const box = h('div', { class: 'crop-box' });
+  const wrap = h('div', { class: 'crop-wrap' }, canvas, h('div', { class: 'crop-shade' }, hole), box);
+  host.replaceChildren(wrap);
+
+  /** Anteil der Höhe je Anteil der Breite bei festem Seitenverhältnis. */
+  const k = () => {
+    const [rw, rh] = rotatedSize(bitmap, rot);
+    return rw / (rh * ratio);
+  };
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+  /** Größter Rahmen mit dem Seitenverhältnis, mittig im Bild (bzw. um die Mitte des bisherigen). */
+  function fitRatio() {
+    if (!ratio) return;
+    const kk = k();
+    let w = 1;
+    let hh = kk;
+    if (hh > 1) {
+      hh = 1;
+      w = 1 / kk;
+    }
+    const cx = rect.x + rect.w / 2;
+    const cy = rect.y + rect.h / 2;
+    rect = { x: clamp(cx - w / 2, 0, 1 - w), y: clamp(cy - hh / 2, 0, 1 - hh), w, h: hh };
+  }
+
+  function layout() {
+    const [rw, rh] = rotatedSize(bitmap, rot);
+    // Platz der Fläche, nicht des Bildes: Die Fläche wächst nicht mit (style.css: minmax(0, 1fr), overflow hidden).
+    const maxW = Math.max(80, host.clientWidth - 64);
+    const maxH = Math.max(80, host.clientHeight - 48);
+    const scale = Math.min(maxW / rw, maxH / rh);
+    const cw = Math.round(rw * scale);
+    const ch = Math.round(rh * scale);
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    canvas.width = Math.round(cw * dpr);
+    canvas.height = Math.round(ch * dpr);
+    canvas.style.width = `${cw}px`;
+    canvas.style.height = `${ch}px`;
+    wrap.style.width = `${cw}px`;
+    wrap.style.height = `${ch}px`;
+    const g = canvas.getContext('2d');
+    g.clearRect(0, 0, canvas.width, canvas.height);
+    drawRotated(g, bitmap, rot, scale * dpr);
+    paint();
+  }
+
+  function paint() {
+    const pos = { left: `${rect.x * 100}%`, top: `${rect.y * 100}%`, width: `${rect.w * 100}%`, height: `${rect.h * 100}%` };
+    Object.assign(box.style, pos);
+    Object.assign(hole.style, pos);
+    box.classList.toggle('fixed', !!ratio);
+  }
+
+  // Griffe: Ecken immer, Kanten nur frei; dazu die Drittel-Linien.
+  box.append(
+    h('i', { class: 'crop-grid v1' }),
+    h('i', { class: 'crop-grid v2' }),
+    h('i', { class: 'crop-grid h1' }),
+    h('i', { class: 'crop-grid h2' }),
+    ...['nw', 'ne', 'sw', 'se', 'n', 'e', 's', 'w'].map((d) => h('span', { class: `crop-handle ${d}`, 'data-drag': d })),
+  );
+
+  function drag(kind, start, dx, dy) {
+    let { x, y, w, h: hh } = start;
+    if (kind === 'move') {
+      return { x: clamp(x + dx, 0, 1 - w), y: clamp(y + dy, 0, 1 - hh), w, h: hh };
+    }
+    let l = x;
+    let tp = y;
+    let r = x + w;
+    let b = y + hh;
+    if (kind.includes('w')) l = clamp(l + dx, 0, r - CROP_MIN);
+    if (kind.includes('e')) r = clamp(r + dx, l + CROP_MIN, 1);
+    if (kind.includes('n')) tp = clamp(tp + dy, 0, b - CROP_MIN);
+    if (kind.includes('s')) b = clamp(b + dy, tp + CROP_MIN, 1);
+    if (ratio && kind.length === 2) {
+      // Fest: Höhe aus der Breite, die gegenüberliegende Ecke bleibt stehen; stößt es oben bzw. unten an, schrumpft die Breite.
+      const kk = k();
+      let nw = r - l;
+      let nh = nw * kk;
+      const top = kind.includes('n');
+      const left = kind.includes('w');
+      const limitH = top ? b : 1 - tp;
+      if (nh > limitH) {
+        nh = limitH;
+        nw = nh / kk;
+      }
+      if (nw < CROP_MIN) {
+        nw = CROP_MIN;
+        nh = nw * kk;
+      }
+      if (left) l = r - nw;
+      else r = l + nw;
+      if (top) tp = b - nh;
+      else b = tp + nh;
+    }
+    return { x: l, y: tp, w: r - l, h: b - tp };
+  }
+
+  let active = null;
+  wrap.addEventListener('pointerdown', (e) => {
+    const kind = e.target.dataset?.drag || (e.target === box || box.contains(e.target) ? 'move' : null);
+    if (!kind || (ratio && kind.length === 1 && kind !== 'move' && ['n', 'e', 's', 'w'].includes(kind))) return;
+    e.preventDefault();
+    wrap.setPointerCapture(e.pointerId);
+    active = { kind, x: e.clientX, y: e.clientY, start: { ...rect } };
+  });
+  wrap.addEventListener('pointermove', (e) => {
+    if (!active) return;
+    const dx = (e.clientX - active.x) / wrap.clientWidth;
+    const dy = (e.clientY - active.y) / wrap.clientHeight;
+    rect = drag(active.kind, active.start, dx, dy);
+    paint();
+  });
+  const end = () => {
+    active = null;
+  };
+  wrap.addEventListener('pointerup', end);
+  wrap.addEventListener('pointercancel', end);
+
+  const resize = new ResizeObserver(() => layout());
+  resize.observe(host);
+  if (ratio) fitRatio();
+  layout();
+
+  return {
+    bitmap,
+    get ratioKey() {
+      return ratioKey;
+    },
+    state: () => ({ rot, crop: { ...rect }, ratioKey }),
+    /** Gegen den Uhrzeigersinn: Ein Punkt (u, v) wandert nach (v, 1 − u) – der Rahmen mit. */
+    rotate() {
+      rot = (rot + 3) % 4;
+      rect = { x: rect.y, y: 1 - rect.x - rect.w, w: rect.h, h: rect.w };
+      if (ratio) fitRatio();
+      layout();
+    },
+    setRatio(key, value) {
+      ratioKey = key;
+      ratio = value;
+      if (ratio) fitRatio();
+      paint();
+      onChange();
+    },
+    reset() {
+      rot = 0;
+      rect = { ...FULL_CROP };
+      ratioKey = 'free';
+      ratio = null;
+      layout();
+      onChange();
+    },
+    dispose() {
+      resize.disconnect();
+    },
+  };
+}
+
+// ------------------------------------------------------------------ Status-Datenschutz (Stufe 18)
+
+/** Wer meine Status sieht – vom Handy (wie „Status-Datenschutz“ in der App); null, solange unbekannt. */
+async function loadStoryPrivacy() {
+  if (!canUse('storyPrivacy')) return null;
+  try {
+    S.storyPrivacy = await api.rpc('storyPrivacy');
+  } catch {
+    // Ältere App oder keine Verbindung: Die Pille sagt dann nur „Status (Kontakte)“.
+  }
+  return S.storyPrivacy;
+}
+
+/** Beschriftung der Pille unten links: „Status (Kontakte)“, „… außer 3“, „Status (nur 2)“. */
+function storyPrivacyLabel() {
+  const p = S.storyPrivacy;
+  if (p?.mode === 'except' && p.except?.length) return t('status_to_except', { count: p.except.length });
+  if (p?.mode === 'only') return t('status_to_only', { count: p.only?.length || 0 });
+  return t('status_to_contacts');
+}
+
+/**
+ * „Status-Datenschutz“ wie in der App: Meine Kontakte, Meine Kontakte außer …, Nur teilen mit … – die Auswahl der
+ * Kontakte gleich dazu. Gespeichert auf dem Handy (gilt auch für Status, die man dort postet); danach onChange.
+ */
+async function storyPrivacyDialog(onChange = () => {}) {
+  closeFloating();
+  const [privacy, contacts] = await Promise.all([loadStoryPrivacy(), api.rpc('contacts').then((r) => r.contacts.filter((c) => !c.blocked)).catch(() => [])]);
+  if (!privacy) {
+    toast(lockTitle('storyPrivacy', t('status_privacy')));
+    return;
+  }
+  const save = async (next) => {
+    try {
+      await api.rpc('storyPrivacySet', next);
+      S.storyPrivacy = { ...S.storyPrivacy, ...next };
+      onChange();
+    } catch (e) {
+      toast(errorText(e));
+    }
+  };
+  const row = (mode, title, sub) =>
+    h(
+      'label',
+      { class: 'set-row radio sp-row' },
+      h('input', {
+        type: 'radio',
+        name: 'story-privacy',
+        checked: privacy.mode === mode,
+        onchange: () => {
+          if (mode === 'contacts') {
+            overlay.remove();
+            save({ mode, except: privacy.except || [], only: privacy.only || [] });
+            return;
+          }
+          overlay.remove();
+          const list = mode === 'except' ? privacy.except || [] : privacy.only || [];
+          // Gespeicherte Einträge, die die Kontaktliste nicht (mehr) zeigt (gelöschte Kontakte), bleiben – wie in der App.
+          const hidden = list.filter((key) => !contacts.some((c) => c.key === key));
+          pickContacts(
+            t(mode === 'except' ? 'status_except_title' : 'status_only_title'),
+            contacts,
+            (keys) => save({ mode, ...(mode === 'except' ? { except: [...keys, ...hidden] } : { only: [...keys, ...hidden] }) }),
+            t('done'),
+            { selected: list, allowEmpty: mode === 'except' },
+          );
+        },
+      }),
+      h('span', { class: 'set-text' }, h('span', { class: 'set-title' }, title), h('span', { class: 'set-sub' }, sub)),
+      mode !== 'contacts' ? icon('right', 'set-chev') : null,
+    );
+  const overlay = h(
+    'div',
+    { class: 'overlay', onclick: (e) => e.target === overlay && overlay.remove() },
+    h(
+      'div',
+      { class: 'dialog sp-dialog', role: 'dialog' },
+      h('h3', {}, t('status_privacy')),
+      h('p', {}, t('status_privacy_question')),
+      row('contacts', t('status_privacy_contacts'), t('status_privacy_contacts_sub')),
+      row('except', t('status_privacy_except'), privacy.except?.length ? t('status_privacy_n_excluded', { count: privacy.except.length }) : t('status_privacy_except_sub')),
+      row('only', t('status_privacy_only'), privacy.only?.length ? t('status_privacy_n_included', { count: privacy.only.length }) : t('status_privacy_only_sub')),
+      h('p', { class: 'sp-note' }, t('status_privacy_note')),
+      h('div', { class: 'buttons' }, h('button', { onclick: () => overlay.remove() }, t('close'))),
+    ),
+  );
+  overlayRoot().append(overlay);
+}
+

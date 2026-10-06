@@ -535,12 +535,23 @@ function wireFiles() {
     const r = await files.upload(session, { bytes, name: 'voice.webm' });
     return session.request('sendVoice', { chat, upload: r.upload, size: r.size, durationMs, waveform, replyTo: replyTo || null }, 60000);
   });
-  handle('post-story-image', async (_e, { token, bytes, name, caption, alsoNet }) => {
+  handle('post-story-image', async (_e, { token, bytes, name, mime, caption, alsoNet }) => {
     const session = phone();
     const file = token ? local.path(token) : null;
     const r = await files.upload(session, file ? { path: file, name } : { bytes, name: name || 'status.png' });
-    // alsoNet (Stufe 12): auch als Status im Netz einer Bridge; ältere Handys überlesen es.
-    return session.request('storyPost', { upload: r.upload, size: r.size, caption: caption || null, ...(alsoNet ? { alsoNet: true } : {}) }, 60000);
+    // alsoNet (Stufe 12): auch als Status im Netz einer Bridge; mime (Stufe 18): Videos als Video-Status (das Handy
+    // rechnet sie um und verteilt sie erst – bis zu 5 Minuten warten; bricht es vorher ab, kommt der Status trotzdem
+    // mit dem Ereignis „stories“). Ältere Handys überlesen beides.
+    return session.request('storyPost', { upload: r.upload, size: r.size, caption: caption || null, ...(mime ? { mime } : {}), ...(alsoNet ? { alsoNet: true } : {}) }, 300000);
+  });
+  // Bytes einer ausgewählten Datei zum Bearbeiten (Zuschneiden vor dem Senden): Bilder aus meshup-media: darf die
+  // Oberfläche nicht ins Canvas lesen (fremder Ursprung) – so kommen sie als Bytes. Höchstens 64 MB.
+  handle('local-bytes', async (_e, token) => {
+    const file = local.path(token);
+    if (!file) throw Object.assign(new Error(texts.FILE_GONE || 'Datei nicht mehr da'), { code: 'FILE_GONE' });
+    const st = await fsp.stat(file);
+    if (st.size > 64 * 1024 * 1024) throw Object.assign(new Error(texts.FILE_TOO_LARGE || 'Datei zu groß'), { code: 'FILE_TOO_LARGE' });
+    return new Uint8Array(await fsp.readFile(file));
   });
   // Eigenes Profilbild (Stufe 16): hochladen, das Handy schneidet zu und verteilt es wie in der App.
   handle('set-profile-photo', async (_e, { token, bytes, name }) => {

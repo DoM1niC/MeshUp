@@ -14,7 +14,7 @@
  * (eigene Blase zeigt das Bild – auch in „Original“, wo das Handy eine Datei mit Vorschaubild anlegt; der Sendedialog
  * öffnet jedes Mal mit der Vorauswahl aus dem Profil des Handys), „Bild kopieren“ im Vollbild bei einem Foto als Datei
  * (die Datei bzw. das Vorschaubild – die Zwischenablage ist in der Seite ersetzt), Zeit auf hellem Foto auf dunkler Pille,
- * Foto füllt die Blase bis auf 3 px, Benachrichtigung, Weckruf über den Node, Neuladen → Verbindung wieder da
+ * Foto füllt die Blase bis auf 3 px, Zuschneiden vor dem Senden (1:1 → 48 × 48 hochgeladen), Benachrichtigung, Weckruf über den Node, Neuladen → Verbindung wieder da
  * (ohne Geheimnis), zweiter Tab („hier verwenden“), Abmelden (Handy erfährt es, alles gelöscht, neuer Schlüssel). Immer
  * im hellen Schema, auch wenn das System dunkel ist (Bildschirmfotos vergleichbar).
  */
@@ -352,6 +352,34 @@ async function main() {
     const oldPhoneDialog = await sendPasted(null);
     await waitFor('Sendedialog zu', () => page.eval(`!document.querySelector('.send-dialog')`), 3000);
     check('Vorauswahl geändert → nächster Dialog „Niedrig“; älteres Handy ohne Feld → „Mittel“', lowDialog.initial === 'low' && oldPhoneDialog.initial === 'medium' && sentMedia.length === 2, JSON.stringify({ lowDialog, oldPhoneDialog }));
+
+    // Zuschneiden vor dem Senden (sendview.js): 64 × 48 auf 1:1 → 48 × 48; hochgeladen wird das Ergebnis, nicht das Original.
+    const cropped = await page.eval(`(async () => {
+      const c = document.createElement('canvas'); c.width = 64; c.height = 48;
+      const g = c.getContext('2d'); g.fillStyle = '#c63'; g.fillRect(0, 0, 64, 48);
+      const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+      const dt = new DataTransfer(); dt.items.add(new File([blob], 'image.png', { type: 'image/png' }));
+      const i = document.getElementById('input'); i.focus();
+      i.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+      const wait = async (sel) => { for (let n = 0; n < 50 && !document.querySelector(sel); n++) await new Promise((r) => setTimeout(r, 100)); return document.querySelector(sel); };
+      (await wait('.send-dialog .sd-tools .icon-btn')).click();
+      await wait('.send-dialog .crop-box');
+      [...document.querySelectorAll('.sd-ratios button')].find((b) => b.textContent === '1:1').click();
+      document.querySelector('.send-dialog .sd-done').click();
+      for (let n = 0; n < 50; n++) { const img = document.querySelector('.send-dialog .sd-stage img'); if (img?.complete && img.naturalWidth === 48) break; await new Promise((r) => setTimeout(r, 100)); }
+      const img = document.querySelector('.send-dialog .sd-stage img');
+      const out = { w: img?.naturalWidth, h: img?.naturalHeight, edited: !!document.querySelector('.send-dialog .sd-thumb.edited') };
+      document.querySelector('.send-dialog .send').click();
+      return out;
+    })()`);
+    check('Zuschneiden: 1:1 aus 64 × 48 → Vorschau 48 × 48, Teil als bearbeitet markiert', cropped.w === 48 && cropped.h === 48 && cropped.edited, JSON.stringify(cropped));
+    await waitFor('sendMedia am Handy (zugeschnitten)', () => sentMedia.length === 3, 10000);
+    const croppedUpload = Buffer.concat(uploads.get(sentMedia[2].items[0].upload)?.parts || []);
+    check(
+      '… hochgeladen wird das zugeschnittene PNG (48 × 48)',
+      croppedUpload.subarray(1, 4).toString() === 'PNG' && croppedUpload.readUInt32BE(16) === 48 && croppedUpload.readUInt32BE(20) === 48 && sentMedia[2].items[0].mime === 'image/png',
+      JSON.stringify({ size: croppedUpload.length, mime: sentMedia[2].items[0].mime }),
+    );
     profileQuality = 'high';
 
     // Emoji-Auswahl und „:“-Vorschläge aus dem Web-Build (Daten in app.js, „Zuletzt verwendet“ im localStorage).
