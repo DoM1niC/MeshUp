@@ -109,7 +109,10 @@ Was geht:
   derselben Ansicht wie beim Senden (zuschneiden, mehrere auf einmal, je einer ein Status); ab Stufe 18 auch
   **Video-Status** und der **Status-Datenschutz** wie in der App (Meine Kontakte, … außer, Nur teilen mit; ⋮ oben bzw.
   die Pille unten links). Aufrufe samt Likes sehen; stummgeschaltete Kontakte eingeklappt ganz unten
-  (Rechtsklick auf einen Status: stummschalten bzw. aufheben). Klick auf das Status-Zitat einer
+  (Rechtsklick auf einen Status: stummschalten bzw. aufheben). Im Betrachter führen **Avatar und Name** eines fremden
+  Status in den Chat mit dem Verfasser, ebenso „Chat öffnen“ im Menü ⋮ (dort auch Stummschalten) – ab Stufe 20 auch bei
+  Status aus WhatsApp (der Einzelchat dort entsteht über die Bridge), ältere Handys nur bei MeshUp-Kontakten; Menü,
+  Rückfrage und die Suche nach dem Chat halten den Status an. Klick auf das Status-Zitat einer
   Antwort öffnet den Status genau dort (sonst „Status nicht mehr verfügbar“). Solange ein Status offen ist, schaltet der
   Bildschirm nicht ab (am Computer powerSaveBlocker, im Browser Screen Wake Lock). Unterwegs zeigt „Mein Status“ wie die
   App einen Ring mit „Wird hochgeladen … %“ bzw. „Wird gesendet … %“. Lädt ein Foto-Status noch, steht die Zeit still

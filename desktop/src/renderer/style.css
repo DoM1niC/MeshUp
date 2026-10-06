@@ -6577,6 +6577,72 @@ button.member-row:hover {
   color: var(--sv-ink-2);
 }
 
+/*
+ * Avatar und Name: bei fremden Status ein Knopf zum Chat mit dem Verfasser (wie in der App), Überfahren und Drücken in den
+ * Farben des Betrachters; beim eigenen Status nur Anzeige. Der Rand innen gleicht der negative Rand aus – Avatar und Name
+ * stehen da, wo sie ohne Knopf stünden. Während der Chat gesucht wird, dreht nach 250 ms rechts davon ein Kreis.
+ */
+.sv-author {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: -4px 0 -4px -6px;
+  padding: 4px 10px 4px 6px;
+  border-radius: 26px;
+  text-align: left;
+  /* Knöpfe setzen den Schatten des Kopfs sonst zurück (Browser) – der Name braucht ihn auf hellen Fotos. */
+  text-shadow: inherit;
+}
+
+.sv-author .sv-who {
+  min-width: 0;
+}
+
+/* Lange Namen mit „…“ – die Knöpfe rechts bleiben stehen. */
+.sv-author .sv-who b {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+button.sv-author {
+  transition: background-color var(--motion-fast) linear;
+}
+
+button.sv-author:hover {
+  background: var(--sv-hover);
+}
+
+button.sv-author:active {
+  background: var(--sv-press);
+}
+
+button.sv-author[aria-busy='true'] {
+  cursor: progress;
+}
+
+.sv-author .spinner {
+  border-color: var(--sv-ink);
+  border-right-color: transparent;
+  animation:
+    spin 0.9s linear infinite,
+    mu-delay-show 0s 250ms both;
+}
+
+/*
+ * Menüs und Rückfragen aus dem Betrachter (⋮, Löschen, Stummschalten) über ihm – sie hängen danach in <body>, lagen aber
+ * mit z-index 60 bzw. 80 darunter.
+ */
+.story-viewer ~ .overlay {
+  z-index: 91;
+}
+
+.story-viewer ~ :is(.menu, .popover) {
+  z-index: 92;
+}
+
 /* Eigene Fläche: Profilbild und Plakette „über …“ ohne Schatten. */
 .sv-head .avatar,
 .sv-who .net-badge {

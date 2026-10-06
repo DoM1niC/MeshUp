@@ -114,3 +114,24 @@ test('Linkvorschau eines Status: Domain ohne „www.“, breite Bilder groß, qu
   assert.equal(M.wideLinkImage(100, 100), false);
   assert.equal(M.wideLinkImage(0, 0), false, 'noch nicht geladen');
 });
+
+test('Aus dem Status in den Chat: ab Stufe 20 übers Handy, ältere Handys nur bei MeshUp-Kontakten', () => {
+  const lucas = { key: 'a1'.repeat(32), mine: false, name: 'Lucas', network: null };
+  const gerda = { key: 'x:0a1b2c3d:whatsapp:4915112345678', mine: false, name: 'Oma Gerda', network: 'whatsapp' };
+  const mine = { key: 'ab'.repeat(32), mine: true, name: 'Anna' };
+  const text = { id: 's1', network: null };
+  const fromNet = { id: 's2', network: 'whatsapp' };
+  // Neues Handy: „storyChat“ für jeden fremden Status – auch aus einem anderen Netz (der Einzelchat dort).
+  assert.equal(M.chatWay(lucas, text, true), 'storyChat');
+  assert.equal(M.chatWay(gerda, fromNet, true), 'storyChat');
+  // Älteres Handy: MeshUp-Kontakte über „startChat“ mit dem Schlüssel, Netz-Kontakte gar nicht.
+  assert.equal(M.chatWay(lucas, text, false), 'startChat');
+  assert.equal(M.chatWay(gerda, fromNet, false), null);
+  assert.equal(M.chatWay({ ...gerda, network: null }, text, false), null, 'x:-ID ohne Netz-Angabe: kein MeshUp-Schlüssel');
+  assert.equal(M.chatWay(lucas, fromNet, false), null, 'Status aus einem Netz: nicht über startChat');
+  assert.equal(M.chatWay({ ...lucas, key: 'A1'.repeat(32) }, text, false), null, 'nur Schlüssel, wie das Handy sie schickt');
+  // Eigener Status: nichts (wie in der App); ohne Verfasser ebenso.
+  assert.equal(M.chatWay(mine, text, true), null);
+  assert.equal(M.chatWay(mine, text, false), null);
+  assert.equal(M.chatWay(null, text, true), null);
+});

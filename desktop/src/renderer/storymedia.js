@@ -6,7 +6,7 @@
  * oder zurück auf automatisch stellt (Rechtsklick aufs Symbol, Umschalt+M). Automatisch heißt mit Ton (sperrt der
  * Browser das, stumm). „Speichern“ legt Fotos, Videos und Textstatus (als PNG,
  * gezeichnet wie angezeigt) als Datei ab; der Verfasser erfährt davon nichts. Dazu, wie die Linkvorschau eines Status
- * aussieht (Domain, breites oder kleines Bild).
+ * aussieht (Domain, breites oder kleines Bild) und wie man aus einem Status in den Chat mit dem Verfasser kommt (chatWay).
  *
  * Läuft in der Oberfläche (window.MeshStoryMedia) und unter Node (test/storymedia.test.js) – das Zeichnen braucht den DOM.
  */
@@ -90,6 +90,22 @@
   /** Breites Vorschaubild (ab 1,3 : 1) groß über dem Text, quadratische (Logos) klein daneben – wie im Chat der App. */
   function wideLinkImage(width, height) {
     return width > 0 && height > 0 && width / height >= 1.3;
+  }
+
+  /** Schlüssel eines MeshUp-Kontakts (64 Hex-Zeichen) – Kontakte in einem anderen Netz haben „x:…“-IDs. */
+  const MESHUP_KEY = /^[0-9a-f]{64}$/;
+
+  /**
+   * Weg aus dem Betrachter in den Chat mit dem Verfasser (Avatar und Name bzw. „Chat öffnen“ im Menü ⋮), wie in der App:
+   * 'storyChat' – das Handy sucht bzw. legt ihn an (Stufe 20, [storyChat] = canUse('storyChat')), bei Status aus einem
+   * anderen Netz der Einzelchat dort; 'startChat' – ältere Handys, nur bei MeshUp-Kontakten (Einzelchat über den
+   * Schlüssel); null – eigener Status bzw. Status aus einem anderen Netz auf einem älteren Handy: nicht anbieten.
+   */
+  function chatWay(author, story, storyChat) {
+    if (!author || author.mine) return null;
+    if (storyChat) return 'storyChat';
+    const net = !!(author.network || story?.network) || !MESHUP_KEY.test(String(author.key || ''));
+    return net ? null : 'startChat';
   }
 
   const pad = (n) => String(n).padStart(2, '0');
@@ -208,6 +224,6 @@
 
   return {
     SOUND_KEY, TEXT_IMAGE, KIND, LIGHT_LUMINANCE, parseSound, loadSound, saveSound, startMuted, luminance, isLightBackground, linkHost,
-    wideLinkImage, fileName, lineRuns, textStoryPng,
+    wideLinkImage, chatWay, fileName, lineRuns, textStoryPng,
   };
 });

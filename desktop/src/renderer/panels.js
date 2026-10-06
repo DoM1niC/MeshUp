@@ -1289,6 +1289,8 @@ function fitTextStory(el, textScale) {
  * Lautsprecher-Symbol (Klick bzw. Taste M, gemerkt – storymedia.js), bei jedem Status „Speichern“. Links im Text und in
  * Bildunterschriften sind anklickbar wie im Chat, die Linkvorschau steht als Karte unter dem Text bzw. über der
  * Bildunterschrift; ein Klick öffnet den Link statt zu blättern, und der Status hält an, bis das Fenster wieder vorn ist.
+ * Bei fremden Status führen Avatar und Name in den Chat mit dem Verfasser, dazu das Menü ⋮ mit „Chat öffnen“ und
+ * Stummschalten – solange Menü, Rückfrage oder die Suche nach dem Chat laufen, hält der Status an (wie in der App).
  */
 function openStoryViewer(authorKey, storyId = null) {
   closeFloating();
@@ -1312,6 +1314,13 @@ function openStoryViewer(authorKey, storyId = null) {
   let paused = false;
   // Das Bild eines Foto-Status kommt noch vom Handy: Die Zeit steht still (showStoryImage).
   let loading = false;
+  // Was den Status sonst noch anhält, wie in der App: das Menü ⋮, die Rückfrage „Stummschalten?“ und die Suche nach dem
+  // Chat zum Status (Grund → Element). Mit Element gilt es, bis das Element weg ist – Menü und Rückfrage gehen auch per
+  // Escape oder Klick daneben, tick sieht nach. Lief der Status vorher, läuft er danach weiter.
+  const holds = new Map();
+  let resumeAfterHolds = false;
+  // Klick auf die Bühne, während etwas hält: schließt nur (etwa das Menü), blättert nicht.
+  let dismissing = false;
   const bars = h('div', { class: 'sv-bars' });
   const head = h('div', { class: 'sv-head' });
   const stage = h('div', { class: 'sv-stage' });
@@ -1354,18 +1363,32 @@ function openStoryViewer(authorKey, storyId = null) {
     resized.disconnect();
     clearInterval(timer);
     overlay.querySelector('video')?.pause();
+    document.querySelector('.menu.sv-menu')?.remove();
     overlay.remove();
     document.removeEventListener('keydown', onKey, true);
     loadStories();
   }
 
   function onKey(e) {
+    // Menü ⋮ offen: Pfeiltasten, Pos1 und Ende wählen darin, Escape bzw. Tab schließt nur das Menü.
+    const menu = document.querySelector('.menu.sv-menu:not(.leaving)');
+    if (menu) {
+      if (onMenuKey(e, menu)) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      return;
+    }
+    // Rückfrage über dem Status (Löschen, Stummschalten): Escape gilt ihr (app.js), Pfeiltasten blättern nicht dahinter.
+    if (document.querySelector('.story-viewer ~ .overlay:not(.leaving)')) return;
     if (e.target?.tagName === 'INPUT') {
       if (e.key === 'Escape') close();
       return;
     }
     if (e.key === 'Escape') close();
-    else if (e.key === 'ArrowLeft') step(-1);
+    else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && holds.size) {
+      // Angehalten, etwa während der Chat zum Status gesucht wird: nicht weiterblättern.
+    } else if (e.key === 'ArrowLeft') step(-1);
     else if (e.key === 'ArrowRight') step(1);
     else if ((e.key === 'm' || e.key === 'M') && !e.ctrlKey && !e.metaKey && !e.altKey && authors[ai]?.stories[si]?.kind === STORY_KIND.VIDEO) {
       // M schaltet den Ton um (gemerkt).
@@ -1392,6 +1415,7 @@ function openStoryViewer(authorKey, storyId = null) {
   }
 
   function tick() {
+    releaseClosed();
     if (paused || loading) return;
     const now = performance.now();
     const video = stage.querySelector('video');
@@ -1480,6 +1504,114 @@ function openStoryViewer(authorKey, storyId = null) {
     }
   }
 
+  /** Anhalten aus Grund [reason] – mit [el] (Menü, Dialog), bis es weg ist, sonst bis release(reason). */
+  function hold(reason, el = null) {
+    if (!holds.size) resumeAfterHolds = !paused;
+    holds.set(reason, el);
+    setPaused(true);
+  }
+
+  function release(reason) {
+    if (!holds.delete(reason) || holds.size) return;
+    if (resumeAfterHolds && overlay.isConnected) setPaused(false);
+  }
+
+  /** Menü bzw. Rückfrage zu (auch per Escape oder Klick daneben, ausgeblendet oder weg): deren Halt endet. */
+  function releaseClosed() {
+    for (const [reason, el] of holds) if (el && (!el.isConnected || el.classList.contains('leaving'))) release(reason);
+  }
+
+  /**
+   * Menü ⋮ eines fremden Status wie in der App: „Chat öffnen“ (wenn es einen Weg gibt – MeshStoryMedia.chatWay) und
+   * Stummschalten bzw. Stummschaltung aufheben (mit Rückfrage). Solange es offen ist, hält der Status an. Per Tastatur
+   * geöffnet: Fokus auf dem ersten Eintrag, sonst aufs Menü (die Pfeiltasten gehen trotzdem – onMenuKey).
+   */
+  function openMoreMenu(button, a, s, keyboard) {
+    if (toggledShut('.menu.sv-menu')) return;
+    const item = (action, label, iconName, fn) =>
+      h(
+        'button',
+        {
+          role: 'menuitem',
+          'data-action': action,
+          onclick: () => {
+            // Erst den nächsten Halt setzen, dann schließen – sonst liefe der Status dazwischen kurz weiter.
+            fn();
+            closeFloating();
+          },
+        },
+        icon(iconName),
+        h('span', {}, label),
+      );
+    const menu = h(
+      'div',
+      { class: 'menu with-icons sv-menu', role: 'menu', tabindex: '-1', 'aria-label': t('menu') },
+      MeshStoryMedia.chatWay(a, s, canUse('storyChat')) ? item('chat', t('status_open_chat'), 'chat', () => openAuthorChat(a, s)) : null,
+      item(a.muted ? 'unmute' : 'mute', t(a.muted ? 'unmute_status' : 'mute_status'), a.muted ? 'bell' : 'muted', () => muteAuthor(a)),
+    );
+    placeNear(menu, button, false);
+    hold('menu', menu);
+    const first = menu.querySelector('button');
+    (keyboard && first ? first : menu).focus({ preventScroll: true });
+  }
+
+  /** Tasten im Menü ⋮ (wie onChatMenuKey in chatmenu.js); true = erledigt. Escape bzw. Tab: zu, Fokus zurück auf ⋮. */
+  function onMenuKey(e, menu) {
+    if (e.key === 'Escape' || e.key === 'Tab') {
+      closeFloating();
+      head.querySelector('.sv-more')?.focus({ preventScroll: true });
+      return true;
+    }
+    const items = [...menu.querySelectorAll('button:not([disabled])')];
+    if (!items.length) return false;
+    const i = items.indexOf(document.activeElement);
+    let next = null;
+    if (e.key === 'ArrowDown') next = items[(i + 1) % items.length];
+    else if (e.key === 'ArrowUp') next = items[i <= 0 ? items.length - 1 : i - 1];
+    else if (e.key === 'Home') next = items[0];
+    else if (e.key === 'End') next = items[items.length - 1];
+    if (!next) return false;
+    next.focus();
+    return true;
+  }
+
+  /** Stummschalten bzw. aufheben wie in der App: mit Rückfrage, solange hält der Status an; danach gilt es im Menü. */
+  function muteAuthor(a) {
+    hold('mute', muteStoryDialog(a, (muted) => (a.muted = muted)));
+  }
+
+  /**
+   * Avatar und Name bzw. „Chat öffnen“: zum Chat mit dem Verfasser wie in der App (MeshStoryMedia.chatWay) – ab Stufe 20
+   * sucht das Handy ihn bzw. legt ihn an („storyChat“, bei Status aus einem anderen Netz der Einzelchat dort), ältere
+   * Handys bei MeshUp-Kontakten über „startChat“. So lange hält der Status an (nach 250 ms dreht rechts davon ein Kreis);
+   * dann schließt der Betrachter und der Chat geht auf. Scheitert es: Hinweis, der Status läuft weiter. Ist der Betrachter
+   * inzwischen zu (Escape), bleibt es dabei.
+   */
+  async function openAuthorChat(a, s) {
+    const way = MeshStoryMedia.chatWay(a, s, canUse('storyChat'));
+    if (!way || holds.has('chat')) return;
+    hold('chat');
+    const author = head.querySelector('button.sv-author');
+    const spin = h('div', { class: 'spinner small', 'aria-hidden': 'true' });
+    author?.setAttribute('aria-busy', 'true');
+    author?.append(spin);
+    try {
+      const r = way === 'storyChat' ? await api.rpc('storyChat', { story: s.id }) : await api.rpc('startChat', { key: a.key });
+      if (!overlay.isConnected) return;
+      if (!r?.chat) throw new Error('ohne Chat');
+      close();
+      S.sideMode = 'chats';
+      renderSidebar();
+      openChat(r.chat);
+    } catch {
+      if (overlay.isConnected) toast(t('status_open_chat_failed'));
+    } finally {
+      spin.remove();
+      author?.removeAttribute('aria-busy');
+      release('chat');
+    }
+  }
+
   /**
    * Foto-Status: Bis das Bild vom Handy da ist, steht die Zeit still und ein Ladekreis da – sonst liefe der Status
    * ab, bevor man ihn sieht. Dauert es länger als STORY_SLOW_MS, sagt ein Hinweis darunter, dass das Handy noch lädt;
@@ -1546,33 +1678,60 @@ function openStoryViewer(authorKey, storyId = null) {
     const s = a.stories[si];
     elapsed = 0;
     started = performance.now();
-    paused = false;
+    // Hält noch etwas an (Menü, Rückfrage, Suche nach dem Chat), läuft auch der nächste erst danach.
+    paused = holds.size > 0;
     loading = false;
     length = STORY_SHOW_MS;
     bars.replaceChildren(...a.stories.map((x, i) => h('span', { class: i < si ? 'done' : i === si ? 'on' : '' }, h('i'))));
+    const who = [
+      avatar(a.mine ? S.profile?.avatarId : a.avatarId, 40, a.name, a.key),
+      h(
+        'div',
+        { class: 'sv-who' },
+        h('b', {}, a.mine ? t('my_status') : a.name),
+        // Stufe 12: Status aus einem anderen Netz mit Plakette, eigene, die auch dorthin gingen, mit „Auch bei …“; eigene, die
+        // im Netz selbst gepostet wurden (status.own, etwa am Handy in WhatsApp), mit „In … gepostet“ – bei zwei eigenen
+        // Logins des Netzes mit der Nummer (netAccount, „· …2414“).
+        h(
+          'span',
+          {},
+          chatTime(s.created),
+          s.network && !a.mine ? netBadge(s) : null,
+          a.mine && s.network ? ` · ${t('posted_in_network', { name: s.netLabel || s.network })}${s.netAccount ? ` · ${s.netAccount}` : ''}` : null,
+          a.mine && !s.network && s.alsoNet ? ` · ${t('also_on_network', { name: S.storiesNet?.label || t('network') })}` : null,
+        ),
+      ),
+    ];
+    // Avatar und Name eines fremden Status führen in den Chat mit dem Verfasser (wie in der App) – Klick bzw. Tab und Enter.
+    // Ohne Weg dorthin (eigener Status, Status aus einem anderen Netz auf einem älteren Handy) nur Anzeige.
+    const author = MeshStoryMedia.chatWay(a, s, canUse('storyChat'))
+      ? h('button', { class: 'sv-author', type: 'button', title: t('status_open_chat'), onclick: () => openAuthorChat(a, s) }, who)
+      : h('div', { class: 'sv-author' }, who);
     // replaceChildren machte aus null den Text „null“ – leere Plätze vorher herausnehmen.
     head.replaceChildren(
       ...[
-        avatar(a.mine ? S.profile?.avatarId : a.avatarId, 40, a.name, a.key),
-        h(
-          'div',
-          { class: 'sv-who' },
-          h('b', {}, a.mine ? t('my_status') : a.name),
-          // Stufe 12: Status aus einem anderen Netz mit Plakette, eigene, die auch dorthin gingen, mit „Auch bei …“; eigene, die
-          // im Netz selbst gepostet wurden (status.own, etwa am Handy in WhatsApp), mit „In … gepostet“ – bei zwei eigenen
-          // Logins des Netzes mit der Nummer (netAccount, „· …2414“).
-          h(
-            'span',
-            {},
-            chatTime(s.created),
-            s.network && !a.mine ? netBadge(s) : null,
-            a.mine && s.network ? ` · ${t('posted_in_network', { name: s.netLabel || s.network })}${s.netAccount ? ` · ${s.netAccount}` : ''}` : null,
-            a.mine && !s.network && s.alsoNet ? ` · ${t('also_on_network', { name: S.storiesNet?.label || t('network') })}` : null,
-          ),
-        ),
+        author,
         s.kind === STORY_KIND.VIDEO ? sound : null,
         save,
         a.mine ? h('button', { class: 'icon-btn', title: t('delete'), onclick: () => deleteStory(s) }, icon('delete')) : null,
+        // Menü ⋮ wie in der App (fremde Status): „Chat öffnen“, Stummschalten bzw. aufheben.
+        a.mine
+          ? null
+          : h(
+              'button',
+              {
+                class: 'icon-btn sv-more',
+                title: t('menu'),
+                'aria-label': t('menu'),
+                'aria-haspopup': 'menu',
+                onclick: (e) => {
+                  // Sonst schlösse der Klick (app.js) das eben geöffnete Menü gleich wieder.
+                  e.stopPropagation();
+                  openMoreMenu(e.currentTarget, a, s, e.detail === 0);
+                },
+              },
+              icon('more'),
+            ),
         h('button', { class: 'icon-btn', title: t('close'), onclick: close }, icon('close')),
       ].filter(Boolean),
     );
@@ -1609,6 +1768,13 @@ function openStoryViewer(authorKey, storyId = null) {
           const v = h('video', { src: url, playsinline: true });
           v.onended = () => step(1);
           stage.replaceChildren(v);
+          if (holds.size) {
+            // Menü, Rückfrage oder die Suche nach dem Chat halten an: Es spielt erst danach (setPaused).
+            v.muted = MeshStoryMedia.startMuted(soundChoice);
+            paintSound();
+            resumeAfterHolds = true;
+            return;
+          }
           paused = false;
           started = performance.now();
           playVideo(v);
@@ -1712,8 +1878,16 @@ function openStoryViewer(authorKey, storyId = null) {
     openLink(link.dataset.url);
   });
   window.addEventListener('focus', onFocus);
-  stage.addEventListener('pointerdown', () => setPaused(true));
+  stage.addEventListener('pointerdown', () => {
+    // Menü ⋮ offen bzw. der Chat zum Status wird gesucht: Der Klick schließt nur das Menü (app.js), er blättert nicht.
+    dismissing = holds.size > 0;
+    setPaused(true);
+  });
   stage.addEventListener('pointerup', (e) => {
+    if (dismissing) {
+      dismissing = false;
+      return;
+    }
     // Auf einem Link: Der Klick öffnet ihn (oben) und hält an.
     if (e.target.closest?.('a[data-url]')) return;
     const held = performance.now() - started > 400 && paused;
@@ -1773,14 +1947,17 @@ function storyRowMenu(e, a) {
   placeNear(h('div', { class: 'menu' }, item), e.currentTarget, false);
 }
 
-function muteStoryDialog(a) {
-  dialog({
+/** Rückfrage zum Stummschalten bzw. Aufheben (Liste und Betrachter); onDone(muted) nach Erfolg. Liefert den Dialog. */
+function muteStoryDialog(a, onDone = null) {
+  const muted = !a.muted;
+  return dialog({
     title: t(a.muted ? 'unmute_status_title' : 'mute_status_title', { name: a.name }),
     text: t(a.muted ? 'unmute_status_text' : 'mute_status_text', { name: a.name }),
     confirm: a.muted ? t('unmute_status') : t('mute_status'),
     onConfirm: async () => {
       try {
-        await api.rpc('storyMute', { key: a.key, muted: !a.muted });
+        await api.rpc('storyMute', { key: a.key, muted });
+        onDone?.(muted);
         loadStories();
       } catch (err) {
         toast(errorText(err));

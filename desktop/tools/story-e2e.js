@@ -19,7 +19,13 @@
  *    gelöscht wird (bzw. dort bleibt, wenn das Handy die Bridge nicht erreicht); bei zwei eigenen Nummern an der Bridge
  *    mit der Nummer („in WhatsApp gepostet · …2414“, netAccount),
  *  - Bild aus der Zwischenablage als Status (Strg+V): in der Status-Übersicht, im Textstatus (der Text wird zur
- *    Bildunterschrift) und im Foto-Dialog (ersetzt das Bild); gepostet wird das eingefügte PNG mit Bildunterschrift.
+ *    Bildunterschrift) und im Foto-Dialog (ersetzt das Bild); gepostet wird das eingefügte PNG mit Bildunterschrift,
+ *  - aus dem Status in den Chat (Stufe 20): Avatar und Name eines fremden Status sind ein Knopf „Chat öffnen“ (per Klick
+ *    und Tastatur), dazu das Menü ⋮ mit „Chat öffnen“ und „Stummschalten“ (über dem Betrachter, Pfeiltasten, Escape bzw.
+ *    Klick daneben schließt nur das Menü); Menü, Rückfrage und die Suche nach dem Chat halten den Status an. Lucas
+ *    (MeshUp-Kontakt) über „storyChat“, Oma Gerda über WhatsApp – Bridge nicht erreichbar: Hinweis „Chat konnte nicht
+ *    geöffnet werden“, sonst entsteht ihr Einzelchat dort. Eigener Status: nur Anzeige. Dasselbe Handy mit Stufe 19:
+ *    Lucas über „startChat“, bei Gerda kein Weg (nur Anzeige, im Menü nur „Stummschalten“).
  *
  *   node tools/story-e2e.js --dir <absoluter Datenordner> [--port 47565] [--debug-port 9423] [--keep] [--shots <Ordner>]
  */
@@ -109,8 +115,9 @@ class Page {
   }
 
   async key(key, code = key) {
-    const vk = { Escape: 27, ArrowRight: 39 }[key] || 0;
-    await this.send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk });
+    const vk = { Escape: 27, ArrowRight: 39, ArrowDown: 40, ArrowUp: 38, Home: 36, Enter: 13, Tab: 9 }[key] || 0;
+    // Enter mit Text – sonst löst es an einem Knopf keinen Klick aus.
+    await this.send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, ...(key === 'Enter' ? { text: '\r' } : {}) });
     await this.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk });
     await sleep(80);
   }
@@ -140,6 +147,8 @@ function storyPhone() {
   const me = 'ab'.repeat(32);
   const lucas = 'a1'.repeat(32);
   const mia = 'b2'.repeat(32);
+  // Kontakt in einem anderen Netz (x:-ID wie NetIds.ghost).
+  const gerda = 'x:0a1b2c3d:whatsapp:4915112345678';
   const story = (id, o) => ({ id, kind: 2, text: '', background: '#0078D4', font: 0, w: 0, h: 0, ms: 0, created: now - 60 * min, expires: now + 20 * 60 * min, viewed: true, views: null, likes: null, liked: false, hasMedia: false, video: false, ...o });
   const state = {
     muted: false,
@@ -152,6 +161,15 @@ function storyPhone() {
     ],
     // Textstatus mit Schriftgröße vom Handy – erst für den letzten Abschnitt.
     mia: [],
+    // Aus dem Status in den Chat (Stufe 20): Oma Gerda über WhatsApp, ihr Einzelchat entsteht erst „über die Bridge“;
+    // bridgeDown = die Bridge antwortet nicht, chatDelayMs = so lange sucht das Handy den Chat.
+    gerda: [],
+    gerdaMuted: false,
+    gerdaChat: null,
+    bridgeDown: false,
+    chatDelayMs: 0,
+    // Neue Chats ans Computer melden (Ereignis „chats“) – setzt main nach dem Verbinden.
+    push: null,
   };
   const msg = (id, o) => ({ id, outgoing: false, sender: 'Lucas Brandt', senderKey: lucas, kind: 0, text: '', time: now, status: 3, deleted: false, forwarded: false, system: false, image: null, voice: null, file: null, link: null, location: null, reply: null, reactions: [], story: false, storyId: null, storyGone: null, ...o });
   const messages = () => [
@@ -165,12 +183,42 @@ function storyPhone() {
     { key: me, mine: true, name: 'Anna', avatarId: null, unseen: false, muted: false, stories: state.mine },
     ...(state.lucas.length ? [{ key: lucas, mine: false, name: 'Lucas Brandt', avatarId: null, unseen: false, muted: state.muted, stories: state.lucas }] : []),
     ...(state.mia.length ? [{ key: mia, mine: false, name: 'Mia Krüger', avatarId: null, unseen: false, muted: false, stories: state.mia }] : []),
+    ...(state.gerda.length ? [{ key: gerda, mine: false, name: 'Oma Gerda', avatarId: null, network: 'whatsapp', netLabel: 'WhatsApp', unseen: true, muted: state.gerdaMuted, stories: state.gerda }] : []),
   ];
+  /** Chatliste wie vom Handy – mit Gerdas Netz-Chat, sobald es ihn gibt. */
+  const chatList = async () => {
+    const { chats } = await demo({ t: 'chats' });
+    const net = state.gerdaChat ? [{ ...chats.find((c) => c.id === 'cc33'), id: state.gerdaChat, title: 'Oma Gerda', peerKey: null, network: 'whatsapp', netLabel: 'WhatsApp', netKind: 'dm', muted: false, lastText: null, lastKind: null, lastTime: 0 }] : [];
+    return [...net, ...chats];
+  };
   const rpcs = [];
   const uploads = new Map();
-  const handler = (req) => {
+  const handler = async (req) => {
     rpcs.push(req);
     switch (req.t) {
+      case 'chats':
+        return { chats: await chatList() };
+      case 'storyChat': {
+        // Wie DesktopApi.storyChat (Stufe 20): Das Handy sucht den Chat bzw. legt ihn im Netz an – das dauert.
+        await sleep(state.chatDelayMs);
+        if (state.mine.some((s) => s.id === req.story)) throw Object.assign(new Error('Bei dieser Nachricht nicht möglich'), { code: 'NOT_ALLOWED' });
+        if (state.lucas.some((s) => s.id === req.story)) return { chat: 'aa11' };
+        if (!state.gerda.some((s) => s.id === req.story)) throw Object.assign(new Error('Status nicht gefunden'), { code: 'STORY_NOT_FOUND' });
+        if (!state.gerdaChat) {
+          if (state.bridgeDown) throw Object.assign(new Error('Chat ließ sich nicht anlegen'), { code: 'START_FAILED' });
+          state.gerdaChat = 'wa-gerda';
+          state.push?.(await chatList());
+        }
+        return { chat: state.gerdaChat };
+      }
+      case 'startChat':
+        // Ältere Handys (bis Stufe 19): nur MeshUp-Kontakte über den Schlüssel.
+        if (req.key === lucas) return { chat: 'aa11' };
+        throw Object.assign(new Error('Kontakt fehlt'), { code: 'CONTACT_MISSING' });
+      case 'storyMute':
+        if (req.key === lucas) state.muted = req.muted !== false;
+        else if (req.key === gerda) state.gerdaMuted = req.muted !== false;
+        return {};
       case 'upload': {
         const parts = uploads.get(req.upload) || [];
         parts.push(Buffer.from(req.data || '', 'base64'));
@@ -196,7 +244,7 @@ function storyPhone() {
         return demo(req);
     }
   };
-  return { handler, state, rpcs, uploads, messages, story, mia };
+  return { handler, state, rpcs, uploads, messages, story, mia, lucas, gerda };
 }
 
 async function main() {
@@ -227,15 +275,13 @@ async function main() {
   try {
     const link = parsePairing(await pairing);
     const sim = storyPhone();
-    phone = await connectPhone({
-      address: `127.0.0.1:${port}`,
-      desktopKey: link.key,
-      identity: KeyPair.generate(),
-      secret: link.secret,
-      name: 'Simuliertes Handy',
-      handler: sim.handler,
-      features: { calls: 1, api: 19, appVersion: '0.1.sim' },
-    });
+    const identity = KeyPair.generate();
+    // Stufe 20 (aus dem Status in den Chat); am Ende dasselbe Handy mit älterer App (Stufe 19), schon gekoppelt.
+    const connect = async (secret, api) => {
+      phone = await connectPhone({ address: `127.0.0.1:${port}`, desktopKey: link.key, identity, secret, name: 'Simuliertes Handy', handler: sim.handler, features: { calls: 1, api, appVersion: `0.1.sim${api}` } });
+      sim.state.push = (chats) => phone.send({ t: 'event', e: 'chats', chats });
+    };
+    await connect(link.secret, 20);
     page = await Page.open(debugPort);
     await page.send('Runtime.enable');
     await page.send('Emulation.setDeviceMetricsOverride', { width: 1100, height: 720, deviceScaleFactor: 1, mobile: false });
@@ -492,6 +538,179 @@ async function main() {
     await waitFor('Ring weg', () => page.eval("!document.querySelector('#sidebar .my-status .story-ring.upload')"), 8000).catch(() => null);
     check('… danach wieder „Mein Status“ ohne Ring', await page.eval("!document.querySelector('#sidebar .my-status .story-ring.upload')"));
     check('… ans Handy mit mime video/mp4 und trimStartMs 5000, trimEndMs 11500', videoPost?.mime === 'video/mp4' && videoPost.trimStartMs === 5000 && videoPost.trimEndMs === 11500, JSON.stringify(videoPost && { mime: videoPost.mime, trimStartMs: videoPost.trimStartMs, trimEndMs: videoPost.trimEndMs }));
+
+    // ------------------------------------------------------------ Aus dem Status in den Chat (Stufe 20)
+    // Wie in der App: Avatar und Name eines fremden Status bzw. „Chat öffnen“ im Menü ⋮ führen in den Chat mit dem
+    // Verfasser; solange Menü, Rückfrage oder die Suche nach dem Chat laufen, hält der Status an.
+    // Unsichtbares Fenster: Fokus vortäuschen, sonst kommen Tasten an Knöpfen nicht an.
+    await page.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+    const t0 = Date.now();
+    sim.state.muted = false;
+    sim.state.lucas = [sim.story('lucas-2', { text: 'Grillen heute Abend? 🔥', background: '#1F7A72', created: t0 - 5 * 60000 })];
+    sim.state.gerda = [sim.story('gerda-0', { text: 'Grüße aus dem Garten 🌻', background: '#E65100', created: t0 - 3 * 60000, network: 'whatsapp', netLabel: 'WhatsApp', canLike: false, viewed: false })];
+    await page.eval('loadStories()');
+    await waitFor('Status von Lucas und Gerda', () => page.eval("['lucas-2', 'gerda-0'].every((id) => (S.stories || []).some((a) => a.stories.some((s) => s.id === id)))"));
+    const head = () =>
+      page.eval(
+        "(() => { const v = document.querySelector('.story-viewer'); if (!v) return null; const a = v.querySelector('.sv-author'); const more = v.querySelector('.sv-more'); return { who: v.querySelector('.sv-who b')?.textContent, tag: a?.tagName, title: a?.title || null, more: more ? more.getAttribute('aria-label') : null, busy: a?.getAttribute('aria-busy') || null }; })()",
+      );
+    const fill = () => page.eval("parseFloat(document.querySelector('.story-viewer .sv-bars .on i')?.style.width || '0')");
+    /** Läuft der Status (die Zeit schreitet fort)? Zwei Messungen im Abstand von 350 ms. */
+    const running = async () => {
+      const a = await fill();
+      await sleep(350);
+      return (await fill()) > a;
+    };
+    const viewerOpen = () => page.eval("!!document.querySelector('.story-viewer')");
+    const menuItems = () => page.eval("[...document.querySelectorAll('.menu.sv-menu:not(.leaving) button')].map((b) => b.dataset.action + ':' + b.textContent)");
+    const openMenu = async () => {
+      await page.eval("document.querySelector('.story-viewer .sv-more').click()");
+      return waitFor('Menü ⋮', async () => ((await menuItems()).length ? menuItems() : null), 3000);
+    };
+    /** Liegt das Element obenauf (nicht verdeckt, etwa vom Betrachter)? */
+    const onTop = (sel) =>
+      page.eval(`(() => { const el = document.querySelector(${JSON.stringify(sel)}); if (!el) return false; const r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!hit && el.contains(hit); })()`);
+    const shownBy = (who) => waitFor(`Status von ${who}`, async () => (await head())?.who === who);
+
+    // Eigener Status: nur Anzeige, kein Menü ⋮.
+    await page.eval('openStoryViewer(S.stories.find((a) => a.mine).key)');
+    let hd = await shownBy('Mein Status').then(head);
+    check('Eigener Status: Avatar und Name nur Anzeige, ohne Menü ⋮', hd.tag === 'DIV' && hd.title === null && hd.more === null, JSON.stringify(hd));
+    await page.key('Escape');
+
+    // Lucas (MeshUp-Kontakt): Avatar und Name sind ein Knopf „Chat öffnen“, daneben ⋮.
+    await page.eval("closeChat(); showSection('status')");
+    await page.eval(`openStoryViewer('${sim.lucas}')`);
+    hd = await shownBy('Lucas Brandt').then(head);
+    check('Fremder Status: Avatar und Name als Knopf „Chat öffnen“, daneben ⋮ (Menü)', hd.tag === 'BUTTON' && hd.title === 'Chat öffnen' && hd.more === 'Menü', JSON.stringify(hd));
+    check('… der Status läuft', await running());
+    await page.shot(shots, 'status-kopf');
+    await page.shot(shots, 'status-kopf', true);
+
+    // Menü ⋮ wie in der App; solange es offen ist, hält der Status an.
+    let items = await openMenu();
+    check('Menü ⋮: „Chat öffnen“ und „Stummschalten“', JSON.stringify(items) === JSON.stringify(['chat:Chat öffnen', 'mute:Stummschalten']), JSON.stringify(items));
+    check('… über dem Betrachter (nicht verdeckt)', await onTop('.menu.sv-menu'));
+    check('… solange offen, hält der Status an', !(await running()));
+    await page.shot(shots, 'status-menue');
+    await page.shot(shots, 'status-menue', true);
+    await page.key('Home');
+    const first = await page.eval('document.activeElement?.dataset?.action || null');
+    await page.key('ArrowDown');
+    const second = await page.eval('document.activeElement?.dataset?.action || null');
+    check('… Pos1 und Pfeiltasten wählen die Einträge', first === 'chat' && second === 'mute', `${first} → ${second}`);
+    await page.key('Escape');
+    check(
+      'Escape schließt nur das Menü (Fokus zurück auf ⋮), der Betrachter bleibt',
+      (await menuItems()).length === 0 && (await viewerOpen()) && (await page.eval("!!document.activeElement?.classList.contains('sv-more')")),
+    );
+    check('… und der Status läuft weiter', await running());
+
+    // Klick daneben (auf den Status): schließt nur das Menü, blättert nicht weiter.
+    await openMenu();
+    await page.eval(
+      "(() => { const st = document.querySelector('.story-viewer .sv-stage'); st.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); st.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: 99999 })); st.dispatchEvent(new MouseEvent('click', { bubbles: true })); })()",
+    );
+    await sleep(150);
+    check('Klick neben das Menü: nur das Menü zu, kein Weiterblättern', (await menuItems()).length === 0 && (await head())?.who === 'Lucas Brandt' && (await running()));
+
+    // Stummschalten aus dem Menü: Rückfrage über dem Betrachter, solange hält der Status an.
+    await openMenu();
+    await page.eval("document.querySelector('.menu.sv-menu button[data-action=\"mute\"]').click()");
+    const muteTitle = await waitFor('Rückfrage', () => page.eval("document.querySelector('.overlay:not(.leaving) .dialog h3')?.textContent || null"), 3000);
+    check('„Stummschalten“: Rückfrage wie in der Liste', muteTitle === 'Status von Lucas Brandt stummschalten?', muteTitle);
+    check('… über dem Betrachter (nicht verdeckt)', await onTop('.overlay .dialog'));
+    check('… solange hält der Status an', !(await running()));
+    await page.shot(shots, 'status-stummschalten');
+    await page.eval("[...document.querySelectorAll('.overlay .dialog button')].pop().click()");
+    const muted = await waitFor('storyMute', () => sim.rpcs.some((r) => r.t === 'storyMute' && r.key === sim.lucas && r.muted === true), 3000).catch(() => false);
+    check('… bestätigt: ans Handy (storyMute), der Status läuft weiter', muted && (await running()));
+    items = await openMenu();
+    check('… danach im Menü „Stummschaltung aufheben“', items[1] === 'unmute:Stummschaltung aufheben', JSON.stringify(items));
+    // Escape in der Rückfrage schließt nur sie – nicht den Betrachter dahinter.
+    await page.eval("document.querySelector('.menu.sv-menu button[data-action=\"unmute\"]').click()");
+    await waitFor('Rückfrage', () => page.eval("!!document.querySelector('.overlay:not(.leaving) .dialog')"), 3000);
+    await page.key('Escape');
+    check(
+      'Escape in der Rückfrage: nur sie zu, der Status läuft weiter',
+      !(await page.eval("!!document.querySelector('.overlay:not(.leaving)')")) && (await viewerOpen()) && (await running()) && !sim.rpcs.some((r) => r.t === 'storyMute' && r.muted === false),
+    );
+
+    // Klick auf Avatar und Name: Das Handy sucht den Chat (hier 1,2 s) – so lange hält der Status an, dann schließt der
+    // Betrachter, und der Chat mit Lucas ist offen, links die Chats.
+    sim.state.chatDelayMs = 1200;
+    await page.eval("document.querySelector('.story-viewer .sv-author').click()");
+    await sleep(150);
+    hd = await head();
+    check('Klick auf Avatar und Name: Status hält an, solange das Handy den Chat sucht', hd?.busy === 'true' && !(await running()), JSON.stringify(hd));
+    await page.shot(shots, 'status-chat-suchen');
+    await waitFor('Betrachter zu', async () => !(await viewerOpen()), 5000).catch(() => null);
+    let opened = await page.eval('({ viewer: !!document.querySelector(".story-viewer"), open: S.open, side: S.sideMode })');
+    check('… dann zu, der Chat mit Lucas ist offen (links die Chats)', !opened.viewer && opened.open === 'aa11' && opened.side === 'chats', JSON.stringify(opened));
+    check('… gefragt mit storyChat {story}', sim.rpcs.some((r) => r.t === 'storyChat' && r.story === 'lucas-2'));
+    sim.state.chatDelayMs = 0;
+
+    // Per Tastatur: Fokus auf Avatar und Name, Enter öffnet den Chat.
+    await page.eval('closeChat()');
+    await page.eval(`openStoryViewer('${sim.lucas}')`);
+    await shownBy('Lucas Brandt');
+    await page.eval("document.querySelector('.story-viewer .sv-author').focus()");
+    check('Avatar und Name per Tastatur erreichbar', await page.eval("document.activeElement?.classList.contains('sv-author') && document.activeElement.tabIndex === 0"));
+    await page.key('Enter');
+    await waitFor('Betrachter zu', async () => !(await viewerOpen()), 5000).catch(() => null);
+    check('… Enter öffnet den Chat', !(await viewerOpen()) && (await page.eval('S.open')) === 'aa11');
+
+    // Oma Gerda (über WhatsApp): Antwortet die Bridge nicht, gibt es einen Hinweis, und der Status läuft weiter.
+    sim.state.bridgeDown = true;
+    await page.eval('closeChat()');
+    await page.eval(`openStoryViewer('${sim.gerda}')`);
+    hd = await shownBy('Oma Gerda').then(head);
+    check('Status aus WhatsApp: ebenfalls „Chat öffnen“ (Stufe 20)', hd.tag === 'BUTTON' && hd.title === 'Chat öffnen' && hd.more === 'Menü', JSON.stringify(hd));
+    items = await openMenu();
+    check('… Menü mit „Chat öffnen“ und „Stummschalten“', JSON.stringify(items) === JSON.stringify(['chat:Chat öffnen', 'mute:Stummschalten']), JSON.stringify(items));
+    await clearToasts();
+    await page.eval("document.querySelector('.menu.sv-menu button[data-action=\"chat\"]').click()");
+    await waitFor('Hinweis', async () => (await toasts()).length > 0, 5000).catch(() => null);
+    check('Bridge antwortet nicht: Hinweis „Chat konnte nicht geöffnet werden“, der Betrachter bleibt', (await toasts())[0] === 'Chat konnte nicht geöffnet werden' && (await viewerOpen()), JSON.stringify(await toasts()));
+    check('… und der Status läuft weiter', await running());
+    await page.shot(shots, 'status-chat-fehler');
+    // Wieder erreichbar: Der Einzelchat in WhatsApp entsteht, der Betrachter schließt, der Chat ist offen.
+    sim.state.bridgeDown = false;
+    await page.eval("document.querySelector('.story-viewer .sv-author').click()");
+    await waitFor('Betrachter zu', async () => !(await viewerOpen()), 5000).catch(() => null);
+    await waitFor('Netz-Chat in der Liste', () => page.eval("S.chats.some((c) => c.id === 'wa-gerda')"), 3000).catch(() => null);
+    opened = await page.eval("({ viewer: !!document.querySelector('.story-viewer'), open: S.open, net: S.chats.find((c) => c.id === 'wa-gerda')?.network || null })");
+    check('… erreichbar: Einzelchat in WhatsApp angelegt und offen', !opened.viewer && opened.open === 'wa-gerda' && opened.net === 'whatsapp', JSON.stringify(opened));
+
+    // ------------------------------------------------------------ Älteres Handy (Stufe 19): ohne „storyChat“
+    phone.close();
+    await waitFor('getrennt', () => page.eval('S.app?.connected === false'), 15000);
+    await connect(null, 19);
+    await waitFor('Stufe 19', () => page.eval('S.app?.connected === true && S.app?.phoneApi === 19'), 15000);
+    await page.eval('closeChat(); loadStories()');
+    await waitFor('Status geladen', () => page.eval(`(S.stories || []).some((a) => a.key === '${sim.gerda}')`));
+    const storyChats = sim.rpcs.filter((r) => r.t === 'storyChat').length;
+    // Status aus WhatsApp: kein Weg in den Chat – nur Anzeige, im Menü nur Stummschalten.
+    await page.eval(`openStoryViewer('${sim.gerda}')`);
+    hd = await shownBy('Oma Gerda').then(head);
+    check('Älteres Handy, Status aus WhatsApp: Avatar und Name nur Anzeige', hd.tag === 'DIV' && hd.title === null && hd.more === 'Menü', JSON.stringify(hd));
+    items = await openMenu();
+    check('… im Menü nur „Stummschalten“', JSON.stringify(items) === JSON.stringify(['mute:Stummschalten']), JSON.stringify(items));
+    await page.key('Escape');
+    await page.key('Escape');
+    // MeshUp-Kontakt: über „startChat“ mit dem Schlüssel.
+    await page.eval(`openStoryViewer('${sim.lucas}')`);
+    hd = await shownBy('Lucas Brandt').then(head);
+    check('Älteres Handy, MeshUp-Kontakt: Avatar und Name trotzdem „Chat öffnen“', hd.tag === 'BUTTON' && hd.title === 'Chat öffnen', JSON.stringify(hd));
+    await page.eval("document.querySelector('.story-viewer .sv-author').click()");
+    await waitFor('Betrachter zu', async () => !(await viewerOpen()), 5000).catch(() => null);
+    opened = await page.eval("({ viewer: !!document.querySelector('.story-viewer'), open: S.open })");
+    check(
+      '… über startChat {key}, ohne storyChat – der Chat mit Lucas ist offen',
+      !opened.viewer && opened.open === 'aa11' && sim.rpcs.some((r) => r.t === 'startChat' && r.key === sim.lucas) && sim.rpcs.filter((r) => r.t === 'storyChat').length === storyChats,
+      JSON.stringify(opened),
+    );
+
     const problems = page.problems.filter((p) => !/Electron Security Warning/.test(p));
     check('Keine Fehler oder Warnungen in der Oberfläche', problems.length === 0, problems.slice(0, 5).join(' | '));
   } finally {
