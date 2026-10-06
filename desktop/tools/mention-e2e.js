@@ -402,6 +402,9 @@ async function main() {
     await sleep(200);
     s = await get();
     check('Handy unter Stufe 21: keine Vorschläge (Erwähnungen dort nur als Text)', s.list === null, JSON.stringify(s.list));
+    // Statt Stille ein Hinweis, warum nichts kommt – einmal je Sitzung.
+    const hint = await page.eval("(() => { const t = document.getElementById('toast'); return t && !t.hidden ? t.textContent : null; })()");
+    check('… mit Hinweis, dass das Handy aktualisiert werden muss', /Handy|phone/.test(hint || ''), hint);
     await page.eval('S.app.phoneApi = 21');
     await clearInput();
 

@@ -140,6 +140,13 @@ function acceptMentionSuggest(i) {
 function updateMentionSuggest(field) {
   const s = mentionSuggest;
   const chat = field.mentionChat?.();
+  if (!chat && field.mentionBlocked?.() && document.activeElement === field && MeshMentions.query(field.value, field.selectionStart, fieldMentions(field))) {
+    // Gruppe, aber das Handy kann noch keine Erwähnungen (unter Stufe 21): einmal je Sitzung sagen, warum nichts kommt.
+    if (!mentionSuggest.blockedHint) {
+      mentionSuggest.blockedHint = true;
+      toast(t('mentions_need_phone'));
+    }
+  }
   if (!chat || document.activeElement !== field || field.selectionStart !== field.selectionEnd) return hideMentionSuggest();
   const q = MeshMentions.query(field.value, field.selectionStart, fieldMentions(field));
   if (!q) {
@@ -220,9 +227,10 @@ function mentionSuggestKey(e, field) {
  * Handy ab Stufe 21), sonst null – dann bleibt es beim Mitwandern der Bereiche ohne Vorschläge. box: Element, über dem die
  * Liste erscheint. Vor attachEmojiSuggest aufrufen: Die Tasten hören dann zuerst hier.
  */
-function attachMentionSuggest(field, { box = null, chat = () => null } = {}) {
+function attachMentionSuggest(field, { box = null, chat = () => null, blocked = () => false } = {}) {
   field.mentionSuggestBox = box;
   field.mentionChat = chat;
+  field.mentionBlocked = blocked;
   if (field._mentionBasis === undefined) setFieldMentions(field, []);
   field.addEventListener('keydown', (e) => mentionSuggestKey(e, field), true);
   // Capture: vor dem input-Listener des Felds selbst (Entwurf, Senden-Knopf), der den Stand danach braucht.

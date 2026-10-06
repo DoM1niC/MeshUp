@@ -91,6 +91,8 @@
     wake_failed: 'Couldn’t wake your phone (no internet connection?).',
     wake_now: 'Wake phone',
     outdated_title: 'MeshUp on your phone is out of date – please update (Nightly)',
+    // Erwähnungen (@) in Gruppen, aber das Handy kann sie noch nicht (Stufe 21)
+    mentions_need_phone: 'Mentions (@) need the new MeshUp on your phone – please update it (Nightly).',
     outdated_text: 'Some features only work with the new app.',
     outdated_version: 'Version {version} on your phone – some features only work with the new app.',
     outdated_download: 'Download',
@@ -944,6 +946,7 @@
     wake_failed: 'Wecken hat nicht geklappt (keine Internetverbindung?).',
     wake_now: 'Handy wecken',
     outdated_title: 'MeshUp auf dem Handy ist veraltet – bitte aktualisieren (Nightly)',
+    mentions_need_phone: 'Erwähnungen (@) brauchen das neue MeshUp auf dem Handy – bitte dort aktualisieren (Nightly).',
     outdated_text: 'Manche Funktionen gehen erst mit der neuen App.',
     outdated_version: 'Version {version} auf dem Handy – manche Funktionen gehen erst mit der neuen App.',
     outdated_download: 'Herunterladen',

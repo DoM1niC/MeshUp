@@ -2917,7 +2917,15 @@ function renderComposer() {
   // Erwähnungen (mentionsuggest.js): wandern beim Tippen mit; „@“ zeigt in Gruppen die Mitglieder – vor den „:“-Vorschlägen,
   // damit ihre Tasten zuerst dort ankommen.
   setFieldMentions(input, S.editing ? editMentionsOf(S.editing) : S.draftMentions.get(S.open));
-  attachMentionSuggest(input, { box: () => input.closest('.compose-box') || input, chat: () => mentionChatOf(currentChat()) });
+  attachMentionSuggest(input, {
+    box: () => input.closest('.compose-box') || input,
+    chat: () => mentionChatOf(currentChat()),
+    // Gruppe, in der es Vorschläge gäbe – nur das Handy ist zu alt (mentionsuggest.js zeigt dann einmal einen Hinweis).
+    blocked: () => {
+      const c = currentChat();
+      return !!c && c.group && !c.broadcast && c.active !== false && c.netKind !== 'channel' && !canUse('mentions');
+    },
+  });
   // „:“-Vorschläge (emojipicker.js): ↑/↓, Enter/Tab und Esc gehen bei offener Liste dorthin – Enter sendet dann nicht.
   attachEmojiSuggest(input, { box: () => input.closest('.compose-box') || input });
   const emojiBtn = h('button', { class: 'icon-btn', title: t('emoji'), disabled: !connected }, icon('emoji'));
