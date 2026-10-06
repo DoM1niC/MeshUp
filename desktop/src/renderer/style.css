@@ -6023,6 +6023,8 @@ button.member-row:hover {
   bottom: -2px;
   width: 20px;
   height: 20px;
+  /* Knöpfe haben vom Browser seitlichen Innenabstand – mit content-box wurde der Kreis sonst breiter als hoch. */
+  padding: 0;
   border-radius: 50%;
   display: grid;
   place-items: center;
