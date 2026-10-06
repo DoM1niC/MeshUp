@@ -85,6 +85,7 @@
     <string name="data_progress_preparing">Wird vorbereitet</string>
     <string name="data_progress_compressing_video">Video wird komprimiert</string>
     <string name="data_progress_compress_failed">Komprimieren nicht möglich — sende Original</string>
+    <string name="data_progress_trimming_video">Video wird zugeschnitten</string>
 
     <!-- Konto übertragen und Backup -->
     <string name="data_backup_invalid_entry">Ungültiger Eintrag %1$s</string>

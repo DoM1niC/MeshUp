@@ -293,8 +293,81 @@ class MediaCompressor(private val context: Context) {
         softwareDecoder: Boolean = false,
         /** Status: Text, Zeichnungen und Emojis als durchsichtiges Bild über das ganze Video. */
         overlay: Bitmap? = null,
-        /** > 0: nur so viele ms vom Anfang. */
-        clipMs: Long = 0,
+        /** Nur dieser Ausschnitt (Anfang und Ende in ms der Quelle); null = das ganze Video. */
+        clip: ClipRange? = null,
+        onProgress: (Float) -> Unit,
+    ): File {
+        val limit = VideoPresets.shortSideLimit(plan.quality)
+        val effects = when {
+            // Mit Overlay feste Ausgabegröße: das Bild deckt dann genau das ganze Video ab.
+            overlay != null -> Effects(
+                emptyList(),
+                listOf(
+                    Presentation.createForWidthAndHeight(plan.width, plan.height, Presentation.LAYOUT_SCALE_TO_FIT),
+                    OverlayEffect(listOf(BitmapOverlay.createStaticBitmapOverlay(Bitmap.createScaledBitmap(overlay, plan.width, plan.height, true)))),
+                ),
+            )
+            min(info.width, info.height) > limit -> Effects(emptyList(), listOf(Presentation.createForShortSide(limit)))
+            else -> Effects.EMPTY
+        }
+        return export(
+            uri,
+            encoders(plan.videoBitrate, max(plan.audioBitrate, 32_000)),
+            effects,
+            reencode = true,
+            trimOptimization = false,
+            softwareDecoder = softwareDecoder,
+            clip = clip,
+            summary = "${plan.width}×${plan.height}, ${plan.videoBitrate / 1000} kbit/s",
+            onProgress = onProgress,
+        )
+    }
+
+    /**
+     * Video in „Original“ zuschneiden (Chat): so wenig wie möglich anfassen. Nur das Ende weg – die Spuren werden unverändert
+     * umgepackt (MP4). Mit Anfang neu umgewandelt wird nur das Stück bis zum nächsten Schlüsselbild, der Rest umgepackt
+     * (Media3-Trim-Optimierung); geht das nicht (Format, Spuren), wandelt der Transformer das Ganze um – im Codec und in
+     * der Auflösung des Originals, mit dessen Bitrate. Ohne Effekte, ohne erzwungenes H.264.
+     */
+    suspend fun trim(uri: Uri, info: VideoInfo?, clip: ClipRange, softwareDecoder: Boolean = false, onProgress: (Float) -> Unit): File {
+        val video = info?.bitrate?.takeIf { it > 0 }?.let { max(MIN_KEEP_BITRATE, it - VideoPresets.audioBitrate(MediaQuality.ORIGINAL)) }
+        return export(
+            uri,
+            encoders(video, VideoPresets.audioBitrate(MediaQuality.ORIGINAL)),
+            Effects.EMPTY,
+            reencode = false,
+            trimOptimization = clip.startMs > 0,
+            softwareDecoder = softwareDecoder,
+            clip = clip,
+            summary = "Original zugeschnitten, ${clip.startMs}–${clip.endMs} ms",
+            onProgress = onProgress,
+        )
+    }
+
+    /** Encoder mit Bitrate [videoBitrate] (null = Vorgabe des Encoders) und [audioBitrate]; Rückfall auf andere Encoder. */
+    private fun encoders(videoBitrate: Int?, audioBitrate: Int): DefaultEncoderFactory {
+        val video = videoBitrate?.let { VideoEncoderSettings.Builder().setBitrate(it).build() } ?: VideoEncoderSettings.DEFAULT
+        return DefaultEncoderFactory.Builder(context)
+            .setRequestedVideoEncoderSettings(video)
+            .setRequestedAudioEncoderSettings(AudioEncoderSettings.Builder().setBitrate(audioBitrate).build())
+            .setEnableFallback(true)
+            .build()
+    }
+
+    /**
+     * Ein Durchlauf des Transformers nach `cache/compress/VID_….mp4`. [reencode]: H.264 + AAC erzwingen (sonst bleiben
+     * Codecs, wo es geht); [trimOptimization]: beim Schneiden am Anfang nur das erste Stück umwandeln; [clip]: Anfang und
+     * Ende (ClippingConfiguration – ab dem Anfang wird umgewandelt, sonst nur umgepackt).
+     */
+    private suspend fun export(
+        uri: Uri,
+        encoders: DefaultEncoderFactory,
+        effects: Effects,
+        reencode: Boolean,
+        trimOptimization: Boolean,
+        softwareDecoder: Boolean,
+        clip: ClipRange?,
+        summary: String,
         onProgress: (Float) -> Unit,
     ): File =
         withContext(Dispatchers.Main) {
@@ -303,11 +376,6 @@ class MediaCompressor(private val context: Context) {
             coroutineScope {
                 suspendCancellableCoroutine { cont ->
                     var progressJob: kotlinx.coroutines.Job? = null
-                    val encoders = DefaultEncoderFactory.Builder(context)
-                        .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(plan.videoBitrate).build())
-                        .setRequestedAudioEncoderSettings(AudioEncoderSettings.Builder().setBitrate(max(plan.audioBitrate, 32_000)).build())
-                        .setEnableFallback(true)
-                        .build()
                     val builder = Transformer.Builder(context)
                     if (softwareDecoder) {
                         // Zweiter Versuch: Software-Decoder zuerst — manche Hardware-Decoder
@@ -321,14 +389,15 @@ class MediaCompressor(private val context: Context) {
                             .build()
                         builder.setAssetLoaderFactory(DefaultAssetLoaderFactory(context, decoders, Clock.DEFAULT, null))
                     }
+                    if (reencode) builder.setVideoMimeType(MimeTypes.VIDEO_H264).setAudioMimeType(MimeTypes.AUDIO_AAC)
+                    if (trimOptimization) builder.experimentalSetTrimOptimizationEnabled(true)
                     val transformer = builder
-                        .setVideoMimeType(MimeTypes.VIDEO_H264)
-                        .setAudioMimeType(MimeTypes.AUDIO_AAC)
                         .setEncoderFactory(encoders)
                         .addListener(object : Transformer.Listener {
                             override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                                 progressJob?.cancel()
-                                Log.i(TAG, "Video: ${out.length() / 1024} KB, ${plan.width}×${plan.height}, ${plan.videoBitrate / 1000} kbit/s")
+                                val optimized = if (trimOptimization) ", Trim-Optimierung ${exportResult.optimizationResult}" else ""
+                                Log.i(TAG, "Video: ${out.length() / 1024} KB, $summary$optimized")
                                 if (cont.isActive) cont.resume(out)
                             }
 
@@ -339,22 +408,7 @@ class MediaCompressor(private val context: Context) {
                             }
                         })
                         .build()
-                    val limit = VideoPresets.shortSideLimit(plan.quality)
-                    val effects = when {
-                        // Mit Overlay feste Ausgabegröße: das Bild deckt dann genau das ganze Video ab.
-                        overlay != null -> Effects(
-                            emptyList(),
-                            listOf(
-                                Presentation.createForWidthAndHeight(plan.width, plan.height, Presentation.LAYOUT_SCALE_TO_FIT),
-                                OverlayEffect(listOf(BitmapOverlay.createStaticBitmapOverlay(Bitmap.createScaledBitmap(overlay, plan.width, plan.height, true)))),
-                            ),
-                        )
-                        min(info.width, info.height) > limit -> Effects(emptyList(), listOf(Presentation.createForShortSide(limit)))
-                        else -> Effects.EMPTY
-                    }
-                    val media = MediaItem.Builder().setUri(uri).apply {
-                        if (clipMs > 0) setClippingConfiguration(MediaItem.ClippingConfiguration.Builder().setEndPositionMs(clipMs).build())
-                    }.build()
+                    val media = MediaItem.Builder().setUri(uri).apply { clip?.let { setClippingConfiguration(clipping(it)) } }.build()
                     val item = EditedMediaItem.Builder(media).setEffects(effects).build()
                     transformer.start(item, out.absolutePath)
                     progressJob = launch {
@@ -377,7 +431,17 @@ class MediaCompressor(private val context: Context) {
             }
         }
 
+    /** Ausschnitt für Media3: Anfang nur, wenn er nicht 0 ist (sonst bliebe Umpacken möglich), Ende wie gewünscht. */
+    private fun clipping(clip: ClipRange): MediaItem.ClippingConfiguration =
+        MediaItem.ClippingConfiguration.Builder().apply {
+            if (clip.startMs > 0) setStartPositionMs(clip.startMs)
+            setEndPositionMs(clip.endMs)
+        }.build()
+
     companion object {
         private const val TAG = "MediaCompressor"
+
+        /** Original zugeschnitten: Videobitrate nie darunter, falls die Angabe der Datei Unsinn ist. */
+        private const val MIN_KEEP_BITRATE = 500_000
     }
 }

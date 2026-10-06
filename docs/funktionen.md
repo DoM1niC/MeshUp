@@ -241,7 +241,7 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
 
 ## Status (Stories)
 
-- Fotos, Videos (bis 30 Sekunden, 720p) und Textstatus mit Hintergrundfarben und Schriften,
+- Fotos, Videos (bis 90 Sekunden wie bei WhatsApp, 720p) und Textstatus mit Hintergrundfarben und Schriften,
   24 Stunden sichtbar; Tab „Aktuelles" mit Ringen um die Profilbilder
 - **Textstatus-Größe:** zwei Finger irgendwo auf der Fläche machen die Schrift (samt Emojis)
   größer oder kleiner, so weit der Text auf die Fläche passt; der Betrachter zeigt genau diese

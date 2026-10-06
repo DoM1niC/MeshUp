@@ -150,11 +150,11 @@ class DesktopStoryVideoTest {
 
     @Test
     fun trimmedLikeTheApp() {
-        assertEquals(30_000L, DesktopStories.MAX_VIDEO_MS)
+        // Die Grenze wie in der App (Stufe 18: 30 s, seit Stufe 19 90 s – DesktopLevel19Test).
         assertEquals(Stories.MAX_VIDEO_MS, DesktopStories.MAX_VIDEO_MS)
-        // Die App kürzt selbst (kein Schneiden im Editor, nur der Hinweis „wird gekürzt“) – darum kein Fehler für lange Videos.
+        // Ohne Ausschnitt kürzt die App selbst auf den Anfang – darum kein Fehler für lange Videos.
         val repo = File("src/main/java/eu/threedns/meshup/data/StoryRepository.kt").readText()
-        assertTrue(repo.contains("val clip = if (info.durationMs > Stories.MAX_VIDEO_MS) Stories.MAX_VIDEO_MS else 0L"))
+        assertTrue(repo.contains("val clip = VideoTrim.forStatus(requested, info.durationMs, Stories.MAX_VIDEO_MS)"))
         val editor = File("src/main/java/eu/threedns/meshup/ui/stories/StoryEditorScreen.kt").readText()
         assertTrue(editor.contains("tooLong = (info?.durationMs ?: 0) > Stories.MAX_VIDEO_MS"))
         assertTrue(editor.contains("vm.postVideo(uri, "))

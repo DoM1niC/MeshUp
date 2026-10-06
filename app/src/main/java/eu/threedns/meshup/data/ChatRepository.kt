@@ -35,6 +35,7 @@ import eu.threedns.meshup.data.db.MessageStatus
 import eu.threedns.meshup.data.db.ReceiptEntity
 import eu.threedns.meshup.data.db.ReceiptEnvelopeEntity
 import eu.threedns.meshup.data.db.RequestState
+import eu.threedns.meshup.files.ClipRange
 import eu.threedns.meshup.files.FileTransfers
 import eu.threedns.meshup.files.MediaCompressor
 import eu.threedns.meshup.files.MediaExport
@@ -42,6 +43,7 @@ import eu.threedns.meshup.files.MediaPreparation
 import eu.threedns.meshup.files.MediaQuality
 import eu.threedns.meshup.files.PreparationProgress
 import eu.threedns.meshup.files.VideoPresets
+import eu.threedns.meshup.files.VideoTrim
 import eu.threedns.meshup.mesh.protocol.FileOffer
 import eu.threedns.meshup.mesh.protocol.GroupMember
 import eu.threedns.meshup.mesh.protocol.LinkPreviewInfo
@@ -917,6 +919,7 @@ class ChatRepository(
      * Video in der gewählten Stufe umkodieren (Bildrate bleibt) und P2P senden – unter dem Vordergrunddienst
      * ([MediaPreparation]), damit Android die App dabei nicht beendet. Scheitert es oder wird es abgebrochen
      * (✕ im Chat, „Abbrechen“ in der Benachrichtigung), bleibt es als „nicht gesendet“ stehen ([keepUnsent]).
+     * [clip]: nur dieser Ausschnitt (Anfang und Ende im Video-Editor bzw. vom Computer gewählt), siehe [sendVideoNow].
      */
     suspend fun sendVideo(
         conversationId: String,
@@ -928,6 +931,7 @@ class ChatRepository(
         timestamp: Long? = null,
         viewOnce: Boolean = false,
         messageId: String? = null,
+        clip: ClipRange? = null,
         onProgress: (String, Float) -> Unit = { _, _ -> },
     ): String? {
         // Als Video gewählt, die Datei ist aber ein Foto (bewegtes Foto, falscher MIME des Anbieters): als Foto senden –
@@ -946,19 +950,27 @@ class ChatRepository(
         val id = messageId ?: UUID.randomUUID().toString()
         return try {
             preparation.item(PreparationProgress.Kind.VIDEO, conversationId) { report ->
-                sendVideoNow(conversationId, uri, quality, caption, replyTo, album, timestamp, viewOnce, id, onProgress, report)
+                sendVideoNow(conversationId, uri, quality, caption, replyTo, album, timestamp, viewOnce, id, clip, onProgress, report)
             }
         } catch (e: Exception) {
             withContext(NonCancellable) {
                 keepUnsent(id, conversationId, MessageKind.FILE, caption?.trim()?.ifBlank { null }?.takeIf { !viewOnce }, replyTo, album.takeIf { !viewOnce }, timestamp, viewOnce, uri, "video/*", e) { m ->
-                    sendVideo(conversationId, uri, quality, caption, m.replyToId, album, m.timestamp, viewOnce, m.id)
+                    sendVideo(conversationId, uri, quality, caption, m.replyToId, album, m.timestamp, viewOnce, m.id, clip)
                 }
             }
             throw e
         }
     }
 
-    /** [report]: Fortschritt des ganzen Videos für die Benachrichtigung – Umwandeln zählt fast alles, Verschlüsseln den Rest. */
+    /**
+     * [report]: Fortschritt des ganzen Videos für die Benachrichtigung – Umwandeln zählt fast alles, Verschlüsseln den Rest.
+     *
+     * Mit Ausschnitt [requested] (nicht das ganze Video, [VideoTrim.effective]) wird immer neu geschrieben: in einer Stufe,
+     * die umwandelt, beim Umwandeln zugeschnitten; in „Original“ (bzw. wenn das Original schon kleiner wäre) mit
+     * [MediaCompressor.trim] – nur das Ende weg wird bloß umgepackt, ab einem Anfang nur das Stück bis zum nächsten
+     * Schlüsselbild neu umgewandelt. Scheitert das Zuschneiden, geht nicht stattdessen das ganze Video raus (es könnte
+     * zeigen, was der Nutzer weggeschnitten hat) – die Nachricht bleibt als „nicht gesendet“ stehen.
+     */
     private suspend fun sendVideoNow(
         conversationId: String,
         uri: Uri,
@@ -969,12 +981,15 @@ class ChatRepository(
         timestamp: Long?,
         viewOnce: Boolean,
         id: String,
+        requested: ClipRange?,
         onProgress: (String, Float) -> Unit,
         report: (Float) -> Unit,
     ): String? {
         val info = withContext(Dispatchers.IO) { compressor.probe(uri) }
-        val plan = info?.let { VideoPresets.plan(it, quality) }
+        val clip = VideoTrim.effective(requested, info?.durationMs ?: 0L)
+        val plan = info?.let { VideoPresets.plan(VideoTrim.trimmedInfo(it, clip), quality) }
         val preparing = Strings.get(R.string.data_progress_preparing)
+        if (clip != null) return sendTrimmedVideo(conversationId, uri, info, plan, clip, caption, replyTo, album, timestamp, viewOnce, id, onProgress, report)
         if (info == null || plan == null || !plan.transcode) {
             return sendFileNow(conversationId, uri, caption, replyTo, null, null, album, timestamp, viewOnce, id) {
                 onProgress(preparing, it)
@@ -1014,6 +1029,55 @@ class ChatRepository(
             }
         } finally {
             compressed.delete()
+        }
+    }
+
+    /** Zugeschnittenes Video ([sendVideoNow]): umwandeln bzw. in „Original“ schneiden, dann wie jede Datei senden. */
+    private suspend fun sendTrimmedVideo(
+        conversationId: String,
+        uri: Uri,
+        info: eu.threedns.meshup.files.VideoInfo?,
+        plan: eu.threedns.meshup.files.VideoPlan?,
+        clip: ClipRange,
+        caption: String?,
+        replyTo: String?,
+        album: AlbumInfo?,
+        timestamp: Long?,
+        viewOnce: Boolean,
+        id: String,
+        onProgress: (String, Float) -> Unit,
+        report: (Float) -> Unit,
+    ): String? {
+        // Eine Stufe, die umwandelt: zugleich zuschneiden; „Original“ bzw. schon kleiner: nur schneiden.
+        val compress = plan?.takeIf { it.transcode }
+        val label = Strings.get(if (compress != null) R.string.data_progress_compressing_video else R.string.data_progress_trimming_video)
+        val onExport = { p: Float ->
+            onProgress(label, p)
+            report(p * TRANSCODE_SHARE)
+        }
+        suspend fun export(softwareDecoder: Boolean): java.io.File =
+            if (info != null && compress != null) {
+                compressor.transcode(uri, info, compress, softwareDecoder = softwareDecoder, clip = clip, onProgress = onExport)
+            } else {
+                compressor.trim(uri, info, clip, softwareDecoder = softwareDecoder, onProgress = onExport)
+            }
+        val trimmed = try {
+            export(softwareDecoder = false)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.w("ChatRepository", "Hardware-Decoder gescheitert, versuche Software-Decoder: ${e.message}")
+            export(softwareDecoder = true)
+        }
+        try {
+            val base = friendlyName(compressor.nameOf(uri), "video/mp4").substringBeforeLast('.')
+            val preparing = Strings.get(R.string.data_progress_preparing)
+            return sendFileNow(conversationId, Uri.fromFile(trimmed), caption, replyTo, "$base.mp4", "video/mp4", album, timestamp, viewOnce, id) {
+                onProgress(preparing, it)
+                report(TRANSCODE_SHARE + it * (1 - TRANSCODE_SHARE))
+            }
+        } finally {
+            trimmed.delete()
         }
     }
 
@@ -1192,6 +1256,7 @@ class ChatRepository(
         timestamp: Long?,
         nameOverride: String? = null,
         mimeOverride: String? = null,
+        clip: ClipRange? = null,
     ): String {
         val id = UUID.randomUUID().toString()
         val text = caption?.trim()?.ifBlank { null }?.take(MAX_TEXT)
@@ -1200,7 +1265,7 @@ class ChatRepository(
         keepUnsent(id, conversationId, messageKind, text, replyTo, album, timestamp, false, uri, mime, eu.threedns.meshup.files.PreparationCancelledException()) { m ->
             when (kind) {
                 PartKind.IMAGE -> sendImage(conversationId, uri, caption, m.replyToId, quality, album, m.timestamp, false, m.id)
-                PartKind.VIDEO -> sendVideo(conversationId, uri, quality, caption, m.replyToId, album, m.timestamp, false, m.id)
+                PartKind.VIDEO -> sendVideo(conversationId, uri, quality, caption, m.replyToId, album, m.timestamp, false, m.id, clip)
                 PartKind.FILE -> sendFile(conversationId, uri, caption, m.replyToId, nameOverride, mimeOverride, album, m.timestamp, false, m.id)
             }
         }

@@ -10,12 +10,14 @@ import eu.threedns.meshup.data.db.StoryEntity
 import eu.threedns.meshup.data.db.StoryKind
 import eu.threedns.meshup.data.db.StoryNetLinkEntity
 import eu.threedns.meshup.data.db.StoryViewEntity
+import eu.threedns.meshup.files.ClipRange
 import eu.threedns.meshup.files.FileTransfers
 import eu.threedns.meshup.files.MediaCompressor
 import eu.threedns.meshup.files.MediaPreparation
 import eu.threedns.meshup.files.MediaQuality
 import eu.threedns.meshup.files.PreparationProgress
 import eu.threedns.meshup.files.VideoPresets
+import eu.threedns.meshup.files.VideoTrim
 import eu.threedns.meshup.files.withWhiteBackground
 import eu.threedns.meshup.mesh.protocol.FileOffer
 import eu.threedns.meshup.mesh.protocol.LinkPreviewInfo
@@ -230,15 +232,23 @@ class StoryRepository(
         if (link == null) this else copy(linkUrl = link.url, linkTitle = link.title, linkDescription = link.description, linkImagePath = imagePath)
 
     /**
-     * Video: auf 720p umkodieren, auf [Stories.MAX_VIDEO_MS] kürzen und [overlay] einbrennen,
-     * dann P2P anbieten – unter dem Vordergrunddienst ([MediaPreparation]), damit Android die App
-     * dabei nicht beendet. [uploading] 0..1 beim Umkodieren.
+     * Video: auf 720p umkodieren, auf den Ausschnitt [clip] zuschneiden (höchstens [Stories.MAX_VIDEO_MS]; ohne Ausschnitt
+     * ein längeres Video auf den Anfang – [VideoTrim.forStatus]) und [overlay] einbrennen, dann P2P anbieten – unter dem
+     * Vordergrunddienst ([MediaPreparation]), damit Android die App dabei nicht beendet. [uploading] 0..1 beim Umkodieren.
      */
-    suspend fun postVideo(uri: Uri, overlay: Bitmap?, caption: String?, alsoNet: Boolean = false, link: LinkPreviewInfo? = null, fetchLink: Boolean = false): String? {
+    suspend fun postVideo(
+        uri: Uri,
+        overlay: Bitmap?,
+        caption: String?,
+        alsoNet: Boolean = false,
+        link: LinkPreviewInfo? = null,
+        fetchLink: Boolean = false,
+        clip: ClipRange? = null,
+    ): String? {
         _uploading.value = 0f
         try {
             return prep.item(PreparationProgress.Kind.STATUS, null) { report ->
-                prepareVideo(uri, overlay, caption, report, alsoNet, link, fetchLink) { _uploading.value = it }
+                prepareVideo(uri, overlay, caption, report, alsoNet, link, fetchLink, clip) { _uploading.value = it }
             }
         } finally {
             _uploading.value = null
@@ -254,6 +264,7 @@ class StoryRepository(
         alsoNet: Boolean,
         link: LinkPreviewInfo?,
         fetchLink: Boolean,
+        requested: ClipRange?,
         uploading: (Float) -> Unit,
     ): String? {
         val onProgress = { p: Float ->
@@ -262,14 +273,14 @@ class StoryRepository(
         }
         val info = withContext(Dispatchers.IO) { compressor.probe(uri) } ?: return null
         val plan = VideoPresets.plan(info, MediaQuality.MEDIUM).copy(transcode = true)
-        val clip = if (info.durationMs > Stories.MAX_VIDEO_MS) Stories.MAX_VIDEO_MS else 0L
+        val clip = VideoTrim.forStatus(requested, info.durationMs, Stories.MAX_VIDEO_MS)
         val video = try {
-            compressor.transcode(uri, info, plan, overlay = overlay, clipMs = clip, onProgress = onProgress)
+            compressor.transcode(uri, info, plan, overlay = overlay, clip = clip, onProgress = onProgress)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "Hardware-Decoder gescheitert, versuche Software-Decoder: ${e.message}")
-            compressor.transcode(uri, info, plan, softwareDecoder = true, overlay = overlay, clipMs = clip, onProgress = onProgress)
+            compressor.transcode(uri, info, plan, softwareDecoder = true, overlay = overlay, clip = clip, onProgress = onProgress)
         }
         try {
             val id = UUID.randomUUID().toString()
@@ -283,7 +294,7 @@ class StoryRepository(
                 thumbnail = thumb?.first,
                 width = probed?.width ?: plan.width,
                 height = probed?.height ?: plan.height,
-                durationMs = (probed?.durationMs ?: clip.takeIf { it > 0 } ?: info.durationMs).toInt(),
+                durationMs = (probed?.durationMs ?: clip?.lengthMs ?: info.durationMs).toInt(),
             )
             val text = clean(caption)
             val preview = linkFor(text, link, fetchLink)
@@ -580,7 +591,7 @@ class StoryRepository(
                 fileId = fileId,
                 width = s.width.coerceIn(0, 10_000),
                 height = s.height.coerceIn(0, 10_000),
-                durationMs = s.durationMs.coerceIn(0, Stories.MAX_VIDEO_MS.toInt() * 2),
+                durationMs = s.durationMs.coerceIn(0, Stories.MAX_RECEIVED_VIDEO_MS.toInt()),
                 createdAt = postedAt,
                 sentAt = s.sentAt,
                 expiresAt = now + ttl,
@@ -646,7 +657,7 @@ class StoryRepository(
                 fileId = fileId,
                 width = s.width.coerceIn(0, 10_000),
                 height = s.height.coerceIn(0, 10_000),
-                durationMs = s.durationMs.coerceIn(0, Stories.MAX_VIDEO_MS.toInt() * 2),
+                durationMs = s.durationMs.coerceIn(0, Stories.MAX_RECEIVED_VIDEO_MS.toInt()),
                 createdAt = now - (Stories.TTL_MS - ttl),
                 sentAt = s.sentAt,
                 expiresAt = now + ttl,

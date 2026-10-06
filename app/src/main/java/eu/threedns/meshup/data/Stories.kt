@@ -9,8 +9,20 @@ import eu.threedns.meshup.net.LinkPreview
 object Stories {
     const val TTL_MS = 24 * 60 * 60_000L
     const val MAX_TEXT = 700
-    /** Längere Videos werden auf den Anfang gekürzt. */
-    const val MAX_VIDEO_MS = 30_000L
+    /**
+     * Höchstlänge eines Videostatus – 90 s wie inzwischen bei WhatsApp. Im Editor wählt man den Ausschnitt; ohne Wahl (etwa
+     * vom Computer ohne Zuschnitt) wird ein längeres Video auf den Anfang gekürzt. Ältere Versionen kürzten auf 30 s.
+     */
+    const val MAX_VIDEO_MS = 90_000L
+
+    /**
+     * Länge empfangener Videostatus höchstens (Angabe des Absenders): doppelt so viel Spielraum wie die eigene Grenze, falls
+     * eine spätere Version längere zulässt. Ältere Versionen begrenzen auf 60 s – das ist nur die gespeicherte Angabe:
+     * Fortschritt und Weiterblättern im Betrachter richten sich nach dem Video selbst (Player-Länge, Ende der Wiedergabe),
+     * ein 90-s-Status läuft dort ganz.
+     */
+    const val MAX_RECEIVED_VIDEO_MS = MAX_VIDEO_MS * 2
+
     /** Anzeigedauer von Fotos und Textstatus im Betrachter. */
     const val IMAGE_SHOW_MS = 6_000L
 
