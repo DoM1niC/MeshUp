@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+53fdfb8b – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+fd51b773 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -8049,7 +8049,7 @@
         if (typeof module === "object" && module.exports) module.exports = api;
         else root.MeshPhoneCompat = api;
       })(globalThis, () => {
-        const API_LEVEL = 19;
+        const API_LEVEL = 20;
         const NEEDED = 3;
         const UPDATE_URL = "https://git.3dns.eu/dom1nic/meshup/releases/tag/nightly";
         const LEVEL_2 = "around upload sendMedia sendVoice poll vote edit delete forward retry info votes reactors typing chatSet clearChat deleteChat chatInfo contacts startChat block createGroup group fileInfo fileChunk download search stories storyMedia storySeen storyReply storyPost storyDelete storyViews";
@@ -8063,6 +8063,7 @@
         const LEVEL_16 = "gallery calls profileSet";
         const LEVEL_17 = "startTarget";
         const LEVEL_18 = "storyPrivacy storyPrivacySet";
+        const LEVEL_20 = "storyChat";
         const REQUEST_LEVEL = Object.freeze(
           Object.fromEntries([
             ...LEVEL_2.split(" ").map((t2) => [t2, 2]),
@@ -8075,7 +8076,8 @@
             ...LEVEL_15.split(" ").map((t2) => [t2, 15]),
             ...LEVEL_16.split(" ").map((t2) => [t2, 16]),
             ...LEVEL_17.split(" ").map((t2) => [t2, 17]),
-            ...LEVEL_18.split(" ").map((t2) => [t2, 18])
+            ...LEVEL_18.split(" ").map((t2) => [t2, 18]),
+            ...LEVEL_20.split(" ").map((t2) => [t2, 20])
           ])
         );
         const FEATURE_LEVEL = Object.freeze({
@@ -8110,7 +8112,9 @@
           storyVideo: 18,
           storyPrivacy: 18,
           // Videos zuschneiden: trimStartMs/trimEndMs an „storyPost“ und den Videos in „sendMedia“ (nur Felder, keine neue Anfrage).
-          videoTrim: 19
+          videoTrim: 19,
+          // Aus dem Status-Betrachter in den Chat mit dem Verfasser über „storyChat“ – auch bei Status aus einem anderen Netz.
+          storyChat: 20
         });
         function levelOf(hello) {
           const api = Number(hello?.api);
@@ -10449,7 +10453,7 @@
   var { TabLock } = require_tabs();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+53fdfb8b" : "dev";
+  var VERSION = true ? "0.1.0+fd51b773" : "dev";
   function storage(fn, fallback = null) {
     try {
       return fn();
@@ -10837,6 +10841,7 @@
     contact_info: 'Contact info',
     network_info: 'Chat info',
     via_network: 'via {name}',
+    net_no_files: '{name} chats don’t take files – only text.',
     net_badge_title: 'Chat in {name} via your bridge',
     // Menü zum Chat in der Chatliste (chatmenu.js)
     cm_menu: 'Chat menu',
@@ -11419,6 +11424,8 @@
     photo_video_status: 'Photos & videos',
     status_loading_slow: 'Your phone is taking a little longer …',
     status_load_failed: 'Couldn’t load the status',
+    status_open_chat: 'Open chat',
+    status_open_chat_failed: 'Chat could not be opened',
     retry_load: 'Try again',
     window_minimize: 'Minimise',
     window_maximize: 'Maximise',
@@ -11675,6 +11682,7 @@
     contact_info: 'Kontaktinfo',
     network_info: 'Chatinfo',
     via_network: 'über {name}',
+    net_no_files: 'In {name}-Chats gehen keine Dateien – nur Text.',
     net_badge_title: 'Chat in {name} über deine Bridge',
     // Menü zum Chat in der Chatliste (chatmenu.js)
     cm_menu: 'Menü zum Chat',
@@ -12256,6 +12264,8 @@
     photo_video_status: 'Fotos & Videos',
     status_loading_slow: 'Dein Handy braucht etwas länger …',
     status_load_failed: 'Status konnte nicht geladen werden',
+    status_open_chat: 'Chat öffnen',
+    status_open_chat_failed: 'Chat konnte nicht geöffnet werden',
     retry_load: 'Erneut versuchen',
     window_minimize: 'Minimieren',
     window_maximize: 'Maximieren',
@@ -12812,6 +12822,15 @@
  *      prüft gegen seine Länge (0 ≤ Anfang < Ende ≤ Länge, beim Status höchstens 90 s – sonst BAD_REQUEST, Länge nicht
  *      lesbar: VIDEO) und schickt nur den Ausschnitt. Status-Videos bis 90 s (Profil storyVideoMaxMs = 90000). Ältere
  *      Handys überlesen die Felder und schicken das ganze Video (Status: dessen Anfang) – Zuschneiden erst ab dieser Stufe
+ *      Ohne neue Stufe: an Netz-Chats netCaps {reply, react, edit, delete, poll, location, cards, images, videos, audio,
+ *      voice, files, typing} – was das Netz laut Bridge kann (netcaps.js; etwa Snapchat: nur Text, Antworten, Reaktionen);
+ *      canEdit und canRevoke an Nachrichten in Netz-Chats nach dessen Fristen. Ältere Handys schicken netCaps nicht – dann
+ *      gilt wie bisher alles
+ *  20  Aus dem Status in den Chat wie im Betrachter der App (Avatar und Name bzw. „Chat öffnen“ im Menü ⋮): „storyChat“
+ *      {story} → {chat} – der Chat mit dem Verfasser eines fremden Status; bei MeshUp-Kontakten der Einzelchat (bei Bedarf
+ *      angelegt), bei Status aus einem anderen Netz der Einzelchat dort (über die Bridge, höchstens 15 s). Fehler
+ *      STORY_NOT_FOUND, NOT_ALLOWED (eigener), START_FAILED. Ältere Handys: bei MeshUp-Kontakten über „startChat“ {key},
+ *      bei Status aus einem anderen Netz nicht angeboten (storymedia.js, chatWay)
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -12821,7 +12840,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 19;
+  const API_LEVEL = 20;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -12841,6 +12860,7 @@
   const LEVEL_16 = 'gallery calls profileSet';
   const LEVEL_17 = 'startTarget';
   const LEVEL_18 = 'storyPrivacy storyPrivacySet';
+  const LEVEL_20 = 'storyChat';
 
   /** Anfrage → nötige Stufe; was hier fehlt, gibt es seit Stufe 1. */
   const REQUEST_LEVEL = Object.freeze(
@@ -12856,6 +12876,7 @@
       ...LEVEL_16.split(' ').map((t) => [t, 16]),
       ...LEVEL_17.split(' ').map((t) => [t, 17]),
       ...LEVEL_18.split(' ').map((t) => [t, 18]),
+      ...LEVEL_20.split(' ').map((t) => [t, 20]),
     ]),
   );
 
@@ -12893,6 +12914,8 @@
     storyPrivacy: 18,
     // Videos zuschneiden: trimStartMs/trimEndMs an „storyPost“ und den Videos in „sendMedia“ (nur Felder, keine neue Anfrage).
     videoTrim: 19,
+    // Aus dem Status-Betrachter in den Chat mit dem Verfasser über „storyChat“ – auch bei Status aus einem anderen Netz.
+    storyChat: 20,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */
@@ -12928,6 +12951,69 @@
   }
 
   return Object.freeze({ API_LEVEL, NEEDED, UPDATE_URL, REQUEST_LEVEL, FEATURE_LEVEL, levelOf, requiredLevel, supports, isOutdated, isUnknownRequest });
+});
+
+
+// ---- src/renderer/netcaps.js ----
+'use strict';
+
+/*
+ * Was ein Netz-Chat laut Fähigkeiten seines Netzes kann – etwa ein Snapchat-Chat über die Bridge: Text, Antworten und
+ * Reaktionen, aber keine Medien, Umfragen oder Bearbeiten. Das Handy schickt es an jedem Netz-Chat als netCaps
+ * ({reply, react, edit, delete, poll, location, cards, images, videos, audio, voice, files, typing}, je true/false; aus den
+ * Fähigkeiten der Bridge, networks.NetCaps in der App). Ohne neue Stufe: Ältere Handys schicken netCaps nicht – dann gilt
+ * wie bisher alles; MeshUp-Chats ohnehin. Bearbeiten und Löschen für alle rechnet das Handy je Nachricht aus (canEdit,
+ * canRevoke).
+ *
+ * Läuft in der Oberfläche (window.MeshNetCaps) und unter Node (Tests).
+ */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.MeshNetCaps = api;
+})(globalThis, () => {
+  /** Alle bekannten Fähigkeiten (Schlüssel in netCaps). */
+  const KEYS = Object.freeze(['reply', 'react', 'edit', 'delete', 'poll', 'location', 'cards', 'images', 'videos', 'audio', 'voice', 'files', 'typing']);
+
+  /** Kann der Chat [what]? Nur ein ausdrückliches false sperrt – fehlt die Angabe, geht es. */
+  function allows(chat, what) {
+    if (!chat || !chat.network) return true;
+    const caps = chat.netCaps;
+    if (!caps || typeof caps !== 'object') return true;
+    return caps[what] !== false;
+  }
+
+  /** Fotos oder Videos (Galerie, Einfügen von Bildern). */
+  function media(chat) {
+    return allows(chat, 'images') || allows(chat, 'videos');
+  }
+
+  /** Irgendein Anhang (Foto, Video, Audio, Datei) – sonst nimmt der Chat keine Dateien, auch nicht per Einfügen oder Ziehen. */
+  function anyFile(chat) {
+    return media(chat) || allows(chat, 'audio') || allows(chat, 'files');
+  }
+
+  /** Büroklammer zeigen: irgendein Anhang oder eine Umfrage. */
+  function attach(chat) {
+    return anyFile(chat) || allows(chat, 'poll');
+  }
+
+  /**
+   * Nimmt der Chat diese Datei an? [as] wie im Sendedialog (image, video, file); Audiodateien gehen als Audio oder Datei.
+   */
+  function file(chat, as, mime) {
+    if (as === 'image') return allows(chat, 'images') || allows(chat, 'files');
+    if (as === 'video') return allows(chat, 'videos') || allows(chat, 'files');
+    if (typeof mime === 'string' && mime.startsWith('audio/')) return allows(chat, 'audio') || allows(chat, 'files');
+    return allows(chat, 'files');
+  }
+
+  /** Kennung des Stands – ändert er sich, zeichnet die Eingabezeile neu. */
+  function signature(chat) {
+    return chat?.network ? KEYS.map((k) => (allows(chat, k) ? '1' : '0')).join('') : '';
+  }
+
+  return Object.freeze({ KEYS, allows, media, anyFile, attach, file, signature });
 });
 
 
@@ -17325,7 +17411,7 @@ window.addEventListener('resize', () => hideEmojiSuggest());
 'use strict';
 /* global api, S, h, setChildren, icon, t, toast, errorText, closeFloating, KIND, loadMedia, bytes, duration, renderComposer, renderMessages, fmtTime, senderOf, overlayRoot, MeshVoiceWave,
    videoTransfer, viewerVideo, leaveViewerVideo, toggleViewerVideo, videoEscape, MeshVoiceLimits, currentChat, MeshMusicInfo, MeshMotion, setImageSource,
-   MeshEmoticons, MeshImageFile */
+   MeshEmoticons, MeshImageFile, MeshNetCaps */
 
 /*
  * Medien am Computer: Fotos, Videos und Dateien senden (Auswahl, Ziehen & Ablegen, Einfügen aus der
@@ -17361,12 +17447,24 @@ async function fromFileList(list) {
   return out;
 }
 
+/**
+ * Nimmt der offene Chat überhaupt Dateien? Ein Netz nur für Text (netcaps.js, etwa Snapchat) nicht – dann ein Hinweis
+ * statt des Sendedialogs.
+ */
+function filesAccepted() {
+  const chat = currentChat();
+  if (MeshNetCaps.anyFile(chat)) return true;
+  toast(t('net_no_files', { name: chat?.netLabel || chat?.network || '' }));
+  return false;
+}
+
 /** Einfügen (Strg+V) im Eingabefeld: Bilder und kopierte Dateien werden zu Anhängen. */
 async function onPaste(e) {
   if (!S.open || !S.app.connected) return;
   const items = e.clipboardData?.files;
   if (items && items.length) {
     e.preventDefault();
+    if (!filesAccepted()) return;
     const files = await fromFileList(items);
     if (files.length) openSendDialog(files.map((f) => attachment(f)));
     return;
@@ -17376,6 +17474,8 @@ async function onPaste(e) {
   const text = e.clipboardData?.getData('text/plain') || '';
   const copied = copiedFilePaths(e.clipboardData?.getData('text/uri-list') || '', text);
   if (text && !copied) return;
+  // Netz nur für Text: Text bleibt einfügbar, Dateien und Bilder aus der Zwischenablage nicht.
+  if (!MeshNetCaps.anyFile(currentChat())) return;
   e.preventDefault();
   const input = e.target;
   try {
@@ -17432,6 +17532,7 @@ function wireDrop(el) {
     hint()?.remove();
     if (!S.open || !e.dataTransfer?.files?.length) return;
     e.preventDefault();
+    if (!filesAccepted()) return;
     try {
       const files = await fromFileList(e.dataTransfer.files);
       if (files.length) openSendDialog(files.map((f) => attachment(f)));
@@ -18110,7 +18211,7 @@ function recordingBar() {
  * oder zurück auf automatisch stellt (Rechtsklick aufs Symbol, Umschalt+M). Automatisch heißt mit Ton (sperrt der
  * Browser das, stumm). „Speichern“ legt Fotos, Videos und Textstatus (als PNG,
  * gezeichnet wie angezeigt) als Datei ab; der Verfasser erfährt davon nichts. Dazu, wie die Linkvorschau eines Status
- * aussieht (Domain, breites oder kleines Bild).
+ * aussieht (Domain, breites oder kleines Bild) und wie man aus einem Status in den Chat mit dem Verfasser kommt (chatWay).
  *
  * Läuft in der Oberfläche (window.MeshStoryMedia) und unter Node (test/storymedia.test.js) – das Zeichnen braucht den DOM.
  */
@@ -18194,6 +18295,22 @@ function recordingBar() {
   /** Breites Vorschaubild (ab 1,3 : 1) groß über dem Text, quadratische (Logos) klein daneben – wie im Chat der App. */
   function wideLinkImage(width, height) {
     return width > 0 && height > 0 && width / height >= 1.3;
+  }
+
+  /** Schlüssel eines MeshUp-Kontakts (64 Hex-Zeichen) – Kontakte in einem anderen Netz haben „x:…“-IDs. */
+  const MESHUP_KEY = /^[0-9a-f]{64}$/;
+
+  /**
+   * Weg aus dem Betrachter in den Chat mit dem Verfasser (Avatar und Name bzw. „Chat öffnen“ im Menü ⋮), wie in der App:
+   * 'storyChat' – das Handy sucht bzw. legt ihn an (Stufe 20, [storyChat] = canUse('storyChat')), bei Status aus einem
+   * anderen Netz der Einzelchat dort; 'startChat' – ältere Handys, nur bei MeshUp-Kontakten (Einzelchat über den
+   * Schlüssel); null – eigener Status bzw. Status aus einem anderen Netz auf einem älteren Handy: nicht anbieten.
+   */
+  function chatWay(author, story, storyChat) {
+    if (!author || author.mine) return null;
+    if (storyChat) return 'storyChat';
+    const net = !!(author.network || story?.network) || !MESHUP_KEY.test(String(author.key || ''));
+    return net ? null : 'startChat';
   }
 
   const pad = (n) => String(n).padStart(2, '0');
@@ -18312,7 +18429,7 @@ function recordingBar() {
 
   return {
     SOUND_KEY, TEXT_IMAGE, KIND, LIGHT_LUMINANCE, parseSound, loadSound, saveSound, startMuted, luminance, isLightBackground, linkHost,
-    wideLinkImage, fileName, lineRuns, textStoryPng,
+    wideLinkImage, chatWay, fileName, lineRuns, textStoryPng,
   };
 });
 
@@ -19620,7 +19737,7 @@ function startMusicLoop() {
 /* global floatTop, api, S, h, icon, t, toast, errorText, closeFloating, placeNear, dialog, KIND, STATUS, fmtTime, avatar, renderComposer, renderMessages,
    openReactions, copyImageMessage, saveMessageFile, openMessageFile, overlayRoot, replyText, quoteEl, setStarred, setPinned, quoteThumb, canUse,
    lockTitle, openPanel, closePanel, panelHead, sameDay, isYesterday, fmtDayMonth, fmtFull, plainText, emojiCount, bigEmojiEl, bubbleEl, tickIcon,
-   fmtShort, metaEl, currentChat, avatarKind, MeshDelivery, cardEl, openCard, saveCard, netBadge */
+   fmtShort, metaEl, currentChat, avatarKind, MeshDelivery, cardEl, openCard, saveCard, netBadge, MeshNetCaps */
 
 /*
  * Was man mit einer Nachricht tun kann (Menü per Rechtsklick oder ⌄): antworten, reagieren,
@@ -19644,9 +19761,11 @@ function openMessageMenu(m, anchor, point) {
   closeFloating();
   const items = [];
   if (!m.deleted && m.kind !== KIND.CALL && !m.system) {
-    items.push(menuButton(t('reply'), 'reply', () => startReply(m)));
+    // Netz-Chats: Antworten und Reaktionen nur, wenn das Netz sie kennt (netcaps.js).
+    const chat = currentChat();
+    if (MeshNetCaps.allows(chat, 'reply')) items.push(menuButton(t('reply'), 'reply', () => startReply(m)));
     // In einer Broadcast-Liste sähe niemand eine Reaktion – reagiert wird im Einzelchat.
-    if (!currentChat()?.broadcast) items.push(menuButton(t('react'), 'emoji', () => openReactions(m, anchor || document.querySelector(`.msg[data-id="${CSS.escape(m.id)}"] .bubble`))));
+    if (!chat?.broadcast && MeshNetCaps.allows(chat, 'react')) items.push(menuButton(t('react'), 'emoji', () => openReactions(m, anchor || document.querySelector(`.msg[data-id="${CSS.escape(m.id)}"] .bubble`))));
   }
   // Wie in der App: Text, Bildunterschrift bzw. die Frage einer Umfrage.
   if (!m.deleted && m.text && (m.kind === KIND.TEXT || m.kind === KIND.IMAGE || m.kind === KIND.FILE || m.kind === KIND.POLL)) {
@@ -21944,6 +22063,8 @@ function fitTextStory(el, textScale) {
  * Lautsprecher-Symbol (Klick bzw. Taste M, gemerkt – storymedia.js), bei jedem Status „Speichern“. Links im Text und in
  * Bildunterschriften sind anklickbar wie im Chat, die Linkvorschau steht als Karte unter dem Text bzw. über der
  * Bildunterschrift; ein Klick öffnet den Link statt zu blättern, und der Status hält an, bis das Fenster wieder vorn ist.
+ * Bei fremden Status führen Avatar und Name in den Chat mit dem Verfasser, dazu das Menü ⋮ mit „Chat öffnen“ und
+ * Stummschalten – solange Menü, Rückfrage oder die Suche nach dem Chat laufen, hält der Status an (wie in der App).
  */
 function openStoryViewer(authorKey, storyId = null) {
   closeFloating();
@@ -21967,6 +22088,13 @@ function openStoryViewer(authorKey, storyId = null) {
   let paused = false;
   // Das Bild eines Foto-Status kommt noch vom Handy: Die Zeit steht still (showStoryImage).
   let loading = false;
+  // Was den Status sonst noch anhält, wie in der App: das Menü ⋮, die Rückfrage „Stummschalten?“ und die Suche nach dem
+  // Chat zum Status (Grund → Element). Mit Element gilt es, bis das Element weg ist – Menü und Rückfrage gehen auch per
+  // Escape oder Klick daneben, tick sieht nach. Lief der Status vorher, läuft er danach weiter.
+  const holds = new Map();
+  let resumeAfterHolds = false;
+  // Klick auf die Bühne, während etwas hält: schließt nur (etwa das Menü), blättert nicht.
+  let dismissing = false;
   const bars = h('div', { class: 'sv-bars' });
   const head = h('div', { class: 'sv-head' });
   const stage = h('div', { class: 'sv-stage' });
@@ -22009,18 +22137,32 @@ function openStoryViewer(authorKey, storyId = null) {
     resized.disconnect();
     clearInterval(timer);
     overlay.querySelector('video')?.pause();
+    document.querySelector('.menu.sv-menu')?.remove();
     overlay.remove();
     document.removeEventListener('keydown', onKey, true);
     loadStories();
   }
 
   function onKey(e) {
+    // Menü ⋮ offen: Pfeiltasten, Pos1 und Ende wählen darin, Escape bzw. Tab schließt nur das Menü.
+    const menu = document.querySelector('.menu.sv-menu:not(.leaving)');
+    if (menu) {
+      if (onMenuKey(e, menu)) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      return;
+    }
+    // Rückfrage über dem Status (Löschen, Stummschalten): Escape gilt ihr (app.js), Pfeiltasten blättern nicht dahinter.
+    if (document.querySelector('.story-viewer ~ .overlay:not(.leaving)')) return;
     if (e.target?.tagName === 'INPUT') {
       if (e.key === 'Escape') close();
       return;
     }
     if (e.key === 'Escape') close();
-    else if (e.key === 'ArrowLeft') step(-1);
+    else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && holds.size) {
+      // Angehalten, etwa während der Chat zum Status gesucht wird: nicht weiterblättern.
+    } else if (e.key === 'ArrowLeft') step(-1);
     else if (e.key === 'ArrowRight') step(1);
     else if ((e.key === 'm' || e.key === 'M') && !e.ctrlKey && !e.metaKey && !e.altKey && authors[ai]?.stories[si]?.kind === STORY_KIND.VIDEO) {
       // M schaltet den Ton um (gemerkt).
@@ -22047,6 +22189,7 @@ function openStoryViewer(authorKey, storyId = null) {
   }
 
   function tick() {
+    releaseClosed();
     if (paused || loading) return;
     const now = performance.now();
     const video = stage.querySelector('video');
@@ -22135,6 +22278,114 @@ function openStoryViewer(authorKey, storyId = null) {
     }
   }
 
+  /** Anhalten aus Grund [reason] – mit [el] (Menü, Dialog), bis es weg ist, sonst bis release(reason). */
+  function hold(reason, el = null) {
+    if (!holds.size) resumeAfterHolds = !paused;
+    holds.set(reason, el);
+    setPaused(true);
+  }
+
+  function release(reason) {
+    if (!holds.delete(reason) || holds.size) return;
+    if (resumeAfterHolds && overlay.isConnected) setPaused(false);
+  }
+
+  /** Menü bzw. Rückfrage zu (auch per Escape oder Klick daneben, ausgeblendet oder weg): deren Halt endet. */
+  function releaseClosed() {
+    for (const [reason, el] of holds) if (el && (!el.isConnected || el.classList.contains('leaving'))) release(reason);
+  }
+
+  /**
+   * Menü ⋮ eines fremden Status wie in der App: „Chat öffnen“ (wenn es einen Weg gibt – MeshStoryMedia.chatWay) und
+   * Stummschalten bzw. Stummschaltung aufheben (mit Rückfrage). Solange es offen ist, hält der Status an. Per Tastatur
+   * geöffnet: Fokus auf dem ersten Eintrag, sonst aufs Menü (die Pfeiltasten gehen trotzdem – onMenuKey).
+   */
+  function openMoreMenu(button, a, s, keyboard) {
+    if (toggledShut('.menu.sv-menu')) return;
+    const item = (action, label, iconName, fn) =>
+      h(
+        'button',
+        {
+          role: 'menuitem',
+          'data-action': action,
+          onclick: () => {
+            // Erst den nächsten Halt setzen, dann schließen – sonst liefe der Status dazwischen kurz weiter.
+            fn();
+            closeFloating();
+          },
+        },
+        icon(iconName),
+        h('span', {}, label),
+      );
+    const menu = h(
+      'div',
+      { class: 'menu with-icons sv-menu', role: 'menu', tabindex: '-1', 'aria-label': t('menu') },
+      MeshStoryMedia.chatWay(a, s, canUse('storyChat')) ? item('chat', t('status_open_chat'), 'chat', () => openAuthorChat(a, s)) : null,
+      item(a.muted ? 'unmute' : 'mute', t(a.muted ? 'unmute_status' : 'mute_status'), a.muted ? 'bell' : 'muted', () => muteAuthor(a)),
+    );
+    placeNear(menu, button, false);
+    hold('menu', menu);
+    const first = menu.querySelector('button');
+    (keyboard && first ? first : menu).focus({ preventScroll: true });
+  }
+
+  /** Tasten im Menü ⋮ (wie onChatMenuKey in chatmenu.js); true = erledigt. Escape bzw. Tab: zu, Fokus zurück auf ⋮. */
+  function onMenuKey(e, menu) {
+    if (e.key === 'Escape' || e.key === 'Tab') {
+      closeFloating();
+      head.querySelector('.sv-more')?.focus({ preventScroll: true });
+      return true;
+    }
+    const items = [...menu.querySelectorAll('button:not([disabled])')];
+    if (!items.length) return false;
+    const i = items.indexOf(document.activeElement);
+    let next = null;
+    if (e.key === 'ArrowDown') next = items[(i + 1) % items.length];
+    else if (e.key === 'ArrowUp') next = items[i <= 0 ? items.length - 1 : i - 1];
+    else if (e.key === 'Home') next = items[0];
+    else if (e.key === 'End') next = items[items.length - 1];
+    if (!next) return false;
+    next.focus();
+    return true;
+  }
+
+  /** Stummschalten bzw. aufheben wie in der App: mit Rückfrage, solange hält der Status an; danach gilt es im Menü. */
+  function muteAuthor(a) {
+    hold('mute', muteStoryDialog(a, (muted) => (a.muted = muted)));
+  }
+
+  /**
+   * Avatar und Name bzw. „Chat öffnen“: zum Chat mit dem Verfasser wie in der App (MeshStoryMedia.chatWay) – ab Stufe 20
+   * sucht das Handy ihn bzw. legt ihn an („storyChat“, bei Status aus einem anderen Netz der Einzelchat dort), ältere
+   * Handys bei MeshUp-Kontakten über „startChat“. So lange hält der Status an (nach 250 ms dreht rechts davon ein Kreis);
+   * dann schließt der Betrachter und der Chat geht auf. Scheitert es: Hinweis, der Status läuft weiter. Ist der Betrachter
+   * inzwischen zu (Escape), bleibt es dabei.
+   */
+  async function openAuthorChat(a, s) {
+    const way = MeshStoryMedia.chatWay(a, s, canUse('storyChat'));
+    if (!way || holds.has('chat')) return;
+    hold('chat');
+    const author = head.querySelector('button.sv-author');
+    const spin = h('div', { class: 'spinner small', 'aria-hidden': 'true' });
+    author?.setAttribute('aria-busy', 'true');
+    author?.append(spin);
+    try {
+      const r = way === 'storyChat' ? await api.rpc('storyChat', { story: s.id }) : await api.rpc('startChat', { key: a.key });
+      if (!overlay.isConnected) return;
+      if (!r?.chat) throw new Error('ohne Chat');
+      close();
+      S.sideMode = 'chats';
+      renderSidebar();
+      openChat(r.chat);
+    } catch {
+      if (overlay.isConnected) toast(t('status_open_chat_failed'));
+    } finally {
+      spin.remove();
+      author?.removeAttribute('aria-busy');
+      release('chat');
+    }
+  }
+
   /**
    * Foto-Status: Bis das Bild vom Handy da ist, steht die Zeit still und ein Ladekreis da – sonst liefe der Status
    * ab, bevor man ihn sieht. Dauert es länger als STORY_SLOW_MS, sagt ein Hinweis darunter, dass das Handy noch lädt;
@@ -22201,33 +22452,60 @@ function openStoryViewer(authorKey, storyId = null) {
     const s = a.stories[si];
     elapsed = 0;
     started = performance.now();
-    paused = false;
+    // Hält noch etwas an (Menü, Rückfrage, Suche nach dem Chat), läuft auch der nächste erst danach.
+    paused = holds.size > 0;
     loading = false;
     length = STORY_SHOW_MS;
     bars.replaceChildren(...a.stories.map((x, i) => h('span', { class: i < si ? 'done' : i === si ? 'on' : '' }, h('i'))));
+    const who = [
+      avatar(a.mine ? S.profile?.avatarId : a.avatarId, 40, a.name, a.key),
+      h(
+        'div',
+        { class: 'sv-who' },
+        h('b', {}, a.mine ? t('my_status') : a.name),
+        // Stufe 12: Status aus einem anderen Netz mit Plakette, eigene, die auch dorthin gingen, mit „Auch bei …“; eigene, die
+        // im Netz selbst gepostet wurden (status.own, etwa am Handy in WhatsApp), mit „In … gepostet“ – bei zwei eigenen
+        // Logins des Netzes mit der Nummer (netAccount, „· …2414“).
+        h(
+          'span',
+          {},
+          chatTime(s.created),
+          s.network && !a.mine ? netBadge(s) : null,
+          a.mine && s.network ? ` · ${t('posted_in_network', { name: s.netLabel || s.network })}${s.netAccount ? ` · ${s.netAccount}` : ''}` : null,
+          a.mine && !s.network && s.alsoNet ? ` · ${t('also_on_network', { name: S.storiesNet?.label || t('network') })}` : null,
+        ),
+      ),
+    ];
+    // Avatar und Name eines fremden Status führen in den Chat mit dem Verfasser (wie in der App) – Klick bzw. Tab und Enter.
+    // Ohne Weg dorthin (eigener Status, Status aus einem anderen Netz auf einem älteren Handy) nur Anzeige.
+    const author = MeshStoryMedia.chatWay(a, s, canUse('storyChat'))
+      ? h('button', { class: 'sv-author', type: 'button', title: t('status_open_chat'), onclick: () => openAuthorChat(a, s) }, who)
+      : h('div', { class: 'sv-author' }, who);
     // replaceChildren machte aus null den Text „null“ – leere Plätze vorher herausnehmen.
     head.replaceChildren(
       ...[
-        avatar(a.mine ? S.profile?.avatarId : a.avatarId, 40, a.name, a.key),
-        h(
-          'div',
-          { class: 'sv-who' },
-          h('b', {}, a.mine ? t('my_status') : a.name),
-          // Stufe 12: Status aus einem anderen Netz mit Plakette, eigene, die auch dorthin gingen, mit „Auch bei …“; eigene, die
-          // im Netz selbst gepostet wurden (status.own, etwa am Handy in WhatsApp), mit „In … gepostet“ – bei zwei eigenen
-          // Logins des Netzes mit der Nummer (netAccount, „· …2414“).
-          h(
-            'span',
-            {},
-            chatTime(s.created),
-            s.network && !a.mine ? netBadge(s) : null,
-            a.mine && s.network ? ` · ${t('posted_in_network', { name: s.netLabel || s.network })}${s.netAccount ? ` · ${s.netAccount}` : ''}` : null,
-            a.mine && !s.network && s.alsoNet ? ` · ${t('also_on_network', { name: S.storiesNet?.label || t('network') })}` : null,
-          ),
-        ),
+        author,
         s.kind === STORY_KIND.VIDEO ? sound : null,
         save,
         a.mine ? h('button', { class: 'icon-btn', title: t('delete'), onclick: () => deleteStory(s) }, icon('delete')) : null,
+        // Menü ⋮ wie in der App (fremde Status): „Chat öffnen“, Stummschalten bzw. aufheben.
+        a.mine
+          ? null
+          : h(
+              'button',
+              {
+                class: 'icon-btn sv-more',
+                title: t('menu'),
+                'aria-label': t('menu'),
+                'aria-haspopup': 'menu',
+                onclick: (e) => {
+                  // Sonst schlösse der Klick (app.js) das eben geöffnete Menü gleich wieder.
+                  e.stopPropagation();
+                  openMoreMenu(e.currentTarget, a, s, e.detail === 0);
+                },
+              },
+              icon('more'),
+            ),
         h('button', { class: 'icon-btn', title: t('close'), onclick: close }, icon('close')),
       ].filter(Boolean),
     );
@@ -22264,6 +22542,13 @@ function openStoryViewer(authorKey, storyId = null) {
           const v = h('video', { src: url, playsinline: true });
           v.onended = () => step(1);
           stage.replaceChildren(v);
+          if (holds.size) {
+            // Menü, Rückfrage oder die Suche nach dem Chat halten an: Es spielt erst danach (setPaused).
+            v.muted = MeshStoryMedia.startMuted(soundChoice);
+            paintSound();
+            resumeAfterHolds = true;
+            return;
+          }
           paused = false;
           started = performance.now();
           playVideo(v);
@@ -22367,8 +22652,16 @@ function openStoryViewer(authorKey, storyId = null) {
     openLink(link.dataset.url);
   });
   window.addEventListener('focus', onFocus);
-  stage.addEventListener('pointerdown', () => setPaused(true));
+  stage.addEventListener('pointerdown', () => {
+    // Menü ⋮ offen bzw. der Chat zum Status wird gesucht: Der Klick schließt nur das Menü (app.js), er blättert nicht.
+    dismissing = holds.size > 0;
+    setPaused(true);
+  });
   stage.addEventListener('pointerup', (e) => {
+    if (dismissing) {
+      dismissing = false;
+      return;
+    }
     // Auf einem Link: Der Klick öffnet ihn (oben) und hält an.
     if (e.target.closest?.('a[data-url]')) return;
     const held = performance.now() - started > 400 && paused;
@@ -22428,14 +22721,17 @@ function storyRowMenu(e, a) {
   placeNear(h('div', { class: 'menu' }, item), e.currentTarget, false);
 }
 
-function muteStoryDialog(a) {
-  dialog({
+/** Rückfrage zum Stummschalten bzw. Aufheben (Liste und Betrachter); onDone(muted) nach Erfolg. Liefert den Dialog. */
+function muteStoryDialog(a, onDone = null) {
+  const muted = !a.muted;
+  return dialog({
     title: t(a.muted ? 'unmute_status_title' : 'mute_status_title', { name: a.name }),
     text: t(a.muted ? 'unmute_status_text' : 'mute_status_text', { name: a.name }),
     confirm: a.muted ? t('unmute_status') : t('mute_status'),
     onConfirm: async () => {
       try {
-        await api.rpc('storyMute', { key: a.key, muted: !a.muted });
+        await api.rpc('storyMute', { key: a.key, muted });
+        onDone?.(muted);
         loadStories();
       } catch (err) {
         toast(errorText(err));
@@ -28740,7 +29036,7 @@ MeshCallAudio.onLevels(onCallLevels);
    openSendMenu, videoBox, sweepVideos, pauseVideos, MeshPhoneCompat, pollMessages, locationRequestEl, requestLiveLocation, canRequestLiveLocation, cardEl, cardPreview, openMessageInfo,
    musicEl, isAudioFile, pauseMusic, musicPreview, toggleEmojiPanel, openReactionPicker, attachEmojiSuggest, updateEmojiSuggest, hideEmojiSuggest, emojiUsed,
    MeshNotify, MeshMotion, pollEnded, pollStatus, schedulePollRender, locreqState, locreqUntil, scheduleLocreqRender, locreqConfirm,
-   MeshEmoticons, chatRowMenuButton, onChatRowContextMenu, onChatRowMenuKey, MeshImageFile, callDuration */
+   MeshEmoticons, chatRowMenuButton, onChatRowContextMenu, onChatRowMenuKey, MeshImageFile, callDuration, MeshNetCaps */
 
 /*
  * Oberfläche von MeshUp am Computer. Alle Daten kommen per RPC vom Handy (window.meshup.rpc);
@@ -30877,16 +31173,17 @@ function actionsEl(m) {
     openMessageMenu(m, more);
   };
   if (m.deleted) return h('div', { class: 'actions' }, more);
-  // In einer Broadcast-Liste sähe niemand eine Reaktion – reagiert wird im Einzelchat.
-  const react = currentChat()?.broadcast ? null : h('button', { title: t('react') }, icon('emoji'));
+  // In einer Broadcast-Liste sähe niemand eine Reaktion – reagiert wird im Einzelchat. Netz-Chats: nur, was das Netz kann.
+  const chat = currentChat();
+  const react = chat?.broadcast || !MeshNetCaps.allows(chat, 'react') ? null : h('button', { title: t('react') }, icon('emoji'));
   if (react) {
     react.onclick = (e) => {
       e.stopPropagation();
       openReactions(m, react);
     };
   }
-  const reply = h('button', { title: t('reply') }, icon('reply'));
-  reply.onclick = () => startReply(m);
+  const reply = MeshNetCaps.allows(chat, 'reply') ? h('button', { title: t('reply') }, icon('reply')) : null;
+  if (reply) reply.onclick = () => startReply(m);
   return h('div', { class: 'actions' }, (m.outgoing ? [more, react, reply] : [reply, react, more]).filter(Boolean));
 }
 
@@ -31514,12 +31811,14 @@ function renderComposer() {
   if (!box) return;
   const connected = S.app.connected;
   const recording = !!S.recording && S.recording.chat === S.open;
-  // Netz-Chats: Medien und Sprachnachrichten erst mit Stufe 11 auf dem Handy (vorher nur Text über die Bridge).
-  const mediaFeature = currentChat()?.network ? 'netMedia' : 'media';
-  const voiceFeature = currentChat()?.network ? 'netMedia' : 'voice';
+  // Netz-Chats: Medien und Sprachnachrichten erst mit Stufe 11 auf dem Handy (vorher nur Text über die Bridge) – und nur,
+  // soweit das Netz sie annimmt (netcaps.js; etwa Snapchat: nur Text, dann weder Büroklammer noch Mikrofon).
+  const chat = currentChat();
+  const mediaFeature = chat?.network ? 'netMedia' : 'media';
+  const voiceFeature = chat?.network ? 'netMedia' : 'voice';
   // Was die Eingabezeile bestimmt. Bleibt es gleich (neuer Stand vom Handy, Antworten, Abbrechen …), bleibt das Feld
   // stehen – mit Fokus, Cursor, Rückgängig und angefangener Eingabe (IME); nur die Leiste darüber wechselt.
-  const rowSig = JSON.stringify([S.open, connected, recording, S.editing?.id ?? null, canUse(mediaFeature), lockTitle(mediaFeature, ''), canUse(voiceFeature), lockTitle(voiceFeature, '')]);
+  const rowSig = JSON.stringify([S.open, connected, recording, S.editing?.id ?? null, canUse(mediaFeature), lockTitle(mediaFeature, ''), canUse(voiceFeature), lockTitle(voiceFeature, ''), MeshNetCaps.signature(chat)]);
   const topSig = recording ? null : JSON.stringify(S.editing ? ['edit', S.editing.id, S.editing.text] : S.replyTo ? ['reply', S.replyTo.id, S.replyTo.outgoing, S.replyTo.sender, replyText(S.replyTo), S.replyTo.kind] : null);
   const oldTop = box.querySelector(':scope > .reply-bar:not(.leaving)');
   if (box._row === rowSig && box.querySelector(recording ? '.compose-row.recording' : '#input')) {
@@ -31585,11 +31884,13 @@ function renderComposer() {
     e.stopPropagation();
     toggleEmojiPanel(input);
   };
-  const attachBtn = h('button', { class: 'icon-btn', title: lockTitle(mediaFeature, t('attach')), disabled: !connected || !!S.editing || !canUse(mediaFeature) }, icon('attach'));
-  attachBtn.onclick = (e) => {
-    e.stopPropagation();
-    openAttachMenu(attachBtn);
-  };
+  const attachBtn = MeshNetCaps.attach(chat) ? h('button', { class: 'icon-btn', title: lockTitle(mediaFeature, t('attach')), disabled: !connected || !!S.editing || !canUse(mediaFeature) }, icon('attach')) : null;
+  if (attachBtn) {
+    attachBtn.onclick = (e) => {
+      e.stopPropagation();
+      openAttachMenu(attachBtn);
+    };
+  }
   // Rechts wie bei Element X: leer ein schlichtes Mikrofon, mit Text (oder beim Bearbeiten) der runde
   // Senden-Knopf – beide am selben Platz, composerChanged() schaltet um.
   const voiceTitle = lockTitle(voiceFeature, t('record_voice'));
@@ -31712,7 +32013,8 @@ function composerChanged() {
   const action = document.getElementById('compose-action');
   if (!input || !action) return;
   if (S.open && !S.editing) S.drafts.set(S.open, input.value);
-  const ready = !!S.editing || !!input.value.trim();
+  // Ein Netz ohne Sprachnachrichten (netcaps.js): immer der Senden-Knopf statt des Mikrofons.
+  const ready = !!S.editing || !!input.value.trim() || !MeshNetCaps.allows(currentChat(), 'voice');
   action.classList.toggle('ready', ready);
   // Der ausgeblendete Knopf ist sofort weder klick- noch fokussierbar, auch während er noch ausblendet.
   document.getElementById('mic-btn').inert = ready;
@@ -31721,16 +32023,18 @@ function composerChanged() {
 
 function openAttachMenu(anchor) {
   if (toggledShut('.menu.attach-menu')) return;
+  const chat = currentChat();
   const item = (name, label, fn) => h('button', { onclick: () => { closeFloating(); fn(); } }, icon(name), h('span', {}, label));
   const lockedItem = (name, label, feature, fn) =>
     h('button', { disabled: !canUse(feature), title: canUse(feature) ? null : lockTitle(feature, label), onclick: () => { closeFloating(); fn(); } }, icon(name), h('span', {}, label));
   const menu = h(
     'div',
     { class: 'menu with-icons attach-menu' },
-    item('image', t('photos_videos'), () => pickAndSend(false)),
-    item('doc', t('document'), () => pickAndSend(true)),
+    // Netz-Chats: nur, was das Netz laut Fähigkeiten annimmt (netcaps.js).
+    MeshNetCaps.media(chat) ? item('image', t('photos_videos'), () => pickAndSend(false)) : null,
+    MeshNetCaps.allows(chat, 'files') ? item('doc', t('document'), () => pickAndSend(true)) : null,
     // Umfragen nicht an Broadcast-Listen (abgestimmt würde in jedem Einzelchat für sich); in Netz-Chats ab Stufe 12, ohne Laufzeit.
-    currentChat()?.broadcast ? null : currentChat()?.network ? lockedItem('poll', t('poll'), 'netPolls', () => pollDialog()) : item('poll', t('poll'), () => pollDialog()),
+    chat?.broadcast || !MeshNetCaps.allows(chat, 'poll') ? null : chat?.network ? lockedItem('poll', t('poll'), 'netPolls', () => pollDialog()) : item('poll', t('poll'), () => pollDialog()),
     // Bitte um den Live-Standort: nur in Einzelchats; mit älterer App auf dem Handy gesperrt (Stufe 7).
     canRequestLiveLocation() && !currentChat()?.network ? lockedItem('place', t('locreq_request'), 'locationRequest', () => requestLiveLocation()) : null,
   );
