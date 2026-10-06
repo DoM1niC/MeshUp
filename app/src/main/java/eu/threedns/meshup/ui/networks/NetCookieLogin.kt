@@ -8,6 +8,7 @@ import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebStorage
+import android.view.ViewGroup
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.webkit.WebViewDatabase
@@ -386,6 +387,10 @@ private fun CookieWeb(
                 modifier = Modifier.fillMaxSize(),
                 factory = { ctx ->
                     WebView(ctx).apply {
+                        // Ausdrücklich MATCH_PARENT: Ohne Layout-Parameter bettet AndroidView die WebView mit WRAP_CONTENT
+                        // ein, und dann sind vh/dvh/svh/lvh in der Seite 0 – Snapchats Cookie-Hinweis (max-height mit 100dvh)
+                        // schrumpfte auf 18 px, seine Knöpfe lagen unsichtbar unter dem Rand, die Sperrschicht blockierte alles.
+                        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                         // JavaScript und DOM-Speicher – damit auch WebAssembly (Browserprüfung des Netzes). Passwortmanager
                         // und Autofill bleiben erlaubt. Keine Dateien, kein Standort.
                         settings.javaScriptEnabled = true
