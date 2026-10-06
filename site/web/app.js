@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+277e8abe – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+a0bf5794 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -8049,7 +8049,7 @@
         if (typeof module === "object" && module.exports) module.exports = api;
         else root.MeshPhoneCompat = api;
       })(globalThis, () => {
-        const API_LEVEL = 18;
+        const API_LEVEL = 19;
         const NEEDED = 3;
         const UPDATE_URL = "https://git.3dns.eu/dom1nic/meshup/releases/tag/nightly";
         const LEVEL_2 = "around upload sendMedia sendVoice poll vote edit delete forward retry info votes reactors typing chatSet clearChat deleteChat chatInfo contacts startChat block createGroup group fileInfo fileChunk download search stories storyMedia storySeen storyReply storyPost storyDelete storyViews";
@@ -8108,7 +8108,9 @@
           newChatTargets: 17,
           // Status am Computer erstellen: Video über „storyPost“ (mit mime), „Status-Datenschutz“ lesen und ändern.
           storyVideo: 18,
-          storyPrivacy: 18
+          storyPrivacy: 18,
+          // Videos zuschneiden: trimStartMs/trimEndMs an „storyPost“ und den Videos in „sendMedia“ (nur Felder, keine neue Anfrage).
+          videoTrim: 19
         });
         function levelOf(hello) {
           const api = Number(hello?.api);
@@ -9691,6 +9693,11 @@
       var { isOutdated, UPDATE_URL } = require_phonecompat();
       var { WebStore } = require_store();
       var files = require_files();
+      function trimOf(it) {
+        const s = Number(it?.trimStartMs);
+        const e = Number(it?.trimEndMs);
+        return Number.isFinite(s) && Number.isFinite(e) && s >= 0 && e > s ? { trimStartMs: Math.round(s), trimEndMs: Math.round(e) } : {};
+      }
       var RECONNECT_SHOWN_MS = 2 * 60 * 1e3;
       var OTHER_PHONE_MS = 10 * 60 * 1e3;
       var PROBE_AFTER_SILENCE_MS = 5e3;
@@ -10313,7 +10320,7 @@
                 const base = done;
                 const r = await files.upload(session, source(it), (sent) => c.emit("transfer", { chat, kind: "upload", sent: base + sent, total }));
                 done += r.size;
-                uploaded.push({ upload: r.upload, size: r.size, name: it.name, mime: it.mime, as: it.as, caption: it.caption || null });
+                uploaded.push({ upload: r.upload, size: r.size, name: it.name, mime: it.mime, as: it.as, caption: it.caption || null, ...trimOf(it) });
               }
               c.emit("transfer", { chat, kind: "upload", done: true });
               return session.request("sendMedia", { chat, quality, replyTo: replyTo || null, items: uploaded });
@@ -10323,10 +10330,10 @@
               const r = await files.upload(session, { bytes: data, name: "voice.webm" });
               return session.request("sendVoice", { chat, upload: r.upload, size: r.size, durationMs, waveform, replyTo: replyTo || null }, 6e4);
             }),
-            postStoryImage: call(async ({ token, bytes: data, name, mime, caption, alsoNet }) => {
+            postStoryImage: call(async ({ token, bytes: data, name, mime, caption, alsoNet, trimStartMs, trimEndMs }) => {
               const session = c.phone();
               const r = await files.upload(session, source({ token, bytes: data, name: name || "status.png" }));
-              return session.request("storyPost", { upload: r.upload, size: r.size, caption: caption || null, ...mime ? { mime } : {}, ...alsoNet ? { alsoNet: true } : {} }, 3e5);
+              return session.request("storyPost", { upload: r.upload, size: r.size, caption: caption || null, ...mime ? { mime } : {}, ...trimOf({ trimStartMs, trimEndMs }), ...alsoNet ? { alsoNet: true } : {} }, 3e5);
             }),
             // Eigenes Profilbild (Stufe 16): hochladen, das Handy schneidet zu und verteilt es wie in der App.
             setProfilePhoto: call(async ({ token, bytes: data, name }) => {
@@ -10441,7 +10448,7 @@
   var { TabLock } = require_tabs();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+277e8abe" : "dev";
+  var VERSION = true ? "0.1.0+a0bf5794" : "dev";
   function storage(fn, fallback = null) {
     try {
       return fn();
@@ -11399,6 +11406,11 @@
     status_to_only: 'Status (only {count})',
     status_video: 'Video status',
     status_video_trim: 'Videos are cut to the first {count} seconds',
+    status_video_trim_pick: 'Longer than {count} seconds – the start is used; choose another part with the scissors',
+    video_trim: 'Trim video',
+    trim_start: 'Start',
+    trim_end: 'End',
+    trim_max: 'at most {time}',
     new_status: 'New status',
     paste_status: 'From the clipboard',
     status_posting_n: 'Posting status {n} of {count} …',
@@ -12230,6 +12242,11 @@
     status_to_only: 'Status (nur {count})',
     status_video: 'Video-Status',
     status_video_trim: 'Videos werden auf die ersten {count} Sekunden gekürzt',
+    status_video_trim_pick: 'Länger als {count} Sekunden – genommen wird der Anfang; mit der Schere wählst du einen anderen Abschnitt',
+    video_trim: 'Video zuschneiden',
+    trim_start: 'Anfang',
+    trim_end: 'Ende',
+    trim_max: 'höchstens {time}',
     new_status: 'Neuer Status',
     paste_status: 'Aus der Zwischenablage',
     status_posting_n: 'Status {n} von {count} wird gepostet …',
@@ -12787,6 +12804,11 @@
  *      (Schlüssel wie in „contacts“) und „storyPrivacySet“ {mode, except, only} – „Status-Datenschutz“, gespeichert wie
  *      in der App. Ältere Handys: nur Text- und Fotostatus (ein Video läse das Handy als Foto: IMAGE), Datenschutz nur
  *      am Handy
+ *  19  Videos zuschneiden wie in der App – ohne neue Anfrage, nur Felder: „storyPost“ mit einem Video und die Videos
+ *      (as: video) in den items von „sendMedia“ nehmen trimStartMs und trimEndMs (ms im Quellvideo, je optional); das Handy
+ *      prüft gegen seine Länge (0 ≤ Anfang < Ende ≤ Länge, beim Status höchstens 90 s – sonst BAD_REQUEST, Länge nicht
+ *      lesbar: VIDEO) und schickt nur den Ausschnitt. Status-Videos bis 90 s (Profil storyVideoMaxMs = 90000). Ältere
+ *      Handys überlesen die Felder und schicken das ganze Video (Status: dessen Anfang) – Zuschneiden erst ab dieser Stufe
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -12796,7 +12818,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 18;
+  const API_LEVEL = 19;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -12866,6 +12888,8 @@
     // Status am Computer erstellen: Video über „storyPost“ (mit mime), „Status-Datenschutz“ lesen und ändern.
     storyVideo: 18,
     storyPrivacy: 18,
+    // Videos zuschneiden: trimStartMs/trimEndMs an „storyPost“ und den Videos in „sendMedia“ (nur Felder, keine neue Anfrage).
+    videoTrim: 19,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */
@@ -23426,6 +23450,331 @@ function linkRow(m) {
 }
 
 
+// ---- src/renderer/videotrim.js ----
+'use strict';
+/* global h, icon, t, duration, MeshI18n */
+
+/*
+ * Videos vor dem Senden bzw. Posten (sendview.js): ein eigener Player statt der Steuerleiste des Browsers – im Stil der
+ * Videos im Chat (video.js): Play in der Mitte, unten Play/Pause, Zeit, Leiste zum Spulen und Ton – und der Editor zum
+ * Zuschneiden wie in der App: Filmstreifen mit zwei Griffen (Anfang, Ende), Abspielkopf, die Auswahl läuft in Schleife.
+ * Für einen Status höchstens maxMs (90 s ab Stufe 19, wie in der App); geschnitten wird auf dem Handy beim Umrechnen
+ * (trimStartMs, trimEndMs – Stufe 19).
+ */
+
+/** Kleinste Auswahl beim Zuschneiden. */
+const TRIM_MIN_MS = 1000;
+/** Bilder im Filmstreifen. */
+const STRIP_FRAMES = 10;
+
+/** Länge kurz wie im Chat: 0:07, 1:30. */
+function clipTime(ms) {
+  return duration(Math.max(0, Math.round(ms)));
+}
+
+/** Im Editor genauer, auf Zehntel: 0:11,5 (Dezimalzeichen der Sprache). */
+function trimTime(ms) {
+  const tenths = Math.max(0, Math.round(ms / 100));
+  const s = Math.floor(tenths / 10);
+  const d = tenths % 10;
+  const sep = (1.5).toLocaleString(MeshI18n.locale).charAt(1);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}${d ? `${sep}${d}` : ''}`;
+}
+
+/**
+ * Player für eine lokale Datei. range: {startMs, endMs} – nur dieser Abschnitt (Leiste und Zeit beziehen sich auf ihn,
+ * am Ende geht es an den Anfang zurück). Die Größe rechnet er selbst aus (fit) – sonst ragt ein großes Video aus der Fläche.
+ */
+function localPlayer(url, { range = null, bar = true, loop = false } = {}) {
+  const video = h('video', { src: url, playsinline: true, preload: 'metadata' });
+  const done = h('i', { class: 'lp-done' });
+  const knob = h('span', { class: 'lp-knob' });
+  const seek = h('div', { class: 'lp-seek', role: 'slider', tabindex: '0', 'aria-label': t('video_seek'), 'aria-valuemin': '0', 'aria-valuemax': '100' }, h('div', { class: 'lp-track' }, done), knob);
+  const time = h('span', { class: 'lp-time' }, '0:00');
+  const playBtn = h('button', { class: 'lp-btn', type: 'button' });
+  const muteBtn = h('button', { class: 'lp-btn', type: 'button' });
+  const center = h('button', { class: 'lp-center', type: 'button', title: t('video_play'), 'aria-label': t('video_play') }, icon('play'));
+  const barEl = bar ? h('div', { class: 'lp-bar' }, playBtn, time, seek, muteBtn) : null;
+  const frame = h('div', { class: 'lp-frame' }, video, center, barEl);
+  const el = h('div', { class: 'lp' }, frame);
+  let r = range;
+
+  const start = () => (r?.startMs || 0) / 1000;
+  const end = () => (r?.endMs != null ? Math.min(r.endMs / 1000, video.duration || Infinity) : video.duration || 0);
+  const span = () => Math.max(0.001, end() - start());
+
+  function paint() {
+    const p = Math.min(1, Math.max(0, (video.currentTime - start()) / span()));
+    done.style.width = `${p * 100}%`;
+    knob.style.left = `${p * 100}%`;
+    seek.setAttribute('aria-valuenow', String(Math.round(p * 100)));
+    time.textContent = `${clipTime((video.currentTime - start()) * 1000)} / ${clipTime(span() * 1000)}`;
+    const playing = !video.paused && !video.ended;
+    playBtn.replaceChildren(icon(playing ? 'pause' : 'play'));
+    playBtn.title = t(playing ? 'pause' : 'video_play');
+    playBtn.setAttribute('aria-label', playBtn.title);
+    center.hidden = playing;
+    muteBtn.replaceChildren(icon(video.muted ? 'muted' : 'volume'));
+    muteBtn.title = t(video.muted ? 'video_unmute' : 'video_mute');
+    muteBtn.setAttribute('aria-label', muteBtn.title);
+    frame.classList.toggle('playing', playing);
+  }
+
+  function toggle() {
+    if (video.paused || video.ended) {
+      if (video.currentTime < start() || video.currentTime >= end() - 0.05) video.currentTime = start();
+      video.play().catch(() => {});
+    } else {
+      video.pause();
+    }
+  }
+
+  // Am Ende der Auswahl: zurück an den Anfang – in Schleife (Editor) bzw. angehalten (Vorschau).
+  video.addEventListener('timeupdate', () => {
+    if (r && video.currentTime >= end() - 0.03) {
+      video.currentTime = start();
+      if (!loop) video.pause();
+    }
+    paint();
+  });
+  video.addEventListener('ended', () => {
+    video.currentTime = start();
+    if (loop) video.play().catch(() => {});
+    paint();
+  });
+  for (const ev of ['play', 'pause', 'volumechange', 'loadedmetadata', 'seeked']) video.addEventListener(ev, paint);
+  video.addEventListener('loadedmetadata', () => {
+    if (r) video.currentTime = start();
+    fit();
+  });
+  center.onclick = (e) => {
+    e.stopPropagation();
+    toggle();
+  };
+  video.onclick = () => toggle();
+  playBtn.onclick = () => toggle();
+  muteBtn.onclick = () => {
+    video.muted = !video.muted;
+  };
+
+  // Spulen: Klicken oder Ziehen auf der Leiste, Pfeiltasten je 5 s.
+  const seekTo = (clientX) => {
+    const b = seek.getBoundingClientRect();
+    const p = Math.min(1, Math.max(0, (clientX - b.left) / b.width));
+    video.currentTime = start() + p * span();
+    paint();
+  };
+  seek.addEventListener('pointerdown', (e) => {
+    seek.setPointerCapture(e.pointerId);
+    seekTo(e.clientX);
+    const move = (ev) => seekTo(ev.clientX);
+    const up = () => {
+      seek.removeEventListener('pointermove', move);
+      seek.removeEventListener('pointerup', up);
+    };
+    seek.addEventListener('pointermove', move);
+    seek.addEventListener('pointerup', up);
+  });
+  seek.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    e.preventDefault();
+    video.currentTime = Math.min(end(), Math.max(start(), video.currentTime + (e.key === 'ArrowLeft' ? -5 : 5)));
+  });
+
+  /** Größe nach dem Seitenverhältnis in die Fläche einpassen. */
+  function fit() {
+    const w = video.videoWidth;
+    const hh = video.videoHeight;
+    if (!w || !hh || !el.clientWidth || !el.clientHeight) return;
+    const scale = Math.min(el.clientWidth / w, el.clientHeight / hh);
+    frame.style.width = `${Math.floor(w * scale)}px`;
+    frame.style.height = `${Math.floor(hh * scale)}px`;
+  }
+  const resize = new ResizeObserver(() => fit());
+  resize.observe(el);
+  paint();
+
+  return {
+    el,
+    video,
+    /** Anderer Abschnitt (Editor): Leiste und Schleife beziehen sich darauf. */
+    setRange(next) {
+      r = next;
+      if (video.currentTime < start() || video.currentTime > end()) video.currentTime = start();
+      paint();
+    },
+    destroy() {
+      resize.disconnect();
+      video.pause();
+      video.removeAttribute('src');
+      video.load();
+    },
+  };
+}
+
+/**
+ * Editor zum Zuschneiden in host: oben der Player (Auswahl in Schleife), darunter der Filmstreifen mit den Griffen.
+ * start: bisherige Auswahl {startMs, endMs} oder null; maxMs: höchstens so lang (Status), sonst null. onChange(info) bei
+ * jeder Änderung (für die Anzeige im Kopf).
+ */
+function trimEditor(host, url, { start = null, maxMs = null, onChange = () => {} } = {}) {
+  const player = localPlayer(url, { loop: true });
+  const canvas = h('canvas', { class: 'trim-frames' });
+  const shadeL = h('div', { class: 'trim-shade left' });
+  const shadeR = h('div', { class: 'trim-shade right' });
+  const handleL = h('div', { class: 'trim-handle start', role: 'slider', tabindex: '0', 'aria-label': t('trim_start') }, h('i'));
+  const handleR = h('div', { class: 'trim-handle end', role: 'slider', tabindex: '0', 'aria-label': t('trim_end') }, h('i'));
+  const sel = h('div', { class: 'trim-sel' });
+  const head = h('div', { class: 'trim-playhead' });
+  const strip = h('div', { class: 'trim-strip' }, canvas, shadeL, shadeR, sel, head, handleL, handleR);
+  const info = h('div', { class: 'trim-info' });
+  host.replaceChildren(h('div', { class: 'trim-editor' }, h('div', { class: 'trim-view' }, player.el), strip, info));
+  const video = player.video;
+  let total = 0;
+  let range = null;
+
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+  function setRange(next, keepEnd = false) {
+    let { startMs, endMs } = next;
+    startMs = clamp(startMs, 0, total - TRIM_MIN_MS);
+    endMs = clamp(endMs, startMs + TRIM_MIN_MS, total);
+    if (maxMs && endMs - startMs > maxMs) {
+      if (keepEnd) startMs = endMs - maxMs;
+      else endMs = startMs + maxMs;
+    }
+    range = { startMs: Math.round(startMs), endMs: Math.round(endMs) };
+    player.setRange(range);
+    paint();
+  }
+
+  function paint() {
+    if (!total || !range) return;
+    const l = (range.startMs / total) * 100;
+    const r = (range.endMs / total) * 100;
+    shadeL.style.width = `${l}%`;
+    shadeR.style.width = `${100 - r}%`;
+    sel.style.left = `${l}%`;
+    sel.style.width = `${r - l}%`;
+    handleL.style.left = `${l}%`;
+    handleR.style.left = `${r}%`;
+    handleL.setAttribute('aria-valuetext', trimTime(range.startMs));
+    handleR.setAttribute('aria-valuetext', trimTime(range.endMs));
+    const len = range.endMs - range.startMs;
+    const whole = range.startMs <= 0 && range.endMs >= total;
+    info.textContent = `${trimTime(range.startMs)} – ${trimTime(range.endMs)} · ${trimTime(len)}${maxMs && total > maxMs ? ` · ${t('trim_max', { time: clipTime(maxMs) })}` : ''}`;
+    info.classList.toggle('at-max', !!maxMs && len >= maxMs - 50);
+    onChange({ range: whole ? null : { ...range }, total });
+  }
+
+  // Abspielkopf mit der Zeit des Videos.
+  const tickHead = () => {
+    if (total) head.style.left = `${((video.currentTime * 1000) / total) * 100}%`;
+    if (!video.paused) requestAnimationFrame(tickHead);
+  };
+  video.addEventListener('play', tickHead);
+  video.addEventListener('seeked', tickHead);
+
+  // Ziehen: Griffe ändern Anfang bzw. Ende, die Auswahl selbst verschiebt das Fenster, ein Klick daneben setzt den Kopf.
+  let drag = null;
+  strip.addEventListener('pointerdown', (e) => {
+    if (!total || !range) return;
+    const b = strip.getBoundingClientRect();
+    const at = ((e.clientX - b.left) / b.width) * total;
+    let kind = e.target.closest('.trim-handle')?.classList.contains('start') ? 'start' : e.target.closest('.trim-handle')?.classList.contains('end') ? 'end' : null;
+    if (!kind && at > range.startMs && at < range.endMs) kind = 'move';
+    if (!kind) {
+      video.currentTime = clamp(at, range.startMs, range.endMs) / 1000;
+      return;
+    }
+    e.preventDefault();
+    strip.setPointerCapture(e.pointerId);
+    video.pause();
+    drag = { kind, x: e.clientX, width: b.width, from: { ...range } };
+  });
+  strip.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const d = ((e.clientX - drag.x) / drag.width) * total;
+    const f = drag.from;
+    if (drag.kind === 'start') setRange({ startMs: f.startMs + d, endMs: f.endMs }, true);
+    else if (drag.kind === 'end') setRange({ startMs: f.startMs, endMs: f.endMs + d });
+    else {
+      const len = f.endMs - f.startMs;
+      const s = clamp(f.startMs + d, 0, total - len);
+      setRange({ startMs: s, endMs: s + len });
+    }
+    // Beim Ziehen zeigt das Bild die Stelle des gezogenen Griffs.
+    video.currentTime = (drag.kind === 'end' ? range.endMs - 50 : range.startMs) / 1000;
+  });
+  const stop = () => {
+    if (!drag) return;
+    drag = null;
+    video.currentTime = range.startMs / 1000;
+  };
+  strip.addEventListener('pointerup', stop);
+  strip.addEventListener('pointercancel', stop);
+  // Tastatur an den Griffen: ←/→ je 0,5 s (mit Umschalt 5 s).
+  for (const [handle, which] of [[handleL, 'start'], [handleR, 'end']]) {
+    handle.addEventListener('keydown', (e) => {
+      if (!range || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+      e.preventDefault();
+      const d = (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 5000 : 500);
+      if (which === 'start') setRange({ startMs: range.startMs + d, endMs: range.endMs }, true);
+      else setRange({ startMs: range.startMs, endMs: range.endMs + d });
+    });
+  }
+
+  /** Filmstreifen: STRIP_FRAMES Bilder aus einer zweiten Kopie des Videos (die Vorschau bleibt, wo sie ist). */
+  async function frames() {
+    const probe = h('video', { src: url, muted: true, preload: 'auto', playsinline: true });
+    await new Promise((resolve, reject) => {
+      probe.addEventListener('loadeddata', resolve, { once: true });
+      probe.addEventListener('error', reject, { once: true });
+    });
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const w = strip.clientWidth;
+    const hh = strip.clientHeight;
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(hh * dpr);
+    const g = canvas.getContext('2d');
+    const cell = canvas.width / STRIP_FRAMES;
+    for (let i = 0; i < STRIP_FRAMES && host.isConnected; i++) {
+      probe.currentTime = ((i + 0.5) / STRIP_FRAMES) * probe.duration;
+      await new Promise((resolve) => probe.addEventListener('seeked', resolve, { once: true }));
+      // Ausschnitt mittig wie object-fit: cover.
+      const vw = probe.videoWidth;
+      const vh = probe.videoHeight;
+      const s = Math.max(cell / vw, canvas.height / vh);
+      const sw = cell / s;
+      const sh = canvas.height / s;
+      g.drawImage(probe, (vw - sw) / 2, (vh - sh) / 2, sw, sh, i * cell, 0, cell, canvas.height);
+    }
+    probe.removeAttribute('src');
+    probe.load();
+  }
+
+  video.addEventListener(
+    'loadedmetadata',
+    () => {
+      total = Math.round(video.duration * 1000);
+      // Bisherige Auswahl, sonst alles – beim Status höchstens maxMs ab dem Anfang (wie in der App).
+      setRange(start || { startMs: 0, endMs: maxMs ? Math.min(total, maxMs) : total });
+      frames().catch(() => {});
+    },
+    { once: true },
+  );
+
+  return {
+    get range() {
+      return range && !(range.startMs <= 0 && range.endMs >= total) ? { ...range } : null;
+    },
+    destroy() {
+      player.destroy();
+    },
+  };
+}
+
+
 // ---- src/renderer/sendview.js ----
 'use strict';
 /* global S, h, icon, t, api, toast, errorText, canUse, lockTitle, closeFloating, setChildren, overlayRoot, renderComposer,
@@ -23474,6 +23823,11 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
   let quality = MeshImageFile.defaultQuality(S.profile);
   let net = alsoNet ?? !!S.storiesNet?.default;
   let crop = null; // Zuschneiden läuft: Zustand des Editors
+  let trim = null; // Video zuschneiden läuft (videotrim.js)
+  let trimInfo = null; // Auswahl und Länge für den Kopf des Video-Editors
+  let player = null; // eigener Player der Vorschau (videotrim.js)
+  // Längste Status-Videos: aus dem Profil (Stufe 18: 30 s, ab Stufe 19 90 s wie in der App).
+  const storyMax = () => S.profile?.storyVideoMaxMs || 30000;
   const replyTo = status ? null : S.replyTo?.id || null;
 
   const stage = h('div', { class: 'sd-stage' });
@@ -23534,6 +23888,8 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
   }
 
   function close() {
+    player?.destroy();
+    trim?.destroy();
     resizer.disconnect();
     window.removeEventListener('resize', place);
     document.removeEventListener('keydown', onKey, true);
@@ -23545,6 +23901,7 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
     if (e.key !== 'Escape' || document.querySelector('.emoji-panel:not(.leaving), .menu:not(.leaving), .overlay:not(.leaving)')) return;
     e.stopPropagation();
     if (crop) endCrop(false);
+    else if (trim) endTrim(false);
     else close();
   }
 
@@ -23567,10 +23924,19 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
   const resizer = new ResizeObserver(() => place());
 
   const isImage = (it) => it.as === 'image' && !!it.url;
+  const isVideo = (it) => it.as === 'video' && !!it.url;
 
   /** Werkzeugleiste oben – beim Zuschneiden die des Editors. */
   function renderHead() {
     const item = items[index];
+    if (trim) {
+      head.replaceChildren(
+        h('button', { class: 'icon-btn', title: t('cancel'), 'aria-label': t('cancel'), onclick: () => endTrim(false) }, icon('close')),
+        h('div', { class: 'sd-tools' }, h('span', { class: 'sd-trim-title' }, icon('trim'), t('video_trim'))),
+        h('button', { class: 'sd-done', onclick: () => endTrim(true) }, icon('check'), h('span', {}, t('crop_apply'))),
+      );
+      return;
+    }
     if (crop) {
       head.replaceChildren(
         h('button', { class: 'icon-btn', title: t('cancel'), 'aria-label': t('cancel'), onclick: () => endCrop(false) }, icon('close')),
@@ -23598,6 +23964,10 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
         'div',
         { class: 'sd-tools' },
         isImage(item) ? h('button', { class: 'icon-btn', title: t('crop_rotate'), 'aria-label': t('crop_rotate'), onclick: () => startCrop() }, icon('crop')) : null,
+        // Video zuschneiden: geschnitten wird auf dem Handy beim Umrechnen (Stufe 19).
+        isVideo(item)
+          ? h('button', { class: 'icon-btn', title: lockTitle('videoTrim', t('video_trim')), 'aria-label': t('video_trim'), disabled: !canUse('videoTrim'), onclick: () => startTrim() }, icon('trim'))
+          : null,
       ),
       h(
         'div',
@@ -23628,14 +23998,23 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
     if (!items.length) return close();
     index = Math.min(index, items.length - 1);
     const item = items[index];
-    overlay.classList.toggle('cropping', !!crop);
+    overlay.classList.toggle('cropping', !!crop || !!trim);
     renderHead();
-    if (!crop) stage.replaceChildren(previewEl(item, true));
+    if (!crop && !trim) {
+      player?.destroy();
+      player = null;
+      if (isVideo(item)) {
+        // Eigener Player (videotrim.js); zugeschnitten nur der gewählte Abschnitt.
+        player = localPlayer(item.url, { range: item.trim || null });
+        stage.replaceChildren(player.el);
+        player.video.addEventListener('loadedmetadata', () => paintNote(item, player.video.duration * 1000), { once: true });
+      } else {
+        stage.replaceChildren(previewEl(item, true));
+      }
+    }
     caption.value = item.caption || '';
     counter.textContent = items.length > 1 ? String(items.length) : '';
-    const maxMs = S.profile?.storyVideoMaxMs;
-    note.hidden = !(status && maxMs && /^video\//.test(item.mime || ''));
-    note.textContent = note.hidden ? '' : t('status_video_trim', { count: Math.round(maxMs / 1000) });
+    paintNote(item, null);
     renderAudience();
     // Bei voller Auswahl ohne „+“ – setChildren lässt den leeren Platz weg.
     setChildren(
@@ -23644,7 +24023,7 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
         h(
           'div',
           {
-            class: `sd-thumb${i === index ? ' on' : ''}${it.edit ? ' edited' : ''}`,
+            class: `sd-thumb${i === index ? ' on' : ''}${it.edit || it.trim ? ' edited' : ''}`,
             role: 'button',
             tabindex: '0',
             onclick: () => {
@@ -23661,6 +24040,14 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
       items.length < MAX_ATTACH ? h('button', { class: 'sd-add', title: t('add_more'), 'aria-label': t('add_more'), onclick: () => addMore() }, icon('add')) : null,
     );
     if (!crop) caption.focus({ preventScroll: true });
+  }
+
+  /** Hinweis über der Bildunterschrift: Status-Video länger als erlaubt und nicht zugeschnitten – das Handy kürzt. */
+  function paintNote(item, lengthMs) {
+    const long = status && isVideo(item) && !item.trim && (lengthMs == null ? item.durationMs : lengthMs) > storyMax();
+    if (lengthMs != null) item.durationMs = lengthMs;
+    note.hidden = !long;
+    note.textContent = long ? t(canUse('videoTrim') ? 'status_video_trim_pick' : 'status_video_trim', { count: Math.round(storyMax() / 1000) }) : '';
   }
 
   function removeItem(i) {
@@ -23717,12 +24104,33 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
     render();
   }
 
+  // ---------------------------------------------------------------- Video zuschneiden
+
+  function startTrim() {
+    const item = items[index];
+    if (!isVideo(item)) return;
+    leave();
+    player?.destroy();
+    player = null;
+    trim = trimEditor(stage, item.url, { start: item.trim || null, maxMs: status ? storyMax() : null, onChange: (info) => (trimInfo = info) });
+    render();
+  }
+
+  function endTrim(apply) {
+    const tr = trim;
+    trim = null;
+    if (apply && tr) items[index].trim = tr.range;
+    tr?.destroy();
+    render();
+  }
+
   // ---------------------------------------------------------------- Senden
 
   async function submit() {
-    if (!items.length || crop) return;
+    if (!items.length || crop || trim) return;
     leave();
-    const list = items.map((it) => ({ token: it.token, bytes: it.bytes, name: it.name, size: it.size, mime: it.mime, as: it.as, caption: (it.caption || '').trim() }));
+    // trimStartMs/trimEndMs (Stufe 19): den Abschnitt schneidet das Handy beim Umrechnen heraus.
+    const list = items.map((it) => ({ token: it.token, bytes: it.bytes, name: it.name, size: it.size, mime: it.mime, as: it.as, caption: (it.caption || '').trim(), ...(it.trim ? { trimStartMs: it.trim.startMs, trimEndMs: it.trim.endMs } : {}) }));
     close();
     if (status) return postStatuses(list, net);
     if (S.replyTo?.id === replyTo) S.replyTo = null;
@@ -23756,7 +24164,7 @@ async function postStatuses(list, alsoNet) {
   for (const it of media) {
     toast(media.length > 1 ? t('status_posting_n', { n: posted + 1, count: media.length }) : t('status_posting'));
     try {
-      await api.postStoryImage({ token: it.token, bytes: it.bytes, name: it.name, mime: it.mime, size: it.size, caption: it.caption, alsoNet });
+      await api.postStoryImage({ token: it.token, bytes: it.bytes, name: it.name, mime: it.mime, size: it.size, caption: it.caption, alsoNet, trimStartMs: it.trimStartMs, trimEndMs: it.trimEndMs });
       posted++;
     } catch (e) {
       toast(errorText(e));
@@ -28377,6 +28785,8 @@ const ICONS = {
   timer: 'M15 1H9v2h6V1zm-4 13h2V8h-2v6zm8.03-6.61 1.42-1.42c-.43-.51-.9-.99-1.41-1.41l-1.42 1.42A8.962 8.962 0 0 0 12 4c-4.97 0-9 4.03-9 9s4.02 9 9 9 9-4.03 9-9c0-2.12-.74-4.07-1.97-5.61zM12 20c-3.87 0-7-3.13-7-7s3.13-7 7-7 7 3.13 7 7-3.13 7-7 7z',
   add: 'M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z',
   // Sendeansicht (sendview.js): zuschneiden und drehen
+  trim:
+    'M9.64 7.64c.23-.5.36-1.05.36-1.64 0-2.21-1.79-4-4-4S2 3.79 2 6s1.79 4 4 4c.59 0 1.14-.13 1.64-.36L10 12l-2.36 2.36C7.14 14.13 6.59 14 6 14c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4c0-.59-.13-1.14-.36-1.64L12 14l7 7h3v-1L9.64 7.64zM6 8c-1.1 0-2-.89-2-2s.9-2 2-2 2 .89 2 2-.9 2-2 2zm0 12c-1.1 0-2-.89-2-2s.9-2 2-2 2 .89 2 2-.9 2-2 2zm6-7.5c-.28 0-.5-.22-.5-.5s.22-.5.5-.5.5.22.5.5-.22.5-.5.5zM19 3l-6 6 2 2 7-7V3z',
   addCircle: 'M13 7h-2v4H7v2h4v4h2v-4h4v-2h-4V7zm-1-5C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z',
   crop: 'M7.47 21.49C4.2 19.93 1.86 16.76 1.5 13H0c.51 6.16 5.66 11 11.95 11l.66-.03-3.81-3.81-1.33 1.33zM12.05 0l-.66.03 3.81 3.81 1.33-1.33c3.27 1.55 5.61 4.72 5.96 8.48h1.5C23.49 4.84 18.34 0 12.05 0zM16 14h2V8c0-1.11-.9-2-2-2h-6v2h6v6zm-8 2V4H6v2H4v2h2v8c0 1.1.89 2 2 2h8v2h2v-2h2v-2H8z',
   rotateLeft:

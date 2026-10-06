@@ -3724,6 +3724,263 @@ body:has(.compose-row.recording) .toast {
   display: none;
 }
 
+/* Eigener Player der Vorschau (videotrim.js): im Stil der Videos im Chat. */
+.lp {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 0;
+}
+
+.lp-frame {
+  position: relative;
+  overflow: hidden;
+  border-radius: 4px;
+  background: #000;
+  box-shadow: var(--menu-shadow);
+}
+
+.lp-frame video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  cursor: pointer;
+}
+
+.lp-center {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 64px;
+  height: 64px;
+  margin: -32px 0 0 -32px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.5);
+  color: #fff;
+}
+
+.lp-center .icon {
+  width: 36px;
+  height: 36px;
+}
+
+.lp-center:hover {
+  background: rgba(0, 0, 0, 0.65);
+}
+
+.lp-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 18px 10px 8px;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.65));
+  color: #fff;
+  transition: opacity var(--motion) var(--ease);
+}
+
+.lp-frame.playing:not(:hover) .lp-bar {
+  opacity: 0;
+}
+
+.lp-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  flex: none;
+}
+
+.lp-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.lp-btn .icon {
+  width: 22px;
+  height: 22px;
+}
+
+.lp-time {
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.lp-seek {
+  position: relative;
+  flex: 1;
+  height: 20px;
+  cursor: pointer;
+  outline: none;
+}
+
+.lp-track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 8px;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.3);
+  overflow: hidden;
+}
+
+.lp-done {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--accent);
+}
+
+.lp-knob {
+  position: absolute;
+  top: 4px;
+  width: 12px;
+  height: 12px;
+  margin-left: -6px;
+  border-radius: 50%;
+  background: #fff;
+  opacity: 0;
+  transition: opacity var(--motion-fast) ease;
+}
+
+.lp-seek:hover .lp-knob,
+.lp-seek:focus-visible .lp-knob {
+  opacity: 1;
+}
+
+/* Video zuschneiden: Vorschau oben, Filmstreifen mit Griffen, darunter Auswahl und Länge. */
+.trim-editor {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto auto;
+  justify-items: center;
+  gap: 14px;
+}
+
+.trim-view {
+  width: 100%;
+  min-height: 0;
+}
+
+.trim-strip {
+  position: relative;
+  width: min(900px, 100%);
+  height: 60px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  touch-action: none;
+  user-select: none;
+  cursor: pointer;
+}
+
+.trim-frames {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 8px;
+}
+
+.trim-shade {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.62);
+  pointer-events: none;
+}
+
+.trim-shade.left {
+  left: 0;
+  border-radius: 8px 0 0 8px;
+}
+
+.trim-shade.right {
+  right: 0;
+  border-radius: 0 8px 8px 0;
+}
+
+/* Auswahl: oben und unten ein Rahmen in der Akzentfarbe, die Griffe links und rechts daran. */
+.trim-sel {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  border-top: 3px solid var(--accent);
+  border-bottom: 3px solid var(--accent);
+  cursor: grab;
+}
+
+.trim-handle {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 16px;
+  margin-left: -16px;
+  border-radius: 8px 0 0 8px;
+  background: var(--accent);
+  display: grid;
+  place-items: center;
+  cursor: ew-resize;
+  outline: none;
+}
+
+.trim-handle.end {
+  margin-left: 0;
+  border-radius: 0 8px 8px 0;
+}
+
+.trim-handle i {
+  width: 3px;
+  height: 22px;
+  border-radius: 2px;
+  background: var(--on-accent);
+}
+
+.trim-handle:focus-visible {
+  box-shadow: 0 0 0 2px #fff;
+}
+
+.trim-playhead {
+  position: absolute;
+  top: -6px;
+  bottom: -6px;
+  width: 3px;
+  margin-left: -1.5px;
+  border-radius: 2px;
+  background: #fff;
+  box-shadow: 0 0 3px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+}
+
+.trim-info {
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+  padding-bottom: 6px;
+}
+
+.trim-info.at-max {
+  color: #ffd279;
+}
+
+.sd-trim-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 500;
+}
+
 /* Status-Datenschutz (sendview.js) */
 .dialog.sp-dialog {
   width: min(460px, calc(100% - 48px));
