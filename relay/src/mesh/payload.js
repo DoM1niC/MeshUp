@@ -75,7 +75,12 @@ const CLASSES = {
     f('description', 'string', null),
     f('pattern', 'string', null),
     f('options', 'list:string', []),
+    // Bridge-Link 1.11 (cookielogin.v1): Pflichtfeld und woher die WebView den Wert nimmt.
+    f('required', 'bool', false),
+    f('sources', 'list:NetLoginSource', []),
   ],
+  // Quelle eines Cookie-Login-Felds: type cookie, local_storage, request_header, request_body oder special.
+  NetLoginSource: [f('type', 'string'), f('name', 'string'), f('cookieDomain', 'string', null), f('requestUrlRegex', 'string', null)],
   NetMember: [f('id', 'string'), f('name', 'string', null), f('membership', 'string', 'join'), f('role', 'string', null)],
   NetUserLocal: [
     f('pinned', 'bool', false),
@@ -228,6 +233,11 @@ const PAYLOADS = {
     f('url', 'string', null),
     f('loginId', 'string', null),
     f('error', 'NetError', null),
+    // Bridge-Link 1.11 (cookielogin.v1): WebView des Cookie-Logins.
+    f('userAgent', 'string', null),
+    f('waitForUrl', 'string', null),
+    f('extractJs', 'string', null),
+    f('hidden', 'bool', false),
   ],
   'net-login-start': [f('flow', 'string'), f('network', 'string', null), f('override', 'string', null)],
   'net-login-submit': [f('process', 'string'), f('input', 'map', {}), f('cookies', 'map', {}), f('webauthn', 'bytes', null)],

@@ -40,7 +40,7 @@
 
 const crypto = require('node:crypto');
 
-const LABELS = { whatsapp: 'WA', signal: 'Signal', telegram: 'TG', discord: 'Discord' };
+const LABELS = { whatsapp: 'WA', snapchat: 'Snapchat', signal: 'Signal', telegram: 'TG', discord: 'Discord' };
 
 /** Teile eines Albums höchstens (MAX_ALBUM in der App) und die Form einer Album-ID (MESSAGE_ID in der App). */
 const ALBUM_MAX = 100;
@@ -652,6 +652,24 @@ function netPresence(b, now) {
   return { ghostId: b.ghostId, online, lastSeen: online ? 0 : Math.max(0, Number(b.lastSeen) || 0), at: Number(b.at) || now };
 }
 
+/** Text oder null (der Bridge-Link schreibt optionale Felder nicht; null = fehlt auch in der Payload). */
+const textOrNull = (v) => (typeof v === 'string' ? v : null);
+
+/** Quelle eines Cookie-Login-Felds (cookielogin.v1), 1:1 wie von der Bridge. */
+function loginSource(s) {
+  return {
+    type: String(s?.type ?? ''),
+    name: String(s?.name ?? ''),
+    cookieDomain: textOrNull(s?.cookieDomain),
+    requestUrlRegex: textOrNull(s?.requestUrlRegex),
+  };
+}
+
+/**
+ * net.login der Bridge → NetLoginStep. Seit Bridge-Link 1.11 (cookielogin.v1) mit den Angaben für die WebView des
+ * Cookie-Logins (userAgent, waitForUrl als Regex, extractJs, hidden) und je Feld required und sources – unverändert
+ * weitergereicht, die App macht daraus den Login.
+ */
 function netLoginStep(l) {
   return {
     $type: 'net-login',
@@ -662,11 +680,24 @@ function netLoginStep(l) {
     step: l.step ?? null,
     instructions: l.instructions ?? null,
     display: l.display ? { type: l.display.type, data: l.display.data ?? null, expiresAt: l.display.expiresAt || 0 } : null,
-    fields: (l.fields || []).map((x) => ({ id: x.id, type: x.type, name: x.name, description: x.description ?? null, pattern: x.pattern ?? null, options: x.options || [] })),
+    fields: (l.fields || []).map((x) => ({
+      id: x.id,
+      type: x.type,
+      name: x.name,
+      description: x.description ?? null,
+      pattern: x.pattern ?? null,
+      options: x.options || [],
+      required: !!x.required,
+      sources: Array.isArray(x.sources) ? x.sources.filter((s) => s && typeof s === 'object').map(loginSource) : [],
+    })),
     webauthn: l.webauthn ?? null,
     url: l.url ?? null,
     loginId: l.loginId ?? null,
     error: netError(l.error),
+    userAgent: textOrNull(l.userAgent),
+    waitForUrl: textOrNull(l.waitForUrl),
+    extractJs: textOrNull(l.extractJs),
+    hidden: !!l.hidden,
   };
 }
 
