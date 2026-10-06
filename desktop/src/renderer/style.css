@@ -1524,24 +1524,26 @@ body.has-titlebar :is(.boot, .call-layer, .overlay, .send-dialog, .sos-overlay, 
   border-top-right-radius: 0;
 }
 
+/* Der Zipfel ragt 1px in die Blase hinein: Stießen beide genau an einer Kante zusammen, glättete der Browser bei
+   krummer Skalierung (125 %, Zoom) beide Kanten getrennt – dazwischen schien der Hintergrund als dunkler Strich durch. */
 .msg.first.in .bubble::before,
 .msg.first.out .bubble::before {
   content: "";
   position: absolute;
   top: 0;
-  width: 8px;
+  width: 9px;
   height: 13px;
   background: inherit;
 }
 
 .msg.first.in .bubble::before {
   left: -8px;
-  clip-path: polygon(0 0, 100% 0, 100% 100%);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, calc(100% - 1px) 100%);
 }
 
 .msg.first.out .bubble::before {
   right: -8px;
-  clip-path: polygon(0 0, 100% 0, 0 100%);
+  clip-path: polygon(0 0, 100% 0, 1px 100%, 0 100%);
 }
 
 .sender {
