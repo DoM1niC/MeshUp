@@ -544,7 +544,7 @@ node tools/emoticons-e2e.js --dir "$PWD/build-test/emoticons" --shots build-test
 node tools/netavatar-e2e.js --dir "$PWD/build-test/netavatar" --shots build-test/shots  # Profilbilder in WhatsApp-Gruppen: am Absender (auch Sprachnachricht) und bei den Teilnehmern der Gruppeninfo, ohne Bild Initialen, ältere App wie bisher (Ports 47548, 9548)
 node tools/chatmenu-e2e.js --dir "$PWD/build-test/chatmenu" --shots build-test/shots  # Menü zum Chat in der Chatliste: Rechtsklick an der Maus, Pfeil beim Überfahren, Tastatur, Einträge je Art Chat (auch über eine Bridge), jede Aktion mit Anfrage und gezielt nachgezogener Zeile (FLIP beim Anheften), Rückfragen, Löschen des offenen Chats, ältere App ausgegraut (Ports 47310, 9310)
 node tools/build-emoji.js                  # src/renderer/emojidata.js aus emojibase-data neu erzeugen (nach einem Update; --check prüft nur)
-node tools/screens.js --out build-test/screens-out  # Bildschirmfotos für die Landingpage: Demodaten, 1440 × 900 bei 2×, de/en, hell/dunkel (Ports 47596, 9406); --scenes "chat group gallery menu settings settings-chats profile calls" nimmt weitere Bereiche mit auf
+node tools/screens.js --out build-test/screens-out  # Bildschirmfotos für die Landingpage: Demodaten, 1440 × 900 bei 2×, de/en, hell/dunkel (Ports 47596, 9406); --scenes "chat group gallery menu send crop statusvideo settings settings-chats profile calls" nimmt weitere Bereiche mit auf
 node tools/phone-sim.js '<Link>' --videos  # simuliertes Handy mit Videos im Chat „Mama“
 node tools/call-vectors.js                 # test/call_vectors.json aus den Kotlin-Quellen neu erzeugen
 ```

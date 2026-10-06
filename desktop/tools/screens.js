@@ -547,7 +547,7 @@ async function shoot(lang, { out, dir, themes, scenes, width, height, scale, por
       secret: link.secret,
       name: lang === 'de' ? 'Annas Handy' : "Sarah's phone",
       handler: data.handler(images),
-      features: { calls: 1, api: 16, appVersion: 'dev' },
+      features: { calls: 1, api: 18, appVersion: 'dev' },
     });
     await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile: false });
     await waitFor('verbunden', () => page.eval('S.app?.connected === true && S.chats.length > 0'), 20000);
@@ -603,6 +603,18 @@ async function shoot(lang, { out, dir, themes, scenes, width, height, scale, por
           await capture(`desktop-crop-${theme}-${lang}`);
         }
         await page.eval("document.querySelector('.send-dialog')?.closeView?.(); closeChat()");
+      }
+      if (scenes.includes('statusvideo')) {
+        // Status posten mit einem Video in Full HD (ffmpeg-Testbild): passt samt Steuerleiste in die Fläche.
+        const clip = path.join(require('node:os').tmpdir(), 'meshup-screens-status.mp4');
+        if (!fs.existsSync(clip)) {
+          require('node:child_process').execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=1920x1080:rate=25:duration=3', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', clip]);
+        }
+        await page.eval(`(async () => { const [f] = await api.registerPaths(${JSON.stringify([clip])}); openSendView({ items: [attachment(f)], status: true }); })()`);
+        await waitFor('Video', () => page.eval("(() => { const v = document.querySelector('.send-dialog .sd-stage video'); return !!v && v.readyState >= 1; })()"), 8000);
+        await sleep(500);
+        await capture(`desktop-statusvideo-${theme}-${lang}`);
+        await page.eval("document.querySelector('.send-dialog')?.closeView?.()");
       }
       if (scenes.includes('menu')) {
         // Menü ⋮ im Chatkopf mit Symbolen und Trennern.
