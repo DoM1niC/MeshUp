@@ -535,7 +535,8 @@ async function main() {
     const ring = await waitFor('Fortschritt an „Mein Status“', () => page.eval("(() => { const r = document.querySelector('#sidebar .my-status .story-ring.upload'); return r ? { p: r.style.getPropertyValue('--p'), text: document.querySelector('#sidebar .my-status .preview').textContent } : null; })()"), 8000).catch(() => null);
     check('Status unterwegs: Ring an „Mein Status“ mit Prozent', !!ring && ring.p !== '' && /^Wird (hochgeladen|gesendet) … \d+ %$/.test(ring.text), JSON.stringify(ring));
     const videoPost = await waitFor('Video-Status gepostet', () => sim.rpcs.find((r) => r.t === 'storyPost' && /^video\//.test(r.mime || '')), 15000).catch(() => null);
-    await waitFor('Ring weg', () => page.eval("!document.querySelector('#sidebar .my-status .story-ring.upload')"), 8000).catch(() => null);
+    // Großzügig: Nach dem Hochladen schickt das (simulierte) Handy erst noch weiter – unter Last dauert das länger als 8 s.
+    await waitFor('Ring weg', () => page.eval("!document.querySelector('#sidebar .my-status .story-ring.upload')"), 15000).catch(() => null);
     check('… danach wieder „Mein Status“ ohne Ring', await page.eval("!document.querySelector('#sidebar .my-status .story-ring.upload')"));
     check('… ans Handy mit mime video/mp4 und trimStartMs 5000, trimEndMs 11500', videoPost?.mime === 'video/mp4' && videoPost.trimStartMs === 5000 && videoPost.trimEndMs === 11500, JSON.stringify(videoPost && { mime: videoPost.mime, trimStartMs: videoPost.trimStartMs, trimEndMs: videoPost.trimEndMs }));
 
