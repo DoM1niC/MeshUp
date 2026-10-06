@@ -25,6 +25,13 @@ const { isOutdated, UPDATE_URL } = require('../renderer/phonecompat');
 const { WebStore } = require('./store');
 const files = require('./files');
 
+/** Abschnitt eines Videos (Stufe 19: trimStartMs, trimEndMs) – nur, wenn gültig gesetzt; sonst nichts. */
+function trimOf(it) {
+  const s = Number(it?.trimStartMs);
+  const e = Number(it?.trimEndMs);
+  return Number.isFinite(s) && Number.isFinite(e) && s >= 0 && e > s ? { trimStartMs: Math.round(s), trimEndMs: Math.round(e) } : {};
+}
+
 /** So lange heißt es nach dem Verlust „verbinde neu …“, danach wieder „Warte auf …“. */
 const RECONNECT_SHOWN_MS = 2 * 60 * 1000;
 /** So lange bleibt der Hinweis auf ein anderes Handy nach seinem letzten Versuch stehen. */
@@ -729,7 +736,8 @@ class WebClient {
           const base = done;
           const r = await files.upload(session, source(it), (sent) => c.emit('transfer', { chat, kind: 'upload', sent: base + sent, total }));
           done += r.size;
-          uploaded.push({ upload: r.upload, size: r.size, name: it.name, mime: it.mime, as: it.as, caption: it.caption || null });
+          // trimStartMs/trimEndMs (Stufe 19): Abschnitt eines Videos, ältere Handys überlesen sie.
+          uploaded.push({ upload: r.upload, size: r.size, name: it.name, mime: it.mime, as: it.as, caption: it.caption || null, ...trimOf(it) });
         }
         c.emit('transfer', { chat, kind: 'upload', done: true });
         return session.request('sendMedia', { chat, quality, replyTo: replyTo || null, items: uploaded });
@@ -739,12 +747,12 @@ class WebClient {
         const r = await files.upload(session, { bytes: data, name: 'voice.webm' });
         return session.request('sendVoice', { chat, upload: r.upload, size: r.size, durationMs, waveform, replyTo: replyTo || null }, 60000);
       }),
-      postStoryImage: call(async ({ token, bytes: data, name, mime, caption, alsoNet }) => {
+      postStoryImage: call(async ({ token, bytes: data, name, mime, caption, alsoNet, trimStartMs, trimEndMs }) => {
         const session = c.phone();
         const r = await files.upload(session, source({ token, bytes: data, name: name || 'status.png' }));
         // alsoNet (Stufe 12): auch als Status im Netz einer Bridge; mime (Stufe 18): Videos als Video-Status – das Handy
         // rechnet sie erst um (bis zu 5 Minuten warten). Ältere Handys überlesen beides.
-        return session.request('storyPost', { upload: r.upload, size: r.size, caption: caption || null, ...(mime ? { mime } : {}), ...(alsoNet ? { alsoNet: true } : {}) }, 300000);
+        return session.request('storyPost', { upload: r.upload, size: r.size, caption: caption || null, ...(mime ? { mime } : {}), ...trimOf({ trimStartMs, trimEndMs }), ...(alsoNet ? { alsoNet: true } : {}) }, 300000);
       }),
       // Eigenes Profilbild (Stufe 16): hochladen, das Handy schneidet zu und verteilt es wie in der App.
       setProfilePhoto: call(async ({ token, bytes: data, name }) => {

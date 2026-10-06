@@ -477,6 +477,13 @@ async function openPath(file) {
  * Dateien, Zwischenablage und Medien. Pfade bleiben im Hauptprozess; die Oberfläche bekommt
  * Kennungen und meshup-media:-Adressen (siehe files.js).
  */
+/** Abschnitt eines Videos (Stufe 19: trimStartMs, trimEndMs) – nur, wenn gültig gesetzt; sonst nichts. */
+function trimOf(it) {
+  const s = Number(it?.trimStartMs);
+  const e = Number(it?.trimEndMs);
+  return Number.isFinite(s) && Number.isFinite(e) && s >= 0 && e > s ? { trimStartMs: Math.round(s), trimEndMs: Math.round(e) } : {};
+}
+
 function wireWindow() {
   // Eigene Titelleiste (renderer/titlebar.js): Fensterknöpfe; Schließen geht denselben Weg wie das Kreuz des Systems
   // (mit Symbol im Infobereich nur ausblenden).
@@ -525,7 +532,8 @@ function wireFiles() {
       const source = file ? { path: file, name: it.name } : { bytes: it.bytes, name: it.name };
       const r = await files.upload(session, source, (sent) => transferEvent({ chat, kind: 'upload', sent: base + sent, total }));
       done += r.size;
-      uploaded.push({ upload: r.upload, size: r.size, name: it.name, mime: it.mime, as: it.as, caption: it.caption || null });
+      // trimStartMs/trimEndMs (Stufe 19): Abschnitt eines Videos, ältere Handys überlesen sie.
+      uploaded.push({ upload: r.upload, size: r.size, name: it.name, mime: it.mime, as: it.as, caption: it.caption || null, ...trimOf(it) });
     }
     transferEvent({ chat, kind: 'upload', done: true });
     return session.request('sendMedia', { chat, quality, replyTo: replyTo || null, items: uploaded });
@@ -535,14 +543,14 @@ function wireFiles() {
     const r = await files.upload(session, { bytes, name: 'voice.webm' });
     return session.request('sendVoice', { chat, upload: r.upload, size: r.size, durationMs, waveform, replyTo: replyTo || null }, 60000);
   });
-  handle('post-story-image', async (_e, { token, bytes, name, mime, caption, alsoNet }) => {
+  handle('post-story-image', async (_e, { token, bytes, name, mime, caption, alsoNet, trimStartMs, trimEndMs }) => {
     const session = phone();
     const file = token ? local.path(token) : null;
     const r = await files.upload(session, file ? { path: file, name } : { bytes, name: name || 'status.png' });
     // alsoNet (Stufe 12): auch als Status im Netz einer Bridge; mime (Stufe 18): Videos als Video-Status (das Handy
     // rechnet sie um und verteilt sie erst – bis zu 5 Minuten warten; bricht es vorher ab, kommt der Status trotzdem
     // mit dem Ereignis „stories“). Ältere Handys überlesen beides.
-    return session.request('storyPost', { upload: r.upload, size: r.size, caption: caption || null, ...(mime ? { mime } : {}), ...(alsoNet ? { alsoNet: true } : {}) }, 300000);
+    return session.request('storyPost', { upload: r.upload, size: r.size, caption: caption || null, ...(mime ? { mime } : {}), ...trimOf({ trimStartMs, trimEndMs }), ...(alsoNet ? { alsoNet: true } : {}) }, 300000);
   });
   // Bytes einer ausgewählten Datei zum Bearbeiten (Zuschneiden vor dem Senden): Bilder aus meshup-media: darf die
   // Oberfläche nicht ins Canvas lesen (fremder Ursprung) – so kommen sie als Bytes. Höchstens 64 MB.

@@ -45,6 +45,11 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
   let quality = MeshImageFile.defaultQuality(S.profile);
   let net = alsoNet ?? !!S.storiesNet?.default;
   let crop = null; // Zuschneiden läuft: Zustand des Editors
+  let trim = null; // Video zuschneiden läuft (videotrim.js)
+  let trimInfo = null; // Auswahl und Länge für den Kopf des Video-Editors
+  let player = null; // eigener Player der Vorschau (videotrim.js)
+  // Längste Status-Videos: aus dem Profil (Stufe 18: 30 s, ab Stufe 19 90 s wie in der App).
+  const storyMax = () => S.profile?.storyVideoMaxMs || 30000;
   const replyTo = status ? null : S.replyTo?.id || null;
 
   const stage = h('div', { class: 'sd-stage' });
@@ -105,6 +110,8 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
   }
 
   function close() {
+    player?.destroy();
+    trim?.destroy();
     resizer.disconnect();
     window.removeEventListener('resize', place);
     document.removeEventListener('keydown', onKey, true);
@@ -116,6 +123,7 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
     if (e.key !== 'Escape' || document.querySelector('.emoji-panel:not(.leaving), .menu:not(.leaving), .overlay:not(.leaving)')) return;
     e.stopPropagation();
     if (crop) endCrop(false);
+    else if (trim) endTrim(false);
     else close();
   }
 
@@ -138,10 +146,19 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
   const resizer = new ResizeObserver(() => place());
 
   const isImage = (it) => it.as === 'image' && !!it.url;
+  const isVideo = (it) => it.as === 'video' && !!it.url;
 
   /** Werkzeugleiste oben – beim Zuschneiden die des Editors. */
   function renderHead() {
     const item = items[index];
+    if (trim) {
+      head.replaceChildren(
+        h('button', { class: 'icon-btn', title: t('cancel'), 'aria-label': t('cancel'), onclick: () => endTrim(false) }, icon('close')),
+        h('div', { class: 'sd-tools' }, h('span', { class: 'sd-trim-title' }, icon('trim'), t('video_trim'))),
+        h('button', { class: 'sd-done', onclick: () => endTrim(true) }, icon('check'), h('span', {}, t('crop_apply'))),
+      );
+      return;
+    }
     if (crop) {
       head.replaceChildren(
         h('button', { class: 'icon-btn', title: t('cancel'), 'aria-label': t('cancel'), onclick: () => endCrop(false) }, icon('close')),
@@ -169,6 +186,10 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
         'div',
         { class: 'sd-tools' },
         isImage(item) ? h('button', { class: 'icon-btn', title: t('crop_rotate'), 'aria-label': t('crop_rotate'), onclick: () => startCrop() }, icon('crop')) : null,
+        // Video zuschneiden: geschnitten wird auf dem Handy beim Umrechnen (Stufe 19).
+        isVideo(item)
+          ? h('button', { class: 'icon-btn', title: lockTitle('videoTrim', t('video_trim')), 'aria-label': t('video_trim'), disabled: !canUse('videoTrim'), onclick: () => startTrim() }, icon('trim'))
+          : null,
       ),
       h(
         'div',
@@ -199,14 +220,23 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
     if (!items.length) return close();
     index = Math.min(index, items.length - 1);
     const item = items[index];
-    overlay.classList.toggle('cropping', !!crop);
+    overlay.classList.toggle('cropping', !!crop || !!trim);
     renderHead();
-    if (!crop) stage.replaceChildren(previewEl(item, true));
+    if (!crop && !trim) {
+      player?.destroy();
+      player = null;
+      if (isVideo(item)) {
+        // Eigener Player (videotrim.js); zugeschnitten nur der gewählte Abschnitt.
+        player = localPlayer(item.url, { range: item.trim || null });
+        stage.replaceChildren(player.el);
+        player.video.addEventListener('loadedmetadata', () => paintNote(item, player.video.duration * 1000), { once: true });
+      } else {
+        stage.replaceChildren(previewEl(item, true));
+      }
+    }
     caption.value = item.caption || '';
     counter.textContent = items.length > 1 ? String(items.length) : '';
-    const maxMs = S.profile?.storyVideoMaxMs;
-    note.hidden = !(status && maxMs && /^video\//.test(item.mime || ''));
-    note.textContent = note.hidden ? '' : t('status_video_trim', { count: Math.round(maxMs / 1000) });
+    paintNote(item, null);
     renderAudience();
     // Bei voller Auswahl ohne „+“ – setChildren lässt den leeren Platz weg.
     setChildren(
@@ -215,7 +245,7 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
         h(
           'div',
           {
-            class: `sd-thumb${i === index ? ' on' : ''}${it.edit ? ' edited' : ''}`,
+            class: `sd-thumb${i === index ? ' on' : ''}${it.edit || it.trim ? ' edited' : ''}`,
             role: 'button',
             tabindex: '0',
             onclick: () => {
@@ -232,6 +262,14 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
       items.length < MAX_ATTACH ? h('button', { class: 'sd-add', title: t('add_more'), 'aria-label': t('add_more'), onclick: () => addMore() }, icon('add')) : null,
     );
     if (!crop) caption.focus({ preventScroll: true });
+  }
+
+  /** Hinweis über der Bildunterschrift: Status-Video länger als erlaubt und nicht zugeschnitten – das Handy kürzt. */
+  function paintNote(item, lengthMs) {
+    const long = status && isVideo(item) && !item.trim && (lengthMs == null ? item.durationMs : lengthMs) > storyMax();
+    if (lengthMs != null) item.durationMs = lengthMs;
+    note.hidden = !long;
+    note.textContent = long ? t(canUse('videoTrim') ? 'status_video_trim_pick' : 'status_video_trim', { count: Math.round(storyMax() / 1000) }) : '';
   }
 
   function removeItem(i) {
@@ -288,12 +326,33 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
     render();
   }
 
+  // ---------------------------------------------------------------- Video zuschneiden
+
+  function startTrim() {
+    const item = items[index];
+    if (!isVideo(item)) return;
+    leave();
+    player?.destroy();
+    player = null;
+    trim = trimEditor(stage, item.url, { start: item.trim || null, maxMs: status ? storyMax() : null, onChange: (info) => (trimInfo = info) });
+    render();
+  }
+
+  function endTrim(apply) {
+    const tr = trim;
+    trim = null;
+    if (apply && tr) items[index].trim = tr.range;
+    tr?.destroy();
+    render();
+  }
+
   // ---------------------------------------------------------------- Senden
 
   async function submit() {
-    if (!items.length || crop) return;
+    if (!items.length || crop || trim) return;
     leave();
-    const list = items.map((it) => ({ token: it.token, bytes: it.bytes, name: it.name, size: it.size, mime: it.mime, as: it.as, caption: (it.caption || '').trim() }));
+    // trimStartMs/trimEndMs (Stufe 19): den Abschnitt schneidet das Handy beim Umrechnen heraus.
+    const list = items.map((it) => ({ token: it.token, bytes: it.bytes, name: it.name, size: it.size, mime: it.mime, as: it.as, caption: (it.caption || '').trim(), ...(it.trim ? { trimStartMs: it.trim.startMs, trimEndMs: it.trim.endMs } : {}) }));
     close();
     if (status) return postStatuses(list, net);
     if (S.replyTo?.id === replyTo) S.replyTo = null;
@@ -327,7 +386,7 @@ async function postStatuses(list, alsoNet) {
   for (const it of media) {
     toast(media.length > 1 ? t('status_posting_n', { n: posted + 1, count: media.length }) : t('status_posting'));
     try {
-      await api.postStoryImage({ token: it.token, bytes: it.bytes, name: it.name, mime: it.mime, size: it.size, caption: it.caption, alsoNet });
+      await api.postStoryImage({ token: it.token, bytes: it.bytes, name: it.name, mime: it.mime, size: it.size, caption: it.caption, alsoNet, trimStartMs: it.trimStartMs, trimEndMs: it.trimEndMs });
       posted++;
     } catch (e) {
       toast(errorText(e));

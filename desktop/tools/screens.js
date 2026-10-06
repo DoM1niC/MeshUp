@@ -606,14 +606,20 @@ async function shoot(lang, { out, dir, themes, scenes, width, height, scale, por
       }
       if (scenes.includes('statusvideo')) {
         // Status posten mit einem Video in Full HD (ffmpeg-Testbild): passt samt Steuerleiste in die Fläche.
-        const clip = path.join(require('node:os').tmpdir(), 'meshup-screens-status.mp4');
+        // 100 s – länger als ein Status darf (90 s), so zeigt der Editor die Grenze.
+        const clip = path.join(require('node:os').tmpdir(), 'meshup-screens-status-100s.mp4');
         if (!fs.existsSync(clip)) {
-          require('node:child_process').execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=1920x1080:rate=25:duration=3', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', clip]);
+          require('node:child_process').execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=1920x1080:rate=10:duration=100', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-preset', 'ultrafast', clip]);
         }
         await page.eval(`(async () => { const [f] = await api.registerPaths(${JSON.stringify([clip])}); openSendView({ items: [attachment(f)], status: true }); })()`);
         await waitFor('Video', () => page.eval("(() => { const v = document.querySelector('.send-dialog .sd-stage video'); return !!v && v.readyState >= 1; })()"), 8000);
         await sleep(500);
         await capture(`desktop-statusvideo-${theme}-${lang}`);
+        // Video zuschneiden (videotrim.js): Filmstreifen mit Griffen, höchstens 90 s.
+        await page.eval("[...document.querySelectorAll('.send-dialog .sd-tools .icon-btn')].find((b) => b.getAttribute('aria-label') === t('video_trim'))?.click()");
+        await waitFor('Filmstreifen', () => page.eval("!!document.querySelector('.send-dialog .trim-strip') && document.querySelector('.trim-info')?.textContent.length > 0"), 8000);
+        await sleep(2500);
+        await capture(`desktop-trim-${theme}-${lang}`);
         await page.eval("document.querySelector('.send-dialog')?.closeView?.()");
       }
       if (scenes.includes('menu')) {

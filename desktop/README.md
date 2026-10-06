@@ -33,7 +33,10 @@ Was geht:
   drehen, frei, 1:1, 4:3, 3:4 oder 16:9; Qualität; Teil entfernen), in der Mitte groß das Teil, darunter die
   Bildunterschrift als Pille mit Emoji-Auswahl, unten alle Teile mit „+“ und der runde Senden-Knopf; mehrere werden ein
   Album. Zugeschnitten geht eine neue Bilddatei hinaus (PNG bleibt PNG, sonst JPEG), das Original bleibt zum erneuten
-  Bearbeiten
+  Bearbeiten. Videos mit eigenem Player (`renderer/videotrim.js`, im Stil der Videos im Chat) und **Video zuschneiden**
+  (Stufe 19): Filmstreifen mit Griffen für Anfang und Ende, die Auswahl läuft in Schleife, Zeit auf Zehntel; für einen
+  Status höchstens so lang, wie das Handy erlaubt (`storyVideoMaxMs`). Geschnitten wird auf dem Handy beim Umrechnen
+  (`trimStartMs`, `trimEndMs` an `sendMedia` bzw. `storyPost`)
 - **Bild kopieren** und **Speichern unter …**; Dateien öffnen und speichern, Vollbild zum Durchblättern
 - **Videos direkt im Chat** wie bei Telegram am Computer: Vorschaubild mit Dauer und Größe, ein Klick
   spielt in der Blase ab (das Seitenverhältnis bleibt) mit eigener schlanker Leiste – Play/Pause,

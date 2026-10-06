@@ -467,6 +467,25 @@ async function main() {
     const pill = await waitFor('Pille', () => page.eval("document.querySelector('.send-dialog .sd-audience .sd-pill')?.textContent"), 5000).catch(() => null);
     check('… die Sendeansicht sagt „Status (nur 1)“', pill === 'Status (nur 1)', String(pill));
     await page.eval("document.querySelector('.send-dialog .sd-head .icon-btn').click()");
+
+    // ------------------------------------------------------------ Video-Status zuschneiden (Stufe 19)
+    const clip = path.join(dir, 'status-12s.mp4');
+    require('node:child_process').execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=10:duration=12', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-preset', 'ultrafast', clip]);
+    await page.eval(`(async () => { const [f] = await api.registerPaths(${JSON.stringify([clip])}); openSendView({ items: [attachment(f)], status: true }); })()`);
+    await waitFor('Video in der Vorschau', () => page.eval("(() => { const v = document.querySelector('.send-dialog .lp video'); return !!v && v.readyState >= 1; })()"), 8000);
+    check('Video-Status: eigener Player (ohne Steuerleiste des Browsers)', await page.eval("(() => { const v = document.querySelector('.send-dialog .lp video'); return !v.controls && !!document.querySelector('.send-dialog .lp-bar .lp-seek'); })()"));
+    await page.eval("[...document.querySelectorAll('.send-dialog .sd-tools .icon-btn')].find((b) => b.getAttribute('aria-label') === t('video_trim')).click()");
+    await waitFor('Editor', () => page.eval("/^0:00 – 0:12/.test(document.querySelector('.trim-info')?.textContent || '')"), 8000);
+    // Anfang mit Umschalt+→ um 5 s nach hinten, Ende mit ← um 0,5 s nach vorn.
+    await page.eval("(() => { const s = document.querySelector('.trim-handle.start'); s.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', shiftKey: true, bubbles: true })); const e = document.querySelector('.trim-handle.end'); e.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })); })()");
+    const trimText = await page.eval("document.querySelector('.trim-info').textContent");
+    check('Editor: Anfang 0:05, Ende 0:11,5, Länge 0:06,5 (auf Zehntel)', /^0:05 – 0:11,5 · 0:06,5/.test(trimText), trimText);
+    await page.shot(shots, 'video-zuschneiden');
+    await page.eval("document.querySelector('.send-dialog .sd-done').click()");
+    check('… übernommen: Vorschaubild als bearbeitet markiert', await page.eval("!!document.querySelector('.send-dialog .sd-thumb.edited')"));
+    await page.eval("document.querySelector('.send-dialog .send').click()");
+    const videoPost = await waitFor('Video-Status gepostet', () => sim.rpcs.find((r) => r.t === 'storyPost' && /^video\//.test(r.mime || '')), 15000).catch(() => null);
+    check('… ans Handy mit mime video/mp4 und trimStartMs 5000, trimEndMs 11500', videoPost?.mime === 'video/mp4' && videoPost.trimStartMs === 5000 && videoPost.trimEndMs === 11500, JSON.stringify(videoPost && { mime: videoPost.mime, trimStartMs: videoPost.trimStartMs, trimEndMs: videoPost.trimEndMs }));
     const problems = page.problems.filter((p) => !/Electron Security Warning/.test(p));
     check('Keine Fehler oder Warnungen in der Oberfläche', problems.length === 0, problems.slice(0, 5).join(' | '));
   } finally {
