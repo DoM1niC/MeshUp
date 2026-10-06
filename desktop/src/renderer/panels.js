@@ -988,7 +988,15 @@ function statusSidebar() {
             // öffnet immer das Menü.
             h(
               'div',
-              { class: 'chat-row my-status', onclick: (e) => (mine ? openStoryViewer(mine.key) : statusAddMenu(e.currentTarget)) },
+              {
+                class: 'chat-row my-status',
+                onclick: (e) => {
+                  if (mine) return openStoryViewer(mine.key);
+                  // Sonst schlösse derselbe Klick (app.js, Klick aufs Dokument) das eben geöffnete Menü gleich wieder.
+                  e.stopPropagation();
+                  statusAddMenu(e.currentTarget);
+                },
+              },
               h(
                 'div',
                 { class: 'my-status-face' },

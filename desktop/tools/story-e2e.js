@@ -501,6 +501,22 @@ async function main() {
     check('… ebenso das „+“ am Bild von „Mein Status“', ownMenu.open, JSON.stringify(ownMenu));
     await page.eval('closeFloating()');
     await sleep(200);
+    // Ohne eigenen Status öffnet ein Klick auf die Zeile „Mein Status“ dasselbe Menü – und es bleibt offen (der Klick lief
+    // früher bis zum Dokument weiter und schloss es sofort wieder).
+    const rowMenu = await page.eval(`(async () => {
+      const saved = S.stories;
+      S.stories = (S.stories || []).filter((a) => !a.mine);
+      renderSidebar();
+      document.querySelector('#sidebar .my-status').click();
+      await new Promise((r) => setTimeout(r, 300));
+      const items = [...document.querySelectorAll('.menu.status-add-menu:not(.leaving) button')].map((b) => b.textContent);
+      closeFloating();
+      S.stories = saved;
+      renderSidebar();
+      return items;
+    })()`);
+    check('… und ein Klick auf „Mein Status“ ohne eigenen Status: Menü bleibt offen', rowMenu.length === 3, JSON.stringify(rowMenu));
+    await sleep(200);
     await page.shot(shots, 'status-einfuegen');
     await page.shot(shots, 'status-einfuegen', true);
     await page.eval(`(() => { const dt = new DataTransfer(); dt.setData('text/plain', 'nur Text'); document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); })()`);
