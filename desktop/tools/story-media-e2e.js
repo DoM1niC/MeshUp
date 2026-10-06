@@ -447,8 +447,8 @@ async function main() {
         const fr = f.getBoundingClientRect();
         const mr = media ? media.getBoundingClientRect() : null;
         const head = f.querySelector('.sv-head').getBoundingClientRect();
-        const fill = f.querySelector('.sv-bars span.on i');
-        const track = f.querySelector('.sv-bars span');
+        const fill = f.querySelector('.sv-bars .sv-seg.on i');
+        const track = f.querySelector('.sv-bars .sv-seg > span');
         const input = f.querySelector('.sv-reply input');
         const views = f.querySelector('.sv-views');
         const text = f.querySelector('.sv-text');

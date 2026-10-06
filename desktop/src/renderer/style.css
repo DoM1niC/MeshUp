@@ -6438,12 +6438,54 @@ button.member-row:hover {
 
 /* Status ansehen */
 .story-viewer {
+  /* Breite des Rahmens (.sv-frame: Höhe min(92vh, 900px) im Format 9:16, höchstens 96vw) – für die Pfeile daneben. */
+  --sv-w: min(calc(min(92vh, 900px) * 9 / 16), 96vw);
   position: fixed;
   inset: 0;
   z-index: 90;
   background: #111;
   display: grid;
   place-items: center;
+}
+
+/*
+ * Pfeile zum vorigen bzw. nächsten Status wie bei WhatsApp Web: mittig neben dem Rahmen. Ist daneben kein Platz (schmales
+ * Fenster, Browser am Handy), rücken sie bis 8 px an den Rand und liegen dann über dem Rahmen.
+ */
+.sv-nav {
+  position: absolute;
+  top: 50%;
+  z-index: 3;
+  transform: translateY(-50%);
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: rgba(58, 58, 58, 0.88);
+  color: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  display: grid;
+  place-items: center;
+}
+
+.sv-nav:hover {
+  background: rgba(84, 84, 84, 0.92);
+}
+
+.sv-nav:active {
+  background: rgba(104, 104, 104, 0.95);
+}
+
+.sv-nav:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+.sv-nav.prev {
+  left: max(8px, calc(50% - var(--sv-w) / 2 - 64px));
+}
+
+.sv-nav.next {
+  right: max(8px, calc(50% - var(--sv-w) / 2 - 64px));
 }
 
 /*
@@ -6502,18 +6544,36 @@ button.member-row:hover {
   --sv-scrim: 0.3;
 }
 
+/*
+ * Zeitleiste: je Status ein Abschnitt. Jeder ist ein Knopf (Klick springt zu diesem Status), mit einer Trefferfläche über
+ * und unter dem 3-px-Balken. Der Balken steht wie vorher 10 px unter dem Rand; die untere Trefferfläche ragt in den
+ * leeren oberen Rand des Kopfs (negativer Abstand), damit der Kopf nicht wandert.
+ */
 .sv-bars {
   grid-row: 1;
   grid-column: 1;
   display: flex;
   gap: 4px;
-  padding: 10px 10px 0;
-  z-index: 2;
+  padding: 4px 10px 0;
+  margin-bottom: -6px;
+  z-index: 3;
+}
+
+.sv-seg {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 0;
+  border-radius: 4px;
+}
+
+.sv-seg:focus-visible {
+  outline: 2px solid var(--sv-ink);
+  outline-offset: 0;
 }
 
 /* Leerer Teil halbdurchsichtig mit dunklem Rand – auf Weiß bleibt er zu sehen. */
-.sv-bars span {
-  flex: 1;
+.sv-seg > span {
+  display: block;
   height: 3px;
   border-radius: 2px;
   background: rgba(255, 255, 255, 0.4);
@@ -6521,16 +6581,21 @@ button.member-row:hover {
     0 0 0 0.5px rgba(0, 0, 0, 0.28),
     0 1px 2px rgba(0, 0, 0, 0.25);
   overflow: hidden;
+  transition: background var(--motion-fast, 120ms) ease;
 }
 
-.sv-bars span i {
+.sv-seg:hover > span {
+  background: rgba(255, 255, 255, 0.62);
+}
+
+.sv-seg i {
   display: block;
   height: 100%;
   width: 0;
   background: var(--sv-ink);
 }
 
-.sv-bars span.done i {
+.sv-seg.done i {
   width: 100%;
 }
 
@@ -6893,9 +6958,13 @@ button.sv-author[aria-busy='true'] {
   background: none;
 }
 
-.sv-frame.sv-on-light .sv-bars span {
+.sv-frame.sv-on-light .sv-seg > span {
   background: rgba(0, 0, 0, 0.2);
   box-shadow: none;
+}
+
+.sv-frame.sv-on-light .sv-seg:hover > span {
+  background: rgba(0, 0, 0, 0.34);
 }
 
 /* Likes: Herz-Knopf neben dem Antwortfeld, rote Herzen bei den Aufrufen */

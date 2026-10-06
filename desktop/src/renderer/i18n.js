@@ -434,6 +434,8 @@
     // Lautsprecher-Symbol bei Video-Status (Beschreibung der Handlung)
     status_sound_on: 'Turn sound on',
     status_sound_off: 'Turn sound off',
+    // Abschnitt der Zeitleiste oben im Status (anklickbar)
+    status_n_of: 'Status {n} of {count}',
     retry: 'Send again',
     voice_loading_phone: 'loading on the phone',
     save: 'Save',
@@ -1274,6 +1276,7 @@
     reply_to_status: 'Antworten …',
     status_sound_on: 'Ton einschalten',
     status_sound_off: 'Ton ausschalten',
+    status_n_of: 'Status {n} von {count}',
     retry: 'Erneut senden',
     voice_loading_phone: 'wird auf dem Handy geladen',
     save: 'Speichern',

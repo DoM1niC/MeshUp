@@ -293,7 +293,7 @@ async function main() {
     await waitFor('Antworten im Chat', () => page.eval("document.querySelectorAll('.msg .quote').length === 5"));
 
     const quote = (id) => `document.querySelector('.msg[data-id="${id}"] .quote')`;
-    const viewer = () => page.eval("(() => { const v = document.querySelector('.story-viewer'); if (!v) return null; const bars = [...v.querySelectorAll('.sv-bars span')]; return { who: v.querySelector('.sv-who b')?.textContent, text: v.querySelector('.sv-text')?.textContent, bars: bars.length, on: bars.findIndex((b) => b.classList.contains('on')), views: v.querySelector('.sv-views')?.textContent || null, like: !!v.querySelector('.sv-like') }; })()");
+    const viewer = () => page.eval("(() => { const v = document.querySelector('.story-viewer'); if (!v) return null; const bars = [...v.querySelectorAll('.sv-bars .sv-seg')]; return { who: v.querySelector('.sv-who b')?.textContent, text: v.querySelector('.sv-text')?.textContent, bars: bars.length, on: bars.findIndex((b) => b.classList.contains('on')), views: v.querySelector('.sv-views')?.textContent || null, like: !!v.querySelector('.sv-like') }; })()");
     // Hinweise erscheinen im einen Element #toast (app.js toast()).
     const toasts = () => page.eval("(() => { const t = document.getElementById('toast'); return t && !t.hidden ? [t.textContent] : []; })()");
     const clearToasts = () => page.eval("(() => { const t = document.getElementById('toast'); if (t) { t.hidden = true; t.textContent = ''; } })()");
@@ -315,6 +315,38 @@ async function main() {
     check('Eigene Antwort: öffnet den Status von Lucas', v.who === 'Lucas Brandt', JSON.stringify(v));
     check('… genau beim beantworteten (2. von 2), nicht beim ersten', v.bars === 2 && v.on === 1 && v.text === 'Neues Fahrrad! 🚲', JSON.stringify(v));
     check('… mit Herz zum Liken', v.like);
+    // Zeitleiste und Pfeile wie bei WhatsApp Web: Abschnitt anklicken springt, Pfeile blättern, neben dem Rahmen.
+    const nav = () =>
+      page.eval(
+        "(() => { const v = document.querySelector('.story-viewer'); const f = v.querySelector('.sv-frame').getBoundingClientRect(); const p = v.querySelector('.sv-nav.prev'); const n = v.querySelector('.sv-nav.next').getBoundingClientRect(); const seg = v.querySelector('.sv-seg').getBoundingClientRect(); return { prevHidden: p.hidden, prevOutside: p.hidden || p.getBoundingClientRect().right <= f.left, nextOutside: n.left >= f.right, nextMiddle: Math.abs((n.top + n.bottom) / 2 - (f.top + f.bottom) / 2) < 2, segHeight: seg.height }; })()",
+      );
+    await page.eval("document.querySelectorAll('.sv-seg')[0].click()");
+    v = await waitFor('erster Status nach Klick auf den Abschnitt', async () => {
+      const x = await viewer();
+      return x && x.on === 0 ? x : null;
+    });
+    let n = await nav();
+    check('Klick auf den 1. Abschnitt der Zeitleiste: zeigt den 1. Status', v.on === 0 && v.text !== 'Neues Fahrrad! 🚲', JSON.stringify(v));
+    check('… Abschnitt mit Trefferfläche über dem 3-px-Balken, Pfeil zurück am Anfang ausgeblendet', n.segHeight >= 14 && n.prevHidden, JSON.stringify(n));
+    check('… Pfeil weiter mittig rechts neben dem Rahmen', n.nextOutside && n.nextMiddle, JSON.stringify(n));
+    await page.eval("document.querySelector('.sv-nav.next').click()");
+    v = await waitFor('zweiter Status nach dem Pfeil', async () => {
+      const x = await viewer();
+      return x && x.on === 1 ? x : null;
+    });
+    n = await nav();
+    check('Pfeil weiter: 2. Status, jetzt auch mit Pfeil zurück links neben dem Rahmen', v.text === 'Neues Fahrrad! 🚲' && !n.prevHidden && n.prevOutside, JSON.stringify({ v, n }));
+    await page.eval("document.querySelector('.sv-nav.prev').click()");
+    v = await waitFor('wieder erster Status nach dem Pfeil zurück', async () => {
+      const x = await viewer();
+      return x && x.on === 0 ? x : null;
+    });
+    check('Pfeil zurück: wieder der 1. Status', v.on === 0, JSON.stringify(v));
+    await page.eval("document.querySelectorAll('.sv-seg')[1].click()");
+    v = await waitFor('zweiter Status nach Klick auf den Abschnitt', async () => {
+      const x = await viewer();
+      return x && x.on === 1 ? x : null;
+    });
     // Anhalten, damit das Bildschirmfoto den Status zeigt (Druck auf die Bühne).
     await page.eval("document.querySelector('.sv-stage').dispatchEvent(new PointerEvent('pointerdown'))");
     await page.shot(shots, 'status-von-lucas');
