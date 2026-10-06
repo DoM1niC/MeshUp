@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+de9f8f46 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+b1f54a7d – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -10449,7 +10449,7 @@
   var { TabLock } = require_tabs();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+de9f8f46" : "dev";
+  var VERSION = true ? "0.1.0+b1f54a7d" : "dev";
   function storage(fn, fallback = null) {
     try {
       return fn();
@@ -11303,6 +11303,8 @@
     calls: 'Calls',
     settings: 'Settings',
     profile: 'Profile',
+    settings_general: 'General',
+    settings_general_sub: 'Start at login',
     settings_chats_sub: 'Theme, emoticons, animations',
     settings_notifications: 'Notifications',
     settings_notifications_sub: 'Messages, preview',
@@ -12138,6 +12140,8 @@
     calls: 'Anrufe',
     settings: 'Einstellungen',
     profile: 'Profil',
+    settings_general: 'Allgemein',
+    settings_general_sub: 'Beim Anmelden starten',
     settings_chats_sub: 'Design, Emoticons, Animationen',
     settings_notifications: 'Benachrichtigungen',
     settings_notifications_sub: 'Nachrichten, Vorschau',
@@ -22682,11 +22686,12 @@ function setChoice(name, value, options, onChange) {
 /**
  * Zeilen anderer Teile für eine Seite der Einstellungen. Wer etwas beitragen will, hört auf „meshup-settings“ und ruft
  * detail.add({ kind: 'toggle', title, sub, checked, disabled, hint, onChange } | { kind: 'button', title, sub, onClick }
- * | { kind: 'info', title, value }) – so kennt diese Datei motion.js, update.js & Co. nicht.
+ * | { kind: 'info', title, value }) – so kennt diese Datei motion.js, update.js & Co. nicht. detail.probe: Es wird nur
+ * nachgesehen, ob es für die Seite etwas gibt (Zeile „Allgemein“ in der Liste) – nichts nachladen.
  */
 function settingsExtras(page) {
   const rows = [];
-  document.dispatchEvent(new CustomEvent('meshup-settings', { detail: { page, add: (row) => rows.push(row) } }));
+  document.dispatchEvent(new CustomEvent('meshup-settings', { detail: { page, add: (row) => rows.push(row), probe: false } }));
   return rows.map((r) => {
     if (r.kind === 'toggle') {
       return setToggle({
@@ -22705,6 +22710,13 @@ function settingsExtras(page) {
   });
 }
 
+/** Trägt jemand etwas zu dieser Seite bei? (probe: nur zählen, nichts nachladen) */
+function hasSettingsExtras(page) {
+  let found = false;
+  document.dispatchEvent(new CustomEvent('meshup-settings', { detail: { page, add: () => (found = true), probe: true } }));
+  return found;
+}
+
 function settingsSidebar() {
   if (S.settingsPage) return settingsPageEls(S.settingsPage);
   const me = S.profile;
@@ -22721,6 +22733,8 @@ function settingsSidebar() {
         h('span', { class: 'set-text' }, h('span', { class: 'set-title' }, me?.name || t('profile')), h('span', { class: 'set-sub' }, me?.about || '')),
       ),
       h('div', { class: 'set-sep' }),
+      // Nur am Computer: Autostart, App-Menü (autostart.js, desktopentry.js).
+      hasSettingsExtras('general') ? setRow({ iconName: 'laptop', title: t('settings_general'), sub: t('settings_general_sub'), onClick: () => openSettingsPage('general') }) : null,
       setRow({ iconName: 'chat', title: t('chats'), sub: t('settings_chats_sub'), onClick: () => openSettingsPage('chats') }),
       setRow({ iconName: 'bell', title: t('settings_notifications'), sub: t('settings_notifications_sub'), onClick: () => openSettingsPage('notifications') }),
       setRow({ iconName: 'phone', title: t('settings_phone'), sub: `${st.phone?.name || t('phone')} · ${st.connected ? t('connected') : t('not_connected')}`, onClick: () => openSettingsPage('phone') }),
@@ -22732,11 +22746,11 @@ function settingsSidebar() {
   ];
 }
 
-const SETTINGS_TITLES = { chats: 'chats', notifications: 'settings_notifications', phone: 'settings_phone', shortcuts: 'settings_shortcuts', help: 'settings_help' };
+const SETTINGS_TITLES = { general: 'settings_general', chats: 'chats', notifications: 'settings_notifications', phone: 'settings_phone', shortcuts: 'settings_shortcuts', help: 'settings_help' };
 
 function settingsPageEls(page) {
   const back = () => openSettingsPage(null);
-  const body = page === 'chats' ? chatSettings() : page === 'notifications' ? notifySettings() : page === 'phone' ? phoneSettings() : page === 'shortcuts' ? shortcutList() : helpSettings();
+  const body = page === 'general' ? settingsExtras('general') : page === 'chats' ? chatSettings() : page === 'notifications' ? notifySettings() : page === 'phone' ? phoneSettings() : page === 'shortcuts' ? shortcutList() : helpSettings();
   return [subHead(t(SETTINGS_TITLES[page] || 'settings'), back), h('div', { class: 'chat-list settings-list', 'data-page': page }, body)];
 }
 
@@ -28885,6 +28899,7 @@ const ICONS = {
   bluetooth: 'M17.71 7.71 12 2h-1v7.59L6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 11 14.41V22h1l5.71-5.71-4.3-4.29 4.3-4.29zM13 5.83l1.88 1.88L13 9.59V5.83zm1.88 10.46L13 18.17v-3.76l1.88 1.88z',
   cloud: 'M19.35 10.04A7.49 7.49 0 0 0 12 4C9.11 4 6.6 5.64 5.35 8.04A5.994 5.994 0 0 0 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96z',
   lan: 'M13 22h8v-7h-3v-4h-5V9h3V2H8v7h3v2H6v4H3v7h8v-7H8v-2h8v2h-3z',
+  laptop: 'M20 18c1.1 0 1.99-.9 1.99-2L22 6c0-1.1-.9-2-2-2H4c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2H0v2h24v-2h-4zM4 6h16v10H4V6z',
   devices: 'M4 6h18V4H4c-1.1 0-2 .9-2 2v11H0v3h14v-3H4V6zm19 2h-6c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h6c.55 0 1-.45 1-1V9c0-.55-.45-1-1-1zm-1 9h-4v-7h4v7z',
 };
 
@@ -32236,12 +32251,123 @@ setInterval(() => {
 })();
 
 
+// ---- src/renderer/autostart.js ----
+'use strict';
+/* global renderSidebar, toast */
+
+/*
+ * „Beim Anmelden starten“ und „Im Hintergrund starten“ in Einstellungen → Allgemein (Hauptprozess:
+ * main/autostart.js – unter Linux die Datei in ~/.config/autostart, unter Windows und macOS das Anmeldeobjekt).
+ * Wie desktopentry.js hängt sich der Schalter über das Ereignis „meshup-settings“ ein (nav.js); im Browser gibt
+ * es window.meshupAutostart nicht, dann bleibt alles weg. Texte en/de, Sprache wie in i18n.js.
+ */
+(() => {
+  const api = window.meshupAutostart;
+  if (!api) return;
+
+  const TEXTS = {
+    en: {
+      label: 'Start at login',
+      hint: 'MeshUp starts by itself when you sign in to this computer',
+      background: 'Start in the background',
+      backgroundHint: 'At login only the icon in the notification area appears, the window stays closed',
+      backgroundHintMac: 'At login the window stays closed – open MeshUp from the Dock',
+      backgroundNoTray: 'Only possible with an icon in the notification area',
+      on: 'MeshUp now starts when you sign in',
+      off: 'MeshUp no longer starts when you sign in',
+      foreign: 'There is already an autostart entry for MeshUp that wasn’t made here – change it in your system settings',
+      approval: 'Allow MeshUp in System Settings → General → Login Items',
+      failed: 'Couldn’t change autostart',
+    },
+    de: {
+      label: 'Beim Anmelden starten',
+      hint: 'MeshUp startet von selbst, wenn du dich an diesem Computer anmeldest',
+      background: 'Im Hintergrund starten',
+      backgroundHint: 'Beim Anmelden erscheint nur das Symbol im Infobereich, das Fenster bleibt zu',
+      backgroundHintMac: 'Beim Anmelden bleibt das Fenster zu – MeshUp öffnest du über das Dock',
+      backgroundNoTray: 'Geht nur mit Symbol im Infobereich',
+      on: 'MeshUp startet jetzt beim Anmelden',
+      off: 'MeshUp startet nicht mehr beim Anmelden',
+      foreign: 'Es gibt schon einen Autostart-Eintrag für MeshUp, der nicht von hier stammt – ändere ihn in den Systemeinstellungen',
+      approval: 'Erlaube MeshUp in den Systemeinstellungen unter Allgemein → Anmeldeobjekte',
+      failed: 'Autostart ließ sich nicht ändern',
+    },
+  };
+  const { lang = 'en' } = window.MeshI18n || {};
+  const texts = Object.hasOwn(TEXTS, lang) ? TEXTS[lang] : TEXTS.en;
+  const mac = /Mac/.test(navigator.platform);
+
+  let st = null;
+
+  async function toggle(enabled) {
+    try {
+      st = await api.set(enabled);
+      if (st.foreign) toast(texts.foreign);
+      else if (st.enabled !== enabled) toast(texts.failed);
+      else if (enabled && st.approval) toast(texts.approval);
+      else toast(st.enabled ? texts.on : texts.off);
+    } catch {
+      toast(texts.failed);
+    }
+  }
+
+  async function setBackground(on) {
+    try {
+      st = await api.setBackground(on);
+    } catch {
+      toast(texts.failed);
+    }
+  }
+
+  // Beim Öffnen der Seite frisch beim System nachfragen – der Eintrag lässt sich auch dort entfernen.
+  // Höchstens alle paar Sekunden: Die Seite wird bei jeder Änderung der Seitenleiste neu gezeichnet.
+  let refreshed = 0;
+  function refresh() {
+    if (Date.now() - refreshed < 3000) return;
+    refreshed = Date.now();
+    api
+      .state()
+      .then((fresh) => {
+        const changed = JSON.stringify(fresh) !== JSON.stringify(st);
+        st = fresh;
+        if (changed && typeof renderSidebar === 'function') renderSidebar();
+      })
+      .catch(() => {});
+  }
+
+  // Schalter in Einstellungen → Allgemein (nav.js).
+  document.addEventListener('meshup-settings', (e) => {
+    if (e.detail.page !== 'general') return;
+    if (!e.detail.probe) refresh();
+    if (!st?.available) return;
+    e.detail.add({ kind: 'toggle', cls: 'autostart-setting', title: texts.label, sub: texts.hint, checked: !!st.enabled, onChange: (on) => toggle(on) });
+    const hint = !st.canHide ? texts.backgroundNoTray : mac ? texts.backgroundHintMac : texts.backgroundHint;
+    e.detail.add({
+      kind: 'toggle',
+      cls: 'autostart-background-setting',
+      title: texts.background,
+      sub: hint,
+      checked: !!st.background && !!st.canHide,
+      disabled: !st.enabled || !st.canHide,
+      onChange: (on) => setBackground(on),
+    });
+  });
+
+  api
+    .state()
+    .then((initial) => {
+      st = initial;
+    })
+    .catch(() => {});
+})();
+
+
 // ---- src/renderer/desktopentry.js ----
 'use strict';
 /* global h, icon, toast */
 
 /*
- * „Im App-Menü anzeigen“ in Einstellungen → Hilfe und Info – nur wenn MeshUp unter Linux als AppImage
+ * „Im App-Menü anzeigen“ in Einstellungen → Allgemein – nur wenn MeshUp unter Linux als AppImage
  * läuft (Hauptprozess: main/desktopentry.js legt meshup.desktop und die Symbole an bzw. entfernt sie).
  * Das Symbol im Infobereich taugt nicht als einziger Ort: Unter GNOME – wo das Problem auffällt – fehlt
  * der Infobereich ohne Erweiterung. Wie update.js hängt sich der Schalter über das Ereignis
@@ -32281,9 +32407,9 @@ setInterval(() => {
     }
   }
 
-  // Schalter in Einstellungen → Hilfe und Info (nav.js).
+  // Schalter in Einstellungen → Allgemein, unter dem Autostart (nav.js).
   document.addEventListener('meshup-settings', (e) => {
-    if (e.detail.page !== 'help' || !st?.available) return;
+    if (e.detail.page !== 'general' || !st?.available) return;
     e.detail.add({ kind: 'toggle', cls: 'desktop-entry-setting', title: texts.label, sub: texts.hint, checked: !!st.enabled, onChange: (on) => toggle(on) });
   });
 
