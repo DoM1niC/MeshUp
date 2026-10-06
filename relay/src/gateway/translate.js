@@ -40,7 +40,7 @@
 
 const crypto = require('node:crypto');
 
-const LABELS = { whatsapp: 'WA', snapchat: 'Snapchat', signal: 'Signal', telegram: 'TG', discord: 'Discord' };
+const LABELS = { whatsapp: 'WA', snapchat: 'Snapchat', signal: 'Signal', telegram: 'TG', discord: 'Discord', matrix: 'Matrix' };
 
 /** Teile eines Albums höchstens (MAX_ALBUM in der App) und die Form einer Album-ID (MESSAGE_ID in der App). */
 const ALBUM_MAX = 100;

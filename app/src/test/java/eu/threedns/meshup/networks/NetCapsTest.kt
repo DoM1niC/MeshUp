@@ -97,6 +97,20 @@ class NetCapsTest {
     }
 
     @Test
+    fun newChatByIdOnlyWhereTheBridgeSaysSo() {
+        // Matrix: neuer Chat per Matrix-ID, mit Beispiel; WhatsApp und Snapchat sagen nichts dazu – dann nicht.
+        val mx = """{"cards":false,"lookupPhone":false,"presence":false,"lookupId":true,"idHint":"@name:server"}"""
+        val sc = """{"cards":false,"lookupPhone":false,"presence":false}"""
+        assertTrue(NetCaps.lookupId(mx))
+        assertEquals("@name:server", NetCaps.idHint(mx))
+        assertFalse(NetCaps.lookupId(sc))
+        assertNull(NetCaps.idHint(sc))
+        assertFalse("ohne Caps (ältere Bridge)", NetCaps.lookupId(null))
+        assertNull("leeres Beispiel zählt nicht", NetCaps.idHint("""{"lookupId":true,"idHint":" "}"""))
+        assertNull("kaputtes JSON", NetCaps.idHint("{"))
+    }
+
+    @Test
     fun phoneNumbersOnlyWhereTheNetworkHasThem() {
         // Ohne Angabe der Bridge geschätzt: Anmeldung per Nummer (WhatsApp „phone“) oder Kontakte mit tel:-Kennung.
         assertTrue(Networks.phoneNetwork(listOf("qr", "phone"), emptyList()))

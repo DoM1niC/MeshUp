@@ -78,6 +78,8 @@
     <string name="net_login_waiting_confirm">Waiting for confirmation in %1$s …</string>
     <string name="net_login_field_phone">Phone number</string>
     <string name="net_login_field_phone_hint">With country code, e.g. +49 170 1234567</string>
+    <!-- Bezeichnung eines Felds, das leer bleiben darf (Kann-Feld der Bridge) -->
+    <string name="net_login_field_optional">%1$s (optional)</string>
     <string name="net_login_code_title">Your pairing code</string>
     <string name="net_login_code_valid">Valid for %1$d s</string>
     <string name="net_login_open_app">Open %1$s</string>
@@ -151,6 +153,8 @@
     <string name="net_security_text">Encrypted up to your bridge. From there on, %1$s’s encryption applies. Your bridge sees content, %2$s sees metadata.</string>
     <string name="net_operator_whatsapp">WhatsApp/Meta</string>
     <string name="net_operator_snapchat">Snapchat/Snap Inc.</string>
+    <!-- Matrix: Metadaten sehen der eigene Homeserver und die Server der Gesprächspartner (Föderation) -->
+    <string name="net_operator_matrix">the Matrix federation</string>
     <string name="net_security_no_number">Contacts in other networks have no safety number and can’t be verified through MeshUp.</string>
     <string name="net_notice_call">☎ %1$s – answer in the network’s app</string>
 
@@ -195,6 +199,9 @@
     <string name="net_new_chat_phone_subtitle">Anyone on %1$s</string>
     <string name="net_new_chat_phone_title">New chat via %1$s</string>
     <string name="net_new_chat_phone_text">Phone number in international format, e.g. +49 170 1234567.</string>
+    <string name="net_new_chat_id">New chat by %1$s ID</string>
+    <string name="net_new_chat_id_text">The person\'s ID on %1$s.</string>
+    <string name="net_new_chat_id_text_hint">The person\'s ID on %1$s, e.g. %2$s.</string>
     <string name="net_new_chat_start">Start chat</string>
     <string name="net_new_chat_loading">Loading contacts …</string>
     <string name="net_new_chat_not_found">This number isn’t on the network</string>

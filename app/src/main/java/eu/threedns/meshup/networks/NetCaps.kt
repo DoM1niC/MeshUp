@@ -4,6 +4,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.longOrNull
@@ -173,9 +174,20 @@ data class NetCaps(
         /** Tauscht das Netz den Online-Status aus (NetNetwork.caps „presence“)? Ohne Angabe gilt presence.v1 der Bridge. */
         fun presence(networkCaps: String?): Boolean = flag(networkCaps, "presence") ?: true
 
-        private fun flag(text: String?, key: String): Boolean? {
+        /**
+         * Lässt sich ein neuer Chat per Kennung im Netz beginnen, etwa per Matrix-ID (NetNetwork.caps „lookupId“)? Die
+         * Kennung geht unverändert an create_dm. Ohne Angabe nicht – bisher kannte kein Netz das.
+         */
+        fun lookupId(networkCaps: String?): Boolean = flag(networkCaps, "lookupId") ?: false
+
+        /** Beispiel für die Kennung im Netz (NetNetwork.caps „idHint“, etwa „@name:server“); null = keins. */
+        fun idHint(networkCaps: String?): String? = obj(networkCaps)?.let { (it["idHint"] as? JsonPrimitive)?.contentOrNull }?.takeIf { it.isNotBlank() }
+
+        private fun flag(text: String?, key: String): Boolean? = obj(text)?.bool(key)
+
+        private fun obj(text: String?): JsonObject? {
             if (text.isNullOrBlank()) return null
-            return runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull()?.bool(key)
+            return runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull()
         }
 
         /** Stufe ≥ 1 (teilweise oder voll) heißt „geht“; null = keine Angabe. */

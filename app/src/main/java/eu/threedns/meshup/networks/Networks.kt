@@ -2019,6 +2019,12 @@ class Networks(
             contacts.filter { it.network == network }.map(::identifiersOf),
         )
 
+    /** Neuer Chat per Kennung im Netz [network] der Bridge [b] (etwa Matrix-ID)? Nur wenn die Bridge es sagt („lookupId“). */
+    fun idLookup(b: BridgeEntity, network: String): Boolean = NetCaps.lookupId(networkCaps(b, network))
+
+    /** Beispiel für diese Kennung („idHint“ der Bridge), null = keins. */
+    fun idHint(b: BridgeEntity, network: String): String? = NetCaps.idHint(networkCaps(b, network))
+
     companion object {
         private const val TAG = "Networks"
         const val PAIR_ID = "net-pair"
@@ -2034,6 +2040,8 @@ class Networks(
         fun operatorRes(network: String?): Int? = when (network) {
             "whatsapp" -> R.string.net_operator_whatsapp
             "snapchat" -> R.string.net_operator_snapchat
+            // Matrix ist föderiert: Metadaten sehen der eigene Homeserver und die Server der anderen im Raum.
+            "matrix" -> R.string.net_operator_matrix
             else -> null
         }
         const val LOGIN_START_ID = "net-login-start"

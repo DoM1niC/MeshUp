@@ -61,6 +61,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -73,6 +74,7 @@ import eu.threedns.meshup.R
 import eu.threedns.meshup.mesh.protocol.NetLoginField
 import eu.threedns.meshup.mesh.protocol.NetLoginFlow
 import eu.threedns.meshup.mesh.protocol.Payload
+import eu.threedns.meshup.networks.LoginFields
 import eu.threedns.meshup.ui.components.qrBitmap
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
@@ -300,20 +302,22 @@ private fun InputStep(step: Payload.NetLoginStep, onSubmit: (Map<String, String>
     step.instructions?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
     for (f in step.fields) {
         val value = values[f.id].orEmpty()
-        val invalid = value.isNotEmpty() && !matches(f, value)
+        val invalid = value.isNotEmpty() && !LoginFields.matches(f, value)
         OutlinedTextField(
             value = value,
             onValueChange = { values[f.id] = it },
-            label = { Text(fieldLabel(f)) },
+            label = { Text(if (LoginFields.optional(f)) stringResource(R.string.net_login_field_optional, fieldLabel(f)) else fieldLabel(f)) },
             supportingText = (f.description ?: hintFor(f))?.let { d -> { Text(d) } },
             isError = invalid,
             singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = keyboardFor(f.type)),
+            // Kennungen, Adressen, Codes und Passwörter ohne Autokorrektur und Großschreibung (etwa „@name:server“).
+            keyboardOptions = KeyboardOptions(keyboardType = keyboardFor(f.type), capitalization = KeyboardCapitalization.None, autoCorrectEnabled = f.type !in VERBATIM_TYPES),
             visualTransformation = if (f.type == "password" || f.type == "2fa_code") PasswordVisualTransformation() else VisualTransformation.None,
             modifier = Modifier.fillMaxWidth(),
         )
     }
-    val ready = step.fields.all { f -> values[f.id].orEmpty().isNotBlank() && matches(f, values[f.id].orEmpty()) }
+    // Kann-Felder (Muster lässt Leer zu, etwa der Wiederherstellungsschlüssel bei Matrix) dürfen leer bleiben.
+    val ready = LoginFields.ready(step.fields, values)
     if (sent) Waiting(stringResource(R.string.net_login_waiting))
     Button(onClick = {
         sent = true
@@ -333,20 +337,19 @@ private fun hintFor(f: NetLoginField): String? = when (f.type) {
     else -> null
 }
 
+/** Feldarten, die genau so ankommen müssen, wie sie getippt wurden (keine Autokorrektur). */
+private val VERBATIM_TYPES = setOf("username", "email", "password", "2fa_code", "token", "url", "domain", "captcha_code")
+
 private fun keyboardFor(type: String): KeyboardType = when (type) {
     "phone_number" -> KeyboardType.Phone
-    "email" -> KeyboardType.Email
+    // Benutzernamen mit @ (Matrix-ID „@name:server“): die E-Mail-Tastatur hat es gleich vorn.
+    "email", "username" -> KeyboardType.Email
     "password" -> KeyboardType.Password
     "2fa_code" -> KeyboardType.NumberPassword
     "url", "domain" -> KeyboardType.Uri
     else -> KeyboardType.Text
 }
 
-/** Muster der Bridge (Go-Regex, meist auch in Java gültig); ein unlesbares Muster prüft nichts. */
-private fun matches(f: NetLoginField, value: String): Boolean {
-    val pattern = f.pattern?.takeIf { it.isNotBlank() } ?: return true
-    return runCatching { Regex(pattern).matches(value.trim()) }.getOrDefault(true)
-}
 
 /** `display_and_wait`: QR-Code (erneuert sich mit jedem neuen Schritt) bzw. Kopplungscode groß, mit Anleitung. */
 @Composable

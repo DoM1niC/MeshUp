@@ -12,8 +12,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AlternateEmail
 import androidx.compose.material.icons.filled.Dialpad
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -31,6 +33,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -60,6 +64,11 @@ class NetNewChatUi(
     val onPhone: () -> Unit,
     /** „Neuer Chat per Telefonnummer“ anbieten – nur in Netzen, die Nummern kennen (Networks.phoneLookup). */
     val phone: Boolean = true,
+    /** „Neuer Chat per Kennung“ (etwa Matrix-ID) anbieten – nur wenn die Bridge es sagt (Networks.idLookup). */
+    val id: Boolean = false,
+    /** Beispiel für die Kennung (idHint der Bridge, etwa „@name:server“). */
+    val idHint: String? = null,
+    val onId: () -> Unit = {},
 )
 
 /**
@@ -84,7 +93,8 @@ fun rememberNetTargets(): List<NetTarget> {
 
 /**
  * Abschnitt „über WhatsApp“ bzw. „über Snapchat“ für „Neuer Chat“: Kontaktliste der Bridge (NetCommand „contacts“) und –
- * in Netzen mit Telefonnummern – neuer Chat per Nummer (create_dm). [onChat] bekommt die Chat-ID der App.
+ * in Netzen mit Telefonnummern – neuer Chat per Nummer (create_dm), in Netzen mit Kennungen (etwa Matrix) per Kennung.
+ * [onChat] bekommt die Chat-ID der App.
  */
 @Composable
 fun rememberNetNewChat(target: NetTarget?, onChat: (String) -> Unit, onError: (String) -> Unit): NetNewChatUi {
@@ -97,6 +107,7 @@ fun rememberNetNewChat(target: NetTarget?, onChat: (String) -> Unit, onError: (S
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf<String?>(null) }
     var phoneDialog by remember { mutableStateOf(false) }
+    var idDialog by remember { mutableStateOf(false) }
     LaunchedEffect(target?.bridgeKey, target?.network) {
         val t = target ?: return@LaunchedEffect
         loading = true
@@ -113,6 +124,9 @@ fun rememberNetNewChat(target: NetTarget?, onChat: (String) -> Unit, onError: (S
         val t = target ?: return@remember false
         bridges.firstOrNull { it.key == t.bridgeKey }?.let { networks.phoneLookup(it, t.network, ext) } ?: false
     }
+    val bridge = remember(target, bridges) { target?.let { t -> bridges.firstOrNull { it.key == t.bridgeKey } } }
+    val id = target != null && bridge != null && networks.idLookup(bridge, target.network)
+    val idHint = if (target != null && bridge != null) networks.idHint(bridge, target.network) else null
 
     fun open(identifier: String, name: String?, key: String) {
         val t = target ?: return
@@ -156,7 +170,43 @@ fun rememberNetNewChat(target: NetTarget?, onChat: (String) -> Unit, onError: (S
             dismissButton = { TextButton(onClick = { phoneDialog = false }) { Text(stringResource(R.string.chat_cancel)) } },
         )
     }
-    return NetNewChatUi(target, contacts, loading, error, avatars, busy, { c -> open(c.identifier, c.name, c.id) }, { phoneDialog = true }, phone)
+    if (idDialog && target != null) {
+        var value by remember { mutableStateOf("") }
+        val start = {
+            idDialog = false
+            open(value.trim(), null, "id")
+        }
+        AlertDialog(
+            onDismissRequest = { idDialog = false },
+            title = { Text(stringResource(R.string.net_new_chat_phone_title, target.name)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        idHint?.let { stringResource(R.string.net_new_chat_id_text_hint, target.name, it) } ?: stringResource(R.string.net_new_chat_id_text, target.name),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Spacer(Modifier.size(8.dp))
+                    // Kennungen wie „@name:server“: ohne Großschreibung und Autokorrektur, das @ gleich auf der Tastatur.
+                    OutlinedTextField(
+                        value = value,
+                        onValueChange = { v -> value = v.filterNot { it == '\n' }.take(255) },
+                        singleLine = true,
+                        placeholder = idHint?.let { h -> { Text(h) } },
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Email,
+                            capitalization = KeyboardCapitalization.None,
+                            autoCorrectEnabled = false,
+                            imeAction = ImeAction.Go,
+                        ),
+                        keyboardActions = KeyboardActions(onGo = { if (value.trim().length >= 3) start() }),
+                    )
+                }
+            },
+            confirmButton = { TextButton(enabled = value.trim().length >= 3, onClick = start) { Text(stringResource(R.string.net_new_chat_start)) } },
+            dismissButton = { TextButton(onClick = { idDialog = false }) { Text(stringResource(R.string.chat_cancel)) } },
+        )
+    }
+    return NetNewChatUi(target, contacts, loading, error, avatars, busy, { c -> open(c.identifier, c.name, c.id) }, { phoneDialog = true }, phone, id, idHint) { idDialog = true }
 }
 
 /** Einträge des Abschnitts „über …“ in der Liste von „Neuer Chat“. */
@@ -175,6 +225,11 @@ fun LazyListScope.netNewChatItems(ui: NetNewChatUi) {
     if (ui.phone) {
         item(key = "net-phone-$k") {
             ActionRow(Icons.Filled.Dialpad, stringResource(R.string.net_new_chat_phone), stringResource(R.string.net_new_chat_phone_subtitle, target.name)) { ui.onPhone() }
+        }
+    }
+    if (ui.id) {
+        item(key = "net-id-$k") {
+            ActionRow(Icons.Filled.AlternateEmail, stringResource(R.string.net_new_chat_id, target.name), ui.idHint ?: stringResource(R.string.net_new_chat_phone_subtitle, target.name)) { ui.onId() }
         }
     }
     when {

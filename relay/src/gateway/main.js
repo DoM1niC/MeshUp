@@ -17,7 +17,7 @@
  *   --advertise <a,…>       Adressen im Kopplungslink (Standard: die Nodes und --listen)
  *   --bridge-socket <pfad>[,<name>=<pfad>…]
  *                           Bridge-Link(s) (Standard /run/meshup-bridge/link.sock; „off“ = ohne). Mehrere Bridges – je
- *                           Bridge-Instanz ein Netz, etwa WhatsApp und Snapchat – kommagetrennt, je mit Namen (a–z, 0–9,
+ *                           Bridge-Instanz ein Netz, etwa WhatsApp, Snapchat und Matrix – kommagetrennt, je mit Namen (a–z, 0–9,
  *                           „-“, „_“); ein Eintrag ohne Namen heißt „main“ (wie bisher die einzige). Der Name ist der
  *                           Schlüssel ihres Zustands in state.json; die erste bekommt Anfragen ohne Hinweis auf ein Netz.
  *   --bridge-token <t>      link.token der ersten Bridge, falls gesetzt (besser: MESHUP_GATEWAY_BRIDGE_TOKEN)

@@ -78,6 +78,8 @@
     <string name="net_login_waiting_confirm">Warte auf die Bestätigung in %1$s …</string>
     <string name="net_login_field_phone">Telefonnummer</string>
     <string name="net_login_field_phone_hint">Mit Ländervorwahl, z. B. +49 170 1234567</string>
+    <!-- Bezeichnung eines Felds, das leer bleiben darf (Kann-Feld der Bridge) -->
+    <string name="net_login_field_optional">%1$s (optional)</string>
     <string name="net_login_code_title">Dein Kopplungscode</string>
     <string name="net_login_code_valid">Gültig noch %1$d s</string>
     <string name="net_login_open_app">%1$s öffnen</string>
@@ -151,6 +153,8 @@
     <string name="net_security_text">Verschlüsselt bis zu deiner Bridge. Ab dort gilt die Verschlüsselung von %1$s. Deine Bridge sieht Inhalte, %2$s Metadaten.</string>
     <string name="net_operator_whatsapp">WhatsApp/Meta</string>
     <string name="net_operator_snapchat">Snapchat/Snap Inc.</string>
+    <!-- Matrix: Metadaten sehen der eigene Homeserver und die Server der Gesprächspartner (Föderation) -->
+    <string name="net_operator_matrix">die beteiligten Matrix-Server</string>
     <string name="net_security_no_number">Kontakte in anderen Netzen haben keine Sicherheitsnummer und lassen sich nicht über MeshUp bestätigen.</string>
     <string name="net_notice_call">☎ %1$s – in der App des Netzes annehmen</string>
 
@@ -195,6 +199,9 @@
     <string name="net_new_chat_phone_subtitle">Alle bei %1$s</string>
     <string name="net_new_chat_phone_title">Neuer Chat über %1$s</string>
     <string name="net_new_chat_phone_text">Telefonnummer im internationalen Format, etwa +49 170 1234567.</string>
+    <string name="net_new_chat_id">Neuer Chat per %1$s-ID</string>
+    <string name="net_new_chat_id_text">Die Kennung der Person bei %1$s.</string>
+    <string name="net_new_chat_id_text_hint">Die Kennung der Person bei %1$s, etwa %2$s.</string>
     <string name="net_new_chat_start">Chat beginnen</string>
     <string name="net_new_chat_loading">Kontakte werden geladen …</string>
     <string name="net_new_chat_not_found">Diese Nummer ist nicht im Netz</string>
