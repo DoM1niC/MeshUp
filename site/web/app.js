@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+a0bf5794 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+6fe9cdc9 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -10330,9 +10330,10 @@
               const r = await files.upload(session, { bytes: data, name: "voice.webm" });
               return session.request("sendVoice", { chat, upload: r.upload, size: r.size, durationMs, waveform, replyTo: replyTo || null }, 6e4);
             }),
-            postStoryImage: call(async ({ token, bytes: data, name, mime, caption, alsoNet, trimStartMs, trimEndMs }) => {
+            postStoryImage: call(async ({ token, bytes: data, name, mime, size, caption, alsoNet, trimStartMs, trimEndMs }) => {
               const session = c.phone();
-              const r = await files.upload(session, source({ token, bytes: data, name: name || "status.png" }));
+              const r = await files.upload(session, source({ token, bytes: data, name: name || "status.png" }), (sent) => c.emit("transfer", { story: true, kind: "upload", sent, total: size || data?.length || sent }));
+              c.emit("transfer", { story: true, kind: "upload", done: true });
               return session.request("storyPost", { upload: r.upload, size: r.size, caption: caption || null, ...mime ? { mime } : {}, ...trimOf({ trimStartMs, trimEndMs }), ...alsoNet ? { alsoNet: true } : {} }, 3e5);
             }),
             // Eigenes Profilbild (Stufe 16): hochladen, das Handy schneidet zu und verteilt es wie in der App.
@@ -10448,7 +10449,7 @@
   var { TabLock } = require_tabs();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+a0bf5794" : "dev";
+  var VERSION = true ? "0.1.0+6fe9cdc9" : "dev";
   function storage(fn, fallback = null) {
     try {
       return fn();
@@ -11405,6 +11406,8 @@
     status_to_except: 'Status (contacts except {count})',
     status_to_only: 'Status (only {count})',
     status_video: 'Video status',
+    story_uploading: 'Uploading … {pct} %',
+    story_sending: 'Sending … {pct} %',
     status_video_trim: 'Videos are cut to the first {count} seconds',
     status_video_trim_pick: 'Longer than {count} seconds – the start is used; choose another part with the scissors',
     video_trim: 'Trim video',
@@ -12241,6 +12244,8 @@
     status_to_except: 'Status (Kontakte außer {count})',
     status_to_only: 'Status (nur {count})',
     status_video: 'Video-Status',
+    story_uploading: 'Wird hochgeladen … {pct} %',
+    story_sending: 'Wird gesendet … {pct} %',
     status_video_trim: 'Videos werden auf die ersten {count} Sekunden gekürzt',
     status_video_trim_pick: 'Länger als {count} Sekunden – genommen wird der Anfang; mit der Schere wählst du einen anderen Abschnitt',
     video_trim: 'Video zuschneiden',
@@ -17506,6 +17511,11 @@ function renderSendingCard() {
 }
 
 function onTransfer(ev) {
+  // Status vom Computer (sendview.js): Ring an „Mein Status“ statt Karte im Chat.
+  if (ev.story) {
+    onStoryTransfer(ev);
+    return;
+  }
   if (ev.kind === 'upload' && ev.chat) {
     if (ev.done) setSending(ev.chat, { label: t('preparing'), progress: 0 });
     else if (ev.total > 0) setSending(ev.chat, { label: t('uploading'), progress: ev.sent / ev.total });
@@ -21610,6 +21620,7 @@ async function openQuotedStory(storyId) {
 
 function statusSidebar() {
   const authors = S.stories;
+  const progress = storyProgress();
   const mine = authors?.find((a) => a.mine);
   const others = (authors || []).filter((a) => !a.mine);
   // Wie in der App: Stummgeschaltete eingeklappt ganz unten, nicht bei den neuen oder angesehenen.
@@ -21649,10 +21660,30 @@ function statusSidebar() {
               h(
                 'div',
                 { class: 'my-status-face' },
-                h('div', { class: `story-ring${mine ? ' own' : ' none'}` }, avatar(S.profile?.avatarId, 44, S.profile?.name, S.profile?.key)),
+                // Während ein eigener Status hochlädt bzw. vorbereitet wird: Ring mit Fortschritt wie in der App.
+                progress
+                  ? uploadRing(progress.p, avatar(S.profile?.avatarId, 44, S.profile?.name, S.profile?.key))
+                  : h('div', { class: `story-ring${mine ? ' own' : ' none'}` }, avatar(S.profile?.avatarId, 44, S.profile?.name, S.profile?.key)),
                 h('button', { class: 'story-add-badge', title: t('new_status'), 'aria-label': t('new_status'), onclick: (e) => { e.stopPropagation(); statusAddMenu(e.currentTarget.closest('.chat-row')); } }, icon('add')),
               ),
-              h('div', { class: 'body' }, h('div', { class: 'line' }, h('span', { class: 'title' }, t('my_status'))), h('div', { class: 'line' }, h('span', { class: 'preview' }, mine ? t('status_count', { count: mine.stories.length }) : t('status_add_hint')))),
+              h(
+                'div',
+                { class: 'body' },
+                h('div', { class: 'line' }, h('span', { class: 'title' }, t('my_status'))),
+                h(
+                  'div',
+                  { class: 'line' },
+                  h(
+                    'span',
+                    { class: `preview${progress ? ' sending' : ''}` },
+                    progress
+                      ? t(progress.phase === 'phone' ? 'story_sending' : 'story_uploading', { pct: Math.round(progress.p * 100) })
+                      : mine
+                        ? t('status_count', { count: mine.stories.length })
+                        : t('status_add_hint'),
+                  ),
+                ),
+              ),
             ),
             // h() glättet nur eine Ebene: die Zeilen ausbreiten, sonst stünde dort „[object HTMLDivElement]“.
             fresh.length ? h('div', { class: 'list-label' }, t('recent_updates')) : null,
@@ -21665,6 +21696,48 @@ function statusSidebar() {
           ],
     ),
   ];
+}
+
+/**
+ * Bildschirm an lassen, solange etwas angesehen wird (Status): am Computer über den Hauptprozess (powerSaveBlocker –
+ * Electron lässt die Wake-Lock-Abfrage der Seite nicht durch), im Browser Screen Wake Lock – dort fällt sie weg, sobald
+ * der Tab im Hintergrund ist, und wird beim Zurückkommen neu geholt.
+ */
+const AWAKE = { on: false, lock: null };
+
+function keepScreenAwake(on) {
+  AWAKE.on = on;
+  if (window.meshupWindow?.keepAwake) {
+    window.meshupWindow.keepAwake(on);
+    return;
+  }
+  if (!on) {
+    AWAKE.lock?.release().catch(() => {});
+    AWAKE.lock = null;
+    return;
+  }
+  if (!navigator.wakeLock || AWAKE.lock) return;
+  navigator.wakeLock
+    .request('screen')
+    .then((lock) => {
+      AWAKE.lock = lock;
+      lock.addEventListener('release', () => {
+        if (AWAKE.lock === lock) AWAKE.lock = null;
+      });
+      if (!AWAKE.on) keepScreenAwake(false);
+    })
+    .catch(() => {});
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && AWAKE.on && !AWAKE.lock && !window.meshupWindow) keepScreenAwake(true);
+});
+
+/** Ring mit Fortschritt um ein Profilbild (eigener Status unterwegs); --p geht nur über setProperty, nicht über style. */
+function uploadRing(p, face) {
+  const el = h('div', { class: 'story-ring upload', role: 'progressbar', 'aria-valuenow': String(Math.round(p * 100)), 'aria-valuemin': '0', 'aria-valuemax': '100' }, face);
+  el.style.setProperty('--p', String(p));
+  return el;
 }
 
 /** Neuer Status wie bei WhatsApp Web: Fotos & Videos, Text oder ein Bild aus der Zwischenablage. */
@@ -21944,6 +22017,7 @@ function openStoryViewer(authorKey, storyId = null) {
   const onFocus = () => resumeAfterLink();
 
   function close() {
+    keepScreenAwake(false);
     window.removeEventListener('focus', onFocus);
     resized.disconnect();
     clearInterval(timer);
@@ -22358,6 +22432,8 @@ function openStoryViewer(authorKey, storyId = null) {
     step(e.clientX < r.left + r.width / 3 ? -1 : 1);
   });
   document.addEventListener('keydown', onKey, true);
+  // Solange ein Status gezeigt wird, schaltet der Bildschirm nicht ab (wie in der App).
+  keepScreenAwake(true);
   overlayRoot().append(overlay);
   resized.observe(stage);
   show();
@@ -24155,22 +24231,62 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
   if (status) loadStoryPrivacy().then(() => overlay.isConnected && renderAudience());
 }
 
+/**
+ * Fortschritt eines eigenen Status wie in der App (Ring an „Mein Status“, „Wird gesendet … 42 %“): erst das Hochladen
+ * vom Computer zum Handy (Ereignis „transfer“ mit story), dann das Vorbereiten auf dem Handy (Ereignis „storyUpload“ –
+ * auch für Status, die man am Handy postet). null = nichts unterwegs.
+ */
+const SP = { upload: null, phone: null };
+
+function storyProgress() {
+  if (SP.phone != null) return { phase: 'phone', p: SP.phone };
+  if (SP.upload != null) return { phase: 'upload', p: SP.upload };
+  return null;
+}
+
+/** Hochladen eines Status vom Computer (media.js, onTransfer). */
+function onStoryTransfer(ev) {
+  if (ev.done) SP.upload = 1;
+  else if (ev.total > 0) SP.upload = Math.min(1, ev.sent / ev.total);
+  paintStoryProgress();
+}
+
+/** Ereignis „storyUpload“ vom Handy: 0…1 beim Vorbereiten, null = fertig. */
+function onStoryUploadEvent(progress) {
+  SP.phone = typeof progress === 'number' ? progress : null;
+  if (SP.phone == null && !SP.posting) loadStories();
+  paintStoryProgress();
+}
+
+/** Die Status-Übersicht zeigt den Ring; anderswo steht nichts davon. */
+function paintStoryProgress() {
+  if (S.sideMode === 'status') renderSidebar();
+}
+
 /** Jedes Foto bzw. Video wird ein eigener Status, nacheinander; Videos erst ab Stufe 18 (vorher nur Fotos). */
 async function postStatuses(list, alsoNet) {
   const media = list.filter((it) => /^image\//.test(it.mime) || (/^video\//.test(it.mime) && canUse('storyVideo')));
   if (media.length < list.length) toast(lockTitle('storyVideo', t('status_video')));
   if (!media.length) return;
   let posted = 0;
+  SP.posting = true;
   for (const it of media) {
     toast(media.length > 1 ? t('status_posting_n', { n: posted + 1, count: media.length }) : t('status_posting'));
+    SP.upload = 0;
+    paintStoryProgress();
     try {
       await api.postStoryImage({ token: it.token, bytes: it.bytes, name: it.name, mime: it.mime, size: it.size, caption: it.caption, alsoNet, trimStartMs: it.trimStartMs, trimEndMs: it.trimEndMs });
       posted++;
     } catch (e) {
       toast(errorText(e));
       break;
+    } finally {
+      SP.upload = null;
     }
   }
+  SP.posting = false;
+  SP.phone = null;
+  paintStoryProgress();
   if (posted) {
     toast(t('status_posted'));
     loadStories();
@@ -31743,6 +31859,8 @@ function onEvent(m) {
     else refreshRail();
   } else if (m.e === 'calls') {
     onCallsEvent(m.calls || []);
+  } else if (m.e === 'storyUpload') {
+    onStoryUploadEvent(m.progress);
   } else if (m.e === 'chats') {
     S.chatsSeq++;
     onChats(m.chats);

@@ -3144,6 +3144,18 @@ body:has(.compose-row.recording) .toast {
   grid-template-columns: minmax(0, 1fr);
 }
 
+/*
+ * Was die Ansicht selbst öffnet (Emoji-Auswahl der Bildunterschrift, Status-Datenschutz samt Kontaktauswahl, Menüs),
+ * kommt danach in <body> und liegt darüber – vorher öffnete sich die Emoji-Auswahl unsichtbar darunter (z-index 20).
+ */
+.send-dialog ~ :is(.emoji-panel, .menu, .popover) {
+  z-index: 87;
+}
+
+.send-dialog ~ .overlay {
+  z-index: 86;
+}
+
 .send-dialog.in-chat {
   inset: auto;
   border-left: 1px solid var(--border);
@@ -6250,6 +6262,22 @@ button.member-row:hover {
 .story-ring.unseen,
 .story-ring.own {
   border-color: var(--accent);
+}
+
+/* Eigener Status unterwegs: Ring füllt sich mit dem Fortschritt (wie UploadRingAvatar in der App). */
+.story-ring.upload {
+  border: 0;
+  padding: 5px;
+  background: conic-gradient(var(--accent) calc(var(--p, 0) * 360deg), var(--outline) 0);
+  transition: background var(--motion) linear;
+}
+
+.story-ring.upload .avatar {
+  box-shadow: 0 0 0 2.5px var(--panel);
+}
+
+.chat-row .preview.sending {
+  color: var(--accent);
 }
 
 .story-ring.none {
