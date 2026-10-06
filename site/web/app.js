@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+f11d9254 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+6a9ac08e – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -35,18 +35,18 @@
   };
   var __toCommonJS = (mod2) => __copyProps(__defProp({}, "__esModule", { value: true }), mod2);
 
-  // node_modules/qrcode/lib/can-promise.js
+  // ../../../../desktop/node_modules/qrcode/lib/can-promise.js
   var require_can_promise = __commonJS({
-    "node_modules/qrcode/lib/can-promise.js"(exports, module) {
+    "../../../../desktop/node_modules/qrcode/lib/can-promise.js"(exports, module) {
       module.exports = function() {
         return typeof Promise === "function" && Promise.prototype && Promise.prototype.then;
       };
     }
   });
 
-  // node_modules/qrcode/lib/core/utils.js
+  // ../../../../desktop/node_modules/qrcode/lib/core/utils.js
   var require_utils = __commonJS({
-    "node_modules/qrcode/lib/core/utils.js"(exports) {
+    "../../../../desktop/node_modules/qrcode/lib/core/utils.js"(exports) {
       var toSJISFunction;
       var CODEWORDS_COUNT = [
         0,
@@ -123,9 +123,9 @@
     }
   });
 
-  // node_modules/qrcode/lib/core/error-correction-level.js
+  // ../../../../desktop/node_modules/qrcode/lib/core/error-correction-level.js
   var require_error_correction_level = __commonJS({
-    "node_modules/qrcode/lib/core/error-correction-level.js"(exports) {
+    "../../../../desktop/node_modules/qrcode/lib/core/error-correction-level.js"(exports) {
       exports.L = { bit: 1 };
       exports.M = { bit: 0 };
       exports.Q = { bit: 3 };
@@ -168,9 +168,9 @@
     }
   });
 
-  // node_modules/qrcode/lib/core/bit-buffer.js
+  // ../../../../desktop/node_modules/qrcode/lib/core/bit-buffer.js
   var require_bit_buffer = __commonJS({
-    "node_modules/qrcode/lib/core/bit-buffer.js"(exports, module) {
+    "../../../../desktop/node_modules/qrcode/lib/core/bit-buffer.js"(exports, module) {
       function BitBuffer() {
         this.buffer = [];
         this.length = 0;
@@ -203,9 +203,9 @@
     }
   });
 
-  // node_modules/qrcode/lib/core/bit-matrix.js
+  // ../../../../desktop/node_modules/qrcode/lib/core/bit-matrix.js
   var require_bit_matrix = __commonJS({
-    "node_modules/qrcode/lib/core/bit-matrix.js"(exports, module) {
+    "../../../../desktop/node_modules/qrcode/lib/core/bit-matrix.js"(exports, module) {
       function BitMatrix(size) {
         if (!size || size < 1) {
           throw new Error("BitMatrix size must be defined and greater than 0");
@@ -232,9 +232,9 @@
     }
   });
 
-  // node_modules/qrcode/lib/core/alignment-pattern.js
+  // ../../../../desktop/node_modules/qrcode/lib/core/alignment-pattern.js
   var require_alignment_pattern = __commonJS({
-    "node_modules/qrcode/lib/core/alignment-pattern.js"(exports) {
+    "../../../../desktop/node_modules/qrcode/lib/core/alignment-pattern.js"(exports) {
       var getSymbolSize = require_utils().getSymbolSize;
       exports.getRowColCoords = function getRowColCoords(version) {
         if (version === 1) return [];
@@ -267,9 +267,9 @@
     }
   });
 
-  // node_modules/qrcode/lib/core/finder-pattern.js
+  // ../../../../desktop/node_modules/qrcode/lib/core/finder-pattern.js
   var require_finder_pattern = __commonJS({
-    "node_modules/qrcode/lib/core/finder-pattern.js"(exports) {
+    "../../../../desktop/node_modules/qrcode/lib/core/finder-pattern.js"(exports) {
       var getSymbolSize = require_utils().getSymbolSize;
       var FINDER_PATTERN_SIZE = 7;
       exports.getPositions = function getPositions(version) {
@@ -286,9 +286,9 @@
     }
   });
 
-  // node_modules/qrcode/lib/core/mask-pattern.js
+  // ../../../../desktop/node_modules/qrcode/lib/core/mask-pattern.js
   var require_mask_pattern = __commonJS({
-    "node_modules/qrcode/lib/core/mask-pattern.js"(exports) {
+    "../../../../desktop/node_modules/qrcode/lib/core/mask-pattern.js"(exports) {
       exports.Patterns = {
         PATTERN000: 0,
         PATTERN001: 1,
@@ -428,9 +428,9 @@
     }
   });
 
-  // node_modules/qrcode/lib/core/error-correction-code.js
+  // ../../../../desktop/node_modules/qrcode/lib/core/error-correction-code.js
   var require_error_correction_code = __commonJS({
-    "node_modules/qrcode/lib/core/error-correction-code.js"(exports) {
+    "../../../../desktop/node_modules/qrcode/lib/core/error-correction-code.js"(exports) {
       var ECLevel = require_error_correction_level();
       var EC_BLOCKS_TABLE = [
         // L  M  Q  H
@@ -789,9 +789,9 @@
     }
   });
 
-  // node_modules/qrcode/lib/core/galois-field.js
+  // ../../../../desktop/node_modules/qrcode/lib/core/galois-field.js
   var require_galois_field = __commonJS({
-    "node_modules/qrcode/lib/core/galois-field.js"(exports) {
+    "../../../../desktop/node_modules/qrcode/lib/core/galois-field.js"(exports) {
       var EXP_TABLE = new Uint8Array(512);
       var LOG_TABLE = new Uint8Array(256);
       (function initTables() {
@@ -822,9 +822,9 @@
     }
   });
 
-  // node_modules/qrcode/lib/core/polynomial.js
+  // ../../../../desktop/node_modules/qrcode/lib/core/polynomial.js
   var require_polynomial = __commonJS({
-    "node_modules/qrcode/lib/core/polynomial.js"(exports) {
+    "../../../../desktop/node_modules/qrcode/lib/core/polynomial.js"(exports) {
       var GF = require_galois_field();
       exports.mul = function mul(p1, p2) {
         const coeff = new Uint8Array(p1.length + p2.length - 1);
@@ -858,9 +858,9 @@
     }
   });
 
-  // node_modules/qrcode/lib/core/reed-solomon-encoder.js
+  // ../../../../desktop/node_modules/qrcode/lib/core/reed-solomon-encoder.js
   var require_reed_solomon_encoder = __commonJS({
-    "node_modules/qrcode/lib/core/reed-solomon-encoder.js"(exports, module) {
+    "../../../../desktop/node_modules/qrcode/lib/core/reed-solomon-encoder.js"(exports, module) {
       var Polynomial = require_polynomial();
       function ReedSolomonEncoder(degree) {
         this.genPoly = void 0;
@@ -890,18 +890,18 @@
     }
   });
 
-  // node_modules/qrcode/lib/core/version-check.js
+  // ../../../../desktop/node_modules/qrcode/lib/core/version-check.js
   var require_version_check = __commonJS({
-    "node_modules/qrcode/lib/core/version-check.js"(exports) {
+    "../../../../desktop/node_modules/qrcode/lib/core/version-check.js"(exports) {
       exports.isValid = function isValid(version) {
         return !isNaN(version) && version >= 1 && version <= 40;
       };
     }
   });
 
-  // node_modules/qrcode/lib/core/regex.js
+  // ../../../../desktop/node_modules/qrcode/lib/core/regex.js
   var require_regex = __commonJS({
-    "node_modules/qrcode/lib/core/regex.js"(exports) {
+    "../../../../desktop/node_modules/qrcode/lib/core/regex.js"(exports) {
       var numeric = "[0-9]+";
       var alphanumeric = "[A-Z $%*+\\-./:]+";
       var kanji = "(?:[u3000-u303F]|[u3040-u309F]|[u30A0-u30FF]|[uFF00-uFFEF]|[u4E00-u9FAF]|[u2605-u2606]|[u2190-u2195]|u203B|[u2010u2015u2018u2019u2025u2026u201Cu201Du2225u2260]|[u0391-u0451]|[u00A7u00A8u00B1u00B4u00D7u00F7])+";
@@ -927,9 +927,9 @@
     }
   });
 
-  // node_modules/qrcode/lib/core/mode.js
+  // ../../../../desktop/node_modules/qrcode/lib/core/mode.js
   var require_mode = __commonJS({
-    "node_modules/qrcode/lib/core/mode.js"(exports) {
+    "../../../../desktop/node_modules/qrcode/lib/core/mode.js"(exports) {
       var VersionCheck = require_version_check();
       var Regex = require_regex();
       exports.NUMERIC = {
@@ -1008,9 +1008,9 @@
     }
   });
 
-  // node_modules/qrcode/lib/core/version.js
+  // ../../../../desktop/node_modules/qrcode/lib/core/version.js
   var require_version = __commonJS({
-    "node_modules/qrcode/lib/core/version.js"(exports) {
+    "../../../../desktop/node_modules/qrcode/lib/core/version.js"(exports) {
       var Utils = require_utils();
       var ECCode = require_error_correction_code();
       var ECLevel = require_error_correction_level();
@@ -1103,9 +1103,9 @@
     }
   });
 
-  // node_modules/qrcode/lib/core/format-info.js
+  // ../../../../desktop/node_modules/qrcode/lib/core/format-info.js
   var require_format_info = __commonJS({
-    "node_modules/qrcode/lib/core/format-info.js"(exports) {
+    "../../../../desktop/node_modules/qrcode/lib/core/format-info.js"(exports) {
       var Utils = require_utils();
       var G15 = 1 << 10 | 1 << 8 | 1 << 5 | 1 << 4 | 1 << 2 | 1 << 1 | 1 << 0;
       var G15_MASK = 1 << 14 | 1 << 12 | 1 << 10 | 1 << 4 | 1 << 1;
@@ -1121,9 +1121,9 @@
     }
   });
 
-  // node_modules/qrcode/lib/core/numeric-data.js
+  // ../../../../desktop/node_modules/qrcode/lib/core/numeric-data.js
   var require_numeric_data = __commonJS({
-    "node_modules/qrcode/lib/core/numeric-data.js"(exports, module) {
+    "../../../../desktop/node_modules/qrcode/lib/core/numeric-data.js"(exports, module) {
       var Mode = require_mode();
       function NumericData(data) {
         this.mode = Mode.NUMERIC;
@@ -1156,9 +1156,9 @@
     }
   });
 
-  // node_modules/qrcode/lib/core/alphanumeric-data.js
+  // ../../../../desktop/node_modules/qrcode/lib/core/alphanumeric-data.js
   var require_alphanumeric_data = __commonJS({
-    "node_modules/qrcode/lib/core/alphanumeric-data.js"(exports, module) {
+    "../../../../desktop/node_modules/qrcode/lib/core/alphanumeric-data.js"(exports, module) {
       var Mode = require_mode();
       var ALPHA_NUM_CHARS = [
         "0",
@@ -1235,9 +1235,9 @@
     }
   });
 
-  // node_modules/qrcode/lib/core/byte-data.js
+  // ../../../../desktop/node_modules/qrcode/lib/core/byte-data.js
   var require_byte_data = __commonJS({
-    "node_modules/qrcode/lib/core/byte-data.js"(exports, module) {
+    "../../../../desktop/node_modules/qrcode/lib/core/byte-data.js"(exports, module) {
       var Mode = require_mode();
       function ByteData(data) {
         this.mode = Mode.BYTE;
@@ -1265,9 +1265,9 @@
     }
   });
 
-  // node_modules/qrcode/lib/core/kanji-data.js
+  // ../../../../desktop/node_modules/qrcode/lib/core/kanji-data.js
   var require_kanji_data = __commonJS({
-    "node_modules/qrcode/lib/core/kanji-data.js"(exports, module) {
+    "../../../../desktop/node_modules/qrcode/lib/core/kanji-data.js"(exports, module) {
       var Mode = require_mode();
       var Utils = require_utils();
       function KanjiData(data) {
@@ -1304,9 +1304,9 @@
     }
   });
 
-  // node_modules/dijkstrajs/dijkstra.js
+  // ../../../../desktop/node_modules/dijkstrajs/dijkstra.js
   var require_dijkstra = __commonJS({
-    "node_modules/dijkstrajs/dijkstra.js"(exports, module) {
+    "../../../../desktop/node_modules/dijkstrajs/dijkstra.js"(exports, module) {
       "use strict";
       var dijkstra = {
         single_source_shortest_paths: function(graph, s, d) {
@@ -1405,9 +1405,9 @@
     }
   });
 
-  // node_modules/qrcode/lib/core/segments.js
+  // ../../../../desktop/node_modules/qrcode/lib/core/segments.js
   var require_segments = __commonJS({
-    "node_modules/qrcode/lib/core/segments.js"(exports) {
+    "../../../../desktop/node_modules/qrcode/lib/core/segments.js"(exports) {
       var Mode = require_mode();
       var NumericData = require_numeric_data();
       var AlphanumericData = require_alphanumeric_data();
@@ -1591,9 +1591,9 @@
     }
   });
 
-  // node_modules/qrcode/lib/core/qrcode.js
+  // ../../../../desktop/node_modules/qrcode/lib/core/qrcode.js
   var require_qrcode = __commonJS({
-    "node_modules/qrcode/lib/core/qrcode.js"(exports) {
+    "../../../../desktop/node_modules/qrcode/lib/core/qrcode.js"(exports) {
       var Utils = require_utils();
       var ECLevel = require_error_correction_level();
       var BitBuffer = require_bit_buffer();
@@ -1852,9 +1852,9 @@
     }
   });
 
-  // node_modules/qrcode/lib/renderer/utils.js
+  // ../../../../desktop/node_modules/qrcode/lib/renderer/utils.js
   var require_utils2 = __commonJS({
-    "node_modules/qrcode/lib/renderer/utils.js"(exports) {
+    "../../../../desktop/node_modules/qrcode/lib/renderer/utils.js"(exports) {
       function hex2rgba(hex) {
         if (typeof hex === "number") {
           hex = hex.toString();
@@ -1932,9 +1932,9 @@
     }
   });
 
-  // node_modules/qrcode/lib/renderer/canvas.js
+  // ../../../../desktop/node_modules/qrcode/lib/renderer/canvas.js
   var require_canvas = __commonJS({
-    "node_modules/qrcode/lib/renderer/canvas.js"(exports) {
+    "../../../../desktop/node_modules/qrcode/lib/renderer/canvas.js"(exports) {
       var Utils = require_utils2();
       function clearCanvas(ctx, canvas, size) {
         ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -1985,9 +1985,9 @@
     }
   });
 
-  // node_modules/qrcode/lib/renderer/svg-tag.js
+  // ../../../../desktop/node_modules/qrcode/lib/renderer/svg-tag.js
   var require_svg_tag = __commonJS({
-    "node_modules/qrcode/lib/renderer/svg-tag.js"(exports) {
+    "../../../../desktop/node_modules/qrcode/lib/renderer/svg-tag.js"(exports) {
       var Utils = require_utils2();
       function getColorAttrib(color, attrib) {
         const alpha = color.a / 255;
@@ -2043,9 +2043,9 @@
     }
   });
 
-  // node_modules/qrcode/lib/browser.js
+  // ../../../../desktop/node_modules/qrcode/lib/browser.js
   var require_browser = __commonJS({
-    "node_modules/qrcode/lib/browser.js"(exports) {
+    "../../../../desktop/node_modules/qrcode/lib/browser.js"(exports) {
       var canPromise = require_can_promise();
       var QRCode = require_qrcode();
       var CanvasRenderer = require_canvas();
@@ -2261,7 +2261,7 @@
     }
   });
 
-  // node_modules/@noble/hashes/_u64.js
+  // ../../../../desktop/node_modules/@noble/hashes/_u64.js
   function fromBig(n, le = false) {
     if (le)
       return { h: Number(n & U32_MASK64), l: Number(n >> _32n & U32_MASK64) };
@@ -2289,7 +2289,7 @@
   }
   var U32_MASK64, _32n, fromNumH, fromNumL, shrSH, shrSL, rotrSH, rotrSL, rotrBH, rotrBL, add3L, add3H, add4L, add4H, add5L, add5H;
   var init_u64 = __esm({
-    "node_modules/@noble/hashes/_u64.js"() {
+    "../../../../desktop/node_modules/@noble/hashes/_u64.js"() {
       U32_MASK64 = /* @__PURE__ */ (() => BigInt(2 ** 32 - 1))();
       _32n = /* @__PURE__ */ BigInt(32);
       fromNumH = (n) => n / 2 ** 32 | 0;
@@ -2309,7 +2309,7 @@
     }
   });
 
-  // node_modules/@noble/hashes/utils.js
+  // ../../../../desktop/node_modules/@noble/hashes/utils.js
   function isBytes(a) {
     return a instanceof Uint8Array || ArrayBuffer.isView(a) && a.constructor.name === "Uint8Array" && "BYTES_PER_ELEMENT" in a && a.BYTES_PER_ELEMENT === 1;
   }
@@ -2462,7 +2462,7 @@
   }
   var atitle, aobject, aopts, hasHexBuiltin, hexes, oidNist;
   var init_utils = __esm({
-    "node_modules/@noble/hashes/utils.js"() {
+    "../../../../desktop/node_modules/@noble/hashes/utils.js"() {
       atitle = (title) => title ? `"${title}" ` : "";
       aobject = (value, label) => {
         if (value === null || typeof value !== "object" || Array.isArray(value))
@@ -2489,7 +2489,7 @@
     }
   });
 
-  // node_modules/@noble/hashes/_md.js
+  // ../../../../desktop/node_modules/@noble/hashes/_md.js
   function Chi(a, b, c) {
     return a & b ^ ~a & c;
   }
@@ -2498,7 +2498,7 @@
   }
   var HashMD, SHA256_IV, SHA224_IV, SHA384_IV, SHA512_IV;
   var init_md = __esm({
-    "node_modules/@noble/hashes/_md.js"() {
+    "../../../../desktop/node_modules/@noble/hashes/_md.js"() {
       init_u64();
       init_utils();
       HashMD = class {
@@ -2655,7 +2655,7 @@
     }
   });
 
-  // node_modules/@noble/hashes/sha2.js
+  // ../../../../desktop/node_modules/@noble/hashes/sha2.js
   var sha2_exports = {};
   __export(sha2_exports, {
     _SHA224: () => _SHA224,
@@ -2673,7 +2673,7 @@
   });
   var SHA256_K, SHA256_W, SHA2_32B, _SHA256, _SHA224, K512, SHA512_Kh, SHA512_Kl, SHA512_W_H, SHA512_W_L, SHA2_64B, _SHA512, _SHA384, T224_IV, T256_IV, _SHA512_224, _SHA512_256, sha256, sha224, sha512, sha384, sha512_256, sha512_224;
   var init_sha2 = __esm({
-    "node_modules/@noble/hashes/sha2.js"() {
+    "../../../../desktop/node_modules/@noble/hashes/sha2.js"() {
       init_md();
       init_u64();
       init_utils();
@@ -3147,7 +3147,7 @@
     }
   });
 
-  // node_modules/@noble/curves/utils.js
+  // ../../../../desktop/node_modules/@noble/curves/utils.js
   function aarray(item, title, inner = () => {
   }) {
     if (!Array.isArray(item))
@@ -3282,7 +3282,7 @@
   }
   var abytes2, anumber2, bytesToHex2, concatBytes2, hexToBytes2, isBytes2, randomBytes2, _0n, _1n, atitle2, bitMask, notImplemented;
   var init_utils2 = __esm({
-    "node_modules/@noble/curves/utils.js"() {
+    "../../../../desktop/node_modules/@noble/curves/utils.js"() {
       init_utils();
       /*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
       abytes2 = (value, length, title) => abytes(value, length, title);
@@ -3305,7 +3305,7 @@
     }
   });
 
-  // node_modules/@noble/curves/abstract/modular.js
+  // ../../../../desktop/node_modules/@noble/curves/abstract/modular.js
   function mod(a, b) {
     if (b <= _0n2)
       throw new Error("mod: expected positive modulus, got " + b);
@@ -3610,7 +3610,7 @@
   }
   var _0n2, _1n2, _2n, _3n, _4n, _5n, _7n, _8n, _9n, _15n, _16n, POW_WINDOWED_MIN, isNegativeLE, FIELD_FIELDS, FIELD_SQRT, _Field;
   var init_modular = __esm({
-    "node_modules/@noble/curves/abstract/modular.js"() {
+    "../../../../desktop/node_modules/@noble/curves/abstract/modular.js"() {
       init_utils2();
       /*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
       _0n2 = /* @__PURE__ */ BigInt(0);
@@ -3783,7 +3783,7 @@
     }
   });
 
-  // node_modules/@noble/curves/abstract/curve.js
+  // ../../../../desktop/node_modules/@noble/curves/abstract/curve.js
   function validatePointCons(Point) {
     const pc = Point;
     if (typeof pc !== "function")
@@ -3958,7 +3958,7 @@
   }
   var _0n3, _1n3, _4n2, BLIND_BYTES, BLIND_BITS, FW_WINDOW, TABLE_BYTES_MAX, pointWindowSizes, ScalarMultiplier;
   var init_curve = __esm({
-    "node_modules/@noble/curves/abstract/curve.js"() {
+    "../../../../desktop/node_modules/@noble/curves/abstract/curve.js"() {
       init_utils2();
       init_modular();
       /*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
@@ -4178,7 +4178,7 @@
     }
   });
 
-  // node_modules/@noble/curves/abstract/edwards.js
+  // ../../../../desktop/node_modules/@noble/curves/abstract/edwards.js
   function isEdValidXY(Fp2, CURVE, x, y) {
     const x2 = Fp2.sqr(x);
     const y2 = Fp2.sqr(y);
@@ -4625,7 +4625,7 @@
   }
   var _0n4, _1n4, _2n2, _4n3, _8n2, PrimeEdwardsPoint;
   var init_edwards = __esm({
-    "node_modules/@noble/curves/abstract/edwards.js"() {
+    "../../../../desktop/node_modules/@noble/curves/abstract/edwards.js"() {
       init_utils2();
       init_curve();
       init_modular();
@@ -4718,7 +4718,7 @@
     }
   });
 
-  // node_modules/@noble/curves/abstract/fft.js
+  // ../../../../desktop/node_modules/@noble/curves/abstract/fft.js
   function checkU32(n, title = "n") {
     if (typeof n !== "number")
       throw new TypeError(`wrong u32 integer "${title}": expected number, got type=${typeof n}`);
@@ -4948,12 +4948,12 @@
     };
   }
   var init_fft = __esm({
-    "node_modules/@noble/curves/abstract/fft.js"() {
+    "../../../../desktop/node_modules/@noble/curves/abstract/fft.js"() {
       init_modular();
     }
   });
 
-  // node_modules/@noble/curves/abstract/hash-to-curve.js
+  // ../../../../desktop/node_modules/@noble/curves/abstract/hash-to-curve.js
   function i2osp(value, length) {
     asafenumber(value);
     asafenumber(length);
@@ -5148,7 +5148,7 @@
   }
   var os2ip, _DST_scalar;
   var init_hash_to_curve = __esm({
-    "node_modules/@noble/curves/abstract/hash-to-curve.js"() {
+    "../../../../desktop/node_modules/@noble/curves/abstract/hash-to-curve.js"() {
       init_utils2();
       init_modular();
       os2ip = bytesToNumberBE;
@@ -5156,7 +5156,7 @@
     }
   });
 
-  // node_modules/@noble/curves/abstract/frost.js
+  // ../../../../desktop/node_modules/@noble/curves/abstract/frost.js
   function createFROST(opts) {
     validateObject(opts, {
       name: "string",
@@ -5886,7 +5886,7 @@
   }
   var validateSigners, validateCommitmentsNum, AggErr;
   var init_frost = __esm({
-    "node_modules/@noble/curves/abstract/frost.js"() {
+    "../../../../desktop/node_modules/@noble/curves/abstract/frost.js"() {
       init_utils();
       init_utils2();
       init_curve();
@@ -5914,7 +5914,7 @@
     }
   });
 
-  // node_modules/@noble/curves/abstract/montgomery.js
+  // ../../../../desktop/node_modules/@noble/curves/abstract/montgomery.js
   function cmask(P, swap) {
     return P + swap - (swap >> _1n5 << _1n5);
   }
@@ -6059,7 +6059,7 @@
   }
   var _0n5, _1n5, _2n3;
   var init_montgomery = __esm({
-    "node_modules/@noble/curves/abstract/montgomery.js"() {
+    "../../../../desktop/node_modules/@noble/curves/abstract/montgomery.js"() {
       init_utils2();
       init_curve();
       init_modular();
@@ -6070,7 +6070,7 @@
     }
   });
 
-  // node_modules/@noble/curves/abstract/oprf.js
+  // ../../../../desktop/node_modules/@noble/curves/abstract/oprf.js
   function createOPRF(opts) {
     validateObject(opts, {
       name: "string",
@@ -6339,7 +6339,7 @@
   }
   var _DST_scalarBytes;
   var init_oprf = __esm({
-    "node_modules/@noble/curves/abstract/oprf.js"() {
+    "../../../../desktop/node_modules/@noble/curves/abstract/oprf.js"() {
       init_utils2();
       init_curve();
       init_hash_to_curve();
@@ -6349,7 +6349,7 @@
     }
   });
 
-  // node_modules/@noble/curves/ed25519.js
+  // ../../../../desktop/node_modules/@noble/curves/ed25519.js
   var ed25519_exports = {};
   __export(ed25519_exports, {
     ED25519_TORSION_SUBGROUP: () => ED25519_TORSION_SUBGROUP,
@@ -6506,7 +6506,7 @@
   }
   var _0n6, _1n6, _2n4, _3n2, _5n2, _8n3, ed25519_CURVE_p, ed25519_CURVE, ED25519_SQRT_M1, ed25519_Point, Fp, Fn, ed25519, ed25519ctx, ed25519ph, ed25519_FROST, x25519, ELL2_C1, ELL2_C2, ELL2_C3, ELL2_J, ELL2_C1_EDWARDS, ed25519_hasher, SQRT_M1, SQRT_AD_MINUS_ONE, INVSQRT_A_MINUS_D, ONE_MINUS_D_SQ, D_MINUS_ONE_SQ, invertSqrt, MAX_255B, bytes255ToNumberLE, _RistrettoPoint, ristretto255, ristretto255_hasher, ristretto255_oprf, ristretto255_FROST, ED25519_TORSION_SUBGROUP;
   var init_ed25519 = __esm({
-    "node_modules/@noble/curves/ed25519.js"() {
+    "../../../../desktop/node_modules/@noble/curves/ed25519.js"() {
       init_sha2();
       init_utils();
       init_edwards();
@@ -6786,7 +6786,7 @@
     }
   });
 
-  // node_modules/@noble/hashes/hmac.js
+  // ../../../../desktop/node_modules/@noble/hashes/hmac.js
   var hmac_exports = {};
   __export(hmac_exports, {
     _HMAC: () => _HMAC,
@@ -6794,7 +6794,7 @@
   });
   var _HMAC, hmac;
   var init_hmac = __esm({
-    "node_modules/@noble/hashes/hmac.js"() {
+    "../../../../desktop/node_modules/@noble/hashes/hmac.js"() {
       init_utils();
       _HMAC = class {
         oHash;
@@ -6874,7 +6874,7 @@
     }
   });
 
-  // node_modules/@noble/ciphers/utils.js
+  // ../../../../desktop/node_modules/@noble/ciphers/utils.js
   function isBytes3(a) {
     return a instanceof Uint8Array || ArrayBuffer.isView(a) && a.constructor.name === "Uint8Array" && "BYTES_PER_ELEMENT" in a && a.BYTES_PER_ELEMENT === 1;
   }
@@ -7008,7 +7008,7 @@
   }
   var atitle3, aobject3, isLE, swap32IfBE, wrapCipher;
   var init_utils3 = __esm({
-    "node_modules/@noble/ciphers/utils.js"() {
+    "../../../../desktop/node_modules/@noble/ciphers/utils.js"() {
       /*! noble-ciphers - MIT License (c) 2023 Paul Miller (paulmillr.com) */
       atitle3 = (title) => title ? `"${title}" ` : "";
       aobject3 = (value, label) => {
@@ -7067,7 +7067,7 @@
     }
   });
 
-  // node_modules/@noble/ciphers/_arx.js
+  // ../../../../desktop/node_modules/@noble/ciphers/_arx.js
   function rotl(a, b) {
     return a << b | a >>> 32 - b;
   }
@@ -7191,7 +7191,7 @@
   }
   var encodeStr, sigma16_32, sigma32_32, BLOCK_LEN, BLOCK_LEN32, MAX_COUNTER, U32_EMPTY, _XorStreamPRG, createPRG;
   var init_arx = __esm({
-    "node_modules/@noble/ciphers/_arx.js"() {
+    "../../../../desktop/node_modules/@noble/ciphers/_arx.js"() {
       init_utils3();
       encodeStr = (str) => Uint8Array.from(str.split(""), (c) => c.charCodeAt(0));
       sigma16_32 = /* @__PURE__ */ (() => swap32IfBE(u32(encodeStr("expand 16-byte k"))))();
@@ -7303,13 +7303,13 @@
     }
   });
 
-  // node_modules/@noble/ciphers/_poly1305.js
+  // ../../../../desktop/node_modules/@noble/ciphers/_poly1305.js
   function u8to16(a, i) {
     return a[i++] & 255 | (a[i++] & 255) << 8;
   }
   var Poly1305, poly1305;
   var init_poly1305 = __esm({
-    "node_modules/@noble/ciphers/_poly1305.js"() {
+    "../../../../desktop/node_modules/@noble/ciphers/_poly1305.js"() {
       init_utils3();
       Poly1305 = class {
         blockLen = 16;
@@ -7560,7 +7560,7 @@
     }
   });
 
-  // node_modules/@noble/ciphers/chacha.js
+  // ../../../../desktop/node_modules/@noble/ciphers/chacha.js
   var chacha_exports = {};
   __export(chacha_exports, {
     __TESTS: () => __TESTS,
@@ -7699,7 +7699,7 @@
   }
   var chacha20orig, chacha20, xchacha20, chacha8, chacha12, __TESTS, ZEROS16, updatePadded, ZEROS32, _poly1305_aead, chacha20poly1305, xchacha20poly1305, rngChacha20, rngChacha8;
   var init_chacha = __esm({
-    "node_modules/@noble/ciphers/chacha.js"() {
+    "../../../../desktop/node_modules/@noble/ciphers/chacha.js"() {
       init_arx();
       init_poly1305();
       init_utils3();
@@ -8049,7 +8049,7 @@
         if (typeof module === "object" && module.exports) module.exports = api;
         else root.MeshPhoneCompat = api;
       })(globalThis, () => {
-        const API_LEVEL = 20;
+        const API_LEVEL = 21;
         const NEEDED = 3;
         const UPDATE_URL = "https://git.3dns.eu/dom1nic/meshup/releases/tag/nightly";
         const LEVEL_2 = "around upload sendMedia sendVoice poll vote edit delete forward retry info votes reactors typing chatSet clearChat deleteChat chatInfo contacts startChat block createGroup group fileInfo fileChunk download search stories storyMedia storySeen storyReply storyPost storyDelete storyViews";
@@ -8064,6 +8064,7 @@
         const LEVEL_17 = "startTarget";
         const LEVEL_18 = "storyPrivacy storyPrivacySet";
         const LEVEL_20 = "storyChat";
+        const LEVEL_21 = "mentionChat";
         const REQUEST_LEVEL = Object.freeze(
           Object.fromEntries([
             ...LEVEL_2.split(" ").map((t2) => [t2, 2]),
@@ -8077,7 +8078,8 @@
             ...LEVEL_16.split(" ").map((t2) => [t2, 16]),
             ...LEVEL_17.split(" ").map((t2) => [t2, 17]),
             ...LEVEL_18.split(" ").map((t2) => [t2, 18]),
-            ...LEVEL_20.split(" ").map((t2) => [t2, 20])
+            ...LEVEL_20.split(" ").map((t2) => [t2, 20]),
+            ...LEVEL_21.split(" ").map((t2) => [t2, 21])
           ])
         );
         const FEATURE_LEVEL = Object.freeze({
@@ -8114,7 +8116,9 @@
           // Videos zuschneiden: trimStartMs/trimEndMs an „storyPost“ und den Videos in „sendMedia“ (nur Felder, keine neue Anfrage).
           videoTrim: 19,
           // Aus dem Status-Betrachter in den Chat mit dem Verfasser über „storyChat“ – auch bei Status aus einem anderen Netz.
-          storyChat: 20
+          storyChat: 20,
+          // Erwähnungen in Gruppen: Vorschläge nach „@“, mentions an „send“, „edit“ und „schedule“, „mentionChat“.
+          mentions: 21
         });
         function levelOf(hello) {
           const api = Number(hello?.api);
@@ -10453,7 +10457,7 @@
   var { TabLock } = require_tabs();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+f11d9254" : "dev";
+  var VERSION = true ? "0.1.0+6a9ac08e" : "dev";
   function storage(fn, fallback = null) {
     try {
       return fn();
@@ -10818,6 +10822,12 @@
     emoji_skin_5: 'Dark',
     emoji_suggestions: 'Emoji suggestions',
     emoji_more: 'More emoji',
+    // Erwähnungen in Gruppen (mentions.js, mentionsuggest.js); mention_all steht hinter „@“ im Text.
+    mention_all: 'all',
+    mention_all_hint: 'Mention all members in this chat.',
+    mention_suggestions: 'Members to mention',
+    mention_badge: 'You were mentioned',
+    mention_notify: '@ {text}',
     you: 'You',
     cancel_reply: 'Cancel reply',
     send: 'Send',
@@ -11665,6 +11675,11 @@
     emoji_skin_5: 'Dunkel',
     emoji_suggestions: 'Emoji-Vorschläge',
     emoji_more: 'Weitere Emojis',
+    mention_all: 'alle',
+    mention_all_hint: 'Erwähne alle Mitglieder in diesem Chat.',
+    mention_suggestions: 'Mitglieder zum Erwähnen',
+    mention_badge: 'Du wurdest erwähnt',
+    mention_notify: '@ {text}',
     you: 'Du',
     cancel_reply: 'Antwort verwerfen',
     send: 'Senden',
@@ -12842,6 +12857,11 @@
  *      angelegt), bei Status aus einem anderen Netz der Einzelchat dort (über die Bridge, höchstens 15 s). Fehler
  *      STORY_NOT_FOUND, NOT_ALLOWED (eigener), START_FAILED. Ältere Handys: bei MeshUp-Kontakten über „startChat“ {key},
  *      bei Status aus einem anderen Netz nicht angeboten (storymedia.js, chatWay)
+ *  21  Erwähnungen in Gruppen wie in der App (mentions.js): Nachrichten mit mentions [{id, start, length, me, name, open}],
+ *      Chats mit mention (ungelesene Erwähnung, „@“ vor der Zahl); „send“, „edit“ und „schedule“ nehmen mentions
+ *      [{id, start, length}], „chatInfo“ nennt je Mitglied mentionName und detail (für die Vorschläge nach „@“),
+ *      „mentionChat“ {chat, member} → {chat} öffnet den Chat mit einem erwähnten Mitglied. Ältere Handys: keine Vorschläge,
+ *      Erwähnungen nur als Text
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -12851,7 +12871,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 20;
+  const API_LEVEL = 21;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -12872,6 +12892,7 @@
   const LEVEL_17 = 'startTarget';
   const LEVEL_18 = 'storyPrivacy storyPrivacySet';
   const LEVEL_20 = 'storyChat';
+  const LEVEL_21 = 'mentionChat';
 
   /** Anfrage → nötige Stufe; was hier fehlt, gibt es seit Stufe 1. */
   const REQUEST_LEVEL = Object.freeze(
@@ -12888,6 +12909,7 @@
       ...LEVEL_17.split(' ').map((t) => [t, 17]),
       ...LEVEL_18.split(' ').map((t) => [t, 18]),
       ...LEVEL_20.split(' ').map((t) => [t, 20]),
+      ...LEVEL_21.split(' ').map((t) => [t, 21]),
     ]),
   );
 
@@ -12927,6 +12949,8 @@
     videoTrim: 19,
     // Aus dem Status-Betrachter in den Chat mit dem Verfasser über „storyChat“ – auch bei Status aus einem anderen Netz.
     storyChat: 20,
+    // Erwähnungen in Gruppen: Vorschläge nach „@“, mentions an „send“, „edit“ und „schedule“, „mentionChat“.
+    mentions: 21,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */
@@ -13477,7 +13501,9 @@
   /**
    * Formatierten Text als DOM-Knoten (nur createElement/createTextNode – nie innerHTML mit Nutzertext).
    * options: links (Funktion text → [{start, end, url}], sonst keine Links), compact (eine Zeile: keine
-   * Zitat-/Listenblöcke), doc (Dokument, Standard document). Zurück: Liste von Knoten.
+   * Zitat-/Listenblöcke), doc (Dokument, Standard document), mentions (Erwähnungen [{id, start, length, me, open}] im
+   * Rohtext, mentions.js – als <span class="mention"> mit data-mention, meine mit „me“, antippbar mit open). Zurück:
+   * Liste von Knoten.
    */
   function render(text, options = {}) {
     const doc = options.doc || globalThis.document;
@@ -13486,10 +13512,24 @@
     const shown = parsed.display;
     const items = [];
     for (const s of parsed.spans) items.push({ start: parsed.toDisplay(s.start), end: parsed.toDisplay(s.end), rs: s.start, re: s.end, kind: s.style, prio: 1 });
+    for (const m of options.mentions || []) {
+      const re = m.start + m.length;
+      if (m.start >= 0 && re <= value.length) items.push({ start: parsed.toDisplay(m.start), end: parsed.toDisplay(re), rs: m.start, re, kind: 'mention', mention: m, prio: 1.5 });
+    }
     for (const l of links) items.push({ start: parsed.toDisplay(l.start), end: parsed.toDisplay(l.end), rs: l.start, re: l.end, kind: 'link', url: l.url, prio: 2 });
     items.sort((x, y) => x.rs - y.rs || y.re - x.re || x.prio - y.prio);
 
     const element = (item) => {
+      if (item.kind === 'mention') {
+        const span = doc.createElement('span');
+        span.className = item.mention.me ? 'mention me' : 'mention';
+        span.setAttribute('data-mention', item.mention.id);
+        if (item.mention.open) {
+          span.setAttribute('role', 'link');
+          span.setAttribute('tabindex', '0');
+        }
+        return span;
+      }
       if (item.kind === 'link') {
         const a = doc.createElement('a');
         a.setAttribute('href', '#');
@@ -16859,6 +16899,475 @@ document.addEventListener(
 window.addEventListener('resize', () => hideEmojiSuggest());
 
 
+// ---- src/renderer/mentions.js ----
+'use strict';
+
+/*
+ * Erwähnungen in Gruppen (@Name) wie bei WhatsApp – dieselben Regeln wie Mentions.kt in der App (app/…/meshup/util); beide
+ * prüfen dieselben Fälle (app/src/test/resources/mention_cases.json). Eine Erwähnung ist {id, start, length}: Bereich in
+ * UTF-16-Einheiten des Rohtexts (samt Markierungszeichen der Formatierung) mit dem sichtbaren „@Name“; id = Schlüssel des
+ * Mitglieds, wie es in dieser Gruppe auftritt, in Netz-Chats die x:-ID, „*“ = alle. Der Name steht immer im Text.
+ *
+ *  - Beim Tippen (edit) wandern die Bereiche mit. Wer in eine Erwähnung hinein löscht, löscht sie ganz; wer darin tippt,
+ *    macht sie zu gewöhnlichem Text.
+ *  - Vorschläge (query) nach einem „@“ am Wortanfang, solange bis zur Schreibmarke höchstens MAX_QUERY Zeichen ohne
+ *    Zeilenumbruch stehen und die Stelle nicht schon in einer Erwähnung liegt.
+ *  - Angezeigt wird der Name, unter dem man die Person kennt (display, vom Handy als name an der Erwähnung).
+ *
+ * Läuft in der Oberfläche (window.MeshMentions) und unter Node (test/mentions.test.js).
+ */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.MeshMentions = api;
+})(globalThis, () => {
+  const MAX = 100;
+  const MAX_ID = 255;
+  const MAX_QUERY = 40;
+  const ALL = '*';
+  const OPENERS = '([{"\'„“‚‘«»‹›*_~';
+  const MARK_CHARS = '*_~`';
+  const SPACE = /\s/u;
+
+  const end = (m) => m.start + m.length;
+  const isSpace = (c) => c !== undefined && SPACE.test(c);
+
+  /** Nur brauchbare Bereiche: mit „@“ am Anfang, ganz im Text, ohne Überlappung, nach Lage sortiert, höchstens max. */
+  function clean(mentions, text, max = MAX) {
+    if (!Array.isArray(mentions) || !mentions.length || !text) return [];
+    const out = [];
+    for (const m of [...mentions].filter(Boolean).sort((a, b) => a.start - b.start)) {
+      if (typeof m.id !== 'string' || !m.id || m.id.length > MAX_ID || !Number.isInteger(m.start) || !Number.isInteger(m.length)) continue;
+      if (m.start < 0 || m.length < 2 || end(m) > text.length || text[m.start] !== '@') continue;
+      if (out.length && m.start < end(out[out.length - 1])) continue;
+      out.push({ id: m.id, start: m.start, length: m.length });
+      if (out.length >= max) break;
+    }
+    return out;
+  }
+
+  /** Vor dem Senden: Leerraum außen weg, höchstens maxLength Zeichen – die Bereiche rücken mit. → {text, mentions}. */
+  function trimmed(text, mentions, maxLength) {
+    const lead = text.length - text.trimStart().length;
+    const out = text.trim().slice(0, maxLength);
+    return { text: out, mentions: clean((mentions || []).map((m) => ({ ...m, start: m.start - lead })), out) };
+  }
+
+  /** Kleinster geänderter Bereich; mehrdeutig verschoben, dass er an der Schreibmarke endet (wie Mentions.diff). */
+  function diff(old, now, caret) {
+    const shorter = Math.min(old.length, now.length);
+    let p = 0;
+    while (p < shorter && old[p] === now[p]) p++;
+    let s = 0;
+    while (s < shorter - p && old[old.length - 1 - s] === now[now.length - 1 - s]) s++;
+    let start = p;
+    let oldEnd = old.length - s;
+    let newEnd = now.length - s;
+    if (Number.isInteger(caret) && caret >= 0 && caret < newEnd) {
+      const t = newEnd - caret;
+      if (t <= start && old.slice(oldEnd - t, oldEnd) === now.slice(newEnd - t, newEnd)) {
+        start -= t;
+        oldEnd -= t;
+        newEnd -= t;
+      }
+    }
+    return { start, oldEnd, newEnd };
+  }
+
+  /**
+   * Text von old zu now geändert (caret = Schreibmarke danach oder null). → {text, mentions, caret}: text weicht von now
+   * ab, wenn eine Erwähnung ganz wegfiel (dann caret an ihrer Stelle). expand = false: nie ganz löschen.
+   */
+  function edit(old, now, mentions, caret = null, expand = true) {
+    if (old === now || !mentions?.length) return { text: now, mentions: mentions || [], caret: null };
+    const d = diff(old, now, caret);
+    const removed = d.oldEnd - d.start;
+    const inserted = d.newEnd - d.start;
+    if (expand && inserted === 0 && removed > 0) {
+      const hit = mentions.find((m) => d.start >= m.start && d.oldEnd <= end(m) && removed < m.length);
+      if (hit) {
+        const text = now.slice(0, hit.start) + now.slice(end(hit) - removed);
+        const rest = mentions.filter((m) => m !== hit).map((m) => (m.start >= end(hit) ? { ...m, start: m.start - hit.length } : m));
+        return { text, mentions: rest, caret: hit.start };
+      }
+    }
+    const delta = inserted - removed;
+    const kept = [];
+    for (const m of mentions) {
+      if (end(m) <= d.start) kept.push(m);
+      else if (m.start >= d.oldEnd) kept.push({ ...m, start: m.start + delta });
+    }
+    return { text: now, mentions: kept, caret: null };
+  }
+
+  /** Wird an cursor gerade ein Name nach „@“ getippt? → {start, end, text} oder null. */
+  function query(text, cursor, mentions = []) {
+    if (!Number.isInteger(cursor) || cursor < 0 || cursor > text.length) return null;
+    for (let i = cursor - 1; i >= 0 && cursor - i <= MAX_QUERY + 1; i--) {
+      const c = text[i];
+      if (c === '\n' || c === '\r') return null;
+      if (c !== '@') continue;
+      const before = i > 0 ? text[i - 1] : undefined;
+      if (before !== undefined && !isSpace(before) && !OPENERS.includes(before)) return null;
+      if (mentions.some((m) => i >= m.start && i < end(m))) return null;
+      const q = text.slice(i + 1, cursor);
+      if (isSpace(q[0]) || (q.match(/ /g) || []).length > 2) return null;
+      return { start: i, end: cursor, text: q };
+    }
+    return null;
+  }
+
+  /** Name für den Text: eine Zeile, Leerraum zusammengefasst, ohne „@“ am Anfang. */
+  function label(name) {
+    return String(name ?? '').replace(/\s+/gu, ' ').trim().replace(/^@+/, '') || '?';
+  }
+
+  /** Statt der Suche q „@Name “ einsetzen und merken. → {text, mentions, caret}. */
+  function insert(text, mentions, q, id, name) {
+    const shown = `@${label(name)}`;
+    const space = q.end < text.length && text[q.end] === ' ';
+    const tail = space ? '' : ' ';
+    const out = text.slice(0, q.start) + shown + tail + text.slice(q.end);
+    const delta = shown.length + tail.length - (q.end - q.start);
+    const kept = [];
+    for (const m of mentions || []) {
+      if (end(m) <= q.start) kept.push(m);
+      else if (m.start >= q.end) kept.push({ ...m, start: m.start + delta });
+    }
+    kept.push({ id, start: q.start, length: shown.length });
+    kept.sort((a, b) => a.start - b.start);
+    return { text: out, mentions: kept, caret: q.start + shown.length + 1 };
+  }
+
+  /** Anzeige mit den eigenen Namen (nameOf(id) → Name oder null). → {text, mentions}. */
+  function display(text, mentions, nameOf) {
+    if (!mentions?.length) return { text, mentions: mentions || [] };
+    let out = '';
+    let pos = 0;
+    const shown = [];
+    for (const m of [...mentions].sort((a, b) => a.start - b.start)) {
+      if (m.start < pos || end(m) > text.length) continue;
+      out += text.slice(pos, m.start);
+      const raw = nameOf(m.id);
+      const name = raw == null ? null : label(raw);
+      const piece = name && ![...name].some((c) => c === '\n' || MARK_CHARS.includes(c)) ? `@${name}` : text.slice(m.start, end(m));
+      shown.push({ ...m, start: out.length, length: piece.length });
+      out += piece;
+      pos = end(m);
+    }
+    out += text.slice(pos);
+    return { text: out, mentions: shown };
+  }
+
+  /** Klein, ohne Akzente („Zoë“ findet man mit „zoe“). */
+  function fold(s) {
+    return String(s ?? '').toLowerCase().normalize('NFD').replace(/\p{M}+/gu, '');
+  }
+
+  const words = (s) => s.split(/[ \-_.]/);
+
+  /** Rang der Suche: 0 Anfang, 1 Wort, 2 extra (Nummer, Name in der Gruppe) beginnt so bzw. Ziffern darin, null nichts. */
+  function match(name, q, extra = null) {
+    const f = fold(String(q ?? '').trim());
+    if (!f) return 0;
+    const n = fold(name);
+    if (n.startsWith(f)) return 0;
+    if (words(n).slice(1).some((w) => w.startsWith(f)) || n.includes(` ${f}`)) return 1;
+    if (extra == null) return null;
+    const x = fold(extra);
+    if (x.startsWith(f) || words(x).some((w) => w.startsWith(f)) || x.includes(` ${f}`)) return 2;
+    const digits = f.replace(/\D/g, '');
+    const number = /^[\d +]+$/.test(f);
+    return number && digits.length >= 3 && String(extra).replace(/\D/g, '').includes(digits) ? 2 : null;
+  }
+
+  /** Bin ich gemeint? self = meine Identität im Chat, main = mein Konto, own(id) = weiterer eigener Schlüssel. */
+  function isMe(id, self, main, own = () => false) {
+    return id === ALL || id === self || (self === main && own(id));
+  }
+
+  /**
+   * Vorschläge zur Suche q: zuerst „alle“ (passt allLabel), dann die Mitglieder ohne mich, erst Namensanfang, dann Wort,
+   * dann Nummer, je alphabetisch. people = [{id, mentionName, name, detail, me}] aus „chatInfo“. → [{person|null}].
+   */
+  function suggestions(people, q, allLabel) {
+    const others = (people || []).filter((p) => p && !p.me && p.id);
+    const ranked = [];
+    for (const p of others) {
+      const shown = p.name || p.mentionName;
+      const ranks = [match(shown, q, p.detail ?? null), match(p.mentionName || shown, q)].filter((r) => r != null);
+      if (ranks.length) ranked.push([Math.min(...ranks), p]);
+    }
+    ranked.sort((a, b) => a[0] - b[0] || fold(a[1].name || a[1].mentionName).localeCompare(fold(b[1].name || b[1].mentionName)));
+    const list = ranked.map(([, p]) => ({ person: p }));
+    return others.length && match(allLabel, q) != null ? [{ person: null }, ...list] : list;
+  }
+
+  return { MAX, MAX_ID, MAX_QUERY, ALL, clean, trimmed, edit, query, label, insert, display, fold, match, isMe, suggestions };
+});
+
+
+// ---- src/renderer/mentionsuggest.js ----
+'use strict';
+/* global MeshMentions, h, t, api, avatar, toast, errorText, canUse, openChat, openPanel, insertIntoField, S */
+
+/*
+ * Erwähnungen in Gruppen am Computer und im Browser – wie in der App (Funktionsstufe 21 des Handys, Regeln in mentions.js):
+ *
+ *  - Im Eingabefeld merkt sich das Feld seine Erwähnungen (field._mentions, bezogen auf field._mentionBasis). Bei jeder
+ *    Eingabe wandern sie mit (trackFieldMentions, vor den übrigen input-Listenern); wer in eine Erwähnung hinein löscht,
+ *    löscht sie ganz, wer darin tippt, macht sie zu Text. fieldMentions liefert sie zum Senden, setFieldMentions setzt sie
+ *    mit dem Text (Entwurf, Bearbeiten).
+ *  - „@“ am Wortanfang öffnet über dem Feld die Vorschläge wie bei WhatsApp: eine Karte in der Farbe des Felds, so breit
+ *    wie dieses; zuerst „@alle“ mit Gruppensymbol und Erklärung, dann die Mitglieder ohne mich (Profilbild bzw. Initialen,
+ *    Name, Nummer im Netz), gefiltert nach dem Weitergetippten. ↑/↓ wählen, Enter oder Tab übernehmen (Enter sendet dann
+ *    nicht), Esc schließt, Klick übernimmt. Die Mitglieder kommen aus „chatInfo“ (mentionName = so steht es im Text).
+ *  - Ein Klick auf eine Erwähnung in einer Blase öffnet den Chat mit der Person samt ihrer Info („mentionChat“).
+ */
+
+/** Offene Liste (höchstens eine): Feld, Einträge, Auswahl, Suche; dismissed = mit Esc geschlossen für dieses „@“. */
+const mentionSuggest = { field: null, el: null, items: [], sel: 0, query: null, start: -1, dismissed: null };
+
+/** Mitglieder je Chat aus „chatInfo“: chat → {at, people} bzw. {promise}; nach MENTION_PEOPLE_MS neu. */
+const mentionPeopleCache = new Map();
+const MENTION_PEOPLE_MS = 60 * 1000;
+
+/** Mitglieder für die Vorschläge, sofern schon geladen (sonst null – loadMentionPeople holt sie). */
+function mentionPeopleNow(chat) {
+  const e = mentionPeopleCache.get(chat);
+  return e?.people && Date.now() - e.at < MENTION_PEOPLE_MS ? e.people : null;
+}
+
+function loadMentionPeople(chat) {
+  const e = mentionPeopleCache.get(chat);
+  if (e?.promise) return e.promise;
+  const promise = api
+    .rpc('chatInfo', { chat })
+    .then((info) => {
+      const people = (info.members || [])
+        .filter((m) => m.key)
+        .map((m) => ({ id: m.key, mentionName: m.mentionName || m.name, name: m.name || m.mentionName, detail: m.detail ?? null, avatarId: m.avatarId ?? null, me: !!m.me }));
+      mentionPeopleCache.set(chat, { at: Date.now(), people });
+      return people;
+    })
+    .catch(() => {
+      mentionPeopleCache.delete(chat);
+      return null;
+    });
+  mentionPeopleCache.set(chat, { ...e, promise });
+  return promise;
+}
+
+/** Erwähnungen zum Text des Felds setzen (Entwurf, Bearbeiten, nach dem Senden leer). */
+function setFieldMentions(field, mentions) {
+  if (!field) return;
+  field._mentionBasis = field.value;
+  field._mentions = MeshMentions.clean(mentions || [], field.value);
+}
+
+/** Erwähnungen im Feld, nachgezogen auf den Text (etwa nach Rückgängig – angebrochene werden Text). */
+function fieldMentions(field) {
+  if (!field) return [];
+  const now = field.value;
+  if ((field._mentionBasis ?? now) !== now && field._mentions?.length) {
+    field._mentions = MeshMentions.edit(field._mentionBasis, now, field._mentions, null, false).mentions;
+  }
+  field._mentionBasis = now;
+  return field._mentions || [];
+}
+
+/** Nach einer Eingabe: Erwähnungen wandern mit; in eine hinein gelöscht, fällt sie ganz weg. */
+function trackFieldMentions(field) {
+  const now = field.value;
+  // Gerade gewählter Vorschlag (acceptMentionSuggest): seine Bereiche gelten, wenn der Text so dasteht.
+  const pending = field._pendingMentions;
+  field._pendingMentions = null;
+  if (pending && pending.text === now) {
+    field._mentions = pending.mentions;
+    field._mentionBasis = now;
+    return;
+  }
+  const old = field._mentionBasis ?? now;
+  if (old === now || !field._mentions?.length) {
+    field._mentionBasis = now;
+    return;
+  }
+  const caret = field.selectionStart === field.selectionEnd ? field.selectionStart : null;
+  const r = MeshMentions.edit(old, now, field._mentions, caret, true);
+  if (r.text !== now && r.caret != null) {
+    field.setRangeText('', r.caret, r.caret + (now.length - r.text.length), 'start');
+    if (field.value !== r.text) field.value = r.text;
+  }
+  field._mentions = r.mentions;
+  field._mentionBasis = field.value;
+}
+
+function hideMentionSuggest() {
+  const s = mentionSuggest;
+  s.el?.remove();
+  if (s.field) {
+    s.field.setAttribute('aria-expanded', 'false');
+    s.field.removeAttribute('aria-activedescendant');
+  }
+  s.el = null;
+  s.items = [];
+  s.query = null;
+}
+
+function selectMentionSuggest(i) {
+  const s = mentionSuggest;
+  if (!s.el) return;
+  s.sel = i;
+  for (const [k, item] of [...s.el.children].entries()) {
+    item.classList.toggle('selected', k === i);
+    item.setAttribute('aria-selected', String(k === i));
+  }
+  const item = s.el.children[i];
+  item?.scrollIntoView({ block: 'nearest' });
+  if (item) s.field.setAttribute('aria-activedescendant', item.id);
+}
+
+/** Vorschlag i übernehmen: „@Name “ statt der Suche, per insertText (Strg+Z, input-Ereignis wie beim Tippen). */
+function acceptMentionSuggest(i) {
+  const s = mentionSuggest;
+  const field = s.field;
+  const item = s.items[i];
+  if (!field || !item) return;
+  const before = field.value;
+  const spans = fieldMentions(field);
+  const q = MeshMentions.query(before, field.selectionStart, spans);
+  hideMentionSuggest();
+  if (!q) return;
+  const p = item.person;
+  const r = MeshMentions.insert(before, spans, q, p ? p.id : MeshMentions.ALL, p ? p.mentionName || p.name : t('mention_all'));
+  const inserted = r.text.slice(q.start, r.text.length - (before.length - q.end));
+  field._pendingMentions = { text: r.text, mentions: r.mentions };
+  insertIntoField(field, inserted, q.start, q.end);
+  field.setSelectionRange(r.caret, r.caret);
+}
+
+/** Liste zur Suche vor dem Cursor zeigen, nachziehen oder schließen. */
+function updateMentionSuggest(field) {
+  const s = mentionSuggest;
+  const chat = field.mentionChat?.();
+  if (!chat || document.activeElement !== field || field.selectionStart !== field.selectionEnd) return hideMentionSuggest();
+  const q = MeshMentions.query(field.value, field.selectionStart, fieldMentions(field));
+  if (!q) {
+    s.dismissed = null;
+    return hideMentionSuggest();
+  }
+  if (s.dismissed && s.dismissed.field === field && s.dismissed.start === q.start && s.dismissed.chat === chat) return hideMentionSuggest();
+  const people = mentionPeopleNow(chat);
+  if (!people) {
+    hideMentionSuggest();
+    loadMentionPeople(chat).then((list) => list && field.isConnected && updateMentionSuggest(field));
+    return undefined;
+  }
+  if (s.el && s.field === field && s.query === q.text && s.start === q.start) return undefined;
+  const items = MeshMentions.suggestions(people, q.text, t('mention_all'));
+  hideMentionSuggest();
+  if (!items.length) return undefined;
+  Object.assign(s, { field, items, sel: 0, query: q.text, start: q.start });
+  s.el = h(
+    'div',
+    { class: 'mention-suggest', id: 'mention-suggest', role: 'listbox', 'aria-label': t('mention_suggestions') },
+    items.map((item, i) => {
+      const p = item.person;
+      return h(
+        'div',
+        {
+          class: `ms-item${i === 0 ? ' selected' : ''}`,
+          id: `mention-suggest-${i}`,
+          role: 'option',
+          'aria-selected': String(i === 0),
+          'data-mention': p ? p.id : MeshMentions.ALL,
+          // Fokus und Cursor bleiben im Feld.
+          onmousedown: (e) => e.preventDefault(),
+          onmousemove: () => s.sel !== i && selectMentionSuggest(i),
+          onclick: () => acceptMentionSuggest(i),
+        },
+        p ? avatar(p.avatarId, 36, p.name, p.id) : avatar(null, 36, '', null, true),
+        h(
+          'div',
+          { class: 'ms-body' },
+          h('div', { class: 'ms-name' }, p ? p.name : `@${t('mention_all')}`),
+          p ? (p.detail ? h('div', { class: 'ms-detail' }, p.detail) : null) : h('div', { class: 'ms-detail' }, t('mention_all_hint')),
+        ),
+      );
+    }),
+  );
+  document.body.append(s.el);
+  // Direkt über dem Feld (bzw. dem Kasten darum), genauso breit, höchstens bis zum oberen Fensterrand.
+  const r = (field.mentionSuggestBox?.() || field).getBoundingClientRect();
+  s.el.style.left = `${Math.round(Math.max(8, r.left))}px`;
+  s.el.style.width = `${Math.round(Math.min(Math.max(r.width, 260), window.innerWidth - 16))}px`;
+  s.el.style.bottom = `${Math.round(window.innerHeight - r.top + 6)}px`;
+  s.el.style.maxHeight = `${Math.round(Math.min(4.5 * 52 + 12, r.top - 14))}px`;
+  field.setAttribute('aria-expanded', 'true');
+  field.setAttribute('aria-controls', 'mention-suggest');
+  field.setAttribute('aria-activedescendant', 'mention-suggest-0');
+  return undefined;
+}
+
+/** Tasten, solange die Liste offen ist – vor den Tasten des Felds selbst (Enter sendet dann nicht). */
+function mentionSuggestKey(e, field) {
+  const s = mentionSuggest;
+  if (!s.el || s.field !== field || e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return;
+  const n = s.items.length;
+  if (e.key === 'ArrowDown') selectMentionSuggest((s.sel + 1) % n);
+  else if (e.key === 'ArrowUp') selectMentionSuggest((s.sel + n - 1) % n);
+  else if ((e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey) acceptMentionSuggest(s.sel);
+  else if (e.key === 'Escape') {
+    s.dismissed = { field, start: s.start, chat: field.mentionChat?.() };
+    hideMentionSuggest();
+  } else return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+}
+
+/**
+ * Erwähnungen an ein Eingabefeld hängen. chat() = ID des Chats, in dem man jemanden erwähnen kann (Gruppe bzw. Netz-Gruppe,
+ * Handy ab Stufe 21), sonst null – dann bleibt es beim Mitwandern der Bereiche ohne Vorschläge. box: Element, über dem die
+ * Liste erscheint. Vor attachEmojiSuggest aufrufen: Die Tasten hören dann zuerst hier.
+ */
+function attachMentionSuggest(field, { box = null, chat = () => null } = {}) {
+  field.mentionSuggestBox = box;
+  field.mentionChat = chat;
+  if (field._mentionBasis === undefined) setFieldMentions(field, []);
+  field.addEventListener('keydown', (e) => mentionSuggestKey(e, field), true);
+  // Capture: vor dem input-Listener des Felds selbst (Entwurf, Senden-Knopf), der den Stand danach braucht.
+  field.addEventListener('input', () => trackFieldMentions(field), true);
+  field.addEventListener('input', () => updateMentionSuggest(field));
+  for (const type of ['click', 'keyup', 'focus']) field.addEventListener(type, (e) => (e.type !== 'keyup' || !['ArrowUp', 'ArrowDown', 'Enter', 'Tab', 'Escape'].includes(e.key)) && updateMentionSuggest(field));
+  field.addEventListener('blur', () => mentionSuggest.field === field && hideMentionSuggest());
+}
+
+/** Erwähnung in einer Blase angeklickt: Chat mit der Person öffnen, rechts ihre Info („mentionChat“, Stufe 21). */
+async function openMention(id) {
+  const chat = S.open;
+  if (!chat || !id || !canUse('mentions')) return;
+  try {
+    // „member“, nicht „id“: Das trägt jede Anfrage schon als Kennung der Antwort.
+    const r = await api.rpc('mentionChat', { chat, member: id });
+    await openChat(r.chat);
+    openPanel('info');
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
+
+// Klick daneben schließt die Liste (auch wenn das Feld dabei verschwindet).
+document.addEventListener(
+  'mousedown',
+  (e) => {
+    const s = mentionSuggest;
+    if (s.el && !s.el.contains(e.target) && e.target !== s.field) hideMentionSuggest();
+  },
+  true,
+);
+window.addEventListener('resize', () => hideMentionSuggest());
+
+
 // ---- src/renderer/voicewave.js ----
 'use strict';
 
@@ -17165,7 +17674,8 @@ window.addEventListener('resize', () => hideEmojiSuggest());
  * letzte Nachricht die eigene ist, deren Zeit und – von neueren Handys – ihre ID (lastId).
  *
  *   - Benachrichtigt wird nur zu neuen, ungelesenen, fremden Nachrichten in nicht stummen Chats – und nicht, wenn das
- *     Fenster den Chat gerade zeigt und vorn ist.
+ *     Fenster den Chat gerade zeigt und vorn ist. Stumme Chats melden sich wie bei WhatsApp doch, sobald darin eine
+ *     ungelesene Erwähnung von mir neu dazukommt (mention, Stufe 21 – persönlich oder „@alle“).
  *   - Je Nachricht höchstens einmal: Gemerkt werden die Nachrichten (Chat + lastId, ohne ID Zeit und Zahl), zu denen
  *     schon benachrichtigt wurde bzw. die das Handy schon als gelesen gemeldet hat. Der Merker übersteht ein neues
  *     Verbinden; doppelte oder verspätete Listen melden nichts zweimal.
@@ -17264,15 +17774,18 @@ window.addEventListener('resize', () => hideEmojiSuggest());
         const key = messageKey(c);
         const lastTime = Number(c.lastTime) || 0;
         const prev = before.get(c.id);
-        known.set(c.id, { unread, key, lastTime });
+        const mention = c.mention === true;
+        known.set(c.id, { unread, key, lastTime, mention });
+        // Stumm, aber eine Erwähnung von mir kam neu dazu: meldet sich trotzdem (nur diese, nicht jede weitere Nachricht).
+        const quiet = c.muted && !(mention && !prev?.mention);
         // Gelesen (Zahl auf 0 bzw. gesunken) oder stumm geschaltet: Die Benachrichtigung des Chats verschwindet.
-        if (this.shown.has(c.id) && (unread === 0 || c.muted || (prev && unread < prev.unread))) {
+        if (this.shown.has(c.id) && (unread === 0 || (c.muted && !mention) || (prev && unread < prev.unread))) {
           this.shown.delete(c.id);
           close.push(c.id);
         }
         // Gelesen, eigene oder stumme: diese Nachricht nie (mehr) melden – auch nicht, wenn eine verspätete Liste sie
         // noch einmal als ungelesen zeigt.
-        if (unread === 0 || c.lastOutgoing === true || c.muted) {
+        if (unread === 0 || c.lastOutgoing === true || quiet) {
           this.remember(key);
           continue;
         }
@@ -20210,7 +20723,7 @@ function startMusicLoop() {
 /* global floatTop, api, S, h, icon, t, toast, errorText, closeFloating, placeNear, dialog, KIND, STATUS, fmtTime, avatar, renderComposer, renderMessages,
    openReactions, copyImageMessage, saveMessageFile, openMessageFile, overlayRoot, replyText, quoteEl, setStarred, setPinned, quoteThumb, canUse,
    lockTitle, openPanel, closePanel, panelHead, sameDay, isYesterday, fmtDayMonth, fmtFull, plainText, emojiCount, bigEmojiEl, bubbleEl, tickIcon,
-   fmtShort, metaEl, currentChat, avatarKind, MeshDelivery, cardEl, openCard, saveCard, netBadge, MeshNetCaps */
+   fmtShort, metaEl, currentChat, avatarKind, MeshDelivery, cardEl, openCard, saveCard, netBadge, MeshNetCaps, MeshMentions, setFieldMentions, editMentionsOf */
 
 /*
  * Was man mit einer Nachricht tun kann (Menü per Rechtsklick oder ⌄): antworten, reagieren,
@@ -20332,20 +20845,25 @@ function startEdit(m) {
   const input = document.getElementById('input');
   if (input) {
     input.value = m.text || '';
+    // Erwähnungen bleiben beim Bearbeiten erhalten (und lassen sich ergänzen, mentionsuggest.js).
+    setFieldMentions(input, editMentionsOf(m));
     input.focus();
     input.selectionStart = input.selectionEnd = input.value.length;
     input.dispatchEvent(new Event('input'));
   }
 }
 
-async function saveEdit(text) {
+/** Bearbeitung speichern; mentions = Erwähnungen im Feld (Stufe 21, ältere Handys überlesen sie). */
+async function saveEdit(raw, mentionsIn = []) {
   const m = S.editing;
   if (!m) return;
   S.editing = null;
   renderComposer();
-  if (!text.trim() || text.trim() === (m.text || '').trim()) return;
+  const { text, mentions } = MeshMentions.trimmed(raw, mentionsIn, raw.length);
+  const same = JSON.stringify(mentions) === JSON.stringify(editMentionsOf(m));
+  if (!text || (text === (m.text || '').trim() && same)) return;
   try {
-    await api.rpc('edit', { message: m.id, text: text.trim() });
+    await api.rpc('edit', { message: m.id, text, ...(mentions.length || !same ? { mentions } : {}) });
   } catch (e) {
     toast(errorText(e));
   }
@@ -25741,7 +26259,8 @@ function runChatAction(id, en) {
 // ---- src/renderer/extras.js ----
 'use strict';
 /* global api, S, h, icon, t, toast, errorText, closeFloating, renderSidebar, jumpTo, chatTime, fmtTime, panelHead, overlayRoot, fmtFull, duration,
-   placeNear, openPanel, renderPanel, renderComposer, stopTyping, fmtShort, previewNodes, formattedNodes, MeshEmoticons */
+   placeNear, openPanel, renderPanel, renderComposer, stopTyping, fmtShort, previewNodes, formattedNodes, MeshEmoticons, MeshMentions, fieldMentions,
+   setFieldMentions */
 
 /*
  * Chat-Extras am Computer: markierte Nachrichten (Stern), angepinnte Nachrichten, „Einmal ansehen“
@@ -26012,7 +26531,10 @@ function scheduleDialog({ title, text, at, editText, confirm, onConfirm }) {
 /** Text aus dem Eingabefeld planen (Rechtsklick auf Senden). */
 function scheduleFromComposer() {
   // Getippte Emoticons, die noch dastehen (etwa am Ende), werden vorher zu Emojis (emoticons.js).
-  const text = MeshEmoticons.finishField(document.getElementById('input')).trim();
+  const input = document.getElementById('input');
+  const raw = MeshEmoticons.finishField(input);
+  // Erwähnungen gehen mit (Stufe 21).
+  const { text, mentions } = MeshMentions.trimmed(raw, fieldMentions(input), raw.length);
   if (!text || !S.open) return;
   const chat = S.open;
   const replyTo = S.replyTo?.id || null;
@@ -26022,13 +26544,15 @@ function scheduleFromComposer() {
     confirm: t('sched_confirm'),
     onConfirm: async (at) => {
       try {
-        await api.rpc('schedule', { chat, text, at, replyTo });
+        await api.rpc('schedule', { chat, text, at, replyTo, ...(mentions.length ? { mentions } : {}) });
         toast(t('sched_done', { time: scheduledLabel(at) }));
         if (S.open === chat) {
           const box = document.getElementById('input');
           if (box && box.value.trim() === text) {
             box.value = '';
+            setFieldMentions(box, []);
             S.drafts.delete(chat);
+            S.draftMentions.delete(chat);
           }
           if (S.replyTo?.id === replyTo) S.replyTo = null;
           stopTyping();
@@ -29538,7 +30062,7 @@ MeshCallAudio.onLevels(onCallLevels);
    musicEl, isAudioFile, pauseMusic, musicPreview, toggleEmojiPanel, openReactionPicker, attachEmojiSuggest, updateEmojiSuggest, hideEmojiSuggest, emojiUsed,
    MeshNotify, MeshMotion, pollEnded, pollStatus, schedulePollRender, locreqState, locreqUntil, scheduleLocreqRender, locreqConfirm,
    MeshEmoticons, chatRowMenuButton, onChatRowContextMenu, onChatRowMenuKey, MeshImageFile, callDuration, MeshNetCaps,
-   videoNoteEl, sweepVideoNotes, MeshVideoNoteState */
+   videoNoteEl, sweepVideoNotes, MeshVideoNoteState, MeshMentions, attachMentionSuggest, setFieldMentions, fieldMentions, openMention */
 
 /*
  * Oberfläche von MeshUp am Computer. Alle Daten kommen per RPC vom Handy (window.meshup.rpc);
@@ -29744,6 +30268,8 @@ const S = {
   replyTo: null,
   // Im Browser überstehen Entwürfe das Neuladen (src/web/api.js), am Computer bleiben sie im Speicher.
   drafts: api.drafts?.() ?? new Map(),
+  /** Erwähnungen in den Entwürfen (mentionsuggest.js): Chat → [{id, start, length}], nur in dieser Sitzung. */
+  draftMentions: new Map(),
   focused: document.hasFocus(),
   // Wann benachrichtigen, wann schließen, Zähler am Symbol (notifyrules.js).
   notifier: new MeshNotify.ChatNotifier(),
@@ -30557,6 +31083,8 @@ function chatRowEl(c) {
         c.groupCall ? h('span', { class: 'call-live', title: t('call_group_running') }, icon('call')) : null,
         c.muted ? icon('muted', 'muted-icon') : null,
         c.pinned ? icon('pin', 'muted-icon') : null,
+        // Ungelesene Erwähnung von mir (Stufe 21): rundes „@“ vor der Zahl wie bei WhatsApp.
+        c.mention ? h('span', { class: 'badge mention-badge', title: t('mention_badge'), 'aria-label': t('mention_badge') }, '@') : null,
         c.unread > 0 ? h('span', { class: 'badge' }, c.unread > 99 ? '99+' : String(c.unread)) : null,
         chatRowMenuButton(c),
       ),
@@ -30993,6 +31521,13 @@ function onMessagesClick(e) {
     api.openExternal(a.dataset.url);
     return;
   }
+  // Erwähnung angeklickt: Chat mit der Person samt Info (mentionsuggest.js).
+  const mention = e.target.closest('.mention[role="link"]');
+  if (mention) {
+    e.stopPropagation();
+    openMention(mention.dataset.mention);
+    return;
+  }
   // Uhr bzw. Häkchen an einer noch nicht zugestellten Nachricht: warum (Nachrichteninfo rechts).
   const pending = e.target.closest('[data-pending]');
   const m = pending && S.msgs.find((x) => x.id === pending.closest('.msg')?.dataset.id);
@@ -31026,6 +31561,19 @@ function scrollToBottom(smooth = false) {
  */
 function textWithLinks(text) {
   return MeshTextFormat.render(text || '', { links: MeshLinks.findLinks });
+}
+
+/**
+ * Text einer Nachricht in der Blase samt Erwähnungen (Stufe 21, mentions.js): mit dem Namen, unter dem man die Person
+ * kennt (name vom Handy), hervorgehoben – meine bzw. „@alle“ stärker –, antippbar, wenn das Handy es erlaubt (open).
+ */
+function messageTextNodes(m, text) {
+  const raw = text || '';
+  if (!m?.mentions?.length || raw !== (m.text || '')) return textWithLinks(raw);
+  const byStart = new Map(m.mentions.map((x) => [x.start, x]));
+  const spans = MeshMentions.clean(m.mentions, raw).map((x) => ({ ...byStart.get(x.start), ...x }));
+  const shown = MeshMentions.display(raw, spans, (id) => spans.find((x) => x.id === id)?.name ?? null);
+  return MeshTextFormat.render(shown.text, { links: MeshLinks.findLinks, mentions: shown.mentions });
 }
 
 /** Formatiert wird wie in der App nur Text und Bildunterschriften – keine Dateinamen, Systemtexte o. Ä. */
@@ -31723,7 +32271,7 @@ function bubbleEl(m, showSender) {
   if (m.story && !m.deleted) bubble.append(storyQuoteEl(m));
   const quote = replyQuoteEl(m);
   if (quote) bubble.append(quote);
-  const caption = (text) => h('div', { class: 'text' }, textWithLinks(text), h('span', { class: 'meta-space' }));
+  const caption = (text) => h('div', { class: 'text' }, messageTextNodes(m, text), h('span', { class: 'meta-space' }));
   if (m.deleted) {
     bubble.append(h('div', { class: 'text deleted' }, m.outgoing ? t('deleted_mine') : t('deleted'), h('span', { class: 'meta-space' })), metaEl(m));
   } else if (m.viewOnce) {
@@ -31840,8 +32388,8 @@ function albumBubble(list, showSender) {
   const shown = list.slice(0, 4);
   const extra = list.length - shown.length;
   bubble.append(h('div', { class: `album-grid n${Math.min(4, list.length)}` }, shown.map((m, i) => albumTile(m, i === 3 && extra > 0 ? extra : 0))));
-  const captionText = list.map((m) => m.text).find(Boolean);
-  if (captionText) bubble.append(h('div', { class: 'text' }, textWithLinks(captionText), h('span', { class: 'meta-space' })), metaEl(last));
+  const captioned = list.find((m) => m.text);
+  if (captioned) bubble.append(h('div', { class: 'text' }, messageTextNodes(captioned, captioned.text), h('span', { class: 'meta-space' })), metaEl(last));
   else bubble.append(metaEl(last, true));
   const reactions = reactionsEl(first);
   if (reactions) bubble.append(reactions);
@@ -32148,7 +32696,7 @@ async function openChat(id) {
   api.closeNotifications?.(id);
   if (S.open !== id) {
     const input = document.getElementById('input');
-    if (S.open && input && !S.editing) S.drafts.set(S.open, input.value);
+    if (S.open && input && !S.editing) saveDraftOf(S.open, input);
     stopTyping();
     stopRecording(true);
     rememberChat();
@@ -32208,7 +32756,7 @@ async function openChat(id) {
 function closeChat() {
   if (!S.open) return;
   const input = document.getElementById('input');
-  if (input && !S.editing) S.drafts.set(S.open, input.value);
+  if (input && !S.editing) saveDraftOf(S.open, input);
   stopTyping();
   stopRecording(true);
   rememberChat();
@@ -32289,6 +32837,24 @@ function markRead(seen = false) {
 
 function composer() {
   return h('div', { class: 'composer', id: 'composer' });
+}
+
+/** Entwurf des Chats samt seinen Erwähnungen merken. */
+function saveDraftOf(chat, input) {
+  S.drafts.set(chat, input.value);
+  const mentions = fieldMentions(input);
+  if (mentions.length) S.draftMentions.set(chat, mentions);
+  else S.draftMentions.delete(chat);
+}
+
+/** In welchem Chat man jemanden erwähnen kann: Gruppen und Netz-Gruppen, in denen man schreibt, Handy ab Stufe 21. */
+function mentionChatOf(chat) {
+  return chat && chat.group && !chat.broadcast && chat.active !== false && chat.netKind !== 'channel' && canUse('mentions') ? chat.id : null;
+}
+
+/** Erwähnungen einer Nachricht zum Bearbeiten (die Bereiche des Handys, ohne Anzeige-Felder). */
+function editMentionsOf(m) {
+  return (m?.mentions || []).map((x) => ({ id: x.id, start: x.start, length: x.length }));
 }
 
 /** Antwort- bzw. Bearbeiten-Leiste über dem Eingabefeld (oder null). */
@@ -32392,7 +32958,7 @@ function renderComposer() {
         applyFormat(input, marker);
       } else if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
-        if (S.editing) saveEdit(MeshEmoticons.finishField(input));
+        if (S.editing) saveEdit(MeshEmoticons.finishField(input), fieldMentions(input));
         else send();
       } else if (e.key === 'ArrowUp' && !input.value && !S.editing) {
         // Wie bei WhatsApp: ↑ im leeren Feld bearbeitet die letzte eigene Nachricht.
@@ -32405,6 +32971,10 @@ function renderComposer() {
     },
   });
   input.value = S.editing ? S.editing.text || '' : S.drafts.get(S.open) || '';
+  // Erwähnungen (mentionsuggest.js): wandern beim Tippen mit; „@“ zeigt in Gruppen die Mitglieder – vor den „:“-Vorschlägen,
+  // damit ihre Tasten zuerst dort ankommen.
+  setFieldMentions(input, S.editing ? editMentionsOf(S.editing) : S.draftMentions.get(S.open));
+  attachMentionSuggest(input, { box: () => input.closest('.compose-box') || input, chat: () => mentionChatOf(currentChat()) });
   // „:“-Vorschläge (emojipicker.js): ↑/↓, Enter/Tab und Esc gehen bei offener Liste dorthin – Enter sendet dann nicht.
   attachEmojiSuggest(input, { box: () => input.closest('.compose-box') || input });
   const emojiBtn = h('button', { class: 'icon-btn', title: t('emoji'), disabled: !connected }, icon('emoji'));
@@ -32426,7 +32996,7 @@ function renderComposer() {
   const sendTitle = S.editing ? t('save') : t('send');
   const sendBtn = h(
     'button',
-    { class: 'send', id: 'send-btn', title: sendTitle, 'aria-label': sendTitle, disabled: !connected, onclick: () => (S.editing ? saveEdit(MeshEmoticons.finishField(input)) : send()) },
+    { class: 'send', id: 'send-btn', title: sendTitle, 'aria-label': sendTitle, disabled: !connected, onclick: () => (S.editing ? saveEdit(MeshEmoticons.finishField(input), fieldMentions(input)) : send()) },
     icon(S.editing ? 'check' : 'send'),
   );
   // Rechtsklick auf Senden (wie langer Druck in der App): „Senden planen“ (extras.js).
@@ -32540,7 +33110,7 @@ function composerChanged() {
   const input = document.getElementById('input');
   const action = document.getElementById('compose-action');
   if (!input || !action) return;
-  if (S.open && !S.editing) S.drafts.set(S.open, input.value);
+  if (S.open && !S.editing) saveDraftOf(S.open, input);
   // Ein Netz ohne Sprachnachrichten (netcaps.js): immer der Senden-Knopf statt des Mikrofons.
   const ready = !!S.editing || !!input.value.trim() || !MeshNetCaps.allows(currentChat(), 'voice');
   action.classList.toggle('ready', ready);
@@ -32611,13 +33181,17 @@ async function send() {
   const input = document.getElementById('input');
   if (!input || !S.open) return;
   // Getippte Emoticons, die noch dastehen (etwa am Ende), werden vorher zu Emojis (emoticons.js).
-  const text = MeshEmoticons.finishField(input).trim();
+  const raw = MeshEmoticons.finishField(input);
+  // Erwähnungen rücken mit, wenn außen Leerraum wegfällt (wie auf dem Handy).
+  const { text, mentions } = MeshMentions.trimmed(raw, fieldMentions(input), raw.length);
   if (!text) return;
   const chat = S.open;
   const replyTo = S.replyTo?.id || null;
   input.value = '';
+  setFieldMentions(input, []);
   autosize(input);
   S.drafts.delete(chat);
+  S.draftMentions.delete(chat);
   S.replyTo = null;
   stopTyping();
   closeFloating();
@@ -32626,7 +33200,8 @@ async function send() {
   renderComposer();
   renderMessages(true, { animate: true });
   try {
-    await api.rpc('send', { chat, text, replyTo });
+    // Stufe 21: mit Erwähnungen; ältere Handys überlesen sie und senden nur den Text.
+    await api.rpc('send', { chat, text, replyTo, ...(mentions.length ? { mentions } : {}) });
   } catch (e) {
     toast(t('send_failed', { error: errorText(e) }));
     S.msgs = S.msgs.filter((m) => !(m.id.startsWith('pending-') && m.text === text));
@@ -32634,6 +33209,7 @@ async function send() {
       const box = document.getElementById('input');
       if (box) {
         box.value = text;
+        setFieldMentions(box, mentions);
         autosize(box);
         composerChanged();
       }
@@ -32655,7 +33231,9 @@ function onChats(chats) {
     // Ohne Markierungszeichen der Formatierung – Benachrichtigungen können nicht formatieren. Je Chat eine: Mit
     // mehreren Ungelesenen steht ihre Zahl hinter dem Namen.
     const title = unread > 1 ? `${c.title} (${unread > 99 ? '99+' : unread})` : c.title;
-    const body = prefs.preview ? plainPreview(c.lastText, c.lastKind) || t('new_message') : t('new_message');
+    const line = prefs.preview ? plainPreview(c.lastText, c.lastKind) || t('new_message') : t('new_message');
+    // Erwähnt (Stufe 21): „@“ davor – so meldet sich auch ein stummer Chat (notifyrules.js).
+    const body = c.mention ? t('mention_notify', { text: line }) : line;
     api.notify({ title, body, chat: c.id, key, avatarId: c.avatarId || null });
   }
   api.badge(r.badge);

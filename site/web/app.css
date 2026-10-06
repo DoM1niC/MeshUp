@@ -1161,6 +1161,13 @@ body.has-titlebar :is(.boot, .call-layer, .overlay, .send-dialog, .sos-overlay, 
   flex: none;
 }
 
+/* Ungelesene Erwähnung: rundes „@“ vor der Zahl wie bei WhatsApp. */
+.chat-row .badge.mention-badge {
+  min-width: 20px;
+  padding: 0;
+  font-size: 13px;
+}
+
 .chat-row .muted-icon {
   width: 18px;
   height: 18px;
@@ -1574,6 +1581,28 @@ body.has-titlebar :is(.boot, .call-layer, .overlay, .send-dialog, .sos-overlay, 
 
 .text a {
   color: var(--accent);
+}
+
+/* Erwähnungen „@Name“ (mentions.js, textformat.js) wie bei WhatsApp: in der Farbe der Links, ohne Unterstrich; meine
+   (bzw. „@alle“) fett und hinterlegt, antippbare mit Zeiger. */
+.mention {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.mention.me {
+  font-weight: 700;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  border-radius: 4px;
+  padding: 0 2px;
+}
+
+.mention[role='link'] {
+  cursor: pointer;
+}
+
+.mention[role='link']:hover {
+  text-decoration: underline;
 }
 
 /* Formatierung wie bei WhatsApp (textformat.js): Monospace, Code, Zitat- und Listenzeilen. */
@@ -2586,6 +2615,53 @@ body.has-titlebar :is(.boot, .call-layer, .overlay, .send-dialog, .sos-overlay, 
 
 .ep-code,
 .ep-hint {
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+
+/* „@“-Vorschläge wie bei WhatsApp: Karte in der Farbe des Felds, so breit wie dieses, direkt darüber (mentionsuggest.js). */
+.mention-suggest {
+  position: fixed;
+  z-index: 95;
+  background: var(--input);
+  border-radius: 16px;
+  box-shadow: var(--menu-shadow);
+  padding: 6px 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.ms-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 6px 14px;
+  cursor: pointer;
+}
+
+.ms-item.selected {
+  background: var(--selected);
+}
+
+.ms-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.ms-name,
+.ms-detail {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ms-name {
+  font-size: 14.6px;
+  font-weight: 500;
+}
+
+.ms-detail {
   color: var(--text-2);
   font-size: 12.5px;
 }
