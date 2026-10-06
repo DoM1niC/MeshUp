@@ -46,24 +46,14 @@ test('Ton: Wahl übersteht Neuladen, gesperrter Speicher heißt automatisch', ()
   assert.doesNotThrow(() => M.saveSound(blocked, true));
 });
 
-test('Ton: zurück auf automatisch (Rechtsklick → „Ton automatisch“, Umschalt+M)', () => {
+test('Ton: ohne Wahl mit Ton, gemerkte Wahl gilt (die frühere Automatik gibt es nicht mehr)', () => {
   const m = memory();
+  assert.equal(M.startMuted(M.loadSound(m.storage)), false, 'nichts gemerkt: mit Ton');
   M.saveSound(m.storage, true);
-  assert.equal(M.loadSound(m.storage), true);
-  // Automatisch: Eintrag weg, beim nächsten Video-Status (und nach dem Neuladen) wieder mit Ton.
-  M.saveSound(m.storage, M.soundAfter('auto', true, true));
-  assert.equal(M.SOUND_KEY in m.data, false);
-  assert.equal(M.loadSound(m.storage), null);
-  assert.equal(M.startMuted(M.loadSound(m.storage)), false);
-  for (const manual of [true, false, null]) for (const shown of [true, false]) assert.equal(M.soundAfter('auto', manual, shown), null);
-  // Umschalten: das Gegenteil von dem, was zu hören ist (auch wenn der Browser automatisch stumm geschaltet hat).
-  assert.equal(M.soundAfter('toggle', null, false), true);
-  assert.equal(M.soundAfter('toggle', null, true), false);
-  assert.equal(M.soundAfter('toggle', true, true), false);
-  // „Ton automatisch“ abgehakt: was zu hören ist, wird zur eigenen Wahl; eine eigene Wahl bleibt.
-  assert.equal(M.soundAfter('keep', null, false), false);
-  assert.equal(M.soundAfter('keep', null, true), true);
-  assert.equal(M.soundAfter('keep', true, false), true);
+  assert.equal(M.startMuted(M.loadSound(m.storage)), true, 'gemerkt stumm');
+  M.saveSound(m.storage, false);
+  assert.equal(M.startMuted(M.loadSound(m.storage)), false, 'gemerkt mit Ton');
+  assert.equal(typeof M.soundAfter, 'undefined', '„Ton automatisch“ ist weg');
   // Gesperrter Speicher: kein Fehler.
   assert.doesNotThrow(() =>
     M.saveSound(() => {

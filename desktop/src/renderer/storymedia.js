@@ -37,7 +37,7 @@
     }
   }
 
-  /** Eigene Wahl merken; null = zurück auf automatisch (Eintrag entfernt). */
+  /** Eigene Wahl merken (true = stumm); null entfernt den Eintrag. */
   function saveSound(storage, muted) {
     try {
       if (muted === null) storage().removeItem(SOUND_KEY);
@@ -47,18 +47,7 @@
     }
   }
 
-  /**
-   * Eigene Wahl nach einer Handlung: „toggle“ (Klick aufs Symbol, Taste M) = das Gegenteil von dem, was gerade zu hören
-   * ist (shownMuted); „auto“ (Rechtsklick → „Ton automatisch“ angehakt, Umschalt+M) = keine eigene Wahl mehr; „keep“
-   * („Ton automatisch“ abgehakt) = was gerade zu hören ist, wird zur eigenen Wahl.
-   */
-  function soundAfter(action, manual, shownMuted) {
-    if (action === 'auto') return null;
-    if (action === 'keep') return manual ?? !!shownMuted;
-    return !shownMuted;
-  }
-
-  /** Stumm anfangen? Nur mit eigener Wahl „stumm“ – automatisch mit Ton (sperrt der Browser das, siehe play in panels.js). */
+  /** Stumm anfangen? Nur mit gemerkter Wahl „stumm“ – sonst mit Ton (sperrt der Browser das, siehe playVideo in panels.js). */
   function startMuted(manual) {
     return manual === true;
   }
@@ -218,7 +207,7 @@
   }
 
   return {
-    SOUND_KEY, TEXT_IMAGE, KIND, LIGHT_LUMINANCE, parseSound, loadSound, saveSound, soundAfter, startMuted, luminance, isLightBackground, linkHost,
+    SOUND_KEY, TEXT_IMAGE, KIND, LIGHT_LUMINANCE, parseSound, loadSound, saveSound, startMuted, luminance, isLightBackground, linkHost,
     wideLinkImage, fileName, lineRuns, textStoryPng,
   };
 });
