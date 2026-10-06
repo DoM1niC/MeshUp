@@ -14,9 +14,11 @@
  * macOS: Anmeldeobjekt über app.setLoginItemSettings (ab macOS 13 SMAppService – evtl. erst in den
  *   Systemeinstellungen zu erlauben, Zustand „requires-approval“).
  *
- * Ein- oder aus liest immer das System selbst – wer den Eintrag in den Systemeinstellungen entfernt, sieht das
- * hier. Gestartet wird mit --autostart (macOS: wasOpenedAtLogin). Ob dann das Fenster aufgeht, entscheidet
- * erst der Start („Im Hintergrund starten“, Merker im Store) – Umschalten muss den Eintrag nicht neu schreiben.
+ * Standard an: Beim ersten Start (Merker autostartDefault im Store) schaltet MeshUp den Autostart einmal ein,
+ * danach gilt nur noch, was eingestellt ist. Ein- oder aus liest immer das System selbst – wer den Eintrag in den
+ * Systemeinstellungen entfernt, sieht das hier. Gestartet wird mit --autostart (macOS: wasOpenedAtLogin). Ob dann das
+ * Fenster aufgeht, entscheidet erst der Start („Im Infobereich starten“, ebenfalls Standard an, Merker im Store) –
+ * Umschalten muss den Eintrag nicht neu schreiben.
  *
  * Nicht verfügbar beim Entwickeln (npm start), in Testläufen (MESHUP_HIDDEN, MESHUP_SCREENSHOT) und unter Linux,
  * wenn APPIMAGE nur geerbt ist. Testhilfe: MESHUP_AUTOSTART_TEST=1 schaltet unter Linux auch ohne Paket frei
@@ -31,8 +33,10 @@ const { escapeValue, execArg, ownAppImage, DESKTOP_ID } = require('./desktopentr
 const ARG = '--autostart';
 /** Kennzeichen unserer Datei: Nur eine solche wird überschrieben oder gelöscht. */
 const MARKER = 'X-MeshUp-Autostart';
-/** Merker im Store (flags.json): true = beim Autostart das Fenster öffnen (Standard: im Hintergrund). */
+/** Merker im Store (flags.json): true = beim Autostart das Fenster öffnen (Standard: nur im Infobereich). */
 const SETTING_SHOW = 'autostartShowWindow';
+/** Merker im Store: Der Standard (Autostart an) wurde schon einmal gesetzt – danach entscheidet nur noch die Einstellung. */
+const SETTING_DEFAULT = 'autostartDefault';
 
 const log = {
   info: (m) => console.log(`[autostart] ${m}`),
@@ -160,6 +164,18 @@ async function xdgRefresh({ base, exec }) {
   return xdgSet({ base, exec, enabled: true });
 }
 
+/**
+ * Beim ersten Start einmal einschalten (Standard an). Der Merker kommt zuerst: Schlägt das Einschalten fehl, wird es
+ * nicht bei jedem Start erneut versucht – und wer den Autostart danach ausschaltet, bekommt ihn nie zurück.
+ * Ergebnis: true, wenn jetzt eingeschaltet wurde.
+ */
+async function applyDefault({ store, enable }) {
+  if (store.flag(SETTING_DEFAULT)) return false;
+  store.setFlag(SETTING_DEFAULT);
+  await enable();
+  return true;
+}
+
 /** Wurde dieser Lauf vom Autostart gestartet? */
 function launchedAtLogin({ platform = process.platform, argv = process.argv, loginItem = null } = {}) {
   if (argv.includes(ARG)) return true;
@@ -222,10 +238,15 @@ function startAutostart({ store, canHide }) {
     store.setFlag(SETTING_SHOW, !on);
     return state();
   });
-  if (current.kind === 'xdg') {
-    run(() => xdgRefresh({ base, exec: current.exec }))
-      .then((r) => r === 'written' && log.info(`${entryFile(base)} auf ${current.exec} nachgezogen`))
-      .catch((e) => log.warn(`nicht möglich: ${e.message}`));
+  if (current.kind) {
+    run(async () => {
+      if (await applyDefault({ store, enable: () => apply(true) })) {
+        log.info('Standard: beim Anmelden an');
+        return;
+      }
+      if (current.kind !== 'xdg') return;
+      if ((await xdgRefresh({ base, exec: current.exec })) === 'written') log.info(`${entryFile(base)} auf ${current.exec} nachgezogen`);
+    }).catch((e) => log.warn(`nicht möglich: ${e.message}`));
   }
 
   const atLogin = launchedAtLogin({ loginItem: process.platform === 'darwin' ? () => app.getLoginItemSettings() : null });
@@ -244,10 +265,12 @@ module.exports = {
   xdgState,
   xdgSet,
   xdgRefresh,
+  applyDefault,
   launchedAtLogin,
   configHome,
   entryFile,
   isActive,
   ARG,
   SETTING_SHOW,
+  SETTING_DEFAULT,
 };

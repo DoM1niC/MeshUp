@@ -13,7 +13,8 @@ const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'meshup-autostart-'));
 process.env.XDG_CONFIG_HOME = scratch;
 test.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
 
-const { plan, autostartEntry, xdgState, xdgSet, xdgRefresh, launchedAtLogin, configHome, entryFile, isActive, ARG } = require('../src/main/autostart');
+const { plan, autostartEntry, xdgState, xdgSet, xdgRefresh, applyDefault, launchedAtLogin, configHome, entryFile, isActive, ARG, SETTING_DEFAULT } = require('../src/main/autostart');
+const { Store } = require('../src/main/store');
 
 let n = 0;
 const freshBase = () => fs.mkdtempSync(path.join(scratch, `home${++n}-`));
@@ -149,4 +150,25 @@ test('Beim Anmelden gestartet: --autostart, unter macOS fragt es das System', ()
   assert.equal(launchedAtLogin({ platform: 'darwin', argv: ['/x/MeshUp'], loginItem: () => ({ wasOpenedAtLogin: false }) }), false);
   // wasOpenedAtLogin gibt es nur unter macOS
   assert.equal(launchedAtLogin({ platform: 'linux', argv: ['/x'], loginItem: () => ({ wasOpenedAtLogin: true }) }), false);
+});
+
+test('Standard an: beim ersten Start einmal eingeschaltet – danach gilt nur noch die Einstellung', async () => {
+  const store = new Store(freshBase());
+  let enabled = 0;
+  const enable = async () => {
+    enabled++;
+  };
+  assert.equal(await applyDefault({ store, enable }), true);
+  assert.equal(enabled, 1);
+  assert.equal(store.flag(SETTING_DEFAULT), true, 'gemerkt');
+  // Ausgeschaltet oder nicht: Spätere Starts schalten nie wieder ein.
+  assert.equal(await applyDefault({ store, enable }), false);
+  assert.equal(await applyDefault({ store: new Store(store.dir), enable }), false, 'auch nach dem Neustart');
+  assert.equal(enabled, 1);
+});
+
+test('Standard an: Schlägt das Einschalten fehl, wird es nicht bei jedem Start erneut versucht', async () => {
+  const store = new Store(freshBase());
+  await assert.rejects(applyDefault({ store, enable: async () => { throw new Error('kein Schreibrecht'); } }), /kein Schreibrecht/);
+  assert.equal(await applyDefault({ store, enable: async () => assert.fail('nicht noch einmal') }), false);
 });

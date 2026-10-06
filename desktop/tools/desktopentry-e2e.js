@@ -10,8 +10,8 @@
  * Schalter „Im App-Menü anzeigen“ in Einstellungen → Allgemein (aus → Eintrag und Symbole weg, an → wieder da), dass ein
  * zweiter Start nichts neu schreibt, MESHUP_NO_DESKTOP_INTEGRATION=1 aufräumt und ein Lauf mit nur
  * geerbter APPIMAGE (etwa aus dem Terminal einer anderen AppImage) gar nichts anlegt. Dazu „Beim Anmelden starten“
- * und „Im Hintergrund starten“: autostart/meshup.desktop in einem XDG_CONFIG_HOME im Testordner (Testhilfe
- * MESHUP_AUTOSTART_TEST=1), Merker im Store, ein Start mit --autostart.
+ * und „Im Infobereich starten“: autostart/meshup.desktop in einem XDG_CONFIG_HOME im Testordner (Testhilfe
+ * MESHUP_AUTOSTART_TEST=1) – beim ersten Start von selbst an, aus bleibt aus –, Merker im Store, ein Start mit --autostart.
  *
  *   node tools/desktopentry-e2e.js [--dir <Ordner>] [--port 47625] [--debug-port 9483] [--keep] [--shots <Ordner>]
  *
@@ -254,15 +254,11 @@ async function main() {
     // 3a. Autostart: Schalter in Einstellungen → Allgemein, Datei in XDG_CONFIG_HOME/autostart.
     let auto = await page.eval(AUTOSTART_ITEMS);
     check('Einstellungen: „Allgemein“ in der Liste', auto.listed === true, JSON.stringify(auto));
-    check('Autostart: aus, „Im Hintergrund starten“ gesperrt', auto.autostart?.label === 'Beim Anmelden starten' && auto.autostart.checked === false && auto.background?.label === 'Im Hintergrund starten' && auto.background.disabled === true, JSON.stringify(auto));
-    check('Noch keine Autostart-Datei', !fs.existsSync(autostartFile));
-    await page.eval("document.querySelector('#sidebar .autostart-setting input').click()");
-    await waitFor('Autostart-Datei', () => fs.existsSync(autostartFile));
-    check('Eingeschaltet: autostart/meshup.desktop mit --autostart', fs.readFileSync(autostartFile, 'utf8') === autostartEntry(appImage), fs.readFileSync(autostartFile, 'utf8').split('\n').find((l) => l.startsWith('Exec=')));
-    check('Hinweis nach dem Einschalten', (await waitFor('Hinweis', () => page.eval("document.getElementById('toast')?.textContent === 'MeshUp startet jetzt beim Anmelden' && 'ok'"))) === 'ok');
-    auto = await page.eval(AUTOSTART_ITEMS);
+    // Standard an: Der erste Start hat den Autostart schon eingeschaltet.
+    check('Standard: autostart/meshup.desktop schon beim ersten Start, mit --autostart', fs.existsSync(autostartFile) && fs.readFileSync(autostartFile, 'utf8') === autostartEntry(appImage), fs.existsSync(autostartFile) ? fs.readFileSync(autostartFile, 'utf8').split('\n').find((l) => l.startsWith('Exec=')) : 'fehlt');
+    check('Standard gemerkt', JSON.parse(fs.readFileSync(path.join(data, 'flags.json'), 'utf8')).autostartDefault === true);
     // Ohne Symbol im Infobereich (MESHUP_NO_TRAY) ginge ein Fenster, das zu bleibt, nie wieder auf.
-    check('Ohne Infobereich: „Im Hintergrund starten“ gesperrt', auto.autostart?.checked === true && auto.background?.disabled === true && auto.background.checked === false, JSON.stringify(auto));
+    check('Autostart an, „Im Infobereich starten“ ohne Infobereich gesperrt', auto.autostart?.label === 'Beim Anmelden starten' && auto.autostart.checked === true && auto.background?.label === 'Im Infobereich starten' && auto.background.disabled === true && auto.background.checked === false, JSON.stringify(auto));
     await page.shot(shots, 'allgemein-autostart');
     await page.shot(shots, 'allgemein-autostart', true);
     check('Merker „Im Hintergrund“: per Kanal umschaltbar', (await page.eval('window.meshupAutostart.setBackground(false)')).background === false && JSON.parse(fs.readFileSync(path.join(data, 'flags.json'), 'utf8')).autostartShowWindow === true);
@@ -271,11 +267,24 @@ async function main() {
     await page.eval("document.querySelector('#sidebar .autostart-setting input').click()");
     await waitFor('Autostart-Datei entfernt', () => !fs.existsSync(autostartFile));
     check('Ausgeschaltet: Autostart-Datei entfernt', !fs.existsSync(autostartFile));
-    await page.eval("document.querySelector('#sidebar .autostart-setting input').click()");
-    await waitFor('Autostart-Datei wieder da', () => fs.existsSync(autostartFile));
+    check('Hinweis nach dem Ausschalten', (await waitFor('Hinweis', () => page.eval("document.getElementById('toast')?.textContent === 'MeshUp startet nicht mehr beim Anmelden' && 'ok'"))) === 'ok');
+    auto = await page.eval(AUTOSTART_ITEMS);
+    check('Einstellungen: Autostart jetzt aus', auto.autostart?.checked === false, JSON.stringify(auto));
 
     let log = await run.stop();
     check('Protokoll nennt Anlegen und Entfernen', /\[app-menu\] .*meshup\.desktop für .* geschrieben/.test(log) && /\[app-menu\] .*entfernt \(abgeschaltet\)/.test(log));
+    check('Protokoll nennt den Standard (Autostart an)', /\[autostart\] Standard: beim Anmelden an/.test(log), log.match(/\[autostart\].*/g)?.join(' | ') || '');
+
+    // 3b. Neustart: Der Standard gilt nur einmal – aus bleibt aus. Dann wieder an.
+    run = await launch({});
+    await sleep(1500);
+    check('Neustart: ausgeschalteter Autostart bleibt aus', !fs.existsSync(autostartFile));
+    auto = await page.eval(AUTOSTART_ITEMS);
+    await page.eval("document.querySelector('#sidebar .autostart-setting input').click()");
+    await waitFor('Autostart-Datei wieder da', () => fs.existsSync(autostartFile));
+    check('Eingeschaltet: Autostart-Datei wieder da', fs.readFileSync(autostartFile, 'utf8') === autostartEntry(appImage));
+    check('Hinweis nach dem Einschalten', (await waitFor('Hinweis', () => page.eval("document.getElementById('toast')?.textContent === 'MeshUp startet jetzt beim Anmelden' && 'ok'"))) === 'ok');
+    await run.stop();
 
     // 4. Zweiter Start – wie vom Autostart: nichts neu schreiben.
     const autoMtime = fs.statSync(autostartFile).mtimeMs;

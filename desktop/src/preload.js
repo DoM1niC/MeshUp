@@ -101,7 +101,7 @@ contextBridge.exposeInMainWorld('meshupDesktopEntry', {
   set: (enabled) => ipcRenderer.invoke('desktop-entry:set', !!enabled),
 });
 
-// „Beim Anmelden starten“ und „Im Hintergrund starten“: Hauptprozess in main/autostart.js, Schalter in renderer/autostart.js.
+// „Beim Anmelden starten“ und „Im Infobereich starten“: Hauptprozess in main/autostart.js, Schalter in renderer/autostart.js.
 contextBridge.exposeInMainWorld('meshupAutostart', {
   state: () => ipcRenderer.invoke('autostart:state'),
   set: (enabled) => ipcRenderer.invoke('autostart:set', !!enabled),

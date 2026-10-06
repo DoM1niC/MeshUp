@@ -2,7 +2,8 @@
 /* global renderSidebar, toast */
 
 /*
- * „Beim Anmelden starten“ und „Im Hintergrund starten“ in Einstellungen → Allgemein (Hauptprozess:
+ * „Beim Anmelden starten“ und „Im Infobereich starten“ (macOS: „Im Hintergrund starten“), beide Standard an, in
+ * Einstellungen → Allgemein (Hauptprozess:
  * main/autostart.js – unter Linux die Datei in ~/.config/autostart, unter Windows und macOS das Anmeldeobjekt).
  * Wie desktopentry.js hängt sich der Schalter über das Ereignis „meshup-settings“ ein (nav.js); im Browser gibt
  * es window.meshupAutostart nicht, dann bleibt alles weg. Texte en/de, Sprache wie in i18n.js.
@@ -15,7 +16,8 @@
     en: {
       label: 'Start at login',
       hint: 'MeshUp starts by itself when you sign in to this computer',
-      background: 'Start in the background',
+      background: 'Start in the notification area',
+      backgroundMac: 'Start in the background',
       backgroundHint: 'At login only the icon in the notification area appears, the window stays closed',
       backgroundHintMac: 'At login the window stays closed – open MeshUp from the Dock',
       backgroundNoTray: 'Only possible with an icon in the notification area',
@@ -28,7 +30,8 @@
     de: {
       label: 'Beim Anmelden starten',
       hint: 'MeshUp startet von selbst, wenn du dich an diesem Computer anmeldest',
-      background: 'Im Hintergrund starten',
+      background: 'Im Infobereich starten',
+      backgroundMac: 'Im Hintergrund starten',
       backgroundHint: 'Beim Anmelden erscheint nur das Symbol im Infobereich, das Fenster bleibt zu',
       backgroundHintMac: 'Beim Anmelden bleibt das Fenster zu – MeshUp öffnest du über das Dock',
       backgroundNoTray: 'Geht nur mit Symbol im Infobereich',
@@ -91,7 +94,7 @@
     e.detail.add({
       kind: 'toggle',
       cls: 'autostart-background-setting',
-      title: texts.background,
+      title: mac ? texts.backgroundMac : texts.background,
       sub: hint,
       checked: !!st.background && !!st.canHide,
       disabled: !st.enabled || !st.canHide,

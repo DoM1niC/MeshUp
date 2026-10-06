@@ -145,9 +145,9 @@ Was geht:
 - **Im App-Menü und Dock** auch als AppImage unter Linux: trägt sich selbst ein, damit das Dock das
   richtige Symbol zeigt und sich MeshUp anheften lässt; abschaltbar unter Einstellungen → Allgemein (siehe Linux: AppImage im
   App-Menü und Dock)
-- **Beim Anmelden starten** (Linux, Windows, macOS): Einstellungen → Allgemein, wahlweise **im Hintergrund** – dann
-  erscheint nur das Symbol im Infobereich (am Mac im Dock), das Fenster bleibt zu, Benachrichtigungen kommen trotzdem
-  (siehe Autostart)
+- **Beim Anmelden starten** (Linux, Windows, macOS), Standard an: MeshUp startet **im Infobereich** – nur das Symbol
+  erscheint (am Mac im Dock), das Fenster bleibt zu, Benachrichtigungen kommen trotzdem. Beides abschaltbar unter
+  Einstellungen → Allgemein (siehe Autostart)
 - **Verbindung, die hält:** Schläft das Handy oder verschwindet es, merkt der Computer das binnen
   20 bis 45 Sekunden und sagt es ehrlich („Handy schläft – verbinde neu …“); nach dem Aufwachen
   verbindet sich das Handy in wenigen Sekunden neu. Im Push-Modus weckt der Computer ein
@@ -165,7 +165,7 @@ Was geht:
 - **Einstellungen** (Leiste links): Design System/Hell/Dunkel, Emoticons → Emojis, Animationen; Benachrichtigungen an
   bzw. aus und mit bzw. ohne Text der Nachricht (im Browser dazu die Erlaubnis der Seite); das verknüpfte Handy (neu
   koppeln, entkoppeln bzw. abmelden), Tastaturkürzel, Hilfe und Info (Version, Updates, Lizenz); am Computer dazu
-  Allgemein (Beim Anmelden starten, Im Hintergrund starten, Im App-Menü anzeigen). Gemerkt auf
+  Allgemein (Beim Anmelden starten, Im Infobereich starten, Im App-Menü anzeigen). Gemerkt auf
   diesem Computer bzw. in diesem Browser
 - **Profil bearbeiten** (Stufe 16): Name, Info und Profilbild (hochladen, entfernen, ansehen) – das Handy speichert und
   verteilt sie wie der Profil-Editor der App; dazu die MeshUp-ID zum Kopieren
@@ -261,8 +261,10 @@ Standardsymbol, und anheften geht nicht. Darum (`src/main/desktopentry.js`):
 ## Autostart
 
 Einstellungen → Allgemein → **Beim Anmelden starten** (`src/main/autostart.js`, Schalter in
-`src/renderer/autostart.js`). Ob er an ist, liest MeshUp jedes Mal beim System nach – wer den Eintrag dort entfernt,
-sieht das auch hier.
+`src/renderer/autostart.js`). **Standard an:** Beim ersten Start (Merker `autostartDefault` in `flags.json`) schaltet
+MeshUp den Autostart einmal ein – auch nach einem Update von einer Fassung ohne Autostart. Danach gilt nur noch die
+Einstellung, ausgeschaltet bleibt aus. Ob er an ist, liest MeshUp jedes Mal beim System nach – wer den Eintrag dort
+entfernt, sieht das auch hier.
 
 - **Linux:** `autostart/meshup.desktop` in `$XDG_CONFIG_HOME` (Standard `~/.config`), das starten GNOME, KDE, Xfce & Co.
   beim Anmelden. `Exec="<Pfad der AppImage>" --autostart` (im deb-Paket `/opt/MeshUp/meshup`), `TryExec`,
@@ -276,7 +278,8 @@ sieht das auch hier.
   Task-Manager deaktiviert gilt als aus, Einschalten gibt ihn wieder frei.
 - **macOS:** Anmeldeobjekt über `app.setLoginItemSettings` (ab macOS 13 SMAppService – muss es erst in den
   Systemeinstellungen erlaubt werden, sagt MeshUp das). Beim Anmelden gestartet erkennt MeshUp an `wasOpenedAtLogin`.
-- **Im Hintergrund starten** (Standard an, Merker `autostartShowWindow` in `flags.json`): Nach dem Autostart bleibt
+- **Im Infobereich starten** (am Mac „Im Hintergrund starten“; Standard an, Merker `autostartShowWindow` in
+  `flags.json`): Nach dem Autostart bleibt
   das Fenster zu, MeshUp läuft mit dem Symbol im Infobereich (am Mac im Dock) und benachrichtigt wie gewohnt. Ohne
   Symbol im Infobereich ist der Schalter gesperrt – das Fenster ginge sonst nie auf. Entschieden wird erst beim Start,
   Umschalten schreibt den Eintrag nicht neu. Ruft der Autostart ein schon laufendes MeshUp auf, bleibt es, wie es ist.
