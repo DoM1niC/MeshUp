@@ -260,9 +260,10 @@ class StoriesViewModel(private val c: AppContainer) : ViewModel() {
         c.appScope.launch { post { repo.postImage(bitmap, caption, alsoNet, link.link, link.fetch) } }
     }
 
-    fun postVideo(uri: Uri, overlay: Bitmap?, caption: String?, alsoNet: Boolean = false) {
+    /** [clip]: im Editor gewählter Ausschnitt (höchstens [eu.threedns.meshup.data.Stories.MAX_VIDEO_MS]); null = wie bisher. */
+    fun postVideo(uri: Uri, overlay: Bitmap?, caption: String?, alsoNet: Boolean = false, clip: eu.threedns.meshup.files.ClipRange? = null) {
         val link = linkDraft.take(caption.orEmpty())
-        c.appScope.launch { post { repo.postVideo(uri, overlay, caption, alsoNet, link.link, link.fetch) } }
+        c.appScope.launch { post { repo.postVideo(uri, overlay, caption, alsoNet, link.link, link.fetch, clip) } }
     }
 
     fun postText(text: String, background: Int, font: Int, textScale: Float, alsoNet: Boolean = false) {

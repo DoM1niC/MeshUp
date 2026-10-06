@@ -92,7 +92,7 @@ class ShareSender(
                                     !asFile -> repo.sendImage(conv.id, item.uri, item.caption, quality = quality, album = album, timestamp = time)
                                     conv.selfKey != null -> null
                                     copyOf != null -> repo.sendFileCopy(copyOf, conv.id, album, time)
-                                    item.video -> repo.sendVideo(conv.id, item.uri, quality, item.caption, album = album, timestamp = time)
+                                    item.video -> repo.sendVideo(conv.id, item.uri, quality, item.caption, album = album, timestamp = time, clip = item.clip)
                                     else -> repo.sendFile(conv.id, item.uri, item.caption, album = album, timestamp = time)
                                 }
                             }

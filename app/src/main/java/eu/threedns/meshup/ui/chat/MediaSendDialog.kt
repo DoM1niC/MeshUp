@@ -45,6 +45,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.CropRotate
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -102,6 +103,8 @@ import eu.threedns.meshup.files.VideoInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import eu.threedns.meshup.files.VideoPresets
+import eu.threedns.meshup.files.ClipRange
+import eu.threedns.meshup.files.VideoTrim
 import eu.threedns.meshup.ui.components.EmoticonTyping
 import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.ui.nav.LocalContainer
@@ -118,7 +121,9 @@ import eu.threedns.meshup.R
  * spulen lässt sich das Video der gezeigten Seite direkt aus der Galerie-Uri ([rememberPreviewVideo]).
  * Ein einzelnes Foto oder Video lässt sich über die Eins als „Einmal ansehen“ senden ([onSend] mit
  * viewOnce = true) – dann ohne Bildunterschrift, Fotos nie im Original. Fotos lassen sich oben über „Zuschneiden und
- * drehen“ bearbeiten ([PhotoEditDialog]); das bearbeitete ersetzt das Foto in der Auswahl ([onItemsChange]).
+ * drehen“ bearbeiten ([PhotoEditDialog]); das bearbeitete ersetzt das Foto in der Auswahl ([onItemsChange]). Videos lassen
+ * sich oben über „Video zuschneiden“ kürzen – Anfang und Ende, ohne Höchstlänge ([VideoTrimDialog]); der Ausschnitt steht
+ * am Video ([PendingMedia.clip]), die Vorschau spielt nur ihn, die Schätzung rechnet mit ihm, geschnitten wird beim Senden.
  *
  * Mit „Enter zum Senden“ sendet Enter in der Bildunterschrift wie die Senden-Taste – auf der Bildschirmtastatur und auf
  * einer Hardware-Tastatur (Umschalt+Enter bricht um, Strg+Enter sendet immer; [rememberEnterKeyHandler]), auch ohne
@@ -159,8 +164,12 @@ fun MediaSendDialog(
         originalSize = source.sizeOf(current.uri)
         if (current.video) info = source.probeVideo(current.uri)
     }
+    // Zugeschnitten: Schätzung und Angaben für den Ausschnitt, die Vorschau spielt nur ihn.
+    val videoClip = current.clip.takeIf { current.video }
+    val shownInfo = info?.let { VideoTrim.trimmedInfo(it, videoClip) }
+    val shownSize = trimmedSize(originalSize, info, videoClip)
     // Vorab ansehen: nur das Video der gezeigten Seite bekommt (beim ersten Abspielen) einen Player.
-    val video = rememberPreviewVideo(current.uri.takeIf { current.video }, info?.durationMs ?: 0L)
+    val video = rememberPreviewVideo(current.uri.takeIf { current.video }, shownInfo?.durationMs ?: 0L, videoClip)
     // Beim Wischen zu einem anderen Foto/Video sofort anhalten (nach dem Seitenwechsel wird der Player freigegeben).
     LaunchedEffect(pager) { snapshotFlow { pager.isScrollInProgress }.collect { if (it) video.pause() } }
     // Bildunterschriften: Emoticons wie „:)“ beim Tippen zu Emojis wie im Eingabefeld des Chats (gleiche Einstellung).
@@ -184,8 +193,9 @@ fun MediaSendDialog(
         }
     }
 
-    // Foto, das gerade gedreht bzw. zugeschnitten wird.
+    // Foto, das gerade gedreht bzw. zugeschnitten wird; Video, das gerade zugeschnitten wird.
     var editing by remember { mutableStateOf<PendingMedia?>(null) }
+    var trimming by remember { mutableStateOf<PendingMedia?>(null) }
 
     fun send() {
         // Getippte Emoticons, die noch dastehen (etwa am Ende), wie beim Senden im Chat ersetzen.
@@ -226,6 +236,11 @@ fun MediaSendDialog(
                 Spacer(Modifier.weight(1f))
                 if (!current.video) {
                     OverlayIconButton(Icons.Filled.CropRotate, stringResource(R.string.photo_edit_open)) { editing = current }
+                } else if ((info?.durationMs ?: 0L) > 0) {
+                    OverlayIconButton(Icons.Filled.ContentCut, stringResource(R.string.video_trim_open)) {
+                        video.pause()
+                        trimming = current
+                    }
                 }
                 if (items.size > 1) {
                     Text(
@@ -256,6 +271,15 @@ fun MediaSendDialog(
                     .padding(8.dp),
             ) {
                 if (current.video) {
+                    videoClip?.let {
+                        Text(
+                            stringResource(R.string.video_trim_clip, VideoTrim.label(it)),
+                            color = Color(0xFFD1D7DB),
+                            fontSize = 12.sp,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                     VideoPreviewSeekRow(video, Modifier.padding(bottom = 6.dp))
                 }
                 // Eine Reihe gleicher Pillen: genau eine Stufe ist gewählt.
@@ -264,7 +288,7 @@ fun MediaSendDialog(
                         MediaQuality.entries.forEach { q ->
                             QualityButton(
                                 label = stringResource(qualityLabel(q)),
-                                detail = estimate(q, current.video, info, originalSize),
+                                detail = estimate(q, current.video, shownInfo, shownSize, approximate = videoClip != null),
                                 selected = q == quality,
                                 modifier = Modifier.weight(1f),
                                 enabled = !(originalBlocked && q == MediaQuality.ORIGINAL),
@@ -293,7 +317,7 @@ fun MediaSendDialog(
                     qualityButtons(Modifier.fillMaxWidth())
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        details(quality, current.video, info, originalSize),
+                        details(quality, current.video, shownInfo, shownSize, trimmed = videoClip != null),
                         color = Color(0xFF8696A0),
                         fontSize = 12.sp,
                         textAlign = TextAlign.Center,
@@ -397,6 +421,17 @@ fun MediaSendDialog(
                 }
             }
         }
+    }
+    trimming?.let { item ->
+        VideoTrimDialog(
+            source = item.uri,
+            initial = item.clip,
+            onDismiss = { trimming = null },
+            onDone = { result ->
+                trimming = null
+                currentOnItemsChange(currentItems.map { if (it.uri == item.uri) it.copy(clip = result) else it })
+            },
+        )
     }
     editing?.let { item ->
         PhotoEditDialog(
@@ -566,6 +601,9 @@ private fun ThumbnailStrip(
                 thumb?.let { Image(it, null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize()) }
                 if (item.video) {
                     Icon(Icons.Filled.Videocam, null, tint = Color.White, modifier = Modifier.align(Alignment.BottomStart).padding(3.dp).size(14.dp))
+                    if (item.clip != null) {
+                        Icon(Icons.Filled.ContentCut, null, tint = Color.White, modifier = Modifier.align(Alignment.BottomEnd).padding(3.dp).size(14.dp))
+                    }
                 }
             }
         }
@@ -660,8 +698,20 @@ private fun qualityLabel(q: MediaQuality): Int = when (q) {
     MediaQuality.ORIGINAL -> R.string.chat_quality_original
 }
 
-private fun estimate(q: MediaQuality, video: Boolean, info: VideoInfo?, originalSize: Long): String {
-    if (q == MediaQuality.ORIGINAL) return if (originalSize > 0) Format.bytes(originalSize) else "—"
+/**
+ * Größe der Datei für „Original“: die ganze bzw. – zugeschnitten ([clip]) – der Anteil des Ausschnitts (geschätzt);
+ * ≤ 0 = unbekannt.
+ */
+private fun trimmedSize(originalSize: Long, info: VideoInfo?, clip: ClipRange?): Long {
+    val duration = info?.durationMs ?: 0L
+    val c = VideoTrim.effective(clip, duration) ?: return originalSize
+    if (originalSize <= 0 || duration <= 0) return originalSize
+    return (originalSize.toDouble() * c.lengthMs / duration).toLong()
+}
+
+/** Geschätzte Größe je Stufe; [approximate]: auch „Original“ nur geschätzt (zugeschnitten). */
+private fun estimate(q: MediaQuality, video: Boolean, info: VideoInfo?, originalSize: Long, approximate: Boolean = false): String {
+    if (q == MediaQuality.ORIGINAL) return if (originalSize > 0) (if (approximate) "~" else "") + Format.bytes(originalSize) else "—"
     if (!video) {
         return when (q) {
             MediaQuality.LOW -> "~200 KB"
@@ -673,8 +723,9 @@ private fun estimate(q: MediaQuality, video: Boolean, info: VideoInfo?, original
     return "~" + Format.bytes(plan.estimatedBytes)
 }
 
+/** Erklärzeile zur Stufe; [trimmed]: Video zugeschnitten – „Original“ heißt dann „nur zugeschnitten“, Angaben zum Ausschnitt. */
 @Composable
-private fun details(q: MediaQuality, video: Boolean, info: VideoInfo?, originalSize: Long): String {
+private fun details(q: MediaQuality, video: Boolean, info: VideoInfo?, originalSize: Long, trimmed: Boolean = false): String {
     if (!video) {
         return stringResource(
             when (q) {
@@ -687,14 +738,14 @@ private fun details(q: MediaQuality, video: Boolean, info: VideoInfo?, originalS
     }
     val i = info ?: return stringResource(R.string.chat_video_analyzing)
     val fps = String.format(Locale.getDefault(), "%.0f fps", i.fps)
+    val original = "${i.width}×${i.height} · $fps · ${mbit(i.bitrate)} · ${Format.duration(i.durationMs.toInt())}"
     if (q == MediaQuality.ORIGINAL) {
-        return stringResource(
-            R.string.chat_video_unchanged,
-            "${i.width}×${i.height} · $fps · ${mbit(i.bitrate)} · ${Format.duration(i.durationMs.toInt())}",
-        )
+        return stringResource(if (trimmed) R.string.video_trim_original else R.string.chat_video_unchanged, original)
     }
     val plan = VideoPresets.plan(i, q)
     if (!plan.transcode) {
+        // Schon kleiner: zugeschnitten wird trotzdem – in Originalqualität.
+        if (trimmed) return stringResource(R.string.video_trim_original, original)
         return stringResource(R.string.chat_video_already_smaller, if (originalSize > 0) Format.bytes(originalSize) else "")
     }
     return stringResource(R.string.chat_video_plan, plan.width, plan.height, fps, mbit(plan.videoBitrate), plan.audioBitrate / 1000)

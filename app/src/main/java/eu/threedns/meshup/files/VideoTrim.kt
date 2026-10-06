@@ -1,6 +1,7 @@
 package eu.threedns.meshup.files
 
 import java.util.Locale
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToLong
@@ -32,6 +33,15 @@ object VideoTrim {
     fun initial(durationMs: Long, maxMs: Long? = null): ClipRange {
         val d = max(0L, durationMs)
         return ClipRange(0, if (maxMs != null) min(d, maxMs) else d)
+    }
+
+    /**
+     * Auswahl beim Öffnen des Editors, wenn schon einmal geschnitten wurde ([previous]): die bisherige (in den Grenzen des
+     * Videos, höchstens [maxMs] lang), sonst wie [initial].
+     */
+    fun opening(previous: ClipRange?, durationMs: Long, maxMs: Long? = null): ClipRange {
+        val clip = effective(previous, durationMs) ?: return initial(durationMs, maxMs)
+        return if (maxMs != null && clip.lengthMs > maxMs) ClipRange(clip.startMs, clip.startMs + maxMs) else clip
     }
 
     /**
@@ -125,6 +135,23 @@ object VideoTrim {
         val start = startMs.coerceIn(0L, max(0L, durationMs - length))
         return ClipRange(start, start + length)
     }
+
+    /**
+     * So viele Bilder hat der Filmstreifen: nebeneinander über [widthPx], je [heightPx] hoch im Seitenverhältnis [aspect]
+     * des Videos (sehr breite bzw. hohe begrenzt), mindestens eins, höchstens [MAX_FRAMES].
+     */
+    fun frameCount(widthPx: Int, heightPx: Int, aspect: Float): Int {
+        if (widthPx <= 0 || heightPx <= 0) return 1
+        val a = if (aspect.isFinite() && aspect > 0f) aspect.coerceIn(0.5f, 2f) else 1f
+        return ceil(widthPx / (heightPx * a)).toInt().coerceIn(1, MAX_FRAMES)
+    }
+
+    /** Höchstens so viele Bilder im Filmstreifen (jedes kostet einen Griff ins Video). */
+    const val MAX_FRAMES = 16
+
+    /** Zeitpunkte der Bilder im Filmstreifen: je die Mitte ihres Abschnitts. */
+    fun frameTimes(durationMs: Long, count: Int): List<Long> =
+        if (count <= 0) emptyList() else List(count) { i -> ((i + 0.5) * max(0L, durationMs) / count).toLong() }
 
     /** Zeit für die Anzeige: „0:12“, ab einer Stunde „1:02:03“ – auf ganze Sekunden gerundet. */
     fun clock(ms: Long): String {

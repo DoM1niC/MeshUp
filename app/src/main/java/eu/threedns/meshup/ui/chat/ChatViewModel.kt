@@ -580,15 +580,24 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
     /**
      * Foto oder Video in der gewählten Qualität senden. [viewOnce] = „Einmal ansehen“: Fotos gehen dann
      * immer als Bild in der Nachricht (Original würde zur Datei, die man öffnen und speichern könnte).
-     * Liefert das Senden (null, wenn noch eine andere Vorbereitung läuft).
+     * [clip]: zugeschnittenes Video, nur dieser Ausschnitt. Liefert das Senden (null, wenn noch eine andere Vorbereitung läuft).
      */
-    fun sendMedia(uri: Uri, video: Boolean, quality: MediaQuality, caption: String?, replyTo: String?, onError: (String) -> Unit, viewOnce: Boolean = false): Job? {
+    fun sendMedia(
+        uri: Uri,
+        video: Boolean,
+        quality: MediaQuality,
+        caption: String?,
+        replyTo: String?,
+        onError: (String) -> Unit,
+        viewOnce: Boolean = false,
+        clip: eu.threedns.meshup.files.ClipRange? = null,
+    ): Job? {
         if (!video && (quality != MediaQuality.ORIGINAL || viewOnce)) {
             return sendImage(uri, caption, replyTo, if (quality == MediaQuality.ORIGINAL) MediaQuality.HIGH else quality, onError, viewOnce)
         }
         return runPreparing(onError) {
             if (video) {
-                repo.sendVideo(conversationId, uri, quality, caption, replyTo, viewOnce = viewOnce) { label, p -> _preparing.value = Preparing(label, p) }
+                repo.sendVideo(conversationId, uri, quality, caption, replyTo, viewOnce = viewOnce, clip = clip) { label, p -> _preparing.value = Preparing(label, p) }
             } else {
                 repo.sendFile(conversationId, uri, caption, replyTo) { _preparing.value = Preparing(Strings.get(R.string.chat_preparing), it) }
             }
@@ -620,7 +629,7 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
         if (items.isEmpty()) return null
         if (items.size == 1) {
             // „Einmal ansehen“ gibt es nur für ein einzelnes Foto bzw. Video, ohne Bildunterschrift.
-            return items[0].let { sendMedia(it.uri, it.video, quality, it.caption.takeIf { !viewOnce }, replyTo, onError, viewOnce) }
+            return items[0].let { sendMedia(it.uri, it.video, quality, it.caption.takeIf { !viewOnce }, replyTo, onError, viewOnce, it.clip) }
         }
         if (prepareJob?.isActive == true) {
             onError(Strings.get(R.string.chat_wait_previous_file))
@@ -647,7 +656,7 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
                         _preparing.value = Preparing(step, index.toFloat() / items.size)
                         val id = try {
                             when {
-                                item.video -> repo.sendVideo(conversationId, item.uri, quality, item.caption, reply, album, start + index) { label, p ->
+                                item.video -> repo.sendVideo(conversationId, item.uri, quality, item.caption, reply, album, start + index, clip = item.clip) { label, p ->
                                     _preparing.value = Preparing("$step · $label", p)
                                 }
                                 quality == MediaQuality.ORIGINAL -> repo.sendFile(conversationId, item.uri, item.caption, reply, album = album, timestamp = start + index) {
@@ -674,7 +683,7 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
                                 quality == MediaQuality.ORIGINAL -> ChatRepository.PartKind.FILE
                                 else -> ChatRepository.PartKind.IMAGE
                             }
-                            runCatching { repo.keepUnsentPart(conversationId, item.uri, kind, quality, item.caption, null, albumOf(index), start + index) }
+                            runCatching { repo.keepUnsentPart(conversationId, item.uri, kind, quality, item.caption, null, albumOf(index), start + index, clip = item.clip) }
                         }
                     }
                     throw e
@@ -1170,6 +1179,7 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
 /**
  * Ein ausgewähltes Foto oder Video vor dem Senden, mit eigener Bildunterschrift. Gedreht bzw. zugeschnitten zeigt [uri]
  * auf das bearbeitete Foto; [original] und [edit] halten fest, woraus es entstand – erneut bearbeitet wird vom Original aus.
+ * Ein Video bleibt [uri]; zugeschnitten steht der Ausschnitt in [clip] (Anfang und Ende, geschnitten wird beim Senden).
  */
 data class PendingMedia(
     val uri: Uri,
@@ -1177,6 +1187,7 @@ data class PendingMedia(
     val caption: String? = null,
     val original: Uri? = null,
     val edit: eu.threedns.meshup.files.PhotoEdit? = null,
+    val clip: eu.threedns.meshup.files.ClipRange? = null,
 )
 
 /**

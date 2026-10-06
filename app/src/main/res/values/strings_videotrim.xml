@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Video zuschneiden (Anfang und Ende) – vor dem Senden und als Status -->
+    <string name="video_trim_open">Trim video</string>
+    <string name="video_trim_start">Start of the clip</string>
+    <string name="video_trim_end">End of the clip</string>
+    <!-- %1$s = „0:12 – 1:42 · 1:30“ (start – end · length) -->
+    <string name="video_trim_clip">Clip %1$s</string>
+    <!-- %1$s = maximum length, e.g. „1:30“ -->
+    <string name="video_trim_limit">Status: up to %1$s</string>
+    <string name="video_trim_limit_reached">Status videos can be up to %1$s long</string>
+    <string name="video_trim_failed">Couldn\'t open the video</string>
+    <!-- Sendedialog, Stufe „Original“ mit Ausschnitt: %1$s = Maße, Bildrate, Bitrate, Länge -->
+    <string name="video_trim_original">%1$s · only trimmed</string>
+</resources>

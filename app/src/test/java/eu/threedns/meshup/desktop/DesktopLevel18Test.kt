@@ -155,8 +155,9 @@ class DesktopStoryVideoTest {
         // Ohne Ausschnitt kürzt die App selbst auf den Anfang – darum kein Fehler für lange Videos.
         val repo = File("src/main/java/eu/threedns/meshup/data/StoryRepository.kt").readText()
         assertTrue(repo.contains("val clip = VideoTrim.forStatus(requested, info.durationMs, Stories.MAX_VIDEO_MS)"))
+        // In der App wählt man den Ausschnitt im Editor (höchstens die Grenze) – derselbe Weg zum Posten.
         val editor = File("src/main/java/eu/threedns/meshup/ui/stories/StoryEditorScreen.kt").readText()
-        assertTrue(editor.contains("tooLong = (info?.durationMs ?: 0) > Stories.MAX_VIDEO_MS"))
+        assertTrue(editor.contains("maxMs = Stories.MAX_VIDEO_MS"))
         assertTrue(editor.contains("vm.postVideo(uri, "))
     }
 

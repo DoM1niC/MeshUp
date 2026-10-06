@@ -46,6 +46,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EmojiEmotions
@@ -67,6 +68,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -129,7 +131,10 @@ import androidx.media3.ui.PlayerView
 import eu.threedns.meshup.R
 import eu.threedns.meshup.data.Stories
 import eu.threedns.meshup.data.StoryPrivacy
+import eu.threedns.meshup.files.ClipRange
+import eu.threedns.meshup.files.VideoTrim
 import eu.threedns.meshup.ui.chat.EmojiPickerSheet
+import eu.threedns.meshup.ui.chat.VideoTrimDialog
 import eu.threedns.meshup.ui.components.rememberEmoticonTyping
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
@@ -146,6 +151,10 @@ private enum class EditMode { NONE, TEXT, DRAW }
  * Status-Editor wie bei WhatsApp: Foto oder Video, darauf Text und Emojis (verschieben, mit zwei Fingern
  * vergrößern und drehen – der zweite Finger darf irgendwo liegen –, zum Löschen auf den Papierkorb ziehen),
  * Zeichnen mit Farben. Beim Senden wird alles ins Foto bzw. ins Video eingebrannt, genau wie in der Vorschau.
+ *
+ * Videos lassen sich zuschneiden (Schere oben, [VideoTrimDialog]): Anfang und Ende, höchstens [Stories.MAX_VIDEO_MS]. Ist
+ * das Video länger, öffnet sich der Zuschnitt gleich – mit den ersten 90 s, verschieben und ändern geht, länger nie. Die
+ * Vorschau spielt nur den Ausschnitt; unten steht er als „Ausschnitt 0:12 – 1:42 · 1:30“.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -169,12 +178,24 @@ fun StoryEditorScreen(
 
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
     var aspect by remember { mutableStateOf<Float?>(null) }
-    var tooLong by remember { mutableStateOf(false) }
+    // Video: Länge, gewählter Ausschnitt (übersteht Drehen und Neustart), Zuschnitt offen bzw. schon einmal angeboten.
+    var videoMs by remember { mutableLongStateOf(0L) }
+    var clip by rememberSaveable(stateSaver = ClipSaver) { mutableStateOf<ClipRange?>(null) }
+    var trimming by rememberSaveable { mutableStateOf(false) }
+    var trimOffered by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(uri) {
         if (video) {
             val info = withContext(Dispatchers.IO) { container.compressor.probe(uri) }
             aspect = info?.let { if (it.height > 0) it.width.toFloat() / it.height else null } ?: (9f / 16f)
-            tooLong = (info?.durationMs ?: 0) > Stories.MAX_VIDEO_MS
+            videoMs = info?.durationMs ?: 0L
+            // Länger als erlaubt: Der Ausschnitt beginnt mit dem Anfang, der Zuschnitt öffnet sich gleich (einmal).
+            if (videoMs > Stories.MAX_VIDEO_MS) {
+                if (clip == null) clip = VideoTrim.initial(videoMs, Stories.MAX_VIDEO_MS)
+                if (!trimOffered) {
+                    trimOffered = true
+                    trimming = true
+                }
+            }
         } else {
             // Durchsichtige PNG auf Weiß wie im fertigen Status (MediaFiles.encodeStory) – nicht auf Schwarz.
             val b = withContext(Dispatchers.IO) { container.media.loadForStory(uri) }
@@ -238,7 +259,7 @@ fun StoryEditorScreen(
         val text = caption.finish().trim().ifBlank { null }
         val net = alsoNet && netTarget != null
         if (video) {
-            vm.postVideo(uri, renderVideoOverlay(aspect ?: (9f / 16f), list, lines), text, alsoNet = net)
+            vm.postVideo(uri, renderVideoOverlay(aspect ?: (9f / 16f), list, lines), text, alsoNet = net, clip = clip)
         } else {
             val base = bitmap ?: return
             vm.postImage(renderStoryImage(base, list, lines), text, alsoNet = net)
@@ -329,7 +350,7 @@ fun StoryEditorScreen(
                     },
             ) {
                 if (video) {
-                    LocalVideoPreview(uri)
+                    LocalVideoPreview(uri, clip, paused = trimming)
                 } else {
                     bitmap?.let { Image(it.asImageBitmap(), null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize()) }
                 }
@@ -414,6 +435,9 @@ fun StoryEditorScreen(
                             }
                         }
                     }
+                    if (video && videoMs > 0) {
+                        ToolButton(Icons.Filled.ContentCut, stringResource(R.string.video_trim_open)) { trimming = true }
+                    }
                     ToolButton(Icons.Filled.EmojiEmotions, stringResource(R.string.story_emoji_tool)) { emojiPicker = true }
                     ToolButton(Icons.Filled.TextFields, stringResource(R.string.story_text_tool)) {
                         editingId = null
@@ -451,12 +475,15 @@ fun StoryEditorScreen(
                     .imePadding()
                     .padding(horizontal = 12.dp, vertical = 10.dp),
             ) {
-                if (tooLong) {
+                clip?.takeIf { video }?.let { c ->
                     Text(
-                        stringResource(R.string.story_video_too_long),
+                        stringResource(R.string.video_trim_clip, VideoTrim.label(c)),
                         color = Color.White.copy(alpha = 0.85f),
                         style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(bottom = 8.dp),
+                        modifier = Modifier
+                            .padding(bottom = 8.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClickLabel = stringResource(R.string.video_trim_open)) { trimming = true },
                     )
                 }
                 val captionField: @Composable (Modifier) -> Unit = { fieldModifier ->
@@ -530,6 +557,19 @@ fun StoryEditorScreen(
                 },
             )
         }
+    }
+
+    if (trimming && video) {
+        VideoTrimDialog(
+            source = uri,
+            initial = clip,
+            maxMs = Stories.MAX_VIDEO_MS,
+            onDismiss = { trimming = false },
+            onDone = { result ->
+                clip = result
+                trimming = false
+            },
+        )
     }
 
     if (emojiPicker) {
@@ -797,9 +837,12 @@ fun PrivacyChip(privacy: Int, onClick: () -> Unit) {
     )
 }
 
-/** Vorschau des gewählten Videos in Schleife (mit Software-Decoder als Rückfall). */
+/**
+ * Vorschau des gewählten Videos in Schleife (mit Software-Decoder als Rückfall) – zugeschnitten nur der Ausschnitt [clip].
+ * [paused]: solange der Zuschnitt offen ist (der spielt selbst).
+ */
 @Composable
-private fun LocalVideoPreview(uri: Uri) {
+private fun LocalVideoPreview(uri: Uri, clip: ClipRange?, paused: Boolean) {
     val context = LocalContext.current
     var softwareDecoder by remember(uri) { mutableStateOf(false) }
     val player = remember(uri, softwareDecoder) {
@@ -810,12 +853,17 @@ private fun LocalVideoPreview(uri: Uri) {
             }
         }
         ExoPlayer.Builder(context, renderers).build().apply {
-            setMediaItem(MediaItem.fromUri(uri))
             repeatMode = Player.REPEAT_MODE_ONE
-            prepare()
-            playWhenReady = true
         }
     }
+    LaunchedEffect(player, clip) {
+        val item = MediaItem.Builder().setUri(uri).apply {
+            clip?.let { setClippingConfiguration(MediaItem.ClippingConfiguration.Builder().setStartPositionMs(it.startMs).setEndPositionMs(it.endMs).build()) }
+        }.build()
+        player.setMediaItem(item)
+        player.prepare()
+    }
+    LaunchedEffect(player, paused) { player.playWhenReady = !paused }
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
@@ -840,3 +888,9 @@ private fun LocalVideoPreview(uri: Uri) {
         modifier = Modifier.fillMaxSize(),
     )
 }
+
+/** Ausschnitt für den gespeicherten Zustand: Anfang und Ende, null = keiner. */
+private val ClipSaver = androidx.compose.runtime.saveable.Saver<ClipRange?, LongArray>(
+    save = { c -> c?.let { longArrayOf(it.startMs, it.endMs) } },
+    restore = { a -> if (a.size == 2) ClipRange(a[0], a[1]) else null },
+)

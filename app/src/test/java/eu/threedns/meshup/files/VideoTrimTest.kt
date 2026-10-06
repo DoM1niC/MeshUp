@@ -30,6 +30,30 @@ class VideoTrimTest {
     }
 
     @Test
+    fun reopenedEditorKeepsTheClip() {
+        val max = Stories.MAX_VIDEO_MS
+        assertEquals("noch nicht geschnitten", r(0, 90_000), VideoTrim.opening(null, 5 * min, max))
+        assertEquals(r(0, 40_000), VideoTrim.opening(null, 40_000, null))
+        assertEquals("der bisherige Ausschnitt", r(12_000, 102_000), VideoTrim.opening(r(12_000, 102_000), 5 * min, max))
+        assertEquals("im Chat ohne Grenze", r(12_000, 250_000), VideoTrim.opening(r(12_000, 250_000), 5 * min, null))
+        assertEquals("als Status höchstens 90 s", r(12_000, 102_000), VideoTrim.opening(r(12_000, 250_000), 5 * min, max))
+        assertEquals("über das Ende hinaus: bis zum Ende", r(280_000, 5 * min), VideoTrim.opening(r(280_000, 400_000), 5 * min, max))
+        assertEquals("ganz = wie neu", r(0, 40_000), VideoTrim.opening(r(0, 40_000), 40_000, max))
+    }
+
+    @Test
+    fun filmstripFrames() {
+        // 328 dp × 58 dp bei 2,75 px/dp: hochkantes Video (9:16) braucht mehr Bilder als ein breites.
+        assertEquals(11, VideoTrim.frameCount(902, 160, 9f / 16f))
+        assertEquals(4, VideoTrim.frameCount(902, 160, 16f / 9f))
+        assertEquals("sehr hoch: begrenzt", VideoTrim.MAX_FRAMES, VideoTrim.frameCount(4000, 160, 0.1f))
+        assertEquals(1, VideoTrim.frameCount(0, 160, 1f))
+        assertEquals(6, VideoTrim.frameCount(902, 160, Float.NaN))
+        assertEquals(listOf(5_000L, 15_000L, 25_000L, 35_000L), VideoTrim.frameTimes(40_000, 4))
+        assertEquals(emptyList<Long>(), VideoTrim.frameTimes(40_000, 0))
+    }
+
+    @Test
     fun effectiveClip() {
         assertNull("ohne Auswahl nichts zu schneiden", VideoTrim.effective(null, 10_000))
         assertNull("das ganze Video", VideoTrim.effective(r(0, 10_000), 10_000))

@@ -23,6 +23,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
+import eu.threedns.meshup.files.ClipRange
 import eu.threedns.meshup.ui.components.SingleSoundSource
 import kotlinx.coroutines.delay
 
@@ -31,13 +32,18 @@ import kotlinx.coroutines.delay
  *
  * Es gibt höchstens einen Player – für die gerade gezeigte Seite ([bind]) – und den erst, wenn der Nutzer abspielt oder an
  * der Zeitleiste zieht. Beim Wechsel der Seite und beim Schließen wird er freigegeben. Gespielt wird die Galerie- bzw.
- * geteilte Uri direkt, ohne Kopie.
+ * geteilte Uri direkt, ohne Kopie – zugeschnitten ([clip]) nur der Ausschnitt, die Zeitleiste reicht dann von dessen
+ * Anfang bis zu dessen Ende.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Stable
 class PreviewVideoState internal constructor(private val context: Context) {
     /** Das Video der gezeigten Seite, oder null (Foto). */
     var uri by mutableStateOf<Uri?>(null)
+        private set
+
+    /** Zugeschnitten: nur dieser Ausschnitt (ms der Quelle); null = das ganze Video. */
+    var clip by mutableStateOf<ClipRange?>(null)
         private set
 
     /** Der Player, sobald der Nutzer abgespielt oder gespult hat; sonst null (das Vorschaubild steht). */
@@ -73,11 +79,12 @@ class PreviewVideoState internal constructor(private val context: Context) {
     private var softwareDecoder = false
     private var resumeAfterSeek = false
 
-    /** Gezeigte Seite: ein anderes Video (oder keins) gibt den bisherigen Player frei. */
-    fun bind(uri: Uri?) {
-        if (uri == this.uri) return
+    /** Gezeigte Seite: ein anderes Video (oder keins) bzw. ein anderer Ausschnitt gibt den bisherigen Player frei. */
+    fun bind(uri: Uri?, clip: ClipRange? = null) {
+        if (uri == this.uri && clip == this.clip) return
         release()
         this.uri = uri
+        this.clip = clip
         softwareDecoder = false
         error = null
         position = 0L
@@ -167,7 +174,10 @@ class PreviewVideoState internal constructor(private val context: Context) {
             .setAudioAttributes(PREVIEW_AUDIO, true)
             .build()
         p.addListener(Listener(p))
-        p.setMediaItem(MediaItem.fromUri(uri), startAt)
+        val item = MediaItem.Builder().setUri(uri).apply {
+            clip?.let { c -> setClippingConfiguration(MediaItem.ClippingConfiguration.Builder().setStartPositionMs(c.startMs).setEndPositionMs(c.endMs).build()) }
+        }.build()
+        p.setMediaItem(item, startAt)
         p.prepare()
         player = p
         return p
@@ -219,16 +229,17 @@ class PreviewVideoState internal constructor(private val context: Context) {
 }
 
 /**
- * Wiedergabe für das Video der gezeigten Seite ([uri], null bei Fotos); [knownDuration] aus der Analyse, solange noch nicht
- * abgespielt wurde. Hält an, wenn die App in den Hintergrund geht, und gibt den Player beim Schließen frei.
+ * Wiedergabe für das Video der gezeigten Seite ([uri], null bei Fotos), zugeschnitten nur [clip]; [knownDuration] aus der
+ * Analyse (beim Ausschnitt dessen Länge), solange noch nicht abgespielt wurde. Hält an, wenn die App in den Hintergrund
+ * geht, und gibt den Player beim Schließen frei.
  */
 @Composable
-fun rememberPreviewVideo(uri: Uri?, knownDuration: Long): PreviewVideoState {
+fun rememberPreviewVideo(uri: Uri?, knownDuration: Long, clip: ClipRange? = null): PreviewVideoState {
     val context = LocalContext.current.applicationContext
     val state = remember { PreviewVideoState(context) }
     // Erst nach dem Zusammensetzen umschalten: kein Freigeben des Players mitten in der Komposition.
     SideEffect {
-        state.bind(uri)
+        state.bind(uri, clip)
         state.knownDuration = knownDuration
     }
     DisposableEffect(state) {

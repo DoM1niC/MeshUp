@@ -1,5 +1,6 @@
 package eu.threedns.meshup.ui.chat
 
+import eu.threedns.meshup.files.ClipRange
 import eu.threedns.meshup.share.ShareSnapshot
 
 /**
@@ -20,8 +21,11 @@ data class SendDialogSnapshot(
     val files: Files? = null,
     val share: ShareSnapshot? = null,
 ) {
-    /** Ein Foto bzw. Video im Sendedialog. [shared]: Kopie aus [share]; sonst aus Galerie, Kamera oder „+“. */
-    data class Media(val uri: String, val video: Boolean, val caption: String?, val shared: Boolean = false)
+    /**
+     * Ein Foto bzw. Video im Sendedialog. [shared]: Kopie aus [share]; sonst aus Galerie, Kamera oder „+“. [clip]: der im
+     * Video-Editor gewählte Ausschnitt.
+     */
+    data class Media(val uri: String, val video: Boolean, val caption: String?, val shared: Boolean = false, val clip: ClipRange? = null)
 
     /** Geteilte Dateien (Adressen der Kopien aus [share]) und die Bildunterschrift dazu. */
     data class Files(val uris: List<String>, val caption: String)
@@ -97,12 +101,17 @@ data class SendDialogSnapshot(
             )
         }.getOrNull()
 
-        /** Ein Foto bzw. Video für den gespeicherten Zustand – auch für die Auswahl in „Senden an …“ (mehrere Chats). */
-        fun mediaToSaveable(m: Media): ArrayList<Any?> = arrayListOf(m.uri, m.video, m.caption, m.shared)
+        /**
+         * Ein Foto bzw. Video für den gespeicherten Zustand – auch für die Auswahl in „Senden an …“ (mehrere Chats). Der
+         * Ausschnitt hängt hinten an (Anfang, Ende); ohne ihn liest sich ein Eintrag wie vorher.
+         */
+        fun mediaToSaveable(m: Media): ArrayList<Any?> =
+            arrayListOf<Any?>(m.uri, m.video, m.caption, m.shared).apply { m.clip?.let { addAll(listOf(it.startMs, it.endMs)) } }
 
         fun mediaFromSaveable(saved: Any?): Media? = runCatching {
             val l = saved as List<*>
-            Media(l[0] as String, l[1] as Boolean, l[2] as String?, l[3] as Boolean)
+            val clip = if (l.size >= 6) ClipRange(l[4] as Long, l[5] as Long) else null
+            Media(l[0] as String, l[1] as Boolean, l[2] as String?, l[3] as Boolean, clip)
         }.getOrNull()
     }
 }

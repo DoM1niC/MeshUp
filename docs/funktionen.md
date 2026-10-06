@@ -170,6 +170,14 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   Ton ab, Tippen aufs Bild hält an, die Zeitleiste über der Qualitätswahl spult (auch angehalten mit
   Bild an der Stelle); nur die gezeigte Seite hat einen Player, Wischen, Schließen, Senden oder die
   App im Hintergrund halten an
+- **Videos zuschneiden** (Anfang und Ende): im Sendedialog oben die Schere „Video zuschneiden“ – darin
+  das Video, das die Auswahl in Schleife spielt, darunter ein Filmstreifen mit zwei Griffen und dem
+  Abspielkopf; dazwischen ziehen verschiebt die Auswahl, Tippen springt hin, oben „0:12 – 1:42 · 1:30“.
+  Die Vorschau im Sendedialog spielt danach nur den Ausschnitt, die Größen je Stufe rechnen mit ihm
+  (Schere an der Miniatur). Geschnitten wird beim Senden: in einer umwandelnden Stufe beim Umwandeln,
+  in „Original“ ohne Qualitätsverlust – nur das Ende weg wird umgepackt, ab einem Anfang nur das Stück
+  bis zum nächsten Schlüsselbild neu berechnet. Scheitert das Schneiden, geht nicht das ganze Video
+  raus, es bleibt „nicht gesendet“. Mit Bedienungshilfen sind die Griffe Regler mit Zeitangabe
 - **Lightbox:** alle Fotos und Videos eines Chats seitlich durchwischen; Videos spielen nur,
   solange ihre Seite zu sehen ist
 - **Medien speichern** in Galerie (Pictures/Movies/MeshUp), Recordings, Music oder Download
@@ -243,6 +251,11 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
 
 - Fotos, Videos (bis 90 Sekunden wie bei WhatsApp, 720p) und Textstatus mit Hintergrundfarben und Schriften,
   24 Stunden sichtbar; Tab „Aktuelles" mit Ringen um die Profilbilder
+- **Status-Videos zuschneiden:** Schere oben im Editor – Anfang und Ende wählen wie im Sendedialog, die
+  Auswahl wird nie länger als 90 s (an der Grenze bleibt der Griff stehen, das Handy tickt, Rahmen und
+  Hinweis leuchten kurz auf). Ein längeres Video öffnet den Zuschnitt gleich, mit den ersten 90 s;
+  die Vorschau im Editor spielt nur den Ausschnitt. Ältere Versionen zeigen 90-s-Status ganz (der
+  Betrachter richtet sich nach dem Video selbst)
 - **Textstatus-Größe:** zwei Finger irgendwo auf der Fläche machen die Schrift (samt Emojis)
   größer oder kleiner, so weit der Text auf die Fläche passt; der Betrachter zeigt genau diese
   Größe (bei weniger Platz kleiner statt abgeschnitten), ältere Versionen ihre automatische

@@ -80,5 +80,4 @@
     <string name="story_background">Background colour</string>
     <string name="story_font">Font</string>
     <string name="story_send_to">Status (%1$s)</string>
-    <string name="story_video_too_long">Videos are cut to the first 90 seconds</string>
 </resources>

@@ -283,6 +283,27 @@ class MediaCompressor(private val context: Context) {
     }.getOrNull()
 
     /**
+     * Bilder für den Filmstreifen des Video-Editors: je eins zu [timesMs] (ms der Quelle), höchstens [maxSide] Pixel, wie
+     * angezeigt gedreht. Das nächste Schlüsselbild – schnell statt genau. [onFrame] bekommt jedes, sobald es da ist (im
+     * Kontext des Aufrufers); was sich nicht lesen lässt, fehlt einfach.
+     */
+    suspend fun frames(uri: Uri, timesMs: List<Long>, maxSide: Int, onFrame: suspend (Int, Bitmap) -> Unit) {
+        val r = MediaMetadataRetriever()
+        try {
+            val opened = withContext(Dispatchers.IO) { runCatching { r.setDataSource(context, uri) }.isSuccess }
+            if (!opened) return
+            timesMs.forEachIndexed { i, ms ->
+                val frame = withContext(Dispatchers.IO) {
+                    runCatching { r.getScaledFrameAtTime(ms * 1000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, maxSide, maxSide) }.getOrNull()
+                }
+                if (frame != null) onFrame(i, frame)
+            }
+        } finally {
+            withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { runCatching { r.release() } }
+        }
+    }
+
+    /**
      * Video umkodieren (H.264 + AAC, MP4). Bildrate bleibt, Auflösung und Bitrate
      * nach [plan]. Läuft auf dem Hardware-Encoder; [onProgress] 0..1.
      */

@@ -145,9 +145,13 @@ class SendDialogSnapshotTest {
 
     @Test
     fun pendingMediaRoundTrip() {
-        for (m in listOf(photo1, video2, picked, camera)) {
+        val trimmed = video2.copy(clip = eu.threedns.meshup.files.ClipRange(12_000, 102_000))
+        for (m in listOf(photo1, video2, picked, camera, trimmed)) {
             assertEquals(m, SendDialogSnapshot.mediaFromSaveable(SendDialogSnapshot.mediaToSaveable(m)))
         }
+        // Ohne Ausschnitt wie bisher vier Felder – gespeichert vor dem Zuschneiden liest es sich weiter.
+        assertEquals(4, SendDialogSnapshot.mediaToSaveable(video2).size)
+        assertEquals(video2, SendDialogSnapshot.mediaFromSaveable(arrayListOf(video2.uri, true, null, true)))
         assertNull(SendDialogSnapshot.mediaFromSaveable(arrayListOf("nur", "zwei")))
         assertNull(SendDialogSnapshot.mediaFromSaveable(null))
     }
