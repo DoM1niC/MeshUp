@@ -141,5 +141,31 @@
     return { network: chat?.network || null, label: chat?.netLabel || chat?.network || '', state, error: null, sent: state === 'sent' ? m.time : null, hints: [{ key: 'oldPhone' }] };
   }
 
-  return Object.freeze({ REASONS, NET_HINTS, elapsed, remaining, ago, since, expiresIn, reasonText, detailsText, routeText, routeIcon, netHintText, netDirectRows, netLegacy });
+  /** So lange gilt eine eigene Nachricht im Fenster als „gleich vom Handy übernommen“ (wie die Übernahme der Zeile). */
+  const PENDING_WINDOW = 5 * MINUTE;
+  /** Um so viel darf die Uhr des Handys hinter der des Computers liegen. */
+  const CLOCK_SLACK = MINUTE;
+
+  /**
+   * Eben am Computer geschriebene Nachrichten (id „pending-…“), die eine neue Liste vom Handy noch nicht enthält: Das
+   * Handy schickt die neueste Seite eines Chats bei jeder Änderung (Lesebestätigung, andere Nachricht, Häkchen) – oft
+   * bevor es die neue Nachricht gespeichert hat. Ohne das verschwand sie bei langsamer Verbindung kurz und kam mit der
+   * nächsten Liste wieder. Übernommen ist sie, sobald die Liste eine eigene Nachricht mit demselben Text hat, die nicht
+   * älter ist als sie (eine Minute Spielraum für die Uhr des Handys) – jede eigene nur für eine wartende, damit ein
+   * zweimal geschriebenes „ok“ nicht an der älteren hängt. Sonst bleibt sie stehen, bis das Zeitfenster um ist.
+   */
+  function stillPending(current, incoming, now = Date.now()) {
+    const used = new Set();
+    const out = [];
+    for (const p of current || []) {
+      if (!String(p.id).startsWith('pending-')) continue;
+      if (now - (p.time || 0) > PENDING_WINDOW) continue;
+      const taken = (incoming || []).find((m) => !used.has(m.id) && m.outgoing && m.text === p.text && (m.time || 0) > (p.time || 0) - CLOCK_SLACK && (m.time || 0) - (p.time || 0) < PENDING_WINDOW);
+      if (taken) used.add(taken.id);
+      else out.push(p);
+    }
+    return out;
+  }
+
+  return Object.freeze({ REASONS, NET_HINTS, PENDING_WINDOW, elapsed, remaining, ago, since, expiresIn, reasonText, detailsText, routeText, routeIcon, netHintText, netDirectRows, netLegacy, stillPending });
 });

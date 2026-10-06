@@ -2544,15 +2544,19 @@ function renderMessages(toBottom = false, { animate = false, restore = null } = 
   }
 }
 
-/** Neue Seite vom Handy (die neuesten n) in die geladene Liste einsortieren. */
+/**
+ * Neue Seite vom Handy (die neuesten n) in die geladene Liste einsortieren. Eben geschriebene Nachrichten, die das Handy
+ * noch nicht kennt, bleiben unten stehen (MeshDelivery.stillPending) – sonst verschwänden sie kurz.
+ */
 function mergeLatest(list) {
+  const pending = MeshDelivery.stillPending(S.msgs, list);
   if (!list.length) {
-    S.msgs = [];
+    S.msgs = pending;
     return;
   }
   const from = list[0].time;
   const ids = new Set(list.map((m) => m.id));
-  S.msgs = [...S.msgs.filter((m) => m.time < from && !ids.has(m.id)), ...list];
+  S.msgs = [...S.msgs.filter((m) => m.time < from && !ids.has(m.id) && !m.id.startsWith('pending-')), ...list, ...pending];
 }
 
 /** So viele Chats merkt sich der Wechsel (zuletzt geöffnete); je Chat höchstens so viele Nachrichten. */
@@ -2627,7 +2631,7 @@ async function openChat(id) {
       mergeLatest(r.messages);
       S.hasMore = true;
     } else {
-      S.msgs = r.messages;
+      S.msgs = [...r.messages, ...MeshDelivery.stillPending(S.msgs, r.messages)];
       S.hasMore = r.messages.length >= PAGE;
     }
     S.loading = null;

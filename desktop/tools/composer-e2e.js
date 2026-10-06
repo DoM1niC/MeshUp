@@ -471,6 +471,29 @@ async function main() {
     check('… ausgeblendet ohne Verkleinern', (await get()).sendHiddenTransform === 'none');
     await page.emulate({ reduce: false });
 
+    // ------------------------------------------------------------ Langsame Verbindung: Nachricht bleibt stehen
+    // Das Handy schickt die neueste Seite bei jeder Änderung – oft bevor es die eben geschriebene Nachricht gespeichert hat.
+    // Die wartende Zeile darf dabei nicht verschwinden, und mit der echten Nachricht gibt es sie genau einmal.
+    const slow = await page.eval(`(async () => {
+      const text = 'Langsame Leitung ' + Date.now();
+      const phoneList = S.msgs.filter((m) => !m.id.startsWith('pending-'));
+      S.msgs = [...S.msgs, { id: 'pending-' + Date.now(), outgoing: true, sender: 'Du', senderKey: '', kind: KIND.TEXT, text, time: Date.now(), status: STATUS.PENDING, reactions: [] }];
+      renderMessages(true);
+      const rows = () => [...document.querySelectorAll('#messages .msg')].filter((el) => el.textContent.includes(text)).length;
+      const before = rows();
+      // Seite vom Handy ohne die neue Nachricht (etwa wegen einer Lesebestätigung).
+      onEvent({ e: 'messages', chat: S.open, messages: phoneList });
+      await new Promise((r) => setTimeout(r, 50));
+      const during = rows();
+      // Jetzt mit ihr (die Uhr des Handys eine Sekunde nach).
+      onEvent({ e: 'messages', chat: S.open, messages: [...phoneList, { id: 'x-slow', outgoing: true, sender: 'Du', senderKey: '', kind: KIND.TEXT, text, time: Date.now() - 1000, status: 1, reactions: [] }] });
+      await new Promise((r) => setTimeout(r, 50));
+      // Nur diese: Frühere Sendungen dieses Tests meldet das simulierte Handy nicht zurück, sie warten noch.
+      return { before, during, after: rows(), pending: S.msgs.filter((m) => m.id.startsWith('pending-') && m.text === text).length };
+    })()`);
+    check('Langsame Verbindung: eben gesendete Nachricht bleibt stehen, wenn das Handy eine Seite ohne sie schickt', slow.before === 1 && slow.during === 1, JSON.stringify(slow));
+    check('… mit der echten Nachricht vom Handy genau einmal, nicht mehr wartend', slow.after === 1 && slow.pending === 0, JSON.stringify(slow));
+
     const problems = page.problems.filter((p) => !/Electron Security Warning/.test(p));
     check('Keine Fehler oder Warnungen in der Oberfläche', problems.length === 0, problems.slice(0, 5).join(' | '));
   } finally {

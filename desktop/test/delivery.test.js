@@ -132,3 +132,28 @@ test('Netz-Chat mit älterem Handy (ohne „net“): Stand laut Häkchen und Hin
   assert.equal(D.netLegacy({ status: 4, time: 42 }, chat).state, 'failed');
   assert.equal(D.netLegacy({ status: 1, time: 42 }, { network: 'signal' }).label, 'signal');
 });
+
+test('stillPending: eben geschriebene Nachricht bleibt, bis das Handy sie in der Liste hat', () => {
+  const now = 1_000_000_000_000;
+  const p = { id: 'pending-1', outgoing: true, text: 'Hallo', time: now - 2000 };
+  const older = { id: 'm1', outgoing: false, text: 'Na?', time: now - 60 * MIN };
+  // Liste vom Handy, bevor es die Nachricht gespeichert hat (etwa wegen einer Lesebestätigung): bleibt stehen.
+  assert.deepEqual(D.stillPending([older, p], [older], now), [p]);
+  // Mit der Nachricht vom Handy (seine Uhr eine halbe Minute nach): übernommen.
+  assert.deepEqual(D.stillPending([older, p], [older, { id: 'm2', outgoing: true, text: 'Hallo', time: now - 30000 }], now), []);
+  // Fremde Nachricht mit demselben Text übernimmt nicht.
+  assert.deepEqual(D.stillPending([p], [{ id: 'm3', outgoing: false, text: 'Hallo', time: now }], now), [p]);
+  // Nach dem Zeitfenster fällt sie weg (das Handy hat sie nie gemeldet).
+  assert.deepEqual(D.stillPending([p], [], now + D.PENDING_WINDOW), []);
+});
+
+test('stillPending: zweimal dasselbe – eine ältere eigene Nachricht übernimmt nicht, jede nur eine', () => {
+  const now = 1_000_000_000_000;
+  const a = { id: 'pending-1', outgoing: true, text: 'ok', time: now - 3000 };
+  const b = { id: 'pending-2', outgoing: true, text: 'ok', time: now - 1000 };
+  const earlier = { id: 'm0', outgoing: true, text: 'ok', time: now - 4 * MIN };
+  assert.deepEqual(D.stillPending([a, b], [earlier], now), [a, b]);
+  assert.deepEqual(D.stillPending([a, b], [earlier, { id: 'm1', outgoing: true, text: 'ok', time: now - 2500 }], now), [b]);
+  // Gespeicherte Nachrichten (keine wartenden) gibt es hier nie zurück.
+  assert.deepEqual(D.stillPending([earlier], [], now), []);
+});
