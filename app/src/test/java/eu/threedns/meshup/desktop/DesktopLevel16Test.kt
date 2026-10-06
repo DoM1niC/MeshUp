@@ -256,7 +256,7 @@ class DesktopProfileTest {
 class DesktopLevel16Test {
     @Test
     fun newRequestsCameWithLevel16() {
-        assertEquals(16, DesktopProtocol.API_LEVEL)
+        assertTrue(DesktopProtocol.API_LEVEL >= 16)
         assertEquals(16, DesktopGallery.API)
         assertEquals(16, DesktopCallLog.API)
         assertEquals(16, DesktopProfile.API)
@@ -280,7 +280,7 @@ class DesktopLevel16Test {
     @Test
     fun computerKnowsTheSameLevelRequestsAndFeatures() {
         val compat = File("../desktop/src/renderer/phonecompat.js").readText()
-        assertEquals(16, Regex("""const API_LEVEL = (\d+);""").find(compat)!!.groupValues[1].toInt())
+        assertTrue(Regex("""const API_LEVEL = (\d+);""").find(compat)!!.groupValues[1].toInt() >= 16)
         val requests = Regex("""const LEVEL_16 = '([^']*)';""").find(compat)!!.groupValues[1].split(' ').filter { it.isNotEmpty() }
         assertEquals(setOf(DesktopGallery.REQUEST, DesktopCallLog.REQUEST, DesktopProfile.REQUEST), requests.toSet())
         for (feature in listOf("gallery", "callLog", "profileEdit")) {

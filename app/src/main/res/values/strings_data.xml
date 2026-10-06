@@ -197,6 +197,7 @@
     <!-- Medien eines Chats, Anrufliste und Profil am Computer (Funktionsstufe 16) -->
     <string name="desktop_error_bad_request">Invalid request</string>
     <string name="desktop_error_name_empty">The name can\'t be empty</string>
+    <string name="desktop_error_start_failed">Couldn\'t start the chat</string>
     <string name="desktop_sending">Sending from the computer…</string>
 
     <!-- Standort und Karten -->

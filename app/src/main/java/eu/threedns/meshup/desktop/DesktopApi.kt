@@ -305,6 +305,8 @@ internal class DesktopApi(
             val picker = forwardPicker(request.str("query").orEmpty().take(MAX_TARGET_QUERY))
             DesktopProtocol.forwardTargets(picker.groups, session::register, picker.loading)
         }
+        // Stufe 17: „Neuer Chat“ am Computer mit einem Ziel dieser Auswahl – auch Kontakte im Netz ohne Chat.
+        DesktopProtocol.START_TARGET -> startTarget(request)
         "retry" -> {
             // Wie in der App: dieselbe ID, nur an die, bei denen sie noch nicht ankam.
             when (repo.retry(messageOf(request))) {
@@ -448,6 +450,22 @@ internal class DesktopApi(
         val resolved = PickerSources.resolve(repo, db, ids, picker.all)
         val result = resolved.conversations.takeIf { it.isNotEmpty() }?.let { repo.forward(messages, it) }
         return DesktopProtocol.forwardResult(result?.sent ?: 0, result?.skipped ?: 0, result?.reason, resolved.conversations.size, resolved.failed)
+    }
+
+    /**
+     * Stufe 17: Chat zu einem Ziel aus „forwardTargets“ wie „Neuer Chat“ in der App – derselbe Weg wie beim Weiterleiten
+     * ([PickerSources.resolve]): Ein bestehender Chat bleibt, ein MeshUp-Kontakt bekommt seinen hier, ein Kontakt im Netz
+     * über die Bridge. Scheitert das, steht der Grund der Bridge in der Meldung.
+     */
+    private suspend fun startTarget(request: JsonObject): JsonObject {
+        val id = request.str("target")?.takeIf { it.isNotBlank() } ?: fail(R.string.desktop_error_bad_request)
+        val picker = forwardPicker("")
+        val ids = DesktopProtocol.forwardIds(listOf(id), picker.all.map { it.id })
+        if (ids.isEmpty()) fail(R.string.desktop_error_chat_not_found)
+        val resolved = PickerSources.resolve(repo, db, ids, picker.all)
+        resolved.conversations.firstOrNull()?.let { return obj("chat" to it) }
+        val reason = resolved.failed.firstOrNull()?.reason?.takeIf { it.isNotBlank() }
+        throw DesktopError(ERROR_CODES.getValue(R.string.desktop_error_start_failed), reason ?: Strings.get(R.string.desktop_error_start_failed))
     }
 
     /** Am Computer gelesen: wie in der App gelesen markieren, die Benachrichtigung auf dem Handy verschwindet. */
@@ -2168,6 +2186,7 @@ internal class DesktopApi(
                 R.string.desktop_error_phone_only to "PHONE_ONLY",
                 R.string.desktop_error_poll_invalid to "POLL_INVALID",
                 R.string.desktop_error_send_failed to "SEND_FAILED",
+                R.string.desktop_error_start_failed to "START_FAILED",
                 R.string.desktop_error_story_not_found to "STORY_NOT_FOUND",
                 R.string.desktop_error_upload to "UPLOAD",
                 R.string.desktop_error_voice to "VOICE",

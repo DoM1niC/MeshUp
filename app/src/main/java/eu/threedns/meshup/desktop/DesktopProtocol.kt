@@ -83,13 +83,18 @@ import kotlinx.serialization.json.JsonObject
  *     - `{t: "profileSet", name?, about?, avatarUpload?, avatarSize?, avatarRemove?}` ([DesktopProfile]): eigenes Profil wie
  *       im Profil-Editor der App, das Bild vorher per „upload“; danach das Ereignis „profile“. Fehler NAME_EMPTY (leerer
  *       Name), UPLOAD, IMAGE, BAD_REQUEST (auch bei unbekanntem Reiter in „gallery“).
+ * 17. Neuer Chat am Computer auch mit Kontakten im Netz, wie „Neuer Chat“ in der App: `{t: "startTarget", target}` mit der
+ *     ID eines Ziels aus „forwardTargets“ → `{chat}`. Ein bestehender Chat bleibt, ein MeshUp-Kontakt bekommt seinen hier,
+ *     ein Kontakt im Netz über die Bridge (create_dm, höchstens 15 s) – derselbe Weg wie beim Weiterleiten. Fehler
+ *     BAD_REQUEST (ohne `target`), CHAT_NOT_FOUND (kein Ziel der Auswahl), START_FAILED (mit dem Grund der Bridge, etwa
+ *     „Diese Nummer ist nicht im Netz“).
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 16
+    const val API_LEVEL = 17
     const val VERSION = 1
     const val CALLS = 1
 
@@ -158,6 +163,12 @@ internal object DesktopProtocol {
 
     /** Ab dieser Stufe: Weiterleiten auch an Kontakte ohne Chat („forwardTargets“, „forward“ mit `targets`). */
     const val FORWARD_TARGETS_API = 15
+
+    /** Ab dieser Stufe: Neuer Chat mit einem Ziel aus „forwardTargets“ – auch mit Kontakten im Netz ohne Chat. */
+    const val START_TARGET_API = 17
+
+    /** `{t: "startTarget", target}` → `{chat}`. */
+    const val START_TARGET = "startTarget"
 
     /** Abschnitt einer Auswahl als Schlüssel für den Computer (er übersetzt selbst). */
     fun sectionKey(section: TargetSection): String = when (section) {

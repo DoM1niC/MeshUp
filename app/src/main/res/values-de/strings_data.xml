@@ -197,6 +197,7 @@
     <!-- Medien eines Chats, Anrufliste und Profil am Computer (Funktionsstufe 16) -->
     <string name="desktop_error_bad_request">Ungültige Anfrage</string>
     <string name="desktop_error_name_empty">Der Name darf nicht leer sein</string>
+    <string name="desktop_error_start_failed">Chat ließ sich nicht anlegen</string>
     <string name="desktop_sending">Wird vom Computer gesendet …</string>
 
     <!-- Standort und Karten -->
