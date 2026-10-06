@@ -59,6 +59,8 @@ const COMMAND_FEATURES = {
   status_chat: 'status.v1',
   presence: 'presence.v1',
   favorite: 'favorites.v1',
+  // Seit Bridge-Link 1.14: Mitglieder entfernen, bannen, entbannen, einladen ({chatId, member, action, reason?}).
+  member: 'member.v1',
 };
 
 /** Feature, das die Bridge für diese Anfrage angekündigt haben muss (null = keins). */

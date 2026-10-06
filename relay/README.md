@@ -409,6 +409,11 @@ Weitere Schalter im Kopf von `src/gateway/main.js` (auch als `MESHUP_GATEWAY_<NA
   `hidden` und je Feld `required` und `sources` (`type` cookie/local_storage/request_header/request_body/special, `name`,
   `cookieDomain`, `requestUrlRegex`). Zurück kommen die Werte als `NetLoginSubmit.cookies` (Schlüssel = Feld-ID). Ohne die
   Angaben (ältere Bridge) ist die Kodierung genau wie vorher.
+- **Mitglieder verwalten (Bridge-Link 1.14, `member.v1`):** `NetCommand member` mit `args {chatId, member, action,
+  reason?}` (`member` = Ghost-ID aus `NetChat.members`, `action` = `kick`, `ban`, `unban` oder `invite`) geht
+  unverändert an die Bridge des Chats; die Antwort ist `{chatId}`, der neue Stand kommt als `NetChat` (Gebannte mit
+  `membership: ban`). Was das Netz erlaubt, steht in `caps.member_actions`. Eine Bridge ohne `member.v1` bekommt den
+  Befehl nicht – das Gateway antwortet selbst mit `unsupported`.
 - Die App-Seite (Verbundene Netze, Login-Renderer, Netz-Chats, Weiche für `x:`-IDs) beschreibt
   [docs/netze.md](../docs/netze.md).
 
