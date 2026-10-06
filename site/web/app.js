@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+abd82d0d – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+7c0d366b – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -10457,7 +10457,7 @@
   var { TabLock } = require_tabs();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+abd82d0d" : "dev";
+  var VERSION = true ? "0.1.0+7c0d366b" : "dev";
   function storage(fn, fallback = null) {
     try {
       return fn();
@@ -10676,6 +10676,8 @@
     wake_failed: 'Couldn’t wake your phone (no internet connection?).',
     wake_now: 'Wake phone',
     outdated_title: 'MeshUp on your phone is out of date – please update (Nightly)',
+    // Erwähnungen (@) in Gruppen, aber das Handy kann sie noch nicht (Stufe 21)
+    mentions_need_phone: 'Mentions (@) need the new MeshUp on your phone – please update it (Nightly).',
     outdated_text: 'Some features only work with the new app.',
     outdated_version: 'Version {version} on your phone – some features only work with the new app.',
     outdated_download: 'Download',
@@ -11529,6 +11531,7 @@
     wake_failed: 'Wecken hat nicht geklappt (keine Internetverbindung?).',
     wake_now: 'Handy wecken',
     outdated_title: 'MeshUp auf dem Handy ist veraltet – bitte aktualisieren (Nightly)',
+    mentions_need_phone: 'Erwähnungen (@) brauchen das neue MeshUp auf dem Handy – bitte dort aktualisieren (Nightly).',
     outdated_text: 'Manche Funktionen gehen erst mit der neuen App.',
     outdated_version: 'Version {version} auf dem Handy – manche Funktionen gehen erst mit der neuen App.',
     outdated_download: 'Herunterladen',
@@ -17250,6 +17253,13 @@ function acceptMentionSuggest(i) {
 function updateMentionSuggest(field) {
   const s = mentionSuggest;
   const chat = field.mentionChat?.();
+  if (!chat && field.mentionBlocked?.() && document.activeElement === field && MeshMentions.query(field.value, field.selectionStart, fieldMentions(field))) {
+    // Gruppe, aber das Handy kann noch keine Erwähnungen (unter Stufe 21): einmal je Sitzung sagen, warum nichts kommt.
+    if (!mentionSuggest.blockedHint) {
+      mentionSuggest.blockedHint = true;
+      toast(t('mentions_need_phone'));
+    }
+  }
   if (!chat || document.activeElement !== field || field.selectionStart !== field.selectionEnd) return hideMentionSuggest();
   const q = MeshMentions.query(field.value, field.selectionStart, fieldMentions(field));
   if (!q) {
@@ -17330,9 +17340,10 @@ function mentionSuggestKey(e, field) {
  * Handy ab Stufe 21), sonst null – dann bleibt es beim Mitwandern der Bereiche ohne Vorschläge. box: Element, über dem die
  * Liste erscheint. Vor attachEmojiSuggest aufrufen: Die Tasten hören dann zuerst hier.
  */
-function attachMentionSuggest(field, { box = null, chat = () => null } = {}) {
+function attachMentionSuggest(field, { box = null, chat = () => null, blocked = () => false } = {}) {
   field.mentionSuggestBox = box;
   field.mentionChat = chat;
+  field.mentionBlocked = blocked;
   if (field._mentionBasis === undefined) setFieldMentions(field, []);
   field.addEventListener('keydown', (e) => mentionSuggestKey(e, field), true);
   // Capture: vor dem input-Listener des Felds selbst (Entwurf, Senden-Knopf), der den Stand danach braucht.
@@ -32982,7 +32993,15 @@ function renderComposer() {
   // Erwähnungen (mentionsuggest.js): wandern beim Tippen mit; „@“ zeigt in Gruppen die Mitglieder – vor den „:“-Vorschlägen,
   // damit ihre Tasten zuerst dort ankommen.
   setFieldMentions(input, S.editing ? editMentionsOf(S.editing) : S.draftMentions.get(S.open));
-  attachMentionSuggest(input, { box: () => input.closest('.compose-box') || input, chat: () => mentionChatOf(currentChat()) });
+  attachMentionSuggest(input, {
+    box: () => input.closest('.compose-box') || input,
+    chat: () => mentionChatOf(currentChat()),
+    // Gruppe, in der es Vorschläge gäbe – nur das Handy ist zu alt (mentionsuggest.js zeigt dann einmal einen Hinweis).
+    blocked: () => {
+      const c = currentChat();
+      return !!c && c.group && !c.broadcast && c.active !== false && c.netKind !== 'channel' && !canUse('mentions');
+    },
+  });
   // „:“-Vorschläge (emojipicker.js): ↑/↓, Enter/Tab und Esc gehen bei offener Liste dorthin – Enter sendet dann nicht.
   attachEmojiSuggest(input, { box: () => input.closest('.compose-box') || input });
   const emojiBtn = h('button', { class: 'icon-btn', title: t('emoji'), disabled: !connected }, icon('emoji'));
