@@ -122,4 +122,17 @@ class DesktopLevel19Test {
         val level2 = Regex("""const LEVEL_2 =([^;]*);""").find(compat)!!.groupValues[1]
         for (t in listOf("storyPost", "sendMedia", "upload")) assertTrue(t, Regex("""\b$t\b""").containsMatchIn(level2))
     }
+
+    /** Fortschritt eines eigenen Status geht als Ereignis „storyUpload“ an jeden Computer (Ring an „Mein Status“). */
+    @Test
+    fun storyProgressReachesTheComputer() {
+        val bridge = java.io.File("src/main/java/eu/threedns/meshup/desktop/DesktopBridge.kt").readText()
+        assertTrue(bridge.contains("launch { api.pushStoryUpload(this@DesktopSession) }"))
+        val api = java.io.File("src/main/java/eu/threedns/meshup/desktop/DesktopApi.kt").readText()
+        val body = api.substringAfter("suspend fun pushStoryUpload(").substringBefore("\n    }\n")
+        assertTrue(body.contains("stories.uploading"))
+        assertTrue(body.contains("event(\"storyUpload\""))
+        // Beim Verbinden ohne laufenden Status kein Ereignis.
+        assertTrue(body.contains(".dropWhile { it == null }"))
+    }
 }

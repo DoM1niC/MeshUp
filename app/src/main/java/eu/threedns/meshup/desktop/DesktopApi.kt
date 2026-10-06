@@ -91,6 +91,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -524,6 +525,21 @@ internal class DesktopApi(
             .map { callLogJson(session, it.take(DesktopCallLog.EVENT_LIMIT)) }
             .distinctUntilChanged()
             .collect { session.send(event(DesktopCallLog.EVENT, "calls" to it)) }
+    }
+
+    /**
+     * Fortschritt eines eigenen Status beim Vorbereiten (Umwandeln und Verschlüsseln eines Videos) – wie der Ring an
+     * „Mein Status“ in der App: `{t: "event", e: "storyUpload", progress}` mit 0…1, `null` = fertig bzw. nichts unterwegs.
+     * Ganze Prozent, nur bei Änderungen; auch für Status, die man am Handy postet. Ohne neue Stufe – ältere Computer
+     * überlesen das Ereignis.
+     */
+    suspend fun pushStoryUpload(session: Session) {
+        stories.uploading
+            .map { p -> p?.let { (it.coerceIn(0f, 1f) * 100).toInt() } }
+            .distinctUntilChanged()
+            // Beim Verbinden nichts unterwegs: kein Ereignis; läuft gerade eins, gleich sein Stand.
+            .dropWhile { it == null }
+            .collect { pct -> session.send(event("storyUpload", "progress" to pct?.let { it / 100.0 })) }
     }
 
     suspend fun pushProfile(session: Session) {

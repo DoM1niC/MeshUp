@@ -103,6 +103,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -183,6 +184,13 @@ import kotlinx.coroutines.withContext
 fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? = null) {
     // Schwarzer Bildschirm: helle Symbole in den Systemleisten, auch im hellen Design.
     LightSystemBarIcons()
+    // Solange ein Status gezeigt wird, bleibt das Display an – sonst ginge es mitten im Ansehen (oder in einer langen
+    // Folge von Status) aus, wie bei Videos.
+    val rootView = LocalView.current
+    DisposableEffect(rootView) {
+        rootView.keepScreenOn = true
+        onDispose { rootView.keepScreenOn = false }
+    }
     val container = LocalContainer.current
     val nav = LocalNavigator.current
     val context = LocalContext.current

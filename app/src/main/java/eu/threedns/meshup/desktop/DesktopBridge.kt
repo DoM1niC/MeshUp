@@ -815,6 +815,7 @@ class DesktopBridge(
                 launch { api.pushChats(this@DesktopSession) }
                 launch { api.pushProfile(this@DesktopSession) }
                 launch { api.pushStories(this@DesktopSession) }
+                launch { api.pushStoryUpload(this@DesktopSession) }
                 launch { api.pushCall(this@DesktopSession) }
                 launch { api.pushSos(this@DesktopSession) }
                 // Anrufliste (Stufe 16) nur an Computer, die sie kennen.
