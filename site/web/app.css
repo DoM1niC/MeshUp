@@ -1,17 +1,33 @@
 /* MeshUp Desktop — Aufbau wie WhatsApp am Computer, Farben wie die App (3DNS-Blau). */
 
+/*
+ * Farben wie die App (ui/theme/Theme.kt): Flächen wie dort surface bzw. surfaceContainer*, 3DNS-Blau als Akzent. Das Design
+ * folgt dem System oder der Wahl in den Einstellungen (data-theme an <html>, siehe theme in app.js) – deshalb stehen die
+ * dunklen Werte zweimal da: für „System“ in der Medienabfrage und für „Dunkel“ fest. Beide Blöcke müssen gleich sein
+ * (test/theme.test.js prüft das).
+ */
 :root {
   --app-bg: #e9edef;
+  --rail: #f7f8fa;
   --panel: #ffffff;
-  --panel-head: #f0f2f5;
+  --panel-head: #ffffff;
+  --field: #f0f2f5;
+  --raised: #ffffff;
+  --card: #ffffff;
   --border: #e9edef;
+  --outline: #d1d7db;
   --text: #111b21;
   --text-2: #667781;
+  --title: #0078d4;
   --accent: #0078d4;
   --accent-soft: #e6f2ff;
   --on-accent: #ffffff;
+  --nav-pill: #d6e9fc;
+  --on-nav-pill: #003966;
+  --fab: #0078d4;
+  --on-fab: #ffffff;
   --wallpaper: #efeae2;
-  --doodle: rgba(156, 142, 122, 0.08);
+  --doodle: rgba(156, 142, 122, 0.1);
   --bubble-in: #ffffff;
   --bubble-out: #d9ebff;
   --quote-in: #f5f6f6;
@@ -29,28 +45,39 @@
   --badge: #0078d4;
   --on-badge: #ffffff;
   --input: #ffffff;
-  --composer: #f0f2f5;
+  --composer: transparent;
   --danger: #ea0038;
+  /* Mikrofon und Punkt einer ungehörten Sprachnachricht. */
+  --voice-new: #1daa61;
   --shadow: 0 1px 0.5px rgba(11, 20, 26, 0.13);
   --menu-shadow: 0 2px 5px rgba(11, 20, 26, 0.26), 0 2px 10px rgba(11, 20, 26, 0.16);
-  --names: #1f7aec, #d62976, #00a884, #e26a00, #8e44ad, #009de2, #c0392b, #2e8b57;
   color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
-    --app-bg: #0c1317;
-    --panel: #111b21;
-    --panel-head: #202c33;
+  :root:not([data-theme="light"]) {
+    --app-bg: #0b141a;
+    --rail: #111b21;
+    --panel: #0b141a;
+    --panel-head: #0b141a;
+    --field: #1f2629;
+    --raised: #1a2125;
+    --card: #111b21;
     --border: #222d34;
+    --outline: #3b4a54;
     --text: #e9edef;
     --text-2: #8696a0;
+    --title: #e9edef;
     --accent: #4da6ff;
-    --accent-soft: #0f2b44;
-    --on-accent: #0b141a;
+    --accent-soft: #1c3448;
+    --on-accent: #002640;
+    --nav-pill: #1c3448;
+    --on-nav-pill: #e6f2ff;
+    --fab: #f0f2f5;
+    --on-fab: #0b141a;
     --wallpaper: #0b141a;
-    --doodle: rgba(255, 255, 255, 0.025);
-    --bubble-in: #202c33;
+    --doodle: rgba(255, 255, 255, 0.035);
+    --bubble-in: #23282b;
     --bubble-out: #0e3a60;
     --quote-in: #1b2023;
     --quote-out: #0a2c4a;
@@ -60,17 +87,105 @@
     --system-text: #ffd279;
     --tick: rgba(233, 237, 239, 0.6);
     --tick-read: #4da6ff;
-    --hover: #202c33;
-    --selected: #2a3942;
+    --hover: #1f2629;
+    --selected: #2a3135;
     --badge: #4da6ff;
     --on-badge: #0b141a;
-    --input: #2a3942;
-    --composer: #202c33;
+    --input: #1f2629;
     --danger: #f15c6d;
     --shadow: 0 1px 0.5px rgba(0, 0, 0, 0.3);
     --menu-shadow: 0 2px 5px rgba(0, 0, 0, 0.4), 0 2px 10px rgba(0, 0, 0, 0.3);
+    --voice-new: #21c063;
+    --shimmer: rgba(255, 255, 255, 0.05);
     color-scheme: dark;
   }
+}
+
+:root[data-theme="dark"] {
+  --app-bg: #0b141a;
+  --rail: #111b21;
+  --panel: #0b141a;
+  --panel-head: #0b141a;
+  --field: #1f2629;
+  --raised: #1a2125;
+  --card: #111b21;
+  --border: #222d34;
+  --outline: #3b4a54;
+  --text: #e9edef;
+  --text-2: #8696a0;
+  --title: #e9edef;
+  --accent: #4da6ff;
+  --accent-soft: #1c3448;
+  --on-accent: #002640;
+  --nav-pill: #1c3448;
+  --on-nav-pill: #e6f2ff;
+  --fab: #f0f2f5;
+  --on-fab: #0b141a;
+  --wallpaper: #0b141a;
+  --doodle: rgba(255, 255, 255, 0.035);
+  --bubble-in: #23282b;
+  --bubble-out: #0e3a60;
+  --quote-in: #1b2023;
+  --quote-out: #0a2c4a;
+  --chip: #1c2226;
+  --chip-text: #8696a0;
+  --system: #1c2226;
+  --system-text: #ffd279;
+  --tick: rgba(233, 237, 239, 0.6);
+  --tick-read: #4da6ff;
+  --hover: #1f2629;
+  --selected: #2a3135;
+  --badge: #4da6ff;
+  --on-badge: #0b141a;
+  --input: #1f2629;
+  --danger: #f15c6d;
+  --shadow: 0 1px 0.5px rgba(0, 0, 0, 0.3);
+  --menu-shadow: 0 2px 5px rgba(0, 0, 0, 0.4), 0 2px 10px rgba(0, 0, 0, 0.3);
+  --voice-new: #21c063;
+  --shimmer: rgba(255, 255, 255, 0.05);
+  color-scheme: dark;
+}
+
+/*
+ * Schrift wie die App: Roboto (variabel, 100–900), mitgeliefert unter fonts/ (SIL Open Font License, LICENSE-Roboto.txt).
+ * Vorher stand hier nur eine Liste von Systemschriften – unter Linux ohne Segoe UI und Helvetica griff fontconfig zu
+ * Nimbus Sans, das wirkte eckig. Lateinisch samt Erweiterungen; Kyrillisch, Griechisch & Co. kommen aus den Schriften
+ * dahinter.
+ */
+@font-face {
+  font-family: "MeshUp Roboto";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("fonts/roboto-latin-wght-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "MeshUp Roboto";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("fonts/roboto-latin-ext-wght-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "MeshUp Roboto";
+  font-style: italic;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("fonts/roboto-latin-wght-italic.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "MeshUp Roboto";
+  font-style: italic;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("fonts/roboto-latin-ext-wght-italic.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 
 * {
@@ -88,7 +203,7 @@ body {
   overflow: hidden;
   background: var(--app-bg);
   color: var(--text);
-  font: 14.2px/1.4 "Segoe UI", "Helvetica Neue", Helvetica, Ubuntu, Cantarell, "Noto Sans", Arial, sans-serif,
+  font: 14.2px/1.4 "MeshUp Roboto", Roboto, "Segoe UI", "Helvetica Neue", Ubuntu, Cantarell, "Noto Sans", Arial, sans-serif,
     "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji";
   -webkit-font-smoothing: antialiased;
 }
@@ -297,7 +412,7 @@ button {
   height: 18px;
   padding: 2px;
   border-radius: 4px;
-  background: var(--panel-head);
+  background: var(--field);
 }
 
 .pair-note {
@@ -383,11 +498,237 @@ button {
   color: var(--text-2);
 }
 
+/* ------------------------------------------------------------ Titelleiste am Computer (titlebar.js) */
+
+/*
+ * Statt der Leiste des Systems eine eigene in den Farben des Designs: Logo, Name, verbundenes Handy, runde Fensterknöpfe.
+ * Alles, was sonst das ganze Fenster füllt (Dialoge, Vollbild, Anruf …), beginnt darunter – so bleiben Ziehen und
+ * Fensterknöpfe immer erreichbar. Im Browser gibt es sie nicht (--titlebar-h bleibt 0).
+ */
+:root {
+  --titlebar-h: 0px;
+}
+
+body.has-titlebar {
+  --titlebar-h: 40px;
+}
+
+.titlebar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 1100;
+  height: var(--titlebar-h);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 8px 0 12px;
+  background: var(--rail);
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  user-select: none;
+  -webkit-app-region: drag;
+}
+
+.titlebar.mac {
+  padding-left: 84px;
+}
+
+.tb-logo {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+
+.tb-name {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.tb-phone {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 280px;
+  padding: 3px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.tb-phone[hidden] {
+  display: none;
+}
+
+.tb-phone-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tb-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--text-2);
+}
+
+.tb-phone.on .tb-dot {
+  background: #21c063;
+}
+
+.tb-phone.away .tb-dot {
+  background: #f9a825;
+}
+
+.tb-space {
+  flex: 1;
+}
+
+.tb-btns {
+  display: flex;
+  gap: 6px;
+}
+
+.tb-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--field);
+  color: var(--text-2);
+  -webkit-app-region: no-drag;
+  transition: background-color var(--motion-fast, 120ms) ease, color var(--motion-fast, 120ms) ease;
+}
+
+.tb-btn svg {
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+}
+
+.tb-btn:hover {
+  background: var(--selected);
+  color: var(--text);
+}
+
+.tb-btn.tb-close:hover {
+  background: var(--danger);
+  color: #fff;
+}
+
+.tb-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+body.has-titlebar #root {
+  height: calc(100% - var(--titlebar-h));
+  margin-top: var(--titlebar-h);
+}
+
+body.has-titlebar.has-call-bar #root {
+  height: calc(100% - var(--titlebar-h) - 44px);
+  margin-top: calc(var(--titlebar-h) + 44px);
+}
+
+body.has-titlebar .call-bar {
+  top: var(--titlebar-h);
+}
+
+body.has-titlebar :is(.boot, .call-layer, .overlay, .send-dialog, .sos-overlay, .story-viewer, .viewer) {
+  top: var(--titlebar-h);
+}
+
+/* ------------------------------------------------------------ Ladebildschirm (boot.js) */
+
+/*
+ * Wie bei WhatsApp Web: Logo, was gerade passiert, ein schmaler Balken und „Ende-zu-Ende-verschlüsselt“. Steht schon in
+ * index.html, liegt über allem außer den Hinweisen des Browsers (.web-cover) und blendet aus, sobald die Chats da sind.
+ */
+.boot {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: grid;
+  place-items: center;
+  background: var(--panel);
+  transition: opacity var(--motion-slow, 240ms) ease;
+}
+
+.boot.boot-out {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.boot-card {
+  display: grid;
+  justify-items: center;
+  gap: 18px;
+  padding: 24px;
+  text-align: center;
+}
+
+.boot-logo {
+  width: 72px;
+  height: 72px;
+  margin-bottom: 4px;
+}
+
+.boot-title {
+  font-size: 17px;
+  color: var(--text);
+}
+
+.boot-bar {
+  width: 220px;
+  height: 4px;
+  border-radius: 2px;
+  overflow: hidden;
+  background: var(--field);
+}
+
+.boot-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--accent);
+  transform: scaleX(0.08);
+  transform-origin: left;
+  transition: transform 600ms var(--ease, ease);
+}
+
+.boot-lock {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 18px;
+  margin-top: 14px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.boot-lock svg {
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+}
+
 /* ------------------------------------------------------------ Hauptansicht */
 
+/*
+ * Links die Leiste mit den Bereichen (Chats, Status, Anrufe, Einstellungen, Profil), daneben deren Liste, dann das
+ * Gespräch und – wenn offen – die Leiste rechts.
+ */
 .app {
   display: grid;
-  grid-template-columns: minmax(320px, 30%) 1fr;
+  grid-template-columns: 64px minmax(320px, 30%) 1fr;
   /*
    * Genau eine Zeile in Fensterhöhe. Ohne sie wüchse die Zeile mit dem längsten Inhalt (Gruppeninfo mit vielen
    * Mitgliedern, lange Chatliste) über das Fenster hinaus: Nichts scrollte, der Rest – samt Eingabefeld – läge
@@ -398,6 +739,117 @@ button {
   max-width: 1700px;
   margin: 0 auto;
   background: var(--panel);
+}
+
+/* Bereiche links wie die Navigationsleiste der App: Symbol in einer Pille, die gewählte hinterlegt, Zähler daran. */
+.rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 12px 0;
+  background: var(--rail);
+  border-right: 1px solid var(--border);
+  min-height: 0;
+}
+
+.rail-sep {
+  width: 32px;
+  height: 1px;
+  margin: 6px 0;
+  background: var(--border);
+}
+
+.rail-space {
+  flex: 1;
+}
+
+.rail-btn {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  color: var(--text-2);
+}
+
+.rail-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.rail-pill {
+  width: 44px;
+  height: 40px;
+  border-radius: 20px;
+  display: grid;
+  place-items: center;
+  transition: background-color var(--motion) var(--ease);
+}
+
+.rail-btn:not(:disabled):hover .rail-pill {
+  background: var(--hover);
+}
+
+.rail-btn.on {
+  color: var(--on-nav-pill);
+}
+
+.rail-btn.on .rail-pill,
+.rail-btn.on:hover .rail-pill {
+  background: var(--nav-pill);
+}
+
+.rail-btn:focus-visible {
+  outline: none;
+}
+
+.rail-btn:focus-visible .rail-pill {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.rail-label {
+  display: none;
+  font-size: 12px;
+}
+
+.rail-btn.on .rail-label {
+  font-weight: 600;
+}
+
+.rail-badge {
+  position: absolute;
+  top: -2px;
+  left: 26px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--badge);
+  color: var(--on-badge);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+  border: 2px solid var(--rail);
+  box-sizing: content-box;
+}
+
+.rail-badge.dot {
+  min-width: 0;
+  width: 8px;
+  height: 8px;
+  padding: 0;
+  top: 4px;
+  left: 30px;
+}
+
+.rail-btn .avatar {
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+}
+
+.rail-btn.on .avatar {
+  outline-color: var(--accent);
 }
 
 .sidebar {
@@ -422,7 +874,7 @@ button {
   margin: 0;
   font-size: 22px;
   font-weight: 700;
-  color: var(--accent);
+  color: var(--text);
 }
 
 .offline {
@@ -587,7 +1039,7 @@ button {
   gap: 10px;
   padding: 0 14px;
   border-radius: 20px;
-  background: var(--panel-head);
+  background: var(--field);
   color: var(--text-2);
 }
 
@@ -616,14 +1068,14 @@ button {
 .filters button {
   padding: 5px 13px;
   border-radius: 16px;
-  background: var(--panel-head);
+  background: var(--field);
   color: var(--text-2);
   font-size: 14px;
 }
 
 .filters button.on {
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: var(--nav-pill);
+  color: var(--on-nav-pill);
   font-weight: 600;
 }
 
@@ -682,7 +1134,7 @@ button {
   flex: none;
   padding: 0 7px;
   border-radius: 10px;
-  background: var(--panel-head);
+  background: var(--field);
   color: var(--text-2);
   font-size: 11.5px;
   line-height: 18px;
@@ -901,7 +1353,11 @@ button {
    * verdeckt, Klicks und Mausrad dort landeten im Gespräch. clip statt hidden: kein eigener Scrollbereich.
    */
   overflow-x: clip;
-  background: var(--wallpaper);
+  /* Muster hier statt an der Liste: Beim Chatwechsel blendet nur der Verlauf ein, das Muster bleibt stehen – und es läuft
+     unter der Eingabe weiter, die keine eigene Leiste mehr hat. */
+  background-color: var(--wallpaper);
+  background-image: radial-gradient(var(--doodle) 1.4px, transparent 1.5px);
+  background-size: 22px 22px;
   position: relative;
 }
 
@@ -909,7 +1365,7 @@ button {
   flex: 1;
   display: grid;
   place-items: center;
-  background: var(--panel-head);
+  background: var(--rail);
   text-align: center;
   padding: 40px;
 }
@@ -948,7 +1404,6 @@ button {
   gap: 14px;
   padding: 0 16px;
   background: var(--panel-head);
-  border-left: 1px solid var(--border);
 }
 
 .conv-head .who {
@@ -983,10 +1438,6 @@ button {
   display: flex;
   flex-direction: column;
   position: relative;
-  /* Hintergrund hier statt an der Liste: Beim Chatwechsel blendet nur der Verlauf ein, das Muster bleibt stehen. */
-  background-color: var(--wallpaper);
-  background-image: radial-gradient(var(--doodle) 1.4px, transparent 1.5px);
-  background-size: 22px 22px;
 }
 
 .messages {
@@ -1741,7 +2192,7 @@ button {
 .popover {
   position: fixed;
   z-index: 50;
-  background: var(--panel);
+  background: var(--raised);
   border-radius: 24px;
   box-shadow: var(--menu-shadow);
   padding: 6px;
@@ -1784,7 +2235,7 @@ button {
   min-height: 260px;
   display: flex;
   flex-direction: column;
-  background: var(--panel);
+  background: var(--raised);
   border-radius: 16px;
   box-shadow: var(--menu-shadow);
   overflow: hidden;
@@ -1811,7 +2262,7 @@ button {
   border: 0;
   outline: 0;
   border-radius: 17px;
-  background: var(--panel-head);
+  background: var(--field);
   color: var(--text);
   font: inherit;
   padding: 0 14px;
@@ -1897,7 +2348,7 @@ button {
   position: sticky;
   top: 0;
   z-index: 1;
-  background: var(--panel);
+  background: var(--raised);
   color: var(--text-2);
   font-size: 12.5px;
   font-weight: 600;
@@ -1950,7 +2401,7 @@ button {
   gap: 10px;
   padding: 0 14px;
   border-top: 1px solid var(--border);
-  background: var(--panel-head);
+  background: var(--field);
 }
 
 .ep-big {
@@ -1985,7 +2436,7 @@ button {
 .emoji-suggest {
   position: fixed;
   z-index: 95;
-  background: var(--panel);
+  background: var(--raised);
   border-radius: 12px;
   box-shadow: var(--menu-shadow);
   padding: 4px;
@@ -2041,7 +2492,7 @@ button {
   width: 42px;
   height: 42px;
   border-radius: 50%;
-  background: var(--panel);
+  background: var(--raised);
   box-shadow: var(--menu-shadow);
   display: grid;
   place-items: center;
@@ -2049,14 +2500,14 @@ button {
   z-index: 5;
 }
 
+/* Eingabe wie in der App: Feld als Pille über dem Hintergrund des Chats, keine eigene Leiste. */
 .composer {
   flex: none;
   background: var(--composer);
-  padding: 8px 12px;
+  padding: 6px 12px 12px;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  border-left: 1px solid var(--border);
 }
 
 .reply-bar {
@@ -2064,8 +2515,9 @@ button {
   align-items: center;
   gap: 8px;
   background: var(--input);
-  border-radius: 10px;
+  border-radius: 14px;
   padding: 6px 6px 6px 10px;
+  box-shadow: var(--shadow);
 }
 
 .reply-bar .quote {
@@ -2089,7 +2541,7 @@ button {
   display: flex;
   gap: 2px;
   padding: 3px;
-  background: var(--panel);
+  background: var(--raised);
   border-radius: 10px;
   box-shadow: var(--menu-shadow);
   z-index: 5;
@@ -2144,6 +2596,7 @@ button {
   border-radius: 24px;
   padding: 4px 6px;
   min-height: 48px;
+  box-shadow: var(--shadow);
 }
 
 .compose-box textarea {
@@ -2242,7 +2695,7 @@ button {
   position: fixed;
   z-index: 60;
   min-width: 220px;
-  background: var(--panel);
+  background: var(--raised);
   border-radius: 16px;
   box-shadow: var(--menu-shadow);
   padding: 8px 0;
@@ -2284,7 +2737,7 @@ button {
 
 .dialog {
   width: min(440px, calc(100% - 48px));
-  background: var(--panel);
+  background: var(--raised);
   border-radius: 24px;
   padding: 24px 24px 14px;
   box-shadow: var(--menu-shadow);
@@ -2435,7 +2888,7 @@ body:has(.compose-row.recording) .toast {
 
 .sos-dialog {
   width: min(480px, calc(100% - 48px));
-  background: var(--panel);
+  background: var(--raised);
   border-radius: 24px;
   overflow: hidden;
   box-shadow: var(--menu-shadow);
@@ -2602,6 +3055,11 @@ body:has(.compose-row.recording) .toast {
 
 .menu.with-icons button.danger .icon {
   color: var(--danger);
+}
+
+/* Einträge, die andere Teile ins Menü ⋮ hängen (Animationen, Emoticons, Updates …), stehen ohne Symbol – Text bündig. */
+.menu.with-icons button:not(:has(> .icon:first-child)) {
+  padding-left: 54px;
 }
 
 .attach-menu .icon {
@@ -2974,7 +3432,6 @@ body:has(.compose-row.recording) .toast {
  */
 .voice {
   --p: 0;
-  --voice-new: #1daa61;
   --voice-bubble: var(--bubble-in);
   --wave-played: var(--accent);
   --wave-rest: color-mix(in srgb, var(--text) 30%, var(--voice-bubble));
@@ -3011,12 +3468,6 @@ body:has(.compose-row.recording) .toast {
 .voice.unplayed {
   --wave-played: var(--voice-new);
   --voice-mic: var(--voice-new);
-}
-
-@media (prefers-color-scheme: dark) {
-  .voice {
-    --voice-new: #21c063;
-  }
 }
 
 .voice .v-side {
@@ -4407,7 +4858,7 @@ body:has(.compose-row.recording) .toast {
 
 /* Leiste rechts: Info und Suche */
 .app.with-panel {
-  grid-template-columns: minmax(320px, 30%) 1fr minmax(320px, 26%);
+  grid-template-columns: 64px minmax(320px, 30%) 1fr minmax(320px, 26%);
 }
 
 .panel {
@@ -4446,7 +4897,7 @@ body:has(.compose-row.recording) .toast {
 }
 
 .info-hero {
-  background: var(--panel);
+  background: var(--card);
   display: grid;
   justify-items: center;
   gap: 4px;
@@ -4479,7 +4930,7 @@ body:has(.compose-row.recording) .toast {
   gap: 4px;
   padding: 2px 10px;
   border-radius: 12px;
-  background: var(--panel-head);
+  background: var(--field);
   color: var(--text-2);
   font-size: 12px;
 }
@@ -4495,7 +4946,7 @@ body:has(.compose-row.recording) .toast {
 }
 
 .info-card {
-  background: var(--panel);
+  background: var(--card);
   padding: 14px 20px;
   display: grid;
   gap: 6px;
@@ -4587,7 +5038,7 @@ button.member-row:hover {
 
 .panel-search {
   padding: 10px 0;
-  background: var(--panel);
+  background: var(--card);
 }
 
 .search-results,
@@ -6822,7 +7273,7 @@ video.call-vtile-video.self {
   place-items: center;
   overflow: hidden;
   border-radius: 8px;
-  background: var(--panel-head);
+  background: var(--field);
   color: var(--text-2);
 }
 
@@ -7086,7 +7537,7 @@ body.has-call-bar #root {
   text-align: left;
   padding: 10px 18px 12px;
   border-bottom: 1px solid var(--border);
-  background: var(--panel);
+  background: var(--card);
 }
 
 .starred-row:hover {
@@ -7905,12 +8356,6 @@ body.has-call-bar #root {
   --shimmer: rgba(255, 255, 255, 0.55);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --shimmer: rgba(255, 255, 255, 0.05);
-  }
-}
-
 .skeleton-list,
 .msg-skeleton {
   animation: mu-delay-show 0s 300ms both;
@@ -8145,6 +8590,583 @@ body.has-call-bar #root {
   display: none;
 }
 
+/* ------------------------------------------------------------ Bereiche der Leiste links (nav.js) */
+
+/* Kopf der Chats wie die App: „MeshUp“ in der Titelfarbe, „Neuer Chat“ als runder Knopf in der Farbe des FAB. */
+.side-head h2.brand {
+  color: var(--title);
+  font-size: 22px;
+  letter-spacing: -0.2px;
+}
+
+.icon-btn.fab-btn {
+  background: var(--fab);
+  color: var(--on-fab);
+}
+
+.icon-btn.fab-btn:hover {
+  background: color-mix(in srgb, var(--fab) 88%, var(--text));
+}
+
+.icon-btn.fab-btn:disabled {
+  background: var(--field);
+  color: var(--text-2);
+}
+
+.icon-btn.fab-btn .icon {
+  width: 20px;
+  height: 20px;
+}
+
+.settings-list {
+  padding: 4px 0 16px;
+}
+
+.set-row {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  width: calc(100% - 12px);
+  min-height: 60px;
+  margin: 0 6px;
+  padding: 10px 16px 10px 18px;
+  border-radius: 10px;
+  text-align: left;
+  color: var(--text);
+}
+
+button.set-row:not(:disabled):hover,
+label.set-row:not(.disabled):hover {
+  background: var(--hover);
+}
+
+label.set-row {
+  cursor: pointer;
+}
+
+.set-row:disabled,
+.set-row.disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.set-row.danger,
+.set-row.danger .set-icon {
+  color: var(--danger);
+}
+
+.set-icon {
+  color: var(--text-2);
+}
+
+.set-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.set-title {
+  font-size: 15.5px;
+  overflow-wrap: anywhere;
+}
+
+.set-sub {
+  font-size: 13px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.set-chev {
+  width: 20px;
+  height: 20px;
+  color: var(--text-2);
+}
+
+.set-info {
+  min-height: 56px;
+}
+
+.set-info .set-title {
+  font-size: 15px;
+}
+
+.set-heading {
+  min-height: 44px;
+  padding-bottom: 4px;
+}
+
+.set-choice .set-row {
+  min-height: 44px;
+  padding-left: 60px;
+}
+
+.set-choice input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.set-sep {
+  height: 1px;
+  margin: 8px 20px;
+  background: var(--border);
+}
+
+.set-profile {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: calc(100% - 12px);
+  margin: 4px 6px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  text-align: left;
+}
+
+.set-profile:hover {
+  background: var(--hover);
+}
+
+.set-profile .set-title {
+  font-size: 17px;
+}
+
+.set-shortcut {
+  min-height: 48px;
+}
+
+.kbd-keys {
+  display: flex;
+  gap: 4px;
+  flex: none;
+}
+
+.kbd-keys kbd {
+  min-width: 26px;
+  padding: 3px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--outline);
+  border-bottom-width: 2px;
+  background: var(--field);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  text-align: center;
+}
+
+/* Profil wie in der App: großes Bild (Klick: ändern), darunter Name und Info mit Stift. */
+.profile-page {
+  padding: 8px 0 24px;
+}
+
+.profile-photo {
+  display: grid;
+  place-items: center;
+  padding: 20px 0 28px;
+}
+
+.profile-avatar {
+  position: relative;
+  border-radius: 50%;
+  overflow: hidden;
+  cursor: default;
+}
+
+.profile-avatar.editable,
+.profile-avatar[title] {
+  cursor: pointer;
+}
+
+.profile-avatar-hover {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 6px;
+  padding: 0 34px;
+  background: rgba(11, 20, 26, 0.55);
+  color: #fff;
+  font-size: 13px;
+  text-transform: uppercase;
+  line-height: 1.3;
+  opacity: 0;
+  transition: opacity var(--motion) var(--ease);
+}
+
+.profile-avatar.editable:hover .profile-avatar-hover,
+.profile-avatar.editable:focus-visible .profile-avatar-hover {
+  opacity: 1;
+}
+
+.profile-field {
+  padding: 10px 26px 6px;
+}
+
+.profile-label {
+  font-size: 14px;
+  color: var(--accent);
+  margin-bottom: 8px;
+}
+
+.profile-value {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  font-size: 16px;
+}
+
+.profile-value > span:first-child {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.profile-field.editing .profile-value {
+  border-bottom: 2px solid var(--accent);
+}
+
+.profile-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+  padding: 6px 0;
+}
+
+.profile-count {
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.profile-hint {
+  margin: 0;
+  padding: 2px 26px 14px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.profile-page .set-info {
+  margin-top: 8px;
+}
+
+.dialog.photo-dialog {
+  width: min(380px, calc(100% - 48px));
+  text-align: center;
+}
+
+.photo-preview {
+  width: 220px;
+  height: 220px;
+  margin: 8px auto 16px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: var(--field);
+}
+
+.photo-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.dialog .buttons button.primary {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.dialog .buttons button.primary:hover {
+  background: color-mix(in srgb, var(--accent) 88%, var(--text));
+}
+
+.dialog .buttons button.primary:disabled {
+  opacity: 0.6;
+}
+
+/* Anrufliste wie in der App: Richtung als Pfeil, verpasste rot, rechts erneut anrufen. */
+.call-row .call-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.call-row .call-kind .icon {
+  width: 16px;
+  height: 16px;
+  color: var(--accent);
+}
+
+.call-row.missed .title,
+.call-row.missed .call-kind,
+.call-row.missed .call-kind .icon {
+  color: var(--danger);
+}
+
+.call-row .call-again {
+  color: var(--accent);
+  flex: none;
+}
+
+/* Rechts ohne Chat: je Bereich ein großes Symbol statt des Logos. */
+.welcome-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  background: var(--field);
+  color: var(--text-2);
+}
+
+.welcome-icon .icon {
+  width: 48px;
+  height: 48px;
+}
+
+/* ------------------------------------------------------------ Medien, Links und Doks (gallery.js) */
+
+.gallery-card .info-action .set-chev {
+  margin-left: 4px;
+}
+
+.gallery-strip {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  padding: 4px 0 2px;
+}
+
+.gallery-tile {
+  position: relative;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--field);
+  padding: 0;
+}
+
+.gallery-tile img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform var(--motion) var(--ease);
+}
+
+.gallery-tile:hover img {
+  transform: scale(1.04);
+}
+
+.gallery-tile:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.gallery-tile.broken img {
+  display: none;
+}
+
+.gallery-video {
+  position: absolute;
+  left: 4px;
+  bottom: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px 1px 4px;
+  border-radius: 9px;
+  background: var(--on-media);
+  color: #fff;
+  font-size: 11px;
+}
+
+.gallery-video .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.gallery-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 4px 16px 10px;
+  background: var(--panel-head);
+  border-bottom: 1px solid var(--border);
+}
+
+.gallery-tabs button {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: 18px;
+  background: var(--field);
+  color: var(--text-2);
+  font-size: 14px;
+}
+
+.gallery-tabs button.on {
+  background: var(--nav-pill);
+  color: var(--on-nav-pill);
+  font-weight: 600;
+}
+
+.gallery-n {
+  font-size: 12px;
+  opacity: 0.75;
+}
+
+.gallery-body {
+  background: var(--panel);
+  gap: 0;
+}
+
+.gallery-month {
+  padding: 14px 16px 8px;
+}
+
+.gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 3px;
+  padding: 0 12px;
+}
+
+.gallery-grid .gallery-tile {
+  border-radius: 4px;
+}
+
+.gallery-list {
+  display: grid;
+  padding: 6px 0;
+}
+
+.gallery-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 0 6px;
+  padding: 10px 8px 10px 14px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.gallery-row:hover {
+  background: var(--hover);
+}
+
+.gallery-row .icon-btn {
+  flex: none;
+  opacity: 0;
+}
+
+.gallery-row:hover .icon-btn,
+.gallery-row:focus-within .icon-btn {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .gallery-row .icon-btn {
+    opacity: 1;
+  }
+}
+
+.gallery-doc {
+  position: relative;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.gallery-doc b {
+  position: absolute;
+  bottom: 3px;
+  font-size: 8.5px;
+  letter-spacing: 0.3px;
+  color: var(--accent);
+  background: var(--accent-soft);
+  padding: 0 2px;
+  border-radius: 3px;
+}
+
+.gallery-doc .icon {
+  width: 26px;
+  height: 26px;
+  margin-top: -6px;
+}
+
+.gallery-link-img {
+  flex: none;
+  width: 56px;
+  height: 56px;
+  border-radius: 8px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: var(--field);
+  color: var(--text-2);
+}
+
+.gallery-link-img img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.gallery-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.gallery-title {
+  font-size: 15px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gallery-desc {
+  font-size: 13px;
+  color: var(--text-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.gallery-sub {
+  font-size: 12.5px;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gallery-sub.accent {
+  color: var(--accent);
+}
+
+.gallery-more {
+  padding: 16px 0;
+}
+
 /* ------------------------------------------------------------ Schmales Fenster (MeshUp im Browser am Handy) */
 
 /*
@@ -8152,15 +9174,58 @@ body.has-call-bar #root {
  * Kopf); die Leiste rechts liegt dann über dem Gespräch. Am Computer ist das Fenster mindestens 820 px breit.
  */
 @media (max-width: 720px) {
+  /* Die Leiste links wird zur Leiste unten wie in der App – nur ohne offenen Chat. */
   .app,
   .app.with-panel {
     grid-template-columns: 100%;
+    grid-template-rows: minmax(0, 1fr) auto;
   }
 
-  .app > .sidebar,
+  .app > .sidebar {
+    grid-area: 1 / 1;
+  }
+
   .app > .conversation,
   .app > .panel {
-    grid-area: 1 / 1;
+    grid-area: 1 / 1 / 3 / 2;
+  }
+
+  .app > .rail {
+    grid-area: 2 / 1;
+    flex-direction: row;
+    justify-content: space-around;
+    padding: 6px 4px calc(6px + env(safe-area-inset-bottom, 0px));
+    border-right: 0;
+    border-top: 1px solid var(--border);
+  }
+
+  .app.chat-open > .rail,
+  .rail .rail-space {
+    display: none;
+  }
+
+  .rail-btn {
+    flex: 1;
+  }
+
+  .rail-pill {
+    width: 56px;
+    height: 30px;
+    border-radius: 15px;
+  }
+
+  .rail-label {
+    display: block;
+  }
+
+  .rail-badge {
+    top: -4px;
+    left: calc(50% + 6px);
+  }
+
+  .rail-badge.dot {
+    top: 0;
+    left: calc(50% + 12px);
   }
 
   .app > .sidebar {
