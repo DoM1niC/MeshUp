@@ -5,7 +5,7 @@
    musicEl, isAudioFile, pauseMusic, musicPreview, toggleEmojiPanel, openReactionPicker, attachEmojiSuggest, updateEmojiSuggest, hideEmojiSuggest, emojiUsed,
    MeshNotify, MeshMotion, pollEnded, pollStatus, schedulePollRender, locreqState, locreqUntil, scheduleLocreqRender, locreqConfirm,
    MeshEmoticons, chatRowMenuButton, onChatRowContextMenu, onChatRowMenuKey, MeshImageFile, callDuration, MeshNetCaps,
-   videoNoteEl, sweepVideoNotes, MeshVideoNoteState */
+   videoNoteEl, sweepVideoNotes, MeshVideoNoteState, MeshMentions, attachMentionSuggest, setFieldMentions, fieldMentions, openMention */
 
 /*
  * Oberfläche von MeshUp am Computer. Alle Daten kommen per RPC vom Handy (window.meshup.rpc);
@@ -211,6 +211,8 @@ const S = {
   replyTo: null,
   // Im Browser überstehen Entwürfe das Neuladen (src/web/api.js), am Computer bleiben sie im Speicher.
   drafts: api.drafts?.() ?? new Map(),
+  /** Erwähnungen in den Entwürfen (mentionsuggest.js): Chat → [{id, start, length}], nur in dieser Sitzung. */
+  draftMentions: new Map(),
   focused: document.hasFocus(),
   // Wann benachrichtigen, wann schließen, Zähler am Symbol (notifyrules.js).
   notifier: new MeshNotify.ChatNotifier(),
@@ -1024,6 +1026,8 @@ function chatRowEl(c) {
         c.groupCall ? h('span', { class: 'call-live', title: t('call_group_running') }, icon('call')) : null,
         c.muted ? icon('muted', 'muted-icon') : null,
         c.pinned ? icon('pin', 'muted-icon') : null,
+        // Ungelesene Erwähnung von mir (Stufe 21): rundes „@“ vor der Zahl wie bei WhatsApp.
+        c.mention ? h('span', { class: 'badge mention-badge', title: t('mention_badge'), 'aria-label': t('mention_badge') }, '@') : null,
         c.unread > 0 ? h('span', { class: 'badge' }, c.unread > 99 ? '99+' : String(c.unread)) : null,
         chatRowMenuButton(c),
       ),
@@ -1460,6 +1464,13 @@ function onMessagesClick(e) {
     api.openExternal(a.dataset.url);
     return;
   }
+  // Erwähnung angeklickt: Chat mit der Person samt Info (mentionsuggest.js).
+  const mention = e.target.closest('.mention[role="link"]');
+  if (mention) {
+    e.stopPropagation();
+    openMention(mention.dataset.mention);
+    return;
+  }
   // Uhr bzw. Häkchen an einer noch nicht zugestellten Nachricht: warum (Nachrichteninfo rechts).
   const pending = e.target.closest('[data-pending]');
   const m = pending && S.msgs.find((x) => x.id === pending.closest('.msg')?.dataset.id);
@@ -1493,6 +1504,19 @@ function scrollToBottom(smooth = false) {
  */
 function textWithLinks(text) {
   return MeshTextFormat.render(text || '', { links: MeshLinks.findLinks });
+}
+
+/**
+ * Text einer Nachricht in der Blase samt Erwähnungen (Stufe 21, mentions.js): mit dem Namen, unter dem man die Person
+ * kennt (name vom Handy), hervorgehoben – meine bzw. „@alle“ stärker –, antippbar, wenn das Handy es erlaubt (open).
+ */
+function messageTextNodes(m, text) {
+  const raw = text || '';
+  if (!m?.mentions?.length || raw !== (m.text || '')) return textWithLinks(raw);
+  const byStart = new Map(m.mentions.map((x) => [x.start, x]));
+  const spans = MeshMentions.clean(m.mentions, raw).map((x) => ({ ...byStart.get(x.start), ...x }));
+  const shown = MeshMentions.display(raw, spans, (id) => spans.find((x) => x.id === id)?.name ?? null);
+  return MeshTextFormat.render(shown.text, { links: MeshLinks.findLinks, mentions: shown.mentions });
 }
 
 /** Formatiert wird wie in der App nur Text und Bildunterschriften – keine Dateinamen, Systemtexte o. Ä. */
@@ -2190,7 +2214,7 @@ function bubbleEl(m, showSender) {
   if (m.story && !m.deleted) bubble.append(storyQuoteEl(m));
   const quote = replyQuoteEl(m);
   if (quote) bubble.append(quote);
-  const caption = (text) => h('div', { class: 'text' }, textWithLinks(text), h('span', { class: 'meta-space' }));
+  const caption = (text) => h('div', { class: 'text' }, messageTextNodes(m, text), h('span', { class: 'meta-space' }));
   if (m.deleted) {
     bubble.append(h('div', { class: 'text deleted' }, m.outgoing ? t('deleted_mine') : t('deleted'), h('span', { class: 'meta-space' })), metaEl(m));
   } else if (m.viewOnce) {
@@ -2307,8 +2331,8 @@ function albumBubble(list, showSender) {
   const shown = list.slice(0, 4);
   const extra = list.length - shown.length;
   bubble.append(h('div', { class: `album-grid n${Math.min(4, list.length)}` }, shown.map((m, i) => albumTile(m, i === 3 && extra > 0 ? extra : 0))));
-  const captionText = list.map((m) => m.text).find(Boolean);
-  if (captionText) bubble.append(h('div', { class: 'text' }, textWithLinks(captionText), h('span', { class: 'meta-space' })), metaEl(last));
+  const captioned = list.find((m) => m.text);
+  if (captioned) bubble.append(h('div', { class: 'text' }, messageTextNodes(captioned, captioned.text), h('span', { class: 'meta-space' })), metaEl(last));
   else bubble.append(metaEl(last, true));
   const reactions = reactionsEl(first);
   if (reactions) bubble.append(reactions);
@@ -2615,7 +2639,7 @@ async function openChat(id) {
   api.closeNotifications?.(id);
   if (S.open !== id) {
     const input = document.getElementById('input');
-    if (S.open && input && !S.editing) S.drafts.set(S.open, input.value);
+    if (S.open && input && !S.editing) saveDraftOf(S.open, input);
     stopTyping();
     stopRecording(true);
     rememberChat();
@@ -2675,7 +2699,7 @@ async function openChat(id) {
 function closeChat() {
   if (!S.open) return;
   const input = document.getElementById('input');
-  if (input && !S.editing) S.drafts.set(S.open, input.value);
+  if (input && !S.editing) saveDraftOf(S.open, input);
   stopTyping();
   stopRecording(true);
   rememberChat();
@@ -2756,6 +2780,24 @@ function markRead(seen = false) {
 
 function composer() {
   return h('div', { class: 'composer', id: 'composer' });
+}
+
+/** Entwurf des Chats samt seinen Erwähnungen merken. */
+function saveDraftOf(chat, input) {
+  S.drafts.set(chat, input.value);
+  const mentions = fieldMentions(input);
+  if (mentions.length) S.draftMentions.set(chat, mentions);
+  else S.draftMentions.delete(chat);
+}
+
+/** In welchem Chat man jemanden erwähnen kann: Gruppen und Netz-Gruppen, in denen man schreibt, Handy ab Stufe 21. */
+function mentionChatOf(chat) {
+  return chat && chat.group && !chat.broadcast && chat.active !== false && chat.netKind !== 'channel' && canUse('mentions') ? chat.id : null;
+}
+
+/** Erwähnungen einer Nachricht zum Bearbeiten (die Bereiche des Handys, ohne Anzeige-Felder). */
+function editMentionsOf(m) {
+  return (m?.mentions || []).map((x) => ({ id: x.id, start: x.start, length: x.length }));
 }
 
 /** Antwort- bzw. Bearbeiten-Leiste über dem Eingabefeld (oder null). */
@@ -2859,7 +2901,7 @@ function renderComposer() {
         applyFormat(input, marker);
       } else if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
-        if (S.editing) saveEdit(MeshEmoticons.finishField(input));
+        if (S.editing) saveEdit(MeshEmoticons.finishField(input), fieldMentions(input));
         else send();
       } else if (e.key === 'ArrowUp' && !input.value && !S.editing) {
         // Wie bei WhatsApp: ↑ im leeren Feld bearbeitet die letzte eigene Nachricht.
@@ -2872,6 +2914,10 @@ function renderComposer() {
     },
   });
   input.value = S.editing ? S.editing.text || '' : S.drafts.get(S.open) || '';
+  // Erwähnungen (mentionsuggest.js): wandern beim Tippen mit; „@“ zeigt in Gruppen die Mitglieder – vor den „:“-Vorschlägen,
+  // damit ihre Tasten zuerst dort ankommen.
+  setFieldMentions(input, S.editing ? editMentionsOf(S.editing) : S.draftMentions.get(S.open));
+  attachMentionSuggest(input, { box: () => input.closest('.compose-box') || input, chat: () => mentionChatOf(currentChat()) });
   // „:“-Vorschläge (emojipicker.js): ↑/↓, Enter/Tab und Esc gehen bei offener Liste dorthin – Enter sendet dann nicht.
   attachEmojiSuggest(input, { box: () => input.closest('.compose-box') || input });
   const emojiBtn = h('button', { class: 'icon-btn', title: t('emoji'), disabled: !connected }, icon('emoji'));
@@ -2893,7 +2939,7 @@ function renderComposer() {
   const sendTitle = S.editing ? t('save') : t('send');
   const sendBtn = h(
     'button',
-    { class: 'send', id: 'send-btn', title: sendTitle, 'aria-label': sendTitle, disabled: !connected, onclick: () => (S.editing ? saveEdit(MeshEmoticons.finishField(input)) : send()) },
+    { class: 'send', id: 'send-btn', title: sendTitle, 'aria-label': sendTitle, disabled: !connected, onclick: () => (S.editing ? saveEdit(MeshEmoticons.finishField(input), fieldMentions(input)) : send()) },
     icon(S.editing ? 'check' : 'send'),
   );
   // Rechtsklick auf Senden (wie langer Druck in der App): „Senden planen“ (extras.js).
@@ -3007,7 +3053,7 @@ function composerChanged() {
   const input = document.getElementById('input');
   const action = document.getElementById('compose-action');
   if (!input || !action) return;
-  if (S.open && !S.editing) S.drafts.set(S.open, input.value);
+  if (S.open && !S.editing) saveDraftOf(S.open, input);
   // Ein Netz ohne Sprachnachrichten (netcaps.js): immer der Senden-Knopf statt des Mikrofons.
   const ready = !!S.editing || !!input.value.trim() || !MeshNetCaps.allows(currentChat(), 'voice');
   action.classList.toggle('ready', ready);
@@ -3078,13 +3124,17 @@ async function send() {
   const input = document.getElementById('input');
   if (!input || !S.open) return;
   // Getippte Emoticons, die noch dastehen (etwa am Ende), werden vorher zu Emojis (emoticons.js).
-  const text = MeshEmoticons.finishField(input).trim();
+  const raw = MeshEmoticons.finishField(input);
+  // Erwähnungen rücken mit, wenn außen Leerraum wegfällt (wie auf dem Handy).
+  const { text, mentions } = MeshMentions.trimmed(raw, fieldMentions(input), raw.length);
   if (!text) return;
   const chat = S.open;
   const replyTo = S.replyTo?.id || null;
   input.value = '';
+  setFieldMentions(input, []);
   autosize(input);
   S.drafts.delete(chat);
+  S.draftMentions.delete(chat);
   S.replyTo = null;
   stopTyping();
   closeFloating();
@@ -3093,7 +3143,8 @@ async function send() {
   renderComposer();
   renderMessages(true, { animate: true });
   try {
-    await api.rpc('send', { chat, text, replyTo });
+    // Stufe 21: mit Erwähnungen; ältere Handys überlesen sie und senden nur den Text.
+    await api.rpc('send', { chat, text, replyTo, ...(mentions.length ? { mentions } : {}) });
   } catch (e) {
     toast(t('send_failed', { error: errorText(e) }));
     S.msgs = S.msgs.filter((m) => !(m.id.startsWith('pending-') && m.text === text));
@@ -3101,6 +3152,7 @@ async function send() {
       const box = document.getElementById('input');
       if (box) {
         box.value = text;
+        setFieldMentions(box, mentions);
         autosize(box);
         composerChanged();
       }
@@ -3122,7 +3174,9 @@ function onChats(chats) {
     // Ohne Markierungszeichen der Formatierung – Benachrichtigungen können nicht formatieren. Je Chat eine: Mit
     // mehreren Ungelesenen steht ihre Zahl hinter dem Namen.
     const title = unread > 1 ? `${c.title} (${unread > 99 ? '99+' : unread})` : c.title;
-    const body = prefs.preview ? plainPreview(c.lastText, c.lastKind) || t('new_message') : t('new_message');
+    const line = prefs.preview ? plainPreview(c.lastText, c.lastKind) || t('new_message') : t('new_message');
+    // Erwähnt (Stufe 21): „@“ davor – so meldet sich auch ein stummer Chat (notifyrules.js).
+    const body = c.mention ? t('mention_notify', { text: line }) : line;
     api.notify({ title, body, chat: c.id, key, avatarId: c.avatarId || null });
   }
   api.badge(r.badge);

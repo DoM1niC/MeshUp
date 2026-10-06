@@ -21,6 +21,8 @@ import eu.threedns.meshup.data.FileDetails
 import eu.threedns.meshup.data.FilePreview
 import eu.threedns.meshup.data.ImageEdit
 import eu.threedns.meshup.data.LocationRequests
+import eu.threedns.meshup.data.MentionPeople
+import eu.threedns.meshup.data.MentionPerson
 import eu.threedns.meshup.data.Pins
 import eu.threedns.meshup.data.Polls
 import eu.threedns.meshup.data.SettingsRepository
@@ -79,6 +81,7 @@ import eu.threedns.meshup.ui.home.title
 import eu.threedns.meshup.ui.stories.StoryLists
 import eu.threedns.meshup.ui.stories.StoryQuoteTarget
 import eu.threedns.meshup.ui.stories.StoryQuotes
+import eu.threedns.meshup.util.Mentions
 import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -192,7 +195,9 @@ internal class DesktopApi(
         "around" -> around(session, chatOf(request), messageOf(request))
         "send" -> {
             val text = request.str("text")?.takeIf { it.isNotBlank() } ?: fail(R.string.desktop_error_no_text)
-            obj("messageId" to (repo.sendText(chatOf(request), text, request.str("replyTo")) ?: fail(R.string.desktop_error_send_failed)))
+            // Stufe 21: mit Erwähnungen (in Gruppen per „@“ gewählt, DesktopMentions).
+            val id = repo.sendText(chatOf(request), text, request.str("replyTo"), mentions = DesktopMentions.parse(request))
+            obj("messageId" to (id ?: fail(R.string.desktop_error_send_failed)))
         }
         "react" -> {
             repo.react(messageOf(request), request.str("emoji"))
@@ -219,7 +224,7 @@ internal class DesktopApi(
         "schedule" -> {
             val text = request.str("text")?.takeIf { it.isNotBlank() } ?: fail(R.string.desktop_error_no_text)
             val at = request.long("at") ?: fail(R.string.sched_error_time)
-            val id = scheduler.schedule(chatOf(request), text, request.str("replyTo"), at) ?: fail(R.string.sched_error_time)
+            val id = scheduler.schedule(chatOf(request), text, request.str("replyTo"), at, DesktopMentions.parse(request)) ?: fail(R.string.sched_error_time)
             obj("scheduled" to id)
         }
         "scheduledEdit" -> {
@@ -292,7 +297,7 @@ internal class DesktopApi(
             }
         }
         "edit" -> {
-            if (!repo.editMessage(messageOf(request), request.str("text").orEmpty())) fail(R.string.desktop_error_not_allowed)
+            if (!repo.editMessage(messageOf(request), request.str("text").orEmpty(), DesktopMentions.parse(request))) fail(R.string.desktop_error_not_allowed)
             obj()
         }
         "delete" -> {
@@ -405,6 +410,7 @@ internal class DesktopApi(
         }
         // Stufe 20: aus dem Status-Betrachter in den Chat mit dem Verfasser (DesktopStories).
         DesktopStories.CHAT -> storyChat(request)
+        DesktopMentions.CHAT -> mentionChat(request)
         "callStart", "callAccept", "callDecline", "callHangUp", "callJoin", "callTake", "callTransfer", "callMute", "callCamera", "callSignal" ->
             calls.handle(session, request)
         "sosAlerts" -> obj("alerts" to sosJson(session, sos.incoming().first()))
@@ -720,6 +726,8 @@ internal class DesktopApi(
             // Kennung der letzten Nachricht: Der Computer benachrichtigt je Nachricht höchstens einmal (notifyrules.js).
             "lastId" to c.lastMessageId?.takeIf { row.lastKind != null },
             "unread" to c.unreadCount,
+            // Stufe 21: ungelesene Erwähnung von mir („@“ in der Chatliste; meldet sich auch, wenn der Chat stumm ist).
+            "mention" to row.unreadMention,
             "muted" to c.muted,
             "pinned" to c.pinned,
             "favorite" to c.favorite,
@@ -887,6 +895,8 @@ internal class DesktopApi(
         // Bild am Absender in Gruppen und Netz-Gruppen (MeshUp-Kontakt bzw. Kontakt im Netz). Fehlt eins, holt das Handy es;
         // die Liste kommt dann neu (der Verlauf beobachtet ext_contacts mit).
         val senderAvatars = if (group) senderAvatarsOf(rows) else emptyMap()
+        // Erwähnungen (Stufe 21): wer erwähnt ist und ob ich gemeint bin – nur, wenn die Nachrichten welche tragen.
+        val mentionPeople = if (group && conv != null && rows.any { it.message.mentions != null }) mentionPeopleOf(conv) else emptyMap()
         // Kontakte und Termine (Karten-Nachrichten, .vcf-/.ics-Dateien): fertig gelesen für den Computer.
         val cards = HashMap<String, JsonObject>()
         val cardTexts = HashMap<String, String>()
@@ -904,6 +914,7 @@ internal class DesktopApi(
                 messageJson(
                     session, it, group, peerName, reactions[m.id].orEmpty(), files, polls[m.id], votes[m.id].orEmpty(), me, people, now, pins, storyGone,
                     peerBlocked, cards[m.id], cardTexts[m.id], m.id in heard, if (m.outgoing) null else senderAvatars[m.senderKey], netCaps,
+                    conv?.let { c -> DesktopMentions.json(m.text, m.mentions, mentionPeople) { id -> isMe(c, id) } },
                 )
             },
         )
@@ -939,6 +950,8 @@ internal class DesktopApi(
         senderAvatar: String? = null,
         /** Netz-Chat: Fähigkeiten des Netzes (Bearbeiten, Löschen mit Frist); null = MeshUp-Chat. */
         netCaps: eu.threedns.meshup.networks.NetCaps? = null,
+        /** Erwähnungen im Text (Stufe 21, [DesktopMentions.json]); null = keine. */
+        mentions: JsonArray? = null,
     ): JsonObject {
         val m = row.message
         val sender = when {
@@ -960,6 +973,8 @@ internal class DesktopApi(
             // Kontakte und Termine: ältere Computer zeigen den Text, neuere die Karte („card“).
             "text" to (cardText ?: m.text),
             "card" to card,
+            // Stufe 21: Erwähnungen „@Name“ im Text (ältere Computer zeigen ihn einfach).
+            "mentions" to mentions.takeIf { cardText == null },
             "time" to m.timestamp,
             "status" to m.status,
             "deleted" to m.deleted,
@@ -1768,6 +1783,7 @@ internal class DesktopApi(
         if (conv.type == ConversationType.GROUP) {
             val members = repo.members(conv.id)
             val contacts = db.contacts().getMany(members.map { it.memberKey }).associateBy { it.key }
+            val mentionable = mentionPeopleOf(conv)
             return obj(
                 "group" to true,
                 "title" to (conv.title ?: Strings.get(R.string.data_group)),
@@ -1788,6 +1804,8 @@ internal class DesktopApi(
                             "anonymous" to mm.anonymous,
                             "me" to repo.identities.isMine(mm.memberKey),
                             "avatarId" to c?.avatarPath?.let(session::register),
+                            // Stufe 21: für die Vorschläge nach „@“.
+                            *DesktopMentions.memberFields(mentionable[mm.memberKey]),
                         )
                     },
                 ),
@@ -1831,6 +1849,7 @@ internal class DesktopApi(
         // Teilnehmer einer Netz-Gruppe: Bilder der Kontakte im Netz (bisher standen am Computer nur Initialen).
         val keys = members.map { it.memberKey }
         val pictures = if (group) NetAvatars.memberPictures(keys, repo.identities::isMine, settings.profile.value.avatarPath, netPeople(keys)) else emptyMap()
+        val mentionable = mentionPeopleOf(conv)
         val phones = ext?.let { repo.networks?.identifiersOf(it) }.orEmpty().filter { it.startsWith("tel:") }
             .map { n -> runCatching { android.telephony.PhoneNumberUtils.formatNumber(n.removePrefix("tel:"), Locale.getDefault().country) }.getOrNull() ?: n.removePrefix("tel:") }
         return obj(
@@ -1860,6 +1879,8 @@ internal class DesktopApi(
                         "me" to mine,
                         "key" to mm.memberKey,
                         "avatarId" to pictures[mm.memberKey]?.let(session::register),
+                        // Stufe 21: für die Vorschläge nach „@“ (Name im Netz und Nummer).
+                        *DesktopMentions.memberFields(mentionable[mm.memberKey]),
                     )
                 },
             ),
@@ -2149,6 +2170,43 @@ internal class DesktopApi(
         }
         return obj("chat" to (chat ?: fail(R.string.desktop_error_start_failed)))
     }
+
+    /**
+     * Stufe 21 ([DesktopMentions.CHAT]): Einzelchat mit einem in Chat [chat] erwähnten Mitglied – wie das Antippen einer
+     * Erwähnung in der App (dort die Kontakt-Info): MeshUp-Mitglieder bekommen ihren Einzelchat (bei Bedarf angelegt), Kontakte
+     * im Netz den dort (über die Bridge, höchstens [DesktopStories.CHAT_TIMEOUT_MS]). Nicht für mich, „alle“ und anonyme
+     * Mitglieder – ihr Schlüssel ist ein Pseudonym und wird nie zum Kontakt (NOT_ALLOWED); kein Chat möglich: START_FAILED.
+     */
+    private suspend fun mentionChat(request: JsonObject): JsonObject {
+        val conv = repo.getConversation(chatOf(request)) ?: fail(R.string.desktop_error_chat_not_found)
+        val id = request.str("member") ?: fail(R.string.desktop_error_bad_request)
+        val person = mentionPeopleOf(conv)[id]?.takeIf { it.openable && !it.me } ?: fail(R.string.desktop_error_not_allowed)
+        val chat = try {
+            withTimeoutOrNull(DesktopStories.CHAT_TIMEOUT_MS) {
+                if (NetIds.isExternal(person.id)) repo.networks?.directChatWith(person.id) else repo.startChat(person.id)
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Chat zur Erwähnung nicht gefunden bzw. angelegt", e)
+            null
+        }
+        return obj("chat" to (chat ?: fail(R.string.desktop_error_start_failed)))
+    }
+
+    /** Wen man in [conv] erwähnen kann bzw. wer erwähnt ist (data.MentionPeople) – nur Gruppen und Netz-Gruppen. */
+    private suspend fun mentionPeopleOf(conv: ConversationEntity): Map<String, MentionPerson> {
+        val group = conv.type == ConversationType.GROUP || conv.type == ConversationType.NETWORK && conv.peerKey == null
+        if (!group) return emptyMap()
+        val members = repo.members(conv.id)
+        val (netKeys, meshKeys) = members.map { it.memberKey }.partition { NetIds.isExternal(it) }
+        val contacts = meshKeys.chunked(NetAvatars.QUERY_CHUNK).flatMap { db.contacts().getMany(it) }.associateBy { it.key }
+        val ext = netKeys.chunked(NetAvatars.QUERY_CHUNK).flatMap { db.net().extContacts(it) }.associateBy { it.id }
+        return MentionPeople.of(members, contacts, ext, repo.identities::isMine) { repo.networks?.identifiersOf(it).orEmpty() }
+    }
+
+    /** Bin ich in [conv] mit [id] gemeint (util.Mentions.isMe)? */
+    private fun isMe(conv: ConversationEntity, id: String): Boolean = Mentions.isMe(id, repo.selfOf(conv), repo.myKey, repo.identities.local::isOwnKey)
 
     private suspend fun storyViews(storyId: String): JsonObject {
         val views = stories.observeOwnViews().first().filter { it.storyId == storyId }.sortedByDescending { it.viewedAt }

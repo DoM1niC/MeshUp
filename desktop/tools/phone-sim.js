@@ -17,7 +17,9 @@
  * und „Status-Datenschutz“ (storyPrivacy, storyPrivacySet). Mit --api 19 Videos zuschneiden: trimStartMs/trimEndMs an
  * storyPost und an den Videos in sendMedia, geprüft wie das Handy (Länge aus dem MP4). Mit --api 20 aus dem Status in den
  * Chat (storyChat); mit --stories gibt es dafür fremde Status: Lucas (MeshUp-Kontakt, Chat „Lucas Brandt“) und Oma Gerda
- * (über WhatsApp, ihr Einzelchat entsteht erst „über die Bridge“). Beantwortet werden die Anfragen auf jeder Stufe.
+ * (über WhatsApp, ihr Einzelchat entsteht erst „über die Bridge“). Mit --api 21 Erwähnungen (mentions an Nachrichten, mention
+ * in der Chatliste, mentionName/detail in „chatInfo“, „mentionChat“); mit --mentions erwähnt Tom in „Schweden 2026“ mich,
+ * Steven und alle. Beantwortet werden die Anfragen auf jeder Stufe.
  *
  * Mit --videos hat der Chat „Mama“ Videos (mit ffmpeg erzeugt, H.264 + AAC, in desktop/build-test/
  * phone-sim): ein kurzes, ein hohes, ein GIF-artiges ohne Ton, ein langes, das langsam kommt, und
@@ -204,12 +206,23 @@ async function phoneAtRelay({ host, port, identity, watch = [] }) {
 
 const VIDEO_PROFILE = { width: 640, height: 480, fps: 24, bitrate: 800000, maxPacket: 49152 };
 const GROUP_PROFILE = { width: 480, height: 360, fps: 20, bitrate: 450000, maxPacket: 49152 };
-/** Mitglieder der Demo-Gruppe „Schweden 2026“ (ohne mich). */
+/** Mitglieder der Demo-Gruppe „Schweden 2026“ (ohne mich); mentionName = so heißen sie in der Gruppe (Stufe 21). */
 const GROUP_MEMBERS = [
-  { key: 'd4'.repeat(32), name: 'Tom' },
-  { key: 'c3'.repeat(32), name: 'Steven' },
-  { key: 'a1'.repeat(32), name: 'Lucas' },
+  { key: 'd4'.repeat(32), name: 'Tom', mentionName: 'Tom Kälkert' },
+  { key: 'c3'.repeat(32), name: 'Steven', mentionName: 'Steven Burghardt' },
+  { key: 'a1'.repeat(32), name: 'Lucas', mentionName: 'Lucas Brandt' },
 ];
+
+/**
+ * Erwähnungen einer Nachricht wie DesktopMentions.json: nur bekannte IDs, me für mich und „*“, name = wie ich die Person
+ * kenne (null = wie gesendet), open = Klick öffnet den Chat mit ihr.
+ */
+function mentionsJson(spans, me) {
+  const known = new Map(GROUP_MEMBERS.map((m) => [m.key, m]));
+  return (spans || [])
+    .filter((s) => s.id === '*' || s.id === me || known.has(s.id))
+    .map((s) => ({ id: s.id, start: s.start, length: s.length, me: s.id === '*' || s.id === me, name: known.get(s.id)?.name ?? null, open: known.has(s.id) }));
+}
 
 /**
  * Anrufe zum Ausprobieren – der CallManager des Handys stark vereinfacht (Protokoll: Ereignis
@@ -875,6 +888,9 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
   const fileOrDemo = (req, fallback) => (files ? files.handle(req).then((r) => r ?? fallback()) : fallback());
   // Stand der Dateien (auf dem Handy geladen …) immer frisch, wie bei jeder Liste aus DesktopApi.kt.
   const fresh = (m) => (files?.files.has(m.id) ? { ...m, file: files.json(m.id) } : m);
+  const textSends = [];
+  const edits = [];
+  const mentionChats = [];
   const handler = (req) => fileOrDemo(req, () => {
     switch (req.t) {
       case 'profile':
@@ -1164,9 +1180,31 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
         return {};
       }
       case 'send': {
+        // Stufe 21: mit Erwähnungen – sie stehen an der Nachricht wie bei DesktopMentions.json.
+        textSends.push({ chat: req.chat, text: req.text, mentions: req.mentions ?? null });
         const list = (messages[req.chat] ||= []);
-        list.push(msg(`x${Date.now()}`, { outgoing: true, sender: 'Du', text: req.text, time: Date.now(), status: 1 }));
+        const mentions = mentionsJson(req.mentions, me);
+        list.push(msg(`x${Date.now()}`, { outgoing: true, sender: 'Du', text: req.text, time: Date.now(), status: 1, ...(mentions.length ? { mentions } : {}) }));
+        // Mit Erwähnungen gleich der neue Verlauf (wie das Handy nach dem Speichern) – sonst wie bisher erst beim nächsten.
+        if (mentions.length) emit?.({ t: 'event', e: 'messages', chat: req.chat, messages: list.map(fresh) });
         return { messageId: 'x' };
+      }
+      case 'edit': {
+        edits.push({ message: req.message, text: req.text, mentions: req.mentions ?? null });
+        const m = Object.values(messages).flat().find((x) => x.id === req.message);
+        if (!m?.outgoing) throw coded('Nicht erlaubt', 'NOT_ALLOWED');
+        m.text = req.text;
+        m.edited = true;
+        m.mentions = mentionsJson(req.mentions, me);
+        return {};
+      }
+      case 'mentionChat': {
+        // Wie DesktopApi.mentionChat (Stufe 21): Einzelchat mit einem erwähnten Mitglied, nie mit mir.
+        mentionChats.push({ chat: req.chat, member: req.member });
+        const member = GROUP_MEMBERS.find((m) => m.key === req.member);
+        if (!member) throw coded('Nicht erlaubt', 'NOT_ALLOWED');
+        const found = chats.find((c) => !c.group && !c.broadcast && c.peerKey === member.key);
+        return { chat: found ? found.id : member.key };
       }
       case 'chatInfo':
         if (req.chat === 'bl11') {
@@ -1181,7 +1219,10 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
           admin: true,
           anonymous: false,
           disappearing: 0,
-          members: [{ key: 'ab'.repeat(32), name: 'Anna', me: true, admin: true, anonymous: false, avatarId: null }, ...GROUP_MEMBERS.map((m) => ({ ...m, me: false, admin: false, anonymous: false, avatarId: null }))],
+          members: [
+            { key: 'ab'.repeat(32), name: 'Anna', mentionName: 'Anna', detail: null, me: true, admin: true, anonymous: false, avatarId: null },
+            ...GROUP_MEMBERS.map((m) => ({ ...m, detail: m.mentionName !== m.name ? m.mentionName : null, me: false, admin: false, anonymous: false, avatarId: null })),
+          ],
         };
       case 'contacts':
         return { contacts: contactList.map((c) => ({ ...c })) };
@@ -1248,6 +1289,22 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
   handler.mediaSends = mediaSends;
   handler.storyAuthors = storyAuthors;
   handler.storyChats = storyChats;
+  // Stufe 21: was mit Erwähnungen gesendet bzw. bearbeitet wurde und welche Erwähnung angeklickt.
+  handler.textSends = textSends;
+  handler.edits = edits;
+  handler.mentionChats = mentionChats;
+  /** Tom erwähnt mich, Steven und alle in „Schweden 2026“ (ungelesen: „@“ in der Chatliste). */
+  handler.addMentionDemo = () => {
+    const text = '@Anna kannst du @Steven Burghardt fragen? @alle bitte bis Freitag';
+    const spans = [
+      { id: me, start: 0, length: 5 },
+      { id: GROUP_MEMBERS[1].key, start: 16, length: 17 },
+      { id: '*', start: 42, length: 5 },
+    ];
+    messages.g1.push(msg('mn1', { sender: 'Tom Kälkert', senderKey: 'dd44', text, time: Date.now() - 1000, mentions: mentionsJson(spans, me) }));
+    const g = chats.find((c) => c.id === 'g1');
+    Object.assign(g, { lastText: `Tom: ${text}`, lastTime: Date.now() - 1000, lastId: 'mn1', unread: 3, mention: true });
+  };
   return handler;
 }
 
@@ -1329,6 +1386,7 @@ if (require.main === module) {
       : null;
     const handler = demoHandler(calls, sos, files, (m) => (m.e !== 'calls' || callLogEvents()) && phone?.send(m));
     if (process.argv.includes('--stories')) handler.storyAuthors.push(...demoStoryAuthors());
+    if (process.argv.includes('--mentions')) handler.addMentionDemo();
     phone = await connectPhone({
       address: pairing.addresses.find((a) => a.startsWith('127.')) || pairing.addresses[0],
       desktopKey: pairing.key,

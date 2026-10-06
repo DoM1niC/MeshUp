@@ -123,13 +123,19 @@ import kotlinx.serialization.json.JsonObject
  *     höchstens 15 s). Fehler STORY_NOT_FOUND, NOT_ALLOWED (eigener Status), START_FAILED (kein Chat möglich). Ältere
  *     Handys: Der Computer nimmt bei MeshUp-Kontakten „startChat“ und bietet es bei Status aus einem anderen Netz nicht an
  *     (phonecompat.js, Funktion `storyChat`).
+ * 21. Erwähnungen in Gruppen wie in der App ([DesktopMentions]): Nachrichten tragen `mentions` = `[{id, start, length, me,
+ *     name, open}]` (Bereiche im Rohtext samt „@“, UTF-16), Chats in der Liste `mention` (ungelesene Erwähnung von mir);
+ *     „send“, „edit“ und „schedule“ nehmen `mentions` = `[{id, start, length}]`, „chatInfo“ nennt je Mitglied
+ *     `mentionName` und `detail` für die Vorschläge nach „@“, und `{t: "mentionChat", chat, member}` → `{chat}` öffnet den
+ *     Einzelchat mit einem erwähnten Mitglied. Ältere Handys überlesen `mentions` und senden nur den Text – der Computer
+ *     bietet die Vorschläge erst ab dieser Stufe an (phonecompat.js, Funktion `mentions`).
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 20
+    const val API_LEVEL = 21
     const val VERSION = 1
     const val CALLS = 1
 

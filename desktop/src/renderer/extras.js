@@ -1,6 +1,7 @@
 'use strict';
 /* global api, S, h, icon, t, toast, errorText, closeFloating, renderSidebar, jumpTo, chatTime, fmtTime, panelHead, overlayRoot, fmtFull, duration,
-   placeNear, openPanel, renderPanel, renderComposer, stopTyping, fmtShort, previewNodes, formattedNodes, MeshEmoticons */
+   placeNear, openPanel, renderPanel, renderComposer, stopTyping, fmtShort, previewNodes, formattedNodes, MeshEmoticons, MeshMentions, fieldMentions,
+   setFieldMentions */
 
 /*
  * Chat-Extras am Computer: markierte Nachrichten (Stern), angepinnte Nachrichten, „Einmal ansehen“
@@ -271,7 +272,10 @@ function scheduleDialog({ title, text, at, editText, confirm, onConfirm }) {
 /** Text aus dem Eingabefeld planen (Rechtsklick auf Senden). */
 function scheduleFromComposer() {
   // Getippte Emoticons, die noch dastehen (etwa am Ende), werden vorher zu Emojis (emoticons.js).
-  const text = MeshEmoticons.finishField(document.getElementById('input')).trim();
+  const input = document.getElementById('input');
+  const raw = MeshEmoticons.finishField(input);
+  // Erwähnungen gehen mit (Stufe 21).
+  const { text, mentions } = MeshMentions.trimmed(raw, fieldMentions(input), raw.length);
   if (!text || !S.open) return;
   const chat = S.open;
   const replyTo = S.replyTo?.id || null;
@@ -281,13 +285,15 @@ function scheduleFromComposer() {
     confirm: t('sched_confirm'),
     onConfirm: async (at) => {
       try {
-        await api.rpc('schedule', { chat, text, at, replyTo });
+        await api.rpc('schedule', { chat, text, at, replyTo, ...(mentions.length ? { mentions } : {}) });
         toast(t('sched_done', { time: scheduledLabel(at) }));
         if (S.open === chat) {
           const box = document.getElementById('input');
           if (box && box.value.trim() === text) {
             box.value = '';
+            setFieldMentions(box, []);
             S.drafts.delete(chat);
+            S.draftMentions.delete(chat);
           }
           if (S.replyTo?.id === replyTo) S.replyTo = null;
           stopTyping();

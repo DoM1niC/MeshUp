@@ -112,15 +112,26 @@ test('Stufe 19: Videos zuschneiden – nur Felder, keine neue Anfrage', () => {
 });
 
 test('Stufe 20: aus dem Status in den Chat mit dem Verfasser', () => {
-  assert.equal(C.API_LEVEL, 20);
+  assert.ok(C.API_LEVEL >= 20);
   assert.equal(C.requiredLevel('storyChat'), 20);
   assert.ok(!C.supports(19, 'storyChat'), 'ältere Handys kennen „storyChat“ nicht');
   assert.ok(C.supports(20, 'storyChat'));
   assert.ok(C.supports(null, 'storyChat'), 'unbekannte Stufe erst einmal erlaubt');
   // Ausweg älterer Handys bei MeshUp-Kontakten: „startChat“ gibt es seit Stufe 2.
   assert.equal(C.requiredLevel('startChat'), 2);
-  const highest = Math.max(...Object.values(C.REQUEST_LEVEL));
-  assert.equal(highest, 20, 'storyChat ist die neueste Anfrage');
+  assert.ok(Math.max(...Object.values(C.REQUEST_LEVEL)) >= 20);
+});
+
+test('Stufe 21: Erwähnungen in Gruppen – Felder an send, edit, schedule und chatInfo, dazu „mentionChat“', () => {
+  assert.equal(C.API_LEVEL, 21);
+  assert.equal(C.requiredLevel('mentionChat'), 21);
+  assert.ok(!C.supports(20, 'mentions'), 'ältere Handys überlesen mentions und kennen mentionName nicht');
+  assert.ok(C.supports(21, 'mentions'));
+  assert.ok(C.supports(null, 'mentions'), 'unbekannte Stufe erst einmal erlaubt');
+  // Gesendet wird mit denselben Anfragen wie bisher.
+  for (const t of ['send', 'schedule']) assert.equal(C.requiredLevel(t), 1, t);
+  assert.equal(C.requiredLevel('edit'), 2);
+  assert.equal(Math.max(...Object.values(C.REQUEST_LEVEL)), 21, 'mentionChat ist die neueste Anfrage');
 });
 
 test('Veraltet ist, was eine Funktion dieses Computers nicht kann', () => {

@@ -6,7 +6,8 @@
  * letzte Nachricht die eigene ist, deren Zeit und – von neueren Handys – ihre ID (lastId).
  *
  *   - Benachrichtigt wird nur zu neuen, ungelesenen, fremden Nachrichten in nicht stummen Chats – und nicht, wenn das
- *     Fenster den Chat gerade zeigt und vorn ist.
+ *     Fenster den Chat gerade zeigt und vorn ist. Stumme Chats melden sich wie bei WhatsApp doch, sobald darin eine
+ *     ungelesene Erwähnung von mir neu dazukommt (mention, Stufe 21 – persönlich oder „@alle“).
  *   - Je Nachricht höchstens einmal: Gemerkt werden die Nachrichten (Chat + lastId, ohne ID Zeit und Zahl), zu denen
  *     schon benachrichtigt wurde bzw. die das Handy schon als gelesen gemeldet hat. Der Merker übersteht ein neues
  *     Verbinden; doppelte oder verspätete Listen melden nichts zweimal.
@@ -105,15 +106,18 @@
         const key = messageKey(c);
         const lastTime = Number(c.lastTime) || 0;
         const prev = before.get(c.id);
-        known.set(c.id, { unread, key, lastTime });
+        const mention = c.mention === true;
+        known.set(c.id, { unread, key, lastTime, mention });
+        // Stumm, aber eine Erwähnung von mir kam neu dazu: meldet sich trotzdem (nur diese, nicht jede weitere Nachricht).
+        const quiet = c.muted && !(mention && !prev?.mention);
         // Gelesen (Zahl auf 0 bzw. gesunken) oder stumm geschaltet: Die Benachrichtigung des Chats verschwindet.
-        if (this.shown.has(c.id) && (unread === 0 || c.muted || (prev && unread < prev.unread))) {
+        if (this.shown.has(c.id) && (unread === 0 || (c.muted && !mention) || (prev && unread < prev.unread))) {
           this.shown.delete(c.id);
           close.push(c.id);
         }
         // Gelesen, eigene oder stumme: diese Nachricht nie (mehr) melden – auch nicht, wenn eine verspätete Liste sie
         // noch einmal als ungelesen zeigt.
-        if (unread === 0 || c.lastOutgoing === true || c.muted) {
+        if (unread === 0 || c.lastOutgoing === true || quiet) {
           this.remember(key);
           continue;
         }

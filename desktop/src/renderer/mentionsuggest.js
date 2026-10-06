@@ -1,0 +1,258 @@
+'use strict';
+/* global MeshMentions, h, t, api, avatar, toast, errorText, canUse, openChat, openPanel, insertIntoField, S */
+
+/*
+ * Erwähnungen in Gruppen am Computer und im Browser – wie in der App (Funktionsstufe 21 des Handys, Regeln in mentions.js):
+ *
+ *  - Im Eingabefeld merkt sich das Feld seine Erwähnungen (field._mentions, bezogen auf field._mentionBasis). Bei jeder
+ *    Eingabe wandern sie mit (trackFieldMentions, vor den übrigen input-Listenern); wer in eine Erwähnung hinein löscht,
+ *    löscht sie ganz, wer darin tippt, macht sie zu Text. fieldMentions liefert sie zum Senden, setFieldMentions setzt sie
+ *    mit dem Text (Entwurf, Bearbeiten).
+ *  - „@“ am Wortanfang öffnet über dem Feld die Vorschläge wie bei WhatsApp: eine Karte in der Farbe des Felds, so breit
+ *    wie dieses; zuerst „@alle“ mit Gruppensymbol und Erklärung, dann die Mitglieder ohne mich (Profilbild bzw. Initialen,
+ *    Name, Nummer im Netz), gefiltert nach dem Weitergetippten. ↑/↓ wählen, Enter oder Tab übernehmen (Enter sendet dann
+ *    nicht), Esc schließt, Klick übernimmt. Die Mitglieder kommen aus „chatInfo“ (mentionName = so steht es im Text).
+ *  - Ein Klick auf eine Erwähnung in einer Blase öffnet den Chat mit der Person samt ihrer Info („mentionChat“).
+ */
+
+/** Offene Liste (höchstens eine): Feld, Einträge, Auswahl, Suche; dismissed = mit Esc geschlossen für dieses „@“. */
+const mentionSuggest = { field: null, el: null, items: [], sel: 0, query: null, start: -1, dismissed: null };
+
+/** Mitglieder je Chat aus „chatInfo“: chat → {at, people} bzw. {promise}; nach MENTION_PEOPLE_MS neu. */
+const mentionPeopleCache = new Map();
+const MENTION_PEOPLE_MS = 60 * 1000;
+
+/** Mitglieder für die Vorschläge, sofern schon geladen (sonst null – loadMentionPeople holt sie). */
+function mentionPeopleNow(chat) {
+  const e = mentionPeopleCache.get(chat);
+  return e?.people && Date.now() - e.at < MENTION_PEOPLE_MS ? e.people : null;
+}
+
+function loadMentionPeople(chat) {
+  const e = mentionPeopleCache.get(chat);
+  if (e?.promise) return e.promise;
+  const promise = api
+    .rpc('chatInfo', { chat })
+    .then((info) => {
+      const people = (info.members || [])
+        .filter((m) => m.key)
+        .map((m) => ({ id: m.key, mentionName: m.mentionName || m.name, name: m.name || m.mentionName, detail: m.detail ?? null, avatarId: m.avatarId ?? null, me: !!m.me }));
+      mentionPeopleCache.set(chat, { at: Date.now(), people });
+      return people;
+    })
+    .catch(() => {
+      mentionPeopleCache.delete(chat);
+      return null;
+    });
+  mentionPeopleCache.set(chat, { ...e, promise });
+  return promise;
+}
+
+/** Erwähnungen zum Text des Felds setzen (Entwurf, Bearbeiten, nach dem Senden leer). */
+function setFieldMentions(field, mentions) {
+  if (!field) return;
+  field._mentionBasis = field.value;
+  field._mentions = MeshMentions.clean(mentions || [], field.value);
+}
+
+/** Erwähnungen im Feld, nachgezogen auf den Text (etwa nach Rückgängig – angebrochene werden Text). */
+function fieldMentions(field) {
+  if (!field) return [];
+  const now = field.value;
+  if ((field._mentionBasis ?? now) !== now && field._mentions?.length) {
+    field._mentions = MeshMentions.edit(field._mentionBasis, now, field._mentions, null, false).mentions;
+  }
+  field._mentionBasis = now;
+  return field._mentions || [];
+}
+
+/** Nach einer Eingabe: Erwähnungen wandern mit; in eine hinein gelöscht, fällt sie ganz weg. */
+function trackFieldMentions(field) {
+  const now = field.value;
+  // Gerade gewählter Vorschlag (acceptMentionSuggest): seine Bereiche gelten, wenn der Text so dasteht.
+  const pending = field._pendingMentions;
+  field._pendingMentions = null;
+  if (pending && pending.text === now) {
+    field._mentions = pending.mentions;
+    field._mentionBasis = now;
+    return;
+  }
+  const old = field._mentionBasis ?? now;
+  if (old === now || !field._mentions?.length) {
+    field._mentionBasis = now;
+    return;
+  }
+  const caret = field.selectionStart === field.selectionEnd ? field.selectionStart : null;
+  const r = MeshMentions.edit(old, now, field._mentions, caret, true);
+  if (r.text !== now && r.caret != null) {
+    field.setRangeText('', r.caret, r.caret + (now.length - r.text.length), 'start');
+    if (field.value !== r.text) field.value = r.text;
+  }
+  field._mentions = r.mentions;
+  field._mentionBasis = field.value;
+}
+
+function hideMentionSuggest() {
+  const s = mentionSuggest;
+  s.el?.remove();
+  if (s.field) {
+    s.field.setAttribute('aria-expanded', 'false');
+    s.field.removeAttribute('aria-activedescendant');
+  }
+  s.el = null;
+  s.items = [];
+  s.query = null;
+}
+
+function selectMentionSuggest(i) {
+  const s = mentionSuggest;
+  if (!s.el) return;
+  s.sel = i;
+  for (const [k, item] of [...s.el.children].entries()) {
+    item.classList.toggle('selected', k === i);
+    item.setAttribute('aria-selected', String(k === i));
+  }
+  const item = s.el.children[i];
+  item?.scrollIntoView({ block: 'nearest' });
+  if (item) s.field.setAttribute('aria-activedescendant', item.id);
+}
+
+/** Vorschlag i übernehmen: „@Name “ statt der Suche, per insertText (Strg+Z, input-Ereignis wie beim Tippen). */
+function acceptMentionSuggest(i) {
+  const s = mentionSuggest;
+  const field = s.field;
+  const item = s.items[i];
+  if (!field || !item) return;
+  const before = field.value;
+  const spans = fieldMentions(field);
+  const q = MeshMentions.query(before, field.selectionStart, spans);
+  hideMentionSuggest();
+  if (!q) return;
+  const p = item.person;
+  const r = MeshMentions.insert(before, spans, q, p ? p.id : MeshMentions.ALL, p ? p.mentionName || p.name : t('mention_all'));
+  const inserted = r.text.slice(q.start, r.text.length - (before.length - q.end));
+  field._pendingMentions = { text: r.text, mentions: r.mentions };
+  insertIntoField(field, inserted, q.start, q.end);
+  field.setSelectionRange(r.caret, r.caret);
+}
+
+/** Liste zur Suche vor dem Cursor zeigen, nachziehen oder schließen. */
+function updateMentionSuggest(field) {
+  const s = mentionSuggest;
+  const chat = field.mentionChat?.();
+  if (!chat || document.activeElement !== field || field.selectionStart !== field.selectionEnd) return hideMentionSuggest();
+  const q = MeshMentions.query(field.value, field.selectionStart, fieldMentions(field));
+  if (!q) {
+    s.dismissed = null;
+    return hideMentionSuggest();
+  }
+  if (s.dismissed && s.dismissed.field === field && s.dismissed.start === q.start && s.dismissed.chat === chat) return hideMentionSuggest();
+  const people = mentionPeopleNow(chat);
+  if (!people) {
+    hideMentionSuggest();
+    loadMentionPeople(chat).then((list) => list && field.isConnected && updateMentionSuggest(field));
+    return undefined;
+  }
+  if (s.el && s.field === field && s.query === q.text && s.start === q.start) return undefined;
+  const items = MeshMentions.suggestions(people, q.text, t('mention_all'));
+  hideMentionSuggest();
+  if (!items.length) return undefined;
+  Object.assign(s, { field, items, sel: 0, query: q.text, start: q.start });
+  s.el = h(
+    'div',
+    { class: 'mention-suggest', id: 'mention-suggest', role: 'listbox', 'aria-label': t('mention_suggestions') },
+    items.map((item, i) => {
+      const p = item.person;
+      return h(
+        'div',
+        {
+          class: `ms-item${i === 0 ? ' selected' : ''}`,
+          id: `mention-suggest-${i}`,
+          role: 'option',
+          'aria-selected': String(i === 0),
+          'data-mention': p ? p.id : MeshMentions.ALL,
+          // Fokus und Cursor bleiben im Feld.
+          onmousedown: (e) => e.preventDefault(),
+          onmousemove: () => s.sel !== i && selectMentionSuggest(i),
+          onclick: () => acceptMentionSuggest(i),
+        },
+        p ? avatar(p.avatarId, 36, p.name, p.id) : avatar(null, 36, '', null, true),
+        h(
+          'div',
+          { class: 'ms-body' },
+          h('div', { class: 'ms-name' }, p ? p.name : `@${t('mention_all')}`),
+          p ? (p.detail ? h('div', { class: 'ms-detail' }, p.detail) : null) : h('div', { class: 'ms-detail' }, t('mention_all_hint')),
+        ),
+      );
+    }),
+  );
+  document.body.append(s.el);
+  // Direkt über dem Feld (bzw. dem Kasten darum), genauso breit, höchstens bis zum oberen Fensterrand.
+  const r = (field.mentionSuggestBox?.() || field).getBoundingClientRect();
+  s.el.style.left = `${Math.round(Math.max(8, r.left))}px`;
+  s.el.style.width = `${Math.round(Math.min(Math.max(r.width, 260), window.innerWidth - 16))}px`;
+  s.el.style.bottom = `${Math.round(window.innerHeight - r.top + 6)}px`;
+  s.el.style.maxHeight = `${Math.round(Math.min(4.5 * 52 + 12, r.top - 14))}px`;
+  field.setAttribute('aria-expanded', 'true');
+  field.setAttribute('aria-controls', 'mention-suggest');
+  field.setAttribute('aria-activedescendant', 'mention-suggest-0');
+  return undefined;
+}
+
+/** Tasten, solange die Liste offen ist – vor den Tasten des Felds selbst (Enter sendet dann nicht). */
+function mentionSuggestKey(e, field) {
+  const s = mentionSuggest;
+  if (!s.el || s.field !== field || e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return;
+  const n = s.items.length;
+  if (e.key === 'ArrowDown') selectMentionSuggest((s.sel + 1) % n);
+  else if (e.key === 'ArrowUp') selectMentionSuggest((s.sel + n - 1) % n);
+  else if ((e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey) acceptMentionSuggest(s.sel);
+  else if (e.key === 'Escape') {
+    s.dismissed = { field, start: s.start, chat: field.mentionChat?.() };
+    hideMentionSuggest();
+  } else return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+}
+
+/**
+ * Erwähnungen an ein Eingabefeld hängen. chat() = ID des Chats, in dem man jemanden erwähnen kann (Gruppe bzw. Netz-Gruppe,
+ * Handy ab Stufe 21), sonst null – dann bleibt es beim Mitwandern der Bereiche ohne Vorschläge. box: Element, über dem die
+ * Liste erscheint. Vor attachEmojiSuggest aufrufen: Die Tasten hören dann zuerst hier.
+ */
+function attachMentionSuggest(field, { box = null, chat = () => null } = {}) {
+  field.mentionSuggestBox = box;
+  field.mentionChat = chat;
+  if (field._mentionBasis === undefined) setFieldMentions(field, []);
+  field.addEventListener('keydown', (e) => mentionSuggestKey(e, field), true);
+  // Capture: vor dem input-Listener des Felds selbst (Entwurf, Senden-Knopf), der den Stand danach braucht.
+  field.addEventListener('input', () => trackFieldMentions(field), true);
+  field.addEventListener('input', () => updateMentionSuggest(field));
+  for (const type of ['click', 'keyup', 'focus']) field.addEventListener(type, (e) => (e.type !== 'keyup' || !['ArrowUp', 'ArrowDown', 'Enter', 'Tab', 'Escape'].includes(e.key)) && updateMentionSuggest(field));
+  field.addEventListener('blur', () => mentionSuggest.field === field && hideMentionSuggest());
+}
+
+/** Erwähnung in einer Blase angeklickt: Chat mit der Person öffnen, rechts ihre Info („mentionChat“, Stufe 21). */
+async function openMention(id) {
+  const chat = S.open;
+  if (!chat || !id || !canUse('mentions')) return;
+  try {
+    // „member“, nicht „id“: Das trägt jede Anfrage schon als Kennung der Antwort.
+    const r = await api.rpc('mentionChat', { chat, member: id });
+    await openChat(r.chat);
+    openPanel('info');
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
+
+// Klick daneben schließt die Liste (auch wenn das Feld dabei verschwindet).
+document.addEventListener(
+  'mousedown',
+  (e) => {
+    const s = mentionSuggest;
+    if (s.el && !s.el.contains(e.target) && e.target !== s.field) hideMentionSuggest();
+  },
+  true,
+);
+window.addEventListener('resize', () => hideMentionSuggest());

@@ -13,10 +13,10 @@ class DesktopLevel20Test {
 
     @Test
     fun storyChatCameWithLevel20() {
-        assertEquals(20, DesktopProtocol.API_LEVEL)
+        assertTrue(DesktopProtocol.API_LEVEL >= 20)
         assertEquals(20, DesktopStories.CHAT_API)
         assertEquals("storyChat", DesktopStories.CHAT)
-        assertEquals(20, DesktopProtocol.hello("Handy", null, "1.0", null).int("api"))
+        assertEquals(DesktopProtocol.API_LEVEL, DesktopProtocol.hello("Handy", null, "1.0", null).int("api"))
         // Die neue Anfrage gehört nicht zu den Anfragen der Stufe 18.
         assertTrue(DesktopStories.CHAT !in DesktopStories.REQUESTS)
     }
@@ -51,7 +51,7 @@ class DesktopLevel20Test {
     @Test
     fun computerKnowsLevel20() {
         val compat = File("../desktop/src/renderer/phonecompat.js").readText()
-        assertEquals(20, Regex("""const API_LEVEL = (\d+);""").find(compat)!!.groupValues[1].toInt())
+        assertTrue(Regex("""const API_LEVEL = (\d+);""").find(compat)!!.groupValues[1].toInt() >= 20)
         assertEquals("storyChat", Regex("""const LEVEL_20 = '([^']*)';""").find(compat)!!.groupValues[1])
         assertTrue(Regex("""\bstoryChat: 20,""").containsMatchIn(compat))
         // Ältere Handys: „startChat“ gibt es seit Stufe 2.

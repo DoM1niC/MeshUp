@@ -2,7 +2,7 @@
 /* global floatTop, api, S, h, icon, t, toast, errorText, closeFloating, placeNear, dialog, KIND, STATUS, fmtTime, avatar, renderComposer, renderMessages,
    openReactions, copyImageMessage, saveMessageFile, openMessageFile, overlayRoot, replyText, quoteEl, setStarred, setPinned, quoteThumb, canUse,
    lockTitle, openPanel, closePanel, panelHead, sameDay, isYesterday, fmtDayMonth, fmtFull, plainText, emojiCount, bigEmojiEl, bubbleEl, tickIcon,
-   fmtShort, metaEl, currentChat, avatarKind, MeshDelivery, cardEl, openCard, saveCard, netBadge, MeshNetCaps */
+   fmtShort, metaEl, currentChat, avatarKind, MeshDelivery, cardEl, openCard, saveCard, netBadge, MeshNetCaps, MeshMentions, setFieldMentions, editMentionsOf */
 
 /*
  * Was man mit einer Nachricht tun kann (Menü per Rechtsklick oder ⌄): antworten, reagieren,
@@ -124,20 +124,25 @@ function startEdit(m) {
   const input = document.getElementById('input');
   if (input) {
     input.value = m.text || '';
+    // Erwähnungen bleiben beim Bearbeiten erhalten (und lassen sich ergänzen, mentionsuggest.js).
+    setFieldMentions(input, editMentionsOf(m));
     input.focus();
     input.selectionStart = input.selectionEnd = input.value.length;
     input.dispatchEvent(new Event('input'));
   }
 }
 
-async function saveEdit(text) {
+/** Bearbeitung speichern; mentions = Erwähnungen im Feld (Stufe 21, ältere Handys überlesen sie). */
+async function saveEdit(raw, mentionsIn = []) {
   const m = S.editing;
   if (!m) return;
   S.editing = null;
   renderComposer();
-  if (!text.trim() || text.trim() === (m.text || '').trim()) return;
+  const { text, mentions } = MeshMentions.trimmed(raw, mentionsIn, raw.length);
+  const same = JSON.stringify(mentions) === JSON.stringify(editMentionsOf(m));
+  if (!text || (text === (m.text || '').trim() && same)) return;
   try {
-    await api.rpc('edit', { message: m.id, text: text.trim() });
+    await api.rpc('edit', { message: m.id, text, ...(mentions.length || !same ? { mentions } : {}) });
   } catch (e) {
     toast(errorText(e));
   }

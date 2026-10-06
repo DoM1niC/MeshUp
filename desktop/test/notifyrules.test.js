@@ -213,3 +213,19 @@ test('Zähler: ungelesene Nachrichten ohne stumme Chats, unsinnige Werte zählen
   assert.equal(unreadTotal([chat('a', { unread: 2 }), chat('b', { unread: 3, muted: true }), chat('c', { unread: -1 }), chat('d', { unread: 'x' }), null]), 2);
   assert.equal(unreadTotal(null), 0);
 });
+
+test('Stumm, aber erwähnt (Stufe 21): meldet sich bei der neuen Erwähnung – nicht bei jeder weiteren Nachricht', () => {
+  const n = ready([chat('g', { muted: true })]);
+  // Gewöhnliche Nachricht im stummen Chat: nichts.
+  assert.deepEqual(ids(n.update([chat('g', { muted: true, unread: 1, lastId: 'g-m1', lastTime: T0 })])), []);
+  // Jetzt erwähnt mich jemand (persönlich oder „@alle“): Benachrichtigung.
+  const r = n.update([chat('g', { muted: true, unread: 2, lastId: 'g-m2', lastTime: T0 + 1000, mention: true })]);
+  assert.deepEqual(ids(r), ['g']);
+  assert.equal(r.badge, 0, 'stumme Chats zählen am Symbol weiter nicht');
+  // Weitere Nachrichten, solange die Erwähnung ungelesen ist: still – die Benachrichtigung bleibt aber stehen.
+  const more = n.update([chat('g', { muted: true, unread: 3, lastId: 'g-m3', lastTime: T0 + 2000, mention: true })]);
+  assert.deepEqual(ids(more), []);
+  assert.deepEqual(more.close, []);
+  // Gelesen: weg.
+  assert.deepEqual(n.update([chat('g', { muted: true, unread: 0, lastId: 'g-m3', lastTime: T0 + 2000, mention: false })]).close, ['g']);
+});

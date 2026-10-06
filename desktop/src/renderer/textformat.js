@@ -360,7 +360,9 @@
   /**
    * Formatierten Text als DOM-Knoten (nur createElement/createTextNode – nie innerHTML mit Nutzertext).
    * options: links (Funktion text → [{start, end, url}], sonst keine Links), compact (eine Zeile: keine
-   * Zitat-/Listenblöcke), doc (Dokument, Standard document). Zurück: Liste von Knoten.
+   * Zitat-/Listenblöcke), doc (Dokument, Standard document), mentions (Erwähnungen [{id, start, length, me, open}] im
+   * Rohtext, mentions.js – als <span class="mention"> mit data-mention, meine mit „me“, antippbar mit open). Zurück:
+   * Liste von Knoten.
    */
   function render(text, options = {}) {
     const doc = options.doc || globalThis.document;
@@ -369,10 +371,24 @@
     const shown = parsed.display;
     const items = [];
     for (const s of parsed.spans) items.push({ start: parsed.toDisplay(s.start), end: parsed.toDisplay(s.end), rs: s.start, re: s.end, kind: s.style, prio: 1 });
+    for (const m of options.mentions || []) {
+      const re = m.start + m.length;
+      if (m.start >= 0 && re <= value.length) items.push({ start: parsed.toDisplay(m.start), end: parsed.toDisplay(re), rs: m.start, re, kind: 'mention', mention: m, prio: 1.5 });
+    }
     for (const l of links) items.push({ start: parsed.toDisplay(l.start), end: parsed.toDisplay(l.end), rs: l.start, re: l.end, kind: 'link', url: l.url, prio: 2 });
     items.sort((x, y) => x.rs - y.rs || y.re - x.re || x.prio - y.prio);
 
     const element = (item) => {
+      if (item.kind === 'mention') {
+        const span = doc.createElement('span');
+        span.className = item.mention.me ? 'mention me' : 'mention';
+        span.setAttribute('data-mention', item.mention.id);
+        if (item.mention.open) {
+          span.setAttribute('role', 'link');
+          span.setAttribute('tabindex', '0');
+        }
+        return span;
+      }
       if (item.kind === 'link') {
         const a = doc.createElement('a');
         a.setAttribute('href', '#');

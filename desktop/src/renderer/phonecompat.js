@@ -75,6 +75,11 @@
  *      angelegt), bei Status aus einem anderen Netz der Einzelchat dort (über die Bridge, höchstens 15 s). Fehler
  *      STORY_NOT_FOUND, NOT_ALLOWED (eigener), START_FAILED. Ältere Handys: bei MeshUp-Kontakten über „startChat“ {key},
  *      bei Status aus einem anderen Netz nicht angeboten (storymedia.js, chatWay)
+ *  21  Erwähnungen in Gruppen wie in der App (mentions.js): Nachrichten mit mentions [{id, start, length, me, name, open}],
+ *      Chats mit mention (ungelesene Erwähnung, „@“ vor der Zahl); „send“, „edit“ und „schedule“ nehmen mentions
+ *      [{id, start, length}], „chatInfo“ nennt je Mitglied mentionName und detail (für die Vorschläge nach „@“),
+ *      „mentionChat“ {chat, member} → {chat} öffnet den Chat mit einem erwähnten Mitglied. Ältere Handys: keine Vorschläge,
+ *      Erwähnungen nur als Text
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -84,7 +89,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 20;
+  const API_LEVEL = 21;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -105,6 +110,7 @@
   const LEVEL_17 = 'startTarget';
   const LEVEL_18 = 'storyPrivacy storyPrivacySet';
   const LEVEL_20 = 'storyChat';
+  const LEVEL_21 = 'mentionChat';
 
   /** Anfrage → nötige Stufe; was hier fehlt, gibt es seit Stufe 1. */
   const REQUEST_LEVEL = Object.freeze(
@@ -121,6 +127,7 @@
       ...LEVEL_17.split(' ').map((t) => [t, 17]),
       ...LEVEL_18.split(' ').map((t) => [t, 18]),
       ...LEVEL_20.split(' ').map((t) => [t, 20]),
+      ...LEVEL_21.split(' ').map((t) => [t, 21]),
     ]),
   );
 
@@ -160,6 +167,8 @@
     videoTrim: 19,
     // Aus dem Status-Betrachter in den Chat mit dem Verfasser über „storyChat“ – auch bei Status aus einem anderen Netz.
     storyChat: 20,
+    // Erwähnungen in Gruppen: Vorschläge nach „@“, mentions an „send“, „edit“ und „schedule“, „mentionChat“.
+    mentions: 21,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */
