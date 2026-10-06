@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+17d5e26c – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+277e8abe – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -10441,7 +10441,7 @@
   var { TabLock } = require_tabs();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+17d5e26c" : "dev";
+  var VERSION = true ? "0.1.0+277e8abe" : "dev";
   function storage(fn, fallback = null) {
     try {
       return fn();
@@ -17427,7 +17427,8 @@ async function pickAndSend(asDocument) {
 function previewEl(item, big = false) {
   if (item.as === 'image' && item.url) return h('img', { src: item.url, alt: '', draggable: 'false' });
   if (item.as === 'video' && item.url) {
-    const v = h('video', { src: item.url, muted: true, preload: 'metadata' });
+    // Groß mit Steuerleiste und Ton zum Ansehen vor dem Senden, klein (Leiste unten) stumm als Vorschaubild.
+    const v = h('video', { src: item.url, muted: !big, preload: 'metadata', playsinline: true });
     if (big) v.controls = true;
     return v;
   }
