@@ -106,7 +106,8 @@ internal fun VoiceContent(
     val heardColor = remember(colors.tickRead) { if (isGreenish(colors.tickRead)) VoiceHeardFallback else colors.tickRead }
     val badge = when {
         fresh -> green
-        m.outgoing && !heard -> colors.tick
+        // Grau wie die Haken, etwas kräftiger: auf der kleinen Scheibe sonst zu blass.
+        m.outgoing && !heard -> lerp(colors.tick, colors.onBubble, 0.3f)
         else -> heardColor
     }
     // Punkt und gespielter Teil: grün, solange ungehört, sonst in der Akzentfarbe.
@@ -272,17 +273,19 @@ private fun VoiceSide(
             }
         } else {
             Avatar(avatar, VoiceAvatarSize, name = avatarName, colorKey = colorKey)
-            // Wie bei WhatsApp außen unten am Bild; der Rand in der Blasenfarbe hebt es vom Foto ab.
+            // Wie bei WhatsApp außen unten am Bild – auf einer runden Scheibe in der Blasenfarbe: Nur ein Rand um das
+            // Mikrofon ging auf bunten Fotos unter, auf der Scheibe ist es auf jedem Bild gleich gut zu sehen.
             val icon = if (radio) Icons.Outlined.SettingsInputAntenna else Icons.Filled.Mic
             Box(
                 Modifier
                     .align(if (outgoing) Alignment.BottomStart else Alignment.BottomEnd)
-                    .offset(x = if (outgoing) (-5).dp else 5.dp, y = 3.dp)
-                    .size(24.dp),
+                    .offset(x = if (outgoing) (-2).dp else 2.dp, y = 3.dp)
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(halo),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(icon, null, tint = halo, modifier = Modifier.size(25.dp))
-                Icon(icon, null, tint = badge, modifier = Modifier.size(19.dp))
+                Icon(icon, null, tint = badge, modifier = Modifier.size(16.dp))
             }
         }
     }
