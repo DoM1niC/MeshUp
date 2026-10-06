@@ -15,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
@@ -36,7 +37,13 @@ fun QrScanner(modifier: Modifier = Modifier, onResult: (String) -> Unit) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val callback by rememberUpdatedState(onResult)
     val previewView = remember {
-        PreviewView(context).apply { scaleType = PreviewView.ScaleType.FILL_CENTER }
+        PreviewView(context).apply {
+            scaleType = PreviewView.ScaleType.FILL_CENTER
+            // TextureView statt SurfaceView: Die SurfaceView ist eine eigene Ebene, die Compose nicht beschneidet – mit
+            // FILL_CENTER vergrößert ragte das Kamerabild über seinen Platz hinaus und lief oben unter die Reiter
+            // („Mein Code / Code scannen“). Die TextureView bleibt in ihren Grenzen; für den Scanner reicht sie.
+            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+        }
     }
     // Die Activity bleibt beim Drehen bestehen (configChanges): Vorschau und Analyse dann mit der neuen Drehung neu
     // binden, sonst stünde das Kamerabild im Querformat quer.
@@ -66,7 +73,7 @@ fun QrScanner(modifier: Modifier = Modifier, onResult: (String) -> Unit) {
             executor.shutdown()
         }
     }
-    AndroidView(factory = { previewView }, modifier = modifier)
+    AndroidView(factory = { previewView }, modifier = modifier.clipToBounds())
 }
 
 private class QrAnalyzer(private val onText: (String) -> Unit) : ImageAnalysis.Analyzer {

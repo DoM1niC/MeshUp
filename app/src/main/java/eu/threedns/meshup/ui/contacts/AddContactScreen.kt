@@ -130,7 +130,8 @@ fun AddContactScreen(scan: Boolean, verifyKey: String?) {
     }
     Scaffold(
         topBar = {
-            Column {
+            // Eigener Hintergrund: Die Reiter liegen sonst durchsichtig über dem, was darunter liegt.
+            Column(Modifier.background(MaterialTheme.colorScheme.surface)) {
                 TopAppBar(
                     navigationIcon = { IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.contacts_back)) } },
                     title = { Text(stringResource(if (verifyKey != null) R.string.contacts_verify_safety_number else R.string.contacts_add_contact)) },
