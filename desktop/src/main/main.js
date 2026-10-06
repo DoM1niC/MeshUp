@@ -10,7 +10,7 @@ const os = require('node:os');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const crypto = require('node:crypto');
-const { app, BrowserWindow, clipboard, desktopCapturer, dialog, ipcMain, Menu, nativeImage, Notification, powerMonitor, protocol, safeStorage, session: electronSession, shell, nativeTheme } = require('electron');
+const { app, BrowserWindow, clipboard, desktopCapturer, dialog, ipcMain, Menu, nativeImage, Notification, powerMonitor, powerSaveBlocker, protocol, safeStorage, session: electronSession, shell, nativeTheme } = require('electron');
 const QRCode = require('qrcode');
 const { Store } = require('./store');
 const { DesktopServer } = require('./link');
@@ -491,6 +491,21 @@ function wireWindow() {
   ipcMain.on('window:maximize', () => (win?.isMaximized() ? win.unmaximize() : win?.maximize()));
   ipcMain.on('window:close', () => win?.close());
   ipcMain.handle('window:maximized', () => !!win?.isMaximized());
+  // Bildschirm an lassen, solange die Oberfläche es will (Status ansehen); geht das Fenster zu, gibt es ihn wieder frei.
+  let awake = null;
+  const release = () => {
+    if (awake != null && powerSaveBlocker.isStarted(awake)) powerSaveBlocker.stop(awake);
+    awake = null;
+  };
+  ipcMain.on('window:awake', (_e, on) => {
+    if (on && awake == null) awake = powerSaveBlocker.start('prevent-display-sleep');
+    else if (!on) release();
+  });
+  app.on('browser-window-created', (_e, w) => {
+    w.on('closed', release);
+    // Neu geladen: Die Oberfläche weiß nichts mehr davon.
+    w.webContents.on('did-start-loading', release);
+  });
   // Design aus den Einstellungen: auch Dialoge des Systems und der Fensterhintergrund folgen.
   ipcMain.on('window:theme', (_e, choice) => {
     nativeTheme.themeSource = choice === 'light' || choice === 'dark' ? choice : 'system';
@@ -543,10 +558,12 @@ function wireFiles() {
     const r = await files.upload(session, { bytes, name: 'voice.webm' });
     return session.request('sendVoice', { chat, upload: r.upload, size: r.size, durationMs, waveform, replyTo: replyTo || null }, 60000);
   });
-  handle('post-story-image', async (_e, { token, bytes, name, mime, caption, alsoNet, trimStartMs, trimEndMs }) => {
+  handle('post-story-image', async (_e, { token, bytes, name, mime, size, caption, alsoNet, trimStartMs, trimEndMs }) => {
     const session = phone();
     const file = token ? local.path(token) : null;
-    const r = await files.upload(session, file ? { path: file, name } : { bytes, name: name || 'status.png' });
+    // Fortschritt wie beim Senden im Chat (Ring an „Mein Status“, renderer/sendview.js): story statt chat.
+    const r = await files.upload(session, file ? { path: file, name } : { bytes, name: name || 'status.png' }, (sent) => transferEvent({ story: true, kind: 'upload', sent, total: size || bytes?.length || sent }));
+    transferEvent({ story: true, kind: 'upload', done: true });
     // alsoNet (Stufe 12): auch als Status im Netz einer Bridge; mime (Stufe 18): Videos als Video-Status (das Handy
     // rechnet sie um und verteilt sie erst – bis zu 5 Minuten warten; bricht es vorher ab, kommt der Status trotzdem
     // mit dem Ereignis „stories“). Ältere Handys überlesen beides.

@@ -377,22 +377,62 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
   if (status) loadStoryPrivacy().then(() => overlay.isConnected && renderAudience());
 }
 
+/**
+ * Fortschritt eines eigenen Status wie in der App (Ring an „Mein Status“, „Wird gesendet … 42 %“): erst das Hochladen
+ * vom Computer zum Handy (Ereignis „transfer“ mit story), dann das Vorbereiten auf dem Handy (Ereignis „storyUpload“ –
+ * auch für Status, die man am Handy postet). null = nichts unterwegs.
+ */
+const SP = { upload: null, phone: null };
+
+function storyProgress() {
+  if (SP.phone != null) return { phase: 'phone', p: SP.phone };
+  if (SP.upload != null) return { phase: 'upload', p: SP.upload };
+  return null;
+}
+
+/** Hochladen eines Status vom Computer (media.js, onTransfer). */
+function onStoryTransfer(ev) {
+  if (ev.done) SP.upload = 1;
+  else if (ev.total > 0) SP.upload = Math.min(1, ev.sent / ev.total);
+  paintStoryProgress();
+}
+
+/** Ereignis „storyUpload“ vom Handy: 0…1 beim Vorbereiten, null = fertig. */
+function onStoryUploadEvent(progress) {
+  SP.phone = typeof progress === 'number' ? progress : null;
+  if (SP.phone == null && !SP.posting) loadStories();
+  paintStoryProgress();
+}
+
+/** Die Status-Übersicht zeigt den Ring; anderswo steht nichts davon. */
+function paintStoryProgress() {
+  if (S.sideMode === 'status') renderSidebar();
+}
+
 /** Jedes Foto bzw. Video wird ein eigener Status, nacheinander; Videos erst ab Stufe 18 (vorher nur Fotos). */
 async function postStatuses(list, alsoNet) {
   const media = list.filter((it) => /^image\//.test(it.mime) || (/^video\//.test(it.mime) && canUse('storyVideo')));
   if (media.length < list.length) toast(lockTitle('storyVideo', t('status_video')));
   if (!media.length) return;
   let posted = 0;
+  SP.posting = true;
   for (const it of media) {
     toast(media.length > 1 ? t('status_posting_n', { n: posted + 1, count: media.length }) : t('status_posting'));
+    SP.upload = 0;
+    paintStoryProgress();
     try {
       await api.postStoryImage({ token: it.token, bytes: it.bytes, name: it.name, mime: it.mime, size: it.size, caption: it.caption, alsoNet, trimStartMs: it.trimStartMs, trimEndMs: it.trimEndMs });
       posted++;
     } catch (e) {
       toast(errorText(e));
       break;
+    } finally {
+      SP.upload = null;
     }
   }
+  SP.posting = false;
+  SP.phone = null;
+  paintStoryProgress();
   if (posted) {
     toast(t('status_posted'));
     loadStories();

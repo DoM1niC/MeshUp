@@ -110,7 +110,9 @@ Was geht:
   **Video-Status** und der **Status-Datenschutz** wie in der App (Meine Kontakte, … außer, Nur teilen mit; ⋮ oben bzw.
   die Pille unten links). Aufrufe samt Likes sehen; stummgeschaltete Kontakte eingeklappt ganz unten
   (Rechtsklick auf einen Status: stummschalten bzw. aufheben). Klick auf das Status-Zitat einer
-  Antwort öffnet den Status genau dort (sonst „Status nicht mehr verfügbar“). Lädt ein Foto-Status noch, steht die Zeit still
+  Antwort öffnet den Status genau dort (sonst „Status nicht mehr verfügbar“). Solange ein Status offen ist, schaltet der
+  Bildschirm nicht ab (am Computer powerSaveBlocker, im Browser Screen Wake Lock). Unterwegs zeigt „Mein Status“ wie die
+  App einen Ring mit „Wird hochgeladen … %“ bzw. „Wird gesendet … %“. Lädt ein Foto-Status noch, steht die Zeit still
   (Ladekreis, nach 6 s „Dein Handy braucht etwas länger …“); schlägt es fehl, „Erneut versuchen“. Das nächste Foto lädt
   schon vorher
 - **Anrufe:** Sprach- und Videoanrufe annehmen, ablehnen und selbst anrufen (Knöpfe im
@@ -747,8 +749,9 @@ Gleich wie in der Android-App (`desktop/DesktopLink.kt`, `DesktopBridge.kt`):
     - Ältere Handys überlesen die Felder und schicken das ganze Video (Status: dessen Anfang) – darum die Funktion
       `videoTrim` in `phonecompat.js`; Zuschneiden erst ab dieser Stufe anbieten
   - Ereignisse vom Handy: `{t: "event", e: "chats" | "messages" | "profile" | "stories" |
-    "progress" | "calls", …}` (`calls`: Anrufliste wie die Antwort auf `calls`, die neuesten 100, beim
-    Verbinden und bei jeder Änderung – nur an Computer ab Stufe 16); für Anrufe `call` (Stand oder `null`, mit `profile`, `screenSharing` und im
+    "progress" | "calls" | "storyUpload", …}` (`calls`: Anrufliste wie die Antwort auf `calls`, die neuesten 100, beim
+    Verbinden und bei jeder Änderung – nur an Computer ab Stufe 16; `storyUpload`: Fortschritt eines eigenen Status beim
+    Vorbereiten, `progress` 0…1 bzw. `null` = fertig, auch für Status vom Handy – ohne neue Stufe); für Anrufe `call` (Stand oder `null`, mit `profile`, `screenSharing` und im
     Gruppenanruf `participants[].camera`), `ca`/`cv` (Ton bzw. ein Videofragment von Teilnehmer
     `k`, je Absender eigene Nummern), `callKeyframe`, `callSlow`, `callVideoDrop`
   Lebenszeichen mit `{t: "ping"}`/`{t: "pong"}`, siehe Verbindung zum Handy.

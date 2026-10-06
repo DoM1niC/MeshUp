@@ -747,9 +747,11 @@ class WebClient {
         const r = await files.upload(session, { bytes: data, name: 'voice.webm' });
         return session.request('sendVoice', { chat, upload: r.upload, size: r.size, durationMs, waveform, replyTo: replyTo || null }, 60000);
       }),
-      postStoryImage: call(async ({ token, bytes: data, name, mime, caption, alsoNet, trimStartMs, trimEndMs }) => {
+      postStoryImage: call(async ({ token, bytes: data, name, mime, size, caption, alsoNet, trimStartMs, trimEndMs }) => {
         const session = c.phone();
-        const r = await files.upload(session, source({ token, bytes: data, name: name || 'status.png' }));
+        // Fortschritt wie beim Senden im Chat (Ring an „Mein Status“, renderer/sendview.js): story statt chat.
+        const r = await files.upload(session, source({ token, bytes: data, name: name || 'status.png' }), (sent) => c.emit('transfer', { story: true, kind: 'upload', sent, total: size || data?.length || sent }));
+        c.emit('transfer', { story: true, kind: 'upload', done: true });
         // alsoNet (Stufe 12): auch als Status im Netz einer Bridge; mime (Stufe 18): Videos als Video-Status – das Handy
         // rechnet sie erst um (bis zu 5 Minuten warten). Ältere Handys überlesen beides.
         return session.request('storyPost', { upload: r.upload, size: r.size, caption: caption || null, ...(mime ? { mime } : {}), ...trimOf({ trimStartMs, trimEndMs }), ...(alsoNet ? { alsoNet: true } : {}) }, 300000);

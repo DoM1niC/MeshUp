@@ -185,6 +185,11 @@ function renderSendingCard() {
 }
 
 function onTransfer(ev) {
+  // Status vom Computer (sendview.js): Ring an „Mein Status“ statt Karte im Chat.
+  if (ev.story) {
+    onStoryTransfer(ev);
+    return;
+  }
   if (ev.kind === 'upload' && ev.chat) {
     if (ev.done) setSending(ev.chat, { label: t('preparing'), progress: 0 });
     else if (ev.total > 0) setSending(ev.chat, { label: t('uploading'), progress: ev.sent / ev.total });

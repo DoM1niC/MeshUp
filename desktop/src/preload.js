@@ -83,6 +83,8 @@ contextBridge.exposeInMainWorld('meshupWindow', {
   isMaximized: () => ipcRenderer.invoke('window:maximized'),
   onMaximized: on('window:maximized'),
   setTheme: (choice) => ipcRenderer.send('window:theme', choice),
+  // Bildschirm an lassen (Status ansehen) – powerSaveBlocker im Hauptprozess.
+  keepAwake: (on) => ipcRenderer.send('window:awake', !!on),
 });
 
 // Updates: Hauptprozess in main/updater.js, Anzeige in renderer/update.js.

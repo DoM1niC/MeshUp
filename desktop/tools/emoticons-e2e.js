@@ -382,6 +382,18 @@ async function main() {
     check('Sendedialog: Bildunterschrift „Strand 🙂 toll :D“ beim Tippen', (await caption()) === 'Strand 🙂 toll :D', JSON.stringify(await caption()));
     await page.eval(`(() => { const t = document.getElementById('toast'); if (t) t.hidden = true; })()`);
     await page.shot(shots, 'bildunterschrift', await page.eval(`(() => { const r = document.querySelector('.send-dialog .sd-bottom').getBoundingClientRect(); return { x: r.x, y: Math.max(0, r.y - 10), width: r.width, height: r.height + 10 }; })()`));
+    // Emoji-Knopf an der Bildunterschrift: Die Auswahl liegt über der Sendeansicht (vorher unsichtbar darunter).
+    await page.eval("document.querySelector('.send-dialog .sd-emoji').click()");
+    const picker = await waitFor('Emoji-Auswahl', () => page.eval("(() => { const p = document.querySelector('.emoji-panel:not(.leaving)'); const cell = p?.querySelector('.ep-cell'); if (!cell) return null; const r = cell.getBoundingClientRect(); return { onTop: p.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)), emoji: cell.textContent }; })()"), 3000).catch(() => null);
+    check('Sendeansicht: Emoji-Knopf öffnet die Auswahl obenauf', !!picker?.onTop, JSON.stringify(picker));
+    const beforePick = await caption();
+    await page.eval("document.querySelector('.emoji-panel .ep-cell').click()");
+    await sleep(50);
+    const picked = await caption();
+    check('… gewähltes Emoji landet in der Bildunterschrift', !!picker?.emoji && picked.startsWith(beforePick) && picked.includes(picker.emoji), JSON.stringify(picked));
+    await page.eval('closeFloating()');
+    // Bildunterschrift wie vorher – die Prüfungen danach rechnen damit.
+    await page.eval(`(() => { const c = document.querySelector('.send-dialog .sd-caption'); c.value = ${JSON.stringify(beforePick)}; c.dispatchEvent(new Event('input', { bubbles: true })); c.focus(); c.setSelectionRange(c.value.length, c.value.length); })()`);
     // Zum zweiten Teil: „:D“ am Ende des ersten ist dann fertig getippt.
     await page.eval(`document.querySelectorAll('.send-dialog .sd-thumb')[1].click()`);
     await sleep(50);

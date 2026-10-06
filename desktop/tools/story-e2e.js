@@ -483,8 +483,14 @@ async function main() {
     await page.shot(shots, 'video-zuschneiden');
     await page.eval("document.querySelector('.send-dialog .sd-done').click()");
     check('… übernommen: Vorschaubild als bearbeitet markiert', await page.eval("!!document.querySelector('.send-dialog .sd-thumb.edited')"));
+    await page.eval("showSection('status')");
     await page.eval("document.querySelector('.send-dialog .send').click()");
+    // Wie in der App: Ring an „Mein Status“ und „Wird hochgeladen … %“ bzw. „Wird gesendet … %“, solange er unterwegs ist.
+    const ring = await waitFor('Fortschritt an „Mein Status“', () => page.eval("(() => { const r = document.querySelector('#sidebar .my-status .story-ring.upload'); return r ? { p: r.style.getPropertyValue('--p'), text: document.querySelector('#sidebar .my-status .preview').textContent } : null; })()"), 8000).catch(() => null);
+    check('Status unterwegs: Ring an „Mein Status“ mit Prozent', !!ring && ring.p !== '' && /^Wird (hochgeladen|gesendet) … \d+ %$/.test(ring.text), JSON.stringify(ring));
     const videoPost = await waitFor('Video-Status gepostet', () => sim.rpcs.find((r) => r.t === 'storyPost' && /^video\//.test(r.mime || '')), 15000).catch(() => null);
+    await waitFor('Ring weg', () => page.eval("!document.querySelector('#sidebar .my-status .story-ring.upload')"), 8000).catch(() => null);
+    check('… danach wieder „Mein Status“ ohne Ring', await page.eval("!document.querySelector('#sidebar .my-status .story-ring.upload')"));
     check('… ans Handy mit mime video/mp4 und trimStartMs 5000, trimEndMs 11500', videoPost?.mime === 'video/mp4' && videoPost.trimStartMs === 5000 && videoPost.trimEndMs === 11500, JSON.stringify(videoPost && { mime: videoPost.mime, trimStartMs: videoPost.trimStartMs, trimEndMs: videoPost.trimEndMs }));
     const problems = page.problems.filter((p) => !/Electron Security Warning/.test(p));
     check('Keine Fehler oder Warnungen in der Oberfläche', problems.length === 0, problems.slice(0, 5).join(' | '));

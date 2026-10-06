@@ -3079,6 +3079,8 @@ function onEvent(m) {
     else refreshRail();
   } else if (m.e === 'calls') {
     onCallsEvent(m.calls || []);
+  } else if (m.e === 'storyUpload') {
+    onStoryUploadEvent(m.progress);
   } else if (m.e === 'chats') {
     S.chatsSeq++;
     onChats(m.chats);

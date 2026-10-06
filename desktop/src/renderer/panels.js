@@ -952,6 +952,7 @@ async function openQuotedStory(storyId) {
 
 function statusSidebar() {
   const authors = S.stories;
+  const progress = storyProgress();
   const mine = authors?.find((a) => a.mine);
   const others = (authors || []).filter((a) => !a.mine);
   // Wie in der App: Stummgeschaltete eingeklappt ganz unten, nicht bei den neuen oder angesehenen.
@@ -991,10 +992,30 @@ function statusSidebar() {
               h(
                 'div',
                 { class: 'my-status-face' },
-                h('div', { class: `story-ring${mine ? ' own' : ' none'}` }, avatar(S.profile?.avatarId, 44, S.profile?.name, S.profile?.key)),
+                // Während ein eigener Status hochlädt bzw. vorbereitet wird: Ring mit Fortschritt wie in der App.
+                progress
+                  ? uploadRing(progress.p, avatar(S.profile?.avatarId, 44, S.profile?.name, S.profile?.key))
+                  : h('div', { class: `story-ring${mine ? ' own' : ' none'}` }, avatar(S.profile?.avatarId, 44, S.profile?.name, S.profile?.key)),
                 h('button', { class: 'story-add-badge', title: t('new_status'), 'aria-label': t('new_status'), onclick: (e) => { e.stopPropagation(); statusAddMenu(e.currentTarget.closest('.chat-row')); } }, icon('add')),
               ),
-              h('div', { class: 'body' }, h('div', { class: 'line' }, h('span', { class: 'title' }, t('my_status'))), h('div', { class: 'line' }, h('span', { class: 'preview' }, mine ? t('status_count', { count: mine.stories.length }) : t('status_add_hint')))),
+              h(
+                'div',
+                { class: 'body' },
+                h('div', { class: 'line' }, h('span', { class: 'title' }, t('my_status'))),
+                h(
+                  'div',
+                  { class: 'line' },
+                  h(
+                    'span',
+                    { class: `preview${progress ? ' sending' : ''}` },
+                    progress
+                      ? t(progress.phase === 'phone' ? 'story_sending' : 'story_uploading', { pct: Math.round(progress.p * 100) })
+                      : mine
+                        ? t('status_count', { count: mine.stories.length })
+                        : t('status_add_hint'),
+                  ),
+                ),
+              ),
             ),
             // h() glättet nur eine Ebene: die Zeilen ausbreiten, sonst stünde dort „[object HTMLDivElement]“.
             fresh.length ? h('div', { class: 'list-label' }, t('recent_updates')) : null,
@@ -1007,6 +1028,48 @@ function statusSidebar() {
           ],
     ),
   ];
+}
+
+/**
+ * Bildschirm an lassen, solange etwas angesehen wird (Status): am Computer über den Hauptprozess (powerSaveBlocker –
+ * Electron lässt die Wake-Lock-Abfrage der Seite nicht durch), im Browser Screen Wake Lock – dort fällt sie weg, sobald
+ * der Tab im Hintergrund ist, und wird beim Zurückkommen neu geholt.
+ */
+const AWAKE = { on: false, lock: null };
+
+function keepScreenAwake(on) {
+  AWAKE.on = on;
+  if (window.meshupWindow?.keepAwake) {
+    window.meshupWindow.keepAwake(on);
+    return;
+  }
+  if (!on) {
+    AWAKE.lock?.release().catch(() => {});
+    AWAKE.lock = null;
+    return;
+  }
+  if (!navigator.wakeLock || AWAKE.lock) return;
+  navigator.wakeLock
+    .request('screen')
+    .then((lock) => {
+      AWAKE.lock = lock;
+      lock.addEventListener('release', () => {
+        if (AWAKE.lock === lock) AWAKE.lock = null;
+      });
+      if (!AWAKE.on) keepScreenAwake(false);
+    })
+    .catch(() => {});
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && AWAKE.on && !AWAKE.lock && !window.meshupWindow) keepScreenAwake(true);
+});
+
+/** Ring mit Fortschritt um ein Profilbild (eigener Status unterwegs); --p geht nur über setProperty, nicht über style. */
+function uploadRing(p, face) {
+  const el = h('div', { class: 'story-ring upload', role: 'progressbar', 'aria-valuenow': String(Math.round(p * 100)), 'aria-valuemin': '0', 'aria-valuemax': '100' }, face);
+  el.style.setProperty('--p', String(p));
+  return el;
 }
 
 /** Neuer Status wie bei WhatsApp Web: Fotos & Videos, Text oder ein Bild aus der Zwischenablage. */
@@ -1286,6 +1349,7 @@ function openStoryViewer(authorKey, storyId = null) {
   const onFocus = () => resumeAfterLink();
 
   function close() {
+    keepScreenAwake(false);
     window.removeEventListener('focus', onFocus);
     resized.disconnect();
     clearInterval(timer);
@@ -1700,6 +1764,8 @@ function openStoryViewer(authorKey, storyId = null) {
     step(e.clientX < r.left + r.width / 3 ? -1 : 1);
   });
   document.addEventListener('keydown', onKey, true);
+  // Solange ein Status gezeigt wird, schaltet der Bildschirm nicht ab (wie in der App).
+  keepScreenAwake(true);
   overlayRoot().append(overlay);
   resized.observe(stage);
   show();
