@@ -87,7 +87,7 @@ test('Stufe 17: Neuer Chat auch mit Kontakten im Netz', () => {
 });
 
 test('Stufe 18: Status am Computer erstellen wie in der App', () => {
-  assert.equal(C.API_LEVEL, 18);
+  assert.ok(C.API_LEVEL >= 18);
   for (const t of ['storyPrivacy', 'storyPrivacySet']) assert.equal(C.requiredLevel(t), 18, t);
   for (const f of ['storyVideo', 'storyPrivacy']) {
     assert.ok(!C.supports(17, f), `${f} erst ab Stufe 18`);
@@ -98,6 +98,18 @@ test('Stufe 18: Status am Computer erstellen wie in der App', () => {
   assert.equal(C.requiredLevel('storyPost'), 2);
   assert.equal(C.requiredLevel('upload'), 2);
   assert.ok(C.supports(2, 'status'), 'Text- und Fotostatus wie bisher');
+});
+
+test('Stufe 19: Videos zuschneiden – nur Felder, keine neue Anfrage', () => {
+  assert.equal(C.API_LEVEL, 19);
+  assert.ok(!C.supports(18, 'videoTrim'), 'ältere Handys überlesen trimStartMs/trimEndMs');
+  assert.ok(C.supports(19, 'videoTrim'));
+  assert.ok(C.supports(null, 'videoTrim'), 'unbekannte Stufe erst einmal erlaubt');
+  // Dieselben Anfragen wie bisher.
+  for (const t of ['storyPost', 'sendMedia', 'upload']) assert.equal(C.requiredLevel(t), 2, t);
+  const highest = Math.max(...Object.values(C.REQUEST_LEVEL));
+  assert.equal(highest, 18, 'keine Anfrage der Stufe 19');
+  assert.ok(C.supports(18, 'storyVideo'), 'Videostatus selbst gibt es seit Stufe 18');
 });
 
 test('Veraltet ist, was eine Funktion dieses Computers nicht kann', () => {

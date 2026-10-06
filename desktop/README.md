@@ -521,6 +521,7 @@ node tools/phone-sim.js '<Link>' --incoming --video --group  # … Gruppen-Video
 node tools/phone-sim.js '<Link>' --old      # … mit der ersten Desktop-Version der App (Stufe 1)
 node tools/phone-sim.js '<Link>' --api 16   # … mit Stufe 16: Medien, Links und Doks je Chat, Anrufliste, Profil bearbeiten
 node tools/phone-sim.js '<Link>' --api 18   # … mit Stufe 18: Video- und Fotostatus posten, Status-Datenschutz
+node tools/phone-sim.js '<Link>' --api 19   # … mit Stufe 19: Videos zuschneiden (Status und sendMedia)
 node tools/phone-sim.js '<Link>' --silent-after 5 --keys sim.key  # … das nach 5 s verstummt
 node tools/call-e2e.js --shots /tmp/shots  # Anrufe Ende zu Ende: unsichtbares MeshUp + simuliertes Handy
 node tools/voice-e2e.js --shots /tmp/shots # Sprachnachrichten Ende zu Ende (Sprache als Mikrofon-Attrappe)
@@ -711,7 +712,7 @@ Gleich wie in der Android-App (`desktop/DesktopLink.kt`, `DesktopBridge.kt`):
   - Stufe 18 – Status am Computer erstellen wie in der App (Handy: `desktop/DesktopStories.kt`):
     - Videostatus: `storyPost {upload, size, caption?, alsoNet?, mime}` mit `mime` = `video/…` (oder einer Datei, die
       am Kopf ein Video ist: MP4, MOV, 3GP, WebM, AVI) → `{story}`. Das Handy nimmt denselben Weg wie ein in der App
-      gewähltes Video: umwandeln (720p), länger als 30 s auf den Anfang kürzen (die App kürzt selbst, es gibt keinen
+      gewähltes Video: umwandeln (720p), länger als 30 s (seit Stufe 19 90 s) auf den Anfang kürzen (es gibt keinen
       Fehler für lange Videos), Vorschaubild, an alle, die den Status sehen dürfen, mit `alsoNet` auch als Status im
       Netz der Bridge. Die Antwort kommt erst, wenn er verteilt ist – das Umwandeln dauert, also lange warten (Minuten);
       reißt die Verbindung vorher ab, wird er trotzdem fertig und erscheint mit dem Ereignis `stories`. Am Handy läuft
@@ -719,8 +720,8 @@ Gleich wie in der Android-App (`desktop/DesktopLink.kt`, `DesktopBridge.kt`):
       `SEND_FAILED` (gescheitert bzw. am Handy abgebrochen – dann „Abgebrochen“), `UPLOAD`. Fotos (`mime` `image/…`
       oder ohne) wie bisher. Ältere Handys läsen ein Video als Foto (`IMAGE`) – darum die Funktion `storyVideo` in
       `phonecompat.js`
-    - Im Profil (ohne eigene Stufe) `storyVideoMaxMs` = 30000: so lang wird ein Videostatus höchstens, für den Hinweis
-      „wird auf die ersten 30 Sekunden gekürzt“ wie im Editor der App
+    - Im Profil (ohne eigene Stufe) `storyVideoMaxMs` = 30000 (seit Stufe 19 90000): so lang wird ein Videostatus
+      höchstens, für den Hinweis „wird auf die ersten … gekürzt“
     - `storyPrivacy` → `{mode, except, only}`: „Status-Datenschutz“ wie in der App, `mode` = `contacts` („Meine
       Kontakte“), `except` („Meine Kontakte außer …“) oder `only` („Nur teilen mit …“); beide Listen (Schlüssel der
       Kontakte) kommen immer, so wie das Handy sie gespeichert hat
@@ -731,6 +732,20 @@ Gleich wie in der Android-App (`desktop/DesktopLink.kt`, `DesktopBridge.kt`):
       („Nur teilen mit …“ ohne Auswahl: niemand). Kontakte in anderen Netzen gehören nicht dazu – dort gilt die
       Status-Privatsphäre des Netzes. Fehler: `BAD_REQUEST` (unbekannte Art, Liste kein Array). Ein Ereignis gibt es
       nicht – der Computer fragt beim Öffnen des Status-Editors neu
+  - Stufe 19 – Videos zuschneiden wie in der App (Handy: `desktop/DesktopVideoTrim.kt`), ohne neue Anfrage, nur Felder:
+    - `storyPost` mit einem Video und die Videos (`as: "video"`) in den `items` von `sendMedia` nehmen `trimStartMs` und
+      `trimEndMs`: Anfang und Ende des Ausschnitts in ms im Quellvideo, je optional, Zahlen (Bruchteile werden
+      gerundet). Ohne Anfang ab 0, ohne Ende bis zum Schluss – beim Status höchstens 90 s ab dem Anfang. Das Handy
+      prüft gegen die Länge, die es selbst misst: 0 ≤ Anfang < Ende ≤ Länge (ein Ende bis 500 ms dahinter gilt als
+      Ende – Browser messen anders), beim Status Ende − Anfang ≤ 90000. Fehler: `BAD_REQUEST` (ungültig, keine Zahl,
+      Zuschnitt an einem Foto oder einer Datei), `VIDEO` (Länge nicht lesbar). `sendMedia` prüft alle Teile, bevor
+      etwas gesendet wird; `storyPost` verwirft den Upload bei einem Fehler
+    - Geschnitten wird wie in der App: Status umgewandelt (720p) und zugeschnitten; im Chat in einer umwandelnden
+      Stufe beim Umwandeln, in `original` ohne Qualitätsverlust (nur das Ende weg: umgepackt; ab einem Anfang nur das
+      Stück bis zum nächsten Schlüsselbild neu). Ohne die Felder wie bisher (Status: die ersten 90 s, Chat: ganz)
+    - Im Profil `storyVideoMaxMs` = 90000: Status-Videos bis 90 s
+    - Ältere Handys überlesen die Felder und schicken das ganze Video (Status: dessen Anfang) – darum die Funktion
+      `videoTrim` in `phonecompat.js`; Zuschneiden erst ab dieser Stufe anbieten
   - Ereignisse vom Handy: `{t: "event", e: "chats" | "messages" | "profile" | "stories" |
     "progress" | "calls", …}` (`calls`: Anrufliste wie die Antwort auf `calls`, die neuesten 100, beim
     Verbinden und bei jeder Änderung – nur an Computer ab Stufe 16); für Anrufe `call` (Stand oder `null`, mit `profile`, `screenSharing` und im

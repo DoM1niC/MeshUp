@@ -53,11 +53,14 @@ import eu.threedns.meshup.delivery.PendingDeliveries
 import eu.threedns.meshup.delivery.PendingInfo
 import eu.threedns.meshup.delivery.PendingReason
 import eu.threedns.meshup.delivery.RouteTexts
+import eu.threedns.meshup.files.ClipRange
 import eu.threedns.meshup.files.FileTransfers
+import eu.threedns.meshup.files.MediaCompressor
 import eu.threedns.meshup.files.PreparationJobs
 import eu.threedns.meshup.files.MediaQuality
 import eu.threedns.meshup.files.OrientedImages
 import eu.threedns.meshup.files.PreparationProgress
+import eu.threedns.meshup.files.VideoTrim
 import eu.threedns.meshup.location.StaticMap
 import eu.threedns.meshup.mesh.MeshEngine
 import eu.threedns.meshup.mesh.protocol.AlbumInfo
@@ -155,6 +158,9 @@ internal class DesktopApi(
     }
 
     private val uploadDir = File(context.cacheDir, "desktop-uploads")
+
+    /** Länge von Videos vom Computer – für den Zuschnitt (Stufe 19, [DesktopVideoTrim]). */
+    private val compressor by lazy { MediaCompressor(context) }
     private val calls = DesktopCalls(context, callManager, repo, scope)
     private val ongoingGroupCalls = callManager.ongoingGroupCalls
     private val staticMap by lazy { StaticMap(context) }
@@ -1309,22 +1315,26 @@ internal class DesktopApi(
         return file
     }
 
-    private class Item(val file: File, val name: String, val mime: String, val kind: String, val caption: String?)
+    private class Item(val file: File, val name: String, val mime: String, val kind: String, val caption: String?, val clip: ClipRange? = null)
 
     /**
      * Fotos, Videos und Dateien senden – wie aus der App: mehrere Fotos/Videos als Album, in der
      * gewählten Qualität. Läuft im Hintergrund weiter; Fortschritt und Ergebnis als Ereignis.
+     * Stufe 19: Videos mit `trimStartMs`/`trimEndMs` nur als dieser Ausschnitt ([DesktopVideoTrim]) – geprüft, bevor
+     * etwas gesendet wird (BAD_REQUEST, VIDEO).
      */
-    private fun sendMedia(request: JsonObject): JsonObject {
+    private suspend fun sendMedia(request: JsonObject): JsonObject {
         val chat = chatOf(request)
         val items = request.array("items").mapNotNull { it as? JsonObject }.map { item ->
             val file = uploadedFile(uploadIdOf(item), item.long("size"))
+            val kind = item.str("as") ?: "file"
             Item(
                 file = file,
                 name = item.str("name") ?: file.name,
                 mime = item.str("mime") ?: "application/octet-stream",
-                kind = item.str("as") ?: "file",
+                kind = kind,
                 caption = item.str("caption")?.trim()?.ifBlank { null },
+                clip = trimOf(item, file, video = kind == "video", maxMs = null),
             )
         }
         if (items.isEmpty()) fail(R.string.desktop_error_upload)
@@ -1396,7 +1406,7 @@ internal class DesktopApi(
                 val messageId = UUID.randomUUID().toString()
                 val id = try {
                     when {
-                        item.kind == "video" -> repo.sendVideo(chat, uri, quality, item.caption, reply, album, time, messageId = messageId) { label, p ->
+                        item.kind == "video" -> repo.sendVideo(chat, uri, quality, item.caption, reply, album, time, messageId = messageId, clip = item.clip) { label, p ->
                             progress(chat, job, "$step · $label", (index + p) / total)
                         }
                         item.kind == "image" && quality != MediaQuality.ORIGINAL -> repo.sendImage(chat, uri, item.caption, reply, quality, album, time, messageId = messageId)
@@ -1425,7 +1435,7 @@ internal class DesktopApi(
                     }
                     val album = albumOf(item, index)
                     runCatching {
-                        repo.keepUnsentPart(chat, Uri.fromFile(item.file), kind, quality, item.caption, null, album, album?.let { start + index }, item.name, item.mime)
+                        repo.keepUnsentPart(chat, Uri.fromFile(item.file), kind, quality, item.caption, null, album, album?.let { start + index }, item.name, item.mime, item.clip)
                     }.onSuccess { if (repo.canResend(it)) keep += item.file }
                 }
             }
@@ -2088,6 +2098,23 @@ internal class DesktopApi(
     }
 
     /**
+     * Zuschnitt eines Videos vom Computer (Stufe 19, [DesktopVideoTrim]): null = keiner bzw. das ganze Video. Geprüft gegen
+     * die Länge laut Handy, [maxMs] beim Status. Zuschnitt an etwas anderem als einem Video ([video] false), eine Angabe, die
+     * keine Zahl ist, oder ein ungültiger Ausschnitt: BAD_REQUEST; ein Video, dessen Länge sich nicht lesen lässt: VIDEO.
+     */
+    private suspend fun trimOf(json: JsonObject, file: File, video: Boolean, maxMs: Long?): ClipRange? {
+        val given = when (val r = DesktopVideoTrim.request(json)) {
+            DesktopVideoTrim.Request.None -> return null
+            DesktopVideoTrim.Request.Bad -> fail(R.string.desktop_error_bad_request)
+            is DesktopVideoTrim.Request.Given -> r
+        }
+        if (!video) fail(R.string.desktop_error_bad_request)
+        val info = withContext(Dispatchers.IO) { compressor.probe(Uri.fromFile(file)) } ?: fail(R.string.desktop_error_video)
+        val clip = DesktopVideoTrim.clip(given, info.durationMs, maxMs) ?: fail(R.string.desktop_error_bad_request)
+        return VideoTrim.effective(clip, info.durationMs)
+    }
+
+    /**
      * Textstatus, Foto oder (Stufe 18) Video vom Computer (ohne Editor, mit Bildunterschrift). Steht ein Link darin, lädt das
      * Handy die Linkvorschau vor dem Verteilen (kurz, wie beim Senden vom Computer im Chat; nur mit eingeschalteten
      * Linkvorschauen).
@@ -2104,7 +2131,15 @@ internal class DesktopApi(
             val file = uploadedFile(uploadIdOf(request), request.long("size"))
             // Stufe 18: Videos (laut Typ oder am Kopf der Datei) wie in der App als Videostatus, sonst ein Foto wie bisher.
             val head = withContext(Dispatchers.IO) { runCatching { head(file) }.getOrDefault(ByteArray(0)) }
-            if (DesktopStories.isVideo(request.str("mime"), head)) return obj("story" to storyVideo(file, request.str("caption"), alsoNet))
+            val video = DesktopStories.isVideo(request.str("mime"), head)
+            // Stufe 19: Anfang und Ende des Ausschnitts (nur an Videos, höchstens 90 s); falsch: Upload weg, Fehler.
+            val clip = try {
+                trimOf(request, file, video, DesktopStories.MAX_VIDEO_MS)
+            } catch (e: DesktopError) {
+                file.parentFile?.deleteRecursively()
+                throw e
+            }
+            if (video) return obj("story" to storyVideo(file, request.str("caption"), alsoNet, clip))
             try {
                 val bitmap = withContext(Dispatchers.IO) { decodeScaled(file) } ?: fail(R.string.desktop_error_image)
                 stories.postImage(bitmap, request.str("caption"), alsoNet = alsoNet, fetchLink = true)
@@ -2129,16 +2164,17 @@ internal class DesktopApi(
 
     /**
      * Videostatus vom Computer (Stufe 18) – derselbe Weg wie ein Video, das man in der App als Status wählt
-     * (StoryRepository.postVideo): umwandeln, über [DesktopStories.MAX_VIDEO_MS] auf den Anfang kürzen, Vorschaubild, an alle,
+     * (StoryRepository.postVideo): umwandeln, auf den Ausschnitt [clip] zuschneiden (Stufe 19) bzw. ohne ihn über
+     * [DesktopStories.MAX_VIDEO_MS] auf den Anfang kürzen, Vorschaubild, an alle,
      * die den Status sehen dürfen, mit [alsoNet] auch ins Netz. Wie in der App läuft das unter dem Vordergrunddienst (mit
      * „Abbrechen“ in der Benachrichtigung) und im Bereich der Verknüpfung weiter, auch wenn der Computer nicht mehr wartet –
      * der neue Status kommt dann mit dem Ereignis „stories“. Fehler VIDEO (nicht lesbar), SEND_FAILED (gescheitert bzw. am
      * Handy abgebrochen – dann mit dessen Text „Abgebrochen“).
      */
-    private suspend fun storyVideo(file: File, caption: String?, alsoNet: Boolean): String {
+    private suspend fun storyVideo(file: File, caption: String?, alsoNet: Boolean, clip: ClipRange? = null): String {
         val posting = scope.async {
             try {
-                stories.postVideo(Uri.fromFile(file), overlay = null, caption = caption, alsoNet = alsoNet, fetchLink = true)
+                stories.postVideo(Uri.fromFile(file), overlay = null, caption = caption, alsoNet = alsoNet, fetchLink = true, clip = clip)
             } finally {
                 file.parentFile?.deleteRecursively()
             }

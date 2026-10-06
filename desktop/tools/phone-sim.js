@@ -14,7 +14,9 @@
  * Mit --api 16 meldet es Stufe 16: „Medien, Links und Doks“ je Chat (gallery), Anrufliste (calls, auch als Ereignis) und
  * eigenes Profil bearbeiten (profileSet, Profilbild per upload) – ohne --api wie bisher Stufe 7. Mit --api 18 dazu Status
  * vom Computer: Text, Foto und Video posten (storyPost, das Video laut mime bzw. Kopf der Datei, im Profil storyVideoMaxMs)
- * und „Status-Datenschutz“ (storyPrivacy, storyPrivacySet). Beantwortet werden die Anfragen auf jeder Stufe.
+ * und „Status-Datenschutz“ (storyPrivacy, storyPrivacySet). Mit --api 19 Videos zuschneiden: trimStartMs/trimEndMs an
+ * storyPost und an den Videos in sendMedia, geprüft wie das Handy (Länge aus dem MP4). Beantwortet werden die Anfragen auf
+ * jeder Stufe.
  *
  * Mit --videos hat der Chat „Mama“ Videos (mit ffmpeg erzeugt, H.264 + AAC, in desktop/build-test/
  * phone-sim): ein kurzes, ein hohes, ein GIF-artiges ohne Ton, ein langes, das langsam kommt, und
@@ -422,8 +424,42 @@ function mp4DurationMs(bytes) {
   return scale ? Math.round((duration * 1000) / scale) : null;
 }
 
-/** Videostatus kürzt das Handy auf den Anfang (Stories.MAX_VIDEO_MS, im Profil storyVideoMaxMs – Stufe 18). */
-const STORY_VIDEO_MAX_MS = 30000;
+/**
+ * Videostatus höchstens so lang (Stories.MAX_VIDEO_MS, im Profil storyVideoMaxMs – Stufe 18 mit 30 s, seit Stufe 19 90 s);
+ * ohne Zuschnitt kürzt das Handy auf den Anfang.
+ */
+const STORY_VIDEO_MAX_MS = 90000;
+
+/** So weit darf das gewünschte Ende hinter der Länge liegen (VideoTrim.END_SLACK_MS) – Computer messen anders. */
+const TRIM_END_SLACK_MS = 500;
+
+/**
+ * Zuschnitt vom Computer wie DesktopVideoTrim.kt und VideoTrim.check (Stufe 19): trimStartMs/trimEndMs in ms der Quelle,
+ * je optional; null = keiner. Nicht an Videos ([video] false), keine Zahl, ungültig (0 ≤ Anfang < Ende ≤ Länge, bis
+ * 500 ms darüber gilt als Ende; mit [maxMs] höchstens so lang): BAD_REQUEST; Länge nicht lesbar ([durationMs] null): VIDEO.
+ */
+function trimOf(req, video, durationMs, maxMs) {
+  const field = (v) => (v == null ? null : typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 1e15 ? Math.round(v) : NaN);
+  const startMs = field(req.trimStartMs);
+  const endMs = field(req.trimEndMs);
+  const bad = () => coded('Ungültige Anfrage', 'BAD_REQUEST');
+  if (Number.isNaN(startMs) || Number.isNaN(endMs)) throw bad();
+  if (startMs == null && endMs == null) return null;
+  if (!video) throw bad();
+  if (durationMs == null) throw coded('Video konnte nicht gelesen werden', 'VIDEO');
+  const start = startMs ?? 0;
+  const known = durationMs > 0;
+  if (start < 0) throw bad();
+  let end = endMs;
+  if (end == null) {
+    if (!known) throw bad();
+    end = maxMs != null ? Math.min(durationMs, start + maxMs) : durationMs;
+  }
+  if (known && end > durationMs + TRIM_END_SLACK_MS) throw bad();
+  if (known) end = Math.min(end, durationMs);
+  if (end <= start || (maxMs != null && end - start > maxMs)) throw bad();
+  return { startMs: start, endMs: end };
+}
 
 /** Fehler mit Code wie DesktopApi.fail (ab Stufe 4). */
 function coded(message, code) {
@@ -585,6 +621,9 @@ class DemoSos {
  * oder Video (Video laut mime oder Kopf der Datei) – jeder gepostete steht als eigener Status in „stories“ (vorher ist die
  * Liste leer) samt Ereignis „stories“, Foto bzw. Vorschaubild per „storyMedia“, das Video per „fileInfo“/„fileChunk“ mit
  * story. Was gepostet wurde, steht zum Prüfen in handler.storyPosts.
+ * Stufe 19: Zuschnitt (trimStartMs/trimEndMs) an „storyPost“ und an den Videos in „sendMedia“ wie das Handy geprüft
+ * ([trimOf]); „sendMedia“ nimmt die Dateien aus „upload“ an, antwortet mit {job} und meldet gleich darauf das Ereignis
+ * „progress“ mit done – gesendet wird nichts, was ankam, steht zum Prüfen in handler.mediaSends (je Teil trim).
  */
 function demoHandler(calls = null, sos = null, files = null, emit = null) {
   const now = Date.now();
@@ -708,7 +747,7 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
     ];
   }
   // Stufe 16: eigenes Profil („profileSet“), Bilder dazu per „avatar“, Dateien vom Computer („upload“).
-  // Stufe 18 ohne eigene Stufe: storyVideoMaxMs – so lang wird ein Videostatus höchstens.
+  // Stufe 18 ohne eigene Stufe: storyVideoMaxMs – so lang wird ein Videostatus höchstens (seit Stufe 19 90 s).
   const profile = { name: 'Anna', about: 'Hallo!', key: me, shortId: 'abcd1234', avatarId: null, storyVideoMaxMs: STORY_VIDEO_MAX_MS };
   const avatars = new Map();
   const uploads = new Map();
@@ -723,6 +762,8 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
   const storyFiles = new Map();
   const storyImages = new Map();
   const storyPosts = [];
+  // Stufe 19: was „sendMedia“ bekam (je Teil mit dem geprüften Zuschnitt).
+  const mediaSends = [];
   const storiesJson = () => ({
     authors: myStories.length ? [{ key: me, mine: true, name: profile.name, avatarId: profile.avatarId, network: null, netLabel: null, unseen: false, muted: false, stories: myStories }] : [],
     netStatus: null,
@@ -927,13 +968,17 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
         const up = uploads.get(String(req.upload));
         if (!up || (req.size != null && up.bytes.length !== Number(req.size))) throw coded(UPLOAD_ERROR, 'UPLOAD');
         uploads.delete(String(req.upload));
-        if (/^video\//i.test(String(req.mime ?? '').trim()) || sniffsAsVideo(up.bytes)) {
+        const video = /^video\//i.test(String(req.mime ?? '').trim()) || sniffsAsVideo(up.bytes);
+        // Stufe 19: Zuschnitt nur an Videos, höchstens 90 s – vor allem anderen geprüft wie DesktopApi.trimOf.
+        const trim = trimOf(req, video, sniffsAsVideo(up.bytes) ? mp4DurationMs(up.bytes) : null, STORY_VIDEO_MAX_MS);
+        if (video) {
           // Das Handy liest es erst beim Umwandeln – der Simulator nur am Kopf.
           if (!sniffsAsVideo(up.bytes)) throw coded('Video konnte nicht gelesen werden', 'VIDEO');
           // Er wandelt nicht um und kürzt nicht, nennt aber die Dauer, wie das Handy sie nach dem Kürzen hätte.
           const full = mp4DurationMs(up.bytes);
-          storyPosts.push({ kind: 'video', mime: req.mime ?? null, size: up.bytes.length, name: up.name, caption, alsoNet, ms: full });
-          const id = ownStory(1, { text: caption, w: 720, h: 1280, ms: Math.min(full ?? STORY_VIDEO_MAX_MS, STORY_VIDEO_MAX_MS), alsoNet });
+          storyPosts.push({ kind: 'video', mime: req.mime ?? null, size: up.bytes.length, name: up.name, caption, alsoNet, ms: full, trim });
+          const ms = trim ? trim.endMs - trim.startMs : Math.min(full ?? STORY_VIDEO_MAX_MS, STORY_VIDEO_MAX_MS);
+          const id = ownStory(1, { text: caption, w: 720, h: 1280, ms, alsoNet });
           storyFiles.set(id, { bytes: up.bytes, mime: 'video/mp4', name: `Status_${id}.mp4` });
           storyImages.set(id, { mime: 'image/png', data: demoPng(90, 160, [40, 40, 60]) });
           return { story: id };
@@ -944,6 +989,26 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
         const id = ownStory(0, { text: caption, alsoNet });
         storyImages.set(id, { mime, data: up.bytes });
         return { story: id };
+      }
+      case 'sendMedia': {
+        // Wie DesktopApi.sendMedia: Dateien aus „upload“; Videos ab Stufe 19 mit Zuschnitt – alles geprüft, bevor etwas
+        // gesendet würde. Der Simulator sendet nichts, er meldet nur „fertig“.
+        if (!req.chat) throw coded('Chat fehlt', 'CHAT_MISSING');
+        const list = (Array.isArray(req.items) ? req.items : []).filter((it) => it && typeof it === 'object');
+        const items = list.map((it) => {
+          const up = uploads.get(String(it.upload));
+          if (!up || (it.size != null && up.bytes.length !== Number(it.size))) throw coded(UPLOAD_ERROR, 'UPLOAD');
+          const as = typeof it.as === 'string' ? it.as : 'file';
+          const trim = trimOf(it, as === 'video', mp4DurationMs(up.bytes), null);
+          const caption = it.caption == null ? null : String(it.caption).trim() || null;
+          return { name: it.name ?? up.name, mime: it.mime ?? 'application/octet-stream', as, size: up.bytes.length, caption, trim };
+        });
+        if (!items.length) throw coded(UPLOAD_ERROR, 'UPLOAD');
+        for (const it of list) uploads.delete(String(it.upload));
+        const job = `job${Date.now()}${mediaSends.length}`;
+        mediaSends.push({ chat: req.chat, quality: req.quality ?? null, replyTo: req.replyTo ?? null, job, items });
+        setTimeout(() => emit?.({ t: 'event', e: 'progress', chat: req.chat, job, done: true, error: null }), 0);
+        return { job };
       }
       case 'storyMedia':
       case 'storyDelete':
@@ -1116,6 +1181,7 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
     }
   });
   handler.storyPosts = storyPosts;
+  handler.mediaSends = mediaSends;
   return handler;
 }
 
@@ -1160,7 +1226,7 @@ if (require.main === module) {
   // Weitere Schalter: --old (erste Desktop-Version der App: ohne Stufe, nur Chats), --silent-after <s>
   // (verstummt nach s Sekunden wie ein eingeschlafenes Handy), --keys <datei>, --pair (mit Geheimnis
   // koppeln, auch mit gespeichertem Schlüssel), --name <Name>, --api <n> (Stufe im Hello, ohne: 7; ab 16 kommt die
-  // Anrufliste auch als Ereignis, wenn der Computer sie kennt).
+  // Anrufliste auch als Ereignis, wenn der Computer sie kennt; 19: Videos zuschneiden).
   (async () => {
     const pairing = parsePairing(process.argv[2] || '');
     const { identity, known } = simIdentity();

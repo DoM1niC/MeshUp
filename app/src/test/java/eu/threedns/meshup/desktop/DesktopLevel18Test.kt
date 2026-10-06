@@ -166,13 +166,13 @@ class DesktopStoryVideoTest {
         val api = File("src/main/java/eu/threedns/meshup/desktop/DesktopApi.kt").readText()
         val post = api.substringAfter("private suspend fun storyPost(").substringBefore("\n    }\n")
         assertTrue(post.contains("DesktopStories.isVideo(request.str(\"mime\"), head)"))
-        assertTrue(post.contains("storyVideo(file, request.str(\"caption\"), alsoNet)"))
+        assertTrue(post.contains("storyVideo(file, request.str(\"caption\"), alsoNet"))
         // Fotos wie bisher.
         assertTrue(post.contains("stories.postImage(bitmap, request.str(\"caption\"), alsoNet = alsoNet, fetchLink = true)"))
         val video = api.substringAfter("private suspend fun storyVideo(").substringBefore("\n    }\n")
         // Derselbe Weg wie die App (StoriesViewModel.postVideo), im Bereich der Verknüpfung – läuft weiter ohne den Computer.
         assertTrue(video.contains("scope.async {"))
-        assertTrue(video.contains("stories.postVideo(Uri.fromFile(file), overlay = null, caption = caption, alsoNet = alsoNet, fetchLink = true)"))
+        assertTrue(video.contains("stories.postVideo(Uri.fromFile(file), overlay = null, caption = caption, alsoNet = alsoNet, fetchLink = true"))
         assertTrue(video.contains("file.parentFile?.deleteRecursively()"))
         assertTrue(video.contains("fail(R.string.desktop_error_video)"))
         assertTrue(api.contains("\"storyVideoMaxMs\" to DesktopStories.MAX_VIDEO_MS"))
@@ -184,7 +184,7 @@ class DesktopStoryVideoTest {
 class DesktopLevel18Test {
     @Test
     fun storyCreationCameWithLevel18() {
-        assertEquals(18, DesktopProtocol.API_LEVEL)
+        assertTrue(DesktopProtocol.API_LEVEL >= 18)
         assertEquals(18, DesktopStories.API)
         assertEquals(listOf("storyPrivacy", "storyPrivacySet"), DesktopStories.REQUESTS)
     }
@@ -200,7 +200,7 @@ class DesktopLevel18Test {
     @Test
     fun computerKnowsLevel18() {
         val compat = File("../desktop/src/renderer/phonecompat.js").readText()
-        assertEquals(18, Regex("""const API_LEVEL = (\d+);""").find(compat)!!.groupValues[1].toInt())
+        assertTrue(Regex("""const API_LEVEL = (\d+);""").find(compat)!!.groupValues[1].toInt() >= 18)
         val requests = Regex("""const LEVEL_18 = '([^']*)';""").find(compat)!!.groupValues[1].split(' ').filter { it.isNotEmpty() }
         assertEquals(DesktopStories.REQUESTS.toSet(), requests.toSet())
         for (feature in listOf("storyVideo", "storyPrivacy")) {

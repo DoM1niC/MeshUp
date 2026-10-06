@@ -1,6 +1,7 @@
 'use strict';
 
-// Handy-Simulator (tools/phone-sim.js), Stufe 18: Status-Datenschutz und Status vom Computer wie DesktopApi.kt.
+// Handy-Simulator (tools/phone-sim.js), Stufe 18: Status-Datenschutz und Status vom Computer wie DesktopApi.kt;
+// Stufe 19: Videos zuschneiden (trimStartMs/trimEndMs an storyPost und sendMedia).
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { demoHandler } = require('../tools/phone-sim');
@@ -56,20 +57,20 @@ test('Status-Datenschutz: lesen und speichern wie die App', async () => {
 test('Videostatus vom Computer: laut mime oder am Kopf, gekürzt angezeigt, abspielbar', async () => {
   const events = [];
   const h = demoHandler(null, null, null, (m) => events.push(m));
-  assert.equal((await ask(h, { t: 'profile' })).storyVideoMaxMs, 30000);
+  assert.equal((await ask(h, { t: 'profile' })).storyVideoMaxMs, 90000, 'Status-Videos bis 90 s (Stufe 19)');
   assert.deepEqual(await ask(h, { t: 'stories' }), { authors: [], netStatus: null }, 'vorher keine eigenen Status');
 
-  const bytes = mp4(45);
+  const bytes = mp4(120);
   const size = await upload(h, 'up-video-1', bytes, 'Urlaub.mp4');
   const { story } = await ask(h, { t: 'storyPost', upload: 'up-video-1', size, caption: '  Am See  ', alsoNet: true, mime: 'video/mp4' });
   assert.ok(story);
-  assert.deepEqual(h.storyPosts.at(-1), { kind: 'video', mime: 'video/mp4', size, name: 'Urlaub.mp4', caption: 'Am See', alsoNet: true, ms: 45000 });
+  assert.deepEqual(h.storyPosts.at(-1), { kind: 'video', mime: 'video/mp4', size, name: 'Urlaub.mp4', caption: 'Am See', alsoNet: true, ms: 120000, trim: null });
   const own = (await ask(h, { t: 'stories' })).authors[0];
   assert.equal(own.mine, true);
   const s = own.stories.find((x) => x.id === story);
   assert.equal(s.kind, 1);
   assert.equal(s.video, true);
-  assert.equal(s.ms, 30000, 'auf die ersten 30 s gekürzt');
+  assert.equal(s.ms, 90000, 'ohne Zuschnitt auf die ersten 90 s gekürzt');
   assert.equal(s.text, 'Am See');
   assert.equal(s.alsoNet, true);
   assert.equal(events.at(-1).e, 'stories');
@@ -109,4 +110,85 @@ test('Fotos wie bisher, Fehler wie das Handy', async () => {
   assert.equal((await ask(h, { t: 'stories' })).authors[0].stories.find((x) => x.id === text.story).background, '#7B47B8');
   // Fremde bzw. unbekannte Status wie bisher nur auf dem Handy.
   await assert.rejects(ask(h, { t: 'storyMedia', story: 'gibt-es-nicht' }), /Nur auf dem Handy/);
+});
+
+test('Stufe 19: Videostatus zugeschnitten, geprüft wie das Handy', async () => {
+  const h = demoHandler();
+  const post = async (id, seconds, fields) => {
+    const size = await upload(h, id, mp4(seconds), `${id}.mp4`);
+    return ask(h, { t: 'storyPost', upload: id, size, mime: 'video/mp4', ...fields });
+  };
+  const { story } = await post('up-t1', 180, { trimStartMs: 12000, trimEndMs: 102000 });
+  assert.deepEqual(h.storyPosts.at(-1).trim, { startMs: 12000, endMs: 102000 });
+  assert.equal((await ask(h, { t: 'stories' })).authors[0].stories.find((x) => x.id === story).ms, 90000);
+
+  // Ohne Ende: 90 s ab dem Anfang; knapp hinter dem Ende (anders gemessen): bis zum Ende; Bruchteile gerundet.
+  await post('up-t2', 180, { trimStartMs: 30000 });
+  assert.deepEqual(h.storyPosts.at(-1).trim, { startMs: 30000, endMs: 120000 });
+  await post('up-t3', 60, { trimStartMs: 1234.6, trimEndMs: 60400 });
+  assert.deepEqual(h.storyPosts.at(-1).trim, { startMs: 1235, endMs: 60000 });
+
+  for (const [fields, why] of [
+    [{ trimStartMs: 0, trimEndMs: 90001 }, 'länger als 90 s'],
+    [{ trimStartMs: -1, trimEndMs: 5000 }, 'negativ'],
+    [{ trimStartMs: 5000, trimEndMs: 5000 }, 'leer'],
+    [{ trimStartMs: 9000, trimEndMs: 5000 }, 'verkehrt herum'],
+    [{ trimStartMs: 0, trimEndMs: 180501 }, 'hinter dem Ende'],
+    [{ trimStartMs: '12000' }, 'keine Zahl'],
+  ]) {
+    await assert.rejects(post(`up-bad-${why}`, 180, fields), { code: 'BAD_REQUEST' }, why);
+  }
+  // An einem Foto gibt es nichts zu schneiden.
+  await upload(h, 'up-photo-t', PNG, 'bild.png');
+  await assert.rejects(ask(h, { t: 'storyPost', upload: 'up-photo-t', trimEndMs: 1000 }), { code: 'BAD_REQUEST' });
+});
+
+test('Stufe 19: sendMedia mit Zuschnitt an Videos, alles vor dem Senden geprüft', async () => {
+  const events = [];
+  const h = demoHandler(null, null, null, (m) => events.push(m));
+  const v = await upload(h, 'up-m1', mp4(300), 'Lang.mp4');
+  const p = await upload(h, 'up-m2', PNG, 'bild.png');
+  const { job } = await ask(h, {
+    t: 'sendMedia',
+    chat: 'aa11',
+    quality: 'original',
+    items: [
+      { upload: 'up-m1', size: v, name: 'Lang.mp4', mime: 'video/mp4', as: 'video', caption: ' Ausschnitt ', trimStartMs: 60000, trimEndMs: 250000 },
+      { upload: 'up-m2', size: p, name: 'bild.png', mime: 'image/png', as: 'image' },
+    ],
+  });
+  assert.ok(job);
+  const sent = h.mediaSends.at(-1);
+  assert.equal(sent.chat, 'aa11');
+  assert.deepEqual(sent.items[0].trim, { startMs: 60000, endMs: 250000 }, 'im Chat ohne Höchstlänge');
+  assert.equal(sent.items[0].caption, 'Ausschnitt');
+  assert.equal(sent.items[1].trim, null);
+  await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual(events.at(-1), { t: 'event', e: 'progress', chat: 'aa11', job, done: true, error: null });
+
+  // Ohne Ende bis zum Schluss.
+  const w = await upload(h, 'up-m3', mp4(40), 'Kurz.mp4');
+  await ask(h, { t: 'sendMedia', chat: 'aa11', items: [{ upload: 'up-m3', size: w, as: 'video', trimStartMs: 10000 }] });
+  assert.deepEqual(h.mediaSends.at(-1).items[0].trim, { startMs: 10000, endMs: 40000 });
+
+  // Fehler: nichts wird gesendet, die Uploads bleiben.
+  const count = h.mediaSends.length;
+  const x = await upload(h, 'up-m4', mp4(40), 'X.mp4');
+  const y = await upload(h, 'up-m5', PNG, 'y.png');
+  await assert.rejects(
+    ask(h, { t: 'sendMedia', chat: 'aa11', items: [{ upload: 'up-m4', size: x, as: 'video' }, { upload: 'up-m5', size: y, as: 'image', trimEndMs: 1000 }] }),
+    { code: 'BAD_REQUEST' },
+    'Zuschnitt an einem Foto',
+  );
+  await assert.rejects(ask(h, { t: 'sendMedia', chat: 'aa11', items: [{ upload: 'up-m4', size: x, as: 'video', trimEndMs: 41000 }] }), { code: 'BAD_REQUEST' });
+  await assert.rejects(ask(h, { t: 'sendMedia', chat: 'aa11', items: [{ upload: 'up-m4', size: x, as: 'video', trimStartMs: null, trimEndMs: [5] }] }), { code: 'BAD_REQUEST' });
+  await assert.rejects(ask(h, { t: 'sendMedia', items: [{ upload: 'up-m4', size: x, as: 'video' }] }), { code: 'CHAT_MISSING' });
+  assert.equal(h.mediaSends.length, count);
+  // Länge nicht lesbar (kein MP4): wie das Handy VIDEO.
+  const webm = Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.alloc(64)]);
+  await upload(h, 'up-m6', webm, 'clip.webm');
+  await assert.rejects(ask(h, { t: 'sendMedia', chat: 'aa11', items: [{ upload: 'up-m6', as: 'video', trimEndMs: 1000 }] }), { code: 'VIDEO' });
+  // Mit korrektem Zuschnitt geht es danach.
+  await ask(h, { t: 'sendMedia', chat: 'aa11', items: [{ upload: 'up-m4', size: x, as: 'video', trimEndMs: 40400 }] });
+  assert.deepEqual(h.mediaSends.at(-1).items[0].trim, { startMs: 0, endMs: 40000 });
 });

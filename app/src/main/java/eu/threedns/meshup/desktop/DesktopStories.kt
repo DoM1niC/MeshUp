@@ -13,9 +13,10 @@ import kotlinx.serialization.json.JsonPrimitive
  *
  * Videostatus: „storyPost“ `{upload, size, caption?, alsoNet?, mime?}` – ist [isVideo] (`mime` video/… oder die Datei ist
  * am Kopf ein Video), geht sie denselben Weg wie ein Video, das man in der App als Status wählt (StoryRepository.postVideo):
- * auf 720p umwandeln, Videos über [MAX_VIDEO_MS] auf den Anfang kürzen (die App kürzt selbst, sie lässt nicht schneiden),
- * Vorschaubild, an alle, die den Status sehen dürfen, mit `alsoNet` auch ins Netz der Bridge. Sonst bleibt es ein Foto wie
- * bisher. Die Grenze steht im Profil als `storyVideoMaxMs` – für den Hinweis am Computer („wird gekürzt“).
+ * auf 720p umwandeln, Videos über [MAX_VIDEO_MS] auf den Anfang kürzen (ab Stufe 19 stattdessen auf den Ausschnitt, den
+ * der Computer schickt – [DesktopVideoTrim]), Vorschaubild, an alle, die den Status sehen dürfen, mit `alsoNet` auch ins
+ * Netz der Bridge. Sonst bleibt es ein Foto wie bisher. Die Grenze steht im Profil als `storyVideoMaxMs` – für den Hinweis
+ * am Computer („wird gekürzt“).
  *
  * Status-Datenschutz wie ui.stories.StoryPrivacyScreen („Meine Kontakte“, „Meine Kontakte außer …“, „Nur teilen mit …“):
  *  - [PRIVACY] `{}` → `{mode, except, only}`: `mode` = [MODES], dazu beide Listen so, wie die App sie gespeichert hat
@@ -36,7 +37,7 @@ internal object DesktopStories {
     /** Die neuen Anfragen der Stufe [API] – „storyPost“ selbst gibt es seit Stufe 2. */
     val REQUESTS = listOf(PRIVACY, PRIVACY_SET)
 
-    /** Längere Videos kürzt das Handy auf den Anfang – wie in der App. */
+    /** Höchstlänge eines Videostatus wie in der App (90 s, bis Stufe 18 30 s); ohne Ausschnitt kürzt das Handy auf den Anfang. */
     const val MAX_VIDEO_MS = Stories.MAX_VIDEO_MS
 
     /** Art beim Namen, wie der Computer sie nennt → [StoryPrivacy]. */

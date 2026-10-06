@@ -61,6 +61,11 @@
  *      (Schlüssel wie in „contacts“) und „storyPrivacySet“ {mode, except, only} – „Status-Datenschutz“, gespeichert wie
  *      in der App. Ältere Handys: nur Text- und Fotostatus (ein Video läse das Handy als Foto: IMAGE), Datenschutz nur
  *      am Handy
+ *  19  Videos zuschneiden wie in der App – ohne neue Anfrage, nur Felder: „storyPost“ mit einem Video und die Videos
+ *      (as: video) in den items von „sendMedia“ nehmen trimStartMs und trimEndMs (ms im Quellvideo, je optional); das Handy
+ *      prüft gegen seine Länge (0 ≤ Anfang < Ende ≤ Länge, beim Status höchstens 90 s – sonst BAD_REQUEST, Länge nicht
+ *      lesbar: VIDEO) und schickt nur den Ausschnitt. Status-Videos bis 90 s (Profil storyVideoMaxMs = 90000). Ältere
+ *      Handys überlesen die Felder und schicken das ganze Video (Status: dessen Anfang) – Zuschneiden erst ab dieser Stufe
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -70,7 +75,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 18;
+  const API_LEVEL = 19;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -140,6 +145,8 @@
     // Status am Computer erstellen: Video über „storyPost“ (mit mime), „Status-Datenschutz“ lesen und ändern.
     storyVideo: 18,
     storyPrivacy: 18,
+    // Videos zuschneiden: trimStartMs/trimEndMs an „storyPost“ und den Videos in „sendMedia“ (nur Felder, keine neue Anfrage).
+    videoTrim: 19,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

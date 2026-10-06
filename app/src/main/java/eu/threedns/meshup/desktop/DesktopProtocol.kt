@@ -91,27 +91,39 @@ import kotlinx.serialization.json.JsonObject
  * 18. Status am Computer erstellen wie in der App ([DesktopStories]):
  *     - Videostatus: „storyPost“ `{upload, size, caption?, alsoNet?, mime?}` mit `mime` video/… (oder einer Datei, die am
  *       Kopf ein Video ist: MP4, MOV, 3GP, WebM, AVI) geht wie ein in der App gewähltes Video als Status – umgewandelt
- *       (720p), länger als 30 s auf den Anfang gekürzt (die App kürzt selbst), mit Vorschaubild, mit `alsoNet` auch ins
+ *       (720p), länger als 30 s (seit Stufe 19 90 s) auf den Anfang gekürzt, mit Vorschaubild, mit `alsoNet` auch ins
  *       Netz der Bridge; → `{story}`, sobald er verteilt ist (das Umwandeln dauert – der Computer wartet lange genug; geht
  *       die Verbindung vorher verloren, wird er trotzdem fertig und kommt mit dem Ereignis „stories“). Fehler VIDEO (nicht
  *       lesbar), SEND_FAILED (gescheitert bzw. am Handy abgebrochen – dann „Abgebrochen“), UPLOAD. Fotos (`mime`
  *       image/… bzw. ohne) wie bisher. Ohne neue Anfrage – ältere Handys versuchen ein Video als Foto (IMAGE), daher die
  *       Stufe.
- *     - Ohne eigene Stufe (nur ein zusätzliches Feld): Das Profil trägt `storyVideoMaxMs` (30000) – so lang wird ein
- *       Videostatus höchstens, längere kürzt das Handy auf den Anfang.
+ *     - Ohne eigene Stufe (nur ein zusätzliches Feld): Das Profil trägt `storyVideoMaxMs` (30000, seit Stufe 19 90000) – so
+ *       lang wird ein Videostatus höchstens, längere kürzt das Handy auf den Anfang.
  *     - `{t: "storyPrivacy"}` → `{mode, except, only}` (`mode` contacts, except oder only wie „Status-Datenschutz“ der App,
  *       beide Listen mit Schlüsseln immer, so wie gespeichert); `{t: "storyPrivacySet", mode, except?, only?}` → `{}` –
  *       gespeichert wie in der App (nur die Liste der gewählten Art, fehlt sie: bleibt die gespeicherte; Schlüssel, die
  *       die App nicht anbietet, fallen weg; leer ist erlaubt), abgeglichen mit den eigenen Geräten. Angeboten werden die
  *       gespeicherten, nicht blockierten Kontakte – Namen und Bilder liefert „contacts“. Fehler BAD_REQUEST (unbekannte
  *       Art, Liste kein Array). Kein Ereignis: Der Computer fragt beim Öffnen neu.
+ * 19. Videos am Computer zuschneiden wie in der App ([DesktopVideoTrim]) – ohne neue Anfrage, nur Felder:
+ *     - „storyPost“ mit einem Video und die Videos (`as: "video"`) in den `items` von „sendMedia“ nehmen `trimStartMs` und
+ *       `trimEndMs` (ms im Quellvideo, je optional; Zahlen, auch mit Nachkommastellen): nur dieser Ausschnitt geht raus –
+ *       derselbe Weg wie in der App (Status: umgewandelt und zugeschnitten; Chat: in einer umwandelnden Stufe beim
+ *       Umwandeln, in „original“ nur zugeschnitten). Ohne Anfang ab 0, ohne Ende bis zum Schluss, beim Status höchstens
+ *       90 s ab dem Anfang. Geprüft gegen die Länge laut Handy: 0 ≤ Anfang < Ende ≤ Länge (bis 500 ms darüber gilt als
+ *       Ende), beim Status Ende − Anfang ≤ 90000 – sonst BAD_REQUEST, ebenso für Angaben, die keine Zahl sind, und für
+ *       Zuschnitt an Fotos und Dateien; VIDEO, wenn sich die Länge des Videos nicht lesen lässt. Bei „sendMedia“ wird alles
+ *       geprüft, bevor etwas gesendet wird. Ohne die Felder wie bisher (Status: die ersten 90 s, Chat: das ganze Video).
+ *     - Das Profil trägt `storyVideoMaxMs` = 90000: Status-Videos bis 90 s (vorher 30 s, auch für ältere Computer).
+ *     Ältere Handys überlesen die Felder und schicken das ganze Video (Status: dessen Anfang) – daher die Stufe; der Computer
+ *     bietet das Zuschneiden erst ab ihr an (phonecompat.js, Funktion `videoTrim`).
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 18
+    const val API_LEVEL = 19
     const val VERSION = 1
     const val CALLS = 1
 
