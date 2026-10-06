@@ -264,6 +264,8 @@ dependencies {
     implementation(libs.androidx.camera.camera2)
     implementation(libs.androidx.camera.lifecycle)
     implementation(libs.androidx.camera.view)
+    // Eigene Kamera (ui.camera): Videos und Videonotizen aufnehmen.
+    implementation(libs.androidx.camera.video)
     implementation(libs.androidx.exifinterface)
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.ui)

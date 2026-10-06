@@ -117,7 +117,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -147,7 +146,6 @@ import eu.threedns.meshup.ui.nav.LocalNavigator
 import eu.threedns.meshup.ui.theme.MeshTheme
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
-import java.io.File
 import eu.threedns.meshup.ui.nav.SendLocation
 import eu.threedns.meshup.ui.nav.MediaGallery
 import eu.threedns.meshup.ui.nav.LocationView
@@ -481,6 +479,40 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     }
     val currentItems by androidx.compose.runtime.rememberUpdatedState(items)
 
+    // Videonotizen: Es läuft immer nur eine stumm in Schleife – die am weitesten sichtbare, nicht beim Scrollen (VideoNotes);
+    // eine angetippte spielt mit Ton weiter, bis sie aus dem Bild ist. Nur fertige bzw. eigene Dateien.
+    val videoNotes = rememberVideoNotePlayback()
+    val playableNotes = remember(items, fileStates) {
+        items.mapNotNull { item ->
+            val row = (item as? ChatItem.Msg)?.takeIf { it.album == null }?.row ?: return@mapNotNull null
+            val f = row.message.fileId?.let { fileStates[it] }
+            if (isVideoNote(row) && f != null && (f.complete || f.own)) item.key to VideoNotePlayback.Note(row.message.id, f.fileId, f.mime) else null
+        }.toMap()
+    }
+    val currentNotes by androidx.compose.runtime.rememberUpdatedState(playableNotes)
+    var chatResumed by remember { mutableStateOf(true) }
+    LifecycleResumeEffect(videoNotes) {
+        chatResumed = true
+        onPauseOrDispose {
+            chatResumed = false
+            videoNotes.pause()
+        }
+    }
+    LaunchedEffect(videoNotes) {
+        snapshotFlow {
+            val notes = currentNotes
+            if (notes.isEmpty()) return@snapshotFlow Triple<String?, Set<String>, Boolean>(null, emptySet(), chatResumed)
+            val info = listState.layoutInfo
+            val seen = info.visibleItemsInfo.mapNotNull { v ->
+                val key = v.key as? String ?: return@mapNotNull null
+                notes[key]?.let { VideoNotes.Seen(it.messageId, VideoNotes.share(v.offset, v.size, info.viewportStartOffset, info.viewportEndOffset)) }
+            }
+            Triple(VideoNotes.autoplay(seen, listState.isScrollInProgress), VideoNotes.visible(seen), chatResumed)
+        }.distinctUntilChanged().collect { (autoplay, visible, resumed) ->
+            videoNotes.update(autoplay?.let { id -> currentNotes.values.firstOrNull { it.messageId == id } }, visible, resumed)
+        }
+    }
+
     // Genau eine Nachricht oder ein ganzes Album ausgewählt: daran hängt die Reaktionsleiste.
     val selectedItem = remember(items, selection) {
         if (selection.isEmpty()) null else items.firstOrNull { it is ChatItem.Msg && it.ids.toSet() == selection } as ChatItem.Msg?
@@ -612,38 +644,30 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
             context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(url)))
         }.onFailure { scope.launch { snackbar.showSnackbar(Strings.get(R.string.chat_no_browser)) } }
     }
-    var cameraUri by rememberSaveable { mutableStateOf<String?>(null) }
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        if (ok) cameraUri?.let { pendingMedia = pendingMedia.orEmpty() + PendingMedia(Uri.parse(it), video = false) }
-    }
+    // Eigene Kamera (Foto, Video, Videonotiz): Fotos und Videos gehen in den Sendedialog (dort ansehen, zuschneiden,
+    // Qualität), eine Videonotiz nach ihrer eigenen Vorschau gleich in den Chat. Als Pseudonym nur Fotos (wie die Galerie),
+    // in Netz-Chats Videos und Videonotizen nur, wenn das Netz Videos annimmt – die Videonotiz geht dorthin mit Kennzeichen.
+    val cameraVideos = anonymousName == null && (!isNetwork || netCaps.videos)
+    val camera = eu.threedns.meshup.ui.camera.rememberCameraLauncher(
+        modes = eu.threedns.meshup.ui.camera.CameraModes.forChat(videos = cameraVideos, videoNotes = true),
+        recipient = header.title.takeIf { it.isNotBlank() },
+        onPhoto = { uri -> pendingMedia = pendingMedia.orEmpty() + PendingMedia(uri, video = false) },
+        onVideo = { uri -> pendingMedia = pendingMedia.orEmpty() + PendingMedia(uri, video = true) },
+        onVideoNote = { uri ->
+            vm.sendVideoNote(uri, replyTo?.message?.id) { msg -> scope.launch { snackbar.showSnackbar(msg) } }
+            replyTo = null
+        },
+        onGallery = {
+            gallery.launch(
+                PickVisualMediaRequest(
+                    if (cameraVideos) ActivityResultContracts.PickVisualMedia.ImageAndVideo else ActivityResultContracts.PickVisualMedia.ImageOnly,
+                ),
+            )
+        },
+        onError = { msg -> scope.launch { snackbar.showSnackbar(msg) } },
+    )
 
-    fun launchCamera() {
-        val dir = File(context.cacheDir, "camera").apply { mkdirs() }
-        val file = File(dir, "photo_${System.currentTimeMillis()}.jpg")
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
-        cameraUri = uri.toString()
-        try {
-            camera.launch(uri)
-        } catch (e: android.content.ActivityNotFoundException) {
-            scope.launch { snackbar.showSnackbar(Strings.get(R.string.chat_no_camera_app)) }
-        } catch (e: SecurityException) {
-            scope.launch { snackbar.showSnackbar(Strings.get(R.string.chat_camera_unavailable)) }
-        }
-    }
-
-    // Die App deklariert CAMERA (QR-Scanner). Dann verweigert Android auch den Start der
-    // System-Kamera mit einer SecurityException, solange die Berechtigung fehlt.
-    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) launchCamera() else scope.launch { snackbar.showSnackbar(Strings.get(R.string.chat_camera_needed)) }
-    }
-
-    fun openCamera() {
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-            launchCamera()
-        } else {
-            cameraPermission.launch(Manifest.permission.CAMERA)
-        }
-    }
+    fun openCamera() = camera.open()
 
     fun startCall(video: Boolean = false) {
         val error = vm.startCall(video)
@@ -1228,6 +1252,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                     } else {
                                         MessageItem(
                                             row = row,
+                                            videoNotes = videoNotes,
                                             tail = item.tail,
                                             showSender = item.showSender,
                                             selected = ids.any { it in selection },
@@ -1481,7 +1506,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                         MessageKind.LOCATION_REQUEST ->
                                             stringResource(if (r.message.outgoing) R.string.locreq_preview_out else R.string.locreq_preview_in)
                                         // „🎵 Titel – Interpret“, „🎬 Name“ bzw. „📎 Name“.
-                                        MessageKind.FILE -> rememberFilePreview(r.message.text, r.message.fileId?.let { fileStates[it] }).line
+                                        MessageKind.FILE -> rememberFilePreview(r.message.text, r.message.fileId?.let { fileStates[it] }, r.message.videoNote).line
                                         // „👤 Name“ bzw. „📅 Titel“.
                                         MessageKind.CONTACT, MessageKind.EVENT -> eu.threedns.meshup.cards.Cards.preview(r.message.kind, r.message.text, rememberTexts()).orEmpty()
                                         else -> r.message.text ?: ""

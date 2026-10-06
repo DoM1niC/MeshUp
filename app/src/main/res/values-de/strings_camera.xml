@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Eigene Kamera (Foto, Video, Videonotiz) -->
+    <string name="camera_close">Kamera schließen</string>
+    <string name="camera_mode_video">Video</string>
+    <string name="camera_mode_photo">Foto</string>
+    <string name="camera_mode_video_note">Videonotiz</string>
+    <string name="camera_take_photo">Foto aufnehmen</string>
+    <string name="camera_record">Aufnahme starten</string>
+    <string name="camera_stop">Aufnahme beenden</string>
+    <string name="camera_switch">Kamera wechseln</string>
+    <string name="camera_gallery">Galerie</string>
+    <string name="camera_flash_off">Blitz: aus</string>
+    <string name="camera_flash_on">Blitz: an</string>
+    <string name="camera_flash_auto">Blitz: automatisch</string>
+    <string name="camera_torch_on">Licht einschalten</string>
+    <string name="camera_torch_off">Licht ausschalten</string>
+    <string name="camera_hint_photo">Halten für Video, tippen für Foto</string>
+    <string name="camera_hint_note">Tippen, um eine Videonotiz aufzunehmen</string>
+    <string name="camera_recording">Aufnahme läuft, %1$s</string>
+    <string name="camera_no_mic">Ohne Mikrofonzugriff – das Video hat keinen Ton</string>
+    <string name="camera_too_short">Zu kurz – zum Aufnehmen länger halten</string>
+    <string name="camera_record_too_short">Zu kurz – bitte erneut aufnehmen</string>
+    <string name="camera_note_limit">Videonotizen sind höchstens eine Minute lang</string>
+    <string name="camera_photo_failed">Foto fehlgeschlagen</string>
+    <string name="camera_record_failed">Aufnahme fehlgeschlagen</string>
+    <string name="camera_stopped_call">Aufnahme wegen eines Anrufs beendet</string>
+
+    <!-- Videonotiz vor dem Senden -->
+    <string name="note_review_discard_title">Videonotiz verwerfen?</string>
+    <string name="note_review_discard">Verwerfen</string>
+    <string name="note_review_keep">Behalten</string>
+    <string name="note_review_send">Videonotiz senden</string>
+    <string name="note_review_to">An %1$s</string>
+
+    <!-- Videonotiz im Chat -->
+    <string name="video_note_label">Videonotiz, %1$s</string>
+    <string name="video_note_play">Mit Ton abspielen</string>
+    <string name="video_note_pause">Anhalten</string>
+    <string name="video_note_muted">Stumm</string>
+</resources>

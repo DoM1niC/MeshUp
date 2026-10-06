@@ -147,8 +147,8 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import eu.threedns.meshup.R
 
-private val TailSize = 8.dp
-private val BubbleRadius = 8.dp
+internal val TailSize = 8.dp
+internal val BubbleRadius = 8.dp
 
 /** Sprechblase mit „Ecke" oben an der Absenderseite, wie bei WhatsApp. */
 class BubbleShape(private val outgoing: Boolean, private val tail: Boolean) : Shape {
@@ -460,6 +460,8 @@ fun MessageItem(
      * ragt) – für die Reaktionsleiste an der ausgewählten Nachricht; null = nicht melden.
      */
     onBounds: ((Rect) -> Unit)? = null,
+    /** Wiedergabe der Videonotizen des Chats; null = nur das Vorschaubild (siehe [VideoNoteBubble]). */
+    videoNotes: VideoNotePlayback? = null,
 ) {
     val m = row.message
     val colors = MeshTheme.chat
@@ -613,6 +615,9 @@ fun MessageItem(
                 CompositionLocalProvider(LocalPendingTap provides actions.onPending) {
                     if (emojis > 0) {
                         BigEmoji(row, emojis, showSender)
+                    } else if (isVideoNote(row)) {
+                        // Videonotiz: runder Kreis ohne Blase (VideoNoteBubble).
+                        VideoNoteBubble(row, showSender, myKey, actions, file, transfer, videoNotes)
                     } else {
                         // Mit Weiterleiten-Knopf etwas schmaler, damit er neben großen Fotos Platz hat.
                         val maxWidth = (LocalConfiguration.current.screenWidthDp * 0.82f).dp.coerceAtMost(440.dp) -
@@ -949,7 +954,7 @@ private fun AnnotatedString.highlighted(query: String?, color: Color): Annotated
 }
 
 @Composable
-private fun ForwardedLabel() {
+internal fun ForwardedLabel() {
     val colors = MeshTheme.chat
     Row(Modifier.padding(start = 6.dp, end = 6.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.AutoMirrored.Filled.Shortcut, null, Modifier.size(14.dp), tint = colors.metaIn)
@@ -1157,7 +1162,7 @@ private fun LiveBadge(modifier: Modifier = Modifier) {
 private val LiveRed = Color(0xFFE53935)
 
 @Composable
-private fun Quote(row: MessageRow, myKey: String, outgoing: Boolean, onClick: () -> Unit) {
+internal fun Quote(row: MessageRow, myKey: String, outgoing: Boolean, onClick: () -> Unit) {
     val colors = MeshTheme.chat
     val replyFromMe = row.replyOutgoing == true || row.replySenderKey == myKey
     val accent = if (replyFromMe) colors.unreadBadge else row.replySenderKey?.let { senderColor(it, colors.senderNames) } ?: colors.metaIn
@@ -1181,7 +1186,7 @@ private fun Quote(row: MessageRow, myKey: String, outgoing: Boolean, onClick: ()
         row.replyKind == MessageKind.POLL -> stringResource(R.string.poll_preview, row.replyText ?: "")
         row.replyKind == MessageKind.LOCATION_REQUEST -> stringResource(if (replyFromMe) R.string.locreq_preview_out else R.string.locreq_preview_in)
         // Dateien: „🎵 Titel – Interpret“, „🎬 Name“ bzw. „📎 Name“.
-        row.replyKind == MessageKind.FILE -> rememberFilePreview(row.replyText, rememberFileStatus(row.replyFileId)).line
+        row.replyKind == MessageKind.FILE -> rememberFilePreview(row.replyText, rememberFileStatus(row.replyFileId), row.replyVideoNote == true).line
         // Kontakte und Termine: „👤 Name“ bzw. „📅 Titel“.
         else -> eu.threedns.meshup.cards.Cards.preview(row.replyKind, row.replyText, texts) ?: row.replyText ?: ""
     }
@@ -1214,6 +1219,21 @@ private fun Quote(row: MessageRow, myKey: String, outgoing: Boolean, onClick: ()
             val thumb = rememberLocalImage(row.replyMediaPath, 160)
             if (thumb != null) {
                 Image(thumb, null, contentScale = ContentScale.Crop, modifier = Modifier.size(52.dp))
+            }
+        } else if (row.replyKind == MessageKind.FILE && row.replyVideoNote == true && row.replyMediaPath != null && !replyViewOnce) {
+            // Zitierte Videonotiz: ihr Vorschaubild rund.
+            val thumb = rememberLocalImage(row.replyMediaPath, 160)
+            if (thumb != null) {
+                Image(
+                    thumb,
+                    null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .align(Alignment.CenterVertically)
+                        .padding(4.dp)
+                        .size(44.dp)
+                        .clip(CircleShape),
+                )
             }
         }
     }
@@ -1641,6 +1661,8 @@ fun MessagePreview(
     ) {
         if (emojis > 0) {
             BigEmoji(row, emojis, showSender = false)
+        } else if (isVideoNote(row)) {
+            VideoNoteBubble(row, showSender = false, myKey, actions, file, transfer = null, playback = null)
         } else {
             val maxWidth = (LocalConfiguration.current.screenWidthDp * 0.82f).dp.coerceAtMost(440.dp)
             Bubble(row, tail = true, showSender = false, myKey, myAvatar, myName, senderAvatar = null, playback, actions, file, transfer = null, highlight = null, maxWidth, extras)

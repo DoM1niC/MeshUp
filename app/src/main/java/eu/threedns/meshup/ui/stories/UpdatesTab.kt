@@ -1,8 +1,5 @@
 package eu.threedns.meshup.ui.stories
 
-import android.Manifest
-import android.content.ActivityNotFoundException
-import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -69,8 +66,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.threedns.meshup.R
 import eu.threedns.meshup.data.db.StoryEntity
@@ -85,7 +80,6 @@ import eu.threedns.meshup.ui.nav.StoryViewer
 import eu.threedns.meshup.ui.nav.TextStory
 import eu.threedns.meshup.ui.networks.NetBadge
 import eu.threedns.meshup.ui.theme.MeshTheme
-import java.io.File
 import kotlin.math.min
 
 /**
@@ -383,55 +377,35 @@ private fun UploadRingAvatar(path: String?, name: String?, colorKey: String, pro
 /** Kamera, Video oder Galerie für einen neuen Status; danach der Editor. */
 class StoryPicker(val takePhoto: () -> Unit, val recordVideo: () -> Unit, val pickGallery: () -> Unit)
 
+/**
+ * Status aus der eigenen Kamera (nur Foto und Video, ui.camera) bzw. der Galerie; danach der Editor, der die Längenregeln
+ * des Status anwendet (VideoTrim.forStatus). Startet die Kamera nicht, nimmt der Launcher die System-Kamera.
+ */
 @Composable
 fun rememberStoryPicker(onError: (String) -> Unit): StoryPicker {
     val context = LocalContext.current
     val nav = LocalNavigator.current
-    var pending by rememberSaveable { mutableStateOf<String?>(null) }
-    var pendingVideo by rememberSaveable { mutableStateOf(false) }
-    val photo = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        if (ok) pending?.let { nav.open(StoryEditor(it, video = false)) }
-    }
-    val video = rememberLauncherForActivityResult(ActivityResultContracts.CaptureVideo()) { ok ->
-        if (ok) pending?.let { nav.open(StoryEditor(it, video = true)) }
-    }
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
         if (uri != null) {
             val isVideo = context.contentResolver.getType(uri)?.startsWith("video/") == true
             nav.open(StoryEditor(uri.toString(), isVideo))
         }
     }
-    val noCamera = stringResource(R.string.chat_no_camera_app)
-    fun launch(asVideo: Boolean) {
-        val dir = File(context.cacheDir, "camera").apply { mkdirs() }
-        val file = File(dir, if (asVideo) "story_${System.currentTimeMillis()}.mp4" else "story_${System.currentTimeMillis()}.jpg")
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
-        pending = uri.toString()
-        try {
-            if (asVideo) video.launch(uri) else photo.launch(uri)
-        } catch (e: ActivityNotFoundException) {
-            onError(noCamera)
-        } catch (e: SecurityException) {
-            onError(noCamera)
-        }
-    }
-    // Die App deklariert CAMERA – ohne Berechtigung verweigert Android auch die System-Kamera.
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) launch(pendingVideo)
-    }
-    fun withCamera(asVideo: Boolean) {
-        pendingVideo = asVideo
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-            launch(asVideo)
-        } else {
-            permission.launch(Manifest.permission.CAMERA)
-        }
-    }
-    return remember(photo, video, gallery) {
+    val pickGallery = { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }
+    val camera = eu.threedns.meshup.ui.camera.rememberCameraLauncher(
+        modes = eu.threedns.meshup.ui.camera.CameraModes.STATUS,
+        recipient = null,
+        onPhoto = { uri -> nav.open(StoryEditor(uri.toString(), video = false)) },
+        onVideo = { uri -> nav.open(StoryEditor(uri.toString(), video = true)) },
+        onVideoNote = null,
+        onGallery = pickGallery,
+        onError = onError,
+    )
+    return remember(camera, gallery) {
         StoryPicker(
-            takePhoto = { withCamera(false) },
-            recordVideo = { withCamera(true) },
-            pickGallery = { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
+            takePhoto = { camera.open(eu.threedns.meshup.ui.camera.CameraMode.PHOTO) },
+            recordVideo = { camera.open(eu.threedns.meshup.ui.camera.CameraMode.VIDEO) },
+            pickGallery = pickGallery,
         )
     }
 }
