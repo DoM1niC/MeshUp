@@ -2077,6 +2077,194 @@ body.has-titlebar :is(.boot, .call-layer, .overlay, .send-dialog, .sos-overlay, 
   box-shadow: var(--shadow);
 }
 
+/* Videonotiz (videonote.js): runder Kreis ohne Blase, Rand in der Blasenfarbe, Ring beim Abspielen mit Ton. */
+.note-col {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+
+.msg.out .note-col {
+  align-items: flex-end;
+}
+
+.note-col .sender,
+.note-head {
+  background: var(--bubble-in);
+  padding: 3px 8px;
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+}
+
+.msg.out .note-head {
+  background: var(--bubble-out);
+}
+
+.note-head {
+  padding: 4px;
+  max-width: var(--vnote-d, 240px);
+}
+
+.note-head .forwarded {
+  padding: 0 4px;
+}
+
+.vnote-wrap {
+  --vnote-size: var(--vnote-d, 240px);
+  position: relative;
+  width: calc(var(--vnote-size) + 12px);
+  height: calc(var(--vnote-size) + 12px);
+  cursor: pointer;
+  border-radius: 50%;
+  transition:
+    width 0.25s ease,
+    height 0.25s ease;
+}
+
+.vnote-wrap.loud {
+  --vnote-size: calc(var(--vnote-d, 240px) * 1.14);
+}
+
+.vnote-wrap:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.vnote {
+  position: absolute;
+  inset: 6px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: #000;
+  border: 3px solid var(--bubble-in);
+  box-shadow: var(--shadow);
+}
+
+.msg.out .vnote {
+  border-color: var(--bubble-out);
+}
+
+.vnote img,
+.vnote video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.vnote video {
+  opacity: 0;
+}
+
+.vnote-wrap.has-frame video {
+  opacity: 1;
+}
+
+.vnote-badge {
+  position: absolute;
+  z-index: 1;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.5);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+}
+
+.vnote-badge[hidden] {
+  display: none;
+}
+
+.vnote-badge .icon {
+  width: 32px;
+  height: 32px;
+}
+
+.vnote-time {
+  position: absolute;
+  z-index: 1;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.vnote-time .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.vnote-ring {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+.vnote-wrap.loud .vnote-ring {
+  opacity: 1;
+}
+
+.vnote-ring circle {
+  fill: none;
+  stroke-width: 2.4;
+}
+
+.vnote-ring .track {
+  stroke: var(--bubble-in);
+  stroke-dashoffset: 0;
+  opacity: 0.6;
+}
+
+.msg.out .vnote-ring .track {
+  stroke: var(--bubble-out);
+}
+
+.vnote-ring .arc {
+  stroke: var(--accent);
+  stroke-linecap: round;
+}
+
+/* So breit wie die Spalte (der Kreis, auch vergrößert): Uhrzeit und Haken unten rechts am Kreis. */
+.note-meta-row {
+  align-self: stretch;
+  display: flex;
+  justify-content: flex-end;
+  padding-right: 6px;
+}
+
+.q-thumb.round {
+  border-radius: 50%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vnote-wrap,
+  .vnote-ring {
+    transition: none;
+  }
+}
+
 .reactions {
   position: absolute;
   bottom: -14px;
