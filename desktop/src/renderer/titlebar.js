@@ -1,16 +1,15 @@
 'use strict';
 
 /*
- * Eigene Titelleiste am Computer (nicht im Browser): Logo, „MeshUp“, das verbundene Handy als Pille und runde Knöpfe
- * zum Minimieren, Maximieren und Schließen – in den Farben des Designs (style.css, --rail) statt der Leiste des Systems.
+ * Eigene Titelleiste am Computer (nicht im Browser): Logo, „MeshUp“ und runde Knöpfe zum Minimieren, Maximieren und
+ * Schließen – in den Farben des Designs (style.css, --rail) statt der Leiste des Systems.
  * Das Fenster ist dafür rahmenlos (titleBarStyle „hidden“, main/main.js), gezogen wird an der Leiste
  * (-webkit-app-region). Am Mac zeichnet das System die Ampelknöpfe links – dort nur Platz dafür.
  */
 (function () {
   const win = window.meshupWindow;
-  const api = window.meshup;
   const bar = document.getElementById('titlebar');
-  if (!win || !api || !bar) return;
+  if (!win || !bar) return;
   const { t } = window.MeshI18n;
   const mac = win.platform === 'darwin';
 
@@ -47,9 +46,8 @@
 
   const logo = document.querySelector('#boot .boot-logo')?.cloneNode(true);
   logo?.setAttribute('class', 'tb-logo');
-  const phone = el('span', 'tb-phone', el('i', 'tb-dot'), el('span', 'tb-phone-name'));
   const max = button('tb-max', t('window_maximize'), PATHS.maximize, () => win.toggleMaximize());
-  bar.append(logo, el('span', 'tb-name', 'MeshUp'), phone, el('span', 'tb-space'));
+  bar.append(logo, el('span', 'tb-name', 'MeshUp'), el('span', 'tb-space'));
   if (!mac) {
     bar.append(
       el(
@@ -73,17 +71,4 @@
   }
   win.onMaximized(maximized);
   win.isMaximized().then(maximized, () => {});
-
-  /** Pille: verbundenes Handy (grün), schläft bzw. Verbindung weg (gelb), wartet (grau); ungekoppelt ausgeblendet. */
-  function state(st) {
-    if (!st) return;
-    phone.hidden = !st.paired;
-    const link = st.link?.state || 'waiting';
-    phone.className = `tb-phone${st.connected ? ' on' : link === 'sleeping' || link === 'lost' ? ' away' : ''}`;
-    const name = st.phone?.name || t('phone');
-    phone.querySelector('.tb-phone-name').textContent = st.connected ? name : `${name} · ${t('not_connected')}`;
-    phone.title = st.connected ? `${name} · ${t('connected')}` : `${name} · ${t('not_connected')}`;
-  }
-  api.onState(state);
-  api.state().then(state, () => {});
 })();

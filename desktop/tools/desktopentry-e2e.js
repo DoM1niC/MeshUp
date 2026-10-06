@@ -6,13 +6,13 @@
  * im Pfad, XDG_DATA_HOME auf einen Ordner im Testordner – nie ~/.local/share (dafür die Testhilfe
  * MESHUP_DESKTOP_INTEGRATION=1, die ohne eigenes XDG_DATA_HOME nichts tut). Geprüft wird: meshup.desktop
  * (Inhalt, Rechte, desktop-file-validate, falls installiert), die Symbole in allen Größen und als SVG, der
- * Schalter „Im App-Menü anzeigen“ im ⋮-Menü (aus → Eintrag und Symbole weg, an → wieder da), dass ein
+ * Schalter „Im App-Menü anzeigen“ in Einstellungen → Hilfe und Info (aus → Eintrag und Symbole weg, an → wieder da), dass ein
  * zweiter Start nichts neu schreibt, MESHUP_NO_DESKTOP_INTEGRATION=1 aufräumt und ein Lauf mit nur
  * geerbter APPIMAGE (etwa aus dem Terminal einer anderen AppImage) gar nichts anlegt.
  *
  *   node tools/desktopentry-e2e.js [--dir <Ordner>] [--port 47625] [--debug-port 9483] [--keep] [--shots <Ordner>]
  *
- * --shots legt ein Bildschirmfoto des ⋮-Menüs mit dem Schalter ab (hell und dunkel).
+ * --shots legt ein Bildschirmfoto der Einstellungen mit dem Schalter ab (hell und dunkel).
  */
 const fs = require('node:fs');
 const path = require('node:path');
@@ -113,14 +113,13 @@ function pngSize(file) {
   return b.subarray(1, 4).toString() === 'PNG' ? [b.readUInt32BE(16), b.readUInt32BE(20)] : null;
 }
 
-/** ⋮-Menü öffnen und den Schalter auslesen: {checked, label} oder null, wenn er fehlt. */
+/** Einstellungen → Hilfe und Info öffnen und den Schalter auslesen: {checked, label, role} oder null, wenn er fehlt. */
 const MENU_ITEM = `(async () => {
-  document.querySelector('#sidebar > .side-head > button.icon-btn:last-of-type').click();
+  showSection('settings');
+  openSettingsPage('help');
   await new Promise((r) => setTimeout(r, 100));
-  const item = document.querySelector('.menu .desktop-entry-menu');
-  const info = item ? { checked: item.getAttribute('aria-checked'), label: item.textContent, role: item.getAttribute('role') } : null;
-  if (!item) document.querySelector('.menu')?.remove();
-  return info;
+  const input = document.querySelector('#sidebar .desktop-entry-setting input');
+  return input ? { checked: String(input.checked), label: input.closest('.set-row').querySelector('.set-title').textContent, role: input.getAttribute('role') } : null;
 })()`;
 
 async function main() {
@@ -137,7 +136,7 @@ async function main() {
   const appImage = path.join(dir, 'Mesh Up "Test" $HOME', 'MeshUp `x` \\ (1).AppImage');
   fs.mkdirSync(path.dirname(appImage), { recursive: true });
   fs.writeFileSync(appImage, '#!/bin/sh\n', { mode: 0o755 });
-  // Gekoppelt (ohne verbundenes Handy), damit die Seitenleiste mit dem ⋮-Menü erscheint.
+  // Gekoppelt (ohne verbundenes Handy), damit die Hauptansicht mit den Einstellungen erscheint.
   fs.mkdirSync(data, { recursive: true });
   fs.writeFileSync(path.join(data, 'phone.json'), JSON.stringify({ key: 'ab'.repeat(32), name: 'Testhandy', pairedAt: Date.now(), lastSeen: Date.now() }));
 
@@ -206,13 +205,13 @@ async function main() {
     const st = await page.eval('window.meshupDesktopEntry.state()');
     check('Oberfläche: Schalter verfügbar und an', st.available === true && st.enabled === true, JSON.stringify(st));
 
-    // 2. Schalter im ⋮-Menü: aus → Eintrag und Symbole weg.
-    await waitFor('Seitenleiste mit ⋮-Menü', () => page.eval("!!document.querySelector('#sidebar > .side-head > button.icon-btn:last-of-type')"));
+    // 2. Schalter in den Einstellungen: aus → Eintrag und Symbole weg.
+    await waitFor('Seitenleiste', () => page.eval("!!document.getElementById('sidebar')"));
     let item = await page.eval(MENU_ITEM);
-    check('⋮-Menü: „Im App-Menü anzeigen“ mit Haken', item?.label === 'Im App-Menü anzeigen' && item.checked === 'true' && item.role === 'menuitemcheckbox', JSON.stringify(item));
+    check('Einstellungen: „Im App-Menü anzeigen“ an', item?.label === 'Im App-Menü anzeigen' && item.checked === 'true' && item.role === 'switch', JSON.stringify(item));
     await page.shot(shots, 'app-menue-schalter');
     await page.shot(shots, 'app-menue-schalter', true);
-    await page.eval("document.querySelector('.menu .desktop-entry-menu').click()");
+    await page.eval("document.querySelector('#sidebar .desktop-entry-setting input').click()");
     await waitFor('Eintrag entfernt', () => present() === 0);
     check('Ausgeschaltet: Eintrag und alle Symbole entfernt', present() === 0);
     check('Hinweis nach dem Ausschalten', (await waitFor('Hinweis', () => page.eval("document.getElementById('toast')?.textContent"))) === 'MeshUp wurde aus dem App-Menü entfernt');
@@ -220,8 +219,8 @@ async function main() {
 
     // 3. … und wieder an.
     item = await page.eval(MENU_ITEM);
-    check('⋮-Menü: Schalter jetzt ohne Haken', item?.checked === 'false', JSON.stringify(item));
-    await page.eval("document.querySelector('.menu .desktop-entry-menu').click()");
+    check('Einstellungen: Schalter jetzt aus', item?.checked === 'false', JSON.stringify(item));
+    await page.eval("document.querySelector('#sidebar .desktop-entry-setting input').click()");
     await waitFor('Eintrag wieder da', () => present() === files().length);
     check('Eingeschaltet: Eintrag und Symbole wieder da', fs.readFileSync(loc.desktop, 'utf8') === expected);
     const mtime = fs.statSync(loc.desktop).mtimeMs;
@@ -240,8 +239,8 @@ async function main() {
     check('MESHUP_NO_DESKTOP_INTEGRATION=1 entfernt Eintrag und Symbole', present() === 0);
     const off = await page.eval('window.meshupDesktopEntry.state()');
     check('… und die Oberfläche zeigt keinen Schalter', off.available === false, JSON.stringify(off));
-    await waitFor('Seitenleiste mit ⋮-Menü', () => page.eval("!!document.querySelector('#sidebar > .side-head > button.icon-btn:last-of-type')"));
-    check('⋮-Menü ohne Schalter', (await page.eval(MENU_ITEM)) === null);
+    await waitFor('Seitenleiste', () => page.eval("!!document.getElementById('sidebar')"));
+    check('Einstellungen ohne Schalter', (await page.eval(MENU_ITEM)) === null);
     await run.stop();
 
     // 6. Nur geerbte APPIMAGE (aus einer fremden AppImage gestartet), ohne Testhilfe: nichts anlegen.

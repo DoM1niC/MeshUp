@@ -513,7 +513,8 @@ Download, Starten, Updates und das Protokoll zwischen Handy und Computer beschre
   Browser am Handy unten), Ladebildschirm beim Start, Farben und Schrift (Roboto) wie die App, am Computer eine
   eigene Titelleiste im Design; **Einstellungen** (Design System/Hell/Dunkel, Benachrichtigungen mit bzw. ohne
   Vorschau, verknüpftes Handy, Tastaturkürzel), **eigenes Profil bearbeiten** (Name, Info, Profilbild),
-  **Anrufliste** wie in der App und **Medien, Links und Doks** in der Kontakt- bzw. Gruppeninfo
+  **Anrufliste** wie in der App und **Medien, Links und Doks** in der Kontakt- bzw. Gruppeninfo;
+  **Neuer Chat** auch mit Kontakten aus WhatsApp
 - **Videos direkt im Chat** wie bei Telegram am Computer: Klick aufs Vorschaubild spielt in der
   Blase ab, mit eigener Leiste (Play/Pause, Spulen, Zeit, Ton, Vollbild – läuft in der
   Vollbildansicht an derselben Stelle weiter). Noch nicht geladene Videos streamen vom Handy:

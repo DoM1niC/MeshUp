@@ -62,7 +62,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 16;
+  const API_LEVEL = 17;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -80,6 +80,7 @@
   const LEVEL_14 = 'chatUnread netArchive';
   const LEVEL_15 = 'forwardTargets';
   const LEVEL_16 = 'gallery calls profileSet';
+  const LEVEL_17 = 'startTarget';
 
   /** Anfrage → nötige Stufe; was hier fehlt, gibt es seit Stufe 1. */
   const REQUEST_LEVEL = Object.freeze(
@@ -93,6 +94,7 @@
       ...LEVEL_14.split(' ').map((t) => [t, 14]),
       ...LEVEL_15.split(' ').map((t) => [t, 15]),
       ...LEVEL_16.split(' ').map((t) => [t, 16]),
+      ...LEVEL_17.split(' ').map((t) => [t, 17]),
     ]),
   );
 
@@ -123,6 +125,8 @@
     gallery: 16,
     callLog: 16,
     profileEdit: 16,
+    // Neuer Chat auch mit Kontakten im Netz (WhatsApp …) über „startTarget“.
+    newChatTargets: 17,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

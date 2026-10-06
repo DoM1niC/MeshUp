@@ -15,6 +15,8 @@ const TIMERS = [0, 24 * 3600000, 7 * 24 * 3600000, 90 * 24 * 3600000];
 const BROADCAST_MAX = 256;
 const STORY_BACKGROUNDS = ['#0078D4', '#7B47B8', '#1F7A72', '#B23A6B', '#E65100', '#2E7D4F', '#37474F', '#C2185B', '#5C6BC0', '#8D6E63'];
 const STORY_SHOW_MS = 6000;
+/** So lange darf das Bild eines Foto-Status auf sich warten lassen, bevor ein Hinweis erscheint. */
+const STORY_SLOW_MS = 6000;
 const STORY_KIND = { IMAGE: 0, VIDEO: 1, TEXT: 2 };
 /** Breite eines Handys (dp), auf die sich Schrift und Rand des Textstatus beziehen – der Rahmen hier rechnet um. */
 const STORY_PHONE_WIDTH = 400;
@@ -676,36 +678,78 @@ async function showContacts() {
   closeFloating();
   S.sideMode = 'contacts';
   S.contacts = null;
+  S.netTargets = null;
+  S.contactQuery = '';
   renderSidebar();
+  loadNetTargets();
   try {
     S.contacts = (await api.rpc('contacts')).contacts;
   } catch (e) {
     toast(errorText(e));
     S.contacts = [];
   }
-  if (S.sideMode === 'contacts') renderSidebar();
+  if (S.sideMode === 'contacts') renderContactRows();
+}
+
+/**
+ * Kontakte im Netz (WhatsApp …) für „Neuer Chat“ – dieselbe Auswahl wie beim Weiterleiten (Stufe 15, „forwardTargets“,
+ * nur die Abschnitte der Netze: Einzelchats und Kontakte ohne Chat). Gesucht wird auf dem Handy (Namen und Nummern);
+ * kommt die Kontaktliste des Netzes noch, kurz darauf noch einmal.
+ */
+const NT = { asked: 0, timer: 0, typing: 0 };
+
+async function loadNetTargets() {
+  clearTimeout(NT.timer);
+  if (!canUse('forwardContacts')) return;
+  const mine = ++NT.asked;
+  try {
+    const r = await api.rpc('forwardTargets', { query: (S.contactQuery || '').trim() });
+    if (mine !== NT.asked || S.sideMode !== 'contacts') return;
+    S.netTargets = { sections: (r.sections || []).filter((sec) => sec.section === 'network'), loading: r.loading || null };
+    if (r.loading) NT.timer = setTimeout(loadNetTargets, 1500);
+  } catch {
+    if (mine !== NT.asked) return;
+    S.netTargets = { sections: [], loading: null };
+  }
+  if (S.sideMode === 'contacts') renderContactRows();
 }
 
 function contactsSidebar() {
-  const q = (S.contactQuery || '').trim().toLowerCase();
-  const list = (S.contacts || []).filter((x) => !x.blocked && (!q || x.name.toLowerCase().includes(q)));
   return [
     h('div', { class: 'side-head sub' }, h('button', { class: 'icon-btn', title: t('back'), onclick: () => { S.sideMode = 'chats'; renderSidebar(); } }, icon('back')), h('h2', {}, t('new_chat'))),
-    h('label', { class: 'search' }, icon('search'), h('input', { type: 'search', placeholder: t('search_contacts'), value: S.contactQuery || '', oninput: (e) => { S.contactQuery = e.target.value; renderContactRows(); } })),
-    h('div', { class: 'chat-list', id: 'contact-list' }, contactRows(list)),
+    h(
+      'label',
+      { class: 'search' },
+      icon('search'),
+      h('input', {
+        type: 'search',
+        placeholder: t('search_contacts'),
+        value: S.contactQuery || '',
+        oninput: (e) => {
+          S.contactQuery = e.target.value;
+          renderContactRows();
+          // Im Netz sucht das Handy – kurz nach dem letzten Tastendruck.
+          clearTimeout(NT.typing);
+          NT.typing = setTimeout(loadNetTargets, 200);
+        },
+      }),
+    ),
+    h('div', { class: 'chat-list', id: 'contact-list' }, contactRows()),
   ];
 }
 
 function renderContactRows() {
-  const q = (S.contactQuery || '').trim().toLowerCase();
-  document.getElementById('contact-list')?.replaceChildren(...contactRows((S.contacts || []).filter((x) => !x.blocked && (!q || x.name.toLowerCase().includes(q)))));
+  document.getElementById('contact-list')?.replaceChildren(...contactRows());
 }
 
-function contactRows(list) {
+function contactRows() {
   if (!S.contacts) return [h('div', { class: 'empty-list' }, h('div', { class: 'spinner center' }))];
+  const q = (S.contactQuery || '').trim().toLowerCase();
+  const list = S.contacts.filter((x) => !x.blocked && (!q || x.name.toLowerCase().includes(q)));
+  const net = netTargetRows();
   return [
-    h('div', { class: 'chat-row', onclick: () => newGroup() }, h('span', { class: 'round-icon big' }, icon('group')), h('div', { class: 'body' }, h('span', { class: 'title' }, t('new_group')))),
-    h('div', { class: 'list-label' }, t('contacts')),
+    q ? null : h('div', { class: 'chat-row', onclick: () => newGroup() }, h('span', { class: 'round-icon big' }, icon('group')), h('div', { class: 'body' }, h('span', { class: 'title' }, t('new_group')))),
+    list.length || !net.length ? h('div', { class: 'list-label' }, t('contacts')) : null,
     ...(list.length
       ? list.map((x) =>
           h(
@@ -715,8 +759,69 @@ function contactRows(list) {
             h('div', { class: 'body' }, h('div', { class: 'line' }, h('span', { class: 'title' }, x.name)), h('div', { class: 'line' }, h('span', { class: 'preview' }, x.about || shortIdText(x.shortId)))),
           ),
         )
-      : [h('div', { class: 'empty-list' }, t('no_contacts'))]),
-  ];
+      : net.length
+        ? []
+        : [h('div', { class: 'empty-list' }, t('no_contacts'))]),
+    ...net,
+  ].filter(Boolean);
+}
+
+/** Abschnitte „Über WhatsApp“ …: Klick öffnet den Chat bzw. legt ihn über die Bridge an (Stufe 17). */
+function netTargetRows() {
+  const nt = S.netTargets;
+  if (!nt) return [];
+  const rows = [];
+  for (const sec of nt.sections) {
+    if (!sec.targets?.length) continue;
+    rows.push(h('div', { class: 'list-label' }, t('forward_via', { name: sec.network || t('forward_contacts') })));
+    for (const tg of sec.targets) {
+      const chat = S.chats.some((c) => c.id === tg.id);
+      const locked = !chat && !canUse('newChatTargets');
+      const busy = S.startingTarget === tg.id;
+      rows.push(
+        h(
+          'div',
+          {
+            class: `chat-row${locked ? ' locked' : ''}${busy ? ' busy' : ''}`,
+            title: locked ? lockTitle('newChatTargets', tg.title) : null,
+            onclick: () => !locked && !S.startingTarget && startNetChat(tg),
+          },
+          avatar(tg.avatarId ?? null, 49, tg.title, tg.id, !!tg.group),
+          h('div', { class: 'body' }, h('div', { class: 'line' }, h('span', { class: 'title' }, tg.title)), tg.subtitle ? h('div', { class: 'line' }, h('span', { class: 'preview' }, tg.subtitle)) : null),
+          busy ? h('div', { class: 'spinner small' }) : null,
+        ),
+      );
+    }
+  }
+  if (nt.loading) {
+    const last = nt.sections.at(-1);
+    if (!(last?.network === nt.loading && last.targets?.length)) rows.push(h('div', { class: 'list-label' }, t('forward_via', { name: nt.loading })));
+    rows.push(h('div', { class: 'pick-loading' }, h('div', { class: 'spinner small' }), h('span', {}, t('forward_contacts_loading'))));
+  }
+  return rows;
+}
+
+async function startNetChat(tg) {
+  // Schon ein Chat (Einzelchat im Netz): gleich öffnen.
+  if (S.chats.some((c) => c.id === tg.id)) {
+    S.sideMode = 'chats';
+    renderSidebar();
+    openChat(tg.id);
+    return;
+  }
+  S.startingTarget = tg.id;
+  renderContactRows();
+  try {
+    const r = await api.rpc('startTarget', { target: tg.id });
+    S.sideMode = 'chats';
+    renderSidebar();
+    openChat(r.chat);
+  } catch (e) {
+    toast(errorText(e));
+  } finally {
+    S.startingTarget = null;
+    if (S.sideMode === 'contacts') renderContactRows();
+  }
 }
 
 async function startChatWith(key) {
@@ -1148,6 +1253,8 @@ function openStoryViewer(authorKey, storyId = null) {
   let elapsed = 0;
   let length = STORY_SHOW_MS;
   let paused = false;
+  // Das Bild eines Foto-Status kommt noch vom Handy: Die Zeit steht still (showStoryImage).
+  let loading = false;
   const bars = h('div', { class: 'sv-bars' });
   const head = h('div', { class: 'sv-head' });
   const stage = h('div', { class: 'sv-stage' });
@@ -1230,7 +1337,7 @@ function openStoryViewer(authorKey, storyId = null) {
   }
 
   function tick() {
-    if (paused) return;
+    if (paused || loading) return;
     const now = performance.now();
     const video = stage.querySelector('video');
     const p = video && video.duration ? video.currentTime / video.duration : (elapsed + (now - started)) / length;
@@ -1348,12 +1455,71 @@ function openStoryViewer(authorKey, storyId = null) {
     paused = v;
     const video = stage.querySelector('video');
     if (v) {
-      elapsed += performance.now() - started;
+      if (!loading) elapsed += performance.now() - started;
       video?.pause();
     } else {
       started = performance.now();
       video?.play().catch(() => {});
     }
+  }
+
+  /**
+   * Foto-Status: Bis das Bild vom Handy da ist, steht die Zeit still und ein Ladekreis da – sonst liefe der Status
+   * ab, bevor man ihn sieht. Dauert es länger als STORY_SLOW_MS, sagt ein Hinweis darunter, dass das Handy noch lädt;
+   * schlägt es fehl, gibt es „Erneut versuchen“.
+   */
+  function showStoryImage(s) {
+    loading = true;
+    const still = () => authors[ai]?.stories[si] === s;
+    const wait = h('div', { class: 'v-msg sv-wait' }, h('div', { class: 'spinner' }));
+    stage.replaceChildren(wait);
+    const slow = setTimeout(() => {
+      if (still() && loading) wait.append(h('span', {}, t('status_loading_slow')));
+    }, STORY_SLOW_MS);
+    loadStoryMedia(s)
+      .then((url) => {
+        clearTimeout(slow);
+        if (!still()) return;
+        const img = h('img', { alt: '' });
+        img.src = url;
+        stage.replaceChildren(img);
+        loading = false;
+        started = performance.now();
+      })
+      .catch(() => {
+        clearTimeout(slow);
+        if (still()) stage.replaceChildren(storyFailed(icon('image'), t('status_load_failed'), () => showStoryImage(s)));
+      });
+  }
+
+  /** Hinweis statt des Mediums, mit „Erneut versuchen“ (die Zeit bleibt stehen). */
+  function storyFailed(sym, text, retry) {
+    loading = true;
+    return h(
+      'div',
+      { class: 'v-msg sv-wait' },
+      sym,
+      h('span', {}, text),
+      h(
+        'button',
+        {
+          class: 'pill',
+          onclick: (e) => {
+            e.stopPropagation();
+            retry();
+          },
+        },
+        icon('replay'),
+        t('retry_load'),
+      ),
+    );
+  }
+
+  /** Das nächste Foto schon holen, damit es beim Weiterblättern gleich dasteht. */
+  function preloadNext() {
+    const a = authors[ai];
+    const next = a?.stories[si + 1] || authors[ai + 1]?.stories[0];
+    if (next?.kind === STORY_KIND.IMAGE) loadStoryMedia(next).catch(() => {});
   }
 
   function show() {
@@ -1364,6 +1530,7 @@ function openStoryViewer(authorKey, storyId = null) {
     elapsed = 0;
     started = performance.now();
     paused = false;
+    loading = false;
     length = STORY_SHOW_MS;
     bars.replaceChildren(...a.stories.map((x, i) => h('span', { class: i < si ? 'done' : i === si ? 'on' : '' }, h('i'))));
     // replaceChildren machte aus null den Text „null“ – leere Plätze vorher herausnehmen.
@@ -1414,9 +1581,7 @@ function openStoryViewer(authorKey, storyId = null) {
       stage.replaceChildren(text);
       fitTextStory(text, s.textScale);
     } else if (s.kind === STORY_KIND.IMAGE) {
-      const img = h('img', { alt: '' });
-      stage.replaceChildren(img);
-      loadStoryMedia(s).then((url) => { img.src = url; }).catch(() => stage.replaceChildren(h('div', { class: 'v-msg' }, t('photo_unavailable'))));
+      showStoryImage(s);
     } else {
       setPaused(true);
       const wait = h('div', { class: 'v-msg' }, h('div', { class: 'spinner' }));
@@ -1431,8 +1596,11 @@ function openStoryViewer(authorKey, storyId = null) {
           started = performance.now();
           playVideo(v);
         })
-        .catch((e) => stage.replaceChildren(h('div', { class: 'v-msg' }, errorText(e))));
+        .catch((e) => {
+          if (authors[ai]?.stories[si] === s) stage.replaceChildren(storyFailed(icon('video'), errorText(e), () => show()));
+        });
     }
+    preloadNext();
     if (a.mine) {
       foot.replaceChildren(...[linkCard, caption, h('button', { class: 'sv-views', onclick: () => storyViews(s) }, icon('eye'), t('views_n', { count: s.views || 0 }), likeCount(s.likes))].filter(Boolean));
     } else {

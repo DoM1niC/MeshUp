@@ -2,10 +2,10 @@
 
 /*
  * Update-Hinweis der Oberfläche (Hauptprozess: main/updater.js). Läuft neben app.js, ohne es
- * anzufassen: ein Banner oben in der Seitenleiste bzw. über der Kopplungskarte, im ⋮-Menü die
- * Version und „Nach Updates suchen“. app.js baut Seitenleiste, Kopplungsseite und Menü bei jedem
- * Rendern neu auf; MutationObserver hängen die Teile dann wieder ein. Texte en/de, Sprache wie
- * in i18n.js.
+ * anzufassen: ein Banner oben in der Seitenleiste bzw. über der Kopplungskarte, in Einstellungen →
+ * Hilfe und Info die Version und „Nach Updates suchen“ (Ereignis „meshup-settings“, nav.js). app.js
+ * baut Seitenleiste und Kopplungsseite bei jedem Rendern neu auf; ein MutationObserver hängt das
+ * Banner dann wieder ein. Texte en/de, Sprache wie in i18n.js.
  */
 (() => {
   const api = window.meshupUpdate;
@@ -197,39 +197,6 @@
     banner.classList.toggle('in-pair', !!card);
   }
 
-  /** Ergänzt das ⋮-Menü aus app.js um Version und Updatesuche. */
-  function extendMenu(menu) {
-    const info = menu.querySelector('.menu-info');
-    if (!info || !st || menu.querySelector('.update-menu')) return;
-    info.append(el('div', { class: 'update-version' }, t('version', { version: st.version })));
-    if (!st.enabled) {
-      info.append(el('div', {}, t(`off_${st.reason}`)));
-    } else {
-      const downloading = st.status === 'downloading';
-      const label = st.status === 'ready' ? t('menu_restart') : downloading ? t('menu_downloading', { percent: percent(st.percent) }) : t('menu_check');
-      const action = st.status === 'ready' ? install : check;
-      const item = el(
-        'button',
-        {
-          class: 'update-menu',
-          disabled: downloading,
-          onclick: () => {
-            menu.remove();
-            action();
-          },
-        },
-        label,
-      );
-      menu.insertBefore(item, menu.querySelector('button.danger'));
-    }
-    // app.js hat das Menü schon platziert; mit den neuen Zeilen darf es nicht aus dem Fenster ragen. Gemessen ohne die
-    // laufende Einblend-Animation (offsetWidth/offsetHeight statt des skalierten Rechtecks).
-    const top = parseFloat(menu.style.top) || 0;
-    const left = parseFloat(menu.style.left) || 0;
-    if (top + menu.offsetHeight > window.innerHeight - 8) menu.style.top = `${Math.max(floatTop(), window.innerHeight - 8 - menu.offsetHeight)}px`;
-    if (left + menu.offsetWidth > window.innerWidth - 8) menu.style.left = `${Math.max(8, window.innerWidth - 8 - menu.offsetWidth)}px`;
-  }
-
   function apply(next) {
     if (!next) return;
     st = next;
@@ -269,7 +236,7 @@
     }
   }
 
-  // Version und Updatesuche auch in Einstellungen → Hilfe und Info (nav.js).
+  // Version und Updatesuche in Einstellungen → Hilfe und Info (nav.js).
   document.addEventListener('meshup-settings', (e) => {
     if (e.detail.page !== 'help' || !st) return;
     if (!st.enabled) {
@@ -282,11 +249,6 @@
   });
 
   new MutationObserver(place).observe(document.getElementById('root'), { childList: true, subtree: true });
-  new MutationObserver((records) => {
-    for (const record of records) {
-      for (const node of record.addedNodes) if (node instanceof HTMLElement && node.classList.contains('menu')) extendMenu(node);
-    }
-  }).observe(document.body, { childList: true });
 
   api.onState(apply);
   api.state().then((initial) => st || apply(initial));

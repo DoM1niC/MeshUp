@@ -11,6 +11,8 @@
  *  - die Suche fragt das Handy (Name bzw. Nummer, „0170 333“ findet Carl), die Auswahl bleibt dabei erhalten,
  *  - „forward“ schickt `targets` (nicht `chats`), der Knopf dreht, solange das Handy Chats anlegt; danach der Hinweis
  *    „Chat mit Emil … nicht möglich: WhatsApp-Bridge antwortet nicht“ und „An 2 Chats weitergeleitet“,
+ *  - „Neuer Chat“ mit Kontakten im Netz (Stufe 17, „startTarget“): Liste „Über WhatsApp“, Chat öffnen bzw. Grund der Bridge,
+ *    bei Stufe 16 gesperrt,
  *  - ältere Handys (Stufe 14) bzw. ein Handy, das „forwardTargets“ ablehnt: wie bisher nur die Chats, `forward` mit `chats`.
  *
  *   node tools/forward-e2e.js --dir <absoluter Datenordner> [--port 47547] [--debug-port 9405] [--shots <Ordner>]
@@ -184,6 +186,13 @@ async function main() {
         // Beim ersten Mal lädt das Handy die Kontaktliste des Netzes noch.
         return forwardTargets(chats, req.query || '', asked > 1);
       }
+      // Stufe 17: „Neuer Chat“ mit einem Kontakt im Netz – Emil scheitert an der Bridge, die anderen bekommen ihren Chat.
+      if (req.t === 'startTarget') {
+        await sleep(300);
+        if (req.target === NET[2].id) throw Object.assign(new Error('Diese Nummer ist nicht im Netz'), { code: 'START_FAILED' });
+        return { chat: `x:ac8bed5d:dm:${req.target.split(':').pop()}` };
+      }
+      if (req.t === 'open' && /^x:/.test(req.chat)) return { chat: req.chat, messages: [], scheduled: [], exactAlarms: true, canPin: false, pins: [] };
       if (req.t === 'forward') {
         // Chats anlegen dauert (create_dm über die Bridge) – solange dreht der Knopf.
         await sleep(1200);
@@ -208,14 +217,14 @@ async function main() {
       secret: link.secret,
       name: 'Simuliertes Handy',
       handler,
-      features: { calls: 1, api: 15, appVersion: '0.1.sim' },
+      features: { calls: 1, api: 17, appVersion: '0.1.sim' },
     });
     page = await Page.open(debugPort);
     await page.send('Runtime.enable');
     await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
     await page.send('Emulation.setFocusEmulationEnabled', { enabled: true });
     await page.send('Emulation.setDeviceMetricsOverride', { width: 1100, height: 900, deviceScaleFactor: 1, mobile: false });
-    await waitFor('verbunden', () => page.eval('S.app?.connected === true && S.app?.phoneApi === 15'), 15000);
+    await waitFor('verbunden', () => page.eval('S.app?.connected === true && S.app?.phoneApi === 17'), 15000);
     await waitFor('Chatliste', () => page.eval("document.querySelectorAll('#chat-list .chat-row').length > 3"));
 
     const rows = () => page.eval("[...document.querySelectorAll('.dialog.pick .pick-list > *')].map((el) => el.classList.contains('pick-section') ? '# ' + el.textContent : el.classList.contains('pick-row') ? [el.querySelector('.pick-title')?.firstChild?.textContent, el.querySelector('.pick-title small')?.textContent || '', el.querySelector('.net-badge')?.textContent || '', el.querySelector('input').checked] : el.textContent)");
@@ -276,6 +285,29 @@ async function main() {
       toastText,
     );
     await page.shot(shots, 'forward-05-hinweis');
+
+    // ------------------------------------------------------------ Neuer Chat mit Kontakten im Netz (Stufe 17)
+    await page.eval("S.app.phoneApi = 17; showContacts()");
+    await waitFor('Kontakte im Netz', () => page.eval("[...document.querySelectorAll('#contact-list .list-label')].some((l) => l.textContent === 'Über WhatsApp') && document.querySelectorAll('#contact-list .chat-row').length > 3"), 6000);
+    const netRows = await page.eval("[...document.querySelectorAll('#contact-list .chat-row .title')].map((t) => t.textContent)");
+    check('Neuer Chat: MeshUp-Kontakte und „Über WhatsApp“ mit den Kontakten im Netz', NET.every((n) => netRows.includes(n.title)), netRows.join(' | '));
+    await page.shot(shots, 'neuer-chat-whatsapp');
+    await page.eval(`[...document.querySelectorAll('#contact-list .chat-row')].find((r) => r.textContent.includes(${JSON.stringify(NET[1].title)})).click()`);
+    const started = await waitFor('startTarget ans Handy', () => rpcs.find((r) => r.t === 'startTarget'));
+    check('Klick auf Carl: „startTarget“ mit seiner ID aus der Auswahl', started.target === NET[1].id, JSON.stringify(started));
+    await waitFor('Chat offen', () => page.eval("S.open === 'x:ac8bed5d:dm:lid-3' && S.sideMode === 'chats'"), 4000);
+    check('… danach ist sein Chat offen, die Seitenleiste zurück bei den Chats', true);
+    await page.eval("closeChat(); showContacts()");
+    await waitFor('Kontakte im Netz', () => page.eval("document.querySelectorAll('#contact-list .chat-row').length > 3"), 6000);
+    await page.eval(`[...document.querySelectorAll('#contact-list .chat-row')].find((r) => r.textContent.includes(${JSON.stringify(NET[2].title)})).click()`);
+    const failToast = await waitFor('Hinweis', () => page.eval("document.getElementById('toast')?.textContent?.includes('nicht im Netz') && document.getElementById('toast').textContent"), 4000);
+    check('Emil: Grund der Bridge als Hinweis, „Neuer Chat“ bleibt offen', !!failToast && (await page.eval("S.sideMode === 'contacts' && !document.querySelector('#contact-list .chat-row.busy')")), String(failToast));
+    await page.eval("S.app.phoneApi = 16; renderContactRows()");
+    const startsBefore = rpcs.filter((r) => r.t === 'startTarget').length;
+    const locked = await page.eval(`(() => { const r = [...document.querySelectorAll('#contact-list .chat-row')].find((x) => x.textContent.includes(${JSON.stringify(NET[0].title)})); r.click(); return r.classList.contains('locked') && /aktualisieren|Update|neuer/i.test(r.title); })()`);
+    await sleep(300);
+    check('Stufe 16: Kontakte im Netz ohne Chat gesperrt (mit Hinweis), kein „startTarget“', locked && rpcs.filter((r) => r.t === 'startTarget').length === startsBefore);
+    await page.eval("S.app.phoneApi = 15; S.sideMode = 'chats'; renderSidebar()");
 
     // ------------------------------------------------------------ Ältere Handys: nur Chats
     await page.eval('S.app.phoneApi = 14');

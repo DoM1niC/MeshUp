@@ -159,19 +159,96 @@ function isGalleryVideo(m) {
   return m.kind === KIND.FILE && isVideo(m.file?.mime);
 }
 
-/** Quadratische Kachel: Foto bzw. Vorschaubild, Videos mit Dauer. */
+/**
+ * Bilder der Übersicht laden: nur Kacheln, die (gleich) zu sehen sind, und höchstens GALLERY_PARALLEL zugleich – mit
+ * 60 Fotos auf einmal liefen Anfragen sonst ins Zeitlimit und Kacheln blieben leer. Schlägt eins fehl, noch einmal nach
+ * kurzer Zeit; danach steht ein Symbol da, ein Klick versucht es erneut.
+ */
+const GALLERY_PARALLEL = 4;
+const GQ = { running: 0, queue: [], observer: null };
+
+function galleryObserver() {
+  if (!GQ.observer) {
+    GQ.observer = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          if (!e.isIntersecting) continue;
+          GQ.observer.unobserve(e.target);
+          e.target.loadTile?.();
+        }
+      },
+      { rootMargin: '300px' },
+    );
+  }
+  return GQ.observer;
+}
+
+function pumpGallery() {
+  while (GQ.running < GALLERY_PARALLEL && GQ.queue.length) {
+    const job = GQ.queue.shift();
+    // Inzwischen weg (anderer Reiter, Leiste zu): nicht mehr laden.
+    if (!job.tile.isConnected) continue;
+    GQ.running++;
+    job.run().finally(() => {
+      GQ.running--;
+      pumpGallery();
+    });
+  }
+}
+
+/** Foto bzw. Vorschaubild einer Kachel; null, wenn es keins gibt (Video ohne Vorschaubild). */
+function tileSource(m) {
+  if (m.kind === KIND.IMAGE) return () => loadMedia(m.id, { message: m.id });
+  if (m.file?.thumb) return () => loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true });
+  return null;
+}
+
+/** Quadratische Kachel: Foto bzw. Vorschaubild, Videos mit Dauer; ohne Bild ein Symbol. */
 function galleryTile(m, onClick) {
-  const img = h('img', { alt: '', loading: 'lazy' });
+  const img = h('img', { alt: '' });
   const video = isGalleryVideo(m);
   const tile = h(
     'button',
-    { class: 'gallery-tile', title: m.text || '', onclick: onClick },
+    { class: 'gallery-tile loading', title: m.text || '' },
+    h('span', { class: 'gallery-ph' }, icon(video ? 'video' : 'image')),
     img,
     video ? h('span', { class: 'gallery-video' }, icon('video'), m.file?.ms ? duration(m.file.ms) : null) : null,
   );
-  const p = m.kind === KIND.IMAGE ? loadMedia(m.id, { message: m.id }) : m.file?.thumb ? loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true }) : null;
-  p?.then((url) => setImageSource(img, url)).catch(() => tile.classList.add('broken'));
-  if (!p) tile.classList.add('broken');
+  const source = tileSource(m);
+  let tries = 0;
+  const load = () => {
+    if (!source) {
+      tile.classList.replace('loading', 'broken');
+      return;
+    }
+    tile.classList.remove('broken');
+    tile.classList.add('loading');
+    GQ.queue.push({
+      tile,
+      run: () =>
+        source()
+          .then((url) => {
+            setImageSource(img, url);
+            tile.classList.remove('loading', 'broken');
+          })
+          .catch(() => {
+            tries++;
+            if (tries < 2) setTimeout(load, 1500);
+            else tile.classList.replace('loading', 'broken');
+          }),
+    });
+    pumpGallery();
+  };
+  tile.loadTile = load;
+  tile.onclick = (e) => {
+    // Ohne Bild: noch einmal versuchen; das Vollbild öffnet trotzdem (es lädt selbst).
+    if (tile.classList.contains('broken') && source) {
+      tries = 0;
+      load();
+    }
+    onClick(e);
+  };
+  galleryObserver().observe(tile);
   return tile;
 }
 

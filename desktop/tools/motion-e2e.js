@@ -13,7 +13,7 @@
  *  - Menü ⋮ (Umschalter), Leiste rechts (Umschalter über den Kopf), Dialog und Hinweis blenden ein und aus und sind
  *    danach wirklich weg; „Nach unten“ weich bei kurzer, sofort bei großer Entfernung,
  *  - Fotos reservieren ihren Platz (die Zeile springt beim Laden nicht),
- *  - „weniger Bewegung“ im System und der Schalter „Animationen“ im Menü ⋮: keine Animationen, Geschlossenes sofort weg,
+ *  - „weniger Bewegung“ im System und der Schalter „Animationen“ in Einstellungen → Chats: keine Animationen, Geschlossenes sofort weg,
  *  - schmales Fenster (Browser am Handy): Chatliste oder Gespräch mit Zurück-Pfeil.
  *
  * Mit --shots legt er Bildfolgen der wichtigsten Übergänge ab (hell und dunkel; Animationen angehalten bei 0, ⅓, ⅔, Ende).
@@ -474,21 +474,28 @@ async function main() {
     await emulate(page, { reduce: false });
     await sleep(200);
 
-    // ------------------------------------------------------------ Schalter „Animationen“ im Menü ⋮
-    await page.eval("document.querySelector('#sidebar .side-head .icon-btn:last-child').click()");
-    const item = await page.eval("(() => { const b = document.querySelector('.menu:not(.leaving) .motion-menu'); return b ? { text: b.textContent, checked: b.getAttribute('aria-checked'), disabled: b.disabled } : null; })()");
-    check('Menü ⋮: Schalter „Animationen“ (an)', item && item.text === 'AnimationenAn' && item.checked === 'true' && !item.disabled, JSON.stringify(item));
-    if (shots) await photo(page, shots, 'menue-animationen', RECT('.menu'));
-    await page.eval("document.querySelector('.menu:not(.leaving) .motion-menu').click()");
+    // ------------------------------------------------------------ Schalter „Animationen“ in Einstellungen → Chats
+    const SWITCH = "document.querySelector('#sidebar .motion-setting input')";
+    const motionSetting = () => page.eval(`(() => { const i = ${SWITCH}; if (!i) return null; const row = i.closest('.set-row'); return { text: row.querySelector('.set-title').textContent, sub: row.querySelector('.set-sub')?.textContent || '', checked: i.checked, disabled: i.disabled }; })()`);
+    await page.eval("showSection('settings'); openSettingsPage('chats')");
+    const item = await motionSetting();
+    check('Einstellungen → Chats: Schalter „Animationen“ (an)', item && item.text === 'Animationen' && item.checked && !item.disabled, JSON.stringify(item));
+    if (shots) await photo(page, shots, 'einstellungen-animationen', RECT('#sidebar'));
+    await page.eval(`${SWITCH}.click()`);
+    await sleep(100);
     check('… ausgeschaltet: .no-motion, gemerkt', await page.eval("document.documentElement.classList.contains('no-motion') && localStorage.getItem('motion') === 'off'"));
-    await page.eval("document.querySelector('#sidebar .side-head .icon-btn:last-child').click()");
-    check('… im Menü dann „Aus“, Menü ohne Animation', await page.eval(`document.querySelector('.menu:not(.leaving) .motion-menu')?.textContent === 'AnimationenAus' && ${MOVING}.length === 0`));
-    await page.eval("document.querySelector('.menu:not(.leaving) .motion-menu').click()");
+    check('… Schalter steht auf aus', (await motionSetting())?.checked === false);
+    await page.eval("showSection('chats'); document.querySelector('#sidebar .side-head .icon-btn:last-child').click()");
+    check('… Menü ⋮ dann ohne Animation – und ohne den Schalter (der steht nur in den Einstellungen)', await page.eval(`!!document.querySelector('.menu:not(.leaving)') && ${MOVING}.length === 0 && !document.querySelector('.menu .motion-menu')`));
+    await page.eval("closeFloating(); showSection('settings'); openSettingsPage('chats')");
+    await page.eval(`${SWITCH}.click()`);
+    await sleep(100);
     check('… wieder an', await page.eval("!document.documentElement.classList.contains('no-motion') && localStorage.getItem('motion') === null"));
     await emulate(page, { reduce: true });
-    await page.eval("closeFloating(); document.querySelector('#sidebar .side-head .icon-btn:last-child').click()");
-    check('… bei „weniger Bewegung“ im System gesperrt mit Hinweis', await page.eval("(() => { const b = document.querySelector('.menu:not(.leaving) .motion-menu'); return !!b && b.disabled && /System/.test(b.title); })()"));
-    await page.eval('closeFloating()');
+    await page.eval("showSection('settings'); openSettingsPage('chats')");
+    const reduced = await motionSetting();
+    check('… bei „weniger Bewegung“ im System gesperrt mit Hinweis', !!reduced && reduced.disabled && /System/.test(reduced.sub), JSON.stringify(reduced));
+    await page.eval("showSection('chats')");
     await emulate(page, { reduce: false });
 
     const problems = page.problems.filter((p) => !/Electron Security Warning/.test(p));

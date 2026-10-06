@@ -75,7 +75,15 @@ test('Nötige Stufe je Anfrage und Funktion', () => {
   for (const t of ['fileInfo', 'fileChunk', 'download']) assert.equal(C.requiredLevel(t), 2, t);
   assert.equal(C.requiredLevel('media'), 1);
   assert.equal(C.requiredLevel('upload'), 2, 'Profilbild vorher per „upload“');
-  assert.equal(C.API_LEVEL, 16, 'Stufe 16: Medien eines Chats, Anrufliste, eigenes Profil');
+  assert.ok(C.API_LEVEL >= 16, 'Stufe 16: Medien eines Chats, Anrufliste, eigenes Profil');
+});
+
+test('Stufe 17: Neuer Chat auch mit Kontakten im Netz', () => {
+  assert.equal(C.API_LEVEL, 17);
+  assert.equal(C.requiredLevel('startTarget'), 17);
+  assert.ok(C.supports(17, 'newChatTargets'));
+  assert.ok(!C.supports(16, 'newChatTargets'), 'ältere Handys: Netz-Kontakte ohne Chat gesperrt');
+  assert.ok(C.supports(15, 'forwardContacts'), 'die Liste selbst gibt es seit Stufe 15');
 });
 
 test('Veraltet ist, was eine Funktion dieses Computers nicht kann', () => {

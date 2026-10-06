@@ -12,7 +12,7 @@
  *   - Anrufe: die Anrufliste vom Handy (Stufe 16, Anfrage „calls“ und Ereignis „calls“), Zähler für neue verpasste.
  *   - Einstellungen: was dieser Computer bzw. Browser selbst einstellt (Design, Benachrichtigungen …), dazu das
  *     verknüpfte Handy, Tastaturkürzel und Hilfe. Andere Teile hängen eigene Zeilen über das Ereignis
- *     „meshup-settings“ ein (motion.js, emoticons.js, update.js, desktopentry.js) – siehe settingsExtras.
+ *     „meshup-settings“ ein (motion.js, emoticons.js, update.js, desktopentry.js – im Menü ⋮ stehen sie nicht mehr).
  *   - Profil: Name, Info und Profilbild – geändert auf dem Handy (Stufe 16, Anfrage „profileSet“).
  */
 
@@ -189,10 +189,8 @@ function settingsExtras(page) {
         disabled: !!r.disabled,
         hint: r.hint,
         cls: r.cls || '',
-        onChange: (v) => {
-          r.onChange(v);
-          renderSidebar();
-        },
+        // Manches speichert erst asynchron (App-Menü): danach neu zeichnen, sonst spränge der Schalter kurz zurück.
+        onChange: (v) => Promise.resolve(r.onChange(v)).finally(() => renderSidebar()),
       });
     }
     if (r.kind === 'button') return setRow({ iconName: r.iconName || null, title: r.title, sub: r.sub, onClick: r.onClick, chevron: false, disabled: !!r.disabled });
@@ -414,7 +412,7 @@ function profilePhotoMenu(anchor) {
   const me = S.profile;
   const menu = h(
     'div',
-    { class: 'menu profile-photo-menu' },
+    { class: 'menu with-icons profile-photo-menu' },
     me?.avatarId ? menuButton(t('photo_view'), 'eye', () => openAvatarViewer(me.avatarId, me.name)) : null,
     menuButton(t('photo_upload'), 'image', () => pickProfilePhoto()),
     me?.avatarId ? menuButton(t('photo_remove'), 'delete', () => removeProfilePhoto(), true) : null,

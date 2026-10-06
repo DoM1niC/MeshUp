@@ -1,5 +1,5 @@
 'use strict';
-/* global floatTop, MeshI18n */
+/* global MeshI18n */
 
 /*
  * Bewegung der Oberfläche wie bei WhatsApp Web: kurze, dezente Übergänge (nur transform und opacity) statt hartem
@@ -277,40 +277,7 @@
   reduce.addEventListener('change', apply);
   apply();
 
-  /** Schalter „Animationen“ im Menü ⋮ (wie der App-Menü-Eintrag aus desktopentry.js: vor „Entkoppeln“). */
-  function extendMenu(menu) {
-    if (!menu.querySelector('.menu-info') || menu.querySelector('.motion-menu')) return;
-    const { t } = MeshI18n;
-    const on = userEnabled();
-    const item = document.createElement('button');
-    item.className = 'motion-menu';
-    item.setAttribute('role', 'menuitemcheckbox');
-    item.setAttribute('aria-checked', String(on && !reduce.matches));
-    // Stellt das System Bewegung ab (weniger Bewegung), gilt das – der Schalter ist dann gesperrt.
-    item.disabled = reduce.matches;
-    item.title = reduce.matches ? t('motion_system_off') : t('motion_hint');
-    const label = document.createElement('span');
-    label.textContent = t('motion');
-    const state = document.createElement('span');
-    state.className = 'motion-state';
-    state.textContent = on && !reduce.matches ? t('on') : t('off');
-    item.append(label, state);
-    item.onclick = () => {
-      // Erst umschalten: Ausgeschaltet verschwindet schon das Menü ohne Animation.
-      setEnabled(!on);
-      menu.remove();
-    };
-    menu.insertBefore(item, menu.querySelector('button.danger'));
-    // Das Menü steht schon; mit der neuen Zeile darf es nicht aus dem Fenster ragen (Höhe ohne laufende Animation).
-    const top = parseFloat(menu.style.top) || 0;
-    if (top + menu.offsetHeight > window.innerHeight - 8) menu.style.top = `${Math.max(floatTop(), window.innerHeight - 8 - menu.offsetHeight)}px`;
-  }
-
-  new MutationObserver((records) => {
-    for (const r of records) for (const n of r.addedNodes) if (n instanceof HTMLElement && n.classList.contains('menu')) extendMenu(n);
-  }).observe(document.body, { childList: true });
-
-  // Derselbe Schalter in Einstellungen → Chats (nav.js).
+  // Schalter „Animationen“ in Einstellungen → Chats (nav.js).
   document.addEventListener('meshup-settings', (e) => {
     if (e.detail.page !== 'chats') return;
     const { t } = MeshI18n;

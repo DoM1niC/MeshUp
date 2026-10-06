@@ -94,11 +94,14 @@ Was geht:
 - **Geplante Nachrichten:** Rechtsklick auf Senden → „Senden planen“ (Datum und Uhrzeit); über dem
   Eingabefeld „Geplant: n“, rechts die Liste zum Bearbeiten, Löschen und sofort Senden. Gesendet
   wird vom Handy zum Zeitpunkt – auch wenn der Computer dann aus ist
-- Neuer Chat mit Kontakten, **neue Gruppe**
+- Neuer Chat mit Kontakten – ab Stufe 17 auch mit **Kontakten aus WhatsApp** (Abschnitt „Über WhatsApp“, der Chat
+  entsteht über die Bridge wie beim Weiterleiten) –, **neue Gruppe**
 - **Status:** ansehen, beantworten und liken (Herz neben „Antworten“), eigene Text- und
   Fotostatus posten, Aufrufe samt Likes sehen; stummgeschaltete Kontakte eingeklappt ganz unten
   (Rechtsklick auf einen Status: stummschalten bzw. aufheben). Klick auf das Status-Zitat einer
-  Antwort öffnet den Status genau dort (sonst „Status nicht mehr verfügbar“)
+  Antwort öffnet den Status genau dort (sonst „Status nicht mehr verfügbar“). Lädt ein Foto-Status noch, steht die Zeit still
+  (Ladekreis, nach 6 s „Dein Handy braucht etwas länger …“); schlägt es fehl, „Erneut versuchen“. Das nächste Foto lädt
+  schon vorher
 - **Anrufe:** Sprach- und Videoanrufe annehmen, ablehnen und selbst anrufen (Knöpfe im
   Chatkopf), Gruppenanrufe als Sprach- oder **Videoanruf** starten (Auswahl wie in der App) und
   laufenden **beitreten**, **Bildschirm teilen**, stumm, Kamera an/aus, **Gerät wechseln** –
@@ -127,7 +130,7 @@ Was geht:
   laufen, „MeshUp beenden“ im Menü des Symbols beendet
 - **Aktualisiert sich selbst** als AppImage und unter Windows (siehe Automatische Updates)
 - **Im App-Menü und Dock** auch als AppImage unter Linux: trägt sich selbst ein, damit das Dock das
-  richtige Symbol zeigt und sich MeshUp anheften lässt; abschaltbar unter Einstellungen → Hilfe und Info bzw. im Menü ⋮ (siehe Linux: AppImage im
+  richtige Symbol zeigt und sich MeshUp anheften lässt; abschaltbar unter Einstellungen → Hilfe und Info (siehe Linux: AppImage im
   App-Menü und Dock)
 - **Verbindung, die hält:** Schläft das Handy oder verschwindet es, merkt der Computer das binnen
   20 bis 45 Sekunden und sagt es ehrlich („Handy schläft – verbinde neu …“); nach dem Aufwachen
@@ -141,8 +144,8 @@ Was geht:
   Logo, „Deine Chats werden geladen …“ bzw. „Verbinde mit …“, Fortschritt, „Ende-zu-Ende-verschlüsselt“), bis die
   Chatliste vom Handy da ist – höchstens 9 s, dann erklärt der Hinweis links, worauf MeshUp wartet. Farben wie die App
   (`ui/theme/Theme.kt`, hell und dunkel), Schrift Roboto wie die App (mitgeliefert in `renderer/fonts/`, siehe
-  Lizenzhinweise). Am Computer eine **eigene Titelleiste** im Design (`renderer/titlebar.js`): Logo, das verbundene Handy
-  als Pille, runde Knöpfe zum Minimieren, Maximieren und Schließen (am Mac die Ampel des Systems)
+  Lizenzhinweise). Am Computer eine **eigene Titelleiste** im Design (`renderer/titlebar.js`): Logo, Name und runde
+  Knöpfe zum Minimieren, Maximieren und Schließen (am Mac die Ampel des Systems)
 - **Einstellungen** (Leiste links): Design System/Hell/Dunkel, Emoticons → Emojis, Animationen; Benachrichtigungen an
   bzw. aus und mit bzw. ohne Text der Nachricht (im Browser dazu die Erlaubnis der Seite); das verknüpfte Handy (neu
   koppeln, entkoppeln bzw. abmelden), Tastaturkürzel, Hilfe und Info (Version, Updates, App-Menü, Lizenz). Gemerkt auf
@@ -153,14 +156,16 @@ Was geht:
   Klick öffnet den Chat, rechts erneut anrufen. Neue verpasste zählt die Leiste links
 - **Medien, Links und Doks** (Stufe 16, `renderer/gallery.js`) in der Kontakt-, Gruppen- und Netz-Info: Anzahl und die
   neuesten Fotos, ein Klick öffnet die Übersicht in der Leiste rechts – Fotos und Videos nach Monaten (Vollbild zum
-  Blättern, „Im Chat zeigen“), Dokumente (öffnen, speichern) und Links (mit Vorschaubild); seitenweise vom Handy
+  Blättern, „Im Chat zeigen“), Dokumente (öffnen, speichern) und Links (mit Vorschaubild); seitenweise vom Handy – Bilder nur
+  für sichtbare Kacheln und höchstens vier zugleich, sonst liefen Anfragen ins Zeitlimit; was nicht kommt, zeigt ein
+  Symbol (Klick: noch einmal)
 - **Flüssig wie WhatsApp Web** (`renderer/motion.js`): Chatwechsel, neue Nachrichten, Menüs, Dialoge, Hinweise,
   die Leiste rechts und die Emoji-Auswahl blenden kurz ein und aus (nur transform/opacity, 120–240 ms); rückt
   ein Chat nach oben, gleitet die Chatliste nach, Plaketten erscheinen und verschwinden weich. Ein schon geöffneter
   Chat steht beim Zurückwechseln sofort da, an der gemerkten Stelle; beim ersten Öffnen Platzhalter statt leerer
   Fläche. Neue Stände vom Handy zeichnen nur, was sich geändert hat (ein neuer Haken tauscht nur den Haken – Hover,
   Textauswahl und laufende Wiedergabe bleiben). Folgt „weniger Bewegung“ des Systems und lässt sich in den
-  Einstellungen (Chats) bzw. im Menü ⋮ unter „Animationen“ abschalten. Im Browser auch am Handy benutzbar (schmales Fenster: Chatliste oder Gespräch)
+  Einstellungen (Chats) unter „Animationen“ abschalten. Im Browser auch am Handy benutzbar (schmales Fenster: Chatliste oder Gespräch)
 
 ## Download (Nightly)
 
@@ -687,6 +692,10 @@ Gleich wie in der Android-App (`desktop/DesktopLink.kt`, `DesktopBridge.kt`):
       der Computer selbst zu. Danach kommt das Ereignis `profile` (mit neuer `avatarId`). Fehler: `NAME_EMPTY`,
       `UPLOAD`, `IMAGE`, `BAD_REQUEST` (`avatarUpload` und `avatarRemove` zugleich); bei einem Fehler ändert
       sich nichts
+  - Stufe 17 – Neuer Chat auch mit Kontakten im Netz: `startTarget {target}` → `{chat}` mit der ID eines Ziels aus
+    `forwardTargets`; ein bestehender Chat bleibt, ein MeshUp-Kontakt bekommt seinen auf dem Handy, ein Kontakt im
+    Netz über die Bridge (create_dm, höchstens 15 s) – derselbe Weg wie beim Weiterleiten. Fehler `BAD_REQUEST`,
+    `CHAT_NOT_FOUND`, `START_FAILED` (mit dem Grund der Bridge)
   - Ereignisse vom Handy: `{t: "event", e: "chats" | "messages" | "profile" | "stories" |
     "progress" | "calls", …}` (`calls`: Anrufliste wie die Antwort auf `calls`, die neuesten 100, beim
     Verbinden und bei jeder Änderung – nur an Computer ab Stufe 16); für Anrufe `call` (Stand oder `null`, mit `profile`, `screenSharing` und im
@@ -771,7 +780,7 @@ eine ältere Gegenstelle nicht schickt, wird erschlossen.
   (`push`, `pushOk`), 9 über den Mesh-Node (QR-Code mit `r=1`, Tunnel), `{t: "unlinked"}` auch vom Computer
   ans Handy und `{t: "pushOk", push: null}`, wenn der Computer eine Adresse nicht wecken kann (10 bis 15 siehe
   `phonecompat.js`), 16 Medien eines Chats, Anrufliste und eigenes Profil (`gallery`, `calls` samt Ereignis,
-  `profileSet`). Ohne `api` gilt `calls` als Stufe 3, sonst fragt der Computer
+  `profileSet`), 17 Neuer Chat mit Kontakten im Netz (`startTarget`). Ohne `api` gilt `calls` als Stufe 3, sonst fragt der Computer
   einmal mit einer Suche ohne Text nach (Stufe 2) – „Unbekannte Anfrage“ heißt Stufe 1. Ist die App
   auf dem Handy für eine Funktion zu alt, sagt das der Hinweis oben in der Chatliste (mit Version
   und Link zur Nightly), die Knöpfe sind gesperrt, und statt „Unbekannte Anfrage“ heißt es „Dafür

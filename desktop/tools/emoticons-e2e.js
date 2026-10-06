@@ -11,7 +11,7 @@
  *    sendet), „:bee“ und „:bee:“ gehen wie bisher (ohne doppelt zu ersetzen),
  *  - Neuzeichnen des Eingabefelds behält das Gedächtnis, Bearbeiten (vorbelegter Text bleibt), Text-Status,
  *  - Bildunterschriften im Sendedialog (je Teil, beim Wechsel und beim Senden ersetzt) und beim Foto-Status,
- *  - Schalter im ⋮-Menü (aus = bleibt, wie getippt), Bildschirmfotos im hellen Schema.
+ *  - Schalter in Einstellungen → Chats (aus = bleibt, wie getippt; nicht mehr im ⋮-Menü), Bildschirmfotos im hellen Schema.
  *
  *   node tools/emoticons-e2e.js --dir <absoluter Datenordner> [--port 47571] [--debug-port 9571] [--keep] [--shots <Ordner>]
  */
@@ -413,27 +413,32 @@ async function main() {
     check('… gepostet mit „Abendrot 🙂 herrlich 😮“', state.stories[1]?.caption === 'Abendrot 🙂 herrlich 😮', JSON.stringify(state.stories));
     await sleep(200);
 
-    // ------------------------------------------------------------ Schalter im ⋮-Menü
-    await page.click('.side-head .icon-btn:last-child');
-    await waitFor('Menü', () => page.eval(`!!document.querySelector('.menu.main-menu .emoticons-menu')`), 3000);
-    const item = await page.eval(`(() => { const b = document.querySelector('.emoticons-menu'); return { text: b.textContent, checked: b.getAttribute('aria-checked'), role: b.getAttribute('role'), icon: getComputedStyle(b.querySelector('.icon')).visibility, beforeDanger: b.nextElementSibling?.classList.contains('danger') || !!b.nextElementSibling?.matches('.desktop-entry-menu, .update-menu') }; })()`);
-    check('⋮-Menü: „Emoticons in Emojis umwandeln“, an (Häkchen)', item.text === 'Emoticons in Emojis umwandeln' && item.checked === 'true' && item.role === 'menuitemcheckbox' && item.icon === 'visible', JSON.stringify(item));
-    await page.shot(shots, 'menue', await page.eval(`(() => { const r = document.querySelector('.menu.main-menu').getBoundingClientRect(); return { x: Math.max(0, r.x - 10), y: Math.max(0, r.y - 10), width: r.width + 20, height: r.height + 20 }; })()`));
-    await page.click('.emoticons-menu');
+    // ------------------------------------------------------------ Schalter in Einstellungen → Chats
+    const SETTING = "document.querySelector('#sidebar .emoticons-setting input')";
+    await page.eval("showSection('settings'); openSettingsPage('chats')");
+    await waitFor('Einstellungen', () => page.eval(`!!${SETTING}`), 3000);
+    const item = await page.eval(`(() => { const i = ${SETTING}; return { text: i.closest('.set-row').querySelector('.set-title').textContent, checked: i.checked, role: i.getAttribute('role') }; })()`);
+    check('Einstellungen → Chats: „Emoticons in Emojis umwandeln“, an', item.text === 'Emoticons in Emojis umwandeln' && item.checked && item.role === 'switch', JSON.stringify(item));
+    await page.shot(shots, 'einstellungen', await page.eval(`(() => { const r = document.getElementById('sidebar').getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; })()`));
+    await page.eval("showSection('chats'); document.querySelector('.side-head .icon-btn:last-child').click()");
+    check('Im Menü ⋮ steht er nicht mehr', await page.eval("!!document.querySelector('.menu.main-menu') && !document.querySelector('.menu .emoticons-menu')"));
+    await page.eval("closeFloating(); showSection('settings'); openSettingsPage('chats')");
+    await page.eval(`${SETTING}.click()`);
     await sleep(100);
     check('Ausgeschaltet: gemerkt', (await page.eval(`localStorage.getItem('emoticons')`)) === '0');
+    await page.eval("showSection('chats')");
     await focusInput();
     await page.typeChars('Aus :) ');
     s = await get();
     check('… „:) “ bleibt beim Tippen', s.value === 'Aus :) ', JSON.stringify(s.value));
     await page.typeChars(':D');
     check('… und beim Senden: „Aus :) :D“', (await sendNow()) === 'Aus :) :D', JSON.stringify(state.sent.at(-1)));
-    await page.click('.side-head .icon-btn:last-child');
-    await waitFor('Menü', () => page.eval(`!!document.querySelector('.menu.main-menu .emoticons-menu')`), 3000);
-    const off = await page.eval(`document.querySelector('.emoticons-menu').getAttribute('aria-checked')`);
-    await page.click('.emoticons-menu');
+    await page.eval("showSection('settings'); openSettingsPage('chats')");
+    const off = await page.eval(`${SETTING}.checked`);
+    await page.eval(`${SETTING}.click()`);
     await sleep(100);
-    check('Wieder an (Häkchen war weg)', off === 'false' && (await page.eval(`localStorage.getItem('emoticons')`)) === '1', off);
+    check('Wieder an (Schalter stand auf aus)', off === false && (await page.eval(`localStorage.getItem('emoticons')`)) === '1', String(off));
+    await page.eval("showSection('chats')");
     await focusInput();
     await page.typeChars('An :) ');
     s = await get();

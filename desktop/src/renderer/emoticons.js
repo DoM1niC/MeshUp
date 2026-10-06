@@ -1,5 +1,5 @@
 'use strict';
-/* global floatTop, h, icon, toast */
+/* global h, icon, toast */
 
 /*
  * Emoticons beim Tippen zu Emojis wie bei WhatsApp Web und Telegram: „:)“ → 🙂, „:D“ → 😀, „<3“ → ❤️ … – dieselbe
@@ -371,41 +371,8 @@
     },
   };
 
-  /** Schalter im ⋮-Menü aus app.js (erkennbar an .menu-info) – vor „Entkoppeln“ bzw. „Abmelden“. */
-  function extendMenu(menu) {
-    if (!menu.querySelector('.menu-info') || menu.querySelector('.emoticons-menu')) return;
-    const lang = globalThis.MeshI18n?.lang || 'en';
-    const texts = Object.hasOwn(TEXTS, lang) ? TEXTS[lang] : TEXTS.en;
-    const on = enabled();
-    const item = h(
-      'button',
-      {
-        class: 'emoticons-menu',
-        role: 'menuitemcheckbox',
-        'aria-checked': on ? 'true' : 'false',
-        title: texts.hint,
-        onclick: () => {
-          menu.remove();
-          setEnabled(!on);
-          toast(on ? texts.off : texts.on);
-        },
-      },
-      h('span', {}, texts.label),
-      icon('check'),
-    );
-    menu.insertBefore(item, menu.querySelector('button.danger'));
-    // app.js hat das Menü schon platziert; mit der neuen Zeile darf es nicht aus dem Fenster ragen.
-    const r = menu.getBoundingClientRect();
-    if (r.bottom > window.innerHeight - 8) menu.style.top = `${Math.max(floatTop(), window.innerHeight - 8 - r.height)}px`;
-  }
-
-  if (typeof document !== 'undefined' && typeof MutationObserver === 'function' && typeof module === 'undefined') {
-    new MutationObserver((records) => {
-      for (const record of records) {
-        for (const node of record.addedNodes) if (node instanceof HTMLElement && node.classList.contains('menu')) extendMenu(node);
-      }
-    }).observe(document.body, { childList: true });
-    // Derselbe Schalter in Einstellungen → Chats (nav.js).
+  if (typeof document !== 'undefined' && typeof module === 'undefined') {
+    // Schalter in Einstellungen → Chats (nav.js).
     document.addEventListener('meshup-settings', (e) => {
       if (e.detail.page !== 'chats') return;
       const lang = globalThis.MeshI18n?.lang || 'en';
