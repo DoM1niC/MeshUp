@@ -5,25 +5,32 @@
 
 [Unit]
 Description=MeshUp Bridge-Gateway (Netze für ein MeshUp-Konto über meshup-bridge)
-After=network-online.target meshup-bridge.service
+# Zweite Bridge-Instanz (z. B. Snapchat) optional: After auf eine Unit, die es nicht gibt, schadet nicht.
+After=network-online.target meshup-bridge.service meshup-bridge-snapchat.service
 Wants=network-online.target
 
 [Service]
 Type=simple
 WorkingDirectory=/opt/meshup-gateway
 # Geheimnis des Bridge-Links (link.token der Bridge) und weitere Schalter, z. B. Kompatibilitätsmodus:
-#   /etc/meshup-gateway.env (root:root 0600)
+#   /etc/meshup-gateway.env (root:root 0600), Vorlage: meshup-gateway.env.example
 #     MESHUP_GATEWAY_BRIDGE_TOKEN=<dasselbe wie link.token in /etc/meshup-bridge/config.yaml>
 #     MESHUP_GATEWAY_COMPAT=off
+# Mehrere Bridges (je Bridge-Instanz ein Netz, etwa WhatsApp und Snapchat) ebenfalls dort, ohne die Unit zu ändern:
+#     MESHUP_GATEWAY_BRIDGE_SOCKET=/run/meshup-bridge/link.sock,snapchat=/run/meshup-bridge-snapchat/link.sock
+#     MESHUP_GATEWAY_BRIDGE_TOKEN_SNAPCHAT=<link.token der Snapchat-Bridge>
+# Ohne MESHUP_GATEWAY_BRIDGE_SOCKET gilt /run/meshup-bridge/link.sock – die eine Bridge wie bisher.
 EnvironmentFile=-/etc/meshup-gateway.env
 # --node: das Relay auf dem Router (öffentlich bzw. über das interne Netz, falls Hairpin-NAT fehlt); keine eingehenden
-# Ports auf messenger. --advertise steht im Kopplungslink. --name ist der Name des Kontakts in der App.
-ExecStart=/usr/bin/node /opt/meshup-gateway/src/index.js --gateway run --data /var/lib/meshup-gateway --control /run/meshup-gateway/control.sock --node mesh-node1.3xd.eu:47480 --advertise mesh-node1.3xd.eu:47480 --bridge-socket /run/meshup-bridge/link.sock --name WhatsApp
+# Ports auf messenger. --advertise steht im Kopplungslink. --name ist der Name des Kontakts in der App. Die Bridges kommen
+# aus MESHUP_GATEWAY_BRIDGE_SOCKET (Standard /run/meshup-bridge/link.sock) – ein --bridge-socket hier ginge der Umgebung vor.
+ExecStart=/usr/bin/node /opt/meshup-gateway/src/index.js --gateway run --data /var/lib/meshup-gateway --control /run/meshup-gateway/control.sock --node mesh-node1.3xd.eu:47480 --advertise mesh-node1.3xd.eu:47480 --name WhatsApp
 Restart=always
 RestartSec=3s
 
 # Eigener, flüchtiger Benutzer; Zustand nur für ihn (0700). Die Gruppe meshup-link teilt er mit der Bridge
-# (link.sock 0660, siehe meshup-bridge/deploy/meshup-bridge.service; vorher: groupadd --system meshup-link).
+# (link.sock 0660, siehe meshup-bridge/deploy/meshup-bridge.service; vorher: groupadd --system meshup-link). Eine zweite
+# Bridge-Instanz legt ihren Socket am einfachsten ebenfalls mit Gruppe meshup-link an (sonst ihre Gruppe hier ergänzen).
 DynamicUser=yes
 SupplementaryGroups=meshup-link
 StateDirectory=meshup-gateway
@@ -31,7 +38,8 @@ StateDirectoryMode=0700
 # /run/meshup-gateway/control.sock (0600): `meshup-gateway pair|status|notify` als root.
 RuntimeDirectory=meshup-gateway
 RuntimeDirectoryMode=0700
-ReadWritePaths=/run/meshup-bridge
+# Socket-Ordner der Bridges; „-“: fehlt der Ordner (keine Snapchat-Bridge), startet die Unit trotzdem.
+ReadWritePaths=/run/meshup-bridge -/run/meshup-bridge-snapchat
 UMask=0077
 
 # Speicher: Node mit Warteschlange auf der Platte – ≈ 50–100 MB (Plan §2.4).

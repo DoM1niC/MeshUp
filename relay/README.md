@@ -290,7 +290,7 @@ node src/index.js --gateway notify "Wartung um 22 Uhr"   # Text an alle Geräte 
 ```
 
 Weitere Schalter im Kopf von `src/gateway/main.js` (auch als `MESHUP_GATEWAY_<NAME>`, z. B.
-`MESHUP_GATEWAY_BRIDGE_TOKEN`).
+`MESHUP_GATEWAY_BRIDGE_TOKEN`). Mehrere Bridges (je Bridge-Instanz ein Netz): siehe „Mehrere Bridges“ unten.
 
 ### Kopplung und Berechtigung
 
@@ -404,8 +404,66 @@ Weitere Schalter im Kopf von `src/gateway/main.js` (auch als `MESHUP_GATEWAY_<NA
   `media_request`.
 - Schalter: `--media-max <MiB>` (Standard 2048), `--media-ttl <Tage>` (Standard 14; danach wird ein Medium bei
   Bedarf erneut von der Bridge geholt).
+- **Cookie-Login (Bridge-Link 1.11, `cookielogin.v1`):** Das Gateway nennt `cookielogin.v1` im hello und reicht die
+  neuen Angaben eines `net.login`-Schritts 1:1 als `NetLoginStep` weiter: `userAgent`, `waitForUrl` (Regex), `extractJs`,
+  `hidden` und je Feld `required` und `sources` (`type` cookie/local_storage/request_header/request_body/special, `name`,
+  `cookieDomain`, `requestUrlRegex`). Zurück kommen die Werte als `NetLoginSubmit.cookies` (Schlüssel = Feld-ID). Ohne die
+  Angaben (ältere Bridge) ist die Kodierung genau wie vorher.
 - Die App-Seite (Verbundene Netze, Login-Renderer, Netz-Chats, Weiche für `x:`-IDs) beschreibt
   [docs/netze.md](../docs/netze.md).
+
+### Mehrere Bridges (z. B. WhatsApp und Snapchat)
+
+Der Bridge-Link ist netzneutral, eine Bridge-Instanz bedient aber ein Netz. Für ein zweites Netz läuft eine zweite
+Instanz mit eigenem Socket, Token, `seq` und Instanz; das Gateway verbindet sich mit beiden
+(`src/gateway/bridges.js`) und zeigt den Geräten trotzdem **eine** Bridge.
+
+```bash
+# wie bisher: eine Bridge („main“) am Standard-Socket, Token aus MESHUP_GATEWAY_BRIDGE_TOKEN
+node src/index.js --gateway run …
+# zwei: die bisherige vorn und ohne Namen, die zweite mit Namen
+node src/index.js --gateway run … --bridge-socket /run/meshup-bridge/link.sock,snapchat=/run/meshup-bridge-snapchat/link.sock
+MESHUP_GATEWAY_BRIDGE_TOKEN=…            # Token der ersten Bridge (wie bisher)
+MESHUP_GATEWAY_BRIDGE_TOKEN_SNAPCHAT=…   # Token der Bridge „snapchat“ (Name in Großbuchstaben, „-“ → „_“)
+--bridge-token-file snapchat=/pfad       # oder aus einer Datei (systemd LoadCredential); ohne Namen: die erste
+```
+
+- **Name:** a–z, 0–9, „-“, „_“; ein Eintrag ohne Namen heißt `main`. Der Name ist der Schlüssel des Zustands der Bridge in
+  `state.json` (`bridges.<name>`: Socket, Instanz, `lastSeq`, letztes hello). Wird eine Bridge umbenannt, findet ihr
+  Zustand sie über den gleichen Socket wieder. Die erste Bridge bekommt Anfragen ohne Hinweis auf ein Netz (ältere Apps).
+- **Umstellung ohne neues Koppeln:** Beim ersten Start mit dem neuen Code wandert der Zustand der einen Bridge (`link`,
+  `bridge` in `state.json`) unter die Bridge, die vorher die einzige war (`main` bzw. die, deren Name ihr Netz ist, sonst
+  die am Standard-Socket); alle Chats, Logins und offenen Sendungen gehören ihr. Instanz und `lastSeq` bleiben – die
+  Bridge wiederholt nur, was noch nicht bestätigt war, ein Schnappschuss ist nicht nötig. `owners.json`, Warteschlangen und
+  Medien bleiben unberührt. Im Protokoll: „Zustand der bisherigen Bridge übernommen als Bridge „main““.
+- **Für die Geräte eine Bridge:** ein `NetHello` mit den Netzen aller Bridges (auch einer gerade getrennten, aus ihrem
+  letzten hello), `features` = was mindestens eine nennt, `connected` = mindestens eine verbunden, `upstream` zusammen.
+  Logins, Chats und Ghosts kommen in einem Spiegel; `origin` in `state.json` merkt sich, welche Bridge einen Chat bzw.
+  Login meldet.
+- **Routing:** Sendungen, Lesen, Tippen, Online-Status und Chat-Befehle gehen an die Bridge des Chats, `net-logout` und
+  Befehle mit `login` an die des Logins, `net-login-start` an die Bridge mit dem genannten `network` (ohne Netz: die mit
+  dem Ablauf), `net-login-submit`/`-cancel` an die Bridge des Vorgangs, Ghost-Befehle an die des Ghost-Netzes, Medien und
+  Profilbilder an die Bridge, die die URI ausgegeben hat. `contacts` ohne Netz fragt alle verbundenen Bridges und gibt die
+  Kontakte zusammen zurück. Ohne Hinweis: die erste. Ein unbekannter Chat ergibt `no_such_chat`, ein fremdes Netz
+  `bad_request`.
+- **Features je Bridge:** Was eine Bridge nicht im hello genannt hat, geht nicht an sie – Befehle (`cmd.chat`,
+  `ghost.info`, `favorites.v1`, `presence.v1`, `status.v1` …) enden mit `unsupported` und dem Netz im Text („Das kann die
+  Bridge für Snapchat nicht (cmd.chat)“), Status ohne `status.v1`, Umfragen und Stimmen ohne `rich.v1` und Medien ohne
+  `media.v1` lehnt das Gateway gleich ab; Linkvorschau und Alben gehen ohne das Feature einfach ohne.
+- **Netzeigenes nur für sein Netz:** Sprachnachrichten werden nur für WhatsApp zu sauberem Ogg Opus umgepackt, „jedes
+  Ogg-Audio ist eine Sprachnachricht“ gilt nur für WhatsApp, `ffmpeg` (GIF/WebM als Video) nach den `caps` des Netzes des
+  Chats.
+- **Ausfall einer Bridge:** Die anderen laufen weiter. Anfragen an die fehlende enden mit `network_error` „Bridge für
+  Snapchat nicht verbunden“, Sendungen warten in der Ausgangsliste. Ist sie 30 s weg, bekommen die Geräte ihre Logins als
+  `BRIDGE_UNREACHABLE` (die App zeigt „unterbrochen“), danach wieder den letzten Stand.
+- **Chat-IDs:** Die Bridge leitet sie aus Portal-ID und Empfänger ab, ohne das Netz – netzübergreifend gleich sind sie
+  praktisch nie, ausgeschlossen ist es nicht. Meldet eine Bridge eine ID, die einer anderen gehört, und ist es ein Chat eines
+  anderen Netzes, bekommt er im Gateway eine eigene, feste ID (`aliases` in `state.json`, im Protokoll „Chat-ID … gibt es
+  schon bei Bridge …“); die Bridge bekommt in Anfragen weiter ihre eigene. Bestehende Chats behalten ihre ID.
+- `meshup-gateway status` zeigt unter `bridges` jede Bridge (verbunden, Netze, Features, Instanz, `lastSeq`, Logins,
+  Chats, Aliase), `bridge` bleibt die erste. Der Kompatibilitätsmodus schreibt `[WA]` bzw. `[Snapchat]` vor die Zeilen.
+- Später mehrere Besitzer (Mandanten): je Mandant ein eigenes Gateway mit eigenem Datenordner und eigenen Bridge-Links –
+  die Aufteilung je Bridge hier gilt dann innerhalb eines Mandanten.
 
 ### Kompatibilitätsmodus (Übergang bis zur App mit Bridge-Unterstützung)
 
@@ -427,7 +485,7 @@ Text nur mit einem Hinweis.
 | `identity-b.json` | Schlüssel B – wer ihn hat, ist die Bridge |
 | `owners.json` | Konto A, zuletzt geprüfte Geräteliste, Widerrufe, je Gerät Push-Adresse und Fähigkeiten |
 | `pairing.json` | laufende Kopplung: Prüfsumme des Geheimnisses, Ablauf, Fehlversuche |
-| `state.json` | Bridge-Link (Instanz, `lastSeq`), Spiegel der Chats, Ghosts und Logins, offene Sendungen, Zuordnungen des Kompatibilitätsmodus |
+| `state.json` | je Bridge (`bridges.<name>`) Socket, Instanz, `lastSeq` und letztes hello; Spiegel der Chats, Ghosts und Logins aller Bridges mit Herkunft (`origin`) und eigenen Chat-IDs bei Kollisionen (`aliases`), offene Sendungen (je mit Bridge), Zuordnungen des Kompatibilitätsmodus |
 | `seen.json` | an B zugestellte Umschläge (ID → Quittungsgeheimnis), 14 Tage |
 | `queue/` | verschlüsselte Warteschlange je Gerät |
 | `media/` | Medien-Speicher: `media.json` (Angebote, Bitfelder, Zustände), `blobs/<Datei-ID>.bin` (verschlüsselte Blöcke), Profilbilder, `plain/` (entschlüsselte Uploads, nur bis zur Übergabe an die Bridge) |
@@ -441,7 +499,22 @@ Inhalte protokolliert das Gateway nicht – nur Kurzkennungen, Typen und Zustän
 `StateDirectory`, gemeinsame Gruppe `meshup-link` mit dem Bridge-Socket, Härtung wie beim Node),
 [deploy/gateway/install.sh](deploy/gateway/install.sh) (`./deploy/gateway/install.sh messenger`) und das
 Hilfsskript `meshup-gateway` (`pair`, `status`, `notify` als root über den Steuer-Socket). Das Token des
-Bridge-Links gehört nach `/etc/meshup-gateway.env` (`MESHUP_GATEWAY_BRIDGE_TOKEN=…`, 0600).
+Bridge-Links gehört nach `/etc/meshup-gateway.env` (`MESHUP_GATEWAY_BRIDGE_TOKEN=…`, 0600, Vorlage
+[deploy/gateway/meshup-gateway.env.example](deploy/gateway/meshup-gateway.env.example)).
+
+Zweite Bridge (Snapchat) auf `messenger` – nur Gateway-Seite, die Bridge-Instanz selbst kommt aus dem Bridge-Repo:
+
+1. Snapchat-Instanz der Bridge mit eigenem Socket `/run/meshup-bridge-snapchat/link.sock` (Modus 0660, Gruppe
+   `meshup-link` wie die WhatsApp-Bridge, sonst deren Gruppe in `SupplementaryGroups=` ergänzen) und eigenem `link.token`.
+2. In `/etc/meshup-gateway.env`:
+   `MESHUP_GATEWAY_BRIDGE_SOCKET=/run/meshup-bridge/link.sock,snapchat=/run/meshup-bridge-snapchat/link.sock` und
+   `MESHUP_GATEWAY_BRIDGE_TOKEN_SNAPCHAT=…` (`MESHUP_GATEWAY_BRIDGE_TOKEN` bleibt das der WhatsApp-Bridge). Die Unit im
+   Repo nennt `--bridge-socket` nicht mehr (ein Schalter ginge der Umgebung vor) und gibt `/run/meshup-bridge-snapchat`
+   frei (`ReadWritePaths=… -/run/meshup-bridge-snapchat`); mit der älteren Unit stattdessen den Schalter dort erweitern.
+3. `systemctl restart meshup-gateway`; im Protokoll „Zustand der bisherigen Bridge übernommen als Bridge „main““ (nur beim
+   ersten Start), dann beide Bridge-Links verbunden; `meshup-gateway status` zeigt beide unter `bridges`. Neu koppeln ist
+   nicht nötig, die Apps bekommen ein NetHello mit Snapchat dazu. Zurück: die Zeile entfernen – der Zustand der zweiten
+   Bridge bleibt in `state.json`, ihre Chats erscheinen nicht mehr in neuen Schnappschüssen.
 
 ### Tests
 
@@ -454,4 +527,6 @@ Neustart, Weckrufe, Bridge-Link und Kompatibilitätsmodus mit echtem Node, simul
 Medien in beide Richtungen, Abruf erst auf Anfrage, „abgelaufen“ und Nachfordern, Verlauf mit `NetSync` und
 Profilbilder – die Geräte sprechen dort das Datei-Protokoll der App (`test/sim-files.js`); `test/gateway-status.test.js`
 Status in beide Richtungen (Text mit Farbe, Bild, Video auf Abruf, Restlaufzeit, Status wecken nicht, Löschen,
-Antwort, gesehen).
+Antwort, gesehen). `test/gateway-multi.test.js` spielt zwei Bridges (WhatsApp und Snapchat) durch: Konfiguration,
+NetHello, Routing, Features je Bridge, Ausfall, gleiche Chat-IDs, Umstellung eines Zustands mit einer Bridge und
+`cookielogin.v1`.
