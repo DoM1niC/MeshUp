@@ -339,6 +339,12 @@ class Networks(
         scope.launch { send(bridgeKey, Payload.NetLoginSubmit(process, input), ttl = LOGIN_TTL_MS) }
     }
 
+    /** Cookie-Login (Bridge-Link 1.11): die gesammelten Werte (Feld-ID → Wert) an die Bridge. */
+    fun submitCookies(bridgeKey: String, process: String, cookies: Map<String, String>) {
+        _logins.update { m -> m[bridgeKey]?.let { m + (bridgeKey to it.copy(error = null)) } ?: m }
+        scope.launch { send(bridgeKey, Payload.NetLoginSubmit(process, cookies = cookies), ttl = LOGIN_TTL_MS) }
+    }
+
     /** Login abbrechen – ein bestehender Login der Bridge bleibt davon unberührt. */
     fun cancelLogin(bridgeKey: String) {
         val process = _logins.value[bridgeKey]?.let { it.process ?: it.step?.process }
@@ -1240,8 +1246,15 @@ class Networks(
         return sendNet(bridge, chat, txn, Payload.Vote(m.id, choices, at = at))
     }
 
-    /** Kann die Bridge dieses Chats Kontakte und Termine senden (Bridge-Link 1.3, rich.v1)? */
-    suspend fun canSendCards(conv: ConversationEntity): Boolean = conv.bridgeKey?.let { net.bridge(it) }?.let { RICH in featuresOf(it) } == true
+    /** Kann die Bridge dieses Chats Kontakte und Termine senden (Bridge-Link 1.3, rich.v1) – und das Netz laut Fähigkeiten? */
+    suspend fun canSendCards(conv: ConversationEntity): Boolean = conv.bridgeKey?.let { net.bridge(it) }?.let { cardsAllowed(it, conv) } == true
+
+    /** [canSendCards] mit schon geladener Bridge [b] (siehe [NetCaps.cards]). */
+    fun cardsAllowed(b: BridgeEntity, conv: ConversationEntity): Boolean =
+        NetCaps.cards(RICH in featuresOf(b), networkCaps(b, conv.network), NetCaps.parse(conv.capabilities))
+
+    /** Fähigkeiten des Netzes [network] laut NetHello der Bridge [b] (NetNetwork.caps, JSON); null = keine Angabe. */
+    fun networkCaps(b: BridgeEntity, network: String?): String? = networksOf(b).firstOrNull { it.id == network }?.caps
 
     /** Optionale Teile des Bridge-Links einer Bridge (aus NetHello). */
     fun featuresOf(b: BridgeEntity): List<String> =
@@ -1988,9 +2001,34 @@ class Networks(
     fun identifiersOf(c: ExtContactEntity): List<String> =
         runCatching { json.decodeFromString(ListSerializer(String.serializer()), c.identifiers) }.getOrDefault(emptyList())
 
+    /**
+     * Neuer Chat per Telefonnummer im Netz [network] der Bridge [b]? Die Bridge sagt es (NetNetwork.caps „lookupPhone“);
+     * ältere sagen nichts – dann ja, wenn das Netz eine Anmeldung per Telefonnummer kennt oder seine Kontakte Nummern
+     * haben ([contacts], etwa WhatsApp), sonst nicht (etwa Snapchat: Benutzernamen).
+     */
+    fun phoneLookup(b: BridgeEntity, network: String, contacts: List<ExtContactEntity>): Boolean =
+        NetCaps.lookupPhone(networkCaps(b, network)) ?: phoneNetwork(
+            networksOf(b).firstOrNull { it.id == network }?.loginFlows?.map { it.id }.orEmpty(),
+            contacts.filter { it.network == network }.map(::identifiersOf),
+        )
+
     companion object {
         private const val TAG = "Networks"
         const val PAIR_ID = "net-pair"
+
+        /** Schätzung für [phoneLookup] ohne Angabe der Bridge: Anmeldung per Nummer bzw. Kontakte mit „tel:“-Kennung. */
+        fun phoneNetwork(loginFlows: List<String>, identifiers: List<List<String>>): Boolean =
+            loginFlows.any { it.contains("phone", ignoreCase = true) } || identifiers.any { ids -> ids.any { it.startsWith("tel:") } }
+
+        /**
+         * Wer im Netz Metadaten sieht (ehrliche Kennzeichnung, Plan §7.5): bei bekannten Netzen der Betreiber („WhatsApp/Meta“,
+         * „Snapchat/Snap Inc.“); null = das Netz selbst unter seinem Namen.
+         */
+        fun operatorRes(network: String?): Int? = when (network) {
+            "whatsapp" -> R.string.net_operator_whatsapp
+            "snapchat" -> R.string.net_operator_snapchat
+            else -> null
+        }
         const val LOGIN_START_ID = "net-login-start"
         const val LOGIN_SUBMIT_ID = "net-login-submit"
         const val LOGOUT_ID = "net-logout"

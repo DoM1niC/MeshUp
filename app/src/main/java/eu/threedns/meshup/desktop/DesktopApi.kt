@@ -442,14 +442,16 @@ internal class DesktopApi(
         val networks = repo.networks ?: return NetPicks.NONE to null
         val paired = db.net().observeBridges().first().filter { it.pairedAt > 0 }.map { it.key }.toSet()
         if (paired.isEmpty()) return NetPicks.NONE to null
-        // Wie rememberNetTarget: das erste verbundene Netz einer gekoppelten Bridge.
-        val login = db.net().observeLogins().first().firstOrNull { it.bridgeKey in paired && it.state == "CONNECTED" }
-        val key = login?.let { NetContactBook.key(it.bridgeKey, it.network) }
-        if (login != null) netBook?.refresh(login.bridgeKey, login.network)
-        val list = key?.let { netBook?.books?.value?.get(it)?.contacts }.orEmpty()
+        // Wie rememberNetTargets: alle verbundenen Netze gekoppelter Bridges (etwa WhatsApp und Snapchat).
+        val logins = db.net().observeLogins().first().filter { it.bridgeKey in paired && it.state == "CONNECTED" }.distinctBy { it.bridgeKey to it.network }
+        logins.forEach { netBook?.refresh(it.bridgeKey, it.network) }
+        val books = netBook?.books?.value.orEmpty()
+        val list = logins.flatMap { books[NetContactBook.key(it.bridgeKey, it.network)]?.contacts.orEmpty() }
         val ext = paired.flatMap { db.net().observeExtContacts(it).first() }
         val picks = PickerSources.netPicks(paired, list, ext, networks::identifiersOf, networks.networkNames.value, Strings.get(R.string.net_generic), PickerSources::readablePhone)
-        val loading = login?.takeIf { key in netBook?.loading?.value.orEmpty() && list.isEmpty() }?.let { networks.displayName(it.network) }
+        val loadingKeys = netBook?.loading?.value.orEmpty()
+        val loading = logins.firstOrNull { l -> NetContactBook.key(l.bridgeKey, l.network).let { it in loadingKeys && books[it]?.contacts.isNullOrEmpty() } }
+            ?.let { networks.displayName(it.network) }
         return picks to loading
     }
 
@@ -640,7 +642,25 @@ internal class DesktopApi(
         val netTyping = repo.networks?.typing?.value.orEmpty()
         // Netz-Einzelchats (Stufe 13): „online“ bzw. „zuletzt online …“ wie in der App – nur, solange der Austausch an ist.
         val netStatus = netStatusLines(rows.map { it.conversation }, s)
-        return JsonArray(rows.map { chatJson(session, it, contacts, status + recipientLines + netStatus, online, typingPeers, typingGroups, recording, admin, fileLines[it.conversation.id], netTyping) })
+        // Netz-Chats: was das Netz kann (ohne neue Stufe; ältere Computer überlesen netCaps und bieten alles an).
+        val netCaps = netCapsJson(rows.map { it.conversation })
+        return JsonArray(
+            rows.map {
+                chatJson(session, it, contacts, status + recipientLines + netStatus, online, typingPeers, typingGroups, recording, admin, fileLines[it.conversation.id], netTyping, netCaps[it.conversation.id])
+            },
+        )
+    }
+
+    /** Fähigkeiten der Netz-Chats für den Computer (Chat-ID → netCaps, siehe NetCaps.flags). */
+    private suspend fun netCapsJson(convs: List<ConversationEntity>): Map<String, JsonObject> {
+        val networks = repo.networks ?: return emptyMap()
+        val net = convs.filter { it.type == ConversationType.NETWORK }
+        if (net.isEmpty()) return emptyMap()
+        val bridges = db.net().bridges().associateBy { it.key }
+        return net.associate { c ->
+            val cards = c.bridgeKey?.let { bridges[it] }?.let { networks.cardsAllowed(it, c) } == true
+            c.id to JsonObject(eu.threedns.meshup.networks.NetCaps.parse(c.capabilities).flags(cards).mapValues { JsonPrimitive(it.value) })
+        }
     }
 
     /** Online-Status der Gegenüber in Netz-Einzelchats (x:-ID → Zeile); leer, wenn der Austausch aus ist. */
@@ -668,6 +688,8 @@ internal class DesktopApi(
         fileLine: String?,
         /** Tippen in Netz-Chats (über NET_SIGNAL der Bridge). */
         netTyping: Map<String, eu.threedns.meshup.networks.Networks.Typing> = emptyMap(),
+        /** Netz-Chat: was das Netz kann ([netCapsJson]); null = MeshUp-Chat. */
+        netCaps: JsonObject? = null,
     ): JsonObject {
         val c = row.conversation
         // Netz-Chat über eine Bridge (Stufe 10): Gruppen wie Gruppen, Einzelchats ohne MeshUp-Kontakt dahinter.
@@ -715,6 +737,8 @@ internal class DesktopApi(
             "netKind" to c.netKind?.takeIf { network },
             // Stufe 14: im Netz archiviert (Menü der Chatliste); MeshUp zeigt den Chat trotzdem.
             "netArchived" to (if (network) c.netArchived else null),
+            // Ohne neue Stufe: was das Netz kann (Antworten, Reaktionen, Medien, Umfragen …; desktop/src/renderer/netcaps.js).
+            "netCaps" to netCaps,
             "disappearing" to c.disappearingMs,
             "active" to c.active,
             "admin" to (c.id in admin),
@@ -856,6 +880,8 @@ internal class DesktopApi(
         val storyIds = rows.mapNotNullTo(HashSet()) { it.message.storyId }
         val quoted = if (storyIds.isEmpty()) emptyMap() else stories.observeAll().first().filter { it.id in storyIds }.associateBy { it.id }
         val peerBlocked = !group && conv?.peerKey?.let { db.contacts().get(it)?.blocked } == true
+        // Netz-Chat: Bearbeiten und Löschen für alle nur, soweit und solange das Netz es zulässt (wie in der App).
+        val netCaps = conv?.takeIf { it.type == ConversationType.NETWORK }?.let { eu.threedns.meshup.networks.NetCaps.parse(it.capabilities) }
         // Bild am Absender in Gruppen und Netz-Gruppen (MeshUp-Kontakt bzw. Kontakt im Netz). Fehlt eins, holt das Handy es;
         // die Liste kommt dann neu (der Verlauf beobachtet ext_contacts mit).
         val senderAvatars = if (group) senderAvatarsOf(rows) else emptyMap()
@@ -875,7 +901,7 @@ internal class DesktopApi(
                 val storyGone = m.storyId?.let { id -> StoryQuotes.target(quoted[id], m.outgoing, stories.myKey, peerBlocked, now) !is StoryQuoteTarget.Open }
                 messageJson(
                     session, it, group, peerName, reactions[m.id].orEmpty(), files, polls[m.id], votes[m.id].orEmpty(), me, people, now, pins, storyGone,
-                    peerBlocked, cards[m.id], cardTexts[m.id], m.id in heard, if (m.outgoing) null else senderAvatars[m.senderKey],
+                    peerBlocked, cards[m.id], cardTexts[m.id], m.id in heard, if (m.outgoing) null else senderAvatars[m.senderKey], netCaps,
                 )
             },
         )
@@ -909,6 +935,8 @@ internal class DesktopApi(
         heard: Boolean = false,
         /** Bild des Absenders (eingegangene Nachricht in einer Gruppe bzw. Netz-Gruppe); null = keins. */
         senderAvatar: String? = null,
+        /** Netz-Chat: Fähigkeiten des Netzes (Bearbeiten, Löschen mit Frist); null = MeshUp-Chat. */
+        netCaps: eu.threedns.meshup.networks.NetCaps? = null,
     ): JsonObject {
         val m = row.message
         val sender = when {
@@ -1031,8 +1059,12 @@ internal class DesktopApi(
             "canStar" to ChatRepository.canStar(m),
             "pinned" to pins.pinned,
             "canPin" to pins.canPin,
-            "canEdit" to ChatRepository.canEdit(m, now),
-            "canRevoke" to (m.outgoing && !m.deleted && m.kind != MessageKind.SYSTEM && m.kind != MessageKind.CALL),
+            "canEdit" to if (netCaps != null) {
+                m.outgoing && !m.deleted && m.kind == MessageKind.TEXT && m.status != MessageStatus.PENDING && netCaps.canEdit(m.sentAt, now)
+            } else {
+                ChatRepository.canEdit(m, now)
+            },
+            "canRevoke" to (m.outgoing && !m.deleted && m.kind != MessageKind.SYSTEM && m.kind != MessageKind.CALL && netCaps?.canDelete(m.sentAt, now) != false),
             "forwardable" to ChatRepository.isForwardable(m),
             "reactions" to JsonArray(
                 reactions.groupBy { it.emoji }.map { (emoji, list) ->
@@ -1786,7 +1818,7 @@ internal class DesktopApi(
         val label = repo.networks?.displayName(conv.network) ?: conv.network.orEmpty()
         val group = conv.peerKey == null
         val ext = conv.peerKey?.let { db.net().extContact(it) }
-        val operator = if (conv.network == "whatsapp") Strings.get(R.string.net_operator_whatsapp) else label
+        val operator = eu.threedns.meshup.networks.Networks.operatorRes(conv.network)?.let { Strings.get(it) } ?: label
         // Wie beim Öffnen der Info in der App: Profilbild holen, Info laut Netz auffrischen (höchstens alle paar Stunden).
         ext?.let {
             repo.networks?.ensureAvatar(it)

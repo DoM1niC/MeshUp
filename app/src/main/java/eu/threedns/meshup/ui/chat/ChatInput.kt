@@ -142,6 +142,12 @@ fun ChatInputBar(
     onSchedule: (() -> Unit)? = null,
     /** Nur Text (Netz-Chats über eine Bridge, bis Medien dort gehen): keine Anhänge, keine Kamera, keine Aufnahme. */
     textOnly: Boolean = false,
+    /** Büroklammer zeigen (Netz-Chats: nur, wenn das Netz laut Fähigkeiten irgendeinen Anhang annimmt). */
+    allowAttach: Boolean = !textOnly,
+    /** Kamera zeigen (Netz-Chats: nur, wenn das Netz Fotos bzw. Videos annimmt). */
+    allowCamera: Boolean = !textOnly,
+    /** Mikrofon für Sprachnachrichten (Netz-Chats: nur, wenn das Netz sie annimmt); sonst steht dort Senden. */
+    allowVoice: Boolean = !textOnly,
 ) {
     val colors = MeshTheme.chat
     val text = input.state.text
@@ -222,12 +228,12 @@ fun ChatInputBar(
                                     .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier),
                             )
                         }
-                        if (!editing && !textOnly) {
+                        if (!editing && allowAttach) {
                             IconButton(onClick = onAttach) {
                                 Icon(Icons.Outlined.AttachFile, stringResource(R.string.chat_attach), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
-                        if (text.isEmpty() && !editing && !textOnly) {
+                        if (text.isEmpty() && !editing && allowCamera) {
                             IconButton(onClick = onCamera) {
                                 Icon(Icons.Outlined.CameraAlt, stringResource(R.string.chat_camera), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
@@ -308,7 +314,7 @@ fun ChatInputBar(
                 }
             }
 
-            val showSend = text.isNotBlank() || recordMode == RecordMode.LOCKED || editing || textOnly
+            val showSend = text.isNotBlank() || recordMode == RecordMode.LOCKED || editing || !allowVoice
             // Planen nur für Text aus dem Eingabefeld – nicht beim Bearbeiten und nicht für Aufnahmen.
             val canSchedule = onSchedule != null && text.isNotBlank() && !editing && recordMode == RecordMode.IDLE
             var sendMenu by remember { mutableStateOf(false) }

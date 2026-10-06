@@ -10,9 +10,13 @@ import kotlinx.serialization.json.longOrNull
 
 /**
  * Fähigkeiten eines Netz-Chats laut Bridge (NetChat.caps = RoomFeatures der Bridge als JSON, Plan §5.3, §11.2) – danach
- * blendet die App Bearbeiten, Löschen, Antworten und Reaktionen ein oder aus. Unterstützungsstufen wie in der Bridge:
- * −2 abgelehnt, −1 verworfen, 0 nicht unterstützt, 1 teilweise, 2 voll. Fehlt eine Angabe (ältere Bridge, Chat noch
- * ohne Stand), gilt, was MeshUp selbst kann: bearbeiten 15 Minuten, löschen 48 Stunden, antworten und reagieren.
+ * blendet die App Bearbeiten, Löschen, Antworten, Reaktionen, Standort, Umfragen und Anhänge ein oder aus.
+ * Unterstützungsstufen wie in der Bridge: −2 abgelehnt, −1 verworfen, 0 nicht unterstützt, 1 teilweise, 2 voll.
+ *
+ * Fehlen die Fähigkeiten ganz (ältere Bridge, Chat noch ohne Stand, leeres Objekt), gilt, was MeshUp selbst kann: bearbeiten
+ * 15 Minuten, löschen 48 Stunden, antworten, reagieren, Standort, Umfragen und alle Anhänge. Kommen sie, heißt eine
+ * fehlende Angabe „nicht unterstützt“: bridgev2 lässt Stufe 0 und `false` beim Kodieren weg (omitzero) – so meldet etwa
+ * Snapchat, dass es weder Bearbeiten noch Umfragen kann. Fehlt dann eine Frist (edit_max_age, delete_max_age), gilt keine.
  * Ohne Android, damit es sich testen lässt.
  */
 data class NetCaps(
@@ -36,10 +40,58 @@ data class NetCaps(
     val poll: Boolean = true,
     val pollMaxOptions: Int = DEFAULT_POLL_OPTIONS,
     val pollOptionMaxLength: Int = DEFAULT_POLL_OPTION_LENGTH,
+    /**
+     * Anhänge, die das Netz annimmt (Nachrichtenarten aus „file“ der RoomFeatures mit mindestens einem Dateityp ab Stufe 1:
+     * [FILE_IMAGE], [FILE_VIDEO], [FILE_AUDIO], [FILE_VOICE], [FILE_DOCUMENT] …); null = ohne Angabe, alle.
+     */
+    val files: Set<String>? = null,
 ) {
     fun canEdit(sentAt: Long, now: Long = System.currentTimeMillis()): Boolean = edit && (editMaxAgeMs <= 0 || now - sentAt <= editMaxAgeMs)
 
     fun canDelete(sentAt: Long, now: Long = System.currentTimeMillis()): Boolean = delete && (deleteMaxAgeMs <= 0 || now - sentAt <= deleteMaxAgeMs)
+
+    /** Nimmt das Netz Anhänge der Art [type] (etwa [FILE_IMAGE]) an? */
+    fun canSendFile(type: String): Boolean = files == null || type in files
+
+    /** Fotos aus der Galerie bzw. von der Kamera. */
+    val images: Boolean get() = canSendFile(FILE_IMAGE)
+
+    val videos: Boolean get() = canSendFile(FILE_VIDEO)
+
+    /** Fotos oder Videos – Galerie und Kamera. */
+    val visualMedia: Boolean get() = images || videos
+
+    /** Audiodateien (nicht Sprachnachrichten). */
+    val audio: Boolean get() = canSendFile(FILE_AUDIO)
+
+    /** Sprachnachrichten; ein Netz ohne eigene Art dafür, das Audiodateien nimmt, bekommt sie als Audio. */
+    val voice: Boolean get() = canSendFile(FILE_VOICE) || canSendFile(FILE_AUDIO)
+
+    val documents: Boolean get() = canSendFile(FILE_DOCUMENT)
+
+    /** Irgendein Anhang (Datei, Foto, Video, Audio) – ohne das gehen auch geteilte Dateien nicht. */
+    val anyFile: Boolean get() = files == null || files.isNotEmpty()
+
+    /**
+     * Für den Computer (DesktopApi, an Netz-Chats als netCaps; desktop/src/renderer/netcaps.js): was der Chat kann, je
+     * true/false. [cards] = Kontakte und Termine (Networks.cardsAllowed). Bearbeiten und Löschen rechnet das Handy dort
+     * zusätzlich je Nachricht aus (Frist).
+     */
+    fun flags(cards: Boolean): Map<String, Boolean> = linkedMapOf(
+        "reply" to reply,
+        "react" to reaction,
+        "edit" to edit,
+        "delete" to delete,
+        "poll" to poll,
+        "location" to location,
+        "cards" to cards,
+        "images" to images,
+        "videos" to videos,
+        "audio" to audio,
+        "voice" to voice,
+        "files" to documents,
+        "typing" to typing,
+    )
 
     companion object {
         const val DEFAULT_EDIT_MS = 15 * 60_000L
@@ -48,40 +100,82 @@ data class NetCaps(
         const val DEFAULT_POLL_OPTION_LENGTH = 100
         val DEFAULT = NetCaps()
 
+        /** Nachrichtenarten in „file“ der RoomFeatures (Matrix-msgtypes bzw. die Fähigkeits-Arten von mautrix). */
+        const val FILE_IMAGE = "m.image"
+        const val FILE_VIDEO = "m.video"
+        const val FILE_AUDIO = "m.audio"
+        const val FILE_DOCUMENT = "m.file"
+        const val FILE_VOICE = "org.matrix.msc3245.voice"
+        const val FILE_GIF = "fi.mau.gif"
+        const val FILE_STICKER = "m.sticker"
+
         private val json = Json { ignoreUnknownKeys = true }
 
         fun parse(text: String?): NetCaps {
             if (text.isNullOrBlank()) return DEFAULT
             val o = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return DEFAULT
+            if (o.isEmpty()) return DEFAULT
             return NetCaps(
-                edit = o.level("edit") ?: true,
-                editMaxAgeMs = o.seconds("edit_max_age") ?: DEFAULT_EDIT_MS,
-                delete = o.level("delete") ?: true,
-                deleteMaxAgeMs = o.seconds("delete_max_age") ?: DEFAULT_DELETE_MS,
-                reply = o.level("reply") ?: true,
-                reaction = o.level("reaction") ?: true,
+                edit = o.level("edit") ?: false,
+                editMaxAgeMs = o.seconds("edit_max_age") ?: 0,
+                delete = o.level("delete") ?: false,
+                deleteMaxAgeMs = o.seconds("delete_max_age") ?: 0,
+                reply = o.level("reply") ?: false,
+                reaction = o.level("reaction") ?: false,
                 reactionCount = o.int("reaction_count") ?: 1,
-                readReceipts = o.bool("read_receipts") ?: true,
-                typing = o.bool("typing_notifications") ?: true,
+                readReceipts = o.bool("read_receipts") ?: false,
+                typing = o.bool("typing_notifications") ?: false,
                 maxTextLength = o.int("max_text_length")?.coerceAtLeast(0) ?: 0,
-                location = o.level("location_message") ?: true,
-                poll = o.level("poll") ?: true,
+                location = o.level("location_message") ?: false,
+                poll = o.level("poll") ?: false,
                 pollMaxOptions = o.int("poll_max_options")?.takeIf { it >= 2 } ?: DEFAULT_POLL_OPTIONS,
                 pollOptionMaxLength = o.int("poll_option_max_length")?.takeIf { it > 0 } ?: DEFAULT_POLL_OPTION_LENGTH,
+                files = fileTypes(o["file"] as? JsonObject),
             )
+        }
+
+        /** Arten in „file“, die mindestens einen Dateityp ab Stufe 1 annehmen (FileFeatures.mime_types). */
+        private fun fileTypes(file: JsonObject?): Set<String> {
+            if (file == null) return emptySet()
+            return file.entries.filter { (_, v) ->
+                val mimes = (v as? JsonObject)?.get("mime_types") as? JsonObject ?: return@filter false
+                mimes.values.any { (it as? JsonPrimitive)?.intOrNull?.let { level -> level >= 1 } == true }
+            }.mapTo(LinkedHashSet()) { it.key }
         }
 
         /**
          * Netz-Fähigkeiten aus dem NetHello (NetNetwork.caps, Bridge-Link 1.2): Empfängt das Netz Status, darf die Bridge
-         * eigene senden? Ohne Angabe (ältere Bridge) nicht.
+         * eigene senden? Ohne Angabe (ältere Bridge, Netz ohne Status wie Snapchat) nicht.
          */
-        fun statusSend(networkCaps: String?): Boolean = flag(networkCaps, "statusSend")
+        fun statusSend(networkCaps: String?): Boolean = flag(networkCaps, "statusSend") ?: false
 
-        fun statusReceive(networkCaps: String?): Boolean = flag(networkCaps, "statusReceive")
+        fun statusReceive(networkCaps: String?): Boolean = flag(networkCaps, "statusReceive") ?: false
 
-        private fun flag(text: String?, key: String): Boolean {
-            if (text.isNullOrBlank()) return false
-            return runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull()?.bool(key) ?: false
+        /**
+         * Kann das Netz Kontakte und Termine als eigene Nachricht senden (NetNetwork.caps „cards“)? Ohne Angabe entscheidet
+         * rich.v1 der Bridge allein – so war es, bevor es mehr als ein Netz gab.
+         */
+        fun cardsSend(networkCaps: String?): Boolean = flag(networkCaps, "cards") ?: true
+
+        /**
+         * Lässt sich ein neuer Chat per Telefonnummer beginnen (NetNetwork.caps „lookupPhone“)? null = keine Angabe – dann
+         * schätzt die App es (siehe Networks.phoneLookup).
+         */
+        fun lookupPhone(networkCaps: String?): Boolean? = flag(networkCaps, "lookupPhone")
+
+        /**
+         * Karten (Kontakte, Termine) in einen Netz-Chat: Die Bridge kann sie ([rich] = rich.v1), das Netz sagt nicht nein
+         * ([cardsSend]) und der Chat nimmt überhaupt Anhänge an ([chat]) – ein Netz nur für Text (etwa Snapchat) kann auch
+         * keine Kontakte senden, selbst wenn seine Bridge rich.v1 nennt.
+         */
+        fun cards(rich: Boolean, networkCaps: String?, chat: NetCaps): Boolean = rich && cardsSend(networkCaps) && chat.anyFile
+
+        /** Tauscht das Netz den Online-Status aus (NetNetwork.caps „presence“)? Ohne Angabe gilt presence.v1 der Bridge. */
+        fun presence(networkCaps: String?): Boolean = flag(networkCaps, "presence") ?: true
+
+        private fun flag(text: String?, key: String): Boolean? {
+            if (text.isNullOrBlank()) return null
+            return runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull()?.bool(key)
         }
 
         /** Stufe ≥ 1 (teilweise oder voll) heißt „geht“; null = keine Angabe. */

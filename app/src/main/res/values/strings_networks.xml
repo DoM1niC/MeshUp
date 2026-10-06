@@ -50,7 +50,7 @@
     <string name="net_reconnect">Reconnect</string>
     <string name="net_logout">Log out</string>
     <string name="net_logout_title">Log out of %1$s?</string>
-    <string name="net_logout_text">The bridge removes itself as a linked device from %1$s. To reconnect you’ll need a new code.</string>
+    <string name="net_logout_text">The bridge logs out of %1$s and removes itself as a linked device there. To reconnect you’ll need to log in again.</string>
     <string name="net_logout_sent">Logout requested</string>
     <string name="net_state_connected">Connected</string>
     <string name="net_state_connecting">Connecting …</string>
@@ -91,6 +91,36 @@
     <string name="net_login_qr_other_screen">A phone’s camera can’t scan its own screen – show the code on another device (tablet, computer).</string>
     <string name="net_login_qr_renews">New code in %1$d s</string>
     <string name="net_login_cookies">This login for %1$s runs through a web page – MeshUp can’t do that yet.</string>
+    <!-- Cookie login (bridge link 1.11): log in on the network’s web page in a WebView, or paste cookies; %1$s = network -->
+    <string name="net_cookie_intro">Logging in to %1$s works through its website. Log in there as usual – MeshUp then takes the login data (cookies) and passes it only to your bridge.</string>
+    <!-- Header above the login page in the WebView -->
+    <string name="net_cookie_header">Log in to %1$s – your details go straight to %1$s, MeshUp doesn’t see your password.</string>
+    <string name="net_cookie_open">Open login page</string>
+    <string name="net_cookie_privacy">The page runs in its own empty session. Afterwards MeshUp deletes its cookies and data from this device again.</string>
+    <string name="net_cookie_old_gateway">Your gateway doesn’t say which values the bridge needs, so it won’t continue on its own after you log in. Update the gateway or paste the cookies by hand.</string>
+    <string name="net_cookie_manual">Enter cookies by hand</string>
+    <string name="net_cookie_web_ready">Login data found – use it or keep logging in</string>
+    <string name="net_cookie_take">Use</string>
+    <string name="net_cookie_hidden">Checking the %1$s login …</string>
+    <string name="net_cookie_hidden_failed">That didn’t work on its own. Open the login page or paste the cookies by hand.</string>
+    <string name="net_cookie_no_webview">This device has no WebView. Paste the cookies by hand.</string>
+    <string name="net_cookie_bad_url">The bridge doesn’t name a login page MeshUp can open.</string>
+    <string name="net_cookie_sending">Logged in – your bridge is now connecting to %1$s …</string>
+    <string name="net_cookie_manual_title">Paste cookies by hand</string>
+    <!-- %1$s = network, %2$s = host of the login page -->
+    <string name="net_cookie_manual_steps">On a computer: log in to %1$s in your browser, open the developer tools (F12) → “Network” → reload the page and pick a request to %2$s → under “Request headers”, copy the whole value of “Cookie” and paste it here. Exports from cookie extensions (JSON, cookies.txt) work too. Or enter the values one by one below.</string>
+    <string name="net_cookie_paste_label">All cookies (header or export)</string>
+    <plurals name="net_cookie_paste_found">
+        <item quantity="one">%1$d cookie recognized</item>
+        <item quantity="other">%1$d cookies recognized</item>
+    </plurals>
+    <string name="net_cookie_paste_button">From clipboard</string>
+    <string name="net_cookie_from_paste">from what you pasted: %1$s</string>
+    <string name="net_cookie_required">%1$s (required)</string>
+    <string name="net_cookie_source_cookie">Cookie “%1$s”</string>
+    <string name="net_cookie_source_storage">localStorage “%1$s”</string>
+    <string name="net_cookie_source_header">Header “%1$s”</string>
+    <string name="net_cookie_missing">Still missing: %1$s</string>
     <string name="net_login_webauthn">%1$s requires a passkey for this account. Apps other than the network’s own can’t confirm it – try the QR code or confirm in the network’s app.</string>
     <string name="net_login_complete">%1$s connected</string>
     <string name="net_login_complete_text">Chats appear gradually while the history is transferred.</string>
@@ -121,6 +151,7 @@
     <!-- %1$s = network, %2$s = who sees metadata there -->
     <string name="net_security_text">Encrypted up to your bridge. From there on, %1$s’s encryption applies. Your bridge sees content, %2$s sees metadata.</string>
     <string name="net_operator_whatsapp">WhatsApp/Meta</string>
+    <string name="net_operator_snapchat">Snapchat/Snap Inc.</string>
     <string name="net_security_no_number">Contacts in other networks have no safety number and can’t be verified through MeshUp.</string>
     <string name="net_notice_call">☎ %1$s – answer in the network’s app</string>
 

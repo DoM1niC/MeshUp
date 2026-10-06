@@ -129,6 +129,8 @@ fun AttachmentSheet(options: List<AttachOption>, onDismiss: () -> Unit) {
 fun ChatAttachmentSheet(
     options: List<AttachOption>,
     imagesOnly: Boolean,
+    /** Kamera und letzte Fotos zeigen – nicht, wenn der Chat keine annimmt (Netz-Chat eines Netzes nur für Text). */
+    showMedia: Boolean = true,
     onCamera: () -> Unit,
     onPick: (List<DeviceMedia>) -> Unit,
     onDismiss: () -> Unit,
@@ -177,7 +179,7 @@ fun ChatAttachmentSheet(
         if (access == MediaAccess.NONE) {
             media.clear()
             selection = emptyList()
-        } else {
+        } else if (showMedia) {
             scope.launch { media.reload() }
         }
         onPauseOrDispose { }
@@ -249,6 +251,7 @@ fun ChatAttachmentSheet(
                 item(key = "actions", span = { GridItemSpan(maxLineSpan) }, contentType = "actions") {
                     AttachActions(options, onDismiss)
                 }
+                if (!showMedia) return@LazyVerticalGrid
                 if (access == MediaAccess.PARTIAL) {
                     item(key = "partial", span = { GridItemSpan(maxLineSpan) }, contentType = "partial") {
                         PartialAccessHint(onMore = ::requestAccess)

@@ -77,13 +77,18 @@ fun NewChatScreen(forCall: Boolean) {
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val addressBook = rememberAddressBookUi(active = !forCall) { scope.launch { snackbar.showSnackbar(it) } }
-    // Netze über eine Bridge (nur mit gekoppelter Bridge und verbundenem Login): Kontakte und „per Telefonnummer“.
-    val netTarget = if (forCall) null else eu.threedns.meshup.ui.networks.rememberNetTarget()
-    val netChat = eu.threedns.meshup.ui.networks.rememberNetNewChat(
-        netTarget,
-        onChat = { id -> nav.replace(Chat(id)) },
-        onError = { msg -> scope.launch { snackbar.showSnackbar(msg) } },
-    )
+    // Netze über eine Bridge (nur mit gekoppelter Bridge und verbundenem Login): je Netz Kontakte und – wo es Nummern
+    // gibt – „per Telefonnummer“.
+    val netTargets = if (forCall) emptyList() else eu.threedns.meshup.ui.networks.rememberNetTargets()
+    val netChats = netTargets.map { t ->
+        androidx.compose.runtime.key(t.bridgeKey, t.network) {
+            eu.threedns.meshup.ui.networks.rememberNetNewChat(
+                t,
+                onChat = { id -> nav.replace(Chat(id)) },
+                onError = { msg -> scope.launch { snackbar.showSnackbar(msg) } },
+            )
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -193,8 +198,8 @@ fun NewChatScreen(forCall: Boolean) {
                     if (forCall) Icon(Icons.Outlined.Call, null, tint = MaterialTheme.colorScheme.primary)
                 }
             }
-            // Abschnitt „über WhatsApp“ (bzw. das Netz der Bridge) unter den MeshUp-Kontakten.
-            netNewChatItems(netChat)
+            // Abschnitte „über WhatsApp“, „über Snapchat“ … (die Netze der Bridges) unter den MeshUp-Kontakten.
+            for (netChat in netChats) netNewChatItems(netChat)
         }
     }
 }

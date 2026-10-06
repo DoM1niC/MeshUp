@@ -30,8 +30,8 @@ import eu.threedns.meshup.networks.Networks
 import eu.threedns.meshup.ui.nav.LocalContainer
 
 /**
- * Plakette „über WhatsApp“ für Netz-Chats (Plan „MeshUp-Bridges“ §7.5): neutrales Symbol, kein Logo des Netzes –
- * nur sein Name, wie ihn die Bridge nennt.
+ * Plakette „über WhatsApp“ bzw. „über Snapchat“ für Netz-Chats (Plan „MeshUp-Bridges“ §7.5): neutrales Symbol, kein Logo
+ * des Netzes – nur sein Name, wie ihn die Bridge nennt.
  */
 @Composable
 fun NetBadge(networkName: String, modifier: Modifier = Modifier) {
@@ -108,8 +108,8 @@ fun NetSecurityCard(networkName: String, network: String?, modifier: Modifier = 
             Spacer(Modifier.width(8.dp))
             Text(stringResource(R.string.net_security_title, networkName), style = MaterialTheme.typography.titleSmall)
         }
-        // WhatsApp gehört zu Meta – dort sieht Meta die Metadaten; sonst das Netz selbst.
-        val operator = if (network == "whatsapp") stringResource(R.string.net_operator_whatsapp) else networkName
+        // Bekannte Netze mit Betreiber (WhatsApp/Meta, Snapchat/Snap Inc.); sonst das Netz selbst.
+        val operator = Networks.operatorRes(network)?.let { stringResource(it) } ?: networkName
         Text(
             stringResource(R.string.net_security_text, networkName, operator),
             style = MaterialTheme.typography.bodyMedium,

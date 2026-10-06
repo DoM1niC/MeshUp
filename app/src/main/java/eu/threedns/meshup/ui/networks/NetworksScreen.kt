@@ -100,9 +100,14 @@ fun NetworksScreen(pairUri: String?) {
     val settings by container.settings.settings.collectAsStateWithLifecycle()
     val statusTargets by networks.statusTargets.collectAsStateWithLifecycle()
     val statusTarget = statusTargets.firstOrNull()
-    // Online-Status (Bridge-Link 1.4): nur, wenn eine gekoppelte Bridge ihn kann; Name des Netzes für die Texte.
-    val presenceNetwork = bridges.firstOrNull { it.pairedAt > 0 && Networks.PRESENCE in networks.featuresOf(it) }
-        ?.let { b -> networks.networksOf(b).firstOrNull()?.let { n -> n.displayName.ifBlank { networks.displayName(n.id) } } }
+    // Online-Status (Bridge-Link 1.4): nur, wenn eine gekoppelte Bridge ihn kann; Namen der Netze für die Texte (mehrere
+    // Netze: „WhatsApp/Snapchat“; ein Netz, das sagt, dass es keinen Online-Status kennt, fehlt).
+    val presenceNetwork = bridges.filter { it.pairedAt > 0 && Networks.PRESENCE in networks.featuresOf(it) }
+        .flatMap { b -> networks.networksOf(b).filter { n -> eu.threedns.meshup.networks.NetCaps.presence(n.caps) } }
+        .map { n -> n.displayName.ifBlank { networks.displayName(n.id) } }
+        .distinct()
+        .takeIf { it.isNotEmpty() }
+        ?.joinToString("/")
     var scanning by rememberSaveable { mutableStateOf(false) }
     var unpairFor by remember { mutableStateOf<BridgeEntity?>(null) }
     var logoutFor by remember { mutableStateOf<NetLoginEntity?>(null) }
@@ -415,7 +420,9 @@ private fun BridgeCard(
         }
         if (bridge.pairedAt > 0) {
             HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
-            for (l in logins) LoginRow(l, networks.displayName(l.network), now, onReconnect = { onReconnect(l) }, onLogout = { onLogout(l) })
+            // Mehrere Netze (etwa WhatsApp und Snapchat): Logins nach Netz geordnet, darin nach Name.
+            val ordered = logins.sortedWith(compareBy({ networks.displayName(it.network).lowercase() }, { (it.remoteName ?: it.remoteProfile ?: it.loginId).lowercase() }))
+            for (l in ordered) LoginRow(l, networks.displayName(l.network), now, onReconnect = { onReconnect(l) }, onLogout = { onLogout(l) })
             // Netze ohne Login: verbinden; mit Login unauffällig ein weiteres Konto (neuer Login, der bestehende bleibt).
             val loggedIn = logins.filter { NetStatus.of(it.state, it.stateError, it.phoneLastSeen, now).kind != NetStatus.Kind.LOGGED_OUT }.map { it.network }.toSet()
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

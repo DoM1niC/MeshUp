@@ -58,32 +58,40 @@ class NetNewChatUi(
     val busy: String?,
     val onOpen: (Networks.NetContact) -> Unit,
     val onPhone: () -> Unit,
+    /** „Neuer Chat per Telefonnummer“ anbieten – nur in Netzen, die Nummern kennen (Networks.phoneLookup). */
+    val phone: Boolean = true,
 )
 
 /**
- * Netz für „Neuer Chat“: das erste mit verbundenem Login einer gekoppelten Bridge. Ohne Bridge: null – dann zeigt
- * „Neuer Chat“ nichts davon (unauffällig, Plan §5.7).
+ * Netze für „Neuer Chat“ und die Auswahl beim Weiterleiten: jedes mit verbundenem Login einer gekoppelten Bridge, je
+ * Bridge und Netz einmal (etwa WhatsApp und Snapchat), nach Namen. Ohne Bridge: leer – dann zeigt „Neuer Chat“ nichts
+ * davon (unauffällig, Plan §5.7).
  */
 @Composable
-fun rememberNetTarget(): NetTarget? {
+fun rememberNetTargets(): List<NetTarget> {
     val container = LocalContainer.current
     val bridges by container.db.net().observeBridges().collectAsStateWithLifecycle(emptyList())
     val logins by container.db.net().observeLogins().collectAsStateWithLifecycle(emptyList())
     val names by container.networks.networkNames.collectAsStateWithLifecycle()
-    val paired = bridges.filter { it.pairedAt > 0 }.map { it.key }.toSet()
-    val login = logins.firstOrNull { it.bridgeKey in paired && it.state == "CONNECTED" } ?: return null
-    return NetTarget(login.bridgeKey, login.network, names[login.network]?.takeIf { it.isNotBlank() } ?: login.network.replaceFirstChar { it.titlecase() })
+    return remember(bridges, logins, names) {
+        val paired = bridges.filter { it.pairedAt > 0 }.map { it.key }.toSet()
+        logins.filter { it.bridgeKey in paired && it.state == "CONNECTED" }
+            .distinctBy { it.bridgeKey to it.network }
+            .map { l -> NetTarget(l.bridgeKey, l.network, names[l.network]?.takeIf { it.isNotBlank() } ?: l.network.replaceFirstChar { it.titlecase() }) }
+            .sortedBy { it.name.lowercase() }
+    }
 }
 
 /**
- * Abschnitt „über WhatsApp“ für „Neuer Chat“: Kontaktliste der Bridge (NetCommand „contacts“) und neuer Chat per
- * Telefonnummer (create_dm). [onChat] bekommt die Chat-ID der App.
+ * Abschnitt „über WhatsApp“ bzw. „über Snapchat“ für „Neuer Chat“: Kontaktliste der Bridge (NetCommand „contacts“) und –
+ * in Netzen mit Telefonnummern – neuer Chat per Nummer (create_dm). [onChat] bekommt die Chat-ID der App.
  */
 @Composable
 fun rememberNetNewChat(target: NetTarget?, onChat: (String) -> Unit, onError: (String) -> Unit): NetNewChatUi {
     val container = LocalContainer.current
     val networks = container.networks
     val scope = rememberCoroutineScope()
+    val bridges by container.db.net().observeBridges().collectAsStateWithLifecycle(emptyList())
     var contacts by remember { mutableStateOf<List<Networks.NetContact>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -101,6 +109,10 @@ fun rememberNetNewChat(target: NetTarget?, onChat: (String) -> Unit, onError: (S
     val extFlow = remember(target?.bridgeKey) { target?.let { container.db.net().observeExtContacts(it.bridgeKey) } ?: flowOf(emptyList()) }
     val ext by extFlow.collectAsStateWithLifecycle(emptyList())
     val avatars = remember(ext) { ext.associateBy { it.id } }
+    val phone = remember(target, bridges, ext) {
+        val t = target ?: return@remember false
+        bridges.firstOrNull { it.key == t.bridgeKey }?.let { networks.phoneLookup(it, t.network, ext) } ?: false
+    }
 
     fun open(identifier: String, name: String?, key: String) {
         val t = target ?: return
@@ -144,13 +156,15 @@ fun rememberNetNewChat(target: NetTarget?, onChat: (String) -> Unit, onError: (S
             dismissButton = { TextButton(onClick = { phoneDialog = false }) { Text(stringResource(R.string.chat_cancel)) } },
         )
     }
-    return NetNewChatUi(target, contacts, loading, error, avatars, busy, { c -> open(c.identifier, c.name, c.id) }, { phoneDialog = true })
+    return NetNewChatUi(target, contacts, loading, error, avatars, busy, { c -> open(c.identifier, c.name, c.id) }, { phoneDialog = true }, phone)
 }
 
 /** Einträge des Abschnitts „über …“ in der Liste von „Neuer Chat“. */
 fun LazyListScope.netNewChatItems(ui: NetNewChatUi) {
     val target = ui.target ?: return
-    item(key = "net-header") {
+    // Schlüssel je Bridge und Netz: Mehrere Netze stehen untereinander.
+    val k = target.bridgeKey.take(16) + "-" + target.network
+    item(key = "net-header-$k") {
         Text(
             stringResource(R.string.net_new_chat_section, target.name),
             style = MaterialTheme.typography.titleSmall,
@@ -158,22 +172,24 @@ fun LazyListScope.netNewChatItems(ui: NetNewChatUi) {
             modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp),
         )
     }
-    item(key = "net-phone") {
-        ActionRow(Icons.Filled.Dialpad, stringResource(R.string.net_new_chat_phone), stringResource(R.string.net_new_chat_phone_subtitle, target.name)) { ui.onPhone() }
+    if (ui.phone) {
+        item(key = "net-phone-$k") {
+            ActionRow(Icons.Filled.Dialpad, stringResource(R.string.net_new_chat_phone), stringResource(R.string.net_new_chat_phone_subtitle, target.name)) { ui.onPhone() }
+        }
     }
     when {
-        ui.loading -> item(key = "net-loading") {
+        ui.loading -> item(key = "net-loading-$k") {
             Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                 Spacer(Modifier.width(12.dp))
                 Text(stringResource(R.string.net_new_chat_loading), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        ui.error != null -> item(key = "net-error") {
+        ui.error != null -> item(key = "net-error-$k") {
             Text(ui.error, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
         }
     }
-    items(ui.contacts, key = { "net-" + it.id }) { c ->
+    items(ui.contacts, key = { "net-$k-" + it.id }) { c ->
         Row(
             Modifier
                 .fillMaxWidth()

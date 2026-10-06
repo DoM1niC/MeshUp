@@ -50,7 +50,7 @@
     <string name="net_reconnect">Neu verbinden</string>
     <string name="net_logout">Abmelden</string>
     <string name="net_logout_title">Von %1$s abmelden?</string>
-    <string name="net_logout_text">Die Bridge entfernt sich als verknüpftes Gerät aus %1$s. Zum Wiederverbinden brauchst du einen neuen Code.</string>
+    <string name="net_logout_text">Die Bridge meldet sich bei %1$s ab und entfernt sich dort als verknüpftes Gerät. Zum Wiederverbinden meldest du dich neu an.</string>
     <string name="net_logout_sent">Abmelden angefragt</string>
     <string name="net_state_connected">Verbunden</string>
     <string name="net_state_connecting">Verbindet …</string>
@@ -91,6 +91,36 @@
     <string name="net_login_qr_other_screen">Die Kamera des Handys kann den eigenen Bildschirm nicht scannen – zeig den Code auf einem anderen Gerät (Tablet, Computer).</string>
     <string name="net_login_qr_renews">Neuer Code in %1$d s</string>
     <string name="net_login_cookies">Diese Anmeldung bei %1$s läuft über eine Webseite – das kann MeshUp noch nicht.</string>
+    <!-- Cookie-Login (Bridge-Link 1.11): Anmeldung auf der Webseite des Netzes in einer WebView bzw. Cookies von Hand; %1$s = Netz -->
+    <string name="net_cookie_intro">Die Anmeldung bei %1$s läuft über dessen Webseite. Melde dich dort wie gewohnt an – MeshUp übernimmt danach die Anmeldedaten (Cookies) und gibt sie nur an deine Bridge weiter.</string>
+    <!-- Kopfzeile über der Anmeldeseite in der WebView -->
+    <string name="net_cookie_header">Bei %1$s anmelden – deine Daten gehen direkt an %1$s, MeshUp sieht dein Passwort nicht.</string>
+    <string name="net_cookie_open">Anmeldeseite öffnen</string>
+    <string name="net_cookie_privacy">Die Seite läuft in einer eigenen, leeren Sitzung. Danach löscht MeshUp ihre Cookies und Daten wieder von diesem Gerät.</string>
+    <string name="net_cookie_old_gateway">Dein Gateway nennt nicht, welche Werte die Bridge braucht – nach der Anmeldung geht es dann nicht von selbst weiter. Aktualisiere das Gateway oder füge die Cookies von Hand ein.</string>
+    <string name="net_cookie_manual">Cookies von Hand eingeben</string>
+    <string name="net_cookie_web_ready">Anmeldedaten gefunden – übernehmen oder weiter anmelden</string>
+    <string name="net_cookie_take">Übernehmen</string>
+    <string name="net_cookie_hidden">Anmeldung bei %1$s wird geprüft …</string>
+    <string name="net_cookie_hidden_failed">Das hat nicht von selbst geklappt. Öffne die Anmeldeseite oder füge die Cookies von Hand ein.</string>
+    <string name="net_cookie_no_webview">Auf diesem Gerät gibt es keine WebView. Füge die Cookies von Hand ein.</string>
+    <string name="net_cookie_bad_url">Die Bridge nennt keine Anmeldeseite, die MeshUp öffnen kann.</string>
+    <string name="net_cookie_sending">Angemeldet – deine Bridge verbindet sich jetzt mit %1$s …</string>
+    <string name="net_cookie_manual_title">Cookies von Hand einfügen</string>
+    <!-- %1$s = Netz, %2$s = Adresse der Anmeldeseite (Host) -->
+    <string name="net_cookie_manual_steps">So geht es am Computer: Im Browser bei %1$s anmelden, die Entwicklerwerkzeuge öffnen (F12) → „Netzwerk“ → die Seite neu laden und eine Anfrage an %2$s wählen → unter „Anfrage-Header“ den ganzen Wert von „Cookie“ kopieren und hier einfügen. Exporte von Cookie-Erweiterungen (JSON, cookies.txt) gehen auch. Oder trag die Werte unten einzeln ein.</string>
+    <string name="net_cookie_paste_label">Alle Cookies (Kopfzeile oder Export)</string>
+    <plurals name="net_cookie_paste_found">
+        <item quantity="one">%1$d Cookie erkannt</item>
+        <item quantity="other">%1$d Cookies erkannt</item>
+    </plurals>
+    <string name="net_cookie_paste_button">Aus der Zwischenablage</string>
+    <string name="net_cookie_from_paste">aus dem Eingefügten: %1$s</string>
+    <string name="net_cookie_required">%1$s (nötig)</string>
+    <string name="net_cookie_source_cookie">Cookie „%1$s“</string>
+    <string name="net_cookie_source_storage">localStorage „%1$s“</string>
+    <string name="net_cookie_source_header">Kopfzeile „%1$s“</string>
+    <string name="net_cookie_missing">Es fehlt noch: %1$s</string>
     <string name="net_login_webauthn">%1$s verlangt für dieses Konto einen Passkey. Eine andere App als die des Netzes kann ihn nicht bestätigen – versuch es per QR-Code oder bestätige in der App des Netzes.</string>
     <string name="net_login_complete">%1$s verbunden</string>
     <string name="net_login_complete_text">Die Chats erscheinen nach und nach; der Verlauf wird übertragen.</string>
@@ -121,6 +151,7 @@
     <!-- %1$s = Netz, %2$s = wer dort Metadaten sieht -->
     <string name="net_security_text">Verschlüsselt bis zu deiner Bridge. Ab dort gilt die Verschlüsselung von %1$s. Deine Bridge sieht Inhalte, %2$s Metadaten.</string>
     <string name="net_operator_whatsapp">WhatsApp/Meta</string>
+    <string name="net_operator_snapchat">Snapchat/Snap Inc.</string>
     <string name="net_security_no_number">Kontakte in anderen Netzen haben keine Sicherheitsnummer und lassen sich nicht über MeshUp bestätigen.</string>
     <string name="net_notice_call">☎ %1$s – in der App des Netzes annehmen</string>
 

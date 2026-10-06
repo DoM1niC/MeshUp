@@ -464,8 +464,13 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
         editing = row
         setText(row.message.text.orEmpty())
     }
-    // Netz-Chat: Kann die Bridge Kontakte und Termine senden (Bridge-Link 1.3, rich.v1)? Name des Netzes für die Blasen.
+    // Netz-Chat: Kann die Bridge Kontakte und Termine senden (Bridge-Link 1.3, rich.v1, und das Netz laut Fähigkeiten)?
+    // Name des Netzes für die Blasen.
     val netCards by vm.netCards.collectAsStateWithLifecycle()
+    // Irgendein Anhang laut Fähigkeiten des Netzes – sonst keine Büroklammer.
+    val netAttach = netCaps.anyFile || netCaps.location || netCaps.poll || netCards
+    // Antworten (Wischen, Leiste): im Netz-Chat nur, wenn das Netz Antworten kennt.
+    val canReply = !isNetwork || netCaps.reply
     val netLabel = conversation?.takeIf { isNetwork }?.let { container.networks.displayName(it.network) }
     val netGroup = isNetwork && conversation?.peerKey == null
     val complete = loaded && !vm.canLoadMore
@@ -826,7 +831,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                     title = { Text("${selection.size}") },
                     navigationIcon = { IconButton(onClick = { selection = emptySet() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.chat_cancel)) } },
                     actions = {
-                        if (selected.size == 1 && !selected[0].message.deleted && selected[0].message.kind != MessageKind.SYSTEM) {
+                        if (selected.size == 1 && !selected[0].message.deleted && selected[0].message.kind != MessageKind.SYSTEM && canReply) {
                             IconButton(onClick = { replyTo = selected[0]; selection = emptySet() }) { Icon(Icons.AutoMirrored.Filled.Reply, stringResource(R.string.chat_reply)) }
                         }
                         val canEditSelected = selected.size == 1 && editable(selected[0].message)
@@ -1271,7 +1276,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                                         else -> nav.open(MediaViewer(conversationId, id))
                                                     }
                                                 },
-                                                onReply = { if (!m.deleted && m.kind != MessageKind.CALL) replyTo = row },
+                                                onReply = { if (!m.deleted && m.kind != MessageKind.CALL && canReply) replyTo = row },
                                                 // Nach links wischen = bearbeiten (abschaltbar), nicht während der Auswahl.
                                                 onEdit = if (settings.swipeToEdit && selection.isEmpty() && item.album == null && editable(m)) {
                                                     { startEdit(row) }
@@ -1527,8 +1532,12 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                         voiceViewOnce = voiceViewOnce,
                         onVoiceViewOnce = if (isNetwork) null else { v: Boolean -> voiceViewOnce = v },
                         onSchedule = { scheduleDraft = finishText() to replyTo?.message?.id },
-                        // Netz-Chats: Anhänge und Sprachnachrichten wie sonst (ohne „einmal ansehen“, siehe voiceViewOnce).
+                        // Netz-Chats: Anhänge, Kamera und Sprachnachrichten, soweit das Netz sie laut Fähigkeiten annimmt
+                        // (ohne „einmal ansehen“, siehe voiceViewOnce); ein Netz nur für Text (etwa Snapchat) zeigt nur Senden.
                         textOnly = false,
+                        allowAttach = !isNetwork || netAttach,
+                        allowCamera = !isNetwork || netCaps.visualMedia,
+                        allowVoice = !isNetwork || netCaps.voice,
                         record = RecordCallbacks(
                             onStart = {
                                 voiceViewOnce = false
@@ -1730,24 +1739,27 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
 
     if (attachSheet) {
         val anonymous = anonymousName != null
+        // Anonym nur Fotos; ein Netz, das keine Videos annimmt, ebenso.
+        val imagesOnly = anonymous || (isNetwork && !netCaps.videos)
         val cards = rememberCardAttach(conversationId)
         // Die Kamera steht als erste Kachel vor den letzten Fotos und Videos.
         ChatAttachmentSheet(
             options = listOf(
+                // Netz-Chats: Dokumente, Fotos/Videos und Audio nur, soweit das Netz sie laut Fähigkeiten annimmt.
                 AttachOption(stringResource(R.string.chat_attach_document), AttachIcons.Document, AttachColors.Document, enabled = !anonymous) {
                     document.launch(arrayOf("*/*"))
-                },
+                }.takeIf { !isNetwork || netCaps.documents },
                 AttachOption(stringResource(R.string.chat_attach_gallery), AttachIcons.Gallery, AttachColors.Gallery) {
                     gallery.launch(
                         PickVisualMediaRequest(
-                            if (anonymous) ActivityResultContracts.PickVisualMedia.ImageOnly
+                            if (imagesOnly) ActivityResultContracts.PickVisualMedia.ImageOnly
                             else ActivityResultContracts.PickVisualMedia.ImageAndVideo,
                         ),
                     )
-                },
+                }.takeIf { !isNetwork || netCaps.visualMedia },
                 AttachOption(stringResource(R.string.chat_attach_audio), AttachIcons.Audio, AttachColors.Audio, enabled = !anonymous) {
                     audioPicker.launch(arrayOf("audio/*"))
-                },
+                }.takeIf { !isNetwork || netCaps.audio },
                 // Netz-Chats (P7): Standort (der Live-Standort ist dort gesperrt, siehe SendLocationScreen), Umfragen ohne
                 // Laufzeit; Kontakt und Termin nur, wenn die Bridge sie senden kann (rich.v1).
                 AttachOption(stringResource(R.string.chat_location), AttachIcons.Location, AttachColors.Location) {
@@ -1759,7 +1771,8 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                 AttachOption(stringResource(R.string.poll_attach), AttachIcons.Poll, AttachColors.Poll) { createPoll = true }.takeIf { !isBroadcast && (!isNetwork || netCaps.poll) },
                 cards.event.takeIf { !isNetwork || netCards },
             ).filterNotNull(),
-            imagesOnly = anonymous,
+            imagesOnly = imagesOnly,
+            showMedia = !isNetwork || netCaps.visualMedia,
             onCamera = { openCamera() },
             // Ein Foto/Video oder die Mehrfachauswahl: weiter wie aus der Galerie in den Sendedialog.
             onPick = { picked ->
