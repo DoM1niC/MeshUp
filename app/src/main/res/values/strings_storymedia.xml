@@ -4,8 +4,6 @@
     <string name="story_sound_on">Turn sound on</string>
     <string name="story_sound_off">Turn sound off</string>
     <!-- Zurück auf automatisch: Menü ⋮ mit Haken, langer Druck aufs Symbol (Beschriftung und Meldung) -->
-    <string name="story_sound_auto">Automatic sound (ringer mode)</string>
-    <string name="story_sound_auto_done">Sound follows the ringer mode again</string>
     <!-- Status speichern -->
     <string name="story_save">Save</string>
     <string name="story_save_waiting">Still loading – it will be saved as soon as it\'s here</string>

@@ -1,13 +1,10 @@
 package eu.threedns.meshup.ui.stories
 
-import android.app.NotificationManager
 import android.media.AudioManager
 import eu.threedns.meshup.data.db.StoryKind
-import eu.threedns.meshup.ui.stories.StorySound.Phone
 import eu.threedns.meshup.ui.stories.StorySound.Ringer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.w3c.dom.Element
@@ -15,102 +12,62 @@ import java.io.File
 import java.util.TimeZone
 import javax.xml.parsers.DocumentBuilderFactory
 
-/** Ton der Video-Status (eigene Wahl gegen Klingelmodus, „Bitte nicht stören“, Lautstärke) und Speichern von Status. */
+/** Ton der Video-Status wie bei WhatsApp (lautlos bzw. Vibration stumm, gemerkt nur bei lautem Handy) und Speichern von Status. */
 class StoryMediaTest {
-    private val loud = Phone(Ringer.NORMAL, doNotDisturb = false, mediaVolume = 7)
+    private val unmuted = StorySound.Choice(saved = false)
+    private val mutedSaved = StorySound.Choice(saved = true)
 
-    // ---------------------------------------------------------------- Ton: automatisch
+    // ---------------------------------------------------------------- Ton: Klingelmodus
 
     @Test
-    fun automaticFollowsThePhone() {
-        assertFalse("laut, Medienlautstärke da: mit Ton", StorySound.muted(null, loud))
-        assertTrue("Vibration: stumm", StorySound.muted(null, loud.copy(ringer = Ringer.VIBRATE)))
-        assertTrue("lautlos: stumm", StorySound.muted(null, loud.copy(ringer = Ringer.SILENT)))
-        assertTrue("„Bitte nicht stören“: stumm", StorySound.muted(null, loud.copy(doNotDisturb = true)))
-        assertTrue("Medienlautstärke 0: Symbol stumm", StorySound.muted(null, loud.copy(mediaVolume = 0)))
+    fun silentOrVibrateAlwaysStartsMuted() {
+        for (ringer in listOf(Ringer.SILENT, Ringer.VIBRATE)) {
+            assertTrue("$ringer, gemerkt mit Ton: trotzdem stumm", StorySound.muted(ringer, unmuted))
+            assertTrue("$ringer, gemerkt stumm: stumm", StorySound.muted(ringer, mutedSaved))
+        }
+        assertFalse("laut, gemerkt mit Ton: mit Ton", StorySound.muted(Ringer.NORMAL, unmuted))
+        assertTrue("laut, gemerkt stumm: stumm", StorySound.muted(Ringer.NORMAL, mutedSaved))
+        assertFalse("anfangs (nichts gemerkt): bei lautem Handy mit Ton", StorySound.muted(Ringer.NORMAL, StorySound.Choice(saved = StorySound.parse(null))))
     }
 
     @Test
-    fun ringerModesAndDoNotDisturbFilters() {
+    fun ringerModes() {
         assertEquals(Ringer.NORMAL, StorySound.ringer(AudioManager.RINGER_MODE_NORMAL))
         assertEquals(Ringer.VIBRATE, StorySound.ringer(AudioManager.RINGER_MODE_VIBRATE))
         assertEquals(Ringer.SILENT, StorySound.ringer(AudioManager.RINGER_MODE_SILENT))
         assertEquals("Unbekannter Modus: nicht ohne Grund stumm", Ringer.NORMAL, StorySound.ringer(42))
-        assertFalse(StorySound.doNotDisturb(NotificationManager.INTERRUPTION_FILTER_ALL))
-        assertFalse(StorySound.doNotDisturb(NotificationManager.INTERRUPTION_FILTER_UNKNOWN))
-        assertTrue(StorySound.doNotDisturb(NotificationManager.INTERRUPTION_FILTER_PRIORITY))
-        assertTrue(StorySound.doNotDisturb(NotificationManager.INTERRUPTION_FILTER_NONE))
-        assertTrue(StorySound.doNotDisturb(NotificationManager.INTERRUPTION_FILTER_ALARMS))
     }
 
-    // ---------------------------------------------------------------- Ton: eigene Wahl
+    // ---------------------------------------------------------------- Ton: antippen und Lauter-Taste
 
     @Test
-    fun manualChoiceWinsOverThePhone() {
-        val quiet = listOf(loud.copy(ringer = Ringer.SILENT), loud.copy(ringer = Ringer.VIBRATE), loud.copy(doNotDisturb = true), loud.copy(mediaVolume = 0))
-        (quiet + loud).forEach { phone ->
-            assertTrue("eigene Wahl stumm bei $phone", StorySound.muted(true, phone))
-            assertFalse("eigene Wahl mit Ton bei $phone", StorySound.muted(false, phone))
-        }
-    }
-
-    @Test
-    fun toggleFlipsWhatIsShown() {
-        assertTrue("automatisch mit Ton → stumm", StorySound.toggled(null, loud))
-        assertFalse("automatisch stumm (lautlos) → mit Ton", StorySound.toggled(null, loud.copy(ringer = Ringer.SILENT)))
-        assertFalse(StorySound.toggled(true, loud))
-        assertTrue(StorySound.toggled(false, loud.copy(ringer = Ringer.SILENT)))
+    fun toggleIsRememberedOnlyWhenThePhoneIsLoud() {
+        val loudOff = StorySound.toggled(Ringer.NORMAL, unmuted)
+        assertTrue("laut: antippen schaltet stumm und merkt es", loudOff.saved && StorySound.muted(Ringer.NORMAL, loudOff))
+        assertFalse("… und wieder mit Ton", StorySound.toggled(Ringer.NORMAL, loudOff).saved)
+        val silentOn = StorySound.toggled(Ringer.SILENT, mutedSaved)
+        assertFalse("lautlos: antippen gibt Ton", StorySound.muted(Ringer.SILENT, silentOn))
+        assertTrue("… gemerkt wird es nicht", silentOn.saved)
+        assertTrue("lautlos, nochmal antippen: wieder stumm", StorySound.muted(Ringer.SILENT, StorySound.toggled(Ringer.SILENT, silentOn)))
+        // Wird das Handy laut, gilt wieder die gemerkte Wahl, nicht die aus der Zeit auf lautlos.
+        assertTrue("danach laut: gemerkte Wahl (stumm)", StorySound.muted(Ringer.NORMAL, silentOn))
     }
 
     @Test
-    fun volumeUpOnlyLiftsMuting() {
-        assertEquals(false, StorySound.afterVolumeUp(true, loud))
-        assertEquals("automatisch stumm (Vibration) → mit Ton", false, StorySound.afterVolumeUp(null, loud.copy(ringer = Ringer.VIBRATE)))
-        assertNull("automatisch mit Ton bleibt automatisch", StorySound.afterVolumeUp(null, loud))
-        assertEquals(false, StorySound.afterVolumeUp(false, loud))
-    }
-
-    // ---------------------------------------------------------------- Ton: zurück auf automatisch
-
-    @Test
-    fun backToAutomaticForgetsTheOwnChoice() {
-        val silent = loud.copy(ringer = Ringer.SILENT)
-        listOf(true, false, null).forEach { manual ->
-            assertNull("angehakt: automatisch (vorher $manual)", StorySound.withAutomatic(true, manual, loud))
-        }
-        // Danach folgt der Ton wieder dem Handy – auch wenn sich der Klingelmodus später ändert.
-        val after = StorySound.withAutomatic(true, false, silent)
-        assertTrue("eigene Wahl „mit Ton“ vergessen, lautlos: stumm", StorySound.muted(after, silent))
-        assertFalse("Handy wieder laut: mit Ton", StorySound.muted(after, loud))
-        assertTrue("Vibration: stumm", StorySound.muted(after, loud.copy(ringer = Ringer.VIBRATE)))
+    fun volumeUpLiftsMuting() {
+        val vibrate = StorySound.afterVolumeUp(Ringer.VIBRATE, unmuted)
+        assertFalse("Vibration: lauter → mit Ton", StorySound.muted(Ringer.VIBRATE, vibrate))
+        assertFalse("… ohne etwas zu merken", vibrate.saved)
+        val loud = StorySound.afterVolumeUp(Ringer.NORMAL, mutedSaved)
+        assertFalse("laut, gemerkt stumm: lauter → mit Ton, gemerkt", loud.saved)
+        assertEquals("schon mit Ton: bleibt", unmuted, StorySound.afterVolumeUp(Ringer.NORMAL, unmuted))
     }
 
     @Test
-    fun uncheckingAutomaticKeepsWhatIsHeard() {
-        val silent = loud.copy(ringer = Ringer.SILENT)
-        assertEquals("automatisch mit Ton → eigene Wahl mit Ton", false, StorySound.withAutomatic(false, null, loud))
-        assertEquals("automatisch stumm → eigene Wahl stumm", true, StorySound.withAutomatic(false, null, silent))
-        assertEquals("eigene Wahl bleibt", true, StorySound.withAutomatic(false, true, loud))
-        assertEquals(false, StorySound.withAutomatic(false, false, silent))
-        // Am Ton ändert das Abhaken nie etwas, nur dass er dem Handy nicht mehr folgt.
-        for (phone in listOf(loud, silent, loud.copy(doNotDisturb = true), loud.copy(mediaVolume = 0))) {
-            for (manual in listOf(true, false, null)) {
-                assertEquals(StorySound.muted(manual, phone), StorySound.muted(StorySound.withAutomatic(false, manual, phone), phone))
-            }
-        }
-    }
-
-    @Test
-    fun automaticIsStoredAsNoChoice() {
-        // Automatisch = kein gespeicherter Wert (StorySoundPrefs entfernt den Eintrag); Unbekanntes gilt als automatisch.
-        assertNull(StorySound.parse(null))
-        assertNull(StorySound.withAutomatic(true, StorySound.parse(StorySound.stored(true)), loud))
-    }
-
-    @Test
-    fun storedChoiceRoundTrips() {
-        assertNull(StorySound.parse(null))
-        assertNull(StorySound.parse("kaputt"))
+    fun storedChoice() {
+        assertTrue(StorySound.parse("off"))
+        assertFalse(StorySound.parse("on"))
+        assertFalse("früher „automatisch“ (kein Eintrag): mit Ton", StorySound.parse(null))
         listOf(true, false).forEach { assertEquals(it, StorySound.parse(StorySound.stored(it))) }
     }
 
@@ -158,8 +115,8 @@ class StoryMediaTest {
         val en = load("values")
         val de = load("values-de")
         assertEquals(en.keys, de.keys)
-        assertTrue(en.keys.containsAll(listOf("story_sound_on", "story_sound_off", "story_sound_auto", "story_sound_auto_done", "story_save", "story_save_waiting", "story_save_not_loaded")))
-        assertEquals("Ton automatisch (nach Klingelmodus)", de["story_sound_auto"])
+        assertTrue(en.keys.containsAll(listOf("story_sound_on", "story_sound_off", "story_save", "story_save_waiting", "story_save_not_loaded")))
+        assertFalse("„Ton automatisch“ gibt es nicht mehr", "story_sound_auto" in en.keys)
         assertEquals("Ton einschalten", de["story_sound_on"])
         assertEquals("Ton ausschalten", de["story_sound_off"])
     }

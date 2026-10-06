@@ -1,13 +1,10 @@
 package eu.threedns.meshup.ui.stories
 
-import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioManager
-import android.os.Handler
-import android.os.Looper
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
@@ -21,36 +18,39 @@ import androidx.core.content.edit
 import eu.threedns.meshup.ui.components.VolumeKeys
 
 /**
- * Ton der Video-Status wie bei Instagram/WhatsApp: Das Lautsprecher-Symbol oben im Betrachter schaltet ihn aus und an.
- * Diese eigene Wahl gilt für alle folgenden Video-Status und übersteht Neustarts ([StorySoundPrefs]), bis man wieder
- * umschaltet – oder zurück auf automatisch stellt (langer Druck aufs Symbol, im Menü ⋮ „Ton automatisch“). Automatisch
- * richtet er sich nach dem Handy: lautlos, Vibration, „Bitte nicht stören“ oder Medienlautstärke 0 – dann stumm. Reine
- * Entscheidung ohne Android, für Tests.
+ * Ton der Video-Status wie bei WhatsApp:
+ *  - Handy lautlos oder auf Vibration: immer stumm – bis man aufs Lautsprecher-Symbol tippt oder die Lauter-Taste drückt.
+ *    Das gilt nur, solange der Betrachter offen ist, und wird nicht gemerkt.
+ *  - Handy laut: die gemerkte Wahl (anfangs mit Ton). Nur hier wird Umschalten gemerkt ([StorySoundPrefs]) – auch über
+ *    Neustarts.
+ * Früher gab es dazu „Ton automatisch (nach Klingelmodus)“ samt „Bitte nicht stören“ und Medienlautstärke – das entfällt.
+ * Reine Entscheidung ohne Android, für Tests.
  */
 object StorySound {
     /** Klingelmodus des Handys (AudioManager.RINGER_MODE_*). */
     enum class Ringer { NORMAL, VIBRATE, SILENT }
 
-    /** Was das Handy gerade vorgibt. */
-    data class Phone(val ringer: Ringer, val doNotDisturb: Boolean, val mediaVolume: Int) {
-        /** Ohne eigene Wahl stumm: nur bei „laut“, ohne „Bitte nicht stören“ und mit Medienlautstärke gibt es Ton. */
-        val quiet: Boolean get() = ringer != Ringer.NORMAL || doNotDisturb || mediaVolume <= 0
-    }
-
-    /** Stumm? [manual]: eigene Wahl (true = stumm, false = mit Ton) oder null = automatisch nach [phone]. */
-    fun muted(manual: Boolean?, phone: Phone): Boolean = manual ?: phone.quiet
-
-    /** Eigene Wahl nach dem Antippen des Symbols: das Gegenteil von dem, was gerade gilt. */
-    fun toggled(manual: Boolean?, phone: Phone): Boolean = !muted(manual, phone)
-
-    /** Eigene Wahl nach der Lauter-Taste (wie bei Instagram): hebt eine Stummschaltung auf, sonst bleibt alles. */
-    fun afterVolumeUp(manual: Boolean?, phone: Phone): Boolean? = if (muted(manual, phone)) false else manual
+    /** Lautlos oder Vibration: Status-Videos fangen stumm an. */
+    fun quiet(ringer: Ringer): Boolean = ringer != Ringer.NORMAL
 
     /**
-     * „Ton automatisch (nach Klingelmodus)“ angehakt ([automatic] = true): eigene Wahl vergessen, der Ton folgt wieder dem
-     * Handy. Abgehakt: was gerade gilt, wird zur eigenen Wahl – am Ton ändert sich dabei nichts.
+     * Wahl des Tons: [saved] = gemerkt für ein lautes Handy (true = stumm), [session] = in diesem Betrachter bei lautlosem
+     * Handy (null = noch nichts gewählt, also stumm).
      */
-    fun withAutomatic(automatic: Boolean, manual: Boolean?, phone: Phone): Boolean? = if (automatic) null else manual ?: phone.quiet
+    data class Choice(val saved: Boolean, val session: Boolean? = null)
+
+    fun muted(ringer: Ringer, choice: Choice): Boolean = if (quiet(ringer)) choice.session ?: true else choice.saved
+
+    /** Symbol angetippt: das Gegenteil von dem, was gerade gilt – gemerkt nur bei lautem Handy. */
+    fun toggled(ringer: Ringer, choice: Choice): Choice =
+        if (quiet(ringer)) choice.copy(session = !muted(ringer, choice)) else choice.copy(saved = !choice.saved)
+
+    /** Lauter-Taste: hebt eine Stummschaltung auf (bei lautem Handy gemerkt), sonst bleibt alles. */
+    fun afterVolumeUp(ringer: Ringer, choice: Choice): Choice = when {
+        !muted(ringer, choice) -> choice
+        quiet(ringer) -> choice.copy(session = false)
+        else -> choice.copy(saved = false)
+    }
 
     fun ringer(mode: Int): Ringer = when (mode) {
         AudioManager.RINGER_MODE_SILENT -> Ringer.SILENT
@@ -58,122 +58,82 @@ object StorySound {
         else -> Ringer.NORMAL
     }
 
-    /** „Bitte nicht stören“ an (NotificationManager.INTERRUPTION_FILTER_*): nur Wichtiges, nur Wecker oder gar nichts. */
-    fun doNotDisturb(filter: Int): Boolean = filter == NotificationManager.INTERRUPTION_FILTER_PRIORITY ||
-        filter == NotificationManager.INTERRUPTION_FILTER_NONE ||
-        filter == NotificationManager.INTERRUPTION_FILTER_ALARMS
+    /** Gespeicherte Wahl (SharedPreferences): „off“ = stumm, sonst mit Ton – auch die frühere „automatisch“ (kein Eintrag). */
+    fun parse(stored: String?): Boolean = stored == OFF
 
-    /** Gespeicherter Wert der eigenen Wahl (SharedPreferences) – „off“ = stumm, „on“ = mit Ton, sonst automatisch. */
-    fun parse(stored: String?): Boolean? = when (stored) {
-        OFF -> true
-        ON -> false
-        else -> null
-    }
-
-    fun stored(manual: Boolean): String = if (manual) OFF else ON
+    fun stored(muted: Boolean): String = if (muted) OFF else ON
 
     private const val ON = "on"
     private const val OFF = "off"
 }
 
-/** Eigene Wahl für den Ton der Video-Status – übersteht einen Neustart (wie der Filter der Chatliste). */
+/** Gemerkte Wahl für den Ton der Video-Status bei lautem Handy – übersteht einen Neustart (wie der Filter der Chatliste). */
 class StorySoundPrefs(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("story_viewer", Context.MODE_PRIVATE)
 
-    var manual: Boolean?
+    var muted: Boolean
         get() = StorySound.parse(prefs.getString(SOUND, null))
-        set(value) = prefs.edit { if (value == null) remove(SOUND) else putString(SOUND, StorySound.stored(value)) }
+        set(value) = prefs.edit { putString(SOUND, StorySound.stored(value)) }
 
     private companion object {
         const val SOUND = "sound"
     }
 }
 
-/**
- * Klingelmodus, „Bitte nicht stören“ und Medienlautstärke lesen – alles ohne Berechtigung (nur das Ändern von
- * „Bitte nicht stören“ bräuchte eine).
- */
-fun readPhoneSound(context: Context): StorySound.Phone {
+/** Klingelmodus lesen – ohne Berechtigung. */
+fun readRinger(context: Context): StorySound.Ringer {
     val audio = runCatching { context.getSystemService(AudioManager::class.java) }.getOrNull()
-    val notifications = runCatching { context.getSystemService(NotificationManager::class.java) }.getOrNull()
-    return StorySound.Phone(
-        ringer = StorySound.ringer(runCatching { audio?.ringerMode }.getOrNull() ?: AudioManager.RINGER_MODE_NORMAL),
-        doNotDisturb = StorySound.doNotDisturb(
-            runCatching { notifications?.currentInterruptionFilter }.getOrNull() ?: NotificationManager.INTERRUPTION_FILTER_ALL,
-        ),
-        mediaVolume = runCatching { audio?.getStreamVolume(AudioManager.STREAM_MUSIC) }.getOrNull() ?: 1,
-    )
+    return StorySound.ringer(runCatching { audio?.ringerMode }.getOrNull() ?: AudioManager.RINGER_MODE_NORMAL)
 }
 
-/** Ton der Video-Status im Betrachter: eigene Wahl (gemerkt) und der Stand des Handys. */
+/** Ton der Video-Status im Betrachter: gemerkte Wahl, Wahl dieses Betrachters bei lautlosem Handy und der Klingelmodus. */
 @Stable
-class StorySoundState(private val prefs: StorySoundPrefs, phone: StorySound.Phone) {
-    var manual by mutableStateOf(prefs.manual)
+class StorySoundState(private val prefs: StorySoundPrefs, ringer: StorySound.Ringer) {
+    var choice by mutableStateOf(StorySound.Choice(saved = prefs.muted))
         private set
-    var phone by mutableStateOf(phone)
+    var ringer by mutableStateOf(ringer)
         internal set
 
-    val muted: Boolean get() = StorySound.muted(manual, phone)
+    val muted: Boolean get() = StorySound.muted(ringer, choice)
 
-    /** Ohne eigene Wahl: Ton nach Klingelmodus, „Bitte nicht stören“ und Medienlautstärke. */
-    val automatic: Boolean get() = manual == null
+    /** Symbol angetippt (bei lautem Handy gemerkt, sonst nur bis der Betrachter zugeht). */
+    fun toggle() = apply(StorySound.toggled(ringer, choice))
 
-    /** Symbol angetippt: gilt ab jetzt für alle Video-Status, bis wieder umgeschaltet wird. */
-    fun toggle() = choose(StorySound.toggled(manual, phone))
+    fun volumeUp() = apply(StorySound.afterVolumeUp(ringer, choice))
 
-    /** Zurück auf automatisch ([on] = true; langer Druck aufs Symbol, Menü) bzw. den Stand als eigene Wahl festhalten. */
-    fun setAutomatic(on: Boolean) = choose(StorySound.withAutomatic(on, manual, phone))
-
-    fun volumeUp() {
-        StorySound.afterVolumeUp(manual, phone)?.let { if (it != manual) choose(it) }
-    }
-
-    /** Neuer Video-Status: Stand des Handys frisch lesen (falls eine Änderung ohne Rundruf kam). */
+    /** Neuer Video-Status: Klingelmodus frisch lesen (falls eine Änderung ohne Rundruf kam). */
     fun refresh(context: Context) {
-        phone = readPhoneSound(context)
+        ringer = readRinger(context)
     }
 
-    private fun choose(value: Boolean?) {
-        manual = value
-        prefs.manual = value
+    private fun apply(next: StorySound.Choice) {
+        if (next.saved != choice.saved) prefs.muted = next.saved
+        choice = next
     }
 }
 
 /**
- * Ton der Video-Status, solange der Betrachter offen ist: Klingelmodus, „Bitte nicht stören“ und Lautstärke werden live
- * übernommen (gilt nur ohne eigene Wahl), die Lauter-Taste hebt eine Stummschaltung auf ([VolumeKeys]).
+ * Ton der Video-Status, solange der Betrachter offen ist: Der Klingelmodus wird live übernommen (lautlos bzw. Vibration →
+ * stumm), die Lauter-Taste hebt eine Stummschaltung auf ([VolumeKeys]).
  */
 @Composable
 fun rememberStorySound(): StorySoundState {
     val context = LocalContext.current.applicationContext
-    val state = remember { StorySoundState(StorySoundPrefs(context), readPhoneSound(context)) }
+    val state = remember { StorySoundState(StorySoundPrefs(context), readRinger(context)) }
     DisposableEffect(context) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(c: Context?, intent: Intent?) {
-                state.phone = readPhoneSound(context)
+                state.ringer = readRinger(context)
             }
         }
-        val filter = IntentFilter().apply {
-            addAction(AudioManager.RINGER_MODE_CHANGED_ACTION)
-            addAction(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED)
-            // Nicht öffentlich, aber seit Jahren vom System gesendet: Lautstärke geändert (etwa über den Regler). Kommt er
-            // nicht, gilt der neue Stand ab dem nächsten Video-Status bzw. Tastendruck.
-            addAction(VOLUME_CHANGED_ACTION)
-        }
-        val registered = runCatching { ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED) }.isSuccess
-        val main = Handler(Looper.getMainLooper())
-        val unlisten = VolumeKeys.listen { up ->
-            if (up) state.volumeUp()
-            // Die Taste ändert die Lautstärke erst gleich danach.
-            main.postDelayed({ state.phone = readPhoneSound(context) }, 200)
-        }
+        val registered = runCatching {
+            ContextCompat.registerReceiver(context, receiver, IntentFilter(AudioManager.RINGER_MODE_CHANGED_ACTION), ContextCompat.RECEIVER_NOT_EXPORTED)
+        }.isSuccess
+        val unlisten = VolumeKeys.listen { up -> if (up) state.volumeUp() }
         onDispose {
             unlisten()
-            main.removeCallbacksAndMessages(null)
             if (registered) runCatching { context.unregisterReceiver(receiver) }
         }
     }
     return state
 }
-
-private const val VOLUME_CHANGED_ACTION = "android.media.VOLUME_CHANGED_ACTION"

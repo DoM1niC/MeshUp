@@ -20,7 +20,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -58,7 +57,6 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -452,24 +450,14 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
                         }
                     }
                 }
-                // Lautsprecher wie bei Instagram/WhatsApp: nur bei Video-Status (auch aus einem anderen Netz). Langer Druck:
-                // zurück auf automatisch (nach Klingelmodus) – wie der Eintrag im Menü ⋮.
+                // Lautsprecher wie bei WhatsApp: nur bei Video-Status (auch aus einem anderen Netz). Lautlos bzw. Vibration:
+                // stumm, bis man hier tippt oder lauter drückt (StorySound).
                 if (current.kind == StoryKind.VIDEO) {
-                    val autoLabel = stringResource(R.string.story_sound_auto)
                     Box(
                         Modifier
                             .size(48.dp)
                             .clip(CircleShape)
-                            .combinedClickable(
-                                role = Role.Button,
-                                onLongClickLabel = autoLabel,
-                                onLongClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    sound.setAutomatic(true)
-                                    Toast.makeText(context, R.string.story_sound_auto_done, Toast.LENGTH_SHORT).show()
-                                },
-                                onClick = { sound.toggle() },
-                            ),
+                            .clickable(role = Role.Button, onClick = { sound.toggle() }),
                         contentAlignment = Alignment.Center,
                     ) {
                         ChromeIcon(
@@ -486,18 +474,6 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
                     IconButton(onClick = { menu = true }) { ChromeIcon(Icons.Filled.MoreVert, stringResource(R.string.story_menu), chrome) }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(text = { Text(stringResource(R.string.story_save)) }, onClick = { save(current) })
-                        // Ton automatisch (nach Klingelmodus): angehakt ohne eigene Wahl; antippen schaltet um.
-                        if (current.kind == StoryKind.VIDEO) {
-                            val automatic = sound.automatic
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.story_sound_auto)) },
-                                trailingIcon = { Checkbox(checked = automatic, onCheckedChange = null) },
-                                onClick = {
-                                    menu = false
-                                    sound.setAutomatic(!automatic)
-                                },
-                            )
-                        }
                         if (!own) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(if (muted) R.string.story_unmute else R.string.story_mute)) },

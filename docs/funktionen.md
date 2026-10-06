@@ -269,14 +269,12 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   beim Loslassen nur weiter, ohne zu blättern (`ui/stories/StoryTaps.kt`); Antworten landen mit
   Status-Zitat im Chat, bei eigenen Status die Aufrufe. Im Querformat stehen neben „Antworten“ wie bei
   WhatsApp Schnell-Emojis (😂 😮 😍 😢 👏 🔥) – antippen schickt das Emoji als Antwort
-- **Ton der Video-Status:** Lautsprecher-Symbol oben (wie bei Instagram/WhatsApp, auch bei Status aus
-  einem anderen Netz). Antippen schaltet den Ton aus bzw. an; die Wahl gilt für alle folgenden
-  Video-Status und übersteht Neustarts, bis man wieder umschaltet – oder zurück auf automatisch stellt
-  (langer Druck aufs Symbol bzw. im Menü ⋮ „Ton automatisch (nach Klingelmodus)“ mit Haken; abgehakt
-  bleibt der gerade gehörte Stand als eigene Wahl). Ohne eigene Wahl folgt der Ton dem Handy: lautlos, Vibration, „Bitte nicht stören“ oder Medienlautstärke 0 – stumm, sonst mit Ton (live,
-  auch beim Umschalten während des Ansehens). Stumm holt sich das Video keinen Audiofokus, laufende Musik
-  spielt weiter; die Lauter-Taste hebt die Stummschaltung auf. Am Computer Klick bzw. Taste M, gemerkt
-  im Browser-Speicher, Rechtsklick → „Ton automatisch“ bzw. Umschalt+M zurück auf automatisch; sperrt der
+- **Ton der Video-Status** wie bei WhatsApp: Lautsprecher-Symbol oben (auch bei Status aus einem anderen Netz).
+  Steht das Handy auf lautlos oder Vibration, sind Status-Videos immer stumm – bis man aufs Symbol tippt oder die
+  Lauter-Taste drückt; das gilt nur, solange der Betrachter offen ist, und wird nicht gemerkt. Ist das Handy laut, gilt
+  die gemerkte Wahl (anfangs mit Ton); nur dann wird Umschalten gemerkt, auch über Neustarts (live, auch beim
+  Umschalten des Klingelmodus während des Ansehens). Stumm holt sich das Video keinen Audiofokus, laufende Musik spielt
+  weiter. Am Computer Klick bzw. Taste M, gemerkt im Browser-Speicher (einen Klingelmodus gibt es dort nicht); sperrt der
   Browser Ton ohne Klick, läuft es stumm, ein Klick schaltet ihn ein
 - **Speichern** (⋮ im Betrachter, am Computer das Download-Symbol): eigene und fremde Status, auch aus
   einem anderen Netz – Fotos nach „Pictures/MeshUp“, Videos nach „Movies/MeshUp“ (ohne
