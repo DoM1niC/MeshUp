@@ -483,17 +483,18 @@ class DemoFiles {
     this.log = [];
   }
 
-  add(id, { bytes, name, mime = 'video/mp4', thumb = null, w = 0, h = 0, ms = 0, delayMs = 0, onPhone = true, phoneMs = 200, own = false, audio = null }) {
+  add(id, { bytes, name, mime = 'video/mp4', thumb = null, w = 0, h = 0, ms = 0, delayMs = 0, onPhone = true, phoneMs = 200, own = false, audio = null, videoNote = false }) {
     const chunkSize = chunkSizeFor(bytes.length);
     const chunks = Math.max(1, Math.ceil(bytes.length / chunkSize));
-    this.files.set(id, { bytes, name, mime, thumb, w, h, ms, delayMs, chunkSize, chunks, have: onPhone ? chunks : 0, wanted: false, phoneMs, own, audio, timer: null });
+    this.files.set(id, { bytes, name, mime, thumb, w, h, ms, delayMs, chunkSize, chunks, have: onPhone ? chunks : 0, wanted: false, phoneMs, own, audio, videoNote, timer: null });
   }
 
   /** „file“ im Nachrichten-JSON wie messageJson in DesktopApi.kt. */
   json(id) {
     const f = this.files.get(id);
     const complete = f.have >= f.chunks;
-    return { name: f.name, size: f.bytes.length, mime: f.mime, complete, have: f.have, chunks: f.chunks, own: f.own, wanted: f.wanted, thumb: !!f.thumb, w: f.w, h: f.h, ms: f.ms, audio: complete ? f.audio : null };
+    // videoNote wie DesktopApi.kt (Videonotiz, rund im Chat); ältere Handys schicken es nicht.
+    return { name: f.name, size: f.bytes.length, mime: f.mime, complete, have: f.have, chunks: f.chunks, own: f.own, wanted: f.wanted, thumb: !!f.thumb, w: f.w, h: f.h, ms: f.ms, audio: complete ? f.audio : null, videoNote: f.videoNote };
   }
 
   /** Antwort auf eine Anfrage nach Dateien; undefined, wenn sie keine ist. */
@@ -558,6 +559,8 @@ function makeDemoVideos(dir) {
     'hoch.mp4': { w: 360, h: 640, ms: 6000, args: ['-f', 'lavfi', '-i', 'testsrc2=size=360x640:rate=30', ...tone(660), '-t', '6', ...h264('800k'), '-c:a', 'aac', '-b:a', '96k'] },
     // GIF-artig: kurz, ohne Ton.
     'gif.mp4': { w: 400, h: 400, ms: 3000, args: ['-f', 'lavfi', '-i', 'testsrc2=size=400x400:rate=25', '-t', '3', ...h264('500k'), '-an'] },
+    // Videonotiz: quadratisch wie aus der App (480 × 480, H.264 + AAC), kurz – zum Testen des Endes.
+    'note.mp4': { w: 480, h: 480, ms: 2500, args: ['-f', 'lavfi', '-i', 'testsrc2=size=480x480:rate=30', ...tone(520), '-t', '2.5', ...h264('700k'), '-c:a', 'aac', '-b:a', '64k'] },
     // Lang und groß genug zum Streamen (etwa 40 Stücke).
     'lang.mp4': { w: 640, h: 360, ms: 40000, args: ['-f', 'lavfi', '-i', 'testsrc=size=640x360:rate=30', ...tone(330), '-t', '40', ...cbr('2000k'), '-c:a', 'aac', '-b:a', '96k'] },
   };

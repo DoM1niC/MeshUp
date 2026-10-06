@@ -4,7 +4,8 @@
    openSendMenu, videoBox, sweepVideos, pauseVideos, MeshPhoneCompat, pollMessages, locationRequestEl, requestLiveLocation, canRequestLiveLocation, cardEl, cardPreview, openMessageInfo,
    musicEl, isAudioFile, pauseMusic, musicPreview, toggleEmojiPanel, openReactionPicker, attachEmojiSuggest, updateEmojiSuggest, hideEmojiSuggest, emojiUsed,
    MeshNotify, MeshMotion, pollEnded, pollStatus, schedulePollRender, locreqState, locreqUntil, scheduleLocreqRender, locreqConfirm,
-   MeshEmoticons, chatRowMenuButton, onChatRowContextMenu, onChatRowMenuKey, MeshImageFile, callDuration, MeshNetCaps */
+   MeshEmoticons, chatRowMenuButton, onChatRowContextMenu, onChatRowMenuKey, MeshImageFile, callDuration, MeshNetCaps,
+   videoNoteEl, sweepVideoNotes, MeshVideoNoteState */
 
 /*
  * Oberfläche von MeshUp am Computer. Alle Daten kommen per RPC vom Handy (window.meshup.rpc);
@@ -1546,7 +1547,9 @@ function quoteThumb(m) {
   const fileImage = MeshImageFile.showsAsImage(m);
   if (!video && !fileImage && !(m.kind === KIND.IMAGE && m.image)) return null;
   const img = h('img', { alt: '' });
-  const el = h('div', { class: `q-thumb${video ? ' video' : ''}` }, img, video ? icon('play') : null);
+  // Videonotiz: rundes Vorschaubild ohne Play-Zeichen (wie in der App).
+  const note = MeshVideoNoteState.isVideoNote(m);
+  const el = h('div', { class: `q-thumb${note ? ' round' : video ? ' video' : ''}` }, img, video && !note ? icon('play') : null);
   if (video && !m.file?.thumb) return el;
   (video || fileImage ? loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true }) : loadMedia(m.id, { message: m.id }))
     .then((url) => setImageSource(img, url))
@@ -2155,26 +2158,38 @@ function actionsEl(m) {
   return h('div', { class: 'actions' }, (m.outgoing ? [more, react, reply] : [reply, react, more]).filter(Boolean));
 }
 
+/** Zitat über einer Antwort; ein Klick springt zur zitierten Nachricht. null = keine Antwort. */
+function replyQuoteEl(m) {
+  if (!m.reply || m.deleted) return null;
+  // Zitiertes Foto oder Video (wenn geladen): mit Vorschaubild und „🎥 Video“ statt „Datei“.
+  const target = m.reply.id ? S.msgs.find((x) => x.id === m.reply.id) : null;
+  const thumb = quoteThumb(target);
+  const q = quoteEl(thumb ? { sender: m.reply.sender, text: replyText(target), kind: target.kind } : m.reply, thumb);
+  if (m.reply.id) {
+    q.classList.add('clickable');
+    q.title = t('jump_to_message');
+    q.onclick = (e) => {
+      e.stopPropagation();
+      jumpTo(S.open, m.reply.id);
+    };
+  }
+  return q;
+}
+
+/** Über einer Videonotiz (videonote.js): „Weitergeleitet“ und das Zitat in einer kleinen Blase; null = nichts davon. */
+function noteHeadEl(m) {
+  const quote = replyQuoteEl(m);
+  if (!m.forwarded && !quote) return null;
+  return h('div', { class: 'note-head' }, m.forwarded ? h('div', { class: 'forwarded' }, icon('forward'), t('forwarded')) : null, quote);
+}
+
 function bubbleEl(m, showSender) {
   const bubble = h('div', { class: 'bubble' });
   if (showSender) bubble.append(senderEl(m));
   if (m.forwarded && !m.deleted) bubble.append(h('div', { class: 'forwarded' }, icon('forward'), t('forwarded')));
   if (m.story && !m.deleted) bubble.append(storyQuoteEl(m));
-  if (m.reply && !m.deleted) {
-    // Zitiertes Foto oder Video (wenn geladen): mit Vorschaubild und „🎥 Video“ statt „Datei“.
-    const target = m.reply.id ? S.msgs.find((x) => x.id === m.reply.id) : null;
-    const thumb = quoteThumb(target);
-    const q = quoteEl(thumb ? { sender: m.reply.sender, text: replyText(target), kind: target.kind } : m.reply, thumb);
-    if (m.reply.id) {
-      q.classList.add('clickable');
-      q.title = t('jump_to_message');
-      q.onclick = (e) => {
-        e.stopPropagation();
-        jumpTo(S.open, m.reply.id);
-      };
-    }
-    bubble.append(q);
-  }
+  const quote = replyQuoteEl(m);
+  if (quote) bubble.append(quote);
   const caption = (text) => h('div', { class: 'text' }, textWithLinks(text), h('span', { class: 'meta-space' }));
   if (m.deleted) {
     bubble.append(h('div', { class: 'text deleted' }, m.outgoing ? t('deleted_mine') : t('deleted'), h('span', { class: 'meta-space' })), metaEl(m));
@@ -2320,7 +2335,14 @@ function messageRow(m, album, first, showSender, group, directAvatars) {
     row.append(h('div', { class: 'gutter' }, first ? avatar(gutterAvatarId(m, directAvatars), 28, m.sender, m.senderKey) : null));
   }
   const count = plainText(m) ? emojiCount(m.text) : 0;
-  const content = album ? albumBubble(album, showSender) : count ? bigEmojiEl(m, count, showSender) : bubbleEl(m, showSender);
+  // Videonotiz: runder Kreis ohne Blase (videonote.js); ältere Handys schicken file.videoNote nicht – dann ein Video.
+  const content = album
+    ? albumBubble(album, showSender)
+    : count
+      ? bigEmojiEl(m, count, showSender)
+      : MeshVideoNoteState.isVideoNote(m)
+        ? videoNoteEl(m, showSender)
+        : bubbleEl(m, showSender);
   const actions = actionsEl(m);
   if (m.outgoing) row.append(...[actions, failedEl(album || [m]), content].filter(Boolean));
   else row.append(content, actions);
@@ -2527,6 +2549,7 @@ function renderMessages(toBottom = false, { animate = false, restore = null } = 
   }
   if (focused !== document.activeElement && focused?.isConnected && box.contains(focused)) focused.focus({ preventScroll: true });
   sweepVideos();
+  sweepVideoNotes();
   // Neu unten angekommen (eigene oder fremde).
   const arrived = out.slice(lastKept + 1).filter((el) => fresh.has(el));
   const end = !(restore && !restore.bottom) && (toBottom || follow || restore?.bottom || (arrived.length > 0 && gap < 120));
@@ -3039,6 +3062,7 @@ function replyText(m) {
   if (m.kind === KIND.VOICE) return `🎤 ${t('voice_message', { duration: duration(m.voice?.ms) })}`;
   if (m.kind === KIND.LOCATION) return `📍 ${t('location')}`;
   if (m.kind === KIND.LOCATION_REQUEST && m.locationRequest) return m.outgoing ? t('locreq_preview_out') : t('locreq_preview_in');
+  if (MeshVideoNoteState.isVideoNote(m)) return `📹 ${t('video_note')}`;
   if (m.kind === KIND.FILE && isVideoFile(m)) return `🎥 ${m.text || t('video')}`;
   if (m.kind === KIND.FILE && isAudioFile(m)) return m.text ? `🎵 ${m.text}` : musicPreview(m);
   if (m.kind === KIND.FILE) return `📎 ${m.file?.name || t('file')}`;

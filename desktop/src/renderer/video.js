@@ -1,5 +1,5 @@
 'use strict';
-/* global api, S, h, icon, t, errorText, bytes, duration, loadMedia, openViewer, openMessageFile, phoneProgress, MeshVideoState, pauseMusic, setImageSource */
+/* global api, S, h, icon, t, errorText, bytes, duration, loadMedia, openViewer, openMessageFile, phoneProgress, MeshVideoState, pauseMusic, setImageSource, pauseLoudNote */
 
 /*
  * Videos im Chat wie bei Telegram am Computer: Vorschaubild mit Play-Knopf, Dauer und Größe; ein Klick
@@ -412,8 +412,9 @@ function fullscreenVideo(p) {
   }
 }
 
-/** Alle Videos mit Ton anhalten (außer except) – auch die, die gerade erst laden. */
+/** Alle Videos mit Ton anhalten (außer except) – auch die, die gerade erst laden; ebenso eine Videonotiz mit Ton (videonote.js). */
 function pauseVideos(except = null) {
+  if (typeof pauseLoudNote === 'function') pauseLoudNote();
   for (const q of VP.players.values()) {
     if (q === except || q.gif) continue;
     q.wantPlay = false;
