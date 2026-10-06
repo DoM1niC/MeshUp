@@ -225,6 +225,12 @@ class StoriesViewModel(private val c: AppContainer) : ViewModel() {
     /** Status eines Kontakts stummschalten bzw. wieder zeigen – rein lokal. */
     fun setMuted(key: String, muted: Boolean) = c.appScope.launch { c.settings.setStoryMuted(key, muted) }
 
+    /** Chat mit dem Verfasser von [story] öffnen (Kopfzeile bzw. Menü des Betrachters); [onResult] mit der Chat-ID oder null. */
+    fun chatFor(story: StoryEntity, onResult: (String?) -> Unit) = viewModelScope.launch {
+        val id = runCatching { c.repository.chatForStory(story.authorKey, story.id) }.onFailure { Log.w("Stories", "Chat zum Status", it) }.getOrNull()
+        onResult(id)
+    }
+
     // Status aus einem anderen Netz (P6): ChatRepository schickt die Antwort mit Status-Zitat über die Bridge.
     fun reply(story: StoryEntity, text: String, onDone: (Boolean) -> Unit) = viewModelScope.launch {
         val sent = runCatching { c.repository.sendStoryReply(story.authorKey, story.id, text) }.onFailure { Log.w("Stories", "Antwort auf Status", it) }.getOrNull()

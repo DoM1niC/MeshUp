@@ -234,10 +234,12 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
     var menu by remember { mutableStateOf(false) }
     var confirmMute by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
+    // Chat zum Status wird gesucht bzw. im Netz angelegt: so lange anhalten.
+    var openingChat by remember { mutableStateOf(false) }
     // Link geöffnet (oder sonst etwas davor): anhalten, bis die App wieder vorn ist.
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val away = !lifecycle.isAtLeast(Lifecycle.State.RESUMED)
-    val paused = holding || typing || showViews || confirmDelete || menu || confirmMute || saving || away
+    val paused = holding || typing || showViews || confirmDelete || menu || confirmMute || saving || openingChat || away
     val sound = rememberStorySound()
     val haptics = LocalHapticFeedback.current
     val authorName = people[author]?.name ?: ("~" + author.take(8))
@@ -269,6 +271,17 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
     fun openLink(url: String) {
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
             .onFailure { Toast.makeText(context, R.string.chat_no_browser, Toast.LENGTH_SHORT).show() }
+    }
+
+    // Kopfzeile bzw. „Chat öffnen“: zum Chat mit dem Verfasser – bei Status aus einem anderen Netz der Einzelchat dort
+    // (wird bei Bedarf angelegt, wie bei der Antwort auf einen Status). Der Betrachter schließt dabei.
+    fun openChat(story: StoryEntity) {
+        if (openingChat) return
+        openingChat = true
+        vm.chatFor(story) { id ->
+            openingChat = false
+            if (id != null) nav.openChat(id) else Toast.makeText(context, R.string.story_open_chat_failed, Toast.LENGTH_SHORT).show()
+        }
     }
 
     // Gesten und Video-Ende laufen länger als eine Zusammensetzung – immer die aktuellen Aktionen nehmen.
@@ -408,44 +421,57 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
                 IconButton(onClick = { nav.back() }) { ChromeIcon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.story_close), chrome) }
                 val name = if (own) stringResource(R.string.story_you) else authorName
                 val avatar = if (own) profile.avatarPath else people[author]?.avatarPath
-                Avatar(avatar, 38.dp, name = if (own) profile.name else name, colorKey = author)
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        name,
-                        color = chrome.content,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = LocalTextStyle.current.copy(shadow = shadow),
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(Format.listTime(current.createdAt), color = chrome.secondary, style = small)
-                        val network = current.network
-                        when {
-                            // Eigener Status, im Netz selbst gepostet (status.own, etwa am Handy in WhatsApp).
-                            own && network != null -> {
-                                Spacer(Modifier.width(8.dp))
-                                // Zwei eigene Logins in diesem Netz: über welche Nummer („In WhatsApp gepostet · …2414“).
-                                val account by produceState<String?>(null, current.id) { value = vm.netAccount(current) }
-                                Text(
-                                    account?.let { stringResource(R.string.story_posted_in_net_account, vm.networkName(network), it) }
-                                        ?: stringResource(R.string.story_posted_in_net, vm.networkName(network)),
-                                    color = chrome.secondary,
-                                    style = small,
-                                )
-                            }
-                            network != null -> {
-                                Spacer(Modifier.width(8.dp))
-                                NetBadge(vm.networkName(network))
-                            }
-                            own && current.netChatId != null -> {
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    stringResource(R.string.story_also_on_net, netTarget?.displayName ?: vm.networkName(null)),
-                                    color = chrome.secondary,
-                                    style = small,
-                                )
+                // Avatar und Name fremder Status: tippen öffnet den Chat mit dem Verfasser (auch „Chat öffnen“ im Menü).
+                Row(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(24.dp))
+                        .then(
+                            if (own) Modifier
+                            else Modifier.clickable(role = Role.Button, onClickLabel = stringResource(R.string.story_open_chat)) { openChat(current) },
+                        )
+                        .padding(end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Avatar(avatar, 38.dp, name = if (own) profile.name else name, colorKey = author)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            name,
+                            color = chrome.content,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = LocalTextStyle.current.copy(shadow = shadow),
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(Format.listTime(current.createdAt), color = chrome.secondary, style = small)
+                            val network = current.network
+                            when {
+                                // Eigener Status, im Netz selbst gepostet (status.own, etwa am Handy in WhatsApp).
+                                own && network != null -> {
+                                    Spacer(Modifier.width(8.dp))
+                                    // Zwei eigene Logins in diesem Netz: über welche Nummer („In WhatsApp gepostet · …2414“).
+                                    val account by produceState<String?>(null, current.id) { value = vm.netAccount(current) }
+                                    Text(
+                                        account?.let { stringResource(R.string.story_posted_in_net_account, vm.networkName(network), it) }
+                                            ?: stringResource(R.string.story_posted_in_net, vm.networkName(network)),
+                                        color = chrome.secondary,
+                                        style = small,
+                                    )
+                                }
+                                network != null -> {
+                                    Spacer(Modifier.width(8.dp))
+                                    NetBadge(vm.networkName(network))
+                                }
+                                own && current.netChatId != null -> {
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        stringResource(R.string.story_also_on_net, netTarget?.displayName ?: vm.networkName(null)),
+                                        color = chrome.secondary,
+                                        style = small,
+                                    )
+                                }
                             }
                         }
                     }
@@ -474,6 +500,15 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
                     IconButton(onClick = { menu = true }) { ChromeIcon(Icons.Filled.MoreVert, stringResource(R.string.story_menu), chrome) }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(text = { Text(stringResource(R.string.story_save)) }, onClick = { save(current) })
+                        if (!own) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.story_open_chat)) },
+                                onClick = {
+                                    menu = false
+                                    openChat(current)
+                                },
+                            )
+                        }
                         if (!own) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(if (muted) R.string.story_unmute else R.string.story_mute)) },

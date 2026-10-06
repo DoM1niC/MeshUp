@@ -1599,18 +1599,25 @@ class Networks(
      */
     suspend fun replyToStatus(story: StoryEntity, text: String): String? {
         if (story.network == null || story.netEventId == null) return null
-        val existing = net.chatWith(story.authorKey)?.takeIf { it.netKind == null || it.netKind == KIND_DM }
-        val conv = existing ?: run {
-            val contact = net.extContact(story.authorKey)
-            val bridgeKey = contact?.bridgeKey ?: conversations.get(story.netChatId ?: return null)?.bridgeKey ?: return null
-            val ghostId = contact?.remoteUserId ?: NetIds.ghostIdOf(story.authorKey) ?: return null
-            val id = startChat(bridgeKey, story.network, ghostId, contact?.name).getOrElse {
-                Log.w(TAG, "Einzelchat für die Status-Antwort nicht angelegt: ${it.message}")
-                return null
-            }
-            conversations.get(id)
-        } ?: return null
+        val conv = directChatForStatus(story) ?: return null
         return sendText(conv, text, replyTo = null, story = story)
+    }
+
+    /**
+     * Einzelchat im Netz mit dem Verfasser eines Status – vorhanden oder neu angelegt (für die Status-Antwort und „Chat
+     * öffnen“ im Status-Betrachter). null, wenn es keinen gibt und die Bridge keinen anlegen kann.
+     */
+    suspend fun directChatForStatus(story: StoryEntity): ConversationEntity? {
+        if (story.network == null) return null
+        net.chatWith(story.authorKey)?.takeIf { it.netKind == null || it.netKind == KIND_DM }?.let { return it }
+        val contact = net.extContact(story.authorKey)
+        val bridgeKey = contact?.bridgeKey ?: conversations.get(story.netChatId ?: return null)?.bridgeKey ?: return null
+        val ghostId = contact?.remoteUserId ?: NetIds.ghostIdOf(story.authorKey) ?: return null
+        val id = startChat(bridgeKey, story.network, ghostId, contact?.name).getOrElse {
+            Log.w(TAG, "Einzelchat zum Status nicht angelegt: ${it.message}")
+            return null
+        }
+        return conversations.get(id)
     }
 
 

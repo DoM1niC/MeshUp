@@ -368,6 +368,19 @@ class ChatRepository(
 
     /** Standort senden; [liveForMs] > 0 = Live-Standort für diese Dauer. */
     /** Antwort auf einen Status: als Nachricht im Einzelchat mit dem Verfasser, mit Zitat des Status. */
+    /**
+     * Chat mit dem Verfasser eines Status (Status-Betrachter: Kopfzeile bzw. „Chat öffnen“): bei MeshUp-Kontakten der
+     * Einzelchat (wird bei Bedarf angelegt), bei Status aus einem anderen Netz der Einzelchat dort. null = keiner möglich.
+     */
+    suspend fun chatForStory(authorKey: String, storyId: String): String? {
+        if (NetIds.isExternal(authorKey)) {
+            val story = db.stories().get(storyId)?.takeIf { it.authorKey == authorKey } ?: return null
+            return networks?.directChatForStatus(story)?.id
+        }
+        ensureContact(authorKey)
+        return ensureDirectConversation(authorKey).id
+    }
+
     suspend fun sendStoryReply(authorKey: String, storyId: String, text: String): String? {
         val trimmed = text.trim().takeIf { it.isNotEmpty() } ?: return null
         // Status aus einem anderen Netz (P6): Antwort mit Status-Zitat in den Einzelchat im Netz (über die Bridge).

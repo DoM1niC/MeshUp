@@ -57,6 +57,8 @@
     <string name="story_you">You</string>
     <string name="story_menu">Menu</string>
     <!-- Stummschalten -->
+    <string name="story_open_chat">Open chat</string>
+    <string name="story_open_chat_failed">Chat could not be opened</string>
     <string name="story_mute">Mute</string>
     <string name="story_unmute">Unmute</string>
     <string name="story_mute_title">Mute %1$s\'s status updates?</string>
