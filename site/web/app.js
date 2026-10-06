@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+fd51b773 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+38d6dac1 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -10453,7 +10453,7 @@
   var { TabLock } = require_tabs();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+fd51b773" : "dev";
+  var VERSION = true ? "0.1.0+38d6dac1" : "dev";
   function storage(fn, fallback = null) {
     try {
       return fn();
@@ -11015,6 +11015,8 @@
     // Lautsprecher-Symbol bei Video-Status (Beschreibung der Handlung)
     status_sound_on: 'Turn sound on',
     status_sound_off: 'Turn sound off',
+    // Abschnitt der Zeitleiste oben im Status (anklickbar)
+    status_n_of: 'Status {n} of {count}',
     retry: 'Send again',
     voice_loading_phone: 'loading on the phone',
     save: 'Save',
@@ -11855,6 +11857,7 @@
     reply_to_status: 'Antworten …',
     status_sound_on: 'Ton einschalten',
     status_sound_off: 'Ton ausschalten',
+    status_n_of: 'Status {n} von {count}',
     retry: 'Erneut senden',
     voice_loading_phone: 'wird auf dem Handy geladen',
     save: 'Speichern',
@@ -22101,7 +22104,11 @@ function openStoryViewer(authorKey, storyId = null) {
   const foot = h('div', { class: 'sv-foot' });
   // Das Medium füllt den ganzen Rahmen, Balken, Kopf und Fuß liegen darüber (style.css).
   const frame = h('div', { class: 'sv-frame' }, bars, head, stage, foot);
-  const overlay = h('div', { class: 'story-viewer' }, frame);
+  // Pfeile links und rechts neben dem Rahmen wie bei WhatsApp Web: voriger bzw. nächster Status, über Kontakte hinweg wie
+  // die Pfeiltasten. Ist daneben kein Platz, liegen sie über dem Rand des Rahmens (style.css).
+  const navPrev = h('button', { class: 'sv-nav prev', type: 'button', title: t('previous'), 'aria-label': t('previous'), onclick: () => navigate(-1) }, icon('left'));
+  const navNext = h('button', { class: 'sv-nav next', type: 'button', title: t('next'), 'aria-label': t('next'), onclick: () => navigate(1) }, icon('right'));
+  const overlay = h('div', { class: 'story-viewer' }, frame, navPrev, navNext);
   // Ton der Video-Status: eigene Wahl (gemerkt, bis man wieder umschaltet oder auf automatisch zurückstellt), sonst mit Ton.
   const storage = () => localStorage;
   let soundChoice = MeshStoryMedia.loadSound(storage);
@@ -22185,6 +22192,18 @@ function openStoryViewer(authorKey, storyId = null) {
     } else {
       si = 0;
     }
+    show();
+  }
+
+  /** Pfeil neben dem Rahmen: wie die Pfeiltasten – solange etwas hält (Menü, Suche nach dem Chat), schließt der Klick nur. */
+  function navigate(d) {
+    if (!holds.size) step(d);
+  }
+
+  /** Abschnitt [i] der Zeitleiste angeklickt: zu diesem Status des Kontakts (der gezeigte beginnt von vorn). */
+  function jump(i) {
+    if (holds.size || !authors[ai]?.stories[i]) return;
+    si = i;
     show();
   }
 
@@ -22456,7 +22475,19 @@ function openStoryViewer(authorKey, storyId = null) {
     paused = holds.size > 0;
     loading = false;
     length = STORY_SHOW_MS;
-    bars.replaceChildren(...a.stories.map((x, i) => h('span', { class: i < si ? 'done' : i === si ? 'on' : '' }, h('i'))));
+    // Jeder Abschnitt der Zeitleiste ist ein Knopf: Ein Klick springt zu diesem Status des Kontakts.
+    bars.replaceChildren(
+      ...a.stories.map((x, i) => {
+        const label = t('status_n_of', { n: i + 1, count: a.stories.length });
+        return h(
+          'button',
+          { class: `sv-seg${i < si ? ' done' : i === si ? ' on' : ''}`, type: 'button', title: label, 'aria-label': label, 'aria-current': i === si ? 'true' : null, onclick: () => jump(i) },
+          h('span', {}, h('i')),
+        );
+      }),
+    );
+    // Vor dem ersten Status gibt es nichts – der Pfeil zurück fehlt dort (wie bei WhatsApp Web).
+    navPrev.hidden = ai === 0 && si === 0;
     const who = [
       avatar(a.mine ? S.profile?.avatarId : a.avatarId, 40, a.name, a.key),
       h(
