@@ -82,9 +82,10 @@ import kotlinx.coroutines.launch
 
 /**
  * Generischer Login-Renderer (Plan „MeshUp-Bridges“ §5.6): zeigt, was die Bridge als nächsten Schritt schickt – Formular
- * (`user_input`), QR-Code bzw. Kopplungscode (`display_and_wait`), Erklärung für Web- und Passkey-Anmeldungen (`cookies`,
- * `webauthn`), fertig (`complete`). Netzneutral: Felder, Texte und Flows kommen von der Bridge; nur wo es für die Anleitung
- * nötig ist, kennt die Seite das Netz (WhatsApp: Kopplungscode als Standard, „WhatsApp öffnen“).
+ * (`user_input`), QR-Code bzw. Kopplungscode (`display_and_wait`), Anmeldung auf der Webseite des Netzes (`cookies`,
+ * Bridge-Link 1.11: WebView bzw. Cookies von Hand, [CookieLoginStep]), Erklärung für Passkeys (`webauthn`), fertig
+ * (`complete`). Netzneutral: Felder, Texte und Flows kommen von der Bridge; nur wo es für die Anleitung nötig ist, kennt die
+ * Seite das Netz (WhatsApp: Kopplungscode als Standard und der Weg in der App).
  */
 @Composable
 fun NetLoginScreen(bridgeKey: String, network: String, flow: String?, override: String?) {
@@ -115,6 +116,8 @@ fun NetLoginScreen(bridgeKey: String, network: String, flow: String?, override: 
 
     // Ein Flow schon vorgegeben (z. B. „Neu verbinden“ mit dem bisherigen): gleich los.
     LaunchedEffect(flow) { if (flow != null && !started) start(flow) }
+    // Nennt die Bridge nur eine Anmeldung (etwa Snapchat: über die Webseite), gibt es nichts zu wählen – gleich los.
+    LaunchedEffect(flows) { if (flow == null && !started && flows.size == 1) start(flows.single().id) }
     // Verlassen ohne Abschluss bricht den Vorgang ab – ein bestehender Login der Bridge bleibt unberührt.
     DisposableEffect(Unit) { onDispose { if (!currentDone) networks.cancelLogin(bridgeKey) } }
 
@@ -123,10 +126,34 @@ fun NetLoginScreen(bridgeKey: String, network: String, flow: String?, override: 
             TopAppBar(
                 navigationIcon = { IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.settings_back)) } },
                 title = { Text(stringResource(if (override != null) R.string.net_login_title_reconnect else R.string.net_login_title, networkName)) },
+                // Anmeldeseite über die ganze Seite (Cookie-Login): „Abbrechen“ gleich oben.
+                actions = {
+                    if (started && step?.type == "cookies") {
+                        TextButton(onClick = {
+                            networks.cancelLogin(bridgeKey)
+                            nav.back()
+                        }) { Text(stringResource(R.string.net_login_cancel)) }
+                    }
+                },
             )
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
+        // Cookie-Login: eigene Seite (WebView in voller Größe bzw. Formular), nicht in der scrollenden Spalte.
+        if (started && step?.type == "cookies") {
+            CookieLoginStep(
+                step = step,
+                networkName = networkName,
+                error = view?.error,
+                modifier = Modifier.padding(padding),
+                onSubmit = { values -> networks.submitCookies(bridgeKey, step.process, values) },
+                onCancel = {
+                    networks.cancelLogin(bridgeKey)
+                    nav.back()
+                },
+            )
+            return@Scaffold
+        }
         Column(
             Modifier
                 .padding(padding)
@@ -144,7 +171,6 @@ fun NetLoginScreen(bridgeKey: String, network: String, flow: String?, override: 
                 step == null -> Waiting(stringResource(R.string.net_login_waiting))
                 step.type == "user_input" -> InputStep(step) { values -> networks.submitLogin(bridgeKey, step.process, values) }
                 step.type == "display_and_wait" -> DisplayStep(step, network, networkName, view?.error, onMessage = { scope.launch { snackbar.showSnackbar(it) } })
-                step.type == "cookies" -> Explanation(stringResource(R.string.net_login_cookies, networkName), step.instructions)
                 step.type == "webauthn" -> Explanation(stringResource(R.string.net_login_webauthn, networkName), step.instructions)
                 step.type == "complete" -> Complete(networkName) { nav.back() }
                 step.type == "cancelled" -> Problem(stringResource(R.string.net_login_cancelled)) {
@@ -422,5 +448,6 @@ private fun appPackage(network: String): String? = when (network) {
     "whatsapp" -> "com.whatsapp"
     "signal" -> "org.thoughtcrime.securesms"
     "telegram" -> "org.telegram.messenger"
+    "snapchat" -> "com.snapchat.android"
     else -> null
 }

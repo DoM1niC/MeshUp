@@ -90,7 +90,6 @@
     <string name="net_login_qr_description">QR-Code zum Verknüpfen</string>
     <string name="net_login_qr_other_screen">Die Kamera des Handys kann den eigenen Bildschirm nicht scannen – zeig den Code auf einem anderen Gerät (Tablet, Computer).</string>
     <string name="net_login_qr_renews">Neuer Code in %1$d s</string>
-    <string name="net_login_cookies">Diese Anmeldung bei %1$s läuft über eine Webseite – das kann MeshUp noch nicht.</string>
     <!-- Cookie-Login (Bridge-Link 1.11): Anmeldung auf der Webseite des Netzes in einer WebView bzw. Cookies von Hand; %1$s = Netz -->
     <string name="net_cookie_intro">Die Anmeldung bei %1$s läuft über dessen Webseite. Melde dich dort wie gewohnt an – MeshUp übernimmt danach die Anmeldedaten (Cookies) und gibt sie nur an deine Bridge weiter.</string>
     <!-- Kopfzeile über der Anmeldeseite in der WebView -->

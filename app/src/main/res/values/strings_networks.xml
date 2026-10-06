@@ -90,7 +90,6 @@
     <string name="net_login_qr_description">QR code for linking</string>
     <string name="net_login_qr_other_screen">A phone’s camera can’t scan its own screen – show the code on another device (tablet, computer).</string>
     <string name="net_login_qr_renews">New code in %1$d s</string>
-    <string name="net_login_cookies">This login for %1$s runs through a web page – MeshUp can’t do that yet.</string>
     <!-- Cookie login (bridge link 1.11): log in on the network’s web page in a WebView, or paste cookies; %1$s = network -->
     <string name="net_cookie_intro">Logging in to %1$s works through its website. Log in there as usual – MeshUp then takes the login data (cookies) and passes it only to your bridge.</string>
     <!-- Header above the login page in the WebView -->
