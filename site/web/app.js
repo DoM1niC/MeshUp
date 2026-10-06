@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+b1f54a7d – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+31fff9b1 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -10449,7 +10449,7 @@
   var { TabLock } = require_tabs();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+b1f54a7d" : "dev";
+  var VERSION = true ? "0.1.0+31fff9b1" : "dev";
   function storage(fn, fallback = null) {
     try {
       return fn();
@@ -32256,7 +32256,8 @@ setInterval(() => {
 /* global renderSidebar, toast */
 
 /*
- * „Beim Anmelden starten“ und „Im Hintergrund starten“ in Einstellungen → Allgemein (Hauptprozess:
+ * „Beim Anmelden starten“ und „Im Infobereich starten“ (macOS: „Im Hintergrund starten“), beide Standard an, in
+ * Einstellungen → Allgemein (Hauptprozess:
  * main/autostart.js – unter Linux die Datei in ~/.config/autostart, unter Windows und macOS das Anmeldeobjekt).
  * Wie desktopentry.js hängt sich der Schalter über das Ereignis „meshup-settings“ ein (nav.js); im Browser gibt
  * es window.meshupAutostart nicht, dann bleibt alles weg. Texte en/de, Sprache wie in i18n.js.
@@ -32269,7 +32270,8 @@ setInterval(() => {
     en: {
       label: 'Start at login',
       hint: 'MeshUp starts by itself when you sign in to this computer',
-      background: 'Start in the background',
+      background: 'Start in the notification area',
+      backgroundMac: 'Start in the background',
       backgroundHint: 'At login only the icon in the notification area appears, the window stays closed',
       backgroundHintMac: 'At login the window stays closed – open MeshUp from the Dock',
       backgroundNoTray: 'Only possible with an icon in the notification area',
@@ -32282,7 +32284,8 @@ setInterval(() => {
     de: {
       label: 'Beim Anmelden starten',
       hint: 'MeshUp startet von selbst, wenn du dich an diesem Computer anmeldest',
-      background: 'Im Hintergrund starten',
+      background: 'Im Infobereich starten',
+      backgroundMac: 'Im Hintergrund starten',
       backgroundHint: 'Beim Anmelden erscheint nur das Symbol im Infobereich, das Fenster bleibt zu',
       backgroundHintMac: 'Beim Anmelden bleibt das Fenster zu – MeshUp öffnest du über das Dock',
       backgroundNoTray: 'Geht nur mit Symbol im Infobereich',
@@ -32345,7 +32348,7 @@ setInterval(() => {
     e.detail.add({
       kind: 'toggle',
       cls: 'autostart-background-setting',
-      title: texts.background,
+      title: mac ? texts.backgroundMac : texts.background,
       sub: hint,
       checked: !!st.background && !!st.canHide,
       disabled: !st.enabled || !st.canHide,
