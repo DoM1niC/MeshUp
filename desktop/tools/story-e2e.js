@@ -234,7 +234,7 @@ async function main() {
       secret: link.secret,
       name: 'Simuliertes Handy',
       handler: sim.handler,
-      features: { calls: 1, api: 5, appVersion: '0.1.sim' },
+      features: { calls: 1, api: 18, appVersion: '0.1.sim' },
     });
     page = await Page.open(debugPort);
     await page.send('Runtime.enable');
@@ -446,6 +446,27 @@ async function main() {
     await page.shot(shots, 'status-eingefuegt');
     await page.eval("document.querySelector('.send-dialog .sd-head .icon-btn').click()");
     check('Abbrechen: nichts weiter gepostet', sim.rpcs.filter((r) => r.t === 'storyPost').length === 1);
+
+    // ------------------------------------------------------------ Status-Datenschutz (Stufe 18)
+    await page.eval("showSection('status')");
+    await waitFor('Status-Übersicht', () => page.eval("!!document.querySelector('#sidebar .my-status')"));
+    await page.eval("document.querySelector('#sidebar .side-head .icon-btn').click()");
+    await waitFor('Menü ⋮', () => page.eval("!!document.querySelector('.menu.status-more-menu button')"), 3000);
+    await page.eval("document.querySelector('.menu.status-more-menu button').click()");
+    const privacy = await waitFor('Status-Datenschutz', () => page.eval("(() => { const rows = [...document.querySelectorAll('.sp-dialog .sp-row')]; return rows.length === 3 ? rows.map((r) => [r.querySelector('.set-title').textContent, r.querySelector('input').checked]) : null; })()"), 5000).catch(() => null);
+    check('Status-Datenschutz: Meine Kontakte (gewählt), … außer, Nur teilen mit', JSON.stringify(privacy) === JSON.stringify([['Meine Kontakte', true], ['Meine Kontakte außer …', false], ['Nur teilen mit …', false]]), JSON.stringify(privacy));
+    await page.shot(shots, 'status-datenschutz');
+    await page.eval("document.querySelectorAll('.sp-dialog .sp-row input')[2].click()");
+    await waitFor('Kontakte wählen', () => page.eval("!!document.querySelector('.dialog.pick .pick-row input')"), 5000);
+    const chosenKey = await page.eval("(() => { const row = document.querySelector('.dialog.pick .pick-row'); row.querySelector('input').click(); return S.contacts?.find((c) => c.name === row.querySelector('.pick-title').firstChild.textContent)?.key || null; })()");
+    await page.eval("document.querySelector('.dialog.pick .send').click()");
+    const set = await waitFor('storyPrivacySet', () => sim.rpcs.find((r) => r.t === 'storyPrivacySet'), 5000).catch(() => null);
+    check('… „Nur teilen mit“ + ein Kontakt: gespeichert auf dem Handy', set?.mode === 'only' && set.only?.length === 1 && (!chosenKey || set.only[0] === chosenKey), JSON.stringify(set));
+    await pasteImage('document.body', 64, 48);
+    await photoDialog(64);
+    const pill = await waitFor('Pille', () => page.eval("document.querySelector('.send-dialog .sd-audience .sd-pill')?.textContent"), 5000).catch(() => null);
+    check('… die Sendeansicht sagt „Status (nur 1)“', pill === 'Status (nur 1)', String(pill));
+    await page.eval("document.querySelector('.send-dialog .sd-head .icon-btn').click()");
     const problems = page.problems.filter((p) => !/Electron Security Warning/.test(p));
     check('Keine Fehler oder Warnungen in der Oberfläche', problems.length === 0, problems.slice(0, 5).join(' | '));
   } finally {
