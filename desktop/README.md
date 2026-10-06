@@ -143,8 +143,11 @@ Was geht:
   laufen, „MeshUp beenden“ im Menü des Symbols beendet
 - **Aktualisiert sich selbst** als AppImage und unter Windows (siehe Automatische Updates)
 - **Im App-Menü und Dock** auch als AppImage unter Linux: trägt sich selbst ein, damit das Dock das
-  richtige Symbol zeigt und sich MeshUp anheften lässt; abschaltbar unter Einstellungen → Hilfe und Info (siehe Linux: AppImage im
+  richtige Symbol zeigt und sich MeshUp anheften lässt; abschaltbar unter Einstellungen → Allgemein (siehe Linux: AppImage im
   App-Menü und Dock)
+- **Beim Anmelden starten** (Linux, Windows, macOS): Einstellungen → Allgemein, wahlweise **im Hintergrund** – dann
+  erscheint nur das Symbol im Infobereich (am Mac im Dock), das Fenster bleibt zu, Benachrichtigungen kommen trotzdem
+  (siehe Autostart)
 - **Verbindung, die hält:** Schläft das Handy oder verschwindet es, merkt der Computer das binnen
   20 bis 45 Sekunden und sagt es ehrlich („Handy schläft – verbinde neu …“); nach dem Aufwachen
   verbindet sich das Handy in wenigen Sekunden neu. Im Push-Modus weckt der Computer ein
@@ -161,7 +164,8 @@ Was geht:
   Knöpfe zum Minimieren, Maximieren und Schließen (am Mac die Ampel des Systems)
 - **Einstellungen** (Leiste links): Design System/Hell/Dunkel, Emoticons → Emojis, Animationen; Benachrichtigungen an
   bzw. aus und mit bzw. ohne Text der Nachricht (im Browser dazu die Erlaubnis der Seite); das verknüpfte Handy (neu
-  koppeln, entkoppeln bzw. abmelden), Tastaturkürzel, Hilfe und Info (Version, Updates, App-Menü, Lizenz). Gemerkt auf
+  koppeln, entkoppeln bzw. abmelden), Tastaturkürzel, Hilfe und Info (Version, Updates, Lizenz); am Computer dazu
+  Allgemein (Beim Anmelden starten, Im Hintergrund starten, Im App-Menü anzeigen). Gemerkt auf
   diesem Computer bzw. in diesem Browser
 - **Profil bearbeiten** (Stufe 16): Name, Info und Profilbild (hochladen, entfernen, ansehen) – das Handy speichert und
   verteilt sie wie der Profil-Editor der App; dazu die MeshUp-ID zum Kopieren
@@ -240,9 +244,9 @@ Standardsymbol, und anheften geht nicht. Darum (`src/main/desktopentry.js`):
   `gtk-update-icon-cache` aufgerufen, falls installiert und ihr Cache dort schon existiert – einen neuen
   Cache legt MeshUp nicht an, weil GTK dessen Alter nur am obersten Ordner misst und ein ungepflegter
   Cache später Symbole anderer Programme verstecken würde. Fehler landen nur im Protokoll.
-- **Abschalten:** Menü ⋮ → **Im App-Menü anzeigen** (Haken weg) oder `MESHUP_NO_DESKTOP_INTEGRATION=1`
-  – beides entfernt Eintrag und Symbole wieder. Eine eigene Einstellungsseite gibt es nicht; das Symbol
-  im Infobereich wäre der falsche Ort, denn GNOME zeigt den Infobereich ohne Erweiterung gar nicht. Wer
+- **Abschalten:** Einstellungen → Allgemein → **Im App-Menü anzeigen** (aus) oder `MESHUP_NO_DESKTOP_INTEGRATION=1`
+  – beides entfernt Eintrag und Symbole wieder. Das Symbol im Infobereich wäre der falsche Ort dafür,
+  denn GNOME zeigt den Infobereich ohne Erweiterung gar nicht. Wer
   die AppImage schon mit AppImageLauncher oder Gear Lever einbindet, schaltet es hier aus. Eine
   `meshup.desktop` ohne `X-MeshUp-AppImage=true` (also nicht von MeshUp) bleibt unangetastet.
 - **Nicht** angelegt wird im deb-Paket (es installiert seine eigene `/usr/share/applications/meshup.desktop`
@@ -253,6 +257,31 @@ Standardsymbol, und anheften geht nicht. Darum (`src/main/desktopentry.js`):
 - **Fenster- und Infobereichssymbol:** Fenster und Infobereich tragen `src/assets/icon.png` (das
   Fenster unter X11 als `_NET_WM_ICON` in 512 px – das zeigen Alt+Tab und Fensterlisten); unter
   Wayland gibt es kein Fenstersymbol, dort kommt es aus der `.desktop`-Datei.
+
+## Autostart
+
+Einstellungen → Allgemein → **Beim Anmelden starten** (`src/main/autostart.js`, Schalter in
+`src/renderer/autostart.js`). Ob er an ist, liest MeshUp jedes Mal beim System nach – wer den Eintrag dort entfernt,
+sieht das auch hier.
+
+- **Linux:** `autostart/meshup.desktop` in `$XDG_CONFIG_HOME` (Standard `~/.config`), das starten GNOME, KDE, Xfce & Co.
+  beim Anmelden. `Exec="<Pfad der AppImage>" --autostart` (im deb-Paket `/opt/MeshUp/meshup`), `TryExec`,
+  `Icon=meshup`, `StartupWMClass=meshup`, `StartupNotify=false`, `X-GNOME-Autostart-enabled=true`,
+  `X-MeshUp-Autostart=true`. Wird die AppImage verschoben, zieht der nächste Start `Exec` nach. In der Arbeitsfläche
+  abgeschaltet (KDE `Hidden=true`, GNOME `X-GNOME-Autostart-enabled=false`) gilt als aus. Eine `meshup.desktop` ohne
+  `X-MeshUp-Autostart=true` bleibt unangetastet (der Schalter meldet das). Nicht verfügbar beim Entwickeln
+  (`npm start`) und aus einer AppImage ohne gültige `APPIMAGE` – der Pfad unter `/tmp/.mount_…` gilt nur bis zum
+  Beenden.
+- **Windows:** Eintrag unter `…\CurrentVersion\Run` über `app.setLoginItemSettings` (mit `--autostart`); im
+  Task-Manager deaktiviert gilt als aus, Einschalten gibt ihn wieder frei.
+- **macOS:** Anmeldeobjekt über `app.setLoginItemSettings` (ab macOS 13 SMAppService – muss es erst in den
+  Systemeinstellungen erlaubt werden, sagt MeshUp das). Beim Anmelden gestartet erkennt MeshUp an `wasOpenedAtLogin`.
+- **Im Hintergrund starten** (Standard an, Merker `autostartShowWindow` in `flags.json`): Nach dem Autostart bleibt
+  das Fenster zu, MeshUp läuft mit dem Symbol im Infobereich (am Mac im Dock) und benachrichtigt wie gewohnt. Ohne
+  Symbol im Infobereich ist der Schalter gesperrt – das Fenster ginge sonst nie auf. Entschieden wird erst beim Start,
+  Umschalten schreibt den Eintrag nicht neu. Ruft der Autostart ein schon laufendes MeshUp auf, bleibt es, wie es ist.
+- Zum Testen: `MESHUP_AUTOSTART_TEST=1` mit eigenem, absolutem `XDG_CONFIG_HOME` und `MESHUP_AUTOSTART_EXEC=<Pfad>`
+  (Linux, auch ohne Paket und in unsichtbaren Läufen).
 
 ## Automatische Updates
 
@@ -512,7 +541,7 @@ lokalen Netz nicht findet. Ein Schalter in der Oberfläche fehlt noch.
 ## Tests und Werkzeuge
 
 ```bash
-npm test                                   # Noise, Kopplung, RPC, Updater, App-Menü unter Linux (.desktop-Datei, Escaping, Idempotenz), Anruf-Formate und Wellenform gegen die App, Notrufe, Video-Streaming, geteilter Protokoll-Code (Node und Browser), Web-Build, kein „null“ als Text in der Oberfläche, Emoji-Suche und „:“-Muster
+npm test                                   # Noise, Kopplung, RPC, Updater, App-Menü und Autostart unter Linux (.desktop-Datei, Escaping, Idempotenz), Anruf-Formate und Wellenform gegen die App, Notrufe, Video-Streaming, geteilter Protokoll-Code (Node und Browser), Web-Build, kein „null“ als Text in der Oberfläche, Emoji-Suche und „:“-Muster
 npm run build:web                          # MeshUp im Browser bauen (→ ../site/web)
 node tools/web-e2e.js --shots /tmp/shots   # MeshUp im Browser Ende zu Ende: lokaler Mesh-Node, Seite mit CSP, simuliertes Handy über den Node
 node tools/web-live.js                     # eigener Mesh-Node + Seite zum Ausprobieren mit echtem Handy (Emulator: Mesh-Node 10.0.2.2:47580)
@@ -542,7 +571,7 @@ node tools/panel-e2e.js --dir "$PWD/build-test/panel" --shots build-test/shots  
 node tools/dayfloat-e2e.js --dir "$PWD/build-test/dayfloat" --shots build-test/shots  # Schwebendes Datum beim Scrollen: erscheint, weicht dem Trenner, blendet aus (Ports 47576, 9434)
 node tools/composer-e2e.js --dir "$PWD/build-test/composer" --shots build-test/shots  # Mikrofon ↔ Senden-Knopf wie bei Element X: Tippen, Emoji, Senden, Entwurf, Bearbeiten (Ports 47595, 9453)
 node tools/format-e2e.js --dir "$PWD/build-test/format" --shots build-test/shots  # Formatierung wie bei WhatsApp: Blase, Zitat, Chatliste, Strg+B/I/Umschalt+X/M, Formatleiste, Benachrichtigung ohne Markierungen, XSS als Text (Ports 47615, 9473)
-node tools/desktopentry-e2e.js --dir "$PWD/build-test/desktopentry" --shots build-test/shots  # App-Menü unter Linux: unsichtbar wie aus einer AppImage (Attrappe, XDG_DATA_HOME im Testordner) – .desktop-Datei, Symbole, Schalter im ⋮-Menü, zweiter Start, Abschalten (Ports 47625, 9483)
+node tools/desktopentry-e2e.js --dir "$PWD/build-test/desktopentry" --shots build-test/shots  # App-Menü und Autostart unter Linux: unsichtbar wie aus einer AppImage (Attrappe, XDG_DATA_HOME/XDG_CONFIG_HOME im Testordner) – .desktop-Datei, Symbole, Schalter unter Einstellungen → Allgemein, Autostart-Datei, Start mit --autostart, verschobene AppImage, zweiter Start, Abschalten (Ports 47625, 9483)
 node tools/motion-e2e.js --dir "$PWD/build-test/motion" --shots build-test/shots  # Bewegung: Chatwechsel (gemerkte Stelle, Platzhalter), neue Nachrichten, Haken/Reaktion ohne Neuaufbau, Chatliste (FLIP), Menü ⋮, Leiste, Dialog, „Nach unten“, „weniger Bewegung“, Schalter „Animationen“, schmales Fenster; Bildfolgen hell/dunkel (Ports 47635, 9493)
 node tools/perf-bench.js --dir "$PWD/build-test/perf" [--app <älterer desktop-Ordner>]  # Leistung: Chatliste, Chatwechsel, Ereignisse und Scrollen im langen Verlauf (600 Nachrichten) – Hauptthread-Zeit, Layouts, neue Elemente (Ports 47640, 9640)
 node tools/emoji-e2e.js --dir "$PWD/build-test/emoji" --shots build-test/shots  # Emoji-Auswahl und „:“-Vorschläge: Suche, Kategorien, Zuletzt verwendet, Hautfarbe, Tastatur, :bee → 🐝 ohne Senden, :bee: sofort, nichts bei 12:30/URLs/:Data/:data (Enter sendet), Esc lässt das Wort stehen, Bearbeiten, Status, Reaktionen, hell/dunkel (Ports 47645, 9503)

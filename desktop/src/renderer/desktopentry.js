@@ -2,7 +2,7 @@
 /* global h, icon, toast */
 
 /*
- * „Im App-Menü anzeigen“ in Einstellungen → Hilfe und Info – nur wenn MeshUp unter Linux als AppImage
+ * „Im App-Menü anzeigen“ in Einstellungen → Allgemein – nur wenn MeshUp unter Linux als AppImage
  * läuft (Hauptprozess: main/desktopentry.js legt meshup.desktop und die Symbole an bzw. entfernt sie).
  * Das Symbol im Infobereich taugt nicht als einziger Ort: Unter GNOME – wo das Problem auffällt – fehlt
  * der Infobereich ohne Erweiterung. Wie update.js hängt sich der Schalter über das Ereignis
@@ -42,9 +42,9 @@
     }
   }
 
-  // Schalter in Einstellungen → Hilfe und Info (nav.js).
+  // Schalter in Einstellungen → Allgemein, unter dem Autostart (nav.js).
   document.addEventListener('meshup-settings', (e) => {
-    if (e.detail.page !== 'help' || !st?.available) return;
+    if (e.detail.page !== 'general' || !st?.available) return;
     e.detail.add({ kind: 'toggle', cls: 'desktop-entry-setting', title: texts.label, sub: texts.hint, checked: !!st.enabled, onChange: (on) => toggle(on) });
   });
 

@@ -544,6 +544,8 @@ Download, Starten, Updates und das Protokoll zwischen Handy und Computer beschre
   Systembenachrichtigung und Blinken – „Gesehen“ und „Ich komme“ antworten über das Handy
 - **Symbol im Infobereich** (Windows, Linux) mit Punkt bei Ungelesenen; Schließen lässt MeshUp
   im Hintergrund weiterlaufen
+- **Beim Anmelden starten** (Windows, Linux, macOS): Einstellungen → Allgemein, wahlweise im
+  Hintergrund – nur das Symbol im Infobereich erscheint, Benachrichtigungen kommen trotzdem
 - Kein Server: Das Handy verbindet sich im selben Netz (WLAN/VPN) Noise-verschlüsselt mit
   dem Computer und findet ihn per mDNS wieder; die Chats bleiben auf dem Handy
 - **Verbindung, die hält:** Lebenszeichen in beide Richtungen – schläft das Handy, zeigt der

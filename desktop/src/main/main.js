@@ -19,6 +19,7 @@ const files = require('./files');
 const { AppTray } = require('./tray');
 const { startUpdater } = require('./updater');
 const { startDesktopEntry } = require('./desktopentry');
+const { startAutostart, ARG: AUTOSTART_ARG } = require('./autostart');
 const { CallBridge, ScreenPicker, isWayland } = require('./call');
 const { SosBridge } = require('./sos');
 const { NotificationIcons } = require('./notifyicon');
@@ -66,6 +67,8 @@ let cache;
 let streams;
 let tray = null;
 let quitting = false;
+/** Autostart (autostart.js): {atLogin, startHidden()}. */
+let autostart = null;
 let calls = null;
 let screens = null;
 let sos = null;
@@ -234,8 +237,22 @@ function createWindow() {
       }, Number(process.env.MESHUP_SCREENSHOT_DELAY || 4000));
     });
   } else if (!HIDDEN) {
-    win.once('ready-to-show', () => win.show());
+    win.once('ready-to-show', () => {
+      // Beim Anmelden im Hintergrund gestartet: nur das erste Fenster bleibt zu (Symbol im Infobereich bzw. Dock).
+      if (hiddenLaunch()) return;
+      win.show();
+    });
   }
+}
+
+let launchChecked = false;
+/** Einmal je Lauf: Soll das erste Fenster nach dem Autostart zu bleiben? */
+function hiddenLaunch() {
+  if (launchChecked) return false;
+  launchChecked = true;
+  const hide = !!autostart?.startHidden();
+  if (hide) console.log('Autostart: im Hintergrund, Fenster bleibt zu');
+  return hide;
 }
 
 function showWindow() {
@@ -685,6 +702,8 @@ async function start() {
   // AppImage unter Linux: Eintrag im App-Menü, damit Dock und Fenster zusammenfinden (abschaltbar).
   // Früh, damit die Arbeitsfläche die Datei schon kennt, wenn das Fenster erscheint.
   startDesktopEntry({ store, icon: ICON, svg: ICON_SVG });
+  // Beim Anmelden starten (Einstellungen → Allgemein). Ohne Fenster nur, wenn es sich wieder öffnen lässt.
+  autostart = startAutostart({ store, canHide: () => !!tray || process.platform === 'darwin' });
   const identity = store.identity();
   const extra = (process.env.MESHUP_EXTRA_ADDR || '').split(',').map((s) => s.trim()).filter(Boolean);
   server = new DesktopServer({ identity, store, name: desktopName(), port: Number(process.env.MESHUP_PORT || 47475), extraAddresses: extra, appVersion: app.getVersion(), relay: RELAY });
@@ -831,13 +850,19 @@ async function start() {
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on('second-instance', () => showWindow());
+  // Der Autostart ruft ein schon laufendes MeshUp nicht nach vorn – nur ein Start von Hand zeigt das Fenster.
+  app.on('second-instance', (_e, argv) => {
+    if (!argv.includes(AUTOSTART_ARG)) showWindow();
+  });
   app.whenReady().then(start).catch((e) => {
     console.error(e);
     app.exit(1);
   });
   app.on('activate', () => {
-    if (!win && server) createWindow();
+    if (!server) return;
+    if (!win) createWindow();
+    // macOS: im Hintergrund gestartet – ein Klick aufs Dock öffnet das Fenster.
+    else if (!win.isVisible()) showWindow();
   });
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin' || SHOT) app.quit();

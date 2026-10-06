@@ -19,7 +19,7 @@
  *   $XDG_DATA_HOME/icons/hicolor/<n>x<n>/apps/meshup.png        (48, 64, 128, 256, 512)
  *   $XDG_DATA_HOME/icons/hicolor/scalable/apps/meshup.svg
  * Geschrieben wird nur, wenn sich etwas ändert (Pfad der AppImage, Symbol); nach einem Auto-Update
- * bleibt meist alles, wie es ist. Abschalten: ⋮ → „Im App-Menü anzeigen“ oder
+ * bleibt meist alles, wie es ist. Abschalten: Einstellungen → Allgemein → „Im App-Menü anzeigen“ oder
  * MESHUP_NO_DESKTOP_INTEGRATION=1 – beides entfernt Eintrag und Symbole wieder. Eine meshup.desktop,
  * die nicht von hier stammt (ohne X-MeshUp-AppImage), bleibt unangetastet. Nichts geschieht im
  * deb-Paket, beim Entwickeln (npm start), in Testläufen (MESHUP_HIDDEN, MESHUP_SCREENSHOT) und wenn
@@ -322,5 +322,6 @@ module.exports = {
   dataHome,
   locations,
   iconStamp,
+  ownAppImage,
   DESKTOP_ID,
 };

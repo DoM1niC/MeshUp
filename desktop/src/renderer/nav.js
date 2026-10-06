@@ -175,11 +175,12 @@ function setChoice(name, value, options, onChange) {
 /**
  * Zeilen anderer Teile für eine Seite der Einstellungen. Wer etwas beitragen will, hört auf „meshup-settings“ und ruft
  * detail.add({ kind: 'toggle', title, sub, checked, disabled, hint, onChange } | { kind: 'button', title, sub, onClick }
- * | { kind: 'info', title, value }) – so kennt diese Datei motion.js, update.js & Co. nicht.
+ * | { kind: 'info', title, value }) – so kennt diese Datei motion.js, update.js & Co. nicht. detail.probe: Es wird nur
+ * nachgesehen, ob es für die Seite etwas gibt (Zeile „Allgemein“ in der Liste) – nichts nachladen.
  */
 function settingsExtras(page) {
   const rows = [];
-  document.dispatchEvent(new CustomEvent('meshup-settings', { detail: { page, add: (row) => rows.push(row) } }));
+  document.dispatchEvent(new CustomEvent('meshup-settings', { detail: { page, add: (row) => rows.push(row), probe: false } }));
   return rows.map((r) => {
     if (r.kind === 'toggle') {
       return setToggle({
@@ -198,6 +199,13 @@ function settingsExtras(page) {
   });
 }
 
+/** Trägt jemand etwas zu dieser Seite bei? (probe: nur zählen, nichts nachladen) */
+function hasSettingsExtras(page) {
+  let found = false;
+  document.dispatchEvent(new CustomEvent('meshup-settings', { detail: { page, add: () => (found = true), probe: true } }));
+  return found;
+}
+
 function settingsSidebar() {
   if (S.settingsPage) return settingsPageEls(S.settingsPage);
   const me = S.profile;
@@ -214,6 +222,8 @@ function settingsSidebar() {
         h('span', { class: 'set-text' }, h('span', { class: 'set-title' }, me?.name || t('profile')), h('span', { class: 'set-sub' }, me?.about || '')),
       ),
       h('div', { class: 'set-sep' }),
+      // Nur am Computer: Autostart, App-Menü (autostart.js, desktopentry.js).
+      hasSettingsExtras('general') ? setRow({ iconName: 'laptop', title: t('settings_general'), sub: t('settings_general_sub'), onClick: () => openSettingsPage('general') }) : null,
       setRow({ iconName: 'chat', title: t('chats'), sub: t('settings_chats_sub'), onClick: () => openSettingsPage('chats') }),
       setRow({ iconName: 'bell', title: t('settings_notifications'), sub: t('settings_notifications_sub'), onClick: () => openSettingsPage('notifications') }),
       setRow({ iconName: 'phone', title: t('settings_phone'), sub: `${st.phone?.name || t('phone')} · ${st.connected ? t('connected') : t('not_connected')}`, onClick: () => openSettingsPage('phone') }),
@@ -225,11 +235,11 @@ function settingsSidebar() {
   ];
 }
 
-const SETTINGS_TITLES = { chats: 'chats', notifications: 'settings_notifications', phone: 'settings_phone', shortcuts: 'settings_shortcuts', help: 'settings_help' };
+const SETTINGS_TITLES = { general: 'settings_general', chats: 'chats', notifications: 'settings_notifications', phone: 'settings_phone', shortcuts: 'settings_shortcuts', help: 'settings_help' };
 
 function settingsPageEls(page) {
   const back = () => openSettingsPage(null);
-  const body = page === 'chats' ? chatSettings() : page === 'notifications' ? notifySettings() : page === 'phone' ? phoneSettings() : page === 'shortcuts' ? shortcutList() : helpSettings();
+  const body = page === 'general' ? settingsExtras('general') : page === 'chats' ? chatSettings() : page === 'notifications' ? notifySettings() : page === 'phone' ? phoneSettings() : page === 'shortcuts' ? shortcutList() : helpSettings();
   return [subHead(t(SETTINGS_TITLES[page] || 'settings'), back), h('div', { class: 'chat-list settings-list', 'data-page': page }, body)];
 }
 
