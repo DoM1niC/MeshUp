@@ -45,6 +45,17 @@ class FilePreviewTest {
     }
 
     @Test
+    fun `Videonotiz heißt Videonotiz, nie nach der Datei`() {
+        val note = FilePreview.of(null, "PTV_20261006_120000.mp4", "video/mp4", de, videoNote = true)
+        assertEquals(Type.VIDEO_NOTE, note.type)
+        assertEquals("📹 Videonotiz", note.line)
+        assertEquals("auch ohne Dateistand (Zitat)", "📹 Videonotiz", FilePreview.of(null, null, null, de, videoNote = true).line)
+        assertEquals("📹 Video note", FilePreview.of("egal", "x.mp4", "video/mp4", ResourceTexts.ENGLISH, videoNote = true).line)
+        // Ohne Kennzeichen bleibt es ein Video.
+        assertEquals("🎬 PTV_20261006_120000.mp4", FilePreview.of(null, "PTV_20261006_120000.mp4", "video/mp4", de).line)
+    }
+
+    @Test
     fun `als Karte erkannte vcf zeigt den Namen des Kontakts`() {
         val one = FilePreview.of(null, "kontakt.vcf", "text/x-vcard", de, Details(cardKind = MessageKind.CONTACT, cardText = "Max Mustermann"))
         assertEquals(Type.CONTACT, one.type)

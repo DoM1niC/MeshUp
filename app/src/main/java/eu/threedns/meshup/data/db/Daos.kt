@@ -34,6 +34,8 @@ data class ChatListRow(
     val lastViewOnce: Boolean? = null,
     /** Letzte Nachricht ist ein Funkspruch (Sprachnachricht vom Funkgerät). */
     val lastRadio: Boolean? = null,
+    /** Letzte Nachricht ist eine Videonotiz. */
+    val lastVideoNote: Boolean? = null,
     /** Gruppen und Broadcast-Listen: Zahl der Mitglieder bzw. Empfänger (für „3 Empfänger“). */
     val memberCount: Int = 0,
 )
@@ -52,6 +54,8 @@ data class MessageRow(
     val replyViewOnce: Boolean? = null,
     /** Zitierte Datei-Nachricht: ihre Datei – für „🎵 Titel – Interpret“ bzw. „📎 Name“ im Zitat. */
     val replyFileId: String? = null,
+    /** Zitierte Nachricht ist eine Videonotiz – „Videonotiz“ mit rundem Vorschaubild statt des Dateinamens. */
+    val replyVideoNote: Boolean? = null,
 )
 
 /** Standort für die Karte: Nachricht mit Namen und Profilbild des Absenders. */
@@ -201,7 +205,7 @@ interface ConversationDao {
           COALESCE(sc.alias, NULLIF(sc.name, ''), NULLIF(gm.name, ''), xs.name) AS lastSenderName,
           p.name AS peerName, p.alias AS peerAlias, COALESCE(p.avatarPath, xp.avatarPath) AS peerAvatar, p.saved AS peerSaved,
           f.name AS lastFileName, f.mime AS lastFileMime, f.fileId AS lastFileId, (f.complete OR f.own) AS lastFileReady, f.size AS lastFileSize,
-          m.viewOnce AS lastViewOnce, m.radio AS lastRadio,
+          m.viewOnce AS lastViewOnce, m.radio AS lastRadio, m.videoNote AS lastVideoNote,
           (SELECT COUNT(*) FROM group_members bm WHERE bm.groupId = c.id) AS memberCount
         FROM conversations c
         LEFT JOIN messages m ON m.id = c.lastMessageId
@@ -354,7 +358,7 @@ interface MessageDao {
           r.text AS replyText, r.kind AS replyKind, r.senderKey AS replySenderKey, r.outgoing AS replyOutgoing,
           r.deleted AS replyDeleted, r.mediaPath AS replyMediaPath,
           COALESCE(rc.alias, NULLIF(rc.name, ''), NULLIF(rgm.name, ''), rxc.name) AS replySenderName, r.viewOnce AS replyViewOnce,
-          r.fileId AS replyFileId
+          r.fileId AS replyFileId, r.videoNote AS replyVideoNote
         FROM messages m
         LEFT JOIN contacts sc ON sc.`key` = m.senderKey
         LEFT JOIN group_members gm ON gm.groupId = m.conversationId AND gm.memberKey = m.senderKey
@@ -378,7 +382,7 @@ interface MessageDao {
           r.text AS replyText, r.kind AS replyKind, r.senderKey AS replySenderKey, r.outgoing AS replyOutgoing,
           r.deleted AS replyDeleted, r.mediaPath AS replyMediaPath,
           COALESCE(rc.alias, NULLIF(rc.name, ''), NULLIF(rgm.name, ''), rxc.name) AS replySenderName, r.viewOnce AS replyViewOnce,
-          r.fileId AS replyFileId
+          r.fileId AS replyFileId, r.videoNote AS replyVideoNote
         FROM messages m
         LEFT JOIN contacts sc ON sc.`key` = m.senderKey
         LEFT JOIN group_members gm ON gm.groupId = m.conversationId AND gm.memberKey = m.senderKey
@@ -597,7 +601,7 @@ interface MessageDao {
           r.text AS replyText, r.kind AS replyKind, r.senderKey AS replySenderKey, r.outgoing AS replyOutgoing,
           r.deleted AS replyDeleted, r.mediaPath AS replyMediaPath,
           COALESCE(rc.alias, NULLIF(rc.name, ''), NULLIF(rgm.name, ''), rxc.name) AS replySenderName, r.viewOnce AS replyViewOnce,
-          r.fileId AS replyFileId
+          r.fileId AS replyFileId, r.videoNote AS replyVideoNote
         FROM messages m
         LEFT JOIN files f ON f.fileId = m.fileId
         LEFT JOIN contacts sc ON sc.`key` = m.senderKey

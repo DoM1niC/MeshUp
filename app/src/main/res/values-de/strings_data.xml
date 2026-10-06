@@ -232,4 +232,9 @@
     <!-- Einladungen zum Teilen -->
     <string name="contact_invitation">Hallo! Schreib mir auf MeshUp – direkt von Gerät zu Gerät, ganz ohne Server.\nÖffne den Link oder füge ihn in MeshUp unter „Kontakt hinzufügen“ ein:\n%1$s</string>
     <string name="contact_group_invitation">Tritt meiner MeshUp-Gruppe „%1$s“ bei — auch anonym möglich:\n%2$s</string>
+
+    <!-- Videonotizen (rundes Video): Chatliste, Benachrichtigung, Zitat, Computer -->
+    <string name="data_video_note">Videonotiz</string>
+    <string name="notif_video_note_duration">Videonotiz (%1$s)</string>
+    <string name="data_error_video_note_unreadable">Videonotiz ließ sich nicht lesen</string>
 </resources>

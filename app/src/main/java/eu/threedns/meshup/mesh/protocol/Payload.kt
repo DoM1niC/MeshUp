@@ -1161,6 +1161,12 @@ data class FileOffer(
     val width: Int = 0,
     val height: Int = 0,
     val durationMs: Int = 0,
+    /**
+     * Das Video ist eine Videonotiz (rund im Chat, wie bei WhatsApp): quadratisch, H.264 + AAC in MP4, höchstens 60 s, mit
+     * JPEG-Vorschaubild ([eu.threedns.meshup.files.VideoNote]). Ältere Versionen überlesen das Feld und zeigen ein
+     * gewöhnliches Video. Netz-Chats: Das Gateway reicht es als NetContent „videoNote“ durch (Bridge-Link 1.12, videonote.v1).
+     */
+    val videoNote: Boolean = false,
 )
 
 /** Wird im Noise-Handshake einer Verbindung ausgetauscht (verschlüsselt). */

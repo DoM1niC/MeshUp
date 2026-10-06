@@ -9,11 +9,13 @@ import eu.threedns.meshup.data.db.MessageKind
  * Eine Zeile zu einer Datei-Nachricht – Chatliste, Benachrichtigung, Zitat und Computer: Video „🎬 Name“, Musik
  * „🎵 Titel – Interpret“ (aus den Tags der Datei; ohne sie der Dateiname), als Karte erkannte .vcf- bzw. .ics-Datei
  * „👤 Max Mustermann“ bzw. „📅 Titel“ (wie eine Karten-Nachricht), sonst „📎 Dateiname“. Eine Bildunterschrift geht vor.
+ * Eine Videonotiz heißt immer „📹 Videonotiz“ – nie nach ihrer Datei.
  * Rein, ohne Android (FilePreviewTest); was das Gerät dafür aus der Datei liest, holt [FileDetails].
  */
 object FilePreview {
     enum class Type(val symbol: String) {
         VIDEO("🎬"),
+        VIDEO_NOTE("📹"),
         MUSIC("🎵"),
         CONTACT("👤"),
         EVENT("📅"),
@@ -35,10 +37,12 @@ object FilePreview {
     fun readsFile(name: String?, mime: String?, size: Long): Boolean =
         !isVideo(mime) && (AudioFiles.isAudio(mime, name) || Cards.isCardFile(name, mime, size))
 
-    fun of(caption: String?, name: String?, mime: String?, texts: TextSource, details: Details? = null): Preview {
+    fun of(caption: String?, name: String?, mime: String?, texts: TextSource, details: Details? = null, videoNote: Boolean = false): Preview {
         val text = caption?.trim()?.takeIf { it.isNotEmpty() }
         val card = details?.cardKind
         return when {
+            // [videoNote] = MessageEntity.videoNote; auch bevor der Typ der Datei bekannt ist (Zitat, Datei noch nicht da).
+            videoNote -> Preview(Type.VIDEO_NOTE, texts.get(R.string.data_video_note))
             isVideo(mime) -> Preview(Type.VIDEO, text ?: name ?: texts.get(R.string.data_file))
             card == MessageKind.CONTACT || card == MessageKind.EVENT ->
                 Preview(if (card == MessageKind.CONTACT) Type.CONTACT else Type.EVENT, text ?: Cards.label(card, details.cardText, texts).orEmpty())

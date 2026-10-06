@@ -289,6 +289,11 @@ data class MessageEntity(
     val netTxn: String? = null,
     /** Netz-Chats: warum die Bridge die Sendung abgelehnt hat (Text der Bridge bzw. Fehlercode); null = kein Fehler. */
     val netError: String? = null,
+    /**
+     * Datei-Nachricht ist eine Videonotiz ([eu.threedns.meshup.mesh.protocol.FileOffer.videoNote]): rund im Chat, spielt
+     * dort stumm in Schleife, angetippt größer mit Ton. Sonst ein gewöhnliches Video bzw. keins.
+     */
+    @ColumnInfo(defaultValue = "0") val videoNote: Boolean = false,
 )
 
 /**

@@ -44,6 +44,7 @@ import eu.threedns.meshup.files.MediaQuality
 import eu.threedns.meshup.files.PreparationProgress
 import eu.threedns.meshup.files.VideoPresets
 import eu.threedns.meshup.files.VideoTrim
+import eu.threedns.meshup.files.VideoNote
 import eu.threedns.meshup.mesh.protocol.FileOffer
 import eu.threedns.meshup.mesh.protocol.GroupMember
 import eu.threedns.meshup.mesh.protocol.LinkPreviewInfo
@@ -857,6 +858,7 @@ class ChatRepository(
         timestamp: Long?,
         viewOnce: Boolean,
         id: String,
+        videoNote: Boolean = false,
         onProgress: (Float) -> Unit,
     ): String? {
         val conv = conversations.get(conversationId) ?: return null
@@ -887,6 +889,7 @@ class ChatRepository(
             width = width,
             height = height,
             durationMs = video?.durationMs?.toInt() ?: audio?.durationMs ?: 0,
+            videoNote = videoNote && video != null && !viewOnce,
         )
         try {
             val thumbPath = thumb?.first?.takeIf { !viewOnce }?.let { media.saveThumbnail(id, it) }
@@ -933,6 +936,8 @@ class ChatRepository(
      * ([MediaPreparation]), damit Android die App dabei nicht beendet. Scheitert es oder wird es abgebrochen
      * (✕ im Chat, „Abbrechen“ in der Benachrichtigung), bleibt es als „nicht gesendet“ stehen ([keepUnsent]).
      * [clip]: nur dieser Ausschnitt (Anfang und Ende im Video-Editor bzw. vom Computer gewählt), siehe [sendVideoNow].
+     * [videoNote]: als Videonotiz – quadratisch umgewandelt, ohne Bildunterschrift, Album und Ausschnitt ([sendVideoNoteNow]);
+     * [quality] gilt dann nicht.
      */
     suspend fun sendVideo(
         conversationId: String,
@@ -945,6 +950,7 @@ class ChatRepository(
         viewOnce: Boolean = false,
         messageId: String? = null,
         clip: ClipRange? = null,
+        videoNote: Boolean = false,
         onProgress: (String, Float) -> Unit = { _, _ -> },
     ): String? {
         // Als Video gewählt, die Datei ist aber ein Foto (bewegtes Foto, falscher MIME des Anbieters): als Foto senden –
@@ -963,15 +969,68 @@ class ChatRepository(
         val id = messageId ?: UUID.randomUUID().toString()
         return try {
             preparation.item(PreparationProgress.Kind.VIDEO, conversationId) { report ->
-                sendVideoNow(conversationId, uri, quality, caption, replyTo, album, timestamp, viewOnce, id, clip, onProgress, report)
+                if (videoNote) {
+                    sendVideoNoteNow(conversationId, uri, replyTo, timestamp, id, onProgress, report)
+                } else {
+                    sendVideoNow(conversationId, uri, quality, caption, replyTo, album, timestamp, viewOnce, id, clip, onProgress, report)
+                }
             }
         } catch (e: Exception) {
             withContext(NonCancellable) {
-                keepUnsent(id, conversationId, MessageKind.FILE, caption?.trim()?.ifBlank { null }?.takeIf { !viewOnce }, replyTo, album.takeIf { !viewOnce }, timestamp, viewOnce, uri, "video/*", e) { m ->
-                    sendVideo(conversationId, uri, quality, caption, m.replyToId, album, m.timestamp, viewOnce, m.id, clip)
+                if (videoNote) {
+                    keepUnsent(id, conversationId, MessageKind.FILE, null, replyTo, null, timestamp, false, uri, "video/*", e, videoNote = true) { m ->
+                        sendVideo(conversationId, uri, quality, null, m.replyToId, null, m.timestamp, false, m.id, videoNote = true)
+                    }
+                } else {
+                    keepUnsent(id, conversationId, MessageKind.FILE, caption?.trim()?.ifBlank { null }?.takeIf { !viewOnce }, replyTo, album.takeIf { !viewOnce }, timestamp, viewOnce, uri, "video/*", e) { m ->
+                        sendVideo(conversationId, uri, quality, caption, m.replyToId, album, m.timestamp, viewOnce, m.id, clip)
+                    }
                 }
             }
             throw e
+        }
+    }
+
+    /**
+     * Videonotiz ([VideoNote]): immer quadratisch umwandeln – auch für Netz-Chats, WhatsApp will es so –, eine zu lange
+     * Aufnahme auf den Anfang gekürzt; dann wie jede Datei mit Vorschaubild und Kennzeichen am Angebot
+     * ([FileOffer.videoNote]). Scheitert das Umwandeln auch mit Software-Decoder, geht nicht stattdessen die rohe Aufnahme
+     * raus (nicht quadratisch) – die Nachricht bleibt als „nicht gesendet“ stehen.
+     */
+    private suspend fun sendVideoNoteNow(
+        conversationId: String,
+        uri: Uri,
+        replyTo: String?,
+        timestamp: Long?,
+        id: String,
+        onProgress: (String, Float) -> Unit,
+        report: (Float) -> Unit,
+    ): String? {
+        val info = withContext(Dispatchers.IO) { compressor.probe(uri) }
+            ?: throw java.io.IOException(Strings.get(R.string.data_error_video_note_unreadable))
+        val clip = VideoNote.clip(info.durationMs)
+        val label = Strings.get(R.string.data_progress_compressing_video)
+        val onExport = { p: Float ->
+            onProgress(label, p)
+            report(p * TRANSCODE_SHARE)
+        }
+        val note = try {
+            compressor.transcodeVideoNote(uri, info, clip, onProgress = onExport)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.w("ChatRepository", "Videonotiz: Hardware-Decoder gescheitert, versuche Software-Decoder: ${e.message}")
+            compressor.transcodeVideoNote(uri, info, clip, softwareDecoder = true, onProgress = onExport)
+        }
+        try {
+            val name = friendlyName(compressor.nameOf(uri), "video/mp4").substringBeforeLast('.') + ".mp4"
+            val preparing = Strings.get(R.string.data_progress_preparing)
+            return sendFileNow(conversationId, Uri.fromFile(note), null, replyTo, name, "video/mp4", null, timestamp, false, id, videoNote = true) {
+                onProgress(preparing, it)
+                report(TRANSCODE_SHARE + it * (1 - TRANSCODE_SHARE))
+            }
+        } finally {
+            note.delete()
         }
     }
 
@@ -1140,6 +1199,8 @@ class ChatRepository(
             albumIndex = album?.index ?: 0,
             viewOnce = viewOnce,
             broadcastId = id.takeIf { broadcast },
+            // Videonotiz: steht am Angebot (auch beim Weiterleiten, siehe fileOfferFor) und geht so an die Empfänger.
+            videoNote = VideoNote.accepts(offer, viewOnce = viewOnce),
         )
         val replaced = unsentRow(id)
         db.withWriteTransaction {
@@ -1303,6 +1364,7 @@ class ChatRepository(
         uri: Uri,
         mime: String?,
         error: Exception,
+        videoNote: Boolean = false,
         again: suspend (MessageEntity) -> String?,
     ) {
         // Abbrechen ist auch eine IllegalStateException (CancellationException) – das behebt ein neuer Versuch sehr wohl.
@@ -1350,6 +1412,8 @@ class ChatRepository(
             albumId = album?.id,
             albumIndex = album?.index ?: 0,
             viewOnce = viewOnce,
+            // Auch nicht gesendet rund im Chat.
+            videoNote = videoNote && kind == MessageKind.FILE,
         )
         db.withWriteTransaction {
             messages.insertIgnore(entity)
@@ -2452,6 +2516,7 @@ class ChatRepository(
             width = m.mediaWidth,
             height = m.mediaHeight,
             durationMs = m.mediaDuration,
+            videoNote = m.videoNote,
         )
     }
 

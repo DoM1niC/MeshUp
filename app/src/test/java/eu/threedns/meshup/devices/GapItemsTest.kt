@@ -78,6 +78,17 @@ class GapItemsTest {
     }
 
     @Test
+    fun aVideoNoteStaysAVideoNote() {
+        val offer = eu.threedns.meshup.mesh.protocol.FileOffer(ByteArray(16), "PTV_1.mp4", "video/mp4", 1_000, 262_144, ByteArray(32), ByteArray(32), videoNote = true)
+        val note = GapItems.entity(item(kind = MessageKind.FILE).copy(file = offer), me, myDevice, now, "/t.jpg", null, "f")!!
+        assertTrue(note.videoNote)
+        // Ohne Kennzeichen, ohne Datei hier bzw. als „Einmal ansehen“: ein gewöhnliches Video.
+        assertFalse(GapItems.entity(item(kind = MessageKind.FILE).copy(file = offer.copy(videoNote = false)), me, myDevice, now, null, null, "f")!!.videoNote)
+        assertFalse(GapItems.entity(item(kind = MessageKind.FILE).copy(file = offer), me, myDevice, now, null, null, null)!!.videoNote)
+        assertFalse(GapItems.entity(item(kind = MessageKind.FILE).copy(file = offer, viewOnce = true), me, myDevice, now, null, null, "f")!!.videoNote)
+    }
+
+    @Test
     fun stateOnlyExpiredAndInvalidDeliveriesAreNotInserted() {
         assertNull(GapItems.entity(item().copy(full = false), me, myDevice, now, null, null, null))
         assertNull(GapItems.entity(item().copy(expiresAt = now - 1), me, myDevice, now, null, null, null))

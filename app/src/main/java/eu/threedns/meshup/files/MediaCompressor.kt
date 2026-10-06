@@ -345,6 +345,26 @@ class MediaCompressor(private val context: Context) {
     }
 
     /**
+     * Videonotiz ([VideoNote]): quadratisch aus der Mitte zugeschnitten (die kurze Seite, höchstens [VideoNote.SIZE]),
+     * H.264 + AAC, feste mäßige Bitrate; [clip] = nur der Anfang einer zu langen Aufnahme. Die Bildrate bleibt.
+     */
+    suspend fun transcodeVideoNote(uri: Uri, info: VideoInfo, clip: ClipRange?, softwareDecoder: Boolean = false, onProgress: (Float) -> Unit): File {
+        val side = VideoNote.side(info.width, info.height).takeIf { it > 0 } ?: VideoNote.SIZE
+        val effects = Effects(emptyList(), listOf(Presentation.createForWidthAndHeight(side, side, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP)))
+        return export(
+            uri,
+            encoders(VideoNote.VIDEO_BITRATE, VideoNote.AUDIO_BITRATE),
+            effects,
+            reencode = true,
+            trimOptimization = false,
+            softwareDecoder = softwareDecoder,
+            clip = clip,
+            summary = "Videonotiz ${side}×$side, ${VideoNote.VIDEO_BITRATE / 1000} kbit/s",
+            onProgress = onProgress,
+        )
+    }
+
+    /**
      * Video in „Original“ zuschneiden (Chat): so wenig wie möglich anfassen. Nur das Ende weg – die Spuren werden unverändert
      * umgepackt (MP4). Mit Anfang neu umgewandelt wird nur das Stück bis zum nächsten Schlüsselbild, der Rest umgepackt
      * (Media3-Trim-Optimierung); geht das nicht (Format, Spuren), wandelt der Transformer das Ganze um – im Codec und in

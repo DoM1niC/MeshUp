@@ -5,6 +5,7 @@ import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.VideoCameraFront
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -23,19 +24,27 @@ import kotlinx.coroutines.flow.flowOf
  * Datei (0 = unbekannt, dann keine Karte), [ready]: ganz da bzw. eigene.
  */
 @Composable
-internal fun rememberFilePreview(caption: String?, fileId: String?, name: String?, mime: String?, size: Long, ready: Boolean): FilePreview.Preview {
+internal fun rememberFilePreview(
+    caption: String?,
+    fileId: String?,
+    name: String?,
+    mime: String?,
+    size: Long,
+    ready: Boolean,
+    videoNote: Boolean = false,
+): FilePreview.Preview {
     val reader = LocalContainer.current.fileDetails
     val texts = rememberTexts()
     val details by produceState(reader.peek(fileId, name, mime, size), fileId, name, mime, size, ready) {
         if (value == null) value = reader.read(fileId, name, mime, size, ready)
     }
-    return FilePreview.of(caption, name, mime, texts, details)
+    return FilePreview.of(caption, name, mime, texts, details, videoNote)
 }
 
 /** Zeile zu einer Datei, deren Stand ([FileStatus]) schon bekannt ist; ohne Stand nur die Bildunterschrift bzw. „Datei“. */
 @Composable
-internal fun rememberFilePreview(caption: String?, file: FileStatus?): FilePreview.Preview =
-    rememberFilePreview(caption, file?.fileId, file?.name, file?.mime, file?.size ?: 0, file != null && (file.complete || file.own))
+internal fun rememberFilePreview(caption: String?, file: FileStatus?, videoNote: Boolean = false): FilePreview.Preview =
+    rememberFilePreview(caption, file?.fileId, file?.name, file?.mime, file?.size ?: 0, file != null && (file.complete || file.own), videoNote)
 
 /** Stand einer Datei (Name, Typ, ganz da) – etwa für ein Zitat, dessen Datei nicht in der Zeile steht. */
 @Composable
@@ -49,6 +58,7 @@ internal fun rememberFileStatus(fileId: String?): FileStatus? {
 internal val FilePreview.Type.icon: ImageVector
     get() = when (this) {
         FilePreview.Type.VIDEO -> Icons.Filled.Videocam
+        FilePreview.Type.VIDEO_NOTE -> Icons.Filled.VideoCameraFront
         FilePreview.Type.MUSIC -> Icons.Filled.MusicNote
         FilePreview.Type.CONTACT -> Icons.Filled.Person
         FilePreview.Type.EVENT -> Icons.Filled.Event

@@ -799,6 +799,8 @@ class Networks(
             linkImagePath = linkImagePath,
             albumId = album?.id,
             albumIndex = album?.index ?: 0,
+            // Videonotiz aus dem Netz (WhatsApp „PTV“), sobald das Gateway das Kennzeichen am Datei-Angebot mitschickt.
+            videoNote = fileId != null && eu.threedns.meshup.files.VideoNote.accepts(m.file, voiceFile),
         )
         var inserted = false
         db.withWriteTransaction {

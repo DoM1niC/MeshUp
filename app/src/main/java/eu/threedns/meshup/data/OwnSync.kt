@@ -319,6 +319,7 @@ class OwnSync(
             albumIndex = album?.index ?: 0,
             viewOnce = viewOnce,
             radio = m.radio && voice,
+            videoNote = fileId != null && eu.threedns.meshup.files.VideoNote.accepts(m.file, voiceFile, viewOnce),
             // Eigene Bitte um den Live-Standort: Restlaufzeit wie beim sendenden Gerät, ab jetzt.
             requestUntil = locationRequest?.let { LocationRequests.localUntil(it.until, m.sentAt, now) } ?: 0,
         )

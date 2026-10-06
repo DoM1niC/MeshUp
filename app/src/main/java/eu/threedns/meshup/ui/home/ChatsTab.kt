@@ -467,7 +467,10 @@ private fun Preview(row: ChatListRow) {
     // Dateien: Video, Musik („Titel – Interpret“, sobald die Datei da ist), als Karte erkannte .vcf/.ics (Name bzw.
     // Titel) oder Datei – mit passendem Symbol davor.
     val file = if (row.lastKind == MessageKind.FILE && row.lastDeleted != true) {
-        eu.threedns.meshup.ui.chat.rememberFilePreview(row.lastText, row.lastFileId, row.lastFileName, row.lastFileMime, row.lastFileSize ?: 0, row.lastFileReady == true)
+        eu.threedns.meshup.ui.chat.rememberFilePreview(
+            row.lastText, row.lastFileId, row.lastFileName, row.lastFileMime, row.lastFileSize ?: 0, row.lastFileReady == true,
+            videoNote = row.lastVideoNote == true,
+        )
     } else {
         null
     }

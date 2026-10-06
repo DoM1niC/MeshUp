@@ -604,6 +604,19 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
         }
     }
 
+    /**
+     * Videonotiz aus der eigenen Kamera (ui.camera): quadratisch umgewandelt und als Video mit Kennzeichen gesendet
+     * (ChatRepository.sendVideo mit videoNote) – ohne Stufe, Bildunterschrift und Album; auch in Netz-Chats, dort geht das
+     * Kennzeichen mit dem Datei-Angebot an die Bridge. Gesendet ist die Aufnahme im Cache überflüssig; scheitert es, bleibt
+     * sie für „Erneut senden“ liegen.
+     */
+    fun sendVideoNote(uri: Uri, replyTo: String?, onError: (String) -> Unit): Job? = runPreparing(onError) {
+        val id = repo.sendVideo(conversationId, uri, MediaQuality.MEDIUM, replyTo = replyTo, videoNote = true) { label, p ->
+            _preparing.value = Preparing(label, p)
+        }
+        if (id != null) eu.threedns.meshup.files.CameraFiles.delete(c.app, uri)
+    }
+
     // ---------------------------------------------------------------- Einmal ansehen
 
     /** Eingehendes „Einmal ansehen“ öffnen; false = schon geöffnet oder nicht mehr da. */

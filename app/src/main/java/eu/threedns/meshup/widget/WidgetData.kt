@@ -120,7 +120,7 @@ object WidgetTexts {
             MessageKind.IMAGE -> "📷 " + (row.lastText?.let(eu.threedns.meshup.util.TextFormat::plain) ?: texts.get(R.string.home_photo))
             MessageKind.VOICE -> "🎤 " + texts.get(R.string.home_voice_message)
             // „🎬 Name“, „🎵 Titel“ (ohne Tags der Dateiname), „📎 Name“.
-            MessageKind.FILE -> eu.threedns.meshup.data.FilePreview.of(row.lastText, row.lastFileName, row.lastFileMime, texts).line
+            MessageKind.FILE -> eu.threedns.meshup.data.FilePreview.of(row.lastText, row.lastFileName, row.lastFileMime, texts, videoNote = row.lastVideoNote == true).line
             MessageKind.LOCATION -> "📍 " + texts.get(R.string.home_location)
             MessageKind.POLL -> texts.get(R.string.poll_preview, row.lastText.orEmpty())
             MessageKind.LOCATION_REQUEST -> eu.threedns.meshup.data.LocationRequests.preview(row.lastOutgoing == true, texts)

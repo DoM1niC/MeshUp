@@ -639,7 +639,7 @@ internal class DesktopApi(
         // Datei als letzte Nachricht: „🎵 Titel – Interpret“ bzw. „👤 Name“ (.vcf) aus der fertigen Datei, „🎬 Name“, „📎 Name“.
         val fileLines = rows.filter { it.lastKind == MessageKind.FILE && it.lastDeleted != true && it.lastViewOnce != true }.associate { r ->
             val details = fileDetails.read(r.lastFileId, r.lastFileName, r.lastFileMime, r.lastFileSize ?: 0, r.lastFileReady == true)
-            r.conversation.id to FilePreview.of(r.lastText, r.lastFileName, r.lastFileMime, AppTexts, details).line
+            r.conversation.id to FilePreview.of(r.lastText, r.lastFileName, r.lastFileMime, AppTexts, details, r.lastVideoNote == true).line
         }
         val netTyping = repo.networks?.typing?.value.orEmpty()
         // Netz-Einzelchats (Stufe 13): „online“ bzw. „zuletzt online …“ wie in der App – nur, solange der Austausch an ist.
@@ -762,7 +762,7 @@ internal class DesktopApi(
             row.lastKind == MessageKind.IMAGE -> "📷 " + (row.lastText ?: Strings.get(R.string.data_photo))
             row.lastKind == MessageKind.VOICE && row.lastRadio == true -> "📻 " + Strings.get(R.string.radio_badge)
             row.lastKind == MessageKind.VOICE -> "🎤 " + Strings.get(R.string.data_voice_message)
-            row.lastKind == MessageKind.FILE -> fileLine ?: FilePreview.of(row.lastText, row.lastFileName, row.lastFileMime, AppTexts).line
+            row.lastKind == MessageKind.FILE -> fileLine ?: FilePreview.of(row.lastText, row.lastFileName, row.lastFileMime, AppTexts, videoNote = row.lastVideoNote == true).line
             row.lastKind == MessageKind.LOCATION -> "📍 " + Strings.get(R.string.data_location)
             row.lastKind == MessageKind.POLL -> Strings.get(R.string.poll_preview, row.lastText ?: "")
             row.lastKind == MessageKind.LOCATION_REQUEST -> LocationRequests.preview(row.lastOutgoing == true)
@@ -1002,6 +1002,8 @@ internal class DesktopApi(
                     "audio" to videoAudio.of(it),
                     // Tondatei: Angaben aus den Tags für die Audio-Blase; ältere Computer überlesen das.
                     "music" to musicJson(it, m),
+                    // Videonotiz: rund im Chat (stumm in Schleife, Klick = größer mit Ton); ältere Computer zeigen ein Video.
+                    "videoNote" to m.videoNote,
                 )
             },
             "link" to m.linkUrl?.let { obj("url" to it, "title" to m.linkTitle, "description" to m.linkDescription, "hasImage" to (m.linkImagePath != null)) },
@@ -1043,7 +1045,7 @@ internal class DesktopApi(
                     } else if (row.replyKind == MessageKind.FILE && row.replyViewOnce != true) {
                         // „🎵 Titel – Interpret“, „🎬 Name“ bzw. „📎 Name“ statt nur „Datei“.
                         val f = row.replyFileId?.let { files[it] }
-                        FilePreview.of(row.replyText, f?.name, f?.mime, AppTexts, fileDetails.peek(f?.fileId, f?.name, f?.mime, f?.size ?: 0)).line
+                        FilePreview.of(row.replyText, f?.name, f?.mime, AppTexts, fileDetails.peek(f?.fileId, f?.name, f?.mime, f?.size ?: 0), row.replyVideoNote == true).line
                     } else {
                         row.replyKind?.let { Cards.preview(it, row.replyText, AppTexts) } ?: row.replyText ?: replyPreview(row.replyKind)
                     },
@@ -1217,7 +1219,7 @@ internal class DesktopApi(
     private fun messagePreview(m: MessageEntity, fileName: String?, fileMime: String?): String = when (m.kind) {
         MessageKind.IMAGE -> "📷 " + (m.text ?: Strings.get(R.string.data_photo))
         MessageKind.VOICE -> "🎤 " + Strings.get(R.string.data_voice_message)
-        MessageKind.FILE -> FilePreview.of(m.text, fileName, fileMime, AppTexts, fileDetails.peek(m.fileId, fileName, fileMime, 0)).line
+        MessageKind.FILE -> FilePreview.of(m.text, fileName, fileMime, AppTexts, fileDetails.peek(m.fileId, fileName, fileMime, 0), m.videoNote).line
         MessageKind.LOCATION -> "📍 " + Strings.get(R.string.data_location)
         MessageKind.POLL -> Strings.get(R.string.poll_preview, m.text ?: "")
         MessageKind.LOCATION_REQUEST -> LocationRequests.preview(m.outgoing)

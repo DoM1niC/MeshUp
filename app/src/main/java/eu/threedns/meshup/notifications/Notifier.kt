@@ -389,6 +389,9 @@ class Notifier(
                 } else {
                     "🎤 " + Strings.get(R.string.notif_voice_message_duration, formatDuration(m.mediaDuration / 1000))
                 }
+                // Videonotiz mit Dauer wie eine Sprachnachricht.
+                m.kind == MessageKind.FILE && m.videoNote ->
+                    "📹 " + Strings.get(R.string.notif_video_note_duration, formatDuration((m.mediaDuration + 500) / 1000))
                 // „🎬 Name“, „🎵 Titel – Interpret“ bzw. „👤 Name“ aus einer .vcf (sobald die Datei da ist), „📎 Name“.
                 m.kind == MessageKind.FILE -> {
                     val f = m.fileId?.let { db.files().get(it) }

@@ -95,6 +95,8 @@ object GapItems {
             // Ohne Medium lässt es sich hier nicht öffnen: eingehend gleich „geöffnet“ (dort kann man es noch ansehen).
             viewedAt = if (item.viewOnce && !item.outgoing) item.viewedAt.takeIf { it > 0 } ?: now else item.viewedAt.coerceAtLeast(0),
             radio = item.radio && item.kind == MessageKind.VOICE,
+            // Videonotiz: Das Kennzeichen steckt im Manifest der Datei.
+            videoNote = item.kind == MessageKind.FILE && fileId != null && eu.threedns.meshup.files.VideoNote.accepts(item.file, viewOnce = item.viewOnce),
             requestState = item.requestState.coerceIn(0, 3),
             requestUntil = item.requestUntil.coerceAtLeast(0),
             liveDevice = item.liveDevice?.takeIf { live && it != myDevice && KEY.matches(it) },
