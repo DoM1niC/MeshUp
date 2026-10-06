@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+6fe9cdc9 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+de9f8f46 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -10449,7 +10449,7 @@
   var { TabLock } = require_tabs();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+6fe9cdc9" : "dev";
+  var VERSION = true ? "0.1.0+de9f8f46" : "dev";
   function storage(fn, fallback = null) {
     try {
       return fn();
@@ -11010,9 +11010,6 @@
     // Lautsprecher-Symbol bei Video-Status (Beschreibung der Handlung)
     status_sound_on: 'Turn sound on',
     status_sound_off: 'Turn sound off',
-    status_sound_auto: 'Automatic sound',
-    status_sound_auto_hint: 'Right-click or Shift+M: back to automatic (with sound, muted if the browser blocks it)',
-    status_sound_auto_done: 'Sound is automatic again',
     retry: 'Send again',
     voice_loading_phone: 'loading on the phone',
     save: 'Save',
@@ -11848,9 +11845,6 @@
     reply_to_status: 'Antworten …',
     status_sound_on: 'Ton einschalten',
     status_sound_off: 'Ton ausschalten',
-    status_sound_auto: 'Ton automatisch',
-    status_sound_auto_hint: 'Rechtsklick oder Umschalt+M: zurück auf automatisch (mit Ton, stumm, wenn der Browser ihn sperrt)',
-    status_sound_auto_done: 'Ton wieder automatisch',
     retry: 'Erneut senden',
     voice_loading_phone: 'wird auf dem Handy geladen',
     save: 'Speichern',
@@ -18143,7 +18137,7 @@ function recordingBar() {
     }
   }
 
-  /** Eigene Wahl merken; null = zurück auf automatisch (Eintrag entfernt). */
+  /** Eigene Wahl merken (true = stumm); null entfernt den Eintrag. */
   function saveSound(storage, muted) {
     try {
       if (muted === null) storage().removeItem(SOUND_KEY);
@@ -18153,18 +18147,7 @@ function recordingBar() {
     }
   }
 
-  /**
-   * Eigene Wahl nach einer Handlung: „toggle“ (Klick aufs Symbol, Taste M) = das Gegenteil von dem, was gerade zu hören
-   * ist (shownMuted); „auto“ (Rechtsklick → „Ton automatisch“ angehakt, Umschalt+M) = keine eigene Wahl mehr; „keep“
-   * („Ton automatisch“ abgehakt) = was gerade zu hören ist, wird zur eigenen Wahl.
-   */
-  function soundAfter(action, manual, shownMuted) {
-    if (action === 'auto') return null;
-    if (action === 'keep') return manual ?? !!shownMuted;
-    return !shownMuted;
-  }
-
-  /** Stumm anfangen? Nur mit eigener Wahl „stumm“ – automatisch mit Ton (sperrt der Browser das, siehe play in panels.js). */
+  /** Stumm anfangen? Nur mit gemerkter Wahl „stumm“ – sonst mit Ton (sperrt der Browser das, siehe playVideo in panels.js). */
   function startMuted(manual) {
     return manual === true;
   }
@@ -18324,7 +18307,7 @@ function recordingBar() {
   }
 
   return {
-    SOUND_KEY, TEXT_IMAGE, KIND, LIGHT_LUMINANCE, parseSound, loadSound, saveSound, soundAfter, startMuted, luminance, isLightBackground, linkHost,
+    SOUND_KEY, TEXT_IMAGE, KIND, LIGHT_LUMINANCE, parseSound, loadSound, saveSound, startMuted, luminance, isLightBackground, linkHost,
     wideLinkImage, fileName, lineRuns, textStoryPng,
   };
 });
@@ -21990,7 +21973,7 @@ function openStoryViewer(authorKey, storyId = null) {
   // Ton der Video-Status: eigene Wahl (gemerkt, bis man wieder umschaltet oder auf automatisch zurückstellt), sonst mit Ton.
   const storage = () => localStorage;
   let soundChoice = MeshStoryMedia.loadSound(storage);
-  const sound = h('button', { class: 'icon-btn sv-sound', 'aria-keyshortcuts': 'M Shift+M', onclick: toggleSound, oncontextmenu: soundMenu });
+  const sound = h('button', { class: 'icon-btn sv-sound', 'aria-keyshortcuts': 'M', onclick: () => toggleSound() });
   const save = h('button', { class: 'icon-btn sv-save', title: t('save'), 'aria-label': t('save'), onclick: () => saveStory(authors[ai].stories[si]) }, icon('download'));
   // Ändert sich die Fenstergröße, passt sich der Textstatus an (der Rahmen wächst und schrumpft mit dem Fenster).
   const resized = new ResizeObserver(() => {
@@ -22032,15 +22015,12 @@ function openStoryViewer(authorKey, storyId = null) {
       if (e.key === 'Escape') close();
       return;
     }
-    // Offenes Menü am Lautsprecher: Escape schließt erst das Menü.
-    if (e.key === 'Escape' && document.querySelector('.sv-sound-menu:not(.leaving)')) closeFloating();
-    else if (e.key === 'Escape') close();
+    if (e.key === 'Escape') close();
     else if (e.key === 'ArrowLeft') step(-1);
     else if (e.key === 'ArrowRight') step(1);
     else if ((e.key === 'm' || e.key === 'M') && !e.ctrlKey && !e.metaKey && !e.altKey && authors[ai]?.stories[si]?.kind === STORY_KIND.VIDEO) {
-      // M schaltet um, Umschalt+M stellt zurück auf automatisch.
-      if (e.shiftKey) chooseSound('auto', true);
-      else toggleSound();
+      // M schaltet den Ton um (gemerkt).
+      toggleSound();
     } else return;
     e.preventDefault();
     e.stopPropagation();
@@ -22078,63 +22058,25 @@ function openStoryViewer(authorKey, storyId = null) {
     const muted = video ? video.muted : MeshStoryMedia.startMuted(soundChoice);
     const label = t(muted ? 'status_sound_on' : 'status_sound_off');
     sound.replaceChildren(icon(muted ? 'muted' : 'volume'));
-    sound.title = `${label} (M)\n${t('status_sound_auto_hint')}`;
+    sound.title = `${label} (M)`;
     sound.setAttribute('aria-label', label);
     sound.setAttribute('aria-pressed', String(muted));
   }
 
-  /** Ton aus bzw. an – gilt ab jetzt für alle Video-Status, auch nach einem Neustart. */
-  function toggleSound() {
-    chooseSound('toggle');
-  }
-
   /**
-   * Eigene Wahl nach einer Handlung (MeshStoryMedia.soundAfter): umschalten, zurück auf automatisch (dann mit Ton –
-   * sperrt der Browser das, stumm wie beim Abspielen) oder den gehörten Stand festhalten. Gilt für alle Video-Status.
+   * Ton aus bzw. an – gemerkt für alle Video-Status, auch nach einem Neustart. Einen Klingelmodus gibt es am Computer nicht:
+   * ohne Wahl mit Ton (sperrt der Browser Ton ohne Klick, stumm, siehe playVideo); die frühere Automatik entfällt.
    */
-  function chooseSound(action, notify = false) {
+  function toggleSound() {
     const video = stage.querySelector('video');
     const shown = video ? video.muted : MeshStoryMedia.startMuted(soundChoice);
-    soundChoice = MeshStoryMedia.soundAfter(action, soundChoice, shown);
+    soundChoice = !shown;
     MeshStoryMedia.saveSound(storage, soundChoice);
-    const muted = soundChoice ?? MeshStoryMedia.startMuted(null);
     if (video) {
-      video.muted = muted;
-      if (!muted && !paused && video.paused) {
-        video.play().catch((e) => {
-          if (e?.name !== 'NotAllowedError' || !video.isConnected || soundChoice !== null) return;
-          video.muted = true;
-          paintSound();
-          video.play().catch(() => {});
-        });
-      }
+      video.muted = soundChoice;
+      if (!soundChoice && !paused && video.paused) video.play().catch(() => {});
     }
     paintSound();
-    if (notify && action === 'auto') toast(t('status_sound_auto_done'));
-  }
-
-  /** Rechtsklick aufs Lautsprecher-Symbol: „Ton automatisch“ mit Haken (wie im Menü ⋮ der App); antippen schaltet um. */
-  function soundMenu(e) {
-    e.preventDefault();
-    closeFloating();
-    const auto = soundChoice === null;
-    const item = h(
-      'button',
-      {
-        class: 'sv-sound-auto',
-        role: 'menuitemcheckbox',
-        'aria-checked': String(auto),
-        title: t('status_sound_auto_hint'),
-        onclick: () => {
-          closeFloating();
-          chooseSound(auto ? 'keep' : 'auto', true);
-        },
-      },
-      h('span', {}, t('status_sound_auto')),
-      icon('check'),
-    );
-    placeNear(h('div', { class: 'menu sv-sound-menu', role: 'menu' }, item), sound, false);
-    item.focus();
   }
 
   /** Abspielen mit dem gewählten Ton; sperrt der Browser Ton ohne Klick (Autoplay), stumm – ein Klick aufs Symbol schaltet ihn ein. */
