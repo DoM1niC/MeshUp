@@ -33,6 +33,10 @@
  *    Netz-Chat schaut (alle 30 s wiederholt); über alle Geräte zusammengefasst geht daraus net.cmd presence an die Bridge.
  *    Ihr net.presence geht als Frame NET_PRESENCE nur an verbundene Geräte – flüchtig wie das Tippen: weckt nie, nichts
  *    wird für schlafende Geräte aufgehoben.
+ *  - **Mehrere Bridges** (bridges.js): je Bridge (je Netz, etwa WhatsApp und Snapchat) ein eigener BridgeLink mit eigenem
+ *    Zustand; die Geräte sehen ein NetHello mit allen Netzen und einen gemeinsamen Spiegel. Anfragen gehen nach Chat,
+ *    Login, Ghost bzw. Netz an die zuständige Bridge, nur mit den Features, die sie angekündigt hat. Fällt eine aus, laufen
+ *    die anderen weiter; ihre Logins melden die Geräte nach BRIDGE_DOWN_MS als BRIDGE_UNREACHABLE, Fehler nennen ihr Netz.
  */
 const crypto = require('node:crypto');
 const path = require('node:path');
@@ -43,7 +47,8 @@ const { FrameType } = require('../mesh/securelink');
 const { EnvelopeQueue } = require('./queue');
 const { Owner, FEATURE_DEVICE_LISTS, FEATURE_MULTI_DEVICE, FEATURE_DEVICE_SYNC } = require('./owner');
 const { Pairing, secretFromText, links } = require('./pairing');
-const { BridgeLink } = require('./bridgelink');
+const { BridgeLink, LinkError, FEATURES: LINK_FEATURES } = require('./bridgelink');
+const { Bridges, bridgeConfigs, requiredFeature } = require('./bridges');
 const { Peers } = require('./peers');
 const { Waker } = require('./waker');
 const { JsonFile, SeenStore, loadIdentity, ensureDir } = require('./store');
@@ -105,6 +110,15 @@ const WATCH_REFRESH_MS = 30 * 1000;
 /** Den zuletzt gemeldeten Online-Status eines Kontakts so lange für ein Gerät, das den Chat neu öffnet. */
 const PRESENCE_CACHE_MS = 10 * 60 * 1000;
 const MAX_PRESENCE_CACHE = 2000;
+/**
+ * Mehrere Bridges: Ist eine so lange weg, während andere laufen, bekommen die Geräte ihre Logins als BRIDGE_UNREACHABLE
+ * (die App zeigt „unterbrochen“) – NetHello.connected bleibt ja wahr. Mit nur einer Bridge sagt das NetHello.connected.
+ */
+const BRIDGE_DOWN_MS = 30 * 1000;
+/** Diese Netze bekommen Sprachnachrichten als sauberes Ogg Opus (oggopus.js): WhatsApp auf dem iPhone spielt sonst nicht ab. */
+const OGG_REMUX_NETWORKS = new Set(['whatsapp']);
+/** Bei diesen Netzen ist jedes Ogg-Audio eine Sprachnachricht (WhatsApp schickt sie als audio/ogg, PTT). */
+const OGG_VOICE_NETWORKS = new Set(['whatsapp']);
 
 const newId = () => crypto.randomUUID();
 
@@ -126,8 +140,10 @@ class Gateway {
    * @param {string[]} [o.nodes] Mesh-Nodes host:port (Steuerverbindung, Tunnel)
    * @param {string|null} [o.listen] LAN-Server host:port (optional)
    * @param {string[]} [o.advertise] Adressen für den Kopplungslink (a=…)
-   * @param {string|null} [o.bridgeSocket] Unix-Socket des Bridge-Links
-   * @param {string} [o.bridgeToken] Kopplungsgeheimnis des Bridge-Links (link.token der Bridge)
+   * @param {{name: string, socketPath: string, token?: string}[]} [o.bridges] Bridges (bridges.js); die erste bekommt
+   *   Anfragen ohne Hinweis auf ein Netz
+   * @param {string|null} [o.bridgeSocket] wie bisher: Unix-Socket der einen Bridge („main“), wenn o.bridges fehlt
+   * @param {string} [o.bridgeToken] Kopplungsgeheimnis dazu (link.token der Bridge)
    * @param {string} [o.name] Name des Kontakts in der App
    * @param {boolean} [o.compat] Kompatibilitätsmodus (Standard aus)
    * @param {boolean} [o.wakeInsecure] Weckrufe auch an http:// (Tests, lokaler ntfy)
@@ -147,8 +163,6 @@ class Gateway {
     this.seen = new SeenStore(path.join(o.dataDir, 'seen.json'), this.now);
     this.state = new JsonFile(path.join(o.dataDir, 'state.json'), {});
     const st = this.state.data;
-    st.link ??= { instance: '', lastSeq: 0 };
-    st.bridge ??= null;
     st.chats ??= {};
     st.ghosts ??= {};
     st.logins ??= {};
@@ -159,6 +173,13 @@ class Gateway {
     // Umfragen in Netz-Chats (P7): Options-IDs des Netzes je Umfrage (Ereignis-ID bzw. txn) – Stimmen tragen dort IDs,
     // in MeshUp den Index der Antwort.
     st.polls ??= {};
+    // Bridges: Zustand je Bridge, Altzustand einer Bridge wird übernommen (bridges.js, migrate).
+    this.bridges = new Bridges({ st, configs: bridgeConfigs(o), save: () => this.state.save(), log: this.log });
+    if (this.bridges.migrated) this.state.flush();
+    /** Medien-URI → Bridge (Profil- und Gruppenbilder aus dem Spiegel; nur im Speicher). */
+    this.uriBridge = new Map();
+    for (const [id, c] of Object.entries(st.chats)) this.noteAvatar(c?.avatar, this.bridges.forChat(id));
+    for (const [id, g] of Object.entries(st.ghosts)) this.noteAvatar(g?.avatar, this.bridges.forGhost(id));
     this.queue = new EnvelopeQueue({ dir: path.join(o.dataDir, 'queue'), secret: this.identity.privateKey, now: this.now, log: this.log });
     this.waker = new Waker({
       fetch: o.fetch,
@@ -172,7 +193,7 @@ class Gateway {
     this.compat = new Compat(this, st.compat, { enabled: !!o.compat });
     this.media = new MediaStore({
       dir: path.join(o.dataDir, 'media'),
-      bridge: () => this.bridge,
+      bridge: (name, uri) => this.linkFor(name, uri),
       maxBytes: o.mediaMaxBytes,
       ttlMs: o.mediaTtlMs,
       now: this.now,
@@ -196,25 +217,26 @@ class Gateway {
     this.peers.on('session', (s) => this.onSession(s));
     this.peers.on('session-closed', (s) => this.onSessionClosed(s));
     this.peers.on('frame', (s, type, body) => this.onFrame(s, type, body).catch((err) => this.log(`Frame ${type} von ${s.key.slice(0, 8)}: ${err.stack || err}`)));
-    this.bridge = o.bridgeSocket
-      ? new BridgeLink({
-          socketPath: o.bridgeSocket,
-          token: o.bridgeToken || '',
-          client: `meshup-gateway/${VERSION}`,
-          state: st.link,
-          saveState: (s) => {
-            st.link = s;
-            this.state.flush();
-          },
-          onDurable: (msg) => this.onBridgeDurable(msg),
-          onSnapshotItem: (msg) => this.onBridgeDurable(msg, { snapshot: true }),
-          log: this.log,
-        })
-      : null;
-    if (this.bridge) {
-      this.bridge.on('connected', (hello) => this.onBridgeConnected(hello));
-      this.bridge.on('disconnected', () => this.onBridgeDisconnected());
-      this.bridge.on('volatile', (msg) => this.onBridgeVolatile(msg));
+    // Je Bridge ein eigener Bridge-Link mit eigenem Socket, Token, Instanz und seq.
+    for (const conn of this.bridges.list) {
+      conn.link = new BridgeLink({
+        socketPath: conn.socketPath,
+        token: conn.token,
+        client: `meshup-gateway/${VERSION}`,
+        state: conn.data.link,
+        name: this.bridges.multi ? conn.name : '',
+        title: () => conn.title,
+        saveState: (s) => {
+          conn.data.link = s;
+          this.state.flush();
+        },
+        onDurable: (msg) => this.onBridgeDurable(conn, msg),
+        onSnapshotItem: (msg) => this.onBridgeDurable(conn, msg, { snapshot: true }),
+        log: this.log,
+      });
+      conn.link.on('connected', (hello) => this.onBridgeConnected(conn, hello));
+      conn.link.on('disconnected', () => this.onBridgeDisconnected(conn));
+      conn.link.on('volatile', (msg) => this.onBridgeVolatile(conn, msg));
     }
     /** Vor der Kopplung empfangene Push-Adressen und Gerätelisten je Gerät (nur im Speicher, 15 min). */
     this.prePairing = new Map();
@@ -235,6 +257,25 @@ class Gateway {
     this.presence = new Map();
   }
 
+  /** Bridge-Link der ersten Bridge (bzw. der einzigen) – wie früher this.bridge. */
+  get bridge() {
+    return this.bridges.primary?.link || null;
+  }
+
+  /** Bridge-Link für ein Medium: die genannte Bridge, sonst die zur URI, sonst die des Altzustands. */
+  linkFor(name, uri) {
+    return (this.bridges.get(name) || this.bridgeForUri(uri) || this.bridges.legacy)?.link || null;
+  }
+
+  bridgeForUri(uri) {
+    return (uri && this.bridges.get(this.uriBridge.get(uri))) || null;
+  }
+
+  /** Profil- bzw. Gruppenbild gehört zu dieser Bridge (für NetCommand avatar). */
+  noteAvatar(uri, conn) {
+    if (typeof uri === 'string' && uri && conn) this.uriBridge.set(uri, conn.name);
+  }
+
   /**
    * Bekommt das Gerät Net*-Payloads? Ja, wenn es Hello.FEATURE_NETWORKS nennt – oder mit --net-devices all (nur zum
    * Prüfen, dass ältere Apps die Typen still verwerfen; sie bekommen dann keinen Text im Kompatibilitätsmodus).
@@ -250,7 +291,7 @@ class Gateway {
 
   async start() {
     await this.peers.start();
-    this.bridge?.start();
+    for (const conn of this.bridges.list) conn.link.start();
     this.sweeper = setInterval(() => this.sweep(), SWEEP_MS);
     this.sweeper.unref?.();
     this.mediaTicker = setInterval(() => this.media.tick(), 5000);
@@ -269,7 +310,10 @@ class Gateway {
     this.watchTimer = null;
     this.media.flush();
     this.peers.stop();
-    this.bridge?.stop();
+    for (const conn of this.bridges.list) {
+      clearTimeout(conn.downTimer);
+      conn.link.stop();
+    }
     this.waker.close();
     this.state.flush();
     this.owner.json.flush();
@@ -438,25 +482,49 @@ class Gateway {
     this.deliver({ all: { $type: 'profile', name: this.name, about: 'Bridge', version: this.owner.data.profileVersion || 1 }, only, kind: 'profile' });
   }
 
+  /**
+   * NetHello für die Geräte – eins für alle Bridges: alle Netze (auch einer gerade getrennten Bridge, aus ihrem letzten
+   * hello, damit sie nicht verschwinden), Features, die mindestens eine Bridge nennt (geprüft wird je Bridge beim Senden),
+   * connected = mindestens eine verbunden. Mit einer Bridge genau wie früher.
+   */
   netHello() {
-    const b = this.state.data.bridge;
-    const ours = new Set(require('./bridgelink').FEATURES);
+    const ours = new Set(LINK_FEATURES);
+    const known = this.bridges.list.filter((c) => c.hello);
+    const versions = [...new Set(known.map((c) => c.hello.version).filter(Boolean))];
+    const networks = [];
+    const seen = new Set();
+    const features = [];
+    for (const c of known) {
+      for (const n of c.networks) {
+        if (!n?.id || seen.has(n.id)) continue;
+        seen.add(n.id);
+        networks.push({
+          id: n.id,
+          displayName: n.displayName || n.id,
+          loginFlows: (n.loginFlows || []).map((f) => ({ id: f.id, name: f.name || f.id, description: f.description || '' })),
+          caps: n.caps ? JSON.stringify(n.caps) : null,
+        });
+      }
+      for (const f of c.hello.features || []) if (ours.has(f) && !features.includes(f)) features.push(f);
+    }
     return {
       $type: 'net-hello',
-      version: b?.version || '',
-      sourceUrl: b?.sourceUrl || '',
-      upstream: b?.upstream || {},
-      networks: (b?.networks || []).map((n) => ({
-        id: n.id,
-        displayName: n.displayName || n.id,
-        loginFlows: (n.loginFlows || []).map((f) => ({ id: f.id, name: f.name || f.id, description: f.description || '' })),
-        caps: n.caps ? JSON.stringify(n.caps) : null,
-      })),
+      version: versions.join(' / '),
+      sourceUrl: known.find((c) => c.hello.sourceUrl)?.hello.sourceUrl || '',
+      upstream: Object.assign({}, ...known.map((c) => c.hello.upstream || {})),
+      networks,
       gateway: VERSION,
-      connected: !!this.bridge?.connected,
-      features: (b?.features || []).filter((f) => ours.has(f)),
-      owner: b?.owner || '',
+      connected: this.bridges.list.some((c) => c.connected),
+      features,
+      owner: known.find((c) => c.hello.owner)?.hello.owner || '',
     };
+  }
+
+  /** Zustand eines Logins für die Geräte: bei ausgefallener Bridge (mehrere Bridges) BRIDGE_UNREACHABLE. */
+  loginState(l) {
+    const conn = this.bridges.forLogin(l.login);
+    if (!conn?.downNotified) return l;
+    return { ...l, state: 'BRIDGE_UNREACHABLE', error: 'bridge-unreachable', message: `${conn.title} nicht erreichbar`, at: conn.downAt || l.at || 0 };
   }
 
   /** Schnappschuss für ein Gerät mit Net*-Payloads (Plan §5.9): NetHello, Zustände, Chats, Ghosts – still. */
@@ -464,8 +532,10 @@ class Gateway {
     const st = this.state.data;
     const only = [device];
     this.deliver({ forNet: this.netHello(), forCompat: null, only, kind: 'snapshot' });
-    for (const s of Object.values(st.logins)) this.deliver({ forNet: translate.netState(s), forCompat: null, only, kind: 'snapshot' });
-    for (const c of Object.values(st.chats)) this.deliver({ forNet: translate.netChat(c), forCompat: null, only, kind: 'snapshot' });
+    for (const s of Object.values(st.logins)) {
+      if (this.bridges.visibleLogin(s.login)) this.deliver({ forNet: translate.netState(this.loginState(s)), forCompat: null, only, kind: 'snapshot' });
+    }
+    for (const c of Object.values(st.chats)) if (this.bridges.visibleChat(c.chatId)) this.deliver({ forNet: translate.netChat(c), forCompat: null, only, kind: 'snapshot' });
     for (const g of Object.values(st.ghosts)) this.deliver({ forNet: translate.netGhost(g), forCompat: null, only, kind: 'snapshot' });
     const info = this.owner.info(device);
     if (info) {
@@ -572,13 +642,16 @@ class Gateway {
         }
         break;
       case FrameType.NET_SIGNAL: {
-        if (!this.owner.isOwnerDevice(s.key) || !this.bridge?.connected) break;
+        if (!this.owner.isOwnerDevice(s.key)) break;
+        let sig;
         try {
-          const sig = payload.decodeClass('NetSignal', body);
-          this.bridge.notify('net.typing', { chatId: sig.chatId, typing: sig.typing, ...(sig.recording ? { recording: true } : {}) });
+          sig = payload.decodeClass('NetSignal', body);
         } catch {
-          // kaputt: überlesen
+          break; // kaputt: überlesen
         }
+        // An die Bridge des Chats.
+        const conn = this.bridges.forChat(sig.chatId);
+        if (conn?.connected) conn.link.notify('net.typing', this.bridges.mapOut(conn, { chatId: sig.chatId, typing: sig.typing, ...(sig.recording ? { recording: true } : {}) }));
         break;
       }
       case FrameType.NET_WATCH: {
@@ -847,9 +920,11 @@ class Gateway {
         } catch {
           args = {};
         }
+        if (!args || typeof args !== 'object' || Array.isArray(args)) args = {};
         // Medien und Profilbilder macht das Gateway selbst (es hält Speicher und Angebote); alles andere die Bridge.
         if (p.cmd === 'avatar') this.cmdAvatar(sender, p.id, args);
         else if (p.cmd === 'media_request') this.cmdMediaRequest(sender, p.id, args);
+        else if (p.cmd === 'contacts' && this.bridges.multi && !args.network && !args.login) this.cmdContacts(sender, p.id, args);
         else this.bridgeRequest('net.cmd', { cmd: p.cmd, args }, sender, p.id);
         return 'ack';
       }
@@ -858,27 +933,81 @@ class Gateway {
     }
   }
 
-  /** Anfrage an die Bridge; mit replyId bekommt das Gerät das Ergebnis als NetResult. */
+  /**
+   * Anfrage an die zuständige Bridge (bridges.route: nach Chat, Login, Login-Vorgang, Ghost bzw. Netz); mit replyId
+   * bekommt das Gerät das Ergebnis als NetResult. Einen unbekannten Login-Vorgang (etwa nach einem Neustart des Gateways)
+   * versucht es bei jeder verbundenen Bridge.
+   */
   bridgeRequest(t, body, device = null, replyId = null) {
     const reply = (ok, data, error) => {
       if (!device || !replyId) return;
       this.deliver({ forNet: { $type: 'net-result', id: replyId, ok, data: data == null ? null : JSON.stringify(data), error: translate.netError(error) }, forCompat: null, only: [device] });
     };
-    if (!this.bridge?.connected) {
-      reply(false, null, { code: 'network_error', message: 'Bridge nicht verbunden', retryable: true });
-      return Promise.resolve(null);
-    }
-    return this.bridge.request(t, stripUndefined(body)).then(
+    const conn = this.bridges.route(t, body);
+    let run;
+    if (conn) run = this.requestVia(conn, t, body);
+    else if (body.process != null && this.bridges.multi) run = this.requestAny(t, body);
+    else run = Promise.reject(new LinkError(this.bridges.noRoute(t, body)));
+    return run.then(
       (data) => {
         reply(true, data, null);
         return data;
       },
       (err) => {
-        this.log(`Bridge: ${t} fehlgeschlagen: ${err.message}`);
+        this.log(`Bridge${conn && this.bridges.multi ? ` „${conn.name}“` : ''}: ${t} fehlgeschlagen: ${err.message}`);
         reply(false, null, { code: err.code, message: err.message, retryable: err.retryable });
         return null;
       },
     );
+  }
+
+  /**
+   * Anfrage an eine bestimmte Bridge: nur wenn sie verbunden ist und das nötige Feature angekündigt hat (sonst ein Fehler,
+   * der ihr Netz nennt); Chat-IDs in beide Richtungen übersetzt (bridges.js). Liefert result.data, wirft LinkError.
+   */
+  async requestVia(conn, t, body = {}, opts = undefined) {
+    const problem = conn.check(requiredFeature(t, body));
+    if (problem) throw new LinkError(problem);
+    const data = await conn.link.request(t, stripUndefined(this.bridges.mapOut(conn, body)), opts);
+    return this.bridges.mapResult(conn, t, data);
+  }
+
+  /** Nacheinander an jede verbundene Bridge mit login.v1, bis eine sie annimmt (unbekannter Login-Vorgang). */
+  async requestAny(t, body) {
+    const conns = this.bridges.list.filter((c) => c.connected && c.has('login.v1'));
+    let last = new LinkError(this.bridges.noRoute(t, body));
+    for (const conn of conns) {
+      try {
+        const data = await this.requestVia(conn, t, body);
+        this.bridges.noteProcess(conn, body.process);
+        return data;
+      } catch (err) {
+        last = err;
+      }
+    }
+    throw last;
+  }
+
+  /**
+   * NetCommand „contacts“ ohne Netz bei mehreren Bridges: Kontakte aller verbundenen Bridges zusammen. Antwortet eine nicht,
+   * fehlen nur ihre; antwortet keine, der Fehler der ersten.
+   */
+  async cmdContacts(device, replyId, args) {
+    const reply = (ok, data, error) =>
+      this.deliver({ forNet: { $type: 'net-result', id: replyId, ok, data: data ? JSON.stringify(data) : null, error: translate.netError(error) }, forCompat: null, only: [device] });
+    const conns = this.bridges.list.filter((c) => c.connected && c.has('cmd.v1'));
+    if (!conns.length) {
+      const err = this.bridges.primary?.check('cmd.v1') || { code: 'network_error', message: 'Keine Bridge verbunden', retryable: true };
+      return reply(false, null, err);
+    }
+    const results = await Promise.allSettled(conns.map((c) => this.requestVia(c, 'net.cmd', { cmd: 'contacts', args })));
+    const ok = results.filter((r) => r.status === 'fulfilled');
+    if (!ok.length) {
+      const err = results[0].reason;
+      return reply(false, null, { code: err.code || 'internal', message: err.message, retryable: !!err.retryable });
+    }
+    results.forEach((r, i) => r.status === 'rejected' && this.log(`Kontakte von „${conns[i].name}“: ${r.reason.message}`));
+    reply(true, { contacts: ok.flatMap((r) => (Array.isArray(r.value?.contacts) ? r.value.contacts : [])) });
   }
 
   /**
@@ -890,13 +1019,19 @@ class Gateway {
   async netSend(sender, p) {
     let content = null;
     let album = null;
+    // Die Bridge des Chats (bzw. des Logins); ihre Features bestimmen, was mitgeht.
+    const conn = this.bridges.route('net.send', { chatId: p.chatId, login: p.login ?? undefined });
     try {
+      if (!conn) throw Object.assign(new Error(this.bridges.noRoute('net.send', { chatId: p.chatId }).message), { code: 'no_such_chat' });
       const inner = payload.decodePayload(p.inner);
       if (inner.viewOnce) throw new translate.Unsupported('„Einmal ansehen“ geht nicht über die Bridge');
+      // Was die Bridge laut ihrem letzten hello nicht kann, geht gar nicht erst raus (ohne hello: wie früher, sie antwortet).
+      if (conn.hello && inner.$type === 'story' && !conn.knows('status.v1')) throw new translate.Unsupported(`Status kann die ${conn.title} nicht senden`);
+      if (conn.hello && translate.hasMedia(inner) && !conn.knows('media.v1')) throw new translate.Unsupported(`Medien kann die ${conn.title} nicht senden`);
+      const opts = this.sendOptions(conn);
       // Teil eines Albums (album.v1): Die Teile gehen in ihrer Reihenfolge an die Bridge (albumWaiting).
-      if (inner.$type === 'msg' && inner.album && this.sendOptions().album) album = translate.albumInfo(inner.album);
+      if (inner.$type === 'msg' && inner.album && opts.album) album = translate.albumInfo(inner.album);
       if (!translate.hasMedia(inner)) {
-        const opts = this.sendOptions();
         content = translate.payloadToContent(inner, null, opts);
         // Vorschau mit Bild: erst das Bild zur Bridge (uploadMedia), dann senden.
         if (content.preview && inner.link?.image?.length) content = null;
@@ -907,13 +1042,14 @@ class Gateway {
       return;
     }
     if (content) {
-      this.queueSend(p.txn, p.chatId, content, { login: p.login ?? undefined, device: sender });
+      this.queueSend(p.txn, p.chatId, content, { login: p.login ?? undefined, device: sender, bridge: conn.name });
       return;
     }
     if (this.state.data.outbox[p.txn]) return; // schon unterwegs (doppelt angekommen)
     this.log(`Sendung ${String(p.txn).slice(0, 8)} mit Medium von Gerät ${String(sender).slice(0, 8)} – wird hochgeladen`);
     this.state.data.outbox[p.txn] = {
       chatId: p.chatId,
+      bridge: conn.name,
       content: null,
       inner: Buffer.from(p.inner).toString('base64'),
       login: p.login ?? undefined,
@@ -933,25 +1069,29 @@ class Gateway {
    */
   async uploadMedia(txn) {
     const o = this.state.data.outbox[txn];
-    if (!o || o.stage !== 'media' || this.uploading?.has(txn) || !this.bridge?.connected) return;
+    const conn = o && this.connOf(txn, o);
+    if (!o || o.stage !== 'media' || this.uploading?.has(txn) || !conn?.connected) return;
     this.uploading ??= new Set();
     this.uploading.add(txn);
     let plain = null;
     try {
       const inner = payload.decodePayload(Buffer.from(o.inner, 'base64'));
-      const ffmpeg = (this.state.data.bridge?.networks || []).some((n) => n.caps?.ffmpeg);
+      // Netz des Chats: GIF/WebM/QuickTime als Video nur mit ffmpeg dort, Sprachnachrichten umpacken nur, wo es nötig ist.
+      const network = this.networkOf(o.chatId, conn);
+      const ffmpeg = this.ffmpeg(conn, network);
+      const remux = OGG_REMUX_NETWORKS.has(network);
       let uploaded = null;
       let previewImage = null;
       if (!translate.hasMedia(inner)) {
         // Nur das Vorschaubild einer Linkvorschau. Scheitert es endgültig, geht die Vorschau ohne Bild raus.
         try {
           const mime = sniffImage(inner.link.image);
-          previewImage = (await this.putMedia(Buffer.from(inner.link.image), { name: `vorschau${extOf(mime)}`, mime, kind: 'image' })).uri;
+          previewImage = (await this.putMedia(Buffer.from(inner.link.image), { name: `vorschau${extOf(mime)}`, mime, kind: 'image' }, conn)).uri;
         } catch (err) {
           if (err.retryable && this.now() - o.at < UPLOAD_DEADLINE_MS) throw err;
           this.log(`Vorschaubild für ${String(txn).slice(0, 8)} nicht hochgeladen (${err.message}) – Vorschau ohne Bild`);
         }
-        o.content = translate.payloadToContent(inner, null, { ...this.sendOptions(), previewImage });
+        o.content = translate.payloadToContent(inner, null, { ...this.sendOptions(conn), previewImage });
         o.stage = 'send';
         this.state.save();
         this.uploading.delete(txn);
@@ -961,17 +1101,19 @@ class Gateway {
       if (inner.image) {
         // Nachricht (imageWidth/imageHeight) bzw. Status (width/height).
         const mime = sniffImage(inner.image);
-        uploaded = await this.putMedia(inner.image, { name: `foto${extOf(mime)}`, mime, kind: translate.mediaKindFor(mime), w: inner.imageWidth || inner.width, h: inner.imageHeight || inner.height });
+        uploaded = await this.putMedia(inner.image, { name: `foto${extOf(mime)}`, mime, kind: translate.mediaKindFor(mime), w: inner.imageWidth || inner.width, h: inner.imageHeight || inner.height }, conn);
       } else if (inner.audio) {
-        // Sprachnachricht als sauberes Ogg Opus (oggopus.js) – so wie Android sie aufnimmt, spielt WhatsApp auf dem iPhone sie nicht ab.
-        uploaded = await this.putMedia(oggopus.remux(Buffer.from(inner.audio)), { name: 'Sprachnachricht.ogg', mime: 'audio/ogg; codecs=opus', kind: 'audio', voice: true, durationMs: inner.audioDurationMs, waveform: inner.waveform });
+        // Sprachnachricht als sauberes Ogg Opus (oggopus.js) – so wie Android sie aufnimmt, spielt WhatsApp auf dem iPhone
+        // sie nicht ab. Nur für Netze, die das brauchen; die anderen bekommen die Aufnahme, wie sie ist.
+        const audio = Buffer.from(inner.audio);
+        uploaded = await this.putMedia(remux ? oggopus.remux(audio) : audio, { name: 'Sprachnachricht.ogg', mime: 'audio/ogg; codecs=opus', kind: 'audio', voice: true, durationMs: inner.audioDurationMs, waveform: inner.waveform }, conn);
       } else {
         const offer = inner.file;
         if (this.now() - o.at > UPLOAD_DEADLINE_MS) throw Object.assign(new Error('Die Datei kam nicht rechtzeitig vom Gerät'), { code: 'timeout' });
         plain = await this.media.receiveOffer(o.device, offer);
         const voice = inner.audioDurationMs > 0 && String(offer.mime).startsWith('audio/');
         const kind = translate.mediaKindFor(offer.mime, { voice, gifAsVideo: ffmpeg, videoConvert: ffmpeg });
-        uploaded = await this.putMedia(voice ? voiceSource(plain.path) : plain.path, {
+        uploaded = await this.putMedia(voice && remux ? voiceSource(plain.path) : plain.path, {
           name: offer.name,
           mime: voice ? 'audio/ogg; codecs=opus' : offer.mime,
           kind,
@@ -981,10 +1123,10 @@ class Gateway {
           voice,
           waveform: voice ? inner.waveform : null,
           gif: offer.mime === 'image/gif' && kind === 'video',
-        });
+        }, conn);
         this.media.adoptUpload(offer);
       }
-      o.content = translate.payloadToContent(inner, uploaded, this.sendOptions());
+      o.content = translate.payloadToContent(inner, uploaded, this.sendOptions(conn));
       o.stage = 'send';
       // Für das Echo an die anderen eigenen Geräte: die Nachricht, wie dieses Gerät sie geschickt hat (dieselbe Datei).
       this.state.data.sentMedia[txn] = { inner: o.inner, at: this.now() };
@@ -1008,11 +1150,14 @@ class Gateway {
     }
   }
 
-  /** Bytes bzw. eine Datei per media.put/media.chunk zur Bridge; liefert die Beschreibung für NetContent.media. */
-  async putMedia(source, meta) {
+  /**
+   * Bytes bzw. eine Datei per media.put/media.chunk zur Bridge conn (Standard: die erste); liefert die Beschreibung für
+   * NetContent.media.
+   */
+  async putMedia(source, meta, conn = this.bridges.primary) {
     const isFile = typeof source === 'string';
     const size = isFile ? fs.statSync(source).size : source.length;
-    const put = await this.bridge.request('media.put', { name: meta.name, mime: meta.mime, size });
+    const put = await this.requestVia(conn, 'media.put', { name: meta.name, mime: meta.mime, size });
     const uploadId = put?.uploadId;
     if (!uploadId) throw Object.assign(new Error('Die Bridge nahm den Upload nicht an'), { code: 'internal', retryable: true });
     const CHUNK = 256 * 1024;
@@ -1029,7 +1174,7 @@ class Gateway {
           data = Buffer.from(source.subarray(offset, offset + len));
         }
         const last = offset + len >= size;
-        const r = await this.bridge.request('media.chunk', { uploadId, offset, data, ...(last ? { last: true } : {}) }, { timeoutMs: 60000 });
+        const r = await this.requestVia(conn, 'media.chunk', { uploadId, offset, data, ...(last ? { last: true } : {}) }, { timeoutMs: 60000 });
         if (last) uri = r?.uri;
       }
     } finally {
@@ -1058,7 +1203,8 @@ class Gateway {
     const uri = String(args.uri || '');
     if (!uri.startsWith('mxc://')) return reply(false, null, { code: 'bad_request', message: 'uri fehlt' });
     try {
-      const { bytes, mime } = await this.media.avatar(uri);
+      // Von der Bridge, deren Chat bzw. Ghost das Bild trägt (Medien-URIs gelten nur bei ihr).
+      const { bytes, mime } = await this.media.avatar(uri, this.bridgeForUri(uri)?.name || null);
       reply(true, { uri, mime: mime || sniffImage(bytes), image: bytes.toString('base64') });
     } catch (err) {
       reply(false, { uri }, { code: err.code || 'internal', message: err.message, retryable: !!err.retryable });
@@ -1071,6 +1217,11 @@ class Gateway {
       this.deliver({ forNet: { $type: 'net-result', id: replyId, ok, data: data ? JSON.stringify(data) : null, error: translate.netError(error) }, forCompat: null, only: [device], ttl: SHORT_TTL_MS, kind: 'net' });
     const fileId = String(args.fileId || '');
     if (!/^[0-9a-f]{32}$/.test(fileId)) return reply(false, null, { code: 'bad_request', message: 'fileId fehlt' });
+    // Nachfordern beim Handy (media.request, Bridge-Link 1.1) nur bei einer Bridge, die es kann.
+    const entry = this.media.entry(fileId);
+    const conn = entry ? this.bridges.get(entry.bridge) || this.bridgeForUri(entry.uri) || this.bridges.legacy : null;
+    const problem = conn?.check('media.request');
+    if (problem) return reply(false, { fileId }, problem);
     try {
       await this.media.request(fileId);
       reply(true, { fileId, state: 'ok' });
@@ -1083,17 +1234,39 @@ class Gateway {
     }
   }
 
-  /** Sendung an die Bridge, dauerhaft bis zur Antwort; ist die Bridge weg, beim Wiederverbinden erneut (txn macht es idempotent). */
-  queueSend(txn, chatId, content, { login, device, compat = false } = {}) {
-    this.log(`Sendung ${String(txn).slice(0, 8)} (${content.type}) von Gerät ${String(device).slice(0, 8)}${compat ? ', Kompatibilitätsmodus' : ''}`);
-    this.state.data.outbox[txn] = { chatId, content, login, device, compat, at: this.now(), tries: 0 };
+  /**
+   * Sendung an die Bridge (bridge = ihr Name, sonst die des Chats), dauerhaft bis zur Antwort; ist die Bridge weg, beim
+   * Wiederverbinden erneut (txn macht es idempotent).
+   */
+  queueSend(txn, chatId, content, { login, device, compat = false, bridge = null } = {}) {
+    const conn = this.bridges.get(bridge) || this.bridges.route('net.send', { chatId, login });
+    if (!conn) {
+      const error = { ...this.bridges.noRoute('net.send', { chatId }), retryable: false };
+      this.deliver({ forNet: { $type: 'net-ack', chatId, ok: false, txn, error }, forCompat: null });
+      this.compat.onSendFailed(txn, error);
+      return;
+    }
+    this.log(`Sendung ${String(txn).slice(0, 8)} (${content.type}) von Gerät ${String(device).slice(0, 8)}${compat ? ', Kompatibilitätsmodus' : ''}${this.bridges.multi ? ` an „${conn.name}“` : ''}`);
+    this.state.data.outbox[txn] = { chatId, bridge: conn.name, content, login, device, compat, at: this.now(), tries: 0 };
     this.state.save();
     this.trySend(txn);
   }
 
+  /** Bridge einer offenen Sendung (ältere Einträge ohne Angabe: die des Chats, dann gemerkt). */
+  connOf(txn, o) {
+    if (o.bridge) return this.bridges.get(o.bridge);
+    const conn = this.bridges.forChat(o.chatId) || this.bridges.legacy;
+    if (conn) {
+      o.bridge = conn.name;
+      this.state.save();
+    }
+    return conn;
+  }
+
   trySend(txn) {
     const o = this.state.data.outbox[txn];
-    if (!o || !this.bridge?.connected || o.inFlight) return;
+    const conn = o && this.connOf(txn, o);
+    if (!o || !conn?.connected || o.inFlight) return;
     if (o.stage === 'media') {
       this.uploadMedia(txn);
       return;
@@ -1101,8 +1274,7 @@ class Gateway {
     if (this.albumWaiting(txn, o)) return;
     o.inFlight = true;
     o.tries += 1;
-    this.bridge
-      .request('net.send', stripUndefined({ chatId: o.chatId, txn, inner: o.content, login: o.login }))
+    this.requestVia(conn, 'net.send', { chatId: o.chatId, txn, inner: o.content, login: o.login })
       .then(
         (data) => {
           delete this.state.data.outbox[txn];
@@ -1149,45 +1321,99 @@ class Gateway {
 
   /** NetRead eines Geräts an die anderen eigenen Geräte spiegeln (Plan §5.4). */
   mirrorRead(sender, chatId, eventId, at) {
-    const owner = this.state.data.bridge?.owner || 'self';
+    const owner = this.ownerIdFor(chatId);
     const others = this.owner.devices().filter((d) => d !== sender);
     if (others.length) this.deliver({ forNet: { $type: 'net-rr', chatId, reader: owner, upTo: eventId, at }, forCompat: null, only: others, kind: 'net' });
   }
 
   // ---------------------------------------------------------------- Bridge-Link
 
-  onBridgeConnected(hello) {
+  /**
+   * Eine Bridge ist (wieder) da: ihr hello merken, das zusammengeführte NetHello an die Geräte (wenn es sich änderte bzw.
+   * beim ersten Mal), ihre offenen Sendungen und Online-Status-Abos erneut.
+   */
+  onBridgeConnected(conn, hello) {
     const b = hello.bridge || {};
     const st = this.state.data;
-    const changed = JSON.stringify(st.bridge) !== JSON.stringify({ ...b, features: hello.features || [] });
-    st.bridge = { ...b, features: hello.features || [] };
+    const next = { ...b, features: hello.features || [] };
+    const changed = JSON.stringify(conn.data.hello) !== JSON.stringify(next);
+    conn.data.hello = next;
     this.state.save();
+    const which = this.bridges.multi ? `Die ${conn.title} („${conn.name}“)` : 'Die Bridge';
     if (b.owner && this.owner.bound && !b.owner.startsWith(`@a_${this.owner.account.slice(0, 8)}`)) {
-      this.log(`Hinweis: Die Bridge nennt Besitzer ${b.owner}, gekoppelt ist ${this.owner.account.slice(0, 8)} (meshup.owner in der Bridge-Konfiguration)`);
+      this.log(`Hinweis: ${which} nennt Besitzer ${b.owner}, gekoppelt ist ${this.owner.account.slice(0, 8)} (meshup.owner in der Bridge-Konfiguration)`);
     }
-    if (changed || !this.wasConnected) this.deliver({ forNet: this.netHello(), forCompat: null, kind: 'net' });
-    this.wasConnected = true;
-    for (const txn of Object.keys(st.outbox)) {
-      st.outbox[txn].inFlight = false;
+    for (const n of conn.networks) {
+      const other = this.bridges.list.find((c) => c !== conn && c.serves(n.id));
+      if (other) this.log(`Hinweis: Netz „${n.id}“ melden die Bridges „${other.name}“ und „${conn.name}“ – Anfragen ohne Chat gehen an „${other.name}“`);
+    }
+    clearTimeout(conn.downTimer);
+    conn.downTimer = null;
+    if (changed || !conn.wasConnected || conn.downNotified) this.deliver({ forNet: this.netHello(), forCompat: null, kind: 'net' });
+    conn.wasConnected = true;
+    if (conn.downNotified) {
+      // Wieder da: die Logins dieser Bridge, wie sie zuletzt waren (die Bridge schickt sie nur bei einer Änderung neu).
+      conn.downNotified = false;
+      for (const l of this.bridges.loginsOf(conn)) this.deliver({ forNet: translate.netState(l), forCompat: null, kind: 'net' });
+    }
+    for (const [txn, o] of Object.entries(st.outbox)) {
+      if (this.connOf(txn, o) !== conn) continue;
+      o.inFlight = false;
       this.trySend(txn);
     }
     // Schaut gerade jemand hin, erfährt es auch eine neu gestartete Bridge gleich.
-    for (const chatId of this.watching.keys()) this.presenceToBridge(chatId, true);
+    for (const chatId of this.watching.keys()) if (this.bridges.forChat(chatId) === conn) this.presenceToBridge(chatId, true);
     this.compat.onBridgeState(true);
   }
 
-  onBridgeDisconnected() {
+  onBridgeDisconnected(conn) {
     this.deliver({ forNet: this.netHello(), forCompat: null, kind: 'net' });
     this.compat.onBridgeState(false);
+    // Mehrere Bridges: NetHello.connected bleibt wahr, solange eine andere läuft – nach BRIDGE_DOWN_MS die Logins dieser
+    // als BRIDGE_UNREACHABLE.
+    if (!this.bridges.multi || conn.downNotified) return;
+    clearTimeout(conn.downTimer);
+    conn.downTimer = setTimeout(() => this.bridgeDown(conn), this.o.bridgeDownMs ?? BRIDGE_DOWN_MS);
+    conn.downTimer.unref?.();
   }
 
-  /** Dauerhafte Nachricht der Bridge (oder Teil eines Schnappschusses): in Spiegel und Warteschlangen übernehmen. */
-  async onBridgeDurable(msg, { snapshot = false } = {}) {
+  bridgeDown(conn) {
+    conn.downTimer = null;
+    if (conn.connected || conn.downNotified) return;
+    conn.downNotified = true;
+    conn.downAt = this.now();
+    const logins = this.bridges.loginsOf(conn);
+    this.log(`${conn.title} („${conn.name}“) seit ${Math.round((this.o.bridgeDownMs ?? BRIDGE_DOWN_MS) / 1000)} s nicht erreichbar – ${logins.length} Login(s) als unterbrochen gemeldet`);
+    for (const l of logins) this.deliver({ forNet: translate.netState(this.loginState(l)), forCompat: null, kind: 'net' });
+  }
+
+  /** Besitzer-ID der Bridge eines Chats (für gespiegelte Lesebestätigungen). */
+  ownerIdFor(chatId) {
+    return (this.bridges.forChat(chatId) || this.bridges.primary)?.hello?.owner || this.bridges.list.find((c) => c.hello?.owner)?.hello.owner || 'self';
+  }
+
+  /** Netz eines Chats (aus dem Spiegel, sonst das einzige der Bridge). */
+  networkOf(chatId, conn = null) {
+    return this.state.data.chats[chatId]?.network || (conn?.networks.length === 1 ? conn.networks[0].id : null);
+  }
+
+  /** Kann die Bridge Medien umwandeln (caps.ffmpeg ihres Netzes bzw. eines ihrer Netze)? */
+  ffmpeg(conn, network = null) {
+    const nets = conn?.networks || [];
+    const n = network ? nets.find((x) => x?.id === network) : null;
+    return n ? !!n.caps?.ffmpeg : nets.some((x) => x?.caps?.ffmpeg);
+  }
+
+  /** Dauerhafte Nachricht einer Bridge (oder Teil eines Schnappschusses): in Spiegel und Warteschlangen übernehmen. */
+  async onBridgeDurable(conn, msg, { snapshot = false } = {}) {
+    // Chat-IDs auf die des Gateways (eigene bei einer Kollision zweier Bridges), Herkunft merken.
+    this.bridges.mapIn(conn, msg);
     const b = msg.b || {};
     const st = this.state.data;
     switch (msg.t) {
       case 'net.state': {
         const old = st.logins[b.login];
+        this.bridges.claimLogin(conn, b.login, b.network);
         st.logins[b.login] = b;
         this.state.save();
         if (!snapshot || JSON.stringify(old) !== JSON.stringify(b)) this.deliver({ forNet: translate.netState(b), forCompat: null, kind: 'net' });
@@ -1197,24 +1423,27 @@ class Gateway {
       case 'net.chat': {
         const old = st.chats[b.chatId];
         st.chats[b.chatId] = b;
+        this.noteAvatar(b.avatar, conn);
         this.state.save();
         if (JSON.stringify(old) !== JSON.stringify(b)) this.deliver({ forNet: translate.netChat(b), forCompat: null, kind: 'net' });
         break;
       }
       case 'net.chat.gone':
         delete st.chats[b.chatId];
+        this.bridges.forgetChat(b.chatId);
         this.state.save();
         this.deliver({ forNet: { $type: 'net-chat-gone', chatId: b.chatId, reason: b.reason ?? null }, forCompat: null, kind: 'net' });
         break;
       case 'net.ghost': {
         const old = st.ghosts[b.ghostId];
         st.ghosts[b.ghostId] = b;
+        this.noteAvatar(b.avatar, conn);
         this.state.save();
         if (JSON.stringify(old) !== JSON.stringify(b)) this.deliver({ forNet: translate.netGhost(b), forCompat: null, kind: 'net' });
         break;
       }
       case 'net.event':
-        await this.onNetEvent(b);
+        await this.onNetEvent(conn, b);
         break;
       case 'net.receipt':
         // Ohne Zeit der Bridge gilt, wann sie sich meldete – die Geräte bekommen es vielleicht erst viel später.
@@ -1231,7 +1460,7 @@ class Gateway {
         this.compat.onAck(b);
         break;
       case 'net.backfill':
-        await this.onBackfill(b);
+        await this.onBackfill(conn, b);
         break;
       default:
         break;
@@ -1239,17 +1468,20 @@ class Gateway {
   }
 
   /**
-   * Was translate beim Senden wissen muss: kann die Bridge Kontakte und Termine (rich.v1), Linkvorschauen (preview.v1, an
-   * Text-Status statuspreview.v1) bzw. Alben (album.v1), Options-IDs der Umfragen.
+   * Was translate beim Senden über die Bridge conn wissen muss: kann sie Kontakte, Termine und Umfragen (rich.v1),
+   * Linkvorschauen (preview.v1, an Text-Status statuspreview.v1) bzw. Alben (album.v1), Options-IDs der Umfragen, wie sie
+   * in Fehlern heißt. Maßgeblich ist ihr letztes hello – auch, solange sie gerade nicht verbunden ist.
    */
-  sendOptions() {
-    const features = this.state.data.bridge?.features || [];
+  sendOptions(conn) {
+    const has = (f) => !!conn?.knows(f);
     return {
-      rich: features.includes('rich.v1'),
-      preview: features.includes('preview.v1'),
-      statusPreview: features.includes('statuspreview.v1'),
-      album: features.includes('album.v1'),
+      // Ohne hello unbekannt (undefined): Umfragen gehen dann wie früher, Kontakte und Termine nicht.
+      rich: conn?.hello ? has('rich.v1') : undefined,
+      preview: has('preview.v1'),
+      statusPreview: has('statuspreview.v1'),
+      album: has('album.v1'),
       pollIds: (id) => this.pollIds(id),
+      title: conn ? `die ${conn.title}` : undefined,
     };
   }
 
@@ -1318,7 +1550,7 @@ class Gateway {
    * und legt sie in die Nachricht; alles andere – und im Verlauf alles – wird ein Datei-Angebot, geladen erst, wenn ein
    * Gerät es annimmt. null = als Beschreibung (kein Medium, animierter Sticker, Größe unbekannt im Verlauf).
    */
-  async prepareMedia(ev, { backfill = false } = {}) {
+  async prepareMedia(conn, ev, { backfill = false } = {}) {
     const c = ev.inner;
     const m = c && (c.type === 'msg' || c.type === 'story') ? c.media : null;
     if (!m?.uri) return null;
@@ -1327,7 +1559,10 @@ class Gateway {
     const mime = String(m.mime || '').toLowerCase();
     const kind = m.kind || 'file';
     if (mime === 'video/lottie+json' || mime === 'application/was') return null; // animierte Sticker: nur Beschreibung
-    const voice = kind === 'audio' && (!!m.voice || mime.startsWith('audio/ogg'));
+    // Sprachnachricht: was die Bridge so nennt; bei WhatsApp auch jedes Ogg-Audio (dort immer eine Sprachnachricht).
+    const network = ev.network || this.networkOf(ev.chatId, conn);
+    const voice = kind === 'audio' && (!!m.voice || (OGG_VOICE_NETWORKS.has(network) && mime.startsWith('audio/ogg')));
+    const from = conn?.name || null;
     const picture = (kind === 'image' || kind === 'sticker') && /^image\/(jpeg|png|webp)/.test(mime);
     const meta = {
       uri: m.uri,
@@ -1339,12 +1574,13 @@ class Gateway {
       durationMs: m.durationMs || 0,
       chatId: ev.chatId,
       eventId: ev.eventId,
+      bridge: from,
     };
     const voiceFields = voice ? { audioDurationMs: meta.durationMs, ...(m.waveform?.length ? { waveform: Buffer.from(m.waveform) } : {}) } : {};
     let expired = null;
     if ((picture || voice) && !backfill && (!meta.size || meta.size <= INLINE_MAX)) {
       try {
-        const { bytes } = await this.media.fetchBytes(m.uri, { max: INLINE_MAX, timeoutMs: INLINE_FETCH_MS });
+        const { bytes } = await this.media.fetchBytes(m.uri, { max: INLINE_MAX, timeoutMs: INLINE_FETCH_MS, bridge: from });
         if (voice) return { audio: bytes, ...voiceFields };
         return { image: bytes, imageWidth: meta.width, imageHeight: meta.height };
       } catch (err) {
@@ -1357,15 +1593,15 @@ class Gateway {
       // Ohne Größe kein Angebot auf Abruf (die Blöcke stehen im Angebot): im Verlauf als Beschreibung, sonst ganz holen.
       if (backfill || expired) return null;
       try {
-        const { bytes, mime: got } = await this.media.fetchBytes(m.uri, { max: UNKNOWN_SIZE_MAX, timeoutMs: 120000 });
-        const thumb = await this.thumbnail(m);
+        const { bytes, mime: got } = await this.media.fetchBytes(m.uri, { max: UNKNOWN_SIZE_MAX, timeoutMs: 120000, bridge: from });
+        const thumb = await this.thumbnail(conn, m);
         return { file: this.media.offerBytes({ ...meta, mime: got || meta.mime }, bytes, thumb), ...voiceFields };
       } catch (err) {
         this.log(`Medium ${ev.eventId.slice(0, 10)} ohne Größe nicht geholt: ${err.message}`);
         return null;
       }
     }
-    const thumb = await this.thumbnail(m);
+    const thumb = await this.thumbnail(conn, m);
     const offer = this.media.offerRemote(meta, thumb);
     if (expired) {
       const e = this.media.entry(Buffer.from(offer.fileId).toString('hex'));
@@ -1380,12 +1616,12 @@ class Gateway {
    * Vorschaubild einer Linkvorschau (preview.v1 bzw. an Text-Status statuspreview.v1; JPEG aus dem Blob-Speicher der Bridge,
    * bei WhatsApp das Vorschaubild der Nachricht) oder null. Die App verkleinert es selbst.
    */
-  async previewImage(ev) {
+  async previewImage(conn, ev) {
     const type = ev.inner?.type;
     const pv = (type === 'msg' || type === 'story') && !ev.inner.media ? ev.inner.preview : null;
     if (!pv?.image) return null;
     try {
-      const { bytes } = await this.media.fetchBytes(pv.image, { max: THUMB_MAX, timeoutMs: THUMB_FETCH_MS });
+      const { bytes } = await this.media.fetchBytes(pv.image, { max: THUMB_MAX, timeoutMs: THUMB_FETCH_MS, bridge: conn?.name || null });
       return bytes.length && /^image\/(jpeg|png|webp)$/.test(sniffImage(bytes)) ? bytes : null;
     } catch (err) {
       this.log(`Vorschaubild von ${String(ev.eventId).slice(0, 10)} nicht geholt: ${err.message}`);
@@ -1393,18 +1629,18 @@ class Gateway {
     }
   }
 
-  /** Vorschaubild eines Mediums (klein, aus dem Blob-Speicher der Bridge) oder null. */
-  async thumbnail(m) {
+  /** Vorschaubild eines Mediums (klein, aus dem Blob-Speicher der Bridge conn) oder null. */
+  async thumbnail(conn, m) {
     if (!m.thumb) return null;
     try {
-      const { bytes } = await this.media.fetchBytes(m.thumb, { max: THUMB_MAX, timeoutMs: THUMB_FETCH_MS });
+      const { bytes } = await this.media.fetchBytes(m.thumb, { max: THUMB_MAX, timeoutMs: THUMB_FETCH_MS, bridge: conn?.name || null });
       return bytes.length ? bytes : null;
     } catch {
       return null;
     }
   }
 
-  async onNetEvent(ev) {
+  async onNetEvent(conn, ev) {
     const status = st(this).chats[ev.chatId]?.kind === 'status';
     const silent = !!ev.silent || status;
     // Status leben 24 h ab der Zeit des Netzes: abgelaufene gar nicht erst, sonst nur so lange wie der Status. Das Echo eines
@@ -1420,16 +1656,16 @@ class Gateway {
     }
     let prepared = null;
     try {
-      prepared = await this.prepareMedia(ev);
+      prepared = await this.prepareMedia(conn, ev);
     } catch (err) {
       this.log(`Medium von ${String(ev.eventId).slice(0, 10)}: ${err.message} – als Beschreibung`);
     }
-    const previewImage = await this.previewImage(ev);
+    const previewImage = await this.previewImage(conn, ev);
     let p = this.netEventPayload(ev, prepared, previewImage);
     if (prepared && envelope.sealedSize(p.inner.length + 1024) > envelope.MAX_SIZE) {
       // Zu groß für einen Umschlag (Bild am Rand der Grenze): als Datei-Angebot.
       try {
-        prepared = await this.prepareMedia(ev, { backfill: true });
+        prepared = await this.prepareMedia(conn, ev, { backfill: true });
       } catch {
         prepared = null;
       }
@@ -1444,14 +1680,14 @@ class Gateway {
     this.compat.onEvent(ev, silent);
   }
 
-  async onBackfill(b) {
+  async onBackfill(conn, b) {
     const events = [];
     for (const ev of b.events || []) {
       let prepared = null;
       try {
         // Im Verlauf nichts sofort holen: alles wird ein Angebot auf Abruf, damit WhatsApp nicht alles auf einmal zieht.
         // Linkvorschauen kommen dort ohne Bild.
-        prepared = await this.prepareMedia(ev, { backfill: true });
+        prepared = await this.prepareMedia(conn, ev, { backfill: true });
       } catch {
         prepared = null;
       }
@@ -1521,10 +1757,13 @@ class Gateway {
     if (connected.length) this.deliver({ forNet: p, forCompat: null, only: connected, ttl: SHORT_TTL_MS, kind: 'sync' });
   }
 
-  onBridgeVolatile(msg) {
+  onBridgeVolatile(conn, msg) {
+    this.bridges.mapIn(conn, msg);
     const b = msg.b || {};
     const connected = this.owner.devices().filter((d) => this.peers.hasSession(d) && this.speaksNet(d));
     if (msg.t === 'net.login') {
+      // Der Vorgang gehört zu dieser Bridge (net-login-submit/-cancel gehen an sie).
+      if (b.process != null) this.bridges.noteProcess(conn, b.process, b.type);
       if (connected.length) this.deliver({ forNet: translate.netLoginStep(b), forCompat: null, only: connected, ttl: LOGIN_TTL_MS, kind: 'login' });
       this.compat.onLoginStep(b);
     } else if (msg.t === 'net.typing') {
@@ -1600,18 +1839,19 @@ class Gateway {
     }
   }
 
-  /** net.cmd presence – nur an eine Bridge, die presence.v1 kann. */
+  /** net.cmd presence – nur an die Bridge des Chats, und nur, wenn sie presence.v1 kann. */
   presenceToBridge(chatId, active) {
-    if (!this.bridge?.has('presence.v1')) return;
-    this.bridge.request('net.cmd', { cmd: 'presence', args: { chatId, active } }).then(
+    const conn = this.bridges.forChat(chatId);
+    if (!conn?.has('presence.v1')) return;
+    this.requestVia(conn, 'net.cmd', { cmd: 'presence', args: { chatId, active } }).then(
       () => {
-        this.presenceError = null;
+        conn.presenceError = null;
       },
       (err) => {
         // Einmal je Fehlerart melden, nicht alle 30 s.
-        if (this.presenceError === err.code) return;
-        this.presenceError = err.code;
-        this.log(`Bridge: Online-Status (${active ? 'an' : 'aus'}) fehlgeschlagen: ${err.message}`);
+        if (conn.presenceError === err.code) return;
+        conn.presenceError = err.code;
+        this.log(`${conn.title}: Online-Status (${active ? 'an' : 'aus'}) fehlgeschlagen: ${err.message}`);
       },
     );
   }
@@ -1644,7 +1884,18 @@ class Gateway {
     for (const id of this.handed.keys()) if (!this.queue.entry(id)) this.handed.delete(id);
     // Schlafende Geräte mit Weckendem: erneut wecken (Waker begrenzt auf 30 s, Übergebenes nur nach REWAKE_MS).
     for (const d of this.owner.devices()) if (!this.peers.hasSession(d)) this.wake(d);
-    for (const txn of Object.keys(this.state.data.outbox)) this.trySend(txn);
+    for (const [txn, o] of Object.entries(this.state.data.outbox)) {
+      // Für eine Bridge, die nicht mehr eingerichtet ist: nach UPLOAD_DEADLINE_MS aufgeben (sonst läge sie ewig).
+      if (o.bridge && !this.bridges.get(o.bridge) && now - (o.at || 0) > UPLOAD_DEADLINE_MS) {
+        delete this.state.data.outbox[txn];
+        this.state.save();
+        const error = { code: 'network_error', message: `Bridge „${o.bridge}“ ist nicht mehr eingerichtet`, retryable: false };
+        this.deliver({ forNet: { $type: 'net-ack', chatId: o.chatId, ok: false, txn, error }, forCompat: null });
+        this.compat.onSendFailed(txn, error);
+        continue;
+      }
+      this.trySend(txn);
+    }
     for (const [txn, m] of Object.entries(this.state.data.sentMedia)) {
       if (now - (m.at || 0) > SENT_MEDIA_TTL_MS) delete this.state.data.sentMedia[txn];
     }
@@ -1654,6 +1905,7 @@ class Gateway {
 
   status() {
     const st = this.state.data;
+    const primary = this.bridges.primary;
     return {
       version: VERSION,
       key: this.myKey,
@@ -1669,8 +1921,24 @@ class Gateway {
       })),
       listVersion: this.owner.listVersion,
       revoked: this.owner.data.revoked.length,
-      bridge: { connected: !!this.bridge?.connected, version: st.bridge?.version || null, instance: st.link.instance, lastSeq: st.link.lastSeq },
-      logins: Object.values(st.logins).map((l) => ({ login: l.login, network: l.network, state: l.state, remoteName: l.remoteName })),
+      // Die erste (bzw. einzige) Bridge wie früher; alle unter bridges.
+      bridge: { connected: !!primary?.connected, version: primary?.hello?.version || null, instance: primary?.data.link.instance || '', lastSeq: primary?.data.link.lastSeq || 0 },
+      bridges: this.bridges.list.map((c) => ({
+        name: c.name,
+        label: c.label,
+        socket: c.socketPath,
+        connected: c.connected,
+        version: c.hello?.version || null,
+        networks: c.networks.map((n) => n.id),
+        features: c.hello?.features || [],
+        instance: c.data.link.instance,
+        lastSeq: c.data.link.lastSeq,
+        logins: this.bridges.loginsOf(c).length,
+        chats: Object.values(st.origin.chats).filter((n) => n === c.name).length,
+        aliases: Object.keys(st.aliases[c.name] || {}).length,
+        unreachable: c.downNotified,
+      })),
+      logins: Object.values(st.logins).map((l) => ({ login: l.login, network: l.network, state: l.state, remoteName: l.remoteName, bridge: this.bridges.forLogin(l.login)?.name || null })),
       chats: Object.keys(st.chats).length,
       ghosts: Object.keys(st.ghosts).length,
       compat: this.compat.enabled,

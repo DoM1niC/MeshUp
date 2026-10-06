@@ -572,7 +572,7 @@ test('Bridge-Link: seq und ack, Wiederholung nach Abbruch, neue Instanz verlangt
   const a = device(ctx, { name: 'Anna' });
   await pair(ctx, a);
   await until(() => ctx.bridge.outbox.length === 0, 3000, 'alles bestätigt');
-  const last = ctx.gw.state.data.link.lastSeq;
+  const last = ctx.gw.state.data.bridges.main.link.lastSeq;
   assert.equal(last, ctx.bridge.seq);
   // Verbindung reißt ab; was die Bridge solange hat, kommt nach dem Wiederverbinden.
   ctx.bridge.client.destroy();
@@ -590,7 +590,7 @@ test('Bridge-Link: seq und ack, Wiederholung nach Abbruch, neue Instanz verlangt
   ctx.bridge.instance = 'f'.repeat(32);
   ctx.bridge.seq = 0;
   ctx.bridge.client.destroy();
-  await until(() => ctx.bridge.requests.some((q) => q.t === 'snapshot' && ctx.gw.state.data.link.instance === 'f'.repeat(32)), 6000, 'Schnappschuss');
+  await until(() => ctx.bridge.requests.some((q) => q.t === 'snapshot' && ctx.gw.state.data.bridges.main.link.instance === 'f'.repeat(32)), 6000, 'Schnappschuss');
   ctx.bridge.incoming(chatId, `@whatsapp_lid-227100908883975:${SERVER}`, 'Neue Instanz');
   await a.waitFor((p) => p.text === '[WA] Dominic: Neue Instanz', 6000);
 });

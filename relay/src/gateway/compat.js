@@ -9,6 +9,7 @@
  *   [WA] Anna: Hallo                       Einzelchat
  *   [WA] Familie › Anna: Hallo             Gruppe
  *   [WA] Ich → Anna: …                      auf dem Handy selbst geschrieben
+ *   [Snapchat] Anna: Hallo                 ein anderes Netz (zweite Bridge) – das Kürzel kommt aus translate.networkLabel
  *
  * Die ID der Textnachricht ist die Ereignis-ID der Bridge – so passen Bearbeiten, Löschen und Reaktionen aus dem Netz auf
  * genau diese Nachricht (Edit/Delete/Reaction vom selben Absender B), und eine Antwort in der App auf „[WA] …“ geht an
@@ -30,21 +31,26 @@ const ACK_TIMEOUT_MS = 10 * 60 * 1000;
 const HINT_INTERVAL_MS = 3600 * 1000;
 const CHAT_KINDS = new Set(['dm', 'group', 'channel']);
 
-const HELP = [
-  'Befehle der Bridge:',
-  '/status – Verbindung, Logins, Geräte',
-  '/chats [Suche] – Chats mit Nummern',
-  '/an <Name|Nr> – Ziel für Nachrichten ohne @',
-  '/kompat an|aus – Kompatibilitätsmodus',
-  '/entkoppeln ja – Kopplung aufheben',
-  '',
-  'Im Kompatibilitätsmodus erscheinen Netz-Nachrichten hier als Text („[WA] Name: …“). Schreiben:',
-  '@Name Text – an einen Chat (Name, Teil davon oder Nummer aus /chats)',
-  'Text – an den zuletzt benutzten Chat',
-  'Antworten und Reaktionen auf eine [WA]-Nachricht gehen an deren Chat.',
-  '',
-  'Das ist ein Übergang: Eine spätere App-Version zeigt Netz-Chats direkt an.',
-].join('\n');
+/** Hilfe; tag = Kürzel der Netze in den Textzeilen, z. B. „[WA]“ bzw. „[WA]/[Snapchat]“. */
+function help(tag = '[WA]') {
+  return [
+    'Befehle der Bridge:',
+    '/status – Verbindung, Logins, Geräte',
+    '/chats [Suche] – Chats mit Nummern',
+    '/an <Name|Nr> – Ziel für Nachrichten ohne @',
+    '/kompat an|aus – Kompatibilitätsmodus',
+    '/entkoppeln ja – Kopplung aufheben',
+    '',
+    `Im Kompatibilitätsmodus erscheinen Netz-Nachrichten hier als Text („${tag} Name: …“). Schreiben:`,
+    '@Name Text – an einen Chat (Name, Teil davon oder Nummer aus /chats)',
+    'Text – an den zuletzt benutzten Chat',
+    `Antworten und Reaktionen auf eine ${tag}-Nachricht gehen an deren Chat.`,
+    '',
+    'Das ist ein Übergang: Eine spätere App-Version zeigt Netz-Chats direkt an.',
+  ].join('\n');
+}
+
+const HELP = help();
 
 class Compat {
   constructor(gw, data, { enabled = false } = {}) {
@@ -97,6 +103,12 @@ class Compat {
 
   label(network) {
     return `[${translate.networkLabel(network)}]`;
+  }
+
+  /** Kürzel aller Netze der Bridges („[WA]“, „[WA]/[Snapchat]“); ohne bekannte Netze „[WA]“ wie früher. */
+  tags() {
+    const ids = [...new Set(this.gw.bridges.list.flatMap((c) => c.networks.map((n) => n.id)))];
+    return ids.length ? ids.map((id) => this.label(id)).join('/') : '[WA]';
   }
 
   line(ev, chat, body) {
@@ -176,7 +188,7 @@ class Compat {
   /** Lesebestätigung aus dem Netz: eigene Nachrichten bis dorthin blau. */
   onReceipt(b) {
     if (!this.enabled || b.delivered) return;
-    const owner = this.gw.state.data.bridge?.owner;
+    const owner = this.gw.ownerIdFor(b.chatId);
     if (b.reader === owner) return;
     const upTxn = this.data.byEvent[b.upTo];
     const up = upTxn && this.data.sent[upTxn];
@@ -345,7 +357,7 @@ class Compat {
       chatId = this.data.lastChat;
     }
     if (!chatId || !this.chats[chatId]) {
-      this.reply('An wen? „@Name Text“ schreiben oder auf eine [WA]-Nachricht antworten. /chats zeigt die Chats.');
+      this.reply(`An wen? „@Name Text“ schreiben oder auf eine ${this.tags()}-Nachricht antworten. /chats zeigt die Chats.`);
       return 'ack';
     }
     if (!body) return 'ack';
@@ -417,7 +429,7 @@ class Compat {
       case 'hilfe':
       case 'help':
       case '?':
-        this.reply(HELP);
+        this.reply(help(this.tags()));
         return;
       case 'status':
         this.reply(this.statusText());
@@ -467,7 +479,12 @@ class Compat {
   statusText() {
     const s = this.gw.status();
     const lines = [`Bridge „${s.name}“ (Gateway ${s.version})`];
-    lines.push(s.bridge.connected ? `meshup-bridge ${s.bridge.version || '?'}: verbunden` : 'meshup-bridge: nicht verbunden');
+    if (s.bridges.length > 1) {
+      // Mehrere Bridges: je Netz eine Zeile.
+      for (const b of s.bridges) lines.push(b.connected ? `meshup-bridge ${b.version || '?'} für ${b.label}: verbunden` : `meshup-bridge für ${b.label}: nicht verbunden`);
+    } else {
+      lines.push(s.bridge.connected ? `meshup-bridge ${s.bridge.version || '?'}: verbunden` : 'meshup-bridge: nicht verbunden');
+    }
     for (const l of s.logins) lines.push(`${translate.networkLabel(l.network)}: ${l.state}${l.remoteName ? ` (${l.remoteName})` : ''}`);
     lines.push(`${s.chats} Chats, ${s.ghosts} Kontakte`);
     lines.push(`Deine Geräte: ${s.devices.map((d) => `${d.key.slice(0, 8)}${d.connected ? ' (verbunden)' : ''}${d.queued ? `, ${d.queued} wartend` : ''}`).join('; ')}`);
@@ -517,4 +534,4 @@ class Compat {
   }
 }
 
-module.exports = { Compat, HELP };
+module.exports = { Compat, HELP, help };

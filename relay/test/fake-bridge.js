@@ -4,7 +4,8 @@
  * Simulierte Bridge für die Gateway-Tests: Server des Bridge-Links wie meshup-bridge (docs/bridge-link.md) – Präambel,
  * Rahmen mit CBOR, hello mit Instanz und resyncNeeded, dauerhafte Nachrichten mit seq bis zum ack (Ausgangswarteschlange,
  * Wiederholung ab lastSeq), Schnappschuss, net.send mit result, net.ack und Echo. Ein Client zugleich; ein neuer ersetzt
- * den alten (goodbye replaced).
+ * den alten (goodbye replaced). Standard ist WhatsApp; network, displayName, login und loginFlows machen daraus eine
+ * Bridge für ein anderes Netz (mehrere Bridges, gateway-multi.test.js). replies[t](b) beantwortet beliebige Anfragen.
  */
 const net = require('node:net');
 const crypto = require('node:crypto');
@@ -15,11 +16,29 @@ const MAGIC = Buffer.from([0x4d, 0x53, 0x48, 0x42, 0x01]);
 const SERVER = 'bridge.meshup.invalid';
 
 class FakeBridge extends EventEmitter {
-  constructor({ socketPath, instance = crypto.randomBytes(16).toString('hex'), owner = '@a_00000000:bridge.meshup.invalid' }) {
+  constructor({
+    socketPath,
+    instance = crypto.randomBytes(16).toString('hex'),
+    owner = '@a_00000000:bridge.meshup.invalid',
+    network = 'whatsapp',
+    displayName = 'WhatsApp',
+    login = '4935017672414',
+    loginFlows = [{ id: 'phone', name: 'Pairing code' }],
+    upstream = { 'go.mau.fi/mautrix-whatsapp': 'v0.2609.0' },
+    version = 'v0.1.0-test',
+  }) {
     super();
     this.socketPath = socketPath;
     this.instance = instance;
     this.owner = owner;
+    this.network = network;
+    this.displayName = displayName;
+    this.login = login;
+    this.loginFlows = loginFlows;
+    this.upstream = upstream;
+    this.version = version;
+    /** Antworten auf beliebige Anfragen: replies[t](b) → data bzw. {error}. */
+    this.replies = {};
     this.seq = 0;
     this.outbox = []; // {seq, msg}
     this.client = null;
@@ -114,10 +133,10 @@ class FakeBridge extends EventEmitter {
             maxFrame: 4194304,
             ...(resyncNeeded ? { resyncNeeded: true } : {}),
             bridge: {
-              version: 'v0.1.0-test',
+              version: this.version,
               sourceUrl: 'https://example.invalid/meshup-bridge',
-              upstream: { 'go.mau.fi/mautrix-whatsapp': 'v0.2609.0' },
-              networks: [{ id: 'whatsapp', displayName: 'WhatsApp', loginFlows: [{ id: 'phone', name: 'Pairing code' }], caps: this.caps }],
+              upstream: this.upstream,
+              networks: [{ id: this.network, displayName: this.displayName, loginFlows: this.loginFlows, caps: this.caps }],
               instance: this.instance,
               ...(oldest ? { oldestSeq: oldest, latestSeq: this.seq } : {}),
               owner: this.owner,
@@ -145,6 +164,10 @@ class FakeBridge extends EventEmitter {
     this.requests.push(msg);
     this.emit('request', msg);
     const result = (data, error) => this.write(socket, { t: 'result', re: msg.id, b: error ? { ok: false, error } : { ok: true, ...(data !== undefined ? { data } : {}) } });
+    if (this.replies[msg.t]) {
+      const r = this.replies[msg.t](b);
+      return r?.error ? result(undefined, r.error) : result(r ?? undefined);
+    }
     switch (msg.t) {
       case 'snapshot':
         for (const s of this.states.values()) this.write(socket, { t: 'net.state', b: s });
@@ -165,7 +188,7 @@ class FakeBridge extends EventEmitter {
           return;
         }
         this.emitDurable('net.ack', { txn: b.txn, chatId: b.chatId, eventId, ok: true });
-        this.emitDurable('net.event', { network: 'whatsapp', chatId: b.chatId, eventId, sender: this.owner, at: Date.now(), fromMe: true, txn: b.txn, inner: b.inner });
+        this.emitDurable('net.event', { network: this.network, chatId: b.chatId, eventId, sender: this.owner, at: Date.now(), fromMe: true, txn: b.txn, inner: b.inner });
         return;
       }
       case 'net.cmd': {
@@ -239,29 +262,29 @@ class FakeBridge extends EventEmitter {
   /** Eine eingehende Textnachricht von einem Ghost. */
   incoming(chatId, sender, text, extra = {}) {
     const eventId = `$${crypto.randomBytes(12).toString('base64url')}:${SERVER}`;
-    this.emitDurable('net.event', { network: 'whatsapp', login: '4935017672414', chatId, eventId, sender, at: Date.now(), inner: { type: 'msg', text }, ...extra });
+    this.emitDurable('net.event', { network: this.network, login: this.login, chatId, eventId, sender, at: Date.now(), inner: { type: 'msg', text }, ...extra });
     return eventId;
   }
 
   /** Ein Chat mit einem Ghost (DM) samt Ghost und Login. */
-  setupDm({ chatId = `!dm${crypto.randomBytes(4).toString('hex')}:${SERVER}`, ghostId = `@whatsapp_lid-227100908883975:${SERVER}`, name = 'Dominic' } = {}) {
-    if (!this.states.size) this.emitDurable('net.state', { login: '4935017672414', network: 'whatsapp', state: 'CONNECTED', remoteName: '+4935017672414', at: Date.now() });
-    this.emitDurable('net.ghost', { ghostId, network: 'whatsapp', name, identifiers: ['tel:+491701234567'] });
-    this.emitDurable('net.chat', { chatId, network: 'whatsapp', kind: 'dm', login: '4935017672414', remoteId: '227100908883975@lid', name, dmWith: ghostId, members: [{ id: this.owner, membership: 'join' }, { id: ghostId, membership: 'join', name }] });
+  setupDm({ chatId = `!dm${crypto.randomBytes(4).toString('hex')}:${SERVER}`, ghostId = `@${this.network}_lid-227100908883975:${SERVER}`, name = 'Dominic', remoteId = '227100908883975@lid', avatar = undefined } = {}) {
+    if (!this.states.size) this.emitDurable('net.state', { login: this.login, network: this.network, state: 'CONNECTED', remoteName: this.network === 'whatsapp' ? `+${this.login}` : this.login, at: Date.now() });
+    this.emitDurable('net.ghost', { ghostId, network: this.network, name, identifiers: ['tel:+491701234567'], ...(avatar ? { avatar } : {}) });
+    this.emitDurable('net.chat', { chatId, network: this.network, kind: 'dm', login: this.login, remoteId, name, dmWith: ghostId, members: [{ id: this.owner, membership: 'join' }, { id: ghostId, membership: 'join', name }] });
     return { chatId, ghostId };
   }
 
   /** Der Status-Chat (P6, kind status) – wie das Sammel-Portal „WhatsApp Status Broadcast“. */
   setupStatus({ chatId = `!status${crypto.randomBytes(4).toString('hex')}:${SERVER}` } = {}) {
-    if (!this.states.size) this.emitDurable('net.state', { login: '4935017672414', network: 'whatsapp', state: 'CONNECTED', remoteName: '+4935017672414', at: Date.now() });
-    this.emitDurable('net.chat', { chatId, network: 'whatsapp', kind: 'status', login: '4935017672414', remoteId: 'status@broadcast', name: 'WhatsApp Status Broadcast', userLocal: { mutedUntil: -1 } });
+    if (!this.states.size) this.emitDurable('net.state', { login: this.login, network: this.network, state: 'CONNECTED', remoteName: `+${this.login}`, at: Date.now() });
+    this.emitDurable('net.chat', { chatId, network: this.network, kind: 'status', login: this.login, remoteId: 'status@broadcast', name: 'WhatsApp Status Broadcast', userLocal: { mutedUntil: -1 } });
     return { chatId };
   }
 
   /** Ein Status eines Ghosts im Status-Chat (inner: NetContent „story“); liefert die Ereignis-ID. */
   status(chatId, sender, inner, extra = {}) {
     const eventId = `$${crypto.randomBytes(12).toString('base64url')}:${SERVER}`;
-    this.emitDurable('net.event', { network: 'whatsapp', login: '4935017672414', chatId, eventId, sender, at: Date.now(), silent: true, inner: { type: 'story', ...inner }, ...extra });
+    this.emitDurable('net.event', { network: this.network, login: this.login, chatId, eventId, sender, at: Date.now(), silent: true, inner: { type: 'story', ...inner }, ...extra });
     return eventId;
   }
 }

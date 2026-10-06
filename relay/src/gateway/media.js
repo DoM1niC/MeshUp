@@ -22,6 +22,9 @@
  *    gültig (Index-Einträge leben 120 Tage).
  *  - **Profil- und Gruppenbilder** holt das Gateway auf Anfrage eines Geräts (NetCommand „avatar“) und hält sie ebenfalls
  *    im Speicher, damit nicht jedes Gerät WhatsApp fragt.
+ *  - **Mehrere Bridges** (bridges.js): Medien-URIs gelten nur bei der Bridge, die sie ausgegeben hat (signiert mit ihrem
+ *    Schlüssel). Jeder Eintrag merkt sich seine Bridge (bridge), Abrufe gehen an sie; Einträge von früher (ohne) an die
+ *    Bridge, die der Resolver des Gateways nennt.
  */
 const fs = require('node:fs');
 const path = require('node:path');
@@ -156,9 +159,14 @@ class MediaError extends Error {
   }
 }
 
+/** Bridge nicht da: Fehler, der sie nennt („Bridge für Snapchat nicht verbunden“). */
+function notConnected(bridge) {
+  return new MediaError('network_error', `${bridge?.title || 'Bridge'} nicht verbunden`, true);
+}
+
 class MediaStore {
   /**
-   * @param {{dir: string, bridge: () => import('./bridgelink').BridgeLink|null, maxBytes?: number, ttlMs?: number,
+   * @param {{dir: string, bridge: (name?: string|null, uri?: string) => import('./bridgelink').BridgeLink|null, maxBytes?: number, ttlMs?: number,
    *          now?: () => number, log?: Function, sendFrame: (device: string, type: number, body: Buffer) => boolean,
    *          onProblem?: (device: string, fileId: string, error: object|null) => void}} o
    */
@@ -245,6 +253,7 @@ class MediaStore {
       height: meta.height || 0,
       durationMs: meta.durationMs || 0,
       uri: meta.uri,
+      bridge: meta.bridge || null,
       chatId: meta.chatId || null,
       eventId: meta.eventId || null,
       state: 'idle',
@@ -276,6 +285,7 @@ class MediaStore {
       height: meta.height || 0,
       durationMs: meta.durationMs || 0,
       uri: meta.uri || null,
+      bridge: meta.bridge || null,
       chatId: meta.chatId || null,
       eventId: meta.eventId || null,
       state: 'ok',
@@ -318,10 +328,13 @@ class MediaStore {
 
   // ---------------------------------------------------------------- Netz → Geräte: Abruf
 
-  /** Medium klein ganz holen (Inline, Vorschaubild, Profilbild). Wirft MediaError (code wie der Bridge-Link). */
-  async fetchBytes(uri, { max = INLINE_MAX, request = false, noRequest = true, timeoutMs = 30000 } = {}) {
-    const bridge = this.bridge();
-    if (!bridge?.connected) throw new MediaError('network_error', 'Bridge nicht verbunden', true);
+  /**
+   * Medium klein ganz holen (Inline, Vorschaubild, Profilbild) – von der Bridge bridge (Name), sonst der, die der Resolver
+   * für die URI nennt. Wirft MediaError (code wie der Bridge-Link).
+   */
+  async fetchBytes(uri, { max = INLINE_MAX, request = false, noRequest = true, timeoutMs = 30000, bridge: from = null } = {}) {
+    const bridge = this.bridge(from, uri);
+    if (!bridge?.connected) throw notConnected(bridge);
     const parts = [];
     let total = 0;
     let mime = '';
@@ -364,8 +377,8 @@ class MediaStore {
   }
 
   async doFetch(e, { request }) {
-    const bridge = this.bridge();
-    if (!bridge?.connected) throw new MediaError('network_error', 'Bridge nicht verbunden', true);
+    const bridge = this.bridge(e.bridge, e.uri);
+    if (!bridge?.connected) throw notConnected(bridge);
     const bits = this.bitsOf(e);
     if (this.isComplete(e)) return e;
     e.state = 'fetching';
@@ -786,7 +799,8 @@ class MediaStore {
   // ---------------------------------------------------------------- Profilbilder
 
   /** Profil- bzw. Gruppenbild (mxc-URI der Bridge) – aus dem Speicher oder von der Bridge. */
-  async avatar(uri) {
+  /** Profil- bzw. Gruppenbild (aus dem Speicher bzw. von der Bridge bridge, sonst der zur URI). */
+  async avatar(uri, bridge = null) {
     const k = crypto.createHash('sha256').update(String(uri)).digest('hex').slice(0, 32);
     const a = this.index.data.avatars[k];
     const file = path.join(this.blobs, `avatar-${k}`);
@@ -795,7 +809,7 @@ class MediaStore {
       this.save();
       return { bytes: fs.readFileSync(file), mime: a.mime };
     }
-    const { bytes, mime } = await this.fetchBytes(uri, { max: AVATAR_MAX, noRequest: false });
+    const { bytes, mime } = await this.fetchBytes(uri, { max: AVATAR_MAX, noRequest: false, bridge });
     fs.writeFileSync(file, bytes, { mode: 0o600 });
     this.index.data.avatars[k] = { uri, mime, size: bytes.length, createdAt: this.now(), lastUsed: this.now() };
     this.save();

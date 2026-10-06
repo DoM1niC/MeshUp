@@ -464,17 +464,23 @@ const POLL_MAX_OPTION = 100;
  * trägt (gateway.js lädt es vorher hoch). opts.rich = die Bridge kann Kontakte und Termine (rich.v1); opts.pollIds wie
  * bei contentToPayload (Stimme: Index der Antwort → Options-ID); opts.preview = die Bridge nimmt Linkvorschauen
  * (preview.v1), opts.previewImage = URI des schon hochgeladenen Vorschaubilds; opts.album = die Bridge fasst Alben im Netz
- * zusammen (album.v1); opts.statusPreview = die Bridge nimmt Linkvorschauen an Text-Status (statuspreview.v1).
+ * zusammen (album.v1); opts.statusPreview = die Bridge nimmt Linkvorschauen an Text-Status (statuspreview.v1);
+ * opts.title = wie die Bridge in Fehlern heißt („Bridge für Snapchat“). Umfragen und Stimmen gehen erst seit rich.v1 – mit
+ * opts.rich === false (die Bridge hat es nicht genannt) nicht; ohne Angabe wie früher.
  */
 function payloadToContent(p, uploaded = null, opts = {}) {
+  const bridge = opts.title || 'diese Bridge';
   switch (p.$type) {
     case 'msg': {
       if (p.viewOnce) throw new Unsupported('„Einmal ansehen“ geht nicht über die Bridge');
       if (hasMedia(p) && !uploaded) throw new Unsupported('Medium nicht hochgeladen');
       if (p.location?.liveUntil > 0) throw new Unsupported('Live-Standort teilen geht in Netz-Chats nicht – nur der aktuelle Standort');
-      if (p.poll) return pollToContent(p);
+      if (p.poll) {
+        if (opts.rich === false) throw new Unsupported(`Umfragen kann ${bridge} nicht senden`);
+        return pollToContent(p);
+      }
       if (p.vcard || p.ics) {
-        if (!opts.rich) throw new Unsupported('Kontakte und Termine kann diese Bridge noch nicht senden');
+        if (!opts.rich) throw new Unsupported(`Kontakte und Termine kann ${bridge} noch nicht senden`);
         const card = { type: 'msg' };
         if (p.vcard) card.vcard = p.vcard;
         else card.ics = p.ics;
@@ -533,6 +539,7 @@ function payloadToContent(p, uploaded = null, opts = {}) {
       return c;
     }
     case 'vote': {
+      if (opts.rich === false) throw new Unsupported(`Abstimmen kann ${bridge} nicht`);
       const ids = opts.pollIds?.(p.pollId);
       if (!ids) throw new Unsupported('Umfrage unbekannt');
       return { type: 'vote', pollId: p.pollId, choices: [...new Set(p.choices || [])].map((i) => ids[i]).filter(Boolean) };

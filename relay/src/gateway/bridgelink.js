@@ -14,6 +14,9 @@
  *  - **Anfragen** mit id (net.send, net.read, net.cmd, net.login.*, snapshot, media.*), Antwort result {ok, error, data}.
  *  - ping → pong; goodbye{replaced}: ein anderer Client hat übernommen – länger warten, nicht dagegen ankämpfen.
  *  - Abbruch: neu verbinden mit wachsender Pause (1 s … 30 s).
+ *
+ * Mehrere Bridges (bridges.js): je Bridge ein eigener BridgeLink mit eigenem Socket, Token, Instanz und seq. name und
+ * title kennzeichnen ihn in Protokoll und Fehlern („Bridge für Snapchat nicht verbunden“).
  */
 const net = require('node:net');
 const { EventEmitter } = require('node:events');
@@ -55,12 +58,16 @@ class BridgeLink extends EventEmitter {
   /**
    * @param {{socketPath: string, token?: string, client?: string, state: {instance?: string, lastSeq?: number},
    *          saveState: (s) => void, onDurable: (msg) => Promise<void>|void, onSnapshotItem?: (msg) => void,
-   *          log?: Function, connect?: () => net.Socket}} o
-   *   state/saveState: Instanz und letzte seq (dauerhaft, vor jedem ack gespeichert).
+   *          log?: Function, connect?: () => net.Socket, name?: string, title?: () => string}} o
+   *   state/saveState: Instanz und letzte seq (dauerhaft, vor jedem ack gespeichert). name: Name der Bridge im Protokoll
+   *   (bei mehreren), title: wie sie in Fehlern heißt (Standard „Bridge“).
    */
-  constructor({ socketPath, token = '', client = 'meshup-gateway/0.1.0', state, saveState, onDurable, onSnapshotItem = () => {}, log = () => {}, connect = null }) {
+  constructor({ socketPath, token = '', client = 'meshup-gateway/0.1.0', state, saveState, onDurable, onSnapshotItem = () => {}, log = () => {}, connect = null, name = '', title = null }) {
     super();
     this.socketPath = socketPath;
+    this.name = name;
+    this.titleFn = title || (() => 'Bridge');
+    this.tag = name ? `Bridge-Link „${name}“` : 'Bridge-Link';
     this.token = token;
     this.client = client;
     this.state = { instance: state?.instance || '', lastSeq: state?.lastSeq || 0 };
@@ -80,6 +87,11 @@ class BridgeLink extends EventEmitter {
     this.stopped = true;
     this.backoff = 1000;
     this.inSnapshot = false;
+  }
+
+  /** Wie die Bridge in Fehlern heißt („Bridge für Snapchat“). */
+  get title() {
+    return this.titleFn();
   }
 
   start() {
@@ -147,7 +159,7 @@ class BridgeLink extends EventEmitter {
       const was = this.connected;
       this.connected = false;
       this.socket = null;
-      for (const p of this.pending.values()) p.reject(new LinkError({ code: 'network_error', message: 'Bridge-Link getrennt', retryable: true }));
+      for (const p of this.pending.values()) p.reject(new LinkError({ code: 'network_error', message: `${this.title} getrennt`, retryable: true }));
       this.pending.clear();
       if (was) this.emit('disconnected', failed);
       this.scheduleRetry(failed);
@@ -156,7 +168,7 @@ class BridgeLink extends EventEmitter {
 
   scheduleRetry(err) {
     if (this.stopped) return;
-    if (err && this.backoff >= 8000) this.log(`Bridge-Link: ${err.message || err} – neuer Versuch in ${Math.round(this.backoff / 1000)} s`);
+    if (err && this.backoff >= 8000) this.log(`${this.tag}: ${err.message || err} – neuer Versuch in ${Math.round(this.backoff / 1000)} s`);
     clearTimeout(this.retryTimer);
     this.retryTimer = setTimeout(() => this.connectLoop(), this.replacedUntil > Date.now() ? Math.max(this.backoff, 60000) : this.backoff);
     this.retryTimer.unref?.();
@@ -198,7 +210,7 @@ class BridgeLink extends EventEmitter {
       case 'pong':
         return;
       case 'goodbye':
-        this.log(`Bridge-Link: goodbye (${b.reason})`);
+        this.log(`${this.tag}: goodbye (${b.reason})`);
         if (b.reason === 'replaced') this.replacedUntil = Date.now() + 60000;
         this.emit('goodbye', b.reason);
         return;
@@ -224,7 +236,7 @@ class BridgeLink extends EventEmitter {
       const seq = Number(msg.seq);
       this.chain = this.chain.then(() => this.durable(seq, msg)).catch((err) => {
         // Verarbeitung gescheitert: nicht bestätigen – nach dem Neuverbinden kommt sie wieder.
-        this.log(`Bridge-Link: ${t} (seq ${seq}) nicht verarbeitet: ${err.message} – Verbindung neu`);
+        this.log(`${this.tag}: ${t} (seq ${seq}) nicht verarbeitet: ${err.message} – Verbindung neu`);
         this.socket?.destroy();
       });
       return;
@@ -270,16 +282,16 @@ class BridgeLink extends EventEmitter {
     const newInstance = instance && instance !== this.state.instance;
     if (newInstance) {
       // Neue Datenbank der Bridge: die seq beginnt von vorn.
-      if (this.state.instance) this.log(`Bridge-Link: neue Instanz ${instance.slice(0, 8)} – Zählung beginnt neu`);
+      if (this.state.instance) this.log(`${this.tag}: neue Instanz ${instance.slice(0, 8)} – Zählung beginnt neu`);
       this.state = { instance, lastSeq: 0 };
       this.ackedSeq = 0;
       this.saveState({ ...this.state });
     }
     this.connected = true;
     this.backoff = 1000;
-    this.log(`Bridge-Link verbunden: meshup-bridge ${b.bridge?.version ?? '?'}${b.resyncNeeded ? ' (Schnappschuss nötig)' : ''}`);
+    this.log(`${this.tag} verbunden: meshup-bridge ${b.bridge?.version ?? '?'}${b.resyncNeeded ? ' (Schnappschuss nötig)' : ''}`);
     this.emit('connected', b);
-    if (b.resyncNeeded || newInstance) this.snapshot().catch((err) => this.log(`Bridge-Link: Schnappschuss fehlgeschlagen: ${err.message}`));
+    if (b.resyncNeeded || newInstance) this.snapshot().catch((err) => this.log(`${this.tag}: Schnappschuss fehlgeschlagen: ${err.message}`));
   }
 
   async snapshot() {
@@ -298,7 +310,7 @@ class BridgeLink extends EventEmitter {
    * media.chunk neu (große Medien).
    */
   request(t, body = {}, { timeoutMs = REQUEST_TIMEOUT_MS, onChunk = null, idle = false } = {}) {
-    if (!this.connected) return Promise.reject(new LinkError({ code: 'network_error', message: 'Bridge nicht verbunden', retryable: true }));
+    if (!this.connected) return Promise.reject(new LinkError({ code: 'network_error', message: `${this.title} nicht verbunden`, retryable: true }));
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {

@@ -15,8 +15,16 @@
  *   --node <host:port,…>    Mesh-Node(s) (Standard mesh-node1.3xd.eu:47480)
  *   --listen <host:port>    zusätzlich LAN-Verbindungen annehmen (Standard aus)
  *   --advertise <a,…>       Adressen im Kopplungslink (Standard: die Nodes und --listen)
- *   --bridge-socket <pfad>  Bridge-Link der Bridge (Standard /run/meshup-bridge/link.sock; „off“ = ohne)
- *   --bridge-token <t>      link.token der Bridge, falls gesetzt (besser: MESHUP_GATEWAY_BRIDGE_TOKEN)
+ *   --bridge-socket <pfad>[,<name>=<pfad>…]
+ *                           Bridge-Link(s) (Standard /run/meshup-bridge/link.sock; „off“ = ohne). Mehrere Bridges – je
+ *                           Bridge-Instanz ein Netz, etwa WhatsApp und Snapchat – kommagetrennt, je mit Namen (a–z, 0–9,
+ *                           „-“, „_“); ein Eintrag ohne Namen heißt „main“ (wie bisher die einzige). Der Name ist der
+ *                           Schlüssel ihres Zustands in state.json; die erste bekommt Anfragen ohne Hinweis auf ein Netz.
+ *   --bridge-token <t>      link.token der ersten Bridge, falls gesetzt (besser: MESHUP_GATEWAY_BRIDGE_TOKEN)
+ *   --bridge-token-file <pfad>|<name>=<pfad>[,…]
+ *                           Token aus einer Datei (etwa systemd LoadCredential); ohne Namen für die erste Bridge
+ *   Umgebung MESHUP_GATEWAY_BRIDGE_TOKEN_<NAME> (Name in Großbuchstaben, „-“ → „_“): Token der Bridge <name>.
+ *   Vorrang je Bridge: Datei, dann MESHUP_GATEWAY_BRIDGE_TOKEN_<NAME>, dann (nur die erste) --bridge-token.
  *   --name <Name>           Name des Kontakts in der App (Standard MeshUp-Bridge)
  *   --compat on|off         Kompatibilitätsmodus (Standard off; Übergang bis zur App mit Bridge-Unterstützung)
  *   --wake-hosts <h,…>      Weckrufe nur an diese Rechner (Standard: alle mit https)
@@ -33,6 +41,7 @@ const path = require('node:path');
 const { Gateway } = require('./gateway');
 const { Pairing, links, terminalQr } = require('./pairing');
 const { loadIdentity } = require('./store');
+const { DEFAULT_SOCKET, NAME } = require('./bridges');
 
 function parse(argv) {
   const args = { _: [] };
@@ -52,35 +61,82 @@ function parse(argv) {
   return args;
 }
 
-function opt(args, name, fallback) {
+function opt(args, name, fallback, env = process.env) {
   if (args[name] !== undefined) return args[name];
-  const env = process.env[`MESHUP_GATEWAY_${name.toUpperCase().replace(/-/g, '_')}`];
-  return env ?? fallback;
+  const value = env[`MESHUP_GATEWAY_${name.toUpperCase().replace(/-/g, '_')}`];
+  return value ?? fallback;
 }
 
 const list = (v) => (v == null || v === true ? [] : String(v).split(',').map((s) => s.trim()).filter(Boolean));
 const on = (v) => ['on', 'an', 'yes', 'true', '1'].includes(String(v).toLowerCase());
 
-function options(args) {
-  const dataDir = path.resolve(opt(args, 'data', path.join(__dirname, '..', '..', 'data-gateway')));
-  const nodes = list(opt(args, 'node', 'mesh-node1.3xd.eu:47480'));
-  const listen = opt(args, 'listen', null);
-  const bridgeSocket = opt(args, 'bridge-socket', '/run/meshup-bridge/link.sock');
+/** „<name>=<wert>“ bzw. nur „<wert>“ (Name null); Pfade enthalten kein „=“ vor dem ersten „/“. */
+function named(item) {
+  const m = /^([^=/]+)=(.+)$/.exec(item);
+  return m ? { name: m[1].trim().toLowerCase(), value: m[2].trim() } : { name: null, value: item };
+}
+
+/**
+ * Bridges aus --bridge-socket und den Tokens (siehe Kopf): [{name, socketPath, token}]. Ohne Angabe eine Bridge „main“ am
+ * Standard-Socket mit MESHUP_GATEWAY_BRIDGE_TOKEN – genau wie vor den mehreren Bridges. Wirft bei falschen Namen.
+ */
+function bridgeOptions(args, env = process.env) {
+  const raw = opt(args, 'bridge-socket', DEFAULT_SOCKET, env);
+  if (raw === true || String(raw).trim().toLowerCase() === 'off') return [];
+  const out = [];
+  list(raw).forEach((item, i) => {
+    const { name: given, value } = named(item);
+    const name = given || (out.some((b) => b.name === 'main') ? `bridge${i + 1}` : 'main');
+    if (!NAME.test(name) || name === 'file') throw new Error(`--bridge-socket: ungültiger Name „${name}“ (a–z, 0–9, „-“, „_“)`);
+    if (out.some((b) => b.name === name)) throw new Error(`--bridge-socket: Bridge „${name}“ doppelt`);
+    out.push({ name, socketPath: value, token: '' });
+  });
+  const files = {};
+  for (const item of list(opt(args, 'bridge-token-file', null, env))) {
+    const { name, value } = named(item);
+    const target = name || out[0]?.name;
+    if (!target || !out.some((b) => b.name === target)) throw new Error(`--bridge-token-file: keine Bridge „${name}“`);
+    files[target] = value;
+  }
+  out.forEach((b, i) => {
+    let token = null;
+    if (files[b.name]) {
+      try {
+        token = fs.readFileSync(files[b.name], 'utf8').trim();
+      } catch (err) {
+        throw new Error(`Token der Bridge „${b.name}“ unlesbar (${files[b.name]}): ${err.message}`);
+      }
+    }
+    // Leer gesetzt (Vorlage) zählt wie nicht gesetzt.
+    token ??= env[`MESHUP_GATEWAY_BRIDGE_TOKEN_${b.name.toUpperCase().replace(/-/g, '_')}`] || null;
+    if (token == null && i === 0) {
+      const first = opt(args, 'bridge-token', '', env);
+      token = first === true ? '' : first;
+    }
+    b.token = token || '';
+  });
+  return out;
+}
+
+function options(args, env = process.env) {
+  const dataDir = path.resolve(opt(args, 'data', path.join(__dirname, '..', '..', 'data-gateway'), env));
+  const nodes = list(opt(args, 'node', 'mesh-node1.3xd.eu:47480', env));
+  const listen = opt(args, 'listen', null, env);
+  const bridges = bridgeOptions(args, env);
   return {
     dataDir,
     nodes,
     listen: listen === true ? null : listen,
-    advertise: list(opt(args, 'advertise', null)).length ? list(opt(args, 'advertise', null)) : [...nodes, ...(listen && listen !== true ? [listen] : [])],
-    bridgeSocket: bridgeSocket === 'off' ? null : bridgeSocket,
-    bridgeToken: opt(args, 'bridge-token', ''),
-    name: opt(args, 'name', 'MeshUp-Bridge'),
-    compat: on(opt(args, 'compat', 'off')),
-    wakeHosts: list(opt(args, 'wake-hosts', null)),
-    netDevices: opt(args, 'net-devices', 'auto') === 'all' ? 'all' : 'auto',
-    wakeInsecure: !!opt(args, 'wake-insecure', false) && opt(args, 'wake-insecure', false) !== 'off',
-    control: path.resolve(opt(args, 'control', path.join(dataDir, 'control.sock'))),
-    mediaMaxBytes: Math.max(64, Number(opt(args, 'media-max', 2048)) || 2048) * 1024 * 1024,
-    mediaTtlMs: Math.max(1, Number(opt(args, 'media-ttl', 14)) || 14) * 24 * 3600 * 1000,
+    advertise: list(opt(args, 'advertise', null, env)).length ? list(opt(args, 'advertise', null, env)) : [...nodes, ...(listen && listen !== true ? [listen] : [])],
+    bridges,
+    name: opt(args, 'name', 'MeshUp-Bridge', env),
+    compat: on(opt(args, 'compat', 'off', env)),
+    wakeHosts: list(opt(args, 'wake-hosts', null, env)),
+    netDevices: opt(args, 'net-devices', 'auto', env) === 'all' ? 'all' : 'auto',
+    wakeInsecure: !!opt(args, 'wake-insecure', false, env) && opt(args, 'wake-insecure', false, env) !== 'off',
+    control: path.resolve(opt(args, 'control', path.join(dataDir, 'control.sock'), env)),
+    mediaMaxBytes: Math.max(64, Number(opt(args, 'media-max', 2048, env)) || 2048) * 1024 * 1024,
+    mediaTtlMs: Math.max(1, Number(opt(args, 'media-ttl', 14, env)) || 14) * 24 * 3600 * 1000,
   };
 }
 
@@ -222,4 +278,4 @@ async function main(argv = process.argv.slice(2)) {
   process.on('SIGINT', stop);
 }
 
-module.exports = { main, parse, options };
+module.exports = { main, parse, options, bridgeOptions };
