@@ -390,8 +390,12 @@ function storyProgress() {
   return null;
 }
 
-/** Hochladen eines Status vom Computer (media.js, onTransfer). */
+/**
+ * Hochladen eines Status vom Computer (media.js, onTransfer). Nur solange ein Upload läuft: Ein verspätetes Ereignis
+ * (etwa „fertig“ nach der Antwort des Handys) setzte den Ring sonst wieder auf 100 % – und er blieb stehen.
+ */
 function onStoryTransfer(ev) {
+  if (!SP.posting || SP.upload == null) return;
   if (ev.done) SP.upload = 1;
   else if (ev.total > 0) SP.upload = Math.min(1, ev.sent / ev.total);
   paintStoryProgress();
