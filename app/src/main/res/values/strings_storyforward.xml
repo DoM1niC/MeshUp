@@ -11,4 +11,7 @@
     <string name="story_privacy_allow_save">Allow saving and forwarding</string>
     <string name="story_privacy_allow_save_sub">Contacts can save your status updates and forward them to chats as a photo or video</string>
     <string name="story_privacy_allow_save_hint">Applies to new status updates. Screenshots can\'t be prevented, and on WhatsApp and other networks their rules apply.</string>
+    <!-- Post a photo or video from a chat as your own status (ui.stories.StoryFromChat) -->
+    <string name="chat_post_status">Post as status</string>
+    <string name="chat_post_status_failed">Couldn\'t open the photo or video</string>
 </resources>

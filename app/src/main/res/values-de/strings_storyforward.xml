@@ -11,4 +11,6 @@
     <string name="story_privacy_allow_save">Speichern und Weiterleiten erlauben</string>
     <string name="story_privacy_allow_save_sub">Kontakte können deine Status speichern und als Foto bzw. Video in Chats weiterleiten</string>
     <string name="story_privacy_allow_save_hint">Gilt für neue Status-Updates. Bildschirmfotos lassen sich nicht verhindern, und bei WhatsApp und anderen Netzen gelten deren Regeln.</string>
+    <string name="chat_post_status">Als Status posten</string>
+    <string name="chat_post_status_failed">Foto bzw. Video ließ sich nicht öffnen</string>
 </resources>

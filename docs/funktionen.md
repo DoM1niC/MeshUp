@@ -307,6 +307,11 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   Textstatus als Bild wie beim Speichern. Anders als beim Teilen sehen ihn dort alle, auch nach 24 Stunden. Muss ein
   Video erst noch geladen werden, geht es raus, sobald es da ist (`ui/stories/StoryForward.kt`). Auch am Computer und
   im Browser (⋮ im Betrachter, Stufe 23) – das Handy schickt den Status, Textstatus rendert es als Bild
+- **Als Status posten** aus dem Chat: Fotos und Videos im Chat (auch Fotos als Datei) per langem Drücken → ⋮ → „Als
+  Status posten“ in den Status-Editor – wie aus der Galerie, mit Bildunterschrift, Zeichnen und Zuschnitt; mehrere
+  ausgewählte werden je ein eigener Status (`ui/stories/StoryFromChat.kt`). Nur, was ganz auf dem Handy liegt, nicht bei
+  „Einmal ansehen“. Am Computer und im Browser per Rechtsklick auf die Nachricht: Die Datei kommt vom Handy in die
+  Status-Ansicht wie bei „Fotos & Videos“ (Videos ab Stufe 18, ohne neue Anfrage)
 - **Speichern und Weiterleiten erlauben** (Status-Datenschutz, auch am Computer): Schalter, ob Kontakte die eigenen
   Status speichern und weiterleiten dürfen (Standard an). Er geht mit jedem neuen Status mit (`noSave` im Status),
   gilt also ab dem nächsten; ist er aus, bieten MeshUp und der Computer bei diesen Status weder „Speichern“ noch

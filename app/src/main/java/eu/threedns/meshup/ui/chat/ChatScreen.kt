@@ -154,6 +154,7 @@ import eu.threedns.meshup.ui.nav.MediaGallery
 import eu.threedns.meshup.ui.nav.LocationView
 import eu.threedns.meshup.ui.nav.Forward
 import eu.threedns.meshup.ui.nav.StoryViewer
+import eu.threedns.meshup.ui.stories.StoryFromChat
 import eu.threedns.meshup.ui.stories.StoryQuoteTarget
 import eu.threedns.meshup.ui.stories.StoryQuotes
 import androidx.compose.material.icons.automirrored.filled.Shortcut
@@ -958,7 +959,11 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                         val audioFile = selected.singleOrNull()?.message
                             ?.takeIf { it.kind == MessageKind.FILE && !it.deleted && !eu.threedns.meshup.data.ChatRepository.isViewOnce(it) }
                             ?.fileId?.takeIf { id -> fileStates[id]?.let { (it.complete || it.own) && eu.threedns.meshup.audio.AudioFiles.isAudio(it.mime, it.name) } == true }
-                        if (savable.isNotEmpty() || info || starInMenu || pinnable || shareable || closable || audioFile != null) {
+                        // Fotos und Videos als eigener Status (StoryFromChat): alle Ausgewählten, je einer, höchstens wie ein Album.
+                        val storyMedia = selected.sortedBy { it.message.timestamp }
+                            .mapNotNull { r -> StoryFromChat.mediaOf(r.message, r.message.fileId?.let { fileStates[it] })?.let { r.message to it } }
+                            .takeIf { it.isNotEmpty() && it.size == selected.size && it.size <= MAX_ALBUM_ITEMS }
+                        if (savable.isNotEmpty() || info || starInMenu || pinnable || shareable || storyMedia != null || closable || audioFile != null) {
                             Box {
                                 IconButton(onClick = { selectionMenu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.chat_more)) }
                                 MeshDropdownMenu(expanded = selectionMenu, onDismissRequest = { selectionMenu = false }) {
@@ -993,6 +998,23 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                                 val list = selected.map { it.message }
                                                 scope.launch {
                                                     if (!container.shareOut.share(list)) snackbar.showSnackbar(Strings.get(R.string.share_out_failed))
+                                                }
+                                            },
+                                        )
+                                    }
+                                    if (storyMedia != null) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.chat_post_status)) },
+                                            onClick = {
+                                                selectionMenu = false
+                                                selection = emptySet()
+                                                scope.launch {
+                                                    val items = runCatching { storyMedia.map { (m, media) -> StoryFromChat.item(m, media, container.transfers) } }.getOrNull()
+                                                    if (items == null) {
+                                                        snackbar.showSnackbar(Strings.get(R.string.chat_post_status_failed))
+                                                    } else {
+                                                        nav.open(eu.threedns.meshup.ui.nav.StoryEditor(items[0].uri, items[0].video, queue = items.drop(1)))
+                                                    }
                                                 }
                                             },
                                         )
