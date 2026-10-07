@@ -441,7 +441,11 @@ class Gateway {
     return this.now() - last >= gap;
   }
 
-  /** Warteschlange eines Geräts über seine Verbindung leeren (Umschläge direkt, wie MeshEngine.onLinkUp). */
+  /**
+   * Warteschlange eines Geräts über seine Verbindung leeren (Umschläge direkt, wie MeshEngine.onLinkUp) – in der
+   * Reihenfolge von queue.sendOrder. Kommt währenddessen etwas Neues dazu, geht es danach von vorn los: Eine Bestätigung
+   * wartet so nicht, bis ein ganzer Verlauf durch ist.
+   */
   flushDevice(device) {
     const s = this.peers.session(device);
     if (!s) return;
@@ -454,7 +458,7 @@ class Gateway {
       try {
         do {
           this.flushing.set(s, true);
-          for (const e of this.queue.list(device)) {
+          for (const e of this.queue.sendOrder(device)) {
             if (!s.usable) return;
             if (s.known.has(e.id)) continue;
             const bytes = this.queue.read(e.id);
@@ -463,6 +467,7 @@ class Gateway {
             s.probeIfQuiet();
             await s.link.sendAsync(FrameType.ENVELOPE, bytes);
             if (!this.handed.has(e.id)) this.handed.set(e.id, this.now());
+            if (this.flushing.get(s) === 'again') break; // Neues eingereiht: neu ordnen
           }
         } while (this.flushing.get(s) === 'again');
       } finally {

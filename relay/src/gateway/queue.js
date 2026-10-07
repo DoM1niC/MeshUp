@@ -206,6 +206,16 @@ class EnvelopeQueue {
     return [...(this.devices.get(device)?.values() ?? [])].filter((e) => e.expiresAt > now);
   }
 
+  /**
+   * Reihenfolge zum Senden ans Gerät: wie eingereiht, nachgeladener Verlauf (kind „backfill“) aber zuletzt. Der kommt in
+   * großen Blöcken (Matrix: 49 Ereignisse je Seite), und das Gerät arbeitet in Reihenfolge ab – eine Bestätigung (net-ack)
+   * dahinter ließ die Uhr an der eben gesendeten Nachricht Sekunden stehen.
+   */
+  sendOrder(device) {
+    const list = this.list(device);
+    return [...list.filter((e) => e.kind !== 'backfill'), ...list.filter((e) => e.kind === 'backfill')];
+  }
+
   count(device) {
     return this.devices.get(device)?.size ?? 0;
   }

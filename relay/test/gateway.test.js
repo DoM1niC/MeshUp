@@ -534,6 +534,34 @@ test('Geräte mit Net*-Payloads: NetPair, Schnappschuss, NetEvent, NetSend mit E
   assert.equal(payload.decodeClass('NetSignal', body).chatId, chatId);
 });
 
+test('Bestätigung vor Verlauf: net-ack geht an einem wartenden Verlaufsblock vorbei ans Gerät', async (t) => {
+  const ctx = await setup(t);
+  const { chatId, ghostId } = ctx.bridge.setupDm();
+  const keys = KeyPair.generate();
+  const list = signedList(keys, 1, [{ keys: KeyPair.generate() }]);
+  const a = device(ctx, { keys, name: 'A', features: APP_FEATURES | NETWORKS, list, listVersion: 1 });
+  await online(ctx, a);
+  const r = ctx.gw.startPairing();
+  a.send(ctx.B, { $type: 'net-pair', secret: Buffer.from(r.bridge.match(/s=([A-Za-z0-9_-]+)/)[1], 'base64url'), name: 'A' });
+  await a.waitFor((p) => p.$type === 'net-result' && p.id === 'net-pair' && p.ok, 4000, 'Kopplung');
+  a.close();
+  await until(() => !ctx.gw.peers.hasSession(a.key), 3000, 'getrennt');
+  // Wie bei Matrix: Verlauf (eine Seite älterer Ereignisse) wird vor der Bestätigung eingereiht.
+  const events = Array.from({ length: 40 }, (_, i) => ({ network: 'whatsapp', chatId, eventId: `$alt${i}:${SERVER}`, sender: ghostId, at: 1 + i, inner: { type: 'msg', text: `alt ${i}` } }));
+  ctx.bridge.emitDurable('net.backfill', { chatId, events });
+  await until(() => ctx.gw.queue.list(a.key).some((e) => e.kind === 'backfill'), 3000, 'Verlauf eingereiht');
+  ctx.bridge.emitDurable('net.ack', { chatId, txn: 'txn-order', eventId: `$neu:${SERVER}`, ok: true });
+  await until(() => ctx.gw.queue.list(a.key).some((e) => e.kind === 'net'), 3000, 'Bestätigung eingereiht');
+  const back = new SimDevice({ keys, name: 'A wieder', features: APP_FEATURES | NETWORKS, list, listVersion: 1 });
+  ctx.devices.push(back);
+  await online(ctx, back);
+  await back.waitFor((p) => p.$type === 'net-bf', 4000, 'Verlauf');
+  const types = back.inbox.map((i) => i.payload.$type);
+  const ack = back.inbox.findIndex((i) => i.payload.$type === 'net-ack' && i.payload.txn === 'txn-order');
+  assert.ok(ack >= 0, `net-ack fehlt: ${types.join(', ')}`);
+  assert.ok(ack < types.indexOf('net-bf'), `Reihenfolge: ${types.join(', ')}`);
+});
+
 test('Bridge-Link 1.6: markedUnread und Favorit (favorites.v1) im NetChat, NetCommand favorite an die Bridge', async (t) => {
   const ctx = await setup(t);
   ctx.bridge.features = [...ctx.bridge.features, 'favorites.v1'];
