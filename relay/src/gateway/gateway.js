@@ -45,6 +45,7 @@ const payload = require('../mesh/payload');
 const devicelist = require('../mesh/devicelist');
 const { FrameType } = require('../mesh/securelink');
 const { EnvelopeQueue } = require('./queue');
+const { SendTrace } = require('./sendtrace');
 const { Owner, FEATURE_DEVICE_LISTS, FEATURE_MULTI_DEVICE, FEATURE_DEVICE_SYNC } = require('./owner');
 const { Pairing, secretFromText, links } = require('./pairing');
 const { BridgeLink, LinkError, FEATURES: LINK_FEATURES } = require('./bridgelink');
@@ -246,6 +247,8 @@ class Gateway {
     this.flushing = new Map();
     /** Umschlag-ID → wann er dem Gerät zuerst über eine Verbindung übergeben wurde (nur im Speicher). */
     this.handed = new Map();
+    // Laufzeit je Sendung in ein Netz bis zur Bestätigung auf dem Handy – fürs Log (sendtrace.js).
+    this.trace = new SendTrace({ now: () => this.now() });
     /** Gerät → {n, at}: Weckrufe für übergebene, unquittierte Umschläge seit der letzten Quittung ([REWAKE_MS]). */
     this.rewakes = new Map();
     /** Online-Status (presence.v1): Chat → (Gerät → gilt bis), wer gerade hinschaut; nur im Speicher. */
@@ -687,6 +690,8 @@ class Gateway {
       this.rewakes.delete(e.device);
       confirmed.push([id, secret]);
       this.compat.onDelivered(e);
+      const timing = this.trace.confirmed(id, e.device);
+      if (timing) this.log(SendTrace.describe(timing));
     }
     // Andere Geräte mit einer Kopie (Weiterleitung) dürfen sie verwerfen.
     this.sendDone(confirmed, s);
@@ -739,7 +744,14 @@ class Gateway {
     this.processing.add(id);
     let outcome;
     try {
-      outcome = await this.onContent(opened.senderKey.toString('hex'), opened.payload, { envelopeId: id, ackSecret: opened.ackSecret, expiresAt: env.expiresAt, session: s });
+      outcome = await this.onContent(opened.senderKey.toString('hex'), opened.payload, {
+        envelopeId: id,
+        ackSecret: opened.ackSecret,
+        expiresAt: env.expiresAt,
+        session: s,
+        createdAt: env.createdAt,
+        arrivedAt: now,
+      });
     } catch (err) {
       this.log(`Umschlag ${id.slice(0, 8)}: Verarbeitung fehlgeschlagen – keine Quittung (${err.stack || err})`);
       return;
@@ -898,7 +910,7 @@ class Gateway {
         this.peers.updateWatch();
         return 'ack';
       case 'net-send':
-        await this.netSend(sender, p);
+        await this.netSend(sender, p, ctx);
         return 'ack';
       case 'net-read':
         this.bridgeRequest('net.read', { chatId: p.chatId, eventId: p.eventId, at: p.at || this.now() });
@@ -1020,7 +1032,8 @@ class Gateway {
    * Ebenso das Vorschaubild einer Linkvorschau (preview.v1, an Text-Status statuspreview.v1): Bei WhatsApp schickt der
    * Absender die Vorschau mit.
    */
-  async netSend(sender, p) {
+  async netSend(sender, p, ctx = null) {
+    if (ctx?.createdAt) this.trace.start(p.txn, sender, ctx.createdAt, ctx.arrivedAt);
     let content = null;
     let album = null;
     // Die Bridge des Chats (bzw. des Logins); ihre Features bestimmen, was mitgeht.
@@ -1473,15 +1486,17 @@ class Gateway {
         this.deliver({ forNet: { $type: 'net-rr', chatId: b.chatId, reader: b.reader, upTo: b.upTo, at: b.at || Date.now(), delivered: !!b.delivered }, forCompat: null, kind: 'net' });
         this.compat.onReceipt(b);
         break;
-      case 'net.ack':
-        this.deliver({
+      case 'net.ack': {
+        const ids = this.deliver({
           // „at“: Zustellungen nennen im Netz keine Zeit – die Nachrichteninfo zeigt, wann die Bridge sie meldete.
           forNet: { $type: 'net-ack', chatId: b.chatId, ok: !!b.ok, txn: b.txn ?? null, eventId: b.eventId ?? null, error: translate.netError(b.error), deliveredTo: b.deliveredTo || [], at: b.at || Date.now() },
           forCompat: null,
           kind: 'net',
         });
+        this.trace.acked(b.txn, ids);
         this.compat.onAck(b);
         break;
+      }
       case 'net.backfill':
         await this.onBackfill(conn, b);
         break;

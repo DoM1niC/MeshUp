@@ -503,6 +503,10 @@ test('Geräte mit Net*-Payloads: NetPair, Schnappschuss, NetEvent, NetSend mit E
     assert.ok(ack.payload.at >= sentAt - 1000 && ack.payload.at <= Date.now(), `at ${ack.payload.at}`);
     await d.waitFor((p) => p.$type === 'net-ev' && p.txn === 'txn-net-1' && p.fromMe, 4000, `Echo an ${d.name}`);
   }
+  // Laufzeit bis zur Bestätigung auf dem Gerät (sendtrace.js) – nur für das sendende, nicht für D1.
+  await until(() => ctx.logs.some((l) => l.startsWith('Sendung txn-net- bestätigt: Handy→Gateway ')), 3000, 'Laufzeit im Log');
+  await wait(200);
+  assert.equal(ctx.logs.filter((l) => l.startsWith('Sendung txn-net- bestätigt')).length, 1);
   // Zustellung ohne Zeit von der Bridge: ebenso gestempelt; Lesebestätigung mit der Zeit des Netzes bleibt, wie sie ist.
   ctx.bridge.emitDurable('net.ack', { chatId, eventId: '$zugestellt:bridge.meshup.invalid', ok: true, deliveredTo: [ghostId] });
   const delivered = await a.waitFor((p) => p.$type === 'net-ack' && p.eventId === '$zugestellt:bridge.meshup.invalid', 4000, 'Zustellung');
