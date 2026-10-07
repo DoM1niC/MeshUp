@@ -133,6 +133,9 @@ class RelayTransport(
     /** Je verbundenem Node: Tunnel zu einem Schlüssel anfragen (connect) – liefert das Token oder null. */
     private val linkRequesters = ConcurrentHashMap<String, suspend (String) -> String?>()
 
+    /** Je verbundenem Node: nach Stille nachfragen, ob die Steuerverbindung noch lebt ([check]). */
+    private val checkers = ConcurrentHashMap<String, () -> Unit>()
+
     /** Ein Tunnel zu einem verknüpften Computer: Datenverbindung [socket] über [node]. */
     class LinkTunnel(val socket: Socket, val node: String)
 
@@ -174,6 +177,17 @@ class RelayTransport(
      */
     fun connectTo(key: String) {
         requests.tryEmit(key)
+    }
+
+    /**
+     * Beim Öffnen der App: Kam von einem Node länger nichts, kurz nachfragen. Hängt die Steuerverbindung (Standby,
+     * abgelaufene NAT-Zuordnung), wird nach [QUIET_REPLY_MS] neu verbunden – nicht erst beim nächsten Ping bzw. nach
+     * [REPLY_TIMEOUT_MS], wenn man schon sendet.
+     */
+    fun check() {
+        val s = scope ?: return
+        val list = checkers.values.toList()
+        if (list.isNotEmpty()) s.launch { list.forEach { it() } }
     }
 
     /**
@@ -229,6 +243,7 @@ class RelayTransport(
         failed.clear()
         directoryLinks.clear()
         linkRequesters.clear()
+        checkers.clear()
         synchronized(linkOnlineByNode) {
             linkOnlineByNode.clear()
             _linkOnline.value = emptySet()
@@ -311,12 +326,14 @@ class RelayTransport(
     private suspend fun serve(node: String, link: RelayControl, epoch: Long, dir: DirectoryLink?) {
         val linkRefs = ConcurrentHashMap<Int, CompletableDeferred<String?>>()
         val requester = AtomicReference<(suspend (String) -> String?)?>(null)
+        val checker = AtomicReference<(() -> Unit)?>(null)
         try {
-            serveControl(node, link, epoch, dir, linkRefs, requester)
+            serveControl(node, link, epoch, dir, linkRefs, requester, checker)
         } finally {
             linkRefs.values.forEach { it.complete(null) }
             // Nach stop()/start() kann schon die nächste Verbindung zu diesem Node eingetragen sein – die bleibt.
             requester.get()?.let { linkRequesters.remove(node, it) }
+            checker.get()?.let { checkers.remove(node, it) }
             if (!linkRequesters.containsKey(node)) setLinkOnline(node, emptySet())
         }
     }
@@ -328,6 +345,7 @@ class RelayTransport(
         dir: DirectoryLink?,
         linkRefs: ConcurrentHashMap<Int, CompletableDeferred<String?>>,
         requester: AtomicReference<(suspend (String) -> String?)?>,
+        checker: AtomicReference<(() -> Unit)?>,
     ) = coroutineScope {
         val refs = ConcurrentHashMap<Int, String>()
         val nextRef = AtomicInteger(1)
@@ -340,10 +358,25 @@ class RelayTransport(
         // Andere Meldungen des Nodes zählen nicht: Kommt nur unsere Richtung nicht mehr durch, hängt es trotzdem.
         val askedAt = AtomicLong(0)
 
+        // Zuletzt etwas vom Node gehört; nach längerer Stille gilt für die nächste Anfrage die kurze Frist [deadline].
+        val lastHeard = AtomicLong(System.currentTimeMillis())
+        val deadline = AtomicLong(0)
+
         fun ask(message: JsonObject) {
-            askedAt.compareAndSet(0, System.currentTimeMillis())
+            val now = System.currentTimeMillis()
+            // Nach Stille (Standby, Netz kurz weg) lebt die Verbindung oft nicht mehr: nicht 6 s warten, bis es auffällt.
+            if (askedAt.compareAndSet(0, now) && now - lastHeard.get() > QUIET_MS) deadline.set(now + QUIET_REPLY_MS)
             link.send(message)
         }
+
+        fun answered() {
+            askedAt.set(0)
+            deadline.set(0)
+        }
+
+        val checkQuiet: () -> Unit = { if (System.currentTimeMillis() - lastHeard.get() > QUIET_MS) ask(obj("t" to "ping")) }
+        checker.set(checkQuiet)
+        checkers[node] = checkQuiet
 
         fun requestTunnel(key: String, retryMs: Long = TUNNEL_RETRY_MS) {
             if (key == myKey || host.hasLinkToKey(key) || !eu.threedns.meshup.networks.NetIds.isKey(key)) return
@@ -411,8 +444,10 @@ class RelayTransport(
             while (isActive) {
                 delay(WATCHDOG_TICK_MS)
                 val asked = askedAt.get()
-                if (asked != 0L && System.currentTimeMillis() - asked > REPLY_TIMEOUT_MS) {
-                    Log.i(TAG, "Mesh-Node $node antwortet nicht – neu verbinden")
+                val now = System.currentTimeMillis()
+                val short = deadline.get()
+                if (asked != 0L && (now - asked > REPLY_TIMEOUT_MS || short != 0L && now > short)) {
+                    Log.i(TAG, "Mesh-Node $node antwortet nicht${if (short != 0L) " (nach Stille)" else ""} – neu verbinden")
                     link.close()
                     break
                 }
@@ -478,9 +513,10 @@ class RelayTransport(
         }
         while (isActive) {
             val m = runInterruptible { link.receive() }
+            lastHeard.set(System.currentTimeMillis())
             when (m.str("t")) {
                 "ping" -> link.send(obj("t" to "pong"))
-                "pong" -> askedAt.set(0)
+                "pong" -> answered()
                 "online" -> {
                     val (computers, peers) = RelayLinks.split(m["keys"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty(), linkKeys.value)
                     setLinkOnline(node, computers)
@@ -506,7 +542,7 @@ class RelayTransport(
                     }
                 }
                 "ready" -> {
-                    askedAt.set(0)
+                    answered()
                     val ref = m["ref"]?.jsonPrimitive?.intOrNull ?: continue
                     linkRefs.remove(ref)?.let {
                         it.complete(m.str("token"))
@@ -537,7 +573,7 @@ class RelayTransport(
                     }
                 }
                 // Nicht erreichbar: keine Sperre bis zum nächsten Versuch, der kommt ohnehin erst später.
-                "unavailable" -> m["ref"]?.jsonPrimitive?.intOrNull?.also { askedAt.set(0) }?.also { linkRefs.remove(it)?.complete(null) }?.let { refs.remove(it) }?.let {
+                "unavailable" -> m["ref"]?.jsonPrimitive?.intOrNull?.also { answered() }?.also { linkRefs.remove(it)?.complete(null) }?.let { refs.remove(it) }?.let {
                     pendingSince.remove(it)
                     Log.d(TAG, "${it.take(8)} ist nicht am Mesh-Node")
                 }
@@ -563,6 +599,10 @@ class RelayTransport(
         private const val QUICK_RETRY_MS = 500L
         private const val WATCHDOG_TICK_MS = 1_000L
         private const val REPLY_TIMEOUT_MS = 6_000L
+
+        /** So lange nichts vom Node: Die nächste Anfrage bekommt nur [QUIET_REPLY_MS] Frist ([check]). Der Node antwortet sofort. */
+        private const val QUIET_MS = 10_000L
+        private const val QUIET_REPLY_MS = 3_000L
 
         /** So lange unbeantwortet: keine weiteren Anfragen auf diese Steuerverbindung. */
         private const val UNANSWERED_MS = 1_500L

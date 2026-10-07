@@ -574,6 +574,22 @@ class MeshEngine(
         }
     }
 
+    /** So lange kam nichts über [s] – Bluetooth zählt nicht (dort meldet der Funk selbst, wenn es abreißt). */
+    private fun quietFor(s: Session): Long =
+        if (s.kind == TransportKind.BLUETOOTH) 0 else System.currentTimeMillis() - s.lastReceived
+
+    /**
+     * Beim Öffnen der App: Verbindungen, über die länger nichts kam, mit einem PING prüfen. Eine tote (Standby, Netzwechsel)
+     * fällt so nach [QUIET_REPLY_MS] weg und der Mesh-Node baut gleich eine neue auf – bevor man die erste Nachricht schreibt.
+     */
+    fun checkLinks() {
+        val now = System.currentTimeMillis()
+        for (s in sessions.values) {
+            if (s.closed || inCall(s) || quietFor(s) <= QUIET_MS || s.quietProbeAt > s.lastReceived) continue
+            if (s.sendSignal(FrameType.PING, ByteArray(0))) s.quietProbeAt = now
+        }
+    }
+
     /** PING mit Vorrang, dann kurz auf irgendeinen Frame der Gegenseite warten. */
     private suspend fun isAlive(s: Session): Boolean {
         val since = System.currentTimeMillis()
@@ -689,6 +705,12 @@ class MeshEngine(
         /** Wann zuletzt ein Umschlag auf die Leitung ging – kommt danach nichts mehr, wird nachgefragt. */
         @Volatile var lastEnvelopeSent = 0L
 
+        /**
+         * Wann nach Stille nachgefragt wurde (PING vor einem Umschlag bzw. beim Öffnen der App, [checkLinks]) – kommt binnen
+         * [QUIET_REPLY_MS] nichts, ist die Verbindung tot (Netzwechsel, Standby, abgelaufene NAT-Zuordnung). 0 = keine Frage offen.
+         */
+        @Volatile var quietProbeAt = 0L
+
         @Volatile var closed = false
 
         /** Antwortet nicht mehr; wird von der nächsten Verbindung zu diesem Gerät ersetzt. */
@@ -789,6 +811,12 @@ class MeshEngine(
                     }
                     s.dequeued(o)
                     val body = o.body ?: runCatching { o.supplier?.invoke() }.getOrNull() ?: continue
+                    // Erster Umschlag nach Stille: vorher ein PING. Lebt die Verbindung nicht mehr, fällt das nach
+                    // QUIET_REPLY_MS auf statt erst nach SEND_PROBE_MS + PROBE_TIMEOUT_MS (13 s).
+                    if (o.type == FrameType.ENVELOPE && quietFor(s) > QUIET_MS && s.quietProbeAt <= s.lastReceived) {
+                        runInterruptible { s.link.send(FrameType.PING, ByteArray(0)) }
+                        s.quietProbeAt = System.currentTimeMillis()
+                    }
                     runInterruptible { s.link.send(o.type, body) }
                     if (o.type == FrameType.CALL_VIDEO) s.videoBacklog.addAndGet(-body.size)
                     if (o.type == FrameType.ENVELOPE) s.lastEnvelopeSent = System.currentTimeMillis()
@@ -810,6 +838,12 @@ class MeshEngine(
                     break
                 }
                 if (s.stale && s.lastReceived > s.staleSince) recover(s)
+                val quietProbe = s.quietProbeAt
+                if (quietProbe > s.lastReceived && now - quietProbe > QUIET_REPLY_MS) {
+                    Log.i(TAG, "${s.shortId} antwortet nach Stille nicht (${s.kind.label}) — Verbindung getrennt")
+                    s.close()
+                    break
+                }
                 if (inCall(s)) {
                     watchCall(s, now)
                     lastPing = now
@@ -1388,6 +1422,12 @@ class MeshEngine(
         /** So lange nach einem gesendeten Umschlag ohne Lebenszeichen wird nachgefragt. */
         private const val SEND_PROBE_MS = 8_000L
         private const val PROBE_TIMEOUT_MS = 5_000L
+
+        /** So lange still: vor dem nächsten Umschlag bzw. beim Öffnen der App erst nachfragen ([Session.quietProbeAt]). */
+        private const val QUIET_MS = 15_000L
+
+        /** Antwortfrist darauf – großzügig für Mobilfunk, der erst aus dem Ruhezustand kommt. */
+        private const val QUIET_REPLY_MS = 5_000L
         private const val PROBE_POLL_MS = 100L
 
         /** Anrufverbindung: so oft prüfen, und so lange Stille heißt „hängt“. */

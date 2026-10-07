@@ -625,6 +625,10 @@ class MeshController(private val c: AppContainer) {
         wakeLog.hold(SleepPolicy.Reason.FOREGROUND)
         c.push.sync()
         if (!MeshService.start(c.app)) c.engine.start()
+        // Verbindungen, über die länger nichts kam (Standby, Netzwechsel), gleich prüfen – eine tote ist dann ersetzt, bevor
+        // man die erste Nachricht schreibt (sonst fiel sie erst beim Senden auf).
+        c.engine.checkLinks()
+        c.relay.check()
         // Verknüpfte Computer: sofort verbinden bzw. prüfen, ob die Verbindung den Standby überlebt hat.
         c.desktop.nudge()
         // Laufende Live-Standorte und einen eigenen Notruf nach einem Neustart des Prozesses wieder aufnehmen.

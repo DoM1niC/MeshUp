@@ -457,6 +457,7 @@ class Gateway {
             const bytes = this.queue.read(e.id);
             if (!bytes) continue;
             s.known.add(e.id);
+            s.probeIfQuiet();
             await s.link.sendAsync(FrameType.ENVELOPE, bytes);
             if (!this.handed.has(e.id)) this.handed.set(e.id, this.now());
           }

@@ -16,7 +16,9 @@
  * Gateway nach derselben Regel auf wie die App (MeshEngine.prefer): bessere Technik (LAN vor Mesh-Node), sonst die, deren
  * Initiator den kleineren Schlüssel hat, sonst die neuere – nachdem geprüft ist, dass die alte noch antwortet; was das Gerät
  * währenddessen über die neue schickt, wird noch gelesen. Lebenszeichen wie in der App: PING alle 20 s, nach 70 s Stille ist
- * die Verbindung tot.
+ * die Verbindung tot. Wie in der App geht vor dem ersten Umschlag nach 15 s Stille ein PING raus; kommt binnen 5 s nichts, ist
+ * der Tunnel tot (Netzwechsel, Funkloch des Handys) – getrennt wird gleich, und das Gateway weckt das Gerät, statt bis zu 70 s
+ * ins Leere zu schreiben.
  */
 const net = require('node:net');
 const { EventEmitter } = require('node:events');
@@ -32,6 +34,9 @@ const TUNNEL_RETRY_MS = 30000;
 const SECOND_SIDE_DELAY_MS = 4000;
 const RECHECK_MS = 15000;
 const NODE_SILENCE_MS = 95000;
+/** So lange still: vor dem nächsten Umschlag erst nachfragen (Session.probeIfQuiet), Antwortfrist darauf. */
+const QUIET_MS = 15000;
+const QUIET_REPLY_MS = 5000;
 
 /** "host:port" bzw. "[v6]:port" → {host, port}. */
 function parseAddress(address, defaultPort) {
@@ -68,7 +73,15 @@ class Session {
     return this.link.lastReceived;
   }
 
+  /** Erster Umschlag nach Stille: vorher ein PING – antwortet nichts, trennt Peers.tick nach QUIET_REPLY_MS. */
+  probeIfQuiet(now = Date.now()) {
+    if (now - this.lastReceived <= QUIET_MS || this.quietProbeAt > this.lastReceived) return;
+    this.link.send(FrameType.PING);
+    if (!this.link.closed) this.quietProbeAt = now;
+  }
+
   send(type, body) {
+    if (type === FrameType.ENVELOPE) this.probeIfQuiet();
     return this.link.send(type, body);
   }
 
@@ -361,6 +374,11 @@ class Peers extends EventEmitter {
         s.close();
         continue;
       }
+      if (s.quietProbeAt > s.lastReceived && now - s.quietProbeAt > QUIET_REPLY_MS) {
+        this.log(`${s.key.slice(0, 8)} antwortet nach Stille nicht – Verbindung getrennt`);
+        s.close();
+        continue;
+      }
       if (now - s.lastPing >= KEEPALIVE_MS) {
         s.lastPing = now;
         s.send(FrameType.PING);
@@ -388,4 +406,4 @@ class Peers extends EventEmitter {
   }
 }
 
-module.exports = { Peers, Session, parseAddress };
+module.exports = { Peers, Session, parseAddress, QUIET_MS, QUIET_REPLY_MS };
