@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+8ec6374b – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+340b6571 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -10461,7 +10461,7 @@
   var { TabLock } = require_tabs();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+8ec6374b" : "dev";
+  var VERSION = true ? "0.1.0+340b6571" : "dev";
   function storage(fn, fallback = null) {
     try {
       return fn();
@@ -24617,7 +24617,7 @@ function helpSettings() {
     st.version ? setInfo(t('version_label'), st.version) : null,
     ...settingsExtras('help'),
     setRow({ iconName: 'open', title: t('website'), sub: 'meshup.3xd.eu', chevron: false, onClick: () => api.openExternal('https://meshup.3xd.eu/') }),
-    setInfo(t('licence'), 'PolyForm Noncommercial 1.0.0'),
+    setInfo(t('licence'), 'AGPL-3.0-or-later'),
   ];
 }
 
