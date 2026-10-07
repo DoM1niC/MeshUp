@@ -10,6 +10,9 @@ enum class CameraMode { VIDEO, PHOTO, VIDEO_NOTE }
 /** Blitz beim Foto: aus, an, automatisch – der Knopf schaltet reihum. Beim Video gibt es nur die Taschenlampe (an/aus). */
 enum class PhotoFlash { OFF, ON, AUTO }
 
+/** Was der Knopf oben rechts schaltet: nichts, den Blitz, die Taschenlampe oder vorn das Licht vom Bildschirm. */
+enum class LightControl { NONE, FLASH, TORCH, SCREEN }
+
 /**
  * Regeln der Kamera ohne Android – prüfbar: welche Modi es wo gibt, Wechsel per Wischen, Blitz, Zeitanzeige und die
  * Entscheidung, was eine Geste auf dem Sucher war.
@@ -42,6 +45,18 @@ object CameraModes {
     fun startsFront(mode: CameraMode): Boolean = mode == CameraMode.VIDEO_NOTE
 
     fun next(flash: PhotoFlash): PhotoFlash = PhotoFlash.entries[(flash.ordinal + 1) % PhotoFlash.entries.size]
+
+    /**
+     * Frontkamera: in jedem Modus Licht vom Bildschirm (weißer Rahmen um den Sucher bei voller Helligkeit, beim Foto
+     * zusätzlich kurz ganz weiß) – wie bei Snapchat, auch wenn das Gerät vorn eine LED hätte. Hinten nur mit LED: beim
+     * Foto der Blitz, sonst die Taschenlampe.
+     */
+    fun lightControl(mode: CameraMode, front: Boolean, hasFlash: Boolean): LightControl = when {
+        front -> LightControl.SCREEN
+        !hasFlash -> LightControl.NONE
+        mode == CameraMode.PHOTO -> LightControl.FLASH
+        else -> LightControl.TORCH
+    }
 
     /** Zeit in der Pille oben: „00:05“, ab einer Stunde „1:02:03“. */
     fun clock(ms: Long): String {

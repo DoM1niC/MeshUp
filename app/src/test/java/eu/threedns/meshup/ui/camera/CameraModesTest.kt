@@ -7,7 +7,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Regeln der eigenen Kamera: Modi je Ort, Wechsel per Wischen, Blitz, Zeit, Zoom und Gesten. */
+/** Regeln der eigenen Kamera: Modi je Ort, Wechsel per Wischen, Blitz und Licht, Zeit, Zoom und Gesten. */
 class CameraModesTest {
     @Test
     fun `Modi im Chat wie bei WhatsApp, ohne Videos nur Foto`() {
@@ -49,6 +49,18 @@ class CameraModesTest {
         assertEquals(PhotoFlash.ON, CameraModes.next(PhotoFlash.OFF))
         assertEquals(PhotoFlash.AUTO, CameraModes.next(PhotoFlash.ON))
         assertEquals(PhotoFlash.OFF, CameraModes.next(PhotoFlash.AUTO))
+    }
+
+    @Test
+    fun `Frontkamera leuchtet mit dem Bildschirm, hinten nur mit LED`() {
+        for (m in CameraMode.entries) {
+            assertEquals(LightControl.SCREEN, CameraModes.lightControl(m, front = true, hasFlash = false))
+            assertEquals(LightControl.SCREEN, CameraModes.lightControl(m, front = true, hasFlash = true))
+            assertEquals(LightControl.NONE, CameraModes.lightControl(m, front = false, hasFlash = false))
+        }
+        assertEquals(LightControl.FLASH, CameraModes.lightControl(CameraMode.PHOTO, front = false, hasFlash = true))
+        assertEquals(LightControl.TORCH, CameraModes.lightControl(CameraMode.VIDEO, front = false, hasFlash = true))
+        assertEquals(LightControl.TORCH, CameraModes.lightControl(CameraMode.VIDEO_NOTE, front = false, hasFlash = true))
     }
 
     @Test

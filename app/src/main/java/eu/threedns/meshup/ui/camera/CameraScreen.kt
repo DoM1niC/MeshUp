@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.core.animateDpAsState
@@ -50,28 +51,39 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -87,7 +99,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -117,6 +131,10 @@ internal data class NoteTake(val file: File, val durationMs: Long, val limitReac
  * wird rot und eckig, die Zeit läuft). Videonotiz: runder Sucher mit der Frontkamera, Antippen startet und beendet,
  * höchstens [VideoNote.MAX_MS], ein Ring um den Kreis zeigt, wie viel davon schon verbraucht ist; danach die Vorschau zum
  * Ansehen und Senden ([VideoNoteReview]). Zoom mit zwei Fingern, Antippen stellt scharf.
+ *
+ * Mit der Frontkamera schaltet der Knopf oben rechts das Licht vom Bildschirm wie bei Snapchat: weißer Rahmen um den
+ * Sucher (bei der Videonotiz alles weiß um den Kreis) bei voller Helligkeit; beim Foto wird der Bildschirm zum Auslösen
+ * kurz ganz weiß.
  *
  * Geht die App in den Hintergrund oder kommt ein Anruf, endet eine laufende Aufnahme – was bis dahin aufgenommen ist,
  * bleibt und geht weiter in den Sendedialog bzw. die Vorschau. Ohne Mikrofon wird ohne Ton aufgenommen (mit Hinweis).
@@ -214,6 +232,29 @@ private fun CameraContent(
     }
     LaunchedEffect(mode) { session.configure(mode, if (CameraModes.startsFront(mode)) true else mainFront) }
 
+    // Licht vom Bildschirm (Frontkamera): volle Helligkeit und dunkle Symbole in den Systemleisten, solange es an ist.
+    val lit = session.front && session.frontLight
+    val view = LocalView.current
+    DisposableEffect(lit) {
+        val window = (view.parent as? DialogWindowProvider)?.window
+        if (!lit || window == null) return@DisposableEffect onDispose { }
+        val bars = WindowCompat.getInsetsController(window, view)
+        val brightness = window.attributes.screenBrightness
+        val lightStatus = bars.isAppearanceLightStatusBars
+        val lightNavigation = bars.isAppearanceLightNavigationBars
+        window.attributes = window.attributes.apply { screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_FULL }
+        bars.isAppearanceLightStatusBars = true
+        bars.isAppearanceLightNavigationBars = true
+        onDispose {
+            window.attributes = window.attributes.apply { screenBrightness = brightness }
+            bars.isAppearanceLightStatusBars = lightStatus
+            bars.isAppearanceLightNavigationBars = lightNavigation
+        }
+    }
+    // Der weiße Rahmen reicht von unter der Leiste oben bis zur Mitte des Auslösers (Pixel im Fenster).
+    var frameTop by remember { mutableFloatStateOf(0f) }
+    var frameBottom by remember { mutableFloatStateOf(0f) }
+
     var hint by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(hint) {
         if (hint != null) {
@@ -309,6 +350,7 @@ private fun CameraContent(
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
+            .then(if (lit && note) Modifier.background(Color.White) else Modifier)
             .pointerInput(modes, mode) {
                 val swipe = 64.dp.toPx()
                 awaitEachGesture {
@@ -348,6 +390,10 @@ private fun CameraContent(
             modifier = (if (note) Modifier.align(Alignment.Center).offset(y = circleOffset).size(circle).clip(CircleShape) else Modifier.fillMaxSize())
                 .onGloballyPositioned { previewArea = it.boundsInParent() },
         )
+        // Vollbild-Sucher mit Licht: weißer Rahmen darüber (die Kamerafläche bleibt gleich, Scharfstellen trifft weiter).
+        if (lit && !note && frameBottom > frameTop) {
+            Canvas(Modifier.fillMaxSize()) { drawLightFrame(frameTop, frameBottom) }
+        }
         if (note) {
             val progress = if (recording) VideoNote.progress(session.elapsedMs) else 0f
             val ringColor = MeshTheme.accent.a300
@@ -358,7 +404,7 @@ private fun CameraContent(
                     .size(circle + 14.dp),
             ) {
                 val stroke = 4.dp.toPx()
-                drawCircle(Color.White.copy(alpha = 0.22f), radius = size.minDimension / 2 - stroke / 2, style = Stroke(stroke))
+                drawCircle(if (lit) Color.Black.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.22f), radius = size.minDimension / 2 - stroke / 2, style = Stroke(stroke))
                 if (progress > 0f) {
                     drawArc(
                         ringColor,
@@ -387,7 +433,9 @@ private fun CameraContent(
     Box(
         Modifier
             .fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.45f), Color.Transparent)))
+            .onGloballyPositioned { frameTop = it.boundsInRoot().bottom }
+            // Mit Licht kein dunkler Verlauf – er nähme dem Rahmen das Licht.
+            .then(if (lit) Modifier else Modifier.background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.45f), Color.Transparent))))
             .windowInsetsPadding(WindowInsets.safeTop)
             .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
@@ -409,20 +457,27 @@ private fun CameraContent(
                     .semantics { if (recording) contentDescription = Strings.get(R.string.camera_recording, clock) },
             )
         }
-        if (session.hasFlash) {
-            val (icon, label) = if (mode == CameraMode.PHOTO) {
-                when (session.flash) {
+        val light = CameraModes.lightControl(mode, session.front, session.hasFlash)
+        if (light != LightControl.NONE) {
+            // Licht vom Bildschirm: beim Foto als Blitz an/aus, sonst als Licht – wie die LED hinten.
+            val on = if (light == LightControl.SCREEN) session.frontLight else session.torch
+            val (icon, label) = when {
+                light == LightControl.FLASH -> when (session.flash) {
                     PhotoFlash.OFF -> Icons.Filled.FlashOff to R.string.camera_flash_off
                     PhotoFlash.ON -> Icons.Filled.FlashOn to R.string.camera_flash_on
                     PhotoFlash.AUTO -> Icons.Filled.FlashAuto to R.string.camera_flash_auto
                 }
-            } else if (session.torch) {
-                Icons.Filled.FlashlightOn to R.string.camera_torch_off
-            } else {
-                Icons.Filled.FlashlightOff to R.string.camera_torch_on
+                light == LightControl.SCREEN && mode == CameraMode.PHOTO ->
+                    if (on) Icons.Filled.FlashOn to R.string.camera_flash_on else Icons.Filled.FlashOff to R.string.camera_flash_off
+                on -> Icons.Filled.FlashlightOn to R.string.camera_torch_off
+                else -> Icons.Filled.FlashlightOff to R.string.camera_torch_on
             }
             RoundButton(icon, stringResource(label), Modifier.align(Alignment.CenterEnd)) {
-                if (mode == CameraMode.PHOTO) session.cycleFlash() else session.toggleTorch()
+                when (light) {
+                    LightControl.FLASH -> session.cycleFlash()
+                    LightControl.SCREEN -> session.toggleFrontLight()
+                    else -> session.toggleTorch()
+                }
             }
         }
     }
@@ -433,7 +488,7 @@ private fun CameraContent(
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f))))
+                .then(if (lit) Modifier else Modifier.background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f)))))
                 .windowInsetsPadding(WindowInsets.safeBottom)
                 .padding(top = 24.dp, bottom = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -455,7 +510,8 @@ private fun CameraContent(
                         textAlign = TextAlign.Center,
                         modifier = Modifier
                             .padding(horizontal = 24.dp)
-                            .background(if (transient != null) PillDark else Color.Transparent, RoundedCornerShape(50))
+                            // Auf dem weißen Licht wäre weiße Schrift ohne Pille nicht zu lesen.
+                            .background(if (transient != null || lit) PillDark else Color.Transparent, RoundedCornerShape(50))
                             .padding(horizontal = 12.dp, vertical = 5.dp),
                     )
                 }
@@ -463,6 +519,7 @@ private fun CameraContent(
             Row(
                 Modifier
                     .fillMaxWidth()
+                    .onGloballyPositioned { frameBottom = it.boundsInRoot().center.y }
                     .padding(horizontal = 28.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -496,11 +553,59 @@ private fun CameraContent(
                 ModePills(
                     modes,
                     mode,
+                    onLight = lit,
                     enabled = !recording,
                     onSelect = onModeChange,
                     modifier = Modifier.alpha(if (recording) 0f else 1f),
                 )
             }
+        }
+    }
+
+    // Foto mit Licht vom Bildschirm: ganz weiß, bis CameraX belichtet und ausgelöst hat.
+    if (session.screenFlashOn) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.White),
+        )
+        LaunchedEffect(Unit) {
+            // Erst melden, wenn das Weiß wirklich auf dem Bildschirm ist.
+            withFrameNanos { }
+            withFrameNanos { }
+            session.screenFlashShown()
+        }
+    }
+}
+
+/** Seitenrand, Ecken und weicher Schein des weißen Rahmens beim Licht vom Bildschirm. */
+private val FrameSide = 12.dp
+private val FrameCorner = 28.dp
+private val FrameGlow = 48.dp
+private const val GLOW_STEPS = 16
+
+/**
+ * Weißer Rahmen des Lichts vom Bildschirm wie bei Snapchat: alles außerhalb des abgerundeten Fensters von [top] bis
+ * [bottom] weiß, nach innen weich in den Sucher auslaufend.
+ */
+private fun DrawScope.drawLightFrame(top: Float, bottom: Float) {
+    val side = FrameSide.toPx()
+    val corner = FrameCorner.toPx()
+    val step = FrameGlow.toPx() / GLOW_STEPS
+    val hole = RoundRect(side, top, size.width - side, bottom, CornerRadius(corner))
+    val path = Path().apply { addRoundRect(hole) }
+    clipPath(path, ClipOp.Difference) { drawRect(Color.White) }
+    clipPath(path) {
+        for (i in 0 until GLOW_STEPS) {
+            val inset = step * i
+            val fade = 1f - i.toFloat() / GLOW_STEPS
+            drawRoundRect(
+                Color.White.copy(alpha = 0.5f * fade * fade),
+                topLeft = Offset(hole.left + inset, hole.top + inset),
+                size = Size(hole.width - 2 * inset, hole.height - 2 * inset),
+                cornerRadius = CornerRadius((corner - inset).coerceAtLeast(0f)),
+                style = Stroke(step * 1.5f),
+            )
         }
     }
 }
@@ -583,9 +688,16 @@ private fun Shutter(
     }
 }
 
-/** Modi als Pillen; der gewählte auf dunkler Pille. */
+/** Modi als Pillen; der gewählte auf dunkler Pille. [onLight]: auf dem weißen Licht vom Bildschirm – dunkle Schrift. */
 @Composable
-private fun ModePills(modes: List<CameraMode>, mode: CameraMode, enabled: Boolean, onSelect: (CameraMode) -> Unit, modifier: Modifier = Modifier) {
+private fun ModePills(
+    modes: List<CameraMode>,
+    mode: CameraMode,
+    onLight: Boolean,
+    enabled: Boolean,
+    onSelect: (CameraMode) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
         modes.forEach { m ->
             val selected = m == mode
@@ -597,7 +709,11 @@ private fun ModePills(modes: List<CameraMode>, mode: CameraMode, enabled: Boolea
                         CameraMode.VIDEO_NOTE -> R.string.camera_mode_video_note
                     },
                 ),
-                color = if (selected) Color.White else Color.White.copy(alpha = 0.8f),
+                color = when {
+                    selected -> Color.White
+                    onLight -> Color.Black.copy(alpha = 0.75f)
+                    else -> Color.White.copy(alpha = 0.8f)
+                },
                 fontSize = 14.sp,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                 modifier = Modifier

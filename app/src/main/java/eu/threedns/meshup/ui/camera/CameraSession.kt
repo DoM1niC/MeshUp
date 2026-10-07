@@ -46,6 +46,10 @@ import java.util.concurrent.TimeUnit
  * und Video in 16:9, damit der Sucher (bei der Videonotiz der Kreis) zeigt, was aufgenommen wird. Die Frontkamera
  * spiegelt wie der Sucher (Videos im Bild, Fotos über die EXIF-Ausrichtung). Die Oberfläche bleibt im Hochformat; wie das Gerät gehalten wird, bestimmt die Drehung der
  * Aufnahmen ([CameraModes.rotationOf]).
+ *
+ * Vorn leuchtet statt einer LED der Bildschirm ([frontLight], [CameraModes.lightControl]): Den Rahmen zeichnet
+ * [CameraScreen]; beim Foto blitzt CameraX zusätzlich mit dem ganz weißen Bildschirm (FLASH_MODE_SCREEN, [screenFlashOn]),
+ * belichtet dabei nach und löst erst dann aus.
  */
 @Stable
 internal class CameraSession(private val context: Context, val previewView: PreviewView) {
@@ -71,6 +75,14 @@ internal class CameraSession(private val context: Context, val previewView: Prev
     var torch by mutableStateOf(false)
         private set
     var flash by mutableStateOf(PhotoFlash.OFF)
+
+    /** Frontkamera: Licht vom Bildschirm an (weißer Rahmen bei voller Helligkeit, beim Foto kurz ganz weiß). */
+    var frontLight by mutableStateOf(false)
+        private set
+
+    /** Beim Auslösen mit [frontLight]: Der Bildschirm soll jetzt ganz weiß sein, bis das Foto belichtet ist. */
+    var screenFlashOn by mutableStateOf(false)
+        private set
     var recording by mutableStateOf(false)
         private set
     var elapsedMs by mutableLongStateOf(0L)
@@ -94,6 +106,20 @@ internal class CameraSession(private val context: Context, val previewView: Prev
     private var closed = false
     private var rebindAfterRecording = false
     private val main = ContextCompat.getMainExecutor(context)
+    private var screenFlashDone: ImageCapture.ScreenFlashListener? = null
+
+    /** Bildschirmblitz für CameraX: weiß machen lassen ([screenFlashOn]); [screenFlashShown] meldet, dass es zu sehen ist. */
+    private val screenFlash = object : ImageCapture.ScreenFlash {
+        override fun apply(expirationTimeMillis: Long, listener: ImageCapture.ScreenFlashListener) {
+            screenFlashDone = listener
+            screenFlashOn = true
+        }
+
+        override fun clear() {
+            screenFlashDone = null
+            screenFlashOn = false
+        }
+    }
 
     private val orientation = object : OrientationEventListener(context) {
         override fun onOrientationChanged(degrees: Int) {
@@ -178,6 +204,7 @@ internal class CameraSession(private val context: Context, val previewView: Prev
                 .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
                 .setResolutionSelector(ratio)
                 .setFlashMode(flashMode())
+                .setScreenFlash(screenFlash)
                 .setTargetRotation(rotation)
                 .build()
         } else {
@@ -223,10 +250,12 @@ internal class CameraSession(private val context: Context, val previewView: Prev
             .build()
     }
 
-    private fun flashMode() = when (flash) {
-        PhotoFlash.OFF -> ImageCapture.FLASH_MODE_OFF
-        PhotoFlash.ON -> ImageCapture.FLASH_MODE_ON
-        PhotoFlash.AUTO -> ImageCapture.FLASH_MODE_AUTO
+    private fun flashMode() = when {
+        // Vorn blitzt der Bildschirm – erst beim Auslösen gesetzt ([takePhoto]): CameraX nimmt ihn nur an gebundener Frontkamera.
+        front -> ImageCapture.FLASH_MODE_OFF
+        flash == PhotoFlash.ON -> ImageCapture.FLASH_MODE_ON
+        flash == PhotoFlash.AUTO -> ImageCapture.FLASH_MODE_AUTO
+        else -> ImageCapture.FLASH_MODE_OFF
     }
 
     fun cycleFlash() {
@@ -235,6 +264,21 @@ internal class CameraSession(private val context: Context, val previewView: Prev
     }
 
     fun toggleTorch() = applyTorch(!torch)
+
+    fun toggleFrontLight() {
+        frontLight = !frontLight
+    }
+
+    /** Der weiße Bildschirm ist gezeichnet: CameraX belichtet nach und löst aus. */
+    fun screenFlashShown() {
+        screenFlashDone?.onCompleted()
+        screenFlashDone = null
+    }
+
+    private fun endScreenFlash() {
+        screenFlashDone = null
+        screenFlashOn = false
+    }
 
     private fun applyTorch(on: Boolean) {
         val cam = camera ?: return
@@ -267,6 +311,10 @@ internal class CameraSession(private val context: Context, val previewView: Prev
         if (capture == null || capturing || active != null) return onDone(false)
         capturing = true
         capture.flashMode = flashMode()
+        if (front && frontLight) {
+            runCatching { capture.flashMode = ImageCapture.FLASH_MODE_SCREEN }
+                .onFailure { Log.w(TAG, "Bildschirmblitz geht nicht – Foto mit dem Rahmen allein", it) }
+        }
         // Frontkamera gespiegelt wie im Sucher (ImageCapture kennt keinen Spiegelmodus): als EXIF-Ausrichtung, die
         // files.OrientedImages beim Senden anwendet.
         val metadata = ImageCapture.Metadata().apply { isReversedHorizontal = front }
@@ -276,12 +324,14 @@ internal class CameraSession(private val context: Context, val previewView: Prev
             object : ImageCapture.OnImageSavedCallback {
                 override fun onImageSaved(output: ImageCapture.OutputFileResults) {
                     capturing = false
+                    endScreenFlash()
                     onDone(!closed)
                 }
 
                 override fun onError(exception: ImageCaptureException) {
                     Log.w(TAG, "Foto gescheitert", exception)
                     capturing = false
+                    endScreenFlash()
                     file.delete()
                     onDone(false)
                 }
