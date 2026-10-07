@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+b356e621 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+defe5a05 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -9174,8 +9174,8 @@
          * @param {{fetch?: typeof fetch, now?: () => number, timeoutMs?: number, send?: (url: string) => Promise<boolean>}} [options]
          *   send: Weckruf auf anderem Weg (Browser: über den Mesh-Node) statt selbst per fetch; true = gesendet.
          */
-        constructor({ fetch = globalThis.fetch, now = Date.now, timeoutMs = TIMEOUT_MS, send = null } = {}) {
-          this.fetch = fetch;
+        constructor({ fetch: fetch2 = globalThis.fetch, now = Date.now, timeoutMs = TIMEOUT_MS, send = null } = {}) {
+          this.fetch = fetch2;
           this.now = now;
           this.timeoutMs = timeoutMs;
           this.send = send;
@@ -10480,12 +10480,84 @@
     }
   });
 
+  // src/web/update.js
+  var require_update = __commonJS({
+    "src/web/update.js"(exports, module) {
+      "use strict";
+      function webUpdater2({ version, url = "version.json", fetchImpl = (...a) => fetch(...a), reload = () => location.reload(), firstDelayMs = 3e4, everyMs = 15 * 6e4, win = typeof window === "undefined" ? null : window, doc = typeof document === "undefined" ? null : document } = {}) {
+        const enabled = !!version && version !== "dev";
+        let state = { enabled, web: true, version, next: null, status: "idle", error: null, reason: enabled ? null : "dev" };
+        const listeners = /* @__PURE__ */ new Set();
+        let running = null;
+        const set = (next) => {
+          state = { ...state, ...next };
+          for (const cb of listeners) {
+            try {
+              cb(state);
+            } catch {
+            }
+          }
+        };
+        async function check() {
+          if (!enabled) return { result: "disabled", state };
+          if (running) return running;
+          running = (async () => {
+            let remote;
+            try {
+              const res = await fetchImpl(url, { cache: "no-store" });
+              if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { code: res.status === 404 ? "NO_FEED" : "FAILED" });
+              remote = String((await res.json())?.version || "");
+              if (!remote) throw Object.assign(new Error("ohne Version"), { code: "NO_FEED" });
+            } catch (e) {
+              const error = e?.code || "OFFLINE";
+              if (state.status !== "ready") set({ error });
+              return { result: "error", error, state };
+            }
+            if (remote === version) {
+              set({ status: "idle", next: null, error: null });
+              return { result: "latest", state };
+            }
+            set({ status: "ready", next: remote, error: null });
+            return { result: "available", state };
+          })();
+          try {
+            return await running;
+          } finally {
+            running = null;
+          }
+        }
+        if (enabled && win) {
+          win.setTimeout(() => check(), firstDelayMs);
+          win.setInterval(() => check(), everyMs);
+          win.addEventListener("online", () => check());
+          doc?.addEventListener("visibilitychange", () => doc.visibilityState === "visible" && check());
+        }
+        return {
+          state: async () => state,
+          onState: (cb) => {
+            listeners.add(cb);
+            return () => listeners.delete(cb);
+          },
+          check,
+          install: async () => {
+            if (state.status !== "ready") return false;
+            reload();
+            return true;
+          }
+        };
+      }
+      module.exports = { webUpdater: webUpdater2 };
+    }
+  });
+
   // src/web/main.js
   var { WebClient } = require_api();
   var { TabLock } = require_tabs();
+  var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+b356e621" : "dev";
+  var VERSION = true ? "0.1.0+defe5a05" : "dev";
+  window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
       return fn();
@@ -35620,6 +35692,12 @@ setInterval(() => {
       error_NO_FEED: 'currently not available on the server',
       error_CORRUPT: 'the download was damaged',
       error_FAILED: 'something went wrong',
+      // Im Browser (src/web/update.js): neu laden statt neu starten.
+      ready_title_web: 'New version',
+      ready_text_web: 'MeshUp {version} is available – reload to use it.',
+      restart_web: 'Reload',
+      restarting_web: 'Reloading…',
+      menu_restart_web: 'Reload to update',
     },
     de: {
       downloading_title: 'Update wird geladen',
@@ -35646,6 +35724,11 @@ setInterval(() => {
       error_NO_FEED: 'auf dem Server gerade nicht verfügbar',
       error_CORRUPT: 'Download beschädigt',
       error_FAILED: 'unbekannter Fehler',
+      ready_title_web: 'Neue Version',
+      ready_text_web: 'MeshUp {version} ist da – neu laden, um sie zu nutzen.',
+      restart_web: 'Neu laden',
+      restarting_web: 'Wird neu geladen …',
+      menu_restart_web: 'Neu laden und aktualisieren',
     },
   };
   const { lang = 'en', locale = 'en' } = window.MeshI18n || {};
@@ -35655,6 +35738,8 @@ setInterval(() => {
   const percentFormat = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 0 });
   const percent = (p) => percentFormat.format((Number(p) || 0) / 100);
   const reason = (code) => t(`error_${code || 'FAILED'}`);
+  /** Im Browser die Texte fürs Neuladen, sonst die fürs Neustarten. */
+  const w = (key) => (st?.web && Object.hasOwn(TEXTS.en, `${key}_web`) ? `${key}_web` : key);
 
   const ICONS = {
     download: 'M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z',
@@ -35746,13 +35831,13 @@ setInterval(() => {
         el('div', { class: 'update-icon' }, icon('restart')),
         el(
           'div',
-          { class: 'update-text', title: t('ready_text', { version: st.next }) },
-          el('strong', {}, t('ready_title')),
+          { class: 'update-text', title: t(w('ready_text'), { version: st.next }) },
+          el('strong', {}, t(w('ready_title'))),
           // in der schmalen Seitenleiste nur die Version, auf der Kopplungsseite der ganze Satz
           el('span', { class: 'update-short' }, t('version', { version: st.next })),
-          el('span', { class: 'update-long' }, t('ready_text', { version: st.next })),
+          el('span', { class: 'update-long' }, t(w('ready_text'), { version: st.next })),
         ),
-        el('button', { class: 'update-action', disabled: restarting, onclick: install }, restarting ? t('restarting') : t('restart')),
+        el('button', { class: 'update-action', disabled: restarting, onclick: install }, restarting ? t(w('restarting')) : t(w('restart'))),
         // Beim Neustart ohne ✕ – leere Plätze heraus, replaceChildren machte aus null sonst den Text „null“.
         ...(restarting ? [] : [close]),
       );
@@ -35827,7 +35912,7 @@ setInterval(() => {
       return;
     }
     const downloading = st.status === 'downloading';
-    const label = st.status === 'ready' ? t('menu_restart') : downloading ? t('menu_downloading', { percent: percent(st.percent) }) : t('menu_check');
+    const label = st.status === 'ready' ? t(w('menu_restart')) : downloading ? t('menu_downloading', { percent: percent(st.percent) }) : t('menu_check');
     e.detail.add({ kind: 'button', iconName: 'download', title: label, sub: t('version', { version: st.version }), disabled: downloading, onClick: st.status === 'ready' ? install : check });
   });
 
