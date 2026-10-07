@@ -91,9 +91,12 @@ in [docs/bauen.md](docs/bauen.md). Den Desktop-Client startet man nach
 
 ## Lizenz
 
-MeshUp ist quelloffen und frei für jede nicht-kommerzielle Nutzung – privat, für Forschung und
-Lehre sowie durch gemeinnützige Organisationen, Bildungseinrichtungen und Behörden – unter der
-[PolyForm Noncommercial License 1.0.0](LICENSE.md). Kommerzielle Nutzung nur nach Absprache
-(Kontakt siehe [Impressum](https://meshup.3xd.eu/impressum.html)).
+MeshUp ist Open Source unter der [GNU Affero General Public License 3.0](LICENSE) (oder einer späteren
+Version, `AGPL-3.0-or-later`). Jeder darf den Code lesen, verändern, selbst bauen und weitergeben. Wer eine
+veränderte Fassung weitergibt oder als Dienst im Netz betreibt – etwa einen eigenen Mesh-Node –, muss den geänderten
+Quellcode ebenfalls unter der AGPL veröffentlichen. Andere Lizenzbedingungen, etwa für ein geschlossenes Produkt,
+auf Anfrage (Kontakt siehe [Impressum](https://meshup.3xd.eu/impressum.html)).
+
+Copyright © 2026 Dominic Schubert
 
 Fremde Bibliotheken behalten ihre eigenen Lizenzen.

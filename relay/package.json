@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "description": "MeshUp Mesh-Node – verbindet Geräte über Netzgrenzen hinweg; speichert nur das freiwillige Verzeichnis (Prüfsummen)",
   "private": true,
-  "license": "PolyForm-Noncommercial-1.0.0",
+  "license": "AGPL-3.0-or-later",
   "main": "src/index.js",
   "engines": {
     "node": ">=22"

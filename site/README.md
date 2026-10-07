@@ -88,10 +88,9 @@ Symbole neu erzeugen (rsvg-convert, ImageMagick): `sh site/tools/icons/render.sh
   feste Frist, sondern werden rotiert. Ändert sich das, die Abschnitte 3.2, 3.3 und 4.6 anpassen.
 - Neue Platzhalter in Rechtstexten mit `class="todo"` bzw. `data-todo` markieren – `install.sh
   messenger` bricht dann ab (`--force` übergeht das bewusst), `check.mjs` meldet sie.
-- **Lizenz:** PolyForm Noncommercial 1.0.0 (`LICENSE.md` im Repository) – nicht OSI-konform, darum heißt
-  es auf der Seite „quelloffen“ bzw. „source available“, nie „Open Source“. `license` steht im JSON-LD bei
-  `#app` und `#source`, dazu die FAQ „Ist MeshUp Open Source?“, ein Satz in der Fußzeile der
-  Startseiten und der Abschnitt „Lizenz“ im Impressum. Kommerzielle Nutzung nur nach Absprache.
+- **Lizenz:** AGPL-3.0-or-later (`LICENSE` im Repository, seit 7. Oktober 2026; vorher PolyForm Noncommercial).
+  `license` steht im JSON-LD bei `#app` und `#source`, dazu die FAQ „Ist MeshUp Open Source?“, ein Satz in der
+  Fußzeile der Startseiten und der Abschnitt „Lizenz“ im Impressum. Andere Lizenzbedingungen auf Anfrage.
 
 ## Web-Version (später)
 

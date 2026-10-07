@@ -6,7 +6,7 @@
   "main": "src/main/main.js",
   "desktopName": "meshup.desktop",
   "private": true,
-  "license": "PolyForm-Noncommercial-1.0.0",
+  "license": "AGPL-3.0-or-later",
   "homepage": "https://git.3dns.eu/dom1nic/meshup",
   "author": {
     "name": "3DNS",

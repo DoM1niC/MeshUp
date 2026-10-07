@@ -311,7 +311,7 @@ function helpSettings() {
     st.version ? setInfo(t('version_label'), st.version) : null,
     ...settingsExtras('help'),
     setRow({ iconName: 'open', title: t('website'), sub: 'meshup.3xd.eu', chevron: false, onClick: () => api.openExternal('https://meshup.3xd.eu/') }),
-    setInfo(t('licence'), 'PolyForm Noncommercial 1.0.0'),
+    setInfo(t('licence'), 'AGPL-3.0-or-later'),
   ];
 }
 
