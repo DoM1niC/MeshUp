@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+7c0d366b – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+8ec6374b – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -8049,7 +8049,7 @@
         if (typeof module === "object" && module.exports) module.exports = api;
         else root.MeshPhoneCompat = api;
       })(globalThis, () => {
-        const API_LEVEL = 21;
+        const API_LEVEL = 22;
         const NEEDED = 3;
         const UPDATE_URL = "https://git.3dns.eu/dom1nic/meshup/releases/tag/nightly";
         const LEVEL_2 = "around upload sendMedia sendVoice poll vote edit delete forward retry info votes reactors typing chatSet clearChat deleteChat chatInfo contacts startChat block createGroup group fileInfo fileChunk download search stories storyMedia storySeen storyReply storyPost storyDelete storyViews";
@@ -8065,6 +8065,7 @@
         const LEVEL_18 = "storyPrivacy storyPrivacySet";
         const LEVEL_20 = "storyChat";
         const LEVEL_21 = "mentionChat";
+        const LEVEL_22 = "netMember netMemberCandidates";
         const REQUEST_LEVEL = Object.freeze(
           Object.fromEntries([
             ...LEVEL_2.split(" ").map((t2) => [t2, 2]),
@@ -8079,7 +8080,8 @@
             ...LEVEL_17.split(" ").map((t2) => [t2, 17]),
             ...LEVEL_18.split(" ").map((t2) => [t2, 18]),
             ...LEVEL_20.split(" ").map((t2) => [t2, 20]),
-            ...LEVEL_21.split(" ").map((t2) => [t2, 21])
+            ...LEVEL_21.split(" ").map((t2) => [t2, 21]),
+            ...LEVEL_22.split(" ").map((t2) => [t2, 22])
           ])
         );
         const FEATURE_LEVEL = Object.freeze({
@@ -8118,7 +8120,9 @@
           // Aus dem Status-Betrachter in den Chat mit dem Verfasser über „storyChat“ – auch bei Status aus einem anderen Netz.
           storyChat: 20,
           // Erwähnungen in Gruppen: Vorschläge nach „@“, mentions an „send“, „edit“ und „schedule“, „mentionChat“.
-          mentions: 21
+          mentions: 21,
+          // Mitglieder einer Netz-Gruppe entfernen, bannen, entbannen und hinzufügen („netMember“, „netMemberCandidates“).
+          netMembers: 22
         });
         function levelOf(hello) {
           const api = Number(hello?.api);
@@ -10457,7 +10461,7 @@
   var { TabLock } = require_tabs();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+7c0d366b" : "dev";
+  var VERSION = true ? "0.1.0+8ec6374b" : "dev";
   function storage(fn, fallback = null) {
     try {
       return fn();
@@ -10830,6 +10834,32 @@
     mention_suggestions: 'Members to mention',
     mention_badge: 'You were mentioned',
     mention_notify: '@ {text}',
+    // Mitgliederliste der Gruppeninfo: Suche ab 15 Mitgliedern (membersearch.js), gekürzte Liste großer Netz-Gruppen,
+    // Mitglieder einer Netz-Gruppe verwalten (Stufe 22).
+    member_search: 'Search members',
+    member_search_none: 'No members found',
+    members_more: { one: '… and {count} more member', other: '… and {count} more members' },
+    net_member_kick_title: 'Remove {name} from “{group}”?',
+    net_member_ban: 'Ban',
+    net_member_ban_title: 'Ban {name}?',
+    net_member_ban_text: 'They can’t rejoin the group until you lift the ban.',
+    net_member_unban: 'Unban',
+    net_member_reason: 'Reason (optional)',
+    net_member_banned: 'Banned ({count})',
+    net_member_banned_hint: 'Banned people can’t rejoin the group until the ban is lifted.',
+    net_member_add_phone: 'Add by phone number',
+    net_member_add_id: 'Add by {network} ID',
+    net_member_phone_text: 'Phone number in international format, e.g. +49 170 1234567.',
+    net_member_id_text: 'The person’s ID on {network}.',
+    net_member_id_text_hint: 'The person’s ID on {network}, e.g. {hint}.',
+    net_member_kick_failed: 'Couldn’t remove {name}: {reason}',
+    net_member_ban_failed: 'Couldn’t ban {name}: {reason}',
+    net_member_unban_failed: 'Couldn’t lift the ban for {name}: {reason}',
+    net_member_invite_failed: 'Couldn’t add {name}: {reason}',
+    net_member_revoke_failed: 'Couldn’t revoke the invitation for {name}: {reason}',
+    net_member_invited: 'Invited ({count})',
+    net_member_revoke: 'Revoke',
+    net_member_pending: 'Still in progress on the phone …',
     you: 'You',
     cancel_reply: 'Cancel reply',
     send: 'Send',
@@ -11683,6 +11713,30 @@
     mention_suggestions: 'Mitglieder zum Erwähnen',
     mention_badge: 'Du wurdest erwähnt',
     mention_notify: '@ {text}',
+    member_search: 'Mitglieder suchen',
+    member_search_none: 'Keine Mitglieder gefunden',
+    members_more: { one: '… und {count} weiteres Mitglied', other: '… und {count} weitere Mitglieder' },
+    net_member_kick_title: '{name} aus „{group}“ entfernen?',
+    net_member_ban: 'Bannen',
+    net_member_ban_title: '{name} bannen?',
+    net_member_ban_text: 'Die Person kann der Gruppe nicht wieder beitreten, bis du den Bann aufhebst.',
+    net_member_unban: 'Entbannen',
+    net_member_reason: 'Grund (optional)',
+    net_member_banned: 'Gebannt ({count})',
+    net_member_banned_hint: 'Gebannte können der Gruppe nicht wieder beitreten, bis der Bann aufgehoben ist.',
+    net_member_add_phone: 'Per Telefonnummer hinzufügen',
+    net_member_add_id: 'Per {network}-ID hinzufügen',
+    net_member_phone_text: 'Telefonnummer im internationalen Format, etwa +49 170 1234567.',
+    net_member_id_text: 'Die Kennung der Person bei {network}.',
+    net_member_id_text_hint: 'Die Kennung der Person bei {network}, etwa {hint}.',
+    net_member_kick_failed: '{name} konnte nicht entfernt werden: {reason}',
+    net_member_ban_failed: '{name} konnte nicht gebannt werden: {reason}',
+    net_member_unban_failed: 'Bann für {name} konnte nicht aufgehoben werden: {reason}',
+    net_member_invite_failed: '{name} konnte nicht hinzugefügt werden: {reason}',
+    net_member_revoke_failed: 'Einladung für {name} ließ sich nicht zurückziehen: {reason}',
+    net_member_invited: 'Eingeladen ({count})',
+    net_member_revoke: 'Zurückziehen',
+    net_member_pending: 'Läuft noch auf dem Handy …',
     you: 'Du',
     cancel_reply: 'Antwort verwerfen',
     send: 'Senden',
@@ -12865,6 +12919,11 @@
  *      [{id, start, length}], „chatInfo“ nennt je Mitglied mentionName und detail (für die Vorschläge nach „@“),
  *      „mentionChat“ {chat, member} → {chat} öffnet den Chat mit einem erwähnten Mitglied. Ältere Handys: keine Vorschläge,
  *      Erwähnungen nur als Text
+ *  22  Mitglieder einer Netz-Gruppe verwalten wie in der Netz-Info der App (Bridge-Link 1.14): „chatInfo“ nennt
+ *      memberActions (kick, ban, unban, invite, revoke), reason, banned [{key, name, detail}] und invited [{key, name}];
+ *      „netMember“ {chat, member | identifier, action, reason?} → {} bzw. {pending} entfernt, bannt, entbannt bzw. lädt
+ *      ein, „netMemberCandidates“ {chat} → {contacts, phone, byId, idHint}. Ohne Stufe dazu memberCount an „chatInfo“ (Zahl aller Mitglieder). Ältere
+ *      Handys: keine Verwaltung, die Mitgliederliste wie bisher
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -12874,7 +12933,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 21;
+  const API_LEVEL = 22;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -12896,6 +12955,7 @@
   const LEVEL_18 = 'storyPrivacy storyPrivacySet';
   const LEVEL_20 = 'storyChat';
   const LEVEL_21 = 'mentionChat';
+  const LEVEL_22 = 'netMember netMemberCandidates';
 
   /** Anfrage → nötige Stufe; was hier fehlt, gibt es seit Stufe 1. */
   const REQUEST_LEVEL = Object.freeze(
@@ -12913,6 +12973,7 @@
       ...LEVEL_18.split(' ').map((t) => [t, 18]),
       ...LEVEL_20.split(' ').map((t) => [t, 20]),
       ...LEVEL_21.split(' ').map((t) => [t, 21]),
+      ...LEVEL_22.split(' ').map((t) => [t, 22]),
     ]),
   );
 
@@ -12954,6 +13015,8 @@
     storyChat: 20,
     // Erwähnungen in Gruppen: Vorschläge nach „@“, mentions an „send“, „edit“ und „schedule“, „mentionChat“.
     mentions: 21,
+    // Mitglieder einer Netz-Gruppe entfernen, bannen, entbannen und hinzufügen („netMember“, „netMemberCandidates“).
+    netMembers: 22,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */
@@ -17379,6 +17442,64 @@ document.addEventListener(
 window.addEventListener('resize', () => hideMentionSuggest());
 
 
+// ---- src/renderer/membersearch.js ----
+'use strict';
+
+/*
+ * Suche in der Mitgliederliste der Gruppeninfo (MeshUp-Gruppen und Netz-Gruppen) – dieselben Regeln wie MemberSearch.kt in
+ * der App (app/…/meshup/util); beide prüfen dieselben Fälle (app/src/test/resources/member_search_cases.json). Ab MIN_MEMBERS
+ * Mitgliedern steht oben ein Suchfeld „Mitglieder suchen“.
+ *
+ * Gesucht wird live in Name und Kennung bzw. Nummer jedes Mitglieds: ohne Groß/Klein und ohne Akzente („jose“ findet
+ * „José“, „strasse“ findet „Straße“). Besteht die Suche nur aus Ziffern und Zeichen einer Telefonnummer (mindestens drei
+ * Ziffern), zählen nur die Ziffern. Die Reihenfolge der Liste bleibt (Admins zuerst).
+ *
+ * Läuft in der Oberfläche (window.MeshMemberSearch) und unter Node (test/membersearch.test.js).
+ */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.MeshMemberSearch = api;
+})(globalThis, () => {
+  const MIN_MEMBERS = 15;
+  const MARKS = /\p{Mn}+/gu;
+  const NUMBER = /^[0-9+()./\-\s]+$/u;
+
+  /** Gibt es bei count Mitgliedern ein Suchfeld? */
+  function shows(count) {
+    return count >= MIN_MEMBERS;
+  }
+
+  /** Text zum Vergleichen: ohne Akzente, klein, „ß“ wie „ss“. */
+  function normalize(text) {
+    return String(text).normalize('NFD').replace(MARKS, '').toLowerCase().replaceAll('ß', 'ss');
+  }
+
+  const digitsOf = (s) => s.replace(/\D/gu, '');
+
+  /** Passt ein Mitglied mit diesen Texten (Name, Kennungen, Nummern; null wird übersprungen) zur Suche? */
+  function matches(query, texts) {
+    const q = normalize(query ?? '').trim();
+    if (!q) return true;
+    const digits = digitsOf(q);
+    const number = digits.length >= 3 && NUMBER.test(q);
+    return (texts || []).some((t) => {
+      if (t == null || t === '') return false;
+      const n = normalize(t);
+      return n.includes(q) || (number && digitsOf(String(t)).includes(digits));
+    });
+  }
+
+  /** Die Mitglieder aus items, die zur Suche passen – in ihrer Reihenfolge; leere Suche = alle. */
+  function filter(items, query, textsOf) {
+    if (!String(query ?? '').trim()) return items;
+    return items.filter((x) => matches(query, textsOf(x)));
+  }
+
+  return Object.freeze({ MIN_MEMBERS, shows, normalize, matches, filter });
+});
+
+
 // ---- src/renderer/voicewave.js ----
 'use strict';
 
@@ -21778,7 +21899,7 @@ function pollDialog() {
 /* global api, S, h, icon, t, toast, errorText, closeFloating, placeNear, dialog, avatar, currentChat, openChat, renderSidebar, MeshMotion,
    renderMessages, renderMain, fmtTime, chatTime, overlayRoot, loadAvatar, pickAndSend, KIND, b64ToBlob, loadMedia, scrollToMessage, duration,
    renderStarredPanel, renderScheduledPanel, pauseVideos, renderMessageInfoPanel, infoTitle, MeshTextFormat, attachEmojiSuggest,
-   MeshStoryMedia, MeshEmoticons, fromFileList */
+   MeshStoryMedia, MeshEmoticons, fromFileList, MeshMemberSearch, canUse */
 
 /*
  * Alles rund um die Chats: Menü im Chatkopf, Info-Leiste rechts (Kontakt, Gruppe mit Mitgliedern
@@ -21955,13 +22076,38 @@ async function renderPanel() {
     return;
   }
   const chat = S.open;
+  // Neu geöffnet: Die Suche in der Mitgliederliste beginnt leer (nach einer Änderung bleibt sie, reloadInfo).
+  memberSearchState.query = '';
   panel.replaceChildren(panelHead(infoTitle(currentChat())), h('div', { class: 'panel-body' }, h('div', { class: 'spinner center' })));
   try {
     const info = await api.rpc('chatInfo', { chat });
     if (S.open !== chat || S.panel !== 'info') return;
-    panel.replaceChildren(panelHead(infoTitle(info)), info.network ? networkInfoEl(info) : info.broadcast ? broadcastInfoEl(info) : info.group ? groupInfoEl(info) : contactInfoEl(info));
+    panel.replaceChildren(panelHead(infoTitle(info)), infoEl(info));
   } catch (e) {
     panel.replaceChildren(panelHead(t('contact_info')), h('div', { class: 'panel-body empty-list' }, errorText(e)));
+  }
+}
+
+function infoEl(info) {
+  return info.network ? networkInfoEl(info) : info.broadcast ? broadcastInfoEl(info) : info.group ? groupInfoEl(info) : contactInfoEl(info);
+}
+
+/**
+ * Info von chat neu laden, ohne Kreis und ohne den Platz zu verlieren (nach einer Änderung an den Mitgliedern): Scrollstand
+ * und Suche in der Mitgliederliste bleiben.
+ */
+async function reloadInfo(chat) {
+  if (S.open !== chat || S.panel !== 'info') return;
+  try {
+    const info = await api.rpc('chatInfo', { chat });
+    const panel = document.getElementById('panel');
+    if (S.open !== chat || S.panel !== 'info' || !panel) return;
+    const top = panel.querySelector('.panel-body')?.scrollTop ?? 0;
+    panel.replaceChildren(panelHead(infoTitle(info)), infoEl(info));
+    const body = panel.querySelector('.panel-body');
+    if (body) body.scrollTop = top;
+  } catch {
+    // Bleibt beim alten Stand – beim nächsten Öffnen kommt der neue.
   }
 }
 
@@ -21998,9 +22144,13 @@ function heroAvatar(avatarId, name, colorKey, group) {
  * Kurzkennung, keine Sicherheitsnummer, kein „bestätigt“, keine Anrufe.
  */
 function networkInfoEl(info) {
-  const c = currentChat();
+  const c = currentChat() || { id: S.open, title: info.title };
   const label = info.netLabel || info.network;
   const members = [...(info.members || [])].sort((a, b) => (b.me - a.me) || (b.admin - a.admin) || a.name.localeCompare(b.name));
+  // Stufe 22: Was ich an den Mitgliedern ändern darf (ältere Handys: nichts).
+  const actions = canUse('netMembers') ? info.memberActions || [] : [];
+  // Große Gruppen kommen mit gekürzter Liste – memberCount ist die Zahl aller (ältere Handys: die Länge der Liste).
+  const total = Math.max(info.memberCount || 0, members.length);
   return h(
     'div',
     { class: 'panel-body' },
@@ -22020,6 +22170,7 @@ function networkInfoEl(info) {
         : info.lastSeen
           ? h('div', { class: 'info-sub' }, t('net_last_seen', { when: new Date(info.lastSeen).toLocaleString() }))
           : null,
+      info.group ? h('div', { class: 'info-sub' }, t('group_members', { count: total })) : null,
     ),
     info.about
       ? h(
@@ -22033,16 +22184,315 @@ function networkInfoEl(info) {
     galleryCard(c?.id),
     h('div', { class: 'info-card' }, h('div', { class: 'info-label' }, t('net_security_title')), h('div', {}, info.security || '')),
     h('div', { class: 'info-card' }, starredAction()),
-    info.group && members.length
-      ? h(
-          'div',
-          { class: 'info-card' },
-          h('div', { class: 'info-label' }, t('group_members', { count: members.length })),
-          // Bild der Teilnehmer, sobald das Handy es mitschickt (avatarId, key ohne neue Stufe) – ältere zeigen Initialen.
-          members.map((mm) => h('div', { class: 'member-row' }, avatar(mm.avatarId ?? null, 40, mm.name, mm.key ?? null), h('div', { class: 'member-body' }, h('div', {}, mm.me ? t('you') : mm.name)), mm.admin ? h('span', { class: 'chip' }, t('admin')) : null)),
-        )
-      : null,
+    info.group && (members.length || actions.includes('invite')) ? netMembersCard(c, info, members, total, actions) : null,
+    info.group && info.invited?.length ? netInvitedCard(c, info, actions) : null,
+    info.group && info.banned?.length ? netBannedCard(c, info, actions) : null,
   );
+}
+
+// ------------------------------------------------------------------ Mitglieder (Suche, Netz-Gruppen verwalten)
+
+/** Suche in der Mitgliederliste der offenen Info – bleibt beim Neuladen nach einer Änderung stehen (reloadInfo). */
+const memberSearchState = { query: '' };
+
+/** So lange nach einer Änderung, die auf dem Handy noch läuft („pending“), lädt die Info noch einmal (ms). */
+const MEMBER_PENDING_RELOAD_MS = [8000, 20000];
+
+/** Texte der Mitgliedersuche: Name, Name im Netz bzw. in der Gruppe, Nummer – bei MeshUp-Gruppen auch der Schlüssel. */
+function memberTexts(mm) {
+  return [mm.me ? t('you') : mm.name, mm.mentionName, mm.detail, mm.key && !String(mm.key).startsWith('x:') ? mm.key : null];
+}
+
+/**
+ * Mitgliederliste der Gruppeninfo (MeshUp- und Netz-Gruppen): jede Zeile einmal gebaut (rowOf), ab MeshMemberSearch.MIN_MEMBERS
+ * mit Suchfeld „Mitglieder suchen“ darüber – die Suche blendet nur aus, so bleibt auch eine Liste mit 1000 Mitgliedern
+ * flüssig (Zeilen außerhalb des Bilds zeichnet der Browser nicht, style.css); die Reihenfolge bleibt (Admins zuerst). extra
+ * steht darunter und verschwindet während einer Suche.
+ */
+function memberListEl(members, rowOf, extra = null) {
+  const rows = members.map((mm) => ({ mm, el: rowOf(mm) }));
+  const none = h('div', { class: 'info-sub member-none', hidden: true }, t('member_search_none'));
+  const list = h('div', { class: 'member-list' }, rows.map((r) => r.el), none);
+  if (!MeshMemberSearch.shows(members.length)) return [list, extra];
+  const apply = (q) => {
+    const shown = new Set(MeshMemberSearch.filter(members, q, memberTexts));
+    for (const r of rows) r.el.hidden = !shown.has(r.mm);
+    none.hidden = shown.size > 0;
+    if (extra) extra.hidden = !!q.trim();
+  };
+  const input = h('input', {
+    type: 'search',
+    placeholder: t('member_search'),
+    'aria-label': t('member_search'),
+    value: memberSearchState.query,
+    oninput: (e) => {
+      memberSearchState.query = e.target.value;
+      apply(e.target.value);
+    },
+  });
+  if (memberSearchState.query) apply(memberSearchState.query);
+  return [h('label', { class: 'search member-search' }, icon('search'), input), list, extra];
+}
+
+/** Teilnehmer einer Netz-Gruppe: Zahl aller, „Mitglieder hinzufügen“, Suche, Zeilen mit Menü und „… und 234 weitere“. */
+function netMembersCard(c, info, members, total, actions) {
+  const hidden = total - members.length;
+  const more = hidden > 0 ? h('div', { class: 'info-sub member-more' }, t('members_more', { count: hidden })) : null;
+  return h(
+    'div',
+    { class: 'info-card' },
+    h('div', { class: 'info-label' }, t('group_members', { count: total })),
+    actions.includes('invite')
+      ? h('button', { class: 'member-row add', onclick: () => netAddMembersDialog(c, info) }, h('span', { class: 'round-icon' }, icon('add')), h('span', {}, t('add_members')))
+      : null,
+    memberListEl(members, (mm) => netMemberRow(c, info, mm, actions), more),
+  );
+}
+
+/** Teilnehmerzeile; mit Menü (Nachricht, entfernen, bannen), wenn es dafür etwas gibt. */
+function netMemberRow(c, info, mm, actions) {
+  // Bild der Teilnehmer, sobald das Handy es mitschickt (avatarId, key ohne neue Stufe) – ältere zeigen Initialen.
+  const row = h(
+    'div',
+    { class: 'member-row', 'data-key': mm.key ?? '' },
+    avatar(mm.avatarId ?? null, 40, mm.name, mm.key ?? null),
+    h('div', { class: 'member-body' }, h('div', {}, mm.me ? t('you') : mm.name)),
+    mm.admin ? h('span', { class: 'chip' }, t('admin')) : null,
+  );
+  const canMessage = !!mm.key && canUse('mentions');
+  if (mm.me || !(canMessage || actions.includes('kick') || actions.includes('ban'))) return row;
+  row.classList.add('clickable');
+  row.tabIndex = 0;
+  const open = (anchor) => !row.classList.contains('busy') && netMemberMenu(c, info, mm, actions, anchor);
+  row.onclick = (e) => {
+    e.stopPropagation();
+    open(e.currentTarget);
+  };
+  row.onkeydown = (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      open(row);
+    }
+  };
+  return row;
+}
+
+function netMemberMenu(c, info, mm, actions, anchor) {
+  closeFloating();
+  const item = (label, fn, cls = '') =>
+    h(
+      'button',
+      {
+        class: cls,
+        onclick: () => {
+          closeFloating();
+          fn();
+        },
+      },
+      label,
+    );
+  placeNear(
+    h(
+      'div',
+      { class: 'menu' },
+      mm.key && canUse('mentions') ? item(t('message_to', { name: mm.name }), () => openMemberChat(c, mm)) : null,
+      actions.includes('kick') ? item(t('remove_member'), () => netMemberConfirm(c, info, mm, 'kick')) : null,
+      actions.includes('ban') ? item(t('net_member_ban'), () => netMemberConfirm(c, info, mm, 'ban'), 'danger') : null,
+    ),
+    anchor,
+    false,
+  );
+}
+
+/** „Nachricht an …“: Einzelchat mit dem Mitglied (über „mentionChat“, Stufe 21 – im Netz über die Bridge angelegt). */
+async function openMemberChat(c, mm) {
+  try {
+    const r = await api.rpc('mentionChat', { chat: c.id, member: mm.key });
+    await openChat(r.chat);
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
+
+/**
+ * Rückfrage wie in der App: „Anna aus „Familie“ entfernen?“ bzw. „Anna bannen?“ mit Erklärung, in Netzen mit Bann (Matrix,
+ * info.reason) mit einem freiwilligen Grund.
+ */
+function netMemberConfirm(c, info, mm, action) {
+  const ban = action === 'ban';
+  const reason = info.reason
+    ? h('input', { type: 'text', class: 'field', maxlength: '300', placeholder: t('net_member_reason'), 'aria-label': t('net_member_reason') })
+    : null;
+  const go = () => {
+    overlay.remove();
+    runNetMember(c, mm, action, reason?.value.trim() || null);
+  };
+  const overlay = h(
+    'div',
+    { class: 'overlay', onclick: (e) => e.target === overlay && overlay.remove() },
+    h(
+      'div',
+      { class: 'dialog', role: 'dialog' },
+      h('h3', {}, ban ? t('net_member_ban_title', { name: mm.name }) : t('net_member_kick_title', { name: mm.name, group: info.title })),
+      ban ? h('p', {}, t('net_member_ban_text')) : null,
+      reason,
+      h(
+        'div',
+        { class: 'buttons' },
+        h('button', { onclick: () => overlay.remove() }, t('cancel')),
+        h('button', { class: ban ? 'danger' : '', onclick: go }, ban ? t('net_member_ban') : t('remove')),
+      ),
+    ),
+  );
+  if (reason) {
+    reason.onkeydown = (e) => {
+      if (e.key === 'Enter') go();
+    };
+  }
+  overlayRoot().append(overlay);
+  (reason || overlay.querySelector('.buttons button:last-child')).focus();
+}
+
+/**
+ * Aktion am Mitglied: Kreis an der Zeile, bis das Handy antwortet; danach die Info neu (Fehler als Hinweis mit dem Grund,
+ * textAction = welche Aktion er nennt – eine Einladung zurückziehen geht als „kick“).
+ */
+async function runNetMember(c, mm, action, reason = null, textAction = action) {
+  const row = document.querySelector(`#panel [data-key="${CSS.escape(mm.key)}"]`);
+  row?.classList.add('busy');
+  row?.append(h('div', { class: 'spinner small' }));
+  try {
+    const r = await api.rpc('netMember', { chat: c.id, member: mm.key, action, ...(reason ? { reason } : {}) });
+    if (r?.pending) {
+      // Die Bridge antwortet erst, wenn das Netz fertig ist (bis 25 s): später noch einmal nachsehen.
+      toast(t('net_member_pending'));
+      for (const ms of MEMBER_PENDING_RELOAD_MS) setTimeout(() => reloadInfo(c.id), ms);
+    }
+  } catch (e) {
+    toast(t(`net_member_${textAction}_failed`, { name: mm.name, reason: errorText(e) }));
+  }
+  await reloadInfo(c.id);
+  // Lief die Info nicht neu (andere Leiste offen, Fehler): wenigstens den Kreis weg.
+  if (row?.isConnected) {
+    row.classList.remove('busy');
+    row.querySelector('.spinner')?.remove();
+  }
+}
+
+/** Eingeladene einer Netz-Gruppe (Matrix, noch nicht beigetreten) mit „Zurückziehen“, wenn ich darf. */
+function netInvitedCard(c, info, actions) {
+  return h(
+    'div',
+    { class: 'info-card' },
+    h('div', { class: 'info-label' }, t('net_member_invited', { count: info.invited.length })),
+    info.invited.map((m) =>
+      h(
+        'div',
+        { class: 'member-row', 'data-key': m.key },
+        h('span', { class: 'round-icon invited' }, icon('person')),
+        h('div', { class: 'member-body' }, h('div', {}, m.name)),
+        actions.includes('revoke') ? h('button', { class: 'link-btn', onclick: () => runNetMember(c, m, 'kick', null, 'revoke') }, t('net_member_revoke')) : null,
+      ),
+    ),
+  );
+}
+
+/** Gebannte einer Netz-Gruppe (etwa Matrix) mit „Entbannen“, wenn ich darf. */
+function netBannedCard(c, info, actions) {
+  return h(
+    'div',
+    { class: 'info-card' },
+    h('div', { class: 'info-label' }, t('net_member_banned', { count: info.banned.length })),
+    h('div', { class: 'info-sub' }, t('net_member_banned_hint')),
+    info.banned.map((b) =>
+      h(
+        'div',
+        { class: 'member-row', 'data-key': b.key },
+        h('span', { class: 'round-icon banned' }, icon('block')),
+        h('div', { class: 'member-body' }, h('div', {}, b.name), b.detail ? h('div', { class: 'info-sub' }, b.detail) : null),
+        actions.includes('unban') ? h('button', { class: 'link-btn', onclick: () => runNetMember(c, b, 'unban') }, t('net_member_unban')) : null,
+      ),
+    ),
+  );
+}
+
+/** „Mitglieder hinzufügen“: Kontakte des Netzes zum Auswählen, dazu – je nach Netz – per Telefonnummer bzw. Kennung. */
+async function netAddMembersDialog(c, info) {
+  try {
+    const r = await api.rpc('netMemberCandidates', { chat: c.id });
+    const contacts = r.contacts || [];
+    const names = new Map(contacts.map((x) => [x.key, x.name]));
+    const extra = [];
+    if (r.phone) extra.push({ label: t('net_member_add_phone'), onClick: () => netInviteDialog(c, info, true, r) });
+    if (r.byId) extra.push({ label: t('net_member_add_id', { network: info.netLabel || info.network }), onClick: () => netInviteDialog(c, info, false, r) });
+    pickContacts(
+      t('add_members'),
+      contacts,
+      async (keys) => {
+        let failed = null;
+        // Einzeln nacheinander, wie in der App: Was nicht klappt, nennt der Hinweis (die erste Ablehnung).
+        for (const key of keys) {
+          try {
+            await api.rpc('netMember', { chat: c.id, member: key, action: 'invite' });
+          } catch (e) {
+            failed ??= t('net_member_invite_failed', { name: names.get(key) || key, reason: errorText(e) });
+          }
+        }
+        if (failed) toast(failed);
+        reloadInfo(c.id);
+      },
+      t('add'),
+      { actions: extra },
+    );
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
+
+/** Per Telefonnummer bzw. Kennung im Netz hinzufügen (byPhone) – das Handy fragt die Bridge nach der Person. */
+function netInviteDialog(c, info, byPhone, r) {
+  const network = info.netLabel || info.network;
+  const input = h('input', {
+    type: byPhone ? 'tel' : 'text',
+    class: 'field',
+    maxlength: byPhone ? '24' : '255',
+    placeholder: byPhone ? '+49 170 1234567' : r.idHint || '',
+    autocomplete: 'off',
+    spellcheck: 'false',
+  });
+  const go = async () => {
+    const value = byPhone ? input.value.replace(/[^\d+]/g, '') : input.value.trim();
+    if (byPhone ? value.replace(/\D/g, '').length < 6 : value.length < 3) return;
+    overlay.remove();
+    try {
+      const res = await api.rpc('netMember', { chat: c.id, identifier: value, action: 'invite' });
+      if (res?.pending) toast(t('net_member_pending'));
+    } catch (e) {
+      toast(t('net_member_invite_failed', { name: value, reason: errorText(e) }));
+    }
+    reloadInfo(c.id);
+  };
+  input.onkeydown = (e) => {
+    if (e.key === 'Enter') go();
+  };
+  const overlay = h(
+    'div',
+    { class: 'overlay', onclick: (e) => e.target === overlay && overlay.remove() },
+    h(
+      'div',
+      { class: 'dialog', role: 'dialog' },
+      h('h3', {}, byPhone ? t('net_member_add_phone') : t('net_member_add_id', { network })),
+      h(
+        'p',
+        { class: 'info-sub' },
+        byPhone ? t('net_member_phone_text') : r.idHint ? t('net_member_id_text_hint', { network, hint: r.idHint }) : t('net_member_id_text', { network }),
+      ),
+      input,
+      h('div', { class: 'buttons' }, h('button', { onclick: () => overlay.remove() }, t('cancel')), h('button', { onclick: go }, t('add'))),
+    ),
+  );
+  overlayRoot().append(overlay);
+  input.focus();
 }
 
 function contactInfoEl(info) {
@@ -22096,7 +22546,8 @@ function groupInfoEl(info) {
       { class: 'info-card' },
       h('div', { class: 'info-label' }, t('group_members', { count: info.members.length })),
       info.admin && info.active ? h('button', { class: 'member-row add', onclick: () => addMembersDialog(c, info) }, h('span', { class: 'round-icon' }, icon('add')), h('span', {}, t('add_members'))) : null,
-      members.map((mm) => {
+      // Ab 15 Mitgliedern mit Suche (Name, Name in der Gruppe, Schlüssel) – wie in der App.
+      memberListEl(members, (mm) => {
         const row = h(
           'div',
           { class: 'member-row' },
@@ -22290,6 +22741,16 @@ function pickContacts(title, contacts, onDone, confirmLabel = t('add'), options 
       h('div', { class: 'pick-head' }, h('div', {}, h('h3', {}, title), counter), h('button', { class: 'icon-btn', onclick: () => overlay.remove() }, icon('close'))),
       h('label', { class: 'search' }, icon('search'), search),
       options.hint ? h('p', { class: 'pick-hint' }, options.hint) : null,
+      // options.actions: weitere Wege über der Liste (etwa „Per Telefonnummer hinzufügen“), schließen die Auswahl.
+      options.actions?.length
+        ? h(
+            'div',
+            { class: 'pick-actions' },
+            options.actions.map((a) =>
+              h('button', { class: 'member-row add', onclick: () => { overlay.remove(); a.onClick(); } }, h('span', { class: 'round-icon' }, icon('add')), h('span', {}, a.label)),
+            ),
+          )
+        : null,
       list,
       h('div', { class: 'pick-footer on' }, h('span', { class: 'pick-names' }), okBtn),
     ),
@@ -25534,8 +25995,12 @@ function storyProgress() {
   return null;
 }
 
-/** Hochladen eines Status vom Computer (media.js, onTransfer). */
+/**
+ * Hochladen eines Status vom Computer (media.js, onTransfer). Nur solange ein Upload läuft: Ein verspätetes Ereignis
+ * (etwa „fertig“ nach der Antwort des Handys) setzte den Ring sonst wieder auf 100 % – und er blieb stehen.
+ */
 function onStoryTransfer(ev) {
+  if (!SP.posting || SP.upload == null) return;
   if (ev.done) SP.upload = 1;
   else if (ev.total > 0) SP.upload = Math.min(1, ev.sent / ev.total);
   paintStoryProgress();
