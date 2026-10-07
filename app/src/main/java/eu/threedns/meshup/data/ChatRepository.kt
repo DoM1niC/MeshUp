@@ -198,6 +198,10 @@ class ChatRepository(
         return contacts.get(key)?.displayName() ?: fallbackName(key)
     }
 
+    /** Profilbild hier zu [key]: MeshUp-Kontakt bzw. Kontakt in einem anderen Netz (x:…, Bild laut Bridge); null = keins. */
+    suspend fun avatarPathOf(key: String): String? =
+        if (NetIds.isExternal(key)) db.net().extContact(key)?.avatarPath else contacts.get(key)?.avatarPath
+
     // ---------------------------------------------------------------- Kontakte
 
     /**

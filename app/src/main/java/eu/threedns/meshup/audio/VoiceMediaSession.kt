@@ -293,7 +293,7 @@ class VoiceMediaSession(
         } else {
             context.getString(R.string.voice_media_voice_message_in, chat)
         }
-        val avatarPath = if (m.outgoing) profile.avatarPath else repository.getContact(m.senderKey)?.avatarPath
+        val avatarPath = if (m.outgoing) profile.avatarPath else repository.avatarPathOf(m.senderKey)
         val art = avatarPath?.let { square(it) }
         val icon = art ?: if (m.outgoing) initials(profile.name, profile.name) else initials(sender, m.senderKey)
         return Info(m.conversationId, sender, subtitle, null, art, icon)
@@ -313,20 +313,24 @@ class VoiceMediaSession(
         return Info(m.conversationId, title, subtitle, read?.album?.trim()?.takeIf { it.isNotEmpty() }, art, art, tagged = read != null)
     }
 
+    /**
+     * Wer die Nachricht geschickt hat: MeshUp-Kontakt, Mitglied der Gruppe (auch einer Gruppe in WhatsApp oder Matrix) bzw.
+     * Kontakt in einem anderen Netz mit dem Namen laut Bridge – nie dessen interne ID („~x:6f9684“).
+     */
     private suspend fun senderName(m: MessageEntity, conv: ConversationEntity?): String {
-        val isGroup = conv?.type == ConversationType.GROUP
-        return if (m.outgoing) {
-            context.getString(R.string.voice_media_you)
-        } else {
-            repository.getContact(m.senderKey)?.displayName()
-                ?: conv?.takeIf { isGroup }?.let { g -> repository.members(g.id).firstOrNull { it.memberKey == m.senderKey }?.name?.takeIf { it.isNotBlank() } }
-                ?: ChatRepository.fallbackName(m.senderKey)
-        }
+        if (m.outgoing) return context.getString(R.string.voice_media_you)
+        return repository.getContact(m.senderKey)?.displayName()
+            ?: conv?.takeIf { isGroup(it) }?.let { g -> repository.members(g.id).firstOrNull { it.memberKey == m.senderKey }?.name?.takeIf { it.isNotBlank() } }
+            ?: repository.displayName(m.senderKey)
     }
+
+    /** Gruppe – in MeshUp oder in einem anderen Netz (Netz-Chat ohne Gegenüber). */
+    private fun isGroup(conv: ConversationEntity): Boolean =
+        conv.type == ConversationType.GROUP || (conv.type == ConversationType.NETWORK && conv.peerKey == null)
 
     /** Im Einzelchat bei eigenen Nachrichten: an wen; in Gruppen: welche Gruppe; sonst null. */
     private suspend fun chatName(m: MessageEntity, conv: ConversationEntity?): String? = when {
-        conv?.type == ConversationType.GROUP -> conv.title
+        conv != null && isGroup(conv) -> conv.title
         m.outgoing -> conv?.peerKey?.let { repository.displayName(it) }
         else -> null
     }?.takeIf { it.isNotBlank() }
