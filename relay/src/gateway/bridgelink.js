@@ -54,6 +54,8 @@ class LinkError extends Error {
     super(error?.message ? `${error.code}: ${error.message}` : error?.code || 'Fehler');
     this.code = error?.code || 'internal';
     this.retryable = !!error?.retryable;
+    /** Meldung der Bridge ohne Code davor – so geht sie an die Geräte (etwa „Nur Admins dürfen …“); null = keine. */
+    this.detail = typeof error?.message === 'string' && error.message ? error.message : null;
   }
 }
 

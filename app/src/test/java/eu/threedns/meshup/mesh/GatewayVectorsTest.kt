@@ -341,6 +341,26 @@ class GatewayVectorsTest {
                 ),
             ),
         )
+        // Bridge-Link 1.14: große Matrix-Gruppe mit gekürzter Liste (memberCount), Rollen und einem Gebannten (member.v1).
+        add(
+            payload(
+                "net-chat-members",
+                Payload.NetChat(
+                    chatId = "!projekt:bridge.meshup.invalid",
+                    network = "matrix",
+                    kind = "group",
+                    login = "mx-login-1",
+                    name = "Projekt",
+                    members = listOf(
+                        NetMember("@a_00000000:bridge.meshup.invalid", role = "admin"),
+                        NetMember("@matrix_carl=3aexample.org:bridge.meshup.invalid", "Carl", role = "member"),
+                        NetMember("@matrix_dora=3aexample.org:bridge.meshup.invalid", "Dora", membership = "ban", role = "member"),
+                    ),
+                    caps = """{"member_actions":{"ban":2,"invite":2,"kick":2}}""",
+                    memberCount = 1234,
+                ),
+            ),
+        )
         add(payload("net-chat-gone", Payload.NetChatGone("!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid", "deleted")))
         add(payload("net-ghost", Payload.NetGhost("@whatsapp_lid-227100908883975:bridge.meshup.invalid", "whatsapp", "Dominic", identifiers = listOf("tel:+491701234567"))))
         val event = Payload.NetEvent(

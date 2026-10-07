@@ -955,7 +955,8 @@ class Gateway {
       },
       (err) => {
         this.log(`Bridge${conn && this.bridges.multi ? ` „${conn.name}“` : ''}: ${t} fehlgeschlagen: ${err.message}`);
-        reply(false, null, { code: err.code, message: err.message, retryable: err.retryable });
+        // Die Meldung der Bridge wörtlich (ohne „code: “ davor) – die Geräte zeigen sie so an.
+        reply(false, null, { code: err.code, message: err.detail ?? err.message, retryable: err.retryable });
         return null;
       },
     );
@@ -1004,7 +1005,7 @@ class Gateway {
     const ok = results.filter((r) => r.status === 'fulfilled');
     if (!ok.length) {
       const err = results[0].reason;
-      return reply(false, null, { code: err.code || 'internal', message: err.message, retryable: !!err.retryable });
+      return reply(false, null, { code: err.code || 'internal', message: err.detail ?? err.message, retryable: !!err.retryable });
     }
     results.forEach((r, i) => r.status === 'rejected' && this.log(`Kontakte von „${conns[i].name}“: ${r.reason.message}`));
     reply(true, { contacts: ok.flatMap((r) => (Array.isArray(r.value?.contacts) ? r.value.contacts : [])) });

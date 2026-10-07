@@ -264,6 +264,8 @@ const PAYLOADS = {
     f('caps', 'string', null),
     f('disappearingMs', 'long', 0),
     f('userLocal', 'NetUserLocal', null),
+    // Seit Bridge-Link 1.14: Zahl aller Mitglieder, wenn members gekürzt ist (0 = keine Angabe).
+    f('memberCount', 'int', 0),
   ],
   'net-chat-gone': [f('chatId', 'string'), f('reason', 'string', null)],
   'net-ghost': [

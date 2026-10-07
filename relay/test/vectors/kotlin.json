@@ -1856,6 +1856,37 @@
             }
         },
         {
+            "name": "net-chat-members",
+            "hex": "9f686e65742d63686174bf66636861744964781e2170726f6a656b743a6272696467652e6d65736875702e696e76616c6964676e6574776f726b666d6174726978646b696e646567726f7570656c6f67696e6a6d782d6c6f67696e2d31646e616d656750726f6a656b74676d656d626572739fbf626964782140615f30303030303030303a6272696467652e6d65736875702e696e76616c696464726f6c656561646d696effbf6269647830406d61747269785f6361726c3d33616578616d706c652e6f72673a6272696467652e6d65736875702e696e76616c6964646e616d65644361726c64726f6c65666d656d626572ffbf6269647830406d61747269785f646f72613d33616578616d706c652e6f72673a6272696467652e6d65736875702e696e76616c6964646e616d6564446f72616a6d656d626572736869706362616e64726f6c65666d656d626572ffff646361707378307b226d656d6265725f616374696f6e73223a7b2262616e223a322c22696e76697465223a322c226b69636b223a327d7d6b6d656d626572436f756e741904d2ffff",
+            "json": {
+                "#type": "net-chat",
+                "chatId": "!projekt:bridge.meshup.invalid",
+                "network": "matrix",
+                "kind": "group",
+                "login": "mx-login-1",
+                "name": "Projekt",
+                "members": [
+                    {
+                        "id": "@a_00000000:bridge.meshup.invalid",
+                        "role": "admin"
+                    },
+                    {
+                        "id": "@matrix_carl=3aexample.org:bridge.meshup.invalid",
+                        "name": "Carl",
+                        "role": "member"
+                    },
+                    {
+                        "id": "@matrix_dora=3aexample.org:bridge.meshup.invalid",
+                        "name": "Dora",
+                        "membership": "ban",
+                        "role": "member"
+                    }
+                ],
+                "caps": "{\"member_actions\":{\"ban\":2,\"invite\":2,\"kick\":2}}",
+                "memberCount": 1234
+            }
+        },
+        {
             "name": "net-chat-gone",
             "hex": "9f6d6e65742d636861742d676f6e65bf66636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c696466726561736f6e6764656c65746564ffff",
             "json": {

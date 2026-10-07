@@ -10,6 +10,7 @@
  *  - Fehler der Bridge (not_allowed mit deutscher Meldung, not_found, unsupported) kommen mit Code und Text beim Gerät an.
  *  - Ohne member.v1 bei der Bridge antwortet das Gateway selbst mit unsupported – der Befehl erreicht sie nie.
  *  - Mit zwei Bridges geht der Befehl nach der Chat-ID an die zuständige.
+ *  - memberCount (Zahl aller Mitglieder großer Gruppen, die Liste ist gekürzt) kommt im NetChat an; ohne Angabe 0.
  */
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -20,6 +21,8 @@ const crypto = require('node:crypto');
 const { KeyPair } = require('../src/noise');
 const { Relay } = require('../src/relay');
 const { Gateway } = require('../src/gateway/gateway');
+const translate = require('../src/gateway/translate');
+const payload = require('../src/mesh/payload');
 const { FakeBridge, SERVER } = require('./fake-bridge');
 const { SimDevice, signedList, APP_FEATURES, NETWORKS } = require('./sim-device');
 
@@ -164,7 +167,8 @@ test('Fehler der Bridge kommen mit Code und deutscher Meldung beim Gerät an', a
   const denied = await resultOf(ctx, 'no-admin');
   assert.equal(denied.ok, false);
   assert.equal(denied.error.code, 'not_allowed');
-  assert.match(denied.error.message, /Nur Admins der Gruppe/);
+  // Wörtlich, ohne „not_allowed: “ davor – die App zeigt sie so an.
+  assert.equal(denied.error.message, 'Nur Admins der Gruppe können Mitglieder entfernen');
   assert.equal(denied.error.retryable, false);
   memberCmd(ctx, 'ban-wa', { chatId, member: ANNA, action: 'ban', reason: 'nervt' });
   assert.equal((await resultOf(ctx, 'ban-wa')).error.code, 'unsupported');
@@ -206,6 +210,7 @@ test('Zwei Bridges: member geht nach der Chat-ID an die zuständige – Gebannte
     login: mx.login,
     name: 'Projekt',
     caps: MATRIX_CAPS,
+    memberCount: 1234,
     members: [
       { id: mx.owner, membership: 'join', role: 'admin' },
       { id: CARL, name: 'Carl', membership: 'join', role: 'member' },
@@ -215,7 +220,8 @@ test('Zwei Bridges: member geht nach der Chat-ID an die zuständige – Gebannte
   const chat = (await ctx.a.waitFor((p) => p.$type === 'net-chat' && p.chatId === mxChat, 4000, 'Matrix-Gruppe')).payload;
   assert.deepEqual(chat.members.map((m) => [m.id, m.membership, m.role]), [[mx.owner, 'join', 'admin'], [CARL, 'join', 'member'], [DORA, 'ban', 'member']]);
   assert.deepEqual(JSON.parse(chat.caps).member_actions, MATRIX_CAPS.member_actions);
-  await ctx.a.waitFor((p) => p.$type === 'net-chat' && p.chatId === waChat, 4000, 'WhatsApp-Gruppe');
+  assert.equal(chat.memberCount, 1234, 'Zahl aller Mitglieder');
+  assert.equal((await ctx.a.waitFor((p) => p.$type === 'net-chat' && p.chatId === waChat, 4000, 'WhatsApp-Gruppe')).payload.memberCount, 0, 'ohne Angabe 0');
   wa.commands = { member: (args) => ({ chatId: args.chatId }) };
   mx.commands = { member: (args) => ({ chatId: args.chatId }) };
   memberCmd(ctx, 'unban', { chatId: mxChat, member: DORA, action: 'unban' });
@@ -230,4 +236,70 @@ test('Zwei Bridges: member geht nach der Chat-ID an die zuständige – Gebannte
   // Unbekannter Chat: keine Bridge zuständig.
   memberCmd(ctx, 'nowhere', { chatId: `!nix:${SERVER}`, member: CARL, action: 'kick' });
   assert.equal((await resultOf(ctx, 'nowhere')).error.code, 'no_such_chat');
+});
+
+test('memberCount: nur brauchbare Zahlen, ohne Angabe 0 – und ohne das Feld bytegleich wie vorher', () => {
+  const base = { chatId: '!g:x', network: 'matrix', kind: 'group', members: [] };
+  assert.equal(translate.netChat({ ...base, memberCount: 1234 }).memberCount, 1234);
+  for (const bad of [undefined, null, 0, -5, 'viele', Number.NaN]) assert.equal(translate.netChat({ ...base, memberCount: bad }).memberCount, 0, String(bad));
+  assert.equal(translate.netChat({ ...base, memberCount: 12.7 }).memberCount, 12);
+  assert.equal(translate.netChat({ ...base, memberCount: 1e12 }).memberCount, 2 ** 31 - 1);
+  // Kodiert wie in der App: 0 fehlt (ältere Versionen sehen dieselben Bytes), sonst als Zahl – und zurück.
+  const without = payload.encodePayload(translate.netChat(base));
+  const { memberCount, ...rest } = translate.netChat(base);
+  assert.equal(memberCount, 0);
+  assert.deepEqual(without, payload.encodePayload(rest));
+  assert.equal(payload.decodePayload(payload.encodePayload(translate.netChat({ ...base, memberCount: 777 }))).memberCount, 777);
+});
+
+/** Vektoren der Bridge (Bridge-Link 1.14, test/vectors/bridge-link.json): genau das, was sie schickt bzw. erwartet. */
+const BRIDGE = require('./vectors/bridge-link.json').filter((v) => v.name.includes('member'));
+
+test('Vektoren der Bridge: net.chat mit Rollen, Gebannten, Eingeladenen, member_actions und memberCount kommt 1:1 an', () => {
+  const chats = BRIDGE.filter((v) => v.type === 'net.chat');
+  assert.ok(chats.length >= 3);
+  for (const v of chats) {
+    const b = v.decoded.b;
+    const c = translate.netChat(b);
+    assert.equal(c.memberCount, b.memberCount || 0, v.name);
+    assert.deepEqual(c.members.map((m) => [m.id, m.membership, m.role]), b.members.map((m) => [m.id, m.membership || 'join', m.role ?? null]), v.name);
+    assert.deepEqual(JSON.parse(c.caps).member_actions, b.caps.member_actions, v.name);
+    // So kommt es in der App an (CBOR wie in Kotlin) – memberCount bleibt.
+    assert.equal(payload.decodePayload(payload.encodePayload(c)).memberCount, c.memberCount, v.name);
+  }
+  const matrix = chats.find((v) => v.name === 'net-chat-member-matrix').decoded.b;
+  assert.equal(matrix.memberCount, 1500);
+  assert.ok(matrix.members.some((m) => m.membership === 'ban'));
+});
+
+test('Vektoren der Bridge: was die App schickt, wird genau net.cmd member – Antworten samt Meldung zurück', async (t) => {
+  const ctx = await setup(t);
+  const cmds = BRIDGE.filter((v) => v.type === 'net.cmd' && v.decoded.b.cmd === 'member');
+  assert.ok(cmds.length >= 5);
+  const results = new Map(BRIDGE.filter((v) => v.type === 'result').map((v) => [v.decoded.re, v.decoded.b]));
+  // Wie die Bridge: je Befehl die Antwort aus den Vektoren (ohne eigene: Erfolg).
+  const byKey = new Map(cmds.map((v) => [JSON.stringify(plain(v.decoded.b.args)), results.get(v.decoded.id) || { ok: true, data: { chatId: v.decoded.b.args.chatId } }]));
+  ctx.bridge.commands = {
+    member: (args) => {
+      const r = byKey.get(JSON.stringify(plain(args)));
+      return r.ok ? r.data : { error: r.error };
+    },
+  };
+  for (const v of cmds) {
+    const want = v.decoded.b;
+    const before = ctx.bridge.requests.length;
+    memberCmd(ctx, v.name, want.args);
+    const r = await resultOf(ctx, v.name);
+    const got = ctx.bridge.requests.slice(before).find((q) => q.t === 'net.cmd' && q.b.cmd === 'member');
+    assert.deepEqual(plain(got.b), plain(want), v.name);
+    const expected = results.get(v.decoded.id);
+    if (!expected || expected.ok) {
+      assert.equal(r.ok, true, v.name);
+      assert.deepEqual(JSON.parse(r.data), { chatId: want.args.chatId }, v.name);
+    } else {
+      assert.equal(r.ok, false, v.name);
+      assert.equal(r.error.code, expected.error.code, v.name);
+      assert.equal(r.error.message, expected.error.message, v.name);
+    }
+  }
 });

@@ -711,7 +711,9 @@ sealed class Payload {
 
     /**
      * Bridge → Geräte: vollständiger Stand eines Chats ([kind]: dm, group, status, channel, space). [caps] = Fähigkeiten des
-     * Chats (Auszug aus den RoomFeatures der Bridge) als JSON-Text, [disappearingMs] = Timer (0 = aus).
+     * Chats (Auszug aus den RoomFeatures der Bridge) als JSON-Text, [disappearingMs] = Timer (0 = aus). [memberCount] = Zahl
+     * aller Mitglieder (Bridge-Link 1.14), wenn [members] gekürzt ist (große Gruppen: höchstens 1000, Admins und Aktive
+     * zuerst); 0 = keine Angabe, dann zählt die Liste. Ältere Versionen überlesen das Feld.
      */
     @Serializable
     @SerialName("net-chat")
@@ -730,6 +732,7 @@ sealed class Payload {
         val caps: String? = null,
         val disappearingMs: Long = 0,
         val userLocal: NetUserLocal? = null,
+        val memberCount: Int = 0,
     ) : Payload()
 
     /** Bridge → Geräte: Chat entfernt. */

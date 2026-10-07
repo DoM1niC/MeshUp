@@ -652,7 +652,15 @@ function netChat(c) {
           favorite: typeof c.userLocal.favorite === 'boolean' ? c.userLocal.favorite : null,
         }
       : null,
+    // Seit Bridge-Link 1.14: Zahl aller Mitglieder (große Gruppen kommen mit gekürzter Liste); 0 = keine Angabe.
+    memberCount: memberCount(c.memberCount),
   };
+}
+
+/** Gesamtzahl der Mitglieder laut Bridge als Int der App (0 = keine bzw. unbrauchbare Angabe). */
+function memberCount(n) {
+  const v = Math.floor(Number(n));
+  return Number.isFinite(v) && v > 0 ? Math.min(v, 2 ** 31 - 1) : 0;
 }
 
 function netGhost(g) {
