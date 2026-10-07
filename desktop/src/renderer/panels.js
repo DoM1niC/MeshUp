@@ -2,7 +2,7 @@
 /* global api, S, h, icon, t, toast, errorText, closeFloating, placeNear, dialog, avatar, currentChat, openChat, renderSidebar, MeshMotion,
    renderMessages, renderMain, fmtTime, chatTime, overlayRoot, loadAvatar, pickAndSend, KIND, b64ToBlob, loadMedia, scrollToMessage, duration,
    renderStarredPanel, renderScheduledPanel, pauseVideos, renderMessageInfoPanel, infoTitle, MeshTextFormat, attachEmojiSuggest,
-   MeshStoryMedia, MeshEmoticons, fromFileList, MeshMemberSearch, canUse, storyTargetsDialog */
+   MeshStoryMedia, MeshEmoticons, fromFileList, MeshMemberSearch, canUse, storyTargetsDialog, mediaBytes, stamp */
 
 /*
  * Alles rund um die Chats: Menü im Chatkopf, Info-Leiste rechts (Kontakt, Gruppe mit Mitgliedern
@@ -1596,6 +1596,32 @@ document.addEventListener('paste', (e) => {
  */
 function photoStatusDialog(f, { caption = '', alsoNet } = {}) {
   openSendView({ items: [{ ...attachment(f), caption }], status: true, alsoNet });
+}
+
+/**
+ * Foto bzw. Video aus dem Chat als eigener Status (Rechtsklick „Als Status posten“, wie in der App): Die Datei kommt vom
+ * Handy in dieselbe Ansicht wie bei „Fotos & Videos“ – zuschneiden, kürzen, Bildunterschrift, wer ihn sieht. Die Nachricht
+ * bleibt, wie sie ist; ihre Bildunterschrift geht nicht mit.
+ */
+async function messageStatus(m) {
+  const kind = MeshStoryMedia.fromMessage(m);
+  if (!kind) return;
+  try {
+    let file;
+    if (m.kind === KIND.IMAGE) {
+      const bytes = await mediaBytes(m.id, { message: m.id });
+      file = { bytes, name: `MeshUp_${stamp(m.time)}.jpg`, size: bytes.length, mime: 'image/jpeg', url: URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' })) };
+    } else {
+      // Videos können groß sein: Bescheid, dass es kurz dauert (Fortschritt wie beim Abspielen, onTransfer).
+      if (kind === 'video') toast(t('status_from_chat_loading'));
+      const local = await api.mediaLocal({ message: m.id }, m.file.name || 'file');
+      if (!local) throw new Error(t('photo_unavailable'));
+      file = { ...local, name: m.file.name || local.name, mime: m.file.mime || local.mime };
+    }
+    photoStatusDialog(file);
+  } catch (e) {
+    toast(errorText(e));
+  }
 }
 
 /** Automatische Schriftgröße eines Textstatus nach Länge – wie textStorySize in der App (sp). */

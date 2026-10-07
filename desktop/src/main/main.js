@@ -607,6 +607,8 @@ function wireFiles() {
     const token = local.add(await cached(ref, name));
     return { url: local.url(token) };
   });
+  // Datei vom Handy als Anhang wie eine vom Computer (Kennung statt Bytes, auch große Videos) – etwa als Status.
+  handle('media-local', async (_e, ref, name) => local.describe(await cached(ref, name)));
   // Bytes einer Datei vom Handy (aus dem Zwischenspeicher, sonst erst geladen) – etwa „Bild kopieren“ bei einem Foto als
   // Datei; die Oberfläche darf media-Adressen nicht selbst lesen (CSP). Sehr große Dateien nicht durch die IPC (die
   // Oberfläche nimmt dann das Vorschaubild).

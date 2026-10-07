@@ -108,6 +108,26 @@
     return net ? null : 'startChat';
   }
 
+  /** Nachrichten-Arten wie KIND in app.js: Foto, Datei. */
+  const MSG = Object.freeze({ IMAGE: 1, FILE: 5 });
+  /** Bilder, die der Status-Editor (sendview.js) öffnen kann – was Chromium anzeigt, ohne SVG. */
+  const EDITABLE_IMAGE = /^image\/(jpeg|png|gif|webp|bmp|avif)$/;
+
+  /**
+   * Foto bzw. Video einer Nachricht als eigener Status („Als Status posten“ per Rechtsklick, wie in der App):
+   * 'image', 'video' oder null. Fotos, sobald sie auf dem Handy liegen; Dateien mit Bild- bzw. Video-MIME, wenn sie ganz
+   * dort sind (bzw. die eigenen). Nie gelöscht oder „Einmal ansehen“.
+   */
+  function fromMessage(m) {
+    if (!m || m.deleted || m.viewOnce) return null;
+    if (m.kind === MSG.IMAGE) return m.image ? 'image' : null;
+    const f = m.kind === MSG.FILE ? m.file : null;
+    if (!f || !(f.complete || f.own)) return null;
+    const mime = String(f.mime || '').toLowerCase().split(';')[0].trim();
+    if (/^video\//.test(mime)) return 'video';
+    return EDITABLE_IMAGE.test(mime) ? 'image' : null;
+  }
+
   const pad = (n) => String(n).padStart(2, '0');
 
   /** „MeshUp_Status_20261004_101500.jpg“ – wie beim Speichern in der App, mit der Zeit des Status (Ortszeit). */
@@ -224,6 +244,6 @@
 
   return {
     SOUND_KEY, TEXT_IMAGE, KIND, LIGHT_LUMINANCE, parseSound, loadSound, saveSound, startMuted, luminance, isLightBackground, linkHost,
-    wideLinkImage, chatWay, fileName, lineRuns, textStoryPng,
+    wideLinkImage, chatWay, fromMessage, fileName, lineRuns, textStoryPng,
   };
 });

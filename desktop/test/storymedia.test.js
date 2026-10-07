@@ -135,3 +135,23 @@ test('Aus dem Status in den Chat: ab Stufe 20 übers Handy, ältere Handys nur b
   assert.equal(M.chatWay(mine, text, false), null);
   assert.equal(M.chatWay(null, text, true), null);
 });
+
+test('Als Status posten: Fotos und Videos aus dem Chat, die auf dem Handy liegen', () => {
+  const file = (mime, extra = {}) => ({ kind: 5, file: { mime, complete: true, ...extra } });
+  assert.equal(M.fromMessage({ kind: 1, image: { w: 10, h: 10 } }), 'image');
+  assert.equal(M.fromMessage(file('video/mp4')), 'video');
+  assert.equal(M.fromMessage(file('image/png')), 'image');
+  // Eigene Dateien, auch bevor der Stand „complete“ meldet.
+  assert.equal(M.fromMessage(file('video/mp4', { complete: false, own: true })), 'video');
+  // Foto noch nicht geladen, Datei unvollständig, kein Bild oder Video, Format, das der Editor nicht öffnet.
+  assert.equal(M.fromMessage({ kind: 1 }), null);
+  assert.equal(M.fromMessage(file('video/mp4', { complete: false })), null);
+  assert.equal(M.fromMessage(file('application/pdf')), null);
+  assert.equal(M.fromMessage(file('image/heic')), null);
+  assert.equal(M.fromMessage(file('image/svg+xml')), null);
+  assert.equal(M.fromMessage({ kind: 3, voice: {} }), null);
+  // Gelöscht bzw. „Einmal ansehen“: nie.
+  assert.equal(M.fromMessage({ kind: 1, image: {}, deleted: true }), null);
+  assert.equal(M.fromMessage({ ...file('video/mp4'), viewOnce: true }), null);
+  assert.equal(M.fromMessage(null), null);
+});

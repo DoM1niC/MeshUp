@@ -765,6 +765,12 @@ class WebClient {
       mediaFile: call(async (ref, name) => ({ url: (await media(ref, name, false)).url })),
       // Bytes einer Datei vom Handy (etwa „Bild kopieren“ bei einem Foto als Datei) – aus dem Speicher bzw. geladen.
       mediaBytes: call(async (ref, name) => new Uint8Array(await (await media(ref, name, false)).blob.arrayBuffer())),
+      // Datei vom Handy als Anhang wie eine vom Computer (Bytes, eigene blob:-Adresse) – etwa als Status.
+      mediaLocal: call(async (ref, name) => {
+        const entry = await media(ref, name, false);
+        const bytes = new Uint8Array(await entry.blob.arrayBuffer());
+        return { bytes, name, size: bytes.length, mime: entry.blob.type, url: URL.createObjectURL(entry.blob) };
+      }),
       // Videos und Musik: Im Browser erst ganz geladen (Fortschritt über onTransfer), dann aus dem Speicher.
       mediaStream: call(async (ref, name) => {
         const cached = c.cache.get(ref, name);
