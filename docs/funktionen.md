@@ -305,7 +305,8 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   gewählten Chats – für alle, die den Inhalt selbst haben möchten. Dieselbe Auswahl wie beim Weiterleiten von Nachrichten,
   auch Chats in WhatsApp und anderen Netzen; die Bildunterschrift geht mit, Videos unverändert (nicht neu komprimiert),
   Textstatus als Bild wie beim Speichern. Anders als beim Teilen sehen ihn dort alle, auch nach 24 Stunden. Muss ein
-  Video erst noch geladen werden, geht es raus, sobald es da ist (`ui/stories/StoryForward.kt`)
+  Video erst noch geladen werden, geht es raus, sobald es da ist (`ui/stories/StoryForward.kt`). Auch am Computer und
+  im Browser (⋮ im Betrachter, Stufe 23) – das Handy schickt den Status, Textstatus rendert es als Bild
 - **Speichern und Weiterleiten erlauben** (Status-Datenschutz, auch am Computer): Schalter, ob Kontakte die eigenen
   Status speichern und weiterleiten dürfen (Standard an). Er geht mit jedem neuen Status mit (`noSave` im Status),
   gilt also ab dem nächsten; ist er aus, bieten MeshUp und der Computer bei diesen Status weder „Speichern“ noch
@@ -322,7 +323,8 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   bekommen hat – wer ihn nach den Status-Einstellungen nicht sehen darf (oder wenn er abgelaufen, gelöscht bzw. der
   Verfasser blockiert ist), sieht „Status nicht verfügbar“ ohne Namen, erfährt also nicht, von wem er ist. Teilen geht
   nicht in Netz-Chats und nicht als Pseudonym (sonst verriete die Vorschau, wer dahinter steckt); ältere Versionen
-  zeigen „Hat einen Status geteilt“. Am Computer erscheint er als Status-Zitat, das ihn öffnet (`data/SharedStories.kt`)
+  zeigen „Hat einen Status geteilt“. Am Computer erscheint er als Status-Zitat, das ihn öffnet (`data/SharedStories.kt`).
+  Teilen geht auch am Computer und im Browser (⋮ im Betrachter, ab Stufe 23 mit dem Handy)
 - **Gefällt mir:** Herz neben „Antworten“ – antippen liked (rot, springt kurz auf), nochmal
   nimmt es zurück; geht auch offline und wird nachgeschickt. Bei eigenen Status stehen in den
   Aufrufen rote Herzen bei allen, denen er gefällt, oben die Zahl der Likes neben der der
