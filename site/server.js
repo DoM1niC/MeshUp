@@ -114,7 +114,8 @@ const PATH_RULES = [
         'worker-src': "'self' blob:",
         'media-src': "'self' blob:",
       }),
-      'Permissions-Policy': 'camera=(self), microphone=(self), display-capture=(self), geolocation=(), payment=(), usb=(), browsing-topics=()',
+      // Standort nur für den eigenen Punkt auf der Karte (map.js) – er bleibt im Browser.
+      'Permissions-Policy': 'camera=(self), microphone=(self), display-capture=(self), geolocation=(self), payment=(), usb=(), browsing-topics=()',
     },
     cacheControl: 'no-cache',
   },

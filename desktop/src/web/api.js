@@ -765,6 +765,16 @@ class WebClient {
       mediaFile: call(async (ref, name) => ({ url: (await media(ref, name, false)).url })),
       // Bytes einer Datei vom Handy (etwa „Bild kopieren“ bei einem Foto als Datei) – aus dem Speicher bzw. geladen.
       mediaBytes: call(async (ref, name) => new Uint8Array(await (await media(ref, name, false)).blob.arrayBuffer())),
+      // Kachel der Karte (Stufe 24) vom Handy als blob:-Adresse; {off: true}, wenn Kartenausschnitte dort aus sind.
+      mapTile: call(async (z, x, y) => {
+        try {
+          const r = await c.phone().request('mapTile', { z, x, y });
+          return { url: URL.createObjectURL(new Blob([bytes.fromBase64(r.data || '')], { type: r.mime || 'image/png' })) };
+        } catch (e) {
+          if (e?.code === 'MAPS_OFF') return { off: true };
+          throw e;
+        }
+      }),
       // Datei vom Handy als Anhang wie eine vom Computer (Bytes, eigene blob:-Adresse) – etwa als Status.
       mediaLocal: call(async (ref, name) => {
         const entry = await media(ref, name, false);

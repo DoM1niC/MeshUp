@@ -145,13 +145,23 @@ test('Stufe 22: Mitglieder einer Netz-Gruppe verwalten – „netMember“ und �
 });
 
 test('Stufe 23: Status in Chats teilen und weiterleiten – „storyShare“ und „storyForward“', () => {
-  assert.equal(C.API_LEVEL, 23);
+  assert.ok(C.API_LEVEL >= 23);
   for (const t of ['storyShare', 'storyForward']) assert.equal(C.requiredLevel(t), 23, t);
   assert.ok(!C.supports(22, 'storyShare'), 'ältere Handys kennen die Anfragen nicht');
   assert.ok(C.supports(23, 'storyShare'));
   // Die Auswahl kommt wie beim Weiterleiten über „forwardTargets“ (mit for: storyShare).
   assert.equal(C.requiredLevel('forwardTargets'), 15);
-  assert.equal(Math.max(...Object.values(C.REQUEST_LEVEL)), 23, 'storyShare und storyForward sind die neuesten Anfragen');
+  assert.ok(Math.max(...Object.values(C.REQUEST_LEVEL)) >= 23);
+});
+
+test('Stufe 24: Karte wie in der App – „mapTile“, „liveStop“ und „liveMap“', () => {
+  assert.equal(C.API_LEVEL, 24);
+  for (const t of ['mapTile', 'liveStop', 'liveMap']) assert.equal(C.requiredLevel(t), 24, t);
+  assert.ok(!C.supports(23, 'liveMap'), 'ältere Handys: Standorte wie bisher bei OpenStreetMap');
+  assert.ok(C.supports(24, 'liveMap'));
+  // Das Kartenbild in der Blase kommt wie bisher über „media“ (map: true).
+  assert.equal(C.requiredLevel('media'), 1);
+  assert.equal(Math.max(...Object.values(C.REQUEST_LEVEL)), 24, 'mapTile, liveStop und liveMap sind die neuesten Anfragen');
 });
 
 test('Veraltet ist, was eine Funktion dieses Computers nicht kann', () => {

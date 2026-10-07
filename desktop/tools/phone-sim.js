@@ -1335,7 +1335,7 @@ function demoFiles(dir, onChange) {
   return files;
 }
 
-module.exports = { connectPhone, phoneAtRelay, parsePairing, demoHandler, demoStoryAuthors, DemoCalls, DemoSos, DemoFiles, demoFiles, makeDemoVideos, chunkSizeFor };
+module.exports = { connectPhone, phoneAtRelay, parsePairing, demoHandler, demoStoryAuthors, DemoCalls, DemoSos, DemoFiles, demoFiles, makeDemoVideos, chunkSizeFor, demoPng };
 
 /** Was die erste Desktop-Version der App konnte (Stufe 1); alles andere: „Unbekannte Anfrage“. */
 const STAGE_1 = new Set(['profile', 'chats', 'avatar', 'open', 'close', 'more', 'send', 'react', 'read', 'media']);

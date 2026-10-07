@@ -392,6 +392,12 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   „📍 bittet um deinen Live-Standort“ – mit erteilter Standortberechtigung gleich mit „Teilen ·
   1 Stunde“. Ältere Versionen bekommen einen Text mit dem Weg zum Teilen; teilen sie von Hand,
   gilt die Anfrage als erledigt
+- **Karte am Computer und im Browser** (Stufe 24): Ein Klick auf einen Standort öffnet dieselbe Karte wie in der App
+  statt OpenStreetMap im Browser – Profilbild-Nadeln, Puls, Genauigkeitskreise, blauer Punkt, gleitende Marker, dunkle
+  Karte; rechts „Auf der Karte“ mit Status, Entfernung und „Beenden“ für die eigene Freigabe. „Live-Standorte“ im Menü,
+  solange jemand teilt. Die Kacheln holt das Handy (aus seinem Kachel-Speicher, „Kartenausschnitte laden“ gilt auch
+  hier), der Computer lädt nichts selbst aus dem Netz. Der blaue Punkt ist der Standort des Computers (nur nach
+  Erlaubnis, bleibt dort), sonst die eigene Freigabe (`desktop/DesktopMap.kt`, `renderer/map.js`)
 
 ## Anrufe
 

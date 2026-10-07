@@ -46,6 +46,7 @@ contextBridge.exposeInMainWorld('meshup', {
   localBytes: (token) => ipcRenderer.invoke('local-bytes', token),
   mediaFile: (ref, name) => ipcRenderer.invoke('media-file', ref, name),
   mediaLocal: (ref, name) => ipcRenderer.invoke('media-local', ref, name),
+  mapTile: (z, x, y) => ipcRenderer.invoke('map-tile', z, x, y),
   // Bytes einer Datei vom Handy (etwa „Bild kopieren“ bei einem Foto als Datei).
   mediaBytes: (ref, name) => ipcRenderer.invoke('media-bytes', ref, name),
   // Video abspielen, während es noch vom Handy kommt: {url, size, received, complete}; abbrechen.

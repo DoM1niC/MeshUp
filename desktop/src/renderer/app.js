@@ -1,5 +1,5 @@
 'use strict';
-/* global MeshLinks, MeshTextFormat, MeshI18n, MeshVoiceWave, callButtons, joinBanner, refreshCallHead, onCallMessage, onCallDisconnected, onCallSnapshot,
+/* global onLiveMapEvent, loadLiveMap, openMapView, openLiveMap, liveRunning, MeshLinks, MeshTextFormat, MeshI18n, MeshVoiceWave, callButtons, joinBanner, refreshCallHead, onCallMessage, onCallDisconnected, onCallSnapshot,
    callLayerOpen, minimizeCall, showStarred, starredSidebar, refreshStarred, applyChatExtras, renderPinBar, viewOnceEl, renderScheduledBar,
    openSendMenu, videoBox, sweepVideos, pauseVideos, MeshPhoneCompat, pollMessages, locationRequestEl, requestLiveLocation, canRequestLiveLocation, cardEl, cardPreview, openMessageInfo,
    musicEl, isAudioFile, pauseMusic, musicPreview, toggleEmojiPanel, openReactionPicker, attachEmojiSuggest, updateEmojiSuggest, hideEmojiSuggest, emojiUsed,
@@ -85,6 +85,12 @@ const ICONS = {
   music: 'M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z',
   pause: 'M6 19h4V5H6v14zm8-14v14h4V5h-4z',
   place: 'M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5a2.5 2.5 0 0 1 0-5 2.5 2.5 0 0 1 0 5z',
+  // Karte (map.js): „Mein Standort“ (folgt bzw. sucht), „Alle zeigen“, Verkleinern, in OpenStreetMap öffnen.
+  myLocation: 'M12 8c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4-1.79-4-4-4zm8.94 3A8.994 8.994 0 0 0 13 3.06V1h-2v2.06A8.994 8.994 0 0 0 3.06 11H1v2h2.06A8.994 8.994 0 0 0 11 20.94V23h2v-2.06A8.994 8.994 0 0 0 20.94 13H23v-2h-2.06zM12 19c-3.87 0-7-3.13-7-7s3.13-7 7-7 7 3.13 7 7-3.13 7-7 7z',
+  locationSearching: 'M20.94 11A8.994 8.994 0 0 0 13 3.06V1h-2v2.06A8.994 8.994 0 0 0 3.06 11H1v2h2.06A8.994 8.994 0 0 0 11 20.94V23h2v-2.06A8.994 8.994 0 0 0 20.94 13H23v-2h-2.06zM12 19c-3.87 0-7-3.13-7-7s3.13-7 7-7 7 3.13 7 7-3.13 7-7 7z',
+  zoomOutMap: 'M15 3l2.3 2.3-2.89 2.87 1.42 1.42L18.7 6.7 21 9V3h-6zM3 9l2.3-2.3 2.87 2.89 1.42-1.42L6.7 5.3 9 3H3v6zm6 12l-2.3-2.3 2.89-2.87-1.42-1.42L5.3 17.3 3 15v6h6zm12-6l-2.3 2.3-2.87-2.89-1.42 1.42 2.89 2.87L15 21h6v-6z',
+  remove: 'M19 13H5v-2h14v2z',
+  map: 'M20.5 3l-.16.03L15 5.1 9 3 3.36 4.9c-.21.07-.36.25-.36.48V20.5c0 .28.22.5.5.5l.16-.03L9 18.9l6 2.1 5.64-1.9c.21-.07.36-.25.36-.48V3.5c0-.28-.22-.5-.5-.5zM10 5.47l4 1.4v11.66l-4-1.4V5.47zm-5 .99l3-1.01v11.7l-3 1.16V6.46zm14 11.08l-3 1.01V6.86l3-1.16v11.84z',
   forward: 'M14 9V5l7 7-7 7v-4.1c-5 0-8.5 1.6-11 5.1 1-5 4-10 11-11z',
   down: 'M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z',
   call: 'M20.01 15.38c-1.23 0-2.42-.2-3.53-.56a.98.98 0 0 0-1.01.24l-1.57 1.97c-2.83-1.35-5.48-3.9-6.89-6.83l1.95-1.66c.27-.28.35-.67.24-1.02-.37-1.11-.56-2.3-.56-3.53 0-.54-.45-.99-.99-.99H4.19C3.65 3 3 3.24 3 3.99 3 13.28 10.73 21 20.01 21c.71 0 .99-.63.99-1.18v-3.45c0-.54-.45-.99-.99-.99z',
@@ -922,6 +928,8 @@ function openMainMenu(anchor) {
     st.connected ? mainItem('group', t('new_group'), () => newGroup(), 'groups') : null,
     st.connected ? mainItem('broadcast', t('new_broadcast'), () => newBroadcast(), 'broadcast') : null,
     st.connected ? mainItem('star', t('starred_messages'), () => showStarred()) : null,
+    // Wie in der App nur, solange jemand (auch ich) seinen Live-Standort teilt: die Karte mit allen (map.js).
+    st.connected && liveRunning() ? mainItem('place', t('live_locations'), () => openLiveMap()) : null,
     mainItem('search', t('search_chats'), () => { closeFloating(); document.getElementById('search')?.focus(); }),
     h('div', { class: 'menu-sep' }),
     mainItem('phone', t('relink'), () => openRelinkDialog()),
@@ -1458,6 +1466,17 @@ function updateDayFloat(box) {
 }
 
 function onMessagesClick(e) {
+  // Kartenbild eines Standorts: ab Stufe 24 die Karte wie in der App (map.js), sonst OpenStreetMap im Browser.
+  const mapLink = e.target.closest('.location a.map');
+  if (mapLink && canUse('liveMap')) {
+    const id = mapLink.closest('[data-mid]')?.dataset.mid || mapLink.closest('.msg')?.dataset.id;
+    const m = S.msgs.find((x) => x.id === id);
+    if (m?.location) {
+      e.preventDefault();
+      openMapView(m);
+      return;
+    }
+  }
   const a = e.target.closest('a[data-url]');
   if (a) {
     e.preventDefault();
@@ -2044,7 +2063,7 @@ function videoEl(m) {
 function locationEl(m) {
   const loc = m.location;
   const url = `https://www.openstreetmap.org/?mlat=${loc.lat}&mlon=${loc.lon}#map=16/${loc.lat}/${loc.lon}`;
-  const map = h('a', { class: 'map', href: '#', 'data-url': url, title: t('open_in_osm') }, icon('place'));
+  const map = h('a', { class: 'map', href: '#', 'data-url': url, title: t(canUse('liveMap') ? 'map_open' : 'open_in_osm') }, icon('place'));
   // Live-Standorte wandern – die Kachel hängt an der Position.
   const key = `${m.id}#map#${loc.lat.toFixed(4)},${loc.lon.toFixed(4)}`;
   loadMedia(key, { message: m.id, map: true, w: 640, h: 300 })
@@ -3230,6 +3249,9 @@ function onEvent(m) {
     onCallsEvent(m.calls || []);
   } else if (m.e === 'storyUpload') {
     onStoryUploadEvent(m.progress);
+  } else if (m.e === 'liveMap') {
+    // Laufende Live-Standorte (Stufe 24, map.js): offene Karte und „Live-Standorte“ im Menü.
+    onLiveMapEvent(m.live);
   } else if (m.e === 'chats') {
     S.chatsSeq++;
     onChats(m.chats);
@@ -3328,6 +3350,8 @@ function onState(st) {
   if (fresh) {
     if (st.link?.since) S.notifier.connected(st.link.since);
     loadAll();
+    // Laufende Live-Standorte (Stufe 24, map.js): „Live-Standorte“ im Menü und die Karte.
+    loadLiveMap();
   }
 }
 

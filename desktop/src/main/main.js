@@ -16,6 +16,7 @@ const { Store } = require('./store');
 const { DesktopServer } = require('./link');
 const { advertise } = require('./mdns');
 const files = require('./files');
+const { TileCache } = require('./maptiles');
 const { AppTray } = require('./tray');
 const { startUpdater } = require('./updater');
 const { startDesktopEntry } = require('./desktopentry');
@@ -65,6 +66,7 @@ let qrCache = { uri: null, svg: null };
 const local = new files.LocalFiles();
 let cache;
 let streams;
+let tiles;
 let tray = null;
 let quitting = false;
 /** Autostart (autostart.js): {atLogin, startHidden()}. */
@@ -603,6 +605,12 @@ function wireFiles() {
     return session.request('profileSet', { avatarUpload: r.upload }, 60000);
   });
 
+  // Kacheln der Karte (Stufe 24) vom Handy, auf der Platte gemerkt wie dort; {off: true}, wenn Kartenausschnitte aus sind.
+  tiles = new TileCache(path.join(app.getPath('userData'), 'map-tiles'), (z, x, y) => phone().request('mapTile', { z, x, y }));
+  handle('map-tile', async (_e, z, x, y) => {
+    const r = await tiles.get(z, x, y);
+    return r.off ? { off: true } : { url: local.url(local.add(r.file)) };
+  });
   handle('media-file', async (_e, ref, name) => {
     const token = local.add(await cached(ref, name));
     return { url: local.url(token) };
@@ -672,9 +680,14 @@ function wireFiles() {
   const mediaTypes = (details) => (details?.mediaTypes?.length ? details.mediaTypes : details?.mediaType ? [details.mediaType] : []);
   electronSession.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => {
     const types = mediaTypes(details);
+    // Standort nur für den eigenen Punkt auf der Karte (map.js) – er bleibt auf dem Computer.
+    if (permission === 'geolocation') return callback(ownUi(wc, details?.requestingUrl));
     callback(permission === 'media' && ownUi(wc, details?.requestingUrl) && (types.length === 0 || cameraOrMic(types)));
   });
-  electronSession.defaultSession.setPermissionCheckHandler((wc, permission, origin, details) => permission === 'media' && ownUi(wc, details?.requestingUrl || origin) && cameraOrMic([details?.mediaType]));
+  electronSession.defaultSession.setPermissionCheckHandler((wc, permission, origin, details) => {
+    if (permission === 'geolocation') return ownUi(wc, details?.requestingUrl || origin);
+    return permission === 'media' && ownUi(wc, details?.requestingUrl || origin) && cameraOrMic([details?.mediaType]);
+  });
 }
 
 /**

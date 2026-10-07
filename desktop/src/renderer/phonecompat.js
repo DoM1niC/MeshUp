@@ -89,6 +89,11 @@
  *      die ID geht mit; Ziele aus „forwardTargets“ mit for: storyShare – ohne Netz-Chats und Pseudonyme) und „storyForward“
  *      {story, targets} (als Foto bzw. Video, fremde nur ohne noSave) → wie „forward“ mit targets, beim Weiterleiten ggf.
  *      {pending: true}. Fehler STORY_NOT_FOUND, NOT_ALLOWED. Ältere Handys: beides nur am Handy
+ *  24  Karte wie in der App: Ein Klick auf einen Standort öffnet sie (map.js) statt OpenStreetMap im Browser. Kacheln
+ *      kommen vom Handy („mapTile“ {z, x, y} → {mime, data}; MAPS_OFF, wenn „Kartenausschnitte laden“ aus ist), laufende
+ *      Live-Standorte mit dem Ereignis „liveMap“ {live} (und „liveMap“ → {live} für den Stand), eigene beendet „liveStop“
+ *      {message?}. Ältere Handys: Standorte wie
+ *      bisher bei OpenStreetMap, keine „Live-Standorte“
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -98,7 +103,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 23;
+  const API_LEVEL = 24;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -122,6 +127,7 @@
   const LEVEL_21 = 'mentionChat';
   const LEVEL_22 = 'netMember netMemberCandidates';
   const LEVEL_23 = 'storyShare storyForward';
+  const LEVEL_24 = 'mapTile liveStop liveMap';
 
   /** Anfrage → nötige Stufe; was hier fehlt, gibt es seit Stufe 1. */
   const REQUEST_LEVEL = Object.freeze(
@@ -141,6 +147,7 @@
       ...LEVEL_21.split(' ').map((t) => [t, 21]),
       ...LEVEL_22.split(' ').map((t) => [t, 22]),
       ...LEVEL_23.split(' ').map((t) => [t, 23]),
+      ...LEVEL_24.split(' ').map((t) => [t, 24]),
     ]),
   );
 
@@ -186,6 +193,8 @@
     netMembers: 22,
     // Status in Chats teilen („storyShare“) und als Foto bzw. Video weiterleiten („storyForward“).
     storyShare: 23,
+    // Karte wie in der App: Kacheln vom Handy („mapTile“), Live-Standorte („liveMap“), eigenen beenden („liveStop“).
+    liveMap: 24,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */
