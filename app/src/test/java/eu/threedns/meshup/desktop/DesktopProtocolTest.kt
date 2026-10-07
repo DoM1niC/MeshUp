@@ -32,7 +32,7 @@ class DesktopProtocolTest {
         assertEquals(1, hello["version"]!!.jsonPrimitive.int)
         assertEquals(1, hello["calls"]!!.jsonPrimitive.int)
         // Neu ab Stufe 4.
-        assertEquals(21, hello["api"]!!.jsonPrimitive.int)
+        assertEquals(22, hello["api"]!!.jsonPrimitive.int)
         assertEquals(DesktopProtocol.API_LEVEL, hello.int("api"))
         assertEquals("0.1.150", hello.str("appVersion"))
         assertEquals("https://push.example.org/upX?up=1", hello.str("push"))

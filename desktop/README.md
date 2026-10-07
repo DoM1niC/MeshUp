@@ -102,6 +102,11 @@ Was geht:
 - **Geplante Nachrichten:** Rechtsklick auf Senden → „Senden planen“ (Datum und Uhrzeit); über dem
   Eingabefeld „Geplant: n“, rechts die Liste zum Bearbeiten, Löschen und sofort Senden. Gesendet
   wird vom Handy zum Zeitpunkt – auch wenn der Computer dann aus ist
+- **Gruppeninfo:** ab 15 Mitgliedern ein Suchfeld „Mitglieder suchen“ (Name und Nummer bzw. Kennung, ohne Akzente,
+  wie in der App); Netz-Gruppen zeigen die Zahl aller Mitglieder, große Matrix-Räume mit „… und 234 weitere
+  Mitglieder“. Ab Stufe 22 wie in der App **Mitglieder verwalten**: Klick auf ein Mitglied → „Nachricht an …“,
+  „Aus der Gruppe entfernen“, in Matrix „Bannen“ (mit Grund), „Mitglieder hinzufügen“ (Kontakte des Netzes bzw. per
+  Nummer oder Kennung), Gebannte mit „Entbannen“, Eingeladene mit „Zurückziehen“
 - Neuer Chat mit Kontakten – ab Stufe 17 auch mit **Kontakten aus WhatsApp** (Abschnitt „Über WhatsApp“, der Chat
   entsteht über die Bridge wie beim Weiterleiten) –, **neue Gruppe**
 - **Status:** ansehen, beantworten und liken (Herz neben „Antworten“), eigene Text- und
@@ -585,6 +590,7 @@ node tools/perf-bench.js --dir "$PWD/build-test/perf" [--app <älterer desktop-O
 node tools/mention-e2e.js --dir "$PWD/build-test/mention" --shots build-test/shots  # Erwähnungen in Gruppen (Stufe 21): „@“ in der Chatliste, Blase mit eigenen Namen und stärkerer eigener Erwähnung, Klick → Chat mit Info, Vorschläge über dem Feld (zuerst „@alle“, ohne mich, gefiltert; Enter/Tab/Klick ohne Senden, Esc), Rücktaste löscht ganz, Senden/Bearbeiten mit mentions, Entwurf, kein „@“ im Einzelchat bzw. mit älterer App, hell/dunkel (Ports 47665, 9525)
 node tools/emoji-e2e.js --dir "$PWD/build-test/emoji" --shots build-test/shots  # Emoji-Auswahl und „:“-Vorschläge: Suche, Kategorien, Zuletzt verwendet, Hautfarbe, Tastatur, :bee → 🐝 ohne Senden, :bee: sofort, nichts bei 12:30/URLs/:Data/:data (Enter sendet), Esc lässt das Wort stehen, Bearbeiten, Status, Reaktionen, hell/dunkel (Ports 47645, 9503)
 node tools/emoticons-e2e.js --dir "$PWD/build-test/emoticons" --shots build-test/shots  # Emoticons → Emojis: Leerzeichen/Umschalt+Enter, Senden am Ende, Rücktaste und Strg+Z holen zurück, nichts in Links/8:30/Code, :-P und :Data ohne Vorschläge, :bee: einmal, Neuzeichnen, Bearbeiten, Text-Status, Bildunterschriften (Sendedialog, Foto-Status), Schalter im ⋮-Menü (Ports 47571, 9571)
+node tools/netmember-e2e.js --dir "$PWD/build-test/netmember" --shots build-test/shots  # Mitglieder in Gruppen (Stufe 22): Zahl aller (memberCount) und „… und 1194 weitere“, Suche ab 15 Mitgliedern (ohne Akzente, Nummer, keine Treffer, Reihenfolge), Menü am Mitglied (Nachricht, entfernen, bannen mit Grund), Kreis, Neuladen mit stehender Suche, Entbannen, Einladung zurückziehen, Fehler der Bridge als Hinweis, hinzufügen aus den Kontakten bzw. per Kennung, MeshUp-Gruppe mit Suche, ältere App ohne Verwaltung (Ports 47552, 9552)
 node tools/netavatar-e2e.js --dir "$PWD/build-test/netavatar" --shots build-test/shots  # Profilbilder in WhatsApp-Gruppen: am Absender (auch Sprachnachricht) und bei den Teilnehmern der Gruppeninfo, ohne Bild Initialen, ältere App wie bisher (Ports 47548, 9548)
 node tools/chatmenu-e2e.js --dir "$PWD/build-test/chatmenu" --shots build-test/shots  # Menü zum Chat in der Chatliste: Rechtsklick an der Maus, Pfeil beim Überfahren, Tastatur, Einträge je Art Chat (auch über eine Bridge), jede Aktion mit Anfrage und gezielt nachgezogener Zeile (FLIP beim Anheften), Rückfragen, Löschen des offenen Chats, ältere App ausgegraut (Ports 47310, 9310)
 node tools/build-emoji.js                  # src/renderer/emojidata.js aus emojibase-data neu erzeugen (nach einem Update; --check prüft nur)
@@ -793,6 +799,12 @@ Gleich wie in der Android-App (`desktop/DesktopLink.kt`, `DesktopBridge.kt`):
     (eigener Status), `START_FAILED` (kein Chat möglich, etwa Bridge nicht erreichbar). Ältere Handys: bei
     MeshUp-Kontakten `startChat {key}`, bei Status aus einem anderen Netz nicht angeboten (Funktion `storyChat` in
     `phonecompat.js`, Weg in `storymedia.js` `chatWay`)
+  - Stufe 22 – Mitglieder einer Netz-Gruppe verwalten wie in der Netz-Info der App (Handy: `desktop/DesktopNetMembers.kt`,
+    Bridge-Link 1.14): `chatInfo` nennt `memberActions` (kick, ban, unban, invite, revoke), `reason`, `banned` und
+    `invited`; `netMember {chat, member | identifier, action, reason?}` → `{}` bzw. `{pending: true}` (Fehler
+    `MEMBER_FAILED` mit der Meldung der Bridge, `NOT_ALLOWED`, `BAD_REQUEST`), `netMemberCandidates {chat}` →
+    `{contacts, phone, byId, idHint}`. Ohne Stufe dazu `memberCount` (Zahl aller Mitglieder großer Gruppen). Ältere
+    Handys: keine Verwaltung (Funktion `netMembers` in `phonecompat.js`)
   - Ereignisse vom Handy: `{t: "event", e: "chats" | "messages" | "profile" | "stories" |
     "progress" | "calls" | "storyUpload", …}` (`calls`: Anrufliste wie die Antwort auf `calls`, die neuesten 100, beim
     Verbinden und bei jeder Änderung – nur an Computer ab Stufe 16; `storyUpload`: Fortschritt eines eigenen Status beim

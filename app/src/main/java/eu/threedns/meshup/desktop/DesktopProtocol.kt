@@ -129,13 +129,22 @@ import kotlinx.serialization.json.JsonObject
  *     `mentionName` und `detail` für die Vorschläge nach „@“, und `{t: "mentionChat", chat, member}` → `{chat}` öffnet den
  *     Einzelchat mit einem erwähnten Mitglied. Ältere Handys überlesen `mentions` und senden nur den Text – der Computer
  *     bietet die Vorschläge erst ab dieser Stufe an (phonecompat.js, Funktion `mentions`).
+ * 22. Mitglieder einer Netz-Gruppe verwalten wie in der Netz-Info der App ([DesktopNetMembers], Bridge-Link 1.14):
+ *     „chatInfo“ einer Netz-Gruppe nennt `memberActions` (kick, ban, unban, invite, revoke – was ich hier darf), `reason`,
+ *     `banned` = `[{key, name, detail}]` und `invited` = `[{key, name}]` (Einladung zurückziehen: „kick“);
+ *     `{t: "netMember", chat, member | identifier, action, reason?}` → `{}` bzw.
+ *     `{pending: true}` entfernt, bannt, entbannt bzw. lädt ein (Fehler MEMBER_FAILED mit der Meldung der Bridge,
+ *     NOT_ALLOWED, BAD_REQUEST), `{t: "netMemberCandidates", chat}` → `{contacts, phone, byId, idHint}` nennt, wen man
+ *     hinzufügen kann. Ohne eigene Stufe dazu `memberCount` an „chatInfo“ (Zahl aller Mitglieder, die Liste großer
+ *     Gruppen ist gekürzt) – ältere Computer zählen die Liste. Ältere Handys kennen die Anfragen nicht – der Computer
+ *     bietet die Verwaltung erst ab dieser Stufe an (phonecompat.js, Funktion `netMembers`).
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 21
+    const val API_LEVEL = 22
     const val VERSION = 1
     const val CALLS = 1
 

@@ -80,6 +80,11 @@
  *      [{id, start, length}], „chatInfo“ nennt je Mitglied mentionName und detail (für die Vorschläge nach „@“),
  *      „mentionChat“ {chat, member} → {chat} öffnet den Chat mit einem erwähnten Mitglied. Ältere Handys: keine Vorschläge,
  *      Erwähnungen nur als Text
+ *  22  Mitglieder einer Netz-Gruppe verwalten wie in der Netz-Info der App (Bridge-Link 1.14): „chatInfo“ nennt
+ *      memberActions (kick, ban, unban, invite, revoke), reason, banned [{key, name, detail}] und invited [{key, name}];
+ *      „netMember“ {chat, member | identifier, action, reason?} → {} bzw. {pending} entfernt, bannt, entbannt bzw. lädt
+ *      ein, „netMemberCandidates“ {chat} → {contacts, phone, byId, idHint}. Ohne Stufe dazu memberCount an „chatInfo“ (Zahl aller Mitglieder). Ältere
+ *      Handys: keine Verwaltung, die Mitgliederliste wie bisher
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -89,7 +94,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 21;
+  const API_LEVEL = 22;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -111,6 +116,7 @@
   const LEVEL_18 = 'storyPrivacy storyPrivacySet';
   const LEVEL_20 = 'storyChat';
   const LEVEL_21 = 'mentionChat';
+  const LEVEL_22 = 'netMember netMemberCandidates';
 
   /** Anfrage → nötige Stufe; was hier fehlt, gibt es seit Stufe 1. */
   const REQUEST_LEVEL = Object.freeze(
@@ -128,6 +134,7 @@
       ...LEVEL_18.split(' ').map((t) => [t, 18]),
       ...LEVEL_20.split(' ').map((t) => [t, 20]),
       ...LEVEL_21.split(' ').map((t) => [t, 21]),
+      ...LEVEL_22.split(' ').map((t) => [t, 22]),
     ]),
   );
 
@@ -169,6 +176,8 @@
     storyChat: 20,
     // Erwähnungen in Gruppen: Vorschläge nach „@“, mentions an „send“, „edit“ und „schedule“, „mentionChat“.
     mentions: 21,
+    // Mitglieder einer Netz-Gruppe entfernen, bannen, entbannen und hinzufügen („netMember“, „netMemberCandidates“).
+    netMembers: 22,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

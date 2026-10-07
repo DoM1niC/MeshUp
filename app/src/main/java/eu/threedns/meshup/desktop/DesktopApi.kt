@@ -411,6 +411,9 @@ internal class DesktopApi(
         // Stufe 20: aus dem Status-Betrachter in den Chat mit dem Verfasser (DesktopStories).
         DesktopStories.CHAT -> storyChat(request)
         DesktopMentions.CHAT -> mentionChat(request)
+        // Stufe 22: Mitglieder einer Netz-Gruppe verwalten (DesktopNetMembers).
+        DesktopNetMembers.MEMBER -> netMember(request)
+        DesktopNetMembers.CANDIDATES -> netMemberCandidates(session, request)
         "callStart", "callAccept", "callDecline", "callHangUp", "callJoin", "callTake", "callTransfer", "callMute", "callCamera", "callSignal" ->
             calls.handle(session, request)
         "sosAlerts" -> obj("alerts" to sosJson(session, sos.incoming().first()))
@@ -1850,6 +1853,24 @@ internal class DesktopApi(
         val keys = members.map { it.memberKey }
         val pictures = if (group) NetAvatars.memberPictures(keys, repo.identities::isMine, settings.profile.value.avatarPath, netPeople(keys)) else emptyMap()
         val mentionable = mentionPeopleOf(conv)
+        // Stufe 22: Mitgliederverwaltung (was ich darf, Gebannte); dazu die Zahl aller Mitglieder (gekürzte Liste).
+        val memberFields = if (group) {
+            val options = repo.networks?.memberOptions(conv) ?: eu.threedns.meshup.networks.NetMembers.Options.NONE
+            val bans = db.groups().bans(conv.id)
+            val bannedPeople = db.net().extContacts(bans.map { it.memberKey }).associateBy { it.id }
+            val banned = bans.map { b ->
+                val person = bannedPeople[b.memberKey]
+                obj(
+                    "key" to b.memberKey,
+                    "name" to (b.name.takeIf { it.isNotBlank() } ?: person?.name?.takeIf { it.isNotBlank() } ?: Strings.get(R.string.net_unknown_contact)),
+                    "detail" to person?.let { repo.networks?.identifiersOf(it) }?.firstOrNull()?.removePrefix("tel:"),
+                )
+            }
+            val invited = repo.networks?.invited?.value?.get(conv.id).orEmpty().map { obj("key" to it.key, "name" to it.name.ifBlank { Strings.get(R.string.net_unknown_contact) }) }
+            DesktopNetMembers.infoFields(options, maxOf(conv.netMemberCount, members.size), banned, invited)
+        } else {
+            emptyArray()
+        }
         val phones = ext?.let { repo.networks?.identifiersOf(it) }.orEmpty().filter { it.startsWith("tel:") }
             .map { n -> runCatching { android.telephony.PhoneNumberUtils.formatNumber(n.removePrefix("tel:"), Locale.getDefault().country) }.getOrNull() ?: n.removePrefix("tel:") }
         return obj(
@@ -1870,6 +1891,7 @@ internal class DesktopApi(
             "active" to conv.active,
             "disappearing" to conv.disappearingMs,
             "security" to Strings.get(R.string.net_security_text, label, operator),
+            *memberFields,
             "members" to JsonArray(
                 members.map { mm ->
                     val mine = repo.identities.isMine(mm.memberKey)
@@ -2194,6 +2216,72 @@ internal class DesktopApi(
         return obj("chat" to (chat ?: fail(R.string.desktop_error_start_failed)))
     }
 
+    /**
+     * Stufe 22 ([DesktopNetMembers.MEMBER]): Mitglied einer Netz-Gruppe entfernen, bannen, entbannen bzw. einladen – derselbe
+     * Weg wie in der Netz-Info der App (Networks.memberAction). Nur, was ich dort auch angeboten bekäme (NOT_ALLOWED);
+     * dauert es länger als [DesktopNetMembers.WAIT_MS], läuft es weiter und die Antwort sagt `pending`.
+     */
+    private suspend fun netMember(request: JsonObject): JsonObject {
+        val conv = repo.getConversation(chatOf(request))?.takeIf { it.type == ConversationType.NETWORK } ?: fail(R.string.desktop_error_chat_not_found)
+        val networks = repo.networks ?: fail(R.string.desktop_error_chat_not_allowed)
+        val action = DesktopNetMembers.action(request) ?: fail(R.string.desktop_error_bad_request)
+        val options = networks.memberOptions(conv)
+        val member = request.str("member")?.takeIf { NetIds.isExternal(it) }
+        // An einem Eingeladenen heißt „kick“: Einladung zurückziehen.
+        val invited = member != null && networks.invited.value[conv.id].orEmpty().any { it.key == member }
+        if (!DesktopNetMembers.allowed(options, action, invited)) fail(R.string.desktop_error_not_allowed)
+        val identifier = DesktopNetMembers.identifier(request)
+        val reason = request.str("reason")?.takeIf { options.reason }
+        // Ein Mitglied (x:-ID) – oder zum Einladen eine Nummer bzw. Kennung.
+        val byIdentifier = member == null && action == eu.threedns.meshup.networks.NetMembers.INVITE && identifier != null
+        if (member == null && !byIdentifier) fail(R.string.desktop_error_bad_request)
+        val result = withTimeoutOrNull(DesktopNetMembers.WAIT_MS) {
+            if (member != null) networks.memberAction(conv, member, action, reason) else networks.inviteByIdentifier(conv, identifier!!)
+        } ?: return obj("pending" to true)
+        result.onFailure {
+            throw DesktopError(ERROR_CODES.getValue(R.string.desktop_error_member_failed), it.message?.takeIf { m -> m.isNotBlank() } ?: Strings.get(R.string.desktop_error_member_failed))
+        }
+        return obj()
+    }
+
+    /**
+     * Stufe 22 ([DesktopNetMembers.CANDIDATES]): wen man in die Netz-Gruppe hinzufügen kann (Kontakte des Netzes ohne
+     * Mitglieder und Gebannte, wie „Mitglieder hinzufügen“ in der App) und ob per Telefonnummer bzw. Kennung.
+     */
+    private suspend fun netMemberCandidates(session: Session, request: JsonObject): JsonObject {
+        val conv = repo.getConversation(chatOf(request))?.takeIf { it.type == ConversationType.NETWORK } ?: fail(R.string.desktop_error_chat_not_found)
+        val networks = repo.networks ?: fail(R.string.desktop_error_chat_not_allowed)
+        if (!networks.memberOptions(conv).invite) fail(R.string.desktop_error_not_allowed)
+        val bridgeKey = conv.bridgeKey ?: fail(R.string.desktop_error_chat_not_allowed)
+        val network = conv.network.orEmpty()
+        val contacts = withTimeoutOrNull(DesktopNetMembers.WAIT_MS) { networks.contacts(bridgeKey, network) }
+            ?: Result.failure(IllegalStateException(Strings.get(R.string.net_error_bridge_silent, networks.displayName(network))))
+        val list = contacts.getOrElse {
+            throw DesktopError(ERROR_CODES.getValue(R.string.desktop_error_member_failed), it.message?.takeIf { m -> m.isNotBlank() } ?: Strings.get(R.string.desktop_error_member_failed))
+        }
+        val taken = (repo.members(conv.id).map { it.memberKey } + db.groups().bans(conv.id).map { it.memberKey }).toSet()
+        val candidates = networks.memberCandidates(conv, list, taken)
+        val people = db.net().observeExtContacts(bridgeKey).first()
+        val pictures = people.associateBy { it.id }
+        val bridge = db.net().bridge(bridgeKey)
+        return obj(
+            "contacts" to JsonArray(
+                candidates.map { c ->
+                    obj(
+                        "key" to c.id,
+                        "name" to c.name,
+                        "about" to (c.identifiers.firstOrNull { it.startsWith("tel:") }?.removePrefix("tel:") ?: c.identifiers.firstOrNull()),
+                        "avatarId" to pictures[c.id]?.avatarPath?.let(session::register),
+                    )
+                },
+            ),
+            "phone" to (bridge != null && networks.phoneLookup(bridge, network, people)),
+            // Nicht „id“: Das ist schon die Kennung der Antwort.
+            "byId" to (bridge != null && networks.idLookup(bridge, network)),
+            "idHint" to bridge?.let { networks.idHint(it, network) },
+        )
+    }
+
     /** Wen man in [conv] erwähnen kann bzw. wer erwähnt ist (data.MentionPeople) – nur Gruppen und Netz-Gruppen. */
     private suspend fun mentionPeopleOf(conv: ConversationEntity): Map<String, MentionPerson> {
         val group = conv.type == ConversationType.GROUP || conv.type == ConversationType.NETWORK && conv.peerKey == null
@@ -2412,6 +2500,7 @@ internal class DesktopApi(
                 R.string.desktop_error_locreq_open to "LOCREQ_OPEN",
                 R.string.desktop_error_locreq_sharing to "LOCREQ_SHARING",
                 R.string.desktop_error_maps_off to "MAPS_OFF",
+                R.string.desktop_error_member_failed to "MEMBER_FAILED",
                 R.string.desktop_error_message_missing to "MESSAGE_MISSING",
                 R.string.desktop_error_message_not_found to "MESSAGE_NOT_FOUND",
                 R.string.desktop_error_name_empty to "NAME_EMPTY",

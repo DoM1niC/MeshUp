@@ -123,7 +123,7 @@ test('Stufe 20: aus dem Status in den Chat mit dem Verfasser', () => {
 });
 
 test('Stufe 21: Erwähnungen in Gruppen – Felder an send, edit, schedule und chatInfo, dazu „mentionChat“', () => {
-  assert.equal(C.API_LEVEL, 21);
+  assert.ok(C.API_LEVEL >= 21);
   assert.equal(C.requiredLevel('mentionChat'), 21);
   assert.ok(!C.supports(20, 'mentions'), 'ältere Handys überlesen mentions und kennen mentionName nicht');
   assert.ok(C.supports(21, 'mentions'));
@@ -131,7 +131,17 @@ test('Stufe 21: Erwähnungen in Gruppen – Felder an send, edit, schedule und c
   // Gesendet wird mit denselben Anfragen wie bisher.
   for (const t of ['send', 'schedule']) assert.equal(C.requiredLevel(t), 1, t);
   assert.equal(C.requiredLevel('edit'), 2);
-  assert.equal(Math.max(...Object.values(C.REQUEST_LEVEL)), 21, 'mentionChat ist die neueste Anfrage');
+  assert.ok(Math.max(...Object.values(C.REQUEST_LEVEL)) >= 21);
+});
+
+test('Stufe 22: Mitglieder einer Netz-Gruppe verwalten – „netMember“ und „netMemberCandidates“', () => {
+  assert.equal(C.API_LEVEL, 22);
+  for (const t of ['netMember', 'netMemberCandidates']) assert.equal(C.requiredLevel(t), 22, t);
+  assert.ok(!C.supports(21, 'netMembers'), 'ältere Handys kennen die Anfragen nicht');
+  assert.ok(C.supports(22, 'netMembers'));
+  // Die Info selbst (samt memberCount) gibt es wie bisher.
+  assert.equal(C.requiredLevel('chatInfo'), 2);
+  assert.equal(Math.max(...Object.values(C.REQUEST_LEVEL)), 22, 'netMember ist die neueste Anfrage');
 });
 
 test('Veraltet ist, was eine Funktion dieses Computers nicht kann', () => {

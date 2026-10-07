@@ -199,6 +199,8 @@
     <string name="desktop_error_bad_request">Ungültige Anfrage</string>
     <string name="desktop_error_name_empty">Der Name darf nicht leer sein</string>
     <string name="desktop_error_start_failed">Chat ließ sich nicht anlegen</string>
+    <!-- Mitglieder einer Netz-Gruppe am Computer verwalten (Funktionsstufe 22) -->
+    <string name="desktop_error_member_failed">Mitglied ließ sich nicht ändern</string>
     <string name="desktop_sending">Wird vom Computer gesendet …</string>
     <!-- Status am Computer erstellen (Funktionsstufe 18) -->
     <string name="desktop_error_video">Video konnte nicht gelesen werden</string>

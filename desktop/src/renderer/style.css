@@ -5960,6 +5960,44 @@ button.member-row:hover {
   min-width: 0;
 }
 
+/* Mitgliederliste der Gruppeninfo (panels.js memberListEl): Die Suche blendet Zeilen nur aus; Zeilen außerhalb des Bilds
+   zeichnet der Browser nicht – so bleiben auch 1000 Mitglieder flüssig. */
+.member-list > [hidden] {
+  display: none !important;
+}
+
+.member-list > .member-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 56px;
+}
+
+.search.member-search {
+  margin: 6px 0 4px;
+}
+
+.member-none,
+.member-more {
+  padding: 8px 4px;
+}
+
+.member-row.busy {
+  opacity: 0.6;
+}
+
+.round-icon.banned {
+  background: transparent;
+  color: var(--danger);
+}
+
+.round-icon.invited {
+  background: var(--field);
+  color: var(--text-2);
+}
+
+.pick-actions {
+  padding: 0 4px 4px;
+}
+
 .round-icon {
   width: 40px;
   height: 40px;

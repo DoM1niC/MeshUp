@@ -20,10 +20,10 @@ class DesktopLevel21Test {
 
     @Test
     fun mentionsCameWithLevel21() {
-        assertEquals(21, DesktopProtocol.API_LEVEL)
+        assertTrue(DesktopProtocol.API_LEVEL >= 21)
         assertEquals(21, DesktopMentions.API)
         assertEquals("mentionChat", DesktopMentions.CHAT)
-        assertEquals(21, DesktopProtocol.hello("Handy", null, "1.0", null).int("api"))
+        assertEquals(DesktopProtocol.API_LEVEL, DesktopProtocol.hello("Handy", null, "1.0", null).int("api"))
     }
 
     @Test
@@ -88,7 +88,7 @@ class DesktopLevel21Test {
     @Test
     fun computerKnowsLevel21() {
         val compat = File("../desktop/src/renderer/phonecompat.js").readText()
-        assertEquals(21, Regex("""const API_LEVEL = (\d+);""").find(compat)!!.groupValues[1].toInt())
+        assertTrue(Regex("""const API_LEVEL = (\d+);""").find(compat)!!.groupValues[1].toInt() >= 21)
         assertEquals("mentionChat", Regex("""const LEVEL_21 = '([^']*)';""").find(compat)!!.groupValues[1])
         assertTrue(Regex("""\bmentions: 21,""").containsMatchIn(compat))
         val sim = File("../desktop/tools/phone-sim.js").readText()
