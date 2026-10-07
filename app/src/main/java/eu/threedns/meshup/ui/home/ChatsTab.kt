@@ -131,6 +131,7 @@ fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String)
     val chatNetworks by vm.chatNetworks.collectAsStateWithLifecycle()
     val networkNames by vm.networkNames.collectAsStateWithLifecycle()
     val netTyping by vm.netTyping.collectAsStateWithLifecycle()
+    val netPresence by vm.netPresence.collectAsStateWithLifecycle()
     // Gemerkter Netz-Filter gilt erst, wenn das Netz (wieder) Chats hat – die Liste ist beim Start kurz leer, deshalb nicht
     // vergessen, nur nicht anwenden.
     val activeNet = netFilter?.takeIf { it in chatNetworks }
@@ -209,8 +210,10 @@ fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String)
                 // Ring wie bei Instagram, solange der Kontakt Status hat; Tippen aufs Bild öffnet sie.
                 storyRing = row.conversation.peerKey?.let { storyRings[it] },
                 onStory = { row.conversation.peerKey?.let { nav.open(StoryViewer(it)) } },
-                // Grüner Punkt = App gerade geöffnet (sofern geteilt), nicht bloß „in Reichweite“.
-                online = eu.threedns.meshup.ui.components.PresenceText.isOnline(row.conversation.peerKey, presence, settings),
+                // Grüner Punkt = App gerade geöffnet (sofern geteilt), nicht bloß „in Reichweite“; bei Netz-Einzelchats der
+                // Online-Status laut Bridge, mit denselben Regeln wie im Chat (NetPresenceRules).
+                online = eu.threedns.meshup.ui.components.PresenceText.isOnline(row.conversation.peerKey, presence, settings) ||
+                    eu.threedns.meshup.networks.NetPresenceRules.isOnline(row.conversation.peerKey?.let { netPresence[it] }, settings),
                 typing = typingText(row, typing, netTyping)?.let { stringResource(it) },
                 network = row.conversation.network?.takeIf { row.conversation.type == ConversationType.NETWORK }?.let { n -> networkNames[n] ?: n.replaceFirstChar { it.titlecase() } },
                 selected = id in selection,

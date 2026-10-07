@@ -633,8 +633,9 @@ internal class DesktopApi(
         val presence = engine.presence.value
         val s = settings.settings.value
         val status = keys.associateWith { PresenceText.status(it, contacts[it], presence, s) }
-        // Nicht am Text „online“ festmachen – der ist übersetzt.
-        val online = keys.filter { PresenceText.isOnline(it, presence, s) }.toSet()
+        // Nicht am Text „online“ festmachen – der ist übersetzt. Netz-Einzelchats: Online-Status laut Bridge (Punkt am Bild).
+        val netPresence = repo.networks?.presence?.value.orEmpty()
+        val online = keys.filter { PresenceText.isOnline(it, presence, s) || eu.threedns.meshup.networks.NetPresenceRules.isOnline(netPresence[it], s) }.toSet()
         val admin = repo.adminGroups().first().mapTo(HashSet()) { it.id }
         // Wer in einer Gruppe tippt, tippt nicht im Einzelchat (wie in der Chatliste der App).
         val typingPeers = typing.filterValues { it.groupId == null }.keys

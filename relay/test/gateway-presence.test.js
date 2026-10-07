@@ -191,6 +191,34 @@ test('Online-Status: „schaut hin“ der Geräte → net.cmd presence, net.pres
   assert.equal(gw.watching.size, 0);
 });
 
+test('Online-Status: Wer sich (wieder) verbindet, bekommt die frischen bekannten Stände gleich mit (Punkt in der Chatliste)', async (t) => {
+  const ctx = await setup(t);
+  const { a, d1, ghostId, gw, bridge, online } = ctx;
+  const fromA = presenceFrames(a);
+  // Matrix meldet den Online-Status laufend, ohne dass jemand hinschaut.
+  bridge.emitVolatile('net.presence', { ghostId, online: true, at: 1791090700000 });
+  await until(() => fromA.length === 1, 3000, 'NET_PRESENCE an A');
+  d1.close();
+  await until(() => !gw.peers.hasSession(d1.key), 3000, 'D1 getrennt');
+  // D1 kommt wieder: der bekannte Stand kommt mit, ohne neues net.presence.
+  const again = new SimDevice({ keys: d1.keys, account: d1.account, name: 'D1', features: d1.features, list: d1.list, listVersion: d1.listVersion });
+  const fromAgain = presenceFrames(again);
+  t.after(() => again.close());
+  await online(again);
+  await until(() => fromAgain.length === 1, 3000, 'bekannter Stand nach dem Verbinden');
+  assert.deepEqual(fromAgain[0], { ghostId, online: true, lastSeen: 0, at: 1791090700000 });
+  // Zu alt (über 10 min): nicht mehr.
+  ctx.clock.offset = 11 * 60 * 1000;
+  again.close();
+  await until(() => !gw.peers.hasSession(d1.key), 3000, 'wieder getrennt');
+  const late = new SimDevice({ keys: d1.keys, account: d1.account, name: 'D1', features: d1.features, list: d1.list, listVersion: d1.listVersion });
+  const fromLate = presenceFrames(late);
+  t.after(() => late.close());
+  await online(late);
+  await wait(300);
+  assert.equal(fromLate.length, 0);
+});
+
 test('Online-Status: ältere Bridge ohne presence.v1 bekommt kein presence', async (t) => {
   const ctx = await setup(t, { presence: false });
   const { a, chatId, presenceCmds, gw } = ctx;

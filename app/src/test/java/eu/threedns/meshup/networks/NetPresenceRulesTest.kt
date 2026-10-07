@@ -50,6 +50,18 @@ class NetPresenceRulesTest {
     }
 
     @Test
+    fun listDotOnlyWhenTheHeaderSaysOnline() {
+        val online = NetPresenceView(online = true, lastSeen = 0, at = 1000)
+        assertTrue(NetPresenceRules.isOnline(online, everyone))
+        assertFalse("unbekannt", NetPresenceRules.isOnline(null, everyone))
+        assertFalse("offline", NetPresenceRules.isOnline(online.copy(online = false, lastSeen = 5), everyone))
+        // Austausch aus bzw. eigener Online-Status verborgen: auch kein Punkt.
+        assertFalse(NetPresenceRules.isOnline(online, everyone.copy(netPresence = false)))
+        assertFalse(NetPresenceRules.isOnline(online, everyone.copy(lastSeenVisibility = Visibility.NOBODY, onlineVisibility = OnlineVisibility.SAME_AS_LAST_SEEN)))
+        assertTrue(NetPresenceRules.isOnline(online, everyone.copy(lastSeenVisibility = Visibility.NOBODY, onlineVisibility = OnlineVisibility.EVERYONE)))
+    }
+
+    @Test
     fun incomingPresenceIsClamped() {
         val now = 1_791_090_800_000
         val ghost = "@whatsapp_lid-227100908883975:bridge.meshup.invalid"

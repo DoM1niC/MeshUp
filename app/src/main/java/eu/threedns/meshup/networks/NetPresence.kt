@@ -50,6 +50,9 @@ object NetPresenceRules {
         }
     }
 
+    /** Punkt „online“ am Profilbild (Chatliste): nur, was auch der Kopf des Chats als „online“ zeigte, und nur bei Austausch. */
+    fun isOnline(p: NetPresenceView?, s: AppSettings): Boolean = p?.online == true && allowed(s) && line(p, 0, s) == Line.Online
+
     /**
      * Abgleich „schaut hin“: Welche Chats neu zu melden ([Plan.start]) und welche abzumelden sind ([Plan.stop]) – ein Chat,
      * dessen Ziel sich änderte, wird ab- und neu gemeldet.

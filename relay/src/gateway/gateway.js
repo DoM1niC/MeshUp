@@ -559,6 +559,8 @@ class Gateway {
       s.send(FrameType.PROFILE_REQUEST);
       if (this.speaksNet(device) && !this.owner.info(device)?.snapshotAt) this.sendSnapshot(device);
       this.media.onSession(device);
+      // Bekannter Online-Status (frisch): gleich mit – der Punkt in der Chatliste steht dann schon nach dem Aufwachen.
+      if (this.speaksNet(device)) this.sendAllCachedPresence(s);
     }
     this.flushDevice(device);
     // Quittungen der letzten Zeit (MeshEngine.onLinkUp, Schritt 3): Ging eine verloren, weil die Verbindung gerade
@@ -1883,6 +1885,16 @@ class Gateway {
     this.presence.delete(p.ghostId);
     this.presence.set(p.ghostId, { ...p, receivedAt: this.now() });
     if (this.presence.size > MAX_PRESENCE_CACHE) this.presence.delete(this.presence.keys().next().value);
+  }
+
+  /** Alle frischen Online-Stände an ein eben verbundenes Gerät (Matrix meldet sie laufend, nicht nur auf Abo). */
+  sendAllCachedPresence(s) {
+    const now = this.now();
+    for (const p of this.presence.values()) {
+      if (now - p.receivedAt > PRESENCE_CACHE_MS) continue;
+      const { receivedAt, ...body } = p;
+      s.send(FrameType.NET_PRESENCE, payload.encodeClass('NetPresence', body));
+    }
   }
 
   /** Den zuletzt gemeldeten Online-Status des Gegenübers eines Einzelchats an ein Gerät (falls frisch genug). */

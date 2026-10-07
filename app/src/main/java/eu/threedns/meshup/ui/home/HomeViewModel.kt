@@ -34,6 +34,9 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
     val networkNames = c.networks.networkNames
     val chatNetworks: StateFlow<List<String>> = stateOf(c.db.net().observeChatNetworks(), emptyList())
     val presence = c.engine.presence
+
+    /** Online-Status von Netz-Kontakten laut Bridge (Matrix laufend, WhatsApp nur bei geöffnetem Chat). */
+    val netPresence = c.networks.presence
     val unreadChats = stateOf(c.repository.unreadChats, 0)
 
     /**
