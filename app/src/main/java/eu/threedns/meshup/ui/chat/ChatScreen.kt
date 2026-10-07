@@ -147,6 +147,7 @@ import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
 import eu.threedns.meshup.ui.theme.MeshTheme
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import eu.threedns.meshup.ui.nav.SendLocation
 import eu.threedns.meshup.ui.nav.MediaGallery
@@ -638,14 +639,20 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
         }
     }
 
-    // Ältere Nachrichten nachladen, wenn man oben ankommt.
+    // Ältere Nachrichten nachladen, wenn man oben ankommt. Gezählt wird, wie weit die oberste sichtbare Zeile vom Anfang
+    // der Liste weg ist (die aktuelle Liste, nicht die vom ersten Bild – die war leer, und dann galt jede Bewegung als
+    // „oben“): Neue Nachrichten unten ändern das nicht. Vorher fragte so jede gesendete Nachricht in einem kurzen Netz-Chat
+    // die Bridge nach älterem Verlauf – bei Matrix 49 Ereignisse, und die Bestätigung des Gesendeten wartete dahinter.
     LaunchedEffect(listState) {
-        snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
+        snapshotFlow {
+            currentItems.takeIf { it.isNotEmpty() }?.let { it.size - 1 - (listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) }
+        }
+            .filterNotNull()
             .distinctUntilChanged()
-            .collect { last ->
-                if (last >= items.size - 10) vm.loadMore()
+            .collect { fromTop ->
+                if (fromTop < 10) vm.loadMore()
                 // Netz-Chat: alles Gespeicherte geladen und oben angekommen – ältere Nachrichten bei der Bridge nachfragen.
-                if (last >= items.size - 3 && !vm.canLoadMore) vm.loadOlderFromNetwork()
+                if (fromTop < 3 && !vm.canLoadMore) vm.loadOlderFromNetwork()
             }
     }
     // Nach dem eigenen Senden nach unten springen — und bei neuen Nachrichten, wenn man schon unten ist (dann gelesen).
