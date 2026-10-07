@@ -113,6 +113,11 @@ data class ConversationEntity(
     @ColumnInfo(defaultValue = "0") val netFavorite: Boolean = false,
     /** Erwähnungen im Entwurf [draft] (util.Mentions.encode, JSON); null = keine. */
     val draftMentions: String? = null,
+    /**
+     * Netz-Gruppe: Zahl der Mitglieder laut Bridge (NetChat.memberCount, Bridge-Link 1.14) – große Gruppen kommen mit einer
+     * gekürzten Liste (höchstens 1000, Admins und Aktive zuerst). 0 = keine Angabe, dann zählt die Liste.
+     */
+    @ColumnInfo(defaultValue = "0") val netMemberCount: Int = 0,
 )
 
 /**

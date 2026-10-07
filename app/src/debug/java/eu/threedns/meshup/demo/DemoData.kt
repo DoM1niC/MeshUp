@@ -15,11 +15,14 @@ import eu.threedns.meshup.data.MyProfile
 import eu.threedns.meshup.data.Polls
 import eu.threedns.meshup.data.Stories
 import eu.threedns.meshup.data.ThemeMode
+import eu.threedns.meshup.data.db.BridgeEntity
 import eu.threedns.meshup.data.db.CallEntity
 import eu.threedns.meshup.data.db.CallStatus
 import eu.threedns.meshup.data.db.ContactEntity
 import eu.threedns.meshup.data.db.ConversationEntity
 import eu.threedns.meshup.data.db.ConversationType
+import eu.threedns.meshup.data.db.ExtContactEntity
+import eu.threedns.meshup.data.db.GroupBanEntity
 import eu.threedns.meshup.data.db.GroupMemberEntity
 import eu.threedns.meshup.data.db.MessageEntity
 import eu.threedns.meshup.data.db.MessageKind
@@ -34,6 +37,7 @@ import eu.threedns.meshup.data.db.StoryViewEntity
 import eu.threedns.meshup.delivery.DeliveryPath
 import eu.threedns.meshup.demo.DemoImages.Motif
 import eu.threedns.meshup.demo.DemoImages.Scene
+import eu.threedns.meshup.networks.NetIds
 import java.io.File
 import java.util.Calendar
 import java.util.Locale
@@ -907,9 +911,66 @@ class DemoData(private val c: AppContainer) {
         Log.i(TAG, "Helle Status angelegt")
     }
 
+    /**
+     * Eine Matrix-Gruppe über eine Schein-Bridge ohne Gegenstelle – für die Mitgliederverwaltung (Bridge-Link 1.14): 40 von
+     * 1234 Mitgliedern, ich Admin, eine Gebannte. Info, Suche, Menü und Rückfragen lassen sich so ansehen; Befehle laufen
+     * ins Leere (nach einer Weile „Bridge antwortet nicht“). Entfernen mit cmd netgroup-clear.
+     */
+    suspend fun netGroup() {
+        clearNetGroup()
+        val now = System.currentTimeMillis()
+        val net = db.net()
+        net.upsertBridge(BridgeEntity(key = DEMO_BRIDGE, name = "Demo-Bridge", ownerAccount = me, pairedAt = now, features = """["member.v1"]""", createdAt = now))
+        val id = NetIds.chat(DEMO_BRIDGE, DEMO_NET_CHAT)
+        db.conversations().upsert(
+            ConversationEntity(
+                id = id,
+                type = ConversationType.NETWORK,
+                title = "Projekt (Matrix)",
+                createdAt = now,
+                lastActivity = now,
+                network = "matrix",
+                bridgeKey = DEMO_BRIDGE,
+                remoteChatId = DEMO_NET_CHAT,
+                netKind = "group",
+                capabilities = """{"reply":2,"member_actions":{"ban":2.0,"invite":2,"kick":2,"leave":2,"revoke_invite":2}}""",
+                netMemberCount = 1234,
+            ),
+        )
+        val first = listOf("Carl", "José", "Zoë", "Jürgen", "Mia", "Noah", "Lea", "Ben", "Emma", "Paul", "Lina", "Finn", "Ida", "Tim", "Ella", "Jan", "Nora", "Leo", "Ava", "Max")
+        val people = listOf("Chefin" to "chefin") + (0 until 38).map { i -> "${first[i % first.size]} ${'A' + i / first.size}." to "user$i" }
+        val members = mutableListOf(GroupMemberEntity(id, me, "Anna", admin = true))
+        for ((index, p) in people.withIndex()) {
+            val (name, user) = p
+            val ghost = "@matrix_=40$user=3aexample.org:bridge.meshup.invalid"
+            val key = NetIds.ghost(DEMO_BRIDGE, "matrix", ghost)
+            val identifiers = if (index == 4) """["tel:+491701234567"]""" else "[\"@$user:example.org\"]"
+            net.upsertExtContact(ExtContactEntity(key, DEMO_BRIDGE, "matrix", ghost, name = name, identifiers = identifiers, updatedAt = now))
+            members += GroupMemberEntity(id, key, name, admin = index == 0)
+        }
+        db.groups().upsertAll(members)
+        val dora = NetIds.ghost(DEMO_BRIDGE, "matrix", "@matrix_=40dora=3aexample.org:bridge.meshup.invalid")
+        db.groups().upsertBans(listOf(GroupBanEntity(id, dora, "Dora", now)))
+        Log.i(TAG, "Netz-Gruppe angelegt: $id")
+    }
+
+    /** Die Demo-Netz-Gruppe samt Schein-Bridge wieder entfernen. */
+    suspend fun clearNetGroup() {
+        val id = NetIds.chat(DEMO_BRIDGE, DEMO_NET_CHAT)
+        db.groups().deleteAll(id)
+        db.groups().deleteBans(id)
+        db.conversations().delete(id)
+        db.net().deleteExtContacts(DEMO_BRIDGE)
+        db.net().deleteBridge(DEMO_BRIDGE)
+    }
+
     companion object {
         const val TAG = "MeshUpDemo"
         const val DEMO_PREFIX = "demo-"
+
+        /** Schein-Bridge der Demo-Netz-Gruppe (ohne Gegenstelle). */
+        val DEMO_BRIDGE: String = Crypto.sha256("meshup-demo/bridge".toByteArray()).toHex()
+        const val DEMO_NET_CHAT = "!demoprojekt:bridge.meshup.invalid"
 
         fun themeOf(value: String?): Int? = when (value?.lowercase()) {
             "dark" -> ThemeMode.DARK

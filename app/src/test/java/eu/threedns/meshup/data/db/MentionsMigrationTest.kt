@@ -10,6 +10,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.lang.reflect.Proxy
@@ -30,7 +31,7 @@ class MentionsMigrationTest {
     fun stepsOneVersion() {
         assertEquals(29, migration.startVersion)
         assertEquals(migration.startVersion + 1, migration.endVersion)
-        assertEquals(DB_VERSION, migration.endVersion)
+        assertTrue(migration.endVersion <= DB_VERSION)
     }
 
     @Test

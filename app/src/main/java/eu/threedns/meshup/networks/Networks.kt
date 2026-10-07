@@ -22,6 +22,7 @@ import eu.threedns.meshup.data.db.ContactEntity
 import eu.threedns.meshup.data.db.ConversationEntity
 import eu.threedns.meshup.data.db.ConversationType
 import eu.threedns.meshup.data.db.ExtContactEntity
+import eu.threedns.meshup.data.db.GroupBanEntity
 import eu.threedns.meshup.data.db.GroupMemberEntity
 import eu.threedns.meshup.data.db.MessageEntity
 import eu.threedns.meshup.data.db.MessageKind
@@ -59,6 +60,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -76,6 +78,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -225,6 +228,34 @@ class Networks(
 
     /** Profilbilder, die nicht kamen: erst nach einer Pause wieder holen (je Besitzer und Bild, siehe [NetAvatarBackoff]). */
     private val avatarBackoff = NetAvatarBackoff(android.os.SystemClock::elapsedRealtime)
+
+    /** Meine Rolle je Netz-Gruppe (App-ID) laut letztem NetChat seit dem Start; "" = ohne Angabe ([NetMembers.ownRole]). */
+    private val ownRoles = ConcurrentHashMap<String, String>()
+
+    /** Ghost-IDs zu Mitgliedern, deren x:-ID eine Prüfsumme ist und sich nicht umkehren lässt ([NetIds.ghostIdOf]). */
+    private val memberGhosts = ConcurrentHashMap<String, String>()
+
+    /** Zähler je Netz-Chat (App-ID): wächst mit jedem gespeicherten NetChat – darauf wartet [memberAction]. */
+    private val chatVersions = MutableStateFlow<Map<String, Long>>(emptyMap())
+
+    private val _memberOps = MutableStateFlow<Map<String, Map<String, String>>>(emptyMap())
+
+    /**
+     * Mitglieder-Aktionen, deren Ergebnis bzw. neuer Stand noch aussteht: Chat (App-ID) → Mitglied (x:-ID) → Aktion. Solange
+     * dreht in der Gruppeninfo der Kreis am Mitglied.
+     */
+    val memberOps: StateFlow<Map<String, Map<String, String>>> = _memberOps.asStateFlow()
+
+    /** Ein eingeladenes, noch nicht beigetretenes Mitglied einer Netz-Gruppe (Matrix): x:-ID und Name. */
+    data class Invited(val key: String, val name: String)
+
+    private val _invited = MutableStateFlow<Map<String, List<Invited>>>(emptyMap())
+
+    /**
+     * Eingeladene je Netz-Gruppe (App-ID) laut letztem NetChat seit dem Start – nur im Speicher (Abschnitt „Eingeladen“ der
+     * Info, Einladung zurückziehen); sie zählen nicht als Mitglieder.
+     */
+    val invited: StateFlow<Map<String, List<Invited>>> = _invited.asStateFlow()
 
     init {
         scope.launch { runCatching { net.bridges().forEach { bridgeKeys += it.key } } }
@@ -527,10 +558,27 @@ class Networks(
             netLogin = c.login?.takeIf { it.isNotBlank() } ?: existing?.netLogin,
             netFavorite = netFavorite ?: existing?.netFavorite ?: false,
             favorite = NetChatState.favorite(existing?.favorite ?: false, existing?.netFavorite ?: false, netFavorite),
+            // Seit Bridge-Link 1.14: alle Mitglieder, auch wenn die Liste gekürzt ist (0 = keine Angabe).
+            netMemberCount = c.memberCount.coerceAtLeast(0),
         )
         val members = c.members.filter { it.membership == "join" }.take(MAX_MEMBERS).map { m ->
             val key = if (NetIds.isOwner(m.id, b.remoteOwner)) myKey else NetIds.ghost(b.key, c.network, m.id)
-            GroupMemberEntity(id, key, m.name.orEmpty().take(ChatRepository.MAX_NAME), admin = m.role == "admin")
+            // Admin auch als „owner“ o. Ä. (NetMembers.roleOf) – die Bridge nennt bisher „admin“ bzw. „member“.
+            GroupMemberEntity(id, key, m.name.orEmpty().take(ChatRepository.MAX_NAME), admin = NetMembers.isAdmin(m.role))
+        }
+        // Gebannte (Bridge-Link 1.14, etwa in Matrix-Räumen): Abschnitt „Gebannt“ der Gruppeninfo, in group_bans wie bei MeshUp-Gruppen.
+        val banned = c.members.filter { it.membership == NetMembers.MEMBERSHIP_BAN && !NetIds.isOwner(it.id, b.remoteOwner) }.take(MAX_MEMBERS)
+        // Meine Rolle laut Bridge (fehlt sie, darf ich vielleicht trotzdem – NetMembers.ownRole) und die Ghost-IDs zu x:-IDs,
+        // die sich nicht umkehren lassen – beides für die Mitgliederverwaltung.
+        ownRoles[id] = c.members.firstOrNull { NetIds.isOwner(it.id, b.remoteOwner) }?.role.orEmpty()
+        val invitedNow = c.members.filter { it.membership == NetMembers.MEMBERSHIP_INVITE && !NetIds.isOwner(it.id, b.remoteOwner) }.take(MAX_MEMBERS).map { m ->
+            Invited(NetIds.ghost(b.key, c.network, m.id), m.name.orEmpty().take(ChatRepository.MAX_NAME))
+        }.distinctBy { it.key }
+        _invited.update { if (invitedNow.isEmpty()) it - id else it + (id to invitedNow) }
+        for (m in c.members.take(MAX_MEMBERS)) {
+            if (NetIds.isOwner(m.id, b.remoteOwner)) continue
+            val key = NetIds.ghost(b.key, c.network, m.id)
+            if (NetIds.ghostIdOf(key) != m.id) memberGhosts[key] = m.id
         }
         db.withWriteTransaction {
             conversations.upsert(conv)
@@ -539,6 +587,16 @@ class Networks(
             val joined = NetReceipts.joinedAt(previous, members.map { it.memberKey }, mark = net.newestTimestamp(id) ?: 0)
             db.groups().deleteAll(id)
             if (members.isNotEmpty()) db.groups().upsertAll(members.map { it.copy(joinedAt = joined[it.memberKey] ?: 0) })
+            val bannedAt = db.groups().bans(id).associate { it.memberKey to it.bannedAt }
+            db.groups().deleteBans(id)
+            if (banned.isNotEmpty()) {
+                db.groups().upsertBans(
+                    banned.map { m ->
+                        val key = NetIds.ghost(b.key, c.network, m.id)
+                        GroupBanEntity(id, key, m.name.orEmpty().take(ChatRepository.MAX_NAME), bannedAt[key] ?: now)
+                    },
+                )
+            }
             // Im Netz als ungelesen markiert (etwa am Handy, Bridge-Link 1.6): wie „Als ungelesen markieren“ hier – der Chat
             // zählt als ungelesen (mindestens 1), bis man ihn liest. Im Netz aufgehoben: nur diese Markierung zurücknehmen
             // (Zähler zurück auf die ungelesenen Nachrichten), echtes Ungelesenes bleibt.
@@ -548,6 +606,8 @@ class Networks(
                 conversations.recountUnread(id)
             }
         }
+        // Neuer Stand gespeichert: Wer auf ihn wartet (Mitglieder-Aktion), schaut nach.
+        chatVersions.update { it + (id to ((it[id] ?: 0L) + 1)) }
         // Teilnehmer, die die Bridge (noch) nicht als Ghost gemeldet hat: wenigstens mit dem Namen aus der Mitgliederliste.
         for (m in c.members.take(MAX_MEMBERS)) {
             if (NetIds.isOwner(m.id, b.remoteOwner) || m.name.isNullOrBlank()) continue
@@ -558,7 +618,13 @@ class Networks(
         }
         // Gelesen bis …: auf einem anderen Gerät bzw. im Netz gelesen.
         local?.readUpTo?.let { upTo -> find(upTo)?.let { markIncomingRead(conv, it.timestamp) } }
-        // Profilbild: Gruppen haben ihr eigenes, Einzelchats zeigen das des Gegenübers (es kommt mit dessen NetGhost).
+        // Profilbild: Gruppen haben ihr eigenes, Einzelchats zeigen das des Gegenübers (es kommt mit dessen NetGhost). Wird eine
+        // Gruppe zum Einzelchat (Matrix: nur noch zwei Personen), geht das Gruppenbild.
+        if (dm && existing?.peerKey == null && existing?.avatarPath != null) {
+            media.deleteAvatar(avatarOwner(id))
+            net.setChatAvatarPath(id, null)
+            conversations.upsert(conv.copy(avatarPath = null, avatarHash = null))
+        }
         if (!dm) {
             val uri = c.avatar?.takeIf { it.startsWith("mxc://") }
             val stamp = uri?.let { avatarStamp(it) }
@@ -2016,6 +2082,134 @@ class Networks(
     /** Kennung des Bildes eines Netz-Chats (in avatarHash): ändert sich mit der URI. */
     private fun avatarStamp(uri: String): String = "net:" + avatarOwner(uri).removePrefix("net-")
 
+    // ---------------------------------------------------------------- Mitglieder (Bridge-Link 1.14, member.v1)
+
+    /** Kann die Bridge Mitglieder verwalten ([NetMembers.FEATURE])? */
+    fun supportsMembers(b: BridgeEntity?): Boolean = b != null && NetMembers.FEATURE in featuresOf(b)
+
+    /**
+     * Was ich in der Netz-Gruppe [conv] an Mitgliederverwaltung anbieten kann: Feature der Bridge [bridge], member_actions
+     * des Chats und meine Rolle (laut letztem NetChat, sonst laut [members]).
+     */
+    fun memberOptions(conv: ConversationEntity?, members: List<GroupMemberEntity>, bridge: BridgeEntity?): NetMembers.Options {
+        if (conv == null || conv.type != ConversationType.NETWORK) return NetMembers.Options.NONE
+        val role = NetMembers.ownRole(ownRoles[conv.id], members.firstOrNull { it.memberKey == myKey }?.admin)
+        return NetMembers.options(
+            supported = supportsMembers(bridge),
+            group = NetMembers.isGroup(conv.netKind, conv.peerKey),
+            active = conv.active,
+            caps = NetCaps.parse(conv.capabilities),
+            role = role,
+        )
+    }
+
+    /** [memberOptions] mit dem gespeicherten Stand (für den Computer). */
+    suspend fun memberOptions(conv: ConversationEntity): NetMembers.Options =
+        memberOptions(conv, db.groups().members(conv.id), conv.bridgeKey?.let { net.bridge(it) })
+
+    /**
+     * Wen man in die Netz-Gruppe [conv] hinzufügen kann: Kontakte des Netzes ([contacts], NetCommand „contacts“) ohne die,
+     * die schon drin bzw. gebannt sind ([taken]), und – bei mehreren Bridges kommen alle Kontakte – nur aus diesem Netz.
+     */
+    fun memberCandidates(conv: ConversationEntity, contacts: List<NetContact>, taken: Set<String>): List<NetContact> =
+        contacts.filter { it.id !in taken && it.id != myKey && (NetIds.networkOf(it.ghostId) ?: conv.network) == conv.network }
+
+    /** Ghost-ID der Bridge zum Mitglied [memberKey] (x:-ID); null = unbekannt. */
+    private suspend fun ghostIdFor(memberKey: String): String? =
+        net.extContact(memberKey)?.remoteUserId?.takeIf { it.isNotBlank() } ?: memberGhosts[memberKey] ?: NetIds.ghostIdOf(memberKey)
+
+    /**
+     * Mitglied [memberKey] (x:-ID) der Netz-Gruppe [conv] entfernen, bannen, entbannen bzw. einladen ([action], siehe
+     * [NetMembers]; [reason] nur bei Netzen mit Bann). Liefert erst, wenn die Bridge geantwortet hat und – mit [awaitState] –
+     * der neue Stand da ist (höchstens [MEMBER_SETTLE_MS] danach); solange steht das Mitglied in [memberOps]. Läuft im
+     * Hintergrund weiter, wenn der Aufrufer geht. Fehler: Text für die Snackbar (ohne Überschrift, siehe [memberFailedText]).
+     */
+    suspend fun memberAction(conv: ConversationEntity, memberKey: String, action: String, reason: String? = null, awaitState: Boolean = true): Result<Unit> {
+        val ghost = ghostIdFor(memberKey) ?: return Result.failure(IllegalStateException(Strings.get(R.string.net_member_error_not_found)))
+        return memberCommand(conv, memberKey, ghost, action, reason, awaitState)
+    }
+
+    /**
+     * Person per Telefonnummer bzw. Kennung im Netz ([identifier]) in die Netz-Gruppe [conv] einladen: erst die Ghost-ID
+     * bei der Bridge erfragen (resolve_identifier), dann wie [memberAction].
+     */
+    suspend fun inviteByIdentifier(conv: ConversationEntity, identifier: String): Result<Unit> {
+        val bridge = conv.bridgeKey ?: return Result.failure(IllegalStateException(errorText(null)))
+        val args = buildJsonObject {
+            put("identifier", identifier.trim())
+            conv.network?.let { put("network", it) }
+        }
+        val r = command(bridge, "resolve_identifier", args, timeoutMs = CONTACTS_TIMEOUT_MS)
+        if (r == null || !r.ok) {
+            val text = if (r?.error?.code == "bad_request") Strings.get(R.string.net_member_error_unknown_person, displayName(conv.network)) else memberErrorText(NetMembers.INVITE, r, conv.network)
+            return Result.failure(IllegalStateException(text))
+        }
+        val ghost = dataOf(r)?.str("ghostId")?.takeIf { NetIds.isGhostId(it) }
+            ?: return Result.failure(IllegalStateException(Strings.get(R.string.net_member_error_unknown_person, displayName(conv.network))))
+        val key = NetIds.ghost(bridge, conv.network ?: NetIds.networkOf(ghost) ?: NETWORK_FALLBACK, ghost)
+        if (NetIds.ghostIdOf(key) != ghost) memberGhosts[key] = ghost
+        return memberCommand(conv, key, ghost, NetMembers.INVITE, null, awaitState = true)
+    }
+
+    private suspend fun memberCommand(conv: ConversationEntity, memberKey: String, ghost: String, action: String, reason: String?, awaitState: Boolean): Result<Unit> {
+        val bridge = conv.bridgeKey
+        val chat = conv.remoteChatId
+        if (bridge == null || chat == null || !NetMembers.isAction(action)) return Result.failure(IllegalStateException(errorText(null)))
+        var started = false
+        _memberOps.update { ops ->
+            val forChat = ops[conv.id].orEmpty()
+            // Läuft für dieses Mitglied schon etwas, bleibt es dabei.
+            started = memberKey !in forChat
+            if (started) ops + (conv.id to forChat + (memberKey to action)) else ops
+        }
+        if (!started) return Result.success(Unit)
+        val before = chatVersions.value[conv.id] ?: 0L
+        return scope.async {
+            try {
+                // Die Bridge antwortet erst, wenn das Netz fertig ist (höchstens nach 25 s, das Gateway gibt nach 30 s auf).
+                val r = command(bridge, NetMembers.CMD, NetMembers.args(chat, ghost, action, reason), timeoutMs = MEMBER_TIMEOUT_MS)
+                if (r?.ok != true) {
+                    Log.w(TAG, "Mitglied ($action) in ${conv.id.take(16)} nicht geändert: ${r?.error?.code ?: "keine Antwort"}")
+                    return@async Result.failure(IllegalStateException(memberErrorText(action, r, conv.network)))
+                }
+                if (awaitState) {
+                    // Neuer Stand: kommt als NetChat (manchmal schon vor der Antwort). Eine Einladung bleibt bei Matrix eine
+                    // Einladung (kein Mitglied) – dann reicht der nächste Stand.
+                    withTimeoutOrNull(MEMBER_SETTLE_MS) {
+                        chatVersions.map { it[conv.id] ?: 0L }.distinctUntilChanged().first { version ->
+                            val joined = db.groups().members(conv.id).mapTo(HashSet()) { it.memberKey }
+                            val banned = db.groups().bans(conv.id).mapTo(HashSet()) { it.memberKey }
+                            val invited = _invited.value[conv.id].orEmpty().mapTo(HashSet()) { it.key }
+                            NetMembers.settled(action, memberKey, joined, banned, invited) || action == NetMembers.INVITE && version > before
+                        }
+                    }
+                }
+                Result.success(Unit)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Mitglied ($action) in ${conv.id.take(16)}", e)
+                Result.failure(IllegalStateException(errorText(null)))
+            } finally {
+                _memberOps.update { ops ->
+                    val rest = ops[conv.id].orEmpty() - memberKey
+                    if (rest.isEmpty()) ops - conv.id else ops + (conv.id to rest)
+                }
+            }
+        }.await()
+    }
+
+    /** Grund eines gescheiterten Befehls „member“ (bzw. „Bridge antwortet nicht“, wenn keine Antwort kam). */
+    fun memberErrorText(action: String, r: Payload.NetResult?, network: String?): String {
+        if (r == null) return Strings.get(R.string.net_error_bridge_silent, displayName(network))
+        val e = NetMembers.errorText(action, r.error?.code, r.error?.message) ?: return errorText(r.error)
+        return e.bridgeMessage ?: Strings.get(e.res, displayName(network))
+    }
+
+    /** Snackbar-Text zu einem Fehler von [memberAction]: „Anna konnte nicht entfernt werden: …“. */
+    fun memberFailedText(action: String, name: String, reason: String?): String =
+        Strings.get(NetMembers.failedRes(action), name, reason?.takeIf { it.isNotBlank() } ?: Strings.get(R.string.net_error_unknown))
+
     // ---------------------------------------------------------------- Hilfen
 
     private suspend fun sendNet(bridge: String, chatId: String, txn: String, inner: Payload): Boolean =
@@ -2179,6 +2373,12 @@ class Networks(
         const val FILE_RESULT = "file:"
         private const val COMMAND_TTL_MS = 10 * 60_000L
         private const val COMMAND_TIMEOUT_MS = 30_000L
+
+        /** So lange wartet [memberAction] nach der Antwort der Bridge höchstens auf den neuen Stand (NetChat). */
+        const val MEMBER_SETTLE_MS = 15_000L
+
+        /** So lange wartet [memberAction] auf die Antwort (die Bridge bis 25 s, das Gateway bis 30 s, dazu der Weg). */
+        const val MEMBER_TIMEOUT_MS = 45_000L
         private const val CONTACTS_TIMEOUT_MS = 45_000L
 
         /**

@@ -138,6 +138,10 @@ data class NetLogin(val bridgeKey: String, val network: String, val flow: String
 @Serializable
 data class NetInfo(val id: String) : NavKey
 
+/** „Mitglieder hinzufügen“ in einer Netz-Gruppe ([chatId] = App-ID) – Kontakte des Netzes bzw. per Nummer oder Kennung. */
+@Serializable
+data class NetAddMembers(val chatId: String) : NavKey
+
 /** Unterseite der Einstellungen (siehe SettingsPages). */
 @Serializable
 data class SettingsPage(val page: String) : NavKey

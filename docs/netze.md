@@ -142,6 +142,18 @@ einem Tablet oder am Computer zeigen. Verlassen der Seite bricht den Vorgang ab
   „@Name“; eingehend rücken Erwähnungen in Bildunterschriften hinter die Medienbeschreibung, Bearbeitungen und das Echo
   an die eigenen Geräte tragen sie ebenso. Bei WhatsApp setzt die Bridge den Namen samt „@“ in den Text (ein Ghost ohne
   Namen erscheint als „@Nummer“, mehrfache Leerzeichen können zu einem werden), bei Matrix wird `@room` zu „@alle“.
+- **Mitglieder verwalten** (Bridge-Link 1.14, `member.v1`): `NetCommand member` mit `args {chatId, member, action,
+  reason?}` (`member` = Ghost-ID aus `NetChat.members`, `action` = `kick`, `ban`, `unban`, `invite`); die Bridge antwortet
+  erst, wenn das Netz fertig ist (bis 25 s), mit `{chatId}`, der neue Stand kommt als `NetChat`. Angeboten wird, was die
+  Bridge kann (`member.v1` im NetHello), was der Chat erlaubt (`caps.member_actions`, Stufe ≥ 1, auch als Kommazahl;
+  `unban` gilt mit `ban`, wenn es fehlt) und – soweit bekannt – meine Rolle zulässt: Entfernen, Bannen, Entbannen und
+  Einladung zurückziehen (`kick` an einem Eingeladenen) nur als Admin (`role` admin bzw. owner; ohne Rolle trotzdem),
+  Hinzufügen bzw. Einladen immer, wenn `invite` erlaubt ist. Fehler zeigt die App mit der Meldung der Bridge
+  (`not_allowed`, `unsupported`, `not_found`); das Gateway reicht sie ohne „code: “ davor durch. Gebannte
+  (`membership: ban`) landen in `group_bans`, Eingeladene (`invite`) nur im Speicher – beide zählen nicht als
+  Mitglieder. `NetChat.memberCount` ist die Zahl aller Mitglieder (`conversations.netMemberCount`, DB 31), wenn die
+  Liste gekürzt ist (höchstens 1000, Admins und Aktive zuerst). Fällt eine Matrix-Gruppe auf zwei Personen, wird sie
+  zum Einzelchat (`kind: dm`) – das Gruppenbild geht dann. Code: `networks/NetMembers.kt`, `ui/networks/NetMembersUi.kt`.
 - **Anrufe** (Bridge-Link 1.9, `call.v1`, Stufe 2 „sichtbar“): Statt des englischen Hinweises („Incoming call. Use the
   WhatsApp app to answer.“) kommen Anrufe wie eigene: in der **Anrufliste** mit Plakette „über WhatsApp“ (Videoanrufe mit
   Kamerasymbol) und im **Chat** als Anrufeintrag in der App-Sprache – „Eingehender Sprachanruf“ (klingelt am Handy),

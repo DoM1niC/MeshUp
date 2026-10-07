@@ -1,8 +1,8 @@
 package eu.threedns.meshup.ui.networks
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -10,9 +10,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Chat
@@ -25,15 +28,20 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,13 +58,21 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.threedns.meshup.R
 import eu.threedns.meshup.data.db.ConversationType
+import eu.threedns.meshup.data.db.GroupMemberEntity
 import eu.threedns.meshup.networks.NetAvatars
+import eu.threedns.meshup.networks.NetMembers
 import eu.threedns.meshup.ui.components.Avatar
 import eu.threedns.meshup.ui.components.Format
+import eu.threedns.meshup.ui.components.MemberSearchEmpty
+import eu.threedns.meshup.ui.components.MemberSearchField
 import eu.threedns.meshup.ui.nav.Chat
 import eu.threedns.meshup.ui.nav.ImageViewer
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
+import eu.threedns.meshup.ui.nav.NetAddMembers
+import eu.threedns.meshup.ui.nav.NetInfo
+import eu.threedns.meshup.util.MemberSearch
+import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
@@ -68,6 +84,11 @@ import kotlinx.coroutines.launch
  * Plakette, Kennungen (Telefonnummer), Teilnehmer und die ehrliche Kennzeichnung – keine Sicherheitsnummer, kein
  * „verifiziert“, keine Anrufe über MeshUp. Das Profilbild öffnet sich beim Antippen groß wie bei MeshUp-Kontakten (es ist
  * schon das große Bild des Netzes); der Online-Status steht live darunter (Bridge-Link 1.4).
+ *
+ * Netz-Gruppen (Bridge-Link 1.14): Teilnehmer lazy (große Matrix-Räume kommen mit bis zu 1000 Einträgen, die Zahl aller
+ * steht oben, darunter „… und 234 weitere Mitglieder“), ab [MemberSearch.MIN_MEMBERS] mit Suchfeld; als Admin wie bei
+ * WhatsApp ein Menü am Mitglied (Nachricht, Info, entfernen, in Matrix bannen), „Mitglieder hinzufügen“ und die Gebannten
+ * mit „Entbannen“ ([NetMembers], Bausteine in NetMembersUi.kt).
  */
 @Composable
 fun NetInfoScreen(id: String) {
@@ -76,6 +97,7 @@ fun NetInfoScreen(id: String) {
     val scope = rememberCoroutineScope()
     val repo = container.repository
     val net = container.db.net()
+    val networks = container.networks
     val conversation by repo.conversation(id).collectAsStateWithLifecycle(null)
     val conv = conversation?.takeIf { it.type == ConversationType.NETWORK }
     // Kontakt: der Ghost selbst bzw. das Gegenüber eines Einzelchats.
@@ -83,13 +105,15 @@ fun NetInfoScreen(id: String) {
     val contactFlow = remember(contactId) { contactId?.let { net.observeExtContact(it) } ?: flowOf(null) }
     val contact by contactFlow.collectAsStateWithLifecycle(null)
     val members by repo.groupMembers(id).collectAsStateWithLifecycle(emptyList())
+    val bans by repo.groupBans(id).collectAsStateWithLifecycle(emptyList())
     val network = conv?.network ?: contact?.network
     val networkName = rememberNetworkName(network)
     val group = conv != null && conv.peerKey == null
     val title = conv?.title?.takeIf { it.isNotBlank() } ?: contact?.name?.takeIf { it.isNotBlank() } ?: stringResource(R.string.net_unknown_contact)
-    val identifiers = remember(contact) { contact?.let { container.networks.identifiersOf(it) }.orEmpty() }
+    val identifiers = remember(contact) { contact?.let { networks.identifiersOf(it) }.orEmpty() }
     val bridges by net.observeBridges().collectAsStateWithLifecycle(emptyList())
-    val bridgeName = bridges.firstOrNull { it.key == (conv?.bridgeKey ?: contact?.bridgeKey) }?.name
+    val bridge = bridges.firstOrNull { it.key == (conv?.bridgeKey ?: contact?.bridgeKey) }
+    val bridgeName = bridge?.name
     // Einzelchat mit diesem Kontakt (von der Info eines Gruppenmitglieds aus).
     val dmFlow = remember(id, conv) { if (conv == null) repo.chatList() else flowOf(emptyList()) }
     val chats by dmFlow.collectAsStateWithLifecycle(emptyList())
@@ -98,21 +122,27 @@ fun NetInfoScreen(id: String) {
     val watchedChat = conv?.id ?: dm?.id
     LifecycleResumeEffect(watchedChat) {
         val source = "app:info:$id"
-        container.networks.watch(source, watchedChat)
-        onPauseOrDispose { container.networks.watch(source, null) }
+        networks.watch(source, watchedChat)
+        onPauseOrDispose { networks.watch(source, null) }
     }
-    val presence by container.networks.presence.collectAsStateWithLifecycle()
+    val presence by networks.presence.collectAsStateWithLifecycle()
     val settings by container.settings.settings.collectAsStateWithLifecycle()
     // Beim Öffnen: Profilbild holen, Info laut Netz auffrischen (Info höchstens alle paar Stunden, Bild alle paar Minuten).
     LaunchedEffect(contact?.id, contact?.avatar) {
         contact?.let {
-            container.networks.ensureAvatar(it)
-            container.networks.refreshGhostInfo(it)
+            networks.ensureAvatar(it)
+            networks.refreshGhostInfo(it)
         }
     }
-    // Teilnehmer einer Netz-Gruppe: Bild (und Name) der Kontakte im Netz aus ext_contacts. Geholt wird ein fehlendes Bild
-    // erst, wenn seine Zeile zu sehen ist – große Gruppen hätten sonst Hunderte Abrufe auf einmal.
-    val memberIds = remember(members, group) { if (group) NetAvatars.netIds(members.map { it.memberKey }) else emptyList() }
+    // Teilnehmer einer Netz-Gruppe (und Gebannte): Bild (und Name) der Kontakte im Netz aus ext_contacts. Geholt wird ein
+    // fehlendes Bild erst, wenn seine Zeile zu sehen ist – große Gruppen hätten sonst Hunderte Abrufe auf einmal.
+    // Eingeladene (Matrix: noch nicht beigetreten) – laut letztem NetChat seit dem Start, nur im Speicher.
+    val invitedAll by networks.invited.collectAsStateWithLifecycle()
+    val invited = invitedAll[id].orEmpty()
+    val invitedKeys = remember(invited) { invited.map { it.key } }
+    val memberIds = remember(members, bans, invitedKeys, group) {
+        if (group) NetAvatars.netIds(members.map { it.memberKey } + bans.map { it.memberKey } + invitedKeys) else emptyList()
+    }
     val peopleFlow = remember(memberIds) { NetAvatars.observe(memberIds, net::observeExtContactsIn) }
     val people by peopleFlow.collectAsStateWithLifecycle(emptyList())
     val personByKey = remember(people) { people.associateBy { it.id } }
@@ -120,19 +150,73 @@ fun NetInfoScreen(id: String) {
     val memberPictures = remember(members, personByKey, profile.avatarPath) {
         NetAvatars.memberPictures(members.map { it.memberKey }, container.identities::isMine, profile.avatarPath, personByKey)
     }
-    // Teilnehmerzeilen, die gerade zu sehen sind (im sichtbaren Teil der Seite, [viewport]) – nur für sie wird geholt.
+    // Teilnehmerzeilen, die gerade zu sehen sind (im sichtbaren Teil der Liste, [viewport]) – nur für sie wird geholt.
     // Networks.ensureAvatar holt nur fehlende Bilder, jedes nur einmal gleichzeitig und nach einem Fehlschlag erst nach einer
     // Pause wieder.
     val viewport = remember { LayoutBoundsHolder() }
     val shownMembers = remember { MutableStateFlow<Set<String>>(emptySet()) }
     LaunchedEffect(peopleFlow) {
         combine(shownMembers, peopleFlow) { shown, list -> list.filter { it.id in shown } }.collect { list ->
-            list.forEach { container.networks.ensureAvatar(it) }
+            list.forEach { networks.ensureAvatar(it) }
         }
     }
     // Favorit ist eine MeshUp-Einstellung des Chats (der Einzelchat mit dem Kontakt bzw. dieser Chat).
     val chatForFavorite = conv ?: dm
     val phones = remember(identifiers) { identifiers.filter { it.startsWith("tel:") }.map { formatPhone(it.removePrefix("tel:")) } }
+
+    // Mitgliederverwaltung (Bridge-Link 1.14): was ich hier darf, was gerade läuft, Rückfrage, Hinweise.
+    val options = remember(conv, members, bridge) { networks.memberOptions(conv, members, bridge) }
+    val ops by networks.memberOps.collectAsStateWithLifecycle()
+    val running = ops[id].orEmpty()
+    var opening by remember { mutableStateOf<String?>(null) }
+    var confirm by remember { mutableStateOf<NetMemberConfirm?>(null) }
+    val snackbar = remember { SnackbarHostState() }
+    var memberQuery by rememberSaveable { mutableStateOf("") }
+
+    fun memberName(m: GroupMemberEntity): String =
+        m.name.ifBlank { personByKey[m.memberKey]?.name?.takeIf { it.isNotBlank() } ?: Strings.get(R.string.net_unknown_contact) }
+
+    // [textAction] = welche Aktion der Hinweis nennt (eine Einladung zurückziehen geht als „kick“).
+    fun runAction(action: String, key: String, name: String, reason: String? = null, textAction: String = action) {
+        val c = conv ?: return
+        scope.launch {
+            networks.memberAction(c, key, action, reason).onFailure { snackbar.showSnackbar(networks.memberFailedText(textAction, name, it.message)) }
+        }
+    }
+
+    fun openChatWith(key: String, name: String) {
+        if (opening != null) return
+        opening = key
+        scope.launch {
+            val chat = networks.directChatWith(key)
+            opening = null
+            if (chat != null) nav.openChat(chat) else snackbar.showSnackbar(Strings.get(R.string.net_member_chat_failed, name))
+        }
+    }
+
+    // Teilnehmer: Admins zuerst, dann nach Namen; die Suche lässt die Reihenfolge stehen (Name, Name im Netz, Kennungen).
+    val sorted = remember(members, personByKey) {
+        members.sortedWith(compareByDescending<GroupMemberEntity> { it.admin }.thenBy { memberName(it).lowercase() })
+    }
+    val searchTexts = remember(sorted, personByKey) {
+        sorted.associate { m ->
+            val person = personByKey[m.memberKey]
+            m.memberKey to (listOf(m.name, person?.name) + person?.let { networks.identifiersOf(it) }.orEmpty().map { it.removePrefix("tel:").removePrefix("mailto:") })
+        }
+    }
+    val searching = group && MemberSearch.shows(members.size)
+    val shownList = remember(sorted, searchTexts, memberQuery, searching) {
+        if (!searching) sorted else MemberSearch.filter(sorted, memberQuery) { searchTexts[it.memberKey].orEmpty() }
+    }
+    // Beim Suchen das Suchfeld nach oben (vor ihm: Kopf, Einstellungen, „Teilnehmer“, ggf. „Mitglieder hinzufügen“).
+    val listState = rememberLazyListState()
+    val searchIndex = 3 + if (options.invite && conv != null) 1 else 0
+    LaunchedEffect(memberQuery) {
+        if (memberQuery.isNotEmpty() && searching) listState.scrollToItem(searchIndex)
+    }
+    // Große Gruppen: Die Bridge schickt höchstens 1000 Einträge, die Zahl aller kommt dazu (0 = keine Angabe).
+    val memberCount = maxOf(conv?.netMemberCount ?: 0, members.size)
+    val hidden = memberCount - members.size
 
     Scaffold(
         topBar = {
@@ -141,177 +225,248 @@ fun NetInfoScreen(id: String) {
                 title = { Text(stringResource(if (group) R.string.net_info_group else R.string.net_info_contact)) },
             )
         },
+        snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
-        Column(
+        LazyColumn(
             Modifier
                 .padding(padding)
+                .consumeWindowInsets(padding)
+                // Mit Tastatur (Suche in den Mitgliedern) wird die Liste kürzer – das Suchfeld bleibt zu sehen.
+                .imePadding()
                 .fillMaxSize()
-                // Sichtbarer Teil der Seite: Darin gelten Teilnehmerzeilen als gezeigt (onVisibilityChanged).
-                .layoutBounds(viewport)
-                .verticalScroll(rememberScrollState())
-                .padding(bottom = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+                // Sichtbarer Teil der Liste: Darin gelten Teilnehmerzeilen als gezeigt (onVisibilityChanged).
+                .layoutBounds(viewport),
+            state = listState,
+            contentPadding = PaddingValues(bottom = 24.dp),
         ) {
-            Spacer(Modifier.height(16.dp))
-            val avatarPath = if (group) conv?.avatarPath else contact?.avatarPath
-            Avatar(
-                avatarPath,
-                112.dp,
-                group = group,
-                name = title,
-                colorKey = id,
-                modifier = Modifier.clip(CircleShape).clickable(enabled = avatarPath != null) { avatarPath?.let { nav.open(ImageViewer(it, title)) } },
-            )
-            Spacer(Modifier.height(12.dp))
-            Text(title, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp))
-            Spacer(Modifier.height(6.dp))
-            NetBadge(networkName)
-            // Kennungen im Netz: Telefonnummer (formatiert) bzw. Benutzername.
-            val shown = phones + identifiers.filter { !it.startsWith("tel:") }.map { it.removePrefix("mailto:") }
-            if (shown.isNotEmpty()) {
-                Spacer(Modifier.height(6.dp))
-                Text(shown.joinToString(" · "), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            // Nur, was das Netz liefert: Unternehmen und „zuletzt online“.
-            contact?.business?.takeIf { it.isNotBlank() }?.let {
-                Text(stringResource(R.string.net_info_business, it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            // Online-Status wie im Chat-Kopf (live, mit den Regeln der Gegenseitigkeit); ausgeschaltet nur „zuletzt online“
-            // aus der letzten Abfrage der Info.
-            val presenceLine = if (!group && contactId != null && container.networks.presenceAllowed(settings)) {
-                eu.threedns.meshup.ui.chat.netPresenceLine(presence[contactId], contact, settings)
-            } else {
-                contact?.lastSeen?.takeIf { it > 0 }?.let { Format.lastSeen(it) }.orEmpty()
-            }
-            if (presenceLine.isNotEmpty()) {
-                Text(presenceLine, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            if (group) {
-                Text(
-                    pluralStringResource(R.plurals.net_info_members, members.size, members.size),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-            }
-            conv?.netKind?.takeIf { it == "channel" }?.let {
-                Text(stringResource(R.string.net_channel_read_only), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            // Info-Text im Netz („About“) samt Datum.
-            contact?.about?.takeIf { it.isNotBlank() && !group }?.let { about ->
-                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
-                    Text(stringResource(R.string.net_info_about), style = MaterialTheme.typography.titleSmall)
-                    Spacer(Modifier.height(4.dp))
-                    Text(about, style = MaterialTheme.typography.bodyLarge)
-                    (contact?.aboutAt ?: 0L).takeIf { it > 0 }?.let {
-                        Text(Format.date(it, withYear = true), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
-            Spacer(Modifier.height(16.dp))
-            NetSecurityCard(networkName, network, Modifier.padding(horizontal = 16.dp))
-            bridgeName?.let {
-                Text(
-                    stringResource(R.string.net_info_bridge, it),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
-                )
-            }
-            HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
-            if (conv != null) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable { scope.launch { repo.setMuted(conv.id, !conv.muted) } }
-                        .padding(horizontal = 20.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Outlined.NotificationsOff, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.width(28.dp))
-                    Text(stringResource(R.string.net_info_mute), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                    Switch(checked = conv.muted, onCheckedChange = { scope.launch { repo.setMuted(conv.id, it) } })
-                }
-                // Im Netz archiviert (MeshUp zeigt den Chat trotzdem in der Liste).
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable { scope.launch { container.networks.setChatArchived(conv, !conv.netArchived) } }
-                        .padding(horizontal = 20.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Outlined.Archive, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.width(28.dp))
-                    Text(stringResource(R.string.net_info_archived, networkName), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                    Switch(checked = conv.netArchived, onCheckedChange = { scope.launch { container.networks.setChatArchived(conv, it) } })
-                }
-            } else if (dm != null) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable { nav.open(Chat(dm.id)) }
-                        .padding(horizontal = 20.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.AutoMirrored.Outlined.Chat, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.width(28.dp))
-                    Text(stringResource(R.string.net_info_open_chat), style = MaterialTheme.typography.bodyLarge)
-                }
-            }
-            chatForFavorite?.let { fav ->
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable { scope.launch { repo.setFavorite(fav.id, !fav.favorite) } }
-                        .padding(horizontal = 20.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(if (fav.favorite) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.width(28.dp))
-                    Text(
-                        stringResource(if (fav.favorite) R.string.contacts_remove_from_favorites else R.string.contacts_add_to_favorites),
-                        style = MaterialTheme.typography.bodyLarge,
+            item(key = "head") {
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Spacer(Modifier.height(16.dp))
+                    val avatarPath = if (group) conv?.avatarPath else contact?.avatarPath
+                    Avatar(
+                        avatarPath,
+                        112.dp,
+                        group = group,
+                        name = title,
+                        colorKey = id,
+                        modifier = Modifier.clip(CircleShape).clickable(enabled = avatarPath != null) { avatarPath?.let { nav.open(ImageViewer(it, title)) } },
                     )
+                    Spacer(Modifier.height(12.dp))
+                    Text(title, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp))
+                    Spacer(Modifier.height(6.dp))
+                    NetBadge(networkName)
+                    // Kennungen im Netz: Telefonnummer (formatiert) bzw. Benutzername.
+                    val shown = phones + identifiers.filter { !it.startsWith("tel:") }.map { it.removePrefix("mailto:") }
+                    if (shown.isNotEmpty()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(shown.joinToString(" · "), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    // Nur, was das Netz liefert: Unternehmen und „zuletzt online“.
+                    contact?.business?.takeIf { it.isNotBlank() }?.let {
+                        Text(stringResource(R.string.net_info_business, it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    // Online-Status wie im Chat-Kopf (live, mit den Regeln der Gegenseitigkeit); ausgeschaltet nur „zuletzt online“
+                    // aus der letzten Abfrage der Info.
+                    val presenceLine = if (!group && contactId != null && networks.presenceAllowed(settings)) {
+                        eu.threedns.meshup.ui.chat.netPresenceLine(presence[contactId], contact, settings)
+                    } else {
+                        contact?.lastSeen?.takeIf { it > 0 }?.let { Format.lastSeen(it) }.orEmpty()
+                    }
+                    if (presenceLine.isNotEmpty()) {
+                        Text(presenceLine, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (group) {
+                        Text(
+                            pluralStringResource(R.plurals.net_info_members, memberCount, memberCount),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
+                    conv?.netKind?.takeIf { it == "channel" }?.let {
+                        Text(stringResource(R.string.net_channel_read_only), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    // Info-Text im Netz („About“) samt Datum.
+                    contact?.about?.takeIf { it.isNotBlank() && !group }?.let { about ->
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
+                            Text(stringResource(R.string.net_info_about), style = MaterialTheme.typography.titleSmall)
+                            Spacer(Modifier.height(4.dp))
+                            Text(about, style = MaterialTheme.typography.bodyLarge)
+                            (contact?.aboutAt ?: 0L).takeIf { it > 0 }?.let {
+                                Text(Format.date(it, withYear = true), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    NetSecurityCard(networkName, network, Modifier.padding(horizontal = 16.dp))
+                    bridgeName?.let {
+                        Text(
+                            stringResource(R.string.net_info_bridge, it),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                        )
+                    }
+                    HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
                 }
             }
-            if (group && members.isNotEmpty()) {
-                Text(
-                    stringResource(R.string.net_info_participants),
-                    style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
-                )
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(0.dp)) {
-                    for (m in members.sortedWith(compareByDescending<eu.threedns.meshup.data.db.GroupMemberEntity> { it.admin }.thenBy { it.name.lowercase() })) {
-                        key(m.memberKey) {
-                            val mine = container.identities.isMine(m.memberKey)
-                            val person = personByKey[m.memberKey]
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    // Erst nach kurzem Hinsehen: Wer schnell durch eine große Gruppe wischt, holt nicht alle Bilder.
-                                    .onVisibilityChanged(minDurationMs = MEMBER_SEEN_MS, viewportBounds = viewport) { visible ->
-                                        shownMembers.update { if (visible) it + m.memberKey else it - m.memberKey }
-                                    }
-                                    .clickable(enabled = !mine) { nav.open(eu.threedns.meshup.ui.nav.NetInfo(m.memberKey)) }
-                                    .padding(horizontal = 20.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                val name = if (mine) {
-                                    stringResource(R.string.chat_you)
-                                } else {
-                                    m.name.ifBlank { person?.name?.takeIf { it.isNotBlank() } ?: stringResource(R.string.net_unknown_contact) }
-                                }
-                                // Bild des Kontakts im Netz (bzw. das eigene) – bisher standen hier immer nur Initialen.
-                                Avatar(memberPictures[m.memberKey], 40.dp, name = name, colorKey = m.memberKey)
-                                Spacer(Modifier.width(14.dp))
-                                Text(name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                                if (m.admin) Text(stringResource(R.string.net_info_admin), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                            }
+            item(key = "settings") {
+                Column(Modifier.fillMaxWidth()) {
+                    if (conv != null) {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable { scope.launch { repo.setMuted(conv.id, !conv.muted) } }
+                                .padding(horizontal = 20.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Outlined.NotificationsOff, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.width(28.dp))
+                            Text(stringResource(R.string.net_info_mute), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                            Switch(checked = conv.muted, onCheckedChange = { scope.launch { repo.setMuted(conv.id, it) } })
+                        }
+                        // Im Netz archiviert (MeshUp zeigt den Chat trotzdem in der Liste).
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable { scope.launch { networks.setChatArchived(conv, !conv.netArchived) } }
+                                .padding(horizontal = 20.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Outlined.Archive, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.width(28.dp))
+                            Text(stringResource(R.string.net_info_archived, networkName), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                            Switch(checked = conv.netArchived, onCheckedChange = { scope.launch { networks.setChatArchived(conv, it) } })
+                        }
+                    } else if (dm != null) {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable { nav.open(Chat(dm.id)) }
+                                .padding(horizontal = 20.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.AutoMirrored.Outlined.Chat, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.width(28.dp))
+                            Text(stringResource(R.string.net_info_open_chat), style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                    chatForFavorite?.let { fav ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable { scope.launch { repo.setFavorite(fav.id, !fav.favorite) } }
+                                .padding(horizontal = 20.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(if (fav.favorite) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.width(28.dp))
+                            Text(
+                                stringResource(if (fav.favorite) R.string.contacts_remove_from_favorites else R.string.contacts_add_to_favorites),
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
                         }
                     }
                 }
             }
+            if (group && (members.isNotEmpty() || options.invite)) {
+                item(key = "participants") {
+                    Text(
+                        stringResource(R.string.net_info_participants),
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                    )
+                }
+                if (options.invite && conv != null) {
+                    item(key = "add") { NetAddMembersRow { nav.open(NetAddMembers(conv.id)) } }
+                }
+                if (searching) {
+                    // Bleibt beim Scrollen durch große Gruppen oben stehen.
+                    stickyHeader(key = "search") {
+                        Surface(color = MaterialTheme.colorScheme.surface) { MemberSearchField(memberQuery, { memberQuery = it }) }
+                    }
+                    if (shownList.isEmpty()) item(key = "search-none") { MemberSearchEmpty() }
+                }
+                items(shownList, key = { "m-" + it.memberKey }) { m ->
+                    val mine = container.identities.isMine(m.memberKey)
+                    val name = if (mine) stringResource(R.string.chat_you) else memberName(m)
+                    NetMemberRow(
+                        name = name,
+                        // Bild des Kontakts im Netz (bzw. das eigene) – bisher standen hier immer nur Initialen.
+                        picture = memberPictures[m.memberKey],
+                        colorKey = m.memberKey,
+                        admin = m.admin,
+                        mine = mine,
+                        busy = m.memberKey in running || opening == m.memberKey,
+                        actions = NetMembers.actionsFor(options, mine, banned = false),
+                        // Erst nach kurzem Hinsehen: Wer schnell durch eine große Gruppe wischt, holt nicht alle Bilder.
+                        modifier = Modifier.onVisibilityChanged(minDurationMs = MEMBER_SEEN_MS, viewportBounds = viewport) { visible ->
+                            shownMembers.update { if (visible) it + m.memberKey else it - m.memberKey }
+                        },
+                        onInfo = { nav.open(NetInfo(m.memberKey)) },
+                        onMessage = { openChatWith(m.memberKey, name) },
+                        onAction = { action -> confirm = NetMemberConfirm(action, m.memberKey, name) },
+                    )
+                }
+                // Nur ein Teil der Liste ist da (große Matrix-Räume): wie viele fehlen – nicht während einer Suche.
+                if (hidden > 0 && memberQuery.isBlank()) {
+                    item(key = "more") {
+                        Text(
+                            pluralStringResource(R.plurals.net_member_more, hidden, hidden),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+                        )
+                    }
+                }
+            }
+            // Eingeladene (Matrix): zählen nicht als Mitglieder; als Admin lässt sich die Einladung zurückziehen.
+            if (group && invited.isNotEmpty()) {
+                item(key = "invited") { NetSectionHeader(stringResource(R.string.net_member_invited_section, invited.size), null) }
+                items(invited, key = { "i-" + it.key }) { inv ->
+                    val name = inv.name.ifBlank { personByKey[inv.key]?.name?.takeIf { it.isNotBlank() } ?: stringResource(R.string.net_unknown_contact) }
+                    NetSideRow(
+                        name = name,
+                        detail = null,
+                        banned = false,
+                        actionLabel = stringResource(R.string.net_member_revoke).takeIf { options.revoke },
+                        busy = inv.key in running,
+                        onInfo = { nav.open(NetInfo(inv.key)) },
+                        onAction = { runAction(NetMembers.KICK, inv.key, name, textAction = NetMembers.REVOKE) },
+                    )
+                }
+            }
+            if (group && bans.isNotEmpty()) {
+                item(key = "banned") { NetSectionHeader(stringResource(R.string.net_member_banned_section, bans.size), stringResource(R.string.net_member_banned_hint)) }
+                items(bans, key = { "b-" + it.memberKey }) { ban ->
+                    val person = personByKey[ban.memberKey]
+                    val name = ban.name.ifBlank { person?.name?.takeIf { it.isNotBlank() } ?: stringResource(R.string.net_unknown_contact) }
+                    val detail = person?.let { networks.identifiersOf(it) }?.firstOrNull()?.removePrefix("tel:")
+                    NetSideRow(
+                        name = name,
+                        detail = detail,
+                        banned = true,
+                        actionLabel = stringResource(R.string.net_member_unban).takeIf { options.unban },
+                        busy = ban.memberKey in running,
+                        onInfo = { nav.open(NetInfo(ban.memberKey)) },
+                        onAction = { runAction(NetMembers.UNBAN, ban.memberKey, name) },
+                    )
+                }
+            }
         }
+    }
+
+    confirm?.let { c ->
+        NetMemberConfirmDialog(
+            confirm = c,
+            groupName = title,
+            reason = options.reason,
+            onDismiss = { confirm = null },
+            onConfirm = { reason ->
+                confirm = null
+                runAction(c.action, c.key, c.name, reason)
+            },
+        )
     }
 }
 

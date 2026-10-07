@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Managing members of a group in another network (bridge link 1.14, member.v1) -->
+    <string name="net_member_message">Message %1$s</string>
+    <string name="net_member_kick">Remove from group</string>
+    <string name="net_member_ban">Ban</string>
+    <string name="net_member_unban">Unban</string>
+    <string name="net_member_kick_title">Remove %1$s from “%2$s”?</string>
+    <string name="net_member_ban_title">Ban %1$s?</string>
+    <string name="net_member_ban_text">They can’t rejoin the group until you lift the ban.</string>
+    <string name="net_member_reason">Reason (optional)</string>
+    <string name="net_member_banned_section">Banned (%1$d)</string>
+    <string name="net_member_banned_hint">Banned people can’t rejoin the group until the ban is lifted.</string>
+    <string name="net_member_kick_failed">Couldn’t remove %1$s: %2$s</string>
+    <string name="net_member_ban_failed">Couldn’t ban %1$s: %2$s</string>
+    <string name="net_member_unban_failed">Couldn’t lift the ban for %1$s: %2$s</string>
+    <string name="net_member_invite_failed">Couldn’t add %1$s: %2$s</string>
+    <string name="net_member_invited_section">Invited (%1$d)</string>
+    <string name="net_member_revoke">Revoke</string>
+    <string name="net_member_revoke_failed">Couldn’t revoke the invitation for %1$s: %2$s</string>
+    <string name="net_member_error_not_allowed">you need to be a group admin for this</string>
+    <string name="net_member_error_unsupported">%1$s doesn’t support this</string>
+    <string name="net_member_error_not_found">this person isn’t in the group (anymore)</string>
+    <string name="net_member_error_unknown_person">no such person on %1$s</string>
+    <string name="net_member_error_failed">that didn’t work</string>
+    <string name="net_member_chat_failed">Couldn’t open a chat with %1$s</string>
+    <string name="net_member_add_phone">Add by phone number</string>
+    <string name="net_member_add_id">Add by %1$s ID</string>
+    <string name="net_member_add_search">Search name or number</string>
+    <string name="net_member_add_none">No more contacts on %1$s</string>
+    <string name="net_member_add_selected">%1$d selected</string>
+    <string name="net_member_add_confirm">Add</string>
+    <string name="net_member_add_someone">This person</string>
+    <!-- Member list of the group info (MeshUp and network groups): search from 15 members, shortened list of big network groups -->
+    <string name="member_search_hint">Search members</string>
+    <string name="member_search_none">No members found</string>
+    <plurals name="net_member_more">
+        <item quantity="one">… and %1$d more member</item>
+        <item quantity="other">… and %1$d more members</item>
+    </plurals>
+</resources>

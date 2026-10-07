@@ -1,0 +1,63 @@
+{
+  "about": "Gemeinsame Fälle der Mitgliedersuche in der Gruppeninfo – geprüft von MemberSearchTest.kt (App) und desktop/test/membersearch.test.js (Computer), damit beide gleich finden. match: Passt ein Mitglied mit den Texten texts (Name, Kennungen, Nummern; null wird übersprungen) zur Suche query? filter: Wer bleibt von members (je name und texts, Reihenfolge wie in der Liste: Admins zuerst) bei der Suche query übrig (expect = Namen in Reihenfolge)? shows: Gibt es bei count Mitgliedern ein Suchfeld?",
+  "match": [
+    { "name": "leere Suche passt immer", "query": "", "texts": ["Anna"], "expect": true },
+    { "name": "nur Leerzeichen passt immer", "query": "   ", "texts": ["Anna"], "expect": true },
+    { "name": "Teil des Namens", "query": "nn", "texts": ["Anna"], "expect": true },
+    { "name": "ohne Groß/Klein", "query": "ANNA", "texts": ["anna"], "expect": true },
+    { "name": "ohne Akzente in der Suche", "query": "jose", "texts": ["José García"], "expect": true },
+    { "name": "ohne Akzente im Namen", "query": "Zoë", "texts": ["Zoe"], "expect": true },
+    { "name": "Umlaut ohne Punkte", "query": "muller", "texts": ["Jürgen Müller"], "expect": true },
+    { "name": "ß wie ss", "query": "strasse", "texts": ["Straße 5"], "expect": true },
+    { "name": "Vor- und Nachname mit Leerzeichen", "query": "anna m", "texts": ["Anna Meier"], "expect": true },
+    { "name": "passt nicht", "query": "bea", "texts": ["Anna"], "expect": false },
+    { "name": "Nummer mit Leerzeichen gegen formatierte Nummer", "query": "170 123", "texts": ["Tom", "+49 170 1234567"], "expect": true },
+    { "name": "Nummer ohne Leerzeichen gegen formatierte Nummer", "query": "1701234", "texts": ["Tom", "+49 170 1234567"], "expect": true },
+    { "name": "Nummer mit Plus", "query": "+49170", "texts": ["tel:+491701234567"], "expect": true },
+    { "name": "Nummer mit Bindestrich", "query": "170-12", "texts": ["+49 170 1234567"], "expect": true },
+    { "name": "zwei Ziffern sind noch keine Nummer", "query": "17", "texts": ["+49 170 1234567"], "expect": true },
+    { "name": "andere Nummer", "query": "0151 99", "texts": ["+49 170 1234567"], "expect": false },
+    { "name": "Kennung im Netz", "query": "example.org", "texts": ["Carl", "@carl:example.org"], "expect": true },
+    { "name": "Kennung ohne Groß/Klein", "query": "@CARL", "texts": ["Carl", "@carl:example.org"], "expect": true },
+    { "name": "fehlende Texte werden übersprungen", "query": "carl", "texts": [null, "", "Carl"], "expect": true },
+    { "name": "Ziffern im Namen", "query": "team 2", "texts": ["Team 2026"], "expect": true },
+    { "name": "Emoji im Namen", "query": "🎸", "texts": ["Max 🎸"], "expect": true }
+  ],
+  "filter": [
+    {
+      "name": "Reihenfolge bleibt (Admins zuerst)",
+      "query": "a",
+      "members": [
+        { "name": "Zara (Admin)", "texts": ["Zara"] },
+        { "name": "Anna", "texts": ["Anna"] },
+        { "name": "Bob", "texts": ["Bob"] },
+        { "name": "Clara", "texts": ["Clara"] }
+      ],
+      "expect": ["Zara (Admin)", "Anna", "Clara"]
+    },
+    {
+      "name": "leere Suche: alle",
+      "query": "",
+      "members": [{ "name": "Anna", "texts": ["Anna"] }, { "name": "Bob", "texts": ["Bob"] }],
+      "expect": ["Anna", "Bob"]
+    },
+    {
+      "name": "keine Treffer",
+      "query": "xyz",
+      "members": [{ "name": "Anna", "texts": ["Anna"] }, { "name": "Bob", "texts": ["Bob"] }],
+      "expect": []
+    },
+    {
+      "name": "nach Nummer",
+      "query": "0170",
+      "members": [{ "name": "Anna", "texts": ["Anna", "0170 1234567"] }, { "name": "Bob", "texts": ["Bob", "0151 7654321"] }],
+      "expect": ["Anna"]
+    }
+  ],
+  "shows": [
+    { "count": 0, "expect": false },
+    { "count": 14, "expect": false },
+    { "count": 15, "expect": true },
+    { "count": 1000, "expect": true }
+  ]
+}

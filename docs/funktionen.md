@@ -466,6 +466,15 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
 - **Moderation:** Entfernen (Kick) und Sperren (Ban); beim Sperren eines anonymen
   Mitglieds wird der Einladungslink automatisch erneuert, damit es nicht mit neuem
   Pseudonym wiederkommt; Abgelehnte bekommen eine Rückmeldung
+- **Mitglieder suchen:** ab 15 Mitgliedern steht über der Liste der Gruppeninfo ein Suchfeld (Name und Kennung bzw.
+  Nummer, ohne Groß/Klein und Akzente, live, Admins bleiben vorn; „Keine Mitglieder gefunden“) – in MeshUp- und
+  Netz-Gruppen, in der App und am Computer (`util/MemberSearch.kt`, `membersearch.js`, gemeinsame Fälle)
+- **Netz-Gruppen (WhatsApp, Matrix) verwalten** wie bei WhatsApp: Antippen bzw. langer Druck auf ein Mitglied →
+  „Nachricht an …“, „Info anzeigen“, als Admin „Aus der Gruppe entfernen“ und in Matrix „Bannen“ (mit Grund); Rückfrage,
+  Kreis am Mitglied, bis der neue Stand da ist, Fehler mit der Meldung der Bridge. „Mitglieder hinzufügen“ (Kontakte des
+  Netzes bzw. per Nummer oder Kennung), sobald das Netz es erlaubt – in Matrix oft für alle. Gebannte mit „Entbannen“,
+  Eingeladene mit „Zurückziehen“. Große Gruppen zeigen die Zahl aller Mitglieder und „… und 234 weitere“. Am Computer
+  ab Funktionsstufe 22 (siehe netze.md, Bridge-Link 1.14)
 
 ## Broadcast-Listen
 

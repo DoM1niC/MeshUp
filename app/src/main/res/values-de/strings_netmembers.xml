@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Mitglieder einer Netz-Gruppe verwalten (Bridge-Link 1.14, member.v1) -->
+    <string name="net_member_message">Nachricht an %1$s</string>
+    <string name="net_member_kick">Aus der Gruppe entfernen</string>
+    <string name="net_member_ban">Bannen</string>
+    <string name="net_member_unban">Entbannen</string>
+    <string name="net_member_kick_title">%1$s aus „%2$s“ entfernen?</string>
+    <string name="net_member_ban_title">%1$s bannen?</string>
+    <string name="net_member_ban_text">Die Person kann der Gruppe nicht wieder beitreten, bis du den Bann aufhebst.</string>
+    <string name="net_member_reason">Grund (optional)</string>
+    <string name="net_member_banned_section">Gebannt (%1$d)</string>
+    <string name="net_member_banned_hint">Gebannte können der Gruppe nicht wieder beitreten, bis der Bann aufgehoben ist.</string>
+    <string name="net_member_kick_failed">%1$s konnte nicht entfernt werden: %2$s</string>
+    <string name="net_member_ban_failed">%1$s konnte nicht gebannt werden: %2$s</string>
+    <string name="net_member_unban_failed">Bann für %1$s konnte nicht aufgehoben werden: %2$s</string>
+    <string name="net_member_invite_failed">%1$s konnte nicht hinzugefügt werden: %2$s</string>
+    <string name="net_member_invited_section">Eingeladen (%1$d)</string>
+    <string name="net_member_revoke">Zurückziehen</string>
+    <string name="net_member_revoke_failed">Einladung für %1$s ließ sich nicht zurückziehen: %2$s</string>
+    <string name="net_member_error_not_allowed">Dafür musst du Admin der Gruppe sein</string>
+    <string name="net_member_error_unsupported">Das geht bei %1$s nicht</string>
+    <string name="net_member_error_not_found">Die Person ist nicht (mehr) in der Gruppe</string>
+    <string name="net_member_error_unknown_person">Diese Person gibt es bei %1$s nicht</string>
+    <string name="net_member_error_failed">Hat nicht geklappt</string>
+    <string name="net_member_chat_failed">Chat mit %1$s ließ sich nicht öffnen</string>
+    <string name="net_member_add_phone">Per Telefonnummer hinzufügen</string>
+    <string name="net_member_add_id">Per %1$s-ID hinzufügen</string>
+    <string name="net_member_add_search">Name oder Nummer suchen</string>
+    <string name="net_member_add_none">Keine weiteren Kontakte bei %1$s</string>
+    <string name="net_member_add_selected">%1$d ausgewählt</string>
+    <string name="net_member_add_confirm">Hinzufügen</string>
+    <string name="net_member_add_someone">Die Person</string>
+    <!-- Mitgliederliste der Gruppeninfo (MeshUp- und Netz-Gruppen): Suche ab 15 Mitgliedern, gekürzte Liste großer Netz-Gruppen -->
+    <string name="member_search_hint">Mitglieder suchen</string>
+    <string name="member_search_none">Keine Mitglieder gefunden</string>
+    <plurals name="net_member_more">
+        <item quantity="one">… und %1$d weiteres Mitglied</item>
+        <item quantity="other">… und %1$d weitere Mitglieder</item>
+    </plurals>
+</resources>

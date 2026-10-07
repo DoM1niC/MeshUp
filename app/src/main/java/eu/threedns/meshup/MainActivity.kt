@@ -410,6 +410,7 @@ private fun AppRoot(startOnboarding: Boolean, events: Channel<AppEvent>, onboard
                     entry<eu.threedns.meshup.ui.nav.Networks> { eu.threedns.meshup.ui.networks.NetworksScreen(it.pairUri) }
                     entry<eu.threedns.meshup.ui.nav.NetLogin> { eu.threedns.meshup.ui.networks.NetLoginScreen(it.bridgeKey, it.network, it.flow, it.override) }
                     entry<eu.threedns.meshup.ui.nav.NetInfo> { eu.threedns.meshup.ui.networks.NetInfoScreen(it.id) }
+                    entry<eu.threedns.meshup.ui.nav.NetAddMembers> { eu.threedns.meshup.ui.networks.NetAddMembersScreen(it.chatId) }
                     entry<eu.threedns.meshup.ui.nav.LinkAccount> { eu.threedns.meshup.ui.onboarding.LinkAccountScreen() }
                     entry<eu.threedns.meshup.ui.nav.AccountTransfer> { eu.threedns.meshup.ui.settings.AccountTransferScreen(it.restoreOnly) }
                     entry<eu.threedns.meshup.ui.nav.Backup> { eu.threedns.meshup.ui.settings.BackupScreen(it.restoreOnly) }

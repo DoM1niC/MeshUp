@@ -5,6 +5,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.longOrNull
@@ -46,6 +47,13 @@ data class NetCaps(
      * [FILE_IMAGE], [FILE_VIDEO], [FILE_AUDIO], [FILE_VOICE], [FILE_DOCUMENT] …); null = ohne Angabe, alle.
      */
     val files: Set<String>? = null,
+    /**
+     * Mitgliederverwaltung, die das Netz im Chat erlaubt („member_actions“ der RoomFeatures, je Aktion ab Stufe 1, Bridge-Link
+     * 1.14): [NetMembers.KICK], [NetMembers.BAN], [NetMembers.UNBAN], [NetMembers.INVITE] … Ohne Angabe nichts – auch
+     * ganz ohne Fähigkeiten, denn MeshUp selbst kann in fremden Gruppen niemanden entfernen. Nennt das Netz „ban“, aber
+     * „unban“ gar nicht (mautrix kennt die Aktion nicht), geht Entbannen mit.
+     */
+    val memberActions: Set<String> = emptySet(),
 ) {
     fun canEdit(sentAt: Long, now: Long = System.currentTimeMillis()): Boolean = edit && (editMaxAgeMs <= 0 || now - sentAt <= editMaxAgeMs)
 
@@ -132,7 +140,16 @@ data class NetCaps(
                 pollMaxOptions = o.int("poll_max_options")?.takeIf { it >= 2 } ?: DEFAULT_POLL_OPTIONS,
                 pollOptionMaxLength = o.int("poll_option_max_length")?.takeIf { it > 0 } ?: DEFAULT_POLL_OPTION_LENGTH,
                 files = fileTypes(o["file"] as? JsonObject),
+                memberActions = memberActions(o["member_actions"] as? JsonObject),
             )
+        }
+
+        /** Aktionen in „member_actions“ ab Stufe 1; „unban“ ohne eigene Angabe wie „ban“. */
+        private fun memberActions(actions: JsonObject?): Set<String> {
+            if (actions == null) return emptySet()
+            val out = actions.keys.filterTo(LinkedHashSet()) { actions.level(it) == true }
+            if (NetMembers.BAN in out && NetMembers.UNBAN !in actions) out += NetMembers.UNBAN
+            return out
         }
 
         /** Arten in „file“, die mindestens einen Dateityp ab Stufe 1 annehmen (FileFeatures.mime_types). */
@@ -140,7 +157,7 @@ data class NetCaps(
             if (file == null) return emptySet()
             return file.entries.filter { (_, v) ->
                 val mimes = (v as? JsonObject)?.get("mime_types") as? JsonObject ?: return@filter false
-                mimes.values.any { (it as? JsonPrimitive)?.intOrNull?.let { level -> level >= 1 } == true }
+                mimes.values.any { (it as? JsonPrimitive)?.let { p -> p.intOrNull?.toDouble() ?: p.doubleOrNull }?.let { level -> level >= 1 } == true }
             }.mapTo(LinkedHashSet()) { it.key }
         }
 
@@ -191,7 +208,9 @@ data class NetCaps(
         }
 
         /** Stufe ≥ 1 (teilweise oder voll) heißt „geht“; null = keine Angabe. */
-        private fun JsonObject.level(key: String): Boolean? = (this[key] as? JsonPrimitive)?.intOrNull?.let { it >= 1 }
+        /** Auch als Kommazahl („2.0“ – so kommen die Stufen live mitunter an). */
+        private fun JsonObject.level(key: String): Boolean? =
+            (this[key] as? JsonPrimitive)?.let { it.intOrNull?.toDouble() ?: it.doubleOrNull }?.let { it >= 1 }
 
         private fun JsonObject.seconds(key: String): Long? = (this[key] as? JsonPrimitive)?.longOrNull?.takeIf { it >= 0 }?.let { it * 1000 }
 

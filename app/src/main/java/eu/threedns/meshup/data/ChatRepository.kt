@@ -2343,6 +2343,8 @@ class ChatRepository(
         db.scheduled().deleteForConversation(conversationId)
         // Broadcast-Listen: nur die Liste – die Kopien in den Einzelchats bleiben.
         if (conv.type == ConversationType.GROUP || conv.type == ConversationType.BROADCAST) groups.deleteAll(conversationId)
+        // Netz-Gruppe: die Gebannten laut Netz (kommen mit dem nächsten NetChat wieder, falls es den Chat noch gibt).
+        if (conv.type == ConversationType.NETWORK) groups.deleteBans(conversationId)
         conversations.delete(conversationId)
         if (sync) ownState?.chatCleared(conv, upTo, deleted = true)
     }

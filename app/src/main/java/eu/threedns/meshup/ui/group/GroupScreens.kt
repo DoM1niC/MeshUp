@@ -14,7 +14,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -58,6 +60,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -99,6 +102,9 @@ import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.PersonAddAlt
 import androidx.compose.ui.unit.sp
 import eu.threedns.meshup.ui.components.MeshDropdownMenu
+import eu.threedns.meshup.ui.components.MemberSearchEmpty
+import eu.threedns.meshup.ui.components.MemberSearchField
+import eu.threedns.meshup.util.MemberSearch
 import eu.threedns.meshup.ui.components.limitTo
 import eu.threedns.meshup.ui.components.prefilled
 import androidx.compose.ui.res.pluralStringResource
@@ -350,6 +356,18 @@ fun GroupInfoScreen(groupId: String) {
         else -> byKey[m.memberKey]?.displayName() ?: m.name.ifBlank { "~" + m.memberKey.take(8) }
     }
 
+    // Ab 15 Mitgliedern: Suche in Name, Kontaktname und Kennung (Schlüssel) – die Reihenfolge bleibt (Admins zuerst).
+    var memberQuery by rememberSaveable { mutableStateOf("") }
+    val searching = MemberSearch.shows(members.size)
+    val shownMembers = if (!searching || memberQuery.isBlank()) {
+        members
+    } else {
+        MemberSearch.filter(members, memberQuery) { m ->
+            val c = byKey[m.memberKey]?.takeIf { !m.anonymous }
+            listOf(memberName(m), m.name, c?.name, c?.alias, if (m.anonymous) "~" + m.memberKey.take(8) else m.memberKey)
+        }
+    }
+
     // Querformat wie bei WhatsApp zweigeteilt: links das Bild mit Zurück und Bearbeiten, rechts Name und Einträge.
     val twoPane = rememberWindowShape().twoPane
     // Eine Liste für beide Formate: Der Scrollstand übersteht das Drehen.
@@ -466,7 +484,11 @@ fun GroupInfoScreen(groupId: String) {
                         }
                     }
                 }
-                items(members, key = { it.memberKey }) { m ->
+                if (searching) {
+                    item(key = "member-search") { MemberSearchField(memberQuery, { memberQuery = it }) }
+                    if (shownMembers.isEmpty()) item(key = "member-search-none") { MemberSearchEmpty() }
+                }
+                items(shownMembers, key = { it.memberKey }) { m ->
                     val me = m.memberKey == selfKey
                     val contact = byKey[m.memberKey]
                     var menu by remember { mutableStateOf(false) }
@@ -600,8 +622,12 @@ fun GroupInfoScreen(groupId: String) {
                 details = { list(Modifier.fillMaxSize()) },
             )
         } else {
-            list(Modifier.padding(padding).fillMaxSize())
+            list(Modifier.padding(padding).consumeWindowInsets(padding).imePadding().fillMaxSize())
         }
+    }
+    // Suche in den Mitgliedern: das Suchfeld nach oben (Eintrag 3 der Liste), damit es über der Tastatur bleibt.
+    LaunchedEffect(memberQuery) {
+        if (memberQuery.isNotEmpty() && searching) listState.scrollToItem(MEMBER_SEARCH_INDEX)
     }
 
     inviteDialog?.let { invite ->
@@ -716,6 +742,9 @@ fun GroupInfoScreen(groupId: String) {
         )
     }
 }
+
+/** Stelle des Suchfelds in der Liste der Gruppeninfo (nach Kopf, Markierten bzw. Anpinnen und „Mitglieder“). */
+private const val MEMBER_SEARCH_INDEX = 3
 
 @Composable
 private fun Chip(text: String) {
