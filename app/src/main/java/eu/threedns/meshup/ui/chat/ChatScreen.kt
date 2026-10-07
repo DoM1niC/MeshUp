@@ -79,6 +79,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.WavyProgressIndicatorDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -109,6 +110,7 @@ import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -504,6 +506,16 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     // Videonotizen: Es läuft immer nur eine stumm in Schleife – die am weitesten sichtbare, nicht beim Scrollen (VideoNotes);
     // eine angetippte spielt mit Ton weiter, bis sie aus dem Bild ist. Nur fertige bzw. eigene Dateien.
     val videoNotes = rememberVideoNotePlayback()
+
+    // Display bleibt an, solange eine Sprachnachricht aufgenommen wird (eingerastet berührt niemand den Bildschirm, und ginge
+    // er aus, bräche die Aufnahme ab – siehe onPauseOrDispose oben), eine Sprachnachricht spielt oder eine angetippte
+    // Videonotiz mit Ton läuft. Stumm in Schleife zählt nicht. Am Ohr schaltet der Näherungssensor trotzdem ab.
+    val rootView = LocalView.current
+    val keepAwake = recordMode != RecordMode.IDLE || playback.playing || (videoNotes.loud && videoNotes.playing)
+    DisposableEffect(rootView, keepAwake) {
+        if (keepAwake) rootView.keepScreenOn = true
+        onDispose { if (keepAwake) rootView.keepScreenOn = false }
+    }
     val playableNotes = remember(items, fileStates) {
         items.mapNotNull { item ->
             val row = (item as? ChatItem.Msg)?.takeIf { it.album == null }?.row ?: return@mapNotNull null

@@ -105,7 +105,10 @@ internal fun VideoNoteReview(take: NoteTake, recipient: String?, onDiscard: () -
             val player = video.player
             if (player != null) {
                 AndroidView(
-                    factory = { ctx -> LayoutInflater.from(ctx).inflate(R.layout.video_note_player, null) as PlayerView },
+                    factory = { ctx ->
+                        // Beim Ansehen vor dem Senden bleibt das Display an.
+                        (LayoutInflater.from(ctx).inflate(R.layout.video_note_player, null) as PlayerView).apply { keepScreenOn = true }
+                    },
                     update = { it.player = player },
                     onRelease = { it.player = null },
                     modifier = Modifier

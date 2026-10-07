@@ -882,6 +882,8 @@ private fun LocalVideoPreview(uri: Uri, clip: ClipRange?, paused: Boolean) {
                 useController = false
                 resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                 setShutterBackgroundColor(android.graphics.Color.BLACK)
+                // Das Video läuft in Schleife, während man daran arbeitet: Display bleibt an.
+                keepScreenOn = true
             }
         },
         update = { it.player = player },
