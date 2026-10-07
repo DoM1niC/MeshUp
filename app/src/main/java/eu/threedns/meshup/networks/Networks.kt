@@ -1803,13 +1803,17 @@ class Networks(
 
     /** Kontaktliste des Netzes laut Bridge (NetCommand „contacts“); die Kontakte landen auch in ext_contacts. */
     suspend fun contacts(bridgeKey: String, network: String): Result<List<NetContact>> {
-        val r = command(bridgeKey, "contacts", timeoutMs = CONTACTS_TIMEOUT_MS)
+        // Mit Netz: Ohne gibt ein Gateway mit mehreren Bridges die Kontakte aller Netze zusammen – unter „Über Matrix“
+        // standen dann auch die von WhatsApp.
+        val args = network.takeIf { it.isNotBlank() }?.let { buildJsonObject { put("network", it) } }
+        val r = command(bridgeKey, "contacts", args, timeoutMs = CONTACTS_TIMEOUT_MS)
         if (r == null || !r.ok) return Result.failure(IllegalStateException(resultError(r)))
         val list = dataOf(r)?.get("contacts")?.let { runCatching { it.jsonArray }.getOrNull() }.orEmpty()
         val now = System.currentTimeMillis()
         val out = list.mapNotNull { e ->
             val o = runCatching { e.jsonObject }.getOrNull() ?: return@mapNotNull null
             val ghostId = o.str("ghostId")?.takeIf { it.isNotBlank() && NetIds.isGhostId(it) } ?: return@mapNotNull null
+            if (network.isNotBlank() && !NetIds.inNetwork(ghostId, network)) return@mapNotNull null
             val ids = o["identifiers"]?.let { runCatching { it.jsonArray.mapNotNull { x -> x.jsonPrimitive.contentOrNull } }.getOrNull() }.orEmpty().take(16)
             val name = o.str("name")?.takeIf { it.isNotBlank() }?.take(ChatRepository.MAX_NAME)
                 ?: ids.firstOrNull()?.removePrefix("tel:") ?: return@mapNotNull null
@@ -2112,7 +2116,7 @@ class Networks(
      * die schon drin bzw. gebannt sind ([taken]), und – bei mehreren Bridges kommen alle Kontakte – nur aus diesem Netz.
      */
     fun memberCandidates(conv: ConversationEntity, contacts: List<NetContact>, taken: Set<String>): List<NetContact> =
-        contacts.filter { it.id !in taken && it.id != myKey && (NetIds.networkOf(it.ghostId) ?: conv.network) == conv.network }
+        contacts.filter { it.id !in taken && it.id != myKey && NetIds.inNetwork(it.ghostId, conv.network) }
 
     /** Ghost-ID der Bridge zum Mitglied [memberKey] (x:-ID); null = unbekannt. */
     private suspend fun ghostIdFor(memberKey: String): String? =

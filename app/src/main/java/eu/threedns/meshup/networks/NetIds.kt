@@ -72,6 +72,12 @@ object NetIds {
         localpart(ghostId, '@').substringBefore('_', "").lowercase().takeIf { NETWORK.matches(it) }
 
     /**
+     * Gehört [ghostId] ins Netz [network]? Ein Gateway mit mehreren Bridges mischt sonst etwa unter „Über Matrix“ die
+     * Kontakte von WhatsApp. Lässt die ID kein Netz erkennen (eigenes ghost_prefix der Bridge), zählt sie dazu.
+     */
+    fun inNetwork(ghostId: String, network: String?): Boolean = (networkOf(ghostId) ?: network) == network
+
+    /**
      * Ghost-ID der Bridge zu einer Kontakt-ID [id] (`x:<b8>:<netz>:<id>` → „@<netz>_<id>:bridge.meshup.invalid“), soweit
      * sie sich umkehren lässt – nicht, wenn die ID eine Prüfsumme ist (dann null). Für create_dm ohne bekannten Ghost.
      */

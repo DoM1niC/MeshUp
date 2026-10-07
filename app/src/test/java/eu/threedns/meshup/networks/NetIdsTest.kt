@@ -68,6 +68,18 @@ class NetIdsTest {
     }
 
     @Test
+    fun contactsOfOtherNetworksStayOut() {
+        // Gateway mit WhatsApp- und Matrix-Bridge: Unter „Über Matrix“ nur Matrix-Kontakte, unter „Über WhatsApp“ keine von Matrix.
+        val matrix = "@matrix_=40sophie=3amatrix.org:bridge.meshup.invalid"
+        assertTrue(NetIds.inNetwork(ghostId, "whatsapp"))
+        assertFalse(NetIds.inNetwork(ghostId, "matrix"))
+        assertTrue(NetIds.inNetwork(matrix, "matrix"))
+        assertFalse(NetIds.inNetwork(matrix, "whatsapp"))
+        // Ohne erkennbares Netz (eigenes ghost_prefix): bleibt drin.
+        assertTrue(NetIds.inNetwork("@a:bridge.meshup.invalid", "matrix"))
+    }
+
+    @Test
     fun noSafetyNumberForExternalContacts() {
         val x = NetIds.ghost(bridge, "whatsapp", ghostId)
         assertThrows(IllegalArgumentException::class.java) { SafetyNumber.of(bridge, x) }
