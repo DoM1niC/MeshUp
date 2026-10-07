@@ -11,6 +11,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
@@ -20,6 +21,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -31,6 +34,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -83,6 +87,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -295,6 +300,20 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
     }
     val onDragEnd by rememberUpdatedState { if (dragY > 300f) nav.back() else dragY = 0f }
 
+    // Antwortfeld verlassen, ohne den Betrachter zu schließen: Zurück klappt erst die Tastatur zu (das übernimmt die
+    // Tastatur selbst) – dann ist auch das Feld verlassen und der Status läuft weiter. Ohne Bildschirmtastatur (oder
+    // wenn sie schon zu ist) verlässt Zurück das Feld direkt.
+    BackHandler(enabled = typing) { focus.clearFocus() }
+    val imeTarget = WindowInsets.imeAnimationTarget
+    val density = LocalDensity.current
+    LaunchedEffect(typing) {
+        if (!typing) return@LaunchedEffect
+        var shown = false
+        snapshotFlow { imeTarget.getBottom(density) > 0 }.collect { open ->
+            if (open) shown = true else if (shown) focus.clearFocus()
+        }
+    }
+
     LaunchedEffect(current.id) { if (!own) vm.markViewed(current.id) }
     LaunchedEffect(current.id) { if (current.kind == StoryKind.VIDEO) sound.refresh(context) }
     // Textstatus speichern: als Bild, so wie er hier zu sehen ist.
@@ -389,8 +408,26 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
             )
         }
 
-        // Beim Antworten den Status abdunkeln, damit Text und Eingabe nicht übereinanderliegen.
-        if (typing) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)))
+        // Beim Antworten den Status abdunkeln, damit Text und Eingabe nicht übereinanderliegen. Tippen oder Wischen
+        // daneben verlässt nur das Feld – weder blättern noch den Betrachter schließen.
+        if (typing) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.6f))
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false).consume()
+                            // Erst beim Loslassen: dann verschwindet die Fläche, und der Rest der Geste kommt nicht mehr darunter an.
+                            do {
+                                val event = awaitPointerEvent()
+                                event.changes.forEach { it.consume() }
+                            } while (event.changes.any { it.pressed })
+                            focus.clearFocus()
+                        }
+                    },
+            )
+        }
 
         // Oben: Balken, Verfasser, Zeit – auf einem weichen Verlauf, der unter ihnen hinaus ausläuft.
         Column(
