@@ -75,6 +75,8 @@ async function build({ out, relay, minify = false, quiet = false }) {
   for (const worklet of ['callcodec.js', 'callworklet.js']) files.set(worklet, fs.readFileSync(path.join(RENDERER, worklet), 'utf8'));
   files.set('index.html', fs.readFileSync(path.join(WEB, 'index.html'), 'utf8').replace(/%VERSION%/g, ver));
   files.set('manifest.webmanifest', fs.readFileSync(path.join(WEB, 'manifest.webmanifest'), 'utf8'));
+  // Für den Update-Hinweis offener Seiten (src/web/update.js) – nicht im Gerüst des Service Workers, immer frisch.
+  files.set('version.json', `${JSON.stringify({ version: ver })}\n`);
   for (const icon of fs.readdirSync(path.join(WEB, 'icons'))) files.set(icon, fs.readFileSync(path.join(WEB, 'icons', icon)));
   // Schrift (Roboto wie die App) samt Lizenz – app.css verweist auf fonts/…, wie style.css am Computer.
   for (const font of fs.readdirSync(path.join(RENDERER, 'fonts'))) files.set(`fonts/${font}`, fs.readFileSync(path.join(RENDERER, 'fonts', font)));

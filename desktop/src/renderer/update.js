@@ -37,6 +37,12 @@
       error_NO_FEED: 'currently not available on the server',
       error_CORRUPT: 'the download was damaged',
       error_FAILED: 'something went wrong',
+      // Im Browser (src/web/update.js): neu laden statt neu starten.
+      ready_title_web: 'New version',
+      ready_text_web: 'MeshUp {version} is available – reload to use it.',
+      restart_web: 'Reload',
+      restarting_web: 'Reloading…',
+      menu_restart_web: 'Reload to update',
     },
     de: {
       downloading_title: 'Update wird geladen',
@@ -63,6 +69,11 @@
       error_NO_FEED: 'auf dem Server gerade nicht verfügbar',
       error_CORRUPT: 'Download beschädigt',
       error_FAILED: 'unbekannter Fehler',
+      ready_title_web: 'Neue Version',
+      ready_text_web: 'MeshUp {version} ist da – neu laden, um sie zu nutzen.',
+      restart_web: 'Neu laden',
+      restarting_web: 'Wird neu geladen …',
+      menu_restart_web: 'Neu laden und aktualisieren',
     },
   };
   const { lang = 'en', locale = 'en' } = window.MeshI18n || {};
@@ -72,6 +83,8 @@
   const percentFormat = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 0 });
   const percent = (p) => percentFormat.format((Number(p) || 0) / 100);
   const reason = (code) => t(`error_${code || 'FAILED'}`);
+  /** Im Browser die Texte fürs Neuladen, sonst die fürs Neustarten. */
+  const w = (key) => (st?.web && Object.hasOwn(TEXTS.en, `${key}_web`) ? `${key}_web` : key);
 
   const ICONS = {
     download: 'M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z',
@@ -163,13 +176,13 @@
         el('div', { class: 'update-icon' }, icon('restart')),
         el(
           'div',
-          { class: 'update-text', title: t('ready_text', { version: st.next }) },
-          el('strong', {}, t('ready_title')),
+          { class: 'update-text', title: t(w('ready_text'), { version: st.next }) },
+          el('strong', {}, t(w('ready_title'))),
           // in der schmalen Seitenleiste nur die Version, auf der Kopplungsseite der ganze Satz
           el('span', { class: 'update-short' }, t('version', { version: st.next })),
-          el('span', { class: 'update-long' }, t('ready_text', { version: st.next })),
+          el('span', { class: 'update-long' }, t(w('ready_text'), { version: st.next })),
         ),
-        el('button', { class: 'update-action', disabled: restarting, onclick: install }, restarting ? t('restarting') : t('restart')),
+        el('button', { class: 'update-action', disabled: restarting, onclick: install }, restarting ? t(w('restarting')) : t(w('restart'))),
         // Beim Neustart ohne ✕ – leere Plätze heraus, replaceChildren machte aus null sonst den Text „null“.
         ...(restarting ? [] : [close]),
       );
@@ -244,7 +257,7 @@
       return;
     }
     const downloading = st.status === 'downloading';
-    const label = st.status === 'ready' ? t('menu_restart') : downloading ? t('menu_downloading', { percent: percent(st.percent) }) : t('menu_check');
+    const label = st.status === 'ready' ? t(w('menu_restart')) : downloading ? t('menu_downloading', { percent: percent(st.percent) }) : t('menu_check');
     e.detail.add({ kind: 'button', iconName: 'download', title: label, sub: t('version', { version: st.version }), disabled: downloading, onClick: st.status === 'ready' ? install : check });
   });
 

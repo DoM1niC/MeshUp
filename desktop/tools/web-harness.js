@@ -153,7 +153,7 @@ function cspFor(relayOrigin) {
 
 /** Web-Build ausliefern wie auf meshup.3xd.eu: unter /web/, mit der strengen CSP (Mesh-Node wsUrl). */
 function serveSite(dir, port, wsUrl, host = '127.0.0.1') {
-  const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };
+  const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.json': 'application/json', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };
   const csp = cspFor(new URL(wsUrl).origin);
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x');

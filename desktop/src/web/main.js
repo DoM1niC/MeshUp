@@ -12,10 +12,15 @@
  */
 const { WebClient } = require('./api');
 const { TabLock } = require('./tabs');
+const { webUpdater } = require('./update');
 
 const NOTIFY_ASKED_KEY = 'meshup.notifyAsked';
 const DEFAULT_RELAY = typeof __MESHUP_RELAY__ === 'string' ? __MESHUP_RELAY__ : 'wss://mesh-node1.3xd.eu/ws';
 const VERSION = typeof __MESHUP_VERSION__ === 'string' ? __MESHUP_VERSION__ : 'dev';
+
+// Neue Version auf dem Server: Banner „Neue Version · Neu laden“ wie das Update am Computer (renderer/update.js liest
+// das gleich beim Laden – deshalb hier, bevor die Oberfläche startet).
+window.meshupUpdate = webUpdater({ version: VERSION });
 
 function storage(fn, fallback = null) {
   try {
