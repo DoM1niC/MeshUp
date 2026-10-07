@@ -85,13 +85,11 @@ import eu.threedns.meshup.util.Mentions
 import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.dropWhile
@@ -517,13 +515,12 @@ internal class DesktopApi(
 
     // ---------------------------------------------------------------- Ereignisse
 
-    @OptIn(FlowPreview::class)
     suspend fun pushChats(session: Session) {
         // Netz-Chats: Tippen und Online-Status (Stufe 13) kommen von der Bridge.
         val netLive = repo.networks?.let { n -> combine(n.typing, n.presence) { _, _ -> Unit } } ?: flowOf(Unit)
         combine(repo.chatList(), engine.presence, engine.typing, settings.settings, ongoingGroupCalls) { _, _, _, _, _ -> Unit }
             .combine(netLive) { _, _ -> Unit }
-            .debounce(PUSH_DEBOUNCE_MS)
+            .paced()
             .collect { session.send(event("chats", "chats" to chatsJson(session))) }
     }
 
@@ -531,10 +528,9 @@ internal class DesktopApi(
      * Anrufliste an den Computer (Stufe 16, [DesktopCallLog]) – gleich beim Verbinden und bei jeder Änderung. Die Abfrage
      * meldet sich auch bei jeder neuen Nachricht (sie liest die Chats mit); gesendet wird nur, was sich geändert hat.
      */
-    @OptIn(FlowPreview::class)
     suspend fun pushCallLog(session: Session) {
         db.calls().observeAll()
-            .debounce(PUSH_DEBOUNCE_MS)
+            .paced()
             .map { callLogJson(session, it.take(DesktopCallLog.EVENT_LIMIT)) }
             .distinctUntilChanged()
             .collect { session.send(event(DesktopCallLog.EVENT, "calls" to it)) }
@@ -564,12 +560,11 @@ internal class DesktopApi(
         }
     }
 
-    @OptIn(FlowPreview::class)
     suspend fun pushStories(session: Session) {
         val muted = settings.settings.map { it.storyMuted }.distinctUntilChanged()
         combine(stories.observeAll(), repo.savedContacts(), stories.observeOwnViews(), stories.observeMyLikes(), muted) { _, _, _, _, _ -> Unit }
             .drop(1)
-            .debounce(PUSH_DEBOUNCE_MS)
+            .paced()
             .collect { session.send(JsonObject(storiesJson(session) + event("stories"))) }
     }
 
@@ -790,7 +785,6 @@ internal class DesktopApi(
 
     // ---------------------------------------------------------------- Nachrichten
 
-    @OptIn(FlowPreview::class)
     private suspend fun open(session: Session, scope: CoroutineScope, chat: String, limit: Int): JsonObject {
         val conv = repo.getConversation(chat) ?: fail(R.string.desktop_error_chat_not_found)
         val n = limit.coerceIn(1, MAX_LIMIT)
@@ -817,7 +811,7 @@ internal class DesktopApi(
                 ),
             ) { Unit }
                 .drop(1)
-                .debounce(PUSH_DEBOUNCE_MS)
+                .paced()
                 .collect {
                     val messages = messagesJson(session, conv.id, repo.messages(conv.id, n).first())
                     session.send(JsonObject(event("messages", "chat" to conv.id, "messages" to messages) + chatExtrasJson(conv.id)))
@@ -2448,7 +2442,6 @@ internal class DesktopApi(
 
     companion object {
         private const val TAG = "DesktopApi"
-        private const val PUSH_DEBOUNCE_MS = 250L
         private const val PROGRESS_INTERVAL_MS = 300L
         private const val DEFAULT_LIMIT = 80
         private const val MAX_LIMIT = 300
