@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+340b6571 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+f1d17e35 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -10461,7 +10461,7 @@
   var { TabLock } = require_tabs();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+340b6571" : "dev";
+  var VERSION = true ? "0.1.0+f1d17e35" : "dev";
   function storage(fn, fallback = null) {
     try {
       return fn();
@@ -22243,7 +22243,7 @@ function netMembersCard(c, info, members, total, actions) {
     { class: 'info-card' },
     h('div', { class: 'info-label' }, t('group_members', { count: total })),
     actions.includes('invite')
-      ? h('button', { class: 'member-row add', onclick: () => netAddMembersDialog(c, info) }, h('span', { class: 'round-icon' }, icon('add')), h('span', {}, t('add_members')))
+      ? h('button', { class: 'member-row add', onclick: (e) => netAddMembersDialog(c, info, e.currentTarget) }, h('span', { class: 'round-icon' }, icon('add')), h('span', {}, t('add_members')))
       : null,
     memberListEl(members, (mm) => netMemberRow(c, info, mm, actions), more),
   );
@@ -22416,10 +22416,23 @@ function netBannedCard(c, info, actions) {
   );
 }
 
-/** „Mitglieder hinzufügen“: Kontakte des Netzes zum Auswählen, dazu – je nach Netz – per Telefonnummer bzw. Kennung. */
-async function netAddMembersDialog(c, info) {
+/**
+ * „Mitglieder hinzufügen“: Kontakte des Netzes zum Auswählen, dazu – je nach Netz – per Telefonnummer bzw. Kennung. Die Liste
+ * fragt das Handy erst bei der Bridge ab; bis dahin zeigt der Knopf, dass er lädt (sonst wirkte der Klick wirkungslos).
+ */
+async function netAddMembersDialog(c, info, button = null) {
+  if (button?.classList.contains('busy')) return;
+  button?.classList.add('busy');
+  button?.setAttribute('aria-busy', 'true');
+  const label = button?.lastElementChild;
+  const text = label?.textContent;
+  if (label) label.textContent = t('loading');
   try {
-    const r = await api.rpc('netMemberCandidates', { chat: c.id });
+    const r = await api.rpc('netMemberCandidates', { chat: c.id }).finally(() => {
+      button?.classList.remove('busy');
+      button?.removeAttribute('aria-busy');
+      if (label) label.textContent = text;
+    });
     const contacts = r.contacts || [];
     const names = new Map(contacts.map((x) => [x.key, x.name]));
     const extra = [];
