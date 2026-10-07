@@ -173,6 +173,10 @@ data class MessageInfo(val conversationId: String, val messageId: String) : NavK
 @Serializable
 data class StoryViewer(val authorKey: String, val queue: List<String> = emptyList(), val storyId: String? = null) : NavKey
 
+/** Status [storyId] in Chats teilen (ui.stories.StoryShareScreen, data.SharedStories). */
+@Serializable
+data class StoryShare(val storyId: String) : NavKey
+
 /** Ein weiteres Foto oder Video, das nach dem aktuellen in den Status-Editor kommt. */
 @Serializable
 data class StoryQueueItem(val uri: String, val video: Boolean)

@@ -285,4 +285,25 @@ class ChatTargetsTest {
         assertFalse(ChatTargets.phoneMatches("170", emptyList()))
         assertFalse(ChatTargets.phoneMatches("a170", listOf("+491703334444")))
     }
+
+    @Test
+    fun storyShareOnlyWithTheOwnAccount() {
+        val chats = listOf(
+            fx.direct('a', 100, "Anna"),
+            fx.direct('x', 95, "Gesperrt"),
+            fx.group("g1", 90, "Familie"),
+            fx.group("old", 80, "Verlassen", active = false),
+            fx.group("anon", 70, "Anonym", anonymous = true),
+            fx.broadcast("bc", 60, "Liste"),
+            fx.netDm("n1", fx.ghost("1"), 50, "Netz-Anna"),
+            fx.netGroup("ng", 40, "Netzgruppe"),
+            fx.direct('b', 30, "Bridge"),
+        )
+        val contacts = listOf(fx.contact('a', "Anna"), fx.contact('x', "Gesperrt", blocked = true), fx.contact('d', "Dora"), fx.contact('b', "Bridge"))
+        val result = ChatTargets.forStoryShare(chats, contacts, "", "Gruppe", fx::title, bridges = setOf(fx.key('b')))
+        // Keine Netz-Chats, keine Pseudonyme, keine verlassenen Gruppen, keine Blockierten, keine Bridges.
+        assertEquals(listOf("Anna", "Familie", "Liste"), ids(result, TargetSection.RECENT))
+        assertEquals(listOf("Dora"), ids(result, TargetSection.CONTACTS))
+        assertEquals(listOf("Familie"), ids(ChatTargets.forStoryShare(chats, contacts, "fam", "Gruppe", fx::title), TargetSection.RECENT))
+    }
 }

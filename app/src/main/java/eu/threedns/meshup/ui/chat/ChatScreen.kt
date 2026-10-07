@@ -168,6 +168,7 @@ import androidx.compose.ui.res.stringResource
 import eu.threedns.meshup.R
 import eu.threedns.meshup.mesh.protocol.Mention
 import eu.threedns.meshup.data.MentionPeople
+import eu.threedns.meshup.data.SharedStories
 import eu.threedns.meshup.util.Mentions
 import eu.threedns.meshup.util.Strings
 
@@ -274,6 +275,12 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     val pollVotes by vm.pollVotes.collectAsStateWithLifecycle()
     val heardVoice by vm.heardVoice.collectAsStateWithLifecycle()
     val stories by vm.stories.collectAsStateWithLifecycle()
+    val contactsByKey by vm.contactsByKey.collectAsStateWithLifecycle()
+    val blockedKeys = remember(contactsByKey) { contactsByKey.values.filter { it.blocked }.mapTo(HashSet()) { it.key } }
+    val ownStoryLabel = stringResource(R.string.story_shared_own)
+    // Geteilter Status (SharedStories): der Status auf diesem Gerät, solange er sich öffnen lässt – sonst „nicht verfügbar“.
+    fun sharedStory(m: eu.threedns.meshup.data.db.MessageEntity) =
+        SharedStories.openable(SharedStories.resolve(stories, m.storyId), blockedKeys, System.currentTimeMillis())
     val pins by vm.pins.collectAsStateWithLifecycle()
     val scheduled by vm.scheduled.collectAsStateWithLifecycle()
     // Geplante Nachrichten: Text (und Antwort) beim langen Druck auf Senden, Liste, Bearbeiten.
@@ -1309,8 +1316,24 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                             pollVotes = pollVotes[m.id].orEmpty(),
                                             pollPerson = pollPerson,
                                             // Nur ein Status, den man noch öffnen kann; sonst zeigt das Zitat „nicht mehr verfügbar“.
-                                            story = m.storyId?.let { stories[it] }?.takeIf {
-                                                StoryQuotes.target(it, m.outgoing, vm.myKey, peer?.blocked == true, System.currentTimeMillis()) is StoryQuoteTarget.Open
+                                            story = if (m.kind == MessageKind.STORY) {
+                                                sharedStory(m)
+                                            } else {
+                                                m.storyId?.let { stories[it] }?.takeIf {
+                                                    StoryQuotes.target(it, m.outgoing, vm.myKey, peer?.blocked == true, System.currentTimeMillis()) is StoryQuoteTarget.Open
+                                                }
+                                            },
+                                            storyAuthor = if (m.kind == MessageKind.STORY) {
+                                                sharedStory(m)?.authorKey?.let { key ->
+                                                    val c = contactsByKey[key]
+                                                    when {
+                                                        key == vm.myKey -> PollPerson(ownStoryLabel, myAvatar, key, avatarName = myName)
+                                                        c != null -> PollPerson(c.displayName(), c.avatarPath, key)
+                                                        else -> PollPerson("~" + key.take(8), null, key)
+                                                    }
+                                                }
+                                            } else {
+                                                null
                                             },
                                             onBounds = if (item.key == barKey) { bounds -> reportBubble(item.key, bounds) } else null,
                                             locating = locatingRequest == m.id,
@@ -1436,8 +1459,13 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                                 // Wie bei WhatsApp: den beantworteten Status öffnen (eigenen mit Aufrufen und Likes),
                                                 // solange es ihn gibt; zurück geht es wieder in den Chat.
                                                 onStoryQuote = {
-                                                    val target = m.storyId?.let { id ->
-                                                        StoryQuotes.target(stories[id], m.outgoing, vm.myKey, peer?.blocked == true, System.currentTimeMillis())
+                                                    val target = if (m.kind == MessageKind.STORY) {
+                                                        // Geteilter Status: öffnen, solange er hier liegt (also für mich freigegeben war).
+                                                        sharedStory(m)?.let { StoryQuoteTarget.Open(it.authorKey, it.id) }
+                                                    } else {
+                                                        m.storyId?.let { id ->
+                                                            StoryQuotes.target(stories[id], m.outgoing, vm.myKey, peer?.blocked == true, System.currentTimeMillis())
+                                                        }
                                                     }
                                                     when {
                                                         selection.isNotEmpty() -> toggle()

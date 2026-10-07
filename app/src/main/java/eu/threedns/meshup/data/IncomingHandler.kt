@@ -673,6 +673,11 @@ class IncomingHandler(
         } else {
             null
         }
+        // Geteilter Status (SharedStories): nur als reine Nachricht – sonst bleibt es der Text, wie ihn ältere Versionen zeigen.
+        val sharedStory = m.sharedStory?.takeIf {
+            MESSAGE_ID.matches(it) && !viewOnce && fileId == null && !voice && m.image == null && location == null && pollOptions == null &&
+                locationRequest == null && card == null
+        }
         val mediaPath = when {
             voice -> media.saveVoice(m.id, m.audio!!)
             m.image != null -> media.saveMessageImage(m.id, m.image)
@@ -687,8 +692,13 @@ class IncomingHandler(
             messages.albumMember(conv.id, a.id, senderKey)?.let { it.timestamp - it.albumIndex + a.index }
         } ?: now
         // Erwähnungen: nur in Gruppen und nur, wo der Text der Text der Nachricht ist (nicht bei Karten, Umfragen, Anfragen).
-        val text = card?.summary ?: (m.text ?: locationRequest?.let { LocationRequests.fallbackText() })?.take(if (pollOptions != null) Polls.MAX_QUESTION else ChatRepository.MAX_TEXT)
-        val mentions = if (m.groupId != null && card == null && pollOptions == null) eu.threedns.meshup.util.Mentions.clean(m.mentions, text) else emptyList()
+        // Geteilter Status: eigener Hinweis in der Sprache dieses Geräts statt des Rückfalltextes für ältere Versionen.
+        val text = if (sharedStory != null) {
+            SharedStories.fallbackText()
+        } else {
+            card?.summary ?: (m.text ?: locationRequest?.let { LocationRequests.fallbackText() })?.take(if (pollOptions != null) Polls.MAX_QUESTION else ChatRepository.MAX_TEXT)
+        }
+        val mentions = if (m.groupId != null && card == null && pollOptions == null && sharedStory == null) eu.threedns.meshup.util.Mentions.clean(m.mentions, text) else emptyList()
         val entity = MessageEntity(
             id = m.id,
             conversationId = conv.id,
@@ -704,6 +714,7 @@ class IncomingHandler(
                 location != null -> MessageKind.LOCATION
                 pollOptions != null -> MessageKind.POLL
                 locationRequest != null -> MessageKind.LOCATION_REQUEST
+                sharedStory != null -> MessageKind.STORY
                 else -> MessageKind.TEXT
             },
             // Karte: Namen bzw. Titel (für Suche und Vorschau) statt des Rückfalltextes für ältere Versionen.
@@ -737,8 +748,8 @@ class IncomingHandler(
             liveUntil = location?.liveUntil?.takeIf { it > 0 }?.let { now + (it - m.sentAt).coerceIn(0, MAX_LIVE_MS) } ?: 0,
             locationUpdatedAt = if (location != null) now else 0,
             expiresAt = if (m.expiresInMs > 0) now + m.expiresInMs.coerceAtMost(MAX_TIMER_MS) else 0,
-            // Antwort auf einen eigenen Status – nur im Einzelchat.
-            storyId = m.storyId?.takeIf { m.groupId == null && MESSAGE_ID.matches(it) },
+            // Antwort auf einen eigenen Status – nur im Einzelchat; geteilter Status – in jedem Chat.
+            storyId = sharedStory ?: m.storyId?.takeIf { m.groupId == null && MESSAGE_ID.matches(it) },
             albumId = album?.id,
             albumIndex = album?.index ?: 0,
             viewOnce = viewOnce,

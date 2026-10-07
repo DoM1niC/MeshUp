@@ -187,9 +187,13 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
     /** Eigene Sprachnachrichten, die alle Empfänger abgespielt haben – das Mikrofon an der Blase wird blau. */
     val heardVoice: StateFlow<Set<String>> = repo.heardVoice(conversationId).state(emptySet())
 
-    /** Status nach ID – für Antworten auf einen Status (Zitat mit Vorschau). */
+    /** Status nach ID – für Antworten auf einen Status (Zitat mit Vorschau) und geteilte Status (data.SharedStories). */
     val stories: StateFlow<Map<String, eu.threedns.meshup.data.db.StoryEntity>> =
         c.stories.observeAll().map { list -> list.associateBy { it.id } }.state(emptyMap())
+
+    /** Alle Kontakte nach Schlüssel – für geteilte Status: Name und Bild des Verfassers, und ob er blockiert ist. */
+    val contactsByKey: StateFlow<Map<String, eu.threedns.meshup.data.db.ContactEntity>> =
+        repo.allContacts().map { list -> list.associateBy { it.key } }.state(emptyMap())
 
     fun sendPoll(question: String, options: List<String>, multiple: Boolean, endsAt: Long? = null) =
         viewModelScope.launch { repo.sendPoll(conversationId, question, options, multiple, endsAt) }

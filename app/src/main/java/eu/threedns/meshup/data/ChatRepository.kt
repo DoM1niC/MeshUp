@@ -400,6 +400,27 @@ class ChatRepository(
     }
 
     /**
+     * Status in Chats teilen ([SharedStories]): je Chat eine Nachricht nur mit der ID des Status – die Vorschau sieht dort nur,
+     * wer den Status sehen darf. Nur MeshUp-Status, die hier noch liegen, und nur in Chats mit dem eigenen Konto
+     * ([SharedStories.canShareIn]); andere Chats zählen als übersprungen. Der Entwurf im Chat bleibt.
+     */
+    suspend fun shareStory(storyId: String, conversationIds: List<String>): ForwardResult {
+        val targets = conversationIds.distinct()
+        val story = db.stories().get(storyId)?.takeIf { SharedStories.canShare(it) && it.expiresAt > System.currentTimeMillis() }
+            ?: return ForwardResult(0, targets.size, Strings.get(R.string.story_unavailable))
+        var sent = 0
+        var skipped = 0
+        for (convId in targets) {
+            val conv = conversations.get(convId)?.takeIf { SharedStories.canShareIn(it) }
+            val id = conv?.let {
+                sendMessage(it.id, MessageKind.STORY, SharedStories.fallbackText(), null, null, Extras(storyId = SharedStories.sharedId(story.id), keepDraft = true))
+            }
+            if (id != null) sent++ else skipped++
+        }
+        return ForwardResult(sent, skipped, null)
+    }
+
+    /**
      * Umfrage senden; null, wenn Frage, Antworten oder Ende nicht passen. [endsAt] = Ende der Laufzeit (in dieser Uhr,
      * null = ohne): in der Zukunft und höchstens ein Jahr hin. Zum Ende schickt [PollEnds] den Endstand von selbst.
      */
@@ -1647,7 +1668,7 @@ class ChatRepository(
             expiresInMs = if (m.expiresAt > 0) (m.expiresAt - m.timestamp).coerceAtLeast(1) else 0,
             poll = poll.takeIf { m.kind == MessageKind.POLL },
             // Der Verfasser kennt seinen Status unter der ursprünglichen ID.
-            storyId = m.storyId?.substringBefore('~'),
+            storyId = m.storyId?.substringBefore('~')?.takeIf { m.kind != MessageKind.STORY },
             album = m.albumId?.let { AlbumInfo(it, m.albumIndex) },
             radio = m.radio && voice,
             locationRequest = if (m.kind == MessageKind.LOCATION_REQUEST) LocationRequestInfo(m.requestUntil) else null,
@@ -1655,6 +1676,8 @@ class ChatRepository(
             ics = card.takeIf { m.kind == MessageKind.EVENT },
             // Erwähnungen nur, wo der Text der Nachricht ihr Text ist (nicht der Rückfall einer Karte).
             mentions = if (card == null) Mentions.decode(m.mentions) else emptyList(),
+            // Geteilter Status: nur die ID – die Vorschau baut jeder Empfänger aus seinem eigenen Status (SharedStories).
+            sharedStory = m.storyId?.let(SharedStories::sharedId)?.takeIf { m.kind == MessageKind.STORY },
         )
     }
 

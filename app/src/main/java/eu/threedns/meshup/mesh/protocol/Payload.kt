@@ -69,6 +69,12 @@ sealed class Payload {
          * bisher).
          */
         val mentions: List<Mention> = emptyList(),
+        /**
+         * Geteilter Status (siehe data.SharedStories): nur seine ID – kein Name, kein Schlüssel, kein Bild. Jeder Empfänger
+         * zeigt ihn nur, wenn er ihn selbst vom Verfasser bekommen hat, ihn also sehen darf; sonst „nicht verfügbar“. [text]
+         * ist der Hinweis für ältere Versionen, ohne etwas vom Status.
+         */
+        val sharedStory: String? = null,
     ) : Payload()
 
     /** Lesebestätigung. Zustellbestätigungen laufen über die Umschlag-Quittung (DONE). */

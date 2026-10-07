@@ -177,6 +177,36 @@ object ChatTargets {
             ).filtered(query)
     }
 
+    /**
+     * Ziele für „Status teilen“ (data.SharedStories): wie beim Weiterleiten die Chats in der Reihenfolge der Chatliste und
+     * darunter die gespeicherten Kontakte ohne Chat – aber nur, wo man mit dem eigenen Konto auftritt: keine Netz-Chats
+     * (dort gibt es den Status nicht), keine Pseudonym-Chats, keine verlassenen Gruppen, keine blockierten Kontakte und keine
+     * Bridges ([bridges]).
+     */
+    fun forStoryShare(
+        chats: List<ChatListRow>,
+        savedContacts: List<ContactEntity>,
+        query: String,
+        groupLabel: String,
+        titleOf: (ChatListRow) -> String,
+        broadcastLabel: String = groupLabel,
+        bridges: Set<String> = emptySet(),
+    ): List<TargetGroup> {
+        val blocked = savedContacts.filter { it.blocked }.mapTo(HashSet()) { it.key }
+        val recent = chats
+            .filter { row ->
+                val c = row.conversation
+                eu.threedns.meshup.data.SharedStories.canShareIn(c) &&
+                    !(c.type == ConversationType.DIRECT && (c.peerKey in blocked || c.peerKey in bridges))
+            }
+            .map { row -> targetOf(row, groupLabel, broadcastLabel, titleOf, NetPicks.NONE) { "" } }
+        val chatIds = recent.mapTo(HashSet()) { it.id }
+        val others = savedContacts
+            .filter { it.key !in chatIds && !it.blocked && it.key !in bridges }
+            .map { ChatTarget(it.key, it.displayName(), it.about, it.avatarPath, group = false) }
+        return listOf(TargetGroup(TargetSection.RECENT, recent), TargetGroup(TargetSection.CONTACTS, others)).filtered(query)
+    }
+
     /** Netz-Gruppe: Netz-Chat ohne Gegenüber (Einzelchats im Netz haben die x:-ID des Kontakts als peerKey). */
     private fun isNetGroup(row: ChatListRow) = row.conversation.type == ConversationType.NETWORK && row.conversation.peerKey == null
 

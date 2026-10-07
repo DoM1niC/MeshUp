@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Status in einen Chat teilen (data.SharedStories, ui.stories.StoryShareScreen, ui.chat.SharedStoryBubble) -->
+    <string name="story_share">In Chat teilen</string>
+    <string name="story_share_title">Status teilen</string>
+    <string name="story_share_note_own">Die Vorschau im Chat sieht nur, wer deinen Status sehen darf (Status-Datenschutz) – für alle anderen ist er nicht verfügbar.</string>
+    <string name="story_share_note">Die Vorschau im Chat sieht nur, wer diesen Status sehen darf – für alle anderen ist er nicht verfügbar. Der Status selbst wird nicht mitgeschickt.</string>
+    <plurals name="story_share_skipped">
+        <item quantity="one">In %1$d Chat nicht geteilt</item>
+        <item quantity="other">In %1$d Chats nicht geteilt</item>
+    </plurals>
+    <string name="story_shared_text">Hat einen Status geteilt</string>
+    <string name="story_shared_own">Dein Status</string>
+    <string name="story_shared_from">Status von %1$s</string>
+    <string name="story_shared_open">Status ansehen</string>
+    <string name="story_shared_unavailable">Status nicht verfügbar</string>
+    <string name="story_shared_unavailable_hint">Abgelaufen, gelöscht oder nicht für dich freigegeben</string>
+    <plurals name="story_shared_to_chats">
+        <item quantity="one">In %1$d Chat geteilt</item>
+        <item quantity="other">In %1$d Chats geteilt</item>
+    </plurals>
+</resources>

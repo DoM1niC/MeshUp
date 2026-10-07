@@ -142,6 +142,7 @@ import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import eu.threedns.meshup.R
+import eu.threedns.meshup.data.SharedStories
 import eu.threedns.meshup.data.Stories
 import eu.threedns.meshup.data.db.StoryEntity
 import eu.threedns.meshup.data.db.StoryKind
@@ -152,6 +153,7 @@ import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.ui.components.rememberLocalImage
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
+import eu.threedns.meshup.ui.nav.StoryShare
 import eu.threedns.meshup.ui.networks.NetBadge
 import eu.threedns.meshup.ui.theme.DarkSystemBarIcons
 import eu.threedns.meshup.ui.theme.LightSystemBarIcons
@@ -537,6 +539,16 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
                     IconButton(onClick = { menu = true }) { ChromeIcon(Icons.Filled.MoreVert, stringResource(R.string.story_menu), chrome) }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(text = { Text(stringResource(R.string.story_save)) }, onClick = { save(current) })
+                        // In einen Chat teilen (SharedStories): nur MeshUp-Status – die Vorschau sieht dort nur, wer ihn sehen darf.
+                        if (SharedStories.canShare(current)) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.story_share)) },
+                                onClick = {
+                                    menu = false
+                                    nav.open(StoryShare(current.id))
+                                },
+                            )
+                        }
                         if (!own) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.story_open_chat)) },

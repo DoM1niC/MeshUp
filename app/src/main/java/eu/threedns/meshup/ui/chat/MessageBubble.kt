@@ -403,7 +403,7 @@ data class BubbleActions(
     val onAlbumItem: (String) -> Unit = {},
     /** „Einmal ansehen“ antippen (eingehend, noch nicht geöffnet). */
     val onViewOnce: () -> Unit = {},
-    /** Status-Zitat einer Antwort antippen: den Status öffnen bzw. „nicht mehr verfügbar“. */
+    /** Status-Zitat einer Antwort bzw. geteilten Status antippen: den Status öffnen bzw. „nicht mehr verfügbar“. */
     val onStoryQuote: () -> Unit = {},
     /** Bitte um den Live-Standort: „Teilen“ bzw. „Ablehnen“; null = hier nicht beantwortbar. */
     val onShareLocation: (() -> Unit)? = null,
@@ -440,8 +440,10 @@ fun MessageItem(
     pollVotes: List<eu.threedns.meshup.data.db.PollVoteEntity> = emptyList(),
     /** Name und Bild zu einem Wähler (für Umfragen) bzw. zum Verfasser eines Status. */
     pollPerson: (String) -> PollPerson = { PollPerson("~" + it.take(8), null, it) },
-    /** Antwort auf einen Status: der Status, solange es ihn gibt. */
+    /** Antwort auf einen Status bzw. geteilter Status: der Status, solange es ihn gibt (geteilt: solange er sich öffnen lässt). */
     story: eu.threedns.meshup.data.db.StoryEntity? = null,
+    /** Geteilter Status: Name und Bild seines Verfassers („Dein Status“ bei eigenen); null = nicht verfügbar. */
+    storyAuthor: PollPerson? = null,
     /** Album: alle Teile in zeitlicher Reihenfolge ([row] trägt dann Zeit und gemeinsamen Status). */
     album: List<MessageRow>? = null,
     /** Album: Dateien der Teile nach fileId – nur Videos bekommen das Abspielsymbol. */
@@ -472,8 +474,8 @@ fun MessageItem(
     val colors = MeshTheme.chat
     val flashColor by animateColorAsState(if (flash) colors.selection else Color.Transparent, tween(if (flash) 200 else 900), label = "flash")
     val haptics = LocalHapticFeedback.current
-    val extras = remember(poll, pollVotes, pollPerson, story, album, albumFiles, locating, voiceHeard) {
-        BubbleExtras(poll, pollVotes, pollPerson, story, album, albumFiles, locating, voiceHeard)
+    val extras = remember(poll, pollVotes, pollPerson, story, storyAuthor, album, albumFiles, locating, voiceHeard) {
+        BubbleExtras(poll, pollVotes, pollPerson, story, album, albumFiles, locating, voiceHeard, storyAuthor)
     }
     val scope = rememberCoroutineScope()
     // Die Aktionen sind bei jeder Neuzusammensetzung neue Lambdas. Als Schlüssel von pointerInput
@@ -769,6 +771,8 @@ private class BubbleExtras(
     val locating: Boolean = false,
     /** Eigene Sprachnachricht, die alle Empfänger abgespielt haben (blaues Mikrofon). */
     val voiceHeard: Boolean = false,
+    /** Geteilter Status: sein Verfasser (siehe [SharedStoryContent]). */
+    val storyAuthor: PollPerson? = null,
 )
 
 @Composable
@@ -826,7 +830,7 @@ private fun Bubble(
                 if (m.replyToId != null && !m.deleted) {
                     Quote(row, myKey, outgoing, actions.onQuote)
                 }
-                if (m.storyId != null && !m.deleted) {
+                if (m.storyId != null && !m.deleted && m.kind != MessageKind.STORY) {
                     // Eingehende Antwort = auf meinen Status; eigene Antwort = auf den des Gegenübers (Einzelchat:
                     // dessen Schlüssel ist die Chat-ID – so steht sein Name auch da, wenn der Status weg ist).
                     val author = extras.story?.authorKey ?: m.conversationId.takeIf { outgoing }
@@ -869,6 +873,7 @@ private fun Bubble(
                         transfer = transfer,
                     )
                     m.kind == MessageKind.CONTACT || m.kind == MessageKind.EVENT -> SharedCardContent(row, actions, maxWidth)
+                    m.kind == MessageKind.STORY -> SharedStoryContent(row, extras.story, extras.storyAuthor, actions.onStoryQuote)
                     m.kind == MessageKind.FILE -> {
                         // .vcf- bzw. .ics-Datei: als Karte, sobald sie da ist (siehe CardBubbles).
                         if (!fileCard(row, file, actions, maxWidth)) FileContent(row, file, transfer, actions)

@@ -186,6 +186,12 @@ object MessageKind {
 
     /** Geteilter Termin (siehe cards.Cards); text = Titel, mediaPath = die iCalendar-Datei. */
     const val EVENT = 10
+
+    /**
+     * Geteilter Status (siehe data.SharedStories): [MessageEntity.storyId] = seine ID, text = „Status geteilt“ (für Suche
+     * und Vorschau – nie Inhalt oder Verfasser). Die Vorschau kommt aus dem Status auf diesem Gerät, falls er hier liegt.
+     */
+    const val STORY = 11
 }
 
 /** Stand einer Bitte um den Live-Standort ([MessageEntity.requestState]); abgelaufen ist eine offene nach requestUntil. */

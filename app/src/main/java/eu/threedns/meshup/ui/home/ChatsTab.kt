@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.outlined.Call
+import androidx.compose.material.icons.outlined.DonutLarge
 import androidx.compose.material.icons.outlined.SettingsInputAntenna
 import androidx.compose.material.icons.outlined.ShareLocation
 import androidx.compose.material.icons.outlined.Lock
@@ -505,6 +506,7 @@ private fun Preview(row: ChatListRow) {
         row.lastKind == MessageKind.LOCATION_REQUEST -> Icons.Outlined.ShareLocation
         row.lastKind == MessageKind.CONTACT -> Icons.Filled.Person
         row.lastKind == MessageKind.EVENT -> Icons.Filled.Event
+        row.lastKind == MessageKind.STORY -> Icons.Outlined.DonutLarge
         else -> null
     }
     if (icon != null) {

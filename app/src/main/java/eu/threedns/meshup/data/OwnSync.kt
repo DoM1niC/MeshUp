@@ -242,6 +242,11 @@ class OwnSync(
         } else {
             null
         }
+        // Geteilter Status (SharedStories) wie beim Empfang.
+        val sharedStory = m.sharedStory?.takeIf {
+            MESSAGE_ID.matches(it) && !viewOnce && fileId == null && !voice && m.image == null && location == null && pollOptions == null &&
+                locationRequest == null && card == null
+        }
         // Kopie einer Rundnachricht, deren Original hier schon steht: dieselbe Datei wie das Original (wie auf dem sendenden
         // Gerät, siehe Broadcasts) statt einer weiteren je Empfänger.
         val sharedMedia = broadcast?.let { messages.get(it.master) }?.takeIf { it.outgoing && !it.deleted && it.broadcastId == it.id }?.mediaPath
@@ -265,6 +270,7 @@ class OwnSync(
             location != null -> MessageKind.LOCATION
             pollOptions != null -> MessageKind.POLL
             locationRequest != null -> MessageKind.LOCATION_REQUEST
+            sharedStory != null -> MessageKind.STORY
             else -> MessageKind.TEXT
         }
         if (!viewOnce && m.text == null && mediaPath == null && fileId == null && location == null) return
@@ -282,8 +288,12 @@ class OwnSync(
             senderKey = self,
             outgoing = true,
             kind = kind,
-            // Karte: Namen bzw. Titel statt des Rückfalltextes für ältere Versionen.
-            text = card?.summary ?: (m.text ?: locationRequest?.let { LocationRequests.fallbackText() })?.take(if (pollOptions != null) Polls.MAX_QUESTION else ChatRepository.MAX_TEXT),
+            // Karte: Namen bzw. Titel statt des Rückfalltextes für ältere Versionen; geteilter Status: der eigene Hinweis.
+            text = if (sharedStory != null) {
+                SharedStories.fallbackText()
+            } else {
+                card?.summary ?: (m.text ?: locationRequest?.let { LocationRequests.fallbackText() })?.take(if (pollOptions != null) Polls.MAX_QUESTION else ChatRepository.MAX_TEXT)
+            },
             mediaPath = mediaPath,
             mediaWidth = if (fileId != null && !voiceFile) m.file!!.width else m.imageWidth,
             mediaHeight = if (fileId != null && !voiceFile) m.file!!.height else m.imageHeight,
@@ -314,7 +324,7 @@ class OwnSync(
             liveDevice = fromDevice.takeIf { (location?.liveUntil ?: 0) > 0 },
             locationUpdatedAt = if (location != null) now else 0,
             expiresAt = if (m.expiresInMs > 0) now + m.expiresInMs.coerceAtMost(IncomingHandler.MAX_TIMER_MS) else 0,
-            storyId = m.storyId?.takeIf { m.groupId == null && MESSAGE_ID.matches(it) },
+            storyId = sharedStory ?: m.storyId?.takeIf { m.groupId == null && MESSAGE_ID.matches(it) },
             albumId = album?.id,
             albumIndex = album?.index ?: 0,
             viewOnce = viewOnce,
@@ -324,7 +334,7 @@ class OwnSync(
             requestUntil = locationRequest?.let { LocationRequests.localUntil(it.until, m.sentAt, now) } ?: 0,
             // Eigene Erwähnungen wie auf dem sendenden Gerät (nur in Gruppen, nur am Text der Nachricht).
             mentions = eu.threedns.meshup.util.Mentions.encode(
-                if (m.groupId != null && card == null && pollOptions == null) eu.threedns.meshup.util.Mentions.clean(m.mentions, m.text?.take(ChatRepository.MAX_TEXT)) else emptyList(),
+                if (m.groupId != null && card == null && pollOptions == null && sharedStory == null) eu.threedns.meshup.util.Mentions.clean(m.mentions, m.text?.take(ChatRepository.MAX_TEXT)) else emptyList(),
             ),
         )
         var inserted = false

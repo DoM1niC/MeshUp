@@ -17,6 +17,7 @@ import eu.threedns.meshup.crypto.hexToBytes
 import eu.threedns.meshup.data.AppTexts
 import eu.threedns.meshup.data.Broadcasts
 import eu.threedns.meshup.data.ChatRepository
+import eu.threedns.meshup.data.SharedStories
 import eu.threedns.meshup.data.FileDetails
 import eu.threedns.meshup.data.FilePreview
 import eu.threedns.meshup.data.ImageEdit
@@ -886,8 +887,15 @@ internal class DesktopApi(
         val mayPin = repo.mayPin(chat)
         // Antworten auf einen Status: Lässt er sich noch öffnen? Dieselbe Entscheidung wie im Chat am Handy.
         val storyIds = rows.mapNotNullTo(HashSet()) { it.message.storyId }
-        val quoted = if (storyIds.isEmpty()) emptyMap() else stories.observeAll().first().filter { it.id in storyIds }.associateBy { it.id }
+        val quoted = if (storyIds.isEmpty()) emptyMap() else stories.observeAll().first().associateBy { it.id }
         val peerBlocked = !group && conv?.peerKey?.let { db.contacts().get(it)?.blocked } == true
+        // Geteilte Status (SharedStories): zu öffnen nur, solange er hier liegt und sein Verfasser nicht blockiert ist. Am
+        // Computer erscheinen sie als Status-Zitat („Statusmeldung“), das ihn öffnet – ohne neuen Computer-Stand.
+        val blockedKeys = if (rows.none { it.message.kind == MessageKind.STORY }) {
+            emptySet()
+        } else {
+            db.contacts().observeAll().first().filter { it.blocked }.mapTo(HashSet()) { it.key }
+        }
         // Netz-Chat: Bearbeiten und Löschen für alle nur, soweit und solange das Netz es zulässt (wie in der App).
         val netCaps = conv?.takeIf { it.type == ConversationType.NETWORK }?.let { eu.threedns.meshup.networks.NetCaps.parse(it.capabilities) }
         // Bild am Absender in Gruppen und Netz-Gruppen (MeshUp-Kontakt bzw. Kontakt im Netz). Fehlt eins, holt das Handy es;
@@ -908,7 +916,11 @@ internal class DesktopApi(
             (if (chronological) rows.reversed() else rows).map {
                 val m = it.message
                 val pins = PinState(m.id in pinned, mayPin && Pins.canPin(m))
-                val storyGone = m.storyId?.let { id -> StoryQuotes.target(quoted[id], m.outgoing, stories.myKey, peerBlocked, now) !is StoryQuoteTarget.Open }
+                val storyGone = if (m.kind == MessageKind.STORY) {
+                    SharedStories.openable(SharedStories.resolve(quoted, m.storyId), blockedKeys, now) == null
+                } else {
+                    m.storyId?.let { id -> StoryQuotes.target(quoted[id], m.outgoing, stories.myKey, peerBlocked, now) !is StoryQuoteTarget.Open }
+                }
                 messageJson(
                     session, it, group, peerName, reactions[m.id].orEmpty(), files, polls[m.id], votes[m.id].orEmpty(), me, people, now, pins, storyGone,
                     peerBlocked, cards[m.id], cardTexts[m.id], m.id in heard, if (m.outgoing) null else senderAvatars[m.senderKey], netCaps,
