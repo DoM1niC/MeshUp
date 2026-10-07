@@ -38,6 +38,17 @@ import kotlinx.serialization.json.JsonPrimitive
  *    (eigener Status), START_FAILED (kein Chat möglich, etwa Bridge nicht erreichbar). Ältere Handys kennen die Anfrage
  *    nicht – der Computer nimmt dann bei MeshUp-Kontakten „startChat“ und bietet es bei Status aus einem anderen Netz
  *    nicht an (phonecompat.js, Funktion `storyChat`).
+ *
+ * Stufe 23 – Status in Chats teilen und weiterleiten wie im Menü ⋮ des Betrachters der App:
+ *  - [SHARE] `{story, targets}` wie „In Chat teilen“ (ChatRepository.shareStory, nur die ID geht mit): Ziele aus
+ *    „forwardTargets“ mit `for: "storyShare"` (ChatTargets.forStoryShare – keine Netz-Chats, keine Pseudonyme). Nur
+ *    MeshUp-Status (sonst NOT_ALLOWED).
+ *  - [FORWARD] `{story, targets}` wie „Weiterleiten“ (ui.stories.StoryForwarder): als Foto bzw. Video, Ziele wie beim
+ *    Weiterleiten von Nachrichten. Fremde nur, wenn der Verfasser es erlaubt (`noSave`, sonst NOT_ALLOWED); Textstatus
+ *    rendert das Handy als Bild. Muss die Datei erst kommen oder dauert es länger als [FORWARD_WAIT_MS], antwortet es mit
+ *    `pending: true` und leitet im Hintergrund weiter.
+ *  Antwort wie „forward“ mit `targets`: `{sent, skipped, reason, chats, failed}`. Fehler STORY_NOT_FOUND, NOT_ALLOWED.
+ *  Ältere Handys kennen die Anfragen nicht – der Computer bietet beides erst ab dieser Stufe an (Funktion `storyShare`).
  */
 internal object DesktopStories {
     /** Ab dieser Stufe des Handys gibt es die Anfragen und Videostatus vom Computer (DesktopProtocol.API_LEVEL, phonecompat.js). */
@@ -51,6 +62,16 @@ internal object DesktopStories {
 
     /** Chat mit dem Verfasser eines Status (Stufe [CHAT_API]). */
     const val CHAT = "storyChat"
+
+    /** Ab dieser Stufe des Handys: [SHARE] und [FORWARD] (DesktopProtocol.API_LEVEL, phonecompat.js). */
+    const val SHARE_API = 23
+
+    /** Status in Chats teilen (nur die ID) bzw. als Foto oder Video weiterleiten. */
+    const val SHARE = "storyShare"
+    const val FORWARD = "storyForward"
+
+    /** So lange wartet die Antwort auf [FORWARD] höchstens (der Computer gibt nach 20 s auf), danach geht es im Hintergrund weiter. */
+    const val FORWARD_WAIT_MS = 15_000L
 
     /**
      * So lange darf das Anlegen des Einzelchats im Netz für [CHAT] höchstens dauern – wie „startTarget“ (Stufe 17,

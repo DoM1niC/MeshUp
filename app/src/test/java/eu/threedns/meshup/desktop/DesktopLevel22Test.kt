@@ -24,11 +24,11 @@ class DesktopLevel22Test {
 
     @Test
     fun netMembersCameWithLevel22() {
-        assertEquals(22, DesktopProtocol.API_LEVEL)
+        assertTrue(DesktopProtocol.API_LEVEL >= 22)
         assertEquals(22, DesktopNetMembers.API)
         assertEquals("netMember", DesktopNetMembers.MEMBER)
         assertEquals("netMemberCandidates", DesktopNetMembers.CANDIDATES)
-        assertEquals(22, DesktopProtocol.hello("Handy", null, "1.0", null).int("api"))
+        assertEquals(DesktopProtocol.API_LEVEL, DesktopProtocol.hello("Handy", null, "1.0", null).int("api"))
         // Die Antwort kommt vor dem Zeitlimit des Computers (20 s, desktop/src/shared/link.js).
         assertTrue(DesktopNetMembers.WAIT_MS < 20_000)
         assertEquals("MEMBER_FAILED", DesktopApi.ERROR_CODES[R.string.desktop_error_member_failed])
@@ -83,7 +83,7 @@ class DesktopLevel22Test {
     @Test
     fun computerKnowsLevel22() {
         val compat = File("../desktop/src/renderer/phonecompat.js").readText()
-        assertEquals(22, Regex("""const API_LEVEL = (\d+);""").find(compat)!!.groupValues[1].toInt())
+        assertTrue(Regex("""const API_LEVEL = (\d+);""").find(compat)!!.groupValues[1].toInt() >= 22)
         assertEquals("netMember netMemberCandidates", Regex("""const LEVEL_22 = '([^']*)';""").find(compat)!!.groupValues[1])
         assertTrue(Regex("""\bnetMembers: 22,""").containsMatchIn(compat))
         val e2e = File("../desktop/tools/netmember-e2e.js").readText()

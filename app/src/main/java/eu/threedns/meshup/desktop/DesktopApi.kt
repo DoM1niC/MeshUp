@@ -316,7 +316,8 @@ internal class DesktopApi(
         }
         // Stufe 15: Auswahl für „Weiterleiten an …“ wie in der App (Chats, Kontakte ohne Chat, „Über WhatsApp“).
         "forwardTargets" -> {
-            val picker = forwardPicker(request.str("query").orEmpty().take(MAX_TARGET_QUERY))
+            // Stufe 23: `for: "storyShare"` – die Ziele für „In Chat teilen“ (keine Netz-Chats, keine Pseudonyme).
+            val picker = forwardPicker(request.str("query").orEmpty().take(MAX_TARGET_QUERY), storyShare = request.str("for") == DesktopStories.SHARE)
             DesktopProtocol.forwardTargets(picker.groups, session::register, picker.loading)
         }
         // Stufe 17: „Neuer Chat“ am Computer mit einem Ziel dieser Auswahl – auch Kontakte im Netz ohne Chat.
@@ -409,6 +410,9 @@ internal class DesktopApi(
         }
         // Stufe 20: aus dem Status-Betrachter in den Chat mit dem Verfasser (DesktopStories).
         DesktopStories.CHAT -> storyChat(request)
+        // Stufe 23: Status in Chats teilen bzw. als Foto oder Video weiterleiten.
+        DesktopStories.SHARE -> storyShare(request)
+        DesktopStories.FORWARD -> storyForward(request)
         DesktopMentions.CHAT -> mentionChat(request)
         // Stufe 22: Mitglieder einer Netz-Gruppe verwalten (DesktopNetMembers).
         DesktopNetMembers.MEMBER -> netMember(request)
@@ -431,14 +435,23 @@ internal class DesktopApi(
     /** Auswahl für „Weiterleiten an …“: [groups] gefiltert nach der Suche, [all] ungefiltert, [loading] wie im Protokoll. */
     private class ForwardPicker(val groups: List<TargetGroup>, val all: List<ChatTarget>, val loading: String?)
 
-    /** Wie ForwardScreen in der App: ChatTargets.forForward mit dem Netz-Teil (Kontaktliste der Bridge, NetContactBook). */
-    private suspend fun forwardPicker(query: String): ForwardPicker {
+    /**
+     * Wie ForwardScreen in der App: ChatTargets.forForward mit dem Netz-Teil (Kontaktliste der Bridge, NetContactBook). Mit
+     * [storyShare] wie StoryShareScreen: ChatTargets.forStoryShare – nur Chats mit dem eigenen Konto, ohne Netz.
+     */
+    private suspend fun forwardPicker(query: String, storyShare: Boolean = false): ForwardPicker {
         val chats = repo.chatList().first()
         val contacts = repo.savedContacts().first()
-        val (net, loading) = netPicks()
         val groupLabel = Strings.get(R.string.chat_group)
         val broadcastLabel = Strings.get(R.string.bc_list)
         val titleOf = { row: ChatListRow -> row.title() }
+        if (storyShare) {
+            val bridges = db.net().observeBridges().first().mapTo(HashSet()) { it.key }
+            val all = ChatTargets.forStoryShare(chats, contacts, "", groupLabel, titleOf, broadcastLabel, bridges)
+            val groups = if (query.isBlank()) all else ChatTargets.forStoryShare(chats, contacts, query, groupLabel, titleOf, broadcastLabel, bridges)
+            return ForwardPicker(groups, all.flatMap { it.targets }, null)
+        }
+        val (net, loading) = netPicks()
         val all = ChatTargets.forForward(chats, contacts, "", groupLabel, titleOf, broadcastLabel, net)
         val groups = if (query.isBlank()) all else ChatTargets.forForward(chats, contacts, query, groupLabel, titleOf, broadcastLabel, net)
         return ForwardPicker(groups, all.flatMap { it.targets }, loading)
@@ -476,6 +489,57 @@ internal class DesktopApi(
         val result = resolved.conversations.takeIf { it.isNotEmpty() }?.let { repo.forward(messages, it) }
         return DesktopProtocol.forwardResult(result?.sent ?: 0, result?.skipped ?: 0, result?.reason, resolved.conversations.size, resolved.failed)
     }
+
+    /**
+     * Stufe 23 ([DesktopStories.SHARE]): Status in Chats teilen wie StoryShareScreen – Ziele aus der Auswahl fürs Teilen,
+     * Kontakte ohne Chat bekommen ihn jetzt; in die Chats geht nur die ID des Status (ChatRepository.shareStory).
+     */
+    private suspend fun storyShare(request: JsonObject): JsonObject {
+        val story = storyOf(request)
+        if (!eu.threedns.meshup.data.SharedStories.canShare(story)) fail(R.string.desktop_error_not_allowed)
+        val picker = forwardPicker("", storyShare = true)
+        val resolved = PickerSources.resolve(repo, db, DesktopProtocol.forwardIds(targetsOf(request), picker.all.map { it.id }), picker.all)
+        val result = resolved.conversations.takeIf { it.isNotEmpty() }?.let { repo.shareStory(story.id, it) }
+        return DesktopProtocol.forwardResult(result?.sent ?: 0, result?.skipped ?: 0, result?.reason, resolved.conversations.size, resolved.failed)
+    }
+
+    /**
+     * Stufe 23 ([DesktopStories.FORWARD]): Status als Foto bzw. Video weiterleiten wie StoryForwardScreen – fremde nur, wenn
+     * der Verfasser es erlaubt. Muss die Datei erst kommen oder dauert es zu lange, geht es im Hintergrund weiter (`pending`).
+     */
+    private suspend fun storyForward(request: JsonObject): JsonObject {
+        val story = storyOf(request)
+        if (!eu.threedns.meshup.data.Stories.canCopy(story, stories.myKey)) fail(R.string.desktop_error_not_allowed)
+        val picker = forwardPicker("")
+        val resolved = PickerSources.resolve(repo, db, DesktopProtocol.forwardIds(targetsOf(request), picker.all.map { it.id }), picker.all)
+        val targets = resolved.conversations
+        if (targets.isEmpty()) return DesktopProtocol.forwardResult(0, 0, null, 0, resolved.failed)
+        val forwarder = eu.threedns.meshup.ui.stories.StoryForwarder(repo, transfers, File(context.cacheDir, "story_forward"))
+        val textImage = if (story.kind == eu.threedns.meshup.data.db.StoryKind.TEXT) textStoryImage(story) else null
+        val job = scope.async { forwarder.forward(story, textImage, targets) }
+        val result = if (forwarder.needsLoading(story)) null else withTimeoutOrNull(DesktopStories.FORWARD_WAIT_MS) { job.await() }
+        if (result == null) {
+            job.invokeOnCompletion { e -> if (e != null) Log.w(TAG, "Status nicht weitergeleitet", e) }
+            return JsonObject(DesktopProtocol.forwardResult(0, 0, null, targets.size, resolved.failed) + ("pending" to JsonPrimitive(true)))
+        }
+        return DesktopProtocol.forwardResult(result.sent, result.skipped, result.reason, targets.size, resolved.failed)
+    }
+
+    /** Textstatus als Bild wie beim Speichern bzw. Weiterleiten in der App – gemessen wie auf diesem Handy. */
+    private suspend fun textStoryImage(story: StoryEntity): android.graphics.Bitmap? = withContext(Dispatchers.Main) {
+        runCatching {
+            val config = context.resources.configuration
+            val text = eu.threedns.meshup.ui.chat.formatted(
+                story.text.orEmpty(), androidx.compose.ui.graphics.Color.Unspecified, androidx.compose.ui.graphics.Color(0x14000000), links = false, compact = true,
+            )
+            eu.threedns.meshup.ui.stories.renderTextStory(
+                text, story.background, story.font, story.textScale, androidx.compose.ui.text.font.createFontFamilyResolver(context),
+                minOf(config.screenWidthDp, config.screenHeightDp).toFloat(), config.fontScale,
+            )
+        }.onFailure { Log.w(TAG, "Textstatus nicht als Bild", it) }.getOrNull()
+    }
+
+    private fun targetsOf(request: JsonObject): List<String> = request.array("targets").mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
 
     /**
      * Stufe 17: Chat zu einem Ziel aus „forwardTargets“ wie „Neuer Chat“ in der App – derselbe Weg wie beim Weiterleiten

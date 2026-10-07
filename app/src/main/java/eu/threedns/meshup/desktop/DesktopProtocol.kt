@@ -139,13 +139,18 @@ import kotlinx.serialization.json.JsonObject
  *     hinzufügen kann. Ohne eigene Stufe dazu `memberCount` an „chatInfo“ (Zahl aller Mitglieder, die Liste großer
  *     Gruppen ist gekürzt) – ältere Computer zählen die Liste. Ältere Handys kennen die Anfragen nicht – der Computer
  *     bietet die Verwaltung erst ab dieser Stufe an (phonecompat.js, Funktion `netMembers`).
+ * 23. Status in Chats teilen und weiterleiten wie im Betrachter der App ([DesktopStories]): `{t: "storyShare", story,
+ *     targets}` (nur die ID, Ziele aus „forwardTargets“ mit `for: "storyShare"`) und `{t: "storyForward", story, targets}`
+ *     (als Foto bzw. Video) → wie „forward“ mit `targets`, beim Weiterleiten ggf. `pending: true`. Fehler STORY_NOT_FOUND,
+ *     NOT_ALLOWED. Ältere Handys kennen die Anfragen nicht – der Computer bietet beides erst ab dieser Stufe an
+ *     (phonecompat.js, Funktion `storyShare`).
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 22
+    const val API_LEVEL = 23
     const val VERSION = 1
     const val CALLS = 1
 
