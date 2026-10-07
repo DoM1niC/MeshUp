@@ -155,6 +155,7 @@ const PAYLOADS = {
     f('vcard', 'string', null),
     f('ics', 'string', null),
     f('mentions', 'list:Mention', []),
+    f('sharedStory', 'string', null),
   ],
   read: [f('ids', 'list:string'), f('at', 'long')],
   profile: [
