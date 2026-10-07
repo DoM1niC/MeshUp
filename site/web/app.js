@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+7ae354fc – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+b904300e – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -10361,6 +10361,12 @@
             mediaFile: call(async (ref, name) => ({ url: (await media(ref, name, false)).url })),
             // Bytes einer Datei vom Handy (etwa „Bild kopieren“ bei einem Foto als Datei) – aus dem Speicher bzw. geladen.
             mediaBytes: call(async (ref, name) => new Uint8Array(await (await media(ref, name, false)).blob.arrayBuffer())),
+            // Datei vom Handy als Anhang wie eine vom Computer (Bytes, eigene blob:-Adresse) – etwa als Status.
+            mediaLocal: call(async (ref, name) => {
+              const entry = await media(ref, name, false);
+              const bytes2 = new Uint8Array(await entry.blob.arrayBuffer());
+              return { bytes: bytes2, name, size: bytes2.length, mime: entry.blob.type, url: URL.createObjectURL(entry.blob) };
+            }),
             // Videos und Musik: Im Browser erst ganz geladen (Fortschritt über onTransfer), dann aus dem Speicher.
             mediaStream: call(async (ref, name) => {
               const cached = c.cache.get(ref, name);
@@ -10465,7 +10471,7 @@
   var { TabLock } = require_tabs();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+7ae354fc" : "dev";
+  var VERSION = true ? "0.1.0+b904300e" : "dev";
   function storage(fn, fallback = null) {
     try {
       return fn();
@@ -11476,6 +11482,8 @@
     paste_status: 'From the clipboard',
     status_posting_n: 'Posting status {n} of {count} …',
     photo_video_status: 'Photos & videos',
+    post_as_status: 'Post as status',
+    status_from_chat_loading: 'Loading the video from your phone …',
     status_loading_slow: 'Your phone is taking a little longer …',
     status_load_failed: 'Couldn’t load the status',
     status_open_chat: 'Open chat',
@@ -12363,6 +12371,8 @@
     paste_status: 'Aus der Zwischenablage',
     status_posting_n: 'Status {n} von {count} wird gepostet …',
     photo_video_status: 'Fotos & Videos',
+    post_as_status: 'Als Status posten',
+    status_from_chat_loading: 'Video wird vom Handy geladen …',
     status_loading_slow: 'Dein Handy braucht etwas länger …',
     status_load_failed: 'Status konnte nicht geladen werden',
     status_open_chat: 'Chat öffnen',
@@ -19005,6 +19015,26 @@ function recordingBar() {
     return net ? null : 'startChat';
   }
 
+  /** Nachrichten-Arten wie KIND in app.js: Foto, Datei. */
+  const MSG = Object.freeze({ IMAGE: 1, FILE: 5 });
+  /** Bilder, die der Status-Editor (sendview.js) öffnen kann – was Chromium anzeigt, ohne SVG. */
+  const EDITABLE_IMAGE = /^image\/(jpeg|png|gif|webp|bmp|avif)$/;
+
+  /**
+   * Foto bzw. Video einer Nachricht als eigener Status („Als Status posten“ per Rechtsklick, wie in der App):
+   * 'image', 'video' oder null. Fotos, sobald sie auf dem Handy liegen; Dateien mit Bild- bzw. Video-MIME, wenn sie ganz
+   * dort sind (bzw. die eigenen). Nie gelöscht oder „Einmal ansehen“.
+   */
+  function fromMessage(m) {
+    if (!m || m.deleted || m.viewOnce) return null;
+    if (m.kind === MSG.IMAGE) return m.image ? 'image' : null;
+    const f = m.kind === MSG.FILE ? m.file : null;
+    if (!f || !(f.complete || f.own)) return null;
+    const mime = String(f.mime || '').toLowerCase().split(';')[0].trim();
+    if (/^video\//.test(mime)) return 'video';
+    return EDITABLE_IMAGE.test(mime) ? 'image' : null;
+  }
+
   const pad = (n) => String(n).padStart(2, '0');
 
   /** „MeshUp_Status_20261004_101500.jpg“ – wie beim Speichern in der App, mit der Zeit des Status (Ortszeit). */
@@ -19121,7 +19151,7 @@ function recordingBar() {
 
   return {
     SOUND_KEY, TEXT_IMAGE, KIND, LIGHT_LUMINANCE, parseSound, loadSound, saveSound, startMuted, luminance, isLightBackground, linkHost,
-    wideLinkImage, chatWay, fileName, lineRuns, textStoryPng,
+    wideLinkImage, chatWay, fromMessage, fileName, lineRuns, textStoryPng,
   };
 });
 
@@ -20891,7 +20921,8 @@ function startMusicLoop() {
 /* global floatTop, api, S, h, icon, t, toast, errorText, closeFloating, placeNear, dialog, KIND, STATUS, fmtTime, avatar, renderComposer, renderMessages,
    openReactions, copyImageMessage, saveMessageFile, openMessageFile, overlayRoot, replyText, quoteEl, setStarred, setPinned, quoteThumb, canUse,
    lockTitle, openPanel, closePanel, panelHead, sameDay, isYesterday, fmtDayMonth, fmtFull, plainText, emojiCount, bigEmojiEl, bubbleEl, tickIcon,
-   fmtShort, metaEl, currentChat, avatarKind, MeshDelivery, cardEl, openCard, saveCard, netBadge, MeshNetCaps, MeshMentions, setFieldMentions, editMentionsOf */
+   fmtShort, metaEl, currentChat, avatarKind, MeshDelivery, cardEl, openCard, saveCard, netBadge, MeshNetCaps, MeshMentions, setFieldMentions, editMentionsOf,
+   MeshStoryMedia, messageStatus */
 
 /*
  * Was man mit einer Nachricht tun kann (Menü per Rechtsklick oder ⌄): antworten, reagieren,
@@ -20943,6 +20974,9 @@ function openMessageMenu(m, anchor, point) {
     items.push(menuButton(t('open'), 'open', () => openCard(m)));
     items.push(menuButton(t('save_as'), 'download', () => saveCard(m)));
   }
+  // Foto bzw. Video als eigener Status (panels.js messageStatus) – Videos erst ab Stufe 18 wie bei „Fotos & Videos“.
+  const statusKind = MeshStoryMedia.fromMessage(m);
+  if (statusKind) items.push(menuButton(t('post_as_status'), 'status', () => messageStatus(m), false, statusKind === 'video' ? 'storyVideo' : 'status'));
   if (m.canStar) items.push(menuButton(m.starred ? t('unstar') : t('star'), 'star', () => setStarred(m, !m.starred)));
   if (m.canPin) items.push(menuButton(m.pinned ? t('unpin') : t('pin'), 'pin', () => setPinned(m, !m.pinned)));
   if (m.forwardable) items.push(menuButton(t('forward'), 'forward', () => forwardDialog([m]), false, 'manage'));
@@ -21973,7 +22007,7 @@ function pollDialog() {
 /* global api, S, h, icon, t, toast, errorText, closeFloating, placeNear, dialog, avatar, currentChat, openChat, renderSidebar, MeshMotion,
    renderMessages, renderMain, fmtTime, chatTime, overlayRoot, loadAvatar, pickAndSend, KIND, b64ToBlob, loadMedia, scrollToMessage, duration,
    renderStarredPanel, renderScheduledPanel, pauseVideos, renderMessageInfoPanel, infoTitle, MeshTextFormat, attachEmojiSuggest,
-   MeshStoryMedia, MeshEmoticons, fromFileList, MeshMemberSearch, canUse, storyTargetsDialog */
+   MeshStoryMedia, MeshEmoticons, fromFileList, MeshMemberSearch, canUse, storyTargetsDialog, mediaBytes, stamp */
 
 /*
  * Alles rund um die Chats: Menü im Chatkopf, Info-Leiste rechts (Kontakt, Gruppe mit Mitgliedern
@@ -23567,6 +23601,32 @@ document.addEventListener('paste', (e) => {
  */
 function photoStatusDialog(f, { caption = '', alsoNet } = {}) {
   openSendView({ items: [{ ...attachment(f), caption }], status: true, alsoNet });
+}
+
+/**
+ * Foto bzw. Video aus dem Chat als eigener Status (Rechtsklick „Als Status posten“, wie in der App): Die Datei kommt vom
+ * Handy in dieselbe Ansicht wie bei „Fotos & Videos“ – zuschneiden, kürzen, Bildunterschrift, wer ihn sieht. Die Nachricht
+ * bleibt, wie sie ist; ihre Bildunterschrift geht nicht mit.
+ */
+async function messageStatus(m) {
+  const kind = MeshStoryMedia.fromMessage(m);
+  if (!kind) return;
+  try {
+    let file;
+    if (m.kind === KIND.IMAGE) {
+      const bytes = await mediaBytes(m.id, { message: m.id });
+      file = { bytes, name: `MeshUp_${stamp(m.time)}.jpg`, size: bytes.length, mime: 'image/jpeg', url: URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' })) };
+    } else {
+      // Videos können groß sein: Bescheid, dass es kurz dauert (Fortschritt wie beim Abspielen, onTransfer).
+      if (kind === 'video') toast(t('status_from_chat_loading'));
+      const local = await api.mediaLocal({ message: m.id }, m.file.name || 'file');
+      if (!local) throw new Error(t('photo_unavailable'));
+      file = { ...local, name: m.file.name || local.name, mime: m.file.mime || local.mime };
+    }
+    photoStatusDialog(file);
+  } catch (e) {
+    toast(errorText(e));
+  }
 }
 
 /** Automatische Schriftgröße eines Textstatus nach Länge – wie textStorySize in der App (sp). */

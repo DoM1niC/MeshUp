@@ -7051,8 +7051,9 @@ button.sv-author[aria-busy='true'] {
   cursor: pointer;
 }
 
-.sv-stage img,
-.sv-stage video {
+/* Nur das Foto bzw. Video des Status selbst – nicht das Vorschaubild einer Linkvorschau im Textstatus (.sv-link img). */
+.sv-stage > img,
+.sv-stage > video {
   position: absolute;
   inset: 0;
   width: 100%;
