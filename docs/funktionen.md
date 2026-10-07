@@ -304,6 +304,14 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
 - **Tipp auf das Status-Zitat** einer Antwort öffnet den Status genau dort – in beide Richtungen,
   eigene mit Aufrufen und Likes, auch von stummgeschalteten Kontakten; zurück geht es in den Chat.
   Ist er abgelaufen oder gelöscht, steht im Zitat „Status nicht mehr verfügbar“
+- **Status in Chats teilen** (⋮ im Betrachter → „In Chat teilen“, eigene und fremde MeshUp-Status): Chats und
+  Kontakte wählen, im Chat erscheint eine Vorschau im Hochformat wie bei Instagram – Verfasser oben, Bildunterschrift
+  unten, bei Videos ein Abspielsymbol; antippen öffnet den Status. **Datenschutz:** In der Nachricht steht nur die ID
+  des Status, kein Name, kein Bild, kein Text. Die Vorschau baut jedes Gerät aus dem Status, den es selbst vom Verfasser
+  bekommen hat – wer ihn nach den Status-Einstellungen nicht sehen darf (oder wenn er abgelaufen, gelöscht bzw. der
+  Verfasser blockiert ist), sieht „Status nicht verfügbar“ ohne Namen, erfährt also nicht, von wem er ist. Teilen geht
+  nicht in Netz-Chats und nicht als Pseudonym (sonst verriete die Vorschau, wer dahinter steckt); ältere Versionen
+  zeigen „Hat einen Status geteilt“. Am Computer erscheint er als Status-Zitat, das ihn öffnet (`data/SharedStories.kt`)
 - **Gefällt mir:** Herz neben „Antworten“ – antippen liked (rot, springt kurz auf), nochmal
   nimmt es zurück; geht auch offline und wird nachgeschickt. Bei eigenen Status stehen in den
   Aufrufen rote Herzen bei allen, denen er gefällt, oben die Zahl der Likes neben der der
