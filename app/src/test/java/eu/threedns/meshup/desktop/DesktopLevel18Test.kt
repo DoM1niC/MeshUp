@@ -42,6 +42,19 @@ class DesktopStoryPrivacyTest {
     }
 
     @Test
+    fun allowSaveTravelsBothWays() {
+        assertEquals("true", DesktopStories.privacyJson(StoryPrivacy.CONTACTS, emptySet(), emptySet())["allowSave"]?.jsonPrimitive?.content)
+        assertEquals("false", DesktopStories.privacyJson(StoryPrivacy.CONTACTS, emptySet(), emptySet(), allowSave = false)["allowSave"]?.jsonPrimitive?.content)
+        assertEquals(false, DesktopStories.allowSaveOf(request("mode" to "contacts", "allowSave" to false)))
+        assertEquals(true, DesktopStories.allowSaveOf(request("mode" to "contacts", "allowSave" to true)))
+        assertNull("fehlt: bleibt", DesktopStories.allowSaveOf(request("mode" to "contacts")))
+        assertNull("Text zählt nicht", DesktopStories.allowSaveOf(request("mode" to "contacts", "allowSave" to "false")))
+        assertNull("Zahl zählt nicht", DesktopStories.allowSaveOf(request("mode" to "contacts", "allowSave" to 0)))
+        // Die Art allein bleibt gültig – ältere Handys überlesen allowSave.
+        assertEquals(DesktopStories.PrivacyChange(StoryPrivacy.CONTACTS, null), DesktopStories.privacyChange(request("mode" to "contacts", "allowSave" to false)))
+    }
+
+    @Test
     fun badModesAndListsAreRejected() {
         assertNull("ohne Art", DesktopStories.privacyChange(request()))
         assertNull(DesktopStories.privacyChange(request("mode" to "alle")))
@@ -192,7 +205,7 @@ class DesktopLevel18Test {
     @Test
     fun desktopApiAnswersTheNewRequests() {
         val api = File("src/main/java/eu/threedns/meshup/desktop/DesktopApi.kt").readText()
-        assertTrue(api.contains("DesktopStories.PRIVACY -> settings.settings.value.let { DesktopStories.privacyJson(it.storyPrivacy, it.storyExcept, it.storyOnly) }"))
+        assertTrue(api.contains("DesktopStories.PRIVACY -> settings.settings.value.let { DesktopStories.privacyJson(it.storyPrivacy, it.storyExcept, it.storyOnly, it.storyAllowSave) }"))
         assertTrue(api.contains("DesktopStories.PRIVACY_SET -> storyPrivacySet(request)"))
         assertTrue("„storyPost“ bleibt dieselbe Anfrage", api.contains("\"storyPost\" -> storyPost(request)"))
     }

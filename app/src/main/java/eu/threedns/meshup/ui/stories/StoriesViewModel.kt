@@ -255,6 +255,8 @@ class StoriesViewModel(private val c: AppContainer) : ViewModel() {
 
     fun setPrivacy(mode: Int, keys: Set<String>) = viewModelScope.launch { c.settings.setStoryPrivacy(mode, keys) }
 
+    fun setAllowSave(allow: Boolean) = viewModelScope.launch { c.settings.setStoryAllowSave(allow) }
+
     /** Linkvorschau im Editor (Text-Status bzw. Bildunterschrift) – nur mit eingeschalteten Linkvorschauen. */
     val linkDraft = StoryLinkDraft(viewModelScope, enabled = { c.settings.settings.value.linkPreviews })
 

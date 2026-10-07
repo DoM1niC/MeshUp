@@ -604,6 +604,8 @@ data class StoryEntity(
     val linkTitle: String? = null,
     val linkDescription: String? = null,
     val linkImagePath: String? = null,
+    /** Der Verfasser erlaubt Speichern und Weiterleiten nicht (Payload.Story.noSave) – bei eigenen: so gepostet. */
+    @ColumnInfo(defaultValue = "0") val noSave: Boolean = false,
 )
 
 /**

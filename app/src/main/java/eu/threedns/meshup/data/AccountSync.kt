@@ -6,8 +6,8 @@ import eu.threedns.meshup.mesh.protocol.OwnSettingInfo
  * Mehrgeräte Phase 4: welche Einstellungen sich zwischen den eigenen Geräten abgleichen und wie sie als Text gehen
  * (Payload.OwnSettings). Genau die Konto-Einstellungen, die auch beim Koppeln mitkommen ([AccountSettings]): Lesebestätigungen,
  * „tippt …“, Sichtbarkeiten von Profilbild, Info, „zuletzt online“ und „online“, wer in Gruppen aufnehmen darf, Unbekannte
- * stummschalten, Standard-Nachrichtendauer, Link- und Kartenvorschauen, wer den Status sieht und welche Status
- * stummgeschaltet sind (je Kontakt ein Eintrag, damit gleichzeitige Änderungen an verschiedenen Kontakten beide gelten).
+ * stummschalten, Standard-Nachrichtendauer, Link- und Kartenvorschauen, wer den Status sieht, ob andere ihn speichern dürfen
+ * und welche Status stummgeschaltet sind (je Kontakt ein Eintrag, damit gleichzeitige Änderungen an verschiedenen Kontakten beide gelten).
  *
  * Je Gerät bleiben bewusst: Transporte und Weiterleiten, Hintergrundbetrieb und Push, Benachrichtigungen und ihr Ton,
  * Design und Hintergrund, Medienqualität, App-Sperre, Backup-Ordner, verknüpfte Computer, Entwürfe, Funkgerät und Notruf –
@@ -28,6 +28,7 @@ object AccountSync {
     const val STORY_PRIVACY = "storyPrivacy"
     const val STORY_EXCEPT = "storyExcept"
     const val STORY_ONLY = "storyOnly"
+    const val STORY_ALLOW_SAVE = "storyAllowSave"
 
     /** Status eines Kontakts stummgeschaltet: „storyMuted:<Schlüssel>“ = "1" bzw. "0". */
     const val STORY_MUTED_PREFIX = "storyMuted:"
@@ -35,7 +36,7 @@ object AccountSync {
     /** Alle festen Namen (ohne die je Kontakt). */
     val KEYS: List<String> = listOf(
         READ_RECEIPTS, TYPING, PHOTO_VISIBILITY, ABOUT_VISIBILITY, LAST_SEEN_VISIBILITY, ONLINE_VISIBILITY, GROUPS_ADD,
-        SILENCE_UNKNOWN, DEFAULT_TIMER, LINK_PREVIEWS, MAP_PREVIEWS, STORY_PRIVACY, STORY_EXCEPT, STORY_ONLY,
+        SILENCE_UNKNOWN, DEFAULT_TIMER, LINK_PREVIEWS, MAP_PREVIEWS, STORY_PRIVACY, STORY_EXCEPT, STORY_ONLY, STORY_ALLOW_SAVE,
     )
 
     /** Höchstens so viele Einträge je Abgleich bzw. Schlüssel in einer Auswahl. */
@@ -67,6 +68,7 @@ object AccountSync {
         STORY_PRIVACY -> s.storyPrivacy.toString()
         STORY_EXCEPT -> keys(s.storyExcept)
         STORY_ONLY -> keys(s.storyOnly)
+        STORY_ALLOW_SAVE -> bool(s.storyAllowSave)
         else -> if (isSynced(key)) bool(key.removePrefix(STORY_MUTED_PREFIX) in s.storyMuted) else null
     }
 
@@ -87,6 +89,7 @@ object AccountSync {
         STORY_PRIVACY -> int(value, StoryPrivacy.CONTACTS..StoryPrivacy.ONLY)?.let { s.copy(storyPrivacy = it) }
         STORY_EXCEPT -> keys(value)?.let { s.copy(storyExcept = it) }
         STORY_ONLY -> keys(value)?.let { s.copy(storyOnly = it) }
+        STORY_ALLOW_SAVE -> bool(value)?.let { s.copy(storyAllowSave = it) }
         else -> if (isSynced(key)) {
             val contact = key.removePrefix(STORY_MUTED_PREFIX)
             bool(value)?.let { muted -> s.copy(storyMuted = if (muted) s.storyMuted + contact else s.storyMuted - contact) }

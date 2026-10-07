@@ -249,6 +249,12 @@ sealed class Payload {
          * das Feld und zeigen nur den Text.
          */
         val link: LinkPreviewInfo? = null,
+        /**
+         * Der Verfasser möchte nicht, dass man den Status speichert oder als Datei weiterleitet („Status-Datenschutz“, gilt
+         * ab dem Posten). Nur eine Bitte an die Apps der Empfänger, kein Schutz: Bildschirmfotos bleiben möglich. false wird
+         * nicht kodiert; ältere Versionen überlesen es und bieten Speichern weiter an.
+         */
+        val noSave: Boolean = false,
     ) : Payload()
 
     /**

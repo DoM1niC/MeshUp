@@ -10,7 +10,7 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 
 /** Aktuelle Schemaversion – auch für die Kontoübertragung (neuere Backups ablehnen). */
-const val DB_VERSION = 31
+const val DB_VERSION = 32
 
 /**
  * 11 → 12: Likes für Status (story_views.liked und likedAt). Von Hand statt als AutoMigration: nur zwei
@@ -303,6 +303,14 @@ val MIGRATION_NET_MEMBER_COUNT = Migration(30, 31) { connection ->
     connection.execSQL("ALTER TABLE `conversations` ADD COLUMN `netMemberCount` INTEGER NOT NULL DEFAULT 0")
 }
 
+/**
+ * 31 → 32: Status, die der Verfasser nicht speichern oder weiterleiten lassen möchte (stories.noSave, Payload.Story.noSave).
+ * Nur eine neue Spalte, vorhandene Status bleiben erlaubt (StoryNoSaveMigrationTest vergleicht mit den Schema-Dateien).
+ */
+val MIGRATION_STORY_NO_SAVE = Migration(31, 32) { connection ->
+    connection.execSQL("ALTER TABLE `stories` ADD COLUMN `noSave` INTEGER NOT NULL DEFAULT 0")
+}
+
 @Database(
     entities = [
         ContactEntity::class,
@@ -377,7 +385,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_LOCATION_REQUESTS, MIGRATION_DELIVERY_ROUTE, MIGRATION_DEVICE_SYNC, MIGRATION_OWN_STATE,
                     MIGRATION_PSEUDONYM_DEVICES, MIGRATION_NETWORKS, MIGRATION_NET_INFO, MIGRATION_NET_STORIES,
                     MIGRATION_NET_CHAT_STATE, MIGRATION_NET_MEMBER_JOINED, MIGRATION_STORY_NET_LINKS, MIGRATION_STORY_LINKS,
-                    MIGRATION_VIDEO_NOTES, MIGRATION_MENTIONS, MIGRATION_NET_MEMBER_COUNT,
+                    MIGRATION_VIDEO_NOTES, MIGRATION_MENTIONS, MIGRATION_NET_MEMBER_COUNT, MIGRATION_STORY_NO_SAVE,
                 )
                 .build()
     }

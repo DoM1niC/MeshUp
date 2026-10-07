@@ -144,11 +144,12 @@ class StoryRepository(
             sentAt = now,
             expiresAt = now + Stories.TTL_MS,
             viewed = true,
+            noSave = noSaveNow(),
         ).withLink(preview, saveLinkImage(id, preview))
         stories.insert(story)
         val payload = Payload.Story(
             id, now, StoryKind.IMAGE, story.text, image = image.bytes, width = image.width, height = image.height, expiresInMs = Stories.TTL_MS,
-            link = preview,
+            link = preview, noSave = story.noSave,
         )
         distribute(id, payload)
         if (alsoNet) postNet(id, payload)
@@ -175,6 +176,7 @@ class StoryRepository(
         val bg = background.takeIf { it in Stories.BACKGROUNDS } ?: Stories.BACKGROUNDS.first()
         val f = font.coerceIn(0, Stories.FONTS - 1)
         val scale = Stories.textScale(textScale)
+        val noSave = noSaveNow()
         stories.insert(
             StoryEntity(
                 id = id,
@@ -188,9 +190,12 @@ class StoryRepository(
                 sentAt = now,
                 expiresAt = now + Stories.TTL_MS,
                 viewed = true,
+                noSave = noSave,
             ).withLink(preview, saveLinkImage(id, preview)),
         )
-        val payload = Payload.Story(id, now, StoryKind.TEXT, body, background = bg, font = f, expiresInMs = Stories.TTL_MS, textScale = scale, link = preview)
+        val payload = Payload.Story(
+            id, now, StoryKind.TEXT, body, background = bg, font = f, expiresInMs = Stories.TTL_MS, textScale = scale, link = preview, noSave = noSave,
+        )
         distribute(id, payload)
         if (alsoNet) postNet(id, payload)
         return id
@@ -313,12 +318,13 @@ class StoryRepository(
                 sentAt = now,
                 expiresAt = now + Stories.TTL_MS,
                 viewed = true,
+                noSave = noSaveNow(),
             ).withLink(preview, saveLinkImage(id, preview))
             stories.insert(story)
             // Das Netz bekommt dasselbe Angebot: Das Gateway lädt die Blöcke von hier wie ein Empfänger.
             val payload = Payload.Story(
                 id, now, StoryKind.VIDEO, story.text, file = offer, width = offer.width, height = offer.height, durationMs = offer.durationMs,
-                expiresInMs = Stories.TTL_MS, link = preview,
+                expiresInMs = Stories.TTL_MS, link = preview, noSave = story.noSave,
             )
             distribute(id, payload)
             if (alsoNet) postNet(id, payload)
@@ -474,13 +480,19 @@ class StoryRepository(
         val id = originalId(s)
         val link = linkPayload(s)
         return when (s.kind) {
-            StoryKind.TEXT -> Payload.Story(id, s.sentAt, StoryKind.TEXT, s.text, background = s.background, font = s.font, expiresInMs = remaining, textScale = s.textScale, link = link)
+            StoryKind.TEXT -> Payload.Story(
+                id, s.sentAt, StoryKind.TEXT, s.text, background = s.background, font = s.font, expiresInMs = remaining, textScale = s.textScale, link = link,
+                noSave = s.noSave,
+            )
             StoryKind.IMAGE -> media.read(s.mediaPath)?.let { bytes ->
-                Payload.Story(id, s.sentAt, StoryKind.IMAGE, s.text, image = bytes, width = s.width, height = s.height, expiresInMs = remaining, link = link)
+                Payload.Story(id, s.sentAt, StoryKind.IMAGE, s.text, image = bytes, width = s.width, height = s.height, expiresInMs = remaining, link = link, noSave = s.noSave)
             }
             StoryKind.VIDEO -> db.files().get(s.fileId ?: return null)?.let { f ->
                 val offer = FileOffer(f.fileId.hexToBytes(), f.name, f.mime, f.size, f.chunkSize, f.key, f.hashes, media.read(s.mediaPath), s.width, s.height, s.durationMs)
-                Payload.Story(id, s.sentAt, StoryKind.VIDEO, s.text, file = offer, width = s.width, height = s.height, durationMs = s.durationMs, expiresInMs = remaining, link = link)
+                Payload.Story(
+                    id, s.sentAt, StoryKind.VIDEO, s.text, file = offer, width = s.width, height = s.height, durationMs = s.durationMs, expiresInMs = remaining,
+                    link = link, noSave = s.noSave,
+                )
             }
             else -> null
         }
@@ -510,14 +522,18 @@ class StoryRepository(
     private suspend fun payloadOf(s: StoryEntity, remaining: Long): Payload.Story? = when (s.kind) {
         StoryKind.TEXT -> Payload.Story(
             s.id, s.sentAt, StoryKind.TEXT, s.text, background = s.background, font = s.font, expiresInMs = remaining, textScale = s.textScale, link = linkPayload(s),
+            noSave = s.noSave,
         )
         StoryKind.IMAGE -> media.read(s.mediaPath)?.let { bytes ->
-            Payload.Story(s.id, s.sentAt, StoryKind.IMAGE, s.text, image = bytes, width = s.width, height = s.height, expiresInMs = remaining, link = linkPayload(s))
+            Payload.Story(
+                s.id, s.sentAt, StoryKind.IMAGE, s.text, image = bytes, width = s.width, height = s.height, expiresInMs = remaining, link = linkPayload(s),
+                noSave = s.noSave,
+            )
         }
         StoryKind.VIDEO -> videoOffer(s)?.let { offer ->
             Payload.Story(
                 s.id, s.sentAt, StoryKind.VIDEO, s.text, file = offer, width = s.width, height = s.height, durationMs = s.durationMs, expiresInMs = remaining,
-                link = linkPayload(s),
+                link = linkPayload(s), noSave = s.noSave,
             )
         }
         else -> null
@@ -542,6 +558,9 @@ class StoryRepository(
     }
 
     private fun clean(text: String?): String? = text?.trim()?.take(Stories.MAX_TEXT)?.ifBlank { null }
+
+    /** Neuer eigener Status: Speichern und Weiterleiten verbieten? Nach „Status-Datenschutz“ beim Posten, danach fest. */
+    private fun noSaveNow(): Boolean = !settings.settings.value.storyAllowSave
 
     // ---------------------------------------------------------------- Empfangen
 
@@ -595,6 +614,7 @@ class StoryRepository(
                 createdAt = postedAt,
                 sentAt = s.sentAt,
                 expiresAt = now + ttl,
+                noSave = s.noSave,
             ).withLink(link, saveLinkImage(id, link)),
         )
     }
@@ -662,6 +682,7 @@ class StoryRepository(
                 sentAt = s.sentAt,
                 expiresAt = now + ttl,
                 viewed = true,
+                noSave = s.noSave,
             ).withLink(link, linkImagePath),
         )
         if (inserted == -1L) {

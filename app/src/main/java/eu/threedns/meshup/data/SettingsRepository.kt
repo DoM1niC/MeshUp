@@ -120,6 +120,11 @@ data class AppSettings(
     val storyPrivacy: Int = StoryPrivacy.CONTACTS,
     val storyExcept: Set<String> = emptySet(),
     val storyOnly: Set<String> = emptySet(),
+    /**
+     * Andere dürfen meine Status speichern und als Datei weiterleiten (Payload.Story.noSave). Gilt für Status ab dem Posten;
+     * nur eine Bitte an die Apps der Empfänger, Bildschirmfotos bleiben möglich.
+     */
+    val storyAllowSave: Boolean = true,
     /** Kontakte, deren Status stummgeschaltet sind – rein lokal, der Kontakt erfährt nichts davon. */
     val storyMuted: Set<String> = emptySet(),
     /** Vorauswahl der Medienqualität beim Senden (Ordinal von MediaQuality). */
@@ -298,6 +303,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         val storyPrivacy = intPreferencesKey("story_privacy")
         val storyExcept = stringSetPreferencesKey("story_except")
         val storyOnly = stringSetPreferencesKey("story_only")
+        val storyAllowSave = booleanPreferencesKey("story_allow_save")
         val storyMuted = stringSetPreferencesKey("story_muted")
         val mediaQuality = intPreferencesKey("media_quality")
         val photoVisibility = intPreferencesKey("privacy_photo")
@@ -382,6 +388,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         storyPrivacy = this[Keys.storyPrivacy] ?: StoryPrivacy.CONTACTS,
         storyExcept = this[Keys.storyExcept] ?: emptySet(),
         storyOnly = this[Keys.storyOnly] ?: emptySet(),
+        storyAllowSave = this[Keys.storyAllowSave] ?: true,
         storyMuted = this[Keys.storyMuted] ?: emptySet(),
         mediaQuality = this[Keys.mediaQuality] ?: 1,
         profilePhotoVisibility = this[Keys.photoVisibility] ?: Visibility.EVERYONE,
@@ -477,6 +484,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
             storyPrivacy = s.storyPrivacy,
             storyExcept = s.storyExcept,
             storyOnly = s.storyOnly,
+            storyAllowSave = s.storyAllowSave,
             storyMuted = s.storyMuted,
             pushEndpoint = s.advertisedPushEndpoint,
         )
@@ -510,6 +518,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         it[Keys.storyPrivacy] = a.storyPrivacy
         it[Keys.storyExcept] = a.storyExcept
         it[Keys.storyOnly] = a.storyOnly
+        it[Keys.storyAllowSave] = a.storyAllowSave
         it[Keys.storyMuted] = a.storyMuted
         setOrRemove(it, Keys.primaryPush, a.pushEndpoint)
         it[Keys.discoveryAsked] = true
@@ -582,6 +591,12 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
             StoryPrivacy.ONLY -> changed(AccountSync.STORY_PRIVACY, AccountSync.STORY_ONLY)
             else -> changed(AccountSync.STORY_PRIVACY)
         }
+    }
+
+    /** Dürfen andere meine Status speichern und weiterleiten? Gilt für neue Status, auch auf den anderen eigenen Geräten. */
+    suspend fun setStoryAllowSave(allow: Boolean) {
+        edit { it[Keys.storyAllowSave] = allow }
+        changed(AccountSync.STORY_ALLOW_SAVE)
     }
 
     /** Status von [key] stummschalten bzw. wieder normal zeigen – der Kontakt erfährt nichts davon, die eigenen Geräte schon. */
@@ -754,6 +769,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
                     AccountSync.STORY_PRIVACY -> prefs[Keys.storyPrivacy] = a.storyPrivacy
                     AccountSync.STORY_EXCEPT -> prefs[Keys.storyExcept] = a.storyExcept
                     AccountSync.STORY_ONLY -> prefs[Keys.storyOnly] = a.storyOnly
+                    AccountSync.STORY_ALLOW_SAVE -> prefs[Keys.storyAllowSave] = a.storyAllowSave
                     else -> prefs[Keys.storyMuted] = a.storyMuted
                 }
             }

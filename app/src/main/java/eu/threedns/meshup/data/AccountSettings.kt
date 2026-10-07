@@ -33,6 +33,7 @@ data class AccountSettings(
     val storyPrivacy: Int = StoryPrivacy.CONTACTS,
     val storyExcept: Set<String> = emptySet(),
     val storyOnly: Set<String> = emptySet(),
+    val storyAllowSave: Boolean = true,
     val storyMuted: Set<String> = emptySet(),
     /**
      * Push-Adresse des Hauptgeräts, wie Kontakte sie kennen. Das Zweitgerät nennt sie in seinen Profilen weiter, damit

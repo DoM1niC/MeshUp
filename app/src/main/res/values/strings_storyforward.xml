@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Forward a status as a photo or video into chats (ui.stories.StoryForwarder) and whether others may (status privacy) -->
+    <string name="story_forward">Forward</string>
+    <string name="story_forward_title">Forward status</string>
+    <string name="story_forward_note_own">Your status goes into the chats as a photo or video. Everyone there sees it, including people your status privacy excludes, and it stays after 24 hours.</string>
+    <string name="story_forward_note">The status goes into the chats as a photo or video. Everyone there sees it, and it stays after 24 hours.</string>
+    <string name="story_forward_waiting">Still loading – it will be forwarded as soon as it\'s here</string>
+    <string name="story_forward_not_loaded">Couldn\'t load the status, so it wasn\'t forwarded</string>
+    <string name="story_forward_unavailable">The status is no longer available</string>
+    <string name="story_privacy_allow_save">Allow saving and forwarding</string>
+    <string name="story_privacy_allow_save_sub">Contacts can save your status updates and forward them to chats as a photo or video</string>
+    <string name="story_privacy_allow_save_hint">Applies to new status updates. Screenshots can\'t be prevented, and on WhatsApp and other networks their rules apply.</string>
+</resources>

@@ -26,6 +26,10 @@ import kotlinx.serialization.json.JsonPrimitive
  *    gespeicherte (wie „Fertig“ ohne Änderung). Schlüssel, die die Auswahl der App nicht anbietet (gespeicherte, nicht
  *    blockierte Kontakte) und die nicht schon in der Liste stehen, fallen weg; eine leere Liste ist erlaubt (wie in der
  *    App: „Nur teilen mit …“ ohne Auswahl sieht niemand). Unbekannte Art oder eine Liste, die keine ist: BAD_REQUEST.
+ *  - Ohne eigene Stufe, nur Felder: [PRIVACY] trägt `allowSave` (dürfen andere meine Status speichern und weiterleiten,
+ *    SettingsRepository.setStoryAllowSave), [PRIVACY_SET] nimmt es mit ([allowSaveOf]). Ältere Handys kennen es nicht –
+ *    fehlt es in der Antwort, zeigt der Computer den Schalter nicht. Jeder Status trägt `noSave`, wenn der Verfasser
+ *    Speichern und Weiterleiten nicht erlaubt; dann bietet der Computer bei fremden kein Speichern an.
  *
  * Stufe 20 – aus dem Status in den Chat wie im Betrachter der App (Avatar und Name antippen bzw. „Chat öffnen“ im Menü):
  *  - [CHAT] `{story}` → `{chat}`: der Chat mit dem Verfasser eines fremden Status (ChatRepository.chatForStory) – bei
@@ -67,11 +71,16 @@ internal object DesktopStories {
     fun modeName(mode: Int): String = MODES.entries.firstOrNull { it.value == mode }?.key ?: "contacts"
 
     /** Antwort auf [PRIVACY]: Listen sortiert, damit sie bei gleichem Stand gleich aussehen. */
-    fun privacyJson(mode: Int, except: Set<String>, only: Set<String>): JsonObject = obj(
+    fun privacyJson(mode: Int, except: Set<String>, only: Set<String>, allowSave: Boolean = true): JsonObject = obj(
         "mode" to modeName(mode),
         "except" to JsonArray(except.sorted().map(::JsonPrimitive)),
         "only" to JsonArray(only.sorted().map(::JsonPrimitive)),
+        "allowSave" to allowSave,
     )
+
+    /** `allowSave` aus [PRIVACY_SET]: nur ein echter Wahrheitswert zählt; null = bleibt, wie es ist. */
+    fun allowSaveOf(request: JsonObject): Boolean? =
+        (request["allowSave"] as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toBooleanStrictOrNull()
 
     /** Geprüfte Anfrage [PRIVACY_SET]: [mode] wie [StoryPrivacy], [keys] die Auswahl für „außer“ bzw. „nur“ – null = die gespeicherte bleibt. */
     data class PrivacyChange(val mode: Int, val keys: List<String>?)

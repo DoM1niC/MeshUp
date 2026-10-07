@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Status als Foto bzw. Video in Chats weiterleiten (ui.stories.StoryForwarder) und ob andere das dürfen (Status-Datenschutz) -->
+    <string name="story_forward">Weiterleiten</string>
+    <string name="story_forward_title">Status weiterleiten</string>
+    <string name="story_forward_note_own">Dein Status geht als Foto bzw. Video in die Chats. Dort sehen ihn alle, auch wer ihn laut Status-Datenschutz nicht sehen darf, und er bleibt nach 24 Stunden erhalten.</string>
+    <string name="story_forward_note">Der Status geht als Foto bzw. Video in die Chats. Dort sehen ihn alle, und er bleibt nach 24 Stunden erhalten.</string>
+    <string name="story_forward_waiting">Lädt noch – wird weitergeleitet, sobald es da ist</string>
+    <string name="story_forward_not_loaded">Der Status ließ sich nicht laden und wurde nicht weitergeleitet</string>
+    <string name="story_forward_unavailable">Der Status ist nicht mehr da</string>
+    <string name="story_privacy_allow_save">Speichern und Weiterleiten erlauben</string>
+    <string name="story_privacy_allow_save_sub">Kontakte können deine Status speichern und als Foto bzw. Video in Chats weiterleiten</string>
+    <string name="story_privacy_allow_save_hint">Gilt für neue Status-Updates. Bildschirmfotos lassen sich nicht verhindern, und bei WhatsApp und anderen Netzen gelten deren Regeln.</string>
+</resources>

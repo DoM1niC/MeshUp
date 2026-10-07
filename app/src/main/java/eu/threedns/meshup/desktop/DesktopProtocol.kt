@@ -104,7 +104,8 @@ import kotlinx.serialization.json.JsonObject
  *       gespeichert wie in der App (nur die Liste der gewählten Art, fehlt sie: bleibt die gespeicherte; Schlüssel, die
  *       die App nicht anbietet, fallen weg; leer ist erlaubt), abgeglichen mit den eigenen Geräten. Angeboten werden die
  *       gespeicherten, nicht blockierten Kontakte – Namen und Bilder liefert „contacts“. Fehler BAD_REQUEST (unbekannte
- *       Art, Liste kein Array). Kein Ereignis: Der Computer fragt beim Öffnen neu.
+ *       Art, Liste kein Array). Kein Ereignis: Der Computer fragt beim Öffnen neu. Später ohne eigene Stufe dazu: `allowSave`
+ *       in beiden (Speichern und Weiterleiten erlauben) und `noSave` an jedem Status – siehe [DesktopStories].
  * 19. Videos am Computer zuschneiden wie in der App ([DesktopVideoTrim]) – ohne neue Anfrage, nur Felder:
  *     - „storyPost“ mit einem Video und die Videos (`as: "video"`) in den `items` von „sendMedia“ nehmen `trimStartMs` und
  *       `trimEndMs` (ms im Quellvideo, je optional; Zahlen, auch mit Nachkommastellen): nur dieser Ausschnitt geht raus –

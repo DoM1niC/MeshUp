@@ -177,6 +177,10 @@ data class StoryViewer(val authorKey: String, val queue: List<String> = emptyLis
 @Serializable
 data class StoryShare(val storyId: String) : NavKey
 
+/** Status [storyId] als Foto bzw. Video in Chats weiterleiten (ui.stories.StoryForwardScreen). */
+@Serializable
+data class StoryForward(val storyId: String) : NavKey
+
 /** Ein weiteres Foto oder Video, das nach dem aktuellen in den Status-Editor kommt. */
 @Serializable
 data class StoryQueueItem(val uri: String, val video: Boolean)

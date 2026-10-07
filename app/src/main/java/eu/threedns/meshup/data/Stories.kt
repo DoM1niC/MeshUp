@@ -56,6 +56,12 @@ object Stories {
     fun postedInNet(story: StoryEntity): Boolean = story.network != null
 
     /**
+     * Darf man [story] speichern und als Foto bzw. Video weiterleiten? Eigene immer, fremde, solange der Verfasser es nicht
+     * abgeschaltet hat (Status-Datenschutz, Payload.Story.noSave). Status aus anderen Netzen kennen das nicht – erlaubt.
+     */
+    fun canCopy(story: StoryEntity, myKey: String): Boolean = story.authorKey == myKey || !story.noSave
+
+    /**
      * Stand eines Aufrufs nach einem „angesehen“ ([liked] null) oder einem Like bzw. dessen Rücknahme von
      * [viewerKey]. Es zählt der früheste Aufruf. Beim Like gewinnt die letzte Änderung nach [at] – das ist die
      * Uhr des Zuschauers, so ist egal, in welcher Reihenfolge die Umschläge ankommen. [now] begrenzt nur die

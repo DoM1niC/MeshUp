@@ -385,7 +385,7 @@ internal class DesktopApi(
         }
         "storyPost" -> storyPost(request)
         // Stufe 18: „Status-Datenschutz“ wie in der App (DesktopStories).
-        DesktopStories.PRIVACY -> settings.settings.value.let { DesktopStories.privacyJson(it.storyPrivacy, it.storyExcept, it.storyOnly) }
+        DesktopStories.PRIVACY -> settings.settings.value.let { DesktopStories.privacyJson(it.storyPrivacy, it.storyExcept, it.storyOnly, it.storyAllowSave) }
         DesktopStories.PRIVACY_SET -> storyPrivacySet(request)
         "storyDelete" -> {
             val story = storyOf(request)
@@ -2171,6 +2171,8 @@ internal class DesktopApi(
         "alsoNet" to (s.netChatId != null),
         // Dort gepostet bei zwei eigenen Logins des Netzes: über welche Nummer („…2414“); ältere Computer überlesen es.
         "netAccount" to netAccount,
+        // Der Verfasser erlaubt Speichern und Weiterleiten nicht (bei fremden kein Speichern) – ältere Computer überlesen es.
+        "noSave" to s.noSave,
         // Linkvorschau (vom Verfasser) – ältere Computer überlesen es und zeigen nur den Text.
         "link" to s.linkUrl?.let {
             obj("url" to it, "title" to s.linkTitle, "description" to s.linkDescription, "imageId" to s.linkImagePath?.let(session::register))
@@ -2421,7 +2423,8 @@ internal class DesktopApi(
 
     /**
      * „Status-Datenschutz“ vom Computer (Stufe 18, [DesktopStories]): geprüft und gespeichert wie in StoryPrivacyScreen
-     * (SettingsRepository.setStoryPrivacy, samt Abgleich mit den eigenen Geräten). Angeboten werden dort die gespeicherten,
+     * (SettingsRepository.setStoryPrivacy, samt Abgleich mit den eigenen Geräten), mit `allowSave` auch Speichern und
+     * Weiterleiten. Angeboten werden dort die gespeicherten,
      * nicht blockierten Kontakte – dieselben wie in „contacts“ ohne `blocked`.
      */
     private suspend fun storyPrivacySet(request: JsonObject): JsonObject {
@@ -2430,6 +2433,7 @@ internal class DesktopApi(
         val stored = if (change.mode == eu.threedns.meshup.data.StoryPrivacy.ONLY) s.storyOnly else s.storyExcept
         val offered = if (change.keys == null) emptySet() else repo.savedContacts().first().filter { !it.blocked }.mapTo(HashSet()) { it.key }
         settings.setStoryPrivacy(change.mode, DesktopStories.privacyKeys(change, stored, offered))
+        DesktopStories.allowSaveOf(request)?.takeIf { it != s.storyAllowSave }?.let { settings.setStoryAllowSave(it) }
         return obj()
     }
 

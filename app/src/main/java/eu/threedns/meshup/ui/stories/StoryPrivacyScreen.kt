@@ -1,6 +1,9 @@
 package eu.threedns.meshup.ui.stories
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,11 +16,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -30,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -41,7 +47,7 @@ import eu.threedns.meshup.ui.components.Avatar
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
 
-/** „Status-Datenschutz": Meine Kontakte, Meine Kontakte außer …, Nur teilen mit … */
+/** „Status-Datenschutz": Meine Kontakte, Meine Kontakte außer …, Nur teilen mit …; dazu, ob andere speichern und weiterleiten dürfen. */
 @Composable
 fun StoryPrivacyScreen() {
     val container = LocalContainer.current
@@ -99,7 +105,7 @@ fun StoryPrivacyScreen() {
             )
         },
     ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding)) {
+        Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())) {
             Text(
                 stringResource(R.string.story_privacy_title),
                 style = MaterialTheme.typography.bodyMedium,
@@ -140,6 +146,32 @@ fun StoryPrivacyScreen() {
                     modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
                 )
             }
+            HorizontalDivider()
+            // Speichern und Weiterleiten (Payload.Story.noSave): geht mit jedem neuen Status mit.
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .toggleable(value = settings.storyAllowSave, role = Role.Switch, onValueChange = { vm.setAllowSave(it) })
+                    .padding(start = 20.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.story_privacy_allow_save), style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        stringResource(R.string.story_privacy_allow_save_sub),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Switch(checked = settings.storyAllowSave, onCheckedChange = null)
+            }
+            Text(
+                stringResource(R.string.story_privacy_allow_save_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
+            )
         }
     }
 }

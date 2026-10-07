@@ -153,6 +153,7 @@ import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.ui.components.rememberLocalImage
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
+import eu.threedns.meshup.ui.nav.StoryForward
 import eu.threedns.meshup.ui.nav.StoryShare
 import eu.threedns.meshup.ui.networks.NetBadge
 import eu.threedns.meshup.ui.theme.DarkSystemBarIcons
@@ -538,7 +539,17 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
                 Box {
                     IconButton(onClick = { menu = true }) { ChromeIcon(Icons.Filled.MoreVert, stringResource(R.string.story_menu), chrome) }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(text = { Text(stringResource(R.string.story_save)) }, onClick = { save(current) })
+                        // Speichern und als Foto bzw. Video weiterleiten: eigene immer, fremde nur, wenn der Verfasser es erlaubt.
+                        if (Stories.canCopy(current, vm.myKey)) {
+                            DropdownMenuItem(text = { Text(stringResource(R.string.story_save)) }, onClick = { save(current) })
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.story_forward)) },
+                                onClick = {
+                                    menu = false
+                                    nav.open(StoryForward(current.id))
+                                },
+                            )
+                        }
                         // In einen Chat teilen (SharedStories): nur MeshUp-Status – die Vorschau sieht dort nur, wer ihn sehen darf.
                         if (SharedStories.canShare(current)) {
                             DropdownMenuItem(

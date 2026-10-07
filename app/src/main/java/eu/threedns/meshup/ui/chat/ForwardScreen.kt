@@ -23,6 +23,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.threedns.meshup.R
+import eu.threedns.meshup.data.ChatRepository
 import eu.threedns.meshup.share.ChatTargets
 import eu.threedns.meshup.share.TargetSection
 import eu.threedns.meshup.ui.home.title
@@ -40,6 +41,27 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun ForwardScreen(messageIds: List<String>, from: String?) {
+    val repo = LocalContainer.current.repository
+    ForwardPicker(stringResource(R.string.chat_forward_title), from) { targets -> repo.forward(messageIds, targets) }
+}
+
+/** Hinweis, wenn nicht alles weitergeleitet wurde („2 nicht weitergeleitet: Grund“). */
+internal fun forwardSkippedText(result: ChatRepository.ForwardResult): String =
+    Strings.get(R.string.chat_forward_skipped, result.skipped, result.reason?.let { ": $it" } ?: "")
+
+/**
+ * Auswahl für „Weiterleiten an …“ – für Nachrichten ([ForwardScreen]) und Status (ui.stories.StoryForwardScreen). [note]
+ * steht über der Liste, [enabled] = senden möglich. [send] leitet an die gewählten Chats weiter und liefert das Ergebnis;
+ * null = es läuft im Hintergrund weiter und meldet sich selbst – dann nur in den Chat bzw. zurück.
+ */
+@Composable
+internal fun ForwardPicker(
+    title: String,
+    from: String?,
+    note: String? = null,
+    enabled: Boolean = true,
+    send: suspend (List<String>) -> ChatRepository.ForwardResult?,
+) {
     val container = LocalContainer.current
     val nav = LocalNavigator.current
     val context = LocalContext.current
@@ -60,7 +82,7 @@ fun ForwardScreen(messageIds: List<String>, from: String?) {
     // Kontakt im Netz ohne Chat gewählt, der Chat ist inzwischen da (beim Senden angelegt): Auswahl gilt dem Chat.
     LaunchedEffect(all) { ChatTargets.follow(selected, all).let { if (it != selected) selected = it } }
 
-    fun send() {
+    fun forward() {
         if (selected.isEmpty() || sending) return
         sending = true
         scope.launch {
@@ -75,11 +97,10 @@ fun ForwardScreen(messageIds: List<String>, from: String?) {
                 return@launch
             }
             problem?.let { container.shareHints.show(it) }
-            val result = repo.forward(messageIds, targets)
-            if (result.skipped > 0) {
-                val reason = result.reason?.let { ": $it" } ?: ""
-                container.shareHints.show(Strings.get(R.string.chat_forward_skipped, result.skipped, reason))
-            } else if (targets.size > 1) {
+            val result = send(targets)
+            if (result != null && result.skipped > 0) {
+                container.shareHints.show(forwardSkippedText(result))
+            } else if (result != null && targets.size > 1) {
                 Toast.makeText(context, Strings.plural(R.plurals.chat_forwarded_to_chats, targets.size, targets.size), Toast.LENGTH_SHORT).show()
             }
             // Wie bei WhatsApp: bei genau einem Ziel direkt in diesen Chat.
@@ -90,7 +111,7 @@ fun ForwardScreen(messageIds: List<String>, from: String?) {
     Scaffold(
         topBar = {
             ChatPickerTopBar(
-                title = stringResource(R.string.chat_forward_title),
+                title = title,
                 selected = selected.size,
                 searching = searching,
                 query = query,
@@ -104,12 +125,23 @@ fun ForwardScreen(messageIds: List<String>, from: String?) {
                 ChatPickerSendBar(
                     names = selected.mapNotNull { id -> all.firstOrNull { it.id == id }?.title }.joinToString(),
                     sending = sending,
-                    onSend = { send() },
+                    onSend = { forward() },
+                    enabled = enabled,
                 )
             }
         },
     ) { padding ->
         LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
+            if (note != null) {
+                item(key = "note") {
+                    Text(
+                        note,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    )
+                }
+            }
             sections.forEach { group ->
                 item(key = "s-" + group.section.name + group.network.orEmpty()) { ChatPickerSection(sectionLabel(group)) }
                 items(group.targets, key = { group.section.name + "-" + it.id }) { t ->
