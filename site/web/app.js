@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+ad5204b7 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+dfba6141 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -8049,7 +8049,7 @@
         if (typeof module === "object" && module.exports) module.exports = api;
         else root.MeshPhoneCompat = api;
       })(globalThis, () => {
-        const API_LEVEL = 22;
+        const API_LEVEL = 23;
         const NEEDED = 3;
         const UPDATE_URL = "https://git.3dns.eu/dom1nic/meshup/releases/tag/nightly";
         const LEVEL_2 = "around upload sendMedia sendVoice poll vote edit delete forward retry info votes reactors typing chatSet clearChat deleteChat chatInfo contacts startChat block createGroup group fileInfo fileChunk download search stories storyMedia storySeen storyReply storyPost storyDelete storyViews";
@@ -8066,6 +8066,7 @@
         const LEVEL_20 = "storyChat";
         const LEVEL_21 = "mentionChat";
         const LEVEL_22 = "netMember netMemberCandidates";
+        const LEVEL_23 = "storyShare storyForward";
         const REQUEST_LEVEL = Object.freeze(
           Object.fromEntries([
             ...LEVEL_2.split(" ").map((t2) => [t2, 2]),
@@ -8081,7 +8082,8 @@
             ...LEVEL_18.split(" ").map((t2) => [t2, 18]),
             ...LEVEL_20.split(" ").map((t2) => [t2, 20]),
             ...LEVEL_21.split(" ").map((t2) => [t2, 21]),
-            ...LEVEL_22.split(" ").map((t2) => [t2, 22])
+            ...LEVEL_22.split(" ").map((t2) => [t2, 22]),
+            ...LEVEL_23.split(" ").map((t2) => [t2, 23])
           ])
         );
         const FEATURE_LEVEL = Object.freeze({
@@ -8122,7 +8124,9 @@
           // Erwähnungen in Gruppen: Vorschläge nach „@“, mentions an „send“, „edit“ und „schedule“, „mentionChat“.
           mentions: 21,
           // Mitglieder einer Netz-Gruppe entfernen, bannen, entbannen und hinzufügen („netMember“, „netMemberCandidates“).
-          netMembers: 22
+          netMembers: 22,
+          // Status in Chats teilen („storyShare“) und als Foto bzw. Video weiterleiten („storyForward“).
+          storyShare: 23
         });
         function levelOf(hello) {
           const api = Number(hello?.api);
@@ -10461,7 +10465,7 @@
   var { TabLock } = require_tabs();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+ad5204b7" : "dev";
+  var VERSION = true ? "0.1.0+dfba6141" : "dev";
   function storage(fn, fallback = null) {
     try {
       return fn();
@@ -11476,6 +11480,16 @@
     status_load_failed: 'Couldn’t load the status',
     status_open_chat: 'Open chat',
     status_open_chat_failed: 'Chat could not be opened',
+    status_share: 'Share in chat',
+    status_share_title: 'Share status',
+    status_share_note_own: "Only people allowed to see your status (status privacy) see the preview in the chat – for everyone else it's unavailable.",
+    status_share_note: "Only people allowed to see this status see the preview in the chat – for everyone else it's unavailable. The status itself isn't sent.",
+    status_share_partial: 'Shared {sent}, {skipped} not possible',
+    status_shared_to: { one: 'Shared in {count} chat', other: 'Shared in {count} chats' },
+    status_forward_title: 'Forward status',
+    status_forward_note_own: 'Your status goes into the chats as a photo or video. Everyone there sees it, including people your status privacy excludes, and it stays after 24 hours.',
+    status_forward_note: 'The status goes into the chats as a photo or video. Everyone there sees it, and it stays after 24 hours.',
+    status_forward_pending: "Still loading – it will be forwarded as soon as it's on the phone",
     retry_load: 'Try again',
     window_minimize: 'Minimise',
     window_maximize: 'Maximise',
@@ -12353,6 +12367,16 @@
     status_load_failed: 'Status konnte nicht geladen werden',
     status_open_chat: 'Chat öffnen',
     status_open_chat_failed: 'Chat konnte nicht geöffnet werden',
+    status_share: 'In Chat teilen',
+    status_share_title: 'Status teilen',
+    status_share_note_own: 'Die Vorschau im Chat sieht nur, wer deinen Status sehen darf (Status-Datenschutz) – für alle anderen ist er nicht verfügbar.',
+    status_share_note: 'Die Vorschau im Chat sieht nur, wer diesen Status sehen darf – für alle anderen ist er nicht verfügbar. Der Status selbst wird nicht mitgeschickt.',
+    status_share_partial: '{sent} geteilt, {skipped} nicht möglich',
+    status_shared_to: { one: 'In {count} Chat geteilt', other: 'In {count} Chats geteilt' },
+    status_forward_title: 'Status weiterleiten',
+    status_forward_note_own: 'Dein Status geht als Foto bzw. Video in die Chats. Dort sehen ihn alle, auch wer ihn laut Status-Datenschutz nicht sehen darf, und er bleibt nach 24 Stunden erhalten.',
+    status_forward_note: 'Der Status geht als Foto bzw. Video in die Chats. Dort sehen ihn alle, und er bleibt nach 24 Stunden erhalten.',
+    status_forward_pending: 'Lädt noch – wird weitergeleitet, sobald der Status auf dem Handy ist',
     retry_load: 'Erneut versuchen',
     window_minimize: 'Minimieren',
     window_maximize: 'Maximieren',
@@ -12928,6 +12952,10 @@
  *      „netMember“ {chat, member | identifier, action, reason?} → {} bzw. {pending} entfernt, bannt, entbannt bzw. lädt
  *      ein, „netMemberCandidates“ {chat} → {contacts, phone, byId, idHint}. Ohne Stufe dazu memberCount an „chatInfo“ (Zahl aller Mitglieder). Ältere
  *      Handys: keine Verwaltung, die Mitgliederliste wie bisher
+ *  23  Status in Chats teilen und weiterleiten wie im Menü ⋮ des Betrachters der App: „storyShare“ {story, targets} (nur
+ *      die ID geht mit; Ziele aus „forwardTargets“ mit for: storyShare – ohne Netz-Chats und Pseudonyme) und „storyForward“
+ *      {story, targets} (als Foto bzw. Video, fremde nur ohne noSave) → wie „forward“ mit targets, beim Weiterleiten ggf.
+ *      {pending: true}. Fehler STORY_NOT_FOUND, NOT_ALLOWED. Ältere Handys: beides nur am Handy
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -12937,7 +12965,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 22;
+  const API_LEVEL = 23;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -12960,6 +12988,7 @@
   const LEVEL_20 = 'storyChat';
   const LEVEL_21 = 'mentionChat';
   const LEVEL_22 = 'netMember netMemberCandidates';
+  const LEVEL_23 = 'storyShare storyForward';
 
   /** Anfrage → nötige Stufe; was hier fehlt, gibt es seit Stufe 1. */
   const REQUEST_LEVEL = Object.freeze(
@@ -12978,6 +13007,7 @@
       ...LEVEL_20.split(' ').map((t) => [t, 20]),
       ...LEVEL_21.split(' ').map((t) => [t, 21]),
       ...LEVEL_22.split(' ').map((t) => [t, 22]),
+      ...LEVEL_23.split(' ').map((t) => [t, 23]),
     ]),
   );
 
@@ -13021,6 +13051,8 @@
     mentions: 21,
     // Mitglieder einer Netz-Gruppe entfernen, bannen, entbannen und hinzufügen („netMember“, „netMemberCandidates“).
     netMembers: 22,
+    // Status in Chats teilen („storyShare“) und als Foto bzw. Video weiterleiten („storyForward“).
+    storyShare: 23,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */
@@ -21027,18 +21059,21 @@ function deleteDialog(m, ids = [m.id]) {
  * Kontakte ohne Chat: Die Auswahl kommt dann vom Handy („forwardTargets“ – Zuletzt, Kontakte und „Über WhatsApp“ mit den
  * Kontakten des Netzes, Favoriten oben; die Suche nach Namen und Nummern läuft dort), und wer noch keinen Chat hat,
  * bekommt ihn beim Weiterleiten. Ältere Handys: wie bisher nur die Chats aus der Chatliste.
+ *
+ * Für Status (Stufe 23, storyTargetsDialog) mit [opts]: title, note (Hinweis über der Liste), targetsFor (an
+ * „forwardTargets“ als for), send(targets) → Antwort wie „forward“ und done(r) → Meldung. Liefert das Overlay.
  */
-function forwardDialog(messages) {
+function forwardDialog(messages, opts = {}) {
   const chosen = new Map(); // ID → Titel (bleibt, auch wenn die Suche das Ziel gerade ausblendet)
   let query = '';
-  let rich = canUse('forwardContacts');
+  let rich = !!opts.send || canUse('forwardContacts');
   let picked = null; // Antwort von „forwardTargets“
   let asked = 0;
   let searchTimer = null;
   let pollTimer = null;
   let sending = false;
   const list = h('div', { class: 'pick-list' });
-  const sendBtn = h('button', { class: 'send', title: t('forward'), disabled: true }, icon('send'));
+  const sendBtn = h('button', { class: 'send', title: opts.title || t('forward'), disabled: true }, icon('send'));
   const footer = h('div', { class: 'pick-footer' }, h('span', { class: 'pick-names' }), sendBtn);
   const search = h('input', {
     type: 'search',
@@ -21058,7 +21093,15 @@ function forwardDialog(messages) {
   const overlay = h(
     'div',
     { class: 'overlay', onclick: (e) => e.target === overlay && close() },
-    h('div', { class: 'dialog pick', role: 'dialog' }, h('div', { class: 'pick-head' }, h('h3', {}, t('forward_to')), h('button', { class: 'icon-btn', onclick: close }, icon('close'))), h('label', { class: 'search' }, icon('search'), search), list, footer),
+    h(
+      'div',
+      { class: 'dialog pick', role: 'dialog' },
+      h('div', { class: 'pick-head' }, h('h3', {}, opts.title || t('forward_to')), h('button', { class: 'icon-btn', onclick: close }, icon('close'))),
+      opts.note ? h('p', { class: 'pick-note' }, opts.note) : null,
+      h('label', { class: 'search' }, icon('search'), search),
+      list,
+      footer,
+    ),
   );
 
   function toggle(id, title, on) {
@@ -21126,13 +21169,19 @@ function forwardDialog(messages) {
     const mine = ++asked;
     clearTimeout(pollTimer);
     try {
-      const r = await api.rpc('forwardTargets', { query });
+      const r = await api.rpc('forwardTargets', opts.targetsFor ? { query, for: opts.targetsFor } : { query });
       if (mine !== asked || !overlay.isConnected) return;
       picked = r;
       render();
       if (r.loading) pollTimer = setTimeout(load, 1500);
-    } catch {
+    } catch (e) {
       if (mine !== asked || !overlay.isConnected) return;
+      // Status (Stufe 23): ohne die Auswahl vom Handy geht es nicht.
+      if (opts.send) {
+        close();
+        toast(errorText(e));
+        return;
+      }
       // Kennt das Handy die Anfrage doch nicht: wie bisher nur die Chats.
       rich = false;
       render();
@@ -21144,11 +21193,12 @@ function forwardDialog(messages) {
     render();
     try {
       // Ziele ohne Chat bekommen ihn jetzt (Kontakte im Netz über die Bridge, höchstens 15 s) – solange dreht der Knopf.
-      const r = await api.rpc('forward', { messages: messages.map((m) => m.id), targets: [...chosen.keys()] });
+      const r = opts.send ? await opts.send([...chosen.keys()]) : await api.rpc('forward', { messages: messages.map((m) => m.id), targets: [...chosen.keys()] });
       close();
       const notes = [];
       if (r.failed?.length) notes.push(t('forward_no_chat', { names: r.failed.map((f) => f.title).join(', '), reason: r.failed[0].reason || '' }));
-      if (r.chats) notes.push(r.skipped ? t('forward_partial', { sent: r.sent, skipped: r.skipped }) : t('forwarded_to', { count: r.chats }));
+      if (r.chats && opts.done) notes.push(opts.done(r));
+      else if (r.chats) notes.push(r.skipped ? t('forward_partial', { sent: r.sent, skipped: r.skipped }) : t('forwarded_to', { count: r.chats }));
       toast(notes.join(' · '));
     } catch (e) {
       sending = false;
@@ -21172,6 +21222,26 @@ function forwardDialog(messages) {
   render();
   if (rich) load();
   search.focus();
+  return overlay;
+}
+
+/**
+ * Status in Chats teilen bzw. weiterleiten (Stufe 23) wie im Menü ⋮ des Betrachters der App: [share] = „In Chat teilen“
+ * (nur die ID des Status, Ziele ohne Netz-Chats und Pseudonyme), sonst „Weiterleiten“ als Foto bzw. Video. Liefert das
+ * Overlay (der Betrachter hält an, solange es offen ist).
+ */
+function storyTargetsDialog(story, share, own) {
+  return forwardDialog(null, {
+    title: t(share ? 'status_share_title' : 'status_forward_title'),
+    note: t(share ? (own ? 'status_share_note_own' : 'status_share_note') : own ? 'status_forward_note_own' : 'status_forward_note'),
+    targetsFor: share ? 'storyShare' : null,
+    send: (targets) => api.rpc(share ? 'storyShare' : 'storyForward', { story: story.id, targets }),
+    done: (r) => {
+      if (r.pending) return t('status_forward_pending');
+      if (r.skipped) return t(share ? 'status_share_partial' : 'forward_partial', { sent: r.sent, skipped: r.skipped });
+      return t(share ? 'status_shared_to' : 'forwarded_to', { count: r.chats });
+    },
+  });
 }
 
 // ------------------------------------------------------------------ Nachrichteninfo
@@ -21903,7 +21973,7 @@ function pollDialog() {
 /* global api, S, h, icon, t, toast, errorText, closeFloating, placeNear, dialog, avatar, currentChat, openChat, renderSidebar, MeshMotion,
    renderMessages, renderMain, fmtTime, chatTime, overlayRoot, loadAvatar, pickAndSend, KIND, b64ToBlob, loadMedia, scrollToMessage, duration,
    renderStarredPanel, renderScheduledPanel, pauseVideos, renderMessageInfoPanel, infoTitle, MeshTextFormat, attachEmojiSuggest,
-   MeshStoryMedia, MeshEmoticons, fromFileList, MeshMemberSearch, canUse */
+   MeshStoryMedia, MeshEmoticons, fromFileList, MeshMemberSearch, canUse, storyTargetsDialog */
 
 /*
  * Alles rund um die Chats: Menü im Chatkopf, Info-Leiste rechts (Kontakt, Gruppe mit Mitgliedern
@@ -23800,7 +23870,8 @@ function openStoryViewer(authorKey, storyId = null) {
   }
 
   /**
-   * Menü ⋮ eines fremden Status wie in der App: „Chat öffnen“ (wenn es einen Weg gibt – MeshStoryMedia.chatWay) und
+   * Menü ⋮ eines Status wie in der App: ab Stufe 23 „In Chat teilen“ und „Weiterleiten“ (storyWays), bei fremden
+   * „Chat öffnen“ (wenn es einen Weg gibt – MeshStoryMedia.chatWay) und
    * Stummschalten bzw. Stummschaltung aufheben (mit Rückfrage). Solange es offen ist, hält der Status an. Per Tastatur
    * geöffnet: Fokus auf dem ersten Eintrag, sonst aufs Menü (die Pfeiltasten gehen trotzdem – onMenuKey).
    */
@@ -23821,11 +23892,15 @@ function openStoryViewer(authorKey, storyId = null) {
         icon(iconName),
         h('span', {}, label),
       );
+    const ways = storyWays(a, s);
     const menu = h(
       'div',
       { class: 'menu with-icons sv-menu', role: 'menu', tabindex: '-1', 'aria-label': t('menu') },
-      MeshStoryMedia.chatWay(a, s, canUse('storyChat')) ? item('chat', t('status_open_chat'), 'chat', () => openAuthorChat(a, s)) : null,
-      item(a.muted ? 'unmute' : 'mute', t(a.muted ? 'unmute_status' : 'mute_status'), a.muted ? 'bell' : 'muted', () => muteAuthor(a)),
+      // Stufe 23 wie in der App: in Chats teilen (nur MeshUp-Status) bzw. als Foto oder Video weiterleiten (fremde nur ohne noSave).
+      ways.share ? item('share', t('status_share'), 'status', () => shareStory(a, s, true)) : null,
+      ways.forward ? item('forward', t('forward'), 'forward', () => shareStory(a, s, false)) : null,
+      !a.mine && MeshStoryMedia.chatWay(a, s, canUse('storyChat')) ? item('chat', t('status_open_chat'), 'chat', () => openAuthorChat(a, s)) : null,
+      a.mine ? null : item(a.muted ? 'unmute' : 'mute', t(a.muted ? 'unmute_status' : 'mute_status'), a.muted ? 'bell' : 'muted', () => muteAuthor(a)),
     );
     placeNear(menu, button, false);
     hold('menu', menu);
@@ -23851,6 +23926,17 @@ function openStoryViewer(authorKey, storyId = null) {
     if (!next) return false;
     next.focus();
     return true;
+  }
+
+  /** Teilen bzw. Weiterleiten möglich (Stufe 23)? Teilen nur MeshUp-Status, Weiterleiten eigene und fremde ohne noSave. */
+  function storyWays(a, s) {
+    const can = canUse('storyShare');
+    return { share: can && !s.network, forward: can && (a.mine || !s.noSave) };
+  }
+
+  /** In Chats teilen bzw. weiterleiten (storyTargetsDialog in actions.js) – solange die Auswahl offen ist, hält der Status an. */
+  function shareStory(a, s, share) {
+    hold('share', storyTargetsDialog(s, share, a.mine));
   }
 
   /** Stummschalten bzw. aufheben wie in der App: mit Rückfrage, solange hält der Status an; danach gilt es im Menü. */
@@ -24005,8 +24091,8 @@ function openStoryViewer(authorKey, storyId = null) {
         // Speichern: eigene immer, fremde nur, wenn der Verfasser es erlaubt (noSave, „Status-Datenschutz“ am Handy).
         a.mine || !s.noSave ? save : null,
         a.mine ? h('button', { class: 'icon-btn', title: t('delete'), onclick: () => deleteStory(s) }, icon('delete')) : null,
-        // Menü ⋮ wie in der App (fremde Status): „Chat öffnen“, Stummschalten bzw. aufheben.
-        a.mine
+        // Menü ⋮ wie in der App: teilen und weiterleiten, bei fremden auch „Chat öffnen“, Stummschalten bzw. aufheben.
+        a.mine && !storyWays(a, s).share && !storyWays(a, s).forward
           ? null
           : h(
               'button',
