@@ -170,18 +170,21 @@ function deleteDialog(m, ids = [m.id]) {
  * Kontakte ohne Chat: Die Auswahl kommt dann vom Handy („forwardTargets“ – Zuletzt, Kontakte und „Über WhatsApp“ mit den
  * Kontakten des Netzes, Favoriten oben; die Suche nach Namen und Nummern läuft dort), und wer noch keinen Chat hat,
  * bekommt ihn beim Weiterleiten. Ältere Handys: wie bisher nur die Chats aus der Chatliste.
+ *
+ * Für Status (Stufe 23, storyTargetsDialog) mit [opts]: title, note (Hinweis über der Liste), targetsFor (an
+ * „forwardTargets“ als for), send(targets) → Antwort wie „forward“ und done(r) → Meldung. Liefert das Overlay.
  */
-function forwardDialog(messages) {
+function forwardDialog(messages, opts = {}) {
   const chosen = new Map(); // ID → Titel (bleibt, auch wenn die Suche das Ziel gerade ausblendet)
   let query = '';
-  let rich = canUse('forwardContacts');
+  let rich = !!opts.send || canUse('forwardContacts');
   let picked = null; // Antwort von „forwardTargets“
   let asked = 0;
   let searchTimer = null;
   let pollTimer = null;
   let sending = false;
   const list = h('div', { class: 'pick-list' });
-  const sendBtn = h('button', { class: 'send', title: t('forward'), disabled: true }, icon('send'));
+  const sendBtn = h('button', { class: 'send', title: opts.title || t('forward'), disabled: true }, icon('send'));
   const footer = h('div', { class: 'pick-footer' }, h('span', { class: 'pick-names' }), sendBtn);
   const search = h('input', {
     type: 'search',
@@ -201,7 +204,15 @@ function forwardDialog(messages) {
   const overlay = h(
     'div',
     { class: 'overlay', onclick: (e) => e.target === overlay && close() },
-    h('div', { class: 'dialog pick', role: 'dialog' }, h('div', { class: 'pick-head' }, h('h3', {}, t('forward_to')), h('button', { class: 'icon-btn', onclick: close }, icon('close'))), h('label', { class: 'search' }, icon('search'), search), list, footer),
+    h(
+      'div',
+      { class: 'dialog pick', role: 'dialog' },
+      h('div', { class: 'pick-head' }, h('h3', {}, opts.title || t('forward_to')), h('button', { class: 'icon-btn', onclick: close }, icon('close'))),
+      opts.note ? h('p', { class: 'pick-note' }, opts.note) : null,
+      h('label', { class: 'search' }, icon('search'), search),
+      list,
+      footer,
+    ),
   );
 
   function toggle(id, title, on) {
@@ -269,13 +280,19 @@ function forwardDialog(messages) {
     const mine = ++asked;
     clearTimeout(pollTimer);
     try {
-      const r = await api.rpc('forwardTargets', { query });
+      const r = await api.rpc('forwardTargets', opts.targetsFor ? { query, for: opts.targetsFor } : { query });
       if (mine !== asked || !overlay.isConnected) return;
       picked = r;
       render();
       if (r.loading) pollTimer = setTimeout(load, 1500);
-    } catch {
+    } catch (e) {
       if (mine !== asked || !overlay.isConnected) return;
+      // Status (Stufe 23): ohne die Auswahl vom Handy geht es nicht.
+      if (opts.send) {
+        close();
+        toast(errorText(e));
+        return;
+      }
       // Kennt das Handy die Anfrage doch nicht: wie bisher nur die Chats.
       rich = false;
       render();
@@ -287,11 +304,12 @@ function forwardDialog(messages) {
     render();
     try {
       // Ziele ohne Chat bekommen ihn jetzt (Kontakte im Netz über die Bridge, höchstens 15 s) – solange dreht der Knopf.
-      const r = await api.rpc('forward', { messages: messages.map((m) => m.id), targets: [...chosen.keys()] });
+      const r = opts.send ? await opts.send([...chosen.keys()]) : await api.rpc('forward', { messages: messages.map((m) => m.id), targets: [...chosen.keys()] });
       close();
       const notes = [];
       if (r.failed?.length) notes.push(t('forward_no_chat', { names: r.failed.map((f) => f.title).join(', '), reason: r.failed[0].reason || '' }));
-      if (r.chats) notes.push(r.skipped ? t('forward_partial', { sent: r.sent, skipped: r.skipped }) : t('forwarded_to', { count: r.chats }));
+      if (r.chats && opts.done) notes.push(opts.done(r));
+      else if (r.chats) notes.push(r.skipped ? t('forward_partial', { sent: r.sent, skipped: r.skipped }) : t('forwarded_to', { count: r.chats }));
       toast(notes.join(' · '));
     } catch (e) {
       sending = false;
@@ -315,6 +333,26 @@ function forwardDialog(messages) {
   render();
   if (rich) load();
   search.focus();
+  return overlay;
+}
+
+/**
+ * Status in Chats teilen bzw. weiterleiten (Stufe 23) wie im Menü ⋮ des Betrachters der App: [share] = „In Chat teilen“
+ * (nur die ID des Status, Ziele ohne Netz-Chats und Pseudonyme), sonst „Weiterleiten“ als Foto bzw. Video. Liefert das
+ * Overlay (der Betrachter hält an, solange es offen ist).
+ */
+function storyTargetsDialog(story, share, own) {
+  return forwardDialog(null, {
+    title: t(share ? 'status_share_title' : 'status_forward_title'),
+    note: t(share ? (own ? 'status_share_note_own' : 'status_share_note') : own ? 'status_forward_note_own' : 'status_forward_note'),
+    targetsFor: share ? 'storyShare' : null,
+    send: (targets) => api.rpc(share ? 'storyShare' : 'storyForward', { story: story.id, targets }),
+    done: (r) => {
+      if (r.pending) return t('status_forward_pending');
+      if (r.skipped) return t(share ? 'status_share_partial' : 'forward_partial', { sent: r.sent, skipped: r.skipped });
+      return t(share ? 'status_shared_to' : 'forwarded_to', { count: r.chats });
+    },
+  });
 }
 
 // ------------------------------------------------------------------ Nachrichteninfo

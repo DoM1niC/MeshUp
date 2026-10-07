@@ -6108,6 +6108,12 @@ button.member-row:hover {
   padding-bottom: 16px;
 }
 
+.pick-note {
+  margin: 0 0 10px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
 .pick-head {
   display: flex;
   align-items: center;

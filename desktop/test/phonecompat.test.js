@@ -135,13 +135,23 @@ test('Stufe 21: Erwähnungen in Gruppen – Felder an send, edit, schedule und c
 });
 
 test('Stufe 22: Mitglieder einer Netz-Gruppe verwalten – „netMember“ und „netMemberCandidates“', () => {
-  assert.equal(C.API_LEVEL, 22);
+  assert.ok(C.API_LEVEL >= 22);
   for (const t of ['netMember', 'netMemberCandidates']) assert.equal(C.requiredLevel(t), 22, t);
   assert.ok(!C.supports(21, 'netMembers'), 'ältere Handys kennen die Anfragen nicht');
   assert.ok(C.supports(22, 'netMembers'));
   // Die Info selbst (samt memberCount) gibt es wie bisher.
   assert.equal(C.requiredLevel('chatInfo'), 2);
-  assert.equal(Math.max(...Object.values(C.REQUEST_LEVEL)), 22, 'netMember ist die neueste Anfrage');
+  assert.ok(Math.max(...Object.values(C.REQUEST_LEVEL)) >= 22);
+});
+
+test('Stufe 23: Status in Chats teilen und weiterleiten – „storyShare“ und „storyForward“', () => {
+  assert.equal(C.API_LEVEL, 23);
+  for (const t of ['storyShare', 'storyForward']) assert.equal(C.requiredLevel(t), 23, t);
+  assert.ok(!C.supports(22, 'storyShare'), 'ältere Handys kennen die Anfragen nicht');
+  assert.ok(C.supports(23, 'storyShare'));
+  // Die Auswahl kommt wie beim Weiterleiten über „forwardTargets“ (mit for: storyShare).
+  assert.equal(C.requiredLevel('forwardTargets'), 15);
+  assert.equal(Math.max(...Object.values(C.REQUEST_LEVEL)), 23, 'storyShare und storyForward sind die neuesten Anfragen');
 });
 
 test('Veraltet ist, was eine Funktion dieses Computers nicht kann', () => {

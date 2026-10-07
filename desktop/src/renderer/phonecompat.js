@@ -85,6 +85,10 @@
  *      „netMember“ {chat, member | identifier, action, reason?} → {} bzw. {pending} entfernt, bannt, entbannt bzw. lädt
  *      ein, „netMemberCandidates“ {chat} → {contacts, phone, byId, idHint}. Ohne Stufe dazu memberCount an „chatInfo“ (Zahl aller Mitglieder). Ältere
  *      Handys: keine Verwaltung, die Mitgliederliste wie bisher
+ *  23  Status in Chats teilen und weiterleiten wie im Menü ⋮ des Betrachters der App: „storyShare“ {story, targets} (nur
+ *      die ID geht mit; Ziele aus „forwardTargets“ mit for: storyShare – ohne Netz-Chats und Pseudonyme) und „storyForward“
+ *      {story, targets} (als Foto bzw. Video, fremde nur ohne noSave) → wie „forward“ mit targets, beim Weiterleiten ggf.
+ *      {pending: true}. Fehler STORY_NOT_FOUND, NOT_ALLOWED. Ältere Handys: beides nur am Handy
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -94,7 +98,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 22;
+  const API_LEVEL = 23;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -117,6 +121,7 @@
   const LEVEL_20 = 'storyChat';
   const LEVEL_21 = 'mentionChat';
   const LEVEL_22 = 'netMember netMemberCandidates';
+  const LEVEL_23 = 'storyShare storyForward';
 
   /** Anfrage → nötige Stufe; was hier fehlt, gibt es seit Stufe 1. */
   const REQUEST_LEVEL = Object.freeze(
@@ -135,6 +140,7 @@
       ...LEVEL_20.split(' ').map((t) => [t, 20]),
       ...LEVEL_21.split(' ').map((t) => [t, 21]),
       ...LEVEL_22.split(' ').map((t) => [t, 22]),
+      ...LEVEL_23.split(' ').map((t) => [t, 23]),
     ]),
   );
 
@@ -178,6 +184,8 @@
     mentions: 21,
     // Mitglieder einer Netz-Gruppe entfernen, bannen, entbannen und hinzufügen („netMember“, „netMemberCandidates“).
     netMembers: 22,
+    // Status in Chats teilen („storyShare“) und als Foto bzw. Video weiterleiten („storyForward“).
+    storyShare: 23,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

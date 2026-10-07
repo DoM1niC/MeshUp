@@ -2,7 +2,7 @@
 /* global api, S, h, icon, t, toast, errorText, closeFloating, placeNear, dialog, avatar, currentChat, openChat, renderSidebar, MeshMotion,
    renderMessages, renderMain, fmtTime, chatTime, overlayRoot, loadAvatar, pickAndSend, KIND, b64ToBlob, loadMedia, scrollToMessage, duration,
    renderStarredPanel, renderScheduledPanel, pauseVideos, renderMessageInfoPanel, infoTitle, MeshTextFormat, attachEmojiSuggest,
-   MeshStoryMedia, MeshEmoticons, fromFileList, MeshMemberSearch, canUse */
+   MeshStoryMedia, MeshEmoticons, fromFileList, MeshMemberSearch, canUse, storyTargetsDialog */
 
 /*
  * Alles rund um die Chats: Menü im Chatkopf, Info-Leiste rechts (Kontakt, Gruppe mit Mitgliedern
@@ -1899,7 +1899,8 @@ function openStoryViewer(authorKey, storyId = null) {
   }
 
   /**
-   * Menü ⋮ eines fremden Status wie in der App: „Chat öffnen“ (wenn es einen Weg gibt – MeshStoryMedia.chatWay) und
+   * Menü ⋮ eines Status wie in der App: ab Stufe 23 „In Chat teilen“ und „Weiterleiten“ (storyWays), bei fremden
+   * „Chat öffnen“ (wenn es einen Weg gibt – MeshStoryMedia.chatWay) und
    * Stummschalten bzw. Stummschaltung aufheben (mit Rückfrage). Solange es offen ist, hält der Status an. Per Tastatur
    * geöffnet: Fokus auf dem ersten Eintrag, sonst aufs Menü (die Pfeiltasten gehen trotzdem – onMenuKey).
    */
@@ -1920,11 +1921,15 @@ function openStoryViewer(authorKey, storyId = null) {
         icon(iconName),
         h('span', {}, label),
       );
+    const ways = storyWays(a, s);
     const menu = h(
       'div',
       { class: 'menu with-icons sv-menu', role: 'menu', tabindex: '-1', 'aria-label': t('menu') },
-      MeshStoryMedia.chatWay(a, s, canUse('storyChat')) ? item('chat', t('status_open_chat'), 'chat', () => openAuthorChat(a, s)) : null,
-      item(a.muted ? 'unmute' : 'mute', t(a.muted ? 'unmute_status' : 'mute_status'), a.muted ? 'bell' : 'muted', () => muteAuthor(a)),
+      // Stufe 23 wie in der App: in Chats teilen (nur MeshUp-Status) bzw. als Foto oder Video weiterleiten (fremde nur ohne noSave).
+      ways.share ? item('share', t('status_share'), 'status', () => shareStory(a, s, true)) : null,
+      ways.forward ? item('forward', t('forward'), 'forward', () => shareStory(a, s, false)) : null,
+      !a.mine && MeshStoryMedia.chatWay(a, s, canUse('storyChat')) ? item('chat', t('status_open_chat'), 'chat', () => openAuthorChat(a, s)) : null,
+      a.mine ? null : item(a.muted ? 'unmute' : 'mute', t(a.muted ? 'unmute_status' : 'mute_status'), a.muted ? 'bell' : 'muted', () => muteAuthor(a)),
     );
     placeNear(menu, button, false);
     hold('menu', menu);
@@ -1950,6 +1955,17 @@ function openStoryViewer(authorKey, storyId = null) {
     if (!next) return false;
     next.focus();
     return true;
+  }
+
+  /** Teilen bzw. Weiterleiten möglich (Stufe 23)? Teilen nur MeshUp-Status, Weiterleiten eigene und fremde ohne noSave. */
+  function storyWays(a, s) {
+    const can = canUse('storyShare');
+    return { share: can && !s.network, forward: can && (a.mine || !s.noSave) };
+  }
+
+  /** In Chats teilen bzw. weiterleiten (storyTargetsDialog in actions.js) – solange die Auswahl offen ist, hält der Status an. */
+  function shareStory(a, s, share) {
+    hold('share', storyTargetsDialog(s, share, a.mine));
   }
 
   /** Stummschalten bzw. aufheben wie in der App: mit Rückfrage, solange hält der Status an; danach gilt es im Menü. */
@@ -2104,8 +2120,8 @@ function openStoryViewer(authorKey, storyId = null) {
         // Speichern: eigene immer, fremde nur, wenn der Verfasser es erlaubt (noSave, „Status-Datenschutz“ am Handy).
         a.mine || !s.noSave ? save : null,
         a.mine ? h('button', { class: 'icon-btn', title: t('delete'), onclick: () => deleteStory(s) }, icon('delete')) : null,
-        // Menü ⋮ wie in der App (fremde Status): „Chat öffnen“, Stummschalten bzw. aufheben.
-        a.mine
+        // Menü ⋮ wie in der App: teilen und weiterleiten, bei fremden auch „Chat öffnen“, Stummschalten bzw. aufheben.
+        a.mine && !storyWays(a, s).share && !storyWays(a, s).forward
           ? null
           : h(
               'button',
