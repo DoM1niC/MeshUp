@@ -172,6 +172,11 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
 - **Alben:** bis zu 30 Fotos und Videos auf einmal auswählen, im Sendedialog durchblättern,
   entfernen oder ergänzen, je Teil eine eigene Bildunterschrift; im Chat als Raster wie bei
   WhatsApp (ab vier Teilen 2×2 mit „+N"), langes Drücken wählt das ganze Album
+- **Frontblitz in der Kamera** wie bei Snapchat: mit der Frontkamera schaltet der Blitz-Knopf oben rechts
+  das Licht vom Bildschirm – weißer Rahmen um den Sucher (bei der Videonotiz alles weiß um den Kreis),
+  weich nach innen auslaufend, bei voller Helligkeit; beim Foto wird der Bildschirm zum Auslösen kurz
+  ganz weiß und die Belichtung darauf eingestellt (`ui/camera/CameraScreen.kt`). Bei Video und
+  Videonotiz bleibt das Licht während der Aufnahme an
 - **Fotos vor dem Senden zuschneiden und drehen:** im Sendedialog (Galerie, Kamera, Teilen) oben
   „Zuschneiden und drehen“ – Rahmen an Ecken und Kanten ziehen oder verschieben, um 90° drehen, frei
   oder mit festem Seitenverhältnis (Original, Quadrat, 4:3, 3:4, 16:9, 9:16); erneut geöffnet geht es
