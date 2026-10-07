@@ -4285,6 +4285,17 @@ body:has(.compose-row.recording) .toast {
   accent-color: var(--accent);
 }
 
+/* Schalter „Speichern und Weiterleiten erlauben“: Größe wie überall, nicht die der Optionsfelder. */
+.sp-dialog .set-row input.switch {
+  width: 44px;
+  height: 26px;
+}
+
+.sp-dialog .sp-save {
+  margin-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
 .sp-note {
   font-size: 12.5px;
   color: var(--text-2);

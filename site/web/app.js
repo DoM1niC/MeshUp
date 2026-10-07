@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+f1d17e35 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+ad5204b7 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -10461,7 +10461,7 @@
   var { TabLock } = require_tabs();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+f1d17e35" : "dev";
+  var VERSION = true ? "0.1.0+ad5204b7" : "dev";
   function storage(fn, fallback = null) {
     try {
       return fn();
@@ -11452,6 +11452,8 @@
     status_privacy_n_excluded: { one: '1 contact excluded', other: '{count} contacts excluded' },
     status_privacy_n_included: { one: '1 contact chosen', other: '{count} contacts chosen' },
     status_privacy_note: 'Changes apply to status updates you post from now on – on your phone too.',
+    status_allow_save: 'Allow saving and forwarding',
+    status_allow_save_sub: "Contacts can save your status updates and forward them as a photo or video. Screenshots can't be prevented.",
     status_except_title: 'Hide status from …',
     status_only_title: 'Share status only with …',
     status_to_contacts: 'Status (contacts)',
@@ -12327,6 +12329,8 @@
     status_privacy_n_excluded: { one: '1 Kontakt ausgeschlossen', other: '{count} Kontakte ausgeschlossen' },
     status_privacy_n_included: { one: '1 Kontakt ausgewählt', other: '{count} Kontakte ausgewählt' },
     status_privacy_note: 'Änderungen gelten für Status, die du ab jetzt postest – auch am Handy.',
+    status_allow_save: 'Speichern und Weiterleiten erlauben',
+    status_allow_save_sub: 'Kontakte können deine Status speichern und als Foto bzw. Video weiterleiten. Bildschirmfotos lassen sich nicht verhindern.',
     status_except_title: 'Status verbergen vor …',
     status_only_title: 'Status nur teilen mit …',
     status_to_contacts: 'Status (Kontakte)',
@@ -23998,7 +24002,8 @@ function openStoryViewer(authorKey, storyId = null) {
       ...[
         author,
         s.kind === STORY_KIND.VIDEO ? sound : null,
-        save,
+        // Speichern: eigene immer, fremde nur, wenn der Verfasser es erlaubt (noSave, „Status-Datenschutz“ am Handy).
+        a.mine || !s.noSave ? save : null,
         a.mine ? h('button', { class: 'icon-btn', title: t('delete'), onclick: () => deleteStory(s) }, icon('delete')) : null,
         // Menü ⋮ wie in der App (fremde Status): „Chat öffnen“, Stummschalten bzw. aufheben.
         a.mine
@@ -25619,7 +25624,7 @@ function trimEditor(host, url, { start = null, maxMs = null, onChange = () => {}
 'use strict';
 /* global S, h, icon, t, api, toast, errorText, canUse, lockTitle, closeFloating, setChildren, overlayRoot, renderComposer,
    setSending, previewEl, attachment, MeshEmoticons, MeshImageFile, openEmojiPanel, insertIntoField, loadStories,
-   storyPrivacyDialog, storyPrivacyLabel, QUALITIES, MAX_ATTACH */
+   storyPrivacyDialog, storyPrivacyLabel, QUALITIES, MAX_ATTACH, setToggle */
 
 /*
  * Fotos, Videos und Dateien vor dem Senden – bzw. Fotos und Videos für einen Status – wie bei WhatsApp Web: oben die
@@ -26393,6 +26398,19 @@ async function storyPrivacyDialog(onChange = () => {}) {
       row('contacts', t('status_privacy_contacts'), t('status_privacy_contacts_sub')),
       row('except', t('status_privacy_except'), privacy.except?.length ? t('status_privacy_n_excluded', { count: privacy.except.length }) : t('status_privacy_except_sub')),
       row('only', t('status_privacy_only'), privacy.only?.length ? t('status_privacy_n_included', { count: privacy.only.length }) : t('status_privacy_only_sub')),
+      // Speichern und Weiterleiten (nur, wenn das Handy es kennt – ältere schicken allowSave nicht mit).
+      typeof privacy.allowSave === 'boolean'
+        ? setToggle({
+            title: t('status_allow_save'),
+            sub: t('status_allow_save_sub'),
+            checked: privacy.allowSave,
+            cls: 'sp-save',
+            onChange: (v) => {
+              privacy.allowSave = v;
+              save({ mode: privacy.mode, allowSave: v });
+            },
+          })
+        : null,
       h('p', { class: 'sp-note' }, t('status_privacy_note')),
       h('div', { class: 'buttons' }, h('button', { onclick: () => overlay.remove() }, t('close'))),
     ),
