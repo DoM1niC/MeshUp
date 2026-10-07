@@ -73,7 +73,7 @@ private val VoiceNewDark = Color(0xFF21C063)
 private val VoiceHeardFallback = Color(0xFF53BDEB)
 
 /**
- * Sprachnachricht wie bei WhatsApp: rundes Profilbild mit Mikrofon (eigene links, fremde rechts – in Gruppen das des
+ * Sprachnachricht wie bei WhatsApp: rundes Profilbild mit Mikrofon (rechts, auch bei eigenen – in Gruppen das des
  * Absenders), großer Abspielknopf ohne Kreis, Wellenform mit Positions-Punkt über die ganze übrige Breite; darunter links
  * Dauer bzw. Position, rechts Uhrzeit und Haken. Beim Abspielen steht statt des Bilds die Tempo-Pille (1× → 1,5× → 2×).
  *
@@ -131,7 +131,6 @@ internal fun VoiceContent(
 
     val side: @Composable () -> Unit = {
         VoiceSide(
-            outgoing = m.outgoing,
             radio = m.radio,
             avatar = avatar,
             avatarName = avatarName,
@@ -153,10 +152,6 @@ internal fun VoiceContent(
             .fillMaxWidth()
             .padding(start = 2.dp, end = 4.dp, top = 4.dp),
     ) {
-        if (m.outgoing) {
-            side()
-            Spacer(Modifier.width(2.dp))
-        }
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 when {
@@ -220,10 +215,9 @@ internal fun VoiceContent(
                 MessageMeta(row)
             }
         }
-        if (!m.outgoing) {
-            Spacer(Modifier.width(8.dp))
-            side()
-        }
+        // Das Bild steht immer rechts – bei eigenen wie bei fremden (wie der Empfänger sie sieht, auch im Web).
+        Spacer(Modifier.width(8.dp))
+        side()
     }
 }
 
@@ -238,7 +232,6 @@ private fun voiceWidth(maxWidth: Dp): Dp {
 /** Profilbild mit Mikrofon (bzw. Antenne) außen unten am Bild; während der Wiedergabe die Tempo-Pille. */
 @Composable
 private fun VoiceSide(
-    outgoing: Boolean,
     radio: Boolean,
     avatar: String?,
     avatarName: String?,
@@ -278,8 +271,8 @@ private fun VoiceSide(
             val icon = if (radio) Icons.Outlined.SettingsInputAntenna else Icons.Filled.Mic
             Box(
                 Modifier
-                    .align(if (outgoing) Alignment.BottomStart else Alignment.BottomEnd)
-                    .offset(x = if (outgoing) (-2).dp else 2.dp, y = 3.dp)
+                    .align(Alignment.BottomEnd)
+                    .offset(x = 2.dp, y = 3.dp)
                     .size(22.dp)
                     .clip(CircleShape)
                     .background(halo),
