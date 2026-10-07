@@ -820,6 +820,8 @@ class DesktopBridge(
                 launch { api.pushSos(this@DesktopSession) }
                 // Anrufliste (Stufe 16) nur an Computer, die sie kennen.
                 if (DesktopCallLog.eventWanted(remoteApi)) launch { api.pushCallLog(this@DesktopSession) }
+                // Live-Standorte für die Karte (Stufe 24) ebenso.
+                if (DesktopMap.eventWanted(remoteApi)) launch { api.pushLiveMap(this@DesktopSession) }
                 launch { pushUpdates() }
                 launch { heartbeat() }
                 // „Zuletzt aktiv“ auch während langer Verbindungen aktuell halten (falls die App beendet wird).

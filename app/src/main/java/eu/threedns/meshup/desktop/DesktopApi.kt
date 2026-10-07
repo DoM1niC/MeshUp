@@ -414,6 +414,10 @@ internal class DesktopApi(
         DesktopStories.SHARE -> storyShare(request)
         DesktopStories.FORWARD -> storyForward(request)
         DesktopMentions.CHAT -> mentionChat(request)
+        // Stufe 24: Karte am Computer – Kacheln vom Handy, eigenen Live-Standort beenden (DesktopMap).
+        DesktopMap.TILE -> mapTile(request)
+        DesktopMap.STOP -> liveStop(request)
+        DesktopMap.LIVE -> System.currentTimeMillis().let { now -> obj("live" to liveMapJson(session, DesktopMap.running(repo.observeLiveMap(now).first(), now))) }
         // Stufe 22: Mitglieder einer Netz-Gruppe verwalten (DesktopNetMembers).
         DesktopNetMembers.MEMBER -> netMember(request)
         DesktopNetMembers.CANDIDATES -> netMemberCandidates(session, request)
@@ -631,6 +635,28 @@ internal class DesktopApi(
             .drop(1)
             .paced()
             .collect { session.send(JsonObject(storiesJson(session) + event("stories"))) }
+    }
+
+    /**
+     * Laufende Live-Standorte an den Computer (Stufe 24, [DesktopMap]) – gleich beim Verbinden und bei jeder Änderung. Wie
+     * die Karte der App: eigene und die, die andere mit mir teilen; abgelaufene rechnet der Computer selbst heraus.
+     */
+    suspend fun pushLiveMap(session: Session) {
+        repo.observeLiveMap(System.currentTimeMillis())
+            .paced()
+            .map { rows -> liveMapJson(session, DesktopMap.running(rows, System.currentTimeMillis())) }
+            .distinctUntilChanged()
+            .collect { session.send(event(DesktopMap.EVENT, "live" to it)) }
+    }
+
+    private fun liveMapJson(session: Session, rows: List<eu.threedns.meshup.data.db.MapLocationRow>): JsonArray {
+        val ownAvatar = settings.profile.value.avatarPath
+        return JsonArray(
+            rows.map { row ->
+                val path = if (row.message.outgoing) ownAvatar else row.senderAvatar
+                obj(*DesktopMap.entry(row, path?.let(session::register)).toList().toTypedArray())
+            },
+        )
     }
 
     /** Empfangene Notrufe (laufende und kürzlich beendete) an den Computer, bei jeder Änderung. */
@@ -1403,6 +1429,29 @@ internal class DesktopApi(
         val jpeg = if (file != null && (file.complete || file.own)) musicTags.read(file.fileId)?.coverJpeg() else null
         if (jpeg != null) return obj("mime" to "image/jpeg", "data" to b64(jpeg))
         return media(m.mediaPath, "image/jpeg")
+    }
+
+    /** Eine OSM-Kachel für die Karte am Computer (Stufe 24, [DesktopMap]) – aus dem Kachel-Speicher des Handys. */
+    private suspend fun mapTile(request: JsonObject): JsonObject {
+        if (!settings.settings.value.mapPreviews) fail(R.string.desktop_error_maps_off)
+        val z = request.int("z")
+        val x = request.int("x")
+        val y = request.int("y")
+        if (z == null || x == null || y == null || !DesktopMap.validTile(z, x, y)) fail(R.string.desktop_error_bad_request)
+        val png = staticMap.tilePng(z, x, y) ?: fail(R.string.desktop_error_file_missing)
+        return obj("mime" to "image/png", "data" to b64(png))
+    }
+
+    /**
+     * Eigenen Live-Standort beenden wie „Beenden“ auf der Karte der App (Stufe 24): den der Nachricht `message`, wenn er
+     * noch läuft – sonst alle eigenen.
+     */
+    private suspend fun liveStop(request: JsonObject): JsonObject {
+        val now = System.currentTimeMillis()
+        val own = request.str("message")?.let { repo.getMessage(it) }
+            ?.takeIf { it.outgoing && it.kind == MessageKind.LOCATION && it.liveUntil > now }
+        if (own != null) repo.stopLiveLocation(own.id) else repo.ownLiveLocations().forEach { repo.stopLiveLocation(it.id) }
+        return obj()
     }
 
     /** Kartenausschnitt wie in der Blase (ohne Nadel – die zeichnet der Computer). */

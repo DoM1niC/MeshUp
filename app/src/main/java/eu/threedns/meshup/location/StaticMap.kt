@@ -84,6 +84,18 @@ class StaticMap(context: Context) {
         }
     }
 
+    /**
+     * Eine Kachel als PNG, so wie der Server sie schickt – für die Karte am Computer (DesktopApi „mapTile“), die selbst
+     * nichts aus dem Netz lädt. Dieselbe Platte und dieselben Regeln wie [render]; null, wenn es sie nicht gibt.
+     */
+    suspend fun tilePng(z: Int, x: Int, y: Int): ByteArray? = withContext(Dispatchers.IO) {
+        if (z !in 0..MapTiles.MAX_ZOOM || x !in 0 until MapTiles.tileCount(z) || !MapTiles.isValidTileY(y, z)) return@withContext null
+        prune()
+        val file = File(tileDir, "$z/$x/$y.png")
+        if (!file.isFresh()) lockFor(z, x, y).withLock { if (!file.isFresh()) download(z, x, y, file) }
+        file.takeIf { it.isFile }?.let { runCatching { it.readBytes() }.getOrNull() }
+    }
+
     /** Kachel von der Platte, wenn jünger als 7 Tage; sonst frisch vom Server, notfalls die alte. */
     private suspend fun tile(z: Int, x: Int, y: Int): Bitmap? {
         val file = File(tileDir, "$z/$x/$y.png")

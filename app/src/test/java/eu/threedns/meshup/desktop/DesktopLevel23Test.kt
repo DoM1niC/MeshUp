@@ -11,7 +11,7 @@ class DesktopLevel23Test {
 
     @Test
     fun storySharingCameWithLevel23() {
-        assertEquals(23, DesktopProtocol.API_LEVEL)
+        assertTrue(DesktopProtocol.API_LEVEL >= 23)
         assertEquals(23, DesktopStories.SHARE_API)
         assertEquals("storyShare", DesktopStories.SHARE)
         assertEquals("storyForward", DesktopStories.FORWARD)
@@ -34,7 +34,7 @@ class DesktopLevel23Test {
     @Test
     fun computerKnowsLevel23() {
         val compat = File("../desktop/src/renderer/phonecompat.js").readText()
-        assertEquals(23, Regex("""const API_LEVEL = (\d+);""").find(compat)!!.groupValues[1].toInt())
+        assertTrue(Regex("""const API_LEVEL = (\d+);""").find(compat)!!.groupValues[1].toInt() >= 23)
         assertEquals("storyShare storyForward", Regex("""const LEVEL_23 = '([^']*)';""").find(compat)!!.groupValues[1])
         assertTrue(Regex("""\bstoryShare: 23,""").containsMatchIn(compat))
         val actions = File("../desktop/src/renderer/actions.js").readText()

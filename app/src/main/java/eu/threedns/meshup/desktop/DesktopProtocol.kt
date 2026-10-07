@@ -144,13 +144,18 @@ import kotlinx.serialization.json.JsonObject
  *     (als Foto bzw. Video) → wie „forward“ mit `targets`, beim Weiterleiten ggf. `pending: true`. Fehler STORY_NOT_FOUND,
  *     NOT_ALLOWED. Ältere Handys kennen die Anfragen nicht – der Computer bietet beides erst ab dieser Stufe an
  *     (phonecompat.js, Funktion `storyShare`).
+ * 24. Karte am Computer wie in der App ([DesktopMap]): `{t: "mapTile", z, x, y}` → `{mime, data}` (OSM-Kachel aus dem
+ *     Speicher des Handys; MAPS_OFF, BAD_REQUEST), `{t: "liveStop", message?}` → `{}` (eigenen Live-Standort beenden),
+ *     `{t: "liveMap"}` → `{live}` und das Ereignis `{t: "event", e: "liveMap", live}` mit allen laufenden
+ *     Live-Standorten (nur an Computer ab dieser Stufe). Ältere Handys kennen nichts davon – der Computer öffnet Standorte dann wie bisher bei OpenStreetMap
+ *     (phonecompat.js, Funktion `liveMap`).
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 23
+    const val API_LEVEL = 24
     const val VERSION = 1
     const val CALLS = 1
 
