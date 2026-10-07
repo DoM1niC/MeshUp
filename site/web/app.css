@@ -1739,6 +1739,11 @@ body.has-titlebar :is(.boot, .call-layer, .overlay, .send-dialog, .sos-overlay, 
   max-width: 420px;
 }
 
+/* Über einer Sprachnachricht gibt der Spieler die Breite vor: Das Zitat zählt dafür nicht mit und kürzt in dieser Breite. */
+.bubble:has(> .voice) > .quote {
+  contain: inline-size;
+}
+
 /*
  * Foto, Video, Foto als Datei: Die negativen Ränder heben die Polsterung der Blase auf, das Bild füllt sie bis auf 3 px
  * ringsum wie in der App; die Breite gibt die Blase vor (.bubble.media).
