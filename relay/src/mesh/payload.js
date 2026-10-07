@@ -190,6 +190,7 @@ const PAYLOADS = {
     f('expiresInMs', 'long'),
     f('textScale', 'float', 1),
     f('link', 'LinkPreviewInfo', null),
+    f('noSave', 'bool', false),
   ],
   'story-view': [f('storyId', 'string'), f('at', 'long'), f('liked', 'bool', null)],
   'story-delete': [f('ids', 'list:string')],
