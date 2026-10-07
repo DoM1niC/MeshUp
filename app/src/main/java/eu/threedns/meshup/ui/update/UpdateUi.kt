@@ -59,8 +59,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.currentStateAsState
 import eu.threedns.meshup.R
 import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.ui.nav.LocalContainer
@@ -112,8 +115,12 @@ fun UpdatePrompt() {
     val state by updater.state.collectAsStateWithLifecycle()
     val prefs by updater.prefs.collectAsStateWithLifecycle()
     val prompt by updater.promptOnOpen.collectAsStateWithLifecycle()
+    // Erst wenn die Chatliste wirklich vorn steht: Beim Zurückwischen aus einem Chat ist sie schon zu sehen, aber nur
+    // STARTED (RESUMED erst nach dem Übergang). Ein Dialog mitten in der Geste blitzte auf und verschwand gleich wieder.
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val info = state.info ?: return
     val ready = state is UpdateState.Ready
+    if (!lifecycle.isAtLeast(Lifecycle.State.RESUMED)) return
     if (!prompt || !(ready || state is UpdateState.Available) || UpdateRules.isSnoozed(System.currentTimeMillis(), prefs.snoozedUntil)) return
     AlertDialog(
         onDismissRequest = updater::promptHandled,
