@@ -215,7 +215,7 @@ fun HomeScreen() {
                                     text = { Text(stringResource(R.string.bc_new)) },
                                     onClick = { menu = false; nav.open(eu.threedns.meshup.ui.nav.NewBroadcast()) },
                                 )
-                                DropdownMenuItem(text = { Text(stringResource(R.string.home_add_contact)) }, onClick = { menu = false; nav.open(AddContact()) })
+                                DropdownMenuItem(text = { Text(stringResource(R.string.home_add_contact)) }, onClick = { menu = false; nav.open(AddContact(scan = true)) })
                                 DropdownMenuItem(text = { Text(stringResource(R.string.home_my_qr_code)) }, onClick = { menu = false; nav.open(AddContact(scan = false)) })
                                 DropdownMenuItem(text = { Text(stringResource(R.string.home_linked_devices)) }, onClick = { menu = false; nav.open(LinkedDevices()) })
                                 DropdownMenuItem(
@@ -291,7 +291,7 @@ fun HomeScreen() {
                     onClick = {
                         when (tab) {
                             Tab.CHATS, Tab.UPDATES -> nav.open(NewChat())
-                            Tab.NEARBY -> nav.open(AddContact())
+                            Tab.NEARBY -> nav.open(AddContact(scan = true))
                             Tab.CALLS -> nav.open(NewChat(forCall = true))
                         }
                     },

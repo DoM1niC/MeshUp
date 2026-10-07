@@ -202,7 +202,7 @@ fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String)
         // Einmal fragen, ob ohne ntfy über Google (FCM) geweckt werden darf (nur mit Play-Diensten).
         if (query.isBlank()) item(key = "fcm") { eu.threedns.meshup.ui.push.FcmCard() }
         if (chats.isEmpty()) {
-            item(key = "empty") { EmptyChats { nav.open(AddContact()) } }
+            item(key = "empty") { EmptyChats { nav.open(AddContact(scan = true)) } }
         }
         items(visible, key = { it.conversation.id }) { row ->
             val id = row.conversation.id

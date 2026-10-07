@@ -57,9 +57,12 @@ data class NewBroadcast(val editId: String? = null) : NavKey
 @Serializable
 data class BroadcastInfo(val broadcastId: String) : NavKey
 
-/** „Kontakt hinzufügen": Mein Code / Scannen. [verifyKey] = Schlüssel per Scan bestätigen. */
+/**
+ * „Kontakt hinzufügen": Mein Code / Scannen. [scan] = mit „Code scannen“ öffnen (hinzufügen), sonst mit „Mein Code“ (Mein
+ * QR-Code). [verifyKey] = Schlüssel per Scan bestätigen.
+ */
 @Serializable
-data class AddContact(val scan: Boolean = false, val verifyKey: String? = null) : NavKey
+data class AddContact(val scan: Boolean = true, val verifyKey: String? = null) : NavKey
 
 @Serializable
 data object Settings : NavKey
