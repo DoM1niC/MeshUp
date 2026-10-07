@@ -279,7 +279,9 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
 - Betrachter mit Balken, Tippen vor/zurück, Halten zum Anhalten – wie bei WhatsApp und Instagram läuft der Status
   beim Loslassen nur weiter, ohne zu blättern (`ui/stories/StoryTaps.kt`); Antworten landen mit
   Status-Zitat im Chat, bei eigenen Status die Aufrufe. Im Querformat stehen neben „Antworten“ wie bei
-  WhatsApp Schnell-Emojis (😂 😮 😍 😢 👏 🔥) – antippen schickt das Emoji als Antwort
+  WhatsApp Schnell-Emojis (😂 😮 😍 😢 👏 🔥) – antippen schickt das Emoji als Antwort. Das Antwortfeld schließt
+  Zurück (Wischgeste oder Taste) oder ein Tipp bzw. Wischen daneben – der Betrachter bleibt offen, der Status läuft
+  weiter, Geschriebenes bleibt stehen
 - **Ton der Video-Status** wie bei WhatsApp: Lautsprecher-Symbol oben (auch bei Status aus einem anderen Netz).
   Steht das Handy auf lautlos oder Vibration, sind Status-Videos immer stumm – bis man aufs Symbol tippt oder die
   Lauter-Taste drückt; das gilt nur, solange der Betrachter offen ist, und wird nicht gemerkt. Ist das Handy laut, gilt
