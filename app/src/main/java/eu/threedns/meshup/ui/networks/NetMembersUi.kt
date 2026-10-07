@@ -1,5 +1,11 @@
 package eu.threedns.meshup.ui.networks
 
+import eu.threedns.meshup.ui.components.MemberSheetAction
+import eu.threedns.meshup.ui.components.MemberSheet
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -34,7 +40,6 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -70,7 +75,6 @@ import eu.threedns.meshup.networks.NetMembers
 import eu.threedns.meshup.networks.Networks
 import eu.threedns.meshup.ui.components.Avatar
 import eu.threedns.meshup.ui.components.AvatarList
-import eu.threedns.meshup.ui.components.MeshDropdownMenu
 import eu.threedns.meshup.ui.contacts.ActionRow
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
@@ -88,8 +92,9 @@ import kotlinx.coroutines.launch
 data class NetMemberConfirm(val action: String, val key: String, val name: String)
 
 /**
- * Teilnehmerzeile einer Netz-Gruppe mit Menü: Antippen öffnet das Menü, wenn es Aktionen gibt ([actions]), sonst die Info;
- * langes Drücken immer das Menü. [busy] = eine Aktion läuft (Kreis statt „Admin“).
+ * Teilnehmerzeile einer Netz-Gruppe mit Aktionen als Bottom Sheet ([MemberSheet], wie bei MeshUp-Gruppen): Antippen öffnet
+ * es, wenn es Aktionen gibt ([actions]), sonst die Info; langes Drücken öffnet es immer – schon beim Halten, mit kurzem
+ * Vibrieren. [busy] = eine Aktion läuft (Kreis statt „Admin“).
  */
 @Composable
 fun NetMemberRow(
@@ -106,6 +111,7 @@ fun NetMemberRow(
     onAction: (String) -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
+    val haptics = LocalHapticFeedback.current
     Box {
         Row(
             modifier
@@ -113,7 +119,10 @@ fun NetMemberRow(
                 .combinedClickable(
                     enabled = !mine,
                     onClick = { if (actions.isNotEmpty() && !busy) menu = true else onInfo() },
-                    onLongClick = { menu = true },
+                    onLongClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        menu = true
+                    },
                 )
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -126,25 +135,24 @@ fun NetMemberRow(
                 admin -> Text(stringResource(R.string.net_info_admin), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             }
         }
-        MeshDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            DropdownMenuItem(text = { Text(stringResource(R.string.net_member_message, name)) }, onClick = { menu = false; onMessage() })
-            DropdownMenuItem(text = { Text(stringResource(R.string.group_view_info)) }, onClick = { menu = false; onInfo() })
-            if (NetMembers.KICK in actions) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.net_member_kick)) },
-                    leadingIcon = { Icon(Icons.Filled.PersonRemove, null) },
-                    enabled = !busy,
-                    onClick = { menu = false; onAction(NetMembers.KICK) },
-                )
-            }
-            if (NetMembers.BAN in actions) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.net_member_ban), color = MaterialTheme.colorScheme.error) },
-                    leadingIcon = { Icon(Icons.Filled.Block, null, tint = MaterialTheme.colorScheme.error) },
-                    enabled = !busy,
-                    onClick = { menu = false; onAction(NetMembers.BAN) },
-                )
-            }
+        if (menu) {
+            MemberSheet(
+                name = name,
+                subtitle = if (admin) stringResource(R.string.net_info_admin) else null,
+                picture = picture,
+                colorKey = colorKey,
+                actions = buildList {
+                    add(MemberSheetAction(stringResource(R.string.net_member_message, name), Icons.AutoMirrored.Outlined.Chat) { onMessage() })
+                    add(MemberSheetAction(stringResource(R.string.group_view_info), Icons.Outlined.Info) { onInfo() })
+                    if (NetMembers.KICK in actions) {
+                        add(MemberSheetAction(stringResource(R.string.net_member_kick), Icons.Filled.PersonRemove, enabled = !busy) { onAction(NetMembers.KICK) })
+                    }
+                    if (NetMembers.BAN in actions) {
+                        add(MemberSheetAction(stringResource(R.string.net_member_ban), Icons.Filled.Block, danger = true, enabled = !busy) { onAction(NetMembers.BAN) })
+                    }
+                },
+                onDismiss = { menu = false },
+            )
         }
     }
 }

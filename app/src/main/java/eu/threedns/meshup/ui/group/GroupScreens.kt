@@ -1,5 +1,10 @@
 package eu.threedns.meshup.ui.group
 
+import eu.threedns.meshup.ui.components.MemberSheetAction
+import eu.threedns.meshup.ui.components.MemberSheet
+import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.RemoveModerator
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -39,7 +44,6 @@ import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PersonRemove
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -101,7 +105,6 @@ import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.PersonAddAlt
 import androidx.compose.ui.unit.sp
-import eu.threedns.meshup.ui.components.MeshDropdownMenu
 import eu.threedns.meshup.ui.components.MemberSearchEmpty
 import eu.threedns.meshup.ui.components.MemberSearchField
 import eu.threedns.meshup.util.MemberSearch
@@ -532,29 +535,38 @@ fun GroupInfoScreen(groupId: String) {
                                 Chip(anonymousLabel)
                             }
                         }
-                        MeshDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            if (!m.anonymous) {
-                                DropdownMenuItem(text = { Text(stringResource(R.string.group_view_info)) }, onClick = { menu = false; nav.open(ContactInfo(m.memberKey)) })
-                            }
-                            DropdownMenuItem(
-                                text = { Text(stringResource(if (m.admin) R.string.group_dismiss_admin else R.string.group_make_admin)) },
-                                onClick = { menu = false; scope.launch { repo.setAdmin(groupId, m.memberKey, !m.admin) } },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.group_remove)) },
-                                leadingIcon = { Icon(Icons.Filled.PersonRemove, null) },
-                                onClick = {
-                                    menu = false
-                                    scope.launch {
-                                        repo.removeMember(groupId, m.memberKey)
-                                        snackbar.showSnackbar(Strings.get(R.string.group_member_removed, memberName(m)))
-                                    }
+                        if (menu) {
+                            // Wie bei Netz-Gruppen als Bottom Sheet (MemberSheet) statt kleinem Popup an der Zeile.
+                            MemberSheet(
+                                name = memberName(m),
+                                subtitle = when {
+                                    m.anonymous -> stringResource(R.string.group_anonymous_member, m.memberKey.take(8))
+                                    m.admin -> stringResource(R.string.group_admin)
+                                    else -> null
                                 },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.group_remove_and_ban), color = MaterialTheme.colorScheme.error) },
-                                leadingIcon = { Icon(Icons.Filled.Block, null, tint = MaterialTheme.colorScheme.error) },
-                                onClick = { menu = false; confirmBan = m },
+                                picture = if (m.anonymous) null else contact?.avatarPath,
+                                colorKey = m.memberKey,
+                                actions = buildList {
+                                    if (!m.anonymous) {
+                                        add(MemberSheetAction(stringResource(R.string.group_view_info), Icons.Outlined.Info) { nav.open(ContactInfo(m.memberKey)) })
+                                    }
+                                    add(
+                                        MemberSheetAction(
+                                            stringResource(if (m.admin) R.string.group_dismiss_admin else R.string.group_make_admin),
+                                            if (m.admin) Icons.Filled.RemoveModerator else Icons.Filled.AdminPanelSettings,
+                                        ) { scope.launch { repo.setAdmin(groupId, m.memberKey, !m.admin) } },
+                                    )
+                                    add(
+                                        MemberSheetAction(stringResource(R.string.group_remove), Icons.Filled.PersonRemove) {
+                                            scope.launch {
+                                                repo.removeMember(groupId, m.memberKey)
+                                                snackbar.showSnackbar(Strings.get(R.string.group_member_removed, memberName(m)))
+                                            }
+                                        },
+                                    )
+                                    add(MemberSheetAction(stringResource(R.string.group_remove_and_ban), Icons.Filled.Block, danger = true) { confirmBan = m })
+                                },
+                                onDismiss = { menu = false },
                             )
                         }
                     }
