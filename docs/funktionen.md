@@ -301,6 +301,17 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   einem anderen Netz – Fotos nach „Pictures/MeshUp“, Videos nach „Movies/MeshUp“ (ohne
   Speicherberechtigung), Textstatus als Bild (PNG 1080 × 1920, so wie angezeigt). Ein Video auf Abruf,
   das noch nicht da ist, wird gespeichert, sobald es geladen ist. Der Verfasser erfährt davon nichts
+- **Weiterleiten** (⋮ im Betrachter, neben „In Chat teilen“): Der Status geht als ganz normales Foto bzw. Video in die
+  gewählten Chats – für alle, die den Inhalt selbst haben möchten. Dieselbe Auswahl wie beim Weiterleiten von Nachrichten,
+  auch Chats in WhatsApp und anderen Netzen; die Bildunterschrift geht mit, Videos unverändert (nicht neu komprimiert),
+  Textstatus als Bild wie beim Speichern. Anders als beim Teilen sehen ihn dort alle, auch nach 24 Stunden. Muss ein
+  Video erst noch geladen werden, geht es raus, sobald es da ist (`ui/stories/StoryForward.kt`)
+- **Speichern und Weiterleiten erlauben** (Status-Datenschutz, auch am Computer): Schalter, ob Kontakte die eigenen
+  Status speichern und weiterleiten dürfen (Standard an). Er geht mit jedem neuen Status mit (`noSave` im Status),
+  gilt also ab dem nächsten; ist er aus, bieten MeshUp und der Computer bei diesen Status weder „Speichern“ noch
+  „Weiterleiten“ an, „In Chat teilen“ bleibt (dort geht nur die ID mit). Nur eine Bitte an die Apps der Empfänger –
+  Bildschirmfotos verhindert er nicht, ältere Versionen bieten Speichern weiter an, und für den Status bei WhatsApp
+  und anderen Netzen gelten deren Regeln. Abgeglichen mit den eigenen Geräten
 - **Tipp auf das Status-Zitat** einer Antwort öffnet den Status genau dort – in beide Richtungen,
   eigene mit Aufrufen und Likes, auch von stummgeschalteten Kontakten; zurück geht es in den Chat.
   Ist er abgelaufen oder gelöscht, steht im Zitat „Status nicht mehr verfügbar“
