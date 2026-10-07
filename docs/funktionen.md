@@ -209,7 +209,10 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
 ### Sprachnachrichten und Wiedergabe
 
 - Sprachnachrichten (Opus): halten zum Aufnehmen, links wischen zum Abbrechen, nach oben
-  zum Einrasten; mitlaufende Wellenform beim Aufnehmen, 1×/1,5×/2×, automatisches Weiterspielen
+  zum Einrasten; mitlaufende Wellenform beim Aufnehmen, 1×/1,5×/2×, automatisches Weiterspielen.
+  Während der Aufnahme (auch eingerastet) bleibt das Display an – sie bricht nicht durch Standby ab –, ebenso
+  beim Abspielen von Sprachnachrichten und angetippten Videonotizen (am Ohr schaltet der Näherungssensor ab),
+  beim Ansehen einer Videonotiz vor dem Senden und beim Bearbeiten eines Video-Status
 - **Sprachblase wie bei WhatsApp:** rundes Profilbild mit Mikrofon (in der App immer rechts, am Computer bei
   eigenen links; in Gruppen der Absender), großes Dreieck ohne Kreis, Wellenform mit Positions-Punkt über die ganze übrige Breite, darunter Dauer,
   Uhrzeit und Haken; gut drei Viertel der Bildschirmbreite (auf Tablets gedeckelt, am Computer gut 330 px). Beim
