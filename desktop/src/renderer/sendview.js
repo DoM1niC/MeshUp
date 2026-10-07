@@ -1,7 +1,7 @@
 'use strict';
 /* global S, h, icon, t, api, toast, errorText, canUse, lockTitle, closeFloating, setChildren, overlayRoot, renderComposer,
    setSending, previewEl, attachment, MeshEmoticons, MeshImageFile, openEmojiPanel, insertIntoField, loadStories,
-   storyPrivacyDialog, storyPrivacyLabel, QUALITIES, MAX_ATTACH */
+   storyPrivacyDialog, storyPrivacyLabel, QUALITIES, MAX_ATTACH, setToggle */
 
 /*
  * Fotos, Videos und Dateien vor dem Senden – bzw. Fotos und Videos für einen Status – wie bei WhatsApp Web: oben die
@@ -775,6 +775,19 @@ async function storyPrivacyDialog(onChange = () => {}) {
       row('contacts', t('status_privacy_contacts'), t('status_privacy_contacts_sub')),
       row('except', t('status_privacy_except'), privacy.except?.length ? t('status_privacy_n_excluded', { count: privacy.except.length }) : t('status_privacy_except_sub')),
       row('only', t('status_privacy_only'), privacy.only?.length ? t('status_privacy_n_included', { count: privacy.only.length }) : t('status_privacy_only_sub')),
+      // Speichern und Weiterleiten (nur, wenn das Handy es kennt – ältere schicken allowSave nicht mit).
+      typeof privacy.allowSave === 'boolean'
+        ? setToggle({
+            title: t('status_allow_save'),
+            sub: t('status_allow_save_sub'),
+            checked: privacy.allowSave,
+            cls: 'sp-save',
+            onChange: (v) => {
+              privacy.allowSave = v;
+              save({ mode: privacy.mode, allowSave: v });
+            },
+          })
+        : null,
       h('p', { class: 'sp-note' }, t('status_privacy_note')),
       h('div', { class: 'buttons' }, h('button', { onclick: () => overlay.remove() }, t('close'))),
     ),

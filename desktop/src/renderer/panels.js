@@ -2101,7 +2101,8 @@ function openStoryViewer(authorKey, storyId = null) {
       ...[
         author,
         s.kind === STORY_KIND.VIDEO ? sound : null,
-        save,
+        // Speichern: eigene immer, fremde nur, wenn der Verfasser es erlaubt (noSave, „Status-Datenschutz“ am Handy).
+        a.mine || !s.noSave ? save : null,
         a.mine ? h('button', { class: 'icon-btn', title: t('delete'), onclick: () => deleteStory(s) }, icon('delete')) : null,
         // Menü ⋮ wie in der App (fremde Status): „Chat öffnen“, Stummschalten bzw. aufheben.
         a.mine
