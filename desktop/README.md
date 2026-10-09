@@ -172,7 +172,8 @@ Was geht:
   (`ui/theme/Theme.kt`, hell und dunkel), Schrift Roboto wie die App (mitgeliefert in `renderer/fonts/`, siehe
   Lizenzhinweise). Am Computer eine **eigene Titelleiste** im Design (`renderer/titlebar.js`): Logo, Name und runde
   Knöpfe zum Minimieren, Maximieren und Schließen (am Mac die Ampel des Systems)
-- **Einstellungen** (Leiste links): Design System/Hell/Dunkel, Emoticons → Emojis, Animationen; Benachrichtigungen an
+- **Einstellungen** (Leiste links): **Design** als eigener Punkt oben (System, Hell, Dunkel – darunter steht, was
+  gerade gilt; bis 2026-10 unter „Chats“), Emoticons → Emojis, Animationen; Benachrichtigungen an
   bzw. aus und mit bzw. ohne Text der Nachricht (im Browser dazu die Erlaubnis der Seite); das verknüpfte Handy (neu
   koppeln, entkoppeln bzw. abmelden), Tastaturkürzel, Hilfe und Info (Version, Updates, Lizenz); am Computer dazu
   Allgemein (Beim Anmelden starten, Im Infobereich starten, Im App-Menü anzeigen). Gemerkt auf

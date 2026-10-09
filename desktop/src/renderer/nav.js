@@ -11,7 +11,8 @@
  * Hier außerdem die Bereiche selbst:
  *   - Anrufe: die Anrufliste vom Handy (Stufe 16, Anfrage „calls“ und Ereignis „calls“), Zähler für neue verpasste.
  *   - Einstellungen: was dieser Computer bzw. Browser selbst einstellt (Design, Benachrichtigungen, Audiogeräte …),
- *     dazu das verknüpfte Handy, Tastaturkürzel und Hilfe. Andere Teile hängen eigene Zeilen über das Ereignis
+ *     dazu das verknüpfte Handy, Tastaturkürzel und Hilfe. Das Design (System, Hell, Dunkel) steht als eigener Punkt
+ *     oben – bis 2026-10 lag es unter „Chats“, wie bei WhatsApp Web, und wurde dort nicht gefunden. Andere Teile hängen eigene Zeilen über das Ereignis
  *     „meshup-settings“ ein (motion.js, emoticons.js, update.js, desktopentry.js – im Menü ⋮ stehen sie nicht mehr).
  *   - Profil: Name, Info und Profilbild – geändert auf dem Handy (Stufe 16, Anfrage „profileSet“).
  */
@@ -225,6 +226,7 @@ function settingsSidebar() {
       h('div', { class: 'set-sep' }),
       // Nur am Computer: Autostart, App-Menü (autostart.js, desktopentry.js).
       hasSettingsExtras('general') ? setRow({ iconName: 'laptop', title: t('settings_general'), sub: t('settings_general_sub'), onClick: () => openSettingsPage('general') }) : null,
+      setRow({ iconName: 'palette', title: t('theme'), sub: t(`theme_${themeChoice}`), onClick: () => openSettingsPage('design') }),
       setRow({ iconName: 'chat', title: t('chats'), sub: t('settings_chats_sub'), onClick: () => openSettingsPage('chats') }),
       setRow({ iconName: 'bell', title: t('settings_notifications'), sub: t('settings_notifications_sub'), onClick: () => openSettingsPage('notifications') }),
       setRow({ iconName: 'volume', title: t('settings_audio'), sub: t('settings_audio_sub'), onClick: () => openSettingsPage('audio') }),
@@ -237,22 +239,25 @@ function settingsSidebar() {
   ];
 }
 
-const SETTINGS_TITLES = { general: 'settings_general', chats: 'chats', notifications: 'settings_notifications', audio: 'settings_audio', phone: 'settings_phone', shortcuts: 'settings_shortcuts', help: 'settings_help' };
+const SETTINGS_TITLES = { general: 'settings_general', design: 'theme', chats: 'chats', notifications: 'settings_notifications', audio: 'settings_audio', phone: 'settings_phone', shortcuts: 'settings_shortcuts', help: 'settings_help' };
 
 function settingsPageEls(page) {
   const back = () => openSettingsPage(null);
-  const body = page === 'general' ? settingsExtras('general') : page === 'chats' ? chatSettings() : page === 'notifications' ? notifySettings() : page === 'audio' ? audioSettings() : page === 'phone' ? phoneSettings() : page === 'shortcuts' ? shortcutList() : helpSettings();
+  const body = page === 'general' ? settingsExtras('general') : page === 'design' ? designSettings() : page === 'chats' ? chatSettings() : page === 'notifications' ? notifySettings() : page === 'audio' ? audioSettings() : page === 'phone' ? phoneSettings() : page === 'shortcuts' ? shortcutList() : helpSettings();
   return [subHead(t(SETTINGS_TITLES[page] || 'settings'), back), h('div', { class: 'chat-list settings-list', 'data-page': page }, body)];
 }
 
-function chatSettings() {
+/** Design: wie das System, hell oder dunkel – gilt sofort, gemerkt auf diesem Computer bzw. in diesem Browser. */
+function designSettings() {
   return [
-    h('div', { class: 'list-label' }, t('display')),
-    h('div', { class: 'set-row set-heading' }, icon('palette', 'set-icon'), h('span', { class: 'set-text' }, h('span', { class: 'set-title' }, t('theme')))),
+    h('p', { class: 'profile-hint audio-hint' }, t('theme_hint')),
+    // setTheme zeichnet alles neu (Farben hängen am Design) – auch diese Seite.
     setChoice('theme', themeChoice, [['system', t('theme_system')], ['light', t('theme_light')], ['dark', t('theme_dark')]], (v) => setTheme(v)),
-    h('div', { class: 'list-label' }, t('chat_settings')),
-    ...settingsExtras('chats'),
   ];
+}
+
+function chatSettings() {
+  return [h('div', { class: 'list-label' }, t('chat_settings')), ...settingsExtras('chats')];
 }
 
 function notifySettings() {

@@ -597,7 +597,7 @@ Download, Starten, Updates und das Protokoll zwischen Handy und Computer beschre
   (Rechtsklick auf Senden) und die geplanten bearbeiten, löschen oder sofort senden
 - **Aufbau wie WhatsApp Web:** Leiste links mit Chats, Status, Anrufe, Einstellungen und Profil (im
   Browser am Handy unten), Ladebildschirm beim Start, Farben und Schrift (Roboto) wie die App, am Computer eine
-  eigene Titelleiste im Design; **Einstellungen** (Design System/Hell/Dunkel, Benachrichtigungen mit bzw. ohne
+  eigene Titelleiste im Design; **Einstellungen** (Design System/Hell/Dunkel als eigener Punkt oben, Benachrichtigungen mit bzw. ohne
   Vorschau, verknüpftes Handy, Tastaturkürzel), **eigenes Profil bearbeiten** (Name, Info, Profilbild),
   **Anrufliste** wie in der App und **Medien, Links und Doks** in der Kontakt- bzw. Gruppeninfo;
   **Neuer Chat** auch mit Kontakten aus WhatsApp; Fotos vor dem Senden **zuschneiden und drehen**, Videos mit eigenem Player und **Video-Editor
