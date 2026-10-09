@@ -7,9 +7,10 @@
  *
  *  - **Routing** (mehrere Bridges): Ein Signal eines Geräts geht an die Bridge seines Netz-Chats (net.chatId,
  *    bridges.forChat); die Chat-ID wird dabei in die der Bridge übersetzt (outChat) und zurück (aliases), nur dann wird das
- *    Signal neu kodiert – sonst geht es byte-genau durch. Signale ohne net (ACCEPT, END …) folgen der Zuordnung
- *    (Gerät, callId) → Bridge, die das erste Signal mit net bzw. das erste Signal der Bridge angelegt hat. Ton (AUD) folgt
- *    „Gerät telefoniert mit Bridge X“ aus dem CTL media der Bridge.
+ *    Signal neu kodiert – sonst geht es byte-genau durch. Signale ohne net (ACCEPT, END, RESUME der App) folgen der
+ *    Zuordnung (Gerät, callId) → Bridge, die das erste Signal mit net bzw. das erste Signal der Bridge angelegt hat. Sie
+ *    bleibt nach END/REJECT (höchstens 1000): Späte Signale zu beendeten Anrufen beantwortet die Bridge selbst. Ton (AUD)
+ *    folgt „Gerät telefoniert mit Bridge X“ aus dem CTL media der Bridge (sie schaltet es schon beim ACCEPT ein).
  *  - **Nur Besitzergeräte** (owner.js) und nur Geräte, die im Hello das Bit FEATURE_NET_CALLS (64) nennen. Ältere Apps
  *    bekommen nichts; rufen sie den Kontakt der Bridge an, lehnt das Gateway gleich ab (REJECT REASON_DECLINED) statt sie
  *    45 s ins Leere klingeln zu lassen.
@@ -55,7 +56,6 @@ const LAG_WARN_MS = 50;
 const LAG_SUMMARY_MS = 60000;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const FINAL = new Set([Type.REJECT, Type.END]);
 
 function keyHex(k) {
   if (Buffer.isBuffer(k) && k.length === 32) return k.toString('hex');
@@ -250,7 +250,8 @@ class NetCallSwitch extends EventEmitter {
   fromDevice(s, type, body) {
     if (!this.gw.owner.isOwnerDevice(s.key)) return;
     if (type === FrameType.CALL_SIGNAL) this.signalFromDevice(s, body);
-    else this.mediaFromDevice(s.key, type, body);
+    else if (this.capable(s)) this.mediaFromDevice(s.key, type, body);
+    else this.counts.notCapable++;
   }
 
   signalFromDevice(s, body) {
@@ -286,8 +287,7 @@ class NetCallSwitch extends EventEmitter {
       const ext = this.gw.bridges.outChat(entry.conn, chatId);
       if (ext !== chatId) out = payload.encodeClass('CallSignal', { ...sig, net: { ...sig.net, chatId: ext } });
     }
-    if (FINAL.has(sig.type)) this.forget(device, sig.callId);
-    else this.remember(device, sig.callId, entry.conn.name);
+    this.remember(device, sig.callId, entry.conn.name);
     entry.link.sendSig(device, out);
     this.counts.toBridge++;
   }
@@ -380,8 +380,7 @@ class NetCallSwitch extends EventEmitter {
       const internal = this.gw.bridges.knownInChat(entry.conn, ext);
       if (internal !== ext) out = payload.encodeClass('CallSignal', { ...sig, net: { ...sig.net, chatId: internal } });
     }
-    if (FINAL.has(sig.type)) this.forget(device, sig.callId);
-    else this.remember(device, sig.callId, entry.conn.name);
+    this.remember(device, sig.callId, entry.conn.name);
     this.gw.peers.send(device, FrameType.CALL_SIGNAL, out);
     this.counts.toDevice++;
   }

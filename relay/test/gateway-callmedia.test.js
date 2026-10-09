@@ -401,10 +401,15 @@ test('Zwei Bridges, dieselbe Chat-ID: Signale nach Chat an die richtige Bridge, 
   await wait(100);
   assert.ok(ctx.gw.calls.inCall(a.key));
 
-  // Die Snapchat-Zuordnung ist mit END vergessen: Ein spätes RESUME ohne net (zwei Call-Links) beantwortet das Gateway.
+  // Die Zuordnung bleibt nach END: Ein spätes RESUME ohne net geht an die Snapchat-Bridge (sie beantwortet es selbst).
   a.link.send(FrameType.CALL_SIGNAL, encode({ callId: 'c-snap', type: Type.RESUME, reason: 1 }));
-  await until(() => signals(frames).some((s) => s.callId === 'c-snap' && s.type === Type.END), 2000, 'END auf RESUME');
-  assert.equal(ctx.call.snapchat.sigs.length, 2);
+  await until(() => ctx.call.snapchat.sigs.length === 3, 2000, 'RESUME bei Snapchat');
+  assert.equal(decode(ctx.call.snapchat.sigs[2].body).type, Type.RESUME);
+  // Ohne Zuordnung und mit zwei Call-Links beantwortet das Gateway ein RESUME selbst.
+  a.link.send(FrameType.CALL_SIGNAL, encode({ callId: 'unbekannt', type: Type.RESUME, reason: 1 }));
+  await until(() => signals(frames).some((s) => s.callId === 'unbekannt' && s.type === Type.END), 2000, 'END auf RESUME');
+  assert.equal(ctx.call.main.sigs.length, 2);
+  assert.equal(ctx.call.snapchat.sigs.length, 3);
 });
 
 test('Ersatz-Ablehnung bei einer Bridge ohne Anrufe: OFFER → REJECT 5 bzw. 0, RESUME → END, Rest überlesen', async (t) => {
