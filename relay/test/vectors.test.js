@@ -4,7 +4,8 @@
  * Prüft den JavaScript-Nachbau des MeshUp-Protokolls (src/mesh, src/noise.js) gegen Vektoren aus den Kotlin-Quellen
  * der App (test/vectors/kotlin.json, erzeugt von app/src/test/…/mesh/GatewayVectorsTest.kt) und das CBOR des
  * Bridge-Links gegen die Vektoren der Bridge (test/vectors/bridge-link.json, Kopie aus meshup-bridge
- * pkg/link/testdata/vectors.json).
+ * pkg/link/testdata/vectors.json). CallSignal (Anrufe über die Bridge) gegen test/vectors/call-signal-vectors.json, Kopie
+ * aus meshup-bridge pkg/meshcall/testdata/signal_vectors.json (echtes kotlinx 1.11.0 und die Kodierung der Bridge).
  */
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -150,6 +151,45 @@ test('Hello, Linkprofil und Signal-Frames wie kotlinx', () => {
     assertMatches(obj, v.json, v.name);
     assert.equal(payload.encodeClass(cls, obj).toString('hex'), v.hex, v.name);
   }
+});
+
+test('CallSignal (Frame CALL_SIGNAL) mit NetCallRef: Vektoren aus kotlinx und der Bridge, beide Richtungen', () => {
+  // Kopie von meshup-bridge pkg/meshcall/testdata/signal_vectors.json (Zweig meshcall, 5832680), erzeugt mit echtem
+  // kotlinx-serialization-cbor 1.11.0 aus einer wörtlichen Kopie von CallSignal plus net/NetCallRef
+  // (testdata/gen-signal-vectors.sh). kotlin = wie die App schreibt, go = wie die Bridge schreibt, kotlinReadsGo = was
+  // kotlinx daraus liest.
+  const V = require('./vectors/call-signal-vectors.json');
+  assert.ok(V.cases.length >= 20);
+  // future-fields schrieb eine spätere App (mehr Felder); signal ist das, was das heutige Schema daraus liest.
+  const writtenByOtherSchema = new Set(['future-fields']);
+  for (const c of V.cases) {
+    // App → Gateway: lesen; Gateway → App bzw. Bridge: Byte für Byte wie kotlinx schreiben.
+    assert.deepEqual(payload.decodeClass('CallSignal', hex(c.kotlin)), c.signal, `${c.name}: lesen`);
+    if (!writtenByOtherSchema.has(c.name)) assert.equal(payload.encodeClass('CallSignal', c.signal).toString('hex'), c.kotlin, `${c.name}: schreiben`);
+    // Bridge → Gateway: die kerndeterministische Kodierung der Bridge liest das Gateway wie kotlinx.
+    assert.deepEqual(payload.decodeClass('CallSignal', hex(c.go)), c.kotlinReadsGo, `${c.name}: Kodierung der Bridge`);
+  }
+  // Pflichtfelder fehlen (callId bzw. net.chatId): Fehler – das Gateway verwirft den Frame.
+  assert.throws(() => payload.decodeClass('CallSignal', cbor.encode({ type: 1 })));
+  assert.throws(() => payload.decodeClass('CallSignal', cbor.encode({ callId: 'c', type: 1, net: { callId: 'W' } })));
+});
+
+test('NetCall.here (call.v2): letztes Feld, Standard false – fehlt in den Bytes, wenn false', () => {
+  const call = { id: '4F2A9C61E07B3D58A1C9E2F4B6D80A13', state: 'ended', startedAt: 1791200000000, durationMs: 151000, here: true };
+  // kotlinx-Regeln von Hand: Map unbestimmter Länge, Deklarationsreihenfolge, Standardwerte fehlen, here als letztes Feld
+  // (Kopf und Dauer wie im Kotlin-Vektor net-ev-call-ended).
+  const expected = [
+    'bf',
+    '626964', '7820', Buffer.from(call.id).toString('hex'),
+    '657374617465', '65656e646564',
+    '69737461727465644174', '1b000001a10bd6f800',
+    '6a6475726174696f6e4d73', '1a00024dd8',
+    '6468657265', 'f5',
+    'ff',
+  ].join('');
+  assert.equal(payload.encodeClass('NetCall', call).toString('hex'), expected);
+  assert.deepEqual(payload.decodeClass('NetCall', Buffer.from(expected, 'hex')), { video: false, group: false, elsewhere: false, ...call });
+  assert.ok(!payload.encodeClass('NetCall', { ...call, here: false }).toString('hex').includes('6468657265'), 'false fehlt');
 });
 
 test('Online-Status (Bridge-Link 1.4): net.presence der Bridge wird Byte für Byte zu NetPresence wie in Payload.kt', () => {

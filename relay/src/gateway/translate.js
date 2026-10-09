@@ -30,7 +30,9 @@
  * Anrufe (Bridge-Link 1.9, call.v1): NetContent „call“ → NetEvent.call (NetCall: id, state, video, group, startedAt,
  * durationMs, elsewhere) – je Zustand eines Anrufs ein Ereignis, die App führt sie über die Anruf-ID zu einem Eintrag in
  * Anrufliste und Chat zusammen. Ältere Apps kennen NetEvent.call nicht; für sie hängt gateway.js an das erste Ereignis
- * eines Anrufs einen Hinweis (NetNotice „call“) mit einer lesbaren Zeile.
+ * eines Anrufs einen Hinweis (NetNotice „call“) mit einer lesbaren Zeile. Seit Bridge-Link 1.15 (call.v2) trägt NetCall
+ * here: der Anruf wurde in MeshUp angenommen, abgelehnt bzw. aus MeshUp gestartet (Call-Link, docs/call-link.md) – die
+ * Zeile sagt dann „in MeshUp“ statt „am Handy“.
  *
  * Erwähnungen (Bridge-Link 1.13, mentions.v1): NetContent.mentionSpans [{id, start, length}] ⇄ Payload.Message.mentions bzw.
  * Payload.Edit.mentions – id = Ghost-ID bzw. Besitzer-ID der Bridge (in der App: ich), „*“ = alle im Chat; start/length in
@@ -50,6 +52,8 @@
 const crypto = require('node:crypto');
 
 const LABELS = { whatsapp: 'WA', snapchat: 'Snapchat', signal: 'Signal', telegram: 'TG', discord: 'Discord', matrix: 'Matrix' };
+/** Volle Namen der Netze für Anrufzeilen („WhatsApp-Anruf in MeshUp“). */
+const NAMES = { whatsapp: 'WhatsApp', snapchat: 'Snapchat', signal: 'Signal', telegram: 'Telegram', discord: 'Discord', matrix: 'Matrix' };
 
 /** Teile eines Albums höchstens (MAX_ALBUM in der App) und die Form einer Album-ID (MESSAGE_ID in der App). */
 const ALBUM_MAX = 100;
@@ -139,27 +143,36 @@ function callInfo(c) {
   const duration = Number(c.durationMs) || 0;
   if (c.state === 'ended' && duration > 0 && duration <= CALL_MAX_MS) out.durationMs = Math.round(duration);
   if (c.elsewhere) out.elsewhere = true;
+  if (c.here) out.here = true;
   return out;
 }
 
-/** Lesbare Zeile eines Anrufs (Kompatibilitätsmodus, Hinweis für ältere Apps); fromMe = eigener Anruf. */
-function callText(call, fromMe = false) {
+/**
+ * Lesbare Zeile eines Anrufs (Kompatibilitätsmodus, Hinweis für ältere Apps); fromMe = eigener Anruf, network = Netz des Chats
+ * (nur für Anrufe, die in MeshUp geführt wurden: „WhatsApp-Anruf in MeshUp · 2:31“).
+ */
+function callText(call, fromMe = false, network = '') {
   const kind = call.group ? 'Gruppenanruf' : call.video ? 'Videoanruf' : 'Sprachanruf';
+  // In MeshUp geführt (call.v2): mit dem Netz davor, damit klar ist, dass es kein MeshUp-Anruf war.
+  const here = call.here ? (NAMES[network] ? `${NAMES[network]}-${call.group || call.video ? kind : 'Anruf'}` : kind) : null;
   switch (call.state) {
     case 'ringing':
-      return fromMe ? `Ausgehender ${kind}` : `Eingehender ${kind}`;
+      if (fromMe) return here ? `${here} aus MeshUp` : `Ausgehender ${kind}`;
+      return `Eingehender ${kind}`;
     case 'accepted_elsewhere':
-      return `${kind} · am Handy angenommen`;
+      return here ? `${here} in MeshUp angenommen` : `${kind} · am Handy angenommen`;
     case 'rejected':
+      if (here && !fromMe) return `${here} in MeshUp abgelehnt`;
       return !fromMe && call.elsewhere ? `${kind} · am Handy abgelehnt` : `${kind} abgelehnt`;
     case 'missed':
       return fromMe ? `${kind} · keine Antwort` : `Verpasster ${kind}`;
     case 'ended': {
       const d = call.durationMs ? ` · ${clock(call.durationMs)}` : '';
+      if (here) return `${here} in MeshUp${d}`;
       return !fromMe && call.elsewhere ? `${kind} · am Handy angenommen${d}` : `${kind}${d}`;
     }
     case 'failed':
-      return `${kind} fehlgeschlagen`;
+      return here ? `${here} in MeshUp fehlgeschlagen` : `${kind} fehlgeschlagen`;
     default:
       return kind;
   }
@@ -336,13 +349,13 @@ function messageText(c) {
   return out;
 }
 
-/** Lesbare Fassung eines beliebigen NetContent (Kompatibilitätsmodus, Systemhinweise); fromMe = vom eigenen Konto. */
-function describeContent(c, fromMe = false) {
+/** Lesbare Fassung eines beliebigen NetContent (Kompatibilitätsmodus, Systemhinweise); fromMe = vom eigenen Konto, network = Netz. */
+function describeContent(c, fromMe = false, network = '') {
   if (!c) return '';
   switch (c.type) {
     case 'call': {
       const call = callInfo(c.call);
-      return call ? `📞 ${callText(call, fromMe)}` : '📞 Anruf';
+      return call ? `📞 ${callText(call, fromMe, network)}` : '📞 Anruf';
     }
     case 'msg':
       return messageText(c) || '(leer)';
@@ -449,7 +462,7 @@ function contentToPayload(ev, prepared = null, opts = {}) {
     case 'call': {
       const call = callInfo(c.call);
       if (!call) return { inner: null, notice: null };
-      return { inner: null, notice: { kind: 'call', text: callText(call, !!ev.fromMe) }, call };
+      return { inner: null, notice: { kind: 'call', text: callText(call, !!ev.fromMe, ev.network) }, call };
     }
     case 'story': {
       const story = storyPayload(ev, c, prepared, opts.previewImage);

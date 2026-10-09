@@ -19,6 +19,10 @@
  * die Verbindung tot. Wie in der App geht vor dem ersten Umschlag nach 15 s Stille ein PING raus; kommt binnen 5 s nichts, ist
  * der Tunnel tot (Netzwechsel, Funkloch des Handys) – getrennt wird gleich, und das Gateway weckt das Gerät, statt bis zu 70 s
  * ins Leere zu schreiben.
+ *
+ * Anrufe über eine Bridge (Call-Link, calls.js): Ton geht mit sendRealtime raus – verworfen statt gestaut, wenn schon zu viel
+ * ungeschrieben im Socket liegt. Ruft die Bridge ein schlafendes Gerät (wake), fragt urgentTunnel den Tunnel sofort an und,
+ * sobald das Gerät am Node auftaucht, ohne die 4 s für die zweite Seite und ohne die 30-s-Sperre.
  */
 const net = require('node:net');
 const { EventEmitter } = require('node:events');
@@ -37,6 +41,10 @@ const NODE_SILENCE_MS = 95000;
 /** So lange still: vor dem nächsten Umschlag erst nachfragen (Session.probeIfQuiet), Antwortfrist darauf. */
 const QUIET_MS = 15000;
 const QUIET_REPLY_MS = 5000;
+/** Echtzeit (Anrufton): ab so viel Ungeschriebenem im Socket verwerfen – rund 25 Pakete, eine halbe Sekunde Ton. */
+const REALTIME_MAX = 4608;
+/** So lange gilt ein Gerät nach urgentTunnel als dringend (Klingeln dauert höchstens 90 s, die App wacht vorher auf). */
+const URGENT_MS = 60000;
 
 /** "host:port" bzw. "[v6]:port" → {host, port}. */
 function parseAddress(address, defaultPort) {
@@ -111,6 +119,8 @@ class Peers extends EventEmitter {
     this.stopped = true;
     this.server = null;
     this.ticker = null;
+    /** Schlüssel → bis wann dringend verbinden (urgentTunnel). */
+    this.urgent = new Map();
   }
 
   async start() {
@@ -219,7 +229,8 @@ class Peers extends EventEmitter {
 
   onPeerOnline(r, key) {
     if (this.hasSession(key) || !this.shouldConnect(key)) return;
-    if (this.myKey < key) this.requestTunnel(key, r);
+    if (this.isUrgent(key)) this.requestTunnel(key, r, { force: true });
+    else if (this.myKey < key) this.requestTunnel(key, r);
     else {
       setTimeout(() => {
         if (!this.hasSession(key)) this.requestTunnel(key, r);
@@ -240,6 +251,25 @@ class Peers extends EventEmitter {
       r.client.send({ t: 'connect', key, ref });
       return true;
     }
+    return false;
+  }
+
+  /**
+   * Dringend verbinden (eingehender Anruf über die Bridge): Tunnel sofort anfragen, ohne 30-s-Sperre; taucht das Gerät
+   * erst später am Node auf (es wird gerade geweckt), gleich dann – ohne die 4 s für die zweite Seite. Gilt [ms] lang.
+   */
+  urgentTunnel(key, ms = URGENT_MS) {
+    if (key === this.myKey) return false;
+    this.urgent.set(key, Date.now() + ms);
+    if (this.hasSession(key)) return false;
+    return this.requestTunnel(key, null, { force: true });
+  }
+
+  isUrgent(key) {
+    const until = this.urgent.get(key);
+    if (!until) return false;
+    if (until > Date.now()) return true;
+    this.urgent.delete(key);
     return false;
   }
 
@@ -279,6 +309,7 @@ class Peers extends EventEmitter {
     const kept = await this.register(session);
     if (!kept) return null;
     link.on('close', () => this.unregister(session));
+    this.urgent.delete(session.key);
     session.start();
     this.log(`Verbunden mit ${session.hello.name || '?'} (${session.key.slice(0, 8)}) über ${kind === 'lan' ? 'LAN' : 'Mesh-Node'}`);
     this.emit('session', session);
@@ -366,6 +397,23 @@ class Peers extends EventEmitter {
     return s ? (s.send(type, body), true) : false;
   }
 
+  /**
+   * Echtzeit (Anrufton, -bild): über die gerade gültige Verbindung – nach einem Wechsel also gleich über die neue –, aber
+   * verworfen statt gestaut. false = keine Verbindung oder mehr als max Byte ungeschrieben im Socket.
+   */
+  sendRealtime(key, type, body, max = REALTIME_MAX) {
+    const s = this.session(key);
+    if (!s) return false;
+    if ((s.link.socket?.writableLength || 0) > max) return false;
+    s.send(type, body);
+    return s.usable;
+  }
+
+  /** Ungeschriebenes im Socket der Verbindung zu key (0 ohne Verbindung). */
+  backlog(key) {
+    return this.session(key)?.link.socket?.writableLength || 0;
+  }
+
   tick() {
     const now = Date.now();
     for (const s of [...this.sessions.values()]) {
@@ -406,4 +454,4 @@ class Peers extends EventEmitter {
   }
 }
 
-module.exports = { Peers, Session, parseAddress, QUIET_MS, QUIET_REPLY_MS };
+module.exports = { Peers, Session, parseAddress, QUIET_MS, QUIET_REPLY_MS, REALTIME_MAX, URGENT_MS };

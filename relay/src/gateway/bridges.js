@@ -442,6 +442,14 @@ class Bridges {
     return internal;
   }
 
+  /**
+   * Chat-ID der Bridge → Chat-ID im Gateway, ohne etwas zu verändern (Anruf-Signale, Call-Link): eine eigene ID nur, wenn es
+   * sie für diese Bridge schon gibt (aus net.chat), sonst bleibt die ID der Bridge.
+   */
+  knownInChat(conn, ext) {
+    return (typeof ext === 'string' && this.st.aliases[conn.name]?.[ext]) || ext;
+  }
+
   /** Chat-ID im Gateway → Chat-ID der Bridge. */
   outChat(conn, chatId) {
     return (typeof chatId === 'string' && this.reverse.get(conn.name)?.get(chatId)) || chatId;

@@ -20,6 +20,8 @@ const FEATURE_DEVICE_LISTS = 1;
 const FEATURE_MULTI_DEVICE = 2;
 const FEATURE_DEVICE_SYNC = 4;
 const FEATURE_NETWORKS = 32;
+/** Netz-Anrufe über eine Bridge (Stufe 3, Call-Link): nur solche Geräte bekommen CALL_SIGNAL/CALL_AUDIO vom Gateway. */
+const FEATURE_NET_CALLS = 64;
 
 const KEY = /^[0-9a-f]{64}$/;
 
@@ -178,4 +180,4 @@ class Owner {
   }
 }
 
-module.exports = { Owner, FEATURE_DEVICE_LISTS, FEATURE_MULTI_DEVICE, FEATURE_DEVICE_SYNC, FEATURE_NETWORKS };
+module.exports = { Owner, FEATURE_DEVICE_LISTS, FEATURE_MULTI_DEVICE, FEATURE_DEVICE_SYNC, FEATURE_NETWORKS, FEATURE_NET_CALLS };

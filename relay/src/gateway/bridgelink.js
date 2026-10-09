@@ -17,6 +17,9 @@
  *
  * Mehrere Bridges (bridges.js): je Bridge ein eigener BridgeLink mit eigenem Socket, Token, Instanz und seq. name und
  * title kennzeichnen ihn in Protokoll und Fehlern („Bridge für Snapchat nicht verbunden“).
+ *
+ * Anrufe (call.v2, 1.15): Nennen beide Seiten call.v2, trägt das hello der Bridge calls {socket, proto, audio, video,
+ * group} – den Socket des Call-Links (calllink.js, docs/call-link.md). Signale und Ton laufen nur dort, nie hier.
  */
 const net = require('node:net');
 const { EventEmitter } = require('node:events');
@@ -24,7 +27,7 @@ const cbor = require('../mesh/cbor');
 
 const MAGIC = Buffer.from([0x4d, 0x53, 0x48, 0x42, 0x01]); // „MSHB“ 1
 const PROTO = 1;
-const MINOR = 14;
+const MINOR = 15;
 /**
  * media.request, ghost.info, cmd.chat seit 1.1 (P5: Medien nachfordern, Kontakt-Info, Chat-Befehle); story.style und
  * status.v1 seit 1.2 (P6: Status in beide Richtungen, Gestaltung von Text-Status); rich.v1 seit 1.3 (P7: Standort,
@@ -37,17 +40,20 @@ const MINOR = 14;
  * net.login userAgent, waitForUrl, extractJs, hidden, Felder mit required und sources – das Gateway reicht sie 1:1 an die
  * Geräte weiter); videonote.v1 seit 1.12 (Videonotizen: NetContent.videoNote an Videos); mentions.v1 seit 1.13 (Erwähnungen:
  * NetContent.mentionSpans an msg und edit in beide Richtungen, dazu die IDs in mentions); member.v1 seit 1.14
- * (Mitglieder einer Netz-Gruppe entfernen, bannen, entbannen, einladen: net.cmd member, erlaubt laut caps.member_actions).
+ * (Mitglieder einer Netz-Gruppe entfernen, bannen, entbannen, einladen: net.cmd member, erlaubt laut caps.member_actions);
+ * call.v2 seit 1.15 (Anrufe in MeshUp führen: calls im hello der Bridge, Call-Link mit eigenem Socket, NetCall.here).
  */
 const FEATURES = [
   'media.v1', 'backfill.v1', 'login.v1', 'cmd.v1', 'story.style', 'media.request', 'ghost.info', 'cmd.chat', 'status.v1', 'rich.v1', 'presence.v1',
   'status.own', 'favorites.v1', 'preview.v1', 'album.v1', 'call.v1', 'statuspreview.v1', 'cookielogin.v1', 'videonote.v1',
-  'mentions.v1', 'member.v1',
+  'mentions.v1', 'member.v1', 'call.v2',
 ];
 const MAX_FRAME = 4 * 1024 * 1024;
 const ABSOLUTE_MAX_FRAME = 16 * 1024 * 1024;
 const DURABLE = new Set(['net.state', 'net.chat', 'net.chat.gone', 'net.ghost', 'net.event', 'net.receipt', 'net.ack', 'net.backfill']);
 const REQUEST_TIMEOUT_MS = 30000;
+/** Bestätigungen gebündelt: höchstens so oft (davor wird state.json geschrieben). */
+const ACK_DELAY_MS = 50;
 
 class LinkError extends Error {
   constructor(error) {
@@ -63,11 +69,13 @@ class BridgeLink extends EventEmitter {
   /**
    * @param {{socketPath: string, token?: string, client?: string, state: {instance?: string, lastSeq?: number},
    *          saveState: (s) => void, onDurable: (msg) => Promise<void>|void, onSnapshotItem?: (msg) => void,
-   *          log?: Function, connect?: () => net.Socket, name?: string, title?: () => string}} o
+   *          log?: Function, connect?: () => net.Socket, name?: string, title?: () => string, features?: string[],
+   *          ackDelay?: () => number}} o
    *   state/saveState: Instanz und letzte seq (dauerhaft, vor jedem ack gespeichert). name: Name der Bridge im Protokoll
-   *   (bei mehreren), title: wie sie in Fehlern heißt (Standard „Bridge“).
+   *   (bei mehreren), title: wie sie in Fehlern heißt (Standard „Bridge“). features: was das Gateway im hello nennt (Standard
+   *   alle; ohne Call-Link fehlt call.v2). ackDelay: Bündelung der Bestätigungen (während eines Anrufs seltener).
    */
-  constructor({ socketPath, token = '', client = 'meshup-gateway/0.1.0', state, saveState, onDurable, onSnapshotItem = () => {}, log = () => {}, connect = null, name = '', title = null }) {
+  constructor({ socketPath, token = '', client = 'meshup-gateway/0.1.0', state, saveState, onDurable, onSnapshotItem = () => {}, log = () => {}, connect = null, name = '', title = null, features = FEATURES, ackDelay = () => ACK_DELAY_MS }) {
     super();
     this.socketPath = socketPath;
     this.name = name;
@@ -92,6 +100,8 @@ class BridgeLink extends EventEmitter {
     this.stopped = true;
     this.backoff = 1000;
     this.inSnapshot = false;
+    this.features = features;
+    this.ackDelay = ackDelay;
   }
 
   /** Wie die Bridge in Fehlern heißt („Bridge für Snapchat“). */
@@ -184,7 +194,7 @@ class BridgeLink extends EventEmitter {
     return {
       proto: PROTO,
       minor: MINOR,
-      features: FEATURES,
+      features: this.features,
       maxFrame: MAX_FRAME,
       client: this.client,
       ...(this.token ? { token: this.token } : {}),
@@ -264,13 +274,13 @@ class BridgeLink extends EventEmitter {
     this.scheduleAck();
   }
 
-  /** Bestätigen, sobald der Stand gespeichert ist – gebündelt, höchstens alle 50 ms. */
+  /** Bestätigen, sobald der Stand gespeichert ist – gebündelt, höchstens alle 50 ms (während eines Anrufs seltener). */
   scheduleAck() {
     if (this.ackTimer) return;
     this.ackTimer = setTimeout(() => {
       this.ackTimer = null;
       this.flushAck();
-    }, 50);
+    }, this.ackDelay());
     this.ackTimer.unref?.();
   }
 
@@ -331,6 +341,17 @@ class BridgeLink extends EventEmitter {
   /** Hat die verbundene Bridge das Feature im hello genannt? */
   has(feature) {
     return this.connected && Array.isArray(this.server?.features) && this.server.features.includes(feature);
+  }
+
+  /**
+   * Anrufe in MeshUp (call.v2): calls aus dem hello der Bridge – {socket (absolut), proto 1, audio, video, group} – oder
+   * null (nicht verbunden, eine Seite ohne call.v2, kein bzw. unbrauchbares calls).
+   */
+  get calls() {
+    const c = this.server?.calls;
+    if (!this.connected || !this.features.includes('call.v2') || !this.has('call.v2') || !c || typeof c !== 'object') return null;
+    if (typeof c.socket !== 'string' || !c.socket.startsWith('/') || Number(c.proto) !== 1) return null;
+    return { socket: c.socket, proto: 1, audio: c.audio !== false, video: !!c.video, group: !!c.group };
   }
 
   /** Ohne Antwort (net.typing). */
