@@ -399,6 +399,17 @@ Weitere Schalter im Kopf von `src/gateway/main.js` (auch als `MESHUP_GATEWAY_<NA
   „call“, lesbare Zeile wie „Eingehender Sprachanruf“; welche Anrufe schon einen hatten, merkt es sich im Speicher). Nur
   „verpasst“ kommt ohne `silent` und weckt; der Kompatibilitätsmodus zeigt verpasste Anrufe als Zeile „📞 Verpasster
   Sprachanruf“. Das Gateway nennt `call.v1` im hello – erst dann verwirft die Bridge ihren englischen Hinweis.
+- **Anrufe in MeshUp führen (Bridge-Link 1.15, `call.v2`, Call-Link 1.0 – [docs/call-link.md](../docs/call-link.md)):**
+  Die Bridge spricht selbst das Anrufprotokoll der App (`CallSignal`, `CALL_AUDIO`). Nennt ihr hello `calls {socket, …}`,
+  verbindet sich das Gateway zusätzlich mit diesem **Call-Link** (eigener Unix-Socket je Bridge, `MSHC` 0x01, Rahmen
+  `u32 len | kind | body`) und reicht Frames `CALL_SIGNAL`/`CALL_AUDIO` zwischen den Geräten (nur Besitzergeräte mit
+  Hello-Bit 64) und der Bridge des Chats durch; Chat-IDs übersetzt es bei Kollisionen zweier Bridges. Ohne passende Bridge
+  lehnt es selbst ab (`REASON_NET_UNAVAILABLE` bzw. bei älteren Apps `REASON_DECLINED`, statt 45 s ins Leere zu klingeln).
+  Es meldet der Bridge die Geräte (verbunden, Fähigkeiten, weckbar), weckt auf ihren Wunsch dringend (5 s Sperre, TTL 30,
+  Tunnel sofort) und hält, solange ein Gerät telefoniert, Massenverkehr zu ihm zurück (Umschläge ≤ 32 KiB/s, große und
+  `FILE_REQUEST` erst danach, seltener speichern); die Verzögerung der Ereignisschleife steht dann im Log und unter
+  `status.calls`. `NetCall.here` (in MeshUp geführt) reicht es durch. Schalter `--call-socket auto|off|<pfad>` je Bridge
+  (Standard `auto`: Pfad aus dem hello).
 - **Befehle** (`NetCommand`, an die Bridge durchgereicht): `contacts`, `resolve_identifier`, `create_dm`,
   `backfill`, `ghost_info`, `mute`, `pin`, `archive`, `mark_unread`, `status_chat`; selbst beantwortet: `avatar`,
   `media_request`.
