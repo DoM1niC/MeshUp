@@ -94,6 +94,10 @@
  *      Live-Standorte mit dem Ereignis „liveMap“ {live} (und „liveMap“ → {live} für den Stand), eigene beendet „liveStop“
  *      {message?}. Ältere Handys: Standorte wie
  *      bisher bei OpenStreetMap, keine „Live-Standorte“
+ *  25  WhatsApp-Anrufe über die eigene Bridge: Netz-Einzelchats in „chats“ und „chatInfo“ sowie Netz-Einträge der
+ *      Anrufliste tragen canCall, „callStart“ mit so einem Chat ruft über die Bridge an (nur Sprache), das Ereignis
+ *      „call“ nennt network und netLabel – der Computer zeigt „über WhatsApp“ und „Ton über deine Bridge“ statt
+ *      „Ende-zu-Ende-verschlüsselt“. Ältere Handys: keine Knöpfe; Netz-Anrufe zeigt das Handy einem älteren Computer nicht
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -103,7 +107,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 24;
+  const API_LEVEL = 25;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -195,6 +199,8 @@
     storyShare: 23,
     // Karte wie in der App: Kacheln vom Handy („mapTile“), Live-Standorte („liveMap“), eigenen beenden („liveStop“).
     liveMap: 24,
+    // WhatsApp-Anrufe über die eigene Bridge: canCall an Netz-Chats und in der Anrufliste, „callStart“ mit einem Netz-Chat.
+    netCalls: 25,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

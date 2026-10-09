@@ -158,6 +158,9 @@ internal class DesktopApi(
 
         /** Beobachtung des geöffneten Chats – eine je Verbindung. */
         var openJob: Job?
+
+        /** Funktionsstufe des Computers (aus seiner Info im Handshake); null = ältere ohne Angabe. */
+        val remoteApiLevel: Int? get() = null
     }
 
     private val uploadDir = File(context.cacheDir, "desktop-uploads")
@@ -586,7 +589,8 @@ internal class DesktopApi(
 
     suspend fun pushChats(session: Session) {
         // Netz-Chats: Tippen und Online-Status (Stufe 13) kommen von der Bridge.
-        val netLive = repo.networks?.let { n -> combine(n.typing, n.presence) { _, _ -> Unit } } ?: flowOf(Unit)
+        // Stufe 25: Bridges mit Anrufen (canCall) – ändern sich mit dem Hello der Bridge.
+        val netLive = repo.networks?.let { n -> combine(n.typing, n.presence, n.callBridges) { _, _, _ -> Unit } } ?: flowOf(Unit)
         combine(repo.chatList(), engine.presence, engine.typing, settings.settings, ongoingGroupCalls) { _, _, _, _, _ -> Unit }
             .combine(netLive) { _, _ -> Unit }
             .paced()
@@ -839,6 +843,8 @@ internal class DesktopApi(
             "netArchived" to (if (network) c.netArchived else null),
             // Ohne neue Stufe: was das Netz kann (Antworten, Reaktionen, Medien, Umfragen …; desktop/src/renderer/netcaps.js).
             "netCaps" to netCaps,
+            // Stufe 25: aus MeshUp anrufbar (WhatsApp-Einzelchat über eine Bridge mit Anrufen, nur Sprache).
+            "canCall" to DesktopNetCalls.canCallField(network, repo.networks?.canCall(c) == true),
             "disappearing" to c.disappearingMs,
             "active" to c.active,
             "admin" to (c.id in admin),
@@ -1277,15 +1283,22 @@ internal class DesktopApi(
     private suspend fun callLogJson(session: Session, rows: List<CallRow>): JsonArray {
         val listed = rows.map(DesktopCallLog::chatOf).distinct().chunked(NetAvatars.QUERY_CHUNK).flatMapTo(HashSet()) { db.conversations().listedIds(it) }
         val groupCall = Strings.get(R.string.call_group_call)
+        // Stufe 25: Anrufe in Netz-Einzelchats lassen sich zurückrufen, wenn der Chat anrufbar ist (canCall).
+        val callable = repo.networks?.let { n ->
+            rows.mapNotNull { r -> r.call.groupId?.takeIf { NetIds.isExternal(it) && it in listed } }.distinct()
+                .filter { n.canCall(repo.getConversation(it)) }.toSet()
+        }.orEmpty()
         return JsonArray(
             rows.map { row ->
                 val shown = DesktopCallLog.shown(row, groupCall, ChatRepository::fallbackName)
+                val chat = DesktopCallLog.chatOf(row).takeIf { it in listed }
                 DesktopCallLog.entry(
                     row,
                     shown,
-                    chat = DesktopCallLog.chatOf(row).takeIf { it in listed },
+                    chat = chat,
                     avatarId = shown.avatar?.let(session::register),
                     netLabel = if (shown.network) repo.networks?.displayName(row.network) else null,
+                    canCall = if (shown.network && !shown.group) chat in callable else null,
                 )
             },
         )
@@ -2006,6 +2019,7 @@ internal class DesktopApi(
             "network" to conv.network,
             "netLabel" to label,
             "netKind" to conv.netKind,
+            "canCall" to DesktopNetCalls.canCallField(true, repo.networks?.canCall(conv) == true),
             "title" to (conv.title?.takeIf { it.isNotBlank() } ?: ext?.name ?: Strings.get(R.string.net_unknown_contact)),
             "identifiers" to JsonArray(ext?.let { repo.networks?.identifiersOf(it) }.orEmpty().map { JsonPrimitive(it.removePrefix("tel:")) }),
             "active" to conv.active,

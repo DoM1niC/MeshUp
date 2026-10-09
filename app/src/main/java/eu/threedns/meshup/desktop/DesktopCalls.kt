@@ -153,7 +153,8 @@ internal class DesktopCalls(
     /** Schickt dem Computer jeden neuen Anrufzustand (Ereignis `call`, null = kein Anruf). */
     suspend fun push(session: DesktopApi.Session) {
         calls.state
-            .map { s -> s?.let { json(session, it) } }
+            // Anrufe über eine Bridge sieht ein Computer erst ab Stufe 25 (DesktopNetCalls.shown).
+            .map { s -> s?.takeIf { DesktopNetCalls.shown(session.remoteApiLevel, it) }?.let { json(session, it) } }
             .distinctUntilChanged()
             .collect { session.send(obj("t" to "event", "e" to "call", "call" to it)) }
     }
@@ -174,8 +175,7 @@ internal class DesktopCalls(
             "chat" to s.conversationId,
             "name" to s.name,
             // Anruf über eine Bridge: Netz („whatsapp“) und sein Name – der Computer zeigt „über WhatsApp“ statt „Ende-zu-Ende“.
-            "network" to s.net?.network,
-            "netLabel" to s.net?.label,
+            *DesktopNetCalls.callFields(s),
             "avatar" to s.avatarPath?.let(session::register),
             "peerKey" to (if (s.group) null else s.peerKey),
             "caller" to s.inviter,

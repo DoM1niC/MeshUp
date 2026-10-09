@@ -575,12 +575,14 @@ function callRow(c) {
   const kind = c.missed ? t('call_missed_label') : c.status === 'declined' ? t('call_declined_label') : c.outgoing ? t('call_outgoing') : t('call_incoming');
   const dirIcon = c.missed ? (c.outgoing ? 'callMissedOut' : 'callMissed') : c.outgoing ? 'callMade' : 'callReceived';
   const chat = callChat(c);
-  // Anrufe über MeshUp gehen nur in MeshUp-Chats (keine Broadcast-Listen, keine Netz-Chats).
-  const canCall = !!chat && !c.network && callsAvailable() && !callBusy();
+  // Anrufe über MeshUp in MeshUp-Chats (keine Broadcast-Listen); Netz-Einzelchats nur, wenn das Handy sie anrufbar meldet
+  // (canCall, Stufe 25) – dort nur Sprache.
+  const canCall = !!chat && (c.network ? netCallable(c) : callsAvailable()) && !callBusy();
+  const video = !c.network && !!c.video;
   const again = (e) => {
     e.stopPropagation();
     if (c.group) groupCallDialog(chat);
-    else startCall(chat, !!c.video);
+    else startCall(chat, video);
   };
   return h(
     'div',
@@ -592,7 +594,13 @@ function callRow(c) {
       h('div', { class: 'line' }, h('span', { class: 'title' }, c.title || ''), netBadge(c), h('span', { class: 'time' }, chatTime(c.time))),
       h('div', { class: 'line' }, h('span', { class: 'preview call-kind' }, icon(dirIcon), `${kind}${c.count > 1 ? ` (${c.count})` : ''}${c.sec > 0 ? ` · ${callLength(c.sec)}` : ''}`)),
     ),
-    canCall ? h('button', { class: 'icon-btn call-again', title: t(c.video ? 'call_start_video' : c.group ? 'call_start_group' : 'call_start_voice'), onclick: again }, icon(c.video ? 'video' : 'call')) : null,
+    canCall
+      ? h(
+          'button',
+          { class: 'icon-btn call-again', title: c.network ? t('call_start_net', { network: c.netLabel || c.network }) : t(video ? 'call_start_video' : c.group ? 'call_start_group' : 'call_start_voice'), onclick: again },
+          icon(video ? 'video' : 'call'),
+        )
+      : null,
   );
 }
 
@@ -605,7 +613,18 @@ function callLength(sec) {
 /** Der Chat zu einem Anruf – aus der Chatliste, sonst aus den Angaben der Anrufliste. */
 function callChat(c) {
   if (!c.chat) return null;
-  return S.chats.find((x) => x.id === c.chat) || { id: c.chat, title: c.title, avatarId: c.avatarId, group: !!c.group, peerKey: c.peerKey };
+  return (
+    S.chats.find((x) => x.id === c.chat) || {
+      id: c.chat,
+      title: c.title,
+      avatarId: c.avatarId,
+      group: !!c.group,
+      peerKey: c.peerKey,
+      network: c.network,
+      netLabel: c.netLabel,
+      canCall: c.canCall,
+    }
+  );
 }
 
 function openCallChat(c) {

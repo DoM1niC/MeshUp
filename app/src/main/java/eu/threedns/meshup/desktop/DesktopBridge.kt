@@ -736,6 +736,7 @@ class DesktopBridge(
 
         /** Funktionsstufe des Computers (aus seiner Info im Handshake; ältere ohne Angabe). */
         private val remoteApi: Int? = link.remoteInfo.int("api")
+        override val remoteApiLevel: Int? get() = remoteApi
 
         /** Push-Adresse, die der Computer zuletzt bekommen hat – im Hello bzw. mit [pushUpdates]. */
         @Volatile

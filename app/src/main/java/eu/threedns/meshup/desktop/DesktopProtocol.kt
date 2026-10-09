@@ -149,13 +149,20 @@ import kotlinx.serialization.json.JsonObject
  *     `{t: "liveMap"}` → `{live}` und das Ereignis `{t: "event", e: "liveMap", live}` mit allen laufenden
  *     Live-Standorten (nur an Computer ab dieser Stufe). Ältere Handys kennen nichts davon – der Computer öffnet Standorte dann wie bisher bei OpenStreetMap
  *     (phonecompat.js, Funktion `liveMap`).
+ * 25. WhatsApp-Anrufe am Computer ([DesktopNetCalls], Anrufe über die eigene Bridge) – keine neue Anfrage, nur Felder: Netz-Chats
+ *     in „chats“ und „chatInfo“ sowie Netz-Einträge der Anrufliste tragen `canCall` (Einzelchat, Bridge mit call.v2, Fähigkeit
+ *     call.audio; nur Sprache),
+ *     „callStart“ mit einem Netz-Chat ruft über die Bridge an, das Ereignis „call“ nennt `network` und `netLabel` (Name und
+ *     Bild des Kontakts im Netz, `chat` = der Netz-Chat). Netz-Anrufe sieht ein Computer erst ab dieser Stufe – ältere
+ *     zeigten „Ende-zu-Ende-verschlüsselt“. Ältere Handys: Der Computer zeigt den Anrufknopf in Netz-Einzelchats gesperrt
+ *     (phonecompat.js, Funktion `netCalls`).
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 24
+    const val API_LEVEL = 25
     const val VERSION = 1
     const val CALLS = 1
 
