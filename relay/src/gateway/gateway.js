@@ -37,6 +37,10 @@
  *    Zustand; die Geräte sehen ein NetHello mit allen Netzen und einen gemeinsamen Spiegel. Anfragen gehen nach Chat,
  *    Login, Ghost bzw. Netz an die zuständige Bridge, nur mit den Features, die sie angekündigt hat. Fällt eine aus, laufen
  *    die anderen weiter; ihre Logins melden die Geräte nach BRIDGE_DOWN_MS als BRIDGE_UNREACHABLE, Fehler nennen ihr Netz.
+ *  - **Anrufe in MeshUp** (Bridge-Link 1.15, call.v2; calls.js, calllink.js, docs/call-link.md): Die Bridge spricht selbst
+ *    das Anrufprotokoll der App; das Gateway reicht CALL_SIGNAL und CALL_AUDIO zwischen den Geräten (Hello-Bit 64) und dem
+ *    Call-Link der Bridge des Chats durch, weckt dringend, lehnt ohne Bridge selbst ab und hält Massenverkehr zu einem
+ *    telefonierenden Gerät zurück (Umschläge gedrosselt, große und FILE_REQUEST bis zum Ende, seltener speichern).
  */
 const crypto = require('node:crypto');
 const path = require('node:path');
@@ -49,6 +53,7 @@ const { SendTrace } = require('./sendtrace');
 const { Owner, FEATURE_DEVICE_LISTS, FEATURE_MULTI_DEVICE, FEATURE_DEVICE_SYNC } = require('./owner');
 const { Pairing, secretFromText, links } = require('./pairing');
 const { BridgeLink, LinkError, FEATURES: LINK_FEATURES } = require('./bridgelink');
+const { NetCallSwitch } = require('./calls');
 const { Bridges, bridgeConfigs, requiredFeature } = require('./bridges');
 const { Peers } = require('./peers');
 const { Waker } = require('./waker');
@@ -116,6 +121,12 @@ const MAX_PRESENCE_CACHE = 2000;
  * (die App zeigt „unterbrochen“) – NetHello.connected bleibt ja wahr. Mit nur einer Bridge sagt das NetHello.connected.
  */
 const BRIDGE_DOWN_MS = 30 * 1000;
+/** state.json: so verzögert speichern – während ein Gerät telefoniert seltener (synchrones Schreiben stockt die Schleife). */
+const SAVE_MS = 200;
+const CALL_SAVE_MS = 2000;
+/** Bestätigungen an die Bridge (davor state.json): gebündelt alle 50 ms, während eines Anrufs alle 2 s. */
+const ACK_MS = 50;
+const CALL_ACK_MS = 2000;
 /** Diese Netze bekommen Sprachnachrichten als sauberes Ogg Opus (oggopus.js): WhatsApp auf dem iPhone spielt sonst nicht ab. */
 const OGG_REMUX_NETWORKS = new Set(['whatsapp']);
 /** Bei diesen Netzen ist jedes Ogg-Audio eine Sprachnachricht (WhatsApp schickt sie als audio/ogg, PTT). */
@@ -149,6 +160,8 @@ class Gateway {
    * @param {boolean} [o.compat] Kompatibilitätsmodus (Standard aus)
    * @param {boolean} [o.wakeInsecure] Weckrufe auch an http:// (Tests, lokaler ntfy)
    * @param {string[]} [o.wakeHosts] nur an diese Rechner wecken (leer = alle)
+   * @param {Object<string, string>} [o.callSockets] Call-Link je Bridge (Name → „auto“, „off“ oder Pfad; --call-socket)
+   * @param {string} [o.callSocket] dasselbe für alle Bridges ohne Eintrag (Standard „auto“: Pfad aus dem hello der Bridge)
    */
   constructor(o) {
     this.o = o;
@@ -218,6 +231,9 @@ class Gateway {
     this.peers.on('session', (s) => this.onSession(s));
     this.peers.on('session-closed', (s) => this.onSessionClosed(s));
     this.peers.on('frame', (s, type, body) => this.onFrame(s, type, body).catch((err) => this.log(`Frame ${type} von ${s.key.slice(0, 8)}: ${err.stack || err}`)));
+    // Anrufe über eine Bridge (call.v2): je Bridge ein Call-Link, sobald ihr hello calls nennt.
+    this.calls = new NetCallSwitch(this, { client: `meshup-gateway/${VERSION}`, callSocketFor: (conn) => this.callSocketFor(conn), linkOptions: o.callLinkOptions || {} });
+    this.calls.on('media', (device, on) => this.onCallMedia(device, on));
     // Je Bridge ein eigener Bridge-Link mit eigenem Socket, Token, Instanz und seq.
     for (const conn of this.bridges.list) {
       conn.link = new BridgeLink({
@@ -234,6 +250,9 @@ class Gateway {
         onDurable: (msg) => this.onBridgeDurable(conn, msg),
         onSnapshotItem: (msg) => this.onBridgeDurable(conn, msg, { snapshot: true }),
         log: this.log,
+        // Ohne Call-Link (--call-socket off) bietet das Gateway der Bridge keine Anrufe an.
+        features: this.callSocketFor(conn) === 'off' ? LINK_FEATURES.filter((f) => f !== 'call.v2') : LINK_FEATURES,
+        ackDelay: () => (this.calls.active ? CALL_ACK_MS : ACK_MS),
       });
       conn.link.on('connected', (hello) => this.onBridgeConnected(conn, hello));
       conn.link.on('disconnected', () => this.onBridgeDisconnected(conn));
@@ -287,6 +306,30 @@ class Gateway {
     return this.o.netDevices === 'all' || this.owner.speaksNet(device);
   }
 
+  /** Call-Link einer Bridge laut --call-socket: „auto“ (Pfad aus ihrem hello), „off“ oder ein Pfad. */
+  callSocketFor(conn) {
+    const v = String(this.o.callSockets?.[conn.name] ?? this.o.callSocket ?? 'auto').trim();
+    if (!v || v.toLowerCase() === 'auto') return 'auto';
+    return v.toLowerCase() === 'off' ? 'off' : v;
+  }
+
+  /**
+   * Ein Gerät telefoniert (nicht mehr) über eine Bridge: state.json während Anrufen seltener; danach Zurückgehaltenes
+   * (FILE_REQUEST, große Umschläge) nachholen.
+   */
+  onCallMedia(device, on) {
+    this.state.delayMs = this.calls.active ? CALL_SAVE_MS : SAVE_MS;
+    if (on) return;
+    for (const body of this.calls.takeFileRequests(device)) {
+      try {
+        this.media.onRequest(device, body);
+      } catch (err) {
+        this.log(`Datei-Frame ${FrameType.FILE_REQUEST} von ${device.slice(0, 8)}: ${err.message}`);
+      }
+    }
+    this.flushDevice(device);
+  }
+
   /** Eigenes Hello: ein Kontakt, der nichts für andere weiterreicht. */
   hello() {
     return { name: this.name, about: 'Bridge', relay: false, features: FEATURES };
@@ -311,6 +354,7 @@ class Gateway {
     clearTimeout(this.sync.timer);
     clearInterval(this.watchTimer);
     this.watchTimer = null;
+    this.calls.stop();
     this.media.flush();
     this.peers.stop();
     for (const conn of this.bridges.list) {
@@ -364,6 +408,7 @@ class Gateway {
       kind: 'text',
     });
     for (const d of this.owner.devices()) if (this.speaksNet(d)) this.sendSnapshot(d);
+    this.calls.syncDevices();
     return { ok: true };
   }
 
@@ -461,6 +506,13 @@ class Gateway {
           for (const e of this.queue.sendOrder(device)) {
             if (!s.usable) return;
             if (s.known.has(e.id)) continue;
+            // Telefoniert das Gerät (Anruf über die Bridge): Großes erst nach dem Anruf, der Rest in kleinen Happen.
+            if (this.calls.holdBack(device, e.size)) continue;
+            if (this.calls.inCall(device)) {
+              await this.calls.pace(device, s, e.size);
+              if (!s.usable) return;
+              if (s.known.has(e.id) || this.calls.holdBack(device, e.size)) continue;
+            }
             const bytes = this.queue.read(e.id);
             if (!bytes) continue;
             s.known.add(e.id);
@@ -514,7 +566,12 @@ class Gateway {
           caps: n.caps ? JSON.stringify(n.caps) : null,
         });
       }
-      for (const f of c.hello.features || []) if (ours.has(f) && !features.includes(f)) features.push(f);
+      for (const f of c.hello.features || []) {
+        if (!ours.has(f) || features.includes(f)) continue;
+        // Anrufe in MeshUp nur mit Call-Link: calls im hello der Bridge und nicht --call-socket off.
+        if (f === 'call.v2' && (!c.hello.calls || this.callSocketFor(c) === 'off')) continue;
+        features.push(f);
+      }
     }
     return {
       $type: 'net-hello',
@@ -569,13 +626,17 @@ class Gateway {
       this.media.onSession(device);
       // Bekannter Online-Status (frisch): gleich mit – der Punkt in der Chatliste steht dann schon nach dem Aufwachen.
       if (this.speaksNet(device)) this.sendAllCachedPresence(s);
+      // Anrufe: Die Bridge erfährt sofort, dass das Gerät da ist (und was es kann).
+      this.calls.syncDevices();
     }
     this.flushDevice(device);
     // Quittungen der letzten Zeit (MeshEngine.onLinkUp, Schritt 3): Ging eine verloren, weil die Verbindung gerade
     // wechselte, wartet das Gerät sonst bis zum nächsten Neuverbinden.
     const recent = this.seen.recent(this.now() - DONE_SYNC_MS);
     for (let i = 0; i < recent.length; i += 1000) s.send(FrameType.DONE, Buffer.concat(recent.slice(i, i + 1000).flatMap(([id, secret]) => [Buffer.from(id, 'hex'), secret])));
-    // Inventar der übrigen Warteschlangen: Geräte mit Weiterleitung nehmen sie für die anderen eigenen Geräte mit.
+    // Inventar der übrigen Warteschlangen: Geräte mit Weiterleitung nehmen sie für die anderen eigenen Geräte mit – nicht,
+    // solange das Gerät telefoniert (das wäre Massenverkehr; die nächste Verbindung bringt es).
+    if (this.calls.inCall(device)) return;
     const others = this.owner
       .devices()
       .filter((d) => d !== device)
@@ -587,6 +648,7 @@ class Gateway {
   onSessionClosed(s) {
     this.media.onSessionClosed(s.key);
     this.dropWatches(s.key);
+    this.calls.syncDevices();
     // Wartet noch etwas Weckendes, gleich wecken (das Gerät schläft vermutlich ein) – Übergebenes nur nach REWAKE_MS.
     if (this.owner.isOwnerDevice(s.key)) this.wake(s.key, s.since);
   }
@@ -608,6 +670,8 @@ class Gateway {
         break;
       }
       case FrameType.WANT:
+        // Während eines Anrufs nichts für andere Geräte mitgeben (Massenverkehr); die nächste Verbindung fragt wieder.
+        if (this.calls.inCall(s.key)) break;
         for (let i = 0; i + 16 <= body.length; i += 16) {
           const id = body.subarray(i, i + 16).toString('hex');
           const bytes = this.queue.read(id);
@@ -645,7 +709,10 @@ class Gateway {
         if (!this.owner.isOwnerDevice(s.key) || body.length < 2) break;
         try {
           if (type === FrameType.FILE_QUERY) this.media.onQuery(s.key, body);
-          else if (type === FrameType.FILE_REQUEST) this.media.onRequest(s.key, body);
+          // Blöcke (256–512 KiB) erst nach dem Anruf: Telefoniert das Gerät, wartet die Anfrage (höchstens 30 s).
+          else if (type === FrameType.FILE_REQUEST) {
+            if (!this.calls.deferFileRequest(s.key, body)) this.media.onRequest(s.key, body);
+          }
           else if (type === FrameType.FILE_HAVE) this.media.onHave(s.key, body);
           else this.media.onChunk(s.key, body);
         } catch (err) {
@@ -676,8 +743,14 @@ class Gateway {
         this.onWatch(s.key, w.chatId, w.watching);
         break;
       }
+      case FrameType.CALL_SIGNAL:
+      case FrameType.CALL_AUDIO:
+      case FrameType.CALL_VIDEO:
+        // Anrufe über eine Bridge (call.v2): an den Call-Link der Bridge des Chats bzw. Ersatz-Ablehnung (calls.js).
+        this.calls.fromDevice(s, type, body);
+        break;
       default:
-        break; // Tippen, Präsenz, Anrufe, Dateien … kennt die Bridge (noch) nicht
+        break; // Tippen, Präsenz … kennt die Bridge nicht
     }
   }
 
@@ -714,6 +787,7 @@ class Gateway {
       this.sendProfile([d]);
     }
     for (const d of r.newlyRevoked) this.peers.session(d)?.close();
+    this.calls.syncDevices();
     return r;
   }
 
@@ -1368,7 +1442,9 @@ class Gateway {
   onBridgeConnected(conn, hello) {
     const b = hello.bridge || {};
     const st = this.state.data;
-    const next = { ...b, features: hello.features || [] };
+    // Anrufe (call.v2): calls nur, wenn die Bridge sie anbietet – sonst bleibt der gespeicherte Stand wie vorher.
+    const calls = conn.link.calls;
+    const next = { ...b, features: hello.features || [], ...(calls ? { calls } : {}) };
     const changed = JSON.stringify(conn.data.hello) !== JSON.stringify(next);
     conn.data.hello = next;
     this.state.save();
@@ -1405,6 +1481,8 @@ class Gateway {
     // Schaut gerade jemand hin, erfährt es auch eine neu gestartete Bridge gleich.
     for (const chatId of this.watching.keys()) if (this.bridges.forChat(chatId) === conn) this.presenceToBridge(chatId, true);
     this.compat.onBridgeState(true);
+    // Anrufe: Call-Link starten (bzw. stoppen, wenn die Bridge keine mehr anbietet).
+    this.calls.onBridge(conn);
   }
 
   onBridgeDisconnected(conn) {
@@ -2002,6 +2080,7 @@ class Gateway {
       watching: this.watching.size,
       peers: this.peers.stats(),
       wake: this.waker.counts,
+      calls: this.calls.stats(),
     };
   }
 }

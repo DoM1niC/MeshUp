@@ -25,6 +25,11 @@
  *                           Token aus einer Datei (etwa systemd LoadCredential); ohne Namen für die erste Bridge
  *   Umgebung MESHUP_GATEWAY_BRIDGE_TOKEN_<NAME> (Name in Großbuchstaben, „-“ → „_“): Token der Bridge <name>.
  *   Vorrang je Bridge: Datei, dann MESHUP_GATEWAY_BRIDGE_TOKEN_<NAME>, dann (nur die erste) --bridge-token.
+ *   --call-socket auto|off|<pfad>[,<name>=auto|off|<pfad>…]
+ *                           Call-Link für Anrufe in MeshUp (call.v2, docs/call-link.md) je Bridge. Standard auto: den Pfad
+ *                           nennt die Bridge in ihrem hello (calls.socket), nur dann gibt es einen. off: keine Anrufe über diese
+ *                           Bridge (das Gateway nennt ihr call.v2 nicht). Ohne Namen gilt auto bzw. off für alle Bridges, ein
+ *                           Pfad für die erste; <name>=… für eine bestimmte (Reihenfolge zählt: „off,main=auto“).
  *   --name <Name>           Name des Kontakts in der App (Standard MeshUp-Bridge)
  *   --compat on|off         Kompatibilitätsmodus (Standard off; Übergang bis zur App mit Bridge-Unterstützung)
  *   --wake-hosts <h,…>      Weckrufe nur an diese Rechner (Standard: alle mit https)
@@ -118,6 +123,32 @@ function bridgeOptions(args, env = process.env) {
   return out;
 }
 
+/**
+ * Call-Link je Bridge aus --call-socket (siehe Kopf): {Name → „auto“ | „off“ | absoluter Pfad}. Wirft bei unbekannten
+ * Bridges und relativen Pfaden.
+ */
+function callSocketOptions(args, bridges, env = process.env) {
+  const out = {};
+  for (const b of bridges) out[b.name] = 'auto';
+  const raw = opt(args, 'call-socket', 'auto', env);
+  if (raw === true) return out;
+  for (const item of list(raw)) {
+    const { name, value } = named(item);
+    const lower = value.toLowerCase();
+    const v = lower === 'auto' || lower === 'off' ? lower : value;
+    if (v !== 'auto' && v !== 'off' && !path.isAbsolute(v)) throw new Error(`--call-socket: „${value}“ ist weder auto, off noch ein absoluter Pfad`);
+    if (name) {
+      if (!(name in out)) throw new Error(`--call-socket: keine Bridge „${name}“`);
+      out[name] = v;
+    } else if (v === 'auto' || v === 'off') {
+      for (const k of Object.keys(out)) out[k] = v;
+    } else if (bridges[0]) {
+      out[bridges[0].name] = v;
+    }
+  }
+  return out;
+}
+
 function options(args, env = process.env) {
   const dataDir = path.resolve(opt(args, 'data', path.join(__dirname, '..', '..', 'data-gateway'), env));
   const nodes = list(opt(args, 'node', 'mesh-node1.3xd.eu:47480', env));
@@ -129,6 +160,7 @@ function options(args, env = process.env) {
     listen: listen === true ? null : listen,
     advertise: list(opt(args, 'advertise', null, env)).length ? list(opt(args, 'advertise', null, env)) : [...nodes, ...(listen && listen !== true ? [listen] : [])],
     bridges,
+    callSockets: callSocketOptions(args, bridges, env),
     name: opt(args, 'name', 'MeshUp-Bridge', env),
     compat: on(opt(args, 'compat', 'off', env)),
     wakeHosts: list(opt(args, 'wake-hosts', null, env)),
@@ -278,4 +310,4 @@ async function main(argv = process.argv.slice(2)) {
   process.on('SIGINT', stop);
 }
 
-module.exports = { main, parse, options, bridgeOptions };
+module.exports = { main, parse, options, bridgeOptions, callSocketOptions };

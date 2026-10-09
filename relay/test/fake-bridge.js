@@ -57,6 +57,8 @@ class FakeBridge extends EventEmitter {
     this.mediaGets = []; // media.get-Anfragen (uri, offset, request, noRequest)
     this.features = ['media.v1', 'backfill.v1', 'login.v1', 'cmd.v1', 'story.style', 'media.request', 'ghost.info', 'cmd.chat'];
     this.caps = { ffmpeg: false };
+    /** Anrufe in MeshUp (call.v2): calls im hello ({socket, proto, audio, video, group}), null = keine. */
+    this.calls = null;
   }
 
   /** Ein Medium, das die Bridge per media.get liefert (expired: nur mit request: true). Liefert die URI. */
@@ -132,6 +134,8 @@ class FakeBridge extends EventEmitter {
             features: this.features,
             maxFrame: 4194304,
             ...(resyncNeeded ? { resyncNeeded: true } : {}),
+            // Wie die Bridge: calls nur, wenn das Gateway call.v2 nennt.
+            ...(this.calls && (b.features || []).includes('call.v2') ? { calls: this.calls } : {}),
             bridge: {
               version: this.version,
               sourceUrl: 'https://example.invalid/meshup-bridge',

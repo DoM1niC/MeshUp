@@ -172,8 +172,8 @@ test('bye: falsches Token → kein Anschluss, neuer Versuch mit Pause; replaced 
   await until(() => bridge.hellos.length >= 3, 4000, 'erneute Versuche');
   assert.equal(link.connected, false);
   assert.ok(byes.every((r) => r === 'unauthorized'));
-  // Die Pause wächst (50, 100, 200 … ms).
-  assert.ok(link.backoff >= 400, `Pause ${link.backoff}`);
+  // Die Pause wächst (50, 100, 200 … ms): Beim dritten hello sind mindestens zwei Versuche gescheitert.
+  assert.ok(link.backoff >= 200, `Pause ${link.backoff}`);
 
   // Richtiges Token: verbunden; ein zweiter Client verdrängt den ersten.
   bridge.token = 'geheim';
@@ -225,11 +225,13 @@ test('Stau: Ton wird über 64 KiB Ungeschriebenem verworfen, Signale nie – und
   const key = Buffer.from(KEY, 'hex');
   let sent = 0;
   let dropped = 0;
-  for (let i = 0; i < 20000; i++) {
+  // Erst füllt sich der Puffer des Kernels (je nach System 200 KiB bis 16 MiB), dann der des Sockets: senden, bis verworfen
+  // wird, danach noch 1000 – die alle verworfen werden.
+  for (let i = 0; dropped < 1000 && i < 400000; i++) {
     if (link.sendMedia(Kind.AUD, key, audio(i))) sent++;
     else dropped++;
   }
-  assert.ok(dropped > 0, 'Ton verworfen');
+  assert.equal(dropped, 1000, 'Ton verworfen');
   assert.ok(link.backlog <= MEDIA_BACKLOG_MAX + 4 + 1 + 32 + 165, `Stau ${link.backlog}`);
   assert.equal(link.stats.dropped, dropped);
   // Signale gehen trotzdem raus (hinter dem Ton im Socket).
