@@ -155,6 +155,10 @@ class FakeCallBridge extends EventEmitter {
     return this.write(this.client, Kind.AUD, key, Buffer.from(body));
   }
 
+  sendVid(key, body) {
+    return this.write(this.client, Kind.VID, key, Buffer.from(body));
+  }
+
   /** Beliebige Bytes (kaputte Rahmen). */
   sendRaw(bytes) {
     return this.client?.write(bytes);

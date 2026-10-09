@@ -30,6 +30,12 @@ const { FrameType } = require('../mesh/securelink');
 const { FEATURE_NET_CALLS } = require('./owner');
 const { CallLink, Kind } = require('./calllink');
 
+/**
+ * Bild an ein Gerät (CALL_VIDEO): ab so viel Ungeschriebenem im Socket verwerfen. Größer als beim Ton (4,6 KiB), damit
+ * ein Schlüsselbild in mehreren Fragmenten nicht mittendrin abreißt; die App fordert bei einer Lücke ein neues an.
+ */
+const VIDEO_REALTIME_MAX = 96 * 1024;
+
 /** CallSignal-Typen und -Gründe (Payload.kt; 4–6 neu mit Stufe 3). */
 const Type = { OFFER: 1, RINGING: 2, ACCEPT: 3, REJECT: 4, END: 5, RESUME: 10 };
 const Reason = { DECLINED: 0, BUSY: 1, ELSEWHERE: 2, DECLINED_ELSEWHERE: 3, NET_FAILED: 4, NET_UNAVAILABLE: 5, NO_ANSWER: 6 };
@@ -393,7 +399,7 @@ class NetCallSwitch extends EventEmitter {
       return;
     }
     const backlog = this.gw.peers.backlog(device);
-    const ok = this.gw.peers.sendRealtime(device, kind, body);
+    const ok = kind === Kind.VID ? this.gw.peers.sendRealtime(device, kind, body, VIDEO_REALTIME_MAX) : this.gw.peers.sendRealtime(device, kind, body);
     if (!c) return;
     c.lastAudio = Date.now();
     if (backlog > c.queuedMax) c.queuedMax = backlog;

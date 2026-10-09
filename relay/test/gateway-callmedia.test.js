@@ -89,8 +89,8 @@ async function setup(t, { nets = [{ name: 'main' }], callSockets } = {}) {
     if (n.calls !== false) {
       b.features.push('call.v2');
       const socketPath = path.join(dir, `${n.name}-call.sock`);
-      b.calls = { socket: socketPath, proto: 1, audio: true, video: false, group: false };
-      ctx.call[n.name] = new FakeCallBridge({ socketPath, token: `${n.name}-token`, instance: b.instance });
+      b.calls = { socket: socketPath, proto: 1, audio: true, video: !!n.video, group: false };
+      ctx.call[n.name] = new FakeCallBridge({ socketPath, token: `${n.name}-token`, instance: b.instance, hello: { video: !!n.video } });
       await ctx.call[n.name].listen();
     }
     await b.listen();
@@ -344,6 +344,38 @@ test('Eingehender Anruf: Signale und Ton byte-genau in beide Richtungen, Echtzei
   const rej = signals(frames).find((s) => s.callId === 'direkt');
   assert.deepEqual([rej.type, rej.reason], [Type.REJECT, Reason.DECLINED]);
   assert.equal(cb.sigs.length, 3);
+});
+
+test('Video (Stufe 4): CALL_VIDEO byte-genau in beide Richtungen, große Fragmente am Stück; ohne video im hello verworfen', async (t) => {
+  for (const video of [true, false]) {
+    const ctx = await setup(t, { nets: [{ name: 'main', video }] });
+    const wa = ctx.bridge.main;
+    const cb = ctx.call.main;
+    const { chatId } = wa.setupDm();
+    const a = await pairA(ctx);
+    const frames = callFrames(a);
+    await waitCtl(cb, (m) => m.t === 'dev' && keyOf(m) === a.key && m.up);
+    const callId = video ? 'c-video' : 'c-ohne-video';
+    a.link.send(FrameType.CALL_SIGNAL, encode({ callId, type: Type.OFFER, video: true, net: { chatId } }));
+    await until(() => cb.sigs.length === 1, 3000, 'OFFER bei der Bridge');
+    media(cb, a.key, callId, true);
+    await until(() => ctx.gw.calls.inCall(a.key), 2000, 'media on');
+    // Ein Schlüsselbild in fünf Fragmenten zu 16 KiB von der Bridge, eines vom Gerät.
+    const frag = (n) => Buffer.alloc(16 * 1024, n);
+    for (let i = 0; i < 5; i++) cb.sendVid(a.key, frag(i));
+    a.link.send(FrameType.CALL_VIDEO, frag(9));
+    if (video) {
+      await until(() => frames.filter((f) => f.type === FrameType.CALL_VIDEO).length === 5 && cb.media.some((m) => m.kind === FrameType.CALL_VIDEO), 3000, 'Bild in beide Richtungen');
+      frames.filter((f) => f.type === FrameType.CALL_VIDEO).forEach((f, i) => assert.deepEqual(f.body, frag(i)));
+      const up = cb.media.find((m) => m.kind === FrameType.CALL_VIDEO);
+      assert.equal(up.key, a.key);
+      assert.deepEqual(up.body, frag(9));
+    } else {
+      await wait(300);
+      assert.equal(frames.filter((f) => f.type === FrameType.CALL_VIDEO).length, 0, 'ohne video im hello kein Bild ans Gerät');
+      assert.ok(!cb.media.some((m) => m.kind === FrameType.CALL_VIDEO), 'ohne video im hello kein Bild an die Bridge');
+    }
+  }
 });
 
 test('Zwei Bridges, dieselbe Chat-ID: Signale nach Chat an die richtige Bridge, Chat-IDs in beide Richtungen übersetzt', async (t) => {
