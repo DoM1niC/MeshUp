@@ -10,9 +10,16 @@
  * Höchstens ein Weckruf je Gerät alle 30 s; kommt in der Zeit Neues, folgt ein Weckruf, sobald die 30 s um sind (wenn es
  * dann noch schläft). Stille Einträge (stumme Chats, Status, Verlauf, Chat- und Kontaktstände) wecken nie. 404/410 heißt
  * „Adresse vergessen“. Nur https – außer mit insecure (Tests, lokaler ntfy); optional nur an erlaubte Rechner.
+ *
+ * Dringend (urgent, eingehender Anruf über die Bridge, Call-Link wake): eigene Sperre von nur 5 s je Gerät, TTL 30 (ein
+ * Weckruf für ein Klingeln, das längst vorbei ist, nützt nichts), Urgency high. Er zählt als Weckruf, die 30 s für gewöhnliche
+ * beginnen damit neu.
  */
 
 const MIN_INTERVAL_MS = 30000;
+const URGENT_INTERVAL_MS = 5000;
+const URGENT_TTL_S = 30;
+const TTL_S = 60;
 const TIMEOUT_MS = 8000;
 const WAKE_BODY = Buffer.from('wake');
 
@@ -31,7 +38,9 @@ class Waker {
     this.onGone = onGone;
     /** Gerät → {at, timer} */
     this.state = new Map();
-    this.counts = { sent: 0, failed: 0, skipped: 0 };
+    /** Gerät → wann zuletzt dringend geweckt. */
+    this.urgentAt = new Map();
+    this.counts = { sent: 0, failed: 0, skipped: 0, urgent: 0 };
   }
 
   allowed(url) {
@@ -49,15 +58,23 @@ class Waker {
 
   /**
    * Gerät wecken, wenn erlaubt und nicht eben erst geweckt. stillNeeded() wird vor einem aufgeschobenen Weckruf gefragt
-   * (schläft es noch, wartet noch etwas?).
+   * (schläft es noch, wartet noch etwas?). urgent: dringend (eingehender Anruf) – höchstens alle 5 s, nie aufgeschoben.
    */
-  wake(device, url, stillNeeded = () => true) {
+  wake(device, url, stillNeeded = () => true, { urgent = false } = {}) {
     if (!url || !this.allowed(url)) {
       this.counts.skipped++;
       return false;
     }
     const s = this.state.get(device) || { at: -Infinity, timer: null };
     this.state.set(device, s);
+    if (urgent) {
+      if (this.now() - (this.urgentAt.get(device) ?? -Infinity) < URGENT_INTERVAL_MS) return false;
+      this.urgentAt.set(device, this.now());
+      s.at = this.now();
+      this.counts.urgent++;
+      this.post(device, url, URGENT_TTL_S);
+      return true;
+    }
     const wait = s.at + this.interval - this.now();
     if (wait > 0) {
       if (!s.timer) {
@@ -74,11 +91,11 @@ class Waker {
     return true;
   }
 
-  async post(device, url) {
+  async post(device, url, ttl = TTL_S) {
     try {
       const res = await this.fetch(url, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/octet-stream', TTL: '60', Urgency: 'high' },
+        headers: { 'Content-Type': 'application/octet-stream', TTL: String(ttl), Urgency: 'high' },
         body: WAKE_BODY,
         redirect: 'manual',
         signal: AbortSignal.timeout(TIMEOUT_MS),
@@ -117,4 +134,4 @@ class Waker {
   }
 }
 
-module.exports = { Waker, MIN_INTERVAL_MS };
+module.exports = { Waker, MIN_INTERVAL_MS, URGENT_INTERVAL_MS };
