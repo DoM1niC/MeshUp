@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+b016b66 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+7e91a97 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -10564,7 +10564,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+b016b66" : "dev";
+  var VERSION = true ? "0.1.0+7e91a97" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -11307,6 +11307,7 @@
     message_to: 'Message {name}',
     view_info: 'View info',
     member_message: 'Message',
+    member_info_none: 'Your phone has no further info about this person.',
     rename_broadcast: 'Change list name',
     broadcast_name_auto: 'Leave it empty and the list is called “{name}”.',
     delete_broadcast: 'Delete broadcast list',
@@ -12248,6 +12249,7 @@
     message_to: 'Nachricht an {name}',
     view_info: 'Info anzeigen',
     member_message: 'Nachricht',
+    member_info_none: 'Zu dieser Person hat das Handy keine weiteren Infos.',
     rename_broadcast: 'Listennamen ändern',
     broadcast_name_auto: 'Bleibt das Feld leer, heißt die Liste „{name}“.',
     delete_broadcast: 'Broadcast-Liste löschen',
@@ -17701,17 +17703,19 @@ function openMention(id, name = '') {
 }
 
 /**
- * Name bzw. Bild am Absender in einer Gruppe angeklickt: Info zum Mitglied – wie in der App nur zu anderen, nicht anonymen
- * Mitgliedern (Liste wie für die Vorschläge aus „chatInfo“). Ausgetretene haben keine Info mehr.
+ * Name bzw. Bild am Absender in einer Gruppe angeklickt: Info zum Mitglied – sofort, ohne auf die Mitgliederliste zu warten
+ * (das Handy entscheidet). Ist die Liste schon da (Vorschläge nach „@“), bleiben ich und anonyme Mitglieder gleich ohne;
+ * Ausgetretene einer MeshUp-Gruppe auch. In Netz-Gruppen fehlen Absender oft in der gekürzten Liste großer Gruppen –
+ * dort öffnet der Klick trotzdem.
  */
-async function openSenderInfo(key, messageId) {
+function openSenderInfo(key, messageId) {
   const chat = S.open;
   if (!chat || !key) return;
-  const people = mentionPeopleNow(chat) || (await loadMentionPeople(chat));
-  if (S.open !== chat) return;
+  const people = mentionPeopleNow(chat);
   const p = people?.find((x) => x.id === key);
-  // Ohne Liste (Fehler) entscheidet das Handy.
-  if (people && (!p || p.me || p.anonymous)) return;
+  if (p && (p.me || p.anonymous)) return;
+  if (people && !p && !S.chats.find((c) => c.id === chat)?.network) return;
+  if (!people) loadMentionPeople(chat);
   const m = S.msgs.find((x) => x.id === messageId);
   openMemberInfo(chat, { key, name: p?.name || m?.sender || '', avatarId: p?.avatarId ?? m?.senderAvatarId ?? null });
 }
@@ -23351,8 +23355,18 @@ function renderMemberPanel(panel) {
       panel.querySelector('.panel-body').scrollTop = top;
     },
     (e) => {
+      // Lehnt das Handy ab (etwa ein älteres bei einem Absender außerhalb der Mitgliederliste): Bild und Name bleiben, dazu
+      // ein Hinweis statt der Meldung allein.
       if (S.member !== m || S.panel !== 'member') return;
-      panel.replaceChildren(head, h('div', { class: 'panel-body empty-list' }, errorText(e)));
+      panel.replaceChildren(
+        head,
+        h(
+          'div',
+          { class: 'panel-body member-info', 'data-key': m.key },
+          h('div', { class: 'info-hero' }, avatar(m.avatarId, 200, m.name, m.key), h('h2', {}, m.name)),
+          h('div', { class: 'info-card' }, h('div', {}, t('member_info_none')), h('div', { class: 'info-sub' }, errorText(e))),
+        ),
+      );
     },
   );
 }
