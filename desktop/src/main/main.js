@@ -675,17 +675,18 @@ function wireFiles() {
   // Mikrofon für Sprachnachrichten und Anrufe, Kamera und Bildschirm für Videoanrufe – nur für die
   // eigene Oberfläche (aus src/renderer, nichts Nachgeladenes); alles andere nicht. getDisplayMedia
   // kommt hier ohne Medientyp an – welcher Bildschirm, entscheidet der Nutzer (wireScreenShare).
+  // „speaker-selection“: Lautsprecher bzw. Kopfhörer auflisten und wählen (Einstellungen → Audio, setSinkId).
   const ownUi = (wc, url) => (!!wc && wc === win?.webContents) || String(url || '').startsWith('file://');
   const cameraOrMic = (types) => types.length > 0 && types.every((t) => t === 'audio' || t === 'video');
   const mediaTypes = (details) => (details?.mediaTypes?.length ? details.mediaTypes : details?.mediaType ? [details.mediaType] : []);
   electronSession.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => {
     const types = mediaTypes(details);
     // Standort nur für den eigenen Punkt auf der Karte (map.js) – er bleibt auf dem Computer.
-    if (permission === 'geolocation') return callback(ownUi(wc, details?.requestingUrl));
+    if (permission === 'geolocation' || permission === 'speaker-selection') return callback(ownUi(wc, details?.requestingUrl));
     callback(permission === 'media' && ownUi(wc, details?.requestingUrl) && (types.length === 0 || cameraOrMic(types)));
   });
   electronSession.defaultSession.setPermissionCheckHandler((wc, permission, origin, details) => {
-    if (permission === 'geolocation') return ownUi(wc, details?.requestingUrl || origin);
+    if (permission === 'geolocation' || permission === 'speaker-selection') return ownUi(wc, details?.requestingUrl || origin);
     return permission === 'media' && ownUi(wc, details?.requestingUrl || origin) && cameraOrMic([details?.mediaType]);
   });
 }

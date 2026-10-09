@@ -294,13 +294,13 @@ async function scrollRun(page, steps, delta) {
  * MeshUp unsichtbar starten (eigener Datenordner, eigene Ports) und das simulierte Handy mit den Testdaten koppeln.
  * Auch für andere Werkzeuge (motion-e2e.js): liefert Seite, Handy, Zustand der Testdaten und close().
  */
-async function launch({ dir, port, debugPort, width = 1280, height = 800, app = ROOT }) {
+async function launch({ dir, port, debugPort, width = 1280, height = 800, app = ROOT, args = [] }) {
   fs.mkdirSync(dir, { recursive: true });
   fs.rmSync(path.join(dir, 'data'), { recursive: true, force: true });
   const log = fs.createWriteStream(path.join(dir, 'electron.log'));
   const env = { ...process.env, MESHUP_HIDDEN: '1', MESHUP_NO_TRAY: '1', MESHUP_NO_UPDATE: '1', MESHUP_PRINT_PAIRING: '1', MESHUP_DATA_DIR: path.join(dir, 'data'), MESHUP_PORT: String(port) };
   delete env.ELECTRON_RUN_AS_NODE;
-  const child = spawn(require('electron'), [app, `--remote-debugging-port=${debugPort}`, '--lang=de'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(require('electron'), [app, `--remote-debugging-port=${debugPort}`, '--lang=de', ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   child.stderr.pipe(log);
   const exited = new Promise((resolve) => child.once('exit', resolve));
   const pairing = new Promise((resolve, reject) => {

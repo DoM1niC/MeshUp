@@ -5,7 +5,7 @@
    musicEl, isAudioFile, pauseMusic, musicPreview, toggleEmojiPanel, openReactionPicker, attachEmojiSuggest, updateEmojiSuggest, hideEmojiSuggest, emojiUsed,
    MeshNotify, MeshMotion, pollEnded, pollStatus, schedulePollRender, locreqState, locreqUntil, scheduleLocreqRender, locreqConfirm,
    MeshEmoticons, chatRowMenuButton, onChatRowContextMenu, onChatRowMenuKey, MeshImageFile, callDuration, MeshNetCaps,
-   videoNoteEl, sweepVideoNotes, MeshVideoNoteState, MeshMentions, attachMentionSuggest, setFieldMentions, fieldMentions, openMention */
+   videoNoteEl, sweepVideoNotes, MeshVideoNoteState, MeshMentions, attachMentionSuggest, setFieldMentions, fieldMentions, openMention, MeshAudioDevices */
 
 /*
  * Oberfläche von MeshUp am Computer. Alle Daten kommen per RPC vom Handy (window.meshup.rpc);
@@ -1831,7 +1831,8 @@ async function voiceAudio(m) {
   if (S.audio?.id === m.id) return S.audio.el;
   S.audio?.el.pause();
   const url = await loadMedia(m.id, { message: m.id });
-  const a = new Audio(url);
+  // Außerhalb des Dokuments: beim Wiedergabegerät aus Einstellungen → Audio selbst anmelden.
+  const a = MeshAudioDevices.media(new Audio(url));
   a.preservesPitch = true;
   a.playbackRate = S.voiceSpeed;
   S.audio = { id: m.id, el: a, ms: m.voice?.ms || 0 };

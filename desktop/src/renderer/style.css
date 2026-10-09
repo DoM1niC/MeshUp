@@ -10184,6 +10184,39 @@ label.set-row {
   background: var(--border);
 }
 
+/* Einstellungen → Audio: Test unter der Auswahl, mit Pegel des Mikrofons */
+.audio-hint {
+  padding-top: 12px;
+}
+
+.set-row.audio-test {
+  min-height: 52px;
+  padding-left: 60px;
+  gap: 14px;
+}
+
+.audio-meter {
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--border);
+  overflow: hidden;
+  opacity: 0.45;
+  transition: opacity var(--motion-fast, 120ms) ease;
+}
+
+.audio-meter.on {
+  opacity: 1;
+}
+
+.audio-meter i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: left center;
+}
+
 .set-profile {
   display: flex;
   align-items: center;

@@ -1,6 +1,6 @@
 'use strict';
 /* global api, S, h, icon, t, toast, errorText, bytes, loadMedia, saveMessageFile, openMessageFile, fetchToPhone, phoneProgress,
-   pauseVideos, downloadBar, speedLabel, VOICE_SPEEDS, MeshMusicInfo, setImageSource */
+   pauseVideos, downloadBar, speedLabel, VOICE_SPEEDS, MeshMusicInfo, setImageSource, MeshAudioDevices */
 
 /*
  * Musik und andere Tondateien im Chat wie in der App: Cover (vom Handy aus den Tags oder das mitgeschickte
@@ -123,7 +123,8 @@ async function musicAudio(m) {
     now.loading = false;
   }
   if (musicNow !== now) throw Object.assign(new Error('superseded'), { name: 'AbortError' });
-  const a = new Audio(r.url);
+  // Außerhalb des Dokuments: beim Wiedergabegerät aus Einstellungen → Audio selbst anmelden.
+  const a = MeshAudioDevices.media(new Audio(r.url));
   a.preservesPitch = true;
   a.playbackRate = currentMusicSpeed();
   now.el = a;

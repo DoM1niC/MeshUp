@@ -1,16 +1,23 @@
 'use strict';
-/* global MeshCallCodec */
+/* global MeshCallCodec, MeshAudioDevices */
 
 /*
  * Ton eines Anrufs in der Oberfläche: AudioContext mit 16 kHz, Mikrofon mit Echo- und
  * Rauschunterdrückung und automatischer Lautstärke → AudioWorklet (callworklet.js) → Pakete ans
  * Handy; Pakete vom Handy → Worklet (Jitterpuffer je Teilnehmer, gemischt) → Lautsprecher.
  * Dazu die Töne – Klingeln, Freizeichen, Piepen beim Wiederverbinden –, erzeugt statt aus Dateien.
+ *
+ * Mikrofon und Lautsprecher aus Einstellungen → Audio (audiodevices.js). Wird dort während des Anrufs
+ * umgestellt oder ein Headset abgezogen bzw. angesteckt, wechselt der Anruf das Mikrofon, ohne abzubrechen.
  */
 const MeshCallAudio = (() => {
+  // Ohne automatische Lautstärkeregelung: sie zieht Pausen hoch und lässt die Stimme pumpen.
+  const MIC = { echoCancellation: true, noiseSuppression: true, autoGainControl: false, channelCount: 1 };
   let ctx = null;
   let node = null;
   let mic = null;
+  let source = null;
+  let switching = null;
   let starting = null;
   let generation = 0;
   let sending = false;
@@ -34,14 +41,11 @@ const MeshCallAudio = (() => {
     starting = (async () => {
       let stream = null;
       try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          // Ohne automatische Lautstärkeregelung: sie zieht Pausen hoch und lässt die Stimme pumpen.
-          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false, channelCount: 1 },
-        });
+        stream = await MeshAudioDevices.mic(MIC);
       } catch (e) {
         console.warn('Mikrofon nicht verfügbar:', e?.name || e);
       }
-      const context = new AudioContext({ sampleRate: MeshCallCodec.RATE, latencyHint: 'interactive' });
+      const context = MeshAudioDevices.context(new AudioContext({ sampleRate: MeshCallCodec.RATE, latencyHint: 'interactive' }));
       try {
         await context.audioWorklet.addModule('callcodec.js');
         await context.audioWorklet.addModule('callworklet.js');
@@ -60,7 +64,8 @@ const MeshCallAudio = (() => {
             onLevels(e.data);
           }
         };
-        if (stream) context.createMediaStreamSource(stream).connect(worklet);
+        const input = stream ? context.createMediaStreamSource(stream) : null;
+        input?.connect(worklet);
         worklet.connect(context.destination);
         worklet.port.postMessage({ type: 'sending', on: sending });
         await context.resume();
@@ -68,7 +73,9 @@ const MeshCallAudio = (() => {
         ctx = context;
         node = worklet;
         mic = stream;
+        source = input;
         micOk = !!stream;
+        watchMic(stream);
         return micOk;
       } catch (e) {
         stopTracks(stream);
@@ -86,16 +93,60 @@ const MeshCallAudio = (() => {
   function stop() {
     generation++;
     starting = null;
+    switching = null;
     node?.port.postMessage({ type: 'stop' });
     node?.disconnect();
+    source?.disconnect();
     stopTracks(mic);
     ctx?.close().catch(() => {});
     ctx = null;
     node = null;
     mic = null;
+    source = null;
     micOk = false;
     last = null;
   }
+
+  /** Endet die Spur (Gerät abgezogen), zum nächsten passenden Mikrofon wechseln – sonst bliebe der Anruf stumm. */
+  function watchMic(stream) {
+    stream?.getAudioTracks()[0]?.addEventListener('ended', () => {
+      if (mic === stream) switchMic();
+    });
+  }
+
+  /** Laufender Anruf: Mikrofon neu öffnen (anderes Gerät gewählt, angesteckt oder abgezogen) und ans Worklet hängen. */
+  function switchMic() {
+    if (!node || !ctx) return Promise.resolve(micOk);
+    if (switching) return switching;
+    const gen = generation;
+    switching = (async () => {
+      let stream = null;
+      try {
+        stream = await MeshAudioDevices.mic(MIC);
+      } catch (e) {
+        console.warn('Mikrofon nicht verfügbar:', e?.name || e);
+      }
+      if (gen !== generation || !node || !ctx) {
+        stopTracks(stream);
+        return false;
+      }
+      source?.disconnect();
+      stopTracks(mic);
+      mic = stream;
+      source = stream ? ctx.createMediaStreamSource(stream) : null;
+      source?.connect(node);
+      micOk = !!stream;
+      watchMic(stream);
+      return micOk;
+    })().finally(() => {
+      if (gen === generation) switching = null;
+    });
+    return switching;
+  }
+
+  MeshAudioDevices.onChange(({ inputChanged }) => {
+    if (inputChanged && node) switchMic();
+  });
 
   /** Eigenen Ton senden (verbunden und nicht stumm)? */
   function setSending(on) {
@@ -156,7 +207,7 @@ const MeshCallTones = (() => {
 
   function context() {
     clearTimeout(idle);
-    if (!ctx || ctx.state === 'closed') ctx = new AudioContext({ latencyHint: 'playback' });
+    if (!ctx || ctx.state === 'closed') ctx = MeshAudioDevices.context(new AudioContext({ latencyHint: 'playback' }));
     ctx.resume().catch(() => {});
     return ctx;
   }

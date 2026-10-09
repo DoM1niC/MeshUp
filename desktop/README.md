@@ -175,6 +175,15 @@ Was geht:
   koppeln, entkoppeln bzw. abmelden), Tastaturkürzel, Hilfe und Info (Version, Updates, Lizenz); am Computer dazu
   Allgemein (Beim Anmelden starten, Im Infobereich starten, Im App-Menü anzeigen). Gemerkt auf
   diesem Computer bzw. in diesem Browser
+- **Audio** (Einstellungen → Audio, `src/renderer/audiodevices.js`): Aufnahme- und Wiedergabegerät wählen – Mikrofon
+  bzw. Lautsprecher oder Kopfhörer, vorn „Systemstandard (Name)“. Gilt für alles mit Ton: Sprachnachrichten aufnehmen und
+  abspielen, Anrufe samt Klingel- und Freizeichen, Videos, Videonotizen, Musik und Status. Darunter „Mikrofon testen“ mit
+  Pegel und „Testton abspielen“. Gemerkt werden ID und Name (findet das Gerät auch nach neuer ID wieder); ist das gewählte
+  nicht angeschlossen, steht es als „nicht angeschlossen“ da und MeshUp nimmt das Standardgerät, bis es wieder da ist.
+  Während eines Anrufs wechselt das Mikrofon mit, ohne dass der Anruf abbricht (auch beim Ab- und Anstecken eines
+  Headsets). Im Browser fragt die Seite einmal nach dem Mikrofon, damit sie die Geräte nennen kann; ohne
+  `setSinkId` (Safari) bleibt nur das Mikrofon zur Wahl, ohne `AudioContext.setSinkId` (Firefox) laufen Anrufe über das
+  Standardgerät
 - **Profil bearbeiten** (Stufe 16): Name, Info und Profilbild (hochladen, entfernen, ansehen) – das Handy speichert und
   verteilt sie wie der Profil-Editor der App; dazu die MeshUp-ID zum Kopieren
 - **Anrufliste** (Stufe 16) wie in der App: Richtung als Pfeil, verpasste rot, gleiche hintereinander als „(2)“, Dauer;
@@ -585,6 +594,7 @@ node tools/scroll-e2e.js --dir "$PWD/build-test/scroll" --shots build-test/shots
 node tools/composer-e2e.js --dir "$PWD/build-test/composer" --shots build-test/shots  # Mikrofon ↔ Senden-Knopf wie bei Element X: Tippen, Emoji, Senden, Entwurf, Bearbeiten (Ports 47595, 9453)
 node tools/format-e2e.js --dir "$PWD/build-test/format" --shots build-test/shots  # Formatierung wie bei WhatsApp: Blase, Zitat, Chatliste, Strg+B/I/Umschalt+X/M, Formatleiste, Benachrichtigung ohne Markierungen, XSS als Text (Ports 47615, 9473)
 node tools/desktopentry-e2e.js --dir "$PWD/build-test/desktopentry" --shots build-test/shots  # App-Menü und Autostart unter Linux: unsichtbar wie aus einer AppImage (Attrappe, XDG_DATA_HOME/XDG_CONFIG_HOME im Testordner) – .desktop-Datei, Symbole, Schalter unter Einstellungen → Allgemein, Autostart-Datei, Start mit --autostart, verschobene AppImage, zweiter Start, Abschalten (Ports 47625, 9483)
+node tools/audio-e2e.js --dir "$PWD/build-test/audio" --shots build-test/shots  # Audiogeräte: Liste mit Systemstandard, Wiedergabegerät für <audio>/<video>, new Audio() und AudioContext, zurück auf Standard, gewähltes Mikrofon, „nicht angeschlossen“ mit Rückfall, Mikrofon testen, Testton (Ports 47735, 9593)
 node tools/motion-e2e.js --dir "$PWD/build-test/motion" --shots build-test/shots  # Bewegung: Chatwechsel (gemerkte Stelle, Platzhalter), neue Nachrichten, Haken/Reaktion ohne Neuaufbau, Chatliste (FLIP), Menü ⋮, Leiste, Dialog, „Nach unten“, „weniger Bewegung“, Schalter „Animationen“, schmales Fenster; Bildfolgen hell/dunkel (Ports 47635, 9493)
 node tools/perf-bench.js --dir "$PWD/build-test/perf" [--app <älterer desktop-Ordner>]  # Leistung: Chatliste, Chatwechsel, Ereignisse und Scrollen im langen Verlauf (600 Nachrichten) – Hauptthread-Zeit, Layouts, neue Elemente (Ports 47640, 9640)
 node tools/mention-e2e.js --dir "$PWD/build-test/mention" --shots build-test/shots  # Erwähnungen in Gruppen (Stufe 21): „@“ in der Chatliste, Blase mit eigenen Namen und stärkerer eigener Erwähnung, Klick → Chat mit Info, Vorschläge über dem Feld (zuerst „@alle“, ohne mich, gefiltert; Enter/Tab/Klick ohne Senden, Esc), Rücktaste löscht ganz, Senden/Bearbeiten mit mentions, Entwurf, kein „@“ im Einzelchat bzw. mit älterer App, hell/dunkel (Ports 47665, 9525)

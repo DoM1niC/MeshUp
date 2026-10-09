@@ -1,7 +1,7 @@
 'use strict';
 /* global api, S, h, setChildren, icon, t, toast, errorText, closeFloating, KIND, loadMedia, bytes, duration, renderComposer, renderMessages, fmtTime, senderOf, overlayRoot, MeshVoiceWave,
    videoTransfer, viewerVideo, leaveViewerVideo, toggleViewerVideo, videoEscape, MeshVoiceLimits, currentChat, MeshMusicInfo, MeshMotion, setImageSource,
-   MeshEmoticons, MeshImageFile, MeshNetCaps */
+   MeshEmoticons, MeshImageFile, MeshNetCaps, MeshAudioDevices */
 
 /*
  * Medien am Computer: Fotos, Videos und Dateien senden (Auswahl, Ziehen & Ablegen, Einfügen aus der
@@ -509,7 +509,8 @@ async function startRecording() {
   let stream;
   try {
     // Ohne automatische Lautstärkeregelung, wie bei Anrufen: die Aufnahme bleibt so laut, wie gesprochen wird.
-    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false } });
+    // Mit dem Mikrofon aus Einstellungen → Audio (audiodevices.js).
+    stream = await MeshAudioDevices.mic({ echoCancellation: true, noiseSuppression: true, autoGainControl: false });
   } catch {
     toast(t('mic_denied'));
     return;

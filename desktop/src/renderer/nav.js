@@ -1,7 +1,7 @@
 'use strict';
 /* global S, h, icon, t, api, avatar, toast, errorText, canUse, lockTitle, closeFloating, renderSidebar, renderConversation, openChat,
    chatTime, shortIdText, placeNear, menuButton, openAvatarViewer, openRelinkDialog, confirmUnlink, themeChoice, setTheme, netBadge,
-   startCall, groupCallDialog, callBusy, callsAvailable, toggledShut, MeshEmoticons */
+   startCall, groupCallDialog, callBusy, callsAvailable, toggledShut, MeshEmoticons, MeshAudioDevices */
 
 /*
  * Leiste links wie die Navigationsleiste der App bzw. von WhatsApp Web: Chats, Status und Anrufe, unten Einstellungen
@@ -10,8 +10,8 @@
  *
  * Hier außerdem die Bereiche selbst:
  *   - Anrufe: die Anrufliste vom Handy (Stufe 16, Anfrage „calls“ und Ereignis „calls“), Zähler für neue verpasste.
- *   - Einstellungen: was dieser Computer bzw. Browser selbst einstellt (Design, Benachrichtigungen …), dazu das
- *     verknüpfte Handy, Tastaturkürzel und Hilfe. Andere Teile hängen eigene Zeilen über das Ereignis
+ *   - Einstellungen: was dieser Computer bzw. Browser selbst einstellt (Design, Benachrichtigungen, Audiogeräte …),
+ *     dazu das verknüpfte Handy, Tastaturkürzel und Hilfe. Andere Teile hängen eigene Zeilen über das Ereignis
  *     „meshup-settings“ ein (motion.js, emoticons.js, update.js, desktopentry.js – im Menü ⋮ stehen sie nicht mehr).
  *   - Profil: Name, Info und Profilbild – geändert auf dem Handy (Stufe 16, Anfrage „profileSet“).
  */
@@ -131,6 +131,7 @@ function setNotifyPref(key, value) {
 }
 
 function openSettingsPage(page) {
+  if (page !== 'audio') MeshAudioDevices.stopTest();
   S.settingsPage = page;
   renderSidebar();
 }
@@ -226,6 +227,7 @@ function settingsSidebar() {
       hasSettingsExtras('general') ? setRow({ iconName: 'laptop', title: t('settings_general'), sub: t('settings_general_sub'), onClick: () => openSettingsPage('general') }) : null,
       setRow({ iconName: 'chat', title: t('chats'), sub: t('settings_chats_sub'), onClick: () => openSettingsPage('chats') }),
       setRow({ iconName: 'bell', title: t('settings_notifications'), sub: t('settings_notifications_sub'), onClick: () => openSettingsPage('notifications') }),
+      setRow({ iconName: 'volume', title: t('settings_audio'), sub: t('settings_audio_sub'), onClick: () => openSettingsPage('audio') }),
       setRow({ iconName: 'phone', title: t('settings_phone'), sub: `${st.phone?.name || t('phone')} · ${st.connected ? t('connected') : t('not_connected')}`, onClick: () => openSettingsPage('phone') }),
       setRow({ iconName: 'keyboard', title: t('settings_shortcuts'), onClick: () => openSettingsPage('shortcuts') }),
       setRow({ iconName: 'help', title: t('settings_help'), sub: t('settings_help_sub'), onClick: () => openSettingsPage('help') }),
@@ -235,11 +237,11 @@ function settingsSidebar() {
   ];
 }
 
-const SETTINGS_TITLES = { general: 'settings_general', chats: 'chats', notifications: 'settings_notifications', phone: 'settings_phone', shortcuts: 'settings_shortcuts', help: 'settings_help' };
+const SETTINGS_TITLES = { general: 'settings_general', chats: 'chats', notifications: 'settings_notifications', audio: 'settings_audio', phone: 'settings_phone', shortcuts: 'settings_shortcuts', help: 'settings_help' };
 
 function settingsPageEls(page) {
   const back = () => openSettingsPage(null);
-  const body = page === 'general' ? settingsExtras('general') : page === 'chats' ? chatSettings() : page === 'notifications' ? notifySettings() : page === 'phone' ? phoneSettings() : page === 'shortcuts' ? shortcutList() : helpSettings();
+  const body = page === 'general' ? settingsExtras('general') : page === 'chats' ? chatSettings() : page === 'notifications' ? notifySettings() : page === 'audio' ? audioSettings() : page === 'phone' ? phoneSettings() : page === 'shortcuts' ? shortcutList() : helpSettings();
   return [subHead(t(SETTINGS_TITLES[page] || 'settings'), back), h('div', { class: 'chat-list settings-list', 'data-page': page }, body)];
 }
 
@@ -267,6 +269,93 @@ function notifySettings() {
     rows.push(setInfo(t('notify_browser'), t(`notify_browser_${perm}`), ask));
   }
   return [...rows, ...settingsExtras('notifications')];
+}
+
+/** Seite „Audio“ offen? Dann zeichnet eine neue Geräteliste (angesteckt, abgezogen, Erlaubnis) sie neu. */
+function audioPageOpen() {
+  return S.sideMode === 'settings' && S.settingsPage === 'audio';
+}
+
+MeshAudioDevices.onChange(() => {
+  if (audioPageOpen()) renderSidebar();
+});
+
+/**
+ * Aufnahme- und Wiedergabegerät (audiodevices.js) – gilt für Sprachnachrichten, Anrufe, Videos, Musik und Status.
+ * Wie in den Einstellungen von Discord bzw. Teams: Auswahl je Richtung, darunter ein Test (Pegel bzw. Testton).
+ * Ein gewähltes Gerät, das gerade fehlt, bleibt als „nicht angeschlossen“ ausgewählt.
+ */
+function audioSettings() {
+  const A = MeshAudioDevices;
+  const st = A.state();
+  if (!st.known) A.refresh();
+  const options = (side, unnamed) => {
+    const opts = [['', side.defaultLabel ? t('audio_default_named', { name: side.defaultLabel }) : t('audio_default')]];
+    side.list.forEach((d, i) => opts.push([d.id, d.label || t(unnamed, { n: i + 1 })]));
+    // Gemerkt, aber nicht da: weiter ausgewählt zeigen (kommt das Gerät zurück, gilt es wieder).
+    if (side.pref && !side.current && !st.blind) opts.push([side.pref.id || side.pref.label, t('audio_missing', { name: side.pref.label || t(unnamed, { n: 1 }) })]);
+    return opts;
+  };
+  const selected = (side) => (side.current || (side.pref && !st.blind ? side.pref.id || side.pref.label : ''));
+  const choose = (dir, side) => (key) => {
+    if (!key) return A.setDevice(dir, null);
+    const d = side.list.find((x) => x.id === key);
+    if (d) A.setDevice(dir, d);
+  };
+  const rows = [h('p', { class: 'profile-hint audio-hint' }, t('audio_hint'))];
+  if (st.blind) {
+    rows.push(
+      setInfo(
+        t('audio_devices'),
+        t('audio_blind'),
+        h('button', { class: 'pill', onclick: () => A.unlock().catch(() => toast(t('mic_denied'))) }, t('audio_unlock')),
+      ),
+    );
+    return rows;
+  }
+  rows.push(
+    h('div', { class: 'list-label' }, t('audio_input')),
+    setChoice('audio-in', selected(st.input), options(st.input, 'audio_unnamed_input'), choose('input', st.input)),
+    h(
+      'div',
+      { class: 'set-row audio-test' },
+      h(
+        'button',
+        {
+          class: 'pill',
+          onclick: () => {
+            if (A.testing) return A.stopTest();
+            A.testInput((level) => {
+              const bar = document.getElementById('audio-meter-bar');
+              if (!bar) return false;
+              bar.style.transform = `scaleX(${level.toFixed(3)})`;
+              return true;
+            })
+              .then(() => renderSidebar())
+              .catch(() => toast(t('mic_denied')));
+          },
+        },
+        icon('mic'),
+        A.testing ? t('audio_test_mic_stop') : t('audio_test_mic'),
+      ),
+      h('span', { class: `audio-meter${A.testing ? ' on' : ''}`, role: 'meter', 'aria-label': t('audio_test_mic_hint'), 'aria-valuemin': '0', 'aria-valuemax': '1' }, h('i', { id: 'audio-meter-bar' })),
+    ),
+    h('div', { class: 'list-label' }, t('audio_output')),
+  );
+  if (!st.canOutput && !st.canContextOutput) {
+    rows.push(setInfo(t('audio_output'), t('audio_output_unsupported')));
+    return rows;
+  }
+  rows.push(
+    setChoice('audio-out', selected(st.output), options(st.output, 'audio_unnamed_output'), choose('output', st.output)),
+    !st.canContextOutput ? h('p', { class: 'profile-hint' }, t('audio_calls_default')) : null,
+    h(
+      'div',
+      { class: 'set-row audio-test' },
+      h('button', { class: 'pill', onclick: () => A.testOutput().catch((e) => toast(errorText(e))) }, icon('volume'), t('audio_test_out')),
+    ),
+  );
+  return rows;
 }
 
 function phoneSettings() {
