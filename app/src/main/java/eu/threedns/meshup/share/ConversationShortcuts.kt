@@ -35,7 +35,15 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /** Ein Chat, wie er als Shortcut erscheint. */
-data class ShortcutSpec(val conversationId: String, val title: String, val avatarPath: String?, val group: Boolean, val peerKey: String?) {
+data class ShortcutSpec(
+    val conversationId: String,
+    val title: String,
+    val avatarPath: String?,
+    val group: Boolean,
+    val peerKey: String?,
+    /** Einzelchat in einem anderen Netz: x:-ID des Kontakts (für ein fehlendes Profilbild). */
+    val netPeer: String? = null,
+) {
     val id: String get() = ConversationShortcuts.idFor(conversationId)
 }
 
@@ -73,7 +81,13 @@ object ShortcutPicks {
  * Bild ändern. Gelöschte Chats verschwinden auch aus dem Zwischenspeicher von Android; ein auf den
  * Startbildschirm gezogener Shortcut wird deaktiviert („Chat gelöscht“).
  */
-class ConversationShortcuts(private val context: Context, private val db: AppDatabase, private val scope: CoroutineScope) {
+class ConversationShortcuts(
+    private val context: Context,
+    private val db: AppDatabase,
+    private val scope: CoroutineScope,
+    /** Fehlendes Profilbild eines Kontakts im Netz (x:-ID) holen lassen – Networks.ensureAvatar. */
+    private val ensureNetAvatar: suspend (String) -> Unit = {},
+) {
     private val authority = "${context.packageName}.files"
     private val iconDir = File(context.filesDir, "shortcuts")
     private val mutex = Mutex()
@@ -128,10 +142,17 @@ class ConversationShortcuts(private val context: Context, private val db: AppDat
             group = group,
             // x:-IDs sind keine MeshUp-Personen.
             peerKey = conv.peerKey.takeIf { !group && !network },
+            netPeer = conv.peerKey.takeIf { network && !group },
         )
     }
 
     private suspend fun apply(snapshot: Snapshot) = withContext(Dispatchers.IO) {
+        // WhatsApp-Einzelchats ohne (vorhandenes) Profilbild: holen lassen – kommt es, ändert sich die Chatliste und mit ihr
+        // das Symbol im Teilen-Menü. Sonst stünde der Chat dort dauerhaft mit Initialen, wenn sein Bild nie geholt wurde.
+        for (spec in snapshot.picks) {
+            val peer = spec.netPeer ?: continue
+            if (spec.avatarPath == null || !File(spec.avatarPath).exists()) runCatching { ensureNetAvatar(peer) }
+        }
         val existing = ShortcutManagerCompat.getShortcuts(
             context,
             ShortcutManagerCompat.FLAG_MATCH_DYNAMIC or ShortcutManagerCompat.FLAG_MATCH_PINNED or ShortcutManagerCompat.FLAG_MATCH_CACHED,

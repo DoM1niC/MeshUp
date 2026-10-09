@@ -103,7 +103,10 @@ class AppContainer(val app: Application) {
     val media = MediaFiles(app)
 
     /** App-Shortcuts und Direct Share: die letzten Chats im Launcher und im Teilen-Menü. */
-    val shortcuts = eu.threedns.meshup.share.ConversationShortcuts(app, db, appScope)
+    val shortcuts: eu.threedns.meshup.share.ConversationShortcuts = eu.threedns.meshup.share.ConversationShortcuts(app, db, appScope) { peer: String ->
+        val contact: eu.threedns.meshup.data.db.ExtContactEntity? = db.net().extContact(peer)
+        if (contact != null) networks.ensureAvatar(contact)
+    }
     val notifier = Notifier(app, db, settings, shortcuts)
 
     /** Update in der App aus dem Nightly-Release (prüft selbst beim Start und beim Öffnen). */

@@ -44,11 +44,16 @@ class NetPickerState internal constructor(
     private val ext: Map<String, ExtContactEntity>,
     private val networks: Networks,
 ) {
-    /** Zeile wird gezeigt: fehlendes Profilbild eines Kontakts im Netz holen (wie Networks es für Gezeigtes vorsieht). */
+    /**
+     * Zeile wird gezeigt: fehlendes Profilbild eines Kontakts im Netz holen (wie Networks es für Gezeigtes vorsieht) – für
+     * Kontakte ohne Chat ([ChatTarget.start]) wie für Einzelchats im Netz ([ChatTarget.peer]). Bisher nur für Erstere: Ein
+     * WhatsApp-Einzelchat, dessen Bild nie geholt wurde (etwa nach einem Fehlschlag) oder dessen Datei fehlt, blieb in
+     * „Senden an …“ ohne Bild. ensureAvatar holt nur, was fehlt (auch eine gelöschte Datei), jedes Bild nur einmal
+     * gleichzeitig und nach einem Fehlschlag gebremst.
+     */
     fun onShown(t: ChatTarget) {
-        val person = t.start ?: return
-        if (person.avatar != null) return
-        ext[person.id]?.let { networks.ensureAvatar(it) }
+        val id = t.start?.id ?: t.peer ?: return
+        ext[id]?.let { networks.ensureAvatar(it) }
     }
 }
 
