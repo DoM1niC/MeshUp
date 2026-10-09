@@ -226,13 +226,23 @@ function streamAudio(phone, key, freq, amplitude) {
  * macht die Zeitstempel älter, als wären die Bilder unterwegs aufgehalten worden (Stau); screen
  * setzt Flag Bit 2.
  */
-function streamVideo(phone, key, frames, { rotation = 90, from = 0, width = 640, height = 480, fps = 24, screen = false } = {}) {
+function streamVideo(phone, key, frames, { rotation = 90, from = 0, width = 640, height = 480, fps = 24, screen = false, jitter = 0 } = {}) {
   const started = Date.now();
   let n = 0;
+  // jitter (ms): jedes Bild kommt bis zu so viel später an, in Reihenfolge – wie über einen schwankenden Weg.
+  let lastSendAt = 0;
+  const pending = new Set();
+  const deliver = (packets) => {
+    for (const p of packets) phone.send({ t: 'event', e: 'cv', k: key, d: C.toBase64(p) });
+  };
   let skipping = 0;
   const control = {
     lag: 0,
-    stop: () => clearInterval(timer),
+    stop: () => {
+      clearInterval(timer);
+      for (const t of pending) clearTimeout(t);
+      pending.clear();
+    },
     skip: (count) => {
       skipping += count;
     },
@@ -252,7 +262,17 @@ function streamVideo(phone, key, frames, { rotation = 90, from = 0, width = 640,
       const seq = from + n;
       const timestampMs = (Math.round((seq * 1000) / fps) - control.lag) >>> 0;
       const packets = C.splitFrame({ seq, timestampMs, keyframe: f.keyframe, rotation, width, height, config: f.keyframe ? f.config : null, data: f.data, screen }, FAST.maxPacket);
-      for (const p of packets) phone.send({ t: 'event', e: 'cv', k: key, d: C.toBase64(p) });
+      if (!jitter) {
+        deliver(packets);
+        continue;
+      }
+      const at = Math.max(lastSendAt, Date.now() + Math.random() * jitter);
+      lastSendAt = at;
+      const t = setTimeout(() => {
+        pending.delete(t);
+        deliver(packets);
+      }, at - Date.now());
+      pending.add(t);
     }
   }, 10);
   return control;
@@ -614,6 +634,22 @@ async function main() {
         camOn.on === true && again.length > 10 && again[0].keyframe && again[0].seq > lastSeq && drawnOn - drawnOff > 20,
         again[0] ? `${again.length} Bilder ab Nr. ${again[0].seq} (vorher bis ${lastSeq}), Gegenseite ${drawnOn - drawnOff} gezeichnet` : 'keine Bilder',
       );
+    }
+
+    // Schwankender Weg (bis 60 ms je Bild, wie WhatsApp über die Bridge): gezeichnet wird trotzdem im Takt der Aufnahme.
+    if (!echo) {
+      remote.stop();
+      remote = streamVideo(phone, PEER, frames, { rotation: 90, from: remote.next, jitter: 60 });
+      streams.push(remote);
+      await sleep(4000);
+      const shownAt = await page.eval(`CALL.video.receiver('${PEER}').shownAt.slice(-40)`);
+      const gaps = shownAt.slice(1).map((t, i) => t - shownAt[i]);
+      const even = gaps.filter((g) => Math.abs(g - 1000 / 24) <= 12).length;
+      check('Schwankende Ankunft (±60 ms): Bilder im Takt der Aufnahme gezeigt', gaps.length >= 30 && even >= gaps.length * 0.85, `${even} von ${gaps.length} Abständen bei 42±12 ms, Verzögerung ${await page.eval(`Math.round(CALL.video.receiver('${PEER}').playout.delay)`)} ms`);
+      remote.stop();
+      remote = streamVideo(phone, PEER, frames, { rotation: 90, from: remote.next });
+      streams.push(remote);
+      await sleep(500);
     }
 
     // Signale: Schlüsselbild auf Anforderung, Stau senkt die Bitrate, verworfenes Bild ebenso.

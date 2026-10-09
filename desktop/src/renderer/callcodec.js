@@ -3,7 +3,7 @@
 /*
  * Formate und Regeln der Anrufe – genau wie in der App (app/…/meshup/call): IMA-ADPCM (Adpcm.kt),
  * Jitterpuffer (CallAudio.kt mit JitterControl.kt), Videofragmente (VideoPackets.kt) samt
- * VideoReassembler und VideoDelayMonitor, die Bitratenregelung aus VideoSender.kt, das Profil für
+ * VideoReassembler, VideoDelayMonitor und VideoPlayout, die Bitratenregelung aus VideoSender.kt, das Profil für
  * den geteilten Bildschirm (VideoProfile.kt) und was WebCodecs für H.264 braucht (NAL-Einheiten
  * trennen, Codec-Name aus dem SPS).
  *
@@ -544,6 +544,49 @@
     }
   }
 
+  // ---------------------------------------------------------------- Ausgleichspuffer (VideoPlayout.kt)
+
+  const PLAYOUT = { MAX_DELAY_MS: 150, BASE_WINDOW_MS: 10000, JITTER_WINDOW_MS: 3000, DECAY_PER_FRAME_MS: 2, RESET_MS: 2000 };
+
+  /**
+   * Wann ein eingehendes Bild zu zeigen ist (wie VideoPlayout.kt): im Takt seines Zeitstempels (Aufnahme beim Absender),
+   * um so viel verzögert, wie die Ankunft zuletzt schwankte – höchstens maxDelayMs. Minimum von Ankunft − Zeitstempel
+   * über BASE_WINDOW_MS = schnellster Weg, das Größte darüber in JITTER_WINDOW_MS = Verzögerung (sofort hoch, langsam
+   * herunter); ein Sprung um mehr als RESET_MS beginnt neu.
+   */
+  class VideoPlayout {
+    constructor(maxDelayMs = PLAYOUT.MAX_DELAY_MS) {
+      this.maxDelayMs = maxDelayMs;
+      this.base = [];
+      this.jitter = [];
+      this.delay = 0;
+    }
+
+    dueAt(timestampMs, arrival) {
+      const offset = arrival - timestampMs;
+      if (this.base.length && Math.abs(offset - this.base[0][1]) > PLAYOUT.RESET_MS) this.reset();
+      const b = this.base;
+      while (b.length && b[b.length - 1][1] >= offset) b.pop();
+      b.push([arrival, offset]);
+      while (b[0][0] < arrival - PLAYOUT.BASE_WINDOW_MS) b.shift();
+      const fastest = b[0][1];
+      const excess = offset - fastest;
+      const j = this.jitter;
+      while (j.length && j[j.length - 1][1] <= excess) j.pop();
+      j.push([arrival, excess]);
+      while (j[0][0] < arrival - PLAYOUT.JITTER_WINDOW_MS) j.shift();
+      const wanted = Math.min(j[0][1], this.maxDelayMs);
+      this.delay = wanted >= this.delay ? wanted : Math.max(wanted, this.delay - PLAYOUT.DECAY_PER_FRAME_MS);
+      return Math.max(arrival, timestampMs + fastest + this.delay);
+    }
+
+    reset() {
+      this.base = [];
+      this.jitter = [];
+      this.delay = 0;
+    }
+  }
+
   // ---------------------------------------------------------------- Bitrate (VideoSender.kt)
 
   const RATE_CONTROL = { SYNC_INTERVAL_MS: 1000, LOWER_INTERVAL_MS: 500, RAISE_AFTER_MS: 4000, RAISE_INTERVAL_MS: 2000 };
@@ -765,6 +808,8 @@
     isNewer,
     VideoReassembler,
     VideoDelayMonitor,
+    VideoPlayout,
+    PLAYOUT,
     BitrateControl,
     screenProfile,
     screenSize,

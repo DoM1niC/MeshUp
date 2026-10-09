@@ -30,6 +30,9 @@ import kotlinx.coroutines.launch
  *   adb shell am broadcast $D --es cmd photo --es lang de       ungelesenes Foto mit Bildunterschrift von Lena – die
  *                                                              Benachrichtigung zeigt das Bild (nach den Demodaten);
  *                                                              --es from mama --ei days 30: von Mama, 30 Tage alt
+ *   adb shell am broadcast $D --es cmd video-selftest --ei jitter 60   Empfangsweg eines Videoanrufs mit schwankender
+ *                                                              Ankunft (VideoSelfTest): wie gleichmäßig die Bilder
+ *                                                              erscheinen, steht im Log
  *   adb shell am broadcast $D --es cmd notify-avatars --ei after 6  Nachricht von Mehmet ohne Bild, Reaktion von Jonas;
  *                                                              6 s später kommt Mehmets Bild – die Benachrichtigung
  *                                                              erneuert sich still (--es from lena: mit ihrem Bild;
@@ -68,6 +71,7 @@ class DemoDataReceiver : BroadcastReceiver() {
                     "format" -> demo.formatSample(intent.getStringExtra("lang") ?: "de")
                     "photo" -> demo.photoSample(intent.getStringExtra("lang") ?: "de", intent.getStringExtra("from") ?: "lena", intent.getIntExtra("days", 0))
                     "voice" -> demo.voiceSample(intent.getStringExtra("lang") ?: "de")
+                    "video-selftest" -> VideoSelfTest.run(context.applicationContext, intent.getIntExtra("jitter", 60).toLong())
                     "notify-avatars" -> demo.notifyAvatarsSample(intent.getStringExtra("lang") ?: "de", intent.getStringExtra("from") ?: "mehmet", intent.getIntExtra("after", 6).toLong() * 1000)
                     "stories-light" -> demo.lightStories(intent.getStringExtra("lang") ?: "de")
                     "netgroup" -> demo.netGroup()

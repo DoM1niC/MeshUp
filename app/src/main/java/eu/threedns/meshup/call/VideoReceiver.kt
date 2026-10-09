@@ -1,5 +1,6 @@
 package eu.threedns.meshup.call
 
+import android.os.SystemClock
 import android.util.Log
 import android.view.Surface
 import eu.threedns.meshup.mesh.protocol.CallSignal
@@ -21,6 +22,9 @@ class VideoReceiver(
     @Volatile private var released = false
     private val reassembler = VideoReassembler()
     private val delays = VideoDelayMonitor()
+
+    /** Wann ein Bild zu zeigen ist: im Takt des Absenders, nicht im Takt der Ankunft (nur unter [delays]). */
+    private val playout = VideoPlayout()
     private val _remote = MutableStateFlow<RemoteVideo?>(null)
 
     /** Was gerade von diesem Absender zu sehen ist; null = (noch) kein Bild. */
@@ -40,8 +44,10 @@ class VideoReceiver(
         if (released) return
         val (frame, request) = synchronized(reassembler) { reassembler.accept(packet) to reassembler.takeKeyframeRequest() }
         if (frame != null) {
-            if (synchronized(delays) { delays.onFrame(frame.timestampMs) }) sendSignal(CallSignal.VIDEO_SLOW)
-            decoder.submit(frame)
+            val now = SystemClock.elapsedRealtime()
+            val (slow, due) = synchronized(delays) { delays.onFrame(frame.timestampMs) to playout.dueAt(frame.timestampMs, now) }
+            if (slow) sendSignal(CallSignal.VIDEO_SLOW)
+            decoder.submit(frame, due)
         }
         if (request) sendSignal(CallSignal.KEYFRAME)
     }
@@ -49,7 +55,10 @@ class VideoReceiver(
     /** Der Absender hat seine Kamera aus- oder auf Pause geschaltet (oder wechselt das Gerät). */
     fun remoteStopped() {
         synchronized(reassembler) { reassembler.reset() }
-        synchronized(delays) { delays.reset() }
+        synchronized(delays) {
+            delays.reset()
+            playout.reset()
+        }
         decoder.reset()
         _remote.value = null
     }

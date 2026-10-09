@@ -443,3 +443,38 @@ test('Bildschirm-Encoder: Größe aus der Aufnahme, mittiger Ausschnitt, Vorgabe
   // Kamera unverändert: in das Profil eingepasst, mittiger Ausschnitt im selben Seitenverhältnis.
   assert.deepEqual(plain(MV.encodeSize({ x: 0, y: 0, width: 640, height: 480 }, { width: 480, height: 360 })), { width: 480, height: 352, rect: { x: 0, y: 6, width: 640, height: 468 } });
 });
+
+test('VideoPlayout: gleichmäßige Ankunft sofort, schwankende im Takt der Aufnahme (wie VideoPlayoutTest.kt)', () => {
+  const steady = new C.VideoPlayout();
+  for (let i = 0; i < 50; i++) assert.equal(steady.dueAt(i * 40, 1000 + i * 40), 1000 + i * 40);
+  assert.equal(steady.delay, 0);
+
+  const p = new C.VideoPlayout();
+  const wobble = [0, 60, 10, 50, 0, 30, 60, 5, 40, 20];
+  const due = [];
+  for (let i = 0; i < 100; i++) due.push(p.dueAt(i * 40, 1000 + i * 40 + wobble[i % wobble.length]));
+  const steps = due.slice(20).slice(1).map((d, i) => d - due[20 + i]);
+  assert.ok(steps.every((s) => s >= 38 && s <= 42), String(steps));
+  assert.equal(p.delay, 60);
+
+  const capped = new C.VideoPlayout(150);
+  capped.dueAt(0, 1000);
+  capped.dueAt(40, 1440);
+  assert.equal(capped.delay, 150);
+  let t = 80;
+  for (; t < 3600; t += 40) capped.dueAt(t, 1000 + t);
+  const before = capped.delay;
+  capped.dueAt(t, 1000 + t);
+  assert.ok(before < 150);
+  assert.equal(capped.delay, before - C.PLAYOUT.DECAY_PER_FRAME_MS);
+
+  const late = new C.VideoPlayout(50);
+  late.dueAt(0, 1000);
+  assert.equal(late.dueAt(40, 1340), 1340);
+
+  const jump = new C.VideoPlayout();
+  jump.dueAt(0, 1000);
+  jump.dueAt(40, 1100);
+  assert.equal(jump.dueAt(0, 5000), 5000);
+  assert.equal(jump.delay, 0);
+});

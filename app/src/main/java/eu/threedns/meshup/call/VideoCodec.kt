@@ -324,8 +324,11 @@ class H264Decoder(
     /** Kein Decoder auf diesem Gerät funktioniert. */
     private val onFailure: () -> Unit,
 ) {
-    private val queue = ArrayBlockingQueue<VideoFrame>(QUEUE)
+    private val queue = ArrayBlockingQueue<Timed>(QUEUE)
     private val lock = Any()
+
+    /** Ein Bild mit dem Zeitpunkt, zu dem es dekodiert und gezeigt werden soll ([VideoPlayout]). */
+    private class Timed(val frame: VideoFrame, val dueAt: Long)
     private val info = MediaCodec.BufferInfo()
     private val failed = HashSet<String>()
 
@@ -347,6 +350,9 @@ class H264Decoder(
     /** (pts, Drehung, Breite, Höhe, Bildschirm 0/1) der Bilder im Decoder, in Eingabereihenfolge. */
     private val inFlight = ArrayDeque<LongArray>()
 
+    /** Bilder, die auf ihren Zeitpunkt warten, in Ankunftsreihenfolge. */
+    private val held = ArrayDeque<Timed>()
+
     @Volatile private var running = true
 
     @Volatile private var hasCodec = false
@@ -365,7 +371,7 @@ class H264Decoder(
             if (c != null && runCatching { c.setOutputSurface(target) }.isSuccess) return
             releaseCodecLocked(notify = true)
         }
-        queue.clear()
+        dropWaiting()
         onNeedKeyframe()
     }
 
@@ -379,7 +385,7 @@ class H264Decoder(
             surface = null
             releaseCodecLocked(notify = true)
         }
-        queue.clear()
+        dropWaiting()
     }
 
     /** Anrufbildschirm verdeckt: nichts dekodieren, sobald er zurück ist, mit einem Schlüsselbild weiter. */
@@ -389,14 +395,14 @@ class H264Decoder(
             active = on
             if (!on) releaseCodecLocked(notify = true)
         }
-        queue.clear()
+        dropWaiting()
         if (on) onNeedKeyframe()
     }
 
-    /** Vom Netzwerk-Thread; blockiert nie. */
-    fun submit(frame: VideoFrame) {
+    /** Vom Netzwerk-Thread; blockiert nie. [dueAt] = wann zeigen (SystemClock.elapsedRealtime, 0 = sofort). */
+    fun submit(frame: VideoFrame, dueAt: Long = 0) {
         if (!running) return
-        if (!queue.offer(frame)) {
+        if (!queue.offer(Timed(frame, dueAt))) {
             // Decoder kommt nicht nach: verwerfen und mit dem nächsten Schlüsselbild weiter.
             queue.clear()
             overflowed = true
@@ -406,8 +412,14 @@ class H264Decoder(
 
     /** Gegenseite hat ihr Bild ausgeschaltet: Decoder freigeben, die Fläche bleibt. */
     fun reset() {
-        queue.clear()
+        dropWaiting()
         synchronized(lock) { releaseCodecLocked(notify = true) }
+    }
+
+    /** Wartende Bilder verwerfen (neue Fläche, Gegenseite aus, …). */
+    private fun dropWaiting() {
+        queue.clear()
+        synchronized(lock) { held.clear() }
     }
 
     fun release() {
@@ -422,16 +434,39 @@ class H264Decoder(
 
     private fun loop() {
         while (running) {
-            val frame = try {
-                // Mit laufendem Decoder regelmäßig die Ausgabe abholen, sonst schlafen bis zum nächsten Bild.
-                if (hasCodec) queue.poll(POLL_MS, TimeUnit.MILLISECONDS) else queue.take()
+            // Mit laufendem Decoder bzw. wartenden Bildern regelmäßig nachsehen, sonst schlafen bis zum nächsten Bild.
+            val wait = synchronized(lock) {
+                val next = held.firstOrNull()
+                when {
+                    next != null -> (next.dueAt - SystemClock.elapsedRealtime()).coerceIn(0, POLL_MS)
+                    hasCodec -> POLL_MS
+                    else -> -1L
+                }
+            }
+            val incoming = try {
+                when {
+                    wait < 0 -> queue.take()
+                    wait == 0L -> queue.poll()
+                    else -> queue.poll(wait, TimeUnit.MILLISECONDS)
+                }
             } catch (_: InterruptedException) {
                 break
             }
             synchronized(lock) {
                 if (!running) return
                 try {
-                    if (frame != null) feed(frame)
+                    if (incoming != null) {
+                        held.addLast(incoming)
+                        while (true) held.addLast(queue.poll() ?: break)
+                        if (held.size > MAX_HELD) {
+                            // Decoder kommt nicht nach: verwerfen und mit dem nächsten Schlüsselbild weiter.
+                            held.clear()
+                            overflowed = true
+                            onNeedKeyframe()
+                        }
+                    }
+                    val now = SystemClock.elapsedRealtime()
+                    while (held.isNotEmpty() && held.first().dueAt <= now) feed(held.removeFirst().frame)
                     drain()
                     watchdog()
                 } catch (e: Exception) {
@@ -582,7 +617,10 @@ class H264Decoder(
 
     companion object {
         private const val TAG = "VideoDecoder"
-        private const val QUEUE = 6
+        private const val QUEUE = 16
+
+        /** So viele Bilder warten höchstens auf ihren Zeitpunkt (150 ms Ausgleich bei 30 Bildern/s und Reserve). */
+        private const val MAX_HELD = 16
         private const val POLL_MS = 10L
         private const val INPUT_TIMEOUT_US = 10_000L
         private const val MAX_IN_FLIGHT = 32

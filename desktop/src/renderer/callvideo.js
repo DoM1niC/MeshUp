@@ -19,6 +19,9 @@ const MeshVideoCall = (() => {
   const ENCODE_QUEUE = 2;
   const DECODE_QUEUE = 6;
   const MAX_META = 32;
+  /** So viele Bilder warten höchstens auf ihren Zeitpunkt (150 ms Ausgleich bei 30 Bildern/s und Reserve). */
+  const MAX_WAITING = 16;
+  const MAX_SHOWN_AT = 120;
   const MAX_FAILURES = 3;
   /**
    * Ein stehender Bildschirm liefert keine neuen Bilder. Dann das letzte nach dieser Pause noch
@@ -486,6 +489,10 @@ const MeshVideoCall = (() => {
       this.released = false;
       this.reassembler = new C.VideoReassembler(() => performance.now());
       this.delays = new C.VideoDelayMonitor(() => performance.now());
+      /** Wann ein Bild dran ist (Takt des Absenders statt Takt der Ankunft); bis dahin wartet es in waiting. */
+      this.playout = new C.VideoPlayout();
+      this.waiting = [];
+      this.timer = null;
       this.decoder = null;
       this.decoderConfig = null;
       this.decoderSize = '';
@@ -499,6 +506,8 @@ const MeshVideoCall = (() => {
       /** Was gerade von diesem Absender zu sehen ist: {width, height, rotation, screen} oder null. */
       this.remote = null;
       this.stats = { fragmentsIn: 0, framesIn: 0, decoded: 0, drawn: 0, keyRequests: 0, slowReports: 0 };
+      /** Wann die letzten Bilder zu sehen waren (performance.now) – für Tests und die Fehlersuche. */
+      this.shownAt = [];
     }
 
     /** Ein Fragment vom Handy. */
@@ -512,12 +521,45 @@ const MeshVideoCall = (() => {
           this.stats.slowReports++;
           this.sendSignal(C.SIGNAL.VIDEO_SLOW);
         }
-        this.decode(frame);
+        this.schedule(frame, this.playout.dueAt(frame.timestampMs, performance.now()));
       }
       if (this.reassembler.takeKeyframeRequest()) {
         this.stats.keyRequests++;
         this.sendSignal(C.SIGNAL.KEYFRAME);
       }
+    }
+
+    /** Bild zu seinem Zeitpunkt dekodieren (und damit zeigen); was schon dran ist, gleich. */
+    schedule(frame, due) {
+      if (!this.waiting.length && due <= performance.now()) {
+        this.decode(frame);
+        return;
+      }
+      this.waiting.push({ frame, due });
+      if (this.waiting.length > MAX_WAITING) {
+        // Kommt nicht hinterher: verwerfen und mit dem nächsten Schlüsselbild weiter.
+        this.waiting = [];
+        this.needKeyframe();
+        return;
+      }
+      this.flushLater();
+    }
+
+    flushLater() {
+      if (this.timer || !this.waiting.length) return;
+      this.timer = setTimeout(() => {
+        this.timer = null;
+        if (this.released) return;
+        const now = performance.now();
+        while (this.waiting.length && this.waiting[0].due <= now) this.decode(this.waiting.shift().frame);
+        this.flushLater();
+      }, Math.max(0, this.waiting[0].due - performance.now()));
+    }
+
+    dropWaiting() {
+      this.waiting = [];
+      if (this.timer) clearTimeout(this.timer);
+      this.timer = null;
     }
 
     decode(frame) {
@@ -600,6 +642,8 @@ const MeshVideoCall = (() => {
         videoFrame.close();
       }
       this.stats.decoded++;
+      this.shownAt.push(performance.now());
+      if (this.shownAt.length > MAX_SHOWN_AT) this.shownAt.shift();
       const r = this.remote;
       if (!r || r.width !== shown.width || r.height !== shown.height || r.rotation !== shown.rotation || r.screen !== shown.screen) {
         this.remote = shown;
@@ -635,6 +679,8 @@ const MeshVideoCall = (() => {
     remoteStopped() {
       this.reassembler.reset();
       this.delays.reset();
+      this.playout.reset();
+      this.dropWaiting();
       this.releaseDecoder(true);
     }
 
@@ -687,6 +733,7 @@ const MeshVideoCall = (() => {
     release() {
       if (this.released) return;
       this.released = true;
+      this.dropWaiting();
       this.releaseDecoder(false);
       this.canvas = null;
       this.ctx = null;
