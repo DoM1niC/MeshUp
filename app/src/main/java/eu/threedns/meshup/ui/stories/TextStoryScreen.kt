@@ -35,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -88,6 +89,9 @@ fun TextStoryScreen(initialText: String = "") {
     var alsoNet by rememberSaveable { mutableStateOf(settings.netStatusDefault) }
     // Emoticons wie „:)“ beim Tippen zu Emojis (ohne Neustart der Tastatur); ein geteilter Text bleibt, wie er ist.
     val typing = rememberEmoticonTyping(settings.emoticons, initialText, maxLength = Stories.MAX_TEXT)
+    // „@“ im Text: wer den Status sehen darf (StoryMentions.kt).
+    val mentionPeople by produceState(emptyMap<String, eu.threedns.meshup.data.MentionPerson>()) { value = vm.mentionable() }
+    val mentionOutput = remember(typing) { StoryMentionOutput({ typing.mentions }) }
     val text = typing.state.text.toString()
     var background by rememberSaveable { mutableIntStateOf(0) }
     var font by rememberSaveable { mutableIntStateOf(0) }
@@ -136,6 +140,7 @@ fun TextStoryScreen(initialText: String = "") {
             BasicTextField(
                 state = typing.state,
                 inputTransformation = typing.inputTransformation,
+                outputTransformation = mentionOutput,
                 textStyle = TextStoryLayout.style(text, font, shown),
                 cursorBrush = SolidColor(Color.White),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
@@ -168,6 +173,7 @@ fun TextStoryScreen(initialText: String = "") {
                 .windowInsetsPadding(WindowInsets.safeBottom)
                 .padding(horizontal = 12.dp, vertical = 12.dp),
         ) {
+            StoryMentionSuggestions(typing, mentionPeople, Modifier.fillMaxWidth().padding(bottom = 10.dp))
             draft?.let { p ->
                 Box(Modifier.onSizeChanged { previewHeight = it.height }.padding(bottom = 10.dp)) {
                     // Wie später im Status (StoryLinkCard), passend zum gewählten Hintergrund.
@@ -183,7 +189,7 @@ fun TextStoryScreen(initialText: String = "") {
                 if (text.isNotBlank()) {
                     FloatingActionButton(
                         onClick = {
-                            vm.postText(typing.finish(), color, font, shown, alsoNet = alsoNet && netTarget != null)
+                            vm.postText(typing.finish(), color, font, shown, alsoNet = alsoNet && netTarget != null, mentions = typing.mentions)
                             nav.back()
                         },
                         containerColor = Color.White,

@@ -315,6 +315,13 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   Textstatus als Bild wie beim Speichern. Anders als beim Teilen sehen ihn dort alle, auch nach 24 Stunden. Muss ein
   Video erst noch geladen werden, geht es raus, sobald es da ist (`ui/stories/StoryForward.kt`). Auch am Computer und
   im Browser (⋮ im Betrachter, Stufe 23) – das Handy schickt den Status, Textstatus rendert es als Bild
+- **Erwähnungen im Status** wie bei WhatsApp: In der Bildunterschrift bzw. im Textstatus öffnet „@“ die Vorschläge – alle,
+  die den Status sehen dürfen (Status-Datenschutz); wer erwähnt ist, bekommt eine Benachrichtigung „… hat dich in einem
+  Status erwähnt“, die den Status öffnet. Im Betrachter sind Erwähnungen hervorgehoben (die eigene stärker) und führen zur
+  Kontakt-Info (`ui/stories/StoryMentions.kt`, `Payload.Story.mentions`). Ältere Versionen zeigen „@Name“ als Text
+- **Layout (Collage)** wie bei WhatsApp: „Layout“ beim neuen Status, 2 bis 6 Fotos auswählen – je nach Anzahl mehrere
+  Raster, jedes Foto im Feld verschieben und zoomen, lange drücken und ziehen tauscht zwei Felder; „Fertig“ ergibt ein Bild
+  im Hochformat für den Status-Editor (Bildunterschrift, Zeichnen, Erwähnungen) (`ui/stories/StoryCollageScreen.kt`)
 - **Als Status posten** aus dem Chat: Fotos und Videos im Chat (auch Fotos als Datei) per langem Drücken → ⋮ → „Als
   Status posten“ in den Status-Editor – wie aus der Galerie, mit Bildunterschrift, Zeichnen und Zuschnitt; mehrere
   ausgewählte werden je ein eigener Status (`ui/stories/StoryFromChat.kt`). Nur, was ganz auf dem Handy liegt, nicht bei

@@ -71,6 +71,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -214,6 +215,9 @@ fun StoryEditorScreen(
     var drawColor by remember { mutableIntStateOf(StoryOverlayStyle.COLORS[2]) }
     // Bildunterschrift: Emoticons wie „:)“ beim Tippen zu Emojis wie im Eingabefeld des Chats; geteilter Text bleibt.
     val caption = rememberEmoticonTyping(settings.emoticons, initialCaption, maxLength = Stories.MAX_TEXT)
+    // „@“ in der Bildunterschrift: wer den Status sehen darf (StoryMentions.kt).
+    val mentionPeople by produceState(emptyMap<String, eu.threedns.meshup.data.MentionPerson>()) { value = vm.mentionable() }
+    val captionMentions = remember(caption) { StoryMentionOutput({ caption.mentions }) }
     // Linkvorschau zur Bildunterschrift wie im Eingabefeld des Chats (geht mit dem Status mit, „×“ verwirft sie). Der Text
     // wird nur im Effekt gelesen – sonst setzte jeder Tastendruck den ganzen Editor neu zusammen.
     val draft by vm.linkDraft.state.collectAsStateWithLifecycle()
@@ -256,13 +260,15 @@ fun StoryEditorScreen(
     fun send() {
         val list = overlays.toList()
         val lines = strokes.toList()
-        val text = caption.finish().trim().ifBlank { null }
+        // Ungekürzt samt Erwähnungen – das Repository kürzt den Text und rückt die Bereiche mit (Stories.outgoingMentions).
+        val text = caption.finish().takeIf { it.isNotBlank() }
+        val mentions = caption.mentions
         val net = alsoNet && netTarget != null
         if (video) {
-            vm.postVideo(uri, renderVideoOverlay(aspect ?: (9f / 16f), list, lines), text, alsoNet = net, clip = clip)
+            vm.postVideo(uri, renderVideoOverlay(aspect ?: (9f / 16f), list, lines), text, alsoNet = net, clip = clip, mentions = mentions)
         } else {
             val base = bitmap ?: return
-            vm.postImage(renderStoryImage(base, list, lines), text, alsoNet = net)
+            vm.postImage(renderStoryImage(base, list, lines), text, alsoNet = net, mentions = mentions)
         }
         // Mehrere geteilte Fotos/Videos: das nächste im eigenen Editor, sonst zurück.
         val next = queue.firstOrNull()
@@ -497,6 +503,7 @@ fun StoryEditorScreen(
                         BasicTextField(
                             state = caption.state,
                             inputTransformation = caption.inputTransformation,
+                            outputTransformation = captionMentions,
                             textStyle = TextStyle(color = Color.White, fontSize = 16.sp),
                             cursorBrush = SolidColor(Color.White),
                             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
@@ -505,6 +512,7 @@ fun StoryEditorScreen(
                         )
                     }
                 }
+                StoryMentionSuggestions(caption, mentionPeople, Modifier.fillMaxWidth().padding(bottom = 8.dp))
                 draft?.let { p ->
                     // Wie später über der Bildunterschrift im Status (StoryLinkCard über Foto bzw. Video).
                     StoryLinkDraftCard(p, StoryChrome.OnMedia, onClose = { vm.linkDraft.dismiss() }, modifier = Modifier.padding(bottom = 8.dp))

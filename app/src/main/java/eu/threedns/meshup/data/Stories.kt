@@ -3,7 +3,9 @@ package eu.threedns.meshup.data
 import eu.threedns.meshup.data.db.StoryEntity
 import eu.threedns.meshup.data.db.StoryViewEntity
 import eu.threedns.meshup.mesh.protocol.LinkPreviewInfo
+import eu.threedns.meshup.mesh.protocol.Mention
 import eu.threedns.meshup.net.LinkPreview
+import eu.threedns.meshup.util.Mentions
 
 /** Status (Stories) wie bei WhatsApp: Fotos, Videos oder Text, 24 Stunden sichtbar. */
 object Stories {
@@ -60,6 +62,28 @@ object Stories {
      * abgeschaltet hat (Status-Datenschutz, Payload.Story.noSave). Status aus anderen Netzen kennen das nicht – erlaubt.
      */
     fun canCopy(story: StoryEntity, myKey: String): Boolean = story.authorKey == myKey || !story.noSave
+
+    /** Höchstens so viele Erwähnungen je Status. */
+    const val MAX_MENTIONS = 20
+
+    /**
+     * Text und Erwähnungen eines neuen eigenen Status (Bildunterschrift bzw. Textstatus): Leerraum außen weg, höchstens
+     * [MAX_TEXT] Zeichen – die Bereiche rücken mit ([Mentions.trimmed]). Erwähnt bleibt nur, wer den Status sehen darf
+     * ([audience], nach Status-Datenschutz), ohne „@alle“; die anderen bleiben „@Name“ als Text. Leerer Text = null.
+     */
+    fun outgoingMentions(text: String?, mentions: List<Mention>, audience: Set<String>): Pair<String?, List<Mention>> {
+        val (out, ms) = Mentions.trimmed(text.orEmpty(), mentions, MAX_TEXT)
+        if (out.isBlank()) return null to emptyList()
+        return out to Mentions.clean(ms.filter { it.id != Mention.ALL && it.id in audience }, out, MAX_MENTIONS)
+    }
+
+    /** Erwähnungen eines empfangenen Status: nur brauchbare Bereiche in [text], ohne „@alle“. */
+    fun receivedMentions(text: String?, mentions: List<Mention>): List<Mention> =
+        Mentions.clean(mentions.filter { it.id != Mention.ALL }, text, MAX_MENTIONS)
+
+    /** Bin ich ([myKey], das Konto) in einem fremden Status erwähnt? */
+    fun mentionsMe(story: StoryEntity, myKey: String): Boolean =
+        story.authorKey != myKey && Mentions.decode(story.mentions).any { it.id == myKey }
 
     /**
      * Stand eines Aufrufs nach einem „angesehen“ ([liked] null) oder einem Like bzw. dessen Rücknahme von

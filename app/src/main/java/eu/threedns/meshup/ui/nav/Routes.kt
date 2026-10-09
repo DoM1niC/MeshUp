@@ -195,6 +195,10 @@ data class StoryQueueItem(val uri: String, val video: Boolean)
 @Serializable
 data class StoryEditor(val uri: String, val video: Boolean, val queue: List<StoryQueueItem> = emptyList(), val caption: String = "") : NavKey
 
+/** „Layout“: 2 bis 6 Fotos als Collage für einen Status (ui.stories.StoryCollageScreen), danach der Editor. */
+@Serializable
+data class StoryCollage(val uris: List<String>) : NavKey
+
 /** Textstatus schreiben; [text] vorbelegt (z. B. geteilter Text oder Link). */
 @Serializable
 data class TextStory(val text: String = "") : NavKey

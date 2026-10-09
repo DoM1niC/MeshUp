@@ -119,6 +119,9 @@ sealed interface AppEvent {
     data object NewChat : AppEvent
     data object NewStatus : AppEvent
 
+    /** Benachrichtigung „… hat dich in einem Status erwähnt“: diesen Status im Betrachter. */
+    data class OpenStory(val authorKey: String, val storyId: String) : AppEvent
+
     /** Dienst-Benachrichtigung mit „Nachrichten für andere“ angetippt: „In der Nähe“ mit dem Erklärblatt. */
     data object RelayInfo : AppEvent
 }
@@ -236,6 +239,11 @@ class MainActivity : ComponentActivity() {
             Notifier.ACTION_OPEN_CHAT -> intent.getStringExtra(Notifier.EXTRA_CONVERSATION)?.let {
                 events.trySend(AppEvent.OpenChat(it))
             }
+            Notifier.ACTION_OPEN_STORY -> {
+                val author = intent.getStringExtra(Notifier.EXTRA_STORY_AUTHOR) ?: return
+                val story = intent.getStringExtra(Notifier.EXTRA_STORY_ID) ?: return
+                if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) events.trySend(AppEvent.OpenStory(author, story))
+            }
             // Knöpfe „Anrufen“ und „Nachricht“ eines verpassten Anrufs: Anders als beim Antippen der Benachrichtigung selbst
             // nimmt Android sie (samt Zusammenfassung) dabei nicht weg. Zurückgerufen wird nur über den nicht exportierten
             // Alias der eigenen Benachrichtigung (fremde Apps: höchstens der Chat) und nicht aus „Zuletzt verwendet“.
@@ -339,6 +347,7 @@ private fun AppRoot(startOnboarding: Boolean, events: Channel<AppEvent>, onboard
                     is AppEvent.DesktopLink -> navigator.open(LinkedDevices(event.uri))
                     is AppEvent.BridgeLink -> navigator.open(eu.threedns.meshup.ui.nav.Networks(event.uri))
                     AppEvent.OpenBackup -> if (backStack.lastOrNull() !is eu.threedns.meshup.ui.nav.Backup) navigator.open(eu.threedns.meshup.ui.nav.Backup())
+                    is AppEvent.OpenStory -> navigator.open(eu.threedns.meshup.ui.nav.StoryViewer(event.authorKey, storyId = event.storyId))
                     AppEvent.OpenSos -> if (backStack.lastOrNull() != eu.threedns.meshup.ui.nav.Sos) navigator.open(eu.threedns.meshup.ui.nav.Sos)
                     is AppEvent.Share -> navigator.open(event.key)
                     AppEvent.NewChat -> {
@@ -360,7 +369,8 @@ private fun AppRoot(startOnboarding: Boolean, events: Channel<AppEvent>, onboard
         // Leiste „zurück zum Anruf“ über allen Bildschirmen – außer bei der Einrichtung und auf bildschirmfüllenden Ansichten.
         val top = backStack.lastOrNull()
         val fullScreen = top == Onboarding || top is ImageViewer || top is VideoPlayer || top is eu.threedns.meshup.ui.nav.MediaViewer ||
-            top is eu.threedns.meshup.ui.nav.StoryViewer || top is eu.threedns.meshup.ui.nav.StoryEditor || top is eu.threedns.meshup.ui.nav.TextStory
+            top is eu.threedns.meshup.ui.nav.StoryViewer || top is eu.threedns.meshup.ui.nav.StoryEditor || top is eu.threedns.meshup.ui.nav.TextStory ||
+                top is eu.threedns.meshup.ui.nav.StoryCollage
         OngoingCallScaffold(LocalContainer.current.calls, enabled = !fullScreen) {
             NavDisplay(
                 backStack = backStack,
@@ -402,6 +412,7 @@ private fun AppRoot(startOnboarding: Boolean, events: Channel<AppEvent>, onboard
                     entry<eu.threedns.meshup.ui.nav.StoryViewer> { eu.threedns.meshup.ui.stories.StoryViewerScreen(it.authorKey, it.queue, it.storyId) }
                     entry<eu.threedns.meshup.ui.nav.StoryShare> { eu.threedns.meshup.ui.stories.StoryShareScreen(it.storyId) }
                     entry<eu.threedns.meshup.ui.nav.StoryForward> { eu.threedns.meshup.ui.stories.StoryForwardScreen(it.storyId) }
+                    entry<eu.threedns.meshup.ui.nav.StoryCollage> { eu.threedns.meshup.ui.stories.StoryCollageScreen(it.uris) }
                     entry<eu.threedns.meshup.ui.nav.StoryEditor> { eu.threedns.meshup.ui.stories.StoryEditorScreen(it.uri, it.video, it.queue, it.caption) }
                     entry<eu.threedns.meshup.ui.nav.TextStory> { eu.threedns.meshup.ui.stories.TextStoryScreen(it.text) }
                     entry<eu.threedns.meshup.ui.nav.StoryPrivacySettings> { eu.threedns.meshup.ui.stories.StoryPrivacyScreen() }

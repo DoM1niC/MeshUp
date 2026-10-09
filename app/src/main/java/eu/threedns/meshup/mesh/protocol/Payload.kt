@@ -256,6 +256,12 @@ sealed class Payload {
          * nicht kodiert; ältere Versionen überlesen es und bieten Speichern weiter an.
          */
         val noSave: Boolean = false,
+        /**
+         * Erwähnte Kontakte in [text] (Bildunterschrift bzw. Textstatus) wie [Message.mentions]: [Mention.id] = Konto des
+         * Kontakts, Bereich samt „@“. Erwähnen lässt sich nur, wer den Status sehen darf; wer erwähnt ist, bekommt eine
+         * Benachrichtigung. Leer wird nicht kodiert; ältere Versionen überlesen das Feld und zeigen „@Name“ als Text.
+         */
+        val mentions: List<Mention> = emptyList(),
     ) : Payload()
 
     /**

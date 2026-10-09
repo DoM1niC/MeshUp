@@ -187,10 +187,10 @@ fun previewText(text: String, format: Boolean = true): AnnotatedString {
  * [onLink] öffnet sie.
  */
 @Composable
-fun storyText(text: String, linkColor: Color, onLink: (String) -> Unit): AnnotatedString {
+fun storyText(text: String, linkColor: Color, onLink: (String) -> Unit, mentions: List<MentionMark> = emptyList()): AnnotatedString {
     val code = MeshTheme.chat.onBubble.copy(alpha = 0.08f)
     val open by rememberUpdatedState(onLink)
-    return remember(text, linkColor, code) { formatted(text, linkColor, code, compact = true, onLink = { open(it) }) }
+    return remember(text, linkColor, code, mentions) { formatted(text, linkColor, code, compact = true, onLink = { open(it) }, mentions = mentions) }
 }
 
 /** Mehrzeiliger Text außerhalb der Blase (gemerkt, geplant, Status): formatiert samt Zeilen, ohne anklickbare Links. */

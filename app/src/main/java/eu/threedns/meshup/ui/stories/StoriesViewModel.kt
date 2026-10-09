@@ -8,13 +8,16 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import eu.threedns.meshup.AppContainer
 import eu.threedns.meshup.R
+import eu.threedns.meshup.data.MentionPerson
 import eu.threedns.meshup.data.db.ContactEntity
 import eu.threedns.meshup.data.db.StoryEntity
 import eu.threedns.meshup.data.db.StoryViewEntity
 import eu.threedns.meshup.data.displayName
 import eu.threedns.meshup.files.MediaExport
+import eu.threedns.meshup.mesh.protocol.Mention
 import eu.threedns.meshup.networks.NetIds
 import eu.threedns.meshup.networks.Networks
+import eu.threedns.meshup.util.Mentions
 import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -263,20 +266,42 @@ class StoriesViewModel(private val c: AppContainer) : ViewModel() {
     // Senden läuft im App-Bereich weiter, auch wenn man den Editor schon verlassen hat.
     // [alsoNet] (P6): auch als Status im Netz einer Bridge (Schalter „Auch als WhatsApp-Status“). Die Linkvorschau aus dem
     // Editor geht mit; lädt sie noch, holt das Repository sie vor dem Verteilen (kurz).
-    fun postImage(bitmap: Bitmap, caption: String?, alsoNet: Boolean = false) {
+    // [mentions]: Erwähnungen im Text, wie getippt (Bereiche im ungekürzten Text) – das Repository kürzt und prüft sie.
+    fun postImage(bitmap: Bitmap, caption: String?, alsoNet: Boolean = false, mentions: List<Mention> = emptyList()) {
         val link = linkDraft.take(caption.orEmpty())
-        c.appScope.launch { post { repo.postImage(bitmap, caption, alsoNet, link.link, link.fetch) } }
+        c.appScope.launch { post { repo.postImage(bitmap, caption, alsoNet, link.link, link.fetch, mentions) } }
     }
 
     /** [clip]: im Editor gewählter Ausschnitt (höchstens [eu.threedns.meshup.data.Stories.MAX_VIDEO_MS]); null = wie bisher. */
-    fun postVideo(uri: Uri, overlay: Bitmap?, caption: String?, alsoNet: Boolean = false, clip: eu.threedns.meshup.files.ClipRange? = null) {
+    fun postVideo(
+        uri: Uri,
+        overlay: Bitmap?,
+        caption: String?,
+        alsoNet: Boolean = false,
+        clip: eu.threedns.meshup.files.ClipRange? = null,
+        mentions: List<Mention> = emptyList(),
+    ) {
         val link = linkDraft.take(caption.orEmpty())
-        c.appScope.launch { post { repo.postVideo(uri, overlay, caption, alsoNet, link.link, link.fetch, clip) } }
+        c.appScope.launch { post { repo.postVideo(uri, overlay, caption, alsoNet, link.link, link.fetch, clip, mentions) } }
     }
 
-    fun postText(text: String, background: Int, font: Int, textScale: Float, alsoNet: Boolean = false) {
+    fun postText(text: String, background: Int, font: Int, textScale: Float, alsoNet: Boolean = false, mentions: List<Mention> = emptyList()) {
         val link = linkDraft.take(text)
-        c.appScope.launch { post { repo.postText(text, background, font, textScale, alsoNet, link.link, link.fetch) } }
+        c.appScope.launch { post { repo.postText(text, background, font, textScale, alsoNet, link.link, link.fetch, mentions) } }
+    }
+
+    /** Wen man in einem eigenen Status erwähnen kann: wer ihn sehen darf (Status-Datenschutz), mit Namen und Bild. */
+    suspend fun mentionable(): Map<String, MentionPerson> = peopleOf(repo.recipients())
+
+    /** Erwähnte in einem Status – mit dem Namen, unter dem ich sie kenne; Antippen öffnet gespeicherte Kontakte. */
+    suspend fun mentionPeople(ids: List<String>): Map<String, MentionPerson> = peopleOf(ids.filter { it != myKey }.distinct())
+
+    private suspend fun peopleOf(keys: List<String>): Map<String, MentionPerson> {
+        if (keys.isEmpty()) return emptyMap()
+        return c.db.contacts().getMany(keys).associate { contact ->
+            val name = contact.displayName()
+            contact.key to MentionPerson(contact.key, Mentions.label(name), known = name, avatar = contact.avatarPath, openable = contact.saved)
+        }
     }
 
     private suspend fun post(block: suspend () -> String?) {

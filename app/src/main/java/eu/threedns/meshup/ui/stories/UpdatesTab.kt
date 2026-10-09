@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.AutoAwesomeMosaic
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.AlertDialog
@@ -374,8 +375,8 @@ private fun UploadRingAvatar(path: String?, name: String?, colorKey: String, pro
     }
 }
 
-/** Kamera, Video oder Galerie für einen neuen Status; danach der Editor. */
-class StoryPicker(val takePhoto: () -> Unit, val recordVideo: () -> Unit, val pickGallery: () -> Unit)
+/** Kamera, Video, Galerie oder Layout (mehrere Fotos als Collage) für einen neuen Status; danach der Editor. */
+class StoryPicker(val takePhoto: () -> Unit, val recordVideo: () -> Unit, val pickGallery: () -> Unit, val pickLayout: () -> Unit = {})
 
 /**
  * Status aus der eigenen Kamera (nur Foto und Video, ui.camera) bzw. der Galerie; danach der Editor, der die Längenregeln
@@ -392,6 +393,14 @@ fun rememberStoryPicker(onError: (String) -> Unit): StoryPicker {
         }
     }
     val pickGallery = { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }
+    // „Layout“ wie bei WhatsApp: mehrere Fotos zu einer Collage (StoryCollageScreen); eines allein geht gleich in den Editor.
+    val layoutPhotos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(Collage.MAX_PHOTOS)) { picked: List<Uri> ->
+        when {
+            picked.size >= Collage.MIN_PHOTOS -> nav.open(eu.threedns.meshup.ui.nav.StoryCollage(picked.take(Collage.MAX_PHOTOS).map { it.toString() }))
+            picked.size == 1 -> nav.open(StoryEditor(picked[0].toString(), video = false))
+        }
+    }
+    val pickLayout = { layoutPhotos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
     val camera = eu.threedns.meshup.ui.camera.rememberCameraLauncher(
         modes = eu.threedns.meshup.ui.camera.CameraModes.STATUS,
         recipient = null,
@@ -401,11 +410,12 @@ fun rememberStoryPicker(onError: (String) -> Unit): StoryPicker {
         onGallery = pickGallery,
         onError = onError,
     )
-    return remember(camera, gallery) {
+    return remember(camera, gallery, layoutPhotos) {
         StoryPicker(
             takePhoto = { camera.open(eu.threedns.meshup.ui.camera.CameraMode.PHOTO) },
             recordVideo = { camera.open(eu.threedns.meshup.ui.camera.CameraMode.VIDEO) },
             pickGallery = pickGallery,
+            pickLayout = pickLayout,
         )
     }
 }
@@ -420,6 +430,7 @@ fun StoryAddSheet(picker: StoryPicker, onDismiss: () -> Unit) {
             AttachOption(stringResource(R.string.story_take_photo), Icons.Filled.CameraAlt, AttachColors.Camera) { picker.takePhoto() },
             AttachOption(stringResource(R.string.story_record_video), Icons.Filled.Videocam, AttachColors.Audio) { picker.recordVideo() },
             AttachOption(stringResource(R.string.story_gallery), Icons.Filled.PhotoLibrary, AttachColors.Gallery) { picker.pickGallery() },
+            AttachOption(stringResource(R.string.story_layout), Icons.Filled.AutoAwesomeMosaic, AttachColors.Location) { picker.pickLayout() },
         ),
         onDismiss = onDismiss,
     )

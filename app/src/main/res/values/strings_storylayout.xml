@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Mentions in a status (ui.stories.StoryMentions, Notifier.notifyStoryMention) -->
+    <string name="story_mention_notif_title">%1$s mentioned you in a status</string>
+    <string name="story_mention_notif_text">Tap to view the status</string>
+    <string name="story_mention_notif_hidden">You were mentioned in a status</string>
+    <!-- Several photos as one status (ui.stories.StoryCollageScreen), like Layout on WhatsApp -->
+    <string name="story_layout">Layout</string>
+    <string name="story_collage_done">Done</string>
+    <string name="story_collage_hint">Drag and pinch to adjust · Long-press and drag to swap</string>
+    <string name="story_collage_layout">Layout %1$d of %2$d</string>
+    <string name="story_collage_failed">Couldn\'t create the collage</string>
+    <string name="story_collage_one">Pick at least two photos for a layout</string>
+</resources>

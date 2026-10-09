@@ -21,7 +21,9 @@ import eu.threedns.meshup.files.VideoTrim
 import eu.threedns.meshup.files.withWhiteBackground
 import eu.threedns.meshup.mesh.protocol.FileOffer
 import eu.threedns.meshup.mesh.protocol.LinkPreviewInfo
+import eu.threedns.meshup.mesh.protocol.Mention
 import eu.threedns.meshup.mesh.protocol.Payload
+import eu.threedns.meshup.util.Mentions
 import eu.threedns.meshup.net.LinkPreviewFetcher
 import eu.threedns.meshup.net.LinkPreviewImages
 import eu.threedns.meshup.net.firstUrl
@@ -126,9 +128,16 @@ class StoryRepository(
      * Foto (Text, Zeichnungen und Emojis schon eingebrannt); [alsoNet]: auch als Status im Netz einer Bridge (P6). [link]:
      * die fertige Linkvorschau aus dem Editor; [fetchLink]: sie lädt noch bzw. der Status kommt vom Computer – dann hier.
      */
-    suspend fun postImage(bitmap: Bitmap, caption: String?, alsoNet: Boolean = false, link: LinkPreviewInfo? = null, fetchLink: Boolean = false): String {
+    suspend fun postImage(
+        bitmap: Bitmap,
+        caption: String?,
+        alsoNet: Boolean = false,
+        link: LinkPreviewInfo? = null,
+        fetchLink: Boolean = false,
+        mentions: List<Mention> = emptyList(),
+    ): String {
         val image = withContext(Dispatchers.Default) { media.encodeStory(bitmap) }
-        val text = clean(caption)
+        val (text, mentioned) = Stories.outgoingMentions(caption, mentions, recipients().toSet())
         val preview = linkFor(text, link, fetchLink)
         val id = UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
@@ -145,11 +154,12 @@ class StoryRepository(
             expiresAt = now + Stories.TTL_MS,
             viewed = true,
             noSave = noSaveNow(),
+            mentions = Mentions.encode(mentioned),
         ).withLink(preview, saveLinkImage(id, preview))
         stories.insert(story)
         val payload = Payload.Story(
             id, now, StoryKind.IMAGE, story.text, image = image.bytes, width = image.width, height = image.height, expiresInMs = Stories.TTL_MS,
-            link = preview, noSave = story.noSave,
+            link = preview, noSave = story.noSave, mentions = mentioned,
         )
         distribute(id, payload)
         if (alsoNet) postNet(id, payload)
@@ -168,8 +178,10 @@ class StoryRepository(
         alsoNet: Boolean = false,
         link: LinkPreviewInfo? = null,
         fetchLink: Boolean = false,
+        mentions: List<Mention> = emptyList(),
     ): String? {
-        val body = clean(text) ?: return null
+        val (cleaned, mentioned) = Stories.outgoingMentions(text, mentions, recipients().toSet())
+        val body = cleaned ?: return null
         val preview = linkFor(body, link, fetchLink)
         val id = UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
@@ -191,10 +203,12 @@ class StoryRepository(
                 expiresAt = now + Stories.TTL_MS,
                 viewed = true,
                 noSave = noSave,
+                mentions = Mentions.encode(mentioned),
             ).withLink(preview, saveLinkImage(id, preview)),
         )
         val payload = Payload.Story(
             id, now, StoryKind.TEXT, body, background = bg, font = f, expiresInMs = Stories.TTL_MS, textScale = scale, link = preview, noSave = noSave,
+            mentions = mentioned,
         )
         distribute(id, payload)
         if (alsoNet) postNet(id, payload)
@@ -249,11 +263,12 @@ class StoryRepository(
         link: LinkPreviewInfo? = null,
         fetchLink: Boolean = false,
         clip: ClipRange? = null,
+        mentions: List<Mention> = emptyList(),
     ): String? {
         _uploading.value = 0f
         try {
             return prep.item(PreparationProgress.Kind.STATUS, null) { report ->
-                prepareVideo(uri, overlay, caption, report, alsoNet, link, fetchLink, clip) { _uploading.value = it }
+                prepareVideo(uri, overlay, caption, report, alsoNet, link, fetchLink, clip, mentions) { _uploading.value = it }
             }
         } finally {
             _uploading.value = null
@@ -270,6 +285,7 @@ class StoryRepository(
         link: LinkPreviewInfo?,
         fetchLink: Boolean,
         requested: ClipRange?,
+        mentions: List<Mention>,
         uploading: (Float) -> Unit,
     ): String? {
         val onProgress = { p: Float ->
@@ -301,7 +317,7 @@ class StoryRepository(
                 height = probed?.height ?: plan.height,
                 durationMs = (probed?.durationMs ?: clip?.lengthMs ?: info.durationMs).toInt(),
             )
-            val text = clean(caption)
+            val (text, mentioned) = Stories.outgoingMentions(caption, mentions, recipients().toSet())
             val preview = linkFor(text, link, fetchLink)
             val now = System.currentTimeMillis()
             val story = StoryEntity(
@@ -319,12 +335,13 @@ class StoryRepository(
                 expiresAt = now + Stories.TTL_MS,
                 viewed = true,
                 noSave = noSaveNow(),
+                mentions = Mentions.encode(mentioned),
             ).withLink(preview, saveLinkImage(id, preview))
             stories.insert(story)
             // Das Netz bekommt dasselbe Angebot: Das Gateway lädt die Blöcke von hier wie ein Empfänger.
             val payload = Payload.Story(
                 id, now, StoryKind.VIDEO, story.text, file = offer, width = offer.width, height = offer.height, durationMs = offer.durationMs,
-                expiresInMs = Stories.TTL_MS, link = preview, noSave = story.noSave,
+                expiresInMs = Stories.TTL_MS, link = preview, noSave = story.noSave, mentions = mentioned,
             )
             distribute(id, payload)
             if (alsoNet) postNet(id, payload)
@@ -482,16 +499,16 @@ class StoryRepository(
         return when (s.kind) {
             StoryKind.TEXT -> Payload.Story(
                 id, s.sentAt, StoryKind.TEXT, s.text, background = s.background, font = s.font, expiresInMs = remaining, textScale = s.textScale, link = link,
-                noSave = s.noSave,
+                noSave = s.noSave, mentions = Mentions.decode(s.mentions),
             )
             StoryKind.IMAGE -> media.read(s.mediaPath)?.let { bytes ->
-                Payload.Story(id, s.sentAt, StoryKind.IMAGE, s.text, image = bytes, width = s.width, height = s.height, expiresInMs = remaining, link = link, noSave = s.noSave)
+                Payload.Story(id, s.sentAt, StoryKind.IMAGE, s.text, image = bytes, width = s.width, height = s.height, expiresInMs = remaining, link = link, noSave = s.noSave, mentions = Mentions.decode(s.mentions))
             }
             StoryKind.VIDEO -> db.files().get(s.fileId ?: return null)?.let { f ->
                 val offer = FileOffer(f.fileId.hexToBytes(), f.name, f.mime, f.size, f.chunkSize, f.key, f.hashes, media.read(s.mediaPath), s.width, s.height, s.durationMs)
                 Payload.Story(
                     id, s.sentAt, StoryKind.VIDEO, s.text, file = offer, width = s.width, height = s.height, durationMs = s.durationMs, expiresInMs = remaining,
-                    link = link, noSave = s.noSave,
+                    link = link, noSave = s.noSave, mentions = Mentions.decode(s.mentions),
                 )
             }
             else -> null
@@ -522,18 +539,18 @@ class StoryRepository(
     private suspend fun payloadOf(s: StoryEntity, remaining: Long): Payload.Story? = when (s.kind) {
         StoryKind.TEXT -> Payload.Story(
             s.id, s.sentAt, StoryKind.TEXT, s.text, background = s.background, font = s.font, expiresInMs = remaining, textScale = s.textScale, link = linkPayload(s),
-            noSave = s.noSave,
+            noSave = s.noSave, mentions = Mentions.decode(s.mentions),
         )
         StoryKind.IMAGE -> media.read(s.mediaPath)?.let { bytes ->
             Payload.Story(
                 s.id, s.sentAt, StoryKind.IMAGE, s.text, image = bytes, width = s.width, height = s.height, expiresInMs = remaining, link = linkPayload(s),
-                noSave = s.noSave,
+                noSave = s.noSave, mentions = Mentions.decode(s.mentions),
             )
         }
         StoryKind.VIDEO -> videoOffer(s)?.let { offer ->
             Payload.Story(
                 s.id, s.sentAt, StoryKind.VIDEO, s.text, file = offer, width = s.width, height = s.height, durationMs = s.durationMs, expiresInMs = remaining,
-                link = linkPayload(s), noSave = s.noSave,
+                link = linkPayload(s), noSave = s.noSave, mentions = Mentions.decode(s.mentions),
             )
         }
         else -> null
@@ -564,37 +581,37 @@ class StoryRepository(
 
     // ---------------------------------------------------------------- Empfangen
 
-    /** Status eines Kontakts – nur von gespeicherten, nicht blockierten Kontakten. */
-    suspend fun receive(senderKey: String, s: Payload.Story) {
-        if (!ID.matches(s.id)) return
-        val contact = contacts.get(senderKey) ?: return
-        if (!contact.saved || contact.blocked) return
+    /** Status eines Kontakts – nur von gespeicherten, nicht blockierten Kontakten. Liefert ihn, wenn er neu ist. */
+    suspend fun receive(senderKey: String, s: Payload.Story): StoryEntity? {
+        if (!ID.matches(s.id)) return null
+        val contact = contacts.get(senderKey) ?: return null
+        if (!contact.saved || contact.blocked) return null
         val now = System.currentTimeMillis()
         val ttl = s.expiresInMs.coerceAtMost(Stories.TTL_MS)
-        if (ttl <= 0) return
+        if (ttl <= 0) return null
         // Nachgelieferte Status sind schon älter: das Alter ergibt sich aus der Restlaufzeit –
         // ohne die Uhr des Absenders.
         val postedAt = now - (Stories.TTL_MS - ttl)
         // Gleiche ID von jemand anderem: nicht verwerfen, sondern unter eigener ID ablegen.
         val existing = stories.get(s.id)
-        if (existing != null && existing.authorKey == senderKey) return
+        if (existing != null && existing.authorKey == senderKey) return null
         val id = if (existing == null) s.id else "${s.id}~${senderKey.take(8)}"
-        if (existing != null && stories.get(id) != null) return
+        if (existing != null && stories.get(id) != null) return null
         val text = s.text?.take(Stories.MAX_TEXT)
         var mediaPath: String? = null
         var fileId: String? = null
         when (s.kind) {
             StoryKind.IMAGE -> {
-                val bytes = s.image?.takeIf { it.size <= MediaFiles.MAX_IMAGE_BYTES * 2 } ?: return
+                val bytes = s.image?.takeIf { it.size <= MediaFiles.MAX_IMAGE_BYTES * 2 } ?: return null
                 mediaPath = media.saveMessageImage("story_$id", bytes)
             }
             StoryKind.VIDEO -> {
-                val offer = s.file?.takeIf { it.mime.startsWith("video/") } ?: return
-                fileId = transfers().registerIncoming(offer, Stories.envelopeTag(id), autoDownload = offer.size <= AUTO_DOWNLOAD_BYTES) ?: return
+                val offer = s.file?.takeIf { it.mime.startsWith("video/") } ?: return null
+                fileId = transfers().registerIncoming(offer, Stories.envelopeTag(id), autoDownload = offer.size <= AUTO_DOWNLOAD_BYTES) ?: return null
                 mediaPath = offer.thumbnail?.takeIf { it.size <= 200 * 1024 }?.let { media.saveThumbnail("story_$id", it) }
             }
-            StoryKind.TEXT -> if (text.isNullOrBlank()) return
-            else -> return
+            StoryKind.TEXT -> if (text.isNullOrBlank()) return null
+            else -> return null
         }
         val link = Stories.link(s.link, text)
         stories.insert(
@@ -615,8 +632,10 @@ class StoryRepository(
                 sentAt = s.sentAt,
                 expiresAt = now + ttl,
                 noSave = s.noSave,
+                mentions = Mentions.encode(Stories.receivedMentions(text, s.mentions)),
             ).withLink(link, saveLinkImage(id, link)),
         )
+        return stories.get(id)?.takeIf { it.authorKey == senderKey }
     }
 
     /**
@@ -683,6 +702,7 @@ class StoryRepository(
                 expiresAt = now + ttl,
                 viewed = true,
                 noSave = s.noSave,
+                mentions = Mentions.encode(Stories.receivedMentions(text, s.mentions)),
             ).withLink(link, linkImagePath),
         )
         if (inserted == -1L) {

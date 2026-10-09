@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="story_mention_notif_title">%1$s hat dich in einem Status erwähnt</string>
+    <string name="story_mention_notif_text">Tippe, um den Status anzusehen</string>
+    <string name="story_mention_notif_hidden">Du wurdest in einem Status erwähnt</string>
+    <string name="story_layout">Layout</string>
+    <string name="story_collage_done">Fertig</string>
+    <string name="story_collage_hint">Ziehen und zoomen zum Ausrichten · Lange drücken und ziehen zum Tauschen</string>
+    <string name="story_collage_layout">Layout %1$d von %2$d</string>
+    <string name="story_collage_failed">Collage konnte nicht erstellt werden</string>
+    <string name="story_collage_one">Wähle für ein Layout mindestens zwei Fotos</string>
+</resources>

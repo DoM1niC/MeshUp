@@ -29,6 +29,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.LocusIdCompat
 import androidx.core.graphics.drawable.IconCompat
 import eu.threedns.meshup.data.db.MessageEntity
+import eu.threedns.meshup.data.db.StoryEntity
 import eu.threedns.meshup.MainActivity
 import eu.threedns.meshup.share.ConversationShortcuts
 import eu.threedns.meshup.ui.components.AvatarBitmaps
@@ -865,6 +866,41 @@ class Notifier(
         postMember(id, builder, "$title: $text", conversationId, listOf(requestId))
     }
 
+    /**
+     * In einem Status erwähnt ([story], Payload.Story.mentions): „Anna hat dich in einem Status erwähnt“, Antippen öffnet ihn
+     * im Betrachter. Wie bei WhatsApp auch, wenn ihre Status stummgeschaltet sind – die Erwähnung gilt mir. Mit verborgenen
+     * Inhalten ohne Namen.
+     */
+    suspend fun notifyStoryMention(story: StoryEntity) {
+        val s = settings.settings.value
+        if (!s.notifications || !canPost()) return
+        val contact = db.contacts().get(story.authorKey)
+        val who = contact?.displayName() ?: ChatRepository.fallbackName(story.authorKey)
+        val id = storyMentionId(story.id)
+        val open = PendingIntent.getActivity(
+            context,
+            id,
+            Intent(context, MainActivity::class.java)
+                .setAction(ACTION_OPEN_STORY)
+                .putExtra(EXTRA_STORY_AUTHOR, story.authorKey)
+                .putExtra(EXTRA_STORY_ID, story.id)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val hidden = s.hideNotificationContent
+        val title = if (hidden) Strings.get(R.string.story_mention_notif_hidden) else Strings.get(R.string.story_mention_notif_title, who)
+        val builder = NotificationCompat.Builder(context, CHANNEL_DIRECT)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(BRAND_COLOR)
+            .setContentTitle(title)
+            .setContentText(Strings.get(R.string.story_mention_notif_text))
+            .setContentIntent(open)
+            .setCategory(NotificationCompat.CATEGORY_SOCIAL)
+            .setAutoCancel(true)
+        if (!hidden) builder.setLargeIcon(AvatarBitmaps.person(who, story.authorKey, contact?.avatarPath))
+        post(id, builder.build())
+    }
+
     private suspend fun contactName(key: String): String = when {
         // Kontakt in einem anderen Netz (x:…): Name laut Bridge.
         eu.threedns.meshup.networks.NetIds.isExternal(key) -> db.net().extContact(key)?.name?.takeIf { it.isNotBlank() } ?: Strings.get(R.string.net_unknown_contact)
@@ -1325,6 +1361,11 @@ class Notifier(
 
         const val ACTION_OPEN_CHAT = "eu.threedns.meshup.OPEN_CHAT"
 
+        /** Status öffnen ([notifyStoryMention]): [EXTRA_STORY_AUTHOR], [EXTRA_STORY_ID]. */
+        const val ACTION_OPEN_STORY = "eu.threedns.meshup.OPEN_STORY"
+        const val EXTRA_STORY_AUTHOR = "story_author"
+        const val EXTRA_STORY_ID = "story_id"
+
         /** Knöpfe eines verpassten Anrufs ([missedCallAction]): zurückrufen bzw. den Chat öffnen – samt Benachrichtigung wegnehmen. */
         const val ACTION_MISSED_CALL_BACK = "eu.threedns.meshup.MISSED_CALL_BACK"
         const val ACTION_MISSED_MESSAGE = "eu.threedns.meshup.MISSED_MESSAGE"
@@ -1348,6 +1389,7 @@ class Notifier(
 
         /** „Ben hat abgelehnt“ (Bitte um den Live-Standort), je Chat eine. */
         fun locationAnswerId(conversationId: String): Int = ("l:" + conversationId).hashCode()
+        fun storyMentionId(storyId: String): Int = ("sm:" + storyId).hashCode()
 
         fun formatDuration(seconds: Int): String {
             val s = seconds.coerceAtLeast(0)

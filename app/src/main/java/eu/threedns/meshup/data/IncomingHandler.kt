@@ -458,7 +458,10 @@ class IncomingHandler(
             is Payload.LocationRequestAnswer -> if (!pseudonym) onLocationRequestAnswer(senderKey, content)
             // Endstand einer Umfrage: senderKey ist schon das Konto (bzw. Pseudonym) – verglichen wird mit dem Ersteller.
             is Payload.PollClose -> onPollClose(senderKey, content, recipientKey)
-            is Payload.Story -> if (!pseudonym) stories.receive(senderKey, content)
+            // Neuer Status; erwähnt er mich, eine Benachrichtigung wie bei WhatsApp („… hat dich in einem Status erwähnt“).
+            is Payload.Story -> if (!pseudonym) {
+                stories.receive(senderKey, content)?.takeIf { Stories.mentionsMe(it, myKey) }?.let { notifier.notifyStoryMention(it) }
+            }
             is Payload.StoryView -> if (!pseudonym) stories.receiveView(senderKey, content)
             is Payload.StoryDelete -> if (!pseudonym) stories.receiveDelete(senderKey, content)
             is Payload.Pin -> onPin(senderKey, content, recipientKey)

@@ -318,6 +318,13 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
     }
 
     LaunchedEffect(current.id) { if (!own) vm.markViewed(current.id) }
+    // Erwähnungen (StoryMentions.kt): unter den Namen, unter denen ich die Personen kenne; ich selbst hervorgehoben.
+    val mentionIds = remember(current.mentions) { eu.threedns.meshup.util.Mentions.decode(current.mentions).map { it.id } }
+    val mentionPeople by produceState(emptyMap<String, eu.threedns.meshup.data.MentionPerson>(), mentionIds) { value = vm.mentionPeople(mentionIds) }
+    val mentioned = remember(current.id, current.text, current.mentions, mentionPeople, own) {
+        eu.threedns.meshup.ui.chat.MentionLookup(mentionPeople, isMe = { it == vm.myKey }) { id -> nav.open(eu.threedns.meshup.ui.nav.ContactInfo(id)) }
+            .shown(current.text, current.mentions, outgoing = own)
+    }
     LaunchedEffect(current.id) { if (current.kind == StoryKind.VIDEO) sound.refresh(context) }
     // Textstatus speichern: als Bild, so wie er hier zu sehen ist.
     val saveText = if (current.kind == StoryKind.TEXT) eu.threedns.meshup.ui.chat.previewText(current.text.orEmpty()) else null
@@ -390,11 +397,12 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
             }
             StoryKind.VIDEO -> StoryVideo(current, paused, sound.muted, onProgress = { scope.launch { progress.snapTo(it) } }, onEnd = { onNext() })
             else -> TextStoryContent(
-                current.text.orEmpty(),
+                mentioned?.text ?: current.text.orEmpty(),
                 current.background,
                 current.font,
                 current.textScale,
                 onLink = { openLink(it) },
+                mentions = mentioned?.marks.orEmpty(),
                 // Die Linkvorschau unter dem Text, in den Farben des Hintergrunds (nicht abgedunkelt – das macht die Fläche darüber).
                 below = if (current.linkUrl == null) {
                     null
@@ -601,7 +609,7 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
             if (current.kind != StoryKind.TEXT && !current.text.isNullOrBlank()) {
                 Text(
                     // Bildunterschrift formatiert wie bei WhatsApp (mittig: ohne Einzüge), Links anklickbar.
-                    eu.threedns.meshup.ui.chat.storyText(current.text, chrome.content) { openLink(it) },
+                    eu.threedns.meshup.ui.chat.storyText(mentioned?.text ?: current.text, chrome.content, { openLink(it) }, mentioned?.marks.orEmpty()),
                     color = chrome.content,
                     textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.bodyLarge.copy(shadow = shadow),
@@ -922,6 +930,8 @@ fun TextStoryContent(
     modifier: Modifier = Modifier,
     onLink: ((String) -> Unit)? = null,
     below: (@Composable () -> Unit)? = null,
+    /** Erwähnungen im [text] (StoryMentions.kt) – nur mit [onLink] (im Betrachter). */
+    mentions: List<eu.threedns.meshup.ui.chat.MentionMark> = emptyList(),
 ) {
     val color = Color(StoryContrast.textColor(background))
     Column(
@@ -938,7 +948,7 @@ fun TextStoryContent(
             val width = constraints.maxWidth - with(density) { (TextStoryLayout.PADDING_H * 2).roundToPx() }
             val height = constraints.maxHeight
             // Formatiert wie bei WhatsApp (mittig: ohne Einzüge und Zitatstriche), gemessen ohne die Markierungen.
-            val formatted = if (onLink != null) eu.threedns.meshup.ui.chat.storyText(text, color, onLink) else eu.threedns.meshup.ui.chat.previewText(text)
+            val formatted = if (onLink != null) eu.threedns.meshup.ui.chat.storyText(text, color, onLink, mentions) else eu.threedns.meshup.ui.chat.previewText(text)
             val plain = formatted.text
             val shown = remember(plain, font, scale, width, height) { TextStoryLayout.fit(measurer, plain, font, scale, width, height) }
             BasicText(
