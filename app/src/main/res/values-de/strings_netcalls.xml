@@ -16,9 +16,13 @@
     <string name="net_call_declined_in_meshup">%1$s · in MeshUp abgelehnt</string>
     <string name="net_call_made_in_meshup">%1$s · in MeshUp geführt</string>
     <string name="net_call_incoming">%1$s-Anruf</string>
+    <string name="net_call_incoming_video">%1$s-Videoanruf</string>
     <string name="net_call_action">Über %1$s anrufen</string>
+    <string name="net_video_call_action">Videoanruf über %1$s</string>
     <string name="net_call_via_bridge">Ton über deine Bridge</string>
     <string name="net_call_ongoing">%1$s-Anruf · Ton über deine Bridge</string>
+    <string name="net_video_ongoing">%1$s-Videoanruf · über deine Bridge</string>
+    <string name="net_video_accepted_voice">Ohne Video angenommen – weiter als Sprachanruf</string>
     <string name="net_call_failed">%1$s-Anruf fehlgeschlagen</string>
     <string name="net_call_failed_detail">%1$s-Anruf fehlgeschlagen (%2$s)</string>
     <string name="net_call_unavailable">%1$s-Anrufe gerade nicht verfügbar</string>

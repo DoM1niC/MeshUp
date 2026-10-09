@@ -25,6 +25,7 @@ private const val IN_CALL = "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10"
 private val CONV = NetIds.chat(BRIDGE, CHAT_ID)
 private val GHOST = NetIds.ghost(BRIDGE, "whatsapp", GHOST_ID)
 private const val CALL_CAPS = """{"call":{"audio":true,"video":false}}"""
+private const val VIDEO_CAPS = """{"call":{"audio":true,"video":true}}"""
 
 /**
  * Die Bridge im Test: ein Gerät im simulierten Netz, das statt eines CallManagers mitschreibt, was ankommt, und auf Zuruf
@@ -398,12 +399,53 @@ class NetCallManagerTest {
     }
 
     @Test
-    fun videoOffersRingAsVoiceCalls() = simCalls { sim ->
-        val (anna, bridge) = netSetup(sim).let { it.anna to it.bridge }
+    fun videoOffersRingAsVideoCalls() = simCalls { sim ->
+        // Stufe 4: Ein Videoangebot schickt nur eine Bridge mit Video (calls.video) – es klingelt als Videoanruf.
+        val (anna, bridge) = netSetup(sim, caps = VIDEO_CAPS).let { it.anna to it.bridge }
         bridge.send(anna, bridge.offer(video = true))
         runCurrent()
         assertEquals(CallPhase.INCOMING, anna.phase)
+        val s = anna.state!!
+        assertTrue(s.video)
+        assertTrue(s.cameraOn)
+        assertTrue(s.remoteCameraOn)
+        assertEquals("net_call_incoming_video", anna.platform.incomingText)
+        // Annehmen: ACCEPT mit video an die Bridge (sonst nähme WhatsApp nur mit Ton an).
+        anna.calls.accept()
+        runCurrent()
+        assertEquals(CallPhase.CONNECTED, anna.phase)
+        assertTrue(bridge.signals.last { it.type == CallSignal.ACCEPT }.video)
+        assertAllWithNet(bridge)
+    }
+
+    @Test
+    fun outgoingVideoOnlyWhereTheBridgeOffersIt() = simCalls { sim ->
+        // Chat ohne caps.call.video: Der Videoknopf fehlt; kommt trotzdem ein Videoanruf, geht er als Sprachanruf raus.
+        val voiceOnly = netSetup(sim)
+        assertNull(voiceOnly.anna.calls.startNetCall(voiceOnly.conv, video = true))
+        runCurrent()
+        assertFalse(voiceOnly.bridge.signals.single().video)
+        assertFalse(voiceOnly.anna.state!!.video)
+        voiceOnly.anna.calls.hangUp()
+        runCurrent()
+    }
+
+    @Test
+    fun outgoingVideoCallAnsweredWithoutVideoContinuesAsVoice() = simCalls { sim ->
+        val (anna, bridge, conv) = netSetup(sim, caps = VIDEO_CAPS).let { Triple(it.anna, it.bridge, it.conv) }
+        assertNull(anna.calls.startNetCall(conv, video = true))
+        runCurrent()
+        val offer = bridge.signals.single()
+        assertTrue(offer.video)
+        assertTrue(anna.state!!.video)
+        assertTrue(anna.state!!.cameraOn)
+        // Das Gegenüber nimmt in WhatsApp nur mit Ton an: ACCEPT ohne video.
+        bridge.send(anna, CallSignal(offer.callId, CallSignal.ACCEPT, net = bridge.ref()))
+        runCurrent()
+        assertEquals(CallPhase.CONNECTED, anna.phase)
         assertFalse(anna.state!!.video)
+        assertFalse(anna.state!!.cameraOn)
+        assertEquals(listOf("net_video_accepted_voice"), anna.platform.toasts)
     }
 
     @Test

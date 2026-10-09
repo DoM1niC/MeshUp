@@ -136,6 +136,19 @@ class NetCallsTest {
     }
 
     @Test
+    fun videoOnlyWithVideoCaps() {
+        // Stufe 4: Videoknopf nur, wo die Bridge caps.call.video nennt – und nie ohne Sprachanruf.
+        assertTrue(NetCalls.videoCallable(dm(caps = """{"call":{"audio":true,"video":true}}"""), callMedia = true))
+        assertFalse(NetCalls.videoCallable(dm(), callMedia = true))
+        assertFalse(NetCalls.videoCallable(dm(caps = """{"call":{"audio":true,"video":true}}"""), callMedia = false))
+        assertFalse(NetCalls.videoCallable(dm(caps = """{"call":{"audio":false,"video":true}}"""), callMedia = true))
+        assertFalse(NetCalls.videoCallable(dm(caps = """{"call":{"audio":true,"video":true}}""", kind = "group"), callMedia = true))
+        assertTrue(NetCaps.callVideo("""{"call":{"video":2}}"""))
+        assertFalse(NetCaps.callVideo("""{"call":{"video":0}}"""))
+        assertFalse(NetCaps.callVideo(null))
+    }
+
+    @Test
     fun callCapsAcceptFlagsAndLevels() {
         assertTrue(NetCaps.callAudio("""{"call":{"audio":true}}"""))
         assertTrue(NetCaps.callAudio("""{"call":{"audio":2}}"""))

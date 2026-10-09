@@ -309,6 +309,9 @@ class Networks(
     /** Lässt sich der Netz-Chat [conv] aus MeshUp anrufen (nur Sprache, Einzelchat, Bridge mit call.v2, Fähigkeit „call“)? */
     fun canCall(conv: ConversationEntity?): Boolean = NetCalls.callable(conv, supportsCallMedia(conv?.bridgeKey))
 
+    /** … auch als Videoanruf (Stufe 4, caps.call.video)? */
+    fun canVideoCall(conv: ConversationEntity?): Boolean = NetCalls.videoCallable(conv, supportsCallMedia(conv?.bridgeKey))
+
     /** Ein Netz-Chat, den man aus MeshUp anrufen kann – für die Auswahl „Anrufen“ und die Anrufliste. */
     data class CallTarget(val conversationId: String, val name: String, val avatarPath: String?, val network: String?, val peerKey: String)
 

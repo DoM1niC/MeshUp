@@ -127,8 +127,8 @@ internal class DesktopCalls(
             val members = request.array("members").mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.takeIf { it.isNotEmpty() }
             calls.startGroupCall(conv.id, members, device(session), video = request.bool("video") == true)
         } else if (conv.type == ConversationType.NETWORK) {
-            // Netz-Chat (WhatsApp …): Sprachanruf über die Bridge; Video gibt es dort noch nicht.
-            calls.startNetCall(conv, device(session))
+            // Netz-Chat (WhatsApp …): über die Bridge; Video nur, wo sie es für den Chat anbietet (canVideo, Stufe 4).
+            calls.startNetCall(conv, device(session), video = request.bool("video") == true)
         } else {
             val peer = conv.peerKey ?: fail(R.string.desktop_error_chat_not_found)
             calls.startCall(peer, request.bool("video") == true, device(session))

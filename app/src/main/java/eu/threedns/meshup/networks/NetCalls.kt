@@ -25,12 +25,16 @@ object NetCalls {
     /**
      * Kann man den Netz-Chat [conv] aus MeshUp anrufen? Nur Einzelchats mit einem Kontakt im Netz, deren Bridge Anrufe führt
      * ([callMedia] = NetHello „call.v2“) und deren Fähigkeiten einen Sprachanruf nennen ([NetCaps.callAudio]) – ohne diese
-     * Angabe nicht, auch nicht mit call.v2 (das Gateway nennt es, sobald irgendeine Bridge Anrufe kann). Video gibt es noch nicht.
+     * Angabe nicht, auch nicht mit call.v2 (das Gateway nennt es, sobald irgendeine Bridge Anrufe kann).
      */
     fun callable(conv: ConversationEntity?, callMedia: Boolean): Boolean =
         callMedia && conv != null && conv.type == ConversationType.NETWORK && conv.netKind == Networks.KIND_DM &&
             !conv.bridgeKey.isNullOrEmpty() && !conv.remoteChatId.isNullOrEmpty() && NetIds.isExternal(conv.peerKey) &&
             NetCaps.callAudio(conv.capabilities)
+
+    /** Auch als Videoanruf (Stufe 4): anrufbar ([callable]) und die Bridge nennt caps.call.video. */
+    fun videoCallable(conv: ConversationEntity?, callMedia: Boolean): Boolean =
+        callable(conv, callMedia) && NetCaps.callVideo(conv?.capabilities)
 
     const val RINGING = "ringing"
     const val ACCEPTED_ELSEWHERE = "accepted_elsewhere"

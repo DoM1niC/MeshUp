@@ -125,6 +125,7 @@ function netChat(id, title, canCall, now) {
     netLabel: 'WhatsApp',
     netKind: 'dm',
     canCall,
+    canVideo: canCall,
     avatarId: null,
     lastText: 'Verpasster Sprachanruf',
     lastKind: 4,
@@ -151,7 +152,11 @@ async function main() {
   const log = fs.createWriteStream(path.join(dir, 'electron.log'));
   const env = { ...process.env, MESHUP_HIDDEN: '1', MESHUP_NO_TRAY: '1', MESHUP_NO_UPDATE: '1', MESHUP_PRINT_PAIRING: '1', MESHUP_DATA_DIR: path.join(dir, 'data'), MESHUP_PORT: String(port) };
   delete env.ELECTRON_RUN_AS_NODE;
-  const child = spawn(require('electron'), [ROOT, `--remote-debugging-port=${debugPort}`, '--lang=de'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  // Kamera- und Mikrofon-Attrappe (wie call-e2e.js): nie die echten Geräte des Rechners.
+  const child = spawn(require('electron'), [ROOT, `--remote-debugging-port=${debugPort}`, '--use-fake-device-for-media-stream', '--lang=de'], {
+    env,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
   child.stderr.pipe(log);
   const exited = new Promise((resolve) => child.once('exit', resolve));
   const pairing = new Promise((resolve, reject) => {
@@ -213,7 +218,11 @@ async function main() {
       const b = await headButtons();
       return b.length ? b : null;
     });
-    check('Chatkopf: genau ein Knopf „Über WhatsApp anrufen“', btns.length === 1 && btns[0].title === 'Über WhatsApp anrufen' && !btns[0].disabled, JSON.stringify(btns));
+    check(
+      'Chatkopf: „Videoanruf über WhatsApp“ und „Über WhatsApp anrufen“ (canVideo)',
+      btns.length === 2 && btns[0].title === 'Videoanruf über WhatsApp' && btns[1].title === 'Über WhatsApp anrufen' && !btns[1].disabled,
+      JSON.stringify(btns),
+    );
     check('Anruf-Eintrag im Chat ist ein Rückruf', await waitFor('Anruf-Eintrag', () => page.eval("document.querySelector('#messages .call.call-back')?.title === 'Über WhatsApp anrufen'")));
     await page.shot(shots, 'netcall-01-chat');
 
@@ -224,8 +233,8 @@ async function main() {
 
     // Anrufen: Die Ansicht zeigt gleich „Ton über deine Bridge“ und „über WhatsApp“.
     await page.eval(`openChat('${GERDA}')`);
-    await waitFor('Knopf', async () => (await headButtons()).length === 1);
-    await page.eval("document.querySelector('#call-btns button').click()");
+    await waitFor('Knöpfe', async () => (await headButtons()).length === 2);
+    await page.eval("document.querySelector('#call-btns button[title=\"Über WhatsApp anrufen\"]').click()");
     const head = () => page.eval("document.querySelector('#call-layer .call-head')?.textContent || ''");
     const layerText = () => page.eval("document.getElementById('call-layer')?.textContent || ''");
     await waitFor('Anrufansicht', async () => (await head()).length > 0, 5000);
@@ -243,6 +252,16 @@ async function main() {
     await waitFor('aufgelegt', () => page.eval('!CALL.call || CALL.call.phase === "ended"'), 5000);
     await waitFor('Anruf weg', () => page.eval('!CALL.call'), 5000);
 
+    // Videoanruf über WhatsApp (canVideo): callStart mit video, Kamera-Knopf im Anruf.
+    await page.eval("document.querySelector('#call-btns button[title=\"Videoanruf über WhatsApp\"]').click()");
+    await waitFor('callStart (Video) beim Handy', () => started.length > 1, 5000);
+    check('„callStart“ mit video: true über den Video-Knopf', started[1]?.chat === GERDA && started[1]?.video === true, JSON.stringify(started[1]));
+    await waitFor('Videoanruf verbunden', () => page.eval("CALL.call?.phase === 'connected' && CALL.call.video === true"), 8000);
+    check('Im Videoanruf: Kamera-Knopf, „Ton über deine Bridge“', (await page.eval("!!document.querySelector('#call-layer .call-ctl.camera')")) && /Ton über deine Bridge/.test(await head()));
+    await page.shot(shots, 'netcall-02b-video');
+    await page.eval("document.querySelector('#call-layer .call-ctl.end button').click()");
+    await waitFor('Video aufgelegt', () => page.eval('!CALL.call'), 6000);
+
     // Eingehend: „WhatsApp-Anruf“.
     calls.ring(GERDA, false);
     await waitFor('eingehender Anruf', () => page.eval("CALL.call?.phase === 'incoming'"), 5000);
@@ -251,6 +270,15 @@ async function main() {
     await page.shot(shots, 'netcall-03-incoming');
     await page.eval('declineCall()');
     await waitFor('abgelehnt', () => page.eval('!CALL.call'), 5000);
+
+    // Eingehender Videoanruf aus WhatsApp (canVideo): „WhatsApp-Videoanruf“.
+    calls.ring(GERDA, true);
+    await waitFor('eingehender Videoanruf', () => page.eval("CALL.call?.phase === 'incoming' && CALL.call.video === true"), 5000);
+    const incomingVideo = await page.eval("document.getElementById('call-layer')?.textContent || document.getElementById('call-bar')?.textContent || ''");
+    check('Eingehend „WhatsApp-Videoanruf“', /WhatsApp-Videoanruf/.test(incomingVideo), incomingVideo.slice(0, 160));
+    await page.shot(shots, 'netcall-03b-incoming-video');
+    await page.eval('declineCall()');
+    await waitFor('abgelehnt (Video)', () => page.eval('!CALL.call'), 5000);
 
     // Anrufliste: Rückruf am Netz-Eintrag mit canCall.
     await page.eval("S.sideMode = 'calls'; renderSidebar()");

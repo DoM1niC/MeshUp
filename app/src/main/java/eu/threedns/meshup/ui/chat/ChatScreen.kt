@@ -489,6 +489,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     val netGroup = isNetwork && conversation?.peerKey == null
     // Netz-Einzelchat, den man über die Bridge anrufen kann (Stufe 3, nur Sprache); Einzelchat mit der Bridge selbst: keine Anrufe.
     val netCallable by vm.netCallable.collectAsStateWithLifecycle()
+    val netVideoCallable by vm.netVideoCallable.collectAsStateWithLifecycle()
     val isBridgeChat by vm.isBridgeChat.collectAsStateWithLifecycle()
     // Erwähnungen (@Name) wie bei WhatsApp – nur in Gruppen und Netz-Gruppen, in denen man schreiben darf.
     val mentionPeople by vm.mentionPeople.collectAsStateWithLifecycle()
@@ -1141,8 +1142,13 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                     actions = {
                         if (radioAvailable(conversation, peer?.blocked == true)) RadioActionButton(radioOpen) { radioOpen = !radioOpen }
                         if (isNetwork) {
-                            // Netz-Chat: Sprachanruf über die Bridge, wo sie und der Chat es können – Video gibt es dort nicht.
+                            // Netz-Chat: Anruf über die Bridge, wo sie und der Chat es können – Video nur mit caps.call.video.
                             // Erst fragen, dann anrufen – wie ein Anruf aus dem Verlauf; ein Versehen klingelte sonst gleich beim Gegenüber.
+                            if (netVideoCallable) {
+                                IconButton(onClick = { confirmCall = true }) {
+                                    Icon(Icons.Outlined.Videocam, stringResource(R.string.net_video_call_action, netLabel.orEmpty()))
+                                }
+                            }
                             if (netCallable) {
                                 IconButton(onClick = { confirmCall = false }) {
                                     Icon(Icons.Outlined.Call, stringResource(R.string.net_call_action, netLabel.orEmpty()))
@@ -1434,8 +1440,9 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                                 },
                                                 onCallBack = {
                                                     when {
-                                                        // Anruf aus einem anderen Netz: über die Bridge zurückrufen (Stufe 3, nur Sprache), sonst nur am Handy.
-                                                        isNetwork && netCallable -> confirmCall = false
+                                                        // Anruf aus einem anderen Netz: über die Bridge zurückrufen, sonst nur am Handy – ein Videoanruf
+                                                        // als Videoanruf, wo die Bridge Video kann.
+                                                        isNetwork && netCallable -> scope.launch { confirmCall = netVideoCallable && vm.wasVideoCall(m.id) }
                                                         isNetwork -> scope.launch {
                                                             snackbar.showSnackbar(context.getString(R.string.net_call_back_hint, netLabel.orEmpty()))
                                                         }

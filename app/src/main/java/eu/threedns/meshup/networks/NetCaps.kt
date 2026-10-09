@@ -207,6 +207,9 @@ data class NetCaps(
          */
         fun callAudio(chatCaps: String?): Boolean = (obj(chatCaps)?.get("call") as? JsonObject)?.let { it.bool("audio") ?: it.level("audio") } == true
 
+        /** Videoanruf über die Bridge (caps.call.video, Stufe 4). */
+        fun callVideo(chatCaps: String?): Boolean = (obj(chatCaps)?.get("call") as? JsonObject)?.let { it.bool("video") ?: it.level("video") } == true
+
         private fun flag(text: String?, key: String): Boolean? = obj(text)?.bool(key)
 
         private fun obj(text: String?): JsonObject? {

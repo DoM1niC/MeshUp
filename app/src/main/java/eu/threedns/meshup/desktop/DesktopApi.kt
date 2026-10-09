@@ -847,6 +847,8 @@ internal class DesktopApi(
             "netCaps" to netCaps,
             // Stufe 25: aus MeshUp anrufbar (WhatsApp-Einzelchat über eine Bridge mit Anrufen, nur Sprache).
             "canCall" to DesktopNetCalls.canCallField(network, repo.networks?.canCall(c) == true),
+            // Ohne neue Stufe: auch als Videoanruf (caps.call.video); ältere Computer überlesen es und bieten nur Sprache an.
+            "canVideo" to DesktopNetCalls.canCallField(network, repo.networks?.canVideoCall(c) == true),
             "disappearing" to c.disappearingMs,
             "active" to c.active,
             "admin" to (c.id in admin),
@@ -2030,6 +2032,7 @@ internal class DesktopApi(
             "netLabel" to label,
             "netKind" to conv.netKind,
             "canCall" to DesktopNetCalls.canCallField(true, repo.networks?.canCall(conv) == true),
+            "canVideo" to DesktopNetCalls.canCallField(true, repo.networks?.canVideoCall(conv) == true),
             "title" to (conv.title?.takeIf { it.isNotBlank() } ?: ext?.name ?: Strings.get(R.string.net_unknown_contact)),
             "identifiers" to JsonArray(ext?.let { repo.networks?.identifiersOf(it) }.orEmpty().map { JsonPrimitive(it.removePrefix("tel:")) }),
             "active" to conv.active,

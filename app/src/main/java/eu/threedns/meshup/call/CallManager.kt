@@ -592,13 +592,16 @@ class CallManager(
      * Verbindung zu B noch nicht, wird sie angefragt; kommt sie nicht binnen [NET_LINK_TIMEOUT_MS], endet der Anruf mit einem
      * klaren Hinweis. Einen Eintrag in der Anrufliste schreibt nur die Bridge (NetEvent call, NetCall.here).
      */
-    fun startNetCall(conv: ConversationEntity, device: CallMediaDevice? = null): String? {
+    fun startNetCall(conv: ConversationEntity, device: CallMediaDevice? = null, video: Boolean = false): String? {
         if (_state.value != null) return text(R.string.call_error_already_in_call)
         val bridge = conv.bridgeKey
         val label = dir.networkName(conv.network)
         if (bridge == null || !net.isBridge(bridge) || !NetCalls.callable(conv, net.supportsCallMedia(bridge))) {
             return text(R.string.net_call_not_callable, label)
         }
+        // Video nur, wo die Bridge es für diesen Chat anbietet (Stufe 4, caps.call.video) – sonst als Sprachanruf.
+        @Suppress("NAME_SHADOWING")
+        val video = video && NetCalls.videoCallable(conv, net.supportsCallMedia(bridge))
         // Telefoniert ein anderes eigenes Gerät, ist das ganze Konto besetzt.
         if (accountBusy(null)) return text(R.string.call_error_other_device)
         val peer = conv.peerKey ?: return text(R.string.net_call_not_callable, label)
@@ -609,6 +612,7 @@ class CallManager(
         peerDevice = null
         offered.clear()
         waking.clear()
+        if (video && device == null) newVideo(peer, callId)
         _state.value = CallState(
             callId,
             peer,
@@ -617,6 +621,8 @@ class CallManager(
             outgoing = true,
             phase = CallPhase.CALLING,
             transport = net.transportTo(bridge),
+            video = video,
+            cameraOn = video,
             device = device?.name,
             chatId = conv.id,
             net = NetCallInfo(bridge, conv.remoteChatId.orEmpty(), conv.network, label, conv.netLogin),
@@ -642,10 +648,10 @@ class CallManager(
     }
 
     /** [startNetCall] für den Chat [conversationId] (Rückruf aus Anrufliste, Benachrichtigung oder vom Computer). */
-    suspend fun startNetCall(conversationId: String, device: CallMediaDevice? = null): String? {
+    suspend fun startNetCall(conversationId: String, device: CallMediaDevice? = null, video: Boolean = false): String? {
         val conv = dir.getConversation(conversationId)?.takeIf { it.type == ConversationType.NETWORK }
             ?: return text(R.string.net_call_not_callable, dir.networkName(null))
-        return startNetCall(conv, device)
+        return startNetCall(conv, device, video)
     }
 
     /** Name und Bild des Gegenübers eines Netz-Anrufs, sobald der Chat geladen ist. */
@@ -1865,6 +1871,8 @@ class CallManager(
         peerDevice = device
         offered.clear()
         waking.clear()
+        // Videoanruf aus dem Netz (Stufe 4): wie ein MeshUp-Videoanruf, das Bild kommt über die Bridge.
+        if (signal.video) newVideo(peer, signal.callId)
         _state.value = CallState(
             callId = signal.callId,
             peerKey = peer,
@@ -1873,11 +1881,15 @@ class CallManager(
             outgoing = false,
             phase = CallPhase.INCOMING,
             transport = net.transportTo(device),
+            video = signal.video,
+            cameraOn = signal.video,
+            remoteCameraOn = signal.video,
             chatId = conversationId,
             net = NetCallInfo(device, ref.chatId, network, label, ref.login ?: conv?.netLogin),
         )
         sendSignal(device, CallSignal(signal.callId, CallSignal.RINGING))
-        platform.showIncomingCall(signal.callId, name, chat?.avatarPath, video = false, text = text(R.string.net_call_incoming, label))
+        val ringText = text(if (signal.video) R.string.net_call_incoming_video else R.string.net_call_incoming, label)
+        platform.showIncomingCall(signal.callId, name, chat?.avatarPath, video = signal.video, text = ringText)
         timeoutJob = scope.launch {
             delay(RING_TIMEOUT_MS + 2000)
             if (_state.value?.phase == CallPhase.INCOMING) finish(CallStatus.MISSED, text(R.string.call_end_missed))
@@ -1950,10 +1962,11 @@ class CallManager(
     private fun onAccepted(s: CallState, remoteVideo: Boolean) {
         stopRingback()
         if (s.video && !remoteVideo) {
-            // Ältere Version ohne Video: als Sprachanruf weiter.
+            // Ältere Version ohne Video bzw. im Netz nur mit Ton angenommen (die Bridge schickt ACCEPT ohne video): als
+            // Sprachanruf weiter.
             releaseVideo()
             _state.update { it?.copy(video = false, cameraOn = false) }
-            platform.toast(R.string.video_peer_unsupported)
+            platform.toast(if (s.net != null) R.string.net_video_accepted_voice else R.string.video_peer_unsupported)
         } else if (s.video) {
             _state.update { it?.copy(remoteCameraOn = true) }
         }

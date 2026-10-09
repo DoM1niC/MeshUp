@@ -721,7 +721,7 @@ function callStatusText(c) {
       return t('call_ringing');
     case 'incoming':
       if (c.group) return c.caller ? t('call_group_caller', { name: c.caller }) : t('call_incoming_group');
-      if (c.network) return t('call_incoming_net', { network: c.netLabel || c.network });
+      if (c.network) return t(c.video ? 'call_incoming_net_video' : 'call_incoming_net', { network: c.netLabel || c.network });
       return t(c.video ? 'call_incoming_video' : 'call_incoming_voice');
     case 'connected':
       return CALL.connectedAt === null ? t('call_connected') : callDuration(performance.now() - CALL.connectedAt);
@@ -1152,8 +1152,13 @@ function callButtons(chat) {
  */
 function netCallButtons(chat) {
   if (!netCallable(chat)) return [];
-  const label = t('call_start_net', { network: chat.netLabel || chat.network });
-  return [h('button', { class: 'icon-btn', title: callBusy() ? t('call_busy') : label, disabled: callBusy(), onclick: () => startCall(chat, false) }, callIcon('call'))];
+  const network = chat.netLabel || chat.network;
+  const btn = (name, label, video) =>
+    h('button', { class: 'icon-btn', title: callBusy() ? t('call_busy') : label, disabled: callBusy(), onclick: () => startCall(chat, video) }, callIcon(name));
+  // Video nur, wo die Bridge es für den Chat anbietet (canVideo, ohne neue Stufe – ältere Handys schicken es nicht).
+  const out = chat.canVideo === true ? [btn('video', t('call_start_net_video', { network }), true)] : [];
+  out.push(btn('call', t('call_start_net', { network }), false));
+  return out;
 }
 
 /** Lässt sich der Netz-Chat bzw. Anruf-Eintrag [x] von hier anrufen (canCall vom Handy, Stufe 25)? */
