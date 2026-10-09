@@ -126,6 +126,9 @@ internal class DesktopCalls(
         val error = if (conv.type == ConversationType.GROUP) {
             val members = request.array("members").mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.takeIf { it.isNotEmpty() }
             calls.startGroupCall(conv.id, members, device(session), video = request.bool("video") == true)
+        } else if (conv.type == ConversationType.NETWORK) {
+            // Netz-Chat (WhatsApp …): Sprachanruf über die Bridge; Video gibt es dort noch nicht.
+            calls.startNetCall(conv, device(session))
         } else {
             val peer = conv.peerKey ?: fail(R.string.desktop_error_chat_not_found)
             calls.startCall(peer, request.bool("video") == true, device(session))
@@ -168,8 +171,11 @@ internal class DesktopCalls(
             "outgoing" to s.outgoing,
             "video" to s.video,
             "group" to s.group,
-            "chat" to (s.groupId ?: s.peerKey),
+            "chat" to s.conversationId,
             "name" to s.name,
+            // Anruf über eine Bridge: Netz („whatsapp“) und sein Name – der Computer zeigt „über WhatsApp“ statt „Ende-zu-Ende“.
+            "network" to s.net?.network,
+            "netLabel" to s.net?.label,
             "avatar" to s.avatarPath?.let(session::register),
             "peerKey" to (if (s.group) null else s.peerKey),
             "caller" to s.inviter,
