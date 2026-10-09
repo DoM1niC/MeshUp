@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+90ac58a – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+b016b66 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -8049,7 +8049,7 @@
         if (typeof module === "object" && module.exports) module.exports = api;
         else root.MeshPhoneCompat = api;
       })(globalThis, () => {
-        const API_LEVEL = 25;
+        const API_LEVEL = 26;
         const NEEDED = 3;
         const UPDATE_URL = "https://git.3dns.eu/dom1nic/meshup/releases/tag/nightly";
         const LEVEL_2 = "around upload sendMedia sendVoice poll vote edit delete forward retry info votes reactors typing chatSet clearChat deleteChat chatInfo contacts startChat block createGroup group fileInfo fileChunk download search stories storyMedia storySeen storyReply storyPost storyDelete storyViews";
@@ -8068,6 +8068,7 @@
         const LEVEL_22 = "netMember netMemberCandidates";
         const LEVEL_23 = "storyShare storyForward";
         const LEVEL_24 = "mapTile liveStop liveMap";
+        const LEVEL_26 = "memberInfo";
         const REQUEST_LEVEL = Object.freeze(
           Object.fromEntries([
             ...LEVEL_2.split(" ").map((t2) => [t2, 2]),
@@ -8085,7 +8086,8 @@
             ...LEVEL_21.split(" ").map((t2) => [t2, 21]),
             ...LEVEL_22.split(" ").map((t2) => [t2, 22]),
             ...LEVEL_23.split(" ").map((t2) => [t2, 23]),
-            ...LEVEL_24.split(" ").map((t2) => [t2, 24])
+            ...LEVEL_24.split(" ").map((t2) => [t2, 24]),
+            ...LEVEL_26.split(" ").map((t2) => [t2, 26])
           ])
         );
         const FEATURE_LEVEL = Object.freeze({
@@ -8132,7 +8134,9 @@
           // Karte wie in der App: Kacheln vom Handy („mapTile“), Live-Standorte („liveMap“), eigenen beenden („liveStop“).
           liveMap: 24,
           // WhatsApp-Anrufe über die eigene Bridge: canCall an Netz-Chats und in der Anrufliste, „callStart“ mit einem Netz-Chat.
-          netCalls: 25
+          netCalls: 25,
+          // Info zu einem Gruppenmitglied in der Leiste rechts („memberInfo“), ohne seinen Chat zu öffnen.
+          memberInfo: 26
         });
         function levelOf(hello) {
           const api = Number(hello?.api);
@@ -10560,7 +10564,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+90ac58a" : "dev";
+  var VERSION = true ? "0.1.0+b016b66" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -11301,6 +11305,8 @@
     add_recipients: 'Add recipients',
     remove_recipient_title: 'Remove {name} from the list?',
     message_to: 'Message {name}',
+    view_info: 'View info',
+    member_message: 'Message',
     rename_broadcast: 'Change list name',
     broadcast_name_auto: 'Leave it empty and the list is called “{name}”.',
     delete_broadcast: 'Delete broadcast list',
@@ -12240,6 +12246,8 @@
     add_recipients: 'Empfänger hinzufügen',
     remove_recipient_title: '{name} aus der Liste entfernen?',
     message_to: 'Nachricht an {name}',
+    view_info: 'Info anzeigen',
+    member_message: 'Nachricht',
     rename_broadcast: 'Listennamen ändern',
     broadcast_name_auto: 'Bleibt das Feld leer, heißt die Liste „{name}“.',
     delete_broadcast: 'Broadcast-Liste löschen',
@@ -13173,6 +13181,10 @@
  *      Anrufliste tragen canCall, „callStart“ mit so einem Chat ruft über die Bridge an (nur Sprache), das Ereignis
  *      „call“ nennt network und netLabel – der Computer zeigt „über WhatsApp“ und „Ton über deine Bridge“ statt
  *      „Ende-zu-Ende-verschlüsselt“. Ältere Handys: keine Knöpfe; Netz-Anrufe zeigt das Handy einem älteren Computer nicht
+ *  26  Info zu einem Gruppenmitglied wie „Info anzeigen“ in der App: „memberInfo“ {chat, member} → wie „chatInfo“ eines
+ *      Einzelchats (MeshUp-Kontakt bzw. Kontakt im Netz) samt chat = dem Einzelchat, wenn es ihn schon gibt – ohne einen
+ *      anzulegen (Fehler NOT_ALLOWED: kein Mitglied, ich, anonym). Ohne neue Stufe dazu chat an „chatInfo“ eines
+ *      Einzelchats. Ältere Handys: Ein Klick auf ein Mitglied öffnet wie bisher den Chat mit ihm samt Info („mentionChat“)
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -13182,7 +13194,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 25;
+  const API_LEVEL = 26;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -13207,6 +13219,7 @@
   const LEVEL_22 = 'netMember netMemberCandidates';
   const LEVEL_23 = 'storyShare storyForward';
   const LEVEL_24 = 'mapTile liveStop liveMap';
+  const LEVEL_26 = 'memberInfo';
 
   /** Anfrage → nötige Stufe; was hier fehlt, gibt es seit Stufe 1. */
   const REQUEST_LEVEL = Object.freeze(
@@ -13227,6 +13240,7 @@
       ...LEVEL_22.split(' ').map((t) => [t, 22]),
       ...LEVEL_23.split(' ').map((t) => [t, 23]),
       ...LEVEL_24.split(' ').map((t) => [t, 24]),
+      ...LEVEL_26.split(' ').map((t) => [t, 26]),
     ]),
   );
 
@@ -13276,6 +13290,8 @@
     liveMap: 24,
     // WhatsApp-Anrufe über die eigene Bridge: canCall an Netz-Chats und in der Anrufliste, „callStart“ mit einem Netz-Chat.
     netCalls: 25,
+    // Info zu einem Gruppenmitglied in der Leiste rechts („memberInfo“), ohne seinen Chat zu öffnen.
+    memberInfo: 26,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */
@@ -17434,7 +17450,7 @@ window.addEventListener('resize', () => hideEmojiSuggest());
 
 // ---- src/renderer/mentionsuggest.js ----
 'use strict';
-/* global MeshMentions, h, t, api, avatar, toast, errorText, canUse, openChat, openPanel, insertIntoField, S */
+/* global MeshMentions, h, t, api, avatar, toast, canUse, insertIntoField, openMemberInfo, S */
 
 /*
  * Erwähnungen in Gruppen am Computer und im Browser – wie in der App (Funktionsstufe 21 des Handys, Regeln in mentions.js):
@@ -17447,7 +17463,8 @@ window.addEventListener('resize', () => hideEmojiSuggest());
  *    wie dieses; zuerst „@alle“ mit Gruppensymbol und Erklärung, dann die Mitglieder ohne mich (Profilbild bzw. Initialen,
  *    Name, Nummer im Netz), gefiltert nach dem Weitergetippten. ↑/↓ wählen, Enter oder Tab übernehmen (Enter sendet dann
  *    nicht), Esc schließt, Klick übernimmt. Die Mitglieder kommen aus „chatInfo“ (mentionName = so steht es im Text).
- *  - Ein Klick auf eine Erwähnung in einer Blase öffnet den Chat mit der Person samt ihrer Info („mentionChat“).
+ *  - Ein Klick auf eine Erwähnung in einer Blase öffnet die Info zur Person in der Leiste rechts (Stufe 26, wie in der App;
+ *    ältere Handys: ihren Chat samt Info über „mentionChat“), ebenso ein Klick auf Name bzw. Bild am Absender.
  */
 
 /** Offene Liste (höchstens eine): Feld, Einträge, Auswahl, Suche; dismissed = mit Esc geschlossen für dieses „@“. */
@@ -17471,7 +17488,7 @@ function loadMentionPeople(chat) {
     .then((info) => {
       const people = (info.members || [])
         .filter((m) => m.key)
-        .map((m) => ({ id: m.key, mentionName: m.mentionName || m.name, name: m.name || m.mentionName, detail: m.detail ?? null, avatarId: m.avatarId ?? null, me: !!m.me }));
+        .map((m) => ({ id: m.key, mentionName: m.mentionName || m.name, name: m.name || m.mentionName, detail: m.detail ?? null, avatarId: m.avatarId ?? null, me: !!m.me, anonymous: !!m.anonymous }));
       mentionPeopleCache.set(chat, { at: Date.now(), people });
       return people;
     })
@@ -17675,18 +17692,28 @@ function attachMentionSuggest(field, { box = null, chat = () => null, blocked = 
   field.addEventListener('blur', () => mentionSuggest.field === field && hideMentionSuggest());
 }
 
-/** Erwähnung in einer Blase angeklickt: Chat mit der Person öffnen, rechts ihre Info („mentionChat“, Stufe 21). */
-async function openMention(id) {
+/** Erwähnung in einer Blase angeklickt (nur, wenn das Handy sie als „open“ meldet): Info zur Person, name = so steht sie im Text. */
+function openMention(id, name = '') {
   const chat = S.open;
   if (!chat || !id || !canUse('mentions')) return;
-  try {
-    // „member“, nicht „id“: Das trägt jede Anfrage schon als Kennung der Antwort.
-    const r = await api.rpc('mentionChat', { chat, member: id });
-    await openChat(r.chat);
-    openPanel('info');
-  } catch (e) {
-    toast(errorText(e));
-  }
+  const p = mentionPeopleNow(chat)?.find((x) => x.id === id);
+  openMemberInfo(chat, { key: id, name: p?.name || name, avatarId: p?.avatarId ?? null });
+}
+
+/**
+ * Name bzw. Bild am Absender in einer Gruppe angeklickt: Info zum Mitglied – wie in der App nur zu anderen, nicht anonymen
+ * Mitgliedern (Liste wie für die Vorschläge aus „chatInfo“). Ausgetretene haben keine Info mehr.
+ */
+async function openSenderInfo(key, messageId) {
+  const chat = S.open;
+  if (!chat || !key) return;
+  const people = mentionPeopleNow(chat) || (await loadMentionPeople(chat));
+  if (S.open !== chat) return;
+  const p = people?.find((x) => x.id === key);
+  // Ohne Liste (Fehler) entscheidet das Handy.
+  if (people && (!p || p.me || p.anonymous)) return;
+  const m = S.msgs.find((x) => x.id === messageId);
+  openMemberInfo(chat, { key, name: p?.name || m?.sender || '', avatarId: p?.avatarId ?? m?.senderAvatarId ?? null });
 }
 
 // Klick daneben schließt die Liste (auch wenn das Feld dabei verschwindet).
@@ -22634,7 +22661,7 @@ function pollDialog() {
 /* global api, S, h, icon, t, toast, errorText, closeFloating, placeNear, dialog, avatar, currentChat, openChat, renderSidebar, MeshMotion,
    renderMessages, renderMain, fmtTime, chatTime, overlayRoot, loadAvatar, pickAndSend, KIND, b64ToBlob, loadMedia, scrollToMessage, duration,
    renderStarredPanel, renderScheduledPanel, pauseVideos, renderMessageInfoPanel, infoTitle, MeshTextFormat, attachEmojiSuggest,
-   MeshStoryMedia, MeshEmoticons, fromFileList, MeshMemberSearch, canUse, storyTargetsDialog, mediaBytes, stamp */
+   MeshStoryMedia, MeshEmoticons, fromFileList, MeshMemberSearch, canUse, storyTargetsDialog, mediaBytes, stamp, startCall, callsAvailable, callBusy */
 
 /*
  * Alles rund um die Chats: Menü im Chatkopf, Info-Leiste rechts (Kontakt, Gruppe mit Mitgliedern
@@ -22810,14 +22837,23 @@ async function renderPanel() {
     renderGalleryPanel(panel);
     return;
   }
+  if (S.panel === 'member') {
+    renderMemberPanel(panel);
+    return;
+  }
   const chat = S.open;
-  // Neu geöffnet: Die Suche in der Mitgliederliste beginnt leer (nach einer Änderung bleibt sie, reloadInfo).
-  memberSearchState.query = '';
+  // Neu geöffnet: Die Suche in der Mitgliederliste beginnt leer (nach einer Änderung bleibt sie, reloadInfo). Zurück aus der
+  // Info eines Mitglieds stehen Suche und Scrollstand wie vorher.
+  const back = S.memberBack?.chat === chat ? S.memberBack : null;
+  S.memberBack = null;
+  memberSearchState.query = back?.query ?? '';
   panel.replaceChildren(panelHead(infoTitle(currentChat())), h('div', { class: 'panel-body' }, h('div', { class: 'spinner center' })));
   try {
     const info = await api.rpc('chatInfo', { chat });
     if (S.open !== chat || S.panel !== 'info') return;
     panel.replaceChildren(panelHead(infoTitle(info)), infoEl(info));
+    const body = back && panel.querySelector('.panel-body');
+    if (body) body.scrollTop = back.scroll;
   } catch (e) {
     panel.replaceChildren(panelHead(t('contact_info')), h('div', { class: 'panel-body empty-list' }, errorText(e)));
   }
@@ -22984,7 +23020,10 @@ function netMembersCard(c, info, members, total, actions) {
   );
 }
 
-/** Teilnehmerzeile; mit Menü (Nachricht, entfernen, bannen), wenn es dafür etwas gibt. */
+/**
+ * Teilnehmerzeile. Wie in der App: Darf ich das Mitglied entfernen oder bannen, kommt ein Menü (Nachricht, Info, entfernen,
+ * bannen), sonst gleich die Info (Stufe 26) – ältere Handys: das Menü mit „Nachricht an …“.
+ */
 function netMemberRow(c, info, mm, actions) {
   // Bild der Teilnehmer, sobald das Handy es mitschickt (avatarId, key ohne neue Stufe) – ältere zeigen Initialen.
   const row = h(
@@ -22995,10 +23034,15 @@ function netMemberRow(c, info, mm, actions) {
     mm.admin ? h('span', { class: 'chip' }, t('admin')) : null,
   );
   const canMessage = !!mm.key && canUse('mentions');
-  if (mm.me || !(canMessage || actions.includes('kick') || actions.includes('ban'))) return row;
+  const manage = actions.includes('kick') || actions.includes('ban');
+  if (mm.me || !(canMessage || manage)) return row;
   row.classList.add('clickable');
   row.tabIndex = 0;
-  const open = (anchor) => !row.classList.contains('busy') && netMemberMenu(c, info, mm, actions, anchor);
+  const open = (anchor) => {
+    if (row.classList.contains('busy')) return;
+    if (!manage && canUse('memberInfo')) openMemberInfo(c.id, mm);
+    else netMemberMenu(c, info, mm, actions, anchor);
+  };
   row.onclick = (e) => {
     e.stopPropagation();
     open(e.currentTarget);
@@ -23031,6 +23075,7 @@ function netMemberMenu(c, info, mm, actions, anchor) {
       'div',
       { class: 'menu' },
       mm.key && canUse('mentions') ? item(t('message_to', { name: mm.name }), () => openMemberChat(c, mm)) : null,
+      mm.key && canUse('memberInfo') ? item(t('view_info'), () => openMemberInfo(c.id, mm)) : null,
       actions.includes('kick') ? item(t('remove_member'), () => netMemberConfirm(c, info, mm, 'kick')) : null,
       actions.includes('ban') ? item(t('net_member_ban'), () => netMemberConfirm(c, info, mm, 'ban'), 'danger') : null,
     ),
@@ -23243,6 +23288,167 @@ function netInviteDialog(c, info, byPhone, r) {
   input.focus();
 }
 
+// ------------------------------------------------------------------ Info zu einem Gruppenmitglied
+
+/** Gibt es zu Mitglied mm eine Info? Nicht zu mir und nicht zu anonymen Mitgliedern – wie in der App. */
+function memberInfoOpenable(mm) {
+  return !!mm?.key && !mm.me && !mm.anonymous && (canUse('memberInfo') || canUse('mentions'));
+}
+
+/**
+ * Info zu einem Mitglied der Gruppe chat in der Leiste rechts – wie „Info anzeigen“ in der App (Stufe 26, „memberInfo“): aus
+ * der Mitgliederliste, vom Namen bzw. Bild am Absender und von einer Erwähnung. mm: {key, name, avatarId}. Ältere Handys: wie
+ * bisher der Chat mit der Person samt Info („mentionChat“, Stufe 21).
+ */
+async function openMemberInfo(chat, mm) {
+  if (!chat || !mm?.key) return;
+  closeFloating();
+  if (!canUse('memberInfo')) {
+    if (!canUse('mentions')) return;
+    try {
+      // „member“, nicht „id“: Das trägt jede Anfrage schon als Kennung der Antwort.
+      const r = await api.rpc('mentionChat', { chat, member: mm.key });
+      await openChat(r.chat);
+      openPanel('info');
+    } catch (e) {
+      toast(errorText(e));
+    }
+    return;
+  }
+  // Aus der Gruppeninfo heraus: „Zurück“ bringt Suche und Scrollstand der Mitgliederliste wieder.
+  const body = S.panel === 'info' && S.open === chat ? document.querySelector('#panel .panel-body') : null;
+  const back = body ? { query: memberSearchState.query, scroll: body.scrollTop } : null;
+  S.member = { chat, key: mm.key, name: mm.name || '', avatarId: mm.avatarId ?? null, back };
+  openPanel('member');
+}
+
+function renderMemberPanel(panel) {
+  const m = S.member;
+  if (!m || m.chat !== S.open) {
+    // Inzwischen ist ein anderer Chat offen: dessen Info.
+    S.panel = 'info';
+    renderPanel();
+    return;
+  }
+  const back = () => {
+    S.memberBack = m.back ? { chat: m.chat, ...m.back } : null;
+    openPanel('info');
+  };
+  const head = h('div', { class: 'panel-head' }, h('button', { class: 'icon-btn', title: t('back'), 'aria-label': t('back'), onclick: back }, icon('back')), h('h3', {}, t('contact_info')));
+  // Bild und Name stehen sofort da (aus der Liste bzw. dem Verlauf), der Rest, sobald das Handy antwortet. Baut sich die
+  // Leiste neu auf (Verbindung, Design …), bleibt der Stand stehen, bis die Antwort da ist.
+  if (panel.querySelector('.member-info')?.dataset.key !== m.key) {
+    panel.replaceChildren(
+      head,
+      h('div', { class: 'panel-body member-info', 'data-key': m.key }, h('div', { class: 'info-hero' }, avatar(m.avatarId, 200, m.name, m.key), h('h2', {}, m.name)), h('div', { class: 'spinner center' })),
+    );
+  }
+  api.rpc('memberInfo', { chat: m.chat, member: m.key }).then(
+    (info) => {
+      if (S.member !== m || S.panel !== 'member' || S.open !== m.chat) return;
+      const top = panel.querySelector('.panel-body')?.scrollTop ?? 0;
+      panel.replaceChildren(head, memberInfoEl(m, info));
+      panel.querySelector('.panel-body').scrollTop = top;
+    },
+    (e) => {
+      if (S.member !== m || S.panel !== 'member') return;
+      panel.replaceChildren(head, h('div', { class: 'panel-body empty-list' }, errorText(e)));
+    },
+  );
+}
+
+/**
+ * Inhalt der Info zu einem Mitglied: bei MeshUp-Mitgliedern wie die Kontaktinfo (Kurzkennung, bestätigt, gemeinsame Gruppen,
+ * blockieren), bei Kontakten im Netz wie die Netz-Info (Plakette, Nummer, zuletzt online). Oben „Nachricht“ und – bei
+ * MeshUp-Mitgliedern – Anrufe wie die Knöpfe der Kontaktinfo in der App; der Einzelchat entsteht erst dabei.
+ */
+function memberInfoEl(m, info) {
+  const net = !!info.network;
+  const name = (net ? info.title : info.alias || info.name) || m.name || '';
+  // Der Einzelchat: vorhanden (info.chat) oder jetzt angelegt – im Netz über die Bridge.
+  const chatId = async () => info.chat || (await api.rpc('mentionChat', { chat: m.chat, member: m.key })).chat;
+  const message = async () => {
+    try {
+      await openChat(await chatId());
+    } catch (e) {
+      toast(errorText(e));
+    }
+  };
+  const call = async (video) => {
+    try {
+      startCall({ id: await chatId(), title: name, avatarId: info.avatarId ?? null, peerKey: m.key }, video);
+    } catch (e) {
+      toast(errorText(e));
+    }
+  };
+  const pill = (iconName, label, onClick, disabled = false) => h('button', { class: 'info-pill', disabled, onclick: onClick }, icon(iconName), h('span', {}, label));
+  const calls = !net && canUse('calls') && callsAvailable();
+  const callOff = callBusy() || !!info.blocked;
+  const pills = h(
+    'div',
+    { class: 'info-pills' },
+    pill('chat', t('member_message'), message),
+    calls ? pill('call', t('call_start_voice'), () => call(false), callOff) : null,
+    calls ? pill('video', t('call_start_video'), () => call(true), callOff) : null,
+  );
+  const shown = info.phones?.length ? info.phones : info.identifiers;
+  const hero = net
+    ? h(
+        'div',
+        { class: 'info-hero' },
+        heroAvatar(info.avatarId, name, m.key),
+        h('h2', {}, name),
+        h('div', { class: 'info-badges' }, h('span', { class: 'chip' }, icon('bridge'), t('via_network', { name: info.netLabel || info.network }))),
+        shown?.length ? h('div', { class: 'info-sub' }, shown.join(' · ')) : null,
+        info.business ? h('div', { class: 'info-sub' }, t('net_business', { name: info.business })) : null,
+        info.status
+          ? h('div', { class: 'info-sub' }, info.status)
+          : info.lastSeen
+            ? h('div', { class: 'info-sub' }, t('net_last_seen', { when: new Date(info.lastSeen).toLocaleString() }))
+            : null,
+        pills,
+      )
+    : h(
+        'div',
+        { class: 'info-hero' },
+        heroAvatar(info.avatarId, name, m.key),
+        h('h2', {}, name),
+        info.alias && info.name && info.alias !== info.name ? h('div', { class: 'info-sub' }, `~${info.name}`) : null,
+        h('div', { class: 'info-id' }, shortIdText(info.shortId)),
+        h('div', { class: 'info-badges' }, info.verified ? h('span', { class: 'chip ok' }, icon('check'), t('verified')) : null, !info.saved ? h('span', { class: 'chip' }, t('not_in_contacts')) : null),
+        pills,
+      );
+  return h(
+    'div',
+    { class: 'panel-body member-info', 'data-key': m.key },
+    hero,
+    info.about
+      ? h(
+          'div',
+          { class: 'info-card' },
+          h('div', { class: 'info-label' }, t('about')),
+          h('div', {}, info.about),
+          net && info.aboutAt ? h('div', { class: 'info-sub' }, new Date(info.aboutAt).toLocaleDateString()) : null,
+        )
+      : null,
+    !net && info.groups?.length
+      ? h(
+          'div',
+          { class: 'info-card' },
+          h('div', { class: 'info-label' }, t('groups_in_common', { count: info.groups.length })),
+          info.groups.map((g) => h('button', { class: 'member-row', onclick: () => openChat(g.id) }, avatar(g.avatarId, 40, g.title, g.id, true), h('span', {}, g.title || t('group')))),
+        )
+      : null,
+    net
+      ? null
+      : h(
+          'div',
+          { class: 'info-card' },
+          h('button', { class: 'info-action danger', onclick: () => blockDialog({ peerKey: m.key, title: name, blocked: !!info.blocked }, () => renderPanel()) }, icon('block'), h('span', {}, info.blocked ? t('unblock') : t('block'))),
+        ),
+  );
+}
+
 function contactInfoEl(info) {
   const c = currentChat();
   const name = info.alias || info.name || c?.title || '';
@@ -23303,13 +23509,22 @@ function groupInfoEl(info) {
           h('div', { class: 'member-body' }, h('div', {}, mm.me ? t('you') : mm.name), mm.about ? h('div', { class: 'info-sub' }, mm.about) : null),
           mm.admin ? h('span', { class: 'chip' }, t('admin')) : null,
         );
-        if (info.admin && info.active && !mm.me) {
-          row.classList.add('clickable');
-          row.onclick = (e) => {
-            e.stopPropagation();
-            memberMenu(c, mm, e.currentTarget);
-          };
-        }
+        // Wie in der App: Admins bekommen ein Menü (Info, Admin, entfernen), alle anderen gleich die Info zum Mitglied.
+        const manage = info.admin && info.active && !mm.me;
+        if (!manage && !memberInfoOpenable(mm)) return row;
+        row.classList.add('clickable');
+        row.tabIndex = 0;
+        const open = (anchor) => (manage ? memberMenu(c, mm, anchor) : openMemberInfo(S.open, mm));
+        row.onclick = (e) => {
+          e.stopPropagation();
+          open(e.currentTarget);
+        };
+        row.onkeydown = (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            open(row);
+          }
+        };
         return row;
       }),
     ),
@@ -23433,6 +23648,7 @@ function memberMenu(c, mm, anchor) {
     h(
       'div',
       { class: 'menu' },
+      memberInfoOpenable(mm) ? h('button', { onclick: () => openMemberInfo(S.open, mm) }, t('view_info')) : null,
       h('button', { onclick: () => { closeFloating(); run({ action: 'admin', key: mm.key, admin: !mm.admin }); } }, mm.admin ? t('dismiss_admin') : t('make_admin')),
       h('button', { class: 'danger', onclick: () => { closeFloating(); dialog({ title: t('remove_member_title', { name: mm.name }), text: '', confirm: t('remove'), danger: true, onConfirm: () => run({ action: 'remove', key: mm.key }) }); } }, t('remove_member')),
     ),
@@ -32914,7 +33130,7 @@ MeshCallAudio.onLevels(onCallLevels);
    musicEl, isAudioFile, pauseMusic, musicPreview, toggleEmojiPanel, openReactionPicker, attachEmojiSuggest, updateEmojiSuggest, hideEmojiSuggest, emojiUsed,
    MeshNotify, MeshMotion, pollEnded, pollStatus, schedulePollRender, locreqState, locreqUntil, scheduleLocreqRender, locreqConfirm,
    MeshEmoticons, chatRowMenuButton, onChatRowContextMenu, onChatRowMenuKey, MeshImageFile, callDuration, MeshNetCaps,
-   videoNoteEl, sweepVideoNotes, MeshVideoNoteState, MeshMentions, attachMentionSuggest, setFieldMentions, fieldMentions, openMention, MeshAudioDevices */
+   videoNoteEl, sweepVideoNotes, MeshVideoNoteState, MeshMentions, attachMentionSuggest, setFieldMentions, fieldMentions, openMention, openSenderInfo, MeshAudioDevices */
 
 /*
  * Oberfläche von MeshUp am Computer. Alle Daten kommen per RPC vom Handy (window.meshup.rpc);
@@ -34392,11 +34608,18 @@ function onMessagesClick(e) {
     api.openExternal(a.dataset.url);
     return;
   }
-  // Erwähnung angeklickt: Chat mit der Person samt Info (mentionsuggest.js).
+  // Name bzw. Bild am Absender in einer Gruppe: Info zum Mitglied (panels.js) – wie in der App.
+  const sender = e.target.closest('[data-member]');
+  if (sender) {
+    e.stopPropagation();
+    openSenderInfo(sender.dataset.member, sender.closest('.msg')?.dataset.id);
+    return;
+  }
+  // Erwähnung angeklickt: Info zur Person (mentionsuggest.js).
   const mention = e.target.closest('.mention[role="link"]');
   if (mention) {
     e.stopPropagation();
-    openMention(mention.dataset.mention);
+    openMention(mention.dataset.mention, mention.textContent.replace(/^@/, ''));
     return;
   }
   // Uhr bzw. Häkchen an einer noch nicht zugestellten Nachricht: warum (Nachrichteninfo rechts).
@@ -34528,7 +34751,8 @@ function storyQuoteEl(m) {
 }
 
 function senderEl(m) {
-  return h('div', { class: 'sender', style: { color: senderColor(m.senderKey) } }, m.sender);
+  // Klick öffnet die Info zum Mitglied (onMessagesClick, wie in der App).
+  return h('div', { class: 'sender', 'data-member': m.senderKey || null, style: { color: senderColor(m.senderKey) } }, m.sender);
 }
 
 function imageEl(m) {
@@ -35287,6 +35511,16 @@ function gutterAvatarId(m, directAvatars) {
   return m.senderAvatarId ?? directAvatars.get(m.senderKey) ?? null;
 }
 
+/** Bild am Absender links neben der Blase; ein Klick öffnet die Info zum Mitglied (onMessagesClick). */
+function senderPicEl(m, directAvatars) {
+  const el = avatar(gutterAvatarId(m, directAvatars), 28, m.sender, m.senderKey);
+  if (m.senderKey) {
+    el.dataset.member = m.senderKey;
+    el.title = m.sender;
+  }
+  return el;
+}
+
 /** Eine Nachricht (bzw. ein Album) als Zeile im Verlauf: Profilbild in Gruppen, Blase, Aktionen beim Überfahren. */
 function messageRow(m, album, first, showSender, group, directAvatars) {
   const row = h('div', {
@@ -35296,7 +35530,7 @@ function messageRow(m, album, first, showSender, group, directAvatars) {
     'data-time': m.time,
   });
   if (group && !m.outgoing) {
-    row.append(h('div', { class: 'gutter' }, first ? avatar(gutterAvatarId(m, directAvatars), 28, m.sender, m.senderKey) : null));
+    row.append(h('div', { class: 'gutter' }, first ? senderPicEl(m, directAvatars) : null));
   }
   const count = plainText(m) ? emojiCount(m.text) : 0;
   // Videonotiz: runder Kreis ohne Blase (videonote.js); ältere Handys schicken file.videoNote nicht – dann ein Video.
