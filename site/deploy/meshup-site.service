@@ -14,6 +14,11 @@ StartLimitIntervalSec=0
 Type=simple
 ExecStart=/usr/bin/node /opt/meshup-site/server.js
 Environment=HOST=10.0.0.8 PORT=8095 SITE_ROOT=/opt/meshup-site
+# Reverse-Proxy (Router), dem X-Real-IP geglaubt wird – für die Besucher-IP der Statistik (analytics.js).
+Environment=TRUST_PROXY=10.0.254.254,2002:dc3::254
+# 3DNS Analytics, serverseitig (analytics.js): ANALYTICS_TOKEN=… (= ANALYTICS_SERVER_TOKEN von 3DNS Analytics),
+# Datei 0600 root. Ohne Datei bzw. Token ist die Statistik aus.
+EnvironmentFile=-/etc/meshup-site.env
 # Kleiner Heap genügt; zusammen mit MemoryMax bleibt der Dienst schlank.
 Environment=NODE_OPTIONS=--max-old-space-size=96
 Restart=on-failure

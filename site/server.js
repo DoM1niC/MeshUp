@@ -16,6 +16,7 @@ const path = require('node:path');
 const zlib = require('node:zlib');
 const crypto = require('node:crypto');
 const { promisify } = require('node:util');
+const { createAnalytics } = require('./analytics');
 
 const brotli = promisify(zlib.brotliCompress);
 const gzip = promisify(zlib.gzip);
@@ -51,7 +52,7 @@ const REVALIDATE = new Set(['.html', '.webmanifest', '.xml', '.txt', '.json']);
  */
 const EMBEDDABLE = new Set(['.png', '.jpg', '.jpeg', '.webp', '.avif', '.gif', '.ico', '.svg']);
 /** Was oben in der Wurzel liegt, aber nicht ausgeliefert wird. */
-const BLOCKED_TOP = new Set(['server.js', 'deploy', 'test', 'tools', 'node_modules', 'package.json', 'package-lock.json', 'README.md']);
+const BLOCKED_TOP = new Set(['server.js', 'analytics.js', 'deploy', 'test', 'tools', 'node_modules', 'package.json', 'package-lock.json', 'README.md']);
 
 const MAX_CACHE_FILE = 2 * 1024 * 1024;
 const MAX_CACHE_BYTES = 64 * 1024 * 1024;
@@ -204,6 +205,8 @@ function safePath(p) {
 function createServer(options = {}) {
   const root = fs.realpathSync(path.resolve(options.root || process.env.SITE_ROOT || __dirname));
   const log = options.log === false ? null : typeof options.log === 'function' ? options.log : (line) => console.log(line);
+  // Serverseitige Reichweitenmessung (analytics.js): ohne ANALYTICS_TOKEN aus, im Browser ändert sich nichts.
+  const analytics = options.analytics === false ? null : options.analytics || createAnalytics();
   const cache = new Map(); // abs|enc → { size, mtimeMs, buf } (älteste zuerst)
   const pending = new Map(); // abs|enc → Promise
   let cacheBytes = 0;
@@ -274,6 +277,7 @@ function createServer(options = {}) {
   }
 
   async function send(req, res, file, status, query, ctx) {
+    ctx.file = file;
     const ext = path.extname(file.path).toLowerCase();
     const type = TYPES[ext] || 'application/octet-stream';
     const etag = etagFor(file.stat);
@@ -385,6 +389,7 @@ function createServer(options = {}) {
     const started = process.hrtime.bigint();
     const ctx = { status: 0, bytes: 0, path: '' };
     res.on('finish', () => {
+      if (analytics) analytics.track(req, ctx);
       if (!log) return;
       const ms = Number(process.hrtime.bigint() - started) / 1e6;
       log(`${req.method} ${safePath(ctx.path || '?')} ${ctx.status || res.statusCode} ${ctx.bytes} ${ms.toFixed(1)}ms`);
@@ -404,6 +409,7 @@ function createServer(options = {}) {
   server.keepAliveTimeout = 5_000;
   server.maxHeadersCount = 64;
   server.root = root;
+  server.analytics = analytics;
   return server;
 }
 
@@ -416,6 +422,7 @@ if (require.main === module) {
   const server = createServer({ log: logRequests ? undefined : false });
   server.listen(port, host, () => {
     console.log(`MeshUp-Seite läuft auf http://${host.includes(':') ? `[${host}]` : host}:${port} (Wurzel ${server.root})`);
+    console.log(server.analytics?.enabled ? '3DNS Analytics: serverseitige Statistik an' : '3DNS Analytics: aus (ANALYTICS_TOKEN fehlt)');
   });
   const stop = (signal) => {
     console.log(`${signal} – beende`);

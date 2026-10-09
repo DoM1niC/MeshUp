@@ -6,7 +6,8 @@
 #
 # Die Snippets hsts, kompression und fwd stehen in /etc/caddy/Caddyfile; fwd setzt X-Real-IP.
 # Sicherheits-Header (CSP ohne fremde Quellen usw.) und Cache-Control setzt der Node-Server selbst,
-# HSTS kommt von hier. Der Node-Server protokolliert keine IP-Adressen, und Caddy führt hier kein
+# HSTS kommt von hier. Der Node-Server protokolliert keine IP-Adressen (er reicht X-Real-IP nur an 3DNS Analytics
+# weiter, analytics.js), und Caddy führt hier kein
 # Zugriffsprotokoll (so steht es in Abschnitt 3.3 der Datenschutzerklärung) – mit „log“ dort anpassen.
 
 # HTTP -> HTTPS

@@ -73,7 +73,7 @@
 
   <h2 id="summary">2. Summary</h2>
   <ul>
-    <li>The website sets no cookies, uses no analytics, advertising or tracking services and loads nothing from third-party servers. The server delivering the pages logs requests without IP addresses.</li>
+    <li>The website sets no cookies, loads nothing from third-party servers, and no analytics or tracking script runs in your browser. For audience statistics, the page server reports page views to 3DNS Analytics, a service the controller runs himself; your IP address is only stored there in shortened form (section&nbsp;3.4).</li>
     <li>MeshUp needs neither an account nor a phone number. Messages, calls and files travel end-to-end encrypted from device to device; there is no server holding your chats. The controller receives none of the content of your communication.</li>
     <li>The mesh node mesh-node1.3xd.eu relays encrypted connections over the internet. It sees connection data such as keys, IP addresses and times, but no content. Apart from its own key, it only stores the voluntary “find contacts” directory – as hashes.</li>
     <li>Push wake-ups contain neither content nor sender. MeshUp only uses Google’s Firebase Cloud Messaging if you explicitly consent.</li>
@@ -85,7 +85,7 @@
 
   <h3>3.1 Visiting the website and hosting</h3>
   <p>When you visit this website, your browser necessarily transmits data to the server: your IP address, date and time, the requested address, details about your browser and operating system (user agent) and, where applicable, the page you came from (referrer). The pages cannot be delivered without this data.</p>
-  <p>The website runs on the controller’s own server, without an external hosting provider, content delivery network or advertising network. An upstream web server (reverse proxy, Caddy) on the controller’s own router accepts the encrypted HTTPS connection and forwards the request over the controller’s own network to the server that delivers the pages. In doing so, it technically passes on your IP address; the page server neither evaluates nor stores it.</p>
+  <p>The website runs on the controller’s own server, without an external hosting provider, content delivery network or advertising network. An upstream web server (reverse proxy, Caddy) on the controller’s own router accepts the encrypted HTTPS connection and forwards the request over the controller’s own network to the server that delivers the pages. In doing so, it technically passes on your IP address; the page server does not store it but only passes it on to 3DNS Analytics for the audience statistics (section&nbsp;3.4).</p>
   <p>The legal basis is Art.&nbsp;6(1)(f) GDPR; the legitimate interest is to provide the website securely and reliably.</p>
 
   <h3>3.2 Logs of the page server</h3>
@@ -94,13 +94,20 @@
   <h3>3.3 Upstream web server</h3>
   <p>The upstream web server on the router keeps no access log for this website.</p>
 
-  <h3>3.4 No cookies, no analytics, no third-party content</h3>
-  <p>This website sets no cookies, uses no analytics, advertising or tracking services and embeds no third-party content – no external fonts, maps, videos or content delivery networks. Images, styles and scripts come from this domain, and text is set in your device’s own fonts. The pages instruct your browser not to send a referrer when you follow a link. There are no forms, no comments and no user accounts.</p>
+  <h3 id="statistics">3.4 Audience measurement with 3DNS Analytics</h3>
+  <p>To learn which pages are viewed how often and through which links visitors arrive, the page server reports every page view to 3DNS Analytics (analytics.3dns.eu), a 3DNS development with a Matomo-compatible interface that 3DNS IT-Solutions (Dominic Schubert) runs itself. Measurement happens on the server only, based on the details your browser transmits with every page request anyway: no cookies are set, no information is stored on or read from your device, and no analytics script runs in your browser.</p>
+  <p>The data processed is the requested page (URL) and its title, the date and time of the visit, the referrer (the page you came from) without appended parameters, browser and version, operating system and device type (from the user agent), your browser’s language setting, your IP address and the approximate origin derived from it (country or region), and the order and times of page views within one visit.</p>
+  <p>The IP address is shortened before it is stored (IPv4 by 2&nbsp;bytes, IPv6 to the first 48&nbsp;bits). To group the page views of one visit, it also feeds into a check value with a key that changes daily; that key is deleted after the day ends, after which the IP address can no longer be derived from it. Data on individual visits is deleted after 90&nbsp;days at the latest; only aggregated statistics without reference to individual visits remain. The data is processed on the controller’s own infrastructure, is not passed on to third parties and is not transferred to third countries.</p>
+  <p>Visits are not counted if “Do Not Track” or “Global Privacy Control” is enabled in your browser, for pages that are only preloaded, or for detected bots. MeshUp in the browser (meshup.3xd.eu/web/) is not measured.</p>
+  <p>The legal basis is Art.&nbsp;6(1)(f) GDPR; the legitimate interest is to evaluate the use of the website statistically in order to improve its content and technology. You may object at any time (section&nbsp;8), most easily by enabling “Do Not Track” or “Global Privacy Control” in your browser.</p>
 
-  <h3>3.5 Storage in your browser</h3>
+  <h3>3.5 No cookies, no third-party content</h3>
+  <p>This website sets no cookies, uses no third-party advertising or tracking services and embeds no third-party content – no external fonts, maps, videos or content delivery networks. Images, styles and scripts come from this domain, and text is set in your device’s own fonts. The pages instruct your browser not to send a referrer when you follow a link. There are no forms, no comments and no user accounts.</p>
+
+  <h3>3.6 Storage in your browser</h3>
   <p>If you use the switch in the header to change between light and dark theme and your choice differs from your device’s system theme, your browser stores it locally (localStorage, entry <code>meshup-theme</code> with the value “light” or “dark”). The entry never leaves your device and is not transmitted to the server. If you switch back to your system theme, the page removes the entry itself; you can also delete it at any time by clearing the site data in your browser. The legal basis is § 25(2) no. 2 of the German Telecommunications Digital Services Data Protection Act (TDDDG), as the storage is strictly necessary for the function you explicitly requested.</p>
 
-  <h3>3.6 Links to git.3dns.eu and other websites</h3>
+  <h3>3.7 Links to git.3dns.eu and other websites</h3>
   <p>Download and source code links lead to git.3dns.eu. This service is also run by the controller himself (3DNS). Your browser only connects to that server once you follow such a link; as with any website visit, your IP address, the time, the requested file and details about your browser are necessarily transmitted. The legal basis is Art.&nbsp;6(1)(f) GDPR; the legitimate interest is to provide downloads and source code.</p>
   <p>Other links, for example to the licence or to the supervisory authority, lead to third-party sites. No data is transmitted to their providers unless you click such a link; after that, their own privacy policies apply.</p>
 
@@ -215,7 +222,7 @@
   </ul>
 
   <h2 id="recipients">5. Recipients and transfers to third countries</h2>
-  <p>The controller runs the website, the mesh node mesh-node1.3xd.eu, the push server push-gateway.messenger.3dns.eu and git.3dns.eu himself. Beyond that, data only reaches others in the cases described:</p>
+  <p>The controller runs the website, the statistics service analytics.3dns.eu (3DNS Analytics), the mesh node mesh-node1.3xd.eu, the push server push-gateway.messenger.3dns.eu and git.3dns.eu himself. Beyond that, data only reaches others in the cases described:</p>
   <ul>
     <li>Google via Firebase Cloud Messaging, only with your consent; a transfer to the USA is possible (section&nbsp;4.8),</li>
     <li>the OpenStreetMap Foundation in the United Kingdom, directly from your device, when the app loads map tiles (section&nbsp;4.10),</li>
@@ -243,7 +250,7 @@
   </ul>
   <p>To exercise your rights, an informal message to <a href="mailto:info@dom1nic.eu">info@dom1nic.eu</a> is sufficient. Because MeshUp works without accounts and the controller receives neither names, plain-text phone numbers nor content, he often cannot attribute data to a person (Art.&nbsp;11 GDPR). In that case, please provide details that allow your data to be found, such as your MeshUp key. Most of your data is managed by you in the app anyway.</p>
   <h3>Right to object</h3>
-  <p>Where processing is based on Art.&nbsp;6(1)(f) GDPR, you may object to it at any time on grounds relating to your particular situation. You can also end many of these processing operations yourself by switching off the respective feature in the app.</p>
+  <p>Where processing is based on Art.&nbsp;6(1)(f) GDPR, you may object to it at any time on grounds relating to your particular situation. You can also end many of these processing operations yourself by switching off the respective feature in the app. You can opt out of the website’s audience measurement (section&nbsp;3.4) by enabling “Do Not Track” or “Global Privacy Control” in your browser.</p>
   <h3>Right to lodge a complaint</h3>
   <p>You have the right to lodge a complaint with a data protection supervisory authority (Art.&nbsp;77 GDPR). The authority responsible for the controller is:</p>
   <address>

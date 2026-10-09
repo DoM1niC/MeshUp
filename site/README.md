@@ -124,6 +124,14 @@ Die Web-Version des Desktop-Clients soll unter `https://meshup.3xd.eu/web/` lauf
   HSTS setzt der Router.
 - Protokoll: eine Zeile je Aufruf nach stdout (journald) – Methode, Pfad ohne Parameter, Status,
   Größe, Dauer; **keine IP-Adresse, kein User-Agent, kein Referrer**. `LOG_REQUESTS=0` schaltet ab.
+- Statistik: **3DNS Analytics, serverseitig** (`analytics.js`, wie bei dom1nic.eu). Nach jeder ausgelieferten Seite
+  (HTML, nicht `/web/`) meldet der Server den Aufruf an `https://analytics.3dns.eu/matomo.php` (Site-ID 100) – im
+  Browser gibt es kein Skript, kein Cookie, keine fremde Anfrage. Mit Titel, Referrer ohne Parameter, User-Agent,
+  Sprache und Besucher-IP (`cip`, aus `X-Real-IP` des Routers laut `TRUST_PROXY`), die 3DNS Analytics nur gekürzt
+  speichert. Nicht gemeldet: Do Not Track, Global Privacy Control, Vorabladen, eigene Werkzeuge (User-Agent
+  `MeshUp…`). `ANALYTICS_TOKEN` (= `ANALYTICS_SERVER_TOKEN` von 3DNS Analytics) steht auf messenger in
+  `/etc/meshup-site.env` (0600); ohne Token ist die Statistik aus. Weitere Variablen: `ANALYTICS_SITE_ID`,
+  `ANALYTICS_URL`, `ANALYTICS_HOSTS`. Die Datenschutzerklärung beschreibt das in Abschnitt 3.4.
 
 ## Bereitstellung
 
