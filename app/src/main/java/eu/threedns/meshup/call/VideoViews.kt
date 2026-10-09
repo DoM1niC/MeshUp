@@ -85,6 +85,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import eu.threedns.meshup.mesh.TransportKind
 import eu.threedns.meshup.R
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -186,7 +187,7 @@ internal fun VideoCallScreen(
             LocalCamera(
                 sender = sender!!,
                 front = s.frontCamera,
-                profile = VideoProfile.forTransport(s.transport) ?: VideoProfile.FAST,
+                profile = manager.oneToOneProfile(s) ?: VideoProfile.forTransport(TransportKind.LAN)!!,
                 pip = !localFull,
                 areaWidth = areaWidth,
                 areaHeight = areaHeight,

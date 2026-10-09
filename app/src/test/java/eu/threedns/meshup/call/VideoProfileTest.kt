@@ -10,14 +10,41 @@ import java.nio.ByteBuffer
 class VideoProfileTest {
 
     @Test
-    fun profileFollowsTransport() {
-        assertEquals(VideoProfile(640, 480, 24, 800_000), VideoProfile.forTransport(TransportKind.LAN))
-        assertEquals(VideoProfile.FAST, VideoProfile.forTransport(TransportKind.DIRECT))
-        assertEquals(VideoProfile(480, 360, 20, 350_000, maxPacket = 16 * 1024), VideoProfile.forTransport(TransportKind.RELAY))
-        assertEquals(VideoPackets.MAX_PACKET, VideoProfile.FAST.maxPacket)
-        // Bluetooth ist zu langsam für Video.
-        assertNull(VideoProfile.forTransport(TransportKind.BLUETOOTH))
+    fun profileFollowsTransportAndQuality() {
+        // Standard „Mittel“: WLAN 960×720, über einen Mesh-Node 640×480 mit kleinen Fragmenten.
+        assertEquals(VideoProfile(960, 720, 24, 1_500_000), VideoProfile.forTransport(TransportKind.LAN))
+        assertEquals(VideoProfile.forTransport(TransportKind.LAN), VideoProfile.forTransport(TransportKind.DIRECT))
+        assertEquals(VideoProfile(640, 480, 24, 600_000, maxPacket = 16 * 1024), VideoProfile.forTransport(TransportKind.RELAY))
+        assertEquals(VideoPackets.MAX_PACKET, VideoProfile.forTransport(TransportKind.LAN)!!.maxPacket)
+        assertEquals(VideoProfile(480, 360, 20, 400_000), VideoProfile.forTransport(TransportKind.LAN, VideoQuality.LOW))
+        assertEquals(VideoProfile(1280, 960, 30, 2_500_000), VideoProfile.forTransport(TransportKind.LAN, VideoQuality.HIGH))
+        assertEquals(VideoProfile(320, 240, 15, 200_000, maxPacket = 16 * 1024), VideoProfile.forTransport(TransportKind.RELAY, VideoQuality.LOW))
+        assertEquals(VideoProfile(960, 720, 24, 1_200_000, maxPacket = 16 * 1024), VideoProfile.forTransport(TransportKind.RELAY, VideoQuality.HIGH))
+        // Unbekannter gespeicherter Wert: Mittel.
+        assertEquals(VideoProfile.forTransport(TransportKind.LAN), VideoProfile.forTransport(TransportKind.LAN, 7))
+        // Bluetooth ist zu langsam für Video – in jeder Stufe.
+        for (q in listOf(VideoQuality.LOW, VideoQuality.MEDIUM, VideoQuality.HIGH)) assertNull(VideoProfile.forTransport(TransportKind.BLUETOOTH, q))
         assertNull(VideoProfile.forTransport(null))
+    }
+
+    @Test
+    fun netCallsGetTheirOwnProfile() {
+        // Über die Bridge: schärfer als über einen Mesh-Node, aber kleine Fragmente wie dort.
+        assertEquals(VideoProfile(960, 720, 24, 1_200_000, maxPacket = 16 * 1024), VideoProfile.forCall(TransportKind.RELAY, net = true))
+        assertEquals(VideoProfile(640, 480, 20, 600_000, maxPacket = 16 * 1024), VideoProfile.forCall(TransportKind.LAN, net = true, quality = VideoQuality.LOW))
+        assertEquals(VideoProfile(1280, 960, 30, 2_000_000, maxPacket = 16 * 1024), VideoProfile.forCall(TransportKind.RELAY, net = true, quality = VideoQuality.HIGH))
+        assertNull(VideoProfile.forCall(TransportKind.BLUETOOTH, net = true))
+        assertEquals(VideoProfile.forTransport(TransportKind.RELAY), VideoProfile.forCall(TransportKind.RELAY, net = false))
+    }
+
+    @Test
+    fun screenShareFollowsTheCameraBudget() {
+        val small = VideoProfile.screen(VideoProfile.forTransport(TransportKind.RELAY, VideoQuality.LOW)!!)
+        assertEquals(VideoProfile(720, 720, 6, 300_000, maxPacket = 16 * 1024), small)
+        assertEquals(VideoProfile(960, 960, 8, 600_000, maxPacket = 16 * 1024), VideoProfile.screen(VideoProfile.forTransport(TransportKind.RELAY)!!))
+        assertEquals(VideoProfile(960, 960, 8, 600_000), VideoProfile.screen(VideoProfile.GROUP))
+        assertEquals(VideoProfile(1280, 1280, 12, 1_200_000), VideoProfile.screen(VideoProfile.forTransport(TransportKind.LAN)!!))
+        assertEquals(VideoProfile(1280, 1280, 12, 1_200_000, maxPacket = 16 * 1024), VideoProfile.screen(VideoProfile.forCall(TransportKind.RELAY, net = true)!!))
     }
 
     @Test

@@ -12,18 +12,48 @@ import kotlin.math.min
  */
 data class VideoProfile(val width: Int, val height: Int, val fps: Int, val bitrate: Int, val maxPacket: Int = VideoPackets.MAX_PACKET) {
     companion object {
-        /** WLAN und Direktverbindung. */
-        val FAST = VideoProfile(640, 480, 24, 800_000)
+        /**
+         * Eigene Kamera im 1:1-Anruf je Videoqualität ([VideoQuality], Einstellungen → Verbindungen) und Weg. Alles 4:3 wie
+         * die Kamera (VideoViews). Bei Stau senkt die Regelung die Bitrate ohnehin (VideoSender); die Stufe legt fest, wie
+         * weit es hinaufgeht. Über Bluetooth gibt es kein Bild – zu langsam, der Ton hätte das Nachsehen.
+         */
+        private val LAN = listOf(
+            VideoProfile(480, 360, 20, 400_000),
+            VideoProfile(960, 720, 24, 1_500_000),
+            VideoProfile(1280, 960, 30, 2_500_000),
+        )
 
-        /** Über einen Mesh-Node im Internet: kleiner und sparsamer. */
-        val RELAY = VideoProfile(480, 360, 20, 350_000, maxPacket = 16 * 1024)
+        /** Über einen Mesh-Node im Internet (oft mobile Daten): sparsamer, kleine Fragmente. */
+        private val INTERNET = listOf(
+            VideoProfile(320, 240, 15, 200_000, maxPacket = 16 * 1024),
+            VideoProfile(640, 480, 24, 600_000, maxPacket = 16 * 1024),
+            VideoProfile(960, 720, 24, 1_200_000, maxPacket = 16 * 1024),
+        )
+
+        /**
+         * Anruf in einem anderen Netz über die eigene Bridge: Das Gegenüber sieht das Bild im Vollbild wie von einem Handy –
+         * 480×360 mit 350 kbit/s war dort zu unscharf. Der Weg führt über Mesh-Node und Gateway (kleine Fragmente).
+         */
+        private val NET = listOf(
+            VideoProfile(640, 480, 20, 600_000, maxPacket = 16 * 1024),
+            VideoProfile(960, 720, 24, 1_200_000, maxPacket = 16 * 1024),
+            VideoProfile(1280, 960, 30, 2_000_000, maxPacket = 16 * 1024),
+        )
 
         /** null = kein Video: Bluetooth ist dafür zu langsam (oder gerade keine Verbindung). */
-        fun forTransport(kind: TransportKind?): VideoProfile? = when (kind) {
-            TransportKind.LAN, TransportKind.DIRECT -> FAST
-            TransportKind.RELAY -> RELAY
+        fun forTransport(kind: TransportKind?, quality: Int = VideoQuality.MEDIUM): VideoProfile? = when (kind) {
+            TransportKind.LAN, TransportKind.DIRECT -> LAN[VideoQuality.index(quality)]
+            TransportKind.RELAY -> INTERNET[VideoQuality.index(quality)]
             TransportKind.BLUETOOTH, null -> null
         }
+
+        /** Netz-Anruf über eine Bridge: wie im Internet, aber schärfer (siehe [NET]); über Bluetooth kein Video. */
+        fun forNetCall(kind: TransportKind?, quality: Int = VideoQuality.MEDIUM): VideoProfile? =
+            forTransport(kind)?.let { NET[VideoQuality.index(quality)] }
+
+        /** 1:1-Anruf: in MeshUp nach dem Weg ([forTransport]), über eine Bridge [forNetCall]. */
+        fun forCall(kind: TransportKind?, net: Boolean, quality: Int = VideoQuality.MEDIUM): VideoProfile? =
+            if (net) forNetCall(kind, quality) else forTransport(kind, quality)
 
         /** Gruppen-Video: Jeder schickt sein Bild an jeden – deshalb kleiner und sparsamer. */
         val GROUP = VideoProfile(480, 360, 20, 450_000)
@@ -48,7 +78,7 @@ data class VideoProfile(val width: Int, val height: Int, val fps: Int, val bitra
          */
         fun screen(camera: VideoProfile): VideoProfile = when {
             camera.width <= GROUP_RELAY.width -> VideoProfile(720, 720, 6, 300_000, maxPacket = 16 * 1024)
-            camera == RELAY || camera == GROUP -> VideoProfile(960, 960, 8, 600_000, maxPacket = camera.maxPacket)
+            camera.bitrate <= 700_000 -> VideoProfile(960, 960, 8, 600_000, maxPacket = camera.maxPacket)
             else -> VideoProfile(1280, 1280, 12, 1_200_000, maxPacket = camera.maxPacket)
         }
 
@@ -60,6 +90,16 @@ data class VideoProfile(val width: Int, val height: Int, val fps: Int, val bitra
             return w to h
         }
     }
+}
+
+/** Videoqualität im 1:1-Anruf (Einstellungen → Verbindungen → Anrufe), Werte wie gespeichert. */
+object VideoQuality {
+    const val LOW = 0
+    const val MEDIUM = 1
+    const val HIGH = 2
+
+    /** Gespeicherter Wert als Index (Unbekanntes = [MEDIUM]). */
+    fun index(quality: Int): Int = if (quality in LOW..HIGH) quality else MEDIUM
 }
 
 /** Wie das empfangene Bild in die Anzeigefläche kommt. */

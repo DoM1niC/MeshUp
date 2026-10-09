@@ -64,7 +64,7 @@ class GroupVideoTest {
 
     @Test
     fun screenProfilesGetSharperWithBetterPaths() {
-        val fast = VideoProfile.screen(VideoProfile.FAST)
+        val fast = VideoProfile.screen(VideoProfile.forTransport(eu.threedns.meshup.mesh.TransportKind.LAN)!!)
         val relay = VideoProfile.screen(VideoProfile.GROUP_RELAY)
         assertTrue(fast.width > relay.width)
         assertTrue(fast.bitrate > relay.bitrate)

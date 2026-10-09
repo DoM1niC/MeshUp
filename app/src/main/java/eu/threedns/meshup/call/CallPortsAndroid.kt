@@ -106,6 +106,8 @@ class RepoCallDirectory(
 
     override fun silenceUnknownCallers() = settings.settings.value.silenceUnknownCallers
 
+    override fun videoQuality() = settings.settings.value.callVideoQuality
+
     override suspend fun netChat(bridgeKey: String, chatId: String): NetChatInfo? {
         val conv = repo.getConversation(NetIds.chat(bridgeKey, chatId))
             ?.takeIf { it.type == ConversationType.NETWORK && it.bridgeKey == bridgeKey } ?: return null

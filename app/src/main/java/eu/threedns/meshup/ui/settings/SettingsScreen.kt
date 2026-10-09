@@ -45,6 +45,7 @@ import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.BatteryAlert
 import androidx.compose.material.icons.outlined.Bluetooth
 import androidx.compose.material.icons.outlined.DataUsage
+import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Language
@@ -97,6 +98,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.threedns.meshup.BuildConfig
 import eu.threedns.meshup.R
+import eu.threedns.meshup.call.VideoQuality
 import eu.threedns.meshup.data.ThemeMode
 import eu.threedns.meshup.files.MediaQuality
 import eu.threedns.meshup.mesh.MeshService
@@ -578,7 +580,49 @@ private fun ConnectionsPage() {
             eu.threedns.meshup.mesh.BatteryOptimization.request(context)
         }
     }
+    CallVideoQualityRow()
 }
+
+/**
+ * Anrufe → Videoqualität im 1:1-Anruf (VideoProfile.forCall): wie scharf das eigene Bild höchstens wird – im WLAN und
+ * über das Internet je eigene Stufen. Bei Stau senkt der Sender ohnehin; über Bluetooth gibt es nur Ton.
+ */
+@Composable
+private fun CallVideoQualityRow() {
+    val container = LocalContainer.current
+    val settings by container.settings.settings.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    var dialog by remember { mutableStateOf(false) }
+    val quality = VideoQuality.index(settings.callVideoQuality)
+    Header(stringResource(R.string.settings_calls_header))
+    ClickRow(
+        Icons.Outlined.Videocam,
+        stringResource(R.string.settings_video_quality),
+        stringResource(R.string.settings_video_quality_summary, videoQualityLabel(quality)),
+    ) { dialog = true }
+    if (dialog) {
+        ChoiceDialog(
+            stringResource(R.string.settings_video_quality),
+            listOf(
+                VideoQuality.LOW to stringResource(R.string.settings_video_quality_low_option, videoQualityLabel(VideoQuality.LOW)),
+                VideoQuality.MEDIUM to stringResource(R.string.settings_video_quality_medium_option, videoQualityLabel(VideoQuality.MEDIUM)),
+                VideoQuality.HIGH to stringResource(R.string.settings_video_quality_high_option, videoQualityLabel(VideoQuality.HIGH)),
+            ),
+            quality,
+            onSelect = { scope.launch { container.settings.setCallVideoQuality(it) } },
+            onDismiss = { dialog = false },
+        )
+    }
+}
+
+@Composable
+private fun videoQualityLabel(quality: Int): String = stringResource(
+    when (quality) {
+        VideoQuality.LOW -> R.string.settings_video_quality_low
+        VideoQuality.HIGH -> R.string.settings_video_quality_high
+        else -> R.string.settings_video_quality_medium
+    },
+)
 
 /**
  * Ab Android 13: Die Dienst-Benachrichtigung braucht es nicht – Android zeigt den laufenden Dienst unter „Aktive Apps“

@@ -93,6 +93,9 @@ interface CallDirectory {
     /** Datenschutz → „Unbekannte Anrufer stummschalten“. */
     fun silenceUnknownCallers(): Boolean
 
+    /** Verbindungen → Anrufe → Videoqualität ([VideoQuality]). */
+    fun videoQuality(): Int = VideoQuality.MEDIUM
+
     /** Netz-Chat [chatId] (Chat-ID im Gateway) der Bridge [bridgeKey] mit Name und Bild des Gegenübers; null = unbekannt. */
     suspend fun netChat(bridgeKey: String, chatId: String): NetChatInfo? = null
 

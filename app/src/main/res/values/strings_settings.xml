@@ -362,4 +362,14 @@
     <string name="battery_prompt_use_push">Use push instead</string>
     <string name="battery_prompt_use_google">Wake via Google instead</string>
     <string name="battery_prompt_later">Later</string>
+    <!-- Connections → Calls: video quality in 1:1 calls (VideoQuality). -->
+    <string name="settings_calls_header">Calls</string>
+    <string name="settings_video_quality">Video quality</string>
+    <string name="settings_video_quality_summary">%1$s – adapts on weak connections by itself; audio only over Bluetooth</string>
+    <string name="settings_video_quality_low">Low</string>
+    <string name="settings_video_quality_medium">Medium</string>
+    <string name="settings_video_quality_high">High</string>
+    <string name="settings_video_quality_low_option">%1$s – saves data: Wi-Fi 480×360, internet 320×240</string>
+    <string name="settings_video_quality_medium_option">%1$s (recommended) – Wi-Fi 960×720, internet 640×480</string>
+    <string name="settings_video_quality_high_option">%1$s – sharpest: Wi-Fi 1280×960, internet 960×720; uses more data</string>
 </resources>

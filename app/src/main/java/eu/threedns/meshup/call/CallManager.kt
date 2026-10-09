@@ -838,6 +838,9 @@ class CallManager(
             s.phase in setOf(CallPhase.CALLING, CallPhase.RINGING, CallPhase.CONNECTED, CallPhase.RECONNECTING)
     }
 
+    /** Profil des eigenen Bilds im 1:1-Anruf: nach Weg, Bridge-Anruf und der gewählten Videoqualität. */
+    fun oneToOneProfile(s: CallState): VideoProfile? = VideoProfile.forCall(s.transport, net = s.net != null, quality = dir.videoQuality())
+
     // ---------------------------------------------------------------- Computer als Endgerät
 
     /** VIDEO_ON/VIDEO_OFF u. Ä. an die Gegenseite: im Gruppenanruf an alle, die drin sind. */
@@ -2156,7 +2159,7 @@ class CallManager(
         val profile = when {
             !s.video -> null
             s.group -> VideoProfile.forGroup(audioTargets.map { net.transportTo(it) })
-            else -> VideoProfile.forTransport(s.transport)
+            else -> oneToOneProfile(s)
         }
         v.setProfile(profile)
         val connected = s.phase == CallPhase.CONNECTED

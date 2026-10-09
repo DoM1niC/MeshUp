@@ -164,7 +164,7 @@ internal class DesktopCalls(
         val profile = when {
             !s.video -> null
             s.group -> VideoProfile.forGroup(s.participants.filter { it.state == PeerState.JOINED }.map { calls.transportTo(it.key) }.ifEmpty { listOf(s.transport) })
-            else -> VideoProfile.forTransport(s.transport)
+            else -> calls.oneToOneProfile(s)
         }
         return obj(
             "id" to s.callId,

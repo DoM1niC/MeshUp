@@ -362,4 +362,14 @@
     <string name="battery_prompt_use_push">Stattdessen Push nutzen</string>
     <string name="battery_prompt_use_google">Stattdessen über Google wecken</string>
     <string name="battery_prompt_later">Später</string>
+    <!-- Verbindungen → Anrufe: Videoqualität im 1:1-Anruf (VideoQuality). -->
+    <string name="settings_calls_header">Anrufe</string>
+    <string name="settings_video_quality">Videoqualität</string>
+    <string name="settings_video_quality_summary">%1$s – passt sich bei schwacher Verbindung selbst an; über Bluetooth nur Ton</string>
+    <string name="settings_video_quality_low">Niedrig</string>
+    <string name="settings_video_quality_medium">Mittel</string>
+    <string name="settings_video_quality_high">Hoch</string>
+    <string name="settings_video_quality_low_option">%1$s – spart Daten: WLAN 480×360, Internet 320×240</string>
+    <string name="settings_video_quality_medium_option">%1$s (empfohlen) – WLAN 960×720, Internet 640×480</string>
+    <string name="settings_video_quality_high_option">%1$s – am schärfsten: WLAN 1280×960, Internet 960×720; braucht mehr Daten</string>
 </resources>

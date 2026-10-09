@@ -129,6 +129,8 @@ data class AppSettings(
     val storyMuted: Set<String> = emptySet(),
     /** Vorauswahl der Medienqualität beim Senden (Ordinal von MediaQuality). */
     val mediaQuality: Int = 1,
+    /** Videoqualität im 1:1-Anruf (eu.threedns.meshup.call.VideoQuality: 0 niedrig, 1 mittel, 2 hoch). */
+    val callVideoQuality: Int = 1,
     /** Netz-Chats: Medien gleich laden (wie in MeshUp-Chats bis 50 MB) oder erst auf Abruf – dann holt auch die Bridge nichts. */
     val netMediaAuto: Boolean = true,
     /** Eigene Status standardmäßig auch als Status im Netz einer Bridge (etwa WhatsApp), P6 – Standard aus. */
@@ -306,6 +308,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         val storyAllowSave = booleanPreferencesKey("story_allow_save")
         val storyMuted = stringSetPreferencesKey("story_muted")
         val mediaQuality = intPreferencesKey("media_quality")
+        val callVideoQuality = intPreferencesKey("call_video_quality")
         val photoVisibility = intPreferencesKey("privacy_photo")
         val aboutVisibility = intPreferencesKey("privacy_about")
         val lastSeenVisibility = intPreferencesKey("privacy_last_seen")
@@ -391,6 +394,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         storyAllowSave = this[Keys.storyAllowSave] ?: true,
         storyMuted = this[Keys.storyMuted] ?: emptySet(),
         mediaQuality = this[Keys.mediaQuality] ?: 1,
+        callVideoQuality = this[Keys.callVideoQuality] ?: 1,
         profilePhotoVisibility = this[Keys.photoVisibility] ?: Visibility.EVERYONE,
         aboutVisibility = this[Keys.aboutVisibility] ?: Visibility.EVERYONE,
         lastSeenVisibility = this[Keys.lastSeenVisibility] ?: Visibility.EVERYONE,
@@ -660,6 +664,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
     suspend fun setEmoticons(v: Boolean) = edit { it[Keys.emoticons] = v }
     suspend fun setSwipeToEdit(v: Boolean) = edit { it[Keys.swipeToEdit] = v }
     suspend fun setMediaQuality(v: Int) = edit { it[Keys.mediaQuality] = v }
+    suspend fun setCallVideoQuality(v: Int) = edit { it[Keys.callVideoQuality] = v }
     suspend fun setDesktopKeepConnected(v: Boolean) = edit { it[Keys.desktopKeepConnected] = v }
 
     // Sichtbarkeit ändert, was im Profil mitgeht: neue Version, damit Kontakte es neu bekommen.
