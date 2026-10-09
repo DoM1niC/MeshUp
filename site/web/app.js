@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+760b6664 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+bbb2fd1f – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -10558,7 +10558,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+760b6664" : "dev";
+  var VERSION = true ? "0.1.0+bbb2fd1f" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -11462,6 +11462,25 @@
     settings_chats_sub: 'Theme, emoticons, animations',
     settings_notifications: 'Notifications',
     settings_notifications_sub: 'Messages, preview',
+    settings_audio: 'Audio',
+    settings_audio_sub: 'Microphone, speakers, headphones',
+    audio_hint: 'Applies to voice messages, calls, videos, music and status in MeshUp. If the selected device is not connected, MeshUp uses the system default and switches back as soon as it is there again.',
+    audio_input: 'Recording (microphone)',
+    audio_output: 'Playback (speakers, headphones)',
+    audio_default: 'System default',
+    audio_default_named: 'System default ({name})',
+    audio_missing: '{name} – not connected',
+    audio_unnamed_input: 'Microphone {n}',
+    audio_unnamed_output: 'Speaker {n}',
+    audio_devices: 'Audio devices',
+    audio_blind: 'To list your devices, MeshUp needs access to the microphone once.',
+    audio_unlock: 'Show devices',
+    audio_test_mic: 'Test microphone',
+    audio_test_mic_stop: 'Stop test',
+    audio_test_mic_hint: 'Microphone level',
+    audio_test_out: 'Play test sound',
+    audio_output_unsupported: 'This browser cannot choose the playback device – your system setting applies.',
+    audio_calls_default: 'In this browser, calls play through the system default.',
     settings_phone: 'Linked phone',
     settings_shortcuts: 'Keyboard shortcuts',
     settings_help: 'Help and info',
@@ -12382,6 +12401,25 @@
     settings_chats_sub: 'Design, Emoticons, Animationen',
     settings_notifications: 'Benachrichtigungen',
     settings_notifications_sub: 'Nachrichten, Vorschau',
+    settings_audio: 'Audio',
+    settings_audio_sub: 'Mikrofon, Lautsprecher, Kopfhörer',
+    audio_hint: 'Gilt für Sprachnachrichten, Anrufe, Videos, Musik und Status in MeshUp. Ist das gewählte Gerät nicht angeschlossen, nimmt MeshUp das Standardgerät des Systems – und wechselt zurück, sobald es wieder da ist.',
+    audio_input: 'Aufnahme (Mikrofon)',
+    audio_output: 'Wiedergabe (Lautsprecher, Kopfhörer)',
+    audio_default: 'Systemstandard',
+    audio_default_named: 'Systemstandard ({name})',
+    audio_missing: '{name} – nicht angeschlossen',
+    audio_unnamed_input: 'Mikrofon {n}',
+    audio_unnamed_output: 'Lautsprecher {n}',
+    audio_devices: 'Audiogeräte',
+    audio_blind: 'Damit MeshUp deine Geräte anzeigen kann, braucht es einmal Zugriff aufs Mikrofon.',
+    audio_unlock: 'Geräte anzeigen',
+    audio_test_mic: 'Mikrofon testen',
+    audio_test_mic_stop: 'Test beenden',
+    audio_test_mic_hint: 'Pegel des Mikrofons',
+    audio_test_out: 'Testton abspielen',
+    audio_output_unsupported: 'Dieser Browser kann das Wiedergabegerät nicht wählen – es gilt die Einstellung des Systems.',
+    audio_calls_default: 'Anrufe laufen in diesem Browser über das Standardgerät des Systems.',
     settings_phone: 'Verknüpftes Handy',
     settings_shortcuts: 'Tastaturkürzel',
     settings_help: 'Hilfe und Info',
@@ -18274,11 +18312,423 @@ window.addEventListener('resize', () => hideMentionSuggest());
 });
 
 
+// ---- src/renderer/audiodevices.js ----
+'use strict';
+
+/*
+ * Audiogeräte dieses Computers bzw. Browsers (Einstellungen → Audio): welches Mikrofon aufnimmt und worüber MeshUp
+ * spielt. Gilt für alles mit Ton – Sprachnachrichten (aufnehmen und abspielen), Anrufe samt Ruftönen, Videos,
+ * Videonotizen, Musik und Status.
+ *
+ * Gemerkt wird je Richtung die deviceId und der Name: Chromium vergibt die ID je Ursprung fest, nach dem Löschen der
+ * Website-Daten aber neu – dann findet der Name das Gerät wieder. Ist das gewählte Gerät gerade nicht da (Headset
+ * ab), nimmt MeshUp das Standardgerät des Systems und kehrt zurück, sobald es wieder angeschlossen ist (devicechange).
+ *
+ * Aufnahme: mic() statt getUserMedia – mit dem gewählten Mikrofon, sonst (weg, belegt) mit dem Standardgerät.
+ * Wiedergabe: HTMLMediaElement.setSinkId bzw. AudioContext.setSinkId. <audio>/<video> im Dokument fängt ein Lauscher
+ * auf „loadstart“ und „play“ (Erfassungsphase) – neue Abspieler müssen dafür nichts tun; Elemente außerhalb des
+ * Dokuments (new Audio() der Sprachnachrichten und der Musik) melden sich mit media(), AudioContexts (Anrufe, Ruftöne)
+ * mit context(). Ohne setSinkId (Safari, manche Firefox) bleibt nur das Mikrofon zur Wahl.
+ *
+ * Namen und IDs liefert enumerateDevices erst, wenn die Seite das Mikrofon benutzen durfte – bis dahin wird die
+ * gemerkte ID einfach versucht, und die Einstellungen fragen einmal nach („Geräte anzeigen“).
+ *
+ * Läuft in der Oberfläche (window.MeshAudioDevices) und unter Node (Tests: pick, choices, constraints).
+ */
+(function (root, factory) {
+  const api = factory(root);
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.MeshAudioDevices = api;
+})(globalThis, (root) => {
+  const STORE = 'audioDevices';
+  const KINDS = { input: 'audioinput', output: 'audiooutput' };
+  /** Einträge von Chromium, die nur auf ein echtes Gerät zeigen („Standard – …“, unter Windows „Kommunikation – …“). */
+  const ALIASES = new Set(['default', 'communications']);
+
+  function real(devices, kind) {
+    return devices.filter((d) => d.kind === kind && d.deviceId && !ALIASES.has(d.deviceId));
+  }
+
+  /** Ohne Erlaubnis nennt enumerateDevices weder IDs noch Namen (oder gar keine Geräte dieser Art). */
+  function blindFor(devices, kind) {
+    return real(devices, kind).length === 0;
+  }
+
+  /**
+   * Gemerktes Gerät [pref] ({ id, label }) unter [devices] (enumerateDevices) wiederfinden: erst die ID, dann der Name.
+   * '' = Standard des Systems – auch, wenn das Gerät nicht angeschlossen ist. Ohne Liste (keine Erlaubnis) die
+   * gemerkte ID: Sie gilt weiter, und geht sie nicht, nimmt mic() bzw. setSinkId das Standardgerät.
+   */
+  function pick(pref, devices, kind) {
+    if (!pref || (!pref.id && !pref.label)) return '';
+    const own = real(devices, kind);
+    if (!own.length) return pref.id || '';
+    const byId = pref.id && own.find((d) => d.deviceId === pref.id);
+    if (byId) return byId.deviceId;
+    const byLabel = pref.label && own.find((d) => d.label === pref.label);
+    return byLabel ? byLabel.deviceId : '';
+  }
+
+  /**
+   * Zur Auswahl: die echten Geräte einer Art ({ id, label }, ohne die Verweise „Standard“/„Kommunikation“) und der Name
+   * des Standardgeräts (Chromium: der Eintrag „default“ trägt „Standard – Name“; sonst ist das erste das Standardgerät).
+   */
+  function choices(devices, kind) {
+    const own = real(devices, kind);
+    const seen = new Set();
+    const list = [];
+    for (const d of own) {
+      if (seen.has(d.deviceId)) continue;
+      seen.add(d.deviceId);
+      list.push({ id: d.deviceId, label: d.label || '' });
+    }
+    const alias = devices.find((d) => d.kind === kind && d.deviceId === 'default');
+    let defaultLabel = '';
+    if (alias?.label) {
+      // Das längste Ende passt (es gibt „Mikrofon“ und „USB-Mikrofon“).
+      const hit = list.filter((d) => d.label && alias.label.endsWith(d.label)).sort((a, b) => b.label.length - a.label.length)[0];
+      defaultLabel = hit?.label || alias.label.replace(/^[^-–]+[-–]\s*/, '');
+    } else if (!devices.some((d) => d.kind === kind && d.deviceId === 'default')) {
+      defaultLabel = list[0]?.label || '';
+    }
+    return { list, defaultLabel };
+  }
+
+  /** Bedingungen für getUserMedia mit Gerät [id] ('' = Standard). */
+  function constraints(audio, id) {
+    const base = audio && typeof audio === 'object' ? audio : {};
+    return id ? { ...base, deviceId: { exact: id } } : base;
+  }
+
+  /** Testton: kurzer Zweiklang als WAV (16 Bit, mono) – spielt wie jede Tondatei über setSinkId. */
+  function chimeWav(rate = 24000) {
+    const notes = [
+      [880, 0, 0.32],
+      [1318.51, 0.16, 0.5],
+    ];
+    const length = Math.round(rate * 0.75);
+    const pcm = new Int16Array(length);
+    for (let i = 0; i < length; i++) {
+      const tt = i / rate;
+      let v = 0;
+      for (const [f, at, dur] of notes) {
+        if (tt < at || tt > at + dur) continue;
+        const local = tt - at;
+        const env = Math.min(1, local / 0.01) * Math.exp((-4.5 * local) / dur);
+        v += Math.sin(2 * Math.PI * f * local) * env * 0.28;
+      }
+      pcm[i] = Math.max(-1, Math.min(1, v)) * 32767;
+    }
+    const bytes = new Uint8Array(44 + pcm.length * 2);
+    const view = new DataView(bytes.buffer);
+    const text = (at, s) => [...s].forEach((c, k) => view.setUint8(at + k, c.charCodeAt(0)));
+    text(0, 'RIFF');
+    view.setUint32(4, 36 + pcm.length * 2, true);
+    text(8, 'WAVE');
+    text(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, rate, true);
+    view.setUint32(28, rate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    text(36, 'data');
+    view.setUint32(40, pcm.length * 2, true);
+    new Int16Array(bytes.buffer, 44).set(pcm);
+    return bytes;
+  }
+
+  const pure = { STORE, pick, choices, constraints, blindFor, chimeWav };
+  const doc = root.document;
+  const md = root.navigator?.mediaDevices;
+  if (!doc || !md) return pure;
+
+  // ---------------------------------------------------------------- im Browser bzw. in Electron
+
+  /** Kann der Browser das Wiedergabegerät wählen (für <audio>/<video>)? Und für WebAudio (Anrufe, Ruftöne)? */
+  const canOutput = typeof root.HTMLMediaElement === 'function' && typeof root.HTMLMediaElement.prototype.setSinkId === 'function';
+  const canContextOutput = typeof root.AudioContext === 'function' && typeof root.AudioContext.prototype.setSinkId === 'function';
+
+  let devices = [];
+  let known = false;
+  let refreshing = null;
+  /** Falls localStorage gesperrt ist: wenigstens bis zum Neuladen. */
+  let memory = null;
+  const listeners = new Set();
+  /** new Audio() außerhalb des Dokuments – schwach gehalten, sie verschwinden mit ihrer Nachricht. */
+  const detached = new Set();
+  const contexts = new Set();
+
+  function norm(v) {
+    return v && typeof v === 'object' && (v.id || v.label) ? { id: String(v.id || ''), label: String(v.label || '') } : null;
+  }
+
+  function prefs() {
+    if (memory) return memory;
+    try {
+      const v = JSON.parse(root.localStorage.getItem(STORE) || '{}');
+      return { input: norm(v.input), output: norm(v.output) };
+    } catch {
+      return { input: null, output: null };
+    }
+  }
+
+  function compute() {
+    const p = prefs();
+    return { input: pick(p.input, devices, KINDS.input), output: canOutput || canContextOutput ? pick(p.output, devices, KINDS.output) : '' };
+  }
+
+  let resolved = compute();
+
+  function emit(reason, inputChanged, outputChanged) {
+    for (const cb of [...listeners]) {
+      try {
+        cb({ reason, inputChanged, outputChanged });
+      } catch (e) {
+        console.warn('Audiogeräte:', e);
+      }
+    }
+  }
+
+  function update(reason) {
+    const next = compute();
+    const inputChanged = next.input !== resolved.input;
+    const outputChanged = next.output !== resolved.output;
+    resolved = next;
+    if (outputChanged) applyAll();
+    emit(reason, inputChanged, outputChanged);
+  }
+
+  /** Geräteliste neu holen (beim Start, devicechange, nach erteilter Erlaubnis, beim Öffnen der Einstellungen). */
+  function refresh() {
+    if (refreshing) return refreshing;
+    refreshing = (async () => {
+      try {
+        const list = await md.enumerateDevices();
+        devices = list.map((d) => ({ kind: d.kind, deviceId: d.deviceId || '', label: d.label || '', groupId: d.groupId || '' }));
+      } catch (e) {
+        console.warn('Audiogeräte nicht lesbar:', e?.name || e);
+      }
+      known = true;
+      update('devices');
+      return devices;
+    })().finally(() => {
+      refreshing = null;
+    });
+    return refreshing;
+  }
+
+  /** Gerät für [dir] ('input' | 'output') merken; null = Standard des Systems. */
+  function setDevice(dir, device) {
+    if (!KINDS[dir]) return;
+    const next = { ...prefs(), [dir]: device ? norm({ id: device.id, label: device.label }) : null };
+    try {
+      root.localStorage.setItem(STORE, JSON.stringify(next));
+      memory = null;
+    } catch {
+      memory = next;
+    }
+    update('pref');
+  }
+
+  function sink(target) {
+    if (!target || typeof target.setSinkId !== 'function') return;
+    const id = resolved.output;
+    const now = typeof target.sinkId === 'string' ? target.sinkId : '';
+    if (now === id) return;
+    // Geht das gewählte nicht (abgezogen, keine Erlaubnis), bleibt es beim Standardgerät.
+    target.setSinkId(id).catch((e) => {
+      console.warn('Wiedergabegerät nicht wählbar:', e?.name || e);
+      if (id && now) target.setSinkId('').catch(() => {});
+    });
+  }
+
+  function applyAll() {
+    for (const el of doc.querySelectorAll('audio, video')) sink(el);
+    for (const ref of [...detached]) {
+      const el = ref.deref();
+      if (el) sink(el);
+      else detached.delete(ref);
+    }
+    for (const ctx of contexts) sink(ctx);
+  }
+
+  /** <audio>/<video> außerhalb des Dokuments (new Audio()) anmelden. Gibt das Element zurück. */
+  function media(el) {
+    if (!el) return el;
+    detached.add(new WeakRef(el));
+    sink(el);
+    return el;
+  }
+
+  /** AudioContext, der hörbar spielt (Anruf, Ruftöne), anmelden. Gibt ihn zurück. */
+  function context(ctx) {
+    if (!ctx) return ctx;
+    contexts.add(ctx);
+    ctx.addEventListener?.('statechange', () => {
+      if (ctx.state === 'closed') contexts.delete(ctx);
+    });
+    sink(ctx);
+    return ctx;
+  }
+
+  /**
+   * Mikrofon öffnen wie getUserMedia({ audio }) – mit dem gewählten Gerät. Ist es nicht da oder belegt, das
+   * Standardgerät; nur eine verweigerte Erlaubnis geht als Fehler an den Aufrufer.
+   */
+  async function mic(audio = {}) {
+    if (!known) await refresh();
+    const id = resolved.input;
+    let stream = null;
+    if (id) {
+      try {
+        stream = await md.getUserMedia({ audio: constraints(audio, id) });
+      } catch (e) {
+        if (e?.name === 'NotAllowedError' || e?.name === 'SecurityError') throw e;
+        console.warn('Gewähltes Mikrofon nicht verfügbar, nehme das Standardgerät:', e?.name || e);
+      }
+    }
+    if (!stream) stream = await md.getUserMedia({ audio: constraints(audio, '') });
+    // Erst mit Erlaubnis gibt es Namen und IDs.
+    if (blindFor(devices, KINDS.input)) refresh();
+    return stream;
+  }
+
+  /** Erlaubnis holen, damit die Liste Namen bekommt („Geräte anzeigen“). */
+  async function unlock() {
+    const stream = await md.getUserMedia({ audio: true });
+    stream.getTracks().forEach((tr) => tr.stop());
+    return refresh();
+  }
+
+  /** Für die Einstellungen: Listen, Standardnamen, Wahl und was der Browser kann. */
+  function state() {
+    const p = prefs();
+    const inputs = choices(devices, KINDS.input);
+    const outputs = choices(devices, KINDS.output);
+    return {
+      known,
+      blind: known && blindFor(devices, KINDS.input),
+      canOutput,
+      canContextOutput,
+      input: { ...inputs, pref: p.input, current: resolved.input },
+      output: { ...outputs, pref: p.output, current: resolved.output },
+    };
+  }
+
+  /** Bei jeder Änderung (Wahl, Geräte, Erlaubnis): cb({ reason, inputChanged, outputChanged }). Gibt „abmelden“ zurück. */
+  function onChange(cb) {
+    listeners.add(cb);
+    return () => listeners.delete(cb);
+  }
+
+  /** Testton über das gewählte Wiedergabegerät. */
+  async function testOutput() {
+    const url = URL.createObjectURL(new Blob([chimeWav()], { type: 'audio/wav' }));
+    const a = new Audio(url);
+    const done = () => URL.revokeObjectURL(url);
+    a.onended = done;
+    a.onerror = done;
+    if (canOutput && resolved.output) await a.setSinkId(resolved.output).catch(() => {});
+    media(a);
+    await a.play();
+  }
+
+  // Mikrofon-Test: Pegel für die Anzeige in den Einstellungen (onLevel 0..1), bis stop() oder [maxMs] um sind.
+  let test = null;
+
+  async function testInput(onLevel, maxMs = 30000) {
+    stopTest();
+    const own = { stopped: false };
+    test = own;
+    const stream = await mic({ echoCancellation: true, noiseSuppression: true, autoGainControl: false });
+    if (own.stopped) {
+      stream.getTracks().forEach((tr) => tr.stop());
+      return;
+    }
+    const ctx = new AudioContext();
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 2048;
+    ctx.createMediaStreamSource(stream).connect(analyser);
+    const samples = new Float32Array(analyser.fftSize);
+    const started = performance.now();
+    let level = 0;
+    const tick = () => {
+      if (own.stopped) return;
+      analyser.getFloatTimeDomainData(samples);
+      let peak = 0;
+      for (let i = 0; i < samples.length; i++) peak = Math.max(peak, Math.abs(samples[i]));
+      // Wie die Live-Wellenform: leise Stimmen sichtbar, schnell hoch, langsam zurück.
+      const target = Math.min(1, Math.sqrt(peak) * 1.15);
+      level = target > level ? target : level * 0.9 + target * 0.1;
+      if (onLevel(level) === false || performance.now() - started > maxMs) return stopTest();
+      own.raf = requestAnimationFrame(tick);
+    };
+    own.stop = () => {
+      cancelAnimationFrame(own.raf);
+      stream.getTracks().forEach((tr) => tr.stop());
+      ctx.close().catch(() => {});
+    };
+    own.raf = requestAnimationFrame(tick);
+  }
+
+  function stopTest() {
+    const cur = test;
+    test = null;
+    if (!cur) return;
+    cur.stopped = true;
+    cur.stop?.();
+    emit('test', false, false);
+  }
+
+  const onMedia = (e) => {
+    if (e.target instanceof root.HTMLMediaElement) sink(e.target);
+  };
+  doc.addEventListener('loadstart', onMedia, true);
+  doc.addEventListener('play', onMedia, true);
+  let changeTimer = null;
+  md.addEventListener?.('devicechange', () => {
+    // Headsets melden sich oft in Etappen – kurz sammeln.
+    clearTimeout(changeTimer);
+    changeTimer = setTimeout(() => refresh(), 300);
+  });
+  refresh();
+
+  return Object.freeze({
+    ...pure,
+    canOutput,
+    canContextOutput,
+    refresh,
+    state,
+    setDevice,
+    onChange,
+    media,
+    context,
+    mic,
+    unlock,
+    testOutput,
+    testInput,
+    stopTest,
+    get testing() {
+      return !!test;
+    },
+    /** Gerade gewählte IDs ('' = Standard). */
+    get inputId() {
+      return resolved.input;
+    },
+    get outputId() {
+      return resolved.output;
+    },
+  });
+});
+
+
 // ---- src/renderer/media.js ----
 'use strict';
 /* global api, S, h, setChildren, icon, t, toast, errorText, closeFloating, KIND, loadMedia, bytes, duration, renderComposer, renderMessages, fmtTime, senderOf, overlayRoot, MeshVoiceWave,
    videoTransfer, viewerVideo, leaveViewerVideo, toggleViewerVideo, videoEscape, MeshVoiceLimits, currentChat, MeshMusicInfo, MeshMotion, setImageSource,
-   MeshEmoticons, MeshImageFile, MeshNetCaps */
+   MeshEmoticons, MeshImageFile, MeshNetCaps, MeshAudioDevices */
 
 /*
  * Medien am Computer: Fotos, Videos und Dateien senden (Auswahl, Ziehen & Ablegen, Einfügen aus der
@@ -18786,7 +19236,8 @@ async function startRecording() {
   let stream;
   try {
     // Ohne automatische Lautstärkeregelung, wie bei Anrufen: die Aufnahme bleibt so laut, wie gesprochen wird.
-    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false } });
+    // Mit dem Mikrofon aus Einstellungen → Audio (audiodevices.js).
+    stream = await MeshAudioDevices.mic({ echoCancellation: true, noiseSuppression: true, autoGainControl: false });
   } catch {
     toast(t('mic_denied'));
     return;
@@ -20766,7 +21217,7 @@ window.addEventListener('resize', () => sizeNotes());
 // ---- src/renderer/music.js ----
 'use strict';
 /* global api, S, h, icon, t, toast, errorText, bytes, loadMedia, saveMessageFile, openMessageFile, fetchToPhone, phoneProgress,
-   pauseVideos, downloadBar, speedLabel, VOICE_SPEEDS, MeshMusicInfo, setImageSource */
+   pauseVideos, downloadBar, speedLabel, VOICE_SPEEDS, MeshMusicInfo, setImageSource, MeshAudioDevices */
 
 /*
  * Musik und andere Tondateien im Chat wie in der App: Cover (vom Handy aus den Tags oder das mitgeschickte
@@ -20889,7 +21340,8 @@ async function musicAudio(m) {
     now.loading = false;
   }
   if (musicNow !== now) throw Object.assign(new Error('superseded'), { name: 'AbortError' });
-  const a = new Audio(r.url);
+  // Außerhalb des Dokuments: beim Wiedergabegerät aus Einstellungen → Audio selbst anmelden.
+  const a = MeshAudioDevices.media(new Audio(r.url));
   a.preservesPitch = true;
   a.playbackRate = currentMusicSpeed();
   now.el = a;
@@ -24636,7 +25088,7 @@ function loadStoryMedia(s) {
 'use strict';
 /* global S, h, icon, t, api, avatar, toast, errorText, canUse, lockTitle, closeFloating, renderSidebar, renderConversation, openChat,
    chatTime, shortIdText, placeNear, menuButton, openAvatarViewer, openRelinkDialog, confirmUnlink, themeChoice, setTheme, netBadge,
-   startCall, groupCallDialog, callBusy, callsAvailable, toggledShut, MeshEmoticons */
+   startCall, groupCallDialog, callBusy, callsAvailable, toggledShut, MeshEmoticons, MeshAudioDevices */
 
 /*
  * Leiste links wie die Navigationsleiste der App bzw. von WhatsApp Web: Chats, Status und Anrufe, unten Einstellungen
@@ -24645,8 +25097,8 @@ function loadStoryMedia(s) {
  *
  * Hier außerdem die Bereiche selbst:
  *   - Anrufe: die Anrufliste vom Handy (Stufe 16, Anfrage „calls“ und Ereignis „calls“), Zähler für neue verpasste.
- *   - Einstellungen: was dieser Computer bzw. Browser selbst einstellt (Design, Benachrichtigungen …), dazu das
- *     verknüpfte Handy, Tastaturkürzel und Hilfe. Andere Teile hängen eigene Zeilen über das Ereignis
+ *   - Einstellungen: was dieser Computer bzw. Browser selbst einstellt (Design, Benachrichtigungen, Audiogeräte …),
+ *     dazu das verknüpfte Handy, Tastaturkürzel und Hilfe. Andere Teile hängen eigene Zeilen über das Ereignis
  *     „meshup-settings“ ein (motion.js, emoticons.js, update.js, desktopentry.js – im Menü ⋮ stehen sie nicht mehr).
  *   - Profil: Name, Info und Profilbild – geändert auf dem Handy (Stufe 16, Anfrage „profileSet“).
  */
@@ -24766,6 +25218,7 @@ function setNotifyPref(key, value) {
 }
 
 function openSettingsPage(page) {
+  if (page !== 'audio') MeshAudioDevices.stopTest();
   S.settingsPage = page;
   renderSidebar();
 }
@@ -24861,6 +25314,7 @@ function settingsSidebar() {
       hasSettingsExtras('general') ? setRow({ iconName: 'laptop', title: t('settings_general'), sub: t('settings_general_sub'), onClick: () => openSettingsPage('general') }) : null,
       setRow({ iconName: 'chat', title: t('chats'), sub: t('settings_chats_sub'), onClick: () => openSettingsPage('chats') }),
       setRow({ iconName: 'bell', title: t('settings_notifications'), sub: t('settings_notifications_sub'), onClick: () => openSettingsPage('notifications') }),
+      setRow({ iconName: 'volume', title: t('settings_audio'), sub: t('settings_audio_sub'), onClick: () => openSettingsPage('audio') }),
       setRow({ iconName: 'phone', title: t('settings_phone'), sub: `${st.phone?.name || t('phone')} · ${st.connected ? t('connected') : t('not_connected')}`, onClick: () => openSettingsPage('phone') }),
       setRow({ iconName: 'keyboard', title: t('settings_shortcuts'), onClick: () => openSettingsPage('shortcuts') }),
       setRow({ iconName: 'help', title: t('settings_help'), sub: t('settings_help_sub'), onClick: () => openSettingsPage('help') }),
@@ -24870,11 +25324,11 @@ function settingsSidebar() {
   ];
 }
 
-const SETTINGS_TITLES = { general: 'settings_general', chats: 'chats', notifications: 'settings_notifications', phone: 'settings_phone', shortcuts: 'settings_shortcuts', help: 'settings_help' };
+const SETTINGS_TITLES = { general: 'settings_general', chats: 'chats', notifications: 'settings_notifications', audio: 'settings_audio', phone: 'settings_phone', shortcuts: 'settings_shortcuts', help: 'settings_help' };
 
 function settingsPageEls(page) {
   const back = () => openSettingsPage(null);
-  const body = page === 'general' ? settingsExtras('general') : page === 'chats' ? chatSettings() : page === 'notifications' ? notifySettings() : page === 'phone' ? phoneSettings() : page === 'shortcuts' ? shortcutList() : helpSettings();
+  const body = page === 'general' ? settingsExtras('general') : page === 'chats' ? chatSettings() : page === 'notifications' ? notifySettings() : page === 'audio' ? audioSettings() : page === 'phone' ? phoneSettings() : page === 'shortcuts' ? shortcutList() : helpSettings();
   return [subHead(t(SETTINGS_TITLES[page] || 'settings'), back), h('div', { class: 'chat-list settings-list', 'data-page': page }, body)];
 }
 
@@ -24902,6 +25356,93 @@ function notifySettings() {
     rows.push(setInfo(t('notify_browser'), t(`notify_browser_${perm}`), ask));
   }
   return [...rows, ...settingsExtras('notifications')];
+}
+
+/** Seite „Audio“ offen? Dann zeichnet eine neue Geräteliste (angesteckt, abgezogen, Erlaubnis) sie neu. */
+function audioPageOpen() {
+  return S.sideMode === 'settings' && S.settingsPage === 'audio';
+}
+
+MeshAudioDevices.onChange(() => {
+  if (audioPageOpen()) renderSidebar();
+});
+
+/**
+ * Aufnahme- und Wiedergabegerät (audiodevices.js) – gilt für Sprachnachrichten, Anrufe, Videos, Musik und Status.
+ * Wie in den Einstellungen von Discord bzw. Teams: Auswahl je Richtung, darunter ein Test (Pegel bzw. Testton).
+ * Ein gewähltes Gerät, das gerade fehlt, bleibt als „nicht angeschlossen“ ausgewählt.
+ */
+function audioSettings() {
+  const A = MeshAudioDevices;
+  const st = A.state();
+  if (!st.known) A.refresh();
+  const options = (side, unnamed) => {
+    const opts = [['', side.defaultLabel ? t('audio_default_named', { name: side.defaultLabel }) : t('audio_default')]];
+    side.list.forEach((d, i) => opts.push([d.id, d.label || t(unnamed, { n: i + 1 })]));
+    // Gemerkt, aber nicht da: weiter ausgewählt zeigen (kommt das Gerät zurück, gilt es wieder).
+    if (side.pref && !side.current && !st.blind) opts.push([side.pref.id || side.pref.label, t('audio_missing', { name: side.pref.label || t(unnamed, { n: 1 }) })]);
+    return opts;
+  };
+  const selected = (side) => (side.current || (side.pref && !st.blind ? side.pref.id || side.pref.label : ''));
+  const choose = (dir, side) => (key) => {
+    if (!key) return A.setDevice(dir, null);
+    const d = side.list.find((x) => x.id === key);
+    if (d) A.setDevice(dir, d);
+  };
+  const rows = [h('p', { class: 'profile-hint audio-hint' }, t('audio_hint'))];
+  if (st.blind) {
+    rows.push(
+      setInfo(
+        t('audio_devices'),
+        t('audio_blind'),
+        h('button', { class: 'pill', onclick: () => A.unlock().catch(() => toast(t('mic_denied'))) }, t('audio_unlock')),
+      ),
+    );
+    return rows;
+  }
+  rows.push(
+    h('div', { class: 'list-label' }, t('audio_input')),
+    setChoice('audio-in', selected(st.input), options(st.input, 'audio_unnamed_input'), choose('input', st.input)),
+    h(
+      'div',
+      { class: 'set-row audio-test' },
+      h(
+        'button',
+        {
+          class: 'pill',
+          onclick: () => {
+            if (A.testing) return A.stopTest();
+            A.testInput((level) => {
+              const bar = document.getElementById('audio-meter-bar');
+              if (!bar) return false;
+              bar.style.transform = `scaleX(${level.toFixed(3)})`;
+              return true;
+            })
+              .then(() => renderSidebar())
+              .catch(() => toast(t('mic_denied')));
+          },
+        },
+        icon('mic'),
+        A.testing ? t('audio_test_mic_stop') : t('audio_test_mic'),
+      ),
+      h('span', { class: `audio-meter${A.testing ? ' on' : ''}`, role: 'meter', 'aria-label': t('audio_test_mic_hint'), 'aria-valuemin': '0', 'aria-valuemax': '1' }, h('i', { id: 'audio-meter-bar' })),
+    ),
+    h('div', { class: 'list-label' }, t('audio_output')),
+  );
+  if (!st.canOutput && !st.canContextOutput) {
+    rows.push(setInfo(t('audio_output'), t('audio_output_unsupported')));
+    return rows;
+  }
+  rows.push(
+    setChoice('audio-out', selected(st.output), options(st.output, 'audio_unnamed_output'), choose('output', st.output)),
+    !st.canContextOutput ? h('p', { class: 'profile-hint' }, t('audio_calls_default')) : null,
+    h(
+      'div',
+      { class: 'set-row audio-test' },
+      h('button', { class: 'pill', onclick: () => A.testOutput().catch((e) => toast(errorText(e))) }, icon('volume'), t('audio_test_out')),
+    ),
+  );
+  return rows;
 }
 
 function phoneSettings() {
@@ -30080,18 +30621,25 @@ if (typeof module === 'object' && module.exports) module.exports = { eventDates,
 
 // ---- src/renderer/callaudio.js ----
 'use strict';
-/* global MeshCallCodec */
+/* global MeshCallCodec, MeshAudioDevices */
 
 /*
  * Ton eines Anrufs in der Oberfläche: AudioContext mit 16 kHz, Mikrofon mit Echo- und
  * Rauschunterdrückung und automatischer Lautstärke → AudioWorklet (callworklet.js) → Pakete ans
  * Handy; Pakete vom Handy → Worklet (Jitterpuffer je Teilnehmer, gemischt) → Lautsprecher.
  * Dazu die Töne – Klingeln, Freizeichen, Piepen beim Wiederverbinden –, erzeugt statt aus Dateien.
+ *
+ * Mikrofon und Lautsprecher aus Einstellungen → Audio (audiodevices.js). Wird dort während des Anrufs
+ * umgestellt oder ein Headset abgezogen bzw. angesteckt, wechselt der Anruf das Mikrofon, ohne abzubrechen.
  */
 const MeshCallAudio = (() => {
+  // Ohne automatische Lautstärkeregelung: sie zieht Pausen hoch und lässt die Stimme pumpen.
+  const MIC = { echoCancellation: true, noiseSuppression: true, autoGainControl: false, channelCount: 1 };
   let ctx = null;
   let node = null;
   let mic = null;
+  let source = null;
+  let switching = null;
   let starting = null;
   let generation = 0;
   let sending = false;
@@ -30115,14 +30663,11 @@ const MeshCallAudio = (() => {
     starting = (async () => {
       let stream = null;
       try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          // Ohne automatische Lautstärkeregelung: sie zieht Pausen hoch und lässt die Stimme pumpen.
-          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false, channelCount: 1 },
-        });
+        stream = await MeshAudioDevices.mic(MIC);
       } catch (e) {
         console.warn('Mikrofon nicht verfügbar:', e?.name || e);
       }
-      const context = new AudioContext({ sampleRate: MeshCallCodec.RATE, latencyHint: 'interactive' });
+      const context = MeshAudioDevices.context(new AudioContext({ sampleRate: MeshCallCodec.RATE, latencyHint: 'interactive' }));
       try {
         await context.audioWorklet.addModule('callcodec.js');
         await context.audioWorklet.addModule('callworklet.js');
@@ -30141,7 +30686,8 @@ const MeshCallAudio = (() => {
             onLevels(e.data);
           }
         };
-        if (stream) context.createMediaStreamSource(stream).connect(worklet);
+        const input = stream ? context.createMediaStreamSource(stream) : null;
+        input?.connect(worklet);
         worklet.connect(context.destination);
         worklet.port.postMessage({ type: 'sending', on: sending });
         await context.resume();
@@ -30149,7 +30695,9 @@ const MeshCallAudio = (() => {
         ctx = context;
         node = worklet;
         mic = stream;
+        source = input;
         micOk = !!stream;
+        watchMic(stream);
         return micOk;
       } catch (e) {
         stopTracks(stream);
@@ -30167,16 +30715,60 @@ const MeshCallAudio = (() => {
   function stop() {
     generation++;
     starting = null;
+    switching = null;
     node?.port.postMessage({ type: 'stop' });
     node?.disconnect();
+    source?.disconnect();
     stopTracks(mic);
     ctx?.close().catch(() => {});
     ctx = null;
     node = null;
     mic = null;
+    source = null;
     micOk = false;
     last = null;
   }
+
+  /** Endet die Spur (Gerät abgezogen), zum nächsten passenden Mikrofon wechseln – sonst bliebe der Anruf stumm. */
+  function watchMic(stream) {
+    stream?.getAudioTracks()[0]?.addEventListener('ended', () => {
+      if (mic === stream) switchMic();
+    });
+  }
+
+  /** Laufender Anruf: Mikrofon neu öffnen (anderes Gerät gewählt, angesteckt oder abgezogen) und ans Worklet hängen. */
+  function switchMic() {
+    if (!node || !ctx) return Promise.resolve(micOk);
+    if (switching) return switching;
+    const gen = generation;
+    switching = (async () => {
+      let stream = null;
+      try {
+        stream = await MeshAudioDevices.mic(MIC);
+      } catch (e) {
+        console.warn('Mikrofon nicht verfügbar:', e?.name || e);
+      }
+      if (gen !== generation || !node || !ctx) {
+        stopTracks(stream);
+        return false;
+      }
+      source?.disconnect();
+      stopTracks(mic);
+      mic = stream;
+      source = stream ? ctx.createMediaStreamSource(stream) : null;
+      source?.connect(node);
+      micOk = !!stream;
+      watchMic(stream);
+      return micOk;
+    })().finally(() => {
+      if (gen === generation) switching = null;
+    });
+    return switching;
+  }
+
+  MeshAudioDevices.onChange(({ inputChanged }) => {
+    if (inputChanged && node) switchMic();
+  });
 
   /** Eigenen Ton senden (verbunden und nicht stumm)? */
   function setSending(on) {
@@ -30237,7 +30829,7 @@ const MeshCallTones = (() => {
 
   function context() {
     clearTimeout(idle);
-    if (!ctx || ctx.state === 'closed') ctx = new AudioContext({ latencyHint: 'playback' });
+    if (!ctx || ctx.state === 'closed') ctx = MeshAudioDevices.context(new AudioContext({ latencyHint: 'playback' }));
     ctx.resume().catch(() => {});
     return ctx;
   }
@@ -32307,7 +32899,7 @@ MeshCallAudio.onLevels(onCallLevels);
    musicEl, isAudioFile, pauseMusic, musicPreview, toggleEmojiPanel, openReactionPicker, attachEmojiSuggest, updateEmojiSuggest, hideEmojiSuggest, emojiUsed,
    MeshNotify, MeshMotion, pollEnded, pollStatus, schedulePollRender, locreqState, locreqUntil, scheduleLocreqRender, locreqConfirm,
    MeshEmoticons, chatRowMenuButton, onChatRowContextMenu, onChatRowMenuKey, MeshImageFile, callDuration, MeshNetCaps,
-   videoNoteEl, sweepVideoNotes, MeshVideoNoteState, MeshMentions, attachMentionSuggest, setFieldMentions, fieldMentions, openMention */
+   videoNoteEl, sweepVideoNotes, MeshVideoNoteState, MeshMentions, attachMentionSuggest, setFieldMentions, fieldMentions, openMention, MeshAudioDevices */
 
 /*
  * Oberfläche von MeshUp am Computer. Alle Daten kommen per RPC vom Handy (window.meshup.rpc);
@@ -34133,7 +34725,8 @@ async function voiceAudio(m) {
   if (S.audio?.id === m.id) return S.audio.el;
   S.audio?.el.pause();
   const url = await loadMedia(m.id, { message: m.id });
-  const a = new Audio(url);
+  // Außerhalb des Dokuments: beim Wiedergabegerät aus Einstellungen → Audio selbst anmelden.
+  const a = MeshAudioDevices.media(new Audio(url));
   a.preservesPitch = true;
   a.playbackRate = S.voiceSpeed;
   S.audio = { id: m.id, el: a, ms: m.voice?.ms || 0 };
