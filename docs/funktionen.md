@@ -646,7 +646,9 @@ Download, Starten, Updates und das Protokoll zwischen Handy und Computer beschre
   Web, als App installierbar). Das Handy verbindet sich durch einen Tunnel über den Mesh-Node,
   Ende-zu-Ende-verschlüsselt wie im lokalen Netz; Schlüssel nicht exportierbar im Browser, nur ein Tab,
   Anrufe in Chromium-Browsern, „Abmelden“ löscht alles ([Details](../desktop/README.md#meshup-im-browser))
-- Nightly als AppImage (Linux) und Installer (Windows), die sich selbst aktualisieren
+- Nightly als AppImage (Linux), Installer (Windows) und dmg für Mac (Apple Silicon und Intel), die sich selbst
+  aktualisieren. Am Mac mit der eigenen Titelleiste rund um die Ampelknöpfe und einem einfarbigen Symbol in der
+  Menüleiste (Zahl der Ungelesenen daneben) – gebaut auf dem eigenen Mac-Runner ([Details](../desktop/README.md#macos))
 
 ## Netz
 
