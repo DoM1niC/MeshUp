@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+defe5a05 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+760b6664 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -8049,7 +8049,7 @@
         if (typeof module === "object" && module.exports) module.exports = api;
         else root.MeshPhoneCompat = api;
       })(globalThis, () => {
-        const API_LEVEL = 24;
+        const API_LEVEL = 25;
         const NEEDED = 3;
         const UPDATE_URL = "https://git.3dns.eu/dom1nic/meshup/releases/tag/nightly";
         const LEVEL_2 = "around upload sendMedia sendVoice poll vote edit delete forward retry info votes reactors typing chatSet clearChat deleteChat chatInfo contacts startChat block createGroup group fileInfo fileChunk download search stories storyMedia storySeen storyReply storyPost storyDelete storyViews";
@@ -8130,7 +8130,9 @@
           // Status in Chats teilen („storyShare“) und als Foto bzw. Video weiterleiten („storyForward“).
           storyShare: 23,
           // Karte wie in der App: Kacheln vom Handy („mapTile“), Live-Standorte („liveMap“), eigenen beenden („liveStop“).
-          liveMap: 24
+          liveMap: 24,
+          // WhatsApp-Anrufe über die eigene Bridge: canCall an Netz-Chats und in der Anrufliste, „callStart“ mit einem Netz-Chat.
+          netCalls: 25
         });
         function levelOf(hello) {
           const api = Number(hello?.api);
@@ -10556,7 +10558,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+defe5a05" : "dev";
+  var VERSION = true ? "0.1.0+760b6664" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -11258,6 +11260,9 @@
     call_start_group: 'Group call',
     call_start_video: 'Video call',
     call_start_voice: 'Voice call',
+    call_start_net: 'Call via {network}',
+    call_incoming_net: 'Incoming {network} call',
+    call_net_bridge: 'Audio via your bridge',
     call_state_busy: 'Busy',
     call_state_connecting: 'Connecting…',
     call_state_declined: 'Declined',
@@ -12175,6 +12180,9 @@
     call_start_group: 'Gruppenanruf',
     call_start_video: 'Videoanruf',
     call_start_voice: 'Sprachanruf',
+    call_start_net: 'Über {network} anrufen',
+    call_incoming_net: '{network}-Anruf',
+    call_net_bridge: 'Ton über deine Bridge',
     call_state_busy: 'Besetzt',
     call_state_connecting: 'Verbinde …',
     call_state_declined: 'Abgelehnt',
@@ -13113,6 +13121,10 @@
  *      Live-Standorte mit dem Ereignis „liveMap“ {live} (und „liveMap“ → {live} für den Stand), eigene beendet „liveStop“
  *      {message?}. Ältere Handys: Standorte wie
  *      bisher bei OpenStreetMap, keine „Live-Standorte“
+ *  25  WhatsApp-Anrufe über die eigene Bridge: Netz-Einzelchats in „chats“ und „chatInfo“ sowie Netz-Einträge der
+ *      Anrufliste tragen canCall, „callStart“ mit so einem Chat ruft über die Bridge an (nur Sprache), das Ereignis
+ *      „call“ nennt network und netLabel – der Computer zeigt „über WhatsApp“ und „Ton über deine Bridge“ statt
+ *      „Ende-zu-Ende-verschlüsselt“. Ältere Handys: keine Knöpfe; Netz-Anrufe zeigt das Handy einem älteren Computer nicht
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -13122,7 +13134,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 24;
+  const API_LEVEL = 25;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -13214,6 +13226,8 @@
     storyShare: 23,
     // Karte wie in der App: Kacheln vom Handy („mapTile“), Live-Standorte („liveMap“), eigenen beenden („liveStop“).
     liveMap: 24,
+    // WhatsApp-Anrufe über die eigene Bridge: canCall an Netz-Chats und in der Anrufliste, „callStart“ mit einem Netz-Chat.
+    netCalls: 25,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */
@@ -25196,12 +25210,14 @@ function callRow(c) {
   const kind = c.missed ? t('call_missed_label') : c.status === 'declined' ? t('call_declined_label') : c.outgoing ? t('call_outgoing') : t('call_incoming');
   const dirIcon = c.missed ? (c.outgoing ? 'callMissedOut' : 'callMissed') : c.outgoing ? 'callMade' : 'callReceived';
   const chat = callChat(c);
-  // Anrufe über MeshUp gehen nur in MeshUp-Chats (keine Broadcast-Listen, keine Netz-Chats).
-  const canCall = !!chat && !c.network && callsAvailable() && !callBusy();
+  // Anrufe über MeshUp in MeshUp-Chats (keine Broadcast-Listen); Netz-Einzelchats nur, wenn das Handy sie anrufbar meldet
+  // (canCall, Stufe 25) – dort nur Sprache.
+  const canCall = !!chat && (c.network ? netCallable(c) : callsAvailable()) && !callBusy();
+  const video = !c.network && !!c.video;
   const again = (e) => {
     e.stopPropagation();
     if (c.group) groupCallDialog(chat);
-    else startCall(chat, !!c.video);
+    else startCall(chat, video);
   };
   return h(
     'div',
@@ -25213,7 +25229,13 @@ function callRow(c) {
       h('div', { class: 'line' }, h('span', { class: 'title' }, c.title || ''), netBadge(c), h('span', { class: 'time' }, chatTime(c.time))),
       h('div', { class: 'line' }, h('span', { class: 'preview call-kind' }, icon(dirIcon), `${kind}${c.count > 1 ? ` (${c.count})` : ''}${c.sec > 0 ? ` · ${callLength(c.sec)}` : ''}`)),
     ),
-    canCall ? h('button', { class: 'icon-btn call-again', title: t(c.video ? 'call_start_video' : c.group ? 'call_start_group' : 'call_start_voice'), onclick: again }, icon(c.video ? 'video' : 'call')) : null,
+    canCall
+      ? h(
+          'button',
+          { class: 'icon-btn call-again', title: c.network ? t('call_start_net', { network: c.netLabel || c.network }) : t(video ? 'call_start_video' : c.group ? 'call_start_group' : 'call_start_voice'), onclick: again },
+          icon(video ? 'video' : 'call'),
+        )
+      : null,
   );
 }
 
@@ -25226,7 +25248,18 @@ function callLength(sec) {
 /** Der Chat zu einem Anruf – aus der Chatliste, sonst aus den Angaben der Anrufliste. */
 function callChat(c) {
   if (!c.chat) return null;
-  return S.chats.find((x) => x.id === c.chat) || { id: c.chat, title: c.title, avatarId: c.avatarId, group: !!c.group, peerKey: c.peerKey };
+  return (
+    S.chats.find((x) => x.id === c.chat) || {
+      id: c.chat,
+      title: c.title,
+      avatarId: c.avatarId,
+      group: !!c.group,
+      peerKey: c.peerKey,
+      network: c.network,
+      netLabel: c.netLabel,
+      canCall: c.canCall,
+    }
+  );
 }
 
 function openCallChat(c) {
@@ -31235,7 +31268,16 @@ async function callRpc(t_, params = {}) {
 async function startCall(chat, video, members = null) {
   if (!chat || callBusy() || !callsAvailable()) return;
   closeFloating();
-  CALL.pending = { chat: chat.id, name: chat.title, avatar: chat.avatarId, colorKey: chat.group ? chat.id : chat.peerKey || chat.id, group: !!chat.group, video: !!video };
+  CALL.pending = {
+    chat: chat.id,
+    name: chat.title,
+    avatar: chat.avatarId,
+    colorKey: chat.group ? chat.id : chat.peerKey || chat.id,
+    group: !!chat.group,
+    video: !!video,
+    // Netz-Chat (Stufe 25): „über WhatsApp“ statt „Ende-zu-Ende-verschlüsselt“, schon bevor das Handy antwortet.
+    netLabel: chat.network ? chat.netLabel || chat.network : null,
+  };
   CALL.expanded = true;
   renderCall();
   refreshCallHead();
@@ -31790,6 +31832,7 @@ function callStatusText(c) {
       return t('call_ringing');
     case 'incoming':
       if (c.group) return c.caller ? t('call_group_caller', { name: c.caller }) : t('call_incoming_group');
+      if (c.network) return t('call_incoming_net', { network: c.netLabel || c.network });
       return t(c.video ? 'call_incoming_video' : 'call_incoming_voice');
     case 'connected':
       return CALL.connectedAt === null ? t('call_connected') : callDuration(performance.now() - CALL.connectedAt);
@@ -31798,6 +31841,22 @@ function callStatusText(c) {
     default:
       return c.endReason || t('call_ended');
   }
+}
+
+/**
+ * Weg des Anrufs: bei Anrufen über eine Bridge das Netz („über WhatsApp“), sonst die Verbindung zum Gegenüber
+ * („über WLAN“ …); null ohne Angabe bzw. nach dem Ende.
+ */
+function viaText(c) {
+  if (!c || c.phase === 'ended') return null;
+  if (c.network) return t('call_via', { transport: c.netLabel || c.network });
+  return c.transport ? t('call_via', { transport: c.transport }) : null;
+}
+
+/** Anruf über eine Bridge (Stufe 25) – auch der gerade gestartete, bevor das Handy antwortet. */
+function netCallLabel() {
+  const c = CALL.call;
+  return c ? (c.network ? c.netLabel || c.network : null) : CALL.pending?.netLabel || null;
 }
 
 /** Wo der Anruf gerade läuft, wenn nicht hier. */
@@ -31876,7 +31935,10 @@ function callLayer() {
     'div',
     { class: 'call-head' },
     groupVideo ? callHeadWho(c, subject) : null,
-    h('div', { class: 'call-lock' }, icon('lock'), h('span', {}, t('call_e2e'))),
+    // Anrufe über eine Bridge sind nicht Ende-zu-Ende-verschlüsselt: Der Ton wird auf der eigenen Bridge umgewandelt.
+    netCallLabel()
+      ? h('div', { class: 'call-lock net' }, icon('bridge'), h('span', {}, t('call_net_bridge')))
+      : h('div', { class: 'call-lock' }, icon('lock'), h('span', {}, t('call_e2e'))),
     c && c.phase !== 'ended' ? h('button', { class: 'call-icon-btn', title: t('call_minimize'), onclick: minimizeCall }, callIcon('minimize')) : null,
   );
   layer.append(head, callStage(c, subject, here, videoHere), h('div', { class: 'call-controls' }, callControls(c)));
@@ -31885,7 +31947,7 @@ function callLayer() {
 
 /** Gruppen-Videoanruf: Name und Stand oben links in der Kopfzeile (wie in der App) – die Höhe bleibt den Kacheln. */
 function callHeadWho(c, subject) {
-  const via = c.transport && c.phase !== 'ended' ? ` · ${t('call_via', { transport: c.transport })}` : '';
+  const via = viaText(c) ? ` · ${viaText(c)}` : '';
   return h(
     'div',
     { class: 'call-head-who' },
@@ -31901,7 +31963,8 @@ function callHero(c, subject, size = 160) {
   const sub = [];
   if (c?.group && c.video && c.phase === 'incoming') sub.push(t('call_group_video'));
   if (c && c.phase !== 'ended' && c.phase !== 'incoming' && !c.here) sub.push(elsewhereText(c));
-  else if (c?.transport && c.phase !== 'ended') sub.push(t('call_via', { transport: c.transport }));
+  else if (viaText(c)) sub.push(viaText(c));
+  else if (!c && CALL.pending?.netLabel) sub.push(t('call_via', { transport: CALL.pending.netLabel }));
   const notice = c && c.video && !c.group && c.here && videoBlocked(c) && c.phase !== 'ended' ? t('call_bluetooth') : null;
   return h(
     'div',
@@ -32002,7 +32065,7 @@ function groupStage(c, subject) {
       ),
     ),
   ];
-  const where = c.phase !== 'ended' && !c.here ? elsewhereText(c) : c.transport && c.phase !== 'ended' ? t('call_via', { transport: c.transport }) : null;
+  const where = c.phase !== 'ended' && !c.here ? elsewhereText(c) : viaText(c);
   const sub = [c.video ? t('call_group_video') : null, where].filter(Boolean).join(' · ');
   return h(
     'div',
@@ -32178,8 +32241,9 @@ function callBar() {
 
 /** Anrufknöpfe für den Chatkopf: 1:1 Video und Sprache, in Gruppen einer mit Auswahl (groupCallDialog). */
 function callButtons(chat) {
-  // Broadcast-Listen und Netz-Chats (über eine Bridge): keine Anrufe über MeshUp.
-  if (!chat || chat.broadcast || chat.network) return [];
+  // Broadcast-Listen: keine Anrufe. Netz-Chats (über eine Bridge): nur Sprache, wenn das Handy sie anrufbar meldet.
+  if (!chat || chat.broadcast) return [];
+  if (chat.network) return netCallButtons(chat);
   // App auf dem Handy zu alt für Anrufe am Computer: Knöpfe gesperrt, mit Erklärung im Tooltip.
   if (S.app?.connected && !canUse('calls')) {
     const locked = (name, label) => h('button', { class: 'icon-btn', title: lockTitle('calls', label), disabled: true }, callIcon(name));
@@ -32191,6 +32255,21 @@ function callButtons(chat) {
   const title = (label) => (callBusy() ? t('call_busy') : label);
   const btn = (name, label, onClick) => h('button', { class: 'icon-btn', title: title(label), disabled, onclick: onClick }, callIcon(name));
   return chat.group ? [btn('call', t('call_start_group'), () => groupCallDialog(chat))] : [btn('video', t('call_start_video'), () => startCall(chat, true)), btn('call', t('call_start_voice'), () => startCall(chat, false))];
+}
+
+/**
+ * Netz-Einzelchat (WhatsApp über die eigene Bridge, Stufe 25): ein Knopf für einen Sprachanruf, wenn das Handy den Chat als
+ * anrufbar meldet (canCall). Ältere Handys schicken canCall nicht – dann wie bisher keine Knöpfe.
+ */
+function netCallButtons(chat) {
+  if (!netCallable(chat)) return [];
+  const label = t('call_start_net', { network: chat.netLabel || chat.network });
+  return [h('button', { class: 'icon-btn', title: callBusy() ? t('call_busy') : label, disabled: callBusy(), onclick: () => startCall(chat, false) }, callIcon('call'))];
+}
+
+/** Lässt sich der Netz-Chat bzw. Anruf-Eintrag [x] von hier anrufen (canCall vom Handy, Stufe 25)? */
+function netCallable(x) {
+  return !!x && !x.group && x.canCall === true && canUse('netCalls') && callsAvailable();
 }
 
 /** Hinweis im Gruppenchat: Hier läuft ein Gruppenanruf – beitreten. */
@@ -34523,6 +34602,17 @@ function callEl(m) {
   const c = m.call;
   const text = h('div', { class: 'call-text' }, h('span', {}, m.text || t('voice_call')));
   if (c?.sec > 0) text.append(h('small', { class: 'call-duration' }, callDuration(c.sec * 1000)));
+  // Netz-Einzelchat, den das Handy als anrufbar meldet (Stufe 25): Klick ruft über die Bridge zurück (nur Sprache).
+  const chat = currentChat();
+  if (chat?.network && netCallable(chat)) {
+    const label = t('call_start_net', { network: chat.netLabel || chat.network });
+    return h(
+      'div',
+      { class: `${c?.missed ? 'call missed' : 'call'} call-back`, role: 'button', tabindex: '0', title: label, onclick: () => !callBusy() && startCall(chat, false) },
+      icon('call'),
+      text,
+    );
+  }
   return h('div', { class: c?.missed ? 'call missed' : 'call' }, icon('call'), text);
 }
 

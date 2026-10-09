@@ -2040,6 +2040,16 @@ body.has-titlebar :is(.boot, .call-layer, .overlay, .send-dialog, .sos-overlay, 
   color: var(--danger);
 }
 
+/* Anruf in einem Netz-Einzelchat, den man über die Bridge zurückrufen kann (Stufe 25). */
+.call.call-back {
+  cursor: pointer;
+  border-radius: 8px;
+}
+
+.call.call-back:hover .call-text > span {
+  text-decoration: underline;
+}
+
 .call-text {
   display: flex;
   flex-direction: column;
