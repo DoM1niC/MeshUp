@@ -692,8 +692,18 @@ function renderMemberPanel(panel) {
       panel.querySelector('.panel-body').scrollTop = top;
     },
     (e) => {
+      // Lehnt das Handy ab (etwa ein älteres bei einem Absender außerhalb der Mitgliederliste): Bild und Name bleiben, dazu
+      // ein Hinweis statt der Meldung allein.
       if (S.member !== m || S.panel !== 'member') return;
-      panel.replaceChildren(head, h('div', { class: 'panel-body empty-list' }, errorText(e)));
+      panel.replaceChildren(
+        head,
+        h(
+          'div',
+          { class: 'panel-body member-info', 'data-key': m.key },
+          h('div', { class: 'info-hero' }, avatar(m.avatarId, 200, m.name, m.key), h('h2', {}, m.name)),
+          h('div', { class: 'info-card' }, h('div', {}, t('member_info_none')), h('div', { class: 'info-sub' }, errorText(e))),
+        ),
+      );
     },
   );
 }

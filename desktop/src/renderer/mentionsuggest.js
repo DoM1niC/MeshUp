@@ -250,17 +250,19 @@ function openMention(id, name = '') {
 }
 
 /**
- * Name bzw. Bild am Absender in einer Gruppe angeklickt: Info zum Mitglied – wie in der App nur zu anderen, nicht anonymen
- * Mitgliedern (Liste wie für die Vorschläge aus „chatInfo“). Ausgetretene haben keine Info mehr.
+ * Name bzw. Bild am Absender in einer Gruppe angeklickt: Info zum Mitglied – sofort, ohne auf die Mitgliederliste zu warten
+ * (das Handy entscheidet). Ist die Liste schon da (Vorschläge nach „@“), bleiben ich und anonyme Mitglieder gleich ohne;
+ * Ausgetretene einer MeshUp-Gruppe auch. In Netz-Gruppen fehlen Absender oft in der gekürzten Liste großer Gruppen –
+ * dort öffnet der Klick trotzdem.
  */
-async function openSenderInfo(key, messageId) {
+function openSenderInfo(key, messageId) {
   const chat = S.open;
   if (!chat || !key) return;
-  const people = mentionPeopleNow(chat) || (await loadMentionPeople(chat));
-  if (S.open !== chat) return;
+  const people = mentionPeopleNow(chat);
   const p = people?.find((x) => x.id === key);
-  // Ohne Liste (Fehler) entscheidet das Handy.
-  if (people && (!p || p.me || p.anonymous)) return;
+  if (p && (p.me || p.anonymous)) return;
+  if (people && !p && !S.chats.find((c) => c.id === chat)?.network) return;
+  if (!people) loadMentionPeople(chat);
   const m = S.msgs.find((x) => x.id === messageId);
   openMemberInfo(chat, { key, name: p?.name || m?.sender || '', avatarId: p?.avatarId ?? m?.senderAvatarId ?? null });
 }

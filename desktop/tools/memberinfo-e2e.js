@@ -146,6 +146,8 @@ const GAST = 'e5'.repeat(32);
 const NET = 'x:ac8bed5d:wa-familie';
 const GERDA = 'x:ac8bed5d:wa-gerda';
 const BEN = 'x:ac8bed5d:wa-ben';
+/** Schreibt in der Gruppe, steht aber nicht in der (gekürzten) Mitgliederliste – wie in großen Gruppen. */
+const ELLI = 'x:ac8bed5d:wa-elliptic';
 /** Im Simulator tragen die Nachrichten der Gruppe die IDs der Einzelchats als Absender – das Handy schickt Schlüssel. */
 const SENDER_KEYS = { cc33: STEVEN, dd44: TOM };
 
@@ -153,6 +155,8 @@ const SENDER_KEYS = { cc33: STEVEN, dd44: TOM };
 class Family {
   constructor() {
     this.admin = false;
+    // So lange braucht „chatInfo“ – große Gruppen laden auf dem Handy erst Bilder nach.
+    this.infoDelay = 0;
     this.members = [
       { key: ME, name: 'Anna', me: true, admin: false, mentionName: 'Anna', detail: null },
       { key: GERDA, name: 'Oma Gerda', me: false, admin: true, mentionName: 'Oma Gerda', detail: '+49 151 2345678' },
@@ -165,10 +169,12 @@ class Family {
   }
 
   messages(now) {
-    return [{ id: 'f1', outgoing: false, sender: 'Oma Gerda', senderKey: GERDA, kind: 0, text: 'Kuchen ist fertig 🍰', time: now - 120000, status: 3, deleted: false, forwarded: false, system: false, image: null, voice: null, file: null, link: null, location: null, reply: null, reactions: [] }];
+    const msg = (id, sender, senderKey, text, time) => ({ id, outgoing: false, sender, senderKey, kind: 0, text, time, status: 3, deleted: false, forwarded: false, system: false, image: null, voice: null, file: null, link: null, location: null, reply: null, reactions: [] });
+    return [msg('f1', 'Oma Gerda', GERDA, 'Kuchen ist fertig 🍰', now - 180000), msg('f2', 'elliptic', ELLI, 'i never said "no benefit".', now - 120000)];
   }
 
-  info() {
+  async info() {
+    if (this.infoDelay) await sleep(this.infoDelay);
     return {
       group: true,
       network: 'whatsapp',
@@ -187,8 +193,9 @@ class Family {
     };
   }
 
+  /** Wie DesktopApi.memberInfo: Mitglieder, dazu Absender aus dem Netz, die nicht in der Liste stehen (allowedNetSender). */
   memberInfo(member) {
-    const m = this.members.find((x) => x.key === member && !x.me);
+    const m = member === ELLI ? { key: ELLI, name: 'elliptic', detail: '@elliptic:matrix.org' } : this.members.find((x) => x.key === member && !x.me);
     if (!m) throw Object.assign(new Error('Nicht erlaubt'), { code: 'NOT_ALLOWED' });
     return {
       group: false,
@@ -259,7 +266,12 @@ async function main() {
       const r = await demo(req);
       if (req.t === 'chats') return { chats: [family.chat(Date.now()), ...r.chats] };
       if (req.t === 'chatInfo' && req.chat === 'g1' && big) return { ...r, members: [...r.members, ...extra] };
-      if ((req.t === 'open' || req.t === 'more') && req.chat === 'g1') return { ...r, messages: r.messages.map((m) => ({ ...m, senderKey: SENDER_KEYS[m.senderKey] ?? m.senderKey })) };
+      if ((req.t === 'open' || req.t === 'more') && req.chat === 'g1') {
+        const list = r.messages.map((m) => ({ ...m, senderKey: SENDER_KEYS[m.senderKey] ?? m.senderKey }));
+        // Ein anonymes Mitglied schreibt (nur „open“: die neueste Seite).
+        if (req.t === 'open') list.push({ ...list.at(-1), id: 'gast1', sender: 'Gast', senderKey: GAST, text: 'Hallo von mir', time: Date.now() - 1000, mentions: null, reactions: [] });
+        return { ...r, messages: list };
+      }
       return r;
     };
     phone = await connectPhone({ address: `127.0.0.1:${port}`, desktopKey: link.key, identity: KeyPair.generate(), secret: link.secret, name: 'Simuliertes Handy', handler, features: { calls: 1, api: 26, appVersion: '0.1.sim' } });
@@ -380,6 +392,21 @@ async function main() {
     check('„Nachricht“ mit vorhandenem Einzelchat öffnet ihn direkt', (await page.eval('S.open')) === 'cc33' && askedSince(n).length === 0, JSON.stringify(askedSince(n)));
     check('Nach dem Chatwechsel zeigt die Leiste nicht mehr die Mitgliederinfo', (await page.eval('S.panel')) !== 'member', String(await page.eval('S.panel')));
 
+    // Anonymer Absender, Mitgliederliste noch nicht geladen: Das Handy lehnt ab – Bild, Name und ein Hinweis bleiben stehen.
+    await page.eval("openChat('g1')");
+    await page.eval('mentionPeopleCache.clear()');
+    await page.eval('closePanel()');
+    await waitFor('Nachricht des Gasts', () => page.eval('!!document.querySelector(\'.msg[data-id="gast1"] .sender[data-member]\')'), 8000);
+    await page.click('.msg[data-id="gast1"] .sender');
+    s = await waitFor('Hinweis', async () => ((await state()).text.includes('keine weiteren Infos') ? state() : null), 4000).catch(() => state());
+    check('Lehnt das Handy ab (anonym): Name und Hinweis statt leerer Leiste', s.panel === 'member' && s.name === 'Gast' && /keine weiteren Infos/.test(s.text), s.text.slice(0, 120));
+    // Jetzt ist die Liste da: Ein zweiter Klick öffnet bei anonymen Mitgliedern gar nichts mehr.
+    await page.eval('closePanel()');
+    await waitFor('Liste geladen', () => page.eval("!!mentionPeopleNow('g1')"), 4000);
+    await page.click('.msg[data-id="gast1"] .sender');
+    await sleep(300);
+    check('… mit geladener Liste bleibt es bei anonymen Mitgliedern still', (await page.eval('S.panel')) === null, String(await page.eval('S.panel')));
+
     // ------------------------------------------------------------ WhatsApp-Gruppe
     await openGroupInfo(NET, 3);
     n = asked.length;
@@ -405,6 +432,17 @@ async function main() {
     await page.click('.msg[data-id="f1"] .sender');
     s = await memberShown(GERDA);
     check('WhatsApp-Gruppe: Klick auf den Absender öffnet die Info', s.name === 'Oma Gerda');
+    // Absender, der nicht in der Mitgliederliste steht (große Gruppe), dazu eine langsame Liste: Die Leiste öffnet sofort.
+    family.infoDelay = 3000;
+    await page.eval('mentionPeopleCache.clear()');
+    await page.eval('closePanel()');
+    await page.click('.msg[data-id="f2"] .sender');
+    await sleep(400);
+    const quick = await state();
+    check('Klick öffnet die Leiste sofort, ohne auf die Mitgliederliste zu warten', quick.panel === 'member' && quick.name === 'elliptic', JSON.stringify({ panel: quick.panel, name: quick.name }));
+    s = await memberShown(ELLI);
+    check('Absender außerhalb der (gekürzten) Mitgliederliste: Info vom Handy', s.name === 'elliptic' && /@elliptic:matrix\.org/.test(s.text), s.text.slice(0, 120));
+    family.infoDelay = 0;
     check('Die Info legt auch im Netz keinen Chat an', netMentionChats.length === 0, netMentionChats.join());
 
     // ------------------------------------------------------------ Esc, Chatwechsel
