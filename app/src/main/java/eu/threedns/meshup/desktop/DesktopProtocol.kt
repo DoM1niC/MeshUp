@@ -156,13 +156,18 @@ import kotlinx.serialization.json.JsonObject
  *     Bild des Kontakts im Netz, `chat` = der Netz-Chat). Netz-Anrufe sieht ein Computer erst ab dieser Stufe – ältere
  *     zeigten „Ende-zu-Ende-verschlüsselt“. Ältere Handys: Der Computer zeigt den Anrufknopf in Netz-Einzelchats gesperrt
  *     (phonecompat.js, Funktion `netCalls`).
+ * 26. Info zu einem Gruppenmitglied wie „Info anzeigen“ in der App ([DesktopMemberInfo]): `{t: "memberInfo", chat, member}`
+ *     → wie „chatInfo“ eines Einzelchats (MeshUp-Kontakt bzw. Kontakt im Netz) samt `chat` = dem Einzelchat, wenn es ihn
+ *     schon gibt – ohne einen anzulegen. Fehler CHAT_NOT_FOUND, NOT_ALLOWED (kein Mitglied, ich, anonym). Ohne neue Stufe
+ *     dazu `chat` an „chatInfo“ eines Einzelchats. Ältere Handys kennen die Anfrage nicht – der Computer öffnet dann wie
+ *     bisher den Chat mit dem Mitglied („mentionChat“) bzw. bietet die Info nicht an (phonecompat.js, Funktion `memberInfo`).
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 25
+    const val API_LEVEL = 26
     const val VERSION = 1
     const val CALLS = 1
 

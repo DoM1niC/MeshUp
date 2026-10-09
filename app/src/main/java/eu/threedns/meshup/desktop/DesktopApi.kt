@@ -417,6 +417,8 @@ internal class DesktopApi(
         DesktopStories.SHARE -> storyShare(request)
         DesktopStories.FORWARD -> storyForward(request)
         DesktopMentions.CHAT -> mentionChat(request)
+        // Stufe 26: Info zu einem Gruppenmitglied, ohne einen Chat anzulegen (DesktopMemberInfo).
+        DesktopMemberInfo.INFO -> memberInfo(session, request)
         // Stufe 24: Karte am Computer – Kacheln vom Handy, eigenen Live-Standort beenden (DesktopMap).
         DesktopMap.TILE -> mapTile(request)
         DesktopMap.STOP -> liveStop(request)
@@ -1947,14 +1949,21 @@ internal class DesktopApi(
                 ),
             )
         }
-        val key = conv.peerKey ?: fail(R.string.desktop_error_contact_missing)
+        return contactInfo(session, conv.peerKey ?: fail(R.string.desktop_error_contact_missing), conv)
+    }
+
+    /**
+     * Info zum MeshUp-Kontakt [key] wie in der Kontaktinfo der App – für den Einzelchat [dm] (null = es gibt keinen, etwa bei
+     * einem Gruppenmitglied, Stufe 26). [fallbackName]: so heißt die Person, wenn ich sie nicht als Kontakt kenne.
+     */
+    private suspend fun contactInfo(session: Session, key: String, dm: ConversationEntity?, fallbackName: String? = null): JsonObject {
         val c = repo.getContact(key)
         val groups = repo.commonGroups(key).first()
         return obj(
             "group" to false,
             "key" to key,
             "shortId" to shortIdOf(key.hexToBytes()),
-            "name" to c?.name,
+            "name" to (c?.name?.takeIf { it.isNotBlank() } ?: fallbackName),
             "alias" to c?.alias,
             "about" to c?.about,
             "avatarId" to c?.avatarPath?.let(session::register),
@@ -1962,8 +1971,9 @@ internal class DesktopApi(
             "saved" to (c?.saved == true),
             "verified" to (c?.verified == true),
             "blocked" to (c?.blocked == true),
-            "disappearing" to conv.disappearingMs,
+            "disappearing" to dm?.disappearingMs,
             "groups" to JsonArray(groups.map { g -> obj("id" to g.id, "title" to g.title, "avatarId" to g.avatarPath?.let(session::register)) }),
+            "chat" to dm?.id,
         )
     }
 
@@ -2350,6 +2360,49 @@ internal class DesktopApi(
             null
         }
         return obj("chat" to (chat ?: fail(R.string.desktop_error_start_failed)))
+    }
+
+    /**
+     * Stufe 26 ([DesktopMemberInfo]): Info zum Mitglied `member` der Gruppe bzw. Netz-Gruppe `chat` wie „Info anzeigen“ in der
+     * App – ohne einen Chat anzulegen. Wer darf, regelt dieselbe Liste wie die Erwähnungen (nicht ich, nicht anonym).
+     */
+    private suspend fun memberInfo(session: Session, request: JsonObject): JsonObject {
+        val conv = repo.getConversation(chatOf(request)) ?: fail(R.string.desktop_error_chat_not_found)
+        val id = request.str("member") ?: fail(R.string.desktop_error_bad_request)
+        val person = mentionPeopleOf(conv)[id]
+        if (!DesktopMemberInfo.allowed(person)) fail(R.string.desktop_error_not_allowed)
+        if (NetIds.isExternal(id)) return netMemberInfo(session, id)
+        if (!NetIds.isKey(id)) fail(R.string.desktop_error_not_allowed)
+        return contactInfo(session, id, repo.getConversation(id), fallbackName = person?.label?.takeIf { it.isNotBlank() })
+    }
+
+    /** Ein Kontakt im Netz als Mitglied einer Netz-Gruppe – wie netChatInfo seines Einzelchats, auch ohne den. */
+    private suspend fun netMemberInfo(session: Session, id: String): JsonObject {
+        val ext = db.net().extContact(id) ?: fail(R.string.desktop_error_contact_missing)
+        val networks = repo.networks
+        // Wie beim Öffnen der Info in der App: Profilbild holen, Info laut Netz auffrischen (höchstens alle paar Stunden).
+        networks?.ensureAvatar(ext)
+        networks?.refreshGhostInfo(ext)
+        val dm = db.net().chatWith(id)?.takeIf { it.netKind == null || it.netKind == eu.threedns.meshup.networks.Networks.KIND_DM }
+        val label = networks?.displayName(ext.network) ?: ext.network
+        val identifiers = networks?.identifiersOf(ext).orEmpty()
+        val phones = identifiers.filter { it.startsWith("tel:") }
+            .map { n -> runCatching { android.telephony.PhoneNumberUtils.formatNumber(n.removePrefix("tel:"), Locale.getDefault().country) }.getOrNull() ?: n.removePrefix("tel:") }
+        return obj(
+            "group" to false,
+            "network" to ext.network,
+            "netLabel" to label,
+            "title" to (ext.name?.takeIf { it.isNotBlank() } ?: Strings.get(R.string.net_unknown_contact)),
+            "avatarId" to ext.avatarPath?.let(session::register),
+            "about" to ext.about?.takeIf { it.isNotBlank() },
+            "aboutAt" to ext.aboutAt,
+            "business" to ext.business?.takeIf { it.isNotBlank() },
+            "lastSeen" to ext.lastSeen,
+            "status" to dm?.let { netStatusLines(listOf(it), settings.settings.value)[it.peerKey] },
+            "phones" to JsonArray(phones.map { JsonPrimitive(it) }),
+            "identifiers" to JsonArray(identifiers.map { JsonPrimitive(it.removePrefix("tel:")) }),
+            "chat" to dm?.id,
+        )
     }
 
     /**

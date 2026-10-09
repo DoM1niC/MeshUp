@@ -29,9 +29,9 @@ class DesktopLevel25Test {
 
     @Test
     fun level25OnBothSides() {
-        assertEquals(25, DesktopProtocol.API_LEVEL)
-        assertEquals(DesktopProtocol.API_LEVEL, DesktopNetCalls.API)
-        assertEquals("25", Regex("""const API_LEVEL = (\d+);""").find(compat)!!.groupValues[1])
+        assertTrue(DesktopProtocol.API_LEVEL >= 25)
+        assertEquals(25, DesktopNetCalls.API)
+        assertTrue(Regex("""const API_LEVEL = (\d+);""").find(compat)!!.groupValues[1].toInt() >= 25)
         assertTrue(compat.contains("netCalls: 25,"))
     }
 
