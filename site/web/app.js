@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+3cfb7764 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+05581b86 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -10564,7 +10564,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+3cfb7764" : "dev";
+  var VERSION = true ? "0.1.0+05581b86" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -30093,7 +30093,7 @@ if (typeof module === 'object' && module.exports) module.exports = { eventDates,
 /*
  * Formate und Regeln der Anrufe – genau wie in der App (app/…/meshup/call): IMA-ADPCM (Adpcm.kt),
  * Jitterpuffer (CallAudio.kt mit JitterControl.kt), Videofragmente (VideoPackets.kt) samt
- * VideoReassembler und VideoDelayMonitor, die Bitratenregelung aus VideoSender.kt, das Profil für
+ * VideoReassembler, VideoDelayMonitor und VideoPlayout, die Bitratenregelung aus VideoSender.kt, das Profil für
  * den geteilten Bildschirm (VideoProfile.kt) und was WebCodecs für H.264 braucht (NAL-Einheiten
  * trennen, Codec-Name aus dem SPS).
  *
@@ -30634,6 +30634,49 @@ if (typeof module === 'object' && module.exports) module.exports = { eventDates,
     }
   }
 
+  // ---------------------------------------------------------------- Ausgleichspuffer (VideoPlayout.kt)
+
+  const PLAYOUT = { MAX_DELAY_MS: 150, BASE_WINDOW_MS: 10000, JITTER_WINDOW_MS: 3000, DECAY_PER_FRAME_MS: 2, RESET_MS: 2000 };
+
+  /**
+   * Wann ein eingehendes Bild zu zeigen ist (wie VideoPlayout.kt): im Takt seines Zeitstempels (Aufnahme beim Absender),
+   * um so viel verzögert, wie die Ankunft zuletzt schwankte – höchstens maxDelayMs. Minimum von Ankunft − Zeitstempel
+   * über BASE_WINDOW_MS = schnellster Weg, das Größte darüber in JITTER_WINDOW_MS = Verzögerung (sofort hoch, langsam
+   * herunter); ein Sprung um mehr als RESET_MS beginnt neu.
+   */
+  class VideoPlayout {
+    constructor(maxDelayMs = PLAYOUT.MAX_DELAY_MS) {
+      this.maxDelayMs = maxDelayMs;
+      this.base = [];
+      this.jitter = [];
+      this.delay = 0;
+    }
+
+    dueAt(timestampMs, arrival) {
+      const offset = arrival - timestampMs;
+      if (this.base.length && Math.abs(offset - this.base[0][1]) > PLAYOUT.RESET_MS) this.reset();
+      const b = this.base;
+      while (b.length && b[b.length - 1][1] >= offset) b.pop();
+      b.push([arrival, offset]);
+      while (b[0][0] < arrival - PLAYOUT.BASE_WINDOW_MS) b.shift();
+      const fastest = b[0][1];
+      const excess = offset - fastest;
+      const j = this.jitter;
+      while (j.length && j[j.length - 1][1] <= excess) j.pop();
+      j.push([arrival, excess]);
+      while (j[0][0] < arrival - PLAYOUT.JITTER_WINDOW_MS) j.shift();
+      const wanted = Math.min(j[0][1], this.maxDelayMs);
+      this.delay = wanted >= this.delay ? wanted : Math.max(wanted, this.delay - PLAYOUT.DECAY_PER_FRAME_MS);
+      return Math.max(arrival, timestampMs + fastest + this.delay);
+    }
+
+    reset() {
+      this.base = [];
+      this.jitter = [];
+      this.delay = 0;
+    }
+  }
+
   // ---------------------------------------------------------------- Bitrate (VideoSender.kt)
 
   const RATE_CONTROL = { SYNC_INTERVAL_MS: 1000, LOWER_INTERVAL_MS: 500, RAISE_AFTER_MS: 4000, RAISE_INTERVAL_MS: 2000 };
@@ -30855,6 +30898,8 @@ if (typeof module === 'object' && module.exports) module.exports = { eventDates,
     isNewer,
     VideoReassembler,
     VideoDelayMonitor,
+    VideoPlayout,
+    PLAYOUT,
     BitrateControl,
     screenProfile,
     screenSize,
@@ -31200,6 +31245,9 @@ const MeshVideoCall = (() => {
   const ENCODE_QUEUE = 2;
   const DECODE_QUEUE = 6;
   const MAX_META = 32;
+  /** So viele Bilder warten höchstens auf ihren Zeitpunkt (150 ms Ausgleich bei 30 Bildern/s und Reserve). */
+  const MAX_WAITING = 16;
+  const MAX_SHOWN_AT = 120;
   const MAX_FAILURES = 3;
   /**
    * Ein stehender Bildschirm liefert keine neuen Bilder. Dann das letzte nach dieser Pause noch
@@ -31667,6 +31715,10 @@ const MeshVideoCall = (() => {
       this.released = false;
       this.reassembler = new C.VideoReassembler(() => performance.now());
       this.delays = new C.VideoDelayMonitor(() => performance.now());
+      /** Wann ein Bild dran ist (Takt des Absenders statt Takt der Ankunft); bis dahin wartet es in waiting. */
+      this.playout = new C.VideoPlayout();
+      this.waiting = [];
+      this.timer = null;
       this.decoder = null;
       this.decoderConfig = null;
       this.decoderSize = '';
@@ -31680,6 +31732,8 @@ const MeshVideoCall = (() => {
       /** Was gerade von diesem Absender zu sehen ist: {width, height, rotation, screen} oder null. */
       this.remote = null;
       this.stats = { fragmentsIn: 0, framesIn: 0, decoded: 0, drawn: 0, keyRequests: 0, slowReports: 0 };
+      /** Wann die letzten Bilder zu sehen waren (performance.now) – für Tests und die Fehlersuche. */
+      this.shownAt = [];
     }
 
     /** Ein Fragment vom Handy. */
@@ -31693,12 +31747,45 @@ const MeshVideoCall = (() => {
           this.stats.slowReports++;
           this.sendSignal(C.SIGNAL.VIDEO_SLOW);
         }
-        this.decode(frame);
+        this.schedule(frame, this.playout.dueAt(frame.timestampMs, performance.now()));
       }
       if (this.reassembler.takeKeyframeRequest()) {
         this.stats.keyRequests++;
         this.sendSignal(C.SIGNAL.KEYFRAME);
       }
+    }
+
+    /** Bild zu seinem Zeitpunkt dekodieren (und damit zeigen); was schon dran ist, gleich. */
+    schedule(frame, due) {
+      if (!this.waiting.length && due <= performance.now()) {
+        this.decode(frame);
+        return;
+      }
+      this.waiting.push({ frame, due });
+      if (this.waiting.length > MAX_WAITING) {
+        // Kommt nicht hinterher: verwerfen und mit dem nächsten Schlüsselbild weiter.
+        this.waiting = [];
+        this.needKeyframe();
+        return;
+      }
+      this.flushLater();
+    }
+
+    flushLater() {
+      if (this.timer || !this.waiting.length) return;
+      this.timer = setTimeout(() => {
+        this.timer = null;
+        if (this.released) return;
+        const now = performance.now();
+        while (this.waiting.length && this.waiting[0].due <= now) this.decode(this.waiting.shift().frame);
+        this.flushLater();
+      }, Math.max(0, this.waiting[0].due - performance.now()));
+    }
+
+    dropWaiting() {
+      this.waiting = [];
+      if (this.timer) clearTimeout(this.timer);
+      this.timer = null;
     }
 
     decode(frame) {
@@ -31781,6 +31868,8 @@ const MeshVideoCall = (() => {
         videoFrame.close();
       }
       this.stats.decoded++;
+      this.shownAt.push(performance.now());
+      if (this.shownAt.length > MAX_SHOWN_AT) this.shownAt.shift();
       const r = this.remote;
       if (!r || r.width !== shown.width || r.height !== shown.height || r.rotation !== shown.rotation || r.screen !== shown.screen) {
         this.remote = shown;
@@ -31816,6 +31905,8 @@ const MeshVideoCall = (() => {
     remoteStopped() {
       this.reassembler.reset();
       this.delays.reset();
+      this.playout.reset();
+      this.dropWaiting();
       this.releaseDecoder(true);
     }
 
@@ -31868,6 +31959,7 @@ const MeshVideoCall = (() => {
     release() {
       if (this.released) return;
       this.released = true;
+      this.dropWaiting();
       this.releaseDecoder(false);
       this.canvas = null;
       this.ctx = null;
