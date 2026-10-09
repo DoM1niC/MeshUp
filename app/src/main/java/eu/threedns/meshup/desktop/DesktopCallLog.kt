@@ -93,9 +93,10 @@ internal object DesktopCallLog {
 
     /**
      * Ein Eintrag für den Computer. [chat]: zu öffnender Chat, sofern die Chatliste ihn zeigt (sonst null), [avatarId] das für
-     * „avatar“ angemeldete Bild, [netLabel] der Name des Netzes (nur bei Anrufen dort).
+     * „avatar“ angemeldete Bild, [netLabel] der Name des Netzes (nur bei Anrufen dort), [canCall] bei Netz-Einzelchats: aus
+     * MeshUp zurückrufbar (Stufe 25; null = kein Feld).
      */
-    fun entry(row: CallRow, shown: Shown, chat: String?, avatarId: String?, netLabel: String?): JsonObject {
+    fun entry(row: CallRow, shown: Shown, chat: String?, avatarId: String?, netLabel: String?, canCall: Boolean? = null): JsonObject {
         val c = row.call
         return obj(
             "id" to c.id,
@@ -106,6 +107,7 @@ internal object DesktopCallLog {
             "group" to shown.group,
             "network" to (if (shown.network) row.network else null),
             "netLabel" to (if (shown.network) netLabel else null),
+            "canCall" to canCall,
             "outgoing" to c.outgoing,
             "status" to status(c.status, c.outgoing),
             "missed" to missed(c.status, c.outgoing),
