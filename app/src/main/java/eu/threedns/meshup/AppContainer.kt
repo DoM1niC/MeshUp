@@ -314,8 +314,12 @@ class AppContainer(val app: Application) {
             push,
             db.contacts().observeAll().map { list -> list.associate { it.key to it.features } },
             appScope,
+            // Anrufe über eine Bridge (Stufe 3): B ist die Gegenstelle; Tunnel zu B sofort anfragen.
+            bridges = networks::isBridge,
+            callMedia = networks::supportsCallMedia,
+            tunnel = relay::connectTo,
         ),
-        eu.threedns.meshup.call.RepoCallDirectory(repository, settings, outbox),
+        eu.threedns.meshup.call.RepoCallDirectory(repository, settings, outbox, db.net(), networks),
         eu.threedns.meshup.call.AndroidCallPlatform(app, notifier, voicePlayer),
     ).also { calls ->
         // Ein automatisches Update beendet den Prozess: nie mitten in einem Anruf.

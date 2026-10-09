@@ -10,12 +10,17 @@ import eu.threedns.meshup.audio.RouteOption
 import eu.threedns.meshup.data.ChatRepository
 import eu.threedns.meshup.data.db.CallEntity
 import eu.threedns.meshup.data.db.CallStatus
+import eu.threedns.meshup.data.db.ConversationEntity
 import eu.threedns.meshup.data.db.ConversationType
 import eu.threedns.meshup.data.displayName
 import eu.threedns.meshup.mesh.RealtimeHandler
 import eu.threedns.meshup.mesh.TransportKind
 import eu.threedns.meshup.mesh.protocol.CallSignal
 import eu.threedns.meshup.mesh.protocol.Hello
+import eu.threedns.meshup.mesh.protocol.NetCallRef
+import eu.threedns.meshup.networks.NetCalls
+import eu.threedns.meshup.networks.NetIds
+import eu.threedns.meshup.networks.Networks
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -78,10 +83,37 @@ data class CallState(
     val device: String? = null,
     /** Ich teile meinen Bildschirm (statt der Kamera). */
     val screenSharing: Boolean = false,
+    /** Chat, der zum Anruf gehört, wenn er sich nicht aus [peerKey] bzw. [groupId] ergibt (Netz-Anruf: der Netz-Chat). */
+    val chatId: String? = null,
+    /** Anruf über eine Bridge (WhatsApp …, Stufe 3); null = Anruf in MeshUp. */
+    val net: NetCallInfo? = null,
 ) {
     /** Kein Video über Bluetooth — dafür ist die Verbindung zu langsam. */
     val videoBlocked: Boolean get() = video && transport == TransportKind.BLUETOOTH
     val group: Boolean get() = groupId != null
+
+    /** Chat dieses Anrufs – zum Öffnen aus der Anrufansicht bzw. am Computer. */
+    val conversationId: String get() = chatId ?: groupId ?: peerKey
+}
+
+/**
+ * Anruf über eine Bridge (Stufe 3 „Bridge in der Mitte“): Die Bridge [bridgeKey] ist die Gegenstelle – Signale und Ton gehen
+ * an sie wie an ein Gerät, das Gegenüber ([CallState.peerKey]) ist ein Kontakt im Netz. Der Ton ist nur bis zur eigenen Bridge
+ * verschlüsselt (Noise endet am Gateway), dahinter gilt die Verschlüsselung des Netzes – die Anzeige sagt das so.
+ */
+data class NetCallInfo(
+    val bridgeKey: String,
+    /** Chat-ID im Gateway (ConversationEntity.remoteChatId) – geht als NetCallRef.chatId in jedes Signal. */
+    val remoteChatId: String,
+    /** Netz, etwa „whatsapp“. */
+    val network: String?,
+    /** Name des Netzes für die Anzeige („WhatsApp“). */
+    val label: String,
+    /** Eigener Login im Netz (bei mehreren Nummern). */
+    val login: String? = null,
+) {
+    /** Bezug auf den Netz-Chat für [CallSignal.net]. */
+    fun ref(): NetCallRef = NetCallRef(chatId = remoteChatId, login = login, network = network)
 }
 
 /** Ein laufender Gruppenanruf in einer meiner Gruppen, an dem ich gerade nicht teilnehme – zum Beitreten. */
@@ -131,6 +163,12 @@ interface CallMediaDevice {
  * - Ältere Gegenüber erreicht ein Zweitgerät nicht: Für sie wäre es ein Unbekannter. Dann gibt es einen klaren Hinweis,
  *   dass Anrufe mit ihnen nur vom Hauptgerät gehen (siehe [startCall]).
  * - Wer einen Anruf geführt hat, meldet ihn danach den anderen eigenen Geräten (Anrufliste, Rückruf; [CallDirectory.shareCall]).
+ *
+ * **Netz-Anrufe (WhatsApp …, Stufe 3 „Bridge in der Mitte“).** Die gekoppelte Bridge B ist die Gegenstelle ([peerDevice] = B),
+ * das Gegenüber ein Kontakt im Netz ([CallState.peerKey] = x:-ID, [CallState.net]). Signale und Ton laufen genau wie bei einem
+ * 1:1-Anruf mit B; jedes Signal trägt den Netz-Chat ([CallSignal.net]). Ausgehend [startNetCall], eingehend ein OFFER von B mit
+ * Netz-Chat ([onNetOffer]). Die Bridge führt den Verlauf (NetEvent call): Hier entsteht weder Eintrag noch Abgleich noch
+ * Benachrichtigung über verpasste Anrufe.
  */
 class CallManager(
     private val net: CallNet,
@@ -213,6 +251,11 @@ class CallManager(
     /** Zuletzt beendete Anrufe (ID → Status): Späte Signale dazu werden beantwortet statt übergangen. */
     private val ended = object : LinkedHashMap<String, Int>() {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Int>?) = size > 16
+    }
+
+    /** Zuletzt beendete Netz-Anrufe (ID → Bridge und Netz-Chat): Auch späte Antworten tragen den Bezug (Gateway-Routing). */
+    private val endedNet = object : LinkedHashMap<String, NetCallInfo>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, NetCallInfo>?) = size > 16
     }
 
     /** Gruppenanrufe, in denen ich war: Wer mich danach noch für anwesend hält, bekommt ein LEAVE. */
@@ -305,6 +348,23 @@ class CallManager(
 
     private fun text(@StringRes id: Int, vararg args: Any): String = platform.text(id, *args)
 
+    /**
+     * Signal an [device]. In einem Netz-Anruf trägt jedes Signal an die Bridge den Bezug auf den Netz-Chat
+     * ([CallSignal.net]) – auch RINGING, ACCEPT, END und RESUME: Das Gateway mit mehreren Bridges wählt danach die richtige,
+     * auch nach seinem Neustart; die Bridge selbst überliest es dort.
+     */
+    private fun sendSignal(device: String, signal: CallSignal): Boolean {
+        val info = if (signal.net == null && signal.groupId == null) netCallOf(device, signal.callId) else null
+        return net.sendCallSignal(device, if (info != null) signal.copy(net = info.ref()) else signal)
+    }
+
+    /** Netz-Anruf [callId] über die Bridge [device] – der laufende oder ein eben beendeter; null = keiner. */
+    private fun netCallOf(device: String, callId: String): NetCallInfo? {
+        val s = _state.value
+        val info = if (s != null && s.callId == callId) s.net else endedNet[callId]
+        return info?.takeIf { it.bridgeKey == device }
+    }
+
     // ---------------------------------------------------------------- Mehrgeräte
 
     private fun supportsDeviceCalls(device: String) = net.featuresOf(device) and Hello.FEATURE_DEVICE_CALLS != 0
@@ -342,7 +402,7 @@ class CallManager(
         groupDevices[account]?.firstOrNull() ?: (if (account == _state.value?.peerKey) peerDevice else null) ?: account
 
     private fun sendToAccount(account: String, signal: CallSignal) {
-        devicesFor(account).forEach { net.sendCallSignal(it, signal) }
+        devicesFor(account).forEach { sendSignal(it, signal) }
     }
 
     /** [device] spricht für [account] im Gruppenanruf (JOIN, PRESENT). */
@@ -367,7 +427,7 @@ class CallManager(
         val others = invitedDevices[account]?.filter { it != device }.orEmpty()
         if (others.isEmpty()) return
         invitedDevices[account] = linkedSetOf(device)
-        others.forEach { net.sendCallSignal(it, CallSignal(s.callId, CallSignal.END, reason, groupId = s.groupId)) }
+        others.forEach { sendSignal(it, CallSignal(s.callId, CallSignal.END, reason, groupId = s.groupId)) }
     }
 
     /** Andere eigene Geräte (ohne dieses) – mit nur einem Gerät keine. */
@@ -403,12 +463,12 @@ class CallManager(
         announceJob = null
         if (others.isEmpty()) return
         val signal = deviceState(active)
-        others.forEach { net.sendCallSignal(it, signal) }
+        others.forEach { sendSignal(it, signal) }
         if (active != null) {
             announceJob = scope.launch {
                 while (true) {
                     delay(OWN_REFRESH_MS)
-                    ownDevices().forEach { net.sendCallSignal(it, signal) }
+                    ownDevices().forEach { sendSignal(it, signal) }
                 }
             }
         }
@@ -445,7 +505,7 @@ class CallManager(
     /** Verbindung zu einem anderen eigenen Gerät neu da bzw. weg. */
     private fun onOwnLinkChanged(device: String) {
         if (net.isOnline(device)) {
-            announced?.let { net.sendCallSignal(device, deviceState(it)) }
+            announced?.let { sendSignal(device, deviceState(it)) }
         } else {
             ownBusy.remove(device)
         }
@@ -470,8 +530,10 @@ class CallManager(
      */
     fun startCall(peerKey: String, video: Boolean = false, device: CallMediaDevice? = null): String? {
         if (_state.value != null) return text(R.string.call_error_already_in_call)
-        // Kontakte in einem anderen Netz (x:…, über eine Bridge) lassen sich nicht über MeshUp anrufen.
-        if (!eu.threedns.meshup.networks.NetIds.isKey(peerKey)) return text(R.string.call_error_no_direct_connection)
+        // Kontakte in einem anderen Netz (x:…) ruft man über ihren Netz-Chat an (startNetCall), nicht direkt.
+        if (!NetIds.isKey(peerKey)) return text(R.string.call_error_no_direct_connection)
+        // Die Bridge selbst ist kein Gesprächspartner – das Gateway lehnte ab, ohne dass es je klingelt.
+        if (net.isBridge(peerKey)) return text(R.string.net_call_error_bridge_contact)
         // Telefoniert ein anderes eigenes Gerät, ist das ganze Konto besetzt.
         if (accountBusy(null)) return text(R.string.call_error_other_device)
         val account = net.accountOf(peerKey)
@@ -521,12 +583,83 @@ class CallManager(
         return null
     }
 
+    /**
+     * Sprachanruf an den Kontakt eines Netz-Chats [conv] über dessen Bridge (WhatsApp …, Stufe 3) – auch zurückrufen. Liefert
+     * eine Fehlermeldung oder null. [device] = Ton auf diesem Computer.
+     *
+     * Für die App ist die Bridge B das Gerät der Gegenseite: OFFER, Ton und alles Weitere gehen an B, jedes Signal mit dem
+     * Bezug auf den Netz-Chat ([CallSignal.net]). Kein Wecken und keine Mehrgeräte-Auswahl – B hängt am Mesh-Node. Steht die
+     * Verbindung zu B noch nicht, wird sie angefragt; kommt sie nicht binnen [NET_LINK_TIMEOUT_MS], endet der Anruf mit einem
+     * klaren Hinweis. Einen Eintrag in der Anrufliste schreibt nur die Bridge (NetEvent call, NetCall.here).
+     */
+    fun startNetCall(conv: ConversationEntity, device: CallMediaDevice? = null): String? {
+        if (_state.value != null) return text(R.string.call_error_already_in_call)
+        val bridge = conv.bridgeKey
+        val label = dir.networkName(conv.network)
+        if (bridge == null || !net.isBridge(bridge) || !NetCalls.callable(conv, net.supportsCallMedia(bridge))) {
+            return text(R.string.net_call_not_callable, label)
+        }
+        // Telefoniert ein anderes eigenes Gerät, ist das ganze Konto besetzt.
+        if (accountBusy(null)) return text(R.string.call_error_other_device)
+        val peer = conv.peerKey ?: return text(R.string.net_call_not_callable, label)
+        val callId = UUID.randomUUID().toString()
+        startedAt = clock()
+        resetSequences()
+        mediaDevice = device
+        peerDevice = null
+        offered.clear()
+        waking.clear()
+        _state.value = CallState(
+            callId,
+            peer,
+            conv.title.orEmpty(),
+            null,
+            outgoing = true,
+            phase = CallPhase.CALLING,
+            transport = net.transportTo(bridge),
+            device = device?.name,
+            chatId = conv.id,
+            net = NetCallInfo(bridge, conv.remoteChatId.orEmpty(), conv.network, label, conv.netLogin),
+        )
+        scope.launch { fillNetChat(callId, bridge, conv.remoteChatId.orEmpty()) }
+        platform.stopVoicePlayback()
+        platform.startService()
+        // Zurückgerufen: Der Hinweis auf den verpassten Anruf (am Netz-Chat) hat sich erledigt.
+        platform.cancelMissedCall(conv.id)
+        if (net.isOnline(bridge)) offerTo(callId, bridge)
+        if (offered.isEmpty()) {
+            // Erst die Verbindung zu B (Tunnel über den Mesh-Node); das OFFER folgt in onOfferLinkChanged.
+            waking += bridge
+            net.requestLink(bridge)
+            timeoutJob = scope.launch {
+                delay(NET_LINK_TIMEOUT_MS)
+                if (_state.value?.callId == callId && offered.isEmpty()) finish(CallStatus.FAILED, text(R.string.net_call_bridge_unreachable, label))
+            }
+        }
+        refreshCallPeers()
+        Log.i(TAG, "Anruf ${callId.take(8)} über die Bridge ${bridge.take(8)} (${conv.network})")
+        return null
+    }
+
+    /** [startNetCall] für den Chat [conversationId] (Rückruf aus Anrufliste, Benachrichtigung oder vom Computer). */
+    suspend fun startNetCall(conversationId: String, device: CallMediaDevice? = null): String? {
+        val conv = dir.getConversation(conversationId)?.takeIf { it.type == ConversationType.NETWORK }
+            ?: return text(R.string.net_call_not_callable, dir.networkName(null))
+        return startNetCall(conv, device)
+    }
+
+    /** Name und Bild des Gegenübers eines Netz-Anrufs, sobald der Chat geladen ist. */
+    private suspend fun fillNetChat(callId: String, bridge: String, chatId: String) {
+        val chat = dir.netChat(bridge, chatId) ?: return
+        _state.update { s -> if (s?.callId != callId) s else s.copy(name = chat.name, avatarPath = chat.avatarPath) }
+    }
+
     /** OFFER an [device] (ein Gerät des angerufenen Kontos); mit dem ersten beginnt die Frist fürs Klingeln. */
     private fun offerTo(callId: String, device: String) {
         val s = _state.value ?: return
         if (s.callId != callId || !s.outgoing || peerDevice != null || (s.phase != CallPhase.CALLING && s.phase != CallPhase.RINGING)) return
         if (device in offered) return
-        if (!net.sendCallSignal(device, CallSignal(callId, CallSignal.OFFER, video = s.video))) return
+        if (!sendSignal(device, CallSignal(callId, CallSignal.OFFER, video = s.video))) return
         val first = offered.isEmpty()
         offered += device
         waking -= device
@@ -538,7 +671,7 @@ class CallManager(
         timeoutJob = scope.launch {
             delay(RING_TIMEOUT_MS)
             if (_state.value?.callId == callId && _state.value?.phase in setOf(CallPhase.CALLING, CallPhase.RINGING)) {
-                offered.forEach { net.sendCallSignal(it, CallSignal(callId, CallSignal.END)) }
+                offered.forEach { sendSignal(it, CallSignal(callId, CallSignal.END)) }
                 finish(CallStatus.MISSED, text(R.string.call_end_no_answer))
             }
         }
@@ -553,7 +686,7 @@ class CallManager(
         val others = offered.filter { it != device }
         offered.clear()
         waking.clear()
-        others.forEach { net.sendCallSignal(it, CallSignal(s.callId, CallSignal.END, CallSignal.REASON_ELSEWHERE)) }
+        others.forEach { sendSignal(it, CallSignal(s.callId, CallSignal.END, CallSignal.REASON_ELSEWHERE)) }
         if (others.isNotEmpty()) Log.i(TAG, "Anruf ${s.callId.take(8)} auf Gerät ${device.take(8)} angenommen – ${others.size} andere verstummen")
         _state.update { it?.copy(transport = net.transportTo(device)) }
         refreshCallPeers()
@@ -565,7 +698,7 @@ class CallManager(
      */
     private fun endOffers(except: String, reason: Int) {
         val s = _state.value ?: return
-        offered.filter { it != except }.forEach { net.sendCallSignal(it, CallSignal(s.callId, CallSignal.END, reason)) }
+        offered.filter { it != except }.forEach { sendSignal(it, CallSignal(s.callId, CallSignal.END, reason)) }
         offered.clear()
         waking.clear()
     }
@@ -588,7 +721,7 @@ class CallManager(
             if (s.video && device == null) newGroupVideo(s.callId, s.groupId!!)
             acceptGroup(s)
         } else {
-            net.sendCallSignal(peerDevice ?: s.peerKey, CallSignal(s.callId, CallSignal.ACCEPT, video = s.video))
+            sendSignal(peerDevice ?: s.peerKey, CallSignal(s.callId, CallSignal.ACCEPT, video = s.video))
             startRouting()
             connect()
         }
@@ -602,13 +735,13 @@ class CallManager(
         if (s.group) {
             val reject = CallSignal(s.callId, CallSignal.REJECT, CallSignal.REASON_DECLINED, groupId = s.groupId)
             (setOf(s.peerKey) + roster?.audioTargets().orEmpty()).flatMapTo(LinkedHashSet()) { devicesFor(it) }
-                .forEach { net.sendCallSignal(it, reject) }
+                .forEach { sendSignal(it, reject) }
         } else {
-            net.sendCallSignal(peerDevice ?: s.peerKey, CallSignal(s.callId, CallSignal.REJECT, CallSignal.REASON_DECLINED))
+            sendSignal(peerDevice ?: s.peerKey, CallSignal(s.callId, CallSignal.REJECT, CallSignal.REASON_DECLINED))
         }
         // Die anderen eigenen Geräte verstummen auch (der Anrufer sagt es ihnen ebenfalls, ältere Anrufer nicht).
         val declined = CallSignal(s.callId, CallSignal.DEVICE_STATE, CallSignal.DEVICE_DECLINED)
-        ownDevices().forEach { net.sendCallSignal(it, declined) }
+        ownDevices().forEach { sendSignal(it, declined) }
         finish(CallStatus.DECLINED, text(R.string.call_end_declined))
     }
 
@@ -623,7 +756,7 @@ class CallManager(
                 } else {
                     val end = CallSignal(s.callId, CallSignal.END)
                     // Noch nicht angenommen: Es hört auf allen angeklingelten Geräten auf.
-                    peerDevice?.let { net.sendCallSignal(it, end) } ?: offered.forEach { net.sendCallSignal(it, end) }
+                    peerDevice?.let { sendSignal(it, end) } ?: offered.forEach { sendSignal(it, end) }
                 }
                 val connected = s.connectedAt != null
                 // Selbst aufgelegt: die Anrufansicht gleich schließen (keine Anzeige „Anruf beendet“ nötig).
@@ -703,7 +836,7 @@ class CallManager(
 
     /** VIDEO_ON/VIDEO_OFF u. Ä. an die Gegenseite: im Gruppenanruf an alle, die drin sind. */
     private fun sendToPeers(s: CallState, signal: CallSignal) {
-        if (s.group) audioTargets.forEach { net.sendCallSignal(it, signal) } else net.sendCallSignal(peerDevice ?: s.peerKey, signal)
+        if (s.group) audioTargets.forEach { sendSignal(it, signal) } else sendSignal(peerDevice ?: s.peerKey, signal)
     }
 
     /**
@@ -780,7 +913,7 @@ class CallManager(
         val s = _state.value ?: return
         if (s.connectedAt == null) return
         if (!s.group) {
-            net.sendCallSignal(peerDevice ?: s.peerKey, CallSignal(s.callId, type))
+            sendSignal(peerDevice ?: s.peerKey, CallSignal(s.callId, type))
         } else if (to != null && to in audioAccounts) {
             sendToAccount(to, CallSignal(s.callId, type, groupId = s.groupId))
         }
@@ -988,7 +1121,7 @@ class CallManager(
         roster?.let { r -> r.watched().forEach { devices += devicesFor(it) } }
         if (everyone) groupMembers.forEach { account -> devicesFor(account).filterTo(devices) { net.isOnline(it) } }
         devices.removeAll { it == net.myDevice || net.accountOf(it) == me }
-        devices.forEach { net.sendCallSignal(it, signal) }
+        devices.forEach { sendSignal(it, signal) }
     }
 
     private fun presentSignal(s: CallState) = CallSignal(
@@ -1028,7 +1161,7 @@ class CallManager(
                         invited = (pending - account).toList(),
                         again = account in reinvites,
                     )
-                    if (net.sendCallSignal(device, invite)) {
+                    if (sendSignal(device, invite)) {
                         invitesSent += device
                         invitedDevices.getOrPut(account) { LinkedHashSet() } += device
                     }
@@ -1055,7 +1188,7 @@ class CallManager(
                 if (inGroupCall(s) && ++ticks % HEARTBEAT_TICKS == 0) {
                     val present = presentSignal(s)
                     groupMembers.filter { r.state(it) != PeerState.JOINED && r.state(it) != PeerState.RECONNECTING }
-                        .forEach { account -> devicesFor(account).filter { net.isOnline(it) }.forEach { net.sendCallSignal(it, present) } }
+                        .forEach { account -> devicesFor(account).filter { net.isOnline(it) }.forEach { sendSignal(it, present) } }
                 }
                 checkGroupEnd()
             }
@@ -1175,21 +1308,21 @@ class CallManager(
                 }
                 when {
                     mine -> if (s!!.phase == CallPhase.INCOMING) {
-                        net.sendCallSignal(device, CallSignal(signal.callId, CallSignal.RINGING, groupId = groupId))
+                        sendSignal(device, CallSignal(signal.callId, CallSignal.RINGING, groupId = groupId))
                     } else {
                         joinedFrom(account, device)
-                        net.sendCallSignal(device, presentSignal(s))
+                        sendSignal(device, presentSignal(s))
                         publishGroup()
                     }
                     signal.callId in leftGroupCalls ->
-                        net.sendCallSignal(device, CallSignal(signal.callId, CallSignal.LEAVE, groupId = groupId))
+                        sendSignal(device, CallSignal(signal.callId, CallSignal.LEAVE, groupId = groupId))
                     signal.callId in ended -> if (ended[signal.callId] == CallStatus.DECLINED) {
-                        net.sendCallSignal(device, CallSignal(signal.callId, CallSignal.REJECT, CallSignal.REASON_DECLINED, groupId = groupId))
+                        sendSignal(device, CallSignal(signal.callId, CallSignal.REJECT, CallSignal.REASON_DECLINED, groupId = groupId))
                     }
                     // Ein anderes eigenes Gerät ist schon drin – hier nicht klingeln.
                     ownDeviceIn(signal.callId) -> Unit
                     s != null || accountBusy(signal.callId) -> {
-                        net.sendCallSignal(device, CallSignal(signal.callId, CallSignal.REJECT, CallSignal.REASON_BUSY, groupId = groupId))
+                        sendSignal(device, CallSignal(signal.callId, CallSignal.REJECT, CallSignal.REASON_BUSY, groupId = groupId))
                         logMissedGroup(account, groupId, signal.callId)
                     }
                     else -> ringGroup(device, account, groupId, signal)
@@ -1205,7 +1338,7 @@ class CallManager(
                     cameras[account] = signal.camera
                     joinedFrom(account, device)
                     silenceOthers(account, device, CallSignal.REASON_ELSEWHERE)
-                    if (inGroupCall(s!!)) net.sendCallSignal(device, presentSignal(s))
+                    if (inGroupCall(s!!)) sendSignal(device, presentSignal(s))
                     publishGroup()
                 }
             }
@@ -1220,7 +1353,7 @@ class CallManager(
                     publishGroup()
                 } else if (signal.callId in leftGroupCalls) {
                     // Ich war drin und bin gegangen – das LEAVE ging wohl verloren.
-                    net.sendCallSignal(device, CallSignal(signal.callId, CallSignal.LEAVE, groupId = groupId))
+                    sendSignal(device, CallSignal(signal.callId, CallSignal.LEAVE, groupId = groupId))
                 }
             }
             CallSignal.LEAVE -> {
@@ -1271,7 +1404,7 @@ class CallManager(
         if (conv == null || conv.type != ConversationType.GROUP || !conv.active || conv.selfKey != null) return
         val contact = dir.getContact(account)
         if (contact?.blocked == true) {
-            net.sendCallSignal(device, CallSignal(signal.callId, CallSignal.REJECT, CallSignal.REASON_DECLINED, groupId = groupId))
+            sendSignal(device, CallSignal(signal.callId, CallSignal.REJECT, CallSignal.REASON_DECLINED, groupId = groupId))
             return
         }
         val members = dir.members(groupId)
@@ -1306,7 +1439,7 @@ class CallManager(
             cameraOn = signal.video,
         )
         publishGroup()
-        net.sendCallSignal(device, CallSignal(signal.callId, CallSignal.RINGING, groupId = groupId))
+        sendSignal(device, CallSignal(signal.callId, CallSignal.RINGING, groupId = groupId))
         val text = text(if (signal.video) R.string.notif_incoming_group_video_call else R.string.notif_incoming_group_call, inviter)
         platform.showIncomingCall(signal.callId, title, conv.avatarPath, signal.video, text)
         timeoutJob = scope.launch {
@@ -1431,7 +1564,10 @@ class CallManager(
                 } else {
                     CallSignal(s.callId, CallSignal.RESUME, CallSignal.STATE_WAITING, video = s.video)
                 }
-                net.sendCallSignal(device, signal)
+                sendSignal(device, signal)
+            } else if (s.net != null) {
+                // Netz-Anruf: Die Verbindung zur Bridge steht (endlich) – jetzt das OFFER.
+                if (device == s.net.bridgeKey) offerTo(s.callId, device)
             } else if (net.accountOf(device) == s.peerKey && (device == s.peerKey || supportsDeviceCalls(device))) {
                 offerTo(s.callId, device)
             }
@@ -1467,7 +1603,7 @@ class CallManager(
         // Neue Verbindung: Signale nachholen, die mit der alten verloren gingen.
         when {
             inGroupCall(s) && (before == PeerState.JOINED || before == PeerState.RECONNECTING || before == PeerState.CONNECTING) ->
-                net.sendCallSignal(device, presentSignal(s))
+                sendSignal(device, presentSignal(s))
             before == PeerState.INVITED || before == PeerState.RINGING -> invitesSent -= device
         }
         publishGroup()
@@ -1483,7 +1619,7 @@ class CallManager(
         val device = peerDevice ?: return
         if (s.phase == CallPhase.ENDED) return
         val state = if (s.connectedAt != null) CallSignal.STATE_CONNECTED else CallSignal.STATE_WAITING
-        net.sendCallSignal(device, CallSignal(s.callId, CallSignal.RESUME, state, video = s.video))
+        sendSignal(device, CallSignal(s.callId, CallSignal.RESUME, state, video = s.video))
         if (s.connectedAt != null) {
             // Kamera-Stand neu melden und gleich ein Schlüsselbild – was unterwegs war, ist verloren.
             cameraAnnounced = null
@@ -1497,7 +1633,7 @@ class CallManager(
         val s = _state.value
         // Ein anderes Gerät des Kontos hat längst angenommen.
         if (s != null && s.callId == signal.callId && s.outgoing && peerDevice != null && device != peerDevice && s.phase != CallPhase.ENDED) {
-            net.sendCallSignal(device, CallSignal(signal.callId, CallSignal.END, CallSignal.REASON_ELSEWHERE))
+            sendSignal(device, CallSignal(signal.callId, CallSignal.END, CallSignal.REASON_ELSEWHERE))
             return
         }
         if (s == null || s.callId != signal.callId || !fromPeer(device) || s.phase == CallPhase.ENDED) {
@@ -1517,7 +1653,7 @@ class CallManager(
             }
             // Unser ACCEPT ging verloren: noch einmal.
             !s.outgoing && s.connectedAt != null && !remoteConnected ->
-                net.sendCallSignal(device, CallSignal(s.callId, CallSignal.ACCEPT, video = s.video))
+                sendSignal(device, CallSignal(s.callId, CallSignal.ACCEPT, video = s.video))
             s.connectedAt != null -> requestKeyframe()
         }
     }
@@ -1527,7 +1663,7 @@ class CallManager(
         Log.i(TAG, "Anruf ${callId.take(8)} ist hier schon beendet – Gegenseite legt auch auf")
         val declined = ended[callId] == CallStatus.DECLINED
         val reply = if (declined) CallSignal(callId, CallSignal.REJECT, CallSignal.REASON_DECLINED) else CallSignal(callId, CallSignal.END)
-        net.sendCallSignal(device, reply)
+        sendSignal(device, reply)
     }
 
     private fun startReconnectTone() {
@@ -1567,7 +1703,7 @@ class CallManager(
                     s.phase == CallPhase.ENDED -> if (s.connectedAt == null || peerKey != peerDevice) replyEnded(peerKey, signal.callId)
                     // Mehrgeräte: Ein anderes Gerät des Kontos war schneller.
                     peerDevice != null && peerKey != peerDevice ->
-                        net.sendCallSignal(peerKey, CallSignal(signal.callId, CallSignal.END, CallSignal.REASON_ELSEWHERE))
+                        sendSignal(peerKey, CallSignal(signal.callId, CallSignal.END, CallSignal.REASON_ELSEWHERE))
                     s.connectedAt != null -> Unit
                     peerDevice == null && peerKey !in offered -> Unit
                     else -> {
@@ -1577,6 +1713,8 @@ class CallManager(
                 }
             }
             CallSignal.REJECT -> if (s != null && s.callId == signal.callId && fromPeer(peerKey)) {
+                // Netz-Anruf: Die Bridge (bzw. das Gateway) sagt, warum es nicht ging – fehlgeschlagen, nicht verfügbar …
+                netEnd(s, signal)?.let { return finish(it.status, it.reason, elsewhere = it.elsewhere) }
                 val busy = signal.reason == CallSignal.REASON_BUSY
                 // Mehrgeräte: Ablehnen auf einem Gerät beendet den Anruf überall; besetzt ist dann das ganze Konto.
                 if (s.outgoing && peerDevice == null) endOffers(peerKey, if (busy) CallSignal.REASON_BUSY else CallSignal.REASON_DECLINED_ELSEWHERE)
@@ -1601,36 +1739,61 @@ class CallManager(
 
     /** Eingehender 1:1-Anruf von Gerät [device]. */
     private suspend fun onOffer(device: String, signal: CallSignal, s: CallState?) {
+        val bridge = net.isBridge(device)
+        // Von einer Bridge kommt ein Anruf nur mit Bezug auf einen Netz-Chat (sonst wäre es ein „Anruf der Bridge“) …
+        if (bridge && signal.net == null) {
+            Log.w(TAG, "OFFER der Bridge ${device.take(8)} ohne Netz-Chat – abgelehnt")
+            net.sendCallSignal(device, CallSignal(signal.callId, CallSignal.REJECT, CallSignal.REASON_DECLINED))
+            return
+        }
+        // … und einen Netz-Anruf gibt es nur von einer gekoppelten Bridge. „Besetzt“ statt „abgelehnt“: Wäre es doch eine
+        // Bridge (Liste noch nicht geladen), lehnte „abgelehnt“ den Anruf im ganzen Netz ab – „besetzt“ nimmt nur dieses Gerät raus.
+        if (!bridge && signal.net != null) {
+            Log.w(TAG, "Netz-Anruf von ${device.take(8)}, das keine gekoppelte Bridge ist – abgelehnt")
+            net.sendCallSignal(device, CallSignal(signal.callId, CallSignal.REJECT, CallSignal.REASON_BUSY, net = signal.net))
+            return
+        }
         // Nach einer Unterbrechung erneut angeboten, hier aber schon vorbei (z. B. abgelehnt).
         if (signal.callId in ended || (s != null && s.callId == signal.callId && s.phase == CallPhase.ENDED)) {
             replyEnded(device, signal.callId)
             return
         }
         if (s != null) {
+            // Dasselbe Angebot noch einmal (neue Verbindung, Bridge schickt es nach): nichts zu tun.
             if (s.callId != signal.callId) {
-                net.sendCallSignal(device, CallSignal(signal.callId, CallSignal.REJECT, CallSignal.REASON_BUSY))
-                // Der Anruf zählt trotzdem als verpasst.
-                logMissed(accountFor(device), signal.callId, signal.video)
+                if (bridge) {
+                    // Netz-Anruf, während hier telefoniert wird: nur dieses Gerät ist besetzt – am Handy klingelt es weiter, als
+                    // verpasst meldet ihn die Bridge selbst (kein eigener Eintrag, kein Einzelchat mit der Bridge).
+                    net.sendCallSignal(device, CallSignal(signal.callId, CallSignal.REJECT, CallSignal.REASON_BUSY, net = netReply(signal)))
+                } else {
+                    sendSignal(device, CallSignal(signal.callId, CallSignal.REJECT, CallSignal.REASON_BUSY))
+                    // Der Anruf zählt trotzdem als verpasst.
+                    logMissed(accountFor(device), signal.callId, signal.video)
+                }
             }
             return
         }
         // Mehrgeräte: Ein anderes eigenes Gerät hat diesen Anruf schon angenommen – hier nicht mehr klingeln.
         if (ownDeviceIn(signal.callId)) return
+        if (bridge) {
+            onNetOffer(device, signal)
+            return
+        }
         val account = accountFor(device)
         // Telefoniert ein anderes eigenes Gerät, ist das ganze Konto besetzt.
         if (accountBusy(signal.callId)) {
-            net.sendCallSignal(device, CallSignal(signal.callId, CallSignal.REJECT, CallSignal.REASON_BUSY))
+            sendSignal(device, CallSignal(signal.callId, CallSignal.REJECT, CallSignal.REASON_BUSY))
             logMissed(account, signal.callId, signal.video)
             return
         }
         val contact = dir.getContact(account)
         if (contact?.blocked == true) {
-            net.sendCallSignal(device, CallSignal(signal.callId, CallSignal.REJECT, CallSignal.REASON_DECLINED))
+            sendSignal(device, CallSignal(signal.callId, CallSignal.REJECT, CallSignal.REASON_DECLINED))
             return
         }
         // Datenschutz → „Unbekannte Anrufer stummschalten": kein Klingeln, nur ein Eintrag in der Anrufliste.
         if (dir.silenceUnknownCallers() && contact?.saved != true) {
-            net.sendCallSignal(device, CallSignal(signal.callId, CallSignal.REJECT, CallSignal.REASON_DECLINED))
+            sendSignal(device, CallSignal(signal.callId, CallSignal.REJECT, CallSignal.REASON_DECLINED))
             logMissed(account, signal.callId, signal.video)
             return
         }
@@ -1655,7 +1818,7 @@ class CallManager(
             cameraOn = signal.video,
             remoteCameraOn = signal.video,
         )
-        net.sendCallSignal(device, CallSignal(signal.callId, CallSignal.RINGING))
+        sendSignal(device, CallSignal(signal.callId, CallSignal.RINGING))
         platform.showIncomingCall(signal.callId, name, contact?.avatarPath, signal.video)
         timeoutJob = scope.launch {
             delay(RING_TIMEOUT_MS + 2000)
@@ -1663,8 +1826,68 @@ class CallManager(
         }
     }
 
+    /** Bezug für eine Antwort auf das Angebot [signal] der Bridge: derselbe Netz-Chat (fürs Routing im Gateway). */
+    private fun netReply(signal: CallSignal): NetCallRef? = signal.net?.let { NetCallRef(chatId = it.chatId, callId = it.callId) }
+
+    /**
+     * Eingehender Anruf aus einem Netz (WhatsApp …, Stufe 3): Die Bridge [device] ruft im Namen eines Kontakts an
+     * ([CallSignal.net]). Es klingelt wie bei WhatsApp immer – kein Blockieren und kein „Unbekannte stummschalten“ über
+     * MeshUp-Kontakte (die gibt es für das Gegenüber nicht). Wer, steht im Netz-Chat; fehlt der noch, im Angebot selbst.
+     * Ohne call.v2 der Bridge (und für Gruppenanrufe) klingelt es hier nicht: „besetzt“ nimmt nur dieses Gerät heraus.
+     */
+    private suspend fun onNetOffer(device: String, signal: CallSignal) {
+        val ref = signal.net ?: return
+        val busy = CallSignal(signal.callId, CallSignal.REJECT, CallSignal.REASON_BUSY, net = netReply(signal))
+        if (!net.supportsCallMedia(device) || ref.group || ref.chatId.isEmpty() || accountBusy(signal.callId)) {
+            net.sendCallSignal(device, busy)
+            return
+        }
+        val chat = dir.netChat(device, ref.chatId)
+        val conv = chat?.conversation
+        if (conv?.netKind != null && conv.netKind != Networks.KIND_DM) {
+            net.sendCallSignal(device, busy)
+            return
+        }
+        val network = conv?.network ?: ref.network
+        val label = dir.networkName(network)
+        val conversationId = conv?.id ?: NetIds.chat(device, ref.chatId)
+        val peer = conv?.peerKey ?: ref.sender?.let { NetIds.ghost(device, network ?: "net", it) } ?: conversationId
+        val name = chat?.name ?: ref.name?.takeIf { it.isNotBlank() } ?: label
+        // Während der Abfragen kann ein anderer Anruf begonnen haben – oder dasselbe Angebot kam doppelt und klingelt schon.
+        val current = _state.value
+        if (current != null || ownDeviceIn(signal.callId)) {
+            if (current != null && current.callId != signal.callId) net.sendCallSignal(device, busy)
+            return
+        }
+        startedAt = clock()
+        resetSequences()
+        mediaDevice = null
+        peerDevice = device
+        offered.clear()
+        waking.clear()
+        _state.value = CallState(
+            callId = signal.callId,
+            peerKey = peer,
+            name = name,
+            avatarPath = chat?.avatarPath,
+            outgoing = false,
+            phase = CallPhase.INCOMING,
+            transport = net.transportTo(device),
+            chatId = conversationId,
+            net = NetCallInfo(device, ref.chatId, network, label, ref.login ?: conv?.netLogin),
+        )
+        sendSignal(device, CallSignal(signal.callId, CallSignal.RINGING))
+        platform.showIncomingCall(signal.callId, name, chat?.avatarPath, video = false, text = text(R.string.net_call_incoming, label))
+        timeoutJob = scope.launch {
+            delay(RING_TIMEOUT_MS + 2000)
+            if (_state.value?.phase == CallPhase.INCOMING) finish(CallStatus.MISSED, text(R.string.call_end_missed))
+        }
+        Log.i(TAG, "Anruf ${signal.callId.take(8)} aus $network über die Bridge ${device.take(8)}")
+    }
+
     /** END im 1:1-Anruf von [device]. */
     private fun onEnd(device: String, signal: CallSignal, s: CallState) {
+        netEnd(s, signal)?.let { return finish(it.status, it.reason, elsewhere = it.elsewhere) }
         if (s.outgoing && peerDevice == null && offered.size > 1) {
             // Mehrgeräte: Ein angeklingeltes Gerät ist raus (etwa dort schon vorbei) – auf den anderen klingelt es weiter.
             offered -= device
@@ -1680,6 +1903,43 @@ class CallManager(
         }
         val status = if (s.connectedAt != null) CallStatus.COMPLETED else CallStatus.MISSED
         finish(status, text(R.string.call_ended))
+    }
+
+    /** Ende eines Netz-Anrufs mit einem Grund aus dem Netz: Stand und Text für die Anrufansicht. */
+    private class NetEnd(val status: Int, val reason: String, val elsewhere: Boolean = false)
+
+    /**
+     * REJECT bzw. END der Bridge in einem Netz-Anruf mit einem Grund, den es nur dort gibt (fehlgeschlagen, nicht verfügbar,
+     * keine Antwort, am Handy angenommen bzw. abgelehnt); null = wie bei jedem Anruf (abgelehnt, besetzt, aufgelegt, auf
+     * einem anderen MeshUp-Gerät angenommen).
+     */
+    private fun netEnd(s: CallState, signal: CallSignal): NetEnd? {
+        val info = s.net ?: return null
+        val onPhone = signal.type == CallSignal.END && !s.outgoing && signal.net?.where == NetCallRef.WHERE_PHONE
+        return when (signal.reason) {
+            CallSignal.REASON_NET_FAILED -> NetEnd(CallStatus.FAILED, netFailedText(info.label, signal.net?.error))
+            CallSignal.REASON_NET_UNAVAILABLE -> NetEnd(CallStatus.FAILED, text(R.string.net_call_unavailable, info.label))
+            CallSignal.REASON_NO_ANSWER -> NetEnd(CallStatus.MISSED, text(R.string.call_end_no_answer))
+            CallSignal.REASON_ELSEWHERE -> if (onPhone) NetEnd(CallStatus.COMPLETED, text(R.string.net_call_end_answered_on_phone), elsewhere = true) else null
+            CallSignal.REASON_DECLINED_ELSEWHERE -> if (onPhone) NetEnd(CallStatus.DECLINED, text(R.string.net_call_end_declined_on_phone)) else null
+            else -> null
+        }
+    }
+
+    /** „WhatsApp-Anruf fehlgeschlagen (Privatsphäre-Einstellung)“ – unbekannte Einzelheiten (etwa „server:403“) wörtlich. */
+    private fun netFailedText(label: String, error: String?): String {
+        val detail = when (error) {
+            null, "", NetCallRef.ERROR_FAILED -> null
+            NetCallRef.ERROR_PRIVACY -> text(R.string.net_call_error_privacy)
+            NetCallRef.ERROR_NOT_ON_NETWORK -> text(R.string.net_call_error_not_on_network, label)
+            NetCallRef.ERROR_UNSUPPORTED -> text(R.string.net_call_error_unsupported)
+            NetCallRef.ERROR_MEDIA -> text(R.string.net_call_error_media)
+            NetCallRef.ERROR_BUSY_HERE -> text(R.string.net_call_error_busy_here)
+            NetCallRef.ERROR_RATE_LIMITED -> text(R.string.net_call_error_rate_limited)
+            NetCallRef.ERROR_TIMEOUT -> text(R.string.net_call_error_timeout)
+            else -> error.take(MAX_ERROR_DETAIL)
+        }
+        return if (detail == null) text(R.string.net_call_failed, label) else text(R.string.net_call_failed_detail, label, detail)
     }
 
     private fun requestKeyframe() {
@@ -1801,7 +2061,7 @@ class CallManager(
             onFailure = { scope.launch { onVideoFailure(callId, sending = true) } },
             onScreenEnded = { scope.launch { onScreenEnded(callId) } },
         )
-        addReceiver(account) { type -> peerDevice?.let { net.sendCallSignal(it, CallSignal(callId, type)) } }
+        addReceiver(account) { type -> peerDevice?.let { sendSignal(it, CallSignal(callId, type)) } }
     }
 
     /** Gruppen-Videoanruf: eigenes Bild an alle; Empfänger entstehen je Teilnehmer in [publishGroup]. */
@@ -2034,9 +2294,12 @@ class CallManager(
         val duration = if (elsewhere) 0 else s.connectedAt?.let { ((clock() - it) / 1000).toInt() } ?: 0
         val finalStatus = if (elsewhere || s.connectedAt != null) CallStatus.COMPLETED else status
         ended[s.callId] = finalStatus
+        s.net?.let { endedNet[s.callId] = it }
         Log.i(TAG, "Anruf ${s.callId.take(8)} beendet: $reason" + if (elsewhere) " (anderes eigenes Gerät)" else "")
         val started = startedAt
-        scope.launch {
+        // Netz-Anrufe trägt nur die Bridge in Anrufliste und Chat ein (NetEvent call mit „here“) und meldet dort auch verpasste –
+        // hier weder Eintrag noch Abgleich noch Benachrichtigung. Ohne MeshUp-Schlüssel gäbe es auch keinen Einzelchat dafür.
+        if (s.net == null && (s.group || NetIds.isKey(s.peerKey))) scope.launch {
             val call = CallEntity(s.callId, s.peerKey, s.outgoing, started, duration, finalStatus, video = s.video, groupId = s.groupId)
             dir.logCall(call)
             // Die Dauer eines „anderswo angenommenen“ Anrufs kennt nur das andere Gerät – es meldet ihn selbst.
@@ -2082,6 +2345,12 @@ class CallManager(
         private const val RING_TIMEOUT_MS = 45_000L
         /** Schlafendes Gegenüber per Push wecken: so lange auf die Verbindung warten. */
         private const val WAKE_TIMEOUT_MS = 25_000L
+
+        /** Netz-Anruf: so lange auf die Verbindung zur Bridge warten (sie hängt immer am Mesh-Node, Wecken gibt es nicht). */
+        const val NET_LINK_TIMEOUT_MS = 10_000L
+
+        /** Unbekannte Einzelheit eines gescheiterten Netz-Anrufs (etwa „server:403“): höchstens so lang in der Anzeige. */
+        private const val MAX_ERROR_DETAIL = 40
         /** So lange nach dem ersten Abriss wird ein neuer Weg gesucht (Netzwechsel, Funkloch). */
         private const val RECONNECT_GRACE_MS = 45_000L
         private const val RECONNECT_TONE_AFTER_MS = 2_000L
