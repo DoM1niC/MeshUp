@@ -1272,6 +1272,13 @@ code {
   align-self: flex-start;
 }
 
+/* Mehrere Pakete für ein System (macOS: Apple Silicon und Intel) nebeneinander, schmal untereinander. */
+.download-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.75rem;
+}
+
 .download-card.primary {
   border-color: var(--accent);
   box-shadow: 0 0 0 1px var(--accent), var(--shadow-sm);

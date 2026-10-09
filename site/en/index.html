@@ -35,7 +35,7 @@
 <meta name="twitter:image" content="https://meshup.3xd.eu/assets/img/og-en.png">
 <meta name="twitter:image:alt" content="MeshUp logo with the line “Messaging without servers. Even without internet.”">
 <script id="theme-init">try{var t=localStorage.getItem('meshup-theme');if(t==='dark'||t==='light')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
-<link rel="stylesheet" href="../assets/css/site.css?v=252734c560">
+<link rel="stylesheet" href="../assets/css/site.css?v=8b97d738ce">
 <script src="../assets/js/site.js?v=16a4086200" defer></script>
 <!-- JSON-LD. LICENCE: AGPL-3.0-or-later (SPDX), "license" on "#app" and "#source" – open source. WEB-CLIENT: when the web version is
      switched on, add ", Web" to "operatingSystem". tools/build.mjs writes "screenshot" and the
@@ -65,14 +65,14 @@
       "@id": "https://meshup.3xd.eu/#app",
       "name": "MeshUp",
       "url": "https://meshup.3xd.eu/en/",
-      "description": "Server-free peer-to-peer messenger for Android with a desktop client for Linux and Windows: end-to-end encrypted, no account and no Google services, and over Wi-Fi and Bluetooth it even works without internet.",
+      "description": "Server-free peer-to-peer messenger for Android with a desktop client for Linux, Windows and macOS: end-to-end encrypted, no account and no Google services, and over Wi-Fi and Bluetooth it even works without internet.",
       "applicationCategory": "CommunicationApplication",
-      "operatingSystem": "Android 10+, Linux, Windows, Web",
+      "operatingSystem": "Android 10+, Linux, Windows, macOS, Web",
       "softwareVersion": "Nightly",
       "isAccessibleForFree": true,
       "license": "https://www.gnu.org/licenses/agpl-3.0.html",
       "offers": { "@type": "Offer", "price": "0", "priceCurrency": "EUR" },
-      "downloadUrl": ["https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-nightly.apk", "https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-x86_64.AppImage", "https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-setup.exe"],
+      "downloadUrl": ["https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-nightly.apk", "https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-x86_64.AppImage", "https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-setup.exe", "https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-mac-arm64.dmg", "https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-mac-x64.dmg"],
       "image": "https://meshup.3xd.eu/assets/img/og-en.png",
       "screenshot": ["https://meshup.3xd.eu/assets/screens/android-chats-light-en.webp","https://meshup.3xd.eu/assets/screens/android-chat-light-en.webp","https://meshup.3xd.eu/assets/screens/desktop-chat-light-en.webp","https://meshup.3xd.eu/assets/screens/android-group-light-en.webp","https://meshup.3xd.eu/assets/screens/android-status-dark-en.webp","https://meshup.3xd.eu/assets/screens/android-call-dark-en.webp","https://meshup.3xd.eu/assets/screens/android-offline-dark-en.webp","https://meshup.3xd.eu/assets/screens/android-location-dark-en.webp","https://meshup.3xd.eu/assets/screens/android-security-dark-en.webp","https://meshup.3xd.eu/assets/screens/android-devices-dark-en.webp","https://meshup.3xd.eu/assets/screens/desktop-group-light-en.webp"],
       "inLanguage": ["de", "en"],
@@ -148,7 +148,7 @@
       "name": "Is there MeshUp for iPhone or Mac?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "No. MeshUp is available for Android 10 and later, and as a desktop client for Linux and Windows. There’s no ready-made macOS package, but the desktop client can be built from source on a Mac."
+        "text": "Not for iPhone. MeshUp is available for Android 10 and later, and as a desktop client for Linux, Windows and macOS (Apple Silicon and Intel) – on a Mac it pairs with your Android phone like on any computer."
       }
     },
     {
@@ -254,7 +254,7 @@
         </a>
         <a class="btn btn-secondary" href="#download">
           <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M8.5 20.5h7M12 16.5v4"/></svg>
-          <span>Linux &amp; Windows</span>
+          <span>Linux, Windows &amp; macOS</span>
         </a>
         <!-- WEB-CLIENT: “Open in browser” button – remove the hidden attribute to switch it on (web version at /web/). -->
         <a class="btn btn-secondary" href="/web/" data-web-client>
@@ -385,7 +385,7 @@
       <article class="card">
         <span class="icon-tile"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M8.5 20.5h7M12 16.5v4"/></svg></span>
         <h3>On your computer</h3>
-        <p>MeshUp Desktop for Linux and Windows: pair it with your phone once via QR code, then chat, call and send files. Your chats stay on the phone.</p>
+        <p>MeshUp Desktop for Linux, Windows and macOS: pair it with your phone once via QR code, then chat, call and send files. Your chats stay on the phone.</p>
       </article>
       <article class="card">
         <span class="icon-tile"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15zM10 21h4"/></svg></span>
@@ -434,7 +434,7 @@
     <div>
       <span class="eyebrow">MeshUp Desktop</span>
       <h2 id="desktop-title">On your computer, too – still no server</h2>
-      <p class="lead">The desktop client for Linux and Windows pairs with your phone via QR code. From then on, the phone connects to the computer on the same network, encrypted with Noise.</p>
+      <p class="lead">The desktop client for Linux, Windows and macOS pairs with your phone via QR code. From then on, the phone connects to the computer on the same network, encrypted with Noise.</p>
       <ul class="check-list">
         <li>Write, reply, react, edit and forward</li>
         <li>Send photos, videos and files by dragging them in or with Ctrl+V</li>
@@ -742,6 +742,21 @@
           Installer (.exe)
         </a>
       </article>
+      <article class="card download-card">
+        <span class="icon-tile"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M8.5 20.5h7M12 16.5v4"/></svg></span>
+        <h3>macOS</h3>
+        <p class="grow">For Apple silicon (M1 and later) and Intel Macs, updates itself. Not yet signed by Apple: after moving it to Applications, run <code>xattr -cr /Applications/MeshUp.app</code> once in Terminal.</p>
+        <div class="download-buttons">
+          <a class="btn btn-secondary" href="https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-mac-arm64.dmg">
+            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19.5h14"/></svg>
+            Apple Silicon (.dmg)
+          </a>
+          <a class="btn btn-secondary" href="https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-mac-x64.dmg">
+            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19.5h14"/></svg>
+            Intel (.dmg)
+          </a>
+        </div>
+      </article>
       <!-- WEB-CLIENT: “In your browser” card – remove the hidden attribute to switch it on, and check the text. -->
       <article class="card download-card" data-web-client>
         <span class="icon-tile"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.6 3.6 5.4 3.6 8.5s-1.2 5.9-3.6 8.5c-2.4-2.6-3.6-5.4-3.6-8.5S9.6 6.1 12 3.5z"/></svg></span>
@@ -821,7 +836,7 @@
       <details>
         <summary>Is there MeshUp for iPhone or Mac?</summary>
         <div>
-          <p>No. MeshUp is available for Android 10 and later, and as a desktop client for Linux and Windows. There’s no ready-made macOS package, but the desktop client can be built from source on a Mac.</p>
+          <p>Not for iPhone. MeshUp is available for Android 10 and later, and as a desktop client for Linux, Windows and macOS (Apple Silicon and Intel) – on a Mac it pairs with your Android phone like on any computer.</p>
         </div>
       </details>
       <details>
@@ -862,7 +877,7 @@
         <img src="../favicon.svg" alt="" width="34" height="34">
         <span>MeshUp</span>
       </a>
-      <p>Server-free peer-to-peer messenger for Android, Linux and Windows. This site sets no cookies and loads nothing from third-party servers.</p>
+      <p>Server-free peer-to-peer messenger for Android, Linux, Windows and macOS. This site sets no cookies and loads nothing from third-party servers.</p>
       <p>Open source under the <a href="https://www.gnu.org/licenses/agpl-3.0.html">GNU Affero General Public License 3.0</a>.</p>
     </div>
     <nav aria-label="Footer">
