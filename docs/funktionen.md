@@ -447,7 +447,7 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
 - Freizeichen (425 Hz), solange es beim Gegenüber klingelt – über die gewählte Ausgabe; der
   Lautsprecher bleibt an, auch wenn es länger klingelt
 - Näherungssensor schaltet beim Telefonieren am Ohr den Bildschirm aus
-- **Rückfrage vor dem Anrufen:** Die Anruf-Knöpfe oben im Chat (Sprache, Video, Anruf über WhatsApp) fragen erst
+- **Rückfrage vor dem Anrufen:** Die Anruf-Knöpfe oben im Chat (Sprache, Video, Anruf und Videoanruf über WhatsApp) fragen erst
   „Anna anrufen?“ – wie ein Anruf-Eintrag im Verlauf; ein versehentliches Antippen klingelt so nicht beim Gegenüber
 - Anruf-Benachrichtigung mit Vollbild auf dem Sperrbildschirm, Anrufliste, verpasste Anrufe
 - **Verpasster Anruf** mit den Knöpfen **Anrufen** und **Nachricht** (wie bei WhatsApp): „Anrufen“ ruft
@@ -458,6 +458,10 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   wie sonst ab. Mit App-Sperre ruft es erst nach dem Entsperren zurück – und nur innerhalb einer Minute
   nach dem Antippen, sonst bleibt nur der Chat offen. Andere Apps können darüber keinen Anruf auslösen.
   Anrufe über WhatsApp und blockierte Kontakte: nur „Nachricht“
+- **Videoanrufe mit WhatsApp-Kontakten** über die eigene Bridge (Stufe 4), wo sie es für den Chat anbietet
+  (`caps.call.video`): Videoknopf neben „Über WhatsApp anrufen“, eingehend „WhatsApp-Videoanruf“; das Bild läuft wie bei
+  MeshUp-Videoanrufen über das Gateway zur Bridge, die H.264 nur umverpackt. Nimmt das Gegenüber nur mit Ton an, geht es
+  als Sprachanruf weiter. Auch am Computer und im Browser
 - **Mehrere Geräte (Vorschau):** Es klingelt auf allen Handys und Tablets eines Kontos, wer zuerst
   annimmt, telefoniert – Einzelheiten unter [Mehrere Geräte](mehrgeraete.md#anrufe-auf-mehreren-geräten)
 
