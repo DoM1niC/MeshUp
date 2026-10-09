@@ -104,6 +104,36 @@ const CLASSES = {
     f('startedAt', 'long', 0),
     f('durationMs', 'long', 0),
     f('elsewhere', 'bool', false),
+    // Bridge-Link 1.15 (call.v2): in MeshUp angenommen, abgelehnt bzw. gestartet – als letztes Feld, Standard false.
+    f('here', 'bool', false),
+  ],
+  // Anruf-Signalisierung (Frame CALL_SIGNAL 0x40): die Klasse direkt, ohne Hülle (MeshEngine.sendCallSignal,
+  // Codec.cbor.encodeToByteArray(CallSignal.serializer(), …)). Feldreihenfolge wie CallSignal in Payload.kt; net (Anrufe
+  // über eine Bridge, Call-Link 1.0, docs/call-link.md) kommt als letztes Feld dazu.
+  CallSignal: [
+    f('callId', 'string'),
+    f('type', 'int'),
+    f('reason', 'int', 0),
+    f('video', 'bool', false),
+    f('groupId', 'string', null),
+    f('members', 'list:string', null),
+    f('invited', 'list:string', null),
+    f('camera', 'bool', false),
+    f('again', 'bool', false),
+    f('net', 'NetCallRef', null),
+  ],
+  // Bezug eines Anrufs auf einen Netz-Chat (CallSignal.net): Chat-ID im Gateway (zur Bridge hin übersetzt), Anruf-ID
+  // des Netzes, Login, Ghost des Anrufers, Anzeigename, Netz, Fehler-Einzelheit, wo angenommen, Gruppe (Stufe 4).
+  NetCallRef: [
+    f('chatId', 'string'),
+    f('callId', 'string', null),
+    f('login', 'string', null),
+    f('sender', 'string', null),
+    f('name', 'string', null),
+    f('network', 'string', null),
+    f('error', 'string', null),
+    f('where', 'string', null),
+    f('group', 'bool', false),
   ],
   // Frames und Hello (keine Payloads)
   Hello: [
@@ -506,7 +536,7 @@ function decodePayload(bytes) {
   return { $type: v[0], ...readClass(fields, v[1], v[0]) };
 }
 
-/** CBOR → Klasse (Hello, LinkProfile, NetSignal, TypingSignal, PresenceSignal). */
+/** CBOR → Klasse (Hello, LinkProfile, NetSignal, TypingSignal, PresenceSignal, CallSignal). */
 function decodeClass(name, bytes) {
   return readClass(CLASSES[name], decodeCbor(bytes), name);
 }

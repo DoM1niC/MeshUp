@@ -152,6 +152,33 @@ test('Hello, Linkprofil und Signal-Frames wie kotlinx', () => {
   }
 });
 
+test('CallSignal (Frame CALL_SIGNAL) mit NetCallRef und NetCall.here: Byte für Byte wie kotlinx, beide Richtungen', () => {
+  const V = require('./vectors/call-signal.json').vectors;
+  assert.ok(V.length >= 10);
+  for (const v of V) {
+    // Schreiben wie kotlinx (Map unbestimmter Länge, Deklarationsreihenfolge, Standardwerte fehlen) …
+    assert.equal(payload.encodeClass(v.class, v.json).toString('hex'), v.hex, `${v.name}: Kodierung`);
+    // … und lesen: fehlende Felder bekommen ihren Standardwert, erneut geschrieben dieselben Bytes.
+    const back = payload.decodeClass(v.class, hex(v.hex));
+    assertMatches(back, v.json, v.name);
+    assert.equal(payload.encodeClass(v.class, back).toString('hex'), v.hex, `${v.name}: erneut`);
+  }
+  const offer = payload.decodeClass('CallSignal', hex(V.find((v) => v.name === 'offer-out').hex));
+  assert.deepEqual(offer.net, { chatId: '!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid', callId: null, login: '4935017672414', sender: null, name: null, network: 'whatsapp', error: null, where: null, group: false });
+  assert.equal(offer.again, false);
+  assert.equal(offer.members, null);
+  // Die Bridge kodiert kerndeterministisch (bestimmte Länge, Schlüssel sortiert) und kennt vielleicht neue Felder: gelesen
+  // wird beides, Unbekanntes fällt weg.
+  const det = cbor.encode({ callId: 'c1', type: 2, zukunft: [1, 2], net: { chatId: '!x:y', callId: 'W', where: 'phone', neu: true } });
+  assert.deepEqual(payload.decodeClass('CallSignal', det), {
+    callId: 'c1', type: 2, reason: 0, video: false, groupId: null, members: null, invited: null, camera: false, again: false,
+    net: { chatId: '!x:y', callId: 'W', login: null, sender: null, name: null, network: null, error: null, where: 'phone', group: false },
+  });
+  // Pflichtfelder fehlen: Fehler (das Gateway verwirft den Frame).
+  assert.throws(() => payload.decodeClass('CallSignal', cbor.encode({ type: 1 })));
+  assert.throws(() => payload.decodeClass('CallSignal', cbor.encode({ callId: 'c', type: 1, net: { callId: 'W' } })));
+});
+
 test('Online-Status (Bridge-Link 1.4): net.presence der Bridge wird Byte für Byte zu NetPresence wie in Payload.kt', () => {
   const translate = require('../src/gateway/translate');
   const fromBridge = BRIDGE.filter((v) => v.type === 'net.presence');

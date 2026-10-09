@@ -36,6 +36,9 @@ test('callInfo: nur bekannte Zustände, Dauer nur bei „beendet“, keine Stand
     id: 'C1', state: 'ended', startedAt: 5, durationMs: 151000, elsewhere: true,
   });
   assert.deepEqual(translate.callInfo({ id: 'C2', state: 'missed', video: true, group: false, durationMs: 9 }), { id: 'C2', state: 'missed', video: true });
+  // In MeshUp geführt (call.v2): here bleibt, false fällt weg.
+  assert.deepEqual(translate.callInfo({ id: 'C5', state: 'ended', durationMs: 151000, here: true }), { id: 'C5', state: 'ended', durationMs: 151000, here: true });
+  assert.deepEqual(translate.callInfo({ id: 'C6', state: 'missed', here: false }), { id: 'C6', state: 'missed' });
   // Unsinnige Dauer fällt weg, der Anruf bleibt.
   assert.deepEqual(translate.callInfo({ id: 'C3', state: 'ended', durationMs: 90 * 24 * 3600 * 1000 }), { id: 'C3', state: 'ended' });
   for (const bad of [null, {}, { id: 'C4' }, { id: 'C4', state: 'connected' }, { id: '', state: 'missed' }, { id: 'mit Leerzeichen', state: 'missed' }, { id: 'x'.repeat(129), state: 'missed' }]) {
@@ -57,6 +60,20 @@ test('Lesbare Zeilen für ältere Apps und den Kompatibilitätsmodus', () => {
   assert.equal(t('rejected', {}, true), 'Sprachanruf abgelehnt');
   assert.equal(t('failed'), 'Sprachanruf fehlgeschlagen');
   assert.equal(translate.describeContent({ type: 'call', call: { id: 'C', state: 'missed', video: true } }), '📞 Verpasster Videoanruf');
+  // In MeshUp geführt (call.v2): „in MeshUp“ statt „am Handy“, mit dem Netz davor, wenn es bekannt ist.
+  const h = (state, extra = {}, fromMe = false, network = 'whatsapp') => translate.callText({ id: 'C', state, here: true, ...extra }, fromMe, network);
+  assert.equal(h('ended', { durationMs: 151000 }), 'WhatsApp-Anruf in MeshUp · 2:31');
+  assert.equal(h('ended', { durationMs: 151000 }, false, ''), 'Sprachanruf in MeshUp · 2:31');
+  assert.equal(h('ended', { video: true, durationMs: 61000 }), 'WhatsApp-Videoanruf in MeshUp · 1:01');
+  assert.equal(h('ended', { durationMs: 151000 }, true), 'WhatsApp-Anruf in MeshUp · 2:31');
+  assert.equal(h('ringing', {}, true), 'WhatsApp-Anruf aus MeshUp');
+  assert.equal(h('ringing'), 'Eingehender Sprachanruf');
+  assert.equal(h('accepted_elsewhere'), 'WhatsApp-Anruf in MeshUp angenommen');
+  assert.equal(h('rejected'), 'WhatsApp-Anruf in MeshUp abgelehnt');
+  assert.equal(h('rejected', {}, true), 'Sprachanruf abgelehnt');
+  assert.equal(h('failed', {}, true), 'WhatsApp-Anruf in MeshUp fehlgeschlagen');
+  assert.equal(h('missed'), 'Verpasster Sprachanruf');
+  assert.equal(translate.describeContent({ type: 'call', call: { id: 'C', state: 'ended', here: true, durationMs: 5000 } }, false, 'whatsapp'), '📞 WhatsApp-Anruf in MeshUp · 0:05');
   assert.equal(translate.describeContent({ type: 'call' }), '📞 Anruf');
 });
 
@@ -83,7 +100,8 @@ test('Wie Bridge und App: Anruf-Vektoren der Bridge ergeben Byte für Byte die N
   assert.equal(payload.encodePayload(toDevice(missed, false)).toString('hex'), kotlin('net-ev-call-missed-video'));
   // Und zurück, wie die App es liest.
   const back = payload.decodePayload(Buffer.from(kotlin('net-ev-call-ended'), 'hex'));
-  assert.deepEqual(back.call, { id: '4F2A9C61E07B3D58A1C9E2F4B6D80A13', state: 'ended', video: false, group: false, startedAt: 1791200000000, durationMs: 151000, elsewhere: true });
+  // here (call.v2, Bridge-Link 1.15) fehlt in den Bytes und liest sich als false.
+  assert.deepEqual(back.call, { id: '4F2A9C61E07B3D58A1C9E2F4B6D80A13', state: 'ended', video: false, group: false, startedAt: 1791200000000, durationMs: 151000, elsewhere: true, here: false });
   // Alle Anruf-Vektoren der Bridge taugen (eigener Anruf, Gruppe, klingelt …).
   for (const v of B.filter((x) => x.name.startsWith('net-event-call-'))) {
     const ev = cbor.decode(Buffer.from(v.hex, 'hex')).b;
@@ -144,7 +162,7 @@ test('Durch das Gateway: ein Anruf in seinen Zuständen, Hinweis nur am ersten, 
 
   emit(`$ring:${SERVER}`, { state: 'ringing' }, { silent: true });
   const ring = (await got(`$ring:${SERVER}`, 'klingelt')).payload;
-  assert.deepEqual(ring.call, { id: 'C1', state: 'ringing', video: false, group: false, startedAt: started, durationMs: 0, elsewhere: false });
+  assert.deepEqual(ring.call, { id: 'C1', state: 'ringing', video: false, group: false, startedAt: started, durationMs: 0, elsewhere: false, here: false });
   assert.equal(ring.inner, null);
   assert.equal(ring.silent, true);
   assert.deepEqual(ring.notice, { kind: 'call', text: 'Eingehender Sprachanruf' }, 'Hinweis für ältere Apps am ersten Ereignis');
@@ -174,6 +192,11 @@ test('Durch das Gateway: ein Anruf in seinen Zuständen, Hinweis nur am ersten, 
   const bad = (await got(`$bad:${SERVER}`, 'kaputter Anruf')).payload;
   assert.equal(bad.call, null);
   assert.equal(bad.notice, null);
+  // In MeshUp geführt (call.v2): here kommt mit, der Hinweis für ältere Apps sagt es.
+  bridge.emitDurable('net.event', { network: 'whatsapp', chatId, eventId: `$here:${SERVER}`, sender: ghostId, silent: true, at: Date.now(), inner: { type: 'call', call: { id: 'C5', state: 'ended', here: true, durationMs: 151000 } } });
+  const here = (await got(`$here:${SERVER}`, 'in MeshUp geführt')).payload;
+  assert.equal(here.call.here, true);
+  assert.deepEqual(here.notice, { kind: 'call', text: 'WhatsApp-Anruf in MeshUp · 2:31' });
 
   assert.deepEqual(woke.slice(0, 5), [['ringing', false], ['accepted_elsewhere', false], ['ended', false], ['missed', true], ['ended', false]]);
 });
