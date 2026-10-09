@@ -233,6 +233,10 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
 - **Benachrichtigungen wie bei WhatsApp:** je Chat genau eine mit Name, rundem Profilbild und
   den neuen Nachrichten (ab Android 11 als Unterhaltung), Antworten und „Als gelesen markieren“
   direkt darin; eine Zusammenfassung erst, wenn mehrere Chats offen sind
+- **Fotos in der Benachrichtigung:** empfangene Fotos zeigt sie als Bild – eingeklappt klein rechts, aufgeklappt groß,
+  die Bildunterschrift darunter (auch aus WhatsApp & Co.). Als Datei geschickte Fotos erst mit ihrer Vorschau, fertig
+  geladen mit dem ganzen Bild; nicht bei „Einmal ansehen“ und nicht mit verborgenem Inhalt (App-Sperre). Android liest
+  eine verkleinerte, richtig gedrehte Kopie (`notifications/NotificationImages.kt`)
 
 ## Teilen, Shortcuts und Widgets
 
@@ -252,7 +256,11 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   lesbar sind (`ui/chat/SendDialogSnapshot.kt`, `ui/chat/SendDialogs.kt`)
 - **Direct Share:** die letzten Chats stehen direkt im Teilen-Menü von Android, die Auswahl
   führt gleich in den Chat; eigener Eintrag **„Als Status teilen“** für Fotos, Videos und Text
-  (mehrere nacheinander im Status-Editor)
+  (mehrere nacheinander im Status-Editor). Kommt ein Profilbild erst später an (auch unter demselben Namen neu
+  geholt), bekommt der Eintrag – ebenso die Unterhaltung in der Benachrichtigung – das Foto statt der Initialen
+- **Profilbilder beim Teilen und Weiterleiten:** Fehlt einem WhatsApp-Kontakt ohne Chat das Bild, weil MeshUp seine
+  Adresse noch nicht kennt, fragt die gezeigte Zeile die Bridge einmal nach seiner Info (die das Bild mitmeldet) und
+  holt es dann; WhatsApp-Gruppen holen ein verlorenes Bild beim nächsten Abgleich neu
 - **Aus MeshUp teilen:** Texte, Fotos, Sprachnachrichten, fertig geladene Dateien und Videos,
   Kontakte und Termine (als .vcf bzw. .ics) sowie Standorte (als OpenStreetMap-Link) über das Teilen-Menü von Android – im
   Nachrichtenmenü, in der Lightbox und unter „Medien, Links und Doks“
@@ -432,6 +440,8 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
 - Freizeichen (425 Hz), solange es beim Gegenüber klingelt – über die gewählte Ausgabe; der
   Lautsprecher bleibt an, auch wenn es länger klingelt
 - Näherungssensor schaltet beim Telefonieren am Ohr den Bildschirm aus
+- **Rückfrage vor dem Anrufen:** Die Anruf-Knöpfe oben im Chat (Sprache, Video, Anruf über WhatsApp) fragen erst
+  „Anna anrufen?“ – wie ein Anruf-Eintrag im Verlauf; ein versehentliches Antippen klingelt so nicht beim Gegenüber
 - Anruf-Benachrichtigung mit Vollbild auf dem Sperrbildschirm, Anrufliste, verpasste Anrufe
 - **Verpasster Anruf** mit den Knöpfen **Anrufen** und **Nachricht** (wie bei WhatsApp): „Anrufen“ ruft
   gleich zurück – nach einem verpassten Videoanruf per Video, sonst per Sprache; nach einem verpassten
@@ -488,6 +498,9 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   verifiziert
 - Sicherheitsnummer (60 Ziffern) und Verifizieren per QR-Scan
 - Profil mit Name, Info, **Profilbild und Banner mit Zuschneide-Editor**
+- Profilbilder haben einen eigenen Zwischenspeicher (Fotos im Chat verdrängen sie nicht) und werden in wenigen Stufen
+  geladen, die sich Chatliste, Sprachnachrichten und „Senden an …“ teilen. Solange ein Bild lädt, bleibt der Kreis leer –
+  nicht erst die Initialen und dann das Foto; kommt die Datei später an, erscheint sie ohne neues Öffnen
 - Kontaktanfragen von Unbekannten mit „Hinzufügen/Blockieren"
 - **Kontakte aus dem Adressbuch finden (freiwillig):** Mit SIM-Karte fragt MeshUp einmal (bei
   der Einrichtung bzw. als Karte in der Chatliste), ob die eigene Nummer verknüpft werden soll –
@@ -602,6 +615,11 @@ Download, Starten, Updates und das Protokoll zwischen Handy und Computer beschre
   Bildschirm oder ein Fenster, unter Wayland über die Auswahl des Systems), stumm, Kamera an/aus,
   das Gerät mitten im Anruf wechseln (Handy ↔ Computer). Der Anruf läuft im Handy; der Computer
   ist Mikrofon, Lautsprecher, Kamera und Bildschirm
+- **Audiogeräte am Computer und im Browser** (Einstellungen → Audio): Mikrofon und Wiedergabegerät (Lautsprecher,
+  Kopfhörer) wählen – gilt für Sprachnachrichten, Anrufe samt Klingeln und Freizeichen, Videos, Videonotizen, Musik und
+  Status; mit „Mikrofon testen“ (Pegel) und „Testton abspielen“. Fehlt das gewählte Gerät, nimmt MeshUp das
+  Standardgerät und wechselt zurück, sobald es wieder da ist – im Anruf auch mittendrin
+  ([Details](../desktop/README.md))
 - **Notrufe am Computer:** Hinweisfenster mit Name, Text, Herkunft und Standort, dazu
   Systembenachrichtigung und Blinken – „Gesehen“ und „Ich komme“ antworten über das Handy
 - **Symbol im Infobereich** (Windows, Linux) mit Punkt bei Ungelesenen; Schließen lässt MeshUp
