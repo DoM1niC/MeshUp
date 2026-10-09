@@ -2,6 +2,7 @@
 
 package eu.threedns.meshup.mesh.protocol
 
+import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.cbor.ByteString
@@ -977,7 +978,8 @@ data class NetNotice(val kind: String, val text: String)
  * derselben [id] (Anruf-ID des Netzes): [state] ringing (klingelt am Handy), accepted_elsewhere (dort angenommen), rejected,
  * missed, ended (mit [durationMs], soweit bekannt), failed – unbekannte Zustände überliest die App. Wer anruft, steht im
  * Ereignis (sender bzw. fromMe). [startedAt] = Beginn des Klingelns (ms); [elsewhere] = auf einem anderen eigenen Gerät im
- * Netz (meist dem Handy) angenommen bzw. abgelehnt. Annehmen geht in MeshUp noch nicht – die App klingelt nicht.
+ * Netz (meist dem Handy) angenommen bzw. abgelehnt. Seit Stufe 3 (call.v2) klingelt die App über [CallSignal.net] selbst;
+ * den Verlauf meldet trotzdem nur die Bridge, mit [here] für Anrufe, die in MeshUp geführt wurden.
  */
 @Serializable
 data class NetCall(
@@ -988,6 +990,11 @@ data class NetCall(
     val startedAt: Long = 0,
     val durationMs: Long = 0,
     val elsewhere: Boolean = false,
+    /**
+     * In MeshUp angenommen, abgelehnt bzw. aus MeshUp gestartet (Stufe 3, Bridge-Link 1.15 call.v2) – nur für den Verlauf.
+     * Bewusst das letzte Feld (Feldreihenfolge im Gateway, payload.js).
+     */
+    val here: Boolean = false,
 )
 
 /**
@@ -1266,9 +1273,17 @@ data class Hello(
          */
         const val FEATURE_NETWORKS = 32
 
+        /**
+         * Anrufe über eine Bridge (WhatsApp …, Stufe 3): versteht [CallSignal.net] und die Gründe
+         * [CallSignal.REASON_NET_FAILED] bis [CallSignal.REASON_NO_ANSWER]. Nur solche Geräte bekommen ein OFFER der Bridge –
+         * ältere klingelten als „Anruf der Bridge“. Knöpfe und Klingeln richten sich trotzdem nach der Bridge (NetHello
+         * „call.v2“ und Fähigkeit „call“ des Chats), nicht nach diesem Merkmal.
+         */
+        const val FEATURE_NET_CALLS = 64
+
         /** Was diese Version kann – im Hello und in den Mehrgeräte-Hüllen. */
         const val FEATURES = FEATURE_DEVICE_LISTS or FEATURE_MULTI_DEVICE or FEATURE_DEVICE_SYNC or FEATURE_DEVICE_CALLS or FEATURE_DEVICE_GROUPS or
-            FEATURE_NETWORKS
+            FEATURE_NETWORKS or FEATURE_NET_CALLS
     }
 }
 
@@ -1371,6 +1386,12 @@ data class CallSignal(
      * oder abgelehnt hat. Ältere Versionen überlesen es (dort klingelt es dann nicht noch einmal).
      */
     val again: Boolean = false,
+    /**
+     * Anruf über eine Bridge (WhatsApp …, Stufe 3, [Hello.FEATURE_NET_CALLS]): Bezug auf den Netz-Chat. Die Bridge B ist dann
+     * das Gerät der Gegenseite, das Gegenüber ein Kontakt im Netz. Die Bridge schickt es in jedem Signal, die App in jedem
+     * Signal eines Netz-Anrufs (das Gateway wählt danach die Bridge). Bewusst das letzte Feld; ältere Versionen überlesen es.
+     */
+    val net: NetCallRef? = null,
 ) {
     companion object {
         const val OFFER = 1
@@ -1433,6 +1454,15 @@ data class CallSignal(
         /** END an die übrigen angeklingelten Geräte eines Kontos (Mehrgeräte): Ein anderes Gerät hat abgelehnt. */
         const val REASON_DECLINED_ELSEWHERE = 3
 
+        /** REJECT/END eines Netz-Anrufs: Netz bzw. Bridge konnte nicht verbinden; Einzelheit in [NetCallRef.error]. */
+        const val REASON_NET_FAILED = 4
+
+        /** REJECT/END eines Netz-Anrufs: Die Anruffunktion der Bridge ist nicht erreichbar (Ersatz-Ablehnung des Gateways). */
+        const val REASON_NET_UNAVAILABLE = 5
+
+        /** END eines Netz-Anrufs: Das Gegenüber im Netz hat nicht abgenommen. */
+        const val REASON_NO_ANSWER = 6
+
         /** DEVICE_STATE: frei, telefoniert gerade, hat eben abgelehnt. */
         const val DEVICE_IDLE = 0
         const val DEVICE_BUSY = 1
@@ -1445,5 +1475,49 @@ data class CallSignal(
         /** VIDEO_OFF: Kamera ausgeschaltet bzw. nur pausiert (Anrufbildschirm verlassen, Bluetooth). */
         const val REASON_CAMERA_OFF = 0
         const val REASON_PAUSED = 1
+    }
+}
+
+/**
+ * Bezug eines Anrufsignals auf einen Anruf über eine Bridge ([CallSignal.net], Stufe 3 „Bridge in der Mitte“): Für die App ist
+ * die Bridge B die Gegenstelle (Signale und Ton gehen wie bei jedem 1:1-Anruf an B), das Gegenüber ist ein Kontakt im Netz.
+ * Feldnamen und Bedeutung wie `meshcall.NetRef` der Bridge (pkg/meshcall/signal.go, Testvektoren signal_vectors.json).
+ *
+ * [chatId] = Chat-ID im Gateway („!…:bridge.meshup.invalid“, ConversationEntity.remoteChatId); die Bridge schreibt sie immer,
+ * auch leer – deshalb wird sie auch hier immer kodiert, gelesen wird sie tolerant (fehlt sie, ist sie leer).
+ * [callId] = Anruf-ID des Netzes (eingehend im OFFER, ausgehend ab RINGING), [login] = eigener Login im Netz, [sender] =
+ * Ghost-ID des Anrufers (eingehend), [name] = Anzeigename, falls der Chat noch unbekannt ist, [network] etwa „whatsapp“,
+ * [error] = Einzelheit zu [CallSignal.REASON_NET_FAILED] ([ERROR_PRIVACY] …), [where] = bei END mit
+ * [CallSignal.REASON_ELSEWHERE] bzw. [CallSignal.REASON_DECLINED_ELSEWHERE], wo angenommen bzw. abgelehnt wurde
+ * ([WHERE_PHONE], [WHERE_MESHUP]), [group] = Gruppenanruf des Netzes (Stufe 4; bis dahin abgelehnt).
+ */
+@Serializable
+data class NetCallRef(
+    @EncodeDefault val chatId: String = "",
+    val callId: String? = null,
+    val login: String? = null,
+    val sender: String? = null,
+    val name: String? = null,
+    val network: String? = null,
+    val error: String? = null,
+    val where: String? = null,
+    val group: Boolean = false,
+) {
+    companion object {
+        /** Am Handy (in der App des Netzes) angenommen bzw. abgelehnt. */
+        const val WHERE_PHONE = "phone"
+
+        /** Auf einem anderen MeshUp-Gerät angenommen. */
+        const val WHERE_MESHUP = "meshup"
+
+        /** Einzelheiten zu [CallSignal.REASON_NET_FAILED]; Netze können auch „server:<code>“ o. Ä. liefern. */
+        const val ERROR_PRIVACY = "privacy"
+        const val ERROR_NOT_ON_NETWORK = "not_on_network"
+        const val ERROR_UNSUPPORTED = "unsupported"
+        const val ERROR_MEDIA = "media"
+        const val ERROR_BUSY_HERE = "busy_here"
+        const val ERROR_RATE_LIMITED = "rate_limited"
+        const val ERROR_TIMEOUT = "timeout"
+        const val ERROR_FAILED = "failed"
     }
 }

@@ -129,9 +129,13 @@ class SimCallNetwork(val dispatcher: TestDispatcher) {
                 signal.type == CallSignal.DEVICE_STATE && signal.reason == CallSignal.DEVICE_BUSY -> " busy"
                 signal.type == CallSignal.DEVICE_STATE && signal.reason == CallSignal.DEVICE_DECLINED -> " declined"
                 signal.type == CallSignal.DEVICE_STATE -> " idle"
+                signal.reason == CallSignal.REASON_NET_FAILED && (signal.type == CallSignal.END || signal.type == CallSignal.REJECT) -> " net-failed"
+                signal.reason == CallSignal.REASON_NET_UNAVAILABLE && (signal.type == CallSignal.END || signal.type == CallSignal.REJECT) -> " net-unavailable"
+                signal.reason == CallSignal.REASON_NO_ANSWER && signal.type == CallSignal.END -> " no-answer"
                 else -> ""
             }
-            return type + reason
+            // Netz-Anrufe: mit Bezug auf den Netz-Chat.
+            return type + reason + if (signal.net != null) " [net]" else ""
         }
     }
 }
@@ -209,6 +213,22 @@ class SimPhone(
         sim.wake(device, this)
         return true
     }
+
+    /** Gekoppelte Bridges (Anrufe über ein Netz) und die, die Anrufe führen (call.v2). */
+    val bridges = HashSet<String>()
+    val callBridges = HashSet<String>()
+
+    /** Wen der CallManager um eine Verbindung gebeten hat (Tunnel zur Bridge) – und was dann geschieht. */
+    val linkRequests = mutableListOf<String>()
+    var onRequestLink: (String) -> Unit = {}
+
+    override fun isBridge(device: String) = device in bridges
+    override fun supportsCallMedia(bridgeKey: String) = bridgeKey in callBridges
+
+    override fun requestLink(device: String) {
+        linkRequests += device
+        onRequestLink(device)
+    }
 }
 
 /** Kontakte, Gruppen und Anrufliste im RAM. */
@@ -251,6 +271,13 @@ class MemoryCallDirectory : CallDirectory {
     }
 
     override fun silenceUnknownCallers() = silence
+
+    /** Netz-Chats für Anrufe über eine Bridge: (Bridge, Chat-ID im Gateway) → Chat mit Name und Bild des Gegenübers. */
+    val netChats = HashMap<Pair<String, String>, NetChatInfo>()
+
+    override suspend fun netChat(bridgeKey: String, chatId: String) = netChats[bridgeKey to chatId]
+
+    override fun networkName(network: String?) = if (network == "whatsapp") "WhatsApp" else super.networkName(network)
 }
 
 /** Android-Seite zum Nachsehen: was klingelt, was als verpasst gemeldet wird, welche Texte. */
@@ -277,8 +304,19 @@ class FakeCallPlatform : CallPlatform {
     override fun stopService() = Unit
     override fun stopVoicePlayback() = Unit
 
+    /** Name und Text der zuletzt gezeigten Benachrichtigung „eingehender Anruf“. */
+    var incomingName: String? = null
+        private set
+    var incomingText: String? = null
+        private set
+
+    /** Wo „verpasster Anruf“ weggenommen wurde (zurückgerufen). */
+    val missedCancelled = mutableListOf<String>()
+
     override fun showIncomingCall(callId: String, name: String, avatarPath: String?, video: Boolean, text: String?) {
         incoming = callId
+        incomingName = name
+        incomingText = text
     }
 
     override fun cancelIncomingCall() {
@@ -289,7 +327,9 @@ class FakeCallPlatform : CallPlatform {
         missed += key
     }
 
-    override fun cancelMissedCall(key: String) = Unit
+    override fun cancelMissedCall(key: String) {
+        missedCancelled += key
+    }
     override val route = MutableStateFlow(AudioRoute.EARPIECE)
     override val routes = MutableStateFlow(emptyList<RouteOption>())
     override fun startRouting(preferred: AudioRoute?) = Unit

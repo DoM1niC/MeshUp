@@ -226,8 +226,11 @@ fun ContactInfoScreen(key: String) {
                         PillAction(Icons.AutoMirrored.Outlined.Chat, stringResource(R.string.contacts_message)) {
                             scope.launch { nav.openChat(repo.startChat(key)) }
                         }
-                        PillAction(Icons.Outlined.Call, stringResource(R.string.contacts_call)) { call() }
-                        PillAction(Icons.Outlined.Videocam, stringResource(R.string.video_action)) { call(video = true) }
+                        // Die Bridge selbst ist kein Gesprächspartner – bei ihr keine Anrufknöpfe.
+                        if (!container.networks.isBridge(key)) {
+                            PillAction(Icons.Outlined.Call, stringResource(R.string.contacts_call)) { call() }
+                            PillAction(Icons.Outlined.Videocam, stringResource(R.string.video_action)) { call(video = true) }
+                        }
                         PillAction(Icons.Outlined.Search, stringResource(R.string.contacts_search)) {
                             scope.launch { nav.open(Chat(repo.startChat(key), search = true)) }
                         }

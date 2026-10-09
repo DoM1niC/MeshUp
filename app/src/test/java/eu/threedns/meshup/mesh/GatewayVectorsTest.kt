@@ -249,7 +249,7 @@ class GatewayVectorsTest {
         add(payload("msg-net-ics", Payload.Message("\$ics:bridge.meshup.invalid", t0, text = "📅 Grillen", ics = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART:20261010T160000Z\r\nSUMMARY:Grillen\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")))
         add(payload("timer", Payload.ChatTimer(disappearingMs = 604_800_000, at = t0)))
         add(payload("devices", Payload.DeviceList.of(list)))
-        add(payload("md", Payload.MultiDevice(2, Codec.encodePayload(text), Hello.FEATURES)))
+        add(payload("md", Payload.MultiDevice(2, Codec.encodePayload(text), VECTOR_FEATURES)))
         add(
             payload(
                 "mdd",
@@ -260,7 +260,7 @@ class GatewayVectorsTest {
                     listBody = list.body,
                     listSig = list.sig,
                     push = "https://push.example.org/upD1?up=1",
-                    features = Hello.FEATURES,
+                    features = VECTOR_FEATURES,
                 ),
             ),
         )
@@ -484,8 +484,8 @@ class GatewayVectorsTest {
 
     private fun hellos(): JsonArray = buildJsonArray {
         fun hello(name: String, h: Hello) = add(entry(name, Hello.serializer(), h, Codec.cbor.encodeToByteArray(Hello.serializer(), h)))
-        hello("hello-app", Hello(name = "Anna", about = "Hier", devices = 2, features = Hello.FEATURES))
-        hello("hello-secondary", Hello(name = "Anna", avatarHash = ByteArray(32) { it.toByte() }, devices = 2, features = Hello.FEATURES, account = account.publicKey))
+        hello("hello-app", Hello(name = "Anna", about = "Hier", devices = 2, features = VECTOR_FEATURES))
+        hello("hello-secondary", Hello(name = "Anna", avatarHash = ByteArray(32) { it.toByte() }, devices = 2, features = VECTOR_FEATURES, account = account.publicKey))
         hello("hello-gateway", Hello(name = "WhatsApp-Bridge", about = "Gateway", relay = false, features = 7))
         hello("hello-old", Hello(name = "Alt"))
     }
@@ -616,7 +616,7 @@ class GatewayVectorsTest {
         val magic = byteArrayOf('M'.code.toByte(), 'S'.code.toByte(), 'H'.code.toByte(), 'U'.code.toByte(), 1)
         val eI = key("link-ephemeral-initiator")
         val eR = key("link-ephemeral-responder")
-        val helloI = Hello(name = "Anna", devices = 1, features = Hello.FEATURES)
+        val helloI = Hello(name = "Anna", devices = 1, features = VECTOR_FEATURES)
         val helloR = Hello(name = "WhatsApp-Bridge", relay = false, features = 7)
         val init = HandshakeState(HandshakePattern.XX, true, prologue, account, eI)
         val resp = HandshakeState(HandshakePattern.XX, false, prologue, bridge, eR)
@@ -690,5 +690,11 @@ class GatewayVectorsTest {
 
     private companion object {
         const val CHUNK = 60_000
+
+        /**
+         * Merkmale im Hello bzw. in den Hüllen der Vektoren: Hello.FEATURES zum Stand der Datei (vor FEATURE_NET_CALLS = 64).
+         * Hier nur Beispielinhalt – ein neues Merkmal der App soll die gemeinsame Datei des Gateways nicht ändern.
+         */
+        const val VECTOR_FEATURES = 63
     }
 }

@@ -7,6 +7,32 @@
     <string name="net_call_ringing_group">Eingehender Gruppenanruf</string>
     <string name="net_call_answered_on_phone">%1$s · am Handy angenommen</string>
     <string name="net_call_declined_on_phone">%1$s · am Handy abgelehnt</string>
-    <string name="net_call_back_hint">Anrufe über %1$s lassen sich in MeshUp noch nicht annehmen oder führen – zurückrufen geht am Handy.</string>
+    <string name="net_call_back_hint">Anrufe über %1$s gehen in diesem Chat nur am Handy.</string>
     <string name="net_call_open_chat">Chat öffnen</string>
+
+    <!-- Stufe 3 (call.v2): Sprachanrufe mit einem Kontakt im Netz, in MeshUp geführt und angenommen. Die Bridge ist die
+         Gegenstelle; %1$s = Name des Netzes („WhatsApp“). Einträge der Anrufliste kommen von der Bridge, %1$s = Art des Anrufs. -->
+    <string name="net_call_answered_in_meshup">%1$s · in MeshUp angenommen</string>
+    <string name="net_call_declined_in_meshup">%1$s · in MeshUp abgelehnt</string>
+    <string name="net_call_made_in_meshup">%1$s · in MeshUp geführt</string>
+    <string name="net_call_incoming">%1$s-Anruf</string>
+    <string name="net_call_action">Über %1$s anrufen</string>
+    <string name="net_call_via_bridge">Ton über deine Bridge</string>
+    <string name="net_call_ongoing">%1$s-Anruf · Ton über deine Bridge</string>
+    <string name="net_call_failed">%1$s-Anruf fehlgeschlagen</string>
+    <string name="net_call_failed_detail">%1$s-Anruf fehlgeschlagen (%2$s)</string>
+    <string name="net_call_unavailable">%1$s-Anrufe gerade nicht verfügbar</string>
+    <string name="net_call_bridge_unreachable">%1$s-Bridge nicht erreichbar</string>
+    <string name="net_call_not_callable">Dieser Chat lässt sich nicht über %1$s anrufen</string>
+    <string name="net_call_error_bridge_contact">Die Bridge selbst lässt sich nicht anrufen – ruf einen Kontakt im Netz an.</string>
+    <string name="net_call_end_answered_on_phone">Am Handy angenommen</string>
+    <string name="net_call_end_declined_on_phone">Am Handy abgelehnt</string>
+    <!-- Einzelheiten zu „%1$s-Anruf fehlgeschlagen (…)“. -->
+    <string name="net_call_error_privacy">Privatsphäre-Einstellung</string>
+    <string name="net_call_error_not_on_network">nicht bei %1$s</string>
+    <string name="net_call_error_unsupported">nicht unterstützt</string>
+    <string name="net_call_error_media">keine Tonverbindung</string>
+    <string name="net_call_error_busy_here">die Bridge führt schon einen Anruf</string>
+    <string name="net_call_error_rate_limited">zu viele Anrufe, kurz warten</string>
+    <string name="net_call_error_timeout">Zeitüberschreitung</string>
 </resources>

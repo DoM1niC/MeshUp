@@ -3,6 +3,8 @@ package eu.threedns.meshup.networks
 import eu.threedns.meshup.R
 import eu.threedns.meshup.data.db.CallEntity
 import eu.threedns.meshup.data.db.CallStatus
+import eu.threedns.meshup.data.db.ConversationEntity
+import eu.threedns.meshup.data.db.ConversationType
 import eu.threedns.meshup.mesh.protocol.NetCall
 
 /**
@@ -12,10 +14,24 @@ import eu.threedns.meshup.mesh.protocol.NetCall
  * dort angenommen bzw. abgelehnt, verpasst, beendet mit Dauer. Die App führt sie zu einem Eintrag zusammen, so wie sie
  * eigene Anrufe zeigt: in der Anrufliste ([CallEntity] mit [CallEntity.groupId] = der Netz-Chat – auch bei Einzelchats –
  * und [CallEntity.peerKey] = das Gegenüber bzw. im Gruppenanruf der Anrufer) und im Chat (Eintrag „call-“ + ID wie bei
- * MeshUp-Anrufen). Ein verpasster eingehender Anruf benachrichtigt wie ein verpasster MeshUp-Anruf. Die App klingelt nicht
- * und ruft nicht zurück – annehmen geht erst mit Stufe 3, bis dahin öffnet ein Eintrag den Chat.
+ * MeshUp-Anrufen). Ein verpasster eingehender Anruf benachrichtigt wie ein verpasster MeshUp-Anruf.
+ *
+ * Stufe 3 (Bridge-Link 1.15, call.v2): Sprachanrufe in Einzelchats führt die App selbst – die Bridge ist dabei die
+ * Gegenstelle (call.CallManager.startNetCall, CallSignal.net). Den Verlauf meldet trotzdem nur die Bridge, mit [NetCall.here]
+ * für Anrufe, die in MeshUp angenommen, abgelehnt bzw. von dort geführt wurden; der CallManager schreibt selbst nichts.
+ * Ob ein Chat anrufbar ist, sagt [callable].
  */
 object NetCalls {
+    /**
+     * Kann man den Netz-Chat [conv] aus MeshUp anrufen? Nur Einzelchats mit einem Kontakt im Netz, deren Bridge Anrufe führt
+     * ([callMedia] = NetHello „call.v2“) und deren Fähigkeiten einen Sprachanruf nennen ([NetCaps.callAudio]) – ohne diese
+     * Angabe nicht, auch nicht mit call.v2 (das Gateway nennt es, sobald irgendeine Bridge Anrufe kann). Video gibt es noch nicht.
+     */
+    fun callable(conv: ConversationEntity?, callMedia: Boolean): Boolean =
+        callMedia && conv != null && conv.type == ConversationType.NETWORK && conv.netKind == Networks.KIND_DM &&
+            !conv.bridgeKey.isNullOrEmpty() && !conv.remoteChatId.isNullOrEmpty() && NetIds.isExternal(conv.peerKey) &&
+            NetCaps.callAudio(conv.capabilities)
+
     const val RINGING = "ringing"
     const val ACCEPTED_ELSEWHERE = "accepted_elsewhere"
     const val REJECTED = "rejected"
@@ -58,9 +74,15 @@ object NetCalls {
                 else -> Text(R.string.net_call_ringing_voice)
             }
             ACCEPTED_ELSEWHERE -> Text(R.string.net_call_answered_on_phone, kind)
-            ENDED -> if (!outgoing && c.elsewhere) Text(R.string.net_call_answered_on_phone, kind) else Text(kind)
+            ENDED -> when {
+                // Stufe 3: in MeshUp angenommen bzw. von MeshUp aus geführt (die Dauer steht daneben).
+                c.here -> Text(if (outgoing) R.string.net_call_made_in_meshup else R.string.net_call_answered_in_meshup, kind)
+                !outgoing && c.elsewhere -> Text(R.string.net_call_answered_on_phone, kind)
+                else -> Text(kind)
+            }
             REJECTED -> when {
                 outgoing -> Text(R.string.data_call_declined)
+                c.here -> Text(R.string.net_call_declined_in_meshup, kind)
                 c.elsewhere -> Text(R.string.net_call_declined_on_phone, kind)
                 group -> Text(R.string.data_group_call_declined)
                 c.video -> Text(R.string.video_call_declined)

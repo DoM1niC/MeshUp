@@ -12,6 +12,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import eu.threedns.meshup.R
 import eu.threedns.meshup.call.CallActivity
 import eu.threedns.meshup.data.db.ConversationType
+import eu.threedns.meshup.networks.NetIds
 import eu.threedns.meshup.notifications.MissedCallActions
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.util.Strings
@@ -27,7 +28,8 @@ import java.util.concurrent.atomic.AtomicLong
  */
 internal object MissedCallBackRequests {
     /**
-     * [conversationId] = Chat des verpassten Anrufs (Einzelchat = Schlüssel des Gegenübers, sonst die Gruppe); [postedAt] =
+     * [conversationId] = Chat des verpassten Anrufs (Einzelchat = Schlüssel des Gegenübers, sonst die Gruppe bzw. der Netz-Chat
+     * eines Anrufs über eine Bridge); [postedAt] =
      * Zeitpunkt des Antippens (SystemClock.elapsedRealtime, läuft auch im Tiefschlaf weiter).
      */
     data class Request(val id: Long, val conversationId: String, val video: Boolean, val group: Boolean, val postedAt: Long)
@@ -98,7 +100,9 @@ internal fun MissedCallBack(
                 )
                 when (step) {
                     is MissedCallActions.CallBack.Call -> {
-                        val error = calls.startCall(conversationId, step.video)
+                        // Verpasster Anruf aus einem Netz (WhatsApp …): über die Bridge zurück, nur Sprache – geht das (nicht mehr),
+                        // sagt startNetCall warum.
+                        val error = if (NetIds.isExternal(conversationId)) calls.startNetCall(conversationId) else calls.startCall(conversationId, step.video)
                         if (error != null) message(error) else context.startActivity(CallActivity.intent(context, null))
                     }
                     MissedCallActions.CallBack.Join -> join()

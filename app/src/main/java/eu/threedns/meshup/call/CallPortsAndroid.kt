@@ -20,12 +20,16 @@ import eu.threedns.meshup.data.SettingsRepository
 import eu.threedns.meshup.data.db.CallEntity
 import eu.threedns.meshup.data.db.ContactEntity
 import eu.threedns.meshup.data.db.ConversationEntity
+import eu.threedns.meshup.data.db.ConversationType
 import eu.threedns.meshup.data.db.GroupMemberEntity
+import eu.threedns.meshup.data.db.NetDao
 import eu.threedns.meshup.devices.DeviceLists
 import eu.threedns.meshup.mesh.MeshEngine
 import eu.threedns.meshup.mesh.RealtimeHandler
 import eu.threedns.meshup.mesh.TransportKind
 import eu.threedns.meshup.mesh.protocol.CallSignal
+import eu.threedns.meshup.networks.NetIds
+import eu.threedns.meshup.networks.Networks
 import eu.threedns.meshup.notifications.Notifier
 import eu.threedns.meshup.push.PushManager
 import eu.threedns.meshup.util.Strings
@@ -44,6 +48,10 @@ class MeshCallNet(
     /** Gespeicherte Fähigkeiten je Konto (contacts.features). */
     contactFeatures: Flow<Map<String, Int>>,
     scope: CoroutineScope,
+    /** Anrufe über eine Bridge: gekoppelte Bridges, ob sie Anrufe führen (networks.Networks), Tunnel anfragen (RelayTransport). */
+    private val bridges: (String) -> Boolean = { false },
+    private val callMedia: (String) -> Boolean = { false },
+    private val tunnel: (String) -> Unit = {},
 ) : CallNet {
     private val stored: StateFlow<Map<String, Int>> = contactFeatures.distinctUntilChanged().stateIn(scope, SharingStarted.Eagerly, emptyMap())
 
@@ -67,6 +75,9 @@ class MeshCallNet(
     override fun claimsAccount(device: String) = engine.helloOf(device)?.account != null && devices.accountOf(device) == device
     override fun canWake(device: String) = push.canWake(device)
     override suspend fun wakeNow(device: String) = push.wakeNow(device)
+    override fun isBridge(device: String) = bridges(device)
+    override fun supportsCallMedia(bridgeKey: String) = callMedia(bridgeKey)
+    override fun requestLink(device: String) = tunnel(device)
 }
 
 /** [CallDirectory] der App: Kontakte, Gruppen und Anrufliste aus der Datenbank, Abgleich über die Outbox. */
@@ -74,6 +85,9 @@ class RepoCallDirectory(
     private val repo: ChatRepository,
     private val settings: SettingsRepository,
     private val outbox: Outbox,
+    /** Netz-Chats und Kontakte im Netz (Anrufe über eine Bridge). */
+    private val netDao: NetDao? = null,
+    private val networks: Networks? = null,
 ) : CallDirectory {
     override suspend fun getContact(key: String): ContactEntity? = repo.getContact(key)
     override suspend fun displayName(key: String) = repo.displayName(key)
@@ -91,6 +105,17 @@ class RepoCallDirectory(
     }
 
     override fun silenceUnknownCallers() = settings.settings.value.silenceUnknownCallers
+
+    override suspend fun netChat(bridgeKey: String, chatId: String): NetChatInfo? {
+        val conv = repo.getConversation(NetIds.chat(bridgeKey, chatId))
+            ?.takeIf { it.type == ConversationType.NETWORK && it.bridgeKey == bridgeKey } ?: return null
+        val peer = conv.peerKey?.let { netDao?.extContact(it) }
+        val name = conv.title?.takeIf { it.isNotBlank() } ?: peer?.name?.takeIf { it.isNotBlank() } ?: conv.peerKey?.let { repo.displayName(it) }
+            ?: networkName(conv.network)
+        return NetChatInfo(conv, name, peer?.avatarPath ?: conv.avatarPath)
+    }
+
+    override fun networkName(network: String?): String = networks?.displayName(network) ?: super.networkName(network)
 
     private companion object {
         const val TAG = "CallManager"

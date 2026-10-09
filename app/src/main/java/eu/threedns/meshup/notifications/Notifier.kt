@@ -925,7 +925,8 @@ class Notifier(
      * anderen hörbaren Benachrichtigungen (etwa einem zweiten verpassten Anruf) zu einer eingeklappten Sammlung. [via] = Anruf
      * in einem anderen Netz (Name des Netzes, Bridge-Link 1.9) – [peerKey] ist dann der Netz-Chat.
      *
-     * Knöpfe wie bei WhatsApp ([MissedCallActions]): „Anrufen“ (nicht in Netz-Chats und nicht bei [blocked]) und „Nachricht“.
+     * Knöpfe wie bei WhatsApp ([MissedCallActions]): „Anrufen“ (nicht bei [blocked], in Netz-Chats nur mit [netCallable] – dann
+     * über die Bridge) und „Nachricht“.
      */
     fun showMissedCall(
         peerKey: String,
@@ -936,6 +937,7 @@ class Notifier(
         group: Boolean = false,
         via: String? = null,
         blocked: Boolean = false,
+        netCallable: Boolean = false,
     ) {
         if (!canPost()) return
         val id = missedCallId(peerKey)
@@ -964,8 +966,9 @@ class Notifier(
             .apply { if (via != null) setSubText(Strings.get(R.string.net_badge_via, via)) }
             .apply {
                 val callable = group || eu.threedns.meshup.networks.NetIds.isKey(peerKey)
-                MissedCallActions.buttons(network = via != null, blocked = blocked, callable = callable)
-                    .forEach { addAction(missedCallAction(it, id - ID_MISSED_BASE, peerKey, video, group)) }
+                MissedCallActions.buttons(network = via != null, blocked = blocked, callable = callable, netCallable = netCallable)
+                    // Über die Bridge geht der Rückruf nur als Sprachanruf – auch nach einem verpassten Videoanruf.
+                    .forEach { addAction(missedCallAction(it, id - ID_MISSED_BASE, peerKey, video && via == null, group)) }
             }
             .build()
         postGroupSummary(missedCallSummaryId(id), missedCallGroup(id), CHANNEL_MISSED, R.drawable.ic_call_missed, BRAND_COLOR, title, name, open)

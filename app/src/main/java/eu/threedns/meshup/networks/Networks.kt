@@ -79,6 +79,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -288,6 +290,50 @@ class Networks(
     /** Eigene Status, die das Netz nicht annahm: Text für einen Hinweis im Status-Tab. */
     private val _statusProblems = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val statusProblems: SharedFlow<String> = _statusProblems.asSharedFlow()
+
+    /**
+     * Bridges, die Anrufe führen (NetHello „call.v2“, Stufe 3) – für Abfragen im Netzwerk-Thread und ohne Datenbank
+     * (CallManager, Knöpfe). Ohne call.v2 bleibt alles wie vorher: keine Knöpfe, kein Klingeln.
+     */
+    val callBridges: StateFlow<Set<String>> = net.observeBridges()
+        .map { list -> list.filter { it.pairedAt > 0 && CALL_MEDIA in featuresOf(it) }.mapTo(HashSet()) { it.key } }
+        .distinctUntilChanged()
+        .stateIn(scope, SharingStarted.Eagerly, emptySet())
+
+    /** Führt die Bridge [bridgeKey] Anrufe? */
+    fun supportsCallMedia(bridgeKey: String?): Boolean = bridgeKey != null && bridgeKey in callBridges.value
+
+    /** Lässt sich der Netz-Chat [conv] aus MeshUp anrufen (nur Sprache, Einzelchat, Bridge mit call.v2, Fähigkeit „call“)? */
+    fun canCall(conv: ConversationEntity?): Boolean = NetCalls.callable(conv, supportsCallMedia(conv?.bridgeKey))
+
+    /** Ein Netz-Chat, den man aus MeshUp anrufen kann – für die Auswahl „Anrufen“ und die Anrufliste. */
+    data class CallTarget(val conversationId: String, val name: String, val avatarPath: String?, val network: String?, val peerKey: String)
+
+    /**
+     * Alle anrufbaren Netz-Chats (nach Namen); leer, solange keine Bridge Anrufe führt – dann wird auch nichts abgefragt. Nur
+     * solange jemand zusieht (Anrufliste, Auswahl „Anrufen“): Die Abfrage liefe sonst bei jeder Nachricht neu.
+     */
+    val callTargets: StateFlow<List<CallTarget>> = callBridges
+        .flatMapLatest { bridges ->
+            if (bridges.isEmpty()) {
+                flowOf(emptyList())
+            } else {
+                net.observeDms().map { rows ->
+                    rows.filter { NetCalls.callable(it.conversation, it.conversation.bridgeKey in bridges) }.map { r ->
+                        val c = r.conversation
+                        CallTarget(
+                            conversationId = c.id,
+                            name = c.title?.takeIf { it.isNotBlank() } ?: r.peerName?.takeIf { it.isNotBlank() } ?: ChatRepository.fallbackName(c.peerKey.orEmpty()),
+                            avatarPath = r.peerAvatarPath ?: c.avatarPath,
+                            network = c.network,
+                            peerKey = c.peerKey.orEmpty(),
+                        )
+                    }.sortedBy { it.name.lowercase() }
+                }
+            }
+        }
+        .distinctUntilChanged()
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** Name eines Netzes für Plakette und Texte; ohne Angabe der Bridge das Netz selbst, großgeschrieben. */
     fun displayName(network: String?): String =
@@ -1018,8 +1064,10 @@ class Networks(
 
     /**
      * Anruf im Netz (Bridge-Link 1.9, call.v1): ein Zustand des Anrufs – Eintrag in der Anrufliste und im Chat wie bei eigenen
-     * Anrufen ([NetCalls]), bei „verpasst“ die Benachrichtigung verpasster Anrufe. Die App klingelt nicht (annehmen geht nur am
-     * Handy); sagt das Netz später, der Anruf sei doch angenommen worden, verschwindet die Benachrichtigung wieder.
+     * Anrufen ([NetCalls]), bei „verpasst“ die Benachrichtigung verpasster Anrufe; sagt das Netz später, der Anruf sei doch
+     * angenommen worden, verschwindet sie wieder. Seit Stufe 3 (call.v2) klingelt die App für Einzelchats selbst (über den
+     * CallManager); der Eintrag kommt trotzdem nur von hier, mit [NetCall.here] für Anrufe in MeshUp. Lässt sich der Chat
+     * anrufen ([canCall]), ruft „Anrufen“ in der Benachrichtigung über die Bridge zurück.
      */
     private suspend fun onCall(b: BridgeEntity, conv: ConversationEntity, ev: Payload.NetEvent, call: NetCall, sender: String, quiet: Boolean) {
         if (!NetCalls.valid(call)) {
@@ -1059,11 +1107,14 @@ class Networks(
                 val contact = if (group) null else net.extContact(peer)
                 val name = conv.title?.takeIf { it.isNotBlank() } ?: contact?.name?.takeIf { it.isNotBlank() } ?: repo.displayName(peer)
                 val avatar = if (group) conv.avatarPath else contact?.avatarPath ?: conv.avatarPath
-                notifier.showMissedCall(conv.id, name, avatar, entity.startedAt, entity.video, group, via = displayName(conv.network))
+                notifier.showMissedCall(
+                    conv.id, name, avatar, entity.startedAt, entity.video, group, via = displayName(conv.network),
+                    netCallable = !group && canCall(conv),
+                )
             }
             local?.status == CallStatus.MISSED && entity.status != CallStatus.MISSED -> notifier.cancelMissedCall(conv.id)
         }
-        Log.d(TAG, "Anruf im Netz: ${call.state}${if (outgoing) " (eigener)" else ""}")
+        Log.d(TAG, "Anruf im Netz: ${call.state}${if (outgoing) " (eigener)" else ""}${if (call.here) " (in MeshUp)" else ""}")
     }
 
     private suspend fun onNotice(conv: ConversationEntity, ev: Payload.NetEvent, n: eu.threedns.meshup.mesh.protocol.NetNotice, quiet: Boolean) {
@@ -2342,6 +2393,9 @@ class Networks(
 
         /** Feature des Bridge-Links für den Online-Status (1.4): NET_WATCH und NET_PRESENCE. */
         const val PRESENCE = "presence.v1"
+
+        /** Anrufe über die Bridge (Bridge-Link 1.15, Stufe 3): Die Bridge ist die Gegenstelle im Anruf (CallSignal.net). */
+        const val CALL_MEDIA = "call.v2"
 
         /** Feature des Bridge-Links für die Favoriten des Netzes (1.6): NetUserLocal.favorite, NetCommand „favorite“. */
         const val FAVORITES = "favorites.v1"

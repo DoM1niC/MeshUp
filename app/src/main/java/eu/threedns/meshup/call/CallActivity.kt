@@ -180,10 +180,10 @@ class CallActivity : ComponentActivity() {
         openApp(null)
     }
 
-    /** Chat mit dem Gegenüber bzw. der Gruppe öffnen – die Anrufansicht wird dabei verkleinert. */
+    /** Chat mit dem Gegenüber bzw. der Gruppe (Netz-Anruf: der Netz-Chat) öffnen – die Anrufansicht wird dabei verkleinert. */
     private fun openChat() {
         val s = calls.state.value ?: return
-        openApp(s.groupId ?: s.peerKey)
+        openApp(s.conversationId)
     }
 
     private fun openApp(conversationId: String?) {
@@ -331,9 +331,9 @@ internal fun CallLayout(s: CallState, status: String, notice: String? = null, co
                 .navigationBarsPadding(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            CallTopBar()
+            CallTopBar { CallHint(s) }
             Spacer(Modifier.height(12.dp))
-            CallHeader(s.name, status, s.transport, notice)
+            CallHeader(s.name, status, s.transport, notice, via = s.net?.label)
             Spacer(Modifier.weight(1f))
             CallAvatar(
                 s.avatarPath,

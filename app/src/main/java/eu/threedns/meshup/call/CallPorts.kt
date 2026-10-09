@@ -63,6 +63,18 @@ interface CallNet {
 
     fun canWake(device: String): Boolean
     suspend fun wakeNow(device: String): Boolean
+
+    // Anrufe über eine Bridge (WhatsApp …, Stufe 3): Die Bridge B ist das Gerät der Gegenseite – Signale und Ton gehen an B wie
+    // an jedes andere Gerät; das Gegenüber ist ein Kontakt im Netz (x:-ID).
+
+    /** Ist [device] eine gekoppelte Bridge? */
+    fun isBridge(device: String): Boolean = false
+
+    /** Führt die Bridge [bridgeKey] Anrufe (NetHello „call.v2“)? Ohne das gibt es weder Knöpfe noch Klingeln. */
+    fun supportsCallMedia(bridgeKey: String): Boolean = false
+
+    /** Verbindung zu [device] jetzt anstoßen (Tunnel über den Mesh-Node), ohne zu warten – ob sie steht, meldet onPeerLinkChanged. */
+    fun requestLink(device: String) = Unit
 }
 
 /** Kontakte, Gruppen und Anrufliste – in der App aus der Datenbank. */
@@ -80,7 +92,16 @@ interface CallDirectory {
 
     /** Datenschutz → „Unbekannte Anrufer stummschalten“. */
     fun silenceUnknownCallers(): Boolean
+
+    /** Netz-Chat [chatId] (Chat-ID im Gateway) der Bridge [bridgeKey] mit Name und Bild des Gegenübers; null = unbekannt. */
+    suspend fun netChat(bridgeKey: String, chatId: String): NetChatInfo? = null
+
+    /** Anzeigename eines Netzes („whatsapp“ → „WhatsApp“, wie ihn die Bridge nennt). */
+    fun networkName(network: String?): String = network?.replaceFirstChar { it.titlecase() } ?: "?"
 }
+
+/** Ein Netz-Chat für einen Anruf über eine Bridge: der Chat selbst, Name und Bild des Gegenübers. */
+data class NetChatInfo(val conversation: ConversationEntity, val name: String, val avatarPath: String?)
 
 /** Alles, was ein Anruf auf dem Gerät selbst braucht: Texte, Benachrichtigungen, Dienst, Tonweg, Töne, Mikrofon, Kamera. */
 interface CallPlatform {

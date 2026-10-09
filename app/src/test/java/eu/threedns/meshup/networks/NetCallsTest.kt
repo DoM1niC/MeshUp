@@ -4,6 +4,8 @@ import eu.threedns.meshup.R
 import eu.threedns.meshup.call.OwnCalls
 import eu.threedns.meshup.data.db.CallEntity
 import eu.threedns.meshup.data.db.CallStatus
+import eu.threedns.meshup.data.db.ConversationEntity
+import eu.threedns.meshup.data.db.ConversationType
 import eu.threedns.meshup.mesh.protocol.NetCall
 import eu.threedns.meshup.mesh.protocol.Payload
 import org.junit.Assert.assertEquals
@@ -91,6 +93,58 @@ class NetCallsTest {
         assertEquals(CallStatus.DECLINED, NetCalls.status(NetCalls.REJECTED))
         assertEquals(CallStatus.FAILED, NetCalls.status(NetCalls.FAILED))
         assertEquals(24 * 3600, NetCalls.entity(id, call(NetCalls.ENDED, durationMs = 90L * 24 * 3600 * 1000), null, ghost, false, t0, conv)!!.durationSec)
+    }
+
+    @Test
+    fun callsInMeshUpSayHere() {
+        // Stufe 3: Die Bridge meldet Anrufe, die in MeshUp angenommen, abgelehnt bzw. von dort geführt wurden, mit here.
+        val here = call(NetCalls.ENDED, durationMs = 151_000).copy(here = true)
+        assertEquals(NetCalls.Text(R.string.net_call_answered_in_meshup, R.string.data_call_voice), NetCalls.text(here, false, false))
+        assertEquals(NetCalls.Text(R.string.net_call_made_in_meshup, R.string.data_call_voice), NetCalls.text(here, true, false))
+        assertEquals(NetCalls.Text(R.string.net_call_declined_in_meshup, R.string.data_call_voice), NetCalls.text(call(NetCalls.REJECTED).copy(here = true), false, false))
+        // Eigener Anruf aus MeshUp, beim Gegenüber abgelehnt bzw. nicht angenommen: wie jeder eigene Anruf.
+        assertEquals(NetCalls.Text(R.string.data_call_declined), NetCalls.text(call(NetCalls.REJECTED).copy(here = true), true, false))
+        assertEquals(NetCalls.Text(R.string.data_call_no_answer), NetCalls.text(call(NetCalls.MISSED).copy(here = true), true, false))
+        assertEquals(NetCalls.Text(R.string.data_call_voice), NetCalls.text(call(NetCalls.RINGING).copy(here = true), true, false))
+        // Dauer und Stand wie bei jedem beendeten Anruf; verpasst benachrichtigt weiter nur über die Bridge.
+        val entity = NetCalls.entity(NetIds.call(bridge, chatId, "C2"), here, null, ghost, false, t0, conv)!!
+        assertEquals(151, entity.durationSec)
+        assertEquals(CallStatus.COMPLETED, entity.status)
+    }
+
+    private fun dm(caps: String? = """{"call":{"audio":true,"video":false}}""", kind: String? = Networks.KIND_DM, peer: String? = ghost) = ConversationEntity(
+        id = conv, type = ConversationType.NETWORK, peerKey = peer, createdAt = t0, lastActivity = t0, network = "whatsapp",
+        bridgeKey = bridge, remoteChatId = chatId, netKind = kind, capabilities = caps,
+    )
+
+    @Test
+    fun onlyDirectChatsWithCallCapsAndCallMediaAreCallable() {
+        assertTrue(NetCalls.callable(dm(), callMedia = true))
+        // Ohne call.v2 der Bridge (älteres Gateway, Anruffunktion aus): nichts ändert sich.
+        assertFalse(NetCalls.callable(dm(), callMedia = false))
+        // Mehrere Bridges: call.v2 heißt nur „irgendeine kann“ – ohne Fähigkeit „call“ im Chat kein Knopf, auch nicht im Einzelchat.
+        assertFalse(NetCalls.callable(dm(caps = null), callMedia = true))
+        assertFalse(NetCalls.callable(dm(caps = """{"reply":2}"""), callMedia = true))
+        assertFalse(NetCalls.callable(dm(caps = """{"call":{"audio":false,"video":true}}"""), callMedia = true))
+        // Gruppen, Status und Kanäle nicht; ein Einzelchat ohne Gegenüber auch nicht.
+        assertFalse(NetCalls.callable(dm(kind = "group"), callMedia = true))
+        assertFalse(NetCalls.callable(dm(kind = null), callMedia = true))
+        assertFalse(NetCalls.callable(dm(peer = null), callMedia = true))
+        assertFalse(NetCalls.callable(dm().copy(remoteChatId = null), callMedia = true))
+        assertFalse(NetCalls.callable(dm().copy(type = ConversationType.DIRECT), callMedia = true))
+        assertFalse(NetCalls.callable(null, callMedia = true))
+    }
+
+    @Test
+    fun callCapsAcceptFlagsAndLevels() {
+        assertTrue(NetCaps.callAudio("""{"call":{"audio":true}}"""))
+        assertTrue(NetCaps.callAudio("""{"call":{"audio":2}}"""))
+        assertTrue(NetCaps.callAudio("""{"call":{"audio":1.0}}"""))
+        assertFalse(NetCaps.callAudio("""{"call":{"audio":0}}"""))
+        assertFalse(NetCaps.callAudio("""{"call":true}"""))
+        assertFalse(NetCaps.callAudio("""{}"""))
+        assertFalse(NetCaps.callAudio("kaputt"))
+        assertFalse(NetCaps.callAudio(null))
     }
 
     @Test

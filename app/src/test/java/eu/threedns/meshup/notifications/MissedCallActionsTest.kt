@@ -15,9 +15,18 @@ class MissedCallActionsTest {
 
     @Test
     fun networkCallsOnlyGetMessage() {
-        // WhatsApp über die Bridge: MeshUp kann (noch) nicht zurückrufen.
+        // WhatsApp über die Bridge, ohne Anrufe über die Bridge (kein call.v2, Chat ohne Fähigkeit „call“): nur „Nachricht“.
         assertEquals(listOf(Button.MESSAGE), MissedCallActions.buttons(network = true))
         assertEquals(listOf(Button.MESSAGE), MissedCallActions.buttons(network = true, blocked = false, callable = true))
+    }
+
+    @Test
+    fun networkCallsGetCallWhenTheChatIsCallable() {
+        // Stufe 3: „Anrufen“ ruft über die Bridge zurück – auch ohne MeshUp-Schlüssel (der Netz-Chat ist eine x:-ID).
+        assertEquals(listOf(Button.CALL, Button.MESSAGE), MissedCallActions.buttons(network = true, callable = false, netCallable = true))
+        assertEquals(listOf(Button.MESSAGE), MissedCallActions.buttons(network = true, blocked = true, callable = false, netCallable = true))
+        // Für MeshUp-Anrufe ändert der Schalter nichts.
+        assertEquals(listOf(Button.MESSAGE), MissedCallActions.buttons(network = false, callable = false, netCallable = true))
     }
 
     @Test

@@ -459,7 +459,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
 
     val isGroup = conversation?.type == ConversationType.GROUP
     val isBroadcast = conversation?.type == ConversationType.BROADCAST
-    // Netz-Chat über eine Bridge: Fähigkeiten laut Bridge, keine Anrufe, kein Funkgerät.
+    // Netz-Chat über eine Bridge: Fähigkeiten laut Bridge, Anrufe nur über die Bridge (netCallable), kein Funkgerät.
     val isNetwork = conversation?.type == ConversationType.NETWORK
     val netBackfill by vm.netBackfill.collectAsStateWithLifecycle()
     val netSync by vm.netSync.collectAsStateWithLifecycle()
@@ -487,6 +487,9 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     val canReply = !isNetwork || netCaps.reply
     val netLabel = conversation?.takeIf { isNetwork }?.let { container.networks.displayName(it.network) }
     val netGroup = isNetwork && conversation?.peerKey == null
+    // Netz-Einzelchat, den man über die Bridge anrufen kann (Stufe 3, nur Sprache); Einzelchat mit der Bridge selbst: keine Anrufe.
+    val netCallable by vm.netCallable.collectAsStateWithLifecycle()
+    val isBridgeChat by vm.isBridgeChat.collectAsStateWithLifecycle()
     // Erwähnungen (@Name) wie bei WhatsApp – nur in Gruppen und Netz-Gruppen, in denen man schreiben darf.
     val mentionPeople by vm.mentionPeople.collectAsStateWithLifecycle()
     val mentionAllLabel = stringResource(R.string.mention_all)
@@ -1137,8 +1140,15 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                     },
                     actions = {
                         if (radioAvailable(conversation, peer?.blocked == true)) RadioActionButton(radioOpen) { radioOpen = !radioOpen }
-                        if (isBroadcast || isNetwork) {
-                            // Broadcast-Listen und Netz-Chats: keine Anrufe über MeshUp.
+                        if (isNetwork) {
+                            // Netz-Chat: Sprachanruf über die Bridge, wo sie und der Chat es können – Video gibt es dort nicht.
+                            if (netCallable) {
+                                IconButton(onClick = { startCall() }) {
+                                    Icon(Icons.Outlined.Call, stringResource(R.string.net_call_action, netLabel.orEmpty()))
+                                }
+                            }
+                        } else if (isBroadcast || isBridgeChat) {
+                            // Broadcast-Listen und die Bridge selbst: keine Anrufe.
                         } else if (!isGroup) {
                             val callTint = if (header.online) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
                             IconButton(onClick = { startCall(video = true) }) {
@@ -1370,6 +1380,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                             onNetRequest = m.fileId?.let { id -> { vm.requestNetMedia(id) } },
                                             actions = BubbleActions(
                                                 network = netLabel,
+                                                netCallBack = netCallable,
                                                 onClick = { if (selection.isNotEmpty()) toggle() },
                                                 onLongClick = {
                                                     selection = selection + ids
@@ -1420,7 +1431,8 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                                 },
                                                 onCallBack = {
                                                     when {
-                                                        // Anruf aus einem anderen Netz (Bridge-Link 1.9): kein MeshUp-Anruf an einen WhatsApp-Kontakt.
+                                                        // Anruf aus einem anderen Netz: über die Bridge zurückrufen (Stufe 3, nur Sprache), sonst nur am Handy.
+                                                        isNetwork && netCallable -> callBackVideo = false
                                                         isNetwork -> scope.launch {
                                                             snackbar.showSnackbar(context.getString(R.string.net_call_back_hint, netLabel.orEmpty()))
                                                         }

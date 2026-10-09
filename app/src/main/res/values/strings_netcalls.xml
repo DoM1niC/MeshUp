@@ -7,6 +7,32 @@
     <string name="net_call_ringing_group">Incoming group call</string>
     <string name="net_call_answered_on_phone">%1$s · answered on phone</string>
     <string name="net_call_declined_on_phone">%1$s · declined on phone</string>
-    <string name="net_call_back_hint">Calls via %1$s can’t be answered or made in MeshUp yet – call back on your phone.</string>
+    <string name="net_call_back_hint">Calls via %1$s work only on your phone in this chat.</string>
     <string name="net_call_open_chat">Open chat</string>
+
+    <!-- Stage 3 (call.v2): voice calls with a contact in a network, made and answered in MeshUp. The bridge is the other end;
+         %1$s = the network’s name („WhatsApp“). Call log entries come from the bridge, %1$s = kind of call there. -->
+    <string name="net_call_answered_in_meshup">%1$s · answered in MeshUp</string>
+    <string name="net_call_declined_in_meshup">%1$s · declined in MeshUp</string>
+    <string name="net_call_made_in_meshup">%1$s · made in MeshUp</string>
+    <string name="net_call_incoming">%1$s call</string>
+    <string name="net_call_action">Call via %1$s</string>
+    <string name="net_call_via_bridge">Audio via your bridge</string>
+    <string name="net_call_ongoing">%1$s call · audio via your bridge</string>
+    <string name="net_call_failed">%1$s call failed</string>
+    <string name="net_call_failed_detail">%1$s call failed (%2$s)</string>
+    <string name="net_call_unavailable">%1$s calls aren’t available right now</string>
+    <string name="net_call_bridge_unreachable">%1$s bridge not reachable</string>
+    <string name="net_call_not_callable">This chat can’t be called via %1$s</string>
+    <string name="net_call_error_bridge_contact">The bridge itself can’t be called – call a contact in the network instead.</string>
+    <string name="net_call_end_answered_on_phone">Answered on phone</string>
+    <string name="net_call_end_declined_on_phone">Declined on phone</string>
+    <!-- Details for „%1$s call failed (…)“. -->
+    <string name="net_call_error_privacy">privacy settings</string>
+    <string name="net_call_error_not_on_network">not on %1$s</string>
+    <string name="net_call_error_unsupported">not supported</string>
+    <string name="net_call_error_media">no audio connection</string>
+    <string name="net_call_error_busy_here">the bridge is already in a call</string>
+    <string name="net_call_error_rate_limited">too many calls, wait a moment</string>
+    <string name="net_call_error_timeout">timed out</string>
 </resources>

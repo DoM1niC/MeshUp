@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.ScreenShare
 import androidx.compose.material.icons.filled.StopScreenShare
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.VideocamOff
+import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -176,6 +177,26 @@ internal fun CallTopBar(modifier: Modifier = Modifier, center: @Composable () ->
     }
 }
 
+/**
+ * Anruf über eine Bridge (WhatsApp …): statt des Schlosses ehrlich „Ton über deine Bridge“ – Noise endet am eigenen Gateway,
+ * dahinter gilt die Verschlüsselung des Netzes.
+ */
+@Composable
+internal fun NetCallHint() {
+    val color = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Outlined.Hub, null, Modifier.size(13.dp), tint = color)
+        Spacer(Modifier.width(4.dp))
+        Text(stringResource(R.string.net_call_via_bridge), color = color, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** Mitte der obersten Zeile eines 1:1-Anrufs: „Ende-zu-Ende-verschlüsselt“ bzw. bei Netz-Anrufen der Hinweis auf die Bridge. */
+@Composable
+internal fun CallHint(s: CallState) {
+    if (s.net != null) NetCallHint() else EncryptedHint()
+}
+
 /** Schloss und „Ende-zu-Ende-verschlüsselt“, klein und grau. */
 @Composable
 internal fun EncryptedHint() {
@@ -187,9 +208,12 @@ internal fun EncryptedHint() {
     }
 }
 
-/** Name groß, darunter der Zustand („Es klingelt …“, „00:12“) und der Weg („über WLAN“); [notice] als Hinweis. */
+/**
+ * Name groß, darunter der Zustand („Es klingelt …“, „00:12“) und der Weg („über WLAN“, bei Netz-Anrufen [via] = „über
+ * WhatsApp“); [notice] als Hinweis.
+ */
 @Composable
-internal fun CallHeader(name: String, status: String, transport: TransportKind?, notice: String? = null) {
+internal fun CallHeader(name: String, status: String, transport: TransportKind?, notice: String? = null, via: String? = null) {
     val scheme = MaterialTheme.colorScheme
     Column(
         Modifier
@@ -208,9 +232,10 @@ internal fun CallHeader(name: String, status: String, transport: TransportKind?,
         )
         Spacer(Modifier.height(6.dp))
         Text(status, color = scheme.onSurfaceVariant, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (transport != null) {
+        val way = via ?: transport?.label
+        if (way != null) {
             Spacer(Modifier.height(2.dp))
-            Text(stringResource(R.string.call_via, transport.label), color = scheme.onSurfaceVariant.copy(alpha = 0.75f), fontSize = 13.sp)
+            Text(stringResource(R.string.call_via, way), color = scheme.onSurfaceVariant.copy(alpha = 0.75f), fontSize = 13.sp)
         }
         if (notice != null) {
             Spacer(Modifier.height(12.dp))
