@@ -1,0 +1,4 @@
+/* macOS privacy prompts in English (also in package.json, build.mac.extendInfo). */
+"NSMicrophoneUsageDescription" = "MeshUp needs the microphone for voice messages and calls.";
+"NSCameraUsageDescription" = "MeshUp needs the camera for video calls.";
+"NSLocalNetworkUsageDescription" = "MeshUp connects directly and encrypted to your phone on the local network.";

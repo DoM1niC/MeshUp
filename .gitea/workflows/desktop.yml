@@ -3,9 +3,9 @@ name: Desktop Nightly
 # MeshUp am Computer (desktop/, Electron): AppImage für Linux und NSIS-Installer für Windows, dazu die Update-
 # Metadaten für electron-updater (latest-linux.yml, latest.yml, *.blockmap) am Release „nightly“. Läuft nur von Hand
 # (Actions → Desktop Nightly → „Run workflow“). Die Android-App hat einen eigenen
-# Workflow (android.yml); beide teilen sich das Release über .gitea/scripts/nightly-release.sh. Keine weiteren
-# Secrets nötig. macOS fehlt: dmg bauen und signieren geht nur auf einem Mac. Die Dateinamen tragen keine Version,
-# damit Download-Links stabil bleiben.
+# Workflow (android.yml), der Mac auch (desktop-mac.yml, auf dem eigenen Mac-Runner); alle teilen sich das Release über
+# .gitea/scripts/nightly-release.sh. Keine weiteren Secrets nötig. Die Dateinamen tragen keine Version, damit
+# Download-Links stabil bleiben.
 # Nur von Hand (Wunsch: kein automatischer Lauf bei jedem Push).
 on:
   workflow_dispatch:

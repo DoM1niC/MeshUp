@@ -1,0 +1,162 @@
+name: Desktop Nightly macOS
+
+# MeshUp am Computer (desktop/, Electron) für macOS: dmg und zip für Apple Silicon und Intel, dazu latest-mac.yml und die
+# Blockmaps für electron-updater, am Release „nightly“ (Abschnitt „macos“ im Release-Text). Läuft nur von Hand
+# (Actions → Desktop Nightly macOS → „Run workflow“) auf dem eigenen Mac-Runner `macos-arm64` – getrennt von
+# desktop.yml, weil der Mac ein Laptop ist, der nicht immer wach ist: Linux und Windows sollen nicht auf ihn warten.
+# Vorlage: Unified Remote Manager (.github/workflows/nightly-apple.yml).
+#
+# Signieren und notarisieren, wenn diese Secrets da sind (Benutzer, Organisation oder Repository):
+#   MAC_CSC_LINK                 „Developer ID Application“-Zertifikat (.p12, base64)
+#   MAC_CSC_KEY_PASSWORD         sein Passwort
+#   APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID
+#                                Notarisierung, dazu die Repository-Variable MAC_NOTARIZE=true
+# Ohne MAC_CSC_LINK wird ad hoc signiert: Die App startet nach einmal `xattr -cr /Applications/MeshUp.app`, und weil
+# Squirrel.Mac ihr keine Updates einspielt, tauscht sie ihr Bündel selbst gegen das zip aus dem Release
+# (desktop/src/main/macupdate.js). So oder so liegen dmg, zip und latest-mac.yml am Release.
+#
+# Optional (sonst wird github.token genutzt):
+#   GITEA_TOKEN               # PAT mit `write:repository`-Scope
+on:
+  workflow_dispatch:
+
+jobs:
+  nightly-desktop-mac:
+    runs-on: macos-arm64
+    timeout-minutes: 60
+    # Ein neuerer Lauf bricht einen älteren ab, sonst mischten sich Dateien zweier Versionen.
+    concurrency:
+      group: nightly-desktop-mac
+      cancel-in-progress: true
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # volle Historie: Build-Nummer = Zahl der Commits
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Abhängigkeiten + Tests
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+
+      - name: Version bestimmen
+        id: ver
+        # Wie desktop.yml: Major.Minor aus package.json, Patch = Zahl der Commits auf main. Ohne Vorabkennung, sonst
+        # suchte electron-updater einen anderen Kanal.
+        run: |
+          set -euo pipefail
+          BASE=$(node -p "require('./package.json').version.split('.').slice(0, 2).join('.')")
+          VERSION="$BASE.$(git rev-list --count HEAD)"
+          {
+            echo "version=$VERSION"
+            echo "date=$(date -u '+%Y-%m-%d %H:%M UTC')"
+          } >> "$GITHUB_OUTPUT"
+          echo "Desktop-Version: $VERSION"
+
+      # Den Schlüsselbund legen wir selbst an statt electron-builder (CSC_LINK): electron-builder entsperrt seinen eigenen
+      # Schlüsselbund mit dem Passwort des Zertifikats statt mit dem des Schlüsselbunds – seit macOS 26.6.2 ein Fehler.
+      # Mit CSC_KEYCHAIN nimmt es den Schlüsselbund, wie er ist.
+      - name: Signatur
+        shell: bash
+        env:
+          MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          MAC_CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${MAC_CSC_LINK:-}" ] || [ -z "${MAC_CSC_KEY_PASSWORD:-}" ]; then
+            echo "Kein MAC_CSC_LINK: ad hoc signiert, die App tauscht sich bei Updates selbst aus."
+            echo "CSC_IDENTITY_AUTO_DISCOVERY=false" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          KEYCHAIN="$RUNNER_TEMP/meshup-build.keychain"
+          KEYCHAIN_PASSWORD="$(openssl rand -base64 24)"
+          P12="$RUNNER_TEMP/meshup-cert.p12"
+          printf '%s' "$MAC_CSC_LINK" | base64 -D > "$P12"
+          security list-keychains -d user | sed 's/^ *"//;s/"$//' > "$RUNNER_TEMP/keychains.orig"
+          security delete-keychain "$KEYCHAIN" 2>/dev/null || true
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          # Ohne automatisches Sperren: Der Runner ist ein Laptop; sperrte der Schlüsselbund mitten im Build, wartete
+          # codesign auf eine Passwortabfrage, die niemand sieht.
+          security set-keychain-settings "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$P12" -k "$KEYCHAIN" -P "$MAC_CSC_KEY_PASSWORD" -T /usr/bin/codesign -T /usr/bin/productbuild
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
+          KEEP=()
+          while IFS= read -r kc; do [ -n "$kc" ] && KEEP+=("$kc"); done < "$RUNNER_TEMP/keychains.orig"
+          security list-keychains -d user -s "$KEYCHAIN" "${KEEP[@]}"
+          rm -f "$P12"
+          if ! security find-identity -v -p codesigning "$KEYCHAIN" | grep -q "Developer ID Application"; then
+            echo "::error::Keine gültige „Developer ID Application“-Identität (abgelaufen, falscher Typ oder falsches MAC_CSC_KEY_PASSWORD)."
+            exit 1
+          fi
+          {
+            echo "CSC_KEYCHAIN=$KEYCHAIN"
+            echo "CSC_IDENTITY_AUTO_DISCOVERY=true"
+            echo "MESHUP_MAC_SIGN=1"
+          } >> "$GITHUB_ENV"
+
+      - name: dmg + zip bauen (arm64, x64)
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          MAC_NOTARIZE: ${{ vars.MAC_NOTARIZE }}
+        run: |
+          set -euo pipefail
+          npx electron-builder --mac --config electron-builder.mac.cjs --publish never -c.extraMetadata.version="$VERSION"
+          ls -la dist
+          cat dist/latest-mac.yml
+
+      - name: An das Nightly-Release hängen
+        env:
+          TOKEN: ${{ secrets.GITEA_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          API: ${{ github.server_url }}/api/v1/repos/${{ github.repository }}
+          DL: ${{ github.server_url }}/${{ github.repository }}/releases/download/nightly
+          SHA: ${{ github.sha }}
+          VERSION: ${{ steps.ver.outputs.version }}
+          BUILT: ${{ steps.ver.outputs.date }}
+        run: |
+          set -euo pipefail
+          SHORT_SHA=$(git rev-parse --short HEAD)
+          if [ "${MESHUP_MAC_SIGN:-}" = "1" ]; then
+            HOW='signiert – aktualisiert sich danach selbst'
+          else
+            HOW='ad hoc signiert – nach dem Verschieben nach „Programme“ einmal `xattr -cr /Applications/MeshUp.app` im Terminal, danach aktualisiert es sich selbst'
+          fi
+          printf '**MeshUp am Mac** v%s aus Commit `%s` (%s), %s:\n\n- Apple Silicon: [meshup-desktop-nightly-mac-arm64.dmg](%s/meshup-desktop-nightly-mac-arm64.dmg)\n- Intel: [meshup-desktop-nightly-mac-x64.dmg](%s/meshup-desktop-nightly-mac-x64.dmg)\n' \
+            "$VERSION" "$SHORT_SHA" "$BUILT" "$HOW" "$DL" "$DL" > release-macos.md
+          # Pakete zuerst, latest-mac.yml zuletzt: Ein Client sieht die neue Version erst, wenn die Dateien dazu liegen.
+          bash ../.gitea/scripts/nightly-release.sh macos release-macos.md \
+            dist/meshup-desktop-nightly-mac-arm64.dmg \
+            dist/meshup-desktop-nightly-mac-x64.dmg \
+            dist/meshup-desktop-nightly-mac-arm64.zip \
+            dist/meshup-desktop-nightly-mac-arm64.zip.blockmap \
+            dist/meshup-desktop-nightly-mac-x64.zip \
+            dist/meshup-desktop-nightly-mac-x64.zip.blockmap \
+            dist/latest-mac.yml
+
+      - name: Schlüsselbund aufräumen
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          if [ -s "$RUNNER_TEMP/keychains.orig" ]; then
+            KEEP=()
+            while IFS= read -r kc; do [ -n "$kc" ] && KEEP+=("$kc"); done < "$RUNNER_TEMP/keychains.orig"
+            security list-keychains -d user -s "${KEEP[@]}"
+          fi
+          security delete-keychain "$RUNNER_TEMP/meshup-build.keychain" 2>/dev/null
+          rm -f "$RUNNER_TEMP/keychains.orig" "$RUNNER_TEMP/meshup-cert.p12"
+          exit 0

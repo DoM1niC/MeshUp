@@ -2,20 +2,25 @@
 
 /**
  * Automatische Updates aus dem Nightly-Release. Dort liegen neben den Installationspaketen
- * latest-linux.yml (AppImage) und latest.yml (Windows-Installer); daraus liest electron-updater
- * Version, Dateiname und SHA-512. Geprüft wird kurz nach dem Start, danach alle vier Stunden (nach
+ * latest-linux.yml (AppImage), latest.yml (Windows-Installer) und latest-mac.yml (zip für Apple
+ * Silicon und Intel); daraus liest electron-updater Version, Dateiname und SHA-512. Geprüft wird kurz nach dem Start, danach alle vier Stunden (nach
  * einem Fehler schon nach einer halben Stunde, nach dem Aufwachen gleich). Ein neues Update lädt
  * im Hintergrund und wird per „Neu starten“ oder beim nächsten Beenden installiert.
  *
- * Aktiv nur in der AppImage und im Windows-Installer (NSIS) – nicht beim Entwickeln (npm start),
- * nicht im deb-Paket oder in entpackten Builds und nicht mit MESHUP_NO_UPDATE=1.
+ * Aktiv nur in der AppImage, im Windows-Installer (NSIS) und in der Mac-App – nicht beim Entwickeln
+ * (npm start), nicht im deb-Paket oder in entpackten Builds und nicht mit MESHUP_NO_UPDATE=1. Am Mac
+ * installiert eine mit Developer ID signierte App über Squirrel.Mac; die ad hoc signierte (Nightly ohne
+ * Zertifikat) tauscht ihr Bündel selbst (main/macupdate.js) – das geht nur, wo sie schreiben darf: aus
+ * dem Disk-Image oder in Quarantäne gestartet heißt es „in den Ordner Programme ziehen“ (mac_move).
  * MESHUP_UPDATE_URL ersetzt die Adresse, z. B. für Tests mit einem lokalen Server.
  *
  * Zustand für die Oberfläche (renderer/update.js), Kanal „update:state“:
  *   { enabled, reason, version, status: idle|downloading|ready|failed, next, percent, error }
  */
 
+const path = require('node:path');
 const { spawn } = require('node:child_process');
+const { appBundle, isAdHocSigned, cannotReplace, createAdHocMacUpdater } = require('./macupdate');
 
 const FEED_URL = 'https://git.3dns.eu/dom1nic/meshup/releases/download/nightly';
 const FIRST_CHECK = 10 * 1000;
@@ -39,6 +44,7 @@ function updaterKind({ platform = process.platform, env = process.env, execPath 
   if (env.MESHUP_NO_UPDATE && env.MESHUP_NO_UPDATE !== '0') return { kind: null, reason: 'off' };
   if (!packaged) return { kind: null, reason: 'dev' };
   if (platform === 'win32') return { kind: 'nsis', reason: null };
+  if (platform === 'darwin') return appBundle(execPath) ? { kind: 'mac', reason: null } : { kind: null, reason: 'unsupported' };
   if (platform === 'linux' && env.APPIMAGE && env.APPDIR && execPath.startsWith(`${env.APPDIR.replace(/\/+$/, '')}/`)) {
     return { kind: 'appimage', reason: null };
   }
@@ -79,7 +85,20 @@ const log = {
  */
 function startUpdater(getWindow) {
   const { app, ipcMain, powerMonitor } = require('electron');
-  const { kind, reason } = updaterKind({ packaged: app.isPackaged });
+  let { kind, reason } = updaterKind({ packaged: app.isPackaged });
+  // Mac ohne Developer ID: tauscht sich selbst aus – nicht aus dem Disk-Image bzw. in Quarantäne (schreibgeschützt).
+  let macAdHoc = null;
+  if (kind === 'mac') {
+    const bundle = appBundle();
+    if (isAdHocSigned(bundle)) {
+      if (cannotReplace(bundle)) {
+        kind = null;
+        reason = 'mac_move';
+      } else {
+        macAdHoc = { bundle, logFile: path.join(app.getPath('logs'), 'update.log') };
+      }
+    }
+  }
   const state = { enabled: !!kind, reason, version: app.getVersion(), status: 'idle', next: null, percent: 0, error: null };
   let updater = null;
   let timer = null;
@@ -132,6 +151,11 @@ function startUpdater(getWindow) {
       updater.quitAndInstall(true, true);
       return true;
     }
+    if (kind === 'mac') {
+      // Squirrel.Mac bzw. der Tausch des Bündels (macupdate.js) – beide öffnen MeshUp danach wieder.
+      updater.quitAndInstall(true, true);
+      return true;
+    }
     // AppImage: Datei ersetzen, dann neu starten, sobald dieser Prozess beendet ist. Liefe die neue
     // Instanz sofort an (wie bei quitAndInstall), hielte dieser Prozess noch die Einzelinstanz-Sperre
     // und sie beendete sich gleich wieder. app.relaunch() taugt hier nicht: Dessen Helfer läuft aus
@@ -169,8 +193,10 @@ function startUpdater(getWindow) {
     return;
   }
 
-  const { AppImageUpdater, NsisUpdater } = require('electron-updater');
-  updater = kind === 'nsis' ? new NsisUpdater(feedOptions()) : new AppImageUpdater(feedOptions());
+  const { AppImageUpdater, NsisUpdater, MacUpdater } = require('electron-updater');
+  if (kind === 'nsis') updater = new NsisUpdater(feedOptions());
+  else if (kind === 'mac') updater = macAdHoc ? createAdHocMacUpdater({ ...macAdHoc, options: feedOptions() }) : new MacUpdater(feedOptions());
+  else updater = new AppImageUpdater(feedOptions());
   updater.logger = log;
   updater.autoDownload = true;
   updater.autoInstallOnAppQuit = true;
@@ -189,7 +215,7 @@ function startUpdater(getWindow) {
   });
 
   powerMonitor.on('resume', () => schedule(FIRST_CHECK));
-  log.info(`MeshUp ${state.version}, Updates (${kind}) von ${feedOptions().url}`);
+  log.info(`MeshUp ${state.version}, Updates (${kind}${macAdHoc ? ', ad hoc' : ''}) von ${feedOptions().url}`);
   schedule(FIRST_CHECK);
 }
 

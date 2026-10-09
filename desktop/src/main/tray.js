@@ -1,10 +1,13 @@
 'use strict';
 
 /**
- * Symbol im Infobereich (Windows, Linux): Fenster zeigen bzw. verbergen, ungelesene Nachrichten als
- * Punkt am Symbol und im Tooltip, Beenden. Schließt man das Fenster, läuft MeshUp dort weiter –
- * Benachrichtigungen kommen also weiter an. Unter Windows zeigt die Taskleiste die Zahl zusätzlich
- * als kleines Overlay.
+ * Symbol im Infobereich (Windows, Linux) bzw. in der Menüleiste (macOS): Fenster zeigen bzw. verbergen, ungelesene
+ * Nachrichten als Punkt am Symbol und im Tooltip, Beenden. Schließt man das Fenster, läuft MeshUp dort weiter –
+ * Benachrichtigungen kommen also weiter an. Unter Windows zeigt die Taskleiste die Zahl zusätzlich als kleines Overlay.
+ *
+ * macOS: einfarbiges „Template“-Bild (assets/trayTemplate.png, @2x) – das System färbt es wie die anderen Symbole der
+ * Menüleiste (hell, dunkel, hervorgehoben); farbige Punkte gibt es dort nicht, die Zahl der Ungelesenen steht als Text
+ * daneben. Ein Klick öffnet das Menü, wie bei Menüleisten-Apps üblich.
  */
 const { Tray, Menu, nativeImage } = require('electron');
 
@@ -43,22 +46,38 @@ function withDot(image, full = false) {
   return nativeImage.createFromBitmap(out, { width, height });
 }
 
+/** Text neben dem Symbol in der Menüleiste: die Zahl der Ungelesenen, ab 100 „99+“, ohne Ungelesene nichts. */
+function unreadTitle(count) {
+  const n = Math.max(0, Math.floor(Number(count) || 0));
+  return n === 0 ? '' : n > 99 ? '99+' : String(n);
+}
+
 class AppTray {
   /**
-   * @param {{icon: string, texts: {open: string, quit: string, unread: (n: number) => string, title: string},
-   *          onToggle: () => void, onShow: () => void, onQuit: () => void}} options
+   * @param {{icon: string, macIcon?: string, texts: {open: string, quit: string, unread: (n: number) => string, title: string},
+   *          onToggle: () => void, onShow: () => void, onQuit: () => void, platform?: string}} options
+   *   macIcon: Template-Bild für die Menüleiste (macOS).
    */
-  constructor({ icon, texts, onToggle, onShow, onQuit }) {
+  constructor({ icon, macIcon, texts, onToggle, onShow, onQuit, platform = process.platform }) {
     this.texts = texts;
     this.onShow = onShow;
     this.onQuit = onQuit;
     this.unread = 0;
-    const size = process.platform === 'win32' ? 16 : 24;
-    const base = nativeImage.createFromPath(icon).resize({ width: size, height: size, quality: 'best' });
-    this.icons = { plain: base, dot: withDot(base) };
-    this.overlay = withDot(nativeImage.createFromPath(icon).resize({ width: 16, height: 16 }), true);
-    this.tray = new Tray(base);
-    this.tray.on('click', onToggle);
+    this.mac = platform === 'darwin';
+    if (this.mac) {
+      // createFromPath lädt die @2x-Fassung daneben mit; als Template färbt macOS das Bild selbst.
+      const template = nativeImage.createFromPath(macIcon);
+      template.setTemplateImage(true);
+      this.icons = { plain: template, dot: template };
+    } else {
+      const size = platform === 'win32' ? 16 : 24;
+      const base = nativeImage.createFromPath(icon).resize({ width: size, height: size, quality: 'best' });
+      this.icons = { plain: base, dot: withDot(base) };
+      this.overlay = withDot(nativeImage.createFromPath(icon).resize({ width: 16, height: 16 }), true);
+    }
+    this.tray = new Tray(this.icons.plain);
+    // Am Mac öffnet ein Klick das Menü (setContextMenu) – „MeshUp öffnen“ steht darin ganz oben.
+    if (!this.mac) this.tray.on('click', onToggle);
     this.update();
   }
 
@@ -74,6 +93,8 @@ class AppTray {
     const { texts, unread } = this;
     this.tray.setImage(unread > 0 ? this.icons.dot : this.icons.plain);
     this.tray.setToolTip(unread > 0 ? `${texts.title} – ${texts.unread(unread)}` : texts.title);
+    // Menüleiste: die Zahl neben dem Symbol (Ziffern fester Breite, damit nichts springt).
+    if (this.mac) this.tray.setTitle(unreadTitle(unread), { fontType: 'monospacedDigit' });
     this.tray.setContextMenu(
       Menu.buildFromTemplate([
         { label: texts.open, click: this.onShow },
@@ -95,4 +116,4 @@ class AppTray {
   }
 }
 
-module.exports = { AppTray, withDot };
+module.exports = { AppTray, withDot, unreadTitle };

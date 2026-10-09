@@ -32,6 +32,8 @@ const { isOutdated, UPDATE_URL } = require('../renderer/phonecompat');
 files.registerScheme();
 
 const ICON = path.join(__dirname, '..', 'assets', 'icon.png');
+/** macOS: einfarbiges Symbol für die Menüleiste (Template, @2x daneben) – tools/build-mac-icons.js. */
+const MAC_TRAY_ICON = path.join(__dirname, '..', 'assets', 'trayTemplate.png');
 // Dasselbe Symbol als SVG (aus ihm ist icon.png gerendert) – fürs App-Menü unter Linux (desktopentry.js).
 const ICON_SVG = path.join(__dirname, '..', 'web', 'icons', 'icon.svg');
 // Testhilfen: Fenster unsichtbar lassen, nach ein paar Sekunden ein Bildschirmfoto speichern und
@@ -223,6 +225,9 @@ function createWindow() {
   win.on('hide', updateActivity);
   win.on('maximize', () => win.webContents.send('window:maximized', true));
   win.on('unmaximize', () => win.webContents.send('window:maximized', false));
+  // macOS: Im Vollbild blendet das System die Ampelknöpfe aus – die Titelleiste braucht dann links keinen Platz dafür.
+  win.on('enter-full-screen', () => win.webContents.send('window:fullscreen', true));
+  win.on('leave-full-screen', () => win.webContents.send('window:fullscreen', false));
   // Neu geladen oder geschlossen: Eine offene Auswahl zum Bildschirm teilen beantwortet niemand mehr.
   win.webContents.on('did-start-loading', () => screens?.cancelAll());
   win.on('closed', () => {
@@ -327,12 +332,13 @@ function plural(text, count) {
   return form.replace('{count}', String(count));
 }
 
-/** Windows und Linux: Symbol im Infobereich (nicht bei Testläufen mit Bildschirmfoto). */
+/** Symbol im Infobereich (Windows, Linux) bzw. in der Menüleiste (macOS) – nicht bei Testläufen mit Bildschirmfoto. */
 function createTray() {
-  if (process.platform === 'darwin' || SHOT || process.env.MESHUP_NO_TRAY) return;
+  if (SHOT || process.env.MESHUP_NO_TRAY) return;
   try {
     tray = new AppTray({
       icon: ICON,
+      macIcon: MAC_TRAY_ICON,
       texts: { title: 'MeshUp', open: texts.TRAY_OPEN, quit: texts.TRAY_QUIT, unread: (n) => plural(texts.TRAY_UNREAD, n) },
       onToggle: () => {
         if (win && win.isVisible() && win.isFocused()) win.hide();
@@ -354,7 +360,8 @@ function createTray() {
 function trayHintOnce() {
   if (store.flag('trayHint') || !Notification.isSupported()) return;
   store.setFlag('trayHint');
-  new Notification({ title: texts.TRAY_HINT_TITLE, body: texts.TRAY_HINT_BODY, icon: ICON, silent: true }).show();
+  const body = process.platform === 'darwin' ? texts.TRAY_HINT_BODY_MAC : texts.TRAY_HINT_BODY;
+  new Notification({ title: texts.TRAY_HINT_TITLE, body, icon: ICON, silent: true }).show();
 }
 
 function openExternal(url) {
@@ -510,6 +517,7 @@ function wireWindow() {
   ipcMain.on('window:maximize', () => (win?.isMaximized() ? win.unmaximize() : win?.maximize()));
   ipcMain.on('window:close', () => win?.close());
   ipcMain.handle('window:maximized', () => !!win?.isMaximized());
+  ipcMain.handle('window:fullscreen', () => !!win?.isFullScreen());
   // Bildschirm an lassen, solange die Oberfläche es will (Status ansehen); geht das Fenster zu, gibt es ihn wieder frei.
   let awake = null;
   const release = () => {

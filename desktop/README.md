@@ -148,8 +148,10 @@ Was geht:
   wenn das Fenster versteckt ist (siehe Notrufe)
 - **Symbol im Infobereich** (Windows, Linux): Klick zeigt bzw. verbirgt das Fenster, roter Punkt bei
   ungelesenen Nachrichten (Windows zusätzlich an der Taskleiste). Schließen lässt MeshUp dort weiter
-  laufen, „MeshUp beenden“ im Menü des Symbols beendet
-- **Aktualisiert sich selbst** als AppImage und unter Windows (siehe Automatische Updates)
+  laufen, „MeshUp beenden“ im Menü des Symbols beendet. **Am Mac in der Menüleiste:** einfarbiges Symbol
+  (Template – macOS färbt es wie die anderen, hell wie dunkel; `src/assets/trayTemplate.png`, @2x), daneben die Zahl
+  der Ungelesenen; ein Klick öffnet das Menü (MeshUp öffnen, Ungelesene, Beenden), das Dock zeigt die Zahl ebenfalls
+- **Aktualisiert sich selbst** als AppImage, unter Windows und am Mac (siehe Automatische Updates)
 - **Im App-Menü und Dock** auch als AppImage unter Linux: trägt sich selbst ein, damit das Dock das
   richtige Symbol zeigt und sich MeshUp anheften lässt; abschaltbar unter Einstellungen → Allgemein (siehe Linux: AppImage im
   App-Menü und Dock)
@@ -213,8 +215,15 @@ Nach jedem Push auf `main` gebaut, zusammen mit der APK im Release
   – nicht signiert, daher fragt SmartScreen beim ersten Mal nach („Weitere Informationen“ →
   „Trotzdem ausführen“)
 
-Beide aktualisieren sich danach selbst (siehe unten). Für macOS gibt es kein fertiges Paket:
-eine dmg lässt sich nur auf einem Mac bauen und signieren.
+- **Mac:** [Apple Silicon (arm64)](https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-mac-arm64.dmg)
+  bzw. [Intel (x64)](https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-mac-x64.dmg)
+  – MeshUp in „Programme“ ziehen. Ohne Developer-ID-Zertifikat ist die App nur ad hoc signiert: einmal im Terminal
+  `xattr -cr /Applications/MeshUp.app`, danach startet sie normal. macOS fragt beim ersten Mal nach Mikrofon, Kamera,
+  lokalem Netz und dem Schlüsselbund („MeshUp Safe Storage“ – damit schützt MeshUp seinen Schlüssel); ad hoc signiert
+  fragt es nach jedem Update erneut nach dem Schlüsselbund, mit Developer ID nicht. Gebaut auf dem eigenen Mac-Runner
+  (siehe [macOS](#macos)), daher nicht unbedingt aus demselben Commit wie Linux und Windows
+
+Alle aktualisieren sich danach selbst (siehe unten).
 
 ## Starten
 
@@ -228,12 +237,16 @@ Koppeln: In MeshUp auf dem Handy **Menü ⋮ → Verknüpfte Geräte → Gerät 
 QR-Code scannen. Handy und Computer müssen sich im selben Netz erreichen (WLAN, VPN,
 Tailscale …). Das Handy findet den Computer danach auch bei neuer Adresse wieder (mDNS).
 
-Installationspakete (AppImage/deb, unter Windows NSIS, unter macOS dmg):
+Installationspakete (AppImage/deb, unter Windows NSIS, unter macOS dmg und zip):
 
 ```bash
 npm run dist
 npx electron-builder --win nsis   # Windows-Installer unter Linux: braucht Wine samt wine32
+npx electron-builder --mac --config electron-builder.mac.cjs   # am Mac: dmg + zip für arm64 und x64, ad hoc signiert
 ```
+
+Am Mac nicht aus einem Ordner von OneDrive, iCloud & Co. bauen: Deren Finder-Metadaten an den Dateien lässt codesign
+scheitern („resource fork, Finder information, or similar detritus not allowed“).
 
 ## Linux: AppImage im App-Menü und Dock
 
@@ -305,10 +318,10 @@ entfernt, sieht das auch hier.
 
 ## Automatische Updates
 
-Die AppImage und die Windows-Installation aktualisieren sich selbst (`src/main/updater.js`,
+Die AppImage, die Windows-Installation und die Mac-App aktualisieren sich selbst (`src/main/updater.js`,
 electron-updater). Kurz nach dem Start und danach alle vier Stunden – nach einem Fehler schon
-nach einer halben Stunde, nach dem Aufwachen sofort – liest MeshUp `latest-linux.yml` bzw.
-`latest.yml` aus dem Release `nightly`. Ist dort eine höhere Version, lädt sie im Hintergrund
+nach einer halben Stunde, nach dem Aufwachen sofort – liest MeshUp `latest-linux.yml`,
+`latest.yml` bzw. `latest-mac.yml` aus dem Release `nightly`. Ist dort eine höhere Version, lädt sie im Hintergrund
 (die AppImage holt nur die geänderten Blöcke) und oben in der Chatliste bzw. über der
 Kopplungskarte steht „Update bereit“. **Neu starten** installiert sofort, sonst geschieht es
 beim nächsten Beenden („MeshUp beenden“ am Symbol im Infobereich – Schließen des Fensters
@@ -321,6 +334,12 @@ genügt dann nicht). Im Menü ⋮ stehen die Version und **Nach Updates suchen**
   Windows installiert der Installer still über die vorhandene Installation.
 - Nicht aktualisiert werden `npm start`, entpackte Builds und das deb-Paket (das gibt es nur
   über `npm run dist`).
+- **Mac:** Mit Developer ID signiert installiert Squirrel.Mac wie üblich. Ad hoc signiert (ohne Zertifikat) spielt
+  Squirrel.Mac nichts ein – dann lädt und prüft electron-updater das zip (sha512) wie sonst, und nach dem Beenden tauscht
+  ein kleines Skript das Bündel aus und öffnet MeshUp wieder (`src/main/macupdate.js`, aus Unified Remote Manager;
+  Protokoll in `~/Library/Logs/MeshUp/update.log`). Das geht nur, wo MeshUp schreiben darf: aus dem Disk-Image oder
+  in Quarantäne (App Translocation) gestartet, steht in Einstellungen → Hilfe „MeshUp in den Ordner Programme ziehen“.
+  Ein Intel-Build auf Apple Silicon wechselt dabei zum passenden.
 - `MESHUP_NO_UPDATE=1` schaltet die Prüfung ab, `MESHUP_UPDATE_URL=<Adresse>` fragt einen
   anderen Server statt des Nightly-Releases.
 
@@ -337,6 +356,29 @@ Der Workflow „Desktop Nightly“ ([`.gitea/workflows/desktop.yml`](../.gitea/w
 unabhängig von der App und nur von Hand (`npm ci`, `npm test`, Wine aus den
 Ubuntu-Paketen für den Windows-Installer), und hängt AppImage, Installer, `latest*.yml` und die Blockmap an das
 Release `nightly`; weitere Secrets braucht er nicht.
+
+## macOS
+
+Der Workflow „Desktop Nightly macOS“ ([`.gitea/workflows/desktop-mac.yml`](../.gitea/workflows/desktop-mac.yml),
+nach dem Vorbild von Unified Remote Manager) läuft nur von Hand auf dem eigenen Runner `macos-arm64` – getrennt von
+„Desktop Nightly“, weil der Mac nicht immer wach ist. Er baut dmg und zip für Apple Silicon und Intel
+(`electron-builder.mac.cjs` über `package.json` → `build`) und hängt sie mit `latest-mac.yml` und den Blockmaps an das
+Release `nightly` (eigener Abschnitt im Release-Text, mit Commit und Datum).
+
+- **Signieren:** Mit den Secrets `MAC_CSC_LINK` (Developer-ID-Zertifikat als .p12, base64) und `MAC_CSC_KEY_PASSWORD`
+  legt der Workflow einen eigenen Schlüsselbund an und signiert mit Hardened Runtime (`mac/entitlements.plist`: JIT,
+  Mikrofon, Kamera); mit `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` und der Variable
+  `MAC_NOTARIZE=true` auch notarisiert. Ohne Zertifikat ad hoc („-“) – Apple Silicon startet gar nicht signierten Code
+  nicht.
+- **Datenschutz-Rückfragen:** Mikrofon, Kamera und lokales Netz (Bonjour `_meshup-desktop._tcp`) mit eigenem Text auf
+  Englisch (`build.mac.extendInfo`) und Deutsch (`mac/de.lproj/InfoPlist.strings`).
+- **Symbole:** `src/assets/icon-mac.png` im Raster von Apple (Fläche 824 von 1024, Schatten) für Dock und Finder, dazu
+  das Template-Symbol der Menüleiste – beide zeichnet `npx electron tools/build-mac-icons.js` aus den Pfaden des Logos.
+- **Titelleiste:** wie unter Windows und Linux die eigene Leiste im Design; die Ampelknöpfe des Systems sitzen darin
+  (`trafficLightPosition` 14/12, mittig in der 40 px hohen Leiste), Logo und Name gleich daneben. Im Vollbild blendet
+  macOS die Ampel aus, dann rückt die Leiste nach links.
+- **Menüleiste und Dock:** Schließen des Fensters lässt MeshUp in der Menüleiste weiterlaufen (einmal ein Hinweis
+  dazu), ein Klick aufs Dock öffnet es wieder; ⌘Q beendet.
 
 ## Anrufe
 

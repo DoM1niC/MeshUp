@@ -1,0 +1,4 @@
+/* Texte der Rückfragen von macOS (Datenschutz) auf Deutsch – die englischen stehen in package.json (build.mac.extendInfo). */
+"NSMicrophoneUsageDescription" = "MeshUp braucht das Mikrofon für Sprachnachrichten und Anrufe.";
+"NSCameraUsageDescription" = "MeshUp braucht die Kamera für Videoanrufe.";
+"NSLocalNetworkUsageDescription" = "MeshUp verbindet sich im lokalen Netz direkt und verschlüsselt mit deinem Handy.";

@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const { updaterKind, feedOptions, errorCode, FEED_URL } = require('../src/main/updater');
 const pkg = require('../package.json');
 
-test('Updates nur in AppImage und Windows-Installer, nicht beim Entwickeln oder abgeschaltet', () => {
+test('Updates nur in AppImage, Windows-Installer und Mac-App, nicht beim Entwickeln oder abgeschaltet', () => {
   const appImage = { APPIMAGE: '/home/a/MeshUp.AppImage', APPDIR: '/tmp/.mount_MeshUpX1' };
   const linux = (env, execPath = '/tmp/.mount_MeshUpX1/meshup-desktop') => updaterKind({ platform: 'linux', env, execPath, packaged: true });
   assert.deepEqual(linux(appImage), { kind: 'appimage', reason: null });
@@ -15,7 +15,9 @@ test('Updates nur in AppImage und Windows-Installer, nicht beim Entwickeln oder 
   const vscodium = { APPIMAGE: '/home/a/VSCodium.AppImage', APPDIR: '/tmp/.mount_VSCodX2' };
   assert.equal(linux(vscodium, '/opt/MeshUp/meshup-desktop').reason, 'unsupported');
   assert.equal(linux(vscodium, '/tmp/.mount_VSCodX2-evil/meshup-desktop').reason, 'unsupported');
-  assert.equal(updaterKind({ platform: 'darwin', env: {}, packaged: true }).reason, 'unsupported');
+  // Mac: nur aus dem .app-Bündel (ob es sich selbst ersetzen darf, prüft startUpdater mit codesign).
+  assert.deepEqual(updaterKind({ platform: 'darwin', env: {}, execPath: '/Applications/MeshUp.app/Contents/MacOS/MeshUp', packaged: true }), { kind: 'mac', reason: null });
+  assert.equal(updaterKind({ platform: 'darwin', env: {}, execPath: '/Users/a/meshup/node_modules/electron/dist/Electron', packaged: true }).reason, 'unsupported');
   assert.equal(updaterKind({ platform: 'win32', env: {}, packaged: false }).reason, 'dev');
   assert.equal(linux({ ...appImage, MESHUP_NO_UPDATE: '1' }).reason, 'off');
   assert.equal(updaterKind({ platform: 'win32', env: { MESHUP_NO_UPDATE: '0' }, packaged: true }).kind, 'nsis');

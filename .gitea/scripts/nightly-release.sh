@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Release „nightly“ auf Gitea: anlegen, falls es fehlt, die eigenen Dateien ersetzen und den eigenen Abschnitt im
-# Release-Text aktualisieren. Android- und Desktop-Workflow (android.yml, desktop.yml) laufen getrennt und nutzen beide
-# dieses Skript – keiner löscht das Release oder die Dateien des anderen.
+# Release-Text aktualisieren. Android-, Desktop- und Mac-Workflow (android.yml, desktop.yml, desktop-mac.yml) laufen
+# getrennt und nutzen alle dieses Skript – keiner löscht das Release oder die Dateien der anderen. Läuft unter Linux und
+# macOS (Mac-Runner): nur Werkzeuge, die es auf beiden gibt.
 #
 #   nightly-release.sh <abschnitt> <textdatei> <datei>…
-#     abschnitt  android | desktop
+#     abschnitt  android | desktop | macos
 #     textdatei  Markdown für den eigenen Abschnitt im Release-Text
 #     datei…     in dieser Reihenfolge hochladen (Update-Infos zuletzt: Clients sehen eine neue Version erst,
 #                wenn die Datei dazu schon liegt); gleichnamige Dateien eines früheren Laufs werden ersetzt
@@ -23,8 +24,13 @@ if [ -z "$AUTH_TOKEN" ]; then
   exit 1
 fi
 if ! command -v jq >/dev/null; then
-  (sudo apt-get update -qq && sudo apt-get install -y -qq jq) \
-    || (apt-get update -qq && apt-get install -y -qq jq)
+  # macOS bringt jq ab 15 mit, sonst Homebrew; Linux über apt.
+  if [ "$(uname)" = Darwin ]; then
+    brew install jq
+  else
+    (sudo apt-get update -qq && sudo apt-get install -y -qq jq) \
+      || (apt-get update -qq && apt-get install -y -qq jq)
+  fi
 fi
 AUTH=(-H "Authorization: token $AUTH_TOKEN")
 release() { curl -s "${AUTH[@]}" "$API/releases/tags/nightly"; }
@@ -56,10 +62,10 @@ for f in "$@"; do
     curl -sSf -X DELETE "${AUTH[@]}" "$API/releases/$REL_ID/assets/$old" >/dev/null
   done
   curl -sSf -X POST "${AUTH[@]}" -F "attachment=@$f" "$API/releases/$REL_ID/assets?name=$name" >/dev/null
-  echo "$name hochgeladen ($(stat -c %s "$f") Bytes)."
+  echo "$name hochgeladen ($(wc -c <"$f" | tr -d ' ') Bytes)."
 done
 
-# 3) Release-Text: Kopf, dann die Abschnitte android und desktop in fester Reihenfolge; nur der eigene wird ersetzt.
+# 3) Release-Text: Kopf, dann die Abschnitte android, desktop und macos in fester Reihenfolge; nur der eigene wird ersetzt.
 #    Frisch lesen – der andere Workflow hat seinen Abschnitt vielleicht gerade geschrieben.
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
@@ -71,14 +77,14 @@ import sys
 section, text_file, old_file = sys.argv[1:4]
 old = open(old_file, encoding='utf-8').read()
 parts = {}
-for name in ('android', 'desktop'):
+for name in ('android', 'desktop', 'macos'):
     m = re.search(r'<!-- %s -->\n(.*?)\n<!-- /%s -->' % (name, name), old, re.S)
     if m:
         parts[name] = m.group(1).strip()
 parts[section] = open(text_file, encoding='utf-8').read().strip()
-out = ['Automatische Nightly-Builds aus `main`. Android-App und Computer werden getrennt gebaut '
+out = ['Automatische Nightly-Builds aus `main`. Android-App, Computer (Linux, Windows) und Mac werden getrennt gebaut '
        '(eigene Workflows), jeder Abschnitt nennt seinen Commit.']
-for name in ('android', 'desktop'):
+for name in ('android', 'desktop', 'macos'):
     if name in parts:
         out.append('<!-- %s -->\n%s\n<!-- /%s -->' % (name, parts[name], name))
 print('\n\n'.join(out))

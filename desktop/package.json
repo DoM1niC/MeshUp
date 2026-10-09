@@ -78,10 +78,49 @@
     },
     "mac": {
       "target": [
-        "dmg"
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
       ],
       "category": "public.app-category.social-networking",
-      "icon": "src/assets/icon.png"
+      "icon": "src/assets/icon-mac.png",
+      "artifactName": "meshup-desktop-nightly-mac-${arch}.${ext}",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "entitlements": "mac/entitlements.plist",
+      "entitlementsInherit": "mac/entitlements.plist",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "MeshUp needs the microphone for voice messages and calls.",
+        "NSCameraUsageDescription": "MeshUp needs the camera for video calls.",
+        "NSLocalNetworkUsageDescription": "MeshUp connects directly and encrypted to your phone on the local network.",
+        "NSBonjourServices": [
+          "_meshup-desktop._tcp"
+        ]
+      },
+      "extraResources": [
+        {
+          "from": "mac/de.lproj",
+          "to": "de.lproj"
+        },
+        {
+          "from": "mac/en.lproj",
+          "to": "en.lproj"
+        }
+      ]
+    },
+    "dmg": {
+      "title": "MeshUp"
     }
   }
 }

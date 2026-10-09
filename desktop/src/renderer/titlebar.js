@@ -4,7 +4,8 @@
  * Eigene Titelleiste am Computer (nicht im Browser): Logo, „MeshUp“ und runde Knöpfe zum Minimieren, Maximieren und
  * Schließen – in den Farben des Designs (style.css, --rail) statt der Leiste des Systems.
  * Das Fenster ist dafür rahmenlos (titleBarStyle „hidden“, main/main.js), gezogen wird an der Leiste
- * (-webkit-app-region). Am Mac zeichnet das System die Ampelknöpfe links – dort nur Platz dafür.
+ * (-webkit-app-region). Am Mac zeichnet das System die Ampelknöpfe links – dort nur Platz dafür (im Vollbild nicht);
+ * Logo und Name stehen gleich daneben, wie bei anderen Mac-Apps mit eigener Titelleiste.
  */
 (function () {
   const win = window.meshupWindow;
@@ -71,4 +72,11 @@
   }
   win.onMaximized(maximized);
   win.isMaximized().then(maximized, () => {});
+
+  // macOS im Vollbild: keine Ampelknöpfe, also kein Platz dafür.
+  if (mac) {
+    const fullscreen = (on) => bar.classList.toggle('fullscreen', !!on);
+    win.onFullScreen?.(fullscreen);
+    win.isFullScreen?.().then(fullscreen, () => {});
+  }
 })();

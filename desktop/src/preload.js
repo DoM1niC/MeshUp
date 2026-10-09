@@ -84,6 +84,9 @@ contextBridge.exposeInMainWorld('meshupWindow', {
   close: () => ipcRenderer.send('window:close'),
   isMaximized: () => ipcRenderer.invoke('window:maximized'),
   onMaximized: on('window:maximized'),
+  // macOS: Vollbild (ohne Ampelknöpfe).
+  isFullScreen: () => ipcRenderer.invoke('window:fullscreen'),
+  onFullScreen: on('window:fullscreen'),
   setTheme: (choice) => ipcRenderer.send('window:theme', choice),
   // Bildschirm an lassen (Status ansehen) – powerSaveBlocker im Hauptprozess.
   keepAwake: (on) => ipcRenderer.send('window:awake', !!on),
