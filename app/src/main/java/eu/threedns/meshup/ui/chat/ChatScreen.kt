@@ -348,8 +348,8 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     var attachSheet by remember { mutableStateOf(false) }
     var timerDialog by remember { mutableStateOf(false) }
     var groupCallDialog by remember { mutableStateOf(false) }
-    // Rückfragen: Rückruf aus dem Verlauf (true = Video), Blockieren, Chat leeren.
-    var callBackVideo by remember { mutableStateOf<Boolean?>(null) }
+    // Rückfragen: Anruf aus dem Verlauf bzw. über die Knöpfe oben (true = Video), Blockieren, Chat leeren.
+    var confirmCall by remember { mutableStateOf<Boolean?>(null) }
     var confirmBlock by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
     var emojiPickerFor by remember { mutableStateOf<String?>(null) }
@@ -1142,8 +1142,9 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                         if (radioAvailable(conversation, peer?.blocked == true)) RadioActionButton(radioOpen) { radioOpen = !radioOpen }
                         if (isNetwork) {
                             // Netz-Chat: Sprachanruf über die Bridge, wo sie und der Chat es können – Video gibt es dort nicht.
+                            // Erst fragen, dann anrufen – wie ein Anruf aus dem Verlauf; ein Versehen klingelte sonst gleich beim Gegenüber.
                             if (netCallable) {
-                                IconButton(onClick = { startCall() }) {
+                                IconButton(onClick = { confirmCall = false }) {
                                     Icon(Icons.Outlined.Call, stringResource(R.string.net_call_action, netLabel.orEmpty()))
                                 }
                             }
@@ -1151,10 +1152,12 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                             // Broadcast-Listen und die Bridge selbst: keine Anrufe.
                         } else if (!isGroup) {
                             val callTint = if (header.online) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
-                            IconButton(onClick = { startCall(video = true) }) {
+                            // Erst fragen („Anna anrufen?“), dann anrufen – wie ein Anruf aus dem Verlauf. Ein versehentliches
+                            // Antippen neben dem Menü klingelte sonst sofort beim Gegenüber.
+                            IconButton(onClick = { confirmCall = true }) {
                                 Icon(Icons.Outlined.Videocam, stringResource(R.string.video_call), tint = callTint)
                             }
-                            IconButton(onClick = { startCall() }) {
+                            IconButton(onClick = { confirmCall = false }) {
                                 Icon(Icons.Outlined.Call, stringResource(R.string.chat_voice_call), tint = callTint)
                             }
                         } else if (conversation?.active == true && !vm.isAnonymous) {
@@ -1432,11 +1435,11 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                                 onCallBack = {
                                                     when {
                                                         // Anruf aus einem anderen Netz: über die Bridge zurückrufen (Stufe 3, nur Sprache), sonst nur am Handy.
-                                                        isNetwork && netCallable -> callBackVideo = false
+                                                        isNetwork && netCallable -> confirmCall = false
                                                         isNetwork -> scope.launch {
                                                             snackbar.showSnackbar(context.getString(R.string.net_call_back_hint, netLabel.orEmpty()))
                                                         }
-                                                        !isGroup -> scope.launch { callBackVideo = vm.wasVideoCall(m.id) }
+                                                        !isGroup -> scope.launch { confirmCall = vm.wasVideoCall(m.id) }
                                                         else -> groupCallDialog = true
                                                     }
                                                 },
@@ -2042,18 +2045,18 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
         )
     }
 
-    callBackVideo?.let { video ->
+    confirmCall?.let { video ->
         AlertDialog(
-            onDismissRequest = { callBackVideo = null },
+            onDismissRequest = { confirmCall = null },
             title = { Text(stringResource(R.string.chat_call_back_title, header.title)) },
             text = { Text(stringResource(if (video) R.string.chat_call_back_video else R.string.chat_call_back_voice)) },
             confirmButton = {
                 TextButton(onClick = {
-                    callBackVideo = null
+                    confirmCall = null
                     startCall(video)
                 }) { Text(stringResource(R.string.chat_call_back_confirm)) }
             },
-            dismissButton = { TextButton(onClick = { callBackVideo = null }) { Text(stringResource(R.string.contacts_cancel)) } },
+            dismissButton = { TextButton(onClick = { confirmCall = null }) { Text(stringResource(R.string.contacts_cancel)) } },
         )
     }
 
