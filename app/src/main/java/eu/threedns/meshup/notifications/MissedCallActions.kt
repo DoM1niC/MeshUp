@@ -16,12 +16,17 @@ object MissedCallActions {
     }
 
     /**
-     * Welche Knöpfe ein verpasster Anruf bekommt, in dieser Reihenfolge. Ein Anruf in einem anderen Netz ([network]: über eine
-     * Bridge, etwa WhatsApp) lässt sich in MeshUp noch nicht erwidern, einen blockierten Kontakt ([blocked]) ruft man nicht an,
-     * und ohne MeshUp-Schlüssel ([callable] = false) gäbe es niemanden anzurufen: dann nur „Nachricht“.
+     * Welche Knöpfe ein verpasster Anruf bekommt, in dieser Reihenfolge. Einen blockierten Kontakt ([blocked]) ruft man nicht
+     * an, und ohne MeshUp-Schlüssel ([callable] = false) gäbe es niemanden anzurufen: dann nur „Nachricht“. Ein Anruf in einem
+     * anderen Netz ([network]: über eine Bridge, etwa WhatsApp) lässt sich nur erwidern, wenn der Chat über die Bridge anrufbar
+     * ist ([netCallable], Stufe 3) – dann ruft „Anrufen“ dorthin zurück.
      */
-    fun buttons(network: Boolean, blocked: Boolean = false, callable: Boolean = true): List<Button> =
-        if (network || blocked || !callable) listOf(Button.MESSAGE) else listOf(Button.CALL, Button.MESSAGE)
+    fun buttons(network: Boolean, blocked: Boolean = false, callable: Boolean = true, netCallable: Boolean = false): List<Button> = when {
+        blocked -> listOf(Button.MESSAGE)
+        network -> if (netCallable) listOf(Button.CALL, Button.MESSAGE) else listOf(Button.MESSAGE)
+        !callable -> listOf(Button.MESSAGE)
+        else -> listOf(Button.CALL, Button.MESSAGE)
+    }
 
     /** Was „Anrufen“ beim Antippen tut. */
     sealed interface CallBack {

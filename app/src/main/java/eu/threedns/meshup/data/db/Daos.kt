@@ -1770,6 +1770,13 @@ interface PseudonymDeviceDao {
     suspend fun deleteAll(pseudonym: String)
 }
 
+/** Ein Einzelchat in einem Netz mit Name und Bild des Gegenübers aus ext_contacts (NetDao.observeDms). */
+data class NetDmRow(
+    @Embedded val conversation: ConversationEntity,
+    val peerName: String?,
+    val peerAvatarPath: String?,
+)
+
 /**
  * Netze über eine Bridge (Plan „MeshUp-Bridges“ §5.5): gekoppelte Bridges, ihre Logins, Kontakte in den Netzen und was
  * Netz-Chats brauchen (Sendungen über ihre Kennung finden, Haken und Lesestand bis zu einer Nachricht).
@@ -1836,6 +1843,13 @@ interface NetDao {
     /** Netz-Chats einer Bridge. */
     @Query("SELECT * FROM conversations WHERE type = 3 AND bridgeKey = :bridgeKey")
     suspend fun chats(bridgeKey: String): List<ConversationEntity>
+
+    /** Einzelchats in Netzen samt Name und Bild des Gegenübers – wen man über eine Bridge anrufen kann (Stufe 3). */
+    @Query(
+        "SELECT c.*, x.name AS peerName, x.avatarPath AS peerAvatarPath FROM conversations c " +
+            "LEFT JOIN ext_contacts x ON x.id = c.peerKey WHERE c.type = 3 AND c.netKind = 'dm' AND c.peerKey IS NOT NULL",
+    )
+    fun observeDms(): Flow<List<NetDmRow>>
 
     /** Netze mit mindestens einem Chat einer gekoppelten Bridge (für den Filter der Chatliste). */
     @Query(

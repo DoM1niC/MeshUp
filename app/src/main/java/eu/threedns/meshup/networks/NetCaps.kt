@@ -200,6 +200,13 @@ data class NetCaps(
         /** Beispiel für die Kennung im Netz (NetNetwork.caps „idHint“, etwa „@name:server“); null = keins. */
         fun idHint(networkCaps: String?): String? = obj(networkCaps)?.let { (it["idHint"] as? JsonPrimitive)?.contentOrNull }?.takeIf { it.isNotBlank() }
 
+        /**
+         * Lässt sich in diesem Chat ein Sprachanruf über die Bridge führen (NetChat.caps „call“, etwa {"audio": true,
+         * "video": false}; Stufe 3)? Ohne Angabe nicht: Das Gateway nennt call.v2 schon, wenn irgendeine seiner Bridges Anrufe
+         * kann – ob dieser Chat es kann, sagt nur seine eigene Fähigkeit. „audio“ als Wahrheitswert oder Stufe (≥ 1).
+         */
+        fun callAudio(chatCaps: String?): Boolean = (obj(chatCaps)?.get("call") as? JsonObject)?.let { it.bool("audio") ?: it.level("audio") } == true
+
         private fun flag(text: String?, key: String): Boolean? = obj(text)?.bool(key)
 
         private fun obj(text: String?): JsonObject? {
