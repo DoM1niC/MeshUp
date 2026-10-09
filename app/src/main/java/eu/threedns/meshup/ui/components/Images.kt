@@ -29,11 +29,19 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import eu.threedns.meshup.data.MediaFiles
 import eu.threedns.meshup.files.OrientedImages
 import eu.threedns.meshup.ui.theme.MeshTheme
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Kleiner Bild-Cache für lokale Dateien — Avatare, Banner, Fotos im Chat, Vollbild. Richtig gedreht: Als Datei bzw. im
@@ -57,6 +65,53 @@ object ImageCache {
     }
 }
 
+/**
+ * Profil- und Gruppenbilder: ein eigener Cache neben [ImageCache]. Dort verdrängten große Fotos im Chat die kleinen
+ * Bilder, und Chatliste, Sprachnachrichten oder „Senden an …“ zeigten kurz die Initialen, bis das Bild neu dekodiert war.
+ * Dekodiert wird in festen Stufen ([bucket]) – 40, 48 und 52 dp teilen sich eine Fassung –, jedes Bild nur einmal
+ * gleichzeitig. Fehlt eine Stufe noch, steht solange eine andere schon geladene da ([peek]). Die Pfade tragen den Hash
+ * des Bildes (MediaFiles.saveAvatar): Ein geladenes Bild gilt für seinen Pfad, solange es ihn gibt.
+ */
+object AvatarImages {
+    private val cache = object : LruCache<String, ImageBitmap>(32 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
+    }
+    private val buckets = intArrayOf(96, 192, 384, 768)
+    private val loading = ConcurrentHashMap<String, Deferred<ImageBitmap?>>()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** Kleinste Stufe, die [px] Pixel abdeckt. */
+    fun bucket(px: Int): Int = buckets.firstOrNull { px <= it } ?: 1024
+
+    private fun key(path: String, bucket: Int) = "$path@$bucket"
+
+    /** Schon geladen – in der passenden Stufe oder (als Übergang, lieber kurz unscharf als Initialen) in einer anderen. */
+    fun peek(path: String, px: Int): ImageBitmap? {
+        val wanted = bucket(px)
+        cache.get(key(path, wanted))?.let { return it }
+        return (buckets + 1024).sortedByDescending { it }.firstNotNullOfOrNull { b -> if (b == wanted) null else cache.get(key(path, b)) }
+    }
+
+    /** In der passenden Stufe geladen? */
+    fun has(path: String, px: Int): Boolean = cache.get(key(path, bucket(px))) != null
+
+    /** Laden (im Hintergrund); null, wenn die Datei fehlt oder kein Bild ist – dann merkt sich der Cache nichts. */
+    suspend fun load(path: String, px: Int): ImageBitmap? {
+        val k = key(path, bucket(px))
+        cache.get(k)?.let { return it }
+        val job = loading.computeIfAbsent(k) {
+            scope.async(start = CoroutineStart.LAZY) {
+                runCatching { OrientedImages.decode(File(path), bucket(px))?.asImageBitmap() }.getOrNull()?.also { cache.put(k, it) }
+            }.also { d ->
+                // Fertig (auch ohne Bild): aus der Liste, damit ein späterer Versuch die Datei neu liest.
+                d.invokeOnCompletion { loading.remove(k, d) }
+            }
+        }
+        job.start()
+        return job.await()
+    }
+}
+
 @Composable
 fun rememberLocalImage(path: String?, maxPx: Int): ImageBitmap? {
     var bitmap by remember(path, maxPx) { mutableStateOf(path?.let { ImageCache.peek(it, maxPx) }) }
@@ -66,10 +121,32 @@ fun rememberLocalImage(path: String?, maxPx: Int): ImageBitmap? {
     return bitmap
 }
 
+/** Bild eines [Avatar]: [image], sobald es da ist; [settled] = fertig versucht (bzw. gar kein Pfad) – erst dann Initialen. */
+private class AvatarLoad(val image: ImageBitmap?, val settled: Boolean)
+
+@Composable
+private fun rememberAvatarImage(path: String?, px: Int): AvatarLoad {
+    var image by remember(path, px) { mutableStateOf(path?.let { AvatarImages.peek(it, px) }) }
+    var settled by remember(path, px) { mutableStateOf(path == null || AvatarImages.has(path, px)) }
+    LaunchedEffect(path, px) {
+        if (path == null) return@LaunchedEffect
+        if (!AvatarImages.has(path, px)) AvatarImages.load(path, px)?.let { image = it }
+        settled = true
+        // Datei (noch) nicht da: Kommt sie unter diesem Pfad an – erstmals geholt oder verloren und neu geholt –, laden. Ein
+        // neues Bild hätte einen neuen Pfad; derselbe Pfad meldet sich nur, wenn bisher nichts zu lesen war.
+        while (image == null) {
+            MediaFiles.avatarStored.first { it == path }
+            AvatarImages.load(path, px)?.let { image = it }
+        }
+    }
+    return AvatarLoad(image, settled)
+}
+
 /**
  * Rundes Profilbild. Ohne Bild: Initialen auf einer festen Farbe je Kontakt (wie bei WhatsApp),
  * ohne Namen der graue Platzhalter – mit [icon] dieses Symbol (z. B. das Megafon einer Broadcast-Liste).
  * [initialsColors] (Hintergrund, Schrift) ersetzt die Farbe je Kontakt, etwa durch den Akzent-Ton im Anrufbildschirm.
+ * Solange ein Bild noch lädt, bleibt der Kreis leer (Platzhalterfarbe) – nicht kurz die Initialen und dann das Foto.
  */
 @Composable
 fun Avatar(
@@ -83,9 +160,10 @@ fun Avatar(
     initialsColors: Pair<Color, Color>? = null,
 ) {
     val px = with(LocalDensity.current) { size.roundToPx() }
-    val image = rememberLocalImage(path, px.coerceAtLeast(64))
+    val load = rememberAvatarImage(path, px.coerceAtLeast(64))
+    val image = load.image
     val colors = MeshTheme.chat
-    val initials = if (image == null && !group && icon == null) initialsOf(name) else null
+    val initials = if (image == null && load.settled && !group && icon == null) initialsOf(name) else null
     val palette = initials?.let { initialsColors ?: colors.initials[Math.floorMod((colorKey ?: name ?: "").hashCode(), colors.initials.size)] }
     Box(
         modifier
@@ -96,6 +174,8 @@ fun Avatar(
     ) {
         when {
             image != null -> Image(image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(size))
+            // Lädt noch: nur die Platzhalterfarbe.
+            !load.settled -> Unit
             initials != null -> Text(
                 initials,
                 color = palette!!.second,

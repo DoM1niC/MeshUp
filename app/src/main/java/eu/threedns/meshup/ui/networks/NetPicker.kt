@@ -46,15 +46,20 @@ class NetPickerState internal constructor(
 ) {
     /**
      * Zeile wird gezeigt: fehlendes Profilbild eines Kontakts im Netz holen (wie Networks es für Gezeigtes vorsieht) – für
-     * Kontakte ohne Chat ([ChatTarget.start]) wie für Einzelchats im Netz ([ChatTarget.peer]). Bisher nur für Erstere: Ein
-     * WhatsApp-Einzelchat, dessen Bild nie geholt wurde (etwa nach einem Fehlschlag) oder dessen Datei fehlt, blieb in
-     * „Senden an …“ ohne Bild. ensureAvatar holt nur, was fehlt (auch eine gelöschte Datei), jedes Bild nur einmal
-     * gleichzeitig und nach einem Fehlschlag gebremst.
+     * Kontakte ohne Chat ([ChatTarget.start]) wie für Einzelchats im Netz ([ChatTarget.peer]). ensureShownAvatar holt nur,
+     * was fehlt (auch eine gelöschte Datei), jedes Bild nur einmal gleichzeitig und nach einem Fehlschlag gebremst; ohne
+     * bekannte Bildadresse fragt es die Bridge einmal nach der Info des Kontakts, die das Bild mitmeldet.
      */
     fun onShown(t: ChatTarget) {
         val id = t.start?.id ?: t.peer ?: return
-        ext[id]?.let { networks.ensureAvatar(it) }
+        ext[id]?.let { networks.ensureShownAvatar(it) }
     }
+
+    /**
+     * Schlüssel für den Aufruf von [onShown] einer Zeile: die Bildadresse ihres Kontakts. Meldet die Bridge sie erst nach dem
+     * Zeigen (Antwort auf „ghost_info“), ruft die Zeile [onShown] erneut – und das Bild kommt, solange sie zu sehen ist.
+     */
+    fun avatarKey(t: ChatTarget): String? = (t.start?.id ?: t.peer)?.let { ext[it]?.avatar }
 }
 
 /** Ohne gekoppelte Bridge: [NetPicks.NONE] – die Auswahl sieht aus wie ohne Netze (unauffällig, Plan §5.7). */

@@ -228,6 +228,9 @@ class Networks(
     private val avatarPermits = Semaphore(2)
     private val avatarsInFlight = ConcurrentHashMap.newKeySet<String>()
 
+    /** Kontakt-Info für gezeigte Kontakte ohne bekannte Bildadresse ([ensureShownAvatar]): höchstens drei Anfragen zugleich. */
+    private val shownInfoPermits = Semaphore(3)
+
     /** Profilbilder, die nicht kamen: erst nach einer Pause wieder holen (je Besitzer und Bild, siehe [NetAvatarBackoff]). */
     private val avatarBackoff = NetAvatarBackoff(android.os.SystemClock::elapsedRealtime)
 
@@ -680,7 +683,8 @@ class Networks(
                     net.setChatAvatarPath(id, null)
                     conversations.upsert(conv.copy(avatarPath = null, avatarHash = null))
                 }
-                uri != null && (existing?.avatarHash != stamp || existing?.avatarPath == null) -> {
+                // Auch, wenn die Datei verloren ging – sonst stünde die Gruppe in Chatliste und „Senden an …“ für immer ohne Bild.
+                uri != null && (existing?.avatarHash != stamp || existing?.avatarPath?.let { java.io.File(it).exists() } != true) -> {
                     conversations.upsert(conv.copy(avatarHash = stamp))
                     fetchAvatar(b.key, uri, id) { path -> net.setChatAvatarPath(id, path) }
                 }
@@ -2004,6 +2008,32 @@ class Networks(
             // Die Info kommt als NetGhost an alle eigenen Geräte; die Antwort selbst braucht es nicht.
             val r = command(contact.bridgeKey, "ghost_info", buildJsonObject { put("ghostId", contact.remoteUserId) })
             if (r != null && !r.ok) Log.d(TAG, "Kontakt-Info nicht abgefragt: ${r.error?.code}")
+        }
+    }
+
+    /**
+     * Kontakt im Netz wird gezeigt („Senden an …“, „Weiterleiten“): sein Bild holen, wenn es fehlt ([ensureAvatar]). Kennt
+     * MeshUp noch gar keine Bildadresse – die Kontaktliste der Bridge nennt keine, erst ein NetGhost –, einmal die Info
+     * erfragen („ghost_info“): Die Bridge prüft dabei das Profilbild und meldet es mit dem NetGhost; ist die Adresse da,
+     * holt die Zeile das Bild ([eu.threedns.meshup.ui.networks.NetPickerState.avatarKey]). Hat die Bridge schon
+     * nachgesehen ([ExtContactEntity.infoAt]) und kein Bild gefunden, bleibt es dabei; sonst je Kontakt höchstens alle
+     * paar Minuten – Scrollen durch eine lange Liste fragt nicht ständig nach.
+     */
+    fun ensureShownAvatar(contact: ExtContactEntity) {
+        if (contact.avatar != null) {
+            ensureAvatar(contact)
+            return
+        }
+        if (contact.infoAt > 0) return
+        val now = System.currentTimeMillis()
+        val asked = infoAsked[contact.id]
+        if (asked != null && now - asked < GHOST_REFRESH_EVERY_MS) return
+        infoAsked[contact.id] = now
+        scope.launch {
+            shownInfoPermits.withPermit {
+                val r = command(contact.bridgeKey, "ghost_info", buildJsonObject { put("ghostId", contact.remoteUserId) })
+                if (r != null && !r.ok) Log.d(TAG, "Kontakt-Info nicht abgefragt: ${r.error?.code}")
+            }
         }
     }
 

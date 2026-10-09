@@ -12,6 +12,10 @@ import eu.threedns.meshup.files.MediaQuality
 import eu.threedns.meshup.files.OrientedImages
 import eu.threedns.meshup.files.PhotoEdit
 import eu.threedns.meshup.files.withWhiteBackground
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import java.io.ByteArrayOutputStream
 import java.io.File
 
@@ -51,9 +55,18 @@ class MediaFiles(private val context: Context) {
     /** Dateiname enthält den Hash, damit Bild-Caches bei Änderungen neu laden. */
     fun saveAvatar(owner: String, bytes: ByteArray): Pair<String, String> {
         val hash = avatarHash(bytes)
-        avatarDir.listFiles { f -> f.name.startsWith("${safe(owner)}_") }?.forEach { it.delete() }
         val file = File(avatarDir, "${safe(owner)}_${hash.take(12)}.jpg")
-        file.writeBytes(bytes)
+        // Erst schreiben, dann umbenennen: Wer gerade dekodiert, sieht nie eine halbe Datei. Und dasselbe Bild noch einmal
+        // (gleicher Name, etwa nach einer verlorenen Datei neu geholt) bleibt durchgehend lesbar – bisher war es zwischen
+        // Löschen und Schreiben kurz weg, und Anzeigen fielen auf die Initialen zurück.
+        val tmp = File(avatarDir, file.name + ".tmp")
+        tmp.writeBytes(bytes)
+        if (!tmp.renameTo(file)) {
+            file.writeBytes(bytes)
+            tmp.delete()
+        }
+        avatarDir.listFiles { f -> f.name.startsWith("${safe(owner)}_") && f.name != file.name }?.forEach { it.delete() }
+        _avatarStored.tryEmit(file.absolutePath)
         return file.absolutePath to hash
     }
 
@@ -263,6 +276,15 @@ class MediaFiles(private val context: Context) {
     private fun safeFileName(name: String) = name.filter { it.isLetterOrDigit() || it in "-_ ." }.trim().take(80)
 
     companion object {
+        private val _avatarStored = MutableSharedFlow<String>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+        /**
+         * Pfad eines eben gespeicherten Profil- bzw. Gruppenbilds. Anzeigen, die es vergeblich laden wollten (Datei noch nicht
+         * da bzw. verloren und unter demselben Namen neu geholt), versuchen es damit erneut – der Pfad selbst ändert sich dann
+         * nicht, sonst stünden dort bis zum nächsten Öffnen die Initialen ([eu.threedns.meshup.ui.components.Avatar]).
+         */
+        val avatarStored: SharedFlow<String> = _avatarStored.asSharedFlow()
+
         const val MAX_IMAGE_LOW_BYTES = 200 * 1024
         const val MAX_IMAGE_BYTES = 350 * 1024
 

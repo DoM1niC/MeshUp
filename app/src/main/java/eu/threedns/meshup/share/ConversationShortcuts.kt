@@ -43,6 +43,12 @@ data class ShortcutSpec(
     val peerKey: String?,
     /** Einzelchat in einem anderen Netz: x:-ID des Kontakts (für ein fehlendes Profilbild). */
     val netPeer: String? = null,
+    /**
+     * Die Bilddatei unter [avatarPath] ist da (und nicht leer). Teil der Signatur: Fehlte sie beim Zeichnen des Symbols, kam
+     * es mit Initialen in den Zwischenspeicher – und blieb so, wenn das Bild später unter demselben Pfad ankam (etwa nach
+     * einer verlorenen Datei neu geholt). So steht im Teilen-Menü dann das Foto.
+     */
+    val avatarReady: Boolean = false,
 ) {
     val id: String get() = ConversationShortcuts.idFor(conversationId)
 }
@@ -135,14 +141,16 @@ class ConversationShortcuts(
             group -> conv.title?.takeIf { it.isNotBlank() } ?: Strings.get(R.string.data_group)
             else -> peer?.name ?: ChatRepository.fallbackName(conv.peerKey.orEmpty())
         }
+        val avatarPath = if (group) conv.avatarPath else peer?.avatarPath
         return ShortcutSpec(
             conversationId = conv.id,
             title = title,
-            avatarPath = if (group) conv.avatarPath else peer?.avatarPath,
+            avatarPath = avatarPath,
             group = group,
             // x:-IDs sind keine MeshUp-Personen.
             peerKey = conv.peerKey.takeIf { !group && !network },
             netPeer = conv.peerKey.takeIf { network && !group },
+            avatarReady = avatarPath != null && File(avatarPath).let { it.isFile && it.length() > 0 },
         )
     }
 
@@ -151,7 +159,7 @@ class ConversationShortcuts(
         // das Symbol im Teilen-Menü. Sonst stünde der Chat dort dauerhaft mit Initialen, wenn sein Bild nie geholt wurde.
         for (spec in snapshot.picks) {
             val peer = spec.netPeer ?: continue
-            if (spec.avatarPath == null || !File(spec.avatarPath).exists()) runCatching { ensureNetAvatar(peer) }
+            if (!spec.avatarReady) runCatching { ensureNetAvatar(peer) }
         }
         val existing = ShortcutManagerCompat.getShortcuts(
             context,
@@ -206,19 +214,24 @@ class ConversationShortcuts(
         val ext = conv.peerKey?.takeIf { eu.threedns.meshup.networks.NetIds.isExternal(it) }?.let { db.net().extContact(it) }
         val spec = specOf(conv, conv.peerKey?.let { key -> Peer(contact?.displayName() ?: ext?.name ?: ChatRepository.fallbackName(key), contact?.avatarPath ?: ext?.avatarPath) })
         mutex.withLock {
-            if (spec.id !in published) {
+            // Neu, oder Name bzw. Bild haben sich geändert (Bild inzwischen geholt): Benachrichtigung und Teilen-Menü zeigen
+            // das Symbol des Shortcuts – ein einmal mit Initialen angelegter bliebe sonst so. Der Rang bleibt, wie er war.
+            val known = published[spec.id]
+            val rank = known?.substringBefore('|')?.toIntOrNull() ?: 0
+            val wanted = signature(spec, rank)
+            if (known != wanted) {
                 withContext(Dispatchers.IO) {
-                    val info = build(spec, 0)
+                    val info = build(spec, rank)
                     ShortcutManagerCompat.enableShortcuts(context, listOf(info))
                     ShortcutManagerCompat.pushDynamicShortcut(context, info)
                 }
-                published[spec.id] = signature(spec, 0)
+                published[spec.id] = wanted
             }
         }
         return spec.id
     }
 
-    private fun signature(spec: ShortcutSpec, rank: Int) = "$rank|${spec.title}|${spec.avatarPath}|${spec.group}"
+    private fun signature(spec: ShortcutSpec, rank: Int) = "$rank|${spec.title}|${spec.avatarPath}|${spec.avatarReady}|${spec.group}"
 
     private fun build(spec: ShortcutSpec, rank: Int): ShortcutInfoCompat {
         val intent = Intent(context, MainActivity::class.java)

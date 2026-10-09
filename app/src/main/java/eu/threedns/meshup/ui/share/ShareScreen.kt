@@ -310,7 +310,7 @@ fun ShareScreen(sessionId: String, status: Boolean, target: String?) {
             sections.forEach { group ->
                 item(key = "s-" + group.section.name + group.network.orEmpty()) { ChatPickerSection(sectionLabel(group)) }
                 items(group.targets, key = { group.section.name + "-" + it.id }) { t ->
-                    LaunchedEffect(t.id) { net.onShown(t) }
+                    LaunchedEffect(t.id, net.avatarKey(t)) { net.onShown(t) }
                     ChatTargetRow(t, t.id in selected, badge = group.section != TargetSection.NETWORK) {
                         selected = if (t.id in selected) selected - t.id else selected + t.id
                     }
