@@ -86,6 +86,13 @@ object ShortcutPicks {
  * Aktualisiert wird gedrosselt aus der Chatliste – nur, wenn sich Auswahl, Reihenfolge, Name oder
  * Bild ändern. Gelöschte Chats verschwinden auch aus dem Zwischenspeicher von Android; ein auf den
  * Startbildschirm gezogener Shortcut wird deaktiviert („Chat gelöscht“).
+ *
+ * Das Teilen-Menü bietet auch Chats an, die nicht mehr unter den letzten [LIMIT] stehen – angeheftete und
+ * zwischengespeicherte Shortcuts, und manche Hersteller (etwa OxygenOS) merken sich Ziele samt Symbol-Adresse in ihren
+ * Vorschlägen. Das Symbol liest es über die Adresse von damals. Bis hierher löschte [cleanIcons] alle Symbole außerhalb
+ * der letzten fünf nach 24 Stunden – im Teilen-Menü stand dann ein leerer grauer Kreis, obwohl der Chat ein Bild hat.
+ * Jetzt bleiben die Symbole jedes noch bestehenden Chats; bekannte Shortcuts außerhalb der Auswahl bekommen ein neues
+ * Bild wie die anderen ([apply]).
  */
 class ConversationShortcuts(
     private val context: Context,
@@ -98,8 +105,11 @@ class ConversationShortcuts(
     private val iconDir = File(context.filesDir, "shortcuts")
     private val mutex = Mutex()
 
-    /** Veröffentlichte Shortcuts: ID → Signatur (Name, Bild, Rang). */
+    /** Veröffentlichte Shortcuts: ID → Signatur (Name, Bild, Rang) – die dynamischen wie die übrigen, die Android kennt. */
     private val published = HashMap<String, String>()
+
+    /** Zuletzt als dynamische Shortcuts gesetzt (ID, Signatur) – ändert sich das nicht, bleiben sie stehen. */
+    private var dynamic: List<Pair<String, String>> = emptyList()
 
     @OptIn(FlowPreview::class)
     fun start() {
@@ -161,10 +171,7 @@ class ConversationShortcuts(
             val peer = spec.netPeer ?: continue
             if (!spec.avatarReady) runCatching { ensureNetAvatar(peer) }
         }
-        val existing = ShortcutManagerCompat.getShortcuts(
-            context,
-            ShortcutManagerCompat.FLAG_MATCH_DYNAMIC or ShortcutManagerCompat.FLAG_MATCH_PINNED or ShortcutManagerCompat.FLAG_MATCH_CACHED,
-        ).filter { it.id.startsWith(PREFIX) && it.isEnabled }.map { it.id }.distinct()
+        val existing = ShortcutManagerCompat.getShortcuts(context, ALL_FLAGS).filter { it.id.startsWith(PREFIX) && it.isEnabled }.map { it.id }.distinct()
         // Gelöschte Chats: weg aus Launcher, Teilen-Menü und Zwischenspeicher; angeheftete deaktivieren.
         val gone = existing.filter { conversationOf(it) !in snapshot.all }
         if (gone.isNotEmpty()) {
@@ -185,41 +192,81 @@ class ConversationShortcuts(
             .map { it.id }
         if (legacy.isNotEmpty()) ShortcutManagerCompat.removeLongLivedShortcuts(context, legacy)
         val signatures = snapshot.picks.mapIndexed { rank, spec -> spec.id to signature(spec, rank) }
-        if (signatures.toMap() == published) return@withContext
-        val infos = snapshot.picks.mapIndexed { rank, spec -> build(spec, rank) }
-        // Andere dynamische Shortcuts (etwa „Notruf“) bleiben stehen – ersetzt werden nur die Chats.
-        val others = ShortcutManagerCompat.getDynamicShortcuts(context).filter { !it.id.startsWith(PREFIX) && it.id !in legacy }
-        // Ein früher deaktivierter (angehefteter) Shortcut gehört wieder zu einem neuen Chat derselben Person.
-        ShortcutManagerCompat.enableShortcuts(context, infos)
-        if (!ShortcutManagerCompat.setDynamicShortcuts(context, others + infos)) {
-            // Im Hintergrund gedrosselt: einzeln nachschieben (nicht gedrosselt), überzählige Chats entfernen.
-            infos.forEach { ShortcutManagerCompat.pushDynamicShortcut(context, it) }
-            val keep = infos.mapTo(HashSet()) { it.id }
-            val stale = ShortcutManagerCompat.getDynamicShortcuts(context).map { it.id }.filter { it.startsWith(PREFIX) && it !in keep }
-            if (stale.isNotEmpty()) ShortcutManagerCompat.removeDynamicShortcuts(context, stale)
+        val pickIds = signatures.mapTo(HashSet()) { it.first }
+        // Die übrigen, die Android noch kennt (meist Unterhaltungen aus Benachrichtigungen): Das Teilen-Menü bietet sie weiter
+        // an. Fehlt ihr Symbol (bis hierher nach 24 h gelöscht – dort stand dann ein leerer grauer Kreis) oder hat sich Name
+        // bzw. Bild geändert, bekommen sie es neu; sonst bleiben sie, wie sie sind.
+        val extras = existing.filter { it !in pickIds && it !in gone && it !in hidden }
+            .mapNotNull { id -> conversationOf(id)?.let { db.conversations().get(it) }?.let { currentSpec(it) } }
+        val extraSignatures = extras.map { spec -> spec.id to signature(spec, rankOf(published[spec.id])) }
+        val refresh = extras.filterIndexed { i, spec ->
+            val sig = extraSignatures[i].second
+            published[spec.id] != sig || !iconFile(spec.id, sig).isFile
         }
-        published.clear()
-        published.putAll(signatures)
-        cleanIcons(infos.mapTo(HashSet()) { iconFile(it.id, signatures.first { s -> s.first == it.id }.second).name })
+        if (refresh.isNotEmpty()) {
+            refresh.forEach { spec -> if (!spec.avatarReady) spec.netPeer?.let { runCatching { ensureNetAvatar(it) } } }
+            val infos = refresh.map { spec -> build(spec, rankOf(published[spec.id])) }
+            // Gedrosselt (im Hintergrund selten): dann beim nächsten Mal.
+            if (ShortcutManagerCompat.updateShortcuts(context, infos)) {
+                refresh.forEach { spec -> published[spec.id] = signature(spec, rankOf(published[spec.id])) }
+            }
+        }
+        // Symbole, die bleiben: die aktuellen der Auswahl und der übrigen; ältere Fassungen noch bestehender Chats eine Weile.
+        val keepIcons = (signatures + extraSignatures).mapTo(HashSet()) { (id, sig) -> iconFile(id, sig).name }
+        val chats = snapshot.all.mapTo(HashSet()) { iconStem(idFor(it)) }
+        if (signatures != dynamic) {
+            val infos = snapshot.picks.mapIndexed { rank, spec -> build(spec, rank) }
+            // Andere dynamische Shortcuts (etwa „Notruf“) bleiben stehen – ersetzt werden nur die Chats.
+            val others = ShortcutManagerCompat.getDynamicShortcuts(context).filter { !it.id.startsWith(PREFIX) && it.id !in legacy }
+            // Ein früher deaktivierter (angehefteter) Shortcut gehört wieder zu einem neuen Chat derselben Person.
+            ShortcutManagerCompat.enableShortcuts(context, infos)
+            if (!ShortcutManagerCompat.setDynamicShortcuts(context, others + infos)) {
+                // Im Hintergrund gedrosselt: einzeln nachschieben (nicht gedrosselt), überzählige Chats entfernen.
+                infos.forEach { ShortcutManagerCompat.pushDynamicShortcut(context, it) }
+                val keep = infos.mapTo(HashSet()) { it.id }
+                val stale = ShortcutManagerCompat.getDynamicShortcuts(context).map { it.id }.filter { it.startsWith(PREFIX) && it !in keep }
+                if (stale.isNotEmpty()) ShortcutManagerCompat.removeDynamicShortcuts(context, stale)
+            }
+            dynamic = signatures
+            published.putAll(signatures)
+            // Aus der Auswahl gefallene Shortcuts hat Android verworfen (außer angehefteten bzw. zwischengespeicherten):
+            // Braucht eine Benachrichtigung sie wieder, legt [shortcutFor] sie neu an.
+            val known = ShortcutManagerCompat.getShortcuts(context, ALL_FLAGS).mapTo(HashSet()) { it.id }
+            published.keys.retainAll(known)
+        }
+        cleanIcons(keepIcons, chats)
     }
+
+    /** Wie der Shortcut von [conv] jetzt aussähe; null, wenn der Chat keinen (mehr) haben soll. */
+    private suspend fun currentSpec(conv: ConversationEntity): ShortcutSpec? {
+        if (conv.selfKey != null || (conv.type == ConversationType.GROUP && !conv.active)) return null
+        val contact = conv.peerKey?.let { db.contacts().get(it) }
+        if (conv.type == ConversationType.DIRECT && (conv.peerKey == null || contact?.blocked == true)) return null
+        val ext = conv.peerKey?.takeIf { eu.threedns.meshup.networks.NetIds.isExternal(it) }?.let { db.net().extContact(it) }
+        return specOf(conv, conv.peerKey?.let { key -> Peer(contact?.displayName() ?: ext?.name ?: ChatRepository.fallbackName(key), contact?.avatarPath ?: ext?.avatarPath) })
+    }
+
+    /** Rang aus einer Signatur ([signature]); ohne eine 0. */
+    private fun rankOf(signature: String?): Int = signature?.substringBefore('|')?.toIntOrNull() ?: 0
 
     /**
      * Shortcut-ID für die Benachrichtigung eines Chats – legt den Shortcut an, falls es ihn noch
      * nicht gibt. Null für Pseudonym-Chats, Blockierte und verlassene Gruppen.
      */
     suspend fun shortcutFor(conv: ConversationEntity): String? {
-        if (conv.selfKey != null || (conv.type == ConversationType.GROUP && !conv.active)) return null
-        val contact = conv.peerKey?.let { db.contacts().get(it) }
-        if (conv.type == ConversationType.DIRECT && (conv.peerKey == null || contact?.blocked == true)) return null
-        val ext = conv.peerKey?.takeIf { eu.threedns.meshup.networks.NetIds.isExternal(it) }?.let { db.net().extContact(it) }
-        val spec = specOf(conv, conv.peerKey?.let { key -> Peer(contact?.displayName() ?: ext?.name ?: ChatRepository.fallbackName(key), contact?.avatarPath ?: ext?.avatarPath) })
+        val spec = currentSpec(conv) ?: return null
         mutex.withLock {
-            // Neu, oder Name bzw. Bild haben sich geändert (Bild inzwischen geholt): Benachrichtigung und Teilen-Menü zeigen
-            // das Symbol des Shortcuts – ein einmal mit Initialen angelegter bliebe sonst so. Der Rang bleibt, wie er war.
+            // Neu, oder Name bzw. Bild haben sich geändert (Bild inzwischen geholt), oder die Symboldatei fehlt: Benachrichtigung
+            // und Teilen-Menü zeigen das Symbol des Shortcuts – ein einmal mit Initialen angelegter bliebe sonst so. Der Rang
+            // bleibt, wie er war.
             val known = published[spec.id]
-            val rank = known?.substringBefore('|')?.toIntOrNull() ?: 0
+            val rank = rankOf(known)
             val wanted = signature(spec, rank)
-            if (known != wanted) {
+            // Ob es ihn noch gibt, sagt nur Android: Fehlt er, verwiese die Benachrichtigung auf nichts („invalid shortcut“).
+            val exists = known == wanted && withContext(Dispatchers.IO) {
+                ShortcutManagerCompat.getShortcuts(context, ALL_FLAGS).any { it.id == spec.id && it.isEnabled }
+            }
+            if (!exists || !iconFile(spec.id, wanted).isFile) {
                 withContext(Dispatchers.IO) {
                     val info = build(spec, rank)
                     ShortcutManagerCompat.enableShortcuts(context, listOf(info))
@@ -272,15 +319,25 @@ class ConversationShortcuts(
     }.onFailure { Log.w(TAG, "Shortcut-Symbol", it) }.getOrNull()
 
     private fun iconFile(id: String, signature: String): File {
-        val stem = id.removePrefix(PREFIX).filter { it.isLetterOrDigit() || it == '-' }.take(64)
         val hash = Integer.toHexString(signature.substringAfter('|').hashCode())
-        return File(iconDir, "${stem}_$hash.png")
+        return File(iconDir, "${iconStem(id)}_$hash.png")
     }
 
-    /** Alte Symbole löschen – nicht ganz frische: Benachrichtigungen können noch auf sie zeigen. */
-    private fun cleanIcons(keep: Set<String>) {
+    /** Erster Teil der Symboldateien eines Shortcuts (vor „_Prüfsumme.png“). */
+    private fun iconStem(id: String): String = id.removePrefix(PREFIX).filter { it.isLetterOrDigit() || it == '-' }.take(64)
+
+    /**
+     * Alte Symbole löschen. Die aktuellen ([keep]) bleiben. Ältere Fassungen noch bestehender Chats ([chats], Stämme) erst
+     * nach [OLD_ICON_KEEP_MS] – auf sie können Teilen-Menü und Vorschläge des Systems noch zeigen –, die gelöschter Chats nach
+     * [ICON_KEEP_MS] (Benachrichtigungen können noch eine Weile auf sie zeigen).
+     */
+    private fun cleanIcons(keep: Set<String>, chats: Set<String>) {
         val now = System.currentTimeMillis()
-        iconDir.listFiles()?.forEach { if (it.name !in keep && now - it.lastModified() > ICON_KEEP_MS) it.delete() }
+        iconDir.listFiles()?.forEach {
+            if (it.name in keep) return@forEach
+            val age = now - it.lastModified()
+            if (age > (if (it.name.substringBeforeLast('_') in chats) OLD_ICON_KEEP_MS else ICON_KEEP_MS)) it.delete()
+        }
     }
 
     companion object {
@@ -293,6 +350,11 @@ class ConversationShortcuts(
         private const val PREFIX = "chat:"
         private const val DEBOUNCE_MS = 2_000L
         private const val ICON_KEEP_MS = 24 * 3600_000L
+        private const val OLD_ICON_KEEP_MS = 30 * 24 * 3600_000L
+
+        /** Alle Shortcuts, die Android von uns kennt: dynamische, angeheftete und zwischengespeicherte. */
+        private const val ALL_FLAGS =
+            ShortcutManagerCompat.FLAG_MATCH_DYNAMIC or ShortcutManagerCompat.FLAG_MATCH_PINNED or ShortcutManagerCompat.FLAG_MATCH_CACHED
         private const val TAG = "Shortcuts"
 
         fun idFor(conversationId: String) = PREFIX + conversationId

@@ -181,28 +181,29 @@ class DemoData(private val c: AppContainer) {
     }
 
     /**
-     * Ein ungelesenes Foto mit Bildunterschrift von Lena – für die Benachrichtigung mit Bild (aufgeklappt groß, die
-     * Bildunterschrift darunter). Braucht die Demodaten.
+     * Ein ungelesenes Foto mit Bildunterschrift von Lena (bzw. [from]) – für die Benachrichtigung mit Bild (aufgeklappt groß,
+     * die Bildunterschrift darunter). [daysAgo] > 0: so alt – der Chat rückt dann nicht unter die letzten Chats, bleibt aber
+     * als Unterhaltung der Benachrichtigung im Teilen-Menü (zwischengespeicherter Shortcut). Braucht die Demodaten.
      */
-    suspend fun photoSample(lang: String) {
+    suspend fun photoSample(lang: String, from: String = "lena", daysAgo: Int = 0) {
         de = !lang.startsWith("en")
         people.forEach { keys[it.slot] = demoKey(it.slot) }
-        val lena = key("lena")
-        if (db.conversations().get(lena) == null) {
-            Log.w(TAG, "Fotobeispiel: erst Demodaten anlegen")
+        val chat = key(from)
+        if (db.conversations().get(chat) == null) {
+            Log.w(TAG, "Fotobeispiel: erst Demodaten anlegen (bzw. kein Chat mit $from)")
             return
         }
-        val now = System.currentTimeMillis()
+        val now = System.currentTimeMillis() - daysAgo * 24 * 3600_000L
         // Eigene ID (wie beim Formatbeispiel): Die fortlaufenden beginnen je Aufruf neu und gäbe es schon.
         val id = demoId("photo/$now")
         val bitmap = DemoImages.scene(Scene.LAKE_SUNSET, 1600, 1200, (now % 1000).toInt())
         val bytes = DemoImages.jpeg(bitmap, 86)
-        message(lena, lena, now, MessageKind.IMAGE, tr("Abendstimmung am See 🌅", "Sunset at the lake 🌅"), read = false) { m ->
+        message(chat, chat, now, MessageKind.IMAGE, tr("Abendstimmung am See 🌅", "Sunset at the lake 🌅"), read = false) { m ->
             m.copy(id = id, mediaPath = media.saveMessageImage(id, bytes), mediaWidth = bitmap.width, mediaHeight = bitmap.height)
         }
-        db.conversations().setLast(lena, id, now)
-        c.notifier.notifyConversation(lena)
-        Log.i(TAG, "Fotobeispiel angelegt: lena=$lena")
+        db.conversations().setLast(chat, id, now)
+        c.notifier.notifyConversation(chat)
+        Log.i(TAG, "Fotobeispiel angelegt: $from=$chat")
     }
 
     /**
