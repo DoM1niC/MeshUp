@@ -1,5 +1,5 @@
 'use strict';
-/* global MeshMentions, h, t, api, avatar, toast, errorText, canUse, openChat, openPanel, insertIntoField, S */
+/* global MeshMentions, h, t, api, avatar, toast, canUse, insertIntoField, openMemberInfo, S */
 
 /*
  * Erwähnungen in Gruppen am Computer und im Browser – wie in der App (Funktionsstufe 21 des Handys, Regeln in mentions.js):
@@ -12,7 +12,8 @@
  *    wie dieses; zuerst „@alle“ mit Gruppensymbol und Erklärung, dann die Mitglieder ohne mich (Profilbild bzw. Initialen,
  *    Name, Nummer im Netz), gefiltert nach dem Weitergetippten. ↑/↓ wählen, Enter oder Tab übernehmen (Enter sendet dann
  *    nicht), Esc schließt, Klick übernimmt. Die Mitglieder kommen aus „chatInfo“ (mentionName = so steht es im Text).
- *  - Ein Klick auf eine Erwähnung in einer Blase öffnet den Chat mit der Person samt ihrer Info („mentionChat“).
+ *  - Ein Klick auf eine Erwähnung in einer Blase öffnet die Info zur Person in der Leiste rechts (Stufe 26, wie in der App;
+ *    ältere Handys: ihren Chat samt Info über „mentionChat“), ebenso ein Klick auf Name bzw. Bild am Absender.
  */
 
 /** Offene Liste (höchstens eine): Feld, Einträge, Auswahl, Suche; dismissed = mit Esc geschlossen für dieses „@“. */
@@ -36,7 +37,7 @@ function loadMentionPeople(chat) {
     .then((info) => {
       const people = (info.members || [])
         .filter((m) => m.key)
-        .map((m) => ({ id: m.key, mentionName: m.mentionName || m.name, name: m.name || m.mentionName, detail: m.detail ?? null, avatarId: m.avatarId ?? null, me: !!m.me }));
+        .map((m) => ({ id: m.key, mentionName: m.mentionName || m.name, name: m.name || m.mentionName, detail: m.detail ?? null, avatarId: m.avatarId ?? null, me: !!m.me, anonymous: !!m.anonymous }));
       mentionPeopleCache.set(chat, { at: Date.now(), people });
       return people;
     })
@@ -240,18 +241,28 @@ function attachMentionSuggest(field, { box = null, chat = () => null, blocked = 
   field.addEventListener('blur', () => mentionSuggest.field === field && hideMentionSuggest());
 }
 
-/** Erwähnung in einer Blase angeklickt: Chat mit der Person öffnen, rechts ihre Info („mentionChat“, Stufe 21). */
-async function openMention(id) {
+/** Erwähnung in einer Blase angeklickt (nur, wenn das Handy sie als „open“ meldet): Info zur Person, name = so steht sie im Text. */
+function openMention(id, name = '') {
   const chat = S.open;
   if (!chat || !id || !canUse('mentions')) return;
-  try {
-    // „member“, nicht „id“: Das trägt jede Anfrage schon als Kennung der Antwort.
-    const r = await api.rpc('mentionChat', { chat, member: id });
-    await openChat(r.chat);
-    openPanel('info');
-  } catch (e) {
-    toast(errorText(e));
-  }
+  const p = mentionPeopleNow(chat)?.find((x) => x.id === id);
+  openMemberInfo(chat, { key: id, name: p?.name || name, avatarId: p?.avatarId ?? null });
+}
+
+/**
+ * Name bzw. Bild am Absender in einer Gruppe angeklickt: Info zum Mitglied – wie in der App nur zu anderen, nicht anonymen
+ * Mitgliedern (Liste wie für die Vorschläge aus „chatInfo“). Ausgetretene haben keine Info mehr.
+ */
+async function openSenderInfo(key, messageId) {
+  const chat = S.open;
+  if (!chat || !key) return;
+  const people = mentionPeopleNow(chat) || (await loadMentionPeople(chat));
+  if (S.open !== chat) return;
+  const p = people?.find((x) => x.id === key);
+  // Ohne Liste (Fehler) entscheidet das Handy.
+  if (people && (!p || p.me || p.anonymous)) return;
+  const m = S.msgs.find((x) => x.id === messageId);
+  openMemberInfo(chat, { key, name: p?.name || m?.sender || '', avatarId: p?.avatarId ?? m?.senderAvatarId ?? null });
 }
 
 // Klick daneben schließt die Liste (auch wenn das Feld dabei verschwindet).

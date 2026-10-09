@@ -5,7 +5,7 @@
    musicEl, isAudioFile, pauseMusic, musicPreview, toggleEmojiPanel, openReactionPicker, attachEmojiSuggest, updateEmojiSuggest, hideEmojiSuggest, emojiUsed,
    MeshNotify, MeshMotion, pollEnded, pollStatus, schedulePollRender, locreqState, locreqUntil, scheduleLocreqRender, locreqConfirm,
    MeshEmoticons, chatRowMenuButton, onChatRowContextMenu, onChatRowMenuKey, MeshImageFile, callDuration, MeshNetCaps,
-   videoNoteEl, sweepVideoNotes, MeshVideoNoteState, MeshMentions, attachMentionSuggest, setFieldMentions, fieldMentions, openMention, MeshAudioDevices */
+   videoNoteEl, sweepVideoNotes, MeshVideoNoteState, MeshMentions, attachMentionSuggest, setFieldMentions, fieldMentions, openMention, openSenderInfo, MeshAudioDevices */
 
 /*
  * Oberfläche von MeshUp am Computer. Alle Daten kommen per RPC vom Handy (window.meshup.rpc);
@@ -1483,11 +1483,18 @@ function onMessagesClick(e) {
     api.openExternal(a.dataset.url);
     return;
   }
-  // Erwähnung angeklickt: Chat mit der Person samt Info (mentionsuggest.js).
+  // Name bzw. Bild am Absender in einer Gruppe: Info zum Mitglied (panels.js) – wie in der App.
+  const sender = e.target.closest('[data-member]');
+  if (sender) {
+    e.stopPropagation();
+    openSenderInfo(sender.dataset.member, sender.closest('.msg')?.dataset.id);
+    return;
+  }
+  // Erwähnung angeklickt: Info zur Person (mentionsuggest.js).
   const mention = e.target.closest('.mention[role="link"]');
   if (mention) {
     e.stopPropagation();
-    openMention(mention.dataset.mention);
+    openMention(mention.dataset.mention, mention.textContent.replace(/^@/, ''));
     return;
   }
   // Uhr bzw. Häkchen an einer noch nicht zugestellten Nachricht: warum (Nachrichteninfo rechts).
@@ -1619,7 +1626,8 @@ function storyQuoteEl(m) {
 }
 
 function senderEl(m) {
-  return h('div', { class: 'sender', style: { color: senderColor(m.senderKey) } }, m.sender);
+  // Klick öffnet die Info zum Mitglied (onMessagesClick, wie in der App).
+  return h('div', { class: 'sender', 'data-member': m.senderKey || null, style: { color: senderColor(m.senderKey) } }, m.sender);
 }
 
 function imageEl(m) {
@@ -2378,6 +2386,16 @@ function gutterAvatarId(m, directAvatars) {
   return m.senderAvatarId ?? directAvatars.get(m.senderKey) ?? null;
 }
 
+/** Bild am Absender links neben der Blase; ein Klick öffnet die Info zum Mitglied (onMessagesClick). */
+function senderPicEl(m, directAvatars) {
+  const el = avatar(gutterAvatarId(m, directAvatars), 28, m.sender, m.senderKey);
+  if (m.senderKey) {
+    el.dataset.member = m.senderKey;
+    el.title = m.sender;
+  }
+  return el;
+}
+
 /** Eine Nachricht (bzw. ein Album) als Zeile im Verlauf: Profilbild in Gruppen, Blase, Aktionen beim Überfahren. */
 function messageRow(m, album, first, showSender, group, directAvatars) {
   const row = h('div', {
@@ -2387,7 +2405,7 @@ function messageRow(m, album, first, showSender, group, directAvatars) {
     'data-time': m.time,
   });
   if (group && !m.outgoing) {
-    row.append(h('div', { class: 'gutter' }, first ? avatar(gutterAvatarId(m, directAvatars), 28, m.sender, m.senderKey) : null));
+    row.append(h('div', { class: 'gutter' }, first ? senderPicEl(m, directAvatars) : null));
   }
   const count = plainText(m) ? emojiCount(m.text) : 0;
   // Videonotiz: runder Kreis ohne Blase (videonote.js); ältere Handys schicken file.videoNote nicht – dann ein Video.

@@ -165,13 +165,24 @@ test('Stufe 24: Karte wie in der App – „mapTile“, „liveStop“ und „li
 });
 
 test('Stufe 25: WhatsApp-Anrufe über die Bridge – nur Felder, keine neue Anfrage', () => {
-  assert.equal(C.API_LEVEL, 25);
+  assert.ok(C.API_LEVEL >= 25);
   assert.equal(C.FEATURE_LEVEL.netCalls, 25);
   assert.ok(!C.supports(24, 'netCalls'), 'ältere Handys schicken canCall nicht – keine Knöpfe');
   assert.ok(C.supports(25, 'netCalls'));
   // Angerufen wird wie bisher mit „callStart“ (Stufe 3), nur mit einem Netz-Chat.
   assert.equal(C.requiredLevel('callStart'), 3);
-  assert.equal(Math.max(...Object.values(C.REQUEST_LEVEL)), 24, 'Stufe 25 bringt keine neue Anfrage');
+  assert.equal(Math.max(...Object.entries(C.REQUEST_LEVEL).filter(([t]) => t !== 'memberInfo').map(([, n]) => n)), 24, 'Stufe 25 bringt keine neue Anfrage');
+});
+
+test('Stufe 26: Info zu einem Gruppenmitglied – „memberInfo“', () => {
+  assert.equal(C.API_LEVEL, 26);
+  assert.equal(C.requiredLevel('memberInfo'), 26);
+  assert.equal(C.FEATURE_LEVEL.memberInfo, 26);
+  assert.ok(!C.supports(25, 'memberInfo'), 'ältere Handys: Klick auf ein Mitglied öffnet wie bisher seinen Chat');
+  assert.ok(C.supports(26, 'memberInfo'));
+  // Der Rückweg für ältere Handys bleibt „mentionChat“ (Stufe 21).
+  assert.equal(C.requiredLevel('mentionChat'), 21);
+  assert.equal(Math.max(...Object.values(C.REQUEST_LEVEL)), 26, 'memberInfo ist die neueste Anfrage');
 });
 
 test('Veraltet ist, was eine Funktion dieses Computers nicht kann', () => {

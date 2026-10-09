@@ -98,6 +98,10 @@
  *      Anrufliste tragen canCall, „callStart“ mit so einem Chat ruft über die Bridge an (nur Sprache), das Ereignis
  *      „call“ nennt network und netLabel – der Computer zeigt „über WhatsApp“ und „Ton über deine Bridge“ statt
  *      „Ende-zu-Ende-verschlüsselt“. Ältere Handys: keine Knöpfe; Netz-Anrufe zeigt das Handy einem älteren Computer nicht
+ *  26  Info zu einem Gruppenmitglied wie „Info anzeigen“ in der App: „memberInfo“ {chat, member} → wie „chatInfo“ eines
+ *      Einzelchats (MeshUp-Kontakt bzw. Kontakt im Netz) samt chat = dem Einzelchat, wenn es ihn schon gibt – ohne einen
+ *      anzulegen (Fehler NOT_ALLOWED: kein Mitglied, ich, anonym). Ohne neue Stufe dazu chat an „chatInfo“ eines
+ *      Einzelchats. Ältere Handys: Ein Klick auf ein Mitglied öffnet wie bisher den Chat mit ihm samt Info („mentionChat“)
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -107,7 +111,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 25;
+  const API_LEVEL = 26;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -132,6 +136,7 @@
   const LEVEL_22 = 'netMember netMemberCandidates';
   const LEVEL_23 = 'storyShare storyForward';
   const LEVEL_24 = 'mapTile liveStop liveMap';
+  const LEVEL_26 = 'memberInfo';
 
   /** Anfrage → nötige Stufe; was hier fehlt, gibt es seit Stufe 1. */
   const REQUEST_LEVEL = Object.freeze(
@@ -152,6 +157,7 @@
       ...LEVEL_22.split(' ').map((t) => [t, 22]),
       ...LEVEL_23.split(' ').map((t) => [t, 23]),
       ...LEVEL_24.split(' ').map((t) => [t, 24]),
+      ...LEVEL_26.split(' ').map((t) => [t, 26]),
     ]),
   );
 
@@ -201,6 +207,8 @@
     liveMap: 24,
     // WhatsApp-Anrufe über die eigene Bridge: canCall an Netz-Chats und in der Anrufliste, „callStart“ mit einem Netz-Chat.
     netCalls: 25,
+    // Info zu einem Gruppenmitglied in der Leiste rechts („memberInfo“), ohne seinen Chat zu öffnen.
+    memberInfo: 26,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

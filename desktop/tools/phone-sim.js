@@ -19,7 +19,8 @@
  * Chat (storyChat); mit --stories gibt es dafür fremde Status: Lucas (MeshUp-Kontakt, Chat „Lucas Brandt“) und Oma Gerda
  * (über WhatsApp, ihr Einzelchat entsteht erst „über die Bridge“). Mit --api 21 Erwähnungen (mentions an Nachrichten, mention
  * in der Chatliste, mentionName/detail in „chatInfo“, „mentionChat“); mit --mentions erwähnt Tom in „Schweden 2026“ mich,
- * Steven und alle. Beantwortet werden die Anfragen auf jeder Stufe.
+ * Steven und alle. Mit --api 26 die Info zu einem Gruppenmitglied („memberInfo“, ohne einen Chat anzulegen). Beantwortet
+ * werden die Anfragen auf jeder Stufe.
  *
  * Mit --videos hat der Chat „Mama“ Videos (mit ffmpeg erzeugt, H.264 + AAC, in desktop/build-test/
  * phone-sim): ein kurzes, ein hohes, ein GIF-artiges ohne Ton, ein langes, das langsam kommt, und
@@ -894,6 +895,9 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
   const textSends = [];
   const edits = [];
   const mentionChats = [];
+  // Stufe 26: gefragte Infos zu Mitgliedern; bin ich Admin in „Schweden 2026“, gibt es dort ein anonymes Mitglied?
+  const memberInfos = [];
+  const group = { admin: true, anonymous: null };
   const handler = (req) => fileOrDemo(req, () => {
     switch (req.t) {
       case 'profile':
@@ -1209,6 +1213,31 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
         const found = chats.find((c) => !c.group && !c.broadcast && c.peerKey === member.key);
         return { chat: found ? found.id : member.key };
       }
+      case 'memberInfo': {
+        // Wie DesktopApi.memberInfo (Stufe 26): wie „chatInfo“ eines Einzelchats, ohne einen anzulegen – nicht zu mir und
+        // nicht zu anonymen Mitgliedern.
+        memberInfos.push({ chat: req.chat, member: req.member });
+        const member = req.chat === 'g1' ? GROUP_MEMBERS.find((m) => m.key === req.member) : null;
+        if (!member) throw coded('Nicht erlaubt', 'NOT_ALLOWED');
+        const found = chats.find((c) => !c.group && !c.broadcast && c.peerKey === member.key);
+        const contact = contactList.find((c) => c.key === member.key);
+        return {
+          group: false,
+          key: member.key,
+          shortId: member.key.slice(0, 16),
+          name: contact?.name ?? found?.title ?? member.mentionName,
+          alias: null,
+          about: contact?.about ?? null,
+          avatarId: null,
+          bannerId: null,
+          saved: !!(contact || found),
+          verified: false,
+          blocked: false,
+          disappearing: found ? 0 : null,
+          groups: [{ id: 'g1', title: 'Schweden 2026', avatarId: null }],
+          chat: found?.id ?? null,
+        };
+      }
       case 'chatInfo':
         if (req.chat === 'bl11') {
           return { group: false, broadcast: true, title: chats.find((c) => c.id === 'bl11').title, name: null, autoName: `${recipients.length} Empfänger`, max: 256, recipients };
@@ -1219,12 +1248,13 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
           title: 'Schweden 2026',
           avatarId: null,
           active: true,
-          admin: true,
+          admin: group.admin,
           anonymous: false,
           disappearing: 0,
           members: [
-            { key: 'ab'.repeat(32), name: 'Anna', mentionName: 'Anna', detail: null, me: true, admin: true, anonymous: false, avatarId: null },
+            { key: 'ab'.repeat(32), name: 'Anna', mentionName: 'Anna', detail: null, me: true, admin: group.admin, anonymous: false, avatarId: null },
             ...GROUP_MEMBERS.map((m) => ({ ...m, detail: m.mentionName !== m.name ? m.mentionName : null, me: false, admin: false, anonymous: false, avatarId: null })),
+            ...(group.anonymous ? [{ ...group.anonymous, mentionName: group.anonymous.name, detail: null, me: false, admin: false, anonymous: true, avatarId: null }] : []),
           ],
         };
       case 'contacts':
@@ -1296,6 +1326,14 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
   handler.textSends = textSends;
   handler.edits = edits;
   handler.mentionChats = mentionChats;
+  // Stufe 26: Infos zu Mitgliedern; Admin-Rolle und ein anonymes Mitglied ({key, name}) in „Schweden 2026“ umschalten.
+  handler.memberInfos = memberInfos;
+  handler.setGroupAdmin = (admin) => {
+    group.admin = !!admin;
+  };
+  handler.setAnonymousMember = (member) => {
+    group.anonymous = member;
+  };
   /** Tom erwähnt mich, Steven und alle in „Schweden 2026“ (ungelesen: „@“ in der Chatliste). */
   handler.addMentionDemo = () => {
     const text = '@Anna kannst du @Steven Burghardt fragen? @alle bitte bis Freitag';

@@ -107,6 +107,12 @@ Was geht:
   Mitglieder“. Ab Stufe 22 wie in der App **Mitglieder verwalten**: Klick auf ein Mitglied → „Nachricht an …“,
   „Aus der Gruppe entfernen“, in Matrix „Bannen“ (mit Grund), „Mitglieder hinzufügen“ (Kontakte des Netzes bzw. per
   Nummer oder Kennung), Gebannte mit „Entbannen“, Eingeladene mit „Zurückziehen“
+- **Info zu einem Mitglied** (ab Stufe 26) wie „Info anzeigen“ in der App: Klick auf ein Mitglied in der Gruppeninfo
+  (als Admin bzw. mit Verwaltungsrechten im Menü „Info anzeigen“), auf Name oder Bild am Absender im Verlauf oder auf
+  eine Erwähnung öffnet rechts die Info – bei MeshUp-Mitgliedern Kurzkennung, Info, gemeinsame Gruppen und Blockieren,
+  bei Kontakten im Netz Plakette, Nummer und Online-Status; oben „Nachricht“ (bei MeshUp-Mitgliedern auch Sprach- und
+  Videoanruf). Der Einzelchat entsteht erst beim Klick auf „Nachricht“; „Zurück“ führt zur Gruppeninfo mit Suche und
+  Stelle. Nicht zu mir und nicht zu anonymen Mitgliedern. Ältere Handys: Klick öffnet wie bisher den Chat samt Info
 - Neuer Chat mit Kontakten – ab Stufe 17 auch mit **Kontakten aus WhatsApp** (Abschnitt „Über WhatsApp“, der Chat
   entsteht über die Bridge wie beim Weiterleiten) –, **neue Gruppe**
 - **Status:** ansehen, beantworten und liken (Herz neben „Antworten“), eigene Text- und
@@ -643,6 +649,7 @@ node tools/perf-bench.js --dir "$PWD/build-test/perf" [--app <älterer desktop-O
 node tools/mention-e2e.js --dir "$PWD/build-test/mention" --shots build-test/shots  # Erwähnungen in Gruppen (Stufe 21): „@“ in der Chatliste, Blase mit eigenen Namen und stärkerer eigener Erwähnung, Klick → Chat mit Info, Vorschläge über dem Feld (zuerst „@alle“, ohne mich, gefiltert; Enter/Tab/Klick ohne Senden, Esc), Rücktaste löscht ganz, Senden/Bearbeiten mit mentions, Entwurf, kein „@“ im Einzelchat bzw. mit älterer App, hell/dunkel (Ports 47665, 9525)
 node tools/emoji-e2e.js --dir "$PWD/build-test/emoji" --shots build-test/shots  # Emoji-Auswahl und „:“-Vorschläge: Suche, Kategorien, Zuletzt verwendet, Hautfarbe, Tastatur, :bee → 🐝 ohne Senden, :bee: sofort, nichts bei 12:30/URLs/:Data/:data (Enter sendet), Esc lässt das Wort stehen, Bearbeiten, Status, Reaktionen, hell/dunkel (Ports 47645, 9503)
 node tools/emoticons-e2e.js --dir "$PWD/build-test/emoticons" --shots build-test/shots  # Emoticons → Emojis: Leerzeichen/Umschalt+Enter, Senden am Ende, Rücktaste und Strg+Z holen zurück, nichts in Links/8:30/Code, :-P und :Data ohne Vorschläge, :bee: einmal, Neuzeichnen, Bearbeiten, Text-Status, Bildunterschriften (Sendedialog, Foto-Status), Schalter im ⋮-Menü (Ports 47571, 9571)
+node tools/memberinfo-e2e.js --dir "$PWD/build-test/memberinfo" --shots build-test/shots  # Info zu einem Gruppenmitglied (Stufe 26): Menü des Admins mit „Info anzeigen“, ohne Admin direkt, nicht zu mir bzw. anonymen, Name/Bild am Absender und Erwähnung → Info, „Nachricht“ mit und ohne Einzelchat, kein Chat beim Ansehen, WhatsApp-Gruppe mit und ohne Verwaltung, „Zurück“ mit Suche und Stelle, Esc, Chatwechsel, Stufe 21 wie bisher, hell/dunkel (Ports 47571, 9571)
 node tools/netmember-e2e.js --dir "$PWD/build-test/netmember" --shots build-test/shots  # Mitglieder in Gruppen (Stufe 22): Zahl aller (memberCount) und „… und 1194 weitere“, Suche ab 15 Mitgliedern (ohne Akzente, Nummer, keine Treffer, Reihenfolge), Menü am Mitglied (Nachricht, entfernen, bannen mit Grund), Kreis, Neuladen mit stehender Suche, Entbannen, Einladung zurückziehen, Fehler der Bridge als Hinweis, hinzufügen aus den Kontakten bzw. per Kennung, MeshUp-Gruppe mit Suche, ältere App ohne Verwaltung (Ports 47552, 9552)
 node tools/netavatar-e2e.js --dir "$PWD/build-test/netavatar" --shots build-test/shots  # Profilbilder in WhatsApp-Gruppen: am Absender (auch Sprachnachricht) und bei den Teilnehmern der Gruppeninfo, ohne Bild Initialen, ältere App wie bisher (Ports 47548, 9548)
 node tools/chatmenu-e2e.js --dir "$PWD/build-test/chatmenu" --shots build-test/shots  # Menü zum Chat in der Chatliste: Rechtsklick an der Maus, Pfeil beim Überfahren, Tastatur, Einträge je Art Chat (auch über eine Bridge), jede Aktion mit Anfrage und gezielt nachgezogener Zeile (FLIP beim Anheften), Rückfragen, Löschen des offenen Chats, ältere App ausgegraut (Ports 47310, 9310)
@@ -852,6 +859,11 @@ Gleich wie in der Android-App (`desktop/DesktopLink.kt`, `DesktopBridge.kt`):
     (eigener Status), `START_FAILED` (kein Chat möglich, etwa Bridge nicht erreichbar). Ältere Handys: bei
     MeshUp-Kontakten `startChat {key}`, bei Status aus einem anderen Netz nicht angeboten (Funktion `storyChat` in
     `phonecompat.js`, Weg in `storymedia.js` `chatWay`)
+  - Stufe 26 – Info zu einem Gruppenmitglied wie „Info anzeigen“ in der App (Handy: `desktop/DesktopMemberInfo.kt`):
+    `memberInfo {chat, member}` → wie `chatInfo` eines Einzelchats (MeshUp-Kontakt bzw. Kontakt im Netz) samt `chat` =
+    dem Einzelchat, wenn es ihn schon gibt – ohne einen anzulegen. Fehler `NOT_ALLOWED` (kein Mitglied, ich, anonym).
+    Ohne Stufe dazu `chat` an `chatInfo` eines Einzelchats. Ältere Handys: Klick auf ein Mitglied, seinen Namen am
+    Absender bzw. eine Erwähnung öffnet den Chat samt Info über `mentionChat` (Funktion `memberInfo` in `phonecompat.js`)
   - Stufe 22 – Mitglieder einer Netz-Gruppe verwalten wie in der Netz-Info der App (Handy: `desktop/DesktopNetMembers.kt`,
     Bridge-Link 1.14): `chatInfo` nennt `memberActions` (kick, ban, unban, invite, revoke), `reason`, `banned` und
     `invited`; `netMember {chat, member | identifier, action, reason?}` → `{}` bzw. `{pending: true}` (Fehler

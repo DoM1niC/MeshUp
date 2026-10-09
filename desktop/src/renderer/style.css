@@ -5892,6 +5892,50 @@ body:has(.compose-row.recording) .toast {
   font-weight: 500;
 }
 
+/* Info zu einem Gruppenmitglied: Nachricht und Anrufe unter dem Namen – wie die Knöpfe der Kontaktinfo in der App. */
+.info-pills {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.info-pill {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  min-width: 88px;
+  padding: 12px 10px 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  color: var(--accent);
+  font-size: 13px;
+}
+
+.info-pill:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.info-pill:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.info-pill span {
+  color: var(--text);
+}
+
+/* Name und Bild am Absender in Gruppen öffnen die Info zum Mitglied. */
+.msg .sender[data-member],
+.msg .gutter .avatar[data-member] {
+  cursor: pointer;
+}
+
+.msg .sender[data-member]:hover {
+  text-decoration: underline;
+}
+
 .info-id {
   font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
   color: var(--text-2);

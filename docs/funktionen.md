@@ -530,6 +530,9 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   Netzes bzw. per Nummer oder Kennung), sobald das Netz es erlaubt – in Matrix oft für alle. Gebannte mit „Entbannen“,
   Eingeladene mit „Zurückziehen“. Große Gruppen zeigen die Zahl aller Mitglieder und „… und 234 weitere“. Am Computer
   ab Funktionsstufe 22 (siehe netze.md, Bridge-Link 1.14)
+- **Info zu einem Mitglied:** Antippen eines Mitglieds (als Admin im Menü „Info anzeigen“), seines Namens bzw. Bilds im
+  Verlauf oder einer Erwähnung öffnet seine Kontakt-Info bzw. Netz-Info – in der App und am Computer bzw. im Browser
+  (dort rechts neben dem Chat, ab Funktionsstufe 26, ohne dafür einen Chat anzulegen). Nicht zu anonymen Mitgliedern
 
 ## Broadcast-Listen
 
