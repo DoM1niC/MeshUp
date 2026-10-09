@@ -422,8 +422,9 @@ async function main() {
     await page.send('Runtime.enable');
     await waitFor('verbunden mit Anruf-Fähigkeit', () => page.eval('S.app?.connected && S.app.calls === 1 && S.chats.length === 2'), 15000);
     check('Hello mit „calls“ kommt in der Oberfläche an', true);
-    const permissions = await page.eval("Promise.all(['camera', 'microphone', 'geolocation'].map((name) => navigator.permissions.query({ name }).then((p) => p.state)))");
-    check('Kamera und Mikrofon für die eigene Oberfläche erlaubt, anderes nicht', permissions.join() === 'granted,granted,denied', permissions.join());
+    const permissions = await page.eval("Promise.all(['camera', 'microphone', 'geolocation', 'midi'].map((name) => navigator.permissions.query({ name }).then((p) => p.state)))");
+    // Standort seit der Karte (eigener Punkt, bleibt auf dem Computer).
+    check('Kamera, Mikrofon und Standort für die eigene Oberfläche erlaubt, anderes nicht', permissions.join() === 'granted,granted,granted,denied', permissions.join());
 
     // ------------------------------------------------------------ Knöpfe
     await page.eval("openChat('aa11')");
@@ -586,6 +587,34 @@ async function main() {
     const pixels = await page.eval("(() => { const c = CALL.canvas; const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let bright = 0; for (let i = 0; i < d.length; i += 4 * 97) if (d[i] + d[i + 1] + d[i + 2] > 150) bright++; return { w: c.width, h: c.height, bright }; })()");
     check('Zeichenfläche zeigt das Bild', pixels.w > 0 && pixels.bright > 100, `${pixels.w}×${pixels.h}, ${pixels.bright} helle Proben`);
     await page.shot(shots, '07-video');
+
+    // Eigene Kamera aus und wieder an, während die Gegenseite sendet: Ihr Bild läuft weiter, und meins kommt danach mit
+    // einem Schlüsselbild und fortlaufenden Nummern zurück (so braucht es auch die Bridge für WhatsApp).
+    if (!echo) {
+      const drawn = () => page.eval(`CALL.video.receiver('${PEER}').stats.drawn`);
+      const lastSeq = wire.frames(Math.max(0, wire.video.length - 40)).at(-1)?.seq ?? -1;
+      const drawnBefore = await drawn();
+      mark = Date.now();
+      await page.click('#call-layer .call-pill .call-ctl:nth-child(2) button');
+      const camOff = await rpc('callCamera', mark);
+      update({ cameraOn: false });
+      await sleep(1500);
+      const drawnOff = await drawn();
+      check('Eigene Kamera aus: Bild der Gegenseite läuft weiter', camOff.on === false && drawnOff - drawnBefore > 20 && !(await page.eval('CALL.canvas.hidden')), `${drawnOff - drawnBefore} Bilder gezeichnet`);
+      videoFrom = wire.video.length;
+      mark = Date.now();
+      await page.click('#call-layer .call-pill .call-ctl:nth-child(2) button');
+      const camOn = await rpc('callCamera', mark);
+      update({ cameraOn: true });
+      await sleep(1500);
+      const again = wire.frames(videoFrom);
+      const drawnOn = await drawn();
+      check(
+        'Kamera wieder an: eigenes Bild ab einem Schlüsselbild mit fortlaufender Nummer, Gegenseite läuft weiter',
+        camOn.on === true && again.length > 10 && again[0].keyframe && again[0].seq > lastSeq && drawnOn - drawnOff > 20,
+        again[0] ? `${again.length} Bilder ab Nr. ${again[0].seq} (vorher bis ${lastSeq}), Gegenseite ${drawnOn - drawnOff} gezeichnet` : 'keine Bilder',
+      );
+    }
 
     // Signale: Schlüsselbild auf Anforderung, Stau senkt die Bitrate, verworfenes Bild ebenso.
     await sleep(1100);
