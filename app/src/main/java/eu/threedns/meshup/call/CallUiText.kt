@@ -26,6 +26,8 @@ object CallUiText {
         CallPhase.RINGING -> texts.get(R.string.call_ringing)
         CallPhase.INCOMING -> when {
             s.group -> texts.get(R.string.call_group_incoming, s.inviter ?: "")
+            // Anruf über eine Bridge: „WhatsApp-Anruf“.
+            s.net != null -> texts.get(R.string.net_call_incoming, s.net.label)
             else -> texts.get(if (s.video) R.string.video_incoming else R.string.call_incoming_voice)
         }
         CallPhase.CONNECTED -> duration(elapsed(s, now))

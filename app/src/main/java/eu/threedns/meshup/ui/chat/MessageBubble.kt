@@ -364,6 +364,8 @@ data class BubbleActions(
     val onClick: () -> Unit,
     /** Name des Netzes im offenen Netz-Chat („WhatsApp“), etwa für „Live-Standort (in WhatsApp)“; null = MeshUp-Chat. */
     val network: String? = null,
+    /** Netz-Chat, der sich über die Bridge anrufen lässt: Anruf-Einträge zeigen „Antippen zum Zurückrufen“ statt „über WhatsApp“. */
+    val netCallBack: Boolean = false,
     val onLongClick: () -> Unit,
     val onReply: () -> Unit,
     /** Nach links wischen: diese eigene Nachricht bearbeiten; null = nicht bearbeitbar (bzw. Geste abgeschaltet). */
@@ -886,7 +888,7 @@ private fun Bubble(
                             )
                         }
                     }
-                    m.kind == MessageKind.CALL -> CallContent(row, actions.onCallBack, actions.network)
+                    m.kind == MessageKind.CALL -> CallContent(row, actions.onCallBack, actions.network?.takeIf { !actions.netCallBack })
                     m.kind == MessageKind.LOCATION -> LocationContent(
                         row,
                         actions,
@@ -1543,8 +1545,8 @@ private fun fileColor(mime: String): Color = when {
 }
 
 /**
- * Anruf im Chat. [network] = Name des Netzes im Netz-Chat (Anrufe dort kommen über die Bridge, Bridge-Link 1.9): statt
- * „Antippen zum Zurückrufen“ steht „über WhatsApp“ – zurückrufen geht nur am Handy.
+ * Anruf im Chat. [network] = Name des Netzes im Netz-Chat, der sich nicht über die Bridge anrufen lässt (Bridge-Link 1.9):
+ * statt „Antippen zum Zurückrufen“ steht „über WhatsApp“ – zurückrufen geht dann nur am Handy.
  */
 @Composable
 private fun CallContent(row: MessageRow, onCallBack: () -> Unit, network: String? = null) {

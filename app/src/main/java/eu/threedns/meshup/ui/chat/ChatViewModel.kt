@@ -1160,10 +1160,19 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
     suspend fun nameOf(key: String): String = repo.displayName(key)
 
     fun startCall(video: Boolean = false): String? {
-        // Netz-Chats: keine Anrufe über MeshUp (die Knöpfe fehlen dort ohnehin).
-        val key = conversation.value?.takeIf { it.type != ConversationType.NETWORK }?.peerKey ?: return null
+        val conv = conversation.value ?: return Strings.get(R.string.desktop_error_chat_not_found)
+        // Netz-Chat (WhatsApp …, Stufe 3): Sprachanruf über die Bridge – Video gibt es dort noch nicht.
+        if (conv.type == ConversationType.NETWORK) return c.calls.startNetCall(conv)
+        val key = conv.peerKey ?: return Strings.get(R.string.desktop_error_chat_not_found)
         return c.calls.startCall(key, video)
     }
+
+    /** Netz-Chat, der sich über seine Bridge anrufen lässt (Einzelchat, Bridge mit call.v2, Fähigkeit „call“ des Chats). */
+    val netCallable: StateFlow<Boolean> = combine(conversation, c.networks.callBridges) { conv, _ -> c.networks.canCall(conv) }.state(false)
+
+    /** Einzelchat mit einer gekoppelten Bridge selbst – dort gibt es keine Anrufknöpfe (die Bridge ist kein Gesprächspartner). */
+    val isBridgeChat: StateFlow<Boolean> =
+        combine(conversation, c.db.net().observeBridges()) { conv, bridges -> conv?.peerKey != null && bridges.any { it.key == conv.peerKey } }.state(false)
 
     /** Gruppenanruf mit [members], mit [video] als Gruppen-Videoanruf. Liefert eine Fehlermeldung oder null. */
     suspend fun startGroupCall(members: Collection<String>, video: Boolean = false): String? =

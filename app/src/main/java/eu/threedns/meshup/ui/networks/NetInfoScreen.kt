@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.outlined.Archive
+import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.NotificationsOff
@@ -82,7 +83,7 @@ import kotlinx.coroutines.launch
 /**
  * Info zu einem Netz-Chat bzw. einem Kontakt in einem anderen Netz ([id] = `x:`-ID, Plan „MeshUp-Bridges“ §7.5): Name,
  * Plakette, Kennungen (Telefonnummer), Teilnehmer und die ehrliche Kennzeichnung – keine Sicherheitsnummer, kein
- * „verifiziert“, keine Anrufe über MeshUp. Das Profilbild öffnet sich beim Antippen groß wie bei MeshUp-Kontakten (es ist
+ * „verifiziert“; Anrufe nur als Sprachanruf über die Bridge, wo sie und der Chat es können (Stufe 3). Das Profilbild öffnet sich beim Antippen groß wie bei MeshUp-Kontakten (es ist
  * schon das große Bild des Netzes); der Online-Status steht live darunter (Bridge-Link 1.4).
  *
  * Netz-Gruppen (Bridge-Link 1.14): Teilnehmer lazy (große Matrix-Räume kommen mit bis zu 1000 Einträgen, die Zahl aller
@@ -112,6 +113,8 @@ fun NetInfoScreen(id: String) {
     val title = conv?.title?.takeIf { it.isNotBlank() } ?: contact?.name?.takeIf { it.isNotBlank() } ?: stringResource(R.string.net_unknown_contact)
     val identifiers = remember(contact) { contact?.let { networks.identifiersOf(it) }.orEmpty() }
     val bridges by net.observeBridges().collectAsStateWithLifecycle(emptyList())
+    val callBridges by networks.callBridges.collectAsStateWithLifecycle()
+    val context = androidx.compose.ui.platform.LocalContext.current
     val bridge = bridges.firstOrNull { it.key == (conv?.bridgeKey ?: contact?.bridgeKey) }
     val bridgeName = bridge?.name
     // Einzelchat mit diesem Kontakt (von der Info eines Gruppenmitglieds aus).
@@ -312,6 +315,28 @@ fun NetInfoScreen(id: String) {
             }
             item(key = "settings") {
                 Column(Modifier.fillMaxWidth()) {
+                    // Sprachanruf über die Bridge (Stufe 3) – im Einzelchat bzw. aus der Info eines Kontakts mit Einzelchat.
+                    val callChat = (conv ?: dm)?.takeIf { callBridges.isNotEmpty() && networks.canCall(it) }
+                    if (callChat != null) {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    val error = container.calls.startNetCall(callChat)
+                                    if (error != null) {
+                                        scope.launch { snackbar.showSnackbar(error) }
+                                    } else {
+                                        context.startActivity(eu.threedns.meshup.call.CallActivity.intent(context, null))
+                                    }
+                                }
+                                .padding(horizontal = 20.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Outlined.Call, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.width(28.dp))
+                            Text(stringResource(R.string.net_call_action, networkName), style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
                     if (conv != null) {
                         Row(
                             Modifier

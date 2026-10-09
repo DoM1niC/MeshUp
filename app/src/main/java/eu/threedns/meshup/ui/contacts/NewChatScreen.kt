@@ -71,7 +71,12 @@ fun NewChatScreen(forCall: Boolean) {
     val container = LocalContainer.current
     val nav = LocalNavigator.current
     val context = LocalContext.current
-    val contacts by container.repository.savedContacts().collectAsStateWithLifecycle(emptyList())
+    val saved by container.repository.savedContacts().collectAsStateWithLifecycle(emptyList())
+    // Anrufen: nie die Bridge selbst (sie ist kein Gesprächspartner) – ihre Kontakte stehen unten „über WhatsApp“.
+    val contacts = remember(saved, forCall) { if (forCall) saved.filter { !container.networks.isBridge(it.key) } else saved }
+    // Anrufen: Netz-Einzelchats, die sich über ihre Bridge anrufen lassen (Stufe 3, nur Sprache), je Netz.
+    val netCallTargets by container.networks.callTargets.collectAsStateWithLifecycle()
+    val netCalls = if (forCall) netCallTargets else emptyList()
     val peers by container.engine.peers.collectAsStateWithLifecycle()
     val online = peers.map { it.account }.toSet()
     val snackbar = remember { SnackbarHostState() }
@@ -200,6 +205,51 @@ fun NewChatScreen(forCall: Boolean) {
             }
             // Abschnitte „über WhatsApp“, „über Snapchat“ … (die Netze der Bridges) unter den MeshUp-Kontakten.
             for (netChat in netChats) netNewChatItems(netChat)
+            // Anrufen: Netz-Kontakte mit anrufbarem Einzelchat, je Netz ein Abschnitt „über WhatsApp“.
+            for ((network, targets) in netCalls.groupBy { it.network }) {
+                val label = container.networks.displayName(network)
+                item(key = "net-call-head-$network") {
+                    Text(
+                        stringResource(R.string.net_badge_via, label),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp),
+                    )
+                }
+                items(targets, key = { "net-call-" + it.conversationId }) { t ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                scope.launch {
+                                    val error = container.calls.startNetCall(t.conversationId)
+                                    if (error != null) {
+                                        snackbar.showSnackbar(error)
+                                    } else {
+                                        nav.back()
+                                        context.startActivity(CallActivity.intent(context, null))
+                                    }
+                                }
+                            }
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Avatar(t.avatarPath, AvatarList, name = t.name, colorKey = t.peerKey)
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(t.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                stringResource(R.string.net_call_action, label),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Icon(Icons.Outlined.Call, null, tint = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
         }
     }
 }

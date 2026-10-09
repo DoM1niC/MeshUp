@@ -55,7 +55,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.draw.clip
+import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.stringResource
@@ -103,6 +105,10 @@ fun CallsTab(vm: HomeViewModel, onMessage: (String) -> Unit) {
     val online = peers.map { it.key }.toSet()
     val colors = MeshTheme.chat
     val groups = remember(calls) { groupCalls(calls) }
+    // Netz-Chats, die sich über ihre Bridge anrufen lassen (Stufe 3): dort gibt es einen Rückruf-Knopf (nur Sprache).
+    val netTargets by container.networks.callTargets.collectAsStateWithLifecycle()
+    val netCallable = remember(netTargets) { netTargets.mapTo(HashSet()) { it.conversationId } }
+    val scope = rememberCoroutineScope()
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
         item {
@@ -138,9 +144,10 @@ fun CallsTab(vm: HomeViewModel, onMessage: (String) -> Unit) {
         items(groups, key = { it.row.call.id }) { group ->
             val row = group.row
             val call = row.call
-            // Anruf in einem anderen Netz (Bridge-Link 1.9): groupId ist der Netz-Chat – auch bei Einzelchats. Annehmen und
-            // zurückrufen gehen nur am Handy; der Eintrag führt in den Chat, einen Rückruf-Knopf gibt es nicht.
+            // Anruf in einem anderen Netz (Bridge-Link 1.9): groupId ist der Netz-Chat – auch bei Einzelchats. Der Eintrag führt in
+            // den Chat; einen Rückruf-Knopf gibt es nur, wenn sich der Chat über die Bridge anrufen lässt (Stufe 3).
             val network = if (NetIds.isExternal(call.groupId)) container.networks.displayName(row.network) else null
+            val netCallBack = network != null && call.groupId in netCallable
             // Gruppenanrufe mit Name und Bild der Gruppe; sie führen in den Gruppenchat.
             val groupId = call.groupId
             val groupCall = groupId != null && (network == null || (row.netKind != null && row.netKind != Networks.KIND_DM))
@@ -198,7 +205,15 @@ fun CallsTab(vm: HomeViewModel, onMessage: (String) -> Unit) {
                     }
                 }
                 // Zurückrufen wie zuletzt: Videoanrufe wieder per Video; Gruppen im Gruppenchat (dort mit Auswahl). Anrufe aus
-                // einem anderen Netz: kein Knopf – ein MeshUp-Anruf an einen WhatsApp-Kontakt ginge ins Leere.
+                // einem anderen Netz: über die Bridge, nur Sprache – und nur, wenn der Chat das kann; sonst kein Knopf.
+                if (netCallBack) IconButton(onClick = {
+                    scope.launch {
+                        val error = container.calls.startNetCall(groupId!!)
+                        if (error != null) onMessage(error) else context.startActivity(CallActivity.intent(context, null))
+                    }
+                }) {
+                    Icon(Icons.Outlined.Call, stringResource(R.string.net_call_action, network.orEmpty()))
+                }
                 if (network == null) IconButton(onClick = {
                     if (groupId != null) {
                         nav.open(Chat(groupId))
