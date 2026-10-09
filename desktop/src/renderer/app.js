@@ -2300,6 +2300,17 @@ function callEl(m) {
   const c = m.call;
   const text = h('div', { class: 'call-text' }, h('span', {}, m.text || t('voice_call')));
   if (c?.sec > 0) text.append(h('small', { class: 'call-duration' }, callDuration(c.sec * 1000)));
+  // Netz-Einzelchat, den das Handy als anrufbar meldet (Stufe 25): Klick ruft über die Bridge zurück (nur Sprache).
+  const chat = currentChat();
+  if (chat?.network && netCallable(chat)) {
+    const label = t('call_start_net', { network: chat.netLabel || chat.network });
+    return h(
+      'div',
+      { class: `${c?.missed ? 'call missed' : 'call'} call-back`, role: 'button', tabindex: '0', title: label, onclick: () => !callBusy() && startCall(chat, false) },
+      icon('call'),
+      text,
+    );
+  }
   return h('div', { class: c?.missed ? 'call missed' : 'call' }, icon('call'), text);
 }
 

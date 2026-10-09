@@ -155,13 +155,23 @@ test('Stufe 23: Status in Chats teilen und weiterleiten – „storyShare“ und
 });
 
 test('Stufe 24: Karte wie in der App – „mapTile“, „liveStop“ und „liveMap“', () => {
-  assert.equal(C.API_LEVEL, 24);
+  assert.ok(C.API_LEVEL >= 24);
   for (const t of ['mapTile', 'liveStop', 'liveMap']) assert.equal(C.requiredLevel(t), 24, t);
   assert.ok(!C.supports(23, 'liveMap'), 'ältere Handys: Standorte wie bisher bei OpenStreetMap');
   assert.ok(C.supports(24, 'liveMap'));
   // Das Kartenbild in der Blase kommt wie bisher über „media“ (map: true).
   assert.equal(C.requiredLevel('media'), 1);
-  assert.equal(Math.max(...Object.values(C.REQUEST_LEVEL)), 24, 'mapTile, liveStop und liveMap sind die neuesten Anfragen');
+  assert.ok(Math.max(...Object.values(C.REQUEST_LEVEL)) >= 24);
+});
+
+test('Stufe 25: WhatsApp-Anrufe über die Bridge – nur Felder, keine neue Anfrage', () => {
+  assert.equal(C.API_LEVEL, 25);
+  assert.equal(C.FEATURE_LEVEL.netCalls, 25);
+  assert.ok(!C.supports(24, 'netCalls'), 'ältere Handys schicken canCall nicht – keine Knöpfe');
+  assert.ok(C.supports(25, 'netCalls'));
+  // Angerufen wird wie bisher mit „callStart“ (Stufe 3), nur mit einem Netz-Chat.
+  assert.equal(C.requiredLevel('callStart'), 3);
+  assert.equal(Math.max(...Object.values(C.REQUEST_LEVEL)), 24, 'Stufe 25 bringt keine neue Anfrage');
 });
 
 test('Veraltet ist, was eine Funktion dieses Computers nicht kann', () => {

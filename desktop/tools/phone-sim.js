@@ -286,8 +286,11 @@ class DemoCalls {
     const invited = members ? GROUP_MEMBERS.filter((m) => members.includes(m.key)) : GROUP_MEMBERS.slice(0, 2);
     if (group && video && invited.length > 3) throw new Error('Gruppen-Videoanrufe gehen mit höchstens 4 Teilnehmern');
     const participants = group ? invited.map((m, i) => ({ key: m.key, name: m.name, avatar: null, state: outgoing ? 'ringing' : i === 0 ? 'joined' : 'ringing', camera: false })) : [];
+    // Netz-Chat (WhatsApp über die Bridge, Stufe 25): nur Sprache, der Weg führt zur Bridge, Netz und Name im Ereignis.
+    if (chat.network) video = false;
+    const net = chat.network ? { network: chat.network, netLabel: chat.netLabel || chat.network } : {};
     const profile = video ? (group ? GROUP_PROFILE : VIDEO_PROFILE) : null;
-    return { id: `demo-${Date.now()}`, phase: outgoing ? 'calling' : 'incoming', outgoing, video, group, chat: chat.id, name: chat.title, avatar: chat.avatarId, peerKey: group ? null : chat.peerKey, caller: group && !outgoing ? 'Tom' : null, participants, elapsed: null, muted: false, device: here ? 'desktop' : 'phone', here, cameraOn: video, screenSharing: false, remoteCamera: false, remotePaused: false, transport: 'WLAN', profile, endReason: null };
+    return { id: `demo-${Date.now()}`, phase: outgoing ? 'calling' : 'incoming', outgoing, video, group, chat: chat.id, name: chat.title, avatar: chat.avatarId, peerKey: group ? null : chat.peerKey, caller: group && !outgoing ? 'Tom' : null, participants, elapsed: null, muted: false, device: here ? 'desktop' : 'phone', here, cameraOn: video, screenSharing: false, remoteCamera: false, remotePaused: false, transport: chat.network ? 'Relay' : 'WLAN', profile, endReason: null, ...net };
   }
 
   connect(here) {
@@ -880,7 +883,7 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
       const end = Date.now();
       const status = connectedAt ? 'answered' : reason === 'Abgelehnt' ? 'declined' : c.outgoing ? 'unanswered' : 'missed';
       const sec = connectedAt ? Math.round((end - connectedAt) / 1000) : 0;
-      callLog.unshift({ id: `cl${end}`, chat: c.chat, peerKey: c.group ? null : c.peerKey, title: c.name, avatarId: c.avatar ?? null, group: !!c.group, network: null, netLabel: null, outgoing: !!c.outgoing, status, missed: status === 'missed', video: !!c.video, time: end - sec * 1000, sec });
+      callLog.unshift({ id: `cl${end}`, chat: c.chat, peerKey: c.group ? null : c.peerKey, title: c.name, avatarId: c.avatar ?? null, group: !!c.group, network: c.network || null, netLabel: c.netLabel || null, ...(c.network ? { canCall: true } : {}), outgoing: !!c.outgoing, status, missed: status === 'missed', video: !!c.video, time: end - sec * 1000, sec });
       emit?.({ t: 'event', e: 'calls', calls: callLog.slice(0, 100) });
     };
   }
