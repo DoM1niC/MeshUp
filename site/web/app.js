@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+7e91a97 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+3cfb7764 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -10564,7 +10564,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+7e91a97" : "dev";
+  var VERSION = true ? "0.1.0+3cfb7764" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -11267,7 +11267,9 @@
     call_start_video: 'Video call',
     call_start_voice: 'Voice call',
     call_start_net: 'Call via {network}',
+    call_start_net_video: 'Video call via {network}',
     call_incoming_net: 'Incoming {network} call',
+    call_incoming_net_video: 'Incoming {network} video call',
     call_net_bridge: 'Audio via your bridge',
     call_state_busy: 'Busy',
     call_state_connecting: 'Connecting…',
@@ -12209,7 +12211,9 @@
     call_start_video: 'Videoanruf',
     call_start_voice: 'Sprachanruf',
     call_start_net: 'Über {network} anrufen',
+    call_start_net_video: 'Videoanruf über {network}',
     call_incoming_net: '{network}-Anruf',
+    call_incoming_net_video: '{network}-Videoanruf',
     call_net_bridge: 'Ton über deine Bridge',
     call_state_busy: 'Besetzt',
     call_state_connecting: 'Verbinde …',
@@ -25605,7 +25609,8 @@ function notifySettings() {
 
 /** Seite „Audio“ offen? Dann zeichnet eine neue Geräteliste (angesteckt, abgezogen, Erlaubnis) sie neu. */
 function audioPageOpen() {
-  return S.sideMode === 'settings' && S.settingsPage === 'audio';
+  // Geräte können sich schon melden, bevor app.js (und damit S) geladen ist.
+  return typeof S !== 'undefined' && S.sideMode === 'settings' && S.settingsPage === 'audio';
 }
 
 MeshAudioDevices.onChange(() => {
@@ -32669,7 +32674,7 @@ function callStatusText(c) {
       return t('call_ringing');
     case 'incoming':
       if (c.group) return c.caller ? t('call_group_caller', { name: c.caller }) : t('call_incoming_group');
-      if (c.network) return t('call_incoming_net', { network: c.netLabel || c.network });
+      if (c.network) return t(c.video ? 'call_incoming_net_video' : 'call_incoming_net', { network: c.netLabel || c.network });
       return t(c.video ? 'call_incoming_video' : 'call_incoming_voice');
     case 'connected':
       return CALL.connectedAt === null ? t('call_connected') : callDuration(performance.now() - CALL.connectedAt);
@@ -33100,8 +33105,13 @@ function callButtons(chat) {
  */
 function netCallButtons(chat) {
   if (!netCallable(chat)) return [];
-  const label = t('call_start_net', { network: chat.netLabel || chat.network });
-  return [h('button', { class: 'icon-btn', title: callBusy() ? t('call_busy') : label, disabled: callBusy(), onclick: () => startCall(chat, false) }, callIcon('call'))];
+  const network = chat.netLabel || chat.network;
+  const btn = (name, label, video) =>
+    h('button', { class: 'icon-btn', title: callBusy() ? t('call_busy') : label, disabled: callBusy(), onclick: () => startCall(chat, video) }, callIcon(name));
+  // Video nur, wo die Bridge es für den Chat anbietet (canVideo, ohne neue Stufe – ältere Handys schicken es nicht).
+  const out = chat.canVideo === true ? [btn('video', t('call_start_net_video', { network }), true)] : [];
+  out.push(btn('call', t('call_start_net', { network }), false));
+  return out;
 }
 
 /** Lässt sich der Netz-Chat bzw. Anruf-Eintrag [x] von hier anrufen (canCall vom Handy, Stufe 25)? */
