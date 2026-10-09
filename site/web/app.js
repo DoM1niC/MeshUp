@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+bbb2fd1f – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+90ac58a – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -9251,6 +9251,7 @@
           TRAY_UNREAD: { one: "{count} unread message", other: "{count} unread messages" },
           TRAY_HINT_TITLE: "MeshUp keeps running",
           TRAY_HINT_BODY: "You’ll still get new messages. Open MeshUp again from the icon in the notification area.",
+          TRAY_HINT_BODY_MAC: "You’ll still get new messages. Open MeshUp again from the icon in the menu bar or the Dock.",
           CALL_VOICE: "Incoming voice call",
           CALL_VIDEO: "Incoming video call",
           CALL_GROUP: "Incoming group call",
@@ -9276,6 +9277,7 @@
           TRAY_UNREAD: { one: "{count} ungelesene Nachricht", other: "{count} ungelesene Nachrichten" },
           TRAY_HINT_TITLE: "MeshUp läuft weiter",
           TRAY_HINT_BODY: "Neue Nachrichten kommen weiter an. Öffnen lässt sich MeshUp wieder über das Symbol im Infobereich.",
+          TRAY_HINT_BODY_MAC: "Neue Nachrichten kommen weiter an. Öffnen lässt sich MeshUp wieder über das Symbol in der Menüleiste oder im Dock.",
           CALL_VOICE: "Eingehender Sprachanruf",
           CALL_VIDEO: "Eingehender Videoanruf",
           CALL_GROUP: "Eingehender Gruppenanruf",
@@ -10558,7 +10560,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+bbb2fd1f" : "dev";
+  var VERSION = true ? "0.1.0+90ac58a" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -11459,7 +11461,7 @@
     profile: 'Profile',
     settings_general: 'General',
     settings_general_sub: 'Start at login',
-    settings_chats_sub: 'Theme, emoticons, animations',
+    settings_chats_sub: 'Emoticons, animations',
     settings_notifications: 'Notifications',
     settings_notifications_sub: 'Messages, preview',
     settings_audio: 'Audio',
@@ -11489,7 +11491,7 @@
     theme_system: 'System default',
     theme_light: 'Light',
     theme_dark: 'Dark',
-    display: 'Display',
+    theme_hint: 'Light or dark – or follow your system (it then switches together with it, e.g. in the evening).',
     chat_settings: 'Chat settings',
     notify_messages: 'Message notifications',
     notify_messages_hint: 'Notify about new messages while MeshUp is in the background',
@@ -12398,7 +12400,7 @@
     profile: 'Profil',
     settings_general: 'Allgemein',
     settings_general_sub: 'Beim Anmelden starten',
-    settings_chats_sub: 'Design, Emoticons, Animationen',
+    settings_chats_sub: 'Emoticons, Animationen',
     settings_notifications: 'Benachrichtigungen',
     settings_notifications_sub: 'Nachrichten, Vorschau',
     settings_audio: 'Audio',
@@ -12428,7 +12430,7 @@
     theme_system: 'Systemeinstellung',
     theme_light: 'Hell',
     theme_dark: 'Dunkel',
-    display: 'Anzeige',
+    theme_hint: 'Hell oder dunkel – oder wie das System (dann wechselt es mit, etwa am Abend).',
     chat_settings: 'Chat-Einstellungen',
     notify_messages: 'Benachrichtigungen zu Nachrichten',
     notify_messages_hint: 'Bei neuen Nachrichten benachrichtigen, solange MeshUp im Hintergrund ist',
@@ -12693,7 +12695,8 @@
  * Eigene Titelleiste am Computer (nicht im Browser): Logo, „MeshUp“ und runde Knöpfe zum Minimieren, Maximieren und
  * Schließen – in den Farben des Designs (style.css, --rail) statt der Leiste des Systems.
  * Das Fenster ist dafür rahmenlos (titleBarStyle „hidden“, main/main.js), gezogen wird an der Leiste
- * (-webkit-app-region). Am Mac zeichnet das System die Ampelknöpfe links – dort nur Platz dafür.
+ * (-webkit-app-region). Am Mac zeichnet das System die Ampelknöpfe links – dort nur Platz dafür (im Vollbild nicht);
+ * Logo und Name stehen gleich daneben, wie bei anderen Mac-Apps mit eigener Titelleiste.
  */
 (function () {
   const win = window.meshupWindow;
@@ -12760,6 +12763,13 @@
   }
   win.onMaximized(maximized);
   win.isMaximized().then(maximized, () => {});
+
+  // macOS im Vollbild: keine Ampelknöpfe, also kein Platz dafür.
+  if (mac) {
+    const fullscreen = (on) => bar.classList.toggle('fullscreen', !!on);
+    win.onFullScreen?.(fullscreen);
+    win.isFullScreen?.().then(fullscreen, () => {});
+  }
 })();
 
 
@@ -25098,7 +25108,8 @@ function loadStoryMedia(s) {
  * Hier außerdem die Bereiche selbst:
  *   - Anrufe: die Anrufliste vom Handy (Stufe 16, Anfrage „calls“ und Ereignis „calls“), Zähler für neue verpasste.
  *   - Einstellungen: was dieser Computer bzw. Browser selbst einstellt (Design, Benachrichtigungen, Audiogeräte …),
- *     dazu das verknüpfte Handy, Tastaturkürzel und Hilfe. Andere Teile hängen eigene Zeilen über das Ereignis
+ *     dazu das verknüpfte Handy, Tastaturkürzel und Hilfe. Das Design (System, Hell, Dunkel) steht als eigener Punkt
+ *     oben – bis 2026-10 lag es unter „Chats“, wie bei WhatsApp Web, und wurde dort nicht gefunden. Andere Teile hängen eigene Zeilen über das Ereignis
  *     „meshup-settings“ ein (motion.js, emoticons.js, update.js, desktopentry.js – im Menü ⋮ stehen sie nicht mehr).
  *   - Profil: Name, Info und Profilbild – geändert auf dem Handy (Stufe 16, Anfrage „profileSet“).
  */
@@ -25312,6 +25323,7 @@ function settingsSidebar() {
       h('div', { class: 'set-sep' }),
       // Nur am Computer: Autostart, App-Menü (autostart.js, desktopentry.js).
       hasSettingsExtras('general') ? setRow({ iconName: 'laptop', title: t('settings_general'), sub: t('settings_general_sub'), onClick: () => openSettingsPage('general') }) : null,
+      setRow({ iconName: 'palette', title: t('theme'), sub: t(`theme_${themeChoice}`), onClick: () => openSettingsPage('design') }),
       setRow({ iconName: 'chat', title: t('chats'), sub: t('settings_chats_sub'), onClick: () => openSettingsPage('chats') }),
       setRow({ iconName: 'bell', title: t('settings_notifications'), sub: t('settings_notifications_sub'), onClick: () => openSettingsPage('notifications') }),
       setRow({ iconName: 'volume', title: t('settings_audio'), sub: t('settings_audio_sub'), onClick: () => openSettingsPage('audio') }),
@@ -25324,22 +25336,25 @@ function settingsSidebar() {
   ];
 }
 
-const SETTINGS_TITLES = { general: 'settings_general', chats: 'chats', notifications: 'settings_notifications', audio: 'settings_audio', phone: 'settings_phone', shortcuts: 'settings_shortcuts', help: 'settings_help' };
+const SETTINGS_TITLES = { general: 'settings_general', design: 'theme', chats: 'chats', notifications: 'settings_notifications', audio: 'settings_audio', phone: 'settings_phone', shortcuts: 'settings_shortcuts', help: 'settings_help' };
 
 function settingsPageEls(page) {
   const back = () => openSettingsPage(null);
-  const body = page === 'general' ? settingsExtras('general') : page === 'chats' ? chatSettings() : page === 'notifications' ? notifySettings() : page === 'audio' ? audioSettings() : page === 'phone' ? phoneSettings() : page === 'shortcuts' ? shortcutList() : helpSettings();
+  const body = page === 'general' ? settingsExtras('general') : page === 'design' ? designSettings() : page === 'chats' ? chatSettings() : page === 'notifications' ? notifySettings() : page === 'audio' ? audioSettings() : page === 'phone' ? phoneSettings() : page === 'shortcuts' ? shortcutList() : helpSettings();
   return [subHead(t(SETTINGS_TITLES[page] || 'settings'), back), h('div', { class: 'chat-list settings-list', 'data-page': page }, body)];
 }
 
-function chatSettings() {
+/** Design: wie das System, hell oder dunkel – gilt sofort, gemerkt auf diesem Computer bzw. in diesem Browser. */
+function designSettings() {
   return [
-    h('div', { class: 'list-label' }, t('display')),
-    h('div', { class: 'set-row set-heading' }, icon('palette', 'set-icon'), h('span', { class: 'set-text' }, h('span', { class: 'set-title' }, t('theme')))),
+    h('p', { class: 'profile-hint audio-hint' }, t('theme_hint')),
+    // setTheme zeichnet alles neu (Farben hängen am Design) – auch diese Seite.
     setChoice('theme', themeChoice, [['system', t('theme_system')], ['light', t('theme_light')], ['dark', t('theme_dark')]], (v) => setTheme(v)),
-    h('div', { class: 'list-label' }, t('chat_settings')),
-    ...settingsExtras('chats'),
   ];
+}
+
+function chatSettings() {
+  return [h('div', { class: 'list-label' }, t('chat_settings')), ...settingsExtras('chats')];
 }
 
 function notifySettings() {
@@ -36370,7 +36385,8 @@ setInterval(() => {
       install_failed: 'Couldn’t install the update',
       off_dev: 'Development build – no automatic updates',
       off_off: 'Automatic updates are turned off',
-      off_unsupported: 'Automatic updates only for the AppImage and the Windows installer',
+      off_unsupported: 'Automatic updates only for the AppImage, the Windows installer and the Mac app',
+      off_mac_move: 'For automatic updates, move MeshUp to the Applications folder and open it from there',
       error_OFFLINE: 'can’t reach the update server',
       error_NO_FEED: 'currently not available on the server',
       error_CORRUPT: 'the download was damaged',
@@ -36402,7 +36418,8 @@ setInterval(() => {
       install_failed: 'Update konnte nicht installiert werden',
       off_dev: 'Entwicklungsversion – keine automatischen Updates',
       off_off: 'Automatische Updates sind aus',
-      off_unsupported: 'Automatische Updates nur für AppImage und Windows-Installer',
+      off_unsupported: 'Automatische Updates nur für AppImage, Windows-Installer und die Mac-App',
+      off_mac_move: 'Für automatische Updates MeshUp in den Ordner „Programme“ ziehen und von dort öffnen',
       error_OFFLINE: 'Update-Server nicht erreichbar',
       error_NO_FEED: 'auf dem Server gerade nicht verfügbar',
       error_CORRUPT: 'Download beschädigt',

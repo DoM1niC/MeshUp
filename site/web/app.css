@@ -535,6 +535,11 @@ body.has-titlebar {
   padding-left: 84px;
 }
 
+/* macOS im Vollbild: das System blendet die Ampelknöpfe aus. */
+.titlebar.mac.fullscreen {
+  padding-left: 14px;
+}
+
 .tb-logo {
   width: 20px;
   height: 20px;
