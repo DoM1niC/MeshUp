@@ -278,7 +278,8 @@ function notifySettings() {
 
 /** Seite „Audio“ offen? Dann zeichnet eine neue Geräteliste (angesteckt, abgezogen, Erlaubnis) sie neu. */
 function audioPageOpen() {
-  return S.sideMode === 'settings' && S.settingsPage === 'audio';
+  // Geräte können sich schon melden, bevor app.js (und damit S) geladen ist.
+  return typeof S !== 'undefined' && S.sideMode === 'settings' && S.settingsPage === 'audio';
 }
 
 MeshAudioDevices.onChange(() => {
