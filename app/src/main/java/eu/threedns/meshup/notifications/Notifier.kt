@@ -20,6 +20,7 @@ import android.media.RingtoneManager
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.annotation.DrawableRes
 import androidx.core.app.NotificationManagerCompat
@@ -36,6 +37,7 @@ import eu.threedns.meshup.ui.components.AvatarBitmaps
 import eu.threedns.meshup.R
 import eu.threedns.meshup.call.CallActivity
 import eu.threedns.meshup.data.ChatRepository
+import eu.threedns.meshup.data.MediaFiles
 import eu.threedns.meshup.data.SettingsRepository
 import eu.threedns.meshup.data.db.AppDatabase
 import eu.threedns.meshup.data.db.ConversationType
@@ -45,7 +47,11 @@ import eu.threedns.meshup.desktop.LinkPresence
 import eu.threedns.meshup.mesh.BatteryPolicy
 import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.util.Strings
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -55,6 +61,8 @@ class Notifier(
     private val settings: SettingsRepository,
     /** Konversations-Shortcuts: Nachrichten-Benachrichtigungen erscheinen damit als Unterhaltung. */
     private val shortcuts: ConversationShortcuts? = null,
+    /** Fehlendes Profilbild eines Kontakts im Netz (x:-ID) holen lassen – Networks.ensureAvatar. */
+    private val ensureNetAvatar: suspend (String) -> Unit = {},
 ) {
     private val manager = NotificationManagerCompat.from(context)
 
@@ -74,8 +82,74 @@ class Notifier(
     private val messagesOf = HashMap<Int, List<String>>()
     private val postedAt = HashMap<Int, Long>()
 
+    /** Wessen Bild beim Zeigen fehlte, je offener ID ([NotificationAvatars]) – kommt es, wird still neu gebaut. */
+    private val avatarsOf = HashMap<Int, Set<String>>()
+
+    /** Gezeigte Reaktion je offener ID – zum stillen Neubauen, wenn das Bild des Reagierenden ankommt. */
+    private val reactionsOf = HashMap<Int, ShownReaction>()
+
+    private data class ShownReaction(val reactorKey: String, val emoji: String, val preview: String, val messageId: String, val at: Long)
+
     init {
         createChannels()
+    }
+
+    /**
+     * Profilbilder, die nach dem Zeigen ankommen ([MediaFiles.avatarStored]): Benachrichtigungen, denen eines davon fehlte,
+     * still neu bauen ([refreshAvatars]). Kurz warten – der Pfad landet erst nach dem Speichern der Datei in der Datenbank.
+     */
+    fun start(scope: CoroutineScope) {
+        scope.launch {
+            MediaFiles.avatarStored.conflate().collect {
+                delay(AVATAR_SETTLE_MS)
+                runCatching { refreshAvatars() }.onFailure { Log.w(TAG, "Bilder in Benachrichtigungen", it) }
+            }
+        }
+    }
+
+    /** Offene Chat- und Reaktions-Benachrichtigungen, denen ein Bild fehlte, das jetzt da ist: still neu bauen. */
+    suspend fun refreshAvatars() {
+        val s = settings.settings.value
+        if (!s.notifications || s.hideNotificationContent || !canPost()) return
+        val (missing, visible) = synchronized(groupLock) {
+            restoreGroups()
+            perform(reconcile(), null)
+            HashMap(avatarsOf) to groups.members.toSet()
+        }
+        if (missing.isEmpty()) return
+        val ready = missing.values.flatten().toSet().filterTo(HashSet()) { NotificationAvatars.ready(avatarPathOf(it), ::avatarFileReady) }
+        for (id in NotificationAvatars.due(missing, visible) { it in ready }) {
+            val (conversationId, messageIds, reaction) = synchronized(groupLock) { Triple(chatsOf[id], messagesOf[id], reactionsOf[id]) }
+            val conv = conversationId?.let { db.conversations().get(it) } ?: continue
+            when {
+                id == chatId(conv.id) -> {
+                    val list = db.messages().getMany(messageIds.orEmpty()).filter { !it.deleted }.sortedBy { it.timestamp }
+                    if (list.isNotEmpty()) postConversation(conv, list, null, silent = true, onlyIfShown = true)
+                }
+                id == reactionId(conv.id) && reaction != null -> postReaction(conv, reaction, silent = true, onlyIfShown = true)
+            }
+        }
+    }
+
+    /** Bildpfad zu einem Schlüssel aus [NotificationAvatars]: Kontakt bzw. Kontakt im Netz, sonst das Bild des Chats. */
+    private suspend fun avatarPathOf(key: String): String? {
+        NotificationAvatars.chatId(key)?.let { return db.conversations().get(it)?.avatarPath }
+        val person = NotificationAvatars.personKey(key) ?: return null
+        return db.contacts().get(person)?.avatarPath
+            ?: if (eu.threedns.meshup.networks.NetIds.isExternal(person)) db.net().extContact(person)?.avatarPath else null
+    }
+
+    private fun avatarFileReady(path: String): Boolean = File(path).let { it.isFile && it.length() > 0 }
+
+    /**
+     * Bild von [key] fehlt (noch): merken ([missing]) und bei Kontakten im Netz holen lassen – kommt es, baut
+     * [refreshAvatars] die Benachrichtigung still neu.
+     */
+    private suspend fun noteAvatar(key: String, path: String?, missing: MutableSet<String>) {
+        if (NotificationAvatars.ready(path, ::avatarFileReady)) return
+        missing += key
+        val person = NotificationAvatars.personKey(key) ?: return
+        if (eu.threedns.meshup.networks.NetIds.isExternal(person)) runCatching { ensureNetAvatar(person) }
     }
 
     fun createChannels() {
@@ -384,16 +458,19 @@ class Notifier(
             .setConversationTitle(if (head.groupStyle) shownTitle else null)
             .setGroupConversation(head.groupStyle)
         val persons = HashMap<String, Person>()
+        val missingAvatars = HashSet<String>()
         // Namen wie im Chat: Kontakt, sonst der Name aus dem Gruppenstand – anonyme Mitglieder sind bewusst keine Kontakte.
         val memberNames = if (isGroup) db.groups().members(conversationId).associate { it.memberKey to it.name } else emptyMap()
         suspend fun person(key: String): Person = persons.getOrPut(key) {
             val contact = db.contacts().get(key)
             val name = contact?.displayName() ?: memberNames[key]?.ifBlank { null } ?: contactName(key)
+            // Kontakte in Netzen: ihr Profilbild laut Bridge (geholt vom Gateway).
+            val avatarPath = contact?.avatarPath ?: if (eu.threedns.meshup.networks.NetIds.isExternal(key)) db.net().extContact(key)?.avatarPath else null
+            noteAvatar(NotificationAvatars.person(key), avatarPath, missingAvatars)
             Person.Builder()
                 .setKey(key)
                 .setName(name)
-                // Kontakte in Netzen: ihr Profilbild laut Bridge (geholt vom Gateway).
-                .setIcon(personIcon(name, key, contact?.avatarPath ?: if (eu.threedns.meshup.networks.NetIds.isExternal(key)) db.net().extContact(key)?.avatarPath else null))
+                .setIcon(personIcon(name, key, avatarPath))
                 .setImportant(!isGroup)
                 .build()
         }
@@ -488,6 +565,7 @@ class Notifier(
 
         // Bild der Unterhaltung: Profilbild des Kontakts bzw. Gruppenbild, sonst Initialen (vor Android 11).
         val avatar = if (isGroup) personIcon(title, conv.id, conv.avatarPath) else persons[conv.peerKey]?.icon ?: person(conv.peerKey!!).icon
+        if (isGroup || head.hintFromChat) noteAvatar(NotificationAvatars.chat(conv.id), conv.avatarPath, missingAvatars)
         // Mit Shortcut-ID zeigt Android die Benachrichtigung als Unterhaltung (Profilbild groß links,
         // Bereich „Unterhaltungen“, Prioritäten je Chat) und bündelt sie nie automatisch mit anderen.
         // Die Shortcuts pflegt ConversationShortcuts (auch fürs Teilen); Pseudonym-Chats und
@@ -523,7 +601,7 @@ class Notifier(
             // Vor Android 11 gibt es keine Unterhaltungen: Profilbild als großes Symbol.
             avatar?.let { (it.loadDrawable(context) as? android.graphics.drawable.BitmapDrawable)?.bitmap }?.let(builder::setLargeIcon)
         }
-        postMember(notificationId, builder, "$title: $lastText", conversationId, unread.map { it.id }, onlyIfShown)
+        postMember(notificationId, builder, "$title: $lastText", conversationId, unread.map { it.id }, onlyIfShown, missingAvatars)
     }
 
     /**
@@ -639,6 +717,8 @@ class Notifier(
         conversationId: String,
         messageIds: List<String>,
         onlyIfShown: Boolean = false,
+        missingAvatars: Set<String> = emptySet(),
+        reaction: ShownReaction? = null,
     ) {
         if (!canPost()) return
         builder.addExtras(Bundle().apply {
@@ -646,6 +726,8 @@ class Notifier(
             putCharSequence(EXTRA_SUMMARY_LINE, line)
             putString(EXTRA_CONVERSATION, conversationId)
             putStringArrayList(EXTRA_MESSAGE_IDS, ArrayList(messageIds))
+            putStringArrayList(EXTRA_MISSING_AVATARS, ArrayList(missingAvatars))
+            reaction?.let { putStringArrayList(EXTRA_REACTION, arrayListOf(it.reactorKey, it.emoji, it.preview, it.messageId, it.at.toString())) }
         })
         synchronized(groupLock) {
             restoreGroups()
@@ -657,6 +739,8 @@ class Notifier(
             lines[id] = line
             chatsOf[id] = conversationId
             messagesOf[id] = messageIds
+            if (missingAvatars.isEmpty()) avatarsOf.remove(id) else avatarsOf[id] = missingAvatars
+            if (reaction == null) reactionsOf.remove(id) else reactionsOf[id] = reaction
             perform(repaired + groups.post(id), id to builder)
         }
     }
@@ -692,6 +776,8 @@ class Notifier(
         lines.keys.retainAll(groups.members)
         chatsOf.keys.retainAll(groups.members)
         messagesOf.keys.retainAll(groups.members)
+        avatarsOf.keys.retainAll(groups.members)
+        reactionsOf.keys.retainAll(groups.members)
         postedAt.keys.retainAll(groups.members)
     }
 
@@ -707,6 +793,10 @@ class Notifier(
             lines[sbn.id] = sbn.notification.extras.getCharSequence(EXTRA_SUMMARY_LINE) ?: ""
             sbn.notification.extras.getString(EXTRA_CONVERSATION)?.let { chatsOf[sbn.id] = it }
             sbn.notification.extras.getStringArrayList(EXTRA_MESSAGE_IDS)?.let { messagesOf[sbn.id] = it }
+            sbn.notification.extras.getStringArrayList(EXTRA_MISSING_AVATARS)?.takeIf { it.isNotEmpty() }?.let { avatarsOf[sbn.id] = it.toSet() }
+            sbn.notification.extras.getStringArrayList(EXTRA_REACTION)?.takeIf { it.size == 5 }?.let {
+                reactionsOf[sbn.id] = ShownReaction(it[0], it[1], it[2], it[3], it[4].toLongOrNull() ?: sbn.postTime)
+            }
         }
     }
 
@@ -788,10 +878,26 @@ class Notifier(
         // Auch Gruppen in einem anderen Netz (WhatsApp über die Bridge: Netz-Chat ohne Gegenüber).
         val isGroup = conv.type == ConversationType.GROUP || (conv.type == ConversationType.NETWORK && conv.peerKey == null)
         if (conv.muted || (isGroup && !s.reactionNotificationsGroup) || (!isGroup && !s.reactionNotificationsDirect)) return
+        postReaction(conv, ShownReaction(reactorKey, emoji, preview, messageId, System.currentTimeMillis()), silent = false)
+    }
+
+    /**
+     * Reaktion zeigen bzw. still neu bauen ([silent], [onlyIfShown] – etwa, wenn das Bild des Reagierenden ankam). Wie die
+     * Nachrichten als Unterhaltung: Person mit Profilbild und Shortcut des Chats – bisher stand sie ohne jedes Bild da.
+     */
+    private suspend fun postReaction(conv: eu.threedns.meshup.data.db.ConversationEntity, r: ShownReaction, silent: Boolean, onlyIfShown: Boolean = false) {
+        val conversationId = conv.id
+        val isGroup = conv.type == ConversationType.GROUP || (conv.type == ConversationType.NETWORK && conv.peerKey == null)
+        val contact = db.contacts().get(r.reactorKey)
         // Wie im Chat: Kontakt, sonst der Name aus dem Gruppenstand (nicht „~<Schlüssel>“ für Mitglieder ohne Kontakt).
-        val who = db.contacts().get(reactorKey)?.displayName()
-            ?: (if (isGroup) db.groups().members(conversationId).firstOrNull { it.memberKey == reactorKey }?.name?.ifBlank { null } else null)
-            ?: contactName(reactorKey)
+        val who = contact?.displayName()
+            ?: (if (isGroup) db.groups().members(conversationId).firstOrNull { it.memberKey == r.reactorKey }?.name?.ifBlank { null } else null)
+            ?: contactName(r.reactorKey)
+        val missingAvatars = HashSet<String>()
+        val reactorAvatar = contact?.avatarPath
+            ?: if (eu.threedns.meshup.networks.NetIds.isExternal(r.reactorKey)) db.net().extContact(r.reactorKey)?.avatarPath else null
+        noteAvatar(NotificationAvatars.person(r.reactorKey), reactorAvatar, missingAvatars)
+        if (isGroup) noteAvatar(NotificationAvatars.chat(conversationId), conv.avatarPath, missingAvatars)
         val id = reactionId(conversationId)
         val open = PendingIntent.getActivity(
             context,
@@ -800,11 +906,8 @@ class Notifier(
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val title = if (isGroup) conv.title?.takeIf { it.isNotBlank() } ?: Strings.get(R.string.data_group) else who
-        val text = if (isGroup) {
-            Strings.get(R.string.notif_reaction_group, who, emoji, preview.take(60))
-        } else {
-            Strings.get(R.string.notif_reaction, emoji, preview.take(60))
-        }
+        val said = Strings.get(R.string.notif_reaction, r.emoji, r.preview.take(60))
+        val text = if (isGroup) Strings.get(R.string.notif_reaction_group, who, r.emoji, r.preview.take(60)) else said
         // „Gelesen“: nur diese Reaktion weg (neue Nachrichten des Chats bleiben in ihrer Benachrichtigung).
         val seen = PendingIntent.getBroadcast(
             context,
@@ -818,17 +921,38 @@ class Notifier(
             .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ)
             .setShowsUserInterface(false)
             .build()
+        // Der Reagierende spricht (Name und Bild zeigt Android selbst), in Gruppen unter dem Namen der Gruppe.
+        val reactor = Person.Builder().setKey(r.reactorKey).setName(who).setIcon(personIcon(who, r.reactorKey, reactorAvatar)).setImportant(!isGroup).build()
+        val me = Person.Builder().setName(Strings.get(R.string.data_you)).setKey("me").build()
+        val style = NotificationCompat.MessagingStyle(me)
+            .setConversationTitle(if (isGroup) title else null)
+            .setGroupConversation(isGroup)
+            .addMessage(said, r.at, reactor)
         val builder = NotificationCompat.Builder(context, CHANNEL_REACTIONS)
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(BRAND_COLOR)
+            .setStyle(style)
             .setContentTitle(title)
             .setContentText(text)
+            .setWhen(r.at)
+            .setShowWhen(true)
             .setContentIntent(open)
             .setDeleteIntent(dismissIntent(id))
             .setCategory(NotificationCompat.CATEGORY_SOCIAL)
             .setAutoCancel(true)
+            .setOnlyAlertOnce(silent)
+            .setSilent(silent)
             .addAction(seenAction)
-        postMember(id, builder, "$title: $text", conversationId, listOf(messageId))
+        // Mit dem Shortcut des Chats als Unterhaltung (Profilbild groß links) wie die Nachrichten; vorher als großes Symbol.
+        val shortcutId = runCatching { shortcuts?.shortcutFor(conv) }.getOrNull()
+        if (shortcutId != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            builder.setShortcutId(shortcutId)
+            builder.setLocusId(LocusIdCompat(shortcutId))
+        } else {
+            (if (isGroup) personIcon(title, conversationId, conv.avatarPath) else reactor.icon)
+                ?.let { (it.loadDrawable(context) as? android.graphics.drawable.BitmapDrawable)?.bitmap }?.let(builder::setLargeIcon)
+        }
+        postMember(id, builder, "$title: $text", conversationId, listOf(r.messageId), onlyIfShown, missingAvatars, r)
     }
 
     /**
@@ -1322,6 +1446,13 @@ class Notifier(
 
         /** Gezeigte Nachrichten (IDs) – auch nach einem Neustart weiß der Notifier so, was zu löschen ist. */
         private const val EXTRA_MESSAGE_IDS = "eu.threedns.meshup.MESSAGE_IDS"
+
+        /** Wessen Bild beim Zeigen fehlte ([NotificationAvatars]) und die gezeigte Reaktion – zum stillen Neubauen. */
+        private const val EXTRA_MISSING_AVATARS = "eu.threedns.meshup.MISSING_AVATARS"
+        private const val EXTRA_REACTION = "eu.threedns.meshup.REACTION"
+
+        /** So lange nach dem Speichern eines Profilbilds warten, bis sein Pfad in der Datenbank steht. */
+        private const val AVATAR_SETTLE_MS = 600L
 
         /** Höchstens so viele Nachrichten je Chat-Benachrichtigung. */
         private const val MAX_MESSAGES = 8

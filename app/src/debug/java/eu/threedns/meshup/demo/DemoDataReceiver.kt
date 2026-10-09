@@ -30,6 +30,10 @@ import kotlinx.coroutines.launch
  *   adb shell am broadcast $D --es cmd photo --es lang de       ungelesenes Foto mit Bildunterschrift von Lena – die
  *                                                              Benachrichtigung zeigt das Bild (nach den Demodaten);
  *                                                              --es from mama --ei days 30: von Mama, 30 Tage alt
+ *   adb shell am broadcast $D --es cmd notify-avatars --ei after 6  Nachricht von Mehmet ohne Bild, Reaktion von Jonas;
+ *                                                              6 s später kommt Mehmets Bild – die Benachrichtigung
+ *                                                              erneuert sich still (--es from lena: mit ihrem Bild;
+ *                                                              nach den Demodaten)
  *   adb shell am broadcast $D --es cmd voice --es lang de       Sprachnachrichten in allen Zuständen bei Lena und in den
  *                                                              Wanderfreunden, abspielbar (nach den Demodaten)
  *   adb shell am broadcast $D --es cmd stories-light --es lang de  Status auf Hellem (weißes Foto und Video, Textstatus
@@ -64,6 +68,7 @@ class DemoDataReceiver : BroadcastReceiver() {
                     "format" -> demo.formatSample(intent.getStringExtra("lang") ?: "de")
                     "photo" -> demo.photoSample(intent.getStringExtra("lang") ?: "de", intent.getStringExtra("from") ?: "lena", intent.getIntExtra("days", 0))
                     "voice" -> demo.voiceSample(intent.getStringExtra("lang") ?: "de")
+                    "notify-avatars" -> demo.notifyAvatarsSample(intent.getStringExtra("lang") ?: "de", intent.getStringExtra("from") ?: "mehmet", intent.getIntExtra("after", 6).toLong() * 1000)
                     "stories-light" -> demo.lightStories(intent.getStringExtra("lang") ?: "de")
                     "netgroup" -> demo.netGroup()
                     "netgroup-clear" -> demo.clearNetGroup()

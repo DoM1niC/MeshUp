@@ -207,6 +207,40 @@ class DemoData(private val c: AppContainer) {
     }
 
     /**
+     * Bilder in Benachrichtigungen nachstellen (nach den Demodaten): [from] (Standard Mehmet, ohne Profilbild) schreibt,
+     * ohne dass sein Bild da ist – die Benachrichtigung zeigt Initialen; Jonas reagiert auf eine eigene Nachricht (mit
+     * Bild). [afterMs] später kommt das Bild von [from] an (wie ein vom Gateway geholtes; wer keins hatte, bekommt eins) –
+     * die Benachrichtigung baut sich still mit dem Foto neu.
+     */
+    suspend fun notifyAvatarsSample(lang: String, from: String, afterMs: Long) {
+        de = !lang.startsWith("en")
+        people.forEach { keys[it.slot] = demoKey(it.slot) }
+        val sender = key(from)
+        val jonas = key("jonas")
+        val contact = db.contacts().get(sender)
+        val own = db.messages().latestForNotification(jonas, 20).firstOrNull { it.outgoing && !it.deleted }
+        if (contact == null || own == null || db.conversations().get(sender) == null) {
+            Log.w(TAG, "Bilder in Benachrichtigungen: erst Demodaten anlegen (bzw. kein Chat mit $from)")
+            return
+        }
+        val bytes = contact.avatarPath?.let { runCatching { File(it).readBytes() }.getOrNull() }
+            ?: DemoImages.jpeg(DemoImages.avatar(Motif.LEAF, 0xFF9CCC65.toInt(), 0xFF2E7D32.toInt(), seed = from.hashCode()))
+        contact.avatarPath?.let { File(it).delete() }
+        db.contacts().upsert(contact.copy(avatarPath = null, avatarHash = null))
+        val now = System.currentTimeMillis()
+        val id = demoId("avatar/$now")
+        message(sender, sender, now, text = tr("Bin gleich da 🚲", "On my way 🚲"), read = false) { it.copy(id = id) }
+        db.conversations().setLast(sender, id, now)
+        c.notifier.notifyConversation(sender)
+        c.notifier.notifyReaction(jonas, jonas, "❤️", own.text ?: "", own.id)
+        Log.i(TAG, "Bilder in Benachrichtigungen: $from ohne Bild, Reaktion von Jonas")
+        kotlinx.coroutines.delay(afterMs)
+        val (path, hash) = media.saveAvatar(sender, bytes)
+        db.contacts().upsert(db.contacts().get(sender)!!.copy(avatarPath = path, avatarHash = hash))
+        Log.i(TAG, "Bilder in Benachrichtigungen: Bild von $from ist da")
+    }
+
+    /**
      * Sprachnachrichten in allen Zuständen für Bildschirmfotos der Sprachblase: bei Lena eine eigene, die sie abgespielt
      * hat (blaues Mikrofon), eine abgespielte von ihr und eine eigene, die sie noch nicht gehört hat (graues Mikrofon); in
      * den Wanderfreunden eine ungehörte von Jonas (grün), eine abgespielte von Sophie und eine eigene, die alle gehört

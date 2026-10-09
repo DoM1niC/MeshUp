@@ -107,7 +107,10 @@ class AppContainer(val app: Application) {
         val contact: eu.threedns.meshup.data.db.ExtContactEntity? = db.net().extContact(peer)
         if (contact != null) networks.ensureAvatar(contact)
     }
-    val notifier = Notifier(app, db, settings, shortcuts)
+    val notifier: Notifier = Notifier(app, db, settings, shortcuts) { peer: String ->
+        val contact: eu.threedns.meshup.data.db.ExtContactEntity? = db.net().extContact(peer)
+        if (contact != null) networks.ensureAvatar(contact)
+    }
 
     /** Update in der App aus dem Nightly-Release (prüft selbst beim Start und beim Öffnen). */
     val updater = eu.threedns.meshup.update.AppUpdater(app, settings, appScope)
@@ -463,6 +466,7 @@ class AppContainer(val app: Application) {
         pollEnds.start()
         appScope.launch { runCatching { pollEnds.closeDue() }.onFailure { Log.w("MeshUp", "Umfragen beenden", it) } }
         shortcuts.start()
+        notifier.start(appScope)
         widgets.start()
         // Selbstlöschende Nachrichten: solange der Prozess lebt (Vordergrunddienst), regelmäßig aufräumen.
         appScope.launch {
