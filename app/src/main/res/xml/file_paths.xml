@@ -11,4 +11,6 @@
     <cache-path name="share" path="share/" />
     <!-- Runde Profilbilder für App-Shortcuts und Direct Share (Launcher und Teilen-Menü lesen sie). -->
     <files-path name="shortcuts" path="shortcuts/" />
+    <!-- Fotos in Chat-Benachrichtigungen: verkleinerte Kopien (notifications/NotificationImages.kt). -->
+    <cache-path name="notify" path="notify/" />
 </paths>

@@ -44,6 +44,9 @@ import eu.threedns.meshup.desktop.LinkPresence
 import eu.threedns.meshup.mesh.BatteryPolicy
 import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.util.Strings
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
 
 class Notifier(
     private val context: Context,
@@ -283,13 +286,34 @@ class Notifier(
     /**
      * Eine Datei ist ganz da: Zeigt die Benachrichtigung ihres Chats die Nachricht noch, wird sie still mit dem neu
      * aufgebaut, was erst die fertige Datei verrät – bei Musik Titel und Interpret, bei einer .vcf die Namen
-     * ([FilePreview.readsFile]).
+     * ([FilePreview.readsFile]), bei einem als Datei geschickten Foto das ganze Bild statt der Vorschau.
      */
     suspend fun onFileComplete(fileId: String) {
         val f = db.files().get(fileId) ?: return
-        if (!eu.threedns.meshup.data.FilePreview.readsFile(f.name, f.mime, f.size)) return
+        // Als Datei geschicktes Foto: statt der Vorschau jetzt das ganze Bild ([notificationImage]).
+        if (!eu.threedns.meshup.data.FilePreview.readsFile(f.name, f.mime, f.size) && !f.mime.startsWith("image/")) return
         val m = f.messageId?.let { db.messages().get(it) }?.takeIf { !it.outgoing && !it.deleted } ?: return
         onMessagesEdited(m.conversationId, listOf(m.id))
+    }
+
+    /**
+     * Foto einer empfangenen Nachricht für ihre Benachrichtigung ([NotificationImages]): Fotos selbst, als Datei geschickte
+     * Fotos (ganz da: das Foto, sonst seine Vorschau). Videos, Videonotizen und andere Dateien nicht; null ohne Bild.
+     */
+    private suspend fun notificationImage(m: MessageEntity): NotificationImages.Image? = withContext(Dispatchers.IO) {
+        val source = when (m.kind) {
+            MessageKind.IMAGE -> m.mediaPath
+            MessageKind.FILE -> {
+                val f = m.fileId?.let { db.files().get(it) }
+                when {
+                    m.videoNote || f == null || !f.mime.startsWith("image/") -> null
+                    (f.complete || f.own) && File(f.path).isFile -> f.path
+                    else -> m.mediaPath
+                }
+            }
+            else -> null
+        } ?: return@withContext null
+        NotificationImages.prepare(context, m.id, File(source))
     }
 
     /** Chat- bzw. Reaktions-Benachrichtigungen selbst entfernen (die Zusammenfassung passt sich an). */
@@ -414,7 +438,16 @@ class Notifier(
                 else -> m.text ?: ""
             }
             // null = vom Nutzer selbst (MessagingStyle zeigt dann „Du“ mit eigenem Bild).
-            style.addMessage(text, m.timestamp, if (m.outgoing) null else person(m.senderKey))
+            val sender = if (m.outgoing) null else person(m.senderKey)
+            // Empfangene Fotos wie bei WhatsApp als Bild (aufgeklappt groß), nicht bei „Einmal ansehen“.
+            val image = if (viewOnce == null && !m.outgoing) notificationImage(m) else null
+            if (image != null) {
+                style.addMessage(NotificationCompat.MessagingStyle.Message(text, m.timestamp, sender).setData(image.mime, image.uri))
+                // An einer Bild-Nachricht zeigt Android nur das Bild – die Bildunterschrift folgt als eigene Zeile darunter.
+                m.text?.takeIf { it.isNotBlank() }?.let { style.addMessage(notificationText(it, mentionsOf(m)), m.timestamp, sender) }
+            } else {
+                style.addMessage(text, m.timestamp, sender)
+            }
             lastText = text
             lastTime = m.timestamp
         }
