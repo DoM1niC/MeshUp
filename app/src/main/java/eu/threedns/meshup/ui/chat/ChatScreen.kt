@@ -1481,9 +1481,14 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                                 } else {
                                                     null
                                                 },
-                                                onAvatar = members.firstOrNull { it.memberKey == m.senderKey }
-                                                    ?.takeIf { (isGroup || netGroup) && !it.anonymous && selection.isEmpty() }
-                                                    ?.let { member -> { nav.open(ContactInfo(member.memberKey)) } },
+                                                // Große Netz-Gruppen kommen mit gekürzter (bzw. ohne) Mitgliederliste: Absender im Netz
+                                                // öffnen ihre Info trotzdem.
+                                                onAvatar = (
+                                                    members.firstOrNull { it.memberKey == m.senderKey }?.takeIf { !it.anonymous }?.memberKey
+                                                        ?: m.senderKey.takeIf { netGroup && !m.outgoing && eu.threedns.meshup.networks.NetIds.isExternal(it) }
+                                                    )
+                                                    ?.takeIf { (isGroup || netGroup) && selection.isEmpty() }
+                                                    ?.let { key -> { nav.open(ContactInfo(key)) } },
                                                 // Während der Auswahl markiert Antippen die Nachricht, statt abzustimmen.
                                                 onVote = { choices -> if (selection.isEmpty()) vm.vote(m.id, choices) else toggle() },
                                                 onPollDetails = { if (selection.isEmpty()) pollDetailsFor = m.id else toggle() },

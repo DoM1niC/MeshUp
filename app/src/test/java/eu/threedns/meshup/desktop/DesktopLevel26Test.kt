@@ -2,6 +2,8 @@ package eu.threedns.meshup.desktop
 
 import eu.threedns.meshup.data.MentionPeople
 import eu.threedns.meshup.data.MentionPerson
+import eu.threedns.meshup.data.db.ConversationEntity
+import eu.threedns.meshup.data.db.ConversationType
 import eu.threedns.meshup.data.db.GroupMemberEntity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -57,5 +59,20 @@ class DesktopLevel26Test {
         val net = api.substringAfter("private suspend fun netMemberInfo(").substringBefore("\n    }\n")
         assertFalse(net.contains("directChatWith"))
         assertTrue(net.contains("\"chat\" to dm?.id"))
+    }
+
+    @Test
+    fun netSendersOutsideTheShortenedMemberList() {
+        // Große Netz-Gruppen kommen mit gekürzter Liste: Absender aus dem Verlauf öffnen ihre Info trotzdem.
+        val bridge = "f".repeat(64)
+        val group = ConversationEntity(id = "x:ac8bed5d:room", type = ConversationType.NETWORK, createdAt = 0, lastActivity = 0, bridgeKey = bridge)
+        val elli = "x:ac8bed5d:matrix:elliptic"
+        assertTrue(DesktopMemberInfo.allowedNetSender(group, elli, bridge, mine = false))
+        assertFalse("nicht ich", DesktopMemberInfo.allowedNetSender(group, elli, bridge, mine = true))
+        assertFalse("unbekannter Kontakt", DesktopMemberInfo.allowedNetSender(group, elli, null, mine = false))
+        assertFalse("Kontakt einer anderen Bridge", DesktopMemberInfo.allowedNetSender(group, elli, "e".repeat(64), mine = false))
+        assertFalse("kein Kontakt im Netz", DesktopMemberInfo.allowedNetSender(group, ben, bridge, mine = false))
+        assertFalse("Netz-Einzelchat", DesktopMemberInfo.allowedNetSender(group.copy(peerKey = elli), elli, bridge, mine = false))
+        assertFalse("MeshUp-Gruppe", DesktopMemberInfo.allowedNetSender(group.copy(type = ConversationType.GROUP), elli, bridge, mine = false))
     }
 }

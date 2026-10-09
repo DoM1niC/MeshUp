@@ -2370,7 +2370,10 @@ internal class DesktopApi(
         val conv = repo.getConversation(chatOf(request)) ?: fail(R.string.desktop_error_chat_not_found)
         val id = request.str("member") ?: fail(R.string.desktop_error_bad_request)
         val person = mentionPeopleOf(conv)[id]
-        if (!DesktopMemberInfo.allowed(person)) fail(R.string.desktop_error_not_allowed)
+        // Große Netz-Gruppen: der Absender aus dem Verlauf fehlt oft in der gekürzten Mitgliederliste.
+        val netSender = !DesktopMemberInfo.allowed(person) && NetIds.isExternal(id) &&
+            DesktopMemberInfo.allowedNetSender(conv, id, db.net().extContact(id)?.bridgeKey, repo.identities.isMine(id))
+        if (!DesktopMemberInfo.allowed(person) && !netSender) fail(R.string.desktop_error_not_allowed)
         if (NetIds.isExternal(id)) return netMemberInfo(session, id)
         if (!NetIds.isKey(id)) fail(R.string.desktop_error_not_allowed)
         return contactInfo(session, id, repo.getConversation(id), fallbackName = person?.label?.takeIf { it.isNotBlank() })
