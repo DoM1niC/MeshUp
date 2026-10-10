@@ -2,6 +2,7 @@ package eu.threedns.meshup.files
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.awt.image.BufferedImage
@@ -151,6 +152,24 @@ class OrientedImagesTest {
         assertEquals(4000 to 3000, OrientedImages.fitOutside(4000, 3000, 0))
         // Extrem schmal: mindestens 1 px, die kürzere Seite bleibt.
         assertEquals(100 to 333_333, OrientedImages.fitOutside(300, 1_000_000, 100))
+    }
+
+    @Test
+    fun coverSizeFillsTheBubbleExactly() {
+        // Foto 1600 × 1200 in einer 825 px breiten Blase (Seitenverhältnis des Fotos): genau 825 breit statt 1600 (Zweierpotenz).
+        assertEquals(825 to 619, OrientedImages.coverSize(1600, 1200, 825, minRatio = 0.6f, maxRatio = 1.9f))
+        // Hochformat 3 : 4 – die Blase wird höher als breit, die Breite bestimmt.
+        assertEquals(825 to 1100, OrientedImages.coverSize(3000, 4000, 825, minRatio = 0.6f, maxRatio = 1.9f))
+        // Panorama 4 : 1 – die Blase hat höchstens 1,9 : 1, das Bild füllt die Höhe und wird seitlich beschnitten.
+        val (w, h) = OrientedImages.coverSize(8000, 2000, 950, minRatio = 0.6f, maxRatio = 1.9f)!!
+        assertEquals(500, h)
+        assertEquals(2000, w)
+        // Feste Rahmenhöhe (Seitenverhältnis aus der Nachricht): beide Seiten gedeckt.
+        val (cw, ch) = OrientedImages.coverSize(1000, 1000, 400, boxHeight = 600)!!
+        assertTrue(cw >= 400 && ch >= 600)
+        // Kleiner als der Rahmen: nie vergrößern; ohne Angaben nichts.
+        assertNull(OrientedImages.coverSize(640, 480, 825))
+        assertNull(OrientedImages.coverSize(0, 480, 825))
     }
 
     private class Pixels(val width: Int, val height: Int, val argb: IntArray) {

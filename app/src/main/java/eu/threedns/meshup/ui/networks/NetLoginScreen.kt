@@ -99,7 +99,7 @@ fun NetLoginScreen(bridgeKey: String, network: String, flow: String?, override: 
     val networks = container.networks
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
-    val bridges by container.db.net().observeBridges().collectAsStateWithLifecycle(emptyList())
+    val bridges by remember { container.db.net().observeBridges() }.collectAsStateWithLifecycle(emptyList())
     val logins by networks.logins.collectAsStateWithLifecycle()
     val bridge = bridges.firstOrNull { it.key == bridgeKey }
     val networkName = rememberNetworkName(network)

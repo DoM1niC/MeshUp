@@ -9,6 +9,7 @@ import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
@@ -20,10 +21,18 @@ import eu.threedns.meshup.data.TextSource
 import eu.threedns.meshup.data.db.MessageStatus
 import eu.threedns.meshup.ui.theme.MeshTheme
 import eu.threedns.meshup.util.Strings
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
-import java.util.Calendar
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.DecimalStyle
 import java.util.Date
 import java.util.Locale
+import java.util.Optional
+import java.util.TimeZone
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Häkchen wie bei WhatsApp:
@@ -48,29 +57,84 @@ fun StatusTicks(
     }
 }
 
+/**
+ * Heutiger Tag ([Format.epochDay]) als Zustand, der um Mitternacht wechselt (und spätestens stündlich nachsieht – etwa nach
+ * dem Umstellen der Uhr oder Zeitzone). Wer „Heute“, „Gestern“ oder Uhrzeiten je nach Tag zeigt, nimmt ihn als Schlüssel
+ * für `remember` – so springt die Anzeige um, ohne dass neue Daten kommen.
+ */
+@Composable
+fun rememberToday(): Long {
+    val day = produceState(Format.today()) {
+        while (true) {
+            delay(Format.untilNextDay().coerceIn(1_000L, 3_600_000L))
+            value = Format.today()
+        }
+    }
+    return day.value
+}
+
 object Format {
     private val locale get() = Locale.getDefault()
 
-    private fun cal(time: Long) = Calendar.getInstance().apply { timeInMillis = time }
+    private const val DAY_MS = 86_400_000L
 
-    private fun sameDay(a: Calendar, b: Calendar) =
-        a.get(Calendar.YEAR) == b.get(Calendar.YEAR) && a.get(Calendar.DAY_OF_YEAR) == b.get(Calendar.DAY_OF_YEAR)
+    /**
+     * Tag von [time] als fortlaufende Nummer (Tage seit 1970) in der Zeitzone [zone] – billig genug für jeden Eintrag einer
+     * Liste (früher zwei Calendar je Vergleich). Gleiche Nummer = gleicher Kalendertag.
+     */
+    fun epochDay(time: Long, zone: TimeZone = TimeZone.getDefault()): Long = Math.floorDiv(time + zone.getOffset(time), DAY_MS)
 
-    fun isSameDay(a: Long, b: Long) = sameDay(cal(a), cal(b))
+    /** Heutiger Tag ([epochDay]). */
+    fun today(): Long = epochDay(System.currentTimeMillis())
 
-    private fun isYesterday(time: Long): Boolean {
-        val y = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
-        return sameDay(cal(time), y)
+    /** Millisekunden bis zum nächsten Tageswechsel (Mitternacht in der Zeitzone des Geräts). */
+    fun untilNextDay(now: Long = System.currentTimeMillis(), zone: TimeZone = TimeZone.getDefault()): Long {
+        val offset = zone.getOffset(now)
+        return DAY_MS - Math.floorMod(now + offset, DAY_MS)
     }
+
+    fun isSameDay(a: Long, b: Long): Boolean {
+        val zone = TimeZone.getDefault()
+        return epochDay(a, zone) == epochDay(b, zone)
+    }
+
+    /** Muster der Sprache je Gerüst (siehe [pattern]) – die Abfrage bei ICU kostet, das Ergebnis ändert sich nur mit der Sprache. */
+    private val patterns = ConcurrentHashMap<String, String>()
+
+    /** Formatierer je Sprache und Muster: einmal angelegt; wechselt die Sprache, gilt ein anderer Schlüssel. */
+    private val formatters = ConcurrentHashMap<String, Optional<DateTimeFormatter>>()
 
     /**
      * Datumsmuster in der Schreibweise der Sprache, z. B. „d. MMMM“ (Deutsch) oder „MMMM d“
      * (US-Englisch). Ohne Android (Unit-Tests) gilt das deutsche Muster.
      */
-    private fun pattern(skeleton: String, fallback: String): String =
-        runCatching { DateFormat.getBestDateTimePattern(locale, skeleton) }.getOrNull() ?: fallback
+    private fun pattern(skeleton: String, fallback: String): String {
+        val l = locale
+        return patterns.getOrPut(l.toLanguageTag() + "|" + skeleton) {
+            runCatching { DateFormat.getBestDateTimePattern(l, skeleton) }.getOrNull() ?: fallback
+        }
+    }
 
-    private fun format(pattern: String, time: Long): String = SimpleDateFormat(pattern, locale).format(Date(time))
+    /** null = Muster, das java.time nicht kennt (dann SimpleDateFormat wie früher). */
+    private fun formatter(pattern: String, l: Locale): DateTimeFormatter? =
+        formatters.getOrPut(l.toLanguageTag() + "|" + pattern) {
+            Optional.ofNullable(runCatching { DateTimeFormatter.ofPattern(pattern, l).withDecimalStyle(DecimalStyle.of(l)) }.getOrNull())
+        }.orElse(null)
+
+    private fun format(pattern: String, time: Long): String {
+        val l = locale
+        val f = formatter(pattern, l) ?: return SimpleDateFormat(pattern, l).format(Date(time))
+        return f.format(Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()))
+    }
+
+    /** Wie [format] für einen ganzen Tag ([epochDay]); nur Datumsmuster. */
+    private fun formatDay(pattern: String, day: Long): String {
+        val l = locale
+        val date = LocalDate.ofEpochDay(day)
+        val f = formatter(pattern, l)
+            ?: return SimpleDateFormat(pattern, l).format(Date(date.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()))
+        return f.format(date)
+    }
 
     private fun weekday(time: Long): String = format("EEEE", time)
 
@@ -83,39 +147,50 @@ object Format {
     fun date(time: Long, withYear: Boolean): String =
         if (withYear) format(pattern("dMMMMyyyy", "d. MMMM yyyy"), time) else format(pattern("dMMMM", "d. MMMM"), time)
 
-    /** Zeitstempel in der Chatliste. */
-    fun listTime(time: Long): String {
+    /** Wie weit liegt [day] vor [today]? Für „Heute“, „Gestern“, Wochentag (bis sechs Tage zurück) bzw. Datum. */
+    internal enum class DayKind { TODAY, YESTERDAY, WEEKDAY, DATE }
+
+    internal fun dayKind(day: Long, today: Long): DayKind = when (today - day) {
+        0L -> DayKind.TODAY
+        1L -> DayKind.YESTERDAY
+        in 2L..6L -> DayKind.WEEKDAY
+        else -> DayKind.DATE
+    }
+
+    /** Zeitstempel in der Chatliste; [today] von außen (rememberToday), damit „Gestern“ um Mitternacht umspringt. */
+    fun listTime(time: Long, today: Long = today()): String {
         if (time <= 0) return ""
-        val now = System.currentTimeMillis()
-        return when {
-            isSameDay(time, now) -> time(time)
-            isYesterday(time) -> Strings.get(R.string.components_yesterday)
-            now - time < 6 * 24 * 3600_000L -> weekday(time)
-            else -> shortDate(time)
+        return when (dayKind(epochDay(time), today)) {
+            DayKind.TODAY -> time(time)
+            DayKind.YESTERDAY -> Strings.get(R.string.components_yesterday)
+            DayKind.WEEKDAY -> weekday(time)
+            DayKind.DATE -> shortDate(time)
         }
     }
 
     /** Datums-Chip im Chat. */
-    fun dayHeader(time: Long): String {
-        val now = System.currentTimeMillis()
-        return when {
-            isSameDay(time, now) -> Strings.get(R.string.components_today)
-            isYesterday(time) -> Strings.get(R.string.components_yesterday)
-            now - time < 6 * 24 * 3600_000L -> weekday(time)
-            else -> date(time, withYear = cal(time).get(Calendar.YEAR) != cal(now).get(Calendar.YEAR))
+    fun dayHeader(time: Long, today: Long = today()): String = dayLabel(epochDay(time), today)
+
+    /** Wie [dayHeader] für einen Tag ([epochDay]) – etwa für das schwebende Datum, das nur den Tag kennt. */
+    fun dayLabel(day: Long, today: Long = today()): String = when (dayKind(day, today)) {
+        DayKind.TODAY -> Strings.get(R.string.components_today)
+        DayKind.YESTERDAY -> Strings.get(R.string.components_yesterday)
+        DayKind.WEEKDAY -> formatDay("EEEE", day)
+        DayKind.DATE -> {
+            val withYear = LocalDate.ofEpochDay(day).year != LocalDate.ofEpochDay(today).year
+            if (withYear) formatDay(pattern("dMMMMyyyy", "d. MMMM yyyy"), day) else formatDay(pattern("dMMMM", "d. MMMM"), day)
         }
     }
 
     /** „zuletzt online heute um 14:32“ — leer, wenn unbekannt oder verborgen (0). */
     fun lastSeen(time: Long): String {
         if (time <= 0) return ""
-        val now = System.currentTimeMillis()
         val clock = time(time)
-        return when {
-            isSameDay(time, now) -> Strings.get(R.string.components_last_seen_today, clock)
-            isYesterday(time) -> Strings.get(R.string.components_last_seen_yesterday, clock)
-            now - time < 6 * 24 * 3600_000L -> Strings.get(R.string.components_last_seen_on, weekday(time), clock)
-            else -> Strings.get(R.string.components_last_seen_on, shortDate(time), clock)
+        return when (dayKind(epochDay(time), today())) {
+            DayKind.TODAY -> Strings.get(R.string.components_last_seen_today, clock)
+            DayKind.YESTERDAY -> Strings.get(R.string.components_last_seen_yesterday, clock)
+            DayKind.WEEKDAY -> Strings.get(R.string.components_last_seen_on, weekday(time), clock)
+            DayKind.DATE -> Strings.get(R.string.components_last_seen_on, shortDate(time), clock)
         }
     }
 

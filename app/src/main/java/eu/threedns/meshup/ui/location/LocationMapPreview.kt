@@ -1,12 +1,14 @@
 package eu.threedns.meshup.ui.location
 
 import android.graphics.Bitmap
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -20,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,6 +52,7 @@ import eu.threedns.meshup.location.StaticMap
 import eu.threedns.meshup.location.formatCoordinates
 import eu.threedns.meshup.ui.components.Avatar
 import eu.threedns.meshup.ui.nav.LocalContainer
+import kotlinx.coroutines.delay
 import kotlin.math.acos
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -71,6 +75,8 @@ fun LocationMapPreview(
     colorKey: String? = null,
     live: Boolean = false,
     faded: Boolean = false,
+    /** Puls nur, wenn sich das ändert (etwa die Zeit der letzten Position) – null = Puls in Dauerschleife. */
+    pulseKey: Any? = null,
 ) {
     val context = LocalContext.current
     val settings by LocalContainer.current.settings.settings.collectAsStateWithLifecycle()
@@ -111,7 +117,7 @@ fun LocationMapPreview(
                 }
             }
         }
-        if (live && !faded) LivePulse(Modifier.matchParentSize())
+        if (live && !faded) LivePulse(Modifier.matchParentSize(), pulseKey)
         // Die Spitze der Nadel zeigt auf die Mitte.
         AvatarPin(avatarPath, avatarName, colorKey, Modifier.offset(y = -PinHeight / 2), faded = faded)
         if (image != null) {
@@ -178,26 +184,42 @@ fun AvatarPin(avatarPath: String?, name: String?, colorKey: String?, modifier: M
     }
 }
 
-/** Dezenter Puls um die Mitte: läuft der Live-Standort noch, „sendet“ die Stelle. */
+/**
+ * Dezenter Puls um die Mitte: läuft der Live-Standort noch, „sendet“ die Stelle. Mit [key] nur ein paar Mal, sobald er
+ * sich ändert (neue Position) – im Chat lief sonst in jeder Live-Standort-Blase dauernd eine Animation; ohne in Schleife.
+ */
 @Composable
-private fun LivePulse(modifier: Modifier) {
+private fun LivePulse(modifier: Modifier, key: Any?) {
     val color = MaterialTheme.colorScheme.primary
-    val transition = rememberInfiniteTransition(label = "pulse")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            keyframes {
-                durationMillis = 2_400
-                0f at 0 using LinearEasing
-                1f at 1_600
-                1f at 2_400
-            },
-            RepeatMode.Restart,
-        ),
-        label = "phase",
-    )
+    val phase: State<Float> = if (key == null) {
+        val transition = rememberInfiniteTransition(label = "pulse")
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                keyframes {
+                    durationMillis = 2_400
+                    0f at 0 using LinearEasing
+                    1f at 1_600
+                    1f at 2_400
+                },
+                RepeatMode.Restart,
+            ),
+            label = "phase",
+        )
+    } else {
+        val pulse = remember { Animatable(1f) }
+        LaunchedEffect(key) {
+            repeat(LIVE_PULSES) {
+                pulse.snapTo(0f)
+                pulse.animateTo(1f, tween(1_600, easing = LinearEasing))
+                delay(800)
+            }
+        }
+        pulse.asState()
+    }
     Canvas(modifier) {
+        val phase = phase.value
         if (phase >= 1f) return@Canvas
         val eased = 1f - (1f - phase) * (1f - phase)
         drawCircle(
@@ -207,6 +229,9 @@ private fun LivePulse(modifier: Modifier) {
         )
     }
 }
+
+/** So oft pulsiert die Stelle nach einer neuen Position. */
+private const val LIVE_PULSES = 2
 
 /** „51,05040° N, 13,73730° O". */
 fun coordinatesText(lat: Double, lon: Double): String = formatCoordinates(lat, lon)

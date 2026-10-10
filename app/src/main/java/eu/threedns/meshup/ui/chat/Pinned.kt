@@ -111,7 +111,7 @@ fun PinnedBar(
             }
             val video = row.fileMime?.startsWith("video/") == true
             if ((m.kind == MessageKind.IMAGE || (m.kind == MessageKind.FILE && video)) && m.mediaPath != null) {
-                val thumb = rememberLocalImage(m.mediaPath, 120)
+                val thumb = rememberLocalImage(m.mediaPath, 120, exact = true)
                 if (thumb != null) {
                     Spacer(Modifier.width(8.dp))
                     Image(thumb, null, contentScale = ContentScale.Crop, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(6.dp)))

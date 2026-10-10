@@ -80,14 +80,20 @@ fun MediaGalleryScreen(conversationId: String, title: String) {
     val container = LocalContainer.current
     val nav = LocalNavigator.current
     val context = LocalContext.current
-    val items by container.repository.mediaLinksDocs(conversationId).collectAsStateWithLifecycle(emptyList())
-    val files by container.db.files().observeForConversation(conversationId).collectAsStateWithLifecycle(emptyList())
-    val fileMap = files.associateBy { it.fileId }
-    val media = items.filter { m ->
-        m.kind == MessageKind.IMAGE || (m.kind == MessageKind.FILE && fileMap[m.fileId]?.mime?.let { it.startsWith("image/") || it.startsWith("video/") } == true)
+    val items by remember(conversationId) { container.repository.mediaLinksDocs(conversationId) }.collectAsStateWithLifecycle(emptyList())
+    val files by remember(conversationId) { container.db.files().observeForConversation(conversationId) }.collectAsStateWithLifecycle(emptyList())
+    val fileMap = remember(files) { files.associateBy { it.fileId } }
+    val media = remember(items, fileMap) {
+        items.filter { m ->
+            m.kind == MessageKind.IMAGE || (m.kind == MessageKind.FILE && fileMap[m.fileId]?.mime?.let { it.startsWith("image/") || it.startsWith("video/") } == true)
+        }
     }
-    val links = items.filter { it.linkUrl != null }
-    val docs = items.filter { m -> m.kind == MessageKind.FILE && m !in media }
+    val links = remember(items) { items.filter { it.linkUrl != null } }
+    // Über die IDs (ein Set) statt „m !in media“ – das verglich jede Nachricht mit allen Medien.
+    val docs = remember(items, media) {
+        val mediaIds = media.mapTo(HashSet()) { it.id }
+        items.filter { m -> m.kind == MessageKind.FILE && m.id !in mediaIds }
+    }
     val tabs = listOf(
         stringResource(R.string.chat_gallery_media),
         stringResource(R.string.chat_gallery_links),

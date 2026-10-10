@@ -68,7 +68,6 @@ import eu.threedns.meshup.ui.components.SettingsGroup
 import eu.threedns.meshup.ui.components.SettingsSegment
 import eu.threedns.meshup.ui.components.StatusTicks
 import eu.threedns.meshup.ui.components.chatWallpaper
-import eu.threedns.meshup.ui.components.rememberLocalImage
 import eu.threedns.meshup.ui.components.rowInset
 import eu.threedns.meshup.ui.components.settingsItemSurface
 import eu.threedns.meshup.ui.delivery.RelayInfoSheet
@@ -179,11 +178,12 @@ fun MessageInfoScreen(conversationId: String, messageId: String) {
     val contacts by remember(keys) { if (keys.isEmpty()) flowOf(emptyList()) else repo.contacts(keys) }.collectAsStateWithLifecycle(emptyList())
     val settings by container.settings.settings.collectAsStateWithLifecycle()
     val profile by container.settings.profile.collectAsStateWithLifecycle()
-    val playback by container.voicePlayer.state.collectAsStateWithLifecycle()
+    // Als Zustand weitergereicht: Gelesen wird die Wiedergabe nur in der Blase (VoiceContent), nicht hier 20-mal je Sekunde.
+    val playback = container.voicePlayer.state.collectAsStateWithLifecycle()
     val files by remember(conversationId) { container.db.files().observeForConversation(conversationId) }.collectAsStateWithLifecycle(emptyList())
     val polls by remember(conversationId) { repo.polls(conversationId) }.collectAsStateWithLifecycle(emptyList())
     val votes by remember(conversationId) { repo.pollVotes(conversationId) }.collectAsStateWithLifecycle(emptyList())
-    val wallpaper = rememberLocalImage(settings.wallpaperPath, 1600)
+    val wallpaper = eu.threedns.meshup.ui.components.rememberWallpaperImage(settings.wallpaperPath)
     // Warum noch nicht zugestellt – je Empfänger, live (Verbindungen, Mesh-Node, Push).
     val pendingInfos = rememberPendingInfos(messageId)
     var relayInfo by remember { mutableStateOf(false) }

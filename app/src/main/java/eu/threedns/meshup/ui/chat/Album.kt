@@ -35,7 +35,9 @@ import eu.threedns.meshup.data.db.MessageKind
 import eu.threedns.meshup.data.db.MessageRow
 import eu.threedns.meshup.data.db.MessageStatus
 import eu.threedns.meshup.ui.components.Format
-import eu.threedns.meshup.ui.components.rememberLocalImage
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.DpSize
+import eu.threedns.meshup.ui.components.rememberCoverImage
 import eu.threedns.meshup.ui.theme.MeshTheme
 
 /**
@@ -49,27 +51,29 @@ fun AlbumContent(items: List<MessageRow>, metaRow: MessageRow, fileMime: (String
     val gap = 2.dp
     val shown = items.take(4)
     val more = items.size - shown.size
+    // Kachelgrößen (das Vorschaubild wird genau darauf dekodiert): halbe bzw. ganze Breite.
+    val half = (AlbumWidth - gap) / 2
     Box(
         Modifier
-            .width(280.dp)
+            .width(AlbumWidth)
             .clip(RoundedCornerShape(6.dp)),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(gap)) {
             when (shown.size) {
                 2 -> Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-                    shown.forEach { AlbumTile(it, Modifier.weight(1f).aspectRatio(0.75f), 0, fileMime, onItem) }
+                    shown.forEach { AlbumTile(it, Modifier.weight(1f).aspectRatio(0.75f), DpSize(half, half / 0.75f), 0, fileMime, onItem) }
                 }
                 3 -> {
-                    AlbumTile(shown[0], Modifier.fillMaxWidth().aspectRatio(1.6f), 0, fileMime, onItem)
+                    AlbumTile(shown[0], Modifier.fillMaxWidth().aspectRatio(1.6f), DpSize(AlbumWidth, AlbumWidth / 1.6f), 0, fileMime, onItem)
                     Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-                        shown.drop(1).forEach { AlbumTile(it, Modifier.weight(1f).aspectRatio(1f), 0, fileMime, onItem) }
+                        shown.drop(1).forEach { AlbumTile(it, Modifier.weight(1f).aspectRatio(1f), DpSize(half, half), 0, fileMime, onItem) }
                     }
                 }
                 else -> shown.chunked(2).forEachIndexed { rowIndex, pair ->
                     Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                         pair.forEachIndexed { i, row ->
                             val last = rowIndex == 1 && i == 1
-                            AlbumTile(row, Modifier.weight(1f).aspectRatio(1f), if (last) more else 0, fileMime, onItem)
+                            AlbumTile(row, Modifier.weight(1f).aspectRatio(1f), DpSize(half, half), if (last) more else 0, fileMime, onItem)
                         }
                     }
                 }
@@ -84,11 +88,15 @@ fun AlbumContent(items: List<MessageRow>, metaRow: MessageRow, fileMime: (String
     }
 }
 
+private val AlbumWidth = 280.dp
+
+/** Eine Kachel des Albums; [tile] = ihre Größe – das Vorschaubild wird genau darauf dekodiert. */
 @Composable
-private fun AlbumTile(row: MessageRow, modifier: Modifier, more: Int, fileMime: (String) -> String?, onItem: (String) -> Unit) {
+private fun AlbumTile(row: MessageRow, modifier: Modifier, tile: DpSize, more: Int, fileMime: (String) -> String?, onItem: (String) -> Unit) {
     val m = row.message
     val video = LightboxRules.tileIsVideo(m.kind, m.fileId?.let(fileMime), m.mediaDuration)
-    val image = rememberLocalImage(m.mediaPath, 480)
+    val density = LocalDensity.current
+    val image = rememberCoverImage(m.mediaPath, with(density) { tile.width.roundToPx() }, with(density) { tile.height.roundToPx() })
     Box(
         modifier
             .background(Color.Black.copy(alpha = 0.08f))

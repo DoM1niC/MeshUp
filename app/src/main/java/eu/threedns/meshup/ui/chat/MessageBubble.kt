@@ -2,17 +2,12 @@ package eu.threedns.meshup.ui.chat
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.material.icons.outlined.LocationOff
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -137,6 +132,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontStyle
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
@@ -322,7 +318,8 @@ fun MessageMeta(row: MessageRow, onImage: Boolean = false) {
             Spacer(Modifier.width(3.dp))
         }
         if (m.editedAt > 0 && !m.deleted) Text(stringResource(R.string.chat_edited) + " ", fontSize = 11.sp, color = tint)
-        Text(Format.time(m.timestamp), fontSize = 11.sp, color = tint)
+        // Einmal je Nachricht formatiert, nicht bei jeder Zusammensetzung.
+        Text(remember(m.timestamp) { Format.time(m.timestamp) }, fontSize = 11.sp, color = tint)
         if (m.outgoing && !m.deleted) {
             Spacer(Modifier.width(3.dp))
             if (onImage) {
@@ -428,7 +425,8 @@ fun MessageItem(
     myKey: String,
     myAvatar: String?,
     senderAvatar: String?,
-    playback: PlaybackState,
+    /** Wiedergabe der Sprachnachrichten – als Zustand, gelesen nur in der Blase, die gerade spielt (siehe [VoiceContent]). */
+    playback: State<PlaybackState>,
     actions: BubbleActions,
     /** Eigener Name (oder Pseudonym) – für Initialen in eigenen Sprachnachrichten. */
     myName: String? = null,
@@ -789,7 +787,7 @@ private fun Bubble(
     myAvatar: String?,
     myName: String?,
     senderAvatar: String?,
-    playback: PlaybackState,
+    playback: State<PlaybackState>,
     actions: BubbleActions,
     file: FileStatus?,
     transfer: TransferInfo?,
@@ -1029,8 +1027,9 @@ private fun LinkCard(row: MessageRow, onOpen: (String) -> Unit) {
 
 /**
  * Standort bzw. Live-Standort: Kartenausschnitt mit der Profilbild-Nadel des Absenders (wie auf
- * der großen Karte). Läuft ein Live-Standort, pulsiert die Stelle, oben steht „LIVE“, die
- * verbleibende Zeit läuft als Fortschritt ab, und der eigene lässt sich direkt beenden.
+ * der großen Karte). Läuft ein Live-Standort, pulsiert die Stelle bei jeder neuen Position kurz, oben
+ * steht „LIVE“, die verbleibende Zeit steht als ruhige Leiste darunter (minütlich nachgeführt), und der
+ * eigene lässt sich direkt beenden. Nichts läuft dauernd – die Blase zeichnet nicht jedes Bild neu.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -1039,11 +1038,11 @@ private fun LocationContent(row: MessageRow, actions: BubbleActions, avatar: Str
     val colors = MeshTheme.chat
     val lat = m.latitude ?: return
     val lon = m.longitude ?: return
-    // Solange der Live-Standort läuft, rückt die Restzeit vor; endet er, merkt die Blase das ohne neue Daten.
+    // Solange der Live-Standort läuft, rückt die Restzeit minütlich vor; endet er, merkt die Blase das ohne neue Daten.
     val now by produceState(System.currentTimeMillis(), m.liveUntil) {
         value = System.currentTimeMillis()
         while (m.liveUntil > value) {
-            delay((m.liveUntil - value + 500).coerceIn(1_000, 30_000))
+            delay((m.liveUntil - value + 500).coerceIn(1_000, 60_000))
             value = System.currentTimeMillis()
         }
     }
@@ -1071,6 +1070,8 @@ private fun LocationContent(row: MessageRow, actions: BubbleActions, avatar: Str
                 colorKey = m.senderKey,
                 live = running,
                 faded = live && !running,
+                // Puls nur bei einer neuen Position, nicht in Dauerschleife.
+                pulseKey = updated,
             )
             if (running) LiveBadge(Modifier.align(Alignment.TopStart).padding(8.dp))
         }
@@ -1097,7 +1098,8 @@ private fun LocationContent(row: MessageRow, actions: BubbleActions, avatar: Str
                 Text(line, color = colors.onBubble, fontSize = 14.sp, modifier = Modifier.padding(top = 2.dp))
             }
             if (running) {
-                // Verbleibende Zeit der Freigabe – flache, gemächliche Welle, sie läuft ja langsam ab.
+                // Verbleibende Zeit der Freigabe – flache, stehende Welle (waveSpeed 0): Sie ändert sich nur im Minutentakt,
+                // eine wandernde Welle zeichnete die Blase dagegen in jedem Bild neu.
                 val total = (m.liveUntil - m.timestamp).coerceAtLeast(1)
                 val left = ((m.liveUntil - now).toFloat() / total).coerceIn(0f, 1f)
                 LinearWavyProgressIndicator(
@@ -1109,7 +1111,7 @@ private fun LocationContent(row: MessageRow, actions: BubbleActions, avatar: Str
                     trackColor = colors.onBubble.copy(alpha = 0.14f),
                     amplitude = { p -> if (p < 0.03f) 0f else 0.55f },
                     wavelength = 36.dp,
-                    waveSpeed = 8.dp,
+                    waveSpeed = 0.dp,
                 )
             }
             TextWithMeta(
@@ -1145,11 +1147,9 @@ private fun LocationContent(row: MessageRow, actions: BubbleActions, avatar: Str
     }
 }
 
-/** „LIVE“ mit blinkendem Punkt, wie bei einer laufenden Übertragung. */
+/** „LIVE“ mit Punkt, wie bei einer laufenden Übertragung – ohne Blinken (das zeichnete die Blase in jedem Bild neu). */
 @Composable
 private fun LiveBadge(modifier: Modifier = Modifier) {
-    val transition = rememberInfiniteTransition(label = "live")
-    val dot by transition.animateFloat(1f, 0.3f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "dot")
     Row(
         modifier
             .shadow(3.dp, CircleShape)
@@ -1160,7 +1160,6 @@ private fun LiveBadge(modifier: Modifier = Modifier) {
         Box(
             Modifier
                 .size(6.dp)
-                .graphicsLayer { alpha = dot }
                 .background(Color.White, CircleShape),
         )
         Spacer(Modifier.width(5.dp))
@@ -1232,13 +1231,13 @@ internal fun Quote(row: MessageRow, myKey: String, outgoing: Boolean, onClick: (
             Text(previewText(preview, format), color = colors.metaIn, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         if (row.replyKind == MessageKind.IMAGE && row.replyMediaPath != null && !replyViewOnce) {
-            val thumb = rememberLocalImage(row.replyMediaPath, 160)
+            val thumb = rememberLocalImage(row.replyMediaPath, 160, exact = true)
             if (thumb != null) {
                 Image(thumb, null, contentScale = ContentScale.Crop, modifier = Modifier.size(52.dp))
             }
         } else if (row.replyKind == MessageKind.FILE && row.replyVideoNote == true && row.replyMediaPath != null && !replyViewOnce) {
             // Zitierte Videonotiz: ihr Vorschaubild rund.
-            val thumb = rememberLocalImage(row.replyMediaPath, 160)
+            val thumb = rememberLocalImage(row.replyMediaPath, 160, exact = true)
             if (thumb != null) {
                 Image(
                     thumb,
@@ -1312,7 +1311,7 @@ private fun StoryQuote(story: eu.threedns.meshup.data.db.StoryEntity?, outgoing:
                 contentAlignment = Alignment.Center,
             ) { Text(story.text.orEmpty().take(12), color = Color.White, fontSize = 9.sp, maxLines = 3, textAlign = TextAlign.Center) }
             story.mediaPath != null -> {
-                val thumb = rememberLocalImage(story.mediaPath, 160)
+                val thumb = rememberLocalImage(story.mediaPath, 160, exact = true)
                 if (thumb != null) Image(thumb, null, contentScale = ContentScale.Crop, modifier = Modifier.size(52.dp))
             }
         }
@@ -1328,17 +1327,38 @@ private val MediaWidth = 300.dp
 
 private fun mediaWidth(maxWidth: Dp): Dp = MediaWidth.coerceAtMost(maxWidth - TailSize - 6.dp)
 
+/** So schmal bzw. so breit wird eine Foto- oder Videoblase höchstens (Breite : Höhe). */
+private const val MIN_MEDIA_RATIO = 0.6f
+private const val MAX_MEDIA_RATIO = 1.9f
+
 /** Seitenverhältnis für die Blase: aus der Nachricht, sonst aus dem geladenen Bild, sonst [fallback]; in Grenzen. */
 private fun mediaRatio(width: Int, height: Int, image: ImageBitmap?, fallback: Float): Float = when {
     width > 0 && height > 0 -> width.toFloat() / height
     image != null && image.width > 0 && image.height > 0 -> image.width.toFloat() / image.height
     else -> fallback
-}.coerceIn(0.6f, 1.9f)
+}.coerceIn(MIN_MEDIA_RATIO, MAX_MEDIA_RATIO)
+
+/**
+ * Vorschaubild für eine Foto- bzw. Videoblase der Breite [width]: genau so groß dekodiert, wie die Blase es zeigt (nicht
+ * 900 px in Zweierpotenzen – ein 1600-px-Foto blieb so 7,7 MB groß). Steht das Seitenverhältnis in der Nachricht, füllt das
+ * Bild genau diesen Rahmen; sonst den, der sich aus dem Bild selbst ergibt.
+ */
+@Composable
+private fun rememberBubbleImage(path: String?, mediaWidth: Int, mediaHeight: Int, width: Dp): ImageBitmap? {
+    val density = LocalDensity.current
+    val boxWidth = with(density) { width.roundToPx() }
+    val boxHeight = if (mediaWidth > 0 && mediaHeight > 0) {
+        (boxWidth / (mediaWidth.toFloat() / mediaHeight).coerceIn(MIN_MEDIA_RATIO, MAX_MEDIA_RATIO)).roundToInt()
+    } else {
+        0
+    }
+    return eu.threedns.meshup.ui.components.rememberCoverImage(path, boxWidth, boxHeight, MIN_MEDIA_RATIO, MAX_MEDIA_RATIO)
+}
 
 @Composable
 private fun ImageContent(row: MessageRow, overlayMeta: Boolean, maxWidth: Dp, onClick: () -> Unit) {
     val m = row.message
-    val image = rememberLocalImage(m.mediaPath, 900)
+    val image = rememberBubbleImage(m.mediaPath, m.mediaWidth, m.mediaHeight, mediaWidth(maxWidth))
     val ratio = mediaRatio(m.mediaWidth, m.mediaHeight, image, 1f)
     // Animiertes Foto (GIF bzw. animiertes WebP – so kommen etwa GIFs aus WhatsApp über die Matrix-Bridge): wie GIFs
     // stumm in Schleife, sofern „GIFs automatisch abspielen“ an ist; sonst spielt ein Tipp ab.
@@ -1410,7 +1430,7 @@ private fun FileContent(row: MessageRow, file: FileStatus?, transfer: TransferIn
     val fraction = if (file != null) file.haveCount.toFloat() / file.chunkCount.coerceAtLeast(1) else 0f
 
     if (visual) {
-        val image = rememberLocalImage(m.mediaPath, 900)
+        val image = rememberBubbleImage(m.mediaPath, m.mediaWidth, m.mediaHeight, mediaWidth(maxWidth))
         val video = mime.startsWith("video/")
         val ratio = mediaRatio(m.mediaWidth, m.mediaHeight, image, if (video) 16f / 9 else 1f)
         val ready = file != null && (file.complete || file.own)
@@ -1710,7 +1730,7 @@ fun MessagePreview(
     myKey: String,
     myAvatar: String?,
     myName: String?,
-    playback: PlaybackState,
+    playback: State<PlaybackState>,
     actions: BubbleActions,
     file: FileStatus? = null,
     poll: eu.threedns.meshup.data.db.PollEntity? = null,

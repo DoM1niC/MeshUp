@@ -114,6 +114,7 @@ fun HomeScreen() {
     val liveLocations by vm.liveLocations.collectAsStateWithLifecycle()
     var storySheet by remember { mutableStateOf(false) }
     var tab by rememberSaveable { mutableStateOf(Tab.CHATS) }
+    val tabStates = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     var relaySheet by rememberSaveable { mutableStateOf(false) }
     val relayRequest by HomeRequests.relayInfo.collectAsStateWithLifecycle()
     androidx.compose.runtime.LaunchedEffect(relayRequest) {
@@ -325,15 +326,18 @@ fun HomeScreen() {
             // Laufende Notrufe anderer stehen über allem.
             eu.threedns.meshup.ui.sos.SosAlertsBanner()
             Box(Modifier.weight(1f).fillMaxSize()) {
-                when (tab) {
-                    Tab.CHATS -> ChatsTab(
-                        vm = vm,
-                        selection = selection,
-                        onToggleSelect = { id -> selection = if (id in selection) selection - id else selection + id },
-                    )
-                    Tab.UPDATES -> UpdatesTab(vm = storiesVm, onAdd = { storySheet = true })
-                    Tab.NEARBY -> NearbyTab(vm = vm, onMessage = { scope.launch { snackbar.showSnackbar(it) } }, onRelayInfo = { relaySheet = true })
-                    Tab.CALLS -> CallsTab(vm = vm, onMessage = { scope.launch { snackbar.showSnackbar(it) } })
+                // Jeder Reiter behält seinen Zustand (Scrollstand, Suchtext …), auch wenn man zwischendurch woanders hin wechselt.
+                tabStates.SaveableStateProvider(tab.name) {
+                    when (tab) {
+                        Tab.CHATS -> ChatsTab(
+                            vm = vm,
+                            selection = selection,
+                            onToggleSelect = { id -> selection = if (id in selection) selection - id else selection + id },
+                        )
+                        Tab.UPDATES -> UpdatesTab(vm = storiesVm, onAdd = { storySheet = true })
+                        Tab.NEARBY -> NearbyTab(vm = vm, onMessage = { scope.launch { snackbar.showSnackbar(it) } }, onRelayInfo = { relaySheet = true })
+                        Tab.CALLS -> CallsTab(vm = vm, onMessage = { scope.launch { snackbar.showSnackbar(it) } })
+                    }
                 }
             }
         }

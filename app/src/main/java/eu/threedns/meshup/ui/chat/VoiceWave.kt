@@ -189,26 +189,28 @@ private const val LIVE_MAX_DRIFT = 2f
 /**
  * Fortschritt 0..1 einer Sprachnachricht, je Bild weitergerechnet: Der Player meldet die Position nur
  * alle 50 ms, dazwischen läuft die Anzeige mit der Wiedergabegeschwindigkeit weiter. Kleine
- * Rücksprünge (nächste Meldung knapp hinter der Schätzung) werden geschluckt, Spulen nicht.
+ * Rücksprünge (nächste Meldung knapp hinter der Schätzung) werden geschluckt, Spulen nicht. [positionMs] liest nur der
+ * Effekt hier, nie die Zusammensetzung – sonst setzte sich die Blase mit jeder Meldung neu zusammen.
  */
 @Composable
-fun rememberVoiceProgress(active: Boolean, playing: Boolean, positionMs: Int, durationMs: Int, speed: Float): State<Float> {
+fun rememberVoiceProgress(active: Boolean, playing: Boolean, positionMs: () -> Int, durationMs: Int, speed: Float): State<Float> {
     val progress = remember { mutableFloatStateOf(0f) }
-    val position by rememberUpdatedState(positionMs)
+    val read by rememberUpdatedState(positionMs)
     LaunchedEffect(active, playing, durationMs, speed) {
         if (!active || durationMs <= 0) {
             progress.floatValue = 0f
             return@LaunchedEffect
         }
         if (!playing) {
-            snapshotFlow { position }.collect { progress.floatValue = (it.toFloat() / durationMs).coerceIn(0f, 1f) }
+            snapshotFlow { read() }.collect { progress.floatValue = (it.toFloat() / durationMs).coerceIn(0f, 1f) }
             return@LaunchedEffect
         }
-        var anchor = position
+        var anchor = read()
         var anchorAt = withFrameMillis { it }
         var shown = anchor.toFloat()
         while (true) {
             withFrameMillis { now ->
+                val position = read()
                 if (position != anchor) {
                     anchor = position
                     anchorAt = now

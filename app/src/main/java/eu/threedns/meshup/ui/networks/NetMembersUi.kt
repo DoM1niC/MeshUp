@@ -292,11 +292,11 @@ fun NetAddMembersScreen(chatId: String) {
     val networks = container.networks
     val scope = rememberCoroutineScope()
     val repo = container.repository
-    val conversation by repo.conversation(chatId).collectAsStateWithLifecycle(null)
+    val conversation by remember(chatId) { repo.conversation(chatId) }.collectAsStateWithLifecycle(null)
     val conv = conversation?.takeIf { it.type == ConversationType.NETWORK }
-    val members by repo.groupMembers(chatId).collectAsStateWithLifecycle(emptyList())
-    val bans by repo.groupBans(chatId).collectAsStateWithLifecycle(emptyList())
-    val bridges by container.db.net().observeBridges().collectAsStateWithLifecycle(emptyList())
+    val members by remember(chatId) { repo.groupMembers(chatId) }.collectAsStateWithLifecycle(emptyList())
+    val bans by remember(chatId) { repo.groupBans(chatId) }.collectAsStateWithLifecycle(emptyList())
+    val bridges by remember { container.db.net().observeBridges() }.collectAsStateWithLifecycle(emptyList())
     val bridge = bridges.firstOrNull { it.key == conv?.bridgeKey }
     val network = conv?.network
     val networkName = rememberNetworkName(network)

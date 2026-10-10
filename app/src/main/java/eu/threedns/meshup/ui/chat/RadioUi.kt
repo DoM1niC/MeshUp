@@ -51,6 +51,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -104,7 +106,11 @@ internal fun RadioSpeakingBanner(chatId: String) {
     val name = state.speakerName ?: return
     if (state.speaker == null) return
     val pulse = rememberInfiniteTransition(label = "radio-pulse")
-    val alpha by pulse.animateFloat(0.45f, 1f, infiniteRepeatable(tween(650), RepeatMode.Reverse), label = "alpha")
+    // Nur beim Zeichnen gelesen (graphicsLayer, drawBehind): Die Antenne pulsiert, ohne dass der Chat-Kopf sich in jedem Bild
+    // neu zusammensetzt.
+    val alpha = pulse.animateFloat(0.45f, 1f, infiniteRepeatable(tween(650), RepeatMode.Reverse), label = "alpha")
+    val audible = state.audible
+    val circle = MaterialTheme.colorScheme.tertiary
     Row(
         Modifier
             .fillMaxWidth()
@@ -118,8 +124,12 @@ internal fun RadioSpeakingBanner(chatId: String) {
             tint = MaterialTheme.colorScheme.onTertiary,
             modifier = Modifier
                 .size(28.dp)
-                .scale(if (state.audible) 0.9f + alpha * 0.1f else 1f)
-                .background(MaterialTheme.colorScheme.tertiary.copy(alpha = if (state.audible) alpha else 0.6f), CircleShape)
+                .graphicsLayer {
+                    val s = if (audible) 0.9f + alpha.value * 0.1f else 1f
+                    scaleX = s
+                    scaleY = s
+                }
+                .drawBehind { drawCircle(circle.copy(alpha = if (audible) alpha.value else 0.6f)) }
                 .padding(6.dp),
         )
         Spacer(Modifier.width(12.dp))

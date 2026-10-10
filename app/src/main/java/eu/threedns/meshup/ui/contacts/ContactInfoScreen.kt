@@ -138,12 +138,12 @@ fun ContactInfoScreen(key: String) {
     val nav = LocalNavigator.current
     val context = LocalContext.current
     val repo = container.repository
-    val contact by repo.contact(key).collectAsStateWithLifecycle(null)
-    val conversation by repo.conversation(key).collectAsStateWithLifecycle(null)
-    val media by repo.mediaLinksDocs(key).collectAsStateWithLifecycle(emptyList())
-    val groups by repo.commonGroups(key).collectAsStateWithLifecycle(emptyList())
-    val starred by repo.starredCount(key).collectAsStateWithLifecycle(0)
-    val adminGroups by repo.adminGroups().collectAsStateWithLifecycle(emptyList())
+    val contact by remember(key) { repo.contact(key) }.collectAsStateWithLifecycle(null)
+    val conversation by remember(key) { repo.conversation(key) }.collectAsStateWithLifecycle(null)
+    val media by remember(key) { repo.mediaLinksDocs(key) }.collectAsStateWithLifecycle(emptyList())
+    val groups by remember(key) { repo.commonGroups(key) }.collectAsStateWithLifecycle(emptyList())
+    val starred by remember(key) { repo.starredCount(key) }.collectAsStateWithLifecycle(0)
+    val adminGroups by remember { repo.adminGroups() }.collectAsStateWithLifecycle(emptyList())
     val peers by container.engine.peers.collectAsStateWithLifecycle()
     val presence by container.engine.presence.collectAsStateWithLifecycle()
     val settings by container.settings.settings.collectAsStateWithLifecycle()
@@ -160,7 +160,7 @@ fun ContactInfoScreen(key: String) {
     var addToGroup by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     val name = contact?.displayName() ?: ChatRepository.fallbackName(key)
-    val thumbs = media.filter { it.kind == MessageKind.IMAGE || (it.kind == MessageKind.FILE && it.mediaPath != null) }
+    val thumbs = remember(media) { media.filter { it.kind == MessageKind.IMAGE || (it.kind == MessageKind.FILE && it.mediaPath != null) } }
     val compact by remember { derivedStateOf { scroll.value > 520 } }
 
     fun call(video: Boolean = false) {

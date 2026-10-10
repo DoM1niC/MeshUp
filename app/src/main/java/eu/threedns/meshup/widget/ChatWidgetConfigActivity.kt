@@ -30,6 +30,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -98,8 +99,8 @@ class ChatWidgetConfigActivity : ComponentActivity() {
 
 @Composable
 private fun ChatPicker(container: eu.threedns.meshup.AppContainer, onCancel: () -> Unit, onPick: (String?) -> Unit) {
-    val chats by container.repository.chatList().collectAsStateWithLifecycle(emptyList())
-    val contacts by container.repository.allContacts().collectAsStateWithLifecycle(emptyList())
+    val chats by remember { container.repository.chatList() }.collectAsStateWithLifecycle(emptyList())
+    val contacts by remember { container.repository.allContacts() }.collectAsStateWithLifecycle(emptyList())
     val unread by container.repository.unreadChats.collectAsStateWithLifecycle(0)
     val blocked = contacts.filter { it.blocked }.mapTo(HashSet()) { it.key }
     val groupLabel = stringResource(R.string.chat_group)

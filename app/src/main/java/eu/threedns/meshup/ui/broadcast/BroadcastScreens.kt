@@ -111,8 +111,8 @@ fun NewBroadcastScreen(editId: String?) {
     val container = LocalContainer.current
     val nav = LocalNavigator.current
     val repo = container.repository
-    val all by repo.allContacts().collectAsStateWithLifecycle(null)
-    val current by (editId?.let { repo.groupMembers(it) } ?: flowOf(emptyList())).collectAsStateWithLifecycle(null)
+    val all by remember { repo.allContacts() }.collectAsStateWithLifecycle(null)
+    val current by remember(editId) { editId?.let { repo.groupMembers(it) } ?: flowOf(emptyList()) }.collectAsStateWithLifecycle(null)
     var selected by rememberSaveable { mutableStateOf(listOf<String>()) }
     var preselected by rememberSaveable { mutableStateOf(editId == null) }
     var searching by rememberSaveable { mutableStateOf(false) }
@@ -304,10 +304,10 @@ fun BroadcastInfoScreen(broadcastId: String) {
     val container = LocalContainer.current
     val nav = LocalNavigator.current
     val repo = container.repository
-    val conversation by repo.conversation(broadcastId).collectAsStateWithLifecycle(null)
-    val members by repo.groupMembers(broadcastId).collectAsStateWithLifecycle(emptyList())
-    val contacts by repo.allContacts().collectAsStateWithLifecycle(emptyList())
-    val starred by repo.starredCount(broadcastId).collectAsStateWithLifecycle(0)
+    val conversation by remember(broadcastId) { repo.conversation(broadcastId) }.collectAsStateWithLifecycle(null)
+    val members by remember(broadcastId) { repo.groupMembers(broadcastId) }.collectAsStateWithLifecycle(emptyList())
+    val contacts by remember { repo.allContacts() }.collectAsStateWithLifecycle(emptyList())
+    val starred by remember(broadcastId) { repo.starredCount(broadcastId) }.collectAsStateWithLifecycle(0)
     val byKey = contacts.associateBy { it.key }
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }

@@ -126,8 +126,8 @@ import eu.threedns.meshup.util.Strings
 fun SelectMembersScreen(addToGroup: String?, preselected: List<String> = emptyList()) {
     val container = LocalContainer.current
     val nav = LocalNavigator.current
-    val contacts by container.repository.savedContacts().collectAsStateWithLifecycle(emptyList())
-    val existing by (addToGroup?.let { container.repository.groupMembers(it) } ?: kotlinx.coroutines.flow.flowOf(emptyList()))
+    val contacts by remember { container.repository.savedContacts() }.collectAsStateWithLifecycle(emptyList())
+    val existing by remember(addToGroup) { addToGroup?.let { container.repository.groupMembers(it) } ?: kotlinx.coroutines.flow.flowOf(emptyList()) }
         .collectAsStateWithLifecycle(emptyList())
     val existingKeys = existing.map { it.memberKey }.toSet()
     var selected by rememberSaveable { mutableStateOf(preselected) }
@@ -329,11 +329,11 @@ fun GroupInfoScreen(groupId: String) {
     val context = LocalContext.current
     val clipboard = LocalClipboard.current
     val repo = container.repository
-    val conversation by repo.conversation(groupId).collectAsStateWithLifecycle(null)
-    val members by repo.groupMembers(groupId).collectAsStateWithLifecycle(emptyList())
-    val bans by repo.groupBans(groupId).collectAsStateWithLifecycle(emptyList())
-    val starred by repo.starredCount(groupId).collectAsStateWithLifecycle(0)
-    val contacts by repo.allContacts().collectAsStateWithLifecycle(emptyList())
+    val conversation by remember(groupId) { repo.conversation(groupId) }.collectAsStateWithLifecycle(null)
+    val members by remember(groupId) { repo.groupMembers(groupId) }.collectAsStateWithLifecycle(emptyList())
+    val bans by remember(groupId) { repo.groupBans(groupId) }.collectAsStateWithLifecycle(emptyList())
+    val starred by remember(groupId) { repo.starredCount(groupId) }.collectAsStateWithLifecycle(0)
+    val contacts by remember { repo.allContacts() }.collectAsStateWithLifecycle(emptyList())
     val profile by container.settings.profile.collectAsStateWithLifecycle()
     val byKey = contacts.associateBy { it.key }
     val selfKey = conversation?.selfKey ?: container.myKey

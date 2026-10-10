@@ -79,7 +79,7 @@ fun MediaViewerScreen(conversationId: String, startId: String) {
 @Composable
 private fun FileImageContent(fileId: String, thumbnail: String?, messageId: String) {
     val container = LocalContainer.current
-    val status by container.db.files().observeStatus(fileId).collectAsStateWithLifecycle(null)
+    val status by remember(fileId) { container.db.files().observeStatus(fileId) }.collectAsStateWithLifecycle(null)
     val complete = status?.let { it.complete || it.own } == true
     LaunchedEffect(fileId, status != null, complete) {
         if (status != null && !complete) container.transfers.startDownload(fileId)

@@ -76,7 +76,7 @@ fun NewChatScreen(forCall: Boolean) {
     val container = LocalContainer.current
     val nav = LocalNavigator.current
     val context = LocalContext.current
-    val saved by container.repository.savedContacts().collectAsStateWithLifecycle(emptyList())
+    val saved by remember { container.repository.savedContacts() }.collectAsStateWithLifecycle(emptyList())
     // Anrufen: nie die Bridge selbst (sie ist kein Gesprächspartner) – ihre Kontakte stehen unten „über WhatsApp“.
     val contacts = remember(saved, forCall) { if (forCall) saved.filter { !container.networks.isBridge(it.key) } else saved }
     // Anrufen: Netz-Einzelchats, die sich über ihre Bridge anrufen lassen (Stufe 3, nur Sprache), je Netz.

@@ -642,7 +642,7 @@ private fun ConnectionsPage() {
         }
     }
     // Google nur erwähnen, wo FCM überhaupt geht (eingerichtet, Play-Dienste bzw. microG).
-    val pushSummary = if (container.push.fcmAvailable()) R.string.push_summary_fcm else R.string.settings_push_summary
+    val pushSummary = if (eu.threedns.meshup.ui.push.rememberFcmAvailable()) R.string.push_summary_fcm else R.string.settings_push_summary
     SwitchRow(Icons.Outlined.NotificationsActive, stringResource(R.string.settings_push), stringResource(pushSummary), settings.pushEnabled) {
         scope.launch { s.setPushEnabled(it) }
     }
@@ -764,11 +764,13 @@ private fun PushStatusRows(state: PushManager.State, background: Boolean) {
     var choose by remember { mutableStateOf(false) }
     val server = PushManager.DEFAULT_SERVER
     val serverHost = server.removePrefix("https://")
+    // Verteiler und sein Name kommen aus PackageManager und den Einstellungen von UnifiedPush: im Hintergrund, neu je Stand.
+    val distributor = eu.threedns.meshup.ui.push.rememberCurrentDistributor(state)
     when (status) {
         PushManager.Status.ACTIVE -> if (fcm) {
             IndentedText(stringResource(R.string.push_active_fcm), MeshTheme.chat.online)
         } else {
-            val label = container.push.currentDistributor()?.let { container.push.distributorLabel(it) } ?: "UnifiedPush"
+            val label = distributor?.label ?: "UnifiedPush"
             IndentedText(stringResource(R.string.settings_push_active, label), MeshTheme.chat.online)
         }
         PushManager.Status.REGISTERING, PushManager.Status.OFF -> IndentedText(stringResource(R.string.settings_push_registering), MaterialTheme.colorScheme.onSurfaceVariant)
@@ -788,7 +790,7 @@ private fun PushStatusRows(state: PushManager.State, background: Boolean) {
         PushManager.Status.NO_DISTRIBUTOR -> {
             IndentedText(stringResource(R.string.settings_push_no_app, serverHost), MaterialTheme.colorScheme.onSurfaceVariant)
             // FCM wäre da, ist aber nicht eingeschaltet: auf den Schalter darunter hinweisen.
-            if (container.push.fcmAvailable()) IndentedText(stringResource(R.string.push_no_app_fcm_hint), MaterialTheme.colorScheme.onSurfaceVariant)
+            if (eu.threedns.meshup.ui.push.rememberFcmAvailable()) IndentedText(stringResource(R.string.push_no_app_fcm_hint), MaterialTheme.colorScheme.onSurfaceVariant)
             ClickRow(Icons.Outlined.Download, stringResource(R.string.settings_push_install), stringResource(R.string.settings_push_install_summary)) {
                 val market = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=${PushManager.NTFY_PACKAGE}"))
                 runCatching { context.startActivity(market) }.onFailure {
@@ -798,29 +800,30 @@ private fun PushStatusRows(state: PushManager.State, background: Boolean) {
         }
     }
     // Der Server lässt sich nur in der Push-App einstellen (ntfy: Einstellungen > Standardserver); mit FCM unnötig.
-    if (!fcm && (status != PushManager.Status.ACTIVE || container.push.currentDistributor() == PushManager.NTFY_PACKAGE)) {
+    if (!fcm && (status != PushManager.Status.ACTIVE || distributor?.pkg == PushManager.NTFY_PACKAGE)) {
         val copied = stringResource(R.string.settings_push_server)
         ClickRow(Icons.Outlined.Dns, stringResource(R.string.settings_push_server), server) {
             scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(copied, server))) }
         }
     }
     if (choose) {
-        val options = remember { container.push.distributors() }
+        // Verteiler samt Namen im Hintergrund gelesen; bis dahin bleibt die Liste leer.
+        val options = eu.threedns.meshup.ui.push.rememberDistributors().orEmpty()
         AlertDialog(
             onDismissRequest = { choose = false },
             title = { Text(stringResource(R.string.settings_push_choose)) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    options.forEach { pkg ->
+                    options.forEach { option ->
                         Row(
                             Modifier
                                 .fillMaxWidth()
                                 .clickable {
-                                    container.push.choose(pkg)
+                                    container.push.choose(option.pkg)
                                     choose = false
                                 }
                                 .padding(vertical = 12.dp),
-                        ) { Text(container.push.distributorLabel(pkg)) }
+                        ) { Text(option.label) }
                     }
                 }
             },

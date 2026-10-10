@@ -102,20 +102,20 @@ fun NetInfoScreen(id: String) {
     val repo = container.repository
     val net = container.db.net()
     val networks = container.networks
-    val conversation by repo.conversation(id).collectAsStateWithLifecycle(null)
+    val conversation by remember(id) { repo.conversation(id) }.collectAsStateWithLifecycle(null)
     val conv = conversation?.takeIf { it.type == ConversationType.NETWORK }
     // Kontakt: der Ghost selbst bzw. das Gegenüber eines Einzelchats.
     val contactId = if (conv != null) conv.peerKey else id
     val contactFlow = remember(contactId) { contactId?.let { net.observeExtContact(it) } ?: flowOf(null) }
     val contact by contactFlow.collectAsStateWithLifecycle(null)
-    val members by repo.groupMembers(id).collectAsStateWithLifecycle(emptyList())
-    val bans by repo.groupBans(id).collectAsStateWithLifecycle(emptyList())
+    val members by remember(id) { repo.groupMembers(id) }.collectAsStateWithLifecycle(emptyList())
+    val bans by remember(id) { repo.groupBans(id) }.collectAsStateWithLifecycle(emptyList())
     val network = conv?.network ?: contact?.network
     val networkName = rememberNetworkName(network)
     val group = conv != null && conv.peerKey == null
     val title = conv?.title?.takeIf { it.isNotBlank() } ?: contact?.name?.takeIf { it.isNotBlank() } ?: stringResource(R.string.net_unknown_contact)
     val identifiers = remember(contact) { contact?.let { networks.identifiersOf(it) }.orEmpty() }
-    val bridges by net.observeBridges().collectAsStateWithLifecycle(emptyList())
+    val bridges by remember { net.observeBridges() }.collectAsStateWithLifecycle(emptyList())
     val callBridges by networks.callBridges.collectAsStateWithLifecycle()
     val context = androidx.compose.ui.platform.LocalContext.current
     val bridge = bridges.firstOrNull { it.key == (conv?.bridgeKey ?: contact?.bridgeKey) }

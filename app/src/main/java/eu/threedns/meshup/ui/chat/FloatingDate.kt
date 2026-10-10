@@ -82,7 +82,7 @@ private const val FLOATING_DATE_LINGER_MS = 1_200L
  * Pille würde beim Scrollen nur ständig dasselbe ansagen.
  */
 @Composable
-internal fun FloatingDateChip(listState: LazyListState, mark: (Int) -> FloatingDate.Slot, modifier: Modifier = Modifier) {
+internal fun FloatingDateChip(listState: LazyListState, mark: (Int) -> FloatingDate.Slot, today: Long, modifier: Modifier = Modifier) {
     val colors = MeshTheme.chat
     val currentMark by rememberUpdatedState(mark)
     // Finger auf der Liste bzw. vom Nutzer angestoßenes Scrollen (bleibt bis kurz nach dem Nachschwung).
@@ -110,16 +110,18 @@ internal fun FloatingDateChip(listState: LazyListState, mark: (Int) -> FloatingD
 
     val density = LocalDensity.current
     var pillHeight by remember { mutableIntStateOf(0) }
-    val label by remember(listState, density) {
+    // Je Bild beim Scrollen nur den Tag bestimmen (eine Zahl, Format.epochDay); der Text entsteht erst, wenn er wechselt.
+    val day by remember(listState, density) {
         derivedStateOf {
             if (!userScroll) return@derivedStateOf null
             val info = listState.layoutInfo
             val slots = info.visibleItemsInfo.map { item -> currentMark(item.index).copy(offset = item.offset, size = item.size) }
             // Streifen unter dem oberen Rand: die Pille samt etwas Luft.
             val band = (if (pillHeight > 0) pillHeight else with(density) { 36.dp.roundToPx() }) + with(density) { 4.dp.roundToPx() }
-            FloatingDate.pick(slots, info.viewportStartOffset, info.viewportEndOffset, info.reverseLayout, band)?.let { Format.dayHeader(it) }
+            FloatingDate.pick(slots, info.viewportStartOffset, info.viewportEndOffset, info.reverseLayout, band)?.let { Format.epochDay(it) }
         }
     }
+    val label = remember(day, today) { day?.let { Format.dayLabel(it, today) } }
     // Beim Ausblenden bleibt der letzte Tag stehen.
     val lastLabel = remember { arrayOf("") }
     label?.let { lastLabel[0] = it }

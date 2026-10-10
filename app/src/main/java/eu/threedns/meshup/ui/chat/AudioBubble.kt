@@ -32,6 +32,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -88,13 +89,17 @@ internal fun AudioFileContent(row: MessageRow, file: FileStatus, transfer: Trans
     val m = row.message
     val colors = MeshTheme.chat
     val container = LocalContainer.current
-    val music by container.musicPlayer.state.collectAsStateWithLifecycle()
+    // Die Stelle tickt fünfmal je Sekunde: gelesen wird sie nur von der Leiste (beim Zeichnen) – die Blase nimmt die eigene
+    // Wiedergabe sekundengenau (MusicShown), die übrigen Tondateien im Chat bleiben ganz stehen.
+    val musicState = container.musicPlayer.state.collectAsStateWithLifecycle()
+    val music = remember(musicState, m.id) { derivedStateOf { musicState.value.takeIf { it.messageId == m.id }?.let(MusicShown::of) } }.value
+    val speed by remember(musicState) { derivedStateOf { musicState.value.speed } }
     val unplayable by container.musicPlayer.unplayable.collectAsStateWithLifecycle()
     val complete = file.complete || file.own
     val tags = rememberAudioTags(file.fileId, complete)
-    val active = music.messageId == m.id
-    val playing = active && music.playing
-    val buffering = active && music.buffering
+    val active = music != null
+    val playing = music?.playing == true
+    val buffering = music?.buffering == true
     val downloading = !complete && file.wanted
     val loaded = if (complete) 1f else file.haveCount.toFloat() / file.chunkCount.coerceAtLeast(1)
     val broken = file.fileId in unplayable
@@ -104,16 +109,16 @@ internal fun AudioFileContent(row: MessageRow, file: FileStatus, transfer: Trans
     // Ungespielter Rest deckend zwischen Blase und Schrift – wie bei Sprachnachrichten, hell wie dunkel.
     val rest = lerp(if (m.outgoing) colors.bubbleOut else colors.bubbleIn, colors.onBubble, 0.3f)
     val duration = when {
-        active && music.durationMs > 0 -> music.durationMs
+        music != null && music.durationMs > 0 -> music.durationMs
         (tags?.durationMs ?: 0) > 0 -> tags!!.durationMs
         else -> m.mediaDuration
     }
-    val progress = rememberVoiceProgress(active, playing && !buffering, music.positionMs, duration, music.speed)
+    val progress = rememberVoiceProgress(active, playing && !buffering, { musicState.value.positionMs }, duration, speed)
     val title = AudioFiles.title(tags?.title, file.name)
     val artist = AudioFiles.artist(tags?.artist, tags?.albumArtist)
     // Cover aus der Datei; solange sie lädt, das mitgeschickte Vorschaubild.
     val tagCover = remember(tags) { tags?.cover?.asImageBitmap() }
-    val thumbnail = rememberLocalImage(m.mediaPath, 300)
+    val thumbnail = rememberLocalImage(m.mediaPath, 300, exact = true)
 
     Column(
         Modifier
@@ -177,12 +182,12 @@ internal fun AudioFileContent(row: MessageRow, file: FileStatus, transfer: Trans
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val time = when {
                         broken -> stringResource(R.string.music_unsupported_short)
-                        active -> AudioFiles.progress(music.positionMs.toLong(), duration.toLong())
+                        music != null -> AudioFiles.progress(music.second * 1000L, duration.toLong())
                         duration > 0 -> AudioFiles.duration(duration.toLong())
                         else -> ""
                     }
                     Text(time, fontSize = 11.sp, color = meta, maxLines = 1, modifier = Modifier.weight(1f))
-                    if (active) SpeedChip(music.speed, meta, actions.onSpeed)
+                    if (active) SpeedChip(speed, meta, actions.onSpeed)
                 }
             }
         }
@@ -211,6 +216,13 @@ internal fun AudioFileContent(row: MessageRow, file: FileStatus, transfer: Trans
                 MessageMeta(row)
             }
         }
+    }
+}
+
+/** Was die Blase einer Tondatei von der Wiedergabe zeigt – die Stelle in ganzen Sekunden ([second]). */
+internal data class MusicShown(val playing: Boolean, val buffering: Boolean, val durationMs: Int, val second: Int) {
+    companion object {
+        fun of(s: eu.threedns.meshup.audio.MusicState) = MusicShown(s.playing, s.buffering, s.durationMs, s.positionMs / 1000)
     }
 }
 
