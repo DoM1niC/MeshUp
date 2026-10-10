@@ -100,9 +100,12 @@ private enum class ChatFilter(@StringRes val label: Int) {
     GROUPS(R.string.home_filter_groups),
 }
 
-/** Gewählter Filter der Chatliste – übersteht einen Neustart der App (wie bei WhatsApp). */
+/**
+ * Gewählter Filter der Chatliste – übersteht einen Neustart der App (wie bei WhatsApp). Gelesen wird im Hintergrund
+ * (das erste Lesen wartet auf die Datei), nicht beim Aufbau der Chatliste.
+ */
 private class ChatFilterPrefs(context: android.content.Context) {
-    private val prefs = context.applicationContext.getSharedPreferences("chat_list", android.content.Context.MODE_PRIVATE)
+    private val prefs by lazy { context.applicationContext.getSharedPreferences("chat_list", android.content.Context.MODE_PRIVATE) }
 
     val filter: ChatFilter get() = ChatFilter.entries.firstOrNull { it.name == prefs.getString(FILTER, null) } ?: ChatFilter.ALL
     val network: String? get() = prefs.getString(NETWORK, null)
@@ -126,9 +129,20 @@ fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String)
     var query by rememberSaveable { mutableStateOf("") }
     val context = androidx.compose.ui.platform.LocalContext.current
     val filterPrefs = remember { ChatFilterPrefs(context) }
-    var filter by rememberSaveable { mutableStateOf(filterPrefs.filter) }
+    var filter by rememberSaveable { mutableStateOf(ChatFilter.ALL) }
     // Netze über eine Bridge: Filter je Netz (nur wenn eine Bridge gekoppelt ist und es Netz-Chats gibt).
-    var netFilter by rememberSaveable { mutableStateOf(filterPrefs.network) }
+    var netFilter by rememberSaveable { mutableStateOf<String?>(null) }
+    // Gemerkter Filter: einmal im Hintergrund gelesen; bis dahin bleibt die Liste leer (sie lädt beim Start ohnehin noch).
+    var filterLoaded by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (filterLoaded) return@LaunchedEffect
+        val (f, n) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { filterPrefs.filter to filterPrefs.network }
+        filter = f
+        netFilter = n
+        filterLoaded = true
+    }
+    // Heutiger Tag: Um Mitternacht wird aus der Uhrzeit „Gestern“.
+    val today = eu.threedns.meshup.ui.components.rememberToday()
     val chatNetworks by vm.chatNetworks.collectAsStateWithLifecycle()
     val networkNames by vm.networkNames.collectAsStateWithLifecycle()
     val netTyping by vm.netTyping.collectAsStateWithLifecycle()
@@ -139,22 +153,30 @@ fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String)
     fun choose(f: ChatFilter, network: String?) {
         filter = f
         netFilter = network
+        filterLoaded = true
         filterPrefs.save(f, network)
     }
     val hits by vm.messageHits.collectAsStateWithLifecycle()
     LaunchedEffect(query) { vm.messageQuery.value = query }
 
-    val visible = chats.filter { row ->
-        val matchesFilter = activeNet?.let { n -> row.conversation.type == ConversationType.NETWORK && row.conversation.network == n } ?: when (filter) {
-            ChatFilter.ALL -> true
-            ChatFilter.UNREAD -> row.conversation.unreadCount > 0
-            ChatFilter.FAVORITES -> row.conversation.favorite
-            ChatFilter.GROUPS -> row.conversation.type == ConversationType.GROUP ||
-                (row.conversation.type == ConversationType.NETWORK && row.conversation.peerKey == null)
-        }
+    // Nur neu filtern, wenn sich Liste, Filter oder Suche ändern – nicht bei jeder Neuzusammensetzung (etwa „schreibt …“).
+    val visible = remember(chats, filter, activeNet, query, filterLoaded) {
         val q = query.trim()
-        // Die Vorschau zählt auch ohne Markierungen („fett“ findet „*fett*“).
-        matchesFilter && (q.isEmpty() || row.title().contains(q, ignoreCase = true) || row.lastText?.let { eu.threedns.meshup.util.TextFormat.matches(it, q) } == true)
+        if (!filterLoaded) {
+            emptyList()
+        } else {
+            chats.filter { row ->
+                val matchesFilter = activeNet?.let { n -> row.conversation.type == ConversationType.NETWORK && row.conversation.network == n } ?: when (filter) {
+                    ChatFilter.ALL -> true
+                    ChatFilter.UNREAD -> row.conversation.unreadCount > 0
+                    ChatFilter.FAVORITES -> row.conversation.favorite
+                    ChatFilter.GROUPS -> row.conversation.type == ConversationType.GROUP ||
+                        (row.conversation.type == ConversationType.NETWORK && row.conversation.peerKey == null)
+                }
+                // Die Vorschau zählt auch ohne Markierungen („fett“ findet „*fett*“).
+                matchesFilter && (q.isEmpty() || row.title().contains(q, ignoreCase = true) || row.lastText?.let { eu.threedns.meshup.util.TextFormat.matches(it, q) } == true)
+            }
+        }
     }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
@@ -218,6 +240,7 @@ fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String)
                 typing = typingText(row, typing, netTyping)?.let { stringResource(it) },
                 network = row.conversation.network?.takeIf { row.conversation.type == ConversationType.NETWORK }?.let { n -> networkNames[n] ?: n.replaceFirstChar { it.titlecase() } },
                 selected = id in selection,
+                today = today,
                 onClick = { if (selection.isNotEmpty()) onToggleSelect(id) else nav.open(Chat(id)) },
                 onLongClick = { onToggleSelect(id) },
             )
@@ -231,7 +254,7 @@ fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String)
                     modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp),
                 )
             }
-            items(hits, key = { "hit-" + it.id }) { hit -> SearchHitRow(hit, query) { nav.open(Chat(hit.conversationId, jumpTo = hit.id)) } }
+            items(hits, key = { "hit-" + it.id }) { hit -> SearchHitRow(hit, query, today) { nav.open(Chat(hit.conversationId, jumpTo = hit.id)) } }
         }
         if (chats.isNotEmpty()) {
             item(key = "footer") {
@@ -340,6 +363,8 @@ private fun ChatRow(
     /** Netz-Chat über eine Bridge: Name des Netzes für die Plakette „über …“; sonst null. */
     network: String? = null,
     selected: Boolean,
+    /** Heutiger Tag (rememberToday) – die Zeit rechts formatiert sich nur neu, wenn er oder sie sich ändert. */
+    today: Long,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
@@ -398,8 +423,9 @@ private fun ChatRow(
                     // Plakette „über WhatsApp“ mit neutralem Symbol (kein Logo des Netzes).
                     if (network != null) eu.threedns.meshup.ui.networks.NetBadge(network, Modifier.padding(start = 6.dp, end = 4.dp))
                 }
+                val time = c.lastActivity.takeIf { row.lastKind != null } ?: 0
                 Text(
-                    Format.listTime(c.lastActivity.takeIf { row.lastKind != null } ?: 0),
+                    remember(time, today) { Format.listTime(time, today) },
                     style = MaterialTheme.typography.bodySmall,
                     color = if (unread) colors.unreadBadge else MaterialTheme.colorScheme.onSurfaceVariant,
                     fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal,
@@ -563,7 +589,7 @@ private fun EmptyChats(onAdd: () -> Unit) {
 
 /** Treffer der Nachrichtensuche: Chat, Ausschnitt mit Hervorhebung, Datum. */
 @Composable
-private fun SearchHitRow(hit: SearchHit, query: String, onClick: () -> Unit) {
+private fun SearchHitRow(hit: SearchHit, query: String, today: Long, onClick: () -> Unit) {
     val title = when {
         hit.type == ConversationType.GROUP -> hit.title ?: stringResource(R.string.home_group)
         hit.type == ConversationType.BROADCAST -> eu.threedns.meshup.data.Broadcasts.title(hit.title, hit.memberCount)
@@ -602,6 +628,6 @@ private fun SearchHitRow(hit: SearchHit, query: String, onClick: () -> Unit) {
             Text(highlighted, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.width(8.dp))
-        Text(Format.listTime(hit.timestamp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(remember(hit.timestamp, today) { Format.listTime(hit.timestamp, today) }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
