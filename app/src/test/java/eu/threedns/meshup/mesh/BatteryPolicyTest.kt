@@ -86,4 +86,13 @@ class BatteryPolicyTest {
         assertEquals(ServiceNotice.NORMAL, BatteryPolicy.serviceNotice(sdk = 26, exempt = false, runInBackground = false))
         assertEquals("Hinweis auch vor Android 13", ServiceNotice.BATTERY, BatteryPolicy.serviceNotice(sdk = 32, exempt = false, runInBackground = true))
     }
+
+    @Test
+    fun serviceLooksTheSameWithBatteryHint() {
+        // Der Hinweis ist eine eigene Benachrichtigung – die des Dienstes sieht dabei aus wie mit Ausnahme.
+        assertEquals(ServiceNotice.QUIET, BatteryPolicy.serviceStyle(sdk = 36, notice = ServiceNotice.BATTERY))
+        assertEquals(ServiceNotice.NORMAL, BatteryPolicy.serviceStyle(sdk = 32, notice = ServiceNotice.BATTERY))
+        assertEquals(ServiceNotice.QUIET, BatteryPolicy.serviceStyle(sdk = 36, notice = ServiceNotice.QUIET))
+        assertEquals(ServiceNotice.NORMAL, BatteryPolicy.serviceStyle(sdk = 32, notice = ServiceNotice.NORMAL))
+    }
 }

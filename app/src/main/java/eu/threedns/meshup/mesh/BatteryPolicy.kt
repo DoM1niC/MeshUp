@@ -70,9 +70,21 @@ object BatteryPolicy {
         /** Ab Android 13 mit Ausnahme: ruhig, wegwischbar, mit „Ausblenden“ (der Dienst steht unter „Aktive Apps“). */
         QUIET,
 
-        /** Dauer-Dienst gewünscht, aber akku-optimiert: Hinweis mit „Akku-Optimierung ausschalten“, eigener Kanal. */
+        /**
+         * Dauer-Dienst gewünscht, aber akku-optimiert: zusätzlich der Hinweis mit „Akku-Optimierung ausschalten“ als eigene
+         * Benachrichtigung im eigenen Kanal (Notifier.showBatteryHint) – die des Dienstes sieht dabei aus wie ohne ihn
+         * ([serviceStyle]).
+         */
         BATTERY,
     }
+
+    /**
+     * Wie die Benachrichtigung des Dienstes selbst aussieht: ohne den Hinweis zur Akku-Optimierung. Der ist eine eigene
+     * Benachrichtigung, die die App nach dem Bestätigen wieder entfernt – die des Vordergrunddienstes ließe sich nicht
+     * zurückziehen, und war ihr Kanal ausgeblendet, blieb der Hinweis nach dem Bestätigen stehen.
+     */
+    fun serviceStyle(sdk: Int, notice: ServiceNotice): ServiceNotice =
+        if (notice == ServiceNotice.BATTERY) serviceNotice(sdk, exempt = true, runInBackground = true) else notice
 
     fun serviceNotice(sdk: Int, exempt: Boolean, runInBackground: Boolean): ServiceNotice = when {
         runInBackground && !exempt -> ServiceNotice.BATTERY

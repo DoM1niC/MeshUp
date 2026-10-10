@@ -1254,8 +1254,8 @@ class Notifier(
      * verbunden, „Verbindet mit …“ oder „nicht erreichbar · zuletzt …“ (dann steht das vorn).
      *
      * [notice] (mesh.BatteryPolicy): vor Android 13 wie bisher; ab Android 13 ruhig und wegwischbar, mit „Ausblenden“
-     * (öffnet den Kanal – der Dienst steht dann nur noch unter „Aktive Apps“); akku-optimiert mit Dauer-Dienst ein
-     * Hinweis mit „Akku-Optimierung ausschalten“ im eigenen Kanal.
+     * (öffnet den Kanal – der Dienst steht dann nur noch unter „Aktive Apps“). Der Hinweis zur Akku-Optimierung ist eine
+     * eigene Benachrichtigung ([showBatteryHint]); hier sieht die des Dienstes dann aus wie ohne ihn.
      */
     fun serviceNotification(
         peers: Int,
@@ -1287,15 +1287,14 @@ class Notifier(
             if (relayed > 0) append(" · ").append(Strings.plural(R.plurals.notif_service_relaying, relayed, relayed))
             if (radioChats > 0) append(" · ").append(Strings.plural(R.plurals.radio_service_listening, radioChats, radioChats))
         }
-        val battery = notice == BatteryPolicy.ServiceNotice.BATTERY
-        val quiet = notice == BatteryPolicy.ServiceNotice.QUIET
-        val builder = NotificationCompat.Builder(context, if (battery) CHANNEL_SERVICE_BATTERY else CHANNEL_SERVICE)
+        val quiet = BatteryPolicy.serviceStyle(Build.VERSION.SDK_INT, notice) == BatteryPolicy.ServiceNotice.QUIET
+        val builder = NotificationCompat.Builder(context, CHANNEL_SERVICE)
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(BRAND_COLOR)
-            .setContentTitle(Strings.get(if (battery) R.string.notif_service_battery_title else R.string.notif_service_title))
-            .setContentText(if (battery) Strings.get(R.string.notif_service_battery_text) else text)
+            .setContentTitle(Strings.get(R.string.notif_service_title))
+            .setContentText(text)
             // Aufgeklappt ganz lesbar (Name des Computers, Stand des Mesh).
-            .setStyle(NotificationCompat.BigTextStyle().bigText(if (battery) Strings.get(R.string.notif_service_battery_text) + "\n" + text else text))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(open)
             // Ab Android 13 wegwischbar (der Dienst läuft weiter und steht unter „Aktive Apps“); ab 14 entscheidet ohnehin Android.
             .setOngoing(!quiet)
@@ -1303,7 +1302,7 @@ class Notifier(
             .setSilent(true)
             // Eigene Gruppe: sonst bündelt Android diese Dauer-Benachrichtigung mit der ersten Chat-Nachricht.
             .setGroup(GROUP_SERVICE)
-            .setPriority(if (battery) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_MIN)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
             // Ruhig erst nach Android-üblichen 10 s – ein kurzer Weckruf zeigt dann gar nichts; sonst sofort.
             .setForegroundServiceBehavior(if (quiet) NotificationCompat.FOREGROUND_SERVICE_DEFERRED else NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setDeleteIntent(
@@ -1314,16 +1313,7 @@ class Notifier(
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
                 ),
             )
-        if (battery) {
-            val request = PendingIntent.getActivity(
-                context,
-                REQUEST_SERVICE_BATTERY,
-                Intent(context, MainActivity::class.java).setAction(MainActivity.ACTION_BATTERY)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
-            builder.addAction(0, Strings.get(R.string.notif_service_battery_action), request)
-        } else if (quiet) {
+        if (quiet) {
             // Direkt zum Kanal: ein Schalter, und die Benachrichtigung ist weg (der Dienst bleibt unter „Aktive Apps“).
             val channel = PendingIntent.getActivity(
                 context,
@@ -1334,6 +1324,43 @@ class Notifier(
             builder.addAction(0, Strings.get(R.string.notif_service_hide), channel)
         }
         return builder.build()
+    }
+
+    /**
+     * Hinweis „Akku-Optimierung ist an“ (Dauer-Dienst gewünscht, aber akku-optimiert): eigene Benachrichtigung im eigenen
+     * Kanal mit „Akku-Optimierung ausschalten“ (Antippen ebenso). Eine eigene, damit die App sie nach dem Bestätigen selbst
+     * entfernen kann ([cancelBatteryHint]) – die Benachrichtigung des Vordergrunddienstes ließe sich nicht zurückziehen.
+     */
+    fun showBatteryHint() {
+        val request = PendingIntent.getActivity(
+            context,
+            REQUEST_SERVICE_BATTERY,
+            Intent(context, MainActivity::class.java).setAction(MainActivity.ACTION_BATTERY)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val text = Strings.get(R.string.notif_service_battery_text)
+        val n = NotificationCompat.Builder(context, CHANNEL_SERVICE_BATTERY)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(BRAND_COLOR)
+            .setContentTitle(Strings.get(R.string.notif_service_battery_title))
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(request)
+            .addAction(0, Strings.get(R.string.notif_service_battery_action), request)
+            .setShowWhen(false)
+            .setSilent(true)
+            .setOnlyAlertOnce(true)
+            // Eigene Gruppe: nicht mit Chats oder der Dienst-Benachrichtigung gebündelt.
+            .setGroup(GROUP_BATTERY_HINT)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .build()
+        post(ID_BATTERY_HINT, n)
+    }
+
+    /** Hinweis zur Akku-Optimierung entfernen – die Ausnahme ist erteilt (bzw. kein Dauer-Dienst mehr gewünscht). */
+    fun cancelBatteryHint() {
+        manager.cancel(ID_BATTERY_HINT)
     }
 
     /** Was die Dienst-Benachrichtigung zum Computer sagt. */
@@ -1379,11 +1406,15 @@ class Notifier(
         const val ID_ONGOING_CALL = 3
         const val ID_LIVE_LOCATION = 4
         const val ID_MESSAGES_SUMMARY = 5
+
+        /** Hinweis „Akku-Optimierung ist an“ ([showBatteryHint]). */
+        const val ID_BATTERY_HINT = 13
         private const val ID_HIDDEN_MESSAGES = 6
 
         /** Gemeinsame Gruppe der Chats und Reaktionen, sobald mehr als eine offen ist. */
         const val GROUP_MESSAGES = "eu.threedns.meshup.MESSAGES"
         private const val GROUP_SERVICE = "eu.threedns.meshup.SERVICE"
+        private const val GROUP_BATTERY_HINT = "eu.threedns.meshup.BATTERY_HINT"
 
         /** Anfrage-Codes der Knöpfe in der Dienst-Benachrichtigung (PendingIntent). */
         private const val REQUEST_SERVICE_BATTERY = 0x62617474 // „batt“

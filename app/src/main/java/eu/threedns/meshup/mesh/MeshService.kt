@@ -44,6 +44,7 @@ class MeshService : LifecycleService() {
         // Neuer Start: Android zeigt die Benachrichtigung wieder, also auch die Aktualisierungen.
         dismissed = false
         shown = notice
+        batteryHint(container.notifier, notice)
         var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
         if (radioChats > 0) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
         try {
@@ -73,8 +74,12 @@ class MeshService : LifecycleService() {
                 ) { peers, relay, settings, desktop, exempt ->
                     Status(peers.size, relay.count, if (settings.radioEnabled) settings.radioBackgroundChats.size else 0, desktop, noticeOf(exempt, settings.runInBackground))
                 }.distinctUntilChanged().collect { s ->
-                    // Weggewischt: still bleiben – außer der Hinweis zur Akku-Optimierung kommt oder geht.
-                    if (s.notice != shown) dismissed = false
+                    // Weggewischt: still bleiben – außer der Hinweis zur Akku-Optimierung kommt oder geht. Der Hinweis selbst ist
+                    // eine eigene Benachrichtigung: nach dem Bestätigen verschwindet er von allein.
+                    if (s.notice != shown) {
+                        dismissed = false
+                        batteryHint(container.notifier, s.notice)
+                    }
                     shown = s.notice
                     if (dismissed) return@collect
                     container.notifier.post(Notifier.ID_SERVICE, container.notifier.serviceNotification(s.peers, s.relayed, s.radio, s.desktop, s.notice))
@@ -92,7 +97,9 @@ class MeshService : LifecycleService() {
     }
 
     override fun onDestroy() {
-        (application as MeshUpApp).container.engine.stop()
+        val container = (application as MeshUpApp).container
+        container.engine.stop()
+        container.notifier.cancelBatteryHint()
         super.onDestroy()
     }
 
@@ -117,6 +124,11 @@ class MeshService : LifecycleService() {
         private var shown: BatteryPolicy.ServiceNotice? = null
 
         private fun noticeOf(exempt: Boolean, runInBackground: Boolean) = BatteryPolicy.serviceNotice(Build.VERSION.SDK_INT, exempt, runInBackground)
+
+        /** Hinweis zur Akku-Optimierung zeigen bzw. entfernen (nur bei einem Wechsel bzw. Start – weggewischt bleibt er weg). */
+        private fun batteryHint(notifier: Notifier, notice: BatteryPolicy.ServiceNotice) {
+            if (notice == BatteryPolicy.ServiceNotice.BATTERY) notifier.showBatteryHint() else notifier.cancelBatteryHint()
+        }
 
         /** Liefert false, wenn Android den Start verweigert (z. B. aus dem Hintergrund). */
         fun start(context: Context): Boolean = runCatching {
