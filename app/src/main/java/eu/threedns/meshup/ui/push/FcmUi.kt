@@ -33,6 +33,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -50,7 +51,9 @@ import eu.threedns.meshup.ui.discovery.DiscoveryBadge
 import eu.threedns.meshup.ui.discovery.PrivacyNote
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.theme.MeshTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /*
  * Firebase Cloud Messaging als Ausweg zum Wecken, wenn keine UnifiedPush-App (ntfy) installiert ist:
@@ -58,6 +61,50 @@ import kotlinx.coroutines.launch
  * Schalter in den Einstellungen. Alles nur, wenn FCM hier verfügbar ist – eingerichtet (google-services.json)
  * und mit Google-Play-Diensten bzw. microG. Ohne Google-Dienste fragt MeshUp gar nicht erst.
  */
+
+/**
+ * Zuletzt gesehene Antworten der langsamen Abfragen (PackageManager, Einstellungen von UnifiedPush) – als Startwert, bis die
+ * nächste Abfrage im Hintergrund fertig ist. So springt die Anzeige beim Wiederkommen nicht.
+ */
+private object PushUiCache {
+    @Volatile var fcmAvailable: Boolean? = null
+
+    @Volatile var current: DistributorInfo? = null
+}
+
+/** Ein UnifiedPush-Verteiler (etwa ntfy): Paketname und Name der App. */
+data class DistributorInfo(val pkg: String, val label: String)
+
+/**
+ * FCM verfügbar (eingerichtet, Google-Play-Dienste bzw. microG)? Im Hintergrund geprüft – die Abfrage beim PackageManager
+ * gehört nicht in die Zusammensetzung (wie früher der Klingelton-Hänger). Bis dahin der letzte bekannte Stand bzw. false.
+ */
+@Composable
+fun rememberFcmAvailable(): Boolean {
+    val push = LocalContainer.current.push
+    return produceState(PushUiCache.fcmAvailable ?: false, push) {
+        value = withContext(Dispatchers.IO) { push.fcmAvailable() }.also { PushUiCache.fcmAvailable = it }
+    }.value
+}
+
+/** Gerade genutzter Verteiler samt Namen; neu gelesen, wenn sich [key] ändert (etwa der Stand von Push). null = keiner bzw. noch unbekannt. */
+@Composable
+fun rememberCurrentDistributor(key: Any?): DistributorInfo? {
+    val push = LocalContainer.current.push
+    return produceState(PushUiCache.current, push, key) {
+        value = withContext(Dispatchers.IO) { push.currentDistributor()?.let { DistributorInfo(it, push.distributorLabel(it)) } }
+            .also { PushUiCache.current = it }
+    }.value
+}
+
+/** Installierte Verteiler samt Namen für die Auswahl; null, solange sie im Hintergrund gelesen werden. */
+@Composable
+fun rememberDistributors(): List<DistributorInfo>? {
+    val push = LocalContainer.current.push
+    return produceState<List<DistributorInfo>?>(null, push) {
+        value = withContext(Dispatchers.IO) { push.distributors().map { DistributorInfo(it, push.distributorLabel(it)) } }
+    }.value
+}
 
 /**
  * Schritt der Einrichtung: FCM nutzen? Vorausgewählt „an“, wenn kein ntfy-Verteiler installiert ist.
@@ -145,8 +192,13 @@ fun FcmCard(modifier: Modifier = Modifier) {
     val container = LocalContainer.current
     val scope = rememberCoroutineScope()
     val settings by container.settings.settings.collectAsStateWithLifecycle()
-    val available = remember { container.push.fcmAvailable() && container.push.distributors().isEmpty() }
-    val show = available && settings.onboarded && !settings.fcmAsked && !settings.fcmEnabled && settings.pushEnabled
+    // Erst die billigen Bedingungen aus den Einstellungen; nur wenn die passen, im Hintergrund nach Play-Diensten und
+    // Verteilern fragen (PackageManager) – nicht beim Start der Chatliste im Hauptthread.
+    val asking = settings.onboarded && !settings.fcmAsked && !settings.fcmEnabled && settings.pushEnabled
+    val available by produceState(false, asking) {
+        if (asking) value = withContext(Dispatchers.IO) { container.push.fcmAvailable() && container.push.distributors().isEmpty() }
+    }
+    val show = asking && available
     AnimatedVisibility(show, modifier, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
         Surface(
             shape = RoundedCornerShape(28.dp),
@@ -193,7 +245,7 @@ fun FcmSwitchRow() {
     val scope = rememberCoroutineScope()
     val settings by container.settings.settings.collectAsStateWithLifecycle()
     if (!container.push.fcmConfigured()) return
-    val available = remember { container.push.fcmAvailable() }
+    val available = rememberFcmAvailable()
     val state by container.push.state.collectAsStateWithLifecycle()
     val summary = when {
         !available -> stringResource(R.string.push_settings_fcm_unavailable)

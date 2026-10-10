@@ -24,7 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,7 +37,9 @@ import eu.threedns.meshup.discovery.PhoneInfo
 import eu.threedns.meshup.ui.nav.DiscoverySettings
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Einmalige Frage oben in der Chatliste für alle, die die Einrichtung schon hinter sich haben: Ist
@@ -52,9 +54,13 @@ fun DiscoveryCard(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val settings by container.settings.settings.collectAsStateWithLifecycle()
-    val simReady = remember { PhoneInfo.simReady(context) }
-    val show = simReady && settings.onboarded && !settings.discoveryAsked &&
-        settings.discoveryPhone == null && settings.discoveryEmail == null
+    // Erst die billigen Bedingungen aus den Einstellungen; nur wenn die passen, im Hintergrund beim TelephonyManager nach der
+    // SIM-Karte fragen – nicht beim Start der Chatliste im Hauptthread.
+    val asking = settings.onboarded && !settings.discoveryAsked && settings.discoveryPhone == null && settings.discoveryEmail == null
+    val simReady by produceState(false, asking) {
+        if (asking) value = withContext(Dispatchers.IO) { PhoneInfo.simReady(context) }
+    }
+    val show = asking && simReady
     AnimatedVisibility(show, modifier, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
         Surface(
             shape = RoundedCornerShape(28.dp),
