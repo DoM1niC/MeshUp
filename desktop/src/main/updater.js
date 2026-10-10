@@ -132,6 +132,7 @@ function startUpdater(getWindow) {
 
   /** Fragt nach einem Update: { result: latest|available|busy|disabled|error, error, state }. */
   async function check() {
+    if (kind && !updater) createUpdater();
     if (!updater) return { result: 'disabled', error: null, state: { ...state } };
     // Ein fertiges Update nicht durch einen neuen Download ersetzen: electron-updater leert dabei
     // den Zwischenspeicher, und ein Beenden mitten im Download würde nichts mehr installieren.
@@ -193,26 +194,32 @@ function startUpdater(getWindow) {
     return;
   }
 
-  const { AppImageUpdater, NsisUpdater, MacUpdater } = require('electron-updater');
-  if (kind === 'nsis') updater = new NsisUpdater(feedOptions());
-  else if (kind === 'mac') updater = macAdHoc ? createAdHocMacUpdater({ ...macAdHoc, options: feedOptions() }) : new MacUpdater(feedOptions());
-  else updater = new AppImageUpdater(feedOptions());
-  updater.logger = log;
-  updater.autoDownload = true;
-  updater.autoInstallOnAppQuit = true;
-  updater.disableWebInstaller = true;
+  /**
+   * electron-updater erst bei der ersten Prüfung laden (FIRST_CHECK nach dem Start bzw. „Nach Updates suchen“): Geladen
+   * kostet es gut 100 ms – bisher vor dem ersten Fenster.
+   */
+  function createUpdater() {
+    const { AppImageUpdater, NsisUpdater, MacUpdater } = require('electron-updater');
+    if (kind === 'nsis') updater = new NsisUpdater(feedOptions());
+    else if (kind === 'mac') updater = macAdHoc ? createAdHocMacUpdater({ ...macAdHoc, options: feedOptions() }) : new MacUpdater(feedOptions());
+    else updater = new AppImageUpdater(feedOptions());
+    updater.logger = log;
+    updater.autoDownload = true;
+    updater.autoInstallOnAppQuit = true;
+    updater.disableWebInstaller = true;
 
-  updater.on('update-available', (info) => set({ status: 'downloading', next: info.version, percent: 0, error: null }));
-  updater.on('download-progress', (p) => {
-    const percent = Math.min(99, Math.floor(p.percent || 0));
-    if (percent !== state.percent) set({ percent });
-  });
-  updater.on('update-downloaded', (info) => set({ status: 'ready', next: info.version, percent: 100, error: null }));
-  updater.on('error', (e) => {
-    if (state.status !== 'downloading') return; // Fehler beim Nachsehen meldet check()
-    set({ status: 'failed', error: errorCode(e) });
-    schedule(RETRY);
-  });
+    updater.on('update-available', (info) => set({ status: 'downloading', next: info.version, percent: 0, error: null }));
+    updater.on('download-progress', (p) => {
+      const percent = Math.min(99, Math.floor(p.percent || 0));
+      if (percent !== state.percent) set({ percent });
+    });
+    updater.on('update-downloaded', (info) => set({ status: 'ready', next: info.version, percent: 100, error: null }));
+    updater.on('error', (e) => {
+      if (state.status !== 'downloading') return; // Fehler beim Nachsehen meldet check()
+      set({ status: 'failed', error: errorCode(e) });
+      schedule(RETRY);
+    });
+  }
 
   powerMonitor.on('resume', () => schedule(FIRST_CHECK));
   log.info(`MeshUp ${state.version}, Updates (${kind}${macAdHoc ? ', ad hoc' : ''}) von ${feedOptions().url}`);

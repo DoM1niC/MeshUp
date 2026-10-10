@@ -41,3 +41,12 @@ test('Fehlercodes für die Oberfläche', () => {
   assert.equal(errorCode(new Error('HttpError: 502 Bad Gateway')), 'FAILED');
   assert.equal(errorCode(undefined), 'FAILED');
 });
+
+test('electron-updater erst bei der ersten Prüfung laden – nicht vor dem ersten Fenster', () => {
+  const src = require('node:fs').readFileSync(require.resolve('../src/main/updater'), 'utf8');
+  const create = src.indexOf('function createUpdater()');
+  const load = src.indexOf("require('electron-updater')");
+  assert.ok(create > 0 && load > create, 'require nur in createUpdater');
+  assert.equal(src.split("require('electron-updater')").length, 2, 'nur dort');
+  assert.match(src, /if \(kind && !updater\) createUpdater\(\);/);
+});
