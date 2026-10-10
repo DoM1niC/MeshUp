@@ -47,6 +47,9 @@ messenger)
 
 	say "Seite vorbereiten (Bildschirmfotos, Prüfsummen, JSON-LD)"
 	node tools/build.mjs
+	# MeshUp im Browser vorkomprimiert (.br/.gz neben den Dateien, nicht eingecheckt) – der Server liefert sie direkt,
+	# statt nach jedem Neustart beim ersten Abruf selbst zu komprimieren.
+	node tools/precompress.cjs web
 	say "Seite prüfen"
 	if [ "$FORCE" = 1 ]; then
 		node tools/check.mjs || fail "Prüfung fehlgeschlagen"

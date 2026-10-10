@@ -19,7 +19,7 @@ site/
   favicon.svg, favicon.ico, apple-touch-icon.png, manifest.webmanifest, robots.txt, sitemap.xml
   server.js                          statischer Server (Node-Bordmittel)
   test/                              node --test site/test/  (Server, Meta-Daten/SEO)
-  tools/                             build.mjs, check.mjs, render-og.cjs, shoot.cjs, icons/, og/
+  tools/                             build.mjs, check.mjs, render-og.cjs, shoot.cjs, precompress.cjs, icons/, og/
   deploy/                            meshup-site.service, meshup-site.caddy, install.sh
 ```
 
@@ -27,7 +27,8 @@ site/
 
 ```bash
 node site/server.js                 # http://127.0.0.1:8095
-node --test site/test/              # Server (Traversal, MIME, 304, gzip/br, /web/-CSP) und Meta-Daten
+node --test site/test/              # Server (Traversal, MIME, 304 mit ETag aus dem Inhalt, gzip/br auch vorkomprimiert, /web/-CSP) und Meta-Daten
+node site/tools/precompress.cjs site/web   # .br/.gz neben die Text-Dateien (macht build:web bzw. install.sh selbst)
 node site/tools/check.mjs           # lokale Links, Anker, doppelte IDs, Alt-Texte, hreflang, Platzhalter
 node site/tools/check.mjs --external  # dazu die Download-Links abrufen
 ```

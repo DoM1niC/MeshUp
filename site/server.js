@@ -54,8 +54,15 @@ const EMBEDDABLE = new Set(['.png', '.jpg', '.jpeg', '.webp', '.avif', '.gif', '
 /** Was oben in der Wurzel liegt, aber nicht ausgeliefert wird. */
 const BLOCKED_TOP = new Set(['server.js', 'analytics.js', 'deploy', 'test', 'tools', 'node_modules', 'package.json', 'package-lock.json', 'README.md']);
 
+/** Dateien bis zu dieser Größe kommen aus dem Speicher (Binärdateien); größere werden gestreamt. */
 const MAX_CACHE_FILE = 2 * 1024 * 1024;
+/** Text (komprimiert ausgeliefert) bis zu dieser Größe: app.js von MeshUp im Browser liegt nahe 2 MiB. */
+const MAX_CACHE_TEXT = 8 * 1024 * 1024;
 const MAX_CACHE_BYTES = 64 * 1024 * 1024;
+/** Ab dieser Größe komprimiert der Server ohne vorkomprimierte Fassung schneller (Brotli 5 statt 11: Millisekunden statt Sekunden). */
+const FAST_COMPRESS_FROM = 256 * 1024;
+/** Prüfsummen für ETags nur bis zu dieser Größe; größere Dateien behalten Größe und Zeit. */
+const MAX_HASH_FILE = 32 * 1024 * 1024;
 const MAX_URL = 4096;
 
 /**
@@ -167,8 +174,14 @@ function resolveRequestPath(root, rawPath) {
   return { abs, decoded, trailingSlash: decoded.endsWith('/') };
 }
 
+/** ETag ohne Inhalt (zu große Dateien): Größe und Zeit. */
 function etagFor(stat) {
   return `W/"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`;
+}
+
+/** ETag aus dem Inhalt: Nach einem Deploy (neue Zeit, gleicher Inhalt) bleibt er gleich – Schriften und Symbole kommen mit 304. */
+function contentEtag(hash) {
+  return `W/"${hash}"`;
 }
 
 function isFresh(req, etag, stat) {
@@ -209,6 +222,7 @@ function createServer(options = {}) {
   const analytics = options.analytics === false ? null : options.analytics || createAnalytics();
   const cache = new Map(); // abs|enc → { size, mtimeMs, buf } (älteste zuerst)
   const pending = new Map(); // abs|enc → Promise
+  const hashes = new Map(); // abs → { size, mtimeMs, hash }
   let cacheBytes = 0;
 
   function remember(key, entry) {
@@ -226,22 +240,45 @@ function createServer(options = {}) {
     cacheBytes += entry.buf.length;
   }
 
+  /**
+   * Vorkomprimierte Fassung neben der Datei (tools/precompress.cjs, beim Bauen von /web/): app.js.br bzw. app.js.gz, nicht
+   * älter als das Original. null, wenn es keine gibt.
+   */
+  async function precompressed(abs, stat, enc) {
+    const ext = enc === 'br' ? '.br' : enc === 'gzip' ? '.gz' : null;
+    if (!ext) return null;
+    try {
+      const st = await fsp.stat(abs + ext);
+      return st.isFile() && st.size > 0 && st.mtimeMs >= stat.mtimeMs ? abs + ext : null;
+    } catch {
+      return null;
+    }
+  }
+
   async function body(abs, stat, enc) {
     const key = `${abs}|${enc}`;
     const hit = cache.get(key);
     if (hit && hit.size === stat.size && hit.mtimeMs === stat.mtimeMs) return hit.buf;
     if (pending.has(key)) return pending.get(key);
     const job = (async () => {
-      const raw = await fsp.readFile(abs);
-      let buf = raw;
-      if (enc === 'br') {
-        buf = await brotli(raw, {
-          params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 11, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: raw.length },
-        });
-      } else if (enc === 'gzip') {
-        buf = await gzip(raw, { level: 9 });
+      const ready = await precompressed(abs, stat, enc);
+      let buf;
+      if (ready) {
+        buf = await fsp.readFile(ready);
+      } else {
+        const raw = await fsp.readFile(abs);
+        buf = raw;
+        // Ohne vorkomprimierte Fassung: große Dateien schnell (sonst hinge der erste Abruf nach dem Neustart Sekunden).
+        const fast = raw.length >= FAST_COMPRESS_FROM;
+        if (enc === 'br') {
+          buf = await brotli(raw, {
+            params: { [zlib.constants.BROTLI_PARAM_QUALITY]: fast ? 5 : 11, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: raw.length },
+          });
+        } else if (enc === 'gzip') {
+          buf = await gzip(raw, { level: fast ? 6 : 9 });
+        }
       }
-      if (stat.size <= MAX_CACHE_FILE) remember(key, { size: stat.size, mtimeMs: stat.mtimeMs, buf });
+      if (stat.size <= (enc === 'identity' ? MAX_CACHE_FILE : MAX_CACHE_TEXT)) remember(key, { size: stat.size, mtimeMs: stat.mtimeMs, buf });
       return buf;
     })();
     pending.set(key, job);
@@ -276,11 +313,27 @@ function createServer(options = {}) {
     return found;
   }
 
+  /** ETag aus dem Inhalt (SHA-256, gemerkt je Größe und Zeit); sehr große Dateien aus Größe und Zeit. */
+  async function etagOf(file) {
+    const { path: abs, stat } = file;
+    if (stat.size > MAX_HASH_FILE) return etagFor(stat);
+    const known = hashes.get(abs);
+    if (known && known.size === stat.size && known.mtimeMs === stat.mtimeMs) return contentEtag(known.hash);
+    try {
+      const hash = crypto.createHash('sha256').update(await fsp.readFile(abs)).digest('base64url').slice(0, 22);
+      hashes.set(abs, { size: stat.size, mtimeMs: stat.mtimeMs, hash });
+      if (hashes.size > 4096) hashes.delete(hashes.keys().next().value);
+      return contentEtag(hash);
+    } catch {
+      return etagFor(stat);
+    }
+  }
+
   async function send(req, res, file, status, query, ctx) {
     ctx.file = file;
     const ext = path.extname(file.path).toLowerCase();
     const type = TYPES[ext] || 'application/octet-stream';
-    const etag = etagFor(file.stat);
+    const etag = await etagOf(file);
     const rule = status === 200 ? ruleFor(ctx.decodedPath || '') : null;
     const headers = {
       ...SECURITY_HEADERS,
@@ -302,7 +355,7 @@ function createServer(options = {}) {
       return;
     }
 
-    if (compressible || file.stat.size <= MAX_CACHE_FILE) {
+    if ((compressible && file.stat.size <= MAX_CACHE_TEXT) || file.stat.size <= MAX_CACHE_FILE) {
       const enc = compressible ? chooseEncoding(req.headers['accept-encoding']) : 'identity';
       const buf = await body(file.path, file.stat, enc);
       if (enc !== 'identity') headers['Content-Encoding'] = enc;

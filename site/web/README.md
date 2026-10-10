@@ -13,6 +13,7 @@ Datei. Nichts hier verändern; die Dateien sind gebaut, nicht von Hand geschrieb
 | `callcodec.js`, `callworklet.js` | AudioWorklet der Anrufe (lädt der Browser einzeln nach) |
 | `sw.js` | Service Worker nur fürs App-Gerüst (Cache-Name mit Prüfsumme, erst Netz, dann Cache) |
 | `manifest.webmanifest`, `icon*.png`, `icon.svg` | installierbar als App (PWA) |
+| `*.br`, `*.gz` | vorkomprimierte Fassungen der Text-Dateien (`site/tools/precompress.cjs`), nicht eingecheckt – `npm run build:web` bzw. `deploy/install.sh` legt sie an |
 
 ## Ausliefern
 
@@ -41,7 +42,9 @@ Cache-Control: no-cache
 - MIME-Typen: `.js` → `text/javascript`, `.css` → `text/css`, `.webmanifest` → `application/manifest+json`,
   `.svg` → `image/svg+xml`, `.png` → `image/png`, `.html` → `text/html; charset=utf-8`.
 - `Cache-Control: no-cache` für alles (die Dateinamen tragen keine Prüfsumme); der Service Worker fragt ohnehin
-  zuerst das Netz. Kein `HSTS` nötig, wenn Caddy auf dem Router es für `meshup.3xd.eu` schon setzt.
+  zuerst das Netz. Der ETag kommt aus dem Inhalt (SHA-256): Nach einem Deploy antwortet der Server für unveränderte
+  Dateien (Schriften, Symbole) mit 304. Liegt neben einer Datei eine `.br`- bzw. `.gz`-Fassung, die nicht älter ist,
+  liefert er diese statt selbst zu komprimieren. Kein `HSTS` nötig, wenn Caddy auf dem Router es für `meshup.3xd.eu` schon setzt.
 - `README.md` muss nicht ausgeliefert werden (schadet aber nicht, es steht nichts Geheimes darin).
 
 ## Was der Mesh-Node dafür braucht

@@ -5,13 +5,14 @@
  * und Hauptprozess die Browser-Seite aus src/web (window.meshup):
  *
  *   npm run build:web                       → ../site/web
- *   node tools/build-web.js [--out <Ordner>] [--relay wss://mesh-node1.3xd.eu/ws] [--minify]
+ *   node tools/build-web.js [--out <Ordner>] [--relay wss://mesh-node1.3xd.eu/ws] [--minify] [--no-precompress]
  *
  * Ausgabe (alles selbst gehostet, keine fremden Ressourcen, keine Inline-Skripte – passt zur strengen CSP aus
  * site/web/README.md):
  *   index.html, app.js (src/web gebündelt mit esbuild, dahinter src/renderer in der Reihenfolge aus dessen
  *   index.html), app.css (style.css + web.css), callcodec.js und callworklet.js (AudioWorklet der Anrufe,
- *   eigene Dateien), sw.js (App-Gerüst, Cache-Name mit Prüfsumme), manifest.webmanifest, Symbole.
+ *   eigene Dateien), sw.js (App-Gerüst, Cache-Name mit Prüfsumme), manifest.webmanifest, Symbole – dazu je Text-Datei
+ *   eine .br- und .gz-Fassung (vorkomprimiert, nicht eingecheckt; site/deploy/install.sh legt sie sonst vor dem Hochladen an).
  * Lesbar, nicht verkleinert (der Code lässt sich prüfen); --minify verkleinert nur den gebündelten Teil.
  * site/web/README.md bleibt stehen, alles andere im Zielordner wird ersetzt.
  */
@@ -47,7 +48,11 @@ function version() {
   return commit ? `${pkg.version}+${commit}` : pkg.version;
 }
 
-async function build({ out, relay, minify = false, quiet = false }) {
+/**
+ * out: Zielordner; precompress: .br/.gz neben die Text-Dateien legen (site/tools/precompress.cjs) – der Server liefert sie
+ * dann, statt beim ersten Abruf nach jedem Neustart selbst zu komprimieren. Die Tests bauen ohne (schneller).
+ */
+async function build({ out, relay, minify = false, quiet = false, precompress = false }) {
   const ver = version();
   const bundle = await esbuild.build({
     entryPoints: [path.join(WEB, 'main.js')],
@@ -105,7 +110,14 @@ async function build({ out, relay, minify = false, quiet = false }) {
     fs.writeFileSync(path.join(out, name), data);
   }
   const size = (n) => `${Math.round(Buffer.byteLength(files.get(n)) / 1024)} KiB`;
-  if (!quiet) console.log(`MeshUp im Browser ${ver} → ${path.relative(process.cwd(), out) || '.'} (app.js ${size('app.js')}, app.css ${size('app.css')}, Cache ${cacheName}, Mesh-Node ${relay})`);
+  let packed = '';
+  if (precompress) {
+    const { precompressDir } = require(path.join(ROOT, '..', 'site', 'tools', 'precompress.cjs'));
+    precompressDir(out);
+    const br = (n) => (fs.existsSync(path.join(out, `${n}.br`)) ? ` (br ${Math.round(fs.statSync(path.join(out, `${n}.br`)).size / 1024)} KiB)` : '');
+    packed = br('app.js');
+  }
+  if (!quiet) console.log(`MeshUp im Browser ${ver} → ${path.relative(process.cwd(), out) || '.'} (app.js ${size('app.js')}${packed}, app.css ${size('app.css')}, Cache ${cacheName}, Mesh-Node ${relay})`);
   return { out, version: ver, cacheName, files: [...files.keys()] };
 }
 
@@ -114,6 +126,7 @@ if (require.main === module) {
     out: path.resolve(arg('out', path.join(ROOT, '..', 'site', 'web'))),
     relay: arg('relay', 'wss://mesh-node1.3xd.eu/ws'),
     minify: process.argv.includes('--minify'),
+    precompress: !process.argv.includes('--no-precompress'),
   }).catch((e) => {
     console.error(e.message || e);
     process.exit(1);

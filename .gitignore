@@ -26,3 +26,7 @@ Thumbs.db
 ## Firebase: Der Dienstkonto-Schlüssel gehört nur auf den Mesh-Node (app/google-services.json darf ins Repo)
 *service-account*.json
 meshup-fcm.json
+
+## MeshUp im Browser: vorkomprimierte Fassungen (desktop/tools/build-web.js bzw. site/tools/precompress.cjs beim Deploy)
+site/web/**/*.br
+site/web/**/*.gz
