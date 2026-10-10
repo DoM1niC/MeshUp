@@ -56,6 +56,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -112,6 +113,10 @@ fun HomeScreen() {
     val storiesVm: StoriesViewModel = viewModel { StoriesViewModel(container) }
     val storySections by storiesVm.sections.collectAsStateWithLifecycle()
     val liveLocations by vm.liveLocations.collectAsStateWithLifecycle()
+    // Das eigene Profilbild steht im Status, im Menü und in Chats: gleich in den Speicher, dann ist es dort sofort da.
+    val ownAvatar by remember { container.settings.profile.map { it.avatarPath }.distinctUntilChanged() }
+        .collectAsStateWithLifecycle(container.settings.profile.value.avatarPath)
+    LaunchedEffect(ownAvatar) { ownAvatar?.let { eu.threedns.meshup.ui.components.AvatarImages.load(it, OWN_AVATAR_PX) } }
     var storySheet by remember { mutableStateOf(false) }
     var tab by rememberSaveable { mutableStateOf(Tab.CHATS) }
     val tabStates = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
@@ -365,3 +370,6 @@ fun HomeScreen() {
         )
     }
 }
+
+/** Stufe, in der das eigene Profilbild vorab geladen wird (deckt die Größen im Status und in Listen ab, AvatarImages.bucket). */
+private const val OWN_AVATAR_PX = 192

@@ -407,6 +407,12 @@ function cachedUrl(key, variant = null) {
   return MEDIA.cache.get(key, variant)?.url || null;
 }
 
+/** Das eigene Profilbild steht an vielen Stellen (Leiste, Status, Karte): gleich laden, damit es überall sofort da ist. */
+function preloadOwnAvatar() {
+  const id = S.profile?.avatarId;
+  if (id && !cachedUrl(`avatar:${id}`)) loadAvatar(id, { urgent: true })?.catch(() => {});
+}
+
 function loadAvatar(id, opts = {}) {
   if (!id) return null;
   return cachedMedia(`avatar:${id}`, () => fetchMedia('avatar', { avatarId: id }), opts);
@@ -418,9 +424,10 @@ function loadMedia(key, params, opts = {}) {
 
 /**
  * onUrl(adresse), sobald el (gleich) zu sehen ist und das Bild da ist; liegt es schon im Speicher, sofort. load(): Promise
- * der Adresse (mit urgent: false, siehe cachedMedia). Fehler bleiben still (Platzhalter bzw. Initialen stehen dann weiter).
+ * der Adresse (mit urgent: false, siehe cachedMedia). Fehler bleiben still bzw. gehen an onError (Platzhalter bzw.
+ * Initialen stehen dann weiter).
  */
-function lazyImage(el, key, load, onUrl, { variant = null } = {}) {
+function lazyImage(el, key, load, onUrl, { variant = null, onError = null } = {}) {
   const ready = cachedUrl(key, variant);
   if (ready) {
     onUrl(ready);
@@ -429,9 +436,12 @@ function lazyImage(el, key, load, onUrl, { variant = null } = {}) {
   MeshMediaLoad.whenVisible(el, () => {
     load()
       .then(onUrl)
-      .catch(() => {});
+      .catch(() => onError?.());
   });
 }
+
+/** So lange bleibt ein Profilbild, das noch lädt, ein ruhiger Kreis – kommt es nicht, stehen dann doch die Initialen. */
+const AVATAR_WAIT_MS = 4000;
 
 /** Bytes eines geladenen Bildes bzw. einer Sprachnachricht (Kopieren, Speichern, Wellenform nachrechnen). */
 async function mediaBytesOf(key, params) {
@@ -442,24 +452,43 @@ async function mediaBytesOf(key, params) {
   throw new Error(t('photo_unavailable'));
 }
 
-/** Profilbild oder Initialen auf einer festen Farbe je Kontakt (wie in der App); group = 'broadcast' zeigt das Megafon. */
+/**
+ * Profilbild oder Initialen auf einer festen Farbe je Kontakt (wie in der App); group = 'broadcast' zeigt das Megafon. Hat
+ * der Kontakt ein Bild, das noch lädt, bleibt der Kreis ruhig in der Platzhalterfarbe – nicht kurz die Initialen und dann
+ * das Foto (wie in der App); die Initialen erst, wenn es nicht kommt.
+ */
 function avatar(avatarId, size, name, colorKey, group = false) {
   const el = h('div', { class: 'avatar', style: { width: `${size}px`, height: `${size}px`, fontSize: `${Math.round(size * 0.4)}px` } });
   const initials = group ? null : initialsOf(name);
   const pairs = isDark() ? INITIALS_DARK : INITIALS_LIGHT;
-  if (initials) {
-    const [bg, fg] = pairs[(((javaHash(colorKey || name || '') % pairs.length) + pairs.length) % pairs.length)];
-    el.style.background = bg;
-    el.style.color = fg;
-    el.textContent = initials;
-  } else {
-    el.style.background = isDark() ? '#3b4a54' : '#dfe5e7';
-    el.style.color = isDark() ? '#aebac1' : '#ffffff';
-    const i = icon(group === 'broadcast' ? 'broadcast' : group ? 'group' : 'person');
-    i.style.width = i.style.height = `${Math.round(size * 0.6)}px`;
-    el.append(i);
+  let shown = false;
+  const fallback = () => {
+    if (shown) return;
+    shown = true;
+    if (initials) {
+      const [bg, fg] = pairs[(((javaHash(colorKey || name || '') % pairs.length) + pairs.length) % pairs.length)];
+      el.style.background = bg;
+      el.style.color = fg;
+      el.textContent = initials;
+    } else {
+      el.style.background = isDark() ? '#3b4a54' : '#dfe5e7';
+      el.style.color = isDark() ? '#aebac1' : '#ffffff';
+      const i = icon(group === 'broadcast' ? 'broadcast' : group ? 'group' : 'person');
+      i.style.width = i.style.height = `${Math.round(size * 0.6)}px`;
+      el.append(i);
+    }
+  };
+  if (!avatarId) {
+    fallback();
+    return el;
   }
-  if (!avatarId) return el;
+  // Bild noch nicht im Speicher: erst nur die Platzhalterfarbe; Initialen nur, wenn es scheitert oder zu lange dauert.
+  if (!cachedUrl(`avatar:${avatarId}`)) {
+    el.style.background = isDark() ? '#3b4a54' : '#dfe5e7';
+    setTimeout(() => {
+      if (!el.querySelector('img')) fallback();
+    }, AVATAR_WAIT_MS);
+  }
   // Erst laden, wenn es (gleich) zu sehen ist – lange Chat- und Mitgliederlisten fragten sonst alle auf einmal an.
   lazyImage(el, `avatar:${avatarId}`, () => loadAvatar(avatarId, { urgent: false }), (url) => {
     const img = h('img', { alt: '' });
@@ -477,7 +506,7 @@ function avatar(avatarId, size, name, colorKey, group = false) {
       img.classList.remove('over');
       el.style.background = 'transparent';
     }, { once: true });
-  });
+  }, { onError: fallback });
   return el;
 }
 
@@ -3559,6 +3588,7 @@ async function loadAll() {
   MeshSessionPush.need('calls', since, () => loadCalls(true));
   try {
     S.profile = await api.rpc('profile');
+    preloadOwnAvatar();
     renderSidebar();
     // Der offene Chat kommt am Handy wieder dazu – im Hintergrund erst beim Sichtbarwerden und nie als gelesen.
     if (S.open) reopenChat();
@@ -3632,6 +3662,7 @@ function onEvent(m) {
     markRead(true);
   } else if (m.e === 'profile') {
     S.profile = m;
+    preloadOwnAvatar();
     whenShown('sidebar', renderSidebar);
   } else if (/^call/.test(m.e)) {
     onCallMessage(m);
