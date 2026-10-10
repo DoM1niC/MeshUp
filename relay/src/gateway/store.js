@@ -189,8 +189,13 @@ class GatewayState {
     this.flush();
   }
 
-  /** Instanz und seq je Bridge (data.bridges[*].link) sofort schreiben – klein, vor jeder Bestätigung an die Bridge. */
+  /**
+   * Instanz und seq je Bridge (data.bridges[*].link) sofort schreiben – klein, vor jeder Bestätigung an die Bridge. Was
+   * die bestätigten Nachrichten am Spiegel bzw. heißen Zustand änderten, geht vorher raus (wie früher: erst gespeichert,
+   * dann bestätigt) – aber nur, wenn sich dort etwas geändert hat.
+   */
   saveLinks() {
+    this.flush();
     const bridges = {};
     for (const [name, b] of Object.entries(this.data.bridges || {})) {
       if (b?.link) bridges[name] = { instance: b.link.instance || '', lastSeq: Number(b.link.lastSeq) || 0 };

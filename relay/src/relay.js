@@ -409,7 +409,11 @@ class Relay extends EventEmitter {
   }
 
   removeClient(client) {
-    if (this.clients.get(client.key) !== client) return;
+    if (this.clients.get(client.key) !== client) {
+      // Schon ersetzt: still austragen, was sie beobachtete.
+      this.unwatch(client);
+      return;
+    }
     this.clients.delete(client.key);
     // Nur wer mich sehen durfte (gegenseitig beobachtet), erfährt, dass ich weg bin.
     for (const watcher of this.watchers.get(client.key) || []) {

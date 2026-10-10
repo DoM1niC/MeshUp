@@ -66,14 +66,23 @@ test('GatewayState: seq nur in links.json, heißer Zustand nur in hot.json, Spie
   fs.rmSync(path.join(dir, 'hot.json'));
   st.flush();
   assert.ok(!fs.existsSync(path.join(dir, 'hot.json')));
+  // Ändert eine bestätigte Nachricht den Spiegel, ist er vor der Bestätigung gespeichert (wie früher).
+  st.data.chats.c2 = { chatId: 'c2' };
+  st.save('mirror');
+  st.data.bridges.main.link = { instance: 'i1', lastSeq: 43 };
+  st.saveLinks();
+  assert.ok(read(path.join(dir, 'state.json')).chats.c2, 'Spiegel vor dem ack geschrieben');
+  assert.ok(!st.timer);
   // Beim Beenden bekommt state.json die letzte seq (und den heißen Zustand) mit – fürs Zurückrollen.
+  st.data.bridges.main.link = { instance: 'i1', lastSeq: 44 };
+  st.saveLinks();
   st.close();
   const full = read(path.join(dir, 'state.json'));
-  assert.equal(full.bridges.main.link.lastSeq, 42);
+  assert.equal(full.bridges.main.link.lastSeq, 44);
   assert.deepEqual(full.outbox, { t1: { chatId: 'c1' } });
   // Neu laden: alles da.
   const again = new GatewayState(dir);
-  assert.equal(again.data.bridges.main.link.lastSeq, 42);
+  assert.equal(again.data.bridges.main.link.lastSeq, 44);
   assert.deepEqual(again.data.outbox, { t1: { chatId: 'c1' } });
 });
 

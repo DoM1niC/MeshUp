@@ -220,12 +220,12 @@ test('media.json: „zuletzt benutzt“ nur im Speicher, alle zehn Minuten gesic
   const body = Buffer.alloc(18);
   body.writeUInt16BE(1, 0);
   Buffer.from(id, 'hex').copy(body, 2);
-  media.lastUsedProbe = media.entry(id).lastUsed;
+  const usedBefore = media.entry(id).lastUsed;
   await wait(5);
   media.onQuery(ctx.a.key, body);
   assert.ok(!media.index.timer, 'kein Schreiben geplant');
   assert.equal(fs.readFileSync(file, 'utf8'), before);
-  assert.ok(media.entry(id).lastUsed > media.lastUsedProbe);
+  assert.ok(media.entry(id).lastUsed > usedBefore);
   media.sweep();
   assert.notEqual(fs.readFileSync(file, 'utf8'), before, 'mit dem Aufräumen gesichert');
   // Leere Sets nach dem Trennen weg.
