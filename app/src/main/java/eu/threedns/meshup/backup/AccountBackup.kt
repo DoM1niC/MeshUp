@@ -14,6 +14,7 @@ import eu.threedns.meshup.data.IdentityStore
 import eu.threedns.meshup.data.db.DB_VERSION
 import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.util.Strings
+import eu.threedns.meshup.util.Trash
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -585,13 +586,14 @@ object AccountBackup {
      * das neue Konto) und aufräumen. Jeder Schritt lässt sich nach einem Abbruch wiederholen.
      */
     fun applyPending(context: Context): String? {
-        legacyStaging(context).takeIf { it.exists() }?.deleteRecursively()
+        // Gelöscht wird im Hintergrund (Papierkorb): Das alte Konto samt Medien kann groß sein, das hielte den Start auf.
+        Trash.moveAside(context, legacyStaging(context))
         val base = restoreDir(context)
         if (!base.exists()) return null
         val ready = File(base, "READY")
         if (!ready.exists()) {
             // Abgebrochene Bereitstellung oder fertiger Tausch: nur aufräumen.
-            base.deleteRecursively()
+            Trash.moveAside(context, base)
             return null
         }
         val manifest = runCatching { json.decodeFromString(Manifest.serializer(), File(base, "manifest.json").readText()) }.getOrNull()
@@ -636,10 +638,11 @@ object AccountBackup {
                     move(aside, target)
                 }
             }
-            base.deleteRecursively()
+            Trash.moveAside(context, base)
             throw e
         }
-        base.deleteRecursively()
+        // Darin liegt das bisherige Konto („old“) – im Hintergrund löschen.
+        Trash.moveAside(context, base)
         Log.i(TAG, "Konto wiederhergestellt: ${manifest?.publicKey?.take(16)}…")
         return manifest?.filesDir?.takeIf { it != context.filesDir.absolutePath }
     }

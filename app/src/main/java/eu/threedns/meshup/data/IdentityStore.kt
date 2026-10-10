@@ -9,6 +9,7 @@ import eu.threedns.meshup.crypto.KeyPair
 import eu.threedns.meshup.crypto.toHex
 import java.io.File
 import java.security.KeyStore
+import java.security.Security
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -27,25 +28,63 @@ import javax.crypto.spec.GCMParameterSpec
  * Wechselt die Rolle (Mehrgeräte Phase 8: Hauptgerät übertragen bzw. übernehmen), tauscht devices.HandoverStore beim
  * Start die Dateien über [RoleFiles] – erst die neue schreiben, dann die alte löschen. Bricht das mittendrin ab, gilt
  * device.bin (Zweitgerät) und der nächste Start räumt auf.
+ *
+ * Start: Der öffentliche Schlüssel liegt zusätzlich unverschlüsselt daneben (identity.pub bzw. device.pub, mit Prüfsumme
+ * über beide Teile) – ihn aus dem privaten zu berechnen kostet beim ersten Mal spürbar Zeit. Der Keystore-Schlüssel wird
+ * je Prozess nur einmal geladen. Eine vorhandene, aber unlesbare Identität wird nie still ersetzt ([IdentityRules]).
  */
 class IdentityStore(private val context: Context) : eu.threedns.meshup.devices.RoleFiles {
     private val file = File(context.filesDir, IDENTITY_FILE)
     private val deviceFile = File(context.filesDir, DEVICE_FILE)
 
     /**
-     * Konto und Gerät: Zweitgerät, wenn device.bin da ist (gekoppelt), sonst Hauptgerät aus identity.bin (wie bisher,
-     * beim ersten Start neu erzeugt).
+     * Konto und Gerät: Zweitgerät, wenn device.bin da ist (gekoppelt), sonst Hauptgerät aus identity.bin (beim ersten Start
+     * neu erzeugt). Lässt sich eine vorhandene Datei auch nach mehreren Versuchen nicht lesen, kommt
+     * [IdentityUnavailableException] – keine neue Identität, auch nicht aus einem unlesbaren device.bin ein Hauptgerät.
      */
     fun loadLocal(): LocalIdentity {
-        if (deviceFile.exists()) {
-            runCatching {
-                val data = deviceFile.readBytes()
-                require(data.size > 33 && data[0] == DEVICE_FORMAT) { "Unbekanntes Format" }
-                return LocalIdentity.secondary(data.copyOfRange(1, 33), KeyPair.fromPrivate(decrypt(data.copyOfRange(33, data.size))))
-            }.onFailure { Log.e(TAG, "Geräteschlüssel nicht lesbar", it) }
-            deviceFile.renameTo(File(context.filesDir, "device.broken.${System.currentTimeMillis()}"))
+        var failures = 0
+        var last: Throwable? = null
+        while (true) {
+            val exists = deviceFile.exists() || file.exists()
+            when (IdentityRules.next(exists, failures)) {
+                IdentityRules.Next.FAIL -> throw IdentityUnavailableException("Eigene Identität nicht verfügbar", last)
+                IdentityRules.Next.CREATE, IdentityRules.Next.READ -> {
+                    val pause = IdentityRules.pauseBefore(failures)
+                    if (pause > 0) Thread.sleep(pause)
+                    try {
+                        return if (exists) readLocal() else LocalIdentity.primary(create())
+                    } catch (e: Exception) {
+                        failures++
+                        last = e
+                        // Beim nächsten Versuch den Keystore-Schlüssel neu laden.
+                        cachedKey = null
+                        Log.e(TAG, "Identität ${if (exists) "nicht lesbar" else "nicht angelegt"} (Versuch $failures)", e)
+                    }
+                }
+            }
         }
-        return LocalIdentity.primary(loadOrCreate())
+    }
+
+    private fun readLocal(): LocalIdentity {
+        if (deviceFile.exists()) {
+            val data = deviceFile.readBytes()
+            require(data.size > 33 && data[0] == DEVICE_FORMAT) { "Unbekanntes Format" }
+            val device = keyPairOf(decrypt(data.copyOfRange(33, data.size)), DEVICE_PUB_FILE)
+            return LocalIdentity.secondary(data.copyOfRange(1, 33), device)
+        }
+        return LocalIdentity.primary(keyPairOf(decrypt(file.readBytes()), IDENTITY_PUB_FILE))
+    }
+
+    /**
+     * „Neu beginnen“ nach dauerhaft unlesbarer Identität (IdentityErrorActivity, nur auf ausdrücklichen Wunsch): die alten
+     * Dateien zur Analyse beiseitelegen; der nächste Start legt eine neue Identität an.
+     */
+    fun setAside() {
+        val now = System.currentTimeMillis()
+        if (file.exists()) file.renameTo(File(context.filesDir, "identity.broken.$now"))
+        if (deviceFile.exists()) deviceFile.renameTo(File(context.filesDir, "device.broken.$now"))
+        Log.w(TAG, "Unlesbare Identität beiseitegelegt – neue wird angelegt")
     }
 
     /** Inhalt von device.bin für ein Zweitgerät des Kontos [account]: A öffentlich, dann der versiegelte Geräteschlüssel. */
@@ -76,41 +115,52 @@ class IdentityStore(private val context: Context) : eu.threedns.meshup.devices.R
         if (!tmp.renameTo(target)) error("${target.name} nicht geschrieben")
     }
 
-    fun loadOrCreate(): KeyPair {
-        if (file.exists()) {
-            runCatching { return KeyPair.fromPrivate(decrypt(file.readBytes())) }
-                .onFailure { Log.e(TAG, "Identität nicht lesbar", it) }
-            // Nicht stillschweigend eine neue Identität erzeugen: alle Kontakte
-            // hingen sonst am alten Schlüssel. Die defekte Datei bleibt zur Analyse liegen.
-            file.renameTo(File(context.filesDir, "identity.broken.${System.currentTimeMillis()}"))
-        }
+    /** Erster Start: neue Identität (nur, wenn es keine Identitätsdatei gibt – siehe [loadLocal]). */
+    private fun create(): KeyPair {
         val keys = KeyPair.generate()
-        val tmp = File(context.filesDir, "identity.bin.tmp")
-        tmp.writeBytes(encrypt(keys.privateKey))
-        tmp.renameTo(file)
+        writeAtomically(file, encrypt(keys.privateKey))
+        writePublic(keys, IDENTITY_PUB_FILE)
         Log.i(TAG, "Neue Identität ${keys.publicKey.toHex().take(16)}…")
         return keys
     }
 
-    private fun secretKey(): SecretKey? = runCatching {
-        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (ks.getKey(ALIAS, null) as? SecretKey) ?: KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").run {
-            init(
-                KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                    .setKeySize(256)
-                    .build(),
-            )
-            generateKey()
+    /**
+     * Schlüsselpaar zum privaten Schlüssel: den öffentlichen aus [cacheName], wenn dessen Prüfsumme zu beiden Teilen passt,
+     * sonst einmal berechnen (BouncyCastle, beim ersten Aufruf mit Tabellenaufbau) und für den nächsten Start ablegen – so
+     * auch bei bestehenden Installationen und nach einem Rollenwechsel oder Wiederherstellen.
+     */
+    private fun keyPairOf(privateKey: ByteArray, cacheName: String): KeyPair {
+        val cache = File(context.filesDir, cacheName)
+        val cached = runCatching { cache.takeIf { it.length() == 64L }?.readBytes() }.getOrNull()
+        if (cached != null) {
+            val publicKey = cached.copyOfRange(0, 32)
+            if (Crypto.constantTimeEquals(cached.copyOfRange(32, 64), publicCheck(privateKey, publicKey))) {
+                return KeyPair(privateKey.copyOf(), publicKey)
+            }
         }
-    }.onFailure { Log.w(TAG, "Android Keystore nicht verfügbar", it) }.getOrNull()
+        val keys = KeyPair.fromPrivate(privateKey)
+        writePublic(keys, cacheName)
+        return keys
+    }
 
-    /** Verschlüsselt Schlüsselmaterial mit dem Keystore-Schlüssel (auch für Pseudonyme). */
+    private fun writePublic(keys: KeyPair, cacheName: String) {
+        runCatching { writeAtomically(File(context.filesDir, cacheName), keys.publicKey + publicCheck(keys.privateKey, keys.publicKey)) }
+            .onFailure { Log.w(TAG, "Öffentlicher Schlüssel nicht abgelegt: ${it.message}") }
+    }
+
+    /** Prüfsumme der abgelegten öffentlichen Schlüssel: verrät nichts über den privaten, passt nur zu genau diesem Paar. */
+    private fun publicCheck(privateKey: ByteArray, publicKey: ByteArray): ByteArray =
+        Crypto.hmacSha256(privateKey, PUBLIC_CHECK_LABEL, publicKey)
+
+    /** Verschlüsselt Schlüsselmaterial mit dem Keystore-Schlüssel (auch für Pseudonyme). Scheitert der Keystore, kommt eine Ausnahme. */
     fun encrypt(plain: ByteArray): ByteArray {
-        val key = secretKey() ?: return byteArrayOf(FORMAT_PLAIN) + plain
+        if (IdentityRules.storePlain(keystoreAvailable())) {
+            // Bewusst: Ein Gerät ganz ohne Android Keystore (ab Android 10 praktisch keins) speichert wie seit jeher im Klartext.
+            Log.w(TAG, "Kein Android Keystore – Schlüssel unverschlüsselt gespeichert")
+            return byteArrayOf(FORMAT_PLAIN) + plain
+        }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, key)
+        cipher.init(Cipher.ENCRYPT_MODE, secretKey(create = true))
         val iv = cipher.iv
         return byteArrayOf(FORMAT_KEYSTORE, iv.size.toByte()) + iv + cipher.doFinal(plain)
     }
@@ -121,10 +171,46 @@ class IdentityStore(private val context: Context) : eu.threedns.meshup.devices.R
             val ivLen = data[1].toInt()
             val iv = data.copyOfRange(2, 2 + ivLen)
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, secretKey() ?: error("Keystore-Schlüssel fehlt"), GCMParameterSpec(128, iv))
+            cipher.init(Cipher.DECRYPT_MODE, secretKey(create = false), GCMParameterSpec(128, iv))
             cipher.doFinal(data.copyOfRange(2 + ivLen, data.size))
         }
         else -> error("Unbekanntes Format")
+    }
+
+    private fun keystoreAvailable(): Boolean = Security.getProvider(KEYSTORE) != null
+
+    /**
+     * AES-Schlüssel aus dem Android Keystore – je Prozess einmal geladen. Fehler (der Keystore antwortet nicht) gehen an den
+     * Aufrufer, statt still weiterzumachen. [create]: fehlt der Schlüssel ganz, neu anlegen – nur beim Verschlüsseln. Beim
+     * Entschlüsseln hieße ein neuer Schlüssel nur, dass sich das Versiegelte nie mehr öffnen lässt; ein vorhandener, aber
+     * gerade unlesbarer Eintrag wird nie überschrieben.
+     */
+    private fun secretKey(create: Boolean): SecretKey {
+        cachedKey?.let { return it }
+        synchronized(KEY_LOCK) {
+            cachedKey?.let { return it }
+            val ks = KeyStore.getInstance(KEYSTORE).apply { load(null) }
+            val key = when (val existing = ks.getKey(ALIAS, null)) {
+                is SecretKey -> existing
+                null -> {
+                    if (ks.containsAlias(ALIAS)) error("Keystore-Eintrag $ALIAS nicht lesbar")
+                    if (!create) error("Keystore-Schlüssel fehlt")
+                    KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE).run {
+                        init(
+                            KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                                .setKeySize(256)
+                                .build(),
+                        )
+                        generateKey()
+                    }
+                }
+                else -> error("Keystore-Eintrag $ALIAS ist kein AES-Schlüssel")
+            }
+            cachedKey = key
+            return key
+        }
     }
 
     companion object {
@@ -133,11 +219,22 @@ class IdentityStore(private val context: Context) : eu.threedns.meshup.devices.R
 
         /** Geräteschlüssel und Konto eines Zweitgeräts. */
         const val DEVICE_FILE = "device.bin"
+
+        /** Öffentliche Schlüssel zu identity.bin bzw. device.bin (32 Byte) mit Prüfsumme (32 Byte). */
+        private const val IDENTITY_PUB_FILE = "identity.pub"
+        private const val DEVICE_PUB_FILE = "device.pub"
+        private val PUBLIC_CHECK_LABEL = "MeshUp public key cache".toByteArray(Charsets.UTF_8)
         private const val DEVICE_FORMAT: Byte = 1
         private const val TAG = "IdentityStore"
+        private const val KEYSTORE = "AndroidKeyStore"
         private const val ALIAS = "meshup_identity"
         private const val FORMAT_PLAIN: Byte = 0
         private const val FORMAT_KEYSTORE: Byte = 1
+
+        /** Der Keystore-Schlüssel gilt für den ganzen Prozess (auch für weitere IdentityStore-Objekte). */
+        @Volatile
+        private var cachedKey: SecretKey? = null
+        private val KEY_LOCK = Any()
     }
 }
 

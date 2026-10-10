@@ -29,7 +29,9 @@ object AccountReset {
     fun applyPending(context: Context): Boolean {
         val marker = File(context.dataDir, MARKER)
         if (!marker.exists()) return false
-        for (dir in DIRS) runCatching { File(context.dataDir, dir).deleteRecursively() }.onFailure { Log.w(TAG, "$dir nicht gelöscht", it) }
+        // Nur umbenennen (sofort erledigt), gelöscht wird im Hintergrund (eu.threedns.meshup.util.Trash) – nichts öffnet die
+        // Ordner danach noch, Android legt sie leer neu an.
+        for (dir in DIRS) runCatching { eu.threedns.meshup.util.Trash.moveAside(context, File(context.dataDir, dir)) }.onFailure { Log.w(TAG, "$dir nicht gelöscht", it) }
         marker.delete()
         Log.i(TAG, "Kontodaten dieses Geräts gelöscht – neue Einrichtung")
         return true

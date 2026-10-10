@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Eigene Identität nicht lesbar (IdentityErrorActivity) — Englisch (Standard). -->
+<resources>
+    <string name="identity_error_title">Your key can\'t be read right now</string>
+    <string name="identity_error_text">MeshUp keeps your key locked by Android\'s secure keystore, and the keystore didn\'t answer just now. This happens rarely, for example right after a system update. Your key, chats and contacts are still there – MeshUp won\'t replace anything on its own.</string>
+    <string name="identity_error_hint">Try again in a moment, or restart the phone if it keeps happening.</string>
+    <string name="identity_error_retry">Try again</string>
+    <string name="identity_error_still">Still not readable. Wait a little and try again.</string>
+    <string name="identity_error_start_over">Start over with a new key</string>
+    <string name="identity_error_start_over_text">Only if the key is lost for good: MeshUp creates a new key. Chats stay on this phone, but your contacts won\'t recognize you any more and have to add you again. If you have a backup, restore it instead.</string>
+    <string name="identity_error_start_over_confirm">Create new key</string>
+    <string name="identity_error_cancel">Cancel</string>
+</resources>

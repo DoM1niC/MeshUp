@@ -91,6 +91,20 @@ class Notifier(
     private data class ShownReaction(val reactorKey: String, val emoji: String, val preview: String, val messageId: String, val at: Long)
 
     init {
+        ensureChannels()
+    }
+
+    /**
+     * Beim Start: Kanäle nur anlegen, wenn sich App-Version, Sprache oder Android geändert haben oder einer fehlt – jeder Start
+     * im Hintergrund (Push, Wecker, Widget) legte sonst alle neu an.
+     */
+    private fun ensureChannels() {
+        val nm = context.getSystemService(NotificationManager::class.java)
+        if (!eu.threedns.meshup.util.StartupStamps.changed(context, CHANNELS_STAMP, eu.threedns.meshup.util.StartupStamps.stamp()) &&
+            nm.getNotificationChannel(CHANNEL_SOS_STATUS) != null
+        ) {
+            return
+        }
         createChannels()
     }
 
@@ -229,6 +243,7 @@ class Notifier(
         }
         // In Gruppen wie in den Einstellungen (Nachrichten, Anrufe, Notfall und Standort, Hintergrund).
         ChannelGroups.create(nm, listOf(direct, groups, reactions, calls, ongoing, missed, service, serviceBattery, live, radio, sos, sosStatus))
+        eu.threedns.meshup.util.StartupStamps.remember(context, CHANNELS_STAMP, eu.threedns.meshup.util.StartupStamps.stamp())
     }
 
     /**
@@ -1382,6 +1397,8 @@ class Notifier(
     private fun loadCircle(path: String): Bitmap? = AvatarBitmaps.circle(path, 192)
 
     companion object {
+        /** Stand der angelegten Kanäle (eu.threedns.meshup.util.StartupStamps). */
+        private const val CHANNELS_STAMP = "channels"
         private const val LEGACY_CHANNEL_MESSAGES = "messages"
         const val CHANNEL_DIRECT = "messages_direct"
         const val CHANNEL_GROUPS = "messages_groups"

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Eigene Identität nicht lesbar (IdentityErrorActivity) — Deutsch. -->
+<resources>
+    <string name="identity_error_title">Dein Schlüssel ist gerade nicht lesbar</string>
+    <string name="identity_error_text">MeshUp verwahrt deinen Schlüssel im sicheren Schlüsselspeicher von Android, und der hat eben nicht geantwortet. Das kommt selten vor, etwa direkt nach einem System-Update. Schlüssel, Chats und Kontakte sind weiter da – MeshUp ersetzt nichts von selbst.</string>
+    <string name="identity_error_hint">Versuche es gleich noch einmal oder starte das Handy neu, wenn es so bleibt.</string>
+    <string name="identity_error_retry">Erneut versuchen</string>
+    <string name="identity_error_still">Immer noch nicht lesbar. Warte kurz und versuche es noch einmal.</string>
+    <string name="identity_error_start_over">Mit neuem Schlüssel neu beginnen</string>
+    <string name="identity_error_start_over_text">Nur, wenn der Schlüssel endgültig verloren ist: MeshUp erzeugt einen neuen. Die Chats bleiben auf diesem Handy, aber deine Kontakte erkennen dich nicht mehr und müssen dich neu hinzufügen. Hast du ein Backup, stelle lieber das wieder her.</string>
+    <string name="identity_error_start_over_confirm">Neuen Schlüssel erzeugen</string>
+    <string name="identity_error_cancel">Abbrechen</string>
+</resources>
