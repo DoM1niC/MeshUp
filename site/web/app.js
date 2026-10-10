@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+3cc85e73 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+db6a2948 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -6,6 +6,12 @@
   var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
   var __getOwnPropNames = Object.getOwnPropertyNames;
   var __hasOwnProp = Object.prototype.hasOwnProperty;
+  var __require = /* @__PURE__ */ ((x) => typeof require !== "undefined" ? require : typeof Proxy !== "undefined" ? new Proxy(x, {
+    get: (a, b) => (typeof require !== "undefined" ? require : a)[b]
+  }) : x)(function(x) {
+    if (typeof require !== "undefined") return require.apply(this, arguments);
+    throw Error('Dynamic require of "' + x + '" is not supported');
+  });
   var __esm = (fn, res, err) => function __init() {
     if (err) throw err[0];
     try {
@@ -14,7 +20,7 @@
       throw err = [e], e;
     }
   };
-  var __commonJS = (cb, mod2) => function __require() {
+  var __commonJS = (cb, mod2) => function __require2() {
     try {
       return mod2 || (0, cb[__getOwnPropNames(cb)[0]])((mod2 = { exports: {} }).exports, mod2), mod2.exports;
     } catch (e) {
@@ -34,2084 +40,6 @@
     return to;
   };
   var __toCommonJS = (mod2) => __copyProps(__defProp({}, "__esModule", { value: true }), mod2);
-
-  // node_modules/qrcode/lib/can-promise.js
-  var require_can_promise = __commonJS({
-    "node_modules/qrcode/lib/can-promise.js"(exports, module) {
-      module.exports = function() {
-        return typeof Promise === "function" && Promise.prototype && Promise.prototype.then;
-      };
-    }
-  });
-
-  // node_modules/qrcode/lib/core/utils.js
-  var require_utils = __commonJS({
-    "node_modules/qrcode/lib/core/utils.js"(exports) {
-      var toSJISFunction;
-      var CODEWORDS_COUNT = [
-        0,
-        // Not used
-        26,
-        44,
-        70,
-        100,
-        134,
-        172,
-        196,
-        242,
-        292,
-        346,
-        404,
-        466,
-        532,
-        581,
-        655,
-        733,
-        815,
-        901,
-        991,
-        1085,
-        1156,
-        1258,
-        1364,
-        1474,
-        1588,
-        1706,
-        1828,
-        1921,
-        2051,
-        2185,
-        2323,
-        2465,
-        2611,
-        2761,
-        2876,
-        3034,
-        3196,
-        3362,
-        3532,
-        3706
-      ];
-      exports.getSymbolSize = function getSymbolSize(version) {
-        if (!version) throw new Error('"version" cannot be null or undefined');
-        if (version < 1 || version > 40) throw new Error('"version" should be in range from 1 to 40');
-        return version * 4 + 17;
-      };
-      exports.getSymbolTotalCodewords = function getSymbolTotalCodewords(version) {
-        return CODEWORDS_COUNT[version];
-      };
-      exports.getBCHDigit = function(data) {
-        let digit = 0;
-        while (data !== 0) {
-          digit++;
-          data >>>= 1;
-        }
-        return digit;
-      };
-      exports.setToSJISFunction = function setToSJISFunction(f) {
-        if (typeof f !== "function") {
-          throw new Error('"toSJISFunc" is not a valid function.');
-        }
-        toSJISFunction = f;
-      };
-      exports.isKanjiModeEnabled = function() {
-        return typeof toSJISFunction !== "undefined";
-      };
-      exports.toSJIS = function toSJIS(kanji) {
-        return toSJISFunction(kanji);
-      };
-    }
-  });
-
-  // node_modules/qrcode/lib/core/error-correction-level.js
-  var require_error_correction_level = __commonJS({
-    "node_modules/qrcode/lib/core/error-correction-level.js"(exports) {
-      exports.L = { bit: 1 };
-      exports.M = { bit: 0 };
-      exports.Q = { bit: 3 };
-      exports.H = { bit: 2 };
-      function fromString(string) {
-        if (typeof string !== "string") {
-          throw new Error("Param is not a string");
-        }
-        const lcStr = string.toLowerCase();
-        switch (lcStr) {
-          case "l":
-          case "low":
-            return exports.L;
-          case "m":
-          case "medium":
-            return exports.M;
-          case "q":
-          case "quartile":
-            return exports.Q;
-          case "h":
-          case "high":
-            return exports.H;
-          default:
-            throw new Error("Unknown EC Level: " + string);
-        }
-      }
-      exports.isValid = function isValid(level) {
-        return level && typeof level.bit !== "undefined" && level.bit >= 0 && level.bit < 4;
-      };
-      exports.from = function from(value, defaultValue) {
-        if (exports.isValid(value)) {
-          return value;
-        }
-        try {
-          return fromString(value);
-        } catch (e) {
-          return defaultValue;
-        }
-      };
-    }
-  });
-
-  // node_modules/qrcode/lib/core/bit-buffer.js
-  var require_bit_buffer = __commonJS({
-    "node_modules/qrcode/lib/core/bit-buffer.js"(exports, module) {
-      function BitBuffer() {
-        this.buffer = [];
-        this.length = 0;
-      }
-      BitBuffer.prototype = {
-        get: function(index) {
-          const bufIndex = Math.floor(index / 8);
-          return (this.buffer[bufIndex] >>> 7 - index % 8 & 1) === 1;
-        },
-        put: function(num, length) {
-          for (let i = 0; i < length; i++) {
-            this.putBit((num >>> length - i - 1 & 1) === 1);
-          }
-        },
-        getLengthInBits: function() {
-          return this.length;
-        },
-        putBit: function(bit) {
-          const bufIndex = Math.floor(this.length / 8);
-          if (this.buffer.length <= bufIndex) {
-            this.buffer.push(0);
-          }
-          if (bit) {
-            this.buffer[bufIndex] |= 128 >>> this.length % 8;
-          }
-          this.length++;
-        }
-      };
-      module.exports = BitBuffer;
-    }
-  });
-
-  // node_modules/qrcode/lib/core/bit-matrix.js
-  var require_bit_matrix = __commonJS({
-    "node_modules/qrcode/lib/core/bit-matrix.js"(exports, module) {
-      function BitMatrix(size) {
-        if (!size || size < 1) {
-          throw new Error("BitMatrix size must be defined and greater than 0");
-        }
-        this.size = size;
-        this.data = new Uint8Array(size * size);
-        this.reservedBit = new Uint8Array(size * size);
-      }
-      BitMatrix.prototype.set = function(row, col, value, reserved) {
-        const index = row * this.size + col;
-        this.data[index] = value;
-        if (reserved) this.reservedBit[index] = true;
-      };
-      BitMatrix.prototype.get = function(row, col) {
-        return this.data[row * this.size + col];
-      };
-      BitMatrix.prototype.xor = function(row, col, value) {
-        this.data[row * this.size + col] ^= value;
-      };
-      BitMatrix.prototype.isReserved = function(row, col) {
-        return this.reservedBit[row * this.size + col];
-      };
-      module.exports = BitMatrix;
-    }
-  });
-
-  // node_modules/qrcode/lib/core/alignment-pattern.js
-  var require_alignment_pattern = __commonJS({
-    "node_modules/qrcode/lib/core/alignment-pattern.js"(exports) {
-      var getSymbolSize = require_utils().getSymbolSize;
-      exports.getRowColCoords = function getRowColCoords(version) {
-        if (version === 1) return [];
-        const posCount = Math.floor(version / 7) + 2;
-        const size = getSymbolSize(version);
-        const intervals = size === 145 ? 26 : Math.ceil((size - 13) / (2 * posCount - 2)) * 2;
-        const positions = [size - 7];
-        for (let i = 1; i < posCount - 1; i++) {
-          positions[i] = positions[i - 1] - intervals;
-        }
-        positions.push(6);
-        return positions.reverse();
-      };
-      exports.getPositions = function getPositions(version) {
-        const coords = [];
-        const pos = exports.getRowColCoords(version);
-        const posLength = pos.length;
-        for (let i = 0; i < posLength; i++) {
-          for (let j = 0; j < posLength; j++) {
-            if (i === 0 && j === 0 || // top-left
-            i === 0 && j === posLength - 1 || // bottom-left
-            i === posLength - 1 && j === 0) {
-              continue;
-            }
-            coords.push([pos[i], pos[j]]);
-          }
-        }
-        return coords;
-      };
-    }
-  });
-
-  // node_modules/qrcode/lib/core/finder-pattern.js
-  var require_finder_pattern = __commonJS({
-    "node_modules/qrcode/lib/core/finder-pattern.js"(exports) {
-      var getSymbolSize = require_utils().getSymbolSize;
-      var FINDER_PATTERN_SIZE = 7;
-      exports.getPositions = function getPositions(version) {
-        const size = getSymbolSize(version);
-        return [
-          // top-left
-          [0, 0],
-          // top-right
-          [size - FINDER_PATTERN_SIZE, 0],
-          // bottom-left
-          [0, size - FINDER_PATTERN_SIZE]
-        ];
-      };
-    }
-  });
-
-  // node_modules/qrcode/lib/core/mask-pattern.js
-  var require_mask_pattern = __commonJS({
-    "node_modules/qrcode/lib/core/mask-pattern.js"(exports) {
-      exports.Patterns = {
-        PATTERN000: 0,
-        PATTERN001: 1,
-        PATTERN010: 2,
-        PATTERN011: 3,
-        PATTERN100: 4,
-        PATTERN101: 5,
-        PATTERN110: 6,
-        PATTERN111: 7
-      };
-      var PenaltyScores = {
-        N1: 3,
-        N2: 3,
-        N3: 40,
-        N4: 10
-      };
-      exports.isValid = function isValid(mask) {
-        return mask != null && mask !== "" && !isNaN(mask) && mask >= 0 && mask <= 7;
-      };
-      exports.from = function from(value) {
-        return exports.isValid(value) ? parseInt(value, 10) : void 0;
-      };
-      exports.getPenaltyN1 = function getPenaltyN1(data) {
-        const size = data.size;
-        let points = 0;
-        let sameCountCol = 0;
-        let sameCountRow = 0;
-        let lastCol = null;
-        let lastRow = null;
-        for (let row = 0; row < size; row++) {
-          sameCountCol = sameCountRow = 0;
-          lastCol = lastRow = null;
-          for (let col = 0; col < size; col++) {
-            let module2 = data.get(row, col);
-            if (module2 === lastCol) {
-              sameCountCol++;
-            } else {
-              if (sameCountCol >= 5) points += PenaltyScores.N1 + (sameCountCol - 5);
-              lastCol = module2;
-              sameCountCol = 1;
-            }
-            module2 = data.get(col, row);
-            if (module2 === lastRow) {
-              sameCountRow++;
-            } else {
-              if (sameCountRow >= 5) points += PenaltyScores.N1 + (sameCountRow - 5);
-              lastRow = module2;
-              sameCountRow = 1;
-            }
-          }
-          if (sameCountCol >= 5) points += PenaltyScores.N1 + (sameCountCol - 5);
-          if (sameCountRow >= 5) points += PenaltyScores.N1 + (sameCountRow - 5);
-        }
-        return points;
-      };
-      exports.getPenaltyN2 = function getPenaltyN2(data) {
-        const size = data.size;
-        let points = 0;
-        for (let row = 0; row < size - 1; row++) {
-          for (let col = 0; col < size - 1; col++) {
-            const last = data.get(row, col) + data.get(row, col + 1) + data.get(row + 1, col) + data.get(row + 1, col + 1);
-            if (last === 4 || last === 0) points++;
-          }
-        }
-        return points * PenaltyScores.N2;
-      };
-      exports.getPenaltyN3 = function getPenaltyN3(data) {
-        const size = data.size;
-        let points = 0;
-        let bitsCol = 0;
-        let bitsRow = 0;
-        for (let row = 0; row < size; row++) {
-          bitsCol = bitsRow = 0;
-          for (let col = 0; col < size; col++) {
-            bitsCol = bitsCol << 1 & 2047 | data.get(row, col);
-            if (col >= 10 && (bitsCol === 1488 || bitsCol === 93)) points++;
-            bitsRow = bitsRow << 1 & 2047 | data.get(col, row);
-            if (col >= 10 && (bitsRow === 1488 || bitsRow === 93)) points++;
-          }
-        }
-        return points * PenaltyScores.N3;
-      };
-      exports.getPenaltyN4 = function getPenaltyN4(data) {
-        let darkCount = 0;
-        const modulesCount = data.data.length;
-        for (let i = 0; i < modulesCount; i++) darkCount += data.data[i];
-        const k = Math.abs(Math.ceil(darkCount * 100 / modulesCount / 5) - 10);
-        return k * PenaltyScores.N4;
-      };
-      function getMaskAt(maskPattern, i, j) {
-        switch (maskPattern) {
-          case exports.Patterns.PATTERN000:
-            return (i + j) % 2 === 0;
-          case exports.Patterns.PATTERN001:
-            return i % 2 === 0;
-          case exports.Patterns.PATTERN010:
-            return j % 3 === 0;
-          case exports.Patterns.PATTERN011:
-            return (i + j) % 3 === 0;
-          case exports.Patterns.PATTERN100:
-            return (Math.floor(i / 2) + Math.floor(j / 3)) % 2 === 0;
-          case exports.Patterns.PATTERN101:
-            return i * j % 2 + i * j % 3 === 0;
-          case exports.Patterns.PATTERN110:
-            return (i * j % 2 + i * j % 3) % 2 === 0;
-          case exports.Patterns.PATTERN111:
-            return (i * j % 3 + (i + j) % 2) % 2 === 0;
-          default:
-            throw new Error("bad maskPattern:" + maskPattern);
-        }
-      }
-      exports.applyMask = function applyMask(pattern, data) {
-        const size = data.size;
-        for (let col = 0; col < size; col++) {
-          for (let row = 0; row < size; row++) {
-            if (data.isReserved(row, col)) continue;
-            data.xor(row, col, getMaskAt(pattern, row, col));
-          }
-        }
-      };
-      exports.getBestMask = function getBestMask(data, setupFormatFunc) {
-        const numPatterns = Object.keys(exports.Patterns).length;
-        let bestPattern = 0;
-        let lowerPenalty = Infinity;
-        for (let p = 0; p < numPatterns; p++) {
-          setupFormatFunc(p);
-          exports.applyMask(p, data);
-          const penalty = exports.getPenaltyN1(data) + exports.getPenaltyN2(data) + exports.getPenaltyN3(data) + exports.getPenaltyN4(data);
-          exports.applyMask(p, data);
-          if (penalty < lowerPenalty) {
-            lowerPenalty = penalty;
-            bestPattern = p;
-          }
-        }
-        return bestPattern;
-      };
-    }
-  });
-
-  // node_modules/qrcode/lib/core/error-correction-code.js
-  var require_error_correction_code = __commonJS({
-    "node_modules/qrcode/lib/core/error-correction-code.js"(exports) {
-      var ECLevel = require_error_correction_level();
-      var EC_BLOCKS_TABLE = [
-        // L  M  Q  H
-        1,
-        1,
-        1,
-        1,
-        1,
-        1,
-        1,
-        1,
-        1,
-        1,
-        2,
-        2,
-        1,
-        2,
-        2,
-        4,
-        1,
-        2,
-        4,
-        4,
-        2,
-        4,
-        4,
-        4,
-        2,
-        4,
-        6,
-        5,
-        2,
-        4,
-        6,
-        6,
-        2,
-        5,
-        8,
-        8,
-        4,
-        5,
-        8,
-        8,
-        4,
-        5,
-        8,
-        11,
-        4,
-        8,
-        10,
-        11,
-        4,
-        9,
-        12,
-        16,
-        4,
-        9,
-        16,
-        16,
-        6,
-        10,
-        12,
-        18,
-        6,
-        10,
-        17,
-        16,
-        6,
-        11,
-        16,
-        19,
-        6,
-        13,
-        18,
-        21,
-        7,
-        14,
-        21,
-        25,
-        8,
-        16,
-        20,
-        25,
-        8,
-        17,
-        23,
-        25,
-        9,
-        17,
-        23,
-        34,
-        9,
-        18,
-        25,
-        30,
-        10,
-        20,
-        27,
-        32,
-        12,
-        21,
-        29,
-        35,
-        12,
-        23,
-        34,
-        37,
-        12,
-        25,
-        34,
-        40,
-        13,
-        26,
-        35,
-        42,
-        14,
-        28,
-        38,
-        45,
-        15,
-        29,
-        40,
-        48,
-        16,
-        31,
-        43,
-        51,
-        17,
-        33,
-        45,
-        54,
-        18,
-        35,
-        48,
-        57,
-        19,
-        37,
-        51,
-        60,
-        19,
-        38,
-        53,
-        63,
-        20,
-        40,
-        56,
-        66,
-        21,
-        43,
-        59,
-        70,
-        22,
-        45,
-        62,
-        74,
-        24,
-        47,
-        65,
-        77,
-        25,
-        49,
-        68,
-        81
-      ];
-      var EC_CODEWORDS_TABLE = [
-        // L  M  Q  H
-        7,
-        10,
-        13,
-        17,
-        10,
-        16,
-        22,
-        28,
-        15,
-        26,
-        36,
-        44,
-        20,
-        36,
-        52,
-        64,
-        26,
-        48,
-        72,
-        88,
-        36,
-        64,
-        96,
-        112,
-        40,
-        72,
-        108,
-        130,
-        48,
-        88,
-        132,
-        156,
-        60,
-        110,
-        160,
-        192,
-        72,
-        130,
-        192,
-        224,
-        80,
-        150,
-        224,
-        264,
-        96,
-        176,
-        260,
-        308,
-        104,
-        198,
-        288,
-        352,
-        120,
-        216,
-        320,
-        384,
-        132,
-        240,
-        360,
-        432,
-        144,
-        280,
-        408,
-        480,
-        168,
-        308,
-        448,
-        532,
-        180,
-        338,
-        504,
-        588,
-        196,
-        364,
-        546,
-        650,
-        224,
-        416,
-        600,
-        700,
-        224,
-        442,
-        644,
-        750,
-        252,
-        476,
-        690,
-        816,
-        270,
-        504,
-        750,
-        900,
-        300,
-        560,
-        810,
-        960,
-        312,
-        588,
-        870,
-        1050,
-        336,
-        644,
-        952,
-        1110,
-        360,
-        700,
-        1020,
-        1200,
-        390,
-        728,
-        1050,
-        1260,
-        420,
-        784,
-        1140,
-        1350,
-        450,
-        812,
-        1200,
-        1440,
-        480,
-        868,
-        1290,
-        1530,
-        510,
-        924,
-        1350,
-        1620,
-        540,
-        980,
-        1440,
-        1710,
-        570,
-        1036,
-        1530,
-        1800,
-        570,
-        1064,
-        1590,
-        1890,
-        600,
-        1120,
-        1680,
-        1980,
-        630,
-        1204,
-        1770,
-        2100,
-        660,
-        1260,
-        1860,
-        2220,
-        720,
-        1316,
-        1950,
-        2310,
-        750,
-        1372,
-        2040,
-        2430
-      ];
-      exports.getBlocksCount = function getBlocksCount(version, errorCorrectionLevel) {
-        switch (errorCorrectionLevel) {
-          case ECLevel.L:
-            return EC_BLOCKS_TABLE[(version - 1) * 4 + 0];
-          case ECLevel.M:
-            return EC_BLOCKS_TABLE[(version - 1) * 4 + 1];
-          case ECLevel.Q:
-            return EC_BLOCKS_TABLE[(version - 1) * 4 + 2];
-          case ECLevel.H:
-            return EC_BLOCKS_TABLE[(version - 1) * 4 + 3];
-          default:
-            return void 0;
-        }
-      };
-      exports.getTotalCodewordsCount = function getTotalCodewordsCount(version, errorCorrectionLevel) {
-        switch (errorCorrectionLevel) {
-          case ECLevel.L:
-            return EC_CODEWORDS_TABLE[(version - 1) * 4 + 0];
-          case ECLevel.M:
-            return EC_CODEWORDS_TABLE[(version - 1) * 4 + 1];
-          case ECLevel.Q:
-            return EC_CODEWORDS_TABLE[(version - 1) * 4 + 2];
-          case ECLevel.H:
-            return EC_CODEWORDS_TABLE[(version - 1) * 4 + 3];
-          default:
-            return void 0;
-        }
-      };
-    }
-  });
-
-  // node_modules/qrcode/lib/core/galois-field.js
-  var require_galois_field = __commonJS({
-    "node_modules/qrcode/lib/core/galois-field.js"(exports) {
-      var EXP_TABLE = new Uint8Array(512);
-      var LOG_TABLE = new Uint8Array(256);
-      (function initTables() {
-        let x = 1;
-        for (let i = 0; i < 255; i++) {
-          EXP_TABLE[i] = x;
-          LOG_TABLE[x] = i;
-          x <<= 1;
-          if (x & 256) {
-            x ^= 285;
-          }
-        }
-        for (let i = 255; i < 512; i++) {
-          EXP_TABLE[i] = EXP_TABLE[i - 255];
-        }
-      })();
-      exports.log = function log(n) {
-        if (n < 1) throw new Error("log(" + n + ")");
-        return LOG_TABLE[n];
-      };
-      exports.exp = function exp(n) {
-        return EXP_TABLE[n];
-      };
-      exports.mul = function mul(x, y) {
-        if (x === 0 || y === 0) return 0;
-        return EXP_TABLE[LOG_TABLE[x] + LOG_TABLE[y]];
-      };
-    }
-  });
-
-  // node_modules/qrcode/lib/core/polynomial.js
-  var require_polynomial = __commonJS({
-    "node_modules/qrcode/lib/core/polynomial.js"(exports) {
-      var GF = require_galois_field();
-      exports.mul = function mul(p1, p2) {
-        const coeff = new Uint8Array(p1.length + p2.length - 1);
-        for (let i = 0; i < p1.length; i++) {
-          for (let j = 0; j < p2.length; j++) {
-            coeff[i + j] ^= GF.mul(p1[i], p2[j]);
-          }
-        }
-        return coeff;
-      };
-      exports.mod = function mod2(divident, divisor) {
-        let result = new Uint8Array(divident);
-        while (result.length - divisor.length >= 0) {
-          const coeff = result[0];
-          for (let i = 0; i < divisor.length; i++) {
-            result[i] ^= GF.mul(divisor[i], coeff);
-          }
-          let offset = 0;
-          while (offset < result.length && result[offset] === 0) offset++;
-          result = result.slice(offset);
-        }
-        return result;
-      };
-      exports.generateECPolynomial = function generateECPolynomial(degree) {
-        let poly2 = new Uint8Array([1]);
-        for (let i = 0; i < degree; i++) {
-          poly2 = exports.mul(poly2, new Uint8Array([1, GF.exp(i)]));
-        }
-        return poly2;
-      };
-    }
-  });
-
-  // node_modules/qrcode/lib/core/reed-solomon-encoder.js
-  var require_reed_solomon_encoder = __commonJS({
-    "node_modules/qrcode/lib/core/reed-solomon-encoder.js"(exports, module) {
-      var Polynomial = require_polynomial();
-      function ReedSolomonEncoder(degree) {
-        this.genPoly = void 0;
-        this.degree = degree;
-        if (this.degree) this.initialize(this.degree);
-      }
-      ReedSolomonEncoder.prototype.initialize = function initialize(degree) {
-        this.degree = degree;
-        this.genPoly = Polynomial.generateECPolynomial(this.degree);
-      };
-      ReedSolomonEncoder.prototype.encode = function encode(data) {
-        if (!this.genPoly) {
-          throw new Error("Encoder not initialized");
-        }
-        const paddedData = new Uint8Array(data.length + this.degree);
-        paddedData.set(data);
-        const remainder = Polynomial.mod(paddedData, this.genPoly);
-        const start = this.degree - remainder.length;
-        if (start > 0) {
-          const buff = new Uint8Array(this.degree);
-          buff.set(remainder, start);
-          return buff;
-        }
-        return remainder;
-      };
-      module.exports = ReedSolomonEncoder;
-    }
-  });
-
-  // node_modules/qrcode/lib/core/version-check.js
-  var require_version_check = __commonJS({
-    "node_modules/qrcode/lib/core/version-check.js"(exports) {
-      exports.isValid = function isValid(version) {
-        return !isNaN(version) && version >= 1 && version <= 40;
-      };
-    }
-  });
-
-  // node_modules/qrcode/lib/core/regex.js
-  var require_regex = __commonJS({
-    "node_modules/qrcode/lib/core/regex.js"(exports) {
-      var numeric = "[0-9]+";
-      var alphanumeric = "[A-Z $%*+\\-./:]+";
-      var kanji = "(?:[u3000-u303F]|[u3040-u309F]|[u30A0-u30FF]|[uFF00-uFFEF]|[u4E00-u9FAF]|[u2605-u2606]|[u2190-u2195]|u203B|[u2010u2015u2018u2019u2025u2026u201Cu201Du2225u2260]|[u0391-u0451]|[u00A7u00A8u00B1u00B4u00D7u00F7])+";
-      kanji = kanji.replace(/u/g, "\\u");
-      var byte = "(?:(?![A-Z0-9 $%*+\\-./:]|" + kanji + ")(?:.|[\r\n]))+";
-      exports.KANJI = new RegExp(kanji, "g");
-      exports.BYTE_KANJI = new RegExp("[^A-Z0-9 $%*+\\-./:]+", "g");
-      exports.BYTE = new RegExp(byte, "g");
-      exports.NUMERIC = new RegExp(numeric, "g");
-      exports.ALPHANUMERIC = new RegExp(alphanumeric, "g");
-      var TEST_KANJI = new RegExp("^" + kanji + "$");
-      var TEST_NUMERIC = new RegExp("^" + numeric + "$");
-      var TEST_ALPHANUMERIC = new RegExp("^[A-Z0-9 $%*+\\-./:]+$");
-      exports.testKanji = function testKanji(str) {
-        return TEST_KANJI.test(str);
-      };
-      exports.testNumeric = function testNumeric(str) {
-        return TEST_NUMERIC.test(str);
-      };
-      exports.testAlphanumeric = function testAlphanumeric(str) {
-        return TEST_ALPHANUMERIC.test(str);
-      };
-    }
-  });
-
-  // node_modules/qrcode/lib/core/mode.js
-  var require_mode = __commonJS({
-    "node_modules/qrcode/lib/core/mode.js"(exports) {
-      var VersionCheck = require_version_check();
-      var Regex = require_regex();
-      exports.NUMERIC = {
-        id: "Numeric",
-        bit: 1 << 0,
-        ccBits: [10, 12, 14]
-      };
-      exports.ALPHANUMERIC = {
-        id: "Alphanumeric",
-        bit: 1 << 1,
-        ccBits: [9, 11, 13]
-      };
-      exports.BYTE = {
-        id: "Byte",
-        bit: 1 << 2,
-        ccBits: [8, 16, 16]
-      };
-      exports.KANJI = {
-        id: "Kanji",
-        bit: 1 << 3,
-        ccBits: [8, 10, 12]
-      };
-      exports.MIXED = {
-        bit: -1
-      };
-      exports.getCharCountIndicator = function getCharCountIndicator(mode, version) {
-        if (!mode.ccBits) throw new Error("Invalid mode: " + mode);
-        if (!VersionCheck.isValid(version)) {
-          throw new Error("Invalid version: " + version);
-        }
-        if (version >= 1 && version < 10) return mode.ccBits[0];
-        else if (version < 27) return mode.ccBits[1];
-        return mode.ccBits[2];
-      };
-      exports.getBestModeForData = function getBestModeForData(dataStr) {
-        if (Regex.testNumeric(dataStr)) return exports.NUMERIC;
-        else if (Regex.testAlphanumeric(dataStr)) return exports.ALPHANUMERIC;
-        else if (Regex.testKanji(dataStr)) return exports.KANJI;
-        else return exports.BYTE;
-      };
-      exports.toString = function toString(mode) {
-        if (mode && mode.id) return mode.id;
-        throw new Error("Invalid mode");
-      };
-      exports.isValid = function isValid(mode) {
-        return mode && mode.bit && mode.ccBits;
-      };
-      function fromString(string) {
-        if (typeof string !== "string") {
-          throw new Error("Param is not a string");
-        }
-        const lcStr = string.toLowerCase();
-        switch (lcStr) {
-          case "numeric":
-            return exports.NUMERIC;
-          case "alphanumeric":
-            return exports.ALPHANUMERIC;
-          case "kanji":
-            return exports.KANJI;
-          case "byte":
-            return exports.BYTE;
-          default:
-            throw new Error("Unknown mode: " + string);
-        }
-      }
-      exports.from = function from(value, defaultValue) {
-        if (exports.isValid(value)) {
-          return value;
-        }
-        try {
-          return fromString(value);
-        } catch (e) {
-          return defaultValue;
-        }
-      };
-    }
-  });
-
-  // node_modules/qrcode/lib/core/version.js
-  var require_version = __commonJS({
-    "node_modules/qrcode/lib/core/version.js"(exports) {
-      var Utils = require_utils();
-      var ECCode = require_error_correction_code();
-      var ECLevel = require_error_correction_level();
-      var Mode = require_mode();
-      var VersionCheck = require_version_check();
-      var G18 = 1 << 12 | 1 << 11 | 1 << 10 | 1 << 9 | 1 << 8 | 1 << 5 | 1 << 2 | 1 << 0;
-      var G18_BCH = Utils.getBCHDigit(G18);
-      function getBestVersionForDataLength(mode, length, errorCorrectionLevel) {
-        for (let currentVersion = 1; currentVersion <= 40; currentVersion++) {
-          if (length <= exports.getCapacity(currentVersion, errorCorrectionLevel, mode)) {
-            return currentVersion;
-          }
-        }
-        return void 0;
-      }
-      function getReservedBitsCount(mode, version) {
-        return Mode.getCharCountIndicator(mode, version) + 4;
-      }
-      function getTotalBitsFromDataArray(segments, version) {
-        let totalBits = 0;
-        segments.forEach(function(data) {
-          const reservedBits = getReservedBitsCount(data.mode, version);
-          totalBits += reservedBits + data.getBitsLength();
-        });
-        return totalBits;
-      }
-      function getBestVersionForMixedData(segments, errorCorrectionLevel) {
-        for (let currentVersion = 1; currentVersion <= 40; currentVersion++) {
-          const length = getTotalBitsFromDataArray(segments, currentVersion);
-          if (length <= exports.getCapacity(currentVersion, errorCorrectionLevel, Mode.MIXED)) {
-            return currentVersion;
-          }
-        }
-        return void 0;
-      }
-      exports.from = function from(value, defaultValue) {
-        if (VersionCheck.isValid(value)) {
-          return parseInt(value, 10);
-        }
-        return defaultValue;
-      };
-      exports.getCapacity = function getCapacity(version, errorCorrectionLevel, mode) {
-        if (!VersionCheck.isValid(version)) {
-          throw new Error("Invalid QR Code version");
-        }
-        if (typeof mode === "undefined") mode = Mode.BYTE;
-        const totalCodewords = Utils.getSymbolTotalCodewords(version);
-        const ecTotalCodewords = ECCode.getTotalCodewordsCount(version, errorCorrectionLevel);
-        const dataTotalCodewordsBits = (totalCodewords - ecTotalCodewords) * 8;
-        if (mode === Mode.MIXED) return dataTotalCodewordsBits;
-        const usableBits = dataTotalCodewordsBits - getReservedBitsCount(mode, version);
-        switch (mode) {
-          case Mode.NUMERIC:
-            return Math.floor(usableBits / 10 * 3);
-          case Mode.ALPHANUMERIC:
-            return Math.floor(usableBits / 11 * 2);
-          case Mode.KANJI:
-            return Math.floor(usableBits / 13);
-          case Mode.BYTE:
-          default:
-            return Math.floor(usableBits / 8);
-        }
-      };
-      exports.getBestVersionForData = function getBestVersionForData(data, errorCorrectionLevel) {
-        let seg;
-        const ecl = ECLevel.from(errorCorrectionLevel, ECLevel.M);
-        if (Array.isArray(data)) {
-          if (data.length > 1) {
-            return getBestVersionForMixedData(data, ecl);
-          }
-          if (data.length === 0) {
-            return 1;
-          }
-          seg = data[0];
-        } else {
-          seg = data;
-        }
-        return getBestVersionForDataLength(seg.mode, seg.getLength(), ecl);
-      };
-      exports.getEncodedBits = function getEncodedBits(version) {
-        if (!VersionCheck.isValid(version) || version < 7) {
-          throw new Error("Invalid QR Code version");
-        }
-        let d = version << 12;
-        while (Utils.getBCHDigit(d) - G18_BCH >= 0) {
-          d ^= G18 << Utils.getBCHDigit(d) - G18_BCH;
-        }
-        return version << 12 | d;
-      };
-    }
-  });
-
-  // node_modules/qrcode/lib/core/format-info.js
-  var require_format_info = __commonJS({
-    "node_modules/qrcode/lib/core/format-info.js"(exports) {
-      var Utils = require_utils();
-      var G15 = 1 << 10 | 1 << 8 | 1 << 5 | 1 << 4 | 1 << 2 | 1 << 1 | 1 << 0;
-      var G15_MASK = 1 << 14 | 1 << 12 | 1 << 10 | 1 << 4 | 1 << 1;
-      var G15_BCH = Utils.getBCHDigit(G15);
-      exports.getEncodedBits = function getEncodedBits(errorCorrectionLevel, mask) {
-        const data = errorCorrectionLevel.bit << 3 | mask;
-        let d = data << 10;
-        while (Utils.getBCHDigit(d) - G15_BCH >= 0) {
-          d ^= G15 << Utils.getBCHDigit(d) - G15_BCH;
-        }
-        return (data << 10 | d) ^ G15_MASK;
-      };
-    }
-  });
-
-  // node_modules/qrcode/lib/core/numeric-data.js
-  var require_numeric_data = __commonJS({
-    "node_modules/qrcode/lib/core/numeric-data.js"(exports, module) {
-      var Mode = require_mode();
-      function NumericData(data) {
-        this.mode = Mode.NUMERIC;
-        this.data = data.toString();
-      }
-      NumericData.getBitsLength = function getBitsLength(length) {
-        return 10 * Math.floor(length / 3) + (length % 3 ? length % 3 * 3 + 1 : 0);
-      };
-      NumericData.prototype.getLength = function getLength() {
-        return this.data.length;
-      };
-      NumericData.prototype.getBitsLength = function getBitsLength() {
-        return NumericData.getBitsLength(this.data.length);
-      };
-      NumericData.prototype.write = function write(bitBuffer) {
-        let i, group, value;
-        for (i = 0; i + 3 <= this.data.length; i += 3) {
-          group = this.data.substr(i, 3);
-          value = parseInt(group, 10);
-          bitBuffer.put(value, 10);
-        }
-        const remainingNum = this.data.length - i;
-        if (remainingNum > 0) {
-          group = this.data.substr(i);
-          value = parseInt(group, 10);
-          bitBuffer.put(value, remainingNum * 3 + 1);
-        }
-      };
-      module.exports = NumericData;
-    }
-  });
-
-  // node_modules/qrcode/lib/core/alphanumeric-data.js
-  var require_alphanumeric_data = __commonJS({
-    "node_modules/qrcode/lib/core/alphanumeric-data.js"(exports, module) {
-      var Mode = require_mode();
-      var ALPHA_NUM_CHARS = [
-        "0",
-        "1",
-        "2",
-        "3",
-        "4",
-        "5",
-        "6",
-        "7",
-        "8",
-        "9",
-        "A",
-        "B",
-        "C",
-        "D",
-        "E",
-        "F",
-        "G",
-        "H",
-        "I",
-        "J",
-        "K",
-        "L",
-        "M",
-        "N",
-        "O",
-        "P",
-        "Q",
-        "R",
-        "S",
-        "T",
-        "U",
-        "V",
-        "W",
-        "X",
-        "Y",
-        "Z",
-        " ",
-        "$",
-        "%",
-        "*",
-        "+",
-        "-",
-        ".",
-        "/",
-        ":"
-      ];
-      function AlphanumericData(data) {
-        this.mode = Mode.ALPHANUMERIC;
-        this.data = data;
-      }
-      AlphanumericData.getBitsLength = function getBitsLength(length) {
-        return 11 * Math.floor(length / 2) + 6 * (length % 2);
-      };
-      AlphanumericData.prototype.getLength = function getLength() {
-        return this.data.length;
-      };
-      AlphanumericData.prototype.getBitsLength = function getBitsLength() {
-        return AlphanumericData.getBitsLength(this.data.length);
-      };
-      AlphanumericData.prototype.write = function write(bitBuffer) {
-        let i;
-        for (i = 0; i + 2 <= this.data.length; i += 2) {
-          let value = ALPHA_NUM_CHARS.indexOf(this.data[i]) * 45;
-          value += ALPHA_NUM_CHARS.indexOf(this.data[i + 1]);
-          bitBuffer.put(value, 11);
-        }
-        if (this.data.length % 2) {
-          bitBuffer.put(ALPHA_NUM_CHARS.indexOf(this.data[i]), 6);
-        }
-      };
-      module.exports = AlphanumericData;
-    }
-  });
-
-  // node_modules/qrcode/lib/core/byte-data.js
-  var require_byte_data = __commonJS({
-    "node_modules/qrcode/lib/core/byte-data.js"(exports, module) {
-      var Mode = require_mode();
-      function ByteData(data) {
-        this.mode = Mode.BYTE;
-        if (typeof data === "string") {
-          this.data = new TextEncoder().encode(data);
-        } else {
-          this.data = new Uint8Array(data);
-        }
-      }
-      ByteData.getBitsLength = function getBitsLength(length) {
-        return length * 8;
-      };
-      ByteData.prototype.getLength = function getLength() {
-        return this.data.length;
-      };
-      ByteData.prototype.getBitsLength = function getBitsLength() {
-        return ByteData.getBitsLength(this.data.length);
-      };
-      ByteData.prototype.write = function(bitBuffer) {
-        for (let i = 0, l = this.data.length; i < l; i++) {
-          bitBuffer.put(this.data[i], 8);
-        }
-      };
-      module.exports = ByteData;
-    }
-  });
-
-  // node_modules/qrcode/lib/core/kanji-data.js
-  var require_kanji_data = __commonJS({
-    "node_modules/qrcode/lib/core/kanji-data.js"(exports, module) {
-      var Mode = require_mode();
-      var Utils = require_utils();
-      function KanjiData(data) {
-        this.mode = Mode.KANJI;
-        this.data = data;
-      }
-      KanjiData.getBitsLength = function getBitsLength(length) {
-        return length * 13;
-      };
-      KanjiData.prototype.getLength = function getLength() {
-        return this.data.length;
-      };
-      KanjiData.prototype.getBitsLength = function getBitsLength() {
-        return KanjiData.getBitsLength(this.data.length);
-      };
-      KanjiData.prototype.write = function(bitBuffer) {
-        let i;
-        for (i = 0; i < this.data.length; i++) {
-          let value = Utils.toSJIS(this.data[i]);
-          if (value >= 33088 && value <= 40956) {
-            value -= 33088;
-          } else if (value >= 57408 && value <= 60351) {
-            value -= 49472;
-          } else {
-            throw new Error(
-              "Invalid SJIS character: " + this.data[i] + "\nMake sure your charset is UTF-8"
-            );
-          }
-          value = (value >>> 8 & 255) * 192 + (value & 255);
-          bitBuffer.put(value, 13);
-        }
-      };
-      module.exports = KanjiData;
-    }
-  });
-
-  // node_modules/dijkstrajs/dijkstra.js
-  var require_dijkstra = __commonJS({
-    "node_modules/dijkstrajs/dijkstra.js"(exports, module) {
-      "use strict";
-      var dijkstra = {
-        single_source_shortest_paths: function(graph, s, d) {
-          var predecessors = {};
-          var costs = {};
-          costs[s] = 0;
-          var open = dijkstra.PriorityQueue.make();
-          open.push(s, 0);
-          var closest, u, v, cost_of_s_to_u, adjacent_nodes, cost_of_e, cost_of_s_to_u_plus_cost_of_e, cost_of_s_to_v, first_visit;
-          while (!open.empty()) {
-            closest = open.pop();
-            u = closest.value;
-            cost_of_s_to_u = closest.cost;
-            adjacent_nodes = graph[u] || {};
-            for (v in adjacent_nodes) {
-              if (adjacent_nodes.hasOwnProperty(v)) {
-                cost_of_e = adjacent_nodes[v];
-                cost_of_s_to_u_plus_cost_of_e = cost_of_s_to_u + cost_of_e;
-                cost_of_s_to_v = costs[v];
-                first_visit = typeof costs[v] === "undefined";
-                if (first_visit || cost_of_s_to_v > cost_of_s_to_u_plus_cost_of_e) {
-                  costs[v] = cost_of_s_to_u_plus_cost_of_e;
-                  open.push(v, cost_of_s_to_u_plus_cost_of_e);
-                  predecessors[v] = u;
-                }
-              }
-            }
-          }
-          if (typeof d !== "undefined" && typeof costs[d] === "undefined") {
-            var msg = ["Could not find a path from ", s, " to ", d, "."].join("");
-            throw new Error(msg);
-          }
-          return predecessors;
-        },
-        extract_shortest_path_from_predecessor_list: function(predecessors, d) {
-          var nodes = [];
-          var u = d;
-          var predecessor;
-          while (u) {
-            nodes.push(u);
-            predecessor = predecessors[u];
-            u = predecessors[u];
-          }
-          nodes.reverse();
-          return nodes;
-        },
-        find_path: function(graph, s, d) {
-          var predecessors = dijkstra.single_source_shortest_paths(graph, s, d);
-          return dijkstra.extract_shortest_path_from_predecessor_list(
-            predecessors,
-            d
-          );
-        },
-        /**
-         * A very naive priority queue implementation.
-         */
-        PriorityQueue: {
-          make: function(opts) {
-            var T = dijkstra.PriorityQueue, t2 = {}, key;
-            opts = opts || {};
-            for (key in T) {
-              if (T.hasOwnProperty(key)) {
-                t2[key] = T[key];
-              }
-            }
-            t2.queue = [];
-            t2.sorter = opts.sorter || T.default_sorter;
-            return t2;
-          },
-          default_sorter: function(a, b) {
-            return a.cost - b.cost;
-          },
-          /**
-           * Add a new item to the queue and ensure the highest priority element
-           * is at the front of the queue.
-           */
-          push: function(value, cost) {
-            var item = { value, cost };
-            this.queue.push(item);
-            this.queue.sort(this.sorter);
-          },
-          /**
-           * Return the highest priority element in the queue.
-           */
-          pop: function() {
-            return this.queue.shift();
-          },
-          empty: function() {
-            return this.queue.length === 0;
-          }
-        }
-      };
-      if (typeof module !== "undefined") {
-        module.exports = dijkstra;
-      }
-    }
-  });
-
-  // node_modules/qrcode/lib/core/segments.js
-  var require_segments = __commonJS({
-    "node_modules/qrcode/lib/core/segments.js"(exports) {
-      var Mode = require_mode();
-      var NumericData = require_numeric_data();
-      var AlphanumericData = require_alphanumeric_data();
-      var ByteData = require_byte_data();
-      var KanjiData = require_kanji_data();
-      var Regex = require_regex();
-      var Utils = require_utils();
-      var dijkstra = require_dijkstra();
-      function getStringByteLength(str) {
-        return unescape(encodeURIComponent(str)).length;
-      }
-      function getSegments(regex, mode, str) {
-        const segments = [];
-        let result;
-        while ((result = regex.exec(str)) !== null) {
-          segments.push({
-            data: result[0],
-            index: result.index,
-            mode,
-            length: result[0].length
-          });
-        }
-        return segments;
-      }
-      function getSegmentsFromString(dataStr) {
-        const numSegs = getSegments(Regex.NUMERIC, Mode.NUMERIC, dataStr);
-        const alphaNumSegs = getSegments(Regex.ALPHANUMERIC, Mode.ALPHANUMERIC, dataStr);
-        let byteSegs;
-        let kanjiSegs;
-        if (Utils.isKanjiModeEnabled()) {
-          byteSegs = getSegments(Regex.BYTE, Mode.BYTE, dataStr);
-          kanjiSegs = getSegments(Regex.KANJI, Mode.KANJI, dataStr);
-        } else {
-          byteSegs = getSegments(Regex.BYTE_KANJI, Mode.BYTE, dataStr);
-          kanjiSegs = [];
-        }
-        const segs = numSegs.concat(alphaNumSegs, byteSegs, kanjiSegs);
-        return segs.sort(function(s1, s2) {
-          return s1.index - s2.index;
-        }).map(function(obj) {
-          return {
-            data: obj.data,
-            mode: obj.mode,
-            length: obj.length
-          };
-        });
-      }
-      function getSegmentBitsLength(length, mode) {
-        switch (mode) {
-          case Mode.NUMERIC:
-            return NumericData.getBitsLength(length);
-          case Mode.ALPHANUMERIC:
-            return AlphanumericData.getBitsLength(length);
-          case Mode.KANJI:
-            return KanjiData.getBitsLength(length);
-          case Mode.BYTE:
-            return ByteData.getBitsLength(length);
-        }
-      }
-      function mergeSegments(segs) {
-        return segs.reduce(function(acc, curr) {
-          const prevSeg = acc.length - 1 >= 0 ? acc[acc.length - 1] : null;
-          if (prevSeg && prevSeg.mode === curr.mode) {
-            acc[acc.length - 1].data += curr.data;
-            return acc;
-          }
-          acc.push(curr);
-          return acc;
-        }, []);
-      }
-      function buildNodes(segs) {
-        const nodes = [];
-        for (let i = 0; i < segs.length; i++) {
-          const seg = segs[i];
-          switch (seg.mode) {
-            case Mode.NUMERIC:
-              nodes.push([
-                seg,
-                { data: seg.data, mode: Mode.ALPHANUMERIC, length: seg.length },
-                { data: seg.data, mode: Mode.BYTE, length: seg.length }
-              ]);
-              break;
-            case Mode.ALPHANUMERIC:
-              nodes.push([
-                seg,
-                { data: seg.data, mode: Mode.BYTE, length: seg.length }
-              ]);
-              break;
-            case Mode.KANJI:
-              nodes.push([
-                seg,
-                { data: seg.data, mode: Mode.BYTE, length: getStringByteLength(seg.data) }
-              ]);
-              break;
-            case Mode.BYTE:
-              nodes.push([
-                { data: seg.data, mode: Mode.BYTE, length: getStringByteLength(seg.data) }
-              ]);
-          }
-        }
-        return nodes;
-      }
-      function buildGraph(nodes, version) {
-        const table = {};
-        const graph = { start: {} };
-        let prevNodeIds = ["start"];
-        for (let i = 0; i < nodes.length; i++) {
-          const nodeGroup = nodes[i];
-          const currentNodeIds = [];
-          for (let j = 0; j < nodeGroup.length; j++) {
-            const node = nodeGroup[j];
-            const key = "" + i + j;
-            currentNodeIds.push(key);
-            table[key] = { node, lastCount: 0 };
-            graph[key] = {};
-            for (let n = 0; n < prevNodeIds.length; n++) {
-              const prevNodeId = prevNodeIds[n];
-              if (table[prevNodeId] && table[prevNodeId].node.mode === node.mode) {
-                graph[prevNodeId][key] = getSegmentBitsLength(table[prevNodeId].lastCount + node.length, node.mode) - getSegmentBitsLength(table[prevNodeId].lastCount, node.mode);
-                table[prevNodeId].lastCount += node.length;
-              } else {
-                if (table[prevNodeId]) table[prevNodeId].lastCount = node.length;
-                graph[prevNodeId][key] = getSegmentBitsLength(node.length, node.mode) + 4 + Mode.getCharCountIndicator(node.mode, version);
-              }
-            }
-          }
-          prevNodeIds = currentNodeIds;
-        }
-        for (let n = 0; n < prevNodeIds.length; n++) {
-          graph[prevNodeIds[n]].end = 0;
-        }
-        return { map: graph, table };
-      }
-      function buildSingleSegment(data, modesHint) {
-        let mode;
-        const bestMode = Mode.getBestModeForData(data);
-        mode = Mode.from(modesHint, bestMode);
-        if (mode !== Mode.BYTE && mode.bit < bestMode.bit) {
-          throw new Error('"' + data + '" cannot be encoded with mode ' + Mode.toString(mode) + ".\n Suggested mode is: " + Mode.toString(bestMode));
-        }
-        if (mode === Mode.KANJI && !Utils.isKanjiModeEnabled()) {
-          mode = Mode.BYTE;
-        }
-        switch (mode) {
-          case Mode.NUMERIC:
-            return new NumericData(data);
-          case Mode.ALPHANUMERIC:
-            return new AlphanumericData(data);
-          case Mode.KANJI:
-            return new KanjiData(data);
-          case Mode.BYTE:
-            return new ByteData(data);
-        }
-      }
-      exports.fromArray = function fromArray(array) {
-        return array.reduce(function(acc, seg) {
-          if (typeof seg === "string") {
-            acc.push(buildSingleSegment(seg, null));
-          } else if (seg.data) {
-            acc.push(buildSingleSegment(seg.data, seg.mode));
-          }
-          return acc;
-        }, []);
-      };
-      exports.fromString = function fromString(data, version) {
-        const segs = getSegmentsFromString(data, Utils.isKanjiModeEnabled());
-        const nodes = buildNodes(segs);
-        const graph = buildGraph(nodes, version);
-        const path = dijkstra.find_path(graph.map, "start", "end");
-        const optimizedSegs = [];
-        for (let i = 1; i < path.length - 1; i++) {
-          optimizedSegs.push(graph.table[path[i]].node);
-        }
-        return exports.fromArray(mergeSegments(optimizedSegs));
-      };
-      exports.rawSplit = function rawSplit(data) {
-        return exports.fromArray(
-          getSegmentsFromString(data, Utils.isKanjiModeEnabled())
-        );
-      };
-    }
-  });
-
-  // node_modules/qrcode/lib/core/qrcode.js
-  var require_qrcode = __commonJS({
-    "node_modules/qrcode/lib/core/qrcode.js"(exports) {
-      var Utils = require_utils();
-      var ECLevel = require_error_correction_level();
-      var BitBuffer = require_bit_buffer();
-      var BitMatrix = require_bit_matrix();
-      var AlignmentPattern = require_alignment_pattern();
-      var FinderPattern = require_finder_pattern();
-      var MaskPattern = require_mask_pattern();
-      var ECCode = require_error_correction_code();
-      var ReedSolomonEncoder = require_reed_solomon_encoder();
-      var Version = require_version();
-      var FormatInfo = require_format_info();
-      var Mode = require_mode();
-      var Segments = require_segments();
-      function setupFinderPattern(matrix, version) {
-        const size = matrix.size;
-        const pos = FinderPattern.getPositions(version);
-        for (let i = 0; i < pos.length; i++) {
-          const row = pos[i][0];
-          const col = pos[i][1];
-          for (let r = -1; r <= 7; r++) {
-            if (row + r <= -1 || size <= row + r) continue;
-            for (let c = -1; c <= 7; c++) {
-              if (col + c <= -1 || size <= col + c) continue;
-              if (r >= 0 && r <= 6 && (c === 0 || c === 6) || c >= 0 && c <= 6 && (r === 0 || r === 6) || r >= 2 && r <= 4 && c >= 2 && c <= 4) {
-                matrix.set(row + r, col + c, true, true);
-              } else {
-                matrix.set(row + r, col + c, false, true);
-              }
-            }
-          }
-        }
-      }
-      function setupTimingPattern(matrix) {
-        const size = matrix.size;
-        for (let r = 8; r < size - 8; r++) {
-          const value = r % 2 === 0;
-          matrix.set(r, 6, value, true);
-          matrix.set(6, r, value, true);
-        }
-      }
-      function setupAlignmentPattern(matrix, version) {
-        const pos = AlignmentPattern.getPositions(version);
-        for (let i = 0; i < pos.length; i++) {
-          const row = pos[i][0];
-          const col = pos[i][1];
-          for (let r = -2; r <= 2; r++) {
-            for (let c = -2; c <= 2; c++) {
-              if (r === -2 || r === 2 || c === -2 || c === 2 || r === 0 && c === 0) {
-                matrix.set(row + r, col + c, true, true);
-              } else {
-                matrix.set(row + r, col + c, false, true);
-              }
-            }
-          }
-        }
-      }
-      function setupVersionInfo(matrix, version) {
-        const size = matrix.size;
-        const bits = Version.getEncodedBits(version);
-        let row, col, mod2;
-        for (let i = 0; i < 18; i++) {
-          row = Math.floor(i / 3);
-          col = i % 3 + size - 8 - 3;
-          mod2 = (bits >> i & 1) === 1;
-          matrix.set(row, col, mod2, true);
-          matrix.set(col, row, mod2, true);
-        }
-      }
-      function setupFormatInfo(matrix, errorCorrectionLevel, maskPattern) {
-        const size = matrix.size;
-        const bits = FormatInfo.getEncodedBits(errorCorrectionLevel, maskPattern);
-        let i, mod2;
-        for (i = 0; i < 15; i++) {
-          mod2 = (bits >> i & 1) === 1;
-          if (i < 6) {
-            matrix.set(i, 8, mod2, true);
-          } else if (i < 8) {
-            matrix.set(i + 1, 8, mod2, true);
-          } else {
-            matrix.set(size - 15 + i, 8, mod2, true);
-          }
-          if (i < 8) {
-            matrix.set(8, size - i - 1, mod2, true);
-          } else if (i < 9) {
-            matrix.set(8, 15 - i - 1 + 1, mod2, true);
-          } else {
-            matrix.set(8, 15 - i - 1, mod2, true);
-          }
-        }
-        matrix.set(size - 8, 8, 1, true);
-      }
-      function setupData(matrix, data) {
-        const size = matrix.size;
-        let inc = -1;
-        let row = size - 1;
-        let bitIndex = 7;
-        let byteIndex = 0;
-        for (let col = size - 1; col > 0; col -= 2) {
-          if (col === 6) col--;
-          while (true) {
-            for (let c = 0; c < 2; c++) {
-              if (!matrix.isReserved(row, col - c)) {
-                let dark = false;
-                if (byteIndex < data.length) {
-                  dark = (data[byteIndex] >>> bitIndex & 1) === 1;
-                }
-                matrix.set(row, col - c, dark);
-                bitIndex--;
-                if (bitIndex === -1) {
-                  byteIndex++;
-                  bitIndex = 7;
-                }
-              }
-            }
-            row += inc;
-            if (row < 0 || size <= row) {
-              row -= inc;
-              inc = -inc;
-              break;
-            }
-          }
-        }
-      }
-      function createData(version, errorCorrectionLevel, segments) {
-        const buffer = new BitBuffer();
-        segments.forEach(function(data) {
-          buffer.put(data.mode.bit, 4);
-          buffer.put(data.getLength(), Mode.getCharCountIndicator(data.mode, version));
-          data.write(buffer);
-        });
-        const totalCodewords = Utils.getSymbolTotalCodewords(version);
-        const ecTotalCodewords = ECCode.getTotalCodewordsCount(version, errorCorrectionLevel);
-        const dataTotalCodewordsBits = (totalCodewords - ecTotalCodewords) * 8;
-        if (buffer.getLengthInBits() + 4 <= dataTotalCodewordsBits) {
-          buffer.put(0, 4);
-        }
-        while (buffer.getLengthInBits() % 8 !== 0) {
-          buffer.putBit(0);
-        }
-        const remainingByte = (dataTotalCodewordsBits - buffer.getLengthInBits()) / 8;
-        for (let i = 0; i < remainingByte; i++) {
-          buffer.put(i % 2 ? 17 : 236, 8);
-        }
-        return createCodewords(buffer, version, errorCorrectionLevel);
-      }
-      function createCodewords(bitBuffer, version, errorCorrectionLevel) {
-        const totalCodewords = Utils.getSymbolTotalCodewords(version);
-        const ecTotalCodewords = ECCode.getTotalCodewordsCount(version, errorCorrectionLevel);
-        const dataTotalCodewords = totalCodewords - ecTotalCodewords;
-        const ecTotalBlocks = ECCode.getBlocksCount(version, errorCorrectionLevel);
-        const blocksInGroup2 = totalCodewords % ecTotalBlocks;
-        const blocksInGroup1 = ecTotalBlocks - blocksInGroup2;
-        const totalCodewordsInGroup1 = Math.floor(totalCodewords / ecTotalBlocks);
-        const dataCodewordsInGroup1 = Math.floor(dataTotalCodewords / ecTotalBlocks);
-        const dataCodewordsInGroup2 = dataCodewordsInGroup1 + 1;
-        const ecCount = totalCodewordsInGroup1 - dataCodewordsInGroup1;
-        const rs = new ReedSolomonEncoder(ecCount);
-        let offset = 0;
-        const dcData = new Array(ecTotalBlocks);
-        const ecData = new Array(ecTotalBlocks);
-        let maxDataSize = 0;
-        const buffer = new Uint8Array(bitBuffer.buffer);
-        for (let b = 0; b < ecTotalBlocks; b++) {
-          const dataSize = b < blocksInGroup1 ? dataCodewordsInGroup1 : dataCodewordsInGroup2;
-          dcData[b] = buffer.slice(offset, offset + dataSize);
-          ecData[b] = rs.encode(dcData[b]);
-          offset += dataSize;
-          maxDataSize = Math.max(maxDataSize, dataSize);
-        }
-        const data = new Uint8Array(totalCodewords);
-        let index = 0;
-        let i, r;
-        for (i = 0; i < maxDataSize; i++) {
-          for (r = 0; r < ecTotalBlocks; r++) {
-            if (i < dcData[r].length) {
-              data[index++] = dcData[r][i];
-            }
-          }
-        }
-        for (i = 0; i < ecCount; i++) {
-          for (r = 0; r < ecTotalBlocks; r++) {
-            data[index++] = ecData[r][i];
-          }
-        }
-        return data;
-      }
-      function createSymbol(data, version, errorCorrectionLevel, maskPattern) {
-        let segments;
-        if (Array.isArray(data)) {
-          segments = Segments.fromArray(data);
-        } else if (typeof data === "string") {
-          let estimatedVersion = version;
-          if (!estimatedVersion) {
-            const rawSegments = Segments.rawSplit(data);
-            estimatedVersion = Version.getBestVersionForData(rawSegments, errorCorrectionLevel);
-          }
-          segments = Segments.fromString(data, estimatedVersion || 40);
-        } else {
-          throw new Error("Invalid data");
-        }
-        const bestVersion = Version.getBestVersionForData(segments, errorCorrectionLevel);
-        if (!bestVersion) {
-          throw new Error("The amount of data is too big to be stored in a QR Code");
-        }
-        if (!version) {
-          version = bestVersion;
-        } else if (version < bestVersion) {
-          throw new Error(
-            "\nThe chosen QR Code version cannot contain this amount of data.\nMinimum version required to store current data is: " + bestVersion + ".\n"
-          );
-        }
-        const dataBits = createData(version, errorCorrectionLevel, segments);
-        const moduleCount = Utils.getSymbolSize(version);
-        const modules = new BitMatrix(moduleCount);
-        setupFinderPattern(modules, version);
-        setupTimingPattern(modules);
-        setupAlignmentPattern(modules, version);
-        setupFormatInfo(modules, errorCorrectionLevel, 0);
-        if (version >= 7) {
-          setupVersionInfo(modules, version);
-        }
-        setupData(modules, dataBits);
-        if (isNaN(maskPattern)) {
-          maskPattern = MaskPattern.getBestMask(
-            modules,
-            setupFormatInfo.bind(null, modules, errorCorrectionLevel)
-          );
-        }
-        MaskPattern.applyMask(maskPattern, modules);
-        setupFormatInfo(modules, errorCorrectionLevel, maskPattern);
-        return {
-          modules,
-          version,
-          errorCorrectionLevel,
-          maskPattern,
-          segments
-        };
-      }
-      exports.create = function create(data, options) {
-        if (typeof data === "undefined" || data === "") {
-          throw new Error("No input text");
-        }
-        let errorCorrectionLevel = ECLevel.M;
-        let version;
-        let mask;
-        if (typeof options !== "undefined") {
-          errorCorrectionLevel = ECLevel.from(options.errorCorrectionLevel, ECLevel.M);
-          version = Version.from(options.version);
-          mask = MaskPattern.from(options.maskPattern);
-          if (options.toSJISFunc) {
-            Utils.setToSJISFunction(options.toSJISFunc);
-          }
-        }
-        return createSymbol(data, version, errorCorrectionLevel, mask);
-      };
-    }
-  });
-
-  // node_modules/qrcode/lib/renderer/utils.js
-  var require_utils2 = __commonJS({
-    "node_modules/qrcode/lib/renderer/utils.js"(exports) {
-      function hex2rgba(hex) {
-        if (typeof hex === "number") {
-          hex = hex.toString();
-        }
-        if (typeof hex !== "string") {
-          throw new Error("Color should be defined as hex string");
-        }
-        let hexCode = hex.slice().replace("#", "").split("");
-        if (hexCode.length < 3 || hexCode.length === 5 || hexCode.length > 8) {
-          throw new Error("Invalid hex color: " + hex);
-        }
-        if (hexCode.length === 3 || hexCode.length === 4) {
-          hexCode = Array.prototype.concat.apply([], hexCode.map(function(c) {
-            return [c, c];
-          }));
-        }
-        if (hexCode.length === 6) hexCode.push("F", "F");
-        const hexValue = parseInt(hexCode.join(""), 16);
-        return {
-          r: hexValue >> 24 & 255,
-          g: hexValue >> 16 & 255,
-          b: hexValue >> 8 & 255,
-          a: hexValue & 255,
-          hex: "#" + hexCode.slice(0, 6).join("")
-        };
-      }
-      exports.getOptions = function getOptions(options) {
-        if (!options) options = {};
-        if (!options.color) options.color = {};
-        const margin = typeof options.margin === "undefined" || options.margin === null || options.margin < 0 ? 4 : options.margin;
-        const width = options.width && options.width >= 21 ? options.width : void 0;
-        const scale = options.scale || 4;
-        return {
-          width,
-          scale: width ? 4 : scale,
-          margin,
-          color: {
-            dark: hex2rgba(options.color.dark || "#000000ff"),
-            light: hex2rgba(options.color.light || "#ffffffff")
-          },
-          type: options.type,
-          rendererOpts: options.rendererOpts || {}
-        };
-      };
-      exports.getScale = function getScale(qrSize, opts) {
-        return opts.width && opts.width >= qrSize + opts.margin * 2 ? opts.width / (qrSize + opts.margin * 2) : opts.scale;
-      };
-      exports.getImageWidth = function getImageWidth(qrSize, opts) {
-        const scale = exports.getScale(qrSize, opts);
-        return Math.floor((qrSize + opts.margin * 2) * scale);
-      };
-      exports.qrToImageData = function qrToImageData(imgData, qr, opts) {
-        const size = qr.modules.size;
-        const data = qr.modules.data;
-        const scale = exports.getScale(size, opts);
-        const symbolSize = Math.floor((size + opts.margin * 2) * scale);
-        const scaledMargin = opts.margin * scale;
-        const palette = [opts.color.light, opts.color.dark];
-        for (let i = 0; i < symbolSize; i++) {
-          for (let j = 0; j < symbolSize; j++) {
-            let posDst = (i * symbolSize + j) * 4;
-            let pxColor = opts.color.light;
-            if (i >= scaledMargin && j >= scaledMargin && i < symbolSize - scaledMargin && j < symbolSize - scaledMargin) {
-              const iSrc = Math.floor((i - scaledMargin) / scale);
-              const jSrc = Math.floor((j - scaledMargin) / scale);
-              pxColor = palette[data[iSrc * size + jSrc] ? 1 : 0];
-            }
-            imgData[posDst++] = pxColor.r;
-            imgData[posDst++] = pxColor.g;
-            imgData[posDst++] = pxColor.b;
-            imgData[posDst] = pxColor.a;
-          }
-        }
-      };
-    }
-  });
-
-  // node_modules/qrcode/lib/renderer/canvas.js
-  var require_canvas = __commonJS({
-    "node_modules/qrcode/lib/renderer/canvas.js"(exports) {
-      var Utils = require_utils2();
-      function clearCanvas(ctx, canvas, size) {
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-        if (!canvas.style) canvas.style = {};
-        canvas.height = size;
-        canvas.width = size;
-        canvas.style.height = size + "px";
-        canvas.style.width = size + "px";
-      }
-      function getCanvasElement() {
-        try {
-          return document.createElement("canvas");
-        } catch (e) {
-          throw new Error("You need to specify a canvas element");
-        }
-      }
-      exports.render = function render(qrData, canvas, options) {
-        let opts = options;
-        let canvasEl = canvas;
-        if (typeof opts === "undefined" && (!canvas || !canvas.getContext)) {
-          opts = canvas;
-          canvas = void 0;
-        }
-        if (!canvas) {
-          canvasEl = getCanvasElement();
-        }
-        opts = Utils.getOptions(opts);
-        const size = Utils.getImageWidth(qrData.modules.size, opts);
-        const ctx = canvasEl.getContext("2d");
-        const image = ctx.createImageData(size, size);
-        Utils.qrToImageData(image.data, qrData, opts);
-        clearCanvas(ctx, canvasEl, size);
-        ctx.putImageData(image, 0, 0);
-        return canvasEl;
-      };
-      exports.renderToDataURL = function renderToDataURL(qrData, canvas, options) {
-        let opts = options;
-        if (typeof opts === "undefined" && (!canvas || !canvas.getContext)) {
-          opts = canvas;
-          canvas = void 0;
-        }
-        if (!opts) opts = {};
-        const canvasEl = exports.render(qrData, canvas, opts);
-        const type = opts.type || "image/png";
-        const rendererOpts = opts.rendererOpts || {};
-        return canvasEl.toDataURL(type, rendererOpts.quality);
-      };
-    }
-  });
-
-  // node_modules/qrcode/lib/renderer/svg-tag.js
-  var require_svg_tag = __commonJS({
-    "node_modules/qrcode/lib/renderer/svg-tag.js"(exports) {
-      var Utils = require_utils2();
-      function getColorAttrib(color, attrib) {
-        const alpha = color.a / 255;
-        const str = attrib + '="' + color.hex + '"';
-        return alpha < 1 ? str + " " + attrib + '-opacity="' + alpha.toFixed(2).slice(1) + '"' : str;
-      }
-      function svgCmd(cmd, x, y) {
-        let str = cmd + x;
-        if (typeof y !== "undefined") str += " " + y;
-        return str;
-      }
-      function qrToPath(data, size, margin) {
-        let path = "";
-        let moveBy = 0;
-        let newRow = false;
-        let lineLength = 0;
-        for (let i = 0; i < data.length; i++) {
-          const col = Math.floor(i % size);
-          const row = Math.floor(i / size);
-          if (!col && !newRow) newRow = true;
-          if (data[i]) {
-            lineLength++;
-            if (!(i > 0 && col > 0 && data[i - 1])) {
-              path += newRow ? svgCmd("M", col + margin, 0.5 + row + margin) : svgCmd("m", moveBy, 0);
-              moveBy = 0;
-              newRow = false;
-            }
-            if (!(col + 1 < size && data[i + 1])) {
-              path += svgCmd("h", lineLength);
-              lineLength = 0;
-            }
-          } else {
-            moveBy++;
-          }
-        }
-        return path;
-      }
-      exports.render = function render(qrData, options, cb) {
-        const opts = Utils.getOptions(options);
-        const size = qrData.modules.size;
-        const data = qrData.modules.data;
-        const qrcodesize = size + opts.margin * 2;
-        const bg = !opts.color.light.a ? "" : "<path " + getColorAttrib(opts.color.light, "fill") + ' d="M0 0h' + qrcodesize + "v" + qrcodesize + 'H0z"/>';
-        const path = "<path " + getColorAttrib(opts.color.dark, "stroke") + ' d="' + qrToPath(data, size, opts.margin) + '"/>';
-        const viewBox = 'viewBox="0 0 ' + qrcodesize + " " + qrcodesize + '"';
-        const width = !opts.width ? "" : 'width="' + opts.width + '" height="' + opts.width + '" ';
-        const svgTag = '<svg xmlns="http://www.w3.org/2000/svg" ' + width + viewBox + ' shape-rendering="crispEdges">' + bg + path + "</svg>\n";
-        if (typeof cb === "function") {
-          cb(null, svgTag);
-        }
-        return svgTag;
-      };
-    }
-  });
-
-  // node_modules/qrcode/lib/browser.js
-  var require_browser = __commonJS({
-    "node_modules/qrcode/lib/browser.js"(exports) {
-      var canPromise = require_can_promise();
-      var QRCode = require_qrcode();
-      var CanvasRenderer = require_canvas();
-      var SvgRenderer = require_svg_tag();
-      function renderCanvas(renderFunc, canvas, text, opts, cb) {
-        const args = [].slice.call(arguments, 1);
-        const argsNum = args.length;
-        const isLastArgCb = typeof args[argsNum - 1] === "function";
-        if (!isLastArgCb && !canPromise()) {
-          throw new Error("Callback required as last argument");
-        }
-        if (isLastArgCb) {
-          if (argsNum < 2) {
-            throw new Error("Too few arguments provided");
-          }
-          if (argsNum === 2) {
-            cb = text;
-            text = canvas;
-            canvas = opts = void 0;
-          } else if (argsNum === 3) {
-            if (canvas.getContext && typeof cb === "undefined") {
-              cb = opts;
-              opts = void 0;
-            } else {
-              cb = opts;
-              opts = text;
-              text = canvas;
-              canvas = void 0;
-            }
-          }
-        } else {
-          if (argsNum < 1) {
-            throw new Error("Too few arguments provided");
-          }
-          if (argsNum === 1) {
-            text = canvas;
-            canvas = opts = void 0;
-          } else if (argsNum === 2 && !canvas.getContext) {
-            opts = text;
-            text = canvas;
-            canvas = void 0;
-          }
-          return new Promise(function(resolve, reject) {
-            try {
-              const data = QRCode.create(text, opts);
-              resolve(renderFunc(data, canvas, opts));
-            } catch (e) {
-              reject(e);
-            }
-          });
-        }
-        try {
-          const data = QRCode.create(text, opts);
-          cb(null, renderFunc(data, canvas, opts));
-        } catch (e) {
-          cb(e);
-        }
-      }
-      exports.create = QRCode.create;
-      exports.toCanvas = renderCanvas.bind(null, CanvasRenderer.render);
-      exports.toDataURL = renderCanvas.bind(null, CanvasRenderer.renderToDataURL);
-      exports.toString = renderCanvas.bind(null, function(data, _, opts) {
-        return SvgRenderer.render(data, opts);
-      });
-    }
-  });
 
   // src/shared/bytes.js
   var require_bytes = __commonJS({
@@ -2261,54 +189,6 @@
     }
   });
 
-  // node_modules/@noble/hashes/_u64.js
-  function fromBig(n, le = false) {
-    if (le)
-      return { h: Number(n & U32_MASK64), l: Number(n >> _32n & U32_MASK64) };
-    return { h: Number(n >> _32n & U32_MASK64) | 0, l: Number(n & U32_MASK64) | 0 };
-  }
-  function split(lst, le = false) {
-    const len = lst.length;
-    let Ah = new Uint32Array(len);
-    let Al = new Uint32Array(len);
-    for (let i = 0; i < len; i++) {
-      const { h, l } = fromBig(lst[i], le);
-      [Ah[i], Al[i]] = [h, l];
-    }
-    return [Ah, Al];
-  }
-  function setU64FromNum(view, byteOffset, n, isLE2) {
-    const h = fromNumH(n);
-    const l = fromNumL(n);
-    view.setUint32(byteOffset, isLE2 ? l : h, isLE2);
-    view.setUint32(byteOffset + 4, isLE2 ? h : l, isLE2);
-  }
-  function add(Ah, Al, Bh, Bl) {
-    const l = (Al >>> 0) + (Bl >>> 0);
-    return { h: Ah + Bh + (l / 2 ** 32 | 0) | 0, l: l | 0 };
-  }
-  var U32_MASK64, _32n, fromNumH, fromNumL, shrSH, shrSL, rotrSH, rotrSL, rotrBH, rotrBL, add3L, add3H, add4L, add4H, add5L, add5H;
-  var init_u64 = __esm({
-    "node_modules/@noble/hashes/_u64.js"() {
-      U32_MASK64 = /* @__PURE__ */ (() => BigInt(2 ** 32 - 1))();
-      _32n = /* @__PURE__ */ BigInt(32);
-      fromNumH = (n) => n / 2 ** 32 | 0;
-      fromNumL = (n) => n >>> 0;
-      shrSH = (h, _l, s) => h >>> s;
-      shrSL = (h, l, s) => h << 32 - s | l >>> s;
-      rotrSH = (h, l, s) => h >>> s | l << 32 - s;
-      rotrSL = (h, l, s) => h << 32 - s | l >>> s;
-      rotrBH = (h, l, s) => h << 64 - s | l >>> s - 32;
-      rotrBL = (h, l, s) => h >>> s - 32 | l << 64 - s;
-      add3L = (Al, Bl, Cl) => (Al >>> 0) + (Bl >>> 0) + (Cl >>> 0);
-      add3H = (low, Ah, Bh, Ch) => Ah + Bh + Ch + (low / 2 ** 32 | 0) | 0;
-      add4L = (Al, Bl, Cl, Dl) => (Al >>> 0) + (Bl >>> 0) + (Cl >>> 0) + (Dl >>> 0);
-      add4H = (low, Ah, Bh, Ch, Dh) => Ah + Bh + Ch + Dh + (low / 2 ** 32 | 0) | 0;
-      add5L = (Al, Bl, Cl, Dl, El) => (Al >>> 0) + (Bl >>> 0) + (Cl >>> 0) + (Dl >>> 0) + (El >>> 0);
-      add5H = (low, Ah, Bh, Ch, Dh, Eh) => Ah + Bh + Ch + Dh + Eh + (low / 2 ** 32 | 0) | 0;
-    }
-  });
-
   // node_modules/@noble/hashes/utils.js
   function isBytes(a) {
     return a instanceof Uint8Array || ArrayBuffer.isView(a) && a.constructor.name === "Uint8Array" && "BYTES_PER_ELEMENT" in a && a.BYTES_PER_ELEMENT === 1;
@@ -2406,31 +286,6 @@
     }
     return array;
   }
-  function utf8ToBytes(str) {
-    if (typeof str !== "string")
-      throw new TypeError("string expected");
-    const encoded = new TextEncoder().encode(str);
-    try {
-      return new Uint8Array(encoded);
-    } finally {
-      clean(encoded);
-    }
-  }
-  function concatBytes(...arrays) {
-    let sum = 0;
-    for (let i = 0; i < arrays.length; i++) {
-      const a = arrays[i];
-      abytes(a);
-      sum += a.length;
-    }
-    const res = new Uint8Array(sum);
-    for (let i = 0, pad = 0; i < arrays.length; i++) {
-      const a = arrays[i];
-      res.set(a, pad);
-      pad += a.length;
-    }
-    return res;
-  }
   function checkOpts(defaults, opts, title = "opts") {
     aopts(defaults, "defaults");
     if (opts !== void 0)
@@ -2486,6 +341,959 @@
         // Larger suffix values would need base-128 OID encoding and a different length byte.
         oid: Uint8Array.from([6, 9, 96, 134, 72, 1, 101, 3, 4, 2, suffix])
       });
+    }
+  });
+
+  // node_modules/@noble/curves/utils.js
+  function aarray(item, title, inner = () => {
+  }) {
+    if (!Array.isArray(item))
+      throw new TypeError(`"${title}" expected array, got type=${typeof item}`);
+    for (let i = 0; i < item.length; i++)
+      inner(item[i], `${title}[${i}]`);
+    return item;
+  }
+  function aobject2(value, title = "object") {
+    if (value === null || typeof value !== "object" || Array.isArray(value))
+      throw new TypeError(title === "object" ? "expected valid options object" : `"${title}" expected object, got type=${typeof value}`);
+    return value;
+  }
+  function afunction(value, title) {
+    if (typeof value !== "function")
+      throw new TypeError(`"${title}" is invalid: expected function, got ${typeof value}`);
+    return value;
+  }
+  function abool(value, title = "") {
+    if (typeof value !== "boolean")
+      throw new TypeError(atitle2(title) + "expected boolean, got type=" + typeof value);
+    return value;
+  }
+  function abignumber(n) {
+    if (typeof n === "bigint") {
+      if (!isPosBig(n))
+        throw new RangeError("positive bigint expected, got " + n);
+    } else
+      anumber2(n);
+    return n;
+  }
+  function asafenumber(value, title = "") {
+    if (typeof value !== "number") {
+      const prefix = title && `"${title}" `;
+      throw new TypeError(prefix + "expected number, got type=" + typeof value);
+    }
+    if (!Number.isSafeInteger(value)) {
+      const prefix = title && `"${title}" `;
+      throw new RangeError(prefix + "expected safe integer, got " + value);
+    }
+  }
+  function hexToNumber(hex) {
+    if (typeof hex !== "string")
+      throw new TypeError("hex string expected, got " + typeof hex);
+    return hex === "" ? _0n : BigInt("0x" + hex);
+  }
+  function bytesToNumberBE(bytes) {
+    return hexToNumber(bytesToHex(bytes));
+  }
+  function bytesToNumberLE(bytes) {
+    return hexToNumber(bytesToHex(copyBytes(abytes(bytes)).reverse()));
+  }
+  function numberToBytesBE(n, len) {
+    anumber(len);
+    if (len === 0)
+      throw new Error("zero output length is invalid");
+    n = abignumber(n);
+    const expectedLen = len * 2;
+    const hex = n.toString(16);
+    if (hex.length > expectedLen)
+      throw new RangeError("number is too large");
+    return hexToBytes(hex.padStart(expectedLen, "0"));
+  }
+  function numberToBytesLE(n, len) {
+    return numberToBytesBE(n, len).reverse();
+  }
+  function copyBytes(bytes) {
+    return Uint8Array.from(abytes2(bytes));
+  }
+  function isPosBig(n) {
+    return typeof n === "bigint" && _0n <= n;
+  }
+  function inRange(n, min, max) {
+    return isPosBig(n) && isPosBig(min) && isPosBig(max) && min <= n && n < max;
+  }
+  function aInRange(title, n, min, max) {
+    if (!inRange(n, min, max))
+      throw new RangeError("expected valid " + title + ": " + min + " <= n < " + max + ", got " + n);
+  }
+  function bitLen(n) {
+    if (n < _0n)
+      throw new Error("expected non-negative bigint, got " + n);
+    return n === _0n ? 0 : n.toString(2).length;
+  }
+  function validateObject(object, fields = {}, optFields = {}, title = "object") {
+    aobject2(object, title);
+    aobject2(fields, "fields");
+    aobject2(optFields, "optFields");
+    function checkField(fieldName, expectedType, isOpt) {
+      const label = title === "object" ? `param "${String(fieldName)}"` : `"${title}.${String(fieldName)}"`;
+      const val = object[fieldName];
+      if (!Object.hasOwn(object, fieldName) && (isOpt ? val !== void 0 : expectedType !== "function")) {
+        throw new TypeError(`${label} is invalid: expected own property`);
+      }
+      if (isOpt && val === void 0)
+        return;
+      const current = typeof val;
+      if (current !== expectedType || val === null)
+        throw new TypeError(`${label} is invalid: expected ${expectedType}, got ${current}`);
+    }
+    const iter = (f, isOpt) => Object.entries(f).forEach(([k, v]) => checkField(k, v, isOpt));
+    iter(fields, false);
+    iter(optFields, true);
+  }
+  var abytes2, anumber2, randomBytes2, _0n, atitle2;
+  var init_utils2 = __esm({
+    "node_modules/@noble/curves/utils.js"() {
+      init_utils();
+      /*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
+      abytes2 = (value, length, title) => abytes(value, length, title);
+      anumber2 = anumber;
+      randomBytes2 = (bytesLength) => randomBytes(bytesLength);
+      _0n = /* @__PURE__ */ BigInt(0);
+      atitle2 = (title) => title ? `"${title}" ` : "";
+    }
+  });
+
+  // node_modules/@noble/curves/abstract/modular.js
+  var modular_exports = {};
+  __export(modular_exports, {
+    Field: () => Field,
+    FpDiv: () => FpDiv,
+    FpInvertBatch: () => FpInvertBatch,
+    FpIsSquare: () => FpIsSquare,
+    FpLegendre: () => FpLegendre,
+    FpPow: () => FpPow,
+    FpSqrt: () => FpSqrt,
+    FpSqrtEven: () => FpSqrtEven,
+    FpSqrtOdd: () => FpSqrtOdd,
+    getFieldBytesLength: () => getFieldBytesLength,
+    getMinHashLength: () => getMinHashLength,
+    invert: () => invert,
+    invertCt: () => invertCt,
+    isNegativeLE: () => isNegativeLE,
+    mapHashToField: () => mapHashToField,
+    mod: () => mod,
+    nLength: () => nLength,
+    pow: () => pow,
+    pow2: () => pow2,
+    tonelliShanks: () => tonelliShanks,
+    validateField: () => validateField
+  });
+  function mod(a, b) {
+    if (b <= _0n2)
+      throw new Error("mod: expected positive modulus, got " + b);
+    const result = a % b;
+    return result >= _0n2 ? result : b + result;
+  }
+  function pow(num, power, modulo) {
+    if (modulo <= _1n)
+      throw new Error("pow: expected modulus > 1, got " + modulo);
+    if (typeof power !== "bigint")
+      throw new TypeError("invalid exponent: expected bigint, got " + typeof power);
+    if (power < _0n2)
+      throw new Error("invalid exponent, negatives unsupported");
+    if (power === _0n2)
+      return _1n;
+    if (power === _1n)
+      return num;
+    let d = num % modulo;
+    if (d < _0n2)
+      d += modulo;
+    if (power < POW_WINDOWED_MIN) {
+      let p2 = _1n;
+      while (power > _0n2) {
+        if (power & _1n)
+          p2 = p2 * d % modulo;
+        d = d * d % modulo;
+        power >>= _1n;
+      }
+      return p2;
+    }
+    const digits = [];
+    while (power > _0n2) {
+      digits.push(Number(power & _15n));
+      power >>= _4n;
+    }
+    const table = new Array(16);
+    table[0] = _1n;
+    table[1] = d;
+    for (let i = 2; i < 16; i++)
+      table[i] = table[i - 1] * d % modulo;
+    let p = table[digits[digits.length - 1]];
+    for (let w = digits.length - 2; w >= 0; w--) {
+      p = p * p % modulo;
+      p = p * p % modulo;
+      p = p * p % modulo;
+      p = p * p % modulo;
+      const digit = digits[w];
+      if (digit !== 0)
+        p = p * table[digit] % modulo;
+    }
+    return p;
+  }
+  function pow2(x, power, modulo) {
+    if (modulo <= _1n)
+      throw new Error("pow2: expected modulus > 1, got " + modulo);
+    if (power < _0n2)
+      throw new Error("pow2: expected non-negative exponent, got " + power);
+    let res = x;
+    while (power-- > _0n2) {
+      res *= res;
+      res %= modulo;
+    }
+    return res;
+  }
+  function invert(number, modulo) {
+    if (number === _0n2)
+      throw new Error("invert: expected non-zero number");
+    if (modulo <= _1n)
+      throw new Error("invert: expected modulus > 1, got " + modulo);
+    let a = mod(number, modulo);
+    let b = modulo;
+    let x = _0n2, u = _1n;
+    while (a !== _0n2) {
+      const q = b / a;
+      const r = b - a * q;
+      const m = x - u * q;
+      b = a, a = r, x = u, u = m;
+    }
+    const gcd = b;
+    if (gcd !== _1n)
+      throw new Error("invert: does not exist");
+    return mod(x, modulo);
+  }
+  function invertCt(a, prime) {
+    if (prime <= _1n)
+      throw new Error("invertCt: expected prime modulus > 1, got " + prime);
+    const an = mod(a, prime);
+    if (an === _0n2)
+      throw new Error("invertCt: expected non-zero number");
+    const inverse = pow(an, prime - _2n, prime);
+    if (mod(an * inverse, prime) !== _1n)
+      throw new Error("invertCt: does not exist");
+    return inverse;
+  }
+  function assertIsSquare(Fp, root, n) {
+    const F = Fp;
+    if (!F.eql(F.sqr(root), n))
+      throw new Error("Cannot find square root");
+  }
+  function aoddModulus(order, fnName) {
+    if ((order & _1n) === _0n2)
+      throw new Error(fnName + ": expected odd modulus, got " + order);
+  }
+  function sqrt3mod4(Fp, n) {
+    const F = Fp;
+    const p1div4 = (F.ORDER + _1n) / _4n;
+    const root = F.pow(n, p1div4);
+    assertIsSquare(F, root, n);
+    return root;
+  }
+  function sqrt5mod8(Fp, n) {
+    const F = Fp;
+    const p5div8 = (F.ORDER - _5n) / _8n;
+    const n2 = F.mul(n, _2n);
+    const v = F.pow(n2, p5div8);
+    const nv = F.mul(n, v);
+    const i = F.mul(F.mul(nv, _2n), v);
+    const root = F.mul(nv, F.sub(i, F.ONE));
+    assertIsSquare(F, root, n);
+    return root;
+  }
+  function sqrt9mod16(P) {
+    const Fp_ = Field(P);
+    const tn = tonelliShanks(P);
+    const c1 = tn(Fp_, Fp_.neg(Fp_.ONE));
+    const c2 = tn(Fp_, c1);
+    const c3 = tn(Fp_, Fp_.neg(c1));
+    const c4 = (P + _7n) / _16n;
+    return ((Fp, n) => {
+      const F = Fp;
+      let tv1 = F.pow(n, c4);
+      let tv2 = F.mul(tv1, c1);
+      const tv3 = F.mul(tv1, c2);
+      const tv4 = F.mul(tv1, c3);
+      const e1 = F.eql(F.sqr(tv2), n);
+      const e2 = F.eql(F.sqr(tv3), n);
+      tv1 = F.cmov(tv1, tv2, e1);
+      tv2 = F.cmov(tv4, tv3, e2);
+      const e3 = F.eql(F.sqr(tv2), n);
+      const root = F.cmov(tv1, tv2, e3);
+      assertIsSquare(F, root, n);
+      return root;
+    });
+  }
+  function tonelliShanks(P) {
+    if (P < _3n)
+      throw new Error("sqrt is not defined for small field");
+    aoddModulus(P, "tonelliShanks");
+    let Q = P - _1n;
+    let S = 0;
+    while (Q % _2n === _0n2) {
+      Q /= _2n;
+      S++;
+    }
+    let Z = _2n;
+    const _Fp = Field(P);
+    while (FpLegendre(_Fp, Z) === 1) {
+      if (Z++ > 1e3)
+        throw new Error("Cannot find square root: probably non-prime P");
+    }
+    if (S === 1)
+      return sqrt3mod4;
+    let cc = _Fp.pow(Z, Q);
+    const Q1div2 = (Q + _1n) / _2n;
+    return function tonelliSlow(Fp, n) {
+      const F = Fp;
+      if (F.is0(n))
+        return n;
+      if (FpLegendre(F, n) !== 1)
+        throw new Error("Cannot find square root");
+      let M = S;
+      let c = F.mul(F.ONE, cc);
+      let t2 = F.pow(n, Q);
+      let R = F.pow(n, Q1div2);
+      while (!F.eql(t2, F.ONE)) {
+        if (F.is0(t2))
+          throw new Error("Cannot find square root: probably non-prime P");
+        let i = 1;
+        let t_tmp = F.sqr(t2);
+        while (!F.eql(t_tmp, F.ONE)) {
+          i++;
+          t_tmp = F.sqr(t_tmp);
+          if (i === M)
+            throw new Error("Cannot find square root");
+        }
+        const exponent = _1n << BigInt(M - i - 1);
+        const b = F.pow(c, exponent);
+        M = i;
+        c = F.sqr(b);
+        t2 = F.mul(t2, c);
+        R = F.mul(R, b);
+      }
+      return R;
+    };
+  }
+  function FpSqrt(P) {
+    aoddModulus(P, "Fp.sqrt");
+    if (P % _4n === _3n)
+      return sqrt3mod4;
+    if (P % _8n === _5n)
+      return sqrt5mod8;
+    if (P % _16n === _9n)
+      return sqrt9mod16(P);
+    return tonelliShanks(P);
+  }
+  function validateField(field) {
+    aobject2(field, "field");
+    if (typeof field.ORDER !== "bigint")
+      throw new TypeError('param "ORDER" is invalid: expected bigint, got ' + typeof field.ORDER);
+    asafenumber(field.BYTES, "BYTES");
+    asafenumber(field.BITS, "BITS");
+    for (const name of FIELD_FIELDS)
+      afunction(field[name], "field." + name);
+    if (field.BYTES < 1 || field.BITS < 1)
+      throw new Error("invalid field: expected BYTES/BITS > 0");
+    if (field.ORDER <= _1n)
+      throw new Error("invalid field: expected ORDER > 1, got " + field.ORDER);
+    return field;
+  }
+  function FpPow(Fp, num, power) {
+    validateField(Fp);
+    const F = Fp;
+    if (typeof power !== "bigint")
+      throw new TypeError("invalid exponent: expected bigint, got " + typeof power);
+    if (power < _0n2)
+      throw new Error("invalid exponent, negatives unsupported");
+    if (power === _0n2)
+      return F.ONE;
+    if (power === _1n)
+      return num;
+    if (power < POW_WINDOWED_MIN) {
+      let p2 = F.ONE;
+      let d = num;
+      while (power > _0n2) {
+        if (power & _1n)
+          p2 = F.mul(p2, d);
+        d = F.sqr(d);
+        power >>= _1n;
+      }
+      return p2;
+    }
+    const digits = [];
+    while (power > _0n2) {
+      digits.push(Number(power & _15n));
+      power >>= _4n;
+    }
+    const table = new Array(16);
+    table[0] = F.ONE;
+    table[1] = num;
+    for (let i = 2; i < 16; i++)
+      table[i] = F.mul(table[i - 1], num);
+    let p = table[digits[digits.length - 1]];
+    for (let w = digits.length - 2; w >= 0; w--) {
+      p = F.sqr(F.sqr(F.sqr(F.sqr(p))));
+      const digit = digits[w];
+      if (digit !== 0)
+        p = F.mul(p, table[digit]);
+    }
+    return p;
+  }
+  function FpInvertBatch(Fp, nums, passZero = false) {
+    validateField(Fp);
+    aarray(nums, "nums");
+    abool(passZero, "passZero");
+    const F = Fp;
+    const inverted = new Array(nums.length).fill(passZero ? F.ZERO : void 0);
+    const multipliedAcc = nums.reduce((acc, num, i) => {
+      if (F.is0(num))
+        return acc;
+      inverted[i] = acc;
+      return F.mul(acc, num);
+    }, F.ONE);
+    const invertedAcc = F.inv(multipliedAcc);
+    nums.reduceRight((acc, num, i) => {
+      if (F.is0(num))
+        return acc;
+      inverted[i] = F.mul(acc, inverted[i]);
+      return F.mul(acc, num);
+    }, invertedAcc);
+    return inverted;
+  }
+  function FpDiv(Fp, lhs, rhs) {
+    validateField(Fp);
+    const F = Fp;
+    return F.mul(lhs, typeof rhs === "bigint" ? invert(rhs, F.ORDER) : F.inv(rhs));
+  }
+  function FpLegendre(Fp, n) {
+    validateField(Fp);
+    const F = Fp;
+    aoddModulus(F.ORDER, "FpLegendre");
+    const p1mod2 = (F.ORDER - _1n) / _2n;
+    const powered = F.pow(n, p1mod2);
+    const yes = F.eql(powered, F.ONE);
+    const zero = F.eql(powered, F.ZERO);
+    const no = F.eql(powered, F.neg(F.ONE));
+    if (!yes && !zero && !no)
+      throw new Error("invalid Legendre symbol result");
+    return yes ? 1 : zero ? 0 : -1;
+  }
+  function FpIsSquare(Fp, n) {
+    const l = FpLegendre(Fp, n);
+    return l !== -1;
+  }
+  function nLength(n, nBitLength) {
+    if (nBitLength !== void 0)
+      anumber2(nBitLength);
+    if (n <= _0n2)
+      throw new Error("invalid n length: expected positive n, got " + n);
+    if (nBitLength !== void 0 && nBitLength < 1)
+      throw new Error("invalid n length: expected positive bit length, got " + nBitLength);
+    const bits = bitLen(n);
+    if (nBitLength !== void 0 && nBitLength < bits)
+      throw new Error(`invalid n length: expected nBitLength (${nBitLength}) >= bitLen(n) (${bits})`);
+    const _nBitLength = nBitLength !== void 0 ? nBitLength : bits;
+    const nByteLength = Math.ceil(_nBitLength / 8);
+    return { nBitLength: _nBitLength, nByteLength };
+  }
+  function Field(ORDER, opts = {}) {
+    Object.freeze(_Field.prototype);
+    return new _Field(ORDER, opts);
+  }
+  function FpSqrtOdd(Fp, elm) {
+    validateField(Fp);
+    const F = Fp;
+    if (!F.isOdd)
+      throw new Error("Field doesn't have isOdd");
+    const root = F.sqrt(elm);
+    return F.isOdd(root) ? root : F.neg(root);
+  }
+  function FpSqrtEven(Fp, elm) {
+    validateField(Fp);
+    const F = Fp;
+    if (!F.isOdd)
+      throw new Error("Field doesn't have isOdd");
+    const root = F.sqrt(elm);
+    return F.isOdd(root) ? F.neg(root) : root;
+  }
+  function getFieldBytesLength(fieldOrder) {
+    if (typeof fieldOrder !== "bigint")
+      throw new Error("field order must be bigint");
+    if (fieldOrder <= _1n)
+      throw new Error("field order must be greater than 1");
+    const bitLength = bitLen(fieldOrder - _1n);
+    return Math.ceil(bitLength / 8);
+  }
+  function getMinHashLength(fieldOrder) {
+    const length = getFieldBytesLength(fieldOrder);
+    return length + Math.ceil(length / 2);
+  }
+  function mapHashToField(key, fieldOrder, isLE2 = false) {
+    abytes2(key);
+    const len = key.length;
+    const fieldLen = getFieldBytesLength(fieldOrder);
+    const minLen = Math.max(getMinHashLength(fieldOrder), 16);
+    if (len < minLen || len > 1024)
+      throw new Error("expected " + minLen + "-1024 bytes of input, got " + len);
+    const num = isLE2 ? bytesToNumberLE(key) : bytesToNumberBE(key);
+    const reduced = mod(num, fieldOrder - _1n) + _1n;
+    return isLE2 ? numberToBytesLE(reduced, fieldLen) : numberToBytesBE(reduced, fieldLen);
+  }
+  var _0n2, _1n, _2n, _3n, _4n, _5n, _7n, _8n, _9n, _15n, _16n, POW_WINDOWED_MIN, isNegativeLE, FIELD_FIELDS, FIELD_SQRT, _Field;
+  var init_modular = __esm({
+    "node_modules/@noble/curves/abstract/modular.js"() {
+      init_utils2();
+      /*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
+      _0n2 = /* @__PURE__ */ BigInt(0);
+      _1n = /* @__PURE__ */ BigInt(1);
+      _2n = /* @__PURE__ */ BigInt(2);
+      _3n = /* @__PURE__ */ BigInt(3);
+      _4n = /* @__PURE__ */ BigInt(4);
+      _5n = /* @__PURE__ */ BigInt(5);
+      _7n = /* @__PURE__ */ BigInt(7);
+      _8n = /* @__PURE__ */ BigInt(8);
+      _9n = /* @__PURE__ */ BigInt(9);
+      _15n = /* @__PURE__ */ BigInt(15);
+      _16n = /* @__PURE__ */ BigInt(16);
+      POW_WINDOWED_MIN = /* @__PURE__ */ BigInt("0x10000000000000000");
+      isNegativeLE = (num, modulo) => (mod(num, modulo) & _1n) === _1n;
+      FIELD_FIELDS = [
+        "create",
+        "isValid",
+        "is0",
+        "neg",
+        "inv",
+        "sqrt",
+        "sqr",
+        "eql",
+        "add",
+        "sub",
+        "mul",
+        "pow",
+        "div",
+        "addN",
+        "subN",
+        "mulN",
+        "sqrN"
+      ];
+      FIELD_SQRT = /* @__PURE__ */ new WeakMap();
+      _Field = class {
+        ORDER;
+        BITS;
+        BYTES;
+        isLE;
+        ZERO = _0n2;
+        ONE = _1n;
+        _lengths;
+        _mod;
+        constructor(ORDER, opts = {}) {
+          if (ORDER <= _1n)
+            throw new Error("invalid field: expected ORDER > 1, got " + ORDER);
+          let _nbitLength = void 0;
+          this.isLE = false;
+          if (opts != null && typeof opts === "object") {
+            if (typeof opts.BITS === "number")
+              _nbitLength = opts.BITS;
+            if (typeof opts.sqrt === "function")
+              Object.defineProperty(this, "sqrt", { value: opts.sqrt, enumerable: true });
+            if (typeof opts.isLE === "boolean")
+              this.isLE = opts.isLE;
+            if (opts.allowedLengths)
+              this._lengths = Object.freeze(opts.allowedLengths.slice());
+            if (typeof opts.modFromBytes === "boolean")
+              this._mod = opts.modFromBytes;
+          }
+          const { nBitLength, nByteLength } = nLength(ORDER, _nbitLength);
+          if (nByteLength > 2048)
+            throw new Error("invalid field: expected ORDER of <= 2048 bytes");
+          this.ORDER = ORDER;
+          this.BITS = nBitLength;
+          this.BYTES = nByteLength;
+          Object.freeze(this);
+        }
+        create(num) {
+          return mod(num, this.ORDER);
+        }
+        isValid(num) {
+          if (typeof num !== "bigint")
+            throw new TypeError("invalid field element: expected bigint, got " + typeof num);
+          return _0n2 <= num && num < this.ORDER;
+        }
+        is0(num) {
+          return num === _0n2;
+        }
+        // is valid and invertible
+        isValidNot0(num) {
+          return !this.is0(num) && this.isValid(num);
+        }
+        isOdd(num) {
+          return (num & _1n) === _1n;
+        }
+        neg(num) {
+          return mod(-num, this.ORDER);
+        }
+        eql(lhs, rhs) {
+          return lhs === rhs;
+        }
+        sqr(num) {
+          return mod(num * num, this.ORDER);
+        }
+        add(lhs, rhs) {
+          return mod(lhs + rhs, this.ORDER);
+        }
+        sub(lhs, rhs) {
+          return mod(lhs - rhs, this.ORDER);
+        }
+        mul(lhs, rhs) {
+          return mod(lhs * rhs, this.ORDER);
+        }
+        pow(num, power) {
+          return pow(num, power, this.ORDER);
+        }
+        div(lhs, rhs) {
+          return mod(lhs * invert(rhs, this.ORDER), this.ORDER);
+        }
+        // Same as above, but doesn't normalize
+        sqrN(num) {
+          return num * num;
+        }
+        addN(lhs, rhs) {
+          return lhs + rhs;
+        }
+        subN(lhs, rhs) {
+          return lhs - rhs;
+        }
+        mulN(lhs, rhs) {
+          return lhs * rhs;
+        }
+        inv(num) {
+          return invert(num, this.ORDER);
+        }
+        sqrt(num) {
+          let sqrt = FIELD_SQRT.get(this);
+          if (!sqrt)
+            FIELD_SQRT.set(this, sqrt = FpSqrt(this.ORDER));
+          return sqrt(this, num);
+        }
+        toBytes(num) {
+          return this.isLE ? numberToBytesLE(num, this.BYTES) : numberToBytesBE(num, this.BYTES);
+        }
+        fromBytes(bytes, skipValidation = false) {
+          abytes2(bytes);
+          const { _lengths: allowedLengths, BYTES, isLE: isLE2, ORDER, _mod: modFromBytes } = this;
+          if (allowedLengths) {
+            if (bytes.length < 1 || !allowedLengths.includes(bytes.length) || bytes.length > BYTES) {
+              throw new Error("Field.fromBytes: expected " + allowedLengths + " bytes, got " + bytes.length);
+            }
+            const padded = new Uint8Array(BYTES);
+            padded.set(bytes, isLE2 ? 0 : padded.length - bytes.length);
+            bytes = padded;
+          }
+          if (bytes.length !== BYTES)
+            throw new Error("Field.fromBytes: expected " + BYTES + " bytes, got " + bytes.length);
+          let scalar = isLE2 ? bytesToNumberLE(bytes) : bytesToNumberBE(bytes);
+          if (modFromBytes)
+            scalar = mod(scalar, ORDER);
+          if (!skipValidation) {
+            if (!this.isValid(scalar))
+              throw new Error("invalid field element: outside of range 0..ORDER");
+          }
+          return scalar;
+        }
+        // TODO: we don't need it here, move out to separate fn
+        invertBatch(lst) {
+          return FpInvertBatch(this, lst, true);
+        }
+        // We can't move this out because Fp6, Fp12 implement it
+        // and it's unclear what to return in there.
+        cmov(a, b, condition) {
+          abool(condition, "condition");
+          return condition ? b : a;
+        }
+      };
+    }
+  });
+
+  // node_modules/@noble/curves/abstract/curve.js
+  function createKeygen(randomSecretKey, getPublicKey) {
+    return function keygen(seed) {
+      const secretKey = randomSecretKey(seed);
+      return { secretKey, publicKey: getPublicKey(secretKey) };
+    };
+  }
+  var init_curve = __esm({
+    "node_modules/@noble/curves/abstract/curve.js"() {
+      /*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
+    }
+  });
+
+  // node_modules/@noble/curves/abstract/montgomery.js
+  var montgomery_exports = {};
+  __export(montgomery_exports, {
+    __TEST: () => __TEST,
+    montgomery: () => montgomery
+  });
+  function cmask(P, swap) {
+    return P + swap - (swap >> _1n2 << _1n2);
+  }
+  function cswap(P) {
+    const offset = BigInt(6) * P;
+    return (mask, x_2, x_3) => {
+      const sum = x_2 + x_3;
+      const d = offset + x_3 - x_2;
+      const a = (d * mask + x_2) % P;
+      return { x_2: a, x_3: sum - a };
+    };
+  }
+  function validateOpts(curve) {
+    validateObject(curve, {
+      P: "bigint",
+      type: "string",
+      adjustScalarBytes: "function",
+      powPminus2: "function"
+    }, {
+      randomBytes: "function",
+      scalarMultBase: "function"
+    });
+    return Object.freeze({ ...curve });
+  }
+  function montgomery(curveDef) {
+    const CURVE = validateOpts(curveDef);
+    const { P, type, adjustScalarBytes, powPminus2, randomBytes: rand } = CURVE;
+    const mulBaseHook = CURVE.scalarMultBase;
+    const is25519 = type === "x25519";
+    if (!is25519 && type !== "x448")
+      throw new Error("invalid type");
+    const randomBytes_ = rand === void 0 ? randomBytes2 : rand;
+    const montgomeryBits = is25519 ? 255 : 448;
+    const swap = cswap(P);
+    const fieldLen = is25519 ? 32 : 56;
+    const Gu = is25519 ? BigInt(9) : BigInt(5);
+    const a24 = is25519 ? BigInt(121665) : BigInt(39081);
+    const minScalar = is25519 ? _2n2 ** BigInt(254) : _2n2 ** BigInt(447);
+    const maxAdded = is25519 ? BigInt(8) * (_2n2 ** BigInt(251) - _1n2) : BigInt(4) * (_2n2 ** BigInt(445) - _1n2);
+    const maxScalar = minScalar + maxAdded + _1n2;
+    const modP = (n) => mod(n, P);
+    const GuBytes = encodeU(Gu);
+    function encodeU(u) {
+      return numberToBytesLE(modP(u), fieldLen);
+    }
+    function decodeU(u) {
+      const _u = copyBytes(abytes2(u, fieldLen, "uCoordinate"));
+      if (is25519)
+        _u[31] &= 127;
+      return modP(bytesToNumberLE(_u));
+    }
+    function decodeScalar(scalar) {
+      return bytesToNumberLE(adjustScalarBytes(copyBytes(abytes2(scalar, fieldLen, "scalar"))));
+    }
+    const lowOrderU = new Set(is25519 ? [
+      _0n3,
+      _1n2,
+      P - _1n2,
+      BigInt("325606250916557431795983626356110631294008115727848805560023387167927233504"),
+      BigInt("39382357235489614581723060781553021112529911719440698176882885853963445705823")
+    ] : [_0n3, _1n2, P - _1n2]);
+    function scalarMult(scalar, u) {
+      const pointU = decodeU(u);
+      if (lowOrderU.has(pointU))
+        throw new Error("invalid private or public key received");
+      const pu = montgomeryLadder(pointU, decodeScalar(scalar));
+      if (pu === _0n3)
+        throw new Error("invalid private or public key received");
+      return encodeU(pu);
+    }
+    function scalarMultBase(scalar) {
+      if (mulBaseHook === void 0)
+        return scalarMult(scalar, GuBytes);
+      const k = decodeScalar(scalar);
+      aInRange("scalar", k, minScalar, maxScalar);
+      const pu = modP(mulBaseHook(k));
+      if (pu === _0n3)
+        throw new Error("invalid private or public key received");
+      return encodeU(pu);
+    }
+    const getPublicKey = scalarMultBase;
+    const getSharedSecret = scalarMult;
+    function montgomeryLadder(u, scalar) {
+      aInRange("u", u, _0n3, P);
+      aInRange("scalar", scalar, minScalar, maxScalar);
+      const k = scalar;
+      const x_1 = u;
+      let x_2 = _1n2;
+      let z_2 = _0n3;
+      let x_3 = u;
+      let z_3 = _1n2;
+      const kx = k ^ k >> _1n2;
+      for (let t2 = BigInt(montgomeryBits - 1); t2 >= _0n3; t2--) {
+        const mask2 = cmask(P, kx >> t2);
+        ({ x_2, x_3 } = swap(mask2, x_2, x_3));
+        ({ x_2: z_2, x_3: z_3 } = swap(mask2, z_2, z_3));
+        const A = x_2 + z_2;
+        const AA = modP(A * A);
+        const B = x_2 - z_2;
+        const BB = modP(B * B);
+        const E = AA - BB;
+        const C = x_3 + z_3;
+        const D = x_3 - z_3;
+        const DA = modP(D * A);
+        const CB = modP(C * B);
+        const dacb = DA + CB;
+        const da_cb = DA - CB;
+        x_3 = modP(dacb * dacb);
+        z_3 = modP(x_1 * modP(da_cb * da_cb));
+        x_2 = modP(AA * BB);
+        z_2 = modP(E * (AA + modP(a24 * E)));
+      }
+      const mask = cmask(P, k);
+      ({ x_2, x_3 } = swap(mask, x_2, x_3));
+      ({ x_2: z_2, x_3: z_3 } = swap(mask, z_2, z_3));
+      const z2 = powPminus2(z_2);
+      return modP(x_2 * z2);
+    }
+    const lengths = {
+      secretKey: fieldLen,
+      publicKey: fieldLen,
+      seed: fieldLen
+    };
+    const randomSecretKey = (seed) => {
+      seed = seed === void 0 ? randomBytes_(fieldLen) : seed;
+      abytes2(seed, lengths.seed, "seed");
+      return seed;
+    };
+    const utils = { randomSecretKey };
+    Object.freeze(lengths);
+    Object.freeze(utils);
+    return Object.freeze({
+      keygen: createKeygen(randomSecretKey, getPublicKey),
+      getSharedSecret,
+      getPublicKey,
+      scalarMult,
+      scalarMultBase,
+      utils,
+      GuBytes: GuBytes.slice(),
+      lengths
+    });
+  }
+  var _0n3, _1n2, _2n2, __TEST;
+  var init_montgomery = __esm({
+    "node_modules/@noble/curves/abstract/montgomery.js"() {
+      init_utils2();
+      init_curve();
+      init_modular();
+      /*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
+      _0n3 = /* @__PURE__ */ BigInt(0);
+      _1n2 = /* @__PURE__ */ BigInt(1);
+      _2n2 = /* @__PURE__ */ BigInt(2);
+      __TEST = /* @__PURE__ */ Object.freeze({
+        cmask,
+        cswap
+      });
+    }
+  });
+
+  // src/shared/x25519.js
+  var require_x25519 = __commonJS({
+    "src/shared/x25519.js"(exports, module) {
+      "use strict";
+      var { montgomery: montgomery2 } = (init_montgomery(), __toCommonJS(montgomery_exports));
+      var { mod: mod2, pow2: pow22 } = (init_modular(), __toCommonJS(modular_exports));
+      var P = BigInt("0x7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffed");
+      var _1n3 = BigInt(1);
+      var _2n3 = BigInt(2);
+      var _3n2 = BigInt(3);
+      var _5n2 = BigInt(5);
+      function pow2252m3(x) {
+        const _10n = BigInt(10);
+        const _20n = BigInt(20);
+        const _40n = BigInt(40);
+        const _80n = BigInt(80);
+        const x2 = x * x % P;
+        const b2 = x2 * x % P;
+        const b4 = pow22(b2, _2n3, P) * b2 % P;
+        const b5 = pow22(b4, _1n3, P) * x % P;
+        const b10 = pow22(b5, _5n2, P) * b5 % P;
+        const b20 = pow22(b10, _10n, P) * b10 % P;
+        const b40 = pow22(b20, _20n, P) * b20 % P;
+        const b80 = pow22(b40, _40n, P) * b40 % P;
+        const b160 = pow22(b80, _80n, P) * b80 % P;
+        const b240 = pow22(b160, _80n, P) * b80 % P;
+        const b250 = pow22(b240, _10n, P) * b10 % P;
+        return { pow: pow22(b250, _2n3, P) * x % P, b2 };
+      }
+      function adjustScalarBytes(bytes) {
+        bytes[0] &= 248;
+        bytes[31] &= 127;
+        bytes[31] |= 64;
+        return bytes;
+      }
+      var x25519 = montgomery2({
+        P,
+        type: "x25519",
+        // x^(p−2) = x^(2^255 − 21): Inverse über Fermat.
+        powPminus2: (x) => {
+          const { pow: pow3, b2 } = pow2252m3(x);
+          return mod2(pow22(pow3, _3n2, P) * b2, P);
+        },
+        adjustScalarBytes
+      });
+      module.exports = { x25519 };
+    }
+  });
+
+  // node_modules/@noble/hashes/_u64.js
+  function fromBig(n, le = false) {
+    if (le)
+      return { h: Number(n & U32_MASK64), l: Number(n >> _32n & U32_MASK64) };
+    return { h: Number(n >> _32n & U32_MASK64) | 0, l: Number(n & U32_MASK64) | 0 };
+  }
+  function split(lst, le = false) {
+    const len = lst.length;
+    let Ah = new Uint32Array(len);
+    let Al = new Uint32Array(len);
+    for (let i = 0; i < len; i++) {
+      const { h, l } = fromBig(lst[i], le);
+      [Ah[i], Al[i]] = [h, l];
+    }
+    return [Ah, Al];
+  }
+  function setU64FromNum(view, byteOffset, n, isLE2) {
+    const h = fromNumH(n);
+    const l = fromNumL(n);
+    view.setUint32(byteOffset, isLE2 ? l : h, isLE2);
+    view.setUint32(byteOffset + 4, isLE2 ? h : l, isLE2);
+  }
+  function add(Ah, Al, Bh, Bl) {
+    const l = (Al >>> 0) + (Bl >>> 0);
+    return { h: Ah + Bh + (l / 2 ** 32 | 0) | 0, l: l | 0 };
+  }
+  var U32_MASK64, _32n, fromNumH, fromNumL, shrSH, shrSL, rotrSH, rotrSL, rotrBH, rotrBL, add3L, add3H, add4L, add4H, add5L, add5H;
+  var init_u64 = __esm({
+    "node_modules/@noble/hashes/_u64.js"() {
+      U32_MASK64 = /* @__PURE__ */ (() => BigInt(2 ** 32 - 1))();
+      _32n = /* @__PURE__ */ BigInt(32);
+      fromNumH = (n) => n / 2 ** 32 | 0;
+      fromNumL = (n) => n >>> 0;
+      shrSH = (h, _l, s) => h >>> s;
+      shrSL = (h, l, s) => h << 32 - s | l >>> s;
+      rotrSH = (h, l, s) => h >>> s | l << 32 - s;
+      rotrSL = (h, l, s) => h << 32 - s | l >>> s;
+      rotrBH = (h, l, s) => h << 64 - s | l >>> s - 32;
+      rotrBL = (h, l, s) => h >>> s - 32 | l << 64 - s;
+      add3L = (Al, Bl, Cl) => (Al >>> 0) + (Bl >>> 0) + (Cl >>> 0);
+      add3H = (low, Ah, Bh, Ch) => Ah + Bh + Ch + (low / 2 ** 32 | 0) | 0;
+      add4L = (Al, Bl, Cl, Dl) => (Al >>> 0) + (Bl >>> 0) + (Cl >>> 0) + (Dl >>> 0);
+      add4H = (low, Ah, Bh, Ch, Dh) => Ah + Bh + Ch + Dh + (low / 2 ** 32 | 0) | 0;
+      add5L = (Al, Bl, Cl, Dl, El) => (Al >>> 0) + (Bl >>> 0) + (Cl >>> 0) + (Dl >>> 0) + (El >>> 0);
+      add5H = (low, Ah, Bh, Ch, Dh, Eh) => Ah + Bh + Ch + Dh + Eh + (low / 2 ** 32 | 0) | 0;
     }
   });
 
@@ -3147,3645 +1955,6 @@
     }
   });
 
-  // node_modules/@noble/curves/utils.js
-  function aarray(item, title, inner = () => {
-  }) {
-    if (!Array.isArray(item))
-      throw new TypeError(`"${title}" expected array, got type=${typeof item}`);
-    for (let i = 0; i < item.length; i++)
-      inner(item[i], `${title}[${i}]`);
-    return item;
-  }
-  function astring(value, title = "") {
-    if (typeof value !== "string") {
-      const prefix = title && `"${title}" `;
-      throw new TypeError(prefix + "expected string, got type=" + typeof value);
-    }
-    return value;
-  }
-  function aobject2(value, title = "object") {
-    if (value === null || typeof value !== "object" || Array.isArray(value))
-      throw new TypeError(title === "object" ? "expected valid options object" : `"${title}" expected object, got type=${typeof value}`);
-    return value;
-  }
-  function afunction(value, title) {
-    if (typeof value !== "function")
-      throw new TypeError(`"${title}" is invalid: expected function, got ${typeof value}`);
-    return value;
-  }
-  function abool(value, title = "") {
-    if (typeof value !== "boolean")
-      throw new TypeError(atitle2(title) + "expected boolean, got type=" + typeof value);
-    return value;
-  }
-  function abignumber(n) {
-    if (typeof n === "bigint") {
-      if (!isPosBig(n))
-        throw new RangeError("positive bigint expected, got " + n);
-    } else
-      anumber2(n);
-    return n;
-  }
-  function asafenumber(value, title = "") {
-    if (typeof value !== "number") {
-      const prefix = title && `"${title}" `;
-      throw new TypeError(prefix + "expected number, got type=" + typeof value);
-    }
-    if (!Number.isSafeInteger(value)) {
-      const prefix = title && `"${title}" `;
-      throw new RangeError(prefix + "expected safe integer, got " + value);
-    }
-  }
-  function hexToNumber(hex) {
-    if (typeof hex !== "string")
-      throw new TypeError("hex string expected, got " + typeof hex);
-    return hex === "" ? _0n : BigInt("0x" + hex);
-  }
-  function bytesToNumberBE(bytes) {
-    return hexToNumber(bytesToHex(bytes));
-  }
-  function bytesToNumberLE(bytes) {
-    return hexToNumber(bytesToHex(copyBytes(abytes(bytes)).reverse()));
-  }
-  function numberToBytesBE(n, len) {
-    anumber(len);
-    if (len === 0)
-      throw new Error("zero output length is invalid");
-    n = abignumber(n);
-    const expectedLen = len * 2;
-    const hex = n.toString(16);
-    if (hex.length > expectedLen)
-      throw new RangeError("number is too large");
-    return hexToBytes(hex.padStart(expectedLen, "0"));
-  }
-  function numberToBytesLE(n, len) {
-    return numberToBytesBE(n, len).reverse();
-  }
-  function equalBytes(a, b) {
-    a = abytes2(a);
-    b = abytes2(b);
-    if (a.length !== b.length)
-      return false;
-    let diff = 0;
-    for (let i = 0; i < a.length; i++)
-      diff |= a[i] ^ b[i];
-    return diff === 0;
-  }
-  function copyBytes(bytes) {
-    return Uint8Array.from(abytes2(bytes));
-  }
-  function asciiToBytes(ascii) {
-    if (typeof ascii !== "string")
-      throw new TypeError("ascii string expected, got " + typeof ascii);
-    return Uint8Array.from(ascii, (c, i) => {
-      const charCode = c.charCodeAt(0);
-      if (c.length !== 1 || charCode > 127) {
-        throw new RangeError(`string contains non-ASCII character "${ascii[i]}" with code ${charCode} at position ${i}`);
-      }
-      return charCode;
-    });
-  }
-  function isPosBig(n) {
-    return typeof n === "bigint" && _0n <= n;
-  }
-  function inRange(n, min, max) {
-    return isPosBig(n) && isPosBig(min) && isPosBig(max) && min <= n && n < max;
-  }
-  function aInRange(title, n, min, max) {
-    if (!inRange(n, min, max))
-      throw new RangeError("expected valid " + title + ": " + min + " <= n < " + max + ", got " + n);
-  }
-  function bitLen(n) {
-    if (n < _0n)
-      throw new Error("expected non-negative bigint, got " + n);
-    return n === _0n ? 0 : n.toString(2).length;
-  }
-  function validateObject(object, fields = {}, optFields = {}, title = "object") {
-    aobject2(object, title);
-    aobject2(fields, "fields");
-    aobject2(optFields, "optFields");
-    function checkField(fieldName, expectedType, isOpt) {
-      const label = title === "object" ? `param "${String(fieldName)}"` : `"${title}.${String(fieldName)}"`;
-      const val = object[fieldName];
-      if (!Object.hasOwn(object, fieldName) && (isOpt ? val !== void 0 : expectedType !== "function")) {
-        throw new TypeError(`${label} is invalid: expected own property`);
-      }
-      if (isOpt && val === void 0)
-        return;
-      const current = typeof val;
-      if (current !== expectedType || val === null)
-        throw new TypeError(`${label} is invalid: expected ${expectedType}, got ${current}`);
-    }
-    const iter = (f, isOpt) => Object.entries(f).forEach(([k, v]) => checkField(k, v, isOpt));
-    iter(fields, false);
-    iter(optFields, true);
-  }
-  var abytes2, anumber2, bytesToHex2, concatBytes2, hexToBytes2, isBytes2, randomBytes2, _0n, _1n, atitle2, bitMask, notImplemented;
-  var init_utils2 = __esm({
-    "node_modules/@noble/curves/utils.js"() {
-      init_utils();
-      /*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
-      abytes2 = (value, length, title) => abytes(value, length, title);
-      anumber2 = anumber;
-      bytesToHex2 = bytesToHex;
-      concatBytes2 = (...arrays) => concatBytes(...arrays);
-      hexToBytes2 = (hex) => hexToBytes(hex);
-      isBytes2 = isBytes;
-      randomBytes2 = (bytesLength) => randomBytes(bytesLength);
-      _0n = /* @__PURE__ */ BigInt(0);
-      _1n = /* @__PURE__ */ BigInt(1);
-      atitle2 = (title) => title ? `"${title}" ` : "";
-      bitMask = (n) => {
-        asafenumber(n, "n");
-        return (_1n << BigInt(n)) - _1n;
-      };
-      notImplemented = () => {
-        throw new Error("not implemented");
-      };
-    }
-  });
-
-  // node_modules/@noble/curves/abstract/modular.js
-  function mod(a, b) {
-    if (b <= _0n2)
-      throw new Error("mod: expected positive modulus, got " + b);
-    const result = a % b;
-    return result >= _0n2 ? result : b + result;
-  }
-  function pow(num, power, modulo) {
-    if (modulo <= _1n2)
-      throw new Error("pow: expected modulus > 1, got " + modulo);
-    if (typeof power !== "bigint")
-      throw new TypeError("invalid exponent: expected bigint, got " + typeof power);
-    if (power < _0n2)
-      throw new Error("invalid exponent, negatives unsupported");
-    if (power === _0n2)
-      return _1n2;
-    if (power === _1n2)
-      return num;
-    let d = num % modulo;
-    if (d < _0n2)
-      d += modulo;
-    if (power < POW_WINDOWED_MIN) {
-      let p2 = _1n2;
-      while (power > _0n2) {
-        if (power & _1n2)
-          p2 = p2 * d % modulo;
-        d = d * d % modulo;
-        power >>= _1n2;
-      }
-      return p2;
-    }
-    const digits = [];
-    while (power > _0n2) {
-      digits.push(Number(power & _15n));
-      power >>= _4n;
-    }
-    const table = new Array(16);
-    table[0] = _1n2;
-    table[1] = d;
-    for (let i = 2; i < 16; i++)
-      table[i] = table[i - 1] * d % modulo;
-    let p = table[digits[digits.length - 1]];
-    for (let w = digits.length - 2; w >= 0; w--) {
-      p = p * p % modulo;
-      p = p * p % modulo;
-      p = p * p % modulo;
-      p = p * p % modulo;
-      const digit = digits[w];
-      if (digit !== 0)
-        p = p * table[digit] % modulo;
-    }
-    return p;
-  }
-  function pow2(x, power, modulo) {
-    if (modulo <= _1n2)
-      throw new Error("pow2: expected modulus > 1, got " + modulo);
-    if (power < _0n2)
-      throw new Error("pow2: expected non-negative exponent, got " + power);
-    let res = x;
-    while (power-- > _0n2) {
-      res *= res;
-      res %= modulo;
-    }
-    return res;
-  }
-  function invert(number, modulo) {
-    if (number === _0n2)
-      throw new Error("invert: expected non-zero number");
-    if (modulo <= _1n2)
-      throw new Error("invert: expected modulus > 1, got " + modulo);
-    let a = mod(number, modulo);
-    let b = modulo;
-    let x = _0n2, u = _1n2;
-    while (a !== _0n2) {
-      const q = b / a;
-      const r = b - a * q;
-      const m = x - u * q;
-      b = a, a = r, x = u, u = m;
-    }
-    const gcd = b;
-    if (gcd !== _1n2)
-      throw new Error("invert: does not exist");
-    return mod(x, modulo);
-  }
-  function invertCt(a, prime) {
-    if (prime <= _1n2)
-      throw new Error("invertCt: expected prime modulus > 1, got " + prime);
-    const an = mod(a, prime);
-    if (an === _0n2)
-      throw new Error("invertCt: expected non-zero number");
-    const inverse = pow(an, prime - _2n, prime);
-    if (mod(an * inverse, prime) !== _1n2)
-      throw new Error("invertCt: does not exist");
-    return inverse;
-  }
-  function assertIsSquare(Fp2, root, n) {
-    const F = Fp2;
-    if (!F.eql(F.sqr(root), n))
-      throw new Error("Cannot find square root");
-  }
-  function aoddModulus(order, fnName) {
-    if ((order & _1n2) === _0n2)
-      throw new Error(fnName + ": expected odd modulus, got " + order);
-  }
-  function sqrt3mod4(Fp2, n) {
-    const F = Fp2;
-    const p1div4 = (F.ORDER + _1n2) / _4n;
-    const root = F.pow(n, p1div4);
-    assertIsSquare(F, root, n);
-    return root;
-  }
-  function sqrt5mod8(Fp2, n) {
-    const F = Fp2;
-    const p5div8 = (F.ORDER - _5n) / _8n;
-    const n2 = F.mul(n, _2n);
-    const v = F.pow(n2, p5div8);
-    const nv = F.mul(n, v);
-    const i = F.mul(F.mul(nv, _2n), v);
-    const root = F.mul(nv, F.sub(i, F.ONE));
-    assertIsSquare(F, root, n);
-    return root;
-  }
-  function sqrt9mod16(P) {
-    const Fp_ = Field(P);
-    const tn = tonelliShanks(P);
-    const c1 = tn(Fp_, Fp_.neg(Fp_.ONE));
-    const c2 = tn(Fp_, c1);
-    const c3 = tn(Fp_, Fp_.neg(c1));
-    const c4 = (P + _7n) / _16n;
-    return ((Fp2, n) => {
-      const F = Fp2;
-      let tv1 = F.pow(n, c4);
-      let tv2 = F.mul(tv1, c1);
-      const tv3 = F.mul(tv1, c2);
-      const tv4 = F.mul(tv1, c3);
-      const e1 = F.eql(F.sqr(tv2), n);
-      const e2 = F.eql(F.sqr(tv3), n);
-      tv1 = F.cmov(tv1, tv2, e1);
-      tv2 = F.cmov(tv4, tv3, e2);
-      const e3 = F.eql(F.sqr(tv2), n);
-      const root = F.cmov(tv1, tv2, e3);
-      assertIsSquare(F, root, n);
-      return root;
-    });
-  }
-  function tonelliShanks(P) {
-    if (P < _3n)
-      throw new Error("sqrt is not defined for small field");
-    aoddModulus(P, "tonelliShanks");
-    let Q = P - _1n2;
-    let S = 0;
-    while (Q % _2n === _0n2) {
-      Q /= _2n;
-      S++;
-    }
-    let Z = _2n;
-    const _Fp = Field(P);
-    while (FpLegendre(_Fp, Z) === 1) {
-      if (Z++ > 1e3)
-        throw new Error("Cannot find square root: probably non-prime P");
-    }
-    if (S === 1)
-      return sqrt3mod4;
-    let cc = _Fp.pow(Z, Q);
-    const Q1div2 = (Q + _1n2) / _2n;
-    return function tonelliSlow(Fp2, n) {
-      const F = Fp2;
-      if (F.is0(n))
-        return n;
-      if (FpLegendre(F, n) !== 1)
-        throw new Error("Cannot find square root");
-      let M = S;
-      let c = F.mul(F.ONE, cc);
-      let t2 = F.pow(n, Q);
-      let R = F.pow(n, Q1div2);
-      while (!F.eql(t2, F.ONE)) {
-        if (F.is0(t2))
-          throw new Error("Cannot find square root: probably non-prime P");
-        let i = 1;
-        let t_tmp = F.sqr(t2);
-        while (!F.eql(t_tmp, F.ONE)) {
-          i++;
-          t_tmp = F.sqr(t_tmp);
-          if (i === M)
-            throw new Error("Cannot find square root");
-        }
-        const exponent = _1n2 << BigInt(M - i - 1);
-        const b = F.pow(c, exponent);
-        M = i;
-        c = F.sqr(b);
-        t2 = F.mul(t2, c);
-        R = F.mul(R, b);
-      }
-      return R;
-    };
-  }
-  function FpSqrt(P) {
-    aoddModulus(P, "Fp.sqrt");
-    if (P % _4n === _3n)
-      return sqrt3mod4;
-    if (P % _8n === _5n)
-      return sqrt5mod8;
-    if (P % _16n === _9n)
-      return sqrt9mod16(P);
-    return tonelliShanks(P);
-  }
-  function validateField(field) {
-    aobject2(field, "field");
-    if (typeof field.ORDER !== "bigint")
-      throw new TypeError('param "ORDER" is invalid: expected bigint, got ' + typeof field.ORDER);
-    asafenumber(field.BYTES, "BYTES");
-    asafenumber(field.BITS, "BITS");
-    for (const name of FIELD_FIELDS)
-      afunction(field[name], "field." + name);
-    if (field.BYTES < 1 || field.BITS < 1)
-      throw new Error("invalid field: expected BYTES/BITS > 0");
-    if (field.ORDER <= _1n2)
-      throw new Error("invalid field: expected ORDER > 1, got " + field.ORDER);
-    return field;
-  }
-  function FpInvertBatch(Fp2, nums, passZero = false) {
-    validateField(Fp2);
-    aarray(nums, "nums");
-    abool(passZero, "passZero");
-    const F = Fp2;
-    const inverted = new Array(nums.length).fill(passZero ? F.ZERO : void 0);
-    const multipliedAcc = nums.reduce((acc, num, i) => {
-      if (F.is0(num))
-        return acc;
-      inverted[i] = acc;
-      return F.mul(acc, num);
-    }, F.ONE);
-    const invertedAcc = F.inv(multipliedAcc);
-    nums.reduceRight((acc, num, i) => {
-      if (F.is0(num))
-        return acc;
-      inverted[i] = F.mul(acc, inverted[i]);
-      return F.mul(acc, num);
-    }, invertedAcc);
-    return inverted;
-  }
-  function FpLegendre(Fp2, n) {
-    validateField(Fp2);
-    const F = Fp2;
-    aoddModulus(F.ORDER, "FpLegendre");
-    const p1mod2 = (F.ORDER - _1n2) / _2n;
-    const powered = F.pow(n, p1mod2);
-    const yes = F.eql(powered, F.ONE);
-    const zero = F.eql(powered, F.ZERO);
-    const no = F.eql(powered, F.neg(F.ONE));
-    if (!yes && !zero && !no)
-      throw new Error("invalid Legendre symbol result");
-    return yes ? 1 : zero ? 0 : -1;
-  }
-  function nLength(n, nBitLength) {
-    if (nBitLength !== void 0)
-      anumber2(nBitLength);
-    if (n <= _0n2)
-      throw new Error("invalid n length: expected positive n, got " + n);
-    if (nBitLength !== void 0 && nBitLength < 1)
-      throw new Error("invalid n length: expected positive bit length, got " + nBitLength);
-    const bits = bitLen(n);
-    if (nBitLength !== void 0 && nBitLength < bits)
-      throw new Error(`invalid n length: expected nBitLength (${nBitLength}) >= bitLen(n) (${bits})`);
-    const _nBitLength = nBitLength !== void 0 ? nBitLength : bits;
-    const nByteLength = Math.ceil(_nBitLength / 8);
-    return { nBitLength: _nBitLength, nByteLength };
-  }
-  function Field(ORDER, opts = {}) {
-    Object.freeze(_Field.prototype);
-    return new _Field(ORDER, opts);
-  }
-  function FpSqrtEven(Fp2, elm) {
-    validateField(Fp2);
-    const F = Fp2;
-    if (!F.isOdd)
-      throw new Error("Field doesn't have isOdd");
-    const root = F.sqrt(elm);
-    return F.isOdd(root) ? F.neg(root) : root;
-  }
-  function getFieldBytesLength(fieldOrder) {
-    if (typeof fieldOrder !== "bigint")
-      throw new Error("field order must be bigint");
-    if (fieldOrder <= _1n2)
-      throw new Error("field order must be greater than 1");
-    const bitLength = bitLen(fieldOrder - _1n2);
-    return Math.ceil(bitLength / 8);
-  }
-  function getMinHashLength(fieldOrder) {
-    const length = getFieldBytesLength(fieldOrder);
-    return length + Math.ceil(length / 2);
-  }
-  function mapHashToField(key, fieldOrder, isLE2 = false) {
-    abytes2(key);
-    const len = key.length;
-    const fieldLen = getFieldBytesLength(fieldOrder);
-    const minLen = Math.max(getMinHashLength(fieldOrder), 16);
-    if (len < minLen || len > 1024)
-      throw new Error("expected " + minLen + "-1024 bytes of input, got " + len);
-    const num = isLE2 ? bytesToNumberLE(key) : bytesToNumberBE(key);
-    const reduced = mod(num, fieldOrder - _1n2) + _1n2;
-    return isLE2 ? numberToBytesLE(reduced, fieldLen) : numberToBytesBE(reduced, fieldLen);
-  }
-  var _0n2, _1n2, _2n, _3n, _4n, _5n, _7n, _8n, _9n, _15n, _16n, POW_WINDOWED_MIN, isNegativeLE, FIELD_FIELDS, FIELD_SQRT, _Field;
-  var init_modular = __esm({
-    "node_modules/@noble/curves/abstract/modular.js"() {
-      init_utils2();
-      /*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
-      _0n2 = /* @__PURE__ */ BigInt(0);
-      _1n2 = /* @__PURE__ */ BigInt(1);
-      _2n = /* @__PURE__ */ BigInt(2);
-      _3n = /* @__PURE__ */ BigInt(3);
-      _4n = /* @__PURE__ */ BigInt(4);
-      _5n = /* @__PURE__ */ BigInt(5);
-      _7n = /* @__PURE__ */ BigInt(7);
-      _8n = /* @__PURE__ */ BigInt(8);
-      _9n = /* @__PURE__ */ BigInt(9);
-      _15n = /* @__PURE__ */ BigInt(15);
-      _16n = /* @__PURE__ */ BigInt(16);
-      POW_WINDOWED_MIN = /* @__PURE__ */ BigInt("0x10000000000000000");
-      isNegativeLE = (num, modulo) => (mod(num, modulo) & _1n2) === _1n2;
-      FIELD_FIELDS = [
-        "create",
-        "isValid",
-        "is0",
-        "neg",
-        "inv",
-        "sqrt",
-        "sqr",
-        "eql",
-        "add",
-        "sub",
-        "mul",
-        "pow",
-        "div",
-        "addN",
-        "subN",
-        "mulN",
-        "sqrN"
-      ];
-      FIELD_SQRT = /* @__PURE__ */ new WeakMap();
-      _Field = class {
-        ORDER;
-        BITS;
-        BYTES;
-        isLE;
-        ZERO = _0n2;
-        ONE = _1n2;
-        _lengths;
-        _mod;
-        constructor(ORDER, opts = {}) {
-          if (ORDER <= _1n2)
-            throw new Error("invalid field: expected ORDER > 1, got " + ORDER);
-          let _nbitLength = void 0;
-          this.isLE = false;
-          if (opts != null && typeof opts === "object") {
-            if (typeof opts.BITS === "number")
-              _nbitLength = opts.BITS;
-            if (typeof opts.sqrt === "function")
-              Object.defineProperty(this, "sqrt", { value: opts.sqrt, enumerable: true });
-            if (typeof opts.isLE === "boolean")
-              this.isLE = opts.isLE;
-            if (opts.allowedLengths)
-              this._lengths = Object.freeze(opts.allowedLengths.slice());
-            if (typeof opts.modFromBytes === "boolean")
-              this._mod = opts.modFromBytes;
-          }
-          const { nBitLength, nByteLength } = nLength(ORDER, _nbitLength);
-          if (nByteLength > 2048)
-            throw new Error("invalid field: expected ORDER of <= 2048 bytes");
-          this.ORDER = ORDER;
-          this.BITS = nBitLength;
-          this.BYTES = nByteLength;
-          Object.freeze(this);
-        }
-        create(num) {
-          return mod(num, this.ORDER);
-        }
-        isValid(num) {
-          if (typeof num !== "bigint")
-            throw new TypeError("invalid field element: expected bigint, got " + typeof num);
-          return _0n2 <= num && num < this.ORDER;
-        }
-        is0(num) {
-          return num === _0n2;
-        }
-        // is valid and invertible
-        isValidNot0(num) {
-          return !this.is0(num) && this.isValid(num);
-        }
-        isOdd(num) {
-          return (num & _1n2) === _1n2;
-        }
-        neg(num) {
-          return mod(-num, this.ORDER);
-        }
-        eql(lhs, rhs) {
-          return lhs === rhs;
-        }
-        sqr(num) {
-          return mod(num * num, this.ORDER);
-        }
-        add(lhs, rhs) {
-          return mod(lhs + rhs, this.ORDER);
-        }
-        sub(lhs, rhs) {
-          return mod(lhs - rhs, this.ORDER);
-        }
-        mul(lhs, rhs) {
-          return mod(lhs * rhs, this.ORDER);
-        }
-        pow(num, power) {
-          return pow(num, power, this.ORDER);
-        }
-        div(lhs, rhs) {
-          return mod(lhs * invert(rhs, this.ORDER), this.ORDER);
-        }
-        // Same as above, but doesn't normalize
-        sqrN(num) {
-          return num * num;
-        }
-        addN(lhs, rhs) {
-          return lhs + rhs;
-        }
-        subN(lhs, rhs) {
-          return lhs - rhs;
-        }
-        mulN(lhs, rhs) {
-          return lhs * rhs;
-        }
-        inv(num) {
-          return invert(num, this.ORDER);
-        }
-        sqrt(num) {
-          let sqrt = FIELD_SQRT.get(this);
-          if (!sqrt)
-            FIELD_SQRT.set(this, sqrt = FpSqrt(this.ORDER));
-          return sqrt(this, num);
-        }
-        toBytes(num) {
-          return this.isLE ? numberToBytesLE(num, this.BYTES) : numberToBytesBE(num, this.BYTES);
-        }
-        fromBytes(bytes, skipValidation = false) {
-          abytes2(bytes);
-          const { _lengths: allowedLengths, BYTES, isLE: isLE2, ORDER, _mod: modFromBytes } = this;
-          if (allowedLengths) {
-            if (bytes.length < 1 || !allowedLengths.includes(bytes.length) || bytes.length > BYTES) {
-              throw new Error("Field.fromBytes: expected " + allowedLengths + " bytes, got " + bytes.length);
-            }
-            const padded = new Uint8Array(BYTES);
-            padded.set(bytes, isLE2 ? 0 : padded.length - bytes.length);
-            bytes = padded;
-          }
-          if (bytes.length !== BYTES)
-            throw new Error("Field.fromBytes: expected " + BYTES + " bytes, got " + bytes.length);
-          let scalar = isLE2 ? bytesToNumberLE(bytes) : bytesToNumberBE(bytes);
-          if (modFromBytes)
-            scalar = mod(scalar, ORDER);
-          if (!skipValidation) {
-            if (!this.isValid(scalar))
-              throw new Error("invalid field element: outside of range 0..ORDER");
-          }
-          return scalar;
-        }
-        // TODO: we don't need it here, move out to separate fn
-        invertBatch(lst) {
-          return FpInvertBatch(this, lst, true);
-        }
-        // We can't move this out because Fp6, Fp12 implement it
-        // and it's unclear what to return in there.
-        cmov(a, b, condition) {
-          abool(condition, "condition");
-          return condition ? b : a;
-        }
-      };
-    }
-  });
-
-  // node_modules/@noble/curves/abstract/curve.js
-  function validatePointCons(Point) {
-    const pc = Point;
-    if (typeof pc !== "function")
-      throw new TypeError('"Point" expected constructor, got type=' + typeof Point);
-    afunction(pc.fromAffine, "Point.fromAffine");
-    afunction(pc.fromBytes, "Point.fromBytes");
-    afunction(pc.fromHex, "Point.fromHex");
-    aobject2(pc.BASE, "Point.BASE");
-    aobject2(pc.ZERO, "Point.ZERO");
-    validateField(pc.Fp);
-    validateField(pc.Fn);
-  }
-  function normalizeZ(c, points) {
-    validatePointCons(c);
-    validateMSMPoints(points, c);
-    const invertedZs = FpInvertBatch(c.Fp, points.map((p) => p.Z));
-    return points.map((p, i) => c.fromAffine(p.toAffine(invertedZs[i])));
-  }
-  function validateW(W, bits, min = 1) {
-    if (!Number.isSafeInteger(W) || W < min || W > bits)
-      throw new Error("invalid window size, expected [" + min + ".." + bits + "], got W=" + W);
-  }
-  function validateTableBytes(numPoints, fpBytes) {
-    const bytes = numPoints * (4 * fpBytes + 128);
-    if (bytes > TABLE_BYTES_MAX)
-      throw new Error("invalid window size: table would need ~" + Math.ceil(bytes / 2 ** 20) + " MiB, max " + TABLE_BYTES_MAX / 2 ** 20 + " MiB");
-  }
-  function probeRandomBytes(randomBytes4, length) {
-    if (randomBytes4 === void 0)
-      return void 0;
-    afunction(randomBytes4, "randomBytes");
-    try {
-      const probe = randomBytes4(length);
-      if (!isBytes2(probe) || probe.length !== length)
-        return void 0;
-    } catch {
-      return void 0;
-    }
-    return randomBytes4;
-  }
-  function validateMSMPoints(points, c) {
-    aarray(points, "points");
-    points.forEach((p, i) => {
-      if (!(p instanceof c))
-        throw new Error("invalid point at index " + i);
-    });
-  }
-  function validateMSMScalars(scalars, field, maxScalar) {
-    if (!Array.isArray(scalars))
-      throw new Error("array of scalars expected");
-    scalars.forEach((s, i) => {
-      const ok = maxScalar === void 0 ? field.isValid(s) : isPosBig(s) && s < maxScalar;
-      if (!ok)
-        throw new Error("invalid scalar at index " + i);
-    });
-  }
-  function getWindowSize(P) {
-    return pointWindowSizes.get(P) || 1;
-  }
-  function oddMultiples(p, size) {
-    const dbl = p.double();
-    const t2 = [p];
-    for (let j = 1; j < size; j++)
-      t2.push(t2[j - 1].add(dbl));
-    return t2;
-  }
-  function wnafDigits(n, W) {
-    const size = 2 ** W;
-    const half = size / 2;
-    const mask = BigInt(size - 1);
-    const d = [];
-    while (n > _0n3) {
-      let w = 0;
-      if (n & _1n3) {
-        w = Number(n & mask);
-        if (w >= half)
-          w -= size;
-        n -= BigInt(w);
-      }
-      d.push(w);
-      n >>= _1n3;
-    }
-    return d;
-  }
-  function signedWindowDigits(n, W, windows) {
-    const size = 2 ** W;
-    const half = size / 2;
-    const mask = BigInt(size - 1);
-    const shiftBy = BigInt(W);
-    const d = [];
-    for (let w = 0; w < windows; w++) {
-      let v = Number(n & mask);
-      n >>= shiftBy;
-      if (v > half) {
-        v -= size;
-        n += _1n3;
-      }
-      d.push(v);
-    }
-    if (n !== _0n3)
-      throw new Error("invalid wnaf");
-    return d;
-  }
-  function wnafWalk(zero, tables, digits) {
-    let max = 0;
-    for (const d of digits)
-      max = Math.max(max, d.length);
-    let acc = zero;
-    for (let bit = max - 1; bit >= 0; bit--) {
-      if (bit !== max - 1)
-        acc = acc.double();
-      for (let i = 0; i < digits.length; i++) {
-        const w = digits[i][bit];
-        if (w) {
-          const item = tables[i][Math.abs(w) - 1 >> 1];
-          acc = acc.add(w < 0 ? item.negate() : item);
-        }
-      }
-    }
-    return acc;
-  }
-  function mulAddUnsafe(c, points, scalars, allowOversized = false) {
-    validatePointCons(c);
-    validateMSMPoints(points, c);
-    abool(allowOversized, "allowOversized");
-    validateMSMScalars(scalars, c.Fn, allowOversized ? c.Fn.ORDER ** _4n2 : void 0);
-    if (points.length !== scalars.length)
-      throw new Error("arrays of points and scalars must have equal length");
-    const tables = points.map((p) => oddMultiples(p, 4));
-    const digits = scalars.map((n) => wnafDigits(n, 4));
-    return wnafWalk(c.ZERO, tables, digits);
-  }
-  function createField(order, field, isLE2) {
-    if (field) {
-      if (field.ORDER !== order)
-        throw new Error("Field.ORDER must match order: Fp == p, Fn == n");
-      validateField(field);
-      return field;
-    } else {
-      return Field(order, { isLE: isLE2 });
-    }
-  }
-  function createCurveFields(type, CURVE, curveOpts = {}, FpFnLE) {
-    if (type !== "weierstrass" && type !== "edwards")
-      throw new Error('expected curve type "weierstrass" or "edwards"');
-    if (FpFnLE === void 0)
-      FpFnLE = type === "edwards";
-    if (!CURVE || typeof CURVE !== "object")
-      throw new Error(`expected valid ${type} CURVE object`);
-    validateObject(curveOpts);
-    for (const p of ["p", "n", "h"]) {
-      const val = CURVE[p];
-      if (!(isPosBig(val) && val !== _0n3))
-        throw new Error(`CURVE.${p} must be positive bigint`);
-    }
-    const Fp2 = createField(CURVE.p, curveOpts.Fp, FpFnLE);
-    const Fn2 = createField(CURVE.n, curveOpts.Fn, FpFnLE);
-    const _b = type === "weierstrass" ? "b" : "d";
-    const params = ["Gx", "Gy", "a", _b];
-    for (const p of params) {
-      if (!Fp2.isValid(CURVE[p]))
-        throw new Error(`CURVE.${p} must be valid field element of CURVE.Fp`);
-    }
-    CURVE = Object.freeze(Object.assign({}, CURVE));
-    return { CURVE, Fp: Fp2, Fn: Fn2 };
-  }
-  function createKeygen(randomSecretKey, getPublicKey) {
-    return function keygen(seed) {
-      const secretKey = randomSecretKey(seed);
-      return { secretKey, publicKey: getPublicKey(secretKey) };
-    };
-  }
-  var _0n3, _1n3, _4n2, BLIND_BYTES, BLIND_BITS, FW_WINDOW, TABLE_BYTES_MAX, pointWindowSizes, ScalarMultiplier;
-  var init_curve = __esm({
-    "node_modules/@noble/curves/abstract/curve.js"() {
-      init_utils2();
-      init_modular();
-      /*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
-      _0n3 = /* @__PURE__ */ BigInt(0);
-      _1n3 = /* @__PURE__ */ BigInt(1);
-      _4n2 = /* @__PURE__ */ BigInt(4);
-      BLIND_BYTES = 16;
-      BLIND_BITS = 128;
-      FW_WINDOW = 5;
-      TABLE_BYTES_MAX = /* @__PURE__ */ (() => 2 ** 31)();
-      pointWindowSizes = /* @__PURE__ */ new WeakMap();
-      ScalarMultiplier = class {
-        Point;
-        BASE;
-        ZERO;
-        randomBytes;
-        wnafPrecomputes = /* @__PURE__ */ new WeakMap();
-        baseCanBeBlinded;
-        bits;
-        // Parametrized with a given Point class (not individual point)
-        constructor(Point, randomBytes4) {
-          validatePointCons(Point);
-          this.randomBytes = probeRandomBytes(randomBytes4, BLIND_BYTES);
-          this.Point = Point;
-          this.BASE = Point.BASE;
-          this.ZERO = Point.ZERO;
-          this.bits = Point.Fn.BITS;
-        }
-        /**
-         * Creates a signed fixed-window wNAF precomputation table: for every window w, the
-         * multiples `[1..2^(W−1)]⋅2^(w⋅W)⋅P`, flattened. All doublings are baked into the table,
-         * so cached multiplication is additions-only. `windows = ceil(bits/W) + 1`: the extra
-         * window absorbs the final carry of signed-digit recoding.
-         * For a 256-bit curve and W=6, the table is 44⋅32 = 1408 points.
-         * @param point - Point instance
-         * @param W - window size
-         * @param bits - scalar bitlength the table must cover
-         */
-        buildWnafTable(point, W, bits) {
-          const windows = Math.ceil(bits / W) + 1;
-          const half = 2 ** (W - 1);
-          const comp = [];
-          let base = point;
-          for (let w = 0; w < windows; w++) {
-            let acc = base;
-            for (let i = 0; i < half; i++) {
-              comp.push(acc);
-              acc = acc.add(base);
-            }
-            base = comp[comp.length - 1].double();
-          }
-          return { W, bits, windows, comp };
-        }
-        /**
-         * Implements ec multiplication using precomputed signed fixed-window wNAF tables.
-         * Constant-time: fixed window count with one table addition per window — zero digits feed
-         * the fake accumulator — and no doublings; the lookup scans the whole window slice.
-         * Scalar bounds are validated by the public entry points ({@link ScalarMultiplier.mulCT},
-         * {@link ScalarMultiplier.mulCTBlinded}, {@link ScalarMultiplier.mulUnsafe});
-         * signedWindowDigits throws if `n` exceeds the table.
-         * @returns real and fake (for const-time) points
-         */
-        wnafCachedCT(precomputes, n) {
-          const { W, windows, comp } = precomputes;
-          const half = 2 ** (W - 1);
-          const digits = signedWindowDigits(n, W, windows);
-          let p = this.ZERO;
-          let f = this.BASE;
-          for (let w = 0; w < windows; w++) {
-            const digit = digits[w];
-            const start = w * half;
-            const idx = Math.abs(digit) - 1;
-            let sel = comp[start];
-            for (let i = 1; i < half; i++)
-              sel = i === idx ? comp[start + i] : sel;
-            const neg = sel.negate();
-            if (digit === 0)
-              f = f.add(comp[start]);
-            else
-              p = p.add(digit < 0 ? neg : sel);
-          }
-          return { p, f };
-        }
-        // Cache key is point identity plus (W, bits); at most two entries exist per point (public-width
-        // `Fn.BITS` and blinded `Fn.BITS + BLIND_BITS`). Callers must not reuse the same point with
-        // incompatible `transform(...)` layouts and expect a separate cache entry.
-        getWnafPrecomputes(W, point, bits, transform) {
-          let entries = this.wnafPrecomputes.get(point);
-          let comp = entries?.find((entry) => entry.W === W && entry.bits === bits);
-          if (!comp) {
-            comp = this.buildWnafTable(point, W, bits);
-            if (typeof transform === "function")
-              comp = { ...comp, comp: transform(comp.comp) };
-            if (!entries) {
-              entries = [];
-              this.wnafPrecomputes.set(point, entries);
-            }
-            entries.push(comp);
-          }
-          return comp;
-        }
-        assertPoint(point) {
-          if (!(point instanceof this.Point))
-            throw new TypeError('"point" expected Point instance, got type=' + typeof point);
-        }
-        // Shared prologue of the constant-time entry points. Rejects scalar 0: in key/signature-style
-        // callers a zero scalar means broken upstream plumbing, and concrete Points already reject it.
-        // Uses inRange instead of Fn.isValidNot0: validateField() only certifies the arithmetic subset.
-        validateMulInput(point, scalar) {
-          this.assertPoint(point);
-          if (!inRange(scalar, _1n3, this.Point.Fn.ORDER))
-            throw new Error("invalid scalar");
-        }
-        // Constant-time dispatch shared by mulCT / mulCTBlinded. Un-precomputed points (W===1, e.g.
-        // ECDH peer keys) skip building a throwaway cached table in favor of a small fixed-window
-        // multiply. `n` must be < 2^bits.
-        runCT(point, n, bits, transform) {
-          const W = getWindowSize(point);
-          if (W === 1)
-            return this.fixedWindowCT(point, n, bits);
-          return this.wnafCachedCT(this.getWnafPrecomputes(W, point, bits, transform), n);
-        }
-        mulCT(point, scalar, transform) {
-          this.validateMulInput(point, scalar);
-          return this.runCT(point, scalar, this.bits, transform);
-        }
-        mulCTBlinded(point, scalar, transform) {
-          this.validateMulInput(point, scalar);
-          if (this.randomBytes === void 0)
-            throw new Error("randomBytes is required for scalar blinding");
-          const bits = this.Point.Fn.BITS + BLIND_BITS;
-          const blind = this.randomBytes(BLIND_BYTES);
-          if (!isBytes2(blind) || blind.length !== BLIND_BYTES)
-            throw new Error("randomBytes returned invalid byte array");
-          blind[0] = blind[0] & 63 | 128;
-          const n = scalar + bytesToNumberBE(blind) * this.Point.Fn.ORDER;
-          return this.runCT(point, n, bits, transform);
-        }
-        /**
-         * Constant-time multiplication `n*point` for an un-precomputed point, via a small fixed window.
-         * A cached wNAF table only pays off when reused; a flat 2^FW_WINDOW table (`size-1` adds) is
-         * far cheaper to build for a single use. The point-operation sequence is independent of `n`:
-         * build the table, then per window exactly FW_WINDOW doublings, a data-oblivious scan over
-         * every table entry, and one addition (adds the identity when the window digit is 0 — never
-         * skipped).
-         *
-         * `n` must be `< 2^bits`. Assumes complete addition (adding the identity costs the same as any
-         * add), which holds for the Weierstrass/Edwards point types used here. The table is left in
-         * projective form (no normalizeZ): normalizing this small a table costs more than the
-         * mixed-add savings it would buy for a single multiply.
-         * @returns real point `p`; `f` duplicates it only to match {@link wnafCachedCT}'s return shape
-         * (this path needs no fake accumulator — its op-count is already scalar-independent).
-         */
-        fixedWindowCT(point, n, bits) {
-          const W = FW_WINDOW;
-          const size = 1 << W;
-          const mask = bitMask(W);
-          const table = new Array(size);
-          table[0] = this.ZERO;
-          for (let i = 1; i < size; i++)
-            table[i] = table[i - 1].add(point);
-          const windows = Math.ceil(bits / W);
-          let acc = this.ZERO;
-          for (let window2 = windows - 1; window2 >= 0; window2--) {
-            if (window2 !== windows - 1)
-              for (let d = 0; d < W; d++)
-                acc = acc.double();
-            const digit = Number(n >> BigInt(window2 * W) & mask);
-            let sel = table[0];
-            for (let i = 1; i < size; i++)
-              sel = i === digit ? table[i] : sel;
-            acc = acc.add(sel);
-          }
-          return { p: acc, f: acc };
-        }
-        shouldBlind(point, cofactor) {
-          if (this.randomBytes === void 0)
-            return false;
-          if (cofactor === _1n3)
-            return true;
-          if (point !== this.BASE)
-            return false;
-          if (this.baseCanBeBlinded === void 0)
-            this.baseCanBeBlinded = this.mulUnsafe(this.BASE, this.Point.Fn.ORDER).is0();
-          return this.baseCanBeBlinded;
-        }
-        mulSecret(point, scalar, cofactor, transform) {
-          return this.shouldBlind(point, cofactor) ? this.mulCTBlinded(point, scalar, transform) : this.mulCT(point, scalar, transform);
-        }
-        mulUnsafe(point, scalar, transform) {
-          this.assertPoint(point);
-          if (!isPosBig(scalar))
-            throw new Error("invalid scalar");
-          const W = getWindowSize(point);
-          if (W === 1 || scalar >= this.Point.Fn.ORDER)
-            return mulAddUnsafe(this.Point, [point], [scalar], true);
-          const precomputes = this.getWnafPrecomputes(W, point, this.bits, transform);
-          return this.wnafCachedCT(precomputes, scalar).p;
-        }
-        // Remembers the window size used for precomputed wNAF multiplication of the given point
-        // and drops any previously built tables. Usually only the base point is precomputed.
-        // W=1 resets the point to the un-precomputed (table-less) paths.
-        // W is additionally capped so tables stay under ~2 GiB ({@link TABLE_BYTES_MAX}).
-        setWindowSize(point, W) {
-          this.assertPoint(point);
-          validateW(W, this.bits);
-          const windows = Math.ceil((this.bits + BLIND_BITS) / W) + 1;
-          validateTableBytes(windows * 2 ** (W - 1), this.Point.Fp.BYTES);
-          pointWindowSizes.set(point, W);
-          this.wnafPrecomputes.delete(point);
-        }
-        // True when a window size is set: tables themselves are built lazily on first multiply.
-        hasWindowSize(point) {
-          return getWindowSize(point) !== 1;
-        }
-      };
-    }
-  });
-
-  // node_modules/@noble/curves/abstract/edwards.js
-  function isEdValidXY(Fp2, CURVE, x, y) {
-    const x2 = Fp2.sqr(x);
-    const y2 = Fp2.sqr(y);
-    const left = Fp2.add(Fp2.mul(CURVE.a, x2), y2);
-    const right = Fp2.add(Fp2.ONE, Fp2.mul(CURVE.d, Fp2.mul(x2, y2)));
-    return Fp2.eql(left, right);
-  }
-  function edwards(params, extraOpts = {}) {
-    validateObject(extraOpts, {}, {}, "extraOpts");
-    const opts = extraOpts;
-    const validated = createCurveFields("edwards", params, opts, opts.FpFnLE);
-    const { Fp: Fp2, Fn: Fn2 } = validated;
-    let CURVE = validated.CURVE;
-    const { h: cofactor } = CURVE;
-    if (FpLegendre(Fp2, CURVE.a) !== 1)
-      throw new Error("edwards: CURVE.a must be a square in Fp for complete addition formulas");
-    if (FpLegendre(Fp2, CURVE.d) !== -1)
-      throw new Error("edwards: CURVE.d must be a non-square in Fp for complete addition formulas");
-    validateObject(opts, {}, { uvRatio: "function", randomBytes: "function" });
-    const randomBytes4 = opts.randomBytes === void 0 ? randomBytes2 : opts.randomBytes;
-    const MASK = _2n2 << BigInt(Fp2.BYTES * 8) - _1n4;
-    function isOdd(n) {
-      if (!Fp2.isOdd)
-        throw new Error("Field does not have .isOdd()");
-      return Fp2.isOdd(n);
-    }
-    const uvRatio2 = opts.uvRatio === void 0 ? (u, v) => {
-      try {
-        return { isValid: true, value: Fp2.sqrt(Fp2.div(u, v)) };
-      } catch (e) {
-        return { isValid: false, value: _0n4 };
-      }
-    } : opts.uvRatio;
-    if (!isEdValidXY(Fp2, CURVE, CURVE.Gx, CURVE.Gy))
-      throw new Error("bad curve params: generator point");
-    const mulA = Fp2.eql(CURVE.a, Fp2.neg(Fp2.ONE)) ? (x) => Fp2.neg(x) : Fp2.eql(CURVE.a, Fp2.ONE) ? (x) => x : (x) => Fp2.mul(CURVE.a, x);
-    function acoord(title, n, banZero = false) {
-      const min = banZero ? _1n4 : _0n4;
-      aInRange("coordinate " + title, n, min, MASK);
-      return n;
-    }
-    function aedpoint(other) {
-      if (!(other instanceof Point))
-        throw new Error("EdwardsPoint expected");
-    }
-    class Point {
-      static BASE = new Point(CURVE.Gx, CURVE.Gy, Fp2.ONE, Fp2.mul(CURVE.Gx, CURVE.Gy));
-      static ZERO = new Point(Fp2.ZERO, Fp2.ONE, Fp2.ONE, Fp2.ZERO);
-      static Fp = Fp2;
-      static Fn = Fn2;
-      X;
-      Y;
-      Z;
-      T;
-      constructor(X, Y, Z, T) {
-        this.X = acoord("x", X);
-        this.Y = acoord("y", Y);
-        this.Z = acoord("z", Z, true);
-        this.T = acoord("t", T);
-        Object.freeze(this);
-      }
-      static CURVE() {
-        return CURVE;
-      }
-      /**
-       * Create one extended Edwards point from affine coordinates.
-       * Does NOT validate that the point is on-curve or torsion-free.
-       * Use `.assertValidity()` on adversarial inputs.
-       */
-      static fromAffine(p) {
-        if (p instanceof Point)
-          throw new Error("extended point not allowed");
-        const { x, y } = p || {};
-        acoord("x", x);
-        acoord("y", y);
-        return new Point(x, y, Fp2.ONE, Fp2.mul(x, y));
-      }
-      // Uses algo from RFC8032 5.1.3.
-      static fromBytes(bytes, zip215 = false) {
-        const len = Fp2.BYTES;
-        const { a, d } = CURVE;
-        bytes = copyBytes(abytes2(bytes, len, "point"));
-        abool(zip215, "zip215");
-        const normed = copyBytes(bytes);
-        const lastByte = bytes[len - 1];
-        normed[len - 1] = lastByte & ~128;
-        const y = bytesToNumberLE(normed);
-        const max = zip215 ? MASK : Fp2.ORDER;
-        aInRange("point.y", y, _0n4, max);
-        const y2 = Fp2.sqr(y);
-        const u = Fp2.sub(y2, Fp2.ONE);
-        const v = Fp2.sub(Fp2.mulN(d, y2), a);
-        let { isValid, value: x } = uvRatio2(u, v);
-        if (!isValid)
-          throw new Error("bad point: invalid y coordinate");
-        const isXOdd = isOdd(x);
-        const isLastByteOdd = (lastByte & 128) !== 0;
-        if (!zip215 && Fp2.is0(x) && isLastByteOdd)
-          throw new Error("bad point: x=0 and x_0=1");
-        if (isLastByteOdd !== isXOdd)
-          x = Fp2.neg(x);
-        return Point.fromAffine({ x, y });
-      }
-      static fromHex(hex, zip215 = false) {
-        return Point.fromBytes(hexToBytes2(hex), zip215);
-      }
-      get x() {
-        return this.toAffine().x;
-      }
-      get y() {
-        return this.toAffine().y;
-      }
-      precompute(windowSize = 6, isLazy = true) {
-        wnaf.setWindowSize(this, windowSize);
-        if (!isLazy)
-          this.multiply(_2n2);
-        return this;
-      }
-      // Useful in fromAffine() - not for fromBytes(), which always created valid points.
-      assertValidity() {
-        const p = this;
-        const { a, d } = CURVE;
-        if (p.is0())
-          throw new Error("bad point: ZERO");
-        const { X, Y, Z, T } = p;
-        const X2 = Fp2.sqr(X);
-        const Y2 = Fp2.sqr(Y);
-        const Z2 = Fp2.sqr(Z);
-        const Z4 = Fp2.sqr(Z2);
-        const aX2 = Fp2.mul(X2, a);
-        const left = Fp2.mul(Fp2.add(aX2, Y2), Z2);
-        const right = Fp2.add(Z4, Fp2.mul(d, Fp2.mul(X2, Y2)));
-        if (!Fp2.eql(left, right))
-          throw new Error("bad point: equation left != right (1)");
-        const XY = Fp2.mul(X, Y);
-        const ZT = Fp2.mul(Z, T);
-        if (!Fp2.eql(XY, ZT))
-          throw new Error("bad point: equation left != right (2)");
-      }
-      // Compare one point to another.
-      equals(other) {
-        aedpoint(other);
-        const { X: X1, Y: Y1, Z: Z1 } = this;
-        const { X: X2, Y: Y2, Z: Z2 } = other;
-        const X1Z2 = Fp2.mul(X1, Z2);
-        const X2Z1 = Fp2.mul(X2, Z1);
-        const Y1Z2 = Fp2.mul(Y1, Z2);
-        const Y2Z1 = Fp2.mul(Y2, Z1);
-        return Fp2.eql(X1Z2, X2Z1) && Fp2.eql(Y1Z2, Y2Z1);
-      }
-      is0() {
-        return this.equals(Point.ZERO);
-      }
-      negate() {
-        return new Point(Fp2.neg(this.X), this.Y, this.Z, Fp2.neg(this.T));
-      }
-      // Fast algo for doubling Extended Point.
-      // https://hyperelliptic.org/EFD/g1p/auto-twisted-extended.html#doubling-dbl-2008-hwcd
-      // Cost: 4M + 4S + 1*a + 6add + 1*2.
-      double() {
-        const { X: X1, Y: Y1, Z: Z1 } = this;
-        const A = Fp2.sqr(X1);
-        const B = Fp2.sqr(Y1);
-        const C = Fp2.mul(Fp2.sqr(Z1), _2n2);
-        const D = mulA(A);
-        const x1y1 = Fp2.addN(X1, Y1);
-        const E = Fp2.sub(Fp2.subN(Fp2.sqr(x1y1), A), B);
-        const G = Fp2.addN(D, B);
-        const F = Fp2.subN(G, C);
-        const H = Fp2.subN(D, B);
-        const X3 = Fp2.mul(E, F);
-        const Y3 = Fp2.mul(G, H);
-        const T3 = Fp2.mul(E, H);
-        const Z3 = Fp2.mul(F, G);
-        return new Point(X3, Y3, Z3, T3);
-      }
-      // Fast algo for adding 2 Extended Points.
-      // https://hyperelliptic.org/EFD/g1p/auto-twisted-extended.html#addition-add-2008-hwcd
-      // Cost: 9M + 1*a + 1*d + 7add.
-      add(other) {
-        aedpoint(other);
-        const { d } = CURVE;
-        const { X: X1, Y: Y1, Z: Z1, T: T1 } = this;
-        const { X: X2, Y: Y2, Z: Z2, T: T2 } = other;
-        const A = Fp2.mul(X1, X2);
-        const B = Fp2.mul(Y1, Y2);
-        const C = Fp2.mul(Fp2.mulN(T1, d), T2);
-        const D = Fp2.mul(Z1, Z2);
-        const E = Fp2.sub(Fp2.subN(Fp2.mulN(Fp2.addN(X1, Y1), Fp2.addN(X2, Y2)), A), B);
-        const F = Fp2.subN(D, C);
-        const G = Fp2.addN(D, C);
-        const H = Fp2.sub(B, mulA(A));
-        const X3 = Fp2.mul(E, F);
-        const Y3 = Fp2.mul(G, H);
-        const T3 = Fp2.mul(E, H);
-        const Z3 = Fp2.mul(F, G);
-        return new Point(X3, Y3, Z3, T3);
-      }
-      subtract(other) {
-        aedpoint(other);
-        return this.add(other.negate());
-      }
-      // Constant-time multiplication.
-      multiply(scalar) {
-        if (!Fn2.isValidNot0(scalar))
-          throw new RangeError("invalid scalar: expected 1 <= sc < curve.n");
-        const { p, f } = wnaf.mulSecret(this, scalar, cofactor, normalize);
-        return normalize([p, f])[0];
-      }
-      // Non-constant-time multiplication. Uses double-and-add algorithm.
-      // It's faster, but should only be used when you don't care about
-      // an exposed private key e.g. sig verification.
-      // Keeps the same subgroup-scalar contract: 0 is allowed for public-scalar callers, but
-      // n and larger values are rejected instead of being reduced mod n to the identity point.
-      multiplyUnsafe(scalar) {
-        if (!Fn2.isValid(scalar))
-          throw new RangeError("invalid scalar: expected 0 <= sc < curve.n");
-        if (scalar === _0n4)
-          return Point.ZERO;
-        if (this.is0() || scalar === _1n4)
-          return this;
-        return wnaf.mulUnsafe(this, scalar, normalize);
-      }
-      // Checks if point is of small order.
-      // If you add something to small order point, you will have "dirty"
-      // point with torsion component.
-      // Clears cofactor and checks if the result is 0.
-      isSmallOrder() {
-        return this.clearCofactor().is0();
-      }
-      // Multiplies point by curve order and checks if the result is 0.
-      // Returns `false` is the point is dirty.
-      isTorsionFree() {
-        return wnaf.mulUnsafe(this, CURVE.n).is0();
-      }
-      // Converts Extended point to default (x, y) coordinates.
-      // Can accept precomputed Z^-1 - for example, from invertBatch.
-      toAffine(invertedZ) {
-        const p = this;
-        let iz = invertedZ;
-        if (iz != null && typeof iz !== "bigint")
-          throw new TypeError('"invertedZ" expected bigint, got type=' + typeof iz);
-        const { X, Y, Z } = p;
-        const is0 = p.is0();
-        if (iz == null)
-          iz = is0 ? Fp2.create(_8n2) : Fp2.inv(Z);
-        const x = Fp2.mul(X, iz);
-        const y = Fp2.mul(Y, iz);
-        const zz = Fp2.mul(Z, iz);
-        if (is0)
-          return { x: Fp2.ZERO, y: Fp2.ONE };
-        if (!Fp2.eql(zz, Fp2.ONE))
-          throw new Error("invZ was invalid");
-        return { x, y };
-      }
-      clearCofactor() {
-        if (cofactor === _1n4)
-          return this;
-        if (cofactor === _2n2)
-          return this.double();
-        if (cofactor === _4n3)
-          return this.double().double();
-        if (cofactor === _8n2)
-          return this.double().double().double();
-        return this.multiplyUnsafe(cofactor);
-      }
-      toBytes() {
-        const { x, y } = this.toAffine();
-        const bytes = Fp2.toBytes(y);
-        bytes[bytes.length - 1] |= isOdd(x) ? 128 : 0;
-        return bytes;
-      }
-      toHex() {
-        return bytesToHex2(this.toBytes());
-      }
-      toString() {
-        return `<Point ${this.is0() ? "ZERO" : this.toHex()}>`;
-      }
-    }
-    const normalize = (points) => normalizeZ(Point, points);
-    const wnaf = new ScalarMultiplier(Point, randomBytes4);
-    if (wnaf.bits >= 6)
-      Point.BASE.precompute(6);
-    Object.freeze(Point.prototype);
-    Object.freeze(Point);
-    return Point;
-  }
-  function eddsa(Point, cHash, eddsaOpts = {}) {
-    validatePointCons(Point);
-    if (typeof cHash !== "function")
-      throw new Error('"hash" function param is required');
-    const hash = cHash;
-    const opts = eddsaOpts;
-    validateObject(opts, {}, {
-      adjustScalarBytes: "function",
-      randomBytes: "function",
-      domain: "function",
-      prehash: "function",
-      zip215: "boolean",
-      mapToCurve: "function",
-      toMontgomery: "function",
-      toMontgomerySecret: "function"
-    });
-    const { prehash } = opts;
-    const { BASE, Fp: Fp2, Fn: Fn2 } = Point;
-    const outputLen = hash.outputLen;
-    const expectedLen = 2 * Fp2.BYTES;
-    if (outputLen !== void 0) {
-      asafenumber(outputLen, "hash.outputLen");
-      if (outputLen !== expectedLen)
-        throw new Error(`hash.outputLen must be ${expectedLen}, got ${outputLen}`);
-    }
-    const randomBytes4 = opts.randomBytes === void 0 ? randomBytes2 : opts.randomBytes;
-    const toMontgomery2 = opts.toMontgomery;
-    const toMontgomerySecret2 = opts.toMontgomerySecret;
-    const adjustScalarBytes2 = opts.adjustScalarBytes === void 0 ? (bytes) => bytes : opts.adjustScalarBytes;
-    const domain = opts.domain === void 0 ? (data, ctx, phflag) => {
-      abool(phflag, "phflag");
-      if (ctx.length || phflag)
-        throw new Error("Contexts/pre-hash are not supported");
-      return data;
-    } : opts.domain;
-    function modN_LE(hash2) {
-      return Fn2.create(bytesToNumberLE(hash2));
-    }
-    function getPrivateScalar(key) {
-      const len = lengths.secretKey;
-      abytes2(key, lengths.secretKey, "secretKey");
-      const hashed = abytes2(hash(key), 2 * len, "hashedSecretKey");
-      const head = adjustScalarBytes2(hashed.slice(0, len));
-      const prefix = hashed.slice(len, 2 * len);
-      const scalar = modN_LE(head);
-      return { head, prefix, scalar };
-    }
-    function getExtendedPublicKey(secretKey) {
-      const { head, prefix, scalar } = getPrivateScalar(secretKey);
-      const point = BASE.multiply(scalar);
-      const pointBytes = point.toBytes();
-      return { head, prefix, scalar, point, pointBytes };
-    }
-    function getPublicKey(secretKey) {
-      return getExtendedPublicKey(secretKey).pointBytes;
-    }
-    function hashDomainToScalar(context = Uint8Array.of(), ...msgs) {
-      const msg = concatBytes2(...msgs);
-      return modN_LE(hash(domain(msg, abytes2(context, void 0, "context"), !!prehash)));
-    }
-    function sign(msg, secretKey, options = {}) {
-      validateObject(options, {}, {}, "options");
-      msg = copyBytes(abytes2(msg, void 0, "message"));
-      if (prehash)
-        msg = prehash(msg);
-      const { prefix, scalar, pointBytes } = getExtendedPublicKey(secretKey);
-      const r = hashDomainToScalar(options.context, prefix, msg);
-      const R = BASE.multiply(r).toBytes();
-      const k = hashDomainToScalar(options.context, R, pointBytes, msg);
-      const s = Fn2.create(r + k * scalar);
-      if (!Fn2.isValid(s))
-        throw new Error("sign failed: invalid s");
-      const rs = concatBytes2(R, Fn2.toBytes(s));
-      return abytes2(rs, lengths.signature, "result");
-    }
-    const verifyOpts = {
-      zip215: opts.zip215
-    };
-    function verify(sig, msg, publicKey, options = verifyOpts) {
-      validateObject(options);
-      const { context } = options;
-      const zip215 = options.zip215 === void 0 ? !!verifyOpts.zip215 : options.zip215;
-      const len = lengths.signature;
-      sig = abytes2(sig, len, "signature");
-      msg = abytes2(msg, void 0, "message");
-      publicKey = abytes2(publicKey, lengths.publicKey, "publicKey");
-      if (zip215 !== void 0)
-        abool(zip215, "zip215");
-      if (prehash)
-        msg = prehash(msg);
-      const mid = len / 2;
-      const r = sig.subarray(0, mid);
-      const s = bytesToNumberLE(sig.subarray(mid, len));
-      let A, R, SB;
-      try {
-        A = Point.fromBytes(publicKey, zip215);
-        R = Point.fromBytes(r, zip215);
-        SB = BASE.multiplyUnsafe(s);
-      } catch (error) {
-        return false;
-      }
-      if (!zip215 && A.isSmallOrder())
-        return false;
-      const k = hashDomainToScalar(context, r, publicKey, msg);
-      const RkA = R.add(A.multiplyUnsafe(k));
-      return RkA.subtract(SB).clearCofactor().is0();
-    }
-    const _size = Fp2.BYTES;
-    const lengths = {
-      secretKey: _size,
-      publicKey: _size,
-      signature: 2 * _size,
-      seed: _size
-    };
-    function randomSecretKey(seed) {
-      seed = seed === void 0 ? randomBytes4(lengths.seed) : seed;
-      return abytes2(seed, lengths.seed, "seed");
-    }
-    function isValidSecretKey(key) {
-      return isBytes2(key) && key.length === lengths.secretKey;
-    }
-    function isValidPublicKey(key, zip215) {
-      try {
-        return !!Point.fromBytes(key, zip215 === void 0 ? verifyOpts.zip215 : zip215);
-      } catch (error) {
-        return false;
-      }
-    }
-    const utils = {
-      getExtendedPublicKey,
-      randomSecretKey,
-      isValidSecretKey,
-      isValidPublicKey,
-      /** Converts an Edwards public key to a companion Montgomery public key. */
-      toMontgomery(publicKey) {
-        if (toMontgomery2 === void 0)
-          throw new Error("Montgomery conversion is not supported for this curve");
-        return toMontgomery2(Point.fromBytes(publicKey));
-      },
-      toMontgomerySecret(secretKey) {
-        if (toMontgomerySecret2 === void 0)
-          throw new Error("Montgomery conversion is not supported for this curve");
-        return toMontgomerySecret2(secretKey);
-      }
-    };
-    Object.freeze(lengths);
-    Object.freeze(utils);
-    return Object.freeze({
-      keygen: createKeygen(randomSecretKey, getPublicKey),
-      getPublicKey,
-      sign,
-      verify,
-      utils,
-      Point,
-      lengths
-    });
-  }
-  var _0n4, _1n4, _2n2, _4n3, _8n2, PrimeEdwardsPoint;
-  var init_edwards = __esm({
-    "node_modules/@noble/curves/abstract/edwards.js"() {
-      init_utils2();
-      init_curve();
-      init_modular();
-      /*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
-      _0n4 = /* @__PURE__ */ BigInt(0);
-      _1n4 = /* @__PURE__ */ BigInt(1);
-      _2n2 = /* @__PURE__ */ BigInt(2);
-      _4n3 = /* @__PURE__ */ BigInt(4);
-      _8n2 = /* @__PURE__ */ BigInt(8);
-      PrimeEdwardsPoint = class {
-        static BASE;
-        static ZERO;
-        static Fp;
-        static Fn;
-        ep;
-        /**
-         * Wrap one internal Edwards representative directly.
-         * This is not a canonical encoding boundary: alternate Edwards
-         * representatives may still describe the same abstract wrapper element.
-         */
-        constructor(ep) {
-          this.ep = ep;
-        }
-        // Static methods that must be implemented by subclasses
-        static fromBytes(_bytes) {
-          notImplemented();
-        }
-        static fromHex(_hex) {
-          notImplemented();
-        }
-        get x() {
-          return this.toAffine().x;
-        }
-        get y() {
-          return this.toAffine().y;
-        }
-        // Common implementations
-        clearCofactor() {
-          return this;
-        }
-        assertValidity() {
-          this.ep.assertValidity();
-        }
-        /**
-         * Return affine coordinates of the current internal Edwards representative.
-         * This is a convenience helper, not a canonical Ristretto/Decaf encoding.
-         * Equal abstract elements may expose different `x` / `y`; use
-         * `toBytes()` / `fromBytes()` for canonical roundtrips.
-         */
-        toAffine(invertedZ) {
-          return this.ep.toAffine(invertedZ);
-        }
-        toHex() {
-          return bytesToHex2(this.toBytes());
-        }
-        toString() {
-          return this.toHex();
-        }
-        isTorsionFree() {
-          return true;
-        }
-        isSmallOrder() {
-          return false;
-        }
-        add(other) {
-          this.assertSame(other);
-          return this.init(this.ep.add(other.ep));
-        }
-        subtract(other) {
-          this.assertSame(other);
-          return this.init(this.ep.subtract(other.ep));
-        }
-        multiply(scalar) {
-          return this.init(this.ep.multiply(scalar));
-        }
-        multiplyUnsafe(scalar) {
-          return this.init(this.ep.multiplyUnsafe(scalar));
-        }
-        double() {
-          return this.init(this.ep.double());
-        }
-        negate() {
-          return this.init(this.ep.negate());
-        }
-        precompute(windowSize, isLazy) {
-          this.ep.precompute(windowSize, isLazy);
-          return this;
-        }
-      };
-    }
-  });
-
-  // node_modules/@noble/curves/abstract/fft.js
-  function checkU32(n, title = "n") {
-    if (typeof n !== "number")
-      throw new TypeError(`wrong u32 integer "${title}": expected number, got type=${typeof n}`);
-    if (!Number.isSafeInteger(n) || n < 0 || n > 4294967295)
-      throw new RangeError(`wrong u32 integer "${title}": expected 0..4294967295, got ${n}`);
-    return n;
-  }
-  function isPowerOfTwo(x) {
-    checkU32(x, "x");
-    return (x & x - 1) === 0 && x !== 0;
-  }
-  function nextPowerOfTwo(n) {
-    checkU32(n);
-    if (n <= 1)
-      return 1;
-    if (n > 2147483648)
-      throw new Error("nextPowerOfTwo overflow: result does not fit u32");
-    return 1 << log2(n - 1) + 1 >>> 0;
-  }
-  function log2(n) {
-    checkU32(n);
-    return 31 - Math.clz32(n);
-  }
-  function poly(field, roots, create, fft, length) {
-    validateField(field);
-    const F = field;
-    const _create = create || ((len, elm) => new Array(len).fill(elm ?? F.ZERO));
-    const isPoly = (x) => {
-      if (Array.isArray(x))
-        return true;
-      if (!ArrayBuffer.isView(x))
-        return false;
-      const v = x;
-      return typeof v.length === "number" && typeof v.slice === "function" && typeof v[Symbol.iterator] === "function";
-    };
-    const checkPoly = (title, value) => {
-      if (!isPoly(value))
-        throw new TypeError(`"${title}" expected polynomial, got type=${typeof value}`);
-    };
-    const checkLength = (a, b) => {
-      checkPoly("a", a);
-      const L = a.length;
-      if (b !== void 0) {
-        checkPoly("b", b);
-        if (b.length !== L)
-          throw new Error(`poly: mismatched lengths ${L} vs ${b.length}`);
-      }
-      if (length !== void 0 && L !== length)
-        throw new Error(`poly: expected fixed length ${length}, got ${L}`);
-      return L;
-    };
-    function findOmegaIndex(x, n, brp = false, weights) {
-      if (!isPowerOfTwo(n))
-        throw new Error("poly.lagrange: expected power of two length, got " + n);
-      const omega = weights || (brp ? roots.brp(log2(n)) : roots.roots(log2(n)));
-      for (let i = 0; i < n; i++)
-        if (F.eql(x, omega[i]))
-          return i;
-      return -1;
-    }
-    return {
-      roots,
-      create: _create,
-      length,
-      extend: (a, len) => {
-        checkLength(a);
-        const out = _create(len, F.ZERO);
-        for (let i = 0; i < Math.min(a.length, len); i++)
-          out[i] = a[i];
-        return out;
-      },
-      degree: (a) => {
-        checkLength(a);
-        for (let i = a.length - 1; i >= 0; i--)
-          if (!F.is0(a[i]))
-            return i;
-        return -1;
-      },
-      add: (a, b) => {
-        const len = checkLength(a, b);
-        const out = _create(len);
-        for (let i = 0; i < len; i++)
-          out[i] = F.add(a[i], b[i]);
-        return out;
-      },
-      sub: (a, b) => {
-        const len = checkLength(a, b);
-        const out = _create(len);
-        for (let i = 0; i < len; i++)
-          out[i] = F.sub(a[i], b[i]);
-        return out;
-      },
-      dot: (a, b) => {
-        const len = checkLength(a, b);
-        const out = _create(len);
-        for (let i = 0; i < len; i++)
-          out[i] = F.mul(a[i], b[i]);
-        return out;
-      },
-      mul: (a, b) => {
-        if (isPoly(b)) {
-          const len = checkLength(a, b);
-          if (fft) {
-            const A = fft.direct(a, false, true);
-            const B = fft.direct(b, false, true);
-            for (let i = 0; i < A.length; i++)
-              A[i] = F.mul(A[i], B[i]);
-            return fft.inverse(A, true, false);
-          } else {
-            const res = _create(len);
-            for (let i = 0; i < len; i++) {
-              for (let j = 0; j < len; j++) {
-                const k = (i + j) % len;
-                res[k] = F.add(res[k], F.mul(a[i], b[j]));
-              }
-            }
-            return res;
-          }
-        } else {
-          const out = _create(checkLength(a));
-          for (let i = 0; i < out.length; i++)
-            out[i] = F.mul(a[i], b);
-          return out;
-        }
-      },
-      convolve(a, b) {
-        checkPoly("a", a);
-        checkPoly("b", b);
-        const len = nextPowerOfTwo(a.length + b.length - 1);
-        return this.mul(this.extend(a, len), this.extend(b, len));
-      },
-      shift(p, factor) {
-        checkPoly("p", p);
-        const out = _create(p.length);
-        if (length !== void 0 && p.length !== length)
-          throw new Error(`poly: expected fixed length ${length}, got ${p.length}`);
-        if (!p.length)
-          return out;
-        out[0] = p[0];
-        for (let i = 1, power = F.ONE; i < p.length; i++) {
-          power = F.mul(power, factor);
-          out[i] = F.mul(p[i], power);
-        }
-        return out;
-      },
-      clone: (a) => {
-        checkLength(a);
-        const out = _create(a.length);
-        for (let i = 0; i < a.length; i++)
-          out[i] = a[i];
-        return out;
-      },
-      eval: (a, basis) => {
-        checkLength(a, basis);
-        let acc = F.ZERO;
-        for (let i = 0; i < a.length; i++)
-          acc = F.add(acc, F.mul(a[i], basis[i]));
-        return acc;
-      },
-      monomial: {
-        basis: (x, n) => {
-          const out = _create(n);
-          let pow3 = F.ONE;
-          for (let i = 0; i < n; i++) {
-            out[i] = pow3;
-            pow3 = F.mul(pow3, x);
-          }
-          return out;
-        },
-        eval: (a, x) => {
-          checkLength(a);
-          let acc = F.ZERO;
-          for (let i = a.length - 1; i >= 0; i--)
-            acc = F.add(F.mul(acc, x), a[i]);
-          return acc;
-        }
-      },
-      lagrange: {
-        basis: (x, n, brp = false, weights) => {
-          if (!isPowerOfTwo(n))
-            throw new Error("poly.lagrange: expected power of two length, got " + n);
-          const bits = log2(n);
-          const cache = weights || (brp ? roots.brp(bits) : roots.roots(bits));
-          const out = _create(n);
-          const idx = findOmegaIndex(x, n, brp, weights);
-          if (idx !== -1) {
-            out[idx] = F.ONE;
-            return out;
-          }
-          const tm = F.pow(x, BigInt(n));
-          const c = F.mul(F.sub(tm, F.ONE), F.inv(BigInt(n)));
-          const denom = _create(n);
-          for (let i = 0; i < n; i++)
-            denom[i] = F.sub(x, cache[i]);
-          const inv = F.invertBatch(denom);
-          for (let i = 0; i < n; i++)
-            out[i] = F.mul(c, F.mul(cache[i], inv[i]));
-          return out;
-        },
-        eval(a, x, brp = false) {
-          checkLength(a);
-          const idx = findOmegaIndex(x, a.length, brp);
-          if (idx !== -1)
-            return a[idx];
-          const L = this.basis(x, a.length, brp);
-          let acc = F.ZERO;
-          for (let i = 0; i < a.length; i++)
-            if (!F.is0(a[i]))
-              acc = F.add(acc, F.mul(a[i], L[i]));
-          return acc;
-        }
-      },
-      vanishing(roots2) {
-        checkPoly("roots", roots2);
-        if (length !== void 0 && roots2.length !== length)
-          throw new Error(`poly: expected fixed length ${length}, got ${roots2.length}`);
-        const out = _create(roots2.length + 1, F.ZERO);
-        out[0] = F.ONE;
-        for (const r of roots2) {
-          const neg = F.neg(r);
-          for (let j = out.length - 1; j > 0; j--)
-            out[j] = F.add(F.mul(out[j], neg), out[j - 1]);
-          out[0] = F.mul(out[0], neg);
-        }
-        return out;
-      }
-    };
-  }
-  var init_fft = __esm({
-    "node_modules/@noble/curves/abstract/fft.js"() {
-      init_modular();
-    }
-  });
-
-  // node_modules/@noble/curves/abstract/hash-to-curve.js
-  function i2osp(value, length) {
-    asafenumber(value);
-    asafenumber(length);
-    if (length < 0 || length > 4)
-      throw new Error("invalid I2OSP length: " + length);
-    if (value < 0 || value > 2 ** (8 * length) - 1)
-      throw new Error("invalid I2OSP input: " + value);
-    const res = Array.from({ length }).fill(0);
-    for (let i = length - 1; i >= 0; i--) {
-      res[i] = value & 255;
-      value >>>= 8;
-    }
-    return new Uint8Array(res);
-  }
-  function strxor(a, b) {
-    const arr = new Uint8Array(a.length);
-    for (let i = 0; i < a.length; i++) {
-      arr[i] = a[i] ^ b[i];
-    }
-    return arr;
-  }
-  function normDST(DST) {
-    if (!isBytes2(DST) && typeof DST !== "string")
-      throw new Error("DST must be Uint8Array or ascii string");
-    const dst = typeof DST === "string" ? asciiToBytes(DST) : DST;
-    if (dst.length === 0)
-      throw new Error("DST must be non-empty");
-    return dst;
-  }
-  function expand_message_xmd(msg, DST, lenInBytes, H) {
-    abytes2(msg);
-    asafenumber(lenInBytes);
-    if (typeof H !== "function")
-      throw new Error("expand_message_xmd: expected hash function");
-    asafenumber(H.outputLen, "hash.outputLen");
-    asafenumber(H.blockLen, "hash.blockLen");
-    DST = normDST(DST);
-    if (DST.length > 255)
-      DST = H(concatBytes2(asciiToBytes("H2C-OVERSIZE-DST-"), DST));
-    const { outputLen: b_in_bytes, blockLen: r_in_bytes } = H;
-    const ell = Math.ceil(lenInBytes / b_in_bytes);
-    if (lenInBytes > 65535 || ell > 255)
-      throw new Error("expand_message_xmd: invalid lenInBytes");
-    const DST_prime = concatBytes2(DST, i2osp(DST.length, 1));
-    const Z_pad = new Uint8Array(r_in_bytes);
-    const l_i_b_str = i2osp(lenInBytes, 2);
-    const b = new Array(ell);
-    const b_0 = H(concatBytes2(Z_pad, msg, l_i_b_str, i2osp(0, 1), DST_prime));
-    b[0] = H(concatBytes2(b_0, i2osp(1, 1), DST_prime));
-    for (let i = 1; i < ell; i++) {
-      const args = [strxor(b_0, b[i - 1]), i2osp(i + 1, 1), DST_prime];
-      b[i] = H(concatBytes2(...args));
-    }
-    const pseudo_random_bytes = concatBytes2(...b);
-    return pseudo_random_bytes.slice(0, lenInBytes);
-  }
-  function expand_message_xof(msg, DST, lenInBytes, k, H) {
-    abytes2(msg);
-    asafenumber(lenInBytes);
-    asafenumber(k, "k");
-    if (k < 0)
-      throw new Error("expand_message_xof: invalid k");
-    if (typeof H !== "function")
-      throw new Error("expand_message_xof: expected XOF function");
-    if (typeof H.create !== "function")
-      throw new Error("expand_message_xof: expected XOF create");
-    DST = normDST(DST);
-    if (lenInBytes < 0 || lenInBytes > 65535)
-      throw new Error("expand_message_xof: invalid lenInBytes");
-    if (DST.length > 255) {
-      const dkLen = Math.ceil(2 * k / 8);
-      DST = H.create({ dkLen }).update(asciiToBytes("H2C-OVERSIZE-DST-")).update(DST).digest();
-    }
-    if (DST.length > 255)
-      throw new Error("expand_message_xof: invalid DST");
-    return H.create({ dkLen: lenInBytes }).update(msg).update(i2osp(lenInBytes, 2)).update(DST).update(i2osp(DST.length, 1)).digest();
-  }
-  function hash_to_field(msg, count, options) {
-    validateObject(options, {
-      p: "bigint",
-      m: "number",
-      k: "number",
-      hash: "function"
-    });
-    const { p, k, m, hash, expand, DST } = options;
-    asafenumber(hash.outputLen, "valid hash");
-    abytes2(msg);
-    asafenumber(count);
-    asafenumber(m, "m");
-    asafenumber(k, "k");
-    if (p <= BigInt(1))
-      throw new Error("hash_to_field: expected valid field characteristic");
-    if (count < 1)
-      throw new Error("hash_to_field: expected count >= 1");
-    if (m < 1)
-      throw new Error("hash_to_field: expected m >= 1");
-    if (k < 0)
-      throw new Error("hash_to_field: invalid k");
-    const log2p = p.toString(2).length;
-    const L = Math.ceil((log2p + k) / 8);
-    const len_in_bytes = count * m * L;
-    let prb;
-    if (expand === "xmd") {
-      prb = expand_message_xmd(msg, DST, len_in_bytes, hash);
-    } else if (expand === "xof") {
-      prb = expand_message_xof(msg, DST, len_in_bytes, k, hash);
-    } else if (expand === "_internal_pass") {
-      prb = msg;
-    } else {
-      throw new Error('expand must be "xmd" or "xof"');
-    }
-    const u = new Array(count);
-    for (let i = 0; i < count; i++) {
-      const e = new Array(m);
-      for (let j = 0; j < m; j++) {
-        const elm_offset = L * (j + i * m);
-        const tv = prb.subarray(elm_offset, elm_offset + L);
-        e[j] = mod(os2ip(tv), p);
-      }
-      u[i] = e;
-    }
-    return u;
-  }
-  function createHasher2(Point, mapToCurve, defaults) {
-    if (typeof mapToCurve !== "function")
-      throw new Error("mapToCurve() must be defined");
-    validateObject(defaults);
-    const snapshot = (src) => Object.freeze({
-      ...src,
-      DST: isBytes2(src.DST) ? copyBytes(src.DST) : src.DST,
-      ...src.encodeDST === void 0 ? {} : { encodeDST: isBytes2(src.encodeDST) ? copyBytes(src.encodeDST) : src.encodeDST }
-    });
-    const safeDefaults = snapshot(defaults);
-    const dstOverride = (options) => options && options.DST !== void 0 ? { DST: options.DST } : void 0;
-    function map(num) {
-      return Point.fromAffine(mapToCurve(num));
-    }
-    function clear(initial) {
-      const P = initial.clearCofactor();
-      if (P.equals(Point.ZERO))
-        return Point.ZERO;
-      P.assertValidity();
-      return P;
-    }
-    return Object.freeze({
-      get defaults() {
-        return snapshot(safeDefaults);
-      },
-      Point,
-      hashToCurve(msg, options) {
-        const opts = Object.assign({}, safeDefaults, dstOverride(options));
-        const u = hash_to_field(msg, 2, opts);
-        const u0 = map(u[0]);
-        const u1 = map(u[1]);
-        return clear(u0.add(u1));
-      },
-      encodeToCurve(msg, options) {
-        const optsDst = safeDefaults.encodeDST === void 0 ? {} : { DST: safeDefaults.encodeDST };
-        const opts = Object.assign({}, safeDefaults, optsDst, dstOverride(options));
-        const u = hash_to_field(msg, 1, opts);
-        const u0 = map(u[0]);
-        return clear(u0);
-      },
-      /** See {@link H2CHasher} */
-      mapToCurve(scalars) {
-        if (safeDefaults.m === 1) {
-          if (typeof scalars !== "bigint")
-            throw new Error("expected bigint (m=1)");
-          return clear(map([scalars]));
-        }
-        if (!Array.isArray(scalars))
-          throw new Error("expected array of bigints");
-        if (scalars.length !== safeDefaults.m)
-          throw new Error(`expected array of ${safeDefaults.m} bigints`);
-        for (const i of scalars)
-          if (typeof i !== "bigint")
-            throw new Error("expected array of bigints");
-        return clear(map(scalars));
-      },
-      // hash_to_scalar can produce 0: https://www.rfc-editor.org/errata/eid8393
-      // RFC 9380, draft-irtf-cfrg-bbs-signatures-08. Default scalar DST is the shared generic
-      // `HashToScalar-` prefix above unless the caller overrides it per invocation.
-      hashToScalar(msg, options) {
-        const N = Point.Fn.ORDER;
-        const opts = Object.assign({}, safeDefaults, { DST: _DST_scalar }, dstOverride(options), {
-          p: N,
-          m: 1
-        });
-        return hash_to_field(msg, 1, opts)[0][0];
-      }
-    });
-  }
-  var os2ip, _DST_scalar;
-  var init_hash_to_curve = __esm({
-    "node_modules/@noble/curves/abstract/hash-to-curve.js"() {
-      init_utils2();
-      init_modular();
-      os2ip = bytesToNumberBE;
-      _DST_scalar = "HashToScalar-";
-    }
-  });
-
-  // node_modules/@noble/curves/abstract/frost.js
-  function createFROST(opts) {
-    validateObject(opts, {
-      name: "string",
-      hash: "function"
-    }, {
-      hashToScalar: "function",
-      validatePoint: "function",
-      parsePublicKey: "function",
-      adjustScalar: "function",
-      adjustPoint: "function",
-      challenge: "function",
-      adjustNonces: "function",
-      adjustSecret: "function",
-      adjustPublic: "function",
-      adjustGroupCommitmentShare: "function",
-      adjustTx: "object",
-      adjustDKG: "function"
-    });
-    validatePointCons(opts.Point);
-    const { Point, validatePoint, parsePublicKey, adjustScalar, adjustPoint: adjustPointHook, challenge, adjustNonces, adjustSecret, adjustPublic, adjustGroupCommitmentShare, adjustDKG } = opts;
-    const Fn2 = opts.Fn === void 0 ? Point.Fn : opts.Fn;
-    const adjustTx = opts.adjustTx === void 0 ? void 0 : { encode: opts.adjustTx.encode, decode: opts.adjustTx.decode };
-    if (adjustTx)
-      validateObject(adjustTx, { encode: "function", decode: "function" });
-    const hashBytes = opts.hash;
-    const hashToScalar = opts.hashToScalar === void 0 ? (msg, opts2 = { DST: new Uint8Array() }) => {
-      const t2 = hashBytes(concatBytes2(opts2.DST, msg));
-      return Fn2.create(Fn2.isLE ? bytesToNumberLE(t2) : bytesToNumberBE(t2));
-    } : opts.hashToScalar;
-    const H1Prefix = utf8ToBytes(opts.H1 !== void 0 ? opts.H1 : opts.name + "rho");
-    const H2Prefix = utf8ToBytes(opts.H2 !== void 0 ? opts.H2 : opts.name + "chal");
-    const H3Prefix = utf8ToBytes(opts.H3 !== void 0 ? opts.H3 : opts.name + "nonce");
-    const H4Prefix = utf8ToBytes(opts.H4 !== void 0 ? opts.H4 : opts.name + "msg");
-    const H5Prefix = utf8ToBytes(opts.H5 !== void 0 ? opts.H5 : opts.name + "com");
-    const HDKGPrefix = utf8ToBytes(opts.HDKG !== void 0 ? opts.HDKG : opts.name + "dkg");
-    const HIDPrefix = utf8ToBytes(opts.HID !== void 0 ? opts.HID : opts.name + "id");
-    const H1 = (msg) => hashToScalar(msg, { DST: H1Prefix });
-    const H2 = (msg) => hashToScalar(msg, { DST: H2Prefix });
-    const H3 = (msg) => hashToScalar(msg, { DST: H3Prefix });
-    const H4 = (msg) => hashBytes(concatBytes2(H4Prefix, msg));
-    const H5 = (msg) => hashBytes(concatBytes2(H5Prefix, msg));
-    const HDKG = (msg) => hashToScalar(msg, { DST: HDKGPrefix });
-    const HID = (msg) => hashToScalar(msg, { DST: HIDPrefix });
-    const randomScalar = (rng = randomBytes2) => {
-      if (typeof rng !== "function")
-        throw new TypeError('"rng" expected function, got type=' + typeof rng);
-      const t2 = mapHashToField(rng(getMinHashLength(Fn2.ORDER)), Fn2.ORDER, Fn2.isLE);
-      return Fn2.isLE ? bytesToNumberLE(t2) : bytesToNumberBE(t2);
-    };
-    const serializePoint = (p) => p.toBytes();
-    const validatePublicPoint = (p) => {
-      p.assertValidity();
-      if (p.is0())
-        throw new Error("invalid point: identity");
-      if (!p.isTorsionFree())
-        throw new Error("bad point: not in prime-order subgroup");
-      if (validatePoint)
-        validatePoint(p);
-      return p;
-    };
-    const parsePoint = (bytes) => validatePublicPoint(Point.fromBytes(bytes));
-    const nonceCommitments = (identifier, nonces) => ({
-      identifier,
-      hiding: serializePoint(Point.BASE.multiply(Fn2.fromBytes(nonces.hiding))),
-      binding: serializePoint(Point.BASE.multiply(Fn2.fromBytes(nonces.binding)))
-    });
-    const adjustPoint = adjustPointHook === void 0 ? (n) => n : adjustPointHook;
-    const validateIdentifier = (n) => {
-      if (!Fn2.isValid(n) || Fn2.is0(n))
-        throw new Error("Invalid identifier " + n);
-      return n;
-    };
-    const serializeIdentifier = (id) => bytesToHex2(Fn2.toBytes(validateIdentifier(id)));
-    const parseIdentifier = (id, title = "identifier") => {
-      astring(id, title);
-      const n = validateIdentifier(Fn2.fromBytes(hexToBytes2(id)));
-      if (serializeIdentifier(n) !== id)
-        throw new Error("expected canonical identifier hex");
-      return n;
-    };
-    const copyRound1Package = (p) => ({
-      identifier: serializeIdentifier(parseIdentifier(p.identifier)),
-      commitment: p.commitment.map((c) => copyBytes(c)),
-      proofOfKnowledge: copyBytes(p.proofOfKnowledge)
-    });
-    const canonicalRound1Packages = (packages) => {
-      const snapshot = packages.map(copyRound1Package);
-      snapshot.sort((a, b) => {
-        const ai = parseIdentifier(a.identifier);
-        const bi = parseIdentifier(b.identifier);
-        return ai < bi ? -1 : ai > bi ? 1 : 0;
-      });
-      return snapshot;
-    };
-    const equalRound1Transcripts = (a, b) => {
-      if (a.length !== b.length)
-        return false;
-      for (let i = 0; i < a.length; i++) {
-        const p = a[i];
-        const q = b[i];
-        if (p.identifier !== q.identifier || p.commitment.length !== q.commitment.length)
-          return false;
-        for (let j = 0; j < p.commitment.length; j++) {
-          if (!equalBytes(p.commitment[j], q.commitment[j]))
-            return false;
-        }
-        if (!equalBytes(p.proofOfKnowledge, q.proofOfKnowledge))
-          return false;
-      }
-      return true;
-    };
-    const Signature = {
-      // RFC 9591 Appendix A encodes signatures canonically as
-      // SerializeElement(R) || SerializeScalar(z).
-      encode: (R, z) => {
-        let res = concatBytes2(serializePoint(R), Fn2.toBytes(z));
-        if (adjustTx)
-          res = adjustTx.encode(res);
-        return res;
-      },
-      decode: (sig) => {
-        if (adjustTx)
-          sig = adjustTx.decode(sig);
-        const Rbytes = sig.subarray(0, -Fn2.BYTES);
-        const R = parsePoint(Rbytes);
-        if (serializePoint(R).length !== Rbytes.length)
-          throw new Error("invalid signature encoding");
-        const z = Fn2.fromBytes(sig.subarray(-Fn2.BYTES));
-        return { R, z };
-      }
-    };
-    const genPointScalarPair = (rng = randomBytes2) => {
-      let n = randomScalar(rng);
-      if (adjustScalar)
-        n = adjustScalar(n);
-      let p = Point.BASE.multiply(n);
-      return { scalar: n, point: p };
-    };
-    const nrErr = "roots are unavailable in FROST polynomial mode";
-    const noRoots = {
-      info: { G: Fn2.ZERO, oddFactor: Fn2.ZERO, powerOfTwo: 0 },
-      roots() {
-        throw new Error(nrErr);
-      },
-      brp() {
-        throw new Error(nrErr);
-      },
-      inverse() {
-        throw new Error(nrErr);
-      },
-      omega() {
-        throw new Error(nrErr);
-      },
-      clear() {
-      }
-    };
-    const Poly = poly(Fn2, noRoots);
-    const msm = (points, scalars) => mulAddUnsafe(Point, points, scalars);
-    const polynomialEvaluate = (x, coeffs) => {
-      if (!coeffs.length)
-        throw new Error("empty coefficients");
-      return Poly.monomial.eval(coeffs, x);
-    };
-    const deriveInterpolatingValue = (L, xi) => {
-      const err = "invalid parameters";
-      if (!L.some((x) => Fn2.eql(x, xi)))
-        throw new Error(err);
-      const Lset = new Set(L);
-      if (Lset.size !== L.length)
-        throw new Error(err);
-      if (!Lset.has(xi))
-        throw new Error(err);
-      let num = Fn2.ONE;
-      let den = Fn2.ONE;
-      for (const x of L) {
-        if (Fn2.eql(x, xi))
-          continue;
-        num = Fn2.mul(num, x);
-        den = Fn2.mul(den, Fn2.sub(x, xi));
-      }
-      return Fn2.div(num, den);
-    };
-    const evalutateVSS = (identifier, commitment) => {
-      const monomial = Poly.monomial.basis(identifier, commitment.length);
-      return msm(commitment, monomial);
-    };
-    const generateSecretPolynomial = (signers, secret, coeffs, rng = randomBytes2) => {
-      validateSigners(signers);
-      if (secret !== void 0)
-        abytes2(secret, Fn2.BYTES, "secret");
-      if (coeffs !== void 0)
-        aarray(coeffs, "coeffs");
-      if (typeof rng !== "function")
-        throw new TypeError('"rng" expected function, got type=' + typeof rng);
-      const secretScalar = secret === void 0 ? randomScalar(rng) : Fn2.fromBytes(secret);
-      if (!coeffs) {
-        coeffs = [];
-        for (let i = 0; i < signers.min - 1; i++)
-          coeffs.push(randomScalar(rng));
-      }
-      if (coeffs.length !== signers.min - 1)
-        throw new Error("wrong coefficients length");
-      const coefficients = [secretScalar, ...coeffs];
-      const commitment = coefficients.map((i) => Point.BASE.multiply(i));
-      return { coefficients, commitment, secret: secretScalar };
-    };
-    const ProofOfKnowledge = {
-      challenge: (id, verKey, R) => HDKG(concatBytes2(Fn2.toBytes(id), serializePoint(verKey), serializePoint(R))),
-      compute(id, coefficents, commitments, rng = randomBytes2) {
-        if (coefficents.length < 1)
-          throw new Error("coefficients should have at least one element");
-        const { point: R, scalar: k } = genPointScalarPair(rng);
-        const verKey = commitments[0];
-        const c = this.challenge(id, verKey, R);
-        const mu = Fn2.add(k, Fn2.mul(coefficents[0], c));
-        return Signature.encode(R, mu);
-      },
-      validate(id, commitment, proof) {
-        if (commitment.length < 1)
-          throw new Error("commitment should have at least one element");
-        const { R, z } = Signature.decode(proof);
-        const phi = parsePoint(commitment[0]);
-        const c = this.challenge(id, phi, R);
-        if (!R.equals(Point.BASE.multiplyUnsafe(z).subtract(phi.multiplyUnsafe(c))))
-          throw new Error("invalid proof of knowledge");
-      }
-    };
-    const Basic = {
-      challenge: (R, PK, msg) => {
-        if (challenge)
-          return challenge(R, PK, msg);
-        return H2(concatBytes2(serializePoint(R), serializePoint(PK), msg));
-      },
-      sign(msg, sk, rng = randomBytes2) {
-        const { point: R, scalar: r } = genPointScalarPair(rng);
-        const PK = Point.BASE.multiply(sk);
-        const c = this.challenge(R, PK, msg);
-        const z = Fn2.add(r, Fn2.mul(c, sk));
-        return [R, z];
-      },
-      verify(msg, R, z, PK) {
-        if (adjustPointHook)
-          PK = adjustPointHook(PK);
-        if (adjustPointHook)
-          R = adjustPointHook(R);
-        const c = this.challenge(R, PK, msg);
-        const zB = Point.BASE.multiplyUnsafe(z);
-        const cA = PK.multiplyUnsafe(c);
-        let check = zB.subtract(cA).subtract(R);
-        if (check.clearCofactor)
-          check = check.clearCofactor();
-        return Point.ZERO.equals(check);
-      }
-    };
-    const validateSecretShare = (identifier, commitment, signingShare) => {
-      if (!Point.BASE.multiply(signingShare).equals(evalutateVSS(identifier, commitment)))
-        throw new Error("invalid secret share");
-    };
-    const Identifier = {
-      fromNumber(n) {
-        if (!Number.isSafeInteger(n))
-          throw new Error("expected safe interger");
-        return serializeIdentifier(BigInt(n));
-      },
-      // Not in spec, but in FROST implementation,
-      // seems useful and nice, no need to sync identifiers (would require more interactions)
-      derive(s) {
-        astring(s, "s");
-        return serializeIdentifier(HID(utf8ToBytes(s)));
-      }
-    };
-    const generateNonce = (secret, rng = randomBytes2) => H3(concatBytes2(rng(32), Fn2.toBytes(secret)));
-    const getGroupCommitment = (GPK, commitmentList, msg) => {
-      const CL = commitmentList.map((i) => [
-        i.identifier,
-        parseIdentifier(i.identifier),
-        parsePoint(i.hiding),
-        parsePoint(i.binding)
-      ]);
-      CL.sort((a, b) => a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0);
-      const Cbytes = [];
-      for (const [_, id, hC, bC] of CL)
-        Cbytes.push(Fn2.toBytes(id), serializePoint(hC), serializePoint(bC));
-      const encodedCommitmentHash = H5(concatBytes2(...Cbytes));
-      const rhoPrefix = concatBytes2(serializePoint(GPK), H4(msg), encodedCommitmentHash);
-      const bindingFactors = {};
-      for (const [i, id] of CL) {
-        bindingFactors[i] = H1(concatBytes2(rhoPrefix, Fn2.toBytes(id)));
-      }
-      let hidingSum = Point.ZERO;
-      const points = [];
-      const scalars = [];
-      for (const [i, _, hC, bC] of CL) {
-        if (Point.ZERO.equals(hC) || Point.ZERO.equals(bC))
-          throw new Error("infinity commitment");
-        hidingSum = hidingSum.add(hC);
-        points.push(bC);
-        scalars.push(bindingFactors[i]);
-      }
-      const groupCommitment = hidingSum.add(msm(points, scalars));
-      const identifiers = CL.map((i) => i[1]);
-      return { identifiers, groupCommitment, bindingFactors };
-    };
-    const prepareShare = (PK, commitmentList, msg, identifier) => {
-      const GPK = adjustPoint(parsePoint(PK));
-      const id = parseIdentifier(identifier);
-      const { identifiers, groupCommitment, bindingFactors } = getGroupCommitment(GPK, commitmentList, msg);
-      const bindingFactor = bindingFactors[identifier];
-      const lambda = deriveInterpolatingValue(identifiers, id);
-      const challenge2 = Basic.challenge(groupCommitment, GPK, msg);
-      return { lambda, challenge: challenge2, bindingFactor, groupCommitment };
-    };
-    Object.freeze(Identifier);
-    const frost = {
-      Identifier,
-      // DKG is Distributed Key Generation, not Trusted Dealer Key Generation.
-      DKG: Object.freeze({
-        // NOTE: we allow to pass secret scalar from user side,
-        // this way it can be derived, instead of random generation
-        round1: (id, signers, secret, rng = randomBytes2) => {
-          const idNum = parseIdentifier(id, "id");
-          validateSigners(signers);
-          const { coefficients, commitment } = generateSecretPolynomial(signers, secret, void 0, rng);
-          const proofOfKnowledge = ProofOfKnowledge.compute(idNum, coefficients, commitment, rng);
-          const commitmentBytes = commitment.map(serializePoint);
-          const round1Public = {
-            identifier: serializeIdentifier(idNum),
-            commitment: commitmentBytes,
-            proofOfKnowledge
-          };
-          const round1Secret = {
-            identifier: idNum,
-            coefficients,
-            commitment: commitment.map(serializePoint),
-            // Copy threshold metadata instead of retaining the caller-owned object by reference.
-            signers: { min: signers.min, max: signers.max },
-            step: 1
-          };
-          return { public: round1Public, secret: round1Secret };
-        },
-        round2: (secret, others) => {
-          validateObject(secret, { identifier: "bigint", commitment: "object", signers: "object" }, { coefficients: "object", round1Cache: "object", round2Cache: "object", step: "number" }, "secret");
-          validateSigners(secret.signers, "secret.signers");
-          aarray(others, "others");
-          if (others.length !== secret.signers.max - 1)
-            throw new Error("wrong number of round1 packages");
-          if (!secret.coefficients || secret.step === 3)
-            throw new Error("round3 package used in round2");
-          const authenticatedRound1 = canonicalRound1Packages(others);
-          if (secret.round2Cache !== void 0) {
-            if (secret.round1Cache === void 0 || !equalRound1Transcripts(secret.round1Cache, authenticatedRound1))
-              throw new Error("round1 packages do not match authenticated transcript");
-            return secret.round2Cache;
-          }
-          const res = {};
-          for (const p of authenticatedRound1) {
-            if (p.commitment.length !== secret.signers.min)
-              throw new Error("wrong number of commitments");
-            const id = parseIdentifier(p.identifier);
-            if (id === secret.identifier)
-              throw new Error("duplicate id=" + serializeIdentifier(id));
-            ProofOfKnowledge.validate(id, p.commitment, p.proofOfKnowledge);
-            for (const c of p.commitment)
-              parsePoint(c);
-            if (res[p.identifier])
-              throw new Error("Duplicate id=" + id);
-            const signingShare = Fn2.toBytes(polynomialEvaluate(id, secret.coefficients));
-            res[p.identifier] = {
-              identifier: serializeIdentifier(secret.identifier),
-              signingShare
-            };
-          }
-          secret.round1Cache = authenticatedRound1;
-          secret.round2Cache = res;
-          secret.step = 2;
-          return res;
-        },
-        round3: (secret, round1, round2) => {
-          validateObject(secret, { identifier: "bigint", commitment: "object", signers: "object" }, { coefficients: "object", round1Cache: "object", round2Cache: "object", step: "number" }, "secret");
-          validateSigners(secret.signers, "secret.signers");
-          aarray(round1, "round1");
-          aarray(round2, "round2");
-          if (round1.length !== secret.signers.max - 1)
-            throw new Error("wrong length of round1 packages");
-          if (!secret.coefficients || secret.step !== 2 || !secret.round1Cache)
-            throw new Error("round2 package used in round3");
-          const suppliedRound1 = canonicalRound1Packages(round1);
-          const authenticatedRound1 = secret.round1Cache;
-          if (!equalRound1Transcripts(authenticatedRound1, suppliedRound1))
-            throw new Error("round1 packages do not match authenticated transcript");
-          if (round2.length !== authenticatedRound1.length)
-            throw new Error("wrong length of round2 packages");
-          const merged = {};
-          for (const r1 of authenticatedRound1) {
-            if (!r1.identifier || !r1.commitment)
-              throw new Error("wrong round1 share");
-            merged[r1.identifier] = { ...r1 };
-          }
-          for (const r2 of round2) {
-            if (!r2.identifier || !r2.signingShare)
-              throw new Error("wrong round2 share");
-            if (!merged[r2.identifier])
-              throw new Error("round1 share for " + r2.identifier + " is missing");
-            merged[r2.identifier].signingShare = r2.signingShare;
-          }
-          if (Object.keys(merged).length !== authenticatedRound1.length)
-            throw new Error("mismatch identifiers between rounds");
-          let signingShare = Fn2.ZERO;
-          if (secret.commitment.length !== secret.signers.min)
-            throw new Error("wrong commitments length");
-          const localCommitment = secret.commitment.map(parsePoint);
-          const localShare = polynomialEvaluate(secret.identifier, secret.coefficients);
-          validateSecretShare(secret.identifier, localCommitment, localShare);
-          const localCommitmentBytes = localCommitment.map(serializePoint);
-          const commitments = {
-            [serializeIdentifier(secret.identifier)]: localCommitmentBytes
-          };
-          for (const k in merged) {
-            const v = merged[k];
-            if (!v.signingShare || !v.commitment)
-              throw new Error("mismatch identifiers");
-            const id = parseIdentifier(k);
-            const signingSharePart = Fn2.fromBytes(v.signingShare);
-            const commitment = v.commitment.map(parsePoint);
-            validateSecretShare(secret.identifier, commitment, signingSharePart);
-            signingShare = Fn2.add(signingShare, signingSharePart);
-            const idSer = serializeIdentifier(id);
-            if (commitments[idSer])
-              throw new Error("duplicated id=" + idSer);
-            commitments[idSer] = v.commitment;
-          }
-          signingShare = Fn2.add(signingShare, localShare);
-          const mergedCommitment = new Array(secret.signers.min).fill(Point.ZERO);
-          for (const k in commitments) {
-            const v = commitments[k];
-            if (v.length !== secret.signers.min)
-              throw new Error("wrong commitments length");
-            for (let i = 0; i < v.length; i++)
-              mergedCommitment[i] = mergedCommitment[i].add(parsePoint(v[i]));
-          }
-          const mergedCommitmentBytes = mergedCommitment.map(serializePoint);
-          const verifyingShares = {};
-          for (const k in commitments)
-            verifyingShares[k] = serializePoint(evalutateVSS(parseIdentifier(k), mergedCommitment));
-          let res = {
-            public: {
-              signers: { min: secret.signers.min, max: secret.signers.max },
-              commitments: mergedCommitmentBytes,
-              verifyingShares: Object.fromEntries(Object.entries(verifyingShares).map(([k, v]) => [k, v.slice()]))
-            },
-            secret: {
-              identifier: serializeIdentifier(secret.identifier),
-              signingShare: Fn2.toBytes(signingShare)
-            }
-          };
-          if (adjustDKG)
-            res = adjustDKG(res);
-          for (let i = 0; i < secret.coefficients.length; i++)
-            secret.coefficients[i] -= secret.coefficients[i];
-          delete secret.coefficients;
-          delete secret.round1Cache;
-          delete secret.round2Cache;
-          secret.step = 3;
-          return res;
-        },
-        clean(secret) {
-          validateObject(secret, { identifier: "bigint", commitment: "object", signers: "object" }, { coefficients: "object", round1Cache: "object", round2Cache: "object", step: "number" }, "secret");
-          secret.identifier -= secret.identifier;
-          if (secret.coefficients) {
-            for (let i = 0; i < secret.coefficients.length; i++)
-              secret.coefficients[i] -= secret.coefficients[i];
-          }
-          delete secret.round1Cache;
-          delete secret.round2Cache;
-          secret.step = 3;
-        }
-      }),
-      // Trusted dealer setup
-      // Generates keys for all participants
-      trustedDealer(signers, identifiers, secret, rng = randomBytes2) {
-        validateSigners(signers);
-        if (identifiers === void 0) {
-          identifiers = [];
-          for (let i = 1; i <= signers.max; i++)
-            identifiers.push(Identifier.fromNumber(i));
-        } else {
-          aarray(identifiers, "identifiers");
-          if (identifiers.length !== signers.max)
-            throw new Error("identifiers should be array of " + signers.max);
-        }
-        const identifierNums = {};
-        for (const id of identifiers) {
-          const idNum = parseIdentifier(id);
-          if (id in identifierNums)
-            throw new Error("duplicated id=" + id);
-          identifierNums[id] = idNum;
-        }
-        const sp = generateSecretPolynomial(signers, secret, void 0, rng);
-        const commitmentBytes = sp.commitment.map(serializePoint);
-        const secretShares = {};
-        const verifyingShares = {};
-        for (const id of identifiers) {
-          const signingShare = polynomialEvaluate(identifierNums[id], sp.coefficients);
-          verifyingShares[id] = serializePoint(Point.BASE.multiply(signingShare));
-          secretShares[id] = {
-            identifier: id,
-            signingShare: Fn2.toBytes(signingShare)
-          };
-        }
-        return {
-          public: {
-            signers: { min: signers.min, max: signers.max },
-            commitments: commitmentBytes,
-            verifyingShares
-          },
-          secretShares
-        };
-      },
-      // Validate secret (from trusted dealer or DKG)
-      validateSecret(secret, pub) {
-        validateObject(secret, { identifier: "string", signingShare: "object" }, {}, "secret");
-        abytes2(secret.signingShare, Fn2.BYTES, "secret.signingShare");
-        validateObject(pub, {
-          signers: "object",
-          commitments: "object",
-          verifyingShares: "object"
-        }, {}, "pub");
-        validateSigners(pub.signers, "pub.signers");
-        aarray(pub.commitments, "pub.commitments");
-        const id = parseIdentifier(secret.identifier);
-        const commitment = pub.commitments.map(parsePoint);
-        const signingShare = Fn2.fromBytes(secret.signingShare);
-        validateSecretShare(id, commitment, signingShare);
-      },
-      // Actual signing
-      // Round 1: each participant commit to nonces
-      // Nonces kept private, commitments sent to coordinator (or every other participant)
-      // NOTE: we don't need the message at this point, which lets a coordinator
-      // keep multiple nonce commitments per participant in advance and skip
-      // round1 for signing.
-      // But then each participant needs to remember generated shares
-      commit(secret, rng = randomBytes2) {
-        validateObject(secret, { identifier: "string", signingShare: "object" }, {}, "secret");
-        abytes2(secret.signingShare, Fn2.BYTES, "secret.signingShare");
-        if (typeof rng !== "function")
-          throw new TypeError('"rng" expected function, got type=' + typeof rng);
-        const secretScalar = Fn2.fromBytes(secret.signingShare);
-        const hiding = generateNonce(secretScalar, rng);
-        const binding = generateNonce(secretScalar, rng);
-        const nonces = { hiding: Fn2.toBytes(hiding), binding: Fn2.toBytes(binding) };
-        return { nonces, commitments: nonceCommitments(secret.identifier, nonces) };
-      },
-      // Round2: sign. Each participant creates a signature share from the secret
-      // and the selected nonce commitments.
-      signShare(secret, pub, nonces, commitmentList, msg) {
-        validateObject(secret, { identifier: "string", signingShare: "object" }, {}, "secret");
-        abytes2(secret.signingShare, Fn2.BYTES, "secret.signingShare");
-        validateObject(pub, {
-          signers: "object",
-          commitments: "object",
-          verifyingShares: "object"
-        }, {}, "pub");
-        validateSigners(pub.signers, "pub.signers");
-        aarray(pub.commitments, "pub.commitments");
-        validateObject(nonces, { hiding: "object", binding: "object" }, {}, "nonces");
-        abytes2(nonces.hiding, Fn2.BYTES, "nonces.hiding");
-        abytes2(nonces.binding, Fn2.BYTES, "nonces.binding");
-        aarray(commitmentList, "commitmentList");
-        abytes2(msg, void 0, "msg");
-        validateCommitmentsNum(pub.signers, commitmentList.length);
-        const hidingNonce0 = Fn2.fromBytes(nonces.hiding);
-        const bindingNonce0 = Fn2.fromBytes(nonces.binding);
-        if (Fn2.is0(hidingNonce0) || Fn2.is0(bindingNonce0))
-          throw new Error("signing nonces already used");
-        const expectedCommitment = {
-          identifier: secret.identifier,
-          hiding: serializePoint(Point.BASE.multiply(hidingNonce0)),
-          binding: serializePoint(Point.BASE.multiply(bindingNonce0))
-        };
-        const commitment = commitmentList.find((i) => i.identifier === secret.identifier);
-        if (!commitment)
-          throw new Error("missing signer commitment");
-        if (bytesToHex2(commitment.hiding) !== bytesToHex2(expectedCommitment.hiding) || bytesToHex2(commitment.binding) !== bytesToHex2(expectedCommitment.binding))
-          throw new Error("incorrect signer commitment");
-        if (adjustSecret)
-          secret = adjustSecret(secret, pub);
-        if (adjustPublic)
-          pub = adjustPublic(pub);
-        const SK = Fn2.fromBytes(secret.signingShare);
-        const { lambda, challenge: challenge2, bindingFactor, groupCommitment } = prepareShare(pub.commitments[0], commitmentList, msg, secret.identifier);
-        const N = adjustNonces ? adjustNonces(groupCommitment, nonces) : nonces;
-        const hidingNonce = adjustNonces ? Fn2.fromBytes(N.hiding) : hidingNonce0;
-        const bindingNonce = adjustNonces ? Fn2.fromBytes(N.binding) : bindingNonce0;
-        const t2 = Fn2.mul(Fn2.mul(lambda, SK), challenge2);
-        const t22 = Fn2.mul(bindingNonce, bindingFactor);
-        const r = Fn2.toBytes(Fn2.add(Fn2.add(hidingNonce, t22), t2));
-        nonces.hiding.fill(0);
-        nonces.binding.fill(0);
-        return r;
-      },
-      // Each participant (or coordinator) can verify signatures from other participants
-      verifyShare(pub, commitmentList, msg, identifier, sigShare) {
-        validateObject(pub, {
-          signers: "object",
-          commitments: "object",
-          verifyingShares: "object"
-        }, {}, "pub");
-        validateSigners(pub.signers, "pub.signers");
-        aarray(pub.commitments, "pub.commitments");
-        aarray(commitmentList, "commitmentList");
-        abytes2(msg, void 0, "msg");
-        parseIdentifier(identifier);
-        abytes2(sigShare, Fn2.BYTES, "sigShare");
-        if (adjustPublic)
-          pub = adjustPublic(pub);
-        const comm = commitmentList.find((i) => i.identifier === identifier);
-        if (!comm)
-          throw new Error("cannot find identifier commitment");
-        const PK = parsePoint(pub.verifyingShares[identifier]);
-        const hidingNonceCommitment = parsePoint(comm.hiding);
-        const bindingNonceCommitment = parsePoint(comm.binding);
-        const { lambda, challenge: challenge2, bindingFactor, groupCommitment } = prepareShare(pub.commitments[0], commitmentList, msg, identifier);
-        let commShare = hidingNonceCommitment.add(bindingNonceCommitment.multiplyUnsafe(bindingFactor));
-        if (adjustGroupCommitmentShare)
-          commShare = adjustGroupCommitmentShare(groupCommitment, commShare);
-        const l = Point.BASE.multiplyUnsafe(Fn2.fromBytes(sigShare));
-        const r = commShare.add(PK.multiplyUnsafe(Fn2.mul(challenge2, lambda)));
-        return l.equals(r);
-      },
-      // Aggregate multiple signature shares into groupSignature
-      aggregate(pub, commitmentList, msg, sigShares) {
-        validateObject(pub, {
-          signers: "object",
-          commitments: "object",
-          verifyingShares: "object"
-        }, {}, "pub");
-        validateSigners(pub.signers, "pub.signers");
-        aarray(pub.commitments, "pub.commitments");
-        aarray(commitmentList, "commitmentList");
-        abytes2(msg, void 0, "msg");
-        validateObject(sigShares, {}, {}, "sigShares");
-        const rawPub = pub;
-        if (adjustPublic)
-          pub = adjustPublic(pub);
-        try {
-          validateCommitmentsNum(pub.signers, commitmentList.length);
-        } catch {
-          throw new AggErr("aggregation failed", []);
-        }
-        const ids = commitmentList.map((i) => i.identifier);
-        const seen = /* @__PURE__ */ new Set();
-        for (const id of ids) {
-          if (seen.has(id))
-            throw new AggErr("aggregation failed", []);
-          seen.add(id);
-        }
-        if (ids.length !== Object.keys(sigShares).length)
-          throw new AggErr("aggregation failed", []);
-        for (const id of ids) {
-          if (!(id in sigShares) || !(id in pub.verifyingShares))
-            throw new AggErr("aggregation failed", []);
-        }
-        const GPK = parsePoint(pub.commitments[0]);
-        const { groupCommitment } = getGroupCommitment(GPK, commitmentList, msg);
-        let z = Fn2.ZERO;
-        for (const id of ids)
-          z = Fn2.add(z, Fn2.fromBytes(sigShares[id]));
-        if (!Basic.verify(msg, groupCommitment, z, GPK)) {
-          const cheaters = [];
-          for (const id of ids) {
-            if (!this.verifyShare(rawPub, commitmentList, msg, id, sigShares[id]))
-              cheaters.push(id);
-          }
-          throw new AggErr("aggregation failed", cheaters);
-        }
-        return Signature.encode(groupCommitment, z);
-      },
-      // Basic sign/verify using single key
-      sign(msg, secretKey) {
-        let sk = Fn2.fromBytes(secretKey);
-        if (adjustScalar)
-          sk = adjustScalar(sk);
-        const [R, z] = Basic.sign(msg, sk);
-        return Signature.encode(R, z);
-      },
-      verify(sig, msg, publicKey) {
-        const PK = parsePublicKey ? validatePublicPoint(parsePublicKey(publicKey)) : parsePoint(publicKey);
-        const { R, z } = Signature.decode(sig);
-        return Basic.verify(msg, R, z, PK);
-      },
-      // Combine multiple secret shares to restore secret
-      combineSecret(shares, signers) {
-        aarray(shares, "shares");
-        validateSigners(signers);
-        if (shares.length < signers.min || shares.length > signers.max)
-          throw new Error("wrong secret shares array");
-        const points = [];
-        const seen = {};
-        for (const s of shares) {
-          const idNum = parseIdentifier(s.identifier);
-          const id = serializeIdentifier(idNum);
-          if (seen[id])
-            throw new Error("duplicated id=" + id);
-          seen[id] = true;
-          points.push([idNum, Fn2.fromBytes(s.signingShare)]);
-        }
-        const xCoords = points.map(([x]) => x);
-        let res = Fn2.ZERO;
-        for (const [x, y] of points)
-          res = Fn2.add(res, Fn2.mul(y, deriveInterpolatingValue(xCoords, x)));
-        return Fn2.toBytes(res);
-      },
-      // Utils
-      utils: Object.freeze({
-        Fn: Fn2,
-        // NOTE: we re-export it here because it may be different from Point.Fn (ed448 is fun!)
-        // Test RNG overrides still go through noble's non-zero scalar derivation; this is not a raw
-        // "bytes become scalar" escape hatch.
-        randomScalar: (rng = randomBytes2) => Fn2.toBytes(genPointScalarPair(rng).scalar),
-        generateSecretPolynomial: (signers, secret, coeffs, rng) => {
-          const res = generateSecretPolynomial(signers, secret, coeffs, rng);
-          return { ...res, commitment: res.commitment.map(serializePoint) };
-        }
-      })
-    };
-    return Object.freeze(frost);
-  }
-  var validateSigners, validateCommitmentsNum, AggErr;
-  var init_frost = __esm({
-    "node_modules/@noble/curves/abstract/frost.js"() {
-      init_utils();
-      init_utils2();
-      init_curve();
-      init_fft();
-      init_modular();
-      validateSigners = (signers, title = "signers") => {
-        validateObject(signers, { min: "number", max: "number" }, {}, title);
-        asafenumber(signers.min, title + ".min");
-        asafenumber(signers.max, title + ".max");
-        if (signers.min < 2 || signers.max < 2 || signers.min > signers.max)
-          throw new Error("Wrong signers info: min=" + signers.min + " max=" + signers.max);
-      };
-      validateCommitmentsNum = (signers, len) => {
-        if (len < signers.min || len > signers.max)
-          throw new Error("Wrong number of commitments=" + len);
-      };
-      AggErr = class extends Error {
-        // Empty means aggregation failed before per-share verification could attribute a signer.
-        cheaters;
-        constructor(msg, cheaters) {
-          super(msg);
-          this.cheaters = cheaters;
-        }
-      };
-    }
-  });
-
-  // node_modules/@noble/curves/abstract/montgomery.js
-  function cmask(P, swap) {
-    return P + swap - (swap >> _1n5 << _1n5);
-  }
-  function cswap(P) {
-    const offset = BigInt(6) * P;
-    return (mask, x_2, x_3) => {
-      const sum = x_2 + x_3;
-      const d = offset + x_3 - x_2;
-      const a = (d * mask + x_2) % P;
-      return { x_2: a, x_3: sum - a };
-    };
-  }
-  function validateOpts(curve) {
-    validateObject(curve, {
-      P: "bigint",
-      type: "string",
-      adjustScalarBytes: "function",
-      powPminus2: "function"
-    }, {
-      randomBytes: "function",
-      scalarMultBase: "function"
-    });
-    return Object.freeze({ ...curve });
-  }
-  function montgomery(curveDef) {
-    const CURVE = validateOpts(curveDef);
-    const { P, type, adjustScalarBytes: adjustScalarBytes2, powPminus2, randomBytes: rand } = CURVE;
-    const mulBaseHook = CURVE.scalarMultBase;
-    const is25519 = type === "x25519";
-    if (!is25519 && type !== "x448")
-      throw new Error("invalid type");
-    const randomBytes_ = rand === void 0 ? randomBytes2 : rand;
-    const montgomeryBits = is25519 ? 255 : 448;
-    const swap = cswap(P);
-    const fieldLen = is25519 ? 32 : 56;
-    const Gu = is25519 ? BigInt(9) : BigInt(5);
-    const a24 = is25519 ? BigInt(121665) : BigInt(39081);
-    const minScalar = is25519 ? _2n3 ** BigInt(254) : _2n3 ** BigInt(447);
-    const maxAdded = is25519 ? BigInt(8) * (_2n3 ** BigInt(251) - _1n5) : BigInt(4) * (_2n3 ** BigInt(445) - _1n5);
-    const maxScalar = minScalar + maxAdded + _1n5;
-    const modP = (n) => mod(n, P);
-    const GuBytes = encodeU(Gu);
-    function encodeU(u) {
-      return numberToBytesLE(modP(u), fieldLen);
-    }
-    function decodeU(u) {
-      const _u = copyBytes(abytes2(u, fieldLen, "uCoordinate"));
-      if (is25519)
-        _u[31] &= 127;
-      return modP(bytesToNumberLE(_u));
-    }
-    function decodeScalar(scalar) {
-      return bytesToNumberLE(adjustScalarBytes2(copyBytes(abytes2(scalar, fieldLen, "scalar"))));
-    }
-    const lowOrderU = new Set(is25519 ? [
-      _0n5,
-      _1n5,
-      P - _1n5,
-      BigInt("325606250916557431795983626356110631294008115727848805560023387167927233504"),
-      BigInt("39382357235489614581723060781553021112529911719440698176882885853963445705823")
-    ] : [_0n5, _1n5, P - _1n5]);
-    function scalarMult(scalar, u) {
-      const pointU = decodeU(u);
-      if (lowOrderU.has(pointU))
-        throw new Error("invalid private or public key received");
-      const pu = montgomeryLadder(pointU, decodeScalar(scalar));
-      if (pu === _0n5)
-        throw new Error("invalid private or public key received");
-      return encodeU(pu);
-    }
-    function scalarMultBase(scalar) {
-      if (mulBaseHook === void 0)
-        return scalarMult(scalar, GuBytes);
-      const k = decodeScalar(scalar);
-      aInRange("scalar", k, minScalar, maxScalar);
-      const pu = modP(mulBaseHook(k));
-      if (pu === _0n5)
-        throw new Error("invalid private or public key received");
-      return encodeU(pu);
-    }
-    const getPublicKey = scalarMultBase;
-    const getSharedSecret = scalarMult;
-    function montgomeryLadder(u, scalar) {
-      aInRange("u", u, _0n5, P);
-      aInRange("scalar", scalar, minScalar, maxScalar);
-      const k = scalar;
-      const x_1 = u;
-      let x_2 = _1n5;
-      let z_2 = _0n5;
-      let x_3 = u;
-      let z_3 = _1n5;
-      const kx = k ^ k >> _1n5;
-      for (let t2 = BigInt(montgomeryBits - 1); t2 >= _0n5; t2--) {
-        const mask2 = cmask(P, kx >> t2);
-        ({ x_2, x_3 } = swap(mask2, x_2, x_3));
-        ({ x_2: z_2, x_3: z_3 } = swap(mask2, z_2, z_3));
-        const A = x_2 + z_2;
-        const AA = modP(A * A);
-        const B = x_2 - z_2;
-        const BB = modP(B * B);
-        const E = AA - BB;
-        const C = x_3 + z_3;
-        const D = x_3 - z_3;
-        const DA = modP(D * A);
-        const CB = modP(C * B);
-        const dacb = DA + CB;
-        const da_cb = DA - CB;
-        x_3 = modP(dacb * dacb);
-        z_3 = modP(x_1 * modP(da_cb * da_cb));
-        x_2 = modP(AA * BB);
-        z_2 = modP(E * (AA + modP(a24 * E)));
-      }
-      const mask = cmask(P, k);
-      ({ x_2, x_3 } = swap(mask, x_2, x_3));
-      ({ x_2: z_2, x_3: z_3 } = swap(mask, z_2, z_3));
-      const z2 = powPminus2(z_2);
-      return modP(x_2 * z2);
-    }
-    const lengths = {
-      secretKey: fieldLen,
-      publicKey: fieldLen,
-      seed: fieldLen
-    };
-    const randomSecretKey = (seed) => {
-      seed = seed === void 0 ? randomBytes_(fieldLen) : seed;
-      abytes2(seed, lengths.seed, "seed");
-      return seed;
-    };
-    const utils = { randomSecretKey };
-    Object.freeze(lengths);
-    Object.freeze(utils);
-    return Object.freeze({
-      keygen: createKeygen(randomSecretKey, getPublicKey),
-      getSharedSecret,
-      getPublicKey,
-      scalarMult,
-      scalarMultBase,
-      utils,
-      GuBytes: GuBytes.slice(),
-      lengths
-    });
-  }
-  var _0n5, _1n5, _2n3;
-  var init_montgomery = __esm({
-    "node_modules/@noble/curves/abstract/montgomery.js"() {
-      init_utils2();
-      init_curve();
-      init_modular();
-      /*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
-      _0n5 = /* @__PURE__ */ BigInt(0);
-      _1n5 = /* @__PURE__ */ BigInt(1);
-      _2n3 = /* @__PURE__ */ BigInt(2);
-    }
-  });
-
-  // node_modules/@noble/curves/abstract/oprf.js
-  function createOPRF(opts) {
-    validateObject(opts, {
-      name: "string",
-      hash: "function",
-      hashToScalar: "function",
-      hashToGroup: "function"
-    });
-    validatePointCons(opts.Point);
-    const { name, Point, hash, hashToGroup: hashToGroupHook, hashToScalar } = opts;
-    const { Fn: Fn2 } = Point;
-    const invertSecret = (value) => invertCt(value, Fn2.ORDER);
-    const hashToGroup = (msg, ctx) => hashToGroupHook(msg, {
-      DST: concatBytes2(asciiToBytes("HashToGroup-"), ctx)
-    });
-    const hashToScalarPrefixed = (msg, ctx) => hashToScalar(msg, { DST: concatBytes2(_DST_scalarBytes, ctx) });
-    const randomScalar = (rng = randomBytes2) => {
-      if (typeof rng !== "function")
-        throw new TypeError('"rng" expected function, got type=' + typeof rng);
-      const t2 = mapHashToField(rng(getMinHashLength(Fn2.ORDER)), Fn2.ORDER, Fn2.isLE);
-      return Fn2.isLE ? bytesToNumberLE(t2) : bytesToNumberBE(t2);
-    };
-    const msm = (points, scalars) => mulAddUnsafe(Point, points, scalars);
-    const getCtx = (mode) => concatBytes2(asciiToBytes("OPRFV1-"), new Uint8Array([mode]), asciiToBytes("-" + name));
-    const ctxOPRF = getCtx(0);
-    const ctxVOPRF = getCtx(1);
-    const ctxPOPRF = getCtx(2);
-    function encode(...args) {
-      const res2 = [];
-      for (const a of args) {
-        if (typeof a === "number")
-          res2.push(numberToBytesBE(a, 2));
-        else if (typeof a === "string")
-          res2.push(asciiToBytes(a));
-        else {
-          abytes2(a);
-          res2.push(numberToBytesBE(a.length, 2), a);
-        }
-      }
-      return concatBytes2(...res2);
-    }
-    const inputBytes = (title, bytes) => {
-      abytes2(bytes, void 0, title);
-      if (bytes.length > 65535)
-        throw new Error(`"${title}" expected Uint8Array of length <= 65535, got length=${bytes.length}`);
-      return bytes;
-    };
-    const hashInput = (...bytes) => hash(encode(...bytes, "Finalize"));
-    function getTranscripts(B, C, D, ctx) {
-      const Bm = B.toBytes();
-      const seed = hash(encode(Bm, concatBytes2(asciiToBytes("Seed-"), ctx)));
-      const res2 = [];
-      for (let i = 0; i < C.length; i++) {
-        const Ci = C[i].toBytes();
-        const Di = D[i].toBytes();
-        const di = hashToScalarPrefixed(encode(seed, i, Ci, Di, "Composite"), ctx);
-        res2.push(di);
-      }
-      return res2;
-    }
-    function computeComposites(B, C, D, ctx) {
-      const T = getTranscripts(B, C, D, ctx);
-      const M = msm(C, T);
-      const Z = msm(D, T);
-      return { M, Z };
-    }
-    function computeCompositesFast(k, B, C, D, ctx) {
-      const T = getTranscripts(B, C, D, ctx);
-      const M = msm(C, T);
-      const Z = M.multiply(k);
-      return { M, Z };
-    }
-    function challengeTranscript(B, M, Z, t2, t3, ctx) {
-      const [Bm, a0, a1, a2, a3] = [B, M, Z, t2, t3].map((i) => i.toBytes());
-      return hashToScalarPrefixed(encode(Bm, a0, a1, a2, a3, "Challenge"), ctx);
-    }
-    function generateProof(ctx, k, B, C, D, rng) {
-      const { M, Z } = computeCompositesFast(k, B, C, D, ctx);
-      const r = randomScalar(rng);
-      const t2 = Point.BASE.multiply(r);
-      const t3 = M.multiply(r);
-      const c = challengeTranscript(B, M, Z, t2, t3, ctx);
-      const s = Fn2.sub(r, Fn2.mul(c, k));
-      return concatBytes2(...[c, s].map((i) => Fn2.toBytes(i)));
-    }
-    function verifyProof(ctx, B, C, D, proof) {
-      abytes2(proof, 2 * Fn2.BYTES);
-      const { M, Z } = computeComposites(B, C, D, ctx);
-      const [c, s] = [proof.subarray(0, Fn2.BYTES), proof.subarray(Fn2.BYTES)].map((f) => Fn2.fromBytes(f));
-      const t2 = msm([Point.BASE, B], [s, c]);
-      const t3 = msm([M, Z], [s, c]);
-      const expectedC = challengeTranscript(B, M, Z, t2, t3, ctx);
-      if (!Fn2.eql(c, expectedC))
-        throw new Error("proof verification failed");
-    }
-    function generateKeyPair() {
-      const skS = randomScalar();
-      const pkS = Point.BASE.multiply(skS);
-      return { secretKey: Fn2.toBytes(skS), publicKey: pkS.toBytes() };
-    }
-    function deriveKeyPair(ctx, seed, info) {
-      abytes2(seed, 32, "seed");
-      info = inputBytes("keyInfo", info);
-      const dst = concatBytes2(asciiToBytes("DeriveKeyPair"), ctx);
-      const msg = concatBytes2(seed, encode(info), Uint8Array.of(0));
-      for (let counter = 0; counter <= 255; counter++) {
-        msg[msg.length - 1] = counter;
-        const skS = hashToScalar(msg, { DST: dst });
-        if (Fn2.is0(skS))
-          continue;
-        return {
-          secretKey: Fn2.toBytes(skS),
-          publicKey: Point.BASE.multiply(skS).toBytes()
-        };
-      }
-      throw new Error("Cannot derive key");
-    }
-    const wirePoint = (label, bytes) => {
-      const point = Point.fromBytes(bytes);
-      if (point.equals(Point.ZERO))
-        throw new Error(label + " point at infinity");
-      return point;
-    };
-    function blind(ctx, input, rng = randomBytes2) {
-      input = inputBytes("input", input);
-      const blind2 = randomScalar(rng);
-      const inputPoint = hashToGroup(input, ctx);
-      if (inputPoint.equals(Point.ZERO))
-        throw new Error("Input point at infinity");
-      const blinded = inputPoint.multiply(blind2);
-      return { blind: Fn2.toBytes(blind2), blinded: blinded.toBytes() };
-    }
-    function evaluate(ctx, secretKey, input) {
-      input = inputBytes("input", input);
-      const skS = Fn2.fromBytes(secretKey);
-      const inputPoint = hashToGroup(input, ctx);
-      if (inputPoint.equals(Point.ZERO))
-        throw new Error("Input point at infinity");
-      const unblinded = inputPoint.multiply(skS).toBytes();
-      return hashInput(input, unblinded);
-    }
-    const oprf = Object.freeze({
-      generateKeyPair,
-      deriveKeyPair: (seed, keyInfo) => deriveKeyPair(ctxOPRF, seed, keyInfo),
-      blind: (input, rng = randomBytes2) => blind(ctxOPRF, input, rng),
-      blindEvaluate(secretKey, blindedPoint) {
-        const skS = Fn2.fromBytes(secretKey);
-        const elm = wirePoint("blinded", blindedPoint);
-        return elm.multiply(skS).toBytes();
-      },
-      finalize(input, blindBytes, evaluatedBytes) {
-        input = inputBytes("input", input);
-        const blind2 = Fn2.fromBytes(blindBytes);
-        const evalPoint = wirePoint("evaluated", evaluatedBytes);
-        const unblinded = evalPoint.multiply(Fn2.inv(blind2)).toBytes();
-        return hashInput(input, unblinded);
-      },
-      evaluate: (secretKey, input) => evaluate(ctxOPRF, secretKey, input)
-    });
-    const voprf = Object.freeze({
-      generateKeyPair,
-      deriveKeyPair: (seed, keyInfo) => deriveKeyPair(ctxVOPRF, seed, keyInfo),
-      blind: (input, rng = randomBytes2) => blind(ctxVOPRF, input, rng),
-      blindEvaluateBatch(secretKey, publicKey, blinded, rng = randomBytes2) {
-        if (!Array.isArray(blinded))
-          throw new Error("expected array");
-        const skS = Fn2.fromBytes(secretKey);
-        const pkS = wirePoint("public key", publicKey);
-        const blindedPoints = blinded.map((i) => wirePoint("blinded", i));
-        const evaluated = blindedPoints.map((i) => i.multiply(skS));
-        const proof = generateProof(ctxVOPRF, skS, pkS, blindedPoints, evaluated, rng);
-        return { evaluated: evaluated.map((i) => i.toBytes()), proof };
-      },
-      blindEvaluate(secretKey, publicKey, blinded, rng = randomBytes2) {
-        const res2 = this.blindEvaluateBatch(secretKey, publicKey, [blinded], rng);
-        return { evaluated: res2.evaluated[0], proof: res2.proof };
-      },
-      finalizeBatch(items, publicKey, proof) {
-        if (!Array.isArray(items))
-          throw new Error("expected array");
-        const pkS = wirePoint("public key", publicKey);
-        const blindedPoints = items.map((i) => wirePoint("blinded", i.blinded));
-        const evalPoints = items.map((i) => wirePoint("evaluated", i.evaluated));
-        verifyProof(ctxVOPRF, pkS, blindedPoints, evalPoints, proof);
-        return items.map((i, j) => {
-          const input = inputBytes("input", i.input);
-          const blind2 = Fn2.fromBytes(i.blind);
-          const unblinded = evalPoints[j].multiply(Fn2.inv(blind2)).toBytes();
-          return hashInput(input, unblinded);
-        });
-      },
-      finalize(input, blind2, evaluated, blinded, publicKey, proof) {
-        return this.finalizeBatch([{ input, blind: blind2, evaluated, blinded }], publicKey, proof)[0];
-      },
-      evaluate: (secretKey, input) => evaluate(ctxVOPRF, secretKey, input)
-    });
-    const poprf = (info) => {
-      info = copyBytes(inputBytes("info", info));
-      const m = hashToScalarPrefixed(encode("Info", info), ctxPOPRF);
-      const T = Point.BASE.multiply(m);
-      return Object.freeze({
-        generateKeyPair,
-        deriveKeyPair: (seed, keyInfo) => deriveKeyPair(ctxPOPRF, seed, keyInfo),
-        blind(input, publicKey, rng = randomBytes2) {
-          input = inputBytes("input", input);
-          const pkS = wirePoint("public key", publicKey);
-          const tweakedKey = T.add(pkS);
-          if (tweakedKey.equals(Point.ZERO))
-            throw new Error("tweakedKey point at infinity");
-          const blind2 = randomScalar(rng);
-          const inputPoint = hashToGroup(input, ctxPOPRF);
-          if (inputPoint.equals(Point.ZERO))
-            throw new Error("Input point at infinity");
-          const blindedPoint = inputPoint.multiply(blind2);
-          return {
-            blind: Fn2.toBytes(blind2),
-            blinded: blindedPoint.toBytes(),
-            tweakedKey: tweakedKey.toBytes()
-          };
-        },
-        blindEvaluateBatch(secretKey, blinded, rng = randomBytes2) {
-          if (!Array.isArray(blinded))
-            throw new Error("expected array");
-          const skS = Fn2.fromBytes(secretKey);
-          const t2 = Fn2.add(skS, m);
-          const invT = invertSecret(t2);
-          const blindedPoints = blinded.map((i) => wirePoint("blinded", i));
-          const evalPoints = blindedPoints.map((i) => i.multiply(invT));
-          const tweakedKey = Point.BASE.multiply(t2);
-          const proof = generateProof(ctxPOPRF, t2, tweakedKey, evalPoints, blindedPoints, rng);
-          return { evaluated: evalPoints.map((i) => i.toBytes()), proof };
-        },
-        blindEvaluate(secretKey, blinded, rng = randomBytes2) {
-          const res2 = this.blindEvaluateBatch(secretKey, [blinded], rng);
-          return { evaluated: res2.evaluated[0], proof: res2.proof };
-        },
-        finalizeBatch(items, proof, tweakedKey) {
-          if (!Array.isArray(items))
-            throw new Error("expected array");
-          const inputs = items.map((i) => inputBytes("input", i.input));
-          const evalPoints = items.map((i) => wirePoint("evaluated", i.evaluated));
-          verifyProof(ctxPOPRF, wirePoint("tweakedKey", tweakedKey), evalPoints, items.map((i) => wirePoint("blinded", i.blinded)), proof);
-          return items.map((i, j) => {
-            const blind2 = Fn2.fromBytes(i.blind);
-            const point = evalPoints[j].multiply(Fn2.inv(blind2)).toBytes();
-            return hashInput(inputs[j], info, point);
-          });
-        },
-        finalize(input, blind2, evaluated, blinded, proof, tweakedKey) {
-          return this.finalizeBatch([{ input, blind: blind2, evaluated, blinded }], proof, tweakedKey)[0];
-        },
-        evaluate(secretKey, input) {
-          input = inputBytes("input", input);
-          const skS = Fn2.fromBytes(secretKey);
-          const inputPoint = hashToGroup(input, ctxPOPRF);
-          if (inputPoint.equals(Point.ZERO))
-            throw new Error("Input point at infinity");
-          const t2 = Fn2.add(skS, m);
-          const invT = invertSecret(t2);
-          const unblinded = inputPoint.multiply(invT).toBytes();
-          return hashInput(input, info, unblinded);
-        }
-      });
-    };
-    const res = { name, oprf, voprf, poprf, __tests: Object.freeze({ Fn: Fn2, invertSecret }) };
-    return Object.freeze(res);
-  }
-  var _DST_scalarBytes;
-  var init_oprf = __esm({
-    "node_modules/@noble/curves/abstract/oprf.js"() {
-      init_utils2();
-      init_curve();
-      init_hash_to_curve();
-      init_modular();
-      /*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
-      _DST_scalarBytes = /* @__PURE__ */ asciiToBytes(_DST_scalar);
-    }
-  });
-
-  // node_modules/@noble/curves/ed25519.js
-  var ed25519_exports = {};
-  __export(ed25519_exports, {
-    ED25519_TORSION_SUBGROUP: () => ED25519_TORSION_SUBGROUP,
-    _map_to_curve_elligator2_curve25519: () => _map_to_curve_elligator2_curve25519,
-    ed25519: () => ed25519,
-    ed25519_FROST: () => ed25519_FROST,
-    ed25519_hasher: () => ed25519_hasher,
-    ed25519ctx: () => ed25519ctx,
-    ed25519ph: () => ed25519ph,
-    ristretto255: () => ristretto255,
-    ristretto255_FROST: () => ristretto255_FROST,
-    ristretto255_hasher: () => ristretto255_hasher,
-    ristretto255_oprf: () => ristretto255_oprf,
-    x25519: () => x25519
-  });
-  function ed25519_pow_2_252_3(x) {
-    const _10n = BigInt(10), _20n = BigInt(20), _40n = BigInt(40), _80n = BigInt(80);
-    const P = ed25519_CURVE_p;
-    const x2 = x * x % P;
-    const b2 = x2 * x % P;
-    const b4 = pow2(b2, _2n4, P) * b2 % P;
-    const b5 = pow2(b4, _1n6, P) * x % P;
-    const b10 = pow2(b5, _5n2, P) * b5 % P;
-    const b20 = pow2(b10, _10n, P) * b10 % P;
-    const b40 = pow2(b20, _20n, P) * b20 % P;
-    const b80 = pow2(b40, _40n, P) * b40 % P;
-    const b160 = pow2(b80, _80n, P) * b80 % P;
-    const b240 = pow2(b160, _80n, P) * b80 % P;
-    const b250 = pow2(b240, _10n, P) * b10 % P;
-    const pow_p_5_8 = pow2(b250, _2n4, P) * x % P;
-    return { pow_p_5_8, b2 };
-  }
-  function adjustScalarBytes(bytes) {
-    bytes[0] &= 248;
-    bytes[31] &= 127;
-    bytes[31] |= 64;
-    return bytes;
-  }
-  function uvRatio(u, v) {
-    const P = ed25519_CURVE_p;
-    const v3 = mod(v * v * v, P);
-    const v7 = mod(v3 * v3 * v, P);
-    const pow3 = ed25519_pow_2_252_3(u * v7).pow_p_5_8;
-    let x = mod(u * v3 * pow3, P);
-    const vx2 = mod(v * x * x, P);
-    const root1 = x;
-    const root2 = mod(x * ED25519_SQRT_M1, P);
-    const useRoot1 = vx2 === u;
-    const useRoot2 = vx2 === mod(-u, P);
-    const noRoot = vx2 === mod(-u * ED25519_SQRT_M1, P);
-    if (useRoot1)
-      x = root1;
-    if (useRoot2 || noRoot)
-      x = root2;
-    if (isNegativeLE(x, P))
-      x = mod(-x, P);
-    return { isValid: useRoot1 || useRoot2, value: x };
-  }
-  function toMontgomery(point) {
-    const { y } = point;
-    return Fp.toBytes(Fp.div(_1n6 + y, _1n6 - y));
-  }
-  function toMontgomerySecret(secretKey) {
-    const size = ed25519_Point.Fp.BYTES;
-    abytes(secretKey, size);
-    return adjustScalarBytes(sha512(secretKey.subarray(0, size))).subarray(0, size);
-  }
-  function ed25519_domain(data, ctx, phflag) {
-    if (ctx.length > 255)
-      throw new Error("Context is too big");
-    return concatBytes(asciiToBytes("SigEd25519 no Ed25519 collisions"), new Uint8Array([phflag ? 1 : 0, ctx.length]), ctx, data);
-  }
-  function ed(opts) {
-    return eddsa(ed25519_Point, sha512, Object.assign({ adjustScalarBytes, toMontgomery, toMontgomerySecret, zip215: true }, opts));
-  }
-  function _map_to_curve_elligator2_curve25519(u) {
-    let tv1 = Fp.sqr(u);
-    tv1 = Fp.mul(tv1, _2n4);
-    let xd = Fp.add(tv1, Fp.ONE);
-    let x1n = Fp.neg(ELL2_J);
-    let tv2 = Fp.sqr(xd);
-    let gxd = Fp.mul(tv2, xd);
-    let gx1 = Fp.mul(tv1, ELL2_J);
-    gx1 = Fp.mul(gx1, x1n);
-    gx1 = Fp.add(gx1, tv2);
-    gx1 = Fp.mul(gx1, x1n);
-    let tv3 = Fp.sqr(gxd);
-    tv2 = Fp.sqr(tv3);
-    tv3 = Fp.mul(tv3, gxd);
-    tv3 = Fp.mul(tv3, gx1);
-    tv2 = Fp.mul(tv2, tv3);
-    let y11 = ed25519_pow_2_252_3(tv2).pow_p_5_8;
-    y11 = Fp.mul(y11, tv3);
-    let y12 = Fp.mul(y11, ELL2_C3);
-    tv2 = Fp.sqr(y11);
-    tv2 = Fp.mul(tv2, gxd);
-    let e1 = Fp.eql(tv2, gx1);
-    let y1 = Fp.cmov(y12, y11, e1);
-    let x2n = Fp.mul(x1n, tv1);
-    let y21 = Fp.mul(y11, u);
-    y21 = Fp.mul(y21, ELL2_C2);
-    let y22 = Fp.mul(y21, ELL2_C3);
-    let gx2 = Fp.mul(gx1, tv1);
-    tv2 = Fp.sqr(y21);
-    tv2 = Fp.mul(tv2, gxd);
-    let e2 = Fp.eql(tv2, gx2);
-    let y2 = Fp.cmov(y22, y21, e2);
-    tv2 = Fp.sqr(y1);
-    tv2 = Fp.mul(tv2, gxd);
-    let e3 = Fp.eql(tv2, gx1);
-    let xn = Fp.cmov(x2n, x1n, e3);
-    let y = Fp.cmov(y2, y1, e3);
-    let e4 = Fp.isOdd(y);
-    y = Fp.cmov(y, Fp.neg(y), e3 !== e4);
-    return { xMn: xn, xMd: xd, yMn: y, yMd: _1n6 };
-  }
-  function map_to_curve_elligator2_edwards25519(u) {
-    const { xMn, xMd, yMn, yMd } = _map_to_curve_elligator2_curve25519(u);
-    let xn = Fp.mul(xMn, yMd);
-    xn = Fp.mul(xn, ELL2_C1_EDWARDS);
-    let xd = Fp.mul(xMd, yMn);
-    let yn = Fp.sub(xMn, xMd);
-    let yd = Fp.add(xMn, xMd);
-    let tv1 = Fp.mul(xd, yd);
-    let e = Fp.eql(tv1, Fp.ZERO);
-    xn = Fp.cmov(xn, Fp.ZERO, e);
-    xd = Fp.cmov(xd, Fp.ONE, e);
-    yn = Fp.cmov(yn, Fp.ONE, e);
-    yd = Fp.cmov(yd, Fp.ONE, e);
-    const [xd_inv, yd_inv] = FpInvertBatch(Fp, [xd, yd], true);
-    return { x: Fp.mul(xn, xd_inv), y: Fp.mul(yn, yd_inv) };
-  }
-  function calcElligatorRistrettoMap(r0) {
-    const { d } = ed25519_CURVE;
-    const r = Fp.mul(Fp.mulN(SQRT_M1, r0), r0);
-    const Ns = Fp.mul(Fp.addN(r, _1n6), ONE_MINUS_D_SQ);
-    let c = BigInt(-1);
-    const D = Fp.mul(Fp.subN(c, Fp.mulN(d, r)), Fp.add(r, d));
-    let { isValid: Ns_D_is_sq, value: s } = uvRatio(Ns, D);
-    let s_ = Fp.mul(s, r0);
-    if (!Fp.isOdd(s_))
-      s_ = Fp.neg(s_);
-    if (!Ns_D_is_sq)
-      s = s_;
-    if (!Ns_D_is_sq)
-      c = r;
-    const Nt = Fp.sub(Fp.mulN(Fp.mulN(c, Fp.subN(r, _1n6)), D_MINUS_ONE_SQ), D);
-    const s2 = Fp.sqrN(s);
-    const W0 = Fp.mul(Fp.addN(s, s), D);
-    const W1 = Fp.mul(Nt, SQRT_AD_MINUS_ONE);
-    const W2 = Fp.sub(_1n6, s2);
-    const W3 = Fp.add(_1n6, s2);
-    return new ed25519_Point(Fp.mul(W0, W3), Fp.mul(W2, W1), Fp.mul(W1, W3), Fp.mul(W0, W2));
-  }
-  var _0n6, _1n6, _2n4, _3n2, _5n2, _8n3, ed25519_CURVE_p, ed25519_CURVE, ED25519_SQRT_M1, ed25519_Point, Fp, Fn, ed25519, ed25519ctx, ed25519ph, ed25519_FROST, x25519, ELL2_C1, ELL2_C2, ELL2_C3, ELL2_J, ELL2_C1_EDWARDS, ed25519_hasher, SQRT_M1, SQRT_AD_MINUS_ONE, INVSQRT_A_MINUS_D, ONE_MINUS_D_SQ, D_MINUS_ONE_SQ, invertSqrt, MAX_255B, bytes255ToNumberLE, _RistrettoPoint, ristretto255, ristretto255_hasher, ristretto255_oprf, ristretto255_FROST, ED25519_TORSION_SUBGROUP;
-  var init_ed25519 = __esm({
-    "node_modules/@noble/curves/ed25519.js"() {
-      init_sha2();
-      init_utils();
-      init_edwards();
-      init_frost();
-      init_hash_to_curve();
-      init_modular();
-      init_montgomery();
-      init_oprf();
-      init_utils2();
-      /*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
-      _0n6 = /* @__PURE__ */ BigInt(0);
-      _1n6 = /* @__PURE__ */ BigInt(1);
-      _2n4 = /* @__PURE__ */ BigInt(2);
-      _3n2 = /* @__PURE__ */ BigInt(3);
-      _5n2 = /* @__PURE__ */ BigInt(5);
-      _8n3 = /* @__PURE__ */ BigInt(8);
-      ed25519_CURVE_p = /* @__PURE__ */ BigInt("0x7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffed");
-      ed25519_CURVE = /* @__PURE__ */ (() => ({
-        p: ed25519_CURVE_p,
-        n: BigInt("0x1000000000000000000000000000000014def9dea2f79cd65812631a5cf5d3ed"),
-        h: _8n3,
-        a: BigInt("0x7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffec"),
-        d: BigInt("0x52036cee2b6ffe738cc740797779e89800700a4d4141d8ab75eb4dca135978a3"),
-        Gx: BigInt("0x216936d3cd6e53fec0a4e231fdd6dc5c692cc7609525a7b2c9562d608f25d51a"),
-        Gy: BigInt("0x6666666666666666666666666666666666666666666666666666666666666658")
-      }))();
-      ED25519_SQRT_M1 = /* @__PURE__ */ BigInt("19681161376707505956807079304988542015446066515923890162744021073123829784752");
-      ed25519_Point = /* @__PURE__ */ edwards(ed25519_CURVE, { uvRatio });
-      Fp = /* @__PURE__ */ (() => ed25519_Point.Fp)();
-      Fn = /* @__PURE__ */ (() => ed25519_Point.Fn)();
-      ed25519 = /* @__PURE__ */ ed({});
-      ed25519ctx = /* @__PURE__ */ ed({ domain: ed25519_domain });
-      ed25519ph = /* @__PURE__ */ ed({ domain: ed25519_domain, prehash: sha512 });
-      ed25519_FROST = /* @__PURE__ */ (() => createFROST({
-        name: "FROST-ED25519-SHA512-v1",
-        Point: ed25519_Point,
-        validatePoint: (p) => {
-          p.assertValidity();
-          if (!p.isTorsionFree())
-            throw new Error("bad point: not torsion-free");
-        },
-        hash: sha512,
-        // RFC 9591 keeps H2 undecorated here for RFC 8032 compatibility. In createFROST(),
-        // `H2: ''` becomes an empty DST prefix; the built-in hashToScalar fallback treats
-        // that the same as omitted DST, even though custom hooks can still observe the empty bag.
-        H2: ""
-      }))();
-      x25519 = /* @__PURE__ */ (() => {
-        const P = ed25519_CURVE_p;
-        const powPminus2 = (x) => {
-          const { pow_p_5_8, b2 } = ed25519_pow_2_252_3(x);
-          return mod(pow2(pow_p_5_8, _3n2, P) * b2, P);
-        };
-        return montgomery({
-          P,
-          type: "x25519",
-          powPminus2,
-          adjustScalarBytes,
-          // ~3x faster fixed-base: [k]B on the birationally-equivalent Edwards curve using cached
-          // base tables, mapped back via u = (1+y)/(1-y) = (Z+Y)/(Z-Y) with one Fermat inversion.
-          // Same construction as libsodium's crypto_scalarmult_curve25519_base.
-          scalarMultBase: (k) => {
-            const kn = mod(k, ed25519_Point.Fn.ORDER);
-            if (kn === _0n6)
-              return _0n6;
-            const p = ed25519_Point.BASE.multiply(kn);
-            return mod((p.Z + p.Y) * powPminus2(mod(p.Z - p.Y, P)), P);
-          }
-        });
-      })();
-      ELL2_C1 = /* @__PURE__ */ (() => (ed25519_CURVE_p + _3n2) / _8n3)();
-      ELL2_C2 = /* @__PURE__ */ (() => Fp.pow(_2n4, ELL2_C1))();
-      ELL2_C3 = /* @__PURE__ */ (() => Fp.sqrt(Fp.neg(Fp.ONE)))();
-      ELL2_J = /* @__PURE__ */ BigInt(486662);
-      ELL2_C1_EDWARDS = /* @__PURE__ */ (() => FpSqrtEven(Fp, Fp.neg(BigInt(486664))))();
-      ed25519_hasher = /* @__PURE__ */ (() => createHasher2(ed25519_Point, (scalars) => map_to_curve_elligator2_edwards25519(scalars[0]), {
-        DST: "edwards25519_XMD:SHA-512_ELL2_RO_",
-        encodeDST: "edwards25519_XMD:SHA-512_ELL2_NU_",
-        p: ed25519_CURVE_p,
-        m: 1,
-        k: 128,
-        expand: "xmd",
-        hash: sha512
-      }))();
-      SQRT_M1 = ED25519_SQRT_M1;
-      SQRT_AD_MINUS_ONE = /* @__PURE__ */ BigInt("25063068953384623474111414158702152701244531502492656460079210482610430750235");
-      INVSQRT_A_MINUS_D = /* @__PURE__ */ BigInt("54469307008909316920995813868745141605393597292927456921205312896311721017578");
-      ONE_MINUS_D_SQ = /* @__PURE__ */ BigInt("1159843021668779879193775521855586647937357759715417654439879720876111806838");
-      D_MINUS_ONE_SQ = /* @__PURE__ */ BigInt("40440834346308536858101042469323190826248399146238708352240133220865137265952");
-      invertSqrt = (number) => uvRatio(_1n6, number);
-      MAX_255B = /* @__PURE__ */ BigInt("0x7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff");
-      bytes255ToNumberLE = (bytes) => Fp.create(bytesToNumberLE(bytes) & MAX_255B);
-      _RistrettoPoint = class __RistrettoPoint extends PrimeEdwardsPoint {
-        // Do NOT change syntax: the following gymnastics is done,
-        // because typescript strips comments, which makes bundlers disable tree-shaking.
-        // prettier-ignore
-        static BASE = /* @__PURE__ */ (() => new __RistrettoPoint(ed25519_Point.BASE))();
-        // prettier-ignore
-        static ZERO = /* @__PURE__ */ (() => new __RistrettoPoint(ed25519_Point.ZERO))();
-        // prettier-ignore
-        static Fp = /* @__PURE__ */ (() => Fp)();
-        // prettier-ignore
-        static Fn = /* @__PURE__ */ (() => Fn)();
-        constructor(ep) {
-          super(ep);
-        }
-        /**
-         * Create one Ristretto255 point from affine Edwards coordinates.
-         * This wraps the internal Edwards representative directly and is not a
-         * canonical ristretto255 decoding path.
-         * Use `toBytes()` / `fromBytes()` if canonical ristretto255 bytes matter.
-         */
-        static fromAffine(ap) {
-          return new __RistrettoPoint(ed25519_Point.fromAffine(ap));
-        }
-        assertSame(other) {
-          if (!(other instanceof __RistrettoPoint))
-            throw new Error("RistrettoPoint expected");
-        }
-        init(ep) {
-          return new __RistrettoPoint(ep);
-        }
-        static fromBytes(bytes) {
-          abytes(bytes, 32);
-          const { a, d } = ed25519_CURVE;
-          const s = bytes255ToNumberLE(bytes);
-          if (!equalBytes(Fp.toBytes(s), bytes) || Fp.isOdd(s))
-            throw new Error("invalid ristretto255 encoding 1");
-          const s2 = Fp.sqr(s);
-          const u1 = Fp.add(_1n6, Fp.mulN(a, s2));
-          const u2 = Fp.sub(_1n6, Fp.mulN(a, s2));
-          const u1_2 = Fp.sqr(u1);
-          const u2_2 = Fp.sqr(u2);
-          const v = Fp.sub(Fp.mulN(Fp.mulN(a, d), u1_2), u2_2);
-          const { isValid, value: I } = invertSqrt(Fp.mul(v, u2_2));
-          const Dx = Fp.mul(I, u2);
-          const Dy = Fp.mul(Fp.mulN(I, Dx), v);
-          let x = Fp.mul(Fp.addN(s, s), Dx);
-          if (Fp.isOdd(x))
-            x = Fp.neg(x);
-          const y = Fp.mul(u1, Dy);
-          const t2 = Fp.mul(x, y);
-          if (!isValid || Fp.isOdd(t2) || Fp.is0(y))
-            throw new Error("invalid ristretto255 encoding 2");
-          return new __RistrettoPoint(new ed25519_Point(x, y, Fp.ONE, t2));
-        }
-        /**
-         * Converts ristretto-encoded string to ristretto point.
-         * Described in [RFC9496](https://www.rfc-editor.org/rfc/rfc9496#name-decode).
-         * @param hex - Ristretto-encoded 32 bytes. Not every 32-byte string is valid ristretto encoding
-         */
-        static fromHex(hex) {
-          return __RistrettoPoint.fromBytes(hexToBytes(hex));
-        }
-        /**
-         * Encodes ristretto point to Uint8Array.
-         * Described in [RFC9496](https://www.rfc-editor.org/rfc/rfc9496#name-encode).
-         */
-        toBytes() {
-          let { X, Y, Z, T } = this.ep;
-          const u1 = Fp.mul(Fp.add(Z, Y), Fp.sub(Z, Y));
-          const u2 = Fp.mul(X, Y);
-          const u2sq = Fp.sqr(u2);
-          const { value: invsqrt } = invertSqrt(Fp.mul(u1, u2sq));
-          const D1 = Fp.mul(invsqrt, u1);
-          const D2 = Fp.mul(invsqrt, u2);
-          const zInv = Fp.mul(Fp.mulN(D1, D2), T);
-          let D;
-          if (Fp.isOdd(Fp.mul(T, zInv))) {
-            let _x = Fp.mul(Y, SQRT_M1);
-            let _y = Fp.mul(X, SQRT_M1);
-            X = _x;
-            Y = _y;
-            D = Fp.mul(D1, INVSQRT_A_MINUS_D);
-          } else {
-            D = D2;
-          }
-          if (Fp.isOdd(Fp.mul(X, zInv)))
-            Y = Fp.neg(Y);
-          let s = Fp.mul(Fp.subN(Z, Y), D);
-          if (Fp.isOdd(s))
-            s = Fp.neg(s);
-          return Fp.toBytes(s);
-        }
-        /**
-         * Compares two Ristretto points.
-         * Described in [RFC9496](https://www.rfc-editor.org/rfc/rfc9496#name-equals).
-         */
-        equals(other) {
-          this.assertSame(other);
-          const { X: X1, Y: Y1 } = this.ep;
-          const { X: X2, Y: Y2 } = other.ep;
-          const one = Fp.eql(Fp.mul(X1, Y2), Fp.mul(Y1, X2));
-          const two = Fp.eql(Fp.mul(Y1, Y2), Fp.mul(X1, X2));
-          return one || two;
-        }
-        is0() {
-          return this.equals(__RistrettoPoint.ZERO);
-        }
-      };
-      ristretto255 = /* @__PURE__ */ (() => {
-        Object.freeze(_RistrettoPoint.BASE);
-        Object.freeze(_RistrettoPoint.ZERO);
-        Object.freeze(_RistrettoPoint.prototype);
-        Object.freeze(_RistrettoPoint);
-        return Object.freeze({ Point: _RistrettoPoint });
-      })();
-      ristretto255_hasher = /* @__PURE__ */ Object.freeze({
-        Point: _RistrettoPoint,
-        /**
-        * Spec: https://www.rfc-editor.org/rfc/rfc9380.html#name-hashing-to-ristretto255. Caveats:
-        * * There are no test vectors
-        * * encodeToCurve / mapToCurve is undefined
-        * * mapToCurve would be `calcElligatorRistrettoMap(scalars[0])`, not ristretto255_map!
-        * * hashToScalar is undefined too, so we just use OPRF implementation
-        * * We cannot re-use 'createHasher', because ristretto255_map is different algorithm/RFC
-          (os2ip -> bytes255ToNumberLE)
-        * * mapToCurve == calcElligatorRistrettoMap, hashToCurve == ristretto255_map
-        * * hashToScalar is undefined in RFC9380 for ristretto, so we use the OPRF
-          version here. Using `bytes255ToNumblerLE` will create a different result
-          if we use `bytes255ToNumberLE` as os2ip
-        * * current version is closest to spec.
-        */
-        hashToCurve(msg, options) {
-          const DST = options?.DST === void 0 ? "ristretto255_XMD:SHA-512_R255MAP_RO_" : options.DST;
-          const xmd = expand_message_xmd(msg, DST, 64, sha512);
-          return ristretto255_hasher.deriveToCurve(xmd);
-        },
-        hashToScalar(msg, options) {
-          const DST = options?.DST === void 0 ? _DST_scalar : options.DST;
-          const xmd = expand_message_xmd(msg, DST, 64, sha512);
-          return Fn.create(bytesToNumberLE(xmd));
-        },
-        /**
-         * HashToCurve-like construction based on RFC 9496 (Element Derivation).
-         * Converts 64 uniform random bytes into a curve point.
-         *
-         * WARNING: This represents an older hash-to-curve construction from before
-         * RFC 9380 was finalized.
-         * It was later reused as a component in the newer
-         * `hash_to_ristretto255` function defined in RFC 9380.
-         */
-        deriveToCurve(bytes) {
-          abytes(bytes, 64);
-          const r1 = bytes255ToNumberLE(bytes.subarray(0, 32));
-          const R1 = calcElligatorRistrettoMap(r1);
-          const r2 = bytes255ToNumberLE(bytes.subarray(32, 64));
-          const R2 = calcElligatorRistrettoMap(r2);
-          return new _RistrettoPoint(R1.add(R2));
-        }
-      });
-      ristretto255_oprf = /* @__PURE__ */ (() => createOPRF({
-        name: "ristretto255-SHA512",
-        Point: _RistrettoPoint,
-        hash: sha512,
-        hashToGroup: ristretto255_hasher.hashToCurve,
-        hashToScalar: ristretto255_hasher.hashToScalar
-      }))();
-      ristretto255_FROST = /* @__PURE__ */ (() => createFROST({
-        name: "FROST-RISTRETTO255-SHA512-v1",
-        Point: _RistrettoPoint,
-        validatePoint: (p) => {
-          p.assertValidity();
-        },
-        hash: sha512
-      }))();
-      ED25519_TORSION_SUBGROUP = /* @__PURE__ */ Object.freeze([
-        "0100000000000000000000000000000000000000000000000000000000000000",
-        "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
-        "0000000000000000000000000000000000000000000000000000000000000080",
-        "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
-        "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
-        "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc85",
-        "0000000000000000000000000000000000000000000000000000000000000000",
-        "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa"
-      ]);
-    }
-  });
-
   // node_modules/@noble/hashes/hmac.js
   var hmac_exports = {};
   __export(hmac_exports, {
@@ -6875,7 +2044,7 @@
   });
 
   // node_modules/@noble/ciphers/utils.js
-  function isBytes3(a) {
+  function isBytes2(a) {
     return a instanceof Uint8Array || ArrayBuffer.isView(a) && a.constructor.name === "Uint8Array" && "BYTES_PER_ELEMENT" in a && a.BYTES_PER_ELEMENT === 1;
   }
   function abool2(value, title = "") {
@@ -6891,11 +2060,11 @@
     return n;
   }
   function abytes3(value, length, title = "") {
-    if (isBytes3(value) && (length === void 0 || value.length === length))
+    if (isBytes2(value) && (length === void 0 || value.length === length))
       return value;
     if (length !== void 0)
       anumber3(length, "length");
-    const bytes = isBytes3(value);
+    const bytes = isBytes2(value);
     const ofLen = length !== void 0 ? ` of length ${length}` : "";
     const got = bytes ? `length=${value.length}` : `type=${typeof value}`;
     const message = atitle3(title) + "expected Uint8Array" + ofLen + ", got " + got;
@@ -6953,7 +2122,7 @@
     const merged = Object.assign(defaults, opts);
     return merged;
   }
-  function equalBytes2(a, b) {
+  function equalBytes(a, b) {
     a = abytes3(a);
     b = abytes3(b);
     if (a.length !== b.length)
@@ -7028,7 +2197,7 @@
           const aadStart = params.nonceLength !== void 0 ? 1 : 0;
           if (!params.withAAD) {
             for (let i = aadStart; i < args.length; i++)
-              if (isBytes3(args[i]))
+              if (isBytes2(args[i]))
                 throw new Error("AAD not supported");
           }
           if (params.withAAD && args[aadStart] !== void 0)
@@ -7757,7 +2926,7 @@
             const data = ciphertext.subarray(0, -tagLength);
             const passedTag = ciphertext.subarray(-tagLength);
             const tag = computeTag(xorStream, key, nonce, data, AAD);
-            if (!equalBytes2(passedTag, tag)) {
+            if (!equalBytes(passedTag, tag)) {
               clean2(tag);
               throw new Error("invalid tag");
             }
@@ -7785,7 +2954,7 @@
   var require_noise = __commonJS({
     "src/shared/noise.js"(exports, module) {
       "use strict";
-      var { x25519: x255192 } = (init_ed25519(), __toCommonJS(ed25519_exports));
+      var { x25519 } = require_x25519();
       var { sha256: nobleSha256 } = (init_sha2(), __toCommonJS(sha2_exports));
       var { hmac: nobleHmac } = (init_hmac(), __toCommonJS(hmac_exports));
       var { chacha20poly1305: chacha20poly13052 } = (init_chacha(), __toCommonJS(chacha_exports));
@@ -7818,11 +2987,11 @@
           this.cryptoKey = cryptoKey;
         }
         static generate() {
-          return _KeyPair.fromPrivate(x255192.utils.randomSecretKey());
+          return _KeyPair.fromPrivate(x25519.utils.randomSecretKey());
         }
         static fromPrivate(raw) {
           if (!raw || raw.length !== DHLEN) throw new Error("X25519-Schlüssel muss 32 Byte lang sein");
-          return new _KeyPair(raw, x255192.getPublicKey(raw));
+          return new _KeyPair(raw, x25519.getPublicKey(raw));
         }
         /** Nicht exportierbarer WebCrypto-Schlüssel (aus IndexedDB) mit seinem öffentlichen Teil. */
         static fromCryptoKey(cryptoKey, publicKey) {
@@ -7848,7 +3017,7 @@
         dh(publicKey) {
           checkPublic(publicKey);
           if (!this.privateKey) throw new Error("Dieser Schlüssel geht nur asynchron (dhAsync)");
-          return bytes.wrap(x255192.getSharedSecret(this.privateKey, publicKey));
+          return bytes.wrap(x25519.getSharedSecret(this.privateKey, publicKey));
         }
         /** Diffie-Hellman – auch mit dem nicht exportierbaren WebCrypto-Schlüssel. */
         async dhAsync(publicKey, subtle = globalThis.crypto?.subtle) {
@@ -8049,7 +3218,7 @@
         if (typeof module === "object" && module.exports) module.exports = api;
         else root.MeshPhoneCompat = api;
       })(globalThis, () => {
-        const API_LEVEL = 27;
+        const API_LEVEL = 28;
         const NEEDED = 3;
         const UPDATE_URL = "https://git.3dns.eu/dom1nic/meshup/releases/tag/nightly";
         const LEVEL_2 = "around upload sendMedia sendVoice poll vote edit delete forward retry info votes reactors typing chatSet clearChat deleteChat chatInfo contacts startChat block createGroup group fileInfo fileChunk download search stories storyMedia storySeen storyReply storyPost storyDelete storyViews";
@@ -8140,7 +3309,9 @@
           // Info zu einem Gruppenmitglied in der Leiste rechts („memberInfo“), ohne seinen Chat zu öffnen.
           memberInfo: 26,
           // In einem Netz anmelden am Computer (QR-Code für die Handy-App des Netzes): „netLogins“ und Ereignis „netLogins“.
-          netLogin: 27
+          netLogin: 27,
+          // Teil-Updates der Ereignisse „chats“ und „messages“ (partial) – der Computer versteht beide Formen; nur zur Anzeige.
+          partialEvents: 28
         });
         function levelOf(hello) {
           const api = Number(hello?.api);
@@ -8193,6 +3364,8 @@
       var Reader = class {
         constructor(socket) {
           this.chunks = [];
+          this.head = 0;
+          this.offset = 0;
           this.length = 0;
           this.waiter = null;
           this.error = null;
@@ -8229,11 +3402,27 @@
               this.waiter = resolve;
             });
           }
-          const all = this.chunks.length === 1 ? this.chunks[0] : bytes.concat(this.chunks);
-          const out = bytes.copy(all.subarray(0, n));
-          const rest = all.subarray(n);
-          this.chunks = rest.length ? [rest] : [];
-          this.length = rest.length;
+          const out = bytes.alloc(n);
+          let filled = 0;
+          while (filled < n) {
+            const chunk = this.chunks[this.head];
+            const take = Math.min(chunk.length - this.offset, n - filled);
+            out.set(chunk.subarray(this.offset, this.offset + take), filled);
+            filled += take;
+            this.offset += take;
+            if (this.offset === chunk.length) {
+              this.chunks[this.head++] = null;
+              this.offset = 0;
+            }
+          }
+          this.length -= n;
+          if (this.head === this.chunks.length) {
+            this.chunks = [];
+            this.head = 0;
+          } else if (this.head > 64 && this.head * 2 > this.chunks.length) {
+            this.chunks = this.chunks.slice(this.head);
+            this.head = 0;
+          }
           return out;
         }
         async readFrame() {
@@ -9464,6 +4653,59 @@
     }
   });
 
+  // src/web/avatars.js
+  var require_avatars = __commonJS({
+    "src/web/avatars.js"(exports, module) {
+      "use strict";
+      var CACHE_NAME = "meshup-web-avatars";
+      var MAX = 400;
+      var HASHED = /_[0-9a-f]{12}\.(jpe?g|png|webp)$/i;
+      var AvatarStore = class _AvatarStore {
+        constructor(storage2 = globalThis.caches, { max = MAX } = {}) {
+          this.storage = storage2 || null;
+          this.max = max;
+          this.puts = 0;
+          this.opened = null;
+        }
+        static cacheable(id) {
+          return typeof id === "string" && id.length <= 200 && HASHED.test(id);
+        }
+        open() {
+          if (!this.storage) return Promise.resolve(null);
+          this.opened ??= Promise.resolve().then(() => this.storage.open(CACHE_NAME)).catch(() => null);
+          return this.opened;
+        }
+        key(id) {
+          return `avatars/${encodeURIComponent(id)}`;
+        }
+        /** Gemerktes Bild (Blob) oder null. */
+        async get(id) {
+          if (!_AvatarStore.cacheable(id)) return null;
+          try {
+            const cache = await this.open();
+            const hit = await cache?.match(this.key(id));
+            return hit ? await hit.blob() : null;
+          } catch {
+            return null;
+          }
+        }
+        async put(id, blob) {
+          if (!_AvatarStore.cacheable(id) || !blob) return;
+          try {
+            const cache = await this.open();
+            if (!cache) return;
+            await cache.put(this.key(id), new Response(blob, { headers: { "Content-Type": blob.type || "image/jpeg" } }));
+            if (++this.puts % 20 !== 1) return;
+            const keys = await cache.keys();
+            for (const request of keys.slice(0, Math.max(0, keys.length - this.max))) await cache.delete(request);
+          } catch {
+          }
+        }
+      };
+      module.exports = { AvatarStore, CACHE_NAME, MAX };
+    }
+  });
+
   // src/web/files.js
   var require_files = __commonJS({
     "src/web/files.js"(exports, module) {
@@ -9477,7 +4719,8 @@
       var PHONE_RETRY_MS = 1e3;
       var PHONE_IDLE_MS = 10 * 60 * 1e3;
       var CHUNK_TRIES = 3;
-      var CACHE_LIMIT = 512 * 1024 * 1024;
+      var CACHE_LIMIT = 128 * 1024 * 1024;
+      var RELEASE_FROM = 16 * 1024 * 1024;
       var sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
       var cancelled = () => Object.assign(new Error("cancelled"), { code: "CANCELLED" });
       var LocalFiles = class {
@@ -9652,6 +4895,19 @@
           }
           return e;
         }
+        /**
+         * Nach Gebrauch freigeben (gespeichert, als Download geöffnet): große Dateien gleich – außer, sie spielen gerade
+         * (Video bzw. Musik mit dieser Adresse).
+         */
+        release(ref, name, { inUse = (url) => !!globalThis.document?.querySelector(`[src="${url}"]`) } = {}) {
+          const k = this.key(ref, name);
+          const e = this.entries.get(k);
+          if (!e || e.size < RELEASE_FROM || inUse(e.url)) return false;
+          this.entries.delete(k);
+          this.total -= e.size;
+          URL.revokeObjectURL(e.url);
+          return true;
+        }
         clear() {
           for (const e of this.entries.values()) URL.revokeObjectURL(e.url);
           this.entries.clear();
@@ -9706,7 +4962,7 @@
         setTimeout(() => URL.revokeObjectURL(url), 6e4);
         return a.download;
       }
-      module.exports = { LocalFiles, pickFiles, upload, Download, Downloads, MediaCache, saveBlob, UPLOAD_CHUNK };
+      module.exports = { LocalFiles, pickFiles, upload, Download, Downloads, MediaCache, saveBlob, UPLOAD_CHUNK, CACHE_LIMIT, RELEASE_FROM };
     }
   });
 
@@ -9714,7 +4970,6 @@
   var require_api = __commonJS({
     "src/web/api.js"(exports, module) {
       "use strict";
-      var QRCode = require_browser();
       var bytes = require_bytes();
       var { LinkEndpoint } = require_link();
       var { RelayLink } = require_relay();
@@ -9724,6 +4979,7 @@
       var { mimeOf } = require_mime();
       var { isOutdated, UPDATE_URL } = require_phonecompat();
       var { WebStore } = require_store();
+      var { AvatarStore } = require_avatars();
       var files = require_files();
       function trimOf(it) {
         const s = Number(it?.trimStartMs);
@@ -9738,6 +4994,28 @@
       var DRAFTS_KEY = "meshup.drafts";
       var VIEWABLE = /^(image\/|video\/|audio\/|text\/plain|application\/pdf)/;
       var sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      function loadScript(src) {
+        return new Promise((resolve, reject) => {
+          const el2 = document.createElement("script");
+          el2.src = src;
+          el2.onload = () => resolve();
+          el2.onerror = () => {
+            el2.remove();
+            reject(new Error(`${src} nicht geladen`));
+          };
+          document.head.append(el2);
+        });
+      }
+      function qrLibrary() {
+        if (!qrLibrary.p) {
+          const lazy = true;
+          qrLibrary.p = lazy ? loadScript("qrcode.js").then(() => globalThis.MeshQrCode) : Promise.resolve().then(() => __require("qrcode"));
+          qrLibrary.p.catch(() => {
+            qrLibrary.p = null;
+          });
+        }
+        return qrLibrary.p;
+      }
       function browserName(nav = globalThis.navigator) {
         const ua = String(nav?.userAgent || "");
         const brands = (nav?.userAgentData?.brands || []).map((b) => b.brand);
@@ -9897,11 +5175,13 @@
           this.calls = new WebCalls(this);
           this.callsSupported = callsSupported();
           this.icons = /* @__PURE__ */ new Map();
+          this.avatars = new AvatarStore();
           this.chatNotes = /* @__PURE__ */ new Map();
           this.chatNotesPending = /* @__PURE__ */ new Map();
           this.chatNotesSeq = 0;
           this.sosKnown = /* @__PURE__ */ new Set();
           this.qrCache = { uri: null, svg: null };
+          this.qrWanted = false;
           this.drafts = new DraftMap();
           this.stopped = false;
           this.ready = new Promise((resolve, reject) => {
@@ -10059,6 +5339,7 @@
         }
         async qrSvg(uri) {
           if (this.qrCache.uri !== uri) {
+            const QRCode = await qrLibrary();
             const svg = await QRCode.toString(uri, { type: "svg", margin: 1, errorCorrectionLevel: "Q", color: { dark: "#111b21", light: "#ffffff" } });
             this.qrCache = { uri, svg: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}` };
           }
@@ -10097,7 +5378,9 @@
             updateUrl: UPDATE_URL,
             otherPhone: this.recentOtherPhone(),
             canWake: this.canWakePhone(),
-            pairing: { ...pairing, qr: await this.qrSvg(pairing.uri) },
+            // Den QR-Code (und seine Bibliothek) nur, solange er gebraucht wird: zum Koppeln bzw. für „Anderes Handy koppeln“
+            // (pairingQr) – gekoppelt startet die Seite ohne ihn.
+            pairing: { ...pairing, qr: store.phone && !this.qrWanted ? this.qrCache.uri === pairing.uri ? this.qrCache.svg : null : await this.qrSvg(pairing.uri) },
             relay: { url: this.relayUrl, label: this.relayLabel, state: link.state, since: link.since, phoneOnline: !!store.phone && link.isOnline(store.phone.key) },
             origin: location.origin,
             unsupported: this.callsSupported ? [] : ["calls"],
@@ -10161,6 +5444,20 @@
           const fresh = !this.recentOtherPhone() || this.otherPhone?.key !== e.phone.key;
           this.otherPhone = { key: e.phone.key, name: e.phone.name, at: Date.now() };
           if (fresh) this.pushState();
+        }
+        /**
+         * Bild vom Handy für die Oberfläche ({url, size, blob}, blob:-Adresse – die Oberfläche gibt sie frei): Profilbilder
+         * zuerst aus dem Speicher über das Neuladen hinweg (avatars.js), alles andere vom Handy.
+         */
+        async mediaCached(t2, params) {
+          const avatar = t2 === "avatar" && typeof params?.avatarId === "string" ? params.avatarId : null;
+          let blob = avatar ? await this.avatars.get(avatar) : null;
+          if (!blob) {
+            const r = await this.phone().request(t2, params || {});
+            blob = new Blob([bytes.fromBase64(r.data || "")], { type: r.mime || "application/octet-stream" });
+            if (avatar) this.avatars.put(avatar, blob);
+          }
+          return { url: URL.createObjectURL(blob), size: blob.size, blob };
         }
         // ---------------------------------------------------------------- Benachrichtigungen
         /** Profilbild für Benachrichtigungen (data:-Adresse) – höchstens 1,5 s warten, sonst das Symbol von MeshUp. */
@@ -10288,6 +5585,11 @@
               c.endpoint.rotateSecret();
               return c.state();
             }),
+            // QR-Code zum Koppeln eines anderen Handys (Dialog „Anderes Handy koppeln“) – ab dann auch im Zustand.
+            pairingQr: call(async () => {
+              c.qrWanted = true;
+              return c.qrSvg(c.endpoint.pairing().uri);
+            }),
             wakePhone: call(async () => {
               c.waker.reset();
               await c.wakePhone({ user: true });
@@ -10375,6 +5677,8 @@
               return session.request("profileSet", { avatarUpload: r.upload }, 6e4);
             }),
             mediaFile: call(async (ref, name) => ({ url: (await media(ref, name, false)).url })),
+            // Bild vom Handy als blob:-Adresse samt Blob; Profilbilder übers Neuladen hinweg gemerkt (avatars.js).
+            mediaCached: call((t2, params) => c.mediaCached(String(t2), params)),
             // Bytes einer Datei vom Handy (etwa „Bild kopieren“ bei einem Foto als Datei) – aus dem Speicher bzw. geladen.
             mediaBytes: call(async (ref, name) => new Uint8Array(await (await media(ref, name, false)).blob.arrayBuffer())),
             // Kachel der Karte (Stufe 24) vom Handy als blob:-Adresse; {off: true}, wenn Kartenausschnitte dort aus sind.
@@ -10403,9 +5707,16 @@
             openFile: call(async (ref, name) => {
               const entry = await media(ref, name, false);
               if (VIEWABLE.test(entry.blob.type)) window.open(entry.url, "_blank");
-              else files.saveBlob(entry.blob, name);
+              else {
+                files.saveBlob(entry.blob, name);
+                c.cache.release(ref, name);
+              }
             }),
-            saveFile: call(async (ref, name, cacheName) => files.saveBlob((await media(ref, cacheName || name, false)).blob, name)),
+            saveFile: call(async (ref, name, cacheName) => {
+              const saved = files.saveBlob((await media(ref, cacheName || name, false)).blob, name);
+              c.cache.release(ref, cacheName || name);
+              return saved;
+            }),
             saveBytes: call(async (data, name) => files.saveBlob(new Blob([data], { type: mimeOf(name) }), name)),
             // Kontakt bzw. Termin (Karte): als .vcf/.ics herunterladen – das System öffnet sie mit der passenden App.
             openBytes: call(async (data, name) => {
@@ -10568,7 +5879,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+3cc85e73" : "dev";
+  var VERSION = true ? "0.1.0+db6a2948" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -13235,6 +8546,13 @@
  *      Ereignis „netLogins“, „netLoginStart“ {bridge, network, flow}, „netLoginSubmit“ {bridge, process, input},
  *      „netLoginClose“ {bridge}. Der QR-Code kommt als SVG vom Handy; Web-Anmeldungen (Cookies) gehen nur am Handy.
  *      Ältere Handys: keine Seite
+ *  28  Teil-Updates statt ganzer Listen (DesktopDiff.kt, renderer/partial.js): Das Ereignis „chats“ kann partial: true
+ *      tragen – chats = nur geänderte bzw. neue Chats, order = alle IDs in der Reihenfolge der Liste –, „messages“ ebenso
+ *      – messages = geänderte bzw. neue Nachrichten, removed = gelöschte IDs. Das erste „chats“ einer Verbindung und die
+ *      Antwort auf „open“ sind ganz. Unverändertes schickt das Handy gar nicht mehr. Ältere Computer bekommen ganze Listen.
+ *      Ohne neue Stufe dazu: „open“ mit read: false (nicht als gelesen markieren – der Computer öffnet den Chat, ohne dass
+ *      jemand hinsieht) und „media“ mit preview (Fotos verkleinert, längste Seite in Pixeln). Ältere Handys überlesen
+ *      beides: Sie markieren beim Öffnen und schicken das Foto
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -13244,7 +8562,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 27;
+  const API_LEVEL = 28;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -13346,6 +8664,8 @@
     memberInfo: 26,
     // In einem Netz anmelden am Computer (QR-Code für die Handy-App des Netzes): „netLogins“ und Ereignis „netLogins“.
     netLogin: 27,
+    // Teil-Updates der Ereignisse „chats“ und „messages“ (partial) – der Computer versteht beide Formen; nur zur Anzeige.
+    partialEvents: 28,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */
@@ -13381,6 +8701,163 @@
   }
 
   return Object.freeze({ API_LEVEL, NEEDED, UPDATE_URL, REQUEST_LEVEL, FEATURE_LEVEL, levelOf, requiredLevel, supports, isOutdated, isUnknownRequest });
+});
+
+
+// ---- src/renderer/lazy.js ----
+'use strict';
+
+/*
+ * Teile der Oberfläche, die erst bei Bedarf da sein müssen: Emoji-Daten (Auswahl, „:“-Vorschläge), Ton und Bild der Anrufe
+ * und die Karte. Am Computer lädt index.html alles gleich (lokale Dateien) – dann ist jedes Teil sofort bereit. Im Browser
+ * (tools/build-web.js) stehen sie nicht in app.js, sondern in eigenen Dateien, die hier beim ersten Gebrauch nachkommen;
+ * so bleibt der Start klein. Gleiches Teil zugleich nur einmal; schlägt das Laden fehl, versucht es der nächste Gebrauch neu.
+ *
+ *   MeshLazy.ready('emoji')          → schon da?
+ *   MeshLazy.load('emoji')           → Promise, wenn da
+ *   MeshLazy.run('map', fn)          → fn gleich (wenn da) bzw. nach dem Laden; Fehler landen in der Konsole
+ */
+const MeshLazy = (() => {
+  /* global MeshEmojiData, MeshCallCodec, MeshCallAudio, MeshVideoCall, MapView */
+  /** Teil → Dateien (der Reihe nach) und woran man erkennt, dass es da ist. */
+  const PARTS = {
+    emoji: { files: ['emojidata.js'], ready: () => typeof MeshEmojiData !== 'undefined' },
+    callMedia: {
+      files: ['callcodec.js', 'callmedia.js'],
+      ready: () => typeof MeshCallCodec !== 'undefined' && typeof MeshCallAudio !== 'undefined' && typeof MeshVideoCall !== 'undefined',
+    },
+    map: { files: ['mapview.js'], ready: () => typeof MapView === 'function' },
+  };
+  const scripts = new Map();
+  const parts = new Map();
+
+  function script(src) {
+    if (!scripts.has(src)) {
+      scripts.set(
+        src,
+        new Promise((resolve, reject) => {
+          const el = document.createElement('script');
+          el.src = src;
+          el.onload = () => resolve();
+          el.onerror = () => {
+            scripts.delete(src);
+            el.remove();
+            reject(new Error(`${src} nicht geladen`));
+          };
+          document.head.append(el);
+        }),
+      );
+    }
+    return scripts.get(src);
+  }
+
+  function ready(name) {
+    return !!PARTS[name]?.ready();
+  }
+
+  function load(name) {
+    const part = PARTS[name];
+    if (!part) return Promise.reject(new Error(`unbekannter Teil ${name}`));
+    if (part.ready()) return Promise.resolve();
+    if (!parts.has(name)) {
+      const p = part.files
+        .reduce((chain, file) => chain.then(() => script(file)), Promise.resolve())
+        .then(() => {
+          if (!part.ready()) throw new Error(`${name} unvollständig`);
+        });
+      p.catch(() => parts.delete(name));
+      parts.set(name, p);
+    }
+    return parts.get(name);
+  }
+
+  function run(name, fn) {
+    if (ready(name)) return fn();
+    load(name)
+      .then(fn)
+      .catch((e) => console.warn(e?.message || e));
+    return undefined;
+  }
+
+  return Object.freeze({ ready, load, run });
+})();
+
+
+// ---- src/renderer/sessionpush.js ----
+'use strict';
+
+/*
+ * Was das Handy nach dem Verbinden von selbst schickt (DesktopBridge.run: Chatliste, Anrufliste ab Stufe 16, Live-Standorte
+ * ab 24, Notrufe, Anmeldungen in Netzen ab 27), muss die Oberfläche nicht noch einmal anfragen – bisher tat sie es für
+ * jedes davon zusätzlich, Notrufe und Anmeldungen sogar bei jeder Änderung des Zustands.
+ *
+ * Angefragt wird nur noch, wenn das Ereignis ausbleibt: Hat die Oberfläche den Beginn der Sitzung selbst gesehen
+ * (Ereignis „session“ vor allen anderen dieser Verbindung), wartet need() kurz auf das Ereignis und fragt erst danach.
+ * Ist sie mitten in einer Sitzung geladen (Neuladen, neues Fenster), hat sie die ersten Ereignisse verpasst – dann gleich.
+ * Ältere Handys, die etwas nicht von selbst schicken, bekommen so nach WAIT_MS die Anfrage wie bisher.
+ *
+ * Läuft in der Oberfläche (window.MeshSessionPush, an window.meshup gehängt) und unter Node (test/sessionpush.test.js).
+ */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.MeshSessionPush = api.attach(root.meshup);
+})(globalThis, () => {
+  /** So lange auf ein Ereignis des Handys warten, bevor doch angefragt wird. */
+  const WAIT_MS = 2500;
+  /** Ereignisse, die das Handy beim Verbinden selbst schickt. */
+  const PUSHED = new Set(['chats', 'calls', 'liveMap', 'sos', 'netLogins']);
+
+  class SessionPush {
+    constructor({ waitMs = WAIT_MS, timers = globalThis } = {}) {
+      this.waitMs = waitMs;
+      this.timers = timers;
+      /** Beginn der Sitzung, deren Anfang die Oberfläche gesehen hat (link.since), sonst null. */
+      this.since = null;
+      this.seen = new Set();
+    }
+
+    /** Ereignis vom Handy (über window.meshup.onEvent). */
+    event(m) {
+      if (!m || typeof m.e !== 'string') return;
+      if (m.e === 'session') {
+        this.since = m.since ?? null;
+        this.seen = new Set();
+      } else if (PUSHED.has(m.e)) {
+        this.seen.add(m.e);
+      }
+    }
+
+    /** Kam name in dieser Sitzung schon? */
+    has(name) {
+      return this.seen.has(name);
+    }
+
+    /**
+     * Stand von name für die Sitzung since (link.since aus dem Zustand) sicherstellen: Ist das Ereignis schon da oder
+     * kommt es binnen waitMs, nichts tun; sonst fetch(). Mitten in einer Sitzung geladen: gleich fetch().
+     */
+    need(name, since, fetch) {
+      if (since == null || since !== this.since) {
+        fetch();
+        return;
+      }
+      if (this.seen.has(name)) return;
+      const seen = this.seen;
+      this.timers.setTimeout(() => {
+        if (this.since === since && this.seen === seen && !seen.has(name)) fetch();
+      }, this.waitMs);
+    }
+  }
+
+  /** Die eine Instanz der Oberfläche, an die Ereignisse von api gehängt. */
+  function attach(api) {
+    const push = new SessionPush();
+    api?.onEvent?.((m) => push.event(m));
+    return push;
+  }
+
+  return { WAIT_MS, PUSHED, SessionPush, attach };
 });
 
 
@@ -14377,2002 +9854,6 @@
 });
 
 
-// ---- src/renderer/emojidata.js ----
-/*! Erzeugt von tools/build-emoji.js aus emojibase-data 17.0.0 (https://emojibase.dev) mit Namen und
- * Suchbegriffen aus dem Unicode CLDR – nicht von Hand ändern. Aufbau: siehe tools/build-emoji.js.
- *
- * Daten und Kurzcodes: emojibase-data, MIT License:
- *
- * MIT License
- *
- * Copyright (c) 2017-2019 Miles Johnson
- *
- * Permission is hereby granted, free of charge, to any person obtaining a copy
- * of this software and associated documentation files (the "Software"), to deal
- * in the Software without restriction, including without limitation the rights
- * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
- * copies of the Software, and to permit persons to whom the Software is
- * furnished to do so, subject to the following conditions:
- *
- * The above copyright notice and this permission notice shall be included in all
- * copies or substantial portions of the Software.
- *
- * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
- * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
- * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
- * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
- * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
- * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
- * SOFTWARE.
- *
- * Namen und Suchbegriffe: Unicode CLDR (https://cldr.unicode.org), Unicode License v3:
- *
- * UNICODE LICENSE V3
- *
- * COPYRIGHT AND PERMISSION NOTICE
- *
- * Copyright © 1991-2025 Unicode, Inc.
- *
- * NOTICE TO USER: Carefully read the following legal agreement. BY
- * DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR
- * SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
- * TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT
- * DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.
- *
- * Permission is hereby granted, free of charge, to any person obtaining a
- * copy of data files and any associated documentation (the "Data Files") or
- * software and any associated documentation (the "Software") to deal in the
- * Data Files or Software without restriction, including without limitation
- * the rights to use, copy, modify, merge, publish, distribute, and/or sell
- * copies of the Data Files or Software, and to permit persons to whom the
- * Data Files or Software are furnished to do so, provided that either (a)
- * this copyright and permission notice appear with all copies of the Data
- * Files or Software, or (b) this copyright and permission notice appear in
- * associated Documentation.
- *
- * THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
- * KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
- * MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
- * THIRD PARTY RIGHTS.
- *
- * IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE
- * BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES,
- * OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
- * WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
- * ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA
- * FILES OR SOFTWARE.
- *
- * Except as contained in this notice, the name of a copyright holder shall
- * not be used in advertising or otherwise to promote the sale, use or other
- * dealings in these Data Files or Software without prior written
- * authorization of the copyright holder.
- */
-'use strict';
-(function (root, data) {
-  if (typeof module === 'object' && module.exports) module.exports = data;
-  else root.MeshEmojiData = data;
-})(globalThis, {
-  source: "emojibase-data 17.0.0",
-  groups: ["people","nature","food","activity","travel","objects","symbols","flags"],
-  emojis: [
-    ["😀",0,0,"grinning face","grinsendes Gesicht","grinning grinning_face","cheerful cheery grin happy laugh nice smile smiling teeth","froh fröhlich grinsen haha lachen lol lustig smiley"],
-    ["😃",0,0,"grinning face with big eyes","grinsendes Gesicht mit großen Augen","smiley grinning_face_with_big_eyes","awesome grin happy mouth open smile smiling teeth yay","fröhlich glücklich grinsen große lachen lol lustig lächeln mund offen"],
-    ["😄",0,0,"grinning face with smiling eyes","grinsendes Gesicht mit lachenden Augen","smile grinning_face_with_closed_eyes","eye grin happy laugh lol mouth open","fröhlich geschlossen glücklich grinsen lachen lustig lächeln mund offen smiley witzig"],
-    ["😁",0,0,"beaming face with smiling eyes","strahlendes Gesicht mit lachenden Augen","grin beaming_face","eye grinning happy nice smile teeth","fröhlich grinsen lachen lustig lächeln smiley strahlen zähne"],
-    ["😆",0,0,"grinning squinting face","Grinsegesicht mit zugekniffenen Augen","laughing satisfied lol squinting_face","closed eyes haha hahaha happy laugh mouth open rofl smile smiling","geschlossen gesicht grinsen hehe hihi lachen lustig mund offen smiley witzig zugekniffen zusammengekniffen"],
-    ["😅",0,0,"grinning face with sweat","grinsendes Gesicht mit Schweißtropfen","sweat_smile grinning_face_with_sweat","cold dejected excited mouth nervous open smiling stress stressed","grinsen lachen lustig lächeln mund nervös offen schweiß schwitzen smiley"],
-    ["🤣",0,0,"rolling on the floor laughing","sich vor Lachen auf dem Boden wälzen","rolling_on_the_floor_laughing rofl","crying face funny haha happy hehe hilarious joy laugh lmao lol roflmao tear","gesicht lustig muahaha smiley tränen witzig"],
-    ["😂",0,0,"face with tears of joy","Gesicht mit Freudentränen","joy lmao tears_of_joy","crying feels funny haha happy hehe hilarious laugh lol rofl roflmao tear","freude fröhlich hihi lachen lustig muahaha smiley tränen witzig"],
-    ["🙂",0,0,"slightly smiling face","leicht lächelndes Gesicht","slightly_smiling_face","happy smile","lächeln smiley"],
-    ["🙃",0,0,"upside-down face","umgekehrtes Gesicht","upside_down_face","hehe smile","auf dem kopf lächeln smiley stehen umgekehrt"],
-    ["🫠",0,14,"melting face","schmelzendes Gesicht","melting_face melt","disappear dissolve embarrassed haha heat hot liquid lol sarcasm sarcastic","auflösen beschämt flüssig hitze sarkasmus sarkastisch schmelzen schwitzen smiley verschwinden"],
-    ["😉",0,0,"winking face","zwinkerndes Gesicht","wink winking_face","flirt heartbreaker sexy slide tease winks","auge flirten smiley zudrücken zugedrückt zukneifen zuzwinkern zwinkern"],
-    ["😊",0,0,"smiling face with smiling eyes","lächelndes Gesicht mit lachenden Augen","blush smiling_face_with_closed_eyes","eye glad satisfied smile","erröten freude freundlich glücklich lachen lächeln rot wangen"],
-    ["😇",0,0,"smiling face with halo","lächelndes Gesicht mit Heiligenschein","innocent halo","angel angelic angels blessed fairy fairytale fantasy happy peaceful smile spirit tale","brav engel glücklich lieb lächeln seelig smiley"],
-    ["🥰",0,11,"smiling face with hearts","lächelndes Gesicht mit Herzen","smiling_face_with_3_hearts smiling_face_with_three_hearts","adore crush heart ily love romance smile you","anhimmeln bewundern hdgdl hdl herzchen lieb liebe lächeln smiley verknallt verliebt verzückt"],
-    ["😍",0,0,"smiling face with heart-eyes","lächelndes Gesicht mit herzförmigen Augen","heart_eyes smiling_face_with_heart_eyes","143 bae eye feels hearts ily kisses love romance romantic smile xoxo","glücklich herzen herzförmig liebe lächeln smiley verliebt"],
-    ["🤩",0,0,"star-struck","überwältigt","star-struck grinning_face_with_star_eyes star_struck","excited smile starry-eyed wow","aufgeregt augen gesicht grinsen smiley stern"],
-    ["😘",0,0,"face blowing a kiss","Kuss zuwerfendes Gesicht","kissing_heart blowing_a_kiss","adorbs bae flirt ily love lover miss muah romantic smooch xoxo you","flirten küsschen küssen lieb smiley zuwerfen"],
-    ["😗",0,0,"kissing face","küssendes Gesicht","kissing kissing_face","143 date dating flirt ily kiss love smooch smooches xoxo you","flirten hdl knutsch kuss küssen smiley"],
-    ["☺️",0,0,"smiling face","lächelndes Gesicht","relaxed smiling_face","happy outlined smile","fröhlich lächeln rot smiley wangen"],
-    ["😚",0,0,"kissing face with closed eyes","küssendes Gesicht mit geschlossenen Augen","kissing_closed_eyes kissing_face_with_closed_eyes","143 bae blush date dating eye flirt ily kisses smooches xoxo","geschlossen knutsch kuss küsschen küssen rot smiley ugen wangen"],
-    ["😙",0,0,"kissing face with smiling eyes","küssendes Gesicht mit lächelnden Augen","kissing_smiling_eyes kissing_face_with_smiling_eyes","143 closed date dating eye flirt ily kiss kisses love night smile","flirten knutsch kuss küssen lächeln smiley"],
-    ["🥲",0,13,"smiling face with tear","lachendes Gesicht mit Träne","smiling_face_with_tear","glad grateful happy joy pain proud relieved smile smiley touched","berührt dankbar erleichtert freudenträne gerührt lächeln stolz"],
-    ["😋",0,0,"face savoring food","sich die Lippen leckendes Gesicht","yum savoring_food","delicious eat full hungry savor smile smiling tasty um yummy","lecker leckeres essen lächeln leckender smiley zunge"],
-    ["😛",0,0,"face with tongue","Gesicht mit herausgestreckter Zunge","stuck_out_tongue face_with_tongue","awesome cool nice party stuck-out sweet","bäh herausgestreckt lachen lustig smiley ätsch"],
-    ["😜",0,0,"winking face with tongue","zwinkerndes Gesicht mit herausgestreckter Zunge","stuck_out_tongue_winking_eye","crazy epic funny joke loopy nutty party stuck-out wacky weirdo wink yolo","auge herausgestreckt herausstrecken smiley zudrücken zugedrückt zwinkern"],
-    ["🤪",0,0,"zany face","irres Gesicht","zany_face grinning_face_with_one_large_and_one_small_eye zany","crazy eyes goofy","auge augen groß irre klein smiley verrückt"],
-    ["😝",0,0,"squinting face with tongue","Gesicht mit herausgestreckter Zunge und zusammengekniffenen Augen","stuck_out_tongue_closed_eyes","eye gross horrible omg stuck-out taste whatever yolo","auge bäh ekel herausgestreckt herausstrecken igitt schmeck schrecklich smiley zusammengekniffen zusammenkneifen"],
-    ["🤑",0,0,"money-mouth face","Gesicht mit Dollarzeichen","money_mouth_face","paid","dollar geld mund smiley zunge"],
-    ["🤗",0,0,"smiling face with open hands","Gesicht mit umarmenden Händen","hugging_face hugs hug hugging","","drücken hände smiley umarmen umarmung"],
-    ["🤭",0,0,"face with hand over mouth","verlegen kicherndes Gesicht","face_with_hand_over_mouth smiling_face_with_smiling_eyes_and_hand_covering_mouth hand_over_mouth","giggle giggling oops realization secret shock sudden surprise whoops","haha hihi huch kichern lachen mund rot smiley wangen"],
-    ["🫢",0,14,"face with open eyes and hand over mouth","Gesicht mit offenen Augen und Hand über dem Mund","face_with_open_eyes_and_hand_over_mouth face_with_open_eyes_hand_over_mouth gasp","amazement awe disbelief embarrass omg quiet scared shock surprise","erschrecken erstaunen furcht geschockt offen schock smiley unglauben verlegenheit überraschung"],
-    ["🫣",0,14,"face with peeking eye","Gesicht mit durch die Finger linsendem Auge","face_with_peeking_eye peek","captivated embarrass hide hiding peep scared shy stare","gebannt hervorlugen linsen schüchtern smiley spähen starren verlegen"],
-    ["🤫",0,0,"shushing face","ermahnendes Gesicht","shushing_face face_with_finger_covering_closed_lips shush","quiet shh","ermahnen leise psst pst ruhe ruhig sch smiley"],
-    ["🤔",0,0,"thinking face","nachdenkendes Gesicht","thinking_face thinking wtf","chin consider hmm ponder pondering wondering","fragen grübeln hm komisch nachdenken nachdenklich smiley wundern"],
-    ["🫡",0,14,"saluting face","salutierendes Gesicht","saluting_face salute","good luck ma am ok respect sir troops yes","aye jawohl jawoll militär respekt salutieren smiley zu befehl"],
-    ["🤐",0,0,"zipper-mouth face","Gesicht mit Reißverschlussmund","zipper_mouth_face zipper_mouth","keep quiet secret shut zip","geheimnis halten mund reißverschluss schweigen smiley wahren"],
-    ["🤨",0,0,"face with raised eyebrow","Gesicht mit hochgezogenen Augenbrauen","face_with_raised_eyebrow face_with_one_eyebrow_raised raised_eyebrow","disapproval disbelief distrust emoji hmm mild skeptic skeptical skepticism surprise what","argwöhnisch hochgezogen misstrauen skeptisch smiley stutzig zweifel"],
-    ["😐",0,0,"neutral face","neutrales Gesicht","neutral_face neutral","awkward blank deadpan expressionless fine jealous meh oh shade straight unamused unhappy unimpressed whatever","ausdruckslos kommentarlos smiley todernst unbeeindruckt"],
-    ["😑",0,0,"expressionless face","ausdrucksloses Gesicht","expressionless expressionless_face","awkward dead fine inexpressive jealous meh not oh omg straight uh unhappy unimpressed whatever","ausdruckslos kommentarlos selbstgefällig smiley unbeeindruckt unglaublich"],
-    ["😶",0,0,"face without mouth","Gesicht ohne Mund","no_mouth","awkward blank expressionless mouthless mute quiet secret silence silent speechless","kein smiley sprachlos"],
-    ["🫥",0,14,"dotted line face","gestricheltes Gesicht","dotted_line_face","depressed disappear hidden hide introvert invisible meh whatever wtv","depressiv deprimiert egal gestrichelt introvertiert smiley traurig unsichtbar verschwinden verstecken"],
-    ["😶‍🌫️",0,13.1,"face in clouds","Gesicht in Wolken","face_in_clouds in_clouds","absentminded fog head","geistesabwesend im nebel kopf"],
-    ["😏",0,0,"smirking face","süffisant lächelndes Gesicht","smirk smirking smirking_face","boss dapper flirt homie kidding leer shade slick sly smug snicker suave suspicious swag","feixen flirten lächeln mundwinkel schief smiley"],
-    ["😒",0,0,"unamused face","verstimmtes Gesicht","unamused unamused_face","bored fine jealous jel jelly pissed smh ugh uhh unhappy weird whatever","langweilig smiley traurig unglücklich unzufrieden verstimmt"],
-    ["🙄",0,0,"face with rolling eyes","Augen verdrehendes Gesicht","face_with_rolling_eyes roll_eyes rolling_eyes","eyeroll shade ugh whatever","genervt meinetwegen nerv ohje rollen smiley verdrehen verrollen"],
-    ["😬",0,0,"grimacing face","Grimassen schneidendes Gesicht","grimacing grimacing_face","awk awkward dentist grimace grinning smile smiling","grimasse peinlich schneiden smiley verziehen zähne"],
-    ["😮‍💨",0,13.1,"face exhaling","Gesicht, das ausatmet","face_exhaling exhale exhaling","blow blowing exhausted gasp groan relief sigh smiley smoke whisper whistle","ausatmen erleichtert erschöpft husten puh pusten schnaufen seufz seufzen"],
-    ["🤥",0,0,"lying face","lügendes Gesicht","lying_face lying","liar lie pinocchio","lüge nase schwindel"],
-    ["🫨",0,15,"shaking face","zitterndes Doppelgesicht","shaking_face shaking","crazy daze earthquake omg panic shock surprise vibrate whoa wow","erdbeben gesicht panik schock smiley verrückt vibrieren zittern überrascht"],
-    ["🙂‍↔️",0,15.1,"head shaking horizontally","Kopfschütteln","head_shaking_horizontally","no shake","nein schütteln"],
-    ["🙂‍↕️",0,15.1,"head shaking vertically","Kopfnicken","head_shaking_vertically","nod yes","ja nicken"],
-    ["😌",0,0,"relieved face","erleichtertes Gesicht","relieved relieved_face","calm peace relief zen","augen entspannt erleichtert geschlossen smiley zufrieden"],
-    ["😔",0,0,"pensive face","nachdenkliches Gesicht","pensive pensive_face","awful bored dejected died disappointed losing lost sad sucks","enttäuscht nachdenklich schrecklich smiley traurig verlieren verloren"],
-    ["😪",0,0,"sleepy face","schläfriges Gesicht","sleepy sleepy_face","crying good night sad sleep sleeping tired","gute müde nacht schläfrig smiley traurig"],
-    ["🤤",0,0,"drooling face","sabberndes Gesicht","drooling_face drooling","","sabbern smiley"],
-    ["😴",0,0,"sleeping face","schlafendes Gesicht","sleeping sleeping_face","bed bedtime good goodnight nap night sleep tired whatever yawn zzz","dösen einschlafen gute nacht gähnen langweilig mittagsschlaf müde nickerchen schlaf schlafen smiley"],
-    ["🫩",0,16,"face with bags under eyes","Gesicht mit Augenringen","face_with_bags_under_eyes face_with_eye_bags","bored exhausted fatigued late sleepy tired weary","augenringe erschöpft müde schläfrig smiley übermüdet"],
-    ["😷",0,0,"face with medical mask","Gesicht mit Atemschutzmaske","mask medical_mask","cold dentist dermatologist doctor dr germs medicine sick","arzt bazillen erkältet krank krankheit mund mundschutz schutzmaske smiley viren virus"],
-    ["🤒",0,0,"face with thermometer","Gesicht mit Fieberthermometer","face_with_thermometer","ill sick","fieber krank messen smiley"],
-    ["🤕",0,0,"face with head-bandage","Gesicht mit Kopfverband","face_with_head_bandage","hurt injury ouch","aua autsch kopf schmerzen smiley verband verletzung"],
-    ["🤢",0,0,"nauseated face","würgendes Gesicht","nauseated_face nauseated","gross nasty sick vomit","ekel eklig erbrechen grün igitt smiley widerlich würgen übelkeit übergeben"],
-    ["🤮",0,0,"face vomiting","kotzendes Gesicht","face_vomiting face_with_open_mouth_vomiting vomiting_face vomiting","barf ew gross puke sick spew throw up vomit","brechen erbrechen kotzen krank schlecht smiley speien spucken übel übergeben"],
-    ["🤧",0,0,"sneezing face","niesendes Gesicht","sneezing_face sneezing","fever flu gesundheit sick sneeze","erkältet erkältung grippe hatschi krank nase niesen putzen smiley taschentuch"],
-    ["🥵",0,11,"hot face","schwitzendes Gesicht","hot_face hot","dying feverish heat panting red-faced stroke sweating tongue","erhitzt fieber fiebrig heiß herausstrecken hitze hitzschlag rot schnaufen schwitzen smiley zunge"],
-    ["🥶",0,11,"cold face","frierendes Gesicht","cold_face cold","blue blue-faced freezing frostbite icicles subzero teeth","bibbern blau eisig erfrieren frieren frostig frösteln kalt smiley unter null zittern zähne zähneklappern"],
-    ["🥴",0,11,"woozy face","schwindeliges Gesicht","woozy_face woozy","dizzy drunk eyes intoxicated mouth tipsy uneven wavy","angeheitert angeschwipst angetrunken benebelt berauscht beschwipst betrunken gewellt mund schwindelig schwindlig smiley"],
-    ["😵",0,0,"face with crossed-out eyes","benommenes Gesicht","dizzy_face knocked_out","dead feels sick tired","augen benommen ko krank kreuze schwindelig schwindlig smiley"],
-    ["😵‍💫",0,13.1,"face with spiral eyes","Gesicht mit Spiralen als Augen","face_with_spiral_eyes dizzy_eyes","confused hypnotized omg smiley trouble whoa woah woozy","hypnose hypnotisiert höhenangst schwindelig schwindlig verwirrt wirr"],
-    ["🤯",0,0,"exploding head","explodierender Kopf","exploding_head shocked_face_with_exploding_head","blown explode mind mindblown no way","entsetzt explodieren geschockt gesicht schock schockiert smiley unglaublich überwältigt"],
-    ["🤠",0,0,"cowboy hat face","Gesicht mit Cowboyhut","face_with_cowboy_hat cowboy_hat_face cowboy cowboy_face","cowgirl","hut smiley"],
-    ["🥳",0,11,"partying face","Partygesicht","partying_face hooray partying","bday birthday celebrate celebration excited happy hat horn party","aufgeregt feier fest fröhlich geburtstag gesicht glückwunsch hurra hut smiley überraschung"],
-    ["🥸",0,13,"disguised face","verkleidet","disguised_face disguised","disguise eyebrow glasses incognito moustache mustache nose person spy tache tash","brille gesicht inkognito maske nase nasenbrille smiley spionieren verdeckt verkleidung"],
-    ["😎",0,0,"smiling face with sunglasses","lächelndes Gesicht mit Sonnenbrille","sunglasses smiling_face_with_sunglasses sunglasses_cool too_cool","awesome beach bright bro chilling rad relaxed shades slay smile style swag win","lächeln smiley"],
-    ["🤓",0,0,"nerd face","Strebergesicht","nerd_face nerd","brainy clever expert geek gifted glasses intelligent smart","brille gesicht klug schlau schlaumeier smiley streber"],
-    ["🧐",0,0,"face with monocle","Gesicht mit Monokel","face_with_monocle monocle_face","classy fancy rich stuffy wealthy","elegant reich smiley"],
-    ["😕",0,0,"confused face","verwundertes Gesicht","confused confused_face","befuddled confusing dunno frown hm meh not sad sorry sure","keine ahnung smiley traurig verwirrt verwundert weiß nicht"],
-    ["🫤",0,14,"face with diagonal mouth","Gesicht mit schrägem Mund","face_with_diagonal_mouth","confused confusion disappointed doubt doubtful frustrated frustration meh skeptical unsure whatever wtv","enttäuscht genervt hmpf keine ahnung langweilig skeptisch smiley unsicher zweifelnd"],
-    ["😟",0,0,"worried face","besorgtes Gesicht","worried worried_face","anxious butterflies nerves nervous sad stress stressed surprised worry","besorgt smiley sorgen traurig"],
-    ["🙁",0,0,"slightly frowning face","betrübtes Gesicht","slightly_frowning_face","frown sad","betrübt schade smiley traurig"],
-    ["☹️",0,0,"frowning face","düsteres Gesicht","white_frowning_face frowning_face","frown sad","deprimiert düster smiley stirnrunzelnd traurig"],
-    ["😮",0,0,"face with open mouth","Gesicht mit offenem Mund","open_mouth face_with_open_mouth","believe forgot omg shocked surprised sympathy unbelievable unreal whoa wow you","erstaunt offen schockiert unglaublich vergessen"],
-    ["😯",0,0,"hushed face","verdutztes Gesicht","hushed hushed_face","epic omg stunned surprised whoa woah","erstaunt smiley sprachlos verdutzt"],
-    ["😲",0,0,"astonished face","erstauntes Gesicht","astonished astonished_face","cost no omg shocked totally way","erstaunt nee schockiert smiley verwundert"],
-    ["😳",0,0,"flushed face","errötetes Gesicht mit großen Augen","flushed flushed_face","amazed awkward crazy dazed dead disbelief embarrassed geez heat hot impressed jeez what wow","erröten groß peinlich rot scham schämen smiley verlegen wangen überrascht"],
-    ["🫪",0,17,"distorted face","verzerrtes Gesicht","distorted_face","anxiety bloated panic shocked surprised vulnerable","angst aufgedunsen besorgt panik panisch schockiert ängstlich überrascht"],
-    ["🥺",0,11,"pleading face","bettelndes Gesicht","pleading_face pleading","begging big eyes mercy not please pretty puppy sad why","anflehen augen betteln bettelnd bitte bitten flehend groß kulleraugen smiley traurig welpenaugen"],
-    ["🥹",0,14,"face holding back tears","Gesicht, das Tränen zurückhält","face_holding_back_tears watery_eyes","admiration aww cry embarrassed feelings grateful gratitude joy please proud resist sad","aufgebracht dankbar freude freudentränen gerührt rührung smiley stolz weinen zurückhalten"],
-    ["😦",0,0,"frowning face with open mouth","entsetztes Gesicht","frowning frowning_face","caught frown guard scared scary surprise what wow","entsetzt mund offen schockiert smiley verwundert"],
-    ["😧",0,0,"anguished face","qualvolles Gesicht","anguished anguished_face","forgot scared scary stressed surprise unhappy what wow","arm leidend qualvoll smiley vergessen"],
-    ["😨",0,0,"fearful face","ängstliches Gesicht","fearful fearful_face","afraid anxious blame fear scared worried","angst besorgt ängstlich"],
-    ["😰",0,0,"anxious face with sweat","besorgtes Gesicht mit Schweißtropfen","cold_sweat anxious anxious_face","blue eek mouth nervous open rushed scared yikes","angst angstschweiß besorgt mund nervös offen schweiß ängstlich"],
-    ["😥",0,0,"sad but relieved face","trauriges aber erleichtertes Gesicht","disappointed_relieved sad_relieved_face","anxious call close complicated not sweat time whew","enttäuscht erleichtert knapp schweiß traurig ängstlich"],
-    ["😢",0,0,"crying face","weinendes Gesicht","cry crying_face","awful feels miss sad tear triste unhappy","smiley traurig träne weinen"],
-    ["😭",0,0,"loudly crying face","heulendes Gesicht","sob loudly_crying_face","bawling cry sad tear tears unhappy","flennen heulen schluchzen smiley traurig tränen tränenfluss weinen"],
-    ["😱",0,0,"face screaming in fear","vor Angst schreiendes Gesicht","scream screaming_in_fear","epic fearful munch scared screamer shocked surprised woah","omg panik schrei schreien schreiend ängstlich"],
-    ["😖",0,0,"confounded face","verwirrtes Gesicht","confounded confounded_face","annoyed confused cringe distraught feels frustrated mad sad","bestürzt frustriert konfus smiley verwirrt verzweifelt"],
-    ["😣",0,0,"persevering face","entschlossenes Gesicht","persevere persevering_face","concentrate concentration focus headache","ausdauernd durchhalten fokus konzentration konzentrieren kopfschmerzen"],
-    ["😞",0,0,"disappointed face","enttäuschtes Gesicht","disappointed disappointed_face","awful blame dejected fail losing sad unhappy","enttäuscht leider schade smiley traurig verloren"],
-    ["😓",0,0,"downcast face with sweat","bedrücktes Gesicht mit Schweiß","sweat downcast_face","close cold feels headache nervous sad scared yikes","angstschweiß augen bedrückt geschlossen kopfschmerzen smiley"],
-    ["😩",0,0,"weary face","erschöpftes Gesicht","weary weary_face","crying fail feels hungry mad nooo sad sleepy tired unhappy","erschöpft fehlschlag hungrig müde nein smiley unglücklich"],
-    ["😫",0,0,"tired face","müdes Gesicht","tired_face tired","cost feels nap sad sneeze","müde niesen smiley traurig"],
-    ["🥱",0,12,"yawning face","gähnendes Gesicht","yawning_face yawn yawning","bedtime bored goodnight nap night sleep sleepy tired whatever zzz","gelangweilt gähnen gähnend langweilig müde schnarch smiley öde"],
-    ["😤",0,0,"face with steam from nose","schnaubendes Gesicht","triumph nose_steam","anger angry feels fume fuming furious fury mad unhappy won","erleichtert gewonnen"],
-    ["😡",0,0,"enraged face","schmollendes Gesicht","rage pout pouting_face","anger angry feels mad maddening red shade unhappy upset","rot angelaufener smiley wütend"],
-    ["😠",0,0,"angry face","verärgertes Gesicht","angry angry_face","anger blame feels frustrated mad maddening rage shade unhappy upset","böse smiley verärgert wut wütend zornig ärgern"],
-    ["🤬",0,0,"face with symbols on mouth","Gesicht mit Symbolen über dem Mund","face_with_symbols_on_mouth serious_face_with_symbols_covering_mouth cursing_face censored","censor cussing mad pissed swearing","fluchen schimpfen schimpfwort smiley symbole verdammt wut wütend zensur ärger ärgern"],
-    ["😈",0,0,"smiling face with horns","grinsendes Gesicht mit Hörnern","smiling_imp","demon devil evil fairy fairytale fantasy purple shade smile tale","böse dämon dämonin fantasie grinsen hörner lila märchen satan smiley teufel violett"],
-    ["👿",0,0,"angry face with horns","wütendes Gesicht mit Hörnern","imp angry_imp","demon devil evil fairy fairytale fantasy mischievous purple shade tale","böse dämon dämonin fantasie hörner kobold lila märchen satan teufel teufelchen violett wütend"],
-    ["💀",0,0,"skull","Totenkopf","skull","body dead death face fairy fairytale i m lmao monster tale yolo","gesicht knochen märchen schädel tod tot"],
-    ["☠️",0,0,"skull and crossbones","Totenkopf mit gekreuzten Knochen","skull_and_crossbones","bone dead death face monster","gekreuzt gesicht piratenflagge schädel tod tot"],
-    ["💩",0,0,"pile of poo","Kothaufen","hankey poop shit","bs comic doo dung face fml monster smelly smh stink stinks stinky turd","kot mist"],
-    ["🤡",0,0,"clown face","Clown-Gesicht","clown_face clown","","gesicht"],
-    ["👹",0,0,"ogre","Ungeheuer","japanese_ogre ogre","creature devil face fairy fairytale fantasy mask monster scary tale","gesicht gruselig japan japanisch maske märchen oger"],
-    ["👺",0,0,"goblin","Kobold","japanese_goblin goblin","angry creature face fairy fairytale fantasy mask mean monster tale","gemein gesicht japan japanisch maske märchen tengu ungeheuer wütend"],
-    ["👻",0,0,"ghost","Gespenst","ghost","boo creature excited face fairy fairytale fantasy halloween haunting monster scary silly tale","buh geist gesicht gruselig märchen spuk zunge"],
-    ["👽",0,0,"alien","Außerirdischer","alien","creature extraterrestrial face fairy fairytale fantasy monster space tale ufo","all außerirdisch außerirdische gesicht märchen weltraum wesen"],
-    ["👾",0,0,"alien monster","Computerspiel-Monster","space_invader alien_monster","creature extraterrestrial face fairy fairytale fantasy game gamer games pixelated tale ufo","gesicht"],
-    ["🤖",0,0,"robot","Roboter","robot_face robot","monster","gesicht robotergesicht roboterkopf"],
-    ["😺",0,0,"grinning cat","grinsende Katze","smiley_cat grinning_cat","animal face mouth open smile smiling","gesicht grinsen katzengesicht lachen lol lustig mund offen tier"],
-    ["😸",0,0,"grinning cat with smiling eyes","grinsende Katze mit lachenden Augen","smile_cat grinning_cat_with_closed_eyes","animal eye face grin","gesicht grinsen katzengesicht lachen smiley tier"],
-    ["😹",0,0,"cat with tears of joy","Katze mit Freudentränen","joy_cat tears_of_joy_cat","animal face laugh laughing lol tear","freude gesicht katzengesicht lachen smiley tier tränen"],
-    ["😻",0,0,"smiling cat with heart-eyes","lachende Katze mit Herzen als Augen","heart_eyes_cat smiling_cat_with_heart_eyes","animal eye face love smile","gesicht herzaugen katzengesicht lachen liebe lächeln smiley tier verliebt"],
-    ["😼",0,0,"cat with wry smile","verwegen lächelnde Katze","smirk_cat wry_smile_cat","animal face ironic","gesicht grinsen ironisch katzengesicht lachen lächeln smiley tier"],
-    ["😽",0,0,"kissing cat","küssende Katze","kissing_cat","animal closed eye eyes face kiss","augen geschlossen gesicht katzengesicht kuss küsschen küsse küssen rot smiley tier wangen"],
-    ["🙀",0,0,"weary cat","erschöpfte Katze","scream_cat weary_cat","animal face oh surprised","angst erschöpft gesicht katzengesicht panik schock schockiert schrei schreien smiley tier überrascht"],
-    ["😿",0,0,"crying cat","weinende Katze","crying_cat_face crying_cat","animal cry sad tear","gesicht katzengesicht smiley tier traurig träne weinen"],
-    ["😾",0,0,"pouting cat","schmollende Katze","pouting_cat","animal face","gesicht katzengesicht schmollen schmollmund smiley tier verärgert"],
-    ["🙈",0,0,"see-no-evil monkey","sich die Augen zuhaltendes Affengesicht","see_no_evil","embarrassed face forbidden forgot gesture hide omg prohibited scared secret smh watch","affe böse geheimnis gemein geste nein sehen tier verboten vergessen verstecken zuhalten"],
-    ["🙉",0,0,"hear-no-evil monkey","sich die Ohren zuhaltendes Affengesicht","hear_no_evil","animal ears face forbidden gesture listen not prohibited secret shh tmi","affe böse geheimnis gemein geste hören nein tier verboten zuhalten zuhören"],
-    ["🙊",0,0,"speak-no-evil monkey","sich den Mund zuhaltendes Affengesicht","speak_no_evil","animal face forbidden gesture not oops prohibited quiet secret stealth","affe böse geheimnis gemein geste hand heimlich leise nein sagen sprechen still tier ups verboten zuhalten"],
-    ["💌",0,0,"love letter","Liebesbrief","love_letter","heart mail romance valentine","brief herz liebe post siegel"],
-    ["💘",0,0,"heart with arrow","Herz mit Pfeil","cupid heart_with_arrow","143 adorbs date emotion ily love romance valentine","liebe"],
-    ["💝",0,0,"heart with ribbon","Herz mit Schleife","gift_heart heart_with_ribbon","143 anniversary emotion ily kisses valentine xoxo","hochzeitstag jahrestag küsschen küsse liebe valentinstag"],
-    ["💖",0,0,"sparkling heart","funkelndes Herz","sparkling_heart","143 emotion excited good ily kisses morning night sparkle xoxo","aufregung funkeln gefühl glitzern liebe morgen nacht rosa"],
-    ["💗",0,0,"growing heart","wachsendes Herz","heartpulse growing_heart","143 emotion excited ily kisses muah nervous pulse xoxo","aufregung gefühl herzschlag küsschen küsse liebe nervosität nervös puls wachsen"],
-    ["💓",0,0,"beating heart","schlagendes Herz","heartbeat beating_heart","143 cardio emotion ily love pulsating pulse","gefühl herzschlag liebe puls pulsieren schlagen"],
-    ["💞",0,0,"revolving hearts","kreisende Herzen","revolving_hearts","143 adorbs anniversary emotion heart","gefühl herz hochzeitstag jahrestag kreisen liebe süß"],
-    ["💕",0,0,"two hearts","zwei Herzen","two_hearts","143 anniversary date dating emotion heart ily kisses love loving xoxo","gefühl herz hochzeitstag jahrestag küsschen küsse liebe rendezvous"],
-    ["💟",0,0,"heart decoration","Herzdekoration","heart_decoration","143 emotion hearth purple white","deko gefühl herz liebe lila violett weiß"],
-    ["❣️",0,0,"heart exclamation","Herz als Ausrufezeichen","heavy_heart_exclamation_mark_ornament heavy_heart_exclamation heart_exclamation","punctuation","satzzeichen"],
-    ["💔",0,0,"broken heart","gebrochenes Herz","broken_heart","break crushed emotion heartbroken lonely sad","allein gebrochen gefühl herzschmerz liebeskummer schmerz traurig trennung zerbrochen"],
-    ["❤️‍🔥",0,13.1,"heart on fire","Herz in Flammen","heart_on_fire","burn love lust sacred","brennendes leidenschaft liebe"],
-    ["❤️‍🩹",0,13.1,"mending heart","Herz mit Verband","mending_heart","healthier improving recovering recuperating well","besserung genesen"],
-    ["❤️",0,0,"red heart","rotes Herz","heart red_heart","emotion love"],
-    ["🩷",0,15,"pink heart","pinkes Herz","pink_heart","143 adorable cute emotion ily like love special sweet","gefallen gefällt gefühl liebe mag mögen niedlich rosa süß verliebt"],
-    ["🧡",0,0,"orange heart","oranges Herz","orange_heart","143","liebe"],
-    ["💛",0,0,"yellow heart","gelbes Herz","yellow_heart","143 cardiac emotion ily love","gefühl gelb herzlich liebe"],
-    ["💚",0,0,"green heart","grünes Herz","green_heart","143 emotion ily love romantic","gefühl grün liebe romantisch"],
-    ["💙",0,0,"blue heart","blaues Herz","blue_heart","143 emotion ily love romance","blau gefühl liebe romantisch"],
-    ["🩵",0,15,"light blue heart","hellblaues Herz","light_blue_heart","143 cute cyan emotion ily like love sky special teal","aquamarin gefallen gefällt gefühl hdl hellblau liebe mag mögen niedlich süß türkis zyan"],
-    ["💜",0,0,"purple heart","lila Herz","purple_heart","143 bestest emotion ily love","beste gefühl hdl liebe lilafarben violett"],
-    ["🤎",0,12,"brown heart","braunes Herz","brown_heart","143","braun"],
-    ["🖤",0,0,"black heart","schwarzes Herz","black_heart","evil wicked","böse schwarz"],
-    ["🩶",0,15,"grey heart","graues Herz","grey_heart gray_heart","143 emotion ily love silver slate special","grau hdl liebe schieferfarben silber silberfarben"],
-    ["🤍",0,12,"white heart","weißes Herz","white_heart","143","weiß"],
-    ["💋",0,0,"kiss mark","Kussabdruck","kiss","dating emotion heart kissing lips romance sexy","gefühl knutsch kuss küssen liebe lippen lippenstift romantisch"],
-    ["💯",0,0,"hundred points","100 Punkte","100","a+ agree clearly definitely faithful fleek full keep perfect point score true truth yup","punktestand volle punktzahl"],
-    ["💢",0,0,"anger symbol","Ärger","anger","angry comic mad upset","wut"],
-    ["🫯",0,17,"fight cloud","Kampfwolke","fight_cloud","argument brawl debate disagreement ruckus wrestle","handgemenge kampf krawall prügelei rauferei schlägerei streit wortgefecht"],
-    ["💥",0,0,"collision","Zusammenstoß","boom collision","bomb collide comic explode","bombe explodieren explosion kollidieren kollision zusammenstoßen"],
-    ["💫",0,0,"dizzy","schwindlig","dizzy","comic shining shooting star stars","benommen benommenheit komet stern sterne sternschnuppe"],
-    ["💦",0,0,"sweat droplets","Schweißtropfen","sweat_drops","comic drip droplet splashing squirt water wet work workout","feucht nass schweiß schwitzen trainieren training tropfen wasser"],
-    ["💨",0,0,"dashing away","Staubwolke","dash dashing_away","cloud comic fart fast go gone gotta running smoke","rennen weglaufen"],
-    ["🕳️",0,0,"hole","Loch","hole","","schwarz"],
-    ["💬",0,0,"speech balloon","Sprechblase mit drei Punkten","speech_balloon","bubble comic dialog message sms talk text typing","gespräch unterhaltung"],
-    ["👁️‍🗨️",0,0,"eye in speech bubble","Auge in Sprechblase","eye-in-speech-bubble eye_speech_bubble eye_in_speech_bubble","balloon witness","dialog reden sprechen zeuge"],
-    ["🗨️",0,0,"left speech bubble","Sprechblase links","left_speech_bubble","balloon dialog","reden sprechen unterhaltung"],
-    ["🗯️",0,0,"right anger bubble","Sprechblase für wütende Aussage rechts","right_anger_bubble","angry balloon mad","wütend"],
-    ["💭",0,0,"thought balloon","Gedankenblase","thought_balloon","bubble cartoon cloud comic daydream decisions dream idea invent invention realize think thoughts wonder","nachdenken"],
-    ["💤",0,0,"ZZZ","Schlafen","zzz","comic good goodnight night sleep sleeping sleepy tired","buchstaben gähn langweilig müde nickerchen schlaf schnarchen öde"],
-    ["👋",0,0,"waving hand","winkende Hand","wave waving_hand","bye cya g2g greetings gtg hello hey hi later outtie ttfn ttyl yo you","auf wiedersehen bis später ciao guten tag hallo tschüs tschüss winken","👋🏻 👋🏼 👋🏽 👋🏾 👋🏿"],
-    ["🤚",0,0,"raised back of hand","erhobene Hand von hinten","raised_back_of_hand","backhand","erhoben erhobener handrücken","🤚🏻 🤚🏼 🤚🏽 🤚🏾 🤚🏿"],
-    ["🖐️",0,0,"hand with fingers splayed","Hand mit gespreizten Fingern","raised_hand_with_fingers_splayed","finger stop","5 fünf gespreizt","🖐🏻 🖐🏼 🖐🏽 🖐🏾 🖐🏿"],
-    ["✋",0,0,"raised hand","erhobene Hand","hand raised_hand high_five","5 stop","erhoben halt handfläche schlag ein stopp warte","✋🏻 ✋🏼 ✋🏽 ✋🏾 ✋🏿"],
-    ["🖖",0,0,"vulcan salute","vulkanischer Gruß","spock-hand vulcan_salute vulcan","finger hand hands","grüßen hände spreizen","🖖🏻 🖖🏼 🖖🏽 🖖🏾 🖖🏿"],
-    ["🫱",0,14,"rightwards hand","nach rechts weisende Hand","rightwards_hand","handshake hold reach right rightward shake","ausgestreckt ausstrecken hände händeschütteln reichen schütteln weisen","🫱🏻 🫱🏼 🫱🏽 🫱🏾 🫱🏿"],
-    ["🫲",0,14,"leftwards hand","nach links weisende Hand","leftwards_hand","handshake hold left leftward reach shake","ausgestreckt ausstrecken hände händeschütteln reichen schütteln weisen","🫲🏻 🫲🏼 🫲🏽 🫲🏾 🫲🏿"],
-    ["🫳",0,14,"palm down hand","Hand mit Handfläche nach unten","palm_down_hand palm_down","dismiss drop dropped pick shoo up","abweisen fallen lassen fallenlassen handgeste hau ab verscheuchen wegscheuchen wegschicken","🫳🏻 🫳🏼 🫳🏽 🫳🏾 🫳🏿"],
-    ["🫴",0,14,"palm up hand","Hand mit Handfläche nach oben","palm_up_hand palm_up","beckon catch come hold know lift me offer tell","anbieten angebot darbieten einladen entgegenstrecken handgeste kommen locken reichen","🫴🏻 🫴🏼 🫴🏽 🫴🏾 🫴🏿"],
-    ["🫷",0,15,"leftwards pushing hand","nach links schiebende Hand","leftwards_pushing_hand","block five halt high hold leftward pause push refuse slap stop wait","drücken 5 moment nein schieben schluss stopp warte mal warten","🫷🏻 🫷🏼 🫷🏽 🫷🏾 🫷🏿"],
-    ["🫸",0,15,"rightwards pushing hand","nach rechts schiebende Hand","rightwards_pushing_hand","block five halt high hold pause push refuse rightward slap stop wait","drücken 5 moment nein schieben schluss stopp warte mal warten","🫸🏻 🫸🏼 🫸🏽 🫸🏾 🫸🏿"],
-    ["👌",0,0,"OK hand","OK-Zeichen","ok_hand","awesome bet dope fleek fosho got gotcha legit okay pinch rad sure sweet three","exzellent finger genial in ordnung natürlich perfekt super","👌🏻 👌🏼 👌🏽 👌🏾 👌🏿"],
-    ["🤌",0,13,"pinched fingers","zusammengedrückte Finger","pinched_fingers pinch","gesture hand hold huh interrogation patience relax sarcastic ugh what zip","bündelhand fingerspitzen gehts noch geste handgeste italienisch was zusammengedrückt zusammengelegt","🤌🏻 🤌🏼 🤌🏽 🤌🏾 🤌🏿"],
-    ["🤏",0,12,"pinching hand","Wenig-Geste","pinching_hand","amount bit fingers little small sort","betrag finger gering geste klein menge unbedeutend wenig winzig","🤏🏻 🤏🏼 🤏🏽 🤏🏾 🤏🏿"],
-    ["✌️",0,0,"victory hand","Victory-Geste","v victory","peace","sieg","✌🏻 ✌🏼 ✌🏽 ✌🏾 ✌🏿"],
-    ["🤞",0,0,"crossed fingers","Hand mit gekreuzten Fingern","crossed_fingers hand_with_index_and_middle_fingers_crossed fingers_crossed","cross finger luck","gekreuzt","🤞🏻 🤞🏼 🤞🏽 🤞🏾 🤞🏿"],
-    ["🫰",0,14,"hand with index finger and thumb crossed","Hand mit gekreuztem Zeigefinger und Daumen","hand_with_index_finger_and_thumb_crossed","3 expensive heart love money snap","fingerherz gekreuzt geld handgeste kosten teuer","🫰🏻 🫰🏼 🫰🏽 🫰🏾 🫰🏿"],
-    ["🤟",0,0,"love-you gesture","Ich-liebe-dich-Geste","i_love_you_hand_sign love_you_gesture","fingers ily three","drei finger geste hdl liebe","🤟🏻 🤟🏼 🤟🏽 🤟🏾 🤟🏿"],
-    ["🤘",0,0,"sign of the horns","Teufelsgruß","the_horns sign_of_the_horns metal","finger hand rock-on","corna heavy hörner mano cornuta metalhand pommesgabel rock teufel yeah","🤘🏻 🤘🏼 🤘🏽 🤘🏾 🤘🏿"],
-    ["🤙",0,0,"call me hand","Ruf-mich-an-Handzeichen","call_me_hand","hang loose shaka","anruf anrufen ruf","🤙🏻 🤙🏼 🤙🏽 🤙🏾 🤙🏿"],
-    ["👈",0,0,"backhand index pointing left","nach links weisender Zeigefinger","point_left","finger hand","handrückseite weisen zeigen","👈🏻 👈🏼 👈🏽 👈🏾 👈🏿"],
-    ["👉",0,0,"backhand index pointing right","nach rechts weisender Zeigefinger","point_right","finger hand","handrückseite weisen zeigen","👉🏻 👉🏼 👉🏽 👉🏾 👉🏿"],
-    ["👆",0,0,"backhand index pointing up","nach oben weisender Zeigefinger von hinten","point_up_2 point_up","finger hand","aufwärts handrücken handrückseite hier hinauf melden rauf weisen zeigen","👆🏻 👆🏼 👆🏽 👆🏾 👆🏿"],
-    ["🖕",0,0,"middle finger","Mittelfinger","middle_finger reversed_hand_with_middle_finger_extended fu","","","🖕🏻 🖕🏼 🖕🏽 🖕🏾 🖕🏿"],
-    ["👇",0,0,"backhand index pointing down","nach unten weisender Zeigefinger","point_down","finger hand","abwärts handrücken handrückseite hinab hinunter runter weisen zeigen","👇🏻 👇🏼 👇🏽 👇🏾 👇🏿"],
-    ["☝️",0,0,"index pointing up","nach oben weisender Zeigefinger von vorne","point_up point_up_2","finger hand this","handvorderseite hier melden weisen zeigen","☝🏻 ☝🏼 ☝🏽 ☝🏾 ☝🏿"],
-    ["🫵",0,14,"index pointing at the viewer","auf Betrachter zeigender Zeigefinger","index_pointing_at_the_viewer point_forward","finger hand poke you","deuten du fingerzeig handgeste sie stupsen zeigen","🫵🏻 🫵🏼 🫵🏽 🫵🏾 🫵🏿"],
-    ["👍",0,0,"thumbs up","Daumen hoch","thumbsup +1 yes","good hand like thumb","einverstanden finger gut in ordnung jawohl klar klasse nach oben ok super top","👍🏻 👍🏼 👍🏽 👍🏾 👍🏿"],
-    ["👎",0,0,"thumbs down","Daumen runter","thumbsdown -1 no","bad dislike good hand nope thumb","nach unten schlecht","👎🏻 👎🏼 👎🏽 👎🏾 👎🏿"],
-    ["✊",0,0,"raised fist","erhobene Faust","fist fist_raised","clenched hand punch solidarity","erhoben kampf solidarität","✊🏻 ✊🏼 ✊🏽 ✊🏾 ✊🏿"],
-    ["👊",0,0,"oncoming fist","geballte Faust","facepunch punch fist_oncoming","absolutely agree boom bro bruh bump clenched correct hand knuckle pound rock ttyl","absolut geballt korrekt zustimmen","👊🏻 👊🏼 👊🏽 👊🏾 👊🏿"],
-    ["🤛",0,0,"left-facing fist","Faust nach links","left-facing_fist fist_left left_facing_fist","leftwards","hand","🤛🏻 🤛🏼 🤛🏽 🤛🏾 🤛🏿"],
-    ["🤜",0,0,"right-facing fist","Faust nach rechts","right-facing_fist fist_right right_facing_fist","rightwards","hand","🤜🏻 🤜🏼 🤜🏽 🤜🏾 🤜🏿"],
-    ["👏",0,0,"clapping hands","klatschende Hände","clap clapping_hands","applause approval awesome congrats congratulations excited good great hand homie job nice prayed well yay","applaudieren applaus beifall gratulation großartig gut klatschen klatschend toll","👏🏻 👏🏼 👏🏽 👏🏾 👏🏿"],
-    ["🙌",0,0,"raising hands","zwei erhobene Handflächen","raised_hands","celebration gesture hand hooray praise","erhoben feiern geste hurra hände","🙌🏻 🙌🏼 🙌🏽 🙌🏾 🙌🏿"],
-    ["🫶",0,14,"heart hands","Hände, die Herz bilden","heart_hands","3 love you","finger geste handgeste handherz hdl händeherz liebe","🫶🏻 🫶🏼 🫶🏽 🫶🏾 🫶🏿"],
-    ["👐",0,0,"open hands","offene Hände","open_hands","hand hug jazz swerve","offen umarmen umarmung","👐🏻 👐🏼 👐🏽 👐🏾 👐🏿"],
-    ["🤲",0,0,"palms up together","Handflächen nach oben","palms_up_together","cupped dua hands pray prayer wish","beten gebet hand hände zusammen","🤲🏻 🤲🏼 🤲🏽 🤲🏾 🤲🏿"],
-    ["🤝",0,0,"handshake","Handschlag","handshake","agreement deal hand meeting shake","hände händeschütteln vereinbarung","🤝🏻 🤝🏼 🤝🏽 🤝🏾 🤝🏿",14],
-    ["🙏",0,0,"folded hands","zusammengelegte Handflächen","pray folded_hands","appreciate ask beg blessed bow cmon five gesture hand high please thanks thx","beten betend bitten danke danken gebet gefaltet grüßen zusammengelegt","🙏🏻 🙏🏼 🙏🏽 🙏🏾 🙏🏿"],
-    ["✍️",0,0,"writing hand","schreibende Hand","writing_hand","write","schreiben schreibend stift","✍🏻 ✍🏼 ✍🏽 ✍🏾 ✍🏿"],
-    ["💅",0,0,"nail polish","Nagellack","nail_care nail_polish","bored cosmetics done makeup manicure whatever","kosmetik maniküre nagel nagelpflege","💅🏻 💅🏼 💅🏽 💅🏾 💅🏿"],
-    ["🤳",0,0,"selfie","Selfie","selfie","camera phone","smartphone","🤳🏻 🤳🏼 🤳🏽 🤳🏾 🤳🏿"],
-    ["💪",0,0,"flexed biceps","angespannter Bizeps","muscle right_bicep","arm beast bench bodybuilder bro curls flex gains gym jacked press ripped strong weightlift","fitnessstudio gewichtheben muckies muskeln stark training","💪🏻 💪🏼 💪🏽 💪🏾 💪🏿"],
-    ["🦾",0,12,"mechanical arm","Armprothese","mechanical_arm","accessibility prosthetic","barrierefreiheit prothese"],
-    ["🦿",0,12,"mechanical leg","Beinprothese","mechanical_leg","accessibility prosthetic","barrierefreiheit bein prothese"],
-    ["🦵",0,11,"leg","Bein","leg","bent foot kick knee limb","extremität fuß gebeugtes knie gliedmaße körperglied körperteil treten tritt","🦵🏻 🦵🏼 🦵🏽 🦵🏾 🦵🏿"],
-    ["🦶",0,11,"foot","Fuß","foot","ankle feet kick stomp","füße knöchel körperteil stampfen treten tritt","🦶🏻 🦶🏼 🦶🏽 🦶🏾 🦶🏿"],
-    ["👂",0,0,"ear","Ohr","ear","body ears hear hearing listen listening sound","hören körperteil","👂🏻 👂🏼 👂🏽 👂🏾 👂🏿"],
-    ["🦻",0,12,"ear with hearing aid","Ohr mit Hörgerät","ear_with_hearing_aid hearing_aid","accessibility hard","barrierefreiheit gehörlos hilfsgerät hörhilfe schwerhörig taub","🦻🏻 🦻🏼 🦻🏽 🦻🏾 🦻🏿"],
-    ["👃",0,0,"nose","Nase","nose","body noses nosey odor smell smells","körperteil riechen","👃🏻 👃🏼 👃🏽 👃🏾 👃🏿"],
-    ["🧠",0,0,"brain","Gehirn","brain","intelligent smart","hirn intelligenz klug schlau"],
-    ["🫀",0,13,"anatomical heart","Herz (Organ)","anatomical_heart","beat cardiology heartbeat organ pulse real red","anatomie herzschlag körper körperteil mensch puls schlagen"],
-    ["🫁",0,13,"lungs","Lunge","lungs","breath breathe exhalation inhalation lung organ respiration","atem atmen ausatmen einatmen körper körperteil lungenflügel mensch"],
-    ["🦷",0,11,"tooth","Zahn","tooth","dentist pearly teeth white","perlweiß weiß zahnarzt zahnärztin zähne"],
-    ["🦴",0,11,"bone","Knochen","bone","bones dog skeleton wishbone","hund hundeknochen kauknochen skelett"],
-    ["👀",0,0,"eyes","Augen","eyes","body eye face googly look looking omg peep see seeing","auge gesicht gucken schauen sehen"],
-    ["👁️",0,0,"eye","Auge","eye","1 body one","blick körper körperteil schauen sehen"],
-    ["👅",0,0,"tongue","Zunge","tongue","body lick slurp","hmm körperteil lecken lecker mmh ätsch"],
-    ["👄",0,0,"mouth","Mund","lips mouth","beauty body kiss kissing lipstick","kuss körperteil lippen lippenstift"],
-    ["🫦",0,14,"biting lip","auf Lippe beißen","biting_lip","anxious bite fear flirt flirting kiss lipstick nervous sexy uncomfortable worried worry","angst besorgt flirten flirtend kuss lippenstift mund nervös unbehaglich zähne ängstlich"],
-    ["👶",0,0,"baby","Baby","baby","babies children goo infant newborn pregnant young","gesicht jung kind kleinkind locke","👶🏻 👶🏼 👶🏽 👶🏾 👶🏿"],
-    ["🧒",0,0,"child","Kind","child","bright-eyed grandchild kid young younger","enkelkind jung jünger munter strahlend","🧒🏻 🧒🏼 🧒🏽 🧒🏾 🧒🏿"],
-    ["👦",0,0,"boy","Junge","boy","bright-eyed child grandson kid son young younger","enkelsohn gesicht jung jünger kind munter sohn strahlend","👦🏻 👦🏼 👦🏽 👦🏾 👦🏿"],
-    ["👧",0,0,"girl","Mädchen","girl","bright-eyed child daughter granddaughter kid virgo young younger zodiac","enkeltochter gesicht jung jünger kind munter strahlend tochter","👧🏻 👧🏼 👧🏽 👧🏾 👧🏿"],
-    ["🧑",0,0,"person","Person","adult","","erwachsen erwachsene mensch","🧑🏻 🧑🏼 🧑🏽 🧑🏾 🧑🏿"],
-    ["👱",0,0,"person: blond hair","Person: blondes Haar","person_with_blond_hair blond_haired_person blond_haired","blond-haired human","blondhaarig gesicht mensch","👱🏻 👱🏼 👱🏽 👱🏾 👱🏿"],
-    ["👨",0,0,"man","Mann","man","adult bro","erwachsen gesicht","👨🏻 👨🏼 👨🏽 👨🏾 👨🏿"],
-    ["🧔",0,0,"person: beard","Person: Bart","bearded_person person_bearded","whiskers","bärtig schnurrbart","🧔🏻 🧔🏼 🧔🏽 🧔🏾 🧔🏿"],
-    ["🧔‍♂️",0,13.1,"man: beard","Mann: Bart","man_with_beard man_beard man_bearded","whiskers","mit","🧔🏻‍♂️ 🧔🏼‍♂️ 🧔🏽‍♂️ 🧔🏾‍♂️ 🧔🏿‍♂️"],
-    ["🧔‍♀️",0,13.1,"woman: beard","Frau: Bart","woman_with_beard woman_beard woman_bearded","whiskers","mit","🧔🏻‍♀️ 🧔🏼‍♀️ 🧔🏽‍♀️ 🧔🏾‍♀️ 🧔🏿‍♀️"],
-    ["👨‍🦰",0,11,"man: red hair","Mann: rotes Haar","red_haired_man man_red_haired","adult bro","erwachsen gesicht","👨🏻‍🦰 👨🏼‍🦰 👨🏽‍🦰 👨🏾‍🦰 👨🏿‍🦰"],
-    ["👨‍🦱",0,11,"man: curly hair","Mann: lockiges Haar","curly_haired_man man_curly_haired","adult bro","erwachsen gesicht","👨🏻‍🦱 👨🏼‍🦱 👨🏽‍🦱 👨🏾‍🦱 👨🏿‍🦱"],
-    ["👨‍🦳",0,11,"man: white hair","Mann: weißes Haar","white_haired_man man_white_haired","adult bro","erwachsen gesicht","👨🏻‍🦳 👨🏼‍🦳 👨🏽‍🦳 👨🏾‍🦳 👨🏿‍🦳"],
-    ["👨‍🦲",0,11,"man: bald","Mann: Glatze","bald_man man_bald","adult bro","erwachsen gesicht","👨🏻‍🦲 👨🏼‍🦲 👨🏽‍🦲 👨🏾‍🦲 👨🏿‍🦲"],
-    ["👩",0,0,"woman","Frau","woman","adult lady","erwachsen gesicht","👩🏻 👩🏼 👩🏽 👩🏾 👩🏿"],
-    ["👩‍🦰",0,11,"woman: red hair","Frau: rotes Haar","red_haired_woman woman_red_haired","adult lady","erwachsen gesicht","👩🏻‍🦰 👩🏼‍🦰 👩🏽‍🦰 👩🏾‍🦰 👩🏿‍🦰"],
-    ["🧑‍🦰",0,12.1,"person: red hair","Person: rotes Haar","red_haired_person person_red_hair red_haired","adult","erwachsen erwachsene mensch","🧑🏻‍🦰 🧑🏼‍🦰 🧑🏽‍🦰 🧑🏾‍🦰 🧑🏿‍🦰"],
-    ["👩‍🦱",0,11,"woman: curly hair","Frau: lockiges Haar","curly_haired_woman woman_curly_haired","adult lady","erwachsen gesicht","👩🏻‍🦱 👩🏼‍🦱 👩🏽‍🦱 👩🏾‍🦱 👩🏿‍🦱"],
-    ["🧑‍🦱",0,12.1,"person: curly hair","Person: lockiges Haar","curly_haired_person person_curly_hair curly_haired","adult","erwachsen erwachsene mensch","🧑🏻‍🦱 🧑🏼‍🦱 🧑🏽‍🦱 🧑🏾‍🦱 🧑🏿‍🦱"],
-    ["👩‍🦳",0,11,"woman: white hair","Frau: weißes Haar","white_haired_woman woman_white_haired","adult lady","erwachsen gesicht","👩🏻‍🦳 👩🏼‍🦳 👩🏽‍🦳 👩🏾‍🦳 👩🏿‍🦳"],
-    ["🧑‍🦳",0,12.1,"person: white hair","Person: weißes Haar","white_haired_person person_white_hair white_haired","adult","erwachsen erwachsene mensch","🧑🏻‍🦳 🧑🏼‍🦳 🧑🏽‍🦳 🧑🏾‍🦳 🧑🏿‍🦳"],
-    ["👩‍🦲",0,11,"woman: bald","Frau: Glatze","bald_woman woman_bald","adult lady","erwachsen gesicht","👩🏻‍🦲 👩🏼‍🦲 👩🏽‍🦲 👩🏾‍🦲 👩🏿‍🦲"],
-    ["🧑‍🦲",0,12.1,"person: bald","Person: Glatze","bald_person person_bald bald","adult","erwachsen erwachsene mensch","🧑🏻‍🦲 🧑🏼‍🦲 🧑🏽‍🦲 🧑🏾‍🦲 🧑🏿‍🦲"],
-    ["👱‍♀️",0,0,"woman: blond hair","Frau: blond","blond-haired-woman blond_haired_woman blonde_woman woman_blond_haired","blond-haired","gesicht haar","👱🏻‍♀️ 👱🏼‍♀️ 👱🏽‍♀️ 👱🏾‍♀️ 👱🏿‍♀️"],
-    ["👱‍♂️",0,0,"man: blond hair","Mann: blond","blond-haired-man blond_haired_man man_blond_haired","blond-haired","blonder gesicht haar","👱🏻‍♂️ 👱🏼‍♂️ 👱🏽‍♂️ 👱🏾‍♂️ 👱🏿‍♂️"],
-    ["🧓",0,0,"older person","ältere Person","older_adult","elderly grandparent old wise","alt erwachsen großeltern mensch weise älter","🧓🏻 🧓🏼 🧓🏽 🧓🏾 🧓🏿"],
-    ["👴",0,0,"old man","älterer Mann","older_man","adult bald elderly gramps grandfather grandpa wise","alt erwachsen großeltern großvater mensch opa senior weise älter","👴🏻 👴🏼 👴🏽 👴🏾 👴🏿"],
-    ["👵",0,0,"old woman","ältere Frau","older_woman","adult elderly grandma grandmother granny lady wise","alt erwachsen großeltern großmutter mensch oma seniorin weise älter","👵🏻 👵🏼 👵🏽 👵🏾 👵🏿"],
-    ["🙍",0,0,"person frowning","missmutige Person","person_frowning frowning_person","annoyed disappointed disgruntled disturbed frown frustrated gesture irritated upset","frustriert gesicht missmutig runzeln stirnrunzelnd unzufrieden verärgert","🙍🏻 🙍🏼 🙍🏽 🙍🏾 🙍🏿"],
-    ["🙍‍♂️",0,0,"man frowning","missmutiger Mann","man-frowning frowning_man man_frowning","annoyed disappointed disgruntled disturbed frown frustrated gesture irritated upset","frustriert gesicht missmutig runzeln stirnrunzelnd unzufrieden verärgert","🙍🏻‍♂️ 🙍🏼‍♂️ 🙍🏽‍♂️ 🙍🏾‍♂️ 🙍🏿‍♂️"],
-    ["🙍‍♀️",0,0,"woman frowning","missmutige Frau","woman-frowning frowning_woman woman_frowning","annoyed disappointed disgruntled disturbed frown frustrated gesture irritated upset","frustriert gesicht missmutig runzeln stirnrunzelnd unzufrieden verärgert","🙍🏻‍♀️ 🙍🏼‍♀️ 🙍🏽‍♀️ 🙍🏾‍♀️ 🙍🏿‍♀️"],
-    ["🙎",0,0,"person pouting","schmollende Person","person_with_pouting_face pouting_face person_pouting pouting","disappointed downtrodden frown grimace scowl sulk upset whine","eingeschnappt enttäuscht jammerd jammern schmollen schmollend verärgert","🙎🏻 🙎🏼 🙎🏽 🙎🏾 🙎🏿"],
-    ["🙎‍♂️",0,0,"man pouting","schmollender Mann","man-pouting pouting_man man_pouting","disappointed downtrodden frown grimace scowl sulk upset whine","eingeschnappt enttäuscht jammerd jammern schmollen schmollend verärgert","🙎🏻‍♂️ 🙎🏼‍♂️ 🙎🏽‍♂️ 🙎🏾‍♂️ 🙎🏿‍♂️"],
-    ["🙎‍♀️",0,0,"woman pouting","schmollende Frau","woman-pouting pouting_woman woman_pouting","disappointed downtrodden frown grimace scowl sulk upset whine","eingeschnappt enttäuscht jammerd jammern schmollen schmollend verärgert","🙎🏻‍♀️ 🙎🏼‍♀️ 🙎🏽‍♀️ 🙎🏾‍♀️ 🙎🏿‍♀️"],
-    ["🙅",0,0,"person gesturing NO","Person mit überkreuzten Armen","no_good person_gesturing_no","forbidden gesture hand not prohibit","arme gesicht nein nicht verbieten verboten überkreuzt","🙅🏻 🙅🏼 🙅🏽 🙅🏾 🙅🏿"],
-    ["🙅‍♂️",0,0,"man gesturing NO","Mann mit überkreuzten Armen","man-gesturing-no ng_man no_good_man man_gesturing_no","forbidden gesture hand not prohibit","arme gesicht nein nicht verbieten verboten überkreuzt","🙅🏻‍♂️ 🙅🏼‍♂️ 🙅🏽‍♂️ 🙅🏾‍♂️ 🙅🏿‍♂️"],
-    ["🙅‍♀️",0,0,"woman gesturing NO","Frau mit überkreuzten Armen","woman-gesturing-no ng_woman no_good_woman woman_gesturing_no","forbidden gesture hand not prohibit","arme gesicht","🙅🏻‍♀️ 🙅🏼‍♀️ 🙅🏽‍♀️ 🙅🏾‍♀️ 🙅🏿‍♀️"],
-    ["🙆",0,0,"person gesturing OK","Person mit Händen auf dem Kopf","ok_woman ok_person all_good person_gesturing_ok","exercise gesture hand omg","geste hände oje über übung","🙆🏻 🙆🏼 🙆🏽 🙆🏾 🙆🏿"],
-    ["🙆‍♂️",0,0,"man gesturing OK","Mann mit Händen auf dem Kopf","man-gesturing-ok ok_man man_gesturing_ok","exercise gesture hand omg","geste hände oje über übung","🙆🏻‍♂️ 🙆🏼‍♂️ 🙆🏽‍♂️ 🙆🏾‍♂️ 🙆🏿‍♂️"],
-    ["🙆‍♀️",0,0,"woman gesturing OK","Frau mit Händen auf dem Kopf","woman-gesturing-ok ok_woman woman_gesturing_ok","exercise gesture hand omg","geste hände oje über übung","🙆🏻‍♀️ 🙆🏼‍♀️ 🙆🏽‍♀️ 🙆🏾‍♀️ 🙆🏿‍♀️"],
-    ["💁",0,0,"person tipping hand","Infoschalter-Mitarbeiter(in)","information_desk_person tipping_hand_person person_tipping_hand","fetch flick flip gossip sarcasm sarcastic sassy seriously whatever","abgekippt beleidigen gerüchte geste klatsch klatschen sarkasmus sarkastisch tratsch tratschen","💁🏻 💁🏼 💁🏽 💁🏾 💁🏿"],
-    ["💁‍♂️",0,0,"man tipping hand","Infoschalter-Mitarbeiter","man-tipping-hand sassy_man tipping_hand_man man_tipping_hand","fetch flick flip gossip sarcasm sarcastic seriously whatever","abgekippt beleidigen gerüchte geste klatsch klatschen mann sarkasmus sarkastisch tratsch tratschen","💁🏻‍♂️ 💁🏼‍♂️ 💁🏽‍♂️ 💁🏾‍♂️ 💁🏿‍♂️"],
-    ["💁‍♀️",0,0,"woman tipping hand","Infoschalter-Mitarbeiterin","woman-tipping-hand sassy_woman tipping_hand_woman woman_tipping_hand","fetch flick flip gossip sarcasm sarcastic seriously whatever","auskunft frau informationen","💁🏻‍♀️ 💁🏼‍♀️ 💁🏽‍♀️ 💁🏾‍♀️ 💁🏿‍♀️"],
-    ["🙋",0,0,"person raising hand","Person mit erhobenem Arm","raising_hand person_raising_hand","gesture here know me pick question raise","aufzeigen drankommen drannehmen frage geste heben hier ich sich melden wissen","🙋🏻 🙋🏼 🙋🏽 🙋🏾 🙋🏿"],
-    ["🙋‍♂️",0,0,"man raising hand","Mann mit erhobenem Arm","man-raising-hand raising_hand_man man_raising_hand","gesture here know me pick question raise","aufzeigen drankommen drannehmen frage geste heben hier ich sich melden wissen","🙋🏻‍♂️ 🙋🏼‍♂️ 🙋🏽‍♂️ 🙋🏾‍♂️ 🙋🏿‍♂️"],
-    ["🙋‍♀️",0,0,"woman raising hand","Frau mit erhobenem Arm","woman-raising-hand raising_hand_woman woman_raising_hand","gesture here know me pick question raise","aufzeigen drankommen drannehmen frage geste heben hier ich sich melden wissen","🙋🏻‍♀️ 🙋🏼‍♀️ 🙋🏽‍♀️ 🙋🏾‍♀️ 🙋🏿‍♀️"],
-    ["🧏",0,12,"deaf person","gehörlose Person","deaf_person","accessibility ear gesture hear","barrierefreiheit gehörlos hören ohr schwerhörig taub","🧏🏻 🧏🏼 🧏🏽 🧏🏾 🧏🏿"],
-    ["🧏‍♂️",0,12,"deaf man","gehörloser Mann","deaf_man","accessibility ear gesture hear","gehörlos taub","🧏🏻‍♂️ 🧏🏼‍♂️ 🧏🏽‍♂️ 🧏🏾‍♂️ 🧏🏿‍♂️"],
-    ["🧏‍♀️",0,12,"deaf woman","gehörlose Frau","deaf_woman","accessibility ear gesture hear","gehörlos taub","🧏🏻‍♀️ 🧏🏼‍♀️ 🧏🏽‍♀️ 🧏🏾‍♀️ 🧏🏿‍♀️"],
-    ["🙇",0,0,"person bowing","sich verbeugende Person","bow person_bowing","apology ask beg favor forgive gesture meditate meditation pity regret sorry","bedauern bitten demut entschuldigung geste kniefall meditieren unterwerfen verbeugen verzeihung","🙇🏻 🙇🏼 🙇🏽 🙇🏾 🙇🏿"],
-    ["🙇‍♂️",0,0,"man bowing","sich verbeugender Mann","man-bowing bowing_man man_bowing","apology ask beg bow favor forgive gesture meditate meditation pity regret sorry","demut verbeugen","🙇🏻‍♂️ 🙇🏼‍♂️ 🙇🏽‍♂️ 🙇🏾‍♂️ 🙇🏿‍♂️"],
-    ["🙇‍♀️",0,0,"woman bowing","sich verbeugende Frau","woman-bowing bowing_woman woman_bowing","apology ask beg bow favor forgive gesture meditate meditation pity regret sorry","bedauern bitten demut entschuldigung geste kniefall meditieren unterwerfen verbeugen verzeihung","🙇🏻‍♀️ 🙇🏼‍♀️ 🙇🏽‍♀️ 🙇🏾‍♀️ 🙇🏿‍♀️"],
-    ["🤦",0,0,"person facepalming","sich an den Kopf fassende Person","face_palm facepalm person_facepalming","again bewilder disbelief exasperation no not oh omg shock smh","fassen frustriert genervt gesicht nein unfassbar unglaublich verzweifelt","🤦🏻 🤦🏼 🤦🏽 🤦🏾 🤦🏿"],
-    ["🤦‍♂️",0,0,"man facepalming","sich an den Kopf fassender Mann","man-facepalming man_facepalming","again bewilder disbelief exasperation facepalm no not oh omg shock smh","fassen frustriert genervt gesicht nein unfassbar unglaublich verzweifelt","🤦🏻‍♂️ 🤦🏼‍♂️ 🤦🏽‍♂️ 🤦🏾‍♂️ 🤦🏿‍♂️"],
-    ["🤦‍♀️",0,0,"woman facepalming","sich an den Kopf fassende Frau","woman-facepalming woman_facepalming","again bewilder disbelief exasperation facepalm no not oh omg shock smh","fassen frustriert genervt gesicht nein unfassbar unglaublich verzweifelt","🤦🏻‍♀️ 🤦🏼‍♀️ 🤦🏽‍♀️ 🤦🏾‍♀️ 🤦🏿‍♀️"],
-    ["🤷",0,0,"person shrugging","schulterzuckende Person","shrug person_shrugging","doubt dunno guess idk ignorance indifference knows maybe whatever who","egal gleichgültig keine ahnung schultern zucken schulterzuckend weiß nicht zweifel","🤷🏻 🤷🏼 🤷🏽 🤷🏾 🤷🏿"],
-    ["🤷‍♂️",0,0,"man shrugging","schulterzuckender Mann","man-shrugging man_shrugging","doubt dunno guess idk ignorance indifference knows maybe shrug whatever who","egal gleichgültig keine ahnung schultern zucken schulterzuckend weiß nicht zweifel","🤷🏻‍♂️ 🤷🏼‍♂️ 🤷🏽‍♂️ 🤷🏾‍♂️ 🤷🏿‍♂️"],
-    ["🤷‍♀️",0,0,"woman shrugging","schulterzuckende Frau","woman-shrugging woman_shrugging","doubt dunno guess idk ignorance indifference knows maybe shrug whatever who","egal gleichgültig keine ahnung schultern zucken schulterzuckend weiß nicht zweifel","🤷🏻‍♀️ 🤷🏼‍♀️ 🤷🏽‍♀️ 🤷🏾‍♀️ 🤷🏿‍♀️"],
-    ["🧑‍⚕️",0,12.1,"health worker","Arzt/Ärztin","health_worker","doctor healthcare nurse therapist","arztkittel doktor in","🧑🏻‍⚕️ 🧑🏼‍⚕️ 🧑🏽‍⚕️ 🧑🏾‍⚕️ 🧑🏿‍⚕️"],
-    ["👨‍⚕️",0,0,"man health worker","Arzt","male-doctor man_health_worker","doctor healthcare nurse therapist","arztkittel doktor krankenpfleger pfleger","👨🏻‍⚕️ 👨🏼‍⚕️ 👨🏽‍⚕️ 👨🏾‍⚕️ 👨🏿‍⚕️"],
-    ["👩‍⚕️",0,0,"woman health worker","Ärztin","female-doctor woman_health_worker","doctor healthcare nurse therapist","arztkittel doktor krankenschwester pflegerin","👩🏻‍⚕️ 👩🏼‍⚕️ 👩🏽‍⚕️ 👩🏾‍⚕️ 👩🏿‍⚕️"],
-    ["🧑‍🎓",0,12.1,"student","Student(in)","student","graduate","absolvent doktorhut uni","🧑🏻‍🎓 🧑🏼‍🎓 🧑🏽‍🎓 🧑🏾‍🎓 🧑🏿‍🎓"],
-    ["👨‍🎓",0,0,"man student","Student","male-student man_student","graduate","absolvent diplom doktorhut uni","👨🏻‍🎓 👨🏼‍🎓 👨🏽‍🎓 👨🏾‍🎓 👨🏿‍🎓"],
-    ["👩‍🎓",0,0,"woman student","Studentin","female-student woman_student","graduate","abschluss absolventin diplom doktorhut uni","👩🏻‍🎓 👩🏼‍🎓 👩🏽‍🎓 👩🏾‍🎓 👩🏿‍🎓"],
-    ["🧑‍🏫",0,12.1,"teacher","Lehrer(in)","teacher","instructor lecturer professor","dozent","🧑🏻‍🏫 🧑🏼‍🏫 🧑🏽‍🏫 🧑🏾‍🏫 🧑🏿‍🏫"],
-    ["👨‍🏫",0,0,"man teacher","Lehrer","male-teacher man_teacher","instructor lecturer professor","dozent mann tafel","👨🏻‍🏫 👨🏼‍🏫 👨🏽‍🏫 👨🏾‍🏫 👨🏿‍🏫"],
-    ["👩‍🏫",0,0,"woman teacher","Lehrerin","female-teacher woman_teacher","instructor lecturer professor","dozentin frau professorin","👩🏻‍🏫 👩🏼‍🏫 👩🏽‍🏫 👩🏾‍🏫 👩🏿‍🏫"],
-    ["🧑‍⚖️",0,12.1,"judge","Richter(in)","judge","justice law scales","waage","🧑🏻‍⚖️ 🧑🏼‍⚖️ 🧑🏽‍⚖️ 🧑🏾‍⚖️ 🧑🏿‍⚖️"],
-    ["👨‍⚖️",0,0,"man judge","Richter","male-judge man_judge","justice law scales","gerechtigkeit mann recht","👨🏻‍⚖️ 👨🏼‍⚖️ 👨🏽‍⚖️ 👨🏾‍⚖️ 👨🏿‍⚖️"],
-    ["👩‍⚖️",0,0,"woman judge","Richterin","female-judge woman_judge","justice law scales","frau gerechtigkeit recht","👩🏻‍⚖️ 👩🏼‍⚖️ 👩🏽‍⚖️ 👩🏾‍⚖️ 👩🏿‍⚖️"],
-    ["🧑‍🌾",0,12.1,"farmer","Bauer/Bäuerin","farmer","gardener rancher","in gärtner landwirt","🧑🏻‍🌾 🧑🏼‍🌾 🧑🏽‍🌾 🧑🏾‍🌾 🧑🏿‍🌾"],
-    ["👨‍🌾",0,0,"man farmer","Bauer","male-farmer man_farmer","gardener rancher","gärtner landwirt ähre","👨🏻‍🌾 👨🏼‍🌾 👨🏽‍🌾 👨🏾‍🌾 👨🏿‍🌾"],
-    ["👩‍🌾",0,0,"woman farmer","Bäuerin","female-farmer woman_farmer","gardener rancher","farmerin gärtnerin landwirtin ähre","👩🏻‍🌾 👩🏼‍🌾 👩🏽‍🌾 👩🏾‍🌾 👩🏿‍🌾"],
-    ["🧑‍🍳",0,12.1,"cook","Koch/Köchin","cook","chef","kochen","🧑🏻‍🍳 🧑🏼‍🍳 🧑🏽‍🍳 🧑🏾‍🍳 🧑🏿‍🍳"],
-    ["👨‍🍳",0,0,"man cook","Koch","male-cook man_cook","chef","kochen restaurant","👨🏻‍🍳 👨🏼‍🍳 👨🏽‍🍳 👨🏾‍🍳 👨🏿‍🍳"],
-    ["👩‍🍳",0,0,"woman cook","Köchin","female-cook woman_cook","chef","kochen","👩🏻‍🍳 👩🏼‍🍳 👩🏽‍🍳 👩🏾‍🍳 👩🏿‍🍳"],
-    ["🧑‍🔧",0,12.1,"mechanic","Mechaniker(in)","mechanic","electrician plumber tradesperson","elektriker klempner","🧑🏻‍🔧 🧑🏼‍🔧 🧑🏽‍🔧 🧑🏾‍🔧 🧑🏿‍🔧"],
-    ["👨‍🔧",0,0,"man mechanic","Mechaniker","male-mechanic man_mechanic","electrician plumber tradesperson","elektriker handwerker klempner mann","👨🏻‍🔧 👨🏼‍🔧 👨🏽‍🔧 👨🏾‍🔧 👨🏿‍🔧"],
-    ["👩‍🔧",0,0,"woman mechanic","Mechanikerin","female-mechanic woman_mechanic","electrician plumber tradesperson","elektrikerin frau handwerkerin klempnerin","👩🏻‍🔧 👩🏼‍🔧 👩🏽‍🔧 👩🏾‍🔧 👩🏿‍🔧"],
-    ["🧑‍🏭",0,12.1,"factory worker","Fabrikarbeiter(in)","factory_worker","assembly industrial","arbeiter fabrik industriell montage","🧑🏻‍🏭 🧑🏼‍🏭 🧑🏽‍🏭 🧑🏾‍🏭 🧑🏿‍🏭"],
-    ["👨‍🏭",0,0,"man factory worker","Fabrikarbeiter","male-factory-worker man_factory_worker","assembly industrial","fabrik helm","👨🏻‍🏭 👨🏼‍🏭 👨🏽‍🏭 👨🏾‍🏭 👨🏿‍🏭"],
-    ["👩‍🏭",0,0,"woman factory worker","Fabrikarbeiterin","female-factory-worker woman_factory_worker","assembly industrial","fabrik frau helm","👩🏻‍🏭 👩🏼‍🏭 👩🏽‍🏭 👩🏾‍🏭 👩🏿‍🏭"],
-    ["🧑‍💼",0,12.1,"office worker","Büroangestellte(r)","office_worker","architect business manager white-collar","architekt in schlips und kragen","🧑🏻‍💼 🧑🏼‍💼 🧑🏽‍💼 🧑🏾‍💼 🧑🏿‍💼"],
-    ["👨‍💼",0,0,"man office worker","Büroangestellter","male-office-worker man_office_worker","architect business manager white-collar","angestellter büro mann","👨🏻‍💼 👨🏼‍💼 👨🏽‍💼 👨🏾‍💼 👨🏿‍💼"],
-    ["👩‍💼",0,0,"woman office worker","Büroangestellte","female-office-worker woman_office_worker","architect business manager white-collar","angestellte büro frau managerin mangerin","👩🏻‍💼 👩🏼‍💼 👩🏽‍💼 👩🏾‍💼 👩🏿‍💼"],
-    ["🧑‍🔬",0,12.1,"scientist","Wissenschaftler(in)","scientist","biologist chemist engineer mathematician physicist","forscher labor","🧑🏻‍🔬 🧑🏼‍🔬 🧑🏽‍🔬 🧑🏾‍🔬 🧑🏿‍🔬"],
-    ["👨‍🔬",0,0,"man scientist","Wissenschaftler","male-scientist man_scientist","biologist chemist engineer mathematician physicist","chemie forscher labor","👨🏻‍🔬 👨🏼‍🔬 👨🏽‍🔬 👨🏾‍🔬 👨🏿‍🔬"],
-    ["👩‍🔬",0,0,"woman scientist","Wissenschaftlerin","female-scientist woman_scientist","biologist chemist engineer mathematician physicist","forscherin frau labor","👩🏻‍🔬 👩🏼‍🔬 👩🏽‍🔬 👩🏾‍🔬 👩🏿‍🔬"],
-    ["🧑‍💻",0,12.1,"technologist","IT-Experte/IT-Expertin","technologist","coder computer developer inventor software","bildschirm entwickler in","🧑🏻‍💻 🧑🏼‍💻 🧑🏽‍💻 🧑🏾‍💻 🧑🏿‍💻"],
-    ["👨‍💻",0,0,"man technologist","IT-Experte","male-technologist man_technologist","coder computer developer inventor software","arbeit bildschirm büro entwickler mann office","👨🏻‍💻 👨🏼‍💻 👨🏽‍💻 👨🏾‍💻 👨🏿‍💻"],
-    ["👩‍💻",0,0,"woman technologist","IT-Expertin","female-technologist woman_technologist","coder computer developer inventor software","arbeit bildschirm büro entwickler entwicklerin frau laptop office","👩🏻‍💻 👩🏼‍💻 👩🏽‍💻 👩🏾‍💻 👩🏿‍💻"],
-    ["🧑‍🎤",0,12.1,"singer","Sänger(in)","singer","actor entertainer rock rockstar star","","🧑🏻‍🎤 🧑🏼‍🎤 🧑🏽‍🎤 🧑🏾‍🎤 🧑🏿‍🎤"],
-    ["👨‍🎤",0,0,"man singer","Sänger","male-singer man_singer","actor entertainer rock rockstar star","mann mikrofon popstar schauspieler","👨🏻‍🎤 👨🏼‍🎤 👨🏽‍🎤 👨🏾‍🎤 👨🏿‍🎤"],
-    ["👩‍🎤",0,0,"woman singer","Sängerin","female-singer woman_singer","actor entertainer rock rockstar star","frau mikrofon popstar schauspielerin","👩🏻‍🎤 👩🏼‍🎤 👩🏽‍🎤 👩🏾‍🎤 👩🏿‍🎤"],
-    ["🧑‍🎨",0,12.1,"artist","Künstler(in)","artist","palette","farbpalette maler","🧑🏻‍🎨 🧑🏼‍🎨 🧑🏽‍🎨 🧑🏾‍🎨 🧑🏿‍🎨"],
-    ["👨‍🎨",0,0,"man artist","Künstler","male-artist man_artist","palette","farbpalette maler mann","👨🏻‍🎨 👨🏼‍🎨 👨🏽‍🎨 👨🏾‍🎨 👨🏿‍🎨"],
-    ["👩‍🎨",0,0,"woman artist","Künstlerin","female-artist woman_artist","palette","farbpalette frau malerin","👩🏻‍🎨 👩🏼‍🎨 👩🏽‍🎨 👩🏾‍🎨 👩🏿‍🎨"],
-    ["🧑‍✈️",0,12.1,"pilot","Pilot(in)","pilot","plane","flugzeug","🧑🏻‍✈️ 🧑🏼‍✈️ 🧑🏽‍✈️ 🧑🏾‍✈️ 🧑🏿‍✈️"],
-    ["👨‍✈️",0,0,"man pilot","Pilot","male-pilot man_pilot","plane","flugzeug mann","👨🏻‍✈️ 👨🏼‍✈️ 👨🏽‍✈️ 👨🏾‍✈️ 👨🏿‍✈️"],
-    ["👩‍✈️",0,0,"woman pilot","Pilotin","female-pilot woman_pilot","plane","flieger flugzeug frau","👩🏻‍✈️ 👩🏼‍✈️ 👩🏽‍✈️ 👩🏾‍✈️ 👩🏿‍✈️"],
-    ["🧑‍🚀",0,12.1,"astronaut","Astronaut(in)","astronaut","rocket space","raumfahrt weltraum","🧑🏻‍🚀 🧑🏼‍🚀 🧑🏽‍🚀 🧑🏾‍🚀 🧑🏿‍🚀"],
-    ["👨‍🚀",0,0,"man astronaut","Astronaut","male-astronaut man_astronaut","rocket space","mann raumfahrt weltraum","👨🏻‍🚀 👨🏼‍🚀 👨🏽‍🚀 👨🏾‍🚀 👨🏿‍🚀"],
-    ["👩‍🚀",0,0,"woman astronaut","Astronautin","female-astronaut woman_astronaut","rocket space","frau raumfahrt weltraum","👩🏻‍🚀 👩🏼‍🚀 👩🏽‍🚀 👩🏾‍🚀 👩🏿‍🚀"],
-    ["🧑‍🚒",0,12.1,"firefighter","Feuerwehrmann/-frau","firefighter","fire firetruck","feuerwehrhelm","🧑🏻‍🚒 🧑🏼‍🚒 🧑🏽‍🚒 🧑🏾‍🚒 🧑🏿‍🚒"],
-    ["👨‍🚒",0,0,"man firefighter","Feuerwehrmann","male-firefighter man_firefighter","fire firetruck","feuerwehr feuerwehrhelm mann","👨🏻‍🚒 👨🏼‍🚒 👨🏽‍🚒 👨🏾‍🚒 👨🏿‍🚒"],
-    ["👩‍🚒",0,0,"woman firefighter","Feuerwehrfrau","female-firefighter woman_firefighter","fire firetruck","feuerwehrhelm frau","👩🏻‍🚒 👩🏼‍🚒 👩🏽‍🚒 👩🏾‍🚒 👩🏿‍🚒"],
-    ["👮",0,0,"police officer","Polizist(in)","cop police_officer","apprehend arrest citation law over pulled undercover","beruf festnehmen gesetzeshüter gesicht person polizei polizistin uniform verhaften","👮🏻 👮🏼 👮🏽 👮🏾 👮🏿"],
-    ["👮‍♂️",0,0,"man police officer","Polizist","male-police-officer policeman man_police_officer","apprehend arrest citation cop law over pulled undercover","mann polizei","👮🏻‍♂️ 👮🏼‍♂️ 👮🏽‍♂️ 👮🏾‍♂️ 👮🏿‍♂️"],
-    ["👮‍♀️",0,0,"woman police officer","Polizistin","female-police-officer policewoman woman_police_officer","apprehend arrest citation cop law over pulled undercover","beruf festnehmen frau gesetzeshüterin person polizei uniform verhaften","👮🏻‍♀️ 👮🏼‍♀️ 👮🏽‍♀️ 👮🏾‍♀️ 👮🏿‍♀️"],
-    ["🕵️",0,0,"detective","Detektiv(in)","sleuth_or_spy detective","","lupe sherlock spion","🕵🏻 🕵🏼 🕵🏽 🕵🏾 🕵🏿"],
-    ["🕵️‍♂️",0,0,"man detective","Detektiv","male-detective male_detective man_detective","sleuth spy","mann spion","🕵🏻‍♂️ 🕵🏼‍♂️ 🕵🏽‍♂️ 🕵🏾‍♂️ 🕵🏿‍♂️"],
-    ["🕵️‍♀️",0,0,"woman detective","Detektivin","female-detective female_detective woman_detective","sleuth spy","frau spionage spionin","🕵🏻‍♀️ 🕵🏼‍♀️ 🕵🏽‍♀️ 🕵🏾‍♀️ 🕵🏿‍♀️"],
-    ["💂",0,0,"guard","Wache","guardsman guard","buckingham helmet london palace","bärenfellmütze gesicht wachfrau wachmann wachsoldat wachsoldatin wächter","💂🏻 💂🏼 💂🏽 💂🏾 💂🏿"],
-    ["💂‍♂️",0,0,"man guard","Wachsoldat","male-guard guardsman man_guard","buckingham helmet london palace","wache","💂🏻‍♂️ 💂🏼‍♂️ 💂🏽‍♂️ 💂🏾‍♂️ 💂🏿‍♂️"],
-    ["💂‍♀️",0,0,"woman guard","Wachsoldatin","female-guard guardswoman woman_guard","buckingham helmet london palace","helm palast wache wächter","💂🏻‍♀️ 💂🏼‍♀️ 💂🏽‍♀️ 💂🏾‍♀️ 💂🏿‍♀️"],
-    ["🥷",0,13,"ninja","Ninja","ninja","assassin fight fighter hidden person secret skills sly soldier stealth war","ausdauer geheimmission killer krieger kunoichi kämpfer mörder shinobi soldat vermummt","🥷🏻 🥷🏼 🥷🏽 🥷🏾 🥷🏿"],
-    ["👷",0,0,"construction worker","Bauarbeiter(in)","construction_worker","build fix hardhat hat man person rebuild remodel repair work","arbeit bau bauarbeiterin beruf gesicht helm schutzhelm umbauen","👷🏻 👷🏼 👷🏽 👷🏾 👷🏿"],
-    ["👷‍♂️",0,0,"man construction worker","Bauarbeiter","male-construction-worker construction_worker_man man_construction_worker","build fix hardhat hat rebuild remodel repair work","baustelle helm","👷🏻‍♂️ 👷🏼‍♂️ 👷🏽‍♂️ 👷🏾‍♂️ 👷🏿‍♂️"],
-    ["👷‍♀️",0,0,"woman construction worker","Bauarbeiterin","female-construction-worker construction_worker_woman woman_construction_worker","build fix hardhat hat man rebuild remodel repair work","bauarbeiter baustelle frau helm mann","👷🏻‍♀️ 👷🏼‍♀️ 👷🏽‍♀️ 👷🏾‍♀️ 👷🏿‍♀️"],
-    ["🫅",0,14,"person with crown","Person mit Krone","person_with_crown royalty","monarch noble regal royal","adelig krönung könig königin königlich königliche hoheit monarchin prinz prinzessin","🫅🏻 🫅🏼 🫅🏽 🫅🏾 🫅🏿"],
-    ["🤴",0,0,"prince","Prinz","prince","crown fairy fairytale fantasy king royal royalty tale","krone","🤴🏻 🤴🏼 🤴🏽 🤴🏾 🤴🏿"],
-    ["👸",0,0,"princess","Prinzessin","princess","crown fairy fairytale fantasy queen royal royalty tale","gesicht krone märchen","👸🏻 👸🏼 👸🏽 👸🏾 👸🏿"],
-    ["👳",0,0,"person wearing turban","Person mit Turban","man_with_turban person_with_turban person_wearing_turban","","bart dreitagebart","👳🏻 👳🏼 👳🏽 👳🏾 👳🏿"],
-    ["👳‍♂️",0,0,"man wearing turban","Mann mit Turban","man-wearing-turban man_with_turban man_wearing_turban","","gesicht","👳🏻‍♂️ 👳🏼‍♂️ 👳🏽‍♂️ 👳🏾‍♂️ 👳🏿‍♂️"],
-    ["👳‍♀️",0,0,"woman wearing turban","Frau mit Turban","woman-wearing-turban woman_with_turban woman_wearing_turban","","gesicht","👳🏻‍♀️ 👳🏼‍♀️ 👳🏽‍♀️ 👳🏾‍♀️ 👳🏿‍♀️"],
-    ["👲",0,0,"person with skullcap","Mann mit chinesischem Hut","man_with_gua_pi_mao person_with_skullcap","cap chinese guapi hat","china chinesisch gesicht kappe mütze","👲🏻 👲🏼 👲🏽 👲🏾 👲🏿"],
-    ["🧕",0,0,"woman with headscarf","Frau mit Kopftuch","person_with_headscarf woman_with_headscarf","bandana head hijab kerchief mantilla tichel","hidschab tuch","🧕🏻 🧕🏼 🧕🏽 🧕🏾 🧕🏿"],
-    ["🤵",0,0,"person in tuxedo","Person im Smoking","person_in_tuxedo","formal wedding","anzug bräutigam formell mann vornehm","🤵🏻 🤵🏼 🤵🏽 🤵🏾 🤵🏿"],
-    ["🤵‍♂️",0,13,"man in tuxedo","Mann im Smoking","man_in_tuxedo","formal groom wedding","","🤵🏻‍♂️ 🤵🏼‍♂️ 🤵🏽‍♂️ 🤵🏾‍♂️ 🤵🏿‍♂️"],
-    ["🤵‍♀️",0,13,"woman in tuxedo","Frau im Smoking","woman_in_tuxedo","formal wedding","","🤵🏻‍♀️ 🤵🏼‍♀️ 🤵🏽‍♀️ 🤵🏾‍♀️ 🤵🏿‍♀️"],
-    ["👰",0,0,"person with veil","Person mit Schleier","bride_with_veil person_with_veil","wedding","braut gesicht hochzeit","👰🏻 👰🏼 👰🏽 👰🏾 👰🏿"],
-    ["👰‍♂️",0,13,"man with veil","Mann mit Schleier","man_with_veil","wedding","","👰🏻‍♂️ 👰🏼‍♂️ 👰🏽‍♂️ 👰🏾‍♂️ 👰🏿‍♂️"],
-    ["👰‍♀️",0,13,"woman with veil","Frau mit Schleier","woman_with_veil bride_with_veil","wedding","","👰🏻‍♀️ 👰🏼‍♀️ 👰🏽‍♀️ 👰🏾‍♀️ 👰🏿‍♀️"],
-    ["🤰",0,0,"pregnant woman","schwangere Frau","pregnant_woman","","schwanger","🤰🏻 🤰🏼 🤰🏽 🤰🏾 🤰🏿"],
-    ["🫃",0,14,"pregnant man","schwangerer Mann","pregnant_man","belly bloated full overeat","aufgebläht bauch dick person schwanger zu viel gegessen überfressen","🫃🏻 🫃🏼 🫃🏽 🫃🏾 🫃🏿"],
-    ["🫄",0,14,"pregnant person","schwangere Person","pregnant_person","belly bloated full overeat stuffed","aufgebläht bauch dick dicker schwanger schwangerschaft zu viel gegessen überfressen","🫄🏻 🫄🏼 🫄🏽 🫄🏾 🫄🏿"],
-    ["🤱",0,0,"breast-feeding","Stillen","breast-feeding breast_feeding","baby mom mother nursing woman","brust frau person","🤱🏻 🤱🏼 🤱🏽 🤱🏾 🤱🏿"],
-    ["👩‍🍼",0,13,"woman feeding baby","Frau, die Baby die Flasche gibt","woman_feeding_baby","feed mom mother nanny newborn nursing","eltern geben gebende füttern mama milch mutter neugeborenes person säugling","👩🏻‍🍼 👩🏼‍🍼 👩🏽‍🍼 👩🏾‍🍼 👩🏿‍🍼"],
-    ["👨‍🍼",0,13,"man feeding baby","Mann, der Baby die Flasche gibt","man_feeding_baby","dad father feed nanny newborn nursing","geben gebender füttern","👨🏻‍🍼 👨🏼‍🍼 👨🏽‍🍼 👨🏾‍🍼 👨🏿‍🍼"],
-    ["🧑‍🍼",0,13,"person feeding baby","Person, die Baby die Flasche gibt","person_feeding_baby","feed nanny newborn nursing parent","geben gebende","🧑🏻‍🍼 🧑🏼‍🍼 🧑🏽‍🍼 🧑🏾‍🍼 🧑🏿‍🍼"],
-    ["👼",0,0,"baby angel","Putte","angel","church face fairy fairytale fantasy tale","engel gesicht kind märchen","👼🏻 👼🏼 👼🏽 👼🏾 👼🏿"],
-    ["🎅",0,0,"Santa Claus","Weihnachtsmann","santa","celebration christmas fairy fantasy father holiday merry tale xmas","weihnachten","🎅🏻 🎅🏼 🎅🏽 🎅🏾 🎅🏿"],
-    ["🤶",0,0,"Mrs. Claus","Weihnachtsfrau","mrs_claus mother_christmas","celebration fairy fantasy holiday merry santa tale xmas","weihnachten","🤶🏻 🤶🏼 🤶🏽 🤶🏾 🤶🏿"],
-    ["🧑‍🎄",0,13,"Mx Claus","Weihnachtsperson","mx_claus","celebration christmas fairy fantasy holiday merry santa tale xmas","gesicht mit hut person weihnachten weihnachtsfrau weihnachtshut weihnachtsmann weihnachtsmütze","🧑🏻‍🎄 🧑🏼‍🎄 🧑🏽‍🎄 🧑🏾‍🎄 🧑🏿‍🎄"],
-    ["🦸",0,11,"superhero","Superheld(in)","superhero","good hero superpower","held person superheldin superkraft superkräfte superman umhang übermensch","🦸🏻 🦸🏼 🦸🏽 🦸🏾 🦸🏿"],
-    ["🦸‍♂️",0,11,"man superhero","Superheld","male_superhero superhero_man man_superhero","good hero superpower","held","🦸🏻‍♂️ 🦸🏼‍♂️ 🦸🏽‍♂️ 🦸🏾‍♂️ 🦸🏿‍♂️"],
-    ["🦸‍♀️",0,11,"woman superhero","Heldin","female_superhero superhero_woman woman_superhero","good hero heroine superpower","superheldin","🦸🏻‍♀️ 🦸🏼‍♀️ 🦸🏽‍♀️ 🦸🏾‍♀️ 🦸🏿‍♀️"],
-    ["🦹",0,11,"supervillain","Bösewicht","supervillain","bad criminal evil superpower villain","böse bösewichtin krimineller person schurke schurkin superkräfte superschurke superschurkin verbrecher","🦹🏻 🦹🏼 🦹🏽 🦹🏾 🦹🏿"],
-    ["🦹‍♂️",0,11,"man supervillain","männlicher Bösewicht","male_supervillain supervillain_man man_supervillain","bad criminal evil superpower villain","böse","🦹🏻‍♂️ 🦹🏼‍♂️ 🦹🏽‍♂️ 🦹🏾‍♂️ 🦹🏿‍♂️"],
-    ["🦹‍♀️",0,11,"woman supervillain","weiblicher Bösewicht","female_supervillain supervillain_woman woman_supervillain","bad criminal evil superpower villain","böse","🦹🏻‍♀️ 🦹🏼‍♀️ 🦹🏽‍♀️ 🦹🏾‍♀️ 🦹🏿‍♀️"],
-    ["🧙",0,0,"mage","Magier(in)","mage","fantasy magic play sorcerer sorceress sorcery spell summon witch wizard","hexe hexenmeister magiker person zauberer zauberin zaubern zauberspruch zauberstab","🧙🏻 🧙🏼 🧙🏽 🧙🏾 🧙🏿"],
-    ["🧙‍♂️",0,0,"man mage","Magier","male_mage mage_man man_mage","fantasy magic play sorcerer sorceress sorcery spell summon witch wizard","hexenmeister zauberer","🧙🏻‍♂️ 🧙🏼‍♂️ 🧙🏽‍♂️ 🧙🏾‍♂️ 🧙🏿‍♂️"],
-    ["🧙‍♀️",0,0,"woman mage","Magierin","female_mage mage_woman woman_mage","fantasy magic play sorcerer sorceress sorcery spell summon witch wizard","hexe zauberin","🧙🏻‍♀️ 🧙🏼‍♀️ 🧙🏽‍♀️ 🧙🏾‍♀️ 🧙🏿‍♀️"],
-    ["🧚",0,0,"fairy","Märchenfee","fairy","fairytale fantasy myth person pixie tale wings","elf elfe fee flügel geflügelt mystisch märchen wesen","🧚🏻 🧚🏼 🧚🏽 🧚🏾 🧚🏿"],
-    ["🧚‍♂️",0,0,"man fairy","männliche Fee","male_fairy fairy_man man_fairy","fairytale fantasy myth oberon person pixie puck tale wings","zauberer","🧚🏻‍♂️ 🧚🏼‍♂️ 🧚🏽‍♂️ 🧚🏾‍♂️ 🧚🏿‍♂️"],
-    ["🧚‍♀️",0,0,"woman fairy","Fee","female_fairy fairy_woman woman_fairy","fairytale fantasy myth person pixie tale titania wings","","🧚🏻‍♀️ 🧚🏼‍♀️ 🧚🏽‍♀️ 🧚🏾‍♀️ 🧚🏿‍♀️"],
-    ["🧛",0,0,"vampire","Vampir","vampire","blood dracula fangs halloween scary supernatural teeth undead","blutsauger person reißzähne untot untoter zähne","🧛🏻 🧛🏼 🧛🏽 🧛🏾 🧛🏿"],
-    ["🧛‍♂️",0,0,"man vampire","männlicher Vampir","male_vampire vampire_man man_vampire","blood fangs halloween scary supernatural teeth undead","dracula untoter","🧛🏻‍♂️ 🧛🏼‍♂️ 🧛🏽‍♂️ 🧛🏾‍♂️ 🧛🏿‍♂️"],
-    ["🧛‍♀️",0,0,"woman vampire","weiblicher Vampir","female_vampire vampire_woman woman_vampire","blood fangs halloween scary supernatural teeth undead","untoter","🧛🏻‍♀️ 🧛🏼‍♀️ 🧛🏽‍♀️ 🧛🏾‍♀️ 🧛🏿‍♀️"],
-    ["🧜",0,0,"merperson","Wassermensch","merperson","creature fairytale folklore ocean sea siren trident","meerjungfrau meermann märchen nixe person sirene wasserfrau wassermann","🧜🏻 🧜🏼 🧜🏽 🧜🏾 🧜🏿"],
-    ["🧜‍♂️",0,0,"merman","Wassermann","merman","creature fairytale folklore neptune ocean poseidon sea siren trident triton","","🧜🏻‍♂️ 🧜🏼‍♂️ 🧜🏽‍♂️ 🧜🏾‍♂️ 🧜🏿‍♂️"],
-    ["🧜‍♀️",0,0,"mermaid","Meerjungfrau","mermaid","creature fairytale folklore merwoman ocean sea siren trident","nixe wasserfrau","🧜🏻‍♀️ 🧜🏼‍♀️ 🧜🏽‍♀️ 🧜🏾‍♀️ 🧜🏿‍♀️"],
-    ["🧝",0,0,"elf","Elf(e)","elf","elves enchantment fantasy folklore magic magical myth","elbe elben elbin elfe herr der ringe magie magisch person","🧝🏻 🧝🏼 🧝🏽 🧝🏾 🧝🏿"],
-    ["🧝‍♂️",0,0,"man elf","Elf","male_elf elf_man man_elf","elves enchantment fantasy folklore magic magical myth","alb elbe magisch","🧝🏻‍♂️ 🧝🏼‍♂️ 🧝🏽‍♂️ 🧝🏾‍♂️ 🧝🏿‍♂️"],
-    ["🧝‍♀️",0,0,"woman elf","Elfe","female_elf elf_woman woman_elf","elves enchantment fantasy folklore magic magical myth","elbin magisch","🧝🏻‍♀️ 🧝🏼‍♀️ 🧝🏽‍♀️ 🧝🏾‍♀️ 🧝🏿‍♀️"],
-    ["🧞",0,0,"genie","Flaschengeist","genie","djinn fantasy jinn lamp myth rub wishes","aladdin aladin dschinn lampe person wunderlampe wünsche"],
-    ["🧞‍♂️",0,0,"man genie","männlicher Flaschengeist","male_genie genie_man man_genie","djinn fantasy jinn lamp myth rub wishes","dschinn"],
-    ["🧞‍♀️",0,0,"woman genie","weiblicher Flaschengeist","female_genie genie_woman woman_genie","djinn fantasy jinn lamp myth rub wishes","dschinn"],
-    ["🧟",0,0,"zombie","Zombie","zombie","apocalypse dead halloween horror scary undead walking","apokalypse person untot untoter wandelnder toter"],
-    ["🧟‍♂️",0,0,"man zombie","männlicher Zombie","male_zombie zombie_man man_zombie","apocalypse dead halloween horror scary undead walking","untoter wandelnder toter"],
-    ["🧟‍♀️",0,0,"woman zombie","weiblicher Zombie","female_zombie zombie_woman woman_zombie","apocalypse dead halloween horror scary undead walking","untote wandelnde tote"],
-    ["🧌",0,14,"troll","Troll","troll","fairy fantasy monster tale trolling","gruslig kobold märchen ork ungeheuer"],
-    ["🫈",0,17,"hairy creature","haariges Wesen","hairy_creature","bigfoot cryptid forest giant sasquatch woodwose yeti","fabelwesen gigant haarig kryptid riese wald wilder mann"],
-    ["💆",0,0,"person getting massage","Person, die eine Kopfmassage bekommt","massage person_getting_massage","face headache relax relaxing salon soothe spa tension therapy treatment","behandlung entspannen kopfschmerzen migräne therapie","💆🏻 💆🏼 💆🏽 💆🏾 💆🏿"],
-    ["💆‍♂️",0,0,"man getting massage","Mann, der eine Kopfmassage bekommt","man-getting-massage massage_man man_getting_massage","face headache relax relaxing salon soothe spa tension therapy treatment","entspannen kopfschmerzen","💆🏻‍♂️ 💆🏼‍♂️ 💆🏽‍♂️ 💆🏾‍♂️ 💆🏿‍♂️"],
-    ["💆‍♀️",0,0,"woman getting massage","Frau, die eine Kopfmassage bekommt","woman-getting-massage massage_woman woman_getting_massage","face headache relax relaxing salon soothe spa tension therapy treatment","behandlung entspannen entspannend gesicht kopf kopfschmerzen kopfweh lindern relaxen therapie verspannung","💆🏻‍♀️ 💆🏼‍♀️ 💆🏽‍♀️ 💆🏾‍♀️ 💆🏿‍♀️"],
-    ["💇",0,0,"person getting haircut","Person beim Haareschneiden","haircut person_getting_haircut","barber beauty chop cosmetology cut groom hair parlor shears style","friseur friseurin friseuse frisur frisör frisörin haare haarschnitt schere","💇🏻 💇🏼 💇🏽 💇🏾 💇🏿"],
-    ["💇‍♂️",0,0,"man getting haircut","Mann beim Haareschneiden","man-getting-haircut haircut_man man_getting_haircut","barber beauty chop cosmetology cut groom hair parlor person shears style","friseur frisur haarschnitt salon schere","💇🏻‍♂️ 💇🏼‍♂️ 💇🏽‍♂️ 💇🏾‍♂️ 💇🏿‍♂️"],
-    ["💇‍♀️",0,0,"woman getting haircut","Frau beim Haareschneiden","woman-getting-haircut haircut_woman woman_getting_haircut","barber beauty chop cosmetology cut groom hair parlor person shears style","friseur haarschnitt schere","💇🏻‍♀️ 💇🏼‍♀️ 💇🏽‍♀️ 💇🏾‍♀️ 💇🏿‍♀️"],
-    ["🚶",0,0,"person walking","Fußgänger(in)","walking person_walking","amble gait hike man pace pedestrian stride stroll walk","fußgängerin gehen gehend schlendern schlurfen wandern","🚶🏻 🚶🏼 🚶🏽 🚶🏾 🚶🏿"],
-    ["🚶‍♂️",0,0,"man walking","Fußgänger","man-walking walking_man man_walking","amble gait hike pace pedestrian stride stroll walk","gehen mann spaziergang","🚶🏻‍♂️ 🚶🏼‍♂️ 🚶🏽‍♂️ 🚶🏾‍♂️ 🚶🏿‍♂️"],
-    ["🚶‍♀️",0,0,"woman walking","Fußgängerin","woman-walking walking_woman woman_walking","amble gait hike man pace pedestrian stride stroll walk","frau gehen schlendern spazieren spaziergang","🚶🏻‍♀️ 🚶🏼‍♀️ 🚶🏽‍♀️ 🚶🏾‍♀️ 🚶🏿‍♀️"],
-    ["🚶‍➡️",0,15.1,"person walking: facing right","Fußgänger(in): nach rechts","person_walking_facing_right person_walking_right","amble gait hike man pace pedestrian stride stroll walk","fußgängerin gehen gehend schlendern schlurfen wandern","🚶🏻‍➡️ 🚶🏼‍➡️ 🚶🏽‍➡️ 🚶🏾‍➡️ 🚶🏿‍➡️"],
-    ["🚶‍♀️‍➡️",0,15.1,"woman walking: facing right","Fußgängerin: nach rechts","woman_walking_facing_right woman_walking_right","amble gait hike man pace pedestrian stride stroll walk","frau gehen schlendern spazieren spaziergang","🚶🏻‍♀️‍➡️ 🚶🏼‍♀️‍➡️ 🚶🏽‍♀️‍➡️ 🚶🏾‍♀️‍➡️ 🚶🏿‍♀️‍➡️"],
-    ["🚶‍♂️‍➡️",0,15.1,"man walking: facing right","Fußgänger: nach rechts","man_walking_facing_right man_walking_right","amble gait hike pace pedestrian stride stroll walk","gehen mann spaziergang","🚶🏻‍♂️‍➡️ 🚶🏼‍♂️‍➡️ 🚶🏽‍♂️‍➡️ 🚶🏾‍♂️‍➡️ 🚶🏿‍♂️‍➡️"],
-    ["🧍",0,12,"person standing","stehende Person","standing_person person_standing standing","stand","mensch stehen","🧍🏻 🧍🏼 🧍🏽 🧍🏾 🧍🏿"],
-    ["🧍‍♂️",0,12,"man standing","stehender Mann","man_standing standing_man","stand","stehen","🧍🏻‍♂️ 🧍🏼‍♂️ 🧍🏽‍♂️ 🧍🏾‍♂️ 🧍🏿‍♂️"],
-    ["🧍‍♀️",0,12,"woman standing","stehende Frau","woman_standing standing_woman","stand","stehen","🧍🏻‍♀️ 🧍🏼‍♀️ 🧍🏽‍♀️ 🧍🏾‍♀️ 🧍🏿‍♀️"],
-    ["🧎",0,12,"person kneeling","kniende Person","kneeling_person kneeling person_kneeling","kneel knees","fersensitz knien kniend meditation meditieren mensch seiza zazen","🧎🏻 🧎🏼 🧎🏽 🧎🏾 🧎🏿"],
-    ["🧎‍♂️",0,12,"man kneeling","kniender Mann","man_kneeling kneeling_man","kneel knees","kniend","🧎🏻‍♂️ 🧎🏼‍♂️ 🧎🏽‍♂️ 🧎🏾‍♂️ 🧎🏿‍♂️"],
-    ["🧎‍♀️",0,12,"woman kneeling","kniende Frau","woman_kneeling kneeling_woman","kneel knees","kniend","🧎🏻‍♀️ 🧎🏼‍♀️ 🧎🏽‍♀️ 🧎🏾‍♀️ 🧎🏿‍♀️"],
-    ["🧎‍➡️",0,15.1,"person kneeling: facing right","kniende Person: nach rechts","person_kneeling_facing_right person_kneeling_right","kneel knees","fersensitz knien kniend meditation meditieren mensch seiza zazen","🧎🏻‍➡️ 🧎🏼‍➡️ 🧎🏽‍➡️ 🧎🏾‍➡️ 🧎🏿‍➡️"],
-    ["🧎‍♀️‍➡️",0,15.1,"woman kneeling: facing right","kniende Frau: nach rechts","woman_kneeling_facing_right woman_kneeling_right","kneel knees","kniend","🧎🏻‍♀️‍➡️ 🧎🏼‍♀️‍➡️ 🧎🏽‍♀️‍➡️ 🧎🏾‍♀️‍➡️ 🧎🏿‍♀️‍➡️"],
-    ["🧎‍♂️‍➡️",0,15.1,"man kneeling: facing right","kniender Mann: nach rechts","man_kneeling_facing_right man_kneeling_right","kneel knees","kniend","🧎🏻‍♂️‍➡️ 🧎🏼‍♂️‍➡️ 🧎🏽‍♂️‍➡️ 🧎🏾‍♂️‍➡️ 🧎🏿‍♂️‍➡️"],
-    ["🧑‍🦯",0,12.1,"person with white cane","Person mit Langstock","person_with_probing_cane person_with_white_cane","accessibility blind","barrierefreiheit blindenstock","🧑🏻‍🦯 🧑🏼‍🦯 🧑🏽‍🦯 🧑🏾‍🦯 🧑🏿‍🦯"],
-    ["🧑‍🦯‍➡️",0,15.1,"person with white cane: facing right","Person mit Langstock: nach rechts","person_with_white_cane_facing_right person_with_white_cane_right","accessibility blind probing","barrierefreiheit blindenstock","🧑🏻‍🦯‍➡️ 🧑🏼‍🦯‍➡️ 🧑🏽‍🦯‍➡️ 🧑🏾‍🦯‍➡️ 🧑🏿‍🦯‍➡️"],
-    ["👨‍🦯",0,12,"man with white cane","Mann mit Langstock","man_with_probing_cane man_with_white_cane","accessibility blind","barrierefreiheit behinderung blindenstock gehstock mensch person sehbehindert","👨🏻‍🦯 👨🏼‍🦯 👨🏽‍🦯 👨🏾‍🦯 👨🏿‍🦯"],
-    ["👨‍🦯‍➡️",0,15.1,"man with white cane: facing right","Mann mit Langstock: nach rechts","man_with_white_cane_facing_right man_with_white_cane_right","accessibility blind probing","barrierefreiheit behinderung blindenstock gehstock mensch person sehbehindert","👨🏻‍🦯‍➡️ 👨🏼‍🦯‍➡️ 👨🏽‍🦯‍➡️ 👨🏾‍🦯‍➡️ 👨🏿‍🦯‍➡️"],
-    ["👩‍🦯",0,12,"woman with white cane","Frau mit Langstock","woman_with_probing_cane woman_with_white_cane","accessibility blind","barrierefreiheit behinderung blindenstock gehstock mensch person","👩🏻‍🦯 👩🏼‍🦯 👩🏽‍🦯 👩🏾‍🦯 👩🏿‍🦯"],
-    ["👩‍🦯‍➡️",0,15.1,"woman with white cane: facing right","Frau mit Langstock: nach rechts","woman_with_white_cane_facing_right woman_with_white_cane_right","accessibility blind probing","barrierefreiheit behinderung blindenstock gehstock mensch person","👩🏻‍🦯‍➡️ 👩🏼‍🦯‍➡️ 👩🏽‍🦯‍➡️ 👩🏾‍🦯‍➡️ 👩🏿‍🦯‍➡️"],
-    ["🧑‍🦼",0,12.1,"person in motorized wheelchair","Person in elektrischem Rollstuhl","person_in_motorized_wheelchair","accessibility","barrierefreiheit","🧑🏻‍🦼 🧑🏼‍🦼 🧑🏽‍🦼 🧑🏾‍🦼 🧑🏿‍🦼"],
-    ["🧑‍🦼‍➡️",0,15.1,"person in motorized wheelchair: facing right","Person in elektrischem Rollstuhl: nach rechts","person_in_motorized_wheelchair_facing_right person_in_motorized_wheelchair_right","accessibility","barrierefreiheit","🧑🏻‍🦼‍➡️ 🧑🏼‍🦼‍➡️ 🧑🏽‍🦼‍➡️ 🧑🏾‍🦼‍➡️ 🧑🏿‍🦼‍➡️"],
-    ["👨‍🦼",0,12,"man in motorized wheelchair","Mann in elektrischem Rollstuhl","man_in_motorized_wheelchair","accessibility","barrierefreiheit behinderung mensch person","👨🏻‍🦼 👨🏼‍🦼 👨🏽‍🦼 👨🏾‍🦼 👨🏿‍🦼"],
-    ["👨‍🦼‍➡️",0,15.1,"man in motorized wheelchair: facing right","Mann in elektrischem Rollstuhl: nach rechts","man_in_motorized_wheelchair_facing_right man_in_motorized_wheelchair_right","accessibility","barrierefreiheit behinderung mensch person","👨🏻‍🦼‍➡️ 👨🏼‍🦼‍➡️ 👨🏽‍🦼‍➡️ 👨🏾‍🦼‍➡️ 👨🏿‍🦼‍➡️"],
-    ["👩‍🦼",0,12,"woman in motorized wheelchair","Frau in elektrischem Rollstuhl","woman_in_motorized_wheelchair","accessibility","barrierefreiheit behinderung mensch person","👩🏻‍🦼 👩🏼‍🦼 👩🏽‍🦼 👩🏾‍🦼 👩🏿‍🦼"],
-    ["👩‍🦼‍➡️",0,15.1,"woman in motorized wheelchair: facing right","Frau in elektrischem Rollstuhl: nach rechts","woman_in_motorized_wheelchair_facing_right woman_in_motorized_wheelchair_right","accessibility","barrierefreiheit behinderung mensch person","👩🏻‍🦼‍➡️ 👩🏼‍🦼‍➡️ 👩🏽‍🦼‍➡️ 👩🏾‍🦼‍➡️ 👩🏿‍🦼‍➡️"],
-    ["🧑‍🦽",0,12.1,"person in manual wheelchair","Person in manuellem Rollstuhl","person_in_manual_wheelchair","accessibility","barrierefreiheit","🧑🏻‍🦽 🧑🏼‍🦽 🧑🏽‍🦽 🧑🏾‍🦽 🧑🏿‍🦽"],
-    ["🧑‍🦽‍➡️",0,15.1,"person in manual wheelchair: facing right","Person in manuellem Rollstuhl: nach rechts","person_in_manual_wheelchair_facing_right person_in_manual_wheelchair_right","accessibility","barrierefreiheit","🧑🏻‍🦽‍➡️ 🧑🏼‍🦽‍➡️ 🧑🏽‍🦽‍➡️ 🧑🏾‍🦽‍➡️ 🧑🏿‍🦽‍➡️"],
-    ["👨‍🦽",0,12,"man in manual wheelchair","Mann in manuellem Rollstuhl","man_in_manual_wheelchair","accessibility","barrierefreiheit behinderung mensch person","👨🏻‍🦽 👨🏼‍🦽 👨🏽‍🦽 👨🏾‍🦽 👨🏿‍🦽"],
-    ["👨‍🦽‍➡️",0,15.1,"man in manual wheelchair: facing right","Mann in manuellem Rollstuhl: nach rechts","man_in_manual_wheelchair_facing_right man_in_manual_wheelchair_right","accessibility","barrierefreiheit behinderung mensch person","👨🏻‍🦽‍➡️ 👨🏼‍🦽‍➡️ 👨🏽‍🦽‍➡️ 👨🏾‍🦽‍➡️ 👨🏿‍🦽‍➡️"],
-    ["👩‍🦽",0,12,"woman in manual wheelchair","Frau in manuellem Rollstuhl","woman_in_manual_wheelchair","accessibility","barrierefreiheit behinderung mensch person","👩🏻‍🦽 👩🏼‍🦽 👩🏽‍🦽 👩🏾‍🦽 👩🏿‍🦽"],
-    ["👩‍🦽‍➡️",0,15.1,"woman in manual wheelchair: facing right","Frau in manuellem Rollstuhl: nach rechts","woman_in_manual_wheelchair_facing_right woman_in_manual_wheelchair_right","accessibility","barrierefreiheit behinderung mensch person","👩🏻‍🦽‍➡️ 👩🏼‍🦽‍➡️ 👩🏽‍🦽‍➡️ 👩🏾‍🦽‍➡️ 👩🏿‍🦽‍➡️"],
-    ["🏃",0,0,"person running","laufende Person","runner running person_running","fast hurry marathon move quick race racing run rush speed","eilig joggen laufen läufer läuferin rennen schnell sport","🏃🏻 🏃🏼 🏃🏽 🏃🏾 🏃🏿"],
-    ["🏃‍♂️",0,0,"man running","laufender Mann","man-running running_man man_running","fast hurry marathon move quick race racing run rush speed","joggen jogger laufen","🏃🏻‍♂️ 🏃🏼‍♂️ 🏃🏽‍♂️ 🏃🏾‍♂️ 🏃🏿‍♂️"],
-    ["🏃‍♀️",0,0,"woman running","laufende Frau","woman-running running_woman woman_running","fast hurry marathon move quick race racing run rush speed","athlet athletin joggen joggerin laufen läufer läuferin rennen renner rennerin rennt schell","🏃🏻‍♀️ 🏃🏼‍♀️ 🏃🏽‍♀️ 🏃🏾‍♀️ 🏃🏿‍♀️"],
-    ["🏃‍➡️",0,15.1,"person running: facing right","laufende Person: nach rechts","person_running_facing_right person_running_right","fast hurry marathon move quick race racing run rush speed","eilig joggen laufen läufer läuferin rennen schnell sport","🏃🏻‍➡️ 🏃🏼‍➡️ 🏃🏽‍➡️ 🏃🏾‍➡️ 🏃🏿‍➡️"],
-    ["🏃‍♀️‍➡️",0,15.1,"woman running: facing right","laufende Frau: nach rechts","woman_running_facing_right woman_running_right","fast hurry marathon move quick race racing run rush speed","athlet athletin joggen joggerin laufen läufer läuferin rennen renner rennerin rennt schell","🏃🏻‍♀️‍➡️ 🏃🏼‍♀️‍➡️ 🏃🏽‍♀️‍➡️ 🏃🏾‍♀️‍➡️ 🏃🏿‍♀️‍➡️"],
-    ["🏃‍♂️‍➡️",0,15.1,"man running: facing right","laufender Mann: nach rechts","man_running_facing_right man_running_right","fast hurry marathon move quick race racing run rush speed","joggen jogger laufen","🏃🏻‍♂️‍➡️ 🏃🏼‍♂️‍➡️ 🏃🏽‍♂️‍➡️ 🏃🏾‍♂️‍➡️ 🏃🏿‍♂️‍➡️"],
-    ["🧑‍🩰",0,17,"ballet dancer","Balletttänzerin","ballet_dancer","","ballett tänzerin","🧑🏻‍🩰 🧑🏼‍🩰 🧑🏽‍🩰 🧑🏾‍🩰 🧑🏿‍🩰"],
-    ["💃",0,0,"woman dancing","tanzende Frau","dancer woman_dancing","dance elegant festive flair flamenco groove let s salsa tango","festlich schwung tanz tanzen tänzerin","💃🏻 💃🏼 💃🏽 💃🏾 💃🏿"],
-    ["🕺",0,0,"man dancing","tanzender Mann","man_dancing","dance dancer elegant festive flair flamenco groove let s salsa tango","festlich schwung tanz tanzen tänzer","🕺🏻 🕺🏼 🕺🏽 🕺🏾 🕺🏿"],
-    ["🕴️",0,0,"person in suit levitating","schwebender Mann im Anzug","man_in_business_suit_levitating business_suit_levitating levitate levitating person_in_suit_levitating","","geschäftlich","🕴🏻 🕴🏼 🕴🏽 🕴🏾 🕴🏿"],
-    ["👯",0,0,"people with bunny ears","Personen mit Hasenohren","dancers people_with_bunny_ears_partying","bestie bff counterpart dancer double ear identical pair party soulmate twin twinsies","bunnys doppelt leute person seelenverwandt tanzen tänzerinnen zwillinge","👯🏻 👯🏼 👯🏽 👯🏾 👯🏿",17],
-    ["👯‍♂️",0,0,"men with bunny ears","Männer mit Hasenohren","men-with-bunny-ears-partying man-with-bunny-ears-partying dancing_men men_with_bunny_ears_partying","bestie bff counterpart dancer double ear identical pair party people soulmate twin twinsies","bunnys tanzen zwillinge","👯🏻‍♂️ 👯🏼‍♂️ 👯🏽‍♂️ 👯🏾‍♂️ 👯🏿‍♂️",17],
-    ["👯‍♀️",0,0,"women with bunny ears","Frauen mit Hasenohren","women-with-bunny-ears-partying woman-with-bunny-ears-partying dancing_women women_with_bunny_ears_partying","bestie bff counterpart dancer double ear identical pair party people soulmate twin twinsies","bunnys","👯🏻‍♀️ 👯🏼‍♀️ 👯🏽‍♀️ 👯🏾‍♀️ 👯🏿‍♀️",17],
-    ["🧖",0,0,"person in steamy room","Person in Dampfsauna","person_in_steamy_room sauna_person","day luxurious pamper relax spa steam steambath unwind","abschalten dampfbad entspannen frau luxuriös relaxen","🧖🏻 🧖🏼 🧖🏽 🧖🏾 🧖🏿"],
-    ["🧖‍♂️",0,0,"man in steamy room","Mann in Dampfsauna","man_in_steamy_room sauna_man","day luxurious pamper relax spa steam steambath unwind","","🧖🏻‍♂️ 🧖🏼‍♂️ 🧖🏽‍♂️ 🧖🏾‍♂️ 🧖🏿‍♂️"],
-    ["🧖‍♀️",0,0,"woman in steamy room","Frau in Dampfsauna","woman_in_steamy_room sauna_woman","day luxurious pamper relax spa steam steambath unwind","","🧖🏻‍♀️ 🧖🏼‍♀️ 🧖🏽‍♀️ 🧖🏾‍♀️ 🧖🏿‍♀️"],
-    ["🧗",0,0,"person climbing","Bergsteiger(in)","person_climbing climbing","climb climber mountain rock scale up","fels kletterer klettern sport","🧗🏻 🧗🏼 🧗🏽 🧗🏾 🧗🏿"],
-    ["🧗‍♂️",0,0,"man climbing","Bergsteiger","man_climbing climbing_man","climb climber mountain rock scale up","","🧗🏻‍♂️ 🧗🏼‍♂️ 🧗🏽‍♂️ 🧗🏾‍♂️ 🧗🏿‍♂️"],
-    ["🧗‍♀️",0,0,"woman climbing","Bergsteigerin","woman_climbing climbing_woman","climb climber mountain rock scale up","bergsteiger","🧗🏻‍♀️ 🧗🏼‍♀️ 🧗🏽‍♀️ 🧗🏾‍♀️ 🧗🏿‍♀️"],
-    ["🤺",0,0,"person fencing","Fechter(in)","fencer person_fencing fencing","sword","fechten schwert sport"],
-    ["🏇",0,0,"horse racing","Pferderennen","horse_racing","jockey racehorse riding sport","auf pferd schnell um die wette wetten","🏇🏻 🏇🏼 🏇🏽 🏇🏾 🏇🏿"],
-    ["⛷️",0,0,"skier","Skifahrer(in)","skier person_skiing skiing","ski snow","schnee skifahrerin sport"],
-    ["🏂",0,0,"snowboarder","Snowboarder(in)","snowboarder person_snowboarding snowboarding","ski snow snowboard sport","snowboarden snowboarderin","🏂🏻 🏂🏼 🏂🏽 🏂🏾 🏂🏿"],
-    ["🏌️",0,0,"person golfing","Golfer(in)","golfer golfing person_golfing","ball birdie caddy driving golf green pga putt range tee","abschlagplatz golferin golfspieler golfspielerin sport sportler sportlerin","🏌🏻 🏌🏼 🏌🏽 🏌🏾 🏌🏿"],
-    ["🏌️‍♂️",0,0,"man golfing","Golfer","man-golfing golfing_man man_golfing","ball birdie caddy driving golf green pga putt range tee","golfen golfspieler mann","🏌🏻‍♂️ 🏌🏼‍♂️ 🏌🏽‍♂️ 🏌🏾‍♂️ 🏌🏿‍♂️"],
-    ["🏌️‍♀️",0,0,"woman golfing","Golferin","woman-golfing golfing_woman woman_golfing","ball birdie caddy driving golf green pga putt range tee","frau golfen golfspielerin","🏌🏻‍♀️ 🏌🏼‍♀️ 🏌🏽‍♀️ 🏌🏾‍♀️ 🏌🏿‍♀️"],
-    ["🏄",0,0,"person surfing","Surfer(in)","surfer person_surfing surfing","beach ocean sport surf swell waves","surfboard surfbrett surfen surferin wassersport wellenreiten wellenreiter wellenreiterin","🏄🏻 🏄🏼 🏄🏽 🏄🏾 🏄🏿"],
-    ["🏄‍♂️",0,0,"man surfing","Surfer","man-surfing surfing_man man_surfing","beach ocean sport surf surfer swell waves","mann wellenreiten","🏄🏻‍♂️ 🏄🏼‍♂️ 🏄🏽‍♂️ 🏄🏾‍♂️ 🏄🏿‍♂️"],
-    ["🏄‍♀️",0,0,"woman surfing","Surferin","woman-surfing surfing_woman woman_surfing","beach ocean person sport surf surfer swell waves","frau strand surfbrett wellen wellenreiten","🏄🏻‍♀️ 🏄🏼‍♀️ 🏄🏽‍♀️ 🏄🏾‍♀️ 🏄🏿‍♀️"],
-    ["🚣",0,0,"person rowing boat","Person im Ruderboot","rowboat person_rowing_boat","canoe cruise fishing lake oar paddle raft river row","angeln boot kanu paddel rudern sport","🚣🏻 🚣🏼 🚣🏽 🚣🏾 🚣🏿"],
-    ["🚣‍♂️",0,0,"man rowing boat","Mann im Ruderboot","man-rowing-boat rowing_man man_rowing_boat","canoe cruise fishing lake oar paddle raft river row rowboat","boot rudern","🚣🏻‍♂️ 🚣🏼‍♂️ 🚣🏽‍♂️ 🚣🏾‍♂️ 🚣🏿‍♂️"],
-    ["🚣‍♀️",0,0,"woman rowing boat","Frau im Ruderboot","woman-rowing-boat rowing_woman woman_rowing_boat","canoe cruise fishing lake oar paddle raft river row rowboat","boot bootfahrerin ruder ruderin rudern see","🚣🏻‍♀️ 🚣🏼‍♀️ 🚣🏽‍♀️ 🚣🏾‍♀️ 🚣🏿‍♀️"],
-    ["🏊",0,0,"person swimming","Schwimmer(in)","swimmer person_swimming swimming","freestyle sport swim triathlon","kraulen pool schwimmbecken schwimmen schwimmerin wasser","🏊🏻 🏊🏼 🏊🏽 🏊🏾 🏊🏿"],
-    ["🏊‍♂️",0,0,"man swimming","Schwimmer","man-swimming swimming_man man_swimming","freestyle sport swim swimmer triathlon","kraulen pool schwimmbad schwimmen","🏊🏻‍♂️ 🏊🏼‍♂️ 🏊🏽‍♂️ 🏊🏾‍♂️ 🏊🏿‍♂️"],
-    ["🏊‍♀️",0,0,"woman swimming","Schwimmerin","woman-swimming swimming_woman woman_swimming","freestyle man sport swim swimmer triathlon","frau kraulen pool schwimmbad schwimmen","🏊🏻‍♀️ 🏊🏼‍♀️ 🏊🏽‍♀️ 🏊🏾‍♀️ 🏊🏿‍♀️"],
-    ["⛹️",0,0,"person bouncing ball","Person mit Ball","person_with_ball bouncing_ball_person person_bouncing_ball","athletic basketball championship dribble net player throw","basketballer basketballspieler basketballspielerin dribbeln sport sportler sportlerin","⛹🏻 ⛹🏼 ⛹🏽 ⛹🏾 ⛹🏿"],
-    ["⛹️‍♂️",0,0,"man bouncing ball","Mann mit Ball","man-bouncing-ball basketball_man bouncing_ball_man man_bouncing_ball","athletic championship dribble net player throw","ballsport handball","⛹🏻‍♂️ ⛹🏼‍♂️ ⛹🏽‍♂️ ⛹🏾‍♂️ ⛹🏿‍♂️"],
-    ["⛹️‍♀️",0,0,"woman bouncing ball","Frau mit Ball","woman-bouncing-ball basketball_woman bouncing_ball_woman woman_bouncing_ball","athletic championship dribble net player throw","ballsport basketballspieler handball sport","⛹🏻‍♀️ ⛹🏼‍♀️ ⛹🏽‍♀️ ⛹🏾‍♀️ ⛹🏿‍♀️"],
-    ["🏋️",0,0,"person lifting weights","Gewichtheber(in)","weight_lifter weight_lifting person_lifting_weights","barbell bodybuilder deadlift powerlifting weightlifter workout","gewicht gewichtheberin hantel muskeln schwer sport stark training","🏋🏻 🏋🏼 🏋🏽 🏋🏾 🏋🏿"],
-    ["🏋️‍♂️",0,0,"man lifting weights","Gewichtheber","man-lifting-weights weight_lifting_man man_lifting_weights","barbell bodybuilder deadlift lifter powerlifting weightlifter workout","gewicht heben mann","🏋🏻‍♂️ 🏋🏼‍♂️ 🏋🏽‍♂️ 🏋🏾‍♂️ 🏋🏿‍♂️"],
-    ["🏋️‍♀️",0,0,"woman lifting weights","Gewichtheberin","woman-lifting-weights weight_lifting_woman woman_lifting_weights","barbell bodybuilder deadlift lifter powerlifting weightlifter workout","frau gewicht heben gewichte gewichteheberin","🏋🏻‍♀️ 🏋🏼‍♀️ 🏋🏽‍♀️ 🏋🏾‍♀️ 🏋🏿‍♀️"],
-    ["🚴",0,0,"person biking","Radfahrer(in)","bicyclist biking person_biking","bicycle bike cycle cyclist riding sport","fahrrad rad radeln radfahren radfahrerin tour de france","🚴🏻 🚴🏼 🚴🏽 🚴🏾 🚴🏿"],
-    ["🚴‍♂️",0,0,"man biking","Radfahrer","man-biking biking_man man_biking","bicycle bicyclist bike cycle cyclist riding sport","fahrrad mann rad","🚴🏻‍♂️ 🚴🏼‍♂️ 🚴🏽‍♂️ 🚴🏾‍♂️ 🚴🏿‍♂️"],
-    ["🚴‍♀️",0,0,"woman biking","Radfahrerin","woman-biking biking_woman woman_biking","bicycle bicyclist bike cycle cyclist riding sport","fahrrad fahrradfahrerin frau frauen rad radeln radlerin","🚴🏻‍♀️ 🚴🏼‍♀️ 🚴🏽‍♀️ 🚴🏾‍♀️ 🚴🏿‍♀️"],
-    ["🚵",0,0,"person mountain biking","Mountainbiker(in)","mountain_bicyclist mountain_biking person_mountain_biking","bicycle bike cycle cyclist riding sport","fahrrad mountainbikerin mountainbiking rad radfahren radfahrer radfahrerin tour de france","🚵🏻 🚵🏼 🚵🏽 🚵🏾 🚵🏿"],
-    ["🚵‍♂️",0,0,"man mountain biking","Mountainbiker","man-mountain-biking mountain_biking_man man_mountain_biking","bicycle bicyclist bike cycle cyclist riding sport","fahrrad mann mountainbike rad","🚵🏻‍♂️ 🚵🏼‍♂️ 🚵🏽‍♂️ 🚵🏾‍♂️ 🚵🏿‍♂️"],
-    ["🚵‍♀️",0,0,"woman mountain biking","Mountainbikerin","woman-mountain-biking mountain_biking_woman woman_mountain_biking","bicycle bicyclist bike cycle cyclist riding sport","fahrrad fahrradfahrerin frau bikerin mountainbike rad radeln radfahrerin","🚵🏻‍♀️ 🚵🏼‍♀️ 🚵🏽‍♀️ 🚵🏾‍♀️ 🚵🏿‍♀️"],
-    ["🤸",0,0,"person cartwheeling","Rad schlagende Person","person_doing_cartwheel cartwheeling person_cartwheel","active excited flip gymnastics happy somersault","akrobatik bodenturnen gymnastik schlagen radschlag sport turner turnerin","🤸🏻 🤸🏼 🤸🏽 🤸🏾 🤸🏿"],
-    ["🤸‍♂️",0,0,"man cartwheeling","Rad schlagender Mann","man-cartwheeling man_cartwheeling","active cartwheel excited flip gymnastics happy somersault","akrobatik bodenturnen gymnastik person schlagen radschlag sport turner","🤸🏻‍♂️ 🤸🏼‍♂️ 🤸🏽‍♂️ 🤸🏾‍♂️ 🤸🏿‍♂️"],
-    ["🤸‍♀️",0,0,"woman cartwheeling","Rad schlagende Frau","woman-cartwheeling woman_cartwheeling","active cartwheel excited flip gymnastics happy somersault","akrobatik bodenturnen gymnastik person schlagen radschlag sport turnerin","🤸🏻‍♀️ 🤸🏼‍♀️ 🤸🏽‍♀️ 🤸🏾‍♀️ 🤸🏿‍♀️"],
-    ["🤼",0,0,"people wrestling","Ringer(in)","wrestlers wrestling people_wrestling","combat duel grapple ring tournament wrestle","catchen catcher person ringen ringkampf sport sportler wrestler","🤼🏻 🤼🏼 🤼🏽 🤼🏾 🤼🏿",17],
-    ["🤼‍♂️",0,0,"men wrestling","ringende Männer","man-wrestling men_wrestling","combat duel grapple ring tournament wrestle","catchen catcher ringen ringer ringkampf sport wrestler","🤼🏻‍♂️ 🤼🏼‍♂️ 🤼🏽‍♂️ 🤼🏾‍♂️ 🤼🏿‍♂️",17],
-    ["🤼‍♀️",0,0,"women wrestling","ringende Frauen","woman-wrestling women_wrestling","combat duel grapple ring tournament wrestle","catchen catcherin person ringen ringer ringerin ringkampf sport wrestlerin","🤼🏻‍♀️ 🤼🏼‍♀️ 🤼🏽‍♀️ 🤼🏾‍♀️ 🤼🏿‍♀️",17],
-    ["🤽",0,0,"person playing water polo","Wasserballspieler(in)","water_polo person_playing_water_polo","sport swimming waterpolo","schwimmsport sportler sportlerin wasser wasserball wasserballspielerin wassersport","🤽🏻 🤽🏼 🤽🏽 🤽🏾 🤽🏿"],
-    ["🤽‍♂️",0,0,"man playing water polo","Wasserballspieler","man-playing-water-polo man_playing_water_polo","sport swimming waterpolo","mann person schwimmsport sportler wasser wasserball wassersport","🤽🏻‍♂️ 🤽🏼‍♂️ 🤽🏽‍♂️ 🤽🏾‍♂️ 🤽🏿‍♂️"],
-    ["🤽‍♀️",0,0,"woman playing water polo","Wasserballspielerin","woman-playing-water-polo woman_playing_water_polo","sport swimming waterpolo","ballspiele frau person schwimmsport sportlerin wasser wasserball wassersport","🤽🏻‍♀️ 🤽🏼‍♀️ 🤽🏽‍♀️ 🤽🏾‍♀️ 🤽🏿‍♀️"],
-    ["🤾",0,0,"person playing handball","Handballspieler(in)","handball handball_person person_playing_handball","athletics ball catch chuck hurl lob pitch sport throw toss","handballer handballerin handballspielerin schleudern sportler werfen","🤾🏻 🤾🏼 🤾🏽 🤾🏾 🤾🏿"],
-    ["🤾‍♂️",0,0,"man playing handball","Handballspieler","man-playing-handball man_playing_handball","athletics ball catch chuck hurl lob pitch sport throw toss","mann","🤾🏻‍♂️ 🤾🏼‍♂️ 🤾🏽‍♂️ 🤾🏾‍♂️ 🤾🏿‍♂️"],
-    ["🤾‍♀️",0,0,"woman playing handball","Handballspielerin","woman-playing-handball woman_playing_handball","athletics ball catch chuck hurl lob pitch sport throw toss","frau handballerin person schleudern sportlerin werfen","🤾🏻‍♀️ 🤾🏼‍♀️ 🤾🏽‍♀️ 🤾🏾‍♀️ 🤾🏿‍♀️"],
-    ["🤹",0,0,"person juggling","Jongleur(in)","juggling juggling_person juggler person_juggling","act balance balancing handle juggle manage multitask skill","artist artistin geschickt jongleurin jongleuse jonglieren multitasking zirkus","🤹🏻 🤹🏼 🤹🏽 🤹🏾 🤹🏿"],
-    ["🤹‍♂️",0,0,"man juggling","Jongleur","man-juggling man_juggling","act balance balancing handle juggle manage multitask skill","artist entertainer geschickt jonglieren mann multitasking person unterhalter zirkus","🤹🏻‍♂️ 🤹🏼‍♂️ 🤹🏽‍♂️ 🤹🏾‍♂️ 🤹🏿‍♂️"],
-    ["🤹‍♀️",0,0,"woman juggling","Jongleurin","woman-juggling woman_juggling","act balance balancing handle juggle manage multitask skill","frau geschickt jonglieren multitasking","🤹🏻‍♀️ 🤹🏼‍♀️ 🤹🏽‍♀️ 🤹🏾‍♀️ 🤹🏿‍♀️"],
-    ["🧘",0,0,"person in lotus position","Person im Lotossitz","person_in_lotus_position lotus_position","cross legged legs meditation peace relax serenity yoga yogi zen","burmesischer sitz frau lotussitz schneidersitz","🧘🏻 🧘🏼 🧘🏽 🧘🏾 🧘🏿"],
-    ["🧘‍♂️",0,0,"man in lotus position","Mann im Lotossitz","man_in_lotus_position lotus_position_man","cross legged legs meditation peace relax serenity yoga yogi zen","","🧘🏻‍♂️ 🧘🏼‍♂️ 🧘🏽‍♂️ 🧘🏾‍♂️ 🧘🏿‍♂️"],
-    ["🧘‍♀️",0,0,"woman in lotus position","Frau im Lotossitz","woman_in_lotus_position lotus_position_woman","cross legged legs meditation peace relax serenity yoga yogi zen","","🧘🏻‍♀️ 🧘🏼‍♀️ 🧘🏽‍♀️ 🧘🏾‍♀️ 🧘🏿‍♀️"],
-    ["🛀",0,0,"person taking bath","badende Person","bath person_taking_bath","bathtub tub","bad baden badewanne badezimmer dusche entspannen","🛀🏻 🛀🏼 🛀🏽 🛀🏾 🛀🏿"],
-    ["🛌",0,0,"person in bed","im Bett liegende Person","sleeping_accommodation sleeping_bed person_in_bed","bedtime good goodnight hotel nap night sleep tired zzz","gute nacht heia müde nachtruhe schlaf schön schlafen","🛌🏻 🛌🏼 🛌🏽 🛌🏾 🛌🏿"],
-    ["🧑‍🤝‍🧑",0,12,"people holding hands","sich an den Händen haltende Personen","people_holding_hands","bae bestie bff couple dating flirt friends hand hold twins","händchen halten hände menschen paar pärchen","🧑🏻‍🤝‍🧑🏻 🧑🏼‍🤝‍🧑🏼 🧑🏽‍🤝‍🧑🏽 🧑🏾‍🤝‍🧑🏾 🧑🏿‍🤝‍🧑🏿"],
-    ["👭",0,0,"women holding hands","Händchen haltende Frauen","two_women_holding_hands women_holding_hands","bae bestie bff couple dating flirt friends girls hand hold sisters twins","halten paar pärchen aus frau und","👭🏻 👭🏼 👭🏽 👭🏾 👭🏿",12],
-    ["👫",0,0,"woman and man holding hands","Mann und Frau halten Hände","man_and_woman_holding_hands woman_and_man_holding_hands couple","bae bestie bff dating flirt friends hand hold twins","händchen paar pärchen aus","👫🏻 👫🏼 👫🏽 👫🏾 👫🏿",12],
-    ["👬",0,0,"men holding hands","Händchen haltende Männer","two_men_holding_hands men_holding_hands","bae bestie bff boys brothers couple dating flirt friends hand hold twins","halten paar pärchen aus mann und zwillinge","👬🏻 👬🏼 👬🏽 👬🏾 👬🏿",12],
-    ["💏",0,0,"kiss","sich küssendes Paar","couplekiss couple_kiss","anniversary babe bae date dating heart love mwah person romance together xoxo","frau herz kuss küssen mann","💏🏻 💏🏼 💏🏽 💏🏾 💏🏿",13.1],
-    ["👩‍❤️‍💋‍👨",0,0,"kiss: woman, man","sich küssendes Paar: Frau, Mann","woman-kiss-man couplekiss_man_woman kiss_mw kiss_wm","anniversary babe bae couple date dating heart love mwah person romance together xoxo","herz kuss küssen","👩🏻‍❤️‍💋‍👨🏻 👩🏼‍❤️‍💋‍👨🏼 👩🏽‍❤️‍💋‍👨🏽 👩🏾‍❤️‍💋‍👨🏾 👩🏿‍❤️‍💋‍👨🏿",13.1],
-    ["👨‍❤️‍💋‍👨",0,0,"kiss: man, man","sich küssendes Paar: Mann, Mann","man-kiss-man couplekiss_man_man kiss_mm","anniversary babe bae couple date dating heart love mwah person romance together xoxo","frau herz kuss küssen","👨🏻‍❤️‍💋‍👨🏻 👨🏼‍❤️‍💋‍👨🏼 👨🏽‍❤️‍💋‍👨🏽 👨🏾‍❤️‍💋‍👨🏾 👨🏿‍❤️‍💋‍👨🏿",13.1],
-    ["👩‍❤️‍💋‍👩",0,0,"kiss: woman, woman","sich küssendes Paar: Frau, Frau","woman-kiss-woman couplekiss_woman_woman kiss_ww","anniversary babe bae couple date dating heart love mwah person romance together xoxo","herz kuss küssen mann","👩🏻‍❤️‍💋‍👩🏻 👩🏼‍❤️‍💋‍👩🏼 👩🏽‍❤️‍💋‍👩🏽 👩🏾‍❤️‍💋‍👩🏾 👩🏿‍❤️‍💋‍👩🏿",13.1],
-    ["💑",0,0,"couple with heart","Liebespaar","couple_with_heart","anniversary babe bae dating kiss love person relationship romance together you","frau herz liebe mann paar","💑🏻 💑🏼 💑🏽 💑🏾 💑🏿",13.1],
-    ["👩‍❤️‍👨",0,0,"couple with heart: woman, man","Liebespaar: Frau, Mann","woman-heart-man couple_with_heart_woman_man couple_with_heart_mw couple_with_heart_wm","anniversary babe bae dating kiss love person relationship romance together you","herz liebe paar","👩🏻‍❤️‍👨🏻 👩🏼‍❤️‍👨🏼 👩🏽‍❤️‍👨🏽 👩🏾‍❤️‍👨🏾 👩🏿‍❤️‍👨🏿",13.1],
-    ["👨‍❤️‍👨",0,0,"couple with heart: man, man","Liebespaar: Mann, Mann","man-heart-man couple_with_heart_man_man couple_with_heart_mm","anniversary babe bae dating kiss love person relationship romance together you","frau herz liebe paar","👨🏻‍❤️‍👨🏻 👨🏼‍❤️‍👨🏼 👨🏽‍❤️‍👨🏽 👨🏾‍❤️‍👨🏾 👨🏿‍❤️‍👨🏿",13.1],
-    ["👩‍❤️‍👩",0,0,"couple with heart: woman, woman","Liebespaar: Frau, Frau","woman-heart-woman couple_with_heart_woman_woman couple_with_heart_ww","anniversary babe bae dating kiss love person relationship romance together you","herz liebe mann paar","👩🏻‍❤️‍👩🏻 👩🏼‍❤️‍👩🏼 👩🏽‍❤️‍👩🏽 👩🏾‍❤️‍👩🏾 👩🏿‍❤️‍👩🏿",13.1],
-    ["👨‍👩‍👦",0,0,"family: man, woman, boy","Familie: Mann, Frau und Junge","man-woman-boy family_man_woman_boy family_mwb","child","kind mutter vater"],
-    ["👨‍👩‍👧",0,0,"family: man, woman, girl","Familie: Mann, Frau und Mädchen","man-woman-girl family_man_woman_girl family_mwg","child","junge kind mutter vater"],
-    ["👨‍👩‍👧‍👦",0,0,"family: man, woman, girl, boy","Familie: Mann, Frau, Mädchen und Junge","man-woman-girl-boy family_man_woman_girl_boy family_mwgb","child","kind mutter vater"],
-    ["👨‍👩‍👦‍👦",0,0,"family: man, woman, boy, boy","Familie: Mann, Frau, Junge und Junge","man-woman-boy-boy family_man_woman_boy_boy family_mwbb","child","kind mutter vater"],
-    ["👨‍👩‍👧‍👧",0,0,"family: man, woman, girl, girl","Familie: Mann, Frau, Mädchen und Mädchen","man-woman-girl-girl family_man_woman_girl_girl family_mwgg","child","junge kind mutter vater"],
-    ["👨‍👨‍👦",0,0,"family: man, man, boy","Familie: Mann, Mann und Junge","man-man-boy family_man_man_boy family_mmb","child","kind mutter vater"],
-    ["👨‍👨‍👧",0,0,"family: man, man, girl","Familie: Mann, Mann und Mädchen","man-man-girl family_man_man_girl family_mmg","child","junge kind mutter vater"],
-    ["👨‍👨‍👧‍👦",0,0,"family: man, man, girl, boy","Familie: Mann, Mann, Mädchen und Junge","man-man-girl-boy family_man_man_girl_boy family_mmgb","child","kind mutter vater"],
-    ["👨‍👨‍👦‍👦",0,0,"family: man, man, boy, boy","Familie: Mann, Mann, Junge und Junge","man-man-boy-boy family_man_man_boy_boy family_mmbb","child","kind mutter vater"],
-    ["👨‍👨‍👧‍👧",0,0,"family: man, man, girl, girl","Familie: Mann, Mann, Mädchen und Mädchen","man-man-girl-girl family_man_man_girl_girl family_mmgg","child","junge kind mutter vater"],
-    ["👩‍👩‍👦",0,0,"family: woman, woman, boy","Familie: Frau, Frau und Junge","woman-woman-boy family_woman_woman_boy family_wwb","child","kind mutter vater"],
-    ["👩‍👩‍👧",0,0,"family: woman, woman, girl","Familie: Frau, Frau und Mädchen","woman-woman-girl family_woman_woman_girl family_wwg","child","junge kind mutter vater"],
-    ["👩‍👩‍👧‍👦",0,0,"family: woman, woman, girl, boy","Familie: Frau, Frau, Mädchen und Junge","woman-woman-girl-boy family_woman_woman_girl_boy family_wwgb","child","kind mutter vater"],
-    ["👩‍👩‍👦‍👦",0,0,"family: woman, woman, boy, boy","Familie: Frau, Frau, Junge und Junge","woman-woman-boy-boy family_woman_woman_boy_boy family_wwbb","child","kind mutter vater"],
-    ["👩‍👩‍👧‍👧",0,0,"family: woman, woman, girl, girl","Familie: Frau, Frau, Mädchen und Mädchen","woman-woman-girl-girl family_woman_woman_girl_girl family_wwgg","child","junge kind mutter vater"],
-    ["👨‍👦",0,0,"family: man, boy","Familie: Mann, Junge","man-boy family_man_boy family_mb","child","kind mutter vater"],
-    ["👨‍👦‍👦",0,0,"family: man, boy, boy","Familie: Mann, Junge und Junge","man-boy-boy family_man_boy_boy family_mbb","child","kind mutter vater"],
-    ["👨‍👧",0,0,"family: man, girl","Familie: Mann, Mädchen","man-girl family_man_girl family_mg","child","junge kind mutter vater"],
-    ["👨‍👧‍👦",0,0,"family: man, girl, boy","Familie: Mann, Mädchen und Junge","man-girl-boy family_man_girl_boy family_mgb","child","kind mutter vater"],
-    ["👨‍👧‍👧",0,0,"family: man, girl, girl","Familie: Mann, Mädchen und Mädchen","man-girl-girl family_man_girl_girl family_mgg","child","junge kind mutter vater"],
-    ["👩‍👦",0,0,"family: woman, boy","Familie: Frau, Junge","woman-boy family_woman_boy family_wb","child","kind mutter vater"],
-    ["👩‍👦‍👦",0,0,"family: woman, boy, boy","Familie: Frau, Junge und Junge","woman-boy-boy family_woman_boy_boy family_wbb","child","kind mutter vater"],
-    ["👩‍👧",0,0,"family: woman, girl","Familie: Frau, Mädchen","woman-girl family_woman_girl family_wg","child","junge kind mutter vater"],
-    ["👩‍👧‍👦",0,0,"family: woman, girl, boy","Familie: Frau, Mädchen und Junge","woman-girl-boy family_woman_girl_boy family_wgb","child","kind mutter vater"],
-    ["👩‍👧‍👧",0,0,"family: woman, girl, girl","Familie: Frau, Mädchen und Mädchen","woman-girl-girl family_woman_girl_girl family_wgg","child","junge kind mutter vater"],
-    ["🗣️",0,0,"speaking head","sprechender Kopf","speaking_head_in_silhouette speaking_head","face speak","gesicht sprechen sprechend sprechende person"],
-    ["👤",0,0,"bust in silhouette","Silhouette einer Büste","bust_in_silhouette","mysterious shadow","person"],
-    ["👥",0,0,"busts in silhouette","Silhouette mehrerer Büsten","busts_in_silhouette","bff bust everyone friend friends people","personen"],
-    ["🫂",0,13,"people hugging","sich umarmende Personen","people_hugging","comfort embrace farewell friendship goodbye hello hug love thanks","abschied danke drücken drücker freundschaft hallo liebe tschüss umarmung"],
-    ["👪",0,0,"family","Familie","family","child","junge kind mutter vater"],
-    ["🧑‍🧑‍🧒",0,15.1,"family: adult, adult, child","Familie: 2 Erwachsene, 1 Kind","family_adult_adult_child family_aac","","erwachsener"],
-    ["🧑‍🧑‍🧒‍🧒",0,15.1,"family: adult, adult, child, child","Familie: 2 Erwachsene, 2 Kinder","family_adult_adult_child_child family_aacc","","erwachsener kind"],
-    ["🧑‍🧒",0,15.1,"family: adult, child","Familie: 1 Erwachsene(r), 1 Kind","family_adult_child family_aa family_ac","","erwachsener"],
-    ["🧑‍🧒‍🧒",0,15.1,"family: adult, child, child","Familie: 1 Erwachsene(r), 2 Kinder","family_adult_child_child family_acc","","erwachsener kind"],
-    ["👣",0,0,"footprints","Fußabdrücke","footprints","barefoot clothing footprint omw print walk","abdruck auf dem weg fuß fußabdruck"],
-    ["🫆",0,16,"fingerprint","Fingerabdruck","fingerprint","clue crime detective forensics identity mystery print safety trace","forensik identität sicherheit"],
-    ["🐵",1,0,"monkey face","Affengesicht","monkey_face","animal banana","affe banane dschungel gesicht tier zoo"],
-    ["🐒",1,0,"monkey","Affe","monkey","animal banana","tier"],
-    ["🦍",1,0,"gorilla","Gorilla","gorilla","animal","affe gesicht tier"],
-    ["🦧",1,12,"orangutan","Orang-Utan","orangutan","animal ape monkey","affe tier"],
-    ["🐶",1,0,"dog face","Hundegesicht","dog dog_face","adorbs animal pet puppies puppy","gesicht hund tier treu wau wuff"],
-    ["🐕",1,0,"dog","Hund","dog2 dog","animal animals dogs pet","haustier tier wau wuff"],
-    ["🦮",1,12,"guide dog","Blindenhund","guide_dog","accessibility animal blind","barrierefreiheit behinderung hund sehbehindert tier"],
-    ["🐕‍🦺",1,12,"service dog","Assistenzhund","service_dog","accessibility animal assistance","assistenz barrierefreiheit behinderung hund tier"],
-    ["🐩",1,0,"poodle","Pudel","poodle","animal dog fluffy","hund tier"],
-    ["🐺",1,0,"wolf","Wolf","wolf wolf_face","animal","gesicht tier wolfsgesicht"],
-    ["🦊",1,0,"fox","Fuchs","fox_face fox","animal","fuchsgesicht gesicht tier"],
-    ["🦝",1,11,"raccoon","Waschbär","raccoon","animal curious sly","klug neugierig schlau tier"],
-    ["🐱",1,0,"cat face","Katzengesicht","cat cat_face","animal kitten kitty pet","gesicht katze miau miez miezekatze tier"],
-    ["🐈",1,0,"cat","Katze","cat2 cat","animal animals cats kitten pet","haustier miau tier"],
-    ["🐈‍⬛",1,13,"black cat","schwarze Katze","black_cat","animal feline halloween meow unlucky","kater miau pech schwarz schwarzer tier unglück"],
-    ["🦁",1,0,"lion","Löwe","lion_face lion","alpha animal leo mane order rawr roar safari strong zodiac","gesicht löwengesicht sternzeichen tier tierkreis"],
-    ["🐯",1,0,"tiger face","Tigergesicht","tiger tiger_face","animal big cat predator","gesicht raubkatze tier"],
-    ["🐅",1,0,"tiger","Tiger","tiger2 tiger","animal big cat predator zoo","tier"],
-    ["🐆",1,0,"leopard","Leopard","leopard","animal big cat predator zoo","gepunktet punkte raubkatze raubtier tier"],
-    ["🐴",1,0,"horse face","Pferdegesicht","horse horse_face","animal dressage equine farm horses","gesicht pferd pferdekopf tier"],
-    ["🫎",1,15,"moose","Elch","moose","alces animal antlers elk mammal","geweih säugetier tier"],
-    ["🫏",1,15,"donkey","Esel","donkey","animal ass burro hinny mammal mule stubborn","austreten dickschädel dummkopf maultier stur störrisch säugetier tier"],
-    ["🐎",1,0,"horse","Pferd","racehorse horse","animal equestrian farm racing","rennen rennpferd tier"],
-    ["🦄",1,0,"unicorn","Einhorn","unicorn_face unicorn","","einhorngesicht gesicht"],
-    ["🦓",1,0,"zebra","Zebra","zebra_face zebra","animal stripe","streifen tier"],
-    ["🦌",1,0,"deer","Hirsch","deer","animal","gesicht tier"],
-    ["🦬",1,13,"bison","Bison","bison","animal buffalo herd wisent","büffel herde ochse tier"],
-    ["🐮",1,0,"cow face","Kuhgesicht","cow cow_face","animal farm milk moo","gesicht kuh tier"],
-    ["🐂",1,0,"ox","Ochse","ox","animal animals bull farm taurus zodiac","kuh sternzeichen stier tier tierkreis"],
-    ["🐃",1,0,"water buffalo","Wasserbüffel","water_buffalo","animal zoo","büffel tier wasser"],
-    ["🐄",1,0,"cow","Kuh","cow2 cow","animal animals farm milk moo","bauernhof muh tier"],
-    ["🐷",1,0,"pig face","Schweinegesicht","pig pig_face","animal bacon farm pork","gesicht schwein tier"],
-    ["🐖",1,0,"pig","Schwein","pig2 pig","animal bacon farm pork sow","bauernhof sau tier"],
-    ["🐗",1,0,"boar","Wildschwein","boar","animal pig","eber schwein tier"],
-    ["🐽",1,0,"pig nose","Schweinerüssel","pig_nose","animal face farm smell snout","nase schwein tier"],
-    ["🐏",1,0,"ram","Widder","ram","animal aries horns male sheep zodiac zoo","schaf sternzeichen tierkreis"],
-    ["🐑",1,0,"ewe","Schaf","sheep ewe","animal baa farm female fluffy lamb wool","bock mäh tier widder wolle"],
-    ["🐐",1,0,"goat","Ziege","goat","animal capricorn farm milk zodiac","steinbock sternzeichen tier tierkreis"],
-    ["🐪",1,0,"camel","Dromedar","dromedary_camel","animal desert hump one","einhöckrig kamel tier wüste"],
-    ["🐫",1,0,"two-hump camel","Kamel","camel","animal bactrian desert hump two","tier wüste zweihöckrig"],
-    ["🦙",1,11,"llama","Lama","llama","alpaca animal guanaco vicuña wool","alpaka anden kamel tier wolle"],
-    ["🦒",1,0,"giraffe","Giraffe","giraffe_face giraffe","animal spots","flecken tier"],
-    ["🐘",1,0,"elephant","Elefant","elephant","animal","tier"],
-    ["🦣",1,13,"mammoth","Mammut","mammoth","animal extinction large tusk wooly","aussterben groß natur stoßzahn tier wollig"],
-    ["🦏",1,0,"rhinoceros","Nashorn","rhinoceros rhino","animal","rhinozeros tier"],
-    ["🦛",1,11,"hippopotamus","Nilpferd","hippopotamus hippo","animal","flusspferd tier"],
-    ["🐭",1,0,"mouse face","Mäusegesicht","mouse mouse_face","animal","gesicht maus mausgesicht nagetier tier"],
-    ["🐁",1,0,"mouse","Maus","mouse2 mouse","animal animals","nage tier"],
-    ["🐀",1,0,"rat","Ratte","rat","animal","nagetier tier"],
-    ["🐹",1,0,"hamster","Hamster","hamster hamster_face","animal pet","gesicht hamstergesicht tier"],
-    ["🐰",1,0,"rabbit face","Hasengesicht","rabbit rabbit_face","animal bunny pet","gesicht hase kaninchen karnickel langohr mümmelmann nager nagetier tier"],
-    ["🐇",1,0,"rabbit","Hase","rabbit2 rabbit","animal bunny pet","kaninchen karnickel mümmelmann nagetier tier"],
-    ["🐿️",1,0,"chipmunk","Streifenhörnchen","chipmunk","animal squirrel","tier"],
-    ["🦫",1,13,"beaver","Biber","beaver","animal dam teeth","biberschwanz biberzahn damm natur otter tier"],
-    ["🦔",1,0,"hedgehog","Igel","hedgehog","animal spiny","stachelig stacheln tier"],
-    ["🦇",1,0,"bat","Fledermaus","bat","animal vampire","tier vampir"],
-    ["🐻",1,0,"bear","Bär","bear bear_face","animal grizzly growl honey","bärengesicht gesicht tier"],
-    ["🐻‍❄️",1,13,"polar bear","Eisbär","polar_bear polar_bear_face","animal arctic white","arktis nordpol weiß"],
-    ["🐨",1,0,"koala","Koala","koala koala_face","animal australia bear down marsupial under","koalabär koalagesicht tier"],
-    ["🐼",1,0,"panda","Panda","panda_face panda","animal bamboo","gesicht pandabär pandagesicht tier"],
-    ["🦥",1,12,"sloth","Faultier","sloth","lazy slow","faul langsam tier träge"],
-    ["🦦",1,12,"otter","Otter","otter","animal fishing playful","fischen tier verspielt"],
-    ["🦨",1,12,"skunk","Stinktier","skunk","animal stink","stinken tier"],
-    ["🦘",1,11,"kangaroo","Känguru","kangaroo","animal joey jump marsupial","australien beuteltier down under hüpfen quokka skippy springen tier wallaby"],
-    ["🦡",1,11,"badger","Dachs","badger","animal honey pester","dachse frechdachs honigdachs ratel tier"],
-    ["🐾",1,0,"paw prints","Tatzenabdrücke","feet paw_prints","paws print","abdruck tatzen tier"],
-    ["🦃",1,0,"turkey","Truthahn","turkey","bird gobble thanksgiving","geflügel pute"],
-    ["🐔",1,0,"chicken","Huhn","chicken chicken_face","animal bird ornithology","geflügel henne tier tierkopf"],
-    ["🐓",1,0,"rooster","Hahn","rooster","animal bird ornithology","tier"],
-    ["🐣",1,0,"hatching chick","schlüpfendes Küken","hatching_chick","animal baby bird egg","ei in eierschale piep schlüpfen tier vogel"],
-    ["🐤",1,0,"baby chick","Küken","baby_chick","animal bird ornithology","kükenkopf tier"],
-    ["🐥",1,0,"front-facing baby chick","Küken von vorne","hatched_chick","animal bird newborn ornithology","geflügel in frontansicht tier"],
-    ["🐦",1,0,"bird","Vogel","bird bird_face","animal ornithology","papagei taube tier vogelkopf"],
-    ["🐧",1,0,"penguin","Pinguin","penguin penguin_face","animal antarctica bird ornithology","pinguinkopf tier vogel"],
-    ["🕊️",1,0,"dove","Taube","dove_of_peace dove","bird fly ornithology","fliegen friede frieden friedenstaube vogel"],
-    ["🦅",1,0,"eagle","Adler","eagle","animal bird ornithology","tier vogel"],
-    ["🦆",1,0,"duck","Ente","duck","animal bird ornithology","tier vogel"],
-    ["🦢",1,11,"swan","Schwan","swan","animal bird cygnet duckling ornithology ugly","hässliches entlein tier vogel"],
-    ["🦉",1,0,"owl","Eule","owl","animal bird ornithology wise","raubvogel tier uhu vogel weise"],
-    ["🦤",1,13,"dodo","Dodo","dodo","animal bird extinction large ornithology","aussterben dronte groß mauritius natur tier vogel"],
-    ["🪶",1,13,"feather","Feder","feather","bird flight light plumage","federleicht federn fliegen gefieder leicht vogelfeder"],
-    ["🦩",1,12,"flamingo","Flamingo","flamingo","animal bird flamboyant ornithology tropical","bunt farbenfroh rosa tier tropen tropisch vogel"],
-    ["🦚",1,11,"peacock","Pfau","peacock","animal bird colorful ornithology ostentatious peahen pretty proud","bunt stolz stolzieren tier vogel"],
-    ["🦜",1,11,"parrot","Papagei","parrot","animal bird ornithology pirate talk","ausplaudern pirat plappern sprechen tier vogel wiederholen"],
-    ["🪽",1,15,"wing","Flügel","wing","angelic ascend aviation bird fly flying heavenly mythology soar","engel engelsflügel federn fliegen flug himmlisch mythologie vogel"],
-    ["🐦‍⬛",1,15,"black bird","schwarzer Vogel","black_bird","animal beak caw corvid crow ornithology raven rook","amsel krächzen krähe rabe schnabel schwarz tier"],
-    ["🪿",1,15,"goose","Gans","goose","animal bird duck flock fowl gaggle gander geese honk ornithology silly","blöd dumm dumme ganter geflügel gänserich schnattern tier vogel"],
-    ["🐦‍🔥",1,15.1,"phoenix","Phönix","phoenix","ascend ascension emerge fantasy firebird glory immortal rebirth reincarnation reinvent renewal revival revive rise transform","asche fabelwesen feuer feuervogel reinkarnation tier vogel wiedergeburt"],
-    ["🐸",1,0,"frog","Frosch","frog frog_face","animal","froschgesicht gesicht grün quak tier"],
-    ["🐊",1,0,"crocodile","Krokodil","crocodile","animal zoo","reptil schnappi tier"],
-    ["🐢",1,0,"turtle","Schildkröte","turtle","animal terrapin tortoise","tier"],
-    ["🦎",1,0,"lizard","Eidechse","lizard","animal reptile","reptil"],
-    ["🐍",1,0,"snake","Schlange","snake","animal bearer ophiuchus serpent zodiac","schlangenträger sternzeichen tier tierkreis"],
-    ["🐲",1,0,"dragon face","Drachengesicht","dragon_face","animal fairy fairytale tale","drache gesicht märchen tier"],
-    ["🐉",1,0,"dragon","Drache","dragon","animal fairy fairytale knights tale","chinesisch neujahr märchen tier"],
-    ["🦕",1,0,"sauropod","Sauropode","sauropod","brachiosaurus brontosaurus dinosaur diplodocus","dino dinosaurier saurier"],
-    ["🦖",1,0,"T-Rex","T-Rex","t-rex trex","dinosaur rex t tyrannosaurus","dino dinosaurier saurier tree"],
-    ["🐳",1,0,"spouting whale","blasender Wal","whale spouting_whale","animal beach face ocean","meer ozean tier"],
-    ["🐋",1,0,"whale","Wal","whale2 whale","animal beach ocean","ozean tier"],
-    ["🐬",1,0,"dolphin","Delfin","dolphin flipper","animal beach ocean","meer ozean strand tier"],
-    ["🫍",1,17,"orca","Orca","orca","marine ocean whale","meer meeressäuger meerestier orka ozean wal"],
-    ["🦭",1,13,"seal","Seehund","seal","animal lion ocean sea","meer ozean robbe seelöwe tier"],
-    ["🐟",1,0,"fish","Fisch","fish","animal dinner fishes fishing pisces zodiac","aquarium fische meehr sternzeichen tier tierkreis"],
-    ["🐠",1,0,"tropical fish","Tropenfisch","tropical_fish","animal fishes","fisch tier"],
-    ["🐡",1,0,"blowfish","Kugelfisch","blowfish","animal fish","fisch kugelrund meer tier"],
-    ["🦈",1,0,"shark","Hai","shark","animal fish","fisch haifisch meer tier"],
-    ["🐙",1,0,"octopus","Oktopus","octopus","animal creature ocean","krake meer tier tintenfisch"],
-    ["🐚",1,0,"spiral shell","Schneckenhaus","shell","animal beach conch sea","muschel strand tier"],
-    ["🪸",1,14,"coral","Koralle","coral","change climate ocean reef sea","great barrier klimawandel korallenriff meer ozean riff tier"],
-    ["🪼",1,15,"jellyfish","Qualle","jellyfish","animal aquarium burn invertebrate jelly life marine ocean ouch plankton sea sting stinger tentacles","autsch brennen gallert glibber meer meeresbewohner meerestier nesseltier ozean tentakeln"],
-    ["🦀",1,0,"crab","Krebs","crab","cancer zodiac","krabbe meer sternzeichen strand tierkreis"],
-    ["🦞",1,11,"lobster","Hummer","lobster","animal bisque claws seafood","meeresfrucht meeresfrüchte meerestier scheren tier"],
-    ["🦐",1,0,"shrimp","Garnele","shrimp","food shellfish small","gourmet krustentier meeresfrucht"],
-    ["🦑",1,0,"squid","Tintenfisch","squid","animal food mollusk","kalmar tier"],
-    ["🦪",1,12,"oyster","Auster","oyster","diving pearl","meer muschel perle tauchen tier"],
-    ["🐌",1,0,"snail","Schnecke","snail","animal escargot garden nature slug","langsam tier"],
-    ["🦋",1,0,"butterfly","Schmetterling","butterfly","insect pretty","insekt schön"],
-    ["🐛",1,0,"bug","Raupe","bug","animal garden insect","gefräßig insekt tier"],
-    ["🐜",1,0,"ant","Ameise","ant","animal garden insect","insekt tier"],
-    ["🐝",1,0,"honeybee","Biene","bee honeybee","animal bumblebee honey insect nature spring","honig honigbiene hummel insekt maja natur summ tier"],
-    ["🪲",1,13,"beetle","Käfer","beetle","animal bug insect","insekt krabbeltier minzkäfer tier wanze"],
-    ["🐞",1,0,"lady beetle","Marienkäfer","ladybug lady_beetle","animal garden insect ladybird nature","glückskäfer insekt krabbel käfer punkte tier"],
-    ["🦗",1,0,"cricket","Grille","cricket","animal bug grasshopper insect orthoptera","grashüpfer heuschrecke insekt tier zikade"],
-    ["🪳",1,13,"cockroach","Kakerlake","cockroach","animal insect pest roach","insekt krabbeln krabbeltier käfer küchenschabe la cucaracha schabe tier"],
-    ["🕷️",1,0,"spider","Spinne","spider","animal insect","insekt tier"],
-    ["🕸️",1,0,"spider web","Spinnennetz","spider_web","","netz spinne"],
-    ["🦂",1,0,"scorpion","Skorpion","scorpion","scorpio scorpius zodiac","horoskop sternzeichen tierkreis"],
-    ["🦟",1,11,"mosquito","Mücke","mosquito","bite disease fever insect malaria pest virus","biss fieber insekt insektenbiss insektenstich krankheit moskito schnake stechmücke stich tier"],
-    ["🪰",1,13,"fly","Fliege","fly","animal disease insect maggot pest rotting","fliegen insekt krankheit made mücke plage schmeißfliege tier verwesen"],
-    ["🪱",1,13,"worm","Wurm","worm","animal annelid earthworm parasite","insekt natur parasit regenwurm ringelwurm tier"],
-    ["🦠",1,11,"microbe","Mikrobe","microbe","amoeba bacteria science virus","amöbe amöben bakterie bakterien einzeller medizin wissenschaft"],
-    ["💐",1,0,"bouquet","Blumenstrauß","bouquet","anniversary birthday date flower love plant romance","blumen"],
-    ["🌸",1,0,"cherry blossom","Kirschblüte","cherry_blossom","flower plant spring springtime","blume blüte kirsche pflanze"],
-    ["💮",1,0,"white flower","Blumenstempel","white_flower","","blume"],
-    ["🪷",1,14,"lotus","Lotusblüte","lotus","beauty buddhism calm flower hinduism peace purity serenity","blume buddhismus erleuchtung gleichmut hinduismus liebe lotosblume pflanze reinheit ruhe schönheit"],
-    ["🏵️",1,0,"rosette","Rosette","rosette","plant","pflanze"],
-    ["🌹",1,0,"rose","Rose","rose","beauty elegant flower love plant red valentine","blume blüte pflanze"],
-    ["🥀",1,0,"wilted flower","welke Blume","wilted_flower","dying","am sterben sterbend verwelkt welk welkende"],
-    ["🌺",1,0,"hibiscus","Hibiskus","hibiscus","flower plant","blume blüte pflanze rosa"],
-    ["🌻",1,0,"sunflower","Sonnenblume","sunflower","flower outdoors plant sun","blume blüte pflanze sonne"],
-    ["🌼",1,0,"blossom","gelbe Blüte","blossom","buttercup dandelion flower plant","blume pflanze"],
-    ["🌷",1,0,"tulip","Tulpe","tulip","blossom flower growth plant","blume blüte pflanze"],
-    ["🪻",1,15,"hyacinth","Hyazinthe","hyacinth","bloom bluebonnet flower indigo lavender lilac lupine plant purple shrub snapdragon spring violet","blaue wiesenlupine blume blühen blüte frühling lavendel lila löwenmaul pflanze violett"],
-    ["🌱",1,0,"seedling","Spross","seedling","plant sapling sprout young","junge pflanze"],
-    ["🪴",1,13,"potted plant","Topfpflanze","potted_plant","decor grow house nurturing pot","dekor grünpflanze haus pflanze pflegen wachsen zimmerpflanze"],
-    ["🌲",1,0,"evergreen tree","Nadelbaum","evergreen_tree","christmas forest pine","baum pflanze tannenbaum"],
-    ["🌳",1,0,"deciduous tree","Laubbaum","deciduous_tree","forest green habitat shedding","baum blätter grün laub pflanze wald"],
-    ["🌴",1,0,"palm tree","Palme","palm_tree","beach plant tropical","baum kokusnuss oase pflanze strand tropen"],
-    ["🌵",1,0,"cactus","Kaktus","cactus","desert drought nature plant","dürre natur pflanze trockenzeit wüste"],
-    ["🌾",1,0,"sheaf of rice","Reisähre","ear_of_rice sheaf_of_rice","grain grains plant","pflanze reis reispflanze ähre"],
-    ["🌿",1,0,"herb","Kräuter","herb","leaf plant","blätter pflanze"],
-    ["☘️",1,0,"shamrock","Kleeblatt","shamrock","irish plant","grün pflanze"],
-    ["🍀",1,0,"four leaf clover","Glücksklee","four_leaf_clover","4 four-leaf irish lucky plant","blatt glück klee kleeblatt pflanze silverster vier vierblättrig vierblättriges"],
-    ["🍁",1,0,"maple leaf","Ahornblatt","maple_leaf","falling","ahorn blatt herbst laub pflanze"],
-    ["🍂",1,0,"fallen leaf","Laub","fallen_leaf","autumn fall falling","blatt blätter fallendes herbst pflanze"],
-    ["🍃",1,0,"leaf fluttering in wind","Blätter im Wind","leaves","blow flutter","blatt laub pflanze"],
-    ["🪹",1,14,"empty nest","leeres Nest","empty_nest nest","branch home nesting","heim nestbau nisten vogelnest zuhause"],
-    ["🪺",1,14,"nest with eggs","Nest mit Eiern","nest_with_eggs","bird branch egg nesting","heim blauen nestbau nisten vogelnest zuhause"],
-    ["🍄",1,0,"mushroom","Fliegenpilz","mushroom","fungus toadstool","giftig pilz"],
-    ["🪾",1,16,"leafless tree","kahler Baum","leafless_tree","bare barren branches dead drought trunk winter wood","dürr kahl karg trocken"],
-    ["🍇",2,0,"grapes","Trauben","grapes","dionysus fruit grape","frucht obst traube wein"],
-    ["🍈",2,0,"melon","Honigmelone","melon","cantaloupe fruit","frucht melone obst"],
-    ["🍉",2,0,"watermelon","Wassermelone","watermelon","fruit","frucht melone obst wasser"],
-    ["🍊",2,0,"tangerine","Mandarine","tangerine mandarin orange","c citrus fruit nectarine vitamin","apfelsine frucht obst"],
-    ["🍋",2,0,"lemon","Zitrone","lemon","citrus fruit sour","frucht obst sauer zitrusfrucht"],
-    ["🍋‍🟩",2,15.1,"lime","Limette","lime","acidity citrus cocktail fruit garnish key margarita mojito refreshing salsa sour tangy tequila tropical zest","essen frucht obst saft sauer tropisch zitrusfrucht"],
-    ["🍌",2,0,"banana","Banane","banana","fruit potassium","frucht obst schale"],
-    ["🍍",2,0,"pineapple","Ananas","pineapple","colada fruit pina tropical","frucht obst"],
-    ["🥭",2,11,"mango","Mango","mango","food fruit tropical","essen frucht früchte obst shaker tropisch"],
-    ["🍎",2,0,"red apple","roter Apfel","apple red_apple","diet food fruit health ripe","frucht obst rot"],
-    ["🍏",2,0,"green apple","grüner Apfel","green_apple","fruit","frucht gesund grün obst"],
-    ["🍐",2,0,"pear","Birne","pear","fruit","frucht obst"],
-    ["🍑",2,0,"peach","Pfirsich","peach","fruit","frucht obst"],
-    ["🍒",2,0,"cherries","Kirschen","cherries","berries cherry fruit red","frucht kirsche obst"],
-    ["🍓",2,0,"strawberry","Erdbeere","strawberry","berry fruit","beere essen frucht obst"],
-    ["🫐",2,13,"blueberries","Blaubeeren","blueberries","berries berry bilberry blue blueberry food fruit","beere blau blaubeere essen frucht heidelbeere heidelbeeren lebensmittel nahrung obst"],
-    ["🥝",2,0,"kiwi fruit","Kiwi","kiwifruit kiwi_fruit kiwi","food","frucht obst"],
-    ["🍅",2,0,"tomato","Tomate","tomato","food fruit vegetable","essen gemüse obst"],
-    ["🫒",2,13,"olive","Olive","olive","food","essen grün lebensmittel nahrung olivenzweig olivenöl zweig"],
-    ["🥥",2,0,"coconut","Kokosnuss","coconut","colada palm piña","essen frucht palme"],
-    ["🥑",2,0,"avocado","Avocado","avocado","food fruit","essen frucht"],
-    ["🍆",2,0,"eggplant","Aubergine","eggplant","aubergine vegetable","gemüse"],
-    ["🥔",2,0,"potato","Kartoffel","potato","food vegetable","essen gemüse"],
-    ["🥕",2,0,"carrot","Karotte","carrot","food vegetable","gemüse mohrrübe möhre"],
-    ["🌽",2,0,"ear of corn","Maiskolben","corn ear_of_corn","crops farm maize maze","gemüse mais"],
-    ["🌶️",2,0,"hot pepper","Peperoni","hot_pepper","","chili paprika pfeffer pflanze scharf"],
-    ["🫑",2,13,"bell pepper","Paprika","bell_pepper","capsicum food vegetable","essen gemüse gemüsepaprika grün lebensmittel nahrung peperoni"],
-    ["🥒",2,0,"cucumber","Gurke","cucumber","food pickle vegetable","essen gemüse scheiben"],
-    ["🥬",2,11,"leafy green","Blattgemüse","leafy_green","bok burgers cabbage choy kale lettuce salad","blattgrün essen gemüse grünkohl grünzeug kohl kraut mangold pak choi pok salat salatblatt spinat"],
-    ["🥦",2,0,"broccoli","Brokkoli","broccoli","cabbage wild","essen gemüse gemüsekohl kohl"],
-    ["🧄",2,12,"garlic","Knoblauch","garlic","flavoring","essen geschmack lebensmittel nahrung würze zutat"],
-    ["🧅",2,12,"onion","Zwiebel","onion","flavoring","essen geschmack gewürz lebensmittel nahrung würze"],
-    ["🥜",2,0,"peanuts","Erdnuss","peanuts","food nut peanut vegetable","essen"],
-    ["🫘",2,14,"beans","Bohnen","beans","food kidney legume small","bohne essen gemüse hülsenfrucht kidney-bohne kidneybohne lebensmittel"],
-    ["🌰",2,0,"chestnut","Kastanie","chestnut","almond plant","marone"],
-    ["🫚",2,15,"ginger root","Ingwer","ginger_root ginger","beer health herb natural spice","gesund gewürz ale ingwerbier scharf wurzel würzig"],
-    ["🫛",2,15,"pea pod","Erbsenschote","pea_pod pea","beans beanstalk edamame legume soybean vegetable veggie","bohne erbse erbsen essen gemüse hülsenfrucht hülsenfrüchte schote"],
-    ["🍄‍🟫",2,15.1,"brown mushroom","brauner Pilz","brown_mushroom","food fungi fungus nature pizza portobello shiitake shroom spore sprout toppings truffle vegetable vegetarian veggie","braun essen gemüse lebensmittel natur pflanze wald"],
-    ["🫜",2,16,"root vegetable","Wurzelgemüse","root_vegetable","beet food garden radish salad turnip vegetarian","bete garten gemüse rote rübe wurzel"],
-    ["🍞",2,0,"bread","Brot","bread","carbs food grain loaf restaurant toast wheat","brotlaib essen kohlenhydrate laib weizen weißbrot"],
-    ["🥐",2,0,"croissant","Croissant","croissant","bread breakfast crescent food french roll","corissant französisch frühstück frühstückshörnchen"],
-    ["🥖",2,0,"baguette bread","Baguette","baguette_bread","food french","brot französisch frühstück"],
-    ["🫓",2,13,"flatbread","Fladenbrot","flatbread","arepa bread food gordita lavash naan pita","brot essen lavasch lebensmittel nahrung"],
-    ["🥨",2,0,"pretzel","Brezel","pretzel","convoluted twisted","brezen brezn essen gedreht oktoberfest"],
-    ["🥯",2,11,"bagel","Bagel","bagel","bakery bread breakfast schmear","backwaren brötchen bäckerei essen frühstück pausenbrot"],
-    ["🥞",2,0,"pancakes","Pfannkuchen","pancakes","breakfast crêpe food hotcake pancake","crepe eierpfannkuchen essen"],
-    ["🧇",2,12,"waffle","Waffel","waffle","breakfast indecisive iron","essen lebensmittel nahrung mit butter"],
-    ["🧀",2,0,"cheese wedge","Käsestück","cheese_wedge cheese","","käse"],
-    ["🍖",2,0,"meat on bone","Fleischhachse","meat_on_bone","","fleisch knochen restaurant"],
-    ["🍗",2,0,"poultry leg","Hähnchenschenkel","poultry_leg","bone chicken drumstick hungry turkey","fleisch geflügel hühnerbein restaurant"],
-    ["🥩",2,0,"cut of meat","Fleischstück","cut_of_meat","chop lambchop porkchop red steak","essen fleisch kotelett lammkotelett rot schnitzel schweinekotelett"],
-    ["🥓",2,0,"bacon","Bacon","bacon","breakfast food meat","essen frühstücksspeck speck speckstreifen"],
-    ["🍔",2,0,"hamburger","Hamburger","hamburger","burger eat fast food hungry","restaurant"],
-    ["🍟",2,0,"french fries","Pommes frites","fries french_fries","fast food","fritten"],
-    ["🍕",2,0,"pizza","Pizza","pizza","cheese food hungry pepperoni slice","pizzastück pizzeria"],
-    ["🌭",2,0,"hot dog","Hotdog","hotdog","frankfurter sausage","essen wurst würstchen"],
-    ["🥪",2,0,"sandwich","Sandwich","sandwich","bread","brot essen"],
-    ["🌮",2,0,"taco","Taco","taco","mexican","essen mexikanisch"],
-    ["🌯",2,0,"burrito","Burrito","burrito","mexican wrap","essen mexikanisch"],
-    ["🫔",2,13,"tamale","Tamale","tamale","food mexican pamonha wrapped","burrito eingewickelt essen lebensmittel mexikanisch streetfood wrap"],
-    ["🥙",2,0,"stuffed flatbread","Döner","stuffed_flatbread","falafel food gyro kebab","wrap"],
-    ["🧆",2,12,"falafel","Falafel","falafel","chickpea meatball","bällchen essen fleischbällchen kichererbsen lebensmittel nahrung"],
-    ["🥚",2,0,"egg","Ei","egg","breakfast food","frühstück frühstücksei"],
-    ["🍳",2,0,"cooking","Spiegelei in Bratpfanne","fried_egg cooking","breakfast easy fry frying over pan restaurant side sunny up","braten kochen pfanne"],
-    ["🥘",2,0,"shallow pan of food","Pfannengericht","shallow_pan_of_food","casserole paella","essen reispfanne"],
-    ["🍲",2,0,"pot of food","Topf mit Essen","stew pot_of_food","soup","eintopf gericht schüssel suppe"],
-    ["🫕",2,13,"fondue","Fondue","fondue","cheese chocolate food melted pot ski","essen geschmolzen käse schokolade schweizerisch topf"],
-    ["🥣",2,0,"bowl with spoon","Schüssel mit Löffel","bowl_with_spoon","breakfast cereal congee oatmeal porridge","brei cerealien essen frühstück haferbrei reisbrei suppe"],
-    ["🥗",2,0,"green salad","Salat","green_salad salad","food","blattgemüse essen gesund grün"],
-    ["🍿",2,0,"popcorn","Popcorn","popcorn","corn movie pop","kino snack"],
-    ["🧈",2,12,"butter","Butter","butter","dairy","essen lebensmittel milchprodukt nahrung"],
-    ["🧂",2,11,"salt","Salz","salt","condiment flavor mad salty shaker taste upset","gesalzen geschmack gewürz salzig salzstreuer würze zutat"],
-    ["🥫",2,0,"canned food","Konserve","canned_food","can","büchse dose essen"],
-    ["🍱",2,0,"bento box","Bento-Box","bento bento_box","food","japanisches essen sushi"],
-    ["🍘",2,0,"rice cracker","Reiscracker","rice_cracker","food"],
-    ["🍙",2,0,"rice ball","Reisbällchen","rice_ball","food japanese","essen japanisch reis"],
-    ["🍚",2,0,"cooked rice","Reis in Schüssel","rice cooked_rice","food","essen"],
-    ["🍛",2,0,"curry rice","Reis mit Curry","curry curry_rice","food"],
-    ["🍜",2,0,"steaming bowl","Schüssel und Essstäbchen","ramen steaming_bowl","chopsticks food noodle pho soup","chinesisches essen dampfend eiernudeln nudeln stäbchen suppe"],
-    ["🍝",2,0,"spaghetti","Spaghetti","spaghetti","food meatballs pasta restaurant","essse nudeln mit tomatensoße"],
-    ["🍠",2,0,"roasted sweet potato","geröstete Süßkartoffel","sweet_potato","food","essen gemüse geröstet"],
-    ["🍢",2,0,"oden","Oden","oden","food kebab restaurant seafood skewer stick","japanisches gericht"],
-    ["🍣",2,0,"sushi","Sushi","sushi","food","japanisches gericht restaurant"],
-    ["🍤",2,0,"fried shrimp","frittierte Garnele","fried_shrimp","prawn tempura","restaurant"],
-    ["🍥",2,0,"fish cake with swirl","Fischfrikadelle","fish_cake","food pastry restaurant","fisch spirale"],
-    ["🥮",2,11,"moon cake","Mondkuchen","moon_cake","autumn festival yuèbǐng","essen fest herbst kuchen mondfest pinyin yuebing"],
-    ["🍡",2,0,"dango","Dango","dango","dessert japanese skewer stick sweet","japanisches gericht mochi-kugeln auf einem spieß restaurant"],
-    ["🥟",2,0,"dumpling","Teigtasche","dumpling","empanada gyōza jiaozi pierogi potsticker","chinesische essen kloß"],
-    ["🥠",2,0,"fortune cookie","Glückskeks","fortune_cookie","prophecy","essen prophezeiung"],
-    ["🥡",2,0,"takeout box","Takeaway-Schachtel","takeout_box","chopsticks delivery food oyster pail","chinesisches essen stäbchen takeaway-box"],
-    ["🍦",2,0,"soft ice cream","Softeis","icecream soft_serve","dessert food restaurant sweet","eis"],
-    ["🍧",2,0,"shaved ice","Wassereis","shaved_ice","dessert restaurant sweet","eis sorbet zerstoßen"],
-    ["🍨",2,0,"ice cream","Eiscreme","ice_cream","dessert food restaurant sweet","eis eisbecher eisdiele"],
-    ["🍩",2,0,"doughnut","Donut","doughnut","breakfast dessert donut food sweet","essen kuchen süß"],
-    ["🍪",2,0,"cookie","Keks","cookie","chip chocolate dessert sweet","plätchen"],
-    ["🎂",2,0,"birthday cake","Geburtstagskuchen","birthday birthday_cake","bday celebration dessert happy pastry sweet","essen feier geburtstag geburtstagstorte kerzen kuchen lebensmittel torte"],
-    ["🍰",2,0,"shortcake","Torte","cake shortcake","dessert pastry slice sweet","kuchen kuchenstück stück tortenstück"],
-    ["🧁",2,11,"cupcake","Cupcake","cupcake","bakery dessert sprinkles sugar sweet treat","bäckerei essen gebäck kalorienbombe konditorei muffin nachspeise streusel süß zucker"],
-    ["🥧",2,0,"pie","Kuchen","pie","apple filling fruit meat pastry pumpkin slice","essen füllung gebäck pastete torte"],
-    ["🍫",2,0,"chocolate bar","Schokoladentafel","chocolate_bar","candy dessert halloween sweet tooth","essen schokolade süßigkeit"],
-    ["🍬",2,0,"candy","Bonbon","candy","cavities dessert halloween restaurant sweet tooth wrapper","süß süßigkeit"],
-    ["🍭",2,0,"lollipop","Lutscher","lollipop","candy dessert food restaurant sweet","lolli süßigkeit"],
-    ["🍮",2,0,"custard","Pudding","custard","dessert pudding sweet","flan nachspeise nachtisch schokolade soße"],
-    ["🍯",2,0,"honey pot","Honigtopf","honey_pot","barrel bear food honeypot jar sweet","honig süß"],
-    ["🍼",2,0,"baby bottle","Babyflasche","baby_bottle","babies birth born drink infant milk newborn","flasche fläschchen kind milch trinken"],
-    ["🥛",2,0,"glass of milk","Glas Milch","glass_of_milk milk_glass milk","drink","getränk trinken"],
-    ["☕",2,0,"hot beverage","Heißgetränk","coffee","cafe caffeine chai drink morning steaming tea","dampfend getränk heiß kaffee tasse tee trinken"],
-    ["🫖",2,13,"teapot","Teekanne","teapot","brew drink food pot tea","getränk kanne lebensmittel tee brühen teekrug trinken"],
-    ["🍵",2,0,"teacup without handle","Teetasse ohne Henkel","tea","beverage cup drink oolong","getränk grüner tee schale"],
-    ["🍶",2,0,"sake","Sake-Flasche mit Tasse","sake","bar beverage bottle cup drink restaurant","flasche getränk und -tasse trinken"],
-    ["🍾",2,0,"bottle with popping cork","Flasche mit knallendem Korken","champagne","bar drink","champagner getränk knallen sekt trinken"],
-    ["🍷",2,0,"wine glass","Weinglas","wine_glass","alcohol bar beverage booze club drink drinking drinks restaurant","alkohol glas wein"],
-    ["🍸",2,0,"cocktail glass","Cocktailglas","cocktail","alcohol bar booze club drink drinking drinks mad martini men"],
-    ["🍹",2,0,"tropical drink","Cocktail","tropical_drink","alcohol bar booze club cocktail drinking drinks drunk mai party tai tropics","exotisches getränk"],
-    ["🍺",2,0,"beer mug","Bierkrug","beer","alcohol ale bar booze drink drinking drinks octoberfest oktoberfest pint stein summer","bier krug prost weizenbier"],
-    ["🍻",2,0,"clinking beer mugs","Bierkrüge","beers","alcohol bar booze bottoms cheers clink drinking drinks","anstoßen bier oktoberfest prosit prost weizen"],
-    ["🥂",2,0,"clinking glasses","Sektgläser","clinking_glasses","celebrate clink drink glass","anstoßen feier feiern getränk gläser prost sekt"],
-    ["🥃",2,0,"tumbler glass","Trinkglas","tumbler_glass whisky","liquor scotch shot whiskey","bar schnaps"],
-    ["🫗",2,14,"pouring liquid","Flüssigkeit ausgießen","pouring_liquid pour","accident drink empty glass oops spill water","ausleeren getränk gießen glas leer missgeschick tropfende verschütten"],
-    ["🥤",2,0,"cup with straw","Becher mit Strohhalm","cup_with_straw","drink juice malt soda soft water","brause erfrischung saft selters trinken trinkhalm wasser"],
-    ["🧋",2,13,"bubble tea","Bubble Tea","bubble_tea boba_drink","food milk pearl","blase essen getränk lebensmittel milch perle taiwan tee"],
-    ["🧃",2,12,"beverage box","Trinkpäckchen","beverage_box juice_box","straw sweet","fruchtsaft getränk obstsaft saft saftpackung"],
-    ["🧉",2,12,"mate","Mate-Tee","mate_drink mate","","getränk tee"],
-    ["🧊",2,12,"ice","Eiswürfel","ice_cube ice","cold iceberg","eisberg gefroren kalt kühlen würfel"],
-    ["🥢",2,0,"chopsticks","Essstäbchen","chopsticks","hashi jeotgarak kuaizi","chinesisches essen japanisches stäbchen"],
-    ["🍽️",2,0,"fork and knife with plate","Teller mit Messer und Gabel","knife_fork_plate plate_with_cutlery fork_knife_plate","cooking dinner eat","geschirr kochen"],
-    ["🍴",2,0,"fork and knife","Messer und Gabel","fork_and_knife","breakfast breaky cooking cutlery delicious dinner eat feed food hungry lunch restaurant yum yummy","abendessen besteck essen frühstück geschirr hunger lecker mittagessen"],
-    ["🥄",2,0,"spoon","Löffel","spoon","eat tableware","besteck"],
-    ["🔪",2,0,"kitchen knife","Küchenmesser","hocho knife","chef cooking tool weapon","messer schneiden"],
-    ["🫙",2,14,"jar","Einmachglas","jar","condiment container empty nothing sauce store","einweckglas essen gewürzglas leer leerer behälter leeres glas marmeladeglas schraubglas"],
-    ["🏺",2,0,"amphora","Amphore","amphora","aquarius cooking drink jug tool weapon zodiac","gefäß kochen krug sternzeichen tierkreis trinken vase wassermann"],
-    ["🌍",4,0,"globe showing Europe-Africa","Globus mit Europa und Afrika","earth_africa earth_europe","world","erde weltkugel"],
-    ["🌎",4,0,"globe showing Americas","Globus mit Amerika","earth_americas","world","erde nordamerika südamerika weltkugel"],
-    ["🌏",4,0,"globe showing Asia-Australia","Globus mit Asien und Australien","earth_asia","australia world","erde weltkugel"],
-    ["🌐",4,0,"globe with meridians","Globus mit Meridianen","globe_with_meridians","earth internet web world worldwide","breitengrad längengrad"],
-    ["🗺️",4,0,"world map","Weltkarte","world_map","","karte landkarte reisen welt"],
-    ["🗾",4,0,"map of Japan","Umriss von Japan","japan japan_map","","karte"],
-    ["🧭",4,11,"compass","Kompass","compass","direction magnetic navigation orienteering","himmelsrichtung magnetisch orientierung richtung windrose"],
-    ["🏔️",4,0,"snow-capped mountain","schneebedeckter Berg","snow_capped_mountain mountain_snow","cold","gebirge kalt schnee"],
-    ["⛰️",4,0,"mountain","Berg","mountain","","gebirge"],
-    ["🛘",4,17,"landslide","Erdrutsch","landslide","avalanche danger disaster earthquake mountain mudslide rocks","berg erdbeben felsen gefahr katastrophe lawine murenabgang murgang schlammlawine"],
-    ["🌋",4,0,"volcano","Vulkan","volcano","eruption mountain nature","ausbruch berg lava vulkanausbruch wetter"],
-    ["🗻",4,0,"mount fuji","Fuji","mount_fuji","mountain nature","berg vulkan"],
-    ["🏕️",4,0,"camping","Camping","camping","","campen zelt zelten"],
-    ["🏖️",4,0,"beach with umbrella","Strand mit Sonnenschirm","beach_with_umbrella beach_umbrella beach","","meer"],
-    ["🏜️",4,0,"desert","Wüste","desert","","heiß"],
-    ["🏝️",4,0,"desert island","einsame Insel","desert_island island","","einsam meer palme strand verlassen"],
-    ["🏞️",4,0,"national park","Nationalpark","national_park","","berg fluss natur schutzgebiet"],
-    ["🏟️",4,0,"stadium","Stadion","stadium","","arena"],
-    ["🏛️",4,0,"classical building","antikes Gebäude","classical_building","","antik klassizistisch"],
-    ["🏗️",4,0,"building construction","Kran","building_construction construction_site","crane","bau bauen"],
-    ["🧱",4,11,"brick","Ziegelstein","bricks","clay mortar wall","bauen grenze klinker mauer mauerwerk mörtel wand ziegel ziegelsteine zugemauert"],
-    ["🪨",4,13,"rock","Felsen","rock","boulder heavy solid stone tough","felsig hart natur schwer stein steinig"],
-    ["🪵",4,13,"wood","Holz","wood","log lumber timber","baumstamm feuerholz holzig holzscheite lagerfeuer"],
-    ["🛖",4,13,"hut","Hütte","hut","home house roundhouse shelter yurt","behausung gebäude haus jurte objekt rundhaus schutz"],
-    ["🏘️",4,0,"houses","Wohnhäuser","house_buildings houses homes","","dorf gebäude haus häuser wohnhaus wohnsiedlung"],
-    ["🏚️",4,0,"derelict house","verfallenes Haus","derelict_house_building derelict_house house_abandoned","home","gebäude heruntergekommen verfallen verlassen verlassenes"],
-    ["🏠",4,0,"house","Haus","house","building country heart home ranch settle simple suburban suburbia where","gebäude zuhause"],
-    ["🏡",4,0,"house with garden","Haus mit Garten","house_with_garden","building country heart home ranch settle simple suburban suburbia where","baum"],
-    ["🏢",4,0,"office building","Bürogebäude","office","city cubical job","hochhaus"],
-    ["🏣",4,0,"Japanese post office","japanisches Postgebäude","post_office","building","japan"],
-    ["🏤",4,0,"post office","Postgebäude","european_post_office","building","europa europäisches"],
-    ["🏥",4,0,"hospital","Krankenhaus","hospital","building doctor medicine","ambulanz arzt gebäude krank medizin notaufnahme"],
-    ["🏦",4,0,"bank","Bank","bank","building","gebäude geld"],
-    ["🏨",4,0,"hotel","Hotel","hotel","building","gebäude unterkunft übernachten"],
-    ["🏩",4,0,"love hotel","Stundenhotel","love_hotel","building","gebäude liebe unterkunft"],
-    ["🏪",4,0,"convenience store","Minimarkt","convenience_store","24 building hours","einkaufen gebäude geschäft lebensmittel"],
-    ["🏫",4,0,"school","Schule","school","building","gebäude schulgebäude"],
-    ["🏬",4,0,"department store","Kaufhaus","department_store","building","einkaufen gebäude geschäft shoppen"],
-    ["🏭",4,0,"factory","Fabrik","factory","building","fabrikgebäude gebäude"],
-    ["🏯",4,0,"Japanese castle","japanisches Schloss","japanese_castle","building","bauwerk gebäude japan japanisch"],
-    ["🏰",4,0,"castle","Schloss","european_castle castle","building","bauwerk burg europa europäisch gebäude märchen märchenschloss"],
-    ["💒",4,0,"wedding","Hochzeit","wedding","chapel hitched nuptials romance","herz kirche"],
-    ["🗼",4,0,"Tokyo tower","Tokyo Tower","tokyo_tower","","fernsehturm tokio"],
-    ["🗽",4,0,"Statue of Liberty","Freiheitsstatue","statue_of_liberty","new ny nyc york","amerika freiheit"],
-    ["⛪",4,0,"church","Kirche","church","bless chapel christian cross religion","christ christentum christlich gebäude kreuz"],
-    ["🕌",4,0,"mosque","Moschee","mosque","islam masjid muslim religion","moslem"],
-    ["🛕",4,12,"hindu temple","Hindutempel","hindu_temple","","gebäude tempel"],
-    ["🕍",4,0,"synagogue","Synagoge","synagogue","jew jewish judaism religion temple","jude jüdisch tempel"],
-    ["⛩️",4,0,"shinto shrine","Shinto-Schrein","shinto_shrine","religion","schrein"],
-    ["🕋",4,0,"kaaba","Kaaba","kaaba","hajj islam muslim religion umrah","moslem"],
-    ["⛲",4,0,"fountain","Springbrunnen","fountain","","brunnen garten park"],
-    ["⛺",4,0,"tent","Zelt","tent","camping","campingurlaub zeltplatz"],
-    ["🌁",4,0,"foggy","neblig","foggy","fog","nebel wetter"],
-    ["🌃",4,0,"night with stars","Sternenhimmel","night_with_stars","star","city hochhäuser nacht skyline stadt sterne"],
-    ["🏙️",4,0,"cityscape","Skyline","cityscape","city","gebäude großstadt hochhäuser häuser stadt wolkenkratzer"],
-    ["🌄",4,0,"sunrise over mountains","Sonnenaufgang über Bergen","sunrise_over_mountains","morning sun","berge"],
-    ["🌅",4,0,"sunrise","Sonnenaufgang über dem Meer","sunrise","morning nature sun"],
-    ["🌆",4,0,"cityscape at dusk","Abendstimmung in der Stadt","city_sunset city_dusk","building evening landscape sun","hochhäuser new york skyline sonnenaufgang sonnenuntergang wolkenkratzer"],
-    ["🌇",4,0,"sunset","Sonnenuntergang in der Stadt","city_sunrise city_sunset","building dusk sun","großstadt hochhäuser morgenrot sonnenaufgang wolkenkratzer"],
-    ["🌉",4,0,"bridge at night","Brücke vor Nachthimmel","bridge_at_night","","golden gate nacht nachts"],
-    ["♨️",4,0,"hot springs","heiße Quellen","hotsprings","steaming","dampf dampfend heiß quelle"],
-    ["🎠",4,0,"carousel horse","Karussellpferd","carousel_horse","entertainment","karussell pferd reiten"],
-    ["🛝",4,14,"playground slide","Spielplatzrutsche","playground_slide slide","amusement park play playing sliding theme","rutschbahn rutsche spielen spielplatz vergnügungspark"],
-    ["🎡",4,0,"ferris wheel","Riesenrad","ferris_wheel","amusement park theme","freizeitpark rad volksfest"],
-    ["🎢",4,0,"roller coaster","Achterbahn","roller_coaster","amusement park theme","freizeitpark volksfest"],
-    ["💈",4,0,"barber pole","Barbershop-Säule","barber barber_pole","cut fresh haircut shave","friseur herrenfriseur säule"],
-    ["🎪",4,0,"circus tent","Zirkuszelt","circus_tent","","unterhaltung zelt zirkus"],
-    ["🚂",4,0,"locomotive","Dampflokomotive","steam_locomotive","caboose engine railway train trains travel","bahn dampf dampflok fahrzeug lokomotive schiene zug"],
-    ["🚃",4,0,"railway car","Eisenbahnwagen","railway_car","electric train tram travel trolleybus","fahrzeug straßenbahn straßenbahnwagen wagen waggon wagon zug"],
-    ["🚄",4,0,"high-speed train","Hochgeschwindigkeitszug mit spitzer Nase","bullettrain_side","railway shinkansen speed","ice tgv zug"],
-    ["🚅",4,0,"bullet train","Hochgeschwindigkeitszug","bullettrain_front","high-speed nose railway shinkansen speed travel","bahn japan zug"],
-    ["🚆",4,0,"train","Zug","train2 train","arrived choo railway","bahn eisenbahn ice"],
-    ["🚇",4,0,"metro","U-Bahn","metro","subway travel"],
-    ["🚈",4,0,"light rail","S-Bahn","light_rail","arrived monorail railway","bahn ice zug"],
-    ["🚉",4,0,"station","Bahnhof","station","railway train","bahn zug"],
-    ["🚊",4,0,"tram","Straßenbahn","tram","trolleybus","verkehrsmittel"],
-    ["🚝",4,0,"monorail","Einschienenbahn","monorail","vehicle","bahn magnetschwebebahn"],
-    ["🚞",4,0,"mountain railway","Bergbahn","mountain_railway","car trip","bahn bimmelbahn zug"],
-    ["🚋",4,0,"tram car","Straßenbahnwagen","train tram_car","bus trolley trolleybus","straßenbahn tramwagen transport verkehrsmittel waggon"],
-    ["🚌",4,0,"bus","Bus","bus","school vehicle","fahrzeug schulbus"],
-    ["🚍",4,0,"oncoming bus","Bus von vorne","oncoming_bus","cars","verkehrsmittel vorderansicht"],
-    ["🚎",4,0,"trolleybus","Oberleitungsbus","trolleybus","bus tram trolley","straßenbahn"],
-    ["🚐",4,0,"minibus","Kleinbus","minibus","bus drive van vehicle","fahrzeug"],
-    ["🚑",4,0,"ambulance","Krankenwagen","ambulance","emergency vehicle","ambulanz notfall"],
-    ["🚒",4,0,"fire engine","Feuerwehrauto","fire_engine","truck","brand löschfahrzeug"],
-    ["🚓",4,0,"police car","Polizeiwagen","police_car","5 0 cops patrol","polizei streifenwagen"],
-    ["🚔",4,0,"oncoming police car","Polizeiwagen von vorne","oncoming_police_car","","polizei streifenwagen vorderansicht"],
-    ["🚕",4,0,"taxi","Taxi","taxi","cab cabbie car drive vehicle yellow","auto fahrzeug"],
-    ["🚖",4,0,"oncoming taxi","Taxi von vorne","oncoming_taxi","cab cabbie cars drove hail yellow","auto fahren gelb vorderansicht"],
-    ["🚗",4,0,"automobile","Auto","car red_car","driving vehicle","fahren fahrzeug rot verkehr"],
-    ["🚘",4,0,"oncoming automobile","Auto von vorne","oncoming_automobile","car cars drove vehicle","automobil fahrzeug rot vorderansicht"],
-    ["🚙",4,0,"sport utility vehicle","Wohnmobil","blue_car suv","drive recreational sportutility","auto blau fahren verreisen"],
-    ["🛻",4,13,"pickup truck","Pick-up","pickup_truck","automobile car flatbed pick-up transportation","auto fahren fahrzeug laster lastwagen lieferwagen lkw transport"],
-    ["🚚",4,0,"delivery truck","Lieferwagen","truck delivery_truck","car drive vehicle","lastwagen lkw"],
-    ["🚛",4,0,"articulated lorry","Sattelzug","articulated_lorry","car drive move semi truck vehicle","lastwagen lkw umziehen ziehen um"],
-    ["🚜",4,0,"tractor","Traktor","tractor","vehicle","bauernhof landwirtschaft trecker"],
-    ["🏎️",4,0,"racing car","Rennauto","racing_car","zoom","autorennen"],
-    ["🏍️",4,0,"motorcycle","Motorrad","racing_motorcycle motorcycle","","moped motorrennen"],
-    ["🛵",4,0,"motor scooter","Motorroller","motor_scooter","","motoroller roller vespa"],
-    ["🦽",4,12,"manual wheelchair","manueller Rollstuhl","manual_wheelchair","accessibility","barrierefreiheit behinderung"],
-    ["🦼",4,12,"motorized wheelchair","elektrischer Rollstuhl","motorized_wheelchair","accessibility","barrierefreiheit behinderung"],
-    ["🛺",4,12,"auto rickshaw","Autorikscha","auto_rickshaw","tuk","fahrzeug tuk-tuk"],
-    ["🚲",4,0,"bicycle","Fahrrad","bike bicycle","class cycle cycling cyclist gang ride spin spinning","bmx rad radeln radler"],
-    ["🛴",4,0,"kick scooter","Tretroller","scooter kick_scooter","","roller"],
-    ["🛹",4,11,"skateboard","Skateboard","skateboard","board skate skater wheels","brett räder fahren skaten"],
-    ["🛼",4,13,"roller skate","Rollschuh","roller_skate","blades skates sport","rollen rollerskate laufen schuh"],
-    ["🚏",4,0,"bus stop","Bushaltestelle","busstop","","haltestelle"],
-    ["🛣️",4,0,"motorway","Autobahn","motorway","highway road","schnellstraße"],
-    ["🛤️",4,0,"railway track","Bahngleis","railway_track","train","bahn gleise schienen"],
-    ["🛢️",4,0,"oil drum","Ölfass","oil_drum","","fass öl"],
-    ["⛽",4,0,"fuel pump","Tanksäule","fuelpump","diesel gas gasoline station","benzin tanke tanken tankstelle"],
-    ["🛞",4,14,"wheel","Autorad","wheel","car circle tire turn vehicle","autoreifen drehen rad reifen mit felgen rotieren"],
-    ["🚨",4,0,"police car light","Polizeilicht","rotating_light","alarm alert beacon emergency revolving siren","polizei sirene"],
-    ["🚥",4,0,"horizontal traffic light","horizontale Verkehrsampel","traffic_light","intersection signal stop stoplight","ampel vertikal"],
-    ["🚦",4,0,"vertical traffic light","vertikale Verkehrsampel","vertical_traffic_light","drove intersection signal stop stoplight","ampel horizontal"],
-    ["🛑",4,0,"stop sign","Stoppschild","octagonal_sign stop_sign","","achteckig schild stopp"],
-    ["🚧",4,0,"construction","Baustellenabsperrung","construction","barrier","baustelle baustellenschild schild"],
-    ["⚓",4,0,"anchor","Anker","anchor","ship tool","hafen meer"],
-    ["🛟",4,14,"ring buoy","Rettungsring","ring_buoy lifebuoy","float life lifesaver preserver rescue safety save saver swim","leben retten lebensretter rettung schwimmring sicherheit"],
-    ["⛵",4,0,"sailboat","Segelboot","boat sailboat","resort sailing sea yacht","boot"],
-    ["🛶",4,0,"canoe","Kanu","canoe","boat","boot wassersport"],
-    ["🚤",4,0,"speedboat","Schnellboot","speedboat","billionaire boat lake luxury millionaire summer travel","boot luxus see sommer wasser yacht"],
-    ["🛳️",4,0,"passenger ship","Passagierschiff","passenger_ship cruise_ship","","aida rundreise schiff seereise traumschiff"],
-    ["⛴️",4,0,"ferry","Fähre","ferry","boat passenger","schiff"],
-    ["🛥️",4,0,"motor boat","Motorboot","motor_boat motorboat","","boot schiff"],
-    ["🚢",4,0,"ship","Schiff","ship","boat passenger travel","dampfer kreuzfahrtschiff traumschiff"],
-    ["✈️",4,0,"airplane","Flugzeug","airplane","aeroplane fly flying jet plane travel","flieger"],
-    ["🛩️",4,0,"small airplane","kleines Flugzeug","small_airplane","aeroplane plane","klein privatjet"],
-    ["🛫",4,0,"airplane departure","Abflug","airplane_departure flight_departure","aeroplane check-in departures plane","fliegen flughafen flugzeug start eines flugzeugs"],
-    ["🛬",4,0,"airplane arrival","Landung eines Flugzeugs","airplane_arriving flight_arrival","aeroplane arrivals landing plane","ankunft flieger flughafen flugzeug landen"],
-    ["🪂",4,12,"parachute","Fallschirm","parachute","hang-glide parasail skydive","fallschirmspringen paragliding skydiving sport"],
-    ["💺",4,0,"seat","Sitzplatz","seat","chair","bus flugzeug sitz zug"],
-    ["🚁",4,0,"helicopter","Hubschrauber","helicopter","copter roflcopter travel vehicle","fliegen helikopter reisen"],
-    ["🚟",4,0,"suspension railway","Schwebebahn","suspension_railway","","hängebahn"],
-    ["🚠",4,0,"mountain cableway","Bergschwebebahn","mountain_cableway","cable gondola lift ski","schwebebahn"],
-    ["🚡",4,0,"aerial tramway","Bergseilbahn","aerial_tramway","cable car gondola ropeway","gondel seilbahn"],
-    ["🛰️",4,0,"satellite","Satellit","satellite artificial_satellite","space","sputnik weltraum"],
-    ["🚀",4,0,"rocket","Rakete","rocket","launch rockets space travel","all weltraum"],
-    ["🛸",4,0,"flying saucer","fliegende Untertasse","flying_saucer","aliens extra terrestrial ufo","alien außerirdisch"],
-    ["🛎️",4,0,"bellhop bell","Rezeptionsklingel","bellhop_bell bellhop","hotel","klingel"],
-    ["🧳",4,11,"luggage","Gepäck","luggage","bag packing roller suitcase travel","ballast hartschalenkoffer koffer reise trolley-tasche"],
-    ["⌛",4,0,"hourglass done","Sanduhr","hourglass","sand time timer","prozess vorgang läuft zeit"],
-    ["⏳",4,0,"hourglass not done","laufende Sanduhr","hourglass_flowing_sand","hours timer waiting yolo","prozess vorgang läuft"],
-    ["⌚",4,0,"watch","Armbanduhr","watch","clock time","uhr zeit"],
-    ["⏰",4,0,"alarm clock","Wecker","alarm_clock","hours hrs late time waiting","uhr uhrzeit zeit"],
-    ["⏱️",4,0,"stopwatch","Stoppuhr","stopwatch","clock time","uhr zeit"],
-    ["⏲️",4,0,"timer clock","Zeitschaltuhr","timer_clock","","uhr"],
-    ["🕰️",4,0,"mantelpiece clock","Kaminuhr","mantelpiece_clock clock","time","tick tack uhr"],
-    ["🕛",4,0,"twelve o’clock","Ziffernblatt 12:00 Uhr","clock12","12 00 time","0 mittag mitternacht zwölf"],
-    ["🕧",4,0,"twelve-thirty","12:30 Uhr","clock1230","12 30 clock thirty time twelve","00 halb eins zeit ziffernblatt"],
-    ["🕐",4,0,"one o’clock","1:00 Uhr","clock1","1 00 time","01 13 punkt eins zeit ziffernblatt"],
-    ["🕜",4,0,"one-thirty","1:30 Uhr","clock130","1 30 clock one thirty time","halb zwei ziffernblatt"],
-    ["🕑",4,0,"two o’clock","2:00 Uhr","clock2","2 00 time","zeit ziffernblatt"],
-    ["🕝",4,0,"two-thirty","2:30 Uhr","clock230","2 30 clock thirty time two","halb drei zeit ziffernblatt"],
-    ["🕒",4,0,"three o’clock","3:00 Uhr","clock3","3 00 time","zeit ziffernblatt"],
-    ["🕞",4,0,"three-thirty","3:30 Uhr","clock330","3 30 clock thirty three time","halb vier ziffernblatt"],
-    ["🕓",4,0,"four o’clock","4:00 Uhr","clock4","4 00 time","zeit ziffernblatt"],
-    ["🕟",4,0,"four-thirty","4:30 Uhr","clock430","30 4 clock four thirty time","04 16 halb fünf zeit ziffernblatt"],
-    ["🕔",4,0,"five o’clock","5:00 Uhr","clock5","5 00 time","05 17 punkt fünf zeit ziffernblatt"],
-    ["🕠",4,0,"five-thirty","5:30 Uhr","clock530","30 5 clock five thirty time","05 17 halb sechs ziffernblatt"],
-    ["🕕",4,0,"six o’clock","6:00 Uhr","clock6","6 00 time","zeit ziffernblatt"],
-    ["🕡",4,0,"six-thirty","6:30 Uhr","clock630","30 6 clock six thirty","halb sieben ziffernblatt"],
-    ["🕖",4,0,"seven o’clock","7:00 Uhr","clock7","0 7 00","ziffernblatt"],
-    ["🕢",4,0,"seven-thirty","7:30 Uhr","clock730","30 7 clock seven thirty","halb acht zeit ziffernblatt"],
-    ["🕗",4,0,"eight o’clock","8:00 Uhr","clock8","8 00 time","um zeit ziffernblatt"],
-    ["🕣",4,0,"eight-thirty","8:30 Uhr","clock830","30 8 clock eight thirty time","halb neun ziffernblatt"],
-    ["🕘",4,0,"nine o’clock","9:00 Uhr","clock9","9 00 time","zeit ziffernblatt"],
-    ["🕤",4,0,"nine-thirty","9:30 Uhr","clock930","30 9 clock nine thirty time","halb zehn zeit ziffernblatt"],
-    ["🕙",4,0,"ten o’clock","10:00 Uhr","clock10","0 10 00","zeit ziffernblatt"],
-    ["🕥",4,0,"ten-thirty","10:30 Uhr","clock1030","10 30 clock ten thirty time","halb elf ziffernblatt"],
-    ["🕚",4,0,"eleven o’clock","11:00 Uhr","clock11","11 00 time","zeit ziffernblatt"],
-    ["🕦",4,0,"eleven-thirty","11:30 Uhr","clock1130","11 30 clock eleven thirty time","halb zwölf zeit ziffernblatt"],
-    ["🌑",4,0,"new moon","Neumond","new_moon","dark space","mond"],
-    ["🌒",4,0,"waxing crescent moon","erstes Mondviertel","waxing_crescent_moon","dreams space","mond zunehmend"],
-    ["🌓",4,0,"first quarter moon","zunehmender Halbmond","first_quarter_moon","space","mond zunehmend"],
-    ["🌔",4,0,"waxing gibbous moon","zweites Mondviertel","moon waxing_gibbous_moon","space","mond zunehmend"],
-    ["🌕",4,0,"full moon","Vollmond","full_moon","space","mond"],
-    ["🌖",4,0,"waning gibbous moon","drittes Mondviertel","waning_gibbous_moon","space","abnehmend mond"],
-    ["🌗",4,0,"last quarter moon","abnehmender Halbmond","last_quarter_moon","space","abnehmend"],
-    ["🌘",4,0,"waning crescent moon","letztes Mondviertel","waning_crescent_moon","space","abnehmend mond nacht"],
-    ["🌙",4,0,"crescent moon","Mondsichel","crescent_moon","ramadan space","mond nacht"],
-    ["🌚",4,0,"new moon face","Neumond mit Gesicht","new_moon_with_face","space","mond mondgesicht"],
-    ["🌛",4,0,"first quarter moon face","Mondsichel mit Gesicht links","first_quarter_moon_with_face","space","mond weltall"],
-    ["🌜",4,0,"last quarter moon face","Mondsichel mit Gesicht rechts","last_quarter_moon_with_face","dreams","nacht"],
-    ["🌡️",4,0,"thermometer","Thermometer","thermometer","weather","temperatur wetter"],
-    ["☀️",4,0,"sun","Sonne","sunny sun","bright rays space weather","sonnenstrahlen sonnig strahlen wetter"],
-    ["🌝",4,0,"full moon face","Vollmond mit Gesicht","full_moon_with_face","bright"],
-    ["🌞",4,0,"sun with face","Sonne mit Gesicht","sun_with_face","beach bright day heat shine sunny sunshine weather","sonnengesicht sonnenschein"],
-    ["🪐",4,12,"ringed planet","Ringplanet","ringed_planet saturn","saturnine","gasplanet himmelskörper"],
-    ["⭐",4,0,"star","weißer mittelgroßer Stern","star","astronomy medium stars white","astronomie gelber himmel"],
-    ["🌟",4,0,"glowing star","funkelnder Stern","star2 glowing_star","glittery glow night shining sparkle win","funkeln glitzern"],
-    ["🌠",4,0,"shooting star","Sternschnuppe","stars shooting_star","falling night space","himmel"],
-    ["🌌",4,0,"milky way","Milchstraße","milky_way","space","galaxie universum"],
-    ["☁️",4,0,"cloud","Wolke","cloud","weather","wetter wolkig"],
-    ["⛅",4,0,"sun behind cloud","Sonne hinter Wolke","partly_sunny sun_behind_cloud","cloudy weather","wolkig"],
-    ["⛈️",4,0,"cloud with lightning and rain","Wolke mit Blitz und Regen","thunder_cloud_and_rain cloud_with_lightning_and_rain stormy","thunderstorm","gewitter wetter wolkig"],
-    ["🌤️",4,0,"sun behind small cloud","Sonne hinter kleiner Wolke","mostly_sunny sun_small_cloud sun_behind_small_cloud sunny","weather","bewölkt kleine wetter"],
-    ["🌥️",4,0,"sun behind large cloud","Sonne hinter großer Wolke","barely_sunny sun_behind_cloud sun_behind_large_cloud cloudy","weather","bewölkt große wetter"],
-    ["🌦️",4,0,"sun behind rain cloud","Sonne hinter Regenwolke","partly_sunny_rain sun_behind_rain_cloud sun_and_rain","weather","wetter"],
-    ["🌧️",4,0,"cloud with rain","Wolke mit Regen","rain_cloud cloud_with_rain rainy","weather","regenwolke wetter"],
-    ["🌨️",4,0,"cloud with snow","Wolke mit Schnee","snow_cloud cloud_with_snow snowy","cold weather","kalt wetter"],
-    ["🌩️",4,0,"cloud with lightning","Wolke mit Blitz","lightning lightning_cloud cloud_with_lightning","weather","gewitter wetter"],
-    ["🌪️",4,0,"tornado","Wirbelsturm","tornado tornado_cloud","weather whirlwind","wetter"],
-    ["🌫️",4,0,"fog","Nebel","fog","cloud weather","neblig wetter"],
-    ["🌬️",4,0,"wind face","Wind","wind_blowing_face wind_face","blow cloud","wetter windig"],
-    ["🌀",4,0,"cyclone","Wirbel","cyclone","dizzy hurricane twister typhoon weather","spirale wirbelsturm"],
-    ["🌈",4,0,"rainbow","Regenbogen","rainbow","gay genderqueer glbt glbtq lesbian lgbt lgbtq lgbtqia nature pride queer rain trans transgender weather","wetter"],
-    ["🌂",4,0,"closed umbrella","geschlossener Regenschirm","closed_umbrella","clothing rain","regen"],
-    ["☂️",4,0,"umbrella","Regenschirm","umbrella open_umbrella","clothing rain","bekleidung regen wetter"],
-    ["☔",4,0,"umbrella with rain drops","Regenschirm im Regen","umbrella_with_rain_drops umbrella umbrella_with_rain","clothing drop weather"],
-    ["⛱️",4,0,"umbrella on ground","aufgestellter Sonnenschirm","umbrella_on_ground parasol_on_ground beach_umbrella","rain sun","aufgestellt strand"],
-    ["⚡",4,0,"high voltage","Hochspannung","zap high_voltage","danger electric electricity lightning nature thunder thunderbolt","blitz elektrizität gefahr gewitter hochspannungszeichen strom"],
-    ["❄️",4,0,"snowflake","Schneeflocke","snowflake","cold snow weather","flocke kalt schnee schneien wetter winter"],
-    ["☃️",4,0,"snowman","Schneemann im Schnee","snowman snowman_with_snow snowman2","cold man"],
-    ["⛄",4,0,"snowman without snow","Schneemann ohne Schneeflocken","snowman_without_snow snowman","cold man","kalt schnee winter"],
-    ["☄️",4,0,"comet","Komet","comet","space","weltall"],
-    ["🔥",4,0,"fire","Feuer","fire","af burn flame hot lit litaf tool","brennen flamme heiß"],
-    ["💧",4,0,"droplet","Tropfen","droplet","cold comic drop nature sad sweat tear water weather","schweiß träne wasser wassertropfen"],
-    ["🌊",4,0,"water wave","Welle","ocean water_wave","nature surf surfer surfing","meer"],
-    ["🎃",3,0,"jack-o-lantern","Halloweenkürbis","jack_o_lantern","celebration halloween pumpkin","herbst kürbis kürbislaterne"],
-    ["🎄",3,0,"Christmas tree","Weihnachtsbaum","christmas_tree","celebration","baum tanne weihnachten"],
-    ["🎆",3,0,"fireworks","Feuerwerk","fireworks","boom celebration entertainment yolo","silvester"],
-    ["🎇",3,0,"sparkler","Wunderkerze","sparkler","boom celebration fireworks sparkle","feiern feuerwerk party"],
-    ["🧨",3,11,"firecracker","Feuerwerkskörper","firecracker","dynamite explosive fire fireworks light pop popping spark","dynamit explosion explosiv feuer feuerwerk funken knall knallen knaller kracher silvester sprengen sprengstoff zündstoff"],
-    ["✨",3,0,"sparkles","funkelnde Sterne","sparkles","magic sparkle star","funkel funkeln"],
-    ["🎈",3,0,"balloon","Luftballon","balloon","birthday celebrate celebration","ballon feier geburtstag"],
-    ["🎉",3,0,"party popper","Konfettibombe","tada party party_popper","awesome birthday celebrate celebration excited hooray woohoo","böller feier juhu knaller konfetti super yay"],
-    ["🎊",3,0,"confetti ball","Konfettiball","confetti_ball","celebrate celebration party woohoo","feier konfetti"],
-    ["🎋",3,0,"tanabata tree","Tanabata-Baum","tanabata_tree","banner celebration japanese","baum fest japan sternenfest zettel"],
-    ["🎍",3,0,"pine decoration","Piniendekoration","bamboo","celebration japanese plant","japan neujahrsfest"],
-    ["🎎",3,0,"Japanese dolls","japanische Puppen","dolls","celebration doll festival","puppenfest japan"],
-    ["🎏",3,0,"carp streamer","traditionelle japanische Windsäcke","flags carp_streamer","celebration","feier karpfen"],
-    ["🎐",3,0,"wind chime","japanisches Windspiel","wind_chime","bell celebration","bimmel feier glocke"],
-    ["🎑",3,0,"moon viewing ceremony","traditionelles Mondfest","rice_scene moon_ceremony","celebration","japan mond"],
-    ["🧧",3,11,"red envelope","roter Umschlag","red_envelope","gift good hóngbāo lai luck money see","geld geschenk glück hong bao hongbao"],
-    ["🎀",3,0,"ribbon","pinke Schleife","ribbon","celebration","feier geschenk pink rosa"],
-    ["🎁",3,0,"wrapped gift","Geschenk","gift","birthday bow box celebration christmas present surprise","feier geburtstag schachtel schleife verpackt weihnachten überraschung"],
-    ["🎗️",3,0,"reminder ribbon","Gedenkschleife","reminder_ribbon","celebration","schleife"],
-    ["🎟️",3,0,"admission tickets","Eintrittskarten","admission_tickets tickets","ticket","billet eintrittskarte"],
-    ["🎫",3,0,"ticket","Ticket","ticket","admission stub","konzert unterhaltung"],
-    ["🎖️",3,0,"military medal","Militärorden","medal medal_military military_medal","award celebration","orden"],
-    ["🏆",3,0,"trophy","Pokal","trophy","champion champs prize slay sport victory win winning","bundesliga gewinnen preis sieger trophäe"],
-    ["🏅",3,0,"sports medal","Sportmedaille","sports_medal medal_sports","award gold winner","gewinn goldmedaille medaille"],
-    ["🥇",3,0,"1st place medal","Goldmedaille","first_place_medal 1st_place_medal 1st","gold","erster gewinn medaille 1 platz"],
-    ["🥈",3,0,"2nd place medal","Silbermedaille","second_place_medal 2nd_place_medal 2nd","silver","medaille 2 platz zweiter"],
-    ["🥉",3,0,"3rd place medal","Bronzemedaille","third_place_medal 3rd_place_medal 3rd","bronze","dritter medaille 3 platz"],
-    ["⚽",3,0,"soccer ball","Fußball","soccer","football futbol sport","bundesliga messi"],
-    ["⚾",3,0,"baseball","Baseball","baseball","ball sport"],
-    ["🥎",3,11,"softball","Softball","softball","ball glove sports underarm","baseball handschuh sport unterarm werfen"],
-    ["🏀",3,0,"basketball","Basketball","basketball","ball hoop sport","korb"],
-    ["🏐",3,0,"volleyball","Volleyball","volleyball","ball game","sport"],
-    ["🏈",3,0,"american football","Football","football","ball bowl sport super","amerika"],
-    ["🏉",3,0,"rugby football","Rugbyball","rugby_football","ball sport"],
-    ["🎾",3,0,"tennis","Tennisball","tennis","ball racquet sport"],
-    ["🥏",3,11,"flying disc","Frisbee","flying_disc","ultimate","disk fliegende untertasse scheibe"],
-    ["🎳",3,0,"bowling","Bowling","bowling","ball game sport strike","bowlingkugel kugel spiel"],
-    ["🏏",3,0,"cricket game","Kricket","cricket_bat_and_ball cricket_game","","schläger"],
-    ["🏑",3,0,"field hockey","Feldhockey","field_hockey_stick_and_ball field_hockey","game","schläger"],
-    ["🏒",3,0,"ice hockey","Eishockey","ice_hockey_stick_and_puck ice_hockey hockey","game","eishockey-schläger und schläger"],
-    ["🥍",3,11,"lacrosse","Lacrosse","lacrosse","ball goal sports stick","schläger sport stock tor"],
-    ["🏓",3,0,"ping pong","Tischtennis","table_tennis_paddle_and_ball ping_pong","bat game pingpong","schläger spiel sport"],
-    ["🏸",3,0,"badminton","Badminton","badminton_racquet_and_shuttlecock badminton","birdie game","federball schläger"],
-    ["🥊",3,0,"boxing glove","Boxhandschuh","boxing_glove","","boxen handschuh sport"],
-    ["🥋",3,0,"martial arts uniform","Kampfsportanzug","martial_arts_uniform","judo karate taekwondo","kampfkunst kampfsport"],
-    ["🥅",3,0,"goal net","Tor","goal_net","","fußball netz sport"],
-    ["⛳",3,0,"flag in hole","Golffahne","golf","sport","golfplatz"],
-    ["⛸️",3,0,"ice skate","Schlittschuh","ice_skate","skating","eislauf"],
-    ["🎣",3,0,"fishing pole","Angel mit Fisch","fishing_pole_and_fish fishing_pole","entertainment sport","angeln entspannung"],
-    ["🤿",3,12,"diving mask","Tauchmaske","diving_mask","scuba snorkeling","schnorcheln schwimmen sport sporttauchen tauchen"],
-    ["🎽",3,0,"running shirt","Laufshirt","running_shirt_with_sash running_shirt","athletics","laufen mit schärpe sport"],
-    ["🎿",3,0,"skis","Ski","ski","snow sport","und stöcke"],
-    ["🛷",3,0,"sled","Schlitten","sled","luge sledge sleigh snow toboggan","rodel rodeln schnee"],
-    ["🥌",3,0,"curling stone","Curlingstein","curling_stone","game rock","spiel sport stein"],
-    ["🎯",3,0,"bullseye","Darts","dart bullseye direct_hit","bull entertainment game target","pfeil spiel volltreffer zielscheibe"],
-    ["🪀",3,12,"yo-yo","Jo-Jo","yo-yo yo_yo","fluctuate toy","spielzeug"],
-    ["🪁",3,12,"kite","Drachen","kite","fly soar","fliegen hochfliegen steigen wind"],
-    ["🔫",3,0,"water pistol","Wasserpistole","gun pistol","handgun revolver tool weapon","pistole waffe"],
-    ["🎱",3,0,"pool 8 ball","Billardkugel","8ball billiards","billiard eight game","8-ball billard kugel schwarz spiel"],
-    ["🔮",3,0,"crystal ball","Kristallkugel","crystal_ball","fairy fairytale fantasy fortune future magic tale tool","wahrsager zukunft"],
-    ["🪄",3,13,"magic wand","Zauberstab","magic_wand","magician witch wizard","abrakadabra hexe hexer magie magisch wunder zauberei zauberer zauberin zaubern"],
-    ["🎮",3,0,"video game","Gamepad","video_game controller","entertainment","gaming unterhaltung videospiel"],
-    ["🕹️",3,0,"joystick","Joystick","joystick","game video videogame","gaming videospiel"],
-    ["🎰",3,0,"slot machine","Spielautomat","slot_machine","casino gamble gambling game slots","glücksspiel spiel"],
-    ["🎲",3,0,"game die","Spielwürfel","game_die","dice entertainment","casino spiel unterhaltung würfel würfeln zufall"],
-    ["🧩",3,11,"puzzle piece","Puzzleteil","jigsaw puzzle_piece","clue interlocking","bestandteile hinweise hobby passen puzzeln puzzlestück puzzleteile spiel teile zusammenpassen zusammensetzen"],
-    ["🧸",3,11,"teddy bear","Teddybär","teddy_bear","plaything plush stuffed toy","bär kuscheltier plüschteddy plüschtier spielwaren spielzeug stoffbär stofftier"],
-    ["🪅",3,13,"piñata","Piñata","pinata","candy celebrate celebration cinco de festive mayo party pinada","feier hau drauf mexikanisch mexiko objekt süß süßigkeiten"],
-    ["🪩",3,14,"mirror ball","Discokugel","mirror_ball disco disco_ball","dance glitter party","lichtreflexe spiegel spiegelkugel tanz tanzen"],
-    ["🪆",3,13,"nesting dolls","Matroschka","nesting_dolls","babooshka baboushka babushka doll matryoshka russia","babuschka matrioschka matrjoschka puppe russland spielzeug"],
-    ["♠️",3,0,"spade suit","Pik","spades","card game","karten kartenspiel"],
-    ["♥️",3,0,"heart suit","Herz","hearts","card emotion game","kartenspiel"],
-    ["♦️",3,0,"diamond suit","Karo","diamonds","card game","kartenspiel"],
-    ["♣️",3,0,"club suit","Kreuz","clubs","card game","kartenspiel"],
-    ["♟️",3,11,"chess pawn","Bauer Schach","chess_pawn","dupe expendable"],
-    ["🃏",3,0,"joker","Jokerkarte","black_joker","card game wildcard","spielkarte"],
-    ["🀄",3,0,"mahjong red dragon","Mahjong-Stein","mahjong","game","roter drache spiel"],
-    ["🎴",3,0,"flower playing cards","japanische Blumenkarte","flower_playing_cards","card game japanese","blume hanafuda japan karte"],
-    ["🎭",3,0,"performing arts","Masken","performing_arts","actor actress art entertainment mask theater theatre thespian","kunst unterhaltung"],
-    ["🖼️",3,0,"framed picture","gerahmtes Bild","frame_with_picture framed_picture","art museum painting","gemälde kunst malen rahmen zeichnen zeichnung"],
-    ["🎨",3,0,"artist palette","Mischpalette","art palette","artsy arty colorful creative entertainment museum painter painting","farben kunst künstler"],
-    ["🧵",3,11,"thread","Faden","thread","needle sewing spool string","nadel nähen nähfaden nähgarn rolle spule zwirn"],
-    ["🪡",3,13,"sewing needle","Nähnadel","sewing_needle","embroidery sew stitches sutures tailoring thread","einfädeln faden nadel und nähen nähte schneidern stiche sticken"],
-    ["🧶",3,11,"yarn","Wollknäuel","yarn","ball crochet knit","garn häkeln spinnen stricken wolle zwirn"],
-    ["🪢",3,13,"knot","Knoten","knot","cord rope tangled tie twine twist","achterknoten binden schnur schnürsenkel seemansknoten segelboot segeln seil verknoten zusammendrehen"],
-    ["👓",5,0,"glasses","Brille","eyeglasses glasses","clothing eye eyewear","accessoire"],
-    ["🕶️",5,0,"sunglasses","Sonnenbrille","dark_sunglasses sunglasses","eye eyewear glasses","augen brille dunkel"],
-    ["🥽",5,11,"goggles","Schutzbrille","goggles","dive eye protection scuba swimming welding","augenschutz brille schweißen schweißerbrille schwimmen tauchen taucherbrille"],
-    ["🥼",5,11,"lab coat","Laborkittel","lab_coat","clothes doctor dr experiment jacket scientist white","arzt arztkittel doc doktor kleidung kleidungsstück labormantel weiße jacke weißer mantel wissenschaftler"],
-    ["🦺",5,12,"safety vest","Sicherheitsweste","safety_vest","emergency","kleidung notfall sicherheit weste"],
-    ["👔",5,0,"necktie","Hemd mit Krawatte","necktie","clothing employed serious shirt tie","kleidung kragen schlips"],
-    ["👕",5,0,"t-shirt","T-Shirt","shirt tshirt","blue casual clothes clothing collar dressed shopping weekend","kleidung"],
-    ["👖",5,0,"jeans","Jeans","jeans","blue casual clothes clothing denim dressed pants shopping trousers weekend","hose kleidung"],
-    ["🧣",5,0,"scarf","Schal","scarf","bundle cold neck up","hals kalt kleidung warm anziehen"],
-    ["🧤",5,0,"gloves","Handschuhe","gloves","hand","handschuh"],
-    ["🧥",5,0,"coat","Mantel","coat","brr bundle cold jacket up","jacke kalt kleidung warm anziehen"],
-    ["🧦",5,0,"socks","Socken","socks","stocking","strumpf strümpfe"],
-    ["👗",5,0,"dress","Kleid","dress","clothes clothing dressed fancy shopping","kleidung"],
-    ["👘",5,0,"kimono","Kimono","kimono","clothing comfortable","japanisch kleid kleidung"],
-    ["🥻",5,12,"sari","Sari","sari","clothing dress","kleid kleidung"],
-    ["🩱",5,12,"one-piece swimsuit","einteiliger Badeanzug","one-piece_swimsuit one_piece_swimsuit","bathing suit","kleidung"],
-    ["🩲",5,12,"briefs","Slip","briefs swim_brief","bathing one-piece suit swimsuit underwear","badeanzug einteiler kleidung unterwäsche"],
-    ["🩳",5,12,"shorts","Shorts","shorts","bathing pants suit swimsuit underwear","badebekleidung badehose boxershorts kleidung schwimmshorts"],
-    ["👙",5,0,"bikini","Bikini","bikini","bathing beach clothing pool suit swim","badeanzug kleidung"],
-    ["👚",5,0,"woman’s clothes","Bluse","womans_clothes","blouse clothing collar dress dressed lady shirt shopping","damenmode kleidung oberbekleidung"],
-    ["🪭",5,15,"folding hand fan","Faltfächer","folding_hand_fan folding_fan","clack clap cool cooling dance flirt flutter hot shy","abkühlung flirten fächer heiß kühlen luft zufächeln schüchtern spanisch tanz warm"],
-    ["👛",5,0,"purse","Geldbörse","purse","clothes clothing coin dress fancy handbag shopping","accessoire brieftasche münzen portemonnaie"],
-    ["👜",5,0,"handbag","Handtasche","handbag","bag clothes clothing dress lady purse shopping","accessoire einkaufen tasche"],
-    ["👝",5,0,"clutch bag","Clutch","pouch clutch_bag","clothes clothing dress handbag purse","accessoire beutel handtasche kulturbeutel tasche waschtasche"],
-    ["🛍️",5,0,"shopping bags","Einkaufstüten","shopping_bags shopping","bag hotel","einkaufen shoppen tasche tüte"],
-    ["🎒",5,0,"backpack","Schulranzen","school_satchel backpack","backpacking bag bookbag education rucksack","ranzen schule tornister"],
-    ["🩴",5,13,"thong sandal","Zehensandale","thong_sandal","beach flip flop sandals shoe thongs zōri","badelatschen flipflops latschen sandalen schuh strandschuh zehensandalen"],
-    ["👞",5,0,"man’s shoe","Herrenschuh","mans_shoe shoe","brown clothes clothing feet foot kick shoes shopping","gehen herren schuh"],
-    ["👟",5,0,"running shoe","Sportschuh","athletic_shoe sneaker","clothes clothing fast kick shoes shopping tennis","laufen rennen schuh sportlich turnschuh"],
-    ["🥾",5,11,"hiking boot","Wanderstiefel","hiking_boot","backpacking brown camping outdoors shoe","brauner schuh campen kleidungsstück outdoor rucksacktour stiefel wandern wanderung"],
-    ["🥿",5,11,"flat shoe","flacher Schuh","womans_flat_shoe flat_shoe","ballet comfy flats slip-on slipper","ballerina ballet-pumps bequem frauenschuh kleidungsstück"],
-    ["👠",5,0,"high-heeled shoe","Stöckelschuh","high_heel","clothes clothing dress fashion heels shoes shopping stiletto woman","absatz absatzschuh damen elegant highheels pumps rot schuh vornehm"],
-    ["👡",5,0,"woman’s sandal","Damensandale","sandal","clothing shoe","damen sandale schuh"],
-    ["🩰",5,12,"ballet shoes","Ballettschuhe","ballet_shoes","dance","ballett kleidung schuhe tanz"],
-    ["👢",5,0,"woman’s boot","Damenstiefel","boot","clothes clothing dress shoe shoes shopping","damen schuh stiefel"],
-    ["🪮",5,15,"hair pick","Haarkamm","hair_pick","afro comb groom","haare kamm kämmen"],
-    ["👑",5,0,"crown","Krone","crown","clothing family king medieval queen royal royalty win","kopfbedeckung könig königin majestät"],
-    ["👒",5,0,"woman’s hat","Damenhut","womans_hat","clothes clothing garden hats party","mit schleife hut kleidung kopfbedeckung"],
-    ["🎩",5,0,"top hat","Zylinder","tophat top_hat","clothes clothing fancy formal magic","hut kopfbedeckung unterhaltung zauberer zylinderhut"],
-    ["🎓",5,0,"graduation cap","Doktorhut","mortar_board graduation_cap","celebration clothing education hat scholar","abschlussfeier diplom"],
-    ["🧢",5,0,"billed cap","Baseballmütze","billed_cap","baseball bent dad hat","baseball-kappe baseball-mütze baseballkappe mütze schirmkappe"],
-    ["🪖",5,13,"military helmet","Militärhelm","military_helmet","army soldier war warrior","armee heer helm krieg kämpfer kämpferin militär schutzhelm soldat soldatin"],
-    ["⛑️",5,0,"rescue worker’s helmet","Rettungshelm","helmet_with_white_cross rescue_worker_helmet helmet_with_cross","aid face hat","bergen erste hilfe helm mit weißem kreuz retten roter sanitäter"],
-    ["📿",5,0,"prayer beads","Gebetskette","prayer_beads","clothing necklace religion","beten gebet kette rosenkranz"],
-    ["💄",5,0,"lipstick","Lippenstift","lipstick","cosmetics date makeup","kosmetik make-up rot schminke"],
-    ["💍",5,0,"ring","Ring","ring","diamond engaged engagement married romance shiny sparkling wedding","diamantring edelstein schmuck verlobung"],
-    ["💎",5,0,"gem stone","Edelstein","gem","diamond engagement jewel money romance wedding","diamant"],
-    ["🔇",5,0,"muted speaker","durchgestrichener Lautsprecher","mute no_sound","quiet silent","leise psst stumm stummgeschaltet"],
-    ["🔈",5,0,"speaker low volume","Lautsprecher mit geringer Lautstärke","speaker low_volume quiet_sound","soft","eingeschaltet ton an"],
-    ["🔉",5,0,"speaker medium volume","Lautsprecher mit mittlerer Lautstärke","sound medium_volumne","","einer schallwelle leise mittellaut ton"],
-    ["🔊",5,0,"speaker high volume","Lautsprecher mit hoher Lautstärke","loud_sound high_volume","music","dezibel laut drei schallwellen musik"],
-    ["📢",5,0,"loudspeaker","Lautsprecher","loudspeaker","address communication loud public sound","megafon schallendes"],
-    ["📣",5,0,"megaphone","Megafon","mega megaphone","cheering sound","jubel lautsprecher"],
-    ["📯",5,0,"postal horn","Posthorn","postal_horn","post","brief e-mail"],
-    ["🔔",5,0,"bell","Glocke","bell","break church sound","ding dong klingeling ton eingeschaltet"],
-    ["🔕",5,0,"bell with slash","durchgestrichene Glocke","no_bell","forbidden mute not prohibited quiet silent sound","kein ton leise ausgeschaltet"],
-    ["🎼",5,0,"musical score","Notenschlüssel","musical_score","music note","musik noten partitur violinschlüssel"],
-    ["🎵",5,0,"musical note","Musiknote","musical_note","music sound","lied melodie musik"],
-    ["🎶",5,0,"musical notes","Musiknoten","notes musical_notes","music note sound","musik noten"],
-    ["🎙️",5,0,"studio microphone","Studiomikrofon","studio_microphone","mic music","mikrofon"],
-    ["🎚️",5,0,"level slider","Schieberegler","level_slider","music","musik"],
-    ["🎛️",5,0,"control knobs","Drehregler","control_knobs","music","bedienknöpfe knöpfe stellknöpfe"],
-    ["🎤",5,0,"microphone","Mikrofon","microphone","karaoke mic music sing sound","singen unterhaltung"],
-    ["🎧",5,0,"headphone","Kopfhörer","headphones","earbud sound","musik unterhaltung"],
-    ["📻",5,0,"radio","Radio","radio","entertainment tbt video","musik"],
-    ["🎷",5,0,"saxophone","Saxofon","saxophone","instrument music sax","musik musikinstrument"],
-    ["🎺",5,0,"trumpet","Trompete","trumpet","instrument music","musik musikinstrument"],
-    ["🪊",5,17,"trombone","Posaune","trombone","brass instrument jazz music sad slide","blasinstrument blechblasinstrument blechbläser musik schieben traurig ziehen"],
-    ["🪗",5,13,"accordion","Akkordeon","accordion","box concertina instrument music squeeze squeezebox","akkordeons harmonika musik musikinstrument quetschkommode quetschkommoden schifferklavier spielen ziehharmonika ziehharmonikas"],
-    ["🎸",5,0,"guitar","Gitarre","guitar","instrument music strat","musik musikinstrument"],
-    ["🎹",5,0,"musical keyboard","Klaviatur","musical_keyboard","instrument music piano","klavier musik musikinstrument tastatur tasten"],
-    ["🎻",5,0,"violin","Geige","violin","instrument music","musik musikinstrument violine"],
-    ["🪕",5,12,"banjo","Banjo","banjo","music stringed","instrument musik saiteninstrument zupfinstrument"],
-    ["🥁",5,0,"drum","Trommel","drum_with_drumsticks drum","music","instrument musik schlägel sticks trommelstöcke"],
-    ["🪘",5,13,"long drum","afrikanische Trommel","long_drum","beat conga instrument rhythm","handtrommel musikinstrument rhythmus trommeln"],
-    ["🪇",5,15,"maracas","Maracas","maracas","cha dance instrument music party percussion rattle shake shaker","cha-cha-cha musik musikinstrument musizieren rassel rasseln tanz tanzen"],
-    ["🪈",5,15,"flute","Flöte","flute","band fife flautist instrument marching music orchestra piccolo pipe recorder woodwind","blaskapelle holzblasinstrument musik musikinstrument musizieren orchester spielmannszug"],
-    ["🪉",5,16,"harp","Harfe","harp","cupid instrument love music orchestra","amor cupido liebe musik orchester"],
-    ["📱",5,0,"mobile phone","Mobiltelefon","iphone android mobile_phone","cell communication telephone","handy smartphone telefonieren"],
-    ["📲",5,0,"mobile phone with arrow","Mobiltelefon mit Pfeil","calling mobile_phone_arrow","build call cell communication receive telephone","anruf anrufen handy iphone kommunikation whatsapp"],
-    ["☎️",5,0,"telephone","Telefon","phone telephone","","anruf anrufen festnetz"],
-    ["📞",5,0,"telephone receiver","Telefonhörer","telephone_receiver","communication phone voip","anrufen hörer kommunikation telefon"],
-    ["📟",5,0,"pager","Pager","pager","communication","kommunikation piepser"],
-    ["📠",5,0,"fax machine","Faxgerät","fax fax_machine","communication","kommunikation"],
-    ["🔋",5,0,"battery","Batterie","battery","","akku"],
-    ["🪫",5,14,"low battery","schwache Batterie","low_battery","drained electronic energy power","akku fast leer aufladen elektronik ladestand niedriger akkustand schwacher"],
-    ["🔌",5,0,"electric plug","Netzstecker","electric_plug","electricity","stecker stromstecker"],
-    ["💻",5,0,"laptop","Laptop","computer laptop","office pc personal","bildschirm computermonitor monitor notebook"],
-    ["🖥️",5,0,"desktop computer","Desktopcomputer","desktop_computer computer","monitor","bildschirm imac"],
-    ["🖨️",5,0,"printer","Drucker","printer","computer"],
-    ["⌨️",5,0,"keyboard","Tastatur","keyboard","computer"],
-    ["🖱️",5,0,"computer mouse","Computermaus","three_button_mouse computer_mouse","","maus"],
-    ["🖲️",5,0,"trackball","Trackball","trackball","computer"],
-    ["💽",5,0,"computer disk","Minidisc","minidisc computer_disk","minidisk optical","md"],
-    ["💾",5,0,"floppy disk","Diskette","floppy_disk","computer","datenträger"],
-    ["💿",5,0,"optical disk","CD","cd optical_disk","blu-ray computer dvd"],
-    ["📀",5,0,"dvd","DVD","dvd","blu-ray cd computer disk optical"],
-    ["🧮",5,11,"abacus","Abakus","abacus","calculation calculator","abaki abakusse berechnung kalkulation mathe mathematik rechenhilfe rechenrahmen rechenschieber rechnen zählen zählrahmen"],
-    ["🎥",5,0,"movie camera","Filmkamera","movie_camera","bollywood cinema film hollywood record","kino unterhaltung"],
-    ["🎞️",5,0,"film frames","Filmstreifen","film_frames film_strip","cinema movie","filmband kino"],
-    ["📽️",5,0,"film projector","Filmprojektor","film_projector","cinema movie video","kino unterhaltung"],
-    ["🎬",5,0,"clapper board","Filmklappe","clapper","action movie","film klappe unterhaltung"],
-    ["📺",5,0,"television","Fernseher","tv","video","fernsehen film"],
-    ["📷",5,0,"camera","Fotoapparat","camera","photo selfie snap tbt trip video","fotos kamera"],
-    ["📸",5,0,"camera with flash","Fotoapparat mit Blitz","camera_with_flash camera_flash","video"],
-    ["📹",5,0,"video camera","Videokamera","video_camera","camcorder tbt","filmen videos"],
-    ["📼",5,0,"videocassette","Videokassette","vhs videocassette","old school tape vcr video"],
-    ["🔍",5,0,"magnifying glass tilted left","Lupe nach links","mag","lab left-pointing science search tool","suche vergrößerungsglas"],
-    ["🔎",5,0,"magnifying glass tilted right","Lupe nach rechts","mag_right","contact lab right-pointing science search tool","suche vergrößerungsglas"],
-    ["🕯️",5,0,"candle","Kerze","candle","light","licht"],
-    ["💡",5,0,"light bulb","Glühbirne","bulb light_bulb","comic electric idea","hell idee lampe licht"],
-    ["🔦",5,0,"flashlight","Taschenlampe","flashlight","electric light tool torch","lampe licht"],
-    ["🏮",5,0,"red paper lantern","rote Papierlaterne","izakaya_lantern lantern red_paper_lantern","bar light restaurant","japanische laterne japanisches lokal"],
-    ["🪔",5,12,"diya lamp","Öllampe","diya_lamp","light oil","lampe öl"],
-    ["📔",5,0,"notebook with decorative cover","Notizbuch mit dekorativem Einband","notebook_with_decorative_cover","book decorated education school writing"],
-    ["📕",5,0,"closed book","geschlossenes Buch","closed_book","education","geschlossen"],
-    ["📖",5,0,"open book","offenes Buch","book open_book","education fantasy knowledge library novels reading","bibliothek blättern geöffnet lernen lesen offen seite"],
-    ["📗",5,0,"green book","grünes Buch","green_book","education fantasy library reading","grün lesen"],
-    ["📘",5,0,"blue book","blaues Buch","blue_book","education fantasy library reading","blau"],
-    ["📙",5,0,"orange book","orangefarbenes Buch","orange_book","education fantasy library reading","orangefarben"],
-    ["📚",5,0,"books","Bücherstapel","books","book education fantasy knowledge library novels reading school study","bücher fantasie lesen roman"],
-    ["📓",5,0,"notebook","Notizbuch","notebook","","notizen"],
-    ["📒",5,0,"ledger","Spiralblock","ledger","notebook","notizblock"],
-    ["📃",5,0,"page with curl","teilweise eingerolltes Blatt","page_with_curl","document paper","dokument papier seite"],
-    ["📜",5,0,"scroll","Schriftrolle","scroll","paper","papier"],
-    ["📄",5,0,"page facing up","Vorderseite eines Blattes","page_facing_up","document paper","dokument papier seite"],
-    ["📰",5,0,"newspaper","Zeitung","newspaper","communication news paper","medien nachrichten presse"],
-    ["🗞️",5,0,"rolled-up newspaper","zusammengerollte Zeitung","rolled_up_newspaper newspaper_roll","news paper","zusammengerollt"],
-    ["📑",5,0,"bookmark tabs","Pagemarker","bookmark_tabs","mark marker","notizen"],
-    ["🔖",5,0,"bookmark","Lesezeichen","bookmark","mark","etikett lesen"],
-    ["🏷️",5,0,"label","Etikett","label","tag","marke"],
-    ["🪙",5,13,"coin","Münze","coin","dollar euro gold metal money rich silver treasure","bezahlen geld goldesel metall reich schatz silber sparen"],
-    ["💰",5,0,"money bag","Geldsack","moneybag","bank bet billion cash cost dollar gold million paid paying pot rich win","geld moneten reich sack"],
-    ["🪎",5,17,"treasure chest","Schatztruhe","treasure_chest","gem gold jewels loot money prize silver valuables wealth","beute edelstein geld juwelen preis reichtum silber wertgegenstände"],
-    ["💴",5,0,"yen banknote","Yen-Banknote","yen","bank bill currency money note","geld geldschein"],
-    ["💵",5,0,"dollar banknote","Dollar-Banknote","dollar","bank bill currency money note","geld geldschein währung"],
-    ["💶",5,0,"euro banknote","Euro-Banknote","euro","100 bank bill currency money note rich","euroschein geld geldschein"],
-    ["💷",5,0,"pound banknote","Pfund-Banknote","pound","bank bill billion cash currency money note pounds","geld geldschein pfund"],
-    ["💸",5,0,"money with wings","Geldschein mit Flügeln","money_with_wings","bank banknote bill billion cash dollar fly million note pay","euro geld knete moneten"],
-    ["💳",5,0,"credit card","Kreditkarte","credit_card","bank cash charge money pay","bankkarte ec-karte geldkarte guthaben karte"],
-    ["🧾",5,11,"receipt","Beleg","receipt","accounting bookkeeping evidence invoice proof","abrechnung aufstellung blatt buchhalter buchhaltung quittung rechnung rechnungswesen schriftstück"],
-    ["💹",5,0,"chart increasing with yen","steigende Kurve mit Yen-Zeichen","chart","bank currency graph growth market money rise trend upward","diagramm markt steigender"],
-    ["✉️",5,0,"envelope","Briefumschlag","email envelope","e-mail letter","brief"],
-    ["📧",5,0,"e-mail","E-Mail","e-mail email","letter mail","brief e-mail-symbol post"],
-    ["📨",5,0,"incoming envelope","eingehender Briefumschlag","incoming_envelope","delivering e-mail email letter mail receive sent","empfangen umschlag"],
-    ["📩",5,0,"envelope with arrow","Umschlag mit Pfeil","envelope_with_arrow","communication down e-mail email letter mail outgoing send sent","gesendet"],
-    ["📤",5,0,"outbox tray","Postausgang","outbox_tray","box email letter mail sent","ablage e-mail"],
-    ["📥",5,0,"inbox tray","Posteingang","inbox_tray","box email letter mail receive zero","ablage e-mail"],
-    ["📦",5,0,"package","Paket","package","box communication delivery parcel shipping","päckchen"],
-    ["📫",5,0,"closed mailbox with raised flag","geschlossener Briefkasten mit Post","mailbox","communication mail postbox","e-mail geschlossen"],
-    ["📪",5,0,"closed mailbox with lowered flag","geschlossener Briefkasten ohne Post","mailbox_closed","mail postbox","geschlossen keine e-mail"],
-    ["📬",5,0,"open mailbox with raised flag","offener Briefkasten mit Post","mailbox_with_mail","postbox","e-mail offen"],
-    ["📭",5,0,"open mailbox with lowered flag","offener Briefkasten ohne Post","mailbox_with_no_mail","postbox","keine e-mail offen"],
-    ["📮",5,0,"postbox","Briefkasten","postbox","mail mailbox","brief post"],
-    ["🗳️",5,0,"ballot box with ballot","Urne mit Wahlzettel","ballot_box_with_ballot ballot_box","","wahlen"],
-    ["✏️",5,0,"pencil","Bleistift","pencil2 pencil","","stift"],
-    ["✒️",5,0,"black nib","schwarzer Federhalter","black_nib","pen","füller schwarz stift"],
-    ["🖋️",5,0,"fountain pen","Füllhalter","lower_left_fountain_pen fountain_pen","","füller füllfedehalter füllfederhalter schreiben stift"],
-    ["🖊️",5,0,"pen","Kugelschreiber","lower_left_ballpoint_pen pen","","stift"],
-    ["🖌️",5,0,"paintbrush","Pinsel","lower_left_paintbrush paintbrush","painting","kunst malen"],
-    ["🖍️",5,0,"crayon","Wachsmalstift","lower_left_crayon crayon","","buntstift filzstift"],
-    ["📝",5,0,"memo","Papier und Bleistift","memo pencil","communication media notes","kurzmitteilung nachricht notiz schreibblock schreiben"],
-    ["💼",5,0,"briefcase","Aktentasche","briefcase","office","tasche"],
-    ["📁",5,0,"file folder","Ordner","file_folder","","akten büro dokument geschlossen"],
-    ["📂",5,0,"open file folder","geöffneter Ordner","open_file_folder","","dokument offen"],
-    ["🗂️",5,0,"card index dividers","Karteireiter","card_index_dividers","","akten büro büroausstattung büromaterial karteibahnen karteikarten"],
-    ["📅",5,0,"calendar","Kalender","date","","datum kalenderblatt"],
-    ["📆",5,0,"tear-off calendar","Abreißkalender","calendar","","datum kalender termin"],
-    ["🗒️",5,0,"spiral notepad","Notizblock","spiral_note_pad spiral_notepad notepad_spiral","","block notiz papier"],
-    ["🗓️",5,0,"spiral calendar","Spiralkalender","spiral_calendar_pad spiral_calendar calendar_spiral","","kalender"],
-    ["📇",5,0,"card index","Rotationskartei","card_index","old rolodex school","visitenkarten"],
-    ["📈",5,0,"chart increasing","Aufwärtstrend","chart_with_upwards_trend chart_increasing","data graph growth right up upward","diagramm kurve steigend"],
-    ["📉",5,0,"chart decreasing","Abwärtstrend","chart_with_downwards_trend chart_decreasing","data down downward graph negative","diagramm fallend kurve"],
-    ["📊",5,0,"bar chart","Balkendiagramm","bar_chart","data graph","balken diagramm"],
-    ["📋",5,0,"clipboard","Klemmbrett","clipboard","do list notes","clpboard zwischenablage"],
-    ["📌",5,0,"pushpin","Reißzwecke","pushpin","collage pin","anpinnen"],
-    ["📍",5,0,"round pushpin","Stecknadel","round_pushpin","location map pin","anpinnen reißzwecke rund runde"],
-    ["📎",5,0,"paperclip","Büroklammer","paperclip"],
-    ["🖇️",5,0,"linked paperclips","verhakte Büroklammern","linked_paperclips paperclips","link paperclip","büroklammer verhakt"],
-    ["📏",5,0,"straight ruler","Lineal","straight_ruler","angle edge math straightedge"],
-    ["📐",5,0,"triangular ruler","dreieckiges Lineal","triangular_ruler","angle math rule set slide triangle","geodreieck"],
-    ["✂️",5,0,"scissors","Schere","scissors","cut cutting paper tool","schneiden schnipp"],
-    ["🗃️",5,0,"card file box","Karteikasten","card_file_box","","büroausstattung büromaterial"],
-    ["🗄️",5,0,"file cabinet","Aktenschrank","file_cabinet","filing paper","ablage archiv schublade"],
-    ["🗑️",5,0,"wastebasket","Papierkorb","wastebasket trashcan","can garbage trash waste","abfalleimer"],
-    ["🔒",5,0,"locked","geschlossenes Schloss","lock locked","closed private","datenschutz geschlossen sicherheit"],
-    ["🔓",5,0,"unlocked","offenes Schloss","unlock unlocked","cracked lock open","nicht gesichert offen"],
-    ["🔏",5,0,"locked with pen","Schloss mit Füller","lock_with_ink_pen locked_with_pen","nib privacy","datenschutz privat sicherheit"],
-    ["🔐",5,0,"locked with key","Schloss mit Schlüssel","closed_lock_with_key locked_with_key","bike secure","datenschutz privat sicherheit"],
-    ["🔑",5,0,"key","Schlüssel","key","keys lock major password unlock","passwort schließen"],
-    ["🗝️",5,0,"old key","alter Schlüssel","old_key","clue lock","alt schloss"],
-    ["🔨",5,0,"hammer","Hammer","hammer","home improvement repairs tool","werkzeug"],
-    ["🪓",5,12,"axe","Axt","axe","ax chop hatchet split wood","beil hacken holz spalten werkzeug"],
-    ["⛏️",5,0,"pick","Pickel","pick","hammer mining tool","werkzeug"],
-    ["⚒️",5,0,"hammer and pick","Hammer und Pickel","hammer_and_pick","tool","arbeiter werkzeug"],
-    ["🛠️",5,0,"hammer and wrench","Hammer und Schraubenschlüssel","hammer_and_wrench","spanner tool","werkzeug"],
-    ["🗡️",5,0,"dagger","Dolch","dagger_knife dagger","weapon","schwert waffe"],
-    ["⚔️",5,0,"crossed swords","gekreuzte Schwerter","crossed_swords","weapon","gekreuzt waffe"],
-    ["💣",5,0,"bomb","Bombe","bomb","boom comic dangerous explosion hot","dynamit explodieren"],
-    ["🪃",5,13,"boomerang","Bumerang","boomerang","rebound repercussion weapon","aborigines australien schleuder waffe werfen"],
-    ["🏹",5,0,"bow and arrow","Pfeil und Bogen","bow_and_arrow","archer archery sagittarius tool weapon zodiac"],
-    ["🛡️",5,0,"shield","Schutzschild","shield","weapon","schild"],
-    ["🪚",5,13,"carpentry saw","Handsäge","carpentry_saw","carpenter cut lumber tool trim","holz säge sägen tischler trimmen werkzeug"],
-    ["🔧",5,0,"wrench","Schraubenschlüssel","wrench","home improvement spanner tool","werkzeug"],
-    ["🪛",5,13,"screwdriver","Schraubenzieher","screwdriver","flathead handy screw tool","schraube schrauben schraubendreher werkzeug"],
-    ["🔩",5,0,"nut and bolt","Mutter und Schraube","nut_and_bolt","home improvement tool"],
-    ["⚙️",5,0,"gear","Zahnrad","gear","cog cogwheel tool","werkzeug"],
-    ["🗜️",5,0,"clamp","Schraubzwinge","compression clamp","compress tool vice","werkzeug"],
-    ["⚖️",5,0,"balance scale","Waage","scales balance_scale","justice libra tool weight zodiac","gerechtigkeit gewicht werkzeug wiegen"],
-    ["🦯",5,12,"white cane","Blindenstock","probing_cane white_cane","accessibility blind","barrierefreiheit behinderung gehstock"],
-    ["🔗",5,0,"link","Linksymbol","link","links","kettenglieder verknüpfen verknüpfung verknüpfungssymbol zwei ringe"],
-    ["⛓️‍💥",5,15.1,"broken chain","gebrochene Kette","broken_chain","break breaking cuffs freedom","brechen freiheit gebrochen handschellen zerbrechen"],
-    ["⛓️",5,0,"chains","Ketten","chains","chain","eisen kette"],
-    ["🪝",5,13,"hook","Haken","hook","catch crook curve ensnare point selling","angelhaken aufhaken aufhängen einhaken hängen metallhaken"],
-    ["🧰",5,11,"toolbox","Werkzeugkasten","toolbox","box chest mechanic red tool","handkasten kasten kiste mechaniker rote werkzeug werkzeugkiste werkzeugkoffer"],
-    ["🧲",5,11,"magnet","Magnet","magnet","attraction horseshoe magnetic negative positive shape u","anziehung anziehungskraft hufeisen magnetisch pole positiv negativ u-form"],
-    ["🪜",5,13,"ladder","Leiter","ladder","climb rung step","hochsteigen holzleiter klettern sprosse stufe"],
-    ["🪏",5,16,"shovel","Schaufel","shovel","bury dig garden hole plant scoop snow spade","graben loch schippe spaten"],
-    ["⚗️",5,0,"alembic","Destillierapparat","alembic","chemistry tool","werkzeug"],
-    ["🧪",5,11,"test tube","Reagenzglas","test_tube","chemist chemistry experiment lab science","chemie chemikalie chemiker labor substanz versuche wissenschaft"],
-    ["🧫",5,11,"petri dish","Petrischale","petri_dish","bacteria biologist biology culture lab","bakterien bakterienkultur biologe biologie biologin kultur labor pipette probe"],
-    ["🧬",5,11,"dna","DNA","dna double_helix","biologist evolution gene genetics life","biologe biologie biologin dns gen genetik genmanipulation leben"],
-    ["🔬",5,0,"microscope","Mikroskop","microscope","experiment lab science tool","labor untersuchen wissenschaft"],
-    ["🔭",5,0,"telescope","Teleskop","telescope","contact extraterrestrial science tool","himmel"],
-    ["📡",5,0,"satellite antenna","Satellitenschüssel","satellite_antenna satellite","aliens contact dish science","antenne sat-schüssel satschüssel schüssel"],
-    ["💉",5,0,"syringe","Spritze","syringe","doctor flu medicine needle shot sick tool vaccination","arzt impfen impfung injektion kanüle nadel"],
-    ["🩸",5,12,"drop of blood","Blutstropfen","drop_of_blood","bleed donation injury medicine menstruation","blutspende flüssigkeit medizin"],
-    ["💊",5,0,"pill","Kapsel","pill","doctor drugs medicated medicine pills sick vitamin","arznei arzt medizin pille tabletten"],
-    ["🩹",5,12,"adhesive bandage","Heftpflaster","adhesive_bandage bandaid","","pflaster verletzt wunde"],
-    ["🩼",5,14,"crutch","Krücke","crutch","aid cane disability help hurt injured mobility stick","behinderung beinverletzung fußverletzung gehhilfe gehstütze hilfe schmerzen stock verletzt verletzung"],
-    ["🩺",5,12,"stethoscope","Stethoskop","stethoscope","doctor heart medicine","abhören arzt doktor herz herzschlag medizin untersuchung"],
-    ["🩻",5,14,"x-ray","Röntgenbild","x-ray x_ray xray","bones doctor medical skeleton skull","durchleuchten knochen medizin radiologie rippen röntgen röntgenstrahlen skelett"],
-    ["🚪",5,0,"door","Tür","door","back closet front","eingang geschlossen"],
-    ["🛗",5,13,"elevator","Fahrstuhl","elevator","accessibility hoist lift","aufzug haus symbol transport"],
-    ["🪞",5,13,"mirror","Spiegel","mirror","makeup reflection reflector speculum","holzspiegel reflexion spiegelbild wandspiegel"],
-    ["🪟",5,13,"window","Fenster","window","air frame fresh opening transparent view","aussicht durchsichtig fensterrahmen frische luft glas haus lüften rahmen öffnung"],
-    ["🛏️",5,0,"bed","Bett","bed","hotel sleep","schlafen übernachtung"],
-    ["🛋️",5,0,"couch and lamp","Sofa und Lampe","couch_and_lamp","hotel"],
-    ["🪑",5,12,"chair","Stuhl","chair","seat sit","holzstuhl möbel sitzen"],
-    ["🚽",5,0,"toilet","Toilette","toilet","bathroom","klo wc"],
-    ["🪠",5,13,"plunger","Saugglocke","plunger","cup force plumber poop suction toilet","abfluss gummiglocke klempner klo pömpel pümpel sanitär saugglocken toilette verstopft wc werkzeug"],
-    ["🚿",5,0,"shower","Dusche","shower","water","duschkopf"],
-    ["🛁",5,0,"bathtub","Badewanne","bathtub","bath","bad badezimmer dusche"],
-    ["🪤",5,13,"mouse trap","Mausefalle","mouse_trap","bait cheese lure mousetrap snare","anlocken falle käse maus mäusefalle"],
-    ["🪒",5,12,"razor","Rasierer","razor","sharp shave","klinge rasieren rasiermesser scharf"],
-    ["🧴",5,11,"lotion bottle","Creme","lotion_bottle","moisturizer shampoo sunscreen","feuchtigkeitscreme feuchtigkeitsmilch haarwaschmittel körpercreme nachtcreme sonnencreme"],
-    ["🧷",5,11,"safety pin","Sicherheitsnadel","safety_pin","diaper punk rock","windel"],
-    ["🧹",5,11,"broom","Besen","broom","cleaning sweeping witch","fegen hexe hexenbesen kehren reinigen sauber machen säubern"],
-    ["🧺",5,11,"basket","Korb","basket","farming laundry picnic","bauernhof landwirtschaft picknick tragekorb wäsche wäschekorb"],
-    ["🧻",5,11,"roll of paper","Küchenrolle","roll_of_paper toilet_paper","towels","hygiene klopapier papierrolle papiertücher toilette toilettenpapier wc wc-papier"],
-    ["🪣",5,13,"bucket","Eimer","bucket","cask pail vat","behälter bottich kübel wassereimer"],
-    ["🧼",5,11,"soap","Seife","soap","bar bathing clean cleaning lather soapdish","baden putzen reinigen riegel sauber machen schaum schäumen seifenschale seifenstück säubern"],
-    ["🫧",5,14,"bubbles","Blasen","bubbles","bubble burp clean floating pearl soap underwater","perlen reinigen schaum schweben seife seifenblasen unter wasser wasserblasen"],
-    ["🪥",5,13,"toothbrush","Zahnbürste","toothbrush","bathroom brush clean dental hygiene teeth toiletry","badezimmer bürste körperpflege mundhygiene putzen sauber zahnhygiene zähne"],
-    ["🧽",5,11,"sponge","Schwamm","sponge","absorbing cleaning porous soak","absorbieren aufsaugen löchrig porös putzen putzmittel reinigen sauber machen schaum schäumen"],
-    ["🧯",5,11,"fire extinguisher","Feuerlöscher","fire_extinguisher","extinguish quench","feuer löschen"],
-    ["🛒",5,0,"shopping cart","Einkaufswagen","shopping_trolley shopping_cart","","einkaufen"],
-    ["🚬",5,0,"cigarette","Zigarette","smoking cigarette","","kippe rauchen rauchersymbol"],
-    ["⚰️",5,0,"coffin","Sarg","coffin","dead death vampire","beerdigung tod tot vampir"],
-    ["🪦",5,13,"headstone","Grabstein","headstone","cemetery dead grave graveyard memorial rip tomb tombstone","friedhof grab tot"],
-    ["⚱️",5,0,"funeral urn","Urne","funeral_urn","ashes death","beerdigung tod tot"],
-    ["🧿",5,11,"nazar amulet","Nazar-Amulett","nazar_amulet","bead blue charm evil-eye talisman","amulett blau böser blick glasperle glücksbringer kügelchen perle"],
-    ["🪬",5,14,"hamsa","Hamsa","hamsa","amulet fatima fortune guide hand mary miriam palm protect protection","amulett auge in offener glückssymbol jüdisch maria muslimisch schutz"],
-    ["🗿",5,0,"moai","Statue","moyai moai","face statue stoneface travel","gesicht maske osterinsel"],
-    ["🪧",5,13,"placard","Protestschild","placard","card demonstration notice picket plaque protest sign","ankündigung bekanntmachung hinweis mahnwache plakat schild"],
-    ["🪪",5,14,"identification card","Ausweis","identification_card id_card","credentials document license security","dokument führerschein karte pass personalausweis plakette reisepass"],
-    ["🏧",6,0,"ATM sign","Symbol „Geldautomat“","atm","automated bank cash money teller"],
-    ["🚮",6,0,"litter in bin sign","Symbol „Papierkorb“","put_litter_in_its_place litter_bin","litterbin","abfall müll mülleimer sauberkeit wegschmeißen wegwerfen"],
-    ["🚰",6,0,"potable water","Trinkwasser","potable_water","drinking","wasser wasserhahn"],
-    ["♿",6,0,"wheelchair symbol","Symbol „Rollstuhl“","wheelchair handicapped","access handicap","barrierefrei behindertengerecht"],
-    ["🚹",6,0,"men’s room","Herren","mens","bathroom lavatory man restroom toilet wc","herrentoilette"],
-    ["🚺",6,0,"women’s room","Damen","womens","bathroom lavatory restroom toilet wc woman","damentoilette"],
-    ["🚻",6,0,"restroom","Toiletten","restroom bathroom","lavatory toilet wc","toilette"],
-    ["🚼",6,0,"baby symbol","Symbol „Baby“","baby_symbol","changing","wickelraum"],
-    ["🚾",6,0,"water closet","WC","wc water_closet","bathroom lavatory restroom toilet","toilette"],
-    ["🛂",6,0,"passport control","Passkontrolle","passport_control","","pass"],
-    ["🛃",6,0,"customs","Zollkontrolle","customs","packing","zoll"],
-    ["🛄",6,0,"baggage claim","Gepäckausgabe","baggage_claim","arrived bags case checked journey packing plane ready travel trip","gepäck"],
-    ["🛅",6,0,"left luggage","Gepäckaufbewahrung","left_luggage","baggage case locker","gepäck schließfach"],
-    ["⚠️",6,0,"warning","Warnung","warning","caution","achtung dreieck vorsicht warnschild"],
-    ["🚸",6,0,"children crossing","Kinder überqueren die Straße","children_crossing","child pedestrian traffic","kinder-queren-die-straße-schild straßenschild vorsicht"],
-    ["⛔",6,0,"no entry","Zutritt verboten","no_entry","do fail forbidden not pass prohibited traffic","einbahnstrasse kein keine durchfahrt zutritt-verboten-schild"],
-    ["🚫",6,0,"prohibited","Verboten","no_entry_sign","forbidden not smoke","kein zutritt kein-zutritt-zeichen verbotszeichen"],
-    ["🚳",6,0,"no bicycles","Fahrräder verboten","no_bicycles","bicycle bike forbidden not prohibited","fahhrad fahrrad-verboten-schild radfahren"],
-    ["🚭",6,0,"no smoking","Rauchverbot","no_smoking","forbidden not prohibited smoke","rauchen verboten zigarette"],
-    ["🚯",6,0,"no littering","Abfall verboten","do_not_litter no_littering","forbidden prohibited","müll müll-verboten-zeichen"],
-    ["🚱",6,0,"non-potable water","Kein Trinkwasser","non-potable_water","dry non-drinking prohibited","verboten verschmutzt wasser"],
-    ["🚷",6,0,"no pedestrians","Fußgänger verboten","no_pedestrians","forbidden not pedestrian prohibited","fußgänger-verboten-schild"],
-    ["📵",6,0,"no mobile phones","Mobiltelefone verboten","no_mobile_phones","cell forbidden not phone prohibited telephone","handy mobiltelefon verbot"],
-    ["🔞",6,0,"no one under eighteen","Minderjährige verboten","underage no_one_under_18","age forbidden not prohibited restriction","erwachsene mindestalter nicht jugendfrei zeichen mit durchgestrichener"],
-    ["☢️",6,0,"radioactive","Radioaktiv","radioactive_sign radioactive"],
-    ["☣️",6,0,"biohazard","Biogefährdung","biohazard_sign biohazard","","zeichen"],
-    ["⬆️",6,0,"up arrow","Pfeil nach oben","arrow_up","cardinal direction north","aufwärts aufwärtspfeil norden"],
-    ["↗️",6,0,"up-right arrow","Pfeil nach rechts oben","arrow_upper_right","direction intercardinal northeast","nordosten"],
-    ["➡️",6,0,"right arrow","Pfeil nach rechts","arrow_right","cardinal direction east","osten rechtspfeil"],
-    ["↘️",6,0,"down-right arrow","Pfeil nach rechts unten","arrow_lower_right","direction intercardinal southeast","südosten"],
-    ["⬇️",6,0,"down arrow","Pfeil nach unten","arrow_down","cardinal direction south","abwärts abwärtspfeil süden"],
-    ["↙️",6,0,"down-left arrow","Pfeil nach links unten","arrow_lower_left","direction intercardinal southwest"],
-    ["⬅️",6,0,"left arrow","Pfeil nach links","arrow_left","cardinal direction west","linkspfeil westen"],
-    ["↖️",6,0,"up-left arrow","Pfeil nach links oben","arrow_upper_left","direction intercardinal northwest","nordwesten"],
-    ["↕️",6,0,"up-down arrow","Pfeil nach oben und unten","arrow_up_down","","entgegengesetzt"],
-    ["↔️",6,0,"left-right arrow","Pfeil nach links und rechts","left_right_arrow","","entgegengesetzt"],
-    ["↩️",6,0,"right arrow curving left","geschwungener Pfeil nach links","leftwards_arrow_with_hook arrow_left_hook","","geschwungen"],
-    ["↪️",6,0,"left arrow curving right","geschwungener Pfeil nach rechts","arrow_right_hook rightwards_arrow_with_hook","","geschwungen umdrehen"],
-    ["⤴️",6,0,"right arrow curving up","geschwungener Pfeil nach oben","arrow_heading_up","","geschwungen"],
-    ["⤵️",6,0,"right arrow curving down","geschwungener Pfeil nach unten","arrow_heading_down","","geschwungen"],
-    ["🔃",6,0,"clockwise vertical arrows","kreisförmige Pfeile im Uhrzeigersinn","arrows_clockwise clockwise","arrow refresh reload"],
-    ["🔄",6,0,"counterclockwise arrows button","Pfeile gegen den Uhrzeigersinn","arrows_counterclockwise counterclockwise","again anticlockwise arrow deja refresh rewindershins vu","kreisförmige"],
-    ["🔙",6,0,"BACK arrow","BACK-Pfeil","back","","links pfeil zurück"],
-    ["🔚",6,0,"END arrow","END-Pfeil","end","","ende-zeichen links pfeil"],
-    ["🔛",6,0,"ON! arrow","ON!-Pfeil","on","mark","anschalten ein-zeichen einschaltem pfeil rechts und links"],
-    ["🔜",6,0,"SOON arrow","SOON-Pfeil","soon","brb omw","bald-zeichen pfeil rechts"],
-    ["🔝",6,0,"TOP arrow","TOP-Pfeil","top","homie up","pfeil nach oben top-zeichen"],
-    ["🛐",6,0,"place of worship","religiöse Stätte","place_of_worship","pray religion","kultstätte"],
-    ["⚛️",6,0,"atom symbol","Atomzeichen","atom_symbol atom","atheist"],
-    ["🕉️",6,0,"om","om","om_symbol om","hindu religion","hinduismus"],
-    ["✡️",6,0,"star of David","Davidstern","star_of_david","jew jewish judaism religion","jüdisch"],
-    ["☸️",6,0,"wheel of dharma","Dharma-Rad","wheel_of_dharma","buddhist religion","buddhismus"],
-    ["☯️",6,0,"yin yang","Yin und Yang","yin_yang","difficult lives religion tao taoist total yinyang","daoismus"],
-    ["✝️",6,0,"latin cross","lateinisches Kreuz","latin_cross","christ christian religion","christentum lateinisch römisch"],
-    ["☦️",6,0,"orthodox cross","orthodoxes Kreuz","orthodox_cross","christian religion","christentum"],
-    ["☪️",6,0,"star and crescent","Hilal und Stern","star_and_crescent","islam muslim ramadan religion"],
-    ["☮️",6,0,"peace symbol","Friedenszeichen","peace_symbol peace","healing peaceful","friedensbewegung friedenssymbol"],
-    ["🕎",6,0,"menorah","Menora","menorah_with_nine_branches menorah","candelabrum candlestick hanukkah jewish judaism religion","leuchter"],
-    ["🔯",6,0,"dotted six-pointed star","Hexagramm mit Punkt","six_pointed_star","fortune jewish judaism","wahrsager"],
-    ["🪯",6,15,"khanda","Khanda","khanda","deg fateh khalsa religion sikh sikhism tegh","glaube khanda-emblem schwert sikhismus"],
-    ["♈",6,0,"Aries","Widder (Sternzeichen)","aries","horoscope ram zodiac"],
-    ["♉",6,0,"Taurus","Stier (Sternzeichen)","taurus","bull horoscope ox zodiac","horoskop"],
-    ["♊",6,0,"Gemini","Zwillinge (Sternzeichen)","gemini","horoscope twins zodiac","horoskop zwilling"],
-    ["♋",6,0,"Cancer","Krebs (Sternzeichen)","cancer","crab horoscope zodiac"],
-    ["♌",6,0,"Leo","Löwe (Sternzeichen)","leo","horoscope lion zodiac","horoskop"],
-    ["♍",6,0,"Virgo","Jungfrau (Sternzeichen)","virgo","horoscope zodiac","horoskop"],
-    ["♎",6,0,"Libra","Waage (Sternzeichen)","libra","balance horoscope justice scales zodiac","horoskop"],
-    ["♏",6,0,"Scorpio","Skorpion (Sternzeichen)","scorpius","horoscope scorpion zodiac","horoskop"],
-    ["♐",6,0,"Sagittarius","Schütze (Sternzeichen)","sagittarius","archer horoscope zodiac"],
-    ["♑",6,0,"Capricorn","Steinbock (Sternzeichen)","capricorn","goat horoscope zodiac"],
-    ["♒",6,0,"Aquarius","Wassermann (Sternzeichen)","aquarius","bearer horoscope water zodiac"],
-    ["♓",6,0,"Pisces","Fische (Sternzeichen)","pisces","fish horoscope zodiac","horoskop"],
-    ["⛎",6,0,"Ophiuchus","Schlangenträger","ophiuchus","bearer serpent snake zodiac","schlagenträger sternbild"],
-    ["🔀",6,0,"shuffle tracks button","Zufallsmodus","twisted_rightwards_arrows shuffle","arrow crossed","gekreuzt pfeile richtung verschlungene nach rechts"],
-    ["🔁",6,0,"repeat button","Wiederholen","repeat","arrow clockwise","im uhrzeigersinn keycap pfeile tastenkappe"],
-    ["🔂",6,0,"repeat single button","Titel wiederholen","repeat_one","arrow clockwise once","dasselbe einmal im uhrzeigersinn noch pfeile"],
-    ["▶️",6,0,"play button","Wiedergabe","arrow_forward play","right triangle","abspielen dreieck pfeil rechts"],
-    ["⏩",6,0,"fast-forward button","Doppelpfeile nach rechts","fast_forward","arrow double","doppelpfeil vorwärts weiter überspringen"],
-    ["⏭️",6,0,"next track button","Nächster Titel","black_right_pointing_double_triangle_with_vertical_bar next_track_button next_track","arrow scene","doppelpfeil dreieck vorwärts weiter"],
-    ["⏯️",6,0,"play or pause button","Wiedergabe oder Pause","black_right_pointing_triangle_with_double_vertical_bar play_or_pause_button play_pause","arrow","dreieck pfeil rechts"],
-    ["◀️",6,0,"reverse button","Pfeil zurück","arrow_backward reverse","left triangle","dreieck links"],
-    ["⏪",6,0,"fast reverse button","Zurückspulen","rewind fast_reverse","arrow double","doppelpfeil doppelpfeile nach links dreieck pfeil vorheriger titel zurück"],
-    ["⏮️",6,0,"last track button","Vorheriger Titel","black_left_pointing_double_triangle_with_vertical_bar previous_track_button previous_track","arrow scene","doppelpfeil dreieck pfeil zurück"],
-    ["🔼",6,0,"upwards button","Aufwärts-Schaltfläche","arrow_up_small up","red","aufwärts nach oben pfeil schaltfläche"],
-    ["⏫",6,0,"fast up button","Doppelpfeile nach oben","arrow_double_up fast_up","","aufwärts doppelpfeil doppelt pfeil"],
-    ["🔽",6,0,"downwards button","Abwärts-Schaltfläche","arrow_down_small down","red","abwärts nach unten pfeil schaltfläche"],
-    ["⏬",6,0,"fast down button","Doppelpfeile nach unten","arrow_double_down fast_down","","doppelpfeil doppelt abwärts pfeil"],
-    ["⏸️",6,0,"pause button","Pause","double_vertical_bar pause_button pause","","keycap streifen tastenkappe vertikal"],
-    ["⏹️",6,0,"stop button","Stopp","black_square_for_stop stop_button stop","","aufnahme stoppen keycap quadrat tastenkappe"],
-    ["⏺️",6,0,"record button","Aufnehmen","black_circle_for_record record_button record","","aufnahme keycap kreis tastenkappe"],
-    ["⏏️",6,0,"eject button","Auswerfen","eject eject_button","","auswurf auswurftaste medien"],
-    ["🎦",6,0,"cinema","Kinosymbol","cinema","camera film movie","filmkamera in blauem quadrat kino unterhaltung"],
-    ["🔅",6,0,"dim button","Taste Dimmen","low_brightness dim_button","","gedimmt helligkeit schwache"],
-    ["🔆",6,0,"bright button","Heller-Taste","high_brightness bright_button","light","heller helligkeit starke"],
-    ["📶",6,0,"antenna bars","balkenförmige Signalstärkenanzeige","signal_strength antenna_bars","bar cell communication mobile phone telephone","empfang mobilfunksignal mobiltelefon signalstärke"],
-    ["🛜",6,15,"wireless","WLAN","wireless","broadband computer connectivity hotspot internet network router smartphone wi-fi wifi wlan","drahtlos kabellos netzwerk verbindung"],
-    ["📳",6,0,"vibration mode","Vibrationsmodus","vibration_mode","cell communication mobile phone telephone","handy kommunikation mobiltelefon symbol für vibrationsalarm vibrieren"],
-    ["📴",6,0,"mobile phone off","Mobiltelefon aus","mobile_phone_off","cell telephone","ausschalten handy"],
-    ["♀️",6,0,"female sign","Frauensymbol","female_sign female","woman","frau weiblich zeichen"],
-    ["♂️",6,0,"male sign","Männersymbol","male_sign male","man","mann symbol zeichen"],
-    ["⚧️",6,13,"transgender symbol","Transgender-Symbol","transgender_symbol","","für"],
-    ["✖️",6,0,"multiply","mal","heavy_multiplication_x multiplication multiply","cancel sign","abbrechen multiplikation multiplikationszeichen multiplizieren"],
-    ["➕",6,0,"plus","plus","heavy_plus_sign plus","+","addieren mathe pluszeichen"],
-    ["➖",6,0,"minus","minus","heavy_minus_sign minus","- math","mathe minuszeichen"],
-    ["➗",6,0,"divide","geteilt durch","heavy_division_sign divide division","math","divisionszeichen geteiltzeichen mathe"],
-    ["🟰",6,14,"heavy equals sign","Gleichheitszeichen extrafett","heavy_equals_sign","answer equal equality math","gleich gleichheit ist mathematik vergleichszeichen"],
-    ["♾️",6,11,"infinity","Unendlichkeit","infinity","forever unbounded universal","ewig grenzenlos unendlich"],
-    ["‼️",6,0,"double exclamation mark","doppeltes Ausrufezeichen","bangbang double_exclamation","punctuation","doppelt muss rot satzzeichen"],
-    ["⁉️",6,0,"exclamation question mark","Ausrufe- und Fragezeichen","interrobang exclamation_question","punctuation","ausrufezeichen rot satzzeichen"],
-    ["❓",6,0,"red question mark","rotes Fragezeichen","question","punctuation","frage rot satzzeichen warum wieso"],
-    ["❔",6,0,"white question mark","weißes Fragezeichen","grey_question white_question","outlined punctuation","frage satzzeichen warum weiß"],
-    ["❕",6,0,"white exclamation mark","weißes Ausrufezeichen","grey_exclamation white_exclamation","outlined punctuation","muss satzzeichen weiß"],
-    ["❗",6,0,"red exclamation mark","rotes Ausrufezeichen","exclamation heavy_exclamation_mark","punctuation","rot satzzeichen"],
-    ["〰️",6,0,"wavy dash","Wellenlinie","wavy_dash","punctuation","gewellt linie"],
-    ["💱",6,0,"currency exchange","Geldwechsel","currency_exchange","bank money","geld wechsel währung"],
-    ["💲",6,0,"heavy dollar sign","Dollarzeichen extrafett","heavy_dollar_sign","billion cash charge currency million money pay","bezahlen dollar-zeichen geld knete moneten teuer usd währung"],
-    ["⚕️",6,0,"medical symbol","Äskulapstab","medical_symbol staff_of_aesculapius medical","medicine","apotheke arznei asklepiosstab medizin"],
-    ["♻️",6,0,"recycling symbol","Recycling-Symbol","recycle recycling_symbol","","grüne punkt grüner"],
-    ["⚜️",6,0,"fleur-de-lis","Lilie","fleur_de_lis fleur-de-lis","knights"],
-    ["🔱",6,0,"trident emblem","Dreizack","trident","anchor poseidon ship tool","anker triton"],
-    ["📛",6,0,"name badge","Namensschild","name_badge","","schild"],
-    ["🔰",6,0,"Japanese symbol for beginner","japanisches Anfänger-Zeichen","beginner","chevron green leaf tool yellow","anfänger"],
-    ["⭕",6,0,"hollow red circle","hohler roter Kreis","o hollow_red_circle red_o","heavy large","großer rot"],
-    ["✅",6,0,"check mark button","weißes Häkchen","white_check_mark check_mark_button","checked checkmark complete completed done fixed tick","abgehakt erledigt"],
-    ["☑️",6,0,"check box with check","abgehaktes Kästchen","ballot_box_with_check","checked done off tick","abstimmungsfeld mit häkchen ankreuz feld wahlurne"],
-    ["✔️",6,0,"check mark","kräftiges Häkchen","heavy_check_mark check_mark","checked checkmark done tick","abhaken erledigt fertig haken"],
-    ["❌",6,0,"cross mark","Kreuzzeichen","x cross_mark","cancel multiplication multiply","abbrechen durchgestrichen mal multiplikation multiplizieren rotes kreuz"],
-    ["❎",6,0,"cross mark button","angekreuztes Kästchen","negative_squared_cross_mark cross_mark_button","multiplication multiply square x","feld kreuz kreuzsymbol im quadrat"],
-    ["➰",6,0,"curly loop","Schleife","curly_loop","curl"],
-    ["➿",6,0,"double curly loop","Doppelschleife","loop double_curly_loop","curl","blau rechteck schleife"],
-    ["〽️",6,0,"part alternation mark","Teilalternationszeichen","part_alternation_mark","","japanisch zeichensetzung"],
-    ["✳️",6,0,"eight-spoked asterisk","achtzackiger Stern","eight_spoked_asterisk","","achtzackig grün quadrat"],
-    ["✴️",6,0,"eight-pointed star","achtstrahliger Stern","eight_pointed_black_star"],
-    ["❇️",6,0,"sparkle","Funkeln","sparkle","","grün quadrat"],
-    ["©️",6,0,"copyright","Copyright","copyright","c"],
-    ["®️",6,0,"registered","Registered-Trademark","registered","r","markenzeichen"],
-    ["™️",6,0,"trade mark","Markenzeichen","tm trade_mark","trademark"],
-    ["🫟",6,16,"splatter","Spritzer","splatter","drip holi ink liquid mess paint spill stain","farbe fleck klecks tinte"],
-    ["#️⃣",6,0,"keycap: #","Taste: #","hash number_sign"],
-    ["*️⃣",6,0,"keycap: *","Taste: *","keycap_star asterisk"],
-    ["0️⃣",6,0,"keycap: 0","Taste: 0","zero","","null"],
-    ["1️⃣",6,0,"keycap: 1","Taste: 1","one","","eins"],
-    ["2️⃣",6,0,"keycap: 2","Taste: 2","two","","zwei"],
-    ["3️⃣",6,0,"keycap: 3","Taste: 3","three","","drei"],
-    ["4️⃣",6,0,"keycap: 4","Taste: 4","four","","vier"],
-    ["5️⃣",6,0,"keycap: 5","Taste: 5","five","","fünf"],
-    ["6️⃣",6,0,"keycap: 6","Taste: 6","six","","sechs"],
-    ["7️⃣",6,0,"keycap: 7","Taste: 7","seven","","sieben"],
-    ["8️⃣",6,0,"keycap: 8","Taste: 8","eight","","acht"],
-    ["9️⃣",6,0,"keycap: 9","Taste: 9","nine","","neun"],
-    ["🔟",6,0,"keycap: 10","Taste: 10","keycap_ten ten"],
-    ["🔠",6,0,"input latin uppercase","Eingabesymbol lateinische Großbuchstaben","capital_abcd","letters","buchstaben eingabe großschreiben lateinisch"],
-    ["🔡",6,0,"input latin lowercase","Eingabesymbol lateinische Kleinbuchstaben","abcd","letters"],
-    ["🔢",6,0,"input numbers","Eingabesymbol Zahlen","1234","","eingabe symbol ziffern"],
-    ["🔣",6,0,"input symbols","Eingabesymbol Sonderzeichen","symbols","","eingabe keycap symbol tastenkappe"],
-    ["🔤",6,0,"input latin letters","Eingabesymbol lateinische Buchstaben","abc","alphabet","eingabe lateinisch symbol"],
-    ["🅰️",6,0,"A button (blood type)","Großbuchstabe A in rotem Quadrat","a a_blood","","blut blutgruppe negativ positiv"],
-    ["🆎",6,0,"AB button (blood type)","Großbuchstaben AB in rotem Quadrat","ab ab_blood","","blut blutgruppe negativ positiv"],
-    ["🅱️",6,0,"B button (blood type)","Großbuchstabe B in rotem Quadrat","b b_blood","","blut blutgruppe negativ positiv"],
-    ["🆑",6,0,"CL button","Großbuchstaben CL in rotem Quadrat","cl"],
-    ["🆒",6,0,"COOL button","Wort „Cool“ in blauem Quadrat","cool"],
-    ["🆓",6,0,"FREE button","Wort „Free“ in blauem Quadrat","free"],
-    ["ℹ️",6,0,"information","Buchstabe „i“ in blauem Quadrat","information_source info","i"],
-    ["🆔",6,0,"ID button","Großbuchstaben ID in lila Quadrat","id","identity"],
-    ["Ⓜ️",6,0,"circled M","Buchstabe „M“ in Kreis","m","circle","eingekreist großbuchstabe"],
-    ["🆕",6,0,"NEW button","Wort „New“ in blauem Quadrat","new","","neu"],
-    ["🆖",6,0,"NG button","Großbuchstaben NG in blauem Quadrat","ng"],
-    ["🅾️",6,0,"O button (blood type)","Großbuchstabe O in rotem Quadrat","o2 o o_blood","","0 blut blutgruppe negativ positiv"],
-    ["🆗",6,0,"OK button","Großbuchstaben OK in blauem Quadrat","ok","okay","keycap taste tastenkappe"],
-    ["🅿️",6,0,"P button","Großbuchstabe P in blauem Quadrat","parking","","parken parkplatz taste"],
-    ["🆘",6,0,"SOS button","SOS-Zeichen","sos","help","hilfe"],
-    ["🆙",6,0,"UP! button","Schriftzug „UP!“ im blauen Quadrat","up up2","mark","keycap taste tastenkappe"],
-    ["🆚",6,0,"VS button","Schriftzug VS in orangem Quadrat","vs","versus","gegen taste"],
-    ["🈁",6,0,"Japanese “here” button","Schriftzeichen „koko“","koko ja_here","katakana","japanisches"],
-    ["🈂️",6,0,"Japanese “service charge” button","Schriftzeichen „sa“","sa ja_service_charge","katakana","japanisches"],
-    ["🈷️",6,0,"Japanese “monthly amount” button","Schriftzeichen für „Monatsbetrag“","u6708 ja_monthly_amount","ideograph","japanisch monatlich mond taste"],
-    ["🈶",6,0,"Japanese “not free of charge” button","Schriftzeichen für „nicht gratis“","u6709 ja_not_free_of_carge","ideograph","berechnen existieren japanisch taste"],
-    ["🈯",6,0,"Japanese “reserved” button","Schriftzeichen für „reserviert“","u6307 ja_reserved","ideograph","finger japanisches"],
-    ["🉐",6,0,"Japanese “bargain” button","Schriftzeichen für „Schnäppchen“","ideograph_advantage ja_bargain","","japanisches vorteil"],
-    ["🈹",6,0,"Japanese “discount” button","Schriftzeichen für „Rabatt“","u5272 ja_discount","ideograph","japanisches teilen"],
-    ["🈚",6,0,"Japanese “free of charge” button","Schriftzeichen für „gratis“","u7121 ja_free_of_charge","ideograph","japanisches verhandlung"],
-    ["🈲",6,0,"Japanese “prohibited” button","Schriftzeichen für „verbieten“","u7981 ja_prohibited","ideograph","japanisches kanji"],
-    ["🉑",6,0,"Japanese “acceptable” button","Schriftzeichen für „akzeptieren“","accept ja_acceptable","ideograph","japanisch"],
-    ["🈸",6,0,"Japanese “application” button","Schriftzeichen für „anwenden“","u7533 ja_application","ideograph","chinesisches japanisches"],
-    ["🈴",6,0,"Japanese “passing grade” button","Schriftzeichen für „Note zum Bestehen“","u5408 ja_passing_grade","ideograph","bestanden chinesisches japanisches zusammen"],
-    ["🈳",6,0,"Japanese “vacancy” button","Schriftzeichen für „Zimmer frei“","u7a7a ja_vacancy","ideograph","chinesisches japanisches leer"],
-    ["㊗️",6,0,"Japanese “congratulations” button","Schriftzeichen für „Gratulation“","congratulations ja_congratulations","ideograph","chinesisches japanisches"],
-    ["㊙️",6,0,"Japanese “secret” button","Schriftzeichen für „Geheimnis“","secret ja_secret","ideograph","chinesisches japanisches"],
-    ["🈺",6,0,"Japanese “open for business” button","Schriftzeichen für „Geöffnet“","u55b6 ja_open_for_business","ideograph","betrieb chinesisches japanisches"],
-    ["🈵",6,0,"Japanese “no vacancy” button","Schriftzeichen für „Kein Zimmer frei“","u6e80 ja_no_vacancy","ideograph","belegt besetzt chinesisches fülle japanisches kanji"],
-    ["🔴",6,0,"red circle","roter Punkt","red_circle","geometric","ball rot"],
-    ["🟠",6,12,"orange circle","oranger Punkt","large_orange_circle orange_circle","","form kreis scheibe"],
-    ["🟡",6,12,"yellow circle","gelber Punkt","large_yellow_circle yellow_circle","","form gelb gelbe scheibe kreis"],
-    ["🟢",6,12,"green circle","grüner Punkt","large_green_circle green_circle","","form grün grüne scheibe kreis"],
-    ["🔵",6,0,"blue circle","blauer Punkt","large_blue_circle blue_circle","geometric","ball blau großer kreis"],
-    ["🟣",6,12,"purple circle","lila Punkt","large_purple_circle purple_circle","","form kreis scheibe violett"],
-    ["🟤",6,12,"brown circle","brauner Punkt","large_brown_circle brown_circle","","braun braune scheibe kreis form"],
-    ["⚫",6,0,"black circle","schwarzer Punkt","black_circle","geometric","ball großer kreis rund schwarz"],
-    ["⚪",6,0,"white circle","weißer Punkt","white_circle","geometric","ball großer kreis weiß"],
-    ["🟥",6,12,"red square","rotes Quadrat","large_red_square red_square","card penalty","form rot viereck"],
-    ["🟧",6,12,"orange square","oranges Quadrat","large_orange_square orange_square","","form viereck"],
-    ["🟨",6,12,"yellow square","gelbes Quadrat","large_yellow_square yellow_square","card penalty","form gelb viereck"],
-    ["🟩",6,12,"green square","grünes Quadrat","large_green_square green_square","","form grün viereck"],
-    ["🟦",6,12,"blue square","blaues Quadrat","large_blue_square blue_square","","blau viereck form"],
-    ["🟪",6,12,"purple square","lila Quadrat","large_purple_square purple_square","","form viereck violett"],
-    ["🟫",6,12,"brown square","braunes Quadrat","large_brown_square brown_square","","braun viereck form"],
-    ["⬛",6,0,"black large square","großes schwarzes Quadrat","black_large_square","geometric","schwarz"],
-    ["⬜",6,0,"white large square","großes weißes Quadrat","white_large_square","geometric","weiß"],
-    ["◼️",6,0,"black medium square","mittelgroßes schwarzes Quadrat","black_medium_square","geometric","schwarz"],
-    ["◻️",6,0,"white medium square","mittelgroßes weißes Quadrat","white_medium_square","geometric","weiß"],
-    ["◾",6,0,"black medium-small square","mittelkleines schwarzes Quadrat","black_medium_small_square","geometric","schwarz"],
-    ["◽",6,0,"white medium-small square","mittelkleines weißes Quadrat","white_medium_small_square","geometric","geometrisch weiß"],
-    ["▪️",6,0,"black small square","kleines schwarzes Quadrat","black_small_square","geometric","punkt schwarz"],
-    ["▫️",6,0,"white small square","kleines weißes Quadrat","white_small_square","geometric","weiß"],
-    ["🔶",6,0,"large orange diamond","große orangefarbene Raute","large_orange_diamond","geometric","orangefarben"],
-    ["🔷",6,0,"large blue diamond","große blaue Raute","large_blue_diamond","geometric","blau"],
-    ["🔸",6,0,"small orange diamond","kleine orangefarbene Raute","small_orange_diamond","geometric","orangefarben"],
-    ["🔹",6,0,"small blue diamond","kleine blaue Raute","small_blue_diamond","geometric","blau"],
-    ["🔺",6,0,"red triangle pointed up","rotes Dreieck mit der Spitze nach oben","small_red_triangle","geometric","aufwärts rot"],
-    ["🔻",6,0,"red triangle pointed down","rotes Dreieck mit der Spitze nach unten","small_red_triangle_down","geometric","abwärts rot"],
-    ["💠",6,0,"diamond with a dot","Rautenform mit Punkt","diamond_shape_with_a_dot_inside diamond_with_a_dot","comic geometric","diamant"],
-    ["🔘",6,0,"radio button","Optionsfeld","radio_button","geometric","schaltfläche"],
-    ["🔳",6,0,"white square button","weiße quadratische Schaltfläche","white_square_button","geometric outlined","quadrat quadratisch weiß"],
-    ["🔲",6,0,"black square button","schwarze quadratische Schaltfläche","black_square_button","geometric","quadratisch schwarz"],
-    ["🏁",7,0,"chequered flag","Zielflagge","checkered_flag","finish flags game race racing sport win","flagge formel 1 karierte nascar rennen"],
-    ["🚩",7,0,"triangular flag","Wimpel","triangular_flag_on_post triangular_flag","construction golf","dreiecksflagge flagge rot standortflagge"],
-    ["🎌",7,0,"crossed flags","überkreuzte Flaggen","crossed_flags","celebration cross japanese","japan japanische"],
-    ["🏴",7,0,"black flag","schwarze Flagge","waving_black_flag black_flag","","fahne wehen wehende"],
-    ["🏳️",7,0,"white flag","weiße Flagge","waving_white_flag white_flag","","fahne wehen wehende"],
-    ["🏳️‍🌈",7,0,"rainbow flag","Regenbogenflagge","rainbow-flag rainbow_flag","bisexual gay genderqueer glbt glbtq lesbian lgbt lgbtq lgbtqia pride queer trans transgender","bisexuell bunt fahne flagge lesbisch regenbogen schwul"],
-    ["🏳️‍⚧️",7,13,"transgender flag","Transgender-Flagge","transgender_flag","blue light pink white","flagge"],
-    ["🏴‍☠️",7,11,"pirate flag","Piratenflagge","pirate_flag jolly_roger","plunder treasure","pirat piratenfahne schatz"],
-    ["🇦🇨",7,0,"flag: Ascension Island","Flagge: Ascension","flag_ac flag-ac ascension_island"],
-    ["🇦🇩",7,0,"flag: Andorra","Flagge: Andorra","flag_ad flag-ad andorra"],
-    ["🇦🇪",7,0,"flag: United Arab Emirates","Flagge: Vereinigte Arabische Emirate","flag_ae flag-ae united_arab_emirates"],
-    ["🇦🇫",7,0,"flag: Afghanistan","Flagge: Afghanistan","flag_af flag-af afghanistan"],
-    ["🇦🇬",7,0,"flag: Antigua & Barbuda","Flagge: Antigua und Barbuda","flag_ag flag-ag antigua_barbuda"],
-    ["🇦🇮",7,0,"flag: Anguilla","Flagge: Anguilla","flag_ai flag-ai anguilla"],
-    ["🇦🇱",7,0,"flag: Albania","Flagge: Albanien","flag_al flag-al albania"],
-    ["🇦🇲",7,0,"flag: Armenia","Flagge: Armenien","flag_am flag-am armenia"],
-    ["🇦🇴",7,0,"flag: Angola","Flagge: Angola","flag_ao flag-ao angola"],
-    ["🇦🇶",7,0,"flag: Antarctica","Flagge: Antarktis","flag_aq flag-aq antarctica"],
-    ["🇦🇷",7,0,"flag: Argentina","Flagge: Argentinien","flag_ar flag-ar argentina"],
-    ["🇦🇸",7,0,"flag: American Samoa","Flagge: Amerikanisch-Samoa","flag_as flag-as american_samoa"],
-    ["🇦🇹",7,0,"flag: Austria","Flagge: Österreich","flag_at flag-at austria"],
-    ["🇦🇺",7,0,"flag: Australia","Flagge: Australien","flag_au flag-au australia"],
-    ["🇦🇼",7,0,"flag: Aruba","Flagge: Aruba","flag_aw flag-aw aruba"],
-    ["🇦🇽",7,0,"flag: Åland Islands","Flagge: Ålandinseln","flag_ax flag-ax aland_islands"],
-    ["🇦🇿",7,0,"flag: Azerbaijan","Flagge: Aserbaidschan","flag_az flag-az azerbaijan"],
-    ["🇧🇦",7,0,"flag: Bosnia & Herzegovina","Flagge: Bosnien und Herzegowina","flag_ba flag-ba bosnia_herzegovina"],
-    ["🇧🇧",7,0,"flag: Barbados","Flagge: Barbados","flag_bb flag-bb barbados"],
-    ["🇧🇩",7,0,"flag: Bangladesh","Flagge: Bangladesch","flag_bd flag-bd bangladesh"],
-    ["🇧🇪",7,0,"flag: Belgium","Flagge: Belgien","flag_be flag-be belgium"],
-    ["🇧🇫",7,0,"flag: Burkina Faso","Flagge: Burkina Faso","flag_bf flag-bf burkina_faso"],
-    ["🇧🇬",7,0,"flag: Bulgaria","Flagge: Bulgarien","flag_bg flag-bg bulgaria"],
-    ["🇧🇭",7,0,"flag: Bahrain","Flagge: Bahrain","flag_bh flag-bh bahrain"],
-    ["🇧🇮",7,0,"flag: Burundi","Flagge: Burundi","flag_bi flag-bi burundi"],
-    ["🇧🇯",7,0,"flag: Benin","Flagge: Benin","flag_bj flag-bj benin"],
-    ["🇧🇱",7,0,"flag: St. Barthélemy","Flagge: St. Barthélemy","flag_bl flag-bl st_barthelemy"],
-    ["🇧🇲",7,0,"flag: Bermuda","Flagge: Bermuda","flag_bm flag-bm bermuda"],
-    ["🇧🇳",7,0,"flag: Brunei","Flagge: Brunei Darussalam","flag_bn flag-bn brunei"],
-    ["🇧🇴",7,0,"flag: Bolivia","Flagge: Bolivien","flag_bo flag-bo bolivia"],
-    ["🇧🇶",7,0,"flag: Caribbean Netherlands","Flagge: Karibische Niederlande","flag_bq flag-bq caribbean_netherlands"],
-    ["🇧🇷",7,0,"flag: Brazil","Flagge: Brasilien","flag_br flag-br brazil"],
-    ["🇧🇸",7,0,"flag: Bahamas","Flagge: Bahamas","flag_bs flag-bs bahamas"],
-    ["🇧🇹",7,0,"flag: Bhutan","Flagge: Bhutan","flag_bt flag-bt bhutan"],
-    ["🇧🇻",7,0,"flag: Bouvet Island","Flagge: Bouvetinsel","flag_bv flag-bv bouvet_island"],
-    ["🇧🇼",7,0,"flag: Botswana","Flagge: Botsuana","flag_bw flag-bw botswana"],
-    ["🇧🇾",7,0,"flag: Belarus","Flagge: Belarus","flag_by flag-by belarus"],
-    ["🇧🇿",7,0,"flag: Belize","Flagge: Belize","flag_bz flag-bz belize"],
-    ["🇨🇦",7,0,"flag: Canada","Flagge: Kanada","flag_ca flag-ca canada"],
-    ["🇨🇨",7,0,"flag: Cocos (Keeling) Islands","Flagge: Kokosinseln","flag_cc flag-cc cocos_islands"],
-    ["🇨🇩",7,0,"flag: Congo - Kinshasa","Flagge: Kongo-Kinshasa","flag_cd flag-cd congo_kinshasa"],
-    ["🇨🇫",7,0,"flag: Central African Republic","Flagge: Zentralafrikanische Republik","flag_cf flag-cf central_african_republic"],
-    ["🇨🇬",7,0,"flag: Congo - Brazzaville","Flagge: Kongo-Brazzaville","flag_cg flag-cg congo_brazzaville"],
-    ["🇨🇭",7,0,"flag: Switzerland","Flagge: Schweiz","flag_ch flag-ch switzerland"],
-    ["🇨🇮",7,0,"flag: Côte d’Ivoire","Flagge: Côte d’Ivoire","flag_ci flag-ci cote_divoire"],
-    ["🇨🇰",7,0,"flag: Cook Islands","Flagge: Cookinseln","flag_ck flag-ck cook_islands"],
-    ["🇨🇱",7,0,"flag: Chile","Flagge: Chile","flag_cl flag-cl chile"],
-    ["🇨🇲",7,0,"flag: Cameroon","Flagge: Kamerun","flag_cm flag-cm cameroon"],
-    ["🇨🇳",7,0,"flag: China","Flagge: China","flag_cn cn flag-cn china"],
-    ["🇨🇴",7,0,"flag: Colombia","Flagge: Kolumbien","flag_co flag-co colombia"],
-    ["🇨🇵",7,0,"flag: Clipperton Island","Flagge: Clipperton-Insel","flag_cp flag-cp clipperton_island"],
-    ["🇨🇶",7,16,"flag: Sark","Flagge: Sark","flag_cq flag-sark sark"],
-    ["🇨🇷",7,0,"flag: Costa Rica","Flagge: Costa Rica","flag_cr flag-cr costa_rica"],
-    ["🇨🇺",7,0,"flag: Cuba","Flagge: Kuba","flag_cu flag-cu cuba"],
-    ["🇨🇻",7,0,"flag: Cape Verde","Flagge: Cabo Verde","flag_cv flag-cv cape_verde"],
-    ["🇨🇼",7,0,"flag: Curaçao","Flagge: Curaçao","flag_cw flag-cw curacao"],
-    ["🇨🇽",7,0,"flag: Christmas Island","Flagge: Weihnachtsinsel","flag_cx flag-cx christmas_island"],
-    ["🇨🇾",7,0,"flag: Cyprus","Flagge: Zypern","flag_cy flag-cy cyprus"],
-    ["🇨🇿",7,0,"flag: Czechia","Flagge: Tschechien","flag_cz flag-cz czech_republic czechia"],
-    ["🇩🇪",7,0,"flag: Germany","Flagge: Deutschland","flag_de de flag-de germany"],
-    ["🇩🇬",7,0,"flag: Diego Garcia","Flagge: Diego Garcia","flag_dg flag-dg diego_garcia"],
-    ["🇩🇯",7,0,"flag: Djibouti","Flagge: Dschibuti","flag_dj flag-dj djibouti"],
-    ["🇩🇰",7,0,"flag: Denmark","Flagge: Dänemark","flag_dk flag-dk denmark"],
-    ["🇩🇲",7,0,"flag: Dominica","Flagge: Dominica","flag_dm flag-dm dominica"],
-    ["🇩🇴",7,0,"flag: Dominican Republic","Flagge: Dominikanische Republik","flag_do flag-do dominican_republic"],
-    ["🇩🇿",7,0,"flag: Algeria","Flagge: Algerien","flag_dz flag-dz algeria"],
-    ["🇪🇦",7,0,"flag: Ceuta & Melilla","Flagge: Ceuta und Melilla","flag_ea flag-ea ceuta_melilla"],
-    ["🇪🇨",7,0,"flag: Ecuador","Flagge: Ecuador","flag_ec flag-ec ecuador"],
-    ["🇪🇪",7,0,"flag: Estonia","Flagge: Estland","flag_ee flag-ee estonia"],
-    ["🇪🇬",7,0,"flag: Egypt","Flagge: Ägypten","flag_eg flag-eg egypt"],
-    ["🇪🇭",7,0,"flag: Western Sahara","Flagge: Westsahara","flag_eh flag-eh western_sahara"],
-    ["🇪🇷",7,0,"flag: Eritrea","Flagge: Eritrea","flag_er flag-er eritrea"],
-    ["🇪🇸",7,0,"flag: Spain","Flagge: Spanien","flag_es es flag-es spain"],
-    ["🇪🇹",7,0,"flag: Ethiopia","Flagge: Äthiopien","flag_et flag-et ethiopia"],
-    ["🇪🇺",7,0,"flag: European Union","Flagge: Europäische Union","flag_eu flag-eu eu european_union"],
-    ["🇫🇮",7,0,"flag: Finland","Flagge: Finnland","flag_fi flag-fi finland"],
-    ["🇫🇯",7,0,"flag: Fiji","Flagge: Fidschi","flag_fj flag-fj fiji"],
-    ["🇫🇰",7,0,"flag: Falkland Islands","Flagge: Falklandinseln","flag_fk flag-fk falkland_islands"],
-    ["🇫🇲",7,0,"flag: Micronesia","Flagge: Mikronesien","flag_fm flag-fm micronesia"],
-    ["🇫🇴",7,0,"flag: Faroe Islands","Flagge: Färöer","flag_fo flag-fo faroe_islands"],
-    ["🇫🇷",7,0,"flag: France","Flagge: Frankreich","flag_fr fr flag-fr france"],
-    ["🇬🇦",7,0,"flag: Gabon","Flagge: Gabun","flag_ga flag-ga gabon"],
-    ["🇬🇧",7,0,"flag: United Kingdom","Flagge: Vereinigtes Königreich","flag_gb gb uk flag-gb united_kingdom"],
-    ["🇬🇩",7,0,"flag: Grenada","Flagge: Grenada","flag_gd flag-gd grenada"],
-    ["🇬🇪",7,0,"flag: Georgia","Flagge: Georgien","flag_ge flag-ge georgia"],
-    ["🇬🇫",7,0,"flag: French Guiana","Flagge: Französisch-Guayana","flag_gf flag-gf french_guiana"],
-    ["🇬🇬",7,0,"flag: Guernsey","Flagge: Guernsey","flag_gg flag-gg guernsey"],
-    ["🇬🇭",7,0,"flag: Ghana","Flagge: Ghana","flag_gh flag-gh ghana"],
-    ["🇬🇮",7,0,"flag: Gibraltar","Flagge: Gibraltar","flag_gi flag-gi gibraltar"],
-    ["🇬🇱",7,0,"flag: Greenland","Flagge: Grönland","flag_gl flag-gl greenland"],
-    ["🇬🇲",7,0,"flag: Gambia","Flagge: Gambia","flag_gm flag-gm gambia"],
-    ["🇬🇳",7,0,"flag: Guinea","Flagge: Guinea","flag_gn flag-gn guinea"],
-    ["🇬🇵",7,0,"flag: Guadeloupe","Flagge: Guadeloupe","flag_gp flag-gp guadeloupe"],
-    ["🇬🇶",7,0,"flag: Equatorial Guinea","Flagge: Äquatorialguinea","flag_gq flag-gq equatorial_guinea"],
-    ["🇬🇷",7,0,"flag: Greece","Flagge: Griechenland","flag_gr flag-gr greece"],
-    ["🇬🇸",7,0,"flag: South Georgia & South Sandwich Islands","Flagge: Südgeorgien und die Südlichen Sandwichinseln","flag_gs flag-gs south_georgia_south_sandwich_islands"],
-    ["🇬🇹",7,0,"flag: Guatemala","Flagge: Guatemala","flag_gt flag-gt guatemala"],
-    ["🇬🇺",7,0,"flag: Guam","Flagge: Guam","flag_gu flag-gu guam"],
-    ["🇬🇼",7,0,"flag: Guinea-Bissau","Flagge: Guinea-Bissau","flag_gw flag-gw guinea_bissau"],
-    ["🇬🇾",7,0,"flag: Guyana","Flagge: Guyana","flag_gy flag-gy guyana"],
-    ["🇭🇰",7,0,"flag: Hong Kong SAR China","Flagge: Sonderverwaltungsregion Hongkong","flag_hk flag-hk hong_kong"],
-    ["🇭🇲",7,0,"flag: Heard & McDonald Islands","Flagge: Heard und McDonaldinseln","flag_hm flag-hm heard_mcdonald_islands"],
-    ["🇭🇳",7,0,"flag: Honduras","Flagge: Honduras","flag_hn flag-hn honduras"],
-    ["🇭🇷",7,0,"flag: Croatia","Flagge: Kroatien","flag_hr flag-hr croatia"],
-    ["🇭🇹",7,0,"flag: Haiti","Flagge: Haiti","flag_ht flag-ht haiti"],
-    ["🇭🇺",7,0,"flag: Hungary","Flagge: Ungarn","flag_hu flag-hu hungary"],
-    ["🇮🇨",7,0,"flag: Canary Islands","Flagge: Kanarische Inseln","flag_ic flag-ic canary_islands"],
-    ["🇮🇩",7,0,"flag: Indonesia","Flagge: Indonesien","flag_id flag-id indonesia"],
-    ["🇮🇪",7,0,"flag: Ireland","Flagge: Irland","flag_ie flag-ie ireland"],
-    ["🇮🇱",7,0,"flag: Israel","Flagge: Israel","flag_il flag-il israel"],
-    ["🇮🇲",7,0,"flag: Isle of Man","Flagge: Isle of Man","flag_im flag-im isle_of_man"],
-    ["🇮🇳",7,0,"flag: India","Flagge: Indien","flag_in flag-in india"],
-    ["🇮🇴",7,0,"flag: British Indian Ocean Territory","Flagge: Britisches Territorium im Indischen Ozean","flag_io flag-io british_indian_ocean_territory"],
-    ["🇮🇶",7,0,"flag: Iraq","Flagge: Irak","flag_iq flag-iq iraq"],
-    ["🇮🇷",7,0,"flag: Iran","Flagge: Iran","flag_ir flag-ir iran"],
-    ["🇮🇸",7,0,"flag: Iceland","Flagge: Island","flag_is flag-is iceland"],
-    ["🇮🇹",7,0,"flag: Italy","Flagge: Italien","flag_it it flag-it italy"],
-    ["🇯🇪",7,0,"flag: Jersey","Flagge: Jersey","flag_je flag-je jersey"],
-    ["🇯🇲",7,0,"flag: Jamaica","Flagge: Jamaika","flag_jm flag-jm jamaica"],
-    ["🇯🇴",7,0,"flag: Jordan","Flagge: Jordanien","flag_jo flag-jo jordan"],
-    ["🇯🇵",7,0,"flag: Japan","Flagge: Japan","flag_jp jp flag-jp japan"],
-    ["🇰🇪",7,0,"flag: Kenya","Flagge: Kenia","flag_ke flag-ke kenya"],
-    ["🇰🇬",7,0,"flag: Kyrgyzstan","Flagge: Kirgisistan","flag_kg flag-kg kyrgyzstan"],
-    ["🇰🇭",7,0,"flag: Cambodia","Flagge: Kambodscha","flag_kh flag-kh cambodia"],
-    ["🇰🇮",7,0,"flag: Kiribati","Flagge: Kiribati","flag_ki flag-ki kiribati"],
-    ["🇰🇲",7,0,"flag: Comoros","Flagge: Komoren","flag_km flag-km comoros"],
-    ["🇰🇳",7,0,"flag: St. Kitts & Nevis","Flagge: St. Kitts und Nevis","flag_kn flag-kn st_kitts_nevis"],
-    ["🇰🇵",7,0,"flag: North Korea","Flagge: Nordkorea","flag_kp flag-kp north_korea"],
-    ["🇰🇷",7,0,"flag: South Korea","Flagge: Südkorea","flag_kr kr flag-kr south_korea"],
-    ["🇰🇼",7,0,"flag: Kuwait","Flagge: Kuwait","flag_kw flag-kw kuwait"],
-    ["🇰🇾",7,0,"flag: Cayman Islands","Flagge: Kaimaninseln","flag_ky flag-ky cayman_islands"],
-    ["🇰🇿",7,0,"flag: Kazakhstan","Flagge: Kasachstan","flag_kz flag-kz kazakhstan"],
-    ["🇱🇦",7,0,"flag: Laos","Flagge: Laos","flag_la flag-la laos"],
-    ["🇱🇧",7,0,"flag: Lebanon","Flagge: Libanon","flag_lb flag-lb lebanon"],
-    ["🇱🇨",7,0,"flag: St. Lucia","Flagge: St. Lucia","flag_lc flag-lc st_lucia"],
-    ["🇱🇮",7,0,"flag: Liechtenstein","Flagge: Liechtenstein","flag_li flag-li liechtenstein"],
-    ["🇱🇰",7,0,"flag: Sri Lanka","Flagge: Sri Lanka","flag_lk flag-lk sri_lanka"],
-    ["🇱🇷",7,0,"flag: Liberia","Flagge: Liberia","flag_lr flag-lr liberia"],
-    ["🇱🇸",7,0,"flag: Lesotho","Flagge: Lesotho","flag_ls flag-ls lesotho"],
-    ["🇱🇹",7,0,"flag: Lithuania","Flagge: Litauen","flag_lt flag-lt lithuania"],
-    ["🇱🇺",7,0,"flag: Luxembourg","Flagge: Luxemburg","flag_lu flag-lu luxembourg"],
-    ["🇱🇻",7,0,"flag: Latvia","Flagge: Lettland","flag_lv flag-lv latvia"],
-    ["🇱🇾",7,0,"flag: Libya","Flagge: Libyen","flag_ly flag-ly libya"],
-    ["🇲🇦",7,0,"flag: Morocco","Flagge: Marokko","flag_ma flag-ma morocco"],
-    ["🇲🇨",7,0,"flag: Monaco","Flagge: Monaco","flag_mc flag-mc monaco"],
-    ["🇲🇩",7,0,"flag: Moldova","Flagge: Republik Moldau","flag_md flag-md moldova"],
-    ["🇲🇪",7,0,"flag: Montenegro","Flagge: Montenegro","flag_me flag-me montenegro"],
-    ["🇲🇫",7,0,"flag: St. Martin","Flagge: St. Martin","flag_mf flag-mf st_martin"],
-    ["🇲🇬",7,0,"flag: Madagascar","Flagge: Madagaskar","flag_mg flag-mg madagascar"],
-    ["🇲🇭",7,0,"flag: Marshall Islands","Flagge: Marshallinseln","flag_mh flag-mh marshall_islands"],
-    ["🇲🇰",7,0,"flag: North Macedonia","Flagge: Nordmazedonien","flag_mk flag-mk macedonia"],
-    ["🇲🇱",7,0,"flag: Mali","Flagge: Mali","flag_ml flag-ml mali"],
-    ["🇲🇲",7,0,"flag: Myanmar (Burma)","Flagge: Myanmar","flag_mm flag-mm myanmar burma"],
-    ["🇲🇳",7,0,"flag: Mongolia","Flagge: Mongolei","flag_mn flag-mn mongolia"],
-    ["🇲🇴",7,0,"flag: Macao SAR China","Flagge: Sonderverwaltungsregion Macau","flag_mo flag-mo macau macao"],
-    ["🇲🇵",7,0,"flag: Northern Mariana Islands","Flagge: Nördliche Marianen","flag_mp flag-mp northern_mariana_islands"],
-    ["🇲🇶",7,0,"flag: Martinique","Flagge: Martinique","flag_mq flag-mq martinique"],
-    ["🇲🇷",7,0,"flag: Mauritania","Flagge: Mauretanien","flag_mr flag-mr mauritania"],
-    ["🇲🇸",7,0,"flag: Montserrat","Flagge: Montserrat","flag_ms flag-ms montserrat"],
-    ["🇲🇹",7,0,"flag: Malta","Flagge: Malta","flag_mt flag-mt malta"],
-    ["🇲🇺",7,0,"flag: Mauritius","Flagge: Mauritius","flag_mu flag-mu mauritius"],
-    ["🇲🇻",7,0,"flag: Maldives","Flagge: Malediven","flag_mv flag-mv maldives"],
-    ["🇲🇼",7,0,"flag: Malawi","Flagge: Malawi","flag_mw flag-mw malawi"],
-    ["🇲🇽",7,0,"flag: Mexico","Flagge: Mexiko","flag_mx flag-mx mexico"],
-    ["🇲🇾",7,0,"flag: Malaysia","Flagge: Malaysia","flag_my flag-my malaysia"],
-    ["🇲🇿",7,0,"flag: Mozambique","Flagge: Mosambik","flag_mz flag-mz mozambique"],
-    ["🇳🇦",7,0,"flag: Namibia","Flagge: Namibia","flag_na flag-na namibia"],
-    ["🇳🇨",7,0,"flag: New Caledonia","Flagge: Neukaledonien","flag_nc flag-nc new_caledonia"],
-    ["🇳🇪",7,0,"flag: Niger","Flagge: Niger","flag_ne flag-ne niger"],
-    ["🇳🇫",7,0,"flag: Norfolk Island","Flagge: Norfolkinsel","flag_nf flag-nf norfolk_island"],
-    ["🇳🇬",7,0,"flag: Nigeria","Flagge: Nigeria","flag_ng flag-ng nigeria"],
-    ["🇳🇮",7,0,"flag: Nicaragua","Flagge: Nicaragua","flag_ni flag-ni nicaragua"],
-    ["🇳🇱",7,0,"flag: Netherlands","Flagge: Niederlande","flag_nl flag-nl netherlands"],
-    ["🇳🇴",7,0,"flag: Norway","Flagge: Norwegen","flag_no flag-no norway"],
-    ["🇳🇵",7,0,"flag: Nepal","Flagge: Nepal","flag_np flag-np nepal"],
-    ["🇳🇷",7,0,"flag: Nauru","Flagge: Nauru","flag_nr flag-nr nauru"],
-    ["🇳🇺",7,0,"flag: Niue","Flagge: Niue","flag_nu flag-nu niue"],
-    ["🇳🇿",7,0,"flag: New Zealand","Flagge: Neuseeland","flag_nz flag-nz new_zealand"],
-    ["🇴🇲",7,0,"flag: Oman","Flagge: Oman","flag_om flag-om oman"],
-    ["🇵🇦",7,0,"flag: Panama","Flagge: Panama","flag_pa flag-pa panama"],
-    ["🇵🇪",7,0,"flag: Peru","Flagge: Peru","flag_pe flag-pe peru"],
-    ["🇵🇫",7,0,"flag: French Polynesia","Flagge: Französisch-Polynesien","flag_pf flag-pf french_polynesia"],
-    ["🇵🇬",7,0,"flag: Papua New Guinea","Flagge: Papua-Neuguinea","flag_pg flag-pg papua_new_guinea"],
-    ["🇵🇭",7,0,"flag: Philippines","Flagge: Philippinen","flag_ph flag-ph philippines"],
-    ["🇵🇰",7,0,"flag: Pakistan","Flagge: Pakistan","flag_pk flag-pk pakistan"],
-    ["🇵🇱",7,0,"flag: Poland","Flagge: Polen","flag_pl flag-pl poland"],
-    ["🇵🇲",7,0,"flag: St. Pierre & Miquelon","Flagge: St. Pierre und Miquelon","flag_pm flag-pm st_pierre_miquelon"],
-    ["🇵🇳",7,0,"flag: Pitcairn Islands","Flagge: Pitcairninseln","flag_pn flag-pn pitcairn_islands"],
-    ["🇵🇷",7,0,"flag: Puerto Rico","Flagge: Puerto Rico","flag_pr flag-pr puerto_rico"],
-    ["🇵🇸",7,0,"flag: Palestinian Territories","Flagge: Palästinensische Autonomiegebiete","flag_ps flag-ps palestinian_territories"],
-    ["🇵🇹",7,0,"flag: Portugal","Flagge: Portugal","flag_pt flag-pt portugal"],
-    ["🇵🇼",7,0,"flag: Palau","Flagge: Palau","flag_pw flag-pw palau"],
-    ["🇵🇾",7,0,"flag: Paraguay","Flagge: Paraguay","flag_py flag-py paraguay"],
-    ["🇶🇦",7,0,"flag: Qatar","Flagge: Katar","flag_qa flag-qa qatar"],
-    ["🇷🇪",7,0,"flag: Réunion","Flagge: Réunion","flag_re flag-re reunion"],
-    ["🇷🇴",7,0,"flag: Romania","Flagge: Rumänien","flag_ro flag-ro romania"],
-    ["🇷🇸",7,0,"flag: Serbia","Flagge: Serbien","flag_rs flag-rs serbia"],
-    ["🇷🇺",7,0,"flag: Russia","Flagge: Russland","flag_ru ru flag-ru russia"],
-    ["🇷🇼",7,0,"flag: Rwanda","Flagge: Ruanda","flag_rw flag-rw rwanda"],
-    ["🇸🇦",7,0,"flag: Saudi Arabia","Flagge: Saudi-Arabien","flag_sa flag-sa saudi_arabia"],
-    ["🇸🇧",7,0,"flag: Solomon Islands","Flagge: Salomonen","flag_sb flag-sb solomon_islands"],
-    ["🇸🇨",7,0,"flag: Seychelles","Flagge: Seychellen","flag_sc flag-sc seychelles"],
-    ["🇸🇩",7,0,"flag: Sudan","Flagge: Sudan","flag_sd flag-sd sudan"],
-    ["🇸🇪",7,0,"flag: Sweden","Flagge: Schweden","flag_se flag-se sweden"],
-    ["🇸🇬",7,0,"flag: Singapore","Flagge: Singapur","flag_sg flag-sg singapore"],
-    ["🇸🇭",7,0,"flag: St. Helena","Flagge: St. Helena","flag_sh flag-sh st_helena"],
-    ["🇸🇮",7,0,"flag: Slovenia","Flagge: Slowenien","flag_si flag-si slovenia"],
-    ["🇸🇯",7,0,"flag: Svalbard & Jan Mayen","Flagge: Spitzbergen und Jan Mayen","flag_sj flag-sj svalbard_jan_mayen"],
-    ["🇸🇰",7,0,"flag: Slovakia","Flagge: Slowakei","flag_sk flag-sk slovakia"],
-    ["🇸🇱",7,0,"flag: Sierra Leone","Flagge: Sierra Leone","flag_sl flag-sl sierra_leone"],
-    ["🇸🇲",7,0,"flag: San Marino","Flagge: San Marino","flag_sm flag-sm san_marino"],
-    ["🇸🇳",7,0,"flag: Senegal","Flagge: Senegal","flag_sn flag-sn senegal"],
-    ["🇸🇴",7,0,"flag: Somalia","Flagge: Somalia","flag_so flag-so somalia"],
-    ["🇸🇷",7,0,"flag: Suriname","Flagge: Suriname","flag_sr flag-sr suriname"],
-    ["🇸🇸",7,0,"flag: South Sudan","Flagge: Südsudan","flag_ss flag-ss south_sudan"],
-    ["🇸🇹",7,0,"flag: São Tomé & Príncipe","Flagge: São Tomé und Príncipe","flag_st flag-st sao_tome_principe"],
-    ["🇸🇻",7,0,"flag: El Salvador","Flagge: El Salvador","flag_sv flag-sv el_salvador"],
-    ["🇸🇽",7,0,"flag: Sint Maarten","Flagge: Sint Maarten","flag_sx flag-sx sint_maarten"],
-    ["🇸🇾",7,0,"flag: Syria","Flagge: Syrien","flag_sy flag-sy syria"],
-    ["🇸🇿",7,0,"flag: Eswatini","Flagge: Eswatini","flag_sz flag-sz swaziland eswatini"],
-    ["🇹🇦",7,0,"flag: Tristan da Cunha","Flagge: Tristan da Cunha","flag_ta flag-ta tristan_da_cunha"],
-    ["🇹🇨",7,0,"flag: Turks & Caicos Islands","Flagge: Turks- und Caicosinseln","flag_tc flag-tc turks_caicos_islands"],
-    ["🇹🇩",7,0,"flag: Chad","Flagge: Tschad","flag_td flag-td chad"],
-    ["🇹🇫",7,0,"flag: French Southern Territories","Flagge: Französische Süd- und Antarktisgebiete","flag_tf flag-tf french_southern_territories"],
-    ["🇹🇬",7,0,"flag: Togo","Flagge: Togo","flag_tg flag-tg togo"],
-    ["🇹🇭",7,0,"flag: Thailand","Flagge: Thailand","flag_th flag-th thailand"],
-    ["🇹🇯",7,0,"flag: Tajikistan","Flagge: Tadschikistan","flag_tj flag-tj tajikistan"],
-    ["🇹🇰",7,0,"flag: Tokelau","Flagge: Tokelau","flag_tk flag-tk tokelau"],
-    ["🇹🇱",7,0,"flag: Timor-Leste","Flagge: Timor-Leste","flag_tl flag-tl timor_leste"],
-    ["🇹🇲",7,0,"flag: Turkmenistan","Flagge: Turkmenistan","flag_tm flag-tm turkmenistan"],
-    ["🇹🇳",7,0,"flag: Tunisia","Flagge: Tunesien","flag_tn flag-tn tunisia"],
-    ["🇹🇴",7,0,"flag: Tonga","Flagge: Tonga","flag_to flag-to tonga"],
-    ["🇹🇷",7,0,"flag: Türkiye","Flagge: Türkei","flag_tr flag-tr tr turkey_tr"],
-    ["🇹🇹",7,0,"flag: Trinidad & Tobago","Flagge: Trinidad und Tobago","flag_tt flag-tt trinidad_tobago"],
-    ["🇹🇻",7,0,"flag: Tuvalu","Flagge: Tuvalu","flag_tv flag-tv tuvalu"],
-    ["🇹🇼",7,0,"flag: Taiwan","Flagge: Taiwan","flag_tw flag-tw taiwan"],
-    ["🇹🇿",7,0,"flag: Tanzania","Flagge: Tansania","flag_tz flag-tz tanzania"],
-    ["🇺🇦",7,0,"flag: Ukraine","Flagge: Ukraine","flag_ua flag-ua ukraine"],
-    ["🇺🇬",7,0,"flag: Uganda","Flagge: Uganda","flag_ug flag-ug uganda"],
-    ["🇺🇲",7,0,"flag: U.S. Outlying Islands","Flagge: Amerikanische Überseeinseln","flag_um flag-um us_outlying_islands"],
-    ["🇺🇳",7,0,"flag: United Nations","Flagge: Vereinte Nationen","flag_un flag-un united_nations un"],
-    ["🇺🇸",7,0,"flag: United States","Flagge: Vereinigte Staaten","flag_us us flag-us united_states usa"],
-    ["🇺🇾",7,0,"flag: Uruguay","Flagge: Uruguay","flag_uy flag-uy uruguay"],
-    ["🇺🇿",7,0,"flag: Uzbekistan","Flagge: Usbekistan","flag_uz flag-uz uzbekistan"],
-    ["🇻🇦",7,0,"flag: Vatican City","Flagge: Vatikanstadt","flag_va flag-va vatican_city"],
-    ["🇻🇨",7,0,"flag: St. Vincent & Grenadines","Flagge: St. Vincent und die Grenadinen","flag_vc flag-vc st_vincent_grenadines"],
-    ["🇻🇪",7,0,"flag: Venezuela","Flagge: Venezuela","flag_ve flag-ve venezuela"],
-    ["🇻🇬",7,0,"flag: British Virgin Islands","Flagge: Britische Jungferninseln","flag_vg flag-vg british_virgin_islands"],
-    ["🇻🇮",7,0,"flag: U.S. Virgin Islands","Flagge: Amerikanische Jungferninseln","flag_vi flag-vi us_virgin_islands"],
-    ["🇻🇳",7,0,"flag: Vietnam","Flagge: Vietnam","flag_vn flag-vn vietnam"],
-    ["🇻🇺",7,0,"flag: Vanuatu","Flagge: Vanuatu","flag_vu flag-vu vanuatu"],
-    ["🇼🇫",7,0,"flag: Wallis & Futuna","Flagge: Wallis und Futuna","flag_wf flag-wf wallis_futuna"],
-    ["🇼🇸",7,0,"flag: Samoa","Flagge: Samoa","flag_ws flag-ws samoa"],
-    ["🇽🇰",7,0,"flag: Kosovo","Flagge: Kosovo","flag_xk flag-xk kosovo"],
-    ["🇾🇪",7,0,"flag: Yemen","Flagge: Jemen","flag_ye flag-ye yemen"],
-    ["🇾🇹",7,0,"flag: Mayotte","Flagge: Mayotte","flag_yt flag-yt mayotte"],
-    ["🇿🇦",7,0,"flag: South Africa","Flagge: Südafrika","flag_za flag-za south_africa"],
-    ["🇿🇲",7,0,"flag: Zambia","Flagge: Sambia","flag_zm flag-zm zambia"],
-    ["🇿🇼",7,0,"flag: Zimbabwe","Flagge: Simbabwe","flag_zw flag-zw zimbabwe"],
-    ["🏴󠁧󠁢󠁥󠁮󠁧󠁿",7,0,"flag: England","Flagge: England","flag-england england flag_gbeng"],
-    ["🏴󠁧󠁢󠁳󠁣󠁴󠁿",7,0,"flag: Scotland","Flagge: Schottland","flag-scotland scotland flag_gbsct"],
-    ["🏴󠁧󠁢󠁷󠁬󠁳󠁿",7,0,"flag: Wales","Flagge: Wales","flag-wales wales flag_gbwls"],
-  ],
-});
-
-
 // ---- src/renderer/emoji.js ----
 'use strict';
 
@@ -16389,10 +9870,15 @@
  * Läuft in der Oberfläche (window.MeshEmoji) und unter Node (test/emoji.test.js).
  */
 (function (root, factory) {
-  const api = factory(typeof module === 'object' && module.exports ? require('./emojidata') : root.MeshEmojiData);
+  // Die Daten erst beim Gebrauch: Im Browser kommen sie nachgeladen (lazy.js, „emoji“), am Computer stehen sie schon da.
+  const api = factory(typeof module === 'object' && module.exports ? () => require('./emojidata') : () => root.MeshEmojiData);
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.MeshEmoji = api;
-})(globalThis, (DATA) => {
+})(globalThis, (data) => {
+  /** Emoji-Daten (emojidata.js) oder null, solange sie noch nicht da sind. */
+  const DATA_NONE = { emojis: [], groups: [] };
+  let DATA = null;
+  const dataNow = () => (DATA ??= data() || null) || DATA_NONE;
   /** Zeichen in Kurzcodes (:+1:, :-1:, :flag-de:, :lady_beetle:). */
   const CODE_CHAR = '[\\p{L}\\p{N}_+\\-]';
   /**
@@ -16428,12 +9914,13 @@
 
   let index = null;
 
-  /** Einträge aus den Daten, einmal beim ersten Gebrauch aufbereitet. */
+  /** Einträge aus den Daten, einmal beim ersten Gebrauch aufbereitet (ohne Daten leer – und noch nicht gemerkt). */
   function entries() {
     if (index) return index;
+    const DATA = dataNow();
     const list = [];
     const byEmoji = new Map();
-    for (const [i, row] of (DATA?.emojis || []).entries()) {
+    for (const [i, row] of (DATA.emojis || []).entries()) {
       const [emoji, group, version, en, de, codes = '', tagsEn = '', tagsDe = '', skins = '', skinVersion = 0] = row;
       const own = codes ? codes.split(' ') : [];
       const derived = [en, de].filter(Boolean).map(cldrCode).filter(Boolean);
@@ -16455,9 +9942,10 @@
       byEmoji.set(emoji, entry);
       if (entry.skins) for (const s of entry.skins) byEmoji.set(s, entry);
     }
-    index = { list, byEmoji, byCode: new Map() };
-    for (const e of list) for (const c of e.codes) if (!index.byCode.has(c)) index.byCode.set(c, e);
-    return index;
+    const built = { list, byEmoji, byCode: new Map() };
+    for (const e of list) for (const c of e.codes) if (!built.byCode.has(c)) built.byCode.set(c, e);
+    if (list.length) index = built;
+    return built;
   }
 
   /** Eintrag zu einem Emoji – auch zu einer Variante mit Hautfarbe oder mit/ohne U+FE0F. */
@@ -16485,6 +9973,7 @@
 
   /** Gruppen in der Reihenfolge der Leiste mit ihren Emojis (nur, was die Schrift darstellen kann). */
   function groups(maxVersion = Infinity) {
+    const DATA = dataNow();
     const out = DATA.groups.map((key) => ({ key, items: [] }));
     for (const e of entries().list) if (visible(e, maxVersion)) out[DATA.groups.indexOf(e.group)].items.push(e);
     return out;
@@ -16668,13 +10157,36 @@
     return supported;
   }
 
-  return { PREFIX_TIER, search, colonQuery, closedCode, recentUse, recentTop, withSkin, label, groups, find, byCode, entries: () => entries().list, supportedVersion, fold, MAX_RECENT, source: DATA?.source };
+  /** Sind die Daten da (im Browser nachgeladen, lazy.js)? */
+  const ready = () => dataNow() !== DATA_NONE;
+
+  return {
+    PREFIX_TIER,
+    search,
+    colonQuery,
+    closedCode,
+    recentUse,
+    recentTop,
+    withSkin,
+    label,
+    groups,
+    find,
+    byCode,
+    entries: () => entries().list,
+    supportedVersion,
+    fold,
+    MAX_RECENT,
+    ready,
+    get source() {
+      return dataNow().source;
+    },
+  };
 });
 
 
 // ---- src/renderer/emojipicker.js ----
 'use strict';
-/* global MeshEmoji, MeshEmoticons, MeshI18n, MeshMotion, h, t, closeFloating, placeNear, api, toast, errorText */
+/* global MeshEmoji, MeshLazy, MeshEmoticons, MeshI18n, MeshMotion, h, t, closeFloating, placeNear, api, toast, errorText */
 
 /*
  * Emoji-Auswahl und „:“-Vorschläge am Computer und im Browser – wie bei Element bzw. Discord. Suche, Ranking und
@@ -16761,7 +10273,16 @@ const emojiGroupLabel = (key) => (key === 'recent' ? t('emoji_recent') : key ===
  * (Eingabefeld – mehrere hintereinander). mount: darin absolut positioniert, sonst fest neben anchor. current:
  * hervorgehoben (die eigene Reaktion). onClose: nach Esc (etwa zurück ins Eingabefeld).
  */
-function openEmojiPanel({ onPick, keepOpen = false, mount = null, anchor = null, current = null, onClose = null }) {
+function openEmojiPanel(options) {
+  // Im Browser kommen die Emoji-Daten erst jetzt (lazy.js) – dann öffnet die Auswahl einen Augenblick später.
+  if (!MeshEmoji.ready()) {
+    MeshLazy.run('emoji', () => (!options.anchor || options.anchor.isConnected) && openEmojiPanel(options));
+    return null;
+  }
+  return buildEmojiPanel(options);
+}
+
+function buildEmojiPanel({ onPick, keepOpen = false, mount = null, anchor = null, current = null, onClose = null }) {
   const anchorRect = anchor?.getBoundingClientRect();
   closeFloating();
   const maxVersion = MeshEmoji.supportedVersion();
@@ -17103,6 +10624,11 @@ function toggleEmojiPanel(input) {
   if (existing) return;
   const conversation = document.getElementById('conversation');
   if (!conversation) return;
+  // Im Browser erst die Emoji-Daten (lazy.js).
+  if (!MeshEmoji.ready()) {
+    MeshLazy.run('emoji', () => !document.querySelector('.emoji-panel:not(.leaving)') && toggleEmojiPanel(input));
+    return;
+  }
   // Inzwischen neu gezeichnet (etwa nach einem Ereignis vom Handy)? Dann ins aktuelle Feld.
   const field = () => (input.isConnected ? input : document.getElementById('input'));
   const panel = openEmojiPanel({
@@ -17181,6 +10707,11 @@ function updateEmojiSuggest(field) {
   const s = emojiSuggest;
   if (document.activeElement !== field || field.selectionStart !== field.selectionEnd) return hideEmojiSuggest();
   const q = MeshEmoji.colonQuery(field.value, field.selectionStart);
+  // Im Browser kommen die Daten beim ersten „:“ nach (lazy.js) – danach die Liste zum dann getippten Stand.
+  if (q && !MeshEmoji.ready()) {
+    MeshLazy.run('emoji', () => updateEmojiSuggest(field));
+    return hideEmojiSuggest();
+  }
   // „:-P“ ist ein Emoticon (emoticons.js), kein angefangener :kurzcode: – keine Liste, Enter sendet wie sonst. Ebenso
   // „:Data“: Kurzcodes sind kleingeschrieben, mit Großbuchstaben ist es ein Wort mit Doppelpunkt davor.
   if (!q || /\p{Lu}/u.test(q.query) || MeshEmoticons.before(field.value, field.selectionStart)) {
@@ -17263,6 +10794,8 @@ function attachEmojiSuggest(field, { box = null } = {}) {
   field.emojiSuggestBox = box;
   field.setAttribute('aria-autocomplete', 'list');
   field.setAttribute('aria-expanded', 'false');
+  // Wer schreibt, will bald Emojis: Im Browser die Daten schon beim ersten Fokus holen (lazy.js).
+  field.addEventListener('focus', () => MeshLazy.load('emoji').catch(() => {}), { once: true });
   field.addEventListener('keydown', (e) => emojiSuggestKey(e, field), true);
   field.addEventListener('input', (e) => {
     // „:bee:“ getippt (nicht eingefügt): sofort durch 🐝 ersetzen – Strg+Z holt „:bee:“ zurück.
@@ -18343,6 +11876,17 @@ window.addEventListener('resize', () => hideMentionSuggest());
   /** GIF? Geht unverändert als Datei (als Foto rechnete das Handy ein JPEG-Standbild daraus) und läuft in der Blase. */
   const isGif = (mime) => mimeOf(mime) === 'image/gif';
 
+  /** Bis zu dieser Größe lädt die Blase ein GIF ganz und spielt es ab; größere zeigen das Vorschaubild (Vollbild: animiert). */
+  const GIF_INLINE_MAX = 8 * 1024 * 1024;
+
+  /**
+   * GIF, das die Blase selbst abspielt: liegt ganz auf dem Handy (die Datei kommt über fileInfo/fileChunk – „media“ liefert
+   * für Dateien nur das Vorschaubild) und ist nicht zu groß.
+   */
+  function inlineGif(file) {
+    return !!file && isGif(file.mime) && file.complete === true && (Number(file.size) || 0) <= GIF_INLINE_MAX;
+  }
+
   /** Bild-MIME? (image/…, auch Formate, die der Browser nicht anzeigt – dafür gibt es das Vorschaubild.) */
   function isImageMime(mime) {
     return /^image\/[\w.+-]+$/.test(mimeOf(mime));
@@ -18364,10 +11908,11 @@ window.addEventListener('resize', () => hideMentionSuggest());
   /**
    * Datei-Nachricht, die als Bild erscheint: Bild-MIME und – wie in der App – ein Vorschaubild vom Handy (ohne bleibt
    * es die Dateizeile mit Typ und Größe). Gelöscht bzw. „Einmal ansehen“ nie. So kommen Fotos in „Original“ an: Das
-   * Handy schickt sie unverändert als Datei (DesktopApi.sendItems, wie die App).
+   * Handy schickt sie unverändert als Datei (DesktopApi.sendItems, wie die App). Ein GIF ohne Vorschaubild nur, wenn die
+   * Blase es selbst abspielen kann (inlineGif) – sonst bliebe sie leer.
    */
   function showsAsImage(m) {
-    return !!m && m.kind === KIND_FILE && !m.deleted && !m.viewOnce && !!m.file && (m.file.thumb === true || isGif(m.file.mime)) && isImageMime(m.file.mime);
+    return !!m && m.kind === KIND_FILE && !m.deleted && !m.viewOnce && !!m.file && (m.file.thumb === true || inlineGif(m.file)) && isImageMime(m.file.mime);
   }
 
   /** Vollbild aus der Datei selbst: liegt sie ganz auf dem Handy und kann der Browser das Format anzeigen? */
@@ -18408,7 +11953,338 @@ window.addEventListener('resize', () => hideMentionSuggest());
     return w > 0 && h > 0 ? Math.min(1.9, Math.max(0.6, w / h)) : 1;
   }
 
-  return { KIND_FILE, QUALITIES, isImageMime, isGif, attachmentKind, showsAsImage, fullImage, defaultQuality, copySource, needsPng, ratio };
+  return { KIND_FILE, QUALITIES, GIF_INLINE_MAX, isImageMime, isGif, inlineGif, attachmentKind, showsAsImage, fullImage, defaultQuality, copySource, needsPng, ratio };
+});
+
+
+// ---- src/renderer/mediaload.js ----
+'use strict';
+
+/*
+ * Bilder vom Handy laden – die Logik hinter loadMedia und loadAvatar (app.js), ohne DOM:
+ *
+ *   UrlCache  – geladene Bilder (Adresse, Größe, ggf. Blob) mit Obergrenze in Bytes und Einträgen; zuletzt Benutztes
+ *               bleibt, Ältestes fliegt raus. blob:-Adressen werden dabei freigegeben – aber nur, wenn sie gerade nichts
+ *               anzeigt (inUse); sonst später (sweep). Eine neue Fassung unter demselben Schlüssel (Live-Standort an
+ *               neuer Stelle) ersetzt die alte, statt daneben liegen zu bleiben.
+ *   LoadQueue – höchstens n Anfragen zugleich ans Handy, ausdrücklich Gewünschtes (Vollbild, Abspielen, Kopieren) vor dem,
+ *               was nur ins Bild gescrollt ist; vorher lud jede neu gezeichnete Zeile alles auf einmal.
+ *   whenVisible(el, fn) – fn, sobald el (gleich) zu sehen ist (IntersectionObserver); im Verlauf (withRoot) schon kurz
+ *               bevor es ins Bild scrollt; ohne Beobachter sofort. rehome: die Liste wurde neu aufgebaut.
+ *
+ * Läuft in der Oberfläche (window.MeshMediaLoad) und unter Node (test/mediaload.test.js).
+ */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.MeshMediaLoad = api;
+})(globalThis, () => {
+  /** Höchstens so viele Bytes Blobs hält die Oberfläche (Fotos, Vorschaubilder, Profilbilder, Karten …). */
+  const MAX_BYTES = 64 * 1024 * 1024;
+  /** … und so viele Einträge (auch Adressen ohne Blob, etwa meshup-media: am Computer). */
+  const MAX_ENTRIES = 1500;
+  /** Anfragen zugleich ans Handy. */
+  const PARALLEL = 4;
+
+  class UrlCache {
+    /**
+     * @param {{maxBytes?: number, maxEntries?: number, revoke?: (url: string) => void, inUse?: (url: string) => boolean}} options
+     *   revoke: Adresse freigeben (URL.revokeObjectURL); inUse: zeigt gerade etwas diese Adresse?
+     */
+    constructor({ maxBytes = MAX_BYTES, maxEntries = MAX_ENTRIES, revoke = () => {}, inUse = () => false } = {}) {
+      this.maxBytes = maxBytes;
+      this.maxEntries = maxEntries;
+      this.revoke = revoke;
+      this.inUse = inUse;
+      /** Schlüssel → {url, size, blob?, variant}; Reihenfolge = zuletzt benutzt hinten. */
+      this.entries = new Map();
+      /** Herausgenommen, aber noch angezeigt: später freigeben. */
+      this.retired = new Set();
+      this.bytes = 0;
+    }
+
+    get size() {
+      return this.entries.size;
+    }
+
+    /** Eintrag (zuletzt benutzt nach hinten) oder null; variant: nur diese Fassung. */
+    get(key, variant = undefined) {
+      const e = this.entries.get(key);
+      if (!e || (variant !== undefined && e.variant !== variant)) return null;
+      this.entries.delete(key);
+      this.entries.set(key, e);
+      return e;
+    }
+
+    peek(key) {
+      return this.entries.get(key) || null;
+    }
+
+    /** Neuer Eintrag; eine ältere Fassung unter demselben Schlüssel geht (freigegeben, sobald nicht mehr angezeigt). */
+    set(key, entry) {
+      const e = { url: entry.url, size: Math.max(0, Number(entry.size) || 0), blob: entry.blob || null, variant: entry.variant ?? null };
+      const old = this.entries.get(key);
+      if (old) {
+        this.entries.delete(key);
+        this.bytes -= old.size;
+        if (old.url !== e.url) this.retire(old);
+      }
+      this.entries.set(key, e);
+      this.bytes += e.size;
+      this.trim(key);
+      return e;
+    }
+
+    delete(key) {
+      const e = this.entries.get(key);
+      if (!e) return false;
+      this.entries.delete(key);
+      this.bytes -= e.size;
+      this.retire(e);
+      return true;
+    }
+
+    /** Älteste heraus, bis die Grenzen eingehalten sind; Angezeigtes rückt nach hinten (bleibt). keep: der neue Eintrag. */
+    trim(keep = null) {
+      let budget = this.entries.size;
+      while ((this.bytes > this.maxBytes || this.entries.size > this.maxEntries) && budget-- > 0) {
+        const [key, e] = this.entries.entries().next().value;
+        this.entries.delete(key);
+        if (key === keep || this.inUse(e.url)) {
+          this.entries.set(key, e);
+          continue;
+        }
+        this.bytes -= e.size;
+        this.release(e);
+      }
+    }
+
+    /** Ersetzt bzw. entfernt: frei, sobald nichts sie mehr zeigt. */
+    retire(e) {
+      if (this.inUse(e.url)) this.retired.add(e);
+      else this.release(e);
+    }
+
+    release(e) {
+      this.retired.delete(e);
+      if (typeof e.url === 'string' && e.url.startsWith('blob:')) this.revoke(e.url);
+    }
+
+    /** Zurückgestellte freigeben, die nicht mehr angezeigt werden; Grenzen erneut prüfen. */
+    sweep() {
+      for (const e of [...this.retired]) if (!this.inUse(e.url)) this.release(e);
+      this.trim();
+    }
+
+    /** Alles freigeben (abgemeldet). */
+    clear() {
+      for (const e of this.entries.values()) this.release(e);
+      for (const e of [...this.retired]) this.release(e);
+      this.entries.clear();
+      this.bytes = 0;
+    }
+  }
+
+  class LoadQueue {
+    constructor(parallel = PARALLEL) {
+      this.parallel = parallel;
+      this.running = 0;
+      this.urgent = [];
+      this.lazy = [];
+    }
+
+    get waiting() {
+      return this.urgent.length + this.lazy.length;
+    }
+
+    /** task() wenn ein Platz frei ist; urgent zuerst. Liefert dessen Ergebnis. */
+    run(task, { urgent = false } = {}) {
+      return new Promise((resolve, reject) => {
+        (urgent ? this.urgent : this.lazy).push({ task, resolve, reject });
+        this.pump();
+      });
+    }
+
+    pump() {
+      while (this.running < this.parallel && (this.urgent.length || this.lazy.length)) {
+        const job = this.urgent.shift() || this.lazy.shift();
+        this.running++;
+        let result;
+        try {
+          result = Promise.resolve(job.task());
+        } catch (e) {
+          result = Promise.reject(e);
+        }
+        result.then(job.resolve, job.reject).finally(() => {
+          this.running--;
+          this.pump();
+        });
+      }
+    }
+  }
+
+  /** Abstand, ab dem ein Element als „gleich zu sehen“ gilt: im Fenster bzw. in einer Liste (Verlauf) davor und dahinter. */
+  const VIEWPORT_MARGIN = '300px 0px';
+  const LIST_MARGIN = '600px 0px';
+  /** Beobachter je Liste (Wurzel) bzw. für das Fenster (null); dazu, was dort noch wartet (für rehome). */
+  const observers = new WeakMap();
+  let viewport = null;
+  const watching = new WeakMap();
+  const waiting = new WeakMap();
+  /** Liste, deren Zeilen gerade gebaut werden (withRoot) – Bilder darin laden schon kurz bevor sie ins Bild scrollen. */
+  let buildRoot = null;
+
+  function observerFor(root) {
+    const known = root ? observers.get(root) : viewport;
+    if (known) return known;
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          if (!e.isIntersecting) continue;
+          io.unobserve(e.target);
+          watching.get(io)?.delete(e.target);
+          const list = waiting.get(e.target);
+          waiting.delete(e.target);
+          for (const f of list || []) f();
+        }
+      },
+      { root: root || null, rootMargin: root ? LIST_MARGIN : VIEWPORT_MARGIN },
+    );
+    watching.set(io, new Set());
+    if (root) observers.set(root, io);
+    else viewport = io;
+    return io;
+  }
+
+  /**
+   * fn(), sobald el (gleich) zu sehen ist – einmal. Auch für Elemente, die erst noch eingehängt werden. root: die
+   * scrollende Liste, in der el steht (Standard: die von withRoot, sonst das Fenster). Ohne IntersectionObserver (Node)
+   * gleich.
+   */
+  function whenVisible(el, fn, root = buildRoot) {
+    if (!el || typeof IntersectionObserver !== 'function') {
+      fn();
+      return;
+    }
+    const list = waiting.get(el);
+    if (list) {
+      list.push(fn);
+      return;
+    }
+    waiting.set(el, [fn]);
+    const io = observerFor(root);
+    watching.get(io).add(el);
+    io.observe(el);
+  }
+
+  /** fn() bauen lassen, während Bilder darin zur Liste root gehören (whenVisible). */
+  function withRoot(root, fn) {
+    const prev = buildRoot;
+    buildRoot = root;
+    try {
+      return fn();
+    } finally {
+      buildRoot = prev;
+    }
+  }
+
+  /**
+   * Die Liste wurde ersetzt: Was in from noch auf Sichtbarkeit wartet, zieht mit den Zeilen nach to um. Ohne to (anderer
+   * Chat, die Zeilen sind weg) wird nur aufgeräumt.
+   */
+  function rehome(from, to) {
+    const old = from && observers.get(from);
+    if (!old || from === to) return;
+    const els = [...watching.get(old)];
+    old.disconnect();
+    observers.delete(from);
+    if (!to) return;
+    const io = observerFor(to);
+    for (const el of els) {
+      if (!waiting.has(el)) continue;
+      watching.get(io).add(el);
+      io.observe(el);
+    }
+  }
+
+  return { MAX_BYTES, MAX_ENTRIES, PARALLEL, UrlCache, LoadQueue, whenVisible, withRoot, rehome };
+});
+
+
+// ---- src/renderer/localcap.js ----
+'use strict';
+
+/*
+ * Gemerktes je Nachricht im localStorage begrenzen – nachgerechnete Wellenformen („voicewave:<id>“, app.js) und ob ein
+ * Video Ton hat („videoaudio:<id>“, video.js). Bisher wuchs beides mit jeder Nachricht, die man je angesehen hat. Jetzt
+ * merkt sich ein Verzeichnis („<präfix>#index“) die Reihenfolge; über max gehen die ältesten. Einträge von früher (ohne
+ * Verzeichnis) zählen beim ersten Mal mit. Speicher gesperrt oder voll: dann eben nicht gemerkt.
+ *
+ * Läuft in der Oberfläche (window.MeshLocalCap) und unter Node (test/localcap.test.js).
+ */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.MeshLocalCap = api;
+})(globalThis, () => {
+  const indexes = new WeakMap();
+
+  function indexKey(prefix) {
+    return `${prefix}#index`;
+  }
+
+  /** Reihenfolge der Kennungen (älteste vorn), einmal je Speicher und Präfix gelesen bzw. aus den Schlüsseln aufgebaut. */
+  function index(storage, prefix) {
+    let byPrefix = indexes.get(storage);
+    if (!byPrefix) indexes.set(storage, (byPrefix = new Map()));
+    if (byPrefix.has(prefix)) return byPrefix.get(prefix);
+    let ids = null;
+    try {
+      const saved = JSON.parse(storage.getItem(indexKey(prefix)) || 'null');
+      if (Array.isArray(saved)) ids = saved.filter((x) => typeof x === 'string');
+    } catch {
+      ids = null;
+    }
+    if (!ids) {
+      ids = [];
+      try {
+        for (let i = 0; i < storage.length; i++) {
+          const k = storage.key(i);
+          if (k && k.startsWith(prefix) && k !== indexKey(prefix)) ids.push(k.slice(prefix.length));
+        }
+      } catch {
+        // gesperrt
+      }
+    }
+    byPrefix.set(prefix, ids);
+    return ids;
+  }
+
+  /** Wert unter prefix + id merken; über max die ältesten löschen. */
+  function set(storage, prefix, id, value, max) {
+    if (!storage) return;
+    const ids = index(storage, prefix);
+    const at = ids.indexOf(id);
+    if (at >= 0) ids.splice(at, 1);
+    ids.push(id);
+    try {
+      while (ids.length > max) storage.removeItem(prefix + ids.shift());
+      storage.setItem(prefix + id, value);
+      storage.setItem(indexKey(prefix), JSON.stringify(ids));
+    } catch {
+      // voll oder gesperrt – dann nur für diese Sitzung
+    }
+  }
+
+  function get(storage, prefix, id) {
+    try {
+      return storage?.getItem(prefix + id) ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  return Object.freeze({ set, get });
 });
 
 
@@ -19110,12 +12986,9 @@ function stamp(time) {
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
 }
 
-/** Bytes eines vom Handy geladenen Bildes (aus dem Zwischenspeicher der Oberfläche). */
-async function mediaBytes(key, params) {
-  await loadMedia(key, params);
-  const blob = S.blobs.get(key);
-  if (!blob) throw new Error(t('photo_unavailable'));
-  return new Uint8Array(await blob.arrayBuffer());
+/** Bytes eines vom Handy geladenen Bildes (aus dem Zwischenspeicher der Oberfläche bzw. am Computer von der Platte). */
+function mediaBytes(key, params) {
+  return mediaBytesOf(key, params);
 }
 
 async function copyImageMessage(m) {
@@ -19272,9 +13145,12 @@ function viewerImageFile(m, still) {
   // Durchsichtiges (PNG) auf Schachbrett statt auf dem abgedunkelten Chat dahinter.
   const img = h('img', { alt: '', class: 'v-checker' });
   let full = false;
-  loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true })
-    .then((url) => { if (still() && !full) setImageSource(img, url); })
-    .catch(() => {});
+  // Ohne Vorschaubild (GIF) gleich die Datei – „media“ hätte nichts.
+  if (m.file?.thumb) {
+    loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true })
+      .then((url) => { if (still() && !full) setImageSource(img, url); })
+      .catch(() => {});
+  }
   if (MeshImageFile.fullImage(m.file)) {
     api.mediaFile({ message: m.id }, m.file.name || 'image')
       .then(({ url }) => {
@@ -19874,7 +13750,7 @@ function recordingBar() {
 
 // ---- src/renderer/video.js ----
 'use strict';
-/* global api, S, h, icon, t, errorText, bytes, duration, loadMedia, openViewer, openMessageFile, phoneProgress, MeshVideoState, pauseMusic, setImageSource, pauseLoudNote */
+/* global api, S, h, icon, t, errorText, bytes, duration, loadMedia, lazyImage, MeshLocalCap, openViewer, openMessageFile, phoneProgress, MeshVideoState, pauseMusic, setImageSource, pauseLoudNote */
 
 /*
  * Videos im Chat wie bei Telegram am Computer: Vorschaubild mit Play-Knopf, Dauer und Größe; ein Klick
@@ -19901,6 +13777,8 @@ const RING_C = 2 * Math.PI * 21;
 /** So lange bleibt die Leiste nach der letzten Mausbewegung stehen, während das Video läuft. */
 const UI_HIDE_MS = 2500;
 const AUDIO_STORE = 'videoaudio:';
+/** So viele Videos merkt sich die Oberfläche, ob sie Ton haben (die ältesten gehen, localcap.js). */
+const AUDIO_STORE_MAX = 1000;
 
 /**
  * Spieler je Nachricht (in der Blase oder in der Vollbildansicht); viewer: der in der Vollbildansicht;
@@ -19916,7 +13794,7 @@ function videoRatio(f) {
 /** Ob das Video Ton hat: hier schon festgestellt, vom Handy gemeldet (file.audio) oder null. */
 function knownAudio(m) {
   try {
-    const v = localStorage.getItem(AUDIO_STORE + m.id);
+    const v = MeshLocalCap.get(localStorage, AUDIO_STORE, m.id);
     if (v === '1' || v === '0') return v === '1';
   } catch {
     // gesperrt – dann eben nicht gemerkt
@@ -19926,9 +13804,9 @@ function knownAudio(m) {
 
 function rememberAudio(id, audio) {
   try {
-    localStorage.setItem(AUDIO_STORE + id, audio ? '1' : '0');
+    MeshLocalCap.set(localStorage, AUDIO_STORE, id, audio ? '1' : '0', AUDIO_STORE_MAX);
   } catch {
-    // voll oder gesperrt
+    // gesperrt
   }
 }
 
@@ -20000,7 +13878,7 @@ function idleBox(m) {
     e.stopPropagation();
     startPlayer(createPlayer(m, box, 'bubble'));
   };
-  if (f.thumb) loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true }).then((url) => setImageSource(img, url)).catch(() => {});
+  if (f.thumb) lazyImage(box, `${m.id}#thumb`, () => loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true }, { urgent: false }), (url) => setImageSource(img, url));
   observeBox(box);
   return box;
 }
@@ -20553,6 +14431,13 @@ function viewerVideo(m) {
   }
   p.place = 'viewer';
   VP.viewer = p;
+  // GIF-artige laufen im Vollbild immer (stumm in Schleife) – auch wenn sie in der Blase gerade angehalten waren
+  // (weggescrollt).
+  if (p.gif && !p.dead && p.state !== 'loading' && (p.video.paused || p.video.ended)) {
+    p.autoPaused = false;
+    if (p.video.getAttribute('src')) playVideo(p);
+    else startPlayer(p);
+  }
   syncPlayer(p);
   requestAnimationFrame(() => {
     if (p.box.isConnected) p.box.focus({ preventScroll: true });
@@ -20684,7 +14569,7 @@ document.addEventListener('fullscreenchange', () => {
 
 // ---- src/renderer/videonote.js ----
 'use strict';
-/* global api, S, h, icon, t, duration, loadMedia, setImageSource, phoneProgress, fetchToPhone, pauseVideos, pauseMusic,
+/* global api, S, h, icon, t, duration, loadMedia, lazyImage, setImageSource, phoneProgress, fetchToPhone, pauseVideos, pauseMusic,
    senderEl, reactionsEl, noteHeadEl, broadcastMark, statusTick, fmtTime, MeshVideoNoteState, MeshVideoState */
 
 /*
@@ -20748,7 +14633,7 @@ function noteBox(m) {
     e.preventDefault();
     tapNote(wrap);
   });
-  if (m.file?.thumb) loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true }).then((url) => setImageSource(img, url)).catch(() => {});
+  if (m.file?.thumb) lazyImage(wrap, `${m.id}#thumb`, () => loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true }, { urgent: false }), (url) => setImageSource(img, url));
   wrap._m = m;
   syncNote(wrap, m);
   observeNote(wrap);
@@ -21218,6 +15103,75 @@ window.addEventListener('resize', () => sizeNotes());
 });
 
 
+// ---- src/renderer/partial.js ----
+'use strict';
+
+/*
+ * Teil-Updates vom Handy (Stufe 28, DesktopDiff.kt) in den Stand der Oberfläche einarbeiten:
+ *
+ *   chats(current, changed, order)       → ganze Chatliste in der Reihenfolge order; null, wenn ein Chat fehlt (dann fragt
+ *                                           die Oberfläche die ganze Liste an)
+ *   messages(current, changed, removed, stillPending)
+ *                                         → Verlauf mit ersetzten bzw. neu einsortierten Nachrichten, ohne die entfernten;
+ *                                           eben geschriebene, die das Handy noch nicht kennt, bleiben unten (stillPending
+ *                                           aus delivery.js)
+ *
+ * Läuft in der Oberfläche (window.MeshPartial) und unter Node (test/partial.test.js).
+ */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.MeshPartial = api;
+})(globalThis, () => {
+  function chats(current, changed, order) {
+    if (!Array.isArray(order)) return null;
+    const byId = new Map((current || []).map((c) => [c.id, c]));
+    for (const c of changed || []) if (c && typeof c.id === 'string') byId.set(c.id, c);
+    const out = [];
+    for (const id of order) {
+      const c = byId.get(id);
+      if (!c) return null;
+      out.push(c);
+    }
+    return out;
+  }
+
+  const isPending = (m) => String(m.id).startsWith('pending-');
+
+  function messages(current, changed, removed = [], stillPending = () => []) {
+    const list = current || [];
+    const incoming = (changed || []).filter((m) => m && typeof m.id === 'string');
+    const pending = stillPending(list, incoming);
+    const gone = new Set(removed || []);
+    const fresh = new Map(incoming.map((m) => [m.id, m]));
+    const kept = [];
+    for (const m of list) {
+      if (isPending(m) || gone.has(m.id)) continue;
+      const next = fresh.get(m.id);
+      if (next) {
+        kept.push(next);
+        fresh.delete(m.id);
+      } else {
+        kept.push(m);
+      }
+    }
+    const added = [...fresh.values()];
+    let out = kept;
+    if (added.length) {
+      out = [...kept, ...added];
+      // Meist kommen neue ganz unten an; sonst nach der Zeit einsortieren (stabil – Gleichzeitige bleiben in ihrer Folge).
+      const last = kept.length ? kept[kept.length - 1].time || 0 : -Infinity;
+      if (added.some((m) => (m.time || 0) < last) || added.some((m, i) => i > 0 && (m.time || 0) < (added[i - 1].time || 0))) {
+        out = out.map((m, i) => [m, i]).sort((a, b) => (a[0].time || 0) - (b[0].time || 0) || a[1] - b[1]).map(([m]) => m);
+      }
+    }
+    return [...out, ...pending];
+  }
+
+  return Object.freeze({ chats, messages });
+});
+
+
 // ---- src/renderer/musicinfo.js ----
 'use strict';
 
@@ -21316,7 +15270,7 @@ window.addEventListener('resize', () => sizeNotes());
 
 // ---- src/renderer/music.js ----
 'use strict';
-/* global api, S, h, icon, t, toast, errorText, bytes, loadMedia, saveMessageFile, openMessageFile, fetchToPhone, phoneProgress,
+/* global api, S, h, icon, t, toast, errorText, bytes, loadMedia, lazyImage, saveMessageFile, openMessageFile, fetchToPhone, phoneProgress,
    pauseVideos, downloadBar, speedLabel, VOICE_SPEEDS, MeshMusicInfo, setImageSource, MeshAudioDevices */
 
 /*
@@ -21374,13 +15328,12 @@ function musicEl(m) {
   // Cover aus den Tags (neuere Apps) bzw. das Vorschaubild, das der Absender mitschickte (auch ältere Apps).
   const coverParams = info.cover ? { message: m.id, cover: true } : f.thumb ? { message: m.id, thumb: true } : null;
   if (coverParams) {
-    loadMedia(`${m.id}#${info.cover ? 'cover' : 'thumb'}`, coverParams)
-      .then((url) => {
-        const img = h('img', { alt: t('music_cover'), draggable: 'false' });
-        setImageSource(img, url);
-        cover.replaceChildren(img);
-      })
-      .catch(() => {});
+    const key = `${m.id}#${info.cover ? 'cover' : 'thumb'}`;
+    lazyImage(cover, key, () => loadMedia(key, coverParams, { urgent: false }), (url) => {
+      const img = h('img', { alt: t('music_cover'), draggable: 'false' });
+      setImageSource(img, url);
+      cover.replaceChildren(img);
+    });
   }
   const title = MI.title(info.title, name);
   const btn = h('button', { class: 'play', title: t('play') }, icon('play'));
@@ -23938,7 +17891,8 @@ async function jumpTo(chat, messageId) {
       const ids = new Set(r.messages.map((m) => m.id));
       S.msgs = [...r.messages, ...S.msgs.filter((m) => !ids.has(m.id) && m.time > (r.messages.at(-1)?.time ?? 0))];
       S.hasMore = r.hasMore;
-      renderMessages();
+      // Ungekürzt: Die Nachricht, zu der es geht, liegt weit oben (renderMessages kürzt sonst am Ende).
+      renderMessages(false, { trim: false });
     } catch (e) {
       toast(errorText(e));
       return;
@@ -25372,20 +19326,15 @@ async function textStoryImage(s) {
   }
 }
 
+/** Foto eines Status – wie Bilder im Chat zwischengespeichert (mediaload.js: begrenzt, am Computer auf der Platte). */
 function loadStoryMedia(s) {
-  const key = `story:${s.id}`;
-  if (!S.media.has(key)) {
-    const p = api.rpc('storyMedia', { story: s.id }).then((r) => URL.createObjectURL(b64ToBlob(r.data, r.mime)));
-    p.catch(() => S.media.delete(key));
-    S.media.set(key, p);
-  }
-  return S.media.get(key);
+  return cachedMedia(`story:${s.id}`, () => fetchMedia('storyMedia', { story: s.id }));
 }
 
 
 // ---- src/renderer/nav.js ----
 'use strict';
-/* global S, h, icon, t, api, avatar, toast, errorText, canUse, lockTitle, closeFloating, renderSidebar, renderConversation, openChat,
+/* global S, h, icon, t, api, avatar, toast, errorText, canUse, lockTitle, isDark, closeFloating, renderSidebar, renderConversation, openChat,
    chatTime, shortIdText, placeNear, menuButton, openAvatarViewer, openRelinkDialog, confirmUnlink, themeChoice, setTheme, netBadge,
    startCall, groupCallDialog, callBusy, callsAvailable, toggledShut, MeshEmoticons, MeshAudioDevices */
 
@@ -25412,9 +19361,31 @@ function currentSection() {
 
 // ------------------------------------------------------------------ Leiste
 
+/** Leiste nur neu bauen, wenn sich etwas an ihr ändert – sie kam mit jeder Chatliste vom Handy (bis zu fünf je Sekunde). */
 function refreshRail() {
   const rail = document.getElementById('rail');
-  if (rail) rail.replaceChildren(...railItems());
+  if (!rail) return;
+  const st = S.app || {};
+  const me = S.profile;
+  const sig = JSON.stringify([
+    currentSection(),
+    S.chats.filter((c) => c.unread > 0 && !c.muted).length,
+    (S.stories || []).some((a) => !a.mine && a.unseen && !a.muted),
+    !!st.connected,
+    lockTitle('status', t('status')),
+    lockTitle('callLog', t('calls')),
+    canUse('status'),
+    canUse('callLog'),
+    missedCalls(),
+    me?.avatarId ?? null,
+    me?.name ?? null,
+    me?.key ?? null,
+    st.phone?.name ?? null,
+    isDark(),
+  ]);
+  if (rail._sig === sig && rail.childElementCount) return;
+  rail._sig = sig;
+  rail.replaceChildren(...railItems());
 }
 
 function railItems() {
@@ -26120,7 +20091,7 @@ function openCallChat(c) {
 
 // ---- src/renderer/gallery.js ----
 'use strict';
-/* global S, h, icon, t, api, toast, errorText, canUse, loadMedia, setImageSource, openPanel, renderPanel, openViewer, openMessageFile,
+/* global S, h, icon, t, api, toast, errorText, canUse, loadMedia, mediaSource, setImageSource, openPanel, renderPanel, openViewer, openMessageFile,
    saveMessageFile, jumpTo, closePanel, bytes, duration, isVideo, KIND, MeshImageFile, MeshI18n */
 
 /*
@@ -26251,29 +20222,49 @@ async function loadGallery() {
   if (g.more && nearEnd(el)) loadGallery();
 }
 
+/**
+ * Einträge in die Übersicht bringen. Neue Seiten werden nur angehängt (Monat bzw. Liste fortgesetzt) – vorher entstanden
+ * bei jeder Seite alle Kacheln neu. body._shown zählt, was schon steht; ein neuer Aufbau der Leiste beginnt von vorn.
+ */
 function fillGallery(body) {
   const g = S.gallery;
+  body.querySelector(':scope > .gallery-more')?.remove();
   if (!g.items.length) {
+    body._shown = 0;
     body.replaceChildren(g.more ? h('div', { class: 'spinner center' }) : h('div', { class: 'empty-list' }, t(`gallery_empty_${g.tab}`)));
     return;
   }
-  const scroll = body.scrollTop;
-  if (g.tab === 'media') body.replaceChildren(...mediaSections(g.items));
-  else body.replaceChildren(h('div', { class: 'gallery-list' }, g.items.map(g.tab === 'docs' ? docRow : linkRow)));
+  if (!body._shown || body._tab !== g.tab || body._shown > g.items.length) {
+    body._shown = 0;
+    body._tab = g.tab;
+    body.replaceChildren();
+  }
+  const fresh = g.items.slice(body._shown);
+  body._shown = g.items.length;
+  if (g.tab === 'media') appendMediaSections(body, fresh);
+  else {
+    const list = body.querySelector(':scope > .gallery-list') || body.appendChild(h('div', { class: 'gallery-list' }));
+    list.append(...fresh.map(g.tab === 'docs' ? docRow : linkRow));
+  }
   if (g.more) body.append(h('div', { class: 'gallery-more' }, h('div', { class: 'spinner center' })));
-  body.scrollTop = scroll;
 }
 
-/** Raster je Monat, neueste zuerst – wie die Galerie am Handy. */
-function mediaSections(items) {
-  const fmt = new Intl.DateTimeFormat(MeshI18n.locale, { month: 'long', year: 'numeric' });
-  const groups = [];
+const galleryMonth = new Intl.DateTimeFormat(MeshI18n.locale, { month: 'long', year: 'numeric' });
+
+/** Raster je Monat, neueste zuerst – wie die Galerie am Handy; ein angefangener Monat wird fortgesetzt. */
+function appendMediaSections(body, items) {
+  let grid = [...body.querySelectorAll(':scope > .gallery-grid')].pop() || null;
+  let label = grid?._label ?? null;
   for (const m of items) {
-    const label = fmt.format(new Date(m.time));
-    if (groups.at(-1)?.label !== label) groups.push({ label, items: [] });
-    groups.at(-1).items.push(m);
+    const month = galleryMonth.format(new Date(m.time));
+    if (month !== label) {
+      label = month;
+      grid = h('div', { class: 'gallery-grid' });
+      grid._label = month;
+      body.append(h('div', { class: 'list-label gallery-month' }, month), grid);
+    }
+    grid.append(galleryTile(m, () => openGalleryViewer(m.id)));
   }
-  return groups.flatMap((gr) => [h('div', { class: 'list-label gallery-month' }, gr.label), h('div', { class: 'gallery-grid' }, gr.items.map((m) => galleryTile(m, () => openGalleryViewer(m.id))))]);
 }
 
 function isGalleryVideo(m) {
@@ -26317,11 +20308,13 @@ function pumpGallery() {
   }
 }
 
-/** Foto bzw. Vorschaubild einer Kachel; null, wenn es keins gibt (Video ohne Vorschaubild). */
+/**
+ * Bild einer Kachel: Fotos verkleinert vom Handy, Dateien und Videos ihr Vorschaubild, GIFs ohne Vorschaubild die Datei –
+ * dieselben wie im Chat (mediaSource, app.js), also aus demselben Zwischenspeicher. null, wenn es keins gibt.
+ */
 function tileSource(m) {
-  if (m.kind === KIND.IMAGE) return () => loadMedia(m.id, { message: m.id });
-  if (m.file?.thumb) return () => loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true });
-  return null;
+  const source = mediaSource(m);
+  return source ? () => source.load(false) : null;
 }
 
 /** Quadratische Kachel: Foto bzw. Vorschaubild, Videos mit Dauer; ohne Bild ein Symbol. */
@@ -28490,182 +22483,6 @@ async function shareLocation(m, duration) {
 }
 
 
-// ---- src/renderer/mapmath.js ----
-'use strict';
-
-/*
- * Rechnung der Karte am Computer (map.js) wie location.MapTiles und ui.location.OsmMap in der App: Web-Mercator mit
- * 256-px-Kacheln, stufenloser Zoom (gezeichnet mit den Kacheln der nächsten ganzen Stufe, passend skaliert), Einpassen
- * mehrerer Punkte, Verschieben um Bildschirmpixel, Zoomen um einen festen Punkt, Entfernungen wie in der App.
- *
- * Eine Kamera ist {lat, lon, zoom}; Bildschirmkoordinaten zählen ab der linken oberen Ecke der Karte.
- *
- * Läuft in der Oberfläche (window.MeshMapMath) und unter Node (test/mapmath.test.js).
- */
-(function (root, factory) {
-  const api = factory();
-  if (typeof module === 'object' && module.exports) module.exports = api;
-  else root.MeshMapMath = api;
-})(globalThis, () => {
-  const TILE = 256;
-  /** Höchste Stufe der OSM-Kacheln; weiter hinein wird die letzte vergrößert (wie osmdroid). */
-  const TILE_MAX_ZOOM = 19;
-  /** Grenzen der Kamera und des Einpassens wie OsmMapState in der App. */
-  const MIN_ZOOM = 3;
-  const MAX_ZOOM = 19;
-  const FIT_MAX_ZOOM = 16.5;
-  const FOCUS_ZOOM = 16;
-  /** Beim Öffnen einer Standort-Nachricht: wer weiter weg ist, bleibt erst einmal außerhalb des Ausschnitts. */
-  const NEARBY_FIT_M = 50000;
-  /** Ohne jeden Standort: Deutschland. */
-  const FALLBACK = Object.freeze({ lat: 51.1657, lon: 10.4515, zoom: 5 });
-  const MAX_LATITUDE = 85.05112878;
-  const EARTH_RADIUS_M = 6371008.8;
-  const EQUATOR_M = 40075016.686;
-
-  const clampLat = (lat) => Math.min(MAX_LATITUDE, Math.max(-MAX_LATITUDE, lat));
-  const clampZoom = (z) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
-
-  /** Längengrad in [-180, 180). */
-  function wrapLon(lon) {
-    return ((((lon + 180) % 360) + 360) % 360) - 180;
-  }
-
-  /** Weltkoordinate 0…1 (Westen → Osten bzw. Norden → Süden). */
-  function unitX(lon) {
-    return (wrapLon(lon) + 180) / 360;
-  }
-
-  function unitY(lat) {
-    const s = Math.sin((clampLat(lat) * Math.PI) / 180);
-    return Math.min(1, Math.max(0, 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)));
-  }
-
-  function unitToLat(y) {
-    return (Math.atan(Math.sinh(Math.PI * (1 - 2 * Math.min(1, Math.max(0, y))))) * 180) / Math.PI;
-  }
-
-  function unitToLon(x) {
-    return wrapLon(x * 360 - 180);
-  }
-
-  /** Kantenlänge der Weltkarte in Pixeln bei [zoom]. */
-  function worldSize(zoom) {
-    return TILE * 2 ** zoom;
-  }
-
-  /**
-   * Punkt ([lat], [lon]) auf dem Bildschirm (Karte [w] × [h]) – über die Datumsgrenze hinweg an der näheren Stelle.
-   */
-  function toScreen(cam, w, h, lat, lon) {
-    const world = worldSize(cam.zoom);
-    let dx = (unitX(lon) - unitX(cam.lon)) * world;
-    if (dx > world / 2) dx -= world;
-    else if (dx < -world / 2) dx += world;
-    return { x: w / 2 + dx, y: h / 2 + (unitY(lat) - unitY(cam.lat)) * world };
-  }
-
-  /** Was unter dem Bildschirmpunkt ([x], [y]) liegt. */
-  function fromScreen(cam, w, h, x, y) {
-    const world = worldSize(cam.zoom);
-    return { lat: unitToLat(unitY(cam.lat) + (y - h / 2) / world), lon: unitToLon(unitX(cam.lon) + (x - w / 2) / world) };
-  }
-
-  /** Dieselbe Kamera, um [dx] × [dy] Bildschirmpixel verschoben (positiv: nach Osten bzw. Süden) – wie MapTiles.shift. */
-  function shift(cam, dx, dy) {
-    const world = worldSize(cam.zoom);
-    return { lat: unitToLat(unitY(cam.lat) + dy / world), lon: unitToLon(unitX(cam.lon) + dx / world), zoom: cam.zoom };
-  }
-
-  /** Auf [zoom] zoomen, sodass der Bildschirmpunkt ([px], [py]) an seiner Stelle bleibt (Mausrad, Doppelklick). */
-  function zoomAround(cam, w, h, px, py, zoom) {
-    const z = clampZoom(zoom);
-    const at = fromScreen(cam, w, h, px, py);
-    const world = worldSize(z);
-    return { lat: unitToLat(unitY(at.lat) - (py - h / 2) / world), lon: unitToLon(unitX(at.lon) - (px - w / 2) / world), zoom: z };
-  }
-
-  /**
-   * Kamera, bei der alle [points] ({lat, lon}) in eine Fläche [w] × [h] passen – wie MapTiles.fit: Zoom höchstens
-   * [maxZoom], mindestens [minZoom]. null ohne Punkte bzw. Fläche.
-   */
-  function fit(points, w, h, minZoom = MIN_ZOOM, maxZoom = FIT_MAX_ZOOM) {
-    if (!points.length || w <= 0 || h <= 0) return null;
-    const xs = points.map((p) => unitX(p.lon));
-    const ys = points.map((p) => unitY(p.lat));
-    const dx = Math.max(...xs) - Math.min(...xs);
-    const dy = Math.max(...ys) - Math.min(...ys);
-    const zx = dx > 0 ? Math.log2(w / (dx * TILE)) : Infinity;
-    const zy = dy > 0 ? Math.log2(h / (dy * TILE)) : Infinity;
-    const zoom = Math.max(minZoom, Math.min(zx, zy, maxZoom));
-    return { lat: unitToLat((Math.max(...ys) + Math.min(...ys)) / 2), lon: unitToLon((Math.max(...xs) + Math.min(...xs)) / 2), zoom };
-  }
-
-  /**
-   * Kacheln, die die Karte [w] × [h] bei [cam] zeigt: Stufe [z] (die nächste ganze, höchstens 19), Maßstab [scale] und je
-   * Kachel {key, x (umgebrochen), y, left, top, size} in Bildschirmpixeln. Jenseits der Grenzbreite gibt es keine.
-   */
-  function tiles(cam, w, h) {
-    const z = Math.max(0, Math.min(TILE_MAX_ZOOM, Math.round(cam.zoom)));
-    const scale = 2 ** (cam.zoom - z);
-    const size = TILE * scale;
-    const count = 2 ** z;
-    const cx = unitX(cam.lon) * count * TILE * scale;
-    const cy = unitY(cam.lat) * count * TILE * scale;
-    const left = cx - w / 2;
-    const top = cy - h / 2;
-    const out = [];
-    for (let ty = Math.floor(top / size); ty <= Math.floor((top + h - 1) / size); ty++) {
-      if (ty < 0 || ty >= count) continue;
-      for (let tx = Math.floor(left / size); tx <= Math.floor((left + w - 1) / size); tx++) {
-        const x = ((tx % count) + count) % count;
-        out.push({ key: `${z}/${x}/${ty}`, z, x, y: ty, left: tx * size - left, top: ty * size - top, size });
-      }
-    }
-    return { z, scale, tiles: out };
-  }
-
-  /** Meter je Bildschirmpixel bei [lat] und [zoom]. */
-  function metersPerPixel(lat, zoom) {
-    return (EQUATOR_M * Math.cos((clampLat(lat) * Math.PI) / 180)) / worldSize(zoom);
-  }
-
-  /** Entfernung in Metern wie distanceMeters in der App (Haversine). */
-  function distanceMeters(lat1, lon1, lat2, lon2) {
-    const rad = Math.PI / 180;
-    const p1 = lat1 * rad;
-    const p2 = lat2 * rad;
-    const dp = p2 - p1;
-    const dl = (lon2 - lon1) * rad;
-    const a = Math.sin(dp / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) ** 2;
-    return 2 * EARTH_RADIUS_M * Math.asin(Math.sqrt(Math.min(1, a)));
-  }
-
-  /** „40 m“, „350 m“, „1,2 km“ bzw. „1.2 km“, „12 km“ – grob gerundet wie formatDistance in der App. */
-  function formatDistance(meters, locale = 'de') {
-    const m = Math.max(0, meters);
-    if (m < 95) return `${Math.max(10, Math.round(m / 10) * 10)} m`;
-    if (m < 975) return `${Math.round(m / 50) * 50} m`;
-    if (m < 9950) return `${(m / 1000).toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} km`;
-    return `${Math.round(m / 1000)} km`;
-  }
-
-  /** Kamera zwischen [a] und [b] beim Anteil [t] (0…1) – auf dem kürzeren Weg über die Datumsgrenze. */
-  function between(a, b, t) {
-    let dx = unitX(b.lon) - unitX(a.lon);
-    if (dx > 0.5) dx -= 1;
-    else if (dx < -0.5) dx += 1;
-    return { lat: unitToLat(unitY(a.lat) + (unitY(b.lat) - unitY(a.lat)) * t), lon: unitToLon(unitX(a.lon) + dx * t), zoom: a.zoom + (b.zoom - a.zoom) * t };
-  }
-
-  return Object.freeze({
-    TILE, TILE_MAX_ZOOM, MIN_ZOOM, MAX_ZOOM, FIT_MAX_ZOOM, FOCUS_ZOOM, NEARBY_FIT_M, FALLBACK, clampZoom, wrapLon, unitX, unitY,
-    unitToLat, unitToLon, worldSize, toScreen, fromScreen, shift, zoomAround, fit, tiles, metersPerPixel, distanceMeters,
-    formatDistance, between,
-  });
-});
-
-
 // ---- src/renderer/mappeople.js ----
 'use strict';
 
@@ -28792,51 +22609,18 @@ async function shareLocation(m, duration) {
 });
 
 
-// ---- src/renderer/map.js ----
+// ---- src/renderer/maplive.js ----
 'use strict';
-/* global api, S, h, icon, t, toast, errorText, overlayRoot, isDark, javaHash, initialsOf, INITIALS_DARK, INITIALS_LIGHT, loadAvatar,
-   fmtTime, fmtShort, sameDay, canUse, avatar, closeFloating, LOCALE, MeshMapMath, MeshMapPeople */
+/* global api, S, t, canUse, MeshMapPeople, MeshLazy, MapView */
 
 /*
- * Karte am Computer wie in der App (ui.location.LocationViewScreen; Stufe 24, phonecompat.js „liveMap“): Ein Klick auf
- * einen Standort im Chat öffnet sie, „Live-Standorte“ im Menü zeigt alle, die gerade ihren Standort mit mir teilen.
- *
- *  - Kacheln von OpenStreetMap kommen vom Handy (api.mapTile → „mapTile“); die Oberfläche lädt nichts selbst aus dem
- *    Netz. Im Dunkeln dieselbe Umfärbung wie in der App (Helligkeit umgekehrt, Farbton behalten, abgedunkelt, blaugrau
- *    getönt), im Hellen leicht entsättigt. Sind Kartenausschnitte am Handy aus: neutrales Raster mit Hinweis.
- *  - Nadeln mit Profilbild (bzw. Initialen) in der Akzentfarbe, laufende Live-Standorte mit pulsierendem Ring, Veraltete
- *    und Beendete grau, Genauigkeitskreise, Namensschild über der gewählten; neue Positionen gleiten hin (MarkerOverlay).
- *  - Der eigene Standort als blauer Punkt: der dieses Computers (Browser-Standort, nur nach Erlaubnis, verlässt den
- *    Computer nicht – wie der Gerätestandort in der App), sonst die eigene Freigabe.
- *  - Rechts „Auf der Karte“ mit Status, Entfernung und „Beenden“ für die eigene Freigabe („liveStop“).
- *
- * Verschieben mit der Maus bzw. dem Finger, Zoomen mit dem Mausrad, Doppelklick, zwei Fingern, den Knöpfen und + / −.
+ * Laufende Live-Standorte (Stufe 24) und der Weg zur Karte – der Teil, den die Oberfläche immer braucht („Live-Standorte“
+ * im Menü, Ereignis „liveMap“). Die Karte selbst (map.js samt mapmath.js) kommt im Browser erst beim Öffnen nach
+ * (lazy.js, „map“); am Computer steht sie schon da.
  */
-
-const MAPMATH = MeshMapMath;
-const PEOPLE = MeshMapPeople;
 
 /** Laufende Live-Standorte vom Handy (Ereignis „liveMap“) und die offene Karte. */
 const LIVE = { rows: [], view: null };
-
-/** Kacheln: „z/x/y“ → Adresse; die zuletzt gebrauchten [TILE_KEEP] bleiben. off = Kartenausschnitte am Handy aus. */
-const TILES = { urls: new Map(), failed: new Map(), inflight: new Set(), queue: [], wanted: new Set(), running: 0, off: false };
-const TILE_KEEP = 600;
-const TILE_PARALLEL = 6;
-const TILE_RETRY_MS = 30000;
-
-/** Maße der Nadeln und Punkte in CSS-Pixeln wie MarkerOverlay in der App (dp). */
-const PIN = Object.freeze({ R: 21, TAIL: 9, PAD: 7, RING: 3, GAP: 1.5, SELECTED: 1.15, LABEL_MAX: 200, LABEL_SPACE: 40 });
-const SELF = Object.freeze({ OUTER: 9.5, INNER: 6.5, TOUCH: 22 });
-const PULSE = Object.freeze({ PERIOD: 2400, GROW: 1600, FROM: 6, TO: 34 });
-const MOVE_MS = 900;
-const MAX_GLIDE_M = 5000;
-const CAMERA_MS = 650;
-/**
- * Platz beim Einpassen wie OsmMapState.fit: an den Seiten, oben (Nadel samt Namensschild) und unten; rechts dazu die
- * Knopfleiste (.mv-controls, 52 px breit, 16 px vom Rand), damit keine Nadel darunter liegt.
- */
-const FIT = Object.freeze({ SIDE: 40, RIGHT: 40 + 68, TOP: 8, BOTTOM: 44 });
 
 /** Ereignis „liveMap“ vom Handy: laufende Live-Standorte. */
 function onLiveMapEvent(rows) {
@@ -28855,992 +22639,20 @@ function loadLiveMap() {
 
 /** Teilt gerade jemand (auch ich) seinen Standort? Dann steht „Live-Standorte“ im Menü – wie in der App. */
 function liveRunning() {
-  return canUse('liveMap') && PEOPLE.anyRunning(LIVE.rows, Date.now());
+  return canUse('liveMap') && MeshMapPeople.anyRunning(LIVE.rows, Date.now());
 }
 
 /** Karte zu einer Standort-Nachricht im offenen Chat. */
 function openMapView(m) {
-  const focus = PEOPLE.fromMessage(m, S.open);
+  const focus = MeshMapPeople.fromMessage(m, S.open);
   if (!focus) return;
   if (focus.own) focus.name = S.profile?.name || t('you');
-  new MapView(focus).open();
+  MeshLazy.run('map', () => new MapView(focus).open());
 }
 
 /** Alle laufenden Live-Standorte (Menü „Live-Standorte“). */
 function openLiveMap() {
-  new MapView(null).open();
-}
-
-// ------------------------------------------------------------------ Kacheln
-
-function tileUrl(key) {
-  const url = TILES.urls.get(key);
-  if (!url) return null;
-  // Zuletzt gebraucht: ans Ende, fliegt zuletzt raus.
-  TILES.urls.delete(key);
-  TILES.urls.set(key, url);
-  return url;
-}
-
-/** Diese Kacheln werden gerade gezeigt (die wichtigsten zuerst): fehlende vom Handy holen, andere nicht mehr. */
-function wantTiles(keys) {
-  TILES.wanted = new Set(keys);
-  const now = Date.now();
-  TILES.queue = keys.filter((k) => !TILES.urls.has(k) && !TILES.inflight.has(k) && !(now - (TILES.failed.get(k) || 0) < TILE_RETRY_MS));
-  pumpTiles();
-}
-
-function pumpTiles() {
-  while (!TILES.off && TILES.running < TILE_PARALLEL && TILES.queue.length) {
-    const key = TILES.queue.shift();
-    if (!TILES.wanted.has(key) || TILES.urls.has(key) || TILES.inflight.has(key)) continue;
-    TILES.running++;
-    TILES.inflight.add(key);
-    const [z, x, y] = key.split('/').map(Number);
-    api
-      .mapTile(z, x, y)
-      .then((r) => {
-        if (r?.off) {
-          TILES.off = true;
-          LIVE.view?.invalidate();
-        } else if (r?.url) {
-          TILES.urls.set(key, r.url);
-          TILES.failed.delete(key);
-          trimTiles();
-          LIVE.view?.invalidate();
-        }
-      })
-      .catch(() => TILES.failed.set(key, Date.now()))
-      .finally(() => {
-        TILES.running--;
-        TILES.inflight.delete(key);
-        pumpTiles();
-      });
-  }
-}
-
-function trimTiles() {
-  while (TILES.urls.size > TILE_KEEP) {
-    const [key, url] = TILES.urls.entries().next().value;
-    TILES.urls.delete(key);
-    if (url.startsWith('blob:')) URL.revokeObjectURL(url);
-  }
-}
-
-// ------------------------------------------------------------------ Gesichter und Farben
-
-/** Profilbilder für die Nadeln: avatarId → geladenes Bild (bzw. null, solange es lädt oder fehlt). */
-const FACES = new Map();
-
-function faceOf(avatarId, onLoad) {
-  if (!avatarId) return null;
-  if (!FACES.has(avatarId)) {
-    FACES.set(avatarId, null);
-    loadAvatar(avatarId)
-      ?.then((url) => {
-        const img = new Image();
-        img.onload = () => {
-          FACES.set(avatarId, img);
-          onLoad();
-        };
-        img.src = url;
-      })
-      .catch(() => {});
-  }
-  return FACES.get(avatarId);
-}
-
-/** Farben wie MapStyle.palette in der App. */
-function mapPalette() {
-  const dark = isDark();
-  const css = getComputedStyle(document.documentElement);
-  const v = (name, fallback) => css.getPropertyValue(name).trim() || fallback;
-  return {
-    dark,
-    accent: v('--accent', '#1a73e8'),
-    faded: dark ? '#7D8A93' : '#9AA4AB',
-    pinFill: dark ? '#263238' : '#ffffff',
-    label: v('--raised', dark ? '#2a3136' : '#ffffff'),
-    onLabel: v('--text', dark ? '#e9edef' : '#111b21'),
-    self: dark ? '#5E9DF8' : '#1A73E8',
-    selfRing: '#ffffff',
-    shadow: dark ? 'rgba(0, 0, 0, 0.6)' : 'rgba(0, 0, 0, 0.35)',
-  };
-}
-
-function initialsColors(key, name) {
-  const pairs = isDark() ? INITIALS_DARK : INITIALS_LIGHT;
-  return pairs[(((javaHash(key || name || '') % pairs.length) + pairs.length) % pairs.length)];
-}
-
-/** Tropfenförmige Nadel mit Profilbild, Initialen oder Silhouette – als Bild, gezeichnet in der Pixeldichte [dpr]. */
-function renderPin(m, colors, dpr) {
-  const r = PIN.R;
-  const w = Math.ceil(2 * (r + PIN.PAD));
-  const hgt = Math.ceil(2 * r + PIN.TAIL + 2 * PIN.PAD);
-  const cx = w / 2;
-  const cy = PIN.PAD + r;
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.ceil(w * dpr);
-  canvas.height = Math.ceil(hgt * dpr);
-  const g = canvas.getContext('2d');
-  g.scale(dpr, dpr);
-  // Erst die Form ohne Schatten (Kreis und Spitze in einer Farbe), dann mit Schatten als Ganzes – so gibt es keinen
-  // dunkleren Streifen, wo sich die beiden überlappen.
-  const shape = document.createElement('canvas');
-  shape.width = canvas.width;
-  shape.height = canvas.height;
-  const s = shape.getContext('2d');
-  s.scale(dpr, dpr);
-  s.fillStyle = m.faded ? colors.faded : colors.accent;
-  s.beginPath();
-  s.arc(cx, cy, r, 0, Math.PI * 2);
-  s.fill();
-  const angle = Math.acos(r / (r + PIN.TAIL));
-  const tx = r * Math.sin(angle);
-  const ty = r * Math.cos(angle);
-  s.beginPath();
-  s.moveTo(cx - tx, cy + ty);
-  s.lineTo(cx, cy + r + PIN.TAIL);
-  s.lineTo(cx + tx, cy + ty);
-  s.closePath();
-  s.fill();
-  g.save();
-  g.shadowColor = colors.shadow;
-  g.shadowBlur = 2.5 * 2 * dpr;
-  g.shadowOffsetY = 1.2 * dpr;
-  g.drawImage(shape, 0, 0, w, hgt);
-  g.restore();
-  g.fillStyle = colors.pinFill;
-  g.beginPath();
-  g.arc(cx, cy, r - PIN.RING, 0, Math.PI * 2);
-  g.fill();
-  drawFace(g, m, cx, cy, r - PIN.RING - PIN.GAP);
-  return { canvas, w, hgt };
-}
-
-function drawFace(g, m, cx, cy, r) {
-  g.save();
-  g.beginPath();
-  g.arc(cx, cy, r, 0, Math.PI * 2);
-  g.clip();
-  if (m.faded) g.filter = 'grayscale(1)';
-  const img = m.face;
-  if (img) {
-    const scale = (2 * r) / Math.min(img.naturalWidth, img.naturalHeight);
-    const iw = img.naturalWidth * scale;
-    const ih = img.naturalHeight * scale;
-    g.drawImage(img, cx - iw / 2, cy - ih / 2, iw, ih);
-    g.restore();
-    return;
-  }
-  const [bg, fg] = m.initials ? initialsColors(m.colorKey, m.title) : [isDark() ? '#3b4a54' : '#dfe5e7', isDark() ? '#aebac1' : '#ffffff'];
-  g.fillStyle = bg;
-  g.fillRect(cx - r, cy - r, 2 * r, 2 * r);
-  g.fillStyle = fg;
-  if (m.initials) {
-    g.font = `500 ${r * (m.initials.length > 1 ? 0.74 : 0.88)}px Roboto, "Segoe UI", system-ui, sans-serif`;
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    g.fillText(m.initials, cx, cy + r * 0.04);
-  } else {
-    // Wie der Platzhalter beim Profilbild: Kopf und Schultern.
-    g.beginPath();
-    g.arc(cx, cy - r * 0.2, r * 0.34, 0, Math.PI * 2);
-    g.fill();
-    g.beginPath();
-    g.ellipse(cx, cy + r * 0.78, r * 0.64, r * 0.52, 0, 0, Math.PI * 2);
-    g.fill();
-  }
-  g.restore();
-}
-
-// ------------------------------------------------------------------ Texte
-
-function momentText(time, now) {
-  return sameDay(time, now) ? fmtTime.format(time) : `${fmtShort.format(time)} ${fmtTime.format(time)}`;
-}
-
-function agoText(ago, now) {
-  if (ago.kind === 'now') return t('map_ago_now');
-  if (ago.kind === 'min') return t('map_ago_min', { n: ago.n });
-  if (ago.kind === 'hours') return t('map_ago_hours', { n: ago.n });
-  return momentText(ago.at, now);
-}
-
-/** Was unter dem Namen steht – wie statusText in der App. */
-function mapStatusText(p, now) {
-  const s = PEOPLE.status(p, now);
-  switch (s.kind) {
-    case 'ownChats':
-      return t(s.shares === 1 ? 'map_status_own_chats_one' : 'map_status_own_chats', { n: s.shares, until: fmtTime.format(s.until) });
-    case 'own':
-      return t('map_status_own', { until: fmtTime.format(s.until) });
-    case 'live':
-      return t('map_status_live', { until: fmtTime.format(s.until), ago: agoText(s.ago, now) });
-    case 'stale':
-      return t('map_status_stale', { ago: agoText(s.ago, now) });
-    case 'fixed':
-      return t('map_status_fixed', { at: momentText(s.at, now) }) + (s.accuracy ? ` · ±${s.accuracy} m` : '');
-    default:
-      return t('map_status_ended', { at: momentText(s.at, now) });
-  }
-}
-
-function osmUrl(lat, lon) {
-  return `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=16/${lat}/${lon}`;
-}
-
-// ------------------------------------------------------------------ Ansicht
-
-/**
- * Dunkle Kacheln wie MapStyle.darkTiles in der App: invert + hue-rotate(180°) ist genau die farbtonerhaltende Umkehrung,
- * brightness 0,82 der Faktor k – die Tönung (+14, +20, +28) legt .mv-tint mit „plus-lighter“ obendrauf.
- */
-class MapView {
-  constructor(focus) {
-    this.focus = focus;
-    this.cam = null;
-    this.w = 0;
-    this.h = 0;
-    this.dpr = 1;
-    this.items = new Map();
-    this.markers = [];
-    this.people = [];
-    this.selectedId = focus ? null : null;
-    this.followId = null;
-    this.untouched = false;
-    this.positioned = false;
-    this.firstView = null;
-    this.anim = null;
-    this.myFix = null;
-    this.watch = null;
-    this.centerOnMe = false;
-    this.frame = 0;
-    this.timer = 0;
-    this.pins = new Map();
-    this.tileEls = new Map();
-    this.pointers = new Map();
-    this.drag = null;
-    this.drawn = [];
-    this.colors = mapPalette();
-    this.now = Date.now();
-  }
-
-  open() {
-    LIVE.view?.close();
-    LIVE.view = this;
-    closeFloating();
-    // Kartenausschnitte könnten inzwischen wieder an sein.
-    TILES.off = false;
-    this.tiles = h('div', { class: 'mv-tiles' });
-    this.canvas = h('canvas', { class: 'mv-markers' });
-    this.offNote = h('div', { class: 'mv-off', hidden: true }, t('map_tiles_off'));
-    this.locate = h('button', { class: 'icon-btn mv-locate', title: t('map_my_location'), 'aria-label': t('map_my_location'), onclick: () => this.myLocation() }, icon('locationSearching'));
-    const ctrl = (name, label, fn) => h('button', { class: 'icon-btn', title: label, 'aria-label': label, onclick: fn }, icon(name));
-    this.controls = h(
-      'div',
-      { class: 'mv-controls' },
-      ctrl('add', t('map_zoom_in'), () => this.zoomBy(1)),
-      ctrl('remove', t('map_zoom_out'), () => this.zoomBy(-1)),
-      (this.showAllBtn = ctrl('zoomOutMap', t('map_show_all'), () => this.showAll())),
-      this.locate,
-    );
-    this.surface = h(
-      'div',
-      { class: 'mv-map', tabindex: '0', 'aria-label': t('map_title_location') },
-      h('div', { class: 'mv-layer' }, this.tiles, h('div', { class: 'mv-tint' })),
-      this.canvas,
-      this.offNote,
-      h('button', { class: 'mv-attr', onclick: () => api.openExternal('https://www.openstreetmap.org/copyright') }, t('map_attribution')),
-      this.controls,
-    );
-    this.titleEl = h('div', { class: 'mv-title' });
-    this.count = h('span', { class: 'mv-count', hidden: true });
-    this.list = h('div', { class: 'mv-list' });
-    this.root = h(
-      'div',
-      { class: 'map-view', role: 'dialog', 'aria-modal': 'true' },
-      h('div', { class: 'mv-head' }, h('button', { class: 'icon-btn', title: t('back'), 'aria-label': t('back'), onclick: () => this.close() }, icon('back')), this.titleEl),
-      h('div', { class: 'mv-body' }, this.surface, h('div', { class: 'mv-side' }, h('div', { class: 'mv-side-head' }, h('span', {}, t('map_on_map')), this.count), this.list)),
-    );
-    overlayRoot().append(this.root);
-    this.wire();
-    this.resized = new ResizeObserver(() => this.onResize());
-    this.resized.observe(this.surface);
-    this.timer = setInterval(() => this.refresh(), 10000);
-    // Hat der Browser den Standort schon erlaubt, gleich den blauen Punkt – sonst erst auf „Mein Standort“.
-    navigator.permissions
-      ?.query({ name: 'geolocation' })
-      .then((p) => p.state === 'granted' && this.startLocating(false))
-      .catch(() => {});
-    this.refresh();
-    loadLiveMap();
-    this.surface.focus();
-  }
-
-  close() {
-    if (LIVE.view !== this) return;
-    LIVE.view = null;
-    clearInterval(this.timer);
-    cancelAnimationFrame(this.frame);
-    clearTimeout(this.pulseTimer);
-    this.resized?.disconnect();
-    if (this.watch != null) navigator.geolocation?.clearWatch(this.watch);
-    document.removeEventListener('keydown', this.onKey, true);
-    this.root.remove();
-    TILES.wanted = new Set();
-    TILES.queue = [];
-  }
-
-  wire() {
-    this.onKey = (e) => {
-      if (LIVE.view !== this || document.querySelector('.overlay:not(.leaving)')) return;
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        this.close();
-        return;
-      }
-      if (document.activeElement !== this.surface) return;
-      const step = { ArrowLeft: [-80, 0], ArrowRight: [80, 0], ArrowUp: [0, -80], ArrowDown: [0, 80] }[e.key];
-      if (step) {
-        e.preventDefault();
-        this.userGesture();
-        this.moveTo(MAPMATH.shift(this.cam, step[0], step[1]), true, 200);
-      } else if (e.key === '+' || e.key === '=') {
-        e.preventDefault();
-        this.zoomBy(1);
-      } else if (e.key === '-') {
-        e.preventDefault();
-        this.zoomBy(-1);
-      }
-    };
-    document.addEventListener('keydown', this.onKey, true);
-    const s = this.surface;
-    s.addEventListener('pointerdown', (e) => this.onDown(e));
-    s.addEventListener('pointermove', (e) => this.onMove(e));
-    s.addEventListener('pointerup', (e) => this.onUp(e));
-    s.addEventListener('pointercancel', (e) => this.onUp(e, true));
-    s.addEventListener('wheel', (e) => this.onWheel(e), { passive: false });
-    s.addEventListener('dblclick', (e) => {
-      if (e.target.closest('button')) return;
-      const r = s.getBoundingClientRect();
-      this.userGesture();
-      this.moveTo(MAPMATH.zoomAround(this.cam, this.w, this.h, e.clientX - r.left, e.clientY - r.top, Math.round(this.cam.zoom) + (e.shiftKey ? -1 : 1)), true);
-    });
-  }
-
-  // -------------------------------------------------------------- Daten
-
-  /** Neu rechnen, wer auf der Karte ist (neue Positionen, die Zeit läuft). */
-  refresh() {
-    this.now = Date.now();
-    this.colors = mapPalette();
-    this.people = PEOPLE.build(this.focus, LIVE.rows, this.now);
-    const you = t('you');
-    const me = this.people.find((p) => p.id === PEOPLE.ME);
-    const markers = [];
-    for (const p of this.people) {
-      if (p.id === PEOPLE.ME) continue;
-      const name = p.own ? S.profile?.name || you : p.name;
-      markers.push({
-        id: p.id,
-        lat: p.lat,
-        lon: p.lon,
-        title: p.own ? you : p.name,
-        kind: 'person',
-        accuracy: p.accuracy || 0,
-        live: p.freshness === 'live',
-        faded: p.freshness === 'stale' || p.freshness === 'ended',
-        avatarId: p.own ? S.profile?.avatarId : p.avatarId,
-        initials: initialsOf(name),
-        colorKey: p.key,
-      });
-    }
-    const fix = this.myFix;
-    if (fix || me) {
-      markers.push({ id: PEOPLE.ME, lat: fix ? fix.lat : me.lat, lon: fix ? fix.lon : me.lon, title: you, kind: 'self', accuracy: fix ? fix.accuracy : me.accuracy || 0, live: !!me, faded: false });
-    }
-    const focused = this.people.find((p) => p.focused);
-    // Erster Ausschnitt einer Nachricht: sie selbst und wer in der Nähe ist; die Übersicht zeigt alle.
-    this.firstView = focused ? new Set(markers.filter((m) => MAPMATH.distanceMeters(m.lat, m.lon, focused.lat, focused.lon) <= MAPMATH.NEARBY_FIT_M).map((m) => m.id)) : null;
-    if (this.selectedId == null && focused && !this.selectionSet) {
-      this.selectedId = focused.id;
-      this.selectionSet = true;
-    }
-    this.setMarkers(markers);
-    this.renderTitle();
-    this.renderList();
-  }
-
-  setMarkers(markers) {
-    const before = this.markers;
-    const now = performance.now();
-    const wanted = new Set(markers.map((m) => m.id));
-    for (const id of [...this.items.keys()]) if (!wanted.has(id)) this.items.delete(id);
-    for (const m of markers) {
-      const item = this.items.get(m.id);
-      if (!item) {
-        this.items.set(m.id, { marker: m, fromLat: m.lat, fromLon: m.lon, start: 0, lat: m.lat, lon: m.lon });
-        continue;
-      }
-      if (item.marker.lat !== m.lat || item.marker.lon !== m.lon) {
-        this.advance(item, now);
-        // Große Sprünge (neue Gegend) nicht quer über die Karte gleiten lassen.
-        const far = MAPMATH.distanceMeters(item.lat, item.lon, m.lat, m.lon) > MAX_GLIDE_M;
-        item.fromLat = far ? m.lat : item.lat;
-        item.fromLon = far ? m.lon : item.lon;
-        item.start = far ? 0 : now;
-      }
-      item.marker = m;
-    }
-    this.markers = markers;
-    // Was zum ersten Ausschnitt gehört: bei einer Nachricht sie und wer in der Nähe ist, sonst alle.
-    const sig = [...(this.firstView || markers.map((m) => m.id))].sort().join('|');
-    this.showAllBtn.disabled = !markers.length;
-    if (!this.positioned) {
-      this.position();
-    } else if (this.untouched && this.viewSig !== sig) {
-      // Kommt kurz nach dem Öffnen noch jemand dazu (etwa der eigene Standort), gehört er mit ins Bild.
-      this.firstCamera(true);
-    }
-    this.viewSig = sig;
-    // Mitgleiten, wenn sich der verfolgte Marker bewegt.
-    const follow = this.followId && markers.find((m) => m.id === this.followId);
-    const old = follow && before.find((m) => m.id === follow.id);
-    if (follow && old && (old.lat !== follow.lat || old.lon !== follow.lon)) this.moveTo(this.centerOn(follow, this.cam.zoom), true, MOVE_MS);
-    this.renderLocate();
-    this.invalidate();
-  }
-
-  advance(item, now) {
-    const tt = item.start === 0 ? 1 : Math.min(1, Math.max(0, (now - item.start) / MOVE_MS));
-    const e = 1 - (1 - tt) ** 3;
-    item.lat = item.fromLat + (item.marker.lat - item.fromLat) * e;
-    item.lon = item.fromLon + (item.marker.lon - item.fromLon) * e;
-    return tt < 1;
-  }
-
-  // -------------------------------------------------------------- Kamera
-
-  /** Erste Kamera: sobald die Karte ihre Größe kennt; ohne jeden Standort Deutschland. */
-  position() {
-    if (this.positioned || !this.w || !this.h) return;
-    if (!this.markers.length) {
-      if (!this.cam) this.cam = { ...MAPMATH.FALLBACK };
-      return;
-    }
-    this.positioned = true;
-    this.untouched = true;
-    this.firstCamera(false);
-  }
-
-  firstCamera(animated) {
-    const id = this.followId;
-    if (id && this.markers.some((m) => m.id === id)) this.center(id, true, animated);
-    else this.fit(animated, this.firstView);
-  }
-
-  /** Alle Marker (bzw. die mit den IDs [only]) in den freien Bereich bringen – wie OsmMapState.fit. */
-  fit(animated, only = null) {
-    this.followId = null;
-    let markers = only?.size ? this.markers.filter((m) => only.has(m.id)) : this.markers;
-    if (!markers.length) markers = this.markers;
-    if (!markers.length || !this.w) return;
-    const top = FIT.TOP + (PIN.R * 2 + PIN.TAIL) * PIN.SELECTED + PIN.LABEL_SPACE;
-    const width = this.w - FIT.SIDE - FIT.RIGHT;
-    const height = this.h - top - FIT.BOTTOM;
-    const cam = MAPMATH.fit(markers, width, height, MAPMATH.MIN_ZOOM, MAPMATH.FIT_MAX_ZOOM);
-    if (!cam) return;
-    // Die Mitte des Ausschnitts liegt in der Mitte des freien Bereichs, nicht der ganzen Karte.
-    this.moveTo(MAPMATH.shift(cam, this.w / 2 - (FIT.SIDE + width / 2), this.h / 2 - (top + height / 2)), animated);
-  }
-
-  showAll() {
-    this.untouched = false;
-    this.fit(true, null);
-  }
-
-  /** Auf den Marker [id] zentrieren, mindestens auf Straßenebene; mit [follow] auch bei jeder Bewegung. */
-  center(id, follow, animated = true) {
-    const m = this.markers.find((x) => x.id === id);
-    if (!m) return;
-    this.followId = follow ? id : null;
-    this.untouched = false;
-    this.moveTo(this.centerOn(m, Math.max(this.cam?.zoom ?? 0, MAPMATH.FOCUS_ZOOM)), animated);
-    this.renderLocate();
-  }
-
-  /** Kamera, bei der [m] mitten auf der Karte steht; Nadeln ragen nach oben und sitzen deshalb etwas tiefer. */
-  centerOn(m, zoom) {
-    const lift = m.kind === 'person' ? PIN.R + PIN.TAIL / 2 : 0;
-    return MAPMATH.shift({ lat: m.lat, lon: m.lon, zoom }, 0, -lift);
-  }
-
-  moveTo(cam, animated, ms = CAMERA_MS) {
-    const target = { ...cam, zoom: MAPMATH.clampZoom(cam.zoom) };
-    if (!animated || !this.cam) {
-      this.anim = null;
-      this.cam = target;
-    } else {
-      this.anim = { from: this.cam, to: target, start: performance.now(), ms };
-    }
-    this.invalidate();
-  }
-
-  zoomBy(dz) {
-    this.userGesture(false);
-    const base = this.anim ? this.anim.to : this.cam;
-    this.moveTo({ ...base, zoom: Math.round(base.zoom) + dz }, true, 250);
-  }
-
-  /** Der Nutzer bewegt die Karte selbst: nicht mehr folgen, nicht mehr nachführen. */
-  userGesture(stopFollow = true) {
-    if (stopFollow) this.followId = null;
-    this.untouched = false;
-    this.anim = null;
-    this.renderLocate();
-  }
-
-  onResize() {
-    const r = this.surface.getBoundingClientRect();
-    this.w = Math.round(r.width);
-    this.h = Math.round(r.height);
-    this.dpr = window.devicePixelRatio || 1;
-    this.canvas.width = Math.round(this.w * this.dpr);
-    this.canvas.height = Math.round(this.h * this.dpr);
-    this.pins.clear();
-    if (!this.positioned) this.position();
-    else if (this.untouched) this.firstCamera(false);
-    this.invalidate();
-  }
-
-  // -------------------------------------------------------------- Bedienung
-
-  onDown(e) {
-    if (e.target.closest('button') || (e.pointerType === 'mouse' && e.button !== 0)) return;
-    this.surface.setPointerCapture(e.pointerId);
-    this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (this.pointers.size === 1) this.drag = { x: e.clientX, y: e.clientY, moved: false };
-    else this.drag = { ...this.drag, moved: true, pinch: this.pinchState() };
-  }
-
-  pinchState() {
-    const [a, b] = [...this.pointers.values()];
-    return { dist: Math.hypot(a.x - b.x, a.y - b.y), zoom: this.cam.zoom, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
-  }
-
-  onMove(e) {
-    const p = this.pointers.get(e.pointerId);
-    if (!p || !this.drag) return;
-    const dx = e.clientX - p.x;
-    const dy = e.clientY - p.y;
-    p.x = e.clientX;
-    p.y = e.clientY;
-    if (this.pointers.size >= 2 && this.drag.pinch) {
-      const now = this.pinchState();
-      const r = this.surface.getBoundingClientRect();
-      const zoom = this.drag.pinch.zoom + Math.log2(now.dist / Math.max(1, this.drag.pinch.dist));
-      this.cam = MAPMATH.zoomAround(MAPMATH.shift(this.cam, -(now.mx - this.drag.pinch.mx), -(now.my - this.drag.pinch.my)), this.w, this.h, now.mx - r.left, now.my - r.top, zoom);
-      this.drag.pinch = { ...this.drag.pinch, mx: now.mx, my: now.my };
-      this.invalidate();
-      return;
-    }
-    if (!this.drag.moved && Math.hypot(e.clientX - this.drag.x, e.clientY - this.drag.y) < 4) return;
-    if (!this.drag.moved) {
-      this.drag.moved = true;
-      this.userGesture();
-      this.surface.classList.add('dragging');
-    }
-    this.cam = MAPMATH.shift(this.cam, -dx, -dy);
-    this.invalidate();
-  }
-
-  onUp(e, cancelled = false) {
-    if (!this.pointers.has(e.pointerId)) return;
-    this.pointers.delete(e.pointerId);
-    if (this.pointers.size) {
-      // Ein Finger bleibt: von hier aus weiter verschieben.
-      this.drag = { x: 0, y: 0, moved: true };
-      return;
-    }
-    const drag = this.drag;
-    this.drag = null;
-    this.surface.classList.remove('dragging');
-    if (cancelled || !drag || drag.moved) return;
-    const r = this.surface.getBoundingClientRect();
-    const hit = this.hitTest(e.clientX - r.left, e.clientY - r.top);
-    if (hit) this.onMarker(hit);
-    else {
-      this.selectedId = null;
-      this.renderList();
-      this.invalidate();
-    }
-  }
-
-  onWheel(e) {
-    e.preventDefault();
-    const r = this.surface.getBoundingClientRect();
-    const delta = -e.deltaY * (e.deltaMode === 1 ? 0.05 : e.deltaMode === 2 ? 1 : 0.0025);
-    if (!delta) return;
-    this.userGesture(false);
-    const base = this.cam;
-    this.cam = MAPMATH.zoomAround(base, this.w, this.h, e.clientX - r.left, e.clientY - r.top, base.zoom + Math.max(-1, Math.min(1, delta)));
-    // Wer folgt, bleibt dabei – nur die Mitte rückt nicht mehr nach, solange er zoomt.
-    if (this.followId) this.followId = null;
-    this.invalidate();
-  }
-
-  onMarker(id) {
-    this.selectedId = id;
-    this.renderList();
-    this.list.querySelector(`[data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-    this.invalidate();
-  }
-
-  /** Person in der Liste gewählt: dorthin, laufenden Live-Standorten folgen. */
-  select(id) {
-    this.selectedId = id;
-    const p = this.people.find((x) => x.id === id);
-    this.center(id, !p || p.freshness === 'live');
-    this.renderList();
-  }
-
-  /** Oberster Marker unter dem Zeiger. */
-  hitTest(x, y) {
-    for (const d of [...this.drawn].reverse()) {
-      const m = d.item.marker;
-      const scale = m.id === this.selectedId ? PIN.SELECTED : 1;
-      const hit = m.kind === 'self' ? Math.hypot(x - d.x, y - d.y) <= SELF.TOUCH : Math.hypot(x - d.x, y - (d.y - (PIN.R + PIN.TAIL) * scale)) <= PIN.R * scale + 6;
-      if (hit) return m.id;
-    }
-    return null;
-  }
-
-  // -------------------------------------------------------------- Eigener Standort
-
-  /** „Mein Standort“ wie in der App: erst bestimmen (Erlaubnis), dann dorthin und mitgehen. */
-  myLocation() {
-    const me = this.markers.find((m) => m.id === PEOPLE.ME);
-    if (this.watch == null && !this.myFix) {
-      this.centerOnMe = true;
-      this.startLocating(true);
-      if (me) this.center(PEOPLE.ME, true);
-      return;
-    }
-    if (me) {
-      this.selectedId = this.people.some((p) => p.id === PEOPLE.ME) ? PEOPLE.ME : this.selectedId;
-      this.center(PEOPLE.ME, true);
-      this.renderList();
-    } else {
-      this.centerOnMe = true;
-      toast(t('map_locating'));
-    }
-  }
-
-  startLocating(user) {
-    if (this.watch != null) return;
-    if (!navigator.geolocation) {
-      if (user) toast(t('map_location_unavailable'));
-      return;
-    }
-    if (user) toast(t('map_locating'));
-    this.watch = navigator.geolocation.watchPosition(
-      (pos) => {
-        if (LIVE.view !== this) return;
-        this.myFix = { lat: pos.coords.latitude, lon: pos.coords.longitude, accuracy: pos.coords.accuracy || 0 };
-        this.refresh();
-        if (this.centerOnMe) {
-          this.centerOnMe = false;
-          this.center(PEOPLE.ME, true);
-        }
-      },
-      () => {
-        if (LIVE.view !== this) return;
-        navigator.geolocation.clearWatch(this.watch);
-        this.watch = null;
-        if (user || this.centerOnMe) toast(t('map_location_unavailable'));
-        this.centerOnMe = false;
-      },
-      { enableHighAccuracy: false, maximumAge: 60000, timeout: 30000 },
-    );
-  }
-
-  // -------------------------------------------------------------- Zeichnen
-
-  invalidate() {
-    if (LIVE.view !== this || this.frame) return;
-    this.frame = requestAnimationFrame(() => {
-      this.frame = 0;
-      this.draw();
-    });
-  }
-
-  draw() {
-    if (!this.w || !this.h || !this.cam) return;
-    const now = performance.now();
-    let moving = false;
-    if (this.anim) {
-      const tt = Math.min(1, (now - this.anim.start) / this.anim.ms);
-      const e = tt < 0.5 ? 4 * tt ** 3 : 1 - (-2 * tt + 2) ** 3 / 2;
-      this.cam = MAPMATH.between(this.anim.from, this.anim.to, e);
-      if (tt >= 1) this.anim = null;
-      else moving = true;
-    }
-    this.drawTiles();
-    moving = this.drawMarkers(now) || moving;
-    if (moving) this.invalidate();
-  }
-
-  drawTiles() {
-    const dark = this.colors.dark;
-    this.root.classList.toggle('dark', dark);
-    this.offNote.hidden = !TILES.off;
-    this.surface.classList.toggle('tiles-off', TILES.off);
-    if (TILES.off) {
-      for (const el of this.tileEls.values()) el.remove();
-      this.tileEls.clear();
-      return;
-    }
-    const { tiles, z } = MAPMATH.tiles(this.cam, this.w, this.h);
-    // Die mittleren zuerst holen.
-    const cx = this.w / 2;
-    const cy = this.h / 2;
-    const order = [...tiles].sort((a, b) => Math.hypot(a.left + a.size / 2 - cx, a.top + a.size / 2 - cy) - Math.hypot(b.left + b.size / 2 - cx, b.top + b.size / 2 - cy));
-    wantTiles(order.map((x) => x.key));
-    const seen = new Set();
-    for (const tile of tiles) {
-      // Dieselbe Kachel kann bei schmaler Welt zweimal zu sehen sein: je Lage ein Element.
-      const slot = `${tile.key}@${Math.round(tile.left)}`;
-      seen.add(slot);
-      let el = this.tileEls.get(slot);
-      if (!el) {
-        el = h('div', { class: 'mv-tile' });
-        this.tileEls.set(slot, el);
-        this.tiles.append(el);
-      }
-      el.style.transform = `translate(${tile.left}px, ${tile.top}px)`;
-      el.style.width = el.style.height = `${tile.size + 0.5}px`;
-      let url = tileUrl(tile.key);
-      let size = tile.size;
-      let ox = 0;
-      let oy = 0;
-      // Noch nicht da: solange die vergröberte Kachel einer kleineren Stufe, wenn es sie schon gibt.
-      for (let k = 1; !url && k <= 4 && z - k >= 0; k++) {
-        url = tileUrl(`${z - k}/${tile.x >> k}/${tile.y >> k}`);
-        if (url) {
-          size = tile.size * 2 ** k;
-          ox = -(tile.x % 2 ** k) * tile.size;
-          oy = -(tile.y % 2 ** k) * tile.size;
-        }
-      }
-      if (!url) {
-        el.replaceChildren();
-        continue;
-      }
-      let img = el.firstChild;
-      if (!img) {
-        img = h('img', { alt: '', draggable: 'false' });
-        el.append(img);
-      }
-      if (img.getAttribute('src') !== url) img.src = url;
-      img.style.width = img.style.height = `${size + 0.5}px`;
-      img.style.transform = `translate(${ox}px, ${oy}px)`;
-    }
-    for (const [slot, el] of this.tileEls) {
-      if (seen.has(slot)) continue;
-      el.remove();
-      this.tileEls.delete(slot);
-    }
-  }
-
-  /** Marker zeichnen; true, solange etwas gleitet oder pulsiert. */
-  drawMarkers(now) {
-    const g = this.canvas.getContext('2d');
-    const colors = this.colors;
-    g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    g.clearRect(0, 0, this.w, this.h);
-    let gliding = false;
-    const placed = [...this.items.values()].map((item) => {
-      gliding = this.advance(item, now) || gliding;
-      const p = MAPMATH.toScreen(this.cam, this.w, this.h, item.lat, item.lon);
-      return { item, x: p.x, y: p.y };
-    });
-    for (const p of placed) this.drawAccuracy(g, p, colors);
-    const phase = (now % PULSE.PERIOD) / PULSE.GROW;
-    let pulsing = false;
-    for (const p of placed) {
-      const m = p.item.marker;
-      if (!m.live || m.faded) continue;
-      pulsing = true;
-      if (phase < 1) {
-        const eased = 1 - (1 - phase) ** 2;
-        g.globalAlpha = (110 / 255) * (1 - phase);
-        g.fillStyle = m.kind === 'self' ? colors.self : colors.accent;
-        g.beginPath();
-        g.arc(p.x, p.y, PULSE.FROM + (PULSE.TO - PULSE.FROM) * eased, 0, Math.PI * 2);
-        g.fill();
-        g.globalAlpha = 1;
-      }
-    }
-    const selves = placed.filter((p) => p.item.marker.kind === 'self');
-    // Südliche Nadeln vorn, die gewählte ganz vorn.
-    const pins = placed.filter((p) => p.item.marker.kind === 'person').sort((a, b) => Number(a.item.marker.id === this.selectedId) - Number(b.item.marker.id === this.selectedId) || a.y - b.y);
-    for (const p of selves) this.drawSelf(g, p, colors);
-    for (const p of pins) this.drawPin(g, p, colors);
-    const chosen = [...selves, ...pins].find((p) => p.item.marker.id === this.selectedId);
-    if (chosen) this.drawLabel(g, chosen, colors);
-    this.drawn = [...selves, ...pins];
-    // Puls: in der Wachsphase jedes Bild, danach erst zur nächsten Runde wieder.
-    clearTimeout(this.pulseTimer);
-    if (pulsing && phase >= 1 && !gliding) this.pulseTimer = setTimeout(() => this.invalidate(), PULSE.PERIOD - (now % PULSE.PERIOD));
-    return gliding || (pulsing && phase < 1);
-  }
-
-  drawAccuracy(g, p, colors) {
-    const m = p.item.marker;
-    if (!(m.accuracy > 0)) return;
-    const radius = m.accuracy / MAPMATH.metersPerPixel(p.item.lat, this.cam.zoom);
-    // Kleiner als der Punkt bzw. die Nadel: sieht man ohnehin nicht.
-    if (radius < 10) return;
-    const color = m.kind === 'self' ? colors.self : m.faded ? colors.faded : colors.accent;
-    g.fillStyle = color;
-    g.strokeStyle = color;
-    g.lineWidth = 1;
-    g.beginPath();
-    g.arc(p.x, p.y, radius, 0, Math.PI * 2);
-    g.globalAlpha = 0x24 / 255;
-    g.fill();
-    g.globalAlpha = 0x70 / 255;
-    g.stroke();
-    g.globalAlpha = 1;
-  }
-
-  drawSelf(g, p, colors) {
-    const scale = p.item.marker.id === this.selectedId ? PIN.SELECTED : 1;
-    g.save();
-    g.shadowColor = colors.shadow;
-    g.shadowBlur = 6;
-    g.shadowOffsetY = 1;
-    g.fillStyle = colors.selfRing;
-    g.beginPath();
-    g.arc(p.x, p.y, SELF.OUTER * scale, 0, Math.PI * 2);
-    g.fill();
-    g.restore();
-    g.fillStyle = colors.self;
-    g.beginPath();
-    g.arc(p.x, p.y, SELF.INNER * scale, 0, Math.PI * 2);
-    g.fill();
-  }
-
-  drawPin(g, p, colors) {
-    const m = p.item.marker;
-    const face = faceOf(m.avatarId, () => {
-      this.pins.clear();
-      this.invalidate();
-    });
-    const key = JSON.stringify([m.avatarId, !!face, m.initials, m.colorKey, m.faded, colors, this.dpr]);
-    let pin = this.pins.get(m.id);
-    if (!pin || pin.key !== key) {
-      pin = { key, ...renderPin({ ...m, face }, colors, this.dpr) };
-      this.pins.set(m.id, pin);
-    }
-    const scale = m.id === this.selectedId ? PIN.SELECTED : 1;
-    // Die Spitze der Nadel zeigt genau auf den Ort.
-    const tip = PIN.PAD + 2 * PIN.R + PIN.TAIL;
-    g.save();
-    g.translate(p.x, p.y);
-    g.scale(scale, scale);
-    g.drawImage(pin.canvas, -pin.w / 2, -tip, pin.w, pin.hgt);
-    g.restore();
-  }
-
-  drawLabel(g, p, colors) {
-    const m = p.item.marker;
-    if (!m.title) return;
-    g.font = '500 13px Roboto, "Segoe UI", system-ui, sans-serif';
-    let text = m.title;
-    while (text.length > 1 && g.measureText(text).width > PIN.LABEL_MAX) text = text.slice(0, -1);
-    if (text !== m.title) text = `${text.trimEnd()}…`;
-    const pad = 10;
-    const height = 13 + 12;
-    const width = g.measureText(text).width + 2 * pad;
-    const above = m.kind === 'self' ? SELF.OUTER * PIN.SELECTED : (2 * PIN.R + PIN.TAIL) * PIN.SELECTED;
-    const bottom = p.y - above - 6;
-    g.save();
-    g.shadowColor = colors.shadow;
-    g.shadowBlur = 8;
-    g.shadowOffsetY = 1;
-    g.fillStyle = colors.label;
-    g.beginPath();
-    g.roundRect(p.x - width / 2, bottom - height, width, height, height / 2);
-    g.fill();
-    g.restore();
-    g.fillStyle = colors.onLabel;
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    g.fillText(text, p.x, bottom - height / 2 + 0.5);
-  }
-
-  // -------------------------------------------------------------- Kopf und Liste
-
-  renderTitle() {
-    const f = this.focus;
-    let key = 'live_locations';
-    if (f) key = f.until > this.now ? 'map_title_live' : f.until > 0 ? 'map_title_live_ended' : 'map_title_location';
-    this.titleEl.textContent = t(key);
-  }
-
-  renderLocate() {
-    const following = this.followId === PEOPLE.ME;
-    this.locate.classList.toggle('on', following);
-    this.locate.replaceChildren(icon(following ? 'myLocation' : 'locationSearching'));
-  }
-
-  renderList() {
-    const now = this.now;
-    const you = t('you');
-    const fix = this.myFix;
-    const me = this.markers.find((m) => m.id === PEOPLE.ME);
-    const mine = fix ? { lat: fix.lat, lon: fix.lon } : me ? { lat: me.lat, lon: me.lon } : null;
-    this.count.hidden = !this.people.length;
-    this.count.textContent = String(this.people.length);
-    if (!this.people.length) {
-      this.list.replaceChildren(h('div', { class: 'mv-empty' }, t('map_nobody')));
-      return;
-    }
-    const rows = this.people.map((p) => {
-      const name = p.own ? you : p.name;
-      const avatarName = p.own ? S.profile?.name || you : p.name;
-      const distance = mine && p.id !== PEOPLE.ME ? MAPMATH.formatDistance(MAPMATH.distanceMeters(mine.lat, mine.lon, p.lat, p.lon), LOCALE) : null;
-      let action;
-      if (p.id === PEOPLE.ME) {
-        action = h('button', { class: 'mv-stop', title: t('map_stop_sharing'), 'aria-label': t('map_stop_sharing'), onclick: (e) => { e.stopPropagation(); this.stop(); } }, t('map_stop'));
-      } else {
-        action = h('button', { class: 'icon-btn', title: t('open_in_osm'), 'aria-label': t('open_in_osm'), onclick: (e) => { e.stopPropagation(); api.openExternal(osmUrl(p.lat, p.lon)); } }, icon('map'));
-      }
-      return h(
-        'div',
-        { class: `mv-row${p.id === this.selectedId ? ' selected' : ''}`, 'data-id': p.id, role: 'button', tabindex: '0', onclick: () => this.select(p.id), onkeydown: (e) => e.key === 'Enter' && this.select(p.id) },
-        h('div', { class: `mv-ring ${p.freshness}` }, avatar(p.own ? S.profile?.avatarId : p.avatarId, 42, avatarName, p.key)),
-        h(
-          'div',
-          { class: 'mv-text' },
-          h('div', { class: 'mv-line' }, h('span', { class: 'mv-name' }, name), distance ? h('span', { class: 'mv-dist' }, distance) : null),
-          h('div', { class: `mv-status${p.freshness === 'stale' ? ' stale' : ''}` }, mapStatusText(p, now)),
-        ),
-        action,
-      );
-    });
-    this.list.replaceChildren(...rows);
-  }
-
-  /** Eigene Freigabe beenden wie „Beenden“ in der App: die geöffnete, wenn sie läuft – sonst alle eigenen. */
-  stop() {
-    const own = this.focus?.own && this.focus.until > Date.now() ? this.focus.message : undefined;
-    api.rpc('liveStop', own ? { message: own } : {}).catch((e) => toast(errorText(e)));
-  }
+  MeshLazy.run('map', () => new MapView(null).open());
 }
 
 
@@ -30144,1997 +22956,9 @@ function eventDetails(m) {
 if (typeof module === 'object' && module.exports) module.exports = { eventDates, webUrl, birthdayText };
 
 
-// ---- src/renderer/callcodec.js ----
-'use strict';
-
-/*
- * Formate und Regeln der Anrufe – genau wie in der App (app/…/meshup/call): IMA-ADPCM (Adpcm.kt),
- * Jitterpuffer (CallAudio.kt mit JitterControl.kt), Videofragmente (VideoPackets.kt) samt
- * VideoReassembler, VideoDelayMonitor und VideoPlayout, die Bitratenregelung aus VideoSender.kt, das Profil für
- * den geteilten Bildschirm (VideoProfile.kt) und was WebCodecs für H.264 braucht (NAL-Einheiten
- * trennen, Codec-Name aus dem SPS).
- *
- * Läuft unverändert in der Oberfläche (window.MeshCallCodec), im AudioWorklet (callworklet.js)
- * und unter Node (test/call-codec.test.js prüft gegen Vektoren aus dem Kotlin-Code).
- */
-(function (root, factory) {
-  const api = factory();
-  if (typeof module === 'object' && module.exports) module.exports = api;
-  else root.MeshCallCodec = api;
-})(globalThis, () => {
-  const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
-
-  // ---------------------------------------------------------------- IMA-ADPCM (Adpcm.kt)
-
-  const STEPS = Int32Array.of(
-    7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45,
-    50, 55, 60, 66, 73, 80, 88, 97, 107, 118, 130, 143, 157, 173, 190, 209, 230,
-    253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796, 876, 963,
-    1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327,
-    3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487,
-    12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767,
-  );
-  const INDEX_TABLE = Int8Array.of(-1, -1, -1, -1, 2, 4, 6, 8, -1, -1, -1, -1, 2, 4, 6, 8);
-  const ADPCM_HEADER = 3;
-
-  /** Zustand des Encoders – läuft über die Blöcke weiter wie Adpcm.EncoderState. */
-  function encoderState() {
-    return { predictor: 0, index: 0 };
-  }
-
-  /** count Abtastwerte (Int16Array) → Block: predictor i16 LE | index u8 | Nibbles (erstes Sample unten). */
-  function adpcmEncode(pcm, count, state) {
-    const out = new Uint8Array(ADPCM_HEADER + ((count + 1) >> 1));
-    out[0] = state.predictor & 0xff;
-    out[1] = (state.predictor >> 8) & 0xff;
-    out[2] = state.index;
-    let predictor = state.predictor;
-    let index = state.index;
-    for (let i = 0; i < count; i++) {
-      let step = STEPS[index];
-      let diff = pcm[i] - predictor;
-      let nibble = 0;
-      if (diff < 0) {
-        nibble = 8;
-        diff = -diff;
-      }
-      let delta = step >> 3;
-      if (diff >= step) {
-        nibble |= 4;
-        diff -= step;
-        delta += step;
-      }
-      step >>= 1;
-      if (diff >= step) {
-        nibble |= 2;
-        diff -= step;
-        delta += step;
-      }
-      step >>= 1;
-      if (diff >= step) {
-        nibble |= 1;
-        delta += step;
-      }
-      predictor = clamp(nibble & 8 ? predictor - delta : predictor + delta, -32768, 32767);
-      index = clamp(index + INDEX_TABLE[nibble], 0, 88);
-      const pos = ADPCM_HEADER + (i >> 1);
-      out[pos] = i % 2 === 0 ? nibble : out[pos] | (nibble << 4);
-    }
-    state.predictor = predictor;
-    state.index = index;
-    return out;
-  }
-
-  /** Dekodiert einen Block aus block[offset, offset+length) nach out; liefert die Anzahl Abtastwerte. */
-  function adpcmDecode(block, offset, length, out) {
-    if (length < ADPCM_HEADER) return 0;
-    let predictor = block[offset] | (block[offset + 1] << 8);
-    if (predictor & 0x8000) predictor -= 0x10000;
-    let index = clamp(block[offset + 2], 0, 88);
-    const samples = Math.min(out.length, (length - ADPCM_HEADER) * 2);
-    for (let i = 0; i < samples; i++) {
-      const byte = block[offset + ADPCM_HEADER + (i >> 1)];
-      const nibble = i % 2 === 0 ? byte & 0x0f : (byte >> 4) & 0x0f;
-      const step = STEPS[index];
-      let delta = step >> 3;
-      if (nibble & 4) delta += step;
-      if (nibble & 2) delta += step >> 1;
-      if (nibble & 1) delta += step >> 2;
-      predictor = clamp(nibble & 8 ? predictor - delta : predictor + delta, -32768, 32767);
-      index = clamp(index + INDEX_TABLE[nibble], 0, 88);
-      out[i] = predictor;
-    }
-    return samples;
-  }
-
-  // ---------------------------------------------------------------- Ton: Pakete und Jitterpuffer
-
-  /** 16 kHz, 20-ms-Blöcke – wie CallAudio.RATE/FRAME. */
-  const RATE = 16000;
-  const FRAME = 320;
-  const QUEUE = 64;
-  /** Mittlerer Pegel, unter dem ein Block als Sprechpause gilt (≈ −40 dBFS). */
-  const QUIET_LEVEL = 330;
-
-  /** Tonpaket: seq (u16 BE) | ADPCM-Block. */
-  function audioPacket(seq, block) {
-    const packet = new Uint8Array(2 + block.length);
-    packet[0] = (seq >> 8) & 0xff;
-    packet[1] = seq & 0xff;
-    packet.set(block, 2);
-    return packet;
-  }
-
-  /** Mittlerer Betrag der Abtastwerte eines Blocks (0 … 32768). */
-  function meanLevel(frame) {
-    let sum = 0;
-    for (let i = 0; i < frame.length; i++) sum += Math.abs(frame[i]);
-    return frame.length ? sum / frame.length : 0;
-  }
-
-  const isQuiet = (frame) => meanLevel(frame) < QUIET_LEVEL;
-
-  const JITTER = {
-    MIN_FRAMES: 3,
-    MAX_FRAMES: 16,
-    LONG_GAP_MS: 1000,
-    /** 10 s ohne Abriss, bevor der Vorlauf schrumpft. */
-    CALM_FRAMES: 500,
-    SLACK: 2,
-    /** Überschuss erst nach 1 s abbauen, mitten im Satz erst nach 3 s; dazwischen ≥ 200 ms Abstand. */
-    EXCESS_FRAMES: 50,
-    FORCE_FRAMES: 150,
-    SKIP_SPACING: 10,
-    BURST_FRAMES: 6,
-  };
-
-  /**
-   * Wie viel Vorlauf der Jitterpuffer hält, in 20-ms-Blöcken (JitterControl.kt): anfangs 60 ms,
-   * nach Abrissen bis 320 ms, nach ruhiger Zeit wieder weniger; Überschuss wird abgebaut.
-   */
-  class JitterControl {
-    constructor(minFrames = JITTER.MIN_FRAMES, maxFrames = JITTER.MAX_FRAMES) {
-      this.minFrames = minFrames;
-      this.maxFrames = maxFrames;
-      this.target = minFrames;
-      this.played = 0;
-      this.lowest = Infinity;
-      this.excess = 0;
-    }
-
-    /** Ab so viel Vorrat sofort verwerfen (Stoß nach einem Hänger). */
-    get burstLimit() {
-      return this.target + JITTER.BURST_FRAMES;
-    }
-
-    /** Der Puffer lief leer und bekam nach gapMs wieder etwas; refilled = es wurde neu vorgepuffert. */
-    onUnderrun(gapMs, refilled) {
-      this.played = 0;
-      this.lowest = Infinity;
-      if (gapMs > JITTER.LONG_GAP_MS) return;
-      this.target = Math.min(this.maxFrames, this.target + (refilled ? 2 : 1));
-    }
-
-    /** Ein Block wurde abgespielt; queued = was danach noch wartet. */
-    onPlayed(queued) {
-      if (queued < this.lowest) this.lowest = queued;
-      if (++this.played < JITTER.CALM_FRAMES) return;
-      // Eine Weile ohne Abriss und nie knapp: einen Block weniger.
-      if (this.lowest >= 2 && this.target > this.minFrames) this.target--;
-      this.played = 0;
-      this.lowest = Infinity;
-    }
-
-    /** Den nächsten Block auslassen, um aufgestaute Verzögerung abzubauen? quiet = Sprechpause. */
-    skip(queued, quiet) {
-      if (queued <= this.target + JITTER.SLACK) {
-        this.excess = 0;
-        return false;
-      }
-      this.excess++;
-      if (this.excess < JITTER.EXCESS_FRAMES || (!quiet && this.excess < JITTER.FORCE_FRAMES)) return false;
-      this.excess = JITTER.EXCESS_FRAMES - JITTER.SKIP_SPACING;
-      return true;
-    }
-  }
-
-  /**
-   * Jitterpuffer eines Absenders wie CallAudio.receive/playback, nur gezogen statt geschoben: Die
-   * Wiedergabe (AudioWorklet) holt mit next() den nächsten 20-ms-Block, sobald sie ihn braucht.
-   * Verdecken: erster fehlender Block = letzter halb so laut, danach Stille; nach mehr als drei
-   * Fehlblöcken wird neu vorgepuffert.
-   */
-  class JitterBuffer {
-    constructor() {
-      this.queue = [];
-      this.lastSeq = -1;
-      this.jitter = new JitterControl();
-      this.primed = false;
-      this.misses = 0;
-      this.dryAt = null;
-      this.last = null;
-      this.stats = { received: 0, played: 0, concealed: 0, skipped: 0, dropped: 0 };
-    }
-
-    /** Ein Paket seq | ADPCM-Block. Nach einem Verbindungswechsel kommt evtl. Altes – das fällt weg. */
-    receive(packet) {
-      if (packet.length < 2 + ADPCM_HEADER) return false;
-      const seq = (packet[0] << 8) | packet[1];
-      if (this.lastSeq >= 0 && ((seq - this.lastSeq) & 0xffff) > 0x8000) return false;
-      this.lastSeq = seq;
-      const pcm = new Int16Array(FRAME);
-      if (adpcmDecode(packet, 2, packet.length - 2, pcm) !== FRAME) return false;
-      if (this.queue.length >= QUEUE) {
-        this.queue.shift();
-        this.stats.dropped++;
-      }
-      this.queue.push(pcm);
-      this.stats.received++;
-      return true;
-    }
-
-    /** Nächster Block zum Abspielen (Int16Array) oder null für Stille; now in ms. */
-    next(now) {
-      for (;;) {
-        if (!this.primed) {
-          if (this.dryAt !== null && this.queue.length > 0) {
-            // Wieder Ton nach einem Abriss – war die Lücke kurz, braucht es mehr Vorlauf.
-            this.jitter.onUnderrun(now - this.dryAt, true);
-            this.dryAt = null;
-          }
-          if (this.queue.length < this.jitter.target) return null;
-          while (this.queue.length > this.jitter.target) this.queue.shift(); // nach einem Stoß nicht mehr als nötig
-          this.primed = true;
-          this.misses = 0;
-        }
-        while (this.queue.length > this.jitter.burstLimit) this.queue.shift(); // Verzögerung begrenzen
-        const frame = this.queue.shift();
-        if (!frame) {
-          // Kurze Lücken überbrücken: letzten Block leiser wiederholen, dann Stille.
-          if (this.misses++ === 0) this.dryAt = now;
-          if (this.misses > 3) this.primed = false;
-          this.stats.concealed++;
-          if (this.misses !== 1 || !this.last) return null;
-          const prev = this.last;
-          const half = new Int16Array(FRAME);
-          for (let i = 0; i < FRAME; i++) half[i] = (prev[i] / 2) | 0;
-          return half;
-        }
-        if (this.misses > 0) {
-          this.jitter.onUnderrun(now - this.dryAt, false);
-          this.misses = 0;
-          this.dryAt = null;
-        }
-        if (this.jitter.skip(this.queue.length, isQuiet(frame))) {
-          this.stats.skipped++;
-          continue;
-        }
-        this.last = frame;
-        this.jitter.onPlayed(this.queue.length);
-        this.stats.played++;
-        return frame;
-      }
-    }
-  }
-
-  // ---------------------------------------------------------------- Video: Fragmente (VideoPackets.kt)
-
-  const VIDEO_HEADER = 18;
-  const MAX_PACKET = 48 * 1024;
-  const FLAG_KEYFRAME = 0x01;
-  const FLAG_CONFIG = 0x02;
-  /** Geteilter Bildschirm: der Empfänger zeigt ihn ganz (eingepasst) statt beschnitten. */
-  const FLAG_SCREEN = 0x04;
-  /** Obergrenze je Bild – schützt den Empfänger vor unsinnigen Anzahlen. */
-  const MAX_FRAGMENTS = 64;
-  const MAX_DIMENSION = 4096;
-  const KEYFRAME_REQUEST_INTERVAL_MS = 1000;
-  /** Fragmente eines Bildes, das so lange nicht fertig wird, kommen nicht mehr. */
-  const STALE_MS = 2000;
-  const MAX_PENDING = 8;
-  /** Signale an die Gegenseite (CallSignal.KEYFRAME, CallSignal.VIDEO_SLOW). */
-  const SIGNAL = { KEYFRAME: 8, VIDEO_SLOW: 9 };
-
-  const u32 = (b, at) => ((b[at] << 24) | (b[at + 1] << 16) | (b[at + 2] << 8) | b[at + 3]) >>> 0;
-  const u16 = (b, at) => (b[at] << 8) | b[at + 1];
-
-  function putU32(b, at, v) {
-    b[at] = (v >>> 24) & 0xff;
-    b[at + 1] = (v >>> 16) & 0xff;
-    b[at + 2] = (v >>> 8) & 0xff;
-    b[at + 3] = v & 0xff;
-  }
-
-  function putU16(b, at, v) {
-    b[at] = (v >> 8) & 0xff;
-    b[at + 1] = v & 0xff;
-  }
-
-  /**
-   * Teilt ein Bild {seq, timestampMs, keyframe, rotation, width, height, config, data, screen} in
-   * Fragmente zu höchstens maxPacket Byte. Kopf (18 Byte, BE): u32 seq | u32 Zeit ms | u8 Flags |
-   * u8 Drehung/90 | u16 Fragment | u16 Fragmente | u16 Breite | u16 Höhe. Flags: Bit 0 Schlüsselbild,
-   * Bit 1 mit SPS/PPS, Bit 2 Bildschirm. Inhalt mit SPS/PPS: u16 Länge | SPS/PPS | Bild.
-   * Leer, wenn das Bild zu groß ist (dann lieber verwerfen).
-   */
-  function splitFrame(frame, maxPacket = MAX_PACKET) {
-    if (!(maxPacket > VIDEO_HEADER)) throw new Error('Paket zu klein');
-    const config = frame.config && frame.config.length > 0 && frame.config.length <= 0xffff ? frame.config : null;
-    const payloadSize = (config ? 2 + config.length : 0) + frame.data.length;
-    const chunk = maxPacket - VIDEO_HEADER;
-    const count = Math.max(1, Math.ceil(payloadSize / chunk));
-    if (count > MAX_FRAGMENTS || frame.data.length === 0) return [];
-    const payload = new Uint8Array(payloadSize);
-    let offset = 0;
-    if (config) {
-      putU16(payload, 0, config.length);
-      payload.set(config, 2);
-      offset = 2 + config.length;
-    }
-    payload.set(frame.data, offset);
-    const flags = (frame.keyframe ? FLAG_KEYFRAME : 0) | (config ? FLAG_CONFIG : 0) | (frame.screen ? FLAG_SCREEN : 0);
-    const rotation = (((Math.trunc(frame.rotation / 90)) % 4) + 4) % 4;
-    const out = [];
-    for (let i = 0; i < count; i++) {
-      const start = i * chunk;
-      const n = Math.min(chunk, payloadSize - start);
-      const packet = new Uint8Array(VIDEO_HEADER + n);
-      putU32(packet, 0, frame.seq);
-      putU32(packet, 4, frame.timestampMs);
-      packet[8] = flags;
-      packet[9] = rotation;
-      putU16(packet, 10, i);
-      putU16(packet, 12, count);
-      putU16(packet, 14, frame.width);
-      putU16(packet, 16, frame.height);
-      packet.set(payload.subarray(start, start + n), VIDEO_HEADER);
-      out.push(packet);
-    }
-    return out;
-  }
-
-  /** Ein Fragment lesen; null = ungültig. */
-  function parsePacket(packet) {
-    if (packet.length <= VIDEO_HEADER) return null;
-    const index = u16(packet, 10);
-    const count = u16(packet, 12);
-    const rotation = packet[9];
-    const width = u16(packet, 14);
-    const height = u16(packet, 16);
-    if (count < 1 || count > MAX_FRAGMENTS || index >= count || rotation > 3) return null;
-    if (width < 1 || width > MAX_DIMENSION || height < 1 || height > MAX_DIMENSION) return null;
-    const flags = packet[8];
-    return {
-      seq: u32(packet, 0),
-      timestampMs: u32(packet, 4),
-      flags,
-      rotation: rotation * 90,
-      index,
-      count,
-      width,
-      height,
-      payload: packet.subarray(VIDEO_HEADER),
-      keyframe: (flags & FLAG_KEYFRAME) !== 0,
-      screen: (flags & FLAG_SCREEN) !== 0,
-    };
-  }
-
-  /** Ist die Nummer a neuer als b? Mit Überlauf bei 2³². */
-  function isNewer(a, b) {
-    const d = (a - b) >>> 0;
-    return d !== 0 && d < 0x80000000;
-  }
-
-  /**
-   * Setzt Bilder aus Fragmenten zusammen (VideoReassembler): Unvollständige und veraltete fallen
-   * weg, nach einer Lücke geht es erst mit dem nächsten Schlüsselbild weiter – angefordert
-   * höchstens einmal pro Sekunde. Fragmente dürfen in falscher Reihenfolge kommen.
-   */
-  class VideoReassembler {
-    constructor(now = () => Date.now()) {
-      this.now = now;
-      this.pending = new Map();
-      this.lastSeq = -1;
-      this.waitingForKeyframe = true;
-      this.keyframeWanted = false;
-      this.lastRequestAt = 0;
-      this.requested = false;
-    }
-
-    /** Ein Fragment von der Leitung; liefert ein vollständiges, dekodierbares Bild oder null. */
-    accept(packet) {
-      const p = parsePacket(packet);
-      if (!p) return null;
-      const t = this.now();
-      // Schon geliefert oder älter als das zuletzt gelieferte Bild.
-      if (this.lastSeq >= 0 && !isNewer(p.seq, this.lastSeq)) return null;
-      for (const [seq, partial] of this.pending) if (t - partial.since > STALE_MS) this.pending.delete(seq);
-      let partial = this.pending.get(p.seq);
-      if (!partial) {
-        if (this.pending.size >= MAX_PENDING) {
-          let oldest = null;
-          for (const [seq, other] of this.pending) if (oldest === null || other.since < this.pending.get(oldest).since) oldest = seq;
-          this.pending.delete(oldest);
-        }
-        partial = { first: p, since: t, parts: new Array(p.count).fill(null), received: 0 };
-        this.pending.set(p.seq, partial);
-      }
-      const f = partial.first;
-      const matches = p.count === f.count && p.flags === f.flags && p.timestampMs === f.timestampMs && p.rotation === f.rotation && p.width === f.width && p.height === f.height;
-      if (!matches || partial.parts[p.index] !== null) return null;
-      partial.parts[p.index] = p.payload;
-      partial.received++;
-      if (partial.received < partial.parts.length) return null;
-
-      this.pending.delete(p.seq);
-      // Ältere, noch unvollständige Bilder sind jetzt wertlos.
-      for (const seq of [...this.pending.keys()]) if (!isNewer(seq, p.seq)) this.pending.delete(seq);
-      const frame = assemble(p.seq, partial);
-      if (!frame) {
-        this.needKeyframe();
-        return null;
-      }
-      return this.deliver(frame);
-    }
-
-    deliver(frame) {
-      const contiguous = this.lastSeq >= 0 && frame.seq === (this.lastSeq + 1) >>> 0;
-      if (!frame.keyframe && (this.waitingForKeyframe || !contiguous)) {
-        // Ohne das fehlende Bild wäre dieses nur Bildsalat.
-        this.needKeyframe();
-        return null;
-      }
-      this.lastSeq = frame.seq;
-      if (frame.keyframe) {
-        this.waitingForKeyframe = false;
-        this.keyframeWanted = false;
-      }
-      return frame;
-    }
-
-    /** Bis zum nächsten Schlüsselbild nichts mehr liefern und eines anfordern (Lücke, Decoderfehler). */
-    needKeyframe() {
-      this.waitingForKeyframe = true;
-      this.keyframeWanted = true;
-    }
-
-    /** Gegenseite hat ihr Bild ausgeschaltet: neu mit einem Schlüsselbild beginnen, ohne nachzufragen. */
-    reset() {
-      this.pending.clear();
-      this.waitingForKeyframe = true;
-      this.keyframeWanted = false;
-    }
-
-    /** Soll jetzt ein Schlüsselbild angefordert werden? Höchstens einmal pro Sekunde. */
-    takeKeyframeRequest() {
-      if (!this.keyframeWanted) return false;
-      const t = this.now();
-      if (this.requested && t - this.lastRequestAt < KEYFRAME_REQUEST_INTERVAL_MS) return false;
-      this.requested = true;
-      this.lastRequestAt = t;
-      return true;
-    }
-  }
-
-  function assemble(seq, partial) {
-    const size = partial.parts.reduce((n, part) => n + part.length, 0);
-    const payload = new Uint8Array(size);
-    let at = 0;
-    for (const part of partial.parts) {
-      payload.set(part, at);
-      at += part.length;
-    }
-    const first = partial.first;
-    let offset = 0;
-    let config = null;
-    if (first.flags & FLAG_CONFIG) {
-      if (payload.length < 2) return null;
-      const len = u16(payload, 0);
-      if (len === 0 || 2 + len >= payload.length) return null;
-      config = payload.slice(2, 2 + len);
-      offset = 2 + len;
-    }
-    return {
-      seq,
-      timestampMs: first.timestampMs,
-      keyframe: first.keyframe,
-      rotation: first.rotation,
-      width: first.width,
-      height: first.height,
-      config,
-      data: offset === 0 ? payload : payload.subarray(offset),
-      screen: (first.flags & FLAG_SCREEN) !== 0,
-    };
-  }
-
-  const DELAY = { WINDOW_MS: 10000, CONGESTED_MS: 400, SUSTAIN_MS: 500, REPORT_INTERVAL_MS: 2000 };
-
-  /**
-   * Erkennt Stau unterwegs (VideoDelayMonitor): Ankunft minus Aufnahmezeit, verglichen mit dem
-   * kleinsten Wert der letzten Sekunden. Liegt der Abstand eine Weile deutlich darüber, soll die
-   * Gegenseite die Bitrate senken. Meldet höchstens alle zwei Sekunden.
-   */
-  class VideoDelayMonitor {
-    constructor(now = () => Date.now()) {
-      this.now = now;
-      this.window = [];
-      this.congestedSince = -1;
-      this.lastReport = 0;
-      this.reported = false;
-    }
-
-    /** true = jetzt eine niedrigere Bitrate anfordern. */
-    onFrame(timestampMs) {
-      const t = this.now();
-      const offset = t - timestampMs;
-      const w = this.window;
-      while (w.length && w[w.length - 1][1] >= offset) w.pop();
-      w.push([t, offset]);
-      while (w[0][0] < t - DELAY.WINDOW_MS) w.shift();
-      const excess = offset - w[0][1];
-      if (excess < DELAY.CONGESTED_MS / 2) {
-        this.congestedSince = -1;
-        return false;
-      }
-      if (excess < DELAY.CONGESTED_MS) return false;
-      if (this.congestedSince < 0) this.congestedSince = t;
-      if (t - this.congestedSince < DELAY.SUSTAIN_MS) return false;
-      if (this.reported && t - this.lastReport < DELAY.REPORT_INTERVAL_MS) return false;
-      this.reported = true;
-      this.lastReport = t;
-      return true;
-    }
-
-    reset() {
-      this.window = [];
-      this.congestedSince = -1;
-    }
-  }
-
-  // ---------------------------------------------------------------- Ausgleichspuffer (VideoPlayout.kt)
-
-  const PLAYOUT = {
-    MAX_DELAY_MS: 150,
-    BASE_WINDOW_MS: 10000,
-    JITTER_WINDOW_MS: 3000,
-    DECAY_PER_FRAME_MS: 2,
-    RESET_MS: 2000,
-    // Lippensynchronität: So viel braucht das Bild ungefähr mehr als der Ton (Encoder, Decoder); höchstens so lange wartet es.
-    VIDEO_PIPELINE_MS: 60,
-    MAX_SYNC_MS: 300,
-  };
-
-  /** Wartezeit für die Lippensynchronität bei audioBufferMs Tonvorlauf (Jitterpuffer des Absenders), wie VideoPlayout.syncFor. */
-  function syncFor(audioBufferMs) {
-    return Math.min(PLAYOUT.MAX_SYNC_MS, Math.max(0, (audioBufferMs || 0) - PLAYOUT.VIDEO_PIPELINE_MS));
-  }
-
-  /**
-   * Wann ein eingehendes Bild zu zeigen ist (wie VideoPlayout.kt): im Takt seines Zeitstempels (Aufnahme beim Absender),
-   * um so viel verzögert, wie die Ankunft zuletzt schwankte – höchstens maxDelayMs. Minimum von Ankunft − Zeitstempel
-   * über BASE_WINDOW_MS = schnellster Weg, das Größte darüber in JITTER_WINDOW_MS = Verzögerung (sofort hoch, langsam
-   * herunter); ein Sprung um mehr als RESET_MS beginnt neu. syncMs (syncFor): mindestens so lange warten, damit das Bild
-   * nicht vor seinem Ton kommt – es zählt das Größere von Schwankung und Tonvorlauf.
-   */
-  class VideoPlayout {
-    constructor(maxDelayMs = PLAYOUT.MAX_DELAY_MS) {
-      this.maxDelayMs = maxDelayMs;
-      this.base = [];
-      this.jitter = [];
-      this.delay = 0;
-    }
-
-    dueAt(timestampMs, arrival, syncMs = 0) {
-      const offset = arrival - timestampMs;
-      if (this.base.length && Math.abs(offset - this.base[0][1]) > PLAYOUT.RESET_MS) this.reset();
-      const b = this.base;
-      while (b.length && b[b.length - 1][1] >= offset) b.pop();
-      b.push([arrival, offset]);
-      while (b[0][0] < arrival - PLAYOUT.BASE_WINDOW_MS) b.shift();
-      const fastest = b[0][1];
-      const excess = offset - fastest;
-      const j = this.jitter;
-      while (j.length && j[j.length - 1][1] <= excess) j.pop();
-      j.push([arrival, excess]);
-      while (j[0][0] < arrival - PLAYOUT.JITTER_WINDOW_MS) j.shift();
-      const wanted = Math.min(j[0][1], this.maxDelayMs);
-      this.delay = wanted >= this.delay ? wanted : Math.max(wanted, this.delay - PLAYOUT.DECAY_PER_FRAME_MS);
-      const sync = Math.min(PLAYOUT.MAX_SYNC_MS, Math.max(0, syncMs));
-      return Math.max(arrival, timestampMs + fastest + Math.max(this.delay, sync));
-    }
-
-    reset() {
-      this.base = [];
-      this.jitter = [];
-      this.delay = 0;
-    }
-  }
-
-  // ---------------------------------------------------------------- Bitrate (VideoSender.kt)
-
-  const RATE_CONTROL = { SYNC_INTERVAL_MS: 1000, LOWER_INTERVAL_MS: 500, RAISE_AFTER_MS: 4000, RAISE_INTERVAL_MS: 2000 };
-
-  /**
-   * Bitrate und Schlüsselbilder des Senders wie in VideoSender.adapt/lower: senken auf
-   * max(Profil/4, ×0,7), höchstens alle 500 ms; nach 4 s ohne Senken alle 2 s ×1,15 bis zum
-   * Profilwert; Schlüsselbild auf Anforderung höchstens einmal pro Sekunde.
-   */
-  class BitrateControl {
-    constructor(profileBitrate) {
-      this.profile = profileBitrate;
-      this.bitrate = profileBitrate;
-      this.lastLowerAt = -Infinity;
-      this.lastRaiseAt = -Infinity;
-      this.lastSyncAt = -Infinity;
-      this.keyframeWanted = false;
-      this.slowReported = false;
-      this.newPath = false;
-    }
-
-    /** Neues Profil (andere Verbindung): wieder mit dessen Bitrate. */
-    setProfile(profileBitrate) {
-      if (profileBitrate === this.profile) return;
-      this.profile = profileBitrate;
-      this.bitrate = profileBitrate;
-    }
-
-    requestKeyframe() {
-      this.keyframeWanted = true;
-    }
-
-    /** Bei der Gegenseite kommen die Bilder immer später an. */
-    onRemoteSlow() {
-      this.slowReported = true;
-    }
-
-    /** Neuer Weg zur Gegenseite: mit voller Bitrate und einem Schlüsselbild weiter. */
-    onNewPath() {
-      this.newPath = true;
-      this.keyframeWanted = true;
-    }
-
-    /** Vor jedem Bild: {changed: Bitrate geändert, keyframe: jetzt ein Schlüsselbild}. */
-    adapt(now) {
-      let changed = false;
-      if (this.newPath) {
-        this.newPath = false;
-        if (this.bitrate < this.profile) {
-          this.bitrate = this.profile;
-          changed = true;
-        }
-      }
-      if (this.slowReported) {
-        this.slowReported = false;
-        if (this.lower(now)) changed = true;
-      }
-      // Langsam wieder hoch, solange es eine Weile ohne Stau lief.
-      if (this.bitrate < this.profile && now - this.lastLowerAt > RATE_CONTROL.RAISE_AFTER_MS && now - this.lastRaiseAt > RATE_CONTROL.RAISE_INTERVAL_MS) {
-        this.bitrate = Math.min(this.profile, Math.floor((this.bitrate * 115) / 100));
-        this.lastRaiseAt = now;
-        changed = true;
-      }
-      let keyframe = false;
-      if (this.keyframeWanted && now - this.lastSyncAt >= RATE_CONTROL.SYNC_INTERVAL_MS) {
-        this.keyframeWanted = false;
-        this.lastSyncAt = now;
-        keyframe = true;
-      }
-      return { changed, keyframe };
-    }
-
-    /** Senken; false = gerade erst gesenkt. */
-    lower(now) {
-      if (now - this.lastLowerAt < RATE_CONTROL.LOWER_INTERVAL_MS) return false;
-      this.bitrate = Math.max(Math.floor(this.profile / 4), Math.floor((this.bitrate * 7) / 10));
-      this.lastLowerAt = now;
-      return true;
-    }
-  }
-
-  // ---------------------------------------------------------------- Geteilter Bildschirm (VideoProfile.kt)
-
-  /**
-   * Profil für den geteilten Bildschirm aus dem Kamera-Profil des Anrufs (VideoProfile.screen):
-   * Schrift muss lesbar bleiben – mehr Pixel, dafür wenige Bilder je Sekunde. width = height =
-   * längere Seite. Nach der Größe wie im Protokoll: 640×480 → 1280, 12 fps, 1,2 Mbit; 480×360
-   * (Mesh-Node, Gruppe) → 960, 8 fps, 600 kbit; 320×240 (Gruppe über Mesh-Node) → 720, 6 fps,
-   * 300 kbit mit 16-KiB-Fragmenten.
-   */
-  function screenProfile(camera) {
-    if (camera.width <= 320) return { width: 720, height: 720, fps: 6, bitrate: 300000, maxPacket: 16 * 1024 };
-    const maxPacket = camera.maxPacket || MAX_PACKET;
-    if (camera.width <= 480) return { width: 960, height: 960, fps: 8, bitrate: 600000, maxPacket };
-    return { width: 1280, height: 1280, fps: 12, bitrate: 1200000, maxPacket };
-  }
-
-  /**
-   * Größe für den Bildschirm-Encoder (VideoProfile.screenSize): Seitenverhältnis wie width×height,
-   * längere Seite höchstens longSide, beide Kanten auf Vielfache von 16 abgerundet.
-   */
-  function screenSize(width, height, longSide) {
-    const scale = Math.min(1, longSide / Math.max(width, height));
-    return { width: Math.max(16, Math.trunc(width * scale) & ~15), height: Math.max(16, Math.trunc(height * scale) & ~15) };
-  }
-
-  // ---------------------------------------------------------------- H.264 (Annex B)
-
-  /** NAL-Einheiten eines Annex-B-Stroms: [{type, start, end}] – start/end ohne Startcode. */
-  function nalUnits(bytes) {
-    const out = [];
-    let i = 0;
-    let begin = -1;
-    while (i + 2 < bytes.length) {
-      if (bytes[i] === 0 && bytes[i + 1] === 0 && bytes[i + 2] === 1) {
-        if (begin >= 0) {
-          let end = i;
-          while (end > begin && bytes[end - 1] === 0) end--; // Nullen vor dem nächsten Startcode
-          out.push({ type: bytes[begin] & 0x1f, start: begin, end });
-        }
-        i += 3;
-        begin = i;
-      } else {
-        i++;
-      }
-    }
-    if (begin >= 0 && begin < bytes.length) out.push({ type: bytes[begin] & 0x1f, start: begin, end: bytes.length });
-    return out;
-  }
-
-  const START_CODE = Uint8Array.of(0, 0, 0, 1);
-
-  function joinNals(bytes, units) {
-    const size = units.reduce((n, u) => n + 4 + (u.end - u.start), 0);
-    const out = new Uint8Array(size);
-    let at = 0;
-    for (const u of units) {
-      out.set(START_CODE, at);
-      out.set(bytes.subarray(u.start, u.end), at + 4);
-      at += 4 + (u.end - u.start);
-    }
-    return out;
-  }
-
-  /**
-   * Ausgabe des Encoders (Annex B) wie MediaCodec in der App: SPS/PPS (NAL 7/8) als config mit
-   * Startcodes, getrennt vom Bild. config = null, wenn das Bild keine trägt.
-   */
-  function splitConfig(bytes) {
-    const units = nalUnits(bytes);
-    const config = units.filter((u) => u.type === 7 || u.type === 8);
-    if (!config.length) return { config: null, data: bytes };
-    return { config: joinNals(bytes, config), data: joinNals(bytes, units.filter((u) => u.type !== 7 && u.type !== 8)) };
-  }
-
-  /** Codec-Name für WebCodecs aus dem SPS, z. B. „avc1.42c01e“; null ohne SPS. */
-  function codecFromSps(bytes) {
-    if (!bytes) return null;
-    const sps = nalUnits(bytes).find((u) => u.type === 7 && u.end - u.start >= 4);
-    if (!sps) return null;
-    const hex = (v) => v.toString(16).padStart(2, '0');
-    return `avc1.${hex(bytes[sps.start + 1])}${hex(bytes[sps.start + 2])}${hex(bytes[sps.start + 3])}`;
-  }
-
-  function concatBytes(a, b) {
-    const out = new Uint8Array(a.length + b.length);
-    out.set(a, 0);
-    out.set(b, a.length);
-    return out;
-  }
-
-  function sameBytes(a, b) {
-    if (a === b) return true;
-    if (!a || !b || a.length !== b.length) return false;
-    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
-    return true;
-  }
-
-  // ---------------------------------------------------------------- Base64 (für Node und Browser)
-
-  function toBase64(bytes) {
-    if (typeof Buffer !== 'undefined') return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64');
-    let s = '';
-    for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-    return btoa(s);
-  }
-
-  function fromBase64(text) {
-    if (typeof Buffer !== 'undefined') return new Uint8Array(Buffer.from(text, 'base64'));
-    const bin = atob(text);
-    const out = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-    return out;
-  }
-
-  return {
-    ADPCM_HEADER,
-    RATE,
-    FRAME,
-    QUIET_LEVEL,
-    JITTER,
-    VIDEO_HEADER,
-    MAX_PACKET,
-    MAX_FRAGMENTS,
-    FLAG_KEYFRAME,
-    FLAG_CONFIG,
-    FLAG_SCREEN,
-    SIGNAL,
-    encoderState,
-    adpcmEncode,
-    adpcmDecode,
-    audioPacket,
-    meanLevel,
-    isQuiet,
-    JitterControl,
-    JitterBuffer,
-    splitFrame,
-    parsePacket,
-    isNewer,
-    VideoReassembler,
-    VideoDelayMonitor,
-    VideoPlayout,
-    PLAYOUT,
-    syncFor,
-    BitrateControl,
-    screenProfile,
-    screenSize,
-    nalUnits,
-    splitConfig,
-    codecFromSps,
-    concatBytes,
-    sameBytes,
-    toBase64,
-    fromBase64,
-  };
-});
-
-
-// ---- src/renderer/callaudio.js ----
-'use strict';
-/* global MeshCallCodec, MeshAudioDevices */
-
-/*
- * Ton eines Anrufs in der Oberfläche: AudioContext mit 16 kHz, Mikrofon mit Echo- und
- * Rauschunterdrückung und automatischer Lautstärke → AudioWorklet (callworklet.js) → Pakete ans
- * Handy; Pakete vom Handy → Worklet (Jitterpuffer je Teilnehmer, gemischt) → Lautsprecher.
- * Dazu die Töne – Klingeln, Freizeichen, Piepen beim Wiederverbinden –, erzeugt statt aus Dateien.
- *
- * Mikrofon und Lautsprecher aus Einstellungen → Audio (audiodevices.js). Wird dort während des Anrufs
- * umgestellt oder ein Headset abgezogen bzw. angesteckt, wechselt der Anruf das Mikrofon, ohne abzubrechen.
- */
-const MeshCallAudio = (() => {
-  // Ohne automatische Lautstärkeregelung: sie zieht Pausen hoch und lässt die Stimme pumpen.
-  const MIC = { echoCancellation: true, noiseSuppression: true, autoGainControl: false, channelCount: 1 };
-  let ctx = null;
-  let node = null;
-  let mic = null;
-  let source = null;
-  let switching = null;
-  let starting = null;
-  let generation = 0;
-  let sending = false;
-  let micOk = false;
-  let onPacket = () => {};
-  let onLevels = () => {};
-  let last = null;
-
-  function stopTracks(stream) {
-    stream?.getTracks().forEach((track) => track.stop());
-  }
-
-  /**
-   * Wiedergabe und Mikrofon starten (mehrfach aufrufbar). Liefert true, wenn das Mikrofon läuft –
-   * ohne Mikrofon (verweigert, keins da) hört man trotzdem zu.
-   */
-  function start() {
-    if (node) return Promise.resolve(micOk);
-    if (starting) return starting;
-    const gen = ++generation;
-    starting = (async () => {
-      let stream = null;
-      try {
-        stream = await MeshAudioDevices.mic(MIC);
-      } catch (e) {
-        console.warn('Mikrofon nicht verfügbar:', e?.name || e);
-      }
-      const context = MeshAudioDevices.context(new AudioContext({ sampleRate: MeshCallCodec.RATE, latencyHint: 'interactive' }));
-      try {
-        await context.audioWorklet.addModule('callcodec.js');
-        await context.audioWorklet.addModule('callworklet.js');
-        if (gen !== generation) throw new Error('abgebrochen');
-        const worklet = new AudioWorkletNode(context, 'meshup-call', {
-          numberOfInputs: 1,
-          numberOfOutputs: 1,
-          outputChannelCount: [1],
-          channelCount: 1,
-          channelCountMode: 'explicit',
-        });
-        worklet.port.onmessage = (e) => {
-          if (e.data.type === 'packet') onPacket(e.data.data);
-          else if (e.data.type === 'levels') {
-            last = e.data;
-            onLevels(e.data);
-          }
-        };
-        const input = stream ? context.createMediaStreamSource(stream) : null;
-        input?.connect(worklet);
-        worklet.connect(context.destination);
-        worklet.port.postMessage({ type: 'sending', on: sending });
-        await context.resume();
-        if (gen !== generation) throw new Error('abgebrochen');
-        ctx = context;
-        node = worklet;
-        mic = stream;
-        source = input;
-        micOk = !!stream;
-        watchMic(stream);
-        return micOk;
-      } catch (e) {
-        stopTracks(stream);
-        context.close().catch(() => {});
-        if (gen !== generation) return false;
-        throw e;
-      } finally {
-        if (gen === generation) starting = null;
-      }
-    })();
-    return starting;
-  }
-
-  /** Alles aus: Mikrofon frei, kein Ton mehr. */
-  function stop() {
-    generation++;
-    starting = null;
-    switching = null;
-    node?.port.postMessage({ type: 'stop' });
-    node?.disconnect();
-    source?.disconnect();
-    stopTracks(mic);
-    ctx?.close().catch(() => {});
-    ctx = null;
-    node = null;
-    mic = null;
-    source = null;
-    micOk = false;
-    last = null;
-  }
-
-  /** Endet die Spur (Gerät abgezogen), zum nächsten passenden Mikrofon wechseln – sonst bliebe der Anruf stumm. */
-  function watchMic(stream) {
-    stream?.getAudioTracks()[0]?.addEventListener('ended', () => {
-      if (mic === stream) switchMic();
-    });
-  }
-
-  /** Laufender Anruf: Mikrofon neu öffnen (anderes Gerät gewählt, angesteckt oder abgezogen) und ans Worklet hängen. */
-  function switchMic() {
-    if (!node || !ctx) return Promise.resolve(micOk);
-    if (switching) return switching;
-    const gen = generation;
-    switching = (async () => {
-      let stream = null;
-      try {
-        stream = await MeshAudioDevices.mic(MIC);
-      } catch (e) {
-        console.warn('Mikrofon nicht verfügbar:', e?.name || e);
-      }
-      if (gen !== generation || !node || !ctx) {
-        stopTracks(stream);
-        return false;
-      }
-      source?.disconnect();
-      stopTracks(mic);
-      mic = stream;
-      source = stream ? ctx.createMediaStreamSource(stream) : null;
-      source?.connect(node);
-      micOk = !!stream;
-      watchMic(stream);
-      return micOk;
-    })().finally(() => {
-      if (gen === generation) switching = null;
-    });
-    return switching;
-  }
-
-  MeshAudioDevices.onChange(({ inputChanged }) => {
-    if (inputChanged && node) switchMic();
-  });
-
-  /** Eigenen Ton senden (verbunden und nicht stumm)? */
-  function setSending(on) {
-    if (sending === !!on) return;
-    sending = !!on;
-    node?.port.postMessage({ type: 'sending', on: sending });
-  }
-
-  /** Tonpaket von Teilnehmer k (seq | ADPCM-Block). Vor dem Start verworfen. */
-  function receive(k, data) {
-    node?.port.postMessage({ type: 'packet', k, data });
-  }
-
-  /** Teilnehmer ist weg: seinen Puffer freigeben. */
-  function drop(k) {
-    node?.port.postMessage({ type: 'drop', k });
-  }
-
-  /** Tonvorlauf (Jitterpuffer) für Teilnehmer k in ms, laut letztem Bericht des Worklets; 0 = (noch) kein Ton. */
-  function bufferMs(k) {
-    const peer = last?.peers?.find((p) => p[0] === k);
-    return peer ? (peer[2]?.target || 0) * 20 : 0;
-  }
-
-  return {
-    start,
-    stop,
-    setSending,
-    receive,
-    drop,
-    bufferMs,
-    get running() {
-      return !!node;
-    },
-    get micOk() {
-      return micOk;
-    },
-    /** Letzte Pegel/Statistik aus dem Worklet (für Anzeige und Tests). */
-    get last() {
-      return last;
-    },
-    get sending() {
-      return sending;
-    },
-    onPacket: (cb) => {
-      onPacket = cb;
-    },
-    onLevels: (cb) => {
-      onLevels = cb;
-    },
-  };
-})();
-
-/**
- * Töne rund um den Anruf, erzeugt mit WebAudio: 'ring' (eingehend), 'ringback' (Freizeichen wie
- * in der App: 425 Hz, 1 s an, 4 s aus), 'reconnect' (nach 2 s alle 2,5 s zwei kurze Pieper, wie
- * TONE_PROP_BEEP2) oder null.
- */
-const MeshCallTones = (() => {
-  let ctx = null;
-  let mode = null;
-  let timer = null;
-  let out = null;
-  let idle = null;
-
-  function context() {
-    clearTimeout(idle);
-    if (!ctx || ctx.state === 'closed') ctx = MeshAudioDevices.context(new AudioContext({ latencyHint: 'playback' }));
-    ctx.resume().catch(() => {});
-    return ctx;
-  }
-
-  /** Ein Ton: Frequenzen mit Lautstärke, Beginn und Dauer (Sekunden), weicher Anfang und Ende. */
-  function tone(freqs, at, length, volume, decay = false) {
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0, at);
-    g.gain.linearRampToValueAtTime(volume, at + 0.012);
-    if (decay) g.gain.exponentialRampToValueAtTime(0.0008, at + length);
-    else {
-      g.gain.setValueAtTime(volume, at + length - 0.015);
-      g.gain.linearRampToValueAtTime(0, at + length);
-    }
-    g.connect(out);
-    for (const [freq, level] of freqs) {
-      const osc = ctx.createOscillator();
-      osc.frequency.value = freq;
-      const mix = ctx.createGain();
-      mix.gain.value = level;
-      osc.connect(mix).connect(g);
-      osc.start(at);
-      osc.stop(at + length + 0.02);
-    }
-  }
-
-  const PATTERNS = {
-    // Aufsteigender Dreiklang mit Glockenklang, zweimal, dann Pause.
-    ring: {
-      period: 3200,
-      play(t) {
-        const notes = [659.25, 830.61, 987.77, 1318.51];
-        for (let r = 0; r < 2; r++) {
-          notes.forEach((f, i) => tone([[f, 1], [f * 2, 0.22], [f * 3, 0.06]], t + r * 0.9 + i * 0.13, 0.55, 0.16, true));
-        }
-      },
-    },
-    ringback: {
-      period: 5000,
-      play(t) {
-        tone([[425, 1]], t, 1, 0.12);
-      },
-    },
-    reconnect: {
-      delay: 2000,
-      period: 2500,
-      play(t) {
-        tone([[400, 0.6], [1200, 0.4]], t, 0.04, 0.1);
-        tone([[400, 0.6], [1200, 0.4]], t + 0.14, 0.04, 0.1);
-      },
-    },
-  };
-
-  function set(next) {
-    const wanted = next && PATTERNS[next] ? next : null;
-    if (wanted === mode) return;
-    mode = wanted;
-    clearTimeout(timer);
-    timer = null;
-    if (out) {
-      // Laufende Töne kurz ausblenden statt abzuschneiden.
-      const old = out;
-      old.gain.setTargetAtTime(0, ctx.currentTime, 0.03);
-      setTimeout(() => old.disconnect(), 300);
-      out = null;
-    }
-    if (!mode) {
-      // Gerät freigeben, wenn eine Weile nichts mehr klingt.
-      clearTimeout(idle);
-      idle = setTimeout(() => {
-        if (mode || !ctx) return;
-        ctx.close().catch(() => {});
-        ctx = null;
-      }, 3000);
-      return;
-    }
-    context();
-    out = ctx.createGain();
-    out.connect(ctx.destination);
-    const pattern = PATTERNS[mode];
-    const current = mode;
-    const tick = () => {
-      if (mode !== current || !out) return;
-      pattern.play(ctx.currentTime + 0.05);
-      timer = setTimeout(tick, pattern.period);
-    };
-    timer = setTimeout(tick, pattern.delay || 0);
-  }
-
-  return {
-    set,
-    get mode() {
-      return mode;
-    },
-  };
-})();
-
-
-// ---- src/renderer/callvideo.js ----
-'use strict';
-/* global MeshCallCodec */
-
-/*
- * Bild eines Videoanrufs, wie VideoSender.kt und VideoReceiver.kt in der App. Senden – ein Encoder
- * für alle, im Gruppen-Videoanruf verteilt das Handy das Bild an jeden: Kamera oder geteilter
- * Bildschirm → H.264 mit WebCodecs (Constrained Baseline, Annex B, Echtzeit) → SPS/PPS als config
- * abgetrennt → Fragmente nach VideoPackets → Handy. Empfangen, je Absender ein VideoReceiver:
- * Fragmente zusammensetzen → VideoDecoder → Zeichenfläche, gedreht wie vom Sender angegeben,
- * geteilte Bildschirme ganz (eingepasst) statt beschnitten. Die Bitrate folgt der Leitung wie in
- * der App: senken bei Stau oder verworfenen Bildern, danach langsam wieder hoch.
- */
-const MeshVideoCall = (() => {
-  const C = MeshCallCodec;
-  const CODEC = 'avc1.42E01F';
-  /** Schlüsselbild spätestens alle 2 s – so steigt ein Empfänger auch ohne Nachfrage bald ein. */
-  const KEYFRAME_INTERVAL_MS = 2000;
-  /** Mehr Bilder warten nicht im Encoder bzw. Decoder; sonst wächst nur die Verzögerung. */
-  const ENCODE_QUEUE = 2;
-  const DECODE_QUEUE = 6;
-  const MAX_META = 32;
-  /** So viele Bilder warten höchstens auf ihren Zeitpunkt (150 ms Ausgleich bei 30 Bildern/s und Reserve). */
-  const MAX_WAITING = 16;
-  const MAX_SHOWN_AT = 120;
-  const MAX_FAILURES = 3;
-  /**
-   * Ein stehender Bildschirm liefert keine neuen Bilder. Dann das letzte nach dieser Pause noch
-   * einmal kodieren (wie KEY_REPEAT_PREVIOUS_FRAME_AFTER in der App) – sonst bekäme ein Empfänger
-   * nach einer Lücke kein Schlüsselbild, bis sich auf dem Bildschirm etwas bewegt.
-   */
-  const SCREEN_REPEAT_MS = 200;
-
-  /** Mittiger Ausschnitt von rect im Seitenverhältnis width×height (gerade Werte – sonst passt die Farbebene nicht). */
-  function centerCrop(rect, width, height) {
-    const w = rect.width;
-    const h = rect.height;
-    let cw = w;
-    let ch = h;
-    if (w * height > h * width) cw = Math.round((h * width) / height);
-    else ch = Math.round((w * height) / width);
-    cw &= ~1;
-    ch &= ~1;
-    const x = (rect.x + ((w - cw) >> 1)) & ~1;
-    const y = (rect.y + ((h - ch) >> 1)) & ~1;
-    return { x, y, width: cw, height: ch };
-  }
-
-  /**
-   * Größe für den Encoder: Kamerabild in das Profil eingepasst (Querformat wie in der App, ein
-   * hochkant liegendes Bild entsprechend), auf Vielfache von 16 abgerundet; dazu der mittige
-   * Ausschnitt der Kamera im selben Seitenverhältnis.
-   */
-  function encodeSize(rect, profile) {
-    const w = rect.width;
-    const h = rect.height;
-    if (!w || !h) return null;
-    const pw = w >= h ? profile.width : profile.height;
-    const ph = w >= h ? profile.height : profile.width;
-    const scale = Math.min(1, pw / w, ph / h);
-    const width = Math.floor((w * scale) / 16) * 16;
-    const height = Math.floor((h * scale) / 16) * 16;
-    if (width < 16 || height < 16) return null;
-    return { width, height, rect: centerCrop(rect, width, height) };
-  }
-
-  /**
-   * Größe für den geteilten Bildschirm (VideoProfile.screenSize): Seitenverhältnis der Quelle,
-   * längere Seite höchstens wie im Bildschirm-Profil, Vielfache von 16; die Rundung schneidet
-   * höchstens ein paar Pixel am Rand ab.
-   */
-  function screenEncodeSize(rect, profile) {
-    if (!rect.width || !rect.height) return null;
-    const { width, height } = C.screenSize(rect.width, rect.height, Math.max(profile.width, profile.height));
-    return { width, height, rect: centerCrop(rect, width, height) };
-  }
-
-  /** Was getDisplayMedia liefern soll: nicht größer und nicht öfter, als das Bildschirm-Profil braucht. */
-  function screenConstraints(cameraProfile) {
-    const p = C.screenProfile(cameraProfile);
-    return { video: { width: { max: p.width }, height: { max: p.height }, frameRate: { max: p.fps } }, audio: false };
-  }
-
-  /**
-   * Eigenes Bild (VideoSender.kt): Kamera oder geteilter Bildschirm → H.264 → sendFrame. Ein
-   * Encoder für alle Empfänger; das Profil kommt vom Handy (im Gruppenanruf entscheidet der
-   * langsamste Weg), beim Teilen gilt das daraus abgeleitete Bildschirm-Profil.
-   */
-  class VideoSender {
-    /**
-     * @param {{sendFrame: (fragments: Uint8Array[]) => void, onChange: () => void,
-     *          onError: (kind: 'camera'|'send', error: any) => void, onScreenEnded: () => void}} hooks
-     *   onScreenEnded: die Aufnahme des Bildschirms endete von außen (Fenster zu, über das System beendet).
-     */
-    constructor({ sendFrame, onChange, onError, onScreenEnded }) {
-      this.sendFrame = sendFrame;
-      this.onChange = onChange;
-      this.onError = onError;
-      this.onScreenEnded = onScreenEnded;
-      this.started = performance.now();
-      this.released = false;
-      this.profile = null;
-      this.cameraWanted = false;
-      /** Kamera (auch für die eigene Vorschau); ruht, solange der Bildschirm geteilt wird. */
-      this.stream = null;
-      this.cameraStarting = false;
-      /** Geteilter Bildschirm (MediaStream aus getDisplayMedia) oder null. */
-      this.screen = null;
-      this.screenLimits = '';
-      this.sending = false;
-      this.reader = null;
-      this.readerTrack = null;
-      this.repeatTimer = null;
-      /** Letztes Bild des Bildschirms – wird wiederholt, solange sich dort nichts tut. */
-      this.held = null;
-      this.lastEncodeAt = -Infinity;
-      this.encoder = null;
-      this.encoderKey = '';
-      this.encoderConfig = null;
-      this.encoderSize = null;
-      this.encoderProfile = null;
-      this.encoderScreen = false;
-      this.rate = null;
-      this.seq = 0;
-      this.nextFrameAt = 0;
-      this.lastKeyAt = -Infinity;
-      this.awaitingKeyframe = false;
-      this.config = null;
-      this.failures = 0;
-      this.gaveUp = false;
-      this.stats = { sent: 0, sentKeys: 0, dropped: 0, repeated: 0, bitrate: 0, size: null, screen: false };
-    }
-
-    /** Qualität für die aktuelle Verbindung; null = gerade kein Video (Bluetooth). */
-    setProfile(profile) {
-      const p = profile && profile.width > 0 && profile.height > 0 && profile.fps > 0 && profile.bitrate > 0 ? profile : null;
-      this.profile = p;
-      if (!p) this.releaseEncoder();
-      else this.limitScreen();
-    }
-
-    /** Profil, mit dem gerade kodiert wird: das der Kamera bzw. beim Teilen das Bildschirm-Profil. */
-    activeProfile() {
-      if (!this.profile) return null;
-      return this.screen ? C.screenProfile(this.profile) : this.profile;
-    }
-
-    /** Eigene Kamera an (auch für die Vorschau) oder aus. */
-    setCamera(on) {
-      this.cameraWanted = !!on && !this.released;
-      this.syncCamera();
-    }
-
-    /** Kamera öffnen bzw. schließen; beim Bildschirm teilen bleibt sie zu (Gerät frei, Lampe aus). */
-    syncCamera() {
-      const want = this.cameraWanted && !this.screen;
-      if (want && !this.stream && !this.cameraStarting) this.openCamera();
-      else if (!want && (this.stream || this.cameraStarting)) this.closeCamera();
-    }
-
-    async openCamera() {
-      this.cameraStarting = true;
-      const p = this.profile || { width: 640, height: 480, fps: 24 };
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: { width: { ideal: p.width }, height: { ideal: p.height }, frameRate: { ideal: Math.max(24, p.fps) } },
-        });
-        if (this.released || !this.cameraWanted || this.screen || !this.cameraStarting) {
-          stream.getTracks().forEach((track) => track.stop());
-          return;
-        }
-        this.stream = stream;
-        stream.getVideoTracks()[0]?.addEventListener('ended', () => {
-          if (this.stream !== stream) return;
-          this.closeCamera();
-          this.onError('camera', new Error('Kamera beendet'));
-        });
-        if (this.sending) this.startReading();
-        this.onChange();
-      } catch (e) {
-        if (this.cameraStarting && !this.released) {
-          this.cameraWanted = false;
-          this.onError('camera', e);
-        }
-      } finally {
-        this.cameraStarting = false;
-      }
-    }
-
-    closeCamera() {
-      this.cameraStarting = false;
-      if (!this.screen) {
-        this.stopReading();
-        this.releaseEncoder();
-      }
-      const stream = this.stream;
-      this.stream = null;
-      stream?.getTracks().forEach((track) => track.stop());
-      if (stream) this.onChange();
-    }
-
-    /**
-     * Bildschirm statt Kamera senden (MediaStream aus getDisplayMedia); null = zurück zur Kamera,
-     * sofern sie gewünscht ist. Ein frischer Encoder beginnt mit einem Schlüsselbild.
-     */
-    setScreen(stream) {
-      const next = stream && !this.released ? stream : null;
-      if (next === this.screen) return;
-      this.stopReading();
-      this.releaseEncoder();
-      const old = this.screen;
-      this.screen = next;
-      this.screenLimits = '';
-      old?.getTracks().forEach((track) => track.stop());
-      this.syncCamera();
-      if (next) {
-        next.getVideoTracks()[0]?.addEventListener('ended', () => {
-          if (this.screen === next) this.onScreenEnded();
-        });
-        this.limitScreen();
-      }
-      if (this.sending) this.startReading();
-      this.onChange();
-    }
-
-    /** Die Aufnahme nicht größer und nicht häufiger als nötig – das Profil kann während des Teilens wechseln. */
-    limitScreen() {
-      const track = this.screen?.getVideoTracks()[0];
-      if (!track || !this.profile) return;
-      const { video } = screenConstraints(this.profile);
-      const key = JSON.stringify(video);
-      if (key === this.screenLimits) return;
-      this.screenLimits = key;
-      track.applyConstraints(video).catch(() => {});
-    }
-
-    /** Nur senden, wenn verbunden, Kamera oder Bildschirm an und ein Profil da ist. */
-    setSending(on) {
-      const next = !!on && !this.released;
-      if (this.sending === next) return;
-      this.sending = next;
-      if (next) {
-        // Wieder (oder erstmals) senden: volle Bitrate, frischer Encoder beginnt mit einem Schlüsselbild.
-        this.rate?.onNewPath();
-        this.startReading();
-      } else {
-        this.stopReading();
-        this.releaseEncoder();
-      }
-    }
-
-    startReading() {
-      const stream = this.screen || this.stream;
-      const track = stream?.getVideoTracks()[0];
-      if (this.reader || !track || track.readyState !== 'live') return;
-      const screen = stream === this.screen;
-      // Eigene Kopie der Spur: Abbrechen des Lesens beendet sie, Vorschau bzw. Aufnahme bleiben.
-      const copy = track.clone();
-      const reader = new MediaStreamTrackProcessor({ track: copy }).readable.getReader();
-      this.reader = reader;
-      this.readerTrack = copy;
-      (async () => {
-        try {
-          for (;;) {
-            const { value: frame, done } = await reader.read();
-            if (done) break;
-            if (this.reader !== reader) {
-              frame.close();
-              break;
-            }
-            this.onFrame(frame, screen);
-          }
-        } catch {
-          // Aufnahme beendet oder Lesen abgebrochen.
-        }
-      })();
-      if (screen) this.repeatTimer = setInterval(() => this.repeat(), SCREEN_REPEAT_MS / 2);
-    }
-
-    stopReading() {
-      const reader = this.reader;
-      this.reader = null;
-      reader?.cancel().catch(() => {});
-      this.readerTrack?.stop();
-      this.readerTrack = null;
-      clearInterval(this.repeatTimer);
-      this.repeatTimer = null;
-      this.held?.close();
-      this.held = null;
-    }
-
-    onFrame(frame, screen) {
-      try {
-        if (screen) {
-          this.held?.close();
-          this.held = frame.clone();
-        }
-        this.encode(frame, screen, performance.now());
-      } finally {
-        frame.close();
-      }
-    }
-
-    /** Bildschirm steht still: das letzte Bild noch einmal, damit Empfänger (wieder) einsteigen können. */
-    repeat() {
-      const now = performance.now();
-      if (!this.held || now - this.lastEncodeAt < SCREEN_REPEAT_MS) return;
-      this.stats.repeated++;
-      this.encode(this.held, true, now);
-    }
-
-    encode(frame, screen, now) {
-      try {
-        const p = this.activeProfile();
-        if (!this.sending || this.released || this.gaveUp || !p) return;
-        // Bildrate begrenzen (Kameras liefern meist 30/s), ohne nach Pausen nachzuholen.
-        if (now < this.nextFrameAt) return;
-        const interval = 1000 / p.fps;
-        this.nextFrameAt = Math.max(this.nextFrameAt + interval, now - interval / 2);
-        const rect = frame.visibleRect || { x: 0, y: 0, width: frame.displayWidth, height: frame.displayHeight };
-        const size = screen ? screenEncodeSize(rect, p) : encodeSize(rect, p);
-        if (!size) return;
-        const encoder = this.encoderFor(size, p, screen);
-        if (!encoder || encoder.encodeQueueSize > ENCODE_QUEUE) return;
-        const { changed, keyframe } = this.rate.adapt(now);
-        if (changed) this.applyBitrate();
-        const key = keyframe || now - this.lastKeyAt >= KEYFRAME_INTERVAL_MS;
-        // Anzeigegröße ausdrücklich: Liefert die Aufnahme verkleinert (Anzeige kleiner als der sichtbare
-        // Bereich, z. B. 480×360 aus 640×480), scheitert Chromium sonst beim Ausschnitt.
-        const input = new VideoFrame(frame, { visibleRect: size.rect, displayWidth: size.width, displayHeight: size.height, timestamp: Math.round((now - this.started) * 1000) });
-        try {
-          encoder.encode(input, { keyFrame: key });
-        } finally {
-          input.close();
-        }
-        if (key) this.lastKeyAt = now;
-        this.lastEncodeAt = now;
-      } catch (e) {
-        this.encoderFailed(e);
-      }
-    }
-
-    encoderFor(size, p, screen) {
-      const key = `${screen ? 'screen' : 'camera'} ${size.width}x${size.height}/${p.width}x${p.height}@${p.fps}/${p.bitrate}`;
-      if (this.encoder && this.encoder.state !== 'closed' && this.encoderKey === key) return this.encoder;
-      this.releaseEncoder();
-      if (this.rate) this.rate.setProfile(p.bitrate);
-      else this.rate = new C.BitrateControl(p.bitrate);
-      const encoder = new VideoEncoder({
-        output: (chunk) => this.onEncoded(encoder, chunk),
-        error: (e) => {
-          if (this.encoder === encoder) this.encoderFailed(e);
-        },
-      });
-      this.encoderConfig = {
-        codec: CODEC,
-        width: size.width,
-        height: size.height,
-        bitrate: this.rate.bitrate,
-        framerate: p.fps,
-        latencyMode: 'realtime',
-        bitrateMode: 'constant',
-        avc: { format: 'annexb' },
-        // Nach einem Fehler mit dem Software-Encoder weiter.
-        ...(this.failures > 0 ? { hardwareAcceleration: 'prefer-software' } : {}),
-      };
-      encoder.configure(this.encoderConfig);
-      this.encoder = encoder;
-      this.encoderKey = key;
-      this.encoderSize = size;
-      this.encoderProfile = p;
-      this.encoderScreen = screen;
-      // SPS/PPS gehören zu diesem Encoder; die alten passten nicht mehr.
-      this.config = null;
-      this.awaitingKeyframe = false;
-      this.lastKeyAt = -Infinity;
-      this.stats.bitrate = this.rate.bitrate;
-      this.stats.size = `${size.width}x${size.height}`;
-      this.stats.screen = screen;
-      return encoder;
-    }
-
-    applyBitrate() {
-      if (!this.encoder || this.encoder.state !== 'configured') return;
-      this.encoderConfig = { ...this.encoderConfig, bitrate: this.rate.bitrate };
-      this.encoder.configure(this.encoderConfig);
-      this.stats.bitrate = this.rate.bitrate;
-    }
-
-    onEncoded(encoder, chunk) {
-      if (encoder !== this.encoder || !this.sending) return;
-      const key = chunk.type === 'key';
-      // Nach einem verworfenen Bild wären die folgenden für den Empfänger nur Bildsalat.
-      if (this.awaitingKeyframe && !key) return;
-      const bytes = new Uint8Array(chunk.byteLength);
-      chunk.copyTo(bytes);
-      let data = bytes;
-      if (key) {
-        // Wie MediaCodec in der App: SPS/PPS getrennt vom Bild, mit jedem Schlüsselbild.
-        const split = C.splitConfig(bytes);
-        if (split.config) this.config = split.config;
-        data = split.data;
-      }
-      const frame = {
-        seq: this.seq,
-        timestampMs: Math.floor(chunk.timestamp / 1000) >>> 0,
-        keyframe: key,
-        rotation: 0,
-        width: this.encoderSize.width,
-        height: this.encoderSize.height,
-        config: key ? this.config : null,
-        data,
-        screen: this.encoderScreen,
-      };
-      const packets = C.splitFrame(frame, this.encoderProfile?.maxPacket || C.MAX_PACKET);
-      if (!packets.length) {
-        this.onDropped();
-        return;
-      }
-      this.sendFrame(packets);
-      this.seq = (this.seq + 1) >>> 0;
-      if (key) this.awaitingKeyframe = false;
-      this.stats.sent++;
-      if (key) this.stats.sentKeys++;
-      this.failures = 0;
-    }
-
-    encoderFailed(e) {
-      console.warn('Video-Encoder gescheitert:', e?.message || e);
-      this.releaseEncoder();
-      if (++this.failures >= MAX_FAILURES && !this.gaveUp) {
-        this.gaveUp = true;
-        this.onError('send', e);
-      }
-    }
-
-    releaseEncoder() {
-      const encoder = this.encoder;
-      this.encoder = null;
-      this.encoderKey = '';
-      if (encoder && encoder.state !== 'closed') encoder.close();
-    }
-
-    /** Ein Empfänger braucht ein Schlüsselbild (höchstens eines pro Sekunde). */
-    requestKeyframe() {
-      this.rate?.requestKeyframe();
-    }
-
-    /** Bei einem Empfänger kommen die Bilder immer später an: Bitrate senken. */
-    onRemoteSlow() {
-      this.rate?.onRemoteSlow();
-    }
-
-    /** Das Handy (oder die eigene Leitung) wurde ein Bild nicht los: weniger Bitrate, weiter mit Schlüsselbild. */
-    onDropped() {
-      this.stats.dropped++;
-      if (!this.rate) return;
-      this.awaitingKeyframe = true;
-      this.rate.requestKeyframe();
-      if (this.rate.lower(performance.now())) this.applyBitrate();
-    }
-
-    release() {
-      if (this.released) return;
-      this.released = true;
-      this.sending = false;
-      this.cameraWanted = false;
-      this.stopReading();
-      this.releaseEncoder();
-      for (const stream of [this.stream, this.screen]) stream?.getTracks().forEach((track) => track.stop());
-      this.stream = null;
-      this.screen = null;
-    }
-  }
-
-  /**
-   * Bild eines Absenders (VideoReceiver.kt): Fragmente zusammensetzen → Decoder → Zeichenfläche.
-   * Im 1:1-Anruf einer, im Gruppen-Videoanruf einer je Teilnehmer – mit eigener Nummernfolge,
-   * eigenem Decoder und eigener Stau-Erkennung.
-   */
-  class VideoReceiver {
-    /**
-     * @param {{sendSignal: (type: number) => void, onChange: () => void, onError: (kind: 'receive', error: any) => void}} hooks
-     *   sendSignal geht an genau diesen Absender (KEYFRAME, VIDEO_SLOW).
-     */
-    constructor({ sendSignal, onChange, onError, audioBufferMs = () => 0 }) {
-      this.sendSignal = sendSignal;
-      this.onChange = onChange;
-      this.onError = onError;
-      /** Tonvorlauf desselben Absenders in ms: Das Bild wartet entsprechend (Lippensynchronität, C.syncFor). */
-      this.audioBufferMs = audioBufferMs;
-      this.released = false;
-      this.reassembler = new C.VideoReassembler(() => performance.now());
-      this.delays = new C.VideoDelayMonitor(() => performance.now());
-      /** Wann ein Bild dran ist (Takt des Absenders statt Takt der Ankunft); bis dahin wartet es in waiting. */
-      this.playout = new C.VideoPlayout();
-      this.waiting = [];
-      this.timer = null;
-      this.decoder = null;
-      this.decoderConfig = null;
-      this.decoderSize = '';
-      this.waitKey = true;
-      this.meta = [];
-      this.failures = 0;
-      this.gaveUp = false;
-      this.canvas = null;
-      this.ctx = null;
-      this.fill = '#0b141a';
-      /** Was gerade von diesem Absender zu sehen ist: {width, height, rotation, screen} oder null. */
-      this.remote = null;
-      this.stats = { fragmentsIn: 0, framesIn: 0, decoded: 0, drawn: 0, keyRequests: 0, slowReports: 0 };
-      /** Wann die letzten Bilder zu sehen waren (performance.now) – für Tests und die Fehlersuche. */
-      this.shownAt = [];
-    }
-
-    /** Ein Fragment vom Handy. */
-    receive(bytes) {
-      if (this.released) return;
-      this.stats.fragmentsIn++;
-      const frame = this.reassembler.accept(bytes);
-      if (frame) {
-        this.stats.framesIn++;
-        if (this.delays.onFrame(frame.timestampMs)) {
-          this.stats.slowReports++;
-          this.sendSignal(C.SIGNAL.VIDEO_SLOW);
-        }
-        this.schedule(frame, this.playout.dueAt(frame.timestampMs, performance.now(), C.syncFor(this.audioBufferMs())));
-      }
-      if (this.reassembler.takeKeyframeRequest()) {
-        this.stats.keyRequests++;
-        this.sendSignal(C.SIGNAL.KEYFRAME);
-      }
-    }
-
-    /** Bild zu seinem Zeitpunkt dekodieren (und damit zeigen); was schon dran ist, gleich. */
-    schedule(frame, due) {
-      if (!this.waiting.length && due <= performance.now()) {
-        this.decode(frame);
-        return;
-      }
-      this.waiting.push({ frame, due });
-      if (this.waiting.length > MAX_WAITING) {
-        // Kommt nicht hinterher: verwerfen und mit dem nächsten Schlüsselbild weiter.
-        this.waiting = [];
-        this.needKeyframe();
-        return;
-      }
-      this.flushLater();
-    }
-
-    flushLater() {
-      if (this.timer || !this.waiting.length) return;
-      this.timer = setTimeout(() => {
-        this.timer = null;
-        if (this.released) return;
-        const now = performance.now();
-        while (this.waiting.length && this.waiting[0].due <= now) this.decode(this.waiting.shift().frame);
-        this.flushLater();
-      }, Math.max(0, this.waiting[0].due - performance.now()));
-    }
-
-    dropWaiting() {
-      this.waiting = [];
-      if (this.timer) clearTimeout(this.timer);
-      this.timer = null;
-    }
-
-    decode(frame) {
-      if (this.gaveUp) return;
-      const size = `${frame.width}x${frame.height}`;
-      const restart =
-        !this.decoder ||
-        this.decoder.state === 'closed' ||
-        (frame.keyframe && frame.config && (!C.sameBytes(frame.config, this.decoderConfig) || size !== this.decoderSize));
-      if (restart) {
-        if (!frame.keyframe) {
-          this.needKeyframe();
-          return;
-        }
-        if (!this.startDecoder(frame, size)) return;
-      }
-      if (this.waitKey && !frame.keyframe) return;
-      if (this.decoder.decodeQueueSize >= DECODE_QUEUE) {
-        // Decoder kommt nicht nach: verwerfen und mit dem nächsten Schlüsselbild weiter.
-        this.needKeyframe();
-        return;
-      }
-      const config = frame.config || this.decoderConfig;
-      const data = frame.keyframe && config ? C.concatBytes(config, frame.data) : frame.data;
-      const timestamp = frame.timestampMs * 1000;
-      this.meta.push({ timestamp, rotation: frame.rotation, width: frame.width, height: frame.height, screen: !!frame.screen });
-      if (this.meta.length > MAX_META) this.meta.shift();
-      try {
-        this.decoder.decode(new EncodedVideoChunk({ type: frame.keyframe ? 'key' : 'delta', timestamp, data }));
-      } catch (e) {
-        this.decoderFailed(e);
-        return;
-      }
-      if (frame.keyframe) this.waitKey = false;
-    }
-
-    needKeyframe() {
-      this.waitKey = true;
-      this.reassembler.needKeyframe();
-    }
-
-    startDecoder(frame, size) {
-      this.releaseDecoder(false);
-      const codec = C.codecFromSps(frame.config) || C.codecFromSps(frame.data) || CODEC;
-      const decoder = new VideoDecoder({
-        output: (videoFrame) => this.onDecoded(decoder, videoFrame),
-        error: (e) => {
-          if (this.decoder === decoder) this.decoderFailed(e);
-        },
-      });
-      try {
-        decoder.configure({ codec, codedWidth: frame.width, codedHeight: frame.height, optimizeForLatency: true });
-      } catch (e) {
-        this.decoder = decoder;
-        this.decoderFailed(e);
-        return false;
-      }
-      this.decoder = decoder;
-      this.decoderConfig = frame.config;
-      this.decoderSize = size;
-      this.meta = [];
-      this.waitKey = true;
-      return true;
-    }
-
-    onDecoded(decoder, videoFrame) {
-      if (decoder !== this.decoder) {
-        videoFrame.close();
-        return;
-      }
-      this.failures = 0;
-      let meta = null;
-      while (this.meta.length && this.meta[0].timestamp <= videoFrame.timestamp) meta = this.meta.shift();
-      const shown = meta
-        ? { width: meta.width, height: meta.height, rotation: meta.rotation, screen: meta.screen }
-        : this.remote || { width: videoFrame.displayWidth, height: videoFrame.displayHeight, rotation: 0, screen: false };
-      try {
-        this.draw(videoFrame, shown);
-      } finally {
-        videoFrame.close();
-      }
-      this.stats.decoded++;
-      this.shownAt.push(performance.now());
-      if (this.shownAt.length > MAX_SHOWN_AT) this.shownAt.shift();
-      const r = this.remote;
-      if (!r || r.width !== shown.width || r.height !== shown.height || r.rotation !== shown.rotation || r.screen !== shown.screen) {
-        this.remote = shown;
-        this.onChange();
-      }
-    }
-
-    decoderFailed(e) {
-      console.warn('Video-Decoder gescheitert:', e?.message || e);
-      this.releaseDecoder(true);
-      this.needKeyframe();
-      if (++this.failures >= MAX_FAILURES && !this.gaveUp) {
-        this.gaveUp = true;
-        this.onError('receive', e);
-      }
-    }
-
-    releaseDecoder(notify) {
-      const decoder = this.decoder;
-      this.decoder = null;
-      this.decoderConfig = null;
-      this.decoderSize = '';
-      this.meta = [];
-      this.waitKey = true;
-      if (decoder && decoder.state !== 'closed') decoder.close();
-      if (notify && this.remote) {
-        this.remote = null;
-        this.onChange();
-      }
-    }
-
-    /** Der Absender hat seine Kamera aus- oder auf Pause geschaltet: neu mit einem Schlüsselbild beginnen. */
-    remoteStopped() {
-      this.reassembler.reset();
-      this.delays.reset();
-      this.playout.reset();
-      this.dropWaiting();
-      this.releaseDecoder(true);
-    }
-
-    /** Wohin das Bild kommt (oder null). */
-    attachCanvas(canvas) {
-      if (canvas === this.canvas) return;
-      this.canvas = canvas;
-      this.ctx = null;
-    }
-
-    /**
-     * Zeichnen wie VideoGeometry in der App: Ein geteilter Bildschirm erscheint immer ganz (fit);
-     * eine Kamera füllt die Fläche, wenn beide hoch- bzw. querformatig sind, sonst ganz mit Rand
-     * (scale). Ränder in der Hintergrundfarbe der Zeichenfläche. rotation = Grad im Uhrzeigersinn.
-     */
-    draw(videoFrame, shown) {
-      const canvas = this.canvas;
-      if (!canvas || !canvas.isConnected) return;
-      const dpr = window.devicePixelRatio || 1;
-      const w = Math.round(canvas.clientWidth * dpr);
-      const h = Math.round(canvas.clientHeight * dpr);
-      if (!w || !h) return;
-      if (canvas.width !== w || canvas.height !== h) {
-        canvas.width = w;
-        canvas.height = h;
-      }
-      if (!this.ctx) {
-        this.ctx = canvas.getContext('2d', { alpha: false });
-        this.fill = getComputedStyle(canvas).backgroundColor || '#0b141a';
-      }
-      const ctx = this.ctx;
-      const rotation = shown.rotation;
-      const fw = videoFrame.displayWidth;
-      const fh = videoFrame.displayHeight;
-      const turned = rotation % 180 !== 0;
-      const sw = turned ? fh : fw;
-      const sh = turned ? fw : fh;
-      const fill = !shown.screen && sw < sh === w < h;
-      const s = fill ? Math.max(w / sw, h / sh) : Math.min(w / sw, h / sh);
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.fillStyle = this.fill;
-      ctx.fillRect(0, 0, w, h);
-      ctx.translate(w / 2, h / 2);
-      ctx.rotate((rotation * Math.PI) / 180);
-      ctx.scale(s, s);
-      ctx.drawImage(videoFrame, -fw / 2, -fh / 2, fw, fh);
-      this.stats.drawn++;
-    }
-
-    release() {
-      if (this.released) return;
-      this.released = true;
-      this.dropWaiting();
-      this.releaseDecoder(false);
-      this.canvas = null;
-      this.ctx = null;
-    }
-  }
-
-  /**
-   * Bild eines Videoanrufs hier: ein Sender für das eigene Bild und je Absender (k aus „cv“) ein
-   * Empfänger. Die Zeichenflächen gibt die Oberfläche je Absender vor (attachCanvas); kommt das
-   * erste Fragment eines Absenders, bekommt sein Empfänger die schon hinterlegte Fläche.
-   */
-  class VideoCall {
-    /**
-     * @param {{sendFrame: (fragments: Uint8Array[]) => void, sendSignal: (key: string, type: number) => void,
-     *          onChange: (key: string|null) => void, onError: (kind: 'camera'|'send'|'receive', error: any) => void,
-     *          onScreenEnded: () => void, audioBufferMs?: (key: string) => number}} hooks  onChange(null) = eigenes Bild;
-     *          audioBufferMs = Tonvorlauf je Absender (Lippensynchronität)
-     */
-    constructor({ sendFrame, sendSignal, onChange, onError, onScreenEnded, audioBufferMs = () => 0 }) {
-      this.sendSignal = sendSignal;
-      this.audioBufferMs = audioBufferMs;
-      this.onChange = onChange;
-      this.onError = onError;
-      this.released = false;
-      this.sender = new VideoSender({ sendFrame, onChange: () => onChange(null), onError, onScreenEnded });
-      this.receivers = new Map();
-      this.canvases = new Map();
-    }
-
-    /** Ein Fragment von Absender key. */
-    receive(key, bytes) {
-      if (this.released) return;
-      let r = this.receivers.get(key);
-      if (!r) {
-        r = new VideoReceiver({
-          sendSignal: (type) => this.sendSignal(key, type),
-          onChange: () => this.onChange(key),
-          onError: this.onError,
-          audioBufferMs: () => this.audioBufferMs(key),
-        });
-        r.attachCanvas(this.canvases.get(key) || null);
-        this.receivers.set(key, r);
-      }
-      r.receive(bytes);
-    }
-
-    receiver(key) {
-      return this.receivers.get(key) || null;
-    }
-
-    /** Zeichenfläche für Absender key (null = nirgends zeichnen). */
-    attachCanvas(key, canvas) {
-      if (canvas) this.canvases.set(key, canvas);
-      else this.canvases.delete(key);
-      this.receivers.get(key)?.attachCanvas(canvas || null);
-    }
-
-    /** Ansicht verkleinert: weiter dekodieren (sonst bräuchte es danach ein Schlüsselbild), aber nicht zeichnen. */
-    detachCanvases() {
-      this.canvases.clear();
-      for (const r of this.receivers.values()) r.attachCanvas(null);
-    }
-
-    /** Absender key hat seine Kamera ausgeschaltet. */
-    remoteStopped(key) {
-      this.receivers.get(key)?.remoteStopped();
-    }
-
-    /** Absender key ist nicht mehr dabei. */
-    drop(key) {
-      this.receivers.get(key)?.release();
-      this.receivers.delete(key);
-      this.canvases.delete(key);
-    }
-
-    release() {
-      if (this.released) return;
-      this.released = true;
-      this.sender.release();
-      for (const r of this.receivers.values()) r.release();
-      this.receivers.clear();
-      this.canvases.clear();
-    }
-  }
-
-  return { VideoCall, VideoSender, VideoReceiver, encodeSize, screenEncodeSize, screenConstraints };
-})();
-
-
 // ---- src/renderer/call.js ----
 'use strict';
-/* global api, S, h, icon, t, toast, errorText, avatar, closeFloating, currentChat, overlayRoot, MeshCallAudio, MeshCallTones, MeshVideoCall,
+/* global api, S, h, icon, t, toast, errorText, avatar, closeFloating, currentChat, overlayRoot, MeshCallAudio, MeshCallTones, MeshVideoCall, MeshLazy,
    pauseVideos, canUse, lockTitle, MeshMotion */
 
 /*
@@ -32240,6 +23064,29 @@ function callDuration(ms) {
 
 // ------------------------------------------------------------------ Bedienung
 
+/**
+ * Ton, Klingeltöne und Bild der Anrufe (callaudio.js, callvideo.js samt callcodec.js): im Browser erst nachgeladen, wenn
+ * ein Anruf kommt bzw. beginnt (lazy.js, „callMedia“) – am Computer stehen sie schon da. Einmal da, hängen sie sich an.
+ */
+let callMediaWired = false;
+function callMediaReady() {
+  if (!MeshLazy.ready('callMedia')) return false;
+  if (!callMediaWired) {
+    callMediaWired = true;
+    MeshCallAudio.onPacket((data) => api.callAudio(data));
+    MeshCallAudio.onLevels(onCallLevels);
+  }
+  return true;
+}
+
+/** Ton und Bild nachladen (falls nötig); danach then() – etwa syncCallMedia mit dem dann aktuellen Stand. */
+function loadCallMedia(then = null) {
+  return MeshLazy.load('callMedia').then(() => {
+    callMediaReady();
+    then?.();
+  });
+}
+
 /** Mikrofon und Lautsprecher schon vorbereiten – dann klappt es sofort, wenn das Handy umschaltet. */
 async function claimAudio() {
   CALL.claiming = true;
@@ -32249,6 +23096,7 @@ async function claimAudio() {
     syncCallMedia();
   }, 15000);
   try {
+    await loadCallMedia();
     const mic = await MeshCallAudio.start();
     if (!mic) toast(t('mic_denied'));
   } catch (e) {
@@ -32419,8 +23267,10 @@ async function declineCall() {
 
 function hangUp() {
   // Sofort still – das Handy bestätigt gleich mit „ended“.
-  MeshCallAudio.setSending(false);
-  MeshCallTones.set(null);
+  if (callMediaReady()) {
+    MeshCallAudio.setSending(false);
+    MeshCallTones.set(null);
+  }
   if (!CALL.call) {
     // Noch nicht gemeldet: vielleicht gibt es den Anruf auf dem Handy schon.
     CALL.pending = null;
@@ -32698,7 +23548,7 @@ function onCallUpdate(call) {
   // Teilnehmer, die nicht mehr dabei sind, brauchen keinen Puffer mehr.
   for (const p of prev?.participants || []) {
     const now = call?.participants?.find((x) => x.key === p.key);
-    if (!now || CALL_GONE.includes(now.state)) MeshCallAudio.drop(p.key);
+    if ((!now || CALL_GONE.includes(now.state)) && callMediaReady()) MeshCallAudio.drop(p.key);
   }
   syncCallMedia();
   renderCall();
@@ -32740,6 +23590,11 @@ function videoBlocked(c) {
 /** Mikrofon, Lautsprecher, Töne und Kamera passend zum Stand. */
 function syncCallMedia() {
   const c = CALL.call;
+  // Ohne Anruf gibt es nichts zu tun – und nichts nachzuladen; mit einem lädt der Browser Ton und Bild jetzt nach.
+  if (!callMediaReady()) {
+    if ((c && c.phase !== 'ended') || CALL.claiming) loadCallMedia(syncCallMedia).catch((e) => console.warn('Anrufe nicht geladen:', e?.message || e));
+    return;
+  }
   const live = !!c && CALL_LIVE.includes(c.phase);
   const here = live && !!c.here;
   if (here || CALL.claiming) MeshCallAudio.start().catch((e) => console.warn('Ton nicht verfügbar:', e?.message || e));
@@ -32833,7 +23688,9 @@ function onVideoError(kind) {
 
 /** Ton und Bild vom Handy (main/call.js schickt sie als Bytes, ohne Umweg über JSON); key = Absender. */
 function onCallMedia(kind, key, data) {
-  if (kind === 'a') MeshCallAudio.receive(key, data);
+  if (kind === 'a') {
+    if (callMediaReady()) MeshCallAudio.receive(key, data);
+  }
   else if (kind === 'v') CALL.video?.receive(key, data);
 }
 
@@ -33326,8 +24183,8 @@ function refreshCallHead() {
 
 window.meshup.onCallMedia(onCallMedia);
 window.meshup.onScreenPick(pickScreenSource);
-MeshCallAudio.onPacket((data) => api.callAudio(data));
-MeshCallAudio.onLevels(onCallLevels);
+// Am Computer gleich anhängen (im Browser, sobald nachgeladen – callMediaReady).
+callMediaReady();
 
 
 // ---- src/renderer/app.js ----
@@ -33338,7 +24195,8 @@ MeshCallAudio.onLevels(onCallLevels);
    musicEl, isAudioFile, pauseMusic, musicPreview, toggleEmojiPanel, openReactionPicker, attachEmojiSuggest, updateEmojiSuggest, hideEmojiSuggest, emojiUsed,
    MeshNotify, MeshMotion, pollEnded, pollStatus, schedulePollRender, locreqState, locreqUntil, scheduleLocreqRender, locreqConfirm,
    MeshEmoticons, chatRowMenuButton, onChatRowContextMenu, onChatRowMenuKey, MeshImageFile, callDuration, MeshNetCaps,
-   videoNoteEl, sweepVideoNotes, MeshVideoNoteState, MeshMentions, attachMentionSuggest, setFieldMentions, fieldMentions, openMention, openSenderInfo, MeshAudioDevices */
+   videoNoteEl, sweepVideoNotes, MeshVideoNoteState, MeshMentions, attachMentionSuggest, setFieldMentions, fieldMentions, openMention, openSenderInfo, MeshAudioDevices,
+   MeshMediaLoad, MeshLocalCap, MeshSessionPush, MeshPartial, MeshDelivery */
 
 /*
  * Oberfläche von MeshUp am Computer. Alle Daten kommen per RPC vom Handy (window.meshup.rpc);
@@ -33559,8 +24417,6 @@ const S = {
   chatsSeq: 0,
   // Beginn der aktuellen Verbindung (link.since) – ändert er sich, ist es eine neue Sitzung.
   session: null,
-  avatars: new Map(),
-  media: new Map(),
   audio: null,
   /** Hier aus der Tondatei nachgerechnete Wellenformen (Nachrichten-ID → Uint8Array). */
   waves: new Map(),
@@ -33570,7 +24426,6 @@ const S = {
   editing: null,
   sending: new Map(),
   downloads: new Map(),
-  blobs: new Map(),
   panel: null,
   /** Nachricht der Nachrichteninfo (Leiste rechts, actions.js). */
   infoMessage: null,
@@ -33594,6 +24449,8 @@ const S = {
   msgCache: new Map(),
   /** Chat, dessen Nachrichten gerade zum ersten Mal vom Handy kommen (Platzhalter statt leerer Fläche). */
   loading: null,
+  /** Offener Chat, den das Handy nach dem Verbinden erst beim Sichtbarwerden wieder öffnen soll (reopenChat). */
+  reopen: null,
   /** Stelle, an der der Verlauf beim nächsten Zeichnen stehen soll (gemerkt beim Verlassen des Chats). */
   restoreScroll: null,
   /** Chatliste dieser Verbindung schon da? Bis dahin Platzhalter statt „Noch keine Chats“. */
@@ -33671,27 +24528,108 @@ function b64ToBlob(data, mime) {
   return new Blob([bytes], { type: mime });
 }
 
-function loadAvatar(id) {
-  if (!id) return null;
-  if (!S.avatars.has(id)) {
-    const p = api.rpc('avatar', { avatarId: id }).then((r) => URL.createObjectURL(b64ToBlob(r.data, r.mime)));
-    p.catch(() => S.avatars.delete(id));
-    S.avatars.set(id, p);
-  }
-  return S.avatars.get(id);
+// ------------------------------------------------------------------ Bilder vom Handy (mediaload.js)
+
+/**
+ * Geladene Bilder: höchstens MeshMediaLoad.MAX_BYTES, ältestes zuerst raus (blob:-Adressen werden dann freigegeben, sobald
+ * sie nichts mehr anzeigt). Anfragen ans Handy gehen durch eine Schlange mit wenigen Plätzen – Gewünschtes (Vollbild,
+ * Abspielen) vor dem, was nur ins Bild gescrollt ist; Bilder in Listen laden erst, wenn sie (gleich) zu sehen sind.
+ */
+const MEDIA = {
+  cache: new MeshMediaLoad.UrlCache({ revoke: (url) => URL.revokeObjectURL(url), inUse: urlInUse }),
+  queue: new MeshMediaLoad.LoadQueue(MeshMediaLoad.PARALLEL),
+  /** Laufende Ladevorgänge: Schlüssel → {promise, variant}. */
+  pending: new Map(),
+};
+
+/** Zeigt gerade etwas diese Adresse (Bild, Video, Sprachnachricht)? Dann bleibt sie, auch wenn der Speicher voll ist. */
+function urlInUse(url) {
+  if (S.audio?.el?.src === url) return true;
+  const u = String(url).replace(/["\\]/g, '\\$&');
+  return !!document.querySelector(`img[src="${u}"], video[src="${u}"], audio[src="${u}"], source[src="${u}"]`);
 }
 
-function loadMedia(key, params) {
-  if (!S.media.has(key)) {
-    const p = api.rpc('media', params).then((r) => {
-      const blob = b64ToBlob(r.data, r.mime);
-      S.blobs.set(key, blob);
-      return URL.createObjectURL(blob);
-    });
-    p.catch(() => S.media.delete(key));
-    S.media.set(key, p);
+/**
+ * Ein Bild bzw. eine Datei vom Handy holen: t = Anfrage („media“, „avatar“, „storyMedia“), params wie dort. Am Computer
+ * (api.mediaCached) landet es auf der Platte und kommt als meshup-media:-Adresse – auch nach einem Neustart, ohne das Handy
+ * zu fragen; im Browser bleiben Profilbilder (Cache Storage, begrenzt) und sonst alles nur im Speicher (blob:).
+ * Kartenausschnitte hängen an Einstellungen und Position – nie auf die Platte.
+ */
+async function fetchMedia(t, params) {
+  if (api.mediaCached && !params?.map) {
+    const r = await api.mediaCached(t, params);
+    // Am Computer liegt es auf der Platte (meshup-media:) – im Speicher der Oberfläche zählt nur ein Blob (im Browser).
+    if (r.url) return { url: r.url, size: r.blob ? r.size : 0, blob: r.blob || null };
+    // Nicht auf der Platte (etwa ein Profilbild ohne Prüfsumme im Namen): Bytes wie bisher.
+    const blob = b64ToBlob(r.data, r.mime);
+    return { url: URL.createObjectURL(blob), size: blob.size, blob };
   }
-  return S.media.get(key);
+  const r = await api.rpc(t, params);
+  const blob = b64ToBlob(r.data, r.mime);
+  return { url: URL.createObjectURL(blob), size: blob.size, blob };
+}
+
+/**
+ * Bild unter key (variant: Fassung, etwa die Position eines Live-Standorts – eine neue ersetzt die alte). Einmal geladen
+ * steht es aus dem Speicher da; gleichzeitige Anfragen teilen sich eine. urgent: vor allem, was nur gescrollt wurde.
+ */
+function cachedMedia(key, load, { variant = null, urgent = true } = {}) {
+  const hit = MEDIA.cache.get(key, variant);
+  if (hit) return Promise.resolve(hit.url);
+  const running = MEDIA.pending.get(key);
+  if (running && running.variant === variant) return running.promise;
+  const promise = MEDIA.queue.run(load, { urgent }).then(
+    (entry) => {
+      if (MEDIA.pending.get(key)?.promise === promise) MEDIA.pending.delete(key);
+      return MEDIA.cache.set(key, { ...entry, variant }).url;
+    },
+    (e) => {
+      if (MEDIA.pending.get(key)?.promise === promise) MEDIA.pending.delete(key);
+      throw e;
+    },
+  );
+  MEDIA.pending.set(key, { promise, variant });
+  return promise;
+}
+
+/** Schon geladen? Dann die Adresse (für sofortiges Zeichnen ohne Aufblitzen), sonst null. */
+function cachedUrl(key, variant = null) {
+  return MEDIA.cache.get(key, variant)?.url || null;
+}
+
+function loadAvatar(id, opts = {}) {
+  if (!id) return null;
+  return cachedMedia(`avatar:${id}`, () => fetchMedia('avatar', { avatarId: id }), opts);
+}
+
+function loadMedia(key, params, opts = {}) {
+  return cachedMedia(key, () => fetchMedia('media', params), opts);
+}
+
+/**
+ * onUrl(adresse), sobald el (gleich) zu sehen ist und das Bild da ist; liegt es schon im Speicher, sofort. load(): Promise
+ * der Adresse (mit urgent: false, siehe cachedMedia). Fehler bleiben still (Platzhalter bzw. Initialen stehen dann weiter).
+ */
+function lazyImage(el, key, load, onUrl, { variant = null } = {}) {
+  const ready = cachedUrl(key, variant);
+  if (ready) {
+    onUrl(ready);
+    return;
+  }
+  MeshMediaLoad.whenVisible(el, () => {
+    load()
+      .then(onUrl)
+      .catch(() => {});
+  });
+}
+
+/** Bytes eines geladenen Bildes bzw. einer Sprachnachricht (Kopieren, Speichern, Wellenform nachrechnen). */
+async function mediaBytesOf(key, params) {
+  await loadMedia(key, params);
+  const blob = MEDIA.cache.peek(key)?.blob;
+  if (blob) return new Uint8Array(await blob.arrayBuffer());
+  if (api.mediaCachedBytes) return api.mediaCachedBytes('media', params);
+  throw new Error(t('photo_unavailable'));
 }
 
 /** Profilbild oder Initialen auf einer festen Farbe je Kontakt (wie in der App); group = 'broadcast' zeigt das Megafon. */
@@ -33711,8 +24649,9 @@ function avatar(avatarId, size, name, colorKey, group = false) {
     i.style.width = i.style.height = `${Math.round(size * 0.6)}px`;
     el.append(i);
   }
-  const p = loadAvatar(avatarId);
-  p?.then((url) => {
+  if (!avatarId) return el;
+  // Erst laden, wenn es (gleich) zu sehen ist – lange Chat- und Mitgliederlisten fragten sonst alle auf einmal an.
+  lazyImage(el, `avatar:${avatarId}`, () => loadAvatar(avatarId, { urgent: false }), (url) => {
     const img = h('img', { alt: '' });
     // Schon einmal geladen: steht sofort da (kein Aufblitzen der Initialen bei jedem Neuzeichnen).
     if (setImageSource(img, url)) {
@@ -33728,7 +24667,7 @@ function avatar(avatarId, size, name, colorKey, group = false) {
       img.classList.remove('over');
       el.style.background = 'transparent';
     }, { once: true });
-  }).catch(() => {});
+  });
   return el;
 }
 
@@ -33830,6 +24769,19 @@ function overlayRoot() {
 /** Name des Absenders für Anzeigen außerhalb der Blase. */
 function senderOf(m) {
   return m.outgoing ? t('you') : m.sender || '';
+}
+
+/**
+ * Nachricht des offenen Chats nach ID – über eine Tabelle, die je Stand von S.msgs (neues Array bei jeder Änderung) einmal
+ * entsteht. Vorher suchte jede Zeile mit Zitat die ganze Liste ab (quadratisch).
+ */
+const MSG_INDEX = { list: null, map: new Map() };
+function msgById(id) {
+  if (MSG_INDEX.list !== S.msgs) {
+    MSG_INDEX.list = S.msgs;
+    MSG_INDEX.map = new Map(S.msgs.map((m) => [m.id, m]));
+  }
+  return (id && MSG_INDEX.map.get(id)) || null;
 }
 
 /** Nachricht in die Mitte holen und kurz aufleuchten lassen. */
@@ -34235,7 +25187,10 @@ function refreshRelinkDialog() {
     toast(t('relinked', { phone: st.phone?.name || t('your_phone_start') }));
     return;
   }
-  overlay.querySelector('.relink-qr').src = st.pairing.qr;
+  const qr = overlay.querySelector('.relink-qr');
+  // Im Browser fehlt der QR-Code im Zustand, solange schon ein Handy gekoppelt ist (die Bibliothek kommt erst jetzt).
+  if (st.pairing.qr) qr.src = st.pairing.qr;
+  else api.pairingQr?.().then((svg) => svg && qr.isConnected && (qr.src = svg)).catch(() => {});
   overlay.querySelector('.relink-meta').textContent = t('code_expires', { count: Math.max(1, Math.round((st.pairing.expires - Date.now()) / 60000)) });
 }
 
@@ -34423,10 +25378,16 @@ function renderChatList() {
     list.replaceChildren(...[hits ? null : h('div', { class: 'empty-list' }, text), hits].filter(Boolean));
     return;
   }
-  // Wo standen die Zeilen bisher? Rückt ein Chat nach oben, gleiten die anderen an ihren neuen Platz (FLIP).
+  // Wo standen die Zeilen bisher? Rückt ein Chat nach oben, gleiten die anderen an ihren neuen Platz (FLIP). Gemessen
+  // wird nur, wenn sich die Reihenfolge ändert – sonst (Tippen, online, Haken) maß jedes Ereignis alle Zeilen zweimal.
   const animate = MeshMotion.enabled() && list.isConnected && !list.querySelector('.skeleton-list');
   const before = new Map();
-  if (animate) for (const el of list.children) if (el._chat) before.set(el, el.getBoundingClientRect().top);
+  if (animate) {
+    const shown = [];
+    for (const el of list.children) if (el._chat) shown.push(el._chat);
+    const reorder = shown.length !== chats.length || chats.some((c, i) => c.id !== shown[i]);
+    if (reorder) for (const el of list.children) if (el._chat) before.set(el, el.getBoundingClientRect().top);
+  }
   const out = [];
   const keep = new Set();
   for (const c of chats) {
@@ -34546,7 +25507,8 @@ function renderConversation() {
   // Derselbe Chat neu aufgebaut (Verbindung, Design …): Der Verlauf bleibt, wo er war. Ein anderer Chat steht an der
   // gemerkten Stelle (S.restoreScroll) bzw. unten und blendet kurz ein.
   const same = conv.dataset.chat === S.open;
-  const anchor = same ? scrollAnchor(document.getElementById('messages')) : S.restoreScroll;
+  const oldList = document.getElementById('messages');
+  const anchor = same ? scrollAnchor(oldList) : S.restoreScroll;
   S.restoreScroll = null;
   conv.dataset.chat = S.open;
   const head = h(
@@ -34562,7 +25524,14 @@ function renderConversation() {
   const join = h('div', { id: 'call-join' }, ...[joinBanner(chat)].filter(Boolean));
   // Angepinnte Nachrichten (extras.js).
   const pinBar = h('div', { class: 'pin-bar', id: 'pin-bar', hidden: true });
-  const messages = h('div', { class: 'messages', id: 'messages', onscroll: onMessagesScroll, onclick: onMessagesClick, oncontextmenu: onMessagesContextMenu });
+  const messages = h('div', {
+    class: `messages${S.app.connected ? '' : ' offline'}`,
+    id: 'messages',
+    onscroll: onMessagesScroll,
+    onclick: onMessagesClick,
+    oncontextmenu: onMessagesContextMenu,
+    onmouseover: onMessagesHover,
+  });
   wireDayFloat(messages);
   const toBottom = h('button', { class: 'to-bottom', id: 'to-bottom', hidden: true, title: t('scroll_down'), onclick: () => scrollToBottom(true) }, icon('down'));
   // Schwebendes Datum beim Scrollen: oben über der Liste, nimmt keine Klicks an; der Bildschirmleser liest
@@ -34587,6 +25556,8 @@ function renderConversation() {
   renderSendingCard();
   renderPanel();
   watchList(messages);
+  // Zeilen ziehen in die neue Liste um – Bilder darin, die noch auf Sichtbarkeit warten, mit.
+  MeshMediaLoad.rehome(oldList, same ? messages : null);
   renderMessages(!anchor, { restore: anchor });
   if (!same) MeshMotion.enter(messages, [{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }]);
 }
@@ -34668,7 +25639,7 @@ function onMessagesContextMenu(e) {
   const row = e.target.closest('.msg');
   if (!row || e.target.closest('a, input, textarea')) return;
   const id = e.target.closest('[data-mid]')?.dataset.mid || row.dataset.id;
-  const m = S.msgs.find((x) => x.id === id);
+  const m = msgById(id);
   if (!m) return;
   // Markierter Text: Kopieren wie gewohnt dem System überlassen.
   if (String(window.getSelection() || '').trim()) return;
@@ -34803,7 +25774,7 @@ function onMessagesClick(e) {
   const mapLink = e.target.closest('.location a.map');
   if (mapLink && canUse('liveMap')) {
     const id = mapLink.closest('[data-mid]')?.dataset.mid || mapLink.closest('.msg')?.dataset.id;
-    const m = S.msgs.find((x) => x.id === id);
+    const m = msgById(id);
     if (m?.location) {
       e.preventDefault();
       openMapView(m);
@@ -34832,7 +25803,7 @@ function onMessagesClick(e) {
   }
   // Uhr bzw. Häkchen an einer noch nicht zugestellten Nachricht: warum (Nachrichteninfo rechts).
   const pending = e.target.closest('[data-pending]');
-  const m = pending && S.msgs.find((x) => x.id === pending.closest('.msg')?.dataset.id);
+  const m = pending && msgById(pending.closest('.msg')?.dataset.id);
   if (m) {
     e.stopPropagation();
     openMessageInfo(m);
@@ -34933,11 +25904,53 @@ function quoteThumb(m) {
   // Videonotiz: rundes Vorschaubild ohne Play-Zeichen (wie in der App).
   const note = MeshVideoNoteState.isVideoNote(m);
   const el = h('div', { class: `q-thumb${note ? ' round' : video ? ' video' : ''}` }, img, video && !note ? icon('play') : null);
-  if (video && !m.file?.thumb) return el;
-  (video || fileImage ? loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true }) : loadMedia(m.id, { message: m.id }))
-    .then((url) => setImageSource(img, url))
-    .catch(() => {});
+  const source = mediaSource(m);
+  if (source) lazyImage(el, source.key, () => source.load(false), (url) => setImageSource(img, url));
   return el;
+}
+
+/** Längste Seite der verkleinerten Fotos für Blase, Album, Zitat und Übersicht (media mit preview, siehe DesktopApi.kt). */
+const PREVIEW_SIDE = 640;
+
+/**
+ * Was eine Nachricht als Bild zeigt (Blase, Album, Zitat, Übersicht): ein Foto verkleinert (ältere Handys überlesen preview
+ * und schicken das Foto), eine Datei bzw. ein Video ihr Vorschaubild, ein GIF ohne Vorschaubild die Datei selbst
+ * (gifFile). {key, load(urgent)} oder null, wenn es nichts zu zeigen gibt.
+ */
+function mediaSource(m) {
+  if (!m || m.deleted) return null;
+  if (m.kind === KIND.IMAGE && m.image) return { key: `${m.id}#p`, load: (urgent) => loadMedia(`${m.id}#p`, { message: m.id, preview: PREVIEW_SIDE }, { urgent }) };
+  if (m.kind !== KIND.FILE) return null;
+  if (m.file?.thumb) return { key: `${m.id}#thumb`, load: (urgent) => loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true }, { urgent }) };
+  if (MeshImageFile.inlineGif(m.file)) return { key: `${m.id}#gif`, load: (urgent) => gifFile(m, urgent) };
+  return null;
+}
+
+/**
+ * GIF als Datei, ganz – das Bild-Element spielt es ab (wie in der App stumm in Schleife). Über dieselbe Übertragung wie
+ * „Öffnen“ (api.mediaFile: fileInfo/fileChunk, am Computer auf der Platte, im Browser im Speicher) – „media“ liefert für
+ * Dateien nur das Vorschaubild. Was scheitert, wird nicht bei jedem Neuzeichnen der Zeile neu angefragt (GIF_RETRY_MS).
+ */
+const GIF_RETRY_MS = 60000;
+const gifFailed = new Map();
+
+function gifFile(m, urgent = true) {
+  const failed = gifFailed.get(m.id);
+  if (failed && Date.now() - failed < GIF_RETRY_MS) return Promise.reject(new Error('gif'));
+  const ref = { message: m.id };
+  const name = m.file?.name || 'image.gif';
+  const load = async () => {
+    // Im Browser gehört die blob:-Adresse von mediaFile dem Datei-Speicher (src/web/files.js) und kann dort verschwinden –
+    // dann eine eigene. Am Computer bleibt meshup-media: gültig (die Datei liegt auf der Platte).
+    if (S.app?.web) {
+      const blob = new Blob([await api.mediaBytes(ref, name)], { type: 'image/gif' });
+      return { url: URL.createObjectURL(blob), size: blob.size, blob };
+    }
+    return { url: (await api.mediaFile(ref, name)).url, size: 0 };
+  };
+  const promise = cachedMedia(`${m.id}#gif`, load, { urgent });
+  promise.then(() => gifFailed.delete(m.id), () => gifFailed.set(m.id, Date.now()));
+  return promise;
 }
 
 /**
@@ -34969,12 +25982,21 @@ function imageEl(m) {
   const ratio = w > 0 && hgt > 0 ? Math.min(1.9, Math.max(0.6, w / hgt)) : 1;
   const img = h('img', { alt: t('photo') });
   const box = h('div', { class: 'image', style: { aspectRatio: String(ratio) } }, img);
-  loadMedia(m.id, { message: m.id })
-    .then((url) => {
-      setImageSource(img, url);
-      box.onclick = () => openViewer(m.id);
-    })
-    .catch(() => box.replaceChildren(h('div', { class: 'compose-hint', style: { padding: '40px 12px' } }, t('photo_unavailable'))));
+  // Verkleinert (PREVIEW_SIDE) und erst, wenn es ins Bild kommt; das Vollbild lädt das Foto selbst.
+  const show = (url) => {
+    setImageSource(img, url);
+    box.onclick = () => openViewer(m.id);
+  };
+  const key = `${m.id}#p`;
+  const ready = cachedUrl(key);
+  if (ready) show(ready);
+  else {
+    MeshMediaLoad.whenVisible(box, () =>
+      loadMedia(key, { message: m.id, preview: PREVIEW_SIDE }, { urgent: false })
+        .then(show)
+        .catch(() => box.replaceChildren(h('div', { class: 'compose-hint', style: { padding: '40px 12px' } }, t('photo_unavailable')))),
+    );
+  }
   return box;
 }
 
@@ -34985,7 +26007,7 @@ function imageEl(m) {
  */
 function fileImageEl(m) {
   const f = m.file || {};
-  // GIF: die ganze Datei – das Bild-Element spielt sie ab (wie in der App stumm in Schleife); sonst das Vorschaubild.
+  // GIF: läuft animiert (gifFile) – liegt es ganz auf dem Handy und ist nicht zu groß; bis dahin das Vorschaubild.
   const gif = MeshImageFile.isGif(f.mime);
   const img = h('img', { alt: f.name || t('photo') });
   const pct = Math.round(phoneProgress(f) * 100);
@@ -35005,35 +26027,26 @@ function fileImageEl(m) {
     if (f.complete) openViewer(m.id);
     else if (!f.wanted) fetchToPhone(m);
   };
-  const thumb = () => (f.thumb ? loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true }) : Promise.reject(new Error('no thumb')));
-  (gif && f.complete ? loadMedia(m.id, { message: m.id }).catch(thumb) : thumb())
-    .then((url) => setImageSource(img, url))
-    .catch(() => {});
-  return box;
-}
-
-/**
- * GIF als Video (WhatsApp & Co. schicken GIFs als MP4, file.gif vom Handy): wie in der App stumm in Schleife statt mit
- * Abspielknopf; ein Klick öffnet das Vollbild. Noch nicht auf dem Handy: wie ein Video (Klick holt es dorthin).
- */
-function gifVideoEl(m) {
-  const f = m.file || {};
-  if (!f.complete) return videoEl(m);
-  const video = h('video', { loop: true, autoplay: true, playsinline: true, disablepictureinpicture: true, disableremoteplayback: true });
-  video.muted = true;
-  video.defaultMuted = true;
-  const box = h('div', { class: 'image video gif', 'data-vid': m.id }, video, h('div', { class: 'video-meta' }, h('span', {}, 'GIF')));
-  box.style.setProperty('--ratio', String(videoRatio(f)));
-  box.onclick = (e) => {
-    e.stopPropagation();
-    openViewer(m.id);
-  };
-  loadMedia(m.id, { message: m.id })
-    .then((url) => {
-      video.src = url;
-      video.play().catch(() => {});
-    })
-    .catch(() => {});
+  const animated = gif && MeshImageFile.inlineGif(f);
+  const ready = animated ? cachedUrl(`${m.id}#gif`) : null;
+  if (ready) {
+    setImageSource(img, ready);
+    return box;
+  }
+  if (f.thumb) lazyImage(box, `${m.id}#thumb`, () => loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true }, { urgent: false }), (url) => {
+    // Kam das GIF schon, bleibt es.
+    if (!img.dataset.gif) setImageSource(img, url);
+  });
+  if (animated) {
+    MeshMediaLoad.whenVisible(box, () =>
+      gifFile(m, false)
+        .then((url) => {
+          img.dataset.gif = '1';
+          setImageSource(img, url);
+        })
+        .catch(() => {}),
+    );
+  }
   return box;
 }
 
@@ -35043,8 +26056,15 @@ const VW = MeshVoiceWave;
 const VOICE_BARS_SHOWN = 46;
 const VOICE_SPEEDS = [1, 1.5, 2];
 const WAVE_STORE = 'voicewave:';
+/** So viele nachgerechnete Wellenformen bleiben im localStorage (die ältesten gehen, localcap.js). */
+const WAVE_STORE_MAX = 500;
 /** So lange auf eine Wellenform vom Handy warten, bevor wir selbst rechnen (neue Apps rechnen dort nach). */
 const WAVE_ANALYSIS_DELAY_MS = 1500;
+/**
+ * Bis zu dieser Länge rechnet die Oberfläche eine fehlende Wellenform von selbst nach, sobald die Sprachnachricht zu sehen
+ * ist; längere erst beim Abspielen (dafür kommt die Datei dann ohnehin) – sonst lud jede die ganze Tondatei.
+ */
+const WAVE_AUTO_MAX_MS = 60000;
 const fmtSpeed = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 1 });
 const waveJobs = { queue: [], running: 0, pending: new Set(), failed: new Set() };
 
@@ -35053,7 +26073,7 @@ function cachedWave(id) {
   if (S.waves.has(id)) return S.waves.get(id);
   let wave = null;
   try {
-    wave = VW.fromBase64(localStorage.getItem(WAVE_STORE + id));
+    wave = VW.fromBase64(MeshLocalCap.get(localStorage, WAVE_STORE, id));
   } catch {
     wave = null;
   }
@@ -35066,15 +26086,17 @@ function cachedWave(id) {
 
 /**
  * Wellenform einer Sprachnachricht: vom Handy, wenn brauchbar; sonst (ältere App, altes Format, fehlend)
- * hier aus der Tondatei nachgerechnet und gemerkt – bis dahin die alte umgerechnet bzw. flach.
+ * hier aus der Tondatei nachgerechnet und gemerkt (wantsWave) – bis dahin die alte umgerechnet bzw. flach.
  */
 function voiceWaveform(m) {
   const fromPhone = VW.fromBase64(m.voice?.waveform);
   if (!VW.needsAnalysis(fromPhone)) return fromPhone;
-  const known = cachedWave(m.id);
-  if (known) return known;
-  scheduleWaveAnalysis(m.id);
-  return fromPhone;
+  return cachedWave(m.id) || fromPhone;
+}
+
+/** Fehlt die Wellenform (und ist sie auch nicht nachgerechnet)? */
+function wantsWave(m) {
+  return VW.needsAnalysis(VW.fromBase64(m.voice?.waveform)) && !cachedWave(m.id);
 }
 
 function scheduleWaveAnalysis(id) {
@@ -35107,18 +26129,17 @@ async function runWaveJobs() {
 }
 
 async function analyzeVoice(id) {
-  await loadMedia(id, { message: id });
-  const blob = S.blobs.get(id);
-  const wave = blob ? await VW.analyzeAudio(await blob.arrayBuffer()) : null;
+  const data = await mediaBytesOf(id, { message: id });
+  const wave = await VW.analyzeAudio(data.buffer.byteLength === data.byteLength ? data.buffer : data.slice().buffer);
   if (!wave) {
     waveJobs.failed.add(id);
     return;
   }
   S.waves.set(id, wave);
   try {
-    localStorage.setItem(WAVE_STORE + id, VW.toBase64(wave));
+    MeshLocalCap.set(localStorage, WAVE_STORE, id, VW.toBase64(wave), WAVE_STORE_MAX);
   } catch {
-    // voll oder gesperrt – dann nur für diese Sitzung
+    // gesperrt – dann nur für diese Sitzung
   }
   for (const el of document.querySelectorAll(`.voice[data-voice-id="${CSS.escape(id)}"]`)) {
     const levels = VW.forDisplay(wave);
@@ -35173,6 +26194,8 @@ function voiceEl(m) {
   };
   wireVoiceSeek(wave, m);
   syncVoiceEl(el);
+  // Fehlt die Wellenform: kurze rechnet die Oberfläche nach, sobald sie zu sehen sind; lange beim Abspielen (voiceAudio).
+  if (wantsWave(m) && (m.voice?.ms || 0) <= WAVE_AUTO_MAX_MS) MeshMediaLoad.whenVisible(el, () => scheduleWaveAnalysis(m.id));
   return el;
 }
 
@@ -35191,6 +26214,8 @@ async function voiceAudio(m) {
     pauseVideos();
     pauseMusic();
     markVoicePlayed(m.id);
+    // Lange ohne Wellenform: jetzt nachrechnen – die Datei ist ohnehin da.
+    if (wantsWave(m)) scheduleWaveAnalysis(m.id);
     syncAllVoice();
     startVoiceLoop();
   };
@@ -35295,7 +26320,9 @@ function wireVoiceSeek(wave, m) {
 
 function setVoiceProgress(el, p) {
   el.style.setProperty('--p', p.toFixed(4));
-  el.querySelector('.wave')?.setAttribute('aria-valuenow', String(Math.round(p * 100)));
+  const wave = el.querySelector('.wave');
+  const now = String(Math.round(p * 100));
+  if (wave && wave.getAttribute('aria-valuenow') !== now) wave.setAttribute('aria-valuenow', now);
 }
 
 /** Zustand eines Elements aus S.audio: aktiv, spielt, Fortschritt, Zeit, Geschwindigkeit. */
@@ -35343,10 +26370,13 @@ function paintVoiceProgress() {
   if (!s) return;
   const position = voicePosition(s);
   const total = voiceSeconds(s.el, s.ms);
+  const text = duration(position * 1000);
   for (const el of document.querySelectorAll(`.voice[data-voice-id="${CSS.escape(s.id)}"]`)) {
     if (el.classList.contains('dragging')) continue;
     setVoiceProgress(el, total > 0 ? Math.min(1, position / total) : 0);
-    el.querySelector('.dur').textContent = duration(position * 1000);
+    // Die Zeit nur beim Sekundenwechsel neu setzen – nicht in jedem Bild (jedes Setzen ist eine Änderung im DOM).
+    const dur = el.querySelector('.dur');
+    if (dur.textContent !== text) dur.textContent = text;
   }
 }
 
@@ -35415,16 +26445,21 @@ function locationEl(m) {
   const loc = m.location;
   const url = `https://www.openstreetmap.org/?mlat=${loc.lat}&mlon=${loc.lon}#map=16/${loc.lat}/${loc.lon}`;
   const map = h('a', { class: 'map', href: '#', 'data-url': url, title: t(canUse('liveMap') ? 'map_open' : 'open_in_osm') }, icon('place'));
-  // Live-Standorte wandern – die Kachel hängt an der Position.
-  const key = `${m.id}#map#${loc.lat.toFixed(4)},${loc.lon.toFixed(4)}`;
-  loadMedia(key, { message: m.id, map: true, w: 640, h: 300 })
-    .then((src) => {
+  // Live-Standorte wandern – die Kachel hängt an der Position: je Nachricht eine Fassung, die neue ersetzt die alte.
+  const key = `${m.id}#map`;
+  const variant = `${loc.lat.toFixed(4)},${loc.lon.toFixed(4)}`;
+  lazyImage(
+    map,
+    key,
+    () => loadMedia(key, { message: m.id, map: true, w: 640, h: 300 }, { variant, urgent: false }),
+    (src) => {
       const img = h('img', { alt: '' });
       setImageSource(img, src);
       map.classList.add('has-image');
       map.replaceChildren(img, h('span', { class: `map-pin${loc.live ? ' live' : ''}` }, icon('place')), h('span', { class: 'map-attr' }, '© OpenStreetMap'));
-    })
-    .catch(() => {});
+    },
+    { variant },
+  );
   // Netz-Chats (Stufe 12): Name und Anschrift bzw. Beschriftung im Text; ein Live-Standort im Netz zeigt nur den Beginn.
   const lines = String(m.text || '')
     .split('\n')
@@ -35464,13 +26499,15 @@ function linkCardEl(m) {
     h('div', { class: 'lc-body' }, link.title ? h('div', { class: 'lc-title' }, link.title) : null, link.description ? h('div', { class: 'lc-desc' }, link.description) : null, h('div', { class: 'lc-host' }, host)),
   );
   if (slot) {
-    loadMedia(`${m.id}#link`, { message: m.id, link: true })
-      .then((url) => {
-        const img = h('img', { alt: '' });
-        setImageSource(img, url);
-        slot.replaceChildren(img);
-      })
-      .catch(() => slot.remove());
+    const key = `${m.id}#link`;
+    const show = (url) => {
+      const img = h('img', { alt: '' });
+      setImageSource(img, url);
+      slot.replaceChildren(img);
+    };
+    const ready = cachedUrl(key);
+    if (ready) show(ready);
+    else MeshMediaLoad.whenVisible(slot, () => loadMedia(key, { message: m.id, link: true }, { urgent: false }).then(show).catch(() => slot.remove()));
   }
   return card;
 }
@@ -35530,14 +26567,46 @@ function failedEl(list) {
   return btn;
 }
 
-function actionsEl(m) {
-  if (m.kind === KIND.CALL || m.id.startsWith('pending-')) return h('div', { class: 'actions' });
+/**
+ * Platz für die Knöpfe beim Überfahren (Antworten, Reagieren, Menü) – gefüllt wird nur die Zeile unter der Maus
+ * (onMessagesHover). Vorher trug jede Zeile drei Knöpfe mit Symbol, gezeigt wird ohnehin nur einer Satz.
+ */
+function actionsEl() {
+  return h('div', { class: 'actions' });
+}
+
+/** Zeile unter der Maus: Ihre Knöpfe kommen hinein, die der vorigen gehen (außer dort ist das Menü offen). */
+const HOVER = { row: null };
+function onMessagesHover(e) {
+  const row = e.target.closest?.('.msg');
+  if (row && row !== HOVER.row) showRowActions(row);
+}
+
+function showRowActions(row) {
+  const prev = HOVER.row;
+  if (prev && prev !== row && !prev.classList.contains('menu-open')) prev.querySelector(':scope > .actions')?.replaceChildren();
+  HOVER.row = row;
+  const slot = row.querySelector(':scope > .actions');
+  const m = msgById(row.dataset.id);
+  if (slot && m && !slot.firstChild) slot.replaceChildren(...actionButtons(m));
+}
+
+/** Neu gezeichnet (Zeile ersetzt bzw. umgebaut): Steht die Maus noch auf der Zeile, bekommt sie ihre Knöpfe wieder. */
+function refreshRowActions() {
+  const row = HOVER.row;
+  if (!row) return;
+  if (!row.isConnected) HOVER.row = null;
+  else if (row.matches(':hover')) showRowActions(row);
+}
+
+function actionButtons(m) {
+  if (m.kind === KIND.CALL || m.id.startsWith('pending-')) return [];
   const more = h('button', { title: t('more_options') }, icon('down'));
   more.onclick = (e) => {
     e.stopPropagation();
     openMessageMenu(m, more);
   };
-  if (m.deleted) return h('div', { class: 'actions' }, more);
+  if (m.deleted) return [more];
   // In einer Broadcast-Liste sähe niemand eine Reaktion – reagiert wird im Einzelchat. Netz-Chats: nur, was das Netz kann.
   const chat = currentChat();
   const react = chat?.broadcast || !MeshNetCaps.allows(chat, 'react') ? null : h('button', { title: t('react') }, icon('emoji'));
@@ -35549,14 +26618,14 @@ function actionsEl(m) {
   }
   const reply = MeshNetCaps.allows(chat, 'reply') ? h('button', { title: t('reply') }, icon('reply')) : null;
   if (reply) reply.onclick = () => startReply(m);
-  return h('div', { class: 'actions' }, (m.outgoing ? [more, react, reply] : [reply, react, more]).filter(Boolean));
+  return (m.outgoing ? [more, react, reply] : [reply, react, more]).filter(Boolean);
 }
 
 /** Zitat über einer Antwort; ein Klick springt zur zitierten Nachricht. null = keine Antwort. */
 function replyQuoteEl(m) {
   if (!m.reply || m.deleted) return null;
   // Zitiertes Foto oder Video (wenn geladen): mit Vorschaubild und „🎥 Video“ statt „Datei“.
-  const target = m.reply.id ? S.msgs.find((x) => x.id === m.reply.id) : null;
+  const target = m.reply.id ? msgById(m.reply.id) : null;
   const thumb = quoteThumb(target);
   const q = quoteEl(thumb ? { sender: m.reply.sender, text: replyText(target), kind: target.kind } : m.reply, thumb);
   if (m.reply.id) {
@@ -35611,7 +26680,8 @@ function bubbleEl(m, showSender) {
     else bubble.append(metaEl(m, true));
   } else if (m.kind === KIND.FILE && isVideoFile(m)) {
     bubble.classList.add('media');
-    bubble.append(m.file?.gif ? gifVideoEl(m) : videoEl(m));
+    // Auch GIFs als Video (file.gif, etwa aus WhatsApp): video.js lässt sie stumm in Schleife laufen, sobald sie zu sehen sind.
+    bubble.append(videoEl(m));
     if (m.text) bubble.append(caption(m.text), metaEl(m));
     else bubble.append(metaEl(m, true));
   } else if (m.kind === KIND.FILE && isAudioFile(m)) {
@@ -35697,8 +26767,8 @@ function albumTile(m, more) {
   if (video) tile.append(h('div', { class: 'play-badge small' }, m.file?.complete ? icon('play') : icon('download')));
   if (video && m.file?.ms && !more) tile.append(h('span', { class: 'tile-dur' }, duration(m.file.ms)));
   if (more) tile.append(h('div', { class: 'more' }, `+${more}`));
-  const p = m.kind === KIND.FILE ? (m.file?.thumb ? loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true }) : null) : loadMedia(m.id, { message: m.id });
-  p?.then((url) => setImageSource(img, url)).catch(() => {});
+  const source = mediaSource(m);
+  if (source) lazyImage(tile, source.key, () => source.load(false), (url) => setImageSource(img, url));
   return tile;
 }
 
@@ -35758,7 +26828,7 @@ function messageRow(m, album, first, showSender, group, directAvatars) {
       : MeshVideoNoteState.isVideoNote(m)
         ? videoNoteEl(m, showSender)
         : bubbleEl(m, showSender);
-  const actions = actionsEl(m);
+  const actions = actionsEl();
   if (m.outgoing) row.append(...[actions, failedEl(album || [m]), content].filter(Boolean));
   else row.append(content, actions);
   return row;
@@ -35779,7 +26849,8 @@ function rowContext(chat) {
     isDark(),
     S.app?.phoneApi ?? null,
     S.app?.unsupported ?? null,
-    !!S.app?.connected,
+    // Nicht der Verbindungszustand: Er steht als Klasse am Verlauf (renderConversation) – sonst baute jedes Einschlafen
+    // und Aufwachen des Handys alle Zeilen neu.
   ]);
 }
 
@@ -35862,7 +26933,7 @@ function messageItems() {
     const showSender = group && first && !m.outgoing;
     const gutter = group && !m.outgoing ? (first ? gutterAvatarId(m, directAvatars) : false) : 0;
     // Zitat mit Vorschaubild: hängt an der zitierten Nachricht, sofern geladen.
-    const target = m.reply?.id ? S.msgs.find((x) => x.id === m.reply.id) || null : null;
+    const target = m.reply?.id ? msgById(m.reply.id) : null;
     const base = JSON.stringify([ctx, first, gutter, list.map(statusless), target && statusless(target), volatileSig(m, now)]);
     items.push({ key: m.id, base, sig: `${base}|${last.status}`, msg: last, out: !!m.outgoing, text: m.text || '', time: m.time, build: () => messageRow(m, album, first, showSender, group, directAvatars) });
     prev = last;
@@ -35888,13 +26959,18 @@ function patchStatus(row, m) {
 /** Gezeichnete Zeilen des offenen Chats je Schlüssel – bleiben auch, wenn das Gespräch selbst neu aufgebaut wird. */
 const MR = { chat: null, rows: new Map() };
 
+/** Höchstens so viele Nachrichten im Verlauf, solange er dem Ende folgt; gekürzt wird auf MSG_KEEP. */
+const MSG_LIMIT = 400;
+const MSG_KEEP = 240;
+
 /**
  * Verlauf auf den Stand von S.msgs bringen. Vorhandene Zeilen bleiben stehen; neu gebaut wird nur, was neu ist oder sich
  * geändert hat (nur ein anderer Haken: nur der Haken). Die Stelle bleibt: unten bleibt unten (toBottom: ans Ende; Neues
  * unten auch knapp darüber), sonst hält die oberste sichtbare Zeile bzw. restore (scrollAnchor). animate: neue Nachrichten
- * unten gleiten herein – nicht beim ersten Laden, beim Nachladen älterer oder beim Neuzeichnen einer Blase.
+ * unten gleiten herein – nicht beim ersten Laden, beim Nachladen älterer oder beim Neuzeichnen einer Blase. trim: false
+ * lässt die Liste ungekürzt (Sprung zu einer älteren Nachricht).
  */
-function renderMessages(toBottom = false, { animate = false, restore = null } = {}) {
+function renderMessages(toBottom = false, { animate = false, restore = null, trim = true } = {}) {
   const box = document.getElementById('messages');
   if (!box) return;
   if (MR.chat !== S.open) {
@@ -35905,6 +26981,12 @@ function renderMessages(toBottom = false, { animate = false, restore = null } = 
   const empty = !box.firstChild;
   // Folgt der Verlauf dem Ende, bleibt er dort – auch wenn darunter gerade etwas gewachsen ist (followsEnd).
   const follow = empty || followsEnd(box);
+  // Nach oben begrenzt: Wer wieder unten ist, behält die neuesten MSG_KEEP – was weit oben liegt, geht (scrollt man
+  // zurück, holt „Ältere laden“ es wieder). Nur am Ende: Dort springt nichts, der Verlauf steht danach wieder unten.
+  if (trim && follow && !S.loadingMore && S.msgs.length > MSG_LIMIT) {
+    S.msgs = S.msgs.slice(-MSG_KEEP);
+    S.hasMore = true;
+  }
   const gap = empty ? 0 : endGap(box);
   const fromBottom = empty ? 0 : box.scrollHeight - box.scrollTop;
   // Mitten im Verlauf: Die oberste sichtbare Zeile bleibt, wo sie ist – egal, ob oben Älteres dazukommt, unten Neues
@@ -35934,13 +27016,14 @@ function renderMessages(toBottom = false, { animate = false, restore = null } = 
       MR.rows.set(it.key, el);
     }
     if (!el) {
-      el = it.build();
+      // Bilder in der Zeile laden, sobald sie in der Liste (fast) zu sehen ist (mediaload.js).
+      el = MeshMediaLoad.withRoot(box, it.build);
       el._key = it.key;
       MR.rows.set(it.key, el);
       fresh.add(el);
     } else if (el._sig !== it.sig) {
       if (it.base && el._base === it.base) patchStatus(el, it.msg);
-      else morph(el, it.build());
+      else morph(el, MeshMediaLoad.withRoot(box, it.build));
     }
     el._sig = it.sig;
     el._base = it.base;
@@ -35963,6 +27046,7 @@ function renderMessages(toBottom = false, { animate = false, restore = null } = 
     stickToBottom.observe(el);
   }
   if (focused !== document.activeElement && focused?.isConnected && box.contains(focused)) focused.focus({ preventScroll: true });
+  refreshRowActions();
   sweepVideos();
   sweepVideoNotes();
   // Neu unten angekommen (eigene oder fremde).
@@ -36017,17 +27101,75 @@ function rememberChat() {
   while (S.msgCache.size > MSG_CACHE_CHATS) S.msgCache.delete(S.msgCache.keys().next().value);
 }
 
+/** Ist das Fenster bzw. der Tab verborgen (im Infobereich, minimiert, anderer Tab)? */
+function pageHidden() {
+  return document.visibilityState === 'hidden';
+}
+
+/**
+ * Im Hintergrund (Fenster im Infobereich bzw. minimiert, Tab dahinter) pflegt die Oberfläche nur den Zustand und die
+ * Benachrichtigungen; Neuzeichnen wartet bis zum Sichtbarwerden (onPageShown) – je Art nur das letzte. Vorher baute jede
+ * Chatliste vom Handy (bis zu fünf je Sekunde) die Leiste neu und maß alle Zeilen für die Animation.
+ */
+const DEFERRED = new Map();
+function whenShown(key, fn) {
+  if (!pageHidden()) {
+    DEFERRED.delete(key);
+    fn();
+    return;
+  }
+  DEFERRED.set(key, fn);
+}
+
+/**
+ * Eine Minute (BG.closeMs) verborgen, dann schließt der Computer den offenen Chat am Handy („close“): Sonst schickte es zu jeder Quittung,
+ * Reaktion und jedem Dateifortschritt dessen Nachrichten. Beim Sichtbarwerden öffnet reopenChat ihn wieder (nie als gelesen).
+ */
+const BG = { timer: null, closeMs: 60000 };
+
+function onPageHidden() {
+  clearTimeout(BG.timer);
+  BG.timer = setTimeout(() => {
+    if (!pageHidden() || !S.open || !S.app?.connected || S.reopen === S.open) return;
+    api.rpc('close').catch(() => {});
+    S.reopen = S.open;
+  }, BG.closeMs);
+}
+
+/** Liest man hier gerade mit – Fenster sichtbar und vorn? Nur dann gilt ein geöffneter Chat am Handy als gelesen. */
+function readingNow() {
+  return S.focused && !pageHidden();
+}
+
+/**
+ * Den offenen Chat am Handy wieder öffnen (neue Verbindung, zurück aus dem Hintergrund) – ohne ihn als gelesen zu
+ * markieren. Ist das Fenster verborgen, erst beim nächsten Sichtbarwerden (onPageShown): Sonst setzte das Handy blaue
+ * Haken und nähme die Benachrichtigung weg, obwohl niemand hinsieht.
+ */
+function reopenChat() {
+  if (!S.open || !S.app?.connected) return;
+  if (pageHidden()) {
+    S.reopen = S.open;
+    return;
+  }
+  openChat(S.open, { reopen: true });
+}
+
 /**
  * Chat öffnen. Schon einmal offen gewesen: steht sofort da, an der gemerkten Stelle (wie bei WhatsApp Web), und wird mit
  * der Antwort des Handys nur noch auf den neuen Stand gebracht. Zum ersten Mal: Platzhalter, bis der Verlauf da ist.
+ * reopen: derselbe Chat noch einmal vom Handy (reopenChat) – nicht vom Nutzer geöffnet, seine Benachrichtigung bleibt.
  */
-async function openChat(id) {
+async function openChat(id, { reopen = false } = {}) {
   if (!id) return;
   const started = performance.now();
-  closeFloating();
-  // Hier geöffnet: Die Benachrichtigung des Chats ist erledigt (das Handy meldet ihn gleich als gelesen).
-  S.notifier.opened(id);
-  api.closeNotifications?.(id);
+  if (S.reopen === id) S.reopen = null;
+  if (!reopen) {
+    closeFloating();
+    // Hier geöffnet: Die Benachrichtigung des Chats ist erledigt (das Handy meldet ihn gleich als gelesen).
+    S.notifier.opened(id);
+    api.closeNotifications?.(id);
+  }
   if (S.open !== id) {
     const input = document.getElementById('input');
     if (S.open && input && !S.editing) saveDraftOf(S.open, input);
@@ -36059,7 +27201,10 @@ async function openChat(id) {
     return;
   }
   try {
-    const r = await api.rpc('open', { chat: id, limit: PAGE });
+    // Nicht vorn (neu verbunden, aus einer Benachrichtigung, Fenster dahinter): read: false – das Handy öffnet den Chat,
+    // ohne ihn als gelesen zu markieren; das meldet markRead, sobald das Fenster vorn ist. Ohne neue Stufe: Ältere Handys
+    // überlesen read und markieren wie bisher – deshalb öffnet reopenChat im Hintergrund gar nicht erst.
+    const r = await api.rpc('open', { chat: id, limit: PAGE, ...(readingNow() ? {} : { read: false }) });
     if (S.open !== id) return;
     const shown = S.msgs.length > 0;
     const first = S.loading === id;
@@ -36097,6 +27242,7 @@ function closeChat() {
   S.editing = null;
   S.panel = null;
   S.open = null;
+  S.reopen = null;
   S.msgs = [];
   S.loading = null;
   if (S.app.connected) api.rpc('close').catch(() => {});
@@ -36581,30 +27727,49 @@ function onChats(chats) {
   api.badge(r.badge);
   S.chats = chats;
   S.chatsLoaded = true;
-  renderChatList();
-  refreshRail();
+  // Gezeichnet wird erst, wenn man hinsieht (whenShown); Benachrichtigungen und Zähler gelten sofort.
+  whenShown('chats', () => {
+    renderChatList();
+    refreshRail();
+    updateConversationHead();
+  });
   MeshBoot.done();
-  updateConversationHead();
   syncNetWatch();
   if (S.open && S.focused && currentChat()?.unread > 0) markRead();
 }
 
+/**
+ * Neue Sitzung: Profil laden, Chatliste und Anrufliste nur, wenn das Handy sie nicht ohnehin gleich schickt
+ * (sessionpush.js) – vorher kam jede doppelt.
+ */
 async function loadAll() {
+  const since = S.session;
+  MeshSessionPush.need('chats', since, () => loadChats());
+  // Anrufliste (Stufe 16) im Hintergrund – für den Zähler verpasster Anrufe an der Leiste.
+  MeshSessionPush.need('calls', since, () => loadCalls(true));
+  try {
+    S.profile = await api.rpc('profile');
+    renderSidebar();
+    // Der offene Chat kommt am Handy wieder dazu – im Hintergrund erst beim Sichtbarwerden und nie als gelesen.
+    if (S.open) reopenChat();
+    else renderComposer();
+  } catch (e) {
+    MeshBoot.done();
+    toast(t('load_failed', { error: errorText(e) }));
+  }
+}
+
+/** Chatliste anfragen (das Handy hat sie nach dem Verbinden nicht geschickt bzw. die Oberfläche hat es verpasst). */
+async function loadChats() {
   const seq = S.chatsSeq;
   try {
-    const [profile, chats] = await Promise.all([api.rpc('profile'), api.rpc('chats')]);
-    S.profile = profile;
+    const chats = await api.rpc('chats');
     // Inzwischen kam eine Liste per Ereignis – sie ist mindestens so neu wie diese Antwort (sonst wüsste die
     // Oberfläche kurz einen älteren Stand: schon Gelesenes als ungelesen, eine zweite Benachrichtigung).
     if (S.chatsSeq === seq) {
       S.chatsSeq++;
       onChats(chats.chats);
     }
-    renderSidebar();
-    if (S.open) openChat(S.open);
-    else renderComposer();
-    // Anrufliste (Stufe 16) im Hintergrund – für den Zähler verpasster Anrufe an der Leiste.
-    loadCalls(true);
   } catch (e) {
     MeshBoot.done();
     toast(t('load_failed', { error: errorText(e) }));
@@ -36615,8 +27780,7 @@ function onEvent(m) {
   if (m.e === 'progress') onSendProgress(m);
   else if (m.e === 'stories') {
     S.stories = m.authors;
-    if (S.sideMode === 'status') renderSidebar();
-    else refreshRail();
+    whenShown('stories', () => (S.sideMode === 'status' ? renderSidebar() : refreshRail()));
   } else if (m.e === 'calls') {
     onCallsEvent(m.calls || []);
   } else if (m.e === 'storyUpload') {
@@ -36625,30 +27789,53 @@ function onEvent(m) {
     // Laufende Live-Standorte (Stufe 24, map.js): offene Karte und „Live-Standorte“ im Menü.
     onLiveMapEvent(m.live);
   } else if (m.e === 'chats') {
+    // Stufe 28: nur Geändertes samt Reihenfolge (partial.js); passt es nicht zum Stand hier, die ganze Liste anfragen.
+    const chats = m.partial ? MeshPartial.chats(S.chats, m.chats, m.order) : m.chats;
+    if (!chats) {
+      loadChats();
+      return;
+    }
     S.chatsSeq++;
-    onChats(m.chats);
+    onChats(chats);
   } else if (m.e === 'session') {
     // Neue Verbindung zum Handy (vor ihrem ersten Ereignis): Die nächste Chatliste ist der Rückstau.
     S.notifier.connected(m.since);
   } else if (m.e === 'messages' && m.chat === S.open) {
-    mergeLatest(m.messages);
+    // Stufe 28: nur geänderte Nachrichten und die gelöschten (partial.js); sonst die neueste Seite.
+    if (m.partial) S.msgs = MeshPartial.messages(S.msgs, m.messages, m.removed, MeshDelivery.stillPending);
+    else mergeLatest(m.messages);
     S.loading = null;
-    renderMessages(false, { animate: true });
-    applyChatExtras(m);
+    // Im Hintergrund nur der Stand; gezeichnet wird beim Sichtbarwerden (mit den Leisten des letzten Ereignisses).
+    whenShown('messages', () => {
+      // Inzwischen ein anderer Chat offen (aus einer Benachrichtigung): Dessen Stand kommt mit „open“.
+      if (m.chat !== S.open) return;
+      renderMessages(false, { animate: true });
+      applyChatExtras(m);
+      // Neue Stimmen: offene Abstimmungsdetails nachziehen (actions.js).
+      pollMessages(m.messages);
+      // Stern gesetzt oder entfernt: offene Listen markierter Nachrichten nachziehen.
+      if (S.sideMode === 'starred') refreshStarred();
+      if (S.panel === 'starred') renderPanel();
+      // Neue Häkchen: offene Nachrichteninfo nachziehen.
+      if (S.panel === 'msginfo') renderPanel();
+    });
     markRead(true);
-    // Neue Stimmen: offene Abstimmungsdetails nachziehen (actions.js).
-    pollMessages(m.messages);
-    // Stern gesetzt oder entfernt: offene Listen markierter Nachrichten nachziehen.
-    if (S.sideMode === 'starred') refreshStarred();
-    if (S.panel === 'starred') renderPanel();
-    // Neue Häkchen: offene Nachrichteninfo nachziehen.
-    if (S.panel === 'msginfo') renderPanel();
   } else if (m.e === 'profile') {
     S.profile = m;
-    renderSidebar();
+    whenShown('sidebar', renderSidebar);
   } else if (/^call/.test(m.e)) {
     onCallMessage(m);
   }
+}
+
+/** Fenster bzw. Tab wieder sichtbar oder vorn: Was im Hintergrund liegen blieb, nachholen. */
+function onPageShown() {
+  if (pageHidden()) return;
+  clearTimeout(BG.timer);
+  const jobs = [...DEFERRED.values()];
+  DEFERRED.clear();
+  for (const fn of jobs) fn();
+  if (S.reopen && S.reopen === S.open && S.app?.connected) openChat(S.open, { reopen: true });
 }
 
 /** Was Seitenleiste und Sperren betrifft – ändert es sich, wird nachgezogen. */
@@ -36722,8 +27909,8 @@ function onState(st) {
   if (fresh) {
     if (st.link?.since) S.notifier.connected(st.link.since);
     loadAll();
-    // Laufende Live-Standorte (Stufe 24, map.js): „Live-Standorte“ im Menü und die Karte.
-    loadLiveMap();
+    // Laufende Live-Standorte (Stufe 24, maplive.js): „Live-Standorte“ im Menü und die Karte – schickt das Handy selbst.
+    MeshSessionPush.need('liveMap', S.session, loadLiveMap);
   }
 }
 
@@ -36781,9 +27968,9 @@ darkMode.addEventListener('change', () => {
 });
 
 setInterval(() => {
-  // Zeitangaben („Heute“, „Gestern“) und den QR-Code-Countdown aktuell halten.
-  if (S.layout === 'pair') renderPairing();
-  else renderChatList();
+  // Zeitangaben („Heute“, „Gestern“) und den QR-Code-Countdown aktuell halten – im Hintergrund erst beim Sichtbarwerden.
+  if (S.layout === 'pair') whenShown('pairing', () => S.layout === 'pair' && renderPairing());
+  else whenShown('chats-time', renderChatList);
 }, 60000);
 
 (async () => {
@@ -36794,9 +27981,15 @@ setInterval(() => {
   api.onOpenChat((id) => openChat(id));
   api.onFocus((focused) => {
     S.focused = focused;
+    if (focused) onPageShown();
     if (focused) markRead(true);
     syncNetWatch();
   });
+  document.addEventListener('visibilitychange', () => {
+    if (pageHidden()) onPageHidden();
+    else onPageShown();
+  });
+  if (pageHidden()) onPageHidden();
   onState(await api.state());
 })();
 
@@ -37067,7 +28260,22 @@ setInterval(() => {
     e.detail.add({ kind: 'button', iconName: 'download', title: label, sub: t('version', { version: st.version }), disabled: downloading, onClick: st.status === 'ready' ? install : check });
   });
 
-  new MutationObserver(place).observe(document.getElementById('root'), { childList: true, subtree: true });
+  // Nur dort beobachten, wo das Banner hängt: #root (Kopplung ↔ Hauptansicht) und die Seitenleiste – nicht die ganze
+  // Oberfläche: Mit subtree lief place bei jeder Änderung im Verlauf mit, beim Abspielen einer Sprachnachricht bis zu 60× je
+  // Sekunde.
+  const sideObserver = new MutationObserver(place);
+  let watched = null;
+  const rewire = () => {
+    const side = document.getElementById('sidebar');
+    if (side !== watched) {
+      sideObserver.disconnect();
+      watched = side;
+      if (side) sideObserver.observe(side, { childList: true });
+    }
+    place();
+  };
+  new MutationObserver(rewire).observe(document.getElementById('root'), { childList: true });
+  rewire();
 
   api.onState(apply);
   api.state().then((initial) => st || apply(initial));
@@ -37339,12 +28547,25 @@ setInterval(() => {
     api.onEvent((m) => {
       if (m && m.e === 'sos') update(m.alerts);
     });
+    // Je Sitzung einmal – und nur, wenn das Handy die Notrufe nicht ohnehin gleich schickt (sessionpush.js). Bisher kam
+    // die Anfrage bei jeder Änderung des Zustands.
+    let loadedFor;
+    const connected = (st) => {
+      const since = st.link?.since ?? null;
+      if (since === loadedFor) return;
+      loadedFor = since;
+      if (window.MeshSessionPush) window.MeshSessionPush.need('sos', since, load);
+      else load();
+    };
     api.onState((st) => {
-      if (st && st.connected) load();
-      else update([]);
+      if (st && st.connected) connected(st);
+      else {
+        loadedFor = undefined;
+        update([]);
+      }
     });
     api.state().then((st) => {
-      if (st && st.connected) load();
+      if (st && st.connected) connected(st);
     });
     document.addEventListener('keydown', (e) => {
       const top = shown();
@@ -37730,12 +28951,25 @@ const MeshNetLogin = (() => {
   api.onEvent((m) => {
     if (m && m.e === 'netLogins') update(m);
   });
+  // Je Sitzung einmal – und nur, wenn das Handy den Stand nicht ohnehin gleich schickt (Stufe 27, sessionpush.js). Bisher
+  // kam die Anfrage bei jeder Änderung des Zustands.
+  let loadedFor;
+  const connected = (st) => {
+    const since = st.link?.since ?? null;
+    if (since === loadedFor) return;
+    loadedFor = since;
+    if (window.MeshSessionPush) window.MeshSessionPush.need('netLogins', since, load);
+    else load();
+  };
   api.onState((st) => {
-    if (st && st.connected) load();
-    else update({ networks: [], active: [] });
+    if (st && st.connected) connected(st);
+    else {
+      loadedFor = undefined;
+      update({ networks: [], active: [] });
+    }
   });
   api.state().then((st) => {
-    if (st && st.connected) load();
+    if (st && st.connected) connected(st);
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && open) close();
