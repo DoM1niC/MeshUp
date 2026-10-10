@@ -243,18 +243,18 @@ private fun FlowChoice(network: String, networkName: String, flows: List<NetLogi
     }
 }
 
-/** Name eines Flows: bei WhatsApp auf Deutsch bzw. in der App-Sprache, sonst wie von der Bridge. */
+/** Name eines Flows: bei WhatsApp und Signal (nur QR-Code) in der App-Sprache, sonst wie von der Bridge. */
 @Composable
 private fun flowLabel(network: String, f: NetLoginFlow): String = when {
     network == "whatsapp" && isCodeFlow(f.id) -> stringResource(R.string.net_login_flow_code)
-    network == "whatsapp" && f.id == "qr" -> stringResource(R.string.net_login_flow_qr)
+    (network == "whatsapp" || network == "signal") && f.id == "qr" -> stringResource(R.string.net_login_flow_qr)
     else -> f.name.ifBlank { f.id }
 }
 
 @Composable
 private fun flowDescription(network: String, f: NetLoginFlow): String = when {
     network == "whatsapp" && isCodeFlow(f.id) -> stringResource(R.string.net_login_flow_code_text)
-    network == "whatsapp" && f.id == "qr" -> stringResource(R.string.net_login_flow_qr_text)
+    (network == "whatsapp" || network == "signal") && f.id == "qr" -> stringResource(R.string.net_login_flow_qr_text)
     else -> f.description
 }
 
@@ -368,7 +368,12 @@ private fun DisplayStep(step: Payload.NetLoginStep, network: String, networkName
     val left = display?.expiresAt?.takeIf { it > 0 }?.let { ((it - now) / 1000).coerceAtLeast(0) }
     when (display?.type) {
         "qr" -> {
-            Text(stringResource(if (network == "whatsapp") R.string.net_login_qr_wa else R.string.net_login_qr, networkName), style = MaterialTheme.typography.bodyLarge)
+            val how = when (network) {
+                "whatsapp" -> R.string.net_login_qr_wa
+                "signal" -> R.string.net_login_qr_signal
+                else -> R.string.net_login_qr
+            }
+            Text(stringResource(how, networkName), style = MaterialTheme.typography.bodyLarge)
             val data = display.data.orEmpty()
             val image = remember(data) { runCatching { qrBitmap(data, android.graphics.Color.BLACK, android.graphics.Color.WHITE, ErrorCorrectionLevel.L) }.getOrNull() }
             if (image != null) {

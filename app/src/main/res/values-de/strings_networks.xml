@@ -89,6 +89,7 @@
     <string name="net_login_code_wa_steps">In WhatsApp: Einstellungen → Verknüpfte Geräte → Gerät hinzufügen → „Stattdessen mit Telefonnummer verknüpfen“ und den Code eingeben.</string>
     <string name="net_login_qr">Scanne den Code mit %1$s auf deinem Handy.</string>
     <string name="net_login_qr_wa">In WhatsApp auf dem Handy: Einstellungen → Verknüpfte Geräte → Gerät hinzufügen und diesen Code scannen.</string>
+    <string name="net_login_qr_signal">In Signal auf dem Handy: Einstellungen → Verknüpfte Geräte → Neues Gerät verknüpfen und diesen Code scannen.</string>
     <string name="net_login_qr_description">QR-Code zum Verknüpfen</string>
     <string name="net_login_qr_other_screen">Die Kamera des Handys kann den eigenen Bildschirm nicht scannen – zeig den Code auf einem anderen Gerät (Tablet, Computer).</string>
     <string name="net_login_qr_renews">Neuer Code in %1$d s</string>
@@ -155,6 +156,8 @@
     <string name="net_operator_snapchat">Snapchat/Snap Inc.</string>
     <!-- Matrix: Metadaten sehen der eigene Homeserver und die Server der Gesprächspartner (Föderation) -->
     <string name="net_operator_matrix">die beteiligten Matrix-Server</string>
+    <!-- Signal: Betreiber ist die Signal-Stiftung (sieht dank „Sealed Sender“ wenig, aber z. B. Zeitpunkte und Nummer) -->
+    <string name="net_operator_signal">Signal/Signal-Stiftung</string>
     <string name="net_security_no_number">Kontakte in anderen Netzen haben keine Sicherheitsnummer und lassen sich nicht über MeshUp bestätigen.</string>
     <string name="net_notice_call">☎ %1$s – in der App des Netzes annehmen</string>
 

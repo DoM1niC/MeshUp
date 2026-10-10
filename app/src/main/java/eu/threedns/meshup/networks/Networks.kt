@@ -2397,6 +2397,7 @@ class Networks(
             "snapchat" -> R.string.net_operator_snapchat
             // Matrix ist föderiert: Metadaten sehen der eigene Homeserver und die Server der anderen im Raum.
             "matrix" -> R.string.net_operator_matrix
+            "signal" -> R.string.net_operator_signal
             else -> null
         }
         const val LOGIN_START_ID = "net-login-start"
