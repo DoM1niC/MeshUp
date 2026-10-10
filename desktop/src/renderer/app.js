@@ -2077,7 +2077,9 @@ function wireVoiceSeek(wave, m) {
 
 function setVoiceProgress(el, p) {
   el.style.setProperty('--p', p.toFixed(4));
-  el.querySelector('.wave')?.setAttribute('aria-valuenow', String(Math.round(p * 100)));
+  const wave = el.querySelector('.wave');
+  const now = String(Math.round(p * 100));
+  if (wave && wave.getAttribute('aria-valuenow') !== now) wave.setAttribute('aria-valuenow', now);
 }
 
 /** Zustand eines Elements aus S.audio: aktiv, spielt, Fortschritt, Zeit, Geschwindigkeit. */
@@ -2125,10 +2127,13 @@ function paintVoiceProgress() {
   if (!s) return;
   const position = voicePosition(s);
   const total = voiceSeconds(s.el, s.ms);
+  const text = duration(position * 1000);
   for (const el of document.querySelectorAll(`.voice[data-voice-id="${CSS.escape(s.id)}"]`)) {
     if (el.classList.contains('dragging')) continue;
     setVoiceProgress(el, total > 0 ? Math.min(1, position / total) : 0);
-    el.querySelector('.dur').textContent = duration(position * 1000);
+    // Die Zeit nur beim Sekundenwechsel neu setzen – nicht in jedem Bild (jedes Setzen ist eine Änderung im DOM).
+    const dur = el.querySelector('.dur');
+    if (dur.textContent !== text) dur.textContent = text;
   }
 }
 
