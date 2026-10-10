@@ -333,6 +333,9 @@ const PAYLOADS = {
   'net-cmd': [f('id', 'string'), f('cmd', 'string'), f('args', 'string', null)],
   'net-result': [f('id', 'string'), f('ok', 'bool'), f('error', 'NetError', null), f('data', 'string', null)],
   'net-sync': [f('active', 'bool'), f('chats', 'int', 0), f('chatsDone', 'int', 0), f('messages', 'long', 0), f('at', 'long', 0)],
+  // Mehrere Net*-Payloads in einem Umschlag (Payload.NetBatch, nur an Geräte mit Hello.FEATURE_NET_BATCH): je Payload
+  // 4 Byte Länge (big-endian) und ihre Bytes, siehe packBatch.
+  'net-batch': [f('items', 'bytes')],
   'net-pair': [f('secret', 'bytes'), f('name', 'string', '')],
   'net-unpair': [f('at', 'long')],
 };
@@ -544,7 +547,33 @@ function decodeClass(name, bytes) {
   return readClass(CLASSES[name], decodeCbor(bytes), name);
 }
 
+/** Kodierte Payloads für Payload.NetBatch aneinanderhängen: je 4 Byte Länge (big-endian) und die Bytes. */
+function packBatch(list) {
+  const parts = [];
+  for (const b of list) {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(b.length, 0);
+    parts.push(len, b);
+  }
+  return Buffer.concat(parts);
+}
+
+/** Gegenstück zu packBatch (für Tests); Abgeschnittenes am Ende fällt weg. */
+function unpackBatch(bytes) {
+  const out = [];
+  let i = 0;
+  while (i + 4 <= bytes.length) {
+    const n = bytes.readUInt32BE(i);
+    if (i + 4 + n > bytes.length) break;
+    out.push(bytes.subarray(i + 4, i + 4 + n));
+    i += 4 + n;
+  }
+  return out;
+}
+
 module.exports = {
+  packBatch,
+  unpackBatch,
   encodePayload,
   decodePayload,
   encodeClass,

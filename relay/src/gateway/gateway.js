@@ -202,6 +202,27 @@ function putSource(source) {
   };
 }
 
+/** Höchstens so viele Bytes Payloads je net-batch – gut unter der Umschlaggrenze (mesh/envelope.js MAX_SIZE 768 KiB). */
+const BATCH_BYTES = 480 * 1024;
+
+/** Kodierte Payloads der Reihe nach in Bündel bis [limit] Bytes (samt 4 Byte Länge je Payload); zu große allein. */
+function batchPayloads(encoded, limit) {
+  const out = [];
+  let cur = [];
+  let size = 0;
+  for (const b of encoded) {
+    if (cur.length && size + 4 + b.length > limit) {
+      out.push(cur);
+      cur = [];
+      size = 0;
+    }
+    cur.push(b);
+    size += 4 + b.length;
+  }
+  if (cur.length) out.push(cur);
+  return out;
+}
+
 class Gateway {
   /**
    * @param {object} o
@@ -667,16 +688,25 @@ class Gateway {
     return { ...l, state: 'BRIDGE_UNREACHABLE', error: 'bridge-unreachable', message: `${conn.title} nicht erreichbar`, at: conn.downAt || l.at || 0 };
   }
 
-  /** Schnappschuss für ein Gerät mit Net*-Payloads (Plan §5.9): NetHello, Zustände, Chats, Ghosts – still. */
+  /**
+   * Schnappschuss für ein Gerät mit Net*-Payloads (Plan §5.9): NetHello, Zustände, Chats, Ghosts – still. Geräte mit
+   * Hello.FEATURE_NET_BATCH bekommen ihn gebündelt (net-batch bis [BATCH_BYTES] je Umschlag): wenige Umschläge statt
+   * tausender (je einer mit Noise X, Datei in der Warteschlange und Quittung).
+   */
   sendSnapshot(device) {
     const st = this.state.data;
     const only = [device];
-    this.deliver({ forNet: this.netHello(), forCompat: null, only, kind: 'snapshot' });
-    for (const s of Object.values(st.logins)) {
-      if (this.bridges.visibleLogin(s.login)) this.deliver({ forNet: translate.netState(this.loginState(s)), forCompat: null, only, kind: 'snapshot' });
+    const items = [this.netHello()];
+    for (const s of Object.values(st.logins)) if (this.bridges.visibleLogin(s.login)) items.push(translate.netState(this.loginState(s)));
+    for (const c of Object.values(st.chats)) if (this.bridges.visibleChat(c.chatId)) items.push(translate.netChat(c));
+    for (const g of Object.values(st.ghosts)) items.push(translate.netGhost(g));
+    if (this.owner.takesBatches(device)) {
+      for (const batch of batchPayloads(items.map((p) => payload.encodePayload(p)), BATCH_BYTES)) {
+        this.deliver({ forNet: { $type: 'net-batch', items: payload.packBatch(batch) }, forCompat: null, only, kind: 'snapshot' });
+      }
+    } else {
+      for (const p of items) this.deliver({ forNet: p, forCompat: null, only, kind: 'snapshot' });
     }
-    for (const c of Object.values(st.chats)) if (this.bridges.visibleChat(c.chatId)) this.deliver({ forNet: translate.netChat(c), forCompat: null, only, kind: 'snapshot' });
-    for (const g of Object.values(st.ghosts)) this.deliver({ forNet: translate.netGhost(g), forCompat: null, only, kind: 'snapshot' });
     const info = this.owner.info(device);
     if (info) {
       info.snapshotAt = this.now();
@@ -2380,4 +2410,4 @@ function sentMediaFields(sent) {
   }
 }
 
-module.exports = { Gateway, VERSION, FEATURES };
+module.exports = { Gateway, VERSION, FEATURES, batchPayloads };

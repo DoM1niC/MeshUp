@@ -113,6 +113,39 @@ sealed class Payload {
     @SerialName("nodes")
     data class Nodes(val nodes: List<String>, val version: Long) : Payload()
 
+    /**
+     * Bridge → Gerät: mehrere Net*-Payloads in einem Umschlag (Schnappschuss mit Chats und Kontakten eines Netzes – sonst je
+     * einer, tausende Umschläge). [items] = je Payload 4 Byte Länge (big-endian) und ihre CBOR-Bytes; das Gerät verarbeitet
+     * sie der Reihe nach wie einzeln gekommene. Nur an Geräte mit [Hello.FEATURE_NET_BATCH].
+     */
+    @Serializable
+    @SerialName("net-batch")
+    data class NetBatch(@ByteString val items: ByteArray) : Payload() {
+        companion object {
+            fun pack(payloads: List<ByteArray>): ByteArray {
+                val out = java.io.ByteArrayOutputStream()
+                for (p in payloads) {
+                    out.write(java.nio.ByteBuffer.allocate(4).putInt(p.size).array())
+                    out.write(p)
+                }
+                return out.toByteArray()
+            }
+
+            /** Die einzelnen Payloads; Abgeschnittenes am Ende fällt weg. */
+            fun unpack(items: ByteArray): List<ByteArray> {
+                val list = mutableListOf<ByteArray>()
+                var i = 0
+                while (i + 4 <= items.size) {
+                    val n = java.nio.ByteBuffer.wrap(items, i, 4).int
+                    if (n < 0 || i + 4 + n > items.size) break
+                    list += items.copyOfRange(i + 4, i + 4 + n)
+                    i += 4 + n
+                }
+                return list
+            }
+        }
+    }
+
     /** Vollständiger Gruppenstand; nur Admins dürfen ihn ändern. */
     @Serializable
     @SerialName("group")
@@ -1314,9 +1347,15 @@ data class Hello(
          */
         const val FEATURE_NET_CALLS = 64
 
+        /**
+         * Gebündelte Net*-Payloads ([Payload.NetBatch]): Das Gateway schickt den Schnappschuss eines Netzes (Chats, Kontakte,
+         * Logins) in wenigen Umschlägen statt in tausenden.
+         */
+        const val FEATURE_NET_BATCH = 128
+
         /** Was diese Version kann – im Hello und in den Mehrgeräte-Hüllen. */
         const val FEATURES = FEATURE_DEVICE_LISTS or FEATURE_MULTI_DEVICE or FEATURE_DEVICE_SYNC or FEATURE_DEVICE_CALLS or FEATURE_DEVICE_GROUPS or
-            FEATURE_NETWORKS or FEATURE_NET_CALLS
+            FEATURE_NETWORKS or FEATURE_NET_CALLS or FEATURE_NET_BATCH
     }
 }
 

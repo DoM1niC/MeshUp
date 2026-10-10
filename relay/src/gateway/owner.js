@@ -20,6 +20,8 @@ const FEATURE_DEVICE_LISTS = 1;
 const FEATURE_MULTI_DEVICE = 2;
 const FEATURE_DEVICE_SYNC = 4;
 const FEATURE_NETWORKS = 32;
+// Gebündelte Net*-Payloads (Payload.NetBatch) – der Schnappschuss in wenigen Umschlägen statt in tausenden.
+const FEATURE_NET_BATCH = 128;
 /** Netz-Anrufe über eine Bridge (Stufe 3, Call-Link): nur solche Geräte bekommen CALL_SIGNAL/CALL_AUDIO vom Gateway. */
 const FEATURE_NET_CALLS = 64;
 
@@ -187,6 +189,11 @@ class Owner {
     return ((this.info(key)?.features ?? 0) & FEATURE_NETWORKS) !== 0;
   }
 
+  /** Versteht das Gerät gebündelte Net*-Payloads (Hello.FEATURE_NET_BATCH, Payload.NetBatch)? */
+  takesBatches(key) {
+    return ((this.info(key)?.features ?? 0) & FEATURE_NET_BATCH) !== 0;
+  }
+
   bumpProfile() {
     this.data.profileVersion = (this.data.profileVersion || 1) + 1;
     this.json.save();
@@ -194,4 +201,4 @@ class Owner {
   }
 }
 
-module.exports = { Owner, FEATURE_DEVICE_LISTS, FEATURE_MULTI_DEVICE, FEATURE_DEVICE_SYNC, FEATURE_NETWORKS, FEATURE_NET_CALLS };
+module.exports = { Owner, FEATURE_DEVICE_LISTS, FEATURE_MULTI_DEVICE, FEATURE_DEVICE_SYNC, FEATURE_NETWORKS, FEATURE_NET_CALLS, FEATURE_NET_BATCH };

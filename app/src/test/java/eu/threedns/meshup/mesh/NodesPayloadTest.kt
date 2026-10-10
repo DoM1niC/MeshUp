@@ -57,3 +57,19 @@ class NodesPayloadTest {
         assertEquals(emptyList<String>(), old.members.single().nodes)
     }
 }
+
+/** Gebündelte Net*-Payloads (Payload.NetBatch): packen, auspacken, Abgeschnittenes fällt weg. */
+class NetBatchTest {
+    @Test
+    fun packAndUnpack() {
+        val a = Codec.encodePayload(Payload.NetChatGone("x:1:a"))
+        val b = Codec.encodePayload(Payload.NetChatGone("x:1:b", reason = "left"))
+        val items = Payload.NetBatch.pack(listOf(a, b))
+        val back = Payload.NetBatch.unpack(items)
+        assertEquals(2, back.size)
+        assertEquals(Payload.NetChatGone("x:1:b", reason = "left"), Codec.decodePayload(back[1]))
+        assertEquals("abgeschnitten: nur das Vollständige", 1, Payload.NetBatch.unpack(items.copyOf(items.size - 3)).size)
+        val decoded = Codec.decodePayload(Codec.encodePayload(Payload.NetBatch(items))) as Payload.NetBatch
+        assertEquals(2, Payload.NetBatch.unpack(decoded.items).size)
+    }
+}

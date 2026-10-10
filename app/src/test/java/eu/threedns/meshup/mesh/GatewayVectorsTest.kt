@@ -289,6 +289,20 @@ class GatewayVectorsTest {
             ),
         )
         add(payload("net-state", Payload.NetState("4935017672414", "whatsapp", "CONNECTED", remoteName = "+4935017672414", at = t0)))
+        // Schnappschuss gebündelt (Hello.FEATURE_NET_BATCH): zwei kodierte Net*-Payloads mit je 4 Byte Länge.
+        add(
+            payload(
+                "net-batch",
+                Payload.NetBatch(
+                    Payload.NetBatch.pack(
+                        listOf(
+                            Codec.encodePayload(Payload.NetState("4935017672414", "whatsapp", "CONNECTED", at = t0)),
+                            Codec.encodePayload(Payload.NetChatGone("x:6f968465:chat1")),
+                        ),
+                    ),
+                ),
+            ),
+        )
         add(
             payload(
                 "net-login",

@@ -488,6 +488,17 @@ class IncomingHandler(
             is Payload.NetHello, is Payload.NetState, is Payload.NetLoginStep, is Payload.NetChat, is Payload.NetChatGone,
             is Payload.NetGhost, is Payload.NetEvent, is Payload.NetReceipt, is Payload.NetAck, is Payload.NetBackfill,
             is Payload.NetResult, is Payload.NetSync -> if (!pseudonym) networks?.onPayload(senderKey, content)
+            // Gebündelt (Schnappschuss, Hello.FEATURE_NET_BATCH): der Reihe nach wie einzeln – nur, was eine Bridge schickt.
+            is Payload.NetBatch -> if (!pseudonym) {
+                for (bytes in Payload.NetBatch.unpack(content.items)) {
+                    when (val inner = runCatching { Codec.decodePayload(bytes) }.getOrNull()) {
+                        is Payload.NetHello, is Payload.NetState, is Payload.NetLoginStep, is Payload.NetChat, is Payload.NetChatGone,
+                        is Payload.NetGhost, is Payload.NetEvent, is Payload.NetReceipt, is Payload.NetAck, is Payload.NetBackfill,
+                        is Payload.NetResult, is Payload.NetSync -> networks?.onPayload(senderKey, inner)
+                        else -> Unit
+                    }
+                }
+            }
             // Gerät → Bridge: an ein Gerät gerichtet sinnlos.
             is Payload.NetLoginStart, is Payload.NetLoginSubmit, is Payload.NetLoginCancel, is Payload.NetLogout, is Payload.NetSend,
             is Payload.NetRead, is Payload.NetCommand, is Payload.NetPair, is Payload.NetUnpair -> Unit
