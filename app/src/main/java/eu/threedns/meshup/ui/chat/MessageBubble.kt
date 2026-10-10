@@ -109,6 +109,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -854,7 +855,7 @@ private fun Bubble(
                     ChatRepository.isViewOnce(m) -> ViewOnceContent(row, file, transfer, actions.onViewOnce, actions.onFileToggle)
                     extras.album != null -> AlbumContent(extras.album, row, { id -> extras.albumFiles[id]?.mime }, actions.onAlbumItem)
                     m.kind == MessageKind.IMAGE -> {
-                        ImageContent(row, isImageOnly, actions.onImage)
+                        ImageContent(row, isImageOnly, maxWidth, actions.onImage)
                         if (!isImageOnly) {
                             TextWithMeta(
                                 bubbleText(bodyText ?: "", colors.tickRead, colors.onBubble, mentioned?.marks.orEmpty()).highlighted(highlight, mark),
@@ -878,7 +879,7 @@ private fun Bubble(
                     m.kind == MessageKind.STORY -> SharedStoryContent(row, extras.story, extras.storyAuthor, actions.onStoryQuote)
                     m.kind == MessageKind.FILE -> {
                         // .vcf- bzw. .ics-Datei: als Karte, sobald sie da ist (siehe CardBubbles).
-                        if (!fileCard(row, file, actions, maxWidth)) FileContent(row, file, transfer, actions)
+                        if (!fileCard(row, file, actions, maxWidth)) FileContent(row, file, transfer, actions, maxWidth)
                         if (!m.text.isNullOrBlank()) {
                             TextWithMeta(
                                 bubbleText(bodyText ?: m.text, colors.tickRead, colors.onBubble, mentioned?.marks.orEmpty()).highlighted(highlight, mark),
@@ -1318,14 +1319,30 @@ private fun StoryQuote(story: eu.threedns.meshup.data.db.StoryEntity?, outgoing:
     }
 }
 
+/**
+ * Breite von Fotos und Videos in der Blase: immer dieselbe. Vorher bestimmte die Auflösung des geladenen Bilds die Blase mit
+ * (sie misst ihre Breite vorab, IntrinsicSize.Max) – komprimierte Fotos wurden breit, Originale mit kleinem Vorschaubild
+ * schmal, und beim Nachladen sprang die Größe.
+ */
+private val MediaWidth = 300.dp
+
+private fun mediaWidth(maxWidth: Dp): Dp = MediaWidth.coerceAtMost(maxWidth - TailSize - 6.dp)
+
+/** Seitenverhältnis für die Blase: aus der Nachricht, sonst aus dem geladenen Bild, sonst [fallback]; in Grenzen. */
+private fun mediaRatio(width: Int, height: Int, image: ImageBitmap?, fallback: Float): Float = when {
+    width > 0 && height > 0 -> width.toFloat() / height
+    image != null && image.width > 0 && image.height > 0 -> image.width.toFloat() / image.height
+    else -> fallback
+}.coerceIn(0.6f, 1.9f)
+
 @Composable
-private fun ImageContent(row: MessageRow, overlayMeta: Boolean, onClick: () -> Unit) {
+private fun ImageContent(row: MessageRow, overlayMeta: Boolean, maxWidth: Dp, onClick: () -> Unit) {
     val m = row.message
     val image = rememberLocalImage(m.mediaPath, 900)
-    val ratio = if (m.mediaWidth > 0 && m.mediaHeight > 0) (m.mediaWidth.toFloat() / m.mediaHeight).coerceIn(0.6f, 1.9f) else 1f
+    val ratio = mediaRatio(m.mediaWidth, m.mediaHeight, image, 1f)
     Box(
         Modifier
-            .widthIn(min = 200.dp, max = 300.dp)
+            .width(mediaWidth(maxWidth))
             .aspectRatio(ratio)
             .clip(RoundedCornerShape(6.dp))
             .background(Color.Black.copy(alpha = 0.08f))
@@ -1368,7 +1385,7 @@ internal fun transferText(file: FileStatus, transfer: TransferInfo?): String {
 }
 
 @Composable
-private fun FileContent(row: MessageRow, file: FileStatus?, transfer: TransferInfo?, actions: BubbleActions) {
+private fun FileContent(row: MessageRow, file: FileStatus?, transfer: TransferInfo?, actions: BubbleActions, maxWidth: Dp) {
     // Musik und andere Tondateien: eigene Blase mit Player.
     if (file != null && rememberIsAudioFile(file)) {
         AudioFileContent(row, file, transfer, actions)
@@ -1385,8 +1402,8 @@ private fun FileContent(row: MessageRow, file: FileStatus?, transfer: TransferIn
 
     if (visual) {
         val image = rememberLocalImage(m.mediaPath, 900)
-        val ratio = if (m.mediaWidth > 0 && m.mediaHeight > 0) (m.mediaWidth.toFloat() / m.mediaHeight).coerceIn(0.6f, 1.9f) else 16f / 9
         val video = mime.startsWith("video/")
+        val ratio = mediaRatio(m.mediaWidth, m.mediaHeight, image, if (video) 16f / 9 else 1f)
         val ready = file != null && (file.complete || file.own)
         // GIF – als Datei (image/gif) bzw. als Video mit Kennzeichen (WhatsApp & Co.): stumm in Schleife, sofern „GIFs
         // automatisch abspielen“ an ist; sonst spielt ein Tipp ab, ein weiterer öffnet das Vollbild.
@@ -1397,7 +1414,7 @@ private fun FileContent(row: MessageRow, file: FileStatus?, transfer: TransferIn
         val gifDrawable = if (gifFile && !unsent) rememberGifDrawable(file?.fileId, ready, file?.size ?: 0) else null
         Box(
             Modifier
-                .widthIn(min = 220.dp, max = 300.dp)
+                .width(mediaWidth(maxWidth))
                 .aspectRatio(ratio)
                 .clip(RoundedCornerShape(6.dp))
                 .background(Color.Black.copy(alpha = 0.6f))
