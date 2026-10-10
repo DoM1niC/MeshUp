@@ -135,6 +135,9 @@ test('Neuberechnung bei fehlender, Platzhalter- und alter Wellenform', () => {
   assert.equal(W.needsAnalysis(new Uint8Array(64).fill(255)), false);
   assert.deepEqual(Array.from(W.forDisplay(null)), new Array(64).fill(0));
   assert.equal(W.forDisplay(new Uint8Array(48).fill(200)).length, 64);
+  // Flache Netz-Wellenform (WhatsApp, früher durch 4 geteilt): Spitze auf voller Höhe.
+  const quiet = W.forDisplay(Uint8Array.from({ length: 64 }, (_, i) => i % 26));
+  assert.equal(Math.max(...quiet), 1);
   assert.deepEqual(Array.from(W.fromLegacy(new Uint8Array(48))), new Array(64).fill(0));
 });
 

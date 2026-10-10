@@ -88,7 +88,10 @@
   function forDisplay(waveform) {
     if (!waveform || !waveform.length || allZero(waveform)) return new Float32Array(BARS);
     const bytes = waveform.length === LEGACY_BARS ? fromLegacy(waveform) : waveform;
-    return Float32Array.from(bytes, (v) => v / 255);
+    // Spitze auf voller Höhe (wie in der App): aus Netzen kamen Wellenformen teils viel zu flach an (WhatsApp 0…100).
+    let peak = 1;
+    for (const v of bytes) if (v > peak) peak = v;
+    return Float32Array.from(bytes, (v) => v / peak);
   }
 
   /** Auf count Balken: beim Verkleinern gewichtet mitteln, beim Vergrößern interpolieren. */

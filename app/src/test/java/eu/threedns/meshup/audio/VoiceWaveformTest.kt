@@ -233,8 +233,18 @@ class VoiceWaveformTest {
         val wave = ByteArray(64) { (it * 4).toByte() }
         val shown = VoiceWaveform.forDisplay(wave)
         assertEquals(64, shown.size)
-        assertEquals(252 / 255f, shown[63], 1e-6f)
+        assertEquals("Spitze auf voller Höhe", 1f, shown[63], 1e-6f)
+        assertEquals(124 / 252f, shown[31], 1e-6f)
         assertEquals(64, VoiceWaveform.forDisplay(ByteArray(48) { 200.toByte() }).size)
+    }
+
+    @Test
+    fun quietNetworkWaveformIsScaledToFullHeight() {
+        // WhatsApp (0…100) nach dem früheren Teilen durch 4: höchstens 25 – vorher nur flache Punkte.
+        val wa = ByteArray(64) { (it % 26).toByte() }
+        val shown = VoiceWaveform.forDisplay(wa)
+        assertEquals(1f, shown.max(), 1e-6f)
+        assertEquals(13 / 25f, shown[13], 1e-6f)
     }
 
     @Test

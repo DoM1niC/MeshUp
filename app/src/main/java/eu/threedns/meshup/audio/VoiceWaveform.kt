@@ -85,14 +85,19 @@ object VoiceWaveform {
         },
     )
 
-    /** Höhen 0..1 für die Anzeige; ohne brauchbare Wellenform flach (Stille, wird gerade berechnet). */
+    /**
+     * Höhen 0..1 für die Anzeige; ohne brauchbare Wellenform flach (Stille, wird gerade berechnet). Die Spitze steht
+     * immer auf voller Höhe – eigene Wellenformen sind ohnehin so berechnet ([fromFrames]), aus Netzen kamen sie teils
+     * viel zu flach an (WhatsApp liefert 0…100, ältere Bridges teilten das noch durch 4).
+     */
     fun forDisplay(waveform: ByteArray?): FloatArray {
         val bytes = when {
             waveform == null || waveform.isEmpty() || waveform.all { it.toInt() == 0 } -> return FloatArray(BARS)
             waveform.size == LEGACY_BARS -> fromLegacy(waveform)
             else -> waveform
         }
-        return FloatArray(bytes.size) { (bytes[it].toInt() and 0xff) / 255f }
+        val peak = bytes.maxOf { it.toInt() and 0xff }.coerceAtLeast(1).toFloat()
+        return FloatArray(bytes.size) { (bytes[it].toInt() and 0xff) / peak }
     }
 
     /** [levels] auf [count] Balken bringen: beim Verkleinern gewichtet mitteln, beim Vergrößern interpolieren. */
