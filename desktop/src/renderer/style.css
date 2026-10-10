@@ -10259,6 +10259,183 @@ label.set-row {
   text-align: center;
 }
 
+/*
+ * Einstellungen wie in der App (Material 3): Zeilen in Gruppen – jede auf eigener Fläche, 2 px Abstand, außen stark
+ * und innen leicht gerundet. Eine Gruppe endet an allem, was keine Zeile ist (Trenner, Überschrift, Hinweis, Auswahl);
+ * Überschriften in der Akzentfarbe darüber. Nur in den Einstellungen – andere Listen mit set-row bleiben, wie sie sind.
+ */
+.settings-list {
+  padding: 4px 12px 20px;
+}
+
+.settings-list .set-row {
+  width: 100%;
+  min-height: 60px;
+  margin: 2px 0 0;
+  padding: 12px 16px;
+  gap: 16px;
+  border-radius: 4px;
+  background: var(--field);
+}
+
+.settings-list button.set-row:not(:disabled):hover,
+.settings-list label.set-row:not(.disabled):hover {
+  background: color-mix(in srgb, var(--text) 7%, var(--field));
+}
+
+/* Erste Zeile einer Gruppe */
+.settings-list > .set-row:first-child,
+.settings-list > :not(.set-row) + .set-row,
+.settings-list > .set-heading + .set-row,
+.settings-list .set-choice > .set-row:first-child {
+  margin-top: 14px;
+  border-top-left-radius: 20px;
+  border-top-right-radius: 20px;
+}
+
+/* Letzte Zeile einer Gruppe */
+.settings-list > .set-row:last-child,
+.settings-list > .set-row:has(+ :not(.set-row)),
+.settings-list > .set-row:has(+ .set-heading),
+.settings-list .set-choice > .set-row:last-child {
+  border-bottom-left-radius: 20px;
+  border-bottom-right-radius: 20px;
+}
+
+/* Überschrift einer Gruppe (auch die Netz-Namen auf „Verbundene Netze“) */
+.settings-list > .list-label,
+.settings-list .set-row.set-heading {
+  min-height: 0;
+  margin: 0;
+  padding: 20px 16px 0;
+  border-radius: 0;
+  background: none;
+  color: var(--accent);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.settings-list .set-row.set-heading .set-title {
+  font-size: 14px;
+}
+
+.settings-list > .list-label + .set-row,
+.settings-list > .list-label + .set-choice > .set-row:first-child,
+.settings-list > .set-heading + .set-row {
+  margin-top: 8px;
+}
+
+/* Trenner: nur noch Abstand zwischen zwei Gruppen */
+.settings-list .set-sep {
+  height: 0;
+  margin: 0;
+  background: none;
+}
+
+.settings-list .set-choice .set-row,
+.settings-list .set-row.audio-test {
+  padding-left: 16px;
+}
+
+.settings-list > .profile-hint,
+.settings-list > p {
+  padding: 12px 16px 0;
+}
+
+/* Profil oben auf der Liste der Einstellungen: eigene Karte */
+.settings-list .set-profile {
+  width: 100%;
+  margin: 8px 0 0;
+  padding: 16px;
+  border-radius: 24px;
+  background: var(--field);
+}
+
+.settings-list .set-profile:hover {
+  background: color-mix(in srgb, var(--text) 7%, var(--field));
+}
+
+/* Startseite der Einstellungen: Symbole auf farbigen Scheiben wie in der App (je Bereich eine Farbe). */
+.settings-list:not([data-page]) > .set-row > .set-icon {
+  --hue: var(--accent);
+  box-sizing: content-box;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 9px;
+  border-radius: 50%;
+  color: var(--hue);
+  background: color-mix(in srgb, var(--hue) 16%, var(--field));
+}
+
+.settings-list:not([data-page]) > .set-row[data-icon="laptop"] > .set-icon,
+.settings-list:not([data-page]) > .set-row[data-icon="phone"] > .set-icon {
+  --hue: #4285f4;
+}
+
+.settings-list:not([data-page]) > .set-row[data-icon="palette"] > .set-icon,
+.settings-list:not([data-page]) > .set-row[data-icon="bridge"] > .set-icon {
+  --hue: #a142f4;
+}
+
+.settings-list:not([data-page]) > .set-row[data-icon="chat"] > .set-icon {
+  --hue: #12a4b8;
+}
+
+.settings-list:not([data-page]) > .set-row[data-icon="bell"] > .set-icon {
+  --hue: #f07a17;
+}
+
+.settings-list:not([data-page]) > .set-row[data-icon="volume"] > .set-icon {
+  --hue: #2e9e4f;
+}
+
+.settings-list:not([data-page]) > .set-row[data-icon="keyboard"] > .set-icon {
+  --hue: #d39b00;
+}
+
+.settings-list:not([data-page]) > .set-row[data-icon="help"] > .set-icon {
+  --hue: #e8368f;
+}
+
+.settings-list:not([data-page]) > .set-row.danger > .set-icon {
+  --hue: var(--danger);
+}
+
+/* Eigenes Profil: Name, Info und ID als Gruppe wie in der App */
+.profile-page .profile-field {
+  margin: 2px 12px 0;
+  padding: 12px 16px 10px;
+  border-radius: 4px;
+  background: var(--field);
+}
+
+.profile-page .profile-photo + .profile-field,
+.profile-page .profile-hint + .profile-field {
+  margin-top: 14px;
+  border-top-left-radius: 20px;
+  border-top-right-radius: 20px;
+}
+
+.profile-page .profile-field:has(+ :not(.profile-field)),
+.profile-page .profile-field:last-child {
+  border-bottom-left-radius: 20px;
+  border-bottom-right-radius: 20px;
+}
+
+.profile-page .profile-hint {
+  padding: 8px 28px 4px;
+}
+
+/* MeshUp-ID unter Name und Info: eigene Fläche */
+.profile-page > .set-row.set-info {
+  width: auto;
+  margin: 14px 12px 0;
+  padding: 12px 16px;
+  border-radius: 20px;
+  background: var(--field);
+}
+
 /* Profil wie in der App: großes Bild (Klick: ändern), darunter Name und Info mit Stift. */
 .profile-page {
   padding: 8px 0 24px;

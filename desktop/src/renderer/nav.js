@@ -141,7 +141,7 @@ function openSettingsPage(page) {
 function setRow({ iconName = null, title, sub = null, onClick, chevron = true, danger = false, disabled = false, hint = null }) {
   return h(
     'button',
-    { class: `set-row${danger ? ' danger' : ''}`, disabled, title: hint, onclick: onClick },
+    { class: `set-row${danger ? ' danger' : ''}`, disabled, title: hint, onclick: onClick, 'data-icon': iconName },
     iconName ? icon(iconName, 'set-icon') : null,
     h('span', { class: 'set-text' }, h('span', { class: 'set-title' }, title), sub ? h('span', { class: 'set-sub' }, sub) : null),
     chevron ? icon('right', 'set-chev') : null,
