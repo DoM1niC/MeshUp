@@ -43,9 +43,24 @@
     <string name="net_bridge_outdated">Die Bridge ist veraltet – bitte auf dem Server aktualisieren</string>
     <string name="net_bridge_versions">meshup-bridge %1$s · Gateway %2$s</string>
     <string name="net_bridge_source">Quellcode der Bridge</string>
+    <string name="net_bridge_details">Versionen</string>
+    <plurals name="net_bridge_connected_count">
+        <item quantity="one">%1$d von %2$d Netz verbunden</item>
+        <item quantity="other">%1$d von %2$d Netzen verbunden</item>
+    </plurals>
+
+    <!-- Aufbau der Seite -->
+    <string name="net_accounts_header">Verbundene Konten</string>
+    <string name="net_networks_header">Netze</string>
+    <string name="net_more_networks_header">Weitere Netze</string>
+    <string name="net_not_connected">Nicht verbunden</string>
+    <string name="net_connect_short">Verbinden</string>
+    <string name="net_options_header">Netz-Chats</string>
+    <string name="net_pair_more_header">Weitere Bridge koppeln</string>
+    <string name="net_pair_scan_sub">QR-Code der Bridge scannen</string>
+    <string name="net_pair_paste_sub">Kopplungslink aus der Zwischenablage</string>
 
     <!-- Logins -->
-    <string name="net_connect">%1$s verbinden</string>
     <string name="net_connect_another">Weiteres %1$s-Konto verbinden</string>
     <string name="net_reconnect">Neu verbinden</string>
     <string name="net_logout">Abmelden</string>
