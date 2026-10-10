@@ -15,6 +15,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Person
@@ -40,10 +41,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
@@ -124,6 +127,7 @@ fun EditProfileScreen() {
                     SettingsItem(padded = false) {
                         ProfileField(
                             value = name,
+                            original = profile.name,
                             onValueChange = { name = it.limitTo(ChatRepository.MAX_NAME) },
                             icon = Icons.Outlined.Person,
                             label = stringResource(R.string.settings_profile_name),
@@ -134,6 +138,7 @@ fun EditProfileScreen() {
                     SettingsItem(padded = false) {
                         ProfileField(
                             value = about,
+                            original = profile.about,
                             onValueChange = { about = it.limitTo(ChatRepository.MAX_ABOUT) },
                             icon = Icons.Outlined.Info,
                             label = stringResource(R.string.settings_profile_about),
@@ -191,10 +196,15 @@ fun EditProfileScreen() {
     }
 }
 
-/** Eingabefeld auf der Fläche einer Gruppe: ohne eigenen Rahmen und Hintergrund, beim Bearbeiten unten eine Linie. */
+/**
+ * Eingabefeld auf der Fläche einer Gruppe: ohne eigenen Rahmen und Hintergrund, beim Bearbeiten unten eine Linie. Solange
+ * es bearbeitet wird bzw. vom gespeicherten Stand ([original]) abweicht, bricht das ✕ rechts ab: gespeicherter Text
+ * zurück, Tastatur zu.
+ */
 @Composable
 private fun ProfileField(
     value: TextFieldValue,
+    original: String,
     onValueChange: (TextFieldValue) -> Unit,
     icon: ImageVector,
     label: String,
@@ -202,12 +212,24 @@ private fun ProfileField(
     singleLine: Boolean,
     placeholder: String? = null,
 ) {
+    val focus = LocalFocusManager.current
+    var focused by remember { mutableStateOf(false) }
     TextField(
         value = value,
         onValueChange = onValueChange,
         label = { Text(label) },
         placeholder = placeholder?.let { { Text(it) } },
         leadingIcon = { Icon(icon, null) },
+        trailingIcon = if (focused || value.text != original) {
+            {
+                IconButton(onClick = {
+                    onValueChange(prefilled(original))
+                    focus.clearFocus()
+                }) { Icon(Icons.Filled.Close, stringResource(R.string.settings_profile_discard)) }
+            }
+        } else {
+            null
+        },
         supportingText = { Text(supporting) },
         singleLine = singleLine,
         colors = TextFieldDefaults.colors(
@@ -219,6 +241,7 @@ private fun ProfileField(
         ),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 4.dp),
+            .padding(top = 4.dp, bottom = 12.dp)
+            .onFocusChanged { focused = it.isFocused },
     )
 }
