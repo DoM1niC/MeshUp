@@ -140,7 +140,9 @@ fun ContactInfoScreen(key: String) {
     val repo = container.repository
     val contact by repo.contact(key).collectAsStateWithLifecycle(null)
     val conversation by repo.conversation(key).collectAsStateWithLifecycle(null)
-    val media by repo.mediaLinksDocs(key).collectAsStateWithLifecycle(emptyList())
+    // Zahl und Vorschauleiste von „Medien, Links und Doks“: gezählt bzw. die neuesten – nicht alle Medien laden.
+    val mediaTotal by repo.mediaCount(key).collectAsStateWithLifecycle(0)
+    val thumbs by repo.mediaStrip(key).collectAsStateWithLifecycle(emptyList())
     val groups by repo.commonGroups(key).collectAsStateWithLifecycle(emptyList())
     val starred by repo.starredCount(key).collectAsStateWithLifecycle(0)
     val adminGroups by repo.adminGroups().collectAsStateWithLifecycle(emptyList())
@@ -160,7 +162,6 @@ fun ContactInfoScreen(key: String) {
     var addToGroup by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     val name = contact?.displayName() ?: ChatRepository.fallbackName(key)
-    val thumbs = media.filter { it.kind == MessageKind.IMAGE || (it.kind == MessageKind.FILE && it.mediaPath != null) }
     val compact by remember { derivedStateOf { scroll.value > 520 } }
 
     fun call(video: Boolean = false) {
@@ -256,7 +257,7 @@ fun ContactInfoScreen(key: String) {
                 }
 
                 SettingsGroup {
-                MediaStrip(thumbs, media.size, onAll = { nav.open(MediaGallery(key, name)) }) { m ->
+                MediaStrip(thumbs, mediaTotal, onAll = { nav.open(MediaGallery(key, name)) }) { m ->
                     if (m.kind == MessageKind.IMAGE) m.mediaPath?.let { nav.open(ImageViewer(it, name, m.id)) } else nav.open(MediaGallery(key, name))
                 }
                 InfoRow(
