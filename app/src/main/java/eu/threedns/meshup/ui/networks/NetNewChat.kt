@@ -101,7 +101,7 @@ fun rememberNetNewChat(target: NetTarget?, onChat: (String) -> Unit, onError: (S
     val container = LocalContainer.current
     val networks = container.networks
     val scope = rememberCoroutineScope()
-    val bridges by container.db.net().observeBridges().collectAsStateWithLifecycle(emptyList())
+    val bridges by remember { container.db.net().observeBridges() }.collectAsStateWithLifecycle(emptyList())
     var contacts by remember { mutableStateOf<List<Networks.NetContact>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }

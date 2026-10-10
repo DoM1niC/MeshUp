@@ -184,7 +184,7 @@ fun SendLocationScreen(conversationId: String) {
     var liveDialog by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
     // Broadcast-Listen: nur der aktuelle Standort – ein Live-Standort liefe sonst in jedem Einzelchat einzeln.
-    val conversation by container.repository.conversation(conversationId).collectAsStateWithLifecycle(null)
+    val conversation by remember(conversationId) { container.repository.conversation(conversationId) }.collectAsStateWithLifecycle(null)
     val liveAllowed = conversation?.type != eu.threedns.meshup.data.db.ConversationType.BROADCAST
     // Netz-Chats (WhatsApp …): Einen Live-Standort nimmt das Netz von verknüpften Geräten nicht an – gesperrt mit Hinweis.
     val liveBlockedIn = conversation?.takeIf { it.type == eu.threedns.meshup.data.db.ConversationType.NETWORK }

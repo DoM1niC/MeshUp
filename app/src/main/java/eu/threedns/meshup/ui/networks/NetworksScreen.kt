@@ -118,8 +118,8 @@ fun NetworksScreen(pairUri: String?) {
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val networks = container.networks
-    val bridges by container.db.net().observeBridges().collectAsStateWithLifecycle(emptyList())
-    val logins by container.db.net().observeLogins().collectAsStateWithLifecycle(emptyList())
+    val bridges by remember { container.db.net().observeBridges() }.collectAsStateWithLifecycle(emptyList())
+    val logins by remember { container.db.net().observeLogins() }.collectAsStateWithLifecycle(emptyList())
     val peers by container.engine.peers.collectAsStateWithLifecycle()
     val sync by networks.sync.collectAsStateWithLifecycle()
     val settings by container.settings.settings.collectAsStateWithLifecycle()

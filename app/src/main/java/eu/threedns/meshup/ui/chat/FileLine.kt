@@ -8,7 +8,6 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.VideoCameraFront
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -16,6 +15,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import eu.threedns.meshup.data.FilePreview
 import eu.threedns.meshup.data.db.FileStatus
 import eu.threedns.meshup.ui.nav.LocalContainer
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 
 /**
@@ -46,12 +47,16 @@ internal fun rememberFilePreview(
 internal fun rememberFilePreview(caption: String?, file: FileStatus?, videoNote: Boolean = false): FilePreview.Preview =
     rememberFilePreview(caption, file?.fileId, file?.name, file?.mime, file?.size ?: 0, file != null && (file.complete || file.own), videoNote)
 
-/** Stand einer Datei (Name, Typ, ganz da) – etwa für ein Zitat, dessen Datei nicht in der Zeile steht. */
+/**
+ * Stand einer Datei (Name, Typ, ganz da) – etwa für ein Zitat, dessen Datei nicht in der Zeile steht. Die Abfrage meldet sich
+ * bei jeder Änderung der Dateitabelle (auch jedem geladenen Block irgendeiner Datei): weitergegeben wird nur, was sich an
+ * dieser Datei geändert hat, und nur solange der Bildschirm zu sehen ist.
+ */
 @Composable
 internal fun rememberFileStatus(fileId: String?): FileStatus? {
     val db = LocalContainer.current.db
-    val status = remember(fileId) { fileId?.let { db.files().observeStatus(it) } ?: flowOf(null) }
-    return status.collectAsState(null).value
+    val status = remember(fileId) { fileId?.let { db.files().observeStatus(it).distinctUntilChanged() } ?: flowOf(null) }
+    return status.collectAsStateWithLifecycle(null).value
 }
 
 /** Symbol zur Art der Datei, etwa vor der Zeile in der Chatliste. */

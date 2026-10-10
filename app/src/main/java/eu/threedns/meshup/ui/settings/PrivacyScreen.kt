@@ -87,9 +87,9 @@ fun PrivacyScreen() {
     val container = LocalContainer.current
     val nav = LocalNavigator.current
     val settings by container.settings.settings.collectAsStateWithLifecycle()
-    val contacts by container.repository.allContacts().collectAsStateWithLifecycle(emptyList())
-    val live by container.repository.observeOwnLiveLocations().collectAsStateWithLifecycle(emptyList())
-    val chats by container.repository.chatList().collectAsStateWithLifecycle(emptyList())
+    val contacts by remember { container.repository.allContacts() }.collectAsStateWithLifecycle(emptyList())
+    val live by remember { container.repository.observeOwnLiveLocations() }.collectAsStateWithLifecycle(emptyList())
+    val chats by remember { container.repository.chatList() }.collectAsStateWithLifecycle(emptyList())
     val now = System.currentTimeMillis()
     val activeLive = live.filter { it.liveUntil > now }
     val blocked = contacts.filter { it.blocked }

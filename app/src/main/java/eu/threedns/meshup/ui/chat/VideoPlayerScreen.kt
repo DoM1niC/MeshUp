@@ -106,7 +106,7 @@ fun VideoPlayerContent(fileId: String, title: String, messageId: String?, active
     val nav = LocalNavigator.current
     val context = LocalContext.current
     val transfers = container.transfers
-    val status by container.db.files().observeStatus(fileId).collectAsStateWithLifecycle(null)
+    val status by remember(fileId) { container.db.files().observeStatus(fileId) }.collectAsStateWithLifecycle(null)
     val progress by transfers.progress.collectAsStateWithLifecycle()
     val viewer = rememberViewerMessage(messageId)
     val accent = MeshTheme.accent

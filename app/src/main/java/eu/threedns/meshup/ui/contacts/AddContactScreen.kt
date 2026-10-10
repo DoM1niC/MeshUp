@@ -481,7 +481,7 @@ private fun NfcHint(status: NfcStatus, sharing: Boolean) {
 fun ConfirmContactDialog(card: ContactCard, verified: Boolean, onDismiss: () -> Unit, onOpened: (String) -> Unit) {
     val container = LocalContainer.current
     val scope = rememberCoroutineScope()
-    val existing by container.repository.contact(card.key).collectAsStateWithLifecycle(null)
+    val existing by remember(card.key) { container.repository.contact(card.key) }.collectAsStateWithLifecycle(null)
     val isMe = card.key == container.myKey
     val shortId = remember(card.key) { formatShortId(shortIdOf(card.key.hexToBytes())) }
     AlertDialog(
