@@ -69,3 +69,10 @@ internal val FilePreview.Type.icon: ImageVector
         FilePreview.Type.EVENT -> Icons.Filled.Event
         FilePreview.Type.FILE -> Icons.Filled.AttachFile
     }
+
+/**
+ * Stand einer Datei mit dem jüngsten Fortschritt aus dem Speicher ([TransferInfo.haveCount]): Die Datenbank bekommt ihn nur
+ * alle paar Sekunden, der Ring in der Blase soll trotzdem sekündlich vorrücken.
+ */
+internal fun FileStatus.withLive(transfer: eu.threedns.meshup.files.TransferInfo?): FileStatus =
+    if (transfer != null && !complete && transfer.haveCount > haveCount) copy(haveCount = transfer.haveCount.coerceAtMost(chunkCount)) else this

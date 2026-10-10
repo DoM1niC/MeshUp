@@ -44,7 +44,11 @@ import java.io.RandomAccessFile
 import java.util.BitSet
 import java.util.concurrent.ConcurrentHashMap
 
-data class TransferInfo(val bytesPerSecond: Long, val peers: Int)
+/**
+ * Laufende Übertragung: Tempo, Zahl der Gegenstellen mit Blöcken und [haveCount] = vorhandene Blöcke laut Speicher – die
+ * Datenbank bekommt den Stand seltener ([flush]), die Anzeige soll trotzdem jede Sekunde vorrücken.
+ */
+data class TransferInfo(val bytesPerSecond: Long, val peers: Int, val haveCount: Int = 0)
 
 class FileTooLargeException : IOException(Strings.get(R.string.files_error_too_large))
 
@@ -851,7 +855,7 @@ class FileTransfers(
                 if (a.complete) meters.remove(a.meta.fileId)
             }
             val peers = peerHave.values.count { it.containsKey(a.meta.fileId) }
-            map[a.meta.fileId] = TransferInfo(meter?.rate ?: 0, peers)
+            map[a.meta.fileId] = TransferInfo(meter?.rate ?: 0, peers, a.haveCount)
         }
         _progress.value = map
     }

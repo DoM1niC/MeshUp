@@ -1323,7 +1323,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                                 senderAvatar = senderAvatars[m.senderKey],
                                                 playback = playback,
                                                 voiceHeard = m.id in heardVoice,
-                                                file = m.fileId?.let { fileStates[it] },
+                                                file = m.fileId?.let { id -> fileStates[id]?.withLive(transferStates[id]) },
                                                 transfer = m.fileId?.let { transferStates[it] },
                                                 reactions = if (item.album != null) remember(ids, reactions) { ids.flatMap { reactions[it].orEmpty() } } else reactions[m.id].orEmpty(),
                                                 highlight = searchQuery,
