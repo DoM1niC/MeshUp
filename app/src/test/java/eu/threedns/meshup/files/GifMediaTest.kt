@@ -37,4 +37,13 @@ class GifMediaTest {
         assertFalse(GifMedia.acceptsVideo(offer(), viewOnce = true))
         assertFalse(GifMedia.acceptsVideo(null))
     }
+
+    @Test
+    fun animatedWebpAndGifLookAnimated() {
+        fun webp(flags: Int) = "RIFF".toByteArray() + ByteArray(4) + "WEBPVP8X".toByteArray() + ByteArray(4) + byteArrayOf(flags.toByte()) + ByteArray(11)
+        assertTrue("animiertes WebP (VP8X, Animations-Bit)", GifMedia.looksAnimated(webp(0x02)))
+        assertFalse("WebP ohne Animation", GifMedia.looksAnimated(webp(0x00)))
+        assertTrue(GifMedia.looksAnimated("GIF89a".toByteArray() + ByteArray(20)))
+        assertFalse("JPEG", GifMedia.looksAnimated(byteArrayOf(0xff.toByte(), 0xd8.toByte(), 0xff.toByte()) + ByteArray(30)))
+    }
 }

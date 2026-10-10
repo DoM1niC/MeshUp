@@ -1852,7 +1852,16 @@ class ChatRepository(
         val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.ROOT).format(java.util.Date(m.timestamp))
         when (m.kind) {
             MessageKind.IMAGE -> m.mediaPath?.let { path ->
-                export.save("MeshUp_$stamp.jpg", "image/jpeg", m.sentAt) { out -> File(path).inputStream().use { it.copyTo(out) } }
+                // Name und Typ nach dem Inhalt: meist JPEG, aber etwa GIFs aus WhatsApp kommen als animiertes WebP bzw. GIF –
+                // als „.jpg“ gespeichert zeigte die Galerie sie falsch bzw. nur als Standbild.
+                val mime = File(path).inputStream().use { eu.threedns.meshup.files.MediaSniffer.imageMime(eu.threedns.meshup.files.MediaSniffer.head(it)) } ?: "image/jpeg"
+                val ext = when (mime) {
+                    "image/gif" -> "gif"
+                    "image/webp" -> "webp"
+                    "image/png" -> "png"
+                    else -> "jpg"
+                }
+                export.save("MeshUp_$stamp.$ext", if (ext == "jpg") "image/jpeg" else mime, m.sentAt) { out -> File(path).inputStream().use { it.copyTo(out) } }
             }
             MessageKind.VOICE -> m.mediaPath?.let { path ->
                 export.save("MeshUp_Sprachnachricht_$stamp.ogg", "audio/ogg") { out -> File(path).inputStream().use { it.copyTo(out) } }

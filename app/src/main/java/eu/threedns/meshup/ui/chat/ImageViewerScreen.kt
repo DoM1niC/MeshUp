@@ -84,6 +84,8 @@ fun ImageViewerContent(path: String, title: String, messageId: String?) {
     val nav = LocalNavigator.current
     val container = LocalContainer.current
     val image = rememberLocalImage(path, 2048)
+    // GIF bzw. animiertes WebP: als Animation (zoomen und verschieben wie beim Foto).
+    val gif = rememberAnimatedImage(remember(path) { java.io.File(path) })
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     var chrome by remember { mutableStateOf(true) }
@@ -119,21 +121,19 @@ fun ImageViewerContent(path: String, title: String, messageId: String?) {
                 )
             },
     ) {
-        if (image != null) {
-            Image(
-                image,
-                contentDescription = title,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .transformable(state, canPan = { scale > 1f })
-                    .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                        translationX = offset.x
-                        translationY = offset.y
-                    },
-            )
+        val zoomed = Modifier
+            .fillMaxSize()
+            .transformable(state, canPan = { scale > 1f })
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                translationX = offset.x
+                translationY = offset.y
+            }
+        if (gif != null) {
+            GifImage(gif, playing = true, modifier = zoomed, contentScale = ContentScale.Fit)
+        } else if (image != null) {
+            Image(image, contentDescription = title, contentScale = ContentScale.Fit, modifier = zoomed)
         }
         if (chrome) {
             MediaTopBar(

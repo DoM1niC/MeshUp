@@ -1340,17 +1340,26 @@ private fun ImageContent(row: MessageRow, overlayMeta: Boolean, maxWidth: Dp, on
     val m = row.message
     val image = rememberLocalImage(m.mediaPath, 900)
     val ratio = mediaRatio(m.mediaWidth, m.mediaHeight, image, 1f)
+    // Animiertes Foto (GIF bzw. animiertes WebP – so kommen etwa GIFs aus WhatsApp über die Matrix-Bridge): wie GIFs
+    // stumm in Schleife, sofern „GIFs automatisch abspielen“ an ist; sonst spielt ein Tipp ab.
+    val animated = rememberAnimatedImage(remember(m.mediaPath) { m.mediaPath?.let { java.io.File(it) } }, 720)
+    var tapped by remember(m.id) { mutableStateOf(false) }
+    val playing = animated != null && (rememberGifAutoplay() || tapped)
     Box(
         Modifier
             .width(mediaWidth(maxWidth))
             .aspectRatio(ratio)
             .clip(RoundedCornerShape(6.dp))
             .background(Color.Black.copy(alpha = 0.08f))
-            .clickable(onClick = onClick),
+            .clickable { if (animated != null && !playing) tapped = true else onClick() },
     ) {
         if (image != null) {
             Image(image, stringResource(R.string.chat_photo), contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
-        } else if (ChatRepository.isUnsent(m)) {
+        }
+        if (animated != null) {
+            GifImage(animated, playing, Modifier.matchParentSize())
+            if (!playing) GifPlayBadge(Modifier.align(Alignment.Center))
+        } else if (image == null && ChatRepository.isUnsent(m)) {
             // Nie vorbereitet und ohne lesbares Vorschaubild: wenigstens zeigen, dass hier ein Foto hingehört.
             Icon(
                 Icons.Outlined.BrokenImage,

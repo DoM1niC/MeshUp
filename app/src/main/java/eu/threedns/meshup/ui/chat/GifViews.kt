@@ -91,11 +91,26 @@ internal fun rememberGifDrawable(fileId: String?, ready: Boolean, size: Long): D
     return state.value
 }
 
-/** GIF aus einer (entschlüsselten) Datei, etwa im Vollbild – ohne Verkleinern. */
+/**
+ * Animiertes Bild aus einer Datei (GIF bzw. animiertes WebP), etwa ein Foto in der Blase oder im Vollbild; auf [maxPx]
+ * verkleinert. null, wenn die Datei keine Animation ist – dann zeigt der Aufrufer das Standbild wie bisher.
+ */
 @Composable
-internal fun rememberGifDrawable(file: File?): Drawable? {
-    val state = produceState<Drawable?>(null, file) {
-        value = file?.let { f -> withContext(Dispatchers.IO) { runCatching { decodeGif(ImageDecoder.createSource(f), Int.MAX_VALUE) }.getOrNull() } }
+internal fun rememberAnimatedImage(file: File?, maxPx: Int = Int.MAX_VALUE): Drawable? {
+    val state = produceState<Drawable?>(null, file, maxPx) {
+        value = file?.let { f ->
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val head = ByteArray(32)
+                    val read = f.inputStream().use { it.read(head) }
+                    if (read >= 6 && GifMedia.looksAnimated(head.copyOf(read))) {
+                        decodeGif(ImageDecoder.createSource(f), maxPx).takeIf { it is AnimatedImageDrawable }
+                    } else {
+                        null
+                    }
+                }.getOrNull()
+            }
+        }
     }
     return state.value
 }
