@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+05581b86 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+7cef0bd8 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -10564,7 +10564,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+05581b86" : "dev";
+  var VERSION = true ? "0.1.0+7cef0bd8" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -30636,13 +30636,28 @@ if (typeof module === 'object' && module.exports) module.exports = { eventDates,
 
   // ---------------------------------------------------------------- Ausgleichspuffer (VideoPlayout.kt)
 
-  const PLAYOUT = { MAX_DELAY_MS: 150, BASE_WINDOW_MS: 10000, JITTER_WINDOW_MS: 3000, DECAY_PER_FRAME_MS: 2, RESET_MS: 2000 };
+  const PLAYOUT = {
+    MAX_DELAY_MS: 150,
+    BASE_WINDOW_MS: 10000,
+    JITTER_WINDOW_MS: 3000,
+    DECAY_PER_FRAME_MS: 2,
+    RESET_MS: 2000,
+    // Lippensynchronität: So viel braucht das Bild ungefähr mehr als der Ton (Encoder, Decoder); höchstens so lange wartet es.
+    VIDEO_PIPELINE_MS: 60,
+    MAX_SYNC_MS: 300,
+  };
+
+  /** Wartezeit für die Lippensynchronität bei audioBufferMs Tonvorlauf (Jitterpuffer des Absenders), wie VideoPlayout.syncFor. */
+  function syncFor(audioBufferMs) {
+    return Math.min(PLAYOUT.MAX_SYNC_MS, Math.max(0, (audioBufferMs || 0) - PLAYOUT.VIDEO_PIPELINE_MS));
+  }
 
   /**
    * Wann ein eingehendes Bild zu zeigen ist (wie VideoPlayout.kt): im Takt seines Zeitstempels (Aufnahme beim Absender),
    * um so viel verzögert, wie die Ankunft zuletzt schwankte – höchstens maxDelayMs. Minimum von Ankunft − Zeitstempel
    * über BASE_WINDOW_MS = schnellster Weg, das Größte darüber in JITTER_WINDOW_MS = Verzögerung (sofort hoch, langsam
-   * herunter); ein Sprung um mehr als RESET_MS beginnt neu.
+   * herunter); ein Sprung um mehr als RESET_MS beginnt neu. syncMs (syncFor): mindestens so lange warten, damit das Bild
+   * nicht vor seinem Ton kommt – es zählt das Größere von Schwankung und Tonvorlauf.
    */
   class VideoPlayout {
     constructor(maxDelayMs = PLAYOUT.MAX_DELAY_MS) {
@@ -30652,7 +30667,7 @@ if (typeof module === 'object' && module.exports) module.exports = { eventDates,
       this.delay = 0;
     }
 
-    dueAt(timestampMs, arrival) {
+    dueAt(timestampMs, arrival, syncMs = 0) {
       const offset = arrival - timestampMs;
       if (this.base.length && Math.abs(offset - this.base[0][1]) > PLAYOUT.RESET_MS) this.reset();
       const b = this.base;
@@ -30667,7 +30682,8 @@ if (typeof module === 'object' && module.exports) module.exports = { eventDates,
       while (j[0][0] < arrival - PLAYOUT.JITTER_WINDOW_MS) j.shift();
       const wanted = Math.min(j[0][1], this.maxDelayMs);
       this.delay = wanted >= this.delay ? wanted : Math.max(wanted, this.delay - PLAYOUT.DECAY_PER_FRAME_MS);
-      return Math.max(arrival, timestampMs + fastest + this.delay);
+      const sync = Math.min(PLAYOUT.MAX_SYNC_MS, Math.max(0, syncMs));
+      return Math.max(arrival, timestampMs + fastest + Math.max(this.delay, sync));
     }
 
     reset() {
@@ -30900,6 +30916,7 @@ if (typeof module === 'object' && module.exports) module.exports = { eventDates,
     VideoDelayMonitor,
     VideoPlayout,
     PLAYOUT,
+    syncFor,
     BitrateControl,
     screenProfile,
     screenSize,
@@ -31082,12 +31099,19 @@ const MeshCallAudio = (() => {
     node?.port.postMessage({ type: 'drop', k });
   }
 
+  /** Tonvorlauf (Jitterpuffer) für Teilnehmer k in ms, laut letztem Bericht des Worklets; 0 = (noch) kein Ton. */
+  function bufferMs(k) {
+    const peer = last?.peers?.find((p) => p[0] === k);
+    return peer ? (peer[2]?.target || 0) * 20 : 0;
+  }
+
   return {
     start,
     stop,
     setSending,
     receive,
     drop,
+    bufferMs,
     get running() {
       return !!node;
     },
@@ -31708,10 +31732,12 @@ const MeshVideoCall = (() => {
      * @param {{sendSignal: (type: number) => void, onChange: () => void, onError: (kind: 'receive', error: any) => void}} hooks
      *   sendSignal geht an genau diesen Absender (KEYFRAME, VIDEO_SLOW).
      */
-    constructor({ sendSignal, onChange, onError }) {
+    constructor({ sendSignal, onChange, onError, audioBufferMs = () => 0 }) {
       this.sendSignal = sendSignal;
       this.onChange = onChange;
       this.onError = onError;
+      /** Tonvorlauf desselben Absenders in ms: Das Bild wartet entsprechend (Lippensynchronität, C.syncFor). */
+      this.audioBufferMs = audioBufferMs;
       this.released = false;
       this.reassembler = new C.VideoReassembler(() => performance.now());
       this.delays = new C.VideoDelayMonitor(() => performance.now());
@@ -31747,7 +31773,7 @@ const MeshVideoCall = (() => {
           this.stats.slowReports++;
           this.sendSignal(C.SIGNAL.VIDEO_SLOW);
         }
-        this.schedule(frame, this.playout.dueAt(frame.timestampMs, performance.now()));
+        this.schedule(frame, this.playout.dueAt(frame.timestampMs, performance.now(), C.syncFor(this.audioBufferMs())));
       }
       if (this.reassembler.takeKeyframeRequest()) {
         this.stats.keyRequests++;
@@ -31975,10 +32001,12 @@ const MeshVideoCall = (() => {
     /**
      * @param {{sendFrame: (fragments: Uint8Array[]) => void, sendSignal: (key: string, type: number) => void,
      *          onChange: (key: string|null) => void, onError: (kind: 'camera'|'send'|'receive', error: any) => void,
-     *          onScreenEnded: () => void}} hooks  onChange(null) = eigenes Bild
+     *          onScreenEnded: () => void, audioBufferMs?: (key: string) => number}} hooks  onChange(null) = eigenes Bild;
+     *          audioBufferMs = Tonvorlauf je Absender (Lippensynchronität)
      */
-    constructor({ sendFrame, sendSignal, onChange, onError, onScreenEnded }) {
+    constructor({ sendFrame, sendSignal, onChange, onError, onScreenEnded, audioBufferMs = () => 0 }) {
       this.sendSignal = sendSignal;
+      this.audioBufferMs = audioBufferMs;
       this.onChange = onChange;
       this.onError = onError;
       this.released = false;
@@ -31992,7 +32020,12 @@ const MeshVideoCall = (() => {
       if (this.released) return;
       let r = this.receivers.get(key);
       if (!r) {
-        r = new VideoReceiver({ sendSignal: (type) => this.sendSignal(key, type), onChange: () => this.onChange(key), onError: this.onError });
+        r = new VideoReceiver({
+          sendSignal: (type) => this.sendSignal(key, type),
+          onChange: () => this.onChange(key),
+          onError: this.onError,
+          audioBufferMs: () => this.audioBufferMs(key),
+        });
         r.attachCanvas(this.canvases.get(key) || null);
         this.receivers.set(key, r);
       }
@@ -32680,6 +32713,8 @@ function syncCallVideo(c) {
       onChange: () => renderCallVideo(),
       onError: onVideoError,
       onScreenEnded: () => stopScreenShare(),
+      // Lippensynchronität: Das Bild eines Absenders wartet so lange wie sein Ton im Jitterpuffer.
+      audioBufferMs: (key) => MeshCallAudio.bufferMs(key),
     });
   }
   const v = CALL.video;
