@@ -6,17 +6,26 @@
  *   identity-b.json   Schlüssel B (X25519, privat) – wer ihn hat, ist die Bridge
  *   owners.json       Besitzerkonto A, zuletzt geprüfte Geräteliste, Widerrufe, je Gerät Push-Adresse und Fähigkeiten
  *   pairing.json      laufende Kopplung (nur Prüfsumme des Geheimnisses, Ablauf, Fehlversuche)
- *   state.json        Bridge-Link (Instanz, letzte seq), Spiegel der Chats/Ghosts/Logins, Kompatibilitätsmodus
+ *   state.json        Spiegel der Chats/Ghosts/Logins, hello je Bridge (GatewayState; dazu eine Kopie von hot.json und
+ *                     links.json, Stand beim Schreiben – so liest ein älteres Gateway nach dem Zurückrollen alles wie früher)
+ *   hot.json          offene Sendungen, zurückgehaltene Quittungen, Umfragen, Kompatibilitätsmodus (oft geändert, klein)
+ *   links.json        je Bridge Instanz und letzte seq (vor jeder Bestätigung an die Bridge geschrieben, winzig)
  *   seen.json         zugestellte Umschläge an B (ID → Quittungsgeheimnis) für doppelt Ankommendes, 14 Tage
  *   sent-media/       eigene Sendungen mit Medium, je Sendung eine Datei (SentMediaStore), 3 Tage
  *   queue/<Gerät>/    Warteschlange je Gerät, verschlüsselt (queue.js)
  *
- * Geschrieben wird atomar (temporäre Datei + rename) mit Modus 0600.
+ * Geschrieben wird atomar (temporäre Datei + rename) mit Modus 0600, ohne Einrückung, und nur, was sich geändert hat.
  */
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { KeyPair } = require('../noise');
+
+/**
+ * seen.json höchstens so oft schreiben. Ein Umschlag, dessen Quittung (DONE) verloren ging und der genau in diesem Fenster
+ * vor einem Absturz kam, würde noch einmal verarbeitet – Sendungen schützt die txn bei der Bridge.
+ */
+const SEEN_SAVE_MS = 2000;
 
 function ensureDir(dir) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -37,36 +46,186 @@ function readJson(file, fallback) {
   }
 }
 
+/** Atomar schreiben, ohne Einrückung (state.json war eingerückt ein Viertel größer – bei jedem Schreiben). */
 function writeJsonAtomic(file, value) {
+  writeTextAtomic(file, JSON.stringify(value));
+}
+
+function writeTextAtomic(file, text) {
   const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(value, null, 1), { mode: 0o600 });
+  fs.writeFileSync(tmp, text, { mode: 0o600 });
   fs.renameSync(tmp, file);
 }
 
-/** Eine JSON-Datei mit verzögertem Schreiben (save) und sofortigem (flush). */
+/** Änderungszeit einer Datei in ms oder null (fehlt). */
+function mtimeOf(file) {
+  try {
+    return fs.statSync(file).mtimeMs;
+  } catch {
+    return null;
+  }
+}
+
+/** Atomar schreiben; ist das Verzeichnis weg (Dienst beendet, Test aufgeräumt), gibt es nichts mehr zu retten. */
+function writeQuietly(file, value) {
+  try {
+    writeJsonAtomic(file, value);
+    return true;
+  } catch (err) {
+    if (err.code !== 'ENOENT') throw err;
+    return false;
+  }
+}
+
+/**
+ * Eine JSON-Datei mit verzögertem Schreiben (save), Änderung ohne Eile (touch: mit dem nächsten Schreiben bzw. beim
+ * Beenden) und sofortigem (saveNow). flush schreibt nur, wenn sich seit dem letzten Schreiben etwas geändert hat.
+ */
 class JsonFile {
   constructor(file, fallback, { delayMs = 200 } = {}) {
     this.file = file;
     this.data = readJson(file, fallback);
     this.delayMs = delayMs;
     this.timer = null;
+    this.dirty = false;
   }
 
   save() {
+    this.dirty = true;
     if (this.timer) return;
     this.timer = setTimeout(() => this.flush(), this.delayMs);
     this.timer.unref?.();
   }
 
+  /** Geändert, aber nicht eilig (etwa „zuletzt benutzt“): geht mit dem nächsten Schreiben bzw. beim Beenden mit. */
+  touch() {
+    this.dirty = true;
+  }
+
+  /** Geändert und gleich schreiben. */
+  saveNow() {
+    this.dirty = true;
+    this.flush();
+  }
+
+  /** Jetzt schreiben – nur, wenn sich etwas geändert hat. */
   flush() {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
-    try {
-      writeJsonAtomic(this.file, this.data);
-    } catch (err) {
-      // Verzeichnis weg (Dienst beendet, Test aufgeräumt): nichts mehr zu retten.
-      if (err.code !== 'ENOENT') throw err;
+    if (!this.dirty) return;
+    this.dirty = false;
+    writeQuietly(this.file, this.data);
+  }
+}
+
+/** Was in hot.json steht (GatewayState): klein und oft geändert. */
+const HOT_KEYS = ['outbox', 'held', 'polls', 'compat'];
+
+/**
+ * Zustand des Gateways (gateway.js, bridges.js, compat.js): ein Objekt im Speicher (data), auf der Platte drei Dateien,
+ * damit nicht jede Kleinigkeit den ganzen Spiegel neu schreibt. Früher schrieb jede Bestätigung an eine Bridge (alle 50 ms
+ * je Bridge) state.json synchron und eingerückt neu – 1,7 MB für zwei Zahlen, rund 10 GB am Tag.
+ *
+ *   state.json   alles wie bisher (Spiegel der Chats, Ghosts und Logins, hello je Bridge …), geschrieben nur, wenn sich der
+ *                Spiegel ändert (save('mirror')) – mit einer Kopie von hot und links, Stand beim Schreiben
+ *   hot.json     HOT_KEYS (save('hot'))
+ *   links.json   je Bridge {instance, lastSeq} (saveLinks, sofort – vor dem ack an die Bridge)
+ *
+ * Laden: state.json wie bisher, auch im Format vor dieser Aufteilung. hot.json gilt, wenn sie mindestens so neu ist wie
+ * state.json; sonst schrieb zuletzt ein älteres Gateway (Zurückrollen), und dessen state.json gilt. Ebenso links.json – bei
+ * gleicher Instanz die höhere seq (beide Stände waren schon verarbeitet). Fehlt der Spiegel (state.json fehlt oder kaputt),
+ * bleibt links.json unbeachtet: Ohne Instanz holt die Bridge-Verbindung dann einen Schnappschuss.
+ */
+class GatewayState {
+  constructor(dir, { delayMs = 200 } = {}) {
+    this.file = path.join(dir, 'state.json');
+    this.hotFile = path.join(dir, 'hot.json');
+    this.linksFile = path.join(dir, 'links.json');
+    this.delayMs = delayMs;
+    this.timer = null;
+    this.dirty = { mirror: false, hot: false };
+    /** links.json ist neuer als die Kopie in state.json (beim Beenden nachziehen, fürs Zurückrollen). */
+    this.linksAhead = false;
+    let stateAt = mtimeOf(this.file);
+    const data = readJson(this.file, null);
+    // Fehlt state.json oder ist sie kaputt (zur Seite gelegt), gelten hot.json und links.json unabhängig vom Alter.
+    if (!data || typeof data !== 'object' || Array.isArray(data)) stateAt = null;
+    this.data = data && typeof data === 'object' && !Array.isArray(data) ? data : {};
+    const hotAt = mtimeOf(this.hotFile);
+    if (hotAt != null && (stateAt == null || hotAt >= stateAt)) {
+      const hot = readJson(this.hotFile, null);
+      if (hot && typeof hot === 'object') for (const k of HOT_KEYS) if (k in hot) this.data[k] = hot[k];
     }
+    const linksAt = mtimeOf(this.linksFile);
+    const links = linksAt != null ? readJson(this.linksFile, null)?.bridges : null;
+    if (links && this.data.bridges && typeof this.data.bridges === 'object') {
+      const linksNewer = stateAt == null || linksAt >= stateAt;
+      for (const [name, l] of Object.entries(links)) {
+        const b = this.data.bridges[name];
+        if (!b || !l || typeof l.instance !== 'string') continue;
+        const cur = b.link || {};
+        const seq = Number(l.lastSeq) || 0;
+        if (l.instance === cur.instance) b.link = { instance: l.instance, lastSeq: Math.max(seq, Number(cur.lastSeq) || 0) };
+        else if (linksNewer) b.link = { instance: l.instance, lastSeq: seq };
+      }
+    }
+  }
+
+  /**
+   * Geändert – verzögert schreiben. part: 'mirror' (Spiegel → state.json), 'hot' (hot.json); ohne Angabe beides. Was
+   * nichts ändert, ruft save gar nicht erst auf.
+   */
+  save(part = null) {
+    if (part !== 'hot') this.dirty.mirror = true;
+    if (part !== 'mirror') this.dirty.hot = true;
+    if (this.timer) return;
+    this.timer = setTimeout(() => this.flush(), this.delayMs);
+    this.timer.unref?.();
+  }
+
+  /** Alles geändert und gleich schreiben (Umzug beim Laden). */
+  saveNow() {
+    this.save();
+    this.flush();
+  }
+
+  /**
+   * Instanz und seq je Bridge (data.bridges[*].link) sofort schreiben – klein, vor jeder Bestätigung an die Bridge. Was
+   * die bestätigten Nachrichten am Spiegel bzw. heißen Zustand änderten, geht vorher raus (wie früher: erst gespeichert,
+   * dann bestätigt) – aber nur, wenn sich dort etwas geändert hat.
+   */
+  saveLinks() {
+    this.flush();
+    const bridges = {};
+    for (const [name, b] of Object.entries(this.data.bridges || {})) {
+      if (b?.link) bridges[name] = { instance: b.link.instance || '', lastSeq: Number(b.link.lastSeq) || 0 };
+    }
+    if (writeQuietly(this.linksFile, { bridges })) this.linksAhead = true;
+  }
+
+  /** Geänderte Teile jetzt schreiben. */
+  flush() {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+    if (this.dirty.hot) {
+      this.dirty.hot = false;
+      const hot = {};
+      for (const k of HOT_KEYS) if (this.data[k] !== undefined) hot[k] = this.data[k];
+      writeQuietly(this.hotFile, hot);
+    }
+    if (this.dirty.mirror) this.writeMirror();
+  }
+
+  writeMirror() {
+    this.dirty.mirror = false;
+    // Ganz, wie früher (mit hot und links): ein älteres Gateway liest die Datei nach dem Zurückrollen unverändert.
+    if (writeQuietly(this.file, this.data)) this.linksAhead = false;
+  }
+
+  /** Beim Beenden: Geändertes schreiben; state.json bekommt die letzte seq mit (fürs Zurückrollen ohne Wiederholung). */
+  close() {
+    this.flush();
+    if (this.linksAhead) this.writeMirror();
   }
 }
 
@@ -89,8 +248,9 @@ function loadIdentity(dir) {
  * geht nur die Quittung noch einmal zurück – verarbeitet wird er nicht noch einmal.
  */
 class SeenStore {
-  constructor(file, now = () => Date.now()) {
-    this.json = new JsonFile(file, {});
+  constructor(file, now = () => Date.now(), { delayMs = SEEN_SAVE_MS } = {}) {
+    // Jeder Umschlag an B ändert die Datei: gebündelt schreiben statt je Umschlag.
+    this.json = new JsonFile(file, {}, { delayMs });
     this.now = now;
   }
 
@@ -187,4 +347,4 @@ class SentMediaStore {
   }
 }
 
-module.exports = { ensureDir, readJson, writeJsonAtomic, JsonFile, loadIdentity, SeenStore, SentMediaStore };
+module.exports = { ensureDir, readJson, writeJsonAtomic, writeTextAtomic, JsonFile, GatewayState, HOT_KEYS, loadIdentity, SeenStore, SentMediaStore };

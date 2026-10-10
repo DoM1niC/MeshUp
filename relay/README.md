@@ -344,7 +344,10 @@ Weitere Schalter im Kopf von `src/gateway/main.js` (auch als `MESHUP_GATEWAY_<NA
   `MSHB` 0x01, Rahmen mit CBOR (kerndeterministisch), `hello` mit Instanz und letzter `seq`. Dauerhafte
   Nachrichten werden erst in die Warteschlangen übernommen, dann bestätigt (`ack`); nach Abbrüchen
   wiederholt die Bridge ab `lastSeq`, bei neuer Instanz oder Lücke holt das Gateway einen Schnappschuss.
-  Sendungen sind über `txn` (= Nachrichten-ID) idempotent und überstehen einen Neustart (`state.json`).
+  Medien eines Ereignisses holt das Gateway schon beim Eintreffen (höchstens sechs Nachrichten voraus, je Ereignis
+  gleichzeitig), zugestellt wird trotzdem in der Reihenfolge der Bridge. `media.get` trägt `max` (Bytes): Eine Bridge, die
+  es kennt, antwortet bei Überschreitung mit `too_large`; einer älteren hört das Gateway ab der Grenze nicht mehr zu.
+  Sendungen sind über `txn` (= Nachrichten-ID) idempotent und überstehen einen Neustart (`hot.json`).
 - Geräte mit `Hello.FEATURE_NETWORKS` (32, die App nennt es seit der Bridge-Unterstützung, P3) bekommen die
   neuen Payloads `NetHello` (mit `owner`, der Besitzer-ID der Bridge), `NetState`, `NetChat`, `NetGhost`,
   `NetEvent` (Inhalt = vorhandener Payload, ID = Ereignis-ID), `NetReceipt`, `NetAck`, `NetBackfill`,
@@ -509,10 +512,12 @@ Text nur mit einem Hinweis.
 | `identity-b.json` | Schlüssel B – wer ihn hat, ist die Bridge |
 | `owners.json` | Konto A, zuletzt geprüfte Geräteliste, Widerrufe, je Gerät Push-Adresse und Fähigkeiten |
 | `pairing.json` | laufende Kopplung: Prüfsumme des Geheimnisses, Ablauf, Fehlversuche |
-| `state.json` | je Bridge (`bridges.<name>`) Socket, Instanz, `lastSeq` und letztes hello; Spiegel der Chats, Ghosts und Logins aller Bridges mit Herkunft (`origin`) und eigenen Chat-IDs bei Kollisionen (`aliases`), offene Sendungen (je mit Bridge), Zuordnungen des Kompatibilitätsmodus |
-| `seen.json` | an B zugestellte Umschläge (ID → Quittungsgeheimnis), 14 Tage |
+| `state.json` | Spiegel der Chats, Ghosts und Logins aller Bridges mit Herkunft (`origin`) und eigenen Chat-IDs bei Kollisionen (`aliases`), je Bridge (`bridges.<name>`) Socket und letztes hello – geschrieben nur, wenn sich der Spiegel ändert. Trägt zusätzlich eine Kopie von `hot.json` und `links.json` (Stand beim Schreiben, beim Beenden aktuell): Ein älteres Gateway liest die Datei nach dem Zurückrollen wie früher |
+| `hot.json` | offene Sendungen (je mit Bridge), zurückgehaltene Quittungen, Umfragen, Zuordnungen des Kompatibilitätsmodus – gilt beim Laden, wenn sie mindestens so neu ist wie `state.json` |
+| `links.json` | je Bridge Instanz und `lastSeq`, vor jeder Bestätigung an die Bridge geschrieben; bei gleicher Instanz gilt beim Laden die höhere `seq` aus beiden Dateien |
+| `seen.json` | an B zugestellte Umschläge (ID → Quittungsgeheimnis), 14 Tage; gebündelt geschrieben (höchstens alle 2 s) |
 | `queue/` | verschlüsselte Warteschlange je Gerät |
-| `media/` | Medien-Speicher: `media.json` (Angebote, Bitfelder, Zustände), `blobs/<Datei-ID>.bin` (verschlüsselte Blöcke), Profilbilder, `plain/` (entschlüsselte Uploads, nur bis zur Übergabe an die Bridge) |
+| `media/` | Medien-Speicher: `media.json` (Angebote, Bitfelder, Zustände; „zuletzt benutzt“ nur alle zehn Minuten gesichert, Angebote ohne Blob 30 Tage nach der letzten Nutzung gelöscht), `blobs/<Datei-ID>.bin` (verschlüsselte Blöcke), Profilbilder. Uploads der Geräte gehen blockweise entschlüsselt direkt zur Bridge, ohne Klartext auf der Platte (ein altes `plain/` löscht der Start) |
 | `control.sock` | Steuer-Socket für `pair`, `status`, `notify`, `unpair` (0600; systemd: `/run/meshup-gateway/`) |
 
 Inhalte protokolliert das Gateway nicht – nur Kurzkennungen, Typen und Zustände.

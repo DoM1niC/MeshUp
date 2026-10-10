@@ -9,9 +9,14 @@
  *  - **Dauerhafte Nachrichten** (net.state, net.chat, net.ghost, net.event, net.receipt, net.ack, net.backfill …) tragen
  *    eine seq. Sie gehen der Reihe nach an onDurable; erst wenn das durch ist (das Gateway hat sie in seine
  *    Warteschlangen übernommen) und der Stand gespeichert ist, bestätigt ack{upTo} sie. seq ≤ lastSeq ist doppelt.
+ *    Langsames (Medien holen) stößt onPrepare schon beim Eintreffen an – für höchstens LOOKAHEAD Nachrichten voraus;
+ *    onDurable bekommt das Ergebnis. So hält ein Abruf (bis 25 s) nicht alle folgenden Ereignisse auf, die Zustellung
+ *    bleibt trotzdem in Reihenfolge.
  *  - **Schnappschuss**, wenn die Bridge resyncNeeded meldet (erster Kontakt, neue Instanz, Lücke): Anfrage snapshot,
  *    davor kommen alle Zustände, Chats und Ghosts ohne seq (onSnapshotItem).
  *  - **Anfragen** mit id (net.send, net.read, net.cmd, net.login.*, snapshot, media.*), Antwort result {ok, error, data}.
+ *    media.get trägt optional max (Bytes): Eine Bridge, die das kennt, antwortet bei Überschreitung mit too_large und
+ *    hört auf zu streamen; einer älteren (sie überliest max) hört das Gateway nicht mehr zu (onChunk wirft).
  *  - ping → pong; goodbye{replaced}: ein anderer Client hat übernommen – länger warten, nicht dagegen ankämpfen.
  *  - Abbruch: neu verbinden mit wachsender Pause (1 s … 30 s).
  *
@@ -24,6 +29,7 @@
 const net = require('node:net');
 const { EventEmitter } = require('node:events');
 const cbor = require('../mesh/cbor');
+const { ByteQueue } = require('./bytequeue');
 
 const MAGIC = Buffer.from([0x4d, 0x53, 0x48, 0x42, 0x01]); // „MSHB“ 1
 const PROTO = 1;
@@ -52,8 +58,15 @@ const MAX_FRAME = 4 * 1024 * 1024;
 const ABSOLUTE_MAX_FRAME = 16 * 1024 * 1024;
 const DURABLE = new Set(['net.state', 'net.chat', 'net.chat.gone', 'net.ghost', 'net.event', 'net.receipt', 'net.ack', 'net.backfill']);
 const REQUEST_TIMEOUT_MS = 30000;
-/** Bestätigungen gebündelt: höchstens so oft (davor wird state.json geschrieben). */
+/** Anfragen mit Frist je Block (idle, große Medien): so lange höchstens insgesamt, wenn nichts anderes gesagt ist. */
+const IDLE_TOTAL_MS = 60 * 60 * 1000;
+/** Bestätigungen gebündelt: höchstens so oft (davor wird links.json geschrieben). */
 const ACK_DELAY_MS = 50;
+/**
+ * So viele dauerhafte Nachrichten mit Vorarbeit (onPrepare) dürfen der Verarbeitung voraus sein – angestoßen oder fertig,
+ * aber noch nicht zugestellt. Begrenzt die gleichzeitigen Abrufe bei der Bridge und den Speicher für fertige Inline-Medien.
+ */
+const LOOKAHEAD = 6;
 
 class LinkError extends Error {
   constructor(error) {
@@ -70,12 +83,14 @@ class BridgeLink extends EventEmitter {
    * @param {{socketPath: string, token?: string, client?: string, state: {instance?: string, lastSeq?: number},
    *          saveState: (s) => void, onDurable: (msg) => Promise<void>|void, onSnapshotItem?: (msg) => void,
    *          log?: Function, connect?: () => net.Socket, name?: string, title?: () => string, features?: string[],
-   *          ackDelay?: () => number}} o
+   *          ackDelay?: () => number, onPrepare?: (msg) => Promise|null, lookahead?: number}} o
    *   state/saveState: Instanz und letzte seq (dauerhaft, vor jedem ack gespeichert). name: Name der Bridge im Protokoll
    *   (bei mehreren), title: wie sie in Fehlern heißt (Standard „Bridge“). features: was das Gateway im hello nennt (Standard
    *   alle; ohne Call-Link fehlt call.v2). ackDelay: Bündelung der Bestätigungen (während eines Anrufs seltener).
+   *   onPrepare: Vorarbeit einer dauerhaften Nachricht gleich beim Eintreffen (null = keine); ihr Ergebnis bekommt
+   *   onDurable(msg, ergebnis). Scheitert sie, zählt das als null.
    */
-  constructor({ socketPath, token = '', client = 'meshup-gateway/0.1.0', state, saveState, onDurable, onSnapshotItem = () => {}, log = () => {}, connect = null, name = '', title = null, features = FEATURES, ackDelay = () => ACK_DELAY_MS }) {
+  constructor({ socketPath, token = '', client = 'meshup-gateway/0.1.0', state, saveState, onDurable, onSnapshotItem = () => {}, log = () => {}, connect = null, name = '', title = null, features = FEATURES, ackDelay = () => ACK_DELAY_MS, onPrepare = null, lookahead = LOOKAHEAD }) {
     super();
     this.socketPath = socketPath;
     this.name = name;
@@ -102,6 +117,18 @@ class BridgeLink extends EventEmitter {
     this.inSnapshot = false;
     this.features = features;
     this.ackDelay = ackDelay;
+    this.onPrepare = onPrepare;
+    this.lookahead = lookahead;
+    /** Dauerhafte Nachrichten in Reihenfolge: ab jobHead noch nicht verarbeitet, ab jobCursor noch ohne Vorarbeit. */
+    this.jobs = [];
+    this.jobHead = 0;
+    this.jobCursor = 0;
+    /** Nachrichten mit laufender oder fertiger, aber noch nicht abgeholter Vorarbeit (davon Verlauf). */
+    this.preparing = 0;
+    this.preparingBackfills = 0;
+    /** Zähler der Verbindungen und die, auf der eine Verarbeitung scheiterte – deren übrige Nachrichten kommen neu. */
+    this.generation = 0;
+    this.failedGeneration = -1;
   }
 
   /** Wie die Bridge in Fehlern heißt („Bridge für Snapchat“). */
@@ -135,28 +162,28 @@ class BridgeLink extends EventEmitter {
       return;
     }
     this.socket = socket;
-    let buf = Buffer.alloc(0);
+    this.generation++;
+    // Blöcke sammeln statt sie bei jedem Datenblock aneinanderzuhängen (Rahmen bis 4 MiB).
+    const buf = new ByteQueue();
     let greeted = false;
     let failed = null;
     const onData = (d) => {
-      buf = buf.length ? Buffer.concat([buf, d]) : d;
+      buf.push(d);
       try {
         if (!greeted) {
           if (buf.length < 5) return;
-          const magic = buf.subarray(0, 5);
-          buf = buf.subarray(5);
+          const magic = buf.take(5);
           if (!magic.subarray(0, 4).equals(MAGIC.subarray(0, 4))) throw new Error('Kein Bridge-Link');
           if (magic[4] !== PROTO) throw new Error(`Bridge spricht Version ${magic[4]}`);
           greeted = true;
           this.sendRaw({ t: 'hello', b: this.helloBody() });
         }
         while (buf.length >= 4) {
-          const len = buf.readUInt32BE(0);
+          const len = buf.peek(4).readUInt32BE(0);
           if (len === 0 || len > Math.min(this.maxFrame || MAX_FRAME, ABSOLUTE_MAX_FRAME)) throw new Error(`Rahmen ungültig (${len} Byte)`);
           if (buf.length < 4 + len) break;
-          const frame = buf.subarray(4, 4 + len);
-          buf = buf.subarray(4 + len);
-          this.handle(cbor.decode(frame));
+          buf.skip(4);
+          this.handle(cbor.decode(buf.take(len)));
         }
       } catch (err) {
         failed = err;
@@ -174,8 +201,7 @@ class BridgeLink extends EventEmitter {
       const was = this.connected;
       this.connected = false;
       this.socket = null;
-      for (const p of this.pending.values()) p.reject(new LinkError({ code: 'network_error', message: `${this.title} getrennt`, retryable: true }));
-      this.pending.clear();
+      for (const id of [...this.pending.keys()]) this.drop(id)?.reject(new LinkError({ code: 'network_error', message: `${this.title} getrennt`, retryable: true }));
       if (was) this.emit('disconnected', failed);
       this.scheduleRetry(failed);
     });
@@ -230,28 +256,37 @@ class BridgeLink extends EventEmitter {
         this.emit('goodbye', b.reason);
         return;
       case 'result': {
-        const p = this.pending.get(msg.re);
+        const p = this.drop(msg.re);
         if (!p) return;
-        this.pending.delete(msg.re);
-        clearTimeout(p.timer);
         if (b.ok) p.resolve(b.data ?? null);
         else p.reject(new LinkError(b.error));
         return;
       }
       case 'media.chunk': {
+        // Nach Abbruch, Frist oder Antwort: weitere Blöcke derselben Anfrage fallen still weg.
         const p = this.pending.get(msg.re);
-        if (p?.idle) p.timer.refresh();
-        p?.onChunk?.(b);
+        if (!p) return;
+        if (p.idle) p.timer.refresh();
+        try {
+          p.onChunk?.(b);
+        } catch (err) {
+          // onChunk wirft = abbrechen (etwa zu groß bei einer Bridge, die max nicht kennt): nicht weiter zuhören.
+          this.drop(msg.re);
+          p.reject(err);
+        }
         return;
       }
       default:
         break;
     }
     if (DURABLE.has(t) && msg.seq != null) {
-      const seq = Number(msg.seq);
-      this.chain = this.chain.then(() => this.durable(seq, msg)).catch((err) => {
-        // Verarbeitung gescheitert: nicht bestätigen – nach dem Neuverbinden kommt sie wieder.
-        this.log(`${this.tag}: ${t} (seq ${seq}) nicht verarbeitet: ${err.message} – Verbindung neu`);
+      const job = { seq: Number(msg.seq), msg, generation: this.generation, checked: false, early: null, counted: false };
+      this.jobs.push(job);
+      this.prepareAhead();
+      this.chain = this.chain.then(() => this.durable(job)).catch((err) => {
+        // Verarbeitung gescheitert: nicht bestätigen – nach dem Neuverbinden kommt sie wieder (samt allem danach).
+        this.failedGeneration = job.generation;
+        this.log(`${this.tag}: ${t} (seq ${job.seq}) nicht verarbeitet: ${err.message} – Verbindung neu`);
         this.socket?.destroy();
       });
       return;
@@ -264,14 +299,74 @@ class BridgeLink extends EventEmitter {
     this.emit('volatile', msg); // net.login, net.typing, net.presence
   }
 
-  async durable(seq, msg) {
-    if (seq <= this.state.lastSeq) {
+  async durable(job) {
+    try {
+      // Scheiterte auf dieser Verbindung eine frühere Nachricht, nichts danach übernehmen (sonst fehlte sie für immer).
+      if (job.generation === this.failedGeneration) return;
+      if (job.seq <= this.state.lastSeq) {
+        this.scheduleAck();
+        return;
+      }
+      if (!job.checked) this.prepare(job);
+      const early = job.early ? await job.early : null;
+      await this.onDurable(job.msg, early);
+      this.state.lastSeq = job.seq;
       this.scheduleAck();
-      return;
+    } finally {
+      this.consume(job);
     }
-    await this.onDurable(msg);
-    this.state.lastSeq = seq;
-    this.scheduleAck();
+  }
+
+  /**
+   * Vorarbeit für die nächsten Nachrichten anstoßen, solange höchstens lookahead davon offen sind. Verlauf (net.backfill,
+   * bis zu 49 Ereignisse mit Vorschaubildern) höchstens einer voraus – ein weiterer bekommt seine Vorarbeit erst, wenn er
+   * an der Reihe ist; die Nachrichten danach überspringen ihn dabei nicht.
+   */
+  prepareAhead() {
+    if (!this.onPrepare) return;
+    while (this.preparing < this.lookahead && this.jobCursor < this.jobs.length) {
+      const job = this.jobs[this.jobCursor++];
+      if (job.checked) continue;
+      if (job.msg?.t === 'net.backfill' && this.preparingBackfills >= 1) continue;
+      this.prepare(job);
+    }
+  }
+
+  prepare(job) {
+    job.checked = true;
+    if (!this.onPrepare || job.seq <= this.state.lastSeq || job.generation === this.failedGeneration) return;
+    let p = null;
+    try {
+      p = this.onPrepare(job.msg);
+    } catch (err) {
+      this.log(`${this.tag}: Vorarbeit für seq ${job.seq} gescheitert: ${err.message}`);
+    }
+    if (!p) return;
+    job.early = Promise.resolve(p).catch((err) => {
+      this.log(`${this.tag}: Vorarbeit für seq ${job.seq} gescheitert: ${err.message}`);
+      return null;
+    });
+    job.counted = true;
+    this.preparing++;
+    if (job.msg.t === 'net.backfill') this.preparingBackfills++;
+  }
+
+  /** Nachricht ist durch (übernommen, doppelt oder gescheitert): Platz für die Vorarbeit der nächsten. */
+  consume(job) {
+    if (job.counted) {
+      this.preparing--;
+      if (job.msg?.t === 'net.backfill') this.preparingBackfills--;
+    }
+    job.counted = false;
+    job.early = null;
+    job.msg = null;
+    this.jobHead++;
+    if (this.jobHead >= 256 && this.jobHead * 2 >= this.jobs.length) {
+      this.jobs.splice(0, this.jobHead);
+      this.jobCursor = Math.max(0, this.jobCursor - this.jobHead);
+      this.jobHead = 0;
+    }
+    this.prepareAhead();
   }
 
   /** Bestätigen, sobald der Stand gespeichert ist – gebündelt, höchstens alle 50 ms (während eines Anrufs seltener). */
@@ -322,20 +417,34 @@ class BridgeLink extends EventEmitter {
 
   /**
    * Anfrage mit id; liefert result.data oder wirft LinkError (code, retryable). idle: Die Frist beginnt mit jedem
-   * media.chunk neu (große Medien).
+   * media.chunk neu (große Medien) – insgesamt aber höchstens totalMs (Standard IDLE_TOTAL_MS). onChunk(b) bekommt jeden
+   * media.chunk; wirft es, endet die Anfrage mit diesem Fehler (weitere Blöcke fallen weg).
    */
-  request(t, body = {}, { timeoutMs = REQUEST_TIMEOUT_MS, onChunk = null, idle = false } = {}) {
+  request(t, body = {}, { timeoutMs = REQUEST_TIMEOUT_MS, onChunk = null, idle = false, totalMs = null } = {}) {
     if (!this.connected) return Promise.reject(new LinkError({ code: 'network_error', message: `${this.title} nicht verbunden`, retryable: true }));
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.pending.delete(id);
-        reject(new LinkError({ code: 'timeout', message: `${t}: keine Antwort`, retryable: true }));
-      }, timeoutMs);
+      const expire = (what) => () => this.drop(id)?.reject(new LinkError({ code: 'timeout', message: `${t}: ${what}`, retryable: true }));
+      const timer = setTimeout(expire('keine Antwort'), timeoutMs);
       timer.unref?.();
-      this.pending.set(id, { resolve, reject, timer, onChunk, idle });
+      let deadline = null;
+      if (idle) {
+        deadline = setTimeout(expire('Gesamtfrist überschritten'), totalMs ?? IDLE_TOTAL_MS);
+        deadline.unref?.();
+      }
+      this.pending.set(id, { resolve, reject, timer, deadline, onChunk, idle });
       this.sendRaw({ t, id, b: body });
     });
+  }
+
+  /** Offene Anfrage austragen (samt Fristen); liefert sie oder null. */
+  drop(id) {
+    const p = this.pending.get(id);
+    if (!p) return null;
+    this.pending.delete(id);
+    clearTimeout(p.timer);
+    clearTimeout(p.deadline);
+    return p;
   }
 
   /** Hat die verbundene Bridge das Feature im hello genannt? */
@@ -360,4 +469,4 @@ class BridgeLink extends EventEmitter {
   }
 }
 
-module.exports = { BridgeLink, LinkError, DURABLE, FEATURES };
+module.exports = { BridgeLink, LinkError, DURABLE, FEATURES, LOOKAHEAD };

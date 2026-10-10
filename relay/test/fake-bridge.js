@@ -51,21 +51,45 @@ class FakeBridge extends EventEmitter {
     this.hellos = [];
     this.failSend = null; // {code, message, retryable} → net.ack ok:false
     this.autoAck = true;
-    this.media = new Map(); // uri → {bytes, mime, expired}
+    this.media = new Map(); // uri → {bytes, mime, expired, delayMs, noSize}
     this.uploads = new Map(); // uploadId → {name, mime, size, parts}
     this.uploaded = []; // fertige Uploads {uri, name, mime, bytes}
-    this.mediaGets = []; // media.get-Anfragen (uri, offset, request, noRequest)
+    this.mediaGets = []; // media.get-Anfragen (uri, offset, request, noRequest, max, at)
+    /** Kennt media.get max (bei Überschreitung too_large, nichts gestreamt) – false wie eine ältere Bridge. */
+    this.knowsMax = true;
+    /** Gerade laufende (verzögerte) media.get und das Höchste davon. */
+    this.activeGets = 0;
+    this.maxActiveGets = 0;
     this.features = ['media.v1', 'backfill.v1', 'login.v1', 'cmd.v1', 'story.style', 'media.request', 'ghost.info', 'cmd.chat'];
     this.caps = { ffmpeg: false };
     /** Anrufe in MeshUp (call.v2): calls im hello ({socket, proto, audio, video, group}), null = keine. */
     this.calls = null;
   }
 
-  /** Ein Medium, das die Bridge per media.get liefert (expired: nur mit request: true). Liefert die URI. */
-  addMedia(bytes, mime, { expired = false, uri = null } = {}) {
+  /**
+   * Ein Medium, das die Bridge per media.get liefert (expired: nur mit request: true; delayMs: erst so spät; noSize: ohne
+   * size im ersten Block). Liefert die URI.
+   */
+  addMedia(bytes, mime, { expired = false, uri = null, delayMs = 0, noSize = false } = {}) {
     const u = uri || `mxc://${SERVER}/d${crypto.randomBytes(9).toString('base64url')}`;
-    this.media.set(u, { bytes: Buffer.from(bytes), mime, expired });
+    this.media.set(u, { bytes: Buffer.from(bytes), mime, expired, delayMs, noSize });
     return u;
+  }
+
+  /** Medium streamen wie die Bridge (media.chunk zu 256 KiB, dann result) – mit max wie eine Bridge, die es kennt. */
+  streamMedia(socket, msg, m, b, result) {
+    if (this.knowsMax && b.max && m.bytes.length - (b.offset || 0) > b.max) return result(undefined, { code: 'too_large', message: 'media larger than max' });
+    const CH = 256 * 1024;
+    let offset = b.offset || 0;
+    let first = true;
+    do {
+      const data = m.bytes.subarray(offset, offset + CH);
+      const last = offset + data.length >= m.bytes.length;
+      this.write(socket, { t: 'media.chunk', re: msg.id, b: { offset, data, ...(last ? { last: true } : {}), ...(first ? { mime: m.mime, ...(m.noSize ? {} : { size: m.bytes.length }) } : {}) } });
+      first = false;
+      offset += data.length;
+    } while (offset < m.bytes.length);
+    return result({ size: offset });
   }
 
   listen() {
@@ -203,22 +227,19 @@ class FakeBridge extends EventEmitter {
         return r?.error ? result(undefined, r.error) : result(r ?? undefined);
       }
       case 'media.get': {
-        this.mediaGets.push(b);
+        this.mediaGets.push(Object.assign(b, { at: Date.now() }));
         const m = this.media.get(b.uri);
         if (!m) return result(undefined, { code: 'no_such_event', message: 'unknown media' });
         if (m.expired && !b.request) return result(undefined, { code: 'media_expired', message: 'Media is no longer available' });
         if (m.expired && b.request) m.expired = false; // „vom Handy nachgefordert“
-        const CH = 256 * 1024;
-        let offset = b.offset || 0;
-        let first = true;
-        do {
-          const data = m.bytes.subarray(offset, offset + CH);
-          const last = offset + data.length >= m.bytes.length;
-          this.write(socket, { t: 'media.chunk', re: msg.id, b: { offset, data, ...(last ? { last: true } : {}), ...(first ? { mime: m.mime, size: m.bytes.length } : {}) } });
-          first = false;
-          offset += data.length;
-        } while (offset < m.bytes.length);
-        return result({ size: offset });
+        if (!m.delayMs) return this.streamMedia(socket, msg, m, b, result);
+        this.activeGets++;
+        this.maxActiveGets = Math.max(this.maxActiveGets, this.activeGets);
+        setTimeout(() => {
+          this.activeGets--;
+          if (!socket.destroyed) this.streamMedia(socket, msg, m, b, result);
+        }, m.delayMs);
+        return undefined;
       }
       case 'media.put': {
         const uploadId = crypto.randomBytes(12).toString('hex');

@@ -63,8 +63,13 @@ const KEY_PATTERN = /^[0-9a-f]{64}$/;
 const DEFAULT_LIMITS = {
   maxClients: 20000,
   maxWatch: 5000,
+  // watch je Verbindung: Die App schickt es bei jeder Änderung ihrer Kontakte (und beim Verbinden) – mehr als das wird
+  // aufgeschoben (das letzte gilt, sobald wieder Platz ist), nicht verworfen. watchWindowMs nur für Tests.
+  watchesPerMinute: 30,
+  watchWindowMs: 60000,
   maxTunnelsPerClient: 64,
   connectsPerMinute: 120,
+  // Offene Tunnel-Token (angefragt, Datenverbindungen noch nicht beide da) je Adresse (IPv6: /64) der Anfragenden.
   pendingPerIp: 64,
   // Verzeichnis
   dirRequestsPerMinute: 20, // je Verbindung, alle Verzeichnis-Anfragen zusammen
@@ -181,6 +186,10 @@ class Client {
     this.tunnels = 0;
     this.connectTimes = [];
     this.dirTimes = [];
+    this.watchTimes = [];
+    /** Aufgeschobenes watch (zu viele in einer Minute): das letzte, angewandt, sobald wieder Platz ist. */
+    this.pendingWatch = null;
+    this.watchTimer = null;
     this.closed = false;
     this.lastReceived = Date.now();
     this.pinger = setInterval(() => this.send({ t: 'ping' }), PING_INTERVAL_MS);
@@ -233,6 +242,18 @@ class Client {
     return true;
   }
 
+  /** Höchstens n watch pro Minute (bzw. watchWindowMs); sonst: wie lange bis zum nächsten freien Platz (ms). */
+  watchDelay() {
+    const now = Date.now();
+    const windowMs = this.relay.limits.watchWindowMs;
+    this.watchTimes = this.watchTimes.filter((t) => now - t < windowMs);
+    if (this.watchTimes.length < this.relay.limits.watchesPerMinute) {
+      this.watchTimes.push(now);
+      return 0;
+    }
+    return Math.max(1, this.watchTimes[0] + windowMs - now);
+  }
+
   /** Höchstens n Verzeichnis-Anfragen pro Minute auf dieser Verbindung. */
   allowDirectory() {
     const now = Date.now();
@@ -246,6 +267,8 @@ class Client {
     if (this.closed) return;
     this.closed = true;
     clearInterval(this.pinger);
+    clearTimeout(this.watchTimer);
+    this.pendingWatch = null;
     this.socket.destroy();
     this.relay.removeClient(this);
   }
@@ -267,8 +290,9 @@ class Relay extends EventEmitter {
     this.limits = { ...DEFAULT_LIMITS, ...limits };
     this.log = log;
     this.clients = new Map(); // Schlüssel → Client
-    this.pending = new Map(); // Token → {expires, sockets: [], a, b}
-    this.watchers = new Map(); // Schlüssel → Set<Client>, die ihn beobachten
+    this.pending = new Map(); // Token → {expires, sockets: [], a, b, address}
+    this.pendingByIp = new Map(); // Adresse der Anfragenden → Zahl offener Token
+    this.watchers = new Map(); // Schlüssel → Set<Client>, die ihn beobachten (leere Sets fliegen raus)
     this.servers = [];
     this.wsServers = [];
     this.waker = waker?.enabled ? waker : null;
@@ -352,8 +376,9 @@ class Relay extends EventEmitter {
     for (const s of this.servers) s.close();
     for (const w of this.wsServers) w.close();
     for (const c of [...this.clients.values()]) c.close();
-    for (const p of this.pending.values()) p.sockets.forEach((s) => s.destroy());
+    for (const p of this.pending.values()) p.sockets.forEach((s) => s.socket.destroy());
     this.pending.clear();
+    this.pendingByIp.clear();
     this.directory?.close();
   }
 
@@ -384,14 +409,28 @@ class Relay extends EventEmitter {
   }
 
   removeClient(client) {
-    if (this.clients.get(client.key) !== client) return;
+    if (this.clients.get(client.key) !== client) {
+      // Schon ersetzt: still austragen, was sie beobachtete.
+      this.unwatch(client);
+      return;
+    }
     this.clients.delete(client.key);
     // Nur wer mich sehen durfte (gegenseitig beobachtet), erfährt, dass ich weg bin.
     for (const watcher of this.watchers.get(client.key) || []) {
       if (!watcher.closed && this.mutual(watcher, client)) watcher.send({ t: 'presence', key: client.key, online: false });
     }
-    for (const k of client.watch) this.watchers.get(k)?.delete(client);
+    this.unwatch(client);
     this.log(`- ${client.key.slice(0, 12)} (${this.clients.size} verbunden)`);
+  }
+
+  /** client beobachtet nichts mehr; leere Einträge fliegen raus (sonst wuchs watchers mit jedem je beobachteten Schlüssel). */
+  unwatch(client) {
+    for (const k of client.watch) {
+      const set = this.watchers.get(k);
+      if (!set) continue;
+      set.delete(client);
+      if (!set.size) this.watchers.delete(k);
+    }
   }
 
   /** Erreichbarkeit nur melden, wenn beide einander beobachten (also Kontakte sind). */
@@ -408,31 +447,40 @@ class Relay extends EventEmitter {
       case 'pong':
         break;
       case 'watch': {
-        const keys = Array.isArray(m.keys) ? m.keys.filter((k) => typeof k === 'string' && KEY_PATTERN.test(k)).slice(0, this.limits.maxWatch) : [];
-        for (const k of client.watch) this.watchers.get(k)?.delete(client);
-        client.watch = new Set(keys);
-        for (const k of keys) {
-          if (!this.watchers.has(k)) this.watchers.set(k, new Set());
-          this.watchers.get(k).add(client);
+        // Gedrosselt (bis zu 5000 Schlüssel je Nachricht): zu viele in einer Minute → das letzte gilt, sobald wieder Platz ist.
+        const delay = client.watchDelay();
+        if (delay > 0) {
+          client.pendingWatch = m;
+          if (!client.watchTimer) {
+            client.watchTimer = setTimeout(() => {
+              client.watchTimer = null;
+              const next = client.pendingWatch;
+              client.pendingWatch = null;
+              if (next && !client.closed) this.handle(client, next);
+            }, delay);
+            client.watchTimer.unref?.();
+          }
+          break;
         }
-        const online = keys.filter((k) => {
-          const other = this.clients.get(k);
-          return other && this.mutual(client, other);
-        });
-        client.send({ t: 'online', keys: online });
-        // Wer mich beobachtet und den ich jetzt auch beobachte, erfährt, dass ich da bin.
-        for (const k of online) this.clients.get(k)?.send({ t: 'presence', key: client.key, online: true });
+        this.applyWatch(client, m);
         break;
       }
       case 'connect': {
         const ref = m.ref;
         const target = typeof m.key === 'string' ? this.clients.get(m.key) : null;
-        if (!target || target === client || !client.allowConnect() || client.tunnels >= this.limits.maxTunnelsPerClient || target.tunnels >= this.limits.maxTunnelsPerClient) {
+        if (
+          !target ||
+          target === client ||
+          !client.allowConnect() ||
+          client.tunnels >= this.limits.maxTunnelsPerClient ||
+          target.tunnels >= this.limits.maxTunnelsPerClient ||
+          (this.pendingByIp.get(client.address) || 0) >= this.limits.pendingPerIp
+        ) {
           client.send({ t: 'unavailable', ref });
           break;
         }
         const token = crypto.randomBytes(16);
-        this.pending.set(token.toString('hex'), { expires: Date.now() + TOKEN_TTL_MS, sockets: [], a: client, b: target });
+        this.addPending(token.toString('hex'), { expires: Date.now() + TOKEN_TTL_MS, sockets: [], a: client, b: target, address: client.address });
         target.send({ t: 'incoming', from: client.key, token: token.toString('base64') });
         client.send({ t: 'ready', ref, token: token.toString('base64') });
         break;
@@ -448,6 +496,40 @@ class Relay extends EventEmitter {
       default:
         break;
     }
+  }
+
+  /** Beobachtete Schlüssel einer Verbindung setzen; wer gegenseitig beobachtet und da ist, erfährt es. */
+  applyWatch(client, m) {
+    const keys = Array.isArray(m.keys) ? m.keys.filter((k) => typeof k === 'string' && KEY_PATTERN.test(k)).slice(0, this.limits.maxWatch) : [];
+    this.unwatch(client);
+    client.watch = new Set(keys);
+    for (const k of client.watch) {
+      if (!this.watchers.has(k)) this.watchers.set(k, new Set());
+      this.watchers.get(k).add(client);
+    }
+    const online = [...client.watch].filter((k) => {
+      const other = this.clients.get(k);
+      return other && this.mutual(client, other);
+    });
+    client.send({ t: 'online', keys: online });
+    // Wer mich beobachtet und den ich jetzt auch beobachte, erfährt, dass ich da bin.
+    for (const k of online) this.clients.get(k)?.send({ t: 'presence', key: client.key, online: true });
+  }
+
+  /** Offenes Tunnel-Token anlegen bzw. austragen – mitgezählt je Adresse (pendingPerIp). */
+  addPending(token, p) {
+    this.pending.set(token, p);
+    this.pendingByIp.set(p.address, (this.pendingByIp.get(p.address) || 0) + 1);
+  }
+
+  dropPending(token) {
+    const p = this.pending.get(token);
+    if (!p) return null;
+    this.pending.delete(token);
+    const n = (this.pendingByIp.get(p.address) || 0) - 1;
+    if (n > 0) this.pendingByIp.set(p.address, n);
+    else this.pendingByIp.delete(p.address);
+    return p;
   }
 
   /** Weckruf im Auftrag des Teilnehmers (Browser); die Antwort trägt dieselbe ref. */
@@ -516,7 +598,7 @@ class Relay extends EventEmitter {
     const rest = reader.detach(socket);
     p.sockets.push({ socket, rest });
     if (p.sockets.length < 2) return;
-    this.pending.delete(token);
+    this.dropPending(token);
     const [x, y] = p.sockets;
     this.pipe(x, y, p.a, p.b);
   }
@@ -557,10 +639,10 @@ class Relay extends EventEmitter {
         c.close();
       }
     }
-    for (const [token, p] of this.pending) {
+    for (const [token, p] of [...this.pending]) {
       if (p.expires < now) {
         p.sockets.forEach((s) => s.socket.destroy());
-        this.pending.delete(token);
+        this.dropPending(token);
       }
     }
     this.waker?.sweep();

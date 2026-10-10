@@ -11,6 +11,8 @@ const { HandshakeState, EMPTY } = require('./noise');
 const { Reader, frame, MAGIC_CONTROL, MAGIC_DATA, PROLOGUE } = require('./relay');
 
 const CHUNK = 60000;
+/** Verbinden samt Anmeldung (Noise) höchstens so lange – sonst hing ein stummer Node den Aufrufer für immer auf. */
+const CONNECT_TIMEOUT_MS = 10000;
 
 function connectSocket(host, port) {
   return new Promise((resolve, reject) => {
@@ -21,17 +23,47 @@ function connectSocket(host, port) {
 }
 
 class RelayClient extends EventEmitter {
-  /** dial: eigene Verbindung (z. B. WebSocket) statt TCP zu host:port – auch für die Datenverbindungen. */
-  static async connect({ host, port, identity, dial = null }) {
+  /**
+   * dial: eigene Verbindung (z. B. WebSocket) statt TCP zu host:port – auch für die Datenverbindungen. timeoutMs: Frist für
+   * Verbindungsaufbau und Anmeldung; danach wird der Socket geschlossen und connect scheitert.
+   */
+  static async connect({ host, port, identity, dial = null, timeoutMs = CONNECT_TIMEOUT_MS }) {
     const open = dial || (() => connectSocket(host, port));
-    const socket = await open();
-    const reader = new Reader(socket);
-    socket.write(MAGIC_CONTROL);
-    const hs = new HandshakeState({ initiator: true, prologue: PROLOGUE, s: identity });
-    socket.write(frame(hs.writeMessage()));
-    const info = JSON.parse(hs.readMessage(await reader.readFrame()).toString() || '{}');
-    socket.write(frame(hs.writeMessage(Buffer.from(JSON.stringify({ version: 1 })))));
-    return new RelayClient(socket, reader, hs.split(), info, hs.remoteStaticKey, open);
+    let socket = null;
+    let expired = false;
+    let timer = null;
+    const deadline = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        expired = true;
+        socket?.destroy();
+        reject(new Error(`Mesh-Node antwortet nicht (${Math.round(timeoutMs / 1000)} s)`));
+      }, timeoutMs);
+      timer.unref?.();
+    });
+    const handshake = (async () => {
+      socket = await open();
+      if (expired) {
+        socket.destroy();
+        throw new Error('zu spät verbunden');
+      }
+      const reader = new Reader(socket);
+      socket.write(MAGIC_CONTROL);
+      const hs = new HandshakeState({ initiator: true, prologue: PROLOGUE, s: identity });
+      socket.write(frame(hs.writeMessage()));
+      const info = JSON.parse(hs.readMessage(await reader.readFrame()).toString() || '{}');
+      socket.write(frame(hs.writeMessage(Buffer.from(JSON.stringify({ version: 1 })))));
+      return new RelayClient(socket, reader, hs.split(), info, hs.remoteStaticKey, open);
+    })();
+    // Verliert die Anmeldung gegen die Frist: Fehler egal, eine doch noch fertige Verbindung schließen.
+    handshake.then(
+      (client) => expired && client.close(),
+      () => {},
+    );
+    try {
+      return await Promise.race([handshake, deadline]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   constructor(socket, reader, ciphers, info, relayKey, open) {
