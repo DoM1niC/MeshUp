@@ -26,7 +26,7 @@ test('Drei Stücke: Handy→Gateway, Bridge, zurück – nur das sendende Gerät
   assert.equal(tr.byEnvelope.size, 0);
 });
 
-test('Uhr des Handys geht vor: erstes Stück unbekannt, gesamt ab Ankunft', () => {
+test('Uhr des Handys geht vor, ohne Schätzung (zu wenige Umschläge): erstes Stück unbekannt, gesamt ab Ankunft', () => {
   const c = clock();
   const tr = new SendTrace({ now: c.now });
   tr.start('txn-2', 'aa', c.t + 2000);
@@ -37,6 +37,33 @@ test('Uhr des Handys geht vor: erstes Stück unbekannt, gesamt ab Ankunft', () =
   assert.equal(r.toGateway, null);
   assert.equal(r.total, 200);
   assert.match(SendTrace.describe(r), /Handy→Gateway \? · /);
+});
+
+test('Uhr des Handys geht vor: Abweichung aus den Umschlägen des Geräts geschätzt, erstes Stück trotzdem gemessen', () => {
+  const c = clock();
+  const tr = new SendTrace({ now: c.now });
+  // Handyuhr 12 s vor; Umschläge über eine stehende Verbindung brauchen 0,1–0,3 s.
+  const ahead = 12000;
+  for (const transit of [300, 100, 200]) {
+    tr.observe('aa', c.t - transit + ahead, c.t);
+    c.t += 1000;
+  }
+  // Die Sendung selbst wartete 2,5 s (Verbindung erst aufgebaut).
+  tr.observe('aa', c.t - 2500 + ahead, c.t);
+  tr.start('txn-3', 'aa', c.t - 2500 + ahead);
+  c.t += 100;
+  tr.acked('txn-3', ['e3']);
+  c.t += 400;
+  const r = tr.confirmed('e3', 'aa');
+  assert.equal(r.toGateway, 2400, 'relativ zum schnellsten Umschlag (0,1 s)');
+  assert.equal(r.clock, ahead - 100);
+  assert.equal(r.total, 2400 + 100 + 400);
+  assert.equal(SendTrace.describe(r), 'Sendung txn-3 bestätigt: Handy→Gateway ≈2,4 s · Bridge 0,1 s · zurück 0,4 s (gesamt 2,9 s, Handyuhr +11,9 s)');
+  // Andere Geräte haben ihre eigene Schätzung; zu wenige Umschläge: wie früher.
+  tr.observe('bb', c.t + ahead, c.t);
+  tr.start('txn-4', 'bb', c.t + ahead);
+  tr.acked('txn-4', ['e4']);
+  assert.equal(tr.confirmed('e4', 'bb').toGateway, null);
 });
 
 test('Ohne Bestätigung bleibt nichts liegen: alt, doppelt, zu viele', () => {

@@ -37,6 +37,8 @@ class EnvelopeQueue {
     this.devices = new Map();
     /** ID → Gerät (für DONE, das nur die ID nennt). */
     this.owner = new Map();
+    /** Gerät → Summe der Umschlaggrößen (laufend geführt – enforceLimits summierte sonst bei jedem add alles neu). */
+    this.sizes = new Map();
     ensureDir(dir);
     this.load();
   }
@@ -128,8 +130,16 @@ class EnvelopeQueue {
 
   index(device, e) {
     if (!this.devices.has(device)) this.devices.set(device, new Map());
-    this.devices.get(device).set(e.id, e);
+    const map = this.devices.get(device);
+    const old = map.get(e.id);
+    map.set(e.id, e);
     this.owner.set(e.id, device);
+    this.sizes.set(device, (this.sizes.get(device) || 0) - (old?.size || 0) + e.size);
+  }
+
+  /** Summe der Umschlaggrößen eines Geräts. */
+  bytes(device) {
+    return this.sizes.get(device) || 0;
   }
 
   /**
@@ -158,15 +168,12 @@ class EnvelopeQueue {
   enforceLimits(device) {
     const map = this.devices.get(device);
     if (!map) return;
-    let bytes = 0;
-    for (const e of map.values()) bytes += e.size;
-    const over = () => map.size > this.maxPerDevice || bytes > this.maxBytesPerDevice;
+    const over = () => map.size > this.maxPerDevice || this.bytes(device) > this.maxBytesPerDevice;
     if (!over()) return;
     const order = [...map.values()].sort((a, b) => Number(a.wake) - Number(b.wake) || a.queuedAt - b.queuedAt);
     let dropped = 0;
     for (const e of order) {
       if (!over()) break;
-      bytes -= e.size;
       this.remove(e.id);
       dropped++;
     }
@@ -196,6 +203,7 @@ class EnvelopeQueue {
     const e = this.devices.get(device)?.get(id) ?? null;
     this.devices.get(device)?.delete(id);
     this.owner.delete(id);
+    if (e) this.sizes.set(device, Math.max(0, this.bytes(device) - e.size));
     fs.rmSync(this.file(device, id), { force: true });
     return e;
   }
