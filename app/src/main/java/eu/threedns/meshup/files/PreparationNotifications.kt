@@ -112,7 +112,7 @@ internal class PreparationNotifications(private val context: Context) {
             setSound(null, null)
             enableVibration(false)
         }
-        context.getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
+        context.getSystemService(NotificationManager::class.java)?.let { eu.threedns.meshup.notifications.ChannelGroups.create(it, channel) }
     }
 
     private fun openIntent(conversationId: String?): PendingIntent {

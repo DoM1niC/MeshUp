@@ -6,7 +6,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -22,6 +21,11 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import eu.threedns.meshup.R
+import eu.threedns.meshup.ui.components.SettingsItem
+import eu.threedns.meshup.ui.components.SettingsRow
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material3.Icon
 import eu.threedns.meshup.mesh.AwakeStatus
 import eu.threedns.meshup.mesh.AwakeTexts
 import eu.threedns.meshup.ui.components.Format
@@ -54,13 +58,21 @@ internal fun AwakeSection() {
     // Neu lesen, wenn eine Phase beginnt oder endet (today() prüft auch den Tageswechsel).
     val todayChanges by controller.wakeLog.todayChanges.collectAsStateWithLifecycle()
     var expanded by rememberSaveable { mutableStateOf(false) }
-    ClickRow(Icons.Outlined.Bedtime, stringResource(R.string.awake_title), status?.let { AwakeTexts.status(it) }.orEmpty()) { expanded = !expanded }
-    TextButton(onClick = { expanded = !expanded }, modifier = Modifier.padding(start = 64.dp)) {
-        Text(stringResource(if (expanded) R.string.awake_details_hide else R.string.awake_details))
+    SettingsRow(
+        stringResource(R.string.awake_title),
+        status?.let { AwakeTexts.status(it) }.orEmpty(),
+        Icons.Outlined.Bedtime,
+        onClick = { expanded = !expanded },
+    ) {
+        Icon(
+            if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+            stringResource(if (expanded) R.string.awake_details_hide else R.string.awake_details),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
     if (!expanded) return
     val now = status?.now ?: System.currentTimeMillis()
-    Column(Modifier.padding(start = 72.dp, end = 20.dp, bottom = 8.dp)) {
+    SettingsItem(Modifier.padding(start = 40.dp)) {
         val today = remember(todayChanges, now / 60_000) { controller.wakeLog.today() }
         AwakeTexts.today(today)?.let {
             Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))

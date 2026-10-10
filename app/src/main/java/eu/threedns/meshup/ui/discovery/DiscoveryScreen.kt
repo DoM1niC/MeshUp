@@ -26,7 +26,6 @@ import androidx.compose.material.icons.outlined.PersonSearch
 import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -54,6 +53,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.threedns.meshup.R
+import eu.threedns.meshup.ui.components.SettingsGroup
+import eu.threedns.meshup.ui.components.SettingsNote
+import eu.threedns.meshup.ui.components.SettingsRow
 import eu.threedns.meshup.data.AppSettings
 import eu.threedns.meshup.discovery.Discovery
 import eu.threedns.meshup.discovery.DiscoveryIds
@@ -108,6 +110,7 @@ fun DiscoveryScreen() {
                 LinkForm(onDone = {}, modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp))
             } else {
                 val context = LocalContext.current
+                SettingsGroup {
                 ClickRow(
                     Icons.Outlined.Phone,
                     stringResource(R.string.discovery_phone),
@@ -124,12 +127,20 @@ fun DiscoveryScreen() {
                     stringResource(R.string.discovery_findable_summary),
                     settings.discoverable,
                 ) { scope.launch { discovery.setDiscoverable(it) } }
+                }
                 NodeSection(settings)
-                ClickRow(Icons.Outlined.DeleteOutline, stringResource(R.string.discovery_remove_all), "") { confirmRemove = true }
-                PrivacyNote(stringResource(R.string.discovery_note), Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+                SettingsGroup {
+                    SettingsRow(
+                        stringResource(R.string.discovery_remove_all),
+                        icon = Icons.Outlined.DeleteOutline,
+                        iconTint = MaterialTheme.colorScheme.error,
+                        titleColor = MaterialTheme.colorScheme.error,
+                        onClick = { confirmRemove = true },
+                    )
+                }
+                PrivacyNote(stringResource(R.string.discovery_note), Modifier.padding(start = 32.dp, end = 32.dp, top = 10.dp))
             }
-            HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
-            Header(stringResource(R.string.discovery_section_contacts))
+            SettingsGroup(stringResource(R.string.discovery_section_contacts), footer = stringResource(R.string.discovery_honest_note)) {
             SwitchRow(
                 Icons.Outlined.Contacts,
                 stringResource(R.string.discovery_contacts_find),
@@ -143,12 +154,7 @@ fun DiscoveryScreen() {
                     scope.launch { discovery.syncAddressBook(manual = true) }
                 }
             }
-            Text(
-                stringResource(R.string.discovery_honest_note),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
-            )
+            }
             Spacer(Modifier.height(24.dp))
         }
     }
@@ -179,10 +185,10 @@ private fun NodeSection(settings: AppSettings) {
     val context = LocalContext.current
     val sessions by container.discovery.nodes.collectAsStateWithLifecycle()
     val status by container.discovery.status.collectAsStateWithLifecycle()
-    Header(stringResource(R.string.discovery_section_nodes))
+    SettingsGroup(stringResource(R.string.discovery_section_nodes)) {
     if (!settings.meshNodesEnabled) {
         NodeLine(Icons.Outlined.Hub, stringResource(R.string.discovery_nodes_disabled), null, MaterialTheme.colorScheme.onSurfaceVariant)
-        return
+        return@SettingsGroup
     }
     val labels = mapOfNotNull(
         settings.discoveryPhoneId to settings.discoveryPhone?.let { formatPhone(context, it) },
@@ -215,23 +221,17 @@ private fun NodeSection(settings: AppSettings) {
             NodeLine(null, null, stringResource(R.string.discovery_node_registered, DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(st.expires))), MeshTheme.chat.online)
         }
     }
+    }
 }
 
+/** Ein Mesh-Node mit Stand; ohne [title] ein weiterer Stand zum Node darüber. */
 @Composable
 private fun NodeLine(icon: androidx.compose.ui.graphics.vector.ImageVector?, title: String?, text: String?, color: Color) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = if (title != null) 10.dp else 0.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (icon != null) Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) else Spacer(Modifier.size(24.dp))
-        Spacer(Modifier.width(28.dp))
-        Column(Modifier.weight(1f)) {
-            if (title != null) Text(title, style = MaterialTheme.typography.bodyLarge)
-            if (text != null) Text(text, style = MaterialTheme.typography.bodyMedium, color = color)
-        }
+    if (title == null) {
+        text?.let { SettingsNote(it, color) }
+        return
     }
+    SettingsRow(title, text, icon, subtitleColor = color)
 }
 
 /** Nummer ändern oder entfernen; „Von der SIM übernehmen“ und die Prüfung gegen die SIM-Nummer. */

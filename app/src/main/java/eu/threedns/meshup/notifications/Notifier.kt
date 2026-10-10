@@ -227,7 +227,8 @@ class Notifier(
         val sosStatus = NotificationChannel(CHANNEL_SOS_STATUS, Strings.get(R.string.sos_status_channel), NotificationManager.IMPORTANCE_DEFAULT).apply {
             description = Strings.get(R.string.sos_status_channel_desc)
         }
-        nm.createNotificationChannels(listOf(direct, groups, reactions, calls, ongoing, missed, service, serviceBattery, live, radio, sos, sosStatus))
+        // In Gruppen wie in den Einstellungen (Nachrichten, Anrufe, Notfall und Standort, Hintergrund).
+        ChannelGroups.create(nm, listOf(direct, groups, reactions, calls, ongoing, missed, service, serviceBattery, live, radio, sos, sosStatus))
     }
 
     /**
@@ -236,13 +237,17 @@ class Notifier(
      */
     fun ensureNetworkChannel() {
         val nm = context.getSystemService(NotificationManager::class.java)
-        if (nm.getNotificationChannel(CHANNEL_NETWORKS) != null) return
+        nm.getNotificationChannel(CHANNEL_NETWORKS)?.let { existing ->
+            // Schon da (vor den Kanalgruppen angelegt): nur die Gruppe nachtragen, alles Eingestellte bleibt.
+            if (existing.group == null) ChannelGroups.create(nm, existing)
+            return
+        }
         val channel = NotificationChannel(CHANNEL_NETWORKS, Strings.get(R.string.net_notif_channel), NotificationManager.IMPORTANCE_HIGH).apply {
             description = Strings.get(R.string.net_notif_channel_desc)
             enableVibration(true)
             enableLights(true)
         }
-        nm.createNotificationChannel(channel)
+        ChannelGroups.create(nm, channel)
     }
 
     /** Prüft die Berechtigung direkt vor dem Senden (Android 13+ kann sie jederzeit entziehen). */

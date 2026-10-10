@@ -49,6 +49,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import eu.threedns.meshup.R
+import eu.threedns.meshup.ui.components.SettingsGroup
+import eu.threedns.meshup.ui.components.SettingsItem
+import eu.threedns.meshup.ui.components.SettingsSwitch
 import eu.threedns.meshup.data.AppSettings
 import eu.threedns.meshup.ui.components.CropShape
 import eu.threedns.meshup.ui.components.chatWallpaper
@@ -68,30 +71,20 @@ fun ThemeColorSection(settings: AppSettings, scope: CoroutineScope) {
     val s = LocalContainer.current.settings
     val dynamicAvailable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     var custom by remember { mutableStateOf(false) }
-    SectionHeader(stringResource(R.string.settings_color))
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable(enabled = dynamicAvailable) { scope.launch { s.setDynamicColor(!settings.dynamicColor) } }
-            .padding(horizontal = 20.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(stringResource(R.string.settings_dynamic_color), style = MaterialTheme.typography.bodyLarge)
-            Text(
-                stringResource(if (dynamicAvailable) R.string.settings_dynamic_color_summary else R.string.settings_dynamic_color_unavailable),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Switch(checked = settings.dynamicColor && dynamicAvailable, onCheckedChange = { scope.launch { s.setDynamicColor(it) } }, enabled = dynamicAvailable)
-    }
     val enabled = !(settings.dynamicColor && dynamicAvailable)
+    SettingsGroup(stringResource(R.string.settings_color)) {
+    SettingsSwitch(
+        stringResource(R.string.settings_dynamic_color),
+        stringResource(if (dynamicAvailable) R.string.settings_dynamic_color_summary else R.string.settings_dynamic_color_unavailable),
+        checked = settings.dynamicColor && dynamicAvailable,
+        enabled = dynamicAvailable,
+    ) { scope.launch { s.setDynamicColor(it) } }
+    SettingsItem(padded = false) {
     Row(
         Modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         ACCENT_PRESETS.forEach { (label, argb) ->
@@ -115,8 +108,10 @@ fun ThemeColorSection(settings: AppSettings, scope: CoroutineScope) {
         stringResource(if (enabled) R.string.settings_accent_info else R.string.settings_accent_dynamic_info),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
     )
+    }
+    }
     if (custom) {
         CustomColorDialog(initial = if (settings.accentColor != 0) Color(settings.accentColor) else Azure.A500, onDismiss = { custom = false }) { color ->
             custom = false
@@ -198,13 +193,14 @@ fun WallpaperSection(settings: AppSettings, scope: CoroutineScope) {
             s.setWallpaper(path)
         }
     }
-    SectionHeader(stringResource(R.string.settings_wallpaper))
     val image = rememberLocalImage(settings.wallpaperPath, 900)
     val colors = MeshTheme.chat
+    SettingsGroup(stringResource(R.string.settings_wallpaper)) {
+    SettingsItem(padded = false) {
     // Vorschau mit zwei Sprechblasen auf dem gewählten Hintergrund.
     Box(
         Modifier
-            .padding(horizontal = 20.dp, vertical = 8.dp)
+            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp)
             .fillMaxWidth()
             .height(180.dp)
             .clip(RoundedCornerShape(20.dp))
@@ -226,7 +222,7 @@ fun WallpaperSection(settings: AppSettings, scope: CoroutineScope) {
             )
         }
     }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         OutlinedButton(onClick = { picker.pick(CropShape.WALLPAPER) }, shape = RoundedCornerShape(50), modifier = Modifier.weight(1f)) { Text(stringResource(R.string.settings_wallpaper_choose)) }
         if (settings.wallpaperPath != null) {
             OutlinedButton(
@@ -241,36 +237,20 @@ fun WallpaperSection(settings: AppSettings, scope: CoroutineScope) {
             ) { Text(stringResource(R.string.settings_default)) }
         }
     }
+    }
     if (settings.wallpaperPath == null) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clickable { scope.launch { s.setWallpaperPattern(!settings.wallpaperPattern) } }
-                .padding(horizontal = 20.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(stringResource(R.string.settings_wallpaper_pattern), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-            Switch(checked = settings.wallpaperPattern, onCheckedChange = { scope.launch { s.setWallpaperPattern(it) } })
-        }
+        SettingsSwitch(stringResource(R.string.settings_wallpaper_pattern), null, settings.wallpaperPattern) { scope.launch { s.setWallpaperPattern(it) } }
     } else {
-        Text(stringResource(R.string.settings_wallpaper_dim, settings.wallpaperDim), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 20.dp, top = 8.dp))
-        val dim = remember(settings.wallpaperDim) { SliderState(settings.wallpaperDim.toFloat(), trackRange = 0f..80f) }
-        Slider(
-            state = dim,
-            onValueChange = { dim.value = it },
-            onValueChangeFinished = { scope.launch { s.setWallpaperDim(dim.value.toInt()) } },
-            modifier = Modifier.padding(horizontal = 20.dp),
-        )
+        SettingsItem {
+            Text(stringResource(R.string.settings_wallpaper_dim, settings.wallpaperDim), style = MaterialTheme.typography.bodyLarge)
+            val dim = remember(settings.wallpaperDim) { SliderState(settings.wallpaperDim.toFloat(), trackRange = 0f..80f) }
+            Slider(
+                state = dim,
+                onValueChange = { dim.value = it },
+                onValueChangeFinished = { scope.launch { s.setWallpaperDim(dim.value.toInt()) } },
+            )
+        }
+    }
     }
 }
 
-@Composable
-private fun SectionHeader(text: String) {
-    Spacer(Modifier.width(1.dp))
-    Text(
-        text,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 4.dp),
-    )
-}

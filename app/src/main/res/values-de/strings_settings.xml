@@ -372,4 +372,17 @@
     <string name="settings_video_quality_low_option">%1$s – spart Daten: WLAN 480×360, Internet 320×240</string>
     <string name="settings_video_quality_medium_option">%1$s (empfohlen) – WLAN 960×720, Internet 640×480</string>
     <string name="settings_video_quality_high_option">%1$s – am schärfsten: WLAN 1280×960, Internet 960×720; braucht mehr Daten</string>
+
+    <!-- Gliederung der Einstellungen (Benachrichtigungen nach Bereich, Verbindungen) -->
+    <string name="notif_group_messages">Nachrichten</string>
+    <string name="notif_group_more_messages">Weitere Nachrichten</string>
+    <string name="notif_group_calls">Anrufe</string>
+    <string name="notif_group_safety">Notfall und Standort</string>
+    <string name="notif_group_background">Hintergrund und System</string>
+    <string name="notif_summary_tone">Ton: %1$s</string>
+    <string name="notif_summary_ringtone">Klingelton: %1$s</string>
+    <string name="notif_summary_popup">Pop-up</string>
+    <string name="notif_summary_minimized">Minimiert</string>
+    <string name="settings_connection_paths">Verbindungswege</string>
+    <string name="settings_background_header">Im Hintergrund</string>
 </resources>

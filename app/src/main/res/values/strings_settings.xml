@@ -372,4 +372,17 @@
     <string name="settings_video_quality_low_option">%1$s – saves data: Wi-Fi 480×360, internet 320×240</string>
     <string name="settings_video_quality_medium_option">%1$s (recommended) – Wi-Fi 960×720, internet 640×480</string>
     <string name="settings_video_quality_high_option">%1$s – sharpest: Wi-Fi 1280×960, internet 960×720; uses more data</string>
+
+    <!-- Gliederung der Einstellungen (Benachrichtigungen nach Bereich, Verbindungen) -->
+    <string name="notif_group_messages">Messages</string>
+    <string name="notif_group_more_messages">More messages</string>
+    <string name="notif_group_calls">Calls</string>
+    <string name="notif_group_safety">Emergency and location</string>
+    <string name="notif_group_background">Background and system</string>
+    <string name="notif_summary_tone">Tone: %1$s</string>
+    <string name="notif_summary_ringtone">Ringtone: %1$s</string>
+    <string name="notif_summary_popup">Pop-up</string>
+    <string name="notif_summary_minimized">Minimized</string>
+    <string name="settings_connection_paths">Connection paths</string>
+    <string name="settings_background_header">In the background</string>
 </resources>

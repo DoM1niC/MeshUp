@@ -94,7 +94,7 @@ internal class ShareNotifications(private val context: Context) {
             description = Strings.get(R.string.sharesend_channel_desc)
             setShowBadge(false)
         }
-        context.getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
+        context.getSystemService(NotificationManager::class.java)?.let { eu.threedns.meshup.notifications.ChannelGroups.create(it, channel) }
     }
 
     private fun open(): PendingIntent = PendingIntent.getActivity(

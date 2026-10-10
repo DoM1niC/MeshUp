@@ -111,7 +111,7 @@ internal class BackupNotifications(private val context: Context) {
             description = Strings.get(R.string.backup_channel_desc)
             setShowBadge(false)
         }
-        context.getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
+        context.getSystemService(NotificationManager::class.java)?.let { eu.threedns.meshup.notifications.ChannelGroups.create(it, channel) }
     }
 
     private fun openBackup(): PendingIntent = PendingIntent.getActivity(

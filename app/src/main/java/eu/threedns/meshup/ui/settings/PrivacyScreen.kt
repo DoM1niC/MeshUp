@@ -18,7 +18,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -42,6 +41,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.threedns.meshup.R
+import eu.threedns.meshup.ui.components.SettingsGroup
+import eu.threedns.meshup.ui.components.SettingsRow
+import eu.threedns.meshup.ui.components.SettingsSwitch
 import eu.threedns.meshup.data.ChatRepository
 import eu.threedns.meshup.data.OnlineVisibility
 import eu.threedns.meshup.data.Visibility
@@ -122,7 +124,7 @@ fun PrivacyScreen() {
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState()),
         ) {
-            SectionHeader(stringResource(R.string.settings_privacy_personal_info))
+            SettingsGroup(stringResource(R.string.settings_privacy_personal_info)) {
             PrivacyRow(
                 stringResource(R.string.settings_privacy_last_seen),
                 if (settings.onlineVisibility == OnlineVisibility.EVERYONE && settings.lastSeenVisibility != Visibility.EVERYONE) {
@@ -146,16 +148,15 @@ fun PrivacyScreen() {
                 stringResource(R.string.settings_privacy_read_receipts_summary),
                 settings.readReceipts,
             ) { scope.launch { s.setReadReceipts(it) } }
-            HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
-
-            SectionHeader(stringResource(R.string.settings_privacy_disappearing))
+            }
+            SettingsGroup(stringResource(R.string.settings_privacy_disappearing)) {
             PrivacyRow(
                 stringResource(R.string.settings_privacy_default_timer),
                 stringResource(R.string.settings_privacy_default_timer_summary),
                 value = ChatRepository.timerLabel(settings.defaultDisappearingMs),
             ) { dialog = PrivacyDialog.TIMER }
-            HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
-
+            }
+            SettingsGroup {
             PrivacyRow(
                 stringResource(R.string.settings_privacy_groups),
                 stringResource(if (settings.groupsAddPolicy == Visibility.CONTACTS) R.string.settings_privacy_my_contacts else R.string.settings_privacy_everyone),
@@ -177,9 +178,8 @@ fun PrivacyScreen() {
                 stringResource(R.string.settings_privacy_blocked),
                 if (blocked.isEmpty()) stringResource(R.string.settings_privacy_none) else "${blocked.size}",
             ) { dialog = PrivacyDialog.BLOCKED }
-            HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
-
-            SectionHeader(stringResource(R.string.applock_section))
+            }
+            SettingsGroup(stringResource(R.string.applock_section)) {
             PrivacySwitch(
                 stringResource(R.string.applock_title),
                 stringResource(R.string.applock_summary),
@@ -193,9 +193,8 @@ fun PrivacyScreen() {
                     settings.appLockNotificationContent,
                 ) { scope.launch { s.setAppLockNotificationContent(it) } }
             }
-            HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
-
-            SectionHeader(stringResource(R.string.settings_privacy_advanced))
+            }
+            SettingsGroup(stringResource(R.string.settings_privacy_advanced)) {
             PrivacySwitch(
                 stringResource(R.string.settings_privacy_link_previews),
                 stringResource(R.string.settings_privacy_link_previews_summary),
@@ -206,6 +205,7 @@ fun PrivacyScreen() {
                 stringResource(R.string.settings_privacy_map_previews_summary),
                 settings.mapPreviews,
             ) { scope.launch { s.setMapPreviews(it) } }
+            }
             Spacer(Modifier.size(24.dp))
         }
     }
@@ -317,52 +317,17 @@ fun PrivacyScreen() {
 }
 
 @Composable
-private fun SectionHeader(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 4.dp),
+private fun PrivacyRow(title: String, subtitle: String, value: String? = null, onClick: () -> Unit) =
+    SettingsRow(
+        title,
+        subtitle,
+        onClick = onClick,
+        trailing = value?.let { v -> { Text(v, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) } },
     )
-}
 
 @Composable
-private fun PrivacyRow(title: String, subtitle: String, value: String? = null, onClick: () -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 24.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        if (value != null) {
-            Spacer(Modifier.width(16.dp))
-            Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
-
-@Composable
-private fun PrivacySwitch(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable { onChange(!checked) }
-            .padding(horizontal = 24.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Spacer(Modifier.width(16.dp))
-        Switch(checked = checked, onCheckedChange = onChange)
-    }
-}
+private fun PrivacySwitch(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) =
+    SettingsSwitch(title, subtitle, checked, onChange = onChange)
 
 /** „Zuletzt online und online“ wie bei WhatsApp: zwei Auswahlen in einem Dialog, sofort wirksam. */
 @Composable

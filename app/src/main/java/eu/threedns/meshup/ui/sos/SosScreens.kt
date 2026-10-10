@@ -46,6 +46,7 @@ import androidx.compose.material.icons.outlined.Directions
 import androidx.compose.material.icons.outlined.LocationOff
 import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.Sos
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -101,6 +102,11 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import eu.threedns.meshup.R
+import eu.threedns.meshup.ui.components.SettingsGroup
+import eu.threedns.meshup.ui.components.SettingsNote
+import eu.threedns.meshup.ui.components.SettingsRow
+import eu.threedns.meshup.ui.components.SettingsSwitch
+import eu.threedns.meshup.ui.components.settingsItemSurface
 import eu.threedns.meshup.data.db.SosAlertEntity
 import eu.threedns.meshup.data.db.SosResponseEntity
 import eu.threedns.meshup.data.displayName
@@ -839,29 +845,23 @@ fun EmergencySettingsScreen() {
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState()),
         ) {
-            SettingsSwitch(stringResource(R.string.sos_enable_title), stringResource(R.string.sos_enable_desc), settings.sosEnabled) { on ->
+            SettingsGroup {
+            SettingsSwitch(stringResource(R.string.sos_enable_title), stringResource(R.string.sos_enable_desc), settings.sosEnabled, icon = Icons.Outlined.Sos) { on ->
                 // Ein laufender eigener Notruf lässt sich nicht einfach abschalten – erst beenden.
                 if (on || activeOwn == null) scope.launch { container.settings.setSosEnabled(on) }
             }
+            }
             if (settings.sosEnabled) {
-            HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
-            SettingsHeader(stringResource(R.string.sos_settings_contacts))
-            Text(
-                stringResource(R.string.sos_settings_contacts_desc),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 20.dp),
-            )
+            SettingsGroup(stringResource(R.string.sos_settings_contacts), footer = stringResource(R.string.sos_settings_contacts_desc)) {
             if (contacts.isEmpty()) {
-                Text(stringResource(R.string.sos_settings_no_contacts), modifier = Modifier.padding(20.dp))
+                SettingsNote(stringResource(R.string.sos_settings_no_contacts), indent = false)
             }
             contacts.filter { !it.blocked }.forEach { c ->
                 val checked = c.key in settings.emergencyContacts
                 Row(
-                    Modifier
-                        .fillMaxWidth()
+                    settingsItemSurface()
                         .clickable { scope.launch { container.settings.setEmergencyContact(c.key, !checked) } }
-                        .padding(horizontal = 20.dp, vertical = 8.dp),
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Avatar(c.avatarPath, 40.dp, name = c.displayName(), colorKey = c.key)
@@ -870,8 +870,8 @@ fun EmergencySettingsScreen() {
                     Checkbox(checked = checked, onCheckedChange = { on -> scope.launch { container.settings.setEmergencyContact(c.key, on) } })
                 }
             }
-            HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
-            SettingsHeader(stringResource(R.string.sos_settings_nearby))
+            }
+            SettingsGroup(stringResource(R.string.sos_settings_nearby)) {
             SettingsSwitch(stringResource(R.string.sos_settings_receive), stringResource(R.string.sos_settings_receive_desc), settings.sosReceiveNearby) {
                 scope.launch { container.settings.setSosReceiveNearby(it) }
             }
@@ -881,33 +881,21 @@ fun EmergencySettingsScreen() {
             SettingsSwitch(stringResource(R.string.sos_settings_default_nearby), stringResource(R.string.sos_settings_default_nearby_desc), settings.sosNearbyDefault) { on ->
                 if (on) consent = true else scope.launch { container.settings.setSosNearbyDefault(false) }
             }
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        val intent = Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
-                            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                            .putExtra(Settings.EXTRA_CHANNEL_ID, Notifier.CHANNEL_SOS)
-                        runCatching { context.startActivity(intent) }
-                    }
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.Outlined.NotificationsActive, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.width(28.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.sos_settings_sound), style = MaterialTheme.typography.bodyLarge)
-                    Text(stringResource(R.string.sos_settings_sound_desc), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
-            SettingsHeader(stringResource(R.string.sos_settings_privacy))
-            Text(
-                stringResource(R.string.sos_settings_privacy_text),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+            SettingsRow(
+                stringResource(R.string.sos_settings_sound),
+                stringResource(R.string.sos_settings_sound_desc),
+                Icons.Outlined.NotificationsActive,
+                onClick = {
+                    val intent = Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                        .putExtra(Settings.EXTRA_CHANNEL_ID, Notifier.CHANNEL_SOS)
+                    runCatching { context.startActivity(intent) }
+                },
             )
+            }
+            SettingsGroup(stringResource(R.string.sos_settings_privacy)) {
+                SettingsNote(stringResource(R.string.sos_settings_privacy_text), indent = false)
+            }
             }
             Spacer(Modifier.height(24.dp))
         }
@@ -923,30 +911,3 @@ fun EmergencySettingsScreen() {
     }
 }
 
-@Composable
-private fun SettingsHeader(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 4.dp),
-    )
-}
-
-@Composable
-private fun SettingsSwitch(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable { onChange(!checked) }
-            .padding(horizontal = 20.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Spacer(Modifier.width(12.dp))
-        Switch(checked = checked, onCheckedChange = onChange)
-    }
-}

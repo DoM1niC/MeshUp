@@ -201,29 +201,11 @@ fun FcmSwitchRow() {
         else -> stringResource(R.string.push_settings_fcm_summary)
     }
     val checked = available && settings.fcmEnabled
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable(enabled = available) { scope.launch { container.settings.setFcmEnabled(!checked) } }
-            .padding(horizontal = 20.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val tint = if (available) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
-        Icon(Icons.Outlined.CloudSync, null, tint = tint)
-        Spacer(Modifier.width(28.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                stringResource(R.string.push_settings_fcm),
-                style = MaterialTheme.typography.bodyLarge,
-                color = if (available) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
-            )
-            Text(summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Spacer(Modifier.width(12.dp))
-        Switch(
-            checked = checked,
-            enabled = available,
-            onCheckedChange = { on -> scope.launch { container.settings.setFcmEnabled(on) } },
-        )
-    }
+    eu.threedns.meshup.ui.components.SettingsSwitch(
+        stringResource(R.string.push_settings_fcm),
+        summary,
+        checked,
+        icon = Icons.Outlined.CloudSync,
+        enabled = available,
+    ) { on -> scope.launch { container.settings.setFcmEnabled(on) } }
 }

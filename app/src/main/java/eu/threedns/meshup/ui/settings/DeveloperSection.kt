@@ -1,16 +1,11 @@
 package eu.threedns.meshup.ui.settings
 
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Devices
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.threedns.meshup.R
 import eu.threedns.meshup.ui.nav.LocalContainer
@@ -27,12 +22,12 @@ internal fun DeveloperSection() {
     val settings by container.settings.settings.collectAsStateWithLifecycle()
     if (!settings.developerOptions) return
     val scope = rememberCoroutineScope()
-    HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
-    Header(stringResource(R.string.developer_section))
-    SwitchRow(
-        Icons.Outlined.Devices,
-        stringResource(R.string.developer_multi_device),
-        stringResource(R.string.developer_multi_device_summary),
-        settings.multiDevicePreview,
-    ) { scope.launch { container.settings.setMultiDevicePreview(it) } }
+    eu.threedns.meshup.ui.components.SettingsGroup(stringResource(R.string.developer_section)) {
+        SwitchRow(
+            Icons.Outlined.Devices,
+            stringResource(R.string.developer_multi_device),
+            stringResource(R.string.developer_multi_device_summary),
+            settings.multiDevicePreview,
+        ) { scope.launch { container.settings.setMultiDevicePreview(it) } }
+    }
 }

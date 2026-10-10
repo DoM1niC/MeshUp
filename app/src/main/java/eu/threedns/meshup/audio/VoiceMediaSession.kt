@@ -467,7 +467,7 @@ class VoiceMediaSession(
             description = context.getString(R.string.voice_media_channel_description)
             setShowBadge(false)
         }
-        manager.createNotificationChannel(channel)
+        eu.threedns.meshup.notifications.ChannelGroups.create(manager, channel)
     }
 
     private fun attributes(source: Source, earpiece: Boolean): AudioAttributes = AudioAttributes.Builder()

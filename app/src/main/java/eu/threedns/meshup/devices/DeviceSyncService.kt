@@ -164,7 +164,7 @@ internal object DeviceSyncNotifications {
             description = Strings.get(R.string.device_sync_channel_desc)
             setShowBadge(false)
         }
-        context.getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
+        context.getSystemService(NotificationManager::class.java)?.let { eu.threedns.meshup.notifications.ChannelGroups.create(it, channel) }
     }
 
     private fun open(context: Context): PendingIntent = PendingIntent.getActivity(

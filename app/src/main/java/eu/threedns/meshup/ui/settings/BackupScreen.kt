@@ -50,7 +50,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearWavyProgressIndicator
@@ -91,6 +90,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.threedns.meshup.R
+import eu.threedns.meshup.ui.components.SettingsGroup
+import eu.threedns.meshup.ui.components.SettingsGroupTitle
+import eu.threedns.meshup.ui.components.SettingsRow
+import eu.threedns.meshup.ui.components.SettingsSwitch
 import eu.threedns.meshup.backup.AccountBackup
 import eu.threedns.meshup.backup.BackupFrequency
 import eu.threedns.meshup.backup.BackupManager
@@ -191,14 +194,15 @@ private fun BackupContent(snackbar: SnackbarHostState, restore: RestoreFlow) {
         BodyText(stringResource(R.string.backup_password_none))
         FilledAction(stringResource(R.string.backup_password_set), Icons.Outlined.Key) { passwordDialog = PasswordDialog.SET }
     } else {
-        ClickRow(Icons.Outlined.Password, stringResource(R.string.backup_password_change), stringResource(R.string.backup_password_change_summary)) {
-            passwordDialog = PasswordDialog.CHANGE
-        }
-        ClickRow(Icons.Outlined.VerifiedUser, stringResource(R.string.backup_password_check), stringResource(R.string.backup_password_check_summary)) {
-            passwordDialog = PasswordDialog.CHECK
+        SettingsGroup(padTop = false) {
+            ClickRow(Icons.Outlined.Password, stringResource(R.string.backup_password_change), stringResource(R.string.backup_password_change_summary)) {
+                passwordDialog = PasswordDialog.CHANGE
+            }
+            ClickRow(Icons.Outlined.VerifiedUser, stringResource(R.string.backup_password_check), stringResource(R.string.backup_password_check_summary)) {
+                passwordDialog = PasswordDialog.CHECK
+            }
         }
     }
-    Divider()
 
     // Backup erstellen
     SectionTitle(stringResource(R.string.backup_create_section))
@@ -209,17 +213,19 @@ private fun BackupContent(snackbar: SnackbarHostState, restore: RestoreFlow) {
             stringResource(R.string.backup_size_without_videos, Format.bytes(e.withoutVideos), Format.bytes(e.videos))
         }
     } ?: stringResource(R.string.backup_size_calculating)
-    SwitchRow(Icons.Outlined.Movie, stringResource(R.string.backup_include_videos), size, settings.includeVideos, enabled = !running) {
-        scope.launch { backups.setIncludeVideos(it) }
+    SettingsGroup(padTop = false) {
+        SwitchRow(Icons.Outlined.Movie, stringResource(R.string.backup_include_videos), size, settings.includeVideos, enabled = !running) {
+            scope.launch { backups.setIncludeVideos(it) }
+        }
     }
     FilledAction(stringResource(R.string.backup_create_button), Icons.Outlined.Save, enabled = settings.hasPassword && !running) {
         createFile.launch(BackupNames.manual(System.currentTimeMillis()))
     }
     InfoText(null, stringResource(R.string.backup_create_hint))
-    Divider()
 
     // Automatisches Backup
     SectionTitle(stringResource(R.string.backup_auto_section))
+    SettingsGroup(padTop = false) {
     ClickRow(Icons.Outlined.Schedule, stringResource(R.string.backup_auto_frequency), frequencyLabel(settings.frequency)) { frequencyDialog = true }
     ClickRow(
         Icons.Outlined.Folder,
@@ -240,6 +246,7 @@ private fun BackupContent(snackbar: SnackbarHostState, restore: RestoreFlow) {
         stringResource(R.string.backup_auto_now_summary),
         enabled = settings.hasPassword && settings.folderUri != null && folderOk && !running,
     ) { backups.startAutomaticNow() }
+    }
     if (settings.frequency != BackupFrequency.OFF) {
         val missing = when {
             !settings.hasPassword -> R.string.backup_auto_needs_password
@@ -250,7 +257,6 @@ private fun BackupContent(snackbar: SnackbarHostState, restore: RestoreFlow) {
     }
     InfoText(Icons.Outlined.Key, stringResource(R.string.backup_auto_key_info))
     InfoText(Icons.Outlined.BatteryChargingFull, stringResource(R.string.backup_auto_conditions))
-    Divider()
 
     // Wiederherstellen
     SectionTitle(stringResource(R.string.backup_restore_section))
@@ -700,12 +706,7 @@ private fun FilledAction(text: String, icon: ImageVector, enabled: Boolean = tru
 
 @Composable
 private fun SectionTitle(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 4.dp),
-    )
+    Box(Modifier.fillMaxWidth()) { SettingsGroupTitle(text) }
 }
 
 @Composable
@@ -732,11 +733,6 @@ private fun InfoText(icon: ImageVector?, text: String, modifier: Modifier = Modi
 }
 
 @Composable
-private fun Divider() {
-    HorizontalDivider(Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.outlineVariant)
-}
-
-@Composable
 private fun ClickRow(
     icon: ImageVector,
     title: String,
@@ -744,41 +740,15 @@ private fun ClickRow(
     enabled: Boolean = true,
     subtitleColor: Color? = null,
     onClick: () -> Unit,
-) {
-    val alpha = if (enabled) 1f else 0.38f
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 12.dp)
-            .graphicsLayer { this.alpha = alpha },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.width(28.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = subtitleColor ?: MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
+) = SettingsRow(
+    title,
+    subtitle,
+    icon,
+    subtitleColor = subtitleColor ?: MaterialTheme.colorScheme.onSurfaceVariant,
+    enabled = enabled,
+    onClick = onClick,
+)
 
 @Composable
-private fun SwitchRow(icon: ImageVector, title: String, subtitle: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable(enabled = enabled) { onChange(!checked) }
-            .padding(horizontal = 20.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.width(28.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Spacer(Modifier.width(12.dp))
-        Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
-    }
-}
+private fun SwitchRow(icon: ImageVector, title: String, subtitle: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) =
+    SettingsSwitch(title, subtitle, checked, icon = icon, enabled = enabled, onChange = onChange)

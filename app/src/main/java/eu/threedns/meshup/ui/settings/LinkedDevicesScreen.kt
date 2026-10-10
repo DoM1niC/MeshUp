@@ -87,6 +87,9 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.threedns.meshup.R
+import eu.threedns.meshup.ui.components.SettingsGroup
+import eu.threedns.meshup.ui.components.SettingsItem
+import eu.threedns.meshup.ui.components.settingsItemSurface
 import eu.threedns.meshup.desktop.DesktopPairing
 import eu.threedns.meshup.devices.PairCode
 import eu.threedns.meshup.desktop.DesktopProtocol
@@ -269,42 +272,27 @@ fun LinkedDevicesScreen(pairUri: String?) {
             // Mehrgeräte: eigene Handys und Tablets (mit „Mehrgeräte (Vorschau)“ oder sobald es mehrere gibt).
             AccountDevicesSection(snackbar)
             if (devices.isNotEmpty()) {
-                Spacer(Modifier.height(16.dp))
-                Text(
-                    stringResource(R.string.settings_linked_header),
-                    style = MaterialTheme.typography.labelMedium,
-                    letterSpacing = 0.8.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 20.dp, end = 20.dp, top = 8.dp),
-                )
-                Text(
-                    stringResource(R.string.settings_linked_tap_hint),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 8.dp),
-                )
-                devices.forEach { d ->
-                    DeviceRow(d, online = d.key in connected, status = statuses[d.key]) { details = d.key }
-                    if (d.rejection != null && d.key !in connected) {
-                        RejectedCard(d, Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp)) { scope.launch { bridge.unlink(d.key) } }
-                    } else if (d.key !in connected && LinkKeepAwake.needsAddress(d, appSettings.advertisedPushEndpoint)) {
-                        PushAddressCard(appSettings.desktopKeepConnected, Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp))
+                SettingsGroup(stringResource(R.string.settings_linked_header), footer = stringResource(R.string.settings_linked_tap_hint)) {
+                    devices.forEach { d ->
+                        DeviceRow(d, online = d.key in connected, status = statuses[d.key]) { details = d.key }
+                        if (d.rejection != null && d.key !in connected) {
+                            SettingsItem { RejectedCard(d) { scope.launch { bridge.unlink(d.key) } } }
+                        } else if (d.key !in connected && LinkKeepAwake.needsAddress(d, appSettings.advertisedPushEndpoint)) {
+                            SettingsItem { PushAddressCard(appSettings.desktopKeepConnected) }
+                        }
                     }
                 }
                 // Vordergrunddienst mit dezenter Benachrichtigung statt Ausnahme von der Akku-Optimierung – mit Push nur,
                 // solange der Computer erreichbar ist (er weckt das Handy), ohne Push dauerhaft.
                 val pushActive = appSettings.advertisedPushEndpoint != null
-                KeepConnectedRow(appSettings.desktopKeepConnected, pushActive) { on -> scope.launch { container.settings.setDesktopKeepConnected(on) } }
-                if (!appSettings.desktopKeepConnected && pushActive) {
-                    HintRow(Icons.Outlined.NotificationsActive, null, stringResource(R.string.desktop_link_push_hint))
+                SettingsGroup {
+                    KeepConnectedRow(appSettings.desktopKeepConnected, pushActive) { on -> scope.launch { container.settings.setDesktopKeepConnected(on) } }
+                    if (!appSettings.desktopKeepConnected && pushActive) {
+                        HintRow(Icons.Outlined.NotificationsActive, null, stringResource(R.string.desktop_link_push_hint))
+                    }
                 }
             }
-            HorizontalDivider(Modifier.padding(top = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
-            Row(Modifier.padding(horizontal = 24.dp, vertical = 20.dp), verticalAlignment = Alignment.Top) {
+            Row(Modifier.padding(horizontal = 32.dp, vertical = 20.dp), verticalAlignment = Alignment.Top) {
                 Icon(Icons.Outlined.Lock, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(
@@ -479,10 +467,9 @@ private fun PushAddressCard(keepConnected: Boolean, modifier: Modifier = Modifie
 @Composable
 private fun KeepConnectedRow(checked: Boolean, pushActive: Boolean, onChange: (Boolean) -> Unit) {
     Row(
-        Modifier
-            .fillMaxWidth()
+        settingsItemSurface()
             .clickable { onChange(!checked) }
-            .padding(start = 24.dp, end = 20.dp, top = 12.dp, bottom = 8.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(Icons.Outlined.Sync, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
@@ -504,9 +491,8 @@ private fun KeepConnectedRow(checked: Boolean, pushActive: Boolean, onChange: (B
 @Composable
 private fun HintRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String?, text: String, action: (@Composable () -> Unit)? = null) {
     Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(start = 24.dp, end = 12.dp, top = 12.dp),
+        settingsItemSurface()
+            .padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.Top,
     ) {
         Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp).size(20.dp))
@@ -522,10 +508,9 @@ private fun HintRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title
 @Composable
 private fun DeviceRow(d: LinkedDesktop, online: Boolean, status: LinkPresence.Status?, onClick: () -> Unit) {
     Row(
-        Modifier
-            .fillMaxWidth()
+        settingsItemSurface()
             .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         DeviceIcon(online, 48, d.isBrowser)

@@ -141,7 +141,7 @@ internal class UpdateNotifications(private val context: Context) {
             description = Strings.get(R.string.update_channel_desc)
             setShowBadge(false)
         }
-        context.getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
+        context.getSystemService(NotificationManager::class.java)?.let { eu.threedns.meshup.notifications.ChannelGroups.create(it, channel) }
     }
 
     private fun openApp(): PendingIntent = PendingIntent.getActivity(
