@@ -18,7 +18,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.runBlocking
 import java.util.Base64
 
 private val Context.backupStore: DataStore<Preferences> by preferencesDataStore(name = "backup")
@@ -109,11 +108,13 @@ class BackupPrefs(context: Context, private val sealer: IdentityStore, scope: Co
         needsForeground = this[Keys.needsForeground] ?: false,
     )
 
-    // Einmal synchron laden (kleine Datei), damit die Oberfläche nicht kurz „Noch kein Backup“ zeigt.
-    private val initial: Preferences = runBlocking { store.data.first() }
-
+    /**
+     * Nicht mehr blockierend beim Start gelesen (jeder Prozessstart, auch im Hintergrund, wartete sonst auf die Datei): bis
+     * sie da ist – Millisekunden, lange bevor jemand den Backup-Bildschirm öffnet –, gilt der Platzhalter [BackupSettings].
+     * Die Abläufe selbst lesen über [current] frisch, nie den Platzhalter.
+     */
     val settings: StateFlow<BackupSettings> =
-        store.data.map { it.toSettings() }.stateIn(scope, SharingStarted.Eagerly, initial.toSettings())
+        store.data.map { it.toSettings() }.stateIn(scope, SharingStarted.Eagerly, BackupSettings())
 
     suspend fun current(): BackupSettings = store.data.first().toSettings()
 

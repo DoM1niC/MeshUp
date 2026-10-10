@@ -11,3 +11,10 @@
 # einige optionale Klassen fehlen aber auf Android.
 -dontwarn org.bouncycastle.**
 -dontwarn javax.naming.**
+
+# Release ohne Debug-Logs: Log.v und Log.d fallen weg (Info, Warnungen und Fehler bleiben). R8 entfernt nur den Aufruf –
+# Argumente mit Seiteneffekten blieben erhalten (es gibt keine), unbenutzte Texte fallen mit weg.
+-assumenosideeffects class android.util.Log {
+    public static int v(...);
+    public static int d(...);
+}

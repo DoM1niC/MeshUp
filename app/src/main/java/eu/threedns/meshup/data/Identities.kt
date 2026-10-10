@@ -58,6 +58,12 @@ class Identities(
         }
     }
 
+    /**
+     * Alle geladenen Schlüssel außer dem des Geräts: Pseudonyme und Zustellschlüssel. Für den Start – [load] läuft im
+     * Hintergrund, womöglich bevor [onIdentity] gesetzt ist; danach meldet der AppContainer sie damit der Engine nach.
+     */
+    fun loadedKeys(): List<KeyPair> = pseudonyms.values.toList() + delivery.values.map { it.second }
+
     fun isMine(key: String?): Boolean = key != null && (local.isOwnKey(key) || pseudonyms.containsKey(key))
 
     /**

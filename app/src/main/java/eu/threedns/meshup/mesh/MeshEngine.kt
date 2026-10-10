@@ -1,5 +1,6 @@
 package eu.threedns.meshup.mesh
 
+import android.os.SystemClock
 import android.util.Log
 import eu.threedns.meshup.crypto.Crypto
 import eu.threedns.meshup.crypto.KeyPair
@@ -47,10 +48,19 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.nio.ByteBuffer
+import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+
+/** Uhr der Lebenszeichen: läuft im Tiefschlaf weiter und springt nicht, wenn jemand die Uhrzeit stellt. */
+private fun clock(): Long = SystemClock.elapsedRealtime()
+
+/** Bisher im Tiefschlaf verbrachte Zeit – steigt sie zwischen zwei Prüfungen, hat das Handy geschlafen. */
+private fun deepSleepMs(): Long = SystemClock.elapsedRealtime() - SystemClock.uptimeMillis()
 
 /** Was die Engine von der App-Logik braucht (Datenbank, Benachrichtigungen …). */
 interface MeshCallbacks {
@@ -228,6 +238,12 @@ class MeshEngine(
     private val accountOf: (String) -> String = { it },
 ) : LinkHost {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /**
+     * Blockierendes Lesen: Jede Verbindung belegt dauerhaft einen Thread. Eine eigene Sicht mit mehr Threads, damit bei vielen
+     * Tunneln (der Mesh-Node erlaubt 64) Schreiben und Lebenszeichen auf Dispatchers.IO nie verhungern.
+     */
+    private val readers = Dispatchers.IO.limitedParallelism(READER_THREADS)
     private val envelopes = db.envelopes()
     private val tombstones = db.tombstones()
 
@@ -256,8 +272,20 @@ class MeshEngine(
     private val nextId = AtomicLong(1)
     private val intake = Mutex()
 
-    /** Bis wann wir einer Gegenstelle zuletzt Quittungen geschickt haben (nur für diesen Prozess). */
+    /**
+     * Bis wann wir einer Gegenstelle zuletzt Quittungen geschickt haben – dauerhaft in [doneSyncFile] (siehe [DoneSyncMarks]),
+     * geladen beim ersten Verbindungsaufbau. Ohne Datei nur für diesen Prozess.
+     */
     private val doneSyncedUntil = ConcurrentHashMap<String, Long>()
+
+    /** Merkdatei für [doneSyncedUntil]; setzt der AppContainer vor dem Start. */
+    @Volatile
+    var doneSyncFile: File? = null
+    private val doneSyncLoaded = AtomicBoolean(false)
+    private var doneSyncSave: Job? = null
+
+    /** Bytes im Speicher für andere (own = 0), mitgezählt statt je Umschlag summiert; -1 = noch nicht gelesen. */
+    private val relayBytes = AtomicLong(-1)
 
     private val _peers = MutableStateFlow<List<ConnectedPeer>>(emptyList())
     val peers: StateFlow<List<ConnectedPeer>> = _peers.asStateFlow()
@@ -282,7 +310,11 @@ class MeshEngine(
         val old = _callPeers.value
         if (old == keys) return
         _callPeers.value = keys
-        sessions.values.filter { it.key in old || it.key in keys }.forEach { it.link.setRealtime(it.key in keys) }
+        sessions.values.filter { it.key in old || it.key in keys }.forEach {
+            it.link.setRealtime(it.key in keys)
+            // Takt der Lebenszeichen wechselt (Anruf: jede Sekunde).
+            it.poke()
+        }
     }
 
     private fun inCall(s: Session) = s.key in _callPeers.value
@@ -366,6 +398,10 @@ class MeshEngine(
         transports.forEach { runCatching { it.stop() } }
         housekeeping?.cancel()
         sessions.values.toList().forEach { it.close() }
+        if (doneSyncSave?.isActive == true) {
+            doneSyncSave?.cancel()
+            scope.launch { saveDoneSync() }
+        }
     }
 
     /** Transporte gemäß Einstellungen starten bzw. stoppen. */
@@ -463,7 +499,8 @@ class MeshEngine(
             return
         }
         result?.complete(key)
-        Log.i(TAG, "Verbunden mit ${session.hello.name} (${session.shortId}) über ${kind.label}: ${link.description}")
+        // Nur die Kurz-ID – Kontaktnamen gehören nicht ins Log.
+        Log.i(TAG, "Verbunden mit ${session.shortId} über ${kind.label}: ${link.description}")
         run(session)
     }
 
@@ -528,10 +565,11 @@ class MeshEngine(
         }
         try {
             runCatching { handler.onDuplicateLink(s.key, s.hello, send) }
-            withContext(Dispatchers.IO) {
+            withContext(readers) {
                 while (!s.closed) {
                     val frame = s.link.receive()
                     when (frame.type) {
+                        // Dieser Schreiber liest nur [Session.outgoing] (begrenzt durch MAX_QUEUED), nicht die Signale.
                         FrameType.PING -> s.send(FrameType.PONG)
                         FrameType.DEVICES_REQUEST, FrameType.DEVICES -> handler.onDuplicateFrame(s.key, frame.type, frame.body, send)
                         else -> Unit
@@ -576,23 +614,27 @@ class MeshEngine(
 
     /** So lange kam nichts über [s] – Bluetooth zählt nicht (dort meldet der Funk selbst, wenn es abreißt). */
     private fun quietFor(s: Session): Long =
-        if (s.kind == TransportKind.BLUETOOTH) 0 else System.currentTimeMillis() - s.lastReceived
+        if (s.kind == TransportKind.BLUETOOTH) 0 else clock() - s.lastReceived
 
     /**
      * Beim Öffnen der App: Verbindungen, über die länger nichts kam, mit einem PING prüfen. Eine tote (Standby, Netzwechsel)
-     * fällt so nach [QUIET_REPLY_MS] weg und der Mesh-Node baut gleich eine neue auf – bevor man die erste Nachricht schreibt.
+     * fällt so nach [LinkTiming.REPLY_MS] weg und der Mesh-Node baut gleich eine neue auf – bevor man die erste Nachricht schreibt.
      */
     fun checkLinks() {
-        val now = System.currentTimeMillis()
+        val now = clock()
         for (s in sessions.values) {
             if (s.closed || inCall(s) || quietFor(s) <= QUIET_MS || s.quietProbeAt > s.lastReceived) continue
-            if (s.sendSignal(FrameType.PING, ByteArray(0))) s.quietProbeAt = now
+            if (s.sendSignal(FrameType.PING, ByteArray(0))) {
+                s.quietProbeAt = now
+                s.lastPing = now
+                s.poke()
+            }
         }
     }
 
     /** PING mit Vorrang, dann kurz auf irgendeinen Frame der Gegenseite warten. */
     private suspend fun isAlive(s: Session): Boolean {
-        val since = System.currentTimeMillis()
+        val since = clock()
         if (!s.sendSignal(FrameType.PING, ByteArray(0))) return false
         // Im Anruf kommt sonst alle 20 ms Ton – da reicht eine kurze Frist.
         val timeout = if (inCall(s)) CALL_PROBE_TIMEOUT_MS else PROBE_TIMEOUT_MS
@@ -620,7 +662,7 @@ class MeshEngine(
             removed
         }
         if (removed) {
-            Log.i(TAG, "Getrennt von ${session.hello.name} (${session.shortId})")
+            Log.i(TAG, "Getrennt von ${session.shortId}")
             publishPeers()
             val account = accountOf(session.key)
             _typing.update { it - account }
@@ -683,8 +725,26 @@ class MeshEngine(
         val outgoing = Channel<Outgoing>(Channel.UNLIMITED)
         private val queued = AtomicInteger()
 
-        /** Anruf- und Funk-Signale: höchste Priorität, gehen nie verloren. */
-        val signals = Channel<Outgoing>(Channel.UNLIMITED)
+        /**
+         * Anruf- und Funk-Signale, PING und PONG: höchste Priorität, gehen nie verloren. Begrenzt – liest die Gegenseite
+         * nicht mehr, ist die Verbindung tot (sonst wüchse die Schlange mit jedem PING ohne Ende).
+         */
+        val signals = Channel<Outgoing>(SIGNAL_QUEUE)
+
+        /** Ein PONG wartet schon in [signals] – weitere PINGs bis dahin beantwortet dasselbe. */
+        val pongDue = AtomicBoolean(false)
+
+        /** Weckt die Prüfung der Lebenszeichen ([run]), wenn eine Frist früher fällig wird (Umschlag gesendet, Nachfrage). */
+        private val wake = Channel<Unit>(Channel.CONFLATED)
+
+        fun poke() {
+            wake.trySend(Unit)
+        }
+
+        /** Bis zu [ms] auf [poke] warten. */
+        suspend fun awaitPoke(ms: Long) {
+            withTimeoutOrNull(ms.coerceAtLeast(1)) { wake.receiveCatching() }
+        }
 
         /** Vorrangige Frames (Anruf- und Funkton): bei Rückstau fliegen die ältesten raus. */
         val realtime = Channel<Outgoing>(REALTIME_QUEUE, BufferOverflow.DROP_OLDEST)
@@ -697,17 +757,33 @@ class MeshEngine(
 
         @Volatile var lastProfileServed = 0L
 
-        /** Umschlag-IDs, von denen wir wissen, dass die Gegenseite sie hat. */
-        val known: MutableSet<String> = ConcurrentHashMap.newKeySet()
+        /**
+         * Umschlag-IDs, von denen wir wissen, dass die Gegenseite sie hat – höchstens [KNOWN_MAX], die ältesten fallen
+         * heraus (dann geht schlimmstenfalls ein Eintrag doppelt, die Gegenseite verwirft ihn).
+         */
+        val known: MutableSet<String> = Collections.synchronizedSet(
+            Collections.newSetFromMap(
+                object : LinkedHashMap<String, Boolean>(256, 0.75f, true) {
+                    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?) = size > KNOWN_MAX
+                },
+            ),
+        )
 
-        @Volatile var lastReceived = System.currentTimeMillis()
+        /** Zeiten der Lebenszeichen auf [clock] (läuft im Tiefschlaf weiter, springt nicht mit der Uhrzeit). */
+        @Volatile var lastReceived = clock()
+
+        /** Wann zuletzt etwas auf die Leitung ging (auch PING und PONG). */
+        @Volatile var lastSent = clock()
+
+        /** Wann zuletzt ein PING rausging (Lebenszeichen, Nachfrage). */
+        @Volatile var lastPing = 0L
 
         /** Wann zuletzt ein Umschlag auf die Leitung ging – kommt danach nichts mehr, wird nachgefragt. */
         @Volatile var lastEnvelopeSent = 0L
 
         /**
          * Wann nach Stille nachgefragt wurde (PING vor einem Umschlag bzw. beim Öffnen der App, [checkLinks]) – kommt binnen
-         * [QUIET_REPLY_MS] nichts, ist die Verbindung tot (Netzwechsel, Standby, abgelaufene NAT-Zuordnung). 0 = keine Frage offen.
+         * [LinkTiming.REPLY_MS] nichts, ist die Verbindung tot (Netzwechsel, Standby, abgelaufene NAT-Zuordnung). 0 = keine Frage offen.
          */
         @Volatile var quietProbeAt = 0L
 
@@ -727,7 +803,7 @@ class MeshEngine(
         val usable: Boolean get() = !closed && !stale
 
         fun markStale() {
-            staleSince = System.currentTimeMillis()
+            staleSince = clock()
             stale = true
         }
 
@@ -752,8 +828,21 @@ class MeshEngine(
             if (o.counted) queued.decrementAndGet()
         }
 
-        fun sendSignal(type: Int, body: ByteArray): Boolean =
-            !closed && signals.trySend(Outgoing(type, body, null, null, counted = false)).isSuccess
+        fun sendSignal(type: Int, body: ByteArray): Boolean {
+            if (closed) return false
+            val result = signals.trySend(Outgoing(type, body, null, null, counted = false))
+            if (result.isSuccess) return true
+            if (!result.isClosed) {
+                Log.w(TAG, "Signale an $shortId stauen sich — Verbindung getrennt")
+                close()
+            }
+            return false
+        }
+
+        /** Antwort auf ein PING – solange schon eine in der Schlange steht, keine weitere. */
+        fun sendPong() {
+            if (pongDue.compareAndSet(false, true) && !sendSignal(FrameType.PONG, ByteArray(0))) pongDue.set(false)
+        }
 
         fun sendRealtime(type: Int, body: ByteArray): Boolean =
             !closed && realtime.trySend(Outgoing(type, body, null, null, counted = false)).isSuccess
@@ -781,6 +870,7 @@ class MeshEngine(
             signals.close()
             realtime.close()
             video.close()
+            wake.close()
             link.close()
         }
     }
@@ -810,16 +900,27 @@ class MeshEngine(
                         else -> videoTurn = true
                     }
                     s.dequeued(o)
+                    // Ab hier beantwortet ein neues PING wieder ein eigenes PONG.
+                    if (o.type == FrameType.PONG) s.pongDue.set(false)
                     val body = o.body ?: runCatching { o.supplier?.invoke() }.getOrNull() ?: continue
                     // Erster Umschlag nach Stille: vorher ein PING. Lebt die Verbindung nicht mehr, fällt das nach
-                    // QUIET_REPLY_MS auf statt erst nach SEND_PROBE_MS + PROBE_TIMEOUT_MS (13 s).
+                    // LinkTiming.REPLY_MS auf statt erst nach SEND_PROBE_MS + PROBE_TIMEOUT_MS (13 s).
                     if (o.type == FrameType.ENVELOPE && quietFor(s) > QUIET_MS && s.quietProbeAt <= s.lastReceived) {
                         runInterruptible { s.link.send(FrameType.PING, ByteArray(0)) }
-                        s.quietProbeAt = System.currentTimeMillis()
+                        s.quietProbeAt = clock()
+                        s.lastPing = s.quietProbeAt
+                        s.poke()
                     }
                     runInterruptible { s.link.send(o.type, body) }
+                    val now = clock()
+                    s.lastSent = now
                     if (o.type == FrameType.CALL_VIDEO) s.videoBacklog.addAndGet(-body.size)
-                    if (o.type == FrameType.ENVELOPE) s.lastEnvelopeSent = System.currentTimeMillis()
+                    if (o.type == FrameType.ENVELOPE) {
+                        // Erster unbeantworteter Umschlag: Frist für die Nachfrage ([SEND_PROBE_MS]) setzen.
+                        val answered = s.lastEnvelopeSent <= s.lastReceived
+                        s.lastEnvelopeSent = now
+                        if (answered) s.poke()
+                    }
                     o.onSent?.let { runCatching { it() }.onFailure { e -> Log.w(TAG, "onSent", e) } }
                 }
             } catch (e: Exception) {
@@ -827,26 +928,42 @@ class MeshEngine(
                 s.close()
             }
         }
+        // Lebenszeichen mit Fristen statt festem Takt (LinkTiming): wartet bis zur nächsten fälligen Prüfung oder bis ein
+        // Umschlag bzw. eine Nachfrage eine frühere Frist setzt. Im Anruf wie bisher jede Sekunde.
         val keepalive = scope.launch {
-            var lastPing = System.currentTimeMillis()
+            val profile = LinkTiming.profile(s.kind)
+            // Wach hält die Verbindung, wer sie aufgebaut hat; die andere Seite antwortet nur (Rückfall siehe LinkTiming).
+            val pinger = s.link.initiator
+            var sleptBefore = deepSleepMs()
             while (isActive && !s.closed) {
-                delay(if (inCall(s)) CALL_TICK_MS else LIVENESS_TICK_MS)
-                val now = System.currentTimeMillis()
-                if (now - s.lastReceived > LINK_TIMEOUT_MS) {
-                    Log.d(TAG, "Zeitüberschreitung bei ${s.shortId}")
-                    s.close()
-                    break
-                }
+                val now = clock()
+                // Tiefschlaf (Doze): Die Stille seitdem sagt wenig – LinkTiming fragt vor dem Trennen erst per PING nach.
+                val slept = deepSleepMs() - sleptBefore
+                sleptBefore += slept
+                if (slept >= SLEEP_GAP_MS) Log.d(TAG, "Nach ${slept / 1000} s Tiefschlaf: ${s.shortId} erst nachfragen statt trennen")
                 if (s.stale && s.lastReceived > s.staleSince) recover(s)
-                val quietProbe = s.quietProbeAt
-                if (quietProbe > s.lastReceived && now - quietProbe > QUIET_REPLY_MS) {
-                    Log.i(TAG, "${s.shortId} antwortet nach Stille nicht (${s.kind.label}) — Verbindung getrennt")
-                    s.close()
-                    break
+                val call = inCall(s)
+                val dead = if (call) minOf(LinkTiming.CALL_DEAD_MS, profile.deadAfterMs) else profile.deadAfterMs
+                val state = LinkTiming.State(s.lastReceived, s.lastSent, s.lastPing, s.quietProbeAt)
+                when (LinkTiming.check(now, state, profile, pinger, dead)) {
+                    LinkTiming.Action.CLOSE -> {
+                        Log.i(TAG, "${s.shortId} antwortet nach Stille nicht (${s.kind.label}) — Verbindung getrennt")
+                        s.close()
+                        break
+                    }
+                    LinkTiming.Action.PROBE -> if (s.sendSignal(FrameType.PING, ByteArray(0))) {
+                        Log.d(TAG, "Seit ${(now - s.lastReceived) / 1000} s nichts von ${s.shortId} — nachfragen")
+                        s.quietProbeAt = now
+                        s.lastPing = now
+                    }
+                    // Im Anruf pingt watchCall ohnehin jede Sekunde.
+                    LinkTiming.Action.PING -> if (!call && s.sendSignal(FrameType.PING, ByteArray(0))) s.lastPing = now
+                    LinkTiming.Action.NONE -> Unit
                 }
-                if (inCall(s)) {
+                if (call) {
                     watchCall(s, now)
-                    lastPing = now
+                    s.lastPing = now
+                    s.awaitPoke(CALL_TICK_MS)
                     continue
                 }
                 s.callWatchSince = 0
@@ -861,18 +978,19 @@ class MeshEngine(
                     }
                     continue
                 }
-                if (now - lastPing >= KEEPALIVE_MS) {
-                    s.send(FrameType.PING)
-                    lastPing = now
-                }
+                var next = LinkTiming.nextCheck(LinkTiming.State(s.lastReceived, s.lastSent, s.lastPing, s.quietProbeAt), profile, pinger, dead)
+                if (sent > s.lastReceived) next = minOf(next, sent + SEND_PROBE_MS + 1)
+                s.awaitPoke(next - clock())
             }
         }
         scope.launch { runCatching { onLinkUp(s) }.onFailure { Log.w(TAG, "Abgleich", it) } }
         try {
-            withContext(Dispatchers.IO) {
+            withContext(readers) {
                 while (!s.closed) {
                     val frame = s.link.receive()
-                    s.lastReceived = System.currentTimeMillis()
+                    s.lastReceived = clock()
+                    // Eine hängende Verbindung meldet sich wieder: gleich weiter auf ihr, nicht erst bei der nächsten Prüfung.
+                    if (s.stale && s.lastReceived > s.staleSince) recover(s)
                     handleFrame(s, frame)
                 }
             }
@@ -930,20 +1048,23 @@ class MeshEngine(
         val direct = envelopes.idsForTag(s.tag, now).take(DIRECT_PUSH_LIMIT).toSet()
         direct.forEach { sendEnvelope(s, it) }
         // 2. Inventar: Weiterleitende holen sich alles, die anderen nur, was an eines
-        //    ihrer Pseudonyme geht (das können wir ihnen nicht ansehen).
-        val entries = envelopes.headers(now).filter { it.id !in direct && it.receivedFrom != s.key }
+        //    ihrer Pseudonyme geht (das können wir ihnen nicht ansehen). Fremde Umschläge (zum Weiterreichen) nur an
+        //    Geräte in der Nähe – über den Mesh-Node zöge das sonst den ganzen Speicher für andere durchs Mobilnetz.
+        val entries = envelopes.headers(now).filter { it.id !in direct && it.receivedFrom != s.key && (it.own || s.kind.nearby) }
         entries.chunked(INVENTORY_CHUNK).forEach { chunk ->
             s.send(FrameType.INVENTORY, packInventory(chunk.map { it.id to it.tag }))
         }
-        // 3. Zustellquittungen, damit die Gegenseite Zugestelltes verwerfen kann.
+        // 3. Zustellquittungen, damit die Gegenseite Zugestelltes verwerfen kann – nur, was seit dem letzten Abgleich
+        //    dazukam (auch über einen Neustart hinweg, siehe doneSyncFile).
+        loadDoneSync()
         val since = doneSyncedUntil[s.key] ?: 0L
         val chunks = tombstones.since(since, now, DONE_SYNC_LIMIT).chunked(INVENTORY_CHUNK)
-        if (chunks.isEmpty()) doneSyncedUntil[s.key] = now
+        if (chunks.isEmpty()) markDoneSynced(s.key, now)
         chunks.forEachIndexed { i, chunk ->
             // Erst als erledigt merken, wenn der letzte Frame wirklich raus ist — sonst gehen
             // Quittungen verloren, wenn die Verbindung kurz danach ersetzt wird.
             s.send(FrameType.DONE, packDone(chunk.map { it.id to it.ackSecret!! })) {
-                if (i == chunks.lastIndex) doneSyncedUntil[s.key] = now
+                if (i == chunks.lastIndex) markDoneSynced(s.key, now)
             }
         }
         // 4. Profil- und Bannerbild nachladen, wenn sie sich geändert haben.
@@ -957,7 +1078,8 @@ class MeshEngine(
     private suspend fun handleFrame(s: Session, frame: Frame) {
         when (frame.type) {
             // Mit Vorrang: hinter einer langen Warteschlange hielte uns die Gegenseite sonst für tot.
-            FrameType.PING -> s.sendSignal(FrameType.PONG, ByteArray(0))
+            // Mehrere PINGs hintereinander: ein PONG reicht (sonst wüchse die Schlange, wenn die Gegenseite nicht liest).
+            FrameType.PING -> s.sendPong()
             FrameType.PONG -> Unit
             FrameType.ENVELOPE -> handleEnvelope(s, frame.body)
             FrameType.INVENTORY -> handleInventory(s, frame.body)
@@ -1041,7 +1163,7 @@ class MeshEngine(
         }
         // Mit Pseudonymen alles anfordern wie ein Weiterleitender: sonst verriete die
         // Auswahl, welche Pseudonym-Tags zu diesem Gerät gehören.
-        val wantAll = callbacks.relayEnabled() || ownTags.size > 1
+        val wantAll = relayAllowed(s) || ownTags.size > 1
         val want = entries.filter { (id, tag) ->
             id !in have && id !in coverSeen && (ownTags.containsKey(tag) || wantAll)
         }.map { it.first }
@@ -1113,7 +1235,7 @@ class MeshEngine(
                 return
             }
 
-            if (!callbacks.relayEnabled()) {
+            if (!relayAllowed(s)) {
                 // Nur zur Tarnung angefordert (siehe handleInventory): verwerfen, nicht erneut holen.
                 if (coverSeen.size > COVER_SEEN_MAX) coverSeen.clear()
                 coverSeen += id
@@ -1135,7 +1257,7 @@ class MeshEngine(
                 storedAt = now,
             )
             envelopes.insert(entity)
-            enforceRelayLimit()
+            enforceRelayLimit(added = entity.size.toLong())
             distribute(entity, exclude = s)
         }
     }
@@ -1153,6 +1275,7 @@ class MeshEngine(
                     continue
                 }
                 envelopes.delete(id)
+                if (!entity.own) relayBytes.updateAndGet { if (it < 0) it else maxOf(0L, it - entity.size) }
                 tombstones.insert(TombstoneEntity(id, secret, now, entity.expiresAt))
                 if (entity.own) callbacks.onEnvelopeDelivered(id)
                 confirmed += id to secret
@@ -1164,17 +1287,23 @@ class MeshEngine(
         }
     }
 
-    /** Neuen Umschlag an passende Verbindungen verteilen. */
+    /** Neuen Umschlag an passende Verbindungen verteilen – fremde zum Weiterreichen nur an Geräte in der Nähe. */
     private suspend fun distribute(entity: EnvelopeEntity, exclude: Session?) {
         for (s in sessions.values) {
             if (s === exclude || entity.id in s.known) continue
             if (s.tag == entity.tag) {
                 sendEnvelope(s, entity.id)
-            } else {
+            } else if (entity.own || s.kind.nearby) {
                 s.send(FrameType.INVENTORY, packInventory(listOf(entity.id to entity.tag)))
             }
         }
     }
+
+    /**
+     * Weiterreichen für andere („Nachrichten für andere“) nur über Verbindungen in der Nähe: über den Mesh-Node erreicht der
+     * Empfänger den Absender selbst, und das Mobilnetz trüge sonst bis zum ganzen Speicher für andere.
+     */
+    private fun relayAllowed(s: Session): Boolean = s.kind.nearby && callbacks.relayEnabled()
 
     /** Eigene, frisch erzeugte Umschläge losschicken. */
     fun announce(envelopeIds: List<String>) {
@@ -1347,13 +1476,23 @@ class MeshEngine(
         }
     }
 
-    private suspend fun enforceRelayLimit() {
+    /**
+     * Speicher für andere begrenzen. Die Summe wird mitgezählt ([relayBytes], [added] = eben gespeichert) statt je Umschlag
+     * über alle Zeilen summiert; erst über der Grenze zählt die Datenbank nach und räumt bis [RELAY_LOW_WATER] auf – so
+     * folgt nicht auf jeden weiteren Umschlag gleich die nächste Runde. [recount]: Summe neu aus der Datenbank.
+     */
+    private suspend fun enforceRelayLimit(added: Long = 0, recount: Boolean = false) {
         val limit = callbacks.relayLimitBytes()
+        val known = relayBytes.get()
+        val estimate = if (recount || known < 0) envelopes.relayStats().bytes.also { relayBytes.set(it) } else relayBytes.addAndGet(added)
+        if (estimate <= limit) return
+        val target = (limit * RELAY_LOW_WATER).toLong()
         var stats = envelopes.relayStats()
-        while (stats.bytes > limit && stats.count > 0) {
+        while (stats.bytes > target && stats.count > 0) {
             envelopes.oldestRelayIds(20).forEach { envelopes.delete(it) }
             stats = envelopes.relayStats()
         }
+        relayBytes.set(stats.bytes)
     }
 
     private suspend fun cleanup() {
@@ -1362,11 +1501,43 @@ class MeshEngine(
         if (expired.isNotEmpty()) callbacks.onEnvelopesExpired(expired)
         envelopes.deleteExpired(now)
         tombstones.deleteExpired(now)
-        enforceRelayLimit()
+        // Abgelaufene (und anderswo gelöschte) Umschläge: einmal je Lauf neu zählen.
+        enforceRelayLimit(recount = true)
     }
 
     fun clearRelayStore() {
-        scope.launch { envelopes.clearRelay() }
+        scope.launch {
+            envelopes.clearRelay()
+            relayBytes.set(0)
+        }
+    }
+
+    // ---------------------------------------------------------------- Quittungs-Stand je Gegenstelle
+
+    private suspend fun loadDoneSync() {
+        if (!doneSyncLoaded.compareAndSet(false, true)) return
+        val file = doneSyncFile ?: return
+        val text = withContext(Dispatchers.IO) { runCatching { file.takeIf { it.exists() }?.readText() }.getOrNull() } ?: return
+        DoneSyncMarks.decode(myKey, text).forEach { (key, until) -> doneSyncedUntil.merge(key, until, ::maxOf) }
+    }
+
+    private fun markDoneSynced(key: String, until: Long) {
+        doneSyncedUntil.merge(key, until, ::maxOf)
+        if (doneSyncFile == null || doneSyncSave?.isActive == true) return
+        // Gebündelt schreiben: Viele Verbindungen kurz hintereinander kosten so nur einen Schreibvorgang.
+        doneSyncSave = scope.launch {
+            delay(DONE_SYNC_SAVE_DELAY_MS)
+            saveDoneSync()
+        }
+    }
+
+    private fun saveDoneSync() {
+        val file = doneSyncFile ?: return
+        runCatching {
+            val tmp = File(file.path + ".tmp")
+            tmp.writeText(DoneSyncMarks.encode(myKey, HashMap(doneSyncedUntil)))
+            if (!tmp.renameTo(file)) error("nicht umbenannt")
+        }.onFailure { Log.w(TAG, "Quittungs-Stand nicht gespeichert: ${it.message}") }
     }
 
     // ---------------------------------------------------------------- Kodierung
@@ -1416,9 +1587,25 @@ class MeshEngine(
 
         /** So lange bleibt eine überflüssige Verbindung offen, die eine andere Geräteliste nennt (Listenvergleich). */
         private const val LIST_CHECK_MS = 8_000L
-        private const val KEEPALIVE_MS = 20_000L
-        private const val LINK_TIMEOUT_MS = 70_000L
-        private const val LIVENESS_TICK_MS = 2_000L
+
+        /** Threads für das blockierende Lesen (siehe [readers]) – mehr als Tunnel am Mesh-Node erlaubt sind. */
+        private const val READER_THREADS = 256
+
+        /** So viel Tiefschlaf seit der letzten Prüfung gilt als „das Handy hat geschlafen“ (nur fürs Log). */
+        private const val SLEEP_GAP_MS = 5_000L
+
+        /** Höchstens so viele Anruf-, Funk- und Lebenszeichen-Signale in der Schlange einer Verbindung. */
+        private const val SIGNAL_QUEUE = 256
+
+        /** So viele Umschlag-IDs merkt sich eine Verbindung als „hat die Gegenseite“. */
+        private const val KNOWN_MAX = 20_000
+
+        /** Über der Grenze des Speichers für andere bis auf diesen Anteil aufräumen. */
+        private const val RELAY_LOW_WATER = 0.9
+
+        /** Quittungs-Stand so lange nach der letzten Änderung schreiben. */
+        private const val DONE_SYNC_SAVE_DELAY_MS = 5_000L
+
         /** So lange nach einem gesendeten Umschlag ohne Lebenszeichen wird nachgefragt. */
         private const val SEND_PROBE_MS = 8_000L
         private const val PROBE_TIMEOUT_MS = 5_000L
@@ -1426,8 +1613,6 @@ class MeshEngine(
         /** So lange still: vor dem nächsten Umschlag bzw. beim Öffnen der App erst nachfragen ([Session.quietProbeAt]). */
         private const val QUIET_MS = 15_000L
 
-        /** Antwortfrist darauf – großzügig für Mobilfunk, der erst aus dem Ruhezustand kommt. */
-        private const val QUIET_REPLY_MS = 5_000L
         private const val PROBE_POLL_MS = 100L
 
         /** Anrufverbindung: so oft prüfen, und so lange Stille heißt „hängt“. */

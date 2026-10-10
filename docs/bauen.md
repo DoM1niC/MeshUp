@@ -63,7 +63,11 @@ fehlt, eigene Dateien ersetzen, eigenen Abschnitt im Release-Text aktualisieren)
   die Secrets `RELEASE_KEYSTORE_BASE64` (`base64 -w0 keystore.jks`), `RELEASE_STORE_PASSWORD`,
   `RELEASE_KEY_ALIAS` und `RELEASE_KEY_PASSWORD`; optional `GITEA_TOKEN`, sonst nimmt der Workflow das
   automatische Token. Angehängt werden `meshup-nightly.apk` (fester Link) und `meshup-nightly.json` für das Update
-  in der App: versionCode, versionName, Commit, APK-Name, Größe, SHA-256, Signaturzertifikat und Datum.
+  in der App: versionCode, versionName, Commit, APK-Name, Größe, SHA-256, Signaturzertifikat und Datum. Dazu
+  `meshup-nightly.apk.gz` (gzip, `gz` in der JSON mit Größe und SHA-256 – die App lädt sie bevorzugt und prüft danach
+  die SHA-256 der APK) und, wenn AGP sie erzeugt, die Dex-Metadaten des Baseline-Profils je Android-Bereich
+  (`meshup-nightly-apiNN.dm`, Liste `dm`; die App gibt sie als `meshup.dm` mit in die Installation). Ältere Apps
+  übergehen beide Felder. `mapping.txt` bleibt als Artefakt des Laufs (90 Tage).
 - **[Desktop Nightly](../.gitea/workflows/desktop.yml)** – `npm ci`, `npm test`,
   Wine aus den Ubuntu-Paketen für den Windows-Installer; angehängt werden AppImage, Windows-Installer und die
   Update-Metadaten (`latest-linux.yml`, `latest.yml`, Blockmap). Weitere Secrets braucht er nicht, siehe

@@ -12,7 +12,9 @@ import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
 import eu.threedns.meshup.MeshUpApp
 import eu.threedns.meshup.notifications.Notifier
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
@@ -73,7 +75,7 @@ class MeshService : LifecycleService() {
                     container.battery.exempt,
                 ) { peers, relay, settings, desktop, exempt ->
                     Status(peers.size, relay.count, if (settings.radioEnabled) settings.radioBackgroundChats.size else 0, desktop, noticeOf(exempt, settings.runInBackground))
-                }.distinctUntilChanged().collect { s ->
+                }.distinctUntilChanged().conflate().collect { s ->
                     // Weggewischt: still bleiben – außer der Hinweis zur Akku-Optimierung kommt oder geht. Der Hinweis selbst ist
                     // eine eigene Benachrichtigung: nach dem Bestätigen verschwindet er von allein.
                     if (s.notice != shown) {
@@ -83,6 +85,9 @@ class MeshService : LifecycleService() {
                     shown = s.notice
                     if (dismissed) return@collect
                     container.notifier.post(Notifier.ID_SERVICE, container.notifier.serviceNotification(s.peers, s.relayed, s.radio, s.desktop, s.notice))
+                    // Höchstens einmal je Sekunde neu posten (ein Schub weitergereichter Umschläge ändert die Zahl ständig) –
+                    // Android verwirft sonst Aktualisierungen, womöglich auch die von Chats. Der letzte Stand kommt danach.
+                    delay(NOTIFICATION_INTERVAL_MS)
                 }
             }
         }
@@ -114,6 +119,7 @@ class MeshService : LifecycleService() {
 
     companion object {
         private const val TAG = "MeshService"
+        private const val NOTIFICATION_INTERVAL_MS = 1_000L
 
         /** Die Benachrichtigung wurde weggewischt (ab Android 13) – bis zum nächsten Start bzw. Hinweis nicht wieder zeigen. */
         @Volatile

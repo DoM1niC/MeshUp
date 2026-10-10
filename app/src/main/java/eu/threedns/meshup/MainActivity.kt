@@ -136,6 +136,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        if (!(application as MeshUpApp).ready) {
+            // Eigene Identität vorhanden, aber nicht lesbar: Fehler mit „Erneut versuchen“ statt eines neuen Schlüssels.
+            IdentityErrorActivity.open(this)
+            finish()
+            return
+        }
         val container = container
         // Aus einer anderen App geteilt: Diese Activity läuft dann in deren Aufgabe und beginnt mit
         // der Zielauswahl; nach dem Senden oder Abbrechen geht es zurück (Navigator.onExit).

@@ -13,8 +13,10 @@ import eu.threedns.meshup.data.LocationRequests
 import eu.threedns.meshup.data.db.MessageEntity
 import eu.threedns.meshup.notifications.Notifier
 import eu.threedns.meshup.util.Strings
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -51,7 +53,9 @@ object LocationRequestShare {
         if (request == null || !LocationRequests.canAnswer(request, System.currentTimeMillis())) return Result.NOT_OPEN
         val fix = provider.firstFix() ?: return Result.NO_FIX
         val accuracy = if (fix.hasAccuracy()) fix.accuracy else 0f
-        repo.shareLocationForRequest(requestId, fix.latitude, fix.longitude, accuracy, durationMs) ?: return Result.NOT_OPEN
+        // Versiegeln nicht auf dem Main-Thread (der Dienst ruft hier aus seinem Lebenszyklus auf).
+        withContext(Dispatchers.Default) { repo.shareLocationForRequest(requestId, fix.latitude, fix.longitude, accuracy, durationMs) }
+            ?: return Result.NOT_OPEN
         return Result.SHARED
     }
 

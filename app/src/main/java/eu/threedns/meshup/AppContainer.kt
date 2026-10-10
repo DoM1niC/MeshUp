@@ -52,6 +52,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -144,6 +145,17 @@ class AppContainer(val app: Application) {
         appScope,
         send = { peer, type, body -> engineRef.sendDevicesFrame(peer, type, body) },
     )
+
+    /**
+     * Start: Datenbank öffnen (nach einem Update samt Migrationen), Pseudonyme entsiegeln, Gerätelisten laden und die eigene
+     * prüfen – im Hintergrund, während der Hauptthread die übrigen Teile baut. Der Start-Block unten wartet darauf, bevor
+     * irgendetwas verbindet oder Listen braucht (siehe dort).
+     */
+    private val preload = appScope.async(Dispatchers.IO) {
+        identities.load()
+        deviceLists.load()
+        deviceLists.ensureOwn()
+    }
     val outbox = Outbox(db, local.device, settings, media, deviceLists) { engineRef }
     val compressor = MediaCompressor(app)
     val mediaExport = MediaExport(app)
@@ -234,16 +246,16 @@ class AppContainer(val app: Application) {
     val netContactBook = eu.threedns.meshup.networks.NetContactBook(networks, appScope)
 
     /** Nachrichten über das Teilen-Menü von Android an andere Apps. */
-    val shareOut = eu.threedns.meshup.share.ShareOut(app, db) { transfers }
+    val shareOut by lazy { eu.threedns.meshup.share.ShareOut(app, db) { transfers } }
 
     /** An MeshUp Geteiltes (Text, Fotos, Videos, Dateien) bis zum Senden. */
     val shareInbox = eu.threedns.meshup.share.ShareInbox(app, appScope)
 
     /** Hinweise beim Teilen und Weiterleiten – im Hintergrund als stille Benachrichtigung statt eines verworfenen Toasts. */
-    val shareHints = eu.threedns.meshup.share.ShareHints(app)
+    val shareHints by lazy { eu.threedns.meshup.share.ShareHints(app) }
 
     /** Teilen an mehrere Chats auf einmal – läuft im Hintergrund weiter. */
-    val shareSender = eu.threedns.meshup.share.ShareSender(app, repository, settings, shareInbox, mediaPrep, appScope, shareHints)
+    val shareSender by lazy { eu.threedns.meshup.share.ShareSender(app, repository, settings, shareInbox, mediaPrep, appScope, shareHints) }
 
     /** Startbildschirm-Widgets: Daten als Flow, gedrosselt aktualisiert bei jeder Änderung (nur, wenn es Widgets gibt). */
     val widgets = eu.threedns.meshup.widget.WidgetSource(app, db, stories, settings, appScope, repository.sharedChatList)
@@ -366,7 +378,7 @@ class AppContainer(val app: Application) {
     /** Musik und andere Tondateien aus Datei-Nachrichten (ExoPlayer, auch während sie noch laden). */
     val musicPlayer = MusicPlayer(app, transfers, audioSources)
     val voiceSession = VoiceMediaSession(app, voicePlayer, musicPlayer, audioTags, repository, settings)
-    val voiceRecorder = VoiceRecorder(app, media)
+    val voiceRecorder by lazy { VoiceRecorder(app, media) }
     /**
      * Anrufe. Mehrgeräte: Es klingelt auf allen passenden Geräten eines Kontos, Signale von Zweitgeräten gelten für ihr
      * Konto; die gespeicherten Fähigkeiten der Kontakte sagen, wer Mehrgeräte-Anrufe versteht.
@@ -433,11 +445,15 @@ class AppContainer(val app: Application) {
         engine.pseudonyms = pseudonymDevices
         // Phase 8: neuere eigene Listen, die nicht dieses Gerät signiert hat (übertragen, übernommen, ersetzt).
         deviceLists.ownListGuard = handover::guard
+        // Quittungs-Stand je Gegenstelle über Neustarts hinweg (MeshEngine.doneSyncFile) – vor dem ersten Verbinden.
+        engine.doneSyncFile = media.stateFile("done-sync")
         val handoverChanged = runBlocking {
-            identities.load()
-            // Geräte vor dem ersten Verbindungsaufbau zuordnen können; das Hello nennt die eigene Liste.
-            deviceLists.load()
-            deviceLists.ensureOwn()
+            // Pseudonyme und Gerätelisten (preload, im Hintergrund begonnen) vor dem ersten Verbindungsaufbau: Geräte zuordnen
+            // können, das Hello nennt die eigene Liste, an Pseudonyme adressierte Umschläge werden geöffnet statt
+            // weitergeleitet. Meist ist das längst fertig; erst danach geht es hier weiter (Engine, Transporte, Dienste).
+            preload.await()
+            // Was vor dem Setzen von onIdentity geladen wurde, der Engine nachmelden (doppelt schadet nicht).
+            identities.loadedKeys().forEach { engine.addIdentity(it) }
             // Erster Start nach dem Koppeln: neue Liste mit diesem Gerät und die Konto-Einstellungen des Hauptgeräts.
             eu.threedns.meshup.devices.PairingArchive.applyPending(this@AppContainer, ownDeviceNotes)
             // Erster Start nach einem Wechsel des Hauptgeräts bzw. dem Wiederherstellen eines Backups des Hauptgeräts.
@@ -786,6 +802,13 @@ class MeshController(private val c: AppContainer) {
         val s = c.settings.settings.value
         // Push und Hintergrund aus: ein verspäteter Weckruf an die alte Adresse – im Hintergrund läuft dann nichts.
         if (!s.onboarded || (!pushMode && !s.runInBackground)) return
+        // Bis die Verbindungen stehen, darf die CPU nicht gleich wieder schlafen (sonst stehen Wartezeiten wie Backoff und
+        // Handshake still) – mit fester Grenze statt Freigabe von Hand; danach hält der Dienst bzw. SleepPolicy die App wach.
+        runCatching {
+            c.app.getSystemService(android.os.PowerManager::class.java)
+                ?.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "MeshUp:push-wake")
+                ?.acquire(30_000L)
+        }
         woke(WakeLog.Trigger.PUSH)
         // Der Verteiler bzw. eine FCM-Nachricht hoher Priorität erlaubt für einige Sekunden den Start des Dienstes.
         if (!MeshService.start(c.app)) c.engine.start()

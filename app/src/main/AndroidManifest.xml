@@ -212,6 +212,13 @@
             android:exported="false"
             android:targetActivity=".MainActivity" />
 
+        <!-- Eigene Identität vorhanden, aber nicht lesbar (Android Keystore): Fehler mit „Erneut versuchen“ statt eines neuen Schlüssels. -->
+        <activity
+            android:name=".IdentityErrorActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@style/Theme.MeshUp" />
+
         <!-- Neustart nach dem Wiederherstellen eines Kontos (eigener Prozess). -->
         <activity
             android:name=".RestartActivity"
@@ -330,8 +337,11 @@
             android:exported="false"
             android:foregroundServiceType="phoneCall|microphone|camera|mediaProjection" />
 
+        <!-- Aus, bis „Mein Code“ offen ist (contact.NfcContact.preferSharing): sonst startete jedes fremde NFC-Lesegerät, das
+             ein NDEF-Tag sucht, die App – auch bei gesperrtem Gerät. -->
         <service
             android:name=".contact.ContactCardApduService"
+            android:enabled="false"
             android:exported="true"
             android:permission="android.permission.BIND_NFC_SERVICE">
             <intent-filter>
@@ -445,6 +455,19 @@
                 <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
             </intent-filter>
         </activity>
+
+        <!-- WorkManager braucht nur Glance (Widgets): nicht bei jedem Prozessstart über androidx.startup anwerfen, sondern erst
+             beim ersten Gebrauch (MeshUpApp ist Configuration.Provider). Die übrigen Initializer (Lebenszyklus, Profile) bleiben. -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.work.WorkManagerInitializer"
+                android:value="androidx.startup"
+                tools:node="remove" />
+        </provider>
 
         <provider
             android:name="androidx.core.content.FileProvider"

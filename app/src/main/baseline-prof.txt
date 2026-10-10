@@ -1,0 +1,32 @@
+# Baseline-Profil von MeshUp: Startpfad vorab kompilieren (Platzhalter-Regeln, bis ein gemessenes Profil vorliegt).
+# AGP erweitert die Platzhalter beim Release-Build (expandReleaseArtProfileWildcards), R8 schreibt die Namen um; das
+# Ergebnis landet als assets/dexopt/baseline.prof in der APK und als .dm daneben (Update in der App, siehe AppUpdater).
+# Syntax: H = heiß, S = beim Start, P = nach dem Start; „*“ ohne „/“, „**“ über Pakete hinweg.
+
+# Wurzelpaket: Application, AppContainer, MainActivity, MeshController
+HSPLeu/threedns/meshup/*;->**(**)**
+Leu/threedns/meshup/*;
+
+# Daten: Einstellungen, Identität, Datenbank (Room), Chats
+HSPLeu/threedns/meshup/data/**;->**(**)**
+Leu/threedns/meshup/data/**;
+
+# Schlüssel und Krypto
+HSPLeu/threedns/meshup/crypto/**;->**(**)**
+Leu/threedns/meshup/crypto/**;
+
+# Mesh: Engine, Transporte, Protokoll
+HSPLeu/threedns/meshup/mesh/**;->**(**)**
+Leu/threedns/meshup/mesh/**;
+
+# Erster Bildschirm: Chatliste und Design
+HSPLeu/threedns/meshup/ui/home/**;->**(**)**
+Leu/threedns/meshup/ui/home/**;
+HSPLeu/threedns/meshup/ui/theme/**;->**(**)**
+Leu/threedns/meshup/ui/theme/**;
+
+# BouncyCastle: X25519 (Noise, Umschläge) und Ed25519 (Gerätelisten, XEdDSA)
+HSPLorg/bouncycastle/math/ec/rfc7748/**;->**(**)**
+Lorg/bouncycastle/math/ec/rfc7748/**;
+HSPLorg/bouncycastle/math/ec/rfc8032/**;->**(**)**
+Lorg/bouncycastle/math/ec/rfc8032/**;
