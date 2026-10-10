@@ -174,6 +174,13 @@ test('Verlauf: Vorschaubilder gleichzeitig, aber höchstens vier', async (t) => 
   for (const e of bf.payload.events) assert.ok(payload.decodePayload(e.inner).file.thumbnail?.length > 0);
   assert.ok(Date.now() - started < 1500, 'nicht nacheinander (9 × 200 ms)');
   assert.ok(ctx.bridge.maxActiveGets <= 4 && ctx.bridge.maxActiveGets >= 2, `gleichzeitig ${ctx.bridge.maxActiveGets}`);
+  // Mehrere Verläufe hintereinander: höchstens einer voraus – es bleibt bei vier gleichzeitig.
+  const more = ['$bfx', '$bfy', '$bfz'].map((p, k) =>
+    events.map((e, i) => ({ ...e, eventId: `${p}${i}:${SERVER}`, inner: { ...e.inner, media: { ...e.inner.media, thumb: ctx.bridge.addMedia(jpeg(2100 + 10 * k + i), 'image/jpeg', { delayMs: 100 }) } } })),
+  );
+  for (const evs of more) ctx.bridge.emitDurable('net.backfill', { chatId: ctx.chatId, events: evs, forward: true });
+  await ctx.a.waitFor((p) => p.$type === 'net-bf' && p.events.some((e) => e.eventId === `$bfz8:${SERVER}`), 8000, 'letzter Verlauf');
+  assert.ok(ctx.bridge.maxActiveGets <= 4, `gleichzeitig ${ctx.bridge.maxActiveGets}`);
 });
 
 test('Profilbild zu groß: too_large, nicht gemerkt, eine Weile nicht erneut geholt', async (t) => {

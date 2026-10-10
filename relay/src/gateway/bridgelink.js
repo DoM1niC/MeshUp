@@ -123,8 +123,9 @@ class BridgeLink extends EventEmitter {
     this.jobs = [];
     this.jobHead = 0;
     this.jobCursor = 0;
-    /** Nachrichten mit laufender oder fertiger, aber noch nicht abgeholter Vorarbeit. */
+    /** Nachrichten mit laufender oder fertiger, aber noch nicht abgeholter Vorarbeit (davon Verlauf). */
     this.preparing = 0;
+    this.preparingBackfills = 0;
     /** Zähler der Verbindungen und die, auf der eine Verarbeitung scheiterte – deren übrige Nachrichten kommen neu. */
     this.generation = 0;
     this.failedGeneration = -1;
@@ -316,12 +317,18 @@ class BridgeLink extends EventEmitter {
     }
   }
 
-  /** Vorarbeit für die nächsten Nachrichten anstoßen, solange höchstens lookahead davon offen sind. */
+  /**
+   * Vorarbeit für die nächsten Nachrichten anstoßen, solange höchstens lookahead davon offen sind. Verlauf (net.backfill,
+   * bis zu 49 Ereignisse mit Vorschaubildern) höchstens einer voraus – ein weiterer bekommt seine Vorarbeit erst, wenn er
+   * an der Reihe ist; die Nachrichten danach überspringen ihn dabei nicht.
+   */
   prepareAhead() {
     if (!this.onPrepare) return;
     while (this.preparing < this.lookahead && this.jobCursor < this.jobs.length) {
       const job = this.jobs[this.jobCursor++];
-      if (!job.checked) this.prepare(job);
+      if (job.checked) continue;
+      if (job.msg?.t === 'net.backfill' && this.preparingBackfills >= 1) continue;
+      this.prepare(job);
     }
   }
 
@@ -341,11 +348,15 @@ class BridgeLink extends EventEmitter {
     });
     job.counted = true;
     this.preparing++;
+    if (job.msg.t === 'net.backfill') this.preparingBackfills++;
   }
 
   /** Nachricht ist durch (übernommen, doppelt oder gescheitert): Platz für die Vorarbeit der nächsten. */
   consume(job) {
-    if (job.counted) this.preparing--;
+    if (job.counted) {
+      this.preparing--;
+      if (job.msg?.t === 'net.backfill') this.preparingBackfills--;
+    }
     job.counted = false;
     job.early = null;
     job.msg = null;
