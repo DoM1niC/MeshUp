@@ -78,6 +78,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
@@ -164,6 +166,7 @@ fun ChatInputBar(
     val cancelThreshold = with(density) { 110.dp.toPx() }
     val lockThreshold = with(density) { 90.dp.toPx() }
     val callbacks by rememberUpdatedState(record)
+    val recordFrame = remember { WindowFrame() }
     // Formatierung wie bei WhatsApp: Live-Vorschau (Markierungen schwächer) und Formate im Menü der Textauswahl.
     val formatActions = rememberFormatActions()
     val onSurface = MaterialTheme.colorScheme.onSurface
@@ -334,9 +337,13 @@ fun ChatInputBar(
             // Die Geste misst ein fester Rahmen an der Stelle des Knopfs, sichtbar wandert nur der Knopf mit
             // dem Finger. Säße die Erkennung auf dem wandernden Knopf, verschöbe sich ihr Bezugspunkt mit –
             // dann zählte nur gut die Hälfte des Wegs, und zum Einrasten müsste man doppelt so weit ziehen.
+            // Gemessen wird im Fenster, nicht im Rahmen: Geht beim Aufnehmen die Tastatur zu (das Eingabefeld verliert den
+            // Fokus) oder wischt man sie weg, rutscht die Eingabezeile samt Rahmen unter dem ruhenden Finger nach unten –
+            // im Rahmen gemessen sähe das wie ein Zug nach oben aus und rastete die Aufnahme ein.
             Box(
                 Modifier
                     .size(48.dp)
+                    .onGloballyPositioned { recordFrame.coords = it }
                     .then(
                         if (showSend) {
                             Modifier
@@ -344,6 +351,7 @@ fun ChatInputBar(
                             Modifier.pointerInput(Unit) {
                                 awaitEachGesture {
                                     val down = awaitFirstDown()
+                                    val start = recordFrame.toWindow(down.position)
                                     if (!callbacks.onStart()) return@awaitEachGesture
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                     var result = 0 // 0 senden, 1 abbrechen, 2 einrasten
@@ -351,7 +359,7 @@ fun ChatInputBar(
                                         val event = awaitPointerEvent()
                                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                                         if (!change.pressed) break
-                                        drag = change.position - down.position
+                                        drag = recordFrame.toWindow(change.position) - start
                                         change.consume()
                                         if (drag.x < -cancelThreshold) {
                                             result = 1
@@ -414,6 +422,13 @@ fun ChatInputBar(
             }
         }
     }
+}
+
+/** Lage eines Rahmens im Fenster – für Gesten, die Verschiebungen des Layouts nicht als Fingerbewegung zählen sollen. */
+private class WindowFrame {
+    var coords: LayoutCoordinates? = null
+
+    fun toWindow(local: Offset): Offset = coords?.takeIf { it.isAttached }?.localToWindow(local) ?: local
 }
 
 @Composable
