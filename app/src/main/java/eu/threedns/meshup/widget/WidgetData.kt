@@ -143,6 +143,7 @@ object WidgetTexts {
         ConversationType.GROUP -> row.conversation.title?.takeIf { it.isNotBlank() } ?: texts.get(R.string.home_group)
         // Netz-Chat: Name laut Bridge (Einzelchat: Kontakt, Gruppe: Gruppenname) – x:-IDs haben keinen MeshUp-Kontakt.
         ConversationType.NETWORK -> row.conversation.title?.takeIf { it.isNotBlank() }
+            ?: row.peerName?.takeIf { it.isNotBlank() && row.conversation.peerKey != null }
             ?: texts.get(if (row.conversation.peerKey == null) R.string.home_group else R.string.net_unknown_contact)
         else -> row.peerAlias?.takeIf { it.isNotBlank() } ?: row.peerName?.takeIf { it.isNotBlank() }
             ?: ChatRepository.fallbackName(row.conversation.peerKey.orEmpty())

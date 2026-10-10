@@ -283,7 +283,10 @@ private fun typingText(row: ChatListRow, typing: Map<String, TypingState>, netTy
 fun ChatListRow.title(): String = when (conversation.type) {
     ConversationType.GROUP -> conversation.title ?: Strings.get(R.string.home_group)
     // Netz-Chat: Name laut Bridge (Einzelchat: Kontakt, Gruppe: Gruppenname).
-    ConversationType.NETWORK -> conversation.title?.takeIf { it.isNotBlank() } ?: Strings.get(if (conversation.peerKey == null) R.string.home_group else R.string.net_unknown_contact)
+    // Einzelchat ohne Namen der Bridge (etwa Discord): der Name des Kontakts im Netz (peerName aus ext_contacts).
+    ConversationType.NETWORK -> conversation.title?.takeIf { it.isNotBlank() }
+        ?: peerName?.takeIf { it.isNotBlank() && conversation.peerKey != null }
+        ?: Strings.get(if (conversation.peerKey == null) R.string.home_group else R.string.net_unknown_contact)
     ConversationType.BROADCAST -> eu.threedns.meshup.data.Broadcasts.title(conversation.title, memberCount)
     else -> peerAlias?.takeIf { it.isNotBlank() } ?: peerName?.takeIf { it.isNotBlank() }
         ?: ChatRepository.fallbackName(conversation.peerKey ?: "")

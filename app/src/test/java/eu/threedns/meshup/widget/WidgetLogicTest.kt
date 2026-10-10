@@ -19,6 +19,7 @@ class WidgetLogicTest {
             R.string.home_file, R.string.data_file -> "Datei"
             R.string.home_location -> "Standort"
             R.string.home_group -> "Gruppe"
+            R.string.net_unknown_contact -> "Unbekannt"
             R.string.home_you_deleted_message -> "Du hast diese Nachricht gelöscht"
             R.string.home_message_deleted -> "Diese Nachricht wurde gelöscht"
             R.string.home_search_you -> "Du: %1\$s".format(*args)
@@ -137,5 +138,9 @@ class WidgetLogicTest {
         assertEquals("Wandergruppe", WidgetTexts.title(fx.netGroup("g1", 1, "Wandergruppe"), texts))
         val unnamed = fx.netGroup("g2", 1, "x").let { it.copy(conversation = it.conversation.copy(title = null)) }
         assertEquals("Gruppe", WidgetTexts.title(unnamed, texts))
+        // Einzelchat im Netz ohne Namen der Bridge (Discord): der Name des Kontakts im Netz.
+        val dm = fx.netDm("d1", fx.ghost("7"), 1, "x").let { it.copy(conversation = it.conversation.copy(title = ""), peerName = "Mia") }
+        assertEquals("Mia", WidgetTexts.title(dm, texts))
+        assertEquals("Unbekannt", WidgetTexts.title(dm.copy(peerName = null), texts))
     }
 }

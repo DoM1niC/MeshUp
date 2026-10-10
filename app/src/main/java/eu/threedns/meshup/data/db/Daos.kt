@@ -205,7 +205,7 @@ interface ConversationDao {
           m.text AS lastText, m.kind AS lastKind, m.outgoing AS lastOutgoing, m.status AS lastStatus,
           m.deleted AS lastDeleted, m.senderKey AS lastSenderKey,
           COALESCE(sc.alias, NULLIF(sc.name, ''), NULLIF(gm.name, ''), xs.name) AS lastSenderName,
-          p.name AS peerName, p.alias AS peerAlias, COALESCE(p.avatarPath, xp.avatarPath) AS peerAvatar, p.saved AS peerSaved,
+          COALESCE(NULLIF(p.name, ''), xp.name) AS peerName, p.alias AS peerAlias, COALESCE(p.avatarPath, xp.avatarPath) AS peerAvatar, p.saved AS peerSaved,
           f.name AS lastFileName, f.mime AS lastFileMime, f.fileId AS lastFileId, (f.complete OR f.own) AS lastFileReady, f.size AS lastFileSize,
           m.viewOnce AS lastViewOnce, m.radio AS lastRadio, m.videoNote AS lastVideoNote,
           (SELECT COUNT(*) FROM group_members bm WHERE bm.groupId = c.id) AS memberCount,

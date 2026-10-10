@@ -801,7 +801,8 @@ internal class DesktopApi(
         val group = c.type == ConversationType.GROUP || (network && c.peerKey == null)
         val broadcast = c.type == ConversationType.BROADCAST
         val title = when {
-            network -> c.title?.takeIf { it.isNotBlank() } ?: Strings.get(if (group) R.string.data_group else R.string.net_unknown_contact)
+            network -> c.title?.takeIf { it.isNotBlank() } ?: row.peerName?.takeIf { it.isNotBlank() && !group }
+                ?: Strings.get(if (group) R.string.data_group else R.string.net_unknown_contact)
             group -> c.title ?: Strings.get(R.string.data_group)
             broadcast -> Broadcasts.title(c.title, row.memberCount)
             else -> row.peerAlias?.takeIf { it.isNotBlank() } ?: row.peerName?.takeIf { it.isNotBlank() } ?: ChatRepository.fallbackName(c.peerKey ?: c.id)
