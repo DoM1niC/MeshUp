@@ -14,6 +14,7 @@ import android.net.NetworkRequest
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.os.Build
+import android.os.SystemClock
 import android.util.Log
 import eu.threedns.meshup.mesh.LinkHost
 import eu.threedns.meshup.mesh.Transport
@@ -98,7 +99,7 @@ class TcpTransport(
     private class Endpoint(
         val shortId: String,
         @Volatile var service: NsdServiceInfo,
-        val firstSeen: Long = System.currentTimeMillis(),
+        val firstSeen: Long = SystemClock.elapsedRealtime(),
     ) {
         @Volatile var address: InetSocketAddress? = null
         @Volatile var lastAttempt = 0L
@@ -115,6 +116,8 @@ class TcpTransport(
 
     private val endpoints = ConcurrentHashMap<String, Endpoint>()
     private val manual = ConcurrentHashMap<String, ManualEndpoint>()
+    private val wakeup = Wakeup()
+    private val schedule = ConnectSchedule(BASE_BACKOFF_MS, MAX_BACKOFF_MS, YIELD_MS)
 
     val port: Int get() = server?.localPort ?: 0
 
@@ -139,6 +142,9 @@ class TcpTransport(
             if (hasPermission(context)) startNsd(ss.localPort)
             registerNetworkCallback()
             updateState()
+            // Abgerissene Verbindung bzw. ein Anruf beginnt (dann öfter versuchen): gleich neu rechnen.
+            launch { host.linkLost.collect { wakeup.poke() } }
+            launch { host.callPeers.collect { wakeup.poke() } }
             connectLoop()
         }
     }
@@ -186,17 +192,26 @@ class TcpTransport(
         socket.keepAlive = true
     }
 
+    /**
+     * Wählt gefundene und feste Adressen nach Fristen an statt im festen Takt: schläft bis zum nächsten fälligen Versuch,
+     * bis mDNS ein Gerät meldet, eine Verbindung abreißt oder ein Anruf beginnt. Feste Adressen können sich in den
+     * Einstellungen ändern, ohne dass wir davon hören – ohne Frist wird deshalb nach [IDLE_CHECK_MS] nachgesehen.
+     */
     private suspend fun connectLoop() {
         while (scope != null) {
-            val now = System.currentTimeMillis()
+            val now = SystemClock.elapsedRealtime()
+            var next = Long.MAX_VALUE
             // Läuft ein Anruf über den Mesh-Node, das Gegenüber im WLAN öfter versuchen: direkt ist besser.
             val callShortIds = host.callPeers.value.mapTo(HashSet()) { shortIdOf(it.hexToBytes()) }
             for (ep in endpoints.values) {
                 if (ep.connecting || host.hasLink(ep.shortId, TransportKind.LAN)) continue
-                val wait = backoff(ep.failures).let { if (ep.shortId in callShortIds) minOf(it, CALL_BACKOFF_MS) else it }
-                if (now - ep.lastAttempt < wait) continue
+                val wait = schedule.backoff(ep.failures).let { if (ep.shortId in callShortIds) minOf(it, CALL_BACKOFF_MS) else it }
                 // Gleichzeitiges Wählen vermeiden: die größere Kurz-ID wartet kurz.
-                if (!host.shouldInitiateFirst(ep.shortId) && now - ep.firstSeen < YIELD_MS) continue
+                val due = schedule.dueAt(ep.lastAttempt, ep.failures, ep.firstSeen, host.shouldInitiateFirst(ep.shortId), wait)
+                if (now < due) {
+                    next = minOf(next, due)
+                    continue
+                }
                 ep.connecting = true
                 ep.lastAttempt = now
                 scope?.launch {
@@ -205,6 +220,7 @@ class TcpTransport(
                         ep.failures = if (ok) 0 else ep.failures + 1
                     } finally {
                         ep.connecting = false
+                        wakeup.poke()
                     }
                 }
             }
@@ -212,7 +228,11 @@ class TcpTransport(
                 val ep = manual.getOrPut(address) { ManualEndpoint() }
                 val known = ep.key
                 if (ep.connecting || (known != null && host.hasLinkToKey(known))) continue
-                if (now - ep.lastAttempt < backoff(ep.failures)) continue
+                val due = ep.lastAttempt + schedule.backoff(ep.failures)
+                if (now < due) {
+                    next = minOf(next, due)
+                    continue
+                }
                 ep.connecting = true
                 ep.lastAttempt = now
                 scope?.launch {
@@ -222,15 +242,15 @@ class TcpTransport(
                         ep.failures = if (key != null) 0 else ep.failures + 1
                     } finally {
                         ep.connecting = false
+                        wakeup.poke()
                     }
                 }
             }
             manual.keys.retainAll(manualPeers())
-            delay(LOOP_MS)
+            val wait = if (next == Long.MAX_VALUE) IDLE_CHECK_MS else (next - SystemClock.elapsedRealtime()).coerceIn(MIN_WAIT_MS, IDLE_CHECK_MS)
+            wakeup.await(wait)
         }
     }
-
-    private fun backoff(failures: Int): Long = minOf(MAX_BACKOFF_MS, BASE_BACKOFF_MS shl minOf(failures, 5))
 
     private suspend fun connectEndpoint(ep: Endpoint): Boolean {
         val address = ep.address ?: resolve(ep.service)?.also { ep.address = it } ?: return false
@@ -311,6 +331,7 @@ class TcpTransport(
                 if (existing == null) {
                     Log.d(TAG, "Gefunden: ${info.serviceName}")
                     endpoints[id] = Endpoint(id, info)
+                    wakeup.poke()
                 } else {
                     existing.service = info
                     existing.address = null
@@ -432,7 +453,10 @@ class TcpTransport(
         private const val SERVICE_PREFIX = "MeshUp-"
         private const val CONNECT_TIMEOUT_MS = 6000
         private const val RESOLVE_TIMEOUT_MS = 8000L
-        private const val LOOP_MS = 3000L
+
+        /** Kürzeste bzw. längste Wartezeit der Verbindungsschleife. */
+        private const val MIN_WAIT_MS = 200L
+        private const val IDLE_CHECK_MS = 30_000L
         private const val YIELD_MS = 8000L
         private const val BASE_BACKOFF_MS = 4000L
         private const val MAX_BACKOFF_MS = 120_000L
