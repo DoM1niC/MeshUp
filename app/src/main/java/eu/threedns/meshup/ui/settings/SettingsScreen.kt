@@ -52,6 +52,7 @@ import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.HealthAndSafety
 import androidx.compose.material.icons.outlined.Diversity3
 import androidx.compose.material.icons.outlined.Hub
+import androidx.compose.material.icons.outlined.SignalCellularAlt
 import androidx.compose.material.icons.outlined.InstallMobile
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Key
@@ -78,6 +79,7 @@ import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -151,6 +153,7 @@ import eu.threedns.meshup.ui.update.UpdateCard
 import eu.threedns.meshup.ui.update.updateStatusText
 import eu.threedns.meshup.update.UpdateRules
 import eu.threedns.meshup.util.Strings
+import eu.threedns.meshup.files.AutoDownload
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -353,6 +356,7 @@ private fun ChatsPage() {
     val backup by container.backups.settings.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var qualityDialog by remember { mutableStateOf(false) }
+    var mobileDialog by remember { mutableStateOf(false) }
     SettingsGroup(stringResource(R.string.settings_chats_input)) {
         SwitchRow(Icons.Outlined.Sync, stringResource(R.string.settings_enter_to_send), stringResource(R.string.settings_enter_to_send_summary), settings.enterToSend) {
             scope.launch { container.settings.setEnterToSend(it) }
@@ -373,6 +377,11 @@ private fun ChatsPage() {
                 mediaQualityLabel(MediaQuality.entries.getOrNull(settings.mediaQuality) ?: MediaQuality.MEDIUM),
             ),
         ) { qualityDialog = true }
+        ClickRow(
+            Icons.Outlined.SignalCellularAlt,
+            stringResource(R.string.settings_mobile_auto_download),
+            autoDownloadSummary(settings.mobileAutoDownload),
+        ) { mobileDialog = true }
         SwitchRow(Icons.Outlined.GifBox, stringResource(R.string.settings_gif_autoplay), stringResource(R.string.settings_gif_autoplay_summary), settings.gifAutoplay) {
             scope.launch { container.settings.setGifAutoplay(it) }
         }
@@ -409,6 +418,54 @@ private fun ChatsPage() {
             onDismiss = { qualityDialog = false },
         )
     }
+    if (mobileDialog) {
+        AutoDownloadDialog(settings.mobileAutoDownload, onChange = { scope.launch { container.settings.setMobileAutoDownload(it) } }) { mobileDialog = false }
+    }
+}
+
+/** Arten für „Über Mobilfunk automatisch laden“ mit ihrem Namen. */
+@Composable
+private fun autoDownloadKinds(): List<Pair<AutoDownload.Kind, String>> = listOf(
+    AutoDownload.Kind.PHOTO to stringResource(R.string.settings_auto_photos),
+    AutoDownload.Kind.AUDIO to stringResource(R.string.settings_auto_audio),
+    AutoDownload.Kind.VIDEO to stringResource(R.string.settings_auto_videos),
+    AutoDownload.Kind.DOCUMENT to stringResource(R.string.settings_auto_documents),
+)
+
+@Composable
+private fun autoDownloadSummary(selected: Set<String>): String {
+    val names = autoDownloadKinds().filter { it.first.key in selected }.map { it.second }
+    return if (names.isEmpty()) stringResource(R.string.settings_auto_none) else names.joinToString()
+}
+
+/** Häkchen je Art; im WLAN lädt MeshUp ohnehin alles (bis zur Größengrenze). */
+@Composable
+private fun AutoDownloadDialog(selected: Set<String>, onChange: (Set<String>) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.settings_mobile_auto_download)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                autoDownloadKinds().forEach { (kind, label) ->
+                    val on = kind.key in selected
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable { onChange(if (on) selected - kind.key else selected + kind.key) }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(checked = on, onCheckedChange = null)
+                        Spacer(Modifier.width(12.dp))
+                        Text(label)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(stringResource(R.string.settings_auto_wifi_note), style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.settings_close)) } },
+    )
 }
 
 /** Name einer Medienqualität in den Einstellungen. */

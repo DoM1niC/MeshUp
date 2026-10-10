@@ -332,6 +332,10 @@ class FileTransfers(
 
     // ---------------------------------------------------------------- Empfangen
 
+    /** Darf ein Angebot jetzt automatisch laden (Netz und Einstellung, siehe [AutoDownload])? Setzt der AppContainer. */
+    @Volatile
+    var autoAllowed: (FileOffer) -> Boolean = { true }
+
     /**
      * Manifest aus einer Nachricht übernehmen. Liefert die Datei-ID oder null bei ungültigem Manifest. [verifyByKey]: Das
      * Angebot darf ohne Block-Prüfsummen kommen – nur von der eigenen Bridge (Netz-Chats), die ein Medium erst holt, wenn es
@@ -339,6 +343,9 @@ class FileTransfers(
      * kennt nur, wer das Manifest hat).
      */
     suspend fun registerIncoming(offer: FileOffer, messageId: String, autoDownload: Boolean, verifyByKey: Boolean = false): String? {
+        // Über Mobilfunk nur die erlaubten Arten ([AutoDownload]); der Rest wartet auf einen Tipp.
+        @Suppress("NAME_SHADOWING")
+        val autoDownload = autoDownload && autoAllowed(offer)
         if (offer.fileId.size != 16 || offer.key.size != 32) return null
         if (offer.size <= 0 || offer.size > MAX_SIZE) return null
         if (offer.chunkSize !in MIN_CHUNK..MAX_CHUNK) return null

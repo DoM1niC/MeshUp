@@ -213,7 +213,14 @@ class AppContainer(val app: Application) {
         it.devices = deviceLists
     }
 
-    val transfers = FileTransfers(app, db, engine).also { transfersRef = it }
+    val transfers = FileTransfers(app, db, engine).also {
+        transfersRef = it
+        // Über Mobilfunk nur, was die Einstellung erlaubt (Fotos und Sprachnachrichten), im WLAN alles bis zur Größengrenze.
+        it.autoAllowed = { offer ->
+            val kind = eu.threedns.meshup.files.AutoDownload.kindOf(offer)
+            eu.threedns.meshup.files.AutoDownload.allowed(kind, eu.threedns.meshup.files.AutoDownload.metered(app), settings.settings.value.mobileAutoDownload)
+        }
+    }
 
     /**
      * Netze über eine Bridge (Plan „MeshUp-Bridges“): Kopplung, Logins, Netz-Chats. Unauffällig – ohne gekoppelte Bridge

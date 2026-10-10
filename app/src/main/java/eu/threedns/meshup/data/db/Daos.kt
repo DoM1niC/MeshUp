@@ -53,6 +53,7 @@ data class ShortcutRow(
     val peerBlocked: Boolean = false,
 )
 
+@androidx.compose.runtime.Immutable
 data class MessageRow(
     @Embedded val message: MessageEntity,
     val senderName: String?,
@@ -87,6 +88,7 @@ data class ViewerMediaRow(
 )
 
 /** Markierte Nachricht für die Übersicht: mit Absender, Chat und (bei Dateien) Name und Typ. */
+@androidx.compose.runtime.Immutable
 data class StarredRow(
     @Embedded val message: MessageEntity,
     val senderName: String?,
@@ -118,6 +120,7 @@ object GalleryTab {
 data class GalleryCounts(val media: Int, val docs: Int, val links: Int, val total: Int)
 
 /** Angepinnte Nachricht für die Leiste oben im Chat: mit Absender und (bei Dateien) Name und Typ. */
+@androidx.compose.runtime.Immutable
 data class PinnedRow(
     @Embedded val message: MessageEntity,
     val pinnedAt: Long,

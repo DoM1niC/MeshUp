@@ -391,4 +391,11 @@
     <string name="settings_background_header">In the background</string>
     <string name="settings_gif_autoplay">Play GIFs automatically</string>
     <string name="settings_gif_autoplay_summary">GIFs loop silently in the chat. When off: still image, tap to play.</string>
+    <string name="settings_mobile_auto_download">Auto-download on mobile data</string>
+    <string name="settings_auto_photos">Photos and GIFs</string>
+    <string name="settings_auto_audio">Voice and video messages, audio</string>
+    <string name="settings_auto_videos">Videos</string>
+    <string name="settings_auto_documents">Documents</string>
+    <string name="settings_auto_none">Nothing – only on Wi-Fi or on tap</string>
+    <string name="settings_auto_wifi_note">On Wi-Fi MeshUp downloads everything automatically (up to 50 MB, status up to 30 MB). Anything unchecked here downloads on mobile data with a tap.</string>
 </resources>

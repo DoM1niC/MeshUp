@@ -391,4 +391,11 @@
     <string name="settings_background_header">Im Hintergrund</string>
     <string name="settings_gif_autoplay">GIFs automatisch abspielen</string>
     <string name="settings_gif_autoplay_summary">GIFs laufen im Chat stumm in Schleife. Aus: Standbild, ein Tipp spielt ab.</string>
+    <string name="settings_mobile_auto_download">Über Mobilfunk automatisch laden</string>
+    <string name="settings_auto_photos">Fotos und GIFs</string>
+    <string name="settings_auto_audio">Sprach- und Videonachrichten, Audio</string>
+    <string name="settings_auto_videos">Videos</string>
+    <string name="settings_auto_documents">Dokumente</string>
+    <string name="settings_auto_none">Nichts – erst im WLAN oder per Tipp</string>
+    <string name="settings_auto_wifi_note">Im WLAN lädt MeshUp alles automatisch (bis 50 MB, Status bis 30 MB). Was hier fehlt, lädst du im Mobilnetz mit einem Tipp.</string>
 </resources>

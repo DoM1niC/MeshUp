@@ -107,6 +107,8 @@ data class AppSettings(
      * von ihren (mesh.GuestNodes). Der fremde Node sieht dabei die eigene IP-Adresse – deshalb abschaltbar.
      */
     val contactNodes: Boolean = true,
+    /** Über Mobilfunk automatisch laden: Arten aus files.AutoDownload.Kind (im WLAN lädt die App alles bis zur Größengrenze). */
+    val mobileAutoDownload: Set<String> = eu.threedns.meshup.files.AutoDownload.MOBILE_DEFAULT,
     /** Zuletzt an die Kontakte gemeldete eigene Nodes (kommagetrennt, null = noch nie) – ändern sie sich, gibt es einen Hinweis. */
     val nodesAnnounced: String? = null,
     /**
@@ -303,6 +305,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         val meshNodes = stringSetPreferencesKey("mesh_nodes")
         val contactNodes = booleanPreferencesKey("contact_nodes")
         val nodesAnnounced = stringPreferencesKey("nodes_announced")
+        val mobileAutoDownload = stringSetPreferencesKey("mobile_auto_download")
         val pushEnabled = booleanPreferencesKey("push_enabled")
         val pushEndpoint = stringPreferencesKey("push_endpoint")
         val fcmEnabled = booleanPreferencesKey("fcm_enabled")
@@ -398,6 +401,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         meshNodes = this[Keys.meshNodes] ?: setOf(RelayTransport.DEFAULT_NODE),
         contactNodes = this[Keys.contactNodes] ?: true,
         nodesAnnounced = this[Keys.nodesAnnounced],
+        mobileAutoDownload = this[Keys.mobileAutoDownload] ?: eu.threedns.meshup.files.AutoDownload.MOBILE_DEFAULT,
         pushEnabled = this[Keys.pushEnabled] ?: true,
         pushEndpoint = this[Keys.pushEndpoint],
         fcmEnabled = this[Keys.fcmEnabled] ?: false,
@@ -585,6 +589,8 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
     }
 
     suspend fun setContactNodes(v: Boolean) = edit { it[Keys.contactNodes] = v }
+
+    suspend fun setMobileAutoDownload(kinds: Set<String>) = edit { it[Keys.mobileAutoDownload] = kinds }
 
     /** Eigene Nodes wurden den Kontakten gemeldet ([AppSettings.nodesAnnounced]). */
     suspend fun setNodesAnnounced(nodes: String) = edit { it[Keys.nodesAnnounced] = nodes }
