@@ -2211,20 +2211,36 @@ class ChatRepository(
         own.groupBy { it.conversationId }.forEach { (conv, gone) -> onMessagesDeleted?.invoke(conv, gone.map { it.id }) }
     }
 
+    /** Ausgang einer Bearbeitung – für eine passende Meldung (nur OK hat etwas geändert). */
+    enum class EditResult { OK, UNCHANGED, EMPTY, TOO_LATE, UNSUPPORTED, FAILED }
+
+    /** Wie [edit], nur ob es geklappt hat. */
+    suspend fun editMessage(id: String, newText: String, newMentions: List<Mention> = emptyList()): Boolean =
+        edit(id, newText, newMentions) == EditResult.OK
+
     /**
-     * Eigene Textnachricht oder Bildunterschrift ändern – wie bei WhatsApp nur innerhalb von
-     * 15 Minuten. Die Empfänger zeigen danach „Bearbeitet“.
+     * Eigene Textnachricht oder Bildunterschrift ändern – in MeshUp-Chats wie bei WhatsApp nur innerhalb von 15 Minuten, in
+     * Netz-Chats so lange, wie das Netz es erlaubt (networks.NetCaps). Die Empfänger zeigen danach „Bearbeitet“.
      */
-    suspend fun editMessage(id: String, newText: String, newMentions: List<Mention> = emptyList()): Boolean {
-        val m = messages.get(id) ?: return false
+    suspend fun edit(id: String, newText: String, newMentions: List<Mention> = emptyList()): EditResult {
+        val m = messages.get(id) ?: return EditResult.FAILED
         val (text, spans) = Mentions.trimmed(newText, newMentions, MAX_TEXT)
-        val conv = conversations.get(m.conversationId) ?: return false
+        val conv = conversations.get(m.conversationId) ?: return EditResult.FAILED
         val mentions = mentionsFor(conv, text, spans)
         // Nur die Erwähnungen geändert (etwa „@Anna“ jetzt als Erwähnung statt als Text): zählt auch als Änderung.
         val unchanged = text == m.text && Mentions.encode(mentions) == m.mentions
+        if (text.isEmpty()) return EditResult.EMPTY
+        if (unchanged) return EditResult.UNCHANGED
         // Netz-Chat: Zeitfenster laut Fähigkeiten des Chats (networks.NetCaps), gesendet wird an die Bridge.
-        if (conv.type == ConversationType.NETWORK) return text.isNotEmpty() && !unchanged && networks?.edit(conv, m, text, mentions) == true
-        if (!canEdit(m) || text.isEmpty() || unchanged) return false
+        if (conv.type == ConversationType.NETWORK) {
+            when (eu.threedns.meshup.networks.NetCaps.parse(conv.capabilities, conv.network).editBlock(m.sentAt)) {
+                eu.threedns.meshup.networks.NetCaps.EditBlock.UNSUPPORTED -> return EditResult.UNSUPPORTED
+                eu.threedns.meshup.networks.NetCaps.EditBlock.TOO_LATE -> return EditResult.TOO_LATE
+                null -> Unit
+            }
+            return if (networks?.edit(conv, m, text, mentions) == true) EditResult.OK else EditResult.FAILED
+        }
+        if (!canEdit(m)) return EditResult.TOO_LATE
         val now = System.currentTimeMillis()
         if (conv.type == ConversationType.BROADCAST) {
             // Rundnachricht: jede Kopie bei ihrem Empfänger ändern, dann das Original.
@@ -2233,9 +2249,9 @@ class ChatRepository(
                 conversations.get(copy.conversationId)?.let { editSingle(copy, it, text, now) }
             }
             applyEdit(m, text, now)
-            return true
+            return EditResult.OK
         }
-        return editSingle(m, conv, text, now, mentions)
+        return if (editSingle(m, conv, text, now, mentions)) EditResult.OK else EditResult.FAILED
     }
 
     private suspend fun editSingle(m: MessageEntity, conv: ConversationEntity, text: String, now: Long, mentions: List<Mention> = emptyList()): Boolean {

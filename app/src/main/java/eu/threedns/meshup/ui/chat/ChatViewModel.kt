@@ -254,8 +254,26 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
         onResult(repo.setPinned(messageId, durationMs))
     }
 
-    fun editMessage(messageId: String, text: String, mentions: List<Mention> = emptyList(), onResult: (Boolean) -> Unit) = viewModelScope.launch {
-        onResult(repo.editMessage(messageId, text, mentions))
+    /** Bearbeiten; [onResult] bekommt die Meldung, falls es nicht geklappt hat (null = geändert bzw. nichts zu ändern). */
+    fun editMessage(messageId: String, text: String, mentions: List<Mention> = emptyList(), onResult: (String?) -> Unit) = viewModelScope.launch {
+        onResult(editProblem(repo.edit(messageId, text, mentions)))
+    }
+
+    /** Meldung zu einer gescheiterten Bearbeitung – in Netz-Chats mit Namen und Frist des Netzes. */
+    private fun editProblem(result: ChatRepository.EditResult): String? {
+        val net = conversation.value?.takeIf { it.type == eu.threedns.meshup.data.db.ConversationType.NETWORK }
+        val name = net?.let { c.networks.displayName(it.network) }.orEmpty()
+        return when (result) {
+            ChatRepository.EditResult.OK, ChatRepository.EditResult.UNCHANGED, ChatRepository.EditResult.EMPTY -> null
+            ChatRepository.EditResult.TOO_LATE -> if (net != null) {
+                val maxAge = eu.threedns.meshup.networks.NetCaps.parse(net.capabilities, net.network).editMaxAgeMs
+                Strings.get(R.string.net_edit_too_late, name, ChatRepository.timerLabel(maxAge))
+            } else {
+                Strings.get(R.string.chat_edit_too_late)
+            }
+            ChatRepository.EditResult.UNSUPPORTED -> Strings.get(R.string.net_edit_unsupported, name)
+            ChatRepository.EditResult.FAILED -> Strings.get(R.string.chat_edit_failed)
+        }
     }
 
     data class Preparing(val label: String, val progress: Float)

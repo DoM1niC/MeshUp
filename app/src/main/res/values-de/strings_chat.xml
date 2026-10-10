@@ -369,4 +369,7 @@
     </plurals>
     <string name="loc_stop_short">Beenden</string>
     <string name="chat_gif">GIF</string>
+    <string name="net_edit_too_late">Nicht geändert – in %1$s geht Bearbeiten nur %2$s lang</string>
+    <string name="net_edit_unsupported">Nicht geändert – %1$s kann keine Nachrichten bearbeiten</string>
+    <string name="chat_edit_failed">Nicht geändert – die Änderung ließ sich nicht senden</string>
 </resources>

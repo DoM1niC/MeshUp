@@ -15,8 +15,10 @@ import kotlinx.serialization.json.longOrNull
  * blendet die App Bearbeiten, Löschen, Antworten, Reaktionen, Standort, Umfragen und Anhänge ein oder aus.
  * Unterstützungsstufen wie in der Bridge: −2 abgelehnt, −1 verworfen, 0 nicht unterstützt, 1 teilweise, 2 voll.
  *
- * Fehlen die Fähigkeiten ganz (ältere Bridge, Chat noch ohne Stand, leeres Objekt), gilt, was MeshUp selbst kann: bearbeiten
- * 15 Minuten, löschen 48 Stunden, antworten, reagieren, Standort, Umfragen und alle Anhänge. Kommen sie, heißt eine
+ * Fehlen die Fähigkeiten ganz (ältere Bridge, Chat noch ohne Stand, leeres Objekt), gilt, was MeshUp selbst kann – mit den
+ * Fristen des Netzes, soweit bekannt ([defaultFor]: WhatsApp 15 Minuten bearbeiten und 48 Stunden löschen, LinkedIn je eine
+ * Stunde, Signal je 24 Stunden, sonst ohne Frist; ganz ohne Netz wie MeshUp: 15 Minuten bzw. 48 Stunden) –, antworten,
+ * reagieren, Standort, Umfragen und alle Anhänge. Kommen sie, heißt eine
  * fehlende Angabe „nicht unterstützt“: bridgev2 lässt Stufe 0 und `false` beim Kodieren weg (omitzero) – so meldet etwa
  * Snapchat, dass es weder Bearbeiten noch Umfragen kann. Fehlt dann eine Frist (edit_max_age, delete_max_age), gilt keine.
  * Ohne Android, damit es sich testen lässt.
@@ -55,7 +57,16 @@ data class NetCaps(
      */
     val memberActions: Set<String> = emptySet(),
 ) {
-    fun canEdit(sentAt: Long, now: Long = System.currentTimeMillis()): Boolean = edit && (editMaxAgeMs <= 0 || now - sentAt <= editMaxAgeMs)
+    fun canEdit(sentAt: Long, now: Long = System.currentTimeMillis()): Boolean = editBlock(sentAt, now) == null
+
+    /** Warum eine eigene Nachricht von [sentAt] nicht mehr zu bearbeiten ist; null = sie ist es. */
+    fun editBlock(sentAt: Long, now: Long = System.currentTimeMillis()): EditBlock? = when {
+        !edit -> EditBlock.UNSUPPORTED
+        editMaxAgeMs > 0 && now - sentAt > editMaxAgeMs -> EditBlock.TOO_LATE
+        else -> null
+    }
+
+    enum class EditBlock { UNSUPPORTED, TOO_LATE }
 
     fun canDelete(sentAt: Long, now: Long = System.currentTimeMillis()): Boolean = delete && (deleteMaxAgeMs <= 0 || now - sentAt <= deleteMaxAgeMs)
 
@@ -109,6 +120,17 @@ data class NetCaps(
         const val DEFAULT_POLL_OPTION_LENGTH = 100
         val DEFAULT = NetCaps()
 
+        /**
+         * Fristen der Netze laut ihren Bridges (mautrix: EditMaxAge bzw. DeleteMaxAge der Fähigkeiten) – für Chats, deren
+         * Fähigkeiten noch fehlen. Nicht genannte Netze (Telegram, Discord, Matrix …) haben keine Frist.
+         */
+        private val NETWORK_EDIT_MS = mapOf("whatsapp" to 15 * 60_000L, "linkedin" to 60 * 60_000L, "signal" to 24 * 3600_000L)
+        private val NETWORK_DELETE_MS = mapOf("whatsapp" to 48 * 3600_000L, "linkedin" to 60 * 60_000L, "signal" to 24 * 3600_000L)
+
+        /** Fähigkeiten ohne Angabe der Bridge: wie MeshUp, mit den Fristen von [network] (ohne Netz die von MeshUp). */
+        fun defaultFor(network: String?): NetCaps =
+            if (network.isNullOrBlank()) DEFAULT else DEFAULT.copy(editMaxAgeMs = NETWORK_EDIT_MS[network] ?: 0, deleteMaxAgeMs = NETWORK_DELETE_MS[network] ?: 0)
+
         /** Nachrichtenarten in „file“ der RoomFeatures (Matrix-msgtypes bzw. die Fähigkeits-Arten von mautrix). */
         const val FILE_IMAGE = "m.image"
         const val FILE_VIDEO = "m.video"
@@ -120,10 +142,11 @@ data class NetCaps(
 
         private val json = Json { ignoreUnknownKeys = true }
 
-        fun parse(text: String?): NetCaps {
-            if (text.isNullOrBlank()) return DEFAULT
-            val o = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return DEFAULT
-            if (o.isEmpty()) return DEFAULT
+        /** Fähigkeiten aus dem JSON der Bridge; fehlen sie, [defaultFor] das Netz [network] des Chats. */
+        fun parse(text: String?, network: String? = null): NetCaps {
+            if (text.isNullOrBlank()) return defaultFor(network)
+            val o = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return defaultFor(network)
+            if (o.isEmpty()) return defaultFor(network)
             return NetCaps(
                 edit = o.level("edit") ?: false,
                 editMaxAgeMs = o.seconds("edit_max_age") ?: 0,

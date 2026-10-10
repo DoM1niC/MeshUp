@@ -144,4 +144,29 @@ class NetCapsTest {
         assertTrue(NetCaps.parse(whatsapp).flags(cards = true).values.all { it })
         assertTrue(NetCaps.DEFAULT.flags(cards = true).values.all { it })
     }
+
+    @Test
+    fun withoutCapabilitiesTheNetworksOwnLimitsApply() {
+        val min = 60_000L
+        // Ohne Netz wie MeshUp selbst.
+        assertEquals(15 * min, NetCaps.parse(null).editMaxAgeMs)
+        assertEquals(15 * min, NetCaps.parse("", "whatsapp").editMaxAgeMs)
+        assertEquals(48 * 60 * min, NetCaps.parse("{}", "whatsapp").deleteMaxAgeMs)
+        assertEquals(60 * min, NetCaps.parse(null, "linkedin").editMaxAgeMs)
+        assertEquals(24 * 60 * min, NetCaps.parse(null, "signal").editMaxAgeMs)
+        // Telegram, Discord, Matrix: ohne Frist – auch nach einem Tag noch bearbeitbar.
+        for (n in listOf("telegram", "discord", "matrix")) {
+            val caps = NetCaps.parse(null, n)
+            assertEquals(n, 0L, caps.editMaxAgeMs)
+            assertTrue(n, caps.canEdit(sentAt = 0, now = 30L * 24 * 60 * min))
+        }
+    }
+
+    @Test
+    fun editBlockNamesTheReason() {
+        val wa = NetCaps.parse(null, "whatsapp")
+        assertNull(wa.editBlock(sentAt = 0, now = 14 * 60_000L))
+        assertEquals(NetCaps.EditBlock.TOO_LATE, wa.editBlock(sentAt = 0, now = 16 * 60_000L))
+        assertEquals(NetCaps.EditBlock.UNSUPPORTED, NetCaps(edit = false).editBlock(sentAt = 0, now = 0))
+    }
 }

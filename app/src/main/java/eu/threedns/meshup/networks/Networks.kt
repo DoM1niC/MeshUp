@@ -1370,7 +1370,7 @@ class Networks(
     ): String? {
         val bridge = conv.bridgeKey ?: return null
         val chat = conv.remoteChatId ?: return null
-        val caps = NetCaps.parse(conv.capabilities)
+        val caps = NetCaps.parse(conv.capabilities, conv.network)
         // Erwähnungen nur in Netz-Gruppen; sie rücken mit, wenn außen Leerraum wegfällt.
         val (body, spans) = Mentions.trimmed(text, mentions.takeIf { conv.peerKey == null && story == null }.orEmpty(), if (caps.maxTextLength > 0) caps.maxTextLength else ChatRepository.MAX_TEXT)
         if (body.isEmpty()) return null
@@ -1479,7 +1479,7 @@ class Networks(
 
     /** [canSendCards] mit schon geladener Bridge [b] (siehe [NetCaps.cards]). */
     fun cardsAllowed(b: BridgeEntity, conv: ConversationEntity): Boolean =
-        NetCaps.cards(RICH in featuresOf(b), networkCaps(b, conv.network), NetCaps.parse(conv.capabilities))
+        NetCaps.cards(RICH in featuresOf(b), networkCaps(b, conv.network), NetCaps.parse(conv.capabilities, conv.network))
 
     /** Fähigkeiten des Netzes [network] laut NetHello der Bridge [b] (NetNetwork.caps, JSON); null = keine Angabe. */
     fun networkCaps(b: BridgeEntity, network: String?): String? = networksOf(b).firstOrNull { it.id == network }?.caps
@@ -1489,7 +1489,7 @@ class Networks(
         runCatching { json.decodeFromString(ListSerializer(String.serializer()), b.features) }.getOrDefault(emptyList())
 
     suspend fun react(conv: ConversationEntity, m: MessageEntity, emoji: String?) {
-        val caps = NetCaps.parse(conv.capabilities)
+        val caps = NetCaps.parse(conv.capabilities, conv.network)
         if (!caps.reaction || m.deleted || m.kind == MessageKind.SYSTEM) return
         val bridge = conv.bridgeKey ?: return
         val chat = conv.remoteChatId ?: return
@@ -1504,7 +1504,7 @@ class Networks(
 
     /** Eigene Nachricht bearbeiten – im Zeitfenster laut Fähigkeiten des Chats; [mentions] mit den IDs der App. */
     suspend fun edit(conv: ConversationEntity, m: MessageEntity, text: String, mentions: List<Mention> = emptyList()): Boolean {
-        val caps = NetCaps.parse(conv.capabilities)
+        val caps = NetCaps.parse(conv.capabilities, conv.network)
         if (!m.outgoing || m.deleted || m.kind != MessageKind.TEXT || !caps.canEdit(m.sentAt)) return false
         val bridge = conv.bridgeKey ?: return false
         val chat = conv.remoteChatId ?: return false
@@ -1517,7 +1517,7 @@ class Networks(
 
     /** Eigene Nachrichten für alle löschen – im Zeitfenster laut Fähigkeiten des Chats. */
     suspend fun delete(conv: ConversationEntity, list: List<MessageEntity>) {
-        val caps = NetCaps.parse(conv.capabilities)
+        val caps = NetCaps.parse(conv.capabilities, conv.network)
         val bridge = conv.bridgeKey ?: return
         val chat = conv.remoteChatId ?: return
         val own = list.filter { it.outgoing && !it.deleted && caps.canDelete(it.sentAt) }
@@ -1548,7 +1548,7 @@ class Networks(
     fun sendTyping(conv: ConversationEntity, typing: Boolean, recording: Boolean = false) {
         val bridge = conv.bridgeKey ?: return
         val chat = conv.remoteChatId ?: return
-        if (!NetCaps.parse(conv.capabilities).typing) return
+        if (!NetCaps.parse(conv.capabilities, conv.network).typing) return
         val body = Codec.cbor.encodeToByteArray(NetSignal.serializer(), NetSignal(chat, typing, recording = recording && typing))
         engine().sendNetSignal(bridge, body)
     }
@@ -2230,7 +2230,7 @@ class Networks(
             supported = supportsMembers(bridge),
             group = NetMembers.isGroup(conv.netKind, conv.peerKey),
             active = conv.active,
-            caps = NetCaps.parse(conv.capabilities),
+            caps = NetCaps.parse(conv.capabilities, conv.network),
             role = role,
         )
     }

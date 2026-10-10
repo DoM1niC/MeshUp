@@ -464,7 +464,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     val netBackfill by vm.netBackfill.collectAsStateWithLifecycle()
     val netSync by vm.netSync.collectAsStateWithLifecycle()
     val mediaProblems by vm.mediaProblems.collectAsStateWithLifecycle()
-    val netCaps = remember(conversation?.capabilities) { eu.threedns.meshup.networks.NetCaps.parse(conversation?.capabilities) }
+    val netCaps = remember(conversation?.capabilities, conversation?.network) { eu.threedns.meshup.networks.NetCaps.parse(conversation?.capabilities, conversation?.network) }
     // Bearbeiten (Stift in der Auswahl-Leiste, nach links wischen): eigene Textnachricht; im Netz-Chat, solange das Netz es zulässt.
     fun editable(m: eu.threedns.meshup.data.db.MessageEntity): Boolean = if (isNetwork) {
         m.outgoing && !m.deleted && m.kind == MessageKind.TEXT && m.status != MessageStatus.PENDING && netCaps.canEdit(m.sentAt)
@@ -1658,8 +1658,8 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                             val out = finishText()
                             if (target != null) {
                                 if (out.isNotBlank()) {
-                                    vm.editMessage(target.message.id, out, input.mentions) { ok ->
-                                        if (!ok) scope.launch { snackbar.showSnackbar(Strings.get(R.string.chat_edit_too_late)) }
+                                    vm.editMessage(target.message.id, out, input.mentions) { problem ->
+                                        if (problem != null) scope.launch { snackbar.showSnackbar(problem) }
                                     }
                                     editing = null
                                     setText("")

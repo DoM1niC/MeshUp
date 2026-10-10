@@ -818,7 +818,7 @@ internal class DesktopApi(
         val bridges = db.net().bridges().associateBy { it.key }
         return net.associate { c ->
             val cards = c.bridgeKey?.let { bridges[it] }?.let { networks.cardsAllowed(it, c) } == true
-            c.id to JsonObject(eu.threedns.meshup.networks.NetCaps.parse(c.capabilities).flags(cards).mapValues { JsonPrimitive(it.value) })
+            c.id to JsonObject(eu.threedns.meshup.networks.NetCaps.parse(c.capabilities, c.network).flags(cards).mapValues { JsonPrimitive(it.value) })
         }
     }
 
@@ -1053,7 +1053,7 @@ internal class DesktopApi(
             db.contacts().observeAll().first().filter { it.blocked }.mapTo(HashSet()) { it.key }
         }
         // Netz-Chat: Bearbeiten und Löschen für alle nur, soweit und solange das Netz es zulässt (wie in der App).
-        val netCaps = conv?.takeIf { it.type == ConversationType.NETWORK }?.let { eu.threedns.meshup.networks.NetCaps.parse(it.capabilities) }
+        val netCaps = conv?.takeIf { it.type == ConversationType.NETWORK }?.let { eu.threedns.meshup.networks.NetCaps.parse(it.capabilities, it.network) }
         // Bild am Absender in Gruppen und Netz-Gruppen (MeshUp-Kontakt bzw. Kontakt im Netz). Fehlt eins, holt das Handy es;
         // die Liste kommt dann neu (der Verlauf beobachtet ext_contacts mit).
         val senderAvatars = if (group) senderAvatarsOf(rows) else emptyMap()
