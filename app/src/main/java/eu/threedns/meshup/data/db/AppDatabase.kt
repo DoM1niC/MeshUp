@@ -10,7 +10,7 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 
 /** Aktuelle Schemaversion – auch für die Kontoübertragung (neuere Backups ablehnen). */
-const val DB_VERSION = 34
+const val DB_VERSION = 35
 
 /**
  * 11 → 12: Likes für Status (story_views.liked und likedAt). Von Hand statt als AutoMigration: nur zwei
@@ -324,6 +324,33 @@ val MIGRATION_GIF = Migration(33, 34) { connection ->
     connection.execSQL("ALTER TABLE `messages` ADD COLUMN `gif` INTEGER NOT NULL DEFAULT 0")
 }
 
+/**
+ * 34 → 35: Indizes nach Messungen mit 200 000 Nachrichten. messages: (conversationId, read, timestamp) für Ungelesenes je Chat
+ * (Zähler, Benachrichtigung, Lesen, „@“ der Chatliste – ersetzt (conversationId, mentionsMe)), expiresAt (Selbstlöschen alle
+ * 30 s), liveUntil (Live-Standorte) und fileId (Verweise auf Dateien); senderKey fällt weg (keine Abfrage nutzt ihn). envelopes:
+ * abdeckende Indizes, damit die häufigen Abfragen die großen Daten nicht mitlesen (expiresAt wird Teil des Inventar-Index). Nur
+ * Index-Anweisungen, keine Daten (IndexesMigrationTest vergleicht mit den Schema-Dateien); in sich geschlossen, damit sie sich
+ * beim Zusammenführen umnummerieren lässt.
+ */
+val MIGRATION_INDEXES = Migration(34, 35) { connection ->
+    connection.execSQL("DROP INDEX IF EXISTS `index_messages_senderKey`")
+    connection.execSQL("DROP INDEX IF EXISTS `index_messages_conversationId_mentionsMe`")
+    connection.execSQL("CREATE INDEX IF NOT EXISTS `index_messages_conversationId_read_timestamp` ON `messages` (`conversationId`, `read`, `timestamp`)")
+    connection.execSQL("CREATE INDEX IF NOT EXISTS `index_messages_expiresAt` ON `messages` (`expiresAt`)")
+    connection.execSQL("CREATE INDEX IF NOT EXISTS `index_messages_liveUntil` ON `messages` (`liveUntil`)")
+    connection.execSQL("CREATE INDEX IF NOT EXISTS `index_messages_fileId` ON `messages` (`fileId`)")
+    connection.execSQL("DROP INDEX IF EXISTS `index_envelopes_expiresAt`")
+    connection.execSQL(
+        "CREATE INDEX IF NOT EXISTS `index_envelopes_expiresAt_createdAt_id_tag_receivedFrom_own` ON `envelopes` " +
+            "(`expiresAt`, `createdAt`, `id`, `tag`, `receivedFrom`, `own`)",
+    )
+    connection.execSQL("CREATE INDEX IF NOT EXISTS `index_envelopes_own_storedAt_size` ON `envelopes` (`own`, `storedAt`, `size`)")
+    connection.execSQL(
+        "CREATE INDEX IF NOT EXISTS `index_envelopes_own_recipientKey_deviceKey_messageId_storedAt_createdAt_expiresAt_transmitted` " +
+            "ON `envelopes` (`own`, `recipientKey`, `deviceKey`, `messageId`, `storedAt`, `createdAt`, `expiresAt`, `transmitted`)",
+    )
+}
+
 @Database(
     entities = [
         ContactEntity::class,
@@ -399,7 +426,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_PSEUDONYM_DEVICES, MIGRATION_NETWORKS, MIGRATION_NET_INFO, MIGRATION_NET_STORIES,
                     MIGRATION_NET_CHAT_STATE, MIGRATION_NET_MEMBER_JOINED, MIGRATION_STORY_NET_LINKS, MIGRATION_STORY_LINKS,
                     MIGRATION_VIDEO_NOTES, MIGRATION_MENTIONS, MIGRATION_NET_MEMBER_COUNT, MIGRATION_STORY_NO_SAVE, MIGRATION_STORY_MENTIONS,
-                    MIGRATION_GIF,
+                    MIGRATION_GIF, MIGRATION_INDEXES,
                 )
                 .build()
     }

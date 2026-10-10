@@ -42,6 +42,17 @@ data class ChatListRow(
     val unreadMention: Boolean = false,
 )
 
+/** Chat für App-Shortcuts und Direct Share ([ConversationDao.observeShortcutRows]) – ohne letzte Nachricht. */
+data class ShortcutRow(
+    @Embedded val conversation: ConversationEntity,
+    /** Name laut Profil bzw. (Netz-Einzelchat) laut Bridge. */
+    val peerName: String?,
+    val peerAlias: String?,
+    val peerAvatar: String?,
+    /** Gegenüber blockiert. */
+    val peerBlocked: Boolean = false,
+)
+
 data class MessageRow(
     @Embedded val message: MessageEntity,
     val senderName: String?,
@@ -180,8 +191,15 @@ interface ContactDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertIgnore(contact: ContactEntity): Long
 
-    @Query("UPDATE contacts SET lastSeen = :time WHERE `key` = :key")
-    suspend fun touch(key: String, time: Long)
+    /**
+     * „Zuletzt online“ – nur, wenn es sich um mindestens [minStep] ms ändert (bzw. auf 0 = „teilt ihn nicht“ oder von 0 aus):
+     * Jede Online-Meldung schriebe sonst die Zeile neu, und mit ihr liefen Chatliste und alle Kontakt-Flows neu.
+     */
+    @Query(
+        "UPDATE contacts SET lastSeen = :time WHERE `key` = :key AND lastSeen != :time " +
+            "AND (:time = 0 OR lastSeen = 0 OR ABS(lastSeen - :time) >= :minStep)",
+    )
+    suspend fun touch(key: String, time: Long, minStep: Long = 0)
 
     @Query("UPDATE contacts SET profileSentVersion = :version WHERE `key` = :key")
     suspend fun setProfileSent(key: String, version: Long)
@@ -197,10 +215,9 @@ interface ContactDao {
 private const val LISTED_CHAT =
     "c.type != 3 OR (c.bridgeKey IN (SELECT `key` FROM bridges WHERE pairedAt > 0) AND (c.netKind IS NULL OR c.netKind NOT IN ('status', 'space')))"
 
-@Dao
-interface ConversationDao {
-    @Query(
-        """
+/** Abfrage der Chatliste ([ConversationDao.observeList], [ConversationDao.list]). */
+internal const val CHAT_LIST =
+    """
         SELECT c.*,
           m.text AS lastText, m.kind AS lastKind, m.outgoing AS lastOutgoing, m.status AS lastStatus,
           m.deleted AS lastDeleted, m.senderKey AS lastSenderKey,
@@ -220,9 +237,31 @@ interface ConversationDao {
         LEFT JOIN ext_contacts xp ON xp.id = c.peerKey
         WHERE """ + LISTED_CHAT + """
         ORDER BY c.pinned DESC, c.lastActivity DESC
-        """,
-    )
+        """
+
+@Dao
+interface ConversationDao {
+    @Query(CHAT_LIST)
     fun observeList(): Flow<List<ChatListRow>>
+
+    /** Wie [observeList], einmal – für die geteilte, gedrosselte Chatliste (data.ChatListSource), die selbst beobachtet. */
+    @Query(CHAT_LIST)
+    suspend fun list(): List<ChatListRow>
+
+    /**
+     * Chats der Chatliste ohne letzte Nachricht, Dateien und Zähler – für App-Shortcuts und Direct Share (share.ShortcutPicks):
+     * mit Name, Bild und Sperre des Gegenübers. Liest messages nicht, läuft also nicht bei jeder Nachricht neu wie [observeList].
+     */
+    @Query(
+        """
+        SELECT c.*, COALESCE(NULLIF(p.name, ''), xp.name) AS peerName, p.alias AS peerAlias,
+          COALESCE(p.avatarPath, xp.avatarPath) AS peerAvatar, COALESCE(p.blocked, 0) AS peerBlocked
+        FROM conversations c
+        LEFT JOIN contacts p ON p.`key` = c.peerKey
+        LEFT JOIN ext_contacts xp ON xp.id = c.peerKey
+        WHERE """ + LISTED_CHAT,
+    )
+    fun observeShortcutRows(): Flow<List<ShortcutRow>>
 
     /** Welche der Chats [ids] die Chatliste ([observeList]) zeigt – etwa für den Computer (Anrufliste, Medien eines Chats). */
     @Query("SELECT c.id FROM conversations c WHERE c.id IN (:ids) AND (" + LISTED_CHAT + ")")
@@ -238,11 +277,14 @@ interface ConversationDao {
     @Query("SELECT * FROM conversations WHERE id = :id")
     fun observe(id: String): Flow<ConversationEntity?>
 
-    /** Alle ungelesenen Nachrichten in nicht stummgeschalteten Chats (Benachrichtigung ohne Inhalt), ohne gelöschte. */
+    /**
+     * Alle ungelesenen Nachrichten in nicht stummgeschalteten Chats (Benachrichtigung ohne Inhalt), ohne gelöschte. CROSS JOIN:
+     * je Chat über den Index (conversationId, read, timestamp) nur seine ungelesenen – sonst liefe es durch alle Nachrichten.
+     */
     @Query(
         """
-        SELECT COUNT(*) FROM messages m INNER JOIN conversations c ON c.id = m.conversationId
-        WHERE m.outgoing = 0 AND m.read = 0 AND m.deleted = 0 AND m.kind != 2 AND c.muted = 0
+        SELECT COUNT(*) FROM conversations c CROSS JOIN messages m ON m.conversationId = c.id AND m.read = 0
+        WHERE c.muted = 0 AND m.outgoing = 0 AND m.deleted = 0 AND m.kind != 2
         """,
     )
     suspend fun unreadTotal(): Int
@@ -352,6 +394,16 @@ interface IdentityDao {
     suspend fun delete(key: String)
 }
 
+/**
+ * Text einer Nachricht (Alias m) passt zur Suche: wie getippt ([pattern]) oder ohne Markierungszeichen der Formatierung
+ * ([plain] gegen den Text ohne *, _, ~ und `). Die vier REPLACE kosten je Zeile mehr als der ganze Vergleich; [loose] (dieselben
+ * Zeichen wie [plain], durch „%“ getrennt – ChatRepository.looseLikePattern) wählt vorher aus: Steht der Suchtext im Text ohne
+ * Markierungen, kommen seine Zeichen im Text in dieser Reihenfolge vor. Das Ergebnis ist dasselbe wie ohne Vorauswahl.
+ */
+internal const val TEXT_MATCH =
+    "(m.text LIKE :pattern ESCAPE '\\' OR (m.text LIKE :loose ESCAPE '\\' " +
+        "AND REPLACE(REPLACE(REPLACE(REPLACE(m.text, '*', ''), '_', ''), '~', ''), '`', '') LIKE :plain ESCAPE '\\'))"
+
 @Dao
 interface MessageDao {
     @Query(
@@ -423,6 +475,18 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND outgoing = 0 AND read = 0")
     suspend fun unread(conversationId: String): List<MessageEntity>
 
+    /** Zahl der ungelesenen eingegangenen Nachrichten eines Chats (über den Index, ohne die Zeilen zu laden). */
+    @Query("SELECT COUNT(*) FROM messages WHERE conversationId = :conversationId AND outgoing = 0 AND read = 0")
+    suspend fun unreadCount(conversationId: String): Int
+
+    /** Gibt es im Chat noch Ungelesenes? */
+    @Query("SELECT EXISTS (SELECT 1 FROM messages WHERE conversationId = :conversationId AND outgoing = 0 AND read = 0)")
+    suspend fun hasUnread(conversationId: String): Boolean
+
+    /** Älteste ungelesene eingegangene Nachricht ohne Hinweise – über ihr steht der Trenner „N ungelesene“. */
+    @Query("SELECT id FROM messages WHERE conversationId = :conversationId AND outgoing = 0 AND read = 0 AND kind != 2 ORDER BY timestamp LIMIT 1")
+    suspend fun oldestUnreadId(conversationId: String): String?
+
     /** Neueste ungelesene für die Benachrichtigung – gelöschte zeigt sie nicht. */
     @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND outgoing = 0 AND read = 0 AND deleted = 0 AND kind != 2 ORDER BY timestamp DESC LIMIT :limit")
     suspend fun unreadForNotification(conversationId: String, limit: Int): List<MessageEntity>
@@ -464,8 +528,19 @@ interface MessageDao {
     @Query("UPDATE messages SET waveform = :waveform WHERE id = :id AND deleted = 0")
     suspend fun setWaveform(id: String, waveform: ByteArray)
 
-    @Query("UPDATE messages SET deleted = 1, text = NULL, mediaPath = NULL, waveform = NULL, fileId = NULL, starredAt = 0 WHERE id = :id")
-    suspend fun markDeleted(id: String)
+    /**
+     * „Gelöscht“ zeigen und alles leeren, was vom Inhalt übrig bliebe: Text, Foto bzw. Sprachnachricht, Datei, Linkvorschau,
+     * Standort und Erwähnungen (die Dateien löscht der Aufrufer). Höchstens 500 IDs je Aufruf.
+     */
+    @Query(
+        """
+        UPDATE messages SET deleted = 1, text = NULL, mediaPath = NULL, waveform = NULL, fileId = NULL, starredAt = 0,
+          linkUrl = NULL, linkTitle = NULL, linkDescription = NULL, linkImagePath = NULL, latitude = NULL, longitude = NULL,
+          mentions = NULL, mentionsMe = 0
+        WHERE id IN (:ids)
+        """,
+    )
+    suspend fun markDeleted(ids: List<String>)
 
     @Query("UPDATE messages SET starredAt = :at WHERE id IN (:ids)")
     suspend fun setStarred(ids: List<String>, at: Long)
@@ -507,7 +582,13 @@ interface MessageDao {
     @Query("DELETE FROM messages WHERE id IN (:ids)")
     suspend fun delete(ids: List<String>)
 
-    @Query("SELECT mediaPath FROM messages WHERE conversationId = :conversationId AND mediaPath IS NOT NULL")
+    /** Fotos, Sprachnachrichten, Vorschau- und Linkbilder eines Chats (zum Löschen beim Leeren). */
+    @Query(
+        """
+        SELECT mediaPath FROM messages WHERE conversationId = :conversationId AND mediaPath IS NOT NULL
+        UNION SELECT linkImagePath FROM messages WHERE conversationId = :conversationId AND linkImagePath IS NOT NULL
+        """,
+    )
     suspend fun mediaPaths(conversationId: String): List<String>
 
     /** Dateien, an denen Nachrichten dieser Rundnachrichten noch hängen (Original und Kopien teilen sie). */
@@ -522,12 +603,20 @@ interface MessageDao {
     @Query("SELECT fileId FROM messages WHERE conversationId = :conversationId AND fileId IS NOT NULL")
     suspend fun fileIds(conversationId: String): List<String>
 
-    @Query("SELECT COUNT(*) FROM messages WHERE fileId = :fileId")
-    suspend fun fileRefs(fileId: String): Int
+    /** Welche der Dateien [fileIds] noch an einer Nachricht hängen (über den Index auf fileId; höchstens 500 je Aufruf). */
+    @Query("SELECT DISTINCT fileId FROM messages WHERE fileId IN (:fileIds)")
+    suspend fun referencedFiles(fileIds: List<String>): List<String>
 
-    /** Lange Sprachnachrichten (als Datei gekommen), deren Tondatei noch fehlt – alle oder die zu [fileId]. */
-    @Query("SELECT * FROM messages WHERE kind = 3 AND fileId IS NOT NULL AND mediaPath IS NULL AND deleted = 0 AND (:fileId IS NULL OR fileId = :fileId)")
-    suspend fun voicesAwaitingAudio(fileId: String?): List<MessageEntity>
+    /**
+     * Lange Sprachnachrichten (als Datei gekommen), deren Tondatei noch fehlt – alle (beim Start). „fileId >= ''“ heißt dasselbe
+     * wie IS NOT NULL (IDs sind nie leer), läuft aber über den Index auf fileId statt durch alle Nachrichten.
+     */
+    @Query("SELECT * FROM messages WHERE kind = 3 AND fileId >= '' AND mediaPath IS NULL AND deleted = 0")
+    suspend fun voicesAwaitingAudio(): List<MessageEntity>
+
+    /** Wie [voicesAwaitingAudio], nur die zu [fileId] – über den Index auf fileId (bei jeder fertigen Übertragung). */
+    @Query("SELECT * FROM messages WHERE kind = 3 AND fileId = :fileId AND mediaPath IS NULL AND deleted = 0")
+    suspend fun voicesAwaitingAudioFor(fileId: String): List<MessageEntity>
 
     /** Tondatei einer langen Sprachnachricht eintragen – nur, solange es sie noch gibt. */
     @Query("UPDATE messages SET mediaPath = :path WHERE id = :id AND mediaPath IS NULL AND deleted = 0")
@@ -535,11 +624,12 @@ interface MessageDao {
 
     /**
      * Mehrgeräte (Phase 5a): Fotos, die vom Koppeln nur als Vorschau da sind ([previewSuffix]), und Sprachnachrichten ohne
-     * Tondatei – zum Nachladen in voller Größe von einem eigenen Gerät. Neueste zuerst.
+     * Tondatei – zum Nachladen in voller Größe von einem eigenen Gerät. Neueste zuerst. „+fileId“: nicht über den Index auf
+     * fileId (fast alle Nachrichten haben keine Datei – über ihn wäre es langsamer als der Lauf durch die Tabelle).
      */
     @Query(
         """
-        SELECT id FROM messages WHERE deleted = 0 AND viewOnce = 0 AND fileId IS NULL
+        SELECT id FROM messages WHERE deleted = 0 AND viewOnce = 0 AND +fileId IS NULL
         AND ((kind = 1 AND substr(mediaPath, -length(:previewSuffix)) = :previewSuffix) OR (kind = 3 AND mediaPath IS NULL))
         ORDER BY timestamp DESC
         """,
@@ -549,13 +639,14 @@ interface MessageDao {
     /**
      * Mehrgeräte Phase 5b, Lückenfüller: Nachrichten, gesendet (laut Absender) zwischen [from] und [to] – ohne Hinweise und
      * Anrufe (schreibt jedes Gerät selbst), ohne anonyme Gruppen und Broadcast-Listen (bleiben je Gerät), ohne Abgelaufenes.
+     * „+m.expiresAt“: nicht über den Index auf expiresAt (fast alle 0 – über ihn wäre es langsamer).
      */
     @Query(
         """
         SELECT m.id, m.conversationId, m.sentAt, m.outgoing, m.kind, m.deleted, m.editedAt, m.read, m.played, m.viewOnce, m.viewedAt, m.status
         FROM messages m INNER JOIN conversations c ON c.id = m.conversationId
         WHERE m.sentAt BETWEEN :from AND :to AND m.kind NOT IN (2, 4) AND c.selfKey IS NULL AND c.type IN (0, 1)
-          AND (m.expiresAt = 0 OR m.expiresAt > :now)
+          AND (+m.expiresAt = 0 OR +m.expiresAt > :now)
         """,
     )
     suspend fun gapRows(from: Long, to: Long, now: Long): List<GapRow>
@@ -641,6 +732,34 @@ interface MessageDao {
         """,
     )
     suspend fun galleryCounts(conversationId: String): GalleryCounts
+
+    /** Zahl neben „Medien, Links und Doks“ (wie [GalleryCounts.total]) – ohne die Nachrichten zu laden. */
+    @Query("SELECT COUNT(*) FROM messages WHERE conversationId = :conversationId AND deleted = 0 AND viewOnce = 0 AND (kind = 1 OR kind = 5 OR linkUrl IS NOT NULL)")
+    fun observeGalleryTotal(conversationId: String): Flow<Int>
+
+    /**
+     * Vorschauleiste von „Medien, Links und Doks“ (Kontaktinfo): die neuesten [limit] Fotos und Dateien mit Vorschaubild aus
+     * derselben Auswahl wie [observeMediaLinksDocs] – statt alle zu laden.
+     */
+    @Query(
+        "SELECT * FROM messages WHERE conversationId = :conversationId AND deleted = 0 AND viewOnce = 0 " +
+            "AND (kind = 1 OR (kind = 5 AND mediaPath IS NOT NULL)) ORDER BY timestamp DESC LIMIT :limit",
+    )
+    fun observeMediaStrip(conversationId: String, limit: Int): Flow<List<MessageEntity>>
+
+    /**
+     * Dateien unter filesDir, auf die Nachrichten und Status zeigen (Fotos, Sprachnachrichten, Vorschau- und Linkbilder, Karten)
+     * – für den Aufräumer verwaister Dateien (data.StorageJanitor).
+     */
+    @Query(
+        """
+        SELECT mediaPath FROM messages WHERE mediaPath IS NOT NULL
+        UNION SELECT linkImagePath FROM messages WHERE linkImagePath IS NOT NULL
+        UNION SELECT mediaPath FROM stories WHERE mediaPath IS NOT NULL
+        UNION SELECT linkImagePath FROM stories WHERE linkImagePath IS NOT NULL
+        """,
+    )
+    suspend fun referencedMediaPaths(): List<String>
 
     /** „Einmal ansehen“ geöffnet (eingehend: von mir, ausgehend: von allen); nur beim ersten Mal. */
     @Query("UPDATE messages SET viewedAt = :at WHERE id = :id AND viewOnce = 1 AND viewedAt = 0")
@@ -764,14 +883,14 @@ interface MessageDao {
 
     /**
      * Textsuche in einem Chat, neueste zuerst. [pattern] ist ein LIKE-Muster mit Backslash als Escape, [plain] dasselbe ohne
-     * Markierungszeichen der Formatierung – verglichen mit dem Text ohne sie (*fett* _kursiv_ ~durch~ `code`).
+     * Markierungszeichen der Formatierung – verglichen mit dem Text ohne sie (*fett* _kursiv_ ~durch~ `code`), [loose] die
+     * Vorauswahl dafür (siehe [TEXT_MATCH]).
      */
     @Query(
-        "SELECT id FROM messages WHERE conversationId = :conversationId AND deleted = 0 AND (text LIKE :pattern ESCAPE '\\' " +
-            "OR REPLACE(REPLACE(REPLACE(REPLACE(text, '*', ''), '_', ''), '~', ''), '`', '') LIKE :plain ESCAPE '\\' " +
-            "OR linkTitle LIKE :pattern ESCAPE '\\') ORDER BY timestamp DESC LIMIT 500",
+        "SELECT m.id FROM messages m WHERE m.conversationId = :conversationId AND m.deleted = 0 AND (" + TEXT_MATCH + " " +
+            "OR m.linkTitle LIKE :pattern ESCAPE '\\') ORDER BY m.timestamp DESC LIMIT 500",
     )
-    suspend fun search(conversationId: String, pattern: String, plain: String): List<String>
+    suspend fun search(conversationId: String, pattern: String, plain: String, loose: String): List<String>
 
     /** Wie viele Nachrichten sind neuer als [id]? (Position in der Liste, neueste zuerst) */
     @Query("SELECT COUNT(*) FROM messages WHERE conversationId = :conversationId AND timestamp > (SELECT timestamp FROM messages WHERE id = :id)")
@@ -784,12 +903,11 @@ interface MessageDao {
         FROM messages m
         INNER JOIN conversations c ON c.id = m.conversationId
         LEFT JOIN contacts p ON p.`key` = c.peerKey
-        WHERE m.deleted = 0 AND (m.text LIKE :pattern ESCAPE '\'
-          OR REPLACE(REPLACE(REPLACE(REPLACE(m.text, '*', ''), '_', ''), '~', ''), '`', '') LIKE :plain ESCAPE '\')
+        WHERE m.deleted = 0 AND """ + TEXT_MATCH + """
         ORDER BY m.timestamp DESC LIMIT 100
         """,
     )
-    fun searchAll(pattern: String, plain: String): Flow<List<SearchHit>>
+    suspend fun searchAll(pattern: String, plain: String, loose: String): List<SearchHit>
 
     /**
      * Fertige bzw. eigene .vcf- und .ics-Dateien (nach Endung bzw. Typ grob vorgewählt, bis [maxBytes]) – für die Suche
@@ -836,8 +954,15 @@ interface ReactionDao {
     @Query("DELETE FROM reactions WHERE messageId IN (SELECT id FROM messages WHERE conversationId = :conversationId)")
     suspend fun deleteForConversation(conversationId: String)
 
-    @Query("SELECT r.* FROM reactions r INNER JOIN messages m ON m.id = r.messageId WHERE m.conversationId = :conversationId ORDER BY r.at")
-    fun observeForConversation(conversationId: String): Flow<List<ReactionEntity>>
+    /**
+     * Reaktionen auf Nachrichten des Chats ab [since] (Zeit der Nachricht) – der offene Chat nimmt die älteste geladene: So
+     * läuft es über den Index (conversationId, timestamp) nur durch das geladene Fenster statt durch den ganzen Verlauf.
+     */
+    @Query(
+        "SELECT r.* FROM reactions r INNER JOIN messages m ON m.id = r.messageId " +
+            "WHERE m.conversationId = :conversationId AND m.timestamp >= :since ORDER BY r.at",
+    )
+    fun observeForConversation(conversationId: String, since: Long = Long.MIN_VALUE): Flow<List<ReactionEntity>>
 }
 
 @Dao
@@ -850,6 +975,13 @@ interface StoryDao {
 
     @Query("SELECT * FROM stories ORDER BY createdAt")
     fun observeAll(): Flow<List<StoryEntity>>
+
+    /**
+     * Status zu [ids] – unter der ID oder als „ID~Absender8“ (nach einer Kollision beim Empfang, data.SharedStories.resolve):
+     * für die Zitate und geteilten Status im offenen Chat statt aller Status.
+     */
+    @Query("SELECT * FROM stories WHERE id IN (:ids) OR (instr(id, '~') > 0 AND substr(id, 1, instr(id, '~') - 1) IN (:ids))")
+    fun observeByIds(ids: List<String>): Flow<List<StoryEntity>>
 
     @Query("UPDATE stories SET viewed = 1 WHERE id = :id")
     suspend fun markViewed(id: String)
@@ -942,8 +1074,9 @@ interface PollDao {
     @Query("SELECT * FROM polls WHERE messageId = :messageId")
     suspend fun get(messageId: String): PollEntity?
 
-    @Query("SELECT p.* FROM polls p INNER JOIN messages m ON m.id = p.messageId WHERE m.conversationId = :conversationId")
-    fun observeForConversation(conversationId: String): Flow<List<PollEntity>>
+    /** Umfragen des Chats ab [since] (Zeit der Nachricht, wie [ReactionDao.observeForConversation]). */
+    @Query("SELECT p.* FROM polls p INNER JOIN messages m ON m.id = p.messageId WHERE m.conversationId = :conversationId AND m.timestamp >= :since")
+    fun observeForConversation(conversationId: String, since: Long = Long.MIN_VALUE): Flow<List<PollEntity>>
 
     @Upsert
     suspend fun upsertVote(vote: PollVoteEntity)
@@ -951,8 +1084,12 @@ interface PollDao {
     @Query("SELECT * FROM poll_votes WHERE messageId = :messageId AND voterKey = :voterKey")
     suspend fun vote(messageId: String, voterKey: String): PollVoteEntity?
 
-    @Query("SELECT v.* FROM poll_votes v INNER JOIN messages m ON m.id = v.messageId WHERE m.conversationId = :conversationId ORDER BY v.at")
-    fun observeVotesForConversation(conversationId: String): Flow<List<PollVoteEntity>>
+    /** Stimmen zu Umfragen des Chats ab [since] (Zeit der Nachricht, wie [ReactionDao.observeForConversation]). */
+    @Query(
+        "SELECT v.* FROM poll_votes v INNER JOIN messages m ON m.id = v.messageId " +
+            "WHERE m.conversationId = :conversationId AND m.timestamp >= :since ORDER BY v.at",
+    )
+    fun observeVotesForConversation(conversationId: String, since: Long = Long.MIN_VALUE): Flow<List<PollVoteEntity>>
 
     @Query("SELECT * FROM poll_votes WHERE messageId = :messageId ORDER BY at")
     suspend fun votes(messageId: String): List<PollVoteEntity>
@@ -1102,24 +1239,25 @@ interface ReceiptDao {
 
     /**
      * Eigene Sprachnachrichten des Chats, die alle Empfänger schon abgespielt haben – dann wird das Mikrofon an der Blase
-     * blau wie bei WhatsApp. Rundnachrichten zählen über die Kopien in den Einzelchats (kind 3 = MessageKind.VOICE).
+     * blau wie bei WhatsApp. Rundnachrichten zählen über die Kopien in den Einzelchats (kind 3 = MessageKind.VOICE). Nur ab
+     * [since] (Zeit der Nachricht, wie ReactionDao.observeForConversation).
      */
     @Query(
         """
         SELECT id FROM (
           SELECT m.id AS id, r.openedAt AS openedAt FROM messages m
           INNER JOIN receipts r ON r.messageId = m.id
-          WHERE m.conversationId = :conversationId AND m.outgoing = 1 AND m.kind = 3
+          WHERE m.conversationId = :conversationId AND m.timestamp >= :since AND m.outgoing = 1 AND m.kind = 3
           UNION ALL
           SELECT m.id AS id, r.openedAt AS openedAt FROM messages m
           INNER JOIN messages c ON c.broadcastId = m.id AND c.id != m.id
           INNER JOIN receipts r ON r.messageId = c.id
-          WHERE m.conversationId = :conversationId AND m.outgoing = 1 AND m.kind = 3
+          WHERE m.conversationId = :conversationId AND m.timestamp >= :since AND m.outgoing = 1 AND m.kind = 3
         )
         GROUP BY id HAVING COUNT(openedAt) = COUNT(*)
         """,
     )
-    fun observeHeardVoice(conversationId: String): Flow<List<String>>
+    fun observeHeardVoice(conversationId: String, since: Long = Long.MIN_VALUE): Flow<List<String>>
 
     @Query("SELECT * FROM receipts WHERE envelopeId = :envelopeId")
     suspend fun forEnvelope(envelopeId: String): ReceiptEntity?
@@ -1570,12 +1708,24 @@ interface FileDao {
     @Query("SELECT * FROM files WHERE wanted = 1 AND complete = 0")
     suspend fun wantedIncomplete(): List<FileEntity>
 
+    /** Wie [wantedIncomplete], nur die IDs – ohne die Prüfsummen (BLOB) jeder Zeile, etwa bei jeder neuen Verbindung. */
+    @Query("SELECT fileId FROM files WHERE wanted = 1 AND complete = 0")
+    suspend fun wantedIncompleteIds(): List<String>
+
+    /** Alle Datei-IDs – für den Aufräumer verwaister Blockdateien (data.StorageJanitor). */
+    @Query("SELECT fileId FROM files")
+    suspend fun allIds(): List<String>
+
     /** Mehrgeräte (Phase 5a): als Original gesendete Fotos, die hier noch nicht geladen sind (etwa nach dem Koppeln). */
     @Query("SELECT fileId FROM files WHERE complete = 0 AND mime LIKE 'image/%' AND messageId IN (SELECT id FROM messages WHERE deleted = 0 AND viewOnce = 0)")
     suspend fun incompleteImages(): List<String>
 
-    @Query("SELECT fileId, name, mime, size, chunkCount, haveCount, complete, wanted, own FROM files WHERE fileId IN (SELECT fileId FROM messages WHERE conversationId = :conversationId AND fileId IS NOT NULL)")
-    fun observeForConversation(conversationId: String): Flow<List<FileStatus>>
+    /** Dateien der Nachrichten eines Chats ab [since] (Zeit der Nachricht, wie ReactionDao.observeForConversation). */
+    @Query(
+        "SELECT fileId, name, mime, size, chunkCount, haveCount, complete, wanted, own FROM files WHERE fileId IN " +
+            "(SELECT fileId FROM messages WHERE conversationId = :conversationId AND timestamp >= :since AND fileId IS NOT NULL)",
+    )
+    fun observeForConversation(conversationId: String, since: Long = Long.MIN_VALUE): Flow<List<FileStatus>>
 
     @Query("SELECT fileId, name, mime, size, chunkCount, haveCount, complete, wanted, own FROM files WHERE fileId = :fileId")
     fun observeStatus(fileId: String): Flow<FileStatus?>
@@ -1879,8 +2029,12 @@ interface NetDao {
     @Query("UPDATE messages SET id = :new WHERE id = :old")
     suspend fun rekeyMessage(old: String, new: String)
 
-    @Query("UPDATE messages SET replyToId = :new WHERE replyToId = :old")
-    suspend fun rekeyReplies(old: String, new: String)
+    /**
+     * Antworten auf die Sendung ziehen mit – nur in ihrem Chat und ab ihrer Zeit (Antworten kommen danach): So läuft es über
+     * den Index (conversationId, timestamp) statt durch alle Nachrichten (auf replyToId gibt es keinen Index).
+     */
+    @Query("UPDATE messages SET replyToId = :new WHERE conversationId = :conversationId AND timestamp >= :since AND replyToId = :old")
+    suspend fun rekeyReplies(old: String, new: String, conversationId: String, since: Long)
 
     @Query("UPDATE conversations SET lastMessageId = :new WHERE lastMessageId = :old")
     suspend fun rekeyLast(old: String, new: String)
@@ -1939,9 +2093,20 @@ interface NetDao {
     @Query("UPDATE ext_contacts SET avatarPath = :path WHERE id = :id")
     suspend fun setExtAvatarPath(id: String, path: String?)
 
-    /** „Zuletzt online“ eines Kontakts aus dem Online-Status der Bridge (Bridge-Link 1.4) – nur vorwärts. */
-    @Query("UPDATE ext_contacts SET lastSeen = :lastSeen WHERE id = :id AND lastSeen < :lastSeen")
-    suspend fun touchExtLastSeen(id: String, lastSeen: Long)
+    /**
+     * „Zuletzt online“ eines Kontakts aus dem Online-Status der Bridge (Bridge-Link 1.4) – nur vorwärts und erst ab [minStep] ms
+     * Unterschied: Jede Online-Meldung schriebe sonst die Zeile neu (und die Chatliste liefe neu).
+     */
+    @Query("UPDATE ext_contacts SET lastSeen = :lastSeen WHERE id = :id AND lastSeen + :minStep < :lastSeen")
+    suspend fun touchExtLastSeen(id: String, lastSeen: Long, minStep: Long = 0)
+
+    /** Geholte Profilbilder der Kontakte einer Bridge (beim Entkoppeln mit löschen). */
+    @Query("SELECT avatarPath FROM ext_contacts WHERE bridgeKey = :bridgeKey AND avatarPath IS NOT NULL")
+    suspend fun extAvatarPaths(bridgeKey: String): List<String>
+
+    /** Kontakte im Netz anlegen, die es noch nicht gibt (vorhandene bleiben, wie sie sind). */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertExtContactsIgnore(contacts: List<ExtContactEntity>)
 
     /** Netz-Chat-Bild hier (Gruppen; im Einzelchat zeigt die Liste das Bild des Gegenübers). */
     @Query("UPDATE conversations SET avatarPath = :path WHERE id = :id AND type = 3")
