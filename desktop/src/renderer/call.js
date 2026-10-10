@@ -635,6 +635,8 @@ function syncCallVideo(c) {
       onChange: () => renderCallVideo(),
       onError: onVideoError,
       onScreenEnded: () => stopScreenShare(),
+      // Lippensynchronität: Das Bild eines Absenders wartet so lange wie sein Ton im Jitterpuffer.
+      audioBufferMs: (key) => MeshCallAudio.bufferMs(key),
     });
   }
   const v = CALL.video;

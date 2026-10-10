@@ -63,6 +63,9 @@ class CallAudio(private val send: (ByteArray) -> Unit) {
         streams.computeIfAbsent(from) { AudioStream() }.receive(packet)
     }
 
+    /** Tonvorlauf (Jitterpuffer) für [from] in ms; 0 = (noch) kein Ton von dort. Für die Lippensynchronität des Bildes. */
+    fun bufferMs(from: String): Long = streams[from]?.bufferMs?.toLong() ?: 0L
+
     /** Teilnehmer hat den Anruf verlassen. */
     fun removeStream(from: String) {
         streams.remove(from)

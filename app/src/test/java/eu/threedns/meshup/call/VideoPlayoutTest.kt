@@ -55,6 +55,26 @@ class VideoPlayoutTest {
     }
 
     @Test
+    fun videoWaitsForItsAudio() {
+        // Ton 200 ms im Jitterpuffer, Bild ohne Schwankung: wartet 200 − 60 ms (Encoder und Decoder brauchen ohnehin so viel).
+        val p = VideoPlayout()
+        val sync = VideoPlayout.syncFor(200)
+        assertEquals(140, sync)
+        for (i in 0 until 20) {
+            val arrival = 1_000L + i * 40
+            assertEquals(arrival + 140, p.dueAt(i * 40L, arrival, sync))
+        }
+        // Schwankung größer als der Tonvorlauf: die zählt (nicht beides zusammen).
+        val q = VideoPlayout()
+        q.dueAt(0, 1_000, syncMs = 20)
+        assertEquals(1_040L + 100, q.dueAt(40, 1_040 + 100, syncMs = 20))
+        assertEquals(1_080L + 100, q.dueAt(80, 1_080, syncMs = 20))
+        // Kleiner Tonvorlauf (LAN, 60 ms): kein Warten; nie mehr als MAX_SYNC_MS.
+        assertEquals(0, VideoPlayout.syncFor(60))
+        assertEquals(VideoPlayout.MAX_SYNC_MS, VideoPlayout.syncFor(2_000))
+    }
+
+    @Test
     fun jumpInTimebaseStartsOver() {
         val p = VideoPlayout()
         p.dueAt(0, 1_000)

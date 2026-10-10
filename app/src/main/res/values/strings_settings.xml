@@ -365,7 +365,7 @@
     <!-- Connections → Calls: video quality in 1:1 calls (VideoQuality). -->
     <string name="settings_calls_header">Calls</string>
     <string name="settings_video_quality">Video quality</string>
-    <string name="settings_video_quality_summary">%1$s – adapts on weak connections by itself; audio only over Bluetooth</string>
+    <string name="settings_video_quality_summary">%1$s – also in groups (smaller there); adapts on weak connections by itself; audio only over Bluetooth</string>
     <string name="settings_video_quality_low">Low</string>
     <string name="settings_video_quality_medium">Medium</string>
     <string name="settings_video_quality_high">High</string>

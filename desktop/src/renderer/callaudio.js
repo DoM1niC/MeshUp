@@ -165,12 +165,19 @@ const MeshCallAudio = (() => {
     node?.port.postMessage({ type: 'drop', k });
   }
 
+  /** Tonvorlauf (Jitterpuffer) für Teilnehmer k in ms, laut letztem Bericht des Worklets; 0 = (noch) kein Ton. */
+  function bufferMs(k) {
+    const peer = last?.peers?.find((p) => p[0] === k);
+    return peer ? (peer[2]?.target || 0) * 20 : 0;
+  }
+
   return {
     start,
     stop,
     setSending,
     receive,
     drop,
+    bufferMs,
     get running() {
       return !!node;
     },

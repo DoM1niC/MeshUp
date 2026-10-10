@@ -478,3 +478,19 @@ test('VideoPlayout: gleichmäßige Ankunft sofort, schwankende im Takt der Aufna
   assert.equal(jump.dueAt(0, 5000), 5000);
   assert.equal(jump.delay, 0);
 });
+
+test('VideoPlayout: Bild wartet auf seinen Ton (Lippensynchronität, wie VideoPlayoutTest.kt)', () => {
+  assert.equal(C.syncFor(200), 140);
+  assert.equal(C.syncFor(60), 0);
+  assert.equal(C.syncFor(2000), C.PLAYOUT.MAX_SYNC_MS);
+  const p = new C.VideoPlayout();
+  for (let i = 0; i < 20; i++) {
+    const arrival = 1000 + i * 40;
+    assert.equal(p.dueAt(i * 40, arrival, 140), arrival + 140);
+  }
+  // Schwankung größer als der Tonvorlauf: die zählt, nicht beides zusammen.
+  const q = new C.VideoPlayout();
+  q.dueAt(0, 1000, 20);
+  assert.equal(q.dueAt(40, 1140, 20), 1140);
+  assert.equal(q.dueAt(80, 1080, 20), 1180);
+});

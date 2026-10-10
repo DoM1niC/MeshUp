@@ -365,7 +365,7 @@
     <!-- Verbindungen → Anrufe: Videoqualität im 1:1-Anruf (VideoQuality). -->
     <string name="settings_calls_header">Anrufe</string>
     <string name="settings_video_quality">Videoqualität</string>
-    <string name="settings_video_quality_summary">%1$s – passt sich bei schwacher Verbindung selbst an; über Bluetooth nur Ton</string>
+    <string name="settings_video_quality_summary">%1$s – auch in Gruppen (dort kleiner); passt sich bei schwacher Verbindung selbst an; über Bluetooth nur Ton</string>
     <string name="settings_video_quality_low">Niedrig</string>
     <string name="settings_video_quality_medium">Mittel</string>
     <string name="settings_video_quality_high">Hoch</string>

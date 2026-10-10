@@ -301,7 +301,7 @@ internal fun GroupVideoScreen(
     val cameraOn = s.cameraOn && cameraGranted && !s.videoBlocked
     val inCall = s.participants.filter { it.state == PeerState.JOINED || it.state == PeerState.RECONNECTING }
     val waiting = s.participants.filter { it !in inCall && it.state !in GONE }
-    val profile = VideoProfile.forGroup(listOf(s.transport)) ?: VideoProfile.GROUP
+    val profile = manager.groupProfile(listOf(s.transport)) ?: VideoProfile.GROUP
     Column(
         Modifier
             .fillMaxSize()

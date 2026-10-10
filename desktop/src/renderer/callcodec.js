@@ -546,13 +546,28 @@
 
   // ---------------------------------------------------------------- Ausgleichspuffer (VideoPlayout.kt)
 
-  const PLAYOUT = { MAX_DELAY_MS: 150, BASE_WINDOW_MS: 10000, JITTER_WINDOW_MS: 3000, DECAY_PER_FRAME_MS: 2, RESET_MS: 2000 };
+  const PLAYOUT = {
+    MAX_DELAY_MS: 150,
+    BASE_WINDOW_MS: 10000,
+    JITTER_WINDOW_MS: 3000,
+    DECAY_PER_FRAME_MS: 2,
+    RESET_MS: 2000,
+    // Lippensynchronität: So viel braucht das Bild ungefähr mehr als der Ton (Encoder, Decoder); höchstens so lange wartet es.
+    VIDEO_PIPELINE_MS: 60,
+    MAX_SYNC_MS: 300,
+  };
+
+  /** Wartezeit für die Lippensynchronität bei audioBufferMs Tonvorlauf (Jitterpuffer des Absenders), wie VideoPlayout.syncFor. */
+  function syncFor(audioBufferMs) {
+    return Math.min(PLAYOUT.MAX_SYNC_MS, Math.max(0, (audioBufferMs || 0) - PLAYOUT.VIDEO_PIPELINE_MS));
+  }
 
   /**
    * Wann ein eingehendes Bild zu zeigen ist (wie VideoPlayout.kt): im Takt seines Zeitstempels (Aufnahme beim Absender),
    * um so viel verzögert, wie die Ankunft zuletzt schwankte – höchstens maxDelayMs. Minimum von Ankunft − Zeitstempel
    * über BASE_WINDOW_MS = schnellster Weg, das Größte darüber in JITTER_WINDOW_MS = Verzögerung (sofort hoch, langsam
-   * herunter); ein Sprung um mehr als RESET_MS beginnt neu.
+   * herunter); ein Sprung um mehr als RESET_MS beginnt neu. syncMs (syncFor): mindestens so lange warten, damit das Bild
+   * nicht vor seinem Ton kommt – es zählt das Größere von Schwankung und Tonvorlauf.
    */
   class VideoPlayout {
     constructor(maxDelayMs = PLAYOUT.MAX_DELAY_MS) {
@@ -562,7 +577,7 @@
       this.delay = 0;
     }
 
-    dueAt(timestampMs, arrival) {
+    dueAt(timestampMs, arrival, syncMs = 0) {
       const offset = arrival - timestampMs;
       if (this.base.length && Math.abs(offset - this.base[0][1]) > PLAYOUT.RESET_MS) this.reset();
       const b = this.base;
@@ -577,7 +592,8 @@
       while (j[0][0] < arrival - PLAYOUT.JITTER_WINDOW_MS) j.shift();
       const wanted = Math.min(j[0][1], this.maxDelayMs);
       this.delay = wanted >= this.delay ? wanted : Math.max(wanted, this.delay - PLAYOUT.DECAY_PER_FRAME_MS);
-      return Math.max(arrival, timestampMs + fastest + this.delay);
+      const sync = Math.min(PLAYOUT.MAX_SYNC_MS, Math.max(0, syncMs));
+      return Math.max(arrival, timestampMs + fastest + Math.max(this.delay, sync));
     }
 
     reset() {
@@ -810,6 +826,7 @@
     VideoDelayMonitor,
     VideoPlayout,
     PLAYOUT,
+    syncFor,
     BitrateControl,
     screenProfile,
     screenSize,

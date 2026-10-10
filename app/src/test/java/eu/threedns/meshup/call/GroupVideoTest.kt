@@ -49,6 +49,13 @@ class GroupVideoTest {
         assertEquals(VideoProfile.GROUP, VideoProfile.forGroup(listOf(TransportKind.LAN, TransportKind.BLUETOOTH)))
         assertNull(VideoProfile.forGroup(listOf(TransportKind.BLUETOOTH, null)))
         assertNull(VideoProfile.forGroup(emptyList()))
+        // Videoqualität gilt auch hier: Hoch schärfer, Niedrig sparsamer – über einen Mesh-Node jeweils kleiner.
+        val lanHigh = VideoProfile.forGroup(listOf(TransportKind.LAN), VideoQuality.HIGH)!!
+        val lanLow = VideoProfile.forGroup(listOf(TransportKind.LAN), VideoQuality.LOW)!!
+        val relayHigh = VideoProfile.forGroup(listOf(TransportKind.RELAY), VideoQuality.HIGH)!!
+        assertTrue(lanHigh.bitrate > VideoProfile.GROUP.bitrate && lanLow.bitrate < VideoProfile.GROUP.bitrate)
+        assertTrue(relayHigh.bitrate > VideoProfile.GROUP_RELAY.bitrate && relayHigh.bitrate < lanHigh.bitrate)
+        assertEquals(VideoProfile.GROUP, VideoProfile.forGroup(listOf(TransportKind.LAN), 42))
     }
 
     @Test

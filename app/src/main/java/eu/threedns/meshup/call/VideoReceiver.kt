@@ -25,6 +25,9 @@ class VideoReceiver(
 
     /** Wann ein Bild zu zeigen ist: im Takt des Absenders, nicht im Takt der Ankunft (nur unter [delays]). */
     private val playout = VideoPlayout()
+
+    /** Tonvorlauf (Jitterpuffer) desselben Absenders in ms – das Bild wartet entsprechend ([VideoPlayout.syncFor]). */
+    @Volatile var audioBufferMs: () -> Long = { 0L }
     private val _remote = MutableStateFlow<RemoteVideo?>(null)
 
     /** Was gerade von diesem Absender zu sehen ist; null = (noch) kein Bild. */
@@ -45,7 +48,8 @@ class VideoReceiver(
         val (frame, request) = synchronized(reassembler) { reassembler.accept(packet) to reassembler.takeKeyframeRequest() }
         if (frame != null) {
             val now = SystemClock.elapsedRealtime()
-            val (slow, due) = synchronized(delays) { delays.onFrame(frame.timestampMs) to playout.dueAt(frame.timestampMs, now) }
+            val sync = VideoPlayout.syncFor(audioBufferMs())
+            val (slow, due) = synchronized(delays) { delays.onFrame(frame.timestampMs) to playout.dueAt(frame.timestampMs, now, sync) }
             if (slow) sendSignal(CallSignal.VIDEO_SLOW)
             decoder.submit(frame, due)
         }

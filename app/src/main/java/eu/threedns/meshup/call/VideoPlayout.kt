@@ -15,6 +15,10 @@ import kotlin.math.min
  * [JITTER_WINDOW_MS] sofort nach oben und sinkt nur langsam ([DECAY_PER_FRAME_MS] je Bild) – sonst kämen nach einer
  * Spitze mehrere Bilder auf einmal. Springt der Abstand (neuer Encoder, anderer Weg), beginnt die Messung neu. Reine
  * Logik (VideoPlayoutTest), Zeiten in Millisekunden einer monotonen Uhr.
+ *
+ * Lippensynchronität: Der Ton desselben Absenders wartet in seinem Jitterpuffer – das Bild höchstens um so viel weniger,
+ * wie Encoder und Decoder ohnehin brauchen ([syncFor]). Beides deckt dieselbe Schwankung ab, deshalb zählt das Größere
+ * von Schwankung und Tonvorlauf, nicht die Summe.
  */
 class VideoPlayout(private val maxDelayMs: Long = MAX_DELAY_MS) {
     /** (Ankunft, Abstand), nach Abstand aufsteigend – vorne das Minimum. */
@@ -24,8 +28,11 @@ class VideoPlayout(private val maxDelayMs: Long = MAX_DELAY_MS) {
     private val jitter = ArrayDeque<LongArray>()
     private var delay = 0L
 
-    /** Wann das Bild mit [timestampMs], angekommen um [arrival], zu zeigen ist (nie früher als [arrival]). */
-    fun dueAt(timestampMs: Long, arrival: Long): Long {
+    /**
+     * Wann das Bild mit [timestampMs], angekommen um [arrival], zu zeigen ist (nie früher als [arrival]). [syncMs] =
+     * mindestens so viel später als auf dem schnellsten Weg, damit es nicht vor seinem Ton kommt ([syncFor]).
+     */
+    fun dueAt(timestampMs: Long, arrival: Long, syncMs: Long = 0): Long {
         val offset = arrival - timestampMs
         if (base.isNotEmpty() && abs(offset - base.first()[1]) > RESET_MS) reset()
         while (base.isNotEmpty() && base.last()[1] >= offset) base.removeLast()
@@ -38,7 +45,7 @@ class VideoPlayout(private val maxDelayMs: Long = MAX_DELAY_MS) {
         while (jitter.first()[0] < arrival - JITTER_WINDOW_MS) jitter.removeFirst()
         val wanted = min(jitter.first()[1], maxDelayMs)
         delay = if (wanted >= delay) wanted else max(wanted, delay - DECAY_PER_FRAME_MS)
-        return max(arrival, timestampMs + fastest + delay)
+        return max(arrival, timestampMs + fastest + max(delay, syncMs.coerceIn(0, MAX_SYNC_MS)))
     }
 
     /** Absender neu (Kamera aus, anderer Encoder): Messung von vorn. */
@@ -59,5 +66,14 @@ class VideoPlayout(private val maxDelayMs: Long = MAX_DELAY_MS) {
 
         /** Größerer Sprung im Abstand: neuer Zeitbezug statt Schwankung. */
         const val RESET_MS = 2_000L
+
+        /** So viel braucht das Bild ungefähr mehr als der Ton (Encoder beim Absender, Decoder hier). */
+        const val VIDEO_PIPELINE_MS = 60L
+
+        /** Höchstens so viel wartet ein Bild auf seinen Ton. */
+        const val MAX_SYNC_MS = 300L
+
+        /** Wartezeit für die Lippensynchronität bei [audioBufferMs] Tonvorlauf (Jitterpuffer des Absenders). */
+        fun syncFor(audioBufferMs: Long): Long = (audioBufferMs - VIDEO_PIPELINE_MS).coerceIn(0, MAX_SYNC_MS)
     }
 }

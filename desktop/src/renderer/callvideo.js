@@ -482,10 +482,12 @@ const MeshVideoCall = (() => {
      * @param {{sendSignal: (type: number) => void, onChange: () => void, onError: (kind: 'receive', error: any) => void}} hooks
      *   sendSignal geht an genau diesen Absender (KEYFRAME, VIDEO_SLOW).
      */
-    constructor({ sendSignal, onChange, onError }) {
+    constructor({ sendSignal, onChange, onError, audioBufferMs = () => 0 }) {
       this.sendSignal = sendSignal;
       this.onChange = onChange;
       this.onError = onError;
+      /** Tonvorlauf desselben Absenders in ms: Das Bild wartet entsprechend (Lippensynchronität, C.syncFor). */
+      this.audioBufferMs = audioBufferMs;
       this.released = false;
       this.reassembler = new C.VideoReassembler(() => performance.now());
       this.delays = new C.VideoDelayMonitor(() => performance.now());
@@ -521,7 +523,7 @@ const MeshVideoCall = (() => {
           this.stats.slowReports++;
           this.sendSignal(C.SIGNAL.VIDEO_SLOW);
         }
-        this.schedule(frame, this.playout.dueAt(frame.timestampMs, performance.now()));
+        this.schedule(frame, this.playout.dueAt(frame.timestampMs, performance.now(), C.syncFor(this.audioBufferMs())));
       }
       if (this.reassembler.takeKeyframeRequest()) {
         this.stats.keyRequests++;
@@ -749,10 +751,12 @@ const MeshVideoCall = (() => {
     /**
      * @param {{sendFrame: (fragments: Uint8Array[]) => void, sendSignal: (key: string, type: number) => void,
      *          onChange: (key: string|null) => void, onError: (kind: 'camera'|'send'|'receive', error: any) => void,
-     *          onScreenEnded: () => void}} hooks  onChange(null) = eigenes Bild
+     *          onScreenEnded: () => void, audioBufferMs?: (key: string) => number}} hooks  onChange(null) = eigenes Bild;
+     *          audioBufferMs = Tonvorlauf je Absender (Lippensynchronität)
      */
-    constructor({ sendFrame, sendSignal, onChange, onError, onScreenEnded }) {
+    constructor({ sendFrame, sendSignal, onChange, onError, onScreenEnded, audioBufferMs = () => 0 }) {
       this.sendSignal = sendSignal;
+      this.audioBufferMs = audioBufferMs;
       this.onChange = onChange;
       this.onError = onError;
       this.released = false;
@@ -766,7 +770,12 @@ const MeshVideoCall = (() => {
       if (this.released) return;
       let r = this.receivers.get(key);
       if (!r) {
-        r = new VideoReceiver({ sendSignal: (type) => this.sendSignal(key, type), onChange: () => this.onChange(key), onError: this.onError });
+        r = new VideoReceiver({
+          sendSignal: (type) => this.sendSignal(key, type),
+          onChange: () => this.onChange(key),
+          onError: this.onError,
+          audioBufferMs: () => this.audioBufferMs(key),
+        });
         r.attachCanvas(this.canvases.get(key) || null);
         this.receivers.set(key, r);
       }

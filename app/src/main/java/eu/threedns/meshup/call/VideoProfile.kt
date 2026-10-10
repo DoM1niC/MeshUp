@@ -55,20 +55,35 @@ data class VideoProfile(val width: Int, val height: Int, val fps: Int, val bitra
         fun forCall(kind: TransportKind?, net: Boolean, quality: Int = VideoQuality.MEDIUM): VideoProfile? =
             if (net) forNetCall(kind, quality) else forTransport(kind, quality)
 
-        /** Gruppen-Video: Jeder schickt sein Bild an jeden – deshalb kleiner und sparsamer. */
-        val GROUP = VideoProfile(480, 360, 20, 450_000)
-        val GROUP_RELAY = VideoProfile(320, 240, 15, 200_000, maxPacket = 16 * 1024)
+        /**
+         * Gruppen-Video je Videoqualität: Jeder schickt sein Bild an jeden – deshalb kleiner und sparsamer als im
+         * 1:1-Anruf ([GROUP_LAN] im WLAN, [GROUP_INTERNET] über einen Mesh-Node).
+         */
+        private val GROUP_LAN = listOf(
+            VideoProfile(320, 240, 15, 250_000),
+            VideoProfile(480, 360, 20, 450_000),
+            VideoProfile(640, 480, 24, 800_000),
+        )
+        private val GROUP_INTERNET = listOf(
+            VideoProfile(320, 240, 12, 150_000, maxPacket = 16 * 1024),
+            VideoProfile(320, 240, 15, 200_000, maxPacket = 16 * 1024),
+            VideoProfile(480, 360, 20, 400_000, maxPacket = 16 * 1024),
+        )
+
+        /** Gruppen-Video bei mittlerer Qualität (Standard). */
+        val GROUP = GROUP_LAN[VideoQuality.MEDIUM]
+        val GROUP_RELAY = GROUP_INTERNET[VideoQuality.MEDIUM]
 
         /**
          * Ein Encoder für alle Empfänger: Der langsamste Weg bestimmt das Profil. Über Bluetooth geht
          * kein Bild (diese Empfänger bekommen nur Ton); null = an niemanden.
          */
-        fun forGroup(kinds: Collection<TransportKind?>): VideoProfile? {
+        fun forGroup(kinds: Collection<TransportKind?>, quality: Int = VideoQuality.MEDIUM): VideoProfile? {
             val usable = kinds.filter { it != null && it != TransportKind.BLUETOOTH }
             return when {
                 usable.isEmpty() -> null
-                TransportKind.RELAY in usable -> GROUP_RELAY
-                else -> GROUP
+                TransportKind.RELAY in usable -> GROUP_INTERNET[VideoQuality.index(quality)]
+                else -> GROUP_LAN[VideoQuality.index(quality)]
             }
         }
 
@@ -92,7 +107,7 @@ data class VideoProfile(val width: Int, val height: Int, val fps: Int, val bitra
     }
 }
 
-/** Videoqualität im 1:1-Anruf (Einstellungen → Verbindungen → Anrufe), Werte wie gespeichert. */
+/** Videoqualität in Anrufen, 1:1 wie in Gruppen (Einstellungen → Verbindungen → Anrufe), Werte wie gespeichert. */
 object VideoQuality {
     const val LOW = 0
     const val MEDIUM = 1

@@ -12,7 +12,6 @@ import eu.threedns.meshup.call.CallMediaDevice
 import eu.threedns.meshup.call.CallPhase
 import eu.threedns.meshup.call.CallState
 import eu.threedns.meshup.call.PeerState
-import eu.threedns.meshup.call.VideoProfile
 import eu.threedns.meshup.data.ChatRepository
 import eu.threedns.meshup.data.db.ConversationType
 import kotlinx.coroutines.CoroutineScope
@@ -163,7 +162,7 @@ internal class DesktopCalls(
         val here = s.device != null && calls.mediaDevice === devices[session]
         val profile = when {
             !s.video -> null
-            s.group -> VideoProfile.forGroup(s.participants.filter { it.state == PeerState.JOINED }.map { calls.transportTo(it.key) }.ifEmpty { listOf(s.transport) })
+            s.group -> calls.groupProfile(s.participants.filter { it.state == PeerState.JOINED }.map { calls.transportTo(it.key) }.ifEmpty { listOf(s.transport) })
             else -> calls.oneToOneProfile(s)
         }
         return obj(

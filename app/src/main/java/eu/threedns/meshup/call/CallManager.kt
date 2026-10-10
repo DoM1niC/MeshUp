@@ -841,6 +841,9 @@ class CallManager(
     /** Profil des eigenen Bilds im 1:1-Anruf: nach Weg, Bridge-Anruf und der gewählten Videoqualität. */
     fun oneToOneProfile(s: CallState): VideoProfile? = VideoProfile.forCall(s.transport, net = s.net != null, quality = dir.videoQuality())
 
+    /** Eigenes Bild im Gruppenanruf: nach dem langsamsten Weg ([kinds]) und der gewählten Videoqualität. */
+    fun groupProfile(kinds: Collection<TransportKind?>): VideoProfile? = VideoProfile.forGroup(kinds, dir.videoQuality())
+
     // ---------------------------------------------------------------- Computer als Endgerät
 
     /** VIDEO_ON/VIDEO_OFF u. Ä. an die Gegenseite: im Gruppenanruf an alle, die drin sind. */
@@ -2098,6 +2101,8 @@ class CallManager(
             sendSignal = signal,
             onFailure = { scope.launch { callId?.let { onVideoFailure(it, sending = false) } } },
         ) ?: return
+        // Lippensynchronität: Das Bild wartet so lange wie der Ton desselben Absenders (am Computer: dessen Sache).
+        receiver.audioBufferMs = { audio?.bufferMs(key) ?: 0L }
         receivers[key] = receiver.also { it.setVisible(uiVisible) }
         _videoKeys.value = receivers.keys.toSet()
     }
@@ -2158,7 +2163,7 @@ class CallManager(
         if (s == null) return
         val profile = when {
             !s.video -> null
-            s.group -> VideoProfile.forGroup(audioTargets.map { net.transportTo(it) })
+            s.group -> groupProfile(audioTargets.map { net.transportTo(it) })
             else -> oneToOneProfile(s)
         }
         v.setProfile(profile)
