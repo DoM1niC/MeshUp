@@ -578,6 +578,19 @@ function senderOf(m) {
   return m.outgoing ? t('you') : m.sender || '';
 }
 
+/**
+ * Nachricht des offenen Chats nach ID – über eine Tabelle, die je Stand von S.msgs (neues Array bei jeder Änderung) einmal
+ * entsteht. Vorher suchte jede Zeile mit Zitat die ganze Liste ab (quadratisch).
+ */
+const MSG_INDEX = { list: null, map: new Map() };
+function msgById(id) {
+  if (MSG_INDEX.list !== S.msgs) {
+    MSG_INDEX.list = S.msgs;
+    MSG_INDEX.map = new Map(S.msgs.map((m) => [m.id, m]));
+  }
+  return (id && MSG_INDEX.map.get(id)) || null;
+}
+
 /** Nachricht in die Mitte holen und kurz aufleuchten lassen. */
 function scrollToMessage(id) {
   const el = document.querySelector(`.msg[data-id="${CSS.escape(id)}"], .msg[data-ids~="${CSS.escape(id)}"]`);
@@ -1318,7 +1331,14 @@ function renderConversation() {
   const join = h('div', { id: 'call-join' }, ...[joinBanner(chat)].filter(Boolean));
   // Angepinnte Nachrichten (extras.js).
   const pinBar = h('div', { class: 'pin-bar', id: 'pin-bar', hidden: true });
-  const messages = h('div', { class: 'messages', id: 'messages', onscroll: onMessagesScroll, onclick: onMessagesClick, oncontextmenu: onMessagesContextMenu });
+  const messages = h('div', {
+    class: `messages${S.app.connected ? '' : ' offline'}`,
+    id: 'messages',
+    onscroll: onMessagesScroll,
+    onclick: onMessagesClick,
+    oncontextmenu: onMessagesContextMenu,
+    onmouseover: onMessagesHover,
+  });
   wireDayFloat(messages);
   const toBottom = h('button', { class: 'to-bottom', id: 'to-bottom', hidden: true, title: t('scroll_down'), onclick: () => scrollToBottom(true) }, icon('down'));
   // Schwebendes Datum beim Scrollen: oben über der Liste, nimmt keine Klicks an; der Bildschirmleser liest
@@ -1426,7 +1446,7 @@ function onMessagesContextMenu(e) {
   const row = e.target.closest('.msg');
   if (!row || e.target.closest('a, input, textarea')) return;
   const id = e.target.closest('[data-mid]')?.dataset.mid || row.dataset.id;
-  const m = S.msgs.find((x) => x.id === id);
+  const m = msgById(id);
   if (!m) return;
   // Markierter Text: Kopieren wie gewohnt dem System überlassen.
   if (String(window.getSelection() || '').trim()) return;
@@ -1561,7 +1581,7 @@ function onMessagesClick(e) {
   const mapLink = e.target.closest('.location a.map');
   if (mapLink && canUse('liveMap')) {
     const id = mapLink.closest('[data-mid]')?.dataset.mid || mapLink.closest('.msg')?.dataset.id;
-    const m = S.msgs.find((x) => x.id === id);
+    const m = msgById(id);
     if (m?.location) {
       e.preventDefault();
       openMapView(m);
@@ -1590,7 +1610,7 @@ function onMessagesClick(e) {
   }
   // Uhr bzw. Häkchen an einer noch nicht zugestellten Nachricht: warum (Nachrichteninfo rechts).
   const pending = e.target.closest('[data-pending]');
-  const m = pending && S.msgs.find((x) => x.id === pending.closest('.msg')?.dataset.id);
+  const m = pending && msgById(pending.closest('.msg')?.dataset.id);
   if (m) {
     e.stopPropagation();
     openMessageInfo(m);
@@ -2343,14 +2363,46 @@ function failedEl(list) {
   return btn;
 }
 
-function actionsEl(m) {
-  if (m.kind === KIND.CALL || m.id.startsWith('pending-')) return h('div', { class: 'actions' });
+/**
+ * Platz für die Knöpfe beim Überfahren (Antworten, Reagieren, Menü) – gefüllt wird nur die Zeile unter der Maus
+ * (onMessagesHover). Vorher trug jede Zeile drei Knöpfe mit Symbol, gezeigt wird ohnehin nur einer Satz.
+ */
+function actionsEl() {
+  return h('div', { class: 'actions' });
+}
+
+/** Zeile unter der Maus: Ihre Knöpfe kommen hinein, die der vorigen gehen (außer dort ist das Menü offen). */
+const HOVER = { row: null };
+function onMessagesHover(e) {
+  const row = e.target.closest?.('.msg');
+  if (row && row !== HOVER.row) showRowActions(row);
+}
+
+function showRowActions(row) {
+  const prev = HOVER.row;
+  if (prev && prev !== row && !prev.classList.contains('menu-open')) prev.querySelector(':scope > .actions')?.replaceChildren();
+  HOVER.row = row;
+  const slot = row.querySelector(':scope > .actions');
+  const m = msgById(row.dataset.id);
+  if (slot && m && !slot.firstChild) slot.replaceChildren(...actionButtons(m));
+}
+
+/** Neu gezeichnet (Zeile ersetzt bzw. umgebaut): Steht die Maus noch auf der Zeile, bekommt sie ihre Knöpfe wieder. */
+function refreshRowActions() {
+  const row = HOVER.row;
+  if (!row) return;
+  if (!row.isConnected) HOVER.row = null;
+  else if (row.matches(':hover')) showRowActions(row);
+}
+
+function actionButtons(m) {
+  if (m.kind === KIND.CALL || m.id.startsWith('pending-')) return [];
   const more = h('button', { title: t('more_options') }, icon('down'));
   more.onclick = (e) => {
     e.stopPropagation();
     openMessageMenu(m, more);
   };
-  if (m.deleted) return h('div', { class: 'actions' }, more);
+  if (m.deleted) return [more];
   // In einer Broadcast-Liste sähe niemand eine Reaktion – reagiert wird im Einzelchat. Netz-Chats: nur, was das Netz kann.
   const chat = currentChat();
   const react = chat?.broadcast || !MeshNetCaps.allows(chat, 'react') ? null : h('button', { title: t('react') }, icon('emoji'));
@@ -2362,14 +2414,14 @@ function actionsEl(m) {
   }
   const reply = MeshNetCaps.allows(chat, 'reply') ? h('button', { title: t('reply') }, icon('reply')) : null;
   if (reply) reply.onclick = () => startReply(m);
-  return h('div', { class: 'actions' }, (m.outgoing ? [more, react, reply] : [reply, react, more]).filter(Boolean));
+  return (m.outgoing ? [more, react, reply] : [reply, react, more]).filter(Boolean);
 }
 
 /** Zitat über einer Antwort; ein Klick springt zur zitierten Nachricht. null = keine Antwort. */
 function replyQuoteEl(m) {
   if (!m.reply || m.deleted) return null;
   // Zitiertes Foto oder Video (wenn geladen): mit Vorschaubild und „🎥 Video“ statt „Datei“.
-  const target = m.reply.id ? S.msgs.find((x) => x.id === m.reply.id) : null;
+  const target = m.reply.id ? msgById(m.reply.id) : null;
   const thumb = quoteThumb(target);
   const q = quoteEl(thumb ? { sender: m.reply.sender, text: replyText(target), kind: target.kind } : m.reply, thumb);
   if (m.reply.id) {
@@ -2572,7 +2624,7 @@ function messageRow(m, album, first, showSender, group, directAvatars) {
       : MeshVideoNoteState.isVideoNote(m)
         ? videoNoteEl(m, showSender)
         : bubbleEl(m, showSender);
-  const actions = actionsEl(m);
+  const actions = actionsEl();
   if (m.outgoing) row.append(...[actions, failedEl(album || [m]), content].filter(Boolean));
   else row.append(content, actions);
   return row;
@@ -2593,7 +2645,8 @@ function rowContext(chat) {
     isDark(),
     S.app?.phoneApi ?? null,
     S.app?.unsupported ?? null,
-    !!S.app?.connected,
+    // Nicht der Verbindungszustand: Er steht als Klasse am Verlauf (renderConversation) – sonst baute jedes Einschlafen
+    // und Aufwachen des Handys alle Zeilen neu.
   ]);
 }
 
@@ -2676,7 +2729,7 @@ function messageItems() {
     const showSender = group && first && !m.outgoing;
     const gutter = group && !m.outgoing ? (first ? gutterAvatarId(m, directAvatars) : false) : 0;
     // Zitat mit Vorschaubild: hängt an der zitierten Nachricht, sofern geladen.
-    const target = m.reply?.id ? S.msgs.find((x) => x.id === m.reply.id) || null : null;
+    const target = m.reply?.id ? msgById(m.reply.id) : null;
     const base = JSON.stringify([ctx, first, gutter, list.map(statusless), target && statusless(target), volatileSig(m, now)]);
     items.push({ key: m.id, base, sig: `${base}|${last.status}`, msg: last, out: !!m.outgoing, text: m.text || '', time: m.time, build: () => messageRow(m, album, first, showSender, group, directAvatars) });
     prev = last;
@@ -2702,13 +2755,18 @@ function patchStatus(row, m) {
 /** Gezeichnete Zeilen des offenen Chats je Schlüssel – bleiben auch, wenn das Gespräch selbst neu aufgebaut wird. */
 const MR = { chat: null, rows: new Map() };
 
+/** Höchstens so viele Nachrichten im Verlauf, solange er dem Ende folgt; gekürzt wird auf MSG_KEEP. */
+const MSG_LIMIT = 400;
+const MSG_KEEP = 240;
+
 /**
  * Verlauf auf den Stand von S.msgs bringen. Vorhandene Zeilen bleiben stehen; neu gebaut wird nur, was neu ist oder sich
  * geändert hat (nur ein anderer Haken: nur der Haken). Die Stelle bleibt: unten bleibt unten (toBottom: ans Ende; Neues
  * unten auch knapp darüber), sonst hält die oberste sichtbare Zeile bzw. restore (scrollAnchor). animate: neue Nachrichten
- * unten gleiten herein – nicht beim ersten Laden, beim Nachladen älterer oder beim Neuzeichnen einer Blase.
+ * unten gleiten herein – nicht beim ersten Laden, beim Nachladen älterer oder beim Neuzeichnen einer Blase. trim: false
+ * lässt die Liste ungekürzt (Sprung zu einer älteren Nachricht).
  */
-function renderMessages(toBottom = false, { animate = false, restore = null } = {}) {
+function renderMessages(toBottom = false, { animate = false, restore = null, trim = true } = {}) {
   const box = document.getElementById('messages');
   if (!box) return;
   if (MR.chat !== S.open) {
@@ -2719,6 +2777,12 @@ function renderMessages(toBottom = false, { animate = false, restore = null } = 
   const empty = !box.firstChild;
   // Folgt der Verlauf dem Ende, bleibt er dort – auch wenn darunter gerade etwas gewachsen ist (followsEnd).
   const follow = empty || followsEnd(box);
+  // Nach oben begrenzt: Wer wieder unten ist, behält die neuesten MSG_KEEP – was weit oben liegt, geht (scrollt man
+  // zurück, holt „Ältere laden“ es wieder). Nur am Ende: Dort springt nichts, der Verlauf steht danach wieder unten.
+  if (trim && follow && !S.loadingMore && S.msgs.length > MSG_LIMIT) {
+    S.msgs = S.msgs.slice(-MSG_KEEP);
+    S.hasMore = true;
+  }
   const gap = empty ? 0 : endGap(box);
   const fromBottom = empty ? 0 : box.scrollHeight - box.scrollTop;
   // Mitten im Verlauf: Die oberste sichtbare Zeile bleibt, wo sie ist – egal, ob oben Älteres dazukommt, unten Neues
@@ -2778,6 +2842,7 @@ function renderMessages(toBottom = false, { animate = false, restore = null } = 
     stickToBottom.observe(el);
   }
   if (focused !== document.activeElement && focused?.isConnected && box.contains(focused)) focused.focus({ preventScroll: true });
+  refreshRowActions();
   sweepVideos();
   sweepVideoNotes();
   // Neu unten angekommen (eigene oder fremde).

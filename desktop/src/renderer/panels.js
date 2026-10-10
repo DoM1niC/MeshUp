@@ -1216,7 +1216,8 @@ async function jumpTo(chat, messageId) {
       const ids = new Set(r.messages.map((m) => m.id));
       S.msgs = [...r.messages, ...S.msgs.filter((m) => !ids.has(m.id) && m.time > (r.messages.at(-1)?.time ?? 0))];
       S.hasMore = r.hasMore;
-      renderMessages();
+      // Ungekürzt: Die Nachricht, zu der es geht, liegt weit oben (renderMessages kürzt sonst am Ende).
+      renderMessages(false, { trim: false });
     } catch (e) {
       toast(errorText(e));
       return;
