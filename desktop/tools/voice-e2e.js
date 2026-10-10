@@ -410,32 +410,32 @@ async function main() {
         const r = document.querySelector('.voice[data-voice-id="' + id + '"] ' + sel).getBoundingClientRect();
         return { x: r.x, r: r.right, y: r.y, b: r.bottom };
       };
-      const parts = (id) => ({ side: box(id, '.v-side'), play: box(id, '.play'), wave: box(id, '.wave'), dur: box(id, '.dur'), meta: box(id, '.v-foot .meta') });
+      const parts = (id) => ({ play: box(id, '.play'), wave: box(id, '.wave'), mic: box(id, '.v-mic'), dur: box(id, '.dur'), meta: box(id, '.v-foot .meta') });
       return {
         widths: ['v-new', 'v-old', 'v-out'].map((id) => document.querySelector('.msg[data-id="' + id + '"] .bubble').getBoundingClientRect().width),
         out: parts('v-out'),
         inc: parts('v-new'),
-        photos: document.querySelectorAll('.voice .v-photo .avatar').length,
+        photos: document.querySelectorAll('.voice .avatar').length,
         voices: document.querySelectorAll('.voice').length,
-        knob: getComputedStyle(document.querySelector('.voice[data-voice-id="v-old"] .knob')).opacity,
+        knob: !!document.querySelector('.voice .knob'),
+        button: getComputedStyle(document.querySelector('.voice[data-voice-id="v-old"] .play')).backgroundColor,
         speed: getComputedStyle(document.querySelector('.voice[data-voice-id="v-old"] .speed')).display,
-        state: [document.querySelector('.voice[data-voice-id="v-new"] .v-photo').getAttribute('aria-label'), document.querySelector('.voice[data-voice-id="v-out"] .v-photo').getAttribute('aria-label')],
+        state: [document.querySelector('.voice[data-voice-id="v-new"] .v-mic').getAttribute('aria-label'), document.querySelector('.voice[data-voice-id="v-out"] .v-mic').getAttribute('aria-label')],
       };
     })()`);
-    check('Blase so breit wie bei WhatsApp (300–345 px)', layout.widths.every((w) => w >= 300 && w <= 345), layout.widths.map((w) => w.toFixed(0)).join(', '));
+    check('Blase kompakt (260–310 px)', layout.widths.every((w) => w >= 260 && w <= 310), layout.widths.map((w) => w.toFixed(0)).join(', '));
     const { out, inc } = layout;
-    check('Eigene: Profilbild links, Dreieck, Wellenform', out.side.r <= out.play.x + 1 && out.play.r <= out.wave.x + 1);
-    check('Fremde: Dreieck, Wellenform, Profilbild rechts', inc.play.r <= inc.wave.x + 1 && inc.wave.r <= inc.side.x + 1);
-    check('Darunter Dauer links (unter der Wellenform), Uhrzeit und Haken rechts', out.dur.y >= out.wave.b - 2 && Math.abs(out.dur.x - out.wave.x) < 2 && out.meta.r > out.dur.r && Math.abs(out.meta.r - out.wave.r) < 3);
-    check('Profilbild an jeder Sprachnachricht', layout.photos === layout.voices, `${layout.photos} von ${layout.voices}`);
-    check('Punkt auf der Wellenform schon vor dem Abspielen, Tempo-Pille erst beim Abspielen', layout.knob === '1' && layout.speed === 'none');
+    check('Eigene wie fremde: Abspielknopf, daneben die Wellenform', out.play.r <= out.wave.x + 1 && inc.play.r <= inc.wave.x + 1);
+    check('Darunter Mikrofon und Dauer links (unter der Wellenform), Uhrzeit und Haken rechts', out.mic.y >= out.wave.b - 2 && Math.abs(out.mic.x - out.wave.x) < 2 && out.dur.x >= out.mic.r && out.meta.r > out.dur.r && Math.abs(out.meta.r - out.wave.r) < 3);
+    check('Kein Profilbild an Sprachnachrichten', layout.photos === 0, `${layout.photos} bei ${layout.voices}`);
+    check('Gefüllter Abspielknopf, kein Punkt auf der Wellenform, Tempo-Pille erst beim Abspielen', layout.button === 'rgb(0, 120, 212)' && !layout.knob && layout.speed === 'none', layout.button);
     const mics = { neu: await micColor('v-new'), gehört: await micColor('v-old'), abgespielt: await micColor('v-out'), offen: await micColor('v-fail') };
     check(
       'Mikrofon: grün ungehört, blau abgespielt (auch eigene), grau bei eigenen ohne Abspielen',
       mics.neu === 'rgb(29, 170, 97)' && mics.gehört === 'rgb(0, 120, 212)' && mics.abgespielt === mics.gehört && mics.offen === 'rgb(134, 150, 160)',
       JSON.stringify(mics),
     );
-    check('Zustand für Bildschirmleser am Profilbild', layout.state[0] === 'Noch nicht abgespielt' && layout.state[1] === 'Abgespielt', JSON.stringify(layout.state));
+    check('Zustand für Bildschirmleser am Mikrofon', layout.state[0] === 'Noch nicht abgespielt' && layout.state[1] === 'Abgespielt', JSON.stringify(layout.state));
     await page.shot(shots, 'blasen');
     await page.shot(shots, 'blasen', true);
 
@@ -450,10 +450,10 @@ async function main() {
     const pill = await page.eval(`(() => {
       const el = document.querySelector('.voice[data-voice-id="v-new"]');
       const r = el.querySelector('.speed').getBoundingClientRect();
-      const side = el.querySelector('.v-side').getBoundingClientRect();
-      return [getComputedStyle(el.querySelector('.speed')).display, getComputedStyle(el.querySelector('.v-photo')).display, r.x >= side.x - 1 && r.right <= side.right + 1];
+      const wave = el.querySelector('.wave').getBoundingClientRect();
+      return [getComputedStyle(el.querySelector('.speed')).display, r.x >= wave.right && r.y < wave.bottom && r.bottom > wave.y];
     })()`);
-    check('Tempo-Pille ersetzt beim Abspielen das Profilbild', pill[0] !== 'none' && pill[1] === 'none' && pill[2], JSON.stringify(pill));
+    check('Tempo-Pille beim Abspielen rechts neben der Wellenform', pill[0] !== 'none' && pill[1], JSON.stringify(pill));
     await sleep(800);
     const frames = await page.eval(`new Promise((resolve) => {
       const el = document.querySelector('.voice[data-voice-id="v-new"]');
@@ -468,7 +468,6 @@ async function main() {
     const distinct = new Set(frames).size;
     const rising = frames.every((v, i) => i === 0 || v >= frames[i - 1]);
     check('Fortschritt fließend je Bild', distinct >= frames.length * 0.8 && rising, `${distinct} verschiedene Werte in ${frames.length} Bildern (timeupdate gäbe ~3)`);
-    check('Knopf auf der Wellenform während der Wiedergabe', await page.eval(`getComputedStyle(document.querySelector('.voice[data-voice-id="v-new"] .knob')).opacity === '1'`));
     await page.shot(shots, 'abspielen');
     await page.shot(shots, 'abspielen', true);
     const speeds = [];
@@ -508,18 +507,18 @@ async function main() {
     await sleep(300);
     check('„played“ nur einmal und nur für die ungehörte', JSON.stringify(played) === '["v-new"]' && !(await unplayed('v-new')), JSON.stringify(played));
     check(
-      '… angehalten wieder das Profilbild',
-      await page.eval(`getComputedStyle(document.querySelector('.voice[data-voice-id="v-new"] .v-photo')).display !== 'none' && getComputedStyle(document.querySelector('.voice[data-voice-id="v-new"] .speed')).display === 'none'`),
+      '… angehalten ohne Tempo-Pille',
+      await page.eval(`getComputedStyle(document.querySelector('.voice[data-voice-id="v-new"] .speed')).display === 'none'`),
     );
 
     // ---------------------------------------------------------------- Gruppe
     await page.eval(`openChat('grp1')`);
     await waitFor('Sprachnachrichten der Gruppe', () => page.eval(`document.querySelectorAll('.voice').length === 3`), 10000);
     await sleep(400);
-    const group = await page.eval(`[...document.querySelectorAll('.voice')].map((el) => [el.dataset.voiceId, el.querySelector('.v-photo .avatar').textContent, getComputedStyle(el.querySelector('.v-mic')).color])`);
+    const group = await page.eval(`[...document.querySelectorAll('.voice')].map((el) => [el.dataset.voiceId, getComputedStyle(el.querySelector('.v-mic')).color])`);
     check(
-      'Gruppe: Initialen bzw. Bild des Absenders, eigene grau, bis alle sie gehört haben',
-      group[0][1] === 'MK' && group[1][1] === 'LB' && group[2][2] === 'rgb(134, 150, 160)' && group[0][2] === 'rgb(29, 170, 97)',
+      'Gruppe: ungehörte grün, eigene grau, bis alle sie gehört haben',
+      group[0][1] === 'rgb(29, 170, 97)' && group[1][1] === 'rgb(0, 120, 212)' && group[2][1] === 'rgb(134, 150, 160)',
       JSON.stringify(group),
     );
     await page.shot(shots, 'gruppe');

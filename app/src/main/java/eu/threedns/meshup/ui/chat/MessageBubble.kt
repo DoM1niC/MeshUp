@@ -864,8 +864,6 @@ private fun Bubble(
                     }
                     m.kind == MessageKind.VOICE -> VoiceContent(
                         row,
-                        avatar = if (outgoing) myAvatar else senderAvatar,
-                        avatarName = if (outgoing) myName else row.senderName,
                         playback = playback,
                         actions = actions,
                         heard = extras.voiceHeard,

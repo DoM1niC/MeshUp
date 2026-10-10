@@ -245,8 +245,6 @@ async function main() {
     const tomShown = await waitFor('Bild an Toms Nachricht', () => gutterImg('w1'), 5000).catch(() => false);
     check('Absender im Verlauf: Bild des Kontakts im Netz (ohne Einzelchat)', tomShown);
     check('Absender ohne Bild: Initialen', !(await gutterImg('w4')) && (await gutterText('w4')) === 'SB', await gutterText('w4'));
-    const voiceShown = await waitFor('Bild an Max’ Sprachnachricht', () => page.eval("!!document.querySelector('.msg[data-id=\"w3\"] .v-photo .avatar img')"), 5000).catch(() => false);
-    check('Sprachnachricht in der Gruppe: Bild des Absenders an der Blase', voiceShown);
     await page.shot(shots, 'netavatar-desktop-01-verlauf');
 
     await page.eval("openPanel('info')");

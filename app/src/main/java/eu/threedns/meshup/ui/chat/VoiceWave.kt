@@ -39,15 +39,14 @@ import kotlin.math.min
 /** Balken wie bei WhatsApp und Telegram: schmal, rund, mit Abstand; Stille als Punkt. */
 private val BarWidth = 3.dp
 private val BarGap = 2.dp
-private val ThumbRadius = 6.dp
-private val ThumbRadiusDragging = 8.dp
 
 /**
  * Wellenform in der Blase einer Sprachnachricht. Gespielter Teil in [playedColor], der Rest in
  * [restColor]; der Balken unter der Abspielposition färbt sich anteilig – zusammen mit [progress]
- * (je Bild gelesen, siehe [rememberVoiceProgress]) läuft der Fortschritt fließend. Antippen spult
- * dorthin, Ziehen zeigt die Stelle sofort und spult beim Loslassen. [levels] kommen aus
- * [VoiceWaveform.forDisplay] und werden auf so viele Balken gebracht, wie in die Breite passen.
+ * (je Bild gelesen, siehe [rememberVoiceProgress]) läuft der Fortschritt fließend. Ohne Punkt an der
+ * Position: Die Färbung selbst zeigt sie. Antippen spult dorthin, Ziehen zeigt die Stelle sofort und
+ * spult beim Loslassen. [levels] kommen aus [VoiceWaveform.forDisplay] und werden auf so viele
+ * Balken gebracht, wie in die Breite passen.
  */
 @Composable
 fun VoiceWaveformBars(
@@ -55,14 +54,17 @@ fun VoiceWaveformBars(
     progress: () -> Float,
     playedColor: Color,
     restColor: Color,
-    showThumb: Boolean,
     onSeek: (Float) -> Unit,
     description: String,
     modifier: Modifier = Modifier,
     barWidth: Dp = BarWidth,
     barGap: Dp = BarGap,
+    keepBarCount: Boolean = false,
 ) {
     var drag by remember { mutableStateOf<Float?>(null) }
+    // Höchste bisherige Balkenzahl: Wird die Leiste schmaler (etwa für die Tempo-Pille), rücken die Balken zusammen, statt
+    // dass die Wellenform neu verteilt wird und springt.
+    val maxCount = remember { IntArray(1) }
     val seek by rememberUpdatedState(onSeek)
     Spacer(
         modifier
@@ -93,20 +95,15 @@ fun VoiceWaveformBars(
             .drawWithCache {
                 val bar = barWidth.toPx()
                 val gap = barGap.toPx()
-                val count = max(1, ((size.width + gap) / (bar + gap)).toInt())
+                val fits = max(1, ((size.width + gap) / (bar + gap)).toInt())
+                val count = if (keepBarCount) max(fits, maxCount[0]).also { maxCount[0] = it } else fits
                 val bars = VoiceWaveform.resample(levels, count)
                 // Übrigen Platz gleichmäßig verteilen, damit die Reihe bündig abschließt.
                 val step = if (count > 1) (size.width - bar) / (count - 1) else 0f
                 onDrawBehind {
-                    val dragging = drag
-                    val p = (dragging ?: progress()).coerceIn(0f, 1f)
-                    val px = p * size.width
+                    val px = (drag ?: progress()).coerceIn(0f, 1f) * size.width
                     drawBars(bars, bar, step, restColor)
                     if (px > 0f) clipRect(right = px) { drawBars(bars, bar, step, playedColor) }
-                    if (showThumb || dragging != null) {
-                        val r = (if (dragging != null) ThumbRadiusDragging else ThumbRadius).toPx()
-                        drawCircle(playedColor, r, Offset(px.coerceIn(r, size.width - r), size.height / 2))
-                    }
                 }
             },
     )
