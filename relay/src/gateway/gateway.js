@@ -222,8 +222,8 @@ class Gateway {
       onProblem: (device, fileId, error) =>
         this.deliver({ forNet: { $type: 'net-result', id: `file:${fileId}`, ok: false, error: translate.netError(error) }, forCompat: null, only: [device], ttl: SHORT_TTL_MS, kind: 'net' }),
     });
-    /** Fortschritt des Verlaufs (NetSync): Chats mit Verlauf seit Beginn, fertige, Nachrichten. */
-    this.sync = { chats: new Set(), done: new Set(), messages: 0, lastAt: 0, sentAt: 0, active: false, timer: null };
+    /** Fortschritt des Verlaufs (NetSync): Chats mit Verlauf seit Beginn, fertige, Nachrichten, beteiligte Bridges. */
+    this.sync = { chats: new Set(), done: new Set(), bridges: new Set(), messages: 0, lastAt: 0, sentAt: 0, active: false, timer: null };
     this.sweeps = 0;
     this.peers = new Peers({
       identity: this.identity,
@@ -632,6 +632,9 @@ class Gateway {
       this.media.onSession(device);
       // Bekannter Online-Status (frisch): gleich mit – der Punkt in der Chatliste steht dann schon nach dem Aufwachen.
       if (this.speaksNet(device)) this.sendAllCachedPresence(s);
+      // Stand des Verlaufs: Verpasste das Gerät das Ende (getrennt oder Gateway neu gestartet), stünde
+      // „Verlauf wird übertragen …“ sonst für immer da.
+      if (this.speaksNet(device)) this.sendSync([device]);
       // Anrufe: Die Bridge erfährt sofort, dass das Gerät da ist (und was es kann).
       this.calls.syncDevices();
     }
@@ -1823,7 +1826,7 @@ class Gateway {
       }
       events.push(this.netEventPayload(ev, prepared));
     }
-    if (b.forward) this.noteSync(b.chatId, events.length, !b.more);
+    if (b.forward) this.noteSync(b.chatId, events.length, !b.more, conn?.name);
     // In Stücke teilen, damit ein Umschlag nicht zu groß wird; der Verlauf weckt nie.
     let chunk = [];
     let size = 0;
@@ -1845,18 +1848,22 @@ class Gateway {
   /**
    * Verlauf eines Chats kam an: Fortschritt merken und – höchstens alle 2 s – als NetSync an die verbundenen Geräte („Verlauf
    * wird übertragen … 12 von 40 Chats“). Ohne neuen Verlauf für 20 s gilt die Übertragung als fertig (active: false).
+   * [bridge] = Name der Bridge: Gezählt werden nur die Chats der Bridges, die gerade Verlauf schicken – sonst stünde nach dem
+   * Neuabgleich einer Bridge „1 von 190“ (alle Chats aller Netze).
    */
-  noteSync(chatId, messages, done) {
+  noteSync(chatId, messages, done, bridge = null) {
     const s = this.sync;
     const now = this.now();
     if (!s.active) {
       s.chats.clear();
       s.done.clear();
+      s.bridges.clear();
       s.messages = 0;
       s.active = true;
       s.sentAt = 0;
     }
     s.chats.add(chatId);
+    if (bridge != null) s.bridges.add(bridge);
     if (done) s.done.add(chatId);
     s.messages += messages;
     s.lastAt = now;
@@ -1878,12 +1885,13 @@ class Gateway {
     this.sendSync();
   }
 
-  sendSync() {
+  sendSync(only = null) {
     const s = this.sync;
     s.sentAt = this.now();
-    const visible = Object.values(this.state.data.chats).filter((c) => c.kind !== 'status' && c.kind !== 'space').length;
+    const ofSync = (id) => !this.bridges.multi || !s.bridges.size || s.bridges.has(this.bridges.forChat(id)?.name);
+    const visible = Object.entries(this.state.data.chats).filter(([id, c]) => c.kind !== 'status' && c.kind !== 'space' && ofSync(id)).length;
     const p = { $type: 'net-sync', active: s.active, chats: Math.max(visible, s.chats.size), chatsDone: s.done.size, messages: s.messages, at: s.sentAt };
-    const connected = this.owner.devices().filter((d) => this.peers.hasSession(d) && this.speaksNet(d));
+    const connected = only || this.owner.devices().filter((d) => this.peers.hasSession(d) && this.speaksNet(d));
     if (connected.length) this.deliver({ forNet: p, forCompat: null, only: connected, ttl: SHORT_TTL_MS, kind: 'sync' });
   }
 

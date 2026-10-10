@@ -242,6 +242,11 @@ test('Verlauf: nur Angebote (nichts sofort geholt), Fortschritt als NetSync; Pro
   const s1 = await ctx.a.waitFor((p) => p.$type === 'net-sync' && p.active, 5000, 'NetSync aktiv');
   assert.deepEqual([s1.payload.chats, s1.payload.chatsDone, s1.payload.messages], [1, 1, 2]);
   await ctx.a.waitFor((p) => p.$type === 'net-sync' && !p.active, 5000, 'NetSync fertig');
+  // Ein Gerät, das (wieder) verbindet, bekommt den Stand – auch „fertig“, falls es das Ende verpasst hat.
+  const before = ctx.a.inbox.filter((i) => i.payload.$type === 'net-sync').length;
+  ctx.gw.sendSync([ctx.a.key]);
+  await until(() => ctx.a.inbox.filter((i) => i.payload.$type === 'net-sync').length > before, 5000, 'NetSync-Stand für ein Gerät');
+  assert.equal(ctx.a.inbox.filter((i) => i.payload.$type === 'net-sync').at(-1).payload.active, false);
   // Profilbild: einmal bei der Bridge, danach aus dem Speicher.
   const avatar = jpeg(30000);
   const avatarUri = ctx.bridge.addMedia(avatar, 'image/jpeg');
