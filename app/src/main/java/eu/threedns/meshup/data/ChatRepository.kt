@@ -131,6 +131,13 @@ class ChatRepository(
     // ---------------------------------------------------------------- Lesen
 
     fun chatList(): Flow<List<ChatListRow>> = conversations.observeList()
+
+    /**
+     * Die Chatliste für Beobachter, die sie dauernd brauchen (Startseite, Widgets, Computer): eine gemeinsame Abfrage für alle,
+     * gedrosselt vor der Abfrage und nur bei echter Änderung weitergegeben ([ChatListSource]). Für einmaliges Lesen ([chatList]
+     * mit first()) lieber [chatList] – das ist immer ganz frisch.
+     */
+    val sharedChatList: Flow<List<ChatListRow>> by lazy { ChatListSource(db).rows }
     fun conversation(id: String): Flow<ConversationEntity?> = conversations.observe(id)
     fun messages(conversationId: String, limit: Int): Flow<List<MessageRow>> = messages.observeConversation(conversationId, limit)
     fun messageRow(id: String): Flow<MessageRow?> = messages.observeRow(id)
@@ -138,17 +145,33 @@ class ChatRepository(
     fun mediaLinksDocs(conversationId: String): Flow<List<MessageEntity>> = messages.observeMediaLinksDocs(conversationId)
     fun viewerMedia(conversationId: String): Flow<List<eu.threedns.meshup.data.db.ViewerMediaRow>> = messages.observeViewerMedia(conversationId)
     fun commonGroups(key: String): Flow<List<ConversationEntity>> = conversations.observeGroupsOf(key)
-    fun reactions(conversationId: String): Flow<List<eu.threedns.meshup.data.db.ReactionEntity>> = reactions.observeForConversation(conversationId)
-    fun polls(conversationId: String): Flow<List<PollEntity>> = polls.observeForConversation(conversationId)
-    fun pollVotes(conversationId: String): Flow<List<PollVoteEntity>> = polls.observeVotesForConversation(conversationId)
-    /** Suche in allen Chats – samt .vcf/.ics, die als Datei kamen, nach den Namen bzw. dem Titel darin ([cardFileHits]). */
-    fun searchAll(query: String): Flow<List<eu.threedns.meshup.data.db.SearchHit>> =
-        messages.searchAll(likePattern(query), plainLikePattern(query)).map { hits -> CardFileSearch.merge(hits, cardFileHits(null, query), SEARCH_ALL_LIMIT) }
+    /**
+     * Reaktionen, Umfragen und Stimmen eines Chats – ab [since] (Zeit der Nachricht): Der offene Chat nimmt die älteste geladene
+     * Nachricht, dann läuft jede Änderung nur durch das geladene Fenster statt durch den ganzen Verlauf.
+     */
+    fun reactions(conversationId: String, since: Long = Long.MIN_VALUE): Flow<List<eu.threedns.meshup.data.db.ReactionEntity>> =
+        reactions.observeForConversation(conversationId, since)
+    fun polls(conversationId: String, since: Long = Long.MIN_VALUE): Flow<List<PollEntity>> = polls.observeForConversation(conversationId, since)
+    fun pollVotes(conversationId: String, since: Long = Long.MIN_VALUE): Flow<List<PollVoteEntity>> = polls.observeVotesForConversation(conversationId, since)
+
+    /** Dateien der Nachrichten eines Chats ab [since] (wie [reactions]). */
+    fun files(conversationId: String, since: Long = Long.MIN_VALUE): Flow<List<eu.threedns.meshup.data.db.FileStatus>> =
+        db.files().observeForConversation(conversationId, since)
+
+    /**
+     * Suche in allen Chats – samt .vcf/.ics, die als Datei kamen, nach den Namen bzw. dem Titel darin ([cardFileHits]). Einmal je
+     * Eingabe (wie die Suche im Chat), nicht bei jeder Änderung der Datenbank neu: Sie läuft durch alle Nachrichten.
+     */
+    suspend fun searchMessages(query: String): List<eu.threedns.meshup.data.db.SearchHit> =
+        CardFileSearch.merge(messages.searchAll(likePattern(query), plainLikePattern(query), looseLikePattern(query)), cardFileHits(null, query), SEARCH_ALL_LIMIT)
+
+    /** Wie [searchMessages] als Flow mit genau einem Ergebnis (etwa für first()) – beobachtet die Datenbank nicht. */
+    fun searchAll(query: String): Flow<List<eu.threedns.meshup.data.db.SearchHit>> = kotlinx.coroutines.flow.flow { emit(searchMessages(query)) }
 
     /** Treffer der Textsuche in einem Chat (IDs, neueste zuerst) – auch .vcf/.ics als Datei nach den Namen darin. */
     suspend fun search(conversationId: String, query: String): List<String> {
         if (query.isBlank()) return emptyList()
-        val ids = messages.search(conversationId, likePattern(query), plainLikePattern(query))
+        val ids = messages.search(conversationId, likePattern(query), plainLikePattern(query), looseLikePattern(query))
         val known = ids.toHashSet()
         val cards = cardFileHits(conversationId, query).filter { it.id !in known }
         if (cards.isEmpty()) return ids
@@ -178,9 +201,15 @@ class ChatRepository(
     /** Zustellstand je Empfänger – bei einer Rundnachricht der ihrer Kopien in den Einzelchats. */
     fun receipts(messageId: String): Flow<List<ReceiptEntity>> = receipts.observeForMessageOrCopies(messageId)
 
-    /** Eigene Sprachnachrichten des Chats, die alle Empfänger abgespielt haben (blaues Mikrofon wie bei WhatsApp). */
-    fun heardVoice(conversationId: String): Flow<Set<String>> =
-        receipts.observeHeardVoice(conversationId).map { it.toSet() }.distinctUntilChanged()
+    /** Eigene Sprachnachrichten des Chats, die alle Empfänger abgespielt haben (blaues Mikrofon wie bei WhatsApp); ab [since] wie [reactions]. */
+    fun heardVoice(conversationId: String, since: Long = Long.MIN_VALUE): Flow<Set<String>> =
+        receipts.observeHeardVoice(conversationId, since).map { it.toSet() }.distinctUntilChanged()
+
+    /** Zahl neben „Medien, Links und Doks“ (Kontaktinfo) – gezählt, nicht geladen. */
+    fun mediaCount(conversationId: String): Flow<Int> = messages.observeGalleryTotal(conversationId)
+
+    /** Vorschauleiste von „Medien, Links und Doks“: die neuesten [limit] Fotos und Videos mit Vorschaubild. */
+    fun mediaStrip(conversationId: String, limit: Int = MEDIA_STRIP_LIMIT): Flow<List<MessageEntity>> = messages.observeMediaStrip(conversationId, limit)
 
     /**
      * Mehrgeräte, Zweitgerät: Empfänger dieser Nachricht, die nur das Hauptgerät erreicht (ältere App-Version) und für die
@@ -837,7 +866,7 @@ class ChatRepository(
      * (beim Start). Die Wellenform rechnet [voiceWaves] nach, falls sie fehlt.
      */
     suspend fun materializeVoices(fileId: String? = null) {
-        for (m in messages.voicesAwaitingAudio(fileId)) {
+        for (m in if (fileId == null) messages.voicesAwaitingAudio() else messages.voicesAwaitingAudioFor(fileId)) {
             val id = m.fileId ?: continue
             val f = db.files().get(id)?.takeIf { it.complete && it.size <= VoiceLimits.MAX_RECEIVED_FILE_BYTES } ?: continue
             val bytes = try {
@@ -2082,8 +2111,7 @@ class ChatRepository(
 
     /** Abgelaufene selbstlöschende Nachrichten entfernen (läuft regelmäßig im Hintergrund, auf jedem Gerät selbst). */
     suspend fun deleteExpired(now: Long = System.currentTimeMillis()) {
-        val ids = messages.expiredIds(now)
-        if (ids.isNotEmpty()) deleteForMe(ids, sync = false)
+        messages.expiredIds(now).chunked(MAX_SQL_IDS).forEach { deleteForMe(it, sync = false) }
     }
 
     suspend fun setFavorite(conversationId: String, favorite: Boolean) {
@@ -2110,8 +2138,7 @@ class ChatRepository(
     }
 
     /** Älteste ungelesene eingegangene Nachricht eines Chats (ohne Hinweise) – über ihr steht der Trenner „N ungelesene“. */
-    suspend fun oldestUnreadId(conversationId: String): String? =
-        messages.unread(conversationId).filter { it.kind != MessageKind.SYSTEM }.minByOrNull { it.timestamp }?.id
+    suspend fun oldestUnreadId(conversationId: String): String? = messages.oldestUnreadId(conversationId)
 
     /**
      * Eingehende Nachrichten als gelesen markieren und ggf. Lesebestätigungen schicken. [notificationShown] = der Chat
@@ -2176,15 +2203,20 @@ class ChatRepository(
         val shared = list.filter { it.kind != MessageKind.SYSTEM && it.kind != MessageKind.CALL }.map { it.id }
         if (sync && shared.isNotEmpty()) outbox.announce(outbox.syncOwn(null, Payload.DeleteForMe(shared)))
         if (remember && shared.isNotEmpty()) ownState?.deletedHere(shared)
-        reactions.deleteForMessages(ids)
-        polls.deleteVotesForMessages(ids)
-        polls.deleteForMessages(ids)
-        pins.deleteForMessages(ids)
-        envelopes.deleteOwnForMessages(ids)
-        db.ownRelays().deleteForMessages(ids)
-        receipts.deleteForMessages(ids)
-        receipts.deleteDeviceEnvelopes(ids)
-        messages.delete(ids)
+        // In einem Zug: Jeder einzelne Löschbefehl ließe sonst Chatliste und offenen Chat neu abfragen.
+        db.withWriteTransaction {
+            for (chunk in ids.chunked(MAX_SQL_IDS)) {
+                reactions.deleteForMessages(chunk)
+                polls.deleteVotesForMessages(chunk)
+                polls.deleteForMessages(chunk)
+                pins.deleteForMessages(chunk)
+                envelopes.deleteOwnForMessages(chunk)
+                db.ownRelays().deleteForMessages(chunk)
+                receipts.deleteForMessages(chunk)
+                receipts.deleteDeviceEnvelopes(chunk)
+                messages.delete(chunk)
+            }
+        }
         deleteUnreferencedMedia(list.flatMap { listOf(it.mediaPath, it.linkImagePath) }, list.mapNotNull { it.broadcastId })
         deleteUnreferencedFiles(list.mapNotNull { it.fileId })
         refreshBroadcasts(list.mapNotNull { Broadcasts.masterIdOf(it) })
@@ -2232,15 +2264,35 @@ class ChatRepository(
      * ausgeliefert.
      */
     suspend fun applyDeletedForEveryone(own: List<MessageEntity>) {
-        own.forEach { messages.markDeleted(it.id) }
-        deleteUnreferencedMedia(own.map { it.mediaPath }, own.mapNotNull { it.broadcastId })
+        if (own.isEmpty()) return
+        val ids = own.map { it.id }
+        db.withWriteTransaction {
+            for (chunk in ids.chunked(MAX_SQL_IDS)) {
+                messages.markDeleted(chunk)
+                // Noch nicht zugestellte Umschläge gar nicht erst ausliefern.
+                envelopes.deleteOwnForMessages(chunk)
+                db.ownRelays().deleteForMessages(chunk)
+            }
+        }
+        // Mit dem Inhalt: Foto bzw. Sprachnachricht, Vorschau- und Linkbild, die Datei.
+        deleteUnreferencedMedia(own.flatMap { listOf(it.mediaPath, it.linkImagePath) }, own.mapNotNull { it.broadcastId })
         deleteUnreferencedFiles(own.mapNotNull { it.fileId })
         // Einzelne Kopie im Einzelchat gelöscht: Der Sammelstatus richtet sich nach den übrigen.
         refreshBroadcasts(own.mapNotNull { Broadcasts.masterIdOf(it) })
-        // Noch nicht zugestellte Umschläge gar nicht erst ausliefern.
-        envelopes.deleteOwnForMessages(own.map { it.id })
-        db.ownRelays().deleteForMessages(own.map { it.id })
         own.groupBy { it.conversationId }.forEach { (conv, gone) -> onMessagesDeleted?.invoke(conv, gone.map { it.id }) }
+    }
+
+    /**
+     * Eingegangene Nachrichten, die ihr Absender für alle gelöscht hat – in MeshUp-Chats, in Netz-Chats (auch Admin-Löschen im
+     * Netz) und vom Abgleich mit einem anderen eigenen Gerät: Sie zeigen „gelöscht“, und mit ihnen geht der ganze Inhalt – Text,
+     * Foto bzw. Sprachnachricht, Vorschau- und Linkbild, Linktexte, Standort, Erwähnungen und die Datei samt laufender
+     * Übertragung (sonst bliebe sie gewünscht und würde weiter bei anderen angefragt). Benachrichtigungen passt der Aufrufer an.
+     */
+    suspend fun applyDeletedByOthers(list: List<MessageEntity>) {
+        if (list.isEmpty()) return
+        db.withWriteTransaction { list.map { it.id }.chunked(MAX_SQL_IDS).forEach { messages.markDeleted(it) } }
+        deleteUnreferencedMedia(list.flatMap { listOf(it.mediaPath, it.linkImagePath) }, list.mapNotNull { it.broadcastId })
+        deleteUnreferencedFiles(list.mapNotNull { it.fileId })
     }
 
     /** Ausgang einer Bearbeitung – für eine passende Meldung (nur OK hat etwas geändert). */
@@ -2352,18 +2404,21 @@ class ChatRepository(
     suspend fun clearChat(conversationId: String, sync: Boolean = true) {
         val conv = if (sync) conversations.get(conversationId) else null
         val upTo = if (conv != null) messages.latestSharedId(conversationId) else null
+        // Fotos, Sprachnachrichten, Vorschau- und Linkbilder (sonst blieben die Linkbilder liegen).
         val paths = messages.mediaPaths(conversationId)
         val broadcasts = messages.broadcastIds(conversationId)
-        reactions.deleteForConversation(conversationId)
-        polls.deleteVotesForConversation(conversationId)
-        polls.deleteForConversation(conversationId)
-        pins.deleteForConversation(conversationId)
         val files = messages.fileIds(conversationId)
-        messages.deleteConversation(conversationId)
+        db.withWriteTransaction {
+            reactions.deleteForConversation(conversationId)
+            polls.deleteVotesForConversation(conversationId)
+            polls.deleteForConversation(conversationId)
+            pins.deleteForConversation(conversationId)
+            messages.deleteConversation(conversationId)
+            conversations.setLast(conversationId, null, 0)
+            conversations.clearUnread(conversationId)
+        }
         deleteUnreferencedMedia(paths, broadcasts)
         deleteUnreferencedFiles(files)
-        conversations.setLast(conversationId, null, 0)
-        conversations.clearUnread(conversationId)
         onMessagesDeleted?.invoke(conversationId, null)
         // Einzelchat geleert: Die Originale in den Listen richten sich nach den übrigen Kopien.
         refreshBroadcasts(broadcasts)
@@ -2405,9 +2460,15 @@ class ChatRepository(
         candidates.filter { it !in used }.forEach { media.delete(it) }
     }
 
-    /** Eine Datei kann (z. B. weitergeleitet) an mehreren Nachrichten hängen — nur löschen, wenn keine mehr übrig ist. */
+    /**
+     * Eine Datei kann (z. B. weitergeleitet) an mehreren Nachrichten hängen — nur löschen, wenn keine mehr übrig ist. Gebündelt
+     * über den Index auf fileId (vorher je Datei ein Lauf durch alle Nachrichten: Chat mit 2000 Dateien löschen ≈ 37 s).
+     */
     private suspend fun deleteUnreferencedFiles(fileIds: Collection<String>) {
-        fileIds.distinct().forEach { if (messages.fileRefs(it) == 0) transfers().delete(it) }
+        for (chunk in fileIds.distinct().chunked(MAX_SQL_IDS)) {
+            val used = messages.referencedFiles(chunk).toHashSet()
+            chunk.filter { it !in used }.forEach { transfers().delete(it) }
+        }
     }
 
     /** Chat löschen; [sync] = auch auf den anderen eigenen Geräten (eine aktive Gruppe wird dabei verlassen). */
@@ -2423,6 +2484,13 @@ class ChatRepository(
         // Netz-Gruppe: die Gebannten laut Netz (kommen mit dem nächsten NetChat wieder, falls es den Chat noch gibt).
         if (conv.type == ConversationType.NETWORK) groups.deleteBans(conversationId)
         conversations.delete(conversationId)
+        // Gruppenbild und Banner (bzw. das Bild einer Netz-Gruppe) gehören nur diesem Chat.
+        media.delete(conv.avatarPath)
+        media.delete(conv.bannerPath)
+        if (conv.type == ConversationType.GROUP) {
+            media.deleteAvatar(conversationId)
+            media.deleteBanner(conversationId)
+        }
         if (sync) ownState?.chatCleared(conv, upTo, deleted = true)
     }
 
@@ -3348,6 +3416,9 @@ class ChatRepository(
         const val MAX_ABOUT = 140
         const val MAX_TEXT = 8000
 
+        /** Höchstens so viele IDs je IN-Liste (ältere SQLite-Versionen erlauben 999 Parameter je Anweisung). */
+        const val MAX_SQL_IDS = 400
+
         /** Live-Standort-Updates sind nach einer Stunde wertlos. */
         private const val LIVE_UPDATE_TTL_MS = 3600_000L
 
@@ -3410,8 +3481,32 @@ class ChatRepository(
          * LIKE-Muster ohne Markierungszeichen der Formatierung (TextFormat.searchable) – für den Vergleich mit dem Text ohne
          * sie: „fett kursiv“ findet „*fett* _kursiv_“. Bleibt ohne sie nichts übrig („*“), dasselbe wie [likePattern].
          */
-        fun plainLikePattern(query: String): String =
-            eu.threedns.meshup.util.TextFormat.searchable(query).trim().takeIf { it.isNotEmpty() }?.let(::likePattern) ?: likePattern(query)
+        fun plainLikePattern(query: String): String = likePattern(plainQuery(query))
+
+        /** Suchtext ohne Markierungszeichen (Grundlage von [plainLikePattern] und [looseLikePattern]). */
+        private fun plainQuery(query: String): String =
+            eu.threedns.meshup.util.TextFormat.searchable(query).trim().takeIf { it.isNotEmpty() } ?: query
+
+        /**
+         * Vorauswahl für [plainLikePattern] (MessageDao, TEXT_MATCH): dieselben Zeichen, je durch „%“ getrennt – „hallo“ wird
+         * „%h%a%l%l%o%“. Steht der Suchtext im Text ohne Markierungen, kommen seine Zeichen im Text in dieser Reihenfolge vor;
+         * so laufen die teuren REPLACE nur noch für wenige Nachrichten. Getrennt wird nach Unicode-Zeichen (nie mitten in
+         * einem Ersatzpaar), Platzhalter sind maskiert wie in [likePattern].
+         */
+        fun looseLikePattern(query: String): String {
+            val base = plainQuery(query).trim()
+            val parts = ArrayList<String>(base.length)
+            var i = 0
+            while (i < base.length) {
+                val next = base.offsetByCodePoints(i, 1)
+                parts += base.substring(i, next).replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+                i = next
+            }
+            return "%" + parts.joinToString("%") + "%"
+        }
+
+        /** So viele Fotos und Videos zeigt die Vorschauleiste der Kontaktinfo. */
+        const val MEDIA_STRIP_LIMIT = 20
 
         /** Wählbare Dauern für selbstlöschende Nachrichten. */
         val TIMER_OPTIONS = listOf(0L, 24 * 3600_000L, 7 * 24 * 3600_000L, 90 * 24 * 3600_000L)

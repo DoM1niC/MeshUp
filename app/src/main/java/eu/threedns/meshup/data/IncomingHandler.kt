@@ -170,8 +170,9 @@ class IncomingHandler(
     }
 
     override suspend fun onPeerPresence(key: String, active: Boolean, lastActive: Long) {
-        // „Zuletzt online“ kommt nur noch vom Gegenüber selbst; 0 = es teilt ihn nicht.
-        contacts.touch(accountOf(key), lastActive)
+        // „Zuletzt online“ kommt nur noch vom Gegenüber selbst; 0 = es teilt ihn nicht. Erst ab einer Minute Unterschied
+        // geschrieben – jede Online-Meldung ließe sonst Chatliste und Kontakt-Flows neu laufen.
+        contacts.touch(accountOf(key), lastActive, minStep = LAST_SEEN_STEP_MS)
     }
 
     override fun relayEnabled() = settings.settings.value.relayEnabled
@@ -186,14 +187,11 @@ class IncomingHandler(
         helloFeatures.merge(key, hello.features) { a, b -> a or b }
         val c = contacts.get(key) ?: return true
         if (c.blocked) return false
-        contacts.upsert(
-            c.copy(
-                name = hello.name.take(ChatRepository.MAX_NAME).ifBlank { c.name },
-                about = if (hello.aboutHidden) c.about else hello.about.take(ChatRepository.MAX_ABOUT),
-            ),
+        var updated = c.copy(
+            name = hello.name.take(ChatRepository.MAX_NAME).ifBlank { c.name },
+            about = if (hello.aboutHidden) c.about else hello.about.take(ChatRepository.MAX_ABOUT),
         )
         // Bilder, die die Gegenseite entfernt hat, auch hier entfernen.
-        var updated = contacts.get(key)!!
         if (hello.avatarHash == null && updated.avatarPath != null) {
             media.deleteAvatar(key)
             updated = updated.copy(avatarPath = null, avatarHash = null)
@@ -202,7 +200,8 @@ class IncomingHandler(
             media.deleteBanner(key)
             updated = updated.copy(bannerPath = null, bannerHash = null)
         }
-        contacts.upsert(updated)
+        // Nur bei einer Änderung schreiben: Jede Verbindung schrieb sonst zweimal die Zeile (und Chatliste, Kontakte liefen neu).
+        if (updated != c) contacts.upsert(updated)
         // Mehrgeräte: Was das Konto versteht – ein Zweitgerät schickt nur Konten mit „mdd“ direkt, sonst über das Hauptgerät.
         learnFeatures(key, hello.features, primaryHello = device == key)
         return true
@@ -281,14 +280,17 @@ class IncomingHandler(
 
     override suspend fun onEnvelopeSent(envelopeId: String, via: TransportKind, direct: Boolean, hops: Int) {
         val now = System.currentTimeMillis()
-        receipts.markSent(envelopeId, now)
-        receipts.markSentByDevice(envelopeId, now)
-        // Zustellweg für die Nachrichteninfo: direkt an ein Gerät des Empfängers oder anderen zum Weiterreichen mitgegeben.
-        val path = DeliveryPath.of(via)
-        receipts.markSentPath(envelopeId, path, direct, hops)
-        receipts.markSentPathByDevice(envelopeId, path, direct)
-        receipts.setDeviceStartHops(envelopeId, hops)
-        (receipts.forEnvelope(envelopeId) ?: receipts.forDeviceEnvelope(envelopeId))?.let { repo.refreshStatus(it.messageId) }
+        // In einem Zug: fünf einzelne Updates je Umschlag ließen sonst den offenen Chat fünfmal neu abfragen.
+        db.withWriteTransaction {
+            receipts.markSent(envelopeId, now)
+            receipts.markSentByDevice(envelopeId, now)
+            // Zustellweg für die Nachrichteninfo: direkt an ein Gerät des Empfängers oder anderen zum Weiterreichen mitgegeben.
+            val path = DeliveryPath.of(via)
+            receipts.markSentPath(envelopeId, path, direct, hops)
+            receipts.markSentPathByDevice(envelopeId, path, direct)
+            receipts.setDeviceStartHops(envelopeId, hops)
+            (receipts.forEnvelope(envelopeId) ?: receipts.forDeviceEnvelope(envelopeId))?.let { repo.refreshStatus(it.messageId) }
+        }
     }
 
     override suspend fun onEnvelopeDelivered(envelopeId: String) {
@@ -903,24 +905,29 @@ class IncomingHandler(
         if (!settings.settings.value.readReceipts) return
         val now = System.currentTimeMillis()
         val newest = mutableMapOf<String, MessageEntity>()
-        for (id in r.ids.take(500)) {
-            val m = messages.get(id)
-            if (m == null) {
-                // Mehrgeräte: eigene Nachricht eines anderen eigenen Geräts, deren Abgleich noch unterwegs ist.
-                if (MESSAGE_ID.matches(id)) ownState?.receiptAhead(id, senderKey, eu.threedns.meshup.devices.OwnPending.READ_BY, r.at)
-                continue
-            }
-            if (!m.outgoing) continue
-            receipts.markRead(id, senderKey, minOf(now, maxOf(r.at, m.timestamp)))
-            repo.refreshStatus(id)
-            if ((newest[m.conversationId]?.timestamp ?: Long.MIN_VALUE) < m.timestamp) newest[m.conversationId] = m
-        }
-        // Wer den Chat öffnet, liest alles darin. Ging eine frühere Bestätigung unterwegs verloren,
-        // bliebe eine ältere, längst zugestellte Nachricht sonst für immer ungelesen.
-        for (m in newest.values) {
-            for (id in receipts.deliveredUnreadBefore(m.conversationId, senderKey, m.timestamp)) {
-                receipts.markRead(id, senderKey, minOf(now, r.at))
+        // In einem Zug: je ID zwei Schreibvorgänge ließen sonst Chatliste und offenen Chat bis zu 1000-mal neu abfragen.
+        db.withWriteTransaction {
+            val ids = r.ids.take(500)
+            val known = messages.getMany(ids).associateBy { it.id }
+            for (id in ids) {
+                val m = known[id]
+                if (m == null) {
+                    // Mehrgeräte: eigene Nachricht eines anderen eigenen Geräts, deren Abgleich noch unterwegs ist.
+                    if (MESSAGE_ID.matches(id)) ownState?.receiptAhead(id, senderKey, eu.threedns.meshup.devices.OwnPending.READ_BY, r.at)
+                    continue
+                }
+                if (!m.outgoing) continue
+                receipts.markRead(id, senderKey, minOf(now, maxOf(r.at, m.timestamp)))
                 repo.refreshStatus(id)
+                if ((newest[m.conversationId]?.timestamp ?: Long.MIN_VALUE) < m.timestamp) newest[m.conversationId] = m
+            }
+            // Wer den Chat öffnet, liest alles darin. Ging eine frühere Bestätigung unterwegs verloren,
+            // bliebe eine ältere, längst zugestellte Nachricht sonst für immer ungelesen.
+            for (m in newest.values) {
+                for (id in receipts.deliveredUnreadBefore(m.conversationId, senderKey, m.timestamp)) {
+                    receipts.markRead(id, senderKey, minOf(now, r.at))
+                    repo.refreshStatus(id)
+                }
             }
         }
     }
@@ -1569,21 +1576,12 @@ class IncomingHandler(
     }
 
     private suspend fun onDelete(senderKey: String, d: Payload.Delete) {
-        val deleted = mutableListOf<MessageEntity>()
-        val missing = mutableListOf<String>()
-        for (id in d.ids.take(200)) {
-            val m = messages.get(id)
-            if (m == null) {
-                missing += id
-                continue
-            }
-            if (m.senderKey != senderKey || m.outgoing) continue
-            media.delete(m.mediaPath)
-            messages.markDeleted(id)
-            // „Einmal ansehen“-Video: auch die Blöcke, sonst bliebe das Medium auf dem Gerät.
-            if (ChatRepository.isViewOnce(m)) m.fileId?.let { if (messages.fileRefs(it) == 0) transfers().delete(it) }
-            deleted += m
-        }
+        val ids = d.ids.take(200)
+        val known = messages.getMany(ids).associateBy { it.id }
+        val missing = ids.filter { it !in known }
+        val deleted = ids.mapNotNull { known[it] }.filter { it.senderKey == senderKey && !it.outgoing }
+        // Mit dem ganzen Inhalt: Foto bzw. Sprachnachricht, Vorschau- und Linkbild, die Datei samt laufender Übertragung.
+        repo.applyDeletedByOthers(deleted)
         // Benachrichtigungen, die den Text noch zeigen, still auffrischen oder entfernen – nicht neu klingeln.
         deleted.groupBy { it.conversationId }.forEach { (conv, list) -> notifier.onMessagesDeleted(conv, list.map { it.id }) }
         // Noch vor dem Gruppenstand zurückgehalten: gar nicht erst übernehmen.
@@ -1619,6 +1617,12 @@ class IncomingHandler(
 
     companion object {
         private const val TAG = "Incoming"
+
+        /**
+         * „Zuletzt online“ (Kontakte, Kontakte in Netzen) erst ab so viel Unterschied neu schreiben – auf die Minute genau
+         * reicht für die Anzeige, und jede Online-Meldung ließe sonst Chatliste und Kontakt-Flows neu laufen.
+         */
+        const val LAST_SEEN_STEP_MS = 60_000L
         private const val WAVEFORM_MAX = 128
         private const val MAX_VERSION_SKEW_MS = 24 * 3600_000L
 

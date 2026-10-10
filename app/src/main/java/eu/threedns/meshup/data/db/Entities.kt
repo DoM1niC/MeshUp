@@ -218,9 +218,12 @@ object MessageStatus {
 @androidx.compose.runtime.Immutable
 @Entity(
     tableName = "messages",
+    // (conversationId, read, timestamp): Ungelesenes je Chat (Zähler, Benachrichtigung, „@“ der Chatliste, Lesen); expiresAt,
+    // liveUntil, fileId: Selbstlöschen, Live-Standorte und Verweise auf Dateien ohne Lauf durch alle Nachrichten. Ohne senderKey
+    // (von keiner Abfrage genutzt) und (conversationId, mentionsMe) – das „@“ deckt der Index der Ungelesenen.
     indices = [
-        Index(value = ["conversationId", "timestamp"]), Index("senderKey"), Index("broadcastId"), Index("netTxn"),
-        Index(value = ["conversationId", "mentionsMe"]),
+        Index(value = ["conversationId", "timestamp"]), Index("broadcastId"), Index("netTxn"),
+        Index(value = ["conversationId", "read", "timestamp"]), Index("expiresAt"), Index("liveUntil"), Index("fileId"),
     ],
 )
 data class MessageEntity(
@@ -481,8 +484,21 @@ data class ReceiptEntity(
     @ColumnInfo(defaultValue = "-1") val routeStations: Int = -1,
 )
 
-/** Ein Umschlag im lokalen Speicher — eigene (Ausgang) und für andere zwischengespeicherte. */
-@Entity(tableName = "envelopes", indices = [Index("tag"), Index("expiresAt"), Index("messageId")])
+/**
+ * Ein Umschlag im lokalen Speicher — eigene (Ausgang) und für andere zwischengespeicherte. [data] (bis 768 KB) steht vor den
+ * meisten Spalten: Ohne abdeckenden Index liest jede Abfrage, die eine Spalte dahinter braucht, die Daten jeder Zeile mit. Die
+ * Indizes decken deshalb die häufigen Abfragen ganz ab – Inventar beim Verbinden (expiresAt …), Speicher für andere und Ausgang
+ * (own, storedAt, size), wartende Geräte und Nachrichten (own, recipientKey …).
+ */
+@Entity(
+    tableName = "envelopes",
+    indices = [
+        Index("tag"), Index("messageId"),
+        Index(value = ["expiresAt", "createdAt", "id", "tag", "receivedFrom", "own"]),
+        Index(value = ["own", "storedAt", "size"]),
+        Index(value = ["own", "recipientKey", "deviceKey", "messageId", "storedAt", "createdAt", "expiresAt", "transmitted"]),
+    ],
+)
 data class EnvelopeEntity(
     @PrimaryKey val id: String,
     val tag: String,

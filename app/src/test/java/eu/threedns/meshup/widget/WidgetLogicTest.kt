@@ -143,4 +143,18 @@ class WidgetLogicTest {
         assertEquals("Mia", WidgetTexts.title(dm, texts))
         assertEquals("Unbekannt", WidgetTexts.title(dm.copy(peerName = null), texts))
     }
+
+    @Test
+    fun stampIsStableAndDaily() {
+        val a = WidgetSnapshot(listOf(WidgetChat("c", "Anna", null, false, "Hallo", 5, 1, false, false, StoryRing.UNSEEN)), 1, previews = true)
+        val same = a.copy(chats = a.chats.map { it.copy() })
+        // Gleicher Inhalt, gleiche Prüfsumme (über Neustarts gleich: keine Objekt-Kennungen) – nur der Tag zählt mit.
+        assertEquals(WidgetPicks.stamp(a, day = 7), WidgetPicks.stamp(same, day = 7))
+        org.junit.Assert.assertNotEquals(WidgetPicks.stamp(a, day = 7), WidgetPicks.stamp(a, day = 8))
+        org.junit.Assert.assertNotEquals(WidgetPicks.stamp(a, day = 7), WidgetPicks.stamp(a.copy(unreadChats = 2), day = 7))
+        org.junit.Assert.assertNotEquals(
+            WidgetPicks.stamp(a, day = 7),
+            WidgetPicks.stamp(a.copy(chats = a.chats.map { it.copy(ring = StoryRing.SEEN) }), day = 7),
+        )
+    }
 }

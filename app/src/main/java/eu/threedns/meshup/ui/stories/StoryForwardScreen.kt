@@ -53,7 +53,8 @@ fun StoryForwardScreen(storyId: String) {
             runCatching { renderTextStory(it, s.background, s.font, s.textScale, fontResolver, screenWidthDp.toFloat(), fontScale) }.getOrNull()
         }
         val forwarder = StoryForwarder(container.repository, container.transfers, File(context.cacheDir, "story_forward"))
-        if (forwarder.needsLoading(s)) {
+        // Wie forwarder.needsLoading, ohne die Oberfläche zu blockieren (FileTransfers.complete statt isComplete).
+        if (s.kind != StoryKind.TEXT && s.fileId?.let { !container.transfers.complete(it) } == true) {
             // Lädt noch: Bescheid kommt später, auch wenn MeshUp inzwischen im Hintergrund ist (ShareHints).
             Toast.makeText(context, R.string.story_forward_waiting, Toast.LENGTH_LONG).show()
             container.appScope.launch {

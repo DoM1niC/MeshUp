@@ -238,8 +238,11 @@ class AppContainer(val app: Application) {
     /** Teilen an mehrere Chats auf einmal – läuft im Hintergrund weiter. */
     val shareSender = eu.threedns.meshup.share.ShareSender(app, repository, settings, shareInbox, mediaPrep, appScope, shareHints)
 
-    /** Startbildschirm-Widgets: Daten als Flow, gedrosselt aktualisiert bei jeder Änderung. */
-    val widgets = eu.threedns.meshup.widget.WidgetSource(app, db, stories, settings, appScope)
+    /** Startbildschirm-Widgets: Daten als Flow, gedrosselt aktualisiert bei jeder Änderung (nur, wenn es Widgets gibt). */
+    val widgets = eu.threedns.meshup.widget.WidgetSource(app, db, stories, settings, appScope, repository.sharedChatList)
+
+    /** Räumt einmal am Tag verwaiste Dateien und alte entschlüsselte Kopien auf. */
+    val janitor = eu.threedns.meshup.data.StorageJanitor(app, db) { transfers }
 
     val tcp = TcpTransport(app, engine) { settings.settings.value.manualPeers }
     val ble = BleTransport(app, engine)
@@ -506,41 +509,49 @@ class AppContainer(val app: Application) {
                 .collect { runCatching { repository.onProfilePrivacyChanged() }.onFailure { Log.w("MeshUp", "Profil nach Datenschutz-Änderung", it) } }
         }
         appScope.launch { stories.shareWithNewContacts() }
-        // „Einmal ansehen“: Was beim Ansehen liegen blieb (App währenddessen beendet), gleich löschen.
-        appScope.launch { runCatching { repository.purgeOpenedViewOnce() }.onFailure { Log.w("MeshUp", "Aufräumen „Einmal ansehen“", it) } }
-        // Lange Sprachnachrichten kommen als Datei: vollständig geladen, werden sie zur abspielbaren Tondatei –
-        // beim Start auch die, deren Blöcke fertig wurden, während die App nicht lief. Musik ganz da: Eine
-        // Benachrichtigung, die sie zeigt, bekommt Titel und Interpret. Bilder aus Netz-Chats ohne Vorschaubild bekommen eine.
+        // Lange Sprachnachrichten kommen als Datei: vollständig geladen, werden sie zur abspielbaren Tondatei (die beim Start
+        // fertigen, während die App nicht lief, holt die Wartung unten nach). Musik ganz da: Eine Benachrichtigung, die sie
+        // zeigt, bekommt Titel und Interpret. Bilder aus Netz-Chats ohne Vorschaubild bekommen eine.
         transfers.onComplete = { fileId ->
             appScope.launch { runCatching { repository.materializeVoices(fileId) }.onFailure { Log.w("MeshUp", "Sprachnachricht", it) } }
             appScope.launch { runCatching { notifier.onFileComplete(fileId) }.onFailure { Log.w("MeshUp", "Benachrichtigung", it) } }
             appScope.launch { runCatching { networks.onFileComplete(fileId) }.onFailure { Log.w("MeshUp", "Vorschau aus dem Netz", it) } }
         }
-        appScope.launch { runCatching { repository.materializeVoices() }.onFailure { Log.w("MeshUp", "Sprachnachrichten", it) } }
-        // Geplante Nachrichten: nach dem Senden kurz verbinden; beim Start Verpasstes senden und den Wecker stellen.
+        // Geplante Nachrichten: nach dem Senden kurz verbinden (Verpasstes beim Start sendet die Wartung unten).
         scheduler.onSent = { controller.onScheduledSend() }
-        appScope.launch { runCatching { scheduler.sendDue() }.onFailure { Log.w("MeshUp", "Geplante Nachrichten", it) } }
-        // Umfragen mit Laufzeit: Endstand nach dem Schicken gleich zustellen; Verpasstes beim Start nachholen.
+        // Umfragen mit Laufzeit: Endstand nach dem Schicken gleich zustellen.
         pollEnds.onClosed = { controller.onScheduledSend() }
         // Video im Hintergrund fertig vorbereitet: kurz verbinden, damit es gleich rausgeht – im Push-Modus schläft die
         // Engine nach dem Verlassen der App sonst womöglich schon. Der Vordergrunddienst des Vorbereitens läuft da noch.
         mediaPrep.onFinished = { controller.onScheduledSend() }
         pollEnds.start()
-        appScope.launch { runCatching { pollEnds.closeDue() }.onFailure { Log.w("MeshUp", "Umfragen beenden", it) } }
         shortcuts.start()
         notifier.start(appScope)
         widgets.start()
-        // Selbstlöschende Nachrichten: solange der Prozess lebt (Vordergrunddienst), regelmäßig aufräumen.
+        // Akku-Optimierung in den Android-Einstellungen geändert: Die Dienst-Benachrichtigung folgt (Android meldet es nicht).
+        battery.refresh()
+        // Wartung, solange der Prozess lebt (Vordergrunddienst) – erst nach dem Start, damit die erste Chatliste und die
+        // Verbindungen nicht mit gut 20 Datenbank-Aufgaben um die Datenbank anstehen. Dann alle 30 Sekunden: Selbstlöschendes,
+        // geplante Nachrichten und Umfragen (beim ersten Mal auch Verpasstes samt Wecker – vorher lief das gleich doppelt);
+        // Seltenes einmal am Tag.
         appScope.launch {
+            delay(MAINTENANCE_DELAY_MS)
+            // „Einmal ansehen“: Was beim Ansehen liegen blieb (App währenddessen beendet), löschen.
+            runCatching { repository.purgeOpenedViewOnce() }.onFailure { Log.w("MeshUp", "Aufräumen „Einmal ansehen“", it) }
+            // Lange Sprachnachrichten, deren Blöcke fertig wurden, während die App nicht lief.
+            runCatching { repository.materializeVoices() }.onFailure { Log.w("MeshUp", "Sprachnachrichten", it) }
+            var first = true
             while (true) {
                 runCatching { repository.deleteExpired() }.onFailure { Log.w("MeshUp", "Aufräumen abgelaufener Nachrichten", it) }
                 runCatching { stories.deleteExpired() }.onFailure { Log.w("MeshUp", "Aufräumen abgelaufener Status", it) }
-                runCatching { repository.sweepViewOnce() }.onFailure { Log.w("MeshUp", "Aufräumen eigener „Einmal ansehen“", it) }
-                // Solange die App läuft, auch ohne Wecker pünktlich (auf 30 Sekunden).
-                runCatching { scheduler.sendDue(rearm = false) }.onFailure { Log.w("MeshUp", "Geplante Nachrichten", it) }
+                // Solange die App läuft, auch ohne Wecker pünktlich (auf 30 Sekunden); beim ersten Mal den Wecker stellen.
+                runCatching { scheduler.sendDue(rearm = first) }.onFailure { Log.w("MeshUp", "Geplante Nachrichten", it) }
                 runCatching { pollEnds.closeDue() }.onFailure { Log.w("MeshUp", "Umfragen beenden", it) }
-                // Akku-Optimierung in den Android-Einstellungen geändert: Die Dienst-Benachrichtigung folgt (Android meldet es nicht).
-                battery.refresh()
+                // Eigene „Einmal ansehen“ (nach 14 Tagen) und verwaiste Dateien: einmal am Tag reicht.
+                daily(DAILY_VIEW_ONCE) { repository.sweepViewOnce() }
+                daily(DAILY_STORAGE) { janitor.sweep() }
+                if (!first) battery.refresh()
+                first = false
                 delay(30_000)
             }
         }
@@ -559,6 +570,26 @@ class AppContainer(val app: Application) {
      * endet die Sprachnachricht. Bei Anrufen hält die Musik an (Sprachnachrichten beendet der CallManager selbst), und
      * gelöschte Musik – von mir oder für alle – spielt nicht weiter.
      */
+    /** Letzte Läufe der täglichen Wartung ([daily]) – über Neustarts des Prozesses hinweg (im Push-Modus startet er oft). */
+    private val maintenance by lazy { app.getSharedPreferences("maintenance", android.content.Context.MODE_PRIVATE) }
+
+    /** [task] höchstens einmal am Tag; auch ein Fehlschlag zählt als Lauf (sonst alle 30 Sekunden neu). */
+    private suspend fun daily(key: String, task: suspend () -> Unit) {
+        val now = System.currentTimeMillis()
+        if (!eu.threedns.meshup.data.StorageRules.due(maintenance.getLong(key, 0), now, eu.threedns.meshup.data.StorageRules.DAY_MS)) return
+        maintenance.edit().putLong(key, now).apply()
+        runCatching { task() }.onFailure { Log.w("MeshUp", "Tägliche Wartung ($key)", it) }
+    }
+
+    private companion object {
+        /** Wartung erst so lange nach dem Start (erste Chatliste, Verbindungen zuerst). */
+        const val MAINTENANCE_DELAY_MS = 8_000L
+
+        /** Schlüssel der täglichen Wartung ([daily]). */
+        const val DAILY_VIEW_ONCE = "view_once_sweep"
+        const val DAILY_STORAGE = "storage_sweep"
+    }
+
     private fun watchSoundSources() {
         audioSources.register(voicePlayer) { voicePlayer.stop() }
         appScope.launch(Dispatchers.Main.immediate) {

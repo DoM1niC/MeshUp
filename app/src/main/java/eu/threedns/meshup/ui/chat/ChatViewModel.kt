@@ -41,6 +41,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import eu.threedns.meshup.net.LinkPreview
@@ -94,7 +95,17 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
 
     /** Erste Seite geladen — vorher zeigt der Chat nichts, damit die Liste unten (beim Neuesten) beginnt. */
     val loaded: StateFlow<Boolean> = _loaded
-    val messages: StateFlow<List<MessageRow>> = limit.flatMapLatest { repo.messages(conversationId, it) }
+    /**
+     * Älteste Zeit des geladenen Fensters (data.ChatWindow): Reaktionen, Umfragen, Stimmen, Dateien und „angehört“ beobachten
+     * nur ab da statt über den ganzen Verlauf. null = noch nichts geladen.
+     */
+    private val windowStart = MutableStateFlow<Long?>(null)
+
+    val messages: StateFlow<List<MessageRow>> = limit.flatMapLatest { lim ->
+        repo.messages(conversationId, lim).onEach { rows ->
+            windowStart.value = eu.threedns.meshup.data.ChatWindow.since(windowStart.value, rows.lastOrNull()?.message?.timestamp, rows.size, lim)
+        }
+    }
         .onEach { rows ->
             // Sprachnachrichten ohne brauchbare Wellenform: aus der Tondatei nachrechnen (einmal je Nachricht).
             repo.voiceWaves.requestAll(rows.map { it.message })
@@ -174,26 +185,47 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
     val recordingLevels = c.voiceRecorder.levels
     val recordingElapsed = c.voiceRecorder.elapsed
     val settings = c.settings.settings
+    /** Abfrage ab der ältesten geladenen Nachricht ([windowStart]); neu nur, wenn sich diese Zeit ändert (beim Nachladen). */
+    private fun <T> windowed(source: (Long) -> Flow<T>): Flow<T> = windowStart.filterNotNull().distinctUntilChanged().flatMapLatest(source)
+
     val files: StateFlow<Map<String, FileStatus>> =
-        c.db.files().observeForConversation(conversationId).map { list -> list.associateBy { it.fileId } }.state(emptyMap())
+        windowed { since -> repo.files(conversationId, since) }.map { list -> list.associateBy { it.fileId } }.state(emptyMap())
     val transfers: StateFlow<Map<String, TransferInfo>> = c.transfers.progress
     val reactions: StateFlow<Map<String, List<ReactionEntity>>> =
-        repo.reactions(conversationId).map { list -> list.groupBy { it.messageId } }.state(emptyMap())
+        windowed { since -> repo.reactions(conversationId, since) }.map { list -> list.groupBy { it.messageId } }.state(emptyMap())
     val polls: StateFlow<Map<String, eu.threedns.meshup.data.db.PollEntity>> =
-        repo.polls(conversationId).map { list -> list.associateBy { it.messageId } }.state(emptyMap())
+        windowed { since -> repo.polls(conversationId, since) }.map { list -> list.associateBy { it.messageId } }.state(emptyMap())
     val pollVotes: StateFlow<Map<String, List<eu.threedns.meshup.data.db.PollVoteEntity>>> =
-        repo.pollVotes(conversationId).map { list -> list.groupBy { it.messageId } }.state(emptyMap())
+        windowed { since -> repo.pollVotes(conversationId, since) }.map { list -> list.groupBy { it.messageId } }.state(emptyMap())
 
     /** Eigene Sprachnachrichten, die alle Empfänger abgespielt haben – das Mikrofon an der Blase wird blau. */
-    val heardVoice: StateFlow<Set<String>> = repo.heardVoice(conversationId).state(emptySet())
+    val heardVoice: StateFlow<Set<String>> = windowed { since -> repo.heardVoice(conversationId, since) }.state(emptySet())
+
+    /** Status, auf die geladene Nachrichten zeigen (Antworten auf einen Status, geteilte Status) – nicht alle Status. */
+    private val storyIds: Flow<List<String>> =
+        messages.map { rows -> rows.mapNotNull { it.message.storyId }.distinct().sorted() }.distinctUntilChanged()
 
     /** Status nach ID – für Antworten auf einen Status (Zitat mit Vorschau) und geteilte Status (data.SharedStories). */
-    val stories: StateFlow<Map<String, eu.threedns.meshup.data.db.StoryEntity>> =
-        c.stories.observeAll().map { list -> list.associateBy { it.id } }.state(emptyMap())
+    val stories: StateFlow<Map<String, eu.threedns.meshup.data.db.StoryEntity>> = storyIds
+        .flatMapLatest { ids ->
+            when {
+                ids.isEmpty() -> flowOf(emptyList())
+                // Sehr viele (weit zurückgeladen): dann eben alle, statt die Liste der Parameter zu sprengen.
+                ids.size > MAX_STORY_IDS -> c.stories.observeAll()
+                else -> c.db.stories().observeByIds(ids)
+            }
+        }
+        .map { list -> list.associateBy { it.id } }.state(emptyMap())
 
-    /** Alle Kontakte nach Schlüssel – für geteilte Status: Name und Bild des Verfassers, und ob er blockiert ist. */
-    val contactsByKey: StateFlow<Map<String, eu.threedns.meshup.data.db.ContactEntity>> =
-        repo.allContacts().map { list -> list.associateBy { it.key } }.state(emptyMap())
+    /**
+     * Kontakte nach Schlüssel – für geteilte Status: Name und Bild des Verfassers, und ob er blockiert ist. Nur die Verfasser
+     * der Status oben, nicht alle Kontakte (die änderten sich mit jeder Online-Meldung).
+     */
+    val contactsByKey: StateFlow<Map<String, eu.threedns.meshup.data.db.ContactEntity>> = stories
+        .map { byId -> byId.values.map { it.authorKey }.distinct().sorted() }
+        .distinctUntilChanged()
+        .flatMapLatest { keys -> if (keys.isEmpty()) flowOf(emptyList()) else repo.contacts(keys) }
+        .map { list -> list.associateBy { it.key } }.state(emptyMap())
 
     fun sendPoll(question: String, options: List<String>, multiple: Boolean, endsAt: Long? = null) =
         viewModelScope.launch { repo.sendPoll(conversationId, question, options, multiple, endsAt) }
@@ -1255,6 +1287,9 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
         private const val RECORDING_SIGNAL_MS = 3_000L
         private const val PIN_CLOCK_MS = 30_000L
         private const val VIEW_ONCE_RELEASE_MS = 500L
+
+        /** Höchstens so viele Status-IDs je Abfrage (jede steht zweimal darin; ältere SQLite: 999 Parameter). */
+        private const val MAX_STORY_IDS = 400
     }
 }
 

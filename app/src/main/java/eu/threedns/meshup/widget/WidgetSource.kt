@@ -16,9 +16,12 @@ import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -27,7 +30,8 @@ import kotlin.reflect.KClass
 /**
  * Daten der Widgets als Flow – aus Chatliste, Kontakten, Status und Einstellungen. Ändert sich
  * etwas (neue Nachricht, gelesen, Profilbild, Status), aktualisiert [start] die Widgets gedrosselt;
- * gepollt wird nie.
+ * gepollt wird nie. Die Chatliste kommt aus der geteilten Quelle ([chatList], ChatRepository.sharedChatList) –
+ * keine eigene Abfrage neben Startseite und Computer –, beobachtet nur, solange es Widgets gibt ([present]).
  */
 class WidgetSource(
     private val context: Context,
@@ -35,9 +39,13 @@ class WidgetSource(
     private val stories: StoryRepository,
     private val settings: SettingsRepository,
     private val scope: CoroutineScope,
+    private val chatList: Flow<List<eu.threedns.meshup.data.db.ChatListRow>> = db.conversations().observeList(),
 ) {
+    /** Liegt mindestens ein Widget auf dem Startbildschirm? Die Receiver melden Änderungen ([refreshPresence]). */
+    private val present = MutableStateFlow<Boolean?>(null)
+
     fun observe(): Flow<WidgetSnapshot> = combine(
-        db.conversations().observeList(),
+        chatList,
         db.contacts().observeAll(),
         stories.observeAll(),
         // Vorschau an/aus und stummgeschaltete Status (ohne Ring) – nur bei Änderung neu.
@@ -74,16 +82,45 @@ class WidgetSource(
 
     suspend fun snapshot(): WidgetSnapshot = observe().first()
 
-    /** Widgets bei jeder Änderung neu zeichnen – gedrosselt und nur, wenn welche auf dem Startbildschirm liegen. */
-    @OptIn(FlowPreview::class)
+    /**
+     * Widgets bei jeder Änderung neu zeichnen – gedrosselt, nur solange welche auf dem Startbildschirm liegen (sonst lief die
+     * Chatliste dafür dauernd mit), und nur, wenn sich seit dem zuletzt gezeichneten Stand etwas geändert hat: Der wird über
+     * Neustarts des Prozesses gemerkt ([KEY_DRAWN]) – sonst zeichnete jeder Start im Hintergrund alle Widgets neu.
+     */
+    @OptIn(FlowPreview::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     fun start() {
         scope.launch {
-            // Auch der erste Stand nach dem Start: Endete der Prozess kurz nach einer Änderung, holen
-            // die Widgets sie so nach.
-            observe().distinctUntilChanged().debounce(DEBOUNCE_MS).collect { updateAll() }
+            refreshPresence()
+            present.flatMapLatest { if (it == true) observe() else emptyFlow() }
+                .distinctUntilChanged()
+                .debounce(DEBOUNCE_MS)
+                .collect { snapshot ->
+                    // Auch der erste Stand nach dem Start: Endete der Prozess kurz nach einer Änderung, holen die Widgets sie so
+                    // nach – aber nur, wenn er sich vom zuletzt gezeichneten unterscheidet.
+                    val stamp = WidgetPicks.stamp(snapshot)
+                    if (stamp == prefs.getString(KEY_DRAWN, null)) return@collect
+                    updateAll()
+                    prefs.edit().putString(KEY_DRAWN, stamp).apply()
+                }
         }
         scope.launch { publishPreviews() }
     }
+
+    /**
+     * Gibt es (noch) Widgets? Beim Start und von den Receivern (hinzugefügt, entfernt, aktualisiert) – danach richtet sich, ob
+     * die Daten beobachtet werden. Ein neues Widget holt seinen ersten Stand selbst ([snapshot]).
+     */
+    suspend fun refreshPresence() {
+        val manager = GlanceAppWidgetManager(context)
+        val any = listOf(ChatWidget(), ChatsWidget(), ContactsWidget()).any { widget ->
+            runCatching { manager.getGlanceIds(widget.javaClass).isNotEmpty() }.getOrDefault(true)
+        }
+        // Neu dabei: Der zuletzt gezeichnete Stand gilt für dieses Widget nicht – einmal zeichnen.
+        if (any && present.value == false) prefs.edit().remove(KEY_DRAWN).apply()
+        present.value = any
+    }
+
+    private val prefs by lazy { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
 
     suspend fun updateAll() {
         val manager = GlanceAppWidgetManager(context)
@@ -116,6 +153,19 @@ class WidgetSource(
         const val DEBOUNCE_MS = 1_500L
         const val PREFS = "widgets"
         const val KEY_PREVIEWS = "previews_version"
+
+        /** Prüfsumme des zuletzt gezeichneten Stands (WidgetPicks.stamp). */
+        const val KEY_DRAWN = "drawn_stamp"
+    }
+}
+
+/** Widgets hinzugefügt oder entfernt (Receiver): kurz danach nachsehen, ob es noch welche gibt (WidgetSource.refreshPresence). */
+internal fun android.content.Context.widgetsChanged() {
+    val container = (applicationContext as eu.threedns.meshup.MeshUpApp).container
+    container.appScope.launch {
+        // Android trägt ein neues bzw. entferntes Widget erst um die Meldung herum ein.
+        kotlinx.coroutines.delay(1_000)
+        runCatching { container.widgets.refreshPresence() }.onFailure { Log.w("Widgets", "Widgets nicht gezählt", it) }
     }
 }
 

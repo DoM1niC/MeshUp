@@ -641,7 +641,7 @@ class OwnSync(
         val conv = conversations.get(chat ?: return)?.takeIf { it.selfKey == pseudonymOf(self) } ?: return
         if (messages.markReadIds(conv.id, r.ids.take(MAX_READ_IDS)) == 0) return
         conversations.recountUnread(conv.id)
-        if (messages.unread(conv.id).isEmpty()) notifier.cancelConversation(conv.id)
+        if (!messages.hasUnread(conv.id)) notifier.cancelConversation(conv.id)
     }
 
     /**

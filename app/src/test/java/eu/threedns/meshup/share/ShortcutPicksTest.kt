@@ -61,4 +61,27 @@ class ShortcutPicksTest {
         assertNull(ConversationShortcuts.conversationOf("fremd"))
         assertNull(ConversationShortcuts.conversationOf(ConversationShortcuts.idFor("")))
     }
+
+    @Test
+    fun slimRowsPickTheSameChats() {
+        // Shortcuts lesen die schlanke Abfrage ohne letzte Nachricht (ShortcutRow): dieselbe Auswahl wie aus der Chatliste.
+        val rows = listOf(
+            fx.direct('a', 100, "Anna"),
+            fx.direct('b', 600, "Ben"),
+            fx.group("g", 500, "Familie"),
+            fx.group("old", 700, "Verlassen", active = false),
+            fx.direct('h', 900, "Neu", last = false),
+        )
+        val blockedKey = fx.key('b')
+        val slim = rows.map { r ->
+            eu.threedns.meshup.data.db.ShortcutRow(r.conversation, r.peerName, r.peerAlias, r.peerAvatar, peerBlocked = r.conversation.peerKey == blockedKey)
+        }
+        val blocked = ShortcutPicks.blocked(slim)
+        assertEquals(setOf(blockedKey), blocked)
+        assertEquals(
+            ShortcutPicks.pick(rows, blocked, 5).map { it.conversation.id },
+            ShortcutPicks.pickBy(slim, blocked, 5) { it.conversation }.map { it.conversation.id },
+        )
+        assertEquals(listOf("g", fx.key('a')), ShortcutPicks.pickBy(slim, blocked, 5) { it.conversation }.map { it.conversation.id })
+    }
 }

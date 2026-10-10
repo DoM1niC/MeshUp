@@ -20,6 +20,7 @@ import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,6 +30,9 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import androidx.room3.withWriteTransaction
+import eu.threedns.meshup.data.StorageRules
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
@@ -75,6 +79,13 @@ class FileTransfers(
         @Volatile var wanted: Boolean = meta.wanted
         @Volatile var dirty = false
         @Volatile var playhead = -1
+
+        /** Zuletzt gebraucht (laden, lesen, liefern) – ruhende Einträge fallen aus [active] ([evict]). */
+        @Volatile var lastUsed = System.currentTimeMillis()
+
+        /** Stand der letzten Schreibung in die Datenbank ([flush]). */
+        @Volatile var flushedAt = System.currentTimeMillis()
+        @Volatile var flushedCount = meta.haveCount
         /** Schützt [have]; BitSet ist nicht threadsicher. */
         val lock = Object()
 
@@ -122,8 +133,15 @@ class FileTransfers(
 
     private val inflight = ConcurrentHashMap<String, ConcurrentHashMap<Int, Pending>>()
 
-    /** Laufen gerade Blöcke hin oder her? (Dann nicht schlafen gehen.) */
-    val busy: Boolean get() = inflight.values.any { it.isNotEmpty() }
+    /** Zuletzt Blöcke an ein anderes Gerät geliefert ([onRequest]). */
+    @Volatile private var lastServedAt = 0L
+
+    /**
+     * Laufen gerade Blöcke hin oder her? (Dann nicht schlafen gehen.) Auch, solange ein Kontakt bei uns Blöcke abholt – bis
+     * [SERVE_GRACE_MS] nach der letzten Anfrage: Sonst schliefe die Engine im Push-Modus nach 30–60 s ein, und seine
+     * Übertragung bräche ab.
+     */
+    val busy: Boolean get() = inflight.values.any { it.isNotEmpty() } || System.currentTimeMillis() - lastServedAt < SERVE_GRACE_MS
 
     private class Meter {
         var bytes = 0L
@@ -139,29 +157,86 @@ class FileTransfers(
     private val _progress = MutableStateFlow<Map<String, TransferInfo>>(emptyMap())
     val progress: StateFlow<Map<String, TransferInfo>> = _progress.asStateFlow()
 
+    /** Weckt die Planung ([plan]), wenn sie ruht: neuer Download, neue Quelle, neuer Block. */
+    private val wake = Channel<Unit>(Channel.CONFLATED)
+
     init {
         engine.files = this
-        scope.launch {
-            dao.wantedIncomplete().forEach { load(it.fileId) }
-            var tick = 0
-            while (isActive) {
-                runCatching { schedule() }.onFailure { Log.w(TAG, "Planung", it) }
-                if (tick % 4 == 0) runCatching { flush(); publishProgress() }
-                if (tick % 120 == 0) runCatching { requery() }
-                tick++
-                delay(250)
+        scope.launch { plan() }
+    }
+
+    private fun wake() {
+        wake.trySend(Unit)
+    }
+
+    /**
+     * Planung der Downloads ([plan]): Solange Blöcke unterwegs sind, alle [TICK_MS] fehlende anfordern; Bitfelder gebündelt und
+     * seltener in die Datenbank ([flush]), Fortschritt jede Sekunde ([publishProgress]). Ist nichts unterwegs, ruht sie –
+     * bis [wake] (neuer Download, neue Quelle) bzw., solange gewünschte Dateien fehlen, bis zur nächsten Nachfrage bei den
+     * verbundenen Geräten ([REQUERY_MS]). Vorher lief sie für immer alle 250 ms.
+     */
+    private suspend fun plan() {
+        runCatching { dao.wantedIncompleteIds().forEach { load(it) } }.onFailure { Log.w(TAG, "Offene Downloads", it) }
+        var progressAt = 0L
+        var requeryAt = 0L
+        while (scope.isActive) {
+            val now = System.currentTimeMillis()
+            runCatching { schedule() }.onFailure { Log.w(TAG, "Planung", it) }
+            if (now - progressAt >= PROGRESS_MS) {
+                runCatching { flush(now); publishProgress() }.onFailure { Log.w(TAG, "Fortschritt", it) }
+                progressAt = now
             }
+            if (now - requeryAt >= REQUERY_MS) {
+                runCatching { requery() }.onFailure { Log.w(TAG, "Nachfrage", it) }
+                requeryAt = now
+            }
+            evict(now)
+            if (transferring()) {
+                delay(TICK_MS)
+                continue
+            }
+            // Nichts unterwegs: letzten Stand schreiben und zeigen, dann ruhen.
+            runCatching { flush(now, force = true); publishProgress() }.onFailure { Log.w(TAG, "Fortschritt", it) }
+            val wait = if (active.values.any { it.wanted && !it.complete }) (REQUERY_MS - (now - requeryAt)).coerceAtLeast(TICK_MS) else Long.MAX_VALUE
+            withTimeoutOrNull(wait) { wake.receive() }
+        }
+    }
+
+    /**
+     * Blöcke unterwegs oder laufende Messung – dann im Takt weiter. Ungeschriebene Bitfelder halten den Takt nicht: Ruht die
+     * Planung, schreibt sie sie gleich ([flush] mit force).
+     */
+    private fun transferring(): Boolean =
+        inflight.values.any { it.isNotEmpty() } || meters.values.any { it.bytes > 0 || it.rate > 0 }
+
+    /**
+     * Ruhende Einträge aus [active] nehmen – sonst blieb jede je angefasste Datei samt Prüfsummen im Speicher, und die
+     * Planung lief durch alle. Bleiben: gewünschte unvollständige, solche mit Abspielstelle, Ungeschriebenem oder Blöcken
+     * unterwegs, kürzlich gebrauchte und unvollständige, die ein verbundenes Gerät hat (die Blase zeigt „verbunden“).
+     */
+    private fun evict(now: Long) {
+        for ((id, a) in active) {
+            if (now - a.lastUsed < EVICT_IDLE_MS || a.dirty || a.playhead >= 0 || inflight[id]?.isNotEmpty() == true) continue
+            if (!a.complete && (a.wanted || peerHave.values.any { it.containsKey(id) })) continue
+            active.remove(id, a)
+            inflight.remove(id)
+            meters.remove(id)
         }
     }
 
     private suspend fun load(fileId: String): Active? {
         if (fileId in deleted) return null
-        active[fileId]?.let { return it }
+        active[fileId]?.let {
+            it.lastUsed = System.currentTimeMillis()
+            return it
+        }
         val meta = dao.get(fileId) ?: return null
         return active.getOrPut(fileId) { Active(meta) }
     }
 
-    private fun loadBlocking(fileId: String): Active? = active[fileId] ?: runBlocking { load(fileId) }
+    /** Für Aufrufer ohne Coroutine (Player, Engine) – nie aus der Oberfläche: dort [complete] bzw. [mimeOf]. */
+    private fun loadBlocking(fileId: String): Active? =
+        active[fileId]?.also { it.lastUsed = System.currentTimeMillis() } ?: runBlocking { load(fileId) }
 
     // ---------------------------------------------------------------- Senden
 
@@ -301,6 +376,7 @@ class FileTransfers(
         a.wanted = true
         dao.setWanted(fileId, true)
         query(listOf(fileId), engine.connectedKeys())
+        wake()
     }
 
     suspend fun pauseDownload(fileId: String) {
@@ -315,8 +391,11 @@ class FileTransfers(
         deleted += fileId
         active.remove(fileId)
         inflight.remove(fileId)
+        meters.remove(fileId)
         dao.get(fileId)?.let { File(it.path).delete() }
         dao.delete(fileId)
+        // Entschlüsselte Kopie zum Anzeigen bzw. Öffnen mit anderen Apps ([decryptedCopy]) geht mit.
+        withContext(Dispatchers.IO) { openDir(fileId).deleteRecursively() }
     }
 
     // ---------------------------------------------------------------- Lesen (Player, Export)
@@ -330,6 +409,12 @@ class FileTransfers(
     /** Alle Blöcke da (oder eigene Datei)? */
     fun isComplete(fileId: String): Boolean = loadBlocking(fileId)?.complete == true
 
+    /** Wie [isComplete], ohne zu blockieren – für die Oberfläche. */
+    suspend fun complete(fileId: String): Boolean = load(fileId)?.complete == true
+
+    /** Wie [mime], ohne zu blockieren – für die Oberfläche. */
+    suspend fun mimeOf(fileId: String): String = load(fileId)?.meta?.mime ?: "application/octet-stream"
+
     /** Der Player braucht diese Stelle: Blöcke ab hier haben Vorrang. */
     fun setPlayhead(fileId: String, position: Long) {
         val a = loadBlocking(fileId) ?: return
@@ -341,6 +426,7 @@ class FileTransfers(
                 query(listOf(fileId), engine.connectedKeys())
             }
         }
+        wake()
     }
 
     fun clearPlayhead(fileId: String) {
@@ -377,14 +463,71 @@ class FileTransfers(
         }
     }
 
-    /** Entschlüsselte Kopie im Cache — zum Anzeigen oder Öffnen mit anderen Apps. */
+    /**
+     * Entschlüsselte Kopie im Cache — zum Anzeigen oder Öffnen mit anderen Apps. Sie geht mit der Datei ([delete]); ungenutzte
+     * räumt [cleanOpenCopies] nach einem Tag weg (jede Nutzung zählt neu).
+     */
     suspend fun decryptedCopy(fileId: String): File = withContext(Dispatchers.IO) {
         val a = load(fileId) ?: throw IOException("Datei unbekannt")
-        val dir = File(context.cacheDir, "open/$fileId").apply { mkdirs() }
+        val dir = openDir(fileId).apply { mkdirs() }
         val file = File(dir, a.meta.name)
-        if (!file.exists() || file.length() != a.meta.size) export(fileId, file.outputStream())
+        if (!file.exists() || file.length() != a.meta.size) export(fileId, file.outputStream()) else file.setLastModified(System.currentTimeMillis())
         file
     }
+
+    /**
+     * Die Datei entschlüsselt nur für [block] – ohne bleibende Klartextkopie (etwa für ein Vorschaubild aus einem Netz-Bild).
+     * Gibt es schon eine Kopie aus [decryptedCopy], nimmt es die; sonst eine vorübergehende, die danach gleich wieder geht.
+     */
+    suspend fun <T> withDecrypted(fileId: String, block: suspend (File) -> T): T = withContext(Dispatchers.IO) {
+        val a = load(fileId) ?: throw IOException("Datei unbekannt")
+        val open = File(openDir(fileId), a.meta.name)
+        if (open.isFile && open.length() == a.meta.size) return@withContext block(open)
+        val tmp = File.createTempFile("dec", ".tmp", File(context.cacheDir, TEMP_DIR).apply { mkdirs() })
+        try {
+            export(fileId, tmp.outputStream())
+            block(tmp)
+        } finally {
+            tmp.delete()
+        }
+    }
+
+    /**
+     * Entschlüsselte Kopien aufräumen ([decryptedCopy], auch Karten unter „open“): unbenutzt seit [maxAgeMs] weg, ebenso
+     * Reste von [withDecrypted] (Prozess währenddessen beendet). Liefert die Zahl gelöschter Dateien.
+     */
+    suspend fun cleanOpenCopies(now: Long = System.currentTimeMillis(), maxAgeMs: Long = OPEN_COPY_MAX_AGE_MS): Int = withContext(Dispatchers.IO) {
+        var count = 0
+        File(context.cacheDir, OPEN_DIR).listFiles()?.forEach { dir ->
+            val files = if (dir.isDirectory) dir.walkTopDown().filter { it.isFile }.toList() else listOf(dir)
+            // Ein Ordner gilt als benutzt, solange irgendeine Datei darin jünger ist.
+            if (files.isNotEmpty() && files.all { StorageRules.olderThan(it.lastModified(), now, maxAgeMs) }) {
+                count += files.size
+                dir.deleteRecursively()
+            } else if (files.isEmpty() && dir.isDirectory && StorageRules.olderThan(dir.lastModified(), now, maxAgeMs)) {
+                dir.delete()
+            }
+        }
+        File(context.cacheDir, TEMP_DIR).listFiles()?.forEach { f ->
+            if (StorageRules.olderThan(f.lastModified(), now, TEMP_MAX_AGE_MS) && f.delete()) count++
+        }
+        count
+    }
+
+    /**
+     * Blockdateien ohne Eintrag in der Datenbank ([known] = alle Datei-IDs) und älter als [minAgeMs]: Reste abgebrochener
+     * Vorbereitungen bzw. gelöschter Dateien. Nie Dateien, die gerade geladen, geliefert oder vorbereitet werden.
+     */
+    fun orphanBlockFiles(known: Set<String>, now: Long, minAgeMs: Long): List<File> {
+        val busy = active.keys + inflight.keys
+        return dir.listFiles()?.filter { f ->
+            val id = f.name.removeSuffix(".bin")
+            f.isFile && f.name.endsWith(".bin") && StorageRules.isFileId(id) && id !in known && id !in busy &&
+                StorageRules.olderThan(f.lastModified(), now, minAgeMs)
+        }.orEmpty()
+    }
+
+    private fun openDir(fileId: String) = File(context.cacheDir, "$OPEN_DIR/$fileId")
 
     suspend fun shareableUri(fileId: String): Uri =
         FileProvider.getUriForFile(context, "${context.packageName}.files", decryptedCopy(fileId))
@@ -415,7 +558,8 @@ class FileTransfers(
 
     override fun onFilePeerUp(peerKey: String) {
         scope.launch {
-            val wanted = dao.wantedIncomplete().map { it.fileId }
+            // Nur die IDs – nicht jede Zeile samt Prüfsummen (BLOB) bei jeder neuen Verbindung.
+            val wanted = dao.wantedIncompleteIds()
             if (wanted.isNotEmpty()) query(wanted, listOf(peerKey))
         }
     }
@@ -465,6 +609,8 @@ class FileTransfers(
                 else -> map[id] = BitSet.valueOf(bits)
             }
         }
+        // Neue Quelle: Die Planung fordert gleich an, falls sie ruht.
+        if (count > 0) wake()
     }
 
     private fun onRequest(peerKey: String, body: ByteArray) {
@@ -472,6 +618,8 @@ class FileTransfers(
         val id = ByteArray(16).also { inp.readFully(it) }
         val count = inp.readUnsignedShort().coerceAtMost(MAX_REQUEST)
         val indices = List(count) { inp.readInt() }.distinct()
+        // Ein Kontakt holt bei uns ab: so lange wach bleiben (siehe [busy]).
+        lastServedAt = System.currentTimeMillis()
         val a = loadBlocking(id.toHex())
         if (a == null) {
             // Datei unbekannt oder gelöscht: leere Antwort, damit die Gegenseite woanders fragt.
@@ -525,10 +673,13 @@ class FileTransfers(
             a.lock.notifyAll()
         }
         meters.getOrPut(id) { Meter() }.bytes += data.size
+        a.lastUsed = System.currentTimeMillis()
+        // Ruht die Planung (etwa ein verspäteter Block nach Ablauf der Anfrage), weckt sie das – sie schreibt ihn dann.
+        wake()
         if (a.complete) {
             Log.i(TAG, "Datei ${a.meta.name} vollständig")
             scope.launch {
-                flush()
+                flush(System.currentTimeMillis(), force = true)
                 if (a.meta.hashes.isEmpty()) fillHashes(a)
                 announce(a)
                 onComplete?.invoke(a.meta.fileId)
@@ -655,15 +806,32 @@ class FileTransfers(
         }
     }
 
-    /** Bitfelder gebündelt in die Datenbank schreiben. */
-    private suspend fun flush() {
-        for (a in active.values) {
-            if (!a.dirty) continue
-            val (bits, count) = synchronized(a.lock) {
-                a.dirty = false
-                a.have.toByteArray() to a.haveCount
+    /**
+     * Bitfelder gebündelt in die Datenbank schreiben – in einer Transaktion (jede Schreibung ließ den offenen Chat neu abfragen)
+     * und seltener: je Datei frühestens nach [FLUSH_MIN_MS], dann bei 5 % Fortschritt bzw. spätestens nach [FLUSH_MAX_MS];
+     * fertige und mit [force] gleich ([StorageRules.flushDue]).
+     */
+    private suspend fun flush(now: Long, force: Boolean = false) {
+        val due = active.values.filter { a ->
+            a.dirty && (force || StorageRules.flushDue(now - a.flushedAt, a.haveCount - a.flushedCount, a.meta.chunkCount, a.complete, FLUSH_MIN_MS, FLUSH_MAX_MS))
+        }
+        if (due.isEmpty()) return
+        try {
+            db.withWriteTransaction<Unit> {
+                for (a in due) {
+                    val (bits, count) = synchronized(a.lock) {
+                        a.dirty = false
+                        a.have.toByteArray() to a.haveCount
+                    }
+                    dao.updateHave(a.meta.fileId, bits, count, count >= a.meta.chunkCount)
+                    a.flushedAt = now
+                    a.flushedCount = count
+                }
             }
-            dao.updateHave(a.meta.fileId, bits, count, count >= a.meta.chunkCount)
+        } catch (e: Exception) {
+            // Nicht geschrieben: beim nächsten Mal wieder.
+            due.forEach { it.dirty = true }
+            throw e
         }
     }
 
@@ -699,6 +867,33 @@ class FileTransfers(
         private const val INFLIGHT_BLE = 2
         private const val REQUEST_TIMEOUT_MS = 20_000L
         private const val ANNOUNCE_EVERY = 16
+
+        /** Takt der Planung, solange Blöcke unterwegs sind. */
+        private const val TICK_MS = 250L
+
+        /** Fortschritt (Rate, Quellen) für die Oberfläche. */
+        private const val PROGRESS_MS = 1_000L
+
+        /** Gewünschte, unvollständige Dateien bei den verbundenen Geräten erneut nachfragen. */
+        private const val REQUERY_MS = 30_000L
+
+        /** Bitfelder je Datei frühestens bzw. spätestens so oft in die Datenbank ([flush]). */
+        private const val FLUSH_MIN_MS = 3_000L
+        private const val FLUSH_MAX_MS = 10_000L
+
+        /** Ruhende Einträge bleiben so lange im Speicher ([evict]). */
+        private const val EVICT_IDLE_MS = 2 * 60_000L
+
+        /** So lange nach der letzten Anfrage eines Kontakts gilt die Übertragung als laufend ([busy]). */
+        const val SERVE_GRACE_MS = 30_000L
+
+        /** Entschlüsselte Kopien ([decryptedCopy]) im Cache, Reste von [withDecrypted]. */
+        private const val OPEN_DIR = "open"
+        private const val TEMP_DIR = "decrypt-tmp"
+
+        /** Unbenutzte entschlüsselte Kopien bleiben so lange ([cleanOpenCopies]). */
+        const val OPEN_COPY_MAX_AGE_MS = 24 * 3600_000L
+        private const val TEMP_MAX_AGE_MS = 3600_000L
 
         /** 256 KB, bei sehr großen Dateien mehr — höchstens 4096 Blöcke. */
         fun chunkSizeFor(size: Long): Int {
