@@ -130,3 +130,87 @@ test('Ein Gerät hat nur eine Steuerverbindung', async (t) => {
   await first.closed;
   assert.equal(relay.stats().clients, 1);
 });
+
+async function until(cond, timeoutMs, what) {
+  const end = Date.now() + timeoutMs;
+  while (Date.now() < end) {
+    if (await cond()) return;
+    await wait(10);
+  }
+  throw new Error(`${what} nicht erfüllt`);
+}
+
+test('Beobachten: leere Einträge verschwinden, watch ist gedrosselt – das letzte gilt später', async (t) => {
+  const { relay, port } = await start({ watchesPerMinute: 2, watchWindowMs: 300 });
+  t.after(() => relay.close());
+  const a = KeyPair.generate();
+  const ca = await RelayClient.connect({ host: '127.0.0.1', port, identity: a });
+  t.after(() => ca.close());
+  const k1 = 'aa'.repeat(32);
+  const k2 = 'bb'.repeat(32);
+  const k3 = 'cc'.repeat(32);
+  ca.send({ t: 'watch', keys: [k1, k2] });
+  await ca.next('online');
+  assert.deepEqual([...relay.watchers.keys()].sort(), [k1, k2]);
+  ca.send({ t: 'watch', keys: [k2] });
+  await ca.next('online');
+  assert.deepEqual([...relay.watchers.keys()], [k2], 'k1 beobachtet niemand mehr: weg');
+  // Drittes und viertes watch im Fenster: aufgeschoben, nur das letzte wird angewandt.
+  const later = ca.next('online');
+  ca.send({ t: 'watch', keys: [k3] });
+  ca.send({ t: 'watch', keys: [k1, k3] });
+  await wait(50);
+  assert.deepEqual([...relay.watchers.keys()], [k2], 'noch gedrosselt');
+  await later;
+  assert.deepEqual([...relay.watchers.keys()].sort(), [k1, k3]);
+  ca.close();
+  await until(() => relay.watchers.size === 0, 2000, 'nach dem Trennen leer');
+});
+
+test('Offene Tunnel-Token je Adresse begrenzt (pendingPerIp)', async (t) => {
+  const { relay, port } = await start({ pendingPerIp: 2 });
+  t.after(() => relay.close());
+  const a = KeyPair.generate();
+  const b = KeyPair.generate();
+  const ca = await RelayClient.connect({ host: '127.0.0.1', port, identity: a });
+  const cb = await RelayClient.connect({ host: '127.0.0.1', port, identity: b });
+  t.after(() => {
+    ca.close();
+    cb.close();
+  });
+  cb.send({ t: 'watch', keys: [] });
+  await cb.next('online');
+  const tokens = [];
+  for (let i = 0; i < 2; i++) {
+    ca.send({ t: 'connect', key: hex(b), ref: i });
+    tokens.push((await ca.next('ready')).token);
+  }
+  ca.send({ t: 'connect', key: hex(b), ref: 9 });
+  assert.equal((await ca.next('unavailable')).ref, 9, 'dritter offener Token: abgelehnt');
+  assert.equal(relay.pendingByIp.get('127.0.0.1'), 2);
+  // Ein Tunnel kommt zustande: sein Token ist nicht mehr offen – wieder Platz.
+  const sa = await ca.openData(tokens[0]);
+  const sb = await cb.openData(tokens[0]);
+  t.after(() => {
+    sa.destroy();
+    sb.destroy();
+  });
+  await until(() => relay.stats().tunnels === 1, 2000, 'Tunnel');
+  assert.equal(relay.pendingByIp.get('127.0.0.1'), 1);
+  ca.send({ t: 'connect', key: hex(b), ref: 10 });
+  assert.equal((await ca.next('ready')).ref, 10);
+});
+
+test('RelayClient.connect gibt nach der Frist auf, wenn der Node nicht antwortet', async (t) => {
+  const net = require('node:net');
+  const sockets = [];
+  const server = net.createServer((s) => sockets.push(s)); // nimmt an, sagt nichts
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => {
+    sockets.forEach((s) => s.destroy());
+    server.close();
+  });
+  const started = Date.now();
+  await assert.rejects(RelayClient.connect({ host: '127.0.0.1', port: server.address().port, identity: KeyPair.generate(), timeoutMs: 200 }), /antwortet nicht/);
+  assert.ok(Date.now() - started < 2000);
+});
