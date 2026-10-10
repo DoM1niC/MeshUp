@@ -48,6 +48,13 @@ object WidgetPicks {
     const val ROW = 46f
 
     /**
+     * Prüfsumme eines Stands für „schon so gezeichnet?“ (WidgetSource) – über Neustarts des Prozesses gleich (keine
+     * Objekt-Kennungen), mit dem Tag ([day], etwa Tage seit 1970), damit Uhrzeit bzw. „gestern“ einmal am Tag nachziehen.
+     */
+    fun stamp(snapshot: WidgetSnapshot, day: Long = System.currentTimeMillis() / 86_400_000L): String =
+        "$day:" + Integer.toHexString(snapshot.toString().hashCode())
+
+    /**
      * Feste Höhe im Karten-Widget: Innenabstand (2 × 8), Kopf (30), Abstände (2 + 4) und – außer im
      * kompakten – die Schnellknöpfe unten (36). Ein übliches 4×2 (rund 180 dp) zeigt so zwei Chats.
      */

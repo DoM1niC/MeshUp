@@ -74,6 +74,12 @@ class ChatsWidget : GlanceAppWidget() {
 
 class ChatsWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = ChatsWidget()
+
+    /** Hinzugefügt, entfernt, aktualisiert: Ob es Widgets gibt, entscheidet, ob ihre Daten beobachtet werden. */
+    override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
+        super.onReceive(context, intent)
+        context.widgetsChanged()
+    }
 }
 
 @Composable

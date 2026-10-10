@@ -16,13 +16,14 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.mapLatest
 
 class HomeViewModel(private val c: AppContainer) : ViewModel() {
     private fun <T> stateOf(flow: kotlinx.coroutines.flow.Flow<T>, initial: T): StateFlow<T> =
         flow.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), initial)
 
-    val chats: StateFlow<List<ChatListRow>> = stateOf(c.repository.chatList(), emptyList())
+    /** Geteilte, gedrosselte Chatliste (ChatRepository.sharedChatList) – dieselbe Abfrage wie Widgets und Computer. */
+    val chats: StateFlow<List<ChatListRow>> = stateOf(c.repository.sharedChatList, emptyList())
     val contacts: StateFlow<Map<String, ContactEntity>> =
         stateOf(c.repository.allContacts().map { list -> list.associateBy { it.key } }, emptyMap())
     val calls = stateOf(c.db.calls().observeAll(), emptyList())
@@ -68,12 +69,15 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
     val meshNodeState: StateFlow<TransportState> = c.relay.state
     val settings = c.settings.settings
 
-    /** Suche in allen Chats (ab zwei Zeichen). */
+    /**
+     * Suche in allen Chats (ab zwei Zeichen) – einmal je Eingabe wie die Suche im Chat: Sie läuft durch alle Nachrichten und
+     * lief vorher bei jeder Änderung der Datenbank neu.
+     */
     val messageQuery = kotlinx.coroutines.flow.MutableStateFlow("")
     @OptIn(kotlinx.coroutines.FlowPreview::class)
     val messageHits: StateFlow<List<eu.threedns.meshup.data.db.SearchHit>> = stateOf(
-        messageQuery.debounce(250).flatMapLatest { q ->
-            if (q.trim().length < 2) kotlinx.coroutines.flow.flowOf(emptyList()) else c.repository.searchAll(q)
+        messageQuery.debounce(250).mapLatest { q ->
+            if (q.trim().length < 2) emptyList() else c.repository.searchMessages(q)
         },
         emptyList(),
     )

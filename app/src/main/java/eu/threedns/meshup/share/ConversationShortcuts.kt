@@ -18,6 +18,7 @@ import eu.threedns.meshup.data.db.AppDatabase
 import eu.threedns.meshup.data.db.ChatListRow
 import eu.threedns.meshup.data.db.ConversationEntity
 import eu.threedns.meshup.data.db.ConversationType
+import eu.threedns.meshup.data.db.ShortcutRow
 import eu.threedns.meshup.data.displayName
 import eu.threedns.meshup.notifications.Notifier
 import eu.threedns.meshup.ui.components.AvatarBitmaps
@@ -25,9 +26,12 @@ import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.Json
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -60,21 +64,26 @@ object ShortcutPicks {
      * (anonyme Gruppen – sie dürfen nicht mit der echten Identität verknüpft sichtbar werden),
      * blockierte Kontakte und Gruppen, die man verlassen hat. Netz-Gruppen (Netz-Chat ohne Gegenüber) wie Gruppen.
      */
-    fun eligible(row: ChatListRow, blocked: Set<String>): Boolean {
-        val c = row.conversation
-        return when {
-            c.selfKey != null -> false
-            c.type == ConversationType.GROUP -> c.active
-            c.type == ConversationType.NETWORK && c.peerKey == null -> c.active
-            else -> c.peerKey != null && c.peerKey !in blocked
-        }
+    fun eligible(row: ChatListRow, blocked: Set<String>): Boolean = eligible(row.conversation, blocked)
+
+    fun eligible(c: ConversationEntity, blocked: Set<String>): Boolean = when {
+        c.selfKey != null -> false
+        c.type == ConversationType.GROUP -> c.active
+        c.type == ConversationType.NETWORK && c.peerKey == null -> c.active
+        else -> c.peerKey != null && c.peerKey !in blocked
     }
 
     /** Die letzten [limit] Chats mit Nachrichten, neueste zuerst. */
-    fun pick(rows: List<ChatListRow>, blocked: Set<String>, limit: Int): List<ChatListRow> =
-        rows.filter { eligible(it, blocked) && it.conversation.lastMessageId != null }
-            .sortedByDescending { it.conversation.lastActivity }
+    fun pick(rows: List<ChatListRow>, blocked: Set<String>, limit: Int): List<ChatListRow> = pickBy(rows, blocked, limit) { it.conversation }
+
+    /** Wie [pick] für beliebige Zeilen mit Chat ([conversation]) – etwa die schlanken der Shortcuts (ShortcutRow). */
+    fun <T> pickBy(rows: List<T>, blocked: Set<String>, limit: Int, conversation: (T) -> ConversationEntity): List<T> =
+        rows.filter { eligible(conversation(it), blocked) && conversation(it).lastMessageId != null }
+            .sortedByDescending { conversation(it).lastActivity }
             .take(limit)
+
+    /** Gesperrte Gegenüber aus den schlanken Zeilen der Shortcuts. */
+    fun blocked(rows: List<ShortcutRow>): Set<String> = rows.filter { it.peerBlocked }.mapNotNullTo(HashSet()) { it.conversation.peerKey }
 }
 
 /**
@@ -83,9 +92,11 @@ object ShortcutPicks {
  * Langes Drücken aufs App-Symbol zeigt sie, im Teilen-Menü von Android stehen sie als direkte
  * Ziele; Nachrichten-Benachrichtigungen verweisen auf sie ([shortcutFor]).
  *
- * Aktualisiert wird gedrosselt aus der Chatliste – nur, wenn sich Auswahl, Reihenfolge, Name oder
- * Bild ändern. Gelöschte Chats verschwinden auch aus dem Zwischenspeicher von Android; ein auf den
- * Startbildschirm gezogener Shortcut wird deaktiviert („Chat gelöscht“).
+ * Aktualisiert wird gedrosselt aus einer schlanken Abfrage der Chats (ohne letzte Nachricht – sie läuft nicht bei jeder
+ * Nachricht neu, ConversationDao.observeShortcutRows) – nur, wenn sich Auswahl, Reihenfolge, Name oder Bild ändern. Der
+ * gemeldete Stand bleibt über Neustarts des Prozesses gespeichert ([PREFS]): Sonst meldete jeder Start im Hintergrund (Push,
+ * Wecker, Abgleich) alle Shortcuts neu, und Android schriebe jedes Mal seine Shortcut-Datei. Gelöschte Chats verschwinden
+ * auch aus dem Zwischenspeicher von Android; ein auf den Startbildschirm gezogener Shortcut wird deaktiviert („Chat gelöscht“).
  *
  * Das Teilen-Menü bietet auch Chats an, die nicht mehr unter den letzten [LIMIT] stehen – angeheftete und
  * zwischengespeicherte Shortcuts, und manche Hersteller (etwa OxygenOS) merken sich Ziele samt Symbol-Adresse in ihren
@@ -108,19 +119,21 @@ class ConversationShortcuts(
     /** Veröffentlichte Shortcuts: ID → Signatur (Name, Bild, Rang) – die dynamischen wie die übrigen, die Android kennt. */
     private val published = HashMap<String, String>()
 
-    /** Zuletzt als dynamische Shortcuts gesetzt (ID, Signatur) – ändert sich das nicht, bleiben sie stehen. */
-    private var dynamic: List<Pair<String, String>> = emptyList()
+    /** Zuletzt als dynamische Shortcuts gesetzt (Prüfsumme über ID und Signatur) – ändert sich das nicht, bleiben sie stehen. */
+    private var dynamic: Int = 0
+
+    private val prefs by lazy { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
 
     @OptIn(FlowPreview::class)
     fun start() {
         scope.launch {
-            combine(db.conversations().observeList(), db.contacts().observeAll()) { rows, contacts ->
-                val blocked = contacts.filter { it.blocked }.mapTo(HashSet()) { it.key }
-                val byKey = contacts.associateBy { it.key }
+            mutex.withLock { restore() }
+            db.conversations().observeShortcutRows().map { rows ->
+                val blocked = ShortcutPicks.blocked(rows)
                 Snapshot(
-                    picks = ShortcutPicks.pick(rows, blocked, LIMIT).map { row -> specOf(row.conversation, row.peerKey(byKey)) },
+                    picks = ShortcutPicks.pickBy(rows, blocked, LIMIT) { it.conversation }.map { row -> specOf(row.conversation, row.peer()) },
                     all = rows.mapTo(HashSet()) { it.conversation.id },
-                    ineligible = rows.filter { !ShortcutPicks.eligible(it, blocked) }.mapTo(HashSet()) { it.conversation.id },
+                    ineligible = rows.filter { !ShortcutPicks.eligible(it.conversation, blocked) }.mapTo(HashSet()) { it.conversation.id },
                 )
             }
                 .distinctUntilChanged()
@@ -135,12 +148,27 @@ class ConversationShortcuts(
 
     private class Peer(val name: String, val avatarPath: String?)
 
-    private fun ChatListRow.peerKey(byKey: Map<String, eu.threedns.meshup.data.db.ContactEntity>): Peer? =
+    private fun ShortcutRow.peer(): Peer? =
         conversation.peerKey?.let { key ->
             // Netz-Chat: Name laut Bridge, Bild des Kontakts im Netz (ext_contacts, in peerAvatar).
             if (eu.threedns.meshup.networks.NetIds.isExternal(key)) return@let Peer(conversation.title ?: ChatRepository.fallbackName(key), peerAvatar)
-            byKey[key]?.let { Peer(it.displayName(), it.avatarPath) } ?: Peer(ChatRepository.fallbackName(key), null)
+            // Wie ContactEntity.displayName: eigener Name, Name aus dem Profil, sonst die Kurzform des Schlüssels.
+            Peer(peerAlias?.takeIf { it.isNotBlank() } ?: peerName?.takeIf { it.isNotBlank() } ?: ChatRepository.fallbackName(key), peerAvatar)
         }
+
+    /** Gemeldeten Stand vom letzten Prozess übernehmen (siehe [PREFS]). */
+    private fun restore() {
+        dynamic = prefs.getInt(KEY_DYNAMIC, 0)
+        val saved = prefs.getString(KEY_PUBLISHED, null) ?: return
+        runCatching { published.putAll(Json.decodeFromString(PUBLISHED_SERIALIZER, saved)) }.onFailure { Log.w(TAG, "Gespeicherte Shortcuts", it) }
+    }
+
+    /** Gemeldeten Stand merken – nur, wenn er sich geändert hat. */
+    private fun persist() {
+        val json = Json.encodeToString(PUBLISHED_SERIALIZER, published)
+        if (prefs.getInt(KEY_DYNAMIC, 0) == dynamic && prefs.getString(KEY_PUBLISHED, null) == json) return
+        prefs.edit().putInt(KEY_DYNAMIC, dynamic).putString(KEY_PUBLISHED, json).apply()
+    }
 
     private fun specOf(conv: ConversationEntity, peer: Peer?): ShortcutSpec {
         // Netz-Gruppen (ohne Gegenüber) wie Gruppen; Netz-Einzelchats mit dem Namen laut Bridge.
@@ -214,7 +242,9 @@ class ConversationShortcuts(
         // Symbole, die bleiben: die aktuellen der Auswahl und der übrigen; ältere Fassungen noch bestehender Chats eine Weile.
         val keepIcons = (signatures + extraSignatures).mapTo(HashSet()) { (id, sig) -> iconFile(id, sig).name }
         val chats = snapshot.all.mapTo(HashSet()) { iconStem(idFor(it)) }
-        if (signatures != dynamic) {
+        // Gleich wie zuletzt gemeldet – auch in einem früheren Prozess – und bei Android noch da: nichts neu melden.
+        val dynamicIds = ShortcutManagerCompat.getDynamicShortcuts(context).mapTo(HashSet()) { it.id }
+        if (signatures.hashCode() != dynamic || !dynamicIds.containsAll(pickIds)) {
             val infos = snapshot.picks.mapIndexed { rank, spec -> build(spec, rank) }
             // Andere dynamische Shortcuts (etwa „Notruf“) bleiben stehen – ersetzt werden nur die Chats.
             val others = ShortcutManagerCompat.getDynamicShortcuts(context).filter { !it.id.startsWith(PREFIX) && it.id !in legacy }
@@ -227,13 +257,14 @@ class ConversationShortcuts(
                 val stale = ShortcutManagerCompat.getDynamicShortcuts(context).map { it.id }.filter { it.startsWith(PREFIX) && it !in keep }
                 if (stale.isNotEmpty()) ShortcutManagerCompat.removeDynamicShortcuts(context, stale)
             }
-            dynamic = signatures
+            dynamic = signatures.hashCode()
             published.putAll(signatures)
             // Aus der Auswahl gefallene Shortcuts hat Android verworfen (außer angehefteten bzw. zwischengespeicherten):
             // Braucht eine Benachrichtigung sie wieder, legt [shortcutFor] sie neu an.
             val known = ShortcutManagerCompat.getShortcuts(context, ALL_FLAGS).mapTo(HashSet()) { it.id }
             published.keys.retainAll(known)
         }
+        persist()
         cleanIcons(keepIcons, chats)
     }
 
@@ -273,6 +304,7 @@ class ConversationShortcuts(
                     ShortcutManagerCompat.pushDynamicShortcut(context, info)
                 }
                 published[spec.id] = wanted
+                persist()
             }
         }
         return spec.id
@@ -349,6 +381,12 @@ class ConversationShortcuts(
 
         private const val PREFIX = "chat:"
         private const val DEBOUNCE_MS = 2_000L
+
+        /** Gemeldeter Stand über Neustarts hinweg: Signaturen der bekannten Shortcuts und Prüfsumme der dynamischen. */
+        private const val PREFS = "shortcuts"
+        private const val KEY_PUBLISHED = "published"
+        private const val KEY_DYNAMIC = "dynamic"
+        private val PUBLISHED_SERIALIZER = MapSerializer(String.serializer(), String.serializer())
         private const val ICON_KEEP_MS = 24 * 3600_000L
         private const val OLD_ICON_KEEP_MS = 30 * 24 * 3600_000L
 
