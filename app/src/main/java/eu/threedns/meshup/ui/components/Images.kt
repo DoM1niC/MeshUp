@@ -1,5 +1,6 @@
 package eu.threedns.meshup.ui.components
 
+import android.graphics.Bitmap
 import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -39,29 +40,70 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Kleiner Bild-Cache für lokale Dateien — Avatare, Banner, Fotos im Chat, Vollbild. Richtig gedreht: Als Datei bzw. im
- * Original empfangene Fotos tragen ihre Drehung oft nur als EXIF-Orientierung oder im HEIF-Container ([OrientedImages]).
+ * Kleiner Bild-Cache für lokale Dateien — Banner, Fotos im Chat, Vollbild. Richtig gedreht: Als Datei bzw. im Original
+ * empfangene Fotos tragen ihre Drehung oft nur als EXIF-Orientierung oder im HEIF-Container ([OrientedImages]).
+ *
+ * Fotos und Videos in Blasen und Album-Kacheln werden genau auf ihren Rahmen dekodiert ([loadCover], ImageDecoder
+ * setTargetSize) – vorher 900 px nur in Zweierpotenzen, so blieb ein 1600-px-Foto bei 7,7 MB statt gut 2 MB, und der Cache
+ * fasste kaum sechs Fotos. [load] verkleinert wie bisher nur in Zweierpotenzen (Reserve fürs Zoomen und für Flächen, deren
+ * Größe hier unbekannt ist), mit exact genau auf maxPx. Der Chat-Hintergrund hat ein eigenes Fach – das große Bild
+ * verdrängte sonst die Fotos. Jedes Bild wird nur einmal gleichzeitig gelesen, auch wenn es mehrere zugleich wollen.
  */
 object ImageCache {
-    private val cache = object : LruCache<String, ImageBitmap>(48 * 1024 * 1024) {
+    private class Pool(val name: String, maxBytes: Int) : LruCache<String, ImageBitmap>(maxBytes) {
         override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
     }
 
-    fun peek(path: String, maxPx: Int): ImageBitmap? = cache.get("$path@$maxPx")
+    private val photos = Pool("p", 48 * 1024 * 1024)
 
-    suspend fun load(path: String, maxPx: Int): ImageBitmap? {
-        val key = "$path@$maxPx"
-        cache.get(key)?.let { return it }
-        return withContext(Dispatchers.IO) {
-            // Nur in Zweierpotenzen verkleinert: Die lange Seite bleibt mindestens maxPx – Reserve fürs Zoomen.
-            runCatching { OrientedImages.decode(File(path), maxPx, sampleOnly = true)?.asImageBitmap() }
-                .getOrNull()?.also { cache.put(key, it) }
+    /** Chat-Hintergrund (ein, zwei Bilder) – getrennt von den Fotos. */
+    private val wallpapers = Pool("w", 24 * 1024 * 1024)
+    private val loading = ConcurrentHashMap<String, Deferred<ImageBitmap?>>()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** [exact]: genau auf [maxPx] (längere Seite); sonst nur in Zweierpotenzen – die lange Seite bleibt mindestens [maxPx]. */
+    private fun key(path: String, maxPx: Int, exact: Boolean) = if (exact) "$path@$maxPx=" else "$path@$maxPx"
+
+    private fun coverKey(path: String, width: Int, height: Int) = "$path#${width}x$height"
+
+    fun peek(path: String, maxPx: Int, exact: Boolean = false): ImageBitmap? = photos.get(key(path, maxPx, exact))
+
+    /** Längere Seite etwa [maxPx] (siehe [key]); null, wenn die Datei fehlt oder kein Bild ist – dann merkt sich der Cache nichts. */
+    suspend fun load(path: String, maxPx: Int, exact: Boolean = false): ImageBitmap? =
+        load(photos, key(path, maxPx, exact)) { OrientedImages.decode(File(path), maxPx, sampleOnly = !exact) }
+
+    fun peekCover(path: String, width: Int, height: Int): ImageBitmap? = photos.get(coverKey(path, width, height))
+
+    /**
+     * So groß, dass das Bild einen Rahmen von [width] × [height] px füllt (wie ContentScale.Crop); [height] 0 = nach dem
+     * Seitenverhältnis des Bilds, begrenzt auf [minRatio]…[maxRatio] ([OrientedImages.coverSize]).
+     */
+    suspend fun loadCover(path: String, width: Int, height: Int, minRatio: Float, maxRatio: Float): ImageBitmap? =
+        load(photos, coverKey(path, width, height)) { OrientedImages.decodeToCover(File(path), width, height, minRatio, maxRatio) }
+
+    fun peekWallpaper(path: String, maxPx: Int): ImageBitmap? = wallpapers.get(key(path, maxPx, false))
+
+    suspend fun loadWallpaper(path: String, maxPx: Int): ImageBitmap? =
+        load(wallpapers, key(path, maxPx, false)) { OrientedImages.decode(File(path), maxPx, sampleOnly = true) }
+
+    /** Aus dem Fach [pool] bzw. einmal dekodiert – wer dasselbe Bild zugleich will, wartet auf dieselbe Arbeit. */
+    private suspend fun load(pool: Pool, key: String, decode: () -> Bitmap?): ImageBitmap? {
+        pool.get(key)?.let { return it }
+        val id = pool.name + ":" + key
+        val job = loading.computeIfAbsent(id) {
+            scope.async(start = CoroutineStart.LAZY) {
+                runCatching { decode()?.asImageBitmap() }.getOrNull()?.also { pool.put(key, it) }
+            }.also { d ->
+                // Fertig (auch ohne Bild): aus der Liste, damit ein späterer Versuch die Datei neu liest.
+                d.invokeOnCompletion { loading.remove(id, d) }
+            }
         }
+        job.start()
+        return job.await()
     }
 }
 
@@ -112,11 +154,38 @@ object AvatarImages {
     }
 }
 
+/**
+ * Bild [path], längere Seite etwa [maxPx] (nur in Zweierpotenzen verkleinert, mit Reserve); [exact] = genau [maxPx] – für
+ * kleine Vorschaubilder, die nie größer gezeigt werden.
+ */
 @Composable
-fun rememberLocalImage(path: String?, maxPx: Int): ImageBitmap? {
-    var bitmap by remember(path, maxPx) { mutableStateOf(path?.let { ImageCache.peek(it, maxPx) }) }
+fun rememberLocalImage(path: String?, maxPx: Int, exact: Boolean = false): ImageBitmap? {
+    var bitmap by remember(path, maxPx, exact) { mutableStateOf(path?.let { ImageCache.peek(it, maxPx, exact) }) }
+    LaunchedEffect(path, maxPx, exact) {
+        if (path != null && bitmap == null) bitmap = ImageCache.load(path, maxPx, exact)
+    }
+    return bitmap
+}
+
+/**
+ * Bild [path] genau so groß, dass es einen Rahmen von [width] × [height] px füllt – etwa ein Foto in der Blase. [height] 0 =
+ * nach dem Seitenverhältnis des Bilds, begrenzt auf [minRatio]…[maxRatio].
+ */
+@Composable
+fun rememberCoverImage(path: String?, width: Int, height: Int = 0, minRatio: Float = 0f, maxRatio: Float = Float.MAX_VALUE): ImageBitmap? {
+    var bitmap by remember(path, width, height) { mutableStateOf(path?.let { ImageCache.peekCover(it, width, height) }) }
+    LaunchedEffect(path, width, height) {
+        if (path != null && bitmap == null && width > 0) bitmap = ImageCache.loadCover(path, width, height, minRatio, maxRatio)
+    }
+    return bitmap
+}
+
+/** Chat-Hintergrund ([path]) im eigenen Fach des [ImageCache]. */
+@Composable
+fun rememberWallpaperImage(path: String?, maxPx: Int = 1600): ImageBitmap? {
+    var bitmap by remember(path, maxPx) { mutableStateOf(path?.let { ImageCache.peekWallpaper(it, maxPx) }) }
     LaunchedEffect(path, maxPx) {
-        if (path != null && bitmap == null) bitmap = ImageCache.load(path, maxPx)
+        if (path != null && bitmap == null) bitmap = ImageCache.loadWallpaper(path, maxPx)
     }
     return bitmap
 }
@@ -193,10 +262,13 @@ fun Avatar(
     }
 }
 
+/** Einmal übersetzt – [initialsOf] läuft für jedes Profilbild ohne Bild. */
+private val WHITESPACE = Regex("\\s+")
+
 /** „Laura" → „L", „Michael Schüler" → „MS"; Kurzkennungen („~1a2b…") bekommen keine Initialen. */
 fun initialsOf(name: String?): String? {
     val words = name?.trim()?.takeIf { it.isNotEmpty() && !it.startsWith("~") }
-        ?.split(Regex("\\s+"))
+        ?.split(WHITESPACE)
         ?.mapNotNull { w -> w.firstOrNull { it.isLetterOrDigit() } }
         ?: return null
     if (words.isEmpty()) return null

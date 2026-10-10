@@ -13,6 +13,7 @@ import java.io.DataInputStream
 import java.io.File
 import java.io.InputStream
 import java.nio.ByteBuffer
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -47,8 +48,7 @@ object OrientedImages {
         val resolver = context.contentResolver
         return decodeOr(
             { ImageDecoder.createSource(resolver, uri) },
-            maxSide,
-            sampleOnly,
+            fitInside(maxSide, sampleOnly),
             open = { resolver.openInputStream(uri) },
             exif = {
                 // Dateideskriptor: ExifInterface kann springen und liest so auch HEIF zuverlässig.
@@ -63,8 +63,19 @@ object OrientedImages {
     /** Wie [decode] für eine Datei. */
     fun decode(file: File, maxSide: Int = 0, sampleOnly: Boolean = false): Bitmap? = decodeOr(
         { ImageDecoder.createSource(file) },
-        maxSide,
-        sampleOnly,
+        fitInside(maxSide, sampleOnly),
+        open = { file.inputStream() },
+        exif = { ExifInterface(file).orientation() },
+    )
+
+    /**
+     * Wie [decode], aber genau so groß, dass das Bild einen Rahmen von [boxWidth] × [boxHeight] px füllt (zugeschnitten wie
+     * ContentScale.Crop, siehe [coverSize]) – etwa ein Foto in der Blase. [boxHeight] 0 = aus dem Seitenverhältnis des
+     * Bilds, begrenzt auf [minRatio]…[maxRatio]. Nie größer als das Bild; die Drehung bleibt wie bei [decode].
+     */
+    fun decodeToCover(file: File, boxWidth: Int, boxHeight: Int = 0, minRatio: Float = 0f, maxRatio: Float = Float.MAX_VALUE): Bitmap? = decodeOr(
+        { ImageDecoder.createSource(file) },
+        Fit(sampleOnly = false) { w, h -> coverSize(w, h, boxWidth, boxHeight, minRatio, maxRatio) },
         open = { file.inputStream() },
         exif = { ExifInterface(file).orientation() },
     )
@@ -72,8 +83,7 @@ object OrientedImages {
     /** Wie [decode] für Bytes im Speicher (z. B. ein geladenes Linkvorschau-Bild). */
     fun decode(bytes: ByteArray, maxSide: Int = 0, sampleOnly: Boolean = false): Bitmap? = decodeOr(
         { ImageDecoder.createSource(ByteBuffer.wrap(bytes)) },
-        maxSide,
-        sampleOnly,
+        fitInside(maxSide, sampleOnly),
         open = { ByteArrayInputStream(bytes) },
         exif = { ExifInterface(ByteArrayInputStream(bytes)).orientation() },
     )
@@ -154,6 +164,21 @@ object OrientedImages {
     }
 
     /**
+     * Zielgröße, mit der ein Bild von [width] × [height] (wie angezeigt) einen Rahmen von [boxWidth] × [boxHeight] gerade
+     * füllt – wie ContentScale.Crop, aufgerundet, damit kein Pixel fehlt. [boxHeight] 0 = aus dem Seitenverhältnis des
+     * Bilds, begrenzt auf [minRatio]…[maxRatio] (so begrenzt die Blase ihre Fotos). null = nicht verkleinern (das Bild ist
+     * nicht größer als nötig) bzw. keine Angaben.
+     */
+    fun coverSize(width: Int, height: Int, boxWidth: Int, boxHeight: Int = 0, minRatio: Float = 0f, maxRatio: Float = Float.MAX_VALUE): Pair<Int, Int>? {
+        if (width <= 0 || height <= 0 || boxWidth <= 0) return null
+        val box = if (boxHeight > 0) boxHeight.toFloat() else boxWidth / (width.toFloat() / height).coerceIn(minRatio, maxRatio)
+        val scale = max(boxWidth.toFloat() / width, box / height)
+        if (scale >= 1f) return null
+        // Aufrunden, aber Rechenungenauigkeit (825,00002) nicht zu einem ganzen Pixel mehr machen.
+        return ceil(width * scale - 0.01f).toInt().coerceIn(1, width) to ceil(height * scale - 0.01f).toInt().coerceIn(1, height)
+    }
+
+    /**
      * Auf die kürzere Seite [minSide] verkleinert (nie vergrößert), Seitenverhältnis bleibt, mindestens 1 px – für
      * Vorschaubilder, die auf ein Quadrat zugeschnitten werden (Anhangsraster).
      */
@@ -167,10 +192,20 @@ object OrientedImages {
         }
     }
 
+    /**
+     * Wie groß dekodiert wird: [size] gibt zur Größe wie angezeigt die Zielgröße (null = unverändert); [sampleOnly] verkleinert
+     * dorthin nur in Zweierpotenzen (die längere Seite bleibt mindestens so lang wie die des Ziels).
+     */
+    private class Fit(val sampleOnly: Boolean, val size: (Int, Int) -> Pair<Int, Int>?)
+
+    /** Längere Seite höchstens [maxSide] (0 = Originalgröße). */
+    private fun fitInside(maxSide: Int, sampleOnly: Boolean) = Fit(sampleOnly) { w, h ->
+        if (maxSide > 0 && max(w, h) > maxSide) fitInside(w, h, maxSide) else null
+    }
+
     private fun decodeOr(
         source: () -> ImageDecoder.Source,
-        maxSide: Int,
-        sampleOnly: Boolean,
+        fit: Fit,
         open: () -> InputStream?,
         exif: () -> Int?,
     ): Bitmap? {
@@ -178,26 +213,27 @@ object OrientedImages {
         val heif = runCatching { open()?.use { HeifTransforms.read(it) } }.getOrNull()
         if (heif != null && heif.mirrored) {
             // Ältere ImageDecoder drehen nur nach irot und übergehen imir: BitmapFactory wendet nichts an, also alles selbst.
-            runCatching { decodeLegacy(maxSide, sampleOnly, open) { heif.orientation.exif } }.getOrNull()?.let { return it }
+            runCatching { decodeLegacy(fit, open) { heif.orientation.exif } }.getOrNull()?.let { return it }
         }
-        return decodeWithImageDecoder(source, maxSide, sampleOnly)
-            ?: runCatching { decodeLegacy(maxSide, sampleOnly, open) { heif?.orientation?.exif ?: exif() } }.getOrNull()
+        return decodeWithImageDecoder(source, fit)
+            ?: runCatching { decodeLegacy(fit, open) { heif?.orientation?.exif ?: exif() } }.getOrNull()
     }
 
-    private fun decodeWithImageDecoder(source: () -> ImageDecoder.Source, maxSide: Int, sampleOnly: Boolean): Bitmap? = try {
+    private fun decodeWithImageDecoder(source: () -> ImageDecoder.Source, fit: Fit): Bitmap? = try {
         ImageDecoder.decodeBitmap(source()) { decoder, info, _ ->
             // Software: Aufrufer komprimieren, zeichnen darauf oder drehen weiter (Hardware-Bitmaps können das nicht).
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             // Abgeschnittene Datei: zeigen, was da ist (wie BitmapFactory), statt ganz zu scheitern.
             decoder.setOnPartialImageListener { true }
+            // Größe wie angezeigt: ImageDecoder rechnet die Drehung (EXIF bzw. irot) schon ein.
             val w = info.size.width
             val h = info.size.height
-            if (maxSide > 0 && max(w, h) > maxSide) {
-                if (sampleOnly) {
-                    decoder.setTargetSampleSize(sampleSize(w, h, maxSide))
+            val target = fit.size(w, h)
+            if (target != null) {
+                if (fit.sampleOnly) {
+                    decoder.setTargetSampleSize(sampleSize(w, h, max(target.first, target.second)))
                 } else {
-                    val (tw, th) = fitInside(w, h, maxSide)
-                    decoder.setTargetSize(tw, th)
+                    decoder.setTargetSize(target.first, target.second)
                 }
             }
         }
@@ -207,17 +243,20 @@ object OrientedImages {
     }
 
     /** Ersatzweg: BitmapFactory (wendet nichts an) plus EXIF-Orientierung von [exif], selbst gedreht. */
-    private fun decodeLegacy(maxSide: Int, sampleOnly: Boolean, open: () -> InputStream?, exif: () -> Int?): Bitmap? {
+    private fun decodeLegacy(fit: Fit, open: () -> InputStream?, exif: () -> Int?): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         open()?.use { BitmapFactory.decodeStream(it, null, bounds) }
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-        val sample = if (maxSide > 0) sampleSize(bounds.outWidth, bounds.outHeight, maxSide) else 1
+        val orientation = runCatching { exif() }.getOrNull() ?: ExifInterface.ORIENTATION_NORMAL
+        // Ziel nach der Größe wie angezeigt (gedreht); die Seiten tauschen nur, die längere bleibt dieselbe.
+        val (shownW, shownH) = ImageOrientation.of(orientation).orientedSize(bounds.outWidth, bounds.outHeight)
+        val target = fit.size(shownW, shownH)
+        val sample = if (target != null) sampleSize(shownW, shownH, max(target.first, target.second)) else 1
         val options = BitmapFactory.Options().apply { inSampleSize = sample }
         val decoded = open()?.use { BitmapFactory.decodeStream(it, null, options) } ?: return null
-        val orientation = runCatching { exif() }.getOrNull() ?: ExifInterface.ORIENTATION_NORMAL
         val oriented = applyOrientation(decoded, orientation)
-        if (maxSide <= 0 || sampleOnly) return oriented
-        val (tw, th) = fitInside(oriented.width, oriented.height, maxSide)
+        if (target == null || fit.sampleOnly) return oriented
+        val (tw, th) = fit.size(oriented.width, oriented.height) ?: return oriented
         return if (tw == oriented.width && th == oriented.height) oriented else Bitmap.createScaledBitmap(oriented, tw, th, true)
     }
 
