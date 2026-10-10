@@ -10902,6 +10902,80 @@ label.set-row {
   }
 }
 
+/* ---------------------------------------------------------------- Verbundene Netze (netlogin.js) */
+
+.netlogin-note {
+  margin: 12px 16px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.dialog.netlogin p {
+  margin-bottom: 12px;
+}
+
+.netlogin-qr {
+  display: flex;
+  justify-content: center;
+  margin: 8px 0 12px;
+}
+
+.netlogin-qr img {
+  width: 264px;
+  height: 264px;
+  padding: 12px;
+  background: #fff;
+  border-radius: 12px;
+  image-rendering: pixelated;
+}
+
+.netlogin-code {
+  margin: 8px 0 12px;
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  font: 700 30px/1.2 ui-monospace, monospace;
+  letter-spacing: 3px;
+  text-align: center;
+  user-select: all;
+}
+
+.dialog.netlogin p.netlogin-hint {
+  font-size: 13px;
+}
+
+.dialog.netlogin p.netlogin-error {
+  color: var(--danger);
+}
+
+.netlogin-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+
+.netlogin-field span {
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.netlogin-field input {
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--field);
+  color: var(--text);
+}
+
+.netlogin-field input.invalid {
+  border-color: var(--danger);
+}
+
+.netlogin-field small {
+  color: var(--text-2);
+}
+
 
 /* MeshUp im Browser – nur was es am Computer nicht gibt (Hinweise über der Oberfläche); sonst style.css. */
 

@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+7cef0bd8 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+5c163f84 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -8049,7 +8049,7 @@
         if (typeof module === "object" && module.exports) module.exports = api;
         else root.MeshPhoneCompat = api;
       })(globalThis, () => {
-        const API_LEVEL = 26;
+        const API_LEVEL = 27;
         const NEEDED = 3;
         const UPDATE_URL = "https://git.3dns.eu/dom1nic/meshup/releases/tag/nightly";
         const LEVEL_2 = "around upload sendMedia sendVoice poll vote edit delete forward retry info votes reactors typing chatSet clearChat deleteChat chatInfo contacts startChat block createGroup group fileInfo fileChunk download search stories storyMedia storySeen storyReply storyPost storyDelete storyViews";
@@ -8069,6 +8069,7 @@
         const LEVEL_23 = "storyShare storyForward";
         const LEVEL_24 = "mapTile liveStop liveMap";
         const LEVEL_26 = "memberInfo";
+        const LEVEL_27 = "netLogins netLoginStart netLoginSubmit netLoginClose";
         const REQUEST_LEVEL = Object.freeze(
           Object.fromEntries([
             ...LEVEL_2.split(" ").map((t2) => [t2, 2]),
@@ -8087,7 +8088,8 @@
             ...LEVEL_22.split(" ").map((t2) => [t2, 22]),
             ...LEVEL_23.split(" ").map((t2) => [t2, 23]),
             ...LEVEL_24.split(" ").map((t2) => [t2, 24]),
-            ...LEVEL_26.split(" ").map((t2) => [t2, 26])
+            ...LEVEL_26.split(" ").map((t2) => [t2, 26]),
+            ...LEVEL_27.split(" ").map((t2) => [t2, 27])
           ])
         );
         const FEATURE_LEVEL = Object.freeze({
@@ -8136,7 +8138,9 @@
           // WhatsApp-Anrufe über die eigene Bridge: canCall an Netz-Chats und in der Anrufliste, „callStart“ mit einem Netz-Chat.
           netCalls: 25,
           // Info zu einem Gruppenmitglied in der Leiste rechts („memberInfo“), ohne seinen Chat zu öffnen.
-          memberInfo: 26
+          memberInfo: 26,
+          // In einem Netz anmelden am Computer (QR-Code für die Handy-App des Netzes): „netLogins“ und Ereignis „netLogins“.
+          netLogin: 27
         });
         function levelOf(hello) {
           const api = Number(hello?.api);
@@ -10564,7 +10568,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+7cef0bd8" : "dev";
+  var VERSION = true ? "0.1.0+5c163f84" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -11496,6 +11500,24 @@
     settings_shortcuts: 'Keyboard shortcuts',
     settings_help: 'Help and info',
     settings_help_sub: 'Version, licence',
+    // Verbundene Netze (netlogin.js, Stufe 27)
+    settings_networks: 'Connected networks',
+    netlogin_settings_sub: 'Sign in, e.g. with a QR code',
+    netlogin_none_paired: 'No bridge paired.',
+    netlogin_offline: 'bridge unreachable',
+    netlogin_start_with: 'Sign in: {flow}',
+    netlogin_another_with: 'Add another account: {flow}',
+    netlogin_phone_only: 'Only in the MeshUp app on your phone',
+    netlogin_note: 'A QR code shown here is scanned with the network’s app on your phone. Sign-ins on the network’s website only work in the MeshUp app on your phone.',
+    netlogin_title: 'Sign in to {name}',
+    netlogin_waiting: 'One moment …',
+    netlogin_phone_only_text: 'This sign-in only works in the MeshUp app on your phone (it opens the network’s website).',
+    netlogin_renews: 'New code in {s} s',
+    netlogin_continue: 'Continue',
+    netlogin_optional: '{name} (optional)',
+    netlogin_done: 'Signed in to {name}. Chats appear bit by bit.',
+    netlogin_failed: 'Sign-in failed',
+    netlogin_close: 'Close',
     theme: 'Theme',
     theme_system: 'System default',
     theme_light: 'Light',
@@ -12440,6 +12462,24 @@
     settings_shortcuts: 'Tastaturkürzel',
     settings_help: 'Hilfe und Info',
     settings_help_sub: 'Version, Lizenz',
+    // Verbundene Netze (netlogin.js, Stufe 27)
+    settings_networks: 'Verbundene Netze',
+    netlogin_settings_sub: 'Anmelden, etwa per QR-Code',
+    netlogin_none_paired: 'Keine Bridge gekoppelt.',
+    netlogin_offline: 'Bridge nicht erreichbar',
+    netlogin_start_with: 'Anmelden: {flow}',
+    netlogin_another_with: 'Weiteres Konto: {flow}',
+    netlogin_phone_only: 'Nur in der MeshUp-App am Handy',
+    netlogin_note: 'Einen QR-Code von hier scannst du mit der App des Netzes am Handy. Anmeldungen auf der Webseite des Netzes gehen nur in der MeshUp-App am Handy.',
+    netlogin_title: 'Bei {name} anmelden',
+    netlogin_waiting: 'Einen Moment …',
+    netlogin_phone_only_text: 'Diese Anmeldung geht nur in der MeshUp-App am Handy (sie öffnet die Webseite des Netzes).',
+    netlogin_renews: 'Neuer Code in {s} s',
+    netlogin_continue: 'Weiter',
+    netlogin_optional: '{name} (optional)',
+    netlogin_done: 'Bei {name} angemeldet. Die Chats erscheinen nach und nach.',
+    netlogin_failed: 'Anmeldung fehlgeschlagen',
+    netlogin_close: 'Schließen',
     theme: 'Design',
     theme_system: 'Systemeinstellung',
     theme_light: 'Hell',
@@ -13191,6 +13231,10 @@
  *      Einzelchats (MeshUp-Kontakt bzw. Kontakt im Netz) samt chat = dem Einzelchat, wenn es ihn schon gibt – ohne einen
  *      anzulegen (Fehler NOT_ALLOWED: kein Mitglied, ich, anonym). Ohne neue Stufe dazu chat an „chatInfo“ eines
  *      Einzelchats. Ältere Handys: Ein Klick auf ein Mitglied öffnet wie bisher den Chat mit ihm samt Info („mentionChat“)
+ *  27  In einem Netz anmelden am Computer (Einstellungen → Verbundene Netze): „netLogins“ → {networks, active} und das
+ *      Ereignis „netLogins“, „netLoginStart“ {bridge, network, flow}, „netLoginSubmit“ {bridge, process, input},
+ *      „netLoginClose“ {bridge}. Der QR-Code kommt als SVG vom Handy; Web-Anmeldungen (Cookies) gehen nur am Handy.
+ *      Ältere Handys: keine Seite
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -13200,7 +13244,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 26;
+  const API_LEVEL = 27;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -13226,6 +13270,7 @@
   const LEVEL_23 = 'storyShare storyForward';
   const LEVEL_24 = 'mapTile liveStop liveMap';
   const LEVEL_26 = 'memberInfo';
+  const LEVEL_27 = 'netLogins netLoginStart netLoginSubmit netLoginClose';
 
   /** Anfrage → nötige Stufe; was hier fehlt, gibt es seit Stufe 1. */
   const REQUEST_LEVEL = Object.freeze(
@@ -13247,6 +13292,7 @@
       ...LEVEL_23.split(' ').map((t) => [t, 23]),
       ...LEVEL_24.split(' ').map((t) => [t, 24]),
       ...LEVEL_26.split(' ').map((t) => [t, 26]),
+      ...LEVEL_27.split(' ').map((t) => [t, 27]),
     ]),
   );
 
@@ -13298,6 +13344,8 @@
     netCalls: 25,
     // Info zu einem Gruppenmitglied in der Leiste rechts („memberInfo“), ohne seinen Chat zu öffnen.
     memberInfo: 26,
+    // In einem Netz anmelden am Computer (QR-Code für die Handy-App des Netzes): „netLogins“ und Ereignis „netLogins“.
+    netLogin: 27,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */
@@ -25562,6 +25610,8 @@ function settingsSidebar() {
       setRow({ iconName: 'bell', title: t('settings_notifications'), sub: t('settings_notifications_sub'), onClick: () => openSettingsPage('notifications') }),
       setRow({ iconName: 'volume', title: t('settings_audio'), sub: t('settings_audio_sub'), onClick: () => openSettingsPage('audio') }),
       setRow({ iconName: 'phone', title: t('settings_phone'), sub: `${st.phone?.name || t('phone')} · ${st.connected ? t('connected') : t('not_connected')}`, onClick: () => openSettingsPage('phone') }),
+      // Verbundene Netze (Stufe 27, netlogin.js): nur mit gekoppelter Bridge – sonst unauffällig nichts.
+      typeof MeshNetLogin !== 'undefined' ? MeshNetLogin.settingsRow() : null,
       setRow({ iconName: 'keyboard', title: t('settings_shortcuts'), onClick: () => openSettingsPage('shortcuts') }),
       setRow({ iconName: 'help', title: t('settings_help'), sub: t('settings_help_sub'), onClick: () => openSettingsPage('help') }),
       h('div', { class: 'set-sep' }),
@@ -25570,11 +25620,11 @@ function settingsSidebar() {
   ];
 }
 
-const SETTINGS_TITLES = { general: 'settings_general', design: 'theme', chats: 'chats', notifications: 'settings_notifications', audio: 'settings_audio', phone: 'settings_phone', shortcuts: 'settings_shortcuts', help: 'settings_help' };
+const SETTINGS_TITLES = { networks: 'settings_networks', general: 'settings_general', design: 'theme', chats: 'chats', notifications: 'settings_notifications', audio: 'settings_audio', phone: 'settings_phone', shortcuts: 'settings_shortcuts', help: 'settings_help' };
 
 function settingsPageEls(page) {
   const back = () => openSettingsPage(null);
-  const body = page === 'general' ? settingsExtras('general') : page === 'design' ? designSettings() : page === 'chats' ? chatSettings() : page === 'notifications' ? notifySettings() : page === 'audio' ? audioSettings() : page === 'phone' ? phoneSettings() : page === 'shortcuts' ? shortcutList() : helpSettings();
+  const body = page === 'networks' && typeof MeshNetLogin !== 'undefined' ? MeshNetLogin.page() : page === 'general' ? settingsExtras('general') : page === 'design' ? designSettings() : page === 'chats' ? chatSettings() : page === 'notifications' ? notifySettings() : page === 'audio' ? audioSettings() : page === 'phone' ? phoneSettings() : page === 'shortcuts' ? shortcutList() : helpSettings();
   return [subHead(t(SETTINGS_TITLES[page] || 'settings'), back), h('div', { class: 'chat-list settings-list', 'data-page': page }, body)];
 }
 
@@ -37435,4 +37485,246 @@ setInterval(() => {
     }
   }
 });
+
+
+// ---- src/renderer/netlogin.js ----
+'use strict';
+
+/* global api, S, h, icon, t, canUse, toast, openSettingsPage, setRow, setInfo, renderSidebar */
+
+/*
+ * In einem Netz anmelden am Computer (Stufe 27, desktop/DesktopNetLogin.kt am Handy): Einstellungen → Verbundene Netze.
+ * Vor allem für QR-Codes – Signal, WhatsApp, Telegram und Discord zeigen ihn an, die Handy-App des Netzes scannt ihn (am
+ * selben Handy geht das nicht). Es sind dieselben Anmeldungen wie in der App: Handy und Computer sehen denselben Stand.
+ *
+ * Stand vom Handy: „netLogins“ bzw. das Ereignis „netLogins“ → {networks: [{bridge, bridgeName, network, name, online,
+ * flows: [{id, name, text, phoneOnly}], logins: [{id, name, status, statusText}]}], active: [{bridge, network, name, flow,
+ * process, error, step}]}. Schritte: display_and_wait (QR-Code als SVG bzw. Kopplungscode), user_input (Felder),
+ * complete, error, cancelled; Web-Anmeldungen (cookies) gehen nur am Handy (phoneOnly).
+ */
+const MeshNetLogin = (() => {
+  /** Letzter Stand vom Handy. */
+  let state = { networks: [], active: [] };
+  /** Bridge, deren Anmeldung der Dialog zeigt (null = kein Dialog). */
+  let open = null;
+  let overlay = null;
+  let ticker = null;
+  /** Eingaben im Formular – überstehen das Neuzeichnen, solange der Schritt derselbe bleibt. */
+  let values = {};
+  let valuesFor = '';
+  let sent = false;
+
+  const available = () => canUse('netLogin') && state.networks.length > 0;
+
+  function load() {
+    if (!canUse('netLogin')) return;
+    api
+      .rpc('netLogins')
+      .then(update)
+      .catch(() => {});
+  }
+
+  function update(m) {
+    state = { networks: m?.networks || [], active: m?.active || [] };
+    if (S.sideMode === 'settings') renderSidebar();
+    renderDialog();
+  }
+
+  const activeFor = (bridge) => state.active.find((a) => a.bridge === bridge) || null;
+
+  // ---------------------------------------------------------------- Seite in den Einstellungen
+
+  /** Zeile in der Liste der Einstellungen (nur mit gekoppelter Bridge und einem Handy ab Stufe 27). */
+  function settingsRow() {
+    if (!available()) return null;
+    const connected = state.networks.filter((n) => n.logins.some((l) => l.status === 'connected')).map((n) => n.name);
+    return setRow({ iconName: 'bridge', title: t('settings_networks'), sub: connected.length ? connected.join(', ') : t('netlogin_settings_sub'), onClick: () => openSettingsPage('networks') });
+  }
+
+  /** Inhalt der Seite: je Netz die Logins mit Zustand und die Wege zum Anmelden. */
+  function page() {
+    if (!state.networks.length) return [h('p', { class: 'netlogin-note' }, t('netlogin_none_paired'))];
+    const out = [];
+    for (const n of state.networks) {
+      out.push(h('div', { class: 'set-row set-heading' }, h('span', { class: 'set-text' }, h('span', { class: 'set-title' }, n.name + (n.online ? '' : ` · ${t('netlogin_offline')}`)))));
+      for (const l of n.logins) out.push(setInfo(l.name, l.statusText));
+      const loggedIn = n.logins.some((l) => l.status !== 'logged_out');
+      for (const f of n.flows) {
+        out.push(
+          setRow({
+            iconName: f.phoneOnly ? 'phone' : 'add',
+            title: t(loggedIn ? 'netlogin_another_with' : 'netlogin_start_with', { flow: f.name }),
+            sub: f.phoneOnly ? t('netlogin_phone_only') : f.text || null,
+            disabled: f.phoneOnly || !n.online,
+            chevron: false,
+            onClick: () => start(n, f),
+          }),
+        );
+      }
+    }
+    out.push(h('p', { class: 'netlogin-note' }, t('netlogin_note')));
+    return out;
+  }
+
+  // ---------------------------------------------------------------- Anmelden
+
+  function start(n, f) {
+    open = n.bridge;
+    sent = false;
+    values = {};
+    api.rpc('netLoginStart', { bridge: n.bridge, network: n.network, flow: f.id }).catch((e) => {
+      toast(e?.message || String(e));
+      open = null;
+      renderDialog();
+    });
+    renderDialog();
+  }
+
+  function close() {
+    const bridge = open;
+    open = null;
+    renderDialog();
+    if (bridge) api.rpc('netLoginClose', { bridge }).catch(() => {});
+  }
+
+  function submit(a) {
+    sent = true;
+    const input = {};
+    for (const f of a.step.fields || []) input[f.id] = (values[f.id] || '').trim();
+    api.rpc('netLoginSubmit', { bridge: a.bridge, process: a.process, input }).catch((e) => {
+      sent = false;
+      toast(e?.message || String(e));
+      renderDialog();
+    });
+    renderDialog();
+  }
+
+  const matches = (f, v) => {
+    if (!f.pattern) return true;
+    try {
+      return new RegExp(`^(?:${f.pattern})$`).test(v.trim());
+    } catch {
+      return true;
+    }
+  };
+  const ready = (fields) => fields.every((f) => ((values[f.id] || '').trim() ? matches(f, values[f.id]) : f.optional));
+
+  /** Inhalt des Dialogs je Schritt. */
+  function body(a) {
+    const step = a?.step;
+    if (a?.error && !step) return [h('p', { class: 'netlogin-error' }, a.error)];
+    if (!step) return [h('p', { class: 'netlogin-wait' }, t('netlogin_waiting'))];
+    if (step.phoneOnly) return [h('p', {}, t('netlogin_phone_only_text'))];
+    const out = [];
+    if (step.type === 'display_and_wait' && step.display?.type === 'qr') {
+      out.push(h('p', {}, step.how || step.instructions || ''));
+      if (step.display.qr) out.push(h('div', { class: 'netlogin-qr' }, h('img', { src: step.display.qr, alt: t('qr_alt') })));
+      out.push(h('p', { class: 'netlogin-hint', 'data-expires': step.display.expiresAt || '' }, renewText(step.display.expiresAt)));
+    } else if (step.type === 'display_and_wait') {
+      out.push(h('p', {}, step.instructions || ''));
+      out.push(h('div', { class: 'netlogin-code' }, step.display?.data || ''));
+      out.push(h('p', { class: 'netlogin-hint', 'data-expires': step.display?.expiresAt || '' }, renewText(step.display?.expiresAt)));
+    } else if (step.type === 'user_input') {
+      const key = `${a.process}|${step.step}`;
+      if (key !== valuesFor) {
+        valuesFor = key;
+        values = {};
+        sent = false;
+      }
+      if (step.instructions) out.push(h('p', {}, step.instructions));
+      const fields = step.fields || [];
+      const button = h('button', { class: 'primary', onclick: () => submit(a) }, t('netlogin_continue'));
+      const refresh = () => (button.disabled = sent || !ready(fields));
+      for (const f of fields) {
+        const secret = f.type === 'password' || f.type === '2fa_code';
+        const input = h('input', {
+          type: secret ? 'password' : f.type === 'email' ? 'email' : f.type === 'phone_number' ? 'tel' : 'text',
+          value: values[f.id] || '',
+          autocomplete: 'off',
+          spellcheck: false,
+          oninput: (e) => {
+            values[f.id] = e.target.value;
+            e.target.classList.toggle('invalid', !!e.target.value && !matches(f, e.target.value));
+            refresh();
+          },
+          onkeydown: (e) => {
+            if (e.key === 'Enter' && !button.disabled) submit(a);
+          },
+        });
+        out.push(h('label', { class: 'netlogin-field' }, h('span', {}, f.optional ? t('netlogin_optional', { name: f.name }) : f.name), input, f.hint ? h('small', {}, f.hint) : null));
+      }
+      refresh();
+      if (sent) out.push(h('p', { class: 'netlogin-wait' }, t('netlogin_waiting')));
+      out.push(h('div', { class: 'buttons' }, button));
+    } else if (step.type === 'complete') {
+      out.push(h('p', {}, t('netlogin_done', { name: a.name })));
+    } else {
+      out.push(h('p', { class: 'netlogin-error' }, step.error?.message || step.instructions || t('netlogin_failed')));
+    }
+    if (a.error) out.push(h('p', { class: 'netlogin-error' }, a.error));
+    return out;
+  }
+
+  function renewText(expiresAt) {
+    if (!expiresAt) return '';
+    const left = Math.max(0, Math.round((expiresAt - Date.now()) / 1000));
+    return t('netlogin_renews', { s: left });
+  }
+
+  function renderDialog() {
+    if (!open) {
+      overlay?.remove();
+      overlay = null;
+      clearInterval(ticker);
+      ticker = null;
+      return;
+    }
+    const a = activeFor(open);
+    const n = state.networks.find((x) => x.bridge === open && (!a || x.network === a.network));
+    const name = a?.name || n?.name || '';
+    const finished = a?.step && ['complete', 'error', 'cancelled'].includes(a.step.type);
+    // Formular: nicht neu aufbauen, solange der Schritt bleibt (sonst verlöre das Eingabefeld den Fokus).
+    const key = a?.step ? `${a.process}|${a.step.step}|${a.step.type}|${a.step.display?.data || ''}|${a.error || ''}|${sent}` : `wait|${a?.error || ''}`;
+    if (overlay && overlay.dataset.key === key) return;
+    const dialog = h(
+      'div',
+      { class: 'dialog netlogin', role: 'dialog' },
+      h('h3', {}, t('netlogin_title', { name })),
+      ...body(a),
+      h('div', { class: 'buttons' }, h('button', { class: finished ? 'primary' : '', onclick: close }, t(finished ? 'netlogin_close' : 'cancel'))),
+    );
+    const next = h('div', { class: 'overlay', 'data-key': key, onclick: (e) => e.target === next && !a?.step?.type?.startsWith('user') && close() }, dialog);
+    if (overlay) overlay.replaceWith(next);
+    else document.body.append(next);
+    overlay = next;
+    next.querySelector('input')?.focus();
+    if (!ticker) {
+      // Restzeit des Codes jede Sekunde nachziehen (ohne neu aufzubauen).
+      ticker = setInterval(() => {
+        for (const p of overlay?.querySelectorAll('[data-expires]') || []) {
+          const at = Number(p.dataset.expires);
+          if (at) p.textContent = renewText(at);
+        }
+      }, 1000);
+    }
+  }
+
+  // ---------------------------------------------------------------- Anbindung
+
+  api.onEvent((m) => {
+    if (m && m.e === 'netLogins') update(m);
+  });
+  api.onState((st) => {
+    if (st && st.connected) load();
+    else update({ networks: [], active: [] });
+  });
+  api.state().then((st) => {
+    if (st && st.connected) load();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && open) close();
+  });
+
+  return Object.freeze({ settingsRow, page, available });
+})();
 
