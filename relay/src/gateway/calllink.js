@@ -24,6 +24,7 @@
 const net = require('node:net');
 const { EventEmitter } = require('node:events');
 const cbor = require('../mesh/cbor');
+const { ByteQueue } = require('./bytequeue');
 
 const MAGIC = Buffer.from([0x4d, 0x53, 0x48, 0x43, 0x01]); // „MSHC“ 1
 const PROTO = 1;
@@ -121,7 +122,8 @@ class CallLink extends EventEmitter {
       return;
     }
     this.socket = socket;
-    let buf = Buffer.alloc(0);
+    // Blöcke sammeln statt bei jedem Datenblock alles neu aneinanderzuhängen (Ton kommt in vielen kleinen Stücken).
+    const buf = new ByteQueue();
     let greeted = false;
     let failed = null;
     let ticker = null;
@@ -144,22 +146,23 @@ class CallLink extends EventEmitter {
     });
     socket.on('data', (d) => {
       this.lastRecv = this.now();
-      buf = buf.length ? Buffer.concat([buf, d]) : d;
+      buf.push(d);
       try {
         if (!greeted) {
           if (buf.length < MAGIC.length) return;
-          if (!buf.subarray(0, 4).equals(MAGIC.subarray(0, 4))) throw new CallLinkError('Kein Call-Link');
-          if (buf[4] !== PROTO) throw new CallLinkError(`Bridge spricht Call-Link ${buf[4]}`);
-          buf = buf.subarray(MAGIC.length);
+          const magic = buf.take(MAGIC.length);
+          if (!magic.subarray(0, 4).equals(MAGIC.subarray(0, 4))) throw new CallLinkError('Kein Call-Link');
+          if (magic[4] !== PROTO) throw new CallLinkError(`Bridge spricht Call-Link ${magic[4]}`);
           greeted = true;
         }
         while (buf.length >= 4) {
-          const len = buf.readUInt32BE(0);
+          const len = buf.peek(4).readUInt32BE(0);
           if (len === 0 || len > MAX_FRAME) throw new CallLinkError(`Rahmen ungültig (${len} Byte)`);
           if (buf.length < 4 + len) break;
-          const kind = buf[4];
-          const body = buf.subarray(5, 4 + len);
-          buf = buf.subarray(4 + len);
+          buf.skip(4);
+          const frame = buf.take(len);
+          const kind = frame[0];
+          const body = frame.subarray(1);
           this.onFrame(kind, body);
           if (socket.destroyed) return;
         }
