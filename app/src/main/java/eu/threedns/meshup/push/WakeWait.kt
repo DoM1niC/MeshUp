@@ -34,11 +34,22 @@ object WakeWait {
     /** Abstände zwischen wiederholten Weckrufen an denselben Kontakt. */
     val BACKOFF_MS = longArrayOf(2 * 60_000L, 5 * 60_000L, 15 * 60_000L, 30 * 60_000L, 60 * 60_000L)
 
-    /** Abstand bis zum nächsten Weckruf an ein Gerät, das schon [count]-mal geweckt wurde. */
-    fun gap(count: Int): Long = if (count <= 0) MIN_REWAKE_MS else BACKOFF_MS[minOf(count - 1, BACKOFF_MS.lastIndex)]
+    /** Seit so langer Zeit vergeblich geweckt (Handy aus, App entfernt): nur noch alle [LONG_GAP_MS]. */
+    const val LONG_WAIT_MS = 24 * 60 * 60_000L
+    const val LONG_GAP_MS = 6 * 60 * 60_000L
+
+    /**
+     * Abstand bis zum nächsten Weckruf an ein Gerät, das schon [count]-mal geweckt wurde; [firstWake] = erster Weckruf, seit
+     * dem es nichts abgeholt hat (null = unbekannt). Nach [LONG_WAIT_MS] ohne Erfolg nur noch alle [LONG_GAP_MS] – sonst hielte
+     * ein dauerhaft unerreichbares Gerät die App bis zum Ablauf des Umschlags (14 Tage) stündlich wach.
+     */
+    fun gap(count: Int, firstWake: Long? = null, now: Long = 0): Long {
+        val base = if (count <= 0) MIN_REWAKE_MS else BACKOFF_MS[minOf(count - 1, BACKOFF_MS.lastIndex)]
+        return if (firstWake != null && now - firstWake >= LONG_WAIT_MS) maxOf(base, LONG_GAP_MS) else base
+    }
 
     /** Ist der nächste Weckruf fällig ([lastWake] = letzter, null = noch keiner, [count] = wie viele bisher)? */
-    fun due(lastWake: Long?, count: Int, now: Long): Boolean = now - (lastWake ?: 0) >= gap(count)
+    fun due(lastWake: Long?, count: Int, now: Long, firstWake: Long? = null): Boolean = now - (lastWake ?: 0) >= gap(count, firstWake, now)
 
     /** Geräte, die geweckt werden: Inhalte warten (nicht nur Bestätigungen), nicht verbunden ([linked]), per Push weckbar. */
     fun sleepers(pending: List<PendingDevice>, linked: Set<String>, wakeable: Set<String>): Set<String> =

@@ -10,7 +10,7 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 
 /** Aktuelle Schemaversion – auch für die Kontoübertragung (neuere Backups ablehnen). */
-const val DB_VERSION = 34
+const val DB_VERSION = 35
 
 /**
  * 11 → 12: Likes für Status (story_views.liked und likedAt). Von Hand statt als AutoMigration: nur zwei
@@ -324,6 +324,18 @@ val MIGRATION_GIF = Migration(33, 34) { connection ->
     connection.execSQL("ALTER TABLE `messages` ADD COLUMN `gif` INTEGER NOT NULL DEFAULT 0")
 }
 
+/**
+ * 34 → 35: Mesh-Nodes der Gegenüber (peer_nodes) – damit Kontakte mit verschiedenen Nodes einander erreichen (mesh.NodeHints).
+ * Nur eine neue, leere Tabelle (PeerNodesMigrationTest vergleicht mit den Schema-Dateien); in sich geschlossen, damit sie sich
+ * beim Zusammenführen umnummerieren lässt.
+ */
+val MIGRATION_PEER_NODES = Migration(34, 35) { connection ->
+    connection.execSQL(
+        "CREATE TABLE IF NOT EXISTS `peer_nodes` (`key` TEXT NOT NULL, `nodes` TEXT NOT NULL, `source` INTEGER NOT NULL, " +
+            "`version` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`key`))",
+    )
+}
+
 @Database(
     entities = [
         ContactEntity::class,
@@ -360,6 +372,7 @@ val MIGRATION_GIF = Migration(33, 34) { connection ->
         BridgeEntity::class,
         NetLoginEntity::class,
         ExtContactEntity::class,
+        PeerNodesEntity::class,
     ],
     version = DB_VERSION,
     exportSchema = true,
@@ -388,6 +401,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun ownState(): OwnStateDao
     abstract fun pseudonymDevices(): PseudonymDeviceDao
     abstract fun net(): NetDao
+    abstract fun peerNodes(): PeerNodeDao
 
     companion object {
         fun create(context: Context): AppDatabase =
@@ -399,7 +413,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_PSEUDONYM_DEVICES, MIGRATION_NETWORKS, MIGRATION_NET_INFO, MIGRATION_NET_STORIES,
                     MIGRATION_NET_CHAT_STATE, MIGRATION_NET_MEMBER_JOINED, MIGRATION_STORY_NET_LINKS, MIGRATION_STORY_LINKS,
                     MIGRATION_VIDEO_NOTES, MIGRATION_MENTIONS, MIGRATION_NET_MEMBER_COUNT, MIGRATION_STORY_NO_SAVE, MIGRATION_STORY_MENTIONS,
-                    MIGRATION_GIF,
+                    MIGRATION_GIF, MIGRATION_PEER_NODES,
                 )
                 .build()
     }

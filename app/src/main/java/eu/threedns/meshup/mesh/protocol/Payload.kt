@@ -97,7 +97,21 @@ sealed class Payload {
         val pushEndpoint: String? = null,
         /** Mit [intro]: gefunden über unsere Telefonnummer/E-Mail im Adressbuch des Absenders (Verzeichnis). */
         val viaDirectory: Boolean = false,
+        /**
+         * Mesh-Nodes des Absenders („host:port“, höchstens [eu.threedns.meshup.mesh.NodeHints.MAX]): Wer keinen davon nutzt,
+         * erreicht ihn als Gast darüber. Leer = er nutzt keine (Mesh-Nodes aus); null = ältere Version, die nichts dazu sagt.
+         */
+        val nodes: List<String>? = null,
     ) : Payload()
+
+    /**
+     * Eigene Mesh-Nodes haben sich geändert (oder die Kontakte kennen sie noch nicht): kleiner Hinweis an Kontakte, ohne Profilbild
+     * und ohne Weckruf – er geht mit der nächsten Verbindung mit. [version] = wann (neuere ersetzen ältere). Ältere Versionen
+     * verwerfen den unbekannten Inhalt still.
+     */
+    @Serializable
+    @SerialName("nodes")
+    data class Nodes(val nodes: List<String>, val version: Long) : Payload()
 
     /** Vollständiger Gruppenstand; nur Admins dürfen ihn ändern. */
     @Serializable
@@ -1182,7 +1196,15 @@ data class PollInfo(
 data class PollVoteInfo(@ByteString val voter: ByteArray, val choices: List<Int>, val at: Long)
 
 @Serializable
-data class GroupMember(val key: ByteArray, val name: String)
+data class GroupMember(
+    val key: ByteArray,
+    val name: String,
+    /**
+     * Mesh-Nodes des Mitglieds, soweit der Admin sie kennt – damit Mitglieder ohne gemeinsamen Node einander erreichen
+     * ([eu.threedns.meshup.mesh.NodeHints]). Nie für anonyme Mitglieder.
+     */
+    val nodes: List<String> = emptyList(),
+)
 
 /** Manifest einer großen Datei: wer es hat, kann die Blöcke anfordern und entschlüsseln. */
 @Serializable

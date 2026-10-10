@@ -77,6 +77,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.threedns.meshup.R
 import eu.threedns.meshup.contact.ContactCard
+import eu.threedns.meshup.mesh.NodeHints
 import eu.threedns.meshup.contact.ContactShare
 import eu.threedns.meshup.contact.GroupInvite
 import eu.threedns.meshup.contact.NfcContact
@@ -200,7 +201,11 @@ private fun MyCodeTab(onMessage: (String) -> Unit) {
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     val profile by container.settings.profile.collectAsStateWithLifecycle()
-    val card = remember(profile.name) { ContactCard(container.myKey, profile.name) }
+    val prefs by container.settings.settings.collectAsStateWithLifecycle()
+    // Mit den eigenen Mesh-Nodes: So erreicht uns, wer den Code scannt, auch über einen anderen Node.
+    val card = remember(profile.name, prefs.meshNodesEnabled, prefs.meshNodes) {
+        ContactCard(container.myKey, profile.name, NodeHints.advertised(prefs.meshNodesEnabled, prefs.meshNodes))
+    }
     var nfc by remember { mutableStateOf(NfcStatus.UNSUPPORTED) }
 
     // Solange dieser Tab sichtbar ist, gibt das Handy die Karte per NFC heraus.
@@ -510,7 +515,7 @@ fun ConfirmContactDialog(card: ContactCard, verified: Boolean, onDismiss: () -> 
             if (!isMe) {
                 TextButton(onClick = {
                     scope.launch {
-                        val id = container.repository.addContact(card.key, card.name, verified)
+                        val id = container.repository.addContact(card.key, card.name, verified, nodes = card.nodes)
                         onOpened(id)
                     }
                 }) { Text(stringResource(if (existing?.saved == true) R.string.contacts_open_chat else R.string.contacts_add)) }

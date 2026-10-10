@@ -687,7 +687,10 @@ Download, Starten, Updates und das Protokoll zwischen Handy und Computer beschre
   darin läuft die normale Noise-Verbindung; er sieht keine Inhalte. Gespeichert wird nur das
   freiwillige Verzeichnis (Prüfsummen von Telefonnummern bzw. E-Mail-Adressen, siehe
   [relay/README.md](../relay/README.md#verzeichnis-kontakte-finden)). Eigene Nodes lassen sich
-  eintragen, der Server liegt unter [`relay/`](../relay/)
+  eintragen, der Server liegt unter [`relay/`](../relay/). Kontakte mit einem anderen Node bleiben
+  erreichbar: Die Apps nennen einander ihre Nodes (QR-Code, Profil, Gruppen), und wo es keinen
+  gemeinsamen gibt, verbindet sich MeshUp bei Bedarf kurz als Gast mit dem Node des Kontakts
+  („Nodes von Kontakten nutzen“, abschaltbar – der fremde Node sieht dabei die IP-Adresse)
 - **Netzwechsel in Sekunden:** Schaltet die Gegenseite WLAN oder Bluetooth ab, prüft MeshUp die
   alte Verbindung kurz per Ping und übernimmt den Tunnel über den Mesh-Node; nach einem
   Wechsel ins Mobilfunknetz verbindet sich die App sofort neu mit dem Node

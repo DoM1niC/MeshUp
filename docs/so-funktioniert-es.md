@@ -19,7 +19,8 @@ dieser Wege:
 - **über andere MeshUp-Geräte** (Mesh, Store-and-forward) – sie bewahren verschlüsselte Umschläge auf
   und reichen sie weiter, bis der Empfänger sie quittiert
 - **über feste Adressen** (host:port), etwa in einem VPN
-- **über einen Mesh-Node** im Internet – er vermittelt nur einen Tunnel zwischen zwei Geräten, die
+- **über einen Mesh-Node** im Internet (auch über verschiedene: die App geht bei Bedarf als Gast an den
+  Node des anderen) – er vermittelt nur einen Tunnel zwischen zwei Geräten, die
   gerade online sind, und bewahrt nichts auf
 
 Auf jedem Weg laufen dieselbe Noise-Verbindung und dieselben Ende-zu-Ende-verschlüsselten Umschläge.
@@ -49,6 +50,7 @@ Die Noise-Implementierung ist gegen die offiziellen
 | WLAN | mDNS/DNS-SD `_meshup._tcp` + TCP (Port 47474) |
 | Bluetooth | BLE-Advertising (Service-UUID + Kurz-ID + PSM) und unsichere L2CAP-Kanäle (ab Android 10) |
 | Mesh-Node | Steuerverbindung mit Noise_XX (Port 47480); Erreichbarkeit nur bei gegenseitigem Beobachten; Tunnel per Einmal-Token, darin die normale Geräteverbindung |
+| Verschiedene Nodes | Nodes kennen einander nicht – die Apps tauschen ihre aus: Kontaktkarte (`meshup://add?…&r=<Nodes>`), Profil (`nodes`), Hinweis an Kontakte bei Änderung (`Payload.Nodes`, ohne Weckruf), Gruppenstand (`GroupMember.nodes`, nie für anonyme Mitglieder); höchstens 3 je Gegenüber. Teilt die App keinen Node mit einem Gegenüber, das gerade gebraucht wird (Anruf, offener Chat, wartende Nachricht, frisch geweckt), verbindet sie sich als Gast mit seinem und beobachtet dort nur diese Schlüssel; ohne Bedarf endet die Gastverbindung nach 90 s (`mesh/NodeHints.kt`) |
 
 ## Mesh-Weiterleitung
 

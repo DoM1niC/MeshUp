@@ -271,7 +271,10 @@ fun ActionRow(icon: ImageVector, title: String, subtitle: String? = null, onClic
     }
 }
 
-fun myCard(container: AppContainer): ContactCard = ContactCard(container.myKey, container.settings.profile.value.name)
+fun myCard(container: AppContainer): ContactCard {
+    val s = container.settings.settings.value
+    return ContactCard(container.myKey, container.settings.profile.value.name, eu.threedns.meshup.mesh.NodeHints.advertised(s.meshNodesEnabled, s.meshNodes))
+}
 
 fun shareInvitation(context: Context, container: AppContainer) {
     val intent = Intent(Intent.ACTION_SEND)

@@ -50,6 +50,7 @@ import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.GifBox
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.HealthAndSafety
+import androidx.compose.material.icons.outlined.Diversity3
 import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.InstallMobile
 import androidx.compose.material.icons.outlined.Inventory2
@@ -606,6 +607,9 @@ private fun ConnectionsPage() {
                 MeshNodeRow(node) { scope.launch { s.removeMeshNode(node) } }
             }
             ClickRow(Icons.Outlined.Add, stringResource(R.string.settings_mesh_nodes_add), stringResource(R.string.settings_mesh_nodes_add_summary)) { addNode = true }
+            SwitchRow(Icons.Outlined.Diversity3, stringResource(R.string.settings_contact_nodes), stringResource(R.string.settings_contact_nodes_summary), settings.contactNodes) {
+                scope.launch { s.setContactNodes(it) }
+            }
         }
     }
     if (addNode) {

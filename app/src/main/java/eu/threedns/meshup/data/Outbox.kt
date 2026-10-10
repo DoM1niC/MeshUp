@@ -13,11 +13,14 @@ import eu.threedns.meshup.devices.DeviceEnvelopes
 import eu.threedns.meshup.devices.DeviceLists
 import eu.threedns.meshup.devices.DeviceRouting
 import eu.threedns.meshup.mesh.MeshEngine
+import eu.threedns.meshup.mesh.NodeHints
 import eu.threedns.meshup.mesh.protocol.BroadcastRef
 import eu.threedns.meshup.mesh.protocol.Codec
 import eu.threedns.meshup.mesh.protocol.EnvelopeCrypto
 import eu.threedns.meshup.mesh.protocol.Payload
 import eu.threedns.meshup.networks.NetIds
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Versiegelt Inhalte für einen Empfänger und legt sie in den Umschlagspeicher.
@@ -133,13 +136,16 @@ class Outbox(
         // Letzte Sicherung: Eine x:-ID (Netze über eine Bridge) ergäbe sonst stillschweigend falsche Schlüsselbytes.
         if (!NetIds.isKey(deviceKey)) throw eu.threedns.meshup.mesh.protocol.ProtocolException("Kein MeshUp-Schlüssel: ${deviceKey.take(12)}")
         val now = System.currentTimeMillis()
-        val sealed = EnvelopeCrypto.seal(
-            sender = sender,
-            recipientKey = deviceKey.hexToBytes(),
-            payload = payload,
-            createdAt = now,
-            ttlMillis = ttlMillis,
-        )
+        // X25519 und Verschlüsselung nie auf dem Main-Thread (Aufrufe aus der Oberfläche, Live-Standort).
+        val sealed = withContext(Dispatchers.Default) {
+            EnvelopeCrypto.seal(
+                sender = sender,
+                recipientKey = deviceKey.hexToBytes(),
+                payload = payload,
+                createdAt = now,
+                ttlMillis = ttlMillis,
+            )
+        }
         // Zufälliger Start-Hop: ein Umschlag mit 0 Hops verriete sonst, wer ihn geschrieben hat.
         val e = sealed.envelope.withHops(Crypto.random.nextInt(INITIAL_HOPS))
         val id = e.id.toHex()
@@ -396,6 +402,8 @@ class Outbox(
             intro = intro,
             pushEndpoint = accountPushEndpoint(),
             viaDirectory = intro && viaDirectory,
+            // Eigene Mesh-Nodes: Wer keinen davon nutzt, erreicht uns als Gast darüber (mesh.NodeHints).
+            nodes = NodeHints.advertised(privacy.meshNodesEnabled, privacy.meshNodes),
         )
     }
 
@@ -442,3 +450,4 @@ class Outbox(
         const val MAX_RELAY_RECIPIENTS = 40
     }
 }
+

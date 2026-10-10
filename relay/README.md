@@ -57,6 +57,14 @@ Erreichbarkeit meldet der Node nur, wenn beide Geräte einander beobachten (Kont
 kann jedes Gerät anfragen (z. B. erste Kontaktaufnahme) – begrenzt auf 120 Anfragen pro Minute;
 die App des Gegenübers entscheidet, ob sie annimmt (blockierte Kontakte nicht).
 
+**Mehrere Nodes:** Nodes kennen einander nicht und reichen nichts untereinander weiter. Nutzen zwei
+Kontakte verschiedene Nodes, verbindet sich die App bei Bedarf als Gast mit dem Node des anderen –
+mit demselben Protokoll wie zum eigenen Node, sie beobachtet dort aber nur die Schlüssel, derentwegen
+sie da ist, und meldet sich nicht im Verzeichnis an. Welche Nodes jemand nutzt, erfahren seine
+Kontakte von ihm selbst (Kontaktkarte, Profil, Gruppenstand; siehe
+[docs/so-funktioniert-es.md](../docs/so-funktioniert-es.md#transporte)). Ein Node braucht dafür nichts
+Besonderes – jeder Node nimmt Gäste an wie andere Geräte auch.
+
 Die `dir-*`-Nachrichten schickt die App nur an Nodes mit `"dir"` in `features`; ältere Nodes
 und solche mit `--directory off` ignorieren sie. Ältere Apps kennen sie nicht und merken nichts.
 

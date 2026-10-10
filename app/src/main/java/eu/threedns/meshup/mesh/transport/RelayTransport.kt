@@ -16,6 +16,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
@@ -31,10 +32,13 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
@@ -83,6 +87,11 @@ import java.util.concurrent.atomic.AtomicReference
  * Verknüpfte Computer bzw. Browser, die über den Node erreichbar sind (MeshUp im Browser, [setLinkKeys]), beobachtet die
  * Steuerverbindung mit; sie sind keine Mesh-Geräte: Ist einer am Node, steht er in [linkOnline], und DesktopBridge holt sich
  * mit [openLink] einen Tunnel, in dem sie das Desktop-Protokoll spricht. Tunnel zu ihnen baut nur das Handy auf.
+ *
+ * Gast-Nodes ([setGuests], mesh.GuestNodes): Nutzt ein Gegenüber einen Node, den wir nicht haben, verbindet sich die App bei
+ * Bedarf als Gast mit seinem. Dort beobachtet und fragt sie nur nach den Schlüsseln, derentwegen sie da ist (unsere übrige
+ * Kontaktliste erfährt der fremde Node nicht), meldet sich nicht im Verzeichnis an und baut keine Computer-Tunnel. Fällt ein
+ * Gast-Node aus der Planung, bleibt die Verbindung noch [GUEST_LINGER_MS] (Antworten, Quittungen) und endet dann.
  */
 class RelayTransport(
     private val device: KeyPair,
@@ -135,6 +144,26 @@ class RelayTransport(
 
     /** Je verbundenem Node: nach Stille nachfragen, ob die Steuerverbindung noch lebt ([check]). */
     private val checkers = ConcurrentHashMap<String, () -> Unit>()
+
+    /** Gewünschte Gast-Nodes: Node → Schlüssel, für die die App dort ist ([setGuests]). */
+    @Volatile
+    private var guestPlan: Flow<Map<String, Set<String>>> = emptyFlow()
+
+    /** Schlüssel je laufendem Gast-Node (auch in der Nachlaufzeit) – nur sie werden dort beobachtet und angefragt. */
+    private val guestKeys = MutableStateFlow<Map<String, Set<String>>>(emptyMap())
+
+    /** Verbundene Gast-Nodes. */
+    private val guestLinks = ConcurrentHashMap<String, RelayControl>()
+
+    private val _guestDown = MutableStateFlow<Set<String>>(emptySet())
+
+    /** Gast-Nodes, die gerade nicht erreichbar sind – mesh.GuestNodes nimmt dann den nächsten Node des Gegenübers. */
+    val guestDown: StateFlow<Set<String>> = _guestDown.asStateFlow()
+
+    /** Gast-Verbindungen nach Plan ([eu.threedns.meshup.mesh.GuestNodes]): Node → Schlüssel. Vor [start] setzen. */
+    fun setGuests(plan: Flow<Map<String, Set<String>>>) {
+        guestPlan = plan
+    }
 
     /** Ein Tunnel zu einem verknüpften Computer: Datenverbindung [socket] über [node]. */
     class LinkTunnel(val socket: Socket, val node: String)
@@ -219,6 +248,8 @@ class RelayTransport(
         val s = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         scope = s
         val list = nodes().map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        // Gäste auch ohne eigene Nodes: Kontakte mit Nodes erreicht die App dann über deren.
+        s.launch { manageGuests(s, list.toSet()) }
         if (list.isEmpty()) {
             _state.value = TransportState.Unavailable(UiText.of(R.string.mesh_relay_no_nodes))
             return
@@ -240,6 +271,10 @@ class RelayTransport(
         scope = null
         links.values.forEach { it.close() }
         links.clear()
+        guestLinks.values.forEach { it.close() }
+        guestLinks.clear()
+        guestKeys.value = emptyMap()
+        _guestDown.value = emptySet()
         failed.clear()
         directoryLinks.clear()
         linkRequesters.clear()
@@ -255,26 +290,62 @@ class RelayTransport(
     private fun publishState() {
         if (scope == null) return
         val connected = links.keys.toList()
+        val guests = guestLinks.keys.toList()
         _state.value = when {
+            connected.isNotEmpty() && guests.isNotEmpty() -> TransportState.Active(
+                UiText.of(R.string.mesh_relay_connected_guests, connected.joinToString { hostOf(it) }, guests.joinToString { hostOf(it) }),
+            )
             connected.isNotEmpty() -> TransportState.Active(UiText.of(R.string.mesh_relay_connected, connected.joinToString { hostOf(it) }))
+            guests.isNotEmpty() -> TransportState.Active(UiText.of(R.string.mesh_relay_guest_only, guests.joinToString { hostOf(it) }))
             failed.isNotEmpty() -> TransportState.Unavailable(UiText.of(R.string.mesh_relay_unreachable))
             else -> TransportState.Starting
         }
     }
 
-    private suspend fun runNode(node: String) {
+    /**
+     * Gast-Nodes nach [guestPlan] starten und beenden. Eigene Nodes ([own]) sind nie Gast. Fällt ein Node aus dem Plan, läuft
+     * er noch [GUEST_LINGER_MS] weiter (mit seinen bisherigen Schlüsseln) – kommt er bis dahin wieder vor, bleibt er einfach.
+     */
+    private suspend fun manageGuests(s: CoroutineScope, own: Set<String>) {
+        val jobs = HashMap<String, Job>()
+        val stops = HashMap<String, Job>()
+        val lock = Mutex()
+        guestPlan.map { plan -> plan.filterKeys { it !in own } }.distinctUntilChanged().collect { plan ->
+            lock.withLock {
+                guestKeys.update { current -> current.filterKeys { it in jobs && it !in plan } + plan }
+                for (node in plan.keys) {
+                    stops.remove(node)?.cancel()
+                    if (jobs[node]?.isActive != true) jobs[node] = s.launch { runNode(node, guest = true) }
+                }
+                for (node in jobs.keys - plan.keys - stops.keys) {
+                    stops[node] = s.launch {
+                        delay(GUEST_LINGER_MS)
+                        lock.withLock {
+                            stops.remove(node)
+                            jobs.remove(node)?.cancel()
+                            guestKeys.update { it - node }
+                            _guestDown.update { it - node }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /** Verbindung zu [node] halten, solange der Transport läuft; [guest] = nur als Gast (siehe [setGuests]). */
+    private suspend fun runNode(node: String, guest: Boolean = false) {
         var backoff = MIN_BACKOFF_MS
         while (currentScopeActive()) {
             val epoch = networkEpoch.value
             val wake = wakeups.value
             val link = try {
-                runInterruptible { RelayControl.connect(node, device) }
+                runInterruptible { RelayControl.connect(node, device, guest) }
             } catch (e: Exception) {
-                Log.d(TAG, "Mesh-Node $node nicht erreichbar: ${e.message}")
+                Log.d(TAG, "Mesh-Node $node${if (guest) " (Gast)" else ""} nicht erreichbar: ${e.message}")
                 null
             }
             if (link == null) {
-                failed += node
+                if (guest) _guestDown.update { it + node } else failed += node
                 publishState()
                 // Neues Netz (z. B. Mobilfunk nach WLAN aus) oder ein Anruf beginnt: sofort wieder versuchen
                 // statt bis zu 2 min zu warten. Während eines Anrufs ohnehin nie lange.
@@ -283,29 +354,34 @@ class RelayTransport(
                 continue
             }
             backoff = MIN_BACKOFF_MS
-            failed -= node
-            links[node] = link
-            // Ältere Nodes schicken keine features: dann kein Verzeichnis.
-            val dir = if ("dir" in link.features()) DirectoryLink(link) else null
-            dir?.let { directoryLinks[node] = it }
-            val session = NodeSession(sessionIds.incrementAndGet(), dir != null)
-            _nodeSessions.update { it + (node to session) }
+            // Ältere Nodes schicken keine features: dann kein Verzeichnis. Als Gast nie (dort meldet sich die App nicht an).
+            val dir = if (!guest && "dir" in link.features()) DirectoryLink(link) else null
+            val session = if (guest) null else NodeSession(sessionIds.incrementAndGet(), dir != null)
+            if (guest) {
+                _guestDown.update { it - node }
+                guestLinks[node] = link
+            } else {
+                failed -= node
+                links[node] = link
+                dir?.let { directoryLinks[node] = it }
+                _nodeSessions.update { it + (node to session!!) }
+            }
             publishState()
-            Log.i(TAG, "Mit Mesh-Node $node verbunden (${link.info.str("name") ?: "?"}${if (dir != null) ", Verzeichnis" else ""})")
+            Log.i(TAG, "Mit Mesh-Node $node verbunden${if (guest) " (Gast)" else ""} (${link.info.str("name") ?: "?"}${if (dir != null) ", Verzeichnis" else ""})")
             val since = System.currentTimeMillis()
             try {
-                serve(node, link, epoch, dir)
+                serve(node, link, epoch, dir, guest)
             } catch (e: Exception) {
                 Log.i(TAG, "Mesh-Node $node getrennt: ${e.message}")
             } finally {
                 link.close()
-                links.remove(node)
+                if (guest) guestLinks.remove(node, link) else links.remove(node)
                 if (dir != null) {
                     directoryLinks.remove(node, dir)
                     dir.pending.values.forEach { it.cancel() }
                 }
                 // Nach stop()/start() kann schon die nächste Verbindung eingetragen sein – die bleibt.
-                _nodeSessions.update { if (it[node] == session) it - node else it }
+                if (session != null) _nodeSessions.update { if (it[node] == session) it - node else it }
                 publishState()
             }
             // Lief die Verbindung eine Weile (Netzwechsel, Funkloch), gleich wieder; sonst kurz Luft holen.
@@ -322,13 +398,13 @@ class RelayTransport(
 
     private fun currentScopeActive() = scope?.isActive == true
 
-    /** [epoch] = Stand der Netzwechsel beim Verbinden; [dir] = offene Verzeichnis-Anfragen (falls angeboten). */
-    private suspend fun serve(node: String, link: RelayControl, epoch: Long, dir: DirectoryLink?) {
+    /** [epoch] = Stand der Netzwechsel beim Verbinden; [dir] = offene Verzeichnis-Anfragen (falls angeboten); [guest] = Gast-Node. */
+    private suspend fun serve(node: String, link: RelayControl, epoch: Long, dir: DirectoryLink?, guest: Boolean) {
         val linkRefs = ConcurrentHashMap<Int, CompletableDeferred<String?>>()
         val requester = AtomicReference<(suspend (String) -> String?)?>(null)
         val checker = AtomicReference<(() -> Unit)?>(null)
         try {
-            serveControl(node, link, epoch, dir, linkRefs, requester, checker)
+            serveControl(node, link, epoch, dir, linkRefs, requester, checker, guest)
         } finally {
             linkRefs.values.forEach { it.complete(null) }
             // Nach stop()/start() kann schon die nächste Verbindung zu diesem Node eingetragen sein – die bleibt.
@@ -346,7 +422,10 @@ class RelayTransport(
         linkRefs: ConcurrentHashMap<Int, CompletableDeferred<String?>>,
         requester: AtomicReference<(suspend (String) -> String?)?>,
         checker: AtomicReference<(() -> Unit)?>,
+        guest: Boolean,
     ) = coroutineScope {
+        // Als Gast nur die Schlüssel, derentwegen die App hier ist – sonst erführe der fremde Node, wen wir alles suchen.
+        val relevant: (String) -> Boolean = if (guest) { key -> key in guestKeys.value[node].orEmpty() } else { _ -> true }
         val refs = ConcurrentHashMap<Int, String>()
         val nextRef = AtomicInteger(1)
         val pendingSince = ConcurrentHashMap<String, Long>()
@@ -358,6 +437,9 @@ class RelayTransport(
         // Andere Meldungen des Nodes zählen nicht: Kommt nur unsere Richtung nicht mehr durch, hängt es trotzdem.
         val askedAt = AtomicLong(0)
 
+        // Gibt es gerade eine offene Frage? Der Wachhund schläft, solange nicht (kein Sekundentakt im Leerlauf).
+        val open = MutableStateFlow(false)
+
         // Zuletzt etwas vom Node gehört; nach längerer Stille gilt für die nächste Anfrage die kurze Frist [deadline].
         val lastHeard = AtomicLong(System.currentTimeMillis())
         val deadline = AtomicLong(0)
@@ -366,12 +448,14 @@ class RelayTransport(
             val now = System.currentTimeMillis()
             // Nach Stille (Standby, Netz kurz weg) lebt die Verbindung oft nicht mehr: nicht 6 s warten, bis es auffällt.
             if (askedAt.compareAndSet(0, now) && now - lastHeard.get() > QUIET_MS) deadline.set(now + QUIET_REPLY_MS)
+            open.value = true
             link.send(message)
         }
 
         fun answered() {
             askedAt.set(0)
             deadline.set(0)
+            open.value = false
         }
 
         val checkQuiet: () -> Unit = { if (System.currentTimeMillis() - lastHeard.get() > QUIET_MS) ask(obj("t" to "ping")) }
@@ -379,7 +463,7 @@ class RelayTransport(
         checkers[node] = checkQuiet
 
         fun requestTunnel(key: String, retryMs: Long = TUNNEL_RETRY_MS) {
-            if (key == myKey || host.hasLinkToKey(key) || !eu.threedns.meshup.networks.NetIds.isKey(key)) return
+            if (key == myKey || host.hasLinkToKey(key) || !eu.threedns.meshup.networks.NetIds.isKey(key) || !relevant(key)) return
             val now = System.currentTimeMillis()
             // Nicht ständig neu anfragen, solange ein Tunnel im Aufbau ist – und nichts nachschieben, solange der
             // Node schweigt: Sonst kommen nach einem Funkloch alle gestauten Anfragen auf einmal an.
@@ -423,25 +507,36 @@ class RelayTransport(
                 linkRefs.remove(ref)
             }
         }
-        requester.set(requestLink)
-        linkRequesters[node] = requestLink
+        // Computer-Tunnel nur über eigene Nodes (dort beobachtet die App ihre verknüpften Computer).
+        if (!guest) {
+            requester.set(requestLink)
+            linkRequesters[node] = requestLink
+        }
         launch { requests.collect { requestTunnel(it, CALL_TUNNEL_RETRY_MS) } }
         launch {
-            // Verknüpfte Computer zuerst – sie fallen nie aus der Liste, auch bei sehr vielen Kontakten.
-            combine(watchKeys, linkKeys) { keys, links -> RelayLinks.watchList(keys, links, myKey, MAX_WATCH) }.distinctUntilChanged().collect { keys ->
+            val watched = if (guest) {
+                guestKeys.map { RelayLinks.watchList(it[node].orEmpty(), emptySet(), myKey, MAX_WATCH) }
+            } else {
+                // Verknüpfte Computer zuerst – sie fallen nie aus der Liste, auch bei sehr vielen Kontakten.
+                combine(watchKeys, linkKeys) { keys, links -> RelayLinks.watchList(keys, links, myKey, MAX_WATCH) }
+            }
+            watched.distinctUntilChanged().collect { keys ->
                 link.send(obj("t" to "watch", "keys" to JsonArray(keys.map { JsonPrimitive(it) })))
             }
         }
         launch {
+            // Der Node pingt selbst alle 30 s: Nur nachfragen, wenn von ihm so lange nichts kam (spart je Node einen
+            // Ping und ein Pong alle 30 s – das Modem kommt öfter zur Ruhe).
             while (isActive) {
                 delay(PING_INTERVAL_MS)
-                ask(obj("t" to "ping"))
+                if (System.currentTimeMillis() - lastHeard.get() >= PING_INTERVAL_MS - PING_SLACK_MS) ask(obj("t" to "ping"))
             }
         }
         launch {
             // Der Node beantwortet jede Anfrage sofort. Bleibt alles still, hängt die Steuerverbindung
             // (Funkloch, neue IP) – neu verbinden, statt bis zur Zeitüberschreitung ins Leere zu fragen.
             while (isActive) {
+                open.first { it }
                 delay(WATCHDOG_TICK_MS)
                 val asked = askedAt.get()
                 val now = System.currentTimeMillis()
@@ -470,6 +565,7 @@ class RelayTransport(
                 val missing = HashMap<String, Int>()
                 while (true) {
                     for (key in keys) {
+                        if (!relevant(key)) continue
                         if (host.hasLinkToKey(key)) {
                             missing.remove(key)
                         } else {
@@ -489,10 +585,18 @@ class RelayTransport(
                 (keys - waiting.getAndSet(keys)).forEach { requestTunnel(it) }
             }
         }
+        if (guest) launch {
+            // Neu eingeplante Schlüssel auf diesem Gast-Node gleich anfragen (wartende Nachrichten, Anruf) – nicht erst
+            // in der nächsten Runde.
+            guestKeys.map { it[node].orEmpty() }.distinctUntilChanged().collect { keys ->
+                keys.forEach { key -> if (key in waiting.get() || key in host.callPeers.value) requestTunnel(key) }
+            }
+        }
         launch {
             // Direkte Verbindung (WLAN, Bluetooth) abgerissen: gleich über den Node, nicht erst beim
             // nächsten Durchgang – sofern die Gegenseite dort ist oder etwas für sie wartet.
             host.linkLost.collect { key ->
+                if (!relevant(key)) return@collect
                 pendingSince.remove(key)
                 when (key) {
                     // Wer den Abriss zuerst merkt (etwa beim eigenen Netzwechsel), fragt sofort an.
@@ -611,6 +715,12 @@ class RelayTransport(
         private const val CALL_CHECK_MS = 2_000L
         private const val CALL_TUNNEL_RETRY_MS = 5_000L
         private const val PING_INTERVAL_MS = 30_000L
+
+        /** Kam vom Node seit [PING_INTERVAL_MS] minus so viel etwas, braucht es keinen eigenen Ping. */
+        private const val PING_SLACK_MS = 1_000L
+
+        /** So lange bleibt ein Gast-Node verbunden, nachdem er aus der Planung fiel (Antworten, Quittungen, Rückweg). */
+        const val GUEST_LINGER_MS = 90_000L
         private const val TUNNEL_RETRY_MS = 30_000L
         private const val SECOND_SIDE_DELAY_MS = 4_000L
         private const val RECHECK_INTERVAL_MS = 15_000L
@@ -746,10 +856,12 @@ private class RelayControl private constructor(
          * Socket zum Node: alle aufgelösten Adressen der Reihe nach, damit ein kaputtes IPv6 (oder
          * IPv4) im aktuellen Netz nicht die ganze Verbindung verhindert.
          */
-        private fun open(node: String): Socket {
+        private fun open(node: String, guest: Boolean = false): Socket {
             val (h, p) = RelayTransport.parseNode(node) ?: throw IllegalArgumentException("Ungültige Adresse $node")
             var last: Exception? = null
             for (address in InetAddress.getAllByName(h)) {
+                // Adressen von Gast-Nodes stammen von anderen: nie aufs eigene Gerät oder ins lokale Segment zeigen lassen.
+                if (guest && (address.isLoopbackAddress || address.isAnyLocalAddress || address.isLinkLocalAddress || address.isMulticastAddress)) continue
                 val socket = Socket()
                 try {
                     socket.connect(InetSocketAddress(address, p), CONNECT_TIMEOUT_MS)
@@ -763,8 +875,8 @@ private class RelayControl private constructor(
             throw last ?: java.io.IOException("Keine Adresse für $h")
         }
 
-        fun connect(node: String, identity: KeyPair): RelayControl {
-            val socket = open(node)
+        fun connect(node: String, identity: KeyPair, guest: Boolean = false): RelayControl {
+            val socket = open(node, guest)
             try {
                 socket.soTimeout = HANDSHAKE_TIMEOUT_MS
                 val out = DataOutputStream(socket.getOutputStream())

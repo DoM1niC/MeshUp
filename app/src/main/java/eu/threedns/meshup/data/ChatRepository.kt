@@ -106,6 +106,9 @@ class ChatRepository(
     /** Rechnet fehlende oder alte Wellenformen von Sprachnachrichten aus der Tondatei nach. */
     val voiceWaves = eu.threedns.meshup.audio.VoiceWaveforms(messages)
 
+    /** Mesh-Nodes der Gegenüber – für Gastverbindungen zu Kontakten mit anderen Nodes (mesh.GuestNodes). */
+    val peerNodes = PeerNodes(db.peerNodes())
+
     /**
      * Mehrgeräte Phase 4: Zustand mit den anderen eigenen Geräten abgleichen (Kontakte, Chats, Lesestand, Profil, Anrufe).
      * Kommt nach dem Aufbau dazu (AppContainer); ohne weitere eigene Geräte schickt es nichts.
@@ -206,11 +209,14 @@ class ChatRepository(
 
     /**
      * Kontakt speichern (QR-Code, „In der Nähe“, Vorschlag aus dem Adressbuch). Liefert die
-     * Konversations-ID. [viaDirectory]: über das Verzeichnis gefunden – steht in der Vorstellung.
+     * Konversations-ID. [viaDirectory]: über das Verzeichnis gefunden – steht in der Vorstellung. [nodes]: seine
+     * Mesh-Nodes aus der Kontaktkarte (siehe mesh.NodeHints).
      */
-    suspend fun addContact(key: String, name: String, verified: Boolean, viaDirectory: Boolean = false): String {
+    suspend fun addContact(key: String, name: String, verified: Boolean, viaDirectory: Boolean = false, nodes: List<String> = emptyList()): String {
         require(key.length == 64 && key != myKey) { "Ungültiger Schlüssel" }
         val now = System.currentTimeMillis()
+        // Nodes aus der Kontaktkarte zuerst: Damit erreicht die Vorstellung ihn auch, wenn wir keinen Node teilen.
+        if (nodes.isNotEmpty()) peerNodes.learn(key, nodes, eu.threedns.meshup.mesh.NodeHints.SOURCE_CARD, now = now)
         val existing = contacts.get(key)
         contacts.upsert(
             existing?.copy(
@@ -230,6 +236,23 @@ class ChatRepository(
             ownState?.contactChanged(key, saved = true, verified = true.takeIf { newlyVerified })
         }
         return conv.id
+    }
+
+    /**
+     * Eigene Mesh-Nodes an alle, die unser Profil haben oder gespeichert sind ([Payload.Nodes]): klein, ohne Weckruf – geht mit
+     * der nächsten Verbindung mit ([Outbox.RECEIPT_TAG]). So erreichen uns Kontakte auch nach einem Wechsel des Nodes. Nicht an
+     * Bridges (die erreicht das Handy über ihre feste Adresse) und nicht an Blockierte.
+     */
+    suspend fun announceNodes(nodes: List<String>) {
+        val bridges = db.net().bridges().mapTo(HashSet()) { it.key }
+        val version = System.currentTimeMillis()
+        val ids = mutableListOf<String>()
+        for (c in contacts.observeAll().first()) {
+            if (c.blocked || identities.isMine(c.key) || !NetIds.isKey(c.key) || c.key in bridges) continue
+            if (!c.saved && c.profileSentVersion <= 0) continue
+            ids += outbox.seal(c.key, Payload.Nodes(nodes, version), messageId = Outbox.RECEIPT_TAG)
+        }
+        outbox.announce(ids)
     }
 
     /** Chat, den man selbst beginnt (Kontaktauswahl): neue Chats bekommen die Standard-Nachrichtendauer. */
@@ -2923,7 +2946,7 @@ class ChatRepository(
     ) {
         val conv = conversations.get(groupId) ?: return
         val members = groups.members(groupId)
-        val base = groupUpdateOf(conv, members, groups.bans(groupId))
+        val base = groupUpdateOf(conv, members, groups.bans(groupId), memberNodes(members))
         val adminKeys = members.filter { it.admin }.map { it.memberKey }.toSet()
         val avatarBytes = media.read(conv.avatarPath)
         val bannerBytes = media.read(conv.bannerPath)
@@ -2951,11 +2974,19 @@ class ChatRepository(
         outbox.announce(all)
     }
 
-    /** Vollständiger Gruppenstand ohne Einladungsgeheimnis und ohne Bild-Bytes (nur ihr Hash). */
-    private fun groupUpdateOf(conv: ConversationEntity, members: List<GroupMemberEntity>, bans: List<GroupBanEntity>) = Payload.GroupUpdate(
+    /**
+     * Vollständiger Gruppenstand ohne Einladungsgeheimnis und ohne Bild-Bytes (nur ihr Hash). [nodes] = bekannte Mesh-Nodes der
+     * Mitglieder ([memberNodes]) – damit sie einander auch ohne gemeinsamen Node erreichen.
+     */
+    private fun groupUpdateOf(
+        conv: ConversationEntity,
+        members: List<GroupMemberEntity>,
+        bans: List<GroupBanEntity>,
+        nodes: Map<String, List<String>> = emptyMap(),
+    ) = Payload.GroupUpdate(
         groupId = conv.id,
         name = conv.title ?: "",
-        members = members.map { GroupMember(it.memberKey.hexToBytes(), it.name) },
+        members = members.map { GroupMember(it.memberKey.hexToBytes(), it.name, nodes[it.memberKey].orEmpty()) },
         admins = members.filter { it.admin }.map { it.memberKey.hexToBytes() },
         version = conv.groupVersion,
         anonymous = members.filter { it.anonymous }.map { it.memberKey.hexToBytes() },
@@ -2964,6 +2995,17 @@ class ChatRepository(
         bannerHash = conv.bannerHash?.hexToBytes(),
         pinAdminsOnly = conv.pinAdminsOnly,
     )
+
+    /**
+     * Mesh-Nodes der (nicht anonymen) Mitglieder für den Gruppenstand: die eigene Identität mit den eigenen Nodes, die anderen
+     * mit dem, was wir von ihnen wissen. Anonyme bekommen nie welche – die Nodes könnten sie verraten.
+     */
+    private suspend fun memberNodes(members: List<GroupMemberEntity>): Map<String, List<String>> {
+        val named = members.filter { !it.anonymous }
+        val known = peerNodes.forKeys(named.map { it.memberKey }.filter { !identities.isMine(it) })
+        val own = eu.threedns.meshup.mesh.NodeHints.advertised(settings.settings.value.meshNodesEnabled, settings.settings.value.meshNodes)
+        return if (own.isNotEmpty() && named.any { it.memberKey == myKey }) known + (myKey to own) else known
+    }
 
     /**
      * Mehrgeräte Phase 7: vollständiger Gruppenstand für ein anderes eigenes Gerät – mit Einladungsgeheimnis, wenn die eigene
@@ -3030,7 +3072,8 @@ class ChatRepository(
         val conv = conversations.get(groupId)?.takeIf { it.type == ConversationType.GROUP && it.active } ?: return
         val members = groups.members(groupId)
         val member = members.firstOrNull { it.memberKey == key } ?: return
-        var update = groupUpdateOf(conv, members, groups.bans(groupId)).copy(avatar = media.read(conv.avatarPath), banner = media.read(conv.bannerPath))
+        var update = groupUpdateOf(conv, members, groups.bans(groupId), memberNodes(members))
+            .copy(avatar = media.read(conv.avatarPath), banner = media.read(conv.bannerPath))
         if (member.admin) conv.inviteSecret?.let { update = update.copy(invite = it.hexToBytes()) }
         val sender = senderOf(conv) ?: return
         if (!member.anonymous) ensureContact(key, member.name)

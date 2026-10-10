@@ -4,24 +4,27 @@ import eu.threedns.meshup.R
 import eu.threedns.meshup.crypto.toHex
 import eu.threedns.meshup.data.AppTexts
 import eu.threedns.meshup.data.TextSource
+import eu.threedns.meshup.mesh.NodeHints
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.util.Base64
 
 /**
- * Eine Kontaktkarte: öffentlicher Schlüssel + Anzeigename. Dasselbe Format
+ * Eine Kontaktkarte: öffentlicher Schlüssel + Anzeigename, dazu die eigenen Mesh-Nodes. Dasselbe Format
  * steckt im QR-Code, im NFC-Tag (NDEF-URI) und im Einladungstext:
  *
- *   meshup://add?k=<Schlüssel, base64url ohne Padding>&n=<Name, URL-kodiert>
+ *   meshup://add?k=<Schlüssel, base64url ohne Padding>&n=<Name, URL-kodiert>[&r=<Nodes host:port, kommagetrennt, URL-kodiert>]
  *
- * Der Name ist nur ein Vorschlag; maßgeblich ist der Schlüssel.
+ * Der Name ist nur ein Vorschlag; maßgeblich ist der Schlüssel. Mit den Nodes ([eu.threedns.meshup.mesh.NodeHints]) erreicht
+ * die Vorstellung den neuen Kontakt auch dann, wenn beide verschiedene Nodes nutzen. Ältere Versionen überlesen `r`.
  */
-data class ContactCard(val key: String, val name: String) {
+data class ContactCard(val key: String, val name: String, val nodes: List<String> = emptyList()) {
 
     fun toUri(): String {
         val k = Base64.getUrlEncoder().withoutPadding().encodeToString(keyBytes())
         val n = URLEncoder.encode(name.take(64), "UTF-8").replace("+", "%20")
-        return "$SCHEME://$HOST?k=$k&n=$n"
+        val r = NodeHints.clean(nodes).takeIf { it.isNotEmpty() }?.let { "&r=" + URLEncoder.encode(it.joinToString(","), "UTF-8") }.orEmpty()
+        return "$SCHEME://$HOST?k=$k&n=$n$r"
     }
 
     /** Text für die Zwischenablage oder zum Teilen, mit dem Link am Ende. */
@@ -47,7 +50,8 @@ data class ContactCard(val key: String, val name: String) {
             val key = runCatching { Base64.getUrlDecoder().decode(params["k"] ?: return null) }.getOrNull() ?: return null
             if (key.size != 32) return null
             val name = runCatching { URLDecoder.decode(params["n"] ?: "", "UTF-8") }.getOrDefault("")
-            return ContactCard(key.toHex(), name.take(64).trim())
+            val nodes = params["r"]?.let { runCatching { URLDecoder.decode(it, "UTF-8") }.getOrNull() }?.split(',').orEmpty()
+            return ContactCard(key.toHex(), name.take(64).trim(), NodeHints.clean(nodes))
         }
     }
 }

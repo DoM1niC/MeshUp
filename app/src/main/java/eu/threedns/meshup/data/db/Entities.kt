@@ -783,6 +783,21 @@ data class PushEndpointEntity(
 )
 
 /**
+ * Mesh-Nodes eines Gegenübers ([key] = Konto bzw. Gerät): Teilt man keinen Node mit ihm, verbindet sich die App bei Bedarf als
+ * Gast mit einem davon (mesh.NodeHints, mesh.GuestNodes). [nodes] kommagetrennt („host:port“), [source] = woher
+ * (NodeHints.SOURCE_*: das Gegenüber selbst vor Kontaktkarte vor Gruppenstand), [version] = Zeitpunkt laut Gegenüber (neuere
+ * Angaben ersetzen ältere, auch wenn Umschläge vertauscht ankommen), [updatedAt] = wann hier gespeichert (eigene Uhr).
+ */
+@Entity(tableName = "peer_nodes")
+data class PeerNodesEntity(
+    @PrimaryKey val key: String,
+    val nodes: String,
+    val source: Int,
+    val version: Long,
+    val updatedAt: Long,
+)
+
+/**
  * Mehrgeräte Phase 3, Brücke zu älteren Gegenübern: Umschläge, die über das Hauptgerät laufen.
  *
  * Auf dem Zweitgerät ([origin] = null): Umschlag [envelopeId] ans Hauptgerät soll [recipientKey] erreichen – solange er

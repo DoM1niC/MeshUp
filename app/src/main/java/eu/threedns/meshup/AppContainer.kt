@@ -60,11 +60,19 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import eu.threedns.meshup.desktop.DesktopBridge
+
+/** Gast-Nodes neu planen (Halte- und Wiederholfenster in mesh.GuestNodes). */
+private const val GUEST_PLAN_TICK_MS = 30_000L
+
+/** Eigene Nodes erst so lange nach dem Start melden – nicht in den Stau der ersten Sekunden. */
+private const val NODES_ANNOUNCE_DELAY_MS = 10_000L
 
 /** Handgemachte Abhängigkeiten — überschaubar genug ohne DI-Framework. */
 class AppContainer(val app: Application) {
@@ -289,6 +297,46 @@ class AppContainer(val app: Application) {
     /** Wecken per Push (UnifiedPush/ntfy, sonst FCM) – unabhängig vom Dauer-Dienst („Dauerhaft verbunden“). */
     val push = PushManager(app, settings, db, engine, appScope)
 
+    init {
+        // Kontakte mit anderen Mesh-Nodes: bei Bedarf als Gast an einen von ihren (mesh.GuestNodes).
+        relay.setGuests(guestNodePlan())
+    }
+
+    /**
+     * Wofür die App als Gast an fremde Mesh-Nodes geht (mesh.GuestNodes): Gegenüber im Anruf, im offenen Chat, mit wartenden
+     * Nachrichten bzw. frisch geweckt, mit denen sie keinen eigenen Node teilt. Die Nodes eines Geräts sind seine eigenen,
+     * sonst die seines Kontos. Alle [GUEST_PLAN_TICK_MS] neu, damit Halte- und Wiederholfenster auch ohne Ereignis enden.
+     */
+    private fun guestNodePlan(): kotlinx.coroutines.flow.Flow<Map<String, Set<String>>> {
+        val ticker = kotlinx.coroutines.flow.flow {
+            while (true) {
+                emit(Unit)
+                delay(GUEST_PLAN_TICK_MS)
+            }
+        }
+        val prefs = settings.settings.map { s -> (s.meshNodesEnabled && s.contactNodes) to eu.threedns.meshup.mesh.NodeHints.clean(s.meshNodes).toSet() }
+            .distinctUntilChanged()
+        val presence = combine(engine.peers, engine.callPeers, activeConversation) { peers, calls, open ->
+            Triple(peers.mapTo(HashSet()) { it.key }, calls, open)
+        }
+        val timing = combine(push.wakes, relay.guestDown, ticker) { wakes, down, _ -> wakes to down }
+        return combine(prefs, db.envelopes().observePendingDevices(), repository.peerNodes.observe(), presence, timing) { (enabled, own), pending, hints, (linked, calls, open), (wakes, down) ->
+            if (!enabled) return@combine emptyMap()
+            val focus = open?.takeIf { eu.threedns.meshup.networks.NetIds.isKey(it) }?.let { setOf(it) }.orEmpty()
+            val inputs = eu.threedns.meshup.mesh.GuestNodes.Inputs(
+                own = own,
+                calls = calls,
+                focus = focus,
+                pending = pending.associate { it.device to it.latest },
+                woken = wakes,
+                linked = linked,
+                down = down,
+                now = System.currentTimeMillis(),
+            )
+            eu.threedns.meshup.mesh.GuestNodes.plan(inputs) { key -> hints[key] ?: hints[deviceLists.accountOf(key)].orEmpty() }
+        }.distinctUntilChanged().flowOn(Dispatchers.Default)
+    }
+
     /** Akku-Optimierung: Stand, direkte Anfrage, Nachfrage beim Öffnen, wenn die Ausnahme wieder weg ist. */
     val battery = eu.threedns.meshup.mesh.BatteryOptimization(app, settings, push, appScope)
 
@@ -425,6 +473,20 @@ class AppContainer(val app: Application) {
         appScope.launch {
             settings.settings.map { it.meshNodes }.distinctUntilChanged().drop(1)
                 .collect { engine.restartTransport(TransportKind.RELAY) }
+        }
+        // Eigene Mesh-Nodes geändert (oder nach dem Update noch nie gemeldet): den Kontakten einen kleinen Hinweis schicken,
+        // damit sie uns auch über die neuen erreichen (mesh.NodeHints). Nicht in den Start-Stau, und Neueres überholt Älteres.
+        appScope.launch {
+            settings.settings.map { eu.threedns.meshup.mesh.NodeHints.advertised(it.meshNodesEnabled, it.meshNodes) to it.nodesAnnounced }
+                .distinctUntilChanged()
+                .collectLatest { (nodes, announced) ->
+                    val text = eu.threedns.meshup.mesh.NodeHints.encode(nodes)
+                    if (text == announced) return@collectLatest
+                    delay(NODES_ANNOUNCE_DELAY_MS)
+                    runCatching { repository.announceNodes(nodes) }
+                        .onSuccess { settings.setNodesAnnounced(text) }
+                        .onFailure { Log.w("MeshUp", "Eigene Nodes melden", it) }
+                }
         }
         voicePlayer.onStarted = { id -> appScope.launch { repository.markPlayed(id) } }
         watchSoundSources()

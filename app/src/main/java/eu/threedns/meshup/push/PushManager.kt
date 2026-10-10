@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -112,20 +113,75 @@ class PushManager(
         engine.peers,
         endpoints,
     ) { pending, peers, eps ->
+        loadWakes()
         val linked = peers.mapTo(HashSet()) { it.key }
         // Abstände neu, wenn Neues wartet oder alles abgeholt ist – nicht schon beim Verbinden (WakeWait.freshContent).
         val content = pending.filter { !it.receiptOnly }
-        content.forEach { if (WakeWait.freshContent(lastContent.put(it.device, it.latest), it.latest)) forgetWakes(it.device) }
+        var changed = false
+        content.forEach {
+            val before = lastContent.put(it.device, it.latest)
+            if (before != it.latest) changed = true
+            if (WakeWait.freshContent(before, it.latest)) forgetWakes(it.device)
+        }
         val waiting = content.mapTo(HashSet()) { it.device }
         lastContent.keys.filter { it !in waiting }.forEach {
             lastContent.remove(it)
             forgetWakes(it)
+            // Alles abgeholt: Der nächste vergebliche Weckruf zählt wieder ab vorn (WakeWait.LONG_WAIT_MS).
+            firstWake.remove(it)
+            changed = true
         }
+        if (changed) saveWakes()
         WakeWait.sleepers(pending, linked, eps.keys)
     }.stateIn(scope, SharingStarted.Eagerly, emptySet())
 
     private val lastWake = ConcurrentHashMap<String, Long>()
     private val wakeCount = ConcurrentHashMap<String, Int>()
+
+    /** Erster Weckruf je Gerät, seit dem es nichts abgeholt hat (WakeWait.gap: nach einem Tag nur noch selten). */
+    private val firstWake = ConcurrentHashMap<String, Long>()
+
+    /** Letzte Weckrufe je Gerät – für Gastverbindungen zu fremden Mesh-Nodes (mesh.GuestNodes: dort sein, bis es sich meldet). */
+    private val _wakes = MutableStateFlow<Map<String, Long>>(emptyMap())
+    val wakes: StateFlow<Map<String, Long>> = _wakes.asStateFlow()
+
+    private val wakePrefs by lazy { app.getSharedPreferences(WAKE_PREFS, android.content.Context.MODE_PRIVATE) }
+
+    @Volatile
+    private var wakesLoaded = false
+
+    /**
+     * Gemerkte Weckrufe einmal laden ([WakeMemory]) – ein Neustart des Prozesses (Push, Job) soll die Abstände nicht vergessen,
+     * sonst weckte und wartete die App nach jedem Start sofort wieder.
+     */
+    private fun loadWakes() {
+        if (wakesLoaded) return
+        synchronized(this) {
+            if (wakesLoaded) return
+            WakeMemory.decode(runCatching { wakePrefs.getString(WAKE_KEY, null) }.getOrNull()).forEach { (key, m) ->
+                if (m.lastWake > 0) lastWake.putIfAbsent(key, m.lastWake)
+                if (m.count > 0) wakeCount.putIfAbsent(key, m.count)
+                if (m.firstWake > 0) firstWake.putIfAbsent(key, m.firstWake)
+                if (m.lastContent > 0) lastContent.putIfAbsent(key, m.lastContent)
+            }
+            _wakes.value = HashMap(lastWake)
+            wakesLoaded = true
+        }
+    }
+
+    private fun saveWakes() {
+        val keys = lastWake.keys + wakeCount.keys + firstWake.keys + lastContent.keys
+        val map = keys.associateWith { WakeMemory(lastWake[it] ?: 0, wakeCount[it] ?: 0, firstWake[it] ?: 0, lastContent[it] ?: 0) }
+        runCatching { wakePrefs.edit().putString(WAKE_KEY, WakeMemory.encode(map)).apply() }
+    }
+
+    /** Weckruf an [key] gerade eben ([now]) – merken und melden. */
+    private fun noteWake(key: String, now: Long) {
+        lastWake[key] = now
+        firstWake.putIfAbsent(key, now)
+        _wakes.value = HashMap(lastWake)
+        saveWakes()
+    }
 
     /** Zuletzt jemanden geweckt – so lange online bleiben, bis er sich melden kann. */
     @Volatile
@@ -140,15 +196,25 @@ class PushManager(
      * (MeshController.onPeriodicCheck): Der Mesh-Node bewahrt nichts auf, und schläft auch diese App, wartet die Nachricht
      * sonst, bis jemand MeshUp öffnet.
      */
-    fun rewakeDue(now: Long = System.currentTimeMillis()): Boolean {
-        val eps = endpoints.value
-        return sleepers.value.any { key -> key in eps && WakeWait.due(lastWake[key], wakeCount[key] ?: 0, now) }
-    }
+    suspend fun rewakeDue(now: Long = System.currentTimeMillis()): Boolean = currentSleepers().any { key -> due(key, now) }
 
     /** Schlafende Kontakte mit wartenden Nachrichten jetzt wecken, soweit ihr Abstand um ist (sonst erst im 30-s-Takt). */
-    fun wakeSleepersNow() {
-        sleepers.value.forEach { maybeWake(it) }
+    suspend fun wakeSleepersNow() {
+        currentSleepers().forEach { maybeWake(it) }
     }
+
+    /**
+     * Schlafende Geräte direkt aus der Datenbank – kurz nach einem Start im Hintergrund sind [sleepers] und [endpoints] noch
+     * leer, die Prüfung im Schlaf hielte dann niemanden für fällig.
+     */
+    private suspend fun currentSleepers(): Set<String> {
+        loadWakes()
+        val eps = eu.threedns.meshup.devices.DeviceRouting.wakeTargets(db.contacts().observePushEndpoints().first())
+        val pending = db.envelopes().observePendingDevices().first()
+        return WakeWait.sleepers(pending, engine.peers.value.mapTo(HashSet()) { it.key }, eps.keys)
+    }
+
+    private fun due(key: String, now: Long): Boolean = WakeWait.due(lastWake[key], wakeCount[key] ?: 0, now, firstWake[key])
 
     /** Wartet noch etwas auf Kontakte, die wir eben geweckt haben ([WakeWait.STAY_MS])? */
     fun waitingForWoken(): Boolean = WakeWait.waiting(sleepers.value, lastWakeSentAt, System.currentTimeMillis())
@@ -391,7 +457,7 @@ class PushManager(
         val url = endpoints.value[key] ?: return false
         val now = System.currentTimeMillis()
         if (now - (lastWake[key] ?: 0) < MIN_WAKE_GAP_MS) return true
-        lastWake[key] = now
+        noteWake(key, now)
         return post(key, url)
     }
 
@@ -403,10 +469,11 @@ class PushManager(
     private fun maybeWake(key: String) {
         val url = endpoints.value[key] ?: return
         val now = System.currentTimeMillis()
+        loadWakes()
         val count = wakeCount[key] ?: 0
-        if (!WakeWait.due(lastWake[key], count, now)) return
-        lastWake[key] = now
+        if (!due(key, now)) return
         wakeCount[key] = count + 1
+        noteWake(key, now)
         scope.launch { post(key, url) }
     }
 
@@ -455,6 +522,10 @@ class PushManager(
     }
 
     companion object {
+        /** Gemerkte Weckrufe ([WakeMemory]) – überstehen einen Neustart des Prozesses. */
+        private const val WAKE_PREFS = "push_wakes"
+        private const val WAKE_KEY = "wakes"
+
         private const val TAG = "Push"
         const val INSTANCE = "default"
         const val DEFAULT_SERVER = "https://push-gateway.messenger.3dns.eu"

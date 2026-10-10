@@ -1350,6 +1350,25 @@ interface PushEndpointDao {
     suspend fun forAccount(accountKey: String): List<PushEndpointEntity>
 }
 
+/** Mesh-Nodes der Gegenüber (siehe [PeerNodesEntity]). */
+@Dao
+interface PeerNodeDao {
+    @Query("SELECT * FROM peer_nodes")
+    fun observeAll(): Flow<List<PeerNodesEntity>>
+
+    @Query("SELECT * FROM peer_nodes WHERE `key` = :key")
+    suspend fun get(key: String): PeerNodesEntity?
+
+    @Query("SELECT * FROM peer_nodes WHERE `key` IN (:keys)")
+    suspend fun getAll(keys: List<String>): List<PeerNodesEntity>
+
+    @Upsert
+    suspend fun upsert(row: PeerNodesEntity)
+
+    @Query("DELETE FROM peer_nodes WHERE `key` = :key")
+    suspend fun delete(key: String)
+}
+
 /** Mehrgeräte Phase 3: Umschläge über das Hauptgerät zu älteren Gegenübern (siehe [OwnRelayEntity]). */
 @Dao
 interface OwnRelayDao {

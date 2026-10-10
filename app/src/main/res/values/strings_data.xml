@@ -219,6 +219,8 @@
     <string name="mesh_transport_relay">Mesh node</string>
     <string name="mesh_relay_connected">Connected to %1$s</string>
     <string name="mesh_relay_unreachable">Not reachable</string>
+    <string name="mesh_relay_connected_guests">Connected to %1$s · as guest at %2$s</string>
+    <string name="mesh_relay_guest_only">Connected as guest at %1$s</string>
     <string name="mesh_relay_no_nodes">No node set</string>
     <string name="mesh_ble_off">Bluetooth is off</string>
     <string name="mesh_permission_missing">Permission missing</string>

@@ -36,6 +36,7 @@ import eu.threedns.meshup.mesh.protocol.Codec
 import eu.threedns.meshup.mesh.protocol.Hello
 import eu.threedns.meshup.mesh.protocol.LinkPreviewInfo
 import eu.threedns.meshup.mesh.protocol.LinkProfile
+import eu.threedns.meshup.mesh.NodeHints
 import eu.threedns.meshup.mesh.protocol.Payload
 import eu.threedns.meshup.mesh.protocol.PresenceSignal
 import eu.threedns.meshup.net.firstUrl
@@ -440,7 +441,12 @@ class IncomingHandler(
                 }
             }
             is Payload.ReadReceipt -> onReadReceipt(senderKey, content)
-            is Payload.Profile -> if (!pseudonym) onProfile(senderKey, content, fromPrimary = senderDevice == senderKey)
+            is Payload.Profile -> if (!pseudonym) {
+                onProfile(senderKey, content, fromPrimary = senderDevice == senderKey)
+                // Seine Nodes gelten für das Gerät, das spricht (auf dem Hauptgerät D0 = Konto); ältere Versionen sagen nichts.
+                content.nodes?.let { repo.peerNodes.learn(senderDevice, it, NodeHints.SOURCE_SELF, content.version) }
+            }
+            is Payload.Nodes -> if (!pseudonym) repo.peerNodes.learn(senderDevice, content.nodes, NodeHints.SOURCE_SELF, content.version)
             is Payload.GroupUpdate -> onGroupUpdate(senderKey, content, recipientKey)
             is Payload.GroupLeave -> onGroupLeave(senderKey, content, recipientKey)
             is Payload.Delete -> onDelete(senderKey, content)
@@ -1210,6 +1216,11 @@ class IncomingHandler(
         )
         // Namen der Mitglieder kennen; anonyme bewusst nicht als Kontakt anlegen.
         newMembers.forEach { (key, name) -> if (!repo.identities.isMine(key) && key !in anonymous) repo.ensureContact(key, name) }
+        // Nodes der Mitglieder laut Admin: nur, solange nichts Besseres bekannt ist (NodeHints.merge) – nie für anonyme.
+        u.members.forEach { m ->
+            val key = m.key.takeIf { it.size == 32 }?.toHex() ?: return@forEach
+            if (m.nodes.isNotEmpty() && key !in anonymous && !repo.identities.isMine(key)) repo.peerNodes.learn(key, m.nodes, NodeHints.SOURCE_GROUP, now = now)
+        }
         // Mehrgeräte Phase 7: Was ein anderer Admin geändert hat, trägt seine Version als Uhr – eine ältere eigene Änderung,
         // die noch unterwegs ist, überholt es dann nicht.
         if (clockKeeper != null) {

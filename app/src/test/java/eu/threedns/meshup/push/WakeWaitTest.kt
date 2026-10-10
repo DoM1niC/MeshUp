@@ -74,4 +74,26 @@ class WakeWaitTest {
         assertFalse(WakeWait.due(now - 59 * 60_000L, 9, now))
         assertTrue(WakeWait.due(now - 60 * 60_000L, 9, now))
     }
+
+    @Test
+    fun afterADayWithoutSuccessOnlyEverySixHours() {
+        val now = 100 * WakeWait.LONG_WAIT_MS
+        val first = now - WakeWait.LONG_WAIT_MS - 60_000L
+        assertEquals(WakeWait.LONG_GAP_MS, WakeWait.gap(9, first, now))
+        assertEquals("noch kein Tag", 60 * 60_000L, WakeWait.gap(9, now - 60_000L, now))
+        assertFalse(WakeWait.due(now - 2 * 60 * 60_000L, 9, now, first))
+        assertTrue(WakeWait.due(now - WakeWait.LONG_GAP_MS, 9, now, first))
+    }
+
+    @Test
+    fun wakeMemorySurvivesAsText() {
+        val map = mapOf("a1".repeat(32) to WakeMemory(10, 2, 5, 7), "b2".repeat(32) to WakeMemory(lastWake = 20))
+        assertEquals(map, WakeMemory.decode(WakeMemory.encode(map)))
+        assertEquals(emptyMap<String, WakeMemory>(), WakeMemory.decode(null))
+        assertEquals("Kaputtes überspringen", mapOf("k" to WakeMemory(1, 1, 1, 1)), WakeMemory.decode("k:1:1:1:1;x:y;z:1:2"))
+        val many = (1..WakeMemory.MAX + 50).associate { "k$it" to WakeMemory(lastWake = it.toLong()) }
+        val kept = WakeMemory.decode(WakeMemory.encode(many))
+        assertEquals(WakeMemory.MAX, kept.size)
+        assertTrue("die zuletzt geweckten bleiben", "k${WakeMemory.MAX + 50}" in kept)
+    }
 }

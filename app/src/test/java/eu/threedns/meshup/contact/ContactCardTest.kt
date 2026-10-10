@@ -32,6 +32,18 @@ class ContactCardTest {
     }
 
     @Test
+    fun carriesMeshNodesSoContactsOnOtherNodesCanReachUs() {
+        val card = ContactCard(key, "Anna", listOf("mesh-node1.3xd.eu:47480", "[2001:db8::1]:47480"))
+        val uri = card.toUri()
+        assertEquals(listOf("mesh-node1.3xd.eu:47480", "[2001:db8:0:0:0:0:0:1]:47480"), ContactCard.parse(uri)?.nodes)
+        assertEquals("im Einladungstext gefunden", card.nodes.size, ContactCard.find("Hallo $uri !")?.nodes?.size)
+        // Ohne Nodes bleibt der Link wie bisher; ungültige Nodes fallen weg, die Karte bleibt gültig.
+        assertEquals(ContactCard(key, "Anna").toUri(), ContactCard(key, "Anna", listOf("localhost")).toUri())
+        val broken = ContactCard(key, "Anna").toUri() + "&r=127.0.0.1%2Cnode.example"
+        assertEquals(listOf("node.example:47480"), ContactCard.parse(broken)?.nodes)
+    }
+
+    @Test
     fun rejectsGarbage() {
         assertNull(ContactCard.parse("meshup://add?k=abc&n=x"))
         assertNull(ContactCard.parse("https://example.com"))

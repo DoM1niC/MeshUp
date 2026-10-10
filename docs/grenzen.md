@@ -6,11 +6,18 @@ zurück zur [README](../README.md).
 
 - **Reichweite:** Nachrichten erreichen Kontakte über direkte Verbindungen, über andere
   MeshUp-Geräte im Mesh, über feste Adressen (z. B. VPN) oder über Mesh-Nodes im Internet.
-  Ohne Mesh-Node müssen beide Geräte einander anders erreichen können.
+  Ohne Mesh-Node müssen beide Geräte einander anders erreichen können. Nutzen zwei Kontakte
+  verschiedene Nodes, verbindet sich die App bei Bedarf als Gast mit dem Node des anderen – dazu
+  muss sie seine Nodes kennen (aus seinem QR-Code bzw. Link, seinem Profil oder vom Admin einer
+  gemeinsamen Gruppe). Ältere Versionen nennen ihre Nodes nicht; mit ihnen geht es nur über einen
+  gemeinsamen Node.
 - **Mesh-Nodes und Push** sehen Metadaten: Der Node weiß, welche Schlüssel gerade verbunden
   sind und wer wen beobachtet, der Push-Server, dass ein Gerät geweckt wird – mit FCM also
   Google (über das Token, ohne Absender) und der Mesh-Node, der den Weckruf weiterreicht.
-  Inhalte sieht niemand davon. Alles lässt sich unter Einstellungen > Verbindungen abschalten.
+  Inhalte sieht niemand davon. Geht die App als Gast an den Node eines Kontakts, sieht dieser
+  fremde Node die eigene IP-Adresse und mit wem sie dort einen Tunnel will (nur diese Kontakte,
+  nicht die übrige Kontaktliste). Alles lässt sich unter Einstellungen > Verbindungen abschalten,
+  Gastverbindungen einzeln („Nodes von Kontakten nutzen“).
 - **Push im Schlaf ohne Netz:** Fällt das Internet weg, während MeshUp schläft, merkt Android
   das einer eingefrorenen App nicht sofort; MeshUp sieht im Schlaf etwa alle 15 Minuten nach
   (Android bündelt das, im Ruhemodus seltener). Den Vordergrunddienst aus dem Hintergrund zu

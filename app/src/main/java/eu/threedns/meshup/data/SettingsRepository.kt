@@ -103,6 +103,13 @@ data class AppSettings(
     /** Adressen der Mesh-Nodes ("host:port"). */
     val meshNodes: Set<String> = setOf(RelayTransport.DEFAULT_NODE),
     /**
+     * Kontakte mit anderen Mesh-Nodes erreichen: Teilt man keinen Node, verbindet sich die App bei Bedarf als Gast mit einem
+     * von ihren (mesh.GuestNodes). Der fremde Node sieht dabei die eigene IP-Adresse – deshalb abschaltbar.
+     */
+    val contactNodes: Boolean = true,
+    /** Zuletzt an die Kontakte gemeldete eigene Nodes (kommagetrennt, null = noch nie) – ändern sie sich, gibt es einen Hinweis. */
+    val nodesAnnounced: String? = null,
+    /**
      * Im Hintergrund über Push (UnifiedPush, z. B. ntfy, oder FCM) wecken lassen – unabhängig von [runInBackground]:
      * Push weckt kurz, „Dauerhaft verbunden“ hält die Verbindung (mit Push nur, solange kein Weckruf ankommt).
      */
@@ -294,6 +301,8 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         val manualPeers = stringSetPreferencesKey("manual_peers")
         val meshNodesEnabled = booleanPreferencesKey("mesh_nodes_enabled")
         val meshNodes = stringSetPreferencesKey("mesh_nodes")
+        val contactNodes = booleanPreferencesKey("contact_nodes")
+        val nodesAnnounced = stringPreferencesKey("nodes_announced")
         val pushEnabled = booleanPreferencesKey("push_enabled")
         val pushEndpoint = stringPreferencesKey("push_endpoint")
         val fcmEnabled = booleanPreferencesKey("fcm_enabled")
@@ -387,6 +396,8 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         manualPeers = this[Keys.manualPeers] ?: emptySet(),
         meshNodesEnabled = this[Keys.meshNodesEnabled] ?: true,
         meshNodes = this[Keys.meshNodes] ?: setOf(RelayTransport.DEFAULT_NODE),
+        contactNodes = this[Keys.contactNodes] ?: true,
+        nodesAnnounced = this[Keys.nodesAnnounced],
         pushEnabled = this[Keys.pushEnabled] ?: true,
         pushEndpoint = this[Keys.pushEndpoint],
         fcmEnabled = this[Keys.fcmEnabled] ?: false,
@@ -572,6 +583,11 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
     suspend fun removeMeshNode(address: String) = edit {
         it[Keys.meshNodes] = (it[Keys.meshNodes] ?: setOf(RelayTransport.DEFAULT_NODE)) - address
     }
+
+    suspend fun setContactNodes(v: Boolean) = edit { it[Keys.contactNodes] = v }
+
+    /** Eigene Nodes wurden den Kontakten gemeldet ([AppSettings.nodesAnnounced]). */
+    suspend fun setNodesAnnounced(nodes: String) = edit { it[Keys.nodesAnnounced] = nodes }
     // Die Push-Adresse im Profil hängt nicht daran (nur an Push), das Profil bleibt also, wie es ist.
     suspend fun setRunInBackground(v: Boolean) = edit { it[Keys.background] = v }
 
