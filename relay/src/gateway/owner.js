@@ -24,6 +24,8 @@ const FEATURE_NETWORKS = 32;
 const FEATURE_NET_CALLS = 64;
 
 const KEY = /^[0-9a-f]{64}$/;
+/** „Zuletzt da“ eines Geräts höchstens so oft eigens schreiben. */
+const SEEN_SAVE_MS = 10 * 60 * 1000;
 
 class Owner {
   constructor(file, { now = () => Date.now(), log = () => {} } = {}) {
@@ -31,6 +33,8 @@ class Owner {
     this.now = now;
     this.log = log;
     this.verified = null;
+    /** Gerät → wann lastSeen zuletzt zum Schreiben anstand (seen). */
+    this.seenSaved = new Map();
     this.reverify();
   }
 
@@ -64,7 +68,7 @@ class Owner {
     if (!KEY.test(account)) throw new Error('Konto ungültig');
     this.json.data = { account, boundAt: this.now(), name, list: null, revoked: [], devices: {}, profileVersion: (this.data.profileVersion || 1) + 1 };
     this.verified = null;
-    this.json.flush();
+    this.json.saveNow();
     this.log(`Besitzer gebunden: ${account.slice(0, 12)}`);
   }
 
@@ -72,7 +76,7 @@ class Owner {
     const old = this.account;
     this.json.data = { account: null, boundAt: 0, list: null, revoked: [], devices: {}, profileVersion: (this.data.profileVersion || 1) + 1 };
     this.verified = null;
-    this.json.flush();
+    this.json.saveNow();
     if (old) this.log(`Kopplung mit ${old.slice(0, 12)} aufgehoben`);
   }
 
@@ -128,7 +132,7 @@ class Owner {
       info.kind = dev.kind;
       info.primary = dev.primary;
     }
-    this.json.flush();
+    this.json.saveNow();
     this.log(`Geräteliste Version ${r.list.version} übernommen: ${this.devices().length} Geräte${newly.length ? `, ${newly.length} widerrufen` : ''}`);
     return { changed: true, newlyRevoked: newly };
   }
@@ -162,10 +166,20 @@ class Owner {
     this.json.save();
   }
 
+  /**
+   * Gerät war gerade da. Im Speicher genau; in owners.json nur grob (höchstens alle SEEN_SAVE_MS, sonst mit dem nächsten
+   * Schreiben bzw. beim Beenden) – sonst schrieb jeder Umschlag eines Geräts die Datei neu.
+   */
   seen(key) {
     if (!this.isOwnerDevice(key)) return;
-    this.device(key).lastSeen = this.now();
-    this.json.save();
+    const now = this.now();
+    this.device(key).lastSeen = now;
+    if (now - (this.seenSaved.get(key) || 0) >= SEEN_SAVE_MS) {
+      this.seenSaved.set(key, now);
+      this.json.save();
+    } else {
+      this.json.touch();
+    }
   }
 
   /** Versteht das Gerät die Net*-Payloads (Hello.FEATURE_NETWORKS)? */

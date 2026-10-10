@@ -67,8 +67,9 @@ class Compat {
     return this.data.enabled ?? this.defaultEnabled;
   }
 
+  /** Daten des Kompatibilitätsmodus liegen in hot.json (store.js, GatewayState). */
   save() {
-    this.gw.state.save();
+    this.gw.state.save('hot');
   }
 
   reset() {
@@ -516,21 +517,28 @@ class Compat {
 
   // ---------------------------------------------------------------- Aufräumen
 
+  /** Jede Minute: Unbestätigtes als gescheitert melden, Listen kürzen – gespeichert nur, wenn sich etwas änderte. */
   sweep() {
     const now = this.gw.now();
     for (const [txn, s] of Object.entries(this.data.sent)) {
       if (!s.acked && now - s.at > ACK_TIMEOUT_MS && !this.gw.state.data.outbox[txn]) this.onSendFailed(txn, { code: 'timeout', message: 'keine Bestätigung vom Netz' });
     }
+    let changed = false;
     const trim = (obj, max, at) => {
       const keys = Object.keys(obj);
       if (keys.length <= max) return;
       keys.sort((a, b) => at(obj[a]) - at(obj[b]));
       for (const k of keys.slice(0, keys.length - max)) delete obj[k];
+      changed = true;
     };
     trim(this.data.events, MAX_EVENTS, (e) => e[1]);
     trim(this.data.sent, MAX_SENT, (s) => s.at);
-    for (const [eventId, txn] of Object.entries(this.data.byEvent)) if (!this.data.sent[txn]) delete this.data.byEvent[eventId];
-    this.save();
+    for (const [eventId, txn] of Object.entries(this.data.byEvent)) {
+      if (this.data.sent[txn]) continue;
+      delete this.data.byEvent[eventId];
+      changed = true;
+    }
+    if (changed) this.save();
   }
 }
 

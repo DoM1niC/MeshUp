@@ -45,7 +45,7 @@ class Pairing {
   start({ ttlMs = DEFAULT_TTL_MS, replace = false } = {}) {
     const secret = crypto.randomBytes(SECRET_BYTES);
     this.json.data = { hash: sha256(secret).toString('hex'), expiresAt: this.now() + ttlMs, attempts: 0, replace };
-    this.json.flush();
+    this.json.saveNow();
     return { secret, expiresAt: this.json.data.expiresAt };
   }
 
@@ -64,19 +64,19 @@ class Pairing {
     const ok = Buffer.isBuffer(secret) && secret.length === SECRET_BYTES && crypto.timingSafeEqual(sha256(secret), Buffer.from(p.hash, 'hex'));
     if (!ok) {
       p.attempts += 1;
-      this.json.flush();
+      this.json.saveNow();
       this.log(`Kopplung: falsches Geheimnis (${p.attempts}/${MAX_ATTEMPTS})`);
       return { ok: false, reason: p.attempts >= MAX_ATTEMPTS ? 'Zu viele Fehlversuche – Kopplung neu starten' : 'Geheimnis falsch' };
     }
     const replace = !!p.replace;
     this.json.data = null;
-    this.json.flush();
+    this.json.saveNow();
     return { ok: true, replace };
   }
 
   cancel() {
     this.json.data = null;
-    this.json.flush();
+    this.json.saveNow();
   }
 }
 

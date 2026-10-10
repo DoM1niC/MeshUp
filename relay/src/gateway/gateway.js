@@ -57,7 +57,7 @@ const { NetCallSwitch } = require('./calls');
 const { Bridges, bridgeConfigs, requiredFeature } = require('./bridges');
 const { Peers } = require('./peers');
 const { Waker } = require('./waker');
-const { JsonFile, SeenStore, SentMediaStore, loadIdentity, ensureDir } = require('./store');
+const { GatewayState, SeenStore, SentMediaStore, loadIdentity, ensureDir } = require('./store');
 const translate = require('./translate');
 const { Compat } = require('./compat');
 const { MediaStore, INLINE_MAX, THUMB_MAX } = require('./media');
@@ -121,10 +121,10 @@ const MAX_PRESENCE_CACHE = 2000;
  * (die App zeigt „unterbrochen“) – NetHello.connected bleibt ja wahr. Mit nur einer Bridge sagt das NetHello.connected.
  */
 const BRIDGE_DOWN_MS = 30 * 1000;
-/** state.json: so verzögert speichern – während ein Gerät telefoniert seltener (synchrones Schreiben stockt die Schleife). */
+/** Zustand (state.json, hot.json): so verzögert speichern – während ein Gerät telefoniert seltener (synchrones Schreiben stockt die Schleife). */
 const SAVE_MS = 200;
 const CALL_SAVE_MS = 2000;
-/** Bestätigungen an die Bridge (davor state.json): gebündelt alle 50 ms, während eines Anrufs alle 2 s. */
+/** Bestätigungen an die Bridge (davor links.json): gebündelt alle 50 ms, während eines Anrufs alle 2 s. */
 const ACK_MS = 50;
 const CALL_ACK_MS = 2000;
 /** Diese Netze bekommen Sprachnachrichten als sauberes Ogg Opus (oggopus.js): WhatsApp auf dem iPhone spielt sonst nicht ab. */
@@ -175,7 +175,8 @@ class Gateway {
     this.owner = new Owner(path.join(o.dataDir, 'owners.json'), { now: this.now, log: this.log });
     this.pairing = new Pairing(path.join(o.dataDir, 'pairing.json'), { now: this.now, log: this.log });
     this.seen = new SeenStore(path.join(o.dataDir, 'seen.json'), this.now);
-    this.state = new JsonFile(path.join(o.dataDir, 'state.json'), {});
+    // Spiegel (state.json), heißer Zustand (hot.json) und Stand der Bridge-Links (links.json) – store.js, GatewayState.
+    this.state = new GatewayState(o.dataDir);
     const st = this.state.data;
     st.chats ??= {};
     st.ghosts ??= {};
@@ -188,14 +189,14 @@ class Gateway {
     if (st.sentMedia) {
       for (const [txn, m] of Object.entries(st.sentMedia)) if (m?.inner) this.sentMedia.put(txn, m.inner, m.at || this.now());
       delete st.sentMedia;
-      this.state.flush();
+      this.state.saveNow();
     }
     // Umfragen in Netz-Chats (P7): Options-IDs des Netzes je Umfrage (Ereignis-ID bzw. txn) – Stimmen tragen dort IDs,
     // in MeshUp den Index der Antwort.
     st.polls ??= {};
     // Bridges: Zustand je Bridge, Altzustand einer Bridge wird übernommen (bridges.js, migrate).
-    this.bridges = new Bridges({ st, configs: bridgeConfigs(o), save: () => this.state.save(), log: this.log });
-    if (this.bridges.migrated) this.state.flush();
+    this.bridges = new Bridges({ st, configs: bridgeConfigs(o), save: () => this.state.save('mirror'), log: this.log });
+    if (this.bridges.migrated) this.state.saveNow();
     /** Medien-URI → Bridge (Profil- und Gruppenbilder aus dem Spiegel; nur im Speicher). */
     this.uriBridge = new Map();
     for (const [id, c] of Object.entries(st.chats)) this.noteAvatar(c?.avatar, this.bridges.forChat(id));
@@ -249,9 +250,10 @@ class Gateway {
         state: conn.data.link,
         name: this.bridges.multi ? conn.name : '',
         title: () => conn.title,
+        // Nur Instanz und seq, sofort (vor dem ack): links.json, nicht der ganze Spiegel.
         saveState: (s) => {
           conn.data.link = s;
-          this.state.flush();
+          this.state.saveLinks();
         },
         onDurable: (msg) => this.onBridgeDurable(conn, msg),
         onSnapshotItem: (msg) => this.onBridgeDurable(conn, msg, { snapshot: true }),
@@ -368,7 +370,7 @@ class Gateway {
       conn.link.stop();
     }
     this.waker.close();
-    this.state.flush();
+    this.state.close();
     this.owner.json.flush();
     this.seen.json.flush();
   }
@@ -855,7 +857,7 @@ class Gateway {
     }
     if (outcome === 'hold') {
       this.state.data.held[id] = { ackSecret: opened.ackSecret.toString('hex'), expiresAt: env.expiresAt, at: now };
-      this.state.save();
+      this.state.save('hot');
       return;
     }
     this.ack(id, opened.ackSecret, env.expiresAt);
@@ -871,7 +873,7 @@ class Gateway {
     const h = this.state.data.held[id];
     if (!h) return;
     delete this.state.data.held[id];
-    this.state.save();
+    this.state.save('hot');
     this.ack(id, Buffer.from(h.ackSecret, 'hex'), h.expiresAt);
   }
 
@@ -1164,7 +1166,7 @@ class Gateway {
       stage: 'media',
       ...(album ? { album: { id: album.id, index: album.index } } : {}),
     };
-    this.state.save();
+    this.state.save('hot');
     this.uploadMedia(p.txn);
   }
 
@@ -1198,7 +1200,7 @@ class Gateway {
         }
         o.content = translate.payloadToContent(inner, null, { ...this.sendOptions(conn), previewImage });
         o.stage = 'send';
-        this.state.save();
+        this.state.save('hot');
         this.uploading.delete(txn);
         this.trySend(txn);
         return;
@@ -1247,7 +1249,7 @@ class Gateway {
       o.stage = 'send';
       // Für das Echo an die anderen eigenen Geräte: die Nachricht, wie dieses Gerät sie geschickt hat (dieselbe Datei).
       this.sentMedia.put(txn, o.inner);
-      this.state.save();
+      this.state.save('hot');
       this.log(`Medium für ${String(txn).slice(0, 8)} bei der Bridge (${uploaded.kind}, ${uploaded.size} Byte)`);
       this.uploading.delete(txn);
       this.trySend(txn);
@@ -1258,7 +1260,7 @@ class Gateway {
         return;
       }
       delete this.state.data.outbox[txn];
-      this.state.save();
+      this.state.save('hot');
       this.releaseAlbum(o);
       this.log(`Medium für ${String(txn).slice(0, 8)} gescheitert: ${err.message}`);
       this.deliver({ forNet: { $type: 'net-ack', chatId: o.chatId, ok: false, txn, error: { code: err.code || 'internal', message: err.message, retryable: false } }, forCompat: null });
@@ -1365,7 +1367,7 @@ class Gateway {
     }
     this.log(`Sendung ${String(txn).slice(0, 8)} (${content.type}) von Gerät ${String(device).slice(0, 8)}${compat ? ', Kompatibilitätsmodus' : ''}${this.bridges.multi ? ` an „${conn.name}“` : ''}`);
     this.state.data.outbox[txn] = { chatId, bridge: conn.name, content, login, device, compat, at: this.now(), tries: 0 };
-    this.state.save();
+    this.state.save('hot');
     this.trySend(txn);
   }
 
@@ -1375,7 +1377,7 @@ class Gateway {
     const conn = this.bridges.forChat(o.chatId) || this.bridges.legacy;
     if (conn) {
       o.bridge = conn.name;
-      this.state.save();
+      this.state.save('hot');
     }
     return conn;
   }
@@ -1395,18 +1397,18 @@ class Gateway {
       .then(
         (data) => {
           delete this.state.data.outbox[txn];
-          this.state.save();
+          this.state.save('hot');
           this.releaseAlbum(o);
           this.compat.onSendAccepted(txn, data?.eventId, !!data?.duplicate);
         },
         (err) => {
           o.inFlight = false;
           if (err.retryable && o.tries < 20) {
-            this.state.save();
+            this.state.save('hot');
             return; // beim nächsten Verbinden bzw. im Aufräumen erneut
           }
           delete this.state.data.outbox[txn];
-          this.state.save();
+          this.state.save('hot');
           this.releaseAlbum(o);
           this.log(`net.send ${txn.slice(0, 8)} abgelehnt: ${err.message}`);
           const error = { code: err.code, message: err.message, retryable: false };
@@ -1457,7 +1459,7 @@ class Gateway {
     const next = { ...b, features: hello.features || [], ...(calls ? { calls } : {}) };
     const changed = JSON.stringify(conn.data.hello) !== JSON.stringify(next);
     conn.data.hello = next;
-    this.state.save();
+    if (changed) this.state.save('mirror');
     const which = this.bridges.multi ? `Die ${conn.title} („${conn.name}“)` : 'Die Bridge';
     // Die Geräte kennen nur EINEN Besitzer (netHello: der der ersten Bridge). Nennt eine weitere Bridge einen anderen, fehlt
     // in ihren Chats der eigene Eintrag – die App zeigt dort „kein Mitglied“. Das wiegt schwerer als ein Besitzer, der nicht
@@ -1544,8 +1546,10 @@ class Gateway {
         const old = st.logins[b.login];
         this.bridges.claimLogin(conn, b.login, b.network);
         st.logins[b.login] = b;
-        this.state.save();
-        if (!snapshot || JSON.stringify(old) !== JSON.stringify(b)) this.deliver({ forNet: translate.netState(b), forCompat: null, kind: 'net' });
+        // Den Spiegel nur schreiben, wenn sich etwas änderte (er ist groß).
+        const changed = JSON.stringify(old) !== JSON.stringify(b);
+        if (changed) this.state.save('mirror');
+        if (!snapshot || changed) this.deliver({ forNet: translate.netState(b), forCompat: null, kind: 'net' });
         this.compat.onLoginState(old, b);
         break;
       }
@@ -1553,22 +1557,24 @@ class Gateway {
         const old = st.chats[b.chatId];
         st.chats[b.chatId] = b;
         this.noteAvatar(b.avatar, conn);
-        this.state.save();
-        if (JSON.stringify(old) !== JSON.stringify(b)) this.deliver({ forNet: translate.netChat(b), forCompat: null, kind: 'net' });
+        if (JSON.stringify(old) === JSON.stringify(b)) break;
+        this.state.save('mirror');
+        this.deliver({ forNet: translate.netChat(b), forCompat: null, kind: 'net' });
         break;
       }
       case 'net.chat.gone':
+        if (b.chatId in st.chats) this.state.save('mirror');
         delete st.chats[b.chatId];
         this.bridges.forgetChat(b.chatId);
-        this.state.save();
         this.deliver({ forNet: { $type: 'net-chat-gone', chatId: b.chatId, reason: b.reason ?? null }, forCompat: null, kind: 'net' });
         break;
       case 'net.ghost': {
         const old = st.ghosts[b.ghostId];
         st.ghosts[b.ghostId] = b;
         this.noteAvatar(b.avatar, conn);
-        this.state.save();
-        if (JSON.stringify(old) !== JSON.stringify(b)) this.deliver({ forNet: translate.netGhost(b), forCompat: null, kind: 'net' });
+        if (JSON.stringify(old) === JSON.stringify(b)) break;
+        this.state.save('mirror');
+        this.deliver({ forNet: translate.netGhost(b), forCompat: null, kind: 'net' });
         break;
       }
       case 'net.event':
@@ -1630,7 +1636,7 @@ class Gateway {
       keys.sort((a, b) => polls[a].at - polls[b].at);
       for (const k of keys.slice(0, keys.length - MAX_POLLS)) delete polls[k];
     }
-    this.state.save();
+    this.state.save('hot');
   }
 
   pollIds(id) {
@@ -2027,7 +2033,9 @@ class Gateway {
     this.seen.sweep();
     const now = this.now();
     for (const [id, h] of Object.entries(this.state.data.held)) {
-      if (h.expiresAt <= now) delete this.state.data.held[id];
+      if (h.expiresAt > now) continue;
+      delete this.state.data.held[id];
+      this.state.save('hot');
     }
     this.compat.sweep();
     for (const id of this.handed.keys()) if (!this.queue.entry(id)) this.handed.delete(id);
@@ -2037,7 +2045,7 @@ class Gateway {
       // Für eine Bridge, die nicht mehr eingerichtet ist: nach UPLOAD_DEADLINE_MS aufgeben (sonst läge sie ewig).
       if (o.bridge && !this.bridges.get(o.bridge) && now - (o.at || 0) > UPLOAD_DEADLINE_MS) {
         delete this.state.data.outbox[txn];
-        this.state.save();
+        this.state.save('hot');
         const error = { code: 'network_error', message: `Bridge „${o.bridge}“ ist nicht mehr eingerichtet`, retryable: false };
         this.deliver({ forNet: { $type: 'net-ack', chatId: o.chatId, ok: false, txn, error }, forCompat: null });
         this.compat.onSendFailed(txn, error);
