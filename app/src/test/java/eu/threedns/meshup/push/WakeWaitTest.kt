@@ -61,4 +61,17 @@ class WakeWaitTest {
         assertFalse(WakeWait.waiting(setOf(anna), lastWakeSentAt = 0, now = now))
         assertFalse(WakeWait.waiting(emptySet(), lastWakeSentAt = now, now = now))
     }
+
+    @Test
+    fun rewakeGapsGrowAndAreDue() {
+        // Erster Weckruf nach 30 s, danach 2, 5, 15, 30 Minuten und dann stündlich.
+        assertEquals(30_000L, WakeWait.gap(0))
+        assertEquals(listOf(2L, 5L, 15L, 30L, 60L, 60L), (1..6).map { WakeWait.gap(it) / 60_000L })
+        val now = 10_000_000L
+        assertTrue("noch nie geweckt", WakeWait.due(null, 0, now))
+        assertFalse(WakeWait.due(now - 60_000L, 1, now))
+        assertTrue(WakeWait.due(now - 2 * 60_000L, 1, now))
+        assertFalse(WakeWait.due(now - 59 * 60_000L, 9, now))
+        assertTrue(WakeWait.due(now - 60 * 60_000L, 9, now))
+    }
 }

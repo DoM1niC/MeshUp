@@ -22,6 +22,9 @@ enum class Grace {
 
     /** Geplante Nachricht, beendete Umfrage, fertiges Video. */
     SCHEDULED,
+
+    /** Prüfung im Schlaf: Nachrichten warten auf schlafende Kontakte (MeshController.deliverPending). */
+    PENDING,
 }
 
 /**
@@ -71,6 +74,7 @@ object AwakeTexts {
         Grace.RESTART -> R.string.awake_grace_restart
         Grace.BOOT -> R.string.awake_grace_boot
         Grace.SCHEDULED -> R.string.awake_grace_scheduled
+        Grace.PENDING -> R.string.awake_grace_pending
         null -> R.string.awake_grace
     }
 

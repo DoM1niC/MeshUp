@@ -135,6 +135,21 @@ class PushManager(
     /** Push für den Hintergrund nutzbar: eingeschaltet, im Hintergrund erreichbar und eine Adresse (ntfy oder FCM). */
     val active: Boolean get() = settings.settings.value.advertisedPushEndpoint != null
 
+    /**
+     * Ist für einen schlafenden Kontakt mit wartenden Nachrichten ein erneuter Weckruf fällig? Für die Prüfung im Schlaf
+     * (MeshController.onPeriodicCheck): Der Mesh-Node bewahrt nichts auf, und schläft auch diese App, wartet die Nachricht
+     * sonst, bis jemand MeshUp öffnet.
+     */
+    fun rewakeDue(now: Long = System.currentTimeMillis()): Boolean {
+        val eps = endpoints.value
+        return sleepers.value.any { key -> key in eps && WakeWait.due(lastWake[key], wakeCount[key] ?: 0, now) }
+    }
+
+    /** Schlafende Kontakte mit wartenden Nachrichten jetzt wecken, soweit ihr Abstand um ist (sonst erst im 30-s-Takt). */
+    fun wakeSleepersNow() {
+        sleepers.value.forEach { maybeWake(it) }
+    }
+
     /** Wartet noch etwas auf Kontakte, die wir eben geweckt haben ([WakeWait.STAY_MS])? */
     fun waitingForWoken(): Boolean = WakeWait.waiting(sleepers.value, lastWakeSentAt, System.currentTimeMillis())
 
@@ -382,15 +397,14 @@ class PushManager(
 
     /**
      * Wartende Nachricht: wecken, danach mit wachsenden Abständen erneut, bis er abgeholt hat. Neues fängt die Abstände
-     * wieder kurz an – aber höchstens ein Weckruf alle [MIN_REWAKE_MS] (mehrere Nachrichten hintereinander: einer; die
+     * wieder kurz an – aber höchstens ein Weckruf alle [WakeWait.MIN_REWAKE_MS] (mehrere Nachrichten hintereinander: einer; die
      * Prüfung alle [RETRY_CHECK_MS] holt ihn nach).
      */
     private fun maybeWake(key: String) {
         val url = endpoints.value[key] ?: return
         val now = System.currentTimeMillis()
         val count = wakeCount[key] ?: 0
-        val gap = if (count == 0) MIN_REWAKE_MS else BACKOFF_MS[minOf(count - 1, BACKOFF_MS.lastIndex)]
-        if (now - (lastWake[key] ?: 0) < gap) return
+        if (!WakeWait.due(lastWake[key], count, now)) return
         lastWake[key] = now
         wakeCount[key] = count + 1
         scope.launch { post(key, url) }
@@ -452,10 +466,6 @@ class PushManager(
         private const val MIN_WAKE_GAP_MS = 5_000L
         private const val RETRY_CHECK_MS = 30_000L
 
-        /** Höchstens so oft ein Weckruf an dasselbe Gerät, auch wenn Neues die Abstände wieder kurz anfangen lässt. */
-        private const val MIN_REWAKE_MS = 30_000L
-        /** Abstände zwischen wiederholten Weckrufen an denselben Kontakt. */
-        private val BACKOFF_MS = longArrayOf(2 * 60_000L, 5 * 60_000L, 15 * 60_000L, 30 * 60_000L, 60 * 60_000L)
 
         /**
          * Nur https-Adressen mit richtigem Hostnamen – sonst könnte ein Kontakt Anfragen ins eigene Netz lenken.

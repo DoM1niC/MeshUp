@@ -28,6 +28,18 @@ object WakeWait {
     /** So lange bleibt die App nach einem Weckruf wach, damit der Geweckte abholen kann. */
     const val STAY_MS = 90_000L
 
+    /** Höchstens so oft ein Weckruf an dasselbe Gerät, auch wenn Neues die Abstände wieder kurz anfangen lässt. */
+    const val MIN_REWAKE_MS = 30_000L
+
+    /** Abstände zwischen wiederholten Weckrufen an denselben Kontakt. */
+    val BACKOFF_MS = longArrayOf(2 * 60_000L, 5 * 60_000L, 15 * 60_000L, 30 * 60_000L, 60 * 60_000L)
+
+    /** Abstand bis zum nächsten Weckruf an ein Gerät, das schon [count]-mal geweckt wurde. */
+    fun gap(count: Int): Long = if (count <= 0) MIN_REWAKE_MS else BACKOFF_MS[minOf(count - 1, BACKOFF_MS.lastIndex)]
+
+    /** Ist der nächste Weckruf fällig ([lastWake] = letzter, null = noch keiner, [count] = wie viele bisher)? */
+    fun due(lastWake: Long?, count: Int, now: Long): Boolean = now - (lastWake ?: 0) >= gap(count)
+
     /** Geräte, die geweckt werden: Inhalte warten (nicht nur Bestätigungen), nicht verbunden ([linked]), per Push weckbar. */
     fun sleepers(pending: List<PendingDevice>, linked: Set<String>, wakeable: Set<String>): Set<String> =
         pending.filter { !it.receiptOnly && it.device !in linked && it.device in wakeable }.mapTo(HashSet()) { it.device }

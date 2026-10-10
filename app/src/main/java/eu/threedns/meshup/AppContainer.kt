@@ -847,10 +847,27 @@ class MeshController(private val c: AppContainer) {
             // Vielleicht ist das Handy wieder im Netz eines verknüpften Computers (WLAN gewechselt), ohne dass er
             // geweckt hat – kurz versuchen; verbunden hält onDesktopConnected die App wach.
             if (c.desktop.tryBriefly(DESKTOP_PROBE_MS)) Log.i(TAG, "Prüfung im Schlaf: Computer wieder erreichbar")
+            if (asleep && c.push.rewakeDue()) deliverPending()
         } finally {
             // Verbunden meldet sich der Computer über einen eigenen Rückruf (onDesktopConnected) – kurz danach noch zählen.
             checkingUntil = System.currentTimeMillis() + CHECK_TAIL_MS
         }
+    }
+
+    /**
+     * Nachrichten warten auf Kontakte, die schlafen (Prüfung im Schlaf): Der Mesh-Node bewahrt nichts auf, und kam der
+     * Kontakt nach dem ersten Weckruf nicht (Handy im Tiefschlaf, Weckruf verspätet), schlief auch diese App wieder ein –
+     * die Nachricht blieb mit der Uhr liegen, bis jemand MeshUp öffnete. Jetzt kurz verbinden: PushManager weckt den
+     * Kontakt erneut (wachsende Abstände, WakeWait.gap), SleepPolicy hält die App wach, bis er abgeholt hat (höchstens
+     * WakeWait.STAY_MS nach dem Weckruf). Ohne Vordergrunddienst – der Auftrag hält den Prozess so lange wach.
+     */
+    private suspend fun deliverPending() {
+        Log.i(TAG, "Prüfung im Schlaf: Nachrichten warten auf schlafende Kontakte – verbinden und erneut wecken")
+        woke(WakeLog.Trigger.CHECK)
+        c.engine.start()
+        c.push.wakeSleepersNow()
+        stayAwake(PENDING_GRACE_MS, Grace.PENDING)
+        withTimeoutOrNull(PENDING_HOLD_MS) { while (!asleep) delay(2_000) }
     }
 
     // ---------------------------------------------------------------- schlafen
@@ -953,6 +970,12 @@ class MeshController(private val c: AppContainer) {
         const val BACKGROUND_GRACE_MS = 30_000L
         const val WAKE_MS = 60_000L
         const val BOOT_GRACE_MS = 60_000L
+
+        /** Schonfrist für wartende Nachrichten: Mesh-Node verbinden und den Kontakt wecken (danach WOKEN_CONTACTS). */
+        const val PENDING_GRACE_MS = 30_000L
+
+        /** So lange hält die Prüfung im Schlaf den Prozess höchstens für wartende Nachrichten wach (der Auftrag darf 10 min). */
+        const val PENDING_HOLD_MS = 4 * 60_000L
         const val CHECK_MS = 10_000L
 
         /** Internet so lange weg, bevor eine schlafende Engine aufwacht (Netzwechsel überbrücken). */

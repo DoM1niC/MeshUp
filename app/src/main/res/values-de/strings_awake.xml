@@ -12,6 +12,7 @@
     <string name="awake_grace_restart">Schonfrist nach Neustart durch Android (noch %1$s)</string>
     <string name="awake_grace_boot">Schonfrist nach dem Start des Handys (noch %1$s)</string>
     <string name="awake_grace_scheduled">Schonfrist nach geplanter Nachricht (noch %1$s)</string>
+    <string name="awake_grace_pending">Schonfrist für wartende Nachrichten (noch %1$s)</string>
     <string name="awake_call">Ein Anruf läuft</string>
     <string name="awake_radio">Das Funkgerät hört im Hintergrund mit</string>
     <string name="awake_sos">Dein Notruf läuft</string>

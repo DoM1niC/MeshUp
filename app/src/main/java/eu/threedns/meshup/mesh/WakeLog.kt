@@ -37,7 +37,7 @@ class WakeLog(
         /** Der exakte Wecker (WakeAlarm), aus dem der Dienst starten darf. */
         ALARM,
 
-        /** Die Prüfung im Schlaf (OfflineCheckJob): kein Internet bzw. Computer wieder erreichbar. */
+        /** Die Prüfung im Schlaf (OfflineCheckJob): kein Internet, Computer wieder erreichbar bzw. Nachrichten warten. */
         CHECK,
 
         /** Die App wurde geöffnet. */

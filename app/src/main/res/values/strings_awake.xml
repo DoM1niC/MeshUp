@@ -12,6 +12,7 @@
     <string name="awake_grace_restart">Grace period after a restart by Android (%1$s left)</string>
     <string name="awake_grace_boot">Grace period after the phone started (%1$s left)</string>
     <string name="awake_grace_scheduled">Grace period after a scheduled message (%1$s left)</string>
+    <string name="awake_grace_pending">Grace period for waiting messages (%1$s left)</string>
     <string name="awake_call">A call is in progress</string>
     <string name="awake_radio">The walkie-talkie is listening in the background</string>
     <string name="awake_sos">Your emergency alert is active</string>
