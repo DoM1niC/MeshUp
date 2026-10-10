@@ -13,13 +13,18 @@
  *    was niemand ansehen will, und ein Medium wird für alle eigenen Geräte nur einmal geholt.
  *  - **Netz → Geräte, klein:** Bilder, Sticker und Sprachnachrichten bis 600 KiB holt das Gateway sofort und legt sie in
  *    die Nachricht (wie MeshUp-Chats), mit Maßen bzw. Dauer und Wellenform; das macht gateway.js mit fetchBytes.
+ *  - **Netz → Geräte, Größe unbekannt:** holt das Gateway gleich ganz (fetchToStore, bis 64 MiB) – blockweise verschlüsselt
+ *    auf die Platte wie doFetch, nicht in den Speicher; wird es größer, bricht es ab (media.get max).
  *  - **Geräte → Netz:** Schickt ein Gerät ein Medium als Datei-Angebot (Video, große Datei, lange Sprachnachricht), lädt
  *    das Gateway die Blöcke wie jeder Empfänger von diesem Gerät (FILE_QUERY/REQUEST, Prüfsummen aus dem Angebot), danach
- *    reicht gateway.js die Datei per media.put an die Bridge.
+ *    reicht gateway.js die Datei per media.put an die Bridge – blockweise aus dem Speicher entschlüsselt (plainChunks),
+ *    ohne Klartext auf der Platte. Kommt vom Gerät 10 min lang nichts (während es verbunden ist) bzw. bis zur Frist der
+ *    Sendung nicht alles, scheitert das Hochladen (tick).
  *  - **Speicher:** <data>/media/blobs/<fileId>.bin in der Block-Anordnung von FileTransfers (Block i an i·(Blockgröße+16)),
  *    Index in media.json. Begrenzt (Standard 2 GiB, das am längsten Ungenutzte fliegt zuerst) und mit Ablauf (Standard
  *    14 Tage ohne Abruf). Ein verdrängtes Medium lässt sich wieder holen, solange das Netz es hat – das Angebot bleibt
- *    gültig (Index-Einträge leben 120 Tage).
+ *    gültig, bis es 30 Tage niemand mehr wollte (NO_BLOB_TTL_MS). „Zuletzt benutzt“ steht nur im Speicher und geht alle
+ *    zehn Minuten (sweep) bzw. beim Beenden in media.json – früher schrieb jedes FILE_QUERY die ganze Datei.
  *  - **Profil- und Gruppenbilder** holt das Gateway auf Anfrage eines Geräts (NetCommand „avatar“) und hält sie ebenfalls
  *    im Speicher, damit nicht jedes Gerät WhatsApp fragt.
  *  - **Mehrere Bridges** (bridges.js): Medien-URIs gelten nur bei der Bridge, die sie ausgegeben hat (signiert mit ihrem
@@ -30,6 +35,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { JsonFile, ensureDir } = require('./store');
+const { ByteQueue } = require('./bytequeue');
 const { FrameType } = require('../mesh/securelink');
 
 const KiB = 1024;
@@ -38,7 +44,14 @@ const MiB = 1024 * KiB;
 const INLINE_MAX = 600 * KiB;
 /** Vorschaubilder in Datei-Angeboten (die App nimmt bis 200 KiB). */
 const THUMB_MAX = 160 * KiB;
-const AVATAR_MAX = 768 * KiB;
+/**
+ * Profil- und Gruppenbilder gehen als Base64 im NetResult (ein Drittel mehr) in einem Umschlag (Envelope.MAX_SIZE 768 KiB):
+ * Über ~575 KiB passte es nicht mehr – das Bild blieb im Speicher, und jeder Versuch scheiterte wieder. 512 KiB ergeben
+ * ~683 KiB Base64 samt Rest, mit Luft.
+ */
+const AVATAR_MAX = 512 * KiB;
+/** Zu große Profilbilder: so lange nicht erneut bei der Bridge fragen. */
+const AVATAR_REFUSE_MS = 60 * 60 * 1000;
 /** Größte Datei (FileTransfers.MAX_SIZE ist 2 GiB, WhatsApp nimmt bis 2000 MiB). */
 const MAX_FILE = 2000 * MiB;
 const MIN_CHUNK = 256 * KiB;
@@ -46,12 +59,23 @@ const MAX_CHUNK = 512 * KiB;
 const MAX_QUERY = 256;
 const MAX_REQUEST = 16;
 const ANNOUNCE_EVERY = 4;
+/** Index-Einträge leben höchstens so lange (seit der letzten Nutzung). */
 const INDEX_TTL_MS = 120 * 24 * 3600 * 1000;
+/**
+ * Einträge ohne Blob (nie abgerufen bzw. verdrängt) so lange nach der letzten Nutzung: Die meisten Angebote im Verlauf will
+ * nie jemand – bei 120 Tagen wuchs media.json auf viele MB, und jede Änderung schrieb alles neu.
+ */
+const NO_BLOB_TTL_MS = 30 * 24 * 3600 * 1000;
 /** Ein Gerät, das nach einer abgelaufenen Datei fragt, erfährt das höchstens so oft. */
 const PROBLEM_REPEAT_MS = 60 * 1000;
 /** Hochladen vom Gerät: so viele Blöcke gleichzeitig angefragt (wie INFLIGHT_LAN der App). */
 const UPLOAD_INFLIGHT = 8;
 const UPLOAD_REQUEST_TIMEOUT_MS = 20000;
+/** Hochladen vom Gerät: so lange ohne neuen Block, während es verbunden ist, dann scheitert es. */
+const UPLOAD_STALL_MS = 10 * 60 * 1000;
+/** Medium ohne Größe (fetchToStore) bzw. auf Abruf (doFetch): Gesamtfrist trotz Frist je Block. */
+const STORE_FETCH_TOTAL_MS = 10 * 60 * 1000;
+const FETCH_TOTAL_MS = 60 * 60 * 1000;
 
 /** Blockgröße wie FileTransfers.chunkSizeFor: 256 KiB, bei sehr großen Dateien mehr – höchstens 4096 Blöcke. */
 function chunkSizeFor(size) {
@@ -159,6 +183,11 @@ class MediaError extends Error {
   }
 }
 
+/** Fehler des Bridge-Links (LinkError) bzw. von onChunk als MediaError (code und retryable bleiben). */
+function asMediaError(err) {
+  return err instanceof MediaError ? err : new MediaError(err?.code || 'internal', err?.message, !!err?.retryable);
+}
+
 /** Bridge nicht da: Fehler, der sie nennt („Bridge für Snapchat nicht verbunden“). */
 function notConnected(bridge) {
   return new MediaError('network_error', `${bridge?.title || 'Bridge'} nicht verbunden`, true);
@@ -168,9 +197,10 @@ class MediaStore {
   /**
    * @param {{dir: string, bridge: (name?: string|null, uri?: string) => import('./bridgelink').BridgeLink|null, maxBytes?: number, ttlMs?: number,
    *          now?: () => number, log?: Function, sendFrame: (device: string, type: number, body: Buffer) => boolean,
-   *          onProblem?: (device: string, fileId: string, error: object|null) => void}} o
+   *          onProblem?: (device: string, fileId: string, error: object|null) => void, connected?: (device: string) => boolean}} o
+   *   connected: Ist das Gerät gerade verbunden? (Hochladen: Stille zählt nur dann als „hängt“.)
    */
-  constructor({ dir, bridge, maxBytes = 2048 * MiB, ttlMs = 14 * 24 * 3600 * 1000, now = () => Date.now(), log = () => {}, sendFrame, onProblem = () => {} }) {
+  constructor({ dir, bridge, maxBytes = 2048 * MiB, ttlMs = 14 * 24 * 3600 * 1000, now = () => Date.now(), log = () => {}, sendFrame, onProblem = () => {}, connected = () => true }) {
     this.dir = dir;
     this.blobs = path.join(dir, 'blobs');
     ensureDir(this.blobs);
@@ -181,6 +211,7 @@ class MediaStore {
     this.log = log;
     this.sendFrame = sendFrame;
     this.onProblem = onProblem;
+    this.connected = connected;
     this.index = new JsonFile(path.join(dir, 'media.json'), {}, { delayMs: 1000 });
     this.index.data.files ??= {};
     this.index.data.avatars ??= {};
@@ -194,8 +225,14 @@ class MediaStore {
     this.problemSent = new Map();
     /** fileId → laufendes Hochladen vom Gerät (siehe receiveOffer). */
     this.uploads = new Map();
+    /** fileId → Zahl der Leser (fertiger Upload, der gerade zur Bridge geht): nicht verdrängen. */
+    this.pinned = new Map();
+    /** Profilbild (Schlüssel) → bis wann es als zu groß gilt (nicht erneut holen). */
+    this.avatarRefused = new Map();
     // Abrufe, die beim Beenden liefen, gelten als unterbrochen.
     for (const e of Object.values(this.index.data.files)) if (e.state === 'fetching') e.state = 'idle';
+    // Klartext entschlüsselter Uploads (frühere Versionen legten ihn hier ab, bis zu 24 h): weg damit.
+    fs.rmSync(path.join(dir, 'plain'), { recursive: true, force: true });
   }
 
   // ---------------------------------------------------------------- Index
@@ -330,37 +367,119 @@ class MediaStore {
 
   /**
    * Medium klein ganz holen (Inline, Vorschaubild, Profilbild) – von der Bridge bridge (Name), sonst der, die der Resolver
-   * für die URI nennt. Wirft MediaError (code wie der Bridge-Link).
+   * für die URI nennt. Wirft MediaError (code wie der Bridge-Link). timeoutMs: Frist je Block, totalMs: insgesamt (Standard
+   * doppelt so lang). Größer als max: Abbruch mit too_large – die Bridge erfährt max (media.get) und hört dann selbst auf;
+   * eine ältere, die das Feld nicht kennt, streamt weiter, aber das Gateway hört nicht mehr zu.
    */
-  async fetchBytes(uri, { max = INLINE_MAX, request = false, noRequest = true, timeoutMs = 30000, bridge: from = null } = {}) {
+  async fetchBytes(uri, { max = INLINE_MAX, request = false, noRequest = true, timeoutMs = 30000, totalMs = 2 * timeoutMs, bridge: from = null } = {}) {
     const bridge = this.bridge(from, uri);
     if (!bridge?.connected) throw notConnected(bridge);
     const parts = [];
     let total = 0;
     let mime = '';
-    let tooLarge = false;
+    const tooLarge = () => new MediaError('too_large', `größer als ${max} Byte`);
     try {
-      await bridge.request('media.get', { uri, ...(request ? { request: true } : noRequest ? { noRequest: true } : {}) }, {
+      await bridge.request('media.get', { uri, max, ...(request ? { request: true } : noRequest ? { noRequest: true } : {}) }, {
         timeoutMs,
+        totalMs,
         idle: true,
         onChunk: (c) => {
           if (c.mime) mime = c.mime;
-          if (c.size > max) tooLarge = true;
-          if (tooLarge) return;
+          if (c.size > max) throw tooLarge();
           const data = Buffer.from(c.data || []);
           total += data.length;
-          if (total > max) {
-            tooLarge = true;
-            return;
-          }
+          if (total > max) throw tooLarge();
           parts.push(data);
         },
       });
     } catch (err) {
-      throw new MediaError(err.code || 'internal', err.message, !!err.retryable);
+      throw asMediaError(err);
     }
-    if (tooLarge) throw new MediaError('too_large', `größer als ${max} Byte`);
     return { bytes: Buffer.concat(parts), mime };
+  }
+
+  /**
+   * Medium ohne bekannte Größe ganz holen – blockweise verschlüsselt auf die Platte (wie doFetch), mit Prüfsummen, nicht in
+   * den Speicher; größer als max: Abbruch (too_large). Liefert den fertigen Index-Eintrag (für offerOf).
+   * meta: {uri, name, mime, width, height, durationMs, chatId, eventId, bridge}
+   */
+  async fetchToStore(meta, { max, timeoutMs = 120000, totalMs = STORE_FETCH_TOTAL_MS, bridge: from = null } = {}) {
+    const bridge = this.bridge(from ?? meta.bridge, meta.uri);
+    if (!bridge?.connected) throw notConnected(bridge);
+    // Bis 1 GiB ist die Blockgröße fest (chunkSizeFor), auch ohne die Größe vorher zu kennen.
+    if (!(max > 0) || max > 4096 * MIN_CHUNK) throw new MediaError('bad_request', `Grenze ${max} ungültig`);
+    const chunkSize = MIN_CHUNK;
+    const fileId = crypto.randomBytes(16).toString('hex');
+    const key = crypto.randomBytes(32);
+    const idBytes = Buffer.from(fileId, 'hex');
+    const file = this.blobPath(fileId);
+    const hashes = [];
+    const pending = new ByteQueue();
+    let index = 0;
+    let total = 0;
+    let mime = '';
+    let ok = false;
+    const tooLarge = () => new MediaError('too_large', `größer als ${max} Byte`);
+    const fd = fs.openSync(file, 'w', 0o600);
+    const writeBlock = (plain) => {
+      const enc = sealChunk(key, idBytes, index, plain);
+      fs.writeSync(fd, enc, 0, enc.length, index * (chunkSize + 16));
+      hashes.push(crypto.createHash('sha256').update(enc).digest());
+      index++;
+    };
+    try {
+      await bridge.request('media.get', { uri: meta.uri, max, noRequest: true }, {
+        timeoutMs,
+        totalMs,
+        idle: true,
+        onChunk: (c) => {
+          if (c.mime) mime = c.mime;
+          if (c.size > max) throw tooLarge();
+          const data = Buffer.from(c.data || []);
+          total += data.length;
+          if (total > max) throw tooLarge();
+          pending.push(data);
+          while (pending.length >= chunkSize) writeBlock(pending.take(chunkSize));
+        },
+      });
+      if (pending.length) writeBlock(pending.take(pending.length));
+      if (!total) throw new MediaError('internal', 'Medium leer');
+      ok = true;
+    } catch (err) {
+      throw asMediaError(err);
+    } finally {
+      fs.closeSync(fd);
+      if (!ok) fs.rmSync(file, { force: true });
+    }
+    const e = {
+      fileId,
+      key: key.toString('hex'),
+      name: safeName(meta.name),
+      mime: (mime || meta.mime || 'application/octet-stream').slice(0, 100),
+      size: total,
+      chunkSize,
+      chunkCount: index,
+      width: meta.width || 0,
+      height: meta.height || 0,
+      durationMs: meta.durationMs || 0,
+      uri: meta.uri || null,
+      bridge: meta.bridge || null,
+      chatId: meta.chatId || null,
+      eventId: meta.eventId || null,
+      state: 'ok',
+      have: '',
+      hashes: Buffer.concat(hashes).toString('base64'),
+      createdAt: this.now(),
+      lastUsed: this.now(),
+    };
+    const bits = new Bits(index);
+    for (let i = 0; i < index; i++) bits.set(i);
+    this.bits.set(fileId, bits);
+    e.have = bits.toString();
+    this.index.data.files[fileId] = e;
+    this.save();
+    this.enforceLimit();
+    return e;
   }
 
   /**
@@ -381,17 +500,17 @@ class MediaStore {
     if (!bridge?.connected) throw notConnected(bridge);
     const bits = this.bitsOf(e);
     if (this.isComplete(e)) return e;
+    // „fetching“ gilt beim Laden ohnehin als unterbrochen: dafür nicht eigens schreiben.
     e.state = 'fetching';
     e.error = null;
-    this.save();
+    this.index.touch();
     const key = Buffer.from(e.key, 'hex');
     const fileId = Buffer.from(e.fileId, 'hex');
     // Schon vorhandene Blöcke am Anfang nicht noch einmal über den Link schicken lassen.
     const startIndex = bits.firstMissing();
     let index = startIndex;
     let offset = startIndex * e.chunkSize;
-    let pending = [];
-    let pendingLen = 0;
+    const pending = new ByteQueue();
     let since = 0;
     const fd = fs.openSync(this.blobPath(e.fileId), fs.existsSync(this.blobPath(e.fileId)) ? 'r+' : 'w+', 0o600);
     const flushBlock = (plain) => {
@@ -411,33 +530,22 @@ class MediaStore {
     try {
       await bridge.request('media.get', { uri: e.uri, ...(offset ? { offset } : {}), ...(request ? { request: true } : { noRequest: true }) }, {
         timeoutMs: 120000,
+        totalMs: FETCH_TOTAL_MS,
         idle: true,
+        // Wirft es (falsche Größe, größer als angekündigt), bricht die Anfrage ab.
         onChunk: (c) => {
-          if (failure) return;
-          try {
-            const data = Buffer.from(c.data || []);
-            if (c.size && c.size !== e.size) throw new MediaError('internal', `Größe ${c.size} statt ${e.size}`);
-            offset += data.length;
-            pending.push(data);
-            pendingLen += data.length;
-            while (pendingLen >= e.chunkSize) {
-              const all = Buffer.concat(pending);
-              flushBlock(all.subarray(0, e.chunkSize));
-              pending = [all.subarray(e.chunkSize)];
-              pendingLen = pending[0].length;
-            }
-            if (c.last && pendingLen > 0) {
-              flushBlock(Buffer.concat(pending));
-              pending = [];
-              pendingLen = 0;
-            }
-          } catch (err) {
-            failure = err;
-          }
+          const data = Buffer.from(c.data || []);
+          if (c.size && c.size !== e.size) throw new MediaError('internal', `Größe ${c.size} statt ${e.size}`);
+          offset += data.length;
+          pending.push(data);
+          while (pending.length >= e.chunkSize) flushBlock(pending.take(e.chunkSize));
+          if (c.last && pending.length > 0) flushBlock(pending.take(pending.length));
         },
       });
+      // Ohne last am Ende: den Rest trotzdem ablegen.
+      if (pending.length > 0) flushBlock(pending.take(pending.length));
     } catch (err) {
-      failure = failure || new MediaError(err.code || 'internal', err.message, !!err.retryable);
+      failure = asMediaError(err);
     } finally {
       fs.closeSync(fd);
     }
@@ -456,6 +564,8 @@ class MediaStore {
     e.lastUsed = this.now();
     this.save();
     this.announce(e);
+    // Fertig: Wer jetzt fragt, bekommt FILE_HAVE direkt (onQuery) – die Liste der Fragenden braucht es nicht mehr.
+    this.interested.delete(e.fileId);
     this.log(`Medium ${e.fileId.slice(0, 8)} geholt (${e.mime}, ${e.size} Byte)`);
     this.enforceLimit();
     return e;
@@ -533,12 +643,15 @@ class MediaStore {
       const id = body.subarray(2 + i * 16, 18 + i * 16).toString('hex');
       const e = this.entry(id);
       if (!e || e.upload) continue;
+      // Zuletzt benutzt: nur im Speicher (geht mit dem nächsten Schreiben bzw. alle zehn Minuten mit, sweep).
+      e.lastUsed = this.now();
+      this.index.touch();
+      if (this.bitsOf(e).cardinality() > 0) known.push(e);
+      if (this.isComplete(e)) continue;
+      // Fortschritt (FILE_HAVE) und Probleme bekommen nur Geräte, die nach Unvollständigem gefragt haben.
       let set = this.interested.get(id);
       if (!set) this.interested.set(id, (set = new Set()));
       set.add(device);
-      e.lastUsed = this.now();
-      if (this.bitsOf(e).cardinality() > 0) known.push(e);
-      if (this.isComplete(e)) continue;
       if (e.state === 'expired' || (e.state === 'failed' && e.error && !e.error.retryable)) {
         this.problemTo(device, e);
         continue;
@@ -546,7 +659,6 @@ class MediaStore {
       this.fetch(e).catch(() => {});
     }
     if (known.length) this.sendFrame(device, FrameType.FILE_HAVE, this.packHave(known));
-    if (count) this.save();
   }
 
   /** FILE_REQUEST: Blöcke verschicken, die da sind. */
@@ -579,6 +691,7 @@ class MediaStore {
       if (fd != null) fs.closeSync(fd);
     }
     e.lastUsed = this.now();
+    this.index.touch();
   }
 
   /** FILE_HAVE eines Geräts: Antwort auf das eigene FILE_QUERY beim Hochladen. */
@@ -625,9 +738,10 @@ class MediaStore {
     }
     bits.set(index);
     up.lastProgress = this.now();
+    // Fortschritt nur gelegentlich festhalten (der Blob liegt ohnehin schon auf der Platte).
     if (bits.cardinality() % 32 === 0) {
       e.have = bits.toString();
-      this.save();
+      this.index.touch();
     }
     if (this.isComplete(e)) this.finishUpload(up);
     else this.pump(up);
@@ -636,10 +750,12 @@ class MediaStore {
   // ---------------------------------------------------------------- Geräte → Netz: Hochladen
 
   /**
-   * Datei-Angebot eines eigenen Geräts herunterladen (wie ein Empfänger) und entschlüsselt als Datei liefern.
-   * Liefert {path, size, mime, name}; die Datei löscht der Aufrufer (releasePlain).
+   * Datei-Angebot eines eigenen Geräts herunterladen (wie ein Empfänger). Liefert {fileId, size, mime, name, chunks}:
+   * chunks() gibt den Klartext blockweise (asynchron gelesen, je Block entschlüsselt) – nichts davon liegt im Klaren auf
+   * der Platte. Bis releaseUpload(fileId) bleibt der Blob, wo er ist. deadline: Bis dahin muss alles da sein (Frist der
+   * Sendung), sonst scheitert es (tick).
    */
-  receiveOffer(device, offer) {
+  receiveOffer(device, offer, { deadline = 0 } = {}) {
     const fileId = Buffer.from(offer.fileId).toString('hex');
     const running = this.uploads.get(fileId);
     if (running) return running.promise;
@@ -672,7 +788,8 @@ class MediaStore {
       this.index.data.files[fileId] = e;
       this.save();
     }
-    const up = { entry: e, device, inflight: new Map(), sourceBits: undefined, sourceKnown: false, lastProgress: this.now() };
+    // waitFrom: seit wann still, während das Gerät verbunden ist (ohne Verbindung zählt die Stille nicht).
+    const up = { entry: e, device, inflight: new Map(), sourceBits: undefined, sourceKnown: false, lastProgress: this.now(), waitFrom: this.now(), deadline };
     up.promise = new Promise((resolve, reject) => {
       up.resolve = resolve;
       up.reject = reject;
@@ -716,7 +833,11 @@ class MediaStore {
     }
   }
 
-  /** Alle Blöcke da: entschlüsselt in eine Datei unter media/plain/. */
+  /**
+   * Alle Blöcke da: Statt die ganze Datei (bis 2000 MiB) synchron nach media/plain/ zu entschlüsseln – die Ereignisschleife
+   * stand dabei sekundenlang, auch mitten im Anruf, und der Klartext lag bis zu 24 h herum – liest der Aufrufer sie über
+   * chunks() blockweise, während er sie zur Bridge schickt (media.chunk wartet je Stück auf die Antwort: Gegendruck).
+   */
   finishUpload(up) {
     const e = up.entry;
     if (up.finished) return;
@@ -724,40 +845,43 @@ class MediaStore {
     e.have = this.bitsOf(e).toString();
     e.state = 'ok';
     this.save();
+    this.uploads.delete(e.fileId);
+    this.pin(e.fileId);
+    up.resolve({ fileId: e.fileId, size: e.size, mime: e.mime, name: e.name, chunks: () => this.plainChunks(e) });
+  }
+
+  /** Klartext eines vollständigen Eintrags, Block für Block (asynchron gelesen, AEAD-Tag je Block geprüft). */
+  async *plainChunks(e) {
+    const key = Buffer.from(e.key, 'hex');
+    const fileId = Buffer.from(e.fileId, 'hex');
+    const fh = await fs.promises.open(this.blobPath(e.fileId), 'r');
     try {
-      const plainDir = path.join(this.dir, 'plain');
-      ensureDir(plainDir);
-      const out = path.join(plainDir, `${e.fileId}-${crypto.randomBytes(4).toString('hex')}`);
-      const key = Buffer.from(e.key, 'hex');
-      const fileId = Buffer.from(e.fileId, 'hex');
-      const src = fs.openSync(this.blobPath(e.fileId), 'r');
-      const dst = fs.openSync(out, 'w', 0o600);
-      try {
-        for (let i = 0; i < e.chunkCount; i++) {
-          const len = this.plainLength(e, i) + 16;
-          const enc = Buffer.alloc(len);
-          fs.readSync(src, enc, 0, len, i * this.stride(e));
-          fs.writeSync(dst, openChunk(key, fileId, i, enc));
+      for (let i = 0; i < e.chunkCount; i++) {
+        const len = this.plainLength(e, i) + 16;
+        const enc = Buffer.alloc(len);
+        const { bytesRead } = await fh.read(enc, 0, len, i * this.stride(e));
+        if (bytesRead !== len) throw new MediaError('internal', `Block ${i} unvollständig`);
+        try {
+          yield openChunk(key, fileId, i, enc);
+        } catch (err) {
+          if (err instanceof MediaError) throw err;
+          throw new MediaError('internal', `Entschlüsseln (Block ${i}): ${err.message}`);
         }
-      } finally {
-        fs.closeSync(src);
-        fs.closeSync(dst);
       }
-      this.uploads.delete(e.fileId);
-      up.resolve({ path: out, size: e.size, mime: e.mime, name: e.name, fileId: e.fileId });
-    } catch (err) {
-      this.uploads.delete(e.fileId);
-      up.reject(new MediaError('internal', `Entschlüsseln: ${err.message}`));
+    } finally {
+      await fh.close();
     }
   }
 
-  releasePlain(file) {
-    if (!file) return;
-    try {
-      fs.unlinkSync(file);
-    } catch {
-      // schon weg
-    }
+  pin(fileId) {
+    this.pinned.set(fileId, (this.pinned.get(fileId) || 0) + 1);
+  }
+
+  /** Fertiger Upload ist bei der Bridge (oder gescheitert): sein Blob darf wieder verdrängt werden. */
+  releaseUpload(fileId) {
+    const n = (this.pinned.get(fileId) || 0) - 1;
+    if (n > 0) this.pinned.set(fileId, n);
+    else this.pinned.delete(fileId);
   }
 
   /** Verbindung zu einem Gerät steht (wieder): laufende Uploads von dort neu anfragen. */
@@ -771,14 +895,34 @@ class MediaStore {
   }
 
   onSessionClosed(device) {
-    for (const set of this.interested.values()) set.delete(device);
+    for (const [id, set] of this.interested) {
+      set.delete(device);
+      if (!set.size) this.interested.delete(id);
+    }
     for (const up of this.uploads.values()) if (up.device === device) up.inflight.clear();
   }
 
-  /** Regelmäßig: hängende Uploads neu anfragen, Ablauf und Größe durchsetzen. */
+  /**
+   * Regelmäßig (alle 5 s): hängende Uploads neu anfragen – und aufgeben, wenn die Frist der Sendung um ist oder vom
+   * verbundenen Gerät UPLOAD_STALL_MS lang kein Block kam. Früher lief so ein Upload nie ab: Die Nachricht stand bis zum
+   * Neustart „mit Uhr“, alle 20 s ging ein FILE_QUERY raus.
+   */
   tick() {
     const now = this.now();
-    for (const up of this.uploads.values()) {
+    for (const [fileId, up] of [...this.uploads]) {
+      if (up.finished) continue;
+      if (up.deadline && now > up.deadline) {
+        this.cancelUpload(fileId, 'Die Datei kam nicht rechtzeitig vom Gerät');
+        continue;
+      }
+      if (!this.connected(up.device)) {
+        up.waitFrom = now;
+        continue;
+      }
+      if (now - Math.max(up.lastProgress, up.waitFrom) > UPLOAD_STALL_MS) {
+        this.cancelUpload(fileId, `Die Datei kam nicht vom Gerät (${Math.round(UPLOAD_STALL_MS / 60000)} min ohne Fortschritt)`);
+        continue;
+      }
       if (now - up.lastProgress > UPLOAD_REQUEST_TIMEOUT_MS && now - (up.queriedAt || 0) > UPLOAD_REQUEST_TIMEOUT_MS) {
         up.inflight.clear();
         up.sourceKnown = false;
@@ -789,31 +933,64 @@ class MediaStore {
     }
   }
 
-  cancelUpload(fileId, reason) {
+  /**
+   * Hochladen vom Gerät aufgeben: Die Sendung scheitert (MediaError, Standard timeout, nicht wiederholbar). Der halbe Blob
+   * kommt weg – schickt das Gerät dasselbe Angebot wieder, beginnt es von vorn.
+   */
+  cancelUpload(fileId, reason, { code = 'timeout', retryable = false } = {}) {
     const up = this.uploads.get(fileId);
     if (!up) return;
     this.uploads.delete(fileId);
-    up.reject(new MediaError('timeout', reason, true));
+    const e = up.entry;
+    if (!retryable && e?.upload) {
+      this.dropBlob(e);
+      delete this.index.data.files[fileId];
+      this.save();
+    }
+    this.log(`Hochladen ${fileId.slice(0, 8)} von Gerät ${String(up.device).slice(0, 8)} aufgegeben: ${reason}`);
+    up.reject(new MediaError(code, reason, retryable));
   }
 
   // ---------------------------------------------------------------- Profilbilder
 
-  /** Profil- bzw. Gruppenbild (mxc-URI der Bridge) – aus dem Speicher oder von der Bridge. */
-  /** Profil- bzw. Gruppenbild (aus dem Speicher bzw. von der Bridge bridge, sonst der zur URI). */
+  /**
+   * Profil- bzw. Gruppenbild (mxc-URI der Bridge) – aus dem Speicher bzw. von der Bridge bridge, sonst der zur URI. Größer
+   * als AVATAR_MAX: too_large, und es wird nicht als gültig gemerkt (ein so großes aus einer früheren Version fliegt raus);
+   * eine Stunde lang fragt das Gateway dafür nicht erneut bei der Bridge.
+   */
   async avatar(uri, bridge = null) {
     const k = crypto.createHash('sha256').update(String(uri)).digest('hex').slice(0, 32);
     const a = this.index.data.avatars[k];
     const file = path.join(this.blobs, `avatar-${k}`);
-    if (a && fs.existsSync(file)) {
+    if (a && (a.size || 0) > AVATAR_MAX) this.forgetAvatar(k);
+    else if (a && fs.existsSync(file)) {
       a.lastUsed = this.now();
-      this.save();
+      this.index.touch();
       return { bytes: fs.readFileSync(file), mime: a.mime };
     }
-    const { bytes, mime } = await this.fetchBytes(uri, { max: AVATAR_MAX, noRequest: false, bridge });
+    const refused = this.avatarRefused.get(k);
+    if (refused > this.now()) throw new MediaError('too_large', `Profilbild größer als ${AVATAR_MAX} Byte`);
+    let got;
+    try {
+      got = await this.fetchBytes(uri, { max: AVATAR_MAX, noRequest: false, bridge });
+    } catch (err) {
+      if (err.code === 'too_large') {
+        this.avatarRefused.set(k, this.now() + AVATAR_REFUSE_MS);
+        if (this.avatarRefused.size > 1000) this.avatarRefused.delete(this.avatarRefused.keys().next().value);
+      }
+      throw err;
+    }
+    const { bytes, mime } = got;
     fs.writeFileSync(file, bytes, { mode: 0o600 });
     this.index.data.avatars[k] = { uri, mime, size: bytes.length, createdAt: this.now(), lastUsed: this.now() };
     this.save();
     return { bytes, mime };
+  }
+
+  forgetAvatar(k) {
+    fs.rmSync(path.join(this.blobs, `avatar-${k}`), { force: true });
+    delete this.index.data.avatars[k];
+    this.save();
   }
 
   // ---------------------------------------------------------------- Ablauf und Größe
@@ -841,7 +1018,7 @@ class MediaStore {
     let used = this.usedBytes();
     if (used <= this.maxBytes) return 0;
     const candidates = Object.values(this.index.data.files)
-      .filter((e) => e.have && !this.fetching.has(e.fileId) && !this.uploads.has(e.fileId))
+      .filter((e) => e.have && !this.busy(e.fileId))
       .sort((a, b) => (a.lastUsed || 0) - (b.lastUsed || 0));
     let n = 0;
     for (const e of candidates) {
@@ -857,21 +1034,36 @@ class MediaStore {
     return n;
   }
 
+  /** Läuft gerade etwas mit dem Blob (Abruf, Hochladen, Weitergabe an die Bridge)? Dann bleibt er. */
+  busy(fileId) {
+    return this.fetching.has(fileId) || this.uploads.has(fileId) || this.pinned.has(fileId);
+  }
+
+  /**
+   * Alle zehn Minuten (gateway.js): Ablauf und Größe durchsetzen, Listen im Speicher aufräumen und „zuletzt benutzt“
+   * sichern (media.json nur, wenn sich etwas geändert hat).
+   */
   sweep() {
     const now = this.now();
     let n = 0;
     for (const [id, e] of Object.entries(this.index.data.files)) {
-      if (this.fetching.has(id) || this.uploads.has(id)) continue;
-      if (e.have && now - (e.lastUsed || 0) > this.ttlMs) {
+      if (this.busy(id)) continue;
+      const unused = now - (e.lastUsed || e.createdAt || 0);
+      if (e.have && unused > this.ttlMs) {
         this.dropBlob(e);
         n++;
       }
-      if (now - (e.lastUsed || e.createdAt || 0) > INDEX_TTL_MS || (e.upload && now - (e.createdAt || 0) > 3 * 24 * 3600 * 1000)) {
+      if (unused > INDEX_TTL_MS || (!e.have && unused > NO_BLOB_TTL_MS) || (e.upload && now - (e.createdAt || 0) > 3 * 24 * 3600 * 1000)) {
         this.dropBlob(e);
         delete this.index.data.files[id];
         n++;
       }
     }
+    // Wer nach einer Datei fragte, für die gerade nichts geholt wird: kein Fortschritt mehr zu melden (fragt das Gerät
+    // wieder, steht es wieder drin). Früher wuchs die Liste mit jeder je erfragten Datei.
+    for (const id of this.interested.keys()) if (!this.fetching.has(id)) this.interested.delete(id);
+    for (const [k, at] of this.problemSent) if (now - at > PROBLEM_REPEAT_MS) this.problemSent.delete(k);
+    for (const [k, until] of this.avatarRefused) if (until <= now) this.avatarRefused.delete(k);
     for (const [k, a] of Object.entries(this.index.data.avatars)) {
       if (now - (a.lastUsed || 0) > this.ttlMs) {
         try {
@@ -883,25 +1075,10 @@ class MediaStore {
         n++;
       }
     }
-    // Reste früherer Läufe (entschlüsselte Uploads, Dateien ohne Eintrag).
-    for (const dir of [path.join(this.dir, 'plain')]) {
-      let names = [];
-      try {
-        names = fs.readdirSync(dir);
-      } catch {
-        continue;
-      }
-      for (const name of names) {
-        const f = path.join(dir, name);
-        try {
-          if (now - fs.statSync(f).mtimeMs > 24 * 3600 * 1000) fs.unlinkSync(f);
-        } catch {
-          // egal
-        }
-      }
-    }
     n += this.enforceLimit();
     if (n) this.save();
+    // „Zuletzt benutzt“ (touch) jetzt sichern – höchstens alle zehn Minuten statt bei jedem FILE_QUERY.
+    this.index.flush();
     return n;
   }
 

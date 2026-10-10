@@ -147,7 +147,8 @@ NetCallRef { chatId: text, callId: text? , login: text?, sender: text?, name: te
    - `FILE_REQUEST` des Geräts wird zurückgestellt. Gleiche Anfragen zählen einmal, Anfragen älter als 30 s fallen weg. Nach
      dem Anruf beantwortet das Gateway die übrigen.
    - Kein INVENTORY bzw. WANT für andere Geräte.
-   - `state.json` wird alle 2 s statt alle 200 ms geschrieben, die Bestätigungen an die Bridge gehen alle 2 s statt alle 50 ms.
+   - `state.json` und `hot.json` werden alle 2 s statt alle 200 ms geschrieben, die Bestätigungen an die Bridge (davor
+     `links.json`) gehen alle 2 s statt alle 50 ms.
    - Die Verzögerung der Ereignisschleife wird gemessen (`perf_hooks`): Stockungen ab 50 ms und eine Zusammenfassung je
      Minute kommen ins Log, der Wert steht in `status.calls.lag` und in `stat`.
    - Kommt 90 s lang in keiner Richtung Ton, beendet das Gateway den Echtzeitbetrieb selbst. Das ist eine Sicherung, falls
