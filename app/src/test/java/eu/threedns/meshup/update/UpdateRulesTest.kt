@@ -106,6 +106,67 @@ class UpdateRulesTest {
     }
 
     @Test
+    fun compressedApkAndDexMetadataAreOptional() {
+        // Ohne die neuen Felder (ältere CI): wie bisher nur die APK.
+        val plain = UpdateRules.parse(ciJson)!!
+        assertNull(plain.gz)
+        assertEquals(emptyList<UpdateInfo.DexMetadata>(), plain.dm)
+        // So schreibt die CI sie jetzt (jq: gz-Objekt und dm-Liste).
+        val gzSha = "AB".repeat(32)
+        val dmSha = "cd".repeat(32)
+        val info = UpdateRules.parse(
+            json(
+                "gz" to """{"file":"meshup-nightly.apk.gz","size":4100000,"sha256":"$gzSha"}""",
+                "dm" to """[{"file":"meshup-nightly-api28.dm","minApi":28,"maxApi":30,"size":9000,"sha256":"$dmSha"},
+                    {"file":"meshup-nightly-api31.dm","minApi":31,"maxApi":2147483647,"size":9100,"sha256":"$dmSha"}]""",
+            ),
+        )!!
+        assertEquals(UpdateInfo.Packed("meshup-nightly.apk.gz", 4_100_000, gzSha.lowercase()), info.gz)
+        assertEquals(2, info.dm.size)
+        assertNull(UpdateRules.dexMetadataFor(info, 27))
+        assertEquals("meshup-nightly-api28.dm", UpdateRules.dexMetadataFor(info, 29)!!.file)
+        assertEquals("meshup-nightly-api31.dm", UpdateRules.dexMetadataFor(info, 36)!!.file)
+    }
+
+    @Test
+    fun brokenOptionalFieldsAreDroppedNotTheUpdate() {
+        val ok = """{"file":"meshup-nightly.apk.gz","size":10,"sha256":"$sha"}"""
+        assertNotNull(UpdateRules.parse(json("gz" to ok))!!.gz)
+        for (bad in listOf(
+            """{"file":"../evil.apk.gz","size":10,"sha256":"$sha"}""",
+            """{"file":"meshup.apk","size":10,"sha256":"$sha"}""",
+            """{"file":"meshup-nightly.apk.gz","size":0,"sha256":"$sha"}""",
+            """{"file":"meshup-nightly.apk.gz","size":10,"sha256":"kaputt"}""",
+            "\"meshup-nightly.apk.gz\"",
+        )) {
+            val info = UpdateRules.parse(json("gz" to bad))
+            assertNotNull(bad, info)
+            assertNull(bad, info!!.gz)
+        }
+        val dm = UpdateRules.parse(
+            json(
+                "dm" to """[{"file":"https://evil/x.dm","minApi":28,"size":10,"sha256":"$sha"},
+                    {"file":"a.dm","minApi":31,"size":${UpdateRules.MAX_DM_BYTES + 1},"sha256":"$sha"},
+                    {"file":"b.dm","minApi":31,"size":10,"sha256":"$sha"}, 5]""",
+            ),
+        )!!.dm
+        // Nur der gültige Eintrag bleibt; ohne maxApi gilt er nach oben offen.
+        assertEquals(listOf(UpdateInfo.DexMetadata("b.dm", 31, Int.MAX_VALUE, 10, sha)), dm)
+    }
+
+    @Test
+    fun extraFilesLieNextToTheInfoToo() {
+        val url = "https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-nightly.json"
+        val base = "https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/"
+        assertEquals(base + "meshup-nightly.apk.gz", UpdateRules.fileUrl(url, "meshup-nightly.apk.gz"))
+        assertEquals(base + "meshup-nightly-api31.dm", UpdateRules.fileUrl(url, "meshup-nightly-api31.dm"))
+        assertEquals(base + "meshup-nightly.apk", UpdateRules.fileUrl(url, "meshup-nightly.apk"))
+        for (bad in listOf("../x.dm", "x.json", "https://evil/x.apk.gz", "")) {
+            assertTrue(bad, runCatching { UpdateRules.fileUrl(url, bad) }.isFailure)
+        }
+    }
+
+    @Test
     fun comparesVersionCodes() {
         val info = UpdateRules.parse(ciJson)!!
         assertTrue(UpdateRules.isNewer(info, 1))

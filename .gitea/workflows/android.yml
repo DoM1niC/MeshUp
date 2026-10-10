@@ -1,7 +1,9 @@
 name: Android Nightly
 
 # Signierte Release-APK der App als „meshup-nightly.apk“ plus meshup-nightly.json (Update in der App) am Release
-# „nightly“. Läuft nur von Hand (Actions → Android Nightly → „Run workflow“). Der Computer hat einen eigenen Workflow (desktop.yml); beide teilen sich das Release über
+# „nightly“. Dazu die APK gzip-komprimiert (meshup-nightly.apk.gz, die App lädt sie bevorzugt) und, falls der Build sie
+# erzeugt, die Dex-Metadaten des Baseline-Profils je Android-Bereich (meshup-nightly-apiNN.dm) – beides steht mit Größe
+# und SHA-256 in der JSON; ältere Apps übergehen die Felder. mapping.txt (R8) bleibt als Artefakt des Laufs. Läuft nur von Hand (Actions → Android Nightly → „Run workflow“). Der Computer hat einen eigenen Workflow (desktop.yml); beide teilen sich das Release über
 # .gitea/scripts/nightly-release.sh, ohne die Dateien des anderen anzufassen.
 # Nur von Hand (Wunsch: kein automatischer Lauf bei jedem Push).
 on:
@@ -130,7 +132,26 @@ jobs:
           if [[ "$CERTS" =~ certificate\ SHA-256\ digest:\ *([0-9a-fA-F]{64}) ]]; then
             SIGNER=${BASH_REMATCH[1]}
           fi
-          # Für das Update in der App: neueste Version, Datei, Größe, Prüfsumme.
+          # Komprimiert für das Update in der App (Dex und Ressourcen liegen in der APK unkomprimiert): -n ohne Name und
+          # Zeit, damit derselbe Build dieselbe Datei ergibt.
+          GZ="$NAME.gz"
+          gzip -9 -n -c "$NAME" > "$GZ"
+          GZ_JSON=$(jq -n --arg file "$GZ" --argjson size "$(stat -c %s "$GZ")" \
+            --arg sha256 "$(sha256sum "$GZ" | cut -d' ' -f1)" '{file:$file, size:$size, sha256:$sha256}')
+          # Dex-Metadaten (Baseline-Profil), falls AGP sie erzeugt: je Android-Bereich eine .dm neben der APK
+          # (output-metadata.json → baselineProfiles, etwa API 28–30 und ab 31). Fehlen sie, bleibt die Liste leer.
+          DM_JSON='[]'
+          DM_FILES=""
+          while IFS=$'\t' read -r MIN MAX FILE; do
+            [ -n "$FILE" ] && [ -s "app/build/outputs/apk/release/$FILE" ] || continue
+            DM="meshup-nightly-api$MIN.dm"
+            cp "app/build/outputs/apk/release/$FILE" "$DM"
+            DM_FILES="$DM_FILES $DM"
+            DM_JSON=$(jq --arg file "$DM" --argjson minApi "$MIN" --argjson maxApi "$MAX" \
+              --argjson size "$(stat -c %s "$DM")" --arg sha256 "$(sha256sum "$DM" | cut -d' ' -f1)" \
+              '. + [{file:$file, minApi:$minApi, maxApi:$maxApi, size:$size, sha256:$sha256}]' <<<"$DM_JSON")
+          done < <(jq -r '.baselineProfiles[]? | [.minApi, (.maxApi // 2147483647), .baselineProfiles[0]] | @tsv' "$META")
+          # Für das Update in der App: neueste Version, Datei, Größe, Prüfsumme (dazu gz und dm, siehe oben).
           jq -n \
             --argjson versionCode "$VCODE" \
             --arg versionName "$VNAME" \
@@ -140,11 +161,14 @@ jobs:
             --arg sha256 "$(sha256sum "$NAME" | cut -d' ' -f1)" \
             --arg signer "$SIGNER" \
             --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --argjson gz "$GZ_JSON" \
+            --argjson dm "$DM_JSON" \
             '{versionCode:$versionCode, versionName:$versionName, commit:$commit, apk:$apk,
-              size:$size, sha256:$sha256, signer:$signer, date:$date}' > meshup-nightly.json
+              size:$size, sha256:$sha256, signer:$signer, date:$date, gz:$gz, dm:$dm}' > meshup-nightly.json
           cat meshup-nightly.json
-          ls -la "$NAME" meshup-nightly.json
+          ls -la "$NAME" "$GZ" $DM_FILES meshup-nightly.json
           echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "extra=$GZ$DM_FILES" >> "$GITHUB_OUTPUT"
           echo "short_sha=$SHORT_SHA" >> "$GITHUB_OUTPUT"
           echo "vname=$VNAME" >> "$GITHUB_OUTPUT"
 
@@ -157,12 +181,26 @@ jobs:
           SHA: ${{ github.sha }}
           SHORT_SHA: ${{ steps.apk.outputs.short_sha }}
           VNAME: ${{ steps.apk.outputs.vname }}
+          EXTRA: ${{ steps.apk.outputs.extra }}
         run: |
           set -euo pipefail
           printf '**Android-App** %s aus Commit `%s` – signiert mit dem Release-Keystore, ersetzt eine bestehende Installation in-place; danach aktualisiert sich die App selbst.\n\n- [meshup-nightly.apk](%s/meshup-nightly.apk)\n' \
             "$VNAME" "$SHORT_SHA" "$DL" > release-android.md
-          # Die JSON zuletzt: Sie verweist auf die APK.
-          bash .gitea/scripts/nightly-release.sh android release-android.md meshup-nightly.apk meshup-nightly.json
+          # Die JSON zuletzt: Sie verweist auf die APK, die gzip-Fassung und die Dex-Metadaten.
+          # shellcheck disable=SC2086
+          bash .gitea/scripts/nightly-release.sh android release-android.md meshup-nightly.apk $EXTRA meshup-nightly.json
+
+      - name: mapping.txt aufheben
+        # Zum Entschlüsseln von Stacktraces der Nightly (R8). Läuft nach dem Release, damit ein Runner ohne Artefakt-Dienst
+        # die Nightly nicht aufhält.
+        if: success()
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: mapping-${{ steps.apk.outputs.vname }}
+          path: app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: warn
+          retention-days: 90
 
       - name: Aufräumen
         if: always()

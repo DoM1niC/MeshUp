@@ -1,6 +1,7 @@
 package eu.threedns.meshup.update
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.longOrNull
@@ -11,6 +12,10 @@ import java.time.Instant
  * [apk] ist ein Dateiname im selben Release-Ordner, [sha256] die Prüfsumme der APK
  * (hex, klein), [signer] der SHA-256 des Signaturzertifikats (wie `apksigner --print-certs`),
  * [date] der Bauzeitpunkt (ISO-8601, UTC).
+ *
+ * Neuere CI-Läufe legen dazu die APK gzip-komprimiert ab ([gz], spart beim Laden etwa die Hälfte) und die Dex-Metadaten
+ * des Baseline-Profils ([dm], je Android-Bereich) – Android installiert damit gleich vorkompiliert. Beides ist freiwillig:
+ * Ältere Apps kennen die Felder nicht und laden wie bisher die APK, neuere ohne die Felder ebenso.
  */
 data class UpdateInfo(
     val versionCode: Long,
@@ -21,9 +26,17 @@ data class UpdateInfo(
     val sha256: String,
     val signer: String?,
     val date: String?,
+    val gz: Packed? = null,
+    val dm: List<DexMetadata> = emptyList(),
 ) {
     /** Bauzeitpunkt in ms oder null. */
     val dateMillis: Long? get() = date?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
+
+    /** Die APK als gzip: Dateiname daneben, Größe und SHA-256 der komprimierten Datei. */
+    data class Packed(val file: String, val size: Long, val sha256: String)
+
+    /** Dex-Metadaten (.dm) für Android-Versionen [minApi]..[maxApi] (API-Level). */
+    data class DexMetadata(val file: String, val minApi: Int, val maxApi: Int, val size: Long, val sha256: String)
 }
 
 /** Reine Regeln des Updates (ohne Android, in Unit-Tests geprüft). */
@@ -43,11 +56,14 @@ object UpdateRules {
     /** Obergrenzen gegen kaputte oder böswillige Metadaten. */
     const val MAX_INFO_BYTES = 64 * 1024
     const val MAX_APK_BYTES = 512L * 1024 * 1024
+    const val MAX_DM_BYTES = 16L * 1024 * 1024
 
     private val json = Json { ignoreUnknownKeys = true }
 
     // Nur ein schlichter Dateiname: kein Pfad, keine fremde Adresse.
     private val APK_NAME = Regex("""[A-Za-z0-9][A-Za-z0-9._-]{0,127}\.apk""")
+    private val GZ_NAME = Regex("""[A-Za-z0-9][A-Za-z0-9._-]{0,127}\.apk\.gz""")
+    private val DM_NAME = Regex("""[A-Za-z0-9][A-Za-z0-9._-]{0,127}\.dm""")
     private val SHA256 = Regex("""[0-9a-fA-F]{64}""")
     private val COMMIT = Regex("""[0-9a-fA-F]{4,40}""")
 
@@ -64,6 +80,22 @@ object UpdateRules {
         val size = number("size")?.takeIf { it in 1..MAX_APK_BYTES } ?: return null
         val sha256 = string("sha256")?.takeIf { SHA256.matches(it) }?.lowercase() ?: return null
         val versionName = string("versionName")?.takeIf { it.isNotEmpty() && it.length <= 64 } ?: "0.1.$versionCode"
+        // Freiwillige Felder: Was fehlt oder nicht passt, fällt still weg – die APK geht immer.
+        val gz = (obj["gz"] as? JsonObject)?.let { g ->
+            val file = g.string("file")?.takeIf { GZ_NAME.matches(it) && ".." !in it } ?: return@let null
+            val gzSize = g.number("size")?.takeIf { it in 1..MAX_APK_BYTES } ?: return@let null
+            val gzSha = g.string("sha256")?.takeIf { SHA256.matches(it) }?.lowercase() ?: return@let null
+            UpdateInfo.Packed(file, gzSize, gzSha)
+        }
+        val dm = (obj["dm"] as? JsonArray).orEmpty().mapNotNull { e ->
+            val d = e as? JsonObject ?: return@mapNotNull null
+            val file = d.string("file")?.takeIf { DM_NAME.matches(it) && ".." !in it } ?: return@mapNotNull null
+            val minApi = d.number("minApi")?.takeIf { it in 1L..Int.MAX_VALUE.toLong() }?.toInt() ?: return@mapNotNull null
+            val maxApi = d.number("maxApi")?.takeIf { it in minApi.toLong()..Int.MAX_VALUE.toLong() }?.toInt() ?: Int.MAX_VALUE
+            val dmSize = d.number("size")?.takeIf { it in 1..MAX_DM_BYTES } ?: return@mapNotNull null
+            val dmSha = d.string("sha256")?.takeIf { SHA256.matches(it) }?.lowercase() ?: return@mapNotNull null
+            UpdateInfo.DexMetadata(file, minApi, maxApi, dmSize, dmSha)
+        }
         return UpdateInfo(
             versionCode = versionCode,
             versionName = versionName,
@@ -73,8 +105,17 @@ object UpdateRules {
             sha256 = sha256,
             signer = string("signer")?.takeIf { SHA256.matches(it) }?.lowercase(),
             date = string("date")?.takeIf { it.length <= 64 },
+            gz = gz,
+            dm = dm,
         )
     }
+
+    private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()
+
+    private fun JsonObject.number(key: String): Long? = (this[key] as? JsonPrimitive)?.let { it.longOrNull ?: it.content.trim().toLongOrNull() }
+
+    /** Dex-Metadaten für dieses Gerät (API-Level [sdk]) oder null. */
+    fun dexMetadataFor(info: UpdateInfo, sdk: Int): UpdateInfo.DexMetadata? = info.dm.firstOrNull { sdk in it.minApi..it.maxApi }
 
     /** Ist [info] neuer als die installierte Version? */
     fun isNewer(info: UpdateInfo, installedVersionCode: Long): Boolean = info.versionCode > installedVersionCode
@@ -99,8 +140,18 @@ object UpdateRules {
      */
     fun apkUrl(infoUrl: String, apk: String): String {
         require(APK_NAME.matches(apk) && ".." !in apk) { "Ungültiger APK-Name" }
+        return sibling(infoUrl, apk)
+    }
+
+    /** Wie [apkUrl] für die gzip-APK bzw. die Dex-Metadaten – ebenfalls nur ein Dateiname neben der JSON-Datei. */
+    fun fileUrl(infoUrl: String, file: String): String {
+        require((APK_NAME.matches(file) || GZ_NAME.matches(file) || DM_NAME.matches(file)) && ".." !in file) { "Ungültiger Dateiname" }
+        return sibling(infoUrl, file)
+    }
+
+    private fun sibling(infoUrl: String, file: String): String {
         val base = infoUrl.substringBefore('#').substringBefore('?')
-        return base.substring(0, base.lastIndexOf('/') + 1) + apk
+        return base.substring(0, base.lastIndexOf('/') + 1) + file
     }
 
     /**
