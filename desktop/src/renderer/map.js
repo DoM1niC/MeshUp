@@ -1,6 +1,6 @@
 'use strict';
 /* global api, S, h, icon, t, toast, errorText, overlayRoot, isDark, javaHash, initialsOf, INITIALS_DARK, INITIALS_LIGHT, loadAvatar,
-   fmtTime, fmtShort, sameDay, canUse, avatar, closeFloating, LOCALE, MeshMapMath, MeshMapPeople */
+   fmtTime, fmtShort, sameDay, canUse, avatar, closeFloating, LOCALE, MeshMapMath, MeshMapPeople, LIVE */
 
 /*
  * Karte am Computer wie in der App (ui.location.LocationViewScreen; Stufe 24, phonecompat.js „liveMap“): Ein Klick auf
@@ -21,8 +21,7 @@
 const MAPMATH = MeshMapMath;
 const PEOPLE = MeshMapPeople;
 
-/** Laufende Live-Standorte vom Handy (Ereignis „liveMap“) und die offene Karte. */
-const LIVE = { rows: [], view: null };
+// Laufende Live-Standorte und die offene Karte: LIVE in maplive.js (immer geladen; diese Datei kommt im Browser nach).
 
 /** Kacheln: „z/x/y“ → Adresse; die zuletzt gebrauchten [TILE_KEEP] bleiben. off = Kartenausschnitte am Handy aus. */
 const TILES = { urls: new Map(), failed: new Map(), inflight: new Set(), queue: [], wanted: new Set(), running: 0, off: false };
@@ -42,39 +41,6 @@ const CAMERA_MS = 650;
  * Knopfleiste (.mv-controls, 52 px breit, 16 px vom Rand), damit keine Nadel darunter liegt.
  */
 const FIT = Object.freeze({ SIDE: 40, RIGHT: 40 + 68, TOP: 8, BOTTOM: 44 });
-
-/** Ereignis „liveMap“ vom Handy: laufende Live-Standorte. */
-function onLiveMapEvent(rows) {
-  LIVE.rows = Array.isArray(rows) ? rows : [];
-  LIVE.view?.refresh();
-}
-
-/** Stand vom Handy holen (neue Sitzung, Karte geöffnet) – das erste Ereignis kann die Oberfläche verpasst haben. */
-function loadLiveMap() {
-  if (!canUse('liveMap')) return;
-  api
-    .rpc('liveMap')
-    .then((r) => onLiveMapEvent(r.live))
-    .catch(() => {});
-}
-
-/** Teilt gerade jemand (auch ich) seinen Standort? Dann steht „Live-Standorte“ im Menü – wie in der App. */
-function liveRunning() {
-  return canUse('liveMap') && PEOPLE.anyRunning(LIVE.rows, Date.now());
-}
-
-/** Karte zu einer Standort-Nachricht im offenen Chat. */
-function openMapView(m) {
-  const focus = PEOPLE.fromMessage(m, S.open);
-  if (!focus) return;
-  if (focus.own) focus.name = S.profile?.name || t('you');
-  new MapView(focus).open();
-}
-
-/** Alle laufenden Live-Standorte (Menü „Live-Standorte“). */
-function openLiveMap() {
-  new MapView(null).open();
-}
 
 // ------------------------------------------------------------------ Kacheln
 

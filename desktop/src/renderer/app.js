@@ -981,7 +981,10 @@ function refreshRelinkDialog() {
     toast(t('relinked', { phone: st.phone?.name || t('your_phone_start') }));
     return;
   }
-  overlay.querySelector('.relink-qr').src = st.pairing.qr;
+  const qr = overlay.querySelector('.relink-qr');
+  // Im Browser fehlt der QR-Code im Zustand, solange schon ein Handy gekoppelt ist (die Bibliothek kommt erst jetzt).
+  if (st.pairing.qr) qr.src = st.pairing.qr;
+  else api.pairingQr?.().then((svg) => svg && qr.isConnected && (qr.src = svg)).catch(() => {});
   overlay.querySelector('.relink-meta').textContent = t('code_expires', { count: Math.max(1, Math.round((st.pairing.expires - Date.now()) / 60000)) });
 }
 

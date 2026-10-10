@@ -63,13 +63,14 @@ test('Entwürfe überstehen das Neuladen (localStorage), leere fallen weg', asyn
 });
 
 test('Web-Build: alles selbst gehostet, keine Inline-Skripte, Oberfläche in der Reihenfolge von Electron', async () => {
-  const { build, rendererScripts } = require('../tools/build-web');
+  const { build, appScripts, LAZY } = require('../tools/build-web');
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'meshup-web-'));
   fs.writeFileSync(path.join(out, 'README.md'), 'bleibt');
   fs.writeFileSync(path.join(out, 'alt.js'), 'weg');
   const r = await build({ out, relay: 'wss://mesh-node1.3xd.eu/ws', quiet: true });
   const files = fs.readdirSync(out).sort();
-  for (const f of ['index.html', 'app.js', 'app.css', 'callcodec.js', 'callworklet.js', 'sw.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon.svg', 'README.md']) assert.ok(files.includes(f), f);
+  for (const f of ['index.html', 'app.js', 'app.css', 'callcodec.js', 'callworklet.js', 'sw.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon.svg', 'README.md', 'emojidata.js', 'callmedia.js', 'mapview.js', 'qrcode.js']) assert.ok(files.includes(f), f);
+  assert.ok(!files.some((f) => /\.(br|gz)$/.test(f)), 'ohne precompress keine Fassungen');
   assert.ok(!files.includes('alt.js'), 'alte Dateien weg');
   assert.equal(fs.readFileSync(path.join(out, 'README.md'), 'utf8'), 'bleibt');
 
@@ -81,9 +82,20 @@ test('Web-Build: alles selbst gehostet, keine Inline-Skripte, Oberfläche in der
   const app = fs.readFileSync(path.join(out, 'app.js'), 'utf8');
   assert.ok(app.includes('"wss://mesh-node1.3xd.eu/ws"'), 'Mesh-Node beim Bauen festgelegt');
   assert.ok(!/require\("node:|require\('node:/.test(app), 'kein Node im Browser');
-  const order = rendererScripts().map((f) => app.indexOf(`// ---- src/renderer/${f} ----`));
+  const order = appScripts().map((f) => app.indexOf(`// ---- src/renderer/${f} ----`));
   assert.ok(order.every((pos, i) => pos > 0 && (i === 0 || pos > order[i - 1])), 'Reihenfolge wie index.html');
   assert.ok(app.indexOf('window.meshup = client.api') < order[0], 'window.meshup vor der Oberfläche');
+  // Nachgeladen statt beim Start (renderer/lazy.js): Emoji-Daten, Ton und Bild der Anrufe, Karte, QR-Code.
+  for (const [chunk, parts] of Object.entries(LAZY)) {
+    const text = fs.readFileSync(path.join(out, chunk), 'utf8');
+    for (const f of parts) {
+      assert.ok(!app.includes(`// ---- src/renderer/${f} ----`), `${f} nicht in app.js`);
+      assert.ok(text.includes(`// ---- src/renderer/${f} ----`), `${f} in ${chunk}`);
+    }
+  }
+  assert.ok(!app.includes('// ---- src/renderer/callcodec.js ----'), 'callcodec.js nur einmal (eigene Datei)');
+  assert.ok(!/node_modules\/qrcode\//.test(app) && fs.readFileSync(path.join(out, 'qrcode.js'), 'utf8').includes('MeshQrCode'), 'QR-Code nachgeladen');
+  assert.ok(!/node_modules\/@noble\/curves\/(ed25519|abstract\/edwards|abstract\/frost)\.js/.test(app), 'nur X25519 aus @noble/curves');
 
   const sw = fs.readFileSync(path.join(out, 'sw.js'), 'utf8');
   assert.ok(sw.includes(`const CACHE = "${r.cacheName}";`));

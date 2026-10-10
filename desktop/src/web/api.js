@@ -13,7 +13,7 @@
  * nötigen Schnittstellen hat (AudioWorklet, WebCodecs, MediaStreamTrackProcessor – Chrome, Edge, Brave …);
  * sonst sind die Knöpfe gesperrt und sagen warum.
  */
-const QRCode = require('qrcode');
+/* global __MESHUP_LAZY__ */
 const bytes = require('../shared/bytes');
 const { LinkEndpoint } = require('../shared/link');
 const { RelayLink } = require('../shared/relay');
@@ -46,6 +46,35 @@ const DRAFTS_KEY = 'meshup.drafts';
 const VIEWABLE = /^(image\/|video\/|audio\/|text\/plain|application\/pdf)/;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Skript der Seite nachladen (gleicher Ursprung, passt zur CSP script-src 'self'). */
+function loadScript(src) {
+  return new Promise((resolve, reject) => {
+    const el = document.createElement('script');
+    el.src = src;
+    el.onload = () => resolve();
+    el.onerror = () => {
+      el.remove();
+      reject(new Error(`${src} nicht geladen`));
+    };
+    document.head.append(el);
+  });
+}
+
+/**
+ * QR-Code-Bibliothek – nur zum Koppeln. Im Web-Build eine eigene Datei (qrcode.js, tools/build-web.js), die erst
+ * beim ersten QR-Code nachkommt; unter Node (Tests) wie gewohnt.
+ */
+function qrLibrary() {
+  if (!qrLibrary.p) {
+    const lazy = typeof __MESHUP_LAZY__ !== 'undefined' && __MESHUP_LAZY__;
+    qrLibrary.p = lazy ? loadScript('qrcode.js').then(() => globalThis.MeshQrCode) : Promise.resolve().then(() => require('qrcode'));
+    qrLibrary.p.catch(() => {
+      qrLibrary.p = null;
+    });
+  }
+  return qrLibrary.p;
+}
 
 /** Gerätename für das Handy, z. B. „Browser (Firefox, Linux)“. */
 function browserName(nav = globalThis.navigator) {
@@ -241,6 +270,8 @@ class WebClient {
     this.chatNotesSeq = 0;
     this.sosKnown = new Set();
     this.qrCache = { uri: null, svg: null };
+    /** QR-Code auch gekoppelt im Zustand (Dialog „Anderes Handy koppeln“ war offen, pairingQr). */
+    this.qrWanted = false;
     this.drafts = new DraftMap();
     this.stopped = false;
     this.ready = new Promise((resolve, reject) => {
@@ -414,6 +445,7 @@ class WebClient {
 
   async qrSvg(uri) {
     if (this.qrCache.uri !== uri) {
+      const QRCode = await qrLibrary();
       const svg = await QRCode.toString(uri, { type: 'svg', margin: 1, errorCorrectionLevel: 'Q', color: { dark: '#111b21', light: '#ffffff' } });
       this.qrCache = { uri, svg: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}` };
     }
@@ -455,7 +487,9 @@ class WebClient {
       updateUrl: UPDATE_URL,
       otherPhone: this.recentOtherPhone(),
       canWake: this.canWakePhone(),
-      pairing: { ...pairing, qr: await this.qrSvg(pairing.uri) },
+      // Den QR-Code (und seine Bibliothek) nur, solange er gebraucht wird: zum Koppeln bzw. für „Anderes Handy koppeln“
+      // (pairingQr) – gekoppelt startet die Seite ohne ihn.
+      pairing: { ...pairing, qr: store.phone && !this.qrWanted ? (this.qrCache.uri === pairing.uri ? this.qrCache.svg : null) : await this.qrSvg(pairing.uri) },
       relay: { url: this.relayUrl, label: this.relayLabel, state: link.state, since: link.since, phoneOnline: !!store.phone && link.isOnline(store.phone.key) },
       origin: location.origin,
       unsupported: this.callsSupported ? [] : ['calls'],
@@ -681,6 +715,11 @@ class WebClient {
       refreshPairing: call(() => {
         c.endpoint.rotateSecret();
         return c.state();
+      }),
+      // QR-Code zum Koppeln eines anderen Handys (Dialog „Anderes Handy koppeln“) – ab dann auch im Zustand.
+      pairingQr: call(async () => {
+        c.qrWanted = true;
+        return c.qrSvg(c.endpoint.pairing().uri);
       }),
       wakePhone: call(async () => {
         c.waker.reset();

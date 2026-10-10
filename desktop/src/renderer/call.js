@@ -1,5 +1,5 @@
 'use strict';
-/* global api, S, h, icon, t, toast, errorText, avatar, closeFloating, currentChat, overlayRoot, MeshCallAudio, MeshCallTones, MeshVideoCall,
+/* global api, S, h, icon, t, toast, errorText, avatar, closeFloating, currentChat, overlayRoot, MeshCallAudio, MeshCallTones, MeshVideoCall, MeshLazy,
    pauseVideos, canUse, lockTitle, MeshMotion */
 
 /*
@@ -105,6 +105,29 @@ function callDuration(ms) {
 
 // ------------------------------------------------------------------ Bedienung
 
+/**
+ * Ton, Klingeltöne und Bild der Anrufe (callaudio.js, callvideo.js samt callcodec.js): im Browser erst nachgeladen, wenn
+ * ein Anruf kommt bzw. beginnt (lazy.js, „callMedia“) – am Computer stehen sie schon da. Einmal da, hängen sie sich an.
+ */
+let callMediaWired = false;
+function callMediaReady() {
+  if (!MeshLazy.ready('callMedia')) return false;
+  if (!callMediaWired) {
+    callMediaWired = true;
+    MeshCallAudio.onPacket((data) => api.callAudio(data));
+    MeshCallAudio.onLevels(onCallLevels);
+  }
+  return true;
+}
+
+/** Ton und Bild nachladen (falls nötig); danach then() – etwa syncCallMedia mit dem dann aktuellen Stand. */
+function loadCallMedia(then = null) {
+  return MeshLazy.load('callMedia').then(() => {
+    callMediaReady();
+    then?.();
+  });
+}
+
 /** Mikrofon und Lautsprecher schon vorbereiten – dann klappt es sofort, wenn das Handy umschaltet. */
 async function claimAudio() {
   CALL.claiming = true;
@@ -114,6 +137,7 @@ async function claimAudio() {
     syncCallMedia();
   }, 15000);
   try {
+    await loadCallMedia();
     const mic = await MeshCallAudio.start();
     if (!mic) toast(t('mic_denied'));
   } catch (e) {
@@ -284,8 +308,10 @@ async function declineCall() {
 
 function hangUp() {
   // Sofort still – das Handy bestätigt gleich mit „ended“.
-  MeshCallAudio.setSending(false);
-  MeshCallTones.set(null);
+  if (callMediaReady()) {
+    MeshCallAudio.setSending(false);
+    MeshCallTones.set(null);
+  }
   if (!CALL.call) {
     // Noch nicht gemeldet: vielleicht gibt es den Anruf auf dem Handy schon.
     CALL.pending = null;
@@ -563,7 +589,7 @@ function onCallUpdate(call) {
   // Teilnehmer, die nicht mehr dabei sind, brauchen keinen Puffer mehr.
   for (const p of prev?.participants || []) {
     const now = call?.participants?.find((x) => x.key === p.key);
-    if (!now || CALL_GONE.includes(now.state)) MeshCallAudio.drop(p.key);
+    if ((!now || CALL_GONE.includes(now.state)) && callMediaReady()) MeshCallAudio.drop(p.key);
   }
   syncCallMedia();
   renderCall();
@@ -605,6 +631,11 @@ function videoBlocked(c) {
 /** Mikrofon, Lautsprecher, Töne und Kamera passend zum Stand. */
 function syncCallMedia() {
   const c = CALL.call;
+  // Ohne Anruf gibt es nichts zu tun – und nichts nachzuladen; mit einem lädt der Browser Ton und Bild jetzt nach.
+  if (!callMediaReady()) {
+    if ((c && c.phase !== 'ended') || CALL.claiming) loadCallMedia(syncCallMedia).catch((e) => console.warn('Anrufe nicht geladen:', e?.message || e));
+    return;
+  }
   const live = !!c && CALL_LIVE.includes(c.phase);
   const here = live && !!c.here;
   if (here || CALL.claiming) MeshCallAudio.start().catch((e) => console.warn('Ton nicht verfügbar:', e?.message || e));
@@ -698,7 +729,9 @@ function onVideoError(kind) {
 
 /** Ton und Bild vom Handy (main/call.js schickt sie als Bytes, ohne Umweg über JSON); key = Absender. */
 function onCallMedia(kind, key, data) {
-  if (kind === 'a') MeshCallAudio.receive(key, data);
+  if (kind === 'a') {
+    if (callMediaReady()) MeshCallAudio.receive(key, data);
+  }
   else if (kind === 'v') CALL.video?.receive(key, data);
 }
 
@@ -1191,5 +1224,5 @@ function refreshCallHead() {
 
 window.meshup.onCallMedia(onCallMedia);
 window.meshup.onScreenPick(pickScreenSource);
-MeshCallAudio.onPacket((data) => api.callAudio(data));
-MeshCallAudio.onLevels(onCallLevels);
+// Am Computer gleich anhängen (im Browser, sobald nachgeladen – callMediaReady).
+callMediaReady();
