@@ -263,7 +263,22 @@
     e.detail.add({ kind: 'button', iconName: 'download', title: label, sub: t('version', { version: st.version }), disabled: downloading, onClick: st.status === 'ready' ? install : check });
   });
 
-  new MutationObserver(place).observe(document.getElementById('root'), { childList: true, subtree: true });
+  // Nur dort beobachten, wo das Banner hängt: #root (Kopplung ↔ Hauptansicht) und die Seitenleiste – nicht die ganze
+  // Oberfläche: Mit subtree lief place bei jeder Änderung im Verlauf mit, beim Abspielen einer Sprachnachricht bis zu 60× je
+  // Sekunde.
+  const sideObserver = new MutationObserver(place);
+  let watched = null;
+  const rewire = () => {
+    const side = document.getElementById('sidebar');
+    if (side !== watched) {
+      sideObserver.disconnect();
+      watched = side;
+      if (side) sideObserver.observe(side, { childList: true });
+    }
+    place();
+  };
+  new MutationObserver(rewire).observe(document.getElementById('root'), { childList: true });
+  rewire();
 
   api.onState(apply);
   api.state().then((initial) => st || apply(initial));

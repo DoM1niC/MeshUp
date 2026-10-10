@@ -106,6 +106,13 @@
  *      Ereignis „netLogins“, „netLoginStart“ {bridge, network, flow}, „netLoginSubmit“ {bridge, process, input},
  *      „netLoginClose“ {bridge}. Der QR-Code kommt als SVG vom Handy; Web-Anmeldungen (Cookies) gehen nur am Handy.
  *      Ältere Handys: keine Seite
+ *  28  Teil-Updates statt ganzer Listen (DesktopDiff.kt, renderer/partial.js): Das Ereignis „chats“ kann partial: true
+ *      tragen – chats = nur geänderte bzw. neue Chats, order = alle IDs in der Reihenfolge der Liste –, „messages“ ebenso
+ *      – messages = geänderte bzw. neue Nachrichten, removed = gelöschte IDs. Das erste „chats“ einer Verbindung und die
+ *      Antwort auf „open“ sind ganz. Unverändertes schickt das Handy gar nicht mehr. Ältere Computer bekommen ganze Listen.
+ *      Ohne neue Stufe dazu: „open“ mit read: false (nicht als gelesen markieren – der Computer öffnet den Chat, ohne dass
+ *      jemand hinsieht) und „media“ mit preview (Fotos verkleinert, längste Seite in Pixeln). Ältere Handys überlesen
+ *      beides: Sie markieren beim Öffnen und schicken das Foto
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -115,7 +122,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 27;
+  const API_LEVEL = 28;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -217,6 +224,8 @@
     memberInfo: 26,
     // In einem Netz anmelden am Computer (QR-Code für die Handy-App des Netzes): „netLogins“ und Ereignis „netLogins“.
     netLogin: 27,
+    // Teil-Updates der Ereignisse „chats“ und „messages“ (partial) – der Computer versteht beide Formen; nur zur Anzeige.
+    partialEvents: 28,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

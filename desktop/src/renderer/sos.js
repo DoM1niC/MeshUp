@@ -88,12 +88,25 @@
     api.onEvent((m) => {
       if (m && m.e === 'sos') update(m.alerts);
     });
+    // Je Sitzung einmal – und nur, wenn das Handy die Notrufe nicht ohnehin gleich schickt (sessionpush.js). Bisher kam
+    // die Anfrage bei jeder Änderung des Zustands.
+    let loadedFor;
+    const connected = (st) => {
+      const since = st.link?.since ?? null;
+      if (since === loadedFor) return;
+      loadedFor = since;
+      if (window.MeshSessionPush) window.MeshSessionPush.need('sos', since, load);
+      else load();
+    };
     api.onState((st) => {
-      if (st && st.connected) load();
-      else update([]);
+      if (st && st.connected) connected(st);
+      else {
+        loadedFor = undefined;
+        update([]);
+      }
     });
     api.state().then((st) => {
-      if (st && st.connected) load();
+      if (st && st.connected) connected(st);
     });
     document.addEventListener('keydown', (e) => {
       const top = shown();

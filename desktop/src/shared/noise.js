@@ -11,7 +11,8 @@
  * writeMessageAsync/readMessageAsync. Beide Varianten laufen über dieselben Schritte (Generator), der Ablauf
  * steht nur einmal da.
  */
-const { x25519 } = require('@noble/curves/ed25519.js');
+// Nur X25519 – ohne den Rest von ed25519.js (shared/x25519.js).
+const { x25519 } = require('./x25519');
 const { sha256: nobleSha256 } = require('@noble/hashes/sha2.js');
 const { hmac: nobleHmac } = require('@noble/hashes/hmac.js');
 const { chacha20poly1305 } = require('@noble/ciphers/chacha.js');

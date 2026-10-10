@@ -283,12 +283,9 @@ function stamp(time) {
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
 }
 
-/** Bytes eines vom Handy geladenen Bildes (aus dem Zwischenspeicher der Oberfläche). */
-async function mediaBytes(key, params) {
-  await loadMedia(key, params);
-  const blob = S.blobs.get(key);
-  if (!blob) throw new Error(t('photo_unavailable'));
-  return new Uint8Array(await blob.arrayBuffer());
+/** Bytes eines vom Handy geladenen Bildes (aus dem Zwischenspeicher der Oberfläche bzw. am Computer von der Platte). */
+function mediaBytes(key, params) {
+  return mediaBytesOf(key, params);
 }
 
 async function copyImageMessage(m) {
@@ -445,9 +442,12 @@ function viewerImageFile(m, still) {
   // Durchsichtiges (PNG) auf Schachbrett statt auf dem abgedunkelten Chat dahinter.
   const img = h('img', { alt: '', class: 'v-checker' });
   let full = false;
-  loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true })
-    .then((url) => { if (still() && !full) setImageSource(img, url); })
-    .catch(() => {});
+  // Ohne Vorschaubild (GIF) gleich die Datei – „media“ hätte nichts.
+  if (m.file?.thumb) {
+    loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true })
+      .then((url) => { if (still() && !full) setImageSource(img, url); })
+      .catch(() => {});
+  }
   if (MeshImageFile.fullImage(m.file)) {
     api.mediaFile({ message: m.id }, m.file.name || 'image')
       .then(({ url }) => {

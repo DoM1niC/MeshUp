@@ -8,12 +8,12 @@
  *
  * Unterschiede zum Computer: kein Infobereich, keine Updates (der Code kommt jedes Mal frisch von der Seite),
  * kein Autostart; Dateien gehen über Auswahl bzw. Ziehen & Ablegen und landen als Download; geladene Medien
- * bleiben nur im Speicher; Benachrichtigungen über die Notification API nach Erlaubnis; geweckt wird das Handy
+ * bleiben nur im Speicher (Profilbilder begrenzt auch übers Neuladen, avatars.js); Benachrichtigungen über die Notification API nach Erlaubnis; geweckt wird das Handy
  * über den Mesh-Node (relay/src/wake.js). Anrufe laufen mit demselben Code wie am Computer, wo der Browser die
  * nötigen Schnittstellen hat (AudioWorklet, WebCodecs, MediaStreamTrackProcessor – Chrome, Edge, Brave …);
  * sonst sind die Knöpfe gesperrt und sagen warum.
  */
-const QRCode = require('qrcode');
+/* global __MESHUP_LAZY__ */
 const bytes = require('../shared/bytes');
 const { LinkEndpoint } = require('../shared/link');
 const { RelayLink } = require('../shared/relay');
@@ -23,6 +23,7 @@ const { TEXTS } = require('../shared/texts');
 const { mimeOf } = require('../shared/mime');
 const { isOutdated, UPDATE_URL } = require('../renderer/phonecompat');
 const { WebStore } = require('./store');
+const { AvatarStore } = require('./avatars');
 const files = require('./files');
 
 /** Abschnitt eines Videos (Stufe 19: trimStartMs, trimEndMs) – nur, wenn gültig gesetzt; sonst nichts. */
@@ -45,6 +46,35 @@ const DRAFTS_KEY = 'meshup.drafts';
 const VIEWABLE = /^(image\/|video\/|audio\/|text\/plain|application\/pdf)/;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Skript der Seite nachladen (gleicher Ursprung, passt zur CSP script-src 'self'). */
+function loadScript(src) {
+  return new Promise((resolve, reject) => {
+    const el = document.createElement('script');
+    el.src = src;
+    el.onload = () => resolve();
+    el.onerror = () => {
+      el.remove();
+      reject(new Error(`${src} nicht geladen`));
+    };
+    document.head.append(el);
+  });
+}
+
+/**
+ * QR-Code-Bibliothek – nur zum Koppeln. Im Web-Build eine eigene Datei (qrcode.js, tools/build-web.js), die erst
+ * beim ersten QR-Code nachkommt; unter Node (Tests) wie gewohnt.
+ */
+function qrLibrary() {
+  if (!qrLibrary.p) {
+    const lazy = typeof __MESHUP_LAZY__ !== 'undefined' && __MESHUP_LAZY__;
+    qrLibrary.p = lazy ? loadScript('qrcode.js').then(() => globalThis.MeshQrCode) : Promise.resolve().then(() => require('qrcode'));
+    qrLibrary.p.catch(() => {
+      qrLibrary.p = null;
+    });
+  }
+  return qrLibrary.p;
+}
 
 /** Gerätename für das Handy, z. B. „Browser (Firefox, Linux)“. */
 function browserName(nav = globalThis.navigator) {
@@ -233,12 +263,15 @@ class WebClient {
     this.calls = new WebCalls(this);
     this.callsSupported = callsSupported();
     this.icons = new Map();
+    this.avatars = new AvatarStore();
     /** Benachrichtigungen zu Nachrichten: Chat → stehende (je Chat eine), Chat → Kennung der noch ladenden. */
     this.chatNotes = new Map();
     this.chatNotesPending = new Map();
     this.chatNotesSeq = 0;
     this.sosKnown = new Set();
     this.qrCache = { uri: null, svg: null };
+    /** QR-Code auch gekoppelt im Zustand (Dialog „Anderes Handy koppeln“ war offen, pairingQr). */
+    this.qrWanted = false;
     this.drafts = new DraftMap();
     this.stopped = false;
     this.ready = new Promise((resolve, reject) => {
@@ -412,6 +445,7 @@ class WebClient {
 
   async qrSvg(uri) {
     if (this.qrCache.uri !== uri) {
+      const QRCode = await qrLibrary();
       const svg = await QRCode.toString(uri, { type: 'svg', margin: 1, errorCorrectionLevel: 'Q', color: { dark: '#111b21', light: '#ffffff' } });
       this.qrCache = { uri, svg: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}` };
     }
@@ -453,7 +487,9 @@ class WebClient {
       updateUrl: UPDATE_URL,
       otherPhone: this.recentOtherPhone(),
       canWake: this.canWakePhone(),
-      pairing: { ...pairing, qr: await this.qrSvg(pairing.uri) },
+      // Den QR-Code (und seine Bibliothek) nur, solange er gebraucht wird: zum Koppeln bzw. für „Anderes Handy koppeln“
+      // (pairingQr) – gekoppelt startet die Seite ohne ihn.
+      pairing: { ...pairing, qr: store.phone && !this.qrWanted ? (this.qrCache.uri === pairing.uri ? this.qrCache.svg : null) : await this.qrSvg(pairing.uri) },
       relay: { url: this.relayUrl, label: this.relayLabel, state: link.state, since: link.since, phoneOnline: !!store.phone && link.isOnline(store.phone.key) },
       origin: location.origin,
       unsupported: this.callsSupported ? [] : ['calls'],
@@ -526,6 +562,21 @@ class WebClient {
     const fresh = !this.recentOtherPhone() || this.otherPhone?.key !== e.phone.key;
     this.otherPhone = { key: e.phone.key, name: e.phone.name, at: Date.now() };
     if (fresh) this.pushState();
+  }
+
+  /**
+   * Bild vom Handy für die Oberfläche ({url, size, blob}, blob:-Adresse – die Oberfläche gibt sie frei): Profilbilder
+   * zuerst aus dem Speicher über das Neuladen hinweg (avatars.js), alles andere vom Handy.
+   */
+  async mediaCached(t, params) {
+    const avatar = t === 'avatar' && typeof params?.avatarId === 'string' ? params.avatarId : null;
+    let blob = avatar ? await this.avatars.get(avatar) : null;
+    if (!blob) {
+      const r = await this.phone().request(t, params || {});
+      blob = new Blob([bytes.fromBase64(r.data || '')], { type: r.mime || 'application/octet-stream' });
+      if (avatar) this.avatars.put(avatar, blob);
+    }
+    return { url: URL.createObjectURL(blob), size: blob.size, blob };
   }
 
   // ---------------------------------------------------------------- Benachrichtigungen
@@ -665,6 +716,11 @@ class WebClient {
         c.endpoint.rotateSecret();
         return c.state();
       }),
+      // QR-Code zum Koppeln eines anderen Handys (Dialog „Anderes Handy koppeln“) – ab dann auch im Zustand.
+      pairingQr: call(async () => {
+        c.qrWanted = true;
+        return c.qrSvg(c.endpoint.pairing().uri);
+      }),
       wakePhone: call(async () => {
         c.waker.reset();
         await c.wakePhone({ user: true });
@@ -763,6 +819,8 @@ class WebClient {
         return session.request('profileSet', { avatarUpload: r.upload }, 60000);
       }),
       mediaFile: call(async (ref, name) => ({ url: (await media(ref, name, false)).url })),
+      // Bild vom Handy als blob:-Adresse samt Blob; Profilbilder übers Neuladen hinweg gemerkt (avatars.js).
+      mediaCached: call((t, params) => c.mediaCached(String(t), params)),
       // Bytes einer Datei vom Handy (etwa „Bild kopieren“ bei einem Foto als Datei) – aus dem Speicher bzw. geladen.
       mediaBytes: call(async (ref, name) => new Uint8Array(await (await media(ref, name, false)).blob.arrayBuffer())),
       // Kachel der Karte (Stufe 24) vom Handy als blob:-Adresse; {off: true}, wenn Kartenausschnitte dort aus sind.
@@ -791,9 +849,17 @@ class WebClient {
       openFile: call(async (ref, name) => {
         const entry = await media(ref, name, false);
         if (VIEWABLE.test(entry.blob.type)) window.open(entry.url, '_blank');
-        else files.saveBlob(entry.blob, name);
+        else {
+          files.saveBlob(entry.blob, name);
+          c.cache.release(ref, name);
+        }
       }),
-      saveFile: call(async (ref, name, cacheName) => files.saveBlob((await media(ref, cacheName || name, false)).blob, name)),
+      saveFile: call(async (ref, name, cacheName) => {
+        const saved = files.saveBlob((await media(ref, cacheName || name, false)).blob, name);
+        // Große Dateien nach dem Speichern gleich frei (saveBlob hat seine eigene Adresse).
+        c.cache.release(ref, cacheName || name);
+        return saved;
+      }),
       saveBytes: call(async (data, name) => files.saveBlob(new Blob([data], { type: mimeOf(name) }), name)),
       // Kontakt bzw. Termin (Karte): als .vcf/.ics herunterladen – das System öffnet sie mit der passenden App.
       openBytes: call(async (data, name) => {

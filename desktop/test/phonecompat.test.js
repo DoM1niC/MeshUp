@@ -186,12 +186,20 @@ test('Stufe 26: Info zu einem Gruppenmitglied – „memberInfo“', () => {
 });
 
 test('Stufe 27: In einem Netz anmelden am Computer – „netLogins“ …', () => {
-  assert.equal(C.API_LEVEL, 27);
+  assert.ok(C.API_LEVEL >= 27);
   for (const r of ['netLogins', 'netLoginStart', 'netLoginSubmit', 'netLoginClose']) assert.equal(C.requiredLevel(r), 27, r);
   assert.equal(C.FEATURE_LEVEL.netLogin, 27);
   assert.ok(!C.supports(26, 'netLogin'), 'ältere Handys: keine Seite „Verbundene Netze“');
   assert.ok(C.supports(27, 'netLogin'));
   assert.equal(Math.max(...Object.values(C.REQUEST_LEVEL)), 27);
+});
+
+test('Stufe 28: Teil-Updates der Ereignisse „chats“ und „messages“ – keine neue Anfrage', () => {
+  assert.equal(C.API_LEVEL, 28);
+  assert.equal(C.FEATURE_LEVEL.partialEvents, 28);
+  assert.ok(!C.supports(27, 'partialEvents'));
+  // Der Computer versteht beide Formen; das Handy schickt partial erst an Computer ab 28 (DesktopDiff.wanted).
+  assert.equal(Math.max(...Object.values(C.REQUEST_LEVEL)), 27, 'keine neue Anfrage');
 });
 
 test('Veraltet ist, was eine Funktion dieses Computers nicht kann', () => {

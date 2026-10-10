@@ -404,19 +404,104 @@ async function main() {
     await page.eval("openChat('bb22'); true");
     await waitFor('Ben wieder offen', () => page.eval(`!!document.querySelector('.msg[data-id="img1"]')`));
     const askedNew = [];
-    phone = await connectPhone({
-      address: `127.0.0.1:${port}`,
-      desktopKey: link.key,
-      identity,
-      secret: null,
-      name: 'Simuliertes Handy',
-      handler: (req) => {
-        askedNew.push(req.t);
-        return handler(req);
-      },
-    });
+    const requests = [];
+    const recording = (req) => {
+      askedNew.push(req.t);
+      requests.push(req);
+      return handler(req);
+    };
+    phone = await connectPhone({ address: `127.0.0.1:${port}`, desktopKey: link.key, identity, secret: null, name: 'Simuliertes Handy', handler: recording });
     await waitFor('offener Chat über die neue Verbindung geladen', () => askedNew.includes('open') && askedNew.includes('chats'), 10000).catch(() => null);
     check('Ersetzte Verbindung: Chatliste und offener Chat neu geladen', askedNew.includes('open') && askedNew.includes('chats'), askedNew.join(', '));
+    // Fenster nicht vorn: Das Handy öffnet den Chat wieder, ohne ihn als gelesen zu markieren (read: false).
+    const reopened = requests.find((r) => r.t === 'open');
+    check('Wieder geöffnet ohne Fokus: open mit read: false, kein read', reopened?.read === false && !askedNew.includes('read'), JSON.stringify(reopened));
+
+    // ------------------------------------------------------------ Neu verbunden, Fenster verborgen
+    // Im Infobereich bzw. minimiert: Der offene Chat wird erst beim Sichtbarwerden wieder geöffnet – sonst setzte das
+    // Handy blaue Haken und nähme die Benachrichtigung weg, ohne dass jemand hinsieht.
+    await page.eval(`(() => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => window.__testHidden ? 'hidden' : 'visible' });
+      window.__testHidden = true;
+      document.dispatchEvent(new Event('visibilitychange'));
+      return true;
+    })()`);
+    patch('bb22', { unread: 1, lastText: 'Bist du da?', lastTime: Date.now(), lastId: 'bb22-hidden' });
+    askedNew.length = 0;
+    requests.length = 0;
+    phone = await connectPhone({ address: `127.0.0.1:${port}`, desktopKey: link.key, identity, secret: null, name: 'Simuliertes Handy', handler: recording });
+    await waitFor('Chatliste nach dem Verbinden im Hintergrund', () => askedNew.includes('chats'), 10000).catch(() => null);
+    await sleep(1500);
+    check('Verborgen neu verbunden: offener Chat nicht geöffnet, nicht gelesen', !askedNew.includes('open') && !askedNew.includes('read'), askedNew.join(', '));
+    await page.eval(`(() => { window.__testHidden = false; document.dispatchEvent(new Event('visibilitychange')); return true; })()`);
+    await waitFor('Chat beim Sichtbarwerden geöffnet', () => askedNew.includes('open'), 5000).catch(() => null);
+    const shown = requests.find((r) => r.t === 'open');
+    check('Sichtbar geworden: Chat wieder geöffnet mit read: false (Fenster nicht vorn)', shown?.chat === 'bb22' && shown.read === false && !askedNew.includes('read'), JSON.stringify(shown));
+    await page.eval('delete document.visibilityState; delete window.__testHidden; true');
+
+    // ------------------------------------------------------------ Was das Handy selbst schickt, nicht doppelt anfragen
+    // Wie die App: gleich nach dem Verbinden Chatliste und Notrufe als Ereignis (DesktopBridge.run) – die Oberfläche fragt
+    // sie dann nicht noch einmal an; was ausbleibt (Anrufliste, Live-Standorte), fragt sie nach kurzem Warten.
+    askedNew.length = 0;
+    phone = await connectPhone({ address: `127.0.0.1:${port}`, desktopKey: link.key, identity, secret: null, name: 'Simuliertes Handy', handler: recording });
+    phone.send({ t: 'event', e: 'chats', chats });
+    phone.send({ t: 'event', e: 'sos', alerts: [] });
+    await waitFor('Profil nach dem Verbinden', () => askedNew.includes('profile'), 10000).catch(() => null);
+    await sleep(3500);
+    check('Neu verbunden: Chatliste und Notrufe nicht doppelt angefragt (kamen als Ereignis)', !askedNew.includes('chats') && !askedNew.includes('sosAlerts'), askedNew.join(', '));
+    check('… was nicht kam, nach kurzem Warten je einmal', askedNew.filter((t) => t === 'liveMap').length === 1 && askedNew.filter((t) => t === 'netLogins').length === 1, askedNew.join(', '));
+
+    // ------------------------------------------------------------ Im Hintergrund nur Zustand und Benachrichtigungen
+    await waitFor('Ben offen', () => page.eval(`S.open === 'bb22' && !!document.querySelector('.msg[data-id="img1"]')`), 10000);
+    await page.eval(`(() => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => window.__testHidden ? 'hidden' : 'visible' });
+      BG.closeMs = 500;
+      window.__testHidden = true;
+      document.dispatchEvent(new Event('visibilitychange'));
+      return true;
+    })()`);
+    askedNew.length = 0;
+    requests.length = 0;
+    const preview = () => page.eval(`document.querySelector('.chat-row[data-chat="aa11"] .preview')?.textContent || ''`);
+    const shownBefore2 = notes().length;
+    const previewBefore = await preview();
+    bump('aa11', 'Im Hintergrund angekommen');
+    send();
+    await waitFor('Benachrichtigung im Hintergrund', () => notes().length > shownBefore2, 5000).catch(() => null);
+    check('Verborgen: Benachrichtigung kommt trotzdem', notes().length > shownBefore2, JSON.stringify(notes().pop()));
+    check('Verborgen: Chatliste wird nicht neu gezeichnet', (await preview()) === previewBefore, `${previewBefore} → ${await preview()}`);
+    await sleep(1200);
+    check('Nach der Weile im Hintergrund: offener Chat am Handy geschlossen (close)', askedNew.includes('close'), askedNew.join(', '));
+    await page.eval(`(() => { window.__testHidden = false; document.dispatchEvent(new Event('visibilitychange')); return true; })()`);
+    await waitFor('Chatliste nachgezogen', async () => (await preview()).includes('Im Hintergrund angekommen'), 3000).catch(() => null);
+    check('Sichtbar: Chatliste nachgezogen', (await preview()).includes('Im Hintergrund angekommen'), await preview());
+    await waitFor('wieder geöffnet', () => askedNew.includes('open'), 5000).catch(() => null);
+    const back = requests.find((r) => r.t === 'open');
+    check('Sichtbar: Chat am Handy wieder geöffnet, nicht als gelesen (Fenster nicht vorn)', back?.chat === 'bb22' && back.read === false && !askedNew.includes('read'), JSON.stringify(back));
+    await page.eval('delete document.visibilityState; delete window.__testHidden; BG.closeMs = 60000; true');
+
+    // ------------------------------------------------------------ Teil-Updates (Stufe 28)
+    // Nur der geänderte Chat samt Reihenfolge: die anderen Zeilen bleiben, wie sie sind.
+    await page.eval(`document.querySelector('.chat-row[data-chat="g1"]').__mark = 1; true`);
+    const leise = chats.find((c) => c.id === 'cc33');
+    const order28 = ['cc33', ...chats.filter((c) => c.id !== 'cc33').map((c) => c.id)];
+    phone.send({ t: 'event', e: 'chats', partial: true, chats: [{ ...leise, lastText: 'Teil-Update', lastTime: Date.now() }], order: order28 });
+    const partialList = await waitFor('Teil-Update der Chatliste', () =>
+      page.eval(`(() => { const rows = [...document.querySelectorAll('#chat-list .chat-row')].map((r) => r.dataset.chat); const leise = document.querySelector('.chat-row[data-chat="cc33"] .preview')?.textContent; return leise === 'Teil-Update' ? { rows, same: document.querySelector('.chat-row[data-chat="g1"]').__mark === 1, n: S.chats.length } : null; })()`),
+    );
+    check('Teil-Update „chats“: geänderter Chat oben, die anderen unverändert', partialList.rows[0] === 'cc33' && partialList.same && partialList.n === chats.length, JSON.stringify(partialList));
+    // Verlauf: nur der Haken einer Nachricht, eine neue, eine gelöschte.
+    const before28 = await page.eval(`S.msgs.map((m) => m.id).join(',')`);
+    phone.send({ t: 'event', e: 'messages', chat: 'bb22', partial: true, messages: [{ ...benMessages[0], reactions: [{ emoji: '👍', count: 1, mine: false }] }, { ...benMessages[0], id: 'neu28', text: 'Neu per Teil-Update', time: Date.now() }], removed: ['img1'], pins: [], canPin: false, scheduled: [], exactAlarms: true });
+    const after28 = await waitFor('Teil-Update des Verlaufs', () =>
+      page.eval(`(() => { const ids = S.msgs.map((m) => m.id); return document.querySelector('.msg[data-id="neu28"]') && !document.querySelector('.msg[data-id="img1"]') ? { ids, reaction: !!document.querySelector('.msg[data-id="bb22-0"] .reactions') } : null; })()`),
+    );
+    check('Teil-Update „messages“: geändert, neu unten, gelöscht weg', after28.ids.join(',') === 'bb22-0,neu28' && after28.reaction, `${before28} → ${after28.ids.join(',')}`);
+    // Passt ein Teil-Update nicht zum Stand (unbekannter Chat in order): die ganze Liste anfragen.
+    askedNew.length = 0;
+    phone.send({ t: 'event', e: 'chats', partial: true, chats: [], order: ['unbekannt', ...order28] });
+    await waitFor('ganze Liste angefragt', () => askedNew.includes('chats'), 5000).catch(() => null);
+    check('Teil-Update passt nicht: ganze Chatliste angefragt', askedNew.includes('chats'), askedNew.join(', '));
     check('Keine Fehler in der Oberfläche', page.problems.length === 0, page.problems.slice(0, 3).join(' | '));
   } catch (e) {
     check('Ablauf ohne Ausnahme', false, e.message);

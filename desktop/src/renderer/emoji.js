@@ -13,10 +13,15 @@
  * Läuft in der Oberfläche (window.MeshEmoji) und unter Node (test/emoji.test.js).
  */
 (function (root, factory) {
-  const api = factory(typeof module === 'object' && module.exports ? require('./emojidata') : root.MeshEmojiData);
+  // Die Daten erst beim Gebrauch: Im Browser kommen sie nachgeladen (lazy.js, „emoji“), am Computer stehen sie schon da.
+  const api = factory(typeof module === 'object' && module.exports ? () => require('./emojidata') : () => root.MeshEmojiData);
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.MeshEmoji = api;
-})(globalThis, (DATA) => {
+})(globalThis, (data) => {
+  /** Emoji-Daten (emojidata.js) oder null, solange sie noch nicht da sind. */
+  const DATA_NONE = { emojis: [], groups: [] };
+  let DATA = null;
+  const dataNow = () => (DATA ??= data() || null) || DATA_NONE;
   /** Zeichen in Kurzcodes (:+1:, :-1:, :flag-de:, :lady_beetle:). */
   const CODE_CHAR = '[\\p{L}\\p{N}_+\\-]';
   /**
@@ -52,12 +57,13 @@
 
   let index = null;
 
-  /** Einträge aus den Daten, einmal beim ersten Gebrauch aufbereitet. */
+  /** Einträge aus den Daten, einmal beim ersten Gebrauch aufbereitet (ohne Daten leer – und noch nicht gemerkt). */
   function entries() {
     if (index) return index;
+    const DATA = dataNow();
     const list = [];
     const byEmoji = new Map();
-    for (const [i, row] of (DATA?.emojis || []).entries()) {
+    for (const [i, row] of (DATA.emojis || []).entries()) {
       const [emoji, group, version, en, de, codes = '', tagsEn = '', tagsDe = '', skins = '', skinVersion = 0] = row;
       const own = codes ? codes.split(' ') : [];
       const derived = [en, de].filter(Boolean).map(cldrCode).filter(Boolean);
@@ -79,9 +85,10 @@
       byEmoji.set(emoji, entry);
       if (entry.skins) for (const s of entry.skins) byEmoji.set(s, entry);
     }
-    index = { list, byEmoji, byCode: new Map() };
-    for (const e of list) for (const c of e.codes) if (!index.byCode.has(c)) index.byCode.set(c, e);
-    return index;
+    const built = { list, byEmoji, byCode: new Map() };
+    for (const e of list) for (const c of e.codes) if (!built.byCode.has(c)) built.byCode.set(c, e);
+    if (list.length) index = built;
+    return built;
   }
 
   /** Eintrag zu einem Emoji – auch zu einer Variante mit Hautfarbe oder mit/ohne U+FE0F. */
@@ -109,6 +116,7 @@
 
   /** Gruppen in der Reihenfolge der Leiste mit ihren Emojis (nur, was die Schrift darstellen kann). */
   function groups(maxVersion = Infinity) {
+    const DATA = dataNow();
     const out = DATA.groups.map((key) => ({ key, items: [] }));
     for (const e of entries().list) if (visible(e, maxVersion)) out[DATA.groups.indexOf(e.group)].items.push(e);
     return out;
@@ -292,5 +300,28 @@
     return supported;
   }
 
-  return { PREFIX_TIER, search, colonQuery, closedCode, recentUse, recentTop, withSkin, label, groups, find, byCode, entries: () => entries().list, supportedVersion, fold, MAX_RECENT, source: DATA?.source };
+  /** Sind die Daten da (im Browser nachgeladen, lazy.js)? */
+  const ready = () => dataNow() !== DATA_NONE;
+
+  return {
+    PREFIX_TIER,
+    search,
+    colonQuery,
+    closedCode,
+    recentUse,
+    recentTop,
+    withSkin,
+    label,
+    groups,
+    find,
+    byCode,
+    entries: () => entries().list,
+    supportedVersion,
+    fold,
+    MAX_RECENT,
+    ready,
+    get source() {
+      return dataNow().source;
+    },
+  };
 });

@@ -5,7 +5,8 @@
    musicEl, isAudioFile, pauseMusic, musicPreview, toggleEmojiPanel, openReactionPicker, attachEmojiSuggest, updateEmojiSuggest, hideEmojiSuggest, emojiUsed,
    MeshNotify, MeshMotion, pollEnded, pollStatus, schedulePollRender, locreqState, locreqUntil, scheduleLocreqRender, locreqConfirm,
    MeshEmoticons, chatRowMenuButton, onChatRowContextMenu, onChatRowMenuKey, MeshImageFile, callDuration, MeshNetCaps,
-   videoNoteEl, sweepVideoNotes, MeshVideoNoteState, MeshMentions, attachMentionSuggest, setFieldMentions, fieldMentions, openMention, openSenderInfo, MeshAudioDevices */
+   videoNoteEl, sweepVideoNotes, MeshVideoNoteState, MeshMentions, attachMentionSuggest, setFieldMentions, fieldMentions, openMention, openSenderInfo, MeshAudioDevices,
+   MeshMediaLoad, MeshLocalCap, MeshSessionPush, MeshPartial, MeshDelivery */
 
 /*
  * Oberfläche von MeshUp am Computer. Alle Daten kommen per RPC vom Handy (window.meshup.rpc);
@@ -226,8 +227,6 @@ const S = {
   chatsSeq: 0,
   // Beginn der aktuellen Verbindung (link.since) – ändert er sich, ist es eine neue Sitzung.
   session: null,
-  avatars: new Map(),
-  media: new Map(),
   audio: null,
   /** Hier aus der Tondatei nachgerechnete Wellenformen (Nachrichten-ID → Uint8Array). */
   waves: new Map(),
@@ -237,7 +236,6 @@ const S = {
   editing: null,
   sending: new Map(),
   downloads: new Map(),
-  blobs: new Map(),
   panel: null,
   /** Nachricht der Nachrichteninfo (Leiste rechts, actions.js). */
   infoMessage: null,
@@ -261,6 +259,8 @@ const S = {
   msgCache: new Map(),
   /** Chat, dessen Nachrichten gerade zum ersten Mal vom Handy kommen (Platzhalter statt leerer Fläche). */
   loading: null,
+  /** Offener Chat, den das Handy nach dem Verbinden erst beim Sichtbarwerden wieder öffnen soll (reopenChat). */
+  reopen: null,
   /** Stelle, an der der Verlauf beim nächsten Zeichnen stehen soll (gemerkt beim Verlassen des Chats). */
   restoreScroll: null,
   /** Chatliste dieser Verbindung schon da? Bis dahin Platzhalter statt „Noch keine Chats“. */
@@ -338,27 +338,108 @@ function b64ToBlob(data, mime) {
   return new Blob([bytes], { type: mime });
 }
 
-function loadAvatar(id) {
-  if (!id) return null;
-  if (!S.avatars.has(id)) {
-    const p = api.rpc('avatar', { avatarId: id }).then((r) => URL.createObjectURL(b64ToBlob(r.data, r.mime)));
-    p.catch(() => S.avatars.delete(id));
-    S.avatars.set(id, p);
-  }
-  return S.avatars.get(id);
+// ------------------------------------------------------------------ Bilder vom Handy (mediaload.js)
+
+/**
+ * Geladene Bilder: höchstens MeshMediaLoad.MAX_BYTES, ältestes zuerst raus (blob:-Adressen werden dann freigegeben, sobald
+ * sie nichts mehr anzeigt). Anfragen ans Handy gehen durch eine Schlange mit wenigen Plätzen – Gewünschtes (Vollbild,
+ * Abspielen) vor dem, was nur ins Bild gescrollt ist; Bilder in Listen laden erst, wenn sie (gleich) zu sehen sind.
+ */
+const MEDIA = {
+  cache: new MeshMediaLoad.UrlCache({ revoke: (url) => URL.revokeObjectURL(url), inUse: urlInUse }),
+  queue: new MeshMediaLoad.LoadQueue(MeshMediaLoad.PARALLEL),
+  /** Laufende Ladevorgänge: Schlüssel → {promise, variant}. */
+  pending: new Map(),
+};
+
+/** Zeigt gerade etwas diese Adresse (Bild, Video, Sprachnachricht)? Dann bleibt sie, auch wenn der Speicher voll ist. */
+function urlInUse(url) {
+  if (S.audio?.el?.src === url) return true;
+  const u = String(url).replace(/["\\]/g, '\\$&');
+  return !!document.querySelector(`img[src="${u}"], video[src="${u}"], audio[src="${u}"], source[src="${u}"]`);
 }
 
-function loadMedia(key, params) {
-  if (!S.media.has(key)) {
-    const p = api.rpc('media', params).then((r) => {
-      const blob = b64ToBlob(r.data, r.mime);
-      S.blobs.set(key, blob);
-      return URL.createObjectURL(blob);
-    });
-    p.catch(() => S.media.delete(key));
-    S.media.set(key, p);
+/**
+ * Ein Bild bzw. eine Datei vom Handy holen: t = Anfrage („media“, „avatar“, „storyMedia“), params wie dort. Am Computer
+ * (api.mediaCached) landet es auf der Platte und kommt als meshup-media:-Adresse – auch nach einem Neustart, ohne das Handy
+ * zu fragen; im Browser bleiben Profilbilder (Cache Storage, begrenzt) und sonst alles nur im Speicher (blob:).
+ * Kartenausschnitte hängen an Einstellungen und Position – nie auf die Platte.
+ */
+async function fetchMedia(t, params) {
+  if (api.mediaCached && !params?.map) {
+    const r = await api.mediaCached(t, params);
+    // Am Computer liegt es auf der Platte (meshup-media:) – im Speicher der Oberfläche zählt nur ein Blob (im Browser).
+    if (r.url) return { url: r.url, size: r.blob ? r.size : 0, blob: r.blob || null };
+    // Nicht auf der Platte (etwa ein Profilbild ohne Prüfsumme im Namen): Bytes wie bisher.
+    const blob = b64ToBlob(r.data, r.mime);
+    return { url: URL.createObjectURL(blob), size: blob.size, blob };
   }
-  return S.media.get(key);
+  const r = await api.rpc(t, params);
+  const blob = b64ToBlob(r.data, r.mime);
+  return { url: URL.createObjectURL(blob), size: blob.size, blob };
+}
+
+/**
+ * Bild unter key (variant: Fassung, etwa die Position eines Live-Standorts – eine neue ersetzt die alte). Einmal geladen
+ * steht es aus dem Speicher da; gleichzeitige Anfragen teilen sich eine. urgent: vor allem, was nur gescrollt wurde.
+ */
+function cachedMedia(key, load, { variant = null, urgent = true } = {}) {
+  const hit = MEDIA.cache.get(key, variant);
+  if (hit) return Promise.resolve(hit.url);
+  const running = MEDIA.pending.get(key);
+  if (running && running.variant === variant) return running.promise;
+  const promise = MEDIA.queue.run(load, { urgent }).then(
+    (entry) => {
+      if (MEDIA.pending.get(key)?.promise === promise) MEDIA.pending.delete(key);
+      return MEDIA.cache.set(key, { ...entry, variant }).url;
+    },
+    (e) => {
+      if (MEDIA.pending.get(key)?.promise === promise) MEDIA.pending.delete(key);
+      throw e;
+    },
+  );
+  MEDIA.pending.set(key, { promise, variant });
+  return promise;
+}
+
+/** Schon geladen? Dann die Adresse (für sofortiges Zeichnen ohne Aufblitzen), sonst null. */
+function cachedUrl(key, variant = null) {
+  return MEDIA.cache.get(key, variant)?.url || null;
+}
+
+function loadAvatar(id, opts = {}) {
+  if (!id) return null;
+  return cachedMedia(`avatar:${id}`, () => fetchMedia('avatar', { avatarId: id }), opts);
+}
+
+function loadMedia(key, params, opts = {}) {
+  return cachedMedia(key, () => fetchMedia('media', params), opts);
+}
+
+/**
+ * onUrl(adresse), sobald el (gleich) zu sehen ist und das Bild da ist; liegt es schon im Speicher, sofort. load(): Promise
+ * der Adresse (mit urgent: false, siehe cachedMedia). Fehler bleiben still (Platzhalter bzw. Initialen stehen dann weiter).
+ */
+function lazyImage(el, key, load, onUrl, { variant = null } = {}) {
+  const ready = cachedUrl(key, variant);
+  if (ready) {
+    onUrl(ready);
+    return;
+  }
+  MeshMediaLoad.whenVisible(el, () => {
+    load()
+      .then(onUrl)
+      .catch(() => {});
+  });
+}
+
+/** Bytes eines geladenen Bildes bzw. einer Sprachnachricht (Kopieren, Speichern, Wellenform nachrechnen). */
+async function mediaBytesOf(key, params) {
+  await loadMedia(key, params);
+  const blob = MEDIA.cache.peek(key)?.blob;
+  if (blob) return new Uint8Array(await blob.arrayBuffer());
+  if (api.mediaCachedBytes) return api.mediaCachedBytes('media', params);
+  throw new Error(t('photo_unavailable'));
 }
 
 /** Profilbild oder Initialen auf einer festen Farbe je Kontakt (wie in der App); group = 'broadcast' zeigt das Megafon. */
@@ -378,8 +459,9 @@ function avatar(avatarId, size, name, colorKey, group = false) {
     i.style.width = i.style.height = `${Math.round(size * 0.6)}px`;
     el.append(i);
   }
-  const p = loadAvatar(avatarId);
-  p?.then((url) => {
+  if (!avatarId) return el;
+  // Erst laden, wenn es (gleich) zu sehen ist – lange Chat- und Mitgliederlisten fragten sonst alle auf einmal an.
+  lazyImage(el, `avatar:${avatarId}`, () => loadAvatar(avatarId, { urgent: false }), (url) => {
     const img = h('img', { alt: '' });
     // Schon einmal geladen: steht sofort da (kein Aufblitzen der Initialen bei jedem Neuzeichnen).
     if (setImageSource(img, url)) {
@@ -395,7 +477,7 @@ function avatar(avatarId, size, name, colorKey, group = false) {
       img.classList.remove('over');
       el.style.background = 'transparent';
     }, { once: true });
-  }).catch(() => {});
+  });
   return el;
 }
 
@@ -497,6 +579,19 @@ function overlayRoot() {
 /** Name des Absenders für Anzeigen außerhalb der Blase. */
 function senderOf(m) {
   return m.outgoing ? t('you') : m.sender || '';
+}
+
+/**
+ * Nachricht des offenen Chats nach ID – über eine Tabelle, die je Stand von S.msgs (neues Array bei jeder Änderung) einmal
+ * entsteht. Vorher suchte jede Zeile mit Zitat die ganze Liste ab (quadratisch).
+ */
+const MSG_INDEX = { list: null, map: new Map() };
+function msgById(id) {
+  if (MSG_INDEX.list !== S.msgs) {
+    MSG_INDEX.list = S.msgs;
+    MSG_INDEX.map = new Map(S.msgs.map((m) => [m.id, m]));
+  }
+  return (id && MSG_INDEX.map.get(id)) || null;
 }
 
 /** Nachricht in die Mitte holen und kurz aufleuchten lassen. */
@@ -902,7 +997,10 @@ function refreshRelinkDialog() {
     toast(t('relinked', { phone: st.phone?.name || t('your_phone_start') }));
     return;
   }
-  overlay.querySelector('.relink-qr').src = st.pairing.qr;
+  const qr = overlay.querySelector('.relink-qr');
+  // Im Browser fehlt der QR-Code im Zustand, solange schon ein Handy gekoppelt ist (die Bibliothek kommt erst jetzt).
+  if (st.pairing.qr) qr.src = st.pairing.qr;
+  else api.pairingQr?.().then((svg) => svg && qr.isConnected && (qr.src = svg)).catch(() => {});
   overlay.querySelector('.relink-meta').textContent = t('code_expires', { count: Math.max(1, Math.round((st.pairing.expires - Date.now()) / 60000)) });
 }
 
@@ -1090,10 +1188,16 @@ function renderChatList() {
     list.replaceChildren(...[hits ? null : h('div', { class: 'empty-list' }, text), hits].filter(Boolean));
     return;
   }
-  // Wo standen die Zeilen bisher? Rückt ein Chat nach oben, gleiten die anderen an ihren neuen Platz (FLIP).
+  // Wo standen die Zeilen bisher? Rückt ein Chat nach oben, gleiten die anderen an ihren neuen Platz (FLIP). Gemessen
+  // wird nur, wenn sich die Reihenfolge ändert – sonst (Tippen, online, Haken) maß jedes Ereignis alle Zeilen zweimal.
   const animate = MeshMotion.enabled() && list.isConnected && !list.querySelector('.skeleton-list');
   const before = new Map();
-  if (animate) for (const el of list.children) if (el._chat) before.set(el, el.getBoundingClientRect().top);
+  if (animate) {
+    const shown = [];
+    for (const el of list.children) if (el._chat) shown.push(el._chat);
+    const reorder = shown.length !== chats.length || chats.some((c, i) => c.id !== shown[i]);
+    if (reorder) for (const el of list.children) if (el._chat) before.set(el, el.getBoundingClientRect().top);
+  }
   const out = [];
   const keep = new Set();
   for (const c of chats) {
@@ -1213,7 +1317,8 @@ function renderConversation() {
   // Derselbe Chat neu aufgebaut (Verbindung, Design …): Der Verlauf bleibt, wo er war. Ein anderer Chat steht an der
   // gemerkten Stelle (S.restoreScroll) bzw. unten und blendet kurz ein.
   const same = conv.dataset.chat === S.open;
-  const anchor = same ? scrollAnchor(document.getElementById('messages')) : S.restoreScroll;
+  const oldList = document.getElementById('messages');
+  const anchor = same ? scrollAnchor(oldList) : S.restoreScroll;
   S.restoreScroll = null;
   conv.dataset.chat = S.open;
   const head = h(
@@ -1229,7 +1334,14 @@ function renderConversation() {
   const join = h('div', { id: 'call-join' }, ...[joinBanner(chat)].filter(Boolean));
   // Angepinnte Nachrichten (extras.js).
   const pinBar = h('div', { class: 'pin-bar', id: 'pin-bar', hidden: true });
-  const messages = h('div', { class: 'messages', id: 'messages', onscroll: onMessagesScroll, onclick: onMessagesClick, oncontextmenu: onMessagesContextMenu });
+  const messages = h('div', {
+    class: `messages${S.app.connected ? '' : ' offline'}`,
+    id: 'messages',
+    onscroll: onMessagesScroll,
+    onclick: onMessagesClick,
+    oncontextmenu: onMessagesContextMenu,
+    onmouseover: onMessagesHover,
+  });
   wireDayFloat(messages);
   const toBottom = h('button', { class: 'to-bottom', id: 'to-bottom', hidden: true, title: t('scroll_down'), onclick: () => scrollToBottom(true) }, icon('down'));
   // Schwebendes Datum beim Scrollen: oben über der Liste, nimmt keine Klicks an; der Bildschirmleser liest
@@ -1254,6 +1366,8 @@ function renderConversation() {
   renderSendingCard();
   renderPanel();
   watchList(messages);
+  // Zeilen ziehen in die neue Liste um – Bilder darin, die noch auf Sichtbarkeit warten, mit.
+  MeshMediaLoad.rehome(oldList, same ? messages : null);
   renderMessages(!anchor, { restore: anchor });
   if (!same) MeshMotion.enter(messages, [{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }]);
 }
@@ -1335,7 +1449,7 @@ function onMessagesContextMenu(e) {
   const row = e.target.closest('.msg');
   if (!row || e.target.closest('a, input, textarea')) return;
   const id = e.target.closest('[data-mid]')?.dataset.mid || row.dataset.id;
-  const m = S.msgs.find((x) => x.id === id);
+  const m = msgById(id);
   if (!m) return;
   // Markierter Text: Kopieren wie gewohnt dem System überlassen.
   if (String(window.getSelection() || '').trim()) return;
@@ -1470,7 +1584,7 @@ function onMessagesClick(e) {
   const mapLink = e.target.closest('.location a.map');
   if (mapLink && canUse('liveMap')) {
     const id = mapLink.closest('[data-mid]')?.dataset.mid || mapLink.closest('.msg')?.dataset.id;
-    const m = S.msgs.find((x) => x.id === id);
+    const m = msgById(id);
     if (m?.location) {
       e.preventDefault();
       openMapView(m);
@@ -1499,7 +1613,7 @@ function onMessagesClick(e) {
   }
   // Uhr bzw. Häkchen an einer noch nicht zugestellten Nachricht: warum (Nachrichteninfo rechts).
   const pending = e.target.closest('[data-pending]');
-  const m = pending && S.msgs.find((x) => x.id === pending.closest('.msg')?.dataset.id);
+  const m = pending && msgById(pending.closest('.msg')?.dataset.id);
   if (m) {
     e.stopPropagation();
     openMessageInfo(m);
@@ -1600,11 +1714,53 @@ function quoteThumb(m) {
   // Videonotiz: rundes Vorschaubild ohne Play-Zeichen (wie in der App).
   const note = MeshVideoNoteState.isVideoNote(m);
   const el = h('div', { class: `q-thumb${note ? ' round' : video ? ' video' : ''}` }, img, video && !note ? icon('play') : null);
-  if (video && !m.file?.thumb) return el;
-  (video || fileImage ? loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true }) : loadMedia(m.id, { message: m.id }))
-    .then((url) => setImageSource(img, url))
-    .catch(() => {});
+  const source = mediaSource(m);
+  if (source) lazyImage(el, source.key, () => source.load(false), (url) => setImageSource(img, url));
   return el;
+}
+
+/** Längste Seite der verkleinerten Fotos für Blase, Album, Zitat und Übersicht (media mit preview, siehe DesktopApi.kt). */
+const PREVIEW_SIDE = 640;
+
+/**
+ * Was eine Nachricht als Bild zeigt (Blase, Album, Zitat, Übersicht): ein Foto verkleinert (ältere Handys überlesen preview
+ * und schicken das Foto), eine Datei bzw. ein Video ihr Vorschaubild, ein GIF ohne Vorschaubild die Datei selbst
+ * (gifFile). {key, load(urgent)} oder null, wenn es nichts zu zeigen gibt.
+ */
+function mediaSource(m) {
+  if (!m || m.deleted) return null;
+  if (m.kind === KIND.IMAGE && m.image) return { key: `${m.id}#p`, load: (urgent) => loadMedia(`${m.id}#p`, { message: m.id, preview: PREVIEW_SIDE }, { urgent }) };
+  if (m.kind !== KIND.FILE) return null;
+  if (m.file?.thumb) return { key: `${m.id}#thumb`, load: (urgent) => loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true }, { urgent }) };
+  if (MeshImageFile.inlineGif(m.file)) return { key: `${m.id}#gif`, load: (urgent) => gifFile(m, urgent) };
+  return null;
+}
+
+/**
+ * GIF als Datei, ganz – das Bild-Element spielt es ab (wie in der App stumm in Schleife). Über dieselbe Übertragung wie
+ * „Öffnen“ (api.mediaFile: fileInfo/fileChunk, am Computer auf der Platte, im Browser im Speicher) – „media“ liefert für
+ * Dateien nur das Vorschaubild. Was scheitert, wird nicht bei jedem Neuzeichnen der Zeile neu angefragt (GIF_RETRY_MS).
+ */
+const GIF_RETRY_MS = 60000;
+const gifFailed = new Map();
+
+function gifFile(m, urgent = true) {
+  const failed = gifFailed.get(m.id);
+  if (failed && Date.now() - failed < GIF_RETRY_MS) return Promise.reject(new Error('gif'));
+  const ref = { message: m.id };
+  const name = m.file?.name || 'image.gif';
+  const load = async () => {
+    // Im Browser gehört die blob:-Adresse von mediaFile dem Datei-Speicher (src/web/files.js) und kann dort verschwinden –
+    // dann eine eigene. Am Computer bleibt meshup-media: gültig (die Datei liegt auf der Platte).
+    if (S.app?.web) {
+      const blob = new Blob([await api.mediaBytes(ref, name)], { type: 'image/gif' });
+      return { url: URL.createObjectURL(blob), size: blob.size, blob };
+    }
+    return { url: (await api.mediaFile(ref, name)).url, size: 0 };
+  };
+  const promise = cachedMedia(`${m.id}#gif`, load, { urgent });
+  promise.then(() => gifFailed.delete(m.id), () => gifFailed.set(m.id, Date.now()));
+  return promise;
 }
 
 /**
@@ -1636,12 +1792,21 @@ function imageEl(m) {
   const ratio = w > 0 && hgt > 0 ? Math.min(1.9, Math.max(0.6, w / hgt)) : 1;
   const img = h('img', { alt: t('photo') });
   const box = h('div', { class: 'image', style: { aspectRatio: String(ratio) } }, img);
-  loadMedia(m.id, { message: m.id })
-    .then((url) => {
-      setImageSource(img, url);
-      box.onclick = () => openViewer(m.id);
-    })
-    .catch(() => box.replaceChildren(h('div', { class: 'compose-hint', style: { padding: '40px 12px' } }, t('photo_unavailable'))));
+  // Verkleinert (PREVIEW_SIDE) und erst, wenn es ins Bild kommt; das Vollbild lädt das Foto selbst.
+  const show = (url) => {
+    setImageSource(img, url);
+    box.onclick = () => openViewer(m.id);
+  };
+  const key = `${m.id}#p`;
+  const ready = cachedUrl(key);
+  if (ready) show(ready);
+  else {
+    MeshMediaLoad.whenVisible(box, () =>
+      loadMedia(key, { message: m.id, preview: PREVIEW_SIDE }, { urgent: false })
+        .then(show)
+        .catch(() => box.replaceChildren(h('div', { class: 'compose-hint', style: { padding: '40px 12px' } }, t('photo_unavailable')))),
+    );
+  }
   return box;
 }
 
@@ -1652,7 +1817,7 @@ function imageEl(m) {
  */
 function fileImageEl(m) {
   const f = m.file || {};
-  // GIF: die ganze Datei – das Bild-Element spielt sie ab (wie in der App stumm in Schleife); sonst das Vorschaubild.
+  // GIF: läuft animiert (gifFile) – liegt es ganz auf dem Handy und ist nicht zu groß; bis dahin das Vorschaubild.
   const gif = MeshImageFile.isGif(f.mime);
   const img = h('img', { alt: f.name || t('photo') });
   const pct = Math.round(phoneProgress(f) * 100);
@@ -1672,35 +1837,26 @@ function fileImageEl(m) {
     if (f.complete) openViewer(m.id);
     else if (!f.wanted) fetchToPhone(m);
   };
-  const thumb = () => (f.thumb ? loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true }) : Promise.reject(new Error('no thumb')));
-  (gif && f.complete ? loadMedia(m.id, { message: m.id }).catch(thumb) : thumb())
-    .then((url) => setImageSource(img, url))
-    .catch(() => {});
-  return box;
-}
-
-/**
- * GIF als Video (WhatsApp & Co. schicken GIFs als MP4, file.gif vom Handy): wie in der App stumm in Schleife statt mit
- * Abspielknopf; ein Klick öffnet das Vollbild. Noch nicht auf dem Handy: wie ein Video (Klick holt es dorthin).
- */
-function gifVideoEl(m) {
-  const f = m.file || {};
-  if (!f.complete) return videoEl(m);
-  const video = h('video', { loop: true, autoplay: true, playsinline: true, disablepictureinpicture: true, disableremoteplayback: true });
-  video.muted = true;
-  video.defaultMuted = true;
-  const box = h('div', { class: 'image video gif', 'data-vid': m.id }, video, h('div', { class: 'video-meta' }, h('span', {}, 'GIF')));
-  box.style.setProperty('--ratio', String(videoRatio(f)));
-  box.onclick = (e) => {
-    e.stopPropagation();
-    openViewer(m.id);
-  };
-  loadMedia(m.id, { message: m.id })
-    .then((url) => {
-      video.src = url;
-      video.play().catch(() => {});
-    })
-    .catch(() => {});
+  const animated = gif && MeshImageFile.inlineGif(f);
+  const ready = animated ? cachedUrl(`${m.id}#gif`) : null;
+  if (ready) {
+    setImageSource(img, ready);
+    return box;
+  }
+  if (f.thumb) lazyImage(box, `${m.id}#thumb`, () => loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true }, { urgent: false }), (url) => {
+    // Kam das GIF schon, bleibt es.
+    if (!img.dataset.gif) setImageSource(img, url);
+  });
+  if (animated) {
+    MeshMediaLoad.whenVisible(box, () =>
+      gifFile(m, false)
+        .then((url) => {
+          img.dataset.gif = '1';
+          setImageSource(img, url);
+        })
+        .catch(() => {}),
+    );
+  }
   return box;
 }
 
@@ -1710,8 +1866,15 @@ const VW = MeshVoiceWave;
 const VOICE_BARS_SHOWN = 46;
 const VOICE_SPEEDS = [1, 1.5, 2];
 const WAVE_STORE = 'voicewave:';
+/** So viele nachgerechnete Wellenformen bleiben im localStorage (die ältesten gehen, localcap.js). */
+const WAVE_STORE_MAX = 500;
 /** So lange auf eine Wellenform vom Handy warten, bevor wir selbst rechnen (neue Apps rechnen dort nach). */
 const WAVE_ANALYSIS_DELAY_MS = 1500;
+/**
+ * Bis zu dieser Länge rechnet die Oberfläche eine fehlende Wellenform von selbst nach, sobald die Sprachnachricht zu sehen
+ * ist; längere erst beim Abspielen (dafür kommt die Datei dann ohnehin) – sonst lud jede die ganze Tondatei.
+ */
+const WAVE_AUTO_MAX_MS = 60000;
 const fmtSpeed = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 1 });
 const waveJobs = { queue: [], running: 0, pending: new Set(), failed: new Set() };
 
@@ -1720,7 +1883,7 @@ function cachedWave(id) {
   if (S.waves.has(id)) return S.waves.get(id);
   let wave = null;
   try {
-    wave = VW.fromBase64(localStorage.getItem(WAVE_STORE + id));
+    wave = VW.fromBase64(MeshLocalCap.get(localStorage, WAVE_STORE, id));
   } catch {
     wave = null;
   }
@@ -1733,15 +1896,17 @@ function cachedWave(id) {
 
 /**
  * Wellenform einer Sprachnachricht: vom Handy, wenn brauchbar; sonst (ältere App, altes Format, fehlend)
- * hier aus der Tondatei nachgerechnet und gemerkt – bis dahin die alte umgerechnet bzw. flach.
+ * hier aus der Tondatei nachgerechnet und gemerkt (wantsWave) – bis dahin die alte umgerechnet bzw. flach.
  */
 function voiceWaveform(m) {
   const fromPhone = VW.fromBase64(m.voice?.waveform);
   if (!VW.needsAnalysis(fromPhone)) return fromPhone;
-  const known = cachedWave(m.id);
-  if (known) return known;
-  scheduleWaveAnalysis(m.id);
-  return fromPhone;
+  return cachedWave(m.id) || fromPhone;
+}
+
+/** Fehlt die Wellenform (und ist sie auch nicht nachgerechnet)? */
+function wantsWave(m) {
+  return VW.needsAnalysis(VW.fromBase64(m.voice?.waveform)) && !cachedWave(m.id);
 }
 
 function scheduleWaveAnalysis(id) {
@@ -1774,18 +1939,17 @@ async function runWaveJobs() {
 }
 
 async function analyzeVoice(id) {
-  await loadMedia(id, { message: id });
-  const blob = S.blobs.get(id);
-  const wave = blob ? await VW.analyzeAudio(await blob.arrayBuffer()) : null;
+  const data = await mediaBytesOf(id, { message: id });
+  const wave = await VW.analyzeAudio(data.buffer.byteLength === data.byteLength ? data.buffer : data.slice().buffer);
   if (!wave) {
     waveJobs.failed.add(id);
     return;
   }
   S.waves.set(id, wave);
   try {
-    localStorage.setItem(WAVE_STORE + id, VW.toBase64(wave));
+    MeshLocalCap.set(localStorage, WAVE_STORE, id, VW.toBase64(wave), WAVE_STORE_MAX);
   } catch {
-    // voll oder gesperrt – dann nur für diese Sitzung
+    // gesperrt – dann nur für diese Sitzung
   }
   for (const el of document.querySelectorAll(`.voice[data-voice-id="${CSS.escape(id)}"]`)) {
     const levels = VW.forDisplay(wave);
@@ -1840,6 +2004,8 @@ function voiceEl(m) {
   };
   wireVoiceSeek(wave, m);
   syncVoiceEl(el);
+  // Fehlt die Wellenform: kurze rechnet die Oberfläche nach, sobald sie zu sehen sind; lange beim Abspielen (voiceAudio).
+  if (wantsWave(m) && (m.voice?.ms || 0) <= WAVE_AUTO_MAX_MS) MeshMediaLoad.whenVisible(el, () => scheduleWaveAnalysis(m.id));
   return el;
 }
 
@@ -1858,6 +2024,8 @@ async function voiceAudio(m) {
     pauseVideos();
     pauseMusic();
     markVoicePlayed(m.id);
+    // Lange ohne Wellenform: jetzt nachrechnen – die Datei ist ohnehin da.
+    if (wantsWave(m)) scheduleWaveAnalysis(m.id);
     syncAllVoice();
     startVoiceLoop();
   };
@@ -1962,7 +2130,9 @@ function wireVoiceSeek(wave, m) {
 
 function setVoiceProgress(el, p) {
   el.style.setProperty('--p', p.toFixed(4));
-  el.querySelector('.wave')?.setAttribute('aria-valuenow', String(Math.round(p * 100)));
+  const wave = el.querySelector('.wave');
+  const now = String(Math.round(p * 100));
+  if (wave && wave.getAttribute('aria-valuenow') !== now) wave.setAttribute('aria-valuenow', now);
 }
 
 /** Zustand eines Elements aus S.audio: aktiv, spielt, Fortschritt, Zeit, Geschwindigkeit. */
@@ -2010,10 +2180,13 @@ function paintVoiceProgress() {
   if (!s) return;
   const position = voicePosition(s);
   const total = voiceSeconds(s.el, s.ms);
+  const text = duration(position * 1000);
   for (const el of document.querySelectorAll(`.voice[data-voice-id="${CSS.escape(s.id)}"]`)) {
     if (el.classList.contains('dragging')) continue;
     setVoiceProgress(el, total > 0 ? Math.min(1, position / total) : 0);
-    el.querySelector('.dur').textContent = duration(position * 1000);
+    // Die Zeit nur beim Sekundenwechsel neu setzen – nicht in jedem Bild (jedes Setzen ist eine Änderung im DOM).
+    const dur = el.querySelector('.dur');
+    if (dur.textContent !== text) dur.textContent = text;
   }
 }
 
@@ -2082,16 +2255,21 @@ function locationEl(m) {
   const loc = m.location;
   const url = `https://www.openstreetmap.org/?mlat=${loc.lat}&mlon=${loc.lon}#map=16/${loc.lat}/${loc.lon}`;
   const map = h('a', { class: 'map', href: '#', 'data-url': url, title: t(canUse('liveMap') ? 'map_open' : 'open_in_osm') }, icon('place'));
-  // Live-Standorte wandern – die Kachel hängt an der Position.
-  const key = `${m.id}#map#${loc.lat.toFixed(4)},${loc.lon.toFixed(4)}`;
-  loadMedia(key, { message: m.id, map: true, w: 640, h: 300 })
-    .then((src) => {
+  // Live-Standorte wandern – die Kachel hängt an der Position: je Nachricht eine Fassung, die neue ersetzt die alte.
+  const key = `${m.id}#map`;
+  const variant = `${loc.lat.toFixed(4)},${loc.lon.toFixed(4)}`;
+  lazyImage(
+    map,
+    key,
+    () => loadMedia(key, { message: m.id, map: true, w: 640, h: 300 }, { variant, urgent: false }),
+    (src) => {
       const img = h('img', { alt: '' });
       setImageSource(img, src);
       map.classList.add('has-image');
       map.replaceChildren(img, h('span', { class: `map-pin${loc.live ? ' live' : ''}` }, icon('place')), h('span', { class: 'map-attr' }, '© OpenStreetMap'));
-    })
-    .catch(() => {});
+    },
+    { variant },
+  );
   // Netz-Chats (Stufe 12): Name und Anschrift bzw. Beschriftung im Text; ein Live-Standort im Netz zeigt nur den Beginn.
   const lines = String(m.text || '')
     .split('\n')
@@ -2131,13 +2309,15 @@ function linkCardEl(m) {
     h('div', { class: 'lc-body' }, link.title ? h('div', { class: 'lc-title' }, link.title) : null, link.description ? h('div', { class: 'lc-desc' }, link.description) : null, h('div', { class: 'lc-host' }, host)),
   );
   if (slot) {
-    loadMedia(`${m.id}#link`, { message: m.id, link: true })
-      .then((url) => {
-        const img = h('img', { alt: '' });
-        setImageSource(img, url);
-        slot.replaceChildren(img);
-      })
-      .catch(() => slot.remove());
+    const key = `${m.id}#link`;
+    const show = (url) => {
+      const img = h('img', { alt: '' });
+      setImageSource(img, url);
+      slot.replaceChildren(img);
+    };
+    const ready = cachedUrl(key);
+    if (ready) show(ready);
+    else MeshMediaLoad.whenVisible(slot, () => loadMedia(key, { message: m.id, link: true }, { urgent: false }).then(show).catch(() => slot.remove()));
   }
   return card;
 }
@@ -2197,14 +2377,46 @@ function failedEl(list) {
   return btn;
 }
 
-function actionsEl(m) {
-  if (m.kind === KIND.CALL || m.id.startsWith('pending-')) return h('div', { class: 'actions' });
+/**
+ * Platz für die Knöpfe beim Überfahren (Antworten, Reagieren, Menü) – gefüllt wird nur die Zeile unter der Maus
+ * (onMessagesHover). Vorher trug jede Zeile drei Knöpfe mit Symbol, gezeigt wird ohnehin nur einer Satz.
+ */
+function actionsEl() {
+  return h('div', { class: 'actions' });
+}
+
+/** Zeile unter der Maus: Ihre Knöpfe kommen hinein, die der vorigen gehen (außer dort ist das Menü offen). */
+const HOVER = { row: null };
+function onMessagesHover(e) {
+  const row = e.target.closest?.('.msg');
+  if (row && row !== HOVER.row) showRowActions(row);
+}
+
+function showRowActions(row) {
+  const prev = HOVER.row;
+  if (prev && prev !== row && !prev.classList.contains('menu-open')) prev.querySelector(':scope > .actions')?.replaceChildren();
+  HOVER.row = row;
+  const slot = row.querySelector(':scope > .actions');
+  const m = msgById(row.dataset.id);
+  if (slot && m && !slot.firstChild) slot.replaceChildren(...actionButtons(m));
+}
+
+/** Neu gezeichnet (Zeile ersetzt bzw. umgebaut): Steht die Maus noch auf der Zeile, bekommt sie ihre Knöpfe wieder. */
+function refreshRowActions() {
+  const row = HOVER.row;
+  if (!row) return;
+  if (!row.isConnected) HOVER.row = null;
+  else if (row.matches(':hover')) showRowActions(row);
+}
+
+function actionButtons(m) {
+  if (m.kind === KIND.CALL || m.id.startsWith('pending-')) return [];
   const more = h('button', { title: t('more_options') }, icon('down'));
   more.onclick = (e) => {
     e.stopPropagation();
     openMessageMenu(m, more);
   };
-  if (m.deleted) return h('div', { class: 'actions' }, more);
+  if (m.deleted) return [more];
   // In einer Broadcast-Liste sähe niemand eine Reaktion – reagiert wird im Einzelchat. Netz-Chats: nur, was das Netz kann.
   const chat = currentChat();
   const react = chat?.broadcast || !MeshNetCaps.allows(chat, 'react') ? null : h('button', { title: t('react') }, icon('emoji'));
@@ -2216,14 +2428,14 @@ function actionsEl(m) {
   }
   const reply = MeshNetCaps.allows(chat, 'reply') ? h('button', { title: t('reply') }, icon('reply')) : null;
   if (reply) reply.onclick = () => startReply(m);
-  return h('div', { class: 'actions' }, (m.outgoing ? [more, react, reply] : [reply, react, more]).filter(Boolean));
+  return (m.outgoing ? [more, react, reply] : [reply, react, more]).filter(Boolean);
 }
 
 /** Zitat über einer Antwort; ein Klick springt zur zitierten Nachricht. null = keine Antwort. */
 function replyQuoteEl(m) {
   if (!m.reply || m.deleted) return null;
   // Zitiertes Foto oder Video (wenn geladen): mit Vorschaubild und „🎥 Video“ statt „Datei“.
-  const target = m.reply.id ? S.msgs.find((x) => x.id === m.reply.id) : null;
+  const target = m.reply.id ? msgById(m.reply.id) : null;
   const thumb = quoteThumb(target);
   const q = quoteEl(thumb ? { sender: m.reply.sender, text: replyText(target), kind: target.kind } : m.reply, thumb);
   if (m.reply.id) {
@@ -2278,7 +2490,8 @@ function bubbleEl(m, showSender) {
     else bubble.append(metaEl(m, true));
   } else if (m.kind === KIND.FILE && isVideoFile(m)) {
     bubble.classList.add('media');
-    bubble.append(m.file?.gif ? gifVideoEl(m) : videoEl(m));
+    // Auch GIFs als Video (file.gif, etwa aus WhatsApp): video.js lässt sie stumm in Schleife laufen, sobald sie zu sehen sind.
+    bubble.append(videoEl(m));
     if (m.text) bubble.append(caption(m.text), metaEl(m));
     else bubble.append(metaEl(m, true));
   } else if (m.kind === KIND.FILE && isAudioFile(m)) {
@@ -2364,8 +2577,8 @@ function albumTile(m, more) {
   if (video) tile.append(h('div', { class: 'play-badge small' }, m.file?.complete ? icon('play') : icon('download')));
   if (video && m.file?.ms && !more) tile.append(h('span', { class: 'tile-dur' }, duration(m.file.ms)));
   if (more) tile.append(h('div', { class: 'more' }, `+${more}`));
-  const p = m.kind === KIND.FILE ? (m.file?.thumb ? loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true }) : null) : loadMedia(m.id, { message: m.id });
-  p?.then((url) => setImageSource(img, url)).catch(() => {});
+  const source = mediaSource(m);
+  if (source) lazyImage(tile, source.key, () => source.load(false), (url) => setImageSource(img, url));
   return tile;
 }
 
@@ -2425,7 +2638,7 @@ function messageRow(m, album, first, showSender, group, directAvatars) {
       : MeshVideoNoteState.isVideoNote(m)
         ? videoNoteEl(m, showSender)
         : bubbleEl(m, showSender);
-  const actions = actionsEl(m);
+  const actions = actionsEl();
   if (m.outgoing) row.append(...[actions, failedEl(album || [m]), content].filter(Boolean));
   else row.append(content, actions);
   return row;
@@ -2446,7 +2659,8 @@ function rowContext(chat) {
     isDark(),
     S.app?.phoneApi ?? null,
     S.app?.unsupported ?? null,
-    !!S.app?.connected,
+    // Nicht der Verbindungszustand: Er steht als Klasse am Verlauf (renderConversation) – sonst baute jedes Einschlafen
+    // und Aufwachen des Handys alle Zeilen neu.
   ]);
 }
 
@@ -2529,7 +2743,7 @@ function messageItems() {
     const showSender = group && first && !m.outgoing;
     const gutter = group && !m.outgoing ? (first ? gutterAvatarId(m, directAvatars) : false) : 0;
     // Zitat mit Vorschaubild: hängt an der zitierten Nachricht, sofern geladen.
-    const target = m.reply?.id ? S.msgs.find((x) => x.id === m.reply.id) || null : null;
+    const target = m.reply?.id ? msgById(m.reply.id) : null;
     const base = JSON.stringify([ctx, first, gutter, list.map(statusless), target && statusless(target), volatileSig(m, now)]);
     items.push({ key: m.id, base, sig: `${base}|${last.status}`, msg: last, out: !!m.outgoing, text: m.text || '', time: m.time, build: () => messageRow(m, album, first, showSender, group, directAvatars) });
     prev = last;
@@ -2555,13 +2769,18 @@ function patchStatus(row, m) {
 /** Gezeichnete Zeilen des offenen Chats je Schlüssel – bleiben auch, wenn das Gespräch selbst neu aufgebaut wird. */
 const MR = { chat: null, rows: new Map() };
 
+/** Höchstens so viele Nachrichten im Verlauf, solange er dem Ende folgt; gekürzt wird auf MSG_KEEP. */
+const MSG_LIMIT = 400;
+const MSG_KEEP = 240;
+
 /**
  * Verlauf auf den Stand von S.msgs bringen. Vorhandene Zeilen bleiben stehen; neu gebaut wird nur, was neu ist oder sich
  * geändert hat (nur ein anderer Haken: nur der Haken). Die Stelle bleibt: unten bleibt unten (toBottom: ans Ende; Neues
  * unten auch knapp darüber), sonst hält die oberste sichtbare Zeile bzw. restore (scrollAnchor). animate: neue Nachrichten
- * unten gleiten herein – nicht beim ersten Laden, beim Nachladen älterer oder beim Neuzeichnen einer Blase.
+ * unten gleiten herein – nicht beim ersten Laden, beim Nachladen älterer oder beim Neuzeichnen einer Blase. trim: false
+ * lässt die Liste ungekürzt (Sprung zu einer älteren Nachricht).
  */
-function renderMessages(toBottom = false, { animate = false, restore = null } = {}) {
+function renderMessages(toBottom = false, { animate = false, restore = null, trim = true } = {}) {
   const box = document.getElementById('messages');
   if (!box) return;
   if (MR.chat !== S.open) {
@@ -2572,6 +2791,12 @@ function renderMessages(toBottom = false, { animate = false, restore = null } = 
   const empty = !box.firstChild;
   // Folgt der Verlauf dem Ende, bleibt er dort – auch wenn darunter gerade etwas gewachsen ist (followsEnd).
   const follow = empty || followsEnd(box);
+  // Nach oben begrenzt: Wer wieder unten ist, behält die neuesten MSG_KEEP – was weit oben liegt, geht (scrollt man
+  // zurück, holt „Ältere laden“ es wieder). Nur am Ende: Dort springt nichts, der Verlauf steht danach wieder unten.
+  if (trim && follow && !S.loadingMore && S.msgs.length > MSG_LIMIT) {
+    S.msgs = S.msgs.slice(-MSG_KEEP);
+    S.hasMore = true;
+  }
   const gap = empty ? 0 : endGap(box);
   const fromBottom = empty ? 0 : box.scrollHeight - box.scrollTop;
   // Mitten im Verlauf: Die oberste sichtbare Zeile bleibt, wo sie ist – egal, ob oben Älteres dazukommt, unten Neues
@@ -2601,13 +2826,14 @@ function renderMessages(toBottom = false, { animate = false, restore = null } = 
       MR.rows.set(it.key, el);
     }
     if (!el) {
-      el = it.build();
+      // Bilder in der Zeile laden, sobald sie in der Liste (fast) zu sehen ist (mediaload.js).
+      el = MeshMediaLoad.withRoot(box, it.build);
       el._key = it.key;
       MR.rows.set(it.key, el);
       fresh.add(el);
     } else if (el._sig !== it.sig) {
       if (it.base && el._base === it.base) patchStatus(el, it.msg);
-      else morph(el, it.build());
+      else morph(el, MeshMediaLoad.withRoot(box, it.build));
     }
     el._sig = it.sig;
     el._base = it.base;
@@ -2630,6 +2856,7 @@ function renderMessages(toBottom = false, { animate = false, restore = null } = 
     stickToBottom.observe(el);
   }
   if (focused !== document.activeElement && focused?.isConnected && box.contains(focused)) focused.focus({ preventScroll: true });
+  refreshRowActions();
   sweepVideos();
   sweepVideoNotes();
   // Neu unten angekommen (eigene oder fremde).
@@ -2684,17 +2911,75 @@ function rememberChat() {
   while (S.msgCache.size > MSG_CACHE_CHATS) S.msgCache.delete(S.msgCache.keys().next().value);
 }
 
+/** Ist das Fenster bzw. der Tab verborgen (im Infobereich, minimiert, anderer Tab)? */
+function pageHidden() {
+  return document.visibilityState === 'hidden';
+}
+
+/**
+ * Im Hintergrund (Fenster im Infobereich bzw. minimiert, Tab dahinter) pflegt die Oberfläche nur den Zustand und die
+ * Benachrichtigungen; Neuzeichnen wartet bis zum Sichtbarwerden (onPageShown) – je Art nur das letzte. Vorher baute jede
+ * Chatliste vom Handy (bis zu fünf je Sekunde) die Leiste neu und maß alle Zeilen für die Animation.
+ */
+const DEFERRED = new Map();
+function whenShown(key, fn) {
+  if (!pageHidden()) {
+    DEFERRED.delete(key);
+    fn();
+    return;
+  }
+  DEFERRED.set(key, fn);
+}
+
+/**
+ * Eine Minute (BG.closeMs) verborgen, dann schließt der Computer den offenen Chat am Handy („close“): Sonst schickte es zu jeder Quittung,
+ * Reaktion und jedem Dateifortschritt dessen Nachrichten. Beim Sichtbarwerden öffnet reopenChat ihn wieder (nie als gelesen).
+ */
+const BG = { timer: null, closeMs: 60000 };
+
+function onPageHidden() {
+  clearTimeout(BG.timer);
+  BG.timer = setTimeout(() => {
+    if (!pageHidden() || !S.open || !S.app?.connected || S.reopen === S.open) return;
+    api.rpc('close').catch(() => {});
+    S.reopen = S.open;
+  }, BG.closeMs);
+}
+
+/** Liest man hier gerade mit – Fenster sichtbar und vorn? Nur dann gilt ein geöffneter Chat am Handy als gelesen. */
+function readingNow() {
+  return S.focused && !pageHidden();
+}
+
+/**
+ * Den offenen Chat am Handy wieder öffnen (neue Verbindung, zurück aus dem Hintergrund) – ohne ihn als gelesen zu
+ * markieren. Ist das Fenster verborgen, erst beim nächsten Sichtbarwerden (onPageShown): Sonst setzte das Handy blaue
+ * Haken und nähme die Benachrichtigung weg, obwohl niemand hinsieht.
+ */
+function reopenChat() {
+  if (!S.open || !S.app?.connected) return;
+  if (pageHidden()) {
+    S.reopen = S.open;
+    return;
+  }
+  openChat(S.open, { reopen: true });
+}
+
 /**
  * Chat öffnen. Schon einmal offen gewesen: steht sofort da, an der gemerkten Stelle (wie bei WhatsApp Web), und wird mit
  * der Antwort des Handys nur noch auf den neuen Stand gebracht. Zum ersten Mal: Platzhalter, bis der Verlauf da ist.
+ * reopen: derselbe Chat noch einmal vom Handy (reopenChat) – nicht vom Nutzer geöffnet, seine Benachrichtigung bleibt.
  */
-async function openChat(id) {
+async function openChat(id, { reopen = false } = {}) {
   if (!id) return;
   const started = performance.now();
-  closeFloating();
-  // Hier geöffnet: Die Benachrichtigung des Chats ist erledigt (das Handy meldet ihn gleich als gelesen).
-  S.notifier.opened(id);
-  api.closeNotifications?.(id);
+  if (S.reopen === id) S.reopen = null;
+  if (!reopen) {
+    closeFloating();
+    // Hier geöffnet: Die Benachrichtigung des Chats ist erledigt (das Handy meldet ihn gleich als gelesen).
+    S.notifier.opened(id);
+    api.closeNotifications?.(id);
+  }
   if (S.open !== id) {
     const input = document.getElementById('input');
     if (S.open && input && !S.editing) saveDraftOf(S.open, input);
@@ -2726,7 +3011,10 @@ async function openChat(id) {
     return;
   }
   try {
-    const r = await api.rpc('open', { chat: id, limit: PAGE });
+    // Nicht vorn (neu verbunden, aus einer Benachrichtigung, Fenster dahinter): read: false – das Handy öffnet den Chat,
+    // ohne ihn als gelesen zu markieren; das meldet markRead, sobald das Fenster vorn ist. Ohne neue Stufe: Ältere Handys
+    // überlesen read und markieren wie bisher – deshalb öffnet reopenChat im Hintergrund gar nicht erst.
+    const r = await api.rpc('open', { chat: id, limit: PAGE, ...(readingNow() ? {} : { read: false }) });
     if (S.open !== id) return;
     const shown = S.msgs.length > 0;
     const first = S.loading === id;
@@ -2764,6 +3052,7 @@ function closeChat() {
   S.editing = null;
   S.panel = null;
   S.open = null;
+  S.reopen = null;
   S.msgs = [];
   S.loading = null;
   if (S.app.connected) api.rpc('close').catch(() => {});
@@ -3248,30 +3537,49 @@ function onChats(chats) {
   api.badge(r.badge);
   S.chats = chats;
   S.chatsLoaded = true;
-  renderChatList();
-  refreshRail();
+  // Gezeichnet wird erst, wenn man hinsieht (whenShown); Benachrichtigungen und Zähler gelten sofort.
+  whenShown('chats', () => {
+    renderChatList();
+    refreshRail();
+    updateConversationHead();
+  });
   MeshBoot.done();
-  updateConversationHead();
   syncNetWatch();
   if (S.open && S.focused && currentChat()?.unread > 0) markRead();
 }
 
+/**
+ * Neue Sitzung: Profil laden, Chatliste und Anrufliste nur, wenn das Handy sie nicht ohnehin gleich schickt
+ * (sessionpush.js) – vorher kam jede doppelt.
+ */
 async function loadAll() {
+  const since = S.session;
+  MeshSessionPush.need('chats', since, () => loadChats());
+  // Anrufliste (Stufe 16) im Hintergrund – für den Zähler verpasster Anrufe an der Leiste.
+  MeshSessionPush.need('calls', since, () => loadCalls(true));
+  try {
+    S.profile = await api.rpc('profile');
+    renderSidebar();
+    // Der offene Chat kommt am Handy wieder dazu – im Hintergrund erst beim Sichtbarwerden und nie als gelesen.
+    if (S.open) reopenChat();
+    else renderComposer();
+  } catch (e) {
+    MeshBoot.done();
+    toast(t('load_failed', { error: errorText(e) }));
+  }
+}
+
+/** Chatliste anfragen (das Handy hat sie nach dem Verbinden nicht geschickt bzw. die Oberfläche hat es verpasst). */
+async function loadChats() {
   const seq = S.chatsSeq;
   try {
-    const [profile, chats] = await Promise.all([api.rpc('profile'), api.rpc('chats')]);
-    S.profile = profile;
+    const chats = await api.rpc('chats');
     // Inzwischen kam eine Liste per Ereignis – sie ist mindestens so neu wie diese Antwort (sonst wüsste die
     // Oberfläche kurz einen älteren Stand: schon Gelesenes als ungelesen, eine zweite Benachrichtigung).
     if (S.chatsSeq === seq) {
       S.chatsSeq++;
       onChats(chats.chats);
     }
-    renderSidebar();
-    if (S.open) openChat(S.open);
-    else renderComposer();
-    // Anrufliste (Stufe 16) im Hintergrund – für den Zähler verpasster Anrufe an der Leiste.
-    loadCalls(true);
   } catch (e) {
     MeshBoot.done();
     toast(t('load_failed', { error: errorText(e) }));
@@ -3282,8 +3590,7 @@ function onEvent(m) {
   if (m.e === 'progress') onSendProgress(m);
   else if (m.e === 'stories') {
     S.stories = m.authors;
-    if (S.sideMode === 'status') renderSidebar();
-    else refreshRail();
+    whenShown('stories', () => (S.sideMode === 'status' ? renderSidebar() : refreshRail()));
   } else if (m.e === 'calls') {
     onCallsEvent(m.calls || []);
   } else if (m.e === 'storyUpload') {
@@ -3292,30 +3599,53 @@ function onEvent(m) {
     // Laufende Live-Standorte (Stufe 24, map.js): offene Karte und „Live-Standorte“ im Menü.
     onLiveMapEvent(m.live);
   } else if (m.e === 'chats') {
+    // Stufe 28: nur Geändertes samt Reihenfolge (partial.js); passt es nicht zum Stand hier, die ganze Liste anfragen.
+    const chats = m.partial ? MeshPartial.chats(S.chats, m.chats, m.order) : m.chats;
+    if (!chats) {
+      loadChats();
+      return;
+    }
     S.chatsSeq++;
-    onChats(m.chats);
+    onChats(chats);
   } else if (m.e === 'session') {
     // Neue Verbindung zum Handy (vor ihrem ersten Ereignis): Die nächste Chatliste ist der Rückstau.
     S.notifier.connected(m.since);
   } else if (m.e === 'messages' && m.chat === S.open) {
-    mergeLatest(m.messages);
+    // Stufe 28: nur geänderte Nachrichten und die gelöschten (partial.js); sonst die neueste Seite.
+    if (m.partial) S.msgs = MeshPartial.messages(S.msgs, m.messages, m.removed, MeshDelivery.stillPending);
+    else mergeLatest(m.messages);
     S.loading = null;
-    renderMessages(false, { animate: true });
-    applyChatExtras(m);
+    // Im Hintergrund nur der Stand; gezeichnet wird beim Sichtbarwerden (mit den Leisten des letzten Ereignisses).
+    whenShown('messages', () => {
+      // Inzwischen ein anderer Chat offen (aus einer Benachrichtigung): Dessen Stand kommt mit „open“.
+      if (m.chat !== S.open) return;
+      renderMessages(false, { animate: true });
+      applyChatExtras(m);
+      // Neue Stimmen: offene Abstimmungsdetails nachziehen (actions.js).
+      pollMessages(m.messages);
+      // Stern gesetzt oder entfernt: offene Listen markierter Nachrichten nachziehen.
+      if (S.sideMode === 'starred') refreshStarred();
+      if (S.panel === 'starred') renderPanel();
+      // Neue Häkchen: offene Nachrichteninfo nachziehen.
+      if (S.panel === 'msginfo') renderPanel();
+    });
     markRead(true);
-    // Neue Stimmen: offene Abstimmungsdetails nachziehen (actions.js).
-    pollMessages(m.messages);
-    // Stern gesetzt oder entfernt: offene Listen markierter Nachrichten nachziehen.
-    if (S.sideMode === 'starred') refreshStarred();
-    if (S.panel === 'starred') renderPanel();
-    // Neue Häkchen: offene Nachrichteninfo nachziehen.
-    if (S.panel === 'msginfo') renderPanel();
   } else if (m.e === 'profile') {
     S.profile = m;
-    renderSidebar();
+    whenShown('sidebar', renderSidebar);
   } else if (/^call/.test(m.e)) {
     onCallMessage(m);
   }
+}
+
+/** Fenster bzw. Tab wieder sichtbar oder vorn: Was im Hintergrund liegen blieb, nachholen. */
+function onPageShown() {
+  if (pageHidden()) return;
+  clearTimeout(BG.timer);
+  const jobs = [...DEFERRED.values()];
+  DEFERRED.clear();
+  for (const fn of jobs) fn();
+  if (S.reopen && S.reopen === S.open && S.app?.connected) openChat(S.open, { reopen: true });
 }
 
 /** Was Seitenleiste und Sperren betrifft – ändert es sich, wird nachgezogen. */
@@ -3389,8 +3719,8 @@ function onState(st) {
   if (fresh) {
     if (st.link?.since) S.notifier.connected(st.link.since);
     loadAll();
-    // Laufende Live-Standorte (Stufe 24, map.js): „Live-Standorte“ im Menü und die Karte.
-    loadLiveMap();
+    // Laufende Live-Standorte (Stufe 24, maplive.js): „Live-Standorte“ im Menü und die Karte – schickt das Handy selbst.
+    MeshSessionPush.need('liveMap', S.session, loadLiveMap);
   }
 }
 
@@ -3448,9 +3778,9 @@ darkMode.addEventListener('change', () => {
 });
 
 setInterval(() => {
-  // Zeitangaben („Heute“, „Gestern“) und den QR-Code-Countdown aktuell halten.
-  if (S.layout === 'pair') renderPairing();
-  else renderChatList();
+  // Zeitangaben („Heute“, „Gestern“) und den QR-Code-Countdown aktuell halten – im Hintergrund erst beim Sichtbarwerden.
+  if (S.layout === 'pair') whenShown('pairing', () => S.layout === 'pair' && renderPairing());
+  else whenShown('chats-time', renderChatList);
 }, 60000);
 
 (async () => {
@@ -3461,8 +3791,14 @@ setInterval(() => {
   api.onOpenChat((id) => openChat(id));
   api.onFocus((focused) => {
     S.focused = focused;
+    if (focused) onPageShown();
     if (focused) markRead(true);
     syncNetWatch();
   });
+  document.addEventListener('visibilitychange', () => {
+    if (pageHidden()) onPageHidden();
+    else onPageShown();
+  });
+  if (pageHidden()) onPageHidden();
   onState(await api.state());
 })();

@@ -53,6 +53,17 @@ Was geht:
   mit demselben Spieler, Antworten zeigen ein zitiertes Video mit Vorschaubild. Tastatur, wenn das
   Video den Fokus hat: Leertaste oder K spielt bzw. hält an, ←/→ spulen 5 s, M schaltet den Ton, F
   Vollbild; Escape verlässt das Vollbild
+- **GIFs** laufen wie in der App stumm in Schleife – GIF-Dateien (die Blase lädt die Datei, bis 8 MiB; größere zeigen
+  das Vorschaubild) und GIFs als Video (`file.gif`, etwa aus WhatsApp), in der Blase und im Vollbild; vom Computer
+  gesendete GIFs gehen unverändert als Datei
+- **Bilder laden sparsam** (`renderer/mediaload.js`): erst, wenn sie (gleich) zu sehen sind, höchstens vier Anfragen
+  zugleich, Gewünschtes (Vollbild, Abspielen) zuerst; Fotos in Blase, Album, Zitat und Übersicht verkleinert vom Handy
+  (`media` mit `preview`). Am Computer liegen Fotos, Vorschaubilder, Profilbilder, Status und Sprachnachrichten im
+  Zwischenspeicher auf der Platte (`media-cache`, `meshup-media:`) und kommen auch nach einem Neustart ohne das Handy;
+  im Speicher der Oberfläche höchstens 64 MiB, Freigabe, sobald nichts sie mehr zeigt
+- **Im Hintergrund** (Infobereich, minimiert, Tab dahinter) pflegt die Oberfläche nur den Stand, die Benachrichtigungen
+  und den Zähler; gezeichnet wird beim Sichtbarwerden. Nach einer Minute schließt sie den offenen Chat am Handy und
+  öffnet ihn beim Zurückkommen wieder – nie als gelesen (blaue Haken nur, wenn das Fenster vorn ist)
 - **Musik und andere Audiodateien** im Chat wie in der App: Cover, Titel und Interpret (das Handy
   liest die Tags und schickt sie als `file.music` mit, das Cover über `media` mit `cover`; ältere
   Apps nicht – dann zählen MIME und Dateiname), Spulen per Klick, Ziehen oder ←/→, Zeit und
@@ -549,8 +560,15 @@ und denselben Node nutzen (Standard `mesh-node1.3xd.eu:47480` = `wss://mesh-node
   zweiter Tab zeigt „MeshUp ist in einem anderen Tab geöffnet – Hier verwenden“; das übernimmt die Verbindung,
   der erste zeigt dann denselben Hinweis.
 - Entwürfe überstehen das Neuladen (localStorage), Einstellungen der Oberfläche ebenso; geladene Fotos,
-  Videos und Dateien bleiben **nur im Speicher** (höchstens 512 MiB, älteste zuerst raus) – nichts davon in
-  IndexedDB. Videos und Musik spielen, sobald sie ganz geladen sind (am Computer schon während des Ladens).
+  Videos und Dateien bleiben **nur im Speicher** (Dateien höchstens 128 MiB, große gehen nach „Speichern“ gleich
+  wieder; Bilder höchstens 64 MiB – älteste zuerst raus) – nichts davon in IndexedDB. Nur Profilbilder (ihre Kennung
+  trägt die Prüfsumme des Bildes) bleiben übers Neuladen im Cache Storage (`meshup-web-avatars`, höchstens 400,
+  `src/web/avatars.js`); „Abmelden“ löscht sie mit. Videos und Musik spielen, sobald sie ganz geladen sind (am
+  Computer schon während des Ladens).
+- **Kleiner Start:** Emoji-Daten, Ton und Bild der Anrufe, die Karte und der QR-Code (nur zum Koppeln) stehen in
+  eigenen Dateien und kommen erst beim ersten Gebrauch (`renderer/lazy.js`, `tools/build-web.js`); X25519 kommt ohne den
+  Rest von `@noble/curves/ed25519.js`. Der Server liefert vorkomprimierte `.br`/`.gz`-Fassungen (beim Bauen angelegt) mit
+  einem ETag aus dem Inhalt; der Service Worker legt das Gerüst einmal je Version ab.
 - Dateien: Auswahl, Ziehen & Ablegen, Einfügen von Bildern; abgelegte Dateien werden beim Senden stückweise
   gelesen. „Speichern unter …“ und „Öffnen“ werden Downloads des Browsers (Bilder, PDFs, Videos öffnet er im
   neuen Tab).
@@ -645,6 +663,7 @@ node tools/format-e2e.js --dir "$PWD/build-test/format" --shots build-test/shots
 node tools/desktopentry-e2e.js --dir "$PWD/build-test/desktopentry" --shots build-test/shots  # App-Menü und Autostart unter Linux: unsichtbar wie aus einer AppImage (Attrappe, XDG_DATA_HOME/XDG_CONFIG_HOME im Testordner) – .desktop-Datei, Symbole, Schalter unter Einstellungen → Allgemein, Autostart-Datei, Start mit --autostart, verschobene AppImage, zweiter Start, Abschalten (Ports 47625, 9483)
 node tools/audio-e2e.js --dir "$PWD/build-test/audio" --shots build-test/shots  # Audiogeräte: Liste mit Systemstandard, Wiedergabegerät für <audio>/<video>, new Audio() und AudioContext, zurück auf Standard, gewähltes Mikrofon, „nicht angeschlossen“ mit Rückfall, Mikrofon testen, Testton (Ports 47735, 9593)
 node tools/motion-e2e.js --dir "$PWD/build-test/motion" --shots build-test/shots  # Bewegung: Chatwechsel (gemerkte Stelle, Platzhalter), neue Nachrichten, Haken/Reaktion ohne Neuaufbau, Chatliste (FLIP), Menü ⋮, Leiste, Dialog, „Nach unten“, „weniger Bewegung“, Schalter „Animationen“, schmales Fenster; Bildfolgen hell/dunkel (Ports 47635, 9493)
+node tools/gif-e2e.js [--shots build-test/shots]   # GIFs: als Video stumm in Schleife, GIF-Dateien animiert (fileInfo/fileChunk), Dateizeile ohne Vorschaubild unterwegs, Neuzeichnen ohne neue Anfragen, Vollbild, Fotos verkleinert (preview), Übersicht hängt Seiten an (Ports 47931, 9931)
 node tools/perf-bench.js --dir "$PWD/build-test/perf" [--app <älterer desktop-Ordner>]  # Leistung: Chatliste, Chatwechsel, Ereignisse und Scrollen im langen Verlauf (600 Nachrichten) – Hauptthread-Zeit, Layouts, neue Elemente (Ports 47640, 9640)
 node tools/mention-e2e.js --dir "$PWD/build-test/mention" --shots build-test/shots  # Erwähnungen in Gruppen (Stufe 21): „@“ in der Chatliste, Blase mit eigenen Namen und stärkerer eigener Erwähnung, Klick → Chat mit Info, Vorschläge über dem Feld (zuerst „@alle“, ohne mich, gefiltert; Enter/Tab/Klick ohne Senden, Esc), Rücktaste löscht ganz, Senden/Bearbeiten mit mentions, Entwurf, kein „@“ im Einzelchat bzw. mit älterer App, hell/dunkel (Ports 47665, 9525)
 node tools/emoji-e2e.js --dir "$PWD/build-test/emoji" --shots build-test/shots  # Emoji-Auswahl und „:“-Vorschläge: Suche, Kategorien, Zuletzt verwendet, Hautfarbe, Tastatur, :bee → 🐝 ohne Senden, :bee: sofort, nichts bei 12:30/URLs/:Data/:data (Enter sendet), Esc lässt das Wort stehen, Bearbeiten, Status, Reaktionen, hell/dunkel (Ports 47645, 9503)
@@ -870,6 +889,15 @@ Gleich wie in der Android-App (`desktop/DesktopLink.kt`, `DesktopBridge.kt`):
     `MEMBER_FAILED` mit der Meldung der Bridge, `NOT_ALLOWED`, `BAD_REQUEST`), `netMemberCandidates {chat}` →
     `{contacts, phone, byId, idHint}`. Ohne Stufe dazu `memberCount` (Zahl aller Mitglieder großer Gruppen). Ältere
     Handys: keine Verwaltung (Funktion `netMembers` in `phonecompat.js`)
+  - Stufe 28 – Teil-Updates statt ganzer Listen (Handy: `desktop/DesktopDiff.kt`, Computer: `renderer/partial.js`): `chats`
+    mit `partial: true` (nur geänderte bzw. neue Chats, `order` = alle IDs), `messages` mit `partial: true` (geänderte
+    bzw. neue Nachrichten, `removed` = gelöschte IDs); das erste `chats` einer Verbindung und die Antwort auf `open` sind
+    ganz, Unverändertes schickt das Handy nicht mehr. Ohne Stufe dazu: `open` mit `read: false` (nicht als gelesen
+    markieren – der Computer öffnet den Chat nach dem Verbinden bzw. aus dem Hintergrund, ohne dass jemand hinsieht) und
+    `media` mit `preview` (Foto verkleinert, längste Seite in Pixeln; Blase, Album, Zitat und Übersicht nehmen 640)
+  - Was das Handy nach dem Verbinden selbst schickt (`chats`, `calls`, `liveMap`, `sos`, `netLogins`), fragt der Computer
+    nicht noch einmal an – nur, wenn es binnen 2,5 s ausbleibt bzw. die Oberfläche mitten in der Sitzung geladen wurde
+    (`renderer/sessionpush.js`)
   - Ereignisse vom Handy: `{t: "event", e: "chats" | "messages" | "profile" | "stories" |
     "progress" | "calls" | "storyUpload", …}` (`calls`: Anrufliste wie die Antwort auf `calls`, die neuesten 100, beim
     Verbinden und bei jeder Änderung – nur an Computer ab Stufe 16; `storyUpload`: Fortschritt eines eigenen Status beim

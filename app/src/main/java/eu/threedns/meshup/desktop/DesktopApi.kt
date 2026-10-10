@@ -188,7 +188,9 @@ internal class DesktopApi(
         "profile" -> profileJson(session)
         "chats" -> obj("chats" to chatsJson(session))
         "avatar" -> media(session.pathOf(request.str("avatarId")), "image/jpeg")
-        "open" -> open(session, scope, chatOf(request), request.int("limit") ?: DEFAULT_LIMIT)
+        // read: false (ohne neue Stufe) – der Computer öffnet den Chat, ohne dass jemand hinsieht (neu verbunden, Fenster nicht
+        // vorn): nicht als gelesen markieren; das meldet er mit „read“, sobald sein Fenster vorn ist. Ältere Computer: gelesen.
+        "open" -> open(session, scope, chatOf(request), request.int("limit") ?: DEFAULT_LIMIT, read = request.bool("read") != false)
         "close" -> {
             session.openJob?.cancel()
             obj()
@@ -609,10 +611,20 @@ internal class DesktopApi(
         // Netz-Chats: Tippen und Online-Status (Stufe 13) kommen von der Bridge.
         // Stufe 25: Bridges mit Anrufen (canCall) – ändern sich mit dem Hello der Bridge.
         val netLive = repo.networks?.let { n -> combine(n.typing, n.presence, n.callBridges) { _, _, _ -> Unit } } ?: flowOf(Unit)
+        // Stufe 28 ([DesktopDiff]): nur Geändertes; Unverändertes (etwa ein Online-Wechsel, der keinen Chat betrifft) gar nicht.
+        val partial = DesktopDiff.wanted(session.remoteApiLevel)
+        var last: Map<String, JsonObject>? = null
         combine(repo.chatList(), engine.presence, engine.typing, settings.settings, ongoingGroupCalls) { _, _, _, _, _ -> Unit }
             .combine(netLive) { _, _ -> Unit }
             .paced()
-            .collect { session.send(event("chats", "chats" to chatsJson(session))) }
+            .collect {
+                val chats = chatsJson(session)
+                val before = last
+                last = DesktopDiff.byId(chats)
+                val diff = if (partial) DesktopDiff.of(before, chats) else null
+                val unchanged = before != null && before == last && before.keys.toList() == last!!.keys.toList()
+                DesktopDiff.chatsEvent(diff, chats, unchanged)?.let { session.send(it) }
+            }
     }
 
     /**
@@ -943,12 +955,16 @@ internal class DesktopApi(
 
     // ---------------------------------------------------------------- Nachrichten
 
-    private suspend fun open(session: Session, scope: CoroutineScope, chat: String, limit: Int): JsonObject {
+    private suspend fun open(session: Session, scope: CoroutineScope, chat: String, limit: Int, read: Boolean = true): JsonObject {
         val conv = repo.getConversation(chat) ?: fail(R.string.desktop_error_chat_not_found)
         val n = limit.coerceIn(1, MAX_LIMIT)
         session.openJob?.cancel()
-        markRead(conv.id)
+        if (read) markRead(conv.id)
         val initial = messagesJson(session, conv.id, repo.messages(conv.id, n).first())
+        // Stufe 28 ([DesktopDiff]): danach nur geänderte Nachrichten – nicht bei jeder Quittung alle.
+        val partial = DesktopDiff.wanted(session.remoteApiLevel)
+        var last: Map<String, JsonObject> = DesktopDiff.byId(initial)
+        var lastExtras: JsonObject? = null
         session.openJob = scope.launch {
             combine(
                 listOf<kotlinx.coroutines.flow.Flow<Any?>>(
@@ -972,7 +988,20 @@ internal class DesktopApi(
                 .paced()
                 .collect {
                     val messages = messagesJson(session, conv.id, repo.messages(conv.id, n).first())
-                    session.send(JsonObject(event("messages", "chat" to conv.id, "messages" to messages) + chatExtrasJson(conv.id)))
+                    val extras = chatExtrasJson(conv.id)
+                    val diff = if (partial) DesktopDiff.ofMessages(last, messages) else null
+                    val now = DesktopDiff.byId(messages)
+                    val same = now == last && extras == lastExtras
+                    last = now
+                    lastExtras = extras
+                    // Nichts geändert (gleiches JSON, gleiche Leisten): kein Ereignis.
+                    if (same) return@collect
+                    val body = if (diff != null) {
+                        event("messages", "chat" to conv.id, "messages" to JsonArray(diff.changed), "removed" to JsonArray(diff.removed.map(::JsonPrimitive)), "partial" to true)
+                    } else {
+                        event("messages", "chat" to conv.id, "messages" to messages)
+                    }
+                    session.send(JsonObject(body + extras))
                 }
         }
         return JsonObject(obj("chat" to conv.id, "messages" to initial) + chatExtrasJson(conv.id))
@@ -1468,7 +1497,8 @@ internal class DesktopApi(
                 JsonObject(media(m.mediaPath, CardFiles.mime(m.kind)) + obj("name" to CardFiles.exportName(m.kind, m.text, AppTexts)))
             request.bool("thumb") == true -> media(m.mediaPath, "image/jpeg")
             request.bool("cover") == true -> coverMedia(m)
-            m.kind == MessageKind.IMAGE -> media(m.mediaPath, "image/jpeg")
+            // preview (ohne neue Stufe): verkleinert für Blase, Album und Übersicht; ältere Computer fragen ohne.
+            m.kind == MessageKind.IMAGE -> request.int("preview")?.let { previewMedia(m, it) } ?: media(m.mediaPath, "image/jpeg")
             m.kind == MessageKind.VOICE && m.mediaPath == null && m.fileId != null -> {
                 // Lange Sprachnachricht, noch nicht auf dem Handy: dort laden, der Computer fragt später erneut.
                 transfers.startDownload(m.fileId)
@@ -1476,6 +1506,50 @@ internal class DesktopApi(
             }
             m.kind == MessageKind.VOICE -> media(m.mediaPath, "audio/ogg")
             else -> fail(R.string.desktop_error_phone_only)
+        }
+    }
+
+    /**
+     * Verkleinertes Foto für Blase, Album, Zitat und Übersicht am Computer – „media“ mit `preview` = längste Seite in Pixeln
+     * (ohne neue Stufe; ältere Handys überlesen es und schicken das Foto, so wie das Vollbild es ohnehin holt). JPEG, richtig
+     * gedreht ([OrientedImages]) und im Cache gemerkt (höchstens [PREVIEW_CACHE_BYTES], älteste gehen); ist das Foto nicht
+     * größer, das Foto selbst.
+     */
+    private suspend fun previewMedia(m: MessageEntity, side: Int): JsonObject {
+        val path = m.mediaPath ?: fail(R.string.desktop_error_file_missing)
+        val max = side.coerceIn(PREVIEW_MIN_SIDE, PREVIEW_MAX_SIDE)
+        val file = withContext(Dispatchers.IO) {
+            val source = File(path)
+            if (!source.isFile) return@withContext null
+            val header = runCatching { OrientedImages.header(source) }.getOrNull()
+            if (header != null && maxOf(header.width, header.height) <= max) return@withContext source
+            val dir = File(context.cacheDir, PREVIEW_DIR).apply { mkdirs() }
+            val target = File(dir, "${source.nameWithoutExtension}_$max.jpg")
+            if (target.isFile && target.lastModified() >= source.lastModified()) return@withContext target
+            val bitmap = runCatching { OrientedImages.decode(source, max) }.getOrNull() ?: return@withContext source
+            val tmp = File(dir, "${target.name}.tmp")
+            try {
+                FileOutputStream(tmp).use { bitmap.compress(Bitmap.CompressFormat.JPEG, PREVIEW_QUALITY, it) }
+            } finally {
+                bitmap.recycle()
+            }
+            if (!tmp.renameTo(target)) {
+                tmp.delete()
+                return@withContext source
+            }
+            prunePreviews(dir)
+            target
+        } ?: fail(R.string.desktop_error_file_missing)
+        return media(file.path, "image/jpeg")
+    }
+
+    /** Verkleinerte Fotos höchstens [PREVIEW_CACHE_BYTES]: die zuletzt geschriebenen bleiben. */
+    private fun prunePreviews(dir: File) {
+        val files = dir.listFiles { f -> f.isFile && f.name.endsWith(".jpg") }?.sortedByDescending { it.lastModified() } ?: return
+        var total = 0L
+        for (f in files) {
+            total += f.length()
+            if (total > PREVIEW_CACHE_BYTES) f.delete()
         }
     }
 
@@ -2709,6 +2783,13 @@ internal class DesktopApi(
         private const val AROUND_MARGIN = 30
         private const val MAX_AROUND = 2000
         private const val MAX_MEDIA = 8 * 1024 * 1024
+
+        /** Verkleinerte Fotos für den Computer („media“ mit preview): Grenzen der längsten Seite, Qualität, Ablage. */
+        private const val PREVIEW_MIN_SIDE = 64
+        private const val PREVIEW_MAX_SIDE = 1600
+        private const val PREVIEW_QUALITY = 82
+        private const val PREVIEW_DIR = "desktop-previews"
+        private const val PREVIEW_CACHE_BYTES = 64L * 1024 * 1024
         private const val CHUNK_WAIT_MS = 10_000L
         private const val CHUNK_WAIT_STEP_MS = 500L
         private const val MAX_UPLOAD_CHUNK = 4 * 1024 * 1024

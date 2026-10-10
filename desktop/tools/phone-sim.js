@@ -500,18 +500,18 @@ class DemoFiles {
     this.log = [];
   }
 
-  add(id, { bytes, name, mime = 'video/mp4', thumb = null, w = 0, h = 0, ms = 0, delayMs = 0, onPhone = true, phoneMs = 200, own = false, audio = null, videoNote = false }) {
+  add(id, { bytes, name, mime = 'video/mp4', thumb = null, w = 0, h = 0, ms = 0, delayMs = 0, onPhone = true, phoneMs = 200, own = false, audio = null, videoNote = false, gif = false }) {
     const chunkSize = chunkSizeFor(bytes.length);
     const chunks = Math.max(1, Math.ceil(bytes.length / chunkSize));
-    this.files.set(id, { bytes, name, mime, thumb, w, h, ms, delayMs, chunkSize, chunks, have: onPhone ? chunks : 0, wanted: false, phoneMs, own, audio, videoNote, timer: null });
+    this.files.set(id, { bytes, name, mime, thumb, w, h, ms, delayMs, chunkSize, chunks, have: onPhone ? chunks : 0, wanted: false, phoneMs, own, audio, videoNote, gif, timer: null });
   }
 
   /** „file“ im Nachrichten-JSON wie messageJson in DesktopApi.kt. */
   json(id) {
     const f = this.files.get(id);
     const complete = f.have >= f.chunks;
-    // videoNote wie DesktopApi.kt (Videonotiz, rund im Chat); ältere Handys schicken es nicht.
-    return { name: f.name, size: f.bytes.length, mime: f.mime, complete, have: f.have, chunks: f.chunks, own: f.own, wanted: f.wanted, thumb: !!f.thumb, w: f.w, h: f.h, ms: f.ms, audio: complete ? f.audio : null, videoNote: f.videoNote };
+    // videoNote und gif wie DesktopApi.kt (Videonotiz, rund im Chat; GIF als Video); ältere Handys schicken sie nicht.
+    return { name: f.name, size: f.bytes.length, mime: f.mime, complete, have: f.have, chunks: f.chunks, own: f.own, wanted: f.wanted, thumb: !!f.thumb, w: f.w, h: f.h, ms: f.ms, audio: complete ? f.audio : null, videoNote: f.videoNote, gif: f.gif };
   }
 
   /** Antwort auf eine Anfrage nach Dateien; undefined, wenn sie keine ist. */
@@ -519,7 +519,7 @@ class DemoFiles {
     const id = req.message;
     if (!['fileInfo', 'fileChunk', 'download', 'media'].includes(req.t) || !this.files.has(id)) return undefined;
     const f = this.files.get(id);
-    this.log.push({ t: req.t, id, index: req.index, wait: req.wait, at: Date.now() });
+    this.log.push({ t: req.t, id, index: req.index, wait: req.wait, thumb: req.thumb, at: Date.now() });
     switch (req.t) {
       case 'fileInfo':
         return { name: f.name, mime: f.mime, size: f.bytes.length, chunkSize: f.chunkSize, chunks: f.chunks, have: f.have, complete: f.have >= f.chunks, wanted: f.wanted };

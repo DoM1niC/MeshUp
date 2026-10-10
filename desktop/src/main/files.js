@@ -15,7 +15,7 @@ const { EventEmitter } = require('node:events');
 const { Readable } = require('node:stream');
 const { fileURLToPath } = require('node:url');
 const { app, clipboard, ClipboardItem, nativeImage, protocol } = require('electron');
-const { mimeOf } = require('../shared/mime');
+const { MIME, mimeOf } = require('../shared/mime');
 
 const SCHEME = 'meshup-media';
 const UPLOAD_CHUNK = 1024 * 1024;
@@ -81,12 +81,16 @@ async function fileResponse(file, request) {
 class LocalFiles {
   constructor() {
     this.paths = new Map();
+    /** Pfad → Kennung: Bilder vom Handy kommen tausendfach – nicht jedes Mal alle Kennungen durchsuchen. */
+    this.tokens = new Map();
   }
 
   add(file) {
-    for (const [token, p] of this.paths) if (p === file) return token;
+    const known = this.tokens.get(file);
+    if (known) return known;
     const token = crypto.randomBytes(12).toString('hex');
     this.paths.set(token, file);
+    this.tokens.set(file, token);
     return token;
   }
 
@@ -640,6 +644,81 @@ class MediaCache {
   }
 }
 
+/** Anfragen, deren Antwort (Bild bzw. Ton als {mime, data}) auf die Platte darf – sie ändert sich unter denselben Angaben nie. */
+const CACHEABLE = new Set(['media', 'avatar', 'storyMedia']);
+/** Nur diese Angaben (keine Kartenausschnitte: die hängen an Position und Einstellungen des Handys). */
+const CACHEABLE_PARAMS = new Set(['message', 'thumb', 'link', 'cover', 'preview', 'avatarId', 'story']);
+/**
+ * Profilbilder nur, wenn ihre Kennung (Dateiname auf dem Handy) nie für einen anderen Inhalt stehen kann: mit Prüfsumme
+ * (MediaFiles.saveAvatar: „<besitzer>_<12 hex>.jpg“) bzw. einmalig (Link-Bilder „…-<12 hex>_link.jpg“).
+ */
+const STABLE_AVATAR = /(_[0-9a-f]{12}\.(jpe?g|png|webp)|-[0-9a-f]{12}_link\.jpg)$/i;
+
+/** Dateiendung zum MIME-Typ – der Dateiname bestimmt, als was meshup-media: die Datei ausliefert. */
+function extOf(mime) {
+  const m = String(mime || '').toLowerCase().split(';')[0].trim();
+  return Object.keys(MIME).find((ext) => MIME[ext] === m) || 'bin';
+}
+
+/**
+ * Bilder vom Handy (Fotos, Vorschaubilder, Profilbilder, Status, Link-Bilder, Sprachnachrichten) auf der Platte statt als
+ * Blob in der Oberfläche: im Zwischenspeicher (MediaCache, gemeinsame Grenze), je Handy (scope) und Anfrage ein Ordner mit
+ * einer Datei „media.<endung>“. Danach kommen sie ohne das Handy – auch nach einem Neustart. Profilbilder tragen eine
+ * Prüfsumme im Namen (avatarId) – ein neues Bild ist eine neue Anfrage.
+ */
+class CachedRequests {
+  /** @param {MediaCache} cache  @param {{request: (t: string, params: object) => Promise<{mime: string, data: string}>, scope?: () => string}} options */
+  constructor(cache, { request, scope = () => '' }) {
+    this.cache = cache;
+    this.request = request;
+    this.scope = scope;
+    this.running = new Map();
+  }
+
+  /** Schlüssel im Zwischenspeicher; null, wenn die Anfrage nicht auf die Platte darf. */
+  ref(t, params) {
+    if (!CACHEABLE.has(t) || !params || typeof params !== 'object' || Array.isArray(params)) return null;
+    const clean = {};
+    for (const k of Object.keys(params).sort()) {
+      const v = params[k];
+      if (!CACHEABLE_PARAMS.has(k) || !['string', 'number', 'boolean'].includes(typeof v)) return null;
+      clean[k] = v;
+    }
+    if (!Object.keys(clean).length) return null;
+    if (t === 'avatar' && !STABLE_AVATAR.test(String(clean.avatarId || ''))) return null;
+    return { cached: t, scope: String(this.scope() || ''), ...clean };
+  }
+
+  async find(dir) {
+    const names = await fsp.readdir(dir).catch(() => []);
+    const name = names.find((n) => n.startsWith('media.') && !n.endsWith('.part'));
+    return name ? path.join(dir, name) : null;
+  }
+
+  /** Pfad der Datei – aus dem Zwischenspeicher oder eben vom Handy geholt (gleiche Anfragen zugleich nur einmal). */
+  async file(t, params) {
+    const ref = this.ref(t, params);
+    if (!ref) throw Object.assign(new Error('Nicht zwischenspeicherbar'), { code: 'BAD_REQUEST' });
+    const dir = path.dirname(this.cache.file(ref, 'media'));
+    const hit = await this.find(dir);
+    if (hit) return hit;
+    let job = this.running.get(dir);
+    if (!job) {
+      job = (async () => {
+        const r = await this.request(t, params);
+        const data = Buffer.from(String(r?.data || ''), 'base64');
+        const file = path.join(dir, `media.${extOf(r?.mime)}`);
+        await fsp.mkdir(dir, { recursive: true });
+        await fsp.writeFile(`${file}.part`, data);
+        await fsp.rename(`${file}.part`, file);
+        return file;
+      })().finally(() => this.running.delete(dir));
+      this.running.set(dir, job);
+    }
+    return job;
+  }
+}
+
 /** Inhalt der Zwischenablage (Electron ≥ 42: W3C-artig, mit Rohformaten des Systems als eigener Typ). */
 async function clipboardItems(board) {
   try {
@@ -730,6 +809,8 @@ module.exports = {
   registerScheme,
   LocalFiles,
   MediaCache,
+  CachedRequests,
+  extOf,
   MediaDownload,
   MediaStreams,
   byteRange,

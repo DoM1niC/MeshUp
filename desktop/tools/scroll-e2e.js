@@ -173,6 +173,16 @@ const STATE = `(() => {
     top: Math.round(b.scrollTop),
     imgs: b.querySelectorAll('.link-card img').length,
     map: !!b.querySelector('.location .map img'),
+    // Bilder laden erst, wenn sie (fast) zu sehen sind (mediaload.js: 600 px um den sichtbaren Bereich): Was so nah ist
+    // und noch fehlt, steht noch aus.
+    due: (() => {
+      const r = b.getBoundingClientRect();
+      const near = (el) => {
+        const e = el.getBoundingClientRect();
+        return e.bottom > r.top - 600 && e.top < r.bottom + 600;
+      };
+      return [...b.querySelectorAll('.link-card .lc-img:not(:has(img)), .location .map:not(.has-image)')].filter(near).length;
+    })(),
     button: !document.getElementById('to-bottom').hidden,
   };
 })()`;
@@ -323,7 +333,7 @@ async function main() {
         'Bilder der Link-Karten und Karte',
         async () => {
           const s = await state();
-          return s.imgs === LINKS.length && s.map;
+          return s.imgs > 0 && s.due === 0;
         },
         10000,
       );
@@ -479,6 +489,48 @@ async function main() {
     s = await open('bb22');
     check('Wechsel in einen Chat, der unten verlassen wurde: Ende im Bild', atEnd(s), show(s));
     await page.capture(shots, 'scroll-chatwechsel');
+
+    // ------------------------------------------------------------ Knöpfe beim Überfahren: nur an der Zeile unter der Maus
+    const rowCenter = (id) => page.eval(`(() => { const r = document.querySelector('.msg[data-id="${id}"] .bubble').getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }; })()`);
+    const actionCount = () => page.eval(`[...document.querySelectorAll('#messages .msg > .actions')].map((a) => a.childElementCount).filter((n) => n > 0).length`);
+    const hoverRow = async (id) => {
+      const p = await rowCenter(id);
+      await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: p.x, y: p.y, button: 'none' });
+      await sleep(150);
+    };
+    await hoverRow(`bb22-${COUNT - 1}`);
+    const firstHover = await page.eval(`(() => { const a = document.querySelector('.msg[data-id="bb22-${COUNT - 1}"] > .actions'); return { buttons: a.childElementCount, shown: getComputedStyle(a).display }; })()`);
+    await hoverRow(`bb22-${COUNT - 2}`);
+    const second = await page.eval(`document.querySelector('.msg[data-id="bb22-${COUNT - 2}"] > .actions').childElementCount`);
+    check('Überfahren: Knöpfe nur an der Zeile unter der Maus (eine gemeinsame Leiste)', firstHover.buttons >= 2 && firstHover.shown === 'flex' && second >= 2 && (await actionCount()) === 1, `${JSON.stringify(firstHover)} danach ${second}, Zeilen mit Knöpfen: ${await actionCount()}`);
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 5, button: 'none' });
+
+    // ------------------------------------------------------------ Lange Verläufe nach oben begrenzt (nur am Ende)
+    const trimmed = await page.eval(`(() => {
+      const base = S.msgs.filter((m) => !m.id.startsWith('pending-'));
+      const old = Array.from({ length: 420 }, (_, i) => ({ ...base[0], id: 'alt-' + i, time: base[0].time - (420 - i) * 60000, link: null, text: 'Alt ' + i }));
+      S.msgs = [...old, ...base];
+      renderMessages(true);
+      const before = S.msgs.length;
+      renderMessages();
+      const b = document.getElementById('messages');
+      return { before, after: S.msgs.length, hasMore: S.hasMore, last: S.msgs.at(-1).id, gap: Math.round(b.scrollHeight - b.scrollTop - b.clientHeight) };
+    })()`);
+    check('Am Ende: Verlauf über 400 auf die neuesten 240 gekürzt, unten bleibt unten', trimmed.after === 240 && trimmed.hasMore && trimmed.last === `bb22-${COUNT - 1}` && trimmed.gap <= 1, JSON.stringify(trimmed));
+    const kept = await page.eval(`(() => {
+      const base = S.msgs;
+      const old = Array.from({ length: 420 }, (_, i) => ({ ...base[0], id: 'alt2-' + i, time: base[0].time - (420 - i) * 60000, text: 'Alt ' + i }));
+      S.msgs = [...old, ...base];
+      renderMessages(false, { trim: false });
+      const n = S.msgs.length;
+      document.getElementById('messages').scrollTop = 0;
+      document.getElementById('messages').dispatchEvent(new Event('scroll'));
+      S.loadingMore = true;
+      renderMessages();
+      S.loadingMore = false;
+      return { n, after: S.msgs.length };
+    })()`);
+    check('… nicht beim Sprung zu einer älteren Nachricht und nicht weiter oben', kept.n === kept.after && kept.after > 400, JSON.stringify(kept));
 
     const problems = page.problems.filter((p) => !/Electron Security Warning/.test(p));
     check('Keine Fehler oder Warnungen in der Oberfläche', problems.length === 0, problems.slice(0, 5).join(' | '));

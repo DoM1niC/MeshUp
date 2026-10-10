@@ -84,7 +84,8 @@ test('Startseite: 200, HTML, Sicherheits-Header, no-cache mit ETag', async () =>
   assert.equal(r.headers['content-type'], 'text/html; charset=utf-8');
   assert.equal(r.body.toString(), INDEX);
   assert.equal(r.headers['cache-control'], 'no-cache');
-  assert.match(r.headers.etag, /^W\/"[0-9a-f]+-[0-9a-f]+"$/);
+  // Aus dem Inhalt (SHA-256, base64url) – nicht aus Größe und Zeit.
+  assert.match(r.headers.etag, /^W\/"[\w-]{22}"$/);
   assert.ok(r.headers['last-modified']);
   assert.match(r.headers['content-security-policy'], /default-src 'none'/);
   assert.doesNotMatch(r.headers['content-security-policy'], /https?:|\*/);
@@ -215,6 +216,42 @@ test('gzip und brotli nach Accept-Encoding, Vary gesetzt', async () => {
 
   const img = await request('GET', '/assets/img/a.webp', { 'Accept-Encoding': 'gzip, br' });
   assert.equal(img.headers['content-encoding'], undefined, 'Bilder nicht komprimieren');
+});
+
+test('Vorkomprimiert (.br/.gz neben der Datei): ausgeliefert statt selbst zu komprimieren, nur wenn nicht älter', async () => {
+  const js = 'console.log("vorkomprimiert");'.repeat(50);
+  put('web/pre.js', js);
+  // Absichtlich anderer Inhalt als die echte Kompression – so sieht man, welche Fassung kam.
+  put('web/pre.js.br', zlib.brotliCompressSync(Buffer.from('VORKOMPRIMIERT-BR')));
+  put('web/pre.js.gz', zlib.gzipSync(Buffer.from('VORKOMPRIMIERT-GZ')));
+  const br = await request('GET', '/web/pre.js', { 'Accept-Encoding': 'br' });
+  assert.equal(br.headers['content-encoding'], 'br');
+  assert.equal(zlib.brotliDecompressSync(br.body).toString(), 'VORKOMPRIMIERT-BR');
+  assert.equal(br.headers['content-type'], 'text/javascript; charset=utf-8');
+  const gz = await request('GET', '/web/pre.js', { 'Accept-Encoding': 'gzip' });
+  assert.equal(zlib.gunzipSync(gz.body).toString(), 'VORKOMPRIMIERT-GZ');
+  const plain = await request('GET', '/web/pre.js');
+  assert.equal(plain.body.toString(), js);
+  // Original neuer als die Fassung (neu gebaut, nicht vorkomprimiert): selbst komprimieren.
+  put('web/stale.js', js);
+  put('web/stale.js.br', zlib.brotliCompressSync(Buffer.from('ALT')));
+  const old = new Date(Date.now() - 60000);
+  fs.utimesSync(path.join(dir, 'web/stale.js.br'), old, old);
+  const fresh = await request('GET', '/web/stale.js', { 'Accept-Encoding': 'br' });
+  assert.equal(zlib.brotliDecompressSync(fresh.body).toString(), js);
+});
+
+test('ETag aus dem Inhalt: nach einem Deploy (neue Zeit, gleicher Inhalt) weiter 304', async () => {
+  put('fonts/y.woff2', Buffer.from('wOF2-schrift'));
+  const first = await request('GET', '/fonts/y.woff2');
+  const later = new Date(Date.now() + 5000);
+  fs.utimesSync(path.join(dir, 'fonts/y.woff2'), later, later);
+  const again = await request('GET', '/fonts/y.woff2', { 'If-None-Match': first.headers.etag });
+  assert.equal(again.status, 304, 'gleicher Inhalt, nur neu hochgeladen');
+  put('fonts/y.woff2', Buffer.from('wOF2-neu'));
+  const changed = await request('GET', '/fonts/y.woff2', { 'If-None-Match': first.headers.etag });
+  assert.equal(changed.status, 200);
+  assert.notEqual(changed.headers.etag, first.headers.etag);
 });
 
 test('Accept-Encoding-Auswertung', () => {

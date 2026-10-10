@@ -1216,7 +1216,8 @@ async function jumpTo(chat, messageId) {
       const ids = new Set(r.messages.map((m) => m.id));
       S.msgs = [...r.messages, ...S.msgs.filter((m) => !ids.has(m.id) && m.time > (r.messages.at(-1)?.time ?? 0))];
       S.hasMore = r.hasMore;
-      renderMessages();
+      // Ungekürzt: Die Nachricht, zu der es geht, liegt weit oben (renderMessages kürzt sonst am Ende).
+      renderMessages(false, { trim: false });
     } catch (e) {
       toast(errorText(e));
       return;
@@ -2650,12 +2651,7 @@ async function textStoryImage(s) {
   }
 }
 
+/** Foto eines Status – wie Bilder im Chat zwischengespeichert (mediaload.js: begrenzt, am Computer auf der Platte). */
 function loadStoryMedia(s) {
-  const key = `story:${s.id}`;
-  if (!S.media.has(key)) {
-    const p = api.rpc('storyMedia', { story: s.id }).then((r) => URL.createObjectURL(b64ToBlob(r.data, r.mime)));
-    p.catch(() => S.media.delete(key));
-    S.media.set(key, p);
-  }
-  return S.media.get(key);
+  return cachedMedia(`story:${s.id}`, () => fetchMedia('storyMedia', { story: s.id }));
 }

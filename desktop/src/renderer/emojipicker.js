@@ -1,5 +1,5 @@
 'use strict';
-/* global MeshEmoji, MeshEmoticons, MeshI18n, MeshMotion, h, t, closeFloating, placeNear, api, toast, errorText */
+/* global MeshEmoji, MeshLazy, MeshEmoticons, MeshI18n, MeshMotion, h, t, closeFloating, placeNear, api, toast, errorText */
 
 /*
  * Emoji-Auswahl und „:“-Vorschläge am Computer und im Browser – wie bei Element bzw. Discord. Suche, Ranking und
@@ -86,7 +86,16 @@ const emojiGroupLabel = (key) => (key === 'recent' ? t('emoji_recent') : key ===
  * (Eingabefeld – mehrere hintereinander). mount: darin absolut positioniert, sonst fest neben anchor. current:
  * hervorgehoben (die eigene Reaktion). onClose: nach Esc (etwa zurück ins Eingabefeld).
  */
-function openEmojiPanel({ onPick, keepOpen = false, mount = null, anchor = null, current = null, onClose = null }) {
+function openEmojiPanel(options) {
+  // Im Browser kommen die Emoji-Daten erst jetzt (lazy.js) – dann öffnet die Auswahl einen Augenblick später.
+  if (!MeshEmoji.ready()) {
+    MeshLazy.run('emoji', () => (!options.anchor || options.anchor.isConnected) && openEmojiPanel(options));
+    return null;
+  }
+  return buildEmojiPanel(options);
+}
+
+function buildEmojiPanel({ onPick, keepOpen = false, mount = null, anchor = null, current = null, onClose = null }) {
   const anchorRect = anchor?.getBoundingClientRect();
   closeFloating();
   const maxVersion = MeshEmoji.supportedVersion();
@@ -428,6 +437,11 @@ function toggleEmojiPanel(input) {
   if (existing) return;
   const conversation = document.getElementById('conversation');
   if (!conversation) return;
+  // Im Browser erst die Emoji-Daten (lazy.js).
+  if (!MeshEmoji.ready()) {
+    MeshLazy.run('emoji', () => !document.querySelector('.emoji-panel:not(.leaving)') && toggleEmojiPanel(input));
+    return;
+  }
   // Inzwischen neu gezeichnet (etwa nach einem Ereignis vom Handy)? Dann ins aktuelle Feld.
   const field = () => (input.isConnected ? input : document.getElementById('input'));
   const panel = openEmojiPanel({
@@ -506,6 +520,11 @@ function updateEmojiSuggest(field) {
   const s = emojiSuggest;
   if (document.activeElement !== field || field.selectionStart !== field.selectionEnd) return hideEmojiSuggest();
   const q = MeshEmoji.colonQuery(field.value, field.selectionStart);
+  // Im Browser kommen die Daten beim ersten „:“ nach (lazy.js) – danach die Liste zum dann getippten Stand.
+  if (q && !MeshEmoji.ready()) {
+    MeshLazy.run('emoji', () => updateEmojiSuggest(field));
+    return hideEmojiSuggest();
+  }
   // „:-P“ ist ein Emoticon (emoticons.js), kein angefangener :kurzcode: – keine Liste, Enter sendet wie sonst. Ebenso
   // „:Data“: Kurzcodes sind kleingeschrieben, mit Großbuchstaben ist es ein Wort mit Doppelpunkt davor.
   if (!q || /\p{Lu}/u.test(q.query) || MeshEmoticons.before(field.value, field.selectionStart)) {
@@ -588,6 +607,8 @@ function attachEmojiSuggest(field, { box = null } = {}) {
   field.emojiSuggestBox = box;
   field.setAttribute('aria-autocomplete', 'list');
   field.setAttribute('aria-expanded', 'false');
+  // Wer schreibt, will bald Emojis: Im Browser die Daten schon beim ersten Fokus holen (lazy.js).
+  field.addEventListener('focus', () => MeshLazy.load('emoji').catch(() => {}), { once: true });
   field.addEventListener('keydown', (e) => emojiSuggestKey(e, field), true);
   field.addEventListener('input', (e) => {
     // „:bee:“ getippt (nicht eingefügt): sofort durch 🐝 ersetzen – Strg+Z holt „:bee:“ zurück.

@@ -4,7 +4,8 @@
 /*
  * Service Worker von MeshUp im Browser – nur fürs App-Gerüst (index.html, app.js, app.css, Symbole), damit
  * sich die Seite als App installieren lässt und auch bei kurz fehlendem Netz öffnet. Erst das Netz, der
- * Zwischenspeicher nur, wenn es nicht geht: So läuft immer der aktuelle Code von der Seite. Nachrichten,
+ * Zwischenspeicher nur, wenn es nicht geht: So läuft immer der aktuelle Code von der Seite. Gespeichert wird das
+ * Gerüst einmal je Version (install, Cache-Name mit Prüfsumme), danach nur, was dort fehlt. Nachrichten,
  * Bilder und Dateien vom Handy laufen über den WebSocket zum Mesh-Node und kommen hier nie vorbei – sie
  * werden nicht gespeichert.
  */
@@ -24,7 +25,8 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('meshup-web') && k !== CACHE).map((k) => caches.delete(k))))
+      // Nur alte Gerüste (meshup-web-<Prüfsumme>) – die Profilbilder (meshup-web-avatars, src/web/avatars.js) bleiben.
+      .then((keys) => Promise.all(keys.filter((k) => /^meshup-web-[0-9a-f]{12}$/.test(k) && k !== CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });
@@ -39,15 +41,23 @@ self.addEventListener('fetch', (event) => {
   const rel = url.pathname.slice(scope.pathname.length) || 'index.html';
   const navigation = request.mode === 'navigate';
   if (!navigation && !SHELL.includes(rel)) return;
+  const key = navigation ? 'index.html' : rel;
   event.respondWith(
     fetch(request)
       .then((response) => {
+        // Das Gerüst dieser Version liegt seit „install“ im Zwischenspeicher – nur Fehlendes nachtragen. Vorher schrieb jeder
+        // Seitenaufruf gut 2 MB neu hinein.
         if (response.ok) {
           const copy = response.clone();
-          caches.open(CACHE).then((cache) => cache.put(navigation ? 'index.html' : rel, copy)).catch(() => {});
+          caches
+            .open(CACHE)
+            .then(async (cache) => {
+              if (!(await cache.match(key))) await cache.put(key, copy);
+            })
+            .catch(() => {});
         }
         return response;
       })
-      .catch(() => caches.match(navigation ? 'index.html' : rel).then((hit) => hit || Response.error())),
+      .catch(() => caches.match(key).then((hit) => hit || Response.error())),
   );
 });
