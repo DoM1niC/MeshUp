@@ -329,7 +329,7 @@ fun VideoPlayerContent(fileId: String, title: String, messageId: String?, active
                                         context.startActivity(
                                             Intent.createChooser(
                                                 Intent(Intent.ACTION_SEND)
-                                                    .setType(transfers.mime(fileId))
+                                                    .setType(transfers.mimeOf(fileId))
                                                     .putExtra(Intent.EXTRA_STREAM, uri)
                                                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
                                                 shareLabel,
