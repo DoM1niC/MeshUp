@@ -167,13 +167,20 @@ import kotlinx.serialization.json.JsonObject
  *     bridge, process, input}` und `{t: "netLoginClose", bridge}` → `{}`; Ereignis `{t: "event", e: "netLogins", …}` bei jeder
  *     Änderung (nur an Computer ab dieser Stufe). Web-Anmeldungen der Netze (Cookies) gehen nur am Handy (PHONE_ONLY).
  *     Ältere Handys kennen nichts davon – der Computer zeigt die Seite nicht (phonecompat.js, Funktion `netLogin`).
+ * 28. Teil-Updates statt ganzer Listen ([DesktopDiff]): Das Ereignis „chats“ trägt an Computer ab dieser Stufe `partial: true`
+ *     mit `chats` = nur geänderten bzw. neuen Chats und `order` = allen IDs in der Reihenfolge der Liste, „messages“ ebenso mit
+ *     `messages` = geänderten bzw. neuen Nachrichten und `removed` = gelöschten IDs. Das erste „chats“ einer Verbindung und die
+ *     Antwort auf „open“ sind ganz. Unverändertes geht an keinen Computer mehr. Ältere Computer bekommen ganze Listen.
+ *     Ohne neue Stufe dazu: „open“ mit `read: false` öffnet den Chat, ohne ihn als gelesen zu markieren (der Computer ist nicht
+ *     vorn), „media“ mit `preview` = längster Seite liefert ein Foto verkleinert (JPEG, im Cache gemerkt) – ältere Computer
+ *     schicken beides nicht.
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 27
+    const val API_LEVEL = 28
     const val VERSION = 1
     const val CALLS = 1
 

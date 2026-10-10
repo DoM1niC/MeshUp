@@ -611,10 +611,20 @@ internal class DesktopApi(
         // Netz-Chats: Tippen und Online-Status (Stufe 13) kommen von der Bridge.
         // Stufe 25: Bridges mit Anrufen (canCall) – ändern sich mit dem Hello der Bridge.
         val netLive = repo.networks?.let { n -> combine(n.typing, n.presence, n.callBridges) { _, _, _ -> Unit } } ?: flowOf(Unit)
+        // Stufe 28 ([DesktopDiff]): nur Geändertes; Unverändertes (etwa ein Online-Wechsel, der keinen Chat betrifft) gar nicht.
+        val partial = DesktopDiff.wanted(session.remoteApiLevel)
+        var last: Map<String, JsonObject>? = null
         combine(repo.chatList(), engine.presence, engine.typing, settings.settings, ongoingGroupCalls) { _, _, _, _, _ -> Unit }
             .combine(netLive) { _, _ -> Unit }
             .paced()
-            .collect { session.send(event("chats", "chats" to chatsJson(session))) }
+            .collect {
+                val chats = chatsJson(session)
+                val before = last
+                last = DesktopDiff.byId(chats)
+                val diff = if (partial) DesktopDiff.of(before, chats) else null
+                val unchanged = before != null && before == last && before.keys.toList() == last!!.keys.toList()
+                DesktopDiff.chatsEvent(diff, chats, unchanged)?.let { session.send(it) }
+            }
     }
 
     /**
@@ -951,6 +961,10 @@ internal class DesktopApi(
         session.openJob?.cancel()
         if (read) markRead(conv.id)
         val initial = messagesJson(session, conv.id, repo.messages(conv.id, n).first())
+        // Stufe 28 ([DesktopDiff]): danach nur geänderte Nachrichten – nicht bei jeder Quittung alle.
+        val partial = DesktopDiff.wanted(session.remoteApiLevel)
+        var last: Map<String, JsonObject> = DesktopDiff.byId(initial)
+        var lastExtras: JsonObject? = null
         session.openJob = scope.launch {
             combine(
                 listOf<kotlinx.coroutines.flow.Flow<Any?>>(
@@ -974,7 +988,20 @@ internal class DesktopApi(
                 .paced()
                 .collect {
                     val messages = messagesJson(session, conv.id, repo.messages(conv.id, n).first())
-                    session.send(JsonObject(event("messages", "chat" to conv.id, "messages" to messages) + chatExtrasJson(conv.id)))
+                    val extras = chatExtrasJson(conv.id)
+                    val diff = if (partial) DesktopDiff.ofMessages(last, messages) else null
+                    val now = DesktopDiff.byId(messages)
+                    val same = now == last && extras == lastExtras
+                    last = now
+                    lastExtras = extras
+                    // Nichts geändert (gleiches JSON, gleiche Leisten): kein Ereignis.
+                    if (same) return@collect
+                    val body = if (diff != null) {
+                        event("messages", "chat" to conv.id, "messages" to JsonArray(diff.changed), "removed" to JsonArray(diff.removed.map(::JsonPrimitive)), "partial" to true)
+                    } else {
+                        event("messages", "chat" to conv.id, "messages" to messages)
+                    }
+                    session.send(JsonObject(body + extras))
                 }
         }
         return JsonObject(obj("chat" to conv.id, "messages" to initial) + chatExtrasJson(conv.id))

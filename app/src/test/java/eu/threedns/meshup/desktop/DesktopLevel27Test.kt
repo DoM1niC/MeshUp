@@ -46,9 +46,9 @@ class DesktopLevel27Test {
 
     @Test
     fun level27OnBothSides() {
-        assertEquals(27, DesktopProtocol.API_LEVEL)
-        assertEquals(DesktopProtocol.API_LEVEL, DesktopNetLogin.API)
-        assertEquals("27", Regex("""const API_LEVEL = (\d+);""").find(compat)!!.groupValues[1])
+        assertTrue(DesktopProtocol.API_LEVEL >= 27)
+        assertEquals(27, DesktopNetLogin.API)
+        assertTrue(Regex("""const API_LEVEL = (\d+);""").find(compat)!!.groupValues[1].toInt() >= 27)
         assertTrue(compat.contains("netLogin: 27,"))
         assertTrue(compat.contains("const LEVEL_27 = 'netLogins netLoginStart netLoginSubmit netLoginClose';"))
         assertTrue(api.contains("DesktopNetLogin.REQUEST -> netLoginsJson()"))

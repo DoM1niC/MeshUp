@@ -6,7 +6,7 @@
    MeshNotify, MeshMotion, pollEnded, pollStatus, schedulePollRender, locreqState, locreqUntil, scheduleLocreqRender, locreqConfirm,
    MeshEmoticons, chatRowMenuButton, onChatRowContextMenu, onChatRowMenuKey, MeshImageFile, callDuration, MeshNetCaps,
    videoNoteEl, sweepVideoNotes, MeshVideoNoteState, MeshMentions, attachMentionSuggest, setFieldMentions, fieldMentions, openMention, openSenderInfo, MeshAudioDevices,
-   MeshMediaLoad, MeshLocalCap, MeshSessionPush */
+   MeshMediaLoad, MeshLocalCap, MeshSessionPush, MeshPartial, MeshDelivery */
 
 /*
  * Oberfläche von MeshUp am Computer. Alle Daten kommen per RPC vom Handy (window.meshup.rpc);
@@ -3520,13 +3520,21 @@ function onEvent(m) {
     // Laufende Live-Standorte (Stufe 24, map.js): offene Karte und „Live-Standorte“ im Menü.
     onLiveMapEvent(m.live);
   } else if (m.e === 'chats') {
+    // Stufe 28: nur Geändertes samt Reihenfolge (partial.js); passt es nicht zum Stand hier, die ganze Liste anfragen.
+    const chats = m.partial ? MeshPartial.chats(S.chats, m.chats, m.order) : m.chats;
+    if (!chats) {
+      loadChats();
+      return;
+    }
     S.chatsSeq++;
-    onChats(m.chats);
+    onChats(chats);
   } else if (m.e === 'session') {
     // Neue Verbindung zum Handy (vor ihrem ersten Ereignis): Die nächste Chatliste ist der Rückstau.
     S.notifier.connected(m.since);
   } else if (m.e === 'messages' && m.chat === S.open) {
-    mergeLatest(m.messages);
+    // Stufe 28: nur geänderte Nachrichten und die gelöschten (partial.js); sonst die neueste Seite.
+    if (m.partial) S.msgs = MeshPartial.messages(S.msgs, m.messages, m.removed, MeshDelivery.stillPending);
+    else mergeLatest(m.messages);
     S.loading = null;
     // Im Hintergrund nur der Stand; gezeichnet wird beim Sichtbarwerden (mit den Leisten des letzten Ereignisses).
     whenShown('messages', () => {

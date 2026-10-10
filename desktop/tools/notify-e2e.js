@@ -479,6 +479,29 @@ async function main() {
     const back = requests.find((r) => r.t === 'open');
     check('Sichtbar: Chat am Handy wieder geöffnet, nicht als gelesen (Fenster nicht vorn)', back?.chat === 'bb22' && back.read === false && !askedNew.includes('read'), JSON.stringify(back));
     await page.eval('delete document.visibilityState; delete window.__testHidden; BG.closeMs = 60000; true');
+
+    // ------------------------------------------------------------ Teil-Updates (Stufe 28)
+    // Nur der geänderte Chat samt Reihenfolge: die anderen Zeilen bleiben, wie sie sind.
+    await page.eval(`document.querySelector('.chat-row[data-chat="g1"]').__mark = 1; true`);
+    const leise = chats.find((c) => c.id === 'cc33');
+    const order28 = ['cc33', ...chats.filter((c) => c.id !== 'cc33').map((c) => c.id)];
+    phone.send({ t: 'event', e: 'chats', partial: true, chats: [{ ...leise, lastText: 'Teil-Update', lastTime: Date.now() }], order: order28 });
+    const partialList = await waitFor('Teil-Update der Chatliste', () =>
+      page.eval(`(() => { const rows = [...document.querySelectorAll('#chat-list .chat-row')].map((r) => r.dataset.chat); const leise = document.querySelector('.chat-row[data-chat="cc33"] .preview')?.textContent; return leise === 'Teil-Update' ? { rows, same: document.querySelector('.chat-row[data-chat="g1"]').__mark === 1, n: S.chats.length } : null; })()`),
+    );
+    check('Teil-Update „chats“: geänderter Chat oben, die anderen unverändert', partialList.rows[0] === 'cc33' && partialList.same && partialList.n === chats.length, JSON.stringify(partialList));
+    // Verlauf: nur der Haken einer Nachricht, eine neue, eine gelöschte.
+    const before28 = await page.eval(`S.msgs.map((m) => m.id).join(',')`);
+    phone.send({ t: 'event', e: 'messages', chat: 'bb22', partial: true, messages: [{ ...benMessages[0], reactions: [{ emoji: '👍', count: 1, mine: false }] }, { ...benMessages[0], id: 'neu28', text: 'Neu per Teil-Update', time: Date.now() }], removed: ['img1'], pins: [], canPin: false, scheduled: [], exactAlarms: true });
+    const after28 = await waitFor('Teil-Update des Verlaufs', () =>
+      page.eval(`(() => { const ids = S.msgs.map((m) => m.id); return document.querySelector('.msg[data-id="neu28"]') && !document.querySelector('.msg[data-id="img1"]') ? { ids, reaction: !!document.querySelector('.msg[data-id="bb22-0"] .reactions') } : null; })()`),
+    );
+    check('Teil-Update „messages“: geändert, neu unten, gelöscht weg', after28.ids.join(',') === 'bb22-0,neu28' && after28.reaction, `${before28} → ${after28.ids.join(',')}`);
+    // Passt ein Teil-Update nicht zum Stand (unbekannter Chat in order): die ganze Liste anfragen.
+    askedNew.length = 0;
+    phone.send({ t: 'event', e: 'chats', partial: true, chats: [], order: ['unbekannt', ...order28] });
+    await waitFor('ganze Liste angefragt', () => askedNew.includes('chats'), 5000).catch(() => null);
+    check('Teil-Update passt nicht: ganze Chatliste angefragt', askedNew.includes('chats'), askedNew.join(', '));
     check('Keine Fehler in der Oberfläche', page.problems.length === 0, page.problems.slice(0, 3).join(' | '));
   } catch (e) {
     check('Ablauf ohne Ausnahme', false, e.message);
