@@ -430,6 +430,8 @@ function contentToPayload(ev, prepared = null, opts = {}) {
       }
       // Videonotiz (videonote.v1): Kennzeichen am Datei-Angebot des Videos – ältere Apps zeigen ein normales Video.
       if (c.videoNote && c.media?.kind === 'video' && prepared?.file) msg.file = { ...prepared.file, videoNote: true };
+      // GIF (WhatsApp, Telegram & Co. schicken es als MP4): Kennzeichen am Datei-Angebot – die App spielt es stumm in Schleife.
+      if (c.media?.gif && c.media?.kind === 'video' && msg.file) msg.file = { ...msg.file, gif: true };
       // Erwähnungen (mentions.v1) im Text bzw. in der Bildunterschrift – steht davor die Beschreibung des Mediums
       // („📷 Bild – …“), rücken sie mit. Nicht an Umfragen, Karten und Standorten (dort ist der Text etwas anderes).
       if (c.mentionSpans && c.text && !own && msg.text?.endsWith(c.text)) {

@@ -136,6 +136,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontStyle
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberUpdatedState
 import eu.threedns.meshup.data.db.ReactionEntity
@@ -1385,17 +1387,29 @@ private fun FileContent(row: MessageRow, file: FileStatus?, transfer: TransferIn
         val image = rememberLocalImage(m.mediaPath, 900)
         val ratio = if (m.mediaWidth > 0 && m.mediaHeight > 0) (m.mediaWidth.toFloat() / m.mediaHeight).coerceIn(0.6f, 1.9f) else 16f / 9
         val video = mime.startsWith("video/")
+        val ready = file != null && (file.complete || file.own)
+        // GIF – als Datei (image/gif) bzw. als Video mit Kennzeichen (WhatsApp & Co.): stumm in Schleife, sofern „GIFs
+        // automatisch abspielen“ an ist; sonst spielt ein Tipp ab, ein weiterer öffnet das Vollbild.
+        val gifFile = eu.threedns.meshup.files.GifMedia.isGifFile(mime)
+        val gif = (gifFile || (video && m.gif)) && !unsent
+        var tapped by remember(m.id) { mutableStateOf(false) }
+        val playing = gif && ready && (rememberGifAutoplay() || tapped)
+        val gifDrawable = if (gifFile && !unsent) rememberGifDrawable(file?.fileId, ready, file?.size ?: 0) else null
         Box(
             Modifier
                 .widthIn(min = 220.dp, max = 300.dp)
                 .aspectRatio(ratio)
                 .clip(RoundedCornerShape(6.dp))
                 .background(Color.Black.copy(alpha = 0.6f))
-                .clickable(onClick = actions.onFileOpen),
+                .clickable { if (gif && ready && !playing) tapped = true else actions.onFileOpen() },
             contentAlignment = Alignment.Center,
         ) {
             if (image != null) Image(image, file?.name, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
+            if (gifDrawable != null) GifImage(gifDrawable, playing, Modifier.matchParentSize())
+            if (gif && !gifFile && playing && file != null) GifVideo(file.fileId, mime, playing = true, modifier = Modifier.matchParentSize())
             when {
+                gif && ready -> if (!playing) GifPlayBadge()
+                gif && file != null && !ready -> ProgressButton(downloading, fraction, onClick = actions.onFileToggle, dark = true)
                 video -> Box(
                     Modifier
                         .size(56.dp)
@@ -1414,7 +1428,15 @@ private fun FileContent(row: MessageRow, file: FileStatus?, transfer: TransferIn
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.weight(1f)) {
-                    MediaPill {
+                    if (gif) {
+                        MediaPill {
+                            GifLabel()
+                            if (!ready && file != null && !file.own) {
+                                Spacer(Modifier.width(6.dp))
+                                Text(transferText(file, transfer).takeIf { downloading } ?: Format.bytes(file.size), color = Color.White, fontSize = 12.sp, maxLines = 1)
+                            }
+                        }
+                    } else MediaPill {
                         if (video) {
                             Icon(Icons.Filled.Videocam, null, tint = Color.White, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))

@@ -330,6 +330,7 @@ class OwnSync(
             viewOnce = viewOnce,
             radio = m.radio && voice,
             videoNote = fileId != null && eu.threedns.meshup.files.VideoNote.accepts(m.file, voiceFile, viewOnce),
+            gif = fileId != null && eu.threedns.meshup.files.GifMedia.acceptsVideo(m.file, voiceFile, viewOnce),
             // Eigene Bitte um den Live-Standort: Restlaufzeit wie beim sendenden Gerät, ab jetzt.
             requestUntil = locationRequest?.let { LocationRequests.localUntil(it.until, m.sentAt, now) } ?: 0,
             // Eigene Erwähnungen wie auf dem sendenden Gerät (nur in Gruppen, nur am Text der Nachricht).

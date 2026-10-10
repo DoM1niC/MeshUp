@@ -1689,6 +1689,11 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                         voiceViewOnce = voiceViewOnce,
                         onVoiceViewOnce = if (isNetwork) null else { v: Boolean -> voiceViewOnce = v },
                         onSchedule = { scheduleDraft = Triple(finishText(), replyTo?.message?.id, input.mentions) },
+                        // Bild bzw. GIF von der Tastatur: gleich senden (GIFs unverändert, siehe ChatViewModel.sendMedia).
+                        onKeyboardMedia = if (isNetwork && !netCaps.visualMedia) null else { uri ->
+                            vm.sendMedia(uri, video = false, quality = MediaQuality.entries.getOrNull(settings.mediaQuality) ?: MediaQuality.MEDIUM, caption = null, replyTo = replyTo?.message?.id, onError = { msg -> scope.launch { snackbar.showSnackbar(msg) } })
+                            replyTo = null
+                        },
                         // Netz-Chats: Anhänge, Kamera und Sprachnachrichten, soweit das Netz sie laut Fähigkeiten annimmt
                         // (ohne „einmal ansehen“, siehe voiceViewOnce); ein Netz nur für Text (etwa Snapchat) zeigt nur Senden.
                         textOnly = false,

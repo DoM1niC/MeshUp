@@ -311,6 +311,11 @@ data class MessageEntity(
      */
     @ColumnInfo(defaultValue = "0") val videoNote: Boolean = false,
     /**
+     * Video ist ein GIF ([eu.threedns.meshup.mesh.protocol.FileOffer.gif], etwa von WhatsApp: kurzes MP4 ohne Ton): im Chat
+     * stumm in Schleife statt mit Abspielknopf. Echte GIF-Dateien (image/gif) erkennt die App am MIME.
+     */
+    @ColumnInfo(defaultValue = "0") val gif: Boolean = false,
+    /**
      * Erwähnungen „@Name“ in [text] (Payload.Message.mentions, util.Mentions.encode als JSON): IDs wie in der App – Konto bzw.
      * Pseudonym, in Netz-Chats die x:-ID bzw. das eigene Konto, „*“ = alle. null = keine.
      */

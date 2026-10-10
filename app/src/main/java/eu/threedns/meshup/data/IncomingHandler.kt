@@ -760,6 +760,7 @@ class IncomingHandler(
             requestUntil = locationRequest?.let { LocationRequests.localUntil(it.until, m.sentAt, now) } ?: 0,
             // Videonotiz: rund im Chat; ältere Absender kennen das Kennzeichen nicht – dann ein gewöhnliches Video.
             videoNote = fileId != null && eu.threedns.meshup.files.VideoNote.accepts(m.file, voiceFile, viewOnce),
+            gif = fileId != null && eu.threedns.meshup.files.GifMedia.acceptsVideo(m.file, voiceFile, viewOnce),
             mentions = eu.threedns.meshup.util.Mentions.encode(mentions),
             // Gemeint bin ich unter der Identität, mit der ich in dieser Gruppe auftrete – auf jedem eigenen Gerät gleich.
             mentionsMe = repo.mentionsMe(conv, mentions),

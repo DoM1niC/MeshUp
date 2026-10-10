@@ -1231,6 +1231,8 @@ class ChatRepository(
             broadcastId = id.takeIf { broadcast },
             // Videonotiz: steht am Angebot (auch beim Weiterleiten, siehe fileOfferFor) und geht so an die Empfänger.
             videoNote = VideoNote.accepts(offer, viewOnce = viewOnce),
+            // GIF als Video: ebenso am Angebot (weitergeleitet aus einem Netz-Chat).
+            gif = eu.threedns.meshup.files.GifMedia.acceptsVideo(offer, viewOnce = viewOnce),
         )
         val replaced = unsentRow(id)
         db.withWriteTransaction {
@@ -2584,6 +2586,7 @@ class ChatRepository(
             height = m.mediaHeight,
             durationMs = m.mediaDuration,
             videoNote = m.videoNote,
+            gif = m.gif,
         )
     }
 

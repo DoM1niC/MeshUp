@@ -79,6 +79,10 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.foundation.content.MediaType
+import androidx.compose.foundation.content.consume
+import androidx.compose.foundation.content.contentReceiver
+import androidx.compose.foundation.content.hasMediaType
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -142,6 +146,8 @@ fun ChatInputBar(
     onVoiceViewOnce: ((Boolean) -> Unit)? = null,
     /** Langer Druck auf Senden (mit Text): Menü mit „Senden planen“. */
     onSchedule: (() -> Unit)? = null,
+    /** Bild bzw. GIF von der Bildschirmtastatur (Gboard & Co.): gleich senden. null = nimmt keine an. */
+    onKeyboardMedia: ((android.net.Uri) -> Unit)? = null,
     /** Nur Text (Netz-Chats über eine Bridge, bis Medien dort gehen): keine Anhänge, keine Kamera, keine Aufnahme. */
     textOnly: Boolean = false,
     /** Büroklammer zeigen (Netz-Chats: nur, wenn das Netz laut Fähigkeiten irgendeinen Anhang annimmt). */
@@ -229,6 +235,7 @@ fun ChatInputBar(
                                 outputTransformation = formatting,
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .then(keyboardMedia(onKeyboardMedia.takeIf { !editing }))
                                     .onPreviewKeyEvent(enterKeys)
                                     .appendTextContextMenuComponents { formatItems(formatActions, input) }
                                     .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier),
@@ -423,6 +430,20 @@ fun ChatInputBar(
         }
     }
 }
+
+/**
+ * Bilder und GIFs von der Bildschirmtastatur (Gboard, SwiftKey …) annehmen: Das Feld meldet der Tastatur, dass es Bilder
+ * nimmt; was kommt, geht an [onMedia] (Text bleibt beim Feld). Ohne [onMedia] wie bisher nur Text.
+ */
+private fun keyboardMedia(onMedia: ((android.net.Uri) -> Unit)?): Modifier =
+    if (onMedia == null) {
+        Modifier
+    } else {
+        Modifier.contentReceiver { content ->
+            if (!content.hasMediaType(MediaType.Image)) return@contentReceiver content
+            content.consume { item -> item.uri?.let { uri -> onMedia(uri); true } ?: false }
+        }
+    }
 
 /** Lage eines Rahmens im Fenster – für Gesten, die Verschiebungen des Layouts nicht als Fingerbewegung zählen sollen. */
 private class WindowFrame {

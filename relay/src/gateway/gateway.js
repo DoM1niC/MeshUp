@@ -1227,7 +1227,8 @@ class Gateway {
           durationMs: voice ? inner.audioDurationMs : offer.durationMs,
           voice,
           waveform: voice ? inner.waveform : null,
-          gif: offer.mime === 'image/gif' && kind === 'video',
+          // GIF-Datei (ffmpeg macht ein Video daraus) bzw. schon ein GIF-Video (etwa weitergeleitet aus WhatsApp).
+          gif: (offer.mime === 'image/gif' || !!offer.gif) && kind === 'video',
         }, conn);
         this.media.adoptUpload(offer);
         // Videonotiz (videonote.v1): Das Vorschaubild geht mit – WhatsApp zeigt es, bis das Video geladen ist, und kann

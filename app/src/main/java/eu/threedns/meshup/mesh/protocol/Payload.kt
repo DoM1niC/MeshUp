@@ -1204,6 +1204,11 @@ data class FileOffer(
      * gewöhnliches Video. Netz-Chats: Das Gateway reicht es als NetContent „videoNote“ durch (Bridge-Link 1.12, videonote.v1).
      */
     val videoNote: Boolean = false,
+    /**
+     * Das Video ist ein GIF (kurz, ohne Ton): im Chat stumm in Schleife, wie bei WhatsApp. Netz-Chats: NetContent-Medium mit
+     * gif (WhatsApp, Telegram & Co. schicken GIFs als MP4). Ältere Versionen überlesen das Feld und zeigen ein Video.
+     */
+    val gif: Boolean = false,
 )
 
 /** Wird im Noise-Handshake einer Verbindung ausgetauscht (verschlüsselt). */

@@ -204,6 +204,8 @@ data class AppSettings(
     val sosRelay: Boolean = true,
     /** Startbildschirm-Widgets zeigen den Anfang der letzten Nachricht (sonst nur „N neue Nachrichten“). */
     val widgetPreviews: Boolean = true,
+    /** GIFs im Chat von selbst abspielen (sonst Standbild, ein Tipp spielt ab). */
+    val gifAutoplay: Boolean = true,
     /** Verknüpfte Computer im Hintergrund verbunden halten (Vordergrunddienst mit dezenter Benachrichtigung). */
     val desktopKeepConnected: Boolean = true,
     /**
@@ -343,6 +345,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         val sosReceiveNearby = booleanPreferencesKey("sos_receive_nearby")
         val sosRelay = booleanPreferencesKey("sos_relay")
         val widgetPreviews = booleanPreferencesKey("widget_previews")
+        val gifAutoplay = booleanPreferencesKey("gif_autoplay")
         val desktopKeepConnected = booleanPreferencesKey("desktop_keep_connected")
         val multiDevice = booleanPreferencesKey("multi_device_preview")
         val developerOptions = booleanPreferencesKey("developer_options")
@@ -427,6 +430,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         sosReceiveNearby = this[Keys.sosReceiveNearby] ?: true,
         sosRelay = this[Keys.sosRelay] ?: true,
         widgetPreviews = this[Keys.widgetPreviews] ?: true,
+        gifAutoplay = this[Keys.gifAutoplay] ?: true,
         desktopKeepConnected = this[Keys.desktopKeepConnected] ?: true,
         multiDevicePreview = this[Keys.multiDevice] ?: BuildConfig.DEBUG,
         developerOptions = BuildConfig.DEBUG || this[Keys.developerOptions] == true,
@@ -792,6 +796,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
     suspend fun setReactionNotificationsDirect(v: Boolean) = edit { it[Keys.reactionsDirect] = v }
     suspend fun setReactionNotificationsGroup(v: Boolean) = edit { it[Keys.reactionsGroup] = v }
     suspend fun setWidgetPreviews(v: Boolean) = edit { it[Keys.widgetPreviews] = v }
+    suspend fun setGifAutoplay(v: Boolean) = edit { it[Keys.gifAutoplay] = v }
 
 
     /** Eigene Telefonnummer setzen bzw. entfernen (null), mit Prüfsumme. Der Schalter „auffindbar“ bleibt, wie er ist. */

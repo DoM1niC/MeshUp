@@ -214,6 +214,7 @@ class OwnGapStore(
             height = m.mediaHeight,
             durationMs = m.mediaDuration,
             videoNote = m.videoNote,
+            gif = m.gif,
         )
     }
 

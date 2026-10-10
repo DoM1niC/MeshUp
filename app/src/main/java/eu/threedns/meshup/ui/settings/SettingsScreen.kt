@@ -47,6 +47,7 @@ import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.EmojiEmotions
 import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.GifBox
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.HealthAndSafety
 import androidx.compose.material.icons.outlined.Hub
@@ -371,6 +372,9 @@ private fun ChatsPage() {
                 mediaQualityLabel(MediaQuality.entries.getOrNull(settings.mediaQuality) ?: MediaQuality.MEDIUM),
             ),
         ) { qualityDialog = true }
+        SwitchRow(Icons.Outlined.GifBox, stringResource(R.string.settings_gif_autoplay), stringResource(R.string.settings_gif_autoplay_summary), settings.gifAutoplay) {
+            scope.launch { container.settings.setGifAutoplay(it) }
+        }
     }
     SettingsGroup(stringResource(R.string.radio_settings_header)) {
         SwitchRow(Icons.Outlined.SettingsInputAntenna, stringResource(R.string.radio_settings_enable), stringResource(R.string.radio_settings_enable_summary), settings.radioEnabled) {

@@ -368,4 +368,5 @@
         <item quantity="other">In %1$d Chats live geteilt bis %2$s</item>
     </plurals>
     <string name="loc_stop_short">Beenden</string>
+    <string name="chat_gif">GIF</string>
 </resources>

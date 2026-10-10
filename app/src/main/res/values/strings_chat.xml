@@ -368,4 +368,5 @@
         <item quantity="other">Sharing live in %1$d chats until %2$s</item>
     </plurals>
     <string name="loc_stop_short">Stop</string>
+    <string name="chat_gif">GIF</string>
 </resources>

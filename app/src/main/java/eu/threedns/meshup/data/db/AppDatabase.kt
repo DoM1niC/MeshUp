@@ -10,7 +10,7 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 
 /** Aktuelle Schemaversion – auch für die Kontoübertragung (neuere Backups ablehnen). */
-const val DB_VERSION = 33
+const val DB_VERSION = 34
 
 /**
  * 11 → 12: Likes für Status (story_views.liked und likedAt). Von Hand statt als AutoMigration: nur zwei
@@ -316,6 +316,14 @@ val MIGRATION_STORY_MENTIONS = Migration(32, 33) { connection ->
     connection.execSQL("ALTER TABLE `stories` ADD COLUMN `mentions` TEXT")
 }
 
+/**
+ * 33 → 34: GIFs als Video (messages.gif, FileOffer.gif) – im Chat stumm in Schleife. Nur eine neue Spalte (GifMigrationTest
+ * vergleicht mit den Schema-Dateien); in sich geschlossen, damit sie sich beim Zusammenführen umnummerieren lässt.
+ */
+val MIGRATION_GIF = Migration(33, 34) { connection ->
+    connection.execSQL("ALTER TABLE `messages` ADD COLUMN `gif` INTEGER NOT NULL DEFAULT 0")
+}
+
 @Database(
     entities = [
         ContactEntity::class,
@@ -391,6 +399,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_PSEUDONYM_DEVICES, MIGRATION_NETWORKS, MIGRATION_NET_INFO, MIGRATION_NET_STORIES,
                     MIGRATION_NET_CHAT_STATE, MIGRATION_NET_MEMBER_JOINED, MIGRATION_STORY_NET_LINKS, MIGRATION_STORY_LINKS,
                     MIGRATION_VIDEO_NOTES, MIGRATION_MENTIONS, MIGRATION_NET_MEMBER_COUNT, MIGRATION_STORY_NO_SAVE, MIGRATION_STORY_MENTIONS,
+                    MIGRATION_GIF,
                 )
                 .build()
     }

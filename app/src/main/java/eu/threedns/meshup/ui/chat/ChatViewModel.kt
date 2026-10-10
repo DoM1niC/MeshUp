@@ -614,7 +614,10 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
         viewOnce: Boolean = false,
         clip: eu.threedns.meshup.files.ClipRange? = null,
     ): Job? {
-        if (!video && (quality != MediaQuality.ORIGINAL || viewOnce)) {
+        // GIF: unverändert als Datei, sonst wird ein Standbild (JPEG) daraus – nicht in anonymen Gruppen (ohne Dateien) und
+        // nicht als „Einmal ansehen“ (geht immer als Bild in der Nachricht).
+        val gif = !video && !viewOnce && !isAnonymous && isGif(uri)
+        if (!video && !gif && (quality != MediaQuality.ORIGINAL || viewOnce)) {
             return sendImage(uri, caption, replyTo, if (quality == MediaQuality.ORIGINAL) MediaQuality.HIGH else quality, onError, viewOnce)
         }
         return runPreparing(onError) {
@@ -638,6 +641,16 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
         }
         if (id != null) eu.threedns.meshup.files.CameraFiles.delete(c.app, uri)
     }
+
+    /** Ist [uri] eine GIF-Datei? Am MIME des Anbieters, sonst an den ersten Bytes. */
+    private fun isGif(uri: Uri): Boolean = runCatching {
+        val type = c.app.contentResolver.getType(uri)
+        if (type != null && type != "application/octet-stream") return@runCatching eu.threedns.meshup.files.GifMedia.isGifFile(type)
+        c.app.contentResolver.openInputStream(uri)?.use { s ->
+            val head = ByteArray(6)
+            s.read(head) == head.size && eu.threedns.meshup.files.GifMedia.looksLikeGif(head)
+        } == true
+    }.getOrDefault(false)
 
     // ---------------------------------------------------------------- Einmal ansehen
 
@@ -694,7 +707,7 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
                                 item.video -> repo.sendVideo(conversationId, item.uri, quality, item.caption, reply, album, start + index, clip = item.clip) { label, p ->
                                     _preparing.value = Preparing("$step · $label", p)
                                 }
-                                quality == MediaQuality.ORIGINAL -> repo.sendFile(conversationId, item.uri, item.caption, reply, album = album, timestamp = start + index) {
+                                quality == MediaQuality.ORIGINAL || (!isAnonymous && isGif(item.uri)) -> repo.sendFile(conversationId, item.uri, item.caption, reply, album = album, timestamp = start + index) {
                                     _preparing.value = Preparing(step, it)
                                 }
                                 else -> repo.sendImage(conversationId, item.uri, item.caption, reply, quality, album, start + index)

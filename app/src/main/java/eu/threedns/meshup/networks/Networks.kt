@@ -1014,6 +1014,7 @@ class Networks(
             albumIndex = album?.index ?: 0,
             // Videonotiz aus dem Netz (WhatsApp „PTV“), sobald das Gateway das Kennzeichen am Datei-Angebot mitschickt.
             videoNote = fileId != null && eu.threedns.meshup.files.VideoNote.accepts(m.file, voiceFile),
+            gif = fileId != null && eu.threedns.meshup.files.GifMedia.acceptsVideo(m.file, voiceFile),
             mentions = Mentions.encode(spans),
             // Ich bin gemeint (mein Konto bzw. „@alle“) – auf jedem eigenen Gerät gleich, die Bridge nennt sie alle gleich.
             mentionsMe = !fromMe && repo.mentionsMe(conv, spans),

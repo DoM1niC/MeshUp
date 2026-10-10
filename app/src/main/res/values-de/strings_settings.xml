@@ -387,4 +387,6 @@
     <string name="notif_summary_minimized">Minimiert</string>
     <string name="settings_connection_paths">Verbindungswege</string>
     <string name="settings_background_header">Im Hintergrund</string>
+    <string name="settings_gif_autoplay">GIFs automatisch abspielen</string>
+    <string name="settings_gif_autoplay_summary">GIFs laufen im Chat stumm in Schleife. Aus: Standbild, ein Tipp spielt ab.</string>
 </resources>

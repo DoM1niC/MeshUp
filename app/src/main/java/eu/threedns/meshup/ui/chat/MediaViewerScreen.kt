@@ -87,6 +87,14 @@ private fun FileImageContent(fileId: String, thumbnail: String?, messageId: Stri
     val full by produceState<String?>(null, fileId, complete) {
         if (complete) value = runCatching { container.transfers.decryptedCopy(fileId).absolutePath }.getOrNull()
     }
+    // GIF: im Vollbild immer als Animation (unabhängig von „GIFs automatisch abspielen“).
+    val gif = if (eu.threedns.meshup.files.GifMedia.isGifFile(status?.mime)) rememberGifDrawable(full?.let { java.io.File(it) }) else null
     val shown = full ?: thumbnail
-    if (shown != null) ImageViewerContent(shown, "", messageId) else Box(Modifier.fillMaxSize().background(Color.Black))
+    when {
+        gif != null -> Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = androidx.compose.ui.Alignment.Center) {
+            GifImage(gif, playing = true, modifier = Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
+        }
+        shown != null -> ImageViewerContent(shown, "", messageId)
+        else -> Box(Modifier.fillMaxSize().background(Color.Black))
+    }
 }

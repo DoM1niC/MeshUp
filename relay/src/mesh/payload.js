@@ -42,6 +42,8 @@ const CLASSES = {
     f('durationMs', 'int', 0),
     // Videonotiz (rund im Chat, FileOffer.videoNote in der App); Netz-Chats: NetContent.videoNote (videonote.v1).
     f('videoNote', 'bool', false),
+    // GIF als Video (FileOffer.gif in der App): stumm in Schleife; Netz-Chats: NetContent-Medium mit gif.
+    f('gif', 'bool', false),
   ],
   LinkPreviewInfo: [f('url', 'string'), f('title', 'string', null), f('description', 'string', null), f('image', 'media', null)],
   LocationInfo: [
