@@ -80,6 +80,7 @@ import eu.threedns.meshup.ui.chat.PendingMedia
 import eu.threedns.meshup.ui.chat.PendingMediaStateSaver
 import eu.threedns.meshup.ui.chat.failureText
 import eu.threedns.meshup.ui.chat.fileIcon
+import eu.threedns.meshup.ui.chat.rememberPickerTargets
 import eu.threedns.meshup.ui.chat.resolveTargets
 import eu.threedns.meshup.ui.chat.sectionLabel
 import eu.threedns.meshup.ui.components.Avatar
@@ -196,8 +197,8 @@ fun ShareScreen(sessionId: String, status: Boolean, target: String?) {
         return
     }
 
-    val chats by repo.chatList().collectAsStateWithLifecycle(emptyList())
-    val contacts by repo.allContacts().collectAsStateWithLifecycle(emptyList())
+    val chats by remember { repo.chatList() }.collectAsStateWithLifecycle(null)
+    val contacts by remember { repo.allContacts() }.collectAsStateWithLifecycle(null)
     val profile by container.settings.profile.collectAsStateWithLifecycle()
     val settings by container.settings.settings.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
@@ -216,13 +217,17 @@ fun ShareScreen(sessionId: String, status: Boolean, target: String?) {
     val allowAnonymous = content?.allowsAnonymous ?: session.preview.allowsAnonymous
     val canStatus = content?.canPostStatus ?: session.preview.canPostStatus
     val broadcastLabel = stringResource(R.string.bc_list)
-    val sections = ChatTargets.forShare(chats, contacts, query, allowAnonymous, groupLabel, { it.title() }, broadcastLabel = broadcastLabel, net = net.picks)
-    val all = remember(chats, contacts, allowAnonymous, net.picks) {
-        ChatTargets.forShare(chats, contacts, "", allowAnonymous, groupLabel, { it.title() }, broadcastLabel = broadcastLabel, net = net.picks).flatMap { it.targets }
+    val groups = rememberPickerTargets(chats, contacts, allowAnonymous, net.ready, net.picks, groupLabel, broadcastLabel) {
+        val c = chats ?: return@rememberPickerTargets null
+        val k = contacts ?: return@rememberPickerTargets null
+        if (!net.ready) return@rememberPickerTargets null
+        ChatTargets.forShare(c, k, "", allowAnonymous, groupLabel, { it.title() }, broadcastLabel = broadcastLabel, net = net.picks)
     }
+    val sections = remember(groups, query) { groups?.let { ChatTargets.filter(it, query) }.orEmpty() }
+    val all = remember(groups) { groups.orEmpty().flatMap { it.targets } }
     // Kontakt im Netz ohne Chat gewählt, der Chat ist inzwischen da (beim Senden angelegt): Auswahl gilt dem Chat.
     LaunchedEffect(all) { ChatTargets.follow(selected, all).let { if (it != selected) selected = it } }
-    val chosen = selected.filter { id -> all.any { it.id == id } }
+    val chosen = remember(selected, all) { all.mapTo(HashSet()) { it.id }.let { ids -> selected.filter { it in ids } } }
 
     fun done(count: Int) {
         Toast.makeText(context, Strings.plural(R.plurals.share_sending_to_chats, count, count), Toast.LENGTH_SHORT).show()
@@ -317,7 +322,7 @@ fun ShareScreen(sessionId: String, status: Boolean, target: String?) {
                 }
             }
             netLoadingItems(net, sections)
-            if (sections.isEmpty() && !net.loading) {
+            if (groups != null && sections.isEmpty() && !net.loading) {
                 item {
                     val q = query.trim()
                     Text(
@@ -340,7 +345,7 @@ fun ShareScreen(sessionId: String, status: Boolean, target: String?) {
         }
     }
     shownMedia?.takeIf { it.isNotEmpty() }?.let { items ->
-        val anonymous = pendingTargets.any { id -> chats.firstOrNull { it.conversation.id == id }?.conversation?.selfKey != null }
+        val anonymous = pendingTargets.any { id -> chats.orEmpty().firstOrNull { it.conversation.id == id }?.conversation?.selfKey != null }
         MediaSendDialog(
             items = items,
             initialQuality = (pendingQuality?.let { q -> MediaQuality.entries.firstOrNull { it.name == q } }

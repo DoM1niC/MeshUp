@@ -79,8 +79,8 @@ class NetNewChatUi(
 @Composable
 fun rememberNetTargets(): List<NetTarget> {
     val container = LocalContainer.current
-    val bridges by container.db.net().observeBridges().collectAsStateWithLifecycle(emptyList())
-    val logins by container.db.net().observeLogins().collectAsStateWithLifecycle(emptyList())
+    val bridges by remember { container.db.net().observeBridges() }.collectAsStateWithLifecycle(emptyList())
+    val logins by remember { container.db.net().observeLogins() }.collectAsStateWithLifecycle(emptyList())
     val names by container.networks.networkNames.collectAsStateWithLifecycle()
     return remember(bridges, logins, names) {
         val paired = bridges.filter { it.pairedAt > 0 }.map { it.key }.toSet()

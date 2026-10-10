@@ -66,8 +66,8 @@ internal fun ForwardPicker(
     val nav = LocalNavigator.current
     val context = LocalContext.current
     val repo = container.repository
-    val chats by repo.chatList().collectAsStateWithLifecycle(emptyList())
-    val contacts by repo.savedContacts().collectAsStateWithLifecycle(emptyList())
+    val chats by remember { repo.chatList() }.collectAsStateWithLifecycle(null)
+    val contacts by remember { repo.savedContacts() }.collectAsStateWithLifecycle(null)
     var query by rememberSaveable { mutableStateOf("") }
     var searching by rememberSaveable { mutableStateOf(false) }
     var selected by rememberSaveable { mutableStateOf(listOf<String>()) }
@@ -77,8 +77,14 @@ internal fun ForwardPicker(
     val net = rememberNetPicker()
 
     val broadcastLabel = stringResource(R.string.bc_list)
-    val sections = ChatTargets.forForward(chats, contacts, query, groupLabel, { it.title() }, broadcastLabel, net.picks)
-    val all = ChatTargets.forForward(chats, contacts, "", groupLabel, { it.title() }, broadcastLabel, net.picks).flatMap { it.targets }
+    val groups = rememberPickerTargets(chats, contacts, net.ready, net.picks, groupLabel, broadcastLabel) {
+        val c = chats ?: return@rememberPickerTargets null
+        val k = contacts ?: return@rememberPickerTargets null
+        if (!net.ready) return@rememberPickerTargets null
+        ChatTargets.forForward(c, k, "", groupLabel, { it.title() }, broadcastLabel, net.picks)
+    }
+    val sections = remember(groups, query) { groups?.let { ChatTargets.filter(it, query) }.orEmpty() }
+    val all = remember(groups) { groups.orEmpty().flatMap { it.targets } }
     // Kontakt im Netz ohne Chat gewählt, der Chat ist inzwischen da (beim Senden angelegt): Auswahl gilt dem Chat.
     LaunchedEffect(all) { ChatTargets.follow(selected, all).let { if (it != selected) selected = it } }
 
@@ -152,7 +158,7 @@ internal fun ForwardPicker(
                 }
             }
             netLoadingItems(net, sections)
-            if (sections.isEmpty() && !net.loading) {
+            if (groups != null && sections.isEmpty() && !net.loading) {
                 item {
                     val q = query.trim()
                     Text(

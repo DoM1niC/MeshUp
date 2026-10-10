@@ -60,7 +60,18 @@ object PickerSources {
     fun phonesOf(identifiers: List<String>): List<String> =
         identifiers.filter { it.startsWith("tel:") }.map { it.removePrefix("tel:") }.filter { it.isNotBlank() }
 
-    /** Telefonnummer lesbar („+49 170 1234567“) – nach den Regeln des Landes des Geräts. */
-    fun readablePhone(number: String): String =
-        runCatching { android.telephony.PhoneNumberUtils.formatNumber(number, java.util.Locale.getDefault().country) }.getOrNull()?.takeIf { it.isNotBlank() } ?: number
+    /**
+     * Telefonnummer lesbar („+49 170 1234567“) – nach den Regeln des Landes des Geräts. Gemerkt: Eine Auswahl formatiert
+     * die Nummern aller Kontakte im Netz, und das kostet je Nummer spürbar.
+     */
+    fun readablePhone(number: String): String {
+        val country = java.util.Locale.getDefault().country
+        val key = "$country|$number"
+        readable.get(key)?.let { return it }
+        val text = runCatching { android.telephony.PhoneNumberUtils.formatNumber(number, country) }.getOrNull()?.takeIf { it.isNotBlank() } ?: number
+        readable.put(key, text)
+        return text
+    }
+
+    private val readable = android.util.LruCache<String, String>(4096)
 }

@@ -186,6 +186,13 @@ class ChatTargetsTest {
         // Weiterleiten findet dasselbe.
         val forward = ChatTargets.forForward(chats, emptyList(), "0170 333", "Gruppe", fx::title, net = n).flatMap { it.targets }
         assertEquals(listOf("Carl"), forward.map { it.title })
+        // Einmal ohne Suche zusammengestellt, dann nur gefiltert (wie in der App beim Tippen): dasselbe Ergebnis.
+        val shareAll = ChatTargets.forShare(chats, emptyList(), "", false, "Gruppe", fx::title, net = n)
+        val forwardAll = ChatTargets.forForward(chats, emptyList(), "", "Gruppe", fx::title, net = n)
+        for (q in listOf("", "  ", "wander", "anna", "0170", "+49 170 333", "zzz")) {
+            assertEquals(q, ChatTargets.forShare(chats, emptyList(), q, false, "Gruppe", fx::title, net = n), ChatTargets.filter(shareAll, q))
+            assertEquals(q, ChatTargets.forForward(chats, emptyList(), q, "Gruppe", fx::title, net = n), ChatTargets.filter(forwardAll, q))
+        }
     }
 
     @Test

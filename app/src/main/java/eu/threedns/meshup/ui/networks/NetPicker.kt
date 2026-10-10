@@ -12,6 +12,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,8 +30,10 @@ import eu.threedns.meshup.share.TargetGroup
 import eu.threedns.meshup.share.TargetSection
 import eu.threedns.meshup.ui.chat.ChatPickerSection
 import eu.threedns.meshup.ui.nav.LocalContainer
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.withContext
 
 /**
  * Netz-Teil von „Senden an …“ und „Weiterleiten“ ([NetPicks]): Kontakte im Netz zu den Einzelchats (Nummer, Bild) und die
@@ -38,6 +41,8 @@ import kotlinx.coroutines.flow.flowOf
  */
 class NetPickerState internal constructor(
     val picks: NetPicks,
+    /** [picks] steht (Kopplungen und Kontakte im Netz gelesen) – vorher noch keine Auswahl zeigen, sonst springen die Zeilen. */
+    val ready: Boolean,
     val loading: Boolean,
     /** Name des Netzes, dessen Kontaktliste gerade geladen wird („WhatsApp“); null = keins. */
     val network: String?,
@@ -62,35 +67,47 @@ class NetPickerState internal constructor(
     fun avatarKey(t: ChatTarget): String? = (t.start?.id ?: t.peer)?.let { ext[it]?.avatar }
 }
 
-/** Ohne gekoppelte Bridge: [NetPicks.NONE] – die Auswahl sieht aus wie ohne Netze (unauffällig, Plan §5.7). */
+/**
+ * Ohne gekoppelte Bridge: [NetPicks.NONE] – die Auswahl sieht aus wie ohne Netze (unauffällig, Plan §5.7). Zusammengestellt
+ * im Hintergrund: Mit Hunderten Kontakten im Netz kostet das spürbar (Kennungen lesen), und jedes nachgeladene Profilbild
+ * eines Kontakts ändert ext_contacts – auf dem UI-Thread ruckelte dabei die Liste.
+ */
 @Composable
 fun rememberNetPicker(): NetPickerState {
     val container = LocalContainer.current
     val networks = container.networks
     val book = container.netContactBook
     val targets = rememberNetTargets()
-    val bridges by container.db.net().observeBridges().collectAsStateWithLifecycle(emptyList())
-    val paired = remember(bridges) { bridges.filter { it.pairedAt > 0 }.map { it.key } }
+    val bridges by remember { container.db.net().observeBridges() }.collectAsStateWithLifecycle(null)
+    val paired = remember(bridges) { bridges?.filter { it.pairedAt > 0 }?.map { it.key } }
     val extFlow = remember(paired) {
-        if (paired.isEmpty()) flowOf(emptyList()) else combine(paired.map { container.db.net().observeExtContacts(it) }) { lists -> lists.flatMap { it } }
+        when {
+            paired == null -> flowOf(null)
+            paired.isEmpty() -> flowOf(emptyList())
+            else -> combine(paired.map { container.db.net().observeExtContacts(it) }) { lists -> lists.flatMap { it } }
+        }
     }
-    val ext by extFlow.collectAsStateWithLifecycle(emptyList())
+    val ext by extFlow.collectAsStateWithLifecycle(null)
     val names by networks.networkNames.collectAsStateWithLifecycle()
     val books by book.books.collectAsStateWithLifecycle()
     val loadingKeys by book.loading.collectAsStateWithLifecycle()
     // Die Kontaktlisten aller verbundenen Netze (etwa WhatsApp und Snapchat) – je Netz ein Abschnitt in der Auswahl.
     LaunchedEffect(targets) { targets.forEach { book.refresh(it.bridgeKey, it.network) } }
     val generic = stringResource(R.string.net_generic)
-    val byId = remember(ext) { ext.associateBy { it.id } }
+    val byId = remember(ext) { ext.orEmpty().associateBy { it.id } }
     val keys = targets.map { NetContactBook.key(it.bridgeKey, it.network) }
     val list = remember(keys, books) { keys.flatMap { books[it]?.contacts.orEmpty() } }
     // Dieselbe Zusammenstellung wie am Computer („forwardTargets“, DesktopApi).
-    val picks = remember(paired, list, ext, names, generic) {
-        PickerSources.netPicks(paired.toSet(), list, ext, networks::identifiersOf, names, generic, PickerSources::readablePhone)
+    val picks by produceState<NetPicks?>(null, paired, list, ext, names, generic) {
+        val p = paired ?: return@produceState
+        val x = ext ?: return@produceState
+        value = withContext(Dispatchers.Default) {
+            PickerSources.netPicks(p.toSet(), list, x, networks::identifiersOf, names, generic, PickerSources::readablePhone)
+        }
     }
     // Ein Netz, dessen Liste gerade zum ersten Mal kommt: „Kontakte werden geladen …“ unter seinem Abschnitt.
     val loading = targets.firstOrNull { t -> NetContactBook.key(t.bridgeKey, t.network).let { it in loadingKeys && books[it]?.contacts.isNullOrEmpty() } }
-    return NetPickerState(picks, loading = loading != null, loading?.name, byId, networks)
+    return NetPickerState(picks ?: NetPicks.NONE, ready = picks != null, loading = loading != null, loading?.name, byId, networks)
 }
 
 /** Die Kontaktliste des Netzes kommt noch: „Kontakte werden geladen …“ unter „Über WhatsApp“ (am Ende der Auswahl). */

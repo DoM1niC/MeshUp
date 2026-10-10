@@ -30,6 +30,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
@@ -42,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import eu.threedns.meshup.AppContainer
 import eu.threedns.meshup.R
 import eu.threedns.meshup.share.ChatTarget
+import eu.threedns.meshup.share.ChatTargets
 import eu.threedns.meshup.share.ResolvedTargets
 import eu.threedns.meshup.share.PickerSources
 import eu.threedns.meshup.share.TargetGroup
@@ -51,6 +53,8 @@ import eu.threedns.meshup.ui.components.AvatarList
 import eu.threedns.meshup.ui.networks.NetBadge
 import eu.threedns.meshup.ui.theme.MeshTheme
 import eu.threedns.meshup.util.Strings
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /*
  * Bausteine einer Chat-Auswahl mit Suche und Mehrfachauswahl – gemeinsam für
@@ -229,6 +233,18 @@ fun ChatTargetRow(t: ChatTarget, checked: Boolean, badge: Boolean = true, onClic
         }
     }
 }
+
+/**
+ * Ziele einer Auswahl, im Hintergrund zusammengestellt ([compute], ohne Suche – gefiltert wird mit [ChatTargets.filter]):
+ * Mit vielen Chats und Kontakten im Netz kostet das spürbar (Sortieren, Nummern lesbar machen), und es ändert sich beim Laden
+ * oft – auf dem UI-Thread ruckelte die Liste. [keys] = alles, woraus [compute] liest. null = noch nicht fertig ([compute]
+ * liefert null, solange etwas fehlt); danach bleibt das letzte Ergebnis stehen, bis das neue da ist.
+ */
+@Composable
+fun rememberPickerTargets(vararg keys: Any?, compute: () -> List<TargetGroup>?): List<TargetGroup>? =
+    produceState<List<TargetGroup>?>(null, *keys) {
+        withContext(Dispatchers.Default) { compute() }?.let { value = it }
+    }.value
 
 /**
  * Gewählte Ziele zu Chats ([PickerSources.resolve]): bestehende Chats (auch ein inzwischen entstandener Einzelchat im

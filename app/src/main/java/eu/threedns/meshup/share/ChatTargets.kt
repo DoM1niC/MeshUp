@@ -307,6 +307,12 @@ object ChatTargets {
         return phones.any { p -> p.filter { it.isDigit() }.contains(digits) }
     }
 
+    /**
+     * Abschnitte nach [query] gefiltert (Namen und Telefonnummern), leere fallen weg. Dasselbe wie die Zusammenstellung mit
+     * [query] – so lässt sich die teure Zusammenstellung ohne Suche einmal machen und bei jedem Tastendruck nur filtern.
+     */
+    fun filter(groups: List<TargetGroup>, query: String): List<TargetGroup> = groups.filtered(query)
+
     private fun List<TargetGroup>.filtered(query: String): List<TargetGroup> {
         val q = query.trim()
         return map { g -> if (q.isEmpty()) g else g.copy(targets = g.targets.filter { it.title.contains(q, ignoreCase = true) || phoneMatches(q, it.phones) }) }

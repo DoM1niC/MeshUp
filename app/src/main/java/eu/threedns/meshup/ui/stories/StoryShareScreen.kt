@@ -31,6 +31,7 @@ import eu.threedns.meshup.ui.chat.ChatPickerSendBar
 import eu.threedns.meshup.ui.chat.ChatPickerTopBar
 import eu.threedns.meshup.ui.chat.ChatTargetRow
 import eu.threedns.meshup.ui.chat.failureText
+import eu.threedns.meshup.ui.chat.rememberPickerTargets
 import eu.threedns.meshup.ui.chat.resolveTargets
 import eu.threedns.meshup.ui.chat.sectionLabel
 import eu.threedns.meshup.ui.home.title
@@ -52,10 +53,10 @@ fun StoryShareScreen(storyId: String) {
     val context = LocalContext.current
     val repo = container.repository
     val story by produceState<eu.threedns.meshup.data.db.StoryEntity?>(null, storyId) { value = container.db.stories().get(storyId) }
-    val chats by repo.chatList().collectAsStateWithLifecycle(emptyList())
-    val contacts by repo.savedContacts().collectAsStateWithLifecycle(emptyList())
-    val bridgeRows by container.db.net().observeBridges().collectAsStateWithLifecycle(emptyList())
-    val bridges = remember(bridgeRows) { bridgeRows.mapTo(HashSet()) { it.key } }
+    val chats by remember { repo.chatList() }.collectAsStateWithLifecycle(null)
+    val contacts by remember { repo.savedContacts() }.collectAsStateWithLifecycle(null)
+    val bridgeRows by remember { container.db.net().observeBridges() }.collectAsStateWithLifecycle(null)
+    val bridges = remember(bridgeRows) { bridgeRows?.mapTo(HashSet()) { it.key } }
     var query by rememberSaveable { mutableStateOf("") }
     var searching by rememberSaveable { mutableStateOf(false) }
     var selected by rememberSaveable { mutableStateOf(listOf<String>()) }
@@ -63,8 +64,14 @@ fun StoryShareScreen(storyId: String) {
     val scope = rememberCoroutineScope()
     val groupLabel = stringResource(R.string.chat_group)
     val broadcastLabel = stringResource(R.string.bc_list)
-    val sections = ChatTargets.forStoryShare(chats, contacts, query, groupLabel, { it.title() }, broadcastLabel, bridges)
-    val all = ChatTargets.forStoryShare(chats, contacts, "", groupLabel, { it.title() }, broadcastLabel, bridges).flatMap { it.targets }
+    val groups = rememberPickerTargets(chats, contacts, bridges, groupLabel, broadcastLabel) {
+        val c = chats ?: return@rememberPickerTargets null
+        val k = contacts ?: return@rememberPickerTargets null
+        val b = bridges ?: return@rememberPickerTargets null
+        ChatTargets.forStoryShare(c, k, "", groupLabel, { it.title() }, broadcastLabel, b)
+    }
+    val sections = remember(groups, query) { groups?.let { ChatTargets.filter(it, query) }.orEmpty() }
+    val all = remember(groups) { groups.orEmpty().flatMap { it.targets } }
     val own = story?.authorKey == container.stories.myKey
 
     fun send() {
@@ -131,7 +138,7 @@ fun StoryShareScreen(storyId: String) {
                     }
                 }
             }
-            if (sections.isEmpty()) {
+            if (groups != null && sections.isEmpty()) {
                 item {
                     val q = query.trim()
                     Text(
