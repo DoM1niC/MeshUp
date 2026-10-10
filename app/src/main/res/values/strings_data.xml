@@ -134,6 +134,12 @@
         <item quantity="other">In %d chats</item>
     </plurals>
     <string name="notif_live_location_until">%1$s until %2$s</string>
+    <string name="notif_live_location_with">With %1$s</string>
+    <string name="notif_live_location_more">%1$s and %2$d more</string>
+    <string name="notif_live_location_sent">Last sent at %1$s</string>
+    <string name="notif_live_location_sent_accuracy">Last sent at %1$s · accurate to %2$d m</string>
+    <string name="notif_live_location_locating">Getting location…</string>
+    <string name="notif_live_location_chip">Live</string>
     <string name="notif_action_stop">Stop</string>
     <string name="notif_reaction">Reacted %1$s to “%2$s”</string>
     <string name="notif_reaction_group">%1$s: Reacted %2$s to “%3$s”</string>

@@ -54,7 +54,7 @@ class LiveLocationService : LifecycleService() {
             ServiceCompat.startForeground(
                 this,
                 Notifier.ID_LIVE_LOCATION,
-                container.notifier.liveLocationNotification(1, 0, stopIntent()),
+                container.notifier.liveLocationNotification(LiveShare(emptyList()), stopIntent()),
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION,
             )
         } catch (e: Exception) {
@@ -128,19 +128,26 @@ class LiveLocationService : LifecycleService() {
             }
         }
         running = true
-        var shown: Pair<Int, Long>? = null
+        var shown: LiveShare? = null
+        // Chatnamen nur neu lesen, wenn sich die Freigaben ändern – nicht alle 5 s.
+        var chatsFor: Set<String>? = null
+        var chats: List<String> = emptyList()
+        var sentAt = 0L
+        var accuracy = 0f
         try {
             while (true) {
                 val active = repo.ownLiveLocations()
                 if (active.isEmpty() && pendingRequests.isEmpty()) break
-                // Benachrichtigung nur neu setzen, wenn sich etwas geändert hat (beim Messen für eine Anfrage: ein Chat).
-                val state = maxOf(active.size, 1) to (active.maxOfOrNull { it.liveUntil } ?: 0L)
-                if (state != shown) {
-                    container.notifier.post(
-                        Notifier.ID_LIVE_LOCATION,
-                        container.notifier.liveLocationNotification(state.first, state.second, stopIntent()),
-                    )
-                    shown = state
+                val ids = active.map { it.conversationId }.toSet()
+                if (ids != chatsFor) {
+                    chats = ids.map { chatName(it) }
+                    chatsFor = ids
+                }
+                // Benachrichtigung nur neu setzen, wenn sich etwas geändert hat (Chats, Ende, gesendete Position).
+                val share = LiveShare(chats, ids.singleOrNull(), active.maxOfOrNull { it.liveUntil } ?: 0L, sentAt, accuracy)
+                if (share != shown) {
+                    container.notifier.post(Notifier.ID_LIVE_LOCATION, container.notifier.liveLocationNotification(share, stopIntent()))
+                    shown = share
                 }
                 val now = SystemClock.elapsedRealtime()
                 tracker.tick(now)
@@ -152,6 +159,8 @@ class LiveLocationService : LifecycleService() {
                         active.forEach { repo.updateLiveLocation(it.id, position.lat, position.lon, position.accuracy) }
                     }
                     tracker.markSent(now)
+                    sentAt = System.currentTimeMillis()
+                    accuracy = position.accuracy
                 }
                 delay(TICK_MS)
             }
@@ -160,6 +169,14 @@ class LiveLocationService : LifecycleService() {
             updates.cancel()
             stopSelf()
         }
+    }
+
+    /** Name eines Chats für die Benachrichtigung: Gruppe bzw. Netz-Gruppe mit Titel, sonst das Gegenüber. */
+    private suspend fun chatName(conversationId: String): String {
+        val repo = (application as MeshUpApp).container.repository
+        val conv = repo.getConversation(conversationId)
+        val peer = conv?.peerKey ?: conversationId.takeIf { conv?.type == eu.threedns.meshup.data.db.ConversationType.DIRECT || conv == null }
+        return conv?.title?.takeIf { it.isNotBlank() && peer == null } ?: peer?.let { repo.displayName(it) } ?: conv?.title.orEmpty()
     }
 
     private fun stopIntent(): PendingIntent = PendingIntent.getService(
