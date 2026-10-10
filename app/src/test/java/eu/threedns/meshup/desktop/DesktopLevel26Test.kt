@@ -26,9 +26,9 @@ class DesktopLevel26Test {
 
     @Test
     fun level26OnBothSides() {
-        assertEquals(26, DesktopProtocol.API_LEVEL)
-        assertEquals(DesktopProtocol.API_LEVEL, DesktopMemberInfo.API)
-        assertEquals("26", Regex("""const API_LEVEL = (\d+);""").find(compat)!!.groupValues[1])
+        assertTrue(DesktopProtocol.API_LEVEL >= 26)
+        assertEquals(26, DesktopMemberInfo.API)
+        assertTrue(Regex("""const API_LEVEL = (\d+);""").find(compat)!!.groupValues[1].toInt() >= 26)
         assertTrue(compat.contains("memberInfo: 26,"))
         assertTrue(compat.contains("const LEVEL_26 = 'memberInfo';"))
         assertTrue(api.contains("DesktopMemberInfo.INFO -> memberInfo(session, request)"))

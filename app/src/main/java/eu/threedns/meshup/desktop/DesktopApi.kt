@@ -213,6 +213,22 @@ internal class DesktopApi(
         // Stufe 16: „Medien, Links und Doks“ eines Chats, Anrufliste, eigenes Profil bearbeiten.
         DesktopGallery.REQUEST -> gallery(session, request)
         DesktopCallLog.REQUEST -> obj("calls" to callLogJson(session, db.calls().observeAll().first().take(DesktopCallLog.limit(request.int("limit")))))
+        // Stufe 27: in einem Netz anmelden (QR-Code am Computer, DesktopNetLogin).
+        DesktopNetLogin.REQUEST -> netLoginsJson()
+        DesktopNetLogin.START -> netLoginStart(request)
+        DesktopNetLogin.SUBMIT -> {
+            val networks = repo.networks ?: fail(R.string.desktop_error_bad_request)
+            val bridge = request.str("bridge") ?: fail(R.string.desktop_error_bad_request)
+            val process = request.str("process") ?: fail(R.string.desktop_error_bad_request)
+            val input = (request["input"] as? JsonObject).orEmpty().mapValues { (_, v) -> (v as? JsonPrimitive)?.contentOrNull.orEmpty() }
+            if (networks.logins.value[bridge] == null) fail(R.string.desktop_error_bad_request)
+            networks.submitLogin(bridge, process, input)
+            obj()
+        }
+        DesktopNetLogin.CLOSE -> {
+            repo.networks?.closeLogin(request.str("bridge") ?: fail(R.string.desktop_error_bad_request))
+            obj()
+        }
         DesktopProfile.REQUEST -> profileSet(request)
         "pin" -> {
             val ms = request.long("duration") ?: Pins.DEFAULT_DURATION
@@ -597,6 +613,45 @@ internal class DesktopApi(
             .combine(netLive) { _, _ -> Unit }
             .paced()
             .collect { session.send(event("chats", "chats" to chatsJson(session))) }
+    }
+
+    /**
+     * Netze, Logins und laufende Anmeldungen an den Computer (Stufe 27, [DesktopNetLogin]) – gleich beim Verbinden und bei jeder
+     * Änderung (neuer Schritt, neuer QR-Code, Login verbunden).
+     */
+    suspend fun pushNetLogins(session: Session) {
+        val networks = repo.networks ?: return
+        combine(networks.logins, db.net().observeBridges(), db.net().observeLogins(), engine.peers) { _, _, _, _ -> Unit }
+            .paced()
+            .map { netLoginsJson() }
+            .distinctUntilChanged()
+            .collect { session.send(event(DesktopNetLogin.EVENT, *it.entries.map { (k, v) -> k to v }.toTypedArray())) }
+    }
+
+    /** Stand für [DesktopNetLogin]: Netze der gekoppelten Bridges mit ihren Logins und die laufenden Anmeldungen. */
+    private suspend fun netLoginsJson(): JsonObject {
+        val networks = repo.networks ?: return DesktopNetLogin.json(emptyList(), emptyMap(), AppTexts, System.currentTimeMillis())
+        val peers = engine.peers.value
+        val entries = db.net().bridges().filter { it.pairedAt > 0 }.flatMap { b ->
+            val logins = db.net().logins(b.key)
+            val reachable = peers.any { it.account == b.key }
+            networks.networksOf(b).map { n -> DesktopNetLogin.Entry(b, reachable, n, logins.filter { it.network == n.id }) }
+        }
+        return DesktopNetLogin.json(entries, networks.logins.value, AppTexts, System.currentTimeMillis())
+    }
+
+    /** Anmeldung beginnen (Stufe 27): nur an einer gekoppelten Bridge, in einem ihrer Netze, auf einem Weg für den Computer. */
+    private suspend fun netLoginStart(request: JsonObject): JsonObject {
+        val networks = repo.networks ?: fail(R.string.desktop_error_bad_request)
+        val key = request.str("bridge") ?: fail(R.string.desktop_error_bad_request)
+        val network = request.str("network") ?: fail(R.string.desktop_error_bad_request)
+        val flow = request.str("flow") ?: fail(R.string.desktop_error_bad_request)
+        val bridge = db.net().bridge(key)?.takeIf { it.pairedAt > 0 } ?: fail(R.string.desktop_error_bad_request)
+        val n = networks.networksOf(bridge).firstOrNull { it.id == network } ?: fail(R.string.desktop_error_bad_request)
+        if (n.loginFlows.none { it.id == flow }) fail(R.string.desktop_error_bad_request)
+        if (DesktopNetLogin.phoneOnly(network, flow)) fail(R.string.desktop_error_phone_only)
+        networks.startLogin(key, network, flow)
+        return obj()
     }
 
     /**

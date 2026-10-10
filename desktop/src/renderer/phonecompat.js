@@ -102,6 +102,10 @@
  *      Einzelchats (MeshUp-Kontakt bzw. Kontakt im Netz) samt chat = dem Einzelchat, wenn es ihn schon gibt – ohne einen
  *      anzulegen (Fehler NOT_ALLOWED: kein Mitglied, ich, anonym). Ohne neue Stufe dazu chat an „chatInfo“ eines
  *      Einzelchats. Ältere Handys: Ein Klick auf ein Mitglied öffnet wie bisher den Chat mit ihm samt Info („mentionChat“)
+ *  27  In einem Netz anmelden am Computer (Einstellungen → Verbundene Netze): „netLogins“ → {networks, active} und das
+ *      Ereignis „netLogins“, „netLoginStart“ {bridge, network, flow}, „netLoginSubmit“ {bridge, process, input},
+ *      „netLoginClose“ {bridge}. Der QR-Code kommt als SVG vom Handy; Web-Anmeldungen (Cookies) gehen nur am Handy.
+ *      Ältere Handys: keine Seite
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -111,7 +115,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 26;
+  const API_LEVEL = 27;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -137,6 +141,7 @@
   const LEVEL_23 = 'storyShare storyForward';
   const LEVEL_24 = 'mapTile liveStop liveMap';
   const LEVEL_26 = 'memberInfo';
+  const LEVEL_27 = 'netLogins netLoginStart netLoginSubmit netLoginClose';
 
   /** Anfrage → nötige Stufe; was hier fehlt, gibt es seit Stufe 1. */
   const REQUEST_LEVEL = Object.freeze(
@@ -158,6 +163,7 @@
       ...LEVEL_23.split(' ').map((t) => [t, 23]),
       ...LEVEL_24.split(' ').map((t) => [t, 24]),
       ...LEVEL_26.split(' ').map((t) => [t, 26]),
+      ...LEVEL_27.split(' ').map((t) => [t, 27]),
     ]),
   );
 
@@ -209,6 +215,8 @@
     netCalls: 25,
     // Info zu einem Gruppenmitglied in der Leiste rechts („memberInfo“), ohne seinen Chat zu öffnen.
     memberInfo: 26,
+    // In einem Netz anmelden am Computer (QR-Code für die Handy-App des Netzes): „netLogins“ und Ereignis „netLogins“.
+    netLogin: 27,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

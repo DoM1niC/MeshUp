@@ -161,13 +161,19 @@ import kotlinx.serialization.json.JsonObject
  *     schon gibt – ohne einen anzulegen. Fehler CHAT_NOT_FOUND, NOT_ALLOWED (kein Mitglied, ich, anonym). Ohne neue Stufe
  *     dazu `chat` an „chatInfo“ eines Einzelchats. Ältere Handys kennen die Anfrage nicht – der Computer öffnet dann wie
  *     bisher den Chat mit dem Mitglied („mentionChat“) bzw. bietet die Info nicht an (phonecompat.js, Funktion `memberInfo`).
+ * 27. In einem Netz anmelden am Computer ([DesktopNetLogin]) – vor allem per QR-Code, den die Handy-App des Netzes scannt:
+ *     `{t: "netLogins"}` → `{networks, active}` (Netze der gekoppelten Bridges mit Logins und Login-Wegen, laufende
+ *     Anmeldungen samt Schritt, QR-Code als SVG), `{t: "netLoginStart", bridge, network, flow}`, `{t: "netLoginSubmit",
+ *     bridge, process, input}` und `{t: "netLoginClose", bridge}` → `{}`; Ereignis `{t: "event", e: "netLogins", …}` bei jeder
+ *     Änderung (nur an Computer ab dieser Stufe). Web-Anmeldungen der Netze (Cookies) gehen nur am Handy (PHONE_ONLY).
+ *     Ältere Handys kennen nichts davon – der Computer zeigt die Seite nicht (phonecompat.js, Funktion `netLogin`).
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 26
+    const val API_LEVEL = 27
     const val VERSION = 1
     const val CALLS = 1
 

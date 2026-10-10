@@ -444,6 +444,19 @@ class Networks(
         if (process != null) scope.launch { send(bridgeKey, Payload.NetLoginCancel(process), ttl = LOGIN_TTL_MS) }
     }
 
+    /**
+     * Login-Vorgang schließen (Computer, DesktopNetLogin): Ist er fertig (complete, error, cancelled) oder gescheitert, nur
+     * hier vergessen – die Bridge hat ihn schon beendet; sonst wie [cancelLogin].
+     */
+    fun closeLogin(bridgeKey: String) {
+        val view = _logins.value[bridgeKey] ?: return
+        if (view.step?.type in FINAL_STEPS || (view.error != null && view.process == null)) {
+            _logins.update { it - bridgeKey }
+        } else {
+            cancelLogin(bridgeKey)
+        }
+    }
+
     /** Abmelden: entfernt das verknüpfte Gerät im Netz. */
     fun logout(bridgeKey: String, loginId: String) {
         scope.launch { send(bridgeKey, Payload.NetLogout(loginId)) }

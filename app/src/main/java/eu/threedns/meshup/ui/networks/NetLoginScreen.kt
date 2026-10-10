@@ -75,6 +75,7 @@ import eu.threedns.meshup.mesh.protocol.NetLoginField
 import eu.threedns.meshup.mesh.protocol.NetLoginFlow
 import eu.threedns.meshup.mesh.protocol.Payload
 import eu.threedns.meshup.networks.LoginFields
+import eu.threedns.meshup.networks.NetLoginTexts
 import eu.threedns.meshup.ui.components.qrBitmap
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
@@ -204,7 +205,7 @@ fun NetLoginScreen(bridgeKey: String, network: String, flow: String?, override: 
     }
 }
 
-private fun isCodeFlow(id: String) = id.contains("phone", ignoreCase = true) || id.contains("code", ignoreCase = true)
+private fun isCodeFlow(id: String) = NetLoginTexts.isCodeFlow(id)
 
 @Composable
 private fun FlowChoice(network: String, networkName: String, flows: List<NetLoginFlow>, onStart: (String) -> Unit) {
@@ -243,38 +244,14 @@ private fun FlowChoice(network: String, networkName: String, flows: List<NetLogi
     }
 }
 
-/** Art eines Login-Wegs bekannter Netze, für Name und Beschreibung in der App-Sprache; null = wie von der Bridge. */
-private enum class FlowKind { CODE, QR, PHONE, WEB, PASSWORD }
-
-private fun flowKind(network: String, id: String): FlowKind? = when {
-    network == "whatsapp" && isCodeFlow(id) -> FlowKind.CODE
-    id == "qr" && network in setOf("whatsapp", "signal", "telegram", "discord") -> FlowKind.QR
-    network == "telegram" && id == "phone" -> FlowKind.PHONE
-    (network == "linkedin" && id == "cookies") || (network == "discord" && id == "token") -> FlowKind.WEB
-    (network == "linkedin" && id == "password") || (network == "discord" && id == "machine") -> FlowKind.PASSWORD
-    else -> null
-}
-
-/** Name eines Flows: bei bekannten Netzen in der App-Sprache, sonst wie von der Bridge. */
+/** Name eines Flows: bei bekannten Netzen in der App-Sprache (NetLoginTexts), sonst wie von der Bridge. */
 @Composable
-private fun flowLabel(network: String, f: NetLoginFlow): String = when (flowKind(network, f.id)) {
-    FlowKind.CODE -> stringResource(R.string.net_login_flow_code)
-    FlowKind.QR -> stringResource(R.string.net_login_flow_qr)
-    FlowKind.PHONE -> stringResource(R.string.net_login_flow_phone)
-    FlowKind.WEB -> stringResource(R.string.net_login_flow_web)
-    FlowKind.PASSWORD -> stringResource(R.string.net_login_flow_password)
-    null -> f.name.ifBlank { f.id }
-}
+private fun flowLabel(network: String, f: NetLoginFlow): String =
+    NetLoginTexts.labelRes(NetLoginTexts.flowKind(network, f.id))?.let { stringResource(it) } ?: f.name.ifBlank { f.id }
 
 @Composable
-private fun flowDescription(network: String, f: NetLoginFlow, networkName: String): String = when (flowKind(network, f.id)) {
-    FlowKind.CODE -> stringResource(R.string.net_login_flow_code_text)
-    FlowKind.QR -> stringResource(R.string.net_login_flow_qr_text)
-    FlowKind.PHONE -> stringResource(R.string.net_login_flow_phone_text)
-    FlowKind.WEB -> stringResource(R.string.net_login_flow_web_text, networkName)
-    FlowKind.PASSWORD -> stringResource(R.string.net_login_flow_password_text, networkName)
-    null -> f.description
-}
+private fun flowDescription(network: String, f: NetLoginFlow, networkName: String): String =
+    NetLoginTexts.textRes(NetLoginTexts.flowKind(network, f.id))?.let { stringResource(it, networkName) } ?: f.description
 
 @Composable
 private fun Waiting(text: String) {
@@ -344,16 +321,10 @@ private fun InputStep(step: Payload.NetLoginStep, onSubmit: (Map<String, String>
 }
 
 @Composable
-private fun fieldLabel(f: NetLoginField): String = when (f.type) {
-    "phone_number" -> stringResource(R.string.net_login_field_phone)
-    else -> f.name.ifBlank { f.id }
-}
+private fun fieldLabel(f: NetLoginField): String = NetLoginTexts.fieldRes(f)?.let { stringResource(it) } ?: f.name.ifBlank { f.id }
 
 @Composable
-private fun hintFor(f: NetLoginField): String? = when (f.type) {
-    "phone_number" -> stringResource(R.string.net_login_field_phone_hint)
-    else -> null
-}
+private fun hintFor(f: NetLoginField): String? = NetLoginTexts.fieldHintRes(f)?.let { stringResource(it) }
 
 /** Feldarten, die genau so ankommen müssen, wie sie getippt wurden (keine Autokorrektur). */
 private val VERBATIM_TYPES = setOf("username", "email", "password", "2fa_code", "token", "url", "domain", "captcha_code")
@@ -386,14 +357,7 @@ private fun DisplayStep(step: Payload.NetLoginStep, network: String, networkName
     val left = display?.expiresAt?.takeIf { it > 0 }?.let { ((it - now) / 1000).coerceAtLeast(0) }
     when (display?.type) {
         "qr" -> {
-            val how = when (network) {
-                "whatsapp" -> R.string.net_login_qr_wa
-                "signal" -> R.string.net_login_qr_signal
-                "telegram" -> R.string.net_login_qr_telegram
-                "discord" -> R.string.net_login_qr_discord
-                else -> R.string.net_login_qr
-            }
-            Text(stringResource(how, networkName), style = MaterialTheme.typography.bodyLarge)
+            Text(stringResource(NetLoginTexts.qrHowRes(network), networkName), style = MaterialTheme.typography.bodyLarge)
             val data = display.data.orEmpty()
             val image = remember(data) { runCatching { qrBitmap(data, android.graphics.Color.BLACK, android.graphics.Color.WHITE, ErrorCorrectionLevel.L) }.getOrNull() }
             if (image != null) {
