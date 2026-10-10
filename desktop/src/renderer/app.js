@@ -414,8 +414,8 @@ function loadMedia(key, params, opts = {}) {
 }
 
 /**
- * Bild in img, sobald es (gleich) zu sehen ist; liegt es schon im Speicher, sofort. load(): Promise der Adresse (mit
- * urgent: false, siehe cachedMedia). Liefert ein Promise auf die Adresse (bzw. den Fehler).
+ * onUrl(adresse), sobald el (gleich) zu sehen ist und das Bild da ist; liegt es schon im Speicher, sofort. load(): Promise
+ * der Adresse (mit urgent: false, siehe cachedMedia). Fehler bleiben still (Platzhalter bzw. Initialen stehen dann weiter).
  */
 function lazyImage(el, key, load, onUrl, { variant = null } = {}) {
   const ready = cachedUrl(key, variant);
@@ -1744,7 +1744,18 @@ const gifFailed = new Map();
 function gifFile(m, urgent = true) {
   const failed = gifFailed.get(m.id);
   if (failed && Date.now() - failed < GIF_RETRY_MS) return Promise.reject(new Error('gif'));
-  const promise = cachedMedia(`${m.id}#gif`, async () => ({ url: (await api.mediaFile({ message: m.id }, m.file?.name || 'image.gif')).url, size: 0 }), { urgent });
+  const ref = { message: m.id };
+  const name = m.file?.name || 'image.gif';
+  const load = async () => {
+    // Im Browser gehört die blob:-Adresse von mediaFile dem Datei-Speicher (src/web/files.js) und kann dort verschwinden –
+    // dann eine eigene. Am Computer bleibt meshup-media: gültig (die Datei liegt auf der Platte).
+    if (S.app?.web) {
+      const blob = new Blob([await api.mediaBytes(ref, name)], { type: 'image/gif' });
+      return { url: URL.createObjectURL(blob), size: blob.size, blob };
+    }
+    return { url: (await api.mediaFile(ref, name)).url, size: 0 };
+  };
+  const promise = cachedMedia(`${m.id}#gif`, load, { urgent });
   promise.then(() => gifFailed.delete(m.id), () => gifFailed.set(m.id, Date.now()));
   return promise;
 }
@@ -3603,6 +3614,8 @@ function onEvent(m) {
     S.loading = null;
     // Im Hintergrund nur der Stand; gezeichnet wird beim Sichtbarwerden (mit den Leisten des letzten Ereignisses).
     whenShown('messages', () => {
+      // Inzwischen ein anderer Chat offen (aus einer Benachrichtigung): Dessen Stand kommt mit „open“.
+      if (m.chat !== S.open) return;
       renderMessages(false, { animate: true });
       applyChatExtras(m);
       // Neue Stimmen: offene Abstimmungsdetails nachziehen (actions.js).
