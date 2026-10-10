@@ -208,6 +208,21 @@ android {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
             // BouncyCastle ist ein Multi-Release-JAR mit OSGi-Manifesten je Java-Version.
             excludes += "/META-INF/versions/*/OSGI-INF/MANIFEST.MF"
+            // Zur Laufzeit ungenutzt: Protobuf-Quellen aus Firebase/Tink (die Lite-Laufzeit liest keine .proto), Meldungstexte
+            // des X.509-Pfadprüfers von BouncyCastle (nur Lightweight-API in Gebrauch), Kotlin-Builtins (nur für
+            // kotlin-reflect, das die App nicht enthält; kotlinx.serialization braucht sie nicht), die Datei des
+            // Coroutines-Debug-Agenten und Lizenztexte der Bibliotheken (stehen in den Quellen).
+            excludes += listOf(
+                "/*.proto",
+                "/google/protobuf/*.proto",
+                "/org/bouncycastle/x509/*.properties",
+                "/kotlin/*.kotlin_builtins",
+                "/kotlin/**/*.kotlin_builtins",
+                "/DebugProbesKt.bin",
+                "/META-INF/LICENSE*",
+                "/META-INF/NOTICE*",
+                "/META-INF/**/LICENSE.txt",
+            )
         }
     }
 
@@ -288,6 +303,8 @@ dependencies {
     // Startbildschirm-Widgets (Material You über GlanceTheme).
     implementation(libs.androidx.glance.appwidget)
     implementation(libs.androidx.glance.material3)
+    // WorkManager kommt mit Glance; direkt nur für Configuration.Provider (Start erst bei Bedarf, siehe MeshUpApp).
+    implementation(libs.androidx.work.runtime.ktx)
     constraints {
         // Glance zieht WorkManager 2.7.1 – auf die aktuelle Version heben.
         implementation(libs.androidx.work.runtime.ktx)
