@@ -614,7 +614,8 @@ internal class DesktopApi(
         // Stufe 28 ([DesktopDiff]): nur Geändertes; Unverändertes (etwa ein Online-Wechsel, der keinen Chat betrifft) gar nicht.
         val partial = DesktopDiff.wanted(session.remoteApiLevel)
         var last: Map<String, JsonObject>? = null
-        combine(repo.chatList(), engine.presence, engine.typing, settings.settings, ongoingGroupCalls) { _, _, _, _, _ -> Unit }
+        // Die geteilte, gedrosselte Chatliste (ChatRepository.sharedChatList) – keine eigene Abfrage je Computer.
+        combine(repo.sharedChatList, engine.presence, engine.typing, settings.settings, ongoingGroupCalls) { _, _, _, _, _ -> Unit }
             .combine(netLive) { _, _ -> Unit }
             .paced()
             .collect {
