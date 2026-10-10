@@ -149,6 +149,9 @@ import eu.threedns.meshup.ui.theme.MeshTheme
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import androidx.compose.runtime.produceState
 import eu.threedns.meshup.ui.nav.SendLocation
 import eu.threedns.meshup.ui.nav.MediaGallery
 import eu.threedns.meshup.ui.nav.LocationView
@@ -174,33 +177,6 @@ import eu.threedns.meshup.data.SharedStories
 import eu.threedns.meshup.util.Mentions
 import eu.threedns.meshup.util.Strings
 
-private sealed interface ChatItem {
-    val key: String
-
-    /** Eine Nachricht – oder ein Album ([album] = alle Teile, zeitlich; [row] trägt Zeit und Status). */
-    data class Msg(val row: MessageRow, val tail: Boolean, val showSender: Boolean, val album: List<MessageRow>? = null) : ChatItem {
-        override val key get() = row.message.id
-
-        /** Alle Nachrichten des Eintrags – ein Album wird als Ganzes ausgewählt, weitergeleitet und gelöscht. */
-        val ids: List<String> get() = album?.map { it.message.id } ?: listOf(row.message.id)
-
-        /** Gehört die Nachricht [id] zu diesem Eintrag (auch als Teil des Albums)? */
-        fun has(id: String?): Boolean = row.message.id == id || album?.any { it.message.id == id } == true
-    }
-
-    data class Day(val time: Long) : ChatItem {
-        override val key get() = "day-$time"
-    }
-
-    data class Unread(val count: Int) : ChatItem {
-        override val key get() = "unread"
-    }
-
-    data object Encryption : ChatItem {
-        override val key get() = "e2e"
-    }
-}
-
 /** So lange leuchtet eine Nachricht nach dem Hinspringen auf. */
 private const val FLASH_MS = 1_400L
 
@@ -208,43 +184,25 @@ private const val FLASH_MS = 1_400L
 private const val NARROW_TOOLBAR_DP = 400
 
 /**
- * Liste von neu nach alt (reverseLayout): Datums-Chips und Trenner stehen *nach* der Nachricht. Der Trenner
- * „[unreadAtOpen] ungelesene Nachrichten“ steht über [firstUnreadId], der ältesten beim Öffnen ungelesenen.
+ * Einträge der Chatliste zu [rows] ([ChatItems.build]); Unverändertes bleibt dasselbe Objekt wie im letzten Stand. Lange
+ * Verläufe (ab [ChatItems.BACKGROUND_FROM] Nachrichten) baut Dispatchers.Default – bis dahin bleibt der letzte Stand stehen.
  */
-private fun buildItems(rows: List<MessageRow>, isGroup: Boolean, unreadAtOpen: Int, firstUnreadId: String?, complete: Boolean): List<ChatItem> {
-    val out = ArrayList<ChatItem>(rows.size + 16)
-    val groupable = { x: eu.threedns.meshup.data.db.MessageEntity? ->
-        x != null && x.kind != MessageKind.SYSTEM && x.kind != MessageKind.CALL
-    }
-    var i = 0
-    while (i < rows.size) {
-        // Album: aufeinanderfolgende Teile (die Liste läuft von neu nach alt) werden ein Eintrag.
-        var j = i
-        if (albumCandidate(rows[i])) {
-            val head = rows[i].message
-            while (j + 1 < rows.size && albumCandidate(rows[j + 1]) &&
-                rows[j + 1].message.let { it.albumId == head.albumId && it.senderKey == head.senderKey && it.outgoing == head.outgoing }
-            ) {
-                j++
-            }
+@Composable
+private fun rememberChatItems(rows: List<MessageRow>, isGroup: Boolean, unreadAtOpen: Int, firstUnreadId: String?, complete: Boolean, loaded: Boolean): List<ChatItem> {
+    // Letzter gebauter Stand – kein Zustand, nur die Vorlage für den nächsten Aufbau.
+    val last = remember { arrayOf<List<ChatItem>>(emptyList()) }
+    if (!loaded) return emptyList()
+    if (rows.size < ChatItems.BACKGROUND_FROM) {
+        return remember(rows, isGroup, complete) {
+            ChatItems.build(rows, isGroup, unreadAtOpen, firstUnreadId, complete, last[0]).also { last[0] = it }
         }
-        val album = if (j > i) rows.subList(i, j + 1).asReversed().toList() else null
-        val m = rows[j].message
-        val older = rows.getOrNull(j + 1)?.message
-        val newDay = older == null || !Format.isSameDay(older.timestamp, m.timestamp)
-        val sameSenderAsOlder = !newDay && groupable(older) && groupable(m) && older!!.senderKey == m.senderKey && older.outgoing == m.outgoing
-        out += ChatItem.Msg(
-            if (album != null) albumMetaRow(album) else rows[i],
-            tail = !sameSenderAsOlder,
-            showSender = isGroup && !m.outgoing && !sameSenderAsOlder,
-            album = album,
-        )
-        if ((i..j).any { rows[it].message.id == firstUnreadId }) out += ChatItem.Unread(unreadAtOpen)
-        if (newDay && (older != null || complete)) out += ChatItem.Day(m.timestamp)
-        i = j + 1
     }
-    if (complete) out += ChatItem.Encryption
-    return out
+    val built by produceState(last[0], rows, isGroup, complete) {
+        val previous = last[0]
+        value = withContext(Dispatchers.Default) { ChatItems.build(rows, isGroup, unreadAtOpen, firstUnreadId, complete, previous) }
+            .also { last[0] = it }
+    }
+    return built
 }
 
 @Composable
@@ -263,7 +221,8 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     val members by vm.members.collectAsStateWithLifecycle()
     val ongoingCall by vm.ongoingCall.collectAsStateWithLifecycle()
     val broadcastNotice by vm.broadcastNotice.collectAsStateWithLifecycle()
-    val playback by vm.playback.collectAsStateWithLifecycle()
+    // Als Zustand weitergereicht, nicht hier gelesen: Jede Blase liest nur ihre eigene Wiedergabe (siehe VoiceContent).
+    val playback = vm.playback.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val myAvatar by vm.myAvatar.collectAsStateWithLifecycle()
     val myName by vm.myName.collectAsStateWithLifecycle()
@@ -316,7 +275,9 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val listState = rememberLazyListState()
-    val wallpaperImage = eu.threedns.meshup.ui.components.rememberLocalImage(settings.wallpaperPath, 1600)
+    val wallpaperImage = eu.threedns.meshup.ui.components.rememberWallpaperImage(settings.wallpaperPath)
+    // Heutiger Tag: wechselt um Mitternacht, dann springen „Heute“/„Gestern“ an den Datums-Chips um.
+    val today = eu.threedns.meshup.ui.components.rememberToday()
 
     // Eingabefeld (TextFieldState) samt Cursor: Emojis an der Cursorstelle einfügen, beim Bearbeiten ans Ende springen.
     // Emoticons wie „:)“ werden beim Tippen zu Emojis, ohne dass die Tastatur neu startet; von außen gesetzter Text
@@ -511,20 +472,22 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     val complete = loaded && !vm.canLoadMore
     // Bis die erste Seite da ist, bleibt die Liste leer. Sonst merkt sie sich den Hinweis zur
     // Verschlüsselung als Anker und springt nach dem Laden ganz nach oben statt zum Neuesten.
-    val items = remember(messages, isGroup, netGroup, complete, loaded) {
-        if (loaded) buildItems(messages, isGroup || netGroup, vm.unreadAtOpen, vm.firstUnreadAtOpen, complete) else emptyList()
-    }
+    val items = rememberChatItems(messages, isGroup || netGroup, vm.unreadAtOpen, vm.firstUnreadAtOpen, complete, loaded)
     val currentItems by androidx.compose.runtime.rememberUpdatedState(items)
 
     // Videonotizen: Es läuft immer nur eine stumm in Schleife – die am weitesten sichtbare, nicht beim Scrollen (VideoNotes);
     // eine angetippte spielt mit Ton weiter, bis sie aus dem Bild ist. Nur fertige bzw. eigene Dateien.
     val videoNotes = rememberVideoNotePlayback()
+    val gifPlayers = rememberGifPlayers()
 
     // Display bleibt an, solange eine Sprachnachricht aufgenommen wird (eingerastet berührt niemand den Bildschirm, und ginge
     // er aus, bräche die Aufnahme ab – siehe onPauseOrDispose oben), eine Sprachnachricht spielt oder eine angetippte
     // Videonotiz mit Ton läuft. Stumm in Schleife zählt nicht. Am Ohr schaltet der Näherungssensor trotzdem ab.
     val rootView = LocalView.current
-    val keepAwake = recordMode != RecordMode.IDLE || playback.playing || (videoNotes.loud && videoNotes.playing)
+    // Nur „spielt“ zählt: Die Stelle der Sprachnachricht ändert sich 20-mal je Sekunde – gelesen hier, zeichnete sonst der ganze Chat mit.
+    val voicePlaying by remember(playback) { derivedStateOf { playback.value.playing } }
+    val loudNote by remember(videoNotes) { derivedStateOf { videoNotes.loud && videoNotes.playing } }
+    val keepAwake = recordMode != RecordMode.IDLE || voicePlaying || loudNote
     DisposableEffect(rootView, keepAwake) {
         if (keepAwake) rootView.keepScreenOn = true
         onDispose { if (keepAwake) rootView.keepScreenOn = false }
@@ -1311,251 +1274,258 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                         .weight(1f)
                         .fillMaxWidth(),
                 ) {
-                    LazyColumn(
-                        state = listState,
-                        reverseLayout = true,
-                        // Kurze Chats wie bei WhatsApp von oben: Verschlüsselungshinweis oben, Nachrichten darunter.
-                        verticalArrangement = Arrangement.Top,
-                        contentPadding = PaddingValues(vertical = 8.dp),
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .onGloballyPositioned { listArea = Rect(it.positionInRoot(), it.size.toSize()) },
+                    // GIFs: Autoplay einmal hier gelesen und ein kleiner Pool von Playern für alle Blasen (GifViews).
+                    androidx.compose.runtime.CompositionLocalProvider(
+                        LocalGifAutoplay provides settings.gifAutoplay,
+                        LocalGifPlayers provides gifPlayers,
                     ) {
-                        items(items, key = { it.key }, contentType = { it::class }) { item ->
-                            when (item) {
-                                is ChatItem.Msg -> {
-                                    val row = item.row
-                                    val m = row.message
-                                    val ids = item.ids
-                                    fun toggle() {
-                                        selection = if (ids.any { it in selection }) selection - ids.toSet() else selection + ids
-                                    }
-                                    if (m.kind == MessageKind.SYSTEM) {
-                                        // „… hat eine Nachricht angepinnt“: Antippen springt zur Nachricht.
-                                        val target = m.replyToId
-                                        CenterChip(
-                                            m.text ?: "",
-                                            system = true,
-                                            onClick = target?.let { id -> { scope.launch { scrollTo(id, flash = true) } } },
-                                        )
-                                    } else {
-                                        MessageItem(
-                                            row = row,
-                                            videoNotes = videoNotes,
-                                            mentions = mentionLookup,
-                                            tail = item.tail,
-                                            showSender = item.showSender,
-                                            selected = ids.any { it in selection },
-                                            flash = flashId != null && item.has(flashId),
-                                            album = item.album,
-                                            albumFiles = if (item.album != null) fileStates else emptyMap(),
-                                            myKey = vm.selfKey,
-                                            myAvatar = if (anonymousName != null) null else myAvatar,
-                                            myName = anonymousName ?: myName,
-                                            senderAvatar = senderAvatars[m.senderKey],
-                                            playback = playback,
-                                            voiceHeard = m.id in heardVoice,
-                                            file = m.fileId?.let { fileStates[it] },
-                                            transfer = m.fileId?.let { transferStates[it] },
-                                            reactions = if (item.album != null) ids.flatMap { reactions[it].orEmpty() } else reactions[m.id].orEmpty(),
-                                            highlight = searchQuery,
-                                            avatarGutter = isGroup || netGroup,
-                                            poll = polls[m.id],
-                                            pollVotes = pollVotes[m.id].orEmpty(),
-                                            pollPerson = pollPerson,
-                                            // Nur ein Status, den man noch öffnen kann; sonst zeigt das Zitat „nicht mehr verfügbar“.
-                                            story = if (m.kind == MessageKind.STORY) {
-                                                sharedStory(m)
-                                            } else {
-                                                m.storyId?.let { stories[it] }?.takeIf {
-                                                    StoryQuotes.target(it, m.outgoing, vm.myKey, peer?.blocked == true, System.currentTimeMillis()) is StoryQuoteTarget.Open
-                                                }
-                                            },
-                                            storyAuthor = if (m.kind == MessageKind.STORY) {
-                                                sharedStory(m)?.authorKey?.let { key ->
-                                                    val c = contactsByKey[key]
-                                                    when {
-                                                        key == vm.myKey -> PollPerson(ownStoryLabel, myAvatar, key, avatarName = myName)
-                                                        c != null -> PollPerson(c.displayName(), c.avatarPath, key)
-                                                        else -> PollPerson("~" + key.take(8), null, key)
-                                                    }
-                                                }
-                                            } else {
-                                                null
-                                            },
-                                            onBounds = if (item.key == barKey) { bounds -> reportBubble(item.key, bounds) } else null,
-                                            locating = locatingRequest == m.id,
-                                            netProblem = m.fileId?.takeIf { isNetwork }?.let { mediaProblems[it] },
-                                            onNetRequest = m.fileId?.let { id -> { vm.requestNetMedia(id) } },
-                                            actions = BubbleActions(
-                                                network = netLabel,
-                                                netCallBack = netCallable,
-                                                onClick = { if (selection.isNotEmpty()) toggle() },
-                                                onLongClick = {
-                                                    selection = selection + ids
-                                                    reactionBarHidden = false
-                                                },
-                                                onAlbumItem = { id ->
-                                                    val part = item.album?.firstOrNull { it.message.id == id }?.message
-                                                    val partFile = part?.fileId?.let { fileStates[it] }
-                                                    when {
-                                                        selection.isNotEmpty() -> toggle()
-                                                        // Nie vorbereitet: Es gibt nichts zu zeigen, nur „Erneut senden“ oder „Löschen“.
-                                                        part != null && eu.threedns.meshup.data.ChatRepository.isUnsent(part) -> failedIds = listOf(id)
-                                                        // Datei, die die Lightbox nicht zeigt: wie im Chat öffnen statt dort ein anderes Medium.
-                                                        part?.fileId != null && partFile != null && !LightboxRules.shows(part.kind, part.mediaPath, partFile.mime) ->
-                                                            openFile(part.fileId, partFile, part.id)
-                                                        else -> nav.open(MediaViewer(conversationId, id))
-                                                    }
-                                                },
-                                                onReply = { if (!m.deleted && m.kind != MessageKind.CALL && canReply) replyTo = row },
-                                                // Nach links wischen = bearbeiten (abschaltbar), nicht während der Auswahl.
-                                                onEdit = if (settings.swipeToEdit && selection.isEmpty() && item.album == null && editable(m)) {
-                                                    { startEdit(row) }
+                        LazyColumn(
+                            state = listState,
+                            reverseLayout = true,
+                            // Kurze Chats wie bei WhatsApp von oben: Verschlüsselungshinweis oben, Nachrichten darunter.
+                            verticalArrangement = Arrangement.Top,
+                            contentPadding = PaddingValues(vertical = 8.dp),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .onGloballyPositioned { listArea = Rect(it.positionInRoot(), it.size.toSize()) },
+                        ) {
+                            items(items, key = { it.key }, contentType = { it.contentType }) { item ->
+                                when (item) {
+                                    is ChatItem.Msg -> {
+                                        val row = item.row
+                                        val m = row.message
+                                        val ids = item.ids
+                                        fun toggle() {
+                                            selection = if (ids.any { it in selection }) selection - ids.toSet() else selection + ids
+                                        }
+                                        if (m.kind == MessageKind.SYSTEM) {
+                                            // „… hat eine Nachricht angepinnt“: Antippen springt zur Nachricht.
+                                            val target = m.replyToId
+                                            CenterChip(
+                                                m.text ?: "",
+                                                system = true,
+                                                onClick = target?.let { id -> { scope.launch { scrollTo(id, flash = true) } } },
+                                            )
+                                        } else {
+                                            MessageItem(
+                                                row = row,
+                                                videoNotes = videoNotes,
+                                                mentions = mentionLookup,
+                                                tail = item.tail,
+                                                showSender = item.showSender,
+                                                selected = ids.any { it in selection },
+                                                flash = flashId != null && item.has(flashId),
+                                                album = item.album,
+                                                albumFiles = if (item.album != null) fileStates else emptyMap(),
+                                                myKey = vm.selfKey,
+                                                myAvatar = if (anonymousName != null) null else myAvatar,
+                                                myName = anonymousName ?: myName,
+                                                senderAvatar = senderAvatars[m.senderKey],
+                                                playback = playback,
+                                                voiceHeard = m.id in heardVoice,
+                                                file = m.fileId?.let { fileStates[it] },
+                                                transfer = m.fileId?.let { transferStates[it] },
+                                                reactions = if (item.album != null) remember(ids, reactions) { ids.flatMap { reactions[it].orEmpty() } } else reactions[m.id].orEmpty(),
+                                                highlight = searchQuery,
+                                                avatarGutter = isGroup || netGroup,
+                                                poll = polls[m.id],
+                                                pollVotes = pollVotes[m.id].orEmpty(),
+                                                pollPerson = pollPerson,
+                                                // Nur ein Status, den man noch öffnen kann; sonst zeigt das Zitat „nicht mehr verfügbar“.
+                                                story = if (m.kind == MessageKind.STORY) {
+                                                    sharedStory(m)
                                                 } else {
-                                                    null
-                                                },
-                                                onImage = {
-                                                    if (selection.isNotEmpty()) {
-                                                        toggle()
-                                                    } else if (eu.threedns.meshup.data.ChatRepository.isUnsent(m)) {
-                                                        failedIds = listOf(m.id)
-                                                    } else if (m.mediaPath != null) {
-                                                        nav.open(MediaViewer(conversationId, m.id))
+                                                    m.storyId?.let { stories[it] }?.takeIf {
+                                                        StoryQuotes.target(it, m.outgoing, vm.myKey, peer?.blocked == true, System.currentTimeMillis()) is StoryQuoteTarget.Open
                                                     }
                                                 },
-                                                onQuote = { m.replyToId?.let { id -> scope.launch { scrollTo(id, flash = true) } } },
-                                                onTogglePlay = { vm.togglePlay(row)?.let { msg -> scope.launch { snackbar.showSnackbar(msg) } } },
-                                                onSeek = { f -> vm.seek(row, f)?.let { msg -> scope.launch { snackbar.showSnackbar(msg) } } },
-                                                onSpeed = { vm.cycleSpeed(row) },
-                                                // Beim Album alle fehlgeschlagenen Teile, nicht nur den ersten.
-                                                onFailed = {
-                                                    if (selection.isNotEmpty()) {
-                                                        toggle()
-                                                    } else {
-                                                        failedIds = (item.album?.map { it.message } ?: listOf(m))
-                                                            .filter { eu.threedns.meshup.data.ChatRepository.isFailed(it) }.map { it.id }
-                                                            .ifEmpty { null }
-                                                    }
-                                                },
-                                                onCallBack = {
-                                                    when {
-                                                        // Anruf aus einem anderen Netz: über die Bridge zurückrufen, sonst nur am Handy – ein Videoanruf
-                                                        // als Videoanruf, wo die Bridge Video kann.
-                                                        isNetwork && netCallable -> scope.launch { confirmCall = netVideoCallable && vm.wasVideoCall(m.id) }
-                                                        isNetwork -> scope.launch {
-                                                            snackbar.showSnackbar(context.getString(R.string.net_call_back_hint, netLabel.orEmpty()))
+                                                storyAuthor = if (m.kind == MessageKind.STORY) {
+                                                    sharedStory(m)?.authorKey?.let { key ->
+                                                        val c = contactsByKey[key]
+                                                        when {
+                                                            key == vm.myKey -> PollPerson(ownStoryLabel, myAvatar, key, avatarName = myName)
+                                                            c != null -> PollPerson(c.displayName(), c.avatarPath, key)
+                                                            else -> PollPerson("~" + key.take(8), null, key)
                                                         }
-                                                        !isGroup -> scope.launch { confirmCall = vm.wasVideoCall(m.id) }
-                                                        else -> groupCallDialog = true
                                                     }
-                                                },
-                                                onFileOpen = {
-                                                    if (selection.isNotEmpty()) {
-                                                        selection = if (m.id in selection) selection - m.id else selection + m.id
-                                                    } else if (eu.threedns.meshup.data.ChatRepository.isUnsent(m)) {
-                                                        failedIds = listOf(m.id)
-                                                    } else {
-                                                        m.fileId?.let { id -> openFile(id, fileStates[id], m.id) }
-                                                    }
-                                                },
-                                                onFileToggle = {
-                                                    val id = m.fileId
-                                                    val f = id?.let { fileStates[it] }
-                                                    when {
-                                                        id == null || f == null -> Unit
-                                                        vm.isAnonymous -> scope.launch { snackbar.showSnackbar(Strings.get(R.string.chat_anonymous_files)) }
-                                                        f.wanted -> vm.pauseDownload(id)
-                                                        else -> vm.download(id)
-                                                    }
-                                                },
-                                                onFileSave = {
-                                                    if (selection.isNotEmpty()) toggle() else m.fileId?.let { id -> scope.launch { snackbar.showSnackbar(vm.saveFile(id)) } }
-                                                },
-                                                onFileOpenWith = { if (selection.isNotEmpty()) toggle() else m.fileId?.let { id -> openAudioWith(id, fileStates[id]) } },
-                                                onLink = { url -> if (selection.isEmpty()) openUrl(url) },
-                                                onLocation = {
-                                                    if (selection.isNotEmpty()) {
-                                                        selection = if (m.id in selection) selection - m.id else selection + m.id
-                                                    } else {
-                                                        nav.open(LocationView(m.id))
-                                                    }
-                                                },
-                                                onStopLive = { vm.stopLive(m.id) },
-                                                onReactions = { reactionsFor = ids.firstOrNull { reactions[it].orEmpty().isNotEmpty() } ?: m.id },
-                                                onForward = if (selection.isEmpty() && eu.threedns.meshup.data.ChatRepository.isForwardable(m)) {
-                                                    { nav.open(Forward(ids, conversationId)) }
                                                 } else {
                                                     null
                                                 },
-                                                // Große Netz-Gruppen kommen mit gekürzter (bzw. ohne) Mitgliederliste: Absender im Netz
-                                                // öffnen ihre Info trotzdem.
-                                                onAvatar = (
-                                                    members.firstOrNull { it.memberKey == m.senderKey }?.takeIf { !it.anonymous }?.memberKey
-                                                        ?: m.senderKey.takeIf { netGroup && !m.outgoing && eu.threedns.meshup.networks.NetIds.isExternal(it) }
-                                                    )
-                                                    ?.takeIf { (isGroup || netGroup) && selection.isEmpty() }
-                                                    ?.let { key -> { nav.open(ContactInfo(key)) } },
-                                                // Während der Auswahl markiert Antippen die Nachricht, statt abzustimmen.
-                                                onVote = { choices -> if (selection.isEmpty()) vm.vote(m.id, choices) else toggle() },
-                                                onPollDetails = { if (selection.isEmpty()) pollDetailsFor = m.id else toggle() },
-                                                onViewOnce = {
-                                                    when {
-                                                        selection.isNotEmpty() -> toggle()
-                                                        m.outgoing -> scope.launch { snackbar.showSnackbar(Strings.get(R.string.vo_own)) }
-                                                        else -> scope.launch {
-                                                            if (vm.openViewOnce(m.id)) {
-                                                                viewOnceOpen = m
-                                                            } else {
-                                                                snackbar.showSnackbar(Strings.get(R.string.vo_already_opened))
+                                                onBounds = if (item.key == barKey) { bounds -> reportBubble(item.key, bounds) } else null,
+                                                locating = locatingRequest == m.id,
+                                                netProblem = m.fileId?.takeIf { isNetwork }?.let { mediaProblems[it] },
+                                                onNetRequest = m.fileId?.let { id -> { vm.requestNetMedia(id) } },
+                                                actions = BubbleActions(
+                                                    network = netLabel,
+                                                    netCallBack = netCallable,
+                                                    onClick = { if (selection.isNotEmpty()) toggle() },
+                                                    onLongClick = {
+                                                        selection = selection + ids
+                                                        reactionBarHidden = false
+                                                    },
+                                                    onAlbumItem = { id ->
+                                                        val part = item.album?.firstOrNull { it.message.id == id }?.message
+                                                        val partFile = part?.fileId?.let { fileStates[it] }
+                                                        when {
+                                                            selection.isNotEmpty() -> toggle()
+                                                            // Nie vorbereitet: Es gibt nichts zu zeigen, nur „Erneut senden“ oder „Löschen“.
+                                                            part != null && eu.threedns.meshup.data.ChatRepository.isUnsent(part) -> failedIds = listOf(id)
+                                                            // Datei, die die Lightbox nicht zeigt: wie im Chat öffnen statt dort ein anderes Medium.
+                                                            part?.fileId != null && partFile != null && !LightboxRules.shows(part.kind, part.mediaPath, partFile.mime) ->
+                                                                openFile(part.fileId, partFile, part.id)
+                                                            else -> nav.open(MediaViewer(conversationId, id))
+                                                        }
+                                                    },
+                                                    onReply = { if (!m.deleted && m.kind != MessageKind.CALL && canReply) replyTo = row },
+                                                    // Nach links wischen = bearbeiten (abschaltbar), nicht während der Auswahl.
+                                                    onEdit = if (settings.swipeToEdit && selection.isEmpty() && item.album == null && editable(m)) {
+                                                        { startEdit(row) }
+                                                    } else {
+                                                        null
+                                                    },
+                                                    onImage = {
+                                                        if (selection.isNotEmpty()) {
+                                                            toggle()
+                                                        } else if (eu.threedns.meshup.data.ChatRepository.isUnsent(m)) {
+                                                            failedIds = listOf(m.id)
+                                                        } else if (m.mediaPath != null) {
+                                                            nav.open(MediaViewer(conversationId, m.id))
+                                                        }
+                                                    },
+                                                    onQuote = { m.replyToId?.let { id -> scope.launch { scrollTo(id, flash = true) } } },
+                                                    onTogglePlay = { vm.togglePlay(row)?.let { msg -> scope.launch { snackbar.showSnackbar(msg) } } },
+                                                    onSeek = { f -> vm.seek(row, f)?.let { msg -> scope.launch { snackbar.showSnackbar(msg) } } },
+                                                    onSpeed = { vm.cycleSpeed(row) },
+                                                    // Beim Album alle fehlgeschlagenen Teile, nicht nur den ersten.
+                                                    onFailed = {
+                                                        if (selection.isNotEmpty()) {
+                                                            toggle()
+                                                        } else {
+                                                            failedIds = (item.album?.map { it.message } ?: listOf(m))
+                                                                .filter { eu.threedns.meshup.data.ChatRepository.isFailed(it) }.map { it.id }
+                                                                .ifEmpty { null }
+                                                        }
+                                                    },
+                                                    onCallBack = {
+                                                        when {
+                                                            // Anruf aus einem anderen Netz: über die Bridge zurückrufen, sonst nur am Handy – ein Videoanruf
+                                                            // als Videoanruf, wo die Bridge Video kann.
+                                                            isNetwork && netCallable -> scope.launch { confirmCall = netVideoCallable && vm.wasVideoCall(m.id) }
+                                                            isNetwork -> scope.launch {
+                                                                snackbar.showSnackbar(context.getString(R.string.net_call_back_hint, netLabel.orEmpty()))
+                                                            }
+                                                            !isGroup -> scope.launch { confirmCall = vm.wasVideoCall(m.id) }
+                                                            else -> groupCallDialog = true
+                                                        }
+                                                    },
+                                                    onFileOpen = {
+                                                        if (selection.isNotEmpty()) {
+                                                            selection = if (m.id in selection) selection - m.id else selection + m.id
+                                                        } else if (eu.threedns.meshup.data.ChatRepository.isUnsent(m)) {
+                                                            failedIds = listOf(m.id)
+                                                        } else {
+                                                            m.fileId?.let { id -> openFile(id, fileStates[id], m.id) }
+                                                        }
+                                                    },
+                                                    onFileToggle = {
+                                                        val id = m.fileId
+                                                        val f = id?.let { fileStates[it] }
+                                                        when {
+                                                            id == null || f == null -> Unit
+                                                            vm.isAnonymous -> scope.launch { snackbar.showSnackbar(Strings.get(R.string.chat_anonymous_files)) }
+                                                            f.wanted -> vm.pauseDownload(id)
+                                                            else -> vm.download(id)
+                                                        }
+                                                    },
+                                                    onFileSave = {
+                                                        if (selection.isNotEmpty()) toggle() else m.fileId?.let { id -> scope.launch { snackbar.showSnackbar(vm.saveFile(id)) } }
+                                                    },
+                                                    onFileOpenWith = { if (selection.isNotEmpty()) toggle() else m.fileId?.let { id -> openAudioWith(id, fileStates[id]) } },
+                                                    onLink = { url -> if (selection.isEmpty()) openUrl(url) },
+                                                    onLocation = {
+                                                        if (selection.isNotEmpty()) {
+                                                            selection = if (m.id in selection) selection - m.id else selection + m.id
+                                                        } else {
+                                                            nav.open(LocationView(m.id))
+                                                        }
+                                                    },
+                                                    onStopLive = { vm.stopLive(m.id) },
+                                                    onReactions = { reactionsFor = ids.firstOrNull { reactions[it].orEmpty().isNotEmpty() } ?: m.id },
+                                                    onForward = if (selection.isEmpty() && eu.threedns.meshup.data.ChatRepository.isForwardable(m)) {
+                                                        { nav.open(Forward(ids, conversationId)) }
+                                                    } else {
+                                                        null
+                                                    },
+                                                    // Große Netz-Gruppen kommen mit gekürzter (bzw. ohne) Mitgliederliste: Absender im Netz
+                                                    // öffnen ihre Info trotzdem.
+                                                    onAvatar = (
+                                                        members.firstOrNull { it.memberKey == m.senderKey }?.takeIf { !it.anonymous }?.memberKey
+                                                            ?: m.senderKey.takeIf { netGroup && !m.outgoing && eu.threedns.meshup.networks.NetIds.isExternal(it) }
+                                                        )
+                                                        ?.takeIf { (isGroup || netGroup) && selection.isEmpty() }
+                                                        ?.let { key -> { nav.open(ContactInfo(key)) } },
+                                                    // Während der Auswahl markiert Antippen die Nachricht, statt abzustimmen.
+                                                    onVote = { choices -> if (selection.isEmpty()) vm.vote(m.id, choices) else toggle() },
+                                                    onPollDetails = { if (selection.isEmpty()) pollDetailsFor = m.id else toggle() },
+                                                    onViewOnce = {
+                                                        when {
+                                                            selection.isNotEmpty() -> toggle()
+                                                            m.outgoing -> scope.launch { snackbar.showSnackbar(Strings.get(R.string.vo_own)) }
+                                                            else -> scope.launch {
+                                                                if (vm.openViewOnce(m.id)) {
+                                                                    viewOnceOpen = m
+                                                                } else {
+                                                                    snackbar.showSnackbar(Strings.get(R.string.vo_already_opened))
+                                                                }
                                                             }
                                                         }
-                                                    }
-                                                },
-                                                // Wie bei WhatsApp: den beantworteten Status öffnen (eigenen mit Aufrufen und Likes),
-                                                // solange es ihn gibt; zurück geht es wieder in den Chat.
-                                                onStoryQuote = {
-                                                    val target = if (m.kind == MessageKind.STORY) {
-                                                        // Geteilter Status: öffnen, solange er hier liegt (also für mich freigegeben war).
-                                                        sharedStory(m)?.let { StoryQuoteTarget.Open(it.authorKey, it.id) }
-                                                    } else {
-                                                        m.storyId?.let { id ->
-                                                            StoryQuotes.target(stories[id], m.outgoing, vm.myKey, peer?.blocked == true, System.currentTimeMillis())
+                                                    },
+                                                    // Wie bei WhatsApp: den beantworteten Status öffnen (eigenen mit Aufrufen und Likes),
+                                                    // solange es ihn gibt; zurück geht es wieder in den Chat.
+                                                    onStoryQuote = {
+                                                        val target = if (m.kind == MessageKind.STORY) {
+                                                            // Geteilter Status: öffnen, solange er hier liegt (also für mich freigegeben war).
+                                                            sharedStory(m)?.let { StoryQuoteTarget.Open(it.authorKey, it.id) }
+                                                        } else {
+                                                            m.storyId?.let { id ->
+                                                                StoryQuotes.target(stories[id], m.outgoing, vm.myKey, peer?.blocked == true, System.currentTimeMillis())
+                                                            }
                                                         }
-                                                    }
-                                                    when {
-                                                        selection.isNotEmpty() -> toggle()
-                                                        target is StoryQuoteTarget.Open -> nav.open(StoryViewer(target.authorKey, storyId = target.storyId))
-                                                        else -> scope.launch { snackbar.showSnackbar(Strings.get(R.string.story_unavailable)) }
-                                                    }
-                                                },
-                                                // Bitte um den Live-Standort: nicht während der Auswahl und nicht bei Blockierten.
-                                                onShareLocation = if (selection.isEmpty() && peer?.blocked != true) {
-                                                    { shareRequestFor = m.id }
-                                                } else {
-                                                    null
-                                                },
-                                                onDeclineLocation = if (selection.isEmpty() && peer?.blocked != true) {
-                                                    { vm.declineLocationRequest(m.id) }
-                                                } else {
-                                                    null
-                                                },
-                                                selecting = selection.isNotEmpty(),
-                                                onPending = { if (selection.isNotEmpty()) toggle() else pendingFor = m.id },
-                                            ),
-                                        )
+                                                        when {
+                                                            selection.isNotEmpty() -> toggle()
+                                                            target is StoryQuoteTarget.Open -> nav.open(StoryViewer(target.authorKey, storyId = target.storyId))
+                                                            else -> scope.launch { snackbar.showSnackbar(Strings.get(R.string.story_unavailable)) }
+                                                        }
+                                                    },
+                                                    // Bitte um den Live-Standort: nicht während der Auswahl und nicht bei Blockierten.
+                                                    onShareLocation = if (selection.isEmpty() && peer?.blocked != true) {
+                                                        { shareRequestFor = m.id }
+                                                    } else {
+                                                        null
+                                                    },
+                                                    onDeclineLocation = if (selection.isEmpty() && peer?.blocked != true) {
+                                                        { vm.declineLocationRequest(m.id) }
+                                                    } else {
+                                                        null
+                                                    },
+                                                    selecting = selection.isNotEmpty(),
+                                                    onPending = { if (selection.isNotEmpty()) toggle() else pendingFor = m.id },
+                                                ),
+                                            )
+                                        }
                                     }
-                                }
-                                is ChatItem.Day -> CenterChip(Format.dayHeader(item.time), heading = true)
-                                is ChatItem.Unread -> UnreadDivider(item.count)
-                                ChatItem.Encryption -> if (isNetwork) {
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                                        // Ganz oben: ältere Nachrichten werden geladen bzw. der Verlauf wird übertragen.
-                                        eu.threedns.meshup.ui.networks.NetHistoryState(netSync, netBackfill)
-                                        NetEncryptionNotice(conversation?.network) { nav.open(eu.threedns.meshup.ui.nav.NetInfo(conversationId)) }
+                                    // „Heute“ wird um Mitternacht „Gestern“ (today); formatiert nur, wenn sich Tag oder Datum ändern.
+                                    is ChatItem.Day -> CenterChip(remember(item.time, today) { Format.dayHeader(item.time, today) }, heading = true)
+                                    is ChatItem.Unread -> UnreadDivider(item.count)
+                                    ChatItem.Encryption -> if (isNetwork) {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                                            // Ganz oben: ältere Nachrichten werden geladen bzw. der Verlauf wird übertragen.
+                                            eu.threedns.meshup.ui.networks.NetHistoryState(netSync, netBackfill)
+                                            NetEncryptionNotice(conversation?.network) { nav.open(eu.threedns.meshup.ui.nav.NetInfo(conversationId)) }
+                                        }
+                                    } else {
+                                        EncryptionNotice()
                                     }
-                                } else {
-                                    EncryptionNotice()
                                 }
                             }
                         }
@@ -1569,6 +1539,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                 else -> FloatingDate.Slot(0, 0, null)
                             }
                         },
+                        today = today,
                         modifier = Modifier.align(Alignment.TopCenter),
                     )
                     // „@“ in Gruppen: Vorschläge direkt über dem Eingabefeld, so breit wie das Feld (ohne den Senden-Knopf).

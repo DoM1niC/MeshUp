@@ -31,6 +31,9 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -97,7 +100,7 @@ private const val RestAlpha = 0.32f
 @Composable
 internal fun VoiceContent(
     row: MessageRow,
-    playback: PlaybackState,
+    playback: State<PlaybackState>,
     actions: BubbleActions,
     heard: Boolean,
     maxWidth: Dp,
@@ -109,8 +112,12 @@ internal fun VoiceContent(
     val pending = m.mediaPath == null && m.fileId != null
     val downloading = pending && file != null && !file.complete && file.wanted
     val colors = MeshTheme.chat
-    val active = playback.messageId == m.id
-    val playing = active && playback.playing
+    // Nur die eigene Wiedergabe, die Stelle sekundengenau (VoiceShown): Die Stelle tickt alle 50 ms – so zeichnet sich nur die
+    // Blase, die spielt, und die nur einmal je Sekunde neu. Die Wellenform liest die genaue Stelle selbst beim Zeichnen.
+    val mine = remember(playback, m.id) { derivedStateOf { playback.value.takeIf { it.messageId == m.id }?.let(VoiceShown::of) } }.value
+    val speed by remember(playback) { derivedStateOf { playback.value.speed } }
+    val active = mine != null
+    val playing = mine?.playing == true
     val dark = colors.onBubble.luminance() > 0.5f
     val fresh = !m.outgoing && !m.played
     val heardColor = remember(colors.tickRead) { if (isGreenish(colors.tickRead)) VoiceHeardFallback else colors.tickRead }
@@ -126,8 +133,8 @@ internal fun VoiceContent(
     val accent = colors.unreadBadge
     val onAccent = colors.onUnreadBadge
     val levels = remember(m.waveform) { VoiceWaveform.forDisplay(m.waveform) }
-    val duration = if (active && playback.durationMs > 0) playback.durationMs else m.mediaDuration
-    val progress = rememberVoiceProgress(active, playing, playback.positionMs, duration, playback.speed)
+    val duration = mine?.durationMs?.takeIf { it > 0 } ?: m.mediaDuration
+    val progress = rememberVoiceProgress(active, playing, { playback.value.positionMs }, duration, speed)
     val width = voiceWidth(maxWidth)
     // Für TalkBack am Mikrofon; eigene ohne (alle) Quittungen bleiben ohne Angabe – ob abgespielt, ist dann unbekannt.
     val state = when {
@@ -187,7 +194,7 @@ internal fun VoiceContent(
             ) {
                 Row {
                     Spacer(Modifier.width(8.dp))
-                    SpeedPill(playback.speed, accent, actions.onSpeed)
+                    SpeedPill(speed, accent, actions.onSpeed)
                 }
             }
         }
@@ -201,7 +208,7 @@ internal fun VoiceContent(
                 pending && downloading -> transferText(file, transfer)
                 pending && file != null && !file.complete -> Format.duration(m.mediaDuration) + " · " +
                     stringResource(R.string.voicefile_tap_to_load, Format.bytes(file.size))
-                active && playback.positionMs > 0 -> Format.duration(playback.positionMs)
+                mine != null && mine.started -> Format.duration(mine.second * 1000)
                 else -> Format.duration(m.mediaDuration)
             }
             Icon(
@@ -218,11 +225,27 @@ internal fun VoiceContent(
                 maxLines = 1,
                 modifier = Modifier.weight(1f),
             )
-            if (active && playback.earpiece) {
+            if (mine?.earpiece == true) {
                 Text(stringResource(R.string.chat_earpiece), fontSize = 11.sp, color = meta, modifier = Modifier.padding(end = 8.dp))
             }
             MessageMeta(row)
         }
+    }
+}
+
+/**
+ * Was die Blase einer Sprachnachricht von der Wiedergabe zeigt – die Stelle nur in ganzen Sekunden ([second]); [started] =
+ * schon über den Anfang hinaus. Gleich bleibt gleich: Zwischen zwei Sekunden setzt sich die Blase nicht neu zusammen.
+ */
+internal data class VoiceShown(
+    val playing: Boolean,
+    val durationMs: Int,
+    val earpiece: Boolean,
+    val second: Int,
+    val started: Boolean,
+) {
+    companion object {
+        fun of(s: PlaybackState) = VoiceShown(s.playing, s.durationMs, s.earpiece, s.positionMs / 1000, s.positionMs > 0)
     }
 }
 

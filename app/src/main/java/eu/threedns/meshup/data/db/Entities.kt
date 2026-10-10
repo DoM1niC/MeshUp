@@ -211,6 +211,11 @@ object MessageStatus {
     const val FAILED = 4
 }
 
+/**
+ * Eine Nachricht. [Immutable]: Alles ist unveränderlich, auch das Array [waveform] wird nach dem Anlegen nie mehr
+ * beschrieben – so vergleicht Compose Blasen nach Inhalt ([equals]) und überspringt unveränderte.
+ */
+@androidx.compose.runtime.Immutable
 @Entity(
     tableName = "messages",
     indices = [
@@ -325,7 +330,83 @@ data class MessageEntity(
      * Chatliste zeigt „@“, solange sie ungelesen ist.
      */
     @ColumnInfo(defaultValue = "0") val mentionsMe: Boolean = false,
-)
+) {
+    // Von Hand statt vom data class: [waveform] ist ein Array und zählt nach Inhalt, nicht als Objekt. Sonst wäre jede neue
+    // Liste aus Room „anders“, und der Chat baute bei jedem fremden Schreibvorgang den ganzen Verlauf neu. Eine neue Spalte
+    // gehört hier mit hinein – MessageEntityEqualityTest merkt es, wenn sie fehlt.
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is MessageEntity) return false
+        return id == other.id && conversationId == other.conversationId && senderKey == other.senderKey &&
+            outgoing == other.outgoing && kind == other.kind && text == other.text && mediaPath == other.mediaPath &&
+            mediaWidth == other.mediaWidth && mediaHeight == other.mediaHeight && mediaDuration == other.mediaDuration &&
+            waveform.contentEquals(other.waveform) && played == other.played && fileId == other.fileId &&
+            replyToId == other.replyToId && timestamp == other.timestamp && sentAt == other.sentAt &&
+            status == other.status && read == other.read && deleted == other.deleted && forwarded == other.forwarded &&
+            linkUrl == other.linkUrl && linkTitle == other.linkTitle && linkDescription == other.linkDescription &&
+            linkImagePath == other.linkImagePath && latitude == other.latitude && longitude == other.longitude &&
+            accuracy.compareTo(other.accuracy) == 0 && liveUntil == other.liveUntil &&
+            locationUpdatedAt == other.locationUpdatedAt && expiresAt == other.expiresAt && editedAt == other.editedAt &&
+            storyId == other.storyId && albumId == other.albumId && albumIndex == other.albumIndex &&
+            starredAt == other.starredAt && viewOnce == other.viewOnce && viewedAt == other.viewedAt &&
+            radio == other.radio && broadcastId == other.broadcastId && requestState == other.requestState &&
+            requestUntil == other.requestUntil && liveDevice == other.liveDevice && netTxn == other.netTxn &&
+            netError == other.netError && videoNote == other.videoNote && gif == other.gif && mentions == other.mentions &&
+            mentionsMe == other.mentionsMe
+    }
+
+    override fun hashCode(): Int {
+        var h = id.hashCode()
+        h = 31 * h + conversationId.hashCode()
+        h = 31 * h + senderKey.hashCode()
+        h = 31 * h + outgoing.hashCode()
+        h = 31 * h + kind.hashCode()
+        h = 31 * h + (text?.hashCode() ?: 0)
+        h = 31 * h + (mediaPath?.hashCode() ?: 0)
+        h = 31 * h + mediaWidth.hashCode()
+        h = 31 * h + mediaHeight.hashCode()
+        h = 31 * h + mediaDuration.hashCode()
+        h = 31 * h + waveform.contentHashCode()
+        h = 31 * h + played.hashCode()
+        h = 31 * h + (fileId?.hashCode() ?: 0)
+        h = 31 * h + (replyToId?.hashCode() ?: 0)
+        h = 31 * h + timestamp.hashCode()
+        h = 31 * h + sentAt.hashCode()
+        h = 31 * h + status.hashCode()
+        h = 31 * h + read.hashCode()
+        h = 31 * h + deleted.hashCode()
+        h = 31 * h + forwarded.hashCode()
+        h = 31 * h + (linkUrl?.hashCode() ?: 0)
+        h = 31 * h + (linkTitle?.hashCode() ?: 0)
+        h = 31 * h + (linkDescription?.hashCode() ?: 0)
+        h = 31 * h + (linkImagePath?.hashCode() ?: 0)
+        h = 31 * h + (latitude?.hashCode() ?: 0)
+        h = 31 * h + (longitude?.hashCode() ?: 0)
+        h = 31 * h + accuracy.hashCode()
+        h = 31 * h + liveUntil.hashCode()
+        h = 31 * h + locationUpdatedAt.hashCode()
+        h = 31 * h + expiresAt.hashCode()
+        h = 31 * h + editedAt.hashCode()
+        h = 31 * h + (storyId?.hashCode() ?: 0)
+        h = 31 * h + (albumId?.hashCode() ?: 0)
+        h = 31 * h + albumIndex.hashCode()
+        h = 31 * h + starredAt.hashCode()
+        h = 31 * h + viewOnce.hashCode()
+        h = 31 * h + viewedAt.hashCode()
+        h = 31 * h + radio.hashCode()
+        h = 31 * h + (broadcastId?.hashCode() ?: 0)
+        h = 31 * h + requestState.hashCode()
+        h = 31 * h + requestUntil.hashCode()
+        h = 31 * h + (liveDevice?.hashCode() ?: 0)
+        h = 31 * h + (netTxn?.hashCode() ?: 0)
+        h = 31 * h + (netError?.hashCode() ?: 0)
+        h = 31 * h + videoNote.hashCode()
+        h = 31 * h + gif.hashCode()
+        h = 31 * h + (mentions?.hashCode() ?: 0)
+        h = 31 * h + mentionsMe.hashCode()
+        return h
+    }
+}
 
 /**
  * Angepinnte Nachricht – gilt für alle im Chat, höchstens drei zugleich. Gelöste bleiben mit

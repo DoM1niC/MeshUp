@@ -1,0 +1,128 @@
+package eu.threedns.meshup.ui.chat
+
+import eu.threedns.meshup.data.db.MessageEntity
+import eu.threedns.meshup.data.db.MessageKind
+import eu.threedns.meshup.data.db.MessageRow
+import eu.threedns.meshup.ui.components.Format
+import java.util.TimeZone
+
+/** Einträge der Chatliste (von neu nach alt): Nachrichten bzw. Alben, Datums-Chips, „ungelesen“-Trenner, Hinweis oben. */
+internal sealed interface ChatItem {
+    val key: String
+
+    /** Art für die LazyColumn (contentType): Gleiches wird wiederverwendet, ein Foto nicht aus einer Textblase gebaut. */
+    val contentType: Any
+
+    /** Eine Nachricht – oder ein Album ([album] = alle Teile, zeitlich; [row] trägt Zeit und Status). */
+    data class Msg(val row: MessageRow, val tail: Boolean, val showSender: Boolean, val album: List<MessageRow>? = null) : ChatItem {
+        override val key get() = row.message.id
+
+        /**
+         * Alle Nachrichten des Eintrags – ein Album wird als Ganzes ausgewählt, weitergeleitet und gelöscht. Einmal angelegt
+         * (kein Getter): Die Aktionen der Blase fassen die Liste, eine neue je Zusammensetzung machte jede Blase „anders“.
+         */
+        val ids: List<String> = album?.map { it.message.id } ?: listOf(row.message.id)
+
+        override val contentType: Any = ChatItems.messageType(row.message, album != null)
+
+        /** Gehört die Nachricht [id] zu diesem Eintrag (auch als Teil des Albums)? */
+        fun has(id: String?): Boolean = row.message.id == id || album?.any { it.message.id == id } == true
+    }
+
+    data class Day(val time: Long) : ChatItem {
+        override val key get() = "day-$time"
+        override val contentType: Any get() = ChatItems.TYPE_DAY
+    }
+
+    data class Unread(val count: Int) : ChatItem {
+        override val key get() = "unread"
+        override val contentType: Any get() = ChatItems.TYPE_UNREAD
+    }
+
+    data object Encryption : ChatItem {
+        override val key get() = "e2e"
+        override val contentType: Any get() = ChatItems.TYPE_ENCRYPTION
+    }
+}
+
+/** Aufbau der Chatliste aus den geladenen Nachrichten – ohne Compose, damit er auch abseits des Hauptthreads laufen kann. */
+internal object ChatItems {
+    const val TYPE_DAY = -1
+    const val TYPE_UNREAD = -2
+    const val TYPE_ENCRYPTION = -3
+
+    /** Ab so vielen Nachrichten wird die Liste im Hintergrund gebaut (Dispatchers.Default) statt in der Zusammensetzung. */
+    const val BACKGROUND_FROM = 600
+
+    /**
+     * contentType einer Nachricht: die Art ([MessageKind]) und was die Blase sonst ganz anders macht – Album, Videonotiz,
+     * Datei mit Vorschaubild (Foto/Video statt Dokumentzeile), Linkvorschau, gelöscht.
+     */
+    fun messageType(m: MessageEntity, album: Boolean): Int {
+        var flags = 0
+        if (album) flags = flags or 1
+        if (m.deleted) flags = flags or 2
+        if (m.videoNote) flags = flags or 4
+        if (m.kind == MessageKind.FILE && m.mediaPath != null) flags = flags or 8
+        if (m.linkUrl != null) flags = flags or 16
+        return m.kind * 32 + flags
+    }
+
+    /**
+     * Liste von neu nach alt (reverseLayout): Datums-Chips und Trenner stehen *nach* der Nachricht. Der Trenner
+     * „[unreadAtOpen] ungelesene Nachrichten“ steht über [firstUnreadId], der ältesten beim Öffnen ungelesenen.
+     *
+     * Einträge aus [previous], die sich nicht geändert haben, kommen unverändert (dasselbe Objekt) zurück – so erkennt Compose
+     * sie auch ohne Vergleich als gleich und lässt ihre Blasen stehen. Tage werden über [Format.epochDay] verglichen.
+     */
+    fun build(
+        rows: List<MessageRow>,
+        isGroup: Boolean,
+        unreadAtOpen: Int,
+        firstUnreadId: String?,
+        complete: Boolean,
+        previous: List<ChatItem> = emptyList(),
+        zone: TimeZone = TimeZone.getDefault(),
+    ): List<ChatItem> {
+        val reuse = if (previous.isEmpty()) emptyMap() else HashMap<String, ChatItem.Msg>(previous.size * 2).also { map ->
+            for (item in previous) if (item is ChatItem.Msg) map[item.key] = item
+        }
+        val out = ArrayList<ChatItem>(rows.size + 16)
+        // Tag je Zeile nur einmal ausrechnen (jede Zeile ist einmal „diese“ und einmal „die ältere“).
+        val days = LongArray(rows.size) { Format.epochDay(rows[it].message.timestamp, zone) }
+        var i = 0
+        while (i < rows.size) {
+            // Album: aufeinanderfolgende Teile (die Liste läuft von neu nach alt) werden ein Eintrag.
+            var j = i
+            if (albumCandidate(rows[i])) {
+                val head = rows[i].message
+                while (j + 1 < rows.size && albumCandidate(rows[j + 1]) &&
+                    rows[j + 1].message.let { it.albumId == head.albumId && it.senderKey == head.senderKey && it.outgoing == head.outgoing }
+                ) {
+                    j++
+                }
+            }
+            val album = if (j > i) rows.subList(i, j + 1).asReversed().toList() else null
+            val m = rows[j].message
+            val older = rows.getOrNull(j + 1)?.message
+            val newDay = older == null || days[j + 1] != days[j]
+            val sameSenderAsOlder = !newDay && groupable(older) && groupable(m) && older!!.senderKey == m.senderKey && older.outgoing == m.outgoing
+            val row = if (album != null) albumMetaRow(album) else rows[i]
+            val tail = !sameSenderAsOlder
+            val showSender = isGroup && !m.outgoing && !sameSenderAsOlder
+            val before = reuse[row.message.id]
+            out += if (before != null && before.tail == tail && before.showSender == showSender && before.row == row && before.album == album) {
+                before
+            } else {
+                ChatItem.Msg(row, tail = tail, showSender = showSender, album = album)
+            }
+            if ((i..j).any { rows[it].message.id == firstUnreadId }) out += ChatItem.Unread(unreadAtOpen)
+            if (newDay && (older != null || complete)) out += ChatItem.Day(m.timestamp)
+            i = j + 1
+        }
+        if (complete) out += ChatItem.Encryption
+        return out
+    }
+
+    private fun groupable(x: MessageEntity?): Boolean = x != null && x.kind != MessageKind.SYSTEM && x.kind != MessageKind.CALL
+}
