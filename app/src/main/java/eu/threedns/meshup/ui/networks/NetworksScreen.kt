@@ -32,12 +32,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.ContentPaste
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DonutLarge
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Hub
@@ -49,6 +49,7 @@ import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -66,6 +67,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -133,7 +135,7 @@ fun NetworksScreen(pairUri: String?) {
         ?.joinToString("/")
     var scanning by rememberSaveable { mutableStateOf(false) }
     var unpairFor by remember { mutableStateOf<BridgeEntity?>(null) }
-    var logoutFor by remember { mutableStateOf<NetLoginEntity?>(null) }
+    var removeFor by remember { mutableStateOf<NetLoginEntity?>(null) }
     var cameraGranted by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
     }
@@ -236,7 +238,7 @@ fun NetworksScreen(pairUri: String?) {
                     sync = sync[b.key]?.takeIf { it.active },
                     onConnect = { network -> nav.open(NetLogin(b.key, network, null)) },
                     onReconnect = { l -> nav.open(NetLogin(b.key, l.network, override = l.loginId)) },
-                    onLogout = { logoutFor = it },
+                    onRemove = { removeFor = it },
                     onUnpair = { unpairFor = b },
                     onSource = { url -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } },
                 )
@@ -321,20 +323,48 @@ fun NetworksScreen(pairUri: String?) {
             dismissButton = { TextButton(onClick = { unpairFor = null }) { Text(stringResource(R.string.chat_cancel)) } },
         )
     }
-    logoutFor?.let { l ->
+    removeFor?.let { l ->
         val name = networks.displayName(l.network)
+        val account = (l.remoteName ?: l.remoteProfile)?.takeIf { it.isNotBlank() }
+        // Chats dieses Kontos in MeshUp: auf Wunsch mit entfernen (aus).
+        val chats by produceState(0, l) { value = networks.chatsOfLogin(l).size }
+        var withChats by remember(l) { mutableStateOf(false) }
         AlertDialog(
-            onDismissRequest = { logoutFor = null },
-            title = { Text(stringResource(R.string.net_logout_title, name)) },
-            text = { Text(stringResource(R.string.net_logout_text, name)) },
+            onDismissRequest = { removeFor = null },
+            icon = { Icon(Icons.Outlined.DeleteOutline, null) },
+            title = { Text(stringResource(R.string.net_remove_title, name)) },
+            text = {
+                Column {
+                    Text(
+                        listOfNotNull(account, stringResource(R.string.net_remove_text, name)).joinToString("\n\n"),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    if (chats > 0) {
+                        Spacer(Modifier.height(12.dp))
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { withChats = !withChats }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(checked = withChats, onCheckedChange = { withChats = it })
+                            Text(pluralStringResource(R.plurals.net_remove_chats, chats, chats), style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+            },
             confirmButton = {
                 TextButton(onClick = {
-                    logoutFor = null
-                    networks.logout(l.bridgeKey, l.loginId)
-                    scope.launch { snackbar.showSnackbar(Strings.get(R.string.net_logout_sent)) }
-                }) { Text(stringResource(R.string.net_logout), color = MaterialTheme.colorScheme.error) }
+                    removeFor = null
+                    scope.launch {
+                        networks.removeLogin(l.bridgeKey, l.loginId, deleteChats = withChats)
+                        snackbar.showSnackbar(Strings.get(R.string.net_removed, name))
+                    }
+                }) { Text(stringResource(R.string.net_remove), color = MaterialTheme.colorScheme.error) }
             },
-            dismissButton = { TextButton(onClick = { logoutFor = null }) { Text(stringResource(R.string.chat_cancel)) } },
+            dismissButton = { TextButton(onClick = { removeFor = null }) { Text(stringResource(R.string.chat_cancel)) } },
         )
     }
 }
@@ -400,7 +430,7 @@ private fun BridgeSection(
     sync: Networks.SyncView?,
     onConnect: (network: String) -> Unit,
     onReconnect: (NetLoginEntity) -> Unit,
-    onLogout: (NetLoginEntity) -> Unit,
+    onRemove: (NetLoginEntity) -> Unit,
     onUnpair: () -> Unit,
     onSource: (String) -> Unit,
 ) {
@@ -541,7 +571,7 @@ private fun BridgeSection(
                         networks.displayName(l.network),
                         statuses.getValue(l.loginId),
                         onReconnect = { onReconnect(l) },
-                        onLogout = { onLogout(l) },
+                        onRemove = { onRemove(l) },
                         // Ein weiteres Konto im selben Netz (neuer Login, der bestehende bleibt) – nur, solange die Bridge es anbietet.
                         onAnother = if (l.network in offered) ({ onConnect(l.network) }) else null,
                     )
@@ -569,7 +599,7 @@ private fun AccountRow(
     networkName: String,
     status: NetStatus.Login,
     onReconnect: () -> Unit,
-    onLogout: () -> Unit,
+    onRemove: () -> Unit,
     onAnother: (() -> Unit)?,
 ) {
     val colors = MeshTheme.chat
@@ -587,7 +617,7 @@ private fun AccountRow(
     var menu by remember { mutableStateOf(false) }
     Row(
         modifier
-            .clickable { if (loggedOut) onReconnect() else menu = true }
+            .clickable { menu = true }
             .padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -603,22 +633,25 @@ private fun AccountRow(
                 Text(stringResource(R.string.net_state_phone_offline_hint, networkName), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+        // Abgemeldet: „Neu verbinden“ gleich als Knopf; das Menü (auch „Konto entfernen“) gibt es immer.
         if (loggedOut) {
-            FilledTonalButton(onClick = onReconnect, contentPadding = PaddingValues(horizontal = 14.dp), modifier = Modifier.padding(start = 8.dp, end = 8.dp)) {
+            FilledTonalButton(onClick = onReconnect, contentPadding = PaddingValues(horizontal = 14.dp), modifier = Modifier.padding(start = 8.dp)) {
                 Text(stringResource(R.string.net_reconnect))
             }
-        } else {
-            Box {
+        }
+        Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.chat_more)) }
                 MeshDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.net_reconnect)) },
-                        leadingIcon = { Icon(Icons.Outlined.Refresh, null) },
-                        onClick = {
-                            menu = false
-                            onReconnect()
-                        },
-                    )
+                    if (!loggedOut) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.net_reconnect)) },
+                            leadingIcon = { Icon(Icons.Outlined.Refresh, null) },
+                            onClick = {
+                                menu = false
+                                onReconnect()
+                            },
+                        )
+                    }
                     onAnother?.let { another ->
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.net_connect_another, networkName)) },
@@ -630,15 +663,14 @@ private fun AccountRow(
                         )
                     }
                     DropdownMenuItem(
-                        text = { Text(stringResource(R.string.net_logout), color = MaterialTheme.colorScheme.error) },
-                        leadingIcon = { Icon(Icons.AutoMirrored.Outlined.Logout, null, tint = MaterialTheme.colorScheme.error) },
+                        text = { Text(stringResource(R.string.net_remove), color = MaterialTheme.colorScheme.error) },
+                        leadingIcon = { Icon(Icons.Outlined.DeleteOutline, null, tint = MaterialTheme.colorScheme.error) },
                         onClick = {
                             menu = false
-                            onLogout()
+                            onRemove()
                         },
                     )
                 }
-            }
         }
     }
 }

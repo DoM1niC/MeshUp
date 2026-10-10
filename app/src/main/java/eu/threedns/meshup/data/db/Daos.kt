@@ -1817,6 +1817,19 @@ interface NetDao {
     @Query("DELETE FROM net_logins WHERE bridgeKey = :bridgeKey")
     suspend fun deleteLogins(bridgeKey: String)
 
+    @Query("DELETE FROM net_logins WHERE bridgeKey = :bridgeKey AND loginId = :loginId")
+    suspend fun deleteLogin(bridgeKey: String, loginId: String)
+
+    @Query("SELECT * FROM net_logins WHERE bridgeKey = :bridgeKey")
+    suspend fun loginsOf(bridgeKey: String): List<NetLoginEntity>
+
+    /**
+     * Netz-Chats eines Logins (für „Konto entfernen“); mit [orphans] auch ältere ohne bekannten Login – nur sinnvoll, wenn
+     * es im Netz dieser Bridge keinen anderen Login gibt.
+     */
+    @Query("SELECT id FROM conversations WHERE type = 3 AND bridgeKey = :bridgeKey AND network = :network AND (netLogin = :login OR (:orphans AND netLogin IS NULL))")
+    suspend fun netChatsOfLogin(bridgeKey: String, network: String, login: String, orphans: Boolean): List<String>
+
     @Query("SELECT * FROM ext_contacts WHERE id = :id")
     suspend fun extContact(id: String): ExtContactEntity?
 

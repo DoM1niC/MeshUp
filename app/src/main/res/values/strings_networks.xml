@@ -63,10 +63,14 @@
     <!-- Logins -->
     <string name="net_connect_another">Connect another %1$s account</string>
     <string name="net_reconnect">Reconnect</string>
-    <string name="net_logout">Log out</string>
-    <string name="net_logout_title">Log out of %1$s?</string>
-    <string name="net_logout_text">The bridge logs out of %1$s and removes itself as a linked device there. To reconnect you’ll need to log in again.</string>
-    <string name="net_logout_sent">Logout requested</string>
+    <string name="net_remove">Remove account</string>
+    <string name="net_remove_title">Remove %1$s account?</string>
+    <string name="net_remove_text">The bridge logs out of %1$s and deletes the account there – in %1$s the linked device disappears. The account vanishes from MeshUp. To use it again, connect it anew.</string>
+    <plurals name="net_remove_chats">
+        <item quantity="one">Also delete its %1$d chat in MeshUp</item>
+        <item quantity="other">Also delete its %1$d chats in MeshUp</item>
+    </plurals>
+    <string name="net_removed">%1$s account removed</string>
     <string name="net_state_connected">Connected</string>
     <string name="net_state_connecting">Connecting …</string>
     <string name="net_state_interrupted">Interrupted – the bridge keeps trying</string>

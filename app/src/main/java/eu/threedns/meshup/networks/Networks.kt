@@ -458,8 +458,31 @@ class Networks(
     }
 
     /** Abmelden: entfernt das verknüpfte Gerät im Netz. */
-    fun logout(bridgeKey: String, loginId: String) {
-        scope.launch { send(bridgeKey, Payload.NetLogout(loginId)) }
+    /**
+     * Gerade entfernte Logins („Bridge/Login“ → Zeitpunkt): späte Zustände der Bridge beim Abmelden legen sie nicht wieder
+     * an – nur kurz, damit eine neue Anmeldung desselben Kontos (bei WhatsApp dieselbe ID) wieder ankommt.
+     */
+    private val removedLogins = ConcurrentHashMap<String, Long>()
+
+    /**
+     * Konto ganz entfernen: bei der Bridge abmelden – bridgev2 löscht den Login dort samt Verknüpfung im Netz – und hier
+     * vergessen; mit [deleteChats] auch seine Chats in MeshUp. Kennt die Bridge den Login nicht mehr (schon weg), ist das
+     * gleich: Er verschwindet trotzdem aus der App.
+     */
+    suspend fun removeLogin(bridgeKey: String, loginId: String, deleteChats: Boolean) {
+        val login = net.login(bridgeKey, loginId)
+        val chats = if (deleteChats && login != null) chatsOfLogin(login) else emptyList()
+        removedLogins["$bridgeKey/$loginId"] = System.currentTimeMillis()
+        send(bridgeKey, Payload.NetLogout(loginId))
+        net.deleteLogin(bridgeKey, loginId)
+        for (id in chats) runCatching { repo.deleteChat(id) }.onFailure { Log.w(TAG, "Chat ${id.take(12)} nicht gelöscht", it) }
+        Log.i(TAG, "Login ${loginId.take(12)} von Bridge ${bridgeKey.take(8)} entfernt (${chats.size} Chats gelöscht)")
+    }
+
+    /** Chats eines Logins; ältere ohne bekannten Login gehören dazu, wenn es im Netz dieser Bridge sonst keinen Login gibt. */
+    suspend fun chatsOfLogin(login: NetLoginEntity): List<String> {
+        val alone = net.loginsOf(login.bridgeKey).none { it.loginId != login.loginId && it.network == login.network }
+        return net.netChatsOfLogin(login.bridgeKey, login.network, login.loginId, orphans = alone)
     }
 
     // ---------------------------------------------------------------- Eingang
@@ -561,6 +584,11 @@ class Networks(
         val now = System.currentTimeMillis()
         val at = s.at.takeIf { it in 1..now } ?: now
         val old = net.login(b.key, s.login)
+        // Entfernt (removeLogin) bzw. bei der Bridge schon gelöscht: nicht wieder anlegen (LoginRemoval).
+        val key = "${b.key}/${s.login}"
+        val removedAt = removedLogins[key]
+        if (LoginRemoval.ignore(known = old != null, state = s.state, removedAt = removedAt, now = now)) return
+        if (removedAt != null) removedLogins.remove(key)
         net.upsertLogin(
             NetLoginEntity(
                 bridgeKey = b.key,
@@ -579,6 +607,8 @@ class Networks(
     }
 
     private fun onLoginStep(b: BridgeEntity, s: Payload.NetLoginStep) {
+        // Neu angemeldet (auch dasselbe Konto kurz nach „Konto entfernen“): seine Zustände gelten wieder.
+        if (s.type == "complete") s.loginId?.let { removedLogins.remove("${b.key}/$it") }
         _logins.update { m ->
             val view = m[b.key]
             when {

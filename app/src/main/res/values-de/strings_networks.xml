@@ -63,10 +63,14 @@
     <!-- Logins -->
     <string name="net_connect_another">Weiteres %1$s-Konto verbinden</string>
     <string name="net_reconnect">Neu verbinden</string>
-    <string name="net_logout">Abmelden</string>
-    <string name="net_logout_title">Von %1$s abmelden?</string>
-    <string name="net_logout_text">Die Bridge meldet sich bei %1$s ab und entfernt sich dort als verknüpftes Gerät. Zum Wiederverbinden meldest du dich neu an.</string>
-    <string name="net_logout_sent">Abmelden angefragt</string>
+    <string name="net_remove">Konto entfernen</string>
+    <string name="net_remove_title">%1$s-Konto entfernen?</string>
+    <string name="net_remove_text">Die Bridge meldet sich bei %1$s ab und löscht das Konto dort – in %1$s verschwindet das verknüpfte Gerät. In MeshUp ist das Konto danach weg. Um es wieder zu nutzen, verbindest du es neu.</string>
+    <plurals name="net_remove_chats">
+        <item quantity="one">Auch seinen %1$d Chat in MeshUp löschen</item>
+        <item quantity="other">Auch seine %1$d Chats in MeshUp löschen</item>
+    </plurals>
+    <string name="net_removed">%1$s-Konto entfernt</string>
     <string name="net_state_connected">Verbunden</string>
     <string name="net_state_connecting">Verbindet …</string>
     <string name="net_state_interrupted">Unterbrochen – die Bridge versucht es weiter</string>
