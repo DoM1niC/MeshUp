@@ -898,8 +898,9 @@ class StoryRepository(
     /** Foto eines Status aus dem Netz ist ganz da (Angebot): das Bild ersetzt die Vorschau. */
     suspend fun onFileComplete(fileId: String) {
         val story = stories.byFile(fileId)?.takeIf { it.kind == StoryKind.IMAGE && it.network != null } ?: return
-        val bytes = withContext(Dispatchers.IO) {
-            val bitmap = eu.threedns.meshup.files.OrientedImages.decode(transfers().decryptedCopy(fileId), NET_IMAGE_SIDE) ?: return@withContext null
+        // Entschlüsselt nur für die Dauer der Umwandlung – keine dauerhafte Klartextkopie im Cache.
+        val bytes = transfers().withDecrypted(fileId) { file ->
+            val bitmap = eu.threedns.meshup.files.OrientedImages.decode(file, NET_IMAGE_SIDE) ?: return@withDecrypted null
             // Als JPEG gespeichert: Durchsichtiges auf Weiß wie bei eigenen Status, nicht schwarz.
             java.io.ByteArrayOutputStream().also { bitmap.withWhiteBackground().compress(Bitmap.CompressFormat.JPEG, 88, it) }.toByteArray()
         } ?: return

@@ -412,6 +412,8 @@ class Networks(
         runCatching { stories.forgetBridge(NetIds.bridgeTag(bridgeKey)) }.onFailure { Log.w(TAG, "Status der Bridge aufräumen", it) }
         for (c in net.chats(bridgeKey)) repo.deleteChat(c.id, sync = false)
         net.deleteLogins(bridgeKey)
+        // Geholte Profilbilder der Kontakte im Netz gehen mit (die Bilder der Netz-Chats nimmt deleteChat mit).
+        runCatching { net.extAvatarPaths(bridgeKey).forEach { media.delete(it) } }.onFailure { Log.w(TAG, "Profilbilder der Bridge", it) }
         net.deleteExtContacts(bridgeKey)
         net.deleteBridge(bridgeKey)
         bridgeKeys -= bridgeKey
@@ -507,7 +509,9 @@ class Networks(
             b = b.copy(pairedAt = now, pairError = null)
             Log.i(TAG, "Bridge ${senderKey.take(8)} gekoppelt")
         }
-        if (b != bridge) net.upsertBridge(b)
+        // „Zuletzt gesehen“ erst nach einer Minute neu schreiben: bridges gehört zur Chatliste – jede Net-Payload ließ sie
+        // sonst neu abfragen. Andere Änderungen (Kopplung) gleich.
+        if (b.copy(lastSeen = bridge.lastSeen) != bridge || now - bridge.lastSeen >= IncomingHandler.LAST_SEEN_STEP_MS) net.upsertBridge(b)
         when (p) {
             is Payload.NetHello -> onHello(b, p)
             is Payload.NetResult -> onResult(b, p)
@@ -518,7 +522,11 @@ class Networks(
             is Payload.NetGhost -> onGhost(b, p)
             is Payload.NetEvent -> onEvent(b, p, backfill = false)
             is Payload.NetBackfill -> {
-                p.events.take(MAX_BACKFILL).forEach { onEvent(b, it.copy(chatId = p.chatId), backfill = true) }
+                // Je [BACKFILL_CHUNK] Ereignisse eine Transaktion statt je Ereignis eine (bis 2000 je Payload) – jede ließe sonst
+                // Chatliste und offenen Chat neu abfragen. Der Verlauf ist still: keine Benachrichtigung, kein Netz dazwischen.
+                p.events.take(MAX_BACKFILL).chunked(BACKFILL_CHUNK).forEach { chunk ->
+                    db.withWriteTransaction { chunk.forEach { onEvent(b, it.copy(chatId = p.chatId), backfill = true) } }
+                }
                 // Ältere Nachrichten auf Abruf (rückwärts): der Chat lädt nicht mehr.
                 if (!p.forward && !p.more) _backfill.update { m -> m - NetIds.chat(b.key, p.chatId) }
             }
@@ -675,42 +683,46 @@ class Networks(
             val key = NetIds.ghost(b.key, c.network, m.id)
             if (NetIds.ghostIdOf(key) != m.id) memberGhosts[key] = m.id
         }
+        // NetChat kommt oft unverändert (bei jedem Abgleich): nur schreiben, was sich geändert hat – jeder Schreibvorgang ließe
+        // Chatliste und offenen Chat neu abfragen.
         db.withWriteTransaction {
-            conversations.upsert(conv)
+            if (conv != existing) conversations.upsert(conv)
             // Seit wann jemand zählt, wenn eigene Nachrichten erst blau werden, sobald alle gelesen haben (NetReceipts).
-            val previous = db.groups().members(id).associate { it.memberKey to it.joinedAt }
+            val oldMembers = db.groups().members(id)
+            val previous = oldMembers.associate { it.memberKey to it.joinedAt }
             val joined = NetReceipts.joinedAt(previous, members.map { it.memberKey }, mark = net.newestTimestamp(id) ?: 0)
-            db.groups().deleteAll(id)
-            if (members.isNotEmpty()) db.groups().upsertAll(members.map { it.copy(joinedAt = joined[it.memberKey] ?: 0) })
-            val bannedAt = db.groups().bans(id).associate { it.memberKey to it.bannedAt }
-            db.groups().deleteBans(id)
-            if (banned.isNotEmpty()) {
-                db.groups().upsertBans(
-                    banned.map { m ->
-                        val key = NetIds.ghost(b.key, c.network, m.id)
-                        GroupBanEntity(id, key, m.name.orEmpty().take(ChatRepository.MAX_NAME), bannedAt[key] ?: now)
-                    },
-                )
+            val newMembers = members.map { it.copy(joinedAt = joined[it.memberKey] ?: 0) }
+            if (NetChatState.rowsChanged(oldMembers, newMembers) { it.memberKey }) {
+                db.groups().deleteAll(id)
+                if (newMembers.isNotEmpty()) db.groups().upsertAll(newMembers)
+            }
+            val oldBans = db.groups().bans(id)
+            val bannedAt = oldBans.associate { it.memberKey to it.bannedAt }
+            val newBans = banned.map { m ->
+                val key = NetIds.ghost(b.key, c.network, m.id)
+                GroupBanEntity(id, key, m.name.orEmpty().take(ChatRepository.MAX_NAME), bannedAt[key] ?: now)
+            }
+            if (NetChatState.rowsChanged(oldBans, newBans) { it.memberKey }) {
+                db.groups().deleteBans(id)
+                if (newBans.isNotEmpty()) db.groups().upsertBans(newBans)
             }
             // Im Netz als ungelesen markiert (etwa am Handy, Bridge-Link 1.6): wie „Als ungelesen markieren“ hier – der Chat
             // zählt als ungelesen (mindestens 1), bis man ihn liest. Im Netz aufgehoben: nur diese Markierung zurücknehmen
             // (Zähler zurück auf die ungelesenen Nachrichten), echtes Ungelesenes bleibt.
             if (local?.markedUnread == true) {
                 conversations.markUnread(id)
-            } else if (NetChatState.hasMarker(conv.unreadCount, messages.unread(id).size)) {
+            } else if (NetChatState.hasMarker(conv.unreadCount, messages.unreadCount(id))) {
                 conversations.recountUnread(id)
             }
         }
         // Neuer Stand gespeichert: Wer auf ihn wartet (Mitglieder-Aktion), schaut nach.
         chatVersions.update { it + (id to ((it[id] ?: 0L) + 1)) }
-        // Teilnehmer, die die Bridge (noch) nicht als Ghost gemeldet hat: wenigstens mit dem Namen aus der Mitgliederliste.
-        for (m in c.members.take(MAX_MEMBERS)) {
-            if (NetIds.isOwner(m.id, b.remoteOwner) || m.name.isNullOrBlank()) continue
-            val key = NetIds.ghost(b.key, c.network, m.id)
-            if (net.extContact(key) == null) {
-                net.upsertExtContact(ExtContactEntity(key, b.key, c.network, m.id, name = m.name, updatedAt = now))
-            }
+        // Teilnehmer, die die Bridge (noch) nicht als Ghost gemeldet hat: wenigstens mit dem Namen aus der Mitgliederliste. In
+        // einem Zug und nur neue (IGNORE) – statt je Mitglied einer Abfrage und eines eigenen Schreibvorgangs (bis 1024).
+        val ghosts = c.members.take(MAX_MEMBERS).filter { !NetIds.isOwner(it.id, b.remoteOwner) && !it.name.isNullOrBlank() }.map { m ->
+            ExtContactEntity(NetIds.ghost(b.key, c.network, m.id), b.key, c.network, m.id, name = m.name, updatedAt = now)
         }
+        if (ghosts.isNotEmpty()) db.withWriteTransaction { ghosts.chunked(ChatRepository.MAX_SQL_IDS).forEach { net.insertExtContactsIgnore(it) } }
         // Gelesen bis …: auf einem anderen Gerät bzw. im Netz gelesen.
         local?.readUpTo?.let { upTo -> find(upTo)?.let { markIncomingRead(conv, it.timestamp) } }
         // Profilbild: Gruppen haben ihr eigenes, Einzelchats zeigen das des Gegenübers (es kommt mit dessen NetGhost). Wird eine
@@ -1063,7 +1075,9 @@ class Networks(
         // Eigene wie im eigenen Löschen; die anderer (auch Admin-Löschen im Netz) zeigen „gelöscht“.
         val (own, others) = list.partition { it.outgoing }
         if (own.isNotEmpty()) repo.applyDeletedForEveryone(own)
-        others.forEach { messages.markDeleted(it.id) }
+        // Mit dem ganzen Inhalt: Foto bzw. Sprachnachricht, Vorschau- und Linkbild, die Datei (sonst bliebe sie gewünscht und
+        // würde weiter angefragt), Linktexte, Standort, Erwähnungen.
+        repo.applyDeletedByOthers(others)
         if (others.isNotEmpty()) notifier.onMessagesDeleted(conv.id, others.map { it.id })
         Log.d(TAG, "Netz: ${list.size} Nachricht(en) gelöscht (von ${if (sender == myKey) "mir" else "Kontakt"})")
     }
@@ -1331,9 +1345,11 @@ class Networks(
             if (messages.get(old) != null) messages.delete(listOf(old))
             return
         }
+        val sent = messages.get(old)
         db.withWriteTransaction {
             net.rekeyMessage(old, new)
-            net.rekeyReplies(old, new)
+            // Antworten nur im Chat der Sendung und ab ihrer Zeit (über den Index statt durch alle Nachrichten).
+            if (sent != null) net.rekeyReplies(old, new, sent.conversationId, sent.timestamp)
             net.rekeyLast(old, new)
             net.rekeyReactions(old, new)
             net.deleteReactionsOf(old)
@@ -1704,7 +1720,7 @@ class Networks(
         _presence.update { it + (id to view) }
         // „Zuletzt online“ auch in der Kontakt-Info festhalten (gerade online = jetzt).
         val seen = if (p.online) now else view.lastSeen
-        if (seen > 0) scope.launch { runCatching { net.touchExtLastSeen(id, seen) } }
+        if (seen > 0) scope.launch { runCatching { net.touchExtLastSeen(id, seen, minStep = IncomingHandler.LAST_SEEN_STEP_MS) } }
     }
 
     // ---------------------------------------------------------------- Status (P6)
@@ -2013,8 +2029,9 @@ class Networks(
         val f = db.files().get(fileId)?.takeIf { it.mime.startsWith("image/") } ?: return
         val m = messages.get(f.messageId ?: return)?.takeIf { it.kind == MessageKind.FILE && it.mediaPath == null && !it.deleted } ?: return
         if (conversations.get(m.conversationId)?.type != ConversationType.NETWORK) return
-        val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            val bitmap = eu.threedns.meshup.files.OrientedImages.decode(transfers().decryptedCopy(fileId), PREVIEW_SIDE) ?: return@withContext null
+        // Entschlüsselt nur für die Dauer der Vorschau – keine dauerhafte Klartextkopie im Cache.
+        val bytes = transfers().withDecrypted(fileId) { file ->
+            val bitmap = eu.threedns.meshup.files.OrientedImages.decode(file, PREVIEW_SIDE) ?: return@withDecrypted null
             java.io.ByteArrayOutputStream().also { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, it) }.toByteArray()
         } ?: return
         val path = media.saveThumbnail(m.id, bytes)
@@ -2465,6 +2482,9 @@ class Networks(
         private const val PAIR_TTL_MS = 15 * 60_000L
         private const val LOGIN_TTL_MS = 10 * 60_000L
         private const val MAX_BACKFILL = 2000
+
+        /** Ereignisse des Verlaufs je Transaktion (siehe NetBackfill in [onPayload]). */
+        private const val BACKFILL_CHUNK = 100
         private const val MAX_MEMBERS = 1024
         private const val MAX_IDS = 100
         private const val MAX_TIMER_MS = 90L * 24 * 3600_000L

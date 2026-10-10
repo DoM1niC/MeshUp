@@ -53,4 +53,18 @@ class NetChatStateTest {
         // Login unbekannt (Status-Chat ohne netLogin).
         assertNull(NetChatState.loginLabel(null, "whatsapp", listOf(a, b)))
     }
+
+    @Test
+    fun unchangedRowsAreNotWrittenAgain() {
+        data class Row(val key: String, val name: String, val admin: Boolean = false)
+        val old = listOf(Row("a", "Anna", admin = true), Row("b", "Ben"))
+        // Andere Reihenfolge: unverändert.
+        assertFalse(NetChatState.rowsChanged(old, listOf(Row("b", "Ben"), Row("a", "Anna", admin = true))) { it.key })
+        // Doppelte wie beim Upsert: der letzte zählt.
+        assertFalse(NetChatState.rowsChanged(old, listOf(Row("a", "x"), Row("b", "Ben"), Row("a", "Anna", admin = true))) { it.key })
+        assertTrue(NetChatState.rowsChanged(old, listOf(Row("a", "Anna"), Row("b", "Ben"))) { it.key })
+        assertTrue(NetChatState.rowsChanged(old, listOf(Row("a", "Anna", admin = true))) { it.key })
+        assertTrue(NetChatState.rowsChanged(emptyList(), listOf(Row("a", "Anna"))) { it.key })
+        assertFalse(NetChatState.rowsChanged(emptyList<Row>(), emptyList()) { it.key })
+    }
 }

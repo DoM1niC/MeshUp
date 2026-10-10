@@ -224,16 +224,29 @@ class OwnGapStore(
         val dropped = mutableListOf<String>()
         val touched = HashMap<String, Long>()
         var inserted = 0
-        for (item in items) {
-            runCatching {
-                if (applyOne(item, dropped, touched)) inserted++
-            }.onFailure { Log.w(TAG, "Nachricht ${item.id.take(8)} vom anderen Gerät nicht übernommen", it) }
+        // Je [APPLY_CHUNK] Einträge eine Transaktion: Jeder einzelne Schreibvorgang ließe sonst Chatliste und offenen Chat neu
+        // abfragen. Scheitert ein Eintrag, fällt nur er weg (seine Teil-Transaktion wird zurückgenommen).
+        for (chunk in items.chunked(APPLY_CHUNK)) {
+            db.withWriteTransaction {
+                for (item in chunk) {
+                    try {
+                        if (applyOne(item, dropped, touched)) inserted++
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Nachricht ${item.id.take(8)} vom anderen Gerät nicht übernommen", e)
+                    }
+                }
+            }
         }
-        for ((conv, newest) in touched) {
-            conversations.setLast(conv, messages.latestId(conv), newest)
-            conversations.recountUnread(conv)
-            if (messages.unread(conv).isEmpty()) notifier.cancelConversation(conv)
+        val idle = db.withWriteTransaction {
+            touched.map { (conv, newest) ->
+                conversations.setLast(conv, messages.latestId(conv), newest)
+                conversations.recountUnread(conv)
+                conv.takeIf { !messages.hasUnread(conv) }
+            }
         }
+        idle.filterNotNull().forEach { notifier.cancelConversation(it) }
         if (inserted > 0 || dropped.isNotEmpty()) Log.i(TAG, "Lückenfüller: $inserted Nachricht(en) von ${peer.take(8)} übernommen, ${dropped.size} hier gelöscht")
         return dropped
     }
@@ -338,9 +351,8 @@ class OwnGapStore(
             if (local.outgoing) {
                 repo.applyDeletedForEveryone(listOf(local))
             } else {
-                media.delete(local.mediaPath)
-                messages.markDeleted(local.id)
-                if (local.viewOnce) local.fileId?.let { if (messages.fileRefs(it) == 0) transfers().delete(it) }
+                // Mit dem ganzen Inhalt: Medium, Linkbild, Datei samt Übertragung.
+                repo.applyDeletedByOthers(listOf(local))
                 notifier.onMessagesDeleted(local.conversationId, listOf(local.id))
             }
         }
@@ -481,6 +493,9 @@ class OwnGapStore(
     private companion object {
         const val TAG = "OwnGaps"
         const val SQL_CHUNK = 500
+
+        /** Übernommene Einträge je Transaktion (siehe [apply]). */
+        const val APPLY_CHUNK = 100
         const val CONTACT = "contact:"
         const val CHAT = "chat:"
         const val SETTING = "setting:"

@@ -452,7 +452,7 @@ class OwnState(
         val ids = r.ids.take(MAX_READ_IDS).filter { MESSAGE_ID.matches(it.substringBefore('~')) }
         if (ids.isEmpty()) {
             // Dort geöffnet, ohne Ungelesenes (siehe seenHere): Benachrichtigungen des Chats weg, solange hier auch nichts offen ist.
-            if (r.ids.isEmpty() && messages.unread(conv.id).isEmpty()) notifier.cancelConversation(conv.id)
+            if (r.ids.isEmpty() && !messages.hasUnread(conv.id)) notifier.cancelConversation(conv.id)
             return
         }
         val known = ids.chunked(500).flatMap { messages.getMany(it) }.map { it.id }.toSet()
@@ -462,7 +462,7 @@ class OwnState(
         val marked = messages.markReadIds(conv.id, ids)
         if (marked == 0) return
         conversations.recountUnread(conv.id)
-        if (messages.unread(conv.id).isEmpty()) notifier.cancelConversation(conv.id) else notifier.onMessagesDeleted(conv.id, ids)
+        if (!messages.hasUnread(conv.id)) notifier.cancelConversation(conv.id) else notifier.onMessagesDeleted(conv.id, ids)
         Log.i(TAG, "$marked Nachricht(en) in ${conv.id.take(8)} auf einem anderen Gerät gelesen")
     }
 

@@ -44,4 +44,11 @@ object NetChatState {
         if (digits != null) return LABEL_PREFIX + digits.takeLast(LABEL_DIGITS)
         return login?.remoteName?.takeIf { it.isNotBlank() } ?: loginId
     }
+
+    /**
+     * Ändert ein NetChat die Zeilen eines Chats (Mitglieder, Gebannte)? Verglichen je Schlüssel [key], Reihenfolge egal; bei
+     * doppelten Schlüsseln zählt wie beim Upsert der letzte. Unverändert wird nichts geschrieben – jeder Schreibvorgang ließe
+     * Chatliste und offenen Chat neu abfragen.
+     */
+    fun <T, K> rowsChanged(old: List<T>, new: List<T>, key: (T) -> K): Boolean = old.associateBy(key) != new.associateBy(key)
 }
