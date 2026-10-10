@@ -113,6 +113,12 @@ import eu.threedns.meshup.ui.components.prefilled
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import eu.threedns.meshup.R
+import eu.threedns.meshup.ui.components.SettingsGroup
+import eu.threedns.meshup.ui.components.SettingsGroupTitle
+import eu.threedns.meshup.ui.components.SettingsRow
+import eu.threedns.meshup.ui.components.SettingsSegment
+import eu.threedns.meshup.ui.components.settingsItemSurface
+import androidx.compose.foundation.lazy.itemsIndexed
 import eu.threedns.meshup.util.Strings
 
 /** Mitglieder auswählen; danach (bei neuer Gruppe) Namen vergeben. */
@@ -463,6 +469,7 @@ fun GroupInfoScreen(groupId: String) {
                     }
                 }
                 item {
+                    SettingsGroup(padTop = false) {
                     eu.threedns.meshup.ui.contacts.InfoRow(
                         Icons.Outlined.StarOutline,
                         stringResource(R.string.star_title),
@@ -476,10 +483,12 @@ fun GroupInfoScreen(groupId: String) {
                         stringResource(if (adminsOnly) R.string.pin_policy_admins else R.string.pin_policy_all),
                         onClick = if (iAmAdmin) ({ pinPolicyDialog = true }) else null,
                     )
+                    }
                 }
                 item {
-                    Section(title = pluralStringResource(R.plurals.group_member_count, members.size, members.size)) {
-                        if (iAmAdmin) {
+                    SettingsGroupTitle(pluralStringResource(R.plurals.group_member_count, members.size, members.size))
+                    if (iAmAdmin) {
+                        SettingsGroup(padTop = false, modifier = Modifier.padding(bottom = 12.dp)) {
                             IconRow(Icons.Filled.PersonAdd, stringResource(R.string.group_add_members)) { nav.open(SelectMembers(addToGroup = groupId)) }
                             IconRow(Icons.Filled.Link, stringResource(R.string.group_invite_via_link), stringResource(R.string.group_invite_via_link_subtitle)) {
                                 scope.launch { inviteDialog = repo.invite(groupId) }
@@ -491,20 +500,18 @@ fun GroupInfoScreen(groupId: String) {
                     item(key = "member-search") { MemberSearchField(memberQuery, { memberQuery = it }) }
                     if (shownMembers.isEmpty()) item(key = "member-search-none") { MemberSearchEmpty() }
                 }
-                items(shownMembers, key = { it.memberKey }) { m ->
+                itemsIndexed(shownMembers, key = { _, it -> it.memberKey }) { index, m ->
                     val me = m.memberKey == selfKey
                     val contact = byKey[m.memberKey]
                     var menu by remember { mutableStateOf(false) }
-                    Box {
+                    SettingsSegment(index, shownMembers.size) {
                         Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .background(MaterialTheme.colorScheme.surface)
+                            settingsItemSurface()
                                 .clickable {
                                     if (me) return@clickable
                                     if (iAmAdmin) menu = true else if (!m.anonymous) nav.open(ContactInfo(m.memberKey))
                                 }
-                                .padding(horizontal = 20.dp, vertical = 8.dp),
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Avatar(
@@ -573,20 +580,19 @@ fun GroupInfoScreen(groupId: String) {
                 }
                 if (bans.isNotEmpty() && (iAmAdmin || !anonymousSelf)) {
                     item {
-                        Section(title = stringResource(R.string.group_banned_count, bans.size)) {
-                            Text(
-                                stringResource(R.string.group_banned_hint),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                        SettingsGroupTitle(stringResource(R.string.group_banned_count, bans.size))
+                        Text(
+                            stringResource(R.string.group_banned_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 32.dp, end = 32.dp, bottom = 8.dp),
+                        )
                     }
-                    items(bans, key = { "ban-" + it.memberKey }) { ban ->
+                    itemsIndexed(bans, key = { _, it -> "ban-" + it.memberKey }) { index, ban ->
+                        SettingsSegment(index, bans.size) {
                         Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .background(MaterialTheme.colorScheme.surface)
-                                .padding(horizontal = 20.dp, vertical = 6.dp),
+                            settingsItemSurface()
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(Icons.Filled.Block, null, tint = MaterialTheme.colorScheme.error)
@@ -599,22 +605,19 @@ fun GroupInfoScreen(groupId: String) {
                                 TextButton(onClick = { scope.launch { repo.unbanMember(groupId, ban.memberKey) } }) { Text(stringResource(R.string.group_unban)) }
                             }
                         }
+                        }
                     }
                 }
                 if (active) {
                     item {
-                        Spacer(Modifier.height(10.dp))
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .background(MaterialTheme.colorScheme.surface)
-                                .clickable { confirmLeave = true }
-                                .padding(20.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(Icons.AutoMirrored.Filled.ExitToApp, null, tint = MaterialTheme.colorScheme.error)
-                            Spacer(Modifier.width(16.dp))
-                            Text(stringResource(R.string.group_leave), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyLarge)
+                        SettingsGroup {
+                            SettingsRow(
+                                stringResource(R.string.group_leave),
+                                icon = Icons.AutoMirrored.Filled.ExitToApp,
+                                iconTint = MaterialTheme.colorScheme.error,
+                                titleColor = MaterialTheme.colorScheme.error,
+                                onClick = { confirmLeave = true },
+                            )
                         }
                     }
                 }
@@ -773,10 +776,9 @@ private fun Chip(text: String) {
 @Composable
 private fun IconRow(icon: ImageVector, title: String, subtitle: String? = null, onClick: () -> Unit) {
     Row(
-        Modifier
-            .fillMaxWidth()
+        settingsItemSurface()
             .clickable(onClick = onClick)
-            .padding(vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(

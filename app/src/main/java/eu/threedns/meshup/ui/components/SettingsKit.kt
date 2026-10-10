@@ -65,7 +65,26 @@ fun settingsItemSurface(): Modifier =
 
 /** Einzug der Zeilen: in der Gruppe 16 dp (die Gruppe selbst ist schon eingerückt), sonst 20 dp wie bisher. */
 @Composable
-private fun rowInset() = if (LocalInSettingsGroup.current) 16.dp else 20.dp
+fun rowInset() = if (LocalInSettingsGroup.current) 16.dp else 20.dp
+
+/**
+ * Fläche für Einträge einer Gruppe, die nicht in einer [SettingsGroup] stehen können – etwa einzelne Einträge einer
+ * LazyColumn: [index] von [count], außen stark gerundet, dazwischen 2 dp Abstand. Darin gilt die Zeile als „in der
+ * Gruppe“ ([SettingsSegment]).
+ */
+@Composable
+fun SettingsSegment(index: Int, count: Int, content: @Composable ColumnScope.() -> Unit) {
+    val top = if (index == 0) GroupRadius else ItemRadius
+    val bottom = if (index == count - 1) GroupRadius else ItemRadius
+    Column(
+        Modifier
+            .padding(start = GroupInset, end = GroupInset, bottom = if (index == count - 1) 0.dp else 2.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)),
+    ) {
+        CompositionLocalProvider(LocalInSettingsGroup provides true) { content() }
+    }
+}
 
 /**
  * Gruppe von Einstellungen mit optionalem [title] darüber und [footer] darunter. Ohne Titel hält sie Abstand zur

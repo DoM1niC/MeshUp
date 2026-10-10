@@ -21,6 +21,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -118,12 +121,15 @@ fun EditableProfileHeader(
     val newBanner = (bannerEdit as? ImageEdit.Set)?.bitmap?.let { remember(it) { it.asImageBitmap() } }
     val newAvatar = (avatarEdit as? ImageEdit.Set)?.bitmap?.let { remember(it) { it.asImageBitmap() } }
 
+    // Banner als abgerundete Karte mit Rand (Material 3), das Profilbild ragt unten hinein.
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val bannerHeight = maxWidth / 3
+        val bannerHeight = (maxWidth - 32.dp) / 3
         Box(
             Modifier
+                .padding(start = 16.dp, end = 16.dp, top = 8.dp)
                 .fillMaxWidth()
                 .height(bannerHeight)
+                .clip(RoundedCornerShape(28.dp))
                 .background(Brush.linearGradient(listOf(colors.unreadBadge, colors.unreadBadge.copy(alpha = 0.55f))))
                 .clickable { bannerMenu = true },
         ) {
@@ -141,14 +147,22 @@ fun EditableProfileHeader(
                     .size(18.dp),
             )
             MeshDropdownMenu(expanded = bannerMenu, onDismissRequest = { bannerMenu = false }) {
-                DropdownMenuItem(text = { Text(stringResource(R.string.settings_banner_pick)) }, onClick = { bannerMenu = false; onPick(CropShape.BANNER) })
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.settings_banner_pick)) },
+                    leadingIcon = { Icon(Icons.Outlined.Image, null) },
+                    onClick = { bannerMenu = false; onPick(CropShape.BANNER) },
+                )
                 if (newBanner != null || storedBanner != null) {
-                    DropdownMenuItem(text = { Text(stringResource(R.string.settings_banner_remove)) }, onClick = { bannerMenu = false; onRemove(CropShape.BANNER) })
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.settings_banner_remove)) },
+                        leadingIcon = { Icon(Icons.Outlined.Delete, null) },
+                        onClick = { bannerMenu = false; onRemove(CropShape.BANNER) },
+                    )
                 }
             }
         }
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Spacer(Modifier.height(bannerHeight - 64.dp))
+            Spacer(Modifier.height(bannerHeight - 56.dp))
             Box {
                 Box(
                     Modifier
@@ -173,9 +187,17 @@ fun EditableProfileHeader(
                     contentAlignment = Alignment.Center,
                 ) { Icon(Icons.Filled.CameraAlt, stringResource(R.string.settings_photo_change), tint = colors.onFab, modifier = Modifier.size(20.dp)) }
                 MeshDropdownMenu(expanded = avatarMenu, onDismissRequest = { avatarMenu = false }) {
-                    DropdownMenuItem(text = { Text(stringResource(R.string.settings_photo_pick)) }, onClick = { avatarMenu = false; onPick(CropShape.AVATAR) })
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.settings_photo_pick)) },
+                        leadingIcon = { Icon(Icons.Outlined.Image, null) },
+                        onClick = { avatarMenu = false; onPick(CropShape.AVATAR) },
+                    )
                     if (newAvatar != null || (avatarPath != null && avatarEdit == ImageEdit.Keep)) {
-                        DropdownMenuItem(text = { Text(stringResource(R.string.settings_photo_remove)) }, onClick = { avatarMenu = false; onRemove(CropShape.AVATAR) })
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.settings_photo_remove)) },
+                            leadingIcon = { Icon(Icons.Outlined.Delete, null) },
+                            onClick = { avatarMenu = false; onRemove(CropShape.AVATAR) },
+                        )
                     }
                 }
             }

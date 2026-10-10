@@ -1,12 +1,11 @@
 package eu.threedns.meshup.ui.settings
 
-import eu.threedns.meshup.ui.components.rememberWindowShape
-import androidx.compose.ui.Alignment
-import androidx.compose.foundation.layout.fillMaxHeight
+import android.content.ClipData
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -16,15 +15,22 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -32,18 +38,31 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.threedns.meshup.R
 import eu.threedns.meshup.data.ChatRepository
 import eu.threedns.meshup.data.ImageEdit
 import eu.threedns.meshup.ui.components.CropShape
+import eu.threedns.meshup.ui.components.SettingsGroup
+import eu.threedns.meshup.ui.components.SettingsItem
+import eu.threedns.meshup.ui.components.SettingsRow
 import eu.threedns.meshup.ui.components.limitTo
 import eu.threedns.meshup.ui.components.prefilled
+import eu.threedns.meshup.ui.components.rememberWindowShape
+import eu.threedns.meshup.ui.contacts.formatShortId
+import eu.threedns.meshup.ui.nav.AddContact
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
+import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -59,6 +78,9 @@ fun EditProfileScreen() {
     var banner by remember { mutableStateOf<ImageEdit>(ImageEdit.Keep) }
     var saving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    val clipboard = LocalClipboard.current
+    val shortIdLabel = stringResource(R.string.settings_short_id)
     val picker = rememberImagePicker { shape, bitmap ->
         if (shape == CropShape.AVATAR) avatar = ImageEdit.Set(bitmap) else banner = ImageEdit.Set(bitmap)
     }
@@ -83,6 +105,7 @@ fun EditProfileScreen() {
                 },
             )
         },
+        snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         val header: @Composable () -> Unit = {
             EditableProfileHeader(
@@ -94,31 +117,52 @@ fun EditProfileScreen() {
                 onRemove = { if (it == CropShape.AVATAR) avatar = ImageEdit.Remove else banner = ImageEdit.Remove },
             )
         }
+        // Name und Info als Felder auf den Flächen einer Gruppe (wie die Einstellungen), darunter Kurz-ID und QR-Code.
         val fields: @Composable () -> Unit = {
-            Column(Modifier.padding(20.dp)) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it.limitTo(ChatRepository.MAX_NAME) },
-                    label = { Text(stringResource(R.string.settings_profile_name)) },
-                    singleLine = true,
-                    supportingText = { Text(stringResource(R.string.settings_profile_name_info)) },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = about,
-                    onValueChange = { about = it.limitTo(ChatRepository.MAX_ABOUT) },
-                    label = { Text(stringResource(R.string.settings_profile_about)) },
-                    placeholder = { Text(stringResource(R.string.settings_profile_about_placeholder)) },
-                    supportingText = { Text("${about.text.length}/${ChatRepository.MAX_ABOUT}") },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    stringResource(R.string.settings_profile_info),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            Column(Modifier.padding(bottom = 24.dp)) {
+                SettingsGroup(footer = stringResource(R.string.settings_profile_info)) {
+                    SettingsItem(padded = false) {
+                        ProfileField(
+                            value = name,
+                            onValueChange = { name = it.limitTo(ChatRepository.MAX_NAME) },
+                            icon = Icons.Outlined.Person,
+                            label = stringResource(R.string.settings_profile_name),
+                            supporting = stringResource(R.string.settings_profile_name_info),
+                            singleLine = true,
+                        )
+                    }
+                    SettingsItem(padded = false) {
+                        ProfileField(
+                            value = about,
+                            onValueChange = { about = it.limitTo(ChatRepository.MAX_ABOUT) },
+                            icon = Icons.Outlined.Info,
+                            label = stringResource(R.string.settings_profile_about),
+                            placeholder = stringResource(R.string.settings_profile_about_placeholder),
+                            supporting = "${about.text.length}/${ChatRepository.MAX_ABOUT}",
+                            singleLine = false,
+                        )
+                    }
+                }
+                SettingsGroup {
+                    val shortId = formatShortId(container.myShortId)
+                    SettingsRow(
+                        stringResource(R.string.settings_your_short_id),
+                        shortId,
+                        Icons.Outlined.Key,
+                        onClick = {
+                            scope.launch {
+                                clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(shortIdLabel, shortId)))
+                                snackbar.showSnackbar(Strings.get(R.string.settings_copied, shortIdLabel))
+                            }
+                        },
+                    )
+                    SettingsRow(
+                        stringResource(R.string.settings_my_qr_code),
+                        stringResource(R.string.settings_my_qr_code_summary),
+                        Icons.Outlined.QrCode2,
+                        onClick = { nav.open(AddContact(scan = false)) },
+                    )
+                }
             }
         }
         if (rememberWindowShape().twoPane) {
@@ -145,4 +189,36 @@ fun EditProfileScreen() {
             }
         }
     }
+}
+
+/** Eingabefeld auf der Fläche einer Gruppe: ohne eigenen Rahmen und Hintergrund, beim Bearbeiten unten eine Linie. */
+@Composable
+private fun ProfileField(
+    value: TextFieldValue,
+    onValueChange: (TextFieldValue) -> Unit,
+    icon: ImageVector,
+    label: String,
+    supporting: String,
+    singleLine: Boolean,
+    placeholder: String? = null,
+) {
+    TextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label) },
+        placeholder = placeholder?.let { { Text(it) } },
+        leadingIcon = { Icon(icon, null) },
+        supportingText = { Text(supporting) },
+        singleLine = singleLine,
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = Color.Transparent,
+            unfocusedContainerColor = Color.Transparent,
+            disabledContainerColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent,
+            disabledIndicatorColor = Color.Transparent,
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp),
+    )
 }

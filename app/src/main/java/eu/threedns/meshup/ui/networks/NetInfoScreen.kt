@@ -24,7 +24,6 @@ import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.NotificationsOff
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -58,6 +57,10 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.threedns.meshup.R
+import eu.threedns.meshup.ui.components.SettingsGroup
+import eu.threedns.meshup.ui.components.SettingsGroupTitle
+import eu.threedns.meshup.ui.components.SettingsRow
+import eu.threedns.meshup.ui.components.SettingsSwitch
 import eu.threedns.meshup.data.db.ConversationType
 import eu.threedns.meshup.data.db.GroupMemberEntity
 import eu.threedns.meshup.networks.NetAvatars
@@ -307,101 +310,53 @@ fun NetInfoScreen(id: String) {
                             stringResource(R.string.net_info_bridge, it),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 8.dp),
                         )
                     }
-                    HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
                 }
             }
             item(key = "settings") {
-                Column(Modifier.fillMaxWidth()) {
-                    // Sprachanruf über die Bridge (Stufe 3) – im Einzelchat bzw. aus der Info eines Kontakts mit Einzelchat.
-                    val callChat = (conv ?: dm)?.takeIf { callBridges.isNotEmpty() && networks.canCall(it) }
-                    if (callChat != null) {
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clickable {
+                // Sprachanruf über die Bridge (Stufe 3) – im Einzelchat bzw. aus der Info eines Kontakts mit Einzelchat.
+                val callChat = (conv ?: dm)?.takeIf { callBridges.isNotEmpty() && networks.canCall(it) }
+                if (callChat != null || conv != null || dm != null || chatForFavorite != null) {
+                    SettingsGroup {
+                        if (callChat != null) {
+                            SettingsRow(
+                                stringResource(R.string.net_call_action, networkName),
+                                icon = Icons.Outlined.Call,
+                                onClick = {
                                     val error = container.calls.startNetCall(callChat)
                                     if (error != null) {
                                         scope.launch { snackbar.showSnackbar(error) }
                                     } else {
                                         context.startActivity(eu.threedns.meshup.call.CallActivity.intent(context, null))
                                     }
-                                }
-                                .padding(horizontal = 20.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(Icons.Outlined.Call, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Spacer(Modifier.width(28.dp))
-                            Text(stringResource(R.string.net_call_action, networkName), style = MaterialTheme.typography.bodyLarge)
+                                },
+                            )
                         }
-                    }
-                    if (conv != null) {
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clickable { scope.launch { repo.setMuted(conv.id, !conv.muted) } }
-                                .padding(horizontal = 20.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(Icons.Outlined.NotificationsOff, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Spacer(Modifier.width(28.dp))
-                            Text(stringResource(R.string.net_info_mute), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                            Switch(checked = conv.muted, onCheckedChange = { scope.launch { repo.setMuted(conv.id, it) } })
+                        if (conv != null) {
+                            SettingsSwitch(stringResource(R.string.net_info_mute), null, conv.muted, icon = Icons.Outlined.NotificationsOff) {
+                                scope.launch { repo.setMuted(conv.id, it) }
+                            }
+                            // Im Netz archiviert (MeshUp zeigt den Chat trotzdem in der Liste).
+                            SettingsSwitch(stringResource(R.string.net_info_archived, networkName), null, conv.netArchived, icon = Icons.Outlined.Archive) {
+                                scope.launch { networks.setChatArchived(conv, it) }
+                            }
+                        } else if (dm != null) {
+                            SettingsRow(stringResource(R.string.net_info_open_chat), icon = Icons.AutoMirrored.Outlined.Chat, onClick = { nav.open(Chat(dm.id)) })
                         }
-                        // Im Netz archiviert (MeshUp zeigt den Chat trotzdem in der Liste).
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clickable { scope.launch { networks.setChatArchived(conv, !conv.netArchived) } }
-                                .padding(horizontal = 20.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(Icons.Outlined.Archive, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Spacer(Modifier.width(28.dp))
-                            Text(stringResource(R.string.net_info_archived, networkName), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                            Switch(checked = conv.netArchived, onCheckedChange = { scope.launch { networks.setChatArchived(conv, it) } })
-                        }
-                    } else if (dm != null) {
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clickable { nav.open(Chat(dm.id)) }
-                                .padding(horizontal = 20.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(Icons.AutoMirrored.Outlined.Chat, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Spacer(Modifier.width(28.dp))
-                            Text(stringResource(R.string.net_info_open_chat), style = MaterialTheme.typography.bodyLarge)
-                        }
-                    }
-                    chatForFavorite?.let { fav ->
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clickable { scope.launch { repo.setFavorite(fav.id, !fav.favorite) } }
-                                .padding(horizontal = 20.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(if (fav.favorite) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Spacer(Modifier.width(28.dp))
-                            Text(
+                        chatForFavorite?.let { fav ->
+                            SettingsRow(
                                 stringResource(if (fav.favorite) R.string.contacts_remove_from_favorites else R.string.contacts_add_to_favorites),
-                                style = MaterialTheme.typography.bodyLarge,
+                                icon = if (fav.favorite) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,
+                                onClick = { scope.launch { repo.setFavorite(fav.id, !fav.favorite) } },
                             )
                         }
                     }
                 }
             }
             if (group && (members.isNotEmpty() || options.invite)) {
-                item(key = "participants") {
-                    Text(
-                        stringResource(R.string.net_info_participants),
-                        style = MaterialTheme.typography.titleSmall,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
-                    )
-                }
+                item(key = "participants") { SettingsGroupTitle(stringResource(R.string.net_info_participants)) }
                 if (options.invite && conv != null) {
                     item(key = "add") { NetAddMembersRow { nav.open(NetAddMembers(conv.id)) } }
                 }

@@ -88,6 +88,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.threedns.meshup.R
+import eu.threedns.meshup.ui.components.SettingsGroup
+import eu.threedns.meshup.ui.components.SettingsGroupTitle
+import eu.threedns.meshup.ui.components.rowInset
+import eu.threedns.meshup.ui.components.settingsItemSurface
 import eu.threedns.meshup.call.CallActivity
 import eu.threedns.meshup.crypto.SafetyNumber
 import eu.threedns.meshup.crypto.hexToBytes
@@ -238,16 +242,20 @@ fun ContactInfoScreen(key: String) {
                     Spacer(Modifier.height(8.dp))
                 }
 
-                if (!contact?.about.isNullOrBlank()) {
-                    InfoRow(Icons.Outlined.Info, contact?.about ?: "", stringResource(R.string.contacts_about))
-                }
-                if (contact?.saved != true) {
-                    InfoRow(Icons.Outlined.PersonAdd, stringResource(R.string.contacts_add_to_contacts), tint = MaterialTheme.colorScheme.primary) {
-                        scope.launch { repo.addContact(key, contact?.name ?: "", verified = false) }
+                if (!contact?.about.isNullOrBlank() || contact?.saved != true) {
+                    SettingsGroup(padTop = false) {
+                        if (!contact?.about.isNullOrBlank()) {
+                            InfoRow(Icons.Outlined.Info, contact?.about ?: "", stringResource(R.string.contacts_about))
+                        }
+                        if (contact?.saved != true) {
+                            InfoRow(Icons.Outlined.PersonAdd, stringResource(R.string.contacts_add_to_contacts), tint = MaterialTheme.colorScheme.primary) {
+                                scope.launch { repo.addContact(key, contact?.name ?: "", verified = false) }
+                            }
+                        }
                     }
                 }
-                Divider()
 
+                SettingsGroup {
                 MediaStrip(thumbs, media.size, onAll = { nav.open(MediaGallery(key, name)) }) { m ->
                     if (m.kind == MessageKind.IMAGE) m.mediaPath?.let { nav.open(ImageViewer(it, name, m.id)) } else nav.open(MediaGallery(key, name))
                 }
@@ -256,7 +264,9 @@ fun ContactInfoScreen(key: String) {
                     stringResource(R.string.star_title),
                     if (starred > 0) "$starred" else stringResource(R.string.star_none),
                 ) { nav.open(eu.threedns.meshup.ui.nav.Starred(key)) }
+                }
 
+                SettingsGroup {
                 InfoSwitch(
                     Icons.Outlined.NotificationsOff,
                     stringResource(R.string.contacts_mute),
@@ -297,15 +307,15 @@ fun ContactInfoScreen(key: String) {
                         repo.setFavorite(key, !favorite)
                     }
                 }
-                Divider()
+                }
 
-                SectionLabel(
+                SettingsGroup(
                     if (groups.isEmpty()) {
                         stringResource(R.string.contacts_no_common_groups)
                     } else {
                         pluralStringResource(R.plurals.contacts_common_groups, groups.size, groups.size)
                     },
-                )
+                ) {
                 InfoRow(Icons.Outlined.Groups, stringResource(R.string.contacts_create_group_with, name), circle = true) {
                     nav.open(SelectMembers(preselected = listOf(key)))
                 }
@@ -321,10 +331,9 @@ fun ContactInfoScreen(key: String) {
                 }
                 groups.forEach { g ->
                     Row(
-                        Modifier
-                            .fillMaxWidth()
+                        settingsItemSurface()
                             .clickable { nav.open(GroupInfo(g.id)) }
-                            .padding(horizontal = 20.dp, vertical = 10.dp),
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Avatar(g.avatarPath, 44.dp, group = true)
@@ -332,8 +341,9 @@ fun ContactInfoScreen(key: String) {
                         Text(g.title ?: stringResource(R.string.contacts_group), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                Divider()
+                }
 
+                SettingsGroup {
                 val danger = MaterialTheme.colorScheme.error
                 InfoRow(Icons.Outlined.DeleteSweep, stringResource(R.string.contacts_clear_chat), tint = danger) { confirmClear = true }
                 InfoRow(
@@ -345,6 +355,7 @@ fun ContactInfoScreen(key: String) {
                 }
                 if (contact?.saved == true) {
                     InfoRow(Icons.Outlined.PersonRemove, stringResource(R.string.contacts_delete_contact), tint = danger) { scope.launch { repo.deleteContact(key) } }
+                }
                 }
                 Spacer(Modifier.height(32.dp))
             }
@@ -621,10 +632,9 @@ fun InfoRow(
     onClick: (() -> Unit)? = null,
 ) {
     Row(
-        Modifier
-            .fillMaxWidth()
+        settingsItemSurface()
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 20.dp, vertical = 14.dp),
+            .padding(horizontal = rowInset(), vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (circle) {
@@ -652,10 +662,9 @@ fun InfoRow(
 @Composable
 fun InfoSwitch(icon: ImageVector, title: String, subtitle: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(
-        Modifier
-            .fillMaxWidth()
+        settingsItemSurface()
             .clickable { onChange(!checked) }
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .padding(start = rowInset(), end = rowInset(), top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.width(44.dp), contentAlignment = Alignment.CenterStart) {
@@ -670,29 +679,20 @@ fun InfoSwitch(icon: ImageVector, title: String, subtitle: String?, checked: Boo
     }
 }
 
+/** Titel über einer Gruppe im Profil (wie in den Einstellungen). */
 @Composable
-fun SectionLabel(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 4.dp),
-    )
-}
-
-@Composable
-private fun Divider() {
-    HorizontalDivider(Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant)
-}
+fun SectionLabel(text: String) = SettingsGroupTitle(text)
 
 /** „Medien, Links und Doks" mit Anzahl und einer Reihe Vorschaubilder. */
 @Composable
 fun MediaStrip(thumbs: List<MessageEntity>, total: Int, onAll: () -> Unit, onOpen: (MessageEntity) -> Unit) {
+    val inset = rowInset()
+    Column(settingsItemSurface()) {
     Row(
         Modifier
             .fillMaxWidth()
             .clickable(onClick = onAll)
-            .padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 8.dp),
+            .padding(start = inset, end = 12.dp, top = 12.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(stringResource(R.string.contacts_media_links_docs), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
@@ -700,7 +700,7 @@ fun MediaStrip(thumbs: List<MessageEntity>, total: Int, onAll: () -> Unit, onOpe
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     if (thumbs.isNotEmpty()) {
-        LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        LazyRow(contentPadding = PaddingValues(horizontal = inset), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             items(thumbs.take(20), key = { it.id }) { m ->
                 val thumb = rememberLocalImage(m.mediaPath, 300)
                 Box(
@@ -717,7 +717,8 @@ fun MediaStrip(thumbs: List<MessageEntity>, total: Int, onAll: () -> Unit, onOpe
                 }
             }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(12.dp))
+    }
     }
 }
 

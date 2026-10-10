@@ -72,6 +72,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.threedns.meshup.R
+import eu.threedns.meshup.ui.components.SettingsGroup
+import eu.threedns.meshup.ui.components.SettingsSegment
+import eu.threedns.meshup.ui.components.settingsItemSurface
+import androidx.compose.foundation.lazy.itemsIndexed
 import eu.threedns.meshup.data.Broadcasts
 import eu.threedns.meshup.data.ChatRepository
 import eu.threedns.meshup.data.db.ContactEntity
@@ -365,19 +369,23 @@ fun BroadcastInfoScreen(broadcastId: String) {
                 }
             }
             item(key = "starred") {
-                InfoRow(
-                    Icons.Outlined.StarOutline,
-                    stringResource(R.string.star_title),
-                    if (starred > 0) "$starred" else stringResource(R.string.star_none),
-                ) { nav.open(eu.threedns.meshup.ui.nav.Starred(broadcastId)) }
-            }
-            item(key = "section") {
-                SectionLabel(pluralStringResource(R.plurals.bc_recipients, members.size, members.size))
-                InfoRow(Icons.Outlined.PersonAddAlt, stringResource(R.string.bc_edit_recipients), circle = true) {
-                    nav.open(NewBroadcast(editId = broadcastId))
+                SettingsGroup(padTop = false) {
+                    InfoRow(
+                        Icons.Outlined.StarOutline,
+                        stringResource(R.string.star_title),
+                        if (starred > 0) "$starred" else stringResource(R.string.star_none),
+                    ) { nav.open(eu.threedns.meshup.ui.nav.Starred(broadcastId)) }
                 }
             }
-            items(sorted, key = { it.memberKey }) { m ->
+            item(key = "section") {
+                SettingsGroup(pluralStringResource(R.plurals.bc_recipients, members.size, members.size), modifier = Modifier.padding(bottom = 12.dp)) {
+                    InfoRow(Icons.Outlined.PersonAddAlt, stringResource(R.string.bc_edit_recipients), circle = true) {
+                        nav.open(NewBroadcast(editId = broadcastId))
+                    }
+                }
+            }
+            itemsIndexed(sorted, key = { _, it -> it.memberKey }) { index, m ->
+                SettingsSegment(index, sorted.size) {
                 RecipientRow(
                     contact = byKey[m.memberKey],
                     name = nameOf(m),
@@ -391,10 +399,13 @@ fun BroadcastInfoScreen(broadcastId: String) {
                         }
                     },
                 )
+                }
             }
             item(key = "hint") { DeliveryHint(Modifier.padding(16.dp)) }
             item(key = "delete") {
-                InfoRow(Icons.Filled.Delete, stringResource(R.string.bc_delete), tint = MaterialTheme.colorScheme.error) { confirmDelete = true }
+                SettingsGroup(padTop = false) {
+                    InfoRow(Icons.Filled.Delete, stringResource(R.string.bc_delete), tint = MaterialTheme.colorScheme.error) { confirmDelete = true }
+                }
                 Spacer(Modifier.height(32.dp))
             }
         }
@@ -469,10 +480,9 @@ private fun RecipientRow(
     var menu by remember { mutableStateOf(false) }
     Box {
         Row(
-            Modifier
-                .fillMaxWidth()
+            settingsItemSurface()
                 .clickable { menu = true }
-                .padding(horizontal = 20.dp, vertical = 8.dp),
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Avatar(contact?.avatarPath, 44.dp, name = name, colorKey = key)
