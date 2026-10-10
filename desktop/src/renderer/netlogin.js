@@ -224,12 +224,25 @@ const MeshNetLogin = (() => {
   api.onEvent((m) => {
     if (m && m.e === 'netLogins') update(m);
   });
+  // Je Sitzung einmal – und nur, wenn das Handy den Stand nicht ohnehin gleich schickt (Stufe 27, sessionpush.js). Bisher
+  // kam die Anfrage bei jeder Änderung des Zustands.
+  let loadedFor;
+  const connected = (st) => {
+    const since = st.link?.since ?? null;
+    if (since === loadedFor) return;
+    loadedFor = since;
+    if (window.MeshSessionPush) window.MeshSessionPush.need('netLogins', since, load);
+    else load();
+  };
   api.onState((st) => {
-    if (st && st.connected) load();
-    else update({ networks: [], active: [] });
+    if (st && st.connected) connected(st);
+    else {
+      loadedFor = undefined;
+      update({ networks: [], active: [] });
+    }
   });
   api.state().then((st) => {
-    if (st && st.connected) load();
+    if (st && st.connected) connected(st);
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && open) close();

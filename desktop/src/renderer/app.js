@@ -6,7 +6,7 @@
    MeshNotify, MeshMotion, pollEnded, pollStatus, schedulePollRender, locreqState, locreqUntil, scheduleLocreqRender, locreqConfirm,
    MeshEmoticons, chatRowMenuButton, onChatRowContextMenu, onChatRowMenuKey, MeshImageFile, callDuration, MeshNetCaps,
    videoNoteEl, sweepVideoNotes, MeshVideoNoteState, MeshMentions, attachMentionSuggest, setFieldMentions, fieldMentions, openMention, openSenderInfo, MeshAudioDevices,
-   MeshMediaLoad, MeshLocalCap */
+   MeshMediaLoad, MeshLocalCap, MeshSessionPush */
 
 /*
  * Oberfläche von MeshUp am Computer. Alle Daten kommen per RPC vom Handy (window.meshup.rpc);
@@ -3430,23 +3430,38 @@ function onChats(chats) {
   if (S.open && S.focused && currentChat()?.unread > 0) markRead();
 }
 
+/**
+ * Neue Sitzung: Profil laden, Chatliste und Anrufliste nur, wenn das Handy sie nicht ohnehin gleich schickt
+ * (sessionpush.js) – vorher kam jede doppelt.
+ */
 async function loadAll() {
+  const since = S.session;
+  MeshSessionPush.need('chats', since, () => loadChats());
+  // Anrufliste (Stufe 16) im Hintergrund – für den Zähler verpasster Anrufe an der Leiste.
+  MeshSessionPush.need('calls', since, () => loadCalls(true));
+  try {
+    S.profile = await api.rpc('profile');
+    renderSidebar();
+    // Der offene Chat kommt am Handy wieder dazu – im Hintergrund erst beim Sichtbarwerden und nie als gelesen.
+    if (S.open) reopenChat();
+    else renderComposer();
+  } catch (e) {
+    MeshBoot.done();
+    toast(t('load_failed', { error: errorText(e) }));
+  }
+}
+
+/** Chatliste anfragen (das Handy hat sie nach dem Verbinden nicht geschickt bzw. die Oberfläche hat es verpasst). */
+async function loadChats() {
   const seq = S.chatsSeq;
   try {
-    const [profile, chats] = await Promise.all([api.rpc('profile'), api.rpc('chats')]);
-    S.profile = profile;
+    const chats = await api.rpc('chats');
     // Inzwischen kam eine Liste per Ereignis – sie ist mindestens so neu wie diese Antwort (sonst wüsste die
     // Oberfläche kurz einen älteren Stand: schon Gelesenes als ungelesen, eine zweite Benachrichtigung).
     if (S.chatsSeq === seq) {
       S.chatsSeq++;
       onChats(chats.chats);
     }
-    renderSidebar();
-    // Der offene Chat kommt am Handy wieder dazu – im Hintergrund erst beim Sichtbarwerden und nie als gelesen.
-    if (S.open) reopenChat();
-    else renderComposer();
-    // Anrufliste (Stufe 16) im Hintergrund – für den Zähler verpasster Anrufe an der Leiste.
-    loadCalls(true);
   } catch (e) {
     MeshBoot.done();
     toast(t('load_failed', { error: errorText(e) }));
@@ -3570,8 +3585,8 @@ function onState(st) {
   if (fresh) {
     if (st.link?.since) S.notifier.connected(st.link.since);
     loadAll();
-    // Laufende Live-Standorte (Stufe 24, map.js): „Live-Standorte“ im Menü und die Karte.
-    loadLiveMap();
+    // Laufende Live-Standorte (Stufe 24, maplive.js): „Live-Standorte“ im Menü und die Karte – schickt das Handy selbst.
+    MeshSessionPush.need('liveMap', S.session, loadLiveMap);
   }
 }
 

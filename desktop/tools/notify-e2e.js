@@ -438,6 +438,18 @@ async function main() {
     const shown = requests.find((r) => r.t === 'open');
     check('Sichtbar geworden: Chat wieder geöffnet mit read: false (Fenster nicht vorn)', shown?.chat === 'bb22' && shown.read === false && !askedNew.includes('read'), JSON.stringify(shown));
     await page.eval('delete document.visibilityState; delete window.__testHidden; true');
+
+    // ------------------------------------------------------------ Was das Handy selbst schickt, nicht doppelt anfragen
+    // Wie die App: gleich nach dem Verbinden Chatliste und Notrufe als Ereignis (DesktopBridge.run) – die Oberfläche fragt
+    // sie dann nicht noch einmal an; was ausbleibt (Anrufliste, Live-Standorte), fragt sie nach kurzem Warten.
+    askedNew.length = 0;
+    phone = await connectPhone({ address: `127.0.0.1:${port}`, desktopKey: link.key, identity, secret: null, name: 'Simuliertes Handy', handler: recording });
+    phone.send({ t: 'event', e: 'chats', chats });
+    phone.send({ t: 'event', e: 'sos', alerts: [] });
+    await waitFor('Profil nach dem Verbinden', () => askedNew.includes('profile'), 10000).catch(() => null);
+    await sleep(3500);
+    check('Neu verbunden: Chatliste und Notrufe nicht doppelt angefragt (kamen als Ereignis)', !askedNew.includes('chats') && !askedNew.includes('sosAlerts'), askedNew.join(', '));
+    check('… was nicht kam, nach kurzem Warten je einmal', askedNew.filter((t) => t === 'liveMap').length === 1 && askedNew.filter((t) => t === 'netLogins').length === 1, askedNew.join(', '));
     check('Keine Fehler in der Oberfläche', page.problems.length === 0, page.problems.slice(0, 3).join(' | '));
   } catch (e) {
     check('Ablauf ohne Ausnahme', false, e.message);
