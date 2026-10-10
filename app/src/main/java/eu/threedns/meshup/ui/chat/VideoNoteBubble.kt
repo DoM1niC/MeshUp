@@ -28,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -76,6 +77,11 @@ import eu.threedns.meshup.ui.components.rememberLocalImage
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.theme.MeshTheme
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.runtime.snapshotFlow
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 
 /** Zeigt der Chat [row] als Videonotiz (rund, ohne Blase)? Gelöschte und „Einmal ansehen“ bleiben in der Blase. */
 internal fun isVideoNote(row: MessageRow): Boolean {
@@ -310,13 +316,21 @@ fun rememberVideoNotePlayback(): VideoNotePlayback {
     DisposableEffect(playback) {
         onDispose { playback.release() }
     }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     playback.player?.let { player ->
         // Mit Ton halten Musik und Sprachnachrichten an (und umgekehrt); stumm in Schleife zählt nicht als Tonquelle.
         SingleSoundSource(player, muted = !playback.loud)
-        LaunchedEffect(player) {
-            while (true) {
-                playback.tick()
-                delay(if (playback.loud && playback.playing) 80 else 400)
+        // Stelle und Länge braucht nur die Notiz, die mit Ton läuft (Ring und Zeit) – stumm in Schleife zeigt sie die Länge.
+        // Also nur dann ticken, und nur solange der Chat zu sehen ist (nicht im Hintergrund weiter).
+        LaunchedEffect(player, lifecycle) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                snapshotFlow { playback.loud && playback.playing }.collectLatest { ticking ->
+                    playback.tick()
+                    while (ticking) {
+                        delay(80)
+                        playback.tick()
+                    }
+                }
             }
         }
     }
@@ -356,6 +370,8 @@ internal fun VideoNoteBubble(
     val length = Format.duration(m.mediaDuration)
     val label = stringResource(R.string.video_note_label, length)
     val playLabel = stringResource(if (loud && playback.playing) R.string.video_note_pause else R.string.video_note_play)
+    // Mit Ton zeigt die Zeit die Stelle – sekundengenau gelesen (sie tickt alle 80 ms); die übrigen Notizen lesen sie gar nicht.
+    val loudSecond = if (loud) remember(playback) { derivedStateOf { ((playback?.position ?: 0L) / 1000).toInt() } }.value else 0
 
     Column(
         horizontalAlignment = if (m.outgoing) Alignment.End else Alignment.Start,
@@ -441,7 +457,7 @@ internal fun VideoNoteBubble(
                             unsent -> stringResource(R.string.resend_not_sent)
                             file != null && !ready && downloading -> transferText(file, transfer)
                             file != null && !ready -> Format.bytes(file.size)
-                            else -> Format.duration(VideoNotes.clockMs(loud, playback?.position ?: 0L, m.mediaDuration.toLong()).toInt())
+                            else -> Format.duration(VideoNotes.clockMs(loud, loudSecond * 1000L, m.mediaDuration.toLong()).toInt())
                         },
                         color = Color.White,
                         fontSize = 12.sp,
@@ -450,10 +466,11 @@ internal fun VideoNoteBubble(
                 }
             }
             if (loud) {
-                val at = VideoNotes.progress(playback.position, playback.duration.takeIf { it > 0 } ?: m.mediaDuration.toLong())
                 val ringColor = colors.unreadBadge
                 val track = chip.copy(alpha = 0.6f)
                 Canvas(Modifier.size(diameter + RingSpace * 2)) {
+                    // Stelle erst beim Zeichnen gelesen: Der Ring läuft, ohne dass sich die Blase neu zusammensetzt.
+                    val at = VideoNotes.progress(playback.position, playback.duration.takeIf { it > 0 } ?: m.mediaDuration.toLong())
                     val stroke = 3.dp.toPx()
                     val inset = stroke / 2
                     val arcSize = Size(size.width - stroke, size.height - stroke)

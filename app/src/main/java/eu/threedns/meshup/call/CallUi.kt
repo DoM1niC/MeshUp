@@ -63,7 +63,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -251,11 +251,15 @@ internal fun CallAvatar(path: String?, name: String, pulse: Boolean, size: Dp = 
     Box(contentAlignment = Alignment.Center, modifier = Modifier.size(size + 36.dp)) {
         if (pulse) {
             val transition = rememberInfiniteTransition(label = "pulse")
-            val scale by transition.animateFloat(0.86f, 1f, infiniteRepeatable(tween(1000), RepeatMode.Reverse), label = "s")
+            val scale = transition.animateFloat(0.86f, 1f, infiniteRepeatable(tween(1000), RepeatMode.Reverse), label = "s")
+            // Erst beim Zeichnen gelesen: Der Ring pulsiert, ohne dass sich der Anrufbildschirm in jedem Bild neu zusammensetzt.
             Box(
                 Modifier
                     .size(size + 36.dp)
-                    .scale(scale)
+                    .graphicsLayer {
+                        scaleX = scale.value
+                        scaleY = scale.value
+                    }
                     .clip(CircleShape)
                     .background(MeshTheme.accent.a300.copy(alpha = 0.14f)),
             )
@@ -331,15 +335,20 @@ internal fun CallButton(
         modifier.alpha(if (!enabled || unavailable) 0.38f else 1f),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        // Wippen nur beim Zeichnen gelesen (graphicsLayer), nicht in der Zusammensetzung.
         val bounce = if (pulse) {
             val transition = rememberInfiniteTransition(label = "pulse")
-            transition.animateFloat(1f, 1.08f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "b").value
+            transition.animateFloat(1f, 1.08f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "b")
         } else {
-            1f
+            null
         }
         Box(
             Modifier
-                .scale(bounce)
+                .graphicsLayer {
+                    val s = bounce?.value ?: 1f
+                    scaleX = s
+                    scaleY = s
+                }
                 .size(size)
                 .clip(CircleShape)
                 .background(background)
