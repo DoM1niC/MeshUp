@@ -26,6 +26,17 @@
   /** GIF? Geht unverändert als Datei (als Foto rechnete das Handy ein JPEG-Standbild daraus) und läuft in der Blase. */
   const isGif = (mime) => mimeOf(mime) === 'image/gif';
 
+  /** Bis zu dieser Größe lädt die Blase ein GIF ganz und spielt es ab; größere zeigen das Vorschaubild (Vollbild: animiert). */
+  const GIF_INLINE_MAX = 8 * 1024 * 1024;
+
+  /**
+   * GIF, das die Blase selbst abspielt: liegt ganz auf dem Handy (die Datei kommt über fileInfo/fileChunk – „media“ liefert
+   * für Dateien nur das Vorschaubild) und ist nicht zu groß.
+   */
+  function inlineGif(file) {
+    return !!file && isGif(file.mime) && file.complete === true && (Number(file.size) || 0) <= GIF_INLINE_MAX;
+  }
+
   /** Bild-MIME? (image/…, auch Formate, die der Browser nicht anzeigt – dafür gibt es das Vorschaubild.) */
   function isImageMime(mime) {
     return /^image\/[\w.+-]+$/.test(mimeOf(mime));
@@ -47,10 +58,11 @@
   /**
    * Datei-Nachricht, die als Bild erscheint: Bild-MIME und – wie in der App – ein Vorschaubild vom Handy (ohne bleibt
    * es die Dateizeile mit Typ und Größe). Gelöscht bzw. „Einmal ansehen“ nie. So kommen Fotos in „Original“ an: Das
-   * Handy schickt sie unverändert als Datei (DesktopApi.sendItems, wie die App).
+   * Handy schickt sie unverändert als Datei (DesktopApi.sendItems, wie die App). Ein GIF ohne Vorschaubild nur, wenn die
+   * Blase es selbst abspielen kann (inlineGif) – sonst bliebe sie leer.
    */
   function showsAsImage(m) {
-    return !!m && m.kind === KIND_FILE && !m.deleted && !m.viewOnce && !!m.file && (m.file.thumb === true || isGif(m.file.mime)) && isImageMime(m.file.mime);
+    return !!m && m.kind === KIND_FILE && !m.deleted && !m.viewOnce && !!m.file && (m.file.thumb === true || inlineGif(m.file)) && isImageMime(m.file.mime);
   }
 
   /** Vollbild aus der Datei selbst: liegt sie ganz auf dem Handy und kann der Browser das Format anzeigen? */
@@ -91,5 +103,5 @@
     return w > 0 && h > 0 ? Math.min(1.9, Math.max(0.6, w / h)) : 1;
   }
 
-  return { KIND_FILE, QUALITIES, isImageMime, isGif, attachmentKind, showsAsImage, fullImage, defaultQuality, copySource, needsPng, ratio };
+  return { KIND_FILE, QUALITIES, GIF_INLINE_MAX, isImageMime, isGif, inlineGif, attachmentKind, showsAsImage, fullImage, defaultQuality, copySource, needsPng, ratio };
 });

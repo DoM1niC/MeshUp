@@ -1,5 +1,5 @@
 'use strict';
-/* global api, S, h, icon, t, toast, errorText, bytes, loadMedia, saveMessageFile, openMessageFile, fetchToPhone, phoneProgress,
+/* global api, S, h, icon, t, toast, errorText, bytes, loadMedia, lazyImage, saveMessageFile, openMessageFile, fetchToPhone, phoneProgress,
    pauseVideos, downloadBar, speedLabel, VOICE_SPEEDS, MeshMusicInfo, setImageSource, MeshAudioDevices */
 
 /*
@@ -57,13 +57,12 @@ function musicEl(m) {
   // Cover aus den Tags (neuere Apps) bzw. das Vorschaubild, das der Absender mitschickte (auch ältere Apps).
   const coverParams = info.cover ? { message: m.id, cover: true } : f.thumb ? { message: m.id, thumb: true } : null;
   if (coverParams) {
-    loadMedia(`${m.id}#${info.cover ? 'cover' : 'thumb'}`, coverParams)
-      .then((url) => {
-        const img = h('img', { alt: t('music_cover'), draggable: 'false' });
-        setImageSource(img, url);
-        cover.replaceChildren(img);
-      })
-      .catch(() => {});
+    const key = `${m.id}#${info.cover ? 'cover' : 'thumb'}`;
+    lazyImage(cover, key, () => loadMedia(key, coverParams, { urgent: false }), (url) => {
+      const img = h('img', { alt: t('music_cover'), draggable: 'false' });
+      setImageSource(img, url);
+      cover.replaceChildren(img);
+    });
   }
   const title = MI.title(info.title, name);
   const btn = h('button', { class: 'play', title: t('play') }, icon('play'));

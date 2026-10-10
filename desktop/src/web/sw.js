@@ -24,7 +24,8 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('meshup-web') && k !== CACHE).map((k) => caches.delete(k))))
+      // Nur alte Gerüste (meshup-web-<Prüfsumme>) – die Profilbilder (meshup-web-avatars, src/web/avatars.js) bleiben.
+      .then((keys) => Promise.all(keys.filter((k) => /^meshup-web-[0-9a-f]{12}$/.test(k) && k !== CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });

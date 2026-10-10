@@ -1,5 +1,5 @@
 'use strict';
-/* global api, S, h, icon, t, duration, loadMedia, setImageSource, phoneProgress, fetchToPhone, pauseVideos, pauseMusic,
+/* global api, S, h, icon, t, duration, loadMedia, lazyImage, setImageSource, phoneProgress, fetchToPhone, pauseVideos, pauseMusic,
    senderEl, reactionsEl, noteHeadEl, broadcastMark, statusTick, fmtTime, MeshVideoNoteState, MeshVideoState */
 
 /*
@@ -63,7 +63,7 @@ function noteBox(m) {
     e.preventDefault();
     tapNote(wrap);
   });
-  if (m.file?.thumb) loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true }).then((url) => setImageSource(img, url)).catch(() => {});
+  if (m.file?.thumb) lazyImage(wrap, `${m.id}#thumb`, () => loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true }, { urgent: false }), (url) => setImageSource(img, url));
   wrap._m = m;
   syncNote(wrap, m);
   observeNote(wrap);

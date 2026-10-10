@@ -1470,7 +1470,8 @@ internal class DesktopApi(
                 JsonObject(media(m.mediaPath, CardFiles.mime(m.kind)) + obj("name" to CardFiles.exportName(m.kind, m.text, AppTexts)))
             request.bool("thumb") == true -> media(m.mediaPath, "image/jpeg")
             request.bool("cover") == true -> coverMedia(m)
-            m.kind == MessageKind.IMAGE -> media(m.mediaPath, "image/jpeg")
+            // preview (ohne neue Stufe): verkleinert für Blase, Album und Übersicht; ältere Computer fragen ohne.
+            m.kind == MessageKind.IMAGE -> request.int("preview")?.let { previewMedia(m, it) } ?: media(m.mediaPath, "image/jpeg")
             m.kind == MessageKind.VOICE && m.mediaPath == null && m.fileId != null -> {
                 // Lange Sprachnachricht, noch nicht auf dem Handy: dort laden, der Computer fragt später erneut.
                 transfers.startDownload(m.fileId)
@@ -1478,6 +1479,50 @@ internal class DesktopApi(
             }
             m.kind == MessageKind.VOICE -> media(m.mediaPath, "audio/ogg")
             else -> fail(R.string.desktop_error_phone_only)
+        }
+    }
+
+    /**
+     * Verkleinertes Foto für Blase, Album, Zitat und Übersicht am Computer – „media“ mit `preview` = längste Seite in Pixeln
+     * (ohne neue Stufe; ältere Handys überlesen es und schicken das Foto, so wie das Vollbild es ohnehin holt). JPEG, richtig
+     * gedreht ([OrientedImages]) und im Cache gemerkt (höchstens [PREVIEW_CACHE_BYTES], älteste gehen); ist das Foto nicht
+     * größer, das Foto selbst.
+     */
+    private suspend fun previewMedia(m: MessageEntity, side: Int): JsonObject {
+        val path = m.mediaPath ?: fail(R.string.desktop_error_file_missing)
+        val max = side.coerceIn(PREVIEW_MIN_SIDE, PREVIEW_MAX_SIDE)
+        val file = withContext(Dispatchers.IO) {
+            val source = File(path)
+            if (!source.isFile) return@withContext null
+            val header = runCatching { OrientedImages.header(source) }.getOrNull()
+            if (header != null && maxOf(header.width, header.height) <= max) return@withContext source
+            val dir = File(context.cacheDir, PREVIEW_DIR).apply { mkdirs() }
+            val target = File(dir, "${source.nameWithoutExtension}_$max.jpg")
+            if (target.isFile && target.lastModified() >= source.lastModified()) return@withContext target
+            val bitmap = runCatching { OrientedImages.decode(source, max) }.getOrNull() ?: return@withContext source
+            val tmp = File(dir, "${target.name}.tmp")
+            try {
+                FileOutputStream(tmp).use { bitmap.compress(Bitmap.CompressFormat.JPEG, PREVIEW_QUALITY, it) }
+            } finally {
+                bitmap.recycle()
+            }
+            if (!tmp.renameTo(target)) {
+                tmp.delete()
+                return@withContext source
+            }
+            prunePreviews(dir)
+            target
+        } ?: fail(R.string.desktop_error_file_missing)
+        return media(file.path, "image/jpeg")
+    }
+
+    /** Verkleinerte Fotos höchstens [PREVIEW_CACHE_BYTES]: die zuletzt geschriebenen bleiben. */
+    private fun prunePreviews(dir: File) {
+        val files = dir.listFiles { f -> f.isFile && f.name.endsWith(".jpg") }?.sortedByDescending { it.lastModified() } ?: return
+        var total = 0L
+        for (f in files) {
+            total += f.length()
+            if (total > PREVIEW_CACHE_BYTES) f.delete()
         }
     }
 
@@ -2711,6 +2756,13 @@ internal class DesktopApi(
         private const val AROUND_MARGIN = 30
         private const val MAX_AROUND = 2000
         private const val MAX_MEDIA = 8 * 1024 * 1024
+
+        /** Verkleinerte Fotos für den Computer („media“ mit preview): Grenzen der längsten Seite, Qualität, Ablage. */
+        private const val PREVIEW_MIN_SIDE = 64
+        private const val PREVIEW_MAX_SIDE = 1600
+        private const val PREVIEW_QUALITY = 82
+        private const val PREVIEW_DIR = "desktop-previews"
+        private const val PREVIEW_CACHE_BYTES = 64L * 1024 * 1024
         private const val CHUNK_WAIT_MS = 10_000L
         private const val CHUNK_WAIT_STEP_MS = 500L
         private const val MAX_UPLOAD_CHUNK = 4 * 1024 * 1024

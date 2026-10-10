@@ -34,6 +34,13 @@ test('Blase: Datei mit Bild-MIME und Vorschaubild erscheint als Bild (Original g
   assert.equal(F.showsAsImage(fileMsg({ mime: 'image/heic' })), true, 'HEIC: Vorschaubild vom Handy, auch wenn der Browser die Datei nicht anzeigt');
   assert.equal(F.showsAsImage(fileMsg({ mime: 'image/png; charset=binary' })), true);
   assert.equal(F.showsAsImage(fileMsg({ mime: 'image/gif', name: 'a.gif', thumb: false })), true, 'GIF auch ohne Vorschaubild (die Blase lädt die Datei)');
+  // Ohne Vorschaubild nur, wenn die Blase die Datei selbst laden kann – sonst bliebe sie leer: die Dateizeile.
+  assert.equal(F.showsAsImage(fileMsg({ mime: 'image/gif', name: 'a.gif', thumb: false, complete: false })), false, 'GIF noch nicht auf dem Handy');
+  assert.equal(F.showsAsImage(fileMsg({ mime: 'image/gif', name: 'a.gif', thumb: false, size: F.GIF_INLINE_MAX + 1 })), false, 'zu großes GIF ohne Vorschaubild');
+  assert.equal(F.showsAsImage(fileMsg({ mime: 'image/gif', name: 'a.gif', thumb: true, complete: false })), true, 'mit Vorschaubild auch unterwegs');
+  assert.equal(F.inlineGif({ mime: 'image/gif', complete: true, size: 1000 }), true);
+  assert.equal(F.inlineGif({ mime: 'image/gif', complete: true, size: F.GIF_INLINE_MAX + 1 }), false, 'zu groß zum Abspielen in der Blase');
+  assert.equal(F.inlineGif({ mime: 'image/png', complete: true, size: 1000 }), false);
 });
 
 test('Blase: ohne Vorschaubild, ohne Bild-MIME, gelöscht oder „Einmal ansehen“ bleibt es die Dateizeile', () => {

@@ -45,6 +45,9 @@ contextBridge.exposeInMainWorld('meshup', {
   // Bytes einer ausgewählten Datei (Kennung aus pickFiles) – zum Zuschneiden vor dem Senden (renderer/sendview.js).
   localBytes: (token) => ipcRenderer.invoke('local-bytes', token),
   mediaFile: (ref, name) => ipcRenderer.invoke('media-file', ref, name),
+  // Bild vom Handy („media“ ohne Karte, „avatar“, „storyMedia“) über den Zwischenspeicher auf der Platte: {url, size}.
+  mediaCached: (t, params) => ipcRenderer.invoke('media-cached', t, params),
+  mediaCachedBytes: (t, params) => ipcRenderer.invoke('media-cached-bytes', t, params),
   mediaLocal: (ref, name) => ipcRenderer.invoke('media-local', ref, name),
   mapTile: (z, x, y) => ipcRenderer.invoke('map-tile', z, x, y),
   // Bytes einer Datei vom Handy (etwa „Bild kopieren“ bei einem Foto als Datei).

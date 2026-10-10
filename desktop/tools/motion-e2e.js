@@ -231,9 +231,11 @@ async function main() {
     const fresh = await page.eval(`new Promise((resolve) => {
       // Neues Foto, das noch niemand geladen hat: Höhe vor und nach dem Laden, Einblenden.
       const m = { ...S.msgs.find((x) => x.kind === 1), id: 'L4', time: Date.now() };
-      S.media.delete('L4');
+      MEDIA.cache.delete('L4#p');
       const row = messageRow(m, null, true, false, true, new Map());
       document.getElementById('messages').append(row);
+      // Fotos laden, sobald sie zu sehen sind (mediaload.js): ins Bild holen.
+      row.scrollIntoView({ block: 'center' });
       const box = row.querySelector('.image');
       const before = Math.round(box.getBoundingClientRect().height);
       const img = box.querySelector('img');

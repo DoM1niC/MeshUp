@@ -8,7 +8,7 @@
  *
  * Unterschiede zum Computer: kein Infobereich, keine Updates (der Code kommt jedes Mal frisch von der Seite),
  * kein Autostart; Dateien gehen über Auswahl bzw. Ziehen & Ablegen und landen als Download; geladene Medien
- * bleiben nur im Speicher; Benachrichtigungen über die Notification API nach Erlaubnis; geweckt wird das Handy
+ * bleiben nur im Speicher (Profilbilder begrenzt auch übers Neuladen, avatars.js); Benachrichtigungen über die Notification API nach Erlaubnis; geweckt wird das Handy
  * über den Mesh-Node (relay/src/wake.js). Anrufe laufen mit demselben Code wie am Computer, wo der Browser die
  * nötigen Schnittstellen hat (AudioWorklet, WebCodecs, MediaStreamTrackProcessor – Chrome, Edge, Brave …);
  * sonst sind die Knöpfe gesperrt und sagen warum.
@@ -23,6 +23,7 @@ const { TEXTS } = require('../shared/texts');
 const { mimeOf } = require('../shared/mime');
 const { isOutdated, UPDATE_URL } = require('../renderer/phonecompat');
 const { WebStore } = require('./store');
+const { AvatarStore } = require('./avatars');
 const files = require('./files');
 
 /** Abschnitt eines Videos (Stufe 19: trimStartMs, trimEndMs) – nur, wenn gültig gesetzt; sonst nichts. */
@@ -233,6 +234,7 @@ class WebClient {
     this.calls = new WebCalls(this);
     this.callsSupported = callsSupported();
     this.icons = new Map();
+    this.avatars = new AvatarStore();
     /** Benachrichtigungen zu Nachrichten: Chat → stehende (je Chat eine), Chat → Kennung der noch ladenden. */
     this.chatNotes = new Map();
     this.chatNotesPending = new Map();
@@ -528,6 +530,21 @@ class WebClient {
     if (fresh) this.pushState();
   }
 
+  /**
+   * Bild vom Handy für die Oberfläche ({url, size, blob}, blob:-Adresse – die Oberfläche gibt sie frei): Profilbilder
+   * zuerst aus dem Speicher über das Neuladen hinweg (avatars.js), alles andere vom Handy.
+   */
+  async mediaCached(t, params) {
+    const avatar = t === 'avatar' && typeof params?.avatarId === 'string' ? params.avatarId : null;
+    let blob = avatar ? await this.avatars.get(avatar) : null;
+    if (!blob) {
+      const r = await this.phone().request(t, params || {});
+      blob = new Blob([bytes.fromBase64(r.data || '')], { type: r.mime || 'application/octet-stream' });
+      if (avatar) this.avatars.put(avatar, blob);
+    }
+    return { url: URL.createObjectURL(blob), size: blob.size, blob };
+  }
+
   // ---------------------------------------------------------------- Benachrichtigungen
 
   /** Profilbild für Benachrichtigungen (data:-Adresse) – höchstens 1,5 s warten, sonst das Symbol von MeshUp. */
@@ -763,6 +780,8 @@ class WebClient {
         return session.request('profileSet', { avatarUpload: r.upload }, 60000);
       }),
       mediaFile: call(async (ref, name) => ({ url: (await media(ref, name, false)).url })),
+      // Bild vom Handy als blob:-Adresse samt Blob; Profilbilder übers Neuladen hinweg gemerkt (avatars.js).
+      mediaCached: call((t, params) => c.mediaCached(String(t), params)),
       // Bytes einer Datei vom Handy (etwa „Bild kopieren“ bei einem Foto als Datei) – aus dem Speicher bzw. geladen.
       mediaBytes: call(async (ref, name) => new Uint8Array(await (await media(ref, name, false)).blob.arrayBuffer())),
       // Kachel der Karte (Stufe 24) vom Handy als blob:-Adresse; {off: true}, wenn Kartenausschnitte dort aus sind.

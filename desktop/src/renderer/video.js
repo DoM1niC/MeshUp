@@ -1,5 +1,5 @@
 'use strict';
-/* global api, S, h, icon, t, errorText, bytes, duration, loadMedia, openViewer, openMessageFile, phoneProgress, MeshVideoState, pauseMusic, setImageSource, pauseLoudNote */
+/* global api, S, h, icon, t, errorText, bytes, duration, loadMedia, lazyImage, openViewer, openMessageFile, phoneProgress, MeshVideoState, pauseMusic, setImageSource, pauseLoudNote */
 
 /*
  * Videos im Chat wie bei Telegram am Computer: Vorschaubild mit Play-Knopf, Dauer und Größe; ein Klick
@@ -125,7 +125,7 @@ function idleBox(m) {
     e.stopPropagation();
     startPlayer(createPlayer(m, box, 'bubble'));
   };
-  if (f.thumb) loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true }).then((url) => setImageSource(img, url)).catch(() => {});
+  if (f.thumb) lazyImage(box, `${m.id}#thumb`, () => loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true }, { urgent: false }), (url) => setImageSource(img, url));
   observeBox(box);
   return box;
 }
@@ -678,6 +678,13 @@ function viewerVideo(m) {
   }
   p.place = 'viewer';
   VP.viewer = p;
+  // GIF-artige laufen im Vollbild immer (stumm in Schleife) – auch wenn sie in der Blase gerade angehalten waren
+  // (weggescrollt).
+  if (p.gif && !p.dead && p.state !== 'loading' && (p.video.paused || p.video.ended)) {
+    p.autoPaused = false;
+    if (p.video.getAttribute('src')) playVideo(p);
+    else startPlayer(p);
+  }
   syncPlayer(p);
   requestAnimationFrame(() => {
     if (p.box.isConnected) p.box.focus({ preventScroll: true });

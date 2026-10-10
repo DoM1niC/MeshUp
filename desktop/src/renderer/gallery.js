@@ -1,5 +1,5 @@
 'use strict';
-/* global S, h, icon, t, api, toast, errorText, canUse, loadMedia, setImageSource, openPanel, renderPanel, openViewer, openMessageFile,
+/* global S, h, icon, t, api, toast, errorText, canUse, loadMedia, mediaSource, setImageSource, openPanel, renderPanel, openViewer, openMessageFile,
    saveMessageFile, jumpTo, closePanel, bytes, duration, isVideo, KIND, MeshImageFile, MeshI18n */
 
 /*
@@ -130,29 +130,49 @@ async function loadGallery() {
   if (g.more && nearEnd(el)) loadGallery();
 }
 
+/**
+ * Einträge in die Übersicht bringen. Neue Seiten werden nur angehängt (Monat bzw. Liste fortgesetzt) – vorher entstanden
+ * bei jeder Seite alle Kacheln neu. body._shown zählt, was schon steht; ein neuer Aufbau der Leiste beginnt von vorn.
+ */
 function fillGallery(body) {
   const g = S.gallery;
+  body.querySelector(':scope > .gallery-more')?.remove();
   if (!g.items.length) {
+    body._shown = 0;
     body.replaceChildren(g.more ? h('div', { class: 'spinner center' }) : h('div', { class: 'empty-list' }, t(`gallery_empty_${g.tab}`)));
     return;
   }
-  const scroll = body.scrollTop;
-  if (g.tab === 'media') body.replaceChildren(...mediaSections(g.items));
-  else body.replaceChildren(h('div', { class: 'gallery-list' }, g.items.map(g.tab === 'docs' ? docRow : linkRow)));
+  if (!body._shown || body._tab !== g.tab || body._shown > g.items.length) {
+    body._shown = 0;
+    body._tab = g.tab;
+    body.replaceChildren();
+  }
+  const fresh = g.items.slice(body._shown);
+  body._shown = g.items.length;
+  if (g.tab === 'media') appendMediaSections(body, fresh);
+  else {
+    const list = body.querySelector(':scope > .gallery-list') || body.appendChild(h('div', { class: 'gallery-list' }));
+    list.append(...fresh.map(g.tab === 'docs' ? docRow : linkRow));
+  }
   if (g.more) body.append(h('div', { class: 'gallery-more' }, h('div', { class: 'spinner center' })));
-  body.scrollTop = scroll;
 }
 
-/** Raster je Monat, neueste zuerst – wie die Galerie am Handy. */
-function mediaSections(items) {
-  const fmt = new Intl.DateTimeFormat(MeshI18n.locale, { month: 'long', year: 'numeric' });
-  const groups = [];
+const galleryMonth = new Intl.DateTimeFormat(MeshI18n.locale, { month: 'long', year: 'numeric' });
+
+/** Raster je Monat, neueste zuerst – wie die Galerie am Handy; ein angefangener Monat wird fortgesetzt. */
+function appendMediaSections(body, items) {
+  let grid = [...body.querySelectorAll(':scope > .gallery-grid')].pop() || null;
+  let label = grid?._label ?? null;
   for (const m of items) {
-    const label = fmt.format(new Date(m.time));
-    if (groups.at(-1)?.label !== label) groups.push({ label, items: [] });
-    groups.at(-1).items.push(m);
+    const month = galleryMonth.format(new Date(m.time));
+    if (month !== label) {
+      label = month;
+      grid = h('div', { class: 'gallery-grid' });
+      grid._label = month;
+      body.append(h('div', { class: 'list-label gallery-month' }, month), grid);
+    }
+    grid.append(galleryTile(m, () => openGalleryViewer(m.id)));
   }
-  return groups.flatMap((gr) => [h('div', { class: 'list-label gallery-month' }, gr.label), h('div', { class: 'gallery-grid' }, gr.items.map((m) => galleryTile(m, () => openGalleryViewer(m.id))))]);
 }
 
 function isGalleryVideo(m) {
@@ -196,11 +216,13 @@ function pumpGallery() {
   }
 }
 
-/** Foto bzw. Vorschaubild einer Kachel; null, wenn es keins gibt (Video ohne Vorschaubild). */
+/**
+ * Bild einer Kachel: Fotos verkleinert vom Handy, Dateien und Videos ihr Vorschaubild, GIFs ohne Vorschaubild die Datei –
+ * dieselben wie im Chat (mediaSource, app.js), also aus demselben Zwischenspeicher. null, wenn es keins gibt.
+ */
 function tileSource(m) {
-  if (m.kind === KIND.IMAGE) return () => loadMedia(m.id, { message: m.id });
-  if (m.file?.thumb) return () => loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true });
-  return null;
+  const source = mediaSource(m);
+  return source ? () => source.load(false) : null;
 }
 
 /** Quadratische Kachel: Foto bzw. Vorschaubild, Videos mit Dauer; ohne Bild ein Symbol. */

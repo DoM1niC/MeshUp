@@ -173,6 +173,16 @@ const STATE = `(() => {
     top: Math.round(b.scrollTop),
     imgs: b.querySelectorAll('.link-card img').length,
     map: !!b.querySelector('.location .map img'),
+    // Bilder laden erst, wenn sie (fast) zu sehen sind (mediaload.js: 600 px um den sichtbaren Bereich): Was so nah ist
+    // und noch fehlt, steht noch aus.
+    due: (() => {
+      const r = b.getBoundingClientRect();
+      const near = (el) => {
+        const e = el.getBoundingClientRect();
+        return e.bottom > r.top - 600 && e.top < r.bottom + 600;
+      };
+      return [...b.querySelectorAll('.link-card .lc-img:not(:has(img)), .location .map:not(.has-image)')].filter(near).length;
+    })(),
     button: !document.getElementById('to-bottom').hidden,
   };
 })()`;
@@ -323,7 +333,7 @@ async function main() {
         'Bilder der Link-Karten und Karte',
         async () => {
           const s = await state();
-          return s.imgs === LINKS.length && s.map;
+          return s.imgs > 0 && s.due === 0;
         },
         10000,
       );

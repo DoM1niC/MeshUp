@@ -1,0 +1,227 @@
+'use strict';
+
+// Bilder vom Handy laden (renderer/mediaload.js): Zwischenspeicher mit Obergrenze und Freigabe, Schlange mit wenigen
+// Plätzen; dazu die Ablage auf der Platte am Computer (main/files.js, CachedRequests) und Profilbilder im Browser
+// (web/avatars.js).
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { UrlCache, LoadQueue, whenVisible } = require('../src/renderer/mediaload');
+const { MediaCache, CachedRequests, LocalFiles, extOf } = require('../src/main/files');
+const { AvatarStore } = require('../src/web/avatars');
+
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+test('Zwischenspeicher: Obergrenze in Bytes, Ältestes zuerst raus, blob:-Adressen freigegeben', () => {
+  const revoked = [];
+  const c = new UrlCache({ maxBytes: 300, revoke: (u) => revoked.push(u) });
+  c.set('a', { url: 'blob:a', size: 100 });
+  c.set('b', { url: 'blob:b', size: 100 });
+  c.set('c', { url: 'blob:c', size: 100 });
+  assert.equal(c.bytes, 300);
+  c.get('a'); // zuletzt benutzt: bleibt
+  c.set('d', { url: 'blob:d', size: 100 });
+  assert.deepEqual([...c.entries.keys()], ['c', 'a', 'd']);
+  assert.deepEqual(revoked, ['blob:b']);
+  assert.equal(c.bytes, 300);
+  // Adressen ohne Blob (am Computer meshup-media:) gibt es nicht freizugeben.
+  c.set('e', { url: 'meshup-media://f/1', size: 0 });
+  assert.deepEqual(revoked, ['blob:b']);
+});
+
+test('Zwischenspeicher: Angezeigtes bleibt, auch über der Grenze; frei, sobald es nichts mehr zeigt', () => {
+  const revoked = [];
+  const shown = new Set(['blob:a']);
+  const c = new UrlCache({ maxBytes: 150, revoke: (u) => revoked.push(u), inUse: (u) => shown.has(u) });
+  c.set('a', { url: 'blob:a', size: 100 });
+  c.set('b', { url: 'blob:b', size: 100 });
+  // a wird angezeigt: b ist das Neue – über der Grenze bleiben beide, bis a frei ist.
+  assert.deepEqual(revoked, []);
+  shown.clear();
+  c.sweep();
+  assert.deepEqual(revoked, ['blob:a']);
+  assert.deepEqual([...c.entries.keys()], ['b']);
+});
+
+test('Zwischenspeicher: höchstens maxEntries Einträge', () => {
+  const c = new UrlCache({ maxEntries: 3 });
+  for (const k of ['a', 'b', 'c', 'd', 'e']) c.set(k, { url: `meshup-media://f/${k}`, size: 0 });
+  assert.deepEqual([...c.entries.keys()], ['c', 'd', 'e']);
+});
+
+test('Live-Standort: neue Fassung ersetzt die alte (freigegeben, sobald nicht mehr angezeigt)', () => {
+  const revoked = [];
+  const shown = new Set(['blob:pos1']);
+  const c = new UrlCache({ revoke: (u) => revoked.push(u), inUse: (u) => shown.has(u) });
+  c.set('m1#map', { url: 'blob:pos1', size: 50, variant: '1,1' });
+  assert.equal(c.get('m1#map', '2,2'), null, 'andere Fassung zählt nicht');
+  assert.equal(c.get('m1#map', '1,1').url, 'blob:pos1');
+  c.set('m1#map', { url: 'blob:pos2', size: 50, variant: '2,2' });
+  assert.equal(c.size, 1, 'eine Fassung je Nachricht');
+  assert.equal(c.bytes, 50);
+  assert.deepEqual(revoked, [], 'die alte wird noch angezeigt');
+  shown.clear();
+  c.sweep();
+  assert.deepEqual(revoked, ['blob:pos1']);
+});
+
+test('Schlange: höchstens n zugleich, Gewünschtes vor Gescrolltem', async () => {
+  const q = new LoadQueue(2);
+  const started = [];
+  const gates = new Map();
+  const job = (name) => () =>
+    new Promise((resolve) => {
+      started.push(name);
+      gates.set(name, resolve);
+    });
+  const done = [q.run(job('a')), q.run(job('b')), q.run(job('c')), q.run(job('d'), { urgent: true })];
+  await tick();
+  assert.deepEqual(started, ['a', 'b']);
+  assert.equal(q.running, 2);
+  gates.get('a')('A');
+  await tick();
+  await tick();
+  assert.deepEqual(started, ['a', 'b', 'd'], 'urgent zieht vor');
+  gates.get('b')('B');
+  await tick();
+  await tick();
+  gates.get('d')('D');
+  await tick();
+  await tick();
+  gates.get('c')('C');
+  assert.deepEqual(await Promise.all(done), ['A', 'B', 'C', 'D']);
+  assert.equal(q.running, 0);
+});
+
+test('Schlange: Fehler gehen an den Aufrufer, der Platz wird frei', async () => {
+  const q = new LoadQueue(1);
+  await assert.rejects(
+    q.run(() => {
+      throw new Error('kaputt');
+    }),
+    /kaputt/,
+  );
+  assert.equal(await q.run(() => 'weiter'), 'weiter');
+});
+
+test('whenVisible ohne IntersectionObserver (Node): gleich', () => {
+  let n = 0;
+  whenVisible({}, () => n++);
+  assert.equal(n, 1);
+});
+
+function tempDir() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'meshup-cached-'));
+}
+
+test('Computer: Bilder vom Handy auf der Platte – je Anfrage einmal, danach ohne Handy', async () => {
+  const dir = tempDir();
+  const asked = [];
+  let scope = 'phoneA';
+  const images = new CachedRequests(new MediaCache(dir), {
+    request: async (t, params) => {
+      asked.push([t, params]);
+      await tick();
+      return { mime: 'image/jpeg', data: Buffer.from(`${t}:${JSON.stringify(params)}`).toString('base64') };
+    },
+    scope: () => scope,
+  });
+  const [a, b] = await Promise.all([images.file('media', { message: 'm1', preview: 640 }), images.file('media', { preview: 640, message: 'm1' })]);
+  assert.equal(a, b, 'gleiche Anfrage, gleiche Datei');
+  assert.equal(asked.length, 1, 'gleichzeitig nur einmal gefragt');
+  assert.match(a, /media\.jpg$/);
+  assert.equal(fs.readFileSync(a, 'utf8'), 'media:{"message":"m1","preview":640}');
+  assert.equal(await images.file('media', { message: 'm1', preview: 640 }), a);
+  assert.equal(asked.length, 1, 'danach von der Platte');
+  const avatar = await images.file('avatar', { avatarId: 'me_0123456789ab.jpg' });
+  assert.notEqual(avatar, a);
+  // Anderes Handy: eigener Speicher.
+  scope = 'phoneB';
+  assert.notEqual(await images.file('media', { message: 'm1', preview: 640 }), a);
+  assert.equal(asked.length, 3);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('Computer: Kartenausschnitte, Karten und Unbekanntes nicht auf die Platte', async () => {
+  const images = new CachedRequests(new MediaCache(tempDir()), { request: async () => ({ mime: 'image/jpeg', data: '' }) });
+  assert.equal(images.ref('media', { message: 'm1', map: true, w: 640, h: 300 }), null);
+  assert.equal(images.ref('media', { message: 'm1', card: true }), null);
+  assert.equal(images.ref('chats', {}), null);
+  assert.equal(images.ref('media', { message: { x: 1 } }), null);
+  assert.equal(images.ref('media', {}), null);
+  await assert.rejects(images.file('media', { message: 'm1', map: true }), /zwischenspeicherbar/);
+  assert.deepEqual(images.ref('storyMedia', { story: 's1' }), { cached: 'storyMedia', scope: '', story: 's1' });
+});
+
+test('Computer: Endung nach MIME-Typ (meshup-media: liefert danach aus)', () => {
+  assert.equal(extOf('image/jpeg'), 'jpg');
+  assert.equal(extOf('image/png; charset=binary'), 'png');
+  assert.equal(extOf('audio/ogg'), 'ogg');
+  assert.equal(extOf('image/x-unbekannt'), 'bin');
+});
+
+test('Computer: dieselbe Datei behält ihre Kennung, ohne alle zu durchsuchen', () => {
+  const local = new LocalFiles();
+  const tokens = Array.from({ length: 2000 }, (_, i) => local.add(`/tmp/bild-${i}.jpg`));
+  assert.equal(new Set(tokens).size, 2000);
+  assert.equal(local.add('/tmp/bild-1500.jpg'), tokens[1500]);
+  assert.equal(local.path(tokens[7]), '/tmp/bild-7.jpg');
+});
+
+/** Cache Storage wie im Browser, im Speicher. */
+function fakeCaches() {
+  const stores = new Map();
+  return {
+    stores,
+    async open(name) {
+      if (!stores.has(name)) {
+        const entries = new Map();
+        stores.set(name, {
+          entries,
+          async match(key) {
+            return entries.get(key) || undefined;
+          },
+          async put(key, response) {
+            entries.delete(key);
+            entries.set(key, new Response(await response.blob(), { headers: response.headers }));
+          },
+          async keys() {
+            return [...entries.keys()];
+          },
+          async delete(key) {
+            return entries.delete(key);
+          },
+        });
+      }
+      return stores.get(name);
+    },
+  };
+}
+
+test('Browser: Profilbilder übers Neuladen hinweg – nur mit Prüfsumme im Namen, begrenzt', async () => {
+  const caches = fakeCaches();
+  const store = new AvatarStore(caches, { max: 3 });
+  const id = 'a1a1_0123456789ab.jpg';
+  assert.equal(await store.get(id), null);
+  await store.put(id, new Blob([Buffer.from('jpeg')], { type: 'image/jpeg' }));
+  const again = new AvatarStore(caches, { max: 3 });
+  const hit = await again.get(id);
+  assert.equal(Buffer.from(await hit.arrayBuffer()).toString(), 'jpeg', 'nach dem Neuladen noch da');
+  assert.equal(hit.type, 'image/jpeg');
+  // Ohne Prüfsumme im Namen (etwa ein Link-Bild) nicht – der Inhalt könnte sich unter dem Namen ändern.
+  await store.put('anna.jpg', new Blob([Buffer.from('x')]));
+  assert.equal(await store.get('anna.jpg'), null);
+  assert.equal(AvatarStore.cacheable('m1-abc_link.jpg'), false);
+  // Grenze: beim Aufräumen bleiben die neuesten.
+  for (let i = 0; i < 21; i++) await store.put(`p${i}_0123456789${String(i).padStart(2, '0')}.jpg`, new Blob([Buffer.from(String(i))]));
+  const entries = caches.stores.get('meshup-web-avatars').entries;
+  // Aufgeräumt wird beim 21. Bild (auf 3), danach kam eins dazu.
+  assert.equal(entries.size, 4, [...entries.keys()].join(' '));
+  assert.ok(entries.has('avatars/p20_012345678920.jpg'), 'das neueste bleibt');
+  // Ohne Cache Storage: einfach nichts.
+  const none = new AvatarStore(null);
+  await none.put(id, new Blob([Buffer.from('x')]));
+  assert.equal(await none.get(id), null);
+});

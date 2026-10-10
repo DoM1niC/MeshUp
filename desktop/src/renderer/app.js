@@ -5,7 +5,8 @@
    musicEl, isAudioFile, pauseMusic, musicPreview, toggleEmojiPanel, openReactionPicker, attachEmojiSuggest, updateEmojiSuggest, hideEmojiSuggest, emojiUsed,
    MeshNotify, MeshMotion, pollEnded, pollStatus, schedulePollRender, locreqState, locreqUntil, scheduleLocreqRender, locreqConfirm,
    MeshEmoticons, chatRowMenuButton, onChatRowContextMenu, onChatRowMenuKey, MeshImageFile, callDuration, MeshNetCaps,
-   videoNoteEl, sweepVideoNotes, MeshVideoNoteState, MeshMentions, attachMentionSuggest, setFieldMentions, fieldMentions, openMention, openSenderInfo, MeshAudioDevices */
+   videoNoteEl, sweepVideoNotes, MeshVideoNoteState, MeshMentions, attachMentionSuggest, setFieldMentions, fieldMentions, openMention, openSenderInfo, MeshAudioDevices,
+   MeshMediaLoad */
 
 /*
  * Oberfläche von MeshUp am Computer. Alle Daten kommen per RPC vom Handy (window.meshup.rpc);
@@ -226,8 +227,6 @@ const S = {
   chatsSeq: 0,
   // Beginn der aktuellen Verbindung (link.since) – ändert er sich, ist es eine neue Sitzung.
   session: null,
-  avatars: new Map(),
-  media: new Map(),
   audio: null,
   /** Hier aus der Tondatei nachgerechnete Wellenformen (Nachrichten-ID → Uint8Array). */
   waves: new Map(),
@@ -237,7 +236,6 @@ const S = {
   editing: null,
   sending: new Map(),
   downloads: new Map(),
-  blobs: new Map(),
   panel: null,
   /** Nachricht der Nachrichteninfo (Leiste rechts, actions.js). */
   infoMessage: null,
@@ -340,27 +338,105 @@ function b64ToBlob(data, mime) {
   return new Blob([bytes], { type: mime });
 }
 
-function loadAvatar(id) {
-  if (!id) return null;
-  if (!S.avatars.has(id)) {
-    const p = api.rpc('avatar', { avatarId: id }).then((r) => URL.createObjectURL(b64ToBlob(r.data, r.mime)));
-    p.catch(() => S.avatars.delete(id));
-    S.avatars.set(id, p);
-  }
-  return S.avatars.get(id);
+// ------------------------------------------------------------------ Bilder vom Handy (mediaload.js)
+
+/**
+ * Geladene Bilder: höchstens MeshMediaLoad.MAX_BYTES, ältestes zuerst raus (blob:-Adressen werden dann freigegeben, sobald
+ * sie nichts mehr anzeigt). Anfragen ans Handy gehen durch eine Schlange mit wenigen Plätzen – Gewünschtes (Vollbild,
+ * Abspielen) vor dem, was nur ins Bild gescrollt ist; Bilder in Listen laden erst, wenn sie (gleich) zu sehen sind.
+ */
+const MEDIA = {
+  cache: new MeshMediaLoad.UrlCache({ revoke: (url) => URL.revokeObjectURL(url), inUse: urlInUse }),
+  queue: new MeshMediaLoad.LoadQueue(MeshMediaLoad.PARALLEL),
+  /** Laufende Ladevorgänge: Schlüssel → {promise, variant}. */
+  pending: new Map(),
+};
+
+/** Zeigt gerade etwas diese Adresse (Bild, Video, Sprachnachricht)? Dann bleibt sie, auch wenn der Speicher voll ist. */
+function urlInUse(url) {
+  if (S.audio?.el?.src === url) return true;
+  const u = String(url).replace(/["\\]/g, '\\$&');
+  return !!document.querySelector(`img[src="${u}"], video[src="${u}"], audio[src="${u}"], source[src="${u}"]`);
 }
 
-function loadMedia(key, params) {
-  if (!S.media.has(key)) {
-    const p = api.rpc('media', params).then((r) => {
-      const blob = b64ToBlob(r.data, r.mime);
-      S.blobs.set(key, blob);
-      return URL.createObjectURL(blob);
-    });
-    p.catch(() => S.media.delete(key));
-    S.media.set(key, p);
+/**
+ * Ein Bild bzw. eine Datei vom Handy holen: t = Anfrage („media“, „avatar“, „storyMedia“), params wie dort. Am Computer
+ * (api.mediaCached) landet es auf der Platte und kommt als meshup-media:-Adresse – auch nach einem Neustart, ohne das Handy
+ * zu fragen; im Browser bleiben Profilbilder (Cache Storage, begrenzt) und sonst alles nur im Speicher (blob:).
+ * Kartenausschnitte hängen an Einstellungen und Position – nie auf die Platte.
+ */
+async function fetchMedia(t, params) {
+  if (api.mediaCached && !params?.map) {
+    const r = await api.mediaCached(t, params);
+    // Am Computer liegt es auf der Platte (meshup-media:) – im Speicher der Oberfläche zählt nur ein Blob (im Browser).
+    return { url: r.url, size: r.blob ? r.size : 0, blob: r.blob || null };
   }
-  return S.media.get(key);
+  const r = await api.rpc(t, params);
+  const blob = b64ToBlob(r.data, r.mime);
+  return { url: URL.createObjectURL(blob), size: blob.size, blob };
+}
+
+/**
+ * Bild unter key (variant: Fassung, etwa die Position eines Live-Standorts – eine neue ersetzt die alte). Einmal geladen
+ * steht es aus dem Speicher da; gleichzeitige Anfragen teilen sich eine. urgent: vor allem, was nur gescrollt wurde.
+ */
+function cachedMedia(key, load, { variant = null, urgent = true } = {}) {
+  const hit = MEDIA.cache.get(key, variant);
+  if (hit) return Promise.resolve(hit.url);
+  const running = MEDIA.pending.get(key);
+  if (running && running.variant === variant) return running.promise;
+  const promise = MEDIA.queue.run(load, { urgent }).then(
+    (entry) => {
+      if (MEDIA.pending.get(key)?.promise === promise) MEDIA.pending.delete(key);
+      return MEDIA.cache.set(key, { ...entry, variant }).url;
+    },
+    (e) => {
+      if (MEDIA.pending.get(key)?.promise === promise) MEDIA.pending.delete(key);
+      throw e;
+    },
+  );
+  MEDIA.pending.set(key, { promise, variant });
+  return promise;
+}
+
+/** Schon geladen? Dann die Adresse (für sofortiges Zeichnen ohne Aufblitzen), sonst null. */
+function cachedUrl(key, variant = null) {
+  return MEDIA.cache.get(key, variant)?.url || null;
+}
+
+function loadAvatar(id, opts = {}) {
+  if (!id) return null;
+  return cachedMedia(`avatar:${id}`, () => fetchMedia('avatar', { avatarId: id }), opts);
+}
+
+function loadMedia(key, params, opts = {}) {
+  return cachedMedia(key, () => fetchMedia('media', params), opts);
+}
+
+/**
+ * Bild in img, sobald es (gleich) zu sehen ist; liegt es schon im Speicher, sofort. load(): Promise der Adresse (mit
+ * urgent: false, siehe cachedMedia). Liefert ein Promise auf die Adresse (bzw. den Fehler).
+ */
+function lazyImage(el, key, load, onUrl, { variant = null } = {}) {
+  const ready = cachedUrl(key, variant);
+  if (ready) {
+    onUrl(ready);
+    return;
+  }
+  MeshMediaLoad.whenVisible(el, () => {
+    load()
+      .then(onUrl)
+      .catch(() => {});
+  });
+}
+
+/** Bytes eines geladenen Bildes bzw. einer Sprachnachricht (Kopieren, Speichern, Wellenform nachrechnen). */
+async function mediaBytesOf(key, params) {
+  await loadMedia(key, params);
+  const blob = MEDIA.cache.peek(key)?.blob;
+  if (blob) return new Uint8Array(await blob.arrayBuffer());
+  if (api.mediaCachedBytes) return api.mediaCachedBytes('media', params);
+  throw new Error(t('photo_unavailable'));
 }
 
 /** Profilbild oder Initialen auf einer festen Farbe je Kontakt (wie in der App); group = 'broadcast' zeigt das Megafon. */
@@ -380,8 +456,9 @@ function avatar(avatarId, size, name, colorKey, group = false) {
     i.style.width = i.style.height = `${Math.round(size * 0.6)}px`;
     el.append(i);
   }
-  const p = loadAvatar(avatarId);
-  p?.then((url) => {
+  if (!avatarId) return el;
+  // Erst laden, wenn es (gleich) zu sehen ist – lange Chat- und Mitgliederlisten fragten sonst alle auf einmal an.
+  lazyImage(el, `avatar:${avatarId}`, () => loadAvatar(avatarId, { urgent: false }), (url) => {
     const img = h('img', { alt: '' });
     // Schon einmal geladen: steht sofort da (kein Aufblitzen der Initialen bei jedem Neuzeichnen).
     if (setImageSource(img, url)) {
@@ -397,7 +474,7 @@ function avatar(avatarId, size, name, colorKey, group = false) {
       img.classList.remove('over');
       el.style.background = 'transparent';
     }, { once: true });
-  }).catch(() => {});
+  });
   return el;
 }
 
@@ -1215,7 +1292,8 @@ function renderConversation() {
   // Derselbe Chat neu aufgebaut (Verbindung, Design …): Der Verlauf bleibt, wo er war. Ein anderer Chat steht an der
   // gemerkten Stelle (S.restoreScroll) bzw. unten und blendet kurz ein.
   const same = conv.dataset.chat === S.open;
-  const anchor = same ? scrollAnchor(document.getElementById('messages')) : S.restoreScroll;
+  const oldList = document.getElementById('messages');
+  const anchor = same ? scrollAnchor(oldList) : S.restoreScroll;
   S.restoreScroll = null;
   conv.dataset.chat = S.open;
   const head = h(
@@ -1256,6 +1334,8 @@ function renderConversation() {
   renderSendingCard();
   renderPanel();
   watchList(messages);
+  // Zeilen ziehen in die neue Liste um – Bilder darin, die noch auf Sichtbarkeit warten, mit.
+  MeshMediaLoad.rehome(oldList, same ? messages : null);
   renderMessages(!anchor, { restore: anchor });
   if (!same) MeshMotion.enter(messages, [{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }]);
 }
@@ -1602,11 +1682,42 @@ function quoteThumb(m) {
   // Videonotiz: rundes Vorschaubild ohne Play-Zeichen (wie in der App).
   const note = MeshVideoNoteState.isVideoNote(m);
   const el = h('div', { class: `q-thumb${note ? ' round' : video ? ' video' : ''}` }, img, video && !note ? icon('play') : null);
-  if (video && !m.file?.thumb) return el;
-  (video || fileImage ? loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true }) : loadMedia(m.id, { message: m.id }))
-    .then((url) => setImageSource(img, url))
-    .catch(() => {});
+  const source = mediaSource(m);
+  if (source) lazyImage(el, source.key, () => source.load(false), (url) => setImageSource(img, url));
   return el;
+}
+
+/** Längste Seite der verkleinerten Fotos für Blase, Album, Zitat und Übersicht (media mit preview, siehe DesktopApi.kt). */
+const PREVIEW_SIDE = 640;
+
+/**
+ * Was eine Nachricht als Bild zeigt (Blase, Album, Zitat, Übersicht): ein Foto verkleinert (ältere Handys überlesen preview
+ * und schicken das Foto), eine Datei bzw. ein Video ihr Vorschaubild, ein GIF ohne Vorschaubild die Datei selbst
+ * (gifFile). {key, load(urgent)} oder null, wenn es nichts zu zeigen gibt.
+ */
+function mediaSource(m) {
+  if (!m || m.deleted) return null;
+  if (m.kind === KIND.IMAGE && m.image) return { key: `${m.id}#p`, load: (urgent) => loadMedia(`${m.id}#p`, { message: m.id, preview: PREVIEW_SIDE }, { urgent }) };
+  if (m.kind !== KIND.FILE) return null;
+  if (m.file?.thumb) return { key: `${m.id}#thumb`, load: (urgent) => loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true }, { urgent }) };
+  if (MeshImageFile.inlineGif(m.file)) return { key: `${m.id}#gif`, load: (urgent) => gifFile(m, urgent) };
+  return null;
+}
+
+/**
+ * GIF als Datei, ganz – das Bild-Element spielt es ab (wie in der App stumm in Schleife). Über dieselbe Übertragung wie
+ * „Öffnen“ (api.mediaFile: fileInfo/fileChunk, am Computer auf der Platte, im Browser im Speicher) – „media“ liefert für
+ * Dateien nur das Vorschaubild. Was scheitert, wird nicht bei jedem Neuzeichnen der Zeile neu angefragt (GIF_RETRY_MS).
+ */
+const GIF_RETRY_MS = 60000;
+const gifFailed = new Map();
+
+function gifFile(m, urgent = true) {
+  const failed = gifFailed.get(m.id);
+  if (failed && Date.now() - failed < GIF_RETRY_MS) return Promise.reject(new Error('gif'));
+  const promise = cachedMedia(`${m.id}#gif`, async () => ({ url: (await api.mediaFile({ message: m.id }, m.file?.name || 'image.gif')).url, size: 0 }), { urgent });
+  promise.then(() => gifFailed.delete(m.id), () => gifFailed.set(m.id, Date.now()));
+  return promise;
 }
 
 /**
@@ -1638,12 +1749,21 @@ function imageEl(m) {
   const ratio = w > 0 && hgt > 0 ? Math.min(1.9, Math.max(0.6, w / hgt)) : 1;
   const img = h('img', { alt: t('photo') });
   const box = h('div', { class: 'image', style: { aspectRatio: String(ratio) } }, img);
-  loadMedia(m.id, { message: m.id })
-    .then((url) => {
-      setImageSource(img, url);
-      box.onclick = () => openViewer(m.id);
-    })
-    .catch(() => box.replaceChildren(h('div', { class: 'compose-hint', style: { padding: '40px 12px' } }, t('photo_unavailable'))));
+  // Verkleinert (PREVIEW_SIDE) und erst, wenn es ins Bild kommt; das Vollbild lädt das Foto selbst.
+  const show = (url) => {
+    setImageSource(img, url);
+    box.onclick = () => openViewer(m.id);
+  };
+  const key = `${m.id}#p`;
+  const ready = cachedUrl(key);
+  if (ready) show(ready);
+  else {
+    MeshMediaLoad.whenVisible(box, () =>
+      loadMedia(key, { message: m.id, preview: PREVIEW_SIDE }, { urgent: false })
+        .then(show)
+        .catch(() => box.replaceChildren(h('div', { class: 'compose-hint', style: { padding: '40px 12px' } }, t('photo_unavailable')))),
+    );
+  }
   return box;
 }
 
@@ -1654,7 +1774,7 @@ function imageEl(m) {
  */
 function fileImageEl(m) {
   const f = m.file || {};
-  // GIF: die ganze Datei – das Bild-Element spielt sie ab (wie in der App stumm in Schleife); sonst das Vorschaubild.
+  // GIF: läuft animiert (gifFile) – liegt es ganz auf dem Handy und ist nicht zu groß; bis dahin das Vorschaubild.
   const gif = MeshImageFile.isGif(f.mime);
   const img = h('img', { alt: f.name || t('photo') });
   const pct = Math.round(phoneProgress(f) * 100);
@@ -1674,35 +1794,26 @@ function fileImageEl(m) {
     if (f.complete) openViewer(m.id);
     else if (!f.wanted) fetchToPhone(m);
   };
-  const thumb = () => (f.thumb ? loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true }) : Promise.reject(new Error('no thumb')));
-  (gif && f.complete ? loadMedia(m.id, { message: m.id }).catch(thumb) : thumb())
-    .then((url) => setImageSource(img, url))
-    .catch(() => {});
-  return box;
-}
-
-/**
- * GIF als Video (WhatsApp & Co. schicken GIFs als MP4, file.gif vom Handy): wie in der App stumm in Schleife statt mit
- * Abspielknopf; ein Klick öffnet das Vollbild. Noch nicht auf dem Handy: wie ein Video (Klick holt es dorthin).
- */
-function gifVideoEl(m) {
-  const f = m.file || {};
-  if (!f.complete) return videoEl(m);
-  const video = h('video', { loop: true, autoplay: true, playsinline: true, disablepictureinpicture: true, disableremoteplayback: true });
-  video.muted = true;
-  video.defaultMuted = true;
-  const box = h('div', { class: 'image video gif', 'data-vid': m.id }, video, h('div', { class: 'video-meta' }, h('span', {}, 'GIF')));
-  box.style.setProperty('--ratio', String(videoRatio(f)));
-  box.onclick = (e) => {
-    e.stopPropagation();
-    openViewer(m.id);
-  };
-  loadMedia(m.id, { message: m.id })
-    .then((url) => {
-      video.src = url;
-      video.play().catch(() => {});
-    })
-    .catch(() => {});
+  const animated = gif && MeshImageFile.inlineGif(f);
+  const ready = animated ? cachedUrl(`${m.id}#gif`) : null;
+  if (ready) {
+    setImageSource(img, ready);
+    return box;
+  }
+  if (f.thumb) lazyImage(box, `${m.id}#thumb`, () => loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true }, { urgent: false }), (url) => {
+    // Kam das GIF schon, bleibt es.
+    if (!img.dataset.gif) setImageSource(img, url);
+  });
+  if (animated) {
+    MeshMediaLoad.whenVisible(box, () =>
+      gifFile(m, false)
+        .then((url) => {
+          img.dataset.gif = '1';
+          setImageSource(img, url);
+        })
+        .catch(() => {}),
+    );
+  }
   return box;
 }
 
@@ -1776,9 +1887,8 @@ async function runWaveJobs() {
 }
 
 async function analyzeVoice(id) {
-  await loadMedia(id, { message: id });
-  const blob = S.blobs.get(id);
-  const wave = blob ? await VW.analyzeAudio(await blob.arrayBuffer()) : null;
+  const data = await mediaBytesOf(id, { message: id });
+  const wave = await VW.analyzeAudio(data.buffer.byteLength === data.byteLength ? data.buffer : data.slice().buffer);
   if (!wave) {
     waveJobs.failed.add(id);
     return;
@@ -2084,16 +2194,21 @@ function locationEl(m) {
   const loc = m.location;
   const url = `https://www.openstreetmap.org/?mlat=${loc.lat}&mlon=${loc.lon}#map=16/${loc.lat}/${loc.lon}`;
   const map = h('a', { class: 'map', href: '#', 'data-url': url, title: t(canUse('liveMap') ? 'map_open' : 'open_in_osm') }, icon('place'));
-  // Live-Standorte wandern – die Kachel hängt an der Position.
-  const key = `${m.id}#map#${loc.lat.toFixed(4)},${loc.lon.toFixed(4)}`;
-  loadMedia(key, { message: m.id, map: true, w: 640, h: 300 })
-    .then((src) => {
+  // Live-Standorte wandern – die Kachel hängt an der Position: je Nachricht eine Fassung, die neue ersetzt die alte.
+  const key = `${m.id}#map`;
+  const variant = `${loc.lat.toFixed(4)},${loc.lon.toFixed(4)}`;
+  lazyImage(
+    map,
+    key,
+    () => loadMedia(key, { message: m.id, map: true, w: 640, h: 300 }, { variant, urgent: false }),
+    (src) => {
       const img = h('img', { alt: '' });
       setImageSource(img, src);
       map.classList.add('has-image');
       map.replaceChildren(img, h('span', { class: `map-pin${loc.live ? ' live' : ''}` }, icon('place')), h('span', { class: 'map-attr' }, '© OpenStreetMap'));
-    })
-    .catch(() => {});
+    },
+    { variant },
+  );
   // Netz-Chats (Stufe 12): Name und Anschrift bzw. Beschriftung im Text; ein Live-Standort im Netz zeigt nur den Beginn.
   const lines = String(m.text || '')
     .split('\n')
@@ -2133,13 +2248,15 @@ function linkCardEl(m) {
     h('div', { class: 'lc-body' }, link.title ? h('div', { class: 'lc-title' }, link.title) : null, link.description ? h('div', { class: 'lc-desc' }, link.description) : null, h('div', { class: 'lc-host' }, host)),
   );
   if (slot) {
-    loadMedia(`${m.id}#link`, { message: m.id, link: true })
-      .then((url) => {
-        const img = h('img', { alt: '' });
-        setImageSource(img, url);
-        slot.replaceChildren(img);
-      })
-      .catch(() => slot.remove());
+    const key = `${m.id}#link`;
+    const show = (url) => {
+      const img = h('img', { alt: '' });
+      setImageSource(img, url);
+      slot.replaceChildren(img);
+    };
+    const ready = cachedUrl(key);
+    if (ready) show(ready);
+    else MeshMediaLoad.whenVisible(slot, () => loadMedia(key, { message: m.id, link: true }, { urgent: false }).then(show).catch(() => slot.remove()));
   }
   return card;
 }
@@ -2280,7 +2397,8 @@ function bubbleEl(m, showSender) {
     else bubble.append(metaEl(m, true));
   } else if (m.kind === KIND.FILE && isVideoFile(m)) {
     bubble.classList.add('media');
-    bubble.append(m.file?.gif ? gifVideoEl(m) : videoEl(m));
+    // Auch GIFs als Video (file.gif, etwa aus WhatsApp): video.js lässt sie stumm in Schleife laufen, sobald sie zu sehen sind.
+    bubble.append(videoEl(m));
     if (m.text) bubble.append(caption(m.text), metaEl(m));
     else bubble.append(metaEl(m, true));
   } else if (m.kind === KIND.FILE && isAudioFile(m)) {
@@ -2366,8 +2484,8 @@ function albumTile(m, more) {
   if (video) tile.append(h('div', { class: 'play-badge small' }, m.file?.complete ? icon('play') : icon('download')));
   if (video && m.file?.ms && !more) tile.append(h('span', { class: 'tile-dur' }, duration(m.file.ms)));
   if (more) tile.append(h('div', { class: 'more' }, `+${more}`));
-  const p = m.kind === KIND.FILE ? (m.file?.thumb ? loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true }) : null) : loadMedia(m.id, { message: m.id });
-  p?.then((url) => setImageSource(img, url)).catch(() => {});
+  const source = mediaSource(m);
+  if (source) lazyImage(tile, source.key, () => source.load(false), (url) => setImageSource(img, url));
   return tile;
 }
 
@@ -2603,13 +2721,14 @@ function renderMessages(toBottom = false, { animate = false, restore = null } = 
       MR.rows.set(it.key, el);
     }
     if (!el) {
-      el = it.build();
+      // Bilder in der Zeile laden, sobald sie in der Liste (fast) zu sehen ist (mediaload.js).
+      el = MeshMediaLoad.withRoot(box, it.build);
       el._key = it.key;
       MR.rows.set(it.key, el);
       fresh.add(el);
     } else if (el._sig !== it.sig) {
       if (it.base && el._base === it.base) patchStatus(el, it.msg);
-      else morph(el, it.build());
+      else morph(el, MeshMediaLoad.withRoot(box, it.build));
     }
     el._sig = it.sig;
     el._base = it.base;

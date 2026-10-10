@@ -544,6 +544,13 @@ function wireFiles() {
   cache = new files.MediaCache(files.cacheDir());
   cache.prune().catch(() => {});
   streams = new files.MediaStreams(cache, transferEvent);
+  // Bilder vom Handy auf der Platte statt als Blob in der Oberfläche (renderer/mediaload.js) – je gekoppeltem Handy.
+  const images = new files.CachedRequests(cache, { request: (t, params) => phone().request(t, params), scope: () => store.phone?.key || '' });
+  handle('media-cached', async (_e, t, params) => {
+    const file = await images.file(String(t), params);
+    return { url: local.url(local.add(file)), size: (await fsp.stat(file)).size };
+  });
+  handle('media-cached-bytes', async (_e, t, params) => new Uint8Array(await fsp.readFile(await images.file(String(t), params))));
   // meshup-media://f/… lokale Dateien, meshup-media://s/… Videos vom Handy, die noch laden dürfen.
   protocol.handle(files.SCHEME, (request) => (new URL(request.url).hostname === 's' ? streams.respond(request) : local.respond(request)));
 

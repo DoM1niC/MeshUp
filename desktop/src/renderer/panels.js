@@ -2650,12 +2650,7 @@ async function textStoryImage(s) {
   }
 }
 
+/** Foto eines Status – wie Bilder im Chat zwischengespeichert (mediaload.js: begrenzt, am Computer auf der Platte). */
 function loadStoryMedia(s) {
-  const key = `story:${s.id}`;
-  if (!S.media.has(key)) {
-    const p = api.rpc('storyMedia', { story: s.id }).then((r) => URL.createObjectURL(b64ToBlob(r.data, r.mime)));
-    p.catch(() => S.media.delete(key));
-    S.media.set(key, p);
-  }
-  return S.media.get(key);
+  return cachedMedia(`story:${s.id}`, () => fetchMedia('storyMedia', { story: s.id }));
 }
