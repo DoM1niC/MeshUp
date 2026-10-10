@@ -882,7 +882,7 @@ private fun AddMeshNodeDialog(onAdd: (String) -> Unit, onDismiss: () -> Unit) {
 private fun StoragePage() {
     val container = LocalContainer.current
     val settings by container.settings.settings.collectAsStateWithLifecycle()
-    val relay by container.db.envelopes().observeRelayStats().collectAsStateWithLifecycle(null)
+    val relay by remember { container.db.envelopes().observeRelayStats() }.collectAsStateWithLifecycle(null)
     val scope = rememberCoroutineScope()
     var relayDialog by remember { mutableStateOf(false) }
     SettingsGroup(stringResource(R.string.settings_mesh_relay)) {
@@ -1005,7 +1005,7 @@ private fun UpdateSection() {
 private fun AdvancedPage() {
     val container = LocalContainer.current
     val nav = LocalNavigator.current
-    val bridges by container.db.net().observeBridges().collectAsStateWithLifecycle(emptyList())
+    val bridges by remember { container.db.net().observeBridges() }.collectAsStateWithLifecycle(emptyList())
     val paired = bridges.count { it.pairedAt > 0 }
     SettingsGroup {
         ClickRow(
