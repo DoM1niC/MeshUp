@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+0eca609b – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+3cc85e73 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -10568,7 +10568,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+0eca609b" : "dev";
+  var VERSION = true ? "0.1.0+3cc85e73" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -18340,6 +18340,9 @@ window.addEventListener('resize', () => hideMentionSuggest());
 
   const mimeOf = (value) => String(value || '').toLowerCase().split(';')[0].trim();
 
+  /** GIF? Geht unverändert als Datei (als Foto rechnete das Handy ein JPEG-Standbild daraus) und läuft in der Blase. */
+  const isGif = (mime) => mimeOf(mime) === 'image/gif';
+
   /** Bild-MIME? (image/…, auch Formate, die der Browser nicht anzeigt – dafür gibt es das Vorschaubild.) */
   function isImageMime(mime) {
     return /^image\/[\w.+-]+$/.test(mimeOf(mime));
@@ -18352,6 +18355,7 @@ window.addEventListener('resize', () => hideMentionSuggest());
   function attachmentKind(mime, asDocument = false) {
     if (asDocument) return 'file';
     const m = mimeOf(mime);
+    if (isGif(m)) return 'file';
     if (SENDABLE.test(m)) return 'image';
     if (/^video\//.test(m)) return 'video';
     return 'file';
@@ -18363,7 +18367,7 @@ window.addEventListener('resize', () => hideMentionSuggest());
    * Handy schickt sie unverändert als Datei (DesktopApi.sendItems, wie die App).
    */
   function showsAsImage(m) {
-    return !!m && m.kind === KIND_FILE && !m.deleted && !m.viewOnce && !!m.file && m.file.thumb === true && isImageMime(m.file.mime);
+    return !!m && m.kind === KIND_FILE && !m.deleted && !m.viewOnce && !!m.file && (m.file.thumb === true || isGif(m.file.mime)) && isImageMime(m.file.mime);
   }
 
   /** Vollbild aus der Datei selbst: liegt sie ganz auf dem Handy und kann der Browser das Format anzeigen? */
@@ -18404,7 +18408,7 @@ window.addEventListener('resize', () => hideMentionSuggest());
     return w > 0 && h > 0 ? Math.min(1.9, Math.max(0.6, w / h)) : 1;
   }
 
-  return { KIND_FILE, QUALITIES, isImageMime, attachmentKind, showsAsImage, fullImage, defaultQuality, copySource, needsPng, ratio };
+  return { KIND_FILE, QUALITIES, isImageMime, isGif, attachmentKind, showsAsImage, fullImage, defaultQuality, copySource, needsPng, ratio };
 });
 
 
@@ -34981,6 +34985,8 @@ function imageEl(m) {
  */
 function fileImageEl(m) {
   const f = m.file || {};
+  // GIF: die ganze Datei – das Bild-Element spielt sie ab (wie in der App stumm in Schleife); sonst das Vorschaubild.
+  const gif = MeshImageFile.isGif(f.mime);
   const img = h('img', { alt: f.name || t('photo') });
   const pct = Math.round(phoneProgress(f) * 100);
   const box = h(
@@ -34992,15 +34998,41 @@ function fileImageEl(m) {
     },
     img,
     f.complete ? null : h('div', { class: 'play-badge' }, f.wanted ? h('span', { class: 'pct' }, `${pct}%`) : icon('download')),
-    h('div', { class: 'video-meta file-image-size' }, h('span', {}, f.size ? bytes(f.size) : f.name || '')),
+    h('div', { class: 'video-meta file-image-size' }, h('span', {}, gif ? 'GIF' : f.size ? bytes(f.size) : f.name || '')),
   );
   box.onclick = (e) => {
     e.stopPropagation();
     if (f.complete) openViewer(m.id);
     else if (!f.wanted) fetchToPhone(m);
   };
-  loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true })
+  const thumb = () => (f.thumb ? loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true }) : Promise.reject(new Error('no thumb')));
+  (gif && f.complete ? loadMedia(m.id, { message: m.id }).catch(thumb) : thumb())
     .then((url) => setImageSource(img, url))
+    .catch(() => {});
+  return box;
+}
+
+/**
+ * GIF als Video (WhatsApp & Co. schicken GIFs als MP4, file.gif vom Handy): wie in der App stumm in Schleife statt mit
+ * Abspielknopf; ein Klick öffnet das Vollbild. Noch nicht auf dem Handy: wie ein Video (Klick holt es dorthin).
+ */
+function gifVideoEl(m) {
+  const f = m.file || {};
+  if (!f.complete) return videoEl(m);
+  const video = h('video', { loop: true, autoplay: true, playsinline: true, disablepictureinpicture: true, disableremoteplayback: true });
+  video.muted = true;
+  video.defaultMuted = true;
+  const box = h('div', { class: 'image video gif', 'data-vid': m.id }, video, h('div', { class: 'video-meta' }, h('span', {}, 'GIF')));
+  box.style.setProperty('--ratio', String(videoRatio(f)));
+  box.onclick = (e) => {
+    e.stopPropagation();
+    openViewer(m.id);
+  };
+  loadMedia(m.id, { message: m.id })
+    .then((url) => {
+      video.src = url;
+      video.play().catch(() => {});
+    })
     .catch(() => {});
   return box;
 }
@@ -35579,7 +35611,7 @@ function bubbleEl(m, showSender) {
     else bubble.append(metaEl(m, true));
   } else if (m.kind === KIND.FILE && isVideoFile(m)) {
     bubble.classList.add('media');
-    bubble.append(videoEl(m));
+    bubble.append(m.file?.gif ? gifVideoEl(m) : videoEl(m));
     if (m.text) bubble.append(caption(m.text), metaEl(m));
     else bubble.append(metaEl(m, true));
   } else if (m.kind === KIND.FILE && isAudioFile(m)) {
