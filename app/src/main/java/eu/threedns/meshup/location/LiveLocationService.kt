@@ -13,11 +13,13 @@ import androidx.lifecycle.lifecycleScope
 import eu.threedns.meshup.MeshUpApp
 import eu.threedns.meshup.data.LocationRequests
 import eu.threedns.meshup.notifications.Notifier
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Hält laufende Live-Standort-Freigaben am Leben, auch bei geschlossener App
@@ -145,7 +147,10 @@ class LiveLocationService : LifecycleService() {
                 mode.value = tracker.mode
                 val position = tracker.position
                 if (position != null && tracker.shouldSend(now)) {
-                    active.forEach { repo.updateLiveLocation(it.id, position.lat, position.lon, position.accuracy) }
+                    // Versiegeln (je Empfänger-Gerät X25519) nicht auf dem Main-Thread; der Tracker bleibt hier.
+                    withContext(Dispatchers.Default) {
+                        active.forEach { repo.updateLiveLocation(it.id, position.lat, position.lon, position.accuracy) }
+                    }
                     tracker.markSent(now)
                 }
                 delay(TICK_MS)
