@@ -79,22 +79,50 @@ class GapManager(
     /** Geplante Prüfungen nach dem Verbinden – je Gerät höchstens eine. */
     private val scheduled = ConcurrentHashMap<String, Job>()
 
+    /** Wacht über das Ende laufender Runden – nur, solange eine läuft ([watchIdle]). */
+    private val idleLock = Any()
+    private var idleWatch: Job? = null
+
     init {
         scope.launch { c.engine.peers.collect { peers -> onPeers(peers.map { it.key }.toSet()) } }
         // Auch bei langen Verbindungen: gelegentlich prüfen, ob wieder eine Runde fällig ist.
         scope.launch {
             while (isActive) {
                 delay(CHECK_MS)
+                if (!enabled()) continue
                 runCatching { c.deviceLists.otherOwnDevices().filter { c.engine.hasLinkToKey(it) }.forEach { maybeStart(it) } }
             }
         }
-        // Runden beenden, wenn nichts mehr kommt oder geht.
-        scope.launch {
-            while (isActive) {
-                delay(IDLE_POLL_MS)
-                val now = System.currentTimeMillis()
-                for (s in sessions.values) if (s.active && now - s.lastActivity > IDLE_MS) finished(s)
+    }
+
+    /**
+     * Runden beenden, wenn [IDLE_MS] lang nichts mehr kommt oder geht: schläft bis zur nächsten Frist statt im festen Takt und
+     * endet, sobald keine Runde mehr läuft.
+     */
+    private fun watchIdle() = synchronized(idleLock) {
+        if (idleWatch == null) idleWatch = scope.launch { idleLoop() }
+    }
+
+    private suspend fun idleLoop() {
+        while (true) {
+            val now = System.currentTimeMillis()
+            var next = Long.MAX_VALUE
+            for (s in sessions.values) {
+                if (!s.active) continue
+                val due = s.lastActivity + IDLE_MS
+                if (now > due) finished(s) else next = minOf(next, due)
             }
+            if (next == Long.MAX_VALUE) {
+                // Unter der Sperre: Eine eben begonnene Runde (touch) sieht sonst noch den alten Wächter und startet keinen neuen.
+                synchronized(idleLock) {
+                    if (sessions.values.none { it.active }) {
+                        idleWatch = null
+                        return
+                    }
+                }
+                continue
+            }
+            delay((next - System.currentTimeMillis()).coerceAtLeast(1) + 1)
         }
     }
 
@@ -116,6 +144,7 @@ class GapManager(
         if (!s.active) {
             s.active = true
             c.syncWork.begin(WORK + s.key.take(16), DeviceSyncWork.Kind.GAPS)
+            watchIdle()
         }
     }
 
@@ -184,7 +213,6 @@ class GapManager(
         const val TAG = "GapSync"
         const val WORK = "gaps:"
         const val CHECK_MS = 30 * 60_000L
-        const val IDLE_POLL_MS = 5_000L
 
         /** So lange Stille: Die Runde ist vorbei. */
         const val IDLE_MS = 20_000L

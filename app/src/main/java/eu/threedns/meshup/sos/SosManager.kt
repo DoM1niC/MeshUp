@@ -26,6 +26,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -92,20 +95,35 @@ class SosManager(
         scope.launch {
             runCatching { restoreOwn() }.onFailure { Log.w(TAG, "Eigenen Notruf wiederherstellen", it) }
             // Lebenszeichen: Ohne Standort-Dienst (keine Berechtigung) oder im Stillstand kämen sonst keine
-            // Stände mehr – Empfänger schließen einen stummen Notruf nach zwei Stunden.
+            // Stände mehr – Empfänger schließen einen stummen Notruf nach zwei Stunden. Nur, solange ein eigener läuft.
             launch {
-                while (true) {
-                    delay(HEARTBEAT_CHECK_MS)
-                    runCatching { heartbeat() }.onFailure { Log.w(TAG, "Lebenszeichen des Notrufs", it) }
+                dao.observeActiveOwn().map { it != null }.distinctUntilChanged().collectLatest { active ->
+                    while (active) {
+                        delay((lastSent + HEARTBEAT_MS - System.currentTimeMillis()).coerceIn(HEARTBEAT_MIN_WAIT_MS, HEARTBEAT_MS))
+                        runCatching { heartbeat() }.onFailure { Log.w(TAG, "Lebenszeichen des Notrufs", it) }
+                    }
                 }
             }
-            while (true) {
-                runCatching {
-                    closeStale()
-                    dao.deleteOld(System.currentTimeMillis() - KEEP_MS)
-                    dao.deleteOrphanResponses()
+            // Aufräumen nach Fristen statt alle fünf Minuten: empfangene Notrufe schließen, sobald einer verstummt bzw. zu lange
+            // läuft; alte Einträge löschen beim Start und danach selten. Ohne laufende Notrufe ruht die Schleife.
+            var lastPurge = 0L
+            dao.observeIncoming(Long.MAX_VALUE).distinctUntilChanged().collectLatest { incoming ->
+                while (true) {
+                    val now = System.currentTimeMillis()
+                    val purge = now - lastPurge >= PURGE_MS
+                    if (purge) lastPurge = now
+                    runCatching {
+                        closeStale()
+                        if (purge) {
+                            dao.deleteOld(now - KEEP_MS)
+                            dao.deleteOrphanResponses()
+                        }
+                    }.onFailure { Log.w(TAG, "Notrufe aufräumen", it) }
+                    val stale = incoming.filter { it.endedAt == 0L }.minOfOrNull { minOf(it.updatedAt + STALE_MS, it.receivedAt + MAX_DURATION_MS) }
+                    val wait = minOf(stale ?: Long.MAX_VALUE, lastPurge + PURGE_MS) - System.currentTimeMillis()
+                    // Schon fällig und trotzdem noch da (Fehler beim Schließen): nicht im Sekundentakt erneut versuchen.
+                    delay(if (wait <= 0) RETRY_MS else wait + CLEANUP_SLACK_MS)
                 }
-                delay(CLEANUP_MS)
             }
         }
     }
@@ -509,15 +527,19 @@ class SosManager(
         private const val REPLY_TTL_MS = 6 * 3600_000L
         private const val RECENT_MS = 3600_000L
         private const val KEEP_MS = 7 * 24 * 3600_000L
-        private const val CLEANUP_MS = 5 * 60_000L
+
+        /** Alte Notrufe so oft löschen; empfangene schließt die Frist ihres Verstummens ([STALE_MS]). */
+        private const val PURGE_MS = 12 * 3600_000L
+        private const val CLEANUP_SLACK_MS = 1_000L
+        private const val RETRY_MS = 5 * 60_000L
 
         /** So lange ohne neuen Stand gilt ein empfangener Notruf als nicht mehr laufend. */
         private const val STALE_MS = 2 * 3600_000L
         private const val MAX_ENVELOPES_PER_MINUTE = 20
 
-        /** Ohne neuen Standort spätestens so oft ein Lebenszeichen; geprüft alle [HEARTBEAT_CHECK_MS]. */
+        /** Ohne neuen Standort spätestens so oft ein Lebenszeichen (geprüft, wenn es fällig wird). */
         const val HEARTBEAT_MS = 3 * 60_000L
-        private const val HEARTBEAT_CHECK_MS = 30_000L
+        private const val HEARTBEAT_MIN_WAIT_MS = 5_000L
 
         fun splitRecipients(recipients: String): List<String> = recipients.split(',').filter { it.isNotBlank() }
 

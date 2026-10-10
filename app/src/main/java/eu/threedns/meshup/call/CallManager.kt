@@ -30,8 +30,10 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -329,11 +331,16 @@ class CallManager(
             }
         }
         scope.launch {
-            // Fremde Gruppenanrufe ohne Lebenszeichen vergessen.
-            while (true) {
-                delay(ONGOING_CHECK_MS)
-                val now = clock()
-                _ongoing.update { map -> map.filterValues { now - it.seenAt < ONGOING_TTL_MS } }
+            // Fremde Gruppenanrufe ohne Lebenszeichen vergessen – nur, solange es welche gibt: bis zum ersten Ablauf
+            // schlafen statt im festen Takt nachzusehen (ein neues Lebenszeichen setzt die Frist neu).
+            _ongoing.collectLatest { first ->
+                var map = first
+                while (map.isNotEmpty()) {
+                    val expires = map.values.minOf { it.seenAt } + ONGOING_TTL_MS
+                    delay((expires - clock()).coerceAtLeast(0) + ONGOING_SLACK_MS)
+                    val now = clock()
+                    map = _ongoing.updateAndGet { m -> m.filterValues { now - it.seenAt < ONGOING_TTL_MS } }
+                }
             }
         }
     }
@@ -2399,7 +2406,9 @@ class CallManager(
         /** Wer laut anderen im Anruf ist, sich aber so lange nicht meldet, gilt als nicht erreichbar. */
         private const val CONFIRM_TIMEOUT_MS = 20_000L
         private const val HEARTBEAT_TICKS = 30
-        private const val ONGOING_CHECK_MS = 10_000L
+
+        /** Nach Ablauf eines fremden Gruppenanrufs noch so lange warten, bevor er aus der Liste fällt. */
+        private const val ONGOING_SLACK_MS = 1_000L
 
         /** Ohne Lebenszeichen (alle 30 s) gilt ein fremder Gruppenanruf nach dieser Zeit als vorbei. */
         private const val ONGOING_TTL_MS = 75_000L
