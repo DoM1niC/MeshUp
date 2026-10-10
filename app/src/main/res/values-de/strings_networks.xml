@@ -90,6 +90,14 @@
     <string name="net_login_qr">Scanne den Code mit %1$s auf deinem Handy.</string>
     <string name="net_login_qr_wa">In WhatsApp auf dem Handy: Einstellungen → Verknüpfte Geräte → Gerät hinzufügen und diesen Code scannen.</string>
     <string name="net_login_qr_signal">In Signal auf dem Handy: Einstellungen → Verknüpfte Geräte → Neues Gerät verknüpfen und diesen Code scannen.</string>
+    <string name="net_login_qr_telegram">In Telegram auf dem Handy: Einstellungen → Geräte → Desktop-Gerät verknüpfen und diesen Code scannen.</string>
+    <string name="net_login_qr_discord">In der Discord-App auf dem Handy: Profil → Einstellungen → QR-Code scannen und diesen Code scannen.</string>
+    <string name="net_login_flow_phone">Telefonnummer</string>
+    <string name="net_login_flow_phone_text">Der Code kommt in der Telegram-App; mit Zwei-Schritt-Bestätigung danach das Passwort.</string>
+    <string name="net_login_flow_web">Im Browser anmelden</string>
+    <string name="net_login_flow_web_text">Anmelden auf der Webseite von %1$s hier in MeshUp – danach übernimmt deine Bridge die Sitzung.</string>
+    <string name="net_login_flow_password">E-Mail und Passwort</string>
+    <string name="net_login_flow_password_text">Das Passwort geht an deine Bridge, die sich damit bei %1$s anmeldet.</string>
     <string name="net_login_qr_description">QR-Code zum Verknüpfen</string>
     <string name="net_login_qr_other_screen">Die Kamera des Handys kann den eigenen Bildschirm nicht scannen – zeig den Code auf einem anderen Gerät (Tablet, Computer).</string>
     <string name="net_login_qr_renews">Neuer Code in %1$d s</string>
@@ -152,12 +160,17 @@
     <string name="net_security_title">Verschlüsselt bis zu deiner Bridge</string>
     <!-- %1$s = Netz, %2$s = wer dort Metadaten sieht -->
     <string name="net_security_text">Verschlüsselt bis zu deiner Bridge. Ab dort gilt die Verschlüsselung von %1$s. Deine Bridge sieht Inhalte, %2$s Metadaten.</string>
+    <!-- Netze ohne Ende-zu-Ende-Verschlüsselung (Telegram-Cloud-Chats, Discord, LinkedIn): der Betreiber sieht auch Inhalte -->
+    <string name="net_security_text_plain">Verschlüsselt bis zu deiner Bridge. %1$s verschlüsselt Chats nicht Ende-zu-Ende: Deine Bridge und %2$s sehen Inhalte und Metadaten.</string>
     <string name="net_operator_whatsapp">WhatsApp/Meta</string>
     <string name="net_operator_snapchat">Snapchat/Snap Inc.</string>
     <!-- Matrix: Metadaten sehen der eigene Homeserver und die Server der Gesprächspartner (Föderation) -->
     <string name="net_operator_matrix">die beteiligten Matrix-Server</string>
     <!-- Signal: Betreiber ist die Signal-Stiftung (sieht dank „Sealed Sender“ wenig, aber z. B. Zeitpunkte und Nummer) -->
     <string name="net_operator_signal">Signal/Signal-Stiftung</string>
+    <string name="net_operator_telegram">Telegram/Telegram FZ-LLC</string>
+    <string name="net_operator_discord">Discord/Discord Inc.</string>
+    <string name="net_operator_linkedin">LinkedIn/Microsoft</string>
     <string name="net_security_no_number">Kontakte in anderen Netzen haben keine Sicherheitsnummer und lassen sich nicht über MeshUp bestätigen.</string>
     <string name="net_notice_call">☎ %1$s – in der App des Netzes annehmen</string>
 

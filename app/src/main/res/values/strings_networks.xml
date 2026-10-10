@@ -90,6 +90,14 @@
     <string name="net_login_qr">Scan the code with %1$s on your phone.</string>
     <string name="net_login_qr_wa">In WhatsApp on your phone: Settings → Linked devices → Link a device, then scan this code.</string>
     <string name="net_login_qr_signal">In Signal on your phone: Settings → Linked devices → Link new device, then scan this code.</string>
+    <string name="net_login_qr_telegram">In Telegram on your phone: Settings → Devices → Link Desktop Device, then scan this code.</string>
+    <string name="net_login_qr_discord">In the Discord app on your phone: profile → Settings → Scan QR Code, then scan this code.</string>
+    <string name="net_login_flow_phone">Phone number</string>
+    <string name="net_login_flow_phone_text">The code arrives in the Telegram app; with two-step verification, your password afterwards.</string>
+    <string name="net_login_flow_web">Sign in in the browser</string>
+    <string name="net_login_flow_web_text">Sign in on the %1$s website right here in MeshUp – your bridge then takes over the session.</string>
+    <string name="net_login_flow_password">Email and password</string>
+    <string name="net_login_flow_password_text">The password goes to your bridge, which uses it to sign in to %1$s.</string>
     <string name="net_login_qr_description">QR code for linking</string>
     <string name="net_login_qr_other_screen">A phone’s camera can’t scan its own screen – show the code on another device (tablet, computer).</string>
     <string name="net_login_qr_renews">New code in %1$d s</string>
@@ -152,12 +160,17 @@
     <string name="net_security_title">Encrypted up to your bridge</string>
     <!-- %1$s = network, %2$s = who sees metadata there -->
     <string name="net_security_text">Encrypted up to your bridge. From there on, %1$s’s encryption applies. Your bridge sees content, %2$s sees metadata.</string>
+    <!-- networks without end-to-end encryption (Telegram cloud chats, Discord, LinkedIn): the operator sees content too -->
+    <string name="net_security_text_plain">Encrypted up to your bridge. %1$s doesn’t encrypt chats end-to-end: your bridge and %2$s see content and metadata.</string>
     <string name="net_operator_whatsapp">WhatsApp/Meta</string>
     <string name="net_operator_snapchat">Snapchat/Snap Inc.</string>
     <!-- Matrix: Metadaten sehen der eigene Homeserver und die Server der Gesprächspartner (Föderation) -->
     <string name="net_operator_matrix">the Matrix federation</string>
     <!-- Signal: the Signal Foundation operates it -->
     <string name="net_operator_signal">Signal/Signal Foundation</string>
+    <string name="net_operator_telegram">Telegram/Telegram FZ-LLC</string>
+    <string name="net_operator_discord">Discord/Discord Inc.</string>
+    <string name="net_operator_linkedin">LinkedIn/Microsoft</string>
     <string name="net_security_no_number">Contacts in other networks have no safety number and can’t be verified through MeshUp.</string>
     <string name="net_notice_call">☎ %1$s – answer in the network’s app</string>
 

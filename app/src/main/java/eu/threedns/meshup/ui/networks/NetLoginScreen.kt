@@ -229,7 +229,7 @@ private fun FlowChoice(network: String, networkName: String, flows: List<NetLogi
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
                 Text(flowLabel(network, f), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                val description = flowDescription(network, f)
+                val description = flowDescription(network, f, networkName)
                 if (description.isNotBlank()) Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -243,19 +243,37 @@ private fun FlowChoice(network: String, networkName: String, flows: List<NetLogi
     }
 }
 
-/** Name eines Flows: bei WhatsApp und Signal (nur QR-Code) in der App-Sprache, sonst wie von der Bridge. */
+/** Art eines Login-Wegs bekannter Netze, für Name und Beschreibung in der App-Sprache; null = wie von der Bridge. */
+private enum class FlowKind { CODE, QR, PHONE, WEB, PASSWORD }
+
+private fun flowKind(network: String, id: String): FlowKind? = when {
+    network == "whatsapp" && isCodeFlow(id) -> FlowKind.CODE
+    id == "qr" && network in setOf("whatsapp", "signal", "telegram", "discord") -> FlowKind.QR
+    network == "telegram" && id == "phone" -> FlowKind.PHONE
+    (network == "linkedin" && id == "cookies") || (network == "discord" && id == "token") -> FlowKind.WEB
+    (network == "linkedin" && id == "password") || (network == "discord" && id == "machine") -> FlowKind.PASSWORD
+    else -> null
+}
+
+/** Name eines Flows: bei bekannten Netzen in der App-Sprache, sonst wie von der Bridge. */
 @Composable
-private fun flowLabel(network: String, f: NetLoginFlow): String = when {
-    network == "whatsapp" && isCodeFlow(f.id) -> stringResource(R.string.net_login_flow_code)
-    (network == "whatsapp" || network == "signal") && f.id == "qr" -> stringResource(R.string.net_login_flow_qr)
-    else -> f.name.ifBlank { f.id }
+private fun flowLabel(network: String, f: NetLoginFlow): String = when (flowKind(network, f.id)) {
+    FlowKind.CODE -> stringResource(R.string.net_login_flow_code)
+    FlowKind.QR -> stringResource(R.string.net_login_flow_qr)
+    FlowKind.PHONE -> stringResource(R.string.net_login_flow_phone)
+    FlowKind.WEB -> stringResource(R.string.net_login_flow_web)
+    FlowKind.PASSWORD -> stringResource(R.string.net_login_flow_password)
+    null -> f.name.ifBlank { f.id }
 }
 
 @Composable
-private fun flowDescription(network: String, f: NetLoginFlow): String = when {
-    network == "whatsapp" && isCodeFlow(f.id) -> stringResource(R.string.net_login_flow_code_text)
-    (network == "whatsapp" || network == "signal") && f.id == "qr" -> stringResource(R.string.net_login_flow_qr_text)
-    else -> f.description
+private fun flowDescription(network: String, f: NetLoginFlow, networkName: String): String = when (flowKind(network, f.id)) {
+    FlowKind.CODE -> stringResource(R.string.net_login_flow_code_text)
+    FlowKind.QR -> stringResource(R.string.net_login_flow_qr_text)
+    FlowKind.PHONE -> stringResource(R.string.net_login_flow_phone_text)
+    FlowKind.WEB -> stringResource(R.string.net_login_flow_web_text, networkName)
+    FlowKind.PASSWORD -> stringResource(R.string.net_login_flow_password_text, networkName)
+    null -> f.description
 }
 
 @Composable
@@ -371,6 +389,8 @@ private fun DisplayStep(step: Payload.NetLoginStep, network: String, networkName
             val how = when (network) {
                 "whatsapp" -> R.string.net_login_qr_wa
                 "signal" -> R.string.net_login_qr_signal
+                "telegram" -> R.string.net_login_qr_telegram
+                "discord" -> R.string.net_login_qr_discord
                 else -> R.string.net_login_qr
             }
             Text(stringResource(how, networkName), style = MaterialTheme.typography.bodyLarge)
@@ -457,5 +477,7 @@ private fun appPackage(network: String): String? = when (network) {
     "signal" -> "org.thoughtcrime.securesms"
     "telegram" -> "org.telegram.messenger"
     "snapchat" -> "com.snapchat.android"
+    "discord" -> "com.discord"
+    "linkedin" -> "com.linkedin.android"
     else -> null
 }

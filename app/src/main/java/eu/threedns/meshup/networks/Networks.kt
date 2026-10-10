@@ -2398,8 +2398,18 @@ class Networks(
             // Matrix ist föderiert: Metadaten sehen der eigene Homeserver und die Server der anderen im Raum.
             "matrix" -> R.string.net_operator_matrix
             "signal" -> R.string.net_operator_signal
+            "telegram" -> R.string.net_operator_telegram
+            "discord" -> R.string.net_operator_discord
+            "linkedin" -> R.string.net_operator_linkedin
             else -> null
         }
+
+        /** Netze ohne Ende-zu-Ende-Verschlüsselung der Chats: Der Betreiber sieht auch Inhalte (ehrliche Kennzeichnung). */
+        private val PLAIN_NETWORKS = setOf("telegram", "discord", "linkedin")
+
+        /** Hinweis zur Verschlüsselung eines Netz-Chats (Parameter: Netz, Betreiber). */
+        fun securityTextRes(network: String?): Int =
+            if (network in PLAIN_NETWORKS) R.string.net_security_text_plain else R.string.net_security_text
         const val LOGIN_START_ID = "net-login-start"
         const val LOGIN_SUBMIT_ID = "net-login-submit"
         const val LOGOUT_ID = "net-logout"

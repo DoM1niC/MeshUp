@@ -123,8 +123,14 @@ class NetCapsTest {
     fun operatorForTheHonestLabel() {
         assertEquals(R.string.net_operator_whatsapp, Networks.operatorRes("whatsapp"))
         assertEquals(R.string.net_operator_snapchat, Networks.operatorRes("snapchat"))
-        assertNull(Networks.operatorRes("signal"))
+        assertEquals(R.string.net_operator_signal, Networks.operatorRes("signal"))
+        assertEquals(R.string.net_operator_telegram, Networks.operatorRes("telegram"))
+        assertNull(Networks.operatorRes("icq"))
         assertNull(Networks.operatorRes(null))
+        // Ohne Ende-zu-Ende-Verschlüsselung sieht der Betreiber auch Inhalte.
+        assertEquals(R.string.net_security_text, Networks.securityTextRes("signal"))
+        assertEquals(R.string.net_security_text, Networks.securityTextRes("whatsapp"))
+        for (n in listOf("telegram", "discord", "linkedin")) assertEquals(n, R.string.net_security_text_plain, Networks.securityTextRes(n))
     }
 
     @Test

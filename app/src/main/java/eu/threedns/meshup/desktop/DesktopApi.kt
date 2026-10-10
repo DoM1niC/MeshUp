@@ -2037,7 +2037,7 @@ internal class DesktopApi(
             "identifiers" to JsonArray(ext?.let { repo.networks?.identifiersOf(it) }.orEmpty().map { JsonPrimitive(it.removePrefix("tel:")) }),
             "active" to conv.active,
             "disappearing" to conv.disappearingMs,
-            "security" to Strings.get(R.string.net_security_text, label, operator),
+            "security" to Strings.get(eu.threedns.meshup.networks.Networks.securityTextRes(conv.network), label, operator),
             *memberFields,
             "members" to JsonArray(
                 members.map { mm ->

@@ -111,7 +111,7 @@ fun NetSecurityCard(networkName: String, network: String?, modifier: Modifier = 
         // Bekannte Netze mit Betreiber (WhatsApp/Meta, Snapchat/Snap Inc.); sonst das Netz selbst.
         val operator = Networks.operatorRes(network)?.let { stringResource(it) } ?: networkName
         Text(
-            stringResource(R.string.net_security_text, networkName, operator),
+            stringResource(Networks.securityTextRes(network), networkName, operator),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
