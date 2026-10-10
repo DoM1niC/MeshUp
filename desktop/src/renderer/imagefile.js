@@ -23,6 +23,9 @@
 
   const mimeOf = (value) => String(value || '').toLowerCase().split(';')[0].trim();
 
+  /** GIF? Geht unverändert als Datei (als Foto rechnete das Handy ein JPEG-Standbild daraus) und läuft in der Blase. */
+  const isGif = (mime) => mimeOf(mime) === 'image/gif';
+
   /** Bild-MIME? (image/…, auch Formate, die der Browser nicht anzeigt – dafür gibt es das Vorschaubild.) */
   function isImageMime(mime) {
     return /^image\/[\w.+-]+$/.test(mimeOf(mime));
@@ -35,6 +38,7 @@
   function attachmentKind(mime, asDocument = false) {
     if (asDocument) return 'file';
     const m = mimeOf(mime);
+    if (isGif(m)) return 'file';
     if (SENDABLE.test(m)) return 'image';
     if (/^video\//.test(m)) return 'video';
     return 'file';
@@ -46,7 +50,7 @@
    * Handy schickt sie unverändert als Datei (DesktopApi.sendItems, wie die App).
    */
   function showsAsImage(m) {
-    return !!m && m.kind === KIND_FILE && !m.deleted && !m.viewOnce && !!m.file && m.file.thumb === true && isImageMime(m.file.mime);
+    return !!m && m.kind === KIND_FILE && !m.deleted && !m.viewOnce && !!m.file && (m.file.thumb === true || isGif(m.file.mime)) && isImageMime(m.file.mime);
   }
 
   /** Vollbild aus der Datei selbst: liegt sie ganz auf dem Handy und kann der Browser das Format anzeigen? */
@@ -87,5 +91,5 @@
     return w > 0 && h > 0 ? Math.min(1.9, Math.max(0.6, w / h)) : 1;
   }
 
-  return { KIND_FILE, QUALITIES, isImageMime, attachmentKind, showsAsImage, fullImage, defaultQuality, copySource, needsPng, ratio };
+  return { KIND_FILE, QUALITIES, isImageMime, isGif, attachmentKind, showsAsImage, fullImage, defaultQuality, copySource, needsPng, ratio };
 });

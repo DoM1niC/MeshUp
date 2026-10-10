@@ -1185,6 +1185,8 @@ internal class DesktopApi(
                     "music" to musicJson(it, m),
                     // Videonotiz: rund im Chat (stumm in Schleife, Klick = größer mit Ton); ältere Computer zeigen ein Video.
                     "videoNote" to m.videoNote,
+                    // GIF als Video (WhatsApp & Co.): stumm in Schleife statt mit Abspielknopf; ältere Computer zeigen ein Video.
+                    "gif" to m.gif,
                 )
             },
             "link" to m.linkUrl?.let { obj("url" to it, "title" to m.linkTitle, "description" to m.linkDescription, "hasImage" to (m.linkImagePath != null)) },

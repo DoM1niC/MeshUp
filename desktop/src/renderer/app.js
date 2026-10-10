@@ -1652,6 +1652,8 @@ function imageEl(m) {
  */
 function fileImageEl(m) {
   const f = m.file || {};
+  // GIF: die ganze Datei – das Bild-Element spielt sie ab (wie in der App stumm in Schleife); sonst das Vorschaubild.
+  const gif = MeshImageFile.isGif(f.mime);
   const img = h('img', { alt: f.name || t('photo') });
   const pct = Math.round(phoneProgress(f) * 100);
   const box = h(
@@ -1663,15 +1665,41 @@ function fileImageEl(m) {
     },
     img,
     f.complete ? null : h('div', { class: 'play-badge' }, f.wanted ? h('span', { class: 'pct' }, `${pct}%`) : icon('download')),
-    h('div', { class: 'video-meta file-image-size' }, h('span', {}, f.size ? bytes(f.size) : f.name || '')),
+    h('div', { class: 'video-meta file-image-size' }, h('span', {}, gif ? 'GIF' : f.size ? bytes(f.size) : f.name || '')),
   );
   box.onclick = (e) => {
     e.stopPropagation();
     if (f.complete) openViewer(m.id);
     else if (!f.wanted) fetchToPhone(m);
   };
-  loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true })
+  const thumb = () => (f.thumb ? loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true }) : Promise.reject(new Error('no thumb')));
+  (gif && f.complete ? loadMedia(m.id, { message: m.id }).catch(thumb) : thumb())
     .then((url) => setImageSource(img, url))
+    .catch(() => {});
+  return box;
+}
+
+/**
+ * GIF als Video (WhatsApp & Co. schicken GIFs als MP4, file.gif vom Handy): wie in der App stumm in Schleife statt mit
+ * Abspielknopf; ein Klick öffnet das Vollbild. Noch nicht auf dem Handy: wie ein Video (Klick holt es dorthin).
+ */
+function gifVideoEl(m) {
+  const f = m.file || {};
+  if (!f.complete) return videoEl(m);
+  const video = h('video', { loop: true, autoplay: true, playsinline: true, disablepictureinpicture: true, disableremoteplayback: true });
+  video.muted = true;
+  video.defaultMuted = true;
+  const box = h('div', { class: 'image video gif', 'data-vid': m.id }, video, h('div', { class: 'video-meta' }, h('span', {}, 'GIF')));
+  box.style.setProperty('--ratio', String(videoRatio(f)));
+  box.onclick = (e) => {
+    e.stopPropagation();
+    openViewer(m.id);
+  };
+  loadMedia(m.id, { message: m.id })
+    .then((url) => {
+      video.src = url;
+      video.play().catch(() => {});
+    })
     .catch(() => {});
   return box;
 }
@@ -2250,7 +2278,7 @@ function bubbleEl(m, showSender) {
     else bubble.append(metaEl(m, true));
   } else if (m.kind === KIND.FILE && isVideoFile(m)) {
     bubble.classList.add('media');
-    bubble.append(videoEl(m));
+    bubble.append(m.file?.gif ? gifVideoEl(m) : videoEl(m));
     if (m.text) bubble.append(caption(m.text), metaEl(m));
     else bubble.append(metaEl(m, true));
   } else if (m.kind === KIND.FILE && isAudioFile(m)) {

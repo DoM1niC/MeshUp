@@ -9,9 +9,12 @@ const F = require('../src/renderer/imagefile');
 const fileMsg = (file, extra = {}) => ({ id: 'm1', kind: F.KIND_FILE, deleted: false, viewOnce: null, file: { name: 'bild.png', size: 4189, mime: 'image/png', complete: true, thumb: true, own: true, w: 480, h: 315, ...file }, ...extra });
 
 test('Anhängen: PNG, JPEG, WebP & Co. gehen als Foto, Videos als Video, der Rest als Datei', () => {
-  for (const mime of ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/heic', 'image/avif', 'image/bmp', 'IMAGE/PNG']) {
+  for (const mime of ['image/png', 'image/jpeg', 'image/webp', 'image/heic', 'image/avif', 'image/bmp', 'IMAGE/PNG']) {
     assert.equal(F.attachmentKind(mime), 'image', mime);
   }
+  // GIF unverändert als Datei – als Foto rechnete das Handy ein JPEG-Standbild daraus.
+  assert.equal(F.attachmentKind('image/gif'), 'file');
+  assert.equal(F.isGif('IMAGE/GIF'), true);
   assert.equal(F.attachmentKind('video/mp4'), 'video');
   assert.equal(F.attachmentKind('video/quicktime'), 'video');
   // Formate, die das Handy nicht als Foto umrechnen soll, bleiben Dateien.
@@ -30,6 +33,7 @@ test('Blase: Datei mit Bild-MIME und Vorschaubild erscheint als Bild (Original g
   assert.equal(F.showsAsImage(fileMsg({ mime: 'image/jpeg', name: 'foto.jpg', own: false, complete: false, wanted: false })), true, 'empfangen, noch nicht auf dem Handy');
   assert.equal(F.showsAsImage(fileMsg({ mime: 'image/heic' })), true, 'HEIC: Vorschaubild vom Handy, auch wenn der Browser die Datei nicht anzeigt');
   assert.equal(F.showsAsImage(fileMsg({ mime: 'image/png; charset=binary' })), true);
+  assert.equal(F.showsAsImage(fileMsg({ mime: 'image/gif', name: 'a.gif', thumb: false })), true, 'GIF auch ohne Vorschaubild (die Blase lädt die Datei)');
 });
 
 test('Blase: ohne Vorschaubild, ohne Bild-MIME, gelöscht oder „Einmal ansehen“ bleibt es die Dateizeile', () => {
