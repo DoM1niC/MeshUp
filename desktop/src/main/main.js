@@ -547,6 +547,11 @@ function wireFiles() {
   // Bilder vom Handy auf der Platte statt als Blob in der Oberfläche (renderer/mediaload.js) – je gekoppeltem Handy.
   const images = new files.CachedRequests(cache, { request: (t, params) => phone().request(t, params), scope: () => store.phone?.key || '' });
   handle('media-cached', async (_e, t, params) => {
+    // Nicht zwischenspeicherbar (Kennung ohne Prüfsumme, unbekannte Angaben): wie bisher als Bytes für einen Blob.
+    if (!images.ref(String(t), params)) {
+      const r = await phone().request(String(t), params || {});
+      return { data: r.data, mime: r.mime };
+    }
     const file = await images.file(String(t), params);
     return { url: local.url(local.add(file)), size: (await fsp.stat(file)).size };
   });

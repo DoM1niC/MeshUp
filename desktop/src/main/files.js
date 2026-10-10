@@ -648,6 +648,11 @@ class MediaCache {
 const CACHEABLE = new Set(['media', 'avatar', 'storyMedia']);
 /** Nur diese Angaben (keine Kartenausschnitte: die hängen an Position und Einstellungen des Handys). */
 const CACHEABLE_PARAMS = new Set(['message', 'thumb', 'link', 'cover', 'preview', 'avatarId', 'story']);
+/**
+ * Profilbilder nur, wenn ihre Kennung (Dateiname auf dem Handy) nie für einen anderen Inhalt stehen kann: mit Prüfsumme
+ * (MediaFiles.saveAvatar: „<besitzer>_<12 hex>.jpg“) bzw. einmalig (Link-Bilder „…-<12 hex>_link.jpg“).
+ */
+const STABLE_AVATAR = /(_[0-9a-f]{12}\.(jpe?g|png|webp)|-[0-9a-f]{12}_link\.jpg)$/i;
 
 /** Dateiendung zum MIME-Typ – der Dateiname bestimmt, als was meshup-media: die Datei ausliefert. */
 function extOf(mime) {
@@ -680,6 +685,7 @@ class CachedRequests {
       clean[k] = v;
     }
     if (!Object.keys(clean).length) return null;
+    if (t === 'avatar' && !STABLE_AVATAR.test(String(clean.avatarId || ''))) return null;
     return { cached: t, scope: String(this.scope() || ''), ...clean };
   }
 

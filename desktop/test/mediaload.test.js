@@ -137,6 +137,9 @@ test('Computer: Bilder vom Handy auf der Platte – je Anfrage einmal, danach oh
   assert.equal(asked.length, 1, 'danach von der Platte');
   const avatar = await images.file('avatar', { avatarId: 'me_0123456789ab.jpg' });
   assert.notEqual(avatar, a);
+  // Profilbilder nur mit Prüfsumme bzw. einmaligem Namen – sonst könnte sich der Inhalt unter dem Namen ändern.
+  assert.equal(images.ref('avatar', { avatarId: 'anna.jpg' }), null);
+  assert.ok(images.ref('avatar', { avatarId: 'm1-0123456789ab_link.jpg' }));
   // Anderes Handy: eigener Speicher.
   scope = 'phoneB';
   assert.notEqual(await images.file('media', { message: 'm1', preview: 640 }), a);

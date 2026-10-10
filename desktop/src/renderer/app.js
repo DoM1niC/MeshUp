@@ -369,7 +369,10 @@ async function fetchMedia(t, params) {
   if (api.mediaCached && !params?.map) {
     const r = await api.mediaCached(t, params);
     // Am Computer liegt es auf der Platte (meshup-media:) – im Speicher der Oberfläche zählt nur ein Blob (im Browser).
-    return { url: r.url, size: r.blob ? r.size : 0, blob: r.blob || null };
+    if (r.url) return { url: r.url, size: r.blob ? r.size : 0, blob: r.blob || null };
+    // Nicht auf der Platte (etwa ein Profilbild ohne Prüfsumme im Namen): Bytes wie bisher.
+    const blob = b64ToBlob(r.data, r.mime);
+    return { url: URL.createObjectURL(blob), size: blob.size, blob };
   }
   const r = await api.rpc(t, params);
   const blob = b64ToBlob(r.data, r.mime);
