@@ -8,10 +8,12 @@
  *   pairing.json      laufende Kopplung (nur Prüfsumme des Geheimnisses, Ablauf, Fehlversuche)
  *   state.json        Bridge-Link (Instanz, letzte seq), Spiegel der Chats/Ghosts/Logins, Kompatibilitätsmodus
  *   seen.json         zugestellte Umschläge an B (ID → Quittungsgeheimnis) für doppelt Ankommendes, 14 Tage
+ *   sent-media/       eigene Sendungen mit Medium, je Sendung eine Datei (SentMediaStore), 3 Tage
  *   queue/<Gerät>/    Warteschlange je Gerät, verschlüsselt (queue.js)
  *
  * Geschrieben wird atomar (temporäre Datei + rename) mit Modus 0600.
  */
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { KeyPair } = require('../noise');
@@ -124,4 +126,65 @@ class SeenStore {
   }
 }
 
-module.exports = { ensureDir, readJson, writeJsonAtomic, JsonFile, loadIdentity, SeenStore };
+/**
+ * Eigene Sendungen mit Medium, wie das Gerät sie geschickt hat (für das Echo an die anderen eigenen Geräte, gateway.js): je
+ * Sendung eine Datei statt eines Eintrags in state.json. Dort lagen bis zu 20 MB (die Nachricht samt eingebettetem Bild),
+ * und jedes Speichern des Zustands serialisierte alles neu – die Ereignisschleife stockte jedes Mal um 80 ms und mehr,
+ * auch mitten im Anruf. Wann gesendet: Änderungszeit der Datei (Aufräumen ohne Lesen).
+ */
+class SentMediaStore {
+  constructor(dir, now = () => Date.now()) {
+    this.dir = dir;
+    this.now = now;
+    ensureDir(dir);
+  }
+
+  file(txn) {
+    return path.join(this.dir, `${crypto.createHash('sha256').update(String(txn)).digest('hex').slice(0, 32)}.json`);
+  }
+
+  put(txn, inner, at = this.now()) {
+    const file = this.file(txn);
+    writeJsonAtomic(file, { txn: String(txn), inner });
+    const t = new Date(at);
+    fs.utimesSync(file, t, t);
+  }
+
+  /** {inner, at} oder null. */
+  get(txn) {
+    const file = this.file(txn);
+    try {
+      const at = fs.statSync(file).mtimeMs;
+      const e = JSON.parse(fs.readFileSync(file, 'utf8'));
+      return e?.txn === String(txn) && e.inner ? { inner: e.inner, at } : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Älter als [ttlMs] löschen; liefert, wie viele. */
+  sweep(ttlMs) {
+    const now = this.now();
+    let n = 0;
+    let names;
+    try {
+      names = fs.readdirSync(this.dir);
+    } catch {
+      return 0;
+    }
+    for (const name of names) {
+      const file = path.join(this.dir, name);
+      try {
+        if (now - fs.statSync(file).mtimeMs > ttlMs) {
+          fs.unlinkSync(file);
+          n++;
+        }
+      } catch {
+        // schon weg
+      }
+    }
+    return n;
+  }
+}
+
+module.exports = { ensureDir, readJson, writeJsonAtomic, JsonFile, loadIdentity, SeenStore, SentMediaStore };

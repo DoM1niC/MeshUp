@@ -57,7 +57,7 @@ const { NetCallSwitch } = require('./calls');
 const { Bridges, bridgeConfigs, requiredFeature } = require('./bridges');
 const { Peers } = require('./peers');
 const { Waker } = require('./waker');
-const { JsonFile, SeenStore, loadIdentity, ensureDir } = require('./store');
+const { JsonFile, SeenStore, SentMediaStore, loadIdentity, ensureDir } = require('./store');
 const translate = require('./translate');
 const { Compat } = require('./compat');
 const { MediaStore, INLINE_MAX, THUMB_MAX } = require('./media');
@@ -183,7 +183,13 @@ class Gateway {
     st.held ??= {};
     st.outbox ??= {};
     st.compat ??= {};
-    st.sentMedia ??= {};
+    // Eigene Sendungen mit Medium: eigene Dateien (SentMediaStore); was noch in state.json liegt, zieht dorthin um.
+    this.sentMedia = new SentMediaStore(path.join(o.dataDir, 'sent-media'), this.now);
+    if (st.sentMedia) {
+      for (const [txn, m] of Object.entries(st.sentMedia)) if (m?.inner) this.sentMedia.put(txn, m.inner, m.at || this.now());
+      delete st.sentMedia;
+      this.state.flush();
+    }
     // Umfragen in Netz-Chats (P7): Options-IDs des Netzes je Umfrage (Ereignis-ID bzw. txn) – Stimmen tragen dort IDs,
     // in MeshUp den Index der Antwort.
     st.polls ??= {};
@@ -1236,7 +1242,7 @@ class Gateway {
       o.content = translate.payloadToContent(inner, uploaded, this.sendOptions(conn));
       o.stage = 'send';
       // Für das Echo an die anderen eigenen Geräte: die Nachricht, wie dieses Gerät sie geschickt hat (dieselbe Datei).
-      this.state.data.sentMedia[txn] = { inner: o.inner, at: this.now() };
+      this.sentMedia.put(txn, o.inner);
       this.state.save();
       this.log(`Medium für ${String(txn).slice(0, 8)} bei der Bridge (${uploaded.kind}, ${uploaded.size} Byte)`);
       this.uploading.delete(txn);
@@ -1678,7 +1684,8 @@ class Gateway {
     const m = c && (c.type === 'msg' || c.type === 'story') ? c.media : null;
     if (!m?.uri) return null;
     // Echo einer eigenen Sendung: die Nachricht so, wie das Gerät sie geschickt hat – dieselbe Datei für alle Geräte.
-    if (ev.fromMe && ev.txn && this.state.data.sentMedia[ev.txn]) return sentMediaFields(this.state.data.sentMedia[ev.txn]);
+    const sent = ev.fromMe && ev.txn ? this.sentMedia.get(ev.txn) : null;
+    if (sent) return sentMediaFields(sent);
     const mime = String(m.mime || '').toLowerCase();
     const kind = m.kind || 'file';
     if (mime === 'video/lottie+json' || mime === 'application/was') return null; // animierte Sticker: nur Beschreibung
@@ -2029,9 +2036,7 @@ class Gateway {
       }
       this.trySend(txn);
     }
-    for (const [txn, m] of Object.entries(this.state.data.sentMedia)) {
-      if (now - (m.at || 0) > SENT_MEDIA_TTL_MS) delete this.state.data.sentMedia[txn];
-    }
+    this.sentMedia.sweep(SENT_MEDIA_TTL_MS);
     // Medien-Speicher: Ablauf und Größe alle zehn Minuten.
     if (++this.sweeps % 10 === 0) this.media.sweep();
   }
