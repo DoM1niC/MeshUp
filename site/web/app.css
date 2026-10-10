@@ -47,7 +47,7 @@
   --input: #ffffff;
   --composer: transparent;
   --danger: #ea0038;
-  /* Mikrofon und Punkt einer ungehörten Sprachnachricht. */
+  /* Mikrofon einer ungehörten Sprachnachricht. */
   --voice-new: #1daa61;
   --shadow: 0 1px 0.5px rgba(11, 20, 26, 0.13);
   --menu-shadow: 0 2px 5px rgba(11, 20, 26, 0.26), 0 2px 10px rgba(11, 20, 26, 0.16);
@@ -4381,41 +4381,34 @@ body:has(.compose-row.recording) .toast {
 }
 
 /*
- * Sprachnachricht wie bei WhatsApp (und in der App): Profilbild mit Mikrofon (eigene links, fremde rechts), großes
- * Dreieck ohne Kreis, Wellenform mit Positions-Punkt über die übrige Breite (gespielter Teil fließend über --p, je Bild
- * gesetzt; Rest deckend zwischen Blase und Schrift), darunter Dauer links, Uhrzeit und Haken rechts. Beim Abspielen
- * ersetzt die Tempo-Pille das Bild. Mikrofon und Punkt sind grün, solange eine eingehende ungehört ist; das Mikrofon
- * eigener ist grau, bis alle Empfänger sie abgespielt haben (.heard) – sonst in der Akzentfarbe (bei WhatsApp blau).
+ * Sprachnachricht wie in der App, schlicht und einfarbig: runder gefüllter Abspielknopf in der Akzentfarbe, Wellenform
+ * in derselben Farbe über die übrige Breite – gespielt deckend (fließend über --p, je Bild gesetzt), der Rest
+ * durchscheinend, ohne Punkt an der Position –, beim Abspielen rechts daneben die Tempo-Pille; darunter Mikrofon und Dauer
+ * links, Uhrzeit und Haken rechts; kein Profilbild. Das Mikrofon ist grün, solange eine eingehende ungehört ist; das eigener
+ * ist grau, bis alle Empfänger sie abgespielt haben (.heard) – sonst in der Akzentfarbe.
  */
 .voice {
   --p: 0;
   --voice-bubble: var(--bubble-in);
-  --wave-played: var(--accent);
-  --wave-rest: color-mix(in srgb, var(--text) 30%, var(--voice-bubble));
+  --wave-played: var(--badge);
+  --wave-rest: color-mix(in srgb, var(--badge) 32%, transparent);
   --voice-mic: var(--tick-read);
-  --voice-control: color-mix(in srgb, var(--text-2) 70%, var(--text));
   display: grid;
-  grid-template-columns: 36px minmax(0, 1fr) 48px;
-  grid-template-rows: 36px auto;
+  grid-template-columns: 38px minmax(0, 1fr) auto;
+  grid-template-rows: 38px auto;
   grid-template-areas:
-    "play wave side"
-    ". foot side";
-  column-gap: 6px;
+    "play wave speed"
+    ". foot foot";
   align-items: center;
-  width: 316px;
+  width: 270px;
   max-width: 100%;
-  min-width: 240px;
-  padding: 3px 0 0;
+  min-width: 220px;
+  padding: 3px 2px 0 1px;
 }
 
-/* Eigene: Bild links. */
 .msg.out .voice {
   --voice-bubble: var(--bubble-out);
   --voice-mic: var(--tick);
-  grid-template-columns: 48px 36px minmax(0, 1fr);
-  grid-template-areas:
-    "side play wave"
-    "side . foot";
 }
 
 .msg.out .voice.heard {
@@ -4423,60 +4416,35 @@ body:has(.compose-row.recording) .toast {
 }
 
 .voice.unplayed {
-  --wave-played: var(--voice-new);
   --voice-mic: var(--voice-new);
 }
 
-.voice .v-side {
-  grid-area: side;
-  position: relative;
-  width: 48px;
-  height: 48px;
-  display: grid;
-  place-items: center;
-}
-
-.voice .v-photo {
-  position: relative;
-  width: 48px;
-  height: 48px;
-}
-
-/* Mikrofon außen unten am Bild; der Rand in der Blasenfarbe hebt es vom Foto ab. */
+/* Mikrofon (bzw. Antenne) klein vor der Dauer. */
 .voice .v-mic {
-  position: absolute;
-  bottom: -3px;
-  right: -5px;
   display: grid;
+  flex: none;
   color: var(--voice-mic);
-  filter: drop-shadow(1px 0 0 var(--voice-bubble)) drop-shadow(-1px 0 0 var(--voice-bubble)) drop-shadow(0 1px 0 var(--voice-bubble))
-    drop-shadow(0 -1px 0 var(--voice-bubble));
-  pointer-events: none;
-}
-
-.msg.out .voice .v-mic {
-  right: auto;
-  left: -5px;
 }
 
 .voice .v-mic .icon {
-  width: 20px;
-  height: 20px;
+  width: 14px;
+  height: 14px;
 }
 
 .voice .play {
   grid-area: play;
-  width: 36px;
-  height: 36px;
+  width: 38px;
+  height: 38px;
   border-radius: 50%;
   display: grid;
   place-items: center;
-  color: var(--voice-control);
-  transition: color 0.15s, transform 0.15s;
+  color: var(--on-badge);
+  background: var(--badge);
+  transition: filter 0.15s, transform 0.15s;
 }
 
 .voice .play:hover {
-  color: var(--text);
+  filter: brightness(1.08);
 }
 
 .voice .play:active {
@@ -4489,12 +4457,14 @@ body:has(.compose-row.recording) .toast {
 }
 
 .voice .play .icon {
-  width: 36px;
-  height: 36px;
+  width: 24px;
+  height: 24px;
 }
 
 .voice .wave {
   grid-area: wave;
+  /* Abspielknopf: links zum Rand der Blase (9 px Innenabstand + 1 px) so weit wie rechts zur Wellenform. */
+  margin-left: 10px;
 }
 
 .wave {
@@ -4539,29 +4509,12 @@ body:has(.compose-row.recording) .toast {
   background: var(--wave-played);
 }
 
-/* Der Punkt steht wie bei WhatsApp immer da – vor dem Abspielen am Anfang. */
-.wave .knob {
-  position: absolute;
-  top: 50%;
-  left: clamp(6.5px, calc(var(--p) * 100%), calc(100% - 6.5px));
-  width: 13px;
-  height: 13px;
-  margin: -6.5px 0 0 -6.5px;
-  border-radius: 50%;
-  background: var(--wave-played);
-  transition: transform 0.15s;
-  pointer-events: none;
-}
-
-.voice.dragging .wave .knob {
-  transform: scale(1.3);
-}
-
 .voice .v-foot {
   grid-area: foot;
+  margin-left: 10px;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
   min-height: 16px;
   margin-top: -1px;
 }
@@ -4582,25 +4535,23 @@ body:has(.compose-row.recording) .toast {
   margin-left: auto;
 }
 
-/* Tempo-Pille statt des Bilds, solange sie spielt. */
+/* Tempo-Pille rechts neben der Wellenform, solange sie spielt (die Striche rücken dafür zusammen). */
 .voice .speed {
+  grid-area: speed;
   display: none;
   min-width: 40px;
+  margin-left: 8px;
   padding: 0 8px;
   border-radius: 99px;
   font-size: 13px;
   font-weight: 700;
   line-height: 26px;
-  color: #fff;
-  background: color-mix(in srgb, var(--text) 45%, var(--voice-bubble));
+  color: var(--badge);
+  background: color-mix(in srgb, var(--badge) 16%, transparent);
 }
 
 .voice.playing .speed {
   display: inline-block;
-}
-
-.voice.playing .v-photo {
-  display: none;
 }
 
 /*
@@ -10306,6 +10257,183 @@ label.set-row {
   font: inherit;
   font-size: 12px;
   text-align: center;
+}
+
+/*
+ * Einstellungen wie in der App (Material 3): Zeilen in Gruppen – jede auf eigener Fläche, 2 px Abstand, außen stark
+ * und innen leicht gerundet. Eine Gruppe endet an allem, was keine Zeile ist (Trenner, Überschrift, Hinweis, Auswahl);
+ * Überschriften in der Akzentfarbe darüber. Nur in den Einstellungen – andere Listen mit set-row bleiben, wie sie sind.
+ */
+.settings-list {
+  padding: 4px 12px 20px;
+}
+
+.settings-list .set-row {
+  width: 100%;
+  min-height: 60px;
+  margin: 2px 0 0;
+  padding: 12px 16px;
+  gap: 16px;
+  border-radius: 4px;
+  background: var(--field);
+}
+
+.settings-list button.set-row:not(:disabled):hover,
+.settings-list label.set-row:not(.disabled):hover {
+  background: color-mix(in srgb, var(--text) 7%, var(--field));
+}
+
+/* Erste Zeile einer Gruppe */
+.settings-list > .set-row:first-child,
+.settings-list > :not(.set-row) + .set-row,
+.settings-list > .set-heading + .set-row,
+.settings-list .set-choice > .set-row:first-child {
+  margin-top: 14px;
+  border-top-left-radius: 20px;
+  border-top-right-radius: 20px;
+}
+
+/* Letzte Zeile einer Gruppe */
+.settings-list > .set-row:last-child,
+.settings-list > .set-row:has(+ :not(.set-row)),
+.settings-list > .set-row:has(+ .set-heading),
+.settings-list .set-choice > .set-row:last-child {
+  border-bottom-left-radius: 20px;
+  border-bottom-right-radius: 20px;
+}
+
+/* Überschrift einer Gruppe (auch die Netz-Namen auf „Verbundene Netze“) */
+.settings-list > .list-label,
+.settings-list .set-row.set-heading {
+  min-height: 0;
+  margin: 0;
+  padding: 20px 16px 0;
+  border-radius: 0;
+  background: none;
+  color: var(--accent);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.settings-list .set-row.set-heading .set-title {
+  font-size: 14px;
+}
+
+.settings-list > .list-label + .set-row,
+.settings-list > .list-label + .set-choice > .set-row:first-child,
+.settings-list > .set-heading + .set-row {
+  margin-top: 8px;
+}
+
+/* Trenner: nur noch Abstand zwischen zwei Gruppen */
+.settings-list .set-sep {
+  height: 0;
+  margin: 0;
+  background: none;
+}
+
+.settings-list .set-choice .set-row,
+.settings-list .set-row.audio-test {
+  padding-left: 16px;
+}
+
+.settings-list > .profile-hint,
+.settings-list > p {
+  padding: 12px 16px 0;
+}
+
+/* Profil oben auf der Liste der Einstellungen: eigene Karte */
+.settings-list .set-profile {
+  width: 100%;
+  margin: 8px 0 0;
+  padding: 16px;
+  border-radius: 24px;
+  background: var(--field);
+}
+
+.settings-list .set-profile:hover {
+  background: color-mix(in srgb, var(--text) 7%, var(--field));
+}
+
+/* Startseite der Einstellungen: Symbole auf farbigen Scheiben wie in der App (je Bereich eine Farbe). */
+.settings-list:not([data-page]) > .set-row > .set-icon {
+  --hue: var(--accent);
+  box-sizing: content-box;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 9px;
+  border-radius: 50%;
+  color: var(--hue);
+  background: color-mix(in srgb, var(--hue) 16%, var(--field));
+}
+
+.settings-list:not([data-page]) > .set-row[data-icon="laptop"] > .set-icon,
+.settings-list:not([data-page]) > .set-row[data-icon="phone"] > .set-icon {
+  --hue: #4285f4;
+}
+
+.settings-list:not([data-page]) > .set-row[data-icon="palette"] > .set-icon,
+.settings-list:not([data-page]) > .set-row[data-icon="bridge"] > .set-icon {
+  --hue: #a142f4;
+}
+
+.settings-list:not([data-page]) > .set-row[data-icon="chat"] > .set-icon {
+  --hue: #12a4b8;
+}
+
+.settings-list:not([data-page]) > .set-row[data-icon="bell"] > .set-icon {
+  --hue: #f07a17;
+}
+
+.settings-list:not([data-page]) > .set-row[data-icon="volume"] > .set-icon {
+  --hue: #2e9e4f;
+}
+
+.settings-list:not([data-page]) > .set-row[data-icon="keyboard"] > .set-icon {
+  --hue: #d39b00;
+}
+
+.settings-list:not([data-page]) > .set-row[data-icon="help"] > .set-icon {
+  --hue: #e8368f;
+}
+
+.settings-list:not([data-page]) > .set-row.danger > .set-icon {
+  --hue: var(--danger);
+}
+
+/* Eigenes Profil: Name, Info und ID als Gruppe wie in der App */
+.profile-page .profile-field {
+  margin: 2px 12px 0;
+  padding: 12px 16px 10px;
+  border-radius: 4px;
+  background: var(--field);
+}
+
+.profile-page .profile-photo + .profile-field,
+.profile-page .profile-hint + .profile-field {
+  margin-top: 14px;
+  border-top-left-radius: 20px;
+  border-top-right-radius: 20px;
+}
+
+.profile-page .profile-field:has(+ :not(.profile-field)),
+.profile-page .profile-field:last-child {
+  border-bottom-left-radius: 20px;
+  border-bottom-right-radius: 20px;
+}
+
+.profile-page .profile-hint {
+  padding: 8px 28px 4px;
+}
+
+/* MeshUp-ID unter Name und Info: eigene Fläche */
+.profile-page > .set-row.set-info {
+  width: auto;
+  margin: 14px 12px 0;
+  padding: 12px 16px;
+  border-radius: 20px;
+  background: var(--field);
 }
 
 /* Profil wie in der App: großes Bild (Klick: ändern), darunter Name und Info mit Stift. */

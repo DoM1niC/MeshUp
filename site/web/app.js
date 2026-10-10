@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+5c163f84 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+0eca609b – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -10568,7 +10568,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+5c163f84" : "dev";
+  var VERSION = true ? "0.1.0+0eca609b" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -17933,7 +17933,10 @@ window.addEventListener('resize', () => hideMentionSuggest());
   function forDisplay(waveform) {
     if (!waveform || !waveform.length || allZero(waveform)) return new Float32Array(BARS);
     const bytes = waveform.length === LEGACY_BARS ? fromLegacy(waveform) : waveform;
-    return Float32Array.from(bytes, (v) => v / 255);
+    // Spitze auf voller Höhe (wie in der App): aus Netzen kamen Wellenformen teils viel zu flach an (WhatsApp 0…100).
+    let peak = 1;
+    for (const v of bytes) if (v > peak) peak = v;
+    return Float32Array.from(bytes, (v) => v / peak);
   }
 
   /** Auf count Balken: beim Verkleinern gewichtet mitteln, beim Vergrößern interpolieren. */
@@ -25520,7 +25523,7 @@ function openSettingsPage(page) {
 function setRow({ iconName = null, title, sub = null, onClick, chevron = true, danger = false, disabled = false, hint = null }) {
   return h(
     'button',
-    { class: `set-row${danger ? ' danger' : ''}`, disabled, title: hint, onclick: onClick },
+    { class: `set-row${danger ? ' danger' : ''}`, disabled, title: hint, onclick: onClick, 'data-icon': iconName },
     iconName ? icon(iconName, 'set-icon') : null,
     h('span', { class: 'set-text' }, h('span', { class: 'set-title' }, title), sub ? h('span', { class: 'set-sub' }, sub) : null),
     chevron ? icon('right', 'set-chev') : null,
@@ -35098,11 +35101,11 @@ function waveBarEls(levels) {
 const speedLabel = (speed) => `${fmtSpeed.format(speed)}×`;
 
 /**
- * Sprachnachricht wie bei WhatsApp (und in der App): rundes Profilbild mit Mikrofon – eigene links, fremde rechts, in
- * Gruppen das des Absenders –, großes Dreieck ohne Kreis, Wellenform mit Positions-Punkt über die übrige Breite
- * (gespielter Teil fließend je Bild), darunter links die Dauer bzw. Position, rechts Uhrzeit und Haken. Klicken oder
- * Ziehen spult; während der Wiedergabe steht statt des Bilds die Tempo-Pille. Das Mikrofon ist grün, solange eine
- * eingehende ungehört ist, an eigenen grau, bis alle Empfänger sie abgespielt haben (voice.heard), sonst blau.
+ * Sprachnachricht wie in der App, schlicht und einfarbig: runder gefüllter Abspielknopf in der Akzentfarbe, Wellenform
+ * in derselben Farbe über die übrige Breite (gespielt deckend, fließend je Bild, der Rest durchscheinend, ohne Punkt an
+ * der Position) – beim Abspielen rechts daneben die Tempo-Pille –, darunter links Mikrofon und Dauer bzw. Position, rechts
+ * Uhrzeit und Haken; kein Profilbild. Klicken oder Ziehen spult. Das Mikrofon ist grün, solange eine eingehende ungehört ist, an
+ * eigenen grau, bis alle Empfänger sie abgespielt haben (voice.heard), sonst blau.
  */
 function voiceEl(m) {
   const levels = VW.forDisplay(voiceWaveform(m));
@@ -35111,7 +35114,6 @@ function voiceEl(m) {
     { class: 'wave', role: 'slider', tabindex: '0', 'aria-label': t('voice_seek'), 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': '0' },
     h('div', { class: 'wave-bars' }, waveBarEls(levels)),
     h('div', { class: 'wave-bars fill' }, waveBarEls(levels)),
-    h('span', { class: 'knob' }),
   );
   // Funkspruch (Funkgerät am Handy): wie eine Sprachnachricht, mit Kennzeichen und Antenne statt Mikrofon.
   const radio = m.voice?.radio ? h('span', { class: 'radio-badge' }, t('radio_message')) : null;
@@ -35123,19 +35125,14 @@ function voiceEl(m) {
   const heard = m.outgoing ? m.voice?.heard === true : !unplayed;
   // Eigene ohne (alle) Quittungen: ob abgespielt, ist unbekannt – dann ohne Angabe.
   const state = unplayed ? t('voice_not_played') : heard ? t('voice_played') : null;
-  const side = h(
-    'div',
-    { class: 'v-side' },
-    h('div', { class: 'v-photo', role: state ? 'img' : null, title: state, 'aria-label': state }, voiceAvatar(m), h('span', { class: 'v-mic' }, icon(m.voice?.radio ? 'antenna' : 'mic'))),
-    speed,
-  );
+  const mic = h('span', { class: 'v-mic', role: state ? 'img' : null, title: state, 'aria-label': state }, icon(m.voice?.radio ? 'antenna' : 'mic'));
   const el = h(
     'div',
     { class: `voice${unplayed ? ' unplayed' : ''}${m.outgoing && heard ? ' heard' : ''}`, 'data-voice-id': m.id, 'data-ms': String(m.voice?.ms || 0) },
-    side,
     btn,
     wave,
-    h('div', { class: 'v-foot' }, h('span', { class: 'dur' }, duration(m.voice?.ms) + (loading ? ` · ${t('voice_loading_phone')}` : '')), radio, metaEl(m)),
+    speed,
+    h('div', { class: 'v-foot' }, mic, h('span', { class: 'dur' }, duration(m.voice?.ms) + (loading ? ` · ${t('voice_loading_phone')}` : '')), radio, metaEl(m)),
   );
   btn.onclick = () => toggleVoice(m);
   speed.onclick = (e) => {
@@ -35145,19 +35142,6 @@ function voiceEl(m) {
   wireVoiceSeek(wave, m);
   syncVoiceEl(el);
   return el;
-}
-
-/**
- * Profilbild an der Sprachnachricht: das eigene (in anonymen Gruppen keins) bzw. das des Absenders – in Gruppen das, welches
- * das Handy mitschickt (senderAvatarId, auch in Netz-Gruppen), bei älteren das seines Einzelchats, sonst seine Initialen.
- */
-function voiceAvatar(m) {
-  const chat = currentChat();
-  if (m.outgoing) {
-    return chat?.anonymous ? avatar(null, 48, null, m.senderKey) : avatar(S.profile?.avatarId, 48, S.profile?.name, S.profile?.key || m.senderKey);
-  }
-  const id = chat && !chat.group ? chat.avatarId : (m.senderAvatarId ?? S.chats.find((c) => !c.group && c.id === m.senderKey)?.avatarId);
-  return avatar(id ?? null, 48, m.sender, m.senderKey);
 }
 
 /** Audio-Element der Nachricht; es spielt immer nur eine. */
@@ -35197,9 +35181,9 @@ function markVoicePlayed(id) {
   m.voice = { ...m.voice, played: true };
   for (const el of document.querySelectorAll(`.voice[data-voice-id="${CSS.escape(id)}"]`)) {
     el.classList.remove('unplayed');
-    const photo = el.querySelector('.v-photo');
-    photo?.setAttribute('title', t('voice_played'));
-    photo?.setAttribute('aria-label', t('voice_played'));
+    const mic = el.querySelector('.v-mic');
+    mic?.setAttribute('title', t('voice_played'));
+    mic?.setAttribute('aria-label', t('voice_played'));
   }
   if (S.app.connected) api.rpc('played', { message: id }).catch(() => {});
 }
