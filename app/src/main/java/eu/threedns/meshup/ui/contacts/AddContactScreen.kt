@@ -1,13 +1,5 @@
 package eu.threedns.meshup.ui.contacts
 
-import eu.threedns.meshup.ui.components.CenteredScrollColumn
-import eu.threedns.meshup.ui.components.rememberWindowShape
-import eu.threedns.meshup.ui.components.safeBottom
-import androidx.compose.ui.unit.Dp
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.WindowInsets
 import android.Manifest
 import android.content.ClipData
 import android.content.Intent
@@ -20,15 +12,20 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -42,6 +39,7 @@ import androidx.compose.material.icons.outlined.Verified
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -63,6 +61,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
@@ -70,6 +69,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -81,13 +81,16 @@ import eu.threedns.meshup.contact.ContactShare
 import eu.threedns.meshup.contact.GroupInvite
 import eu.threedns.meshup.contact.NfcContact
 import eu.threedns.meshup.contact.NfcStatus
+import eu.threedns.meshup.crypto.hexToBytes
 import eu.threedns.meshup.data.displayName
 import eu.threedns.meshup.data.shortIdOf
-import eu.threedns.meshup.crypto.hexToBytes
 import eu.threedns.meshup.ui.components.Avatar
+import eu.threedns.meshup.ui.components.CenteredScrollColumn
 import eu.threedns.meshup.ui.components.MeshSegmentedTabs
 import eu.threedns.meshup.ui.components.QrCodeWithAvatar
 import eu.threedns.meshup.ui.components.QrScanner
+import eu.threedns.meshup.ui.components.rememberWindowShape
+import eu.threedns.meshup.ui.components.safeBottom
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
 import eu.threedns.meshup.ui.theme.MeshTheme
@@ -221,34 +224,41 @@ private fun MyCodeTab(onMessage: (String) -> Unit) {
         Text(profile.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
         Text(stringResource(R.string.contacts_meshup_contact), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
     }
+    // QR-Code auf weißer, abgerundeter Fläche – im dunklen Design ebenso gut lesbar für Kameras.
     val qr: @Composable (Dp) -> Unit = { size ->
-        Box(Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp)).padding(4.dp)) {
+        Box(Modifier.clip(RoundedCornerShape(24.dp)).background(Color.White).padding(12.dp)) {
             QrCodeWithAvatar(card.toUri(), profile.avatarPath, size)
         }
     }
     val shortId: @Composable () -> Unit = {
         Text(
             formatShortId(container.myShortId),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
             letterSpacing = 2.sp,
+            modifier = Modifier
+                .background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(50))
+                .padding(horizontal = 14.dp, vertical = 6.dp),
         )
     }
-    val actions: @Composable () -> Unit = {
-        OutlinedButton(onClick = {
-            scope.launch {
-                clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(clipLabel, card.toInvitation())))
-                onMessage(copied)
-            }
-        }) {
+    val actions: @Composable RowScope.() -> Unit = {
+        FilledTonalButton(
+            onClick = {
+                scope.launch {
+                    clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(clipLabel, card.toInvitation())))
+                    onMessage(copied)
+                }
+            },
+            modifier = Modifier.weight(1f),
+        ) {
             Icon(Icons.Filled.ContentCopy, null, Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.contacts_copy_invitation))
+            Text(stringResource(R.string.contacts_copy_invitation), maxLines = 1)
         }
-        OutlinedButton(onClick = { shareInvitation(context, container) }) {
+        FilledTonalButton(onClick = { shareInvitation(context, container) }, modifier = Modifier.weight(1f)) {
             Icon(Icons.Filled.Share, null, Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.contacts_share))
+            Text(stringResource(R.string.contacts_share), maxLines = 1)
         }
     }
 
@@ -257,7 +267,7 @@ private fun MyCodeTab(onMessage: (String) -> Unit) {
         Row(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             BoxWithConstraints(Modifier.fillMaxHeight(), contentAlignment = Alignment.Center) {
                 val size = (maxHeight - 32.dp).coerceIn(140.dp, 240.dp)
-                Box(Modifier.background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(20.dp)).padding(12.dp)) { qr(size) }
+                Box(Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(32.dp)).padding(16.dp)) { qr(size) }
             }
             Spacer(Modifier.width(24.dp))
             CenteredScrollColumn(Modifier.weight(1f).fillMaxHeight()) {
@@ -269,7 +279,7 @@ private fun MyCodeTab(onMessage: (String) -> Unit) {
                 Spacer(Modifier.height(12.dp))
                 NfcHint(nfc, sharing = true)
                 Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { actions() }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) { actions() }
             }
         }
         return
@@ -285,14 +295,14 @@ private fun MyCodeTab(onMessage: (String) -> Unit) {
         Column(
             Modifier
                 .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(20.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(32.dp))
                 .padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             person()
+            Spacer(Modifier.height(20.dp))
+            qr(232.dp)
             Spacer(Modifier.height(16.dp))
-            qr(240.dp)
-            Spacer(Modifier.height(12.dp))
             shortId()
         }
         Spacer(Modifier.height(16.dp))
@@ -304,7 +314,7 @@ private fun MyCodeTab(onMessage: (String) -> Unit) {
         Spacer(Modifier.height(16.dp))
         NfcHint(nfc, sharing = true)
         Spacer(Modifier.height(16.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { actions() }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) { actions() }
     }
 }
 
@@ -343,8 +353,12 @@ private fun ScanTab(
     // Im Querformat (niedrig) die Kamera links, Hinweis und Einfügen rechts daneben statt darunter.
     val side = rememberWindowShape().let { it.landscape && it.compactHeight }
     val camera: @Composable (Modifier) -> Unit = { cameraModifier ->
+        // Kamerabild als abgerundete Karte (Material 3).
         BoxWithConstraints(
-            cameraModifier.background(Color.Black),
+            cameraModifier
+                .padding(start = 16.dp, end = 16.dp, top = 12.dp)
+                .clip(RoundedCornerShape(28.dp))
+                .background(Color.Black),
             contentAlignment = Alignment.Center,
         ) {
             if (cameraGranted) {
@@ -438,8 +452,8 @@ private fun NfcHint(status: NfcStatus, sharing: Boolean) {
     Row(
         Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(12.dp))
-            .padding(12.dp),
+            .background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(20.dp))
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(Icons.Filled.Nfc, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)

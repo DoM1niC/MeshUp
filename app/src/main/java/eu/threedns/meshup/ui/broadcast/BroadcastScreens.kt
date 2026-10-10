@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.threedns.meshup.R
+import eu.threedns.meshup.ui.components.SettingsGroupTitle
 import eu.threedns.meshup.ui.components.SettingsGroup
 import eu.threedns.meshup.ui.components.SettingsSegment
 import eu.threedns.meshup.ui.components.settingsItemSurface
@@ -271,15 +272,10 @@ fun NewBroadcastScreen(editId: String?) {
                     Text(stringResource(R.string.bc_no_match), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))
                 }
                 else -> {
-                    item(key = "label") {
-                        Text(
-                            stringResource(R.string.bc_contacts),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 4.dp),
-                        )
+                    item(key = "label") { SettingsGroupTitle(stringResource(R.string.bc_contacts)) }
+                    itemsIndexed(visible, key = { _, it -> it.key }) { index, c ->
+                        SettingsSegment(index, visible.size) { ContactSelectRow(c, c.key in selected) { toggle(c.key) } }
                     }
-                    items(visible, key = { it.key }) { c -> ContactSelectRow(c, c.key in selected) { toggle(c.key) } }
                 }
             }
         }

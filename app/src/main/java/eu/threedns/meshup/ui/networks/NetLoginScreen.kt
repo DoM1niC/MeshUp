@@ -71,6 +71,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import eu.threedns.meshup.R
+import eu.threedns.meshup.ui.components.SettingsGroup
+import eu.threedns.meshup.ui.components.settingsItemSurface
 import eu.threedns.meshup.mesh.protocol.NetLoginField
 import eu.threedns.meshup.mesh.protocol.NetLoginFlow
 import eu.threedns.meshup.mesh.protocol.Payload
@@ -217,21 +219,22 @@ private fun FlowChoice(network: String, networkName: String, flows: List<NetLogi
         Text(stringResource(R.string.net_login_no_flows), color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
-    for (f in flows) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
-                .clickable { chosen = f.id }
-                .padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            RadioButton(selected = selected == f.id, onClick = { chosen = f.id })
-            Spacer(Modifier.width(8.dp))
-            Column(Modifier.weight(1f)) {
-                Text(flowLabel(network, f), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                val description = flowDescription(network, f, networkName)
-                if (description.isNotBlank()) Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    // Wege als Gruppe wie in den Einstellungen (die Spalte ist schon eingerückt).
+    SettingsGroup(padTop = false, inset = 0.dp) {
+        for (f in flows) {
+            Row(
+                settingsItemSurface()
+                    .clickable { chosen = f.id }
+                    .padding(start = 8.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(selected = selected == f.id, onClick = { chosen = f.id })
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(flowLabel(network, f), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                    val description = flowDescription(network, f, networkName)
+                    if (description.isNotBlank()) Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
     }

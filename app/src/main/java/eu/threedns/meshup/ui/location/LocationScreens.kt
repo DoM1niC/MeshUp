@@ -110,6 +110,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import eu.threedns.meshup.R
+import eu.threedns.meshup.ui.components.SettingsGroup
+import eu.threedns.meshup.ui.components.settingsItemSurface
 import eu.threedns.meshup.data.db.MapLocationRow
 import eu.threedns.meshup.data.displayName
 import eu.threedns.meshup.location.FixFilter
@@ -294,6 +296,8 @@ fun SendLocationScreen(conversationId: String) {
             },
             sheet = {
                 Spacer(Modifier.height(10.dp))
+                // Wege zum Senden als Gruppe wie in den Einstellungen.
+                SettingsGroup(padTop = false) {
                 if (liveBlockedIn != null) {
                     SendRow(
                         Icons.Outlined.ShareLocation,
@@ -302,7 +306,6 @@ fun SendLocationScreen(conversationId: String) {
                         stringResource(R.string.net_live_location_blocked, liveBlockedIn),
                         enabled = false,
                     ) {}
-                    HorizontalDivider(Modifier.padding(start = 76.dp, end = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
                 } else if (liveAllowed) {
                     SendRow(
                         Icons.Outlined.ShareLocation,
@@ -311,7 +314,6 @@ fun SendLocationScreen(conversationId: String) {
                         stringResource(R.string.loc_share_live_subtitle),
                         enabled = location != null && !sending,
                     ) { liveDialog = true }
-                    HorizontalDivider(Modifier.padding(start = 76.dp, end = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
                 }
                 SendRow(
                     Icons.Filled.MyLocation,
@@ -323,7 +325,6 @@ fun SendLocationScreen(conversationId: String) {
                 ) { send(0) }
                 // Den Standort des anderen anfragen – dafür braucht es weder Berechtigung noch eigene Messung.
                 if (canRequest) {
-                    HorizontalDivider(Modifier.padding(start = 76.dp, end = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
                     SendRow(
                         Icons.Outlined.PersonPinCircle,
                         MaterialShapes.Pill.toShape(),
@@ -331,6 +332,7 @@ fun SendLocationScreen(conversationId: String) {
                         stringResource(R.string.locreq_request_subtitle, peer?.displayName().orEmpty()),
                         enabled = !requesting && !sending,
                     ) { requestLive() }
+                }
                 }
                 Spacer(Modifier.height(8.dp))
             },
@@ -914,8 +916,7 @@ private fun MapOrPreview(markers: List<MapMarker>, state: OsmMapState, modifier:
 @Composable
 private fun SendRow(icon: ImageVector, shape: Shape, title: String, subtitle: String, enabled: Boolean, onClick: () -> Unit) {
     Row(
-        Modifier
-            .fillMaxWidth()
+        settingsItemSurface()
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,

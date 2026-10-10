@@ -1,11 +1,5 @@
 package eu.threedns.meshup.ui.networks
 
-import eu.threedns.meshup.ui.components.MemberSheetAction
-import eu.threedns.meshup.ui.components.MemberSheet
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -22,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -29,6 +24,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.filled.AlternateEmail
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Check
@@ -37,6 +33,7 @@ import androidx.compose.material.icons.filled.Dialpad
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PersonRemove
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -62,6 +59,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -75,6 +74,11 @@ import eu.threedns.meshup.networks.NetMembers
 import eu.threedns.meshup.networks.Networks
 import eu.threedns.meshup.ui.components.Avatar
 import eu.threedns.meshup.ui.components.AvatarList
+import eu.threedns.meshup.ui.components.MemberSheet
+import eu.threedns.meshup.ui.components.MemberSheetAction
+import eu.threedns.meshup.ui.components.SettingsGroup
+import eu.threedns.meshup.ui.components.SettingsSegment
+import eu.threedns.meshup.ui.components.settingsItemSurface
 import eu.threedns.meshup.ui.contacts.ActionRow
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
@@ -409,17 +413,20 @@ fun NetAddMembersScreen(chatId: String) {
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 )
             }
-            if (phone) {
-                item(key = "phone") {
-                    ActionRow(Icons.Filled.Dialpad, stringResource(R.string.net_member_add_phone), stringResource(R.string.net_new_chat_phone_subtitle, networkName)) {
-                        if (!busy) identifierDialog = true
-                    }
-                }
-            }
-            if (byId) {
-                item(key = "id") {
-                    ActionRow(Icons.Filled.AlternateEmail, stringResource(R.string.net_member_add_id, networkName), idHint ?: stringResource(R.string.net_new_chat_phone_subtitle, networkName)) {
-                        if (!busy) identifierDialog = false
+            // Per Nummer bzw. Kennung hinzufügen: als Gruppe wie in den Einstellungen.
+            if (phone || byId) {
+                item(key = "by-identifier") {
+                    SettingsGroup(padTop = false, modifier = Modifier.padding(top = 4.dp)) {
+                        if (phone) {
+                            ActionRow(Icons.Filled.Dialpad, stringResource(R.string.net_member_add_phone), stringResource(R.string.net_new_chat_phone_subtitle, networkName)) {
+                                if (!busy) identifierDialog = true
+                            }
+                        }
+                        if (byId) {
+                            ActionRow(Icons.Filled.AlternateEmail, stringResource(R.string.net_member_add_id, networkName), idHint ?: stringResource(R.string.net_new_chat_phone_subtitle, networkName)) {
+                                if (!busy) identifierDialog = false
+                            }
+                        }
                     }
                 }
             }
@@ -438,11 +445,12 @@ fun NetAddMembersScreen(chatId: String) {
                     Text(stringResource(R.string.net_member_add_none, networkName), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))
                 }
             }
-            items(shown, key = { it.id }) { c ->
+            if (shown.isNotEmpty()) item(key = "contacts-gap") { Spacer(Modifier.height(16.dp)) }
+            itemsIndexed(shown, key = { _, it -> it.id }) { index, c ->
                 val checked = c.id in selected
+                SettingsSegment(index, shown.size) {
                 Row(
-                    Modifier
-                        .fillMaxWidth()
+                    settingsItemSurface()
                         .clickable(enabled = !busy) { selected = if (checked) selected - c.id else selected + c.id }
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -472,6 +480,7 @@ fun NetAddMembersScreen(chatId: String) {
                             maxLines = 1,
                         )
                     }
+                }
                 }
             }
         }

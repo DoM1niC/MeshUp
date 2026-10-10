@@ -38,13 +38,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.automirrored.filled.DirectionsRun
+import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.Sos
+import androidx.compose.material.icons.outlined.Contacts
 import androidx.compose.material.icons.outlined.Directions
+import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.LocationOff
 import androidx.compose.material.icons.outlined.MyLocation
+import androidx.compose.material.icons.outlined.NearMe
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Sos
 import androidx.compose.material3.AlertDialog
@@ -64,6 +67,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -102,11 +107,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import eu.threedns.meshup.R
-import eu.threedns.meshup.ui.components.SettingsGroup
-import eu.threedns.meshup.ui.components.SettingsNote
-import eu.threedns.meshup.ui.components.SettingsRow
-import eu.threedns.meshup.ui.components.SettingsSwitch
-import eu.threedns.meshup.ui.components.settingsItemSurface
 import eu.threedns.meshup.data.db.SosAlertEntity
 import eu.threedns.meshup.data.db.SosResponseEntity
 import eu.threedns.meshup.data.displayName
@@ -119,18 +119,24 @@ import eu.threedns.meshup.mesh.protocol.Payload
 import eu.threedns.meshup.notifications.Notifier
 import eu.threedns.meshup.sos.SosGeo
 import eu.threedns.meshup.ui.components.Avatar
+import eu.threedns.meshup.ui.components.SettingsGroup
+import eu.threedns.meshup.ui.components.SettingsItem
+import eu.threedns.meshup.ui.components.SettingsNote
+import eu.threedns.meshup.ui.components.SettingsRow
+import eu.threedns.meshup.ui.components.SettingsSwitch
+import eu.threedns.meshup.ui.components.settingsItemSurface
 import eu.threedns.meshup.ui.location.LocationMapPreview
 import eu.threedns.meshup.ui.nav.EmergencySettings
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
 import eu.threedns.meshup.ui.nav.SosAlert
+import java.text.DateFormat
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import java.text.DateFormat
-import java.util.Date
-import java.util.Locale
 
 /** Notruf-Rot, in beiden Designs gleich (weiße Schrift darauf gut lesbar). */
 internal val SosRed = Color(0xFFD32F2F)
@@ -295,46 +301,39 @@ private fun TriggerSos() {
         Spacer(Modifier.height(20.dp))
         LocationLine(permitted, provider.isEnabled(), fix) { permission.launch(provider.requiredPermissions) }
         Spacer(Modifier.height(12.dp))
-        OutlinedTextField(
-            value = text,
-            onValueChange = { text = it.take(eu.threedns.meshup.mesh.protocol.SosBeacon.MAX_TEXT) },
-            label = { Text(stringResource(R.string.sos_text_label)) },
-            modifier = Modifier.fillMaxWidth(),
-            minLines = 2,
-            maxLines = 4,
-        )
-        Spacer(Modifier.height(16.dp))
-        SosCard {
-            if (usable.isEmpty()) {
-                Text(stringResource(R.string.sos_no_contacts), style = MaterialTheme.typography.bodyLarge)
-            } else {
-                Text(
-                    stringResource(R.string.sos_recipients, usable.joinToString { it.displayName() }),
-                    style = MaterialTheme.typography.bodyLarge,
+        // Nachricht, Empfänger und „Auch an Menschen in der Nähe“ als Gruppe wie in den Einstellungen (Spalte ist eingerückt).
+        SettingsGroup(padTop = false, inset = 0.dp) {
+            SettingsItem(padded = false) {
+                TextField(
+                    value = text,
+                    onValueChange = { text = it.take(eu.threedns.meshup.mesh.protocol.SosBeacon.MAX_TEXT) },
+                    label = { Text(stringResource(R.string.sos_text_label)) },
+                    leadingIcon = { Icon(Icons.Outlined.EditNote, null) },
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = Color.Transparent,
+                        unfocusedContainerColor = Color.Transparent,
+                        disabledContainerColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent,
+                        disabledIndicatorColor = Color.Transparent,
+                    ),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    minLines = 2,
+                    maxLines = 4,
                 )
             }
-            TextButton(onClick = { nav.open(EmergencySettings) }, contentPadding = PaddingValues(0.dp)) {
-                Text(stringResource(R.string.sos_choose_contacts))
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-        SosCard {
-            Row(
-                Modifier.clickable { if (nearby) nearby = false else consent = true },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.sos_nearby_switch), style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        stringResource(R.string.sos_nearby_switch_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Spacer(Modifier.width(12.dp))
-                // Einschalten nur mit ausdrücklicher Zustimmung (Standort an Fremde).
-                Switch(checked = nearby, onCheckedChange = { on -> if (on) consent = true else nearby = false })
-            }
+            SettingsRow(
+                stringResource(R.string.sos_choose_contacts),
+                if (usable.isEmpty()) stringResource(R.string.sos_no_contacts) else stringResource(R.string.sos_recipients, usable.joinToString { it.displayName() }),
+                Icons.Outlined.Contacts,
+                onClick = { nav.open(EmergencySettings) },
+            )
+            // Einschalten nur mit ausdrücklicher Zustimmung (Standort an Fremde).
+            SettingsSwitch(
+                stringResource(R.string.sos_nearby_switch),
+                stringResource(R.string.sos_nearby_switch_desc),
+                nearby,
+                icon = Icons.Outlined.NearMe,
+            ) { on -> if (on) consent = true else nearby = false }
         }
         if (!canSend) {
             Spacer(Modifier.height(12.dp))
@@ -443,12 +442,6 @@ private fun LocationLine(permitted: Boolean, enabled: Boolean, fix: Location?, o
     }
 }
 
-@Composable
-private fun SosCard(content: @Composable ColumnScope.() -> Unit) {
-    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), content = content)
-    }
-}
 
 /** Der eigene laufende Notruf: wo ich bin, an wen er ging, wer antwortet – und „Notruf beenden“. */
 @Composable

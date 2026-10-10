@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -61,24 +62,28 @@ import eu.threedns.meshup.delivery.PendingInfo
 import eu.threedns.meshup.delivery.PendingReason
 import eu.threedns.meshup.networks.NetIds
 import eu.threedns.meshup.networks.NetReceipts
+import eu.threedns.meshup.ui.components.Avatar
+import eu.threedns.meshup.ui.components.Format
+import eu.threedns.meshup.ui.components.SettingsGroup
+import eu.threedns.meshup.ui.components.SettingsSegment
+import eu.threedns.meshup.ui.components.StatusTicks
+import eu.threedns.meshup.ui.components.chatWallpaper
+import eu.threedns.meshup.ui.components.rememberLocalImage
+import eu.threedns.meshup.ui.components.rowInset
+import eu.threedns.meshup.ui.components.settingsItemSurface
 import eu.threedns.meshup.ui.delivery.RelayInfoSheet
 import eu.threedns.meshup.ui.delivery.RouteLine
 import eu.threedns.meshup.ui.delivery.TTL_DAYS
 import eu.threedns.meshup.ui.delivery.rememberPendingInfos
-import eu.threedns.meshup.ui.components.Avatar
-import eu.threedns.meshup.ui.components.Format
-import eu.threedns.meshup.ui.components.StatusTicks
-import eu.threedns.meshup.ui.components.chatWallpaper
-import eu.threedns.meshup.ui.components.rememberLocalImage
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
 import eu.threedns.meshup.ui.nav.MediaViewer
 import eu.threedns.meshup.ui.nav.MessageInfo
 import eu.threedns.meshup.ui.networks.NetBadge
 import eu.threedns.meshup.ui.theme.MeshTheme
+import java.util.Calendar
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
-import java.util.Calendar
 
 /** Stand eines Empfängers in der Nachrichteninfo, vom höchsten zum niedrigsten. */
 internal enum class InfoStage { OPENED, READ, DELIVERED, PENDING }
@@ -325,21 +330,19 @@ fun MessageInfoScreen(conversationId: String, messageId: String) {
                     val r = receipts.firstOrNull()
                     val reason = r?.takeIf { it.deliveredAt == null }?.let { pendingReason(pendingInfos[it.recipientKey], nameOf(it.recipientKey), failed, now) }
                     item(key = "direct") {
-                        Column(Modifier.padding(vertical = 8.dp)) {
+                        SettingsGroup {
                             if (extra) {
                                 StatusLine(
                                     icon = { ExtraIcon(viewOnce) },
                                     label = stringResource(if (viewOnce) R.string.msginfo_opened else R.string.msginfo_played),
                                     value = infoTimeText(r?.openedAt, now),
                                 )
-                                LineDivider()
                             }
                             StatusLine(
                                 icon = { StatusTicks(MessageStatus.READ, size = 20.dp) },
                                 label = stringResource(R.string.msginfo_read),
                                 value = infoTimeText(r?.readAt, now),
                             )
-                            LineDivider()
                             StatusLine(
                                 icon = { StatusTicks(MessageStatus.DELIVERED, size = 20.dp) },
                                 label = stringResource(R.string.msginfo_delivered),
@@ -376,11 +379,12 @@ fun MessageInfoScreen(conversationId: String, messageId: String) {
                             InfoStage.PENDING -> { r -> r.sentAt }
                         }
                         item(key = "head-$stage") {
-                            if (stage != InfoStage.entries.first { byStage[it].orEmpty().isNotEmpty() }) LineDivider()
                             SectionHead(stage, viewOnce)
                         }
-                        items(list.sortedByDescending { timeOf(it) ?: 0L }, key = { "${stage.name}-${it.recipientKey}" }) { r ->
+                        val sorted = list.sortedByDescending { timeOf(it) ?: 0L }
+                        itemsIndexed(sorted, key = { _, it -> "${stage.name}-${it.recipientKey}" }) { index, r ->
                             val reason = if (stage == InfoStage.PENDING) pendingReason(pendingInfos[r.recipientKey], nameOf(r.recipientKey), failed, now) else null
+                            SettingsSegment(index, sorted.size) {
                             MemberLine(
                                 avatar = contactByKey[r.recipientKey]?.avatarPath,
                                 name = nameOf(r.recipientKey),
@@ -395,6 +399,7 @@ fun MessageInfoScreen(conversationId: String, messageId: String) {
                                 valueLines = if (reason != null && r.recipientKey !in waiting) 4 else 1,
                                 route = if (stage != InfoStage.PENDING) routeOf(r) else null,
                             )
+                            }
                         }
                         if (stage == InfoStage.PENDING) item(key = "explain") { ExplainLine { relayInfo = true } }
                     }
@@ -430,29 +435,32 @@ private fun LazyListScope.netInfoItems(
     memberName: (String) -> String?,
 ) {
     item(key = "net-badge") {
-        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 2.dp)) { NetBadge(networkName) }
+        Row(Modifier.fillMaxWidth().padding(start = 32.dp, end = 32.dp, top = 16.dp)) { NetBadge(networkName) }
     }
     when (info.state) {
         NetReceipts.State.SENDING -> item(key = "net-sending") {
-            StatusLine(
-                icon = { StatusTicks(MessageStatus.PENDING, size = 22.dp) },
-                label = stringResource(R.string.msginfo_sending),
-                value = stringResource(R.string.msginfo_net_waiting),
-            )
+            SettingsGroup {
+                StatusLine(
+                    icon = { StatusTicks(MessageStatus.PENDING, size = 22.dp) },
+                    label = stringResource(R.string.msginfo_sending),
+                    value = stringResource(R.string.msginfo_net_waiting),
+                )
+            }
         }
         NetReceipts.State.FAILED -> item(key = "net-failed") {
-            StatusLine(
-                icon = { StatusTicks(MessageStatus.FAILED, size = 20.dp) },
-                label = stringResource(R.string.msginfo_not_sent),
-                value = error?.ifBlank { null } ?: stringResource(R.string.msginfo_none),
-            )
+            SettingsGroup {
+                StatusLine(
+                    icon = { StatusTicks(MessageStatus.FAILED, size = 20.dp) },
+                    label = stringResource(R.string.msginfo_not_sent),
+                    value = error?.ifBlank { null } ?: stringResource(R.string.msginfo_none),
+                )
+            }
         }
         NetReceipts.State.SENT -> if (!info.group) {
             item(key = "net-direct") {
-                Column(Modifier.padding(vertical = 8.dp)) {
+                SettingsGroup {
                     if (info.playedAt != null) {
                         StatusLine(icon = { ExtraIcon(viewOnce = false) }, label = stringResource(R.string.msginfo_played), value = infoTimeText(info.playedAt, now))
-                        LineDivider()
                     }
                     if (info.showRead) {
                         StatusLine(
@@ -460,7 +468,6 @@ private fun LazyListScope.netInfoItems(
                             label = stringResource(R.string.msginfo_read),
                             value = if (info.readTimeUnknown) stringResource(R.string.msginfo_time_unknown) else infoTimeText(info.readAt, now),
                         )
-                        LineDivider()
                     }
                     if (info.showDelivered) {
                         StatusLine(
@@ -468,7 +475,6 @@ private fun LazyListScope.netInfoItems(
                             label = stringResource(R.string.msginfo_delivered),
                             value = if (info.deliveredTimeUnknown) stringResource(R.string.msginfo_time_unknown) else infoTimeText(info.deliveredAt, now),
                         )
-                        LineDivider()
                     }
                     StatusLine(icon = { StatusTicks(MessageStatus.SENT, size = 20.dp) }, label = stringResource(R.string.msginfo_sent), value = infoTimeText(info.sentAt, now))
                 }
@@ -483,10 +489,12 @@ private fun LazyListScope.netInfoItems(
                 val unknown = stage == InfoStage.READ && info.readByUnknown
                 if (list.isEmpty() && !unknown) continue
                 item(key = "net-head-$stage") { SectionHead(stage, viewOnce = false) }
-                items(list, key = { "net-${stage.name}-${it.recipientKey}" }) { r ->
+                itemsIndexed(list, key = { _, it -> "net-${stage.name}-${it.recipientKey}" }) { index, r ->
                     val x = person(r.recipientKey)
                     val name = x?.name?.ifBlank { null } ?: memberName(r.recipientKey) ?: stringResource(R.string.net_unknown_contact)
-                    MemberLine(avatar = x?.avatarPath, name = name, colorKey = r.recipientKey, value = infoTimeText(timeOf(r), now))
+                    SettingsSegment(index, list.size) {
+                        MemberLine(avatar = x?.avatarPath, name = name, colorKey = r.recipientKey, value = infoTimeText(timeOf(r), now))
+                    }
                 }
                 if (unknown) {
                     item(key = "net-read-unknown") {
@@ -494,26 +502,27 @@ private fun LazyListScope.netInfoItems(
                             stringResource(R.string.msginfo_read_by_unknown),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(start = 64.dp, end = 20.dp, top = 4.dp, bottom = 8.dp),
+                            modifier = Modifier.padding(start = 32.dp, end = 32.dp, top = 8.dp, bottom = 4.dp),
                         )
                     }
                 }
-                item(key = "net-div-$stage") { LineDivider() }
             }
             item(key = "net-sent") {
-                StatusLine(icon = { StatusTicks(MessageStatus.SENT, size = 20.dp) }, label = stringResource(R.string.msginfo_sent), value = infoTimeText(info.sentAt, now))
+                SettingsGroup {
+                    StatusLine(icon = { StatusTicks(MessageStatus.SENT, size = 20.dp) }, label = stringResource(R.string.msginfo_sent), value = infoTimeText(info.sentAt, now))
+                }
             }
         }
     }
     if (info.hints.isNotEmpty()) {
         item(key = "net-hints") {
-            Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.fillMaxWidth().padding(start = 32.dp, end = 32.dp, top = 12.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 info.hints.forEach { hint ->
                     Row(verticalAlignment = Alignment.Top) {
                         Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
                             Icon(Icons.Outlined.Info, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Spacer(Modifier.width(20.dp))
+                        Spacer(Modifier.width(12.dp))
                         Text(
                             stringResource(netHintText(hint), networkName),
                             style = MaterialTheme.typography.bodySmall,
@@ -530,7 +539,7 @@ private fun LazyListScope.netInfoItems(
 /** Unter „Noch nicht zugestellt“: wie Nachrichten ohne Server reisen, mit Weg zur ausführlichen Erklärung. */
 @Composable
 private fun ExplainLine(onMore: () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(start = 64.dp, end = 20.dp, top = 2.dp, bottom = 4.dp)) {
+    Column(Modifier.fillMaxWidth().padding(start = 32.dp, end = 32.dp, top = 8.dp, bottom = 4.dp)) {
         Text(
             stringResource(R.string.delivery_explain, TTL_DAYS),
             style = MaterialTheme.typography.bodySmall,
@@ -549,13 +558,12 @@ private fun routeOf(r: ReceiptEntity): DeliveryRoute? = DeliveryRoute.of(r.sentP
 @Composable
 private fun StatusLine(icon: @Composable () -> Unit, label: String, value: String, note: String? = null, route: DeliveryRoute? = null) {
     Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+        settingsItemSurface()
+            .padding(horizontal = rowInset(), vertical = 14.dp),
         verticalAlignment = Alignment.Top,
     ) {
         Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { icon() }
-        Spacer(Modifier.width(20.dp))
+        Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
             Text(label, style = MaterialTheme.typography.bodyLarge)
             Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -571,7 +579,7 @@ private fun SectionHead(stage: InfoStage, viewOnce: Boolean) {
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 4.dp),
+            .padding(start = 32.dp, end = 32.dp, top = 24.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
@@ -582,7 +590,7 @@ private fun SectionHead(stage: InfoStage, viewOnce: Boolean) {
                 InfoStage.PENDING -> StatusTicks(MessageStatus.PENDING, size = 22.dp)
             }
         }
-        Spacer(Modifier.width(20.dp))
+        Spacer(Modifier.width(12.dp))
         Text(
             stringResource(
                 when (stage) {
@@ -592,8 +600,8 @@ private fun SectionHead(stage: InfoStage, viewOnce: Boolean) {
                     InfoStage.PENDING -> R.string.msginfo_pending
                 },
             ),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
         )
     }
 }
@@ -610,9 +618,8 @@ private fun MemberLine(
     route: DeliveryRoute? = null,
 ) {
     Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 8.dp),
+        settingsItemSurface()
+            .padding(horizontal = rowInset(), vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -639,7 +646,4 @@ private fun ExtraIcon(viewOnce: Boolean) {
     }
 }
 
-@Composable
-private fun LineDivider() {
-    HorizontalDivider(Modifier.padding(start = 64.dp), color = MaterialTheme.colorScheme.outlineVariant)
-}
+

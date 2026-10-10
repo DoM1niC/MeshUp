@@ -278,9 +278,12 @@ fun SelectMembersScreen(addToGroup: String?, preselected: List<String> = emptyLi
                     )
                 }
             }
-            items(candidates, key = { it.key }) { c ->
-                ContactSelectRow(c, c.key in selected) {
-                    selected = if (c.key in selected) selected - c.key else selected + c.key
+            item(key = "candidates-gap") { Spacer(Modifier.height(8.dp)) }
+            itemsIndexed(candidates, key = { _, it -> it.key }) { index, c ->
+                SettingsSegment(index, candidates.size) {
+                    ContactSelectRow(c, c.key in selected) {
+                        selected = if (c.key in selected) selected - c.key else selected + c.key
+                    }
                 }
             }
         }
@@ -290,8 +293,7 @@ fun SelectMembersScreen(addToGroup: String?, preselected: List<String> = emptyLi
 @Composable
 internal fun ContactSelectRow(c: ContactEntity, checked: Boolean, onClick: () -> Unit) {
     Row(
-        Modifier
-            .fillMaxWidth()
+        settingsItemSurface()
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,

@@ -103,7 +103,7 @@ class DesktopStoryPrivacyTest {
         assertTrue(vm.contains("c.db.contacts().observeSaved().map { list -> list.filter { !it.blocked } }"))
         assertTrue(vm.contains("c.settings.setStoryPrivacy(mode, keys)"))
         val screen = File("src/main/java/eu/threedns/meshup/ui/stories/StoryPrivacyScreen.kt").readText()
-        assertTrue(screen.contains("items(contacts, key = { it.key })"))
+        assertTrue(screen.contains("itemsIndexed(contacts, key = { _, it -> it.key })"))
         val api = File("src/main/java/eu/threedns/meshup/desktop/DesktopApi.kt").readText()
         val body = api.substringAfter("private suspend fun storyPrivacySet(").substringBefore("\n    }\n")
         assertTrue(body.contains("repo.savedContacts().first().filter { !it.blocked }"))

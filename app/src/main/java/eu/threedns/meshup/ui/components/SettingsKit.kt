@@ -32,6 +32,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /*
@@ -88,7 +89,8 @@ fun SettingsSegment(index: Int, count: Int, content: @Composable ColumnScope.() 
 
 /**
  * Gruppe von Einstellungen mit optionalem [title] darüber und [footer] darunter. Ohne Titel hält sie Abstand zur
- * vorigen Gruppe (außer [padTop] = false, etwa direkt unter einem eigenen Titel). Die Zeilen ([SettingsRow], [SettingsSwitch], [SettingsNote], [SettingsItem]) bekommen ihre Fläche selbst.
+ * vorigen Gruppe (außer [padTop] = false, etwa direkt unter einem eigenen Titel). [inset]: Abstand zum Rand – 0 in
+ * einer Spalte, die selbst schon eingerückt ist. Die Zeilen ([SettingsRow], [SettingsSwitch], [SettingsNote], [SettingsItem]) bekommen ihre Fläche selbst.
  */
 @Composable
 fun SettingsGroup(
@@ -96,6 +98,7 @@ fun SettingsGroup(
     modifier: Modifier = Modifier,
     footer: String? = null,
     padTop: Boolean = true,
+    inset: Dp = GroupInset,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(modifier.fillMaxWidth()) {
@@ -103,7 +106,7 @@ fun SettingsGroup(
         CompositionLocalProvider(LocalInSettingsGroup provides true) {
             Column(
                 Modifier
-                    .padding(horizontal = GroupInset)
+                    .padding(horizontal = inset)
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(GroupRadius)),
                 verticalArrangement = Arrangement.spacedBy(2.dp),

@@ -22,6 +22,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Password
+import androidx.compose.material.icons.outlined.PermMedia
 import androidx.compose.material.icons.outlined.PhonelinkSetup
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -34,13 +36,14 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.WavyProgressIndicatorDefaults
 import androidx.compose.runtime.Composable
@@ -52,6 +55,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -64,16 +68,20 @@ import eu.threedns.meshup.R
 import eu.threedns.meshup.backup.AccountBackup
 import eu.threedns.meshup.backup.BackupPassword
 import eu.threedns.meshup.ui.components.Format
+import eu.threedns.meshup.ui.components.SettingsGroup
+import eu.threedns.meshup.ui.components.SettingsItem
+import eu.threedns.meshup.ui.components.SettingsNote
+import eu.threedns.meshup.ui.components.SettingsSwitch
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
 import eu.threedns.meshup.ui.theme.MeshTheme
 import eu.threedns.meshup.util.Strings
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * „Konto übertragen“: als verschlüsselte Datei exportieren und auf dem neuen Gerät wiederherstellen.
@@ -160,20 +168,17 @@ fun AccountTransferScreen(restoreOnly: Boolean) {
             )
 
             if (!restoreOnly) {
-                SectionTitle(stringResource(R.string.settings_transfer_export))
-                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.settings_transfer_include_media), style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            size?.let { stringResource(R.string.settings_transfer_size_estimate, Format.bytes(it)) } ?: stringResource(R.string.settings_transfer_size_calculating),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(checked = includeMedia, onCheckedChange = { includeMedia = it }, enabled = progress == null)
+                SettingsGroup(stringResource(R.string.settings_transfer_export)) {
+                    SettingsSwitch(
+                        stringResource(R.string.settings_transfer_include_media),
+                        size?.let { stringResource(R.string.settings_transfer_size_estimate, Format.bytes(it)) } ?: stringResource(R.string.settings_transfer_size_calculating),
+                        includeMedia,
+                        icon = Icons.Outlined.PermMedia,
+                        enabled = progress == null,
+                    ) { includeMedia = it }
+                    PasswordField(stringResource(R.string.settings_transfer_password), password, show, { show = !show }, enabled = progress == null) { password = it }
+                    PasswordField(stringResource(R.string.settings_transfer_password_repeat), repeat, show, { show = !show }, enabled = progress == null) { repeat = it }
                 }
-                PasswordField(stringResource(R.string.settings_transfer_password), password, show, { show = !show }, enabled = progress == null) { password = it }
-                PasswordField(stringResource(R.string.settings_transfer_password_repeat), repeat, show, { show = !show }, enabled = progress == null) { repeat = it }
                 // Dieselben Mindestanforderungen wie beim Backup: die Datei enthält ebenso den privaten Schlüssel.
                 val problems = BackupPassword.problems(password)
                 val problem = if (password.isEmpty()) null else problems.firstOrNull()
@@ -186,7 +191,7 @@ fun AccountTransferScreen(restoreOnly: Boolean) {
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = if (problem != null || mismatch) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp),
+                    modifier = Modifier.fillMaxWidth().padding(start = 32.dp, end = 32.dp, top = 8.dp),
                 )
                 val p = progress
                 if (p != null) {
@@ -205,23 +210,21 @@ fun AccountTransferScreen(restoreOnly: Boolean) {
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp).height(48.dp),
                     ) { Text(stringResource(R.string.settings_transfer_export_button), fontWeight = FontWeight.SemiBold) }
                 }
-                HorizontalDivider(Modifier.padding(vertical = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
             }
 
-            SectionTitle(stringResource(R.string.settings_transfer_restore))
-            Text(
-                stringResource(if (restoreOnly) R.string.settings_transfer_restore_only_info else R.string.settings_transfer_restore_info),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp),
-            )
+            SettingsGroup(stringResource(R.string.settings_transfer_restore)) {
+                SettingsNote(
+                    stringResource(if (restoreOnly) R.string.settings_transfer_restore_only_info else R.string.settings_transfer_restore_info),
+                    indent = false,
+                )
+            }
             OutlinedButton(
                 onClick = { restore.start() },
                 enabled = !restore.busy,
                 shape = RoundedCornerShape(50),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp).height(48.dp),
             ) { Text(stringResource(R.string.settings_transfer_choose_file)) }
-            Row(Modifier.padding(horizontal = 24.dp, vertical = 16.dp), verticalAlignment = Alignment.Top) {
+            Row(Modifier.padding(horizontal = 32.dp, vertical = 16.dp), verticalAlignment = Alignment.Top) {
                 Icon(Icons.Outlined.Lock, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(
@@ -243,31 +246,32 @@ fun AccountTransferScreen(restoreOnly: Boolean) {
     }
 }
 
-@Composable
-private fun SectionTitle(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 4.dp),
-    )
-}
-
+/** Passwortfeld auf der Fläche einer Gruppe: ohne eigenen Rahmen und Hintergrund, beim Bearbeiten unten eine Linie. */
 @Composable
 private fun PasswordField(label: String, value: String, show: Boolean, onToggle: () -> Unit, enabled: Boolean, onChange: (String) -> Unit) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onChange,
-        label = { Text(label) },
-        singleLine = true,
-        enabled = enabled,
-        visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-        trailingIcon = {
-            IconButton(onClick = onToggle) {
-                Icon(if (show) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, stringResource(if (show) R.string.settings_transfer_hide_password else R.string.settings_transfer_show_password))
-            }
-        },
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp),
-    )
+    SettingsItem(padded = false) {
+        TextField(
+            value = value,
+            onValueChange = onChange,
+            label = { Text(label) },
+            singleLine = true,
+            enabled = enabled,
+            leadingIcon = { Icon(Icons.Outlined.Password, null) },
+            visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            trailingIcon = {
+                IconButton(onClick = onToggle) {
+                    Icon(if (show) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, stringResource(if (show) R.string.settings_transfer_hide_password else R.string.settings_transfer_show_password))
+                }
+            },
+            colors = TextFieldDefaults.colors(
+                focusedContainerColor = Color.Transparent,
+                unfocusedContainerColor = Color.Transparent,
+                disabledContainerColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent,
+                disabledIndicatorColor = Color.Transparent,
+            ),
+            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        )
+    }
 }

@@ -72,6 +72,8 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.threedns.meshup.AppContainer
 import eu.threedns.meshup.R
+import eu.threedns.meshup.ui.components.SettingsGroup
+import eu.threedns.meshup.ui.components.settingsItemSurface
 import eu.threedns.meshup.devices.ListedDevice
 import eu.threedns.meshup.devices.OwnDeviceNote
 import eu.threedns.meshup.devices.PairCode
@@ -153,27 +155,10 @@ fun AccountDevicesSection(snackbar: SnackbarHostState) {
         ?: ownName.takeIf { d.key == local.deviceId }
         ?: stringResource(R.string.devices_unnamed, d.key.take(8).uppercase())
 
-    Text(
-        stringResource(R.string.devices_section),
-        style = MaterialTheme.typography.labelMedium,
-        letterSpacing = 0.8.sp,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 4.dp),
-    )
-    if (!local.isPrimary) {
-        Text(
-            stringResource(R.string.devices_secondary_hint),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 20.dp, end = 20.dp, bottom = 8.dp),
-        )
-    }
-    sorted.forEach { d ->
-        OwnDeviceRow(d, nameOf(d), notes[d.key], self = d.key == local.deviceId, online = d.key in connected) { details = d.key }
+    SettingsGroup(stringResource(R.string.devices_section), footer = stringResource(R.string.devices_secondary_hint).takeIf { !local.isPrimary }) {
+        sorted.forEach { d ->
+            OwnDeviceRow(d, nameOf(d), notes[d.key], self = d.key == local.deviceId, online = d.key in connected) { details = d.key }
+        }
     }
     // Phase 8: offene Übertragung, „Hauptgerät übernehmen“, Backup des Hauptgeräts.
     HandoverSection(devices)
@@ -313,10 +298,9 @@ fun AccountDevicesSection(snackbar: SnackbarHostState) {
 @Composable
 private fun OwnDeviceRow(d: ListedDevice, name: String, note: OwnDeviceNote?, self: Boolean, online: Boolean, onClick: () -> Unit) {
     Row(
-        Modifier
-            .fillMaxWidth()
+        settingsItemSurface()
             .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         KindIcon(d.kind, online || self, 48)

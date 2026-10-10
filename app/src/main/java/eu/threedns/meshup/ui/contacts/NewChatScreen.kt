@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -51,10 +52,14 @@ import eu.threedns.meshup.R
 import eu.threedns.meshup.call.CallActivity
 import eu.threedns.meshup.contact.ContactCard
 import eu.threedns.meshup.data.displayName
-import eu.threedns.meshup.ui.discovery.addressBookItems
-import eu.threedns.meshup.ui.discovery.rememberAddressBookUi
 import eu.threedns.meshup.ui.components.Avatar
 import eu.threedns.meshup.ui.components.AvatarList
+import eu.threedns.meshup.ui.components.SettingsGroup
+import eu.threedns.meshup.ui.components.SettingsGroupTitle
+import eu.threedns.meshup.ui.components.SettingsSegment
+import eu.threedns.meshup.ui.components.settingsItemSurface
+import eu.threedns.meshup.ui.discovery.addressBookItems
+import eu.threedns.meshup.ui.discovery.rememberAddressBookUi
 import eu.threedns.meshup.ui.nav.AddContact
 import eu.threedns.meshup.ui.nav.Chat
 import eu.threedns.meshup.ui.nav.LocalContainer
@@ -115,42 +120,36 @@ fun NewChatScreen(forCall: Boolean) {
     ) { padding ->
         LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             if (!forCall) {
-                item { ActionRow(Icons.Filled.Group, stringResource(R.string.contacts_new_group)) { nav.replace(SelectMembers()) } }
-                item {
-                    ActionRow(Icons.Filled.PersonAdd, stringResource(R.string.contacts_add_contact), stringResource(R.string.contacts_add_contact_subtitle)) {
-                        nav.replace(AddContact(scan = true))
-                    }
-                }
-                item { ActionRow(Icons.Filled.QrCode2, stringResource(R.string.contacts_my_qr_code)) { nav.replace(AddContact(scan = false)) } }
-                item {
-                    ActionRow(Icons.Filled.Share, stringResource(R.string.contacts_invite_friends), stringResource(R.string.contacts_share_invite_link)) {
-                        shareInvitation(context, container)
+                // Aktionen oben als Gruppe wie in den Einstellungen.
+                item(key = "actions") {
+                    SettingsGroup(padTop = false, modifier = Modifier.padding(top = 8.dp)) {
+                        ActionRow(Icons.Filled.Group, stringResource(R.string.contacts_new_group)) { nav.replace(SelectMembers()) }
+                        ActionRow(Icons.Filled.PersonAdd, stringResource(R.string.contacts_add_contact), stringResource(R.string.contacts_add_contact_subtitle)) {
+                            nav.replace(AddContact(scan = true))
+                        }
+                        ActionRow(Icons.Filled.QrCode2, stringResource(R.string.contacts_my_qr_code)) { nav.replace(AddContact(scan = false)) }
+                        ActionRow(Icons.Filled.Share, stringResource(R.string.contacts_invite_friends), stringResource(R.string.contacts_share_invite_link)) {
+                            shareInvitation(context, container)
+                        }
                     }
                 }
                 // Vorschläge aus dem Adressbuch (freiwillig, über das Verzeichnis der Mesh-Nodes).
                 addressBookItems(addressBook)
             }
-            item {
-                Text(
-                    stringResource(R.string.contacts_contacts),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp),
-                )
-            }
+            item { SettingsGroupTitle(stringResource(R.string.contacts_contacts)) }
             if (contacts.isEmpty()) {
                 item {
                     Text(
                         stringResource(R.string.contacts_no_contacts),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp),
+                        modifier = Modifier.padding(horizontal = 32.dp),
                     )
                 }
             }
-            items(contacts, key = { it.key }) { c ->
+            itemsIndexed(contacts, key = { _, it -> it.key }) { index, c ->
+                SettingsSegment(index, contacts.size) {
                 Row(
-                    Modifier
-                        .fillMaxWidth()
+                    settingsItemSurface()
                         .clickable {
                             if (forCall) {
                                 val error = container.calls.startCall(c.key)
@@ -202,24 +201,18 @@ fun NewChatScreen(forCall: Boolean) {
                     }
                     if (forCall) Icon(Icons.Outlined.Call, null, tint = MaterialTheme.colorScheme.primary)
                 }
+                }
             }
             // Abschnitte „über WhatsApp“, „über Snapchat“ … (die Netze der Bridges) unter den MeshUp-Kontakten.
             for (netChat in netChats) netNewChatItems(netChat)
             // Anrufen: Netz-Kontakte mit anrufbarem Einzelchat, je Netz ein Abschnitt „über WhatsApp“.
             for ((network, targets) in netCalls.groupBy { it.network }) {
                 val label = container.networks.displayName(network)
-                item(key = "net-call-head-$network") {
-                    Text(
-                        stringResource(R.string.net_badge_via, label),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp),
-                    )
-                }
-                items(targets, key = { "net-call-" + it.conversationId }) { t ->
+                item(key = "net-call-head-$network") { SettingsGroupTitle(stringResource(R.string.net_badge_via, label)) }
+                itemsIndexed(targets, key = { _, it -> "net-call-" + it.conversationId }) { index, t ->
+                    SettingsSegment(index, targets.size) {
                     Row(
-                        Modifier
-                            .fillMaxWidth()
+                        settingsItemSurface()
                             .clickable {
                                 scope.launch {
                                     val error = container.calls.startNetCall(t.conversationId)
@@ -248,6 +241,7 @@ fun NewChatScreen(forCall: Boolean) {
                         }
                         Icon(Icons.Outlined.Call, null, tint = MaterialTheme.colorScheme.primary)
                     }
+                    }
                 }
             }
         }
@@ -258,8 +252,7 @@ fun NewChatScreen(forCall: Boolean) {
 fun ActionRow(icon: ImageVector, title: String, subtitle: String? = null, onClick: () -> Unit) {
     val colors = MeshTheme.chat
     Row(
-        Modifier
-            .fillMaxWidth()
+        settingsItemSurface()
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
