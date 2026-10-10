@@ -60,10 +60,17 @@ function unref(timer) {
   return timer;
 }
 
-/** Liest genau n Byte aus einem Socket (wartet, bis genug da ist). */
+/**
+ * Liest genau n Byte aus einem Socket (wartet, bis genug da ist). Empfangenes liegt als Liste von Stücken vor, head zeigt
+ * aufs erste noch nicht ganz gelesene, offset in dieses hinein: Gelesen wird nur, was gebraucht wird. Vorher fügte jedes
+ * read alle wartenden Stücke zusammen und kopierte den Rest – bei großem Rückstau (Datei-Stücke vom Handy) je Nachricht
+ * einmal alles.
+ */
 class Reader {
   constructor(socket) {
     this.chunks = [];
+    this.head = 0;
+    this.offset = 0;
     this.length = 0;
     this.waiter = null;
     this.error = null;
@@ -103,11 +110,28 @@ class Reader {
         this.waiter = resolve;
       });
     }
-    const all = this.chunks.length === 1 ? this.chunks[0] : bytes.concat(this.chunks);
-    const out = bytes.copy(all.subarray(0, n));
-    const rest = all.subarray(n);
-    this.chunks = rest.length ? [rest] : [];
-    this.length = rest.length;
+    const out = bytes.alloc(n);
+    let filled = 0;
+    while (filled < n) {
+      const chunk = this.chunks[this.head];
+      const take = Math.min(chunk.length - this.offset, n - filled);
+      out.set(chunk.subarray(this.offset, this.offset + take), filled);
+      filled += take;
+      this.offset += take;
+      if (this.offset === chunk.length) {
+        this.chunks[this.head++] = null;
+        this.offset = 0;
+      }
+    }
+    this.length -= n;
+    // Gelesene Stücke ab und zu vorn abschneiden (nicht bei jedem read – das wäre wieder eine Kopie der Liste).
+    if (this.head === this.chunks.length) {
+      this.chunks = [];
+      this.head = 0;
+    } else if (this.head > 64 && this.head * 2 > this.chunks.length) {
+      this.chunks = this.chunks.slice(this.head);
+      this.head = 0;
+    }
     return out;
   }
 

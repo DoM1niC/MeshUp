@@ -1,5 +1,5 @@
 'use strict';
-/* global api, S, h, icon, t, errorText, bytes, duration, loadMedia, lazyImage, openViewer, openMessageFile, phoneProgress, MeshVideoState, pauseMusic, setImageSource, pauseLoudNote */
+/* global api, S, h, icon, t, errorText, bytes, duration, loadMedia, lazyImage, MeshLocalCap, openViewer, openMessageFile, phoneProgress, MeshVideoState, pauseMusic, setImageSource, pauseLoudNote */
 
 /*
  * Videos im Chat wie bei Telegram am Computer: Vorschaubild mit Play-Knopf, Dauer und Größe; ein Klick
@@ -26,6 +26,8 @@ const RING_C = 2 * Math.PI * 21;
 /** So lange bleibt die Leiste nach der letzten Mausbewegung stehen, während das Video läuft. */
 const UI_HIDE_MS = 2500;
 const AUDIO_STORE = 'videoaudio:';
+/** So viele Videos merkt sich die Oberfläche, ob sie Ton haben (die ältesten gehen, localcap.js). */
+const AUDIO_STORE_MAX = 1000;
 
 /**
  * Spieler je Nachricht (in der Blase oder in der Vollbildansicht); viewer: der in der Vollbildansicht;
@@ -41,7 +43,7 @@ function videoRatio(f) {
 /** Ob das Video Ton hat: hier schon festgestellt, vom Handy gemeldet (file.audio) oder null. */
 function knownAudio(m) {
   try {
-    const v = localStorage.getItem(AUDIO_STORE + m.id);
+    const v = MeshLocalCap.get(localStorage, AUDIO_STORE, m.id);
     if (v === '1' || v === '0') return v === '1';
   } catch {
     // gesperrt – dann eben nicht gemerkt
@@ -51,9 +53,9 @@ function knownAudio(m) {
 
 function rememberAudio(id, audio) {
   try {
-    localStorage.setItem(AUDIO_STORE + id, audio ? '1' : '0');
+    MeshLocalCap.set(localStorage, AUDIO_STORE, id, audio ? '1' : '0', AUDIO_STORE_MAX);
   } catch {
-    // voll oder gesperrt
+    // gesperrt
   }
 }
 

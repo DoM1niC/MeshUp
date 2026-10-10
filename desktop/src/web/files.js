@@ -3,7 +3,8 @@
 /**
  * Dateien im Browser – wie src/main/files.js am Computer, nur ohne Dateisystem: Senden in Stücken von 1 MiB
  * (`upload`), Laden in Stücken (`fileInfo`/`fileChunk`, auch für Dateien, die das Handy selbst erst lädt) und
- * zusammengesetzt als Blob. Geladenes bleibt nur im Speicher (höchstens CACHE_LIMIT, älteste zuerst raus) –
+ * zusammengesetzt als Blob. Geladenes bleibt nur im Speicher (höchstens CACHE_LIMIT, älteste zuerst raus; große Dateien
+ * gehen nach dem Speichern gleich wieder) –
  * nichts landet in IndexedDB, „Abmelden“ bzw. Schließen des Tabs lässt nichts zurück. Lokale Dateien
  * (Auswahl, Ziehen & Ablegen) bekommen Kennungen wie am Computer; die Oberfläche sieht nur blob:-Adressen.
  */
@@ -17,7 +18,10 @@ const PHONE_PARALLEL = 2;
 const PHONE_RETRY_MS = 1000;
 const PHONE_IDLE_MS = 10 * 60 * 1000;
 const CHUNK_TRIES = 3;
-const CACHE_LIMIT = 512 * 1024 * 1024;
+/** Geladene Dateien im Speicher des Browsers (bisher 512 MiB – zu viel für einen Tab neben allem anderen). */
+const CACHE_LIMIT = 128 * 1024 * 1024;
+/** Ab dieser Größe gibt „Speichern“ bzw. „Öffnen“ (als Download) die Datei nach Gebrauch gleich wieder frei. */
+const RELEASE_FROM = 16 * 1024 * 1024;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const cancelled = () => Object.assign(new Error('cancelled'), { code: 'CANCELLED' });
@@ -219,6 +223,20 @@ class MediaCache {
     return e;
   }
 
+  /**
+   * Nach Gebrauch freigeben (gespeichert, als Download geöffnet): große Dateien gleich – außer, sie spielen gerade
+   * (Video bzw. Musik mit dieser Adresse).
+   */
+  release(ref, name, { inUse = (url) => !!globalThis.document?.querySelector(`[src="${url}"]`) } = {}) {
+    const k = this.key(ref, name);
+    const e = this.entries.get(k);
+    if (!e || e.size < RELEASE_FROM || inUse(e.url)) return false;
+    this.entries.delete(k);
+    this.total -= e.size;
+    URL.revokeObjectURL(e.url);
+    return true;
+  }
+
   clear() {
     for (const e of this.entries.values()) URL.revokeObjectURL(e.url);
     this.entries.clear();
@@ -278,4 +296,4 @@ function saveBlob(blob, name) {
   return a.download;
 }
 
-module.exports = { LocalFiles, pickFiles, upload, Download, Downloads, MediaCache, saveBlob, UPLOAD_CHUNK };
+module.exports = { LocalFiles, pickFiles, upload, Download, Downloads, MediaCache, saveBlob, UPLOAD_CHUNK, CACHE_LIMIT, RELEASE_FROM };

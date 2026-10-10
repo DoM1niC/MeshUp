@@ -6,7 +6,7 @@
    MeshNotify, MeshMotion, pollEnded, pollStatus, schedulePollRender, locreqState, locreqUntil, scheduleLocreqRender, locreqConfirm,
    MeshEmoticons, chatRowMenuButton, onChatRowContextMenu, onChatRowMenuKey, MeshImageFile, callDuration, MeshNetCaps,
    videoNoteEl, sweepVideoNotes, MeshVideoNoteState, MeshMentions, attachMentionSuggest, setFieldMentions, fieldMentions, openMention, openSenderInfo, MeshAudioDevices,
-   MeshMediaLoad */
+   MeshMediaLoad, MeshLocalCap */
 
 /*
  * Oberfläche von MeshUp am Computer. Alle Daten kommen per RPC vom Handy (window.meshup.rpc);
@@ -1826,8 +1826,15 @@ const VW = MeshVoiceWave;
 const VOICE_BARS_SHOWN = 46;
 const VOICE_SPEEDS = [1, 1.5, 2];
 const WAVE_STORE = 'voicewave:';
+/** So viele nachgerechnete Wellenformen bleiben im localStorage (die ältesten gehen, localcap.js). */
+const WAVE_STORE_MAX = 500;
 /** So lange auf eine Wellenform vom Handy warten, bevor wir selbst rechnen (neue Apps rechnen dort nach). */
 const WAVE_ANALYSIS_DELAY_MS = 1500;
+/**
+ * Bis zu dieser Länge rechnet die Oberfläche eine fehlende Wellenform von selbst nach, sobald die Sprachnachricht zu sehen
+ * ist; längere erst beim Abspielen (dafür kommt die Datei dann ohnehin) – sonst lud jede die ganze Tondatei.
+ */
+const WAVE_AUTO_MAX_MS = 60000;
 const fmtSpeed = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 1 });
 const waveJobs = { queue: [], running: 0, pending: new Set(), failed: new Set() };
 
@@ -1836,7 +1843,7 @@ function cachedWave(id) {
   if (S.waves.has(id)) return S.waves.get(id);
   let wave = null;
   try {
-    wave = VW.fromBase64(localStorage.getItem(WAVE_STORE + id));
+    wave = VW.fromBase64(MeshLocalCap.get(localStorage, WAVE_STORE, id));
   } catch {
     wave = null;
   }
@@ -1849,15 +1856,17 @@ function cachedWave(id) {
 
 /**
  * Wellenform einer Sprachnachricht: vom Handy, wenn brauchbar; sonst (ältere App, altes Format, fehlend)
- * hier aus der Tondatei nachgerechnet und gemerkt – bis dahin die alte umgerechnet bzw. flach.
+ * hier aus der Tondatei nachgerechnet und gemerkt (wantsWave) – bis dahin die alte umgerechnet bzw. flach.
  */
 function voiceWaveform(m) {
   const fromPhone = VW.fromBase64(m.voice?.waveform);
   if (!VW.needsAnalysis(fromPhone)) return fromPhone;
-  const known = cachedWave(m.id);
-  if (known) return known;
-  scheduleWaveAnalysis(m.id);
-  return fromPhone;
+  return cachedWave(m.id) || fromPhone;
+}
+
+/** Fehlt die Wellenform (und ist sie auch nicht nachgerechnet)? */
+function wantsWave(m) {
+  return VW.needsAnalysis(VW.fromBase64(m.voice?.waveform)) && !cachedWave(m.id);
 }
 
 function scheduleWaveAnalysis(id) {
@@ -1898,9 +1907,9 @@ async function analyzeVoice(id) {
   }
   S.waves.set(id, wave);
   try {
-    localStorage.setItem(WAVE_STORE + id, VW.toBase64(wave));
+    MeshLocalCap.set(localStorage, WAVE_STORE, id, VW.toBase64(wave), WAVE_STORE_MAX);
   } catch {
-    // voll oder gesperrt – dann nur für diese Sitzung
+    // gesperrt – dann nur für diese Sitzung
   }
   for (const el of document.querySelectorAll(`.voice[data-voice-id="${CSS.escape(id)}"]`)) {
     const levels = VW.forDisplay(wave);
@@ -1955,6 +1964,8 @@ function voiceEl(m) {
   };
   wireVoiceSeek(wave, m);
   syncVoiceEl(el);
+  // Fehlt die Wellenform: kurze rechnet die Oberfläche nach, sobald sie zu sehen sind; lange beim Abspielen (voiceAudio).
+  if (wantsWave(m) && (m.voice?.ms || 0) <= WAVE_AUTO_MAX_MS) MeshMediaLoad.whenVisible(el, () => scheduleWaveAnalysis(m.id));
   return el;
 }
 
@@ -1973,6 +1984,8 @@ async function voiceAudio(m) {
     pauseVideos();
     pauseMusic();
     markVoicePlayed(m.id);
+    // Lange ohne Wellenform: jetzt nachrechnen – die Datei ist ohnehin da.
+    if (wantsWave(m)) scheduleWaveAnalysis(m.id);
     syncAllVoice();
     startVoiceLoop();
   };

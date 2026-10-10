@@ -300,3 +300,38 @@ test('Schlüssel bleibt über Neustarts gleich; Kennung wie auf dem Handy', () =
   assert.deepEqual(a.publicKey, b.publicKey);
   assert.match(discoveryId(a.publicKey), /^[0-9a-f]{16}$/);
 });
+
+test('Reader: Rahmen über Stückgrenzen hinweg; großer Rückstau ohne Kopie je Nachricht', async () => {
+  const { EventEmitter } = require('node:events');
+  const { Reader, frame } = require('../src/shared/link');
+  const socket = new EventEmitter();
+  const reader = new Reader(socket);
+  // Ein Rahmen in drei Stücken, der nächste im selben Stück wie das Ende des ersten.
+  const a = frame(Buffer.from('hallo welt'));
+  const b = frame(Buffer.from('zwei'));
+  socket.emit('data', a.subarray(0, 1));
+  socket.emit('data', a.subarray(1, 5));
+  const first = reader.readFrame();
+  socket.emit('data', Buffer.concat([a.subarray(5), b]));
+  assert.equal(Buffer.from(await first).toString(), 'hallo welt');
+  assert.equal(Buffer.from(await reader.readFrame()).toString(), 'zwei');
+  assert.equal(reader.length, 0);
+  // 20000 Rahmen auf einmal (gut 2 MB): je read nur das Nötige – vorher wurde der Rest jedes Mal kopiert.
+  const frames = Array.from({ length: 20000 }, (_, i) => frame(Buffer.from(`nachricht ${i} `.padEnd(100, '.'))));
+  socket.emit('data', Buffer.concat(frames.slice(0, 10000)));
+  for (const f of frames.slice(10000)) socket.emit('data', f);
+  const started = process.hrtime.bigint();
+  for (let i = 0; i < 20000; i++) {
+    const got = Buffer.from(await reader.readFrame()).toString();
+    if (!got.startsWith(`nachricht ${i} `)) assert.fail(`Rahmen ${i}: ${got.slice(0, 20)}`);
+  }
+  const ms = Number(process.hrtime.bigint() - started) / 1e6;
+  assert.equal(reader.length, 0);
+  assert.ok(ms < 1500, `${ms.toFixed(0)} ms`);
+  // Ausgabe ist eine Kopie: spätere Stücke ändern sie nicht.
+  const c = Buffer.from(frame(Buffer.from('abc')));
+  socket.emit('data', c);
+  const out = await reader.readFrame();
+  c.fill(0);
+  assert.equal(Buffer.from(out).toString(), 'abc');
+});

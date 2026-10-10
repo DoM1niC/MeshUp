@@ -849,9 +849,17 @@ class WebClient {
       openFile: call(async (ref, name) => {
         const entry = await media(ref, name, false);
         if (VIEWABLE.test(entry.blob.type)) window.open(entry.url, '_blank');
-        else files.saveBlob(entry.blob, name);
+        else {
+          files.saveBlob(entry.blob, name);
+          c.cache.release(ref, name);
+        }
       }),
-      saveFile: call(async (ref, name, cacheName) => files.saveBlob((await media(ref, cacheName || name, false)).blob, name)),
+      saveFile: call(async (ref, name, cacheName) => {
+        const saved = files.saveBlob((await media(ref, cacheName || name, false)).blob, name);
+        // Große Dateien nach dem Speichern gleich frei (saveBlob hat seine eigene Adresse).
+        c.cache.release(ref, cacheName || name);
+        return saved;
+      }),
       saveBytes: call(async (data, name) => files.saveBlob(new Blob([data], { type: mimeOf(name) }), name)),
       // Kontakt bzw. Termin (Karte): als .vcf/.ics herunterladen – das System öffnet sie mit der passenden App.
       openBytes: call(async (data, name) => {

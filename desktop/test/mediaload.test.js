@@ -225,3 +225,18 @@ test('Browser: Profilbilder übers Neuladen hinweg – nur mit Prüfsumme im Nam
   await none.put(id, new Blob([Buffer.from('x')]));
   assert.equal(await none.get(id), null);
 });
+
+test('Browser: Dateien im Speicher höchstens 128 MiB, große nach dem Speichern gleich frei (außer sie spielen)', () => {
+  const files = require('../src/web/files');
+  assert.equal(files.CACHE_LIMIT, 128 * 1024 * 1024);
+  const cache = new files.MediaCache(64 * 1024 * 1024);
+  const big = new Blob([new Uint8Array(files.RELEASE_FROM)]);
+  const small = new Blob([new Uint8Array(1000)]);
+  const a = cache.put({ message: 'a' }, 'a.mp4', big);
+  cache.put({ message: 'b' }, 'b.txt', small);
+  assert.equal(cache.release({ message: 'b' }, 'b.txt', { inUse: () => false }), false, 'kleine bleiben');
+  assert.equal(cache.release({ message: 'a' }, 'a.mp4', { inUse: (url) => url === a.url }), false, 'spielt gerade');
+  assert.equal(cache.release({ message: 'a' }, 'a.mp4', { inUse: () => false }), true);
+  assert.equal(cache.get({ message: 'a' }, 'a.mp4'), null);
+  assert.equal(cache.total, 1000);
+});
