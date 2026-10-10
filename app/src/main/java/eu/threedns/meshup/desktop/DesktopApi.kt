@@ -188,7 +188,9 @@ internal class DesktopApi(
         "profile" -> profileJson(session)
         "chats" -> obj("chats" to chatsJson(session))
         "avatar" -> media(session.pathOf(request.str("avatarId")), "image/jpeg")
-        "open" -> open(session, scope, chatOf(request), request.int("limit") ?: DEFAULT_LIMIT)
+        // read: false (ohne neue Stufe) – der Computer öffnet den Chat, ohne dass jemand hinsieht (neu verbunden, Fenster nicht
+        // vorn): nicht als gelesen markieren; das meldet er mit „read“, sobald sein Fenster vorn ist. Ältere Computer: gelesen.
+        "open" -> open(session, scope, chatOf(request), request.int("limit") ?: DEFAULT_LIMIT, read = request.bool("read") != false)
         "close" -> {
             session.openJob?.cancel()
             obj()
@@ -943,11 +945,11 @@ internal class DesktopApi(
 
     // ---------------------------------------------------------------- Nachrichten
 
-    private suspend fun open(session: Session, scope: CoroutineScope, chat: String, limit: Int): JsonObject {
+    private suspend fun open(session: Session, scope: CoroutineScope, chat: String, limit: Int, read: Boolean = true): JsonObject {
         val conv = repo.getConversation(chat) ?: fail(R.string.desktop_error_chat_not_found)
         val n = limit.coerceIn(1, MAX_LIMIT)
         session.openJob?.cancel()
-        markRead(conv.id)
+        if (read) markRead(conv.id)
         val initial = messagesJson(session, conv.id, repo.messages(conv.id, n).first())
         session.openJob = scope.launch {
             combine(

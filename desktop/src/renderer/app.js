@@ -261,6 +261,8 @@ const S = {
   msgCache: new Map(),
   /** Chat, dessen Nachrichten gerade zum ersten Mal vom Handy kommen (Platzhalter statt leerer Fläche). */
   loading: null,
+  /** Offener Chat, den das Handy nach dem Verbinden erst beim Sichtbarwerden wieder öffnen soll (reopenChat). */
+  reopen: null,
   /** Stelle, an der der Verlauf beim nächsten Zeichnen stehen soll (gemerkt beim Verlassen des Chats). */
   restoreScroll: null,
   /** Chatliste dieser Verbindung schon da? Bis dahin Platzhalter statt „Noch keine Chats“. */
@@ -2684,17 +2686,45 @@ function rememberChat() {
   while (S.msgCache.size > MSG_CACHE_CHATS) S.msgCache.delete(S.msgCache.keys().next().value);
 }
 
+/** Ist das Fenster bzw. der Tab verborgen (im Infobereich, minimiert, anderer Tab)? */
+function pageHidden() {
+  return document.visibilityState === 'hidden';
+}
+
+/** Liest man hier gerade mit – Fenster sichtbar und vorn? Nur dann gilt ein geöffneter Chat am Handy als gelesen. */
+function readingNow() {
+  return S.focused && !pageHidden();
+}
+
+/**
+ * Den offenen Chat am Handy wieder öffnen (neue Verbindung, zurück aus dem Hintergrund) – ohne ihn als gelesen zu
+ * markieren. Ist das Fenster verborgen, erst beim nächsten Sichtbarwerden (onPageShown): Sonst setzte das Handy blaue
+ * Haken und nähme die Benachrichtigung weg, obwohl niemand hinsieht.
+ */
+function reopenChat() {
+  if (!S.open || !S.app?.connected) return;
+  if (pageHidden()) {
+    S.reopen = S.open;
+    return;
+  }
+  openChat(S.open, { reopen: true });
+}
+
 /**
  * Chat öffnen. Schon einmal offen gewesen: steht sofort da, an der gemerkten Stelle (wie bei WhatsApp Web), und wird mit
  * der Antwort des Handys nur noch auf den neuen Stand gebracht. Zum ersten Mal: Platzhalter, bis der Verlauf da ist.
+ * reopen: derselbe Chat noch einmal vom Handy (reopenChat) – nicht vom Nutzer geöffnet, seine Benachrichtigung bleibt.
  */
-async function openChat(id) {
+async function openChat(id, { reopen = false } = {}) {
   if (!id) return;
   const started = performance.now();
-  closeFloating();
-  // Hier geöffnet: Die Benachrichtigung des Chats ist erledigt (das Handy meldet ihn gleich als gelesen).
-  S.notifier.opened(id);
-  api.closeNotifications?.(id);
+  if (S.reopen === id) S.reopen = null;
+  if (!reopen) {
+    closeFloating();
+    // Hier geöffnet: Die Benachrichtigung des Chats ist erledigt (das Handy meldet ihn gleich als gelesen).
+    S.notifier.opened(id);
+    api.closeNotifications?.(id);
+  }
   if (S.open !== id) {
     const input = document.getElementById('input');
     if (S.open && input && !S.editing) saveDraftOf(S.open, input);
@@ -2726,7 +2756,10 @@ async function openChat(id) {
     return;
   }
   try {
-    const r = await api.rpc('open', { chat: id, limit: PAGE });
+    // Nicht vorn (neu verbunden, aus einer Benachrichtigung, Fenster dahinter): read: false – das Handy öffnet den Chat,
+    // ohne ihn als gelesen zu markieren; das meldet markRead, sobald das Fenster vorn ist. Ohne neue Stufe: Ältere Handys
+    // überlesen read und markieren wie bisher – deshalb öffnet reopenChat im Hintergrund gar nicht erst.
+    const r = await api.rpc('open', { chat: id, limit: PAGE, ...(readingNow() ? {} : { read: false }) });
     if (S.open !== id) return;
     const shown = S.msgs.length > 0;
     const first = S.loading === id;
@@ -2764,6 +2797,7 @@ function closeChat() {
   S.editing = null;
   S.panel = null;
   S.open = null;
+  S.reopen = null;
   S.msgs = [];
   S.loading = null;
   if (S.app.connected) api.rpc('close').catch(() => {});
@@ -3268,7 +3302,8 @@ async function loadAll() {
       onChats(chats.chats);
     }
     renderSidebar();
-    if (S.open) openChat(S.open);
+    // Der offene Chat kommt am Handy wieder dazu – im Hintergrund erst beim Sichtbarwerden und nie als gelesen.
+    if (S.open) reopenChat();
     else renderComposer();
     // Anrufliste (Stufe 16) im Hintergrund – für den Zähler verpasster Anrufe an der Leiste.
     loadCalls(true);
@@ -3316,6 +3351,12 @@ function onEvent(m) {
   } else if (/^call/.test(m.e)) {
     onCallMessage(m);
   }
+}
+
+/** Fenster bzw. Tab wieder sichtbar oder vorn: Was im Hintergrund liegen blieb, nachholen. */
+function onPageShown() {
+  if (pageHidden()) return;
+  if (S.reopen && S.reopen === S.open && S.app?.connected) openChat(S.open, { reopen: true });
 }
 
 /** Was Seitenleiste und Sperren betrifft – ändert es sich, wird nachgezogen. */
@@ -3461,8 +3502,12 @@ setInterval(() => {
   api.onOpenChat((id) => openChat(id));
   api.onFocus((focused) => {
     S.focused = focused;
+    if (focused) onPageShown();
     if (focused) markRead(true);
     syncNetWatch();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (!pageHidden()) onPageShown();
   });
   onState(await api.state());
 })();

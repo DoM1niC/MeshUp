@@ -404,19 +404,40 @@ async function main() {
     await page.eval("openChat('bb22'); true");
     await waitFor('Ben wieder offen', () => page.eval(`!!document.querySelector('.msg[data-id="img1"]')`));
     const askedNew = [];
-    phone = await connectPhone({
-      address: `127.0.0.1:${port}`,
-      desktopKey: link.key,
-      identity,
-      secret: null,
-      name: 'Simuliertes Handy',
-      handler: (req) => {
-        askedNew.push(req.t);
-        return handler(req);
-      },
-    });
+    const requests = [];
+    const recording = (req) => {
+      askedNew.push(req.t);
+      requests.push(req);
+      return handler(req);
+    };
+    phone = await connectPhone({ address: `127.0.0.1:${port}`, desktopKey: link.key, identity, secret: null, name: 'Simuliertes Handy', handler: recording });
     await waitFor('offener Chat über die neue Verbindung geladen', () => askedNew.includes('open') && askedNew.includes('chats'), 10000).catch(() => null);
     check('Ersetzte Verbindung: Chatliste und offener Chat neu geladen', askedNew.includes('open') && askedNew.includes('chats'), askedNew.join(', '));
+    // Fenster nicht vorn: Das Handy öffnet den Chat wieder, ohne ihn als gelesen zu markieren (read: false).
+    const reopened = requests.find((r) => r.t === 'open');
+    check('Wieder geöffnet ohne Fokus: open mit read: false, kein read', reopened?.read === false && !askedNew.includes('read'), JSON.stringify(reopened));
+
+    // ------------------------------------------------------------ Neu verbunden, Fenster verborgen
+    // Im Infobereich bzw. minimiert: Der offene Chat wird erst beim Sichtbarwerden wieder geöffnet – sonst setzte das
+    // Handy blaue Haken und nähme die Benachrichtigung weg, ohne dass jemand hinsieht.
+    await page.eval(`(() => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => window.__testHidden ? 'hidden' : 'visible' });
+      window.__testHidden = true;
+      document.dispatchEvent(new Event('visibilitychange'));
+      return true;
+    })()`);
+    patch('bb22', { unread: 1, lastText: 'Bist du da?', lastTime: Date.now(), lastId: 'bb22-hidden' });
+    askedNew.length = 0;
+    requests.length = 0;
+    phone = await connectPhone({ address: `127.0.0.1:${port}`, desktopKey: link.key, identity, secret: null, name: 'Simuliertes Handy', handler: recording });
+    await waitFor('Chatliste nach dem Verbinden im Hintergrund', () => askedNew.includes('chats'), 10000).catch(() => null);
+    await sleep(1500);
+    check('Verborgen neu verbunden: offener Chat nicht geöffnet, nicht gelesen', !askedNew.includes('open') && !askedNew.includes('read'), askedNew.join(', '));
+    await page.eval(`(() => { window.__testHidden = false; document.dispatchEvent(new Event('visibilitychange')); return true; })()`);
+    await waitFor('Chat beim Sichtbarwerden geöffnet', () => askedNew.includes('open'), 5000).catch(() => null);
+    const shown = requests.find((r) => r.t === 'open');
+    check('Sichtbar geworden: Chat wieder geöffnet mit read: false (Fenster nicht vorn)', shown?.chat === 'bb22' && shown.read === false && !askedNew.includes('read'), JSON.stringify(shown));
+    await page.eval('delete document.visibilityState; delete window.__testHidden; true');
     check('Keine Fehler in der Oberfläche', page.problems.length === 0, page.problems.slice(0, 3).join(' | '));
   } catch (e) {
     check('Ablauf ohne Ausnahme', false, e.message);
