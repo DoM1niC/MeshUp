@@ -93,6 +93,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -148,7 +149,9 @@ import eu.threedns.meshup.ui.update.UpdateCard
 import eu.threedns.meshup.ui.update.updateStatusText
 import eu.threedns.meshup.update.UpdateRules
 import eu.threedns.meshup.util.Strings
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Unterseiten der Einstellungen. */
 object SettingsPages {
@@ -459,19 +462,23 @@ private fun NotificationsPage() {
     val channels = remember(refresh) {
         context.getSystemService(NotificationManager::class.java)?.notificationChannels.orEmpty().associateBy { it.id }
     }
+    // Namen der Töne im Hintergrund (RingtoneManager fragt den Medienspeicher ab – auf dem Hauptthread hing die Seite kurz).
+    val tones by produceState(ToneTitles.cached(channels.values), channels) {
+        value = ToneTitles.load(context, channels.values)
+    }
     SettingsGroup {
         SwitchRow(Icons.Outlined.Notifications, stringResource(R.string.settings_notifications), stringResource(R.string.settings_notifications_enabled_summary), settings.notifications) {
             scope.launch { s.setNotifications(it) }
         }
     }
     SettingsGroup(stringResource(R.string.settings_notifications_direct)) {
-        ChannelRow(context, channels[Notifier.CHANNEL_DIRECT], Icons.Outlined.Person)
+        ChannelRow(context, channels[Notifier.CHANNEL_DIRECT], tones, Icons.Outlined.Person)
         PlainSwitch(stringResource(R.string.settings_reaction_notifications), stringResource(R.string.settings_reaction_notifications_summary), settings.reactionNotificationsDirect) {
             scope.launch { s.setReactionNotificationsDirect(it) }
         }
     }
     SettingsGroup(stringResource(R.string.settings_notifications_groups)) {
-        ChannelRow(context, channels[Notifier.CHANNEL_GROUPS], Icons.Outlined.Groups)
+        ChannelRow(context, channels[Notifier.CHANNEL_GROUPS], tones, Icons.Outlined.Groups)
         PlainSwitch(stringResource(R.string.settings_reaction_notifications), stringResource(R.string.settings_reaction_notifications_summary), settings.reactionNotificationsGroup) {
             scope.launch { s.setReactionNotificationsGroup(it) }
         }
@@ -493,7 +500,7 @@ private fun NotificationsPage() {
         if (list.isEmpty()) continue
         val title = if (group == ChannelGroups.Group.MESSAGES) R.string.notif_group_more_messages else group.title
         SettingsGroup(stringResource(title)) {
-            for (c in list) ChannelRow(context, c, icons[c.id] ?: Icons.Outlined.NotificationsNone, ringtone = c.id == Notifier.CHANNEL_CALLS)
+            for (c in list) ChannelRow(context, c, tones, icons[c.id] ?: Icons.Outlined.NotificationsNone, ringtone = c.id == Notifier.CHANNEL_CALLS)
         }
     }
     SettingsGroup {
@@ -510,14 +517,31 @@ private fun NotificationsPage() {
     }
 }
 
+/**
+ * Namen der Töne (Uri → Titel), im Hintergrund ermittelt und für die Laufzeit der App gemerkt: Beim zweiten Öffnen
+ * stehen sie sofort da.
+ */
+private object ToneTitles {
+    private val cache = java.util.concurrent.ConcurrentHashMap<Uri, String>()
+
+    fun cached(channels: Collection<NotificationChannel>): Map<Uri, String> =
+        channels.mapNotNull { c -> c.sound?.let { u -> cache[u]?.let { u to it } } }.toMap()
+
+    suspend fun load(context: Context, channels: Collection<NotificationChannel>): Map<Uri, String> = withContext(Dispatchers.IO) {
+        for (u in channels.mapNotNull { it.sound }.toSet()) {
+            if (cache.containsKey(u)) continue
+            runCatching { RingtoneManager.getRingtone(context, u)?.getTitle(context) }.getOrNull()?.let { cache[u] = it }
+        }
+        cached(channels)
+    }
+}
+
 /** Ein Kanal: Name wie in Android, darunter Ton, Vibration und Pop-up bzw. „Aus“; ein Tipp öffnet ihn in Android. */
 @Composable
-private fun ChannelRow(context: Context, channel: NotificationChannel?, icon: ImageVector, ringtone: Boolean = false) {
+private fun ChannelRow(context: Context, channel: NotificationChannel?, tones: Map<Uri, String>, icon: ImageVector, ringtone: Boolean = false) {
     if (channel == null) return
     val off = channel.importance == NotificationManager.IMPORTANCE_NONE
-    val soundTitle = remember(channel.sound) {
-        channel.sound?.let { uri -> runCatching { RingtoneManager.getRingtone(context, uri)?.getTitle(context) }.getOrNull() }
-    }
+    val soundTitle = channel.sound?.let { tones[it] }
     val summary = if (off) {
         stringResource(R.string.settings_off)
     } else {
@@ -525,7 +549,8 @@ private fun ChannelRow(context: Context, channel: NotificationChannel?, icon: Im
             when {
                 channel.sound == null -> stringResource(R.string.settings_tone_none)
                 soundTitle != null -> stringResource(if (ringtone) R.string.notif_summary_ringtone else R.string.notif_summary_tone, soundTitle)
-                else -> stringResource(R.string.settings_default)
+                // Name noch nicht ermittelt (gleich da) bzw. unbekannt.
+                else -> stringResource(R.string.notif_summary_sound_on)
             },
             if (channel.shouldVibrate()) stringResource(R.string.settings_vibration) else null,
             when {

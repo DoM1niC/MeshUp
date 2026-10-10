@@ -381,6 +381,7 @@
     <string name="notif_group_background">Background and system</string>
     <string name="notif_summary_tone">Tone: %1$s</string>
     <string name="notif_summary_ringtone">Ringtone: %1$s</string>
+    <string name="notif_summary_sound_on">Sound on</string>
     <string name="notif_summary_popup">Pop-up</string>
     <string name="notif_summary_minimized">Minimized</string>
     <string name="settings_connection_paths">Connection paths</string>
