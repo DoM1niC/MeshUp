@@ -450,6 +450,35 @@ async function main() {
     await sleep(3500);
     check('Neu verbunden: Chatliste und Notrufe nicht doppelt angefragt (kamen als Ereignis)', !askedNew.includes('chats') && !askedNew.includes('sosAlerts'), askedNew.join(', '));
     check('… was nicht kam, nach kurzem Warten je einmal', askedNew.filter((t) => t === 'liveMap').length === 1 && askedNew.filter((t) => t === 'netLogins').length === 1, askedNew.join(', '));
+
+    // ------------------------------------------------------------ Im Hintergrund nur Zustand und Benachrichtigungen
+    await waitFor('Ben offen', () => page.eval(`S.open === 'bb22' && !!document.querySelector('.msg[data-id="img1"]')`), 10000);
+    await page.eval(`(() => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => window.__testHidden ? 'hidden' : 'visible' });
+      BG.closeMs = 500;
+      window.__testHidden = true;
+      document.dispatchEvent(new Event('visibilitychange'));
+      return true;
+    })()`);
+    askedNew.length = 0;
+    requests.length = 0;
+    const preview = () => page.eval(`document.querySelector('.chat-row[data-chat="aa11"] .preview')?.textContent || ''`);
+    const shownBefore2 = notes().length;
+    const previewBefore = await preview();
+    bump('aa11', 'Im Hintergrund angekommen');
+    send();
+    await waitFor('Benachrichtigung im Hintergrund', () => notes().length > shownBefore2, 5000).catch(() => null);
+    check('Verborgen: Benachrichtigung kommt trotzdem', notes().length > shownBefore2, JSON.stringify(notes().pop()));
+    check('Verborgen: Chatliste wird nicht neu gezeichnet', (await preview()) === previewBefore, `${previewBefore} → ${await preview()}`);
+    await sleep(1200);
+    check('Nach der Weile im Hintergrund: offener Chat am Handy geschlossen (close)', askedNew.includes('close'), askedNew.join(', '));
+    await page.eval(`(() => { window.__testHidden = false; document.dispatchEvent(new Event('visibilitychange')); return true; })()`);
+    await waitFor('Chatliste nachgezogen', async () => (await preview()).includes('Im Hintergrund angekommen'), 3000).catch(() => null);
+    check('Sichtbar: Chatliste nachgezogen', (await preview()).includes('Im Hintergrund angekommen'), await preview());
+    await waitFor('wieder geöffnet', () => askedNew.includes('open'), 5000).catch(() => null);
+    const back = requests.find((r) => r.t === 'open');
+    check('Sichtbar: Chat am Handy wieder geöffnet, nicht als gelesen (Fenster nicht vorn)', back?.chat === 'bb22' && back.read === false && !askedNew.includes('read'), JSON.stringify(back));
+    await page.eval('delete document.visibilityState; delete window.__testHidden; BG.closeMs = 60000; true');
     check('Keine Fehler in der Oberfläche', page.problems.length === 0, page.problems.slice(0, 3).join(' | '));
   } catch (e) {
     check('Ablauf ohne Ausnahme', false, e.message);

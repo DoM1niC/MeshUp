@@ -1,5 +1,5 @@
 'use strict';
-/* global S, h, icon, t, api, avatar, toast, errorText, canUse, lockTitle, closeFloating, renderSidebar, renderConversation, openChat,
+/* global S, h, icon, t, api, avatar, toast, errorText, canUse, lockTitle, isDark, closeFloating, renderSidebar, renderConversation, openChat,
    chatTime, shortIdText, placeNear, menuButton, openAvatarViewer, openRelinkDialog, confirmUnlink, themeChoice, setTheme, netBadge,
    startCall, groupCallDialog, callBusy, callsAvailable, toggledShut, MeshEmoticons, MeshAudioDevices */
 
@@ -26,9 +26,31 @@ function currentSection() {
 
 // ------------------------------------------------------------------ Leiste
 
+/** Leiste nur neu bauen, wenn sich etwas an ihr ändert – sie kam mit jeder Chatliste vom Handy (bis zu fünf je Sekunde). */
 function refreshRail() {
   const rail = document.getElementById('rail');
-  if (rail) rail.replaceChildren(...railItems());
+  if (!rail) return;
+  const st = S.app || {};
+  const me = S.profile;
+  const sig = JSON.stringify([
+    currentSection(),
+    S.chats.filter((c) => c.unread > 0 && !c.muted).length,
+    (S.stories || []).some((a) => !a.mine && a.unseen && !a.muted),
+    !!st.connected,
+    lockTitle('status', t('status')),
+    lockTitle('callLog', t('calls')),
+    canUse('status'),
+    canUse('callLog'),
+    missedCalls(),
+    me?.avatarId ?? null,
+    me?.name ?? null,
+    me?.key ?? null,
+    st.phone?.name ?? null,
+    isDark(),
+  ]);
+  if (rail._sig === sig && rail.childElementCount) return;
+  rail._sig = sig;
+  rail.replaceChildren(...railItems());
 }
 
 function railItems() {

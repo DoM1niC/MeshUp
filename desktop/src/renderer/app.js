@@ -1172,10 +1172,16 @@ function renderChatList() {
     list.replaceChildren(...[hits ? null : h('div', { class: 'empty-list' }, text), hits].filter(Boolean));
     return;
   }
-  // Wo standen die Zeilen bisher? Rückt ein Chat nach oben, gleiten die anderen an ihren neuen Platz (FLIP).
+  // Wo standen die Zeilen bisher? Rückt ein Chat nach oben, gleiten die anderen an ihren neuen Platz (FLIP). Gemessen
+  // wird nur, wenn sich die Reihenfolge ändert – sonst (Tippen, online, Haken) maß jedes Ereignis alle Zeilen zweimal.
   const animate = MeshMotion.enabled() && list.isConnected && !list.querySelector('.skeleton-list');
   const before = new Map();
-  if (animate) for (const el of list.children) if (el._chat) before.set(el, el.getBoundingClientRect().top);
+  if (animate) {
+    const shown = [];
+    for (const el of list.children) if (el._chat) shown.push(el._chat);
+    const reorder = shown.length !== chats.length || chats.some((c, i) => c.id !== shown[i]);
+    if (reorder) for (const el of list.children) if (el._chat) before.set(el, el.getBoundingClientRect().top);
+  }
   const out = [];
   const keep = new Set();
   for (const c of chats) {
@@ -2831,6 +2837,36 @@ function pageHidden() {
   return document.visibilityState === 'hidden';
 }
 
+/**
+ * Im Hintergrund (Fenster im Infobereich bzw. minimiert, Tab dahinter) pflegt die Oberfläche nur den Zustand und die
+ * Benachrichtigungen; Neuzeichnen wartet bis zum Sichtbarwerden (onPageShown) – je Art nur das letzte. Vorher baute jede
+ * Chatliste vom Handy (bis zu fünf je Sekunde) die Leiste neu und maß alle Zeilen für die Animation.
+ */
+const DEFERRED = new Map();
+function whenShown(key, fn) {
+  if (!pageHidden()) {
+    DEFERRED.delete(key);
+    fn();
+    return;
+  }
+  DEFERRED.set(key, fn);
+}
+
+/**
+ * Eine Minute (BG.closeMs) verborgen, dann schließt der Computer den offenen Chat am Handy („close“): Sonst schickte es zu jeder Quittung,
+ * Reaktion und jedem Dateifortschritt dessen Nachrichten. Beim Sichtbarwerden öffnet reopenChat ihn wieder (nie als gelesen).
+ */
+const BG = { timer: null, closeMs: 60000 };
+
+function onPageHidden() {
+  clearTimeout(BG.timer);
+  BG.timer = setTimeout(() => {
+    if (!pageHidden() || !S.open || !S.app?.connected || S.reopen === S.open) return;
+    api.rpc('close').catch(() => {});
+    S.reopen = S.open;
+  }, BG.closeMs);
+}
+
 /** Liest man hier gerade mit – Fenster sichtbar und vorn? Nur dann gilt ein geöffneter Chat am Handy als gelesen. */
 function readingNow() {
   return S.focused && !pageHidden();
@@ -3422,10 +3458,13 @@ function onChats(chats) {
   api.badge(r.badge);
   S.chats = chats;
   S.chatsLoaded = true;
-  renderChatList();
-  refreshRail();
+  // Gezeichnet wird erst, wenn man hinsieht (whenShown); Benachrichtigungen und Zähler gelten sofort.
+  whenShown('chats', () => {
+    renderChatList();
+    refreshRail();
+    updateConversationHead();
+  });
   MeshBoot.done();
-  updateConversationHead();
   syncNetWatch();
   if (S.open && S.focused && currentChat()?.unread > 0) markRead();
 }
@@ -3472,8 +3511,7 @@ function onEvent(m) {
   if (m.e === 'progress') onSendProgress(m);
   else if (m.e === 'stories') {
     S.stories = m.authors;
-    if (S.sideMode === 'status') renderSidebar();
-    else refreshRail();
+    whenShown('stories', () => (S.sideMode === 'status' ? renderSidebar() : refreshRail()));
   } else if (m.e === 'calls') {
     onCallsEvent(m.calls || []);
   } else if (m.e === 'storyUpload') {
@@ -3490,19 +3528,22 @@ function onEvent(m) {
   } else if (m.e === 'messages' && m.chat === S.open) {
     mergeLatest(m.messages);
     S.loading = null;
-    renderMessages(false, { animate: true });
-    applyChatExtras(m);
+    // Im Hintergrund nur der Stand; gezeichnet wird beim Sichtbarwerden (mit den Leisten des letzten Ereignisses).
+    whenShown('messages', () => {
+      renderMessages(false, { animate: true });
+      applyChatExtras(m);
+      // Neue Stimmen: offene Abstimmungsdetails nachziehen (actions.js).
+      pollMessages(m.messages);
+      // Stern gesetzt oder entfernt: offene Listen markierter Nachrichten nachziehen.
+      if (S.sideMode === 'starred') refreshStarred();
+      if (S.panel === 'starred') renderPanel();
+      // Neue Häkchen: offene Nachrichteninfo nachziehen.
+      if (S.panel === 'msginfo') renderPanel();
+    });
     markRead(true);
-    // Neue Stimmen: offene Abstimmungsdetails nachziehen (actions.js).
-    pollMessages(m.messages);
-    // Stern gesetzt oder entfernt: offene Listen markierter Nachrichten nachziehen.
-    if (S.sideMode === 'starred') refreshStarred();
-    if (S.panel === 'starred') renderPanel();
-    // Neue Häkchen: offene Nachrichteninfo nachziehen.
-    if (S.panel === 'msginfo') renderPanel();
   } else if (m.e === 'profile') {
     S.profile = m;
-    renderSidebar();
+    whenShown('sidebar', renderSidebar);
   } else if (/^call/.test(m.e)) {
     onCallMessage(m);
   }
@@ -3511,6 +3552,10 @@ function onEvent(m) {
 /** Fenster bzw. Tab wieder sichtbar oder vorn: Was im Hintergrund liegen blieb, nachholen. */
 function onPageShown() {
   if (pageHidden()) return;
+  clearTimeout(BG.timer);
+  const jobs = [...DEFERRED.values()];
+  DEFERRED.clear();
+  for (const fn of jobs) fn();
   if (S.reopen && S.reopen === S.open && S.app?.connected) openChat(S.open, { reopen: true });
 }
 
@@ -3644,9 +3689,9 @@ darkMode.addEventListener('change', () => {
 });
 
 setInterval(() => {
-  // Zeitangaben („Heute“, „Gestern“) und den QR-Code-Countdown aktuell halten.
-  if (S.layout === 'pair') renderPairing();
-  else renderChatList();
+  // Zeitangaben („Heute“, „Gestern“) und den QR-Code-Countdown aktuell halten – im Hintergrund erst beim Sichtbarwerden.
+  if (S.layout === 'pair') whenShown('pairing', () => S.layout === 'pair' && renderPairing());
+  else whenShown('chats-time', renderChatList);
 }, 60000);
 
 (async () => {
@@ -3662,7 +3707,9 @@ setInterval(() => {
     syncNetWatch();
   });
   document.addEventListener('visibilitychange', () => {
-    if (!pageHidden()) onPageShown();
+    if (pageHidden()) onPageHidden();
+    else onPageShown();
   });
+  if (pageHidden()) onPageHidden();
   onState(await api.state());
 })();
