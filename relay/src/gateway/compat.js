@@ -174,7 +174,8 @@ class Compat {
         return;
       }
       default:
-        this.show(ev, chat, translate.describeContent(c), wake, c.replyTo);
+        // Threads (thread.v1) kennt der Kompatibilitätsmodus nicht: Die Rückfall-Antwort reicht (ohne replyTo die Wurzel).
+        this.show(ev, chat, translate.describeContent(c), wake, c.replyTo || c.thread);
     }
   }
 
@@ -362,6 +363,7 @@ class Compat {
       return 'ack';
     }
     if (!body) return 'ack';
+    // Ohne thread: Eine App ohne Netz-Chats kennt keine Threads, ihre Antwort geht als gewöhnliche Antwort.
     const content = { type: 'msg', text: body };
     const replyTarget = p.replyTo ? this.target(p.replyTo) : null;
     if (replyTarget?.eventId && replyTarget.chatId === chatId) content.replyTo = replyTarget.eventId;

@@ -551,6 +551,13 @@ Weitere Schalter im Kopf von `src/gateway/main.js` (auch als `MESHUP_GATEWAY_<NA
   Paket, Ersteller, animiert); Lottie lehnt das Gateway ab. Das Echo trägt den Sticker, wie das Gerät ihn schickte – auch
   wenn die Bridge ein Bild sendete. Ob der Chat Sticker
   nimmt, entscheidet die Bridge (`caps.stickerSend`, das Gateway reicht die Fähigkeiten unverändert an die App).
+- **Threads** (Bridge-Link 1.17, `thread.v1`, wie Matrix `m.thread`): `Payload.Message.thread` (ID der Wurzel, im Netz
+  deren Ereignis-ID) und `replyFallback` (`replyTo` ist nur der Rückfall für Geräte ohne Threads, Matrix
+  `is_falling_back`) ⇄ `NetContent.thread`/`replyFallback` – an Text, Medien, Karten, Stickern und Umfragen. Beides reicht
+  das Gateway nur mit `thread.v1` weiter: Ohne geht aus MeshUp nur `replyTo` (die Rückfall-Antwort, die die App setzt;
+  fehlt sie, die Wurzel), und `thread` aus dem Netz bleibt beim Gateway (die App sieht eine gewöhnliche Antwort). Eine
+  Thread-Nachricht aus dem Netz ohne `replyTo` bekommt die Wurzel als Rückfall. Ob ein Chat Threads kann, steht in
+  `caps.thread` (unverändert an die App); der Kompatibilitätsmodus kennt keine Threads (Rückfall-Antwort).
 - **Verlauf:** `net.backfill` still und in Umschläge geteilt; nichts darin wird sofort geholt. Den Fortschritt
   („12 von 40 Chats“) bekommen verbundene Geräte als `NetSync`, nach 20 s ohne neuen Verlauf mit `active: false`.
 - **Status (P6, Bridge-Link 1.2):** Status der Kontakte kommen im Status-Chat (`NetChat` mit `kind: status`) als

@@ -1739,7 +1739,8 @@ class Gateway {
   /**
    * Was translate beim Senden über die Bridge conn wissen muss: kann sie Kontakte, Termine und Umfragen (rich.v1),
    * Linkvorschauen (preview.v1, an Text-Status statuspreview.v1), Alben (album.v1), Videonotizen (videonote.v1) bzw.
-   * Erwähnungen (mentions.v1), Angaben zu Stickern (sticker.v1), Options-IDs der Umfragen, wie sie in Fehlern heißt.
+   * Erwähnungen (mentions.v1), Angaben zu Stickern (sticker.v1), Threads (thread.v1), Options-IDs der Umfragen, wie sie in
+   * Fehlern heißt.
    * Maßgeblich ist ihr letztes hello – auch, solange sie gerade nicht verbunden ist.
    */
   sendOptions(conn) {
@@ -1753,6 +1754,7 @@ class Gateway {
       videoNote: has('videonote.v1'),
       mentions: has('mentions.v1'),
       sticker: has('sticker.v1'),
+      thread: has('thread.v1'),
       pollIds: (id) => this.pollIds(id),
       title: conn ? `die ${conn.title}` : undefined,
     };
@@ -1779,14 +1781,15 @@ class Gateway {
 
   /**
    * NetEvent für die Geräte; prepared = vorbereitete Medienfelder (prepareMedia) oder null, previewImage = Bytes des
-   * Vorschaubilds einer Linkvorschau (previewImage) oder null.
+   * Vorschaubilds einer Linkvorschau (previewImage) oder null, conn = die Bridge, von der es kommt (Threads nur mit
+   * thread.v1 – sonst ist replyTo die Antwort wie bisher und thread nur ein Hinweis der Bridge).
    */
-  netEventPayload(ev, prepared = null, previewImage = null) {
+  netEventPayload(ev, prepared = null, previewImage = null, conn = null) {
     if (ev.inner?.type === 'msg' && ev.inner.poll) {
       this.rememberPoll(ev.eventId, ev.inner.poll);
       if (ev.txn) this.rememberPoll(ev.txn, ev.inner.poll);
     }
-    const { inner, notice, call } = translate.contentToPayload(ev, prepared, { pollIds: (id) => this.pollIds(id), previewImage });
+    const { inner, notice, call } = translate.contentToPayload(ev, prepared, { pollIds: (id) => this.pollIds(id), previewImage, thread: !!conn?.knows('thread.v1') });
     return {
       $type: 'net-ev',
       chatId: ev.chatId,
@@ -2059,7 +2062,7 @@ class Gateway {
       this.log(`Medium von ${String(ev.eventId).slice(0, 10)}: ${err.message} – als Beschreibung`);
     }
     const previewImage = f.preview ? await f.preview : null;
-    let p = this.netEventPayload(ev, prepared, previewImage);
+    let p = this.netEventPayload(ev, prepared, previewImage, conn);
     if (prepared && envelope.sealedSize(p.inner.length + 1024) > envelope.MAX_SIZE) {
       // Zu groß für einen Umschlag (Bild am Rand der Grenze): als Datei-Angebot.
       try {
@@ -2067,10 +2070,10 @@ class Gateway {
       } catch {
         prepared = null;
       }
-      p = this.netEventPayload(ev, prepared, previewImage);
+      p = this.netEventPayload(ev, prepared, previewImage, conn);
     }
     // Die Linkvorschau notfalls ohne Bild.
-    if (previewImage && p.inner && envelope.sealedSize(p.inner.length + 1024) > envelope.MAX_SIZE) p = this.netEventPayload(ev, prepared);
+    if (previewImage && p.inner && envelope.sealedSize(p.inner.length + 1024) > envelope.MAX_SIZE) p = this.netEventPayload(ev, prepared, null, conn);
     // Im Status-Chat ist alles still – auch wenn die Bridge es nicht eigens sagt.
     if (silent) p.silent = true;
     if (p.call && !this.firstCallEvent(p.chatId, p.call.id)) p.notice = null;
@@ -2099,7 +2102,7 @@ class Gateway {
       } catch {
         prepared = null;
       }
-      events.push(this.netEventPayload(ev, prepared));
+      events.push(this.netEventPayload(ev, prepared, null, conn));
     }
     if (b.forward) this.noteSync(b.chatId, events.length, !b.more, conn?.name);
     // In Stücke teilen, damit ein Umschlag nicht zu groß wird; der Verlauf weckt nie.

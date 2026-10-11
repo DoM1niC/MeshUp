@@ -33,7 +33,7 @@ const { ByteQueue } = require('./bytequeue');
 
 const MAGIC = Buffer.from([0x4d, 0x53, 0x48, 0x42, 0x01]); // „MSHB“ 1
 const PROTO = 1;
-const MINOR = 16;
+const MINOR = 17;
 /**
  * media.request, ghost.info, cmd.chat seit 1.1 (P5: Medien nachfordern, Kontakt-Info, Chat-Befehle); story.style und
  * status.v1 seit 1.2 (P6: Status in beide Richtungen, Gestaltung von Text-Status); rich.v1 seit 1.3 (P7: Standort,
@@ -49,12 +49,14 @@ const MINOR = 16;
  * (Mitglieder einer Netz-Gruppe entfernen, bannen, entbannen, einladen: net.cmd member, erlaubt laut caps.member_actions);
  * call.v2 seit 1.15 (Anrufe in MeshUp führen: calls im hello der Bridge, Call-Link mit eigenem Socket, NetCall.here);
  * sticker.v1 seit 1.16 (Sticker: NetContent.stickerMeta mit Emoji, Paket, Ersteller, animiert und Lottie als entpacktes
- * application/x-lottie+json samt Standbild in media.thumb; in den Chat-Fähigkeiten caps.stickerSend).
+ * application/x-lottie+json samt Standbild in media.thumb; in den Chat-Fähigkeiten caps.stickerSend); thread.v1 seit 1.17
+ * (Threads wie Matrix m.thread: NetContent.thread = Ereignis-ID der Wurzel und replyFallback = replyTo ist nur der Rückfall
+ * für Geräte ohne Threads – in beide Richtungen; in den Chat-Fähigkeiten caps.thread).
  */
 const FEATURES = [
   'media.v1', 'backfill.v1', 'login.v1', 'cmd.v1', 'story.style', 'media.request', 'ghost.info', 'cmd.chat', 'status.v1', 'rich.v1', 'presence.v1',
   'status.own', 'favorites.v1', 'preview.v1', 'album.v1', 'call.v1', 'statuspreview.v1', 'cookielogin.v1', 'videonote.v1',
-  'mentions.v1', 'member.v1', 'call.v2', 'sticker.v1',
+  'mentions.v1', 'member.v1', 'call.v2', 'sticker.v1', 'thread.v1',
 ];
 const MAX_FRAME = 4 * 1024 * 1024;
 const ABSOLUTE_MAX_FRAME = 16 * 1024 * 1024;

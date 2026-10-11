@@ -603,7 +603,8 @@ function locationInfo(l) {
  * null – dann steht das Medium als Beschreibung im Text. opts.pollIds(pollId) liefert die Options-IDs einer bekannten
  * Umfrage (für Stimmen: ID des Netzes → Index der Antwort); opts.previewImage die Bytes des Vorschaubilds einer
  * Linkvorschau (preview.v1) oder null. Anrufe (call.v1) liefern zusätzlich call (NetCall der App) und als Rückfall für
- * ältere Apps einen Hinweis.
+ * ältere Apps einen Hinweis. opts.thread = die Bridge kann thread.v1: dann tragen Nachrichten im Thread thread (Wurzel) und
+ * replyFallback (replyTo ist nur der Rückfall) – siehe threadFields.
  * @returns {{inner: object|null, notice: {kind: string, text: string}|null, call?: object}}
  */
 function contentToPayload(ev, prepared = null, opts = {}) {
@@ -617,6 +618,7 @@ function contentToPayload(ev, prepared = null, opts = {}) {
       const { sticker: preparedSticker, ...fields } = prepared || {};
       const msg = { $type: 'msg', id: ev.eventId, sentAt: ev.at, text: text || null, ...fields };
       if (c.replyTo) msg.replyTo = c.replyTo;
+      if (opts.thread) threadFields(msg, c);
       if (c.forwarded) msg.forwarded = true;
       if (c.expiresInMs) msg.expiresInMs = c.expiresInMs;
       if (c.location && !c.poll) msg.location = locationInfo(c.location);
@@ -739,6 +741,39 @@ function hasMedia(p) {
   return p.$type === 'msg' && !!(p.image || p.audio || p.file);
 }
 
+/**
+ * Threads (thread.v1, wie Matrix m.thread) aus dem Netz: thread = Ereignis-ID der Wurzel; replyFallback = replyTo ist nur
+ * der Rückfall für Geräte ohne Threads (Matrix is_falling_back) – die App zeigt dann kein Zitat. Trägt eine Thread-Nachricht
+ * gar kein replyTo, wird die Wurzel der Rückfall: Apps ohne Threads zeigen sie so wenigstens als Antwort darauf.
+ */
+function threadFields(msg, c) {
+  if (typeof c.thread !== 'string' || !c.thread) return;
+  msg.thread = c.thread;
+  if (!msg.replyTo) {
+    msg.replyTo = c.thread;
+    msg.replyFallback = true;
+  } else if (c.replyFallback) {
+    msg.replyFallback = true;
+  }
+}
+
+/**
+ * Antwort und Thread einer Nachricht aus MeshUp → NetContent. Mit thread.v1 (opts.thread) gehen thread (Wurzel, im Netz
+ * schon die Ereignis-ID) und replyFallback mit; ohne nur replyTo – die Rückfall-Antwort, die das Gerät selbst setzt (fehlt
+ * sie, die Wurzel). So landet die Nachricht bei einer älteren Bridge als gewöhnliche Antwort.
+ */
+function replyContent(c, p, opts = {}) {
+  const thread = typeof p.thread === 'string' && p.thread ? p.thread : null;
+  if (p.replyTo) c.replyTo = p.replyTo;
+  if (!thread) return;
+  if (opts.thread) {
+    c.thread = thread;
+    if (c.replyTo && p.replyFallback) c.replyFallback = true;
+  } else if (!c.replyTo) {
+    c.replyTo = thread;
+  }
+}
+
 /** Grenzen von Umfragen in Netz-Chats (WhatsApp: 12 Antworten à 100 Zeichen, ohne Laufzeit). */
 const POLL_MAX_OPTIONS = 12;
 const POLL_MAX_OPTION = 100;
@@ -752,7 +787,8 @@ const POLL_MAX_OPTION = 100;
  * zusammen (album.v1); opts.statusPreview = die Bridge nimmt Linkvorschauen an Text-Status (statuspreview.v1); opts.mentions =
  * die Bridge kennt Erwähnungen (mentions.v1) – sonst geht nur der Text mit dem „@Name“;
  * opts.title = wie die Bridge in Fehlern heißt („Bridge für Snapchat“). Umfragen und Stimmen gehen erst seit rich.v1 – mit
- * opts.rich === false (die Bridge hat es nicht genannt) nicht; ohne Angabe wie früher.
+ * opts.rich === false (die Bridge hat es nicht genannt) nicht; ohne Angabe wie früher. opts.thread = die Bridge kann
+ * thread.v1: Nachrichten im Thread tragen dann thread und replyFallback, sonst nur replyTo (die Rückfall-Antwort).
  */
 function payloadToContent(p, uploaded = null, opts = {}) {
   const bridge = opts.title || 'diese Bridge';
@@ -764,21 +800,21 @@ function payloadToContent(p, uploaded = null, opts = {}) {
       if (p.location?.liveUntil > 0) throw new Unsupported('Live-Standort teilen geht in Netz-Chats nicht – nur der aktuelle Standort');
       if (p.poll) {
         if (opts.rich === false) throw new Unsupported(`Umfragen kann ${bridge} nicht senden`);
-        return pollToContent(p);
+        return pollToContent(p, opts);
       }
       if (p.vcard || p.ics) {
         if (!opts.rich) throw new Unsupported(`Kontakte und Termine kann ${bridge} noch nicht senden`);
         const card = { type: 'msg' };
         if (p.vcard) card.vcard = p.vcard;
         else card.ics = p.ics;
-        if (p.replyTo) card.replyTo = p.replyTo;
+        replyContent(card, p, opts);
         return card;
       }
       // Sticker (nur WebP; andere Bilder gehen als Foto): sticker: true, media.kind „sticker“, ohne Text.
       if (p.sticker && uploaded && baseMime(uploaded.mime) === 'image/webp') return stickerToContent(p, uploaded, opts);
       const c = { type: 'msg' };
       if (p.text) c.text = p.text;
-      if (p.replyTo) c.replyTo = p.replyTo;
+      replyContent(c, p, opts);
       if (p.forwarded) c.forwarded = true;
       if (p.expiresInMs) c.expiresInMs = p.expiresInMs;
       if (p.location && !uploaded) {
@@ -857,7 +893,7 @@ const LOTTIE_UNSUPPORTED = 'Animierte Sticker im Lottie-Format gehen nicht über
 function stickerToContent(p, uploaded, opts = {}) {
   const media = stripEmpty(uploaded);
   const c = { type: 'msg', sticker: true, media: { ...media, kind: 'sticker', mime: 'image/webp', w: media.w || STICKER_SIZE, h: media.h || STICKER_SIZE } };
-  if (p.replyTo) c.replyTo = p.replyTo;
+  replyContent(c, p, opts);
   if (p.forwarded) c.forwarded = true;
   if (p.expiresInMs) c.expiresInMs = p.expiresInMs;
   if (opts.sticker) {
@@ -868,7 +904,7 @@ function stickerToContent(p, uploaded, opts = {}) {
 }
 
 /** Eigene Umfrage → NetContent: Options-IDs „1“…„n“, mehrere Antworten = beliebig viele (maxSelections = Anzahl). */
-function pollToContent(p) {
+function pollToContent(p, opts = {}) {
   if (p.poll.endsAt) throw new Unsupported('Umfragen mit Laufzeit gehen in Netz-Chats nicht');
   const question = String(p.text || '').trim();
   const options = (p.poll.options || []).map((o) => String(o).trim()).filter(Boolean);
@@ -876,7 +912,7 @@ function pollToContent(p) {
     throw new Unsupported(`Umfrage passt nicht (Frage, 2 bis ${POLL_MAX_OPTIONS} verschiedene Antworten à ${POLL_MAX_OPTION} Zeichen)`);
   }
   const c = { type: 'msg', text: question, poll: { options: options.map((text, i) => ({ id: String(i + 1), text })), maxSelections: p.poll.multiple === false ? 1 : options.length } };
-  if (p.replyTo) c.replyTo = p.replyTo;
+  replyContent(c, p, opts);
   if (p.expiresInMs) c.expiresInMs = p.expiresInMs;
   return c;
 }
