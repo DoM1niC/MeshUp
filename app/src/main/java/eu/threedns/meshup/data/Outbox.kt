@@ -1,6 +1,7 @@
 package eu.threedns.meshup.data
 
 import android.util.Log
+import eu.threedns.meshup.contact.GroupInvite
 import eu.threedns.meshup.crypto.Crypto
 import eu.threedns.meshup.crypto.KeyPair
 import eu.threedns.meshup.crypto.hexToBytes
@@ -379,17 +380,21 @@ class Outbox(
 
     /**
      * Vorstellung nach dem Hinzufügen — immer, auch wenn das Profil schon bekannt ist; dazu die Geräteliste.
-     * [viaDirectory]: gefunden über Telefonnummer/E-Mail im Adressbuch (die Gegenseite erfährt es).
+     * [viaDirectory]: gefunden über Telefonnummer/E-Mail im Adressbuch (die Gegenseite erfährt es). [viaGroup]: Anfrage aus
+     * dieser MeshUp-Gruppe heraus (data.ContactRequests.viaGroup).
      */
-    suspend fun introduce(recipientKey: String, viaDirectory: Boolean = false): List<String> {
+    suspend fun introduce(recipientKey: String, viaDirectory: Boolean = false, viaGroup: String? = null): List<String> {
         if (!NetIds.isKey(recipientKey)) return emptyList()
-        val ids = seal(recipientKey, profilePayload(recipientKey, intro = true, viaDirectory = viaDirectory))
+        val ids = seal(recipientKey, profilePayload(recipientKey, intro = true, viaDirectory = viaDirectory, viaGroup = viaGroup))
         contacts.setProfileSent(recipientKey, settings.profile.value.version)
         return ids + deviceListIfNeeded(recipientKey)
     }
 
-    /** Eigenes Profil für [recipientKey] — Profilbild, Banner und Info nur, wenn er sie sehen darf. */
-    suspend fun profilePayload(recipientKey: String, intro: Boolean = false, viaDirectory: Boolean = false): Payload.Profile {
+    /**
+     * Eigenes Profil für [recipientKey] — Profilbild, Banner und Info nur, wenn er sie sehen darf. [viaDirectory] und [viaGroup]
+     * (Herkunft einer Kontaktanfrage) gehen nur mit [intro] mit.
+     */
+    suspend fun profilePayload(recipientKey: String, intro: Boolean = false, viaDirectory: Boolean = false, viaGroup: String? = null): Payload.Profile {
         val profile = settings.profile.value
         val privacy = settings.settings.value
         val photo = visibleTo(recipientKey, privacy.profilePhotoVisibility)
@@ -404,6 +409,7 @@ class Outbox(
             viaDirectory = intro && viaDirectory,
             // Eigene Mesh-Nodes: Wer keinen davon nutzt, erreicht uns als Gast darüber (mesh.NodeHints).
             nodes = NodeHints.advertised(privacy.meshNodesEnabled, privacy.meshNodes),
+            viaGroup = viaGroup?.takeIf { intro && GroupInvite.isValidGroupId(it) },
         )
     }
 

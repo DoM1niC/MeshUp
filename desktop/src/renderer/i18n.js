@@ -617,6 +617,11 @@
     view_info: 'View info',
     member_message: 'Message',
     member_info_none: 'Your phone has no further info about this person.',
+    // Kontaktanfrage aus einer Gruppe heraus (Stufe 32, mentionsuggest.js)
+    contact_request_send: 'Send contact request',
+    contact_request_sent: 'Contact request sent to {name}',
+    contact_request_already: '{name} is already in your contacts',
+    contact_request_message: 'Send message',
     rename_broadcast: 'Change list name',
     broadcast_name_auto: 'Leave it empty and the list is called “{name}”.',
     delete_broadcast: 'Delete broadcast list',
@@ -1584,6 +1589,11 @@
     view_info: 'Info anzeigen',
     member_message: 'Nachricht',
     member_info_none: 'Zu dieser Person hat das Handy keine weiteren Infos.',
+    // Kontaktanfrage aus einer Gruppe heraus (Stufe 32, mentionsuggest.js)
+    contact_request_send: 'Kontaktanfrage senden',
+    contact_request_sent: 'Kontaktanfrage an {name} gesendet',
+    contact_request_already: '{name} ist schon in deinen Kontakten',
+    contact_request_message: 'Nachricht schreiben',
     rename_broadcast: 'Listennamen ändern',
     broadcast_name_auto: 'Bleibt das Feld leer, heißt die Liste „{name}“.',
     delete_broadcast: 'Broadcast-Liste löschen',
