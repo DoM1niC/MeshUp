@@ -23,9 +23,9 @@ class DesktopLevel30Test {
 
     @Test
     fun level30OnBothSides() {
-        assertEquals(30, DesktopProtocol.API_LEVEL)
+        assertTrue(DesktopProtocol.API_LEVEL >= 30)
         assertEquals(30, DesktopScheduledMedia.API)
-        assertEquals(30, Regex("""const API_LEVEL = (\d+);""").find(compat)!!.groupValues[1].toInt())
+        assertTrue(Regex("""const API_LEVEL = (\d+);""").find(compat)!!.groupValues[1].toInt() >= 30)
         assertTrue(compat.contains("scheduleMedia: 30,"))
         assertTrue(compat.contains("const LEVEL_30 = 'scheduleMedia';"))
         assertTrue(api.contains("DesktopScheduledMedia.REQUEST -> scheduleMedia(request)"))

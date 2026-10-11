@@ -185,13 +185,19 @@ import kotlinx.serialization.json.JsonObject
  *     `{viewOnce, parts: [{kind, name, mime, size, caption}], thumbId}` und als `text` die erste Bildunterschrift;
  *     „scheduledEdit“ nimmt dafür `captions` (je Teil). Ältere Handys kennen „scheduleMedia“ nicht – der Computer bietet
  *     „Senden planen“ im Sendedialog erst ab dieser Stufe an (phonecompat.js, Funktion `scheduleMedia`).
+ * 32. Kontaktanfrage aus einer Gruppe heraus ([DesktopContactRequest], wie „Kontaktanfrage senden“ in der App): „chatInfo“ einer
+ *     MeshUp-Gruppe nennt je Mitglied `request` (kein gespeicherter Kontakt, dem man eine Anfrage schicken kann – nicht ich,
+ *     nicht anonym, nicht blockiert, ich dort nicht als Pseudonym; Regeln in data.ContactRequests), „memberInfo“ ebenso;
+ *     `{t: "contactRequest", chat, member}` → `{sent}` speichert das Mitglied als Kontakt und stellt sich vor, mit der Gruppe
+ *     als Herkunft (Payload.Profile.viaGroup). Fehler CHAT_NOT_FOUND, NOT_ALLOWED. Ältere Handys kennen die Anfrage nicht – ein
+ *     Klick auf eine Erwähnung öffnet dort wie bisher die Info zum Mitglied (phonecompat.js, Funktion `contactRequest`).
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 30
+    const val API_LEVEL = 32
     const val VERSION = 1
     const val CALLS = 1
 

@@ -2,7 +2,8 @@
 /* global api, S, h, icon, t, toast, errorText, closeFloating, placeNear, dialog, avatar, currentChat, openChat, renderSidebar, MeshMotion,
    renderMessages, renderMain, fmtTime, chatTime, overlayRoot, loadAvatar, pickAndSend, KIND, b64ToBlob, loadMedia, scrollToMessage, duration,
    renderStarredPanel, renderScheduledPanel, pauseVideos, renderMessageInfoPanel, infoTitle, MeshTextFormat, attachEmojiSuggest,
-   MeshStoryMedia, MeshEmoticons, fromFileList, MeshMemberSearch, canUse, storyTargetsDialog, mediaBytes, stamp, startCall, callsAvailable, callBusy */
+   MeshStoryMedia, MeshEmoticons, fromFileList, MeshMemberSearch, canUse, storyTargetsDialog, mediaBytes, stamp, startCall, callsAvailable, callBusy,
+   sendContactRequest */
 
 /*
  * Alles rund um die Chats: Menü im Chatkopf, Info-Leiste rechts (Kontakt, Gruppe mit Mitgliedern
@@ -769,10 +770,31 @@ function memberInfoEl(m, info) {
         h('div', { class: 'info-badges' }, info.verified ? h('span', { class: 'chip ok' }, icon('check'), t('verified')) : null, !info.saved ? h('span', { class: 'chip' }, t('not_in_contacts')) : null),
         pills,
       );
+  // Stufe 32: kein gespeicherter Kontakt, den man aus der Gruppe heraus anfragen kann – wie „Kontaktanfrage senden“ in der App.
+  const request =
+    !net && info.request && canUse('contactRequest')
+      ? h(
+          'div',
+          { class: 'info-card' },
+          h(
+            'button',
+            {
+              class: 'info-action accent',
+              onclick: (e) => {
+                e.currentTarget.disabled = true;
+                sendContactRequest(m.chat, { id: m.key, name });
+              },
+            },
+            icon('personAdd'),
+            h('span', {}, t('contact_request_send')),
+          ),
+        )
+      : null;
   return h(
     'div',
     { class: 'panel-body member-info', 'data-key': m.key },
     hero,
+    request,
     info.about
       ? h(
           'div',

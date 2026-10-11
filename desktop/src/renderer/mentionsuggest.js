@@ -1,5 +1,5 @@
 'use strict';
-/* global MeshMentions, h, t, api, avatar, toast, canUse, insertIntoField, openMemberInfo, S */
+/* global MeshMentions, h, t, api, avatar, toast, canUse, insertIntoField, openMemberInfo, openMemberChat, renderPanel, S, icon, closeFloating, placeNear, errorText */
 
 /*
  * Erwähnungen in Gruppen am Computer und im Browser – wie in der App (Funktionsstufe 21 des Handys, Regeln in mentions.js):
@@ -14,6 +14,10 @@
  *    nicht), Esc schließt, Klick übernimmt. Die Mitglieder kommen aus „chatInfo“ (mentionName = so steht es im Text).
  *  - Ein Klick auf eine Erwähnung in einer Blase öffnet die Info zur Person in der Leiste rechts (Stufe 26, wie in der App;
  *    ältere Handys: ihren Chat samt Info über „mentionChat“), ebenso ein Klick auf Name bzw. Bild am Absender.
+ *  - Ist die Person in einer MeshUp-Gruppe kein gespeicherter Kontakt (Stufe 32, request aus „chatInfo“ – das Handy
+ *    entscheidet nach data/ContactRequests.kt), steht stattdessen eine Karte an der Stelle wie das Blatt in der App: Bild,
+ *    Name, „Nicht in deinen Kontakten“ und „Kontaktanfrage senden“ („contactRequest“), „Nachricht schreiben“ („mentionChat“),
+ *    „Kontaktinfo“ (die Info rechts). Ältere Handys: wie bisher gleich die Info.
  */
 
 /** Offene Liste (höchstens eine): Feld, Einträge, Auswahl, Suche; dismissed = mit Esc geschlossen für dieses „@“. */
@@ -37,7 +41,17 @@ function loadMentionPeople(chat) {
     .then((info) => {
       const people = (info.members || [])
         .filter((m) => m.key)
-        .map((m) => ({ id: m.key, mentionName: m.mentionName || m.name, name: m.name || m.mentionName, detail: m.detail ?? null, avatarId: m.avatarId ?? null, me: !!m.me, anonymous: !!m.anonymous }));
+        .map((m) => ({
+          id: m.key,
+          mentionName: m.mentionName || m.name,
+          name: m.name || m.mentionName,
+          detail: m.detail ?? null,
+          avatarId: m.avatarId ?? null,
+          me: !!m.me,
+          anonymous: !!m.anonymous,
+          // Stufe 32: kein gespeicherter Kontakt – Klick bietet „Kontaktanfrage senden“ an.
+          request: !!m.request,
+        }));
       mentionPeopleCache.set(chat, { at: Date.now(), people });
       return people;
     })
@@ -241,30 +255,100 @@ function attachMentionSuggest(field, { box = null, chat = () => null, blocked = 
   field.addEventListener('blur', () => mentionSuggest.field === field && hideMentionSuggest());
 }
 
-/** Erwähnung in einer Blase angeklickt (nur, wenn das Handy sie als „open“ meldet): Info zur Person, name = so steht sie im Text. */
-function openMention(id, name = '') {
+/** Stufe 32: Muss vor der Info erst die Mitgliederliste da sein (ob „Kontaktanfrage senden“ kommt)? Nur in MeshUp-Gruppen. */
+function waitsForRequest(chat) {
+  return canUse('contactRequest') && !mentionPeopleNow(chat) && !S.chats.find((c) => c.id === chat)?.network;
+}
+
+/**
+ * Erwähnung in einer Blase angeklickt (nur, wenn das Handy sie als „open“ meldet): Info zur Person bzw. – kein gespeicherter
+ * Kontakt (Stufe 32) – die Karte mit „Kontaktanfrage senden“ an der Erwähnung (anchor); name = so steht sie im Text.
+ */
+async function openMention(id, name = '', anchor = null) {
   const chat = S.open;
   if (!chat || !id || !canUse('mentions')) return;
-  const p = mentionPeopleNow(chat)?.find((x) => x.id === id);
+  const people = waitsForRequest(chat) ? await loadMentionPeople(chat) : mentionPeopleNow(chat);
+  if (S.open !== chat) return;
+  const p = people?.find((x) => x.id === id);
+  if (p?.request && canUse('contactRequest')) return contactRequestCard(chat, p, anchor);
   openMemberInfo(chat, { key: id, name: p?.name || name, avatarId: p?.avatarId ?? null });
 }
 
 /**
  * Name bzw. Bild am Absender in einer Gruppe angeklickt: Info zum Mitglied – sofort, ohne auf die Mitgliederliste zu warten
- * (das Handy entscheidet). Ist die Liste schon da (Vorschläge nach „@“), bleiben ich und anonyme Mitglieder gleich ohne;
- * Ausgetretene einer MeshUp-Gruppe auch. In Netz-Gruppen fehlen Absender oft in der gekürzten Liste großer Gruppen –
- * dort öffnet der Klick trotzdem.
+ * (das Handy entscheidet); ab Stufe 32 wartet eine MeshUp-Gruppe auf sie, weil ein Mitglied ohne gespeicherten Kontakt
+ * erst die Karte mit „Kontaktanfrage senden“ bekommt. Ist die Liste da (Vorschläge nach „@“), bleiben ich und anonyme
+ * Mitglieder gleich ohne; Ausgetretene einer MeshUp-Gruppe auch. In Netz-Gruppen fehlen Absender oft in der gekürzten Liste
+ * großer Gruppen – dort öffnet der Klick trotzdem.
  */
-function openSenderInfo(key, messageId) {
+async function openSenderInfo(key, messageId, anchor = null) {
   const chat = S.open;
   if (!chat || !key) return;
-  const people = mentionPeopleNow(chat);
+  const people = waitsForRequest(chat) ? await loadMentionPeople(chat) : mentionPeopleNow(chat);
+  if (S.open !== chat) return;
   const p = people?.find((x) => x.id === key);
   if (p && (p.me || p.anonymous)) return;
   if (people && !p && !S.chats.find((c) => c.id === chat)?.network) return;
   if (!people) loadMentionPeople(chat);
+  if (p?.request && canUse('contactRequest')) return contactRequestCard(chat, p, anchor);
   const m = S.msgs.find((x) => x.id === messageId);
   openMemberInfo(chat, { key, name: p?.name || m?.sender || '', avatarId: p?.avatarId ?? m?.senderAvatarId ?? null });
+}
+
+/**
+ * Stufe 32: Kontaktanfrage an Mitglied p ({id, name}) der Gruppe chat („contactRequest“) – danach ein Hinweis, und ist gerade
+ * seine Info offen, steht sie neu da (ohne „Nicht in deinen Kontakten“).
+ */
+async function sendContactRequest(chat, p) {
+  try {
+    const r = await api.rpc('contactRequest', { chat, member: p.id });
+    // Danach ist die Person gespeichert: die Liste (mit request) beim nächsten Klick neu holen.
+    mentionPeopleCache.delete(chat);
+    toast(t(r?.sent === false ? 'contact_request_already' : 'contact_request_sent', { name: p.name }));
+    if (S.panel === 'member' && S.member?.key === p.id && S.open === chat) renderPanel();
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
+
+/**
+ * Stufe 32: Karte zu Mitglied p der Gruppe chat, das kein gespeicherter Kontakt ist – wie das Blatt in der App
+ * (ContactRequestSheet): Bild, Name, „Nicht in deinen Kontakten“, darunter „Kontaktanfrage senden“ (hervorgehoben),
+ * „Nachricht schreiben“ und „Kontaktinfo“. Steht an der angeklickten Stelle (anchor), sonst mittig.
+ */
+function contactRequestCard(chat, p, anchor = null) {
+  closeFloating();
+  const mm = { key: p.id, name: p.name, avatarId: p.avatarId ?? null };
+  const item = (iconName, label, run, cls = '') =>
+    h(
+      'button',
+      {
+        class: cls,
+        role: 'menuitem',
+        onclick: () => {
+          closeFloating();
+          run();
+        },
+      },
+      icon(iconName),
+      h('span', {}, label),
+    );
+  const card = h(
+    'div',
+    { class: 'menu with-icons contact-request', role: 'menu', 'aria-label': p.name },
+    h(
+      'div',
+      { class: 'cr-head' },
+      avatar(p.avatarId, 44, p.name, p.id),
+      h('div', { class: 'cr-body' }, h('div', { class: 'cr-name' }, p.name), h('div', { class: 'cr-sub' }, t('not_in_contacts'))),
+    ),
+    item('personAdd', t('contact_request_send'), () => sendContactRequest(chat, p), 'primary'),
+    item('chat', t('contact_request_message'), () => openMemberChat({ id: chat }, mm)),
+    item('info', t('contact_info'), () => openMemberInfo(chat, mm)),
+  );
+  const middle = { left: window.innerWidth / 2, top: window.innerHeight / 2, bottom: window.innerHeight / 2, width: 0, height: 0 };
+  placeNear(card, anchor?.isConnected ? anchor : middle, false);
+  card.querySelector('button')?.focus();
 }
 
 // Klick daneben schließt die Liste (auch wenn das Feld dabei verschwindet).
