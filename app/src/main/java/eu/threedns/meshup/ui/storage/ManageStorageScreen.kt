@@ -49,6 +49,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -99,6 +100,9 @@ fun ManageStorageScreen() {
     val scanning by usage.scanning.collectAsStateWithLifecycle()
     val chatRows by remember { container.repository.sharedChatList }.collectAsStateWithLifecycle(emptyList())
     val byId = remember(chatRows) { chatRows.associateBy { it.conversation.id } }
+    val chatsUnlocked by container.appLock.chatsUnlocked.collectAsStateWithLifecycle()
+    val lockState by container.chatLocks.state.collectAsStateWithLifecycle()
+    val lockActions = eu.threedns.meshup.ui.chatlock.rememberChatLockActions()
     LaunchedEffect(Unit) { usage.refresh() }
     var device by remember { mutableStateOf<DeviceSpace?>(null) }
     LaunchedEffect(report?.mediaBytes) { device = usage.device(report?.mediaBytes ?: 0) }
@@ -116,7 +120,11 @@ fun ManageStorageScreen() {
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
-        val chats = report?.chats.orEmpty()
+        // Gesperrte Chats (data.ChatLocks) ohne Namen: zu einer Zeile „Gesperrte Chats“ zusammengefasst, die erst entsperrt –
+        // ausgeblendet gar nicht. Danach stehen sie einzeln da wie die übrigen.
+        val allChats = report?.chats.orEmpty()
+        val lockedUsage = if (chatsUnlocked) emptyList() else allChats.filter { byId[it.conversationId]?.conversation?.locked == true }
+        val chats = if (lockedUsage.isEmpty()) allChats else allChats.filter { it !in lockedUsage }
         LazyColumn(Modifier.padding(padding).fillMaxSize()) {
             item { UsageCard(device, scanning) }
             item {
@@ -144,6 +152,23 @@ fun ManageStorageScreen() {
                 }
             }
             item { SettingsGroupTitle(stringResource(R.string.storage_chats)) }
+            if (lockedUsage.isNotEmpty() && !lockState.hidden) {
+                item(key = "locked") {
+                    SettingsGroup(padTop = false, modifier = Modifier.padding(bottom = 8.dp)) {
+                        SettingsRow(
+                            title = stringResource(R.string.chatlock_locked_chats),
+                            subtitle = pluralStringResource(
+                                R.plurals.storage_items,
+                                lockedUsage.sumOf { it.items },
+                                lockedUsage.sumOf { it.items },
+                                size(lockedUsage.sumOf { it.bytes }),
+                            ),
+                            icon = Icons.Outlined.Lock,
+                            onClick = { lockActions.unlock {} },
+                        )
+                    }
+                }
+            }
             if (chats.isEmpty()) {
                 item {
                     SettingsGroup(padTop = false) {

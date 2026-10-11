@@ -7,6 +7,7 @@
     <string name="chatlock_locked_chat">Gesperrter Chat</string>
     <string name="chatlock_prompt_lock">Chat sperren</string>
     <string name="chatlock_prompt_unlock">Gesperrte Chats öffnen</string>
+    <string name="chatlock_prompt_export">Gesperrten Chat exportieren</string>
     <string name="chatlock_no_device_lock">Gesperrte Chats öffnen sich nur mit Fingerabdruck, Gesicht oder Displaysperre. Richte zuerst in den Android-Einstellungen eine Displaysperre ein (PIN, Muster, Passwort oder Fingerabdruck).</string>
     <string name="chatlock_gate_title">Dieser Chat ist gesperrt</string>
     <string name="chatlock_gate_text">Mit Fingerabdruck, Gesicht oder Displaysperre öffnest du ihn – und alle anderen gesperrten Chats, bis du MeshUp verlässt.</string>

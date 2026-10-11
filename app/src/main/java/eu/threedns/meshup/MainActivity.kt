@@ -418,7 +418,15 @@ private fun AppRoot(startOnboarding: Boolean, events: Channel<AppEvent>, onboard
                     entry<Forward> { ForwardScreen(it.messageIds, it.from) }
                     entry<MediaGallery> { eu.threedns.meshup.ui.chatlock.ChatLockGate(it.conversationId) { MediaGalleryScreen(it.conversationId, it.title) } }
                     entry<eu.threedns.meshup.ui.nav.ManageStorage> { eu.threedns.meshup.ui.storage.ManageStorageScreen() }
-                    entry<eu.threedns.meshup.ui.nav.StorageMedia> { eu.threedns.meshup.ui.storage.StorageMediaScreen(it.filter, it.title) }
+                    entry<eu.threedns.meshup.ui.nav.StorageMedia> {
+                        // Medien eines gesperrten Chats erst nach dem Entsperren.
+                        val chat = (eu.threedns.meshup.storage.StorageFilter.decode(it.filter) as? eu.threedns.meshup.storage.StorageFilter.Chat)?.conversationId
+                        if (chat == null) {
+                            eu.threedns.meshup.ui.storage.StorageMediaScreen(it.filter, it.title)
+                        } else {
+                            eu.threedns.meshup.ui.chatlock.ChatLockGate(chat) { eu.threedns.meshup.ui.storage.StorageMediaScreen(it.filter, it.title) }
+                        }
+                    }
                     entry<eu.threedns.meshup.ui.nav.Starred> {
                         val chat = it.conversationId
                         if (chat == null) eu.threedns.meshup.ui.chat.StarredMessagesScreen(null) else eu.threedns.meshup.ui.chatlock.ChatLockGate(chat) { eu.threedns.meshup.ui.chat.StarredMessagesScreen(chat) }

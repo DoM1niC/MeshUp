@@ -7,6 +7,7 @@
     <string name="chatlock_locked_chat">Locked chat</string>
     <string name="chatlock_prompt_lock">Lock chat</string>
     <string name="chatlock_prompt_unlock">Open locked chats</string>
+    <string name="chatlock_prompt_export">Export locked chat</string>
     <string name="chatlock_no_device_lock">Locked chats only open with your fingerprint, face or screen lock. Set up a screen lock in Android settings first (PIN, pattern, password or fingerprint).</string>
     <string name="chatlock_gate_title">This chat is locked</string>
     <string name="chatlock_gate_text">Unlock it with your fingerprint, face or screen lock – this also opens your other locked chats until you leave MeshUp.</string>

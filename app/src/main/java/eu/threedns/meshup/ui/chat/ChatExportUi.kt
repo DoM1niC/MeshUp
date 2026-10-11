@@ -85,9 +85,11 @@ fun rememberChatExport(conversationId: String, anonymous: Boolean = false): Chat
     var noSpace by remember(conversationId) { mutableStateOf<Pair<Long, Long>?>(null) }
 
     fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+    val lockActions = eu.threedns.meshup.ui.chatlock.rememberChatLockActions()
+    val lockTitle = androidx.compose.ui.res.stringResource(R.string.chatlock_prompt_export)
 
     fun start(withMedia: Boolean) {
-        unlockForExport(conversationId) {
+        unlockForExport(container, lockActions, lockTitle, conversationId) {
             if (exporter.start(conversationId, withMedia)) launcher.hidden = false else toast(Strings.get(R.string.export_busy))
         }
     }
@@ -261,13 +263,19 @@ private fun save(
 }
 
 /**
- * Vor dem Export entsperren, falls der Chat gesperrt ist.
- *
- * ZUSAMMENFÜHREN (Chat sperren): Hier die Abfrage aus „Chat sperren“ einsetzen – ist [conversationId] gesperrt, erst entsperren
- * (wie beim Öffnen des Chats, etwa über lock.LockPrompt) und nur bei Erfolg [proceed] aufrufen. Bis dahin geht es ohne Abfrage
- * weiter (der Chat lässt sich ohnehin nur geöffnet bzw. aus seiner Info exportieren).
+ * Vor dem Export ausweisen, falls der Chat gesperrt ist (data.ChatLocks): Der Export gibt seinen Inhalt aus der App – deshalb
+ * fragt er auch in einer offenen Sitzung frisch nach Fingerabdruck bzw. PIN ([ChatLockActions.confirm]); nur bei Erfolg
+ * [proceed]. Nicht gesperrte Chats exportieren ohne Abfrage.
  */
-private fun unlockForExport(@Suppress("UNUSED_PARAMETER") conversationId: String, proceed: () -> Unit) = proceed()
+private fun unlockForExport(
+    container: eu.threedns.meshup.AppContainer,
+    lockActions: eu.threedns.meshup.ui.chatlock.ChatLockActions,
+    title: String,
+    conversationId: String,
+    proceed: () -> Unit,
+) {
+    if (container.chatLocks.lockedIds.value?.contains(conversationId) == true) lockActions.confirm(title, proceed) else proceed()
+}
 
 @Composable
 private fun ChoiceRow(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, onClick: () -> Unit) {

@@ -47,6 +47,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -97,7 +98,15 @@ fun StorageMediaScreen(filter: String, title: String) {
     LaunchedEffect(storageFilter, reload) { items = usage.items(storageFilter) }
     var sortName by rememberSaveable { mutableStateOf(StorageSort.NEWEST.name) }
     val sort = StorageSort.valueOf(sortName)
-    val sorted = remember(items, sort) { StorageItems.sort(items.orEmpty(), sort) }
+    // Gesperrte Chats (data.ChatLocks): In „Größer als 5 MB“ und „Weitergeleitet“ erst nach dem Entsperren – sonst verrieten
+    // ihre Vorschaubilder sie. Die Medien eines einzelnen gesperrten Chats stehen ohnehin hinter der Sperre (MainActivity).
+    val chatsUnlocked by container.appLock.chatsUnlocked.collectAsStateWithLifecycle()
+    val lockedIds by container.chatLocks.lockedIds.collectAsStateWithLifecycle()
+    val shown = remember(items, chatsUnlocked, lockedIds, storageFilter) {
+        val locked = lockedIds.orEmpty()
+        if (chatsUnlocked || storageFilter is StorageFilter.Chat || locked.isEmpty()) items.orEmpty() else items.orEmpty().filter { it.conversationId !in locked }
+    }
+    val sorted = remember(shown, sort) { StorageItems.sort(shown, sort) }
     var selected by remember { mutableStateOf(emptySet<String>()) }
     var sortMenu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }

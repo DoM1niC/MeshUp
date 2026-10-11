@@ -125,6 +125,24 @@ class ChatLockActions internal constructor(
     }
 
     /**
+     * Für Handlungen, die Inhalte eines gesperrten Chats aus der App geben (Chat exportieren): immer frisch ausweisen – auch,
+     * wenn die gesperrten Chats gerade offen sind. Ohne Displaysperre gibt es nichts zu prüfen, dann gleich weiter.
+     */
+    fun confirm(title: String, onConfirmed: () -> Unit) {
+        val lock = container.appLock
+        if (!lock.deviceSecure()) return onConfirmed()
+        val a = activity ?: return
+        LockPrompt.show(a, lock, title) { ok, message ->
+            if (ok) {
+                lock.unlockChats()
+                onConfirmed()
+            } else if (message != null) {
+                Toast.makeText(a, message, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    /**
      * Chats [ids] sperren – erst nach dem Ausweisen (wie bei WhatsApp), danach bleiben sie in dieser Sitzung offen: Wer aus der
      * Chatinfo sperrt, bleibt im Chat. Einzelchats ohne Zeile legt [ensure] vorher an.
      */
