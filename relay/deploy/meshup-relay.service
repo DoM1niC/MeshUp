@@ -6,11 +6,12 @@ Wants=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=/opt/meshup_relay
-ExecStart=/usr/bin/node /opt/meshup_relay/src/index.js --port 47480 --host :: --name mesh-node1 --data /var/lib/meshup_relay --status-port 47481 --fcm-port 47482 --ws-port 47483 --fcm-hosts mesh-node1.3xd.eu --wake-hosts push-gateway.messenger.3dns.eu,ntfy.sh
+ExecStart=/usr/bin/node /opt/meshup_relay/src/index.js --port 47480 --host :: --name mesh-node1 --data /var/lib/meshup_relay --status-port 47481 --fcm-port 47482 --ws-port 47483 --fcm-hosts mesh-node1.3xd.eu --wake-hosts push-gateway.messenger.3dns.eu,ntfy.sh --stats-port 47484
 Restart=always
 RestartSec=3s
 # Eigener, flüchtiger Benutzer. In /var/lib/meshup_relay liegen nur der Schlüssel des Nodes und das
-# freiwillige Verzeichnis (directory.json, Prüfsummen) – ohne Verzeichnis: --directory off anhängen.
+# freiwillige Verzeichnis (directory.json, Prüfsummen) – ohne Verzeichnis: --directory off anhängen – sowie
+# stats.json, die Zähler der öffentlichen Statistik (127.0.0.1:47484, davor Caddy unter /stats; ohne: --stats-port weglassen).
 DynamicUser=yes
 StateDirectory=meshup_relay
 StateDirectoryMode=0700

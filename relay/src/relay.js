@@ -174,13 +174,16 @@ function frame(bytes) {
 
 /** Eine Steuerverbindung eines Geräts. */
 class Client {
-  constructor(relay, socket, reader, ciphers, key) {
+  constructor(relay, socket, reader, ciphers, key, browser = false) {
     this.relay = relay;
     this.socket = socket;
     this.reader = reader;
     this.send_ = ciphers.send;
     this.recv = ciphers.recv;
     this.key = key;
+    /** Per WebSocket verbunden (MeshUp im Browser) – nur für die Statistik. */
+    this.browser = browser;
+    if (browser) relay.browsers += 1;
     this.address = addressBucket(socket.remoteAddress);
     this.watch = new Set();
     this.tunnels = 0;
@@ -266,6 +269,7 @@ class Client {
   close() {
     if (this.closed) return;
     this.closed = true;
+    if (this.browser) this.relay.browsers -= 1;
     clearInterval(this.pinger);
     clearTimeout(this.watchTimer);
     this.pendingWatch = null;
@@ -278,12 +282,13 @@ class Relay extends EventEmitter {
   /**
    * @param {{identity: import('./noise').KeyPair, name?: string, limits?: object, log?: (msg: string) => void,
    *          directory?: boolean, directoryFile?: string|null, now?: () => number,
-   *          waker?: import('./wake').WakeProxy|null}} options
+   *          waker?: import('./wake').WakeProxy|null, meter?: import('./stats').NodeStats|null}} options
    *   directory: freiwilliges Verzeichnis anbieten (Standard ja); directoryFile: Datei dafür (sonst nur
    *   im Speicher); now: Uhr für Verzeichnis und Kontingente (Tests); waker: Weckrufe im Auftrag von
-   *   Teilnehmern (Browser, siehe wake.js) – ohne: keine.
+   *   Teilnehmern (Browser, siehe wake.js) – ohne: keine; meter: öffentliche Statistik (stats.js) – bekommt
+   *   nur Ereignisse und Zahlen, keine Adressen.
    */
-  constructor({ identity, name = 'mesh-node', limits = {}, log = () => {}, directory = true, directoryFile = null, now = () => Date.now(), waker = null }) {
+  constructor({ identity, name = 'mesh-node', limits = {}, log = () => {}, directory = true, directoryFile = null, now = () => Date.now(), waker = null, meter = null }) {
     super();
     this.identity = identity;
     this.name = name;
@@ -296,7 +301,9 @@ class Relay extends EventEmitter {
     this.servers = [];
     this.wsServers = [];
     this.waker = waker?.enabled ? waker : null;
+    this.meter = meter;
     this.tunnels = 0;
+    this.browsers = 0;
     this.directory = null;
     if (directory) {
       this.directory = new Directory({
@@ -325,6 +332,11 @@ class Relay extends EventEmitter {
   /** Handshake-Nachricht 2: Name, Version, Fähigkeiten – mit Weckrufen auch, an welche Rechner. */
   hello() {
     return { name: this.name, version: 1, features: this.features(), ...(this.waker ? { wake: this.waker.info() } : {}) };
+  }
+
+  /** Für die öffentliche Statistik: nur Anzahlen. */
+  usage() {
+    return { devices: this.clients.size, browser: this.browsers, tunnels: this.tunnels, directory: this.directory ? this.directory.size : null };
   }
 
   stats() {
@@ -360,7 +372,7 @@ class Relay extends EventEmitter {
     const ws = new WsServer({
       ...options,
       onSocket: (socket) => {
-        this.accept(socket).catch((e) => {
+        this.accept(socket, true).catch((e) => {
           socket.destroy();
           this.emit('rejected', e);
         });
@@ -382,7 +394,8 @@ class Relay extends EventEmitter {
     this.directory?.close();
   }
 
-  async accept(socket) {
+  /** browser: kam per WebSocket (listenWs). */
+  async accept(socket, browser = false) {
     socket.setNoDelay(true);
     socket.setTimeout(HANDSHAKE_TIMEOUT_MS);
     socket.once('timeout', () => socket.destroy());
@@ -400,10 +413,11 @@ class Relay extends EventEmitter {
     const key = hs.remoteStaticKey.toString('hex');
     socket.removeAllListeners('timeout');
 
-    const client = new Client(this, socket, reader, hs.split(), key);
+    const client = new Client(this, socket, reader, hs.split(), key, browser);
     // Ein Gerät, eine Steuerverbindung: eine ältere wird ersetzt.
     this.clients.get(key)?.close();
     this.clients.set(key, client);
+    this.meter?.login(key);
     this.log(`+ ${key.slice(0, 12)} (${this.clients.size} verbunden)`);
     client.loop().catch(() => client.close());
   }
@@ -575,6 +589,7 @@ class Relay extends EventEmitter {
         const granted = Math.min(ids.length, this.lookupsPerKey.available(client.key), this.lookupsPerIp.available(client.address));
         this.lookupsPerKey.consume(client.key, granted);
         this.lookupsPerIp.consume(client.address, granted);
+        this.meter?.lookups(granted);
         const out = { t: reply, ref, matches: dir.lookup(ids.slice(0, granted)) };
         if (granted < ids.length) {
           out.limited = true;
@@ -627,6 +642,14 @@ class Relay extends EventEmitter {
     if (y.rest.length) x.socket.write(y.rest);
     x.socket.pipe(y.socket);
     y.socket.pipe(x.socket);
+    const meter = this.meter;
+    if (meter) {
+      meter.tunnel();
+      meter.relayed(x.rest.length + y.rest.length);
+      // Zusätzlich zu pipe(): zählt nur die Länge, Fluss und Gegendruck bleiben bei pipe().
+      x.socket.on('data', (d) => meter.relayed(d.length));
+      y.socket.on('data', (d) => meter.relayed(d.length));
+    }
   }
 
   sweep() {

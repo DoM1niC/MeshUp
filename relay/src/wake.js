@@ -63,6 +63,8 @@ class WakeProxy {
     /** Adresse → {at, promise} des letzten Weckrufs (gegen doppelte binnen COALESCE_MS). */
     this.recent = new Map();
     this.counts = { sent: 0, failed: 0, refused: 0 };
+    /** Davon direkt an Push-Server (nicht über FCM – die zählt das FCM-Gateway selbst); für die Statistik. */
+    this.httpSent = 0;
   }
 
   /** Kann dieser Node überhaupt wecken? */
@@ -126,8 +128,10 @@ class WakeProxy {
     this.total.consume('*', 1);
     const promise = (target.fcmToken ? this.viaFcm(target.fcmToken, address) : this.viaHttp(target.url)).then(
       (r) => {
-        if (r.status === 'sent' || r.status === 'pending') this.counts.sent += 1;
-        else this.counts.failed += 1;
+        if (r.status === 'sent' || r.status === 'pending') {
+          this.counts.sent += 1;
+          if (!target.fcmToken) this.httpSent += 1;
+        } else this.counts.failed += 1;
         return r;
       },
       () => {

@@ -6,7 +6,8 @@
 #
 # Die App meldet als Push-Adresse https://mesh-node1.3xd.eu/fcm/<FCM-Token>. Nur /fcm/* geht an den
 # FCM-Teil des Nodes (HTTP auf 127.0.0.1:47482, --fcm-port), /ws an seinen WebSocket-Zugang
-# (127.0.0.1:47483, --ws-port); alles andere unter diesem Namen gibt 404. Der Port 47480 des Mesh-Nodes
+# (127.0.0.1:47483, --ws-port), /stats und /stats.json an die öffentliche Statistik (127.0.0.1:47484,
+# --stats-port; / leitet dorthin um); alles andere unter diesem Namen gibt 404. Der Port 47480 des Mesh-Nodes
 # selbst (TCP, eigenes Protokoll) bleibt davon unberührt.
 # Die Snippets hsts und fwd stehen in /etc/caddy/Caddyfile; fwd setzt X-Real-IP – danach begrenzt der
 # Node Weckrufe und WebSocket-Verbindungen je Absenderadresse.
@@ -37,6 +38,12 @@ https://mesh-node1.3xd.eu {
 			import fwd
 			stream_close_delay 10m
 		}
+	}
+
+	# Öffentliche Statistik (relay/src/stats.js): nur Zähler, ohne Adressen und Schlüssel.
+	redir / /stats 302
+	handle /stats* {
+		reverse_proxy 127.0.0.1:47484
 	}
 
 	handle {

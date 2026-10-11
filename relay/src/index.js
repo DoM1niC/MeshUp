@@ -8,6 +8,7 @@
  *                     [--directory on|off] [--fcm-port 47482] [--fcm-host 127.0.0.1] [--fcm-credentials <json>]
  *                     [--ws-port 47483] [--ws-host 127.0.0.1] [--ws-origins https://meshup.3xd.eu,http://localhost]
  *                     [--wake-hosts push-gateway.messenger.3dns.eu,ntfy.sh] [--fcm-hosts mesh-node1.3xd.eu]
+ *                     [--stats-port 47484] [--stats-host 127.0.0.1]
  *   node src/index.js --gateway [run|pair|status|unpair] …   Bridge-Gateway statt Node (src/gateway/main.js)
  *
  * Gespeichert werden der eigene Schlüssel des Nodes (data/identity.json) und – solange das
@@ -26,6 +27,10 @@
  * Seiten (Standard https://meshup.3xd.eu und localhost). Mit --wake-hosts bzw. --fcm-hosts weckt der Node
  * Handys im Auftrag eines Browsers (wake.js): an Push-Adressen auf diesen Rechnern bzw. an die eigenen
  * FCM-Adressen https://<fcm-host>/fcm/<token> (direkt über das FCM-Gateway, braucht --fcm-port).
+ *
+ * Mit --stats-port zählt der Node mit und zeigt eine öffentliche Statistik (stats.js; /stats und /stats.json,
+ * davor Caddy unter https://mesh-node1.3xd.eu/stats): nur Zähler, keine Adressen, Schlüssel oder Kontakte;
+ * gespeichert in data/stats.json.
  */
 const fs = require('node:fs');
 const http = require('node:http');
@@ -36,6 +41,7 @@ const { Relay } = require('./relay');
 const { FcmGateway } = require('./fcm');
 const { WakeProxy } = require('./wake');
 const { DEFAULT_ORIGINS } = require('./ws');
+const { NodeStats, StatsServer } = require('./stats');
 
 function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
@@ -95,6 +101,26 @@ if (process.argv.includes('--gateway')) {
   const fcm = fcmPort ? new FcmGateway({ credentialsFile: fcmCredentials(dataDir), log: (m) => console.log(m) }) : null;
   const waker = new WakeProxy({ hosts: list('wake-hosts'), fcmHosts: list('fcm-hosts'), fcm });
 
+  // Statistik: Ereignisse vom Relay, Zahlen über usage() – erst abgefragt, wenn der Relay steht (meter.start()).
+  const statsPort = Number(arg('stats-port', 0));
+  const meter = statsPort
+    ? new NodeStats({
+        name,
+        file: path.join(dataDir, 'stats.json'),
+        features: [
+          ...(directory ? ['directory'] : []),
+          ...(Number(arg('ws-port', 0)) ? ['browser'] : []),
+          ...(waker.enabled ? ['wake'] : []),
+          ...(fcm ? ['fcm'] : []),
+        ],
+        log: (m) => console.log(m),
+        source: () => relay.usage(),
+        keys: () => relay.clients.keys(),
+        wakes: () => (fcm?.counts.sent ?? 0) + waker.httpSent,
+      })
+    : null;
+  meter?.load();
+
   const relay = new Relay({
     identity,
     name,
@@ -102,7 +128,9 @@ if (process.argv.includes('--gateway')) {
     directory,
     directoryFile: directory ? path.join(dataDir, 'directory.json') : null,
     waker,
+    meter,
   });
+  meter?.start();
   await relay.listen(port, host);
   console.log(`MeshUp Mesh-Node „${name}“ lauscht auf ${host}:${port}`);
   console.log(`Schlüssel: ${identity.publicKey.toString('hex')}`);
@@ -124,6 +152,14 @@ if (process.argv.includes('--gateway')) {
   }
   if (relay.waker) console.log(`Weckrufe für Browser an: ${relay.waker.info().hosts.join(', ')}`);
 
+  let statsServer = null;
+  if (meter) {
+    const statsHost = arg('stats-host', '127.0.0.1');
+    statsServer = new StatsServer(meter);
+    await statsServer.listen(statsPort, statsHost);
+    console.log(`Statistik auf ${statsHost}:${statsPort} (/stats, /stats.json)`);
+  }
+
   const statusPort = Number(arg('status-port', 0));
   if (statusPort) {
     http
@@ -135,6 +171,8 @@ if (process.argv.includes('--gateway')) {
   }
   const stop = () => {
     relay.close();
+    statsServer?.close();
+    meter?.close();
     fcm?.close();
     process.exit(0);
   };

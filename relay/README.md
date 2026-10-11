@@ -9,7 +9,8 @@ Gerätelisten legt er nicht ab.
 App einschalten – das freiwillige [Verzeichnis](#verzeichnis-kontakte-finden) (`directory.json`):
 Prüfsummen von Telefonnummern bzw. E-Mail-Adressen mit dem MeshUp-Schlüssel dazu, damit andere
 ihre Kontakte aus dem Adressbuch finden. Wer das als Betreiber nicht möchte, startet den Node mit
-`--directory off`; dann speichert er außer seinem Schlüssel nichts.
+`--directory off`; dann speichert er außer seinem Schlüssel nichts. Mit `--stats-port` kommt die
+[öffentliche Statistik](#öffentliche-statistik) dazu (`stats.json`: nur Zähler).
 
 Standard-Node der App: `mesh-node1.3xd.eu:47480`.
 
@@ -28,12 +29,35 @@ node src/index.js … --directory off   # ohne Verzeichnis
 node src/index.js … --fcm-port 47482  # FCM-Weckrufe auf 127.0.0.1:47482 (siehe unten)
 node src/index.js … --ws-port 47483 --fcm-hosts mesh-node1.3xd.eu --wake-hosts push-gateway.messenger.3dns.eu,ntfy.sh
                                       # WebSocket für den Browser auf 127.0.0.1:47483, Weckrufe für ihn
+node src/index.js … --stats-port 47484 # öffentliche Statistik auf 127.0.0.1:47484 (/stats, /stats.json)
 ./deploy/install.sh router            # nach /opt/meshup_relay, systemd-Dienst meshup-relay
 curl -s http://127.0.0.1:47481        # {"name":"mesh-node1","clients":…,"tunnels":…,"pending":…,"ws":…,"wake":{…},"directory":…,"fcm":{…}}
 ```
 
 Keine Abhängigkeiten, Node.js ≥ 22. Tests: `npm test` (der Abgleich der Argon2id-Vektoren mit
 OpenSSL läuft ab Node.js 24.7, darunter wird er übersprungen).
+
+## Öffentliche Statistik
+
+Mit `--stats-port` (Standard-Host `127.0.0.1`, sonst `--stats-host`) zählt der Node mit und zeigt eine
+Seite für alle: **https://mesh-node1.3xd.eu/stats** (Caddy, siehe [deploy/meshup-fcm.caddy](deploy/meshup-fcm.caddy);
+`/` leitet dorthin um), maschinenlesbar unter `/stats.json` (CORS offen). Die Seite kommt ohne Skripte aus
+(Diagramme als SVG, Sprache nach `Accept-Language` bzw. `?lang=de|en`, hell/dunkel nach System).
+
+- **Gezeigt:** gerade verbundene Geräte (davon im Browser) und offene Tunnel, verschiedene Geräte, Höchststand,
+  Tunnel und weitergereichte Daten heute; die letzten 24 Stunden (Höchststand verbundener Geräte, aufgebaute
+  Tunnel je Stunde) und 30 Tage (verschiedene Geräte, Daten je Tag); Summen seit Beginn der Zählung
+  (Anmeldungen, Tunnel, Daten, Verzeichnis-Abfragen, Weckrufe, Rekord gleichzeitig); Laufzeit,
+  Arbeitsspeicher, Einträge im Verzeichnis und was der Node anbietet.
+- **Nicht gezeigt und nicht gespeichert:** IP-Adressen, Schlüssel, Kontakte, Push-Adressen, Inhalte. Verschiedene
+  Geräte je Tag zählt der Node über eine Kurzform des Schlüssels (HMAC mit einem täglich neuen Zufallswert, nur im
+  Arbeitsspeicher); in `stats.json` landet nur die Anzahl. Nach einem Neustart zählt sie daher für den Rest des
+  Tages eher zu wenig als zu viel.
+- **Grob statt minutengenau:** Die öffentlichen Werte entstehen höchstens einmal je Viertelstunde, „gerade
+  verbunden“ ist der Höchststand der letzten vollen Viertelstunde, Verläufe gibt es je Stunde. So lässt sich an
+  der Seite nicht ablesen, wann genau ein bestimmtes Gerät kommt oder geht.
+- **Gespeichert** in `<data>/stats.json` (0600): Summen, Rekord, 48 Stunden und 90 Tage – wenige Kilobyte,
+  geschrieben je Viertelstunde und beim Beenden. Ohne die Datei beginnt die Zählung neu.
 
 ## Protokoll
 
