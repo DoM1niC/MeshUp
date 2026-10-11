@@ -44,6 +44,15 @@ zurück zur [README](../README.md).
 - **Anonymität:** In anonymen Gruppen sind große Dateien deaktiviert (die Blöcke liefen
   über Verbindungen mit der Hauptidentität). Geräte in direkter Funkreichweite sehen den
   Profilnamen aus dem Verbindungsaufbau.
+- **Chat exportieren:** Antworten erscheinen ohne Zitat, Reaktionen und Lesebestätigungen fehlen (wie bei
+  WhatsApp). Videos und Dateien kommen nur mit, wenn sie ganz geladen sind, Fotos nur in der Größe, in
+  der sie auf dem Gerät liegen (auf einem Zweitgerät vielleicht nur als Vorschau). Am Computer gibt es
+  „Chat exportieren“ noch nicht – dort exportiert man am Handy. Die Datei ist nicht verschlüsselt:
+  Wer sie bekommt, kann alles darin lesen.
+- **Speicher verwalten:** Ein auf diesem Gerät gelöschtes Foto lässt sich nicht von selbst neu laden –
+  Fotos reisen im Umschlag, und es gibt keinen Server, der sie aufhebt; im Chat bleibt ein Platzhalter.
+  Videos und Dateien lädt nur neu, wer mit einem Gerät verbunden ist, das sie noch hat; sonst bleiben
+  sie „nicht geladen“.
 - **Vorwärtsgeheimnis:** Umschläge nutzen pro Nachricht einen neuen ephemeren Schlüssel,
   aber keinen Double Ratchet; wird ein privater Schlüssel kompromittiert, sind
   mitgeschnittene Umschläge an ihn lesbar.

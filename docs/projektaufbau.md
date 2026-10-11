@@ -29,6 +29,8 @@ app/src/main/java/eu/threedns/meshup/
   widget/      Startbildschirm-Widgets (Jetpack Glance) samt Auswahl des Chats
   update/      Update in der App (Nightly-Info, Download mit Prüfung, PackageInstaller-Session)
   backup/      Verschlüsseltes Backup: Containerformat, Inhalt und Wiederherstellen, Planung (JobScheduler)
+  export/      Chat exportieren: Textformat wie bei WhatsApp, ZIP mit Medien, Hintergrund und Teilen
+  storage/     Speicher verwalten: Größen je Chat, Löschen nur auf diesem Gerät, Zwischenspeicher
   lock/        App-Sperre
   ui/          Compose-Oberfläche (Navigation 3), darin stories/ für Status, Editor und Betrachter
   util/        kleine Hilfen für Texte

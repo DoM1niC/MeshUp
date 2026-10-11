@@ -37,6 +37,7 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
 - [Broadcast-Listen](#broadcast-listen)
 - [Datenschutz](#datenschutz)
 - [Backup und Wiederherstellen](#backup-und-wiederherstellen)
+- [Speicher verwalten](#speicher-verwalten)
 - [Am Computer (MeshUp Desktop)](#am-computer-meshup-desktop)
 - [Netz](#netz)
 - [Sprache](#sprache)
@@ -178,6 +179,24 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
 - **Linkvorschau:** der Absender lädt Titel, Beschreibung und Bild der Seite und schickt
   sie mit — Empfänger rufen die Seite nie selbst ab
 - **Selbstlöschende Nachrichten** (24 Stunden, 7 oder 90 Tage) je Chat, Standard für neue Chats
+- **Chat exportieren** wie bei WhatsApp (⋮ im Chat, Kontakt-, Gruppen- und Netz-Info): „Ohne Medien“
+  ergibt eine Textdatei „MeshUp-Chat mit Anna.txt“, „Medien einbeziehen“ ein ZIP mit dem Text und
+  den Fotos, Videos, Sprachnachrichten, Dateien, Kontakten (.vcf) und Terminen (.ics). Jede
+  Nachricht als „[11.10.26, 14:03:22] Anna: Text“ – Datum, Uhrzeit (12/24 Stunden) und Zeitzone
+  wie auf dem Gerät eingestellt, weitere Zeilen darunter, Hinweise ohne Namen, Medien als
+  „<Medien ausgeschlossen>“ bzw. „<angehängt: IMG-20261011-MU0001.jpg>“ (Dateien behalten ihren
+  Namen), Umfragen wie bei WhatsApp („UMFRAGE:“, „OPTION: Pizza (2 Stimmen)“), Standorte als
+  OpenStreetMap-Link, Kontakte und Termine lesbar, Gelöschtes und Bearbeitetes markiert. Vorab
+  steht die ungefähre Größe da; sehr große Exporte (über 1 GB) fragt die App nach, bei zu wenig
+  freiem Speicher fängt sie gar nicht erst an. Der Export läuft im Hintergrund unter derselben
+  Benachrichtigung wie das Vorbereiten von Videos („Chat wird exportiert … 45 %“, Abbrechen),
+  schreibt Seite für Seite bzw. Block für Block (nie alles im Speicher) und endet mit „Teilen“
+  (Teilen-Blatt von Android) oder „Speichern unter …“; der Dialog lässt sich zwischendurch
+  schließen. Fertige Exporte liegen nur im Cache und werden nach spätestens einem Tag gelöscht.
+  „Einmal ansehen“ geht nie mit (weder Medium noch Bildunterschrift); in anonym beigetretenen
+  Gruppen steht man unter dem Pseudonym und die anderen unter ihrem Namen in der Gruppe – nichts
+  vom eigenen Profil, keine eigenen Spitznamen. Medien, die nicht (ganz) auf dem Gerät liegen,
+  stehen als „<nicht auf diesem Gerät>“ im Text
 
 ### Fotos, Videos und Musik
 
@@ -651,6 +670,33 @@ Zu finden unter Einstellungen > Chats > Chat-Backup.
   Einstellungen (mit Warnung): Passwort prüfen, entschlüsseln, Datenbank, Dateien und Schlüssel
   in einem Schritt tauschen, neu starten – danach gleiche Kurz-ID, gleiche Kontakte und Chats.
   „Konto übertragen“ erzeugt Dateien im selben Format
+
+## Speicher verwalten
+
+Zu finden unter Einstellungen > Speicher und Daten > Speicher verwalten – wie bei WhatsApp.
+
+- **Belegung oben:** ein Balken mit den MeshUp-Medien, dem übrigen MeshUp (App, Datenbank, Cache),
+  Apps und sonstigem und dem freien Platz des Geräts, darunter die Zahlen
+- **Elemente prüfen und löschen:** „Größer als 5 MB“ und „Weitergeleitet“, darunter alle **Chats nach
+  Größe** (mit Vorschau-, Link- und Kartenbildern). Antippen zeigt die Medien als Raster mit Größe
+  (Videos mit Dauer), sortiert nach Neueste, Älteste oder Größte; Fotos und Videos öffnen die
+  Lightbox, lange drücken bzw. bei laufender Auswahl antippen wählt aus („Alle auswählen“)
+- **Löschen nur auf diesem Gerät** (mit Bestätigung und freigegebener Größe): Die Nachrichten bleiben.
+  Ein Foto wird zum Platzhalter (wie nach einem Backup ohne die Datei); Videos, Dokumente und lange
+  Sprachnachrichten gelten wieder als „nicht geladen“ – ihr Vorschaubild bleibt, Antippen lädt sie
+  erneut von Geräten, die sie noch haben (P2P). Nie gelöscht: „Einmal ansehen“, Vorschauen vom
+  Koppeln eines Zweitgeräts (die lädt es noch in voller Größe nach), eigene Dateien, die noch nicht
+  zugestellt sind, Dateien eines Status, Kopien geplanter Nachrichten und alles, worauf außer den
+  gewählten Nachrichten noch etwas zeigt (etwa Kopien einer Rundnachricht)
+- **Zwischenspeicher** getrennt mit Größe und „Leeren“: Kartenkacheln, Profilbilder aus Netzen (holt
+  die App wieder, sobald sie zu sehen sind), Vorschaubilder für den Computer und Benachrichtigungen,
+  temporäre Dateien (entschlüsselte Kopien, Reste von Bearbeiten, Kamera, Aufnahmen, Weiterleiten
+  und Hochladen, alte Exporte). Was gerade benutzt werden könnte, ist jünger und bleibt; Geteiltes,
+  das noch gesendet wird, Koppeln und Nachladen der eigenen Geräte, Backups und Updates fasst die
+  Seite nicht an
+- **Schnell trotz vieler Medien:** gezählt wird im Hintergrund aus der Datenbank (Dateien mit ihrer
+  Größe von dort), Fotos und Sprachnachrichten über gemerkte Dateigrößen – gemessen wird nur, was neu
+  ist. Das letzte Ergebnis steht beim Öffnen sofort da
 
 ## Am Computer (MeshUp Desktop)
 
