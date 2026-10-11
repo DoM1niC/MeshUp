@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+085ac027 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+84e904c5 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -3218,7 +3218,7 @@
         if (typeof module === "object" && module.exports) module.exports = api;
         else root.MeshPhoneCompat = api;
       })(globalThis, () => {
-        const API_LEVEL = 34;
+        const API_LEVEL = 35;
         const NEEDED = 3;
         const UPDATE_URL = "https://git.3dns.eu/dom1nic/meshup/releases/tag/nightly";
         const LEVEL_2 = "around upload sendMedia sendVoice poll vote edit delete forward retry info votes reactors typing chatSet clearChat deleteChat chatInfo contacts startChat block createGroup group fileInfo fileChunk download search stories storyMedia storySeen storyReply storyPost storyDelete storyViews";
@@ -3242,6 +3242,7 @@
         const LEVEL_30 = "scheduleMedia";
         const LEVEL_31 = "contactRequest";
         const LEVEL_32 = "callVideoRequest callVideoAnswer";
+        const LEVEL_35 = "stickers stickerMedia stickerSend stickerFav stickerToPack stickerCreate";
         const REQUEST_LEVEL = Object.freeze(
           Object.fromEntries([
             ...LEVEL_2.split(" ").map((t2) => [t2, 2]),
@@ -3264,7 +3265,8 @@
             ...LEVEL_27.split(" ").map((t2) => [t2, 27]),
             ...LEVEL_30.split(" ").map((t2) => [t2, 30]),
             ...LEVEL_31.split(" ").map((t2) => [t2, 31]),
-            ...LEVEL_32.split(" ").map((t2) => [t2, 32])
+            ...LEVEL_32.split(" ").map((t2) => [t2, 32]),
+            ...LEVEL_35.split(" ").map((t2) => [t2, 35])
           ])
         );
         const FEATURE_LEVEL = Object.freeze({
@@ -3329,7 +3331,8 @@
           // „Gesehen von“ am eigenen Status: Klick auf einen Betrachter öffnet den Chat mit ihm („storyChat“ mit viewer).
           viewerChat: 33,
           // Gesperrte Chats: Hinweis „nur auf dem Handy sichtbar“ (lockedHint an „chats“), verschwundenen offenen Chat schließen.
-          lockedChats: 34
+          lockedChats: 34,
+          stickers: 35
         });
         function levelOf(hello) {
           const api = Number(hello?.api);
@@ -5915,7 +5918,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+085ac027" : "dev";
+  var VERSION = true ? "0.1.0+84e904c5" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -7042,6 +7045,8 @@
     window_restore: 'Restore',
     key_ctrl: 'Ctrl',
     key_shift: 'Shift',
+    sticker: 'Sticker',
+    sticker_cutout_photo: 'Cut out subject',
   };
 
   const de = {
@@ -8023,6 +8028,8 @@
     window_restore: 'Wiederherstellen',
     key_ctrl: 'Strg',
     key_shift: 'Umschalt',
+    sticker: 'Sticker',
+    sticker_cutout_photo: 'Motiv ausschneiden',
   };
 
   const system = String(navigator.language || 'en');
@@ -8060,8 +8067,14 @@
       });
   }
 
+  /** Texte nachgeladener Teile: {en, de}. */
+  function add(more) {
+    Object.assign(en, more.en);
+    Object.assign(de, more.de);
+  }
+
   document.documentElement.lang = lang;
-  window.MeshI18n = Object.freeze({ lang, locale, t, parts });
+  window.MeshI18n = Object.freeze({ lang, locale, t, parts, add });
 })();
 
 
@@ -8658,6 +8671,7 @@
  *      „chats“ (Antwort und Ereignis) lockedHint: true, wenn es gesperrte, nicht ausgeblendete gibt – die Chatliste zeigt
  *      dann „Gesperrte Chats sind nur auf dem Handy sichtbar“; ein offener Chat, der aus der Liste verschwindet (gesperrt
  *      bzw. gelöscht), schließt. Ältere Handys: kein Hinweis, der Chat bleibt offen
+ *  35  Sticker (Vertrag in stickerpanel.js). Ältere Handys: Foto bzw. Datei wie bisher
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -8667,7 +8681,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 34;
+  const API_LEVEL = 35;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -8697,6 +8711,7 @@
   const LEVEL_30 = 'scheduleMedia';
   const LEVEL_31 = 'contactRequest';
   const LEVEL_32 = 'callVideoRequest callVideoAnswer';
+  const LEVEL_35 = 'stickers stickerMedia stickerSend stickerFav stickerToPack stickerCreate';
 
   /** Anfrage → nötige Stufe; was hier fehlt, gibt es seit Stufe 1. */
   const REQUEST_LEVEL = Object.freeze(
@@ -8722,6 +8737,7 @@
       ...LEVEL_30.split(' ').map((t) => [t, 30]),
       ...LEVEL_31.split(' ').map((t) => [t, 31]),
       ...LEVEL_32.split(' ').map((t) => [t, 32]),
+      ...LEVEL_35.split(' ').map((t) => [t, 35]),
     ]),
   );
 
@@ -8789,6 +8805,7 @@
     viewerChat: 33,
     // Gesperrte Chats: Hinweis „nur auf dem Handy sichtbar“ (lockedHint an „chats“), verschwundenen offenen Chat schließen.
     lockedChats: 34,
+    stickers: 35,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */
@@ -8841,7 +8858,9 @@
  *   MeshLazy.run('map', fn)          → fn gleich (wenn da) bzw. nach dem Laden; Fehler landen in der Konsole
  */
 const MeshLazy = (() => {
-  /* global MeshEmojiData, MeshCallCodec, MeshCallAudio, MeshVideoCall, MapView */
+  /* global MeshEmojiData, MeshCallCodec, MeshCallAudio, MeshVideoCall, MapView, MeshStickerView, MeshStickerPanel, MeshStickerEditor */
+  /** Sticker: auch am Computer erst bei Bedarf (nicht in index.html), .css wird Stylesheet. */
+  const STICKERS = ['stickerview.js', 'stickertexts.js', 'stickers.css', 'stickermask.js'];
   /** Teil → Dateien (der Reihe nach) und woran man erkennt, dass es da ist. */
   const PARTS = {
     emoji: { files: ['emojidata.js'], ready: () => typeof MeshEmojiData !== 'undefined' },
@@ -8850,6 +8869,9 @@ const MeshLazy = (() => {
       ready: () => typeof MeshCallCodec !== 'undefined' && typeof MeshCallAudio !== 'undefined' && typeof MeshVideoCall !== 'undefined',
     },
     map: { files: ['mapview.js'], ready: () => typeof MapView === 'function' },
+    stickerView: { files: STICKERS.slice(0, 1), ready: () => typeof MeshStickerView !== 'undefined' },
+    stickers: { files: [...STICKERS, 'stickerpanel.js'], ready: () => typeof MeshStickerPanel !== 'undefined' },
+    stickerEditor: { files: [...STICKERS, 'stickereditor.js'], ready: () => typeof MeshStickerEditor !== 'undefined' },
   };
   const scripts = new Map();
   const parts = new Map();
@@ -8859,8 +8881,9 @@ const MeshLazy = (() => {
       scripts.set(
         src,
         new Promise((resolve, reject) => {
-          const el = document.createElement('script');
-          el.src = src;
+          const el = document.createElement(/\.css$/.test(src) ? 'link' : 'script');
+          if (el.tagName === 'LINK') Object.assign(el, { rel: 'stylesheet', href: src });
+          else el.src = src;
           el.onload = () => resolve();
           el.onerror = () => {
             scripts.delete(src);
@@ -8902,7 +8925,7 @@ const MeshLazy = (() => {
     return undefined;
   }
 
-  return Object.freeze({ ready, load, run });
+  return Object.freeze({ ready, load, run, file: script });
 })();
 
 
@@ -10309,7 +10332,7 @@ const MeshLazy = (() => {
 
 // ---- src/renderer/emojipicker.js ----
 'use strict';
-/* global MeshEmoji, MeshLazy, MeshEmoticons, MeshI18n, MeshMotion, h, t, closeFloating, placeNear, api, toast, errorText */
+/* global MeshEmoji, MeshLazy, MeshEmoticons, MeshI18n, MeshMotion, MeshStickerPanel, h, t, icon, closeFloating, placeNear, api, toast, errorText, canUse */
 
 /*
  * Emoji-Auswahl und „:“-Vorschläge am Computer und im Browser – wie bei Element bzw. Discord. Suche, Ranking und
@@ -10333,6 +10356,7 @@ const MeshLazy = (() => {
 
 const EMOJI_RECENT_STORE = 'emojiRecent';
 const EMOJI_SKIN_STORE = 'emojiSkin';
+const EMOJI_KIND_STORE = 'emojiPanelKind';
 /** Spalten und Zellengröße wie .ep-grid in style.css – daraus die Höhe noch nicht gezeichneter Gruppen. */
 const EMOJI_COLS = 9;
 const EMOJI_CELL = 36;
@@ -10436,6 +10460,10 @@ function buildEmojiPanel({ onPick, keepOpen = false, mount = null, anchor = null
   );
   const body = h('div', { class: 'ep-body' });
   const preview = h('div', { class: 'ep-preview' });
+  // Am Eingabefeld (mount) die Reiter Emoji | Sticker (stickerpanel.js), der letzte gemerkt.
+  const kinds = mount && canUse('stickers')
+    ? h('div', { class: 'ep-tabs ep-kinds', role: 'tablist' }, ['emoji', 'sticker'].map((k) => h('button', { class: 'ep-tab', role: 'tab', 'data-kind': k, title: t(k), onclick: () => showKind(k) }, icon(k))))
+    : null;
   const panel = h(
     'div',
     { class: `emoji-panel${mount ? '' : ' floating'}`, role: 'dialog', 'aria-label': t('emoji'), onclick: (e) => e.stopPropagation() },
@@ -10444,7 +10472,15 @@ function buildEmojiPanel({ onPick, keepOpen = false, mount = null, anchor = null
     tabs,
     body,
     preview,
+    kinds,
   );
+
+  function showKind(kind) {
+    emojiStore(EMOJI_KIND_STORE, kind);
+    for (const b of kinds.children) b.classList.toggle('active', b.dataset.kind === kind);
+    if (kind === 'sticker') MeshLazy.run('stickers', () => panel.isConnected && MeshStickerPanel.mount(panel, kinds));
+    else panel.classList.remove('stickers');
+  }
 
   function showPreview(entry, code) {
     if (!entry) {
@@ -10716,7 +10752,7 @@ function buildEmojiPanel({ onPick, keepOpen = false, mount = null, anchor = null
       }
       close();
       onClose?.();
-    } else if (e.key === 'Tab') {
+    } else if (e.key === 'Tab' && !panel.classList.contains('stickers')) {
       // Tab bleibt im Panel: Suche → Hautfarbe (→ Auswahl der Hautfarbe) → Leiste → Emojis → Suche.
       const stops = [search, skinBtn, skins.hidden ? null : skins.children[tone], [...tabs.children].find((x) => x.tabIndex === 0), cellAt(cursor.s, cursor.i)].filter(Boolean);
       const at = stops.findIndex((x) => x === document.activeElement || x.contains(document.activeElement) || (x.parentNode === skins && skins.contains(document.activeElement)));
@@ -10736,6 +10772,7 @@ function buildEmojiPanel({ onPick, keepOpen = false, mount = null, anchor = null
   fillTop();
   highlight();
   search.focus();
+  if (kinds) showKind(emojiLoad(EMOJI_KIND_STORE, 'emoji'));
   return panel;
 }
 
@@ -12921,7 +12958,7 @@ window.addEventListener('resize', () => hideMentionSuggest());
 'use strict';
 /* global api, S, h, setChildren, icon, t, toast, errorText, closeFloating, KIND, loadMedia, bytes, duration, renderComposer, renderMessages, fmtTime, senderOf, overlayRoot, MeshVoiceWave,
    videoTransfer, viewerVideo, leaveViewerVideo, toggleViewerVideo, videoEscape, MeshVoiceLimits, currentChat, MeshMusicInfo, MeshMotion, setImageSource,
-   MeshEmoticons, MeshImageFile, MeshNetCaps, MeshAudioDevices */
+   MeshEmoticons, MeshImageFile, MeshNetCaps, MeshAudioDevices, isSticker */
 
 /*
  * Medien am Computer: Fotos, Videos und Dateien senden (Auswahl, Ziehen & Ablegen, Einfügen aus der
@@ -13258,7 +13295,7 @@ async function copyImageFileMessage(m, fullLoaded) {
 
 /** Fotos (auch als Datei, etwa in „Original“) und Videos des geöffneten Chats, chronologisch – zum Durchblättern. */
 function galleryItems() {
-  return S.msgs.filter((m) => !m.deleted && ((m.kind === KIND.IMAGE && m.image) || (m.kind === KIND.FILE && isVideo(m.file?.mime)) || MeshImageFile.showsAsImage(m)));
+  return S.msgs.filter((m) => !m.deleted && !isSticker(m) && ((m.kind === KIND.IMAGE && m.image) || (m.kind === KIND.FILE && isVideo(m.file?.mime)) || MeshImageFile.showsAsImage(m)));
 }
 
 /**
@@ -15146,6 +15183,36 @@ document.addEventListener('visibilitychange', () => decideNotes());
 window.addEventListener('resize', () => sizeNotes());
 
 
+// ---- src/renderer/sticker.js ----
+'use strict';
+/* global h, icon, t, KIND, canUse, MeshLazy, MeshMediaLoad, senderEl, noteHeadEl, reactionsEl, broadcastMark, statusTick, fmtTime, MeshImageFile, MeshStickerView, MeshStickerPanel, MeshStickerEditor */
+
+// Sticker (Stufe 35): nur der Rahmen ohne Blase; Bild, Ansicht, Menü, Auswahl, Editor und Vertrag kommen nach (sticker*.js).
+const isSticker = (m) => !!m?.sticker && canUse('stickers');
+const stickerPreview = (m) => `${m.sticker.emoji || ''} ${t('sticker')}`.trim();
+
+function stickerEl(m, showSender) {
+  const open = (e) => {
+    e.stopPropagation();
+    MeshLazy.run('stickers', () => MeshStickerPanel.view(m));
+  };
+  const title = String(m.sticker.label || '').trim() || stickerPreview(m);
+  const box = h('div', { class: 'sticker', 'data-emoji': m.sticker.emoji, role: 'button', tabindex: '0', title, onclick: open, onkeydown: (e) => e.key === 'Enter' && open(e) }, h('img', { draggable: 'false' }));
+  // Das Bild setzt stickerview.js – beim ersten Sticker erst, wenn er zu sehen ist (dann nachgeladen).
+  if (MeshLazy.ready('stickerView')) MeshStickerView.fill(box, m);
+  else MeshMediaLoad.whenVisible(box, () => MeshLazy.run('stickerView', () => MeshStickerView.fill(box, m, true)));
+  const star = m.starred && h('span', { class: 'star', title: t('starred') }, icon('star'));
+  const meta = h('span', { class: 'emoji-meta' }, star, broadcastMark(m), fmtTime.format(m.time), m.outgoing && statusTick(m));
+  return h('div', { class: 'note-col' }, showSender && senderEl(m), noteHeadEl(m), box, h('div', { class: 'note-meta-row' }, meta), reactionsEl(m));
+}
+
+const stickersChanged = () => typeof MeshStickerPanel !== 'undefined' && MeshStickerPanel.refresh();
+
+// Foto (auch als Datei): „Motiv ausschneiden“ im Sticker-Editor.
+const canCutOut = (m) => !m.deleted && !m.viewOnce && !m.sticker && canUse('stickers') && (m.kind === KIND.IMAGE ? !!m.image : MeshImageFile.showsAsImage(m));
+const cutOutPhoto = (m) => MeshLazy.run('stickerEditor', () => MeshStickerEditor.open({ photo: m, cutout: true }));
+
+
 // ---- src/renderer/delivery.js ----
 'use strict';
 
@@ -15809,7 +15876,7 @@ function startMusicLoop() {
    openReactions, copyImageMessage, saveMessageFile, openMessageFile, overlayRoot, replyText, quoteEl, setStarred, setPinned, quoteThumb, canUse,
    lockTitle, openPanel, closePanel, panelHead, sameDay, isYesterday, fmtDayMonth, fmtFull, plainText, emojiCount, bigEmojiEl, bubbleEl, tickIcon,
    fmtShort, metaEl, currentChat, avatarKind, MeshDelivery, cardEl, openCard, saveCard, netBadge, MeshNetCaps, MeshMentions, setFieldMentions, editMentionsOf,
-   MeshStoryMedia, messageStatus */
+   MeshStoryMedia, messageStatus, isSticker, canCutOut, cutOutPhoto, stickerEl, MeshLazy, MeshStickerPanel */
 
 /*
  * Was man mit einer Nachricht tun kann (Menü per Rechtsklick oder ⌄): antworten, reagieren,
@@ -15839,20 +15906,22 @@ function openMessageMenu(m, anchor, point) {
     // In einer Broadcast-Liste sähe niemand eine Reaktion – reagiert wird im Einzelchat.
     if (!chat?.broadcast && MeshNetCaps.allows(chat, 'react')) items.push(menuButton(t('react'), 'emoji', () => openReactions(m, anchor || document.querySelector(`.msg[data-id="${CSS.escape(m.id)}"] .bubble`))));
   }
+  const sticker = isSticker(m);
   // Wie in der App: Text, Bildunterschrift bzw. die Frage einer Umfrage.
-  if (!m.deleted && m.text && (m.kind === KIND.TEXT || m.kind === KIND.IMAGE || m.kind === KIND.FILE || m.kind === KIND.POLL)) {
+  if (!sticker && !m.deleted && m.text && (m.kind === KIND.TEXT || m.kind === KIND.IMAGE || m.kind === KIND.FILE || m.kind === KIND.POLL)) {
     items.push(menuButton(t('copy_text'), 'copy', () => api.copyText(m.text).then(() => toast(t('text_copied')))));
   }
   // „Einmal ansehen“ lässt sich weder kopieren noch speichern.
-  if (!m.deleted && m.kind === KIND.IMAGE && !m.viewOnce) {
+  if (!sticker && !m.deleted && m.kind === KIND.IMAGE && !m.viewOnce) {
     items.push(menuButton(t('copy_image'), 'image', () => copyImageMessage(m)));
     items.push(menuButton(t('save_as'), 'download', () => saveMessageFile(m), false, 'files'));
   }
+  if (canCutOut(m)) items.push(menuButton(t('sticker_cutout_photo'), 'sticker', () => cutOutPhoto(m), false, 'stickers'));
   // Sprachnachricht bzw. Funkspruch als Ogg/Opus wie „Speichern“ in der App (ohne „voice“ ist es „Einmal ansehen“).
   if (!m.deleted && m.kind === KIND.VOICE && m.voice && !m.viewOnce) {
     items.push(menuButton(t('save_as'), 'download', () => saveMessageFile(m)));
   }
-  if (!m.deleted && m.kind === KIND.FILE && m.file) {
+  if (!sticker && !m.deleted && m.kind === KIND.FILE && m.file) {
     items.push(menuButton(t('open'), 'open', () => openMessageFile(m), false, 'files'));
     items.push(menuButton(t('save_as'), 'download', () => saveMessageFile(m), false, 'files'));
   }
@@ -15862,7 +15931,7 @@ function openMessageMenu(m, anchor, point) {
     items.push(menuButton(t('save_as'), 'download', () => saveCard(m)));
   }
   // Foto bzw. Video als eigener Status (panels.js messageStatus) – Videos erst ab Stufe 18 wie bei „Fotos & Videos“.
-  const statusKind = MeshStoryMedia.fromMessage(m);
+  const statusKind = sticker ? null : MeshStoryMedia.fromMessage(m);
   if (statusKind) items.push(menuButton(t('post_as_status'), 'status', () => messageStatus(m), false, statusKind === 'video' ? 'storyVideo' : 'status'));
   if (m.canStar) items.push(menuButton(m.starred ? t('unstar') : t('star'), 'star', () => setStarred(m, !m.starred)));
   if (m.canPin) items.push(menuButton(m.pinned ? t('unpin') : t('pin'), 'pin', () => setPinned(m, !m.pinned)));
@@ -15889,6 +15958,7 @@ function openMessageMenu(m, anchor, point) {
   } else {
     placeNear(menu, anchor, false);
   }
+  if (sticker) MeshLazy.run('stickers', () => MeshStickerPanel.menuItems(m, menu));
 }
 
 /**
@@ -16217,7 +16287,7 @@ function infoExplain() {
 /** Die Nachricht als Blase wie im Chat, auf dem Chat-Hintergrund. */
 function infoPreviewEl(m) {
   const count = plainText(m) ? emojiCount(m.text) : 0;
-  const content = count ? bigEmojiEl(m, count, false) : bubbleEl(m, false);
+  const content = count ? bigEmojiEl(m, count, false) : isSticker(m) ? stickerEl(m, false) : bubbleEl(m, false);
   return h('div', { class: 'msginfo-preview' }, h('div', { class: `msg ${m.outgoing ? 'out' : 'in'} first` }, content));
 }
 
@@ -24831,7 +24901,7 @@ callMediaReady();
    MeshNotify, MeshMotion, pollEnded, pollStatus, schedulePollRender, locreqState, locreqUntil, scheduleLocreqRender, locreqConfirm,
    MeshEmoticons, chatRowMenuButton, onChatRowContextMenu, onChatRowMenuKey, MeshImageFile, callDuration, MeshNetCaps,
    videoNoteEl, sweepVideoNotes, MeshVideoNoteState, MeshMentions, attachMentionSuggest, setFieldMentions, fieldMentions, openMention, openSenderInfo, MeshAudioDevices,
-   MeshMediaLoad, MeshLocalCap, MeshSessionPush, MeshPartial, MeshDelivery */
+   MeshMediaLoad, MeshLocalCap, MeshSessionPush, MeshPartial, MeshDelivery, isSticker, stickerEl, stickerPreview, stickersChanged */
 
 /*
  * Oberfläche von MeshUp am Computer. Alle Daten kommen per RPC vom Handy (window.meshup.rpc);
@@ -24998,6 +25068,7 @@ const ICONS = {
   cloud: 'M19.35 10.04A7.49 7.49 0 0 0 12 4C9.11 4 6.6 5.64 5.35 8.04A5.994 5.994 0 0 0 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96z',
   lan: 'M13 22h8v-7h-3v-4h-5V9h3V2H8v7h3v2H6v4H3v7h8v-7H8v-2h8v2h-3z',
   laptop: 'M20 18c1.1 0 1.99-.9 1.99-2L22 6c0-1.1-.9-2-2-2H4c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2H0v2h24v-2h-4zM4 6h16v10H4V6z',
+  sticker: 'M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10l6-6V5a2 2 0 0 0-2-2zM5 5h14v9h-5v5H5z',
   devices: 'M4 6h18V4H4c-1.1 0-2 .9-2 2v11H0v3h14v-3H4V6zm19 2h-6c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h6c.55 0 1-.45 1-1V9c0-.55-.45-1-1-1zm-1 9h-4v-7h4v7z',
 };
 
@@ -26572,7 +26643,7 @@ function quoteEl(reply, thumb = null) {
 
 /** Vorschaubild für ein Zitat, wenn die zitierte Nachricht ein Foto oder Video ist (sonst null). */
 function quoteThumb(m) {
-  if (!m || m.deleted) return null;
+  if (!m || m.deleted || isSticker(m)) return null;
   const video = m.kind === KIND.FILE && isVideoFile(m);
   const fileImage = MeshImageFile.showsAsImage(m);
   if (!video && !fileImage && !(m.kind === KIND.IMAGE && m.image)) return null;
@@ -26594,7 +26665,7 @@ const PREVIEW_SIDE = 640;
  * (gifFile). {key, load(urgent)} oder null, wenn es nichts zu zeigen gibt.
  */
 function mediaSource(m) {
-  if (!m || m.deleted) return null;
+  if (!m || m.deleted || isSticker(m)) return null;
   if (m.kind === KIND.IMAGE && m.image) return { key: `${m.id}#p`, load: (urgent) => loadMedia(`${m.id}#p`, { message: m.id, preview: PREVIEW_SIDE }, { urgent }) };
   if (m.kind !== KIND.FILE) return null;
   if (m.file?.thumb) return { key: `${m.id}#thumb`, load: (urgent) => loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true }, { urgent }) };
@@ -27501,9 +27572,11 @@ function messageRow(m, album, first, showSender, group, directAvatars) {
     ? albumBubble(album, showSender)
     : count
       ? bigEmojiEl(m, count, showSender)
-      : MeshVideoNoteState.isVideoNote(m)
-        ? videoNoteEl(m, showSender)
-        : bubbleEl(m, showSender);
+      : isSticker(m)
+        ? stickerEl(m, showSender)
+        : MeshVideoNoteState.isVideoNote(m)
+          ? videoNoteEl(m, showSender)
+          : bubbleEl(m, showSender);
   const actions = actionsEl();
   if (m.outgoing) row.append(...[actions, failedEl(album || [m]), content].filter(Boolean));
   else row.append(content, actions);
@@ -27582,7 +27655,7 @@ function messageItems() {
   }
   if (!S.msgs.length && S.loading === S.open) items.push({ key: 'skeleton', sig: '', build: messageSkeleton });
   let prev = null;
-  const visualAlbum = (m) => m.album && !m.deleted && (m.kind === KIND.IMAGE || (m.kind === KIND.FILE && isVideoFile(m)) || MeshImageFile.showsAsImage(m));
+  const visualAlbum = (m) => m.album && !m.deleted && !isSticker(m) && (m.kind === KIND.IMAGE || (m.kind === KIND.FILE && isVideoFile(m)) || MeshImageFile.showsAsImage(m));
   for (let i = 0; i < S.msgs.length; i++) {
     const m = S.msgs[i];
     const newDay = !prev || !sameDay(prev.time, m.time);
@@ -28324,6 +28397,7 @@ function stopTyping() {
 function replyText(m) {
   const card = cardPreview(m);
   if (card) return card;
+  if (isSticker(m)) return stickerPreview(m);
   if (m.kind === KIND.IMAGE) return `📷 ${m.text || t('photo')}`;
   if (m.kind === KIND.VOICE && m.voice?.radio) return `📻 ${t('radio_message')}`;
   if (m.kind === KIND.VOICE) return `🎤 ${t('voice_message', { duration: duration(m.voice?.ms) })}`;
@@ -28466,6 +28540,8 @@ function onEvent(m) {
     onCallsEvent(m.calls || []);
   } else if (m.e === 'storyUpload') {
     onStoryUploadEvent(m.progress);
+  } else if (m.e === 'stickers') {
+    stickersChanged();
   } else if (m.e === 'liveMap') {
     // Laufende Live-Standorte (Stufe 24, map.js): offene Karte und „Live-Standorte“ im Menü.
     onLiveMapEvent(m.live);
@@ -28481,6 +28557,7 @@ function onEvent(m) {
   } else if (m.e === 'session') {
     // Neue Verbindung zum Handy (vor ihrem ersten Ereignis): Die nächste Chatliste ist der Rückstau.
     S.notifier.connected(m.since);
+    stickersChanged();
   } else if (m.e === 'messages' && m.chat === S.open) {
     // Stufe 28: nur geänderte Nachrichten und die gelöschten (partial.js); sonst die neueste Seite.
     if (m.partial) S.msgs = MeshPartial.messages(S.msgs, m.messages, m.removed, MeshDelivery.stillPending);

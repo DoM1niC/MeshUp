@@ -2324,6 +2324,29 @@ body.has-titlebar :is(.boot, .call-layer, .overlay, .send-dialog, .sos-overlay, 
   border-radius: 50%;
 }
 
+/* Sticker (sticker.js); ohne Bild das Emoji */
+.sticker {
+  position: relative;
+  width: 160px;
+  height: 160px;
+  display: grid;
+  place-items: center;
+  font-size: 64px;
+  cursor: pointer;
+}
+
+.sticker img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.sticker:has(> img:not([src]))::after {
+  content: attr(data-emoji);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .vnote-wrap,
   .vnote-ring {
