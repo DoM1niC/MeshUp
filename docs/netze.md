@@ -15,8 +15,8 @@ Bridge zeigt die App davon nichts: keine Plakette, kein Filter, kein Benachricht
 Die MeshUp-Verschlüsselung (Noise X bzw. XX) reicht bis zur eigenen Bridge. Dort entschlüsselt die
 Bridge, ab dort gilt die Verschlüsselung des Netzes. Die Bridge sieht Inhalte, der Betreiber des
 Netzes Metadaten. Deshalb haben Kontakte in anderen Netzen **keine Sicherheitsnummer**, kein
-„bestätigt“ und keine Anrufe über MeshUp (Anrufe im Netz sind seit Bridge-Link 1.9 sichtbar, annehmen geht nur am
-Handy); Netz-Chats tragen statt „Ende-zu-Ende-verschlüsselt“ den
+„bestätigt“; Anrufe mit WhatsApp-Kontakten laufen über die eigene Bridge (Bridge-Link 1.15 `call.v2`, siehe unten);
+Netz-Chats tragen statt „Ende-zu-Ende-verschlüsselt“ den
 Hinweis „Über …: Die MeshUp-Verschlüsselung reicht bis zu deiner Bridge“ und eine Plakette „über
 WhatsApp“ mit neutralem Symbol (kein Logo).
 
@@ -161,10 +161,17 @@ einem Tablet oder am Computer zeigen. Verlassen der Seite bricht den Vorgang ab
   Handy abgelehnt“, eigene Anrufe vom Handy mit Dauer bzw. „Keine Antwort“. Ein Anruf ist ein Eintrag, der seinen Zustand
   wechselt (`NetEvent.call`, `networks.NetCalls`; Anrufliste: `CallEntity.groupId` = der Netz-Chat, auch im Einzelchat).
   Verpasste Anrufe benachrichtigen wie verpasste MeshUp-Anrufe (mit „über WhatsApp“; nicht in stummen Chats, nicht für
-  Anrufe, die schon länger als 15 min zurückliegen) – vorerst nur mit dem Knopf „Nachricht“, ohne „Anrufen“.
-  MeshUp **klingelt nicht** – annehmen geht noch nicht. Ein Anrufeintrag öffnet den Chat; einen Rückruf-Knopf gibt es nicht, Antippen im Chat erklärt, dass man am Handy zurückruft. Ältere
-  App-Versionen zeigen je Anruf einen Hinweis (am ersten Ereignis, vom Gateway), ein Gateway ohne `call.v1` bekommt den
-  Hinweis der Bridge wie bisher.
+  Anrufe, die schon länger als 15 min zurückliegen) – mit „Nachricht“ und, wenn der Chat anrufbar ist, „Anrufen“.
+  Ältere App-Versionen zeigen je Anruf einen Hinweis (am ersten Ereignis, vom Gateway), ein Gateway ohne `call.v1`
+  bekommt den Hinweis der Bridge wie bisher.
+- **Anrufe führen** (Bridge-Link 1.15 `call.v2`, Stufe 3; Video Stufe 4): Die Bridge ist für MeshUp eine Anruf-Gegenstelle
+  (Ablauf und Rahmen in [call-link.md](call-link.md)). Eingehende WhatsApp-Anrufe **klingeln in MeshUp** wie eigene
+  (Vollbild auf dem Sperrbildschirm, „WhatsApp-Anruf“ bzw. „WhatsApp-Videoanruf“) und lassen sich annehmen oder ablehnen;
+  ausgehend „Über WhatsApp anrufen“ im Chat, in der Anrufliste und als Rückruf. Anrufbar ist ein Einzelchat, wenn die
+  Bridge `call.v2` nennt und der Chat in seinen Fähigkeiten `call` mit audio trägt (`NetCalls.callable`); Video, wo er
+  `caps.call.video` nennt – nimmt das Gegenüber nur mit Ton an, geht es als Sprachanruf weiter. Der Verlauf kommt weiter
+  von der Bridge, mit „· in MeshUp angenommen / abgelehnt / geführt“ (`NetCall.here`). Auch am Computer und im Browser
+  (Stufe 25). Gruppenanrufe in WhatsApp-Gruppen gehen nicht.
 
 ## Medien
 
