@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -162,8 +163,9 @@ fun ImageCropper(
                     .pointerInput(bitmap, free, square) {
                         if (!free || square) return@pointerInput
                         // Ecke anfassen und ziehen: Rahmen aufziehen (die Geste gehört dann nicht dem Verschieben).
+                        // Im ersten Durchgang (vor dem Verschieben/Zoomen weiter innen), damit die Geste nur dem Rahmen gehört.
                         awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                             val fr = frameRef.rect
                             val corners = listOf(fr.topLeft, fr.topRight, fr.bottomLeft, fr.bottomRight)
                             val corner = corners.indexOfFirst { (it - down.position).getDistance() <= handle }
@@ -171,7 +173,7 @@ fun ImageCropper(
                             down.consume()
                             var rect = fr
                             while (true) {
-                                val event = awaitPointerEvent()
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
                                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
                                 if (!change.pressed) break
                                 val p = Offset(change.position.x.coerceIn(margin / 2, w - margin / 2), change.position.y.coerceIn(margin / 2, h - margin / 2))
