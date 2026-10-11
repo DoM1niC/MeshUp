@@ -2462,11 +2462,12 @@ class Networks(
             "telegram" -> R.string.net_operator_telegram
             "discord" -> R.string.net_operator_discord
             "linkedin" -> R.string.net_operator_linkedin
+            "steam" -> R.string.net_operator_steam
             else -> null
         }
 
         /** Netze ohne Ende-zu-Ende-Verschlüsselung der Chats: Der Betreiber sieht auch Inhalte (ehrliche Kennzeichnung). */
-        private val PLAIN_NETWORKS = setOf("telegram", "discord", "linkedin")
+        private val PLAIN_NETWORKS = setOf("telegram", "discord", "linkedin", "steam")
 
         /** Hinweis zur Verschlüsselung eines Netz-Chats (Parameter: Netz, Betreiber). */
         fun securityTextRes(network: String?): Int =

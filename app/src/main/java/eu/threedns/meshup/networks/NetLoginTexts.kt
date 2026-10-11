@@ -15,14 +15,15 @@ object NetLoginTexts {
     /** WhatsApp: Kopplungscode per Telefonnummer. */
     fun isCodeFlow(id: String) = id.contains("phone", ignoreCase = true) || id.contains("code", ignoreCase = true)
 
-    private val QR_NETWORKS = setOf("whatsapp", "signal", "telegram", "discord")
+    private val QR_NETWORKS = setOf("whatsapp", "signal", "telegram", "discord", "steam")
 
     fun flowKind(network: String, id: String): FlowKind? = when {
         network == "whatsapp" && isCodeFlow(id) -> FlowKind.CODE
         id == "qr" && network in QR_NETWORKS -> FlowKind.QR
         network == "telegram" && id == "phone" -> FlowKind.PHONE
         (network == "linkedin" && id == "cookies") || (network == "discord" && id == "token") -> FlowKind.WEB
-        (network == "linkedin" && id == "password") || (network == "discord" && id == "machine") -> FlowKind.PASSWORD
+        (network == "linkedin" && id == "password") || (network == "discord" && id == "machine") ||
+            (network == "steam" && id == "password") -> FlowKind.PASSWORD
         else -> null
     }
 
@@ -52,6 +53,7 @@ object NetLoginTexts {
         "signal" -> R.string.net_login_qr_signal
         "telegram" -> R.string.net_login_qr_telegram
         "discord" -> R.string.net_login_qr_discord
+        "steam" -> R.string.net_login_qr_steam
         else -> R.string.net_login_qr
     }
 

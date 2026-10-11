@@ -446,5 +446,6 @@ private fun appPackage(network: String): String? = when (network) {
     "snapchat" -> "com.snapchat.android"
     "discord" -> "com.discord"
     "linkedin" -> "com.linkedin.android"
+    "steam" -> "com.valvesoftware.android.steam.community"
     else -> null
 }

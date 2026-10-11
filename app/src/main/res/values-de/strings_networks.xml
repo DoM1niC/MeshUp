@@ -111,6 +111,7 @@
     <string name="net_login_qr_signal">In Signal auf dem Handy: Einstellungen → Verknüpfte Geräte → Neues Gerät verknüpfen und diesen Code scannen.</string>
     <string name="net_login_qr_telegram">In Telegram auf dem Handy: Einstellungen → Geräte → Desktop-Gerät verknüpfen und diesen Code scannen.</string>
     <string name="net_login_qr_discord">In der Discord-App auf dem Handy: Profil → Einstellungen → QR-Code scannen und diesen Code scannen.</string>
+    <string name="net_login_qr_steam">In der Steam-App auf dem Handy: unten auf das Schild-Symbol (Steam Guard) → „QR-Code scannen“ und diesen Code scannen.</string>
     <string name="net_login_flow_phone">Telefonnummer</string>
     <string name="net_login_flow_phone_text">Der Code kommt in der Telegram-App; mit Zwei-Schritt-Bestätigung danach das Passwort.</string>
     <string name="net_login_flow_web">Im Browser anmelden</string>
@@ -189,6 +190,7 @@
     <string name="net_operator_signal">Signal/Signal-Stiftung</string>
     <string name="net_operator_telegram">Telegram/Telegram FZ-LLC</string>
     <string name="net_operator_discord">Discord/Discord Inc.</string>
+    <string name="net_operator_steam">Steam/Valve</string>
     <string name="net_operator_linkedin">LinkedIn/Microsoft</string>
     <string name="net_security_no_number">Kontakte in anderen Netzen haben keine Sicherheitsnummer und lassen sich nicht über MeshUp bestätigen.</string>
     <string name="net_notice_call">☎ %1$s – in der App des Netzes annehmen</string>

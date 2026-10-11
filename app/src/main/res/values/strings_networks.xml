@@ -111,6 +111,7 @@
     <string name="net_login_qr_signal">In Signal on your phone: Settings → Linked devices → Link new device, then scan this code.</string>
     <string name="net_login_qr_telegram">In Telegram on your phone: Settings → Devices → Link Desktop Device, then scan this code.</string>
     <string name="net_login_qr_discord">In the Discord app on your phone: profile → Settings → Scan QR Code, then scan this code.</string>
+    <string name="net_login_qr_steam">In the Steam app on your phone: tap the shield icon (Steam Guard) at the bottom → Scan a QR code, then scan this code.</string>
     <string name="net_login_flow_phone">Phone number</string>
     <string name="net_login_flow_phone_text">The code arrives in the Telegram app; with two-step verification, your password afterwards.</string>
     <string name="net_login_flow_web">Sign in in the browser</string>
@@ -189,6 +190,7 @@
     <string name="net_operator_signal">Signal/Signal Foundation</string>
     <string name="net_operator_telegram">Telegram/Telegram FZ-LLC</string>
     <string name="net_operator_discord">Discord/Discord Inc.</string>
+    <string name="net_operator_steam">Steam/Valve</string>
     <string name="net_operator_linkedin">LinkedIn/Microsoft</string>
     <string name="net_security_no_number">Contacts in other networks have no safety number and can’t be verified through MeshUp.</string>
     <string name="net_notice_call">☎ %1$s – answer in the network’s app</string>
