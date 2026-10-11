@@ -26,6 +26,9 @@ import eu.threedns.meshup.data.MentionPeople
 import eu.threedns.meshup.data.MentionPerson
 import eu.threedns.meshup.data.Pins
 import eu.threedns.meshup.data.Polls
+import eu.threedns.meshup.data.ScheduledFiles
+import eu.threedns.meshup.data.ScheduledMedia
+import eu.threedns.meshup.data.Scheduling
 import eu.threedns.meshup.data.SettingsRepository
 import eu.threedns.meshup.data.ViewOnce
 import eu.threedns.meshup.data.StoryRepository
@@ -248,10 +251,18 @@ internal class DesktopApi(
             val id = scheduler.schedule(chatOf(request), text, request.str("replyTo"), at, DesktopMentions.parse(request)) ?: fail(R.string.sched_error_time)
             obj("scheduled" to id)
         }
+        DesktopScheduledMedia.REQUEST -> scheduleMedia(request)
         "scheduledEdit" -> {
-            val text = request.str("text")?.takeIf { it.isNotBlank() } ?: fail(R.string.desktop_error_no_text)
             val at = request.long("at") ?: fail(R.string.sched_error_time)
-            if (!scheduler.update(scheduledOf(request), text, at)) fail(R.string.sched_error_time)
+            // Geplante Medien (Stufe 30): Bildunterschriften je Teil, auch leer.
+            val captions = DesktopScheduledMedia.captions(request)
+            val ok = if (captions != null) {
+                scheduler.updateMedia(scheduledOf(request), captions, at)
+            } else {
+                val text = request.str("text")?.takeIf { it.isNotBlank() } ?: fail(R.string.desktop_error_no_text)
+                scheduler.update(scheduledOf(request), text, at)
+            }
+            if (!ok) fail(R.string.sched_error_time)
             obj()
         }
         "scheduledDelete" -> {
@@ -990,7 +1001,7 @@ internal class DesktopApi(
                 .paced()
                 .collect {
                     val messages = messagesJson(session, conv.id, repo.messages(conv.id, n).first())
-                    val extras = chatExtrasJson(conv.id)
+                    val extras = chatExtrasJson(session, conv.id)
                     val diff = if (partial) DesktopDiff.ofMessages(last, messages) else null
                     val now = DesktopDiff.byId(messages)
                     val same = now == last && extras == lastExtras
@@ -1006,19 +1017,22 @@ internal class DesktopApi(
                     session.send(JsonObject(body + extras))
                 }
         }
-        return JsonObject(obj("chat" to conv.id, "messages" to initial) + chatExtrasJson(conv.id))
+        return JsonObject(obj("chat" to conv.id, "messages" to initial) + chatExtrasJson(session, conv.id))
     }
 
     /**
      * Was zum offenen Chat außer den Nachrichten gehört: angepinnte Nachrichten, ob man anpinnen darf,
-     * und die geplanten Nachrichten (die nächste zuerst).
+     * und die geplanten Nachrichten (die nächste zuerst; Medien mit Vorschaubild, [DesktopScheduledMedia]).
      */
-    private suspend fun chatExtrasJson(chat: String): JsonObject {
+    private suspend fun chatExtrasJson(session: Session, chat: String): JsonObject {
         val now = System.currentTimeMillis()
         val pins = repo.pinned(chat).first().filter { it.pinUntil > now }
         val scheduled = scheduler.observe(chat).first()
+        val thumbs = withContext(Dispatchers.IO) {
+            scheduled.filter { it.media != null }.associate { s -> s.id to scheduler.files.thumbOf(s.id).takeIf { it.isFile }?.path }
+        }
         return obj(
-            "scheduled" to JsonArray(scheduled.map { s -> obj("id" to s.id, "text" to s.text, "at" to s.sendAt, "replyTo" to s.replyToId) }),
+            "scheduled" to JsonArray(scheduled.map { s -> DesktopScheduledMedia.entry(s, thumbs[s.id]?.let(session::register)) }),
             "exactAlarms" to scheduler.canScheduleExact(),
             "canPin" to repo.mayPin(chat),
             "pins" to JsonArray(
@@ -1802,6 +1816,50 @@ internal class DesktopApi(
         if (failed > 0) {
             throw IllegalStateException(Strings.get(R.string.album_send_failed, failed, total, reason ?: Strings.get(R.string.desktop_error_send_failed)))
         }
+    }
+
+    /**
+     * Fotos, Videos und Dateien vom Computer planen (Stufe 30, [DesktopScheduledMedia]): dieselben Teile wie bei „sendMedia“
+     * (geprüft wie dort, Videos samt Ausschnitt), die Uploads gehen in den App-Speicher; gesendet wird zum Zeitpunkt wie aus
+     * der App (ScheduledMessages). Bleibt es beim Prüfen hängen, liegen die Uploads weiter dort, wo „upload“ sie ablegte (weg
+     * nach 12 h).
+     */
+    private suspend fun scheduleMedia(request: JsonObject): JsonObject {
+        val chat = chatOf(request)
+        val at = request.long("at") ?: fail(R.string.sched_error_time)
+        if (!Scheduling.isValid(at, System.currentTimeMillis())) fail(R.string.sched_error_time)
+        val items = request.array("items").mapNotNull { it as? JsonObject }.map { item ->
+            val file = uploadedFile(uploadIdOf(item), item.long("size"))
+            val kind = when (item.str("as")) {
+                "image" -> ScheduledMedia.IMAGE
+                "video" -> ScheduledMedia.VIDEO
+                else -> ScheduledMedia.FILE
+            }
+            // Erwähnungen in der Bildunterschrift (Stufe 29) wie bei „sendMedia“ – gespeichert, gesendet zum Zeitpunkt.
+            val (caption, mentions) = DesktopMentions.caption(item)
+            file to ScheduledFiles.Source(
+                uri = Uri.fromFile(file),
+                kind = kind,
+                caption = caption,
+                mentions = Mentions.encode(mentions),
+                clip = trimOf(item, file, video = kind == ScheduledMedia.VIDEO, maxMs = null),
+                name = item.str("name") ?: file.name,
+                mime = item.str("mime") ?: "application/octet-stream",
+            )
+        }
+        if (items.isEmpty() || items.size > ScheduledMedia.MAX_PARTS) fail(R.string.desktop_error_upload)
+        val quality = MediaQuality.entries[DesktopProtocol.qualityOrdinal(request.str("quality"))]
+        val id = try {
+            scheduler.scheduleFiles(chat, items, quality, request.str("replyTo"), at)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Planen vom Computer fehlgeschlagen", e)
+            fail(R.string.desktop_error_upload)
+        }
+        if (id == null) fail(R.string.sched_error_time)
+        items.forEach { (file, _) -> file.parentFile?.takeIf { it.exists() && it.list().isNullOrEmpty() }?.delete() }
+        return obj("scheduled" to id)
     }
 
     /** Fortschritt an die Computer – höchstens alle 300 ms je Auftrag. */

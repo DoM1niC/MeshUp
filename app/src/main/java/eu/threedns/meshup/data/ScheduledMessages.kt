@@ -4,22 +4,43 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.util.Log
 import eu.threedns.meshup.data.db.AppDatabase
 import eu.threedns.meshup.data.db.ScheduledMessageEntity
+import eu.threedns.meshup.files.MediaCompressor
+import eu.threedns.meshup.files.MediaQuality
+import eu.threedns.meshup.files.PreparationCancelledException
+import eu.threedns.meshup.files.PreparationJobs
+import eu.threedns.meshup.files.PreparationProgress
 import eu.threedns.meshup.mesh.protocol.Mention
 import eu.threedns.meshup.util.Mentions
 import eu.threedns.meshup.notifications.ScheduledSendReceiver
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Geplante Nachrichten: Langer Druck auf Senden → „Senden planen“. Zum Zeitpunkt geht die Nachricht
  * wie jede andere Textnachricht über [ChatRepository.sendText] raus – ist niemand erreichbar, wartet
  * sie im Postausgang. Bis dahin liegt sie nur auf diesem Gerät.
+ *
+ * Fotos, Videos und Dateien ([ScheduledMedia], auch mehrere als Album, je mit Bildunterschrift) ebenso: Beim Planen
+ * kommen Kopien in den App-Speicher ([ScheduledFiles]), zum Zeitpunkt gehen sie wie beim sofortigen Senden raus
+ * (ChatRepository.sendImage, sendVideo, sendFile – Komprimieren, Umwandeln und Zuschneiden erst dann, Videos und
+ * Originale unter dem Vordergrunddienst des Vorbereitens), danach sind die Kopien weg. Sprachnachrichten nicht: Sie
+ * entstehen im Augenblick, und die eingerastete Aufnahme kennt keine Vorschau, aus der man sie in Ruhe planen könnte.
  *
  * Wecker: ein einziger AlarmManager-Wecker für die nächste fällige Nachricht. Exakte Wecker
  * (setExactAndAllowWhileIdle) sind pünktlich – auch im Ruhemodus – und erlauben es, danach kurz die
@@ -35,13 +56,21 @@ class ScheduledMessages(
     private val context: Context,
     db: AppDatabase,
     private val repo: ChatRepository,
+    /** Medien werden hier gesendet – der Wecker wartet nicht, bis ein Video umgewandelt ist. */
+    private val scope: CoroutineScope,
 ) {
     private val dao = db.scheduled()
     private val mutex = Mutex()
     private val alarms: AlarmManager? = context.getSystemService(AlarmManager::class.java)
 
+    /** Kopien geplanter Fotos, Videos und Dateien. */
+    val files = ScheduledFiles(context, MediaCompressor(context))
+
     /** Etwas wurde verschickt – kurz verbinden, damit es gleich zugestellt wird (MeshController). */
     var onSent: () -> Unit = {}
+
+    /** Geplante Medien, die gerade rausgehen ([sendMedia]). */
+    private val sending: MutableSet<Job> = ConcurrentHashMap.newKeySet()
 
     fun observe(conversationId: String): Flow<List<ScheduledMessageEntity>> = dao.observe(conversationId)
 
@@ -64,10 +93,77 @@ class ScheduledMessages(
     }
 
     /**
+     * Fotos, Videos bzw. Dateien planen: [sources] (je mit Bildunterschrift; mehrere Fotos und Videos werden ein Album) in den
+     * App-Speicher kopieren und für [at] vormerken – in [quality], als „Einmal ansehen“ nur ein einzelnes Foto oder Video.
+     * [onProgress] 0..1 beim Kopieren. null = Zeitpunkt ungültig, Chat unbekannt oder nichts zu senden; wirft, wenn sich eine
+     * Quelle nicht kopieren lässt (nicht lesbar, Speicher voll).
+     */
+    suspend fun scheduleMedia(
+        conversationId: String,
+        sources: List<ScheduledFiles.Source>,
+        quality: MediaQuality,
+        viewOnce: Boolean,
+        replyTo: String?,
+        at: Long,
+        onProgress: (Float) -> Unit = {},
+    ): String? {
+        if (sources.isEmpty() || sources.size > ScheduledMedia.MAX_PARTS) return null
+        if (!Scheduling.isValid(at, System.currentTimeMillis()) || repo.getConversation(conversationId) == null) return null
+        val id = UUID.randomUUID().toString()
+        val parts = files.copyIn(id, sources, onProgress)
+        return keep(id, conversationId, parts, quality, viewOnce && sources.size == 1, replyTo, at)
+    }
+
+    /**
+     * Wie [scheduleMedia] für Dateien, die schon auf dem Handy liegen (Uploads vom Computer): Sie werden verschoben statt
+     * kopiert. null = Zeitpunkt ungültig oder Chat unbekannt (die Uploads bleiben dann, wo sie sind).
+     */
+    suspend fun scheduleFiles(
+        conversationId: String,
+        uploads: List<Pair<File, ScheduledFiles.Source>>,
+        quality: MediaQuality,
+        replyTo: String?,
+        at: Long,
+    ): String? {
+        if (uploads.isEmpty() || uploads.size > ScheduledMedia.MAX_PARTS) return null
+        if (!Scheduling.isValid(at, System.currentTimeMillis()) || repo.getConversation(conversationId) == null) return null
+        val id = UUID.randomUUID().toString()
+        val parts = files.adopt(id, uploads)
+        return keep(id, conversationId, parts, quality, false, replyTo, at)
+    }
+
+    private suspend fun keep(
+        id: String,
+        conversationId: String,
+        parts: List<ScheduledMedia.Part>,
+        quality: MediaQuality,
+        viewOnce: Boolean,
+        replyTo: String?,
+        at: Long,
+    ): String? {
+        // Inzwischen vorbei (Kopieren dauerte) bzw. Chat weg: nichts aufheben.
+        if (!Scheduling.isValid(at, System.currentTimeMillis()) || repo.getConversation(conversationId) == null) {
+            files.delete(id)
+            return null
+        }
+        val media = ScheduledMedia(quality.name, viewOnce, parts)
+        try {
+            dao.upsert(ScheduledMessageEntity(id, conversationId, "", replyTo, at, System.currentTimeMillis(), null, ScheduledMedia.encode(media)))
+        } catch (e: Exception) {
+            files.delete(id)
+            throw e
+        }
+        arm()
+        return id
+    }
+
+    /**
      * Text und Zeitpunkt ändern; false = nicht (mehr) da oder ungültig. Erwähnungen wandern mit dem geänderten Text mit
-     * ([Mentions.edit]); was darin geändert wurde, wird zu gewöhnlichem Text (der Text bleibt, wie eingegeben).
+     * ([Mentions.edit]); was darin geändert wurde, wird zu gewöhnlichem Text (der Text bleibt, wie eingegeben). Bei Medien ist
+     * [text] die erste Bildunterschrift (ältere Computer kennen nur sie) – siehe [updateMedia].
      */
     suspend fun update(id: String, text: String, at: Long): Boolean {
+        if (dao.get(id)?.let { ScheduledMedia.decode(it.media) } != null) return updateMedia(id, listOf(text), at)
         val raw = text.trim().take(ChatRepository.MAX_TEXT).takeIf { it.isNotEmpty() } ?: return false
         if (!Scheduling.isValid(at, System.currentTimeMillis())) return false
         val updated = mutex.withLock {
@@ -80,8 +176,25 @@ class ScheduledMessages(
         return updated
     }
 
+    /**
+     * Bildunterschriften ([captions] je Teil, null = bleibt; leer = keine) und Zeitpunkt geplanter Medien ändern; false = nicht
+     * (mehr) da, kein Medium oder Zeitpunkt ungültig.
+     */
+    suspend fun updateMedia(id: String, captions: List<String?>, at: Long): Boolean {
+        if (!Scheduling.isValid(at, System.currentTimeMillis())) return false
+        val updated = mutex.withLock {
+            val existing = dao.get(id) ?: return@withLock false
+            val media = ScheduledMedia.decode(existing.media) ?: return@withLock false
+            dao.upsert(existing.copy(sendAt = at, media = ScheduledMedia.encode(media.withCaptions(captions))))
+            true
+        }
+        if (updated) arm()
+        return updated
+    }
+
     suspend fun delete(id: String) {
         dao.delete(id)
+        files.delete(id)
         arm()
     }
 
@@ -106,11 +219,25 @@ class ScheduledMessages(
         return count
     }
 
+    /**
+     * Nach dem Wecker (ScheduledSendReceiver): höchstens [timeoutMs] warten, bis geplante Medien gesendet sind – solange der
+     * Empfänger läuft, friert Android die App nicht ein. Fotos sind bis dahin meist fertig; Videos und große Dateien laufen
+     * danach unter dem Vordergrunddienst des Vorbereitens weiter.
+     */
+    suspend fun awaitSending(timeoutMs: Long) {
+        withTimeoutOrNull(timeoutMs) { sending.toList().joinAll() }
+    }
+
     /** Beim Löschen eines Chats: seine geplanten Nachrichten gleich mit. */
     suspend fun deleteForConversation(conversationId: String) {
+        val ids = dao.idsFor(conversationId)
         dao.deleteForConversation(conversationId)
+        ids.forEach { files.delete(it) }
         arm()
     }
+
+    /** Beim Start: Kopien, zu denen es keine geplante Nachricht mehr gibt (Chat gelöscht, App beim Kopieren beendet). */
+    suspend fun sweepFiles(): Int = files.sweep(dao.allIds().toHashSet())
 
     /** Nur wer die Nachricht zuerst entfernt, verschickt sie – so geht sie nie doppelt raus. */
     private suspend fun claim(id: String): ScheduledMessageEntity? {
@@ -121,9 +248,22 @@ class ScheduledMessages(
     /**
      * Scheitert schon das Senden selbst (nicht erst die Zustellung, die zeigt der Chat ohnehin als
      * fehlgeschlagen), steht die Nachricht als fehlgeschlagen im Chat – mit „Erneut senden“ statt verloren.
-     * Geht nicht einmal das, kommt sie zurück in die Liste der geplanten.
+     * Geht nicht einmal das, kommt sie zurück in die Liste der geplanten. Medien gehen im Hintergrund raus ([sendMedia]).
      */
     private suspend fun send(m: ScheduledMessageEntity): Boolean {
+        val media = ScheduledMedia.decode(m.media)
+        if (media != null) {
+            val job = scope.launch { sendMedia(m, media) }
+            sending += job
+            job.invokeOnCompletion { sending -= job }
+            return true
+        }
+        if (m.media != null) {
+            // Unlesbar (oder ohne Teile): nichts zu senden, nur aufräumen.
+            Log.w(TAG, "Geplante Medien für ${m.conversationId.take(8)} unlesbar – verworfen")
+            files.delete(m.id)
+            return false
+        }
         val id = try {
             repo.sendText(m.conversationId, m.text, m.replyToId, keepDraft = true, mentions = Mentions.decode(m.mentions))
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -137,6 +277,101 @@ class ScheduledMessages(
         // Chat weg, Gruppe verlassen oder Kontakt blockiert: dann geht sie nicht mehr raus.
         if (id == null) Log.i(TAG, "Geplante Nachricht für ${m.conversationId.take(8)} verworfen")
         return id != null
+    }
+
+    /**
+     * Geplante Fotos, Videos und Dateien senden – Teil für Teil wie beim sofortigen Senden ([ScheduledMedia.steps]). Videos
+     * und Originale laufen unter dem Vordergrunddienst des Vorbereitens (MediaPreparation: mit Fortschritt und „Abbrechen“,
+     * auch aus dem Hintergrund – Wecker dürfen ihn starten, sonst hält ein WakeLock). Scheitert ein Teil, gehen die übrigen
+     * trotzdem raus; er steht als „nicht gesendet“ im Chat (ChatRepository.keepUnsent), abgebrochen ebenso die übrigen.
+     * Danach sind die Kopien weg – außer ein Teil lässt sich noch erneut senden, dann bis zum nächsten Start ([sweepFiles]).
+     */
+    private suspend fun sendMedia(m: ScheduledMessageEntity, media: ScheduledMedia) {
+        var keep = false
+        try {
+            val conv = repo.getConversation(m.conversationId)
+            if (conv == null) {
+                Log.i(TAG, "Geplante Medien für ${m.conversationId.take(8)} verworfen – Chat weg")
+                return
+            }
+            // Kopien, die fehlen (etwa ein Backup ohne Medien wiederhergestellt), gehen nicht – ohne „nicht gesendet“ im Chat.
+            val all = media.steps(m.replyToId, anonymous = conv.selfKey != null, albumId = UUID.randomUUID().toString(), start = System.currentTimeMillis())
+            val steps = all.filter { files.fileOf(m.id, it.part).isFile }
+            if (steps.size < all.size) Log.w(TAG, "Geplante Medien: ${all.size - steps.size} von ${all.size} Kopien fehlen")
+            if (steps.isEmpty()) return
+            var failed = 0
+            val run: suspend (PreparationJobs.Batch) -> Unit = { batch ->
+                var next = 0
+                try {
+                    steps.forEachIndexed { index, step ->
+                        next = index + 1
+                        batch.at(index)
+                        val uri = Uri.fromFile(files.fileOf(m.id, step.part))
+                        val messageId = UUID.randomUUID().toString()
+                        val id = try {
+                            sendStep(conv.id, uri, step, media.viewOnce, messageId)
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            if (repo.canResend(messageId)) keep = true
+                            throw e
+                        } catch (e: Exception) {
+                            Log.w(TAG, "Geplanter Teil ${index + 1}/${steps.size} nicht gesendet", e)
+                            null
+                        }
+                        if (id == null) {
+                            failed++
+                            if (repo.canResend(messageId)) keep = true
+                        }
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    // Abgebrochen („Abbrechen“ in der Benachrichtigung): Die übrigen Teile bleiben als „nicht gesendet“ an ihrem Platz.
+                    withContext(NonCancellable) {
+                        steps.drop(next).forEach { step ->
+                            val kind = when (step.way) {
+                                ScheduledMedia.Way.VIDEO -> ChatRepository.PartKind.VIDEO
+                                ScheduledMedia.Way.IMAGE -> ChatRepository.PartKind.IMAGE
+                                ScheduledMedia.Way.FILE -> ChatRepository.PartKind.FILE
+                            }
+                            runCatching {
+                                repo.keepUnsentPart(
+                                    conv.id, Uri.fromFile(files.fileOf(m.id, step.part)), kind, step.quality, step.caption, step.replyTo,
+                                    step.album, step.timestamp, step.part.name, step.part.mime.takeIf { kind == ChatRepository.PartKind.FILE }, step.part.clip,
+                                )
+                            }.onSuccess { if (repo.canResend(it)) keep = true }
+                        }
+                    }
+                    throw e
+                }
+            }
+            // Immer angemeldet (auch reine Fotos): Ein WakeLock hält das Gerät wach, nach dem Wecker oft aus dem Ruhemodus; die
+            // Benachrichtigung „wird vorbereitet“ erscheint nur, wenn es dauert (Videos, Originale, Dateien).
+            try {
+                repo.preparation.batch(PreparationProgress.Kind.MEDIA, conv.id, steps.size) { run(it) }
+            } catch (e: PreparationCancelledException) {
+                Log.i(TAG, "Geplante Medien abgebrochen (Benachrichtigung)")
+            }
+            if (failed > 0) Log.w(TAG, "Geplante Medien: $failed von ${steps.size} Teilen nicht gesendet")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Geplante Medien ließen sich nicht senden", e)
+        } finally {
+            if (!keep) withContext(NonCancellable) { files.delete(m.id) }
+            onSent()
+        }
+    }
+
+    /** Ein Teil auf seinem Weg; liefert die ID der Nachricht (null = Chat weg, Gruppe verlassen, Kontakt blockiert). */
+    private suspend fun sendStep(chat: String, uri: Uri, step: ScheduledMedia.Step, viewOnce: Boolean, messageId: String): String? = when (step.way) {
+        ScheduledMedia.Way.VIDEO -> repo.sendVideo(
+            chat, uri, step.quality, step.caption, step.replyTo, step.album, step.timestamp, viewOnce, messageId, step.part.clip, mentions = step.mentions,
+        )
+        ScheduledMedia.Way.IMAGE -> repo.sendImage(
+            chat, uri, step.caption, step.replyTo, step.quality, step.album, step.timestamp, viewOnce, messageId, mentions = step.mentions,
+        )
+        ScheduledMedia.Way.FILE -> repo.sendFile(
+            chat, uri, step.caption, step.replyTo, nameOverride = step.part.name, mimeOverride = step.part.mime,
+            album = step.album, timestamp = step.timestamp, messageId = messageId, mentions = step.mentions,
+        )
     }
 
     /** Wecker für die nächste geplante Nachricht stellen bzw. löschen, wenn keine mehr da ist. */

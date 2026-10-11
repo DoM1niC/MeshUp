@@ -191,7 +191,7 @@ test('Stufe 27: In einem Netz anmelden am Computer – „netLogins“ …', () 
   assert.equal(C.FEATURE_LEVEL.netLogin, 27);
   assert.ok(!C.supports(26, 'netLogin'), 'ältere Handys: keine Seite „Verbundene Netze“');
   assert.ok(C.supports(27, 'netLogin'));
-  assert.equal(Math.max(...Object.values(C.REQUEST_LEVEL)), 27);
+  assert.equal(Math.max(...Object.values(C.REQUEST_LEVEL).filter((n) => n <= 27)), 27);
 });
 
 test('Stufe 28: Teil-Updates der Ereignisse „chats“ und „messages“ – keine neue Anfrage', () => {
@@ -199,17 +199,28 @@ test('Stufe 28: Teil-Updates der Ereignisse „chats“ und „messages“ – k
   assert.equal(C.FEATURE_LEVEL.partialEvents, 28);
   assert.ok(!C.supports(27, 'partialEvents'));
   // Der Computer versteht beide Formen; das Handy schickt partial erst an Computer ab 28 (DesktopDiff.wanted).
-  assert.equal(Math.max(...Object.values(C.REQUEST_LEVEL)), 27, 'keine neue Anfrage');
+  assert.equal(Math.max(...Object.values(C.REQUEST_LEVEL).filter((n) => n <= 28)), 27, 'keine neue Anfrage');
+});
+
+test('Stufe 30: Fotos, Videos und Dateien planen – „scheduleMedia“', () => {
+  assert.equal(C.API_LEVEL, 30);
+  assert.equal(C.requiredLevel('scheduleMedia'), 30);
+  assert.equal(C.FEATURE_LEVEL.scheduleMedia, 30);
+  assert.ok(!C.supports(28, 'scheduleMedia'), 'ältere Handys: „Senden planen“ nur für Text');
+  assert.ok(C.supports(30, 'scheduleMedia'));
+  assert.equal(Math.max(...Object.values(C.REQUEST_LEVEL)), 30);
+  // Text planen gibt es seit jeher – ohne Stufe.
+  assert.equal(C.requiredLevel('schedule'), 1);
 });
 
 test('Stufe 29: Erwähnungen in Bildunterschriften – nur ein Feld an „sendMedia“, keine neue Anfrage', () => {
-  assert.equal(C.API_LEVEL, 29);
+  assert.ok(C.API_LEVEL >= 29);
   assert.equal(C.FEATURE_LEVEL.captionMentions, 29);
   assert.ok(!C.supports(28, 'captionMentions'), 'ältere Handys überlesen mentions an den Teilen – keine Vorschläge');
   assert.ok(C.supports(29, 'captionMentions'));
   assert.ok(C.supports(21, 'mentions'), 'im Eingabefeld weiter ab Stufe 21');
   assert.equal(C.requiredLevel('sendMedia'), 2);
-  assert.equal(Math.max(...Object.values(C.REQUEST_LEVEL)), 27, 'keine neue Anfrage');
+  assert.ok(!Object.values(C.REQUEST_LEVEL).includes(29), 'keine neue Anfrage');
 });
 
 test('Veraltet ist, was eine Funktion dieses Computers nicht kann', () => {

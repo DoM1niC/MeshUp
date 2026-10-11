@@ -179,13 +179,19 @@ import kotlinx.serialization.json.JsonObject
  *     Kürzen um Leerraum außen), in Gruppen und Netz-Gruppen geht es mit der Bildunterschrift (Payload.Message.mentions). Ältere
  *     Handys überlesen das Feld und senden nur den Text – der Computer bietet dort keine Vorschläge an (phonecompat.js,
  *     Funktion `captionMentions`).
+ * 30. Fotos, Videos und Dateien planen wie im Sendedialog der App ([DesktopScheduledMedia]): `{t: "scheduleMedia", chat, items,
+ *     quality, replyTo?, at}` (Teile wie bei „sendMedia“, vorher per „upload“) → `{scheduled}`; gesendet wird zum Zeitpunkt wie
+ *     ein „sendMedia“ (Album, Qualität, Ausschnitt). Geplante Nachrichten des offenen Chats tragen bei Medien `media` =
+ *     `{viewOnce, parts: [{kind, name, mime, size, caption}], thumbId}` und als `text` die erste Bildunterschrift;
+ *     „scheduledEdit“ nimmt dafür `captions` (je Teil). Ältere Handys kennen „scheduleMedia“ nicht – der Computer bietet
+ *     „Senden planen“ im Sendedialog erst ab dieser Stufe an (phonecompat.js, Funktion `scheduleMedia`).
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 29
+    const val API_LEVEL = 30
     const val VERSION = 1
     const val CALLS = 1
 

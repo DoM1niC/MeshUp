@@ -10,7 +10,7 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 
 /** Aktuelle Schemaversion – auch für die Kontoübertragung (neuere Backups ablehnen). */
-const val DB_VERSION = 37
+const val DB_VERSION = 38
 
 /**
  * 11 → 12: Likes für Status (story_views.liked und likedAt). Von Hand statt als AutoMigration: nur zwei
@@ -375,6 +375,15 @@ val MIGRATION_GROUP_TRUST = Migration(36, 37) { connection ->
     )
 }
 
+/**
+ * 37 → 38: Geplante Fotos, Videos und Dateien (scheduled_messages.media – data.ScheduledMedia als JSON, die Kopien liegen in
+ * filesDir/scheduled). Nur eine neue Spalte, bestehende geplante Nachrichten bleiben Text (ScheduledMediaMigrationTest
+ * vergleicht mit den Schema-Dateien).
+ */
+val MIGRATION_SCHEDULED_MEDIA = Migration(37, 38) { connection ->
+    connection.execSQL("ALTER TABLE `scheduled_messages` ADD COLUMN `media` TEXT")
+}
+
 @Database(
     entities = [
         ContactEntity::class,
@@ -453,7 +462,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_PSEUDONYM_DEVICES, MIGRATION_NETWORKS, MIGRATION_NET_INFO, MIGRATION_NET_STORIES,
                     MIGRATION_NET_CHAT_STATE, MIGRATION_NET_MEMBER_JOINED, MIGRATION_STORY_NET_LINKS, MIGRATION_STORY_LINKS,
                     MIGRATION_VIDEO_NOTES, MIGRATION_MENTIONS, MIGRATION_NET_MEMBER_COUNT, MIGRATION_STORY_NO_SAVE, MIGRATION_STORY_MENTIONS,
-                    MIGRATION_GIF, MIGRATION_PEER_NODES, MIGRATION_INDEXES, MIGRATION_GROUP_TRUST,
+                    MIGRATION_GIF, MIGRATION_PEER_NODES, MIGRATION_INDEXES, MIGRATION_GROUP_TRUST, MIGRATION_SCHEDULED_MEDIA,
                 )
                 .build()
     }

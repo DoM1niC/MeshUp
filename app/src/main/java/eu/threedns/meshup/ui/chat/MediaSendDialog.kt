@@ -20,6 +20,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -142,6 +143,8 @@ import eu.threedns.meshup.R
  * Bildunterschrift dieselbe Karte (zuerst „@alle“, dann die Mitglieder, gefiltert nach dem Weitergetippten), gewählt steht
  * „@Name “ im Text; die Rücktaste in eine Erwähnung hinein löscht sie ganz, Tippen darin macht sie zu Text. Sie stehen je
  * Foto/Video an [PendingMedia.mentions] und gehen mit der Bildunterschrift (Payload.Message.mentions).
+ * Langer Druck auf Senden → „Senden planen“ ([onSchedule], wie im Eingabefeld): Tag und Uhrzeit wählen, dann gehen dieselben
+ * Teile samt Bildunterschriften (mit Erwähnungen), Stufe und „Einmal ansehen“ zum Zeitpunkt raus (data.ScheduledMedia).
  */
 @Composable
 fun MediaSendDialog(
@@ -159,6 +162,8 @@ fun MediaSendDialog(
     onViewOnceChange: (Boolean) -> Unit = {},
     /** Wen man in der Bildunterschrift erwähnen kann (Gruppe bzw. Netz-Gruppe); null = keine Erwähnungen. */
     mentionPeople: Map<String, MentionPerson>? = null,
+    /** „Senden planen“ (langer Druck auf Senden): Teile, Stufe, „Einmal ansehen“ und Zeitpunkt; null = nicht anbieten. */
+    onSchedule: ((items: List<PendingMedia>, quality: MediaQuality, viewOnce: Boolean, at: Long) -> Unit)? = null,
 ) {
     var quality by remember { mutableStateOf(initialQuality) }
     var viewOnceChosen by remember { mutableStateOf(initialViewOnce) }
@@ -220,17 +225,26 @@ fun MediaSendDialog(
     var editing by remember { mutableStateOf<PendingMedia?>(null) }
     var trimming by remember { mutableStateOf<PendingMedia?>(null) }
 
+    // Getippte Emoticons, die noch dastehen (etwa am Ende), wie beim Senden im Chat ersetzen – die Erwähnungen rücken mit.
+    fun finished() = items.map { item ->
+        val typing = captions[item.uri]
+        val text = typing?.finish() ?: item.caption
+        val keep = !viewOnce && !text.isNullOrBlank() && mentionPeople != null
+        item.copy(caption = text?.ifBlank { null }?.takeIf { !viewOnce }, mentions = if (keep) typing?.mentions ?: item.mentions else emptyList())
+    }
+
     fun send() {
-        // Getippte Emoticons, die noch dastehen (etwa am Ende), wie beim Senden im Chat ersetzen – die Erwähnungen rücken mit.
-        val clean = items.map { item ->
-            val typing = captions[item.uri]
-            val text = typing?.finish() ?: item.caption
-            val keep = !viewOnce && !text.isNullOrBlank() && mentionPeople != null
-            item.copy(caption = text?.ifBlank { null }?.takeIf { !viewOnce }, mentions = if (keep) typing?.mentions ?: item.mentions else emptyList())
-        }
+        val clean = finished()
         video.pause()
         onSend(clean, quality, viewOnce)
     }
+
+    fun schedule(at: Long) {
+        val clean = finished()
+        video.pause()
+        onSchedule?.invoke(clean, quality, viewOnce, at)
+    }
+    var scheduleMenu by remember { mutableStateOf(false) }
     // Hardware-Tastatur in der Bildunterschrift: Enter sendet (Einstellung „Enter zum Senden“) – wie die Senden-Taste auch
     // ohne Bildunterschrift; Umschalt+Enter bricht um, Strg+Enter sendet immer.
     val enterKeys = rememberEnterKeyHandler(caption, settings.enterToSend, needsText = false) { send() }
@@ -436,9 +450,13 @@ fun MediaSendDialog(
                                 .size(52.dp)
                                 .clip(CircleShape)
                                 .background(MeshTheme.accent.a500)
-                                .clickable { send() },
+                                .combinedClickable(
+                                    onLongClick = if (onSchedule != null) ({ scheduleMenu = true }) else null,
+                                    onLongClickLabel = if (onSchedule != null) stringResource(R.string.sched_action) else null,
+                                ) { send() },
                             contentAlignment = Alignment.Center,
                         ) { Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.chat_send), tint = Color.White) }
+                        if (onSchedule != null) ScheduleSendMenu(scheduleMenu, onDismiss = { scheduleMenu = false }, onPick = ::schedule)
                         if (items.size > 1) {
                             Box(
                                 Modifier

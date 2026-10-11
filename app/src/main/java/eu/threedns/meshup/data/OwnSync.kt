@@ -179,8 +179,10 @@ class OwnSync(
      * Mehrgeräte Phase 6: Anruf, den ein anderes eigenes Gerät geführt hat – in die Anrufliste (ausgehend: zum Zurückrufen
      * von hier), bzw. der Stand dort ersetzt den eigenen, wenn er mehr sagt (call.OwnCalls.merge: so wird aus „auf anderem
      * Gerät angenommen“ der Anruf mit Dauer). Ohne Benachrichtigung und ohne erneuten Abgleich (logCall teilt nichts; das
-     * macht nur der CallManager des Geräts, das den Anruf geführt hat). Gruppenanrufe nur in bekannten Gruppen mit der
-     * Hauptidentität – anonyme bleiben auf dem Gerät, das beigetreten ist –, Einzelanrufe nie mit dem eigenen Konto.
+     * macht nur der CallManager des Geräts, das den Anruf geführt hat) – nur ein „Verpasster Anruf“ von hier geht weg, wenn
+     * der Anruf dort doch noch geführt wurde (etwa einem Gruppenanruf nachträglich beigetreten). Gruppenanrufe nur in
+     * bekannten Gruppen mit der Hauptidentität – anonyme bleiben auf dem Gerät, das beigetreten ist –, Einzelanrufe nie mit
+     * dem eigenen Konto.
      */
     private suspend fun mirrorCall(p: Payload.OwnCall) {
         val call = eu.threedns.meshup.call.OwnCalls.entity(p, System.currentTimeMillis()) ?: return
@@ -190,8 +192,11 @@ class OwnSync(
         } else if (repo.identities.isMine(call.peerKey) || devices.isOwnDevice(call.peerKey)) {
             return
         }
-        val merged = eu.threedns.meshup.call.OwnCalls.merge(db.calls().get(call.id), call) ?: return
-        repo.logCall(merged)
+        val local = db.calls().get(call.id)
+        val merged = eu.threedns.meshup.call.OwnCalls.merge(local, call) ?: return
+        val stored = repo.logCall(merged)
+        // Hier verpasst, dort doch noch beigetreten (Gruppenanruf) bzw. angenommen: „Verpasster Anruf“ weg.
+        if (eu.threedns.meshup.call.OwnCalls.noLongerMissed(local, stored)) notifier.cancelMissedCall(stored.groupId ?: stored.peerKey)
         Log.i(TAG, "Anruf ${call.id.take(8)} von einem anderen Gerät in die Anrufliste")
     }
 

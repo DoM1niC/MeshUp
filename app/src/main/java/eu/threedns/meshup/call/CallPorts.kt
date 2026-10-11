@@ -84,8 +84,14 @@ interface CallDirectory {
     suspend fun getConversation(id: String): ConversationEntity?
     suspend fun members(groupId: String): List<GroupMemberEntity>
 
-    /** Eintrag in die Anrufliste (und den Chat). */
-    suspend fun logCall(call: CallEntity)
+    /**
+     * Eintrag in die Anrufliste (und den Chat). Gibt es den Anruf schon, wird er nie schlechter ([OwnCalls.logged]); liefert,
+     * was nun eingetragen ist.
+     */
+    suspend fun logCall(call: CallEntity): CallEntity
+
+    /** Eintrag der Anrufliste; null = unbekannt. */
+    suspend fun getCall(id: String): CallEntity? = null
 
     /** Mehrgeräte: denselben Eintrag an die anderen eigenen Geräte (Anrufliste, Rückruf) – nichts mit nur einem Gerät. */
     suspend fun shareCall(call: CallEntity)

@@ -14,14 +14,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -71,7 +68,8 @@ fun fileIcon(mime: String): ImageVector = when {
  * einen Neustart des Prozesses ([SendDialogs]). Emoticons werden wie im Chat zu Emojis; mit [enterToSend] („Enter zum
  * Senden“) sendet Enter wie „Senden“ (Bildschirmtastatur und Hardware-Tastatur, auch ohne Bildunterschrift).
  * In Gruppen ([mentionPeople]) öffnet „@“ über dem Feld die Vorschläge zum Erwähnen wie im Eingabefeld; die Erwähnungen
- * ([mentions]) gehen mit der Bildunterschrift.
+ * ([mentions]) gehen mit der Bildunterschrift. Langer Druck auf „Senden“ → „Senden planen“ ([onSchedule]: Bildunterschrift
+ * samt Erwähnungen und Zeitpunkt).
  */
 @Composable
 fun SharedFilesDialog(
@@ -84,6 +82,7 @@ fun SharedFilesDialog(
     mentions: List<Mention> = emptyList(),
     /** Wen man in der Bildunterschrift erwähnen kann (Gruppe bzw. Netz-Gruppe); null = keine Erwähnungen. */
     mentionPeople: Map<String, MentionPerson>? = null,
+    onSchedule: ((caption: String, mentions: List<Mention>, at: Long) -> Unit)? = null,
 ) {
     val emoticons = LocalContainer.current.settings.settings.collectAsState().value.emoticons
     // Nicht rememberSaveable: Die Bildunterschrift rettet der Aufrufer (caption) – ein gespeichertes Feld käme sonst nach
@@ -92,9 +91,14 @@ fun SharedFilesDialog(
     typing.enabled = emoticons
     // Die Erwähnungen ändern sich nur mit dem Text – sie gehen mit ihm an den Aufrufer.
     ObserveUserText(typing) { onCaptionChange(it, typing.mentions) }
-    fun send() {
+    /** Fertige Bildunterschrift samt Erwähnungen (nur, wo man erwähnen kann). */
+    fun finished(): Pair<String, List<Mention>> {
         val text = typing.finish()
-        onSend(text, if (mentionPeople != null && text.isNotBlank()) typing.mentions else emptyList())
+        return text to if (mentionPeople != null && text.isNotBlank()) typing.mentions else emptyList()
+    }
+    fun send() {
+        val (text, spans) = finished()
+        onSend(text, spans)
     }
     val enterKeys = rememberEnterKeyHandler(typing, enterToSend, needsText = false) { send() }
     val primary = MaterialTheme.colorScheme.primary
@@ -151,11 +155,7 @@ fun SharedFilesDialog(
             }
         },
         confirmButton = {
-            Button(onClick = { send() }, contentPadding = ButtonDefaults.ButtonWithIconContentPadding) {
-                Icon(Icons.AutoMirrored.Filled.Send, null, Modifier.size(ButtonDefaults.IconSize))
-                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                Text(stringResource(R.string.chat_send))
-            }
+            ScheduleSendButton(filled = true, onSend = { send() }, onSchedule = onSchedule?.let { schedule -> { at: Long -> finished().let { (text, spans) -> schedule(text, spans, at) } } })
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.chat_cancel)) } },
     )

@@ -1207,6 +1207,14 @@ interface ScheduledDao {
 
     @Query("DELETE FROM scheduled_messages WHERE conversationId = :conversationId")
     suspend fun deleteForConversation(conversationId: String)
+
+    /** IDs der geplanten Nachrichten eines Chats (Kopien geplanter Medien mit löschen). */
+    @Query("SELECT id FROM scheduled_messages WHERE conversationId = :conversationId")
+    suspend fun idsFor(conversationId: String): List<String>
+
+    /** Alle IDs – welche Kopien geplanter Medien noch gebraucht werden (ScheduledFiles.sweep). */
+    @Query("SELECT id FROM scheduled_messages")
+    suspend fun allIds(): List<String>
 }
 
 /** Treffer der Textsuche über alle Chats. */

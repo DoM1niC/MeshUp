@@ -94,4 +94,9 @@
     <string name="sched_offline_hint">If no one can be reached then, it waits in the outbox like any other message.</string>
     <string name="sched_exact_hint">For punctual sending, allow “Alarms &amp; reminders” for MeshUp. Without it, a message may go out up to 10 minutes late.</string>
     <string name="sched_exact_allow">Allow</string>
+    <!-- Geplante Fotos, Videos und Dateien -->
+    <string name="sched_media_preparing">Scheduling …</string>
+    <string name="sched_media_no_space">Not enough free storage to keep the files until they are sent.</string>
+    <string name="sched_media_failed">Couldn’t schedule: %1$s</string>
+    <string name="sched_media_caption_of">Caption for %1$s</string>
 </resources>

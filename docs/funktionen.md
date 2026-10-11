@@ -163,6 +163,16 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   im Postausgang. Gesendet wird per AlarmManager, auch nach einem Neustart des Geräts: pünktlich mit
   „Wecker und Erinnerungen“ (SCHEDULE_EXACT_ALARM, die App fragt danach), sonst mit einem
   10-Minuten-Fenster; bei geöffneter App höchstens 30 Sekunden später
+- **Fotos, Videos und Dateien planen:** ebenso im Sendedialog für Fotos und Videos (auch mehrere als
+  Album, je mit Bildunterschrift, Qualität, zugeschnittene Videos, „Einmal ansehen“), für geteilte
+  Dateien und für Musik („Audio“) – langer Druck auf Senden. Die Dateien kommen bis zum Senden als
+  Kopie in den App-Speicher (die Quelle darf inzwischen weg sein; Backups mit Medien nehmen sie
+  mit); komprimiert, umgewandelt und zugeschnitten wird erst zum Zeitpunkt, genau wie beim
+  sofortigen Senden – auch in Netz-Chats über die Bridge, Videos unter der Benachrichtigung
+  „wird vorbereitet“. In der Liste mit Vorschaubild bzw. Symbol; bearbeiten lassen sich Zeitpunkt
+  und Bildunterschriften. Nach dem Senden oder Löschen sind die Kopien weg, verwaiste räumt die
+  App beim Start auf. Sprachnachrichten nicht: Die eingerastete Aufnahme kennt keine Vorschau, aus
+  der man sie in Ruhe planen könnte. Geplantes liegt nur auf diesem Gerät
 - **Linkvorschau:** der Absender lädt Titel, Beschreibung und Bild der Seite und schickt
   sie mit — Empfänger rufen die Seite nie selbst ab
 - **Selbstlöschende Nachrichten** (24 Stunden, 7 oder 90 Tage) je Chat, Standard für neue Chats
@@ -432,7 +442,10 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   wieder, Verzögerung baut er in Sprechpausen ab
 - **Gruppenanrufe** (Ton, bis 8 Teilnehmer): Jeder schickt seinen Ton direkt an jeden, jedes
   Gerät mischt selbst – kein Server dazwischen. Auswahl, wer angerufen wird; wer das Klingeln
-  verpasst, tritt über „Gruppenanruf läuft · Beitreten“ im Gruppenchat später bei; ein Ring zeigt,
+  verpasst, tritt über „Gruppenanruf läuft · Beitreten“ im Gruppenchat später bei – dann ist er
+  nicht mehr verpasst: Benachrichtigung weg, Anrufliste und Chat zeigen ihn als beigetreten mit
+  Dauer, auch auf den anderen eigenen Geräten und beim Beitreten am Computer; klingelt derselbe
+  Anruf später noch einmal unbeantwortet, bleibt er beigetreten; ein Ring zeigt,
   wer gerade spricht; abgelehnt, besetzt, aufgelegt und Verbindungsabrisse je Teilnehmer
 - **Gruppen-Videoanrufe** (bis 4 Teilnehmer): jedes Bild direkt an jeden, Raster mit einer Kachel
   je Teilnehmer; ein Profil für alle (480×360 bzw. 320×240 über Mesh-Nodes), der langsamste Weg
@@ -615,7 +628,9 @@ Download, Starten, Updates und das Protokoll zwischen Handy und Computer beschre
   Nachrichten markieren (Stern) und die markierten ansehen (Hauptmenü bzw. Chatinfo),
   Nachrichten anpinnen und lösen (Leiste oben im Chat); „Einmal ansehen“ erscheint nur als
   Platzhalter „Auf dem Handy öffnen“ – das Medium verlässt das Handy nicht; Nachrichten planen
-  (Rechtsklick auf Senden) und die geplanten bearbeiten, löschen oder sofort senden
+  (Rechtsklick auf Senden) und die geplanten bearbeiten, löschen oder sofort senden – auch Fotos,
+  Videos und Dateien (Rechtsklick auf Senden im Sendedialog, ab Funktionsstufe 30 des Handys; in
+  der Liste mit Vorschaubild, bearbeiten lassen sich Zeitpunkt und Bildunterschriften)
 - **Aufbau wie WhatsApp Web:** Leiste links mit Chats, Status, Anrufe, Einstellungen und Profil (im
   Browser am Handy unten), Ladebildschirm beim Start, Farben und Schrift (Roboto) wie die App, am Computer eine
   eigene Titelleiste im Design; **Einstellungen** (Design System/Hell/Dunkel als eigener Punkt oben, Benachrichtigungen mit bzw. ohne

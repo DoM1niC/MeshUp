@@ -788,7 +788,8 @@ class WebClient {
         await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
       }),
       copyText: call((text) => navigator.clipboard.writeText(String(text ?? ''))),
-      sendMedia: call(async ({ chat, items, quality, replyTo }) => {
+      // at (Stufe 30): planen statt gleich senden – dieselben Uploads, dann „scheduleMedia“.
+      sendMedia: call(async ({ chat, items, quality, replyTo, at }) => {
         const session = c.phone();
         const list = (Array.isArray(items) ? items : []).slice(0, 30);
         const total = list.reduce((n, it) => n + (Number(it.size) || 0), 0);
@@ -802,6 +803,7 @@ class WebClient {
           uploaded.push({ upload: r.upload, size: r.size, name: it.name, mime: it.mime, as: it.as, caption: it.caption || null, ...trimOf(it), ...mentionsOf(it) });
         }
         c.emit('transfer', { chat, kind: 'upload', done: true });
+        if (at) return session.request('scheduleMedia', { chat, quality, replyTo: replyTo || null, items: uploaded, at });
         return session.request('sendMedia', { chat, quality, replyTo: replyTo || null, items: uploaded });
       }),
       sendVoice: call(async ({ chat, bytes: data, durationMs, waveform, replyTo }) => {
