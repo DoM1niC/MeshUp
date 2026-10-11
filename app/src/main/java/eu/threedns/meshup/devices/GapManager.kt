@@ -89,7 +89,6 @@ class GapManager(
         scope.launch {
             while (isActive) {
                 delay(CHECK_MS)
-                if (!enabled()) continue
                 runCatching { c.deviceLists.otherOwnDevices().filter { c.engine.hasLinkToKey(it) }.forEach { maybeStart(it) } }
             }
         }
@@ -126,13 +125,11 @@ class GapManager(
         }
     }
 
-    private fun enabled(): Boolean = c.settings.settings.value.multiDevicePreview
-
     /** Ein anderes eigenes Gerät (kein Computer, nicht dieses). */
     private fun ownPeer(key: String): Boolean = key != c.local.deviceId && key in c.deviceLists.otherOwnDevices()
 
     override fun onGapFrame(peerKey: String, body: ByteArray) {
-        if (!enabled() || !ownPeer(peerKey)) return
+        if (!ownPeer(peerKey)) return
         val message = GapProtocol.decode(body) ?: return
         session(peerKey).inbox.trySend(Command.Frame(message))
     }
@@ -164,7 +161,6 @@ class GapManager(
 
     /** Neu verbunden: nach kurzer Wartezeit prüfen, ob eine Runde fällig ist. */
     private fun onPeers(connected: Set<String>) {
-        if (!enabled()) return
         for (key in connected) {
             if (!ownPeer(key) || scheduled[key]?.isActive == true) continue
             scheduled[key] = scope.launch {
@@ -180,7 +176,7 @@ class GapManager(
      * letzte war. false = geht gerade nicht (nicht verbunden, kein eigenes Gerät, läuft schon).
      */
     fun syncNow(key: String): Boolean {
-        if (!enabled() || !ownPeer(key) || !c.engine.hasLinkToKey(key)) return false
+        if (!ownPeer(key) || !c.engine.hasLinkToKey(key)) return false
         val s = session(key)
         if (s.active || s.peer.waiting) return false
         val text = !s.link.direct
@@ -191,7 +187,7 @@ class GapManager(
     }
 
     private suspend fun maybeStart(key: String) {
-        if (!enabled() || !ownPeer(key) || !c.engine.hasLinkToKey(key)) return
+        if (!ownPeer(key) || !c.engine.hasLinkToKey(key)) return
         val s = session(key)
         if (s.active || s.peer.waiting) return
         val note = c.ownDeviceNotes.current()[key]

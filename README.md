@@ -78,7 +78,7 @@ in [docs/bauen.md](docs/bauen.md). Den Desktop-Client startet man nach
   Transporte, Mesh-Weiterleitung, Protokoll
 - [Push und Hintergrund](docs/push-und-hintergrund.md) – Weckruf per UnifiedPush oder FCM,
   Vordergrunddienst, Akku, eigenes Firebase-Projekt
-- [Mehrere Geräte (Vorschau)](docs/mehrgeraete.md) – ein Konto auf mehreren Handys und Tablets
+- [Mehrere Geräte](docs/mehrgeraete.md) – ein Konto auf mehreren Handys und Tablets
 - [Bauen und testen](docs/bauen.md) – Varianten, Signatur, Versionen, Nightly (CI), Tests,
   Demodaten und Bildschirmfotos
 - [Grenzen und Hinweise](docs/grenzen.md) – was MeshUp nicht kann und wer welche Metadaten sieht

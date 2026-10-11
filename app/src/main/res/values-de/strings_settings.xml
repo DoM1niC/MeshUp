@@ -246,7 +246,6 @@
     <string name="settings_linked_unreachable">Computer nicht erreichbar</string>
     <string name="settings_linked_scan_title">QR-Code scannen</string>
     <string name="settings_linked_invalid_code">Das ist kein Code von MeshUp Desktop</string>
-    <string name="settings_linked_scan_hint">Scanne den QR-Code in MeshUp Desktop auf deinem Computer oder in MeshUp im Browser.</string>
     <string name="settings_linked_none">Noch kein Gerät verknüpft</string>
     <!-- %1$d = Anzahl Geräte (mindestens 1) -->
     <plurals name="settings_linked_count">

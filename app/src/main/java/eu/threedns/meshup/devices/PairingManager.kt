@@ -315,7 +315,6 @@ class PairingManager(private val c: AppContainer) : PairingHandler {
     private suspend fun runAdd(code: PairCode): Int? {
         val lists = c.deviceLists
         val local = c.local
-        if (!c.settings.settings.value.multiDevicePreview) return PairProtocol.Reason.FAILED
         if (!local.isPrimary) return PairProtocol.Reason.NOT_PRIMARY
         lists.refusal(code.deviceKey, code.kind, null)?.let { return it }
         var answered: PairContent? = null

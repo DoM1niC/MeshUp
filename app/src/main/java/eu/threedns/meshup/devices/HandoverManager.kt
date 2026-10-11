@@ -430,7 +430,6 @@ class HandoverManager(private val c: AppContainer) {
     private suspend fun runTransfer(targetKey: String, name: String): Int? {
         val local = c.local
         val lists = c.deviceLists
-        if (!c.settings.settings.value.multiDevicePreview) return PairProtocol.Reason.FAILED
         val account = local.account ?: return PairProtocol.Reason.NOT_PRIMARY
         if (store.outgoing()?.takeIf { it.account == local.accountId && it.phase != Handover.OldPhase.COMMITTED } != null) return PairProtocol.Reason.FAILED
         val current = lists.own ?: return PairProtocol.Reason.FAILED
@@ -529,7 +528,7 @@ class HandoverManager(private val c: AppContainer) {
             Log.w(TAG, "Angebot von ${peer.take(8)} abgelehnt: $reason")
             link.send(PairMessage.cancel(reason))
         }
-        if (!c.settings.settings.value.multiDevicePreview || target != null || sender != null) return refuse(PairProtocol.Reason.FAILED)
+        if (target != null || sender != null) return refuse(PairProtocol.Reason.FAILED)
         if (local.isPrimary) return refuse(PairProtocol.Reason.NOT_PRIMARY)
         if (store.incoming() != null || c.deviceLists.removed.value) return refuse(PairProtocol.Reason.FAILED)
         val id = m.sid?.takeIf { it.size == Handover.ID_SIZE } ?: return refuse(PairProtocol.Reason.FAILED)

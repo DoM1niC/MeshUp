@@ -273,7 +273,6 @@ fun HandoverSection(devices: List<ListedDevice>) {
     val container = LocalContainer.current
     val handover = container.handover
     val local = container.local
-    val settings by container.settings.settings.collectAsStateWithLifecycle()
     val pending by handover.pending.collectAsStateWithLifecycle()
     val replaced by handover.replaced.collectAsStateWithLifecycle()
     val backups by container.backups.settings.collectAsStateWithLifecycle()
@@ -322,7 +321,7 @@ fun HandoverSection(devices: List<ListedDevice>) {
             TextButton(onClick = { nav.open(eu.threedns.meshup.ui.nav.Backup()) }) { Text(stringResource(R.string.handover_backup_advice_action)) }
         }
     }
-    if (!local.isPrimary && settings.multiDevicePreview && pending.incoming == null) TakeoverRow()
+    if (!local.isPrimary && pending.incoming == null) TakeoverRow()
 }
 
 @Composable

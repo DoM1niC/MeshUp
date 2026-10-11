@@ -218,14 +218,6 @@ data class AppSettings(
     /** Verknüpfte Computer im Hintergrund verbunden halten (Vordergrunddienst mit dezenter Benachrichtigung). */
     val desktopKeepConnected: Boolean = true,
     /**
-     * „Mehrgeräte (Vorschau)“: ein Konto auf mehreren Handys – Einrichtung „Mit bestehendem Konto verknüpfen“ und
-     * „Gerät hinzufügen“ für Handys. Nachrichten, Lesestand, Kontakte, Profil und Konto-Einstellungen gleichen sich ab
-     * (Phase 4), Anrufe klingeln überall (Phase 6), das Hauptgerät lässt sich übertragen (Phase 8), Gruppen, Pseudonyme und
-     * Broadcast-Listen laufen auf allen Geräten (Phase 7), Verpasstes holt der Lückenfüller nach (Phase 5b); bis ein Feldtest
-     * mit echten Handys durch ist, bleibt es eine Vorschau – aus, außer in Debug-Builds; Schalter unter Einstellungen → Erweitert.
-     */
-    val multiDevicePreview: Boolean = false,
-    /**
      * Zweitgerät: Push-Adresse des Hauptgeräts, wie sie beim Koppeln war. Sie steht in Profilen, die dieses Gerät an
      * Kontakte schickt (die übernehmen sie nur vom Hauptgerät), und weckt das Hauptgerät, bis es selbst eine neuere nennt.
      * Die eigene Adresse dieses Geräts geht je Gerät in der Absender-Hülle mit (Push je Gerät, Phase 3).
@@ -357,7 +349,6 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         val widgetPreviews = booleanPreferencesKey("widget_previews")
         val gifAutoplay = booleanPreferencesKey("gif_autoplay")
         val desktopKeepConnected = booleanPreferencesKey("desktop_keep_connected")
-        val multiDevice = booleanPreferencesKey("multi_device_preview")
         val primaryPush = stringPreferencesKey("primary_push_endpoint")
         val ownDevices = stringPreferencesKey("own_devices")
     }
@@ -444,7 +435,6 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         widgetPreviews = this[Keys.widgetPreviews] ?: true,
         gifAutoplay = this[Keys.gifAutoplay] ?: true,
         desktopKeepConnected = this[Keys.desktopKeepConnected] ?: true,
-        multiDevicePreview = this[Keys.multiDevice] ?: BuildConfig.DEBUG,
         primaryPushEndpoint = this[Keys.primaryPush],
     )
 
@@ -468,8 +458,6 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         store.data.map { it[Keys.ownDevices] }.stateIn(scope, SharingStarted.Eagerly, initial[Keys.ownDevices])
 
     suspend fun updateOwnDevicesJson(transform: (String?) -> String) = edit { it[Keys.ownDevices] = transform(it[Keys.ownDevices]) }
-
-    suspend fun setMultiDevicePreview(v: Boolean) = edit { it[Keys.multiDevice] = v }
 
     /**
      * Konto-Einstellungen für ein neues Gerät (Koppeln): Profil und, was laut Design „Wird abgeglichen“ zum Konto gehört –

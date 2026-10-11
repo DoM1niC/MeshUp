@@ -288,8 +288,8 @@ class MainActivity : ComponentActivity() {
                     events.trySend(AppEvent.BridgeLink(data))
                     return
                 }
-                // Computer koppeln – mit „Mehrgeräte (Vorschau)“ auch ein neues Handy (beides unter Verknüpfte Geräte).
-                val phone = eu.threedns.meshup.devices.PairCode.looksLike(data) && (application as MeshUpApp).container.settings.settings.value.multiDevicePreview
+                // Computer oder ein neues Handy koppeln (beides unter Verknüpfte Geräte).
+                val phone = eu.threedns.meshup.devices.PairCode.looksLike(data)
                 if (DesktopPairing.parse(data) != null || phone) {
                     events.trySend(AppEvent.DesktopLink(data))
                     return

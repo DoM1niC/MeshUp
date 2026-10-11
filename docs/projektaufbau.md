@@ -22,7 +22,7 @@ app/src/main/java/eu/threedns/meshup/
   cards/       Kontakte und Termine teilen: vCard und iCalendar lesen und schreiben, Karten im Chat
   discovery/   Kontakte finden: Nummer/E-Mail normalisieren, Argon2id, Verzeichnis der Nodes, Adressbuch
   desktop/     Verbindung zu MeshUp Desktop: Kopplung, Protokoll, Anrufe, verknüpfte Computer
-  devices/     Mehrere Geräte (Vorschau): Gerätelisten, Koppeln, Abgleich, Hauptgerät übertragen
+  devices/     Mehrere Geräte: Gerätelisten, Koppeln, Abgleich, Hauptgerät übertragen
   notifications/  Benachrichtigungen, Aktionen, Boot
   push/        Wecken per UnifiedPush oder FCM (Anmeldung, Weckrufe, Prüfung im Schlaf)
   share/       Teilen an MeshUp (Eingang, Zielauswahl, Senden an mehrere), Teilen nach außen, App-Shortcuts

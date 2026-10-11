@@ -236,7 +236,7 @@ class PairingArchiveTest {
         val perDevice = listOf(
             "onboarded", "relayEnabled", "lanEnabled", "bluetoothEnabled", "meshNodes", "manualPeers", "runInBackground", "pushEnabled",
             "notifications", "theme", "accentColor", "wallpaperPath", "mediaQuality", "appLock", "appLockAfterMs", "discoveryPhone",
-            "discoveryEmail", "linkedDesktops", "desktopKeepConnected", "multiDevicePreview", "radioEnabled", "sosEnabled",
+            "discoveryEmail", "linkedDesktops", "desktopKeepConnected", "radioEnabled", "sosEnabled",
         )
         assertTrue(perDevice.none { it in fields })
     }

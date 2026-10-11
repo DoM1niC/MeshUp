@@ -43,7 +43,6 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Computer
 import androidx.compose.material.icons.outlined.DataUsage
-import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
@@ -1049,15 +1048,12 @@ private fun UpdateSection() {
 
 /**
  * Erweitert: Dinge, die die meisten nie brauchen – „Verbundene Netze“ (andere Messenger über eine eigene Bridge,
- * Plan „MeshUp-Bridges“) und „Mehrgeräte (Vorschau)“. Bewusst unauffällig: je eine Zeile, Einzelheiten erst auf der
- * eigenen Seite bzw. unter Verknüpfte Geräte.
+ * Plan „MeshUp-Bridges“). Bewusst unauffällig: eine Zeile, Einzelheiten erst auf der eigenen Seite.
  */
 @Composable
 private fun AdvancedPage() {
     val container = LocalContainer.current
     val nav = LocalNavigator.current
-    val settings by container.settings.settings.collectAsStateWithLifecycle()
-    val scope = rememberCoroutineScope()
     val bridges by remember { container.db.net().observeBridges() }.collectAsStateWithLifecycle(emptyList())
     val paired = bridges.count { it.pairedAt > 0 }
     SettingsGroup {
@@ -1066,16 +1062,6 @@ private fun AdvancedPage() {
             stringResource(R.string.net_title),
             if (paired == 0) stringResource(R.string.net_settings_summary_none) else pluralStringResource(R.plurals.net_settings_summary, paired, paired),
         ) { nav.open(eu.threedns.meshup.ui.nav.Networks()) }
-    }
-    // Ohne den Schalter verhält sich die App wie vor den Mehrgeräten: keine Einrichtung „verknüpfen“, kein „Gerät
-    // hinzufügen“ für Handys.
-    SettingsGroup {
-        SwitchRow(
-            Icons.Outlined.Devices,
-            stringResource(R.string.settings_multi_device),
-            stringResource(R.string.settings_multi_device_summary),
-            settings.multiDevicePreview,
-        ) { scope.launch { container.settings.setMultiDevicePreview(it) } }
     }
 }
 

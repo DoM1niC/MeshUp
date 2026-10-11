@@ -2,14 +2,11 @@ package eu.threedns.meshup.ui.onboarding
 
 import android.Manifest
 import android.os.Build
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,15 +45,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -79,34 +73,13 @@ import eu.threedns.meshup.ui.settings.pairReasonText
 import eu.threedns.meshup.ui.theme.MeshTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Einrichtung, neben „Aus Backup wiederherstellen“: nur mit „Mehrgeräte (Vorschau)“. */
+/** Einrichtung, neben „Aus Backup wiederherstellen“: dieses Gerät als weiteres Gerät eines bestehenden Kontos. */
 @Composable
 internal fun LinkAccountButton() {
-    val container = LocalContainer.current
     val nav = LocalNavigator.current
-    val settings by container.settings.settings.collectAsStateWithLifecycle()
-    if (!settings.multiDevicePreview) return
     TextButton(onClick = { nav.open(LinkAccount) }) { Text(stringResource(R.string.onboarding_link_account)) }
-}
-
-/** Lange drücken schaltet „Mehrgeräte (Vorschau)“ um – schon in der Einrichtung, bevor es die Einstellungen (Erweitert) gibt. */
-internal fun Modifier.multiDevicePreviewToggle(): Modifier = composed {
-    val container = LocalContainer.current
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    combinedClickable(
-        interactionSource = remember { MutableInteractionSource() },
-        indication = null,
-        onClick = {},
-        onLongClick = {
-            val on = !container.settings.settings.value.multiDevicePreview
-            scope.launch { container.settings.setMultiDevicePreview(on) }
-            Toast.makeText(context, if (on) R.string.settings_multi_device_on else R.string.settings_multi_device_off, Toast.LENGTH_SHORT).show()
-        },
-    )
 }
 
 /**

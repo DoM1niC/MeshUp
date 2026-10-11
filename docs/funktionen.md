@@ -505,7 +505,7 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   MeshUp-Videoanrufen über das Gateway zur Bridge, die H.264 nur umverpackt. Nimmt das Gegenüber nur mit Ton an, geht es
   als Sprachanruf weiter. Auch hier lässt sich ein laufender Sprachanruf **zu Video wechseln** (in beide Richtungen), wenn
   die Bridge es für den Anruf anbietet. Auch am Computer und im Browser
-- **Mehrere Geräte (Vorschau):** Es klingelt auf allen Handys und Tablets eines Kontos, wer zuerst
+- **Mehrere Geräte:** Es klingelt auf allen Handys und Tablets eines Kontos, wer zuerst
   annimmt, telefoniert – Einzelheiten unter [Mehrere Geräte](mehrgeraete.md#anrufe-auf-mehreren-geräten)
 
 ## Funkgerät (Push-to-Talk)

@@ -106,7 +106,7 @@ und weist einmal darauf hin. Grenzen unter [Grenzen](grenzen.md).
 ## Mehrere Geräte
 
 Konto und Geräteliste, Koppeln, Abgleich zwischen den eigenen Geräten und Anrufe auf mehreren
-Geräten (Vorschau) beschreibt [Mehrere Geräte](mehrgeraete.md).
+Geräten beschreibt [Mehrere Geräte](mehrgeraete.md).
 
 ## Abwärtskompatibilität
 
