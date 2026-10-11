@@ -11,7 +11,9 @@
 set -eu
 HOST="${1:-messenger}"
 cd "$(dirname "$0")/../.."
-ssh "$HOST" 'getent group meshup-link >/dev/null || groupadd --system meshup-link; mkdir -p /opt/meshup-gateway/src/mesh /opt/meshup-gateway/src/gateway'
+ssh "$HOST" 'getent group meshup-link >/dev/null || groupadd --system meshup-link; mkdir -p /opt/meshup-gateway/src/mesh /opt/meshup-gateway/src/gateway
+  id meshup-gateway >/dev/null 2>&1 || useradd --system --no-create-home --home-dir /opt/meshup-gateway/data --shell /usr/bin/nologin meshup-gateway
+  install -d -m 0700 -o meshup-gateway -g meshup-gateway /opt/meshup-gateway/data'
 scp -q package.json README.md "$HOST":/opt/meshup-gateway/
 scp -q src/*.js "$HOST":/opt/meshup-gateway/src/
 scp -q src/mesh/*.js "$HOST":/opt/meshup-gateway/src/mesh/

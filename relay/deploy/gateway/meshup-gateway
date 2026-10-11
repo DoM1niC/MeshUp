@@ -1,4 +1,4 @@
 #!/bin/sh
 # meshup-gateway pair [--replace] [--ttl <min>] | status | notify <Text> | unpair
 # Spricht als root über den Steuer-Socket mit dem laufenden Dienst meshup-gateway (deploy/gateway/meshup-gateway.service).
-exec /usr/bin/node /opt/meshup-gateway/src/index.js --gateway --data /var/lib/meshup-gateway --control /run/meshup-gateway/control.sock "$@"
+exec /usr/bin/node /opt/meshup-gateway/src/index.js --gateway --data /opt/meshup-gateway/data --control /run/meshup-gateway/control.sock "$@"

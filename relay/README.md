@@ -673,7 +673,7 @@ Zustand eigener Nachrichten: ✓ beim Gateway, ✓✓ vom Netz angenommen (die Q
 `/chats`, `/an`, `/kompat an|aus`, `/entkoppeln ja`. Ohne Kompatibilitätsmodus antwortet das Gateway auf
 Text nur mit einem Hinweis.
 
-### Dateien (`--data`, systemd: `/var/lib/meshup-gateway`, 0700)
+### Dateien (`--data`, auf messenger: `/opt/meshup-gateway/data`, Systembenutzer `meshup-gateway`, 0700)
 
 | Datei | Inhalt |
 |---|---|
