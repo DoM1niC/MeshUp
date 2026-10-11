@@ -31,6 +31,20 @@ Empfänger – ohne Server, ohne Konto, ohne Telefonnummer.
 - **Ein ganzer Messenger:** Einzel- und Gruppenchats, Sprach- und Videoanrufe (auch in Gruppen),
   Status, Fotos, Videos und Dateien bis 2 GB, Standort und Live-Standort, Umfragen, Funkgerät und
   Notruf.
+- **Wie gewohnt chatten:** Antworten, Reaktionen, Erwähnungen, Bearbeiten und Löschen für alle,
+  Threads wie bei Element (ein Unterchat zu einer Nachricht, kompatibel mit Matrix), Sticker – auch
+  selbst erstellt, das Motiv freigestellt direkt auf dem Gerät –, selbstlöschende Nachrichten und
+  Direktantwort aus der Benachrichtigung.
+- **Privatsphäre:** Wer Profilbild, Info und „zuletzt online“ sieht, legt man selbst fest; einzelne
+  Chats lassen sich hinter Fingerabdruck oder PIN sperren. Blockierte sehen wie bei WhatsApp weder
+  Profilbild noch Info, Online-Status oder Status-Updates, ihre Nachrichten bleiben bei einem Haken –
+  und auch der Mesh-Node verrät ihnen nicht, ob man da ist.
+- **Ein Konto, mehrere Geräte:** dasselbe Konto auf mehreren Handys und Tablets, Chats und
+  Einstellungen gleichen sich ab ([Mehrere Geräte](docs/mehrgeraete.md)).
+- **Andere Netze in MeshUp (optional):** Mit einer eigenen Bridge liest und beantwortet man Chats aus
+  WhatsApp, Signal, Matrix, Telegram, Discord, Snapchat, LinkedIn und Steam in MeshUp – samt Medien,
+  Status und WhatsApp-Anrufen; die MeshUp-Verschlüsselung reicht bis zur eigenen Bridge, das ist
+  ehrlich gekennzeichnet ([Verbundene Netze](docs/netze.md)).
 - **Am Computer:** MeshUp Desktop für Linux und Windows, mit dem Handy per QR-Code gekoppelt – auch
   hier ohne Server ([desktop/README.md](desktop/README.md)).
 - **Im Browser ohne Installation:** dieselbe Oberfläche unter https://meshup.3xd.eu/web/, das Handy
@@ -80,6 +94,8 @@ in [docs/bauen.md](docs/bauen.md). Den Desktop-Client startet man nach
 - [Push und Hintergrund](docs/push-und-hintergrund.md) – Weckruf per UnifiedPush oder FCM,
   Vordergrunddienst, Akku, eigenes Firebase-Projekt
 - [Mehrere Geräte](docs/mehrgeraete.md) – ein Konto auf mehreren Handys und Tablets
+- [Verbundene Netze](docs/netze.md) – WhatsApp, Signal, Matrix & Co. über eine eigene Bridge:
+  Koppeln, Logins, Netz-Chats, Medien, Status; Anrufe über die Bridge in [call-link.md](docs/call-link.md)
 - [Bauen und testen](docs/bauen.md) – Varianten, Signatur, Versionen, Nightly (CI), Tests,
   Demodaten und Bildschirmfotos
 - [Grenzen und Hinweise](docs/grenzen.md) – was MeshUp nicht kann und wer welche Metadaten sieht
