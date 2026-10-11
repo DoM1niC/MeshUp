@@ -842,24 +842,33 @@ async function storyPrivacyDialog(onChange = () => {}) {
       'div',
       { class: 'dialog sp-dialog', role: 'dialog' },
       h('h3', {}, t('status_privacy')),
-      h('p', {}, t('status_privacy_question')),
-      row('contacts', t('status_privacy_contacts'), t('status_privacy_contacts_sub')),
-      row('except', t('status_privacy_except'), privacy.except?.length ? t('status_privacy_n_excluded', { count: privacy.except.length }) : t('status_privacy_except_sub')),
-      row('only', t('status_privacy_only'), privacy.only?.length ? t('status_privacy_n_included', { count: privacy.only.length }) : t('status_privacy_only_sub')),
-      // Speichern und Weiterleiten (nur, wenn das Handy es kennt – ältere schicken allowSave nicht mit).
-      typeof privacy.allowSave === 'boolean'
-        ? setToggle({
-            title: t('status_allow_save'),
-            sub: t('status_allow_save_sub'),
-            checked: privacy.allowSave,
-            cls: 'sp-save',
-            onChange: (v) => {
-              privacy.allowSave = v;
-              save({ mode: privacy.mode, allowSave: v });
-            },
-          })
-        : null,
-      h('p', { class: 'sp-note' }, t('status_privacy_note')),
+      // Gruppen wie in den Einstellungen bzw. in der App (StoryPrivacyScreen): die Frage als Titel über der Auswahl.
+      h(
+        'div',
+        { class: 'settings-list', 'data-page': 'status-privacy' },
+        h('div', { class: 'list-label' }, t('status_privacy_question')),
+        h(
+          'div',
+          { class: 'set-choice', role: 'radiogroup', 'aria-label': t('status_privacy_question') },
+          row('contacts', t('status_privacy_contacts'), t('status_privacy_contacts_sub')),
+          row('except', t('status_privacy_except'), privacy.except?.length ? t('status_privacy_n_excluded', { count: privacy.except.length }) : t('status_privacy_except_sub')),
+          row('only', t('status_privacy_only'), privacy.only?.length ? t('status_privacy_n_included', { count: privacy.only.length }) : t('status_privacy_only_sub')),
+        ),
+        // Speichern und Weiterleiten (nur, wenn das Handy es kennt – ältere schicken allowSave nicht mit).
+        typeof privacy.allowSave === 'boolean'
+          ? setToggle({
+              title: t('status_allow_save'),
+              sub: t('status_allow_save_sub'),
+              checked: privacy.allowSave,
+              cls: 'sp-save',
+              onChange: (v) => {
+                privacy.allowSave = v;
+                save({ mode: privacy.mode, allowSave: v });
+              },
+            })
+          : null,
+        h('p', { class: 'sp-note' }, t('status_privacy_note')),
+      ),
       h('div', { class: 'buttons' }, h('button', { onclick: () => overlay.remove() }, t('close'))),
     ),
   );
