@@ -8,7 +8,7 @@ import eu.threedns.meshup.data.AppTexts
 import eu.threedns.meshup.data.TextSource
 
 /**
- * Im laufenden Sprachanruf zu Video wechseln am Computer (Funktionsstufe 32, call.CallUpgrade). Der Wechsel läuft wie jeder
+ * Im laufenden Sprachanruf zu Video wechseln am Computer (Funktionsstufe 33, call.CallUpgrade). Der Wechsel läuft wie jeder
  * Anruf im CallManager des Handys; der Computer, auf dem Ton und Bild laufen, bietet dieselben Möglichkeiten wie die
  * Anrufansicht der App. Ohne Android, damit es sich testen lässt; benutzt in [DesktopCalls].
  *
@@ -26,7 +26,7 @@ import eu.threedns.meshup.data.TextSource
  */
 internal object DesktopVideoSwitch {
     /** Ab dieser Stufe (DesktopProtocol.API_LEVEL, phonecompat.js). */
-    const val API = 32
+    const val API = 33
 
     const val REQUEST = "callVideoRequest"
     const val ANSWER = "callVideoAnswer"

@@ -11,8 +11,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
-/** Stufe 32: im laufenden Sprachanruf zu Video wechseln am Computer – Felder im Ereignis „call“ und zwei Anfragen. */
-class DesktopLevel32Test {
+/** Stufe 33: im laufenden Sprachanruf zu Video wechseln am Computer – Felder im Ereignis „call“ und zwei Anfragen. */
+class DesktopLevel33Test {
     private val compat = File("../desktop/src/renderer/phonecompat.js").readText()
     private val api = File("src/main/java/eu/threedns/meshup/desktop/DesktopApi.kt").readText()
     private val callsKt = File("src/main/java/eu/threedns/meshup/desktop/DesktopCalls.kt").readText()
@@ -26,12 +26,12 @@ class DesktopLevel32Test {
     private fun fields(s: CallState) = DesktopVideoSwitch.callFields(s, NameTexts).toMap()
 
     @Test
-    fun level32OnBothSides() {
-        assertTrue(DesktopProtocol.API_LEVEL >= 32)
-        assertEquals(32, DesktopVideoSwitch.API)
-        assertTrue(Regex("""const API_LEVEL = (\d+);""").find(compat)!!.groupValues[1].toInt() >= 32)
-        assertTrue(compat.contains("videoSwitch: 32,"))
-        assertTrue(compat.contains("const LEVEL_32 = 'callVideoRequest callVideoAnswer';"))
+    fun level33OnBothSides() {
+        assertTrue(DesktopProtocol.API_LEVEL >= 33)
+        assertEquals(33, DesktopVideoSwitch.API)
+        assertTrue(Regex("""const API_LEVEL = (\d+);""").find(compat)!!.groupValues[1].toInt() >= 33)
+        assertTrue(compat.contains("videoSwitch: 33,"))
+        assertTrue(compat.contains("const LEVEL_33 = 'callVideoRequest callVideoAnswer';"))
         assertTrue(api.contains("\"${DesktopVideoSwitch.REQUEST}\", \"${DesktopVideoSwitch.ANSWER}\" ->"))
         assertTrue(callsKt.contains("\"${DesktopVideoSwitch.REQUEST}\" ->") && callsKt.contains("\"${DesktopVideoSwitch.ANSWER}\" ->"))
         // Ältere Handys: kein Knopf.

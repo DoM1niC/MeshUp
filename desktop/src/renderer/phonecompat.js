@@ -122,7 +122,7 @@
  *      sie zum Zeitpunkt wie ein „sendMedia“. Geplante Nachrichten tragen bei Medien media {viewOnce, parts: [{kind, name,
  *      mime, size, caption}], thumbId} (Vorschaubild per „avatar“) und als text die erste Bildunterschrift; „scheduledEdit“
  *      nimmt dafür captions (je Teil). Ältere Handys: „Senden planen“ nur für Text aus dem Eingabefeld.
- *  32  Im laufenden Sprachanruf zu Video wechseln wie in der App: Das Ereignis „call“ trägt canVideo, videoHint,
+ *  33  Im laufenden Sprachanruf zu Video wechseln wie in der App: Das Ereignis „call“ trägt canVideo, videoHint,
  *      videoRequest (sent = ich frage, received = das Gegenüber fragt) und videoNotice; „callVideoRequest“ {cancel?} fragt
  *      (im Gruppenanruf: Kamera an – das macht ohne Rückfrage einen Gruppen-Videoanruf) bzw. zieht zurück,
  *      „callVideoAnswer“ {accept} beantwortet die Anfrage des Gegenübers – nur, wo Ton und Bild gerade laufen
@@ -137,7 +137,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 32;
+  const API_LEVEL = 33;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -165,7 +165,7 @@
   const LEVEL_26 = 'memberInfo';
   const LEVEL_27 = 'netLogins netLoginStart netLoginSubmit netLoginClose';
   const LEVEL_30 = 'scheduleMedia';
-  const LEVEL_32 = 'callVideoRequest callVideoAnswer';
+  const LEVEL_33 = 'callVideoRequest callVideoAnswer';
 
   /** Anfrage → nötige Stufe; was hier fehlt, gibt es seit Stufe 1. */
   const REQUEST_LEVEL = Object.freeze(
@@ -189,7 +189,7 @@
       ...LEVEL_26.split(' ').map((t) => [t, 26]),
       ...LEVEL_27.split(' ').map((t) => [t, 27]),
       ...LEVEL_30.split(' ').map((t) => [t, 30]),
-      ...LEVEL_32.split(' ').map((t) => [t, 32]),
+      ...LEVEL_33.split(' ').map((t) => [t, 33]),
     ]),
   );
 
@@ -250,7 +250,7 @@
     // Fotos, Videos und Dateien planen: „Senden planen“ im Sendedialog („scheduleMedia“), geplante Medien in der Liste.
     scheduleMedia: 30,
     // Im laufenden Sprachanruf zu Video wechseln: „Video“ im Sprachanruf, Anfrage annehmen bzw. ablehnen (callupgrade.js).
-    videoSwitch: 32,
+    videoSwitch: 33,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

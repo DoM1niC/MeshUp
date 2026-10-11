@@ -12,7 +12,7 @@
  * Hier: Anrufknöpfe im Chatkopf samt Auswahl für Gruppenanrufe, „Beitreten“ bei einem laufenden
  * Gruppenanruf, die Anrufansicht (ganzes Fenster oder schmale Leiste oben) – im Gruppen-Videoanruf
  * ein Raster mit Kachel je Teilnehmer –, Bildschirm teilen und welche Geräte gerade laufen. Im
- * Sprachanruf „Video“: Wechsel zu Video wie in der App (callupgrade.js, Stufe 32).
+ * Sprachanruf „Video“: Wechsel zu Video wie in der App (callupgrade.js, Stufe 33).
  */
 
 const CALL_ICONS = {
@@ -377,7 +377,7 @@ function transferCall() {
   callRpc('callTransfer');
 }
 
-// ------------------------------------------------------------------ Wechsel zu Video (Stufe 32, callupgrade.js)
+// ------------------------------------------------------------------ Wechsel zu Video (Stufe 33, callupgrade.js)
 
 /** „Video“ im Sprachanruf: im 1:1-Anruf fragen (die eigene Kamera läuft als Vorschau), im Gruppenanruf Kamera an. */
 function requestVideoSwitch() {

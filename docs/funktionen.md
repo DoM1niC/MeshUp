@@ -445,7 +445,7 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   Bild). Geht es nicht, ist „Video“ ausgegraut und sagt warum: Gegenüber mit älterem MeshUp, Netz ohne Video, Bluetooth,
   noch nicht verbunden. **Im Gruppen-Sprachanruf** schaltet „Video“ die eigene Kamera ein und macht ohne Rückfrage einen
   Gruppen-Videoanruf daraus – bei höchstens 4 Teilnehmern und wenn alle es können. Auch am Computer und im Browser
-  (Funktionsstufe 32); Ablauf in [call-link.md](call-link.md#8-abläufe)
+  (Funktionsstufe 33); Ablauf in [call-link.md](call-link.md#8-abläufe)
 - **Übersteht Netzwechsel und Funklöcher:** Die Anrufverbindung wird sekündlich geprüft;
   WLAN → Mobilfunk wechselt in rund einer Sekunde auf den Mesh-Node, nach einem Funkloch geht
   es sofort weiter. Bis zu 45 s „Verbindung wird wiederhergestellt“ mit leisem Piepen, danach
@@ -663,7 +663,7 @@ Download, Starten, Updates und das Protokoll zwischen Handy und Computer beschre
   im Gruppen-Video ein Raster mit Kachel je Teilnehmer –, den **Bildschirm teilen** (ganzer
   Bildschirm oder ein Fenster, unter Wayland über die Auswahl des Systems), stumm, Kamera an/aus,
   das Gerät mitten im Anruf wechseln (Handy ↔ Computer), im Sprachanruf zu Video wechseln bzw. eine
-  Anfrage annehmen oder ablehnen (Funktionsstufe 32, siehe Anrufe). Der Anruf läuft im Handy; der Computer
+  Anfrage annehmen oder ablehnen (Funktionsstufe 33, siehe Anrufe). Der Anruf läuft im Handy; der Computer
   ist Mikrofon, Lautsprecher, Kamera und Bildschirm
 - **Audiogeräte am Computer und im Browser** (Einstellungen → Audio): Mikrofon und Wiedergabegerät (Lautsprecher,
   Kopfhörer) wählen – gilt für Sprachnachrichten, Anrufe samt Klingeln und Freizeichen, Videos, Videonotizen, Musik und

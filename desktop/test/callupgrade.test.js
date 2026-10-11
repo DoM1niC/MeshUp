@@ -1,6 +1,6 @@
 'use strict';
 
-// Wechsel zu Video im laufenden Sprachanruf am Computer (renderer/callupgrade.js, Stufe 32): Knopf, Anfrage, Vorschau, Hinweis.
+// Wechsel zu Video im laufenden Sprachanruf am Computer (renderer/callupgrade.js, Stufe 33): Knopf, Anfrage, Vorschau, Hinweis.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -15,7 +15,7 @@ test('Knopf „Video“ im Sprachanruf: fragen, Kamera (Gruppe), abbrechen, anne
   assert.deepEqual(U.videoButton(call({ videoRequest: 'sent', canVideo: false }), true), { kind: 'cancel' });
   assert.deepEqual(U.videoButton(call({ videoRequest: 'received', canVideo: false }), true), { kind: 'accept' });
   assert.deepEqual(U.videoButton(call({ canVideo: false, videoHint: 'Älteres MeshUp' }), true), { kind: 'locked', hint: 'Älteres MeshUp' });
-  // Ältere Handys (unter Stufe 32) kennen das nicht: kein Knopf.
+  // Ältere Handys (unter Stufe 33) kennen das nicht: kein Knopf.
   assert.equal(U.videoButton(call(), false), null);
   // Nur im Sprachanruf, der hier läuft.
   assert.equal(U.videoButton(call({ video: true }), true), null);

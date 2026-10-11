@@ -213,14 +213,14 @@ test('Stufe 30: Fotos, Videos und Dateien planen – „scheduleMedia“', () =>
   assert.equal(C.requiredLevel('schedule'), 1);
 });
 
-test('Stufe 32: im laufenden Sprachanruf zu Video wechseln – „callVideoRequest“, „callVideoAnswer“', () => {
-  assert.equal(C.API_LEVEL, 32);
-  assert.equal(C.requiredLevel('callVideoRequest'), 32);
-  assert.equal(C.requiredLevel('callVideoAnswer'), 32);
-  assert.equal(C.FEATURE_LEVEL.videoSwitch, 32);
-  assert.ok(!C.supports(31, 'videoSwitch'), 'ältere Handys: kein Knopf');
-  assert.ok(C.supports(32, 'videoSwitch'));
-  assert.equal(Math.max(...Object.values(C.REQUEST_LEVEL)), 32);
+test('Stufe 33: im laufenden Sprachanruf zu Video wechseln – „callVideoRequest“, „callVideoAnswer“', () => {
+  assert.equal(C.API_LEVEL, 33);
+  assert.equal(C.requiredLevel('callVideoRequest'), 33);
+  assert.equal(C.requiredLevel('callVideoAnswer'), 33);
+  assert.equal(C.FEATURE_LEVEL.videoSwitch, 33);
+  assert.ok(!C.supports(32, 'videoSwitch'), 'ältere Handys: kein Knopf');
+  assert.ok(C.supports(33, 'videoSwitch'));
+  assert.equal(Math.max(...Object.values(C.REQUEST_LEVEL)), 33);
   // Die übrigen Anruf-Anfragen bleiben bei Stufe 3.
   assert.equal(C.requiredLevel('callCamera'), 3);
 });

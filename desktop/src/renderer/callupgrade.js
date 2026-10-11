@@ -2,7 +2,7 @@
 
 /*
  * Im laufenden Sprachanruf zu Video wechseln – was die Anrufansicht am Computer dafür zeigt (call.js), ohne DOM. Der Wechsel
- * läuft im CallManager des Handys (call.CallUpgrade, desktop.DesktopVideoSwitch, Funktionsstufe 32); das Ereignis „call“
+ * läuft im CallManager des Handys (call.CallUpgrade, desktop.DesktopVideoSwitch, Funktionsstufe 33); das Ereignis „call“
  * trägt dazu canVideo („Video“ geht gerade), videoHint (warum nicht), videoRequest („sent“ = ich frage, „received“ = das
  * Gegenüber fragt) und videoNotice (kurz nach einer Ablehnung bzw. ohne Antwort). Anfragen: „callVideoRequest“ {cancel?}
  * und „callVideoAnswer“ {accept} – nur, wo Ton und Bild gerade laufen („here“).
@@ -20,7 +20,7 @@
   }
 
   /**
-   * Knopf „Video“ im Sprachanruf; supported = Handy ab Stufe 32 (canUse('videoSwitch')). null = kein Knopf, sonst {kind}:
+   * Knopf „Video“ im Sprachanruf; supported = Handy ab Stufe 33 (canUse('videoSwitch')). null = kein Knopf, sonst {kind}:
    * request (1:1: fragen), camera (Gruppe: Kamera an, ohne Rückfrage), cancel (meine Anfrage zurückziehen), accept (das
    * Gegenüber fragt gerade – wie „Wechseln“) oder locked mit hint (gesperrt, der Text sagt warum).
    */
