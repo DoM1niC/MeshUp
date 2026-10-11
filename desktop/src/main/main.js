@@ -510,6 +510,12 @@ function trimOf(it) {
   return Number.isFinite(s) && Number.isFinite(e) && s >= 0 && e > s ? { trimStartMs: Math.round(s), trimEndMs: Math.round(e) } : {};
 }
 
+/** Erwähnungen in der Bildunterschrift eines Teils (Stufe 29: mentions) – nur, wenn welche da sind; geprüft wird am Handy. */
+function mentionsOf(it) {
+  const list = Array.isArray(it?.mentions) ? it.mentions.filter((m) => m && typeof m.id === 'string') : [];
+  return list.length ? { mentions: list.slice(0, 100).map((m) => ({ id: m.id, start: m.start, length: m.length })) } : {};
+}
+
 function wireWindow() {
   // Eigene Titelleiste (renderer/titlebar.js): Fensterknöpfe; Schließen geht denselben Weg wie das Kreuz des Systems
   // (mit Symbol im Infobereich nur ausblenden).
@@ -587,7 +593,7 @@ function wireFiles() {
       const r = await files.upload(session, source, (sent) => transferEvent({ chat, kind: 'upload', sent: base + sent, total }));
       done += r.size;
       // trimStartMs/trimEndMs (Stufe 19): Abschnitt eines Videos, ältere Handys überlesen sie.
-      uploaded.push({ upload: r.upload, size: r.size, name: it.name, mime: it.mime, as: it.as, caption: it.caption || null, ...trimOf(it) });
+      uploaded.push({ upload: r.upload, size: r.size, name: it.name, mime: it.mime, as: it.as, caption: it.caption || null, ...trimOf(it), ...mentionsOf(it) });
     }
     transferEvent({ chat, kind: 'upload', done: true });
     return session.request('sendMedia', { chat, quality, replyTo: replyTo || null, items: uploaded });

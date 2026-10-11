@@ -1,7 +1,8 @@
 'use strict';
 /* global S, h, icon, t, api, toast, errorText, canUse, lockTitle, closeFloating, setChildren, overlayRoot, renderComposer,
    setSending, previewEl, attachment, MeshEmoticons, MeshImageFile, openEmojiPanel, insertIntoField, loadStories,
-   storyPrivacyDialog, storyPrivacyLabel, QUALITIES, MAX_ATTACH, setToggle */
+   storyPrivacyDialog, storyPrivacyLabel, QUALITIES, MAX_ATTACH, setToggle, MeshMentions, attachMentionSuggest,
+   setFieldMentions, fieldMentions, mentionChatOf */
 
 /*
  * Fotos, Videos und Dateien vor dem Senden – bzw. Fotos und Videos für einen Status – wie bei WhatsApp Web: oben die
@@ -14,6 +15,10 @@
  * abgedunkelt, drehen in 90°-Schritten, Seitenverhältnis frei, 1:1, 4:3, 3:4 oder 16:9. Das Ergebnis ist eine neue
  * Bilddatei (PNG bleibt PNG, sonst JPEG) und geht als Bytes hinaus wie ein eingefügtes Bild; das Original bleibt
  * zum erneuten Bearbeiten.
+ *
+ * Erwähnungen in der Bildunterschrift wie im Eingabefeld (mentionsuggest.js): In Gruppen zeigt „@“ die Mitglieder, gewählt
+ * steht „@Name “ im Text; je Teil merkt sich die Ansicht die Erwähnungen (items[i].mentions) und schickt sie mit der
+ * Bildunterschrift an „sendMedia“ – erst ab Stufe 29 des Handys (captionMentions), ältere senden nur den Text.
  */
 
 /** Seitenverhältnisse beim Zuschneiden: Breite/Höhe in Pixeln, null = frei. */
@@ -60,6 +65,8 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
     maxlength: status ? '700' : '4000',
     oninput: (e) => {
       items[index].caption = e.target.value;
+      // Die Erwähnungen sind schon mitgewandert (mentionsuggest.js hört vorher, capture).
+      items[index].mentions = fieldMentions(caption);
     },
     onkeydown: (e) => {
       if (e.key === 'Enter' && !e.isComposing) {
@@ -71,6 +78,14 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
   // Emoticons wie „:)“ beim Tippen zu Emojis wie im Eingabefeld (emoticons.js, gleiche Einstellung); was beim Wechsel zu
   // einem anderen Teil bzw. beim Senden noch dasteht (etwa „:D“ am Ende), wird dann ersetzt (leave, submit).
   MeshEmoticons.attach(caption);
+  // Erwähnungen (mentionsuggest.js): nur für einen Chat, in dem man jemanden erwähnen kann, und ab Stufe 29 des Handys. Eine
+  // Gruppe mit älterem Handy: einmal je Sitzung der Hinweis, warum nach „@“ nichts kommt.
+  const chatObj = () => S.chats.find((c) => c.id === chat) || null;
+  attachMentionSuggest(caption, {
+    box: () => caption.closest('.sd-capbox') || caption,
+    chat: () => (status || !canUse('captionMentions') ? null : mentionChatOf(chatObj())),
+    blocked: () => !status && !canUse('captionMentions') && !!mentionChatOf(chatObj()),
+  });
   const emojiBtn = h('button', { class: 'icon-btn sd-emoji', type: 'button', title: t('emoji'), 'aria-label': t('emoji') }, icon('emoji'));
   emojiBtn.onclick = (e) => {
     e.stopPropagation();
@@ -106,7 +121,9 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
 
   /** Bildunterschrift des gezeigten Teils abschließen (Emoticons am Ende ersetzen), bevor ein anderer Teil kommt. */
   function leave() {
-    if (items[index]) items[index].caption = MeshEmoticons.finishField(caption);
+    if (!items[index]) return;
+    items[index].caption = MeshEmoticons.finishField(caption);
+    items[index].mentions = fieldMentions(caption);
   }
 
   function close() {
@@ -120,7 +137,8 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
   overlay.closeView = close;
 
   function onKey(e) {
-    if (e.key !== 'Escape' || document.querySelector('.emoji-panel:not(.leaving), .menu:not(.leaving), .overlay:not(.leaving)')) return;
+    // Offene „@“-Vorschläge schließt Esc selbst (mentionsuggest.js), nicht die Ansicht.
+    if (e.key !== 'Escape' || document.querySelector('.emoji-panel:not(.leaving), .menu:not(.leaving), .overlay:not(.leaving), .mention-suggest')) return;
     e.stopPropagation();
     if (crop) endCrop(false);
     else if (trim) endTrim(false);
@@ -235,6 +253,7 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
       }
     }
     caption.value = item.caption || '';
+    setFieldMentions(caption, item.mentions);
     counter.textContent = items.length > 1 ? String(items.length) : '';
     paintNote(item, null);
     renderAudience();
@@ -351,8 +370,19 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
   async function submit() {
     if (!items.length || crop || trim) return;
     leave();
-    // trimStartMs/trimEndMs (Stufe 19): den Abschnitt schneidet das Handy beim Umrechnen heraus.
-    const list = items.map((it) => ({ token: it.token, bytes: it.bytes, name: it.name, size: it.size, mime: it.mime, as: it.as, caption: (it.caption || '').trim(), ...(it.trim ? { trimStartMs: it.trim.startMs, trimEndMs: it.trim.endMs } : {}) }));
+    // trimStartMs/trimEndMs (Stufe 19): den Abschnitt schneidet das Handy beim Umrechnen heraus; mentions (Stufe 29) nur, wo
+    // man jemanden erwähnen kann.
+    const mentions = !status && !!mentionChatOf(chatObj()) && canUse('captionMentions');
+    const list = items.map((it) => ({
+      token: it.token,
+      bytes: it.bytes,
+      name: it.name,
+      size: it.size,
+      mime: it.mime,
+      as: it.as,
+      ...MeshMentions.captionFields(it.caption, mentions ? it.mentions : null),
+      ...(it.trim ? { trimStartMs: it.trim.startMs, trimEndMs: it.trim.endMs } : {}),
+    }));
     close();
     if (status) return postStatuses(list, net);
     if (S.replyTo?.id === replyTo) S.replyTo = null;

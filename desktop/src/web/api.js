@@ -33,6 +33,12 @@ function trimOf(it) {
   return Number.isFinite(s) && Number.isFinite(e) && s >= 0 && e > s ? { trimStartMs: Math.round(s), trimEndMs: Math.round(e) } : {};
 }
 
+/** Erwähnungen in der Bildunterschrift eines Teils (Stufe 29: mentions) – nur, wenn welche da sind; geprüft wird am Handy. */
+function mentionsOf(it) {
+  const list = Array.isArray(it?.mentions) ? it.mentions.filter((m) => m && typeof m.id === 'string') : [];
+  return list.length ? { mentions: list.slice(0, 100).map((m) => ({ id: m.id, start: m.start, length: m.length })) } : {};
+}
+
 /** So lange heißt es nach dem Verlust „verbinde neu …“, danach wieder „Warte auf …“. */
 const RECONNECT_SHOWN_MS = 2 * 60 * 1000;
 /** So lange bleibt der Hinweis auf ein anderes Handy nach seinem letzten Versuch stehen. */
@@ -793,7 +799,7 @@ class WebClient {
           const r = await files.upload(session, source(it), (sent) => c.emit('transfer', { chat, kind: 'upload', sent: base + sent, total }));
           done += r.size;
           // trimStartMs/trimEndMs (Stufe 19): Abschnitt eines Videos, ältere Handys überlesen sie.
-          uploaded.push({ upload: r.upload, size: r.size, name: it.name, mime: it.mime, as: it.as, caption: it.caption || null, ...trimOf(it) });
+          uploaded.push({ upload: r.upload, size: r.size, name: it.name, mime: it.mime, as: it.as, caption: it.caption || null, ...trimOf(it), ...mentionsOf(it) });
         }
         c.emit('transfer', { chat, kind: 'upload', done: true });
         return session.request('sendMedia', { chat, quality, replyTo: replyTo || null, items: uploaded });

@@ -113,6 +113,10 @@
  *      Ohne neue Stufe dazu: „open“ mit read: false (nicht als gelesen markieren – der Computer öffnet den Chat, ohne dass
  *      jemand hinsieht) und „media“ mit preview (Fotos verkleinert, längste Seite in Pixeln). Ältere Handys überlesen
  *      beides: Sie markieren beim Öffnen und schicken das Foto
+ *  29  Erwähnungen in Bildunterschriften wie in der App – ohne neue Anfrage, nur ein Feld: Die Teile in items von
+ *      „sendMedia“ nehmen mentions [{id, start, length}] in ihrer caption (wie „send“, Stufe 21); der Sendedialog
+ *      (sendview.js) zeigt dafür nach „@“ die Vorschläge wie das Eingabefeld. Ältere Handys überlesen das Feld und senden
+ *      nur den Text – dort keine Vorschläge in der Bildunterschrift
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -122,7 +126,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 28;
+  const API_LEVEL = 29;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -226,6 +230,8 @@
     netLogin: 27,
     // Teil-Updates der Ereignisse „chats“ und „messages“ (partial) – der Computer versteht beide Formen; nur zur Anzeige.
     partialEvents: 28,
+    // Erwähnungen in der Bildunterschrift des Sendedialogs: mentions an den Teilen von „sendMedia“ (nur ein Feld).
+    captionMentions: 29,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

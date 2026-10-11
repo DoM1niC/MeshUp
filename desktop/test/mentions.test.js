@@ -49,6 +49,20 @@ test('gemeinsame Fälle: Einsetzen, Anzeige, Senden, Rang und „bin ich gemeint
   for (const c of CASES.isMe) assert.equal(M.isMe(c.id, c.self, c.main, (id) => c.own.includes(id)), c.me, JSON.stringify(c));
 });
 
+test('Bildunterschrift für „sendMedia“ (Stufe 29): getrimmt, Erwähnungen rücken mit, ohne Erwähnungen kein Feld', () => {
+  const caption = '  @Anna schau 😀 @alle\n';
+  const spans = [{ id: 'a', start: 2, length: 5 }, { id: M.ALL, start: 17, length: 5 }];
+  const r = M.captionFields(caption, spans);
+  assert.deepEqual(r, { caption: '@Anna schau 😀 @alle', mentions: [{ id: 'a', start: 0, length: 5 }, { id: M.ALL, start: 15, length: 5 }] });
+  for (const m of r.mentions) assert.equal(r.caption[m.start], '@');
+  // Wie die App (MentionsTest.captionTrimmedLikeAMessage) bzw. das Handy (DesktopLevel29Test).
+  assert.deepEqual(M.captionFields(caption, null), { caption: '@Anna schau 😀 @alle' }, 'Einzelchat, Status, älteres Handy');
+  assert.deepEqual(M.captionFields(' \n ', spans), { caption: '' });
+  assert.deepEqual(M.captionFields(undefined, spans), { caption: '' });
+  // Was nicht mehr passt (Text danach geändert), fällt weg.
+  assert.deepEqual(M.captionFields('Hallo @Ann', [{ id: 'a', start: 6, length: 5 }]), { caption: 'Hallo @Ann' });
+});
+
 test('Vorschläge: zuerst „alle“, dann die Mitglieder ohne mich, nach Rang und Name', () => {
   const people = [
     { id: 'me', mentionName: 'Dominic', name: 'Dominic', me: true },

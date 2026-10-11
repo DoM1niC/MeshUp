@@ -195,10 +195,20 @@ test('Stufe 27: In einem Netz anmelden am Computer – „netLogins“ …', () 
 });
 
 test('Stufe 28: Teil-Updates der Ereignisse „chats“ und „messages“ – keine neue Anfrage', () => {
-  assert.equal(C.API_LEVEL, 28);
+  assert.ok(C.API_LEVEL >= 28);
   assert.equal(C.FEATURE_LEVEL.partialEvents, 28);
   assert.ok(!C.supports(27, 'partialEvents'));
   // Der Computer versteht beide Formen; das Handy schickt partial erst an Computer ab 28 (DesktopDiff.wanted).
+  assert.equal(Math.max(...Object.values(C.REQUEST_LEVEL)), 27, 'keine neue Anfrage');
+});
+
+test('Stufe 29: Erwähnungen in Bildunterschriften – nur ein Feld an „sendMedia“, keine neue Anfrage', () => {
+  assert.equal(C.API_LEVEL, 29);
+  assert.equal(C.FEATURE_LEVEL.captionMentions, 29);
+  assert.ok(!C.supports(28, 'captionMentions'), 'ältere Handys überlesen mentions an den Teilen – keine Vorschläge');
+  assert.ok(C.supports(29, 'captionMentions'));
+  assert.ok(C.supports(21, 'mentions'), 'im Eingabefeld weiter ab Stufe 21');
+  assert.equal(C.requiredLevel('sendMedia'), 2);
   assert.equal(Math.max(...Object.values(C.REQUEST_LEVEL)), 27, 'keine neue Anfrage');
 });
 

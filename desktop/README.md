@@ -895,6 +895,12 @@ Gleich wie in der Android-App (`desktop/DesktopLink.kt`, `DesktopBridge.kt`):
     ganz, Unverändertes schickt das Handy nicht mehr. Ohne Stufe dazu: `open` mit `read: false` (nicht als gelesen
     markieren – der Computer öffnet den Chat nach dem Verbinden bzw. aus dem Hintergrund, ohne dass jemand hinsieht) und
     `media` mit `preview` (Foto verkleinert, längste Seite in Pixeln; Blase, Album, Zitat und Übersicht nehmen 640)
+  - Stufe 29 – Erwähnungen in Bildunterschriften (Handy: `desktop/DesktopMentions.kt`, Computer: `renderer/sendview.js`),
+    ohne neue Anfrage, nur ein Feld: Jeder Teil in `items` von `sendMedia` nimmt `mentions` (`[{id, start, length}]` wie
+    bei `send`) in seiner `caption`; das Handy kürzt den Leerraum außen und rückt die Bereiche mit, in Gruppen und
+    Netz-Gruppen gehen sie mit dem Foto bzw. der Datei. Der Sendedialog zeigt dafür nach „@“ dieselben Vorschläge wie das
+    Eingabefeld (`mentionsuggest.js`). Ältere Handys überlesen das Feld – dort keine Vorschläge in der Bildunterschrift
+    (Funktion `captionMentions` in `phonecompat.js`)
   - Was das Handy nach dem Verbinden selbst schickt (`chats`, `calls`, `liveMap`, `sos`, `netLogins`), fragt der Computer
     nicht noch einmal an – nur, wenn es binnen 2,5 s ausbleibt bzw. die Oberfläche mitten in der Sitzung geladen wurde
     (`renderer/sessionpush.js`)
