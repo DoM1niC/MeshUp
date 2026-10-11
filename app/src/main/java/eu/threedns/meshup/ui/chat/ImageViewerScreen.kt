@@ -54,9 +54,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -99,13 +101,28 @@ fun ImageViewerContent(path: String, title: String, messageId: String?) {
     }.collectAsStateWithLifecycle(null)
     val shareable = viewer != null && eu.threedns.meshup.share.canShare(viewer.message, fileStatus)
     val shareFailed = stringResource(R.string.share_out_failed)
-    val state = rememberTransformableState { zoom, pan, _ ->
+    // Größe der Bildfläche: Mitte für den Zoom (graphicsLayer skaliert um sie) und Grenze fürs Verschieben.
+    var area by remember { mutableStateOf(IntSize.Zero) }
+    val state = rememberTransformableState { centroid, zoom, pan, _ ->
+        val before = scale
         scale = (scale * zoom).coerceIn(1f, 6f)
-        offset = if (scale == 1f) Offset.Zero else offset + pan
+        offset = if (scale == 1f) {
+            Offset.Zero
+        } else {
+            // Um den Punkt zwischen den Fingern zoomen: Was dort liegt, bleibt unter ihnen. Verschieben höchstens so
+            // weit, dass die Fläche den Rand noch erreicht – beim Herauszoomen gleitet das Bild so in die Mitte zurück.
+            val change = scale / before
+            val center = Offset(area.width / 2f, area.height / 2f)
+            val moved = (centroid - center) * (1 - change) + offset * change + pan
+            val maxX = (scale - 1) * area.width / 2
+            val maxY = (scale - 1) * area.height / 2
+            Offset(moved.x.coerceIn(-maxX, maxX), moved.y.coerceIn(-maxY, maxY))
+        }
     }
     Box(
         Modifier
             .fillMaxSize()
+            .onSizeChanged { area = it }
             .background(Color.Black)
             .pointerInput(Unit) {
                 detectTapGestures(

@@ -9,7 +9,8 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SheetState
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.Immutable
@@ -71,7 +72,14 @@ fun rememberWindowShape(): WindowShape {
 fun rememberSheetState(): SheetState {
     val compact = rememberWindowShape().compactHeight
     val skipHalf = remember { compact }
-    return rememberModalBottomSheetState(skipPartiallyExpanded = skipHalf)
+    return rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = if (skipHalf) {
+            setOf(SheetValue.Hidden, SheetValue.Expanded)
+        } else {
+            setOf(SheetValue.Hidden, SheetValue.PartiallyExpanded, SheetValue.Expanded)
+        },
+    )
 }
 
 /** Kurz für `rememberWindowShape().landscape`. */
