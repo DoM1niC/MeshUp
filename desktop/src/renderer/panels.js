@@ -3,7 +3,7 @@
    renderMessages, renderMain, fmtTime, chatTime, overlayRoot, loadAvatar, pickAndSend, KIND, b64ToBlob, loadMedia, scrollToMessage, duration,
    renderStarredPanel, renderScheduledPanel, pauseVideos, renderMessageInfoPanel, infoTitle, MeshTextFormat, attachEmojiSuggest,
    MeshStoryMedia, MeshEmoticons, fromFileList, MeshMemberSearch, canUse, storyTargetsDialog, mediaBytes, stamp, startCall, callsAvailable, callBusy,
-   sendContactRequest */
+   sendContactRequest, openThread, closeThread, threadsMenuEntry, renderThreadsPanel, findInThreads, msgById, MeshThreads, leaveThread */
 
 /*
  * Alles rund um die Chats: Menü im Chatkopf, Info-Leiste rechts (Kontakt, Gruppe mit Mitgliedern
@@ -64,6 +64,8 @@ function openChatMenu(anchor) {
     item(c.group ? t('group_info') : t('contact_info'), 'info', () => openPanel('info')),
     item(t('search_in_chat'), 'search', () => openPanel('search')),
     canUse('gallery') ? item(t('media_links_docs'), 'gallery', () => openGallery('media')) : null,
+    // Threads (Stufe 36, threadview.js) mit der Zahl ungelesener Antworten.
+    threadsMenuEntry(c),
     sep(),
     item(c.muted ? t('cm_unmute') : t('cm_mute'), c.muted ? 'bell' : 'muted', () => set({ muted: !c.muted })),
     item(c.pinned ? t('cm_unpin') : t('cm_pin'), 'pin', () => set({ pinned: !c.pinned })),
@@ -86,6 +88,7 @@ function openChatMenu(anchor) {
 
 function closeChatAfterDelete(id) {
   if (S.open !== id) return;
+  leaveThread({ notify: false });
   S.open = null;
   S.msgs = [];
   S.panel = null;
@@ -181,6 +184,11 @@ async function renderPanel() {
   }
   if (S.panel === 'member') {
     renderMemberPanel(panel);
+    return;
+  }
+  if (S.panel === 'threads') {
+    // Alle Threads des Chats (threadview.js).
+    renderThreadsPanel(panel);
     return;
   }
   const chat = S.open;
@@ -1203,7 +1211,7 @@ function renderSearchPanel(panel) {
     const q = S.chatSearch.query.trim();
     results.replaceChildren(
       ...(S.chatSearch.hits.length
-        ? S.chatSearch.hits.map((x) => h('button', { class: 'hit', onclick: () => jumpTo(chat, x.id) }, h('div', { class: 'hit-time' }, chatTime(x.time)), h('div', { class: 'hit-text' }, highlight(x.text || '', q))))
+        ? S.chatSearch.hits.map((x) => h('button', { class: 'hit', onclick: () => jumpTo(chat, x.id, x.thread, x.time) }, h('div', { class: 'hit-time' }, chatTime(x.time)), h('div', { class: 'hit-text' }, highlight(x.text || '', q))))
         : [h('div', { class: 'empty-list' }, q.length < 2 ? t('search_hint') : t('no_results'))]),
     );
   }
@@ -1251,7 +1259,7 @@ function searchHitsEl() {
     S.searchHits.slice(0, 80).map((x) =>
       h(
         'button',
-        { class: 'hit', onclick: () => jumpTo(x.chat, x.id) },
+        { class: 'hit', onclick: () => jumpTo(x.chat, x.id, x.thread, x.time) },
         h('div', { class: 'hit-line' }, h('b', {}, x.title || ''), h('span', { class: 'hit-time' }, chatTime(x.time))),
         h('div', { class: 'hit-text' }, x.outgoing ? `${t('you')}: ` : '', highlight(x.text || '', q)),
       ),
@@ -1259,13 +1267,39 @@ function searchHitsEl() {
   );
 }
 
-/** Zu einer Nachricht springen; fehlt sie im geladenen Verlauf, lädt das Handy bis zu ihr. */
-async function jumpTo(chat, messageId) {
+/**
+ * Zu einer Nachricht springen; fehlt sie im geladenen Verlauf, lädt das Handy bis zu ihr. Stufe 36 (threadview.js): Steht
+ * sie in einem Thread (thread = ID der Wurzel, an Suchtreffern, markierten Nachrichten, Medien …), öffnet sich der Thread
+ * und springt dorthin. Ohne thread: erst im offenen Thread, dann in der Haupt-Timeline – „around“ liefert ab Stufe 36 nur
+ * diese; findet sie sich dort nicht, wird in den Threads gesucht (time = Zeit der Nachricht, falls bekannt).
+ */
+async function jumpTo(chat, messageId, thread = null, time = 0) {
+  if (thread && canUse('threads')) {
+    await openThread(chat, thread, { jump: messageId });
+    return;
+  }
   if (S.open !== chat) await openChat(chat);
+  if (S.open !== chat) return;
+  if (S.thread) {
+    // Im offenen Thread (auch seine Wurzel oben)?
+    if (msgById(messageId)) {
+      scrollToMessage(messageId);
+      return;
+    }
+    closeThread();
+  }
   if (!S.msgs.some((m) => m.id === messageId)) {
     try {
       const r = await api.rpc('around', { chat, message: messageId });
-      if (S.open !== chat) return;
+      if (S.open !== chat || S.thread) return;
+      // Ein Handy, das die Nachricht doch mitschickt, sagt so, in welchem Thread sie steht.
+      const found = r.messages.find((m) => m.id === messageId);
+      if (found && MeshThreads.inThread(found) && canUse('threads')) {
+        await openThread(chat, found.thread, { jump: messageId });
+        return;
+      }
+      if (!found && canUse('threads') && (await findInThreads(chat, messageId, time))) return;
+      if (S.open !== chat || S.thread) return;
       const ids = new Set(r.messages.map((m) => m.id));
       S.msgs = [...r.messages, ...S.msgs.filter((m) => !ids.has(m.id) && m.time > (r.messages.at(-1)?.time ?? 0))];
       S.hasMore = r.hasMore;

@@ -2,7 +2,7 @@
 /* global S, h, icon, t, api, toast, errorText, canUse, lockTitle, closeFloating, setChildren, overlayRoot, renderComposer,
    setSending, previewEl, attachment, MeshEmoticons, MeshImageFile, openEmojiPanel, insertIntoField, loadStories,
    storyPrivacyDialog, storyPrivacyLabel, QUALITIES, MAX_ATTACH, setToggle, MeshMentions, attachMentionSuggest,
-   setFieldMentions, fieldMentions, mentionChatOf, placeNear, scheduleDialog, scheduledLabel, scheduledMediaLabel */
+   setFieldMentions, fieldMentions, mentionChatOf, placeNear, scheduleDialog, scheduledLabel, scheduledMediaLabel, threadParams, threadRootNow */
 
 /*
  * Fotos, Videos und Dateien vor dem Senden – bzw. Fotos und Videos für einen Status – wie bei WhatsApp Web: oben die
@@ -58,6 +58,8 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
   // Längste Status-Videos: aus dem Profil (Stufe 18: 30 s, ab Stufe 19 90 s wie in der App).
   const storyMax = () => S.profile?.storyVideoMaxMs || 30000;
   const replyTo = status ? null : S.replyTo?.id || null;
+  // Im Thread geöffnet (Stufe 36, threadview.js): Die Teile gehen in diesen Thread – auch wenn er inzwischen zu ist.
+  const thread = status ? null : threadRootNow();
 
   const stage = h('div', { class: 'sd-stage' });
   const caption = h('input', {
@@ -396,7 +398,7 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
     renderComposer();
     setSending(chat, { label: t('uploading'), progress: 0 });
     try {
-      await api.sendMedia({ chat, items: list, quality, replyTo, ...(at ? { at } : {}) });
+      await api.sendMedia({ chat, items: list, quality, replyTo, ...threadParams(thread), ...(at ? { at } : {}) });
       // Geplant: Fortschritt gibt es vom Handy keinen mehr – das Hochladen ist fertig.
       if (at) {
         setSending(chat, null);

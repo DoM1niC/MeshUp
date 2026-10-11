@@ -1001,6 +1001,24 @@
     key_shift: 'Shift',
     sticker: 'Sticker',
     sticker_cutout_photo: 'Cut out subject',
+    // Threads (Stufe 36, threadview.js)
+    thread: 'Thread',
+    threads: 'Threads',
+    thread_reply: 'Reply in thread',
+    thread_open: 'Open thread',
+    thread_replies: { one: '{count} reply', other: '{count} replies' },
+    thread_no_replies: 'No replies yet',
+    thread_unread: { one: '{count} unread reply', other: '{count} unread replies' },
+    thread_root_unavailable: 'Original message not available',
+    thread_back: 'Back to chat',
+    thread_show_in_chat: 'Show in chat',
+    thread_placeholder: 'Reply in thread',
+    threads_all: 'All threads',
+    threads_filter_all: 'All threads',
+    threads_filter_mine: 'My threads',
+    threads_empty: 'No threads yet.',
+    threads_empty_hint: 'Right-click a message and choose “Reply in thread”.',
+    threads_empty_mine: 'You haven’t taken part in a thread yet.',
   };
 
   const de = {
@@ -1986,6 +2004,24 @@
     key_shift: 'Umschalt',
     sticker: 'Sticker',
     sticker_cutout_photo: 'Motiv ausschneiden',
+    // Threads (Stufe 36, threadview.js)
+    thread: 'Thread',
+    threads: 'Threads',
+    thread_reply: 'Im Thread antworten',
+    thread_open: 'Thread öffnen',
+    thread_replies: { one: '{count} Antwort', other: '{count} Antworten' },
+    thread_no_replies: 'Noch keine Antworten',
+    thread_unread: { one: '{count} ungelesene Antwort', other: '{count} ungelesene Antworten' },
+    thread_root_unavailable: 'Ursprüngliche Nachricht nicht verfügbar',
+    thread_back: 'Zurück zum Chat',
+    thread_show_in_chat: 'Im Chat zeigen',
+    thread_placeholder: 'Im Thread antworten',
+    threads_all: 'Alle Threads',
+    threads_filter_all: 'Alle Threads',
+    threads_filter_mine: 'Meine Threads',
+    threads_empty: 'Noch keine Threads.',
+    threads_empty_hint: 'Klicke mit der rechten Maustaste auf eine Nachricht und wähle „Im Thread antworten“.',
+    threads_empty_mine: 'Du hast noch in keinem Thread geschrieben.',
   };
 
   const system = String(navigator.language || 'en');

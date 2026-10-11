@@ -623,10 +623,11 @@ class WebClient {
   }
 
   /**
-   * Systembenachrichtigung (Notification API), wenn erlaubt; Klick holt die Seite nach vorn und öffnet den Chat.
-   * wanted: nach dem Laden des Profilbilds noch einmal gefragt – false, und sie erscheint nicht (inzwischen gelesen).
+   * Systembenachrichtigung (Notification API), wenn erlaubt; Klick holt die Seite nach vorn und öffnet den Chat (thread:
+   * eine Nachricht in einem Thread, Stufe 36 – dann ihn). wanted: nach dem Laden des Profilbilds noch einmal gefragt – false,
+   * und sie erscheint nicht (inzwischen gelesen).
    */
-  async showNotification({ title, body, avatarId = null, chat = null, silent = false, tag = null, urgent = false, renotify = false, wanted = null }) {
+  async showNotification({ title, body, avatarId = null, chat = null, thread = null, silent = false, tag = null, urgent = false, renotify = false, wanted = null }) {
     if (typeof Notification !== 'function' || Notification.permission !== 'granted') return null;
     const icon = await this.iconFor(avatarId);
     if (wanted && !wanted()) return null;
@@ -637,7 +638,7 @@ class WebClient {
       note.onclick = () => {
         window.focus();
         note.close();
-        if (chat) this.emit('openChat', chat);
+        if (chat) this.emit('openChat', thread ? { chat, thread } : chat);
       };
       return note;
     } catch {
@@ -650,11 +651,11 @@ class WebClient {
    * ersetzt sie; dieselbe Nachricht (key) nicht zweimal. Wird der Chat gelesen, während das Profilbild noch lädt,
    * erscheint sie nicht mehr.
    */
-  async notifyChat({ title, body, avatarId = null, chat, key = null, silent = false }) {
+  async notifyChat({ title, body, avatarId = null, chat, thread = null, key = null, silent = false }) {
     if (key && this.chatNotes.get(chat)?.meshKey === key) return;
     const ticket = ++this.chatNotesSeq;
     this.chatNotesPending.set(chat, ticket);
-    const note = await this.showNotification({ title, body, avatarId, chat, silent, renotify: true, wanted: () => this.chatNotesPending.get(chat) === ticket });
+    const note = await this.showNotification({ title, body, avatarId, chat, thread, silent, renotify: true, wanted: () => this.chatNotesPending.get(chat) === ticket });
     if (this.chatNotesPending.get(chat) === ticket) this.chatNotesPending.delete(chat);
     if (!note) return;
     note.meshKey = key;
@@ -747,7 +748,7 @@ class WebClient {
       }),
       notify: (n) => {
         if (!n || !n.chat) return;
-        c.notifyChat({ title: n.title, body: n.body, avatarId: n.avatarId, chat: String(n.chat), key: n.key ? String(n.key) : null, silent: !!n.silent });
+        c.notifyChat({ title: n.title, body: n.body, avatarId: n.avatarId, chat: String(n.chat), thread: n.thread ? String(n.thread) : null, key: n.key ? String(n.key) : null, silent: !!n.silent });
       },
       closeNotifications: (chat) => c.closeChatNotes(chat == null ? null : String(chat)),
       badge: (count) => {
@@ -801,8 +802,8 @@ class WebClient {
         await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
       }),
       copyText: call((text) => navigator.clipboard.writeText(String(text ?? ''))),
-      // at (Stufe 30): planen statt gleich senden – dieselben Uploads, dann „scheduleMedia“.
-      sendMedia: call(async ({ chat, items, quality, replyTo, at }) => {
+      // at (Stufe 30): planen statt gleich senden – dieselben Uploads, dann „scheduleMedia“. thread (Stufe 36): im Thread.
+      sendMedia: call(async ({ chat, items, quality, replyTo, at, thread }) => {
         const session = c.phone();
         const list = (Array.isArray(items) ? items : []).slice(0, 30);
         const total = list.reduce((n, it) => n + (Number(it.size) || 0), 0);
@@ -816,13 +817,14 @@ class WebClient {
           uploaded.push({ upload: r.upload, size: r.size, name: it.name, mime: it.mime, as: it.as, caption: it.caption || null, ...trimOf(it), ...mentionsOf(it) });
         }
         c.emit('transfer', { chat, kind: 'upload', done: true });
-        if (at) return session.request('scheduleMedia', { chat, quality, replyTo: replyTo || null, items: uploaded, at });
-        return session.request('sendMedia', { chat, quality, replyTo: replyTo || null, items: uploaded });
+        const inThread = thread ? { thread: String(thread) } : {};
+        if (at) return session.request('scheduleMedia', { chat, quality, replyTo: replyTo || null, ...inThread, items: uploaded, at });
+        return session.request('sendMedia', { chat, quality, replyTo: replyTo || null, ...inThread, items: uploaded });
       }),
-      sendVoice: call(async ({ chat, bytes: data, durationMs, waveform, replyTo }) => {
+      sendVoice: call(async ({ chat, bytes: data, durationMs, waveform, replyTo, thread }) => {
         const session = c.phone();
         const r = await files.upload(session, { bytes: data, name: 'voice.webm' });
-        return session.request('sendVoice', { chat, upload: r.upload, size: r.size, durationMs, waveform, replyTo: replyTo || null }, 60000);
+        return session.request('sendVoice', { chat, upload: r.upload, size: r.size, durationMs, waveform, replyTo: replyTo || null, ...(thread ? { thread: String(thread) } : {}) }, 60000);
       }),
       postStoryImage: call(async ({ token, bytes: data, name, mime, size, caption, alsoNet, trimStartMs, trimEndMs }) => {
         const session = c.phone();

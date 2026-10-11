@@ -1,6 +1,6 @@
 'use strict';
 /* global api, S, h, icon, t, toast, errorText, overlayRoot, closeFloating, renderComposer, currentChat, openEmojiPanel, ICONS, MeshLazy, KIND, mediaBytesOf,
-   MeshStickerMask, MeshStickerPanel, cropEditor, ort */
+   MeshStickerMask, MeshStickerPanel, cropEditor, ort, threadParams, threadRootNow */
 
 /*
  * Sticker erstellen am Computer (Stufe 35) – wie „Sticker erstellen“ in der App, nachgeladen (renderer/lazy.js, Teil
@@ -843,9 +843,11 @@ const MeshStickerEditor = (() => {
         }
         const chatId = send ? S.open : null;
         const replyTo = send ? S.replyTo?.id || null : null;
+        // Im Thread (Stufe 36): gleich dorthin.
+        const thread = send ? threadRootNow() : null;
         sendBtn.disabled = saveBtn.disabled = true;
         try {
-          await createSticker(result.blob, result.name, { ...args, emoji, ...(chatId ? { send: chatId, replyTo } : {}) });
+          await createSticker(result.blob, result.name, { ...args, emoji, ...(chatId ? { send: chatId, replyTo, thread } : {}) });
           if (replyTo && S.replyTo?.id === replyTo) {
             S.replyTo = null;
             renderComposer();

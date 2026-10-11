@@ -3,7 +3,8 @@
    openReactions, copyImageMessage, saveMessageFile, openMessageFile, overlayRoot, replyText, quoteEl, setStarred, setPinned, quoteThumb, canUse,
    lockTitle, openPanel, closePanel, panelHead, sameDay, isYesterday, fmtDayMonth, fmtFull, plainText, emojiCount, bigEmojiEl, bubbleEl, tickIcon,
    fmtShort, metaEl, currentChat, avatarKind, MeshDelivery, cardEl, openCard, saveCard, netBadge, MeshNetCaps, MeshMentions, setFieldMentions, editMentionsOf,
-   MeshStoryMedia, messageStatus, isSticker, canCutOut, cutOutPhoto, stickerEl, MeshLazy, MeshStickerPanel */
+   MeshStoryMedia, messageStatus, isSticker, canCutOut, cutOutPhoto, stickerEl, MeshLazy, MeshStickerPanel, msgById, threadActionFor,
+   threadParams, threadRootNow */
 
 /*
  * Was man mit einer Nachricht tun kann (Menü per Rechtsklick oder ⌄): antworten, reagieren,
@@ -33,6 +34,9 @@ function openMessageMenu(m, anchor, point) {
     // In einer Broadcast-Liste sähe niemand eine Reaktion – reagiert wird im Einzelchat.
     if (!chat?.broadcast && MeshNetCaps.allows(chat, 'react')) items.push(menuButton(t('react'), 'emoji', () => openReactions(m, anchor || document.querySelector(`.msg[data-id="${CSS.escape(m.id)}"] .bubble`))));
   }
+  // „Im Thread antworten“ bzw. „Thread öffnen“ (Stufe 36, threadview.js) – nur, wo es Threads gibt; ältere Handys: gar nicht.
+  const thread = threadActionFor(m);
+  if (thread) items.splice(Math.min(1, items.length), 0, menuButton(thread.label, 'thread', thread.run));
   const sticker = isSticker(m);
   // Wie in der App: Text, Bildunterschrift bzw. die Frage einer Umfrage.
   if (!sticker && !m.deleted && m.text && (m.kind === KIND.TEXT || m.kind === KIND.IMAGE || m.kind === KIND.FILE || m.kind === KIND.POLL)) {
@@ -560,7 +564,7 @@ function infoNetEls(m, r, chat) {
 async function renderMessageInfoPanel(panel) {
   const chat = S.open;
   const id = S.infoMessage;
-  const m = S.msgs.find((x) => x.id === id);
+  const m = msgById(id);
   if (!m) {
     // Gelöscht oder anderer Chat geöffnet.
     closePanel();
@@ -696,7 +700,7 @@ function pollEl(m) {
   const most = ended ? Math.max(0, ...p.options.map((o) => o.count)) : 0;
   const vote = (index) => {
     // Die Blase kann von einer früheren, gleich gebliebenen Liste stammen: am aktuellen Stand abstimmen.
-    const p = (S.msgs.find((x) => x.id === m.id) || m).poll;
+    const p = (msgById(m.id) || m).poll;
     if (pollEnded(p)) return;
     const mine = new Set(p.options.map((o, i) => (o.mine ? i : -1)).filter((i) => i >= 0));
     const had = mine.size > 0;
@@ -833,7 +837,7 @@ async function votersDialog(m) {
       busy = false;
     }
   };
-  openVotes = { id: m.id, signature: pollSignature(S.msgs.find((x) => x.id === m.id) || m), overlay, refresh };
+  openVotes = { id: m.id, signature: pollSignature(msgById(m.id) || m), overlay, refresh };
   // „gerade eben“ und „vor N Min.“ laufen weiter, solange die Details offen sind (wie in der App).
   const clock = setInterval(() => (overlay.isConnected ? render() : clearInterval(clock)), 20000);
 }
@@ -891,6 +895,8 @@ function pollMessages(messages) {
 function pollDialog() {
   const chat = S.open;
   if (!chat) return;
+  // Im Thread erstellt (Stufe 36): Die Umfrage geht in diesen Thread.
+  const thread = threadRootNow();
   closeFloating();
   const MAX = 12;
   const options = ['', ''];
@@ -1085,7 +1091,7 @@ function pollDialog() {
     }
     overlay.remove();
     try {
-      await api.rpc('poll', { chat, question: question.value.trim(), options: clean(), multiple: multi.checked, ...(end ? { endsAt: end } : {}) });
+      await api.rpc('poll', { chat, question: question.value.trim(), options: clean(), multiple: multi.checked, ...threadParams(thread), ...(end ? { endsAt: end } : {}) });
     } catch (e) {
       toast(errorText(e));
     }

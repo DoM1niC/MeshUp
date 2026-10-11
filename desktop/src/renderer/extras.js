@@ -1,7 +1,7 @@
 'use strict';
 /* global api, S, h, icon, t, toast, errorText, closeFloating, renderSidebar, jumpTo, chatTime, fmtTime, panelHead, overlayRoot, fmtFull, duration,
    placeNear, openPanel, renderPanel, renderComposer, stopTyping, fmtShort, previewNodes, formattedNodes, MeshEmoticons, MeshMentions, fieldMentions,
-   setFieldMentions, loadAvatar */
+   setFieldMentions, loadAvatar, threadParams, threadRootNow, draftKey */
 
 /*
  * Chat-Extras am Computer: markierte Nachrichten (Stern), angepinnte Nachrichten, „Einmal ansehen“
@@ -71,7 +71,7 @@ function starredRows(list, withChat) {
   return list.map((m) =>
     h(
       'button',
-      { class: `starred-row ${m.outgoing ? 'out' : 'in'}`, title: t('jump_to_message'), onclick: () => jumpTo(m.chat, m.id) },
+      { class: `starred-row ${m.outgoing ? 'out' : 'in'}`, title: t('jump_to_message'), onclick: () => jumpTo(m.chat, m.id, m.thread, m.time) },
       h('div', { class: 'starred-head' }, h('span', { class: 'starred-who' }, withChat ? starredRoute(m) : m.sender), h('span', { class: 'starred-time' }, chatTime(m.time))),
       h('div', { class: 'starred-bubble' }, h('span', { class: 'starred-text' }, formattedNodes(m.text, m.kind)), h('span', { class: 'starred-meta' }, icon('star'), fmtTime.format(m.time))),
     ),
@@ -137,7 +137,7 @@ function renderPinBar() {
   const label = pins.length > 1 ? t('pinned_n_of', { n: index + 1, total: pins.length }) : t('pinned_message');
   const segments = h('div', { class: 'pin-segments' }, pins.map((_, i) => h('i', { class: i === index ? 'on' : '' })));
   const open = () => {
-    jumpTo(S.open, p.id);
+    jumpTo(S.open, p.id, p.thread);
     if (pins.length > 1) {
       S.pinIndex = (index + 1) % pins.length;
       renderPinBar();
@@ -329,21 +329,24 @@ function scheduleFromComposer() {
   if (!text || !S.open) return;
   const chat = S.open;
   const replyTo = S.replyTo?.id || null;
+  // Im Thread geplant (Stufe 36): Das Handy sendet sie zum Zeitpunkt in diesen Thread.
+  const thread = threadRootNow();
+  const draft = draftKey();
   scheduleDialog({
     title: t('schedule_send'),
     text,
     confirm: t('sched_confirm'),
     onConfirm: async (at) => {
       try {
-        await api.rpc('schedule', { chat, text, at, replyTo, ...(mentions.length ? { mentions } : {}) });
+        await api.rpc('schedule', { chat, text, at, replyTo, ...threadParams(thread), ...(mentions.length ? { mentions } : {}) });
         toast(t('sched_done', { time: scheduledLabel(at) }));
-        if (S.open === chat) {
+        if (S.open === chat && threadRootNow() === thread) {
           const box = document.getElementById('input');
           if (box && box.value.trim() === text) {
             box.value = '';
             setFieldMentions(box, []);
-            S.drafts.delete(chat);
-            S.draftMentions.delete(chat);
+            S.drafts.delete(draft);
+            S.draftMentions.delete(draft);
           }
           if (S.replyTo?.id === replyTo) S.replyTo = null;
           stopTyping();

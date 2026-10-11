@@ -579,8 +579,8 @@ function wireFiles() {
   handle('copy-image', (_e, bytes) => files.copyImage(bytes));
   handle('copy-text', (_e, text) => clipboard.writeText(String(text ?? '')));
 
-  // at (Stufe 30): planen statt gleich senden – dieselben Uploads, dann „scheduleMedia“.
-  handle('send-media', async (_e, { chat, items, quality, replyTo, at }) => {
+  // at (Stufe 30): planen statt gleich senden – dieselben Uploads, dann „scheduleMedia“. thread (Stufe 36): im Thread.
+  handle('send-media', async (_e, { chat, items, quality, replyTo, at, thread }) => {
     const session = phone();
     const list = (Array.isArray(items) ? items : []).slice(0, 30);
     const total = list.reduce((n, it) => n + (Number(it.size) || 0), 0);
@@ -597,13 +597,14 @@ function wireFiles() {
       uploaded.push({ upload: r.upload, size: r.size, name: it.name, mime: it.mime, as: it.as, caption: it.caption || null, ...trimOf(it), ...mentionsOf(it) });
     }
     transferEvent({ chat, kind: 'upload', done: true });
-    if (at) return session.request('scheduleMedia', { chat, quality, replyTo: replyTo || null, items: uploaded, at });
-    return session.request('sendMedia', { chat, quality, replyTo: replyTo || null, items: uploaded });
+    const inThread = thread ? { thread: String(thread) } : {};
+    if (at) return session.request('scheduleMedia', { chat, quality, replyTo: replyTo || null, ...inThread, items: uploaded, at });
+    return session.request('sendMedia', { chat, quality, replyTo: replyTo || null, ...inThread, items: uploaded });
   });
-  handle('send-voice', async (_e, { chat, bytes, durationMs, waveform, replyTo }) => {
+  handle('send-voice', async (_e, { chat, bytes, durationMs, waveform, replyTo, thread }) => {
     const session = phone();
     const r = await files.upload(session, { bytes, name: 'voice.webm' });
-    return session.request('sendVoice', { chat, upload: r.upload, size: r.size, durationMs, waveform, replyTo: replyTo || null }, 60000);
+    return session.request('sendVoice', { chat, upload: r.upload, size: r.size, durationMs, waveform, replyTo: replyTo || null, ...(thread ? { thread: String(thread) } : {}) }, 60000);
   });
   handle('post-story-image', async (_e, { token, bytes, name, mime, size, caption, alsoNet, trimStartMs, trimEndMs }) => {
     const session = phone();
@@ -862,6 +863,8 @@ async function start() {
   ipcMain.on('notify', async (_e, n) => {
     if (!n || !n.chat) return;
     const chat = String(n.chat);
+    // Nachricht in einem Thread (Stufe 36): Der Klick öffnet ihn ({chat, thread} statt der Chat-ID).
+    const thread = n.thread ? String(n.thread) : null;
     const key = n.key ? String(n.key) : null;
     const ticket = chatNotes.begin(chat, key);
     if (ticket === null) return;
@@ -874,7 +877,7 @@ async function start() {
       options,
       () => {
         showWindow();
-        win.webContents.send('open-chat', chat);
+        win.webContents.send('open-chat', thread ? { chat, thread } : chat);
       },
       key,
     );

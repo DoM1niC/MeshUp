@@ -144,6 +144,16 @@
  *      dann „Gesperrte Chats sind nur auf dem Handy sichtbar“; ein offener Chat, der aus der Liste verschwindet (gesperrt
  *      bzw. gelöscht), schließt. Ältere Handys: kein Hinweis, der Chat bleibt offen
  *  35  Sticker (Vertrag in stickerpanel.js). Ältere Handys: Foto bzw. Datei wie bisher
+ *  36  Threads wie Matrix m.thread (threadview.js, Logik in threads.js): Nachrichten tragen thread (ID der Wurzel) bzw.
+ *      replyFallback: true (replyTo ist nur der Rückfall für Geräte ohne Threads – kein Zitat), Wurzeln mit Antworten
+ *      threadInfo {count, lastAt, lastSender, lastSenderKey, lastText, lastKind, unread, mine}. „open“, „more“, „around“
+ *      und das Ereignis „messages“ liefern nur die Haupt-Timeline. „thread“ {chat, root, limit?, read?} → {chat, root,
+ *      rootMessage, messages} öffnet einen Thread (einer je Sitzung, danach Ereignis „threadMessages“ {chat, root,
+ *      rootMessage, messages, removed?, partial?}), „threadClose“ → {}, „threadMore“ {chat, root, before, limit?} →
+ *      {chat, root, messages}, „threads“ {chat} → {chat, threads: [{root, rootMessage, count, lastAt, lastSender,
+ *      lastSenderKey, lastText, lastKind, unread, mine}]}, „read“ {chat, root?} (mit root nur dieser Thread). Senden im
+ *      Thread: thread an „send“, „schedule“, „sendMedia“, „scheduleMedia“, „sendVoice“, „poll“, „stickerSend“ und
+ *      „stickerCreate“; netCaps.thread an Netz-Chats. Ältere Handys: keine Thread-Aktionen, alles in einer Timeline
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -153,7 +163,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 35;
+  const API_LEVEL = 36;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -184,6 +194,7 @@
   const LEVEL_31 = 'contactRequest';
   const LEVEL_32 = 'callVideoRequest callVideoAnswer';
   const LEVEL_35 = 'stickers stickerMedia stickerSend stickerFav stickerToPack stickerCreate';
+  const LEVEL_36 = 'thread threadClose threadMore threads';
 
   /** Anfrage → nötige Stufe; was hier fehlt, gibt es seit Stufe 1. */
   const REQUEST_LEVEL = Object.freeze(
@@ -210,6 +221,7 @@
       ...LEVEL_31.split(' ').map((t) => [t, 31]),
       ...LEVEL_32.split(' ').map((t) => [t, 32]),
       ...LEVEL_35.split(' ').map((t) => [t, 35]),
+      ...LEVEL_36.split(' ').map((t) => [t, 36]),
     ]),
   );
 
@@ -278,6 +290,8 @@
     // Gesperrte Chats: Hinweis „nur auf dem Handy sichtbar“ (lockedHint an „chats“), verschwundenen offenen Chat schließen.
     lockedChats: 34,
     stickers: 35,
+    // Threads wie Element (Matrix m.thread): Thread-Ansicht, Zusammenfassung unter der Wurzel, Liste „Threads“ rechts.
+    threads: 36,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

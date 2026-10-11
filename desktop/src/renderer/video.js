@@ -1,5 +1,5 @@
 'use strict';
-/* global api, S, h, icon, t, errorText, bytes, duration, loadMedia, lazyImage, MeshLocalCap, openViewer, openMessageFile, phoneProgress, MeshVideoState, pauseMusic, setImageSource, pauseLoudNote */
+/* global api, S, h, icon, t, errorText, bytes, duration, loadMedia, lazyImage, MeshLocalCap, openViewer, openMessageFile, phoneProgress, MeshVideoState, pauseMusic, setImageSource, pauseLoudNote, msgById */
 
 /*
  * Videos im Chat wie bei Telegram am Computer: Vorschaubild mit Play-Knopf, Dauer und Größe; ein Klick
@@ -656,7 +656,7 @@ function onVisibility(entries) {
 
 /** Bekannt GIF-artiges Video im Bild: stumm in Schleife starten (nur kleine, die das Handy hat). */
 function autoGif(box) {
-  const m = S.msgs.find((x) => x.id === box.dataset.vid);
+  const m = msgById(box.dataset.vid);
   if (!m || !box.isConnected || VP.players.has(m.id) || VP.declined.has(m.id)) return;
   const f = m.file || {};
   if (!f.complete || (f.size || 0) > VS.GIF_AUTO_MAX_BYTES || !isGifVideo(m)) return;

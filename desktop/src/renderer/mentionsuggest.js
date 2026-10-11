@@ -1,5 +1,5 @@
 'use strict';
-/* global MeshMentions, h, t, api, avatar, toast, canUse, insertIntoField, openMemberInfo, openMemberChat, renderPanel, S, icon, closeFloating, placeNear, errorText */
+/* global MeshMentions, h, t, api, avatar, toast, canUse, insertIntoField, openMemberInfo, openMemberChat, renderPanel, S, icon, closeFloating, placeNear, errorText, msgById */
 
 /*
  * Erwähnungen in Gruppen am Computer und im Browser – wie in der App (Funktionsstufe 21 des Handys, Regeln in mentions.js):
@@ -291,7 +291,7 @@ async function openSenderInfo(key, messageId, anchor = null) {
   if (people && !p && !S.chats.find((c) => c.id === chat)?.network) return;
   if (!people) loadMentionPeople(chat);
   if (p?.request && canUse('contactRequest')) return contactRequestCard(chat, p, anchor);
-  const m = S.msgs.find((x) => x.id === messageId);
+  const m = msgById(messageId);
   openMemberInfo(chat, { key, name: p?.name || m?.sender || '', avatarId: p?.avatarId ?? m?.senderAvatarId ?? null });
 }
 

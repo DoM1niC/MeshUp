@@ -281,7 +281,7 @@ function openGalleryViewer(id) {
     items: () => [...(S.gallery?.items || [])].filter((m) => m.kind === KIND.IMAGE || isGalleryVideo(m) || MeshImageFile.showsAsImage(m)).reverse(),
     showInChat: (m) => {
       closePanel();
-      jumpTo(chat, m.id);
+      jumpTo(chat, m.id, m.thread, m.time);
     },
   });
 }
@@ -307,7 +307,7 @@ function showInChatBtn(m) {
       onclick: (e) => {
         e.stopPropagation();
         closePanel();
-        jumpTo(chat, m.id);
+        jumpTo(chat, m.id, m.thread, m.time);
       },
     },
     icon('open'),

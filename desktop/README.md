@@ -32,6 +32,13 @@ Was geht:
   **Sticker erstellen** am Computer: Bild wählen, hineinziehen, einfügen oder „Motiv ausschneiden“ an einem Foto,
   „Freistellen“ automatisch bzw. ein Klick aufs Motiv (rechnet im Fenster selbst, nichts geht an einen Server),
   zuschneiden, radieren, weißer Rand (siehe [Sticker](#sticker))
+- **Threads** wie bei Element bzw. Matrix `m.thread` (Handy ab Stufe 36): „Im Thread antworten“ im Nachrichtenmenü
+  (⌄/Rechtsklick) und als Symbol beim Überfahren; unter der Wurzel eine Zusammenfassung („3 Antworten“, letzte Antwort,
+  Ungelesen-Punkt). Der Thread ersetzt die Timeline (Kopf „← Thread · Chatname“, oben die Wurzel) – mit derselben
+  Eingabeleiste samt Anhängen, Ziehen & Ablegen, Sprachnachricht, Sticker, Umfrage und Planen. Menü ⋮ → „Threads“ (mit
+  Zahl der ungelesenen Antworten) zeigt rechts alle Threads des Chats, „Alle“ bzw. „Meine“. Gelesen wird je Thread;
+  Antworten mit `replyFallback` (nur der Rückfall für Geräte ohne Threads) zeigen kein Zitat (`renderer/threads.js`,
+  `renderer/threadview.js`)
 - **Fotos, Videos und Dateien senden** – auswählen, hineinziehen oder mit **Strg+V aus der
   Zwischenablage einfügen** (Bildschirmfotos, Bilder aus dem Browser, im Dateimanager kopierte
   Dateien). Vorschau wie bei WhatsApp Web (`renderer/sendview.js`) über dem Gespräch – Chatkopf und Chatliste bleiben

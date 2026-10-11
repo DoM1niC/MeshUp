@@ -1,7 +1,7 @@
 'use strict';
 /* global api, S, h, setChildren, icon, t, toast, errorText, closeFloating, KIND, loadMedia, bytes, duration, renderComposer, renderMessages, fmtTime, senderOf, overlayRoot, MeshVoiceWave,
    videoTransfer, viewerVideo, leaveViewerVideo, toggleViewerVideo, videoEscape, MeshVoiceLimits, currentChat, MeshMusicInfo, MeshMotion, setImageSource,
-   MeshEmoticons, MeshImageFile, MeshNetCaps, MeshAudioDevices, isSticker */
+   MeshEmoticons, MeshImageFile, MeshNetCaps, MeshAudioDevices, isSticker, viewMessages, threadParams, threadRootNow */
 
 /*
  * Medien am Computer: Fotos, Videos und Dateien senden (Auswahl, Ziehen & Ablegen, Einfügen aus der
@@ -338,7 +338,8 @@ async function copyImageFileMessage(m, fullLoaded) {
 
 /** Fotos (auch als Datei, etwa in „Original“) und Videos des geöffneten Chats, chronologisch – zum Durchblättern. */
 function galleryItems() {
-  return S.msgs.filter((m) => !m.deleted && !isSticker(m) && ((m.kind === KIND.IMAGE && m.image) || (m.kind === KIND.FILE && isVideo(m.file?.mime)) || MeshImageFile.showsAsImage(m)));
+  // Im Thread (threadview.js) samt der Wurzel oben.
+  return viewMessages().filter((m) => !m.deleted && !isSticker(m) && ((m.kind === KIND.IMAGE && m.image) || (m.kind === KIND.FILE && isVideo(m.file?.mime)) || MeshImageFile.showsAsImage(m)));
 }
 
 /**
@@ -525,7 +526,7 @@ async function startRecording() {
   const recorder = new MediaRecorder(stream, { mimeType: 'audio/webm;codecs=opus', audioBitsPerSecond: limit.bitrate, audioBitrateMode: limit.mode });
   const chunks = [];
   const started = performance.now();
-  const rec = { chat, recorder, stream, ctx, started, limit, bytes: 0, warned: false, full: false, frames: [], live: [], liveAt: started, cancelled: false, replyTo: S.replyTo?.id || null };
+  const rec = { chat, recorder, stream, ctx, started, limit, bytes: 0, warned: false, full: false, frames: [], live: [], liveAt: started, cancelled: false, replyTo: S.replyTo?.id || null, thread: threadRootNow() };
   S.recording = rec;
   // Wie in der App: Die Gegenseite sieht „nimmt Sprachnachricht auf …“ (Signal läuft nach 6 s ab).
   const announce = () => api.rpc('typing', { chat, typing: true, recording: true }).catch(() => {});
@@ -557,7 +558,8 @@ async function startRecording() {
     try {
       // Wellenform aus der fertigen Aufnahme (genau wie in der App), sonst aus den Live-Pegeln.
       const wave = (await MeshVoiceWave.analyzeAudio(data.buffer.slice(0))) || MeshVoiceWave.fromFrames(rec.frames);
-      await api.sendVoice({ chat, bytes: data, durationMs: Math.min(ms, limit.ms), waveform: MeshVoiceWave.toBase64(wave), replyTo: rec.replyTo });
+      // Im Thread aufgenommen (Stufe 36): thread mit.
+      await api.sendVoice({ chat, bytes: data, durationMs: Math.min(ms, limit.ms), waveform: MeshVoiceWave.toBase64(wave), replyTo: rec.replyTo, ...threadParams(rec.thread) });
       if (S.replyTo?.id === rec.replyTo) S.replyTo = null;
       renderComposer();
       if (rec.full) toast(t('voice_limit_sent'));

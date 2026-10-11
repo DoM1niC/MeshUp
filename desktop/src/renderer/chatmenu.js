@@ -1,6 +1,6 @@
 'use strict';
 /* global floatTop, api, S, CL, ICONS, h, icon, t, toast, errorText, closeFloating, placeNear, canUse, lockTitle, dialog, openChat, closeChat,
-   openPanel, blockDialog, renderChatList, renderMessages, updateConversationHead, MeshPhoneCompat, MeshChatMenu */
+   openPanel, blockDialog, renderChatList, renderMessages, updateConversationHead, MeshPhoneCompat, MeshChatMenu, MeshThreads, closeThread */
 
 /*
  * Menü zu einem Chat in der Chatliste – wie bei WhatsApp am Computer: Rechtsklick auf die Zeile (an der Maus), der Pfeil
@@ -261,7 +261,8 @@ function patchChat(id, fields, { resort = false } = {}) {
 function chatRemoved(id) {
   if (S.open === id) closeChat();
   S.msgCache.delete(id);
-  S.drafts.delete(id);
+  // Samt den Entwürfen seiner Threads (Stufe 36).
+  for (const key of [...S.drafts.keys()]) if (MeshThreads.draftOfChat(key, id)) S.drafts.delete(key);
   S.chats = S.chats.filter((x) => x.id !== id);
   renderChatList();
 }
@@ -325,6 +326,8 @@ function runChatAction(id, en) {
         rpc('clearChat', {}, () => {
           S.msgCache.delete(id);
           if (S.open === id) {
+            // Ein offener Thread ist mit weg (Stufe 36).
+            if (S.thread) closeThread();
             S.msgs = [];
             renderMessages(true);
           }

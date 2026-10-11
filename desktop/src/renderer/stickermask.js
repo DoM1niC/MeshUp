@@ -486,9 +486,9 @@
 
   /**
    * Am Computer erstellter Sticker → Angaben für „stickerCreate“: nur Gesetztes, Texte gekürzt. Ohne pack/newPack und ohne fav
-   * legt das Handy ihn in die Favoriten; send = gleich in diesen Chat senden (replyTo nur dann).
+   * legt das Handy ihn in die Favoriten; send = gleich in diesen Chat senden (replyTo und thread – Stufe 36 – nur dann).
    */
-  function createParams({ upload, size, name, emoji, pack, newPack, fav, send, replyTo } = {}) {
+  function createParams({ upload, size, name, emoji, pack, newPack, fav, send, replyTo, thread } = {}) {
     const p = { upload: String(upload), ...(Number(size) > 0 ? { size: Number(size) } : {}), name: String(name || 'sticker.webp').slice(0, 200) };
     if (emoji) p.emoji = String(emoji).slice(0, 32);
     if (pack) p.pack = String(pack);
@@ -497,6 +497,7 @@
     if (send) {
       p.send = String(send);
       if (replyTo) p.replyTo = String(replyTo);
+      if (thread) p.thread = String(thread);
     }
     return p;
   }

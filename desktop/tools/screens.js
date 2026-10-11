@@ -18,7 +18,9 @@
  * (sonst 19, --api ändert das) und die Liste bekommt Netz-Chats und eine Broadcast-Liste dazu:
  *   contact (Kontaktinfo), members (große Gruppe mit Suche), member (Info zu einem Mitglied, Kontaktanfrage), netinfo
  *   (WhatsApp-Chat), netgroup (WhatsApp-Gruppe mit „… und n weitere“), netadd (Mitglieder hinzufügen), broadcastinfo,
- *   msginfo (Nachrichteninfo in Gruppe und Einzelchat), newchat, newgroup, newbroadcast, storyprivacy, netlogin.
+ *   msginfo (Nachrichteninfo in Gruppe und Einzelchat), newchat, newgroup, newbroadcast, storyprivacy, netlogin, thread
+ *   (Stufe 36: Zusammenfassung unter der Wurzel, Menü mit „Im Thread antworten“, Thread-Ansicht – prüft dabei, dass Senden im
+ *   Thread thread mitschickt), threads (Liste „Threads“ rechts, Alle und Meine, mit offenem Thread).
  * Infoseiten, die nicht ins Fenster passen, gibt es zusätzlich ganz nach unten gescrollt (…-end-…).
  *
  * Für die Szene „devices“ der App (tools/screens-android.sh) dient derselbe Aufruf mit --serve-link: MeshUp läuft dann
@@ -41,7 +43,7 @@ const { API_LEVEL } = require('../src/renderer/phonecompat');
 
 const ROOT = path.join(__dirname, '..');
 /** Szenen, für die das Handy die aktuelle Stufe meldet und die Liste weitere Chats bekommt (siehe Kopf). */
-const EXTRA_SCENES = ['contact', 'members', 'member', 'netinfo', 'netgroup', 'netadd', 'broadcastinfo', 'msginfo', 'newchat', 'newgroup', 'newbroadcast', 'storyprivacy', 'netlogin'];
+const EXTRA_SCENES = ['contact', 'members', 'member', 'netinfo', 'netgroup', 'netadd', 'broadcastinfo', 'msginfo', 'newchat', 'newgroup', 'newbroadcast', 'storyprivacy', 'netlogin', 'thread', 'threads'];
 const arg = (name, fallback) => {
   const i = process.argv.indexOf(`--${name}`);
   return i >= 0 ? process.argv[i + 1] : fallback;
@@ -332,6 +334,40 @@ function demo(lang, { extras = false } = {}) {
   msg(hiking, 'h9', { outgoing: true, text: tr('Ich bin dabei! Bringe Brotzeit mit 🥨', "Count me in! I'll bring snacks 🥨"), time: at(0, 9, 16), reactions: [{ emoji: '👍', count: 1, mine: false }, { emoji: '❤️', count: 1, mine: false }] });
   msg(hiking, 'h10', from('sophie', { text: tr('Super, dann 7:30 am Parkplatz! 🚗', 'Great, 7:30 at the car park then! 🚗'), time: at(0, 9, 35) }));
   msg(hiking, 'h11', from('clara', { text: tr('Ich bin auch dabei 🙋‍♀️', "I'm in too 🙋‍♀️"), time: at(0, 9, 37) }));
+
+  // Threads (Stufe 36, wie Element): Antworten stehen nicht in der Haupt-Timeline, die Wurzel trägt threadInfo. replyTo ist
+  // entweder eine echte Antwort im Thread (Zitat) oder mit replyFallback nur der Rückfall für Geräte ohne Threads.
+  const threadReplies = {};
+  const threadReply = (root, id, o) => {
+    const m = msg('__thread', id, { thread: root, ...o });
+    messages.__thread.pop();
+    (threadReplies[root] ||= []).push(m);
+    return m;
+  };
+  const quote = (m) => ({ id: m.id, kind: m.kind, text: m.text, sender: m.outgoing ? tr('Du', 'You') : m.sender });
+  const h10 = messages[hiking].find((m) => m.id === 'h10');
+  const t1 = threadReply('h10', 'h10t1', from('lena', { text: tr('Kann mich jemand mitnehmen? 🙏', 'Can someone give me a lift? 🙏'), time: at(0, 9, 39), reply: quote(h10), replyFallback: true }));
+  const t2 = threadReply('h10', 'h10t2', from('jonas', { text: tr('Klar, ich hol dich um 7:10 ab 🚲➡️🚗', "Sure, I'll pick you up at 7:10 🚲➡️🚗"), time: at(0, 9, 40), reply: quote(t1), reactions: [{ emoji: '🙏', count: 1, mine: false }] }));
+  threadReply('h10', 'h10t3', { outgoing: true, text: tr('Ich bringe eine Thermoskanne Tee mit ☕', "I'll bring a flask of tea ☕"), time: at(0, 9, 40) + 30000, reply: quote(t2), replyFallback: true });
+  const t4 = threadReply('h10', 'h10t4', from('mehmet', { text: tr('Ich komme direkt hin, bin schon in der Gegend 👍', "I'll come straight there, I'm nearby anyway 👍"), time: at(0, 9, 41), reply: quote(t2), replyFallback: true }));
+  const h5 = messages[hiking].find((m) => m.id === 'h5');
+  threadReply('h5', 'h5t1', from('clara', { text: tr('Die haben auch Kletterkurse für Anfänger!', 'They do beginner climbing courses too!'), time: at(1, 19, 2), reply: quote(h5), replyFallback: true }));
+  const h5last = threadReply('h5', 'h5t2', from('sophie', { text: tr('Oh, da wäre ich dabei 🧗‍♀️', "Oh, I'd be up for that 🧗‍♀️"), time: at(1, 19, 10), reply: quote(h5), replyFallback: true }));
+  delete messages.__thread;
+  const threadInfo = (rootId, last, { unread = 0, mine = false } = {}) => ({
+    count: threadReplies[rootId].length,
+    lastAt: last.time,
+    lastSender: last.outgoing ? tr('Du', 'You') : last.sender,
+    lastSenderKey: last.senderKey,
+    lastText: last.text,
+    lastKind: last.kind,
+    unread,
+    mine,
+  });
+  h10.threadInfo = threadInfo('h10', t4, { unread: 1, mine: true });
+  h5.threadInfo = threadInfo('h5', h5last);
+  /** Anfragen, die beim Senden ankamen (Szene „thread“ prüft, dass thread mitgeht). */
+  const sent = [];
 
   // Weitere Chats für die Liste.
   const jonas = key('jonas');
@@ -632,6 +668,21 @@ function demo(lang, { extras = false } = {}) {
       }
       case 'open':
         return { chat: req.chat, messages: (messages[req.chat] || []).map((m) => (polls[m.id] ? { ...m, poll: pollJson(polls[m.id]) } : m)) };
+      // Threads (Stufe 36): Antworten des Threads, die Liste aller Threads eines Chats.
+      case 'thread':
+        return { chat: req.chat, root: req.root, rootMessage: (messages[req.chat] || []).find((m) => m.id === req.root) || null, messages: threadReplies[req.root] || [] };
+      case 'threadMore':
+        return { chat: req.chat, root: req.root, messages: [] };
+      case 'threads':
+        return {
+          chat: req.chat,
+          threads: (messages[req.chat] || []).filter((m) => m.threadInfo).map((m) => ({ root: m.id, rootMessage: m, ...m.threadInfo })).sort((a, b) => b.lastAt - a.lastAt),
+        };
+      case 'threadClose':
+        return {};
+      case 'send':
+        sent.push(req);
+        return {};
       case 'more':
         return { chat: req.chat, messages: [] };
       case 'avatar': {
@@ -717,7 +768,7 @@ function demo(lang, { extras = false } = {}) {
     }
   };
   const locations = Object.values(messages).flat().filter((m) => m.location).map((m) => ({ id: m.id, ...m.location }));
-  return { paint, handler, maps, locations, events, chats: { lena, hiking, neighbors: 'neighbors', waTom, waGroup, bl }, people: { nina: { key: key('nina'), name: name('nina'), avatarId: P.nina.avatarId } } };
+  return { paint, handler, maps, locations, events, sent, chats: { lena, hiking, neighbors: 'neighbors', waTom, waGroup, bl }, people: { nina: { key: key('nina'), name: name('nina'), avatarId: P.nina.avatarId } } };
 }
 
 // ------------------------------------------------------------------ Karten
@@ -920,6 +971,56 @@ async function shoot(lang, { out, dir, themes, scenes, width, height, scale, por
         await waitFor('Auswahl', () => page.eval("document.querySelectorAll('.dialog.pick .pick-row').length > 3"), 8000);
         await settle();
         await capture(name.replace('-storyprivacy-', '-storyprivacy-pick-'));
+      });
+      await shot('thread', theme, async (name) => {
+        // Zusammenfassung unter der Wurzel (Sophie: „7:30 am Parkplatz“) mit ungelesener Antwort.
+        await page.eval(`closeFloating(); showSection('chats'); openChat(${JSON.stringify(data.chats.hiking)})`);
+        await waitFor('Zusammenfassung', () => page.eval("!!document.querySelector('.thread-summary-row .thread-summary')"), 8000);
+        await page.eval('scrollToBottom()');
+        await settle();
+        await capture(name.replace('-thread-', '-threadsummary-'));
+        // Menü an einer Nachricht: „Im Thread antworten“ gleich unter „Antworten“.
+        await page.eval("(() => { const b = document.querySelector('.msg[data-id=\"h9\"] .bubble').getBoundingClientRect(); openMessageMenu(msgById('h9'), null, { x: b.left + 40, y: b.top + 10 }); })()");
+        await waitFor('Menü', () => page.eval("!!document.querySelector('.menu.with-icons')"), 3000);
+        await sleep(300);
+        await capture(name.replace('-thread-', '-threadmenu-'));
+        await page.eval('closeFloating()');
+        // Die Thread-Ansicht: Wurzel oben, „4 Antworten“, die Antworten mit echtem Zitat bzw. ohne (Rückfall).
+        await page.eval("document.querySelector('.thread-summary-row[data-root=\"h10\"] .thread-summary').click()");
+        await waitFor('Thread', () => page.eval("!!document.querySelector('.conversation.in-thread .thread-root') && document.querySelectorAll('.conversation.in-thread .msg').length >= 5"), 8000);
+        await settle();
+        await capture(name);
+        // Senden im Thread: thread geht mit, dieselbe Eingabeleiste wie im Chat.
+        await page.eval("(() => { const i = document.getElementById('input'); i.value = 'Test im Thread'; i.dispatchEvent(new Event('input')); send(); })()");
+        await waitFor('send mit thread', () => data.sent.some((r) => r.thread === 'h10' && r.text === 'Test im Thread'), 5000);
+        // Zurück in den Chat.
+        await page.eval('closeThread()');
+        await waitFor('Haupt-Timeline', () => page.eval("!document.querySelector('.conversation.in-thread') && !!document.querySelector('.thread-summary')"), 5000);
+      });
+      await shot('threads', theme, async (name) => {
+        await page.eval(`closeFloating(); showSection('chats'); openChat(${JSON.stringify(data.chats.hiking)})`);
+        await waitFor('Chat offen', () => page.eval(`S.open === ${JSON.stringify(data.chats.hiking)} && !!document.querySelector('.thread-summary')`), 8000);
+        // Menü ⋮ im Chatkopf: „Threads“ mit der Zahl ungelesener Antworten.
+        await waitFor('Liste der Threads', () => page.eval('Array.isArray(threadListNow())'), 8000);
+        await page.eval("document.getElementById('conv-menu').click()");
+        await waitFor('Menü', () => page.eval("!!document.querySelector('.menu.chat-menu .menu-count')"), 3000);
+        await sleep(300);
+        await capture(name.replace('-threads-', '-threadsmenu-'));
+        await page.eval('closeFloating(); openThreadsPanel()');
+        await waitFor('Threads', () => page.eval("document.querySelectorAll('#panel .thread-row').length >= 2"), 8000);
+        await settle();
+        await capture(name);
+        await page.eval("[...document.querySelectorAll('#panel .seg-buttons button')][1].click()");
+        await waitFor('Meine', () => page.eval("document.querySelectorAll('#panel .thread-row').length === 1"), 3000);
+        await sleep(200);
+        await capture(name.replace('-threads-', '-threads-mine-'));
+        // Wie bei Element: Thread offen, die Liste daneben.
+        await page.eval("[...document.querySelectorAll('#panel .seg-buttons button')][0].click()");
+        await page.eval("document.querySelector('#panel .thread-row').click()");
+        await waitFor('Thread', () => page.eval("!!document.querySelector('.conversation.in-thread .thread-root') && !!document.querySelector('#panel .thread-row.on')"), 8000);
+        await settle();
+        await capture(name.replace('-threads-', '-threads-open-'));
+        await page.eval('closeThread()');
       });
       await shot('netlogin', theme, async (name) => {
         await page.eval("showSection('settings'); openSettingsPage('networks')");
