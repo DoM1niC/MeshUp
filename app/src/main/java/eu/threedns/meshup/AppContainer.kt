@@ -269,6 +269,9 @@ class AppContainer(val app: Application) {
     /** Räumt einmal am Tag verwaiste Dateien und alte entschlüsselte Kopien auf. */
     val janitor = eu.threedns.meshup.data.StorageJanitor(app, db) { transfers }
 
+    /** „Chat exportieren“ (Text bzw. ZIP mit Medien, im Hintergrund unter der Benachrichtigung des Vorbereitens). */
+    val chatExporter by lazy { eu.threedns.meshup.export.ChatExporter(app, db, identities, settings, { transfers }, mediaPrep, appScope) }
+
     /** „Speicher verwalten“: Medien je Chat, Löschen nur auf diesem Gerät, Zwischenspeicher. */
     val storageUsage by lazy {
         eu.threedns.meshup.storage.StorageUsage(
@@ -276,7 +279,7 @@ class AppContainer(val app: Application) {
             db,
             { transfers },
             appScope,
-            eu.threedns.meshup.storage.StorageCaches(app, db) { mediaPrep.busy },
+            eu.threedns.meshup.storage.StorageCaches(app, db, { chatExporter }) { mediaPrep.busy },
         )
     }
 
@@ -594,7 +597,11 @@ class AppContainer(val app: Application) {
                 runCatching { pollEnds.closeDue() }.onFailure { Log.w("MeshUp", "Umfragen beenden", it) }
                 // Eigene „Einmal ansehen“ (nach 14 Tagen) und verwaiste Dateien: einmal am Tag reicht.
                 daily(DAILY_VIEW_ONCE) { repository.sweepViewOnce() }
-                daily(DAILY_STORAGE) { janitor.sweep() }
+                daily(DAILY_STORAGE) {
+                    janitor.sweep()
+                    // Exporte, die nach einem Tag noch im Cache liegen, braucht niemand mehr (geteilt bzw. gespeichert ist längst).
+                    chatExporter.clean()
+                }
                 if (!first) battery.refresh()
                 first = false
                 delay(30_000)

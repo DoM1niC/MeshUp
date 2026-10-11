@@ -34,6 +34,7 @@ import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material.icons.outlined.IosShare
 import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.DonutLarge
 import androidx.compose.material.icons.outlined.Favorite
@@ -157,6 +158,8 @@ fun ContactInfoScreen(key: String) {
     var rename by remember { mutableStateOf(false) }
     var confirmBlock by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
+    // „Chat exportieren“ (Dialoge und Ergebnis, ui.chat.ChatExportUi) – der Einzelchat hat die ID des Kontakts.
+    val chatExport = eu.threedns.meshup.ui.chat.rememberChatExport(key)
     var safetyDialog by remember { mutableStateOf(false) }
     var timerDialog by remember { mutableStateOf(false) }
     var addToGroup by remember { mutableStateOf(false) }
@@ -342,6 +345,12 @@ fun ContactInfoScreen(key: String) {
                         Text(g.title ?: stringResource(R.string.contacts_group), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
+                }
+
+                if (conversation != null) {
+                    SettingsGroup {
+                        InfoRow(Icons.Outlined.IosShare, stringResource(R.string.export_chat)) { chatExport.open() }
+                    }
                 }
 
                 SettingsGroup {

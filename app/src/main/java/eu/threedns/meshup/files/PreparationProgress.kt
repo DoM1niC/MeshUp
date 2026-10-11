@@ -34,8 +34,8 @@ object PreparationProgress {
      */
     const val SHOW_LATEST_MS = 4_000L
 
-    /** Was gerade vorbereitet wird – bestimmt den Titel. */
-    enum class Kind { VIDEO, PHOTO, FILE, STATUS, MEDIA, SHARE }
+    /** Was gerade vorbereitet wird – bestimmt den Titel. [EXPORT]: „Chat exportieren“ (export.ChatExporter). */
+    enum class Kind { VIDEO, PHOTO, FILE, STATUS, MEDIA, SHARE, EXPORT }
 
     /**
      * Ein Vorgang: ein einzelnes Video bzw. eine Datei ([total] = 1) oder mehrere Teile – Album, Teilen an
@@ -138,6 +138,7 @@ object PreparationProgress {
         Kind.STATUS -> texts.get(R.string.mediaprep_status)
         Kind.MEDIA -> texts.get(R.string.mediaprep_media)
         Kind.SHARE -> texts.plural(R.plurals.mediaprep_share, s.chats, s.chats)
+        Kind.EXPORT -> texts.get(R.string.mediaprep_export)
     }
 
     /**

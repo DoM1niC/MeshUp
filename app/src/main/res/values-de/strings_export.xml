@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Chat exportieren: Deutsch. Englisch (Standard) in values. -->
+<resources>
+    <!-- Menü, Chat- und Gruppeninfo, Dialog -->
+    <string name="export_chat">Chat exportieren</string>
+    <string name="export_dialog_text">Der Verlauf wird als Textdatei exportiert. Mit Medien kommen Fotos, Videos, Sprachnachrichten und Dateien dazu, zusammen in einer ZIP-Datei – das macht den Export größer.</string>
+    <string name="export_dialog_size">Ohne Medien etwa %1$s, mit Medien etwa %2$s.</string>
+    <string name="export_dialog_estimating">Größe wird berechnet …</string>
+    <string name="export_dialog_view_once">„Einmal ansehen“ wird nie exportiert.</string>
+    <string name="export_dialog_anonymous">Du bist dieser Gruppe anonym beigetreten: Im Export stehst du unter deinem Pseudonym, die anderen unter ihrem Namen in der Gruppe.</string>
+    <string name="export_without_media">Ohne Medien</string>
+    <string name="export_with_media">Medien einbeziehen</string>
+    <string name="export_running">Chat wird exportiert …</string>
+    <string name="export_running_hint">Du kannst den Dialog schließen – der Export läuft im Hintergrund weiter.</string>
+    <string name="export_percent">%1$d %%</string>
+    <string name="export_hide">Im Hintergrund</string>
+    <string name="export_cancel">Abbrechen</string>
+    <string name="export_close">Schließen</string>
+    <string name="export_continue">Exportieren</string>
+    <string name="export_done_title">Export fertig</string>
+    <plurals name="export_done_missing">
+        <item quantity="one">%1$d Medium liegt nicht (ganz) auf diesem Gerät und fehlt im Export.</item>
+        <item quantity="other">%1$d Medien liegen nicht (ganz) auf diesem Gerät und fehlen im Export.</item>
+    </plurals>
+    <string name="export_share">Teilen</string>
+    <string name="export_share_title">Export teilen</string>
+    <string name="export_save">Speichern unter …</string>
+    <string name="export_saved">Export gespeichert</string>
+    <string name="export_save_failed">Speichern fehlgeschlagen</string>
+    <string name="export_failed">Export fehlgeschlagen</string>
+    <string name="export_cancelled">Export abgebrochen</string>
+    <string name="export_busy">Es läuft schon ein Export</string>
+    <string name="export_large_title">Großer Export</string>
+    <string name="export_large_text">Der Export wird etwa %1$s groß. Trotzdem exportieren?</string>
+    <string name="export_no_space">Nicht genug Speicher frei: Der Export braucht etwa %1$s, frei sind %2$s.</string>
+    <string name="export_error_no_chat">Chat nicht gefunden</string>
+
+    <!-- Dateiname („MeshUp-Chat mit Anna.zip“) und Inhalt der Textdatei (wie bei WhatsApp) -->
+    <string name="export_file_name">MeshUp-Chat mit %1$s</string>
+    <string name="export_anonymous">Anonym</string>
+    <string name="export_media_omitted">&lt;Medien ausgeschlossen&gt;</string>
+    <string name="export_attached">&lt;angehängt: %1$s&gt;</string>
+    <string name="export_not_on_device">&lt;nicht auf diesem Gerät&gt;</string>
+    <string name="export_view_once">&lt;Einmal ansehen – nicht exportiert&gt;</string>
+    <string name="export_deleted">Diese Nachricht wurde gelöscht.</string>
+    <string name="export_you_deleted">Du hast diese Nachricht gelöscht.</string>
+    <string name="export_edited">&lt;Diese Nachricht wurde bearbeitet.&gt;</string>
+    <string name="export_location">Standort: %1$s</string>
+    <string name="export_live_location">Live-Standort: %1$s</string>
+    <string name="export_poll">UMFRAGE:</string>
+    <string name="export_poll_closed">(beendet)</string>
+    <plurals name="export_poll_option">
+        <item quantity="one">OPTION: %1$s (%2$d Stimme)</item>
+        <item quantity="other">OPTION: %1$s (%2$d Stimmen)</item>
+    </plurals>
+    <string name="export_call">📞 %1$s</string>
+    <string name="export_call_duration">📞 %1$s (%2$s)</string>
+</resources>

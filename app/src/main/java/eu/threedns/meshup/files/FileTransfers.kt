@@ -482,6 +482,20 @@ class FileTransfers(
     }
 
     /**
+     * Die ganze Datei entschlüsselt in [out], ohne ihn zu schließen – Block für Block und zwischen den Blöcken abbrechbar
+     * (Chat-Export mit Medien). false, wenn sie unbekannt oder unvollständig ist bzw. ein Block nicht zu lesen war.
+     */
+    suspend fun copyPlain(fileId: String, out: OutputStream): Boolean = withContext(Dispatchers.IO) {
+        val a = load(fileId) ?: return@withContext false
+        if (!a.complete) return@withContext false
+        for (i in 0 until a.meta.chunkCount) {
+            ensureActive()
+            out.write(readPlain(fileId, i) ?: return@withContext false)
+        }
+        true
+    }
+
+    /**
      * „Speicher verwalten“: die Blöcke dieser Datei auf diesem Gerät löschen (samt entschlüsselter Kopie). Sie gilt danach als
      * „nicht geladen“ – wie nach einem Backup ohne Videos – und lädt auf Wunsch neu von Geräten, die sie noch haben; Nachricht
      * und Vorschaubild bleiben. Liefert die freigegebenen Bytes.

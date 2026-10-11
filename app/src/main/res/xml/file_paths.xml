@@ -13,4 +13,6 @@
     <files-path name="shortcuts" path="shortcuts/" />
     <!-- Fotos in Chat-Benachrichtigungen: verkleinerte Kopien (notifications/NotificationImages.kt). -->
     <cache-path name="notify" path="notify/" />
+    <!-- „Chat exportieren“: fertige .txt bzw. .zip zum Teilen (export/ChatExporter.kt). -->
+    <cache-path name="export" path="export/" />
 </paths>

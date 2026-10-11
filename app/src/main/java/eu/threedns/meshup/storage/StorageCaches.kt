@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import eu.threedns.meshup.data.StorageRules
 import eu.threedns.meshup.data.db.AppDatabase
+import eu.threedns.meshup.export.ChatExporter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -65,11 +66,13 @@ object CacheRules {
 /**
  * Größe und Leeren der Zwischenspeicher ([CacheKind]). Profilbilder aus Netzen ([CacheKind.NET_AVATARS]) liegen nicht im Cache,
  * sondern bei den Profilbildern – geleert werden nur die der Kontakte in einem Netz (ext_contacts), die sonst nirgends stehen; die
- * App holt sie wieder, sobald sie zu sehen sind (Networks.ensureAvatar).
+ * App holt sie wieder, sobald sie zu sehen sind (Networks.ensureAvatar). Exporte zählen zu den temporären Dateien
+ * ([ChatExporter.clean], nicht der laufende und nicht der zuletzt fertige).
  */
 class StorageCaches(
     private val context: Context,
     private val db: AppDatabase,
+    private val exporter: () -> ChatExporter,
     private val preparing: () -> Boolean,
 ) {
     private val cache: File get() = context.cacheDir
@@ -81,6 +84,7 @@ class StorageCaches(
 
     private suspend fun size(kind: CacheKind, now: Long): Long = when (kind) {
         CacheKind.NET_AVATARS -> netAvatars().sumOf { it.length() }
+        CacheKind.TEMP -> specs(kind).sumOf { spec -> CacheRules.files(cache, spec, now).sumOf { it.length() } } + exporter().cleanableBytes(now)
         else -> specs(kind).sumOf { spec -> CacheRules.files(cache, spec, now).sumOf { it.length() } }
     }
 
@@ -104,6 +108,7 @@ class StorageCaches(
                     }
                     spec.dir?.let { removeEmptyDirs(File(cache, it)) }
                 }
+                if (kind == CacheKind.TEMP) freed += exporter().clean(now, maxAgeMs = 0)
             }
         }
         Log.i(TAG, "$kind geleert: $freed Bytes")
