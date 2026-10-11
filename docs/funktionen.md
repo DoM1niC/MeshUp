@@ -274,10 +274,16 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   benannt nach der ID); die 30 zuletzt gesendeten bleiben, was weder Favorit noch in einem Paket ist, räumt die App weg.
   **Backups** nehmen Sticker und Pakete immer mit, beim **Koppeln** eines weiteren Geräts kommen sie einmal mit; danach gleicht
   sich die Sammlung zwischen eigenen Geräten nicht ab (Sticker in Chats schon).
-- **Am Computer** (Funktionsstufe 35): Sticker im Chat wie in der App, Sticker-Reiter im Emoji-Picker mit der Sammlung vom
-  Handy (senden, zu Favoriten), „Zu Sticker-Paket hinzufügen“ und **Sticker erstellen** mit Freistellen im Browser
-  (onnxruntime-web, dieselben Modelle als ONNX, erst beim Öffnen des Editors geladen); das Handy speichert den fertigen
-  Sticker. Ältere Handys bzw. Computer: kein Sticker-Reiter, Sticker erscheinen als Foto.
+- **Am Computer und im Browser** (Handy ab Funktionsstufe 35): Sticker stehen im Chat ohne Blase und durchsichtig, animierte
+  und Lottie-Sticker (lottie-web) laufen von selbst; ein Klick zeigt den Sticker groß mit „Zu Favoriten“, im Menü gibt es „Zu
+  Sticker-Paket hinzufügen“. Der Reiter „Sticker“ der Emoji-Auswahl hat „Zuletzt benutzt“, Favoriten und Pakete vom Handy und
+  eine Suche nach Emoji oder Wort; ein Klick sendet, auch als Antwort. **Sticker erstellen** geht auch dort: Bild wählen,
+  hineinziehen, einfügen oder „Motiv ausschneiden“ im Menü eines Fotos; „Freistellen“ arbeitet wie in der App (U²-Netp und
+  MagicTouch als ONNX mit onnxruntime-web, gerechnet im Fenster bzw. Browser selbst – kein Bild geht an einen Server), ein
+  Klick aufs Motiv schneidet genau dieses aus; dazu Zuschneiden, Radierer und weißer Rand, dann Emoji und Ziel und Speichern
+  oder Senden – das Handy speichert den Sticker als WebP 512 × 512. Im Browser kommen Rechenteil und Modelle (gut 11 MB) erst
+  beim ersten Freistellen, der Start der Web-App wächst um gut 1 KB (komprimiert). Ältere Handys bzw. Computer: kein
+  Sticker-Reiter, Sticker erscheinen als Foto bzw. Datei.
 - **Noch nicht:** ein ganzes Sticker-Paket teilen (Paketkarte mit „Paket hinzufügen“), animierte Sticker selbst erstellen.
 
 ### Sprachnachrichten und Wiedergabe
