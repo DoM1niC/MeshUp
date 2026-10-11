@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.filled.AddIcCall
 import androidx.compose.material.icons.filled.Call
@@ -32,7 +33,6 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Sos
-import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.outlined.AddComment
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.Hub
@@ -159,7 +159,7 @@ fun HomeScreen() {
                             Icon(Icons.Filled.PushPin, stringResource(if (allPinned) R.string.home_unpin else R.string.home_pin))
                         }
                         IconButton(onClick = { vm.setMuted(selection, !allMuted); selection = emptySet() }) {
-                            Icon(Icons.Filled.VolumeOff, stringResource(if (allMuted) R.string.home_unmute else R.string.home_mute))
+                            Icon(Icons.AutoMirrored.Filled.VolumeOff, stringResource(if (allMuted) R.string.home_unmute else R.string.home_mute))
                         }
                         IconButton(onClick = { vm.markRead(selection); selection = emptySet() }) {
                             Icon(Icons.Filled.DoneAll, stringResource(R.string.home_mark_read))

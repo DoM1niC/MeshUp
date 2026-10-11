@@ -47,7 +47,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ScreenShare
+import androidx.compose.material.icons.automirrored.filled.ScreenShare
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -185,7 +185,7 @@ internal fun VideoCallScreen(
         }
         if (localOn) {
             LocalCamera(
-                sender = sender!!,
+                sender = sender,
                 front = s.frontCamera,
                 profile = manager.oneToOneProfile(s) ?: VideoProfile.forTransport(TransportKind.LAN)!!,
                 pip = !localFull,
@@ -304,7 +304,7 @@ internal fun ScreenSharingPill(modifier: Modifier, onStop: () -> Unit) {
             .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.Filled.ScreenShare, null, tint = Color.White, modifier = Modifier.size(18.dp))
+        Icon(Icons.AutoMirrored.Filled.ScreenShare, null, tint = Color.White, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
         Text(stringResource(R.string.video_screen_sharing), color = Color.White, fontSize = 14.sp)
         Spacer(Modifier.width(8.dp))

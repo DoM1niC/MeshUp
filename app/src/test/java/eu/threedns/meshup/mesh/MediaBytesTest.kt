@@ -126,7 +126,7 @@ class MediaBytesTest {
         assertArrayEquals(audio, m.audio)
         assertArrayEquals(wave, m.waveform)
         assertArrayEquals(hashes, m.file!!.hashes)
-        assertArrayEquals(thumb, m.file!!.thumbnail)
+        assertArrayEquals(thumb, m.file.thumbnail)
         assertEquals("Hallo", m.text)
         assertEquals(2_000, m.audioDurationMs)
     }

@@ -43,6 +43,10 @@ import java.io.OutputStream
 import java.io.RandomAccessFile
 import java.util.BitSet
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.Condition
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 
 /**
  * Laufende Übertragung: Tempo, Zahl der Gegenstellen mit Blöcken und [haveCount] = vorhandene Blöcke laut Speicher – die
@@ -91,7 +95,10 @@ class FileTransfers(
         @Volatile var flushedAt = System.currentTimeMillis()
         @Volatile var flushedCount = meta.haveCount
         /** Schützt [have]; BitSet ist nicht threadsicher. */
-        val lock = Object()
+        val lock = ReentrantLock()
+
+        /** Neuer Block da – weckt [awaitChunk]; nur unter [lock]. */
+        val arrived: Condition = lock.newCondition()
 
         val complete: Boolean get() = haveCount >= meta.chunkCount
         val stride: Long get() = meta.chunkSize.toLong() + 16
@@ -99,7 +106,7 @@ class FileTransfers(
         fun plainLength(index: Int): Int =
             minOf(meta.chunkSize.toLong(), meta.size - index.toLong() * meta.chunkSize).toInt()
 
-        fun hasChunk(index: Int): Boolean = synchronized(lock) { have[index] }
+        fun hasChunk(index: Int): Boolean = lock.withLock { have[index] }
 
         // Datei je Zugriff öffnen und schließen — offene Handles würden sich sonst über alle Dateien ansammeln.
         fun readEncrypted(index: Int): ByteArray? {
@@ -447,9 +454,9 @@ class FileTransfers(
     /** Wartet höchstens [timeoutMs] auf einen Block. */
     fun awaitChunk(fileId: String, index: Int, timeoutMs: Long): Boolean {
         val a = loadBlocking(fileId) ?: return false
-        synchronized(a.lock) {
+        a.lock.withLock {
             if (a.have[index]) return true
-            a.lock.wait(timeoutMs)
+            a.arrived.await(timeoutMs, TimeUnit.MILLISECONDS)
             return a.have[index]
         }
     }
@@ -677,11 +684,11 @@ class FileTransfers(
         }
         if (id in deleted) return // inzwischen gelöscht: keine verwaiste Datei neu anlegen
         a.writeEncrypted(index, data)
-        synchronized(a.lock) {
+        a.lock.withLock {
             a.have.set(index)
             a.haveCount = a.have.cardinality()
             a.dirty = true
-            a.lock.notifyAll()
+            a.arrived.signalAll()
         }
         meters.getOrPut(id) { Meter() }.bytes += data.size
         a.lastUsed = System.currentTimeMillis()
@@ -758,7 +765,7 @@ class FileTransfers(
                     writeByte(1)
                     writeShort(0)
                 } else {
-                    val bits = synchronized(a.lock) { a.have.toByteArray() }
+                    val bits = a.lock.withLock { a.have.toByteArray() }
                     writeByte(0)
                     writeShort(bits.size)
                     write(bits)
@@ -787,7 +794,7 @@ class FileTransfers(
                 val start = if (a.playhead >= 0) a.playhead else a.have.nextClearBit(0)
                 var i = start
                 var wrapped = false
-                synchronized(a.lock) {
+                a.lock.withLock {
                     while (slots > 0) {
                         if (i >= a.meta.chunkCount) {
                             if (wrapped || start == 0) break
@@ -830,7 +837,7 @@ class FileTransfers(
         try {
             db.withWriteTransaction<Unit> {
                 for (a in due) {
-                    val (bits, count) = synchronized(a.lock) {
+                    val (bits, count) = a.lock.withLock {
                         a.dirty = false
                         a.have.toByteArray() to a.haveCount
                     }

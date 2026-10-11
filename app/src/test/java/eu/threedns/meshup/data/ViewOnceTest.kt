@@ -71,7 +71,7 @@ class ViewOnceTest {
         assertEquals("r1", wire.replyTo)
         assertEquals(1000L, wire.expiresInMs)
         assertArrayEquals(photo, wire.viewOnce!!.image)
-        assertEquals(640, wire.viewOnce!!.width)
+        assertEquals(640, wire.viewOnce.width)
 
         val received = ViewOnce.unwrap(wire)!!
         assertArrayEquals(photo, received.image)
@@ -98,8 +98,8 @@ class ViewOnceTest {
         assertNull("Kein Vorschaubild auf dem Draht", videoWire.viewOnce!!.file!!.thumbnail)
         val videoIn = ViewOnce.unwrap(videoWire)!!
         assertEquals("Video.mp4", videoIn.file!!.name)
-        assertNull(videoIn.file!!.thumbnail)
-        assertEquals(4000, videoIn.file!!.durationMs)
+        assertNull(videoIn.file.thumbnail)
+        assertEquals(4000, videoIn.file.durationMs)
     }
 
     @Test

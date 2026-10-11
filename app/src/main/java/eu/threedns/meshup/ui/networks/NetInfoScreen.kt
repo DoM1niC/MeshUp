@@ -248,7 +248,7 @@ fun NetInfoScreen(id: String) {
             item(key = "head") {
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                     Spacer(Modifier.height(16.dp))
-                    val avatarPath = if (group) conv?.avatarPath else contact?.avatarPath
+                    val avatarPath = if (group) conv.avatarPath else contact?.avatarPath
                     Avatar(
                         avatarPath,
                         112.dp,
@@ -357,7 +357,7 @@ fun NetInfoScreen(id: String) {
             }
             if (group && (members.isNotEmpty() || options.invite)) {
                 item(key = "participants") { SettingsGroupTitle(stringResource(R.string.net_info_participants)) }
-                if (options.invite && conv != null) {
+                if (options.invite) {
                     item(key = "add") { NetAddMembersRow { nav.open(NetAddMembers(conv.id)) } }
                 }
                 if (searching) {

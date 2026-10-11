@@ -187,6 +187,13 @@ class H264Encoder private constructor(
         /** Schlüsselbild spätestens alle 2 s — so steigt ein Empfänger auch ohne Nachfrage bald ein. */
         private const val KEYFRAME_INTERVAL_S = 2
 
+        // Feste YUV-Formate (NV12 bzw. I420): veraltet zugunsten von Flexible, manche Encoder bieten aber nur sie an –
+        // ohne gleichwertigen Ersatz, darum hier einmal gezielt unterdrückt.
+        @Suppress("DEPRECATION")
+        private const val COLOR_SEMI_PLANAR = CodecCapabilities.COLOR_FormatYUV420SemiPlanar
+        @Suppress("DEPRECATION")
+        private const val COLOR_PLANAR = CodecCapabilities.COLOR_FormatYUV420Planar
+
         /**
          * Erster Encoder aus der Liste, der sich mit diesen Werten einrichten und starten lässt.
          * Gescheiterte kommen nach [failed] und werden beim nächsten Mal übersprungen.
@@ -201,7 +208,7 @@ class H264Encoder private constructor(
                     configure(codec, caps, width, height, fps, bitrate, color)
                     codec.start()
                     Log.i(TAG, "Encoder $name, ${width}x$height, $fps fps, ${bitrate / 1000} kbit/s")
-                    return H264Encoder(codec, name, width, height, semiPlanar = color != CodecCapabilities.COLOR_FormatYUV420Planar)
+                    return H264Encoder(codec, name, width, height, semiPlanar = color != COLOR_PLANAR)
                 } catch (e: Exception) {
                     Log.w(TAG, "Encoder $name nicht nutzbar: ${e.message}")
                     failed += name
@@ -242,8 +249,8 @@ class H264Encoder private constructor(
             val formats = caps.colorFormats
             return listOf(
                 CodecCapabilities.COLOR_FormatYUV420Flexible,
-                CodecCapabilities.COLOR_FormatYUV420SemiPlanar,
-                CodecCapabilities.COLOR_FormatYUV420Planar,
+                COLOR_SEMI_PLANAR,
+                COLOR_PLANAR,
             ).firstOrNull { it in formats } ?: CodecCapabilities.COLOR_FormatYUV420Flexible
         }
 

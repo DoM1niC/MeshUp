@@ -371,7 +371,7 @@ internal fun VideoNoteBubble(
     val label = stringResource(R.string.video_note_label, length)
     val playLabel = stringResource(if (loud && playback.playing) R.string.video_note_pause else R.string.video_note_play)
     // Mit Ton zeigt die Zeit die Stelle – sekundengenau gelesen (sie tickt alle 80 ms); die übrigen Notizen lesen sie gar nicht.
-    val loudSecond = if (loud) remember(playback) { derivedStateOf { ((playback?.position ?: 0L) / 1000).toInt() } }.value else 0
+    val loudSecond = if (loud) remember(playback) { derivedStateOf { (playback.position / 1000).toInt() } }.value else 0
 
     Column(
         horizontalAlignment = if (m.outgoing) Alignment.End else Alignment.Start,

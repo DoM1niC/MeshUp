@@ -84,10 +84,10 @@ class VoiceLimitsTest {
         assertEquals(300_000, decoded.audioDurationMs)
         assertArrayEquals(wire.waveform, decoded.waveform)
         assertNotNull(decoded.file)
-        assertTrue(VoiceLimits.isVoiceFile(decoded.file!!.mime, decoded.file!!.size, decoded.audioDurationMs, decoded.audio != null))
+        assertTrue(VoiceLimits.isVoiceFile(decoded.file!!.mime, decoded.file.size, decoded.audioDurationMs, decoded.audio != null))
         // Ältere Versionen sehen eine Audiodatei mit Dauer.
-        assertEquals(300_000, decoded.file!!.durationMs)
-        assertTrue(decoded.file!!.name.endsWith(".ogg"))
+        assertEquals(300_000, decoded.file.durationMs)
+        assertTrue(decoded.file.name.endsWith(".ogg"))
     }
 
     @Test
@@ -100,6 +100,6 @@ class VoiceLimitsTest {
         assertEquals(300_000, unwrapped.audioDurationMs)
         assertNotNull(unwrapped.file)
         assertNull(unwrapped.file!!.thumbnail)
-        assertTrue(VoiceLimits.isVoiceFile(unwrapped.file!!.mime, unwrapped.file!!.size, unwrapped.audioDurationMs, unwrapped.audio != null))
+        assertTrue(VoiceLimits.isVoiceFile(unwrapped.file.mime, unwrapped.file.size, unwrapped.audioDurationMs, unwrapped.audio != null))
     }
 }

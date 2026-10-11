@@ -106,7 +106,7 @@ internal object ChatItems {
             val m = rows[j].message
             val older = rows.getOrNull(j + 1)?.message
             val newDay = older == null || days[j + 1] != days[j]
-            val sameSenderAsOlder = !newDay && groupable(older) && groupable(m) && older!!.senderKey == m.senderKey && older.outgoing == m.outgoing
+            val sameSenderAsOlder = !newDay && groupable(older) && groupable(m) && older.senderKey == m.senderKey && older.outgoing == m.outgoing
             val row = if (album != null) albumMetaRow(album) else rows[i]
             val tail = !sameSenderAsOlder
             val showSender = isGroup && !m.outgoing && !sameSenderAsOlder

@@ -147,8 +147,8 @@ class GroupStateRulesTest {
         // Anderer Admin eingetragen als der, der signiert hat.
         rejected(newcomer(genuine.copy(auth = genuine.auth!!.copy(by = bea.key)), anna))
         // Kaputte Längen.
-        rejected(newcomer(genuine.copy(auth = genuine.auth!!.copy(sig = genuine.auth!!.sig!!.copyOf(63))), anna))
-        rejected(newcomer(genuine.copy(auth = genuine.auth!!.copy(nonce = nonce.copyOf(15))), anna))
+        rejected(newcomer(genuine.copy(auth = genuine.auth.copy(sig = genuine.auth.sig!!.copyOf(63))), anna))
+        rejected(newcomer(genuine.copy(auth = genuine.auth.copy(nonce = nonce.copyOf(15))), anna))
     }
 
     @Test
@@ -169,7 +169,7 @@ class GroupStateRulesTest {
         val s2 = sign(state(2, listOf(anna, bea, carl), listOf(anna, bea)), anna)
         // Anna hat Bea ernannt – die Ernennung steht im Stand.
         assertEquals(1, s2.update.auth!!.certs.size)
-        assertArrayEquals(bea.key, s2.update.auth!!.certs.single().admin)
+        assertArrayEquals(bea.key, s2.update.auth.certs.single().admin)
         val beas = trustAfter(s2.update)
         val s3 = sign(state(3, listOf(anna, bea, carl, nele), listOf(anna, bea)), bea, beas.certs).update
         assertTrue(s3.auth!!.certs.isNotEmpty())
@@ -187,7 +187,7 @@ class GroupStateRulesTest {
         val carls = trustAfter(s3.update)
         val s4 = sign(state(4, listOf(anna, bea, carl, nele), listOf(anna, bea, carl)), carl, carls.certs).update
         accepted(newcomer(s4, carl))
-        val chain = GroupAuth.chainOf(groupId, carl.key, anna.key, s4.auth!!.certs, s4.auth!!.lists)!!
+        val chain = GroupAuth.chainOf(groupId, carl.key, anna.key, s4.auth!!.certs, s4.auth.lists)!!
         assertEquals(listOf(carl.hex to bea.hex, bea.hex to anna.hex), chain.map { it.admin.toHex() to it.by.toHex() })
 
         // Anna setzt Bea ab: Carls Ernennung durch Bea bleibt gültig – Bea war damals Admin.
@@ -292,10 +292,10 @@ class GroupStateRulesTest {
         // Annas Tablet setzt den Stand – mit Geräteschlüssel und Annas Liste.
         val s = sign(state(2, listOf(anna, bea, nele), listOf(anna, bea)), anna, keys = tablet, list = list).update
         assertArrayEquals(tablet.publicKey, s.auth!!.signer)
-        assertEquals(1, s.auth!!.lists.size)
+        assertEquals(1, s.auth.lists.size)
         accepted(newcomer(s, anna))
         // Die Ernennung von Bea hat ebenfalls das Tablet signiert; Bea signiert danach selbst – die Liste geht mit.
-        assertArrayEquals(tablet.publicKey, s.auth!!.certs.single().signer)
+        assertArrayEquals(tablet.publicKey, s.auth.certs.single().signer)
         val beas = trustAfter(s)
         assertEquals(1, beas.lists.size)
         val byBea = sign(state(3, listOf(anna, bea, nele, carl), listOf(anna, bea)), bea, beas.certs, lists = beas.lists).update
@@ -306,7 +306,7 @@ class GroupStateRulesTest {
         val annas = trustAfter(s)
         val byAnna = sign(state(4, listOf(anna, bea, nele, carl), listOf(anna, bea)), anna, annas.certs, lists = annas.lists)
         assertNull(byAnna.update.auth!!.certs.single().signer)
-        assertTrue(byAnna.update.auth!!.lists.isEmpty())
+        assertTrue(byAnna.update.auth.lists.isEmpty())
         accepted(newcomer(byAnna.update, anna, self = carl))
     }
 
@@ -343,7 +343,7 @@ class GroupStateRulesTest {
         accepted(newcomer(s3, pseudonym))
         // P signiert mit seinem eigenen Schlüssel – kein Gerät, keine Geräteliste, nichts verbindet es mit einem Konto.
         assertNull(s3.auth!!.signer)
-        assertTrue(s3.auth!!.lists.isEmpty())
+        assertTrue(s3.auth.lists.isEmpty())
         accepted(member(s3, pseudonym, known(2, listOf(anna, pseudonym), lastBy = anna)))
     }
 

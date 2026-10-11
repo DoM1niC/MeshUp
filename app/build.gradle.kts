@@ -70,17 +70,17 @@ val firebaseClients: Map<String, FirebaseClient> = run {
     val file = if (path != null) rootProject.file(path) else project.file("google-services.json")
     val text = providers.fileContents(objects.fileProperty().fileValue(file)).asText.orNull ?: return@run emptyMap()
     runCatching {
-        @Suppress("UNCHECKED_CAST")
-        val root = groovy.json.JsonSlurper().parseText(text) as Map<String, Any?>
-        val projectInfo = root["project_info"] as? Map<String, Any?> ?: emptyMap()
+        // JSON-Objekte und -Listen als Map<*, *> bzw. List<*> lesen – ohne ungeprüfte Casts auf Typargumente.
+        val root = groovy.json.JsonSlurper().parseText(text) as Map<*, *>
+        val projectInfo = root["project_info"] as? Map<*, *> ?: emptyMap<String, Any?>()
         val projectId = projectInfo["project_id"]?.toString().orEmpty()
         val senderId = projectInfo["project_number"]?.toString().orEmpty()
-        @Suppress("UNCHECKED_CAST")
-        (root["client"] as? List<Map<String, Any?>>).orEmpty().mapNotNull { client ->
-            val info = client["client_info"] as? Map<String, Any?> ?: return@mapNotNull null
-            val pkg = (info["android_client_info"] as? Map<String, Any?>)?.get("package_name")?.toString() ?: return@mapNotNull null
+        (root["client"] as? List<*>).orEmpty().mapNotNull { entry ->
+            val client = entry as Map<*, *>
+            val info = client["client_info"] as? Map<*, *> ?: return@mapNotNull null
+            val pkg = (info["android_client_info"] as? Map<*, *>)?.get("package_name")?.toString() ?: return@mapNotNull null
             val appId = info["mobilesdk_app_id"]?.toString() ?: return@mapNotNull null
-            val apiKey = (client["api_key"] as? List<Map<String, Any?>>)?.firstOrNull()?.get("current_key")?.toString() ?: return@mapNotNull null
+            val apiKey = ((client["api_key"] as? List<*>)?.firstOrNull() as Map<*, *>?)?.get("current_key")?.toString() ?: return@mapNotNull null
             pkg to FirebaseClient(appId, apiKey, projectId, senderId)
         }.toMap()
     }.onFailure { logger.warn("google-services.json unlesbar – FCM nicht verfügbar: ${it.message}") }
