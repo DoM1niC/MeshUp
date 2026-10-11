@@ -452,6 +452,9 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun net(): NetDao
     abstract fun peerNodes(): PeerNodeDao
 
+    /** „Chat exportieren“ und „Speicher verwalten“ (nur Abfragen, keine eigenen Tabellen). */
+    abstract fun storage(): StorageDao
+
     companion object {
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "meshup.db")
