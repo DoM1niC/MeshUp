@@ -115,7 +115,8 @@ class QueryPlanTest {
                 "AND (messageId IS NULL OR messageId NOT LIKE 'story:%') GROUP BY COALESCE(deviceKey, recipientKey)",
             "SELECT id, COALESCE(deviceKey, recipientKey) AS device, recipientKey, messageId, storedAt FROM envelopes " +
                 "WHERE own = 1 AND mailbox = 0 AND recipientKey IS NOT NULL AND expiresAt > 5 " +
-                "AND (messageId IS NULL OR messageId NOT LIKE 'story:%') ORDER BY +storedAt LIMIT 200",
+                "AND (messageId IS NULL OR messageId NOT LIKE 'story:%') AND COALESCE(deviceKey, recipientKey) IN ('a', 'b') " +
+                "ORDER BY +storedAt LIMIT 200",
             "SELECT id, tag, receivedFrom, own FROM envelopes WHERE expiresAt > ? ORDER BY createdAt",
             "SELECT COUNT(*) FROM envelopes e WHERE e.own = 1 AND (e.messageId IS NULL)",
             "SELECT e.messageId, e.recipientKey, MIN(e.createdAt), MIN(e.expiresAt), MAX(e.transmitted), MAX(e.mailbox IN (1, 2)) FROM envelopes e " +

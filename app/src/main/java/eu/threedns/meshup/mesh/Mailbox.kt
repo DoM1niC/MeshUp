@@ -118,7 +118,9 @@ class Mailbox(
             .map { list -> list.filter { it.blocked && NetIds.isKey(it.key) }.mapTo(sortedSetOf()) { it.key } }
             .distinctUntilChanged()
         val options = settings.settings.map { Triple(it.mailboxEnabled, it.advertisedPushEndpoint, it.meshNodes) }.distinctUntilChanged()
-        combine(relay.mailboxNodes, options, blocked) { nodes, p, b -> Triple(nodes.filterValues { !it.guest }, p, b) }
+        // Nur eigene Nodes – kommen und gehen Gast-Verbindungen, ändert sich am eigenen Postfach nichts.
+        val own = relay.mailboxNodes.map { nodes -> nodes.filterValues { !it.guest } }.distinctUntilChanged()
+        combine(own, options, blocked) { nodes, p, b -> Triple(nodes, p, b) }
             .collectLatest { (nodes, p, b) ->
                 runCatching { syncOwn(nodes, p.first, p.second, b) }.onFailure { Log.w(TAG, "Eigenes Postfach abgleichen", it) }
             }
@@ -291,8 +293,12 @@ class Mailbox(
         if (nodes.isEmpty()) return 0
         val now = System.currentTimeMillis()
         val linked = engine.peers.value.mapTo(HashSet()) { it.key }
-        val due = envelopes.mailboxCandidates(now, CANDIDATE_LIMIT)
+        val devices = peerNodes.keysWithMailboxes().filter { it !in linked }
+        if (devices.isEmpty()) return 0
+        val due = devices.chunked(SQL_CHUNK).flatMap { envelopes.mailboxCandidates(now, it, CANDIDATE_LIMIT) }
+            .sortedBy { it.storedAt }
             .filter { (retryAt[it.id] ?: 0) <= now && MailboxRules.due(it, linked, now, beforeSleep) }
+            .take(CANDIDATE_LIMIT)
         if (due.isEmpty()) return 0
         val hints = HashMap(peerNodes.mailboxesFor(due.map { it.device }))
         if (hints.isEmpty()) return 0
@@ -384,6 +390,7 @@ class Mailbox(
         private const val COURIER_TICK_MS = 15_000L
         private const val ANNOUNCE_DELAY_MS = 10_000L
         private const val CANDIDATE_LIMIT = 200
+        private const val SQL_CHUNK = 500
         private const val MAX_FETCH_ROUNDS = 50
         private const val RETRY_MAX = 5_000
     }

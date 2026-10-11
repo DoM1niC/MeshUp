@@ -54,6 +54,9 @@ class PeerNodes(private val dao: PeerNodeDao) {
         dao.setMailboxes(key, MailboxRules.encodeHints(left))
     }
 
+    /** Geräte, deren Postfach wir kennen. */
+    suspend fun keysWithMailboxes(): List<String> = dao.keysWithMailboxes()
+
     /** Bekannte Postfächer je Gerät (nur die mit Angabe). */
     suspend fun mailboxesFor(keys: Collection<String>): Map<String, List<MailboxRules.Hint>> =
         keys.distinct().chunked(CHUNK).flatMap { dao.getAll(it) }

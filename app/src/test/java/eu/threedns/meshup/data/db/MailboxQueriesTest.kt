@@ -63,13 +63,14 @@ class MailboxQueriesTest {
         envelope("e7", null, "m7", now - 10, own = false) // für andere zwischengespeichert
         envelope("e8", null, "m8", now - 10, expiresAt = now) // abgelaufen
         envelope("e9", null, "m9", now - 10, recipient = null)
-        val got = rows(CANDIDATES, now, 200)
+        envelope("e10", "other", "m10", now - 100) // an ein Gerät ohne bekanntes Postfach
+        val got = rows(CANDIDATES, now, "acct", "dev2", "devX", 200)
         assertEquals(listOf("e2", "e1"), got.map { it[0] })
         // Gerät: deviceKey, sonst das Konto (Hauptgerät D0 = A).
         assertEquals(listOf("dev2", "acct"), got.map { it[1] })
         // Abgelegt: kein zweites Mal.
         db.createStatement().use { it.executeUpdate("UPDATE envelopes SET mailbox = ${MailboxState.DEPOSITED} WHERE id = 'e1'") }
-        assertEquals(listOf("e2"), rows(CANDIDATES, now, 200).map { it[0] })
+        assertEquals(listOf("e2"), rows(CANDIDATES, now, "acct", "dev2", "devX", 200).map { it[0] })
     }
 
     @Test
@@ -111,7 +112,8 @@ class MailboxQueriesTest {
             val plan = db.prepareStatement("EXPLAIN QUERY PLAN $sql").use { ps ->
                 if (sql == CANDIDATES) {
                     ps.setLong(1, now)
-                    ps.setInt(2, 200)
+                    listOf("a", "b", "c").forEachIndexed { i, d -> ps.setString(2 + i, d) }
+                    ps.setInt(5, 200)
                 }
                 ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.getString(4)) } }
             }
@@ -123,7 +125,8 @@ class MailboxQueriesTest {
         // Wie in Daos.kt (EnvelopeDao.mailboxCandidates, observePendingDevices, observePendingMessages).
         val CANDIDATES = "SELECT id, COALESCE(deviceKey, recipientKey) AS device, recipientKey, messageId, storedAt FROM envelopes " +
             "WHERE own = 1 AND mailbox = 0 AND recipientKey IS NOT NULL AND expiresAt > ? " +
-            "AND (messageId IS NULL OR messageId NOT LIKE 'story:%') ORDER BY +storedAt LIMIT ?"
+            "AND (messageId IS NULL OR messageId NOT LIKE 'story:%') AND COALESCE(deviceKey, recipientKey) IN (?, ?, ?) " +
+            "ORDER BY +storedAt LIMIT ?"
         val PENDING_DEVICES = "SELECT COALESCE(deviceKey, recipientKey) AS device, " +
             "MIN(CASE WHEN messageId = '" + Outbox.RECEIPT_TAG + "' OR mailbox = 1 THEN 1 ELSE 0 END) AS receiptOnly, " +
             "MAX(CASE WHEN messageId = '" + Outbox.RECEIPT_TAG + "' OR mailbox = 1 THEN 0 ELSE storedAt END) AS latest " +

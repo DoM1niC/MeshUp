@@ -1572,6 +1572,10 @@ interface PeerNodeDao {
     @Query("UPDATE peer_nodes SET mailboxes = :mailboxes WHERE `key` = :key")
     suspend fun setMailboxes(key: String, mailboxes: String?)
 
+    /** Geräte, deren Postfach wir kennen (mesh.Mailbox). */
+    @Query("SELECT `key` FROM peer_nodes WHERE mailboxes IS NOT NULL AND mailboxes != '[]'")
+    suspend fun keysWithMailboxes(): List<String>
+
     @Query("DELETE FROM peer_nodes WHERE `key` = :key")
     suspend fun delete(key: String)
 }
@@ -1627,16 +1631,18 @@ interface EnvelopeDao {
     suspend fun markTransmitted(id: String)
 
     /**
-     * Postfach (mesh.Mailbox): eigene Umschläge, die noch im Postfach eines Mesh-Nodes abgelegt werden dürfen – ohne Status (die
-     * gehen an viele zugleich und wecken nie), ohne die großen Daten, die ältesten zuerst. „+storedAt“: sortiert nach dem
-     * abdeckenden Index statt über (own, storedAt, size) – der läse für jede Zeile die Daten mit.
+     * Postfach (mesh.Mailbox): eigene Umschläge an [devices] (Geräte, deren Postfach wir kennen), die noch im Postfach eines
+     * Mesh-Nodes abgelegt werden dürfen – ohne Status (die gehen an viele zugleich und wecken nie), ohne die großen Daten, die
+     * ältesten zuerst. Nur an diese Geräte: Sonst füllten Umschläge an Kontakte ohne Postfach (ältere Versionen) die Liste.
+     * „+storedAt“: sortiert nach dem abdeckenden Index statt über (own, storedAt, size) – der läse für jede Zeile die Daten mit.
      */
     @Query(
         "SELECT id, COALESCE(deviceKey, recipientKey) AS device, recipientKey, messageId, storedAt FROM envelopes " +
             "WHERE own = 1 AND mailbox = 0 AND recipientKey IS NOT NULL AND expiresAt > :now " +
-            "AND (messageId IS NULL OR messageId NOT LIKE 'story:%') ORDER BY +storedAt LIMIT :limit",
+            "AND (messageId IS NULL OR messageId NOT LIKE 'story:%') AND COALESCE(deviceKey, recipientKey) IN (:devices) " +
+            "ORDER BY +storedAt LIMIT :limit",
     )
-    suspend fun mailboxCandidates(now: Long, limit: Int): List<MailboxCandidate>
+    suspend fun mailboxCandidates(now: Long, devices: List<String>, limit: Int): List<MailboxCandidate>
 
     /** Postfach-Stand eines eigenen Umschlags setzen (mesh.MailboxState). */
     @Query("UPDATE envelopes SET mailbox = :state WHERE id = :id")
