@@ -369,16 +369,16 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
             val nameOf = { k: String -> members.firstOrNull { it.memberKey == k }?.name ?: Strings.get(R.string.chat_someone) }
             val names = members.filter { !c.identities.isMine(it.memberKey) }.map { m -> m.name.ifBlank { "~" + m.memberKey.take(8) } }
             val subtitle = when {
-                conv?.active == false && conv.groupVersion == 0L -> Strings.get(R.string.chat_header_waiting)
-                conv?.active == false && conv.groupVersion == -1L -> Strings.get(R.string.chat_header_rejected)
-                conv?.active == false -> Strings.get(R.string.chat_header_not_member)
+                !conv.active && conv.groupVersion == 0L -> Strings.get(R.string.chat_header_waiting)
+                !conv.active && conv.groupVersion == -1L -> Strings.get(R.string.chat_header_rejected)
+                !conv.active -> Strings.get(R.string.chat_header_not_member)
                 // Wie bei WhatsApp: Aufnehmen hat Vorrang vor Tippen.
                 recorders.isNotEmpty() -> Strings.plural(R.plurals.chat_header_group_recording, recorders.size, recorders.joinToString { nameOf(it) })
                 typers.isNotEmpty() -> Strings.plural(R.plurals.chat_header_group_typing, typers.size, typers.joinToString { nameOf(it) })
                 else -> (names + Strings.get(R.string.chat_you)).joinToString()
             }
-            val someoneTyping = conv?.active != false && active.isNotEmpty()
-            ChatHeader(conv?.title ?: Strings.get(R.string.chat_group), subtitle, conv?.avatarPath, true, false, null, typing = someoneTyping)
+            val someoneTyping = conv.active && active.isNotEmpty()
+            ChatHeader(conv.title ?: Strings.get(R.string.chat_group), subtitle, conv.avatarPath, true, false, null, typing = someoneTyping)
         } else {
             val key = conv?.peerKey
             // Mehrgeräte: verbunden mit irgendeinem Gerät des Kontos (das beste zuerst).

@@ -1332,7 +1332,7 @@ class CallManager(
                     ended.remove(signal.callId)
                 }
                 when {
-                    mine -> if (s!!.phase == CallPhase.INCOMING) {
+                    mine -> if (s.phase == CallPhase.INCOMING) {
                         sendSignal(device, CallSignal(signal.callId, CallSignal.RINGING, groupId = groupId))
                     } else {
                         joinedFrom(account, device)
@@ -1363,7 +1363,7 @@ class CallManager(
                     cameras[account] = signal.camera
                     joinedFrom(account, device)
                     silenceOthers(account, device, CallSignal.REASON_ELSEWHERE)
-                    if (inGroupCall(s!!)) sendSignal(device, presentSignal(s))
+                    if (inGroupCall(s)) sendSignal(device, presentSignal(s))
                     publishGroup()
                 }
             }
@@ -1402,7 +1402,7 @@ class CallManager(
                 checkGroupEnd()
             }
             // Mehrgeräte: Wer einlädt, sagt den übrigen Geräten eines Kontos, dass eins geantwortet hat.
-            CallSignal.END -> if (mine && s!!.phase == CallPhase.INCOMING && account == s.peerKey) {
+            CallSignal.END -> if (mine && s.phase == CallPhase.INCOMING && account == s.peerKey) {
                 when (signal.reason) {
                     CallSignal.REASON_ELSEWHERE -> finishElsewhere(s)
                     CallSignal.REASON_DECLINED_ELSEWHERE -> finish(CallStatus.DECLINED, text(R.string.call_end_declined_elsewhere))
@@ -1410,7 +1410,7 @@ class CallManager(
                 }
             }
             // Gruppen-Videoanruf: Kamera eines Teilnehmers an/aus, Schlüsselbild bzw. weniger Bitrate für mein Bild.
-            CallSignal.VIDEO_ON, CallSignal.VIDEO_OFF -> if (mine && s!!.video) {
+            CallSignal.VIDEO_ON, CallSignal.VIDEO_OFF -> if (mine && s.video) {
                 val on = signal.type == CallSignal.VIDEO_ON
                 cameras[account] = on
                 if (!on) receivers[account]?.remoteStopped()
@@ -2265,7 +2265,7 @@ class CallManager(
     private fun updateProximity() {
         val s = _state.value
         val active = s != null && s.phase in setOf(CallPhase.CALLING, CallPhase.RINGING, CallPhase.CONNECTED, CallPhase.RECONNECTING)
-        platform.proximityLock(active && mediaDevice == null && !s!!.video && s.route == AudioRoute.EARPIECE)
+        platform.proximityLock(active && mediaDevice == null && !s.video && s.route == AudioRoute.EARPIECE)
     }
 
     private fun startRingback() {

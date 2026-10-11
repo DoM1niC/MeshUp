@@ -16,7 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.InsertDriveFile
+import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -59,7 +59,7 @@ fun fileIcon(mime: String): ImageVector = when {
     mime.startsWith("audio/") -> Icons.Filled.AudioFile
     mime == "application/pdf" -> Icons.Filled.PictureAsPdf
     mime.startsWith("text/") || mime.contains("document") || mime.contains("msword") -> Icons.Filled.Description
-    else -> Icons.Filled.InsertDriveFile
+    else -> Icons.AutoMirrored.Filled.InsertDriveFile
 }
 
 /**

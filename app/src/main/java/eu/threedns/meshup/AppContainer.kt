@@ -132,6 +132,9 @@ class AppContainer(val app: Application) {
 
     val identities = Identities(local, db, identityStore)
 
+    // lateinit mit Absicht: Die Lambdas oben und unten lesen die Felder erst später, sind aber schon vor der Zuweisung da –
+    // ein zu früher Zugriff fällt so laut auf statt still null zu liefern (radioRef/sosRef fragen isInitialized).
+    @Suppress("UNNECESSARY_LATEINIT")
     private lateinit var engineRef: MeshEngine
 
     /**
@@ -162,8 +165,11 @@ class AppContainer(val app: Application) {
 
     /** Videos umwandeln und große Dateien vorbereiten: Vordergrunddienst mit Fortschritt und „Abbrechen“. */
     val mediaPrep = eu.threedns.meshup.files.MediaPreparation(app, appScope, settings, db)
+    @Suppress("UNNECESSARY_LATEINIT")
     private lateinit var transfersRef: FileTransfers
+    @Suppress("UNNECESSARY_LATEINIT")
     private lateinit var radioRef: eu.threedns.meshup.radio.RadioManager
+    @Suppress("UNNECESSARY_LATEINIT")
     private lateinit var sosRef: eu.threedns.meshup.sos.SosManager
     val repository = ChatRepository(db, identities, settings, media, outbox, compressor, mediaExport, mediaPrep) { transfersRef }
 
