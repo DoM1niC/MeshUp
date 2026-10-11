@@ -66,7 +66,7 @@ test('Zählt Anmeldungen, verschiedene Geräte je Tag, Tunnel, Bytes, Abfragen u
   c.tick(MINUTE);
   stats.sample();
 
-  assert.deepEqual(stats.totals, { logins: 3, tunnels: 1, bytes: 2000, lookups: 7, wakes: 3 });
+  assert.deepEqual(stats.totals, { logins: 3, tunnels: 1, bytes: 2000, lookups: 7, wakes: 3, deposits: 0, pickups: 0 });
   const day = stats.days.at(-1);
   assert.equal(day.devices, 2);
   assert.equal(day.peak, 2);
@@ -183,7 +183,7 @@ test('Kaputte oder fremde Datei: beginnt neu, ohne abzustürzen', (t) => {
   fs.writeFileSync(file, JSON.stringify({ v: 1, since: 5, totals: { logins: -4, tunnels: 'x', bytes: 1e3 }, hours: [{ t: 'x' }, { t: 7, peak: 2 }], days: 'nein' }));
   const other = fake(c, { file });
   other.stats.load();
-  assert.deepEqual(other.stats.totals, { logins: 0, tunnels: 0, bytes: 1000, lookups: 0, wakes: 0 });
+  assert.deepEqual(other.stats.totals, { logins: 0, tunnels: 0, bytes: 1000, lookups: 0, wakes: 0, deposits: 0, pickups: 0 });
   assert.deepEqual(other.stats.hours, [{ t: 7, peak: 2, browser: 0, logins: 0, tunnels: 0, bytes: 0 }]);
   assert.deepEqual(other.stats.days, []);
 });
@@ -321,7 +321,7 @@ test('StatsServer: /stats, /stats.json, Sprache, Methoden und unbekannte Pfade',
   assert.equal(body.name, 'test-node');
   assert.equal(body.now.devices, 1);
   assert.equal(body.directory, 3);
-  assert.deepEqual(Object.keys(body.totals), ['logins', 'tunnels', 'bytes', 'lookups', 'wakes']);
+  assert.deepEqual(Object.keys(body.totals), ['logins', 'tunnels', 'bytes', 'lookups', 'wakes', 'deposits', 'pickups']);
 
   const head = await fetch(`${base}/stats`, { method: 'HEAD' });
   assert.equal(head.status, 200);

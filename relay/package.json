@@ -1,7 +1,7 @@
 {
   "name": "meshup-relay",
   "version": "0.1.0",
-  "description": "MeshUp Mesh-Node – verbindet Geräte über Netzgrenzen hinweg; speichert nur das freiwillige Verzeichnis (Prüfsummen)",
+  "description": "MeshUp Mesh-Node – verbindet Geräte über Netzgrenzen hinweg; speichert nur das freiwillige Verzeichnis (Prüfsummen) und auf Wunsch ein Postfach (verschlüsselte Umschläge bis zur Abholung)",
   "private": true,
   "license": "AGPL-3.0-or-later",
   "main": "src/index.js",

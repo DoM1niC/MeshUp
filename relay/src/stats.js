@@ -4,8 +4,9 @@
  * Öffentliche Statistik eines Mesh-Nodes – nur Zähler, keine Adressen, Schlüssel oder Kontakte.
  *
  * Erfasst werden Anmeldungen (Steuerverbindungen nach dem Handshake), aufgebaute Tunnel, die durch Tunnel
- * weitergereichten Bytes, nachgeschlagene Verzeichnis-Kennungen und Weckrufe – je Stunde (48 h), je Tag
- * (90 Tage) und insgesamt – sowie Höchststände gleichzeitig verbundener Geräte. Verschiedene Geräte je Tag
+ * weitergereichten Bytes, nachgeschlagene Verzeichnis-Kennungen, Weckrufe und – mit Postfach – abgelegte und abgeholte
+ * Umschläge – je Stunde (48 h), je Tag (90 Tage) und insgesamt – sowie Höchststände gleichzeitig verbundener Geräte. Vom
+ * Postfach nur Gesamtwerte (Umschläge darin, belegter Platz), nie einzelne Postfächer, Kennungen oder Größen. Verschiedene Geräte je Tag
  * zählt der Node über eine Kurzform des Schlüssels mit einem Zufallswert, der jeden Tag neu gezogen wird;
  * beides bleibt im Arbeitsspeicher, gespeichert (stats.json im Datenordner) wird nur die Anzahl.
  *
@@ -24,10 +25,10 @@ const KEEP_HOURS = 48;
 const KEEP_DAYS = 90;
 const SHOW_HOURS = 24;
 const SHOW_DAYS = 30;
-const COUNTERS = ['logins', 'tunnels', 'bytes', 'lookups', 'wakes'];
+const COUNTERS = ['logins', 'tunnels', 'bytes', 'lookups', 'wakes', 'deposits', 'pickups'];
 const HOUR_FIELDS = ['peak', 'browser', 'logins', 'tunnels', 'bytes'];
-const DAY_FIELDS = ['devices', 'peak', 'logins', 'tunnels', 'bytes', 'lookups', 'wakes'];
-const FEATURES = ['directory', 'browser', 'wake', 'fcm'];
+const DAY_FIELDS = ['devices', 'peak', 'logins', 'tunnels', 'bytes', 'lookups', 'wakes', 'deposits', 'pickups'];
+const FEATURES = ['directory', 'browser', 'wake', 'fcm', 'mailbox'];
 
 const count = (v) => (Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
 
@@ -64,11 +65,12 @@ function cleanBuckets(list, fields, keep) {
 class NodeStats {
   /**
    * @param {{name?: string, file?: string|null, now?: () => number, features?: string[], log?: (m: string) => void,
-   *          source?: () => {devices?: number, browser?: number, tunnels?: number, directory?: number|null},
+   *          source?: () => {devices?: number, browser?: number, tunnels?: number, directory?: number|null,
+   *                           mailbox?: {items: number, bytes: number}},
    *          keys?: () => Iterable<string>, wakes?: () => number, memory?: () => number, timeZone?: string}} options
    *   file: stats.json (ohne: nur im Speicher); source: was gerade ist (Relay); keys: Schlüssel der verbundenen
    *   Geräte (nur für die Zahl verschiedener Geräte beim Tageswechsel); wakes: bisher gesendete Weckrufe (wächst nur);
-   *   features: directory, browser, wake, fcm.
+   *   features: directory, browser, wake, fcm, mailbox.
    */
   constructor({
     name = 'mesh-node',
@@ -195,6 +197,19 @@ class NodeStats {
     if (count(n)) this.add(this.now(), 'lookups', count(n));
   }
 
+  /** Im Postfach abgelegte Umschläge – zieht auch den Höchststand der Viertelstunde nach. */
+  deposited(n) {
+    if (!count(n)) return;
+    const now = this.now();
+    this.add(now, 'deposits', count(n));
+    this.observe(now);
+  }
+
+  /** Aus dem Postfach abgeholte (und damit gelöschte) Umschläge. */
+  pickedUp(n) {
+    if (count(n)) this.add(this.now(), 'pickups', count(n));
+  }
+
   // ---------- intern ----------
 
   snapshot() {
@@ -209,6 +224,8 @@ class NodeStats {
       browser: count(s.browser),
       tunnels: count(s.tunnels),
       directory: Number.isFinite(s.directory) ? count(s.directory) : null,
+      mailbox: count(s.mailbox?.items),
+      mailboxBytes: count(s.mailbox?.bytes),
     };
   }
 
@@ -227,7 +244,7 @@ class NodeStats {
     const t = dayStart(now);
     let d = this.days[this.days.length - 1];
     if (d && t <= d.t) return d;
-    d = { t, devices: 0, peak: this.snapshot().devices, logins: 0, tunnels: 0, bytes: 0, lookups: 0, wakes: 0 };
+    d = { t, devices: 0, peak: this.snapshot().devices, logins: 0, tunnels: 0, bytes: 0, lookups: 0, wakes: 0, deposits: 0, pickups: 0 };
     this.days.push(d);
     if (this.days.length > KEEP_DAYS) this.days.splice(0, this.days.length - KEEP_DAYS);
     return d;
@@ -276,12 +293,15 @@ class NodeStats {
     const t = windowStart(now);
     if (!this.window || t > this.window.t) {
       if (this.window) this.published = { ...this.window };
-      this.window = { t, peak: s.devices, browser: s.browser, tunnels: s.tunnels };
+      this.window = { t, peak: s.devices, browser: s.browser, tunnels: s.tunnels, mailbox: s.mailbox, mailboxBytes: s.mailboxBytes };
     }
     const w = this.window;
     w.peak = Math.max(w.peak, s.devices);
     w.browser = Math.max(w.browser, s.browser);
     w.tunnels = Math.max(w.tunnels, s.tunnels);
+    // Postfach: Höchststand der Viertelstunde wie bei den Geräten – nicht minutengenau.
+    w.mailbox = Math.max(w.mailbox, s.mailbox);
+    w.mailboxBytes = Math.max(w.mailboxBytes, s.mailboxBytes);
     const hour = this.hour(now);
     hour.peak = Math.max(hour.peak, s.devices);
     hour.browser = Math.max(hour.browser, s.browser);
@@ -312,7 +332,7 @@ class NodeStats {
     for (let i = SHOW_DAYS - 1; i >= 0; i -= 1) {
       const t = new Date(today.getFullYear(), today.getMonth(), today.getDate() - i).getTime();
       const d = daysByTime.get(t) || {};
-      days.push({ t: localDate(t), devices: count(d.devices), peak: count(d.peak), tunnels: count(d.tunnels), bytes: count(d.bytes) });
+      days.push({ t: localDate(t), devices: count(d.devices), peak: count(d.peak), tunnels: count(d.tunnels), bytes: count(d.bytes), deposits: count(d.deposits), pickups: count(d.pickups) });
     }
     const td = daysByTime.get(today.getTime()) || {};
     let memory = null;
@@ -331,8 +351,17 @@ class NodeStats {
       features: [...this.features],
       now: { devices: current.peak, browser: current.browser, tunnels: current.tunnels },
       directory: this.features.includes('directory') ? s.directory : null,
+      mailbox: this.features.includes('mailbox') ? { items: count(current.mailbox), bytes: count(current.mailboxBytes) } : null,
       memory,
-      today: { devices: count(td.devices), peak: count(td.peak), logins: count(td.logins), tunnels: count(td.tunnels), bytes: count(td.bytes) },
+      today: {
+        devices: count(td.devices),
+        peak: count(td.peak),
+        logins: count(td.logins),
+        tunnels: count(td.tunnels),
+        bytes: count(td.bytes),
+        deposits: count(td.deposits),
+        pickups: count(td.pickups),
+      },
       totals: { ...this.totals },
       record: this.record.at ? { devices: this.record.peak, at: new Date(this.record.at).toISOString() } : null,
       hours,
@@ -367,7 +396,7 @@ const TEXT = {
     locale: 'de-DE',
     title: 'Statistik',
     intro: 'Öffentliche Statistik dieses Mesh-Nodes. Der Node vermittelt Verbindungen zwischen MeshUp-Geräten, die sich nicht direkt über WLAN oder Bluetooth erreichen; darin läuft die Ende-zu-Ende-verschlüsselte Verbindung der Geräte.',
-    privacy: 'Erfasst werden nur Zählerstände – keine IP-Adressen, keine Schlüssel, keine Kontakte, keine Inhalte. Verschiedene Geräte je Tag zählt der Node mit einem täglich neuen Zufallswert, der nie gespeichert wird.',
+    privacy: 'Erfasst werden nur Zählerstände – keine IP-Adressen, keine Schlüssel, keine Kontakte, keine Inhalte. Verschiedene Geräte je Tag zählt der Node mit einem täglich neuen Zufallswert, der nie gespeichert wird. Vom Postfach zeigt die Seite nur Gesamtwerte, keine einzelnen Postfächer.',
     updated: 'Stand',
     every: 'neu alle 15 Minuten',
     now: 'Gerade verbunden',
@@ -379,6 +408,8 @@ const TEXT = {
     devicesTodayHint: (n) => `verschiedene · höchstens ${n} gleichzeitig`,
     bytesToday: 'Heute weitergereicht',
     bytesTodayHint: (n, raw) => (raw === 1 ? 'in einem Tunnel' : `in ${n} Tunneln`),
+    mailboxNow: 'Im Postfach',
+    mailboxHint: (size, stored, picked) => `${size} · heute ${stored} abgelegt, ${picked} abgeholt`,
     hours: 'Letzte 24 Stunden',
     days: 'Letzte 30 Tage',
     chartPeak: 'Verbundene Geräte (Höchststand je Stunde)',
@@ -392,13 +423,15 @@ const TEXT = {
     bytes: 'Weitergereichte Daten',
     lookups: 'Verzeichnis-Abfragen',
     wakes: 'Weckrufe',
+    deposits: 'Im Postfach abgelegt',
+    pickups: 'Aus dem Postfach abgeholt',
     record: 'Höchststand gleichzeitig',
     node: 'Node',
     running: 'Läuft seit',
     memory: 'Arbeitsspeicher',
     directory: 'Einträge im Verzeichnis',
     features: 'Angebote',
-    feature: { directory: 'Verzeichnis „Kontakte finden“', browser: 'MeshUp im Browser', wake: 'Weckrufe für den Browser', fcm: 'Weckrufe per FCM' },
+    feature: { directory: 'Verzeichnis „Kontakte finden“', browser: 'MeshUp im Browser', wake: 'Weckrufe für den Browser', fcm: 'Weckrufe per FCM', mailbox: 'Postfach für Nachrichten' },
     none: '—',
     noData: 'noch keine Daten',
     max: 'Höchstwert',
@@ -411,7 +444,7 @@ const TEXT = {
     locale: 'en-GB',
     title: 'Statistics',
     intro: 'Public statistics of this mesh node. The node connects MeshUp devices that cannot reach each other directly over Wi-Fi or Bluetooth; the devices’ end-to-end encrypted connection runs inside.',
-    privacy: 'Only counters are recorded – no IP addresses, no keys, no contacts, no content. Distinct devices per day are counted with a random value that changes daily and is never stored.',
+    privacy: 'Only counters are recorded – no IP addresses, no keys, no contacts, no content. Distinct devices per day are counted with a random value that changes daily and is never stored. For the mailbox, the page only shows totals, never individual mailboxes.',
     updated: 'As of',
     every: 'refreshed every 15 minutes',
     now: 'Connected now',
@@ -423,6 +456,8 @@ const TEXT = {
     devicesTodayHint: (n) => `distinct · at most ${n} at once`,
     bytesToday: 'Relayed today',
     bytesTodayHint: (n, raw) => (raw === 1 ? 'in one tunnel' : `in ${n} tunnels`),
+    mailboxNow: 'In the mailbox',
+    mailboxHint: (size, stored, picked) => `${size} · today ${stored} left, ${picked} picked up`,
     hours: 'Last 24 hours',
     days: 'Last 30 days',
     chartPeak: 'Connected devices (peak per hour)',
@@ -436,13 +471,15 @@ const TEXT = {
     bytes: 'Data relayed',
     lookups: 'Directory lookups',
     wakes: 'Wake-ups',
+    deposits: 'Left in the mailbox',
+    pickups: 'Picked up from the mailbox',
     record: 'Peak at once',
     node: 'Node',
     running: 'Running since',
     memory: 'Memory',
     directory: 'Directory entries',
     features: 'Services',
-    feature: { directory: 'Directory “Find contacts”', browser: 'MeshUp in the browser', wake: 'Wake-ups for the browser', fcm: 'Wake-ups via FCM' },
+    feature: { directory: 'Directory “Find contacts”', browser: 'MeshUp in the browser', wake: 'Wake-ups for the browser', fcm: 'Wake-ups via FCM', mailbox: 'Mailbox for messages' },
     none: '—',
     noData: 'no data yet',
     max: 'Maximum',
@@ -540,6 +577,7 @@ function renderPage(view, lang = 'de', now = Date.now()) {
     card(L.tunnelsNow, num(view.now.tunnels), L.tunnelsHint),
     card(L.devicesToday, num(view.today.devices), L.devicesTodayHint(num(view.today.peak))),
     card(L.bytesToday, bytes(view.today.bytes), L.bytesTodayHint(num(view.today.tunnels), view.today.tunnels)),
+    ...(view.mailbox ? [card(L.mailboxNow, num(view.mailbox.items), L.mailboxHint(bytes(view.mailbox.bytes), num(view.today.deposits), num(view.today.pickups)))] : []),
   ].join('');
   const row = (k, v) => `<tr><th scope="row">${escapeHtml(k)}</th><td>${escapeHtml(v)}</td></tr>`;
   const totals = [
@@ -548,6 +586,7 @@ function renderPage(view, lang = 'de', now = Date.now()) {
     row(L.bytes, bytes(view.totals.bytes)),
     ...(view.features.includes('directory') ? [row(L.lookups, num(view.totals.lookups))] : []),
     ...(view.features.includes('wake') || view.features.includes('fcm') ? [row(L.wakes, num(view.totals.wakes))] : []),
+    ...(view.features.includes('mailbox') ? [row(L.deposits, num(view.totals.deposits)), row(L.pickups, num(view.totals.pickups))] : []),
     ...(view.record ? [row(L.record, `${num(view.record.devices)} (${date(view.record.at)})`)] : []),
   ].join('');
   const node = [

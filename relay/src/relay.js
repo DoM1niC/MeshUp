@@ -2,8 +2,9 @@
 
 /**
  * MeshUp Mesh-Node: verbindet Geräte über Netzgrenzen hinweg. Gespeichert wird nur das freiwillige
- * Verzeichnis (Prüfsummen von Telefonnummern/E-Mail-Adressen, siehe directory.js) – keine
- * Nachrichten, keine Kontakte, keine Liste der Geräte.
+ * Verzeichnis (Prüfsummen von Telefonnummern/E-Mail-Adressen, siehe directory.js) und – nur wenn der
+ * Betreiber es einschaltet – das Postfach (Ende-zu-Ende-verschlüsselte Umschläge bis zur Abholung, höchstens
+ * einige Tage, siehe mailbox.js); keine Kontakte, keine Liste der Geräte.
  *
  * Steuerverbindung (Gerät → Node, TCP):
  *   „MSHR“ 0x01 · Noise_XX_25519_ChaChaPoly_SHA256 (Prolog „MeshUp-relay/1“), Nachrichten als
@@ -32,6 +33,9 @@
  *   Gerät → Node: {t:"wake", push, ref}                     Handy über seine Push-Adresse wecken
  *   Node → Gerät: {t:"woken", ref, status, retryAfter?}
  *
+ *   Postfach (nur wenn features "mbox" enthält, siehe mailbox.js): Umschläge für gerade nicht erreichbare Empfänger
+ *   ablegen und abholen – mbox-open, mbox-close, mbox-fetch, mbox-ack, mbox-put.
+ *
  * Datenverbindung: „MSHR“ 0x02 + 16 Byte Token. Kommen beide Seiten mit demselben Token, leitet der
  * Node die Bytes 1:1 weiter. Darin läuft die normale Ende-zu-Ende-Verbindung der App (Noise) –
  * der Node sieht nur Chiffretext.
@@ -45,12 +49,14 @@ const { EventEmitter } = require('node:events');
 const { HandshakeState, EMPTY } = require('./noise');
 const { Directory, DailyQuota, directorySecret, validIds } = require('./directory');
 const { WsServer } = require('./ws');
+const { Mailboxes } = require('./mailbox');
 
 const MAGIC_CONTROL = Buffer.from([0x4d, 0x53, 0x48, 0x52, 0x01]); // „MSHR“ 1
 const MAGIC_DATA = Buffer.from([0x4d, 0x53, 0x48, 0x52, 0x02]); // „MSHR“ 2
 const PROLOGUE = Buffer.from('MeshUp-relay/1');
 const CHUNK = 60000;
-const MAX_MESSAGE = 1024 * 1024;
+// Postfach: ein Umschlag bis 768 KiB als Base64 (1 MiB) samt JSON drumherum.
+const MAX_MESSAGE = 1280 * 1024;
 const HANDSHAKE_TIMEOUT_MS = 10000;
 const IDLE_TIMEOUT_MS = 90000;
 const PING_INTERVAL_MS = 30000;
@@ -201,21 +207,27 @@ class Client {
     socket.on('close', () => this.close());
   }
 
-  send(message) {
-    if (this.closed) return;
+  /** [onFlushed]: wenn die Nachricht an das Netz übergeben ist – auch, wenn die Verbindung vorher wegfällt (Postfach). */
+  send(message, onFlushed = null) {
+    if (this.closed) {
+      if (onFlushed) process.nextTick(onFlushed);
+      return;
+    }
     try {
       const bytes = Buffer.from(JSON.stringify(message));
       let offset = 0;
       do {
         const n = Math.min(CHUNK, bytes.length - offset);
         const plain = Buffer.alloc(1 + n);
-        plain[0] = offset + n >= bytes.length ? 1 : 0;
+        const last = offset + n >= bytes.length;
+        plain[0] = last ? 1 : 0;
         bytes.copy(plain, 1, offset, offset + n);
-        this.socket.write(frame(this.send_.encryptWithAd(EMPTY, plain)));
+        this.socket.write(frame(this.send_.encryptWithAd(EMPTY, plain)), last && onFlushed ? () => onFlushed() : undefined);
         offset += n;
       } while (offset < bytes.length);
     } catch {
       this.socket.destroy();
+      if (onFlushed) process.nextTick(onFlushed);
     }
   }
 
@@ -282,13 +294,15 @@ class Relay extends EventEmitter {
   /**
    * @param {{identity: import('./noise').KeyPair, name?: string, limits?: object, log?: (msg: string) => void,
    *          directory?: boolean, directoryFile?: string|null, now?: () => number,
-   *          waker?: import('./wake').WakeProxy|null, meter?: import('./stats').NodeStats|null}} options
+   *          waker?: import('./wake').WakeProxy|null, meter?: import('./stats').NodeStats|null,
+   *          mailbox?: false|{dir?: string|null, limits?: object}}} options
    *   directory: freiwilliges Verzeichnis anbieten (Standard ja); directoryFile: Datei dafür (sonst nur
    *   im Speicher); now: Uhr für Verzeichnis und Kontingente (Tests); waker: Weckrufe im Auftrag von
    *   Teilnehmern (Browser, siehe wake.js) – ohne: keine; meter: öffentliche Statistik (stats.js) – bekommt
-   *   nur Ereignisse und Zahlen, keine Adressen.
+   *   nur Ereignisse und Zahlen, keine Adressen; mailbox: Postfach anbieten (mailbox.js, Standard aus) – dir: Ordner
+   *   dafür (sonst nur im Speicher), limits: Grenzen.
    */
-  constructor({ identity, name = 'mesh-node', limits = {}, log = () => {}, directory = true, directoryFile = null, now = () => Date.now(), waker = null, meter = null }) {
+  constructor({ identity, name = 'mesh-node', limits = {}, log = () => {}, directory = true, directoryFile = null, now = () => Date.now(), waker = null, meter = null, mailbox = false }) {
     super();
     this.identity = identity;
     this.name = name;
@@ -320,29 +334,51 @@ class Relay extends EventEmitter {
       this.claimsPerIp = new DailyQuota(this.limits.dirClaimsPerIpPerDay, now);
       this.lastDirSweep = 0;
     }
+    this.mailbox = null;
+    if (mailbox) {
+      this.mailbox = new Mailboxes({
+        dir: mailbox.dir ?? null,
+        secret: crypto.createHmac('sha256', identity.privateKey).update('MeshUp-mailbox/1').digest(),
+        limits: mailbox.limits,
+        now,
+        log,
+        waker: this.waker,
+        meter,
+      });
+      this.mailbox.load();
+      this.lastMailboxSweep = 0;
+    }
     this.sweeper = setInterval(() => this.sweep(), 5000);
     this.sweeper.unref?.();
   }
 
   /** Was dieser Node zusätzlich kann (Handshake-Nachricht 2); ältere Apps ignorieren das Feld. */
   features() {
-    return [...(this.directory ? ['dir'] : []), ...(this.waker ? ['wake'] : [])];
+    return [...(this.directory ? ['dir'] : []), ...(this.waker ? ['wake'] : []), ...(this.mailbox ? ['mbox'] : [])];
   }
 
-  /** Handshake-Nachricht 2: Name, Version, Fähigkeiten – mit Weckrufen auch, an welche Rechner. */
+  /** Handshake-Nachricht 2: Name, Version, Fähigkeiten – mit Weckrufen auch, an welche Rechner, mit Postfach dessen Grenzen. */
   hello() {
-    return { name: this.name, version: 1, features: this.features(), ...(this.waker ? { wake: this.waker.info() } : {}) };
+    return {
+      name: this.name,
+      version: 1,
+      features: this.features(),
+      ...(this.waker ? { wake: this.waker.info() } : {}),
+      ...(this.mailbox ? { mbox: this.mailbox.info() } : {}),
+    };
   }
 
   /** Für die öffentliche Statistik: nur Anzahlen. */
   usage() {
-    return { devices: this.clients.size, browser: this.browsers, tunnels: this.tunnels, directory: this.directory ? this.directory.size : null };
+    const out = { devices: this.clients.size, browser: this.browsers, tunnels: this.tunnels, directory: this.directory ? this.directory.size : null };
+    return this.mailbox ? { ...out, mailbox: this.mailbox.usage() } : out;
   }
 
   stats() {
     const base = { clients: this.clients.size, tunnels: this.tunnels, pending: this.pending.size };
     if (this.wsServers.length) base.ws = this.wsServers.reduce((n, w) => n + w.connections, 0);
     if (this.waker) base.wake = this.waker.stats();
+    if (this.mailbox) base.mailbox = this.mailbox.stats();
     return this.directory ? { ...base, directory: this.directory.size } : base;
   }
 
@@ -392,6 +428,7 @@ class Relay extends EventEmitter {
     this.pending.clear();
     this.pendingByIp.clear();
     this.directory?.close();
+    this.mailbox?.close();
   }
 
   /** browser: kam per WebSocket (listenWs). */
@@ -423,6 +460,7 @@ class Relay extends EventEmitter {
   }
 
   removeClient(client) {
+    this.mailbox?.disconnect(client);
     if (this.clients.get(client.key) !== client) {
       // Schon ersetzt: still austragen, was sie beobachtete.
       this.unwatch(client);
@@ -506,6 +544,14 @@ class Relay extends EventEmitter {
         break;
       case 'wake':
         if (this.waker) this.handleWake(client, m);
+        break;
+      case 'mbox-open':
+      case 'mbox-close':
+      case 'mbox-fetch':
+      case 'mbox-ack':
+      case 'mbox-put':
+        // Inhalte, Kennungen und Absender protokolliert das Postfach nicht.
+        if (this.mailbox) this.mailbox.handle(client, m);
         break;
       default:
         break;
@@ -675,6 +721,10 @@ class Relay extends EventEmitter {
       this.lookupsPerKey.sweep();
       this.lookupsPerIp.sweep();
       this.claimsPerIp.sweep();
+    }
+    if (this.mailbox && now - this.lastMailboxSweep >= DIR_SWEEP_MS) {
+      this.lastMailboxSweep = now;
+      this.mailbox.sweep();
     }
   }
 }

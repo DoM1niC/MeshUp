@@ -1,17 +1,20 @@
 [Unit]
-Description=MeshUp Mesh-Node (verbindet MeshUp-Geräte, freiwilliges Verzeichnis)
+Description=MeshUp Mesh-Node (verbindet MeshUp-Geräte, freiwilliges Verzeichnis, Postfach)
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
 WorkingDirectory=/opt/meshup_relay
-ExecStart=/usr/bin/node /opt/meshup_relay/src/index.js --port 47480 --host :: --name mesh-node1 --data /var/lib/meshup_relay --status-port 47481 --fcm-port 47482 --ws-port 47483 --fcm-hosts mesh-node1.3xd.eu --wake-hosts push-gateway.messenger.3dns.eu,ntfy.sh --stats-port 47484
+ExecStart=/usr/bin/node /opt/meshup_relay/src/index.js --port 47480 --host :: --name mesh-node1 --data /var/lib/meshup_relay --status-port 47481 --fcm-port 47482 --ws-port 47483 --fcm-hosts mesh-node1.3xd.eu --wake-hosts push-gateway.messenger.3dns.eu,ntfy.sh --stats-port 47484 --mailbox on --mailbox-days 7 --mailbox-mb 200
 Restart=always
 RestartSec=3s
 # Eigener, flüchtiger Benutzer. In /var/lib/meshup_relay liegen nur der Schlüssel des Nodes und das
 # freiwillige Verzeichnis (directory.json, Prüfsummen) – ohne Verzeichnis: --directory off anhängen – sowie
 # stats.json, die Zähler der öffentlichen Statistik (127.0.0.1:47484, davor Caddy unter /stats; ohne: --stats-port weglassen).
+# Postfach (--mailbox on, im Code Standard aus): mailbox/ mit Ende-zu-Ende-verschlüsselten Umschlägen für gerade nicht
+# erreichbare Empfänger, bis zur Abholung, höchstens 7 Tage und 200 MB insgesamt (dazu je Postfach 20 MB bzw. 300 Umschläge,
+# je Absender 8 MB bzw. 100). Aus: --mailbox off – vorhandene Umschläge löscht dann niemand, mailbox/ von Hand entfernen.
 DynamicUser=yes
 StateDirectory=meshup_relay
 StateDirectoryMode=0700
