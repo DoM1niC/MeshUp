@@ -41,6 +41,16 @@ zurück zur [README](../README.md).
   Anruf bei Rettungsdiensten. Wer ihn weiterreicht, sieht Name, Standort und Text. Die
   Signatur beweist, dass er vom Schlüssel im Notruf stammt – bei Fremden nicht, wer dahintersteht.
   Den Alarmton bei „Nicht stören“ erlaubt man in den Android-Einstellungen des Kanals „Notrufe“.
+- **Chats sperren** schützt vor jemandem, der das entsperrte Handy in der Hand hat – nicht vor
+  jemandem mit Zugriff auf die App-Daten (die Datenbank ist dieselbe wie ohne Sperre) und nicht vor
+  dem Gegenüber. Ohne Displaysperre lässt sich kein Chat sperren; wird sie später entfernt, öffnen
+  sich gesperrte Chats ohne Nachfrage (wie die App-Sperre – es gibt nichts zum Ausweisen). Anrufe
+  zeigen Namen wie bisher, und Android merkt sich mitunter selbst Teilen-Ziele oder Unterhaltungen
+  aus der Zeit vor dem Sperren (Einstellungen → Benachrichtigungen → Unterhaltungen). Ein
+  Bildschirmfoto für „Zuletzt verwendet“ verhindert MeshUp erst ab Android 13. Der Geheimcode ist so
+  stark wie gewählt: Ein kurzer Code ließe sich aus dem Hash auf einem gerooteten Handy durchprobieren
+  – deshalb bleibt er auf dem Gerät und kommt nicht ins Backup. Auf einem weiteren eigenen Handy ist
+  ein gesperrter Chat gesperrt, aber erst ausgeblendet, wenn man dort einen Code festlegt.
 - **Anonymität:** In anonymen Gruppen sind große Dateien deaktiviert (die Blöcke liefen
   über Verbindungen mit der Hauptidentität). Geräte in direkter Funkreichweite sehen den
   Profilnamen aus dem Verbindungsaufbau.

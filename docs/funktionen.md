@@ -197,6 +197,12 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   Gruppen steht man unter dem Pseudonym und die anderen unter ihrem Namen in der Gruppe – nichts
   vom eigenen Profil, keine eigenen Spitznamen. Medien, die nicht (ganz) auf dem Gerät liegen,
   stehen als „<nicht auf diesem Gerät>“ im Text
+- **Hintergrund je Chat** wie „Chat-Design“ bei WhatsApp: in der Chat- bzw. Gruppeninfo unter
+  „Hintergrund“ ein eigenes Bild (mit dem Zuschneide-Editor), eine Farbe, Muster an/aus und Abdunkeln
+  im dunklen Design – mit Vorschau; „Standard verwenden“ nimmt wieder den aus Einstellungen →
+  Darstellung. Gilt wie dieser nur auf diesem Gerät und für helles und dunkles Design zugleich. Die
+  Bilder liegen im App-Speicher (`wallpaper/chats`), gehen mit „Standard verwenden“ bzw. dem Chat
+  und kommen in jedes Backup; beim Koppeln eines weiteren Handys bleiben sie hier
 
 ### Fotos, Videos und Musik
 
@@ -644,6 +650,28 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
 
 ## Datenschutz
 
+- **Chats sperren** wie bei WhatsApp: langer Druck auf einen Chat → Menü → „Chat sperren“ bzw. der
+  Schalter in Chat-, Gruppen-, Broadcast- und Netz-Info – bestätigt mit Fingerabdruck, Gesicht oder
+  Displaysperre. Gesperrte Chats stehen nicht mehr in der Chatliste, sondern unter **„Gesperrte
+  Chats“** ganz oben; der Eintrag öffnet sich erst nach dem Ausweisen, danach sind alle gesperrten
+  Chats offen, bis man MeshUp verlässt (ein Abstecher in Galerie oder Kamera zählt nicht). Wer einen
+  gesperrten Chat auf anderem Weg öffnet (Kontakte, Anrufliste, Erwähnung, Status), steht vor
+  derselben Sperre; „Zuletzt verwendet“ zeigt ihn ab Android 13 nicht. In der Liste „Gesperrte
+  Chats“: entsperren, stummschalten, löschen, „Jetzt sperren“ – und **„Gesperrte Chats
+  ausblenden“** mit einem **Geheimcode**: Dann verschwindet auch der Eintrag, und nur der Code in
+  der Suche der Chatliste führt hin. Gespeichert wird nur ein gesalzener PBKDF2-Hash, nur auf diesem
+  Handy (nicht im Backup, nicht auf anderen eigenen Handys). Zu finden auch unter Einstellungen →
+  Datenschutz → „Gesperrte Chats“
+  - Gesperrte Chats verraten sich nicht: Benachrichtigungen nur „Neue Nachricht“ bzw. „3 neue
+    Nachrichten“ ohne Absender, Inhalt, Bild und Antworten (Reaktionen gar nicht), nicht in der Zahl
+    am Reiter „Chats“, nicht in App-Shortcuts, Teilen-Zielen von Android und Widgets (auf den
+    Startbildschirm gezogene Shortcuts werden neutral und deaktiviert), nicht in der Suche über alle
+    Chats, bei markierten Nachrichten und Live-Standorten, nicht unter „Zuletzt“ beim Teilen und
+    Weiterleiten (dort erst nach „Gesperrte Chats zeigen“). Wie bei WhatsApp zeigt die **Anrufliste**
+    Anrufe weiter mit Namen – die Chatsperre sperrt keine Anrufe
+  - Gesperrt ist ein Chat auf allen eigenen Handys (Mehrgeräte-Abgleich); Backups nehmen die Sperre
+    mit, den Geheimcode nicht – nach dem Wiederherstellen steht „Gesperrte Chats“ wieder oben.
+    Verknüpfte Computer sehen gesperrte Chats gar nicht (ab Stufe 34 mit Hinweis)
 - **Online und zuletzt online** wie bei WhatsApp (gegenseitig): „online" heißt App geöffnet
 - Wer Profilbild/Banner und Info sieht: Alle, Meine Kontakte, Niemand – Änderungen wirken
   bei verbundenen Geräten sofort
@@ -703,6 +731,11 @@ Zu finden unter Einstellungen > Speicher und Daten > Speicher verwalten – wie 
   ist. Das letzte Ergebnis steht beim Öffnen sofort da
 
 ## Am Computer (MeshUp Desktop)
+
+- **Gesperrte Chats** gibt es am Computer nicht: Das Handy lässt sie aus Chatliste, Suche,
+  Benachrichtigungen, markierten Nachrichten, Live-Standorten und Weiterleiten heraus (für jeden
+  Computer); ab Funktionsstufe 34 steht über der Chatliste „Gesperrte Chats sind nur auf dem Handy
+  sichtbar“ – nicht, wenn sie am Handy ausgeblendet sind. Ein offener Chat, der gesperrt wird, schließt
 
 Download, Starten, Updates und das Protokoll zwischen Handy und Computer beschreibt
 [desktop/README.md](../desktop/README.md).
