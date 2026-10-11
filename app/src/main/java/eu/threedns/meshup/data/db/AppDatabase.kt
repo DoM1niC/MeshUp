@@ -10,7 +10,7 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 
 /** Aktuelle Schemaversion – auch für die Kontoübertragung (neuere Backups ablehnen). */
-const val DB_VERSION = 41
+const val DB_VERSION = 39
 
 /**
  * 11 → 12: Likes für Status (story_views.liked und likedAt). Von Hand statt als AutoMigration: nur zwei
@@ -385,15 +385,14 @@ val MIGRATION_SCHEDULED_MEDIA = Migration(37, 38) { connection ->
 }
 
 // ---------------------------------------------------------------- Chats sperren, Hintergrund je Chat
-// In sich geschlossener Block: 39 und 40 sind für parallele Zweige reserviert. Beim Zusammenführen nur die beiden Zahlen in
-// Migration(…) anpassen (ChatLockMigrationTest liest sie aus der Migration selbst).
+// In sich geschlossener Block (ChatLockMigrationTest liest die Versionen aus der Migration selbst).
 
 /**
- * 38 → 41: Chats sperren und Hintergrund je Chat – conversations.locked (data.ChatLocks, Standard: nicht gesperrt) und die neue,
+ * 38 → 39: Chats sperren und Hintergrund je Chat – conversations.locked (data.ChatLocks, Standard: nicht gesperrt) und die neue,
  * leere Tabelle chat_wallpapers (data.ChatWallpapers). Nur eine neue Spalte und eine neue Tabelle, keine Daten
  * (ChatLockMigrationTest vergleicht mit den Schema-Dateien).
  */
-val MIGRATION_CHAT_LOCK = Migration(38, 41) { connection ->
+val MIGRATION_CHAT_LOCK = Migration(38, 39) { connection ->
     connection.execSQL("ALTER TABLE `conversations` ADD COLUMN `locked` INTEGER NOT NULL DEFAULT 0")
     connection.execSQL(
         "CREATE TABLE IF NOT EXISTS `chat_wallpapers` (`conversationId` TEXT NOT NULL, `image` TEXT, `color` INTEGER, " +

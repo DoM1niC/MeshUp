@@ -18,8 +18,8 @@ import java.lang.reflect.Proxy
 /**
  * Migration für „Chats sperren“ und „Hintergrund je Chat“: eine neue Spalte conversations.locked und eine neue, leere Tabelle
  * chat_wallpapers – sonst nichts. Was sie ändert, muss genau den Unterschied zwischen den exportierten Schemata ergeben, sonst
- * lehnt Room die migrierte Datenbank beim Öffnen ab. Die Versionen kommen aus der Migration selbst (38 → 41, weil 39 und 40 für
- * parallele Zweige reserviert sind) – so bleibt der Test beim Umnummerieren gültig; fehlt die Schema-Datei der Ausgangsversion
+ * lehnt Room die migrierte Datenbank beim Öffnen ab. Die Versionen kommen aus der Migration selbst – so bleibt der Test beim
+ * Umnummerieren gültig; fehlt die Schema-Datei der Ausgangsversion
  * (vor dem Zusammenführen), vergleicht er mit der letzten vorhandenen davor.
  */
 class ChatLockMigrationTest {
