@@ -1823,7 +1823,8 @@ class Gateway {
     const network = ev.network || this.networkOf(ev.chatId, conn);
     const voice = kind === 'audio' && (!!m.voice || (OGG_VOICE_NETWORKS.has(network) && mime.startsWith('audio/ogg')));
     const from = conn?.name || null;
-    const picture = !lottie && (kind === 'image' || kind === 'sticker') && /^image\/(jpeg|png|webp)/.test(mime);
+    // Sticker-Bilder auch als PNG/APNG bzw. GIF (Discord) in die Nachricht; Lottie nie.
+    const picture = !lottie && (kind === 'image' || kind === 'sticker') && (/^image\/(jpeg|png|webp)/.test(mime) || (!!sticker && /^image\/(gif|apng)/.test(mime)));
     const meta = {
       uri: m.uri,
       name: lottie ? translate.LOTTIE_NAME : m.name || defaultMediaName(kind, mime),

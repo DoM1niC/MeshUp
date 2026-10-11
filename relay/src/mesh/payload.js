@@ -69,8 +69,8 @@ const CLASSES = {
   LocationRequestInfo: [f('until', 'long')],
   // Sticker (Payload.Message.sticker, StickerInfo in Payload.kt): das Medium reist wie ein Foto (image) bzw. als
   // Datei-Angebot (file). id = SHA-256 des Mediums als Hex (null = unbekannt, etwa ein Angebot aus dem Netz, das das
-  // Gateway nicht geholt hat); lottie = Datei-Angebot mit application/x-lottie+json. Netz-Chats: NetContent.sticker und
-  // stickerMeta (sticker.v1).
+  // Gateway nicht geholt hat); lottie = Datei-Angebot mit application/x-lottie+json; label = Beschreibung für Screenreader
+  // bzw. Ersatztext (als letztes Feld dazugekommen). Netz-Chats: NetContent.sticker und stickerMeta (sticker.v1).
   StickerInfo: [
     f('id', 'string', null),
     f('emoji', 'string', null),
@@ -79,6 +79,7 @@ const CLASSES = {
     f('packId', 'string', null),
     f('packName', 'string', null),
     f('publisher', 'string', null),
+    f('label', 'string', null),
   ],
   // Erwähnung „@Name“ in text (Payload.kt Mention): id = Kontoschlüssel bzw. in Netz-Chats Ghost-/Besitzer-ID, „*“ = alle;
   // start/length in UTF-16-Einheiten von text, samt „@“. Netz-Chats: NetContent.mentionSpans (mentions.v1).

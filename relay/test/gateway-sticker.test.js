@@ -5,8 +5,9 @@
  * Payload.Message.sticker (StickerInfo) – Kodierung wie in der App, Übersetzung (tolerant gegenüber abweichenden Feldern)
  * und der Weg durch das Gateway mit simulierter Bridge (fake-bridge.js) und simulierten App-Geräten (sim-device.js):
  *
- *  - aus dem Netz: WebP inline mit id (SHA-256) und am WebP erkannter Animation, Lottie als Datei-Angebot „sticker.json“ mit
- *    Standbild und Text „Sticker“, alte Lottie-Formate als Beschreibung, im Verlauf als Angebot mit sticker;
+ *  - aus dem Netz: WebP inline mit id (SHA-256) und am WebP erkannter Animation, PNG/APNG und GIF (Discord) ebenso, Lottie
+ *    (ohne size, wie die Bridge es schickt) als Datei-Angebot „sticker.json“ mit Standbild, wenn vorhanden, und Text
+ *    „Sticker“, alte Lottie-Formate als Beschreibung, im Verlauf als Angebot mit sticker; label in beide Richtungen;
  *  - aus MeshUp: sticker: true und media.kind „sticker“ (512 × 512) ohne Text, stickerMeta nur mit sticker.v1, Lottie
  *    abgelehnt; das Echo trägt den Sticker, wie das Gerät ihn schickte; caps.stickerSend kommt unverändert bei der App an.
  */
@@ -64,24 +65,38 @@ function animatedWebp(n = 40000) {
 const lottieJson = (n = 30000) => Buffer.from(JSON.stringify({ v: '5.5.2', fr: 60, ip: 0, op: 180, w: 512, h: 512, layers: [], pad: 'x'.repeat(n) }));
 const png = (n = 2000) => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), crypto.randomBytes(n)]);
 
+/** PNG-Chunk (Länge, Typ, Daten, CRC – die CRC prüft hier niemand). */
+function chunk(type, data) {
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length);
+  return Buffer.concat([len, Buffer.from(type, 'latin1'), data, Buffer.alloc(4)]);
+}
+
+/** PNG bzw. APNG (acTL vor dem ersten IDAT). */
+const pngFile = (animated, n = 5000) =>
+  Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', Buffer.alloc(13)), ...(animated ? [chunk('acTL', Buffer.alloc(8))] : []), chunk('IDAT', crypto.randomBytes(n)), chunk('IEND', Buffer.alloc(0))]);
+
+/** GIF, animiert mit Schleifen-Angabe (NETSCAPE2.0). */
+const gifFile = (animated, n = 5000) => Buffer.concat([Buffer.from('GIF89a', 'latin1'), Buffer.alloc(7), ...(animated ? [Buffer.from('!\xff\x0bNETSCAPE2.0', 'latin1')] : []), crypto.randomBytes(n)]);
+
 // ---------------------------------------------------------------- Kodierung und Übersetzung
 
 test('StickerInfo: Felder in der Reihenfolge der App, Standardwerte fehlen, sticker als letztes Feld der Nachricht', () => {
-  const full = { id: 'ab'.repeat(32), emoji: '😀', animated: true, lottie: true, packId: 'p1', packName: 'Katzen', publisher: 'Anna' };
+  const full = { id: 'ab'.repeat(32), emoji: '😀', animated: true, lottie: true, packId: 'p1', packName: 'Katzen', publisher: 'Anna', label: 'Winkende Katze' };
   const m = { $type: 'msg', id: 'm1', sentAt: 5, text: null, sharedStory: 's', sticker: full };
   const back = payload.decodePayload(payload.encodePayload(m));
   assert.deepEqual(back.sticker, full);
   // Reihenfolge der Schlüssel im CBOR (kotlinx schreibt in Deklarationsreihenfolge).
   const raw = cbor.decode(payload.encodePayload(m));
   assert.deepEqual(Object.keys(raw[1]).slice(-2), ['sharedStory', 'sticker']);
-  assert.deepEqual(Object.keys(raw[1].sticker), ['id', 'emoji', 'animated', 'lottie', 'packId', 'packName', 'publisher']);
+  assert.deepEqual(Object.keys(raw[1].sticker), ['id', 'emoji', 'animated', 'lottie', 'packId', 'packName', 'publisher', 'label']);
   // Byte für Byte wie kotlinx: msg {id, sentAt, sticker: StickerInfo(emoji = "😀", animated = true)}.
   const small = payload.encodePayload({ $type: 'msg', id: 'm', sentAt: 1, sticker: { emoji: '😀', animated: true } });
   const expected = '9f636d7367bf626964616d6673656e7441740167737469636b6572bf65656d6f6a6964f09f988068616e696d61746564f5ffffff';
   assert.equal(small.toString('hex'), expected);
   // StickerInfo() ganz ohne Angaben ist trotzdem ein Sticker (leere Map), fehlende Felder bekommen ihren Standard.
   const empty = payload.decodePayload(payload.encodePayload({ $type: 'msg', id: 'm', sentAt: 1, sticker: {} }));
-  assert.deepEqual(empty.sticker, { id: null, emoji: null, animated: false, lottie: false, packId: null, packName: null, publisher: null });
+  assert.deepEqual(empty.sticker, { id: null, emoji: null, animated: false, lottie: false, packId: null, packName: null, publisher: null, label: null });
   // Ohne Sticker bleibt die Nachricht bytegleich; als Byte-String (Netz-Ereignisse) ebenso lesbar.
   const plain = { $type: 'msg', id: 'm', sentAt: 1, image: webp(100) };
   assert.ok(payload.encodePayload(plain).equals(payload.encodePayload({ ...plain, sticker: null })));
@@ -92,8 +107,8 @@ test('StickerInfo: Felder in der Reihenfolge der App, Standardwerte fehlen, stic
 test('NetContent → StickerInfo: tolerant gegenüber sticker als Objekt, emojis als Liste, pack, Zahlen-IDs, fehlendem stickerMeta', () => {
   const media = { uri: 'mxc://b/s', kind: 'sticker', mime: 'image/webp', w: 512, h: 512 };
   // sticker.v1 wie gedacht.
-  assert.deepEqual(translate.stickerInfo({ type: 'msg', sticker: true, media, stickerMeta: { emoji: '😺', packId: 'p', packName: 'Katzen', publisher: 'Bea', animated: true } }), {
-    emoji: '😺', animated: true, packId: 'p', packName: 'Katzen', publisher: 'Bea',
+  assert.deepEqual(translate.stickerInfo({ type: 'msg', sticker: true, media, stickerMeta: { emoji: '😺', label: ' Katze  winkt ', packId: 'p', packName: 'Katzen', publisher: 'Bea', animated: true } }), {
+    emoji: '😺', animated: true, packId: 'p', packName: 'Katzen', publisher: 'Bea', label: 'Katze winkt',
   });
   // sticker als Objekt mit den Angaben, emojis als Liste, Paket als pack {id (Zahl), name}.
   assert.deepEqual(translate.stickerInfo({ type: 'msg', sticker: { emojis: ['👍', '🎉'], pack: { id: 1234567890123, name: '  Party  ' } }, media }), {
@@ -106,8 +121,10 @@ test('NetContent → StickerInfo: tolerant gegenüber sticker als Objekt, emojis
   // Lottie: am MIME erkannt, auch mit stickerMeta.lottie und JSON-MIME.
   assert.deepEqual(translate.stickerInfo({ type: 'msg', media: { uri: 'mxc://b/l', kind: 'file', mime: 'application/x-lottie+json' } }), { animated: true, lottie: true });
   assert.equal(translate.stickerInfo({ type: 'msg', sticker: true, stickerMeta: { lottie: true }, media: { ...media, mime: 'application/json' } }).lottie, true);
-  // Kein Sticker in MeshUp: WebM-Video, GIF, alte Lottie-Formate; ein gewöhnliches Bild.
-  for (const mime of ['video/webm', 'image/gif', 'video/lottie+json', 'application/was']) assert.equal(translate.stickerInfo({ type: 'msg', sticker: true, media: { ...media, mime } }), null, mime);
+  // Discord: PNG/APNG und GIF sind Sticker (animated aus stickerMeta).
+  for (const mime of ['image/png', 'image/apng', 'image/gif']) assert.deepEqual(translate.stickerInfo({ type: 'msg', sticker: true, stickerMeta: { animated: true, label: 'Wumpus' }, media: { ...media, mime } }), { animated: true, label: 'Wumpus' }, mime);
+  // Kein Sticker in MeshUp: WebM-Video, alte Lottie-Formate; ein gewöhnliches Bild.
+  for (const mime of ['video/webm', 'video/lottie+json', 'application/was']) assert.equal(translate.stickerInfo({ type: 'msg', sticker: true, media: { ...media, mime } }), null, mime);
   assert.equal(translate.stickerInfo({ type: 'msg', media: { ...media, kind: 'image' } }), null);
   // Alte animierte Formate bleiben eine Beschreibung; gzip nur an Stickern.
   assert.ok(translate.legacyAnimatedSticker({ mime: 'video/lottie+json' }));
@@ -119,6 +136,12 @@ test('NetContent → StickerInfo: tolerant gegenüber sticker als Objekt, emojis
   assert.ok(!translate.webpAnimated(webp(100)));
   assert.ok(!translate.webpAnimated(png(100)));
   assert.deepEqual(translate.stickerWithBytes({ emoji: '😀' }, anim), { emoji: '😀', id: sha256(anim), animated: true });
+  // APNG (acTL) und GIF mit Schleife sind animiert, PNG und GIF ohne nicht.
+  assert.ok(translate.imageAnimated(pngFile(true)));
+  assert.ok(!translate.imageAnimated(pngFile(false)));
+  assert.ok(translate.imageAnimated(gifFile(true)));
+  assert.ok(!translate.imageAnimated(gifFile(false)));
+  assert.equal(translate.stickerWithBytes({}, pngFile(true)).animated, true);
 });
 
 test('NetContent → Payload: Sticker ohne Text, Lottie mit „Sticker“, Beschreibung „😀 Sticker“ (auch Kompatibilitätsmodus)', () => {
@@ -143,12 +166,12 @@ test('NetContent → Payload: Sticker ohne Text, Lottie mit „Sticker“, Besch
 });
 
 test('Payload → NetContent: WebP-Sticker als sticker mit media.kind „sticker“, ohne Text, stickerMeta nur mit sticker.v1', () => {
-  const p = { $type: 'msg', id: 'm', sentAt: 1, text: 'überflüssig', replyTo: '$r:x', image: webp(100), imageWidth: 0, sticker: { id: 'ab'.repeat(32), emoji: '😀', packId: 'p1', packName: 'Meins', publisher: 'Ich', animated: false } };
+  const p = { $type: 'msg', id: 'm', sentAt: 1, text: 'überflüssig', replyTo: '$r:x', image: webp(100), imageWidth: 0, sticker: { id: 'ab'.repeat(32), emoji: '😀', packId: 'p1', packName: 'Meins', publisher: 'Ich', animated: false, label: 'Lachendes Gesicht' } };
   const uploaded = { uri: 'mxc://b/u', kind: 'image', mime: 'image/webp', name: 'sticker.webp', size: 112 };
   const c = translate.payloadToContent(p, uploaded, {});
   assert.deepEqual(c, { type: 'msg', sticker: true, replyTo: '$r:x', media: { uri: 'mxc://b/u', kind: 'sticker', mime: 'image/webp', name: 'sticker.webp', size: 112, w: 512, h: 512 } });
   const v1 = translate.payloadToContent(p, uploaded, { sticker: true });
-  assert.deepEqual(v1.stickerMeta, { emoji: '😀', packId: 'p1', packName: 'Meins', publisher: 'Ich' });
+  assert.deepEqual(v1.stickerMeta, { emoji: '😀', label: 'Lachendes Gesicht', packId: 'p1', packName: 'Meins', publisher: 'Ich' });
   assert.equal(translate.payloadToContent({ ...p, sticker: { animated: true } }, uploaded, { sticker: true }).stickerMeta.animated, true);
   assert.equal(translate.payloadToContent({ ...p, sticker: {} }, uploaded, { sticker: true }).stickerMeta, undefined, 'nichts anzugeben');
   // Kein WebP: als Foto mit Bildunterschrift.
@@ -227,16 +250,17 @@ test('Aus dem Netz: WebP inline mit id und Animation, Lottie als Angebot mit Sta
   assert.ok(ctx.hello.features.includes('sticker.v1'), 'sticker.v1 im NetHello');
 
   // 1) Statisches WebP mit stickerMeta: inline, id = SHA-256, ohne Text (auch wenn die Bridge das Emoji als Text schickt).
+  // w/h ist bei WhatsApp die Anzeigegröße (190) – das Gateway reicht sie durch, wie sie ist.
   const still = webp(30000);
   const e1 = incoming(ctx, {
     sticker: true, text: '😀',
-    media: { uri: ctx.bridge.addMedia(still, 'image/webp'), kind: 'sticker', mime: 'image/webp', size: still.length, w: 512, h: 512 },
-    stickerMeta: { emoji: '😀', packId: 'pack-1', packName: 'Smileys', publisher: 'WhatsApp', animated: false },
+    media: { uri: ctx.bridge.addMedia(still, 'image/webp'), kind: 'sticker', mime: 'image/webp', size: still.length, w: 190, h: 190 },
+    stickerMeta: { emoji: '😀', label: 'Lachendes Gesicht', packId: 'pack-1', packName: 'Smileys', publisher: 'WhatsApp' },
   });
   const m1 = await message(ctx.a, e1);
   assert.ok(m1.image.equals(still));
-  assert.deepEqual([m1.imageWidth, m1.imageHeight, m1.text, m1.file], [512, 512, null, null]);
-  assert.deepEqual(m1.sticker, { id: sha256(still), emoji: '😀', animated: false, lottie: false, packId: 'pack-1', packName: 'Smileys', publisher: 'WhatsApp' });
+  assert.deepEqual([m1.imageWidth, m1.imageHeight, m1.text, m1.file], [190, 190, null, null]);
+  assert.deepEqual(m1.sticker, { id: sha256(still), emoji: '😀', animated: false, lottie: false, packId: 'pack-1', packName: 'Smileys', publisher: 'WhatsApp', label: 'Lachendes Gesicht' });
   assert.equal((await message(ctx.d1, e1)).sticker.id, sha256(still), 'auch das Zweitgerät');
 
   // 2) Animiertes WebP ohne stickerMeta (Bridge-Link 1.1): animated am VP8X erkannt.
@@ -260,7 +284,7 @@ test('Aus dem Netz: WebP inline mit id und Animation, Lottie als Angebot mit Sta
   assert.equal(m3.image, null);
   assert.deepEqual([m3.file.name, m3.file.mime, m3.file.size, m3.file.width, m3.text], ['sticker.json', 'application/x-lottie+json', json.length, 512, 'Sticker']);
   assert.ok(m3.file.thumbnail.equals(thumb), 'Standbild als Vorschau');
-  assert.deepEqual(m3.sticker, { id: null, emoji: '🐱', animated: true, lottie: true, packId: null, packName: 'Katzen', publisher: null });
+  assert.deepEqual(m3.sticker, { id: null, emoji: '🐱', animated: true, lottie: true, packId: null, packName: 'Katzen', publisher: null, label: null });
   assert.ok(!ctx.bridge.mediaGets.some((g) => g.uri === lottieUri), 'erst auf Abruf geholt');
   assert.ok((await ctx.filesA.download(m3.file)).equals(json), 'Lottie-JSON ladbar');
 
@@ -282,6 +306,52 @@ test('Aus dem Netz: WebP inline mit id und Animation, Lottie als Angebot mit Sta
   const e7 = incoming(ctx, { sticker: true, stickerMeta: { lottie: true }, media: { uri: ctx.bridge.addMedia(json2, 'application/json', { noSize: true }), kind: 'sticker', mime: 'application/json' } });
   const m7 = await message(ctx.a, e7);
   assert.deepEqual([m7.file?.name, m7.file?.mime, m7.file?.size, m7.sticker?.lottie, m7.text], ['sticker.json', 'application/x-lottie+json', json2.length, true, 'Sticker']);
+});
+
+test('Aus dem Netz: Lottie wie die Bridge es schickt (ohne size, ohne Vorschaubild) und Discord-Sticker als PNG/APNG/GIF', async (t) => {
+  const ctx = await setup(t);
+  // 1) Lottie ohne size und ohne thumb (die Größe nennt erst der erste media.chunk): live ganz geholt, Angebot ohne Vorschau.
+  const json = lottieJson(120000);
+  const lottieUri = ctx.bridge.addMedia(json, 'application/x-lottie+json', { noSize: true });
+  const e1 = incoming(ctx, { sticker: true, media: { uri: lottieUri, kind: 'sticker', mime: 'application/x-lottie+json', w: 512, h: 512 }, stickerMeta: { emoji: '🐻', label: 'Bär winkt', lottie: true, animated: true } });
+  const m1 = await message(ctx.a, e1);
+  assert.equal(m1.image, null);
+  assert.deepEqual([m1.file?.name, m1.file?.mime, m1.file?.size, m1.file?.thumbnail, m1.text], ['sticker.json', 'application/x-lottie+json', json.length, null, 'Sticker']);
+  assert.deepEqual(m1.sticker, { id: null, emoji: '🐻', animated: true, lottie: true, packId: null, packName: null, publisher: null, label: 'Bär winkt' });
+  const get = ctx.bridge.mediaGets.find((g) => g.uri === lottieUri);
+  assert.equal(get.max, 2 * 1024 * 1024, 'Grenze 2 MiB beim Holen');
+  assert.ok((await ctx.filesA.download(m1.file)).equals(json), 'aus dem Speicher des Gateways ladbar');
+  // 2) Lottie ohne size, aber größer als 2 MiB: Abruf scheitert an der Grenze → Beschreibung.
+  const huge = Buffer.alloc(2 * 1024 * 1024 + 10, 0x20);
+  const e2 = incoming(ctx, { sticker: true, media: { uri: ctx.bridge.addMedia(huge, 'application/x-lottie+json', { noSize: true }), kind: 'sticker', mime: 'application/x-lottie+json' }, stickerMeta: { emoji: '🐘', lottie: true } });
+  const m2 = await message(ctx.a, e2);
+  assert.deepEqual([m2.text, m2.file, m2.sticker], ['🐘 Sticker', null, null]);
+  // 3) Discord: PNG, APNG und GIF inline als Sticker; animated aus stickerMeta bzw. am Bild erkannt.
+  for (const [mime, bytes, meta, animated] of [
+    ['image/png', pngFile(false), {}, false],
+    ['image/png', pngFile(true), {}, true],
+    ['image/gif', gifFile(true), { animated: true, label: 'Wumpus tanzt' }, true],
+  ]) {
+    const e = incoming(ctx, { sticker: true, media: { uri: ctx.bridge.addMedia(bytes, mime), kind: 'sticker', mime, size: bytes.length, w: 160, h: 160 }, stickerMeta: meta });
+    const m = await message(ctx.a, e);
+    assert.ok(m.image?.equals(bytes), mime);
+    assert.deepEqual([m.sticker?.id, m.sticker?.animated, m.sticker?.label, m.text, m.imageWidth], [sha256(bytes), animated, meta.label ?? null, null, 160], mime);
+  }
+  // 4) Video-Sticker (WebM) bleiben ein Medium ohne sticker.
+  const webm = crypto.randomBytes(3000);
+  const e4 = incoming(ctx, { sticker: true, media: { uri: ctx.bridge.addMedia(webm, 'video/webm'), kind: 'sticker', mime: 'video/webm', size: webm.length } });
+  const m4 = await message(ctx.a, e4);
+  assert.deepEqual([m4.sticker, m4.image, m4.file?.mime], [null, null, 'video/webm']);
+  // 5) Verlauf: Lottie ohne Größe wird eine Beschreibung (kein Angebot ohne Größe, nichts geholt).
+  const bfUri = ctx.bridge.addMedia(lottieJson(100), 'application/x-lottie+json', { noSize: true });
+  ctx.bridge.emitDurable('net.backfill', { chatId: ctx.chatId, forward: true, events: [
+    { network: 'whatsapp', chatId: ctx.chatId, eventId: `$bfl1:${SERVER}`, sender: ctx.ghostId, at: Date.now() - 60000, silent: true,
+      inner: { type: 'msg', sticker: true, media: { uri: bfUri, kind: 'sticker', mime: 'application/x-lottie+json' }, stickerMeta: { emoji: '🐻', lottie: true } } },
+  ] });
+  const bf = await ctx.a.waitFor((p) => p.$type === 'net-bf' && p.events.some((e) => e.eventId === `$bfl1:${SERVER}`), 5000, 'Verlauf');
+  const old = payload.decodePayload(bf.payload.events[0].inner);
+  assert.deepEqual([old.text, old.file, old.sticker], ['🐻 Sticker', null, null]);
+  assert.ok(!ctx.bridge.mediaGets.some((g) => g.uri === bfUri));
 });
 
 test('Verlauf: Sticker als Angebot mit sticker (ohne id, nichts geholt), Vorschaubild dabei', async (t) => {
@@ -316,7 +386,7 @@ test('Aus MeshUp: Sticker an die Bridge (sticker, media.kind, stickerMeta mit st
 
   // 1) Statischer Sticker inline (WebP), Text wird nicht mitgeschickt.
   const still = webp(15000);
-  const info = { id: sha256(still), emoji: '😀', packId: 'mein-paket', packName: 'Meine Sticker', publisher: 'A' };
+  const info = { id: sha256(still), emoji: '😀', packId: 'mein-paket', packName: 'Meine Sticker', publisher: 'A', label: 'Lachendes Gesicht' };
   const m1 = { $type: 'msg', id: 'txn-st', sentAt: Date.now(), text: 'nicht mitschicken', image: still, imageWidth: 512, imageHeight: 512, replyTo: '$x:bridge.meshup.invalid', sticker: info };
   ctx.a.send(ctx.B, { $type: 'net-send', chatId: ctx.chatId, txn: m1.id, inner: payload.encodePayload(m1) });
   await until(() => ctx.bridge.sent.some((s) => s.txn === 'txn-st'), 5000, 'net.send Sticker');
@@ -325,13 +395,13 @@ test('Aus MeshUp: Sticker an die Bridge (sticker, media.kind, stickerMeta mit st
   assert.equal(s1.inner.text, undefined);
   assert.deepEqual([s1.inner.media.kind, s1.inner.media.mime, s1.inner.media.w, s1.inner.media.h, s1.inner.media.name, s1.inner.replyTo], ['sticker', 'image/webp', 512, 512, 'sticker.webp', '$x:bridge.meshup.invalid']);
   // Der CBOR-Decoder liefert Objekte ohne Prototyp.
-  assert.deepEqual({ ...s1.inner.stickerMeta }, { emoji: '😀', packId: 'mein-paket', packName: 'Meine Sticker', publisher: 'A' });
+  assert.deepEqual({ ...s1.inner.stickerMeta }, { emoji: '😀', label: 'Lachendes Gesicht', packId: 'mein-paket', packName: 'Meine Sticker', publisher: 'A' });
   assert.ok(ctx.bridge.uploaded.find((u) => u.uri === s1.inner.media.uri).bytes.equals(still));
   // Echo an D1: der Sticker, wie A ihn geschickt hat.
   const echo1 = await ctx.d1.waitFor((p) => p.$type === 'net-ev' && p.txn === 'txn-st' && p.fromMe, 5000, 'Echo Sticker');
   const e1 = payload.decodePayload(echo1.payload.inner);
   assert.ok(e1.image.equals(still));
-  assert.deepEqual([e1.sticker.id, e1.sticker.emoji, e1.sticker.packName, e1.text], [info.id, '😀', 'Meine Sticker', null]);
+  assert.deepEqual([e1.sticker.id, e1.sticker.emoji, e1.sticker.packName, e1.sticker.label, e1.text], [info.id, '😀', 'Meine Sticker', 'Lachendes Gesicht', null]);
 
   // 2) Animierter Sticker als Datei-Angebot vom Gerät.
   const anim = animatedWebp(700 * 1024);
@@ -365,6 +435,20 @@ test('Bridge ohne sticker.v1: Sticker geht als sticker mit media.kind „sticker
   await until(() => ctx.bridge.sent.some((s) => s.txn === 'txn-old'), 5000, 'net.send');
   const s = ctx.bridge.sent.find((x) => x.txn === 'txn-old');
   assert.deepEqual([s.inner.sticker, s.inner.media.kind, s.inner.media.mime, s.inner.stickerMeta], [true, 'sticker', 'image/webp', undefined]);
+  // Netz ohne Sticker: Die Bridge schickt ein Bild, das Echo kommt ohne sticker und mit media.kind „image“ – die anderen
+  // eigenen Geräte sehen trotzdem den Sticker, wie das Gerät ihn schickte.
+  let original = null;
+  ctx.bridge.once('send', (b) => {
+    original = { ...b.inner, media: { ...b.inner.media } };
+    b.inner = { type: 'msg', media: { ...b.inner.media, kind: 'image' } };
+  });
+  const m2 = { $type: 'msg', id: 'txn-img', sentAt: Date.now(), image: still, imageWidth: 512, imageHeight: 512, sticker: { emoji: '🙃', label: 'Kopfstand' } };
+  ctx.a.send(ctx.B, { $type: 'net-send', chatId: ctx.chatId, txn: m2.id, inner: payload.encodePayload(m2) });
+  const echo = await ctx.d1.waitFor((p) => p.$type === 'net-ev' && p.txn === 'txn-img' && p.fromMe, 5000, 'Echo als Bild');
+  assert.equal(original.sticker, true, 'an die Bridge ging ein Sticker');
+  const e2 = payload.decodePayload(echo.payload.inner);
+  assert.ok(e2.image.equals(still));
+  assert.deepEqual([e2.sticker?.emoji, e2.sticker?.label, e2.text], ['🙃', 'Kopfstand', null]);
   // Aus dem Netz ohne stickerMeta: trotzdem ein Sticker mit id.
   const e = incoming(ctx, { sticker: true, media: { uri: ctx.bridge.addMedia(still, 'image/webp'), kind: 'sticker', mime: 'image/webp', size: still.length, w: 512, h: 512 } });
   const got = await message(ctx.a, e);
