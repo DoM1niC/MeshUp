@@ -57,10 +57,11 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   bei „Einmal ansehen“ „Geöffnet“; in Gruppen je Mitglied („Gelesen von“, „Zugestellt an“, „Noch
   nicht zugestellt“). „Abgespielt“ meldet der Empfänger nur mit Lesebestätigungen. Dazu der
   **Zustellweg** je Empfänger mit Symbol: „über WLAN“, „über Bluetooth“, „über Mesh-Node
-  (Internet)“, „über feste Adresse“ oder „über andere Geräte weitergereicht (2 Stationen), zuletzt
-  über Bluetooth“ – wem das Handy den Umschlag direkt übergeben hat, weiß es selbst; kam er
-  weitergereicht an, meldet der Empfänger Weg und Stationen verschlüsselt zurück (ältere Versionen
-  nicht – dann gilt die eigene Angabe, ohne beides steht nichts da)
+  (Internet)“, „über feste Adresse“, „über andere Geräte weitergereicht (2 Stationen), zuletzt
+  über Bluetooth“ oder „im Postfach des Mesh-Nodes abgelegt“ – wem das Handy den Umschlag direkt
+  übergeben hat, weiß es selbst; kam er weitergereicht oder aus dem Postfach an, meldet der
+  Empfänger Weg und Stationen verschlüsselt zurück (ältere Versionen nicht – dann gilt die eigene
+  Angabe, ohne beides steht nichts da)
 - Tipp-Anzeige, Ungelesen-Trenner, Datums-Chips, Entwürfe, Anheften, Stummschalten, Favoriten;
   beim Scrollen schwebt oben das Datum der obersten Nachricht (wie bei Element X, auch am Computer)
 - **Textformatierung wie bei WhatsApp**, mit derselben Auszeichnung: `*fett*`, `_kursiv_`,
@@ -827,15 +828,28 @@ Download, Starten, Updates und das Protokoll zwischen Handy und Computer beschre
   „Verbunden über WLAN – wird gerade zugestellt“, „Ben wurde vor 3 Min. per Push geweckt – kommt
   an, sobald sich das Handy meldet“, „Ben ist nicht per Push weckbar – kommt an, sobald Ben
   MeshUp öffnet oder ein anderes Gerät sie mitbringt“, „Kein Internet – wartet auf ein Gerät in
-  der Nähe“, Mesh-Node aus bzw. nicht erreichbar. Der Mesh-Node bewahrt nichts auf, er vermittelt
-  nur Tunnel zwischen Geräten, die gerade online sind. Dieselben Gründe stehen je Empfänger in der
+  der Nähe“, Mesh-Node aus bzw. nicht erreichbar, „Im Postfach des Mesh-Nodes von Ben abgelegt –
+  kommt an, sobald sich das Handy dort meldet“. Dieselben Gründe stehen je Empfänger in der
   Nachrichteninfo (auch am Computer); die Dienst-Benachrichtigung führt bei „Nachrichten für
   andere“ zur Erklärung
+- **Postfach auf dem Mesh-Node** (Einstellungen > Verbindungen, Standard an): Ist ein Kontakt eine
+  Minute lang nicht erreichbar – oder schläft die eigene App gleich ein –, legt MeshUp seine
+  Nachrichten verschlüsselt im Postfach des Mesh-Nodes ab, an dem sein Handy hängt (sein Node oder
+  als Gast); das zählt als ✓ wie „an ein Gerät übergeben“. Der Node weckt ihn, er holt beim
+  Verbinden ab, und der Node löscht sofort; ✓✓ kommt mit seiner Zustellmeldung. Gilt für Text,
+  Fotos, Sprachnachrichten und Steuernachrichten in Einzelchats und Gruppen (je Gerät des Empfängers
+  ein Umschlag, nie doppelt zugestellt), nicht für Status und große Dateien. Umgekehrt holt MeshUp
+  beim Verbinden mit dem eigenen Node und nach einem Weckruf ab, was für einen selbst dort liegt.
+  Kontakte bekommen dafür im Profil ein Ablage-Token nur für sie; blockierte nicht mehr. Der Node
+  sieht keine Inhalte und speichert keine Absender, nur Größe und Zeitpunkt unter einer
+  Postfach-Kennung (und die eigene Push-Adresse, um zu wecken) – Einzelheiten unter
+  [relay/README.md](../relay/README.md#postfach)
 - **Mesh-Nodes** (Standard `mesh-node1.3xd.eu`): Kontakte über das Internet erreichen, wenn
   WLAN und Bluetooth nicht reichen. Der Node vermittelt nur Tunnel zwischen zwei Geräten,
   darin läuft die normale Noise-Verbindung; er sieht keine Inhalte. Gespeichert wird nur das
   freiwillige Verzeichnis (Prüfsummen von Telefonnummern bzw. E-Mail-Adressen, siehe
-  [relay/README.md](../relay/README.md#verzeichnis-kontakte-finden)). Eigene Nodes lassen sich
+  [relay/README.md](../relay/README.md#verzeichnis-kontakte-finden)) und – wo der Betreiber es
+  anbietet – das Postfach (verschlüsselte Umschläge bis zur Abholung). Eigene Nodes lassen sich
   eintragen, der Server liegt unter [`relay/`](../relay/). Kontakte mit einem anderen Node bleiben
   erreichbar: Die Apps nennen einander ihre Nodes (QR-Code, Profil, Gruppen), und wo es keinen
   gemeinsamen gibt, verbindet sich MeshUp bei Bedarf kurz als Gast mit dem Node des Kontakts

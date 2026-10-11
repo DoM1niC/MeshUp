@@ -14,7 +14,18 @@ zurück zur [README](../README.md).
 - **Mesh-Nodes und Push** sehen Metadaten: Der Node weiß, welche Schlüssel gerade verbunden
   sind und wer wen beobachtet, der Push-Server, dass ein Gerät geweckt wird – mit FCM also
   Google (über das Token, ohne Absender) und der Mesh-Node, der den Weckruf weiterreicht.
-  Inhalte sieht niemand davon. Geht die App als Gast an den Node eines Kontakts, sieht dieser
+  Inhalte sieht niemand davon.
+- **Postfach auf dem Mesh-Node:** Damit bewahrt ein Node Nachrichten auf – Ende-zu-Ende-verschlüsselt,
+  bis zur Abholung, höchstens einige Tage (`mesh-node1.3xd.eu`: 7 Tage, 200 MB insgesamt). Er speichert
+  je Umschlag dessen Kopf (ID, Empfänger-Tag, Zeiten – wer den öffentlichen Schlüssel des Empfängers
+  kennt, kann prüfen, wem er gilt), Größe, Zeitpunkt und eine Kurzform des Absender-Labels, je
+  Postfach die Kennung, den Besitzer als HMAC und die Push-Adresse des Besitzers. Absenderschlüssel und
+  Inhalte speichert er nicht; im Betrieb sieht er – wie bei Tunneln –, welcher angemeldete Schlüssel
+  ablegt und abholt. Wer das nicht möchte, schaltet das Postfach unter Einstellungen > Verbindungen ab
+  (das eigene wird dann geschlossen, Kontakte erfahren es); Nachrichten an solche Kontakte warten wie
+  bisher beim Absender. Der Node bietet es nur an, wenn der Betreiber es einschaltet. Ein Postfach ist
+  kein Server-Konto: Fällt der Node aus oder läuft die Aufbewahrung ab, liegt die Nachricht weiter im
+  Postausgang des Absenders und geht direkt, sobald beide erreichbar sind. Geht die App als Gast an den Node eines Kontakts, sieht dieser
   fremde Node die eigene IP-Adresse und mit wem sie dort einen Tunnel will (nur diese Kontakte,
   nicht die übrige Kontaktliste). Alles lässt sich unter Einstellungen > Verbindungen abschalten,
   Gastverbindungen einzeln („Nodes von Kontakten nutzen“).

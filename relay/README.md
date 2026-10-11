@@ -2,15 +2,17 @@
 
 Verbindet MeshUp-Geräte über Netzgrenzen hinweg (Internet, Mobilfunk), wenn sie sich nicht
 direkt per WLAN oder Bluetooth finden. Der Node vermittelt verschlüsselte Tunnel zwischen zwei
-Geräten; darin läuft die normale Ende-zu-Ende-Verbindung der App. Nachrichten, Kontakte oder
-Gerätelisten legt er nicht ab.
+Geräten; darin läuft die normale Ende-zu-Ende-Verbindung der App. Kontakte oder Gerätelisten legt er
+nicht ab, Nachrichten nur mit dem [Postfach](#postfach) – Ende-zu-Ende-verschlüsselt, bis zur Abholung.
 
 **Was er speichert:** seinen eigenen Schlüssel (`identity.json`) und – nur wenn Nutzer es in der
 App einschalten – das freiwillige [Verzeichnis](#verzeichnis-kontakte-finden) (`directory.json`):
 Prüfsummen von Telefonnummern bzw. E-Mail-Adressen mit dem MeshUp-Schlüssel dazu, damit andere
 ihre Kontakte aus dem Adressbuch finden. Wer das als Betreiber nicht möchte, startet den Node mit
 `--directory off`; dann speichert er außer seinem Schlüssel nichts. Mit `--stats-port` kommt die
-[öffentliche Statistik](#öffentliche-statistik) dazu (`stats.json`: nur Zähler).
+[öffentliche Statistik](#öffentliche-statistik) dazu (`stats.json`: nur Zähler), mit `--mailbox on` das
+[Postfach](#postfach) (`mailbox/`: verschlüsselte Umschläge für gerade nicht erreichbare Empfänger, höchstens
+einige Tage).
 
 Standard-Node der App: `mesh-node1.3xd.eu:47480`.
 
@@ -30,8 +32,9 @@ node src/index.js … --fcm-port 47482  # FCM-Weckrufe auf 127.0.0.1:47482 (sieh
 node src/index.js … --ws-port 47483 --fcm-hosts mesh-node1.3xd.eu --wake-hosts push-gateway.messenger.3dns.eu,ntfy.sh
                                       # WebSocket für den Browser auf 127.0.0.1:47483, Weckrufe für ihn
 node src/index.js … --stats-port 47484 # öffentliche Statistik auf 127.0.0.1:47484 (/stats, /stats.json)
+node src/index.js … --mailbox on      # Postfach (data/mailbox), Grenzen siehe „Postfach“
 ./deploy/install.sh router            # nach /opt/meshup_relay, systemd-Dienst meshup-relay
-curl -s http://127.0.0.1:47481        # {"name":"mesh-node1","clients":…,"tunnels":…,"pending":…,"ws":…,"wake":{…},"directory":…,"fcm":{…}}
+curl -s http://127.0.0.1:47481        # {"name":"mesh-node1","clients":…,"tunnels":…,"pending":…,"ws":…,"wake":{…},"mailbox":{…},"directory":…,"fcm":{…}}
 ```
 
 Keine Abhängigkeiten, Node.js ≥ 22. Tests: `npm test` (der Abgleich der Argon2id-Vektoren mit
@@ -48,7 +51,9 @@ Seite für alle: **https://mesh-node1.3xd.eu/stats** (Caddy, siehe [deploy/meshu
   Tunnel und weitergereichte Daten heute; die letzten 24 Stunden (Höchststand verbundener Geräte, aufgebaute
   Tunnel je Stunde) und 30 Tage (verschiedene Geräte, Daten je Tag); Summen seit Beginn der Zählung
   (Anmeldungen, Tunnel, Daten, Verzeichnis-Abfragen, Weckrufe, Rekord gleichzeitig); Laufzeit,
-  Arbeitsspeicher, Einträge im Verzeichnis und was der Node anbietet.
+  Arbeitsspeicher, Einträge im Verzeichnis und was der Node anbietet. Mit Postfach: Umschläge darin und belegter
+  Platz (Höchststand der Viertelstunde), heute und insgesamt abgelegt bzw. abgeholt – nur Gesamtwerte, keine
+  Kennungen, keine Größen einzelner Postfächer.
 - **Nicht gezeigt und nicht gespeichert:** IP-Adressen, Schlüssel, Kontakte, Push-Adressen, Inhalte. Verschiedene
   Geräte je Tag zählt der Node über eine Kurzform des Schlüssels (HMAC mit einem täglich neuen Zufallswert, nur im
   Arbeitsspeicher); in `stats.json` landet nur die Anzahl. Nach einem Neustart zählt sie daher für den Rest des
@@ -98,6 +103,10 @@ und solche mit `--directory off` ignorieren sie. Ältere Apps kennen sie nicht u
 **Weckrufe** (nur mit `"wake"` in `features`; Nachricht 2 nennt dann auch `wake: {hosts: […]}`):
 `{t:"wake", push, ref}` → `{t:"woken", ref, status, retryAfter?}`, siehe
 [Weckrufe für den Browser](#weckrufe-für-den-browser). Ältere Nodes ignorieren die Nachricht.
+
+**Postfach** (nur mit `"mbox"` in `features`; Nachricht 2 nennt dann `mbox: {v, max, days, wake}`):
+`mbox-open`, `mbox-close`, `mbox-fetch`, `mbox-ack`, `mbox-put`, siehe [Postfach](#postfach). Ältere Nodes
+ignorieren die Nachrichten, ältere Apps schicken sie nie.
 
 ## WebSocket (MeshUp im Browser)
 
@@ -151,6 +160,121 @@ App – POST mit Inhalt `wake`, `TTL: 60`, `Urgency: high`, ohne Weiterleitungen
 im Speicher): je Teilnehmer 12 und je Push-Adresse 6 Weckrufe pro Minute, 600 insgesamt; dieselbe Adresse
 binnen 3 s noch einmal (zweiter Tab) bekommt das Ergebnis des ersten. Der Node sieht dabei die Push-Adresse
 des Handys (wie bei FCM ohnehin das Token), speichert und protokolliert aber nichts davon.
+
+## Postfach
+
+Bisher wartete eine Nachricht an ein schlafendes oder ausgeschaltetes Handy im Postausgang des Absenders, bis beide
+zugleich erreichbar waren – ging der Absender vorher offline, kam nichts an. Mit `--mailbox on` legt der Absender, was er
+nicht zustellen kann, im **Postfach des Nodes ab, an dem der Empfänger hängt** (dessen eigener Node, sonst als Gast);
+der Node weckt den Empfänger, der holt beim Verbinden ab, bestätigt, und der Node löscht sofort (`src/mailbox.js`).
+Danach laufen Quittung und Lesebestätigungen wie gewohnt. Was die App dazu tut: [Funktionen](../docs/funktionen.md#netz),
+[So funktioniert es](../docs/so-funktioniert-es.md#postfach-auf-dem-mesh-node).
+
+**Abgelegt werden nur Umschläge der App** – Text, Fotos, Sprachnachrichten und Steuernachrichten, wie sie ohnehin durchs
+Mesh reisen (höchstens 768 KiB, Ende-zu-Ende-verschlüsselt mit Noise_X an den Empfängerschlüssel, der Absender steckt
+verschlüsselt darin), keine Status. Große Dateien laufen weiter direkt zwischen den Geräten.
+
+### Protokoll
+
+| Gerät → Node | Node → Gerät |
+|---|---|
+| `{t:"mbox-open", id, key, push?, revoked?, ref}` – Postfach einrichten bzw. erneuern (bei jedem Verbinden) | `{t:"mbox-opened", ref, ok, count, bytes, wake, expires}` bzw. `{ok:false, error:"taken"\|"full"\|"invalid"}` |
+| `{t:"mbox-close", ref}` – eigenes Postfach samt Inhalt löschen | `{t:"mbox-closed", ref, removed}` |
+| `{t:"mbox-fetch", after?, afterAt?, ref}` – abholen, weiter nach dem zuletzt gelieferten | `{t:"mbox-item", ref, id, at, env}` … `{t:"mbox-fetched", ref, count, more, busy?, retryAfter?}` |
+| `{t:"mbox-ack", ids, ref}` – verarbeitet, sofort löschen | `{t:"mbox-acked", ref, removed}` |
+| `{t:"mbox-put", id, label, token, env, wake?, ref}` – Umschlag (Base64) ablegen | `{t:"mbox-stored", ref, status, wake?, retryAfter?}` |
+| | `{t:"mbox-new", count}` – an den verbundenen Besitzer, sobald etwas abgelegt wurde |
+
+`status`: `stored`, `duplicate` (dieselbe Umschlag-ID liegt schon da), `denied` (Token falsch oder gesperrt), `gone`
+(Postfach unbekannt), `full` (ein Kontingent erschöpft), `too-large`, `invalid` (kein gültiger Umschlag: Version,
+Größe, ID passt nicht zum Inhalt, abgelaufen), `limited` (zu viele, mit `retryAfter` in s). `wake` sagt dem Absender,
+ob der Node den Empfänger weckt – sonst weckt der Absender weiter selbst. Ein Umschlag bis 768 KiB passt als Base64 in
+eine Nachricht der Steuerverbindung (höchstens 1,25 MiB); abgeholt wird in Runden zu höchstens 16 Umschlägen bzw.
+1,5 MiB.
+
+### Postfach-Kennung und Ablage-Token
+
+- **Kennung statt Schlüssel:** Der Empfänger meldet sich mit seinem Schlüssel an (wie immer) und richtet ein Postfach
+  mit einer Kennung `id` (16 Byte) und einem Postfach-Schlüssel `key` (32 Byte) ein. Beides leitet die App aus einem
+  eigenen Geheimnis und dem Schlüssel des Nodes ab (HMAC-SHA256, `MeshUp-mailbox-id/1` bzw. `MeshUp-mailbox-key/1`) –
+  je Node verschieden, ohne Bezug zum eigenen Schlüssel. Abgelegt wird an die Kennung; wem das Postfach gehört, merkt
+  sich der Node nur als HMAC mit eigenem Geheimnis (`owner`), damit nur der Besitzer abholt, bestätigt und schließt.
+- **Token je Kontakt:** Die App gibt jedem Kontakt – nur Ende-zu-Ende-verschlüsselt, im Profil und im Node-Hinweis
+  (`Payload.Nodes`) – Kennung, ein Label (16 Byte, HMAC aus dem Geheimnis, dem Node und dem Kontakt) und das Token
+  `HMAC-SHA256(key, "MeshUp-mailbox-token/1" ‖ label)` (16 Byte). Der Node prüft es mit `key`, ohne die Kontakte zu
+  kennen: Er sieht beim Ablegen nur ein Label, keinen Namen und keinen Schlüssel des Absenders im Postfach.
+- **Sperren:** Blockiert der Empfänger einen Kontakt, nennt die App beim nächsten Einrichten dessen Label in `revoked`
+  – ab dann `denied`. Ein neuer Postfach-Schlüssel (neues Geheimnis, etwa nach einer Neuinstallation) macht alle Token
+  ungültig; die Kontakte bekommen mit dem nächsten Hinweis neue. Wechselt nur die Kennung desselben Besitzers, zieht der
+  Inhalt mit um.
+- **Warum so:** Fremde ohne Token können nichts ablegen (der Node nimmt nur gültige Token an), ein einzelner Kontakt
+  füllt höchstens sein eigenes Kontingent, und Sperren geht je Kontakt, ohne dass der Node die Kontaktliste, ihre Größe
+  oder Namen erfährt; die Token entstehen in der App ohne Rückfrage beim Node. Gemeinsamer Testvektor:
+  `test/mailbox.test.js` und `app/src/test/…/mesh/MailboxKeysTest.kt`.
+
+### Grenzen (Kommandozeile, Standard)
+
+| Schalter | Standard | |
+|---|---|---|
+| `--mailbox on\|off` | **aus** | im Code aus, im systemd-Beispiel an (siehe unten) |
+| `--mailbox-days` | 7 | Aufbewahrung höchstens (danach gelöscht; ein Umschlag läuft ohnehin nach 14 Tagen ab) |
+| `--mailbox-mb` | 200 | alle Postfächer zusammen |
+| `--mailbox-box-mb`, `--mailbox-box-items` | 20, 300 | je Postfach |
+| `--mailbox-sender-mb`, `--mailbox-sender-items` | 8, 100 | je Absender-Label in einem Postfach – ein Kontakt kann es nicht allein füllen |
+| `--mailbox-envelope-kb` | 768 | ein Umschlag (höchstens 768) |
+| `--mailbox-boxes` | 10 000 | Postfächer |
+
+Dazu (in `src/mailbox.js`, nur im Speicher): 60 Ablagen und 60 Abholungen je Verbindung und Minute, 64 MB abgelegt je
+Adresse (IPv6 je /64) und Tag, höchstens 16 MB gleichzeitig abgeholt, aber noch nicht ans Netz übergeben. Ist etwas
+voll, antwortet der Node `full` und verdrängt nichts – der Umschlag bleibt beim Absender und geht direkt, sobald es geht.
+Postfächer ohne Erneuerung verfallen nach 30 Tagen samt Inhalt.
+
+**Warum im Code aus:** Mit dem Postfach bewahrt ein Node erstmals Nachrichten auf (verschlüsselt, bis zur Abholung).
+Das soll jeder Betreiber bewusst einschalten – es gehört in seine Datenschutzerklärung, und der Platz muss da sein. Auf
+`mesh-node1.3xd.eu` ist es an (`deploy/meshup-relay.service`).
+
+### Wecken
+
+Nennt der Besitzer beim Einrichten seine Push-Adresse und darf der Node dorthin wecken ([Weckrufe für den
+Browser](#weckrufe-für-den-browser): `--wake-hosts`, eigene FCM-Adressen über `--fcm-hosts`), weckt der Node ihn nach
+einer Ablage – sofort (höchstens alle 30 s), dann nach 2, 10 und 30 Minuten, 2, 6 und alle 12 Stunden, solange Weckendes
+wartet und er nicht verbunden ist; abgeholt fängt der Plan von vorn an. Bestätigungen (`wake: false`) wecken nie. Ist
+der Besitzer gerade verbunden, bekommt er statt eines Weckrufs `mbox-new`. 404/410 vom Push-Dienst: Adresse vergessen,
+bis er eine neue nennt. Weckt der Node nicht (keine erlaubte Adresse), sagt er das dem Absender (`wake: false`) – dann
+weckt der wie bisher selbst.
+
+### Gespeichert
+
+Unter `<data>/mailbox/` (systemd: `/var/lib/meshup_relay/mailbox`, Verzeichnisse 0700, Dateien 0600, atomar: temporäre
+Datei, fsync, umbenennen):
+
+| Datei | Inhalt |
+|---|---|
+| `boxes.json` | je Postfach: Kennung, `owner` (HMAC des Schlüssels), Postfach-Schlüssel und Push-Adresse versiegelt (XOR bzw. ChaCha20-Poly1305 mit einem Schlüssel aus dem privaten Schlüssel des Nodes – die Datei allein verrät sie nicht), gesperrte Labels, Ablauf (auf Tage gerundet) |
+| `<Kennung>/<Umschlag-ID>.mbx` | ein Umschlag: `MBX1` ‖ u16 Länge ‖ Kopf als JSON (`at` Ablage, `exp` Löschung, `from` = HMAC des Labels, 8 Byte, nur für die Kontingente, `wake`) ‖ der Umschlag, wie die App ihn schickte |
+
+Beim Start fallen Abgelaufenes, halb Geschriebenes (`.tmp`), Kaputtes und Verzeichnisse ohne Postfach weg; eine
+unlesbare `boxes.json` wird beiseitegelegt (ihre Umschläge sind dann verwaist). Andere Dateien im Ordner bleiben
+unberührt. Plattenbedarf höchstens `--mailbox-mb` plus wenige Kilobyte.
+
+### Datenschutz – was der Node sieht
+
+- **Gespeichert:** je Umschlag dessen Kopf (Umschlag-ID, Empfänger-Tag, Quittungs-Hash, Zeiten – aus dem Tag lässt sich
+  mit dem öffentlichen Schlüssel prüfen, wem er gilt), Größe, Zeitpunkt der Ablage und eine Kurzform des
+  Absender-Labels; je Postfach die Kennung, der Besitzer als HMAC und, falls genannt, die Push-Adresse. Keine Inhalte,
+  keine Absenderschlüssel, keine IP-Adressen. Nach der Abholung wird sofort gelöscht, sonst nach `--mailbox-days`.
+- **Im Betrieb (wie bei Tunneln):** welcher angemeldete Schlüssel ablegt und abholt – also, dass zwei Geräte einander
+  schreiben, was der Node bei Tunneln ohnehin sieht – und die IP-Adressen der Verbindungen. Protokolliert wird davon
+  nichts (keine Kennungen, Labels, Schlüssel oder Adressen; nur Anzahlen beim Start und Fehler ohne Bezug).
+- **Statistik und Status:** öffentlich nur Gesamtwerte (Umschläge im Postfach, belegter Platz, abgelegt/abgeholt);
+  `curl -s http://127.0.0.1:47481` zeigt unter `mailbox` Postfächer, Umschläge, Bytes und Zähler.
+
+### Einrichten auf dem Router
+
+Die Unit im Repo startet mit `--mailbox on --mailbox-days 7 --mailbox-mb 200`; `StateDirectory=meshup_relay` legt den
+Ordner an (der flüchtige Benutzer schreibt dort). Vor dem Einspielen prüfen, dass unter `/var/lib` 200 MB frei sind
+(`df -h /var/lib`). Danach im Log „Postfach an (… Postfächer, … Umschläge …)“, im Status `"mailbox":{…}`. Abschalten:
+`--mailbox off` – der Ordner bleibt dann liegen und kann gelöscht werden (`rm -r /var/lib/meshup_relay/mailbox`).
 
 ## Verzeichnis (Kontakte finden)
 
