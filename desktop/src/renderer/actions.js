@@ -461,7 +461,12 @@ function infoDirectEls(m, r) {
   ];
 }
 
-/** Gruppe: Abschnitte „Abgespielt von“/„Geöffnet von“, „Gelesen von“, „Zugestellt an“, „Ausstehend“. */
+/** Titel eines Abschnitts der Nachrichteninfo wie in der App: Symbol des Stands und Text in der Akzentfarbe über der Gruppe. */
+function infoHead(kind, title) {
+  return h('div', { class: 'list-label msginfo-head' }, infoIcon(kind), h('span', {}, title));
+}
+
+/** Gruppe: Abschnitte „Abgespielt von“/„Geöffnet von“, „Gelesen von“, „Zugestellt an“, „Ausstehend“ – je Titel und Gruppe. */
 function infoGroupEls(m, r) {
   const extra = infoExtra(m);
   const stage = (x) => (extra && x.opened ? extra : x.read ? 'read' : x.delivered ? 'delivered' : 'pending');
@@ -471,14 +476,14 @@ function infoGroupEls(m, r) {
     { kind: 'delivered', title: t('info_delivered_to'), time: (x) => infoTime(x.delivered) },
     { kind: 'pending', title: t('info_pending'), time: infoPending },
   ].filter(Boolean);
-  const out = sections
-    .map((s) => {
-      const list = r.receipts.filter((x) => stage(x) === s.kind);
-      if (!list.length) return null;
-      return h(
+  const out = sections.flatMap((s) => {
+    const list = r.receipts.filter((x) => stage(x) === s.kind);
+    if (!list.length) return [];
+    return [
+      infoHead(s.kind, s.title),
+      h(
         'div',
         { class: 'info-card msginfo-card' },
-        h('div', { class: 'msginfo-head' }, infoIcon(s.kind), h('span', {}, s.title)),
         list.map((x) =>
           h(
             'div',
@@ -487,10 +492,11 @@ function infoGroupEls(m, r) {
             h('div', { class: 'info-body' }, h('div', { class: 'info-name' }, x.name), h('div', { class: 'info-sub' }, s.time(x)), s.kind === 'pending' ? infoPendingDetails(x) : infoRoute(x)),
           ),
         ),
+        // Wie Nachrichten ohne Server reisen: als Hinweis-Zeile der Gruppe (SettingsNote in der App).
         s.kind === 'pending' && list.some((x) => x.pending) ? infoExplain() : null,
-      );
-    })
-    .filter(Boolean);
+      ),
+    ];
+  });
   return out.length ? out : [h('div', { class: 'info-card msginfo-card' }, h('div', { class: 'info-sub' }, t('no_receipts')))];
 }
 
@@ -525,22 +531,26 @@ function infoNetEls(m, r, chat) {
       const list = receipts.filter((x) => stage(x) === s.kind).sort((a, b) => (s.time(b) || 0) - (s.time(a) || 0));
       const unknown = s.kind === 'read' && net.readByUnknown;
       if (!list.length && !unknown) continue;
-      out.push(
-        h(
-          'div',
-          { class: 'info-card msginfo-card' },
-          h('div', { class: 'msginfo-head' }, infoIcon(s.kind), h('span', {}, s.title)),
-          list.map((x) =>
-            h('div', { class: 'info-row' }, avatar(x.avatarId, 40, x.name, x.key), h('div', { class: 'info-body' }, h('div', { class: 'info-name' }, x.name), h('div', { class: 'info-sub' }, infoTime(s.time(x))))),
+      out.push(infoHead(s.kind, s.title));
+      if (list.length) {
+        out.push(
+          h(
+            'div',
+            { class: 'info-card msginfo-card' },
+            list.map((x) =>
+              h('div', { class: 'info-row' }, avatar(x.avatarId, 40, x.name, x.key), h('div', { class: 'info-body' }, h('div', { class: 'info-name' }, x.name), h('div', { class: 'info-sub' }, infoTime(s.time(x))))),
+            ),
           ),
-          unknown ? h('div', { class: 'info-sub msginfo-unknown' }, t('info_read_by_unknown')) : null,
-        ),
-      );
+        );
+      }
+      // Wie in der App unter der Gruppe: Gelesen haben (auch) andere, die das Netz nicht nennt.
+      if (unknown) out.push(h('div', { class: 'info-sub msginfo-unknown' }, t('info_read_by_unknown')));
     }
     out.push(h('div', { class: 'info-card msginfo-card' }, row('sent', t('info_sent'), infoTime(net.sent))));
   }
+  // Was das Netz nicht meldet: Hinweise unter den Gruppen wie in der App.
   const hints = (net.hints || []).map((x) => MeshDelivery.netHintText(x, label, t)).filter(Boolean);
-  if (hints.length) out.push(h('div', { class: 'info-card msginfo-card msginfo-hints' }, hints.map((text) => h('div', { class: 'msginfo-hint' }, icon('info'), h('span', {}, text)))));
+  if (hints.length) out.push(h('div', { class: 'msginfo-hints' }, hints.map((text) => h('div', { class: 'msginfo-hint' }, icon('info'), h('span', {}, text)))));
   return out;
 }
 
@@ -553,7 +563,7 @@ async function renderMessageInfoPanel(panel) {
     closePanel();
     return;
   }
-  const fill = (children) => panel.replaceChildren(panelHead(t('message_info')), h('div', { class: 'panel-body msginfo' }, infoPreviewEl(m), children));
+  const fill = (children) => panel.replaceChildren(panelHead(t('message_info')), h('div', { class: 'panel-body msginfo info-list' }, infoPreviewEl(m), children));
   if (!panel.querySelector('.msginfo')) fill([h('div', { class: 'spinner center' })]);
   try {
     const r = await api.rpc('info', { message: id });

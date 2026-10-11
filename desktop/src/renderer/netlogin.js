@@ -119,8 +119,8 @@ const MeshNetLogin = (() => {
   };
   const ready = (fields) => fields.every((f) => ((values[f.id] || '').trim() ? matches(f, values[f.id]) : f.optional));
 
-  /** Inhalt des Dialogs je Schritt. */
-  function body(a) {
+  /** Inhalt des Dialogs je Schritt; Knöpfe des Schritts (etwa „Weiter“) kommen in [actions] – unten neben „Abbrechen“. */
+  function body(a, actions) {
     const step = a?.step;
     if (a?.error && !step) return [h('p', { class: 'netlogin-error' }, a.error)];
     if (!step) return [h('p', { class: 'netlogin-wait' }, t('netlogin_waiting'))];
@@ -165,7 +165,7 @@ const MeshNetLogin = (() => {
       }
       refresh();
       if (sent) out.push(h('p', { class: 'netlogin-wait' }, t('netlogin_waiting')));
-      out.push(h('div', { class: 'buttons' }, button));
+      actions.push(button);
     } else if (step.type === 'complete') {
       out.push(h('p', {}, t('netlogin_done', { name: a.name })));
     } else {
@@ -196,12 +196,14 @@ const MeshNetLogin = (() => {
     // Formular: nicht neu aufbauen, solange der Schritt bleibt (sonst verlöre das Eingabefeld den Fokus).
     const key = a?.step ? `${a.process}|${a.step.step}|${a.step.type}|${a.step.display?.data || ''}|${a.error || ''}|${sent}` : `wait|${a?.error || ''}`;
     if (overlay && overlay.dataset.key === key) return;
+    const actions = [];
+    const content = body(a, actions);
     const dialog = h(
       'div',
       { class: 'dialog netlogin', role: 'dialog' },
       h('h3', {}, t('netlogin_title', { name })),
-      ...body(a),
-      h('div', { class: 'buttons' }, h('button', { class: finished ? 'primary' : '', onclick: close }, t(finished ? 'netlogin_close' : 'cancel'))),
+      ...content,
+      h('div', { class: 'buttons' }, h('button', { class: finished ? 'primary' : '', onclick: close }, t(finished ? 'netlogin_close' : 'cancel')), actions),
     );
     const next = h('div', { class: 'overlay', 'data-key': key, onclick: (e) => e.target === next && !a?.step?.type?.startsWith('user') && close() }, dialog);
     if (overlay) overlay.replaceWith(next);
