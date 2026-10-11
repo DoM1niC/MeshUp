@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Speicher verwalten: Deutsch. Englisch (Standard) in values. -->
+<resources>
+    <!-- Einstellungen > Speicher und Daten -->
+    <string name="storage_manage">Speicher verwalten</string>
+    <string name="storage_manage_summary">Medien je Chat prüfen und löschen, Zwischenspeicher leeren</string>
+
+    <!-- Belegung oben -->
+    <string name="storage_app_used">MeshUp belegt %1$s</string>
+    <string name="storage_device_used">%1$s von %2$s auf dem Gerät belegt</string>
+    <string name="storage_legend_media">MeshUp-Medien</string>
+    <string name="storage_legend_app">MeshUp sonstiges</string>
+    <string name="storage_legend_other">Apps und sonstiges</string>
+    <string name="storage_legend_free">Frei</string>
+    <string name="storage_scanning">Wird gezählt …</string>
+    <string name="storage_size_gb">%1$.1f GB</string>
+
+    <!-- Elemente prüfen und löschen -->
+    <string name="storage_review">Elemente prüfen und löschen</string>
+    <string name="storage_large">Größer als 5 MB</string>
+    <string name="storage_forwarded">Weitergeleitet</string>
+    <plurals name="storage_items">
+        <item quantity="one">%1$d Element · %2$s</item>
+        <item quantity="other">%1$d Elemente · %2$s</item>
+    </plurals>
+    <plurals name="storage_item_count">
+        <item quantity="one">%1$d Element</item>
+        <item quantity="other">%1$d Elemente</item>
+    </plurals>
+    <string name="storage_chats">Chats</string>
+    <string name="storage_no_media">Keine Medien auf diesem Gerät</string>
+
+    <!-- Zwischenspeicher -->
+    <string name="storage_caches">Zwischenspeicher</string>
+    <string name="storage_caches_footer">Entsteht bei Bedarf neu – Karten und Profilbilder aus Netzen brauchen dafür eine Verbindung. Geteiltes, das noch gesendet wird, Backups und Mehrgeräte-Vorschauen bleiben.</string>
+    <string name="storage_cache_tiles">Kartenkacheln</string>
+    <string name="storage_cache_net_avatars">Profilbilder aus Netzen</string>
+    <string name="storage_cache_previews">Vorschaubilder</string>
+    <string name="storage_cache_temp">Temporäre Dateien</string>
+    <string name="storage_clear">Leeren</string>
+    <string name="storage_clear_title">%1$s leeren?</string>
+    <string name="storage_clear_text">%1$s werden gelöscht und bei Bedarf neu erstellt.</string>
+    <string name="storage_freed">%1$s freigegeben</string>
+
+    <!-- Medien eines Chats bzw. der Auswahl -->
+    <string name="storage_sort">Sortieren</string>
+    <string name="storage_sort_newest">Neueste</string>
+    <string name="storage_sort_oldest">Älteste</string>
+    <string name="storage_sort_largest">Größte</string>
+    <string name="storage_select_all">Alle auswählen</string>
+    <string name="storage_clear_selection">Auswahl aufheben</string>
+    <plurals name="storage_selected">
+        <item quantity="one">%1$d ausgewählt</item>
+        <item quantity="other">%1$d ausgewählt</item>
+    </plurals>
+    <string name="storage_delete">Löschen</string>
+    <plurals name="storage_delete_title">
+        <item quantity="one">%1$d Element löschen?</item>
+        <item quantity="other">%1$d Elemente löschen?</item>
+    </plurals>
+    <string name="storage_delete_text">%1$s werden nur auf diesem Gerät gelöscht. Die Nachrichten bleiben im Chat: Fotos als Platzhalter, Videos und Dateien lassen sich von Geräten, die sie noch haben, erneut laden.</string>
+    <string name="storage_photo">Foto</string>
+    <string name="storage_voice">Sprachnachricht</string>
+</resources>

@@ -72,6 +72,7 @@ import androidx.compose.material.icons.outlined.PhonelinkSetup
 import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.SettingsInputAntenna
 import androidx.compose.material.icons.outlined.Sos
+import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Tune
@@ -942,6 +943,13 @@ private fun StoragePage() {
     val relay by remember { container.db.envelopes().observeRelayStats() }.collectAsStateWithLifecycle(null)
     val scope = rememberCoroutineScope()
     var relayDialog by remember { mutableStateOf(false) }
+    val nav = LocalNavigator.current
+    // „Speicher verwalten“ wie bei WhatsApp: Medien je Chat, Größer als 5 MB, Zwischenspeicher (ui.storage).
+    SettingsGroup {
+        ClickRow(Icons.Outlined.Storage, stringResource(R.string.storage_manage), stringResource(R.string.storage_manage_summary)) {
+            nav.open(eu.threedns.meshup.ui.nav.ManageStorage)
+        }
+    }
     SettingsGroup(stringResource(R.string.settings_mesh_relay)) {
     SwitchRow(
         Icons.Outlined.Inventory2,

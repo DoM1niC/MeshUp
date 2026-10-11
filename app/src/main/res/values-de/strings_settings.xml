@@ -30,7 +30,7 @@
     <string name="settings_connections">Verbindungen</string>
     <string name="settings_connections_summary">WLAN, Bluetooth, Hintergrund und Push</string>
     <string name="settings_storage">Speicher und Daten</string>
-    <string name="settings_storage_summary">Mesh-Weiterleitung, Speicher für andere</string>
+    <string name="settings_storage_summary">Speicher verwalten, Mesh-Weiterleitung</string>
     <string name="settings_help">Hilfe</string>
     <string name="settings_help_summary">Über MeshUp, Version, Updates, Quelltext</string>
 

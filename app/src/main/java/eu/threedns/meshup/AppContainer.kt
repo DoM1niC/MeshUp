@@ -269,6 +269,17 @@ class AppContainer(val app: Application) {
     /** Räumt einmal am Tag verwaiste Dateien und alte entschlüsselte Kopien auf. */
     val janitor = eu.threedns.meshup.data.StorageJanitor(app, db) { transfers }
 
+    /** „Speicher verwalten“: Medien je Chat, Löschen nur auf diesem Gerät, Zwischenspeicher. */
+    val storageUsage by lazy {
+        eu.threedns.meshup.storage.StorageUsage(
+            app,
+            db,
+            { transfers },
+            appScope,
+            eu.threedns.meshup.storage.StorageCaches(app, db) { mediaPrep.busy },
+        )
+    }
+
     val tcp = TcpTransport(app, engine) { settings.settings.value.manualPeers }
     val ble = BleTransport(app, engine)
 

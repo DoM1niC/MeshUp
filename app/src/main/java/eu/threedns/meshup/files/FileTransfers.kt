@@ -482,6 +482,29 @@ class FileTransfers(
     }
 
     /**
+     * „Speicher verwalten“: die Blöcke dieser Datei auf diesem Gerät löschen (samt entschlüsselter Kopie). Sie gilt danach als
+     * „nicht geladen“ – wie nach einem Backup ohne Videos – und lädt auf Wunsch neu von Geräten, die sie noch haben; Nachricht
+     * und Vorschaubild bleiben. Liefert die freigegebenen Bytes.
+     */
+    suspend fun discardLocal(fileId: String): Long = withContext(Dispatchers.IO) {
+        val meta = dao.get(fileId) ?: return@withContext 0L
+        // Erst aus dem Speicher, damit kein laufender Download das alte Bitfeld zurückschreibt.
+        active.remove(fileId)?.let {
+            it.wanted = false
+            it.playhead = -1
+        }
+        inflight.remove(fileId)
+        meters.remove(fileId)
+        val blocks = File(meta.path)
+        val open = openDir(fileId)
+        val freed = blocks.length() + (open.listFiles()?.sumOf { it.length() } ?: 0L)
+        db.storage().resetFile(fileId)
+        blocks.delete()
+        open.deleteRecursively()
+        freed
+    }
+
+    /**
      * Entschlüsselte Kopie im Cache — zum Anzeigen oder Öffnen mit anderen Apps. Sie geht mit der Datei ([delete]); ungenutzte
      * räumt [cleanOpenCopies] nach einem Tag weg (jede Nutzung zählt neu).
      */

@@ -30,7 +30,7 @@
     <string name="settings_connections">Connections</string>
     <string name="settings_connections_summary">Wi-Fi, Bluetooth, background and push</string>
     <string name="settings_storage">Storage and data</string>
-    <string name="settings_storage_summary">Mesh relay, storage for others</string>
+    <string name="settings_storage_summary">Manage storage, mesh relay</string>
     <string name="settings_help">Help</string>
     <string name="settings_help_summary">About MeshUp, version, updates, source code</string>
 

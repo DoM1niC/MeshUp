@@ -161,6 +161,14 @@ data class Backup(val restoreOnly: Boolean = false) : NavKey
 @Serializable
 data class MediaGallery(val conversationId: String, val title: String) : NavKey
 
+/** „Speicher verwalten“ (Einstellungen > Speicher und Daten): Belegung, Medien je Chat, Zwischenspeicher. */
+@Serializable
+data object ManageStorage : NavKey
+
+/** Medien in „Speicher verwalten“ zum Löschen: [filter] = storage.StorageFilter.encode (ein Chat, größer als 5 MB, weitergeleitet). */
+@Serializable
+data class StorageMedia(val filter: String, val title: String) : NavKey
+
 /** „Markierte Nachrichten“ – aus allen Chats oder nur aus [conversationId]. */
 @Serializable
 data class Starred(val conversationId: String? = null) : NavKey

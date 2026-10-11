@@ -1379,8 +1379,9 @@ private fun ImageContent(row: MessageRow, overlayMeta: Boolean, maxWidth: Dp, on
         if (animated != null) {
             GifImage(animated, playing, Modifier.matchParentSize())
             if (!playing) GifPlayBadge(Modifier.align(Alignment.Center))
-        } else if (image == null && ChatRepository.isUnsent(m)) {
-            // Nie vorbereitet und ohne lesbares Vorschaubild: wenigstens zeigen, dass hier ein Foto hingehört.
+        } else if (image == null && (ChatRepository.isUnsent(m) || m.mediaPath == null)) {
+            // Nie vorbereitet und ohne lesbares Vorschaubild bzw. auf diesem Gerät gelöscht („Speicher verwalten“, Backup ohne die
+            // Datei): wenigstens zeigen, dass hier ein Foto hingehört.
             Icon(
                 Icons.Outlined.BrokenImage,
                 null,
