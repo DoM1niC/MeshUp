@@ -74,7 +74,7 @@
     <string name="story_caption_hint">Add a caption…</string>
     <string name="story_text_tool">Text</string>
     <string name="story_draw_tool">Draw</string>
-    <string name="story_emoji_tool">Emoji</string>
+    <string name="story_emoji_tool">Emojis and stickers</string>
     <string name="story_rotate">Rotate</string>
     <string name="story_undo">Undo</string>
     <string name="story_text_size">Text size</string>

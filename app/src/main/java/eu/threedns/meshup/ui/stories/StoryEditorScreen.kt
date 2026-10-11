@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import android.graphics.Bitmap
 import android.graphics.Matrix
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -78,9 +79,11 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -132,6 +135,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.common.MediaItem
@@ -148,21 +152,42 @@ import eu.threedns.meshup.data.StoryPrivacy
 import eu.threedns.meshup.files.ClipRange
 import eu.threedns.meshup.files.VideoTrim
 import eu.threedns.meshup.ui.chat.EmojiPickerSheet
+import eu.threedns.meshup.ui.chat.StickerTabActions
 import eu.threedns.meshup.ui.chat.VideoTrimDialog
 import eu.threedns.meshup.ui.components.rememberEmoticonTyping
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
+import eu.threedns.meshup.ui.nav.StickerEditor
 import eu.threedns.meshup.ui.nav.StoryPrivacySettings
 import eu.threedns.meshup.ui.theme.LightSystemBarIcons
 import eu.threedns.meshup.ui.theme.MeshTheme
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 private enum class EditMode { NONE, TEXT, DRAW }
 
 /**
- * Status-Editor wie bei WhatsApp: Foto oder Video, darauf Text und Emojis (verschieben, mit zwei Fingern
+ * Was im Editor entsteht – im ViewModel des Eintrags, nicht in remember: „Sticker erstellen“ öffnet einen eigenen
+ * Bildschirm, und danach sind Bild, Ebenen und Striche noch da. [stickers]: geladene Bilder der Sticker-Ebenen nach ID;
+ * [creatingSince]: seit wann ein Sticker für diesen Status erstellt wird (null = keiner).
+ */
+internal class StoryDraft : ViewModel() {
+    var bitmap by mutableStateOf<Bitmap?>(null)
+    var aspect by mutableStateOf<Float?>(null)
+    var videoMs by mutableLongStateOf(0L)
+    val overlays = mutableStateListOf<StoryOverlay>()
+    val strokes = mutableStateListOf<StoryStroke>()
+    var nextId by mutableIntStateOf(1)
+    val stickers = mutableStateMapOf<String, Bitmap>()
+    var creatingSince: Long? = null
+    /** Zuletzt gewählter Reiter im Fach (0 Emoji, 1 Sticker). */
+    var pickerTab = 0
+}
+
+/**
+ * Status-Editor wie bei WhatsApp: Foto oder Video, darauf Text, Emojis und Sticker (verschieben, mit zwei Fingern
  * vergrößern und drehen – der zweite Finger darf irgendwo liegen –, zum Löschen auf den Papierkorb ziehen),
  * Zeichnen mit Farben. Beim Senden wird alles ins Foto bzw. ins Video eingebrannt, genau wie in der Vorschau.
  *
@@ -189,15 +214,20 @@ fun StoryEditorScreen(
     // „Auch als WhatsApp-Status“ (P6): vorbelegt laut Einstellung unter Verbundene Netze.
     var alsoNet by rememberSaveable { mutableStateOf(settings.netStatusDefault) }
     val uri = remember(uriString) { Uri.parse(uriString) }
+    val work: StoryDraft = viewModel { StoryDraft() }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
-    var bitmap by remember { mutableStateOf<Bitmap?>(null) }
-    var aspect by remember { mutableStateOf<Float?>(null) }
+    var bitmap by work::bitmap
+    var aspect by work::aspect
     // Video: Länge, gewählter Ausschnitt (übersteht Drehen und Neustart), Zuschnitt offen bzw. schon einmal angeboten.
-    var videoMs by remember { mutableLongStateOf(0L) }
+    var videoMs by work::videoMs
     var clip by rememberSaveable(stateSaver = ClipSaver) { mutableStateOf<ClipRange?>(null) }
     var trimming by rememberSaveable { mutableStateOf(false) }
     var trimOffered by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(uri) {
+        // Zurück aus „Sticker erstellen“: schon geladen (ein gedrehtes Foto bliebe sonst nicht gedreht).
+        if (aspect != null) return@LaunchedEffect
         if (video) {
             val info = withContext(Dispatchers.IO) { container.compressor.probe(uri) }
             aspect = info?.let { if (it.height > 0) it.width.toFloat() / it.height else null } ?: (9f / 16f)
@@ -219,12 +249,12 @@ fun StoryEditorScreen(
         }
     }
 
-    val overlays = remember { mutableStateListOf<StoryOverlay>() }
-    val strokes = remember { mutableStateListOf<StoryStroke>() }
+    val overlays = work.overlays
+    val strokes = work.strokes
     var drawing by remember { mutableStateOf<List<Offset>?>(null) }
     var mode by remember { mutableStateOf(EditMode.NONE) }
     var editingId by remember { mutableStateOf<Int?>(null) }
-    var nextId by remember { mutableIntStateOf(1) }
+    var nextId by work::nextId
     var drawColor by remember { mutableIntStateOf(StoryOverlayStyle.COLORS[2]) }
     // Bildunterschrift: Emoticons wie „:)“ beim Tippen zu Emojis wie im Eingabefeld des Chats; geteilter Text bleibt.
     val caption = rememberEmoticonTyping(settings.emoticons, initialCaption, maxLength = Stories.MAX_TEXT)
@@ -261,6 +291,27 @@ fun StoryEditorScreen(
         if (selectedId == id) selectedId = null
     }
 
+    /** Sticker [id] aus der eigenen Sammlung als neue Ebene – wie ein Emoji, nur größer. */
+    fun addSticker(id: String) {
+        scope.launch {
+            val image = work.stickers[id] ?: container.stickers.image(id)
+            if (image == null) {
+                Toast.makeText(context, R.string.sticker_error_unavailable, Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            work.stickers[id] = image
+            overlays.add(StoryOverlay(nextId, "", android.graphics.Color.WHITE, emoji = false, y = 0.4f, sticker = id))
+            selectedId = nextId++
+        }
+    }
+
+    // Zurück aus „Sticker erstellen“: Der dort gespeicherte Sticker kommt gleich aufs Bild.
+    LaunchedEffect(Unit) {
+        val since = work.creatingSince ?: return@LaunchedEffect
+        work.creatingSince = null
+        container.stickers.lastSaved.value?.takeIf { it.at >= since }?.let { addSticker(it.id) }
+    }
+
     BackHandler(enabled = mode != EditMode.NONE) {
         mode = EditMode.NONE
         editingId = null
@@ -273,15 +324,19 @@ fun StoryEditorScreen(
     fun send() {
         val list = overlays.toList()
         val lines = strokes.toList()
+        val stickers = list.mapNotNull { it.sticker }.distinct()
+        val images = stickers.mapNotNull { id -> work.stickers[id]?.let { id to it } }.toMap()
+        // Wie gesendete Sticker: nach vorn in „Zuletzt benutzt“ (auch wenn der Editor gleich zu ist).
+        container.appScope.launch { container.stickers.markUsed(stickers) }
         // Ungekürzt samt Erwähnungen – das Repository kürzt den Text und rückt die Bereiche mit (Stories.outgoingMentions).
         val text = caption.finish().takeIf { it.isNotBlank() }
         val mentions = caption.mentions
         val net = alsoNet && netTarget != null
         if (video) {
-            vm.postVideo(uri, renderVideoOverlay(aspect ?: (9f / 16f), list, lines), text, alsoNet = net, clip = clip, mentions = mentions)
+            vm.postVideo(uri, renderVideoOverlay(aspect ?: (9f / 16f), list, lines, images), text, alsoNet = net, clip = clip, mentions = mentions)
         } else {
             val base = bitmap ?: return
-            vm.postImage(renderStoryImage(base, list, lines), text, alsoNet = net, mentions = mentions)
+            vm.postImage(renderStoryImage(base, list, lines, images), text, alsoNet = net, mentions = mentions)
         }
         // Mehrere geteilte Fotos/Videos: das nächste im eigenen Editor, sonst zurück.
         val next = queue.firstOrNull()
@@ -339,7 +394,7 @@ fun StoryEditorScreen(
                                 snapped = null
                             },
                             onTap = { id ->
-                                if (overlays.firstOrNull { it.id == id }?.emoji == false) {
+                                if (overlays.firstOrNull { it.id == id }?.isText == true) {
                                     editingId = id
                                     mode = EditMode.TEXT
                                 }
@@ -399,6 +454,7 @@ fun StoryEditorScreen(
                             key(o.id) {
                                 OverlayItem(
                                     overlay = o,
+                                    sticker = o.sticker?.let { work.stickers[it] },
                                     mediaSize = mediaSize,
                                     // Über dem Papierkorb blass: Loslassen löscht.
                                     faded = o.id == movingId && StoryLayers.overTrash(o),
@@ -605,6 +661,22 @@ fun StoryEditorScreen(
             },
             onDismiss = { emojiPicker = false },
             properties = ModalBottomSheetProperties(isAppearanceLightStatusBars = false, isAppearanceLightNavigationBars = lightSheet),
+            // Reiter „Sticker“ wie im Chat: Antippen legt ihn aufs Bild, „Erstellen“ kommt danach gleich mit drauf.
+            stickers = StickerTabActions(
+                onSend = { sticker ->
+                    emojiPicker = false
+                    addSticker(sticker.id)
+                },
+                onCreate = { picked ->
+                    emojiPicker = false
+                    work.creatingSince = System.currentTimeMillis()
+                    nav.open(StickerEditor(picked.toString()))
+                },
+                onMessage = { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() },
+                pickLabel = R.string.sticker_add,
+            ),
+            initialTab = work.pickerTab,
+            onTab = { work.pickerTab = it },
         )
     }
 }
@@ -652,13 +724,18 @@ private val LAYER_MIN_TOUCH = 48.dp
 private val SNAP_DISTANCE = 8.dp
 
 /**
- * Ein Text bzw. Emoji: bei Maßstab 1 gesetzt (Schrift und Zeilenbreite relativ zur Bildbreite), mit der Mitte an
+ * Ein Text, Emoji bzw. Sticker: bei Maßstab 1 gesetzt (Schrift und Zeilenbreite relativ zur Bildbreite), mit der Mitte an
  * (x, y); Größe und Drehung kommen als Ebene darüber – genau wie beim Einbrennen in [drawStoryOverlays]. Gesten hat
  * die Ebene selbst keine, die liegen auf der ganzen Editorfläche ([detectLayerGestures]). [onMeasured] meldet die
- * ungedrehte Größe bei Maßstab 1 für den Treffer-Test – samt Hervorhebung, die rundherum Platz bekommt.
+ * ungedrehte Größe bei Maßstab 1 für den Treffer-Test – samt Hervorhebung, die rundherum Platz bekommt. [sticker]: das
+ * Bild einer Sticker-Ebene (noch nicht geladen: nichts).
  */
 @Composable
-private fun OverlayItem(overlay: StoryOverlay, mediaSize: IntSize, faded: Boolean, onMeasured: (IntSize) -> Unit) {
+private fun OverlayItem(overlay: StoryOverlay, sticker: Bitmap?, mediaSize: IntSize, faded: Boolean, onMeasured: (IntSize) -> Unit) {
+    if (overlay.sticker != null) {
+        if (sticker != null) StickerLayer(overlay, sticker, mediaSize, faded, onMeasured)
+        return
+    }
     val density = LocalDensity.current
     val fontPx = StoryOverlayStyle.fontPx(overlay.emoji, mediaSize.width, overlay.size)
     val wrap = StoryOverlayStyle.wrapPx(mediaSize.width)
@@ -692,6 +769,34 @@ private fun OverlayItem(overlay: StoryOverlay, mediaSize: IntSize, faded: Boolea
                 val placeable = measurable.measure(Constraints(maxWidth = (constraints.maxWidth - 2 * margin).coerceAtLeast(0)))
                 layout(placeable.width + 2 * margin, placeable.height + 2 * margin) { placeable.place(margin, margin) }
             },
+    )
+}
+
+/** Sticker-Ebene wie [OverlayItem]: längste Seite [StoryOverlayStyle.STICKER_SIZE] der Bildbreite bei Maßstab 1. */
+@Composable
+private fun StickerLayer(overlay: StoryOverlay, sticker: Bitmap, mediaSize: IntSize, faded: Boolean, onMeasured: (IntSize) -> Unit) {
+    val size = StoryOverlayStyle.stickerSize(mediaSize.width, sticker.width, sticker.height)
+    val image = remember(sticker) { sticker.asImageBitmap() }
+    Image(
+        image,
+        stringResource(R.string.sticker_label),
+        contentScale = ContentScale.Fit,
+        modifier = Modifier
+            .layout { measurable, constraints ->
+                val placeable = measurable.measure(Constraints.fixed(size.width.roundToInt().coerceAtLeast(1), size.height.roundToInt().coerceAtLeast(1)))
+                layout(constraints.maxWidth, constraints.maxHeight) {
+                    placeable.placeWithLayer(
+                        (overlay.x * constraints.maxWidth - placeable.width / 2f).roundToInt(),
+                        (overlay.y * constraints.maxHeight - placeable.height / 2f).roundToInt(),
+                    ) {
+                        scaleX = overlay.scale
+                        scaleY = overlay.scale
+                        rotationZ = overlay.rotation
+                        alpha = if (faded) 0.45f else 1f
+                    }
+                }
+            }
+            .onSizeChanged(onMeasured),
     )
 }
 

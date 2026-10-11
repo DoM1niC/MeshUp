@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.text.Layout
 import android.text.StaticLayout
@@ -18,6 +19,7 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
@@ -39,14 +41,16 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.toSize
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.max
 
 /**
- * Text oder Emoji auf einem Status. Position ist die Mitte relativ zum Bild (0..1), damit Vorschau
+ * Text, Emoji oder Sticker auf einem Status. Position ist die Mitte relativ zum Bild (0..1), damit Vorschau
  * und fertiges Bild bzw. Video dieselbe Lage haben – egal in welcher Auflösung. Gesetzt wird in der
  * Schriftgröße [size] (Regler beim Schreiben, nur Text: ändert die Zeilenumbrüche bei gleicher
  * Zeilenbreite); [scale] (Pinch) und [rotation] (Grad, im Uhrzeigersinn) kommen als Transformation
  * darüber – sie vergrößern bzw. drehen die fertige Ebene als Ganzes. [highlight]: Umrandung bzw.
- * Kasten hinter dem Text (nur Text; ohne Angabe keine, wie bisher).
+ * Kasten hinter dem Text (nur Text; ohne Angabe keine, wie bisher). [sticker]: ID eines Stickers aus
+ * der eigenen Sammlung statt Text – sein Bild hält der Editor ([drawStoryOverlays]).
  */
 data class StoryOverlay(
     val id: Int,
@@ -59,7 +63,11 @@ data class StoryOverlay(
     val rotation: Float = 0f,
     val size: Float = 1f,
     val highlight: TextHighlight = TextHighlight(),
-)
+    val sticker: String? = null,
+) {
+    /** Eine Textebene – nur die lässt sich antippen und neu schreiben. */
+    val isText: Boolean get() = !emoji && sticker == null
+}
 
 /** Pinselstrich in Bildkoordinaten (0..1); [width] relativ zur Bildbreite. */
 data class StoryStroke(val color: Int, val width: Float, val points: List<Offset>)
@@ -68,6 +76,8 @@ object StoryOverlayStyle {
     /** Schriftgröße relativ zur Bildbreite (bei Größe 1). */
     const val TEXT_SIZE = 0.075f
     const val EMOJI_SIZE = 0.16f
+    /** Längste Seite eines Stickers relativ zur Bildbreite (bei Maßstab 1). */
+    const val STICKER_SIZE = 0.4f
     /** Längste Textzeile relativ zur Bildbreite (bei Größe 1). */
     const val TEXT_WIDTH = 0.86f
     const val STROKE_WIDTH = 0.012f
@@ -79,6 +89,12 @@ object StoryOverlayStyle {
 
     /** Schriftgröße in Pixeln bei Maßstab 1 für ein Bild der Breite [width]; [size] vom Regler (nur Text). */
     fun fontPx(emoji: Boolean, width: Int, size: Float = 1f): Float = if (emoji) EMOJI_SIZE * width else TEXT_SIZE * width * size
+
+    /** Größe eines Stickers ([w]×[h] Pixel) bei Maßstab 1 auf einem Bild der Breite [width] – längste Seite [STICKER_SIZE]. */
+    fun stickerSize(width: Int, w: Int, h: Int): Size {
+        val scale = STICKER_SIZE * width / max(max(w, h), 1)
+        return Size(w * scale, h * scale)
+    }
 
     /** Zeilenbreite in Pixeln bei Maßstab 1 – in Vorschau und Einbrennen dieselbe Rundung. */
     fun wrapPx(width: Int): Int = (TEXT_WIDTH * width).toInt().coerceAtLeast(1)
@@ -165,13 +181,21 @@ private fun drawTextHighlight(canvas: Canvas, layout: StaticLayout, paint: TextP
 }
 
 /**
- * Zeichnet Striche, Texte und Emojis in [canvas] der Größe [width]×[height] – für das fertige
+ * Zeichnet Striche, Texte, Emojis und Sticker in [canvas] der Größe [width]×[height] – für das fertige
  * Foto bzw. das durchsichtige Overlay über einem Video. Jede Ebene wird wie in der Vorschau bei
  * Maßstab 1 gesetzt (Zeilen bis [StoryOverlayStyle.TEXT_WIDTH], Schrift nach [StoryOverlay.size])
  * und dann um ihre Mitte gedreht und vergrößert – so bricht ein großer Text an denselben Stellen
  * um wie im Editor. Die Hervorhebung ([StoryOverlay.highlight]) liegt darunter und dreht sich mit.
+ * [stickers]: Bilder der Sticker-Ebenen nach ID (Standbild; animierte mit ihrem ersten Bild).
  */
-fun drawStoryOverlays(canvas: Canvas, width: Int, height: Int, overlays: List<StoryOverlay>, strokes: List<StoryStroke>) {
+fun drawStoryOverlays(
+    canvas: Canvas,
+    width: Int,
+    height: Int,
+    overlays: List<StoryOverlay>,
+    strokes: List<StoryStroke>,
+    stickers: Map<String, Bitmap> = emptyMap(),
+) {
     val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
@@ -186,7 +210,19 @@ fun drawStoryOverlays(canvas: Canvas, width: Int, height: Int, overlays: List<St
         if (s.points.size == 1) path.lineTo(s.points[0].x * width + 0.1f, s.points[0].y * height)
         canvas.drawPath(path, stroke)
     }
+    val image = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     for (o in overlays) {
+        if (o.sticker != null) {
+            val bitmap = stickers[o.sticker] ?: continue
+            val size = StoryOverlayStyle.stickerSize(width, bitmap.width, bitmap.height)
+            canvas.save()
+            canvas.translate(o.x * width, o.y * height)
+            canvas.rotate(o.rotation)
+            canvas.scale(o.scale, o.scale)
+            canvas.drawBitmap(bitmap, null, RectF(-size.width / 2, -size.height / 2, size.width / 2, size.height / 2), image)
+            canvas.restore()
+            continue
+        }
         val highlight = StoryHighlight.of(o)
         val fontPx = StoryOverlayStyle.fontPx(o.emoji, width, o.size)
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -217,25 +253,25 @@ fun drawStoryOverlays(canvas: Canvas, width: Int, height: Int, overlays: List<St
     }
 }
 
-/** Foto mit eingebrannten Overlays (neues Bitmap). */
-fun renderStoryImage(base: Bitmap, overlays: List<StoryOverlay>, strokes: List<StoryStroke>): Bitmap {
+/** Foto mit eingebrannten Overlays (neues Bitmap); [stickers] wie bei [drawStoryOverlays]. */
+fun renderStoryImage(base: Bitmap, overlays: List<StoryOverlay>, strokes: List<StoryStroke>, stickers: Map<String, Bitmap> = emptyMap()): Bitmap {
     val out = base.copy(Bitmap.Config.ARGB_8888, true)
-    drawStoryOverlays(Canvas(out), out.width, out.height, overlays, strokes)
+    drawStoryOverlays(Canvas(out), out.width, out.height, overlays, strokes, stickers)
     return out
 }
 
 /** Durchsichtiges Overlay für ein Video im Seitenverhältnis [aspect] (Breite/Höhe); null = nichts zu zeichnen. */
-fun renderVideoOverlay(aspect: Float, overlays: List<StoryOverlay>, strokes: List<StoryStroke>): Bitmap? {
+fun renderVideoOverlay(aspect: Float, overlays: List<StoryOverlay>, strokes: List<StoryStroke>, stickers: Map<String, Bitmap> = emptyMap()): Bitmap? {
     if (overlays.isEmpty() && strokes.isEmpty()) return null
     val width = if (aspect >= 1f) 1280 else 720
     val height = (width / aspect).toInt().coerceAtLeast(2)
     val out = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-    drawStoryOverlays(Canvas(out), width, height, overlays, strokes)
+    drawStoryOverlays(Canvas(out), width, height, overlays, strokes, stickers)
     return out
 }
 
 /**
- * Gesten für Text- und Emoji-Ebenen auf der ganzen Editorfläche, wie bei Instagram und WhatsApp: Der erste Finger
+ * Gesten für Text-, Emoji- und Sticker-Ebenen auf der ganzen Editorfläche, wie bei Instagram und WhatsApp: Der erste Finger
  * auf einer Ebene wählt sie ([onPress]), der zweite darf irgendwo liegen – zwei Finger verschieben, vergrößern und
  * drehen sie, einer zieht sie. Liegt der erste Finger daneben, macht erst ein zweiter daraus eine Geste: auf der
  * Ebene unter ihm, sonst auf der zuletzt gewählten ([selected]); gibt es keine, passiert nichts.

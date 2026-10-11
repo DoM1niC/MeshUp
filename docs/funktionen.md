@@ -260,7 +260,8 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
 - **Sticker-Reiter** im Emoji-Fach (oben „Emoji | Sticker“): „Erstellen“ (Galerie oder Kamera), Emojis der eigenen Sticker als
   Filter, „Zuletzt benutzt“, Favoriten und eigene Pakete; Antippen sendet (auch als Antwort). Langer Druck auf einen Sticker:
   senden, zu/aus Favoriten, in ein Paket, aus dem Paket entfernen, darin nach vorn/hinten, aus „Zuletzt“ entfernen. Pakete
-  anlegen („Neues Paket“), über ihr ⋮-Menü umbenennen, verschieben und löschen (bis 120 Sticker je Paket).
+  anlegen („Neues Paket“), über ihr ⋮-Menü umbenennen, verschieben und löschen (bis 120 Sticker je Paket). Derselbe Reiter
+  steht im Status-Editor – dort legt Antippen den Sticker aufs Bild (siehe [Status](#status-stories)).
 - **Sticker erstellen – Motiv ausschneiden:** im Sticker-Reiter „Erstellen“, auf einem Foto im Chat (Auswahl → ⋮ „Motiv
   ausschneiden“), im Bildbetrachter (⋮) und im Sendedialog für ein Foto („Als Sticker“). Der Editor zeigt das Motiv auf
   Schachbrett:
@@ -392,7 +393,14 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
 - **Textstatus-Größe:** zwei Finger irgendwo auf der Fläche machen die Schrift (samt Emojis)
   größer oder kleiner, so weit der Text auf die Fläche passt; der Betrachter zeigt genau diese
   Größe (bei weniger Platz kleiner statt abgeschnitten), ältere Versionen ihre automatische
-- Editor: Text und Emojis verschieben, zoomen, drehen und auf den Papierkorb ziehen – **wie bei
+- **Sticker im Status:** Das Emoji-Werkzeug im Editor (Fotos und Videos) hat die Reiter „Emoji | Sticker“ wie das
+  Emoji-Fach im Chat (der zuletzt gewählte bleibt). Antippen legt einen Sticker aus „Zuletzt benutzt“, Favoriten oder
+  eigenen Paketen als Ebene aufs Bild (längste Seite 40 % der Bildbreite); er lässt sich wie ein Emoji verschieben, drehen,
+  vergrößern und wegziehen und wird beim Senden eingebrannt – Empfänger, ältere Versionen, der Computer und ein
+  „Auch als WhatsApp-Status“ sehen ihn ohne Neues. Animierte Sticker erscheinen mit ihrem ersten Bild. „Erstellen“ öffnet
+  „Sticker erstellen“; nach dem Speichern liegt der neue Sticker gleich auf dem Status (Bild, Ebenen und Striche bleiben,
+  `StoryDraft`). Verwendete Sticker rücken in „Zuletzt benutzt“ nach vorn.
+- Editor: Text, Emojis und Sticker verschieben, zoomen, drehen und auf den Papierkorb ziehen – **wie bei
   Instagram** reicht ein Finger auf der Ebene, der zweite darf irgendwo liegen (beide daneben:
   die zuletzt berührte Ebene); kleine Ebenen mit großzügiger Trefferfläche, leichtes Einrasten
   mit Hilfslinien in der Mitte und bei 0°/90°, Schriftgröße beim Schreiben per Regler. Zeichnen

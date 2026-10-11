@@ -55,8 +55,8 @@ object StoryHighlight {
      */
     val CONTRAST_SWITCH = sqrt(1.05 * 0.05) - 0.05
 
-    /** Hervorhebung, die eine Ebene bekommt – Emojis nie. */
-    fun of(o: StoryOverlay): TextHighlight = if (o.emoji) TextHighlight() else o.highlight
+    /** Hervorhebung, die eine Ebene bekommt – nur Text, Emojis und Sticker nie. */
+    fun of(o: StoryOverlay): TextHighlight = if (o.isText) o.highlight else TextHighlight()
 
     /** Standardfarbe zur Schrift [textColor]: Schwarz um helle Schrift, Weiß um dunkle – beide aus der Palette. */
     fun autoColor(textColor: Int): Int = if (StoryContrast.luminance(textColor) > CONTRAST_SWITCH) BLACK else WHITE

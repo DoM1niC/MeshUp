@@ -18,7 +18,7 @@ import kotlin.math.sin
 data class LayerMotion(val from: Offset, val to: Offset, val zoom: Float, val rotation: Float, val anchored: Boolean)
 
 /**
- * Geometrie der Text- und Emoji-Ebenen im Status-Editor, ohne Android – für Tests. „Bildschirm“ heißt hier: Pixel der
+ * Geometrie der Text-, Emoji- und Sticker-Ebenen im Status-Editor, ohne Android – für Tests. „Bildschirm“ heißt hier: Pixel der
  * ganzen Editorfläche, auf der die Geste liegt; „Bild“: 0..1 relativ zum Foto bzw. Video wie in [StoryOverlay].
  *
  * Eine Ebene wird ungedreht bei Maßstab 1 gesetzt (Schrift und Zeilenbreite relativ zur Bildbreite), Lage, Größe und

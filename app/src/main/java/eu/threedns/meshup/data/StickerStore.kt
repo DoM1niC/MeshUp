@@ -18,8 +18,10 @@ import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.flowOn
@@ -69,6 +71,14 @@ class StickerStore(
     /** Jede Änderung an der Sammlung (für die verknüpften Computer: Ereignis „stickers“). */
     val changes: Flow<Unit> = source.drop(1).map { }
 
+    /** Ein Sticker, gespeichert um [at] (Uhr des Geräts). */
+    class Saved(val id: String, val at: Long)
+
+    private val saved = MutableStateFlow<Saved?>(null)
+
+    /** Zuletzt gespeicherter Sticker ([save]) – der Status-Editor setzt einen dort erstellten danach gleich aufs Bild. */
+    val lastSaved: StateFlow<Saved?> = saved.asStateFlow()
+
     /** Die Sammlung jetzt, aus der Datenbank (ohne auf Beobachter zu warten). */
     suspend fun snapshot(): Library = withContext(Dispatchers.IO) {
         val packs = dao.packs()
@@ -96,6 +106,12 @@ class StickerStore(
     fun preview(s: StickerEntity): File = if (s.mime == Stickers.MIME_LOTTIE) still(s.id) else file(s)
 
     suspend fun get(id: String): StickerEntity? = dao.get(id)
+
+    /** Sticker [id] als Bild für den Status-Editor: Standbild, bei animierten das erste Bild; null = nicht (mehr) da. */
+    suspend fun image(id: String): Bitmap? = withContext(Dispatchers.IO) {
+        val s = dao.get(id) ?: return@withContext null
+        runCatching { StickerImages.decodeFirstFrame(preview(s).readBytes()) }.getOrNull()
+    }
 
     /**
      * Sticker aufnehmen (oder den vorhandenen gleichen holen): [bytes] = WebP/PNG bzw. Lottie-JSON ([info] mit lottie), geprüft
@@ -274,6 +290,7 @@ class StickerStore(
         if (clean != null && s.emoji != clean) dao.setEmoji(s.id, clean)
         if (packId != null) addToPack(packId, s.id)
         if (favorite || packId == null) dao.setFavorite(s.id, System.currentTimeMillis())
+        saved.value = Saved(s.id, System.currentTimeMillis())
         return dao.get(s.id) ?: s
     }
 
@@ -305,6 +322,14 @@ class StickerStore(
             sweep()
         }
         return messageId
+    }
+
+    /** Sticker [ids] in einem Status verwendet: Sie rücken in „Zuletzt benutzt“ nach vorn wie nach dem Senden. */
+    suspend fun markUsed(ids: Collection<String>) {
+        if (ids.isEmpty()) return
+        val now = System.currentTimeMillis()
+        ids.forEach { dao.setUsed(it, now) }
+        sweep()
     }
 
     /** Bild als Sticker senden, ohne es zu sammeln ([favorite] false) – etwa „Als Sticker“ im Sendedialog; es landet in „Zuletzt“. */

@@ -13,6 +13,7 @@
     <string name="sticker_empty">Noch keine Sticker. Erstelle einen aus einem Foto oder tippe im Chat auf einen Sticker und füge ihn zu den Favoriten hinzu.</string>
     <string name="sticker_none_for_emoji">Keine Sticker zu diesem Emoji</string>
     <string name="sticker_send">Senden</string>
+    <string name="sticker_add">Hinzufügen</string>
     <string name="sticker_favorite">Zu Favoriten</string>
     <string name="sticker_unfavorite">Aus Favoriten entfernen</string>
     <string name="sticker_favorited">Zu den Favoriten hinzugefügt</string>

@@ -13,6 +13,7 @@
     <string name="sticker_empty">No stickers yet. Create one from a photo, or tap a sticker in a chat and add it to your favourites.</string>
     <string name="sticker_none_for_emoji">No stickers for this emoji</string>
     <string name="sticker_send">Send</string>
+    <string name="sticker_add">Add</string>
     <string name="sticker_favorite">Add to favourites</string>
     <string name="sticker_unfavorite">Remove from favourites</string>
     <string name="sticker_favorited">Added to favourites</string>

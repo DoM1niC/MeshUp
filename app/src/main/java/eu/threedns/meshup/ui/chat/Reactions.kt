@@ -189,12 +189,30 @@ fun ReactionBar(current: String?, onPick: (String) -> Unit, onMore: () -> Unit, 
     }
 }
 
-/** Alle Emojis zur Auswahl. */
+/**
+ * Alle Emojis zur Auswahl; mit [stickers] auch der Reiter „Sticker“ (Status-Editor), [initialTab] und [onTab] wie bei
+ * [ChatEmojiPanel].
+ */
 @Composable
-fun EmojiPickerSheet(onPick: (String) -> Unit, onDismiss: () -> Unit, properties: ModalBottomSheetProperties = ModalBottomSheetProperties()) {
+fun EmojiPickerSheet(
+    onPick: (String) -> Unit,
+    onDismiss: () -> Unit,
+    properties: ModalBottomSheetProperties = ModalBottomSheetProperties(),
+    stickers: StickerTabActions? = null,
+    initialTab: Int = 0,
+    onTab: (Int) -> Unit = {},
+) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberSheetState(), properties = properties) {
         // Im Querformat niedriger, damit Griff und Fach auf den Bildschirm passen.
-        EmojiPanel(onEmoji = onPick, onBackspace = null, height = rememberWindowShape().panelHeight(420.dp, fraction = 0.75f), modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBottom))
+        ChatEmojiPanel(
+            onEmoji = onPick,
+            onBackspace = null,
+            height = rememberWindowShape().panelHeight(420.dp, fraction = 0.75f),
+            modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBottom),
+            stickers = stickers,
+            initialTab = initialTab,
+            onTab = onTab,
+        )
     }
 }
 

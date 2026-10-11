@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.annotation.StringRes
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -77,11 +78,15 @@ import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.launch
 
-/** Was der Sticker-Reiter im Chat kann: senden, neuen erstellen (aus einem gewählten Bild), Meldungen zeigen. */
+/**
+ * Was der Sticker-Reiter kann: senden, neuen erstellen (aus einem gewählten Bild), Meldungen zeigen. [pickLabel]: was
+ * Antippen tut – im Chat „Senden“, im Status-Editor „Hinzufügen“.
+ */
 class StickerTabActions(
     val onSend: (StickerEntity) -> Unit,
     val onCreate: (Uri) -> Unit,
     val onMessage: (String) -> Unit,
+    @param:StringRes val pickLabel: Int = R.string.sticker_send,
 )
 
 /** Höhe der Leiste „Emoji | Sticker“ über dem Fach. */
@@ -89,7 +94,8 @@ private val TabBarHeight = 44.dp
 
 /**
  * Emoji-Fach des Chats mit Reiter „Sticker“ (wie bei WhatsApp): oben Emoji bzw. Sticker wählen, darunter das jeweilige Fach.
- * Ohne [stickers] (etwa Reaktionen, Netz-Chats ohne Bilder) nur die Emojis wie bisher.
+ * Ohne [stickers] (etwa Reaktionen, Netz-Chats ohne Bilder) nur die Emojis wie bisher. [initialTab] (0 Emoji, 1 Sticker)
+ * und [onTab]: für ein Fach, das jedes Mal neu entsteht (Blatt im Status-Editor) und den Reiter behalten soll.
  */
 @Composable
 fun ChatEmojiPanel(
@@ -98,12 +104,14 @@ fun ChatEmojiPanel(
     height: Dp,
     modifier: Modifier = Modifier,
     stickers: StickerTabActions?,
+    initialTab: Int = 0,
+    onTab: (Int) -> Unit = {},
 ) {
     if (stickers == null) {
         EmojiPanel(onEmoji = onEmoji, onBackspace = onBackspace, height = height, modifier = modifier)
         return
     }
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var tab by rememberSaveable { mutableIntStateOf(initialTab) }
     val colors = MaterialTheme.colorScheme
     Column(modifier.fillMaxWidth().background(colors.surfaceContainer)) {
         Row(
@@ -114,8 +122,8 @@ fun ChatEmojiPanel(
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            PanelTab(Icons.Outlined.EmojiEmotions, stringResource(R.string.sticker_tab_emoji), tab == 0) { tab = 0 }
-            PanelTab(StickerIcon, stringResource(R.string.sticker_tab_stickers), tab == 1) { tab = 1 }
+            PanelTab(Icons.Outlined.EmojiEmotions, stringResource(R.string.sticker_tab_emoji), tab == 0) { tab = 0; onTab(0) }
+            PanelTab(StickerIcon, stringResource(R.string.sticker_tab_stickers), tab == 1) { tab = 1; onTab(1) }
         }
         if (tab == 0) {
             EmojiPanel(onEmoji = onEmoji, onBackspace = onBackspace, height = height - TabBarHeight)
@@ -278,6 +286,7 @@ private fun StickerPicker(actions: StickerTabActions, modifier: Modifier) {
                             store = store,
                             cell = cell,
                             pack = cell.packId?.let { id -> library.packs.firstOrNull { it.pack.id == id } },
+                            pickLabel = stringResource(actions.pickLabel),
                             onSend = { actions.onSend(cell.sticker) },
                             onFavorite = { fav ->
                                 scope.launch {
@@ -388,6 +397,7 @@ private fun StickerCell(
     store: StickerStore,
     cell: Cell,
     pack: StickerStore.Pack?,
+    pickLabel: String,
     onSend: () -> Unit,
     onFavorite: (Boolean) -> Unit,
     onToPack: () -> Unit,
@@ -403,7 +413,7 @@ private fun StickerCell(
             .padding(4.dp)
             .aspectRatio(1f)
             .clip(RoundedCornerShape(10.dp))
-            .combinedClickable(onClickLabel = stringResource(R.string.sticker_send), onLongClick = { menu = true }, onClick = onSend),
+            .combinedClickable(onClickLabel = pickLabel, onLongClick = { menu = true }, onClick = onSend),
         contentAlignment = Alignment.Center,
     ) {
         StoredSticker(store, s, px = 192, modifier = Modifier.padding(4.dp).fillMaxWidth().aspectRatio(1f))
@@ -418,7 +428,7 @@ private fun StickerCell(
         }
         MeshDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             Text(label, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
-            DropdownMenuItem(text = { Text(stringResource(R.string.sticker_send)) }, onClick = { menu = false; onSend() })
+            DropdownMenuItem(text = { Text(pickLabel) }, onClick = { menu = false; onSend() })
             if (s.favoriteAt > 0) {
                 DropdownMenuItem(text = { Text(stringResource(R.string.sticker_unfavorite)) }, onClick = { menu = false; onFavorite(false) })
             } else {
