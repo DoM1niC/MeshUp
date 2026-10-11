@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+82d955a0 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+2d9b4a16 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -3218,7 +3218,7 @@
         if (typeof module === "object" && module.exports) module.exports = api;
         else root.MeshPhoneCompat = api;
       })(globalThis, () => {
-        const API_LEVEL = 28;
+        const API_LEVEL = 29;
         const NEEDED = 3;
         const UPDATE_URL = "https://git.3dns.eu/dom1nic/meshup/releases/tag/nightly";
         const LEVEL_2 = "around upload sendMedia sendVoice poll vote edit delete forward retry info votes reactors typing chatSet clearChat deleteChat chatInfo contacts startChat block createGroup group fileInfo fileChunk download search stories storyMedia storySeen storyReply storyPost storyDelete storyViews";
@@ -3311,7 +3311,9 @@
           // In einem Netz anmelden am Computer (QR-Code für die Handy-App des Netzes): „netLogins“ und Ereignis „netLogins“.
           netLogin: 27,
           // Teil-Updates der Ereignisse „chats“ und „messages“ (partial) – der Computer versteht beide Formen; nur zur Anzeige.
-          partialEvents: 28
+          partialEvents: 28,
+          // Erwähnungen in der Bildunterschrift des Sendedialogs: mentions an den Teilen von „sendMedia“ (nur ein Feld).
+          captionMentions: 29
         });
         function levelOf(hello) {
           const api = Number(hello?.api);
@@ -4986,6 +4988,10 @@
         const e = Number(it?.trimEndMs);
         return Number.isFinite(s) && Number.isFinite(e) && s >= 0 && e > s ? { trimStartMs: Math.round(s), trimEndMs: Math.round(e) } : {};
       }
+      function mentionsOf(it) {
+        const list = Array.isArray(it?.mentions) ? it.mentions.filter((m) => m && typeof m.id === "string") : [];
+        return list.length ? { mentions: list.slice(0, 100).map((m) => ({ id: m.id, start: m.start, length: m.length })) } : {};
+      }
       var RECONNECT_SHOWN_MS = 2 * 60 * 1e3;
       var OTHER_PHONE_MS = 10 * 60 * 1e3;
       var PROBE_AFTER_SILENCE_MS = 5e3;
@@ -5654,7 +5660,7 @@
                 const base = done;
                 const r = await files.upload(session, source(it), (sent) => c.emit("transfer", { chat, kind: "upload", sent: base + sent, total }));
                 done += r.size;
-                uploaded.push({ upload: r.upload, size: r.size, name: it.name, mime: it.mime, as: it.as, caption: it.caption || null, ...trimOf(it) });
+                uploaded.push({ upload: r.upload, size: r.size, name: it.name, mime: it.mime, as: it.as, caption: it.caption || null, ...trimOf(it), ...mentionsOf(it) });
               }
               c.emit("transfer", { chat, kind: "upload", done: true });
               return session.request("sendMedia", { chat, quality, replyTo: replyTo || null, items: uploaded });
@@ -5879,7 +5885,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+82d955a0" : "dev";
+  var VERSION = true ? "0.1.0+2d9b4a16" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -8553,6 +8559,10 @@
  *      Ohne neue Stufe dazu: „open“ mit read: false (nicht als gelesen markieren – der Computer öffnet den Chat, ohne dass
  *      jemand hinsieht) und „media“ mit preview (Fotos verkleinert, längste Seite in Pixeln). Ältere Handys überlesen
  *      beides: Sie markieren beim Öffnen und schicken das Foto
+ *  29  Erwähnungen in Bildunterschriften wie in der App – ohne neue Anfrage, nur ein Feld: Die Teile in items von
+ *      „sendMedia“ nehmen mentions [{id, start, length}] in ihrer caption (wie „send“, Stufe 21); der Sendedialog
+ *      (sendview.js) zeigt dafür nach „@“ die Vorschläge wie das Eingabefeld. Ältere Handys überlesen das Feld und senden
+ *      nur den Text – dort keine Vorschläge in der Bildunterschrift
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -8562,7 +8572,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 28;
+  const API_LEVEL = 29;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -8666,6 +8676,8 @@
     netLogin: 27,
     // Teil-Updates der Ereignisse „chats“ und „messages“ (partial) – der Computer versteht beide Formen; nur zur Anzeige.
     partialEvents: 28,
+    // Erwähnungen in der Bildunterschrift des Sendedialogs: mentions an den Teilen von „sendMedia“ (nur ein Feld).
+    captionMentions: 29,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */
@@ -10881,6 +10893,16 @@ window.addEventListener('resize', () => hideEmojiSuggest());
     return { text: out, mentions: clean((mentions || []).map((m) => ({ ...m, start: m.start - lead })), out) };
   }
 
+  /**
+   * Bildunterschrift eines Teils für „sendMedia“ (Stufe 29, wie Mentions.caption in der App): Leerraum außen weg, die Bereiche
+   * rücken mit. → {caption} bzw. {caption, mentions}, wenn welche bleiben; mentions null = keine schicken (Einzelchat, Status,
+   * älteres Handy).
+   */
+  function captionFields(caption, mentions) {
+    const r = trimmed(String(caption ?? ''), mentions || [], Number.MAX_SAFE_INTEGER);
+    return r.mentions.length ? { caption: r.text, mentions: r.mentions } : { caption: r.text };
+  }
+
   /** Kleinster geänderter Bereich; mehrdeutig verschoben, dass er an der Schreibmarke endet (wie Mentions.diff). */
   function diff(old, now, caret) {
     const shorter = Math.min(old.length, now.length);
@@ -11031,7 +11053,7 @@ window.addEventListener('resize', () => hideEmojiSuggest());
     return others.length && match(allLabel, q) != null ? [{ person: null }, ...list] : list;
   }
 
-  return { MAX, MAX_ID, MAX_QUERY, ALL, clean, trimmed, edit, query, label, insert, display, fold, match, isMe, suggestions };
+  return { MAX, MAX_ID, MAX_QUERY, ALL, clean, trimmed, captionFields, edit, query, label, insert, display, fold, match, isMe, suggestions };
 });
 
 
@@ -20795,7 +20817,8 @@ function trimEditor(host, url, { start = null, maxMs = null, onChange = () => {}
 'use strict';
 /* global S, h, icon, t, api, toast, errorText, canUse, lockTitle, closeFloating, setChildren, overlayRoot, renderComposer,
    setSending, previewEl, attachment, MeshEmoticons, MeshImageFile, openEmojiPanel, insertIntoField, loadStories,
-   storyPrivacyDialog, storyPrivacyLabel, QUALITIES, MAX_ATTACH, setToggle */
+   storyPrivacyDialog, storyPrivacyLabel, QUALITIES, MAX_ATTACH, setToggle, MeshMentions, attachMentionSuggest,
+   setFieldMentions, fieldMentions, mentionChatOf */
 
 /*
  * Fotos, Videos und Dateien vor dem Senden – bzw. Fotos und Videos für einen Status – wie bei WhatsApp Web: oben die
@@ -20808,6 +20831,10 @@ function trimEditor(host, url, { start = null, maxMs = null, onChange = () => {}
  * abgedunkelt, drehen in 90°-Schritten, Seitenverhältnis frei, 1:1, 4:3, 3:4 oder 16:9. Das Ergebnis ist eine neue
  * Bilddatei (PNG bleibt PNG, sonst JPEG) und geht als Bytes hinaus wie ein eingefügtes Bild; das Original bleibt
  * zum erneuten Bearbeiten.
+ *
+ * Erwähnungen in der Bildunterschrift wie im Eingabefeld (mentionsuggest.js): In Gruppen zeigt „@“ die Mitglieder, gewählt
+ * steht „@Name “ im Text; je Teil merkt sich die Ansicht die Erwähnungen (items[i].mentions) und schickt sie mit der
+ * Bildunterschrift an „sendMedia“ – erst ab Stufe 29 des Handys (captionMentions), ältere senden nur den Text.
  */
 
 /** Seitenverhältnisse beim Zuschneiden: Breite/Höhe in Pixeln, null = frei. */
@@ -20854,6 +20881,8 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
     maxlength: status ? '700' : '4000',
     oninput: (e) => {
       items[index].caption = e.target.value;
+      // Die Erwähnungen sind schon mitgewandert (mentionsuggest.js hört vorher, capture).
+      items[index].mentions = fieldMentions(caption);
     },
     onkeydown: (e) => {
       if (e.key === 'Enter' && !e.isComposing) {
@@ -20865,6 +20894,14 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
   // Emoticons wie „:)“ beim Tippen zu Emojis wie im Eingabefeld (emoticons.js, gleiche Einstellung); was beim Wechsel zu
   // einem anderen Teil bzw. beim Senden noch dasteht (etwa „:D“ am Ende), wird dann ersetzt (leave, submit).
   MeshEmoticons.attach(caption);
+  // Erwähnungen (mentionsuggest.js): nur für einen Chat, in dem man jemanden erwähnen kann, und ab Stufe 29 des Handys. Eine
+  // Gruppe mit älterem Handy: einmal je Sitzung der Hinweis, warum nach „@“ nichts kommt.
+  const chatObj = () => S.chats.find((c) => c.id === chat) || null;
+  attachMentionSuggest(caption, {
+    box: () => caption.closest('.sd-capbox') || caption,
+    chat: () => (status || !canUse('captionMentions') ? null : mentionChatOf(chatObj())),
+    blocked: () => !status && !canUse('captionMentions') && !!mentionChatOf(chatObj()),
+  });
   const emojiBtn = h('button', { class: 'icon-btn sd-emoji', type: 'button', title: t('emoji'), 'aria-label': t('emoji') }, icon('emoji'));
   emojiBtn.onclick = (e) => {
     e.stopPropagation();
@@ -20900,7 +20937,9 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
 
   /** Bildunterschrift des gezeigten Teils abschließen (Emoticons am Ende ersetzen), bevor ein anderer Teil kommt. */
   function leave() {
-    if (items[index]) items[index].caption = MeshEmoticons.finishField(caption);
+    if (!items[index]) return;
+    items[index].caption = MeshEmoticons.finishField(caption);
+    items[index].mentions = fieldMentions(caption);
   }
 
   function close() {
@@ -20914,7 +20953,8 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
   overlay.closeView = close;
 
   function onKey(e) {
-    if (e.key !== 'Escape' || document.querySelector('.emoji-panel:not(.leaving), .menu:not(.leaving), .overlay:not(.leaving)')) return;
+    // Offene „@“-Vorschläge schließt Esc selbst (mentionsuggest.js), nicht die Ansicht.
+    if (e.key !== 'Escape' || document.querySelector('.emoji-panel:not(.leaving), .menu:not(.leaving), .overlay:not(.leaving), .mention-suggest')) return;
     e.stopPropagation();
     if (crop) endCrop(false);
     else if (trim) endTrim(false);
@@ -21029,6 +21069,7 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
       }
     }
     caption.value = item.caption || '';
+    setFieldMentions(caption, item.mentions);
     counter.textContent = items.length > 1 ? String(items.length) : '';
     paintNote(item, null);
     renderAudience();
@@ -21145,8 +21186,19 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
   async function submit() {
     if (!items.length || crop || trim) return;
     leave();
-    // trimStartMs/trimEndMs (Stufe 19): den Abschnitt schneidet das Handy beim Umrechnen heraus.
-    const list = items.map((it) => ({ token: it.token, bytes: it.bytes, name: it.name, size: it.size, mime: it.mime, as: it.as, caption: (it.caption || '').trim(), ...(it.trim ? { trimStartMs: it.trim.startMs, trimEndMs: it.trim.endMs } : {}) }));
+    // trimStartMs/trimEndMs (Stufe 19): den Abschnitt schneidet das Handy beim Umrechnen heraus; mentions (Stufe 29) nur, wo
+    // man jemanden erwähnen kann.
+    const mentions = !status && !!mentionChatOf(chatObj()) && canUse('captionMentions');
+    const list = items.map((it) => ({
+      token: it.token,
+      bytes: it.bytes,
+      name: it.name,
+      size: it.size,
+      mime: it.mime,
+      as: it.as,
+      ...MeshMentions.captionFields(it.caption, mentions ? it.mentions : null),
+      ...(it.trim ? { trimStartMs: it.trim.startMs, trimEndMs: it.trim.endMs } : {}),
+    }));
     close();
     if (status) return postStatuses(list, net);
     if (S.replyTo?.id === replyTo) S.replyTo = null;
