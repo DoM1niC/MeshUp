@@ -213,15 +213,15 @@ test('Stufe 30: Fotos, Videos und Dateien planen – „scheduleMedia“', () =>
   assert.equal(C.requiredLevel('schedule'), 1);
 });
 
-test('Stufe 32: Kontaktanfrage aus einer Gruppe heraus – „contactRequest“', () => {
-  assert.equal(C.API_LEVEL, 32);
-  assert.equal(C.requiredLevel('contactRequest'), 32);
-  assert.equal(C.FEATURE_LEVEL.contactRequest, 32);
+test('Stufe 31: Kontaktanfrage aus einer Gruppe heraus – „contactRequest“', () => {
+  assert.equal(C.API_LEVEL, 31);
+  assert.equal(C.requiredLevel('contactRequest'), 31);
+  assert.equal(C.FEATURE_LEVEL.contactRequest, 31);
   assert.ok(!C.supports(30, 'contactRequest'), 'ältere Handys: Klick auf eine Erwähnung öffnet wie bisher die Info');
-  assert.ok(C.supports(32, 'contactRequest'));
+  assert.ok(C.supports(31, 'contactRequest'));
   // Die Info zum Mitglied (Rückfall) gibt es weiter ab Stufe 26.
   assert.ok(C.supports(30, 'memberInfo'));
-  assert.equal(Math.max(...Object.values(C.REQUEST_LEVEL)), 32);
+  assert.equal(Math.max(...Object.values(C.REQUEST_LEVEL)), 31);
 });
 
 test('Stufe 29: Erwähnungen in Bildunterschriften – nur ein Feld an „sendMedia“, keine neue Anfrage', () => {

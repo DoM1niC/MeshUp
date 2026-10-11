@@ -617,7 +617,7 @@
     view_info: 'View info',
     member_message: 'Message',
     member_info_none: 'Your phone has no further info about this person.',
-    // Kontaktanfrage aus einer Gruppe heraus (Stufe 32, mentionsuggest.js)
+    // Kontaktanfrage aus einer Gruppe heraus (Stufe 31, mentionsuggest.js)
     contact_request_send: 'Send contact request',
     contact_request_sent: 'Contact request sent to {name}',
     contact_request_already: '{name} is already in your contacts',
@@ -1589,7 +1589,7 @@
     view_info: 'Info anzeigen',
     member_message: 'Nachricht',
     member_info_none: 'Zu dieser Person hat das Handy keine weiteren Infos.',
-    // Kontaktanfrage aus einer Gruppe heraus (Stufe 32, mentionsuggest.js)
+    // Kontaktanfrage aus einer Gruppe heraus (Stufe 31, mentionsuggest.js)
     contact_request_send: 'Kontaktanfrage senden',
     contact_request_sent: 'Kontaktanfrage an {name} gesendet',
     contact_request_already: '{name} ist schon in deinen Kontakten',

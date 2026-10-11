@@ -19,7 +19,7 @@
  * Chat (storyChat); mit --stories gibt es dafür fremde Status: Lucas (MeshUp-Kontakt, Chat „Lucas Brandt“) und Oma Gerda
  * (über WhatsApp, ihr Einzelchat entsteht erst „über die Bridge“). Mit --api 21 Erwähnungen (mentions an Nachrichten, mention
  * in der Chatliste, mentionName/detail in „chatInfo“, „mentionChat“); mit --mentions erwähnt Tom in „Schweden 2026“ mich,
- * Steven und alle. Mit --api 26 die Info zu einem Gruppenmitglied („memberInfo“, ohne einen Chat anzulegen). Mit --api 32
+ * Steven und alle. Mit --api 26 die Info zu einem Gruppenmitglied („memberInfo“, ohne einen Chat anzulegen). Mit --api 31
  * Kontaktanfragen aus der Gruppe heraus (request an den Mitgliedern, „contactRequest“); mit --strangers ist Jana Weber in
  * „Schweden 2026“, aber kein Kontakt – Tom erwähnt sie, sie schreibt selbst. Beantwortet werden die Anfragen auf jeder Stufe.
  *
@@ -216,7 +216,7 @@ const GROUP_MEMBERS = [
   { key: 'a1'.repeat(32), name: 'Lucas', mentionName: 'Lucas Brandt' },
 ];
 
-/** Stufe 32 (--strangers): Mitglied von „Schweden 2026“, das kein gespeicherter Kontakt ist. */
+/** Stufe 31 (--strangers): Mitglied von „Schweden 2026“, das kein gespeicherter Kontakt ist. */
 const STRANGER = { key: 'e5'.repeat(32), name: 'Jana Weber', mentionName: 'Jana Weber' };
 
 /**
@@ -904,7 +904,7 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
   // Stufe 26: gefragte Infos zu Mitgliedern; bin ich Admin in „Schweden 2026“, gibt es dort ein anonymes Mitglied?
   const memberInfos = [];
   const group = { admin: true, anonymous: null };
-  // Stufe 32: Mitglieder ohne gespeicherten Kontakt (--strangers) und die gesendeten Kontaktanfragen.
+  // Stufe 31: Mitglieder ohne gespeicherten Kontakt (--strangers) und die gesendeten Kontaktanfragen.
   const strangers = [];
   const contactRequests = [];
   const members = () => [...GROUP_MEMBERS, ...strangers];
@@ -1236,7 +1236,7 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
         const found = chats.find((c) => !c.group && !c.broadcast && c.peerKey === member.key);
         const contact = contactList.find((c) => c.key === member.key);
         return {
-          // Stufe 32: Anfrage möglich (kein gespeicherter Kontakt).
+          // Stufe 31: Anfrage möglich (kein gespeicherter Kontakt).
           request: !saved(member.key),
           group: false,
           key: member.key,
@@ -1255,7 +1255,7 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
         };
       }
       case 'contactRequest': {
-        // Wie DesktopApi.contactRequest (Stufe 32): nur Mitglieder von „Schweden 2026“; schon gespeichert → sent: false.
+        // Wie DesktopApi.contactRequest (Stufe 31): nur Mitglieder von „Schweden 2026“; schon gespeichert → sent: false.
         const member = req.chat === 'g1' ? members().find((m) => m.key === req.member) : null;
         if (!member) throw coded('Nicht erlaubt', 'NOT_ALLOWED');
         contactRequests.push({ chat: req.chat, member: req.member });
@@ -1359,7 +1359,7 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
   handler.setAnonymousMember = (member) => {
     group.anonymous = member;
   };
-  // Stufe 32: gesendete Kontaktanfragen.
+  // Stufe 31: gesendete Kontaktanfragen.
   handler.contactRequests = contactRequests;
   /** Jana Weber (kein Kontakt) in „Schweden 2026“: Tom erwähnt sie, sie schreibt selbst (Name und Bild am Absender). */
   handler.addStrangerDemo = () => {

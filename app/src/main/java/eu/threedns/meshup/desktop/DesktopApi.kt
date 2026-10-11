@@ -448,7 +448,7 @@ internal class DesktopApi(
         DesktopStories.SHARE -> storyShare(request)
         DesktopStories.FORWARD -> storyForward(request)
         DesktopMentions.CHAT -> mentionChat(request)
-        // Stufe 32: Kontaktanfrage an ein Gruppenmitglied, das kein gespeicherter Kontakt ist (DesktopContactRequest).
+        // Stufe 31: Kontaktanfrage an ein Gruppenmitglied, das kein gespeicherter Kontakt ist (DesktopContactRequest).
         DesktopContactRequest.REQUEST -> contactRequest(request)
         // Stufe 26: Info zu einem Gruppenmitglied, ohne einen Chat anzulegen (DesktopMemberInfo).
         DesktopMemberInfo.INFO -> memberInfo(session, request)
@@ -2157,7 +2157,7 @@ internal class DesktopApi(
                             "avatarId" to c?.avatarPath?.let(session::register),
                             // Stufe 21: für die Vorschläge nach „@“.
                             *DesktopMentions.memberFields(mentionable[mm.memberKey]),
-                            // Stufe 32: Klick auf das Mitglied bietet „Kontaktanfrage senden“ an.
+                            // Stufe 31: Klick auf das Mitglied bietet „Kontaktanfrage senden“ an.
                             "request" to DesktopContactRequest.offer(conv, mm, c, repo.identities.isMine(mm.memberKey)),
                         )
                     },
@@ -2593,14 +2593,14 @@ internal class DesktopApi(
         if (NetIds.isExternal(id)) return netMemberInfo(session, id)
         if (!NetIds.isKey(id)) fail(R.string.desktop_error_not_allowed)
         val info = contactInfo(session, id, repo.getConversation(id), fallbackName = person?.label?.takeIf { it.isNotBlank() })
-        // Stufe 32: „Kontaktanfrage senden“ auch in der Info (DesktopContactRequest).
+        // Stufe 31: „Kontaktanfrage senden“ auch in der Info (DesktopContactRequest).
         val member = repo.members(conv.id).firstOrNull { it.memberKey == id }
         val request = member != null && DesktopContactRequest.offer(conv, member, repo.getContact(id), repo.identities.isMine(id))
         return JsonObject(info + ("request" to JsonPrimitive(request)))
     }
 
     /**
-     * Stufe 32 ([DesktopContactRequest]): Kontaktanfrage an das Mitglied `member` der Gruppe `chat` wie „Kontaktanfrage senden“
+     * Stufe 31 ([DesktopContactRequest]): Kontaktanfrage an das Mitglied `member` der Gruppe `chat` wie „Kontaktanfrage senden“
      * in der App – als Kontakt speichern und vorstellen, mit der Gruppe als Herkunft. Regeln in data.ContactRequests.
      */
     private suspend fun contactRequest(request: JsonObject): JsonObject {

@@ -551,7 +551,7 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   selbst als Pseudonym auftritt (die Anfrage käme vom echten Konto und verriete es). Der Empfänger liest „Anna hat dich über
   die Gruppe „Familie“ als Kontakt hinzugefügt“ – den Gruppennamen aus seiner eigenen Datenbank und nur, wenn er die Gruppe
   kennt und Anna dort Mitglied ist, sonst wie bisher „… hat dich als Kontakt hinzugefügt“ (`Payload.Profile.viaGroup`,
-  ältere Versionen überlesen es; Regeln in `data/ContactRequests.kt`). Am Computer und im Browser ab Funktionsstufe 32 eine
+  ältere Versionen überlesen es; Regeln in `data/ContactRequests.kt`). Am Computer und im Browser ab Funktionsstufe 31 eine
   Karte an der Erwähnung bzw. am Absender mit denselben Aktionen, „Kontaktanfrage senden“ auch in der Info zum Mitglied;
   ältere Handys öffnen wie bisher gleich die Info
 - **Kontakte aus dem Adressbuch finden (freiwillig):** Mit SIM-Karte fragt MeshUp einmal (bei

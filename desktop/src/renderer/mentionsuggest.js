@@ -14,7 +14,7 @@
  *    nicht), Esc schließt, Klick übernimmt. Die Mitglieder kommen aus „chatInfo“ (mentionName = so steht es im Text).
  *  - Ein Klick auf eine Erwähnung in einer Blase öffnet die Info zur Person in der Leiste rechts (Stufe 26, wie in der App;
  *    ältere Handys: ihren Chat samt Info über „mentionChat“), ebenso ein Klick auf Name bzw. Bild am Absender.
- *  - Ist die Person in einer MeshUp-Gruppe kein gespeicherter Kontakt (Stufe 32, request aus „chatInfo“ – das Handy
+ *  - Ist die Person in einer MeshUp-Gruppe kein gespeicherter Kontakt (Stufe 31, request aus „chatInfo“ – das Handy
  *    entscheidet nach data/ContactRequests.kt), steht stattdessen eine Karte an der Stelle wie das Blatt in der App: Bild,
  *    Name, „Nicht in deinen Kontakten“ und „Kontaktanfrage senden“ („contactRequest“), „Nachricht schreiben“ („mentionChat“),
  *    „Kontaktinfo“ (die Info rechts). Ältere Handys: wie bisher gleich die Info.
@@ -49,7 +49,7 @@ function loadMentionPeople(chat) {
           avatarId: m.avatarId ?? null,
           me: !!m.me,
           anonymous: !!m.anonymous,
-          // Stufe 32: kein gespeicherter Kontakt – Klick bietet „Kontaktanfrage senden“ an.
+          // Stufe 31: kein gespeicherter Kontakt – Klick bietet „Kontaktanfrage senden“ an.
           request: !!m.request,
         }));
       mentionPeopleCache.set(chat, { at: Date.now(), people });
@@ -255,14 +255,14 @@ function attachMentionSuggest(field, { box = null, chat = () => null, blocked = 
   field.addEventListener('blur', () => mentionSuggest.field === field && hideMentionSuggest());
 }
 
-/** Stufe 32: Muss vor der Info erst die Mitgliederliste da sein (ob „Kontaktanfrage senden“ kommt)? Nur in MeshUp-Gruppen. */
+/** Stufe 31: Muss vor der Info erst die Mitgliederliste da sein (ob „Kontaktanfrage senden“ kommt)? Nur in MeshUp-Gruppen. */
 function waitsForRequest(chat) {
   return canUse('contactRequest') && !mentionPeopleNow(chat) && !S.chats.find((c) => c.id === chat)?.network;
 }
 
 /**
  * Erwähnung in einer Blase angeklickt (nur, wenn das Handy sie als „open“ meldet): Info zur Person bzw. – kein gespeicherter
- * Kontakt (Stufe 32) – die Karte mit „Kontaktanfrage senden“ an der Erwähnung (anchor); name = so steht sie im Text.
+ * Kontakt (Stufe 31) – die Karte mit „Kontaktanfrage senden“ an der Erwähnung (anchor); name = so steht sie im Text.
  */
 async function openMention(id, name = '', anchor = null) {
   const chat = S.open;
@@ -276,7 +276,7 @@ async function openMention(id, name = '', anchor = null) {
 
 /**
  * Name bzw. Bild am Absender in einer Gruppe angeklickt: Info zum Mitglied – sofort, ohne auf die Mitgliederliste zu warten
- * (das Handy entscheidet); ab Stufe 32 wartet eine MeshUp-Gruppe auf sie, weil ein Mitglied ohne gespeicherten Kontakt
+ * (das Handy entscheidet); ab Stufe 31 wartet eine MeshUp-Gruppe auf sie, weil ein Mitglied ohne gespeicherten Kontakt
  * erst die Karte mit „Kontaktanfrage senden“ bekommt. Ist die Liste da (Vorschläge nach „@“), bleiben ich und anonyme
  * Mitglieder gleich ohne; Ausgetretene einer MeshUp-Gruppe auch. In Netz-Gruppen fehlen Absender oft in der gekürzten Liste
  * großer Gruppen – dort öffnet der Klick trotzdem.
@@ -296,7 +296,7 @@ async function openSenderInfo(key, messageId, anchor = null) {
 }
 
 /**
- * Stufe 32: Kontaktanfrage an Mitglied p ({id, name}) der Gruppe chat („contactRequest“) – danach ein Hinweis, und ist gerade
+ * Stufe 31: Kontaktanfrage an Mitglied p ({id, name}) der Gruppe chat („contactRequest“) – danach ein Hinweis, und ist gerade
  * seine Info offen, steht sie neu da (ohne „Nicht in deinen Kontakten“).
  */
 async function sendContactRequest(chat, p) {
@@ -312,7 +312,7 @@ async function sendContactRequest(chat, p) {
 }
 
 /**
- * Stufe 32: Karte zu Mitglied p der Gruppe chat, das kein gespeicherter Kontakt ist – wie das Blatt in der App
+ * Stufe 31: Karte zu Mitglied p der Gruppe chat, das kein gespeicherter Kontakt ist – wie das Blatt in der App
  * (ContactRequestSheet): Bild, Name, „Nicht in deinen Kontakten“, darunter „Kontaktanfrage senden“ (hervorgehoben),
  * „Nachricht schreiben“ und „Kontaktinfo“. Steht an der angeklickten Stelle (anchor), sonst mittig.
  */

@@ -122,7 +122,7 @@
  *      sie zum Zeitpunkt wie ein „sendMedia“. Geplante Nachrichten tragen bei Medien media {viewOnce, parts: [{kind, name,
  *      mime, size, caption}], thumbId} (Vorschaubild per „avatar“) und als text die erste Bildunterschrift; „scheduledEdit“
  *      nimmt dafür captions (je Teil). Ältere Handys: „Senden planen“ nur für Text aus dem Eingabefeld.
- *  32  Kontaktanfrage aus einer Gruppe heraus wie in der App: „chatInfo“ einer MeshUp-Gruppe nennt je Mitglied request (kein
+ *  31  Kontaktanfrage aus einer Gruppe heraus wie in der App: „chatInfo“ einer MeshUp-Gruppe nennt je Mitglied request (kein
  *      gespeicherter Kontakt, dem man eine Anfrage schicken kann – nicht ich, nicht anonym, nicht blockiert, ich dort nicht als
  *      Pseudonym), „memberInfo“ ebenso; „contactRequest“ {chat, member} → {sent} speichert das Mitglied als Kontakt und stellt
  *      sich vor, mit der Gruppe als Herkunft (sent: false = war schon gespeichert). Ein Klick auf eine Erwähnung bzw. auf Name
@@ -137,7 +137,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 32;
+  const API_LEVEL = 31;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -165,7 +165,7 @@
   const LEVEL_26 = 'memberInfo';
   const LEVEL_27 = 'netLogins netLoginStart netLoginSubmit netLoginClose';
   const LEVEL_30 = 'scheduleMedia';
-  const LEVEL_32 = 'contactRequest';
+  const LEVEL_31 = 'contactRequest';
 
   /** Anfrage → nötige Stufe; was hier fehlt, gibt es seit Stufe 1. */
   const REQUEST_LEVEL = Object.freeze(
@@ -189,7 +189,7 @@
       ...LEVEL_26.split(' ').map((t) => [t, 26]),
       ...LEVEL_27.split(' ').map((t) => [t, 27]),
       ...LEVEL_30.split(' ').map((t) => [t, 30]),
-      ...LEVEL_32.split(' ').map((t) => [t, 32]),
+      ...LEVEL_31.split(' ').map((t) => [t, 31]),
     ]),
   );
 
@@ -250,7 +250,7 @@
     // Fotos, Videos und Dateien planen: „Senden planen“ im Sendedialog („scheduleMedia“), geplante Medien in der Liste.
     scheduleMedia: 30,
     // Kontaktanfrage an ein Gruppenmitglied, das kein gespeicherter Kontakt ist („contactRequest“, request in „chatInfo“).
-    contactRequest: 32,
+    contactRequest: 31,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

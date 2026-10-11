@@ -6,7 +6,7 @@ import eu.threedns.meshup.data.db.ConversationEntity
 import eu.threedns.meshup.data.db.GroupMemberEntity
 
 /**
- * Kontaktanfrage aus einer Gruppe heraus am Computer (Funktionsstufe 32, desktop/src/renderer/mentionsuggest.js) – wie das
+ * Kontaktanfrage aus einer Gruppe heraus am Computer (Funktionsstufe 31, desktop/src/renderer/mentionsuggest.js) – wie das
  * Blatt in der App (ui/chat/ContactRequestSheet.kt), die Regeln in data.ContactRequests; beantwortet wird die Anfrage in
  * [DesktopApi].
  *
@@ -22,7 +22,7 @@ import eu.threedns.meshup.data.db.GroupMemberEntity
  */
 internal object DesktopContactRequest {
     /** Ab dieser Stufe des Handys (DesktopProtocol.API_LEVEL, phonecompat.js). */
-    const val API = 32
+    const val API = 31
 
     const val REQUEST = "contactRequest"
 

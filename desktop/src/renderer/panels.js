@@ -770,7 +770,7 @@ function memberInfoEl(m, info) {
         h('div', { class: 'info-badges' }, info.verified ? h('span', { class: 'chip ok' }, icon('check'), t('verified')) : null, !info.saved ? h('span', { class: 'chip' }, t('not_in_contacts')) : null),
         pills,
       );
-  // Stufe 32: kein gespeicherter Kontakt, den man aus der Gruppe heraus anfragen kann – wie „Kontaktanfrage senden“ in der App.
+  // Stufe 31: kein gespeicherter Kontakt, den man aus der Gruppe heraus anfragen kann – wie „Kontaktanfrage senden“ in der App.
   const request =
     !net && info.request && canUse('contactRequest')
       ? h(

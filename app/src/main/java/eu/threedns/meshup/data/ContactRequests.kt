@@ -11,7 +11,7 @@ import eu.threedns.meshup.networks.NetIds
 /**
  * Kontaktanfrage aus einer Gruppe heraus: Wer in einer MeshUp-Gruppe ein Mitglied antippt (Erwähnung, Bild am Absender), das
  * kein gespeicherter Kontakt ist, bekommt statt gleich der Kontakt-Info ein Blatt mit „Kontaktanfrage senden“, „Nachricht
- * schreiben“ und „Kontakt-Info“ – am Computer eine Karte mit denselben Aktionen (Funktionsstufe 32). Die Anfrage ist die
+ * schreiben“ und „Kontakt-Info“ – am Computer eine Karte mit denselben Aktionen (Funktionsstufe 31). Die Anfrage ist die
  * gewohnte Vorstellung (ChatRepository.addContact → Outbox.introduce, Payload.Profile mit intro), dazu die Gruppe als Herkunft
  * ([viaGroup], Payload.Profile.viaGroup).
  *

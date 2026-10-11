@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Ende-zu-Ende-Test: Kontaktanfrage aus einer Gruppe heraus am Computer (Funktionsstufe 32, „contactRequest“) – wie das
+ * Ende-zu-Ende-Test: Kontaktanfrage aus einer Gruppe heraus am Computer (Funktionsstufe 31, „contactRequest“) – wie das
  * Blatt in der App, ohne echtes Handy. Startet MeshUp unsichtbar und koppelt ein simuliertes Handy (phone-sim.js) mit
  * Jana Weber in „Schweden 2026“, die kein gespeicherter Kontakt ist (Tom erwähnt sie, sie schreibt selbst). Geprüft wird über
  * das DevTools-Protokoll mit echten Mausklicks:
@@ -180,13 +180,13 @@ async function main() {
       if (['memberInfo', 'mentionChat', 'contactRequest', 'chatInfo'].includes(req.t)) asked.push({ t: req.t, chat: req.chat ?? null, member: req.member ?? null });
       return demo(req);
     };
-    phone = await connectPhone({ address: `127.0.0.1:${port}`, desktopKey: link.key, identity: KeyPair.generate(), secret: link.secret, name: 'Simuliertes Handy', handler, features: { calls: 1, api: 32, appVersion: '0.1.sim' } });
+    phone = await connectPhone({ address: `127.0.0.1:${port}`, desktopKey: link.key, identity: KeyPair.generate(), secret: link.secret, name: 'Simuliertes Handy', handler, features: { calls: 1, api: 31, appVersion: '0.1.sim' } });
     page = await Page.open(debugPort);
     await page.send('Runtime.enable');
     await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 860, deviceScaleFactor: 1, mobile: false });
     await page.emulate(false);
     await waitFor('verbunden', () => page.eval('S.app?.connected === true && S.chatsLoaded === true'), 15000);
-    check('Handy meldet Stufe 32', (await page.eval('S.app?.phoneApi')) === 32, String(await page.eval('S.app?.phoneApi')));
+    check('Handy meldet Stufe 31', (await page.eval('S.app?.phoneApi')) === 31, String(await page.eval('S.app?.phoneApi')));
 
     const card = () =>
       page.eval(`(() => {
@@ -274,7 +274,7 @@ async function main() {
     await page.click(mentionOf('st1', JANA));
     s = await memberShown(JANA);
     check('Stufe 26: Klick auf die Erwähnung öffnet wie bisher gleich die Info', !(await card()) && s.request === null, JSON.stringify({ request: s.request }));
-    await page.eval('S.app.phoneApi = 32');
+    await page.eval('S.app.phoneApi = 31');
     await closePanel();
 
     n = asked.length;

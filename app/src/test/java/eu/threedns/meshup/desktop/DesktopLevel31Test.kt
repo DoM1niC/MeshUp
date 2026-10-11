@@ -10,8 +10,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
-/** Stufe 32: Kontaktanfrage aus einer Gruppe heraus am Computer („contactRequest“, `request` an den Mitgliedern). */
-class DesktopLevel32Test {
+/** Stufe 31: Kontaktanfrage aus einer Gruppe heraus am Computer („contactRequest“, `request` an den Mitgliedern). */
+class DesktopLevel31Test {
     private val compat = File("../desktop/src/renderer/phonecompat.js").readText()
     private val api = File("src/main/java/eu/threedns/meshup/desktop/DesktopApi.kt").readText()
     private val mentions = File("../desktop/src/renderer/mentionsuggest.js").readText()
@@ -23,11 +23,11 @@ class DesktopLevel32Test {
 
     @Test
     fun level32OnBothSides() {
-        assertEquals(32, DesktopProtocol.API_LEVEL)
-        assertEquals(32, DesktopContactRequest.API)
-        assertEquals(32, Regex("""const API_LEVEL = (\d+);""").find(compat)!!.groupValues[1].toInt())
-        assertTrue(compat.contains("contactRequest: 32,"))
-        assertTrue(compat.contains("const LEVEL_32 = 'contactRequest';"))
+        assertEquals(31, DesktopProtocol.API_LEVEL)
+        assertEquals(31, DesktopContactRequest.API)
+        assertEquals(31, Regex("""const API_LEVEL = (\d+);""").find(compat)!!.groupValues[1].toInt())
+        assertTrue(compat.contains("contactRequest: 31,"))
+        assertTrue(compat.contains("const LEVEL_31 = 'contactRequest';"))
         assertTrue(api.contains("DesktopContactRequest.REQUEST -> contactRequest(request)"))
         // Ältere Handys: wie bisher gleich die Info zum Mitglied.
         assertTrue(mentions.contains("canUse('contactRequest')"))
