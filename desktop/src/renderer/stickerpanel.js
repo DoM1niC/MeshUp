@@ -1,9 +1,10 @@
 'use strict';
 /* global api, S, h, icon, t, toast, errorText, closeFloating, placeNear, overlayRoot, renderComposer, setImageSource, loadMedia, cachedMedia, fetchMedia, KIND, MeshMediaLoad,
-   MeshLazy, MeshEmoji, MeshStickerMask, stickerLabel, loadStickerMedia, loadStickerById, stickerBytes, setStickerFav, openStickerEditor, lottie */
+   MeshLazy, MeshEmoji, MeshStickerMask, MeshStickerEditor, MeshStickerView, stickerPreview, menuButton, b64ToBlob, lottie */
 
 /*
- * Sticker am Computer, nachgeladen (renderer/lazy.js, Teil „stickers“) – wie bei WhatsApp:
+ * Sticker am Computer, nachgeladen (renderer/lazy.js, Teil „stickers“) – wie bei WhatsApp. Im Start steht nur sticker.js
+ * (der Rahmen im Verlauf), das Bild setzt stickerview.js; alles andere ist hier bzw. im Editor (stickereditor.js):
  *
  *  - Reiter „Sticker“ in der Emoji-Auswahl am Eingabefeld (mount): Suche nach Emoji bzw. Wort, „Zuletzt benutzt“, Favoriten
  *    und die Pakete vom Handy („stickers“), Bilder einzeln über „stickerMedia“ (im Speicher bzw. am Computer auf der Platte).
@@ -14,22 +15,78 @@
  *  - „Zu Sticker-Paket hinzufügen“ (addToPack): Paket wählen oder neues anlegen („stickerToPack“).
  *  - Lottie abspielen (playLottie): lottie-web (lottie_light, SVG, ohne Ausdrücke) – nur, solange der Sticker zu sehen ist;
  *    verschwundene werden aufgeräumt.
+ *  - Menüpunkte einer Sticker-Nachricht (menuItems): „Zu Favoriten“ bzw. „Aus Favoriten entfernen“, „Zu Sticker-Paket
+ *    hinzufügen“ – kommen in das schon offene Menü (actions.js).
  *
- * Die Liste vom Handy bleibt in S.stickerSets, bis das Ereignis „stickers“ (sticker.js) sie verwirft.
+ * Vertrag mit dem Handy (Stufe 35, phonecompat.js; Handy: DesktopStickers.kt):
+ *  - Nachrichten der Art 1 (Foto, Medium im Umschlag) bzw. 5 (Datei: großes animiertes WebP, Lottie) tragen
+ *    sticker {id, emoji, animated, lottie, pack: {id, name, publisher} | null, fav, ready, label} – id = SHA-256 des Stickers
+ *    auf dem Handy, ready = das Medium liegt dort ganz vor (sonst kommt die Nachricht erneut, sobald es geladen ist), label =
+ *    Beschreibung aus dem Netz (Ersatztext). Ältere Computer sehen nur image bzw. file.
+ *  - „media“ {message, sticker: true} → {mime, data}: das Medium (WebP, PNG, APNG, GIF bzw. application/x-lottie+json); noch
+ *    nicht auf dem Handy: Fehler, das Handy lädt es. Standbild einer Datei wie bisher mit thumb.
+ *  - „stickers“ → {recent, favorites, packs: [{id, name, publisher, stickers}]} mit Einträgen {id, emoji, animated, lottie}.
+ *  - „stickerMedia“ {sticker, still?} → {mime, data} (still: Standbild animierter bzw. Lottie).
+ *  - „stickerSend“ {chat, sticker, replyTo?} → {}; „stickerFav“ {fav, sticker | message} → {}; „stickerToPack“ {message,
+ *    pack | newPack} → {pack}; „stickerCreate“ {upload, size, name, emoji?, pack? | newPack?, fav?, send?, replyTo?} →
+ *    {sticker} (am Computer erstellt, vorher per „upload“; ohne Ziel in die Favoriten).
+ *  - Die Sticker-ID heißt in Anfragen und Antworten sticker – id ist im Protokoll die Nummer der Anfrage; nur in Listen und
+ *    an Nachrichten heißt sie id.
+ *  - Ereignis „stickers“ (ohne Inhalt) bei jeder Änderung an Favoriten, Paketen und „Zuletzt benutzt“ – die Liste hier gilt
+ *    dann nicht mehr (refresh, auch bei einer neuen Verbindung).
  */
 
 const MeshStickerPanel = (() => {
   const M = MeshStickerMask;
-  /** Zählt Änderungen am Handy (Ereignis „stickers“) – eine Antwort auf eine ältere Anfrage gilt dann nicht mehr. */
-  const SP = { seq: 0, loading: null, view: null };
+  /**
+   * data: Liste vom Handy ({recent, favorites, packs}) bis zum nächsten Ereignis „stickers“; seq zählt diese Ereignisse – eine
+   * Antwort auf eine ältere Anfrage gilt dann nicht mehr.
+   */
+  const SP = { data: null, seq: 0, loading: null, view: null };
+
+  // ------------------------------------------------------------------ Hilfen
+
+  /** Gespeicherter Sticker (Favoriten, Pakete, Zuletzt) als Adresse. */
+  const loadById = (id, urgent = true) => cachedMedia(`st:${id}`, () => fetchMedia('stickerMedia', { sticker: id }), { urgent });
+
+  /** Bytes eines Stickers (Lottie): am Computer von der Platte, sonst direkt vom Handy. */
+  async function stickerBytes(t, params) {
+    if (api.mediaCachedBytes) return api.mediaCachedBytes(t, params);
+    const r = await api.rpc(t, params);
+    return new Uint8Array(await b64ToBlob(r.data || '', r.mime || 'application/octet-stream').arrayBuffer());
+  }
+
+  /** Zu bzw. aus den Favoriten – per Sticker-ID ({sticker}) oder aus einer Nachricht ({message}); m: an ihr gleich mitziehen. */
+  async function setFav(ref, fav, m = null) {
+    try {
+      await api.rpc('stickerFav', { fav, ...ref });
+      if (m?.sticker) m.sticker = { ...m.sticker, fav };
+      toast(fav ? t('sticker_fav_added') : t('sticker_fav_removed'));
+      return true;
+    } catch (e) {
+      toast(errorText(e));
+      return false;
+    }
+  }
+
+  /** Menüpunkte einer Sticker-Nachricht ins offene Menü (actions.js) – vor „Löschen“; ragt es dann unten hinaus, rückt es hoch. */
+  function menuItems(m, menu) {
+    if (!menu.isConnected) return;
+    const fav = !!m.sticker?.fav;
+    const before = menu.querySelector(':scope > button.danger');
+    menu.insertBefore(menuButton(fav ? t('sticker_fav_remove') : t('sticker_fav_add'), 'star', () => setFav({ message: m.id }, !fav, m), false, 'stickers'), before);
+    menu.insertBefore(menuButton(t('sticker_to_pack'), 'sticker', () => addToPack(m), false, 'stickers'), before);
+    const r = menu.getBoundingClientRect();
+    if (r.bottom > window.innerHeight - 8) menu.style.top = `${Math.max(8, window.innerHeight - 8 - r.height)}px`;
+  }
 
   // ------------------------------------------------------------------ Liste vom Handy
 
   const listOf = (a) => (Array.isArray(a) ? a.filter((s) => s && typeof s.id === 'string' && s.id) : []);
 
-  /** {recent, favorites, packs: [{id, name, publisher, stickers}]} – aus S.stickerSets bzw. frisch vom Handy. */
+  /** {recent, favorites, packs: [{id, name, publisher, stickers}]} – gemerkt bzw. frisch vom Handy. */
   function sets() {
-    if (S.stickerSets) return Promise.resolve(S.stickerSets);
+    if (SP.data) return Promise.resolve(SP.data);
     if (!SP.loading) {
       const seq = SP.seq;
       SP.loading = api
@@ -42,7 +99,7 @@ const MeshStickerPanel = (() => {
               .filter((p) => p && typeof p.id === 'string')
               .map((p) => ({ id: p.id, name: String(p.name || ''), publisher: p.publisher ? String(p.publisher) : null, stickers: listOf(p.stickers) })),
           };
-          if (seq === SP.seq) S.stickerSets = data;
+          if (seq === SP.seq) SP.data = data;
           return data;
         })
         .finally(() => {
@@ -52,14 +109,14 @@ const MeshStickerPanel = (() => {
     return SP.loading;
   }
 
-  /** Ereignis „stickers“ (sticker.js): neu holen; eine offene Auswahl zeichnet sich neu. */
+  /** Ereignis „stickers“ bzw. neue Verbindung (sticker.js stickersChanged): neu holen; eine offene Auswahl zeichnet sich neu. */
   function refresh() {
     SP.seq++;
-    S.stickerSets = null;
+    SP.data = null;
     if (SP.view?.isConnected) SP.view.reload();
   }
 
-  const isFavorite = (id) => !!S.stickerSets?.favorites.some((s) => s.id === id);
+  const isFavorite = (id) => !!SP.data?.favorites.some((s) => s.id === id);
 
   // ------------------------------------------------------------------ Lottie
 
@@ -113,7 +170,7 @@ const MeshStickerPanel = (() => {
    * schon darüber).
    */
   async function mountLottie(box, img, text, { autoplay = true, hovered = false } = {}) {
-    await MeshLazy.load('lottie');
+    if (typeof lottie === 'undefined') await MeshLazy.file('vendor/lottie_light.min.js');
     if (!box.isConnected) return null;
     box.querySelector(':scope > .stk-lottie')?.remove();
     const holder = h('div', { class: 'stk-lottie', 'aria-hidden': 'true' });
@@ -176,7 +233,7 @@ const MeshStickerPanel = (() => {
           .catch(() => animate());
         return;
       }
-      loadStickerById(s.id, false)
+      loadById(s.id, false)
         .then((url) => setImageSource(img, url))
         .catch(() => cell.classList.add('missing'));
     });
@@ -203,7 +260,7 @@ const MeshStickerPanel = (() => {
     const fav = isFavorite(s.id);
     const item = h('button', { onclick: () => {
       menu.remove();
-      setStickerFav({ sticker: s.id }, !fav);
+      setFav({ sticker: s.id }, !fav);
     } }, icon('star'), h('span', {}, fav ? t('sticker_fav_remove') : t('sticker_fav_add')));
     const menu = h('div', { class: 'menu with-icons stk-menu', onclick: (e) => e.stopPropagation() }, item);
     document.querySelector('.stk-menu')?.remove();
@@ -240,7 +297,7 @@ const MeshStickerPanel = (() => {
     const search = h('input', { class: 'ep-search stk-search', type: 'search', placeholder: t('sticker_search'), 'aria-label': t('sticker_search'), spellcheck: 'false', autocomplete: 'off' });
     const create = h('button', { class: 'stk-create', title: t('sticker_create_title'), onclick: () => {
       closeFloating();
-      openStickerEditor({});
+      MeshLazy.run('stickerEditor', () => MeshStickerEditor.open({}));
     } }, icon('add'), h('span', {}, t('create')));
     const body = h('div', { class: 'stk-body', role: 'list' });
     const view = h('div', { class: 'stk-view' }, h('div', { class: 'ep-top' }, search, create), body);
@@ -292,7 +349,7 @@ const MeshStickerPanel = (() => {
 
     function reload() {
       failed = false;
-      data = S.stickerSets;
+      data = SP.data;
       render();
       sets()
         .then((d) => {
@@ -344,7 +401,7 @@ const MeshStickerPanel = (() => {
     closeFloating();
     document.querySelector('.stk-sheet-overlay')?.remove();
     const s = m.sticker;
-    const img = h('img', { class: 'sticker-img', alt: stickerLabel(s), draggable: 'false' });
+    const img = h('img', { alt: String(s.label || '').trim() || stickerPreview(m), draggable: 'false' });
     const big = h('div', { class: 'stk-big' }, img);
     const close = () => {
       overlay.remove();
@@ -359,7 +416,7 @@ const MeshStickerPanel = (() => {
     const favBtn = h('button', { class: 'primary' }, fav ? t('sticker_fav_remove') : t('sticker_fav_add'));
     favBtn.onclick = async () => {
       favBtn.disabled = true;
-      if (await setStickerFav({ message: m.id }, !fav, m)) {
+      if (await setFav({ message: m.id }, !fav, m)) {
         fav = !fav;
         favBtn.textContent = fav ? t('sticker_fav_remove') : t('sticker_fav_add');
       }
@@ -391,7 +448,7 @@ const MeshStickerPanel = (() => {
       playLottie(big, img, m);
       return;
     }
-    loadStickerMedia(m).then(
+    MeshStickerView.load(m).then(
       (url) => {
         img.dataset.full = '1';
         setImageSource(img, url);
@@ -404,7 +461,7 @@ const MeshStickerPanel = (() => {
 
   async function addToPack(m) {
     closeFloating();
-    let data = S.stickerSets;
+    let data = SP.data;
     const list = h('div', { class: 'stk-packs', role: 'radiogroup', 'aria-label': t('sticker_to_pack') });
     const name = h('input', { class: 'stk-pack-name', type: 'text', maxlength: '64', placeholder: t('sticker_pack_name'), 'aria-label': t('sticker_pack_name') });
     let choice = 'new';
@@ -474,5 +531,5 @@ const MeshStickerPanel = (() => {
     (choice === 'new' ? name : list.querySelector('input:checked'))?.focus();
   }
 
-  return Object.freeze({ sets, refresh, mount, view, addToPack, playLottie, mountLottie, isFavorite });
+  return Object.freeze({ sets, refresh, mount, view, addToPack, menuItems, playLottie, mountLottie, isFavorite });
 })();

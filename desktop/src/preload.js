@@ -42,8 +42,7 @@ contextBridge.exposeInMainWorld('meshup', {
   sendVoice: (args) => ipcRenderer.invoke('send-voice', args),
   postStoryImage: (args) => ipcRenderer.invoke('post-story-image', args),
   setProfilePhoto: (args) => ipcRenderer.invoke('set-profile-photo', args),
-  // Sticker am Computer erstellt (Stufe 35): hochladen und „stickerCreate“; Bytes von WASM und Modell zum Freistellen.
-  createSticker: (args) => ipcRenderer.invoke('create-sticker', args),
+  // Bytes von WASM und Modellen zum Freistellen der Sticker (stickereditor.js) – die Oberfläche darf sie nicht selbst lesen.
   assetBytes: (name) => ipcRenderer.invoke('asset-bytes', name),
   // Bytes einer ausgewählten Datei (Kennung aus pickFiles) – zum Zuschneiden vor dem Senden (renderer/sendview.js).
   localBytes: (token) => ipcRenderer.invoke('local-bytes', token),

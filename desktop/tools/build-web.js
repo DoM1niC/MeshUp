@@ -14,7 +14,7 @@
  *   siehe LAZY und renderer/lazy.js), app.css (style.css + web.css), callcodec.js und callworklet.js (AudioWorklet der Anrufe,
  *   eigene Dateien), sw.js (App-Gerüst, Cache-Name mit Prüfsumme), manifest.webmanifest, Symbole – dazu je Text-Datei
  *   eine .br- und .gz-Fassung (vorkomprimiert, nicht eingecheckt; site/deploy/install.sh legt sie sonst vor dem Hochladen an).
- *   Sticker (Stufe 35) ganz nachgeladen: stickerpanel.js, stickermask.js, stickereditor.js, stickers.css, das Modell zum
+ *   Sticker (Stufe 35) bis auf sticker.js nachgeladen: stickerview.js, stickertexts.js, stickerpanel.js, stickermask.js, stickereditor.js, stickers.css, das Modell zum
  *   Freistellen (models/, aus src/renderer) und die fremden Bibliotheken unter vendor/ (tools/vendor.js: ONNX Runtime Web samt
  *   WASM-Datei, lottie-web – aus node_modules). Die großen davon (WASM, Modell) stehen nicht im Gerüst des Service Workers:
  *   Sie kommen erst beim ersten „Freistellen“ und dann aus dem Cache des Browsers; die WASM-Datei liegt vorkomprimiert daneben.
@@ -53,6 +53,8 @@ const LAZY = {
   'callmedia.js': ['callaudio.js', 'callvideo.js'],
   'mapview.js': ['mapmath.js', 'map.js'],
   // Sticker: stehen nicht in index.html, auch Electron lädt sie erst bei Bedarf – je Datei ein Teil gleichen Namens.
+  'stickerview.js': ['stickerview.js'],
+  'stickertexts.js': ['stickertexts.js'],
   'stickerpanel.js': ['stickerpanel.js'],
   'stickermask.js': ['stickermask.js'],
   'stickereditor.js': ['stickereditor.js'],

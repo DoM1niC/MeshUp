@@ -97,7 +97,7 @@ test('Web-Build: alles selbst gehostet, keine Inline-Skripte, Oberfläche in der
   assert.ok(!/node_modules\/qrcode\//.test(app) && fs.readFileSync(path.join(out, 'qrcode.js'), 'utf8').includes('MeshQrCode'), 'QR-Code nachgeladen');
   assert.ok(!/node_modules\/@noble\/curves\/(ed25519|abstract\/edwards|abstract\/frost)\.js/.test(app), 'nur X25519 aus @noble/curves');
   // Sticker (Stufe 35): Auswahl, Editor, ONNX Runtime, lottie-web und die Modelle nur nachgeladen, selbst gehostet.
-  assert.ok(!/const MeshStickerPanel|const MeshStickerEditor|MeshStickerMask = api/.test(app), 'Sticker-Teile nicht im Start');
+  assert.ok(!/const MeshStickerPanel|const MeshStickerEditor|const MeshStickerView|MeshStickerMask = api|sticker_fav_add/.test(app), 'Sticker-Teile und ihre Texte nicht im Start');
   for (const f of ['stickers.css', 'vendor/ort/ort.wasm.min.js', 'vendor/ort/ort-wasm-simd-threaded.mjs', 'vendor/ort/ort-wasm-simd-threaded.wasm', 'vendor/lottie_light.min.js', 'vendor/ort/LICENSE.txt', 'models/NOTICE.txt']) {
     assert.ok(fs.existsSync(path.join(out, f)), f);
   }

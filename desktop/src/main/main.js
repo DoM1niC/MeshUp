@@ -27,7 +27,6 @@ const { NotificationIcons } = require('./notifyicon');
 const { ChatNotifications } = require('./chatnotes');
 const { PhoneWaker, validEndpoint } = require('./wake');
 const { TEXTS } = require('../shared/texts');
-const { stickerCreateParams } = require('../shared/stickers');
 const { isOutdated, UPDATE_URL } = require('../renderer/phonecompat');
 
 files.registerScheme();
@@ -634,13 +633,6 @@ function wireFiles() {
     return session.request('profileSet', { avatarUpload: r.upload }, 60000);
   });
 
-  // Sticker am Computer erstellt (Stufe 35, renderer/stickereditor.js): WebP bzw. PNG hochladen, dann „stickerCreate“ – das
-  // Handy bringt ihn auf WebP 512 × 512 (≤ 100 KiB), speichert ihn (Favoriten bzw. Paket) und sendet ihn mit send gleich.
-  handle('create-sticker', async (_e, args = {}) => {
-    const session = phone();
-    const r = await files.upload(session, { bytes: args.bytes, name: args.name || 'sticker.webp' });
-    return session.request('stickerCreate', stickerCreateParams({ ...args, upload: r.upload, size: r.size }), 60000);
-  });
   // Dateien der Oberfläche als Bytes, die sie selbst nicht lesen darf (CSP ohne connect-src): die WASM-Datei von ONNX
   // Runtime (tools/vendor.js) und das Modell zum Freistellen der Sticker. Nur unter vendor/ und models/.
   handle('asset-bytes', async (_e, name) => {

@@ -526,10 +526,13 @@ verwendet“ ohne DOM in `src/renderer/emoji.js` (Unit-Tests in `test/emoji.test
 ## Sticker
 
 Ab Stufe 35 des Handys (`phonecompat.js`, Funktion `stickers`); ältere Handys schicken kein `sticker` – dann bleiben
-Sticker Fotos bzw. Dateien wie bisher. Im Start steht nur, was der Verlauf braucht (`src/renderer/sticker.js`, Stile in
-`style.css`); Auswahl, Ansicht und Pakete (`stickerpanel.js`), der Editor (`stickereditor.js`), das Rechnen dazu
-(`stickermask.js`, Unit-Tests in `test/stickermask.test.js`), ihre Stile (`stickers.css`), ONNX Runtime Web und lottie-web
-kommen erst bei Bedarf (`renderer/lazy.js`) – am Computer ebenso, im Browser als eigene Dateien.
+Sticker Fotos bzw. Dateien wie bisher. Damit der Start (im Browser `app.js`/`app.css`) kaum wächst, steht dort nur der
+Rahmen im Verlauf (`src/renderer/sticker.js`: Platz, Emoji, Pille, Menü-Weiche; zwei Regeln in `style.css`), die Reiter
+in der Emoji-Auswahl, „Motiv ausschneiden“ und die Texte „Sticker“ und „Motiv ausschneiden“. Alles andere kommt erst bei
+Bedarf (`renderer/lazy.js`, am Computer ebenso): das Bild im Verlauf (`stickerview.js`, mit dem ersten sichtbaren Sticker),
+die übrigen Texte (`stickertexts.js` über `MeshI18n.add`), Auswahl, Ansicht, Menüpunkte und Pakete samt Vertrag
+(`stickerpanel.js`), der Editor (`stickereditor.js`), das Rechnen dazu (`stickermask.js`, Unit-Tests in
+`test/stickermask.test.js`), ihre Stile (`stickers.css`) und – über `MeshLazy.file` – ONNX Runtime Web und lottie-web.
 
 - **Im Chat:** Das Handy schickt Sticker als Foto (Art 1) bzw. Datei (Art 5: großes animiertes WebP, Lottie) mit
   `sticker {id, emoji, animated, lottie, pack, fav, ready, label}`. Gezeigt werden sie ohne Blase, 160 px, durchsichtig
@@ -537,17 +540,18 @@ kommen erst bei Bedarf (`renderer/lazy.js`) – am Computer ebenso, im Browser a
   „😀 Sticker“. Das Medium kommt über `media` mit `sticker: true` (am Computer auf der Platte gemerkt wie Fotos); ist es
   noch nicht auf dem Handy (`ready: false`), zeigt die Blase das Standbild, fragt einmal (das Handy lädt dann) und holt es,
   sobald die Nachricht mit `ready: true` wiederkommt. Lottie (auch gzip wie Telegram-Sticker) spielt `lottie_light` als SVG
-  in Schleife, nur solange der Sticker zu sehen ist. Zitate und die Antwort-Leiste zeigen „😀 Sticker“ mit dem Sticker als
-  Vorschau, die Chatliste den Text vom Handy. Menü: Antworten, Reagieren, Markieren, Anpinnen, Weiterleiten, „Zu
-  Favoriten“ bzw. „Aus Favoriten entfernen“, „Zu Sticker-Paket hinzufügen“ (Paket wählen oder neues), Info, Löschen –
-  nichts für Fotos (kopieren, speichern, als Status). Klick: Sticker groß mit Emoji, Paket und Ersteller.
+  in Schleife, nur solange der Sticker zu sehen ist. Zitate und die Antwort-Leiste zeigen „😀 Sticker“ (ohne Vorschaubild),
+  die Chatliste den Text vom Handy. Menü: Antworten, Reagieren, Markieren, Anpinnen, Weiterleiten, Info, Löschen – nichts
+  für Fotos (kopieren, speichern, als Status); „Zu Favoriten“ bzw. „Aus Favoriten entfernen“ und „Zu Sticker-Paket
+  hinzufügen“ (Paket wählen oder neues) kommen nachgeladen ins offene Menü. Klick: Sticker groß mit Emoji, Paket und
+  Ersteller.
 - **Auswahl:** Reiter Emoji | Sticker unten in der Emoji-Auswahl am Eingabefeld (der zuletzt offene bleibt gemerkt,
   `emojiPanelKind`). „Zuletzt benutzt“, Favoriten und die Pakete vom Handy (`stickers`, Bilder einzeln über
   `stickerMedia` – animierte bzw. Lottie mit `still` als Standbild, unter der Maus laufen sie). Suche nach Emoji (ohne
   Varianten und Hautfarbe) bzw. Wort über die Emoji-Suche („Hund“ → 🐶). Klick sendet (`stickerSend`) – als Antwort,
   wenn eine offen ist; Rechtsklick: zu bzw. aus den Favoriten. Das Ereignis `stickers` verwirft die Liste.
 - **Erstellen** (`stickereditor.js`, wie „Sticker erstellen“ in der App): Bild wählen, hineinziehen oder einfügen (Strg+V,
-  am Computer auch im Dateimanager kopierte Bilder), bzw. „Motiv ausschneiden“ im Menü eines Fotos und im Vollbild. Vorschau
+  am Computer auch im Dateimanager kopierte Bilder), bzw. „Motiv ausschneiden“ im Menü eines Fotos. Vorschau
   auf Schachbrett; **Freistellen** wie die App: U²-Netp findet die Motive, MagicTouch schneidet jedes an seinen Saatpunkten
   aus (Flächen über 0,5, je bis zu drei Saatpunkte aus der Abstandstransformation, beste Überdeckung, sonst U²-Netp –
   `MeshStickerMask.autoMask`). Ein Klick ins Bild schneidet das Motiv dort aus (MagicTouch; der erste Klick nach dem
@@ -555,8 +559,8 @@ kommen erst bei Bedarf (`renderer/lazy.js`) – am Computer ebenso, im Browser a
   **Radierer** und **Wiederherstellen** mit Pinselgröße, **weißer Rand**, Rückgängig (Strg+Z). „Weiter“: 512 × 512 mit
   Durchsichtigkeit, Motiv mit kleinem Rand eingepasst, WebP mit sinkender Qualität bis 100 KiB (Browser ohne
   WebP-Kodierer wie Safari: PNG – das Handy bringt ihn ohnehin auf WebP 512 ≤ 100 KiB); Emoji zuordnen, Ziel (Favoriten,
-  Paket, neues Paket), dann „Speichern“ bzw. „Senden“ in den offenen Chat – `upload`, dann `stickerCreate`
-  (`api.createSticker`, Angaben aus `src/shared/stickers.js`).
+  Paket, neues Paket), dann „Speichern“ bzw. „Senden“ in den offenen Chat – `upload` (der Sticker ist klein, ein Stück
+  über `api.rpc`) und `stickerCreate` (Angaben aus `MeshStickerMask.createParams`).
 - **Modelle** (`src/renderer/models/`, Lizenzhinweise in `NOTICE.txt`): `u2netp_320_fp16w.onnx` (U²-Netp, 2,2 MB,
   Eingabe 1 × 3 × 320 × 320, RGB/255 mit mean/std, Ausgabe schon Sigmoid) und `magic_touch_512.onnx` (MediaPipe
   MagicTouch, 5,9 MB, 1 × 4 × 512 × 512: RGB/255 und als vierte Ebene ein Kreis mit Radius 5 um den Tipp). Beide nach

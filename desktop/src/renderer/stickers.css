@@ -24,7 +24,7 @@
 
 .emoji-panel.stickers > .ep-top,
 .emoji-panel.stickers > .ep-skins,
-.emoji-panel.stickers > .ep-tabs,
+.emoji-panel.stickers > .ep-tabs:not(.ep-kinds),
 .emoji-panel.stickers > .ep-body,
 .emoji-panel.stickers > .ep-preview,
 .emoji-panel:not(.stickers) > .stk-view {
@@ -182,6 +182,18 @@ img.under-lottie {
   margin: 0 auto 8px;
   display: grid;
   place-items: center;
+}
+
+.stk-big img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.stk-big img:not([src]) {
+  visibility: hidden;
 }
 
 .stk-big.missing::after {

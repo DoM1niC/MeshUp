@@ -2,12 +2,12 @@
 
 // Handy-Simulator (tools/phone-sim.js), Stufe 35: Sticker wie DesktopApi – Nachrichten mit sticker, „media“ mit sticker,
 // „stickers“, „stickerMedia“, „stickerSend“, „stickerFav“, „stickerToPack“, „stickerCreate“ und das Ereignis „stickers“;
-// dazu die Angaben, die Computer und Browser für „stickerCreate“ bauen (shared/stickers.js).
+// dazu die Angaben, die der Editor für „stickerCreate“ baut (stickermask.js createParams).
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const { demoHandler, demoStickerPng } = require('../tools/phone-sim');
-const { stickerCreateParams } = require('../src/shared/stickers');
+const { createParams: stickerCreateParams } = require('../src/renderer/stickermask');
 
 const ask = async (h, req) => h(req);
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');

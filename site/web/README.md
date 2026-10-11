@@ -12,7 +12,7 @@ Datei. Nichts hier verändern; die Dateien sind gebaut, nicht von Hand geschrieb
 | `app.css` | `style.css` der Oberfläche + `web.css` |
 | `callcodec.js`, `callworklet.js` | AudioWorklet der Anrufe (lädt der Browser einzeln nach) |
 | `emojidata.js`, `callmedia.js`, `mapview.js`, `qrcode.js` | nachgeladene Teile (Emoji-Daten, Anrufe, Karte, QR-Code) |
-| `stickerpanel.js`, `stickermask.js`, `stickereditor.js`, `stickers.css` | Sticker: Auswahl, Ansicht, Editor (nachgeladen) |
+| `stickerview.js`, `stickertexts.js`, `stickerpanel.js`, `stickermask.js`, `stickereditor.js`, `stickers.css` | Sticker: Bild im Verlauf, Texte, Auswahl, Ansicht, Editor (nachgeladen) |
 | `vendor/ort/…` | ONNX Runtime Web (MIT): `ort.wasm.min.js`, `ort-wasm-simd-threaded.mjs`, `ort-wasm-simd-threaded.wasm` (14 MB, `.br` knapp 3 MB) – Freistellen der Sticker, erst beim ersten Gebrauch |
 | `vendor/lottie_light.min.js` | lottie-web (MIT, ohne Ausdrücke) – Lottie-Sticker |
 | `models/*.onnx`, `models/NOTICE.txt` | Modelle zum Freistellen (U²-Netp 2,2 MB, MagicTouch 5,9 MB; Apache-2.0), erst beim ersten Gebrauch |

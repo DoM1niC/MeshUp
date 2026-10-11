@@ -1,5 +1,5 @@
 'use strict';
-/* global api, S, h, icon, t, toast, errorText, overlayRoot, closeFloating, renderComposer, currentChat, openEmojiPanel, ICONS, MeshLazy,
+/* global api, S, h, icon, t, toast, errorText, overlayRoot, closeFloating, renderComposer, currentChat, openEmojiPanel, ICONS, MeshLazy, KIND, mediaBytesOf,
    MeshStickerMask, MeshStickerPanel, cropEditor, ort */
 
 /*
@@ -19,7 +19,8 @@
  *  3. „Weiter“: fertiger Sticker 512 × 512 mit Durchsichtigkeit, Motiv mit kleinem Rand eingepasst, als WebP bis 100 KiB
  *     (canvas.toBlob mit sinkender Qualität; Browser ohne WebP-Kodierer wie Safari schicken PNG – das Handy bringt ihn
  *     ohnehin auf WebP 512 ≤ 100 KiB). Emoji zuordnen, Ziel wählen (Favoriten, ein Paket oder ein neues), dann „Speichern“
- *     bzw. „Senden“ in den offenen Chat (als Antwort, wenn eine offen ist): „upload“ und „stickerCreate“ (api.createSticker).
+ *     bzw. „Senden“ in den offenen Chat (als Antwort, wenn eine offen ist): „upload“ und „stickerCreate“ über api.rpc (der
+ *     Sticker ist klein – ein Stück reicht meist; Angaben aus MeshStickerMask.createParams).
  */
 const MeshStickerEditor = (() => {
   const M = MeshStickerMask;
@@ -37,6 +38,8 @@ const MeshStickerEditor = (() => {
   const BRUSH_MIN = 6;
   const BRUSH_MAX = 90;
   const UNDO_MAX = 12;
+  /** Stück je „upload“ (wie src/main/files.js bzw. src/web/files.js höchstens 1 MiB). */
+  const UPLOAD_PART = 512 * 1024;
 
   // ------------------------------------------------------------------ ONNX Runtime und Modelle (erst beim ersten Gebrauch)
 
@@ -78,7 +81,7 @@ const MeshStickerEditor = (() => {
   /** ONNX Runtime samt WASM-Datei – einmal. Ein Thread, kein Worker (ohne Cross-Origin-Isolation kein SharedArrayBuffer). */
   function runtime() {
     CUT.runtime ??= (async () => {
-      await MeshLazy.load('ort');
+      if (typeof ort === 'undefined') await MeshLazy.file('vendor/ort/ort.wasm.min.js');
       ort.env.wasm.numThreads = 1;
       ort.env.wasm.proxy = false;
       ort.env.logLevel = 'error';
@@ -172,6 +175,24 @@ const MeshStickerEditor = (() => {
     }
   }
 
+  /**
+   * Fertigen Sticker hochladen („upload“ in Stücken wie Fotos, hier über api.rpc – er ist klein) und „stickerCreate“ → {sticker}.
+   * args: Ziel (fav, pack bzw. newPack), emoji, send und replyTo.
+   */
+  async function createSticker(blob, name, args) {
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    const upload = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
+    let offset = 0;
+    do {
+      const part = bytes.subarray(offset, offset + UPLOAD_PART);
+      let bin = '';
+      for (let i = 0; i < part.length; i += 0x8000) bin += String.fromCharCode(...part.subarray(i, i + 0x8000));
+      await api.rpc('upload', { upload, name, offset, data: btoa(bin) });
+      offset += part.length;
+    } while (offset < bytes.length);
+    return api.rpc('stickerCreate', M.createParams({ ...args, upload, size: bytes.length, name }));
+  }
+
   /** WebP bis MAX_BYTES (sinkende Qualität); kann der Browser kein WebP kodieren, PNG. */
   async function encode(c) {
     let last = null;
@@ -191,12 +212,22 @@ const MeshStickerEditor = (() => {
 
   let current = null;
 
-  /** Editor öffnen; source.bytes: () => Promise<Uint8Array> (etwa ein Foto aus dem Chat), source.cutout: gleich freistellen. */
+  /** Bytes eines Fotos aus dem Chat (auch als Datei; liegt die nicht auf dem Handy, das Vorschaubild). */
+  function photoBytes(m) {
+    if (m.kind === KIND.IMAGE) return mediaBytesOf(m.id, { message: m.id });
+    return api.mediaBytes({ message: m.id }, m.file?.name || 'image').catch(() => mediaBytesOf(`${m.id}#thumb`, { message: m.id, thumb: true }));
+  }
+
+  /**
+   * Editor öffnen; source.photo: Foto aus dem Chat („Motiv ausschneiden“, sticker.js) bzw. source.bytes: () => Promise der
+   * Bytes; source.cutout: gleich freistellen.
+   */
   function open(source = {}) {
     current?.close();
     closeFloating();
     current = editor();
-    if (source.bytes) current.loadFrom(source.bytes, { cutout: !!source.cutout });
+    const bytes = source.photo ? () => photoBytes(source.photo) : source.bytes;
+    if (bytes) current.loadFrom(bytes, { cutout: !!source.cutout });
     return current;
   }
 
@@ -777,7 +808,8 @@ const MeshStickerEditor = (() => {
         if (!packName.hidden) packName.focus();
       };
       // Pakete vom Handy (stickerpanel.js – die Liste ist meist schon da).
-      (S.stickerSets ? Promise.resolve(S.stickerSets) : MeshLazy.load('stickers').then(() => MeshStickerPanel.sets()))
+      MeshLazy.load('stickers')
+        .then(() => MeshStickerPanel.sets())
         .then((sets) => {
           for (const p of sets.packs) target.insertBefore(h('option', { value: `pack:${p.id}` }, p.name || t('stickers')), target.lastChild);
         })
@@ -813,8 +845,7 @@ const MeshStickerEditor = (() => {
         const replyTo = send ? S.replyTo?.id || null : null;
         sendBtn.disabled = saveBtn.disabled = true;
         try {
-          const bytes = new Uint8Array(await result.blob.arrayBuffer());
-          await api.createSticker({ ...args, bytes, name: result.name, emoji, ...(chatId ? { send: chatId, replyTo } : {}) });
+          await createSticker(result.blob, result.name, { ...args, emoji, ...(chatId ? { send: chatId, replyTo } : {}) });
           if (replyTo && S.replyTo?.id === replyTo) {
             S.replyTo = null;
             renderComposer();

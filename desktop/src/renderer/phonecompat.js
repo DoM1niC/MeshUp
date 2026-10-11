@@ -134,17 +134,7 @@
  *      „callVideoAnswer“ {accept} beantwortet die Anfrage des Gegenübers – nur, wo Ton und Bild gerade laufen
  *      (callupgrade.js). Ältere Handys: kein Knopf; ältere Computer zeigen nach dem Wechsel das Bild wie bei jedem
  *      Videoanruf, gefragt wird dann am Handy.
- *  35  Sticker wie in der App (sticker.js, stickerpanel.js, stickereditor.js): Nachrichten der Art 1 (Foto) bzw. 5 (Datei:
- *      großes animiertes WebP, Lottie) tragen sticker {id, emoji, animated, lottie, pack: {id, name, publisher}, fav, ready}
- *      (id = SHA-256 des Stickers auf dem Handy; ready = Medium liegt dort ganz vor, sonst kommt die Nachricht erneut);
- *      „media“ mit sticker: true liefert das Medium selbst (WebP, PNG bzw. application/x-lottie+json; noch nicht da: Fehler,
- *      das Handy lädt es), „stickers“ → {recent, favorites, packs: [{id, name, publisher, stickers}]} mit Einträgen {id, emoji,
- *      animated, lottie}, „stickerMedia“ {sticker, still?} → {mime, data} (still: Standbild), „stickerSend“ {chat, sticker, replyTo?}, „stickerFav“ {fav,
- *      sticker | message}, „stickerToPack“ {message, pack | newPack} → {pack}, „stickerCreate“ {upload, name, emoji?, pack? |
- *      newPack?, fav?, send?, replyTo?} → {sticker} (am Computer erstellt, vorher per „upload“) – die Sticker-ID heißt in
- *      Anfragen und Antworten sticker, denn id ist im Protokoll die Nummer der Anfrage; Ereignis „stickers“ ohne Inhalt bei jeder
- *      Änderung an Favoriten, Paketen und „Zuletzt benutzt“. Ältere Handys schicken kein sticker – dann wie bisher ein Foto
- *      bzw. eine Datei; ältere Computer sehen ebenso nur image bzw. file
+ *  35  Sticker (Vertrag in stickerpanel.js). Ältere Handys: Foto bzw. Datei wie bisher
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -274,7 +264,6 @@
     contactRequest: 31,
     // Im laufenden Sprachanruf zu Video wechseln: „Video“ im Sprachanruf, Anfrage annehmen bzw. ablehnen (callupgrade.js).
     videoSwitch: 32,
-    // Sticker anzeigen (ohne Blase), senden, als Favorit bzw. in Pakete und am Computer erstellen (sticker.js).
     stickers: 35,
   });
 

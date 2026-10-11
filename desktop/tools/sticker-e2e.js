@@ -8,7 +8,8 @@
  *     Nachricht mit ready wiederkommt –, Lottie), Uhrzeit als Pille, Zitat „😂 Sticker“, Menü ohne Foto-Punkte, Ansicht mit
  *     „Zu Favoriten“, Paket wählen, Reiter „Sticker“ in der Emoji-Auswahl (Abschnitte, Suche, Senden als Antwort), Editor
  *     (Bild, Freistellen mit beiden Modellen, Motiv antippen, Rand, „Weiter“ → WebP 512 × 512 ≤ 100 KiB, Speichern bzw.
- *     Senden über „upload“ und „stickerCreate“) – und ein älteres Handy (Stufe 34): Sticker als Foto wie bisher.
+ *     Senden über „upload“ und „stickerCreate“) – und ein älteres Handy (Stufe 34): Sticker als Foto wie bisher. „Motiv
+ *     ausschneiden“ gibt es im Menü eines Fotos.
  *  2. Im Browser: der Web-Build hinter der strengen CSP (mit 'wasm-unsafe-eval'), ohne Kopplung – nachgeladene Teile, ONNX
  *     Runtime samt WASM und Modellen vom eigenen Server, Freistellen im Editor, Lottie; keine Verstöße gegen die CSP.
  *
@@ -206,17 +207,17 @@ async function appChecks(page, { shots, handler, requests, ids }) {
   const sk1 = await waitFor('Foto-Sticker geladen', () =>
     page.eval(`(() => {
       const row = document.querySelector('#messages .msg[data-id="sk1"]');
-      const img = row?.querySelector('.sticker img.sticker-img');
+      const img = row?.querySelector('.sticker img');
       if (!img?.naturalWidth) return null;
       const box = row.querySelector('.sticker').getBoundingClientRect();
-      return { bubble: !!row.querySelector('.bubble'), w: Math.round(box.width), h: Math.round(box.height), src: img.getAttribute('src'), alt: img.alt, pill: !!row.querySelector('.sticker-meta'), bg: getComputedStyle(row.querySelector('.sticker')).backgroundColor };
+      return { bubble: !!row.querySelector('.bubble'), w: Math.round(box.width), h: Math.round(box.height), src: img.getAttribute('src'), alt: img.alt, pill: !!row.querySelector('.note-meta-row .emoji-meta'), bg: getComputedStyle(row.querySelector('.sticker')).backgroundColor };
     })()`),
     15000,
   );
   check('Sticker ohne Blase, 160 px, durchsichtig, Uhrzeit als Pille', !sk1.bubble && sk1.w === 160 && sk1.h === 160 && sk1.pill && /rgba\(0, 0, 0, 0\)|transparent/.test(sk1.bg), JSON.stringify(sk1));
   check('Foto-Sticker: Medium über „media“ mit sticker, am Computer von der Platte (meshup-media:)', sk1.src.startsWith('meshup-media:') && asked('media', (r) => r.message === 'sk1' && r.sticker === true).length === 1, sk1.src);
   check('Ersatztext aus label des Netzes', sk1.alt === 'Lachender Smiley', sk1.alt);
-  const own = await page.eval(`(() => { const row = document.querySelector('#messages .msg[data-id="sk2"]'); return { out: row.classList.contains('out'), tick: !!row.querySelector('.sticker-meta .tick') }; })()`);
+  const own = await page.eval(`(() => { const row = document.querySelector('#messages .msg[data-id="sk2"]'); return { out: row.classList.contains('out'), tick: !!row.querySelector('.emoji-meta .tick') }; })()`);
   check('Eigener Sticker rechts mit Haken', own.out && own.tick, JSON.stringify(own));
 
   // Großer Sticker, der erst aufs Handy muss: Standbild, Anfrage startet das Laden, danach das Medium.
@@ -238,11 +239,14 @@ async function appChecks(page, { shots, handler, requests, ids }) {
   await page.shot(shots, 'sticker-chat');
 
   // Zitat auf einen Sticker.
-  const quote = await page.eval(`(() => { const q = document.querySelector('#messages .msg[data-id="sk5"] .quote'); return { text: q?.querySelector('.q-text')?.textContent, thumb: !!q?.querySelector('.q-thumb.sticker img') }; })()`);
-  check('Zitat: „😂 Sticker“ mit dem Sticker als Vorschau', quote.text === '😂 Sticker' && quote.thumb, JSON.stringify(quote));
+  const quote = await page.eval(`(() => { const q = document.querySelector('#messages .msg[data-id="sk5"] .quote'); return { text: q?.querySelector('.q-text')?.textContent, thumb: !!q?.querySelector('.q-thumb') }; })()`);
+  check('Zitat: „😂 Sticker“ (ohne Vorschaubild – kein Foto)', quote.text === '😂 Sticker' && !quote.thumb, JSON.stringify(quote));
 
   // ---------------------------------------------------------------- Menü der Nachricht
-  const menu = await page.eval(`(() => { openMessageMenu(msgById('sk1'), document.querySelector('.msg[data-id="sk1"] .sticker')); const items = [...document.querySelectorAll('.menu button span')].map((s) => s.textContent); closeFloating(); return items; })()`);
+  // Favoriten und Pakete kommen nachgeladen ins offene Menü (stickerpanel.js menuItems).
+  await page.eval(`openMessageMenu(msgById('sk1'), document.querySelector('.msg[data-id="sk1"] .sticker')); true`);
+  const menu = await waitFor('Menüpunkte der Sticker', () => page.eval(`(() => { const items = [...document.querySelectorAll('.menu button span')].map((s) => s.textContent); return items.includes('Zu Sticker-Paket hinzufügen') ? items : null; })()`), 5000);
+  await page.eval(`closeFloating(); true`);
   const forbidden = ['Bild kopieren', 'Speichern unter …', 'Öffnen', 'Als Status posten', 'Bearbeiten', 'Kopieren'];
   check('Menü: Antworten, Reagieren, Weiterleiten, Favoriten, Paket, Löschen – keine Foto-Punkte', menu.includes('Zu Favoriten') && menu.includes('Zu Sticker-Paket hinzufügen') && menu.includes('Antworten') && menu.includes('Löschen') && !menu.some((x) => forbidden.includes(x)), menu.join(', '));
   const photoMenu = await page.eval(`(() => { const m = { ...msgById('sk1'), id: 'p-test', sticker: undefined }; openMessageMenu(m, document.body); const items = [...document.querySelectorAll('.menu button span')].map((s) => s.textContent); closeFloating(); return items; })()`);
@@ -277,7 +281,7 @@ async function appChecks(page, { shots, handler, requests, ids }) {
   // ---------------------------------------------------------------- Reiter „Sticker“
   await page.eval(`startReply(msgById('sk5')); toggleEmojiPanel(document.getElementById('input')); true`);
   await waitFor('Emoji-Auswahl', () => page.eval(`!!document.querySelector('.emoji-panel .ep-kinds')`), 10000);
-  await page.eval(`document.querySelector('.ep-kind[data-kind="stickers"]').click(); true`);
+  await page.eval(`document.querySelector('.ep-kinds [data-kind="sticker"]').click(); true`);
   const sections = await waitFor('Sticker-Abschnitte', () =>
     page.eval(`(() => { const s = [...document.querySelectorAll('.stk-view .stk-section')]; const imgs = [...document.querySelectorAll('.stk-view .stk-cell img')].filter((i) => i.naturalWidth); return s.length >= 3 && imgs.length >= 3 ? { keys: s.map((x) => x.dataset.key), imgs: imgs.length } : null; })()`),
     15000,
@@ -303,7 +307,7 @@ async function appChecks(page, { shots, handler, requests, ids }) {
   await page.eval(`toggleEmojiPanel(document.getElementById('input')); true`);
   const remembered = await waitFor('Reiter gemerkt', () => page.eval(`!!document.querySelector('.emoji-panel.stickers .stk-view')`), 5000);
   check('Zuletzt offener Reiter bleibt gemerkt', remembered);
-  await page.eval(`document.querySelector('.ep-kind[data-kind="emoji"]').click(); closeFloating(); true`);
+  await page.eval(`document.querySelector('.ep-kinds [data-kind="emoji"]').click(); closeFloating(); true`);
 
   // ---------------------------------------------------------------- Editor
   const img = await openEditorWithImage(page);
@@ -377,7 +381,7 @@ async function runWeb({ dir, shots }) {
     // Neu laden: Erst dann schreibt die Seite Verstöße gegen die CSP mit (window.__csp, web-harness.js).
     await page.reload();
     await waitFor('Seite geladen', () => page.eval(`typeof MeshLazy === 'object' && Array.isArray(window.__csp)`), 20000);
-    check('Web: Editor und Sticker-Auswahl nicht im Start (app.js)', await page.eval(`typeof MeshStickerPanel === 'undefined' && typeof MeshStickerMask === 'undefined' && typeof ort === 'undefined'`));
+    check('Web: Editor, Auswahl und Bild der Sticker nicht im Start (app.js)', await page.eval(`typeof MeshStickerPanel === 'undefined' && typeof MeshStickerView === 'undefined' && typeof MeshStickerMask === 'undefined' && typeof ort === 'undefined'`));
     const img = await openEditorWithImage(page);
     check('Web: Editor nachgeladen, Bild da', img.w === 900, JSON.stringify(img));
     const t0 = Date.now();
@@ -389,7 +393,7 @@ async function runWeb({ dir, shots }) {
     // Seite aus web-harness.js: Bildschirmfoto in eine Datei.
     if (shots) await page.shot(path.join(shots, 'web-sticker-editor.png'));
     await page.eval(`window.__ed.close(); true`);
-    const lottieOk = await page.eval(`MeshLazy.load('lottie').then(() => typeof lottie.loadAnimation === 'function')`);
+    const lottieOk = await page.eval(`MeshLazy.file('vendor/lottie_light.min.js').then(() => typeof lottie.loadAnimation === 'function')`);
     check('Web: lottie-web nachgeladen', lottieOk);
     const csp = await page.eval(`window.__csp`);
     check('Web: keine Verstöße gegen die CSP', Array.isArray(csp) && csp.length === 0, JSON.stringify(csp));

@@ -2307,122 +2307,27 @@ body.has-titlebar :is(.boot, .call-layer, .overlay, .send-dialog, .sos-overlay, 
   border-radius: 50%;
 }
 
-/* Sticker (sticker.js, Stufe 35): ohne Blase, durchsichtig auf dem Chat; Uhrzeit und Haken als kleine Pille darunter.
-   Auswahl, Ansicht und Editor haben eigene Stile (stickers.css, nachgeladen). */
-.sticker-col {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 3px;
-  max-width: 65%;
-}
-
-.msg.out .sticker-col {
-  align-items: flex-end;
-}
-
-.sticker-col > .sender {
-  background: var(--bubble-in);
-  padding: 3px 8px;
-  border-radius: 8px;
-  box-shadow: var(--shadow);
-}
-
-.sticker-col .note-head {
-  max-width: 260px;
-}
-
-/* Uhrzeit und Haken unten rechts am Sticker – auch bei eingegangenen. */
-.sticker-col > .sticker-meta {
-  align-self: flex-end;
-}
-
-.msg.in .sticker-col > .sticker-meta {
-  margin-right: 4px;
-}
-
+/* Sticker (sticker.js); ohne Bild das Emoji */
 .sticker {
   position: relative;
   width: 160px;
   height: 160px;
   display: grid;
   place-items: center;
-  border-radius: 12px;
+  font-size: 64px;
   cursor: pointer;
 }
 
-.sticker:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-.sticker-img {
+.sticker img {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: contain;
-  user-select: none;
-  -webkit-user-drag: none;
 }
 
-.sticker-img:not([src]) {
-  visibility: hidden;
-}
-
-/* Medium (noch) nicht da: ruhige Fläche, darauf das Emoji des Stickers. */
-.sticker.missing {
-  background: color-mix(in srgb, var(--bubble-in) 60%, transparent);
-}
-
-.sticker-emoji {
-  position: absolute;
-  font-size: 64px;
-  line-height: 1;
-  opacity: 0.8;
-}
-
-.q-thumb.sticker {
-  background: none;
-}
-
-.q-thumb.sticker img {
-  object-fit: contain;
-}
-
-/* Reiter Emoji | Sticker unten in der Auswahl am Eingabefeld (emojipicker.js). */
-.ep-kinds {
-  flex: none;
-  display: flex;
-  justify-content: center;
-  gap: 6px;
-  padding: 5px;
-  border-top: 1px solid var(--border);
-}
-
-.ep-kind {
-  width: 60px;
-  height: 32px;
-  padding: 0;
-  border-radius: 16px;
-  display: grid;
-  place-items: center;
-  color: var(--text-2);
-}
-
-.ep-kind .icon {
-  width: 22px;
-  height: 22px;
-}
-
-.ep-kind:hover,
-.ep-kind:focus-visible {
-  background: var(--hover);
-  outline: none;
-}
-
-.ep-kind[aria-selected="true"] {
-  background: var(--accent-soft);
-  color: var(--accent);
+.sticker:has(> img:not([src]))::after {
+  content: attr(data-emoji);
 }
 
 @media (prefers-reduced-motion: reduce) {

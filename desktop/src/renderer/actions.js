@@ -3,7 +3,7 @@
    openReactions, copyImageMessage, saveMessageFile, openMessageFile, overlayRoot, replyText, quoteEl, setStarred, setPinned, quoteThumb, canUse,
    lockTitle, openPanel, closePanel, panelHead, sameDay, isYesterday, fmtDayMonth, fmtFull, plainText, emojiCount, bigEmojiEl, bubbleEl, tickIcon,
    fmtShort, metaEl, currentChat, avatarKind, MeshDelivery, cardEl, openCard, saveCard, netBadge, MeshNetCaps, MeshMentions, setFieldMentions, editMentionsOf,
-   MeshStoryMedia, messageStatus, isSticker, stickerMenuItems, canCutOut, cutOutPhoto, stickerEl */
+   MeshStoryMedia, messageStatus, isSticker, canCutOut, cutOutPhoto, stickerEl, MeshLazy, MeshStickerPanel */
 
 /*
  * Was man mit einer Nachricht tun kann (Menü per Rechtsklick oder ⌄): antworten, reagieren,
@@ -33,8 +33,6 @@ function openMessageMenu(m, anchor, point) {
     // In einer Broadcast-Liste sähe niemand eine Reaktion – reagiert wird im Einzelchat.
     if (!chat?.broadcast && MeshNetCaps.allows(chat, 'react')) items.push(menuButton(t('react'), 'emoji', () => openReactions(m, anchor || document.querySelector(`.msg[data-id="${CSS.escape(m.id)}"] .bubble`))));
   }
-  // Sticker (Stufe 35): keine Punkte für Fotos bzw. Dateien (Kopieren, Speichern, Öffnen, Status, Bearbeiten) – dafür
-  // Favoriten und Pakete hinter „Weiterleiten“.
   const sticker = isSticker(m);
   // Wie in der App: Text, Bildunterschrift bzw. die Frage einer Umfrage.
   if (!sticker && !m.deleted && m.text && (m.kind === KIND.TEXT || m.kind === KIND.IMAGE || m.kind === KIND.FILE || m.kind === KIND.POLL)) {
@@ -45,7 +43,6 @@ function openMessageMenu(m, anchor, point) {
     items.push(menuButton(t('copy_image'), 'image', () => copyImageMessage(m)));
     items.push(menuButton(t('save_as'), 'download', () => saveMessageFile(m), false, 'files'));
   }
-  // Foto: Motiv ausschneiden und als Sticker speichern bzw. senden (stickereditor.js).
   if (canCutOut(m)) items.push(menuButton(t('sticker_cutout_photo'), 'sticker', () => cutOutPhoto(m), false, 'stickers'));
   // Sprachnachricht bzw. Funkspruch als Ogg/Opus wie „Speichern“ in der App (ohne „voice“ ist es „Einmal ansehen“).
   if (!m.deleted && m.kind === KIND.VOICE && m.voice && !m.viewOnce) {
@@ -66,8 +63,7 @@ function openMessageMenu(m, anchor, point) {
   if (m.canStar) items.push(menuButton(m.starred ? t('unstar') : t('star'), 'star', () => setStarred(m, !m.starred)));
   if (m.canPin) items.push(menuButton(m.pinned ? t('unpin') : t('pin'), 'pin', () => setPinned(m, !m.pinned)));
   if (m.forwardable) items.push(menuButton(t('forward'), 'forward', () => forwardDialog([m]), false, 'manage'));
-  if (sticker) items.push(...stickerMenuItems(m));
-  if (m.canEdit && !sticker) items.push(menuButton(t('edit'), 'edit', () => startEdit(m), false, 'manage'));
+  if (m.canEdit) items.push(menuButton(t('edit'), 'edit', () => startEdit(m), false, 'manage'));
   if (m.poll) items.push(menuButton(t('view_votes'), 'poll', () => votersDialog(m), false, 'polls'));
   // Eigene, noch offene Umfrage: beenden (Funktionsstufe 6 auf dem Handy).
   if (m.poll?.canClose && !m.deleted) items.push(menuButton(t('poll_close'), 'lock', () => closePollDialog(m), true, 'pollEnd'));
@@ -89,6 +85,7 @@ function openMessageMenu(m, anchor, point) {
   } else {
     placeNear(menu, anchor, false);
   }
+  if (sticker) MeshLazy.run('stickers', () => MeshStickerPanel.menuItems(m, menu));
 }
 
 /**

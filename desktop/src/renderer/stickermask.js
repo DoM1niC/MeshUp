@@ -17,6 +17,7 @@
  *   outline          – weißer Rand (Sticker-Look) über den Abstand zum Motiv (Felzenszwalb)
  *   brush, stroke    – Radierer und Wiederherstellen mit weicher Kante
  *   searchStickers   – Sticker nach Emoji bzw. Suchwort (über die Emoji-Suche)
+ *   createParams     – Angaben für „stickerCreate“
  *
  * Läuft in der Oberfläche (window.MeshStickerMask, kommt mit Auswahl bzw. Editor nach – renderer/lazy.js) und unter Node
  * (test/stickermask.test.js).
@@ -483,6 +484,23 @@
     return hits.sort((a, b) => a.r - b.r || a.i - b.i).map((x) => x.s);
   }
 
+  /**
+   * Am Computer erstellter Sticker → Angaben für „stickerCreate“: nur Gesetztes, Texte gekürzt. Ohne pack/newPack und ohne fav
+   * legt das Handy ihn in die Favoriten; send = gleich in diesen Chat senden (replyTo nur dann).
+   */
+  function createParams({ upload, size, name, emoji, pack, newPack, fav, send, replyTo } = {}) {
+    const p = { upload: String(upload), ...(Number(size) > 0 ? { size: Number(size) } : {}), name: String(name || 'sticker.webp').slice(0, 200) };
+    if (emoji) p.emoji = String(emoji).slice(0, 32);
+    if (pack) p.pack = String(pack);
+    else if (newPack && String(newPack).trim()) p.newPack = String(newPack).trim().slice(0, 64);
+    if (fav) p.fav = true;
+    if (send) {
+      p.send = String(send);
+      if (replyTo) p.replyTo = String(replyTo);
+    }
+    return p;
+  }
+
   /** Gzip (etwa Telegram-Sticker, .tgs) – Lottie dann erst entpacken. */
   function isGzip(bytes) {
     return !!bytes && bytes.length > 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
@@ -518,6 +536,7 @@
     bareEmoji,
     hasEmoji,
     searchStickers,
+    createParams,
     isGzip,
   });
 });
