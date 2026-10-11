@@ -33,12 +33,32 @@ node src/index.js … --ws-port 47483 --fcm-hosts mesh-node1.3xd.eu --wake-hosts
                                       # WebSocket für den Browser auf 127.0.0.1:47483, Weckrufe für ihn
 node src/index.js … --stats-port 47484 # öffentliche Statistik auf 127.0.0.1:47484 (/stats, /stats.json)
 node src/index.js … --mailbox on      # Postfach (data/mailbox), Grenzen siehe „Postfach“
-./deploy/install.sh router            # nach /opt/meshup_relay, systemd-Dienst meshup-relay
+./deploy/install.sh messenger         # nach /opt/meshup_relay (Daten: /opt/meshup_relay/data), Dienst meshup-relay
 curl -s http://127.0.0.1:47481        # {"name":"mesh-node1","clients":…,"tunnels":…,"pending":…,"ws":…,"wake":{…},"mailbox":{…},"directory":…,"fcm":{…}}
 ```
 
 Keine Abhängigkeiten, Node.js ≥ 22. Tests: `npm test` (der Abgleich der Argon2id-Vektoren mit
 OpenSSL läuft ab Node.js 24.7, darunter wird er übersprungen).
+
+### Betrieb auf messenger
+
+Seit 2026-10-11 läuft `mesh-node1` auf `messenger` (10.0.0.8), nicht mehr auf dem Router:
+
+- **Code und Daten:** `/opt/meshup_relay` (root), Daten in `/opt/meshup_relay/data` (Systembenutzer `meshup-relay`,
+  0700): `identity.json` (Schlüssel des Nodes – mit ihm bleibt der Node derselbe), `directory.json`, `stats.json`,
+  `mailbox/`. Unit: [deploy/meshup-relay.service](deploy/meshup-relay.service), FCM-Dienstkonto in
+  `/etc/credstore/meshup-fcm.json` auf messenger. Aktualisieren: `./deploy/install.sh` (Standard-Host messenger).
+- **TCP 47480:** Der Router leitet per DNAT weiter, IPv4 und IPv6 (`/etc/nftables/nat/v4.conf` bzw. `v6.conf`, neben
+  „Messenger (UDP)“): `ip daddr $BINDIP_EXTERNv4 tcp dport { 47480 } dnat to 10.0.0.8` bzw.
+  `ip6 daddr $BINDIP_EXTERNv6 tcp dport { 47480 } dnat to 2002:dc3::8`. Die Forward-Kette lässt DNAT durch; Geräte im
+  eigenen Netz (und das Gateway auf messenger selbst) erreichen den Node über das Masquerade des Routers unter
+  derselben Adresse. Live nachtragen ohne Neuladen des ganzen Regelwerks: `nft add rule ip nat prerouting …`.
+- **HTTP:** Caddy bleibt auf dem Router ([deploy/meshup-fcm.caddy](deploy/meshup-fcm.caddy)) und reicht `/fcm`, `/ws`
+  und `/stats` an `10.0.0.8:47482–47484` weiter (`--fcm-host`, `--ws-host`, `--stats-host 10.0.0.8`). X-Real-IP gilt nur
+  von den Adressen in `--trusted-proxies` – so kommt der Router bei messenger an (`10.0.254.254`, `2002:dc3::254`; nachsehen
+  mit `ip route get 10.0.0.8` auf dem Router). Der Status (47481) bleibt auf localhost: `ssh messenger curl -s 127.0.0.1:47481`.
+- **Vor einem Neustart** auf offene Tunnel prüfen (Status, `tunnels`); ein Tunnel ohne Datenverkehr ist eine ruhende
+  Verbindung, kein Anruf.
 
 ## Öffentliche Statistik
 
@@ -245,7 +265,7 @@ weckt der wie bisher selbst.
 
 ### Gespeichert
 
-Unter `<data>/mailbox/` (systemd: `/var/lib/meshup_relay/mailbox`, Verzeichnisse 0700, Dateien 0600, atomar: temporäre
+Unter `<data>/mailbox/` (auf messenger: `/opt/meshup_relay/data/mailbox`, Verzeichnisse 0700, Dateien 0600, atomar: temporäre
 Datei, fsync, umbenennen):
 
 | Datei | Inhalt |
@@ -269,12 +289,12 @@ unberührt. Plattenbedarf höchstens `--mailbox-mb` plus wenige Kilobyte.
 - **Statistik und Status:** öffentlich nur Gesamtwerte (Umschläge im Postfach, belegter Platz, abgelegt/abgeholt);
   `curl -s http://127.0.0.1:47481` zeigt unter `mailbox` Postfächer, Umschläge, Bytes und Zähler.
 
-### Einrichten auf dem Router
+### Einrichten
 
-Die Unit im Repo startet mit `--mailbox on --mailbox-days 7 --mailbox-mb 200`; `StateDirectory=meshup_relay` legt den
-Ordner an (der flüchtige Benutzer schreibt dort). Vor dem Einspielen prüfen, dass unter `/var/lib` 200 MB frei sind
-(`df -h /var/lib`). Danach im Log „Postfach an (… Postfächer, … Umschläge …)“, im Status `"mailbox":{…}`. Abschalten:
-`--mailbox off` – der Ordner bleibt dann liegen und kann gelöscht werden (`rm -r /var/lib/meshup_relay/mailbox`).
+Die Unit im Repo startet mit `--mailbox on --mailbox-days 7 --mailbox-mb 200`; der Node legt `mailbox/` im
+Datenverzeichnis an. Vor dem Einspielen prüfen, dass dort 200 MB frei sind (`df -h /opt`). Danach im Log „Postfach an
+(… Postfächer, … Umschläge …)“, im Status `"mailbox":{…}`. Abschalten: `--mailbox off` – der Ordner bleibt dann liegen und
+kann gelöscht werden (`rm -r /opt/meshup_relay/data/mailbox`).
 
 ## Verzeichnis (Kontakte finden)
 
@@ -395,23 +415,23 @@ insgesamt. Tokens: `[A-Za-z0-9_:.-]`, 20–1024 Zeichen.
 Fehlt die Datei, meldet das Log das einmal, der Endpunkt antwortet 503, der Node läuft normal weiter;
 eine nachträglich abgelegte Datei nutzt er spätestens nach einer Minute (mit systemd: Dienst neu starten).
 
-### Einrichten auf dem Router
+### Einrichten (Node auf messenger, Caddy auf dem Router)
 
 1. Firebase-Konsole → Projekteinstellungen → Dienstkonten → „Neuen privaten Schlüssel generieren“.
-2. Die JSON als systemd-Zugangsdatum ablegen – der Dienst läuft mit flüchtigem Benutzer
-   (`DynamicUser`) und könnte eine Datei unter `/opt` sonst nicht lesen:
+2. Die JSON auf messenger als systemd-Zugangsdatum ablegen – der Dienst bekommt sie unter
+   `$CREDENTIALS_DIRECTORY`, die Datei selbst bleibt root vorbehalten:
    ```bash
    install -m 600 -o root -g root firebase-service-account.json /etc/credstore/meshup-fcm.json
    ```
-3. Node aktualisieren (`./deploy/install.sh router` – die Unit startet mit `--fcm-port 47482` und
+3. Node aktualisieren (`./deploy/install.sh` – die Unit startet mit `--fcm-port 47482` und
    `ImportCredential=meshup-fcm.json`); im Log steht dann „FCM: Dienstkonto für Projekt … geladen“.
-4. Caddy: [deploy/meshup-fcm.caddy](deploy/meshup-fcm.caddy) nach
+4. Caddy (auf dem Router): [deploy/meshup-fcm.caddy](deploy/meshup-fcm.caddy) nach
    `/etc/caddy/conf.d/services/messenger/` kopieren (Zertifikat: Wildcard `*.3xd.eu`), dann
    `caddy validate --config /etc/caddy/Caddyfile && systemctl reload caddy`. Die Datei enthält auch die
    Route `/ws` für den WebSocket-Zugang (`stream_close_delay` braucht Caddy ≥ 2.6 – bei älterem die Zeile
    weglassen).
 5. Prüfen: `curl -si -X POST https://mesh-node1.3xd.eu/fcm/ungueltig` → 404;
-   `curl -s http://127.0.0.1:47481` zeigt `"fcm":{"ready":true,…}`.
+   `ssh messenger curl -s http://127.0.0.1:47481` zeigt `"fcm":{"ready":true,…}`.
 6. WebSocket prüfen (die Unit startet mit `--ws-port 47483`):
    `curl -si https://mesh-node1.3xd.eu/ws` → 426; mit fremder Herkunft
    `curl -si -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' -H 'Origin: https://evil.example' https://mesh-node1.3xd.eu/ws`
