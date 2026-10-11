@@ -94,6 +94,7 @@ class RepoCallDirectory(
     override suspend fun getConversation(id: String): ConversationEntity? = repo.getConversation(id)
     override suspend fun members(groupId: String): List<GroupMemberEntity> = repo.members(groupId)
     override suspend fun logCall(call: CallEntity) = repo.logCall(call)
+    override suspend fun getCall(id: String) = repo.getCall(id)
 
     override suspend fun shareCall(call: CallEntity) {
         // Anonyme Gruppen (Pseudonym) bleiben auf dem Gerät, das beigetreten ist – die anderen kennen sie nicht.

@@ -261,9 +261,10 @@ class MemoryCallDirectory : CallDirectory {
     override suspend fun getConversation(id: String) = conversations[id]
     override suspend fun members(groupId: String) = groupMembers[groupId].orEmpty()
 
-    override suspend fun logCall(call: CallEntity) {
-        log[call.id] = call
-    }
+    /** Wie ChatRepository.logCall: nichts wird schlechter ([OwnCalls.logged]). */
+    override suspend fun logCall(call: CallEntity): CallEntity = OwnCalls.logged(log[call.id], call).also { log[call.id] = it }
+
+    override suspend fun getCall(id: String) = log[id]
 
     override suspend fun shareCall(call: CallEntity) {
         shared += call

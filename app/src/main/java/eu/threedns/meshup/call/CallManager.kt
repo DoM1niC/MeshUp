@@ -487,9 +487,13 @@ class CallManager(
         val s = _state.value
         when (signal.reason) {
             CallSignal.DEVICE_BUSY -> {
+                val fresh = ownBusy[device]?.first != signal.callId
                 ownBusy[device] = signal.callId to clock()
                 // Banner „Gruppenanruf läuft“ gilt nicht, solange ein eigenes Gerät drin ist.
                 _ongoing.update { map -> map.filterValues { it.callId != signal.callId } }
+                if (fresh && signal.callId.isNotEmpty() && (s == null || s.callId != signal.callId || s.phase == CallPhase.ENDED)) {
+                    scope.launch { joinedLater(signal.callId, elsewhere = true) }
+                }
                 if (s == null || s.callId != signal.callId || s.phase == CallPhase.ENDED) return
                 when {
                     // Ein anderes eigenes Gerät hat angenommen bzw. ist beigetreten: hier verstummen.
@@ -1052,6 +1056,8 @@ class CallManager(
         publishGroup()
         startGroupLoop()
         platform.cancelMissedCall(groupId)
+        // Klingelte er vorhin hier unbeantwortet: in Anrufliste und Chat gleich nicht mehr verpasst.
+        joinedLater(ongoing.callId, elsewhere = false)
         Log.i(TAG, "Gruppenanruf ${ongoing.callId.take(8)} beigetreten")
         return null
     }
@@ -2280,6 +2286,20 @@ class CallManager(
     }
 
     /**
+     * Anruf [callId], der hier schon als verpasst bzw. abgelehnt endete, läuft doch noch mit mir: Ich bin einem Gruppenanruf
+     * über „Gruppenanruf läuft · Beitreten“ nachträglich beigetreten – hier, am Computer über dieses Handy oder auf einem
+     * anderen eigenen Gerät ([elsewhere]). Dann ist er nicht mehr verpasst: „Verpasster Gruppenanruf“ weg, Anrufliste und
+     * Chat zeigen ihn gleich als geführt; die Dauer kommt mit dem Ende (hier [finish], sonst vom anderen Gerät per shareCall).
+     */
+    private suspend fun joinedLater(callId: String, elsewhere: Boolean) {
+        val local = dir.getCall(callId)?.takeIf { !it.outgoing && (it.status == CallStatus.MISSED || it.status == CallStatus.DECLINED) } ?: return
+        if (callId in ended) ended[callId] = CallStatus.COMPLETED
+        dir.logCall(local.copy(status = CallStatus.COMPLETED, durationSec = 0))
+        if (local.status == CallStatus.MISSED) platform.cancelMissedCall(local.groupId ?: local.peerKey)
+        Log.i(TAG, "Anruf ${callId.take(8)} doch noch beigetreten" + (if (elsewhere) " (anderes eigenes Gerät)" else "") + " – nicht mehr verpasst")
+    }
+
+    /**
      * Anruf zu Ende: aufräumen, in die Anrufliste und – wo er hier geführt wurde – den anderen eigenen Geräten melden.
      * [elsewhere] = ein anderes eigenes Gerät hat ihn übernommen: Dauer 0, kein „verpasst“; die Dauer kommt von dort.
      */
@@ -2328,11 +2348,12 @@ class CallManager(
         // Netz-Anrufe trägt nur die Bridge in Anrufliste und Chat ein (NetEvent call mit „here“) und meldet dort auch verpasste –
         // hier weder Eintrag noch Abgleich noch Benachrichtigung. Ohne MeshUp-Schlüssel gäbe es auch keinen Einzelchat dafür.
         if (s.net == null && (s.group || NetIds.isKey(s.peerKey))) scope.launch {
-            val call = CallEntity(s.callId, s.peerKey, s.outgoing, started, duration, finalStatus, video = s.video, groupId = s.groupId)
-            dir.logCall(call)
+            // Eingetragen wird, was mehr sagt (OwnCalls.logged): Ein Gruppenanruf, in dem ich schon war, wird durch erneutes,
+            // unbeantwortetes Klingeln nicht „verpasst“ – und meldet sich dann auch nicht so.
+            val call = dir.logCall(CallEntity(s.callId, s.peerKey, s.outgoing, started, duration, finalStatus, video = s.video, groupId = s.groupId))
             // Die Dauer eines „anderswo angenommenen“ Anrufs kennt nur das andere Gerät – es meldet ihn selbst.
             if (!elsewhere) dir.shareCall(call)
-            if (!s.outgoing && finalStatus == CallStatus.MISSED) {
+            if (!s.outgoing && call.status == CallStatus.MISSED) {
                 if (s.group) {
                     platform.showMissedCall(s.groupId!!, s.name, s.avatarPath, started, group = true)
                 } else {
@@ -2349,9 +2370,9 @@ class CallManager(
 
     private suspend fun logMissed(account: String, callId: String, video: Boolean) {
         val now = clock()
-        val call = CallEntity(callId, account, false, now, 0, CallStatus.MISSED, video = video)
-        dir.logCall(call)
+        val call = dir.logCall(CallEntity(callId, account, false, now, 0, CallStatus.MISSED, video = video))
         dir.shareCall(call)
+        if (call.status != CallStatus.MISSED) return
         val contact = dir.getContact(account)
         platform.showMissedCall(account, contact?.displayName() ?: dir.displayName(account), contact?.avatarPath, now, video, blocked = contact?.blocked == true)
     }
@@ -2361,9 +2382,10 @@ class CallManager(
         if (callId in ended) return
         ended[callId] = CallStatus.MISSED
         val now = clock()
-        val call = CallEntity(callId, account, false, now, 0, CallStatus.MISSED, groupId = groupId)
-        dir.logCall(call)
+        val call = dir.logCall(CallEntity(callId, account, false, now, 0, CallStatus.MISSED, groupId = groupId))
         dir.shareCall(call)
+        // War ich in diesem Gruppenanruf schon drin, bleibt er geführt – kein „Verpasster Gruppenanruf“.
+        if (call.status != CallStatus.MISSED) return
         val conv = dir.getConversation(groupId)
         platform.showMissedCall(groupId, conv?.title ?: text(R.string.chat_group), conv?.avatarPath, now, group = true)
     }

@@ -3362,8 +3362,17 @@ class ChatRepository(
 
     // ---------------------------------------------------------------- Anrufe
 
-    suspend fun logCall(call: CallEntity) {
-        db.calls().insert(call)
+    /**
+     * Anruf in die Anrufliste und den Chat. Gibt es ihn schon (dieselbe ID), wird er nie schlechter
+     * ([eu.threedns.meshup.call.OwnCalls.logged]): Tritt man einem Gruppenanruf nach dem Klingeln noch bei, wird aus
+     * „verpasst“ der Anruf mit Dauer; klingelt er danach noch einmal unbeantwortet, bleibt er geführt. Liefert, was nun
+     * eingetragen ist – danach richtet sich „Verpasster Anruf“.
+     */
+    suspend fun logCall(new: CallEntity): CallEntity {
+        val call = db.withWriteTransaction<CallEntity> {
+            val existing = db.calls().get(new.id)
+            eu.threedns.meshup.call.OwnCalls.logged(existing, new).also { if (it != existing) db.calls().insert(it) }
+        }
         // Gruppenanrufe stehen im Verlauf der Gruppe.
         val groupConv = call.groupId?.let { conversations.get(it) }
         val conv = groupConv ?: ensureDirectConversation(call.peerKey)
@@ -3409,7 +3418,11 @@ class ChatRepository(
             if (messages.insertIgnore(m) == -1L) messages.updateCall(m.id, text, call.durationSec)
             conversations.setLast(conv.id, messages.latestId(conv.id), call.startedAt)
         }
+        return call
     }
+
+    /** Eintrag der Anrufliste (für den Abgleich der eigenen Geräte). */
+    suspend fun getCall(id: String): CallEntity? = db.calls().get(id)
 
     companion object {
         const val MAX_NAME = 64
