@@ -1164,9 +1164,12 @@ class IncomingHandler(
         val existed = conversations.get(senderKey) != null
         val conv = repo.ensureDirectConversation(senderKey)
         if (!existed) {
-            // Über die eigene Nummer/E-Mail gefunden: sagen, woher die Anfrage kommt – ob man die Person kennt, entscheidet man selbst.
-            val template = if (p.viaDirectory) R.string.discovery_sys_found_you else R.string.data_sys_contact_added_you
-            val text = Strings.get(template, repo.displayName(senderKey))
+            // Über die eigene Nummer/E-Mail bzw. aus einer Gruppe heraus: sagen, woher die Anfrage kommt – ob man die Person
+            // kennt, entscheidet man selbst. Die Gruppe nur, wenn man sie kennt und er dort Mitglied ist, mit dem eigenen Namen
+            // für sie (ContactRequests.groupTitle).
+            val group = p.viaGroup?.takeIf { GroupInvite.isValidGroupId(it) }
+                ?.let { id -> ContactRequests.groupTitle(id, conversations.get(id), groups.members(id), senderKey) }
+            val text = ContactRequests.introText(repo.displayName(senderKey), group, p.viaDirectory)
             repo.addSystemMessage(conv.id, text, senderKey)
             notifier.notifyConversation(conv.id, force = true, fallbackText = text)
         }

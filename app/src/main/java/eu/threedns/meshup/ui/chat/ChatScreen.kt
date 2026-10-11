@@ -480,9 +480,15 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     val mentionItems = remember(mentionQuery, mentionPeople, mentionAllLabel, canMention, recordMode) {
         mentionQuery?.takeIf { canMention && recordMode == RecordMode.IDLE }?.let { q -> MentionPeople.suggestions(mentionPeople.values, q.text, mentionAllLabel) }.orEmpty()
     }
-    // Erwähnungen in den Blasen: hervorgehoben, antippbar → Kontakt-Info (im Netz die Info dort); während der Auswahl nicht.
+    // Mitglied angetippt (Erwähnung, Bild am Absender): wer in einer MeshUp-Gruppe kein gespeicherter Kontakt ist, bekommt erst
+    // das Blatt mit „Kontaktanfrage senden“ (data.ContactRequests), alle anderen gleich die Kontakt-Info (im Netz die Info dort).
+    var contactRequestFor by remember { mutableStateOf<String?>(null) }
+    fun openMember(key: String) {
+        if (vm.offersContactRequest(key)) contactRequestFor = key else nav.open(ContactInfo(key))
+    }
+    // Erwähnungen in den Blasen: hervorgehoben, antippbar → openMember; während der Auswahl nicht.
     val mentionLookup = remember(mentionPeople, vm.selfKey, isGroup, netGroup) {
-        if (!(isGroup || netGroup)) null else MentionLookup(mentionPeople, vm::isMe) { id -> if (selection.isEmpty()) nav.open(ContactInfo(id)) }
+        if (!(isGroup || netGroup)) null else MentionLookup(mentionPeople, vm::isMe) { id -> if (selection.isEmpty()) openMember(id) }
     }
     val complete = loaded && !vm.canLoadMore
     // Bis die erste Seite da ist, bleibt die Liste leer. Sonst merkt sie sich den Hinweis zur
@@ -1478,7 +1484,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                                             ?: m.senderKey.takeIf { netGroup && !m.outgoing && eu.threedns.meshup.networks.NetIds.isExternal(it) }
                                                         )
                                                         ?.takeIf { (isGroup || netGroup) && selection.isEmpty() }
-                                                        ?.let { key -> { nav.open(ContactInfo(key)) } },
+                                                        ?.let { key -> { openMember(key) } },
                                                     // Während der Auswahl markiert Antippen die Nachricht, statt abzustimmen.
                                                     onVote = { choices -> if (selection.isEmpty()) vm.vote(m.id, choices) else toggle() },
                                                     onPollDetails = { if (selection.isEmpty()) pollDetailsFor = m.id else toggle() },
@@ -2031,6 +2037,20 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                 onClose = { closePollFor = id }.takeIf { !isNetwork && own != null && eu.threedns.meshup.data.Polls.canClose(own.outgoing, own.deleted, poll.closedAt) },
             )
         }
+    }
+
+    contactRequestFor?.let { key ->
+        val person = mentionPeople[key]
+        val name = person?.shown ?: members.firstOrNull { it.memberKey == key }?.name?.takeIf { it.isNotBlank() } ?: eu.threedns.meshup.data.ChatRepository.fallbackName(key)
+        ContactRequestSheet(
+            name = name,
+            picture = person?.avatar,
+            colorKey = key,
+            onRequest = { vm.sendContactRequest(key) { scope.launch { snackbar.showSnackbar(Strings.get(R.string.chat_contact_request_sent, name)) } } },
+            onMessage = { scope.launch { nav.openChat(container.repository.startChat(key)) } },
+            onInfo = { nav.open(ContactInfo(key)) },
+            onDismiss = { contactRequestFor = null },
+        )
     }
 
     pendingFor?.let { id ->

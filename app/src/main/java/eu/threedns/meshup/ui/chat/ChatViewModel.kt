@@ -54,6 +54,7 @@ import kotlinx.coroutines.delay
 import eu.threedns.meshup.R
 import eu.threedns.meshup.data.Broadcasts
 import eu.threedns.meshup.data.ChatRepository
+import eu.threedns.meshup.data.ContactRequests
 import eu.threedns.meshup.data.MentionPeople
 import eu.threedns.meshup.data.MentionPerson
 import eu.threedns.meshup.util.Strings
@@ -1367,6 +1368,33 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
     fun addContact() = viewModelScope.launch {
         val key = conversation.value?.peerKey?.takeIf { eu.threedns.meshup.networks.NetIds.isKey(it) } ?: return@launch
         repo.addContact(key, peer.value?.name ?: "", verified = false)
+    }
+
+    /**
+     * Mitglied [key] dieser Gruppe angetippt (Erwähnung, Bild am Absender): erst „Kontaktanfrage senden“ anbieten statt gleich
+     * der Kontakt-Info (data.ContactRequests – kein gespeicherter Kontakt, nicht blockiert, nicht anonym, ich nicht als
+     * Pseudonym hier)?
+     */
+    fun offersContactRequest(key: String): Boolean = ContactRequests.offer(
+        conversation.value,
+        members.value.firstOrNull { it.memberKey == key },
+        memberContacts.value[key],
+        c.identities.isMine(key),
+    )
+
+    /**
+     * Kontaktanfrage an das Mitglied [key]: als Kontakt speichern und vorstellen, mit dieser Gruppe als Herkunft
+     * (Payload.Profile.viaGroup). [onSent] erst danach; prüft die Regel noch einmal mit dem frischen Stand.
+     */
+    fun sendContactRequest(key: String, onSent: () -> Unit) = viewModelScope.launch {
+        val conv = conversation.value
+        val member = members.value.firstOrNull { it.memberKey == key }
+        val contact = repo.getContact(key)
+        if (member == null || !ContactRequests.offer(conv, member, contact, c.identities.isMine(key))) return@launch
+        val name = contact?.name?.takeIf { it.isNotBlank() } ?: member.name
+        runCatching { repo.addContact(key, name, verified = false, viaGroup = ContactRequests.viaGroup(conv)) }
+            .onSuccess { onSent() }
+            .onFailure { android.util.Log.w("ChatViewModel", "Kontaktanfrage an ${key.take(8)} gescheitert", it) }
     }
 
     fun setBlocked(blocked: Boolean) = viewModelScope.launch {

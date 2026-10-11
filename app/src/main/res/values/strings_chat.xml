@@ -64,6 +64,12 @@
     <string name="chat_menu_block">Block</string>
     <string name="chat_menu_unblock">Unblock</string>
 
+    <!-- Chat: Mitglied einer Gruppe antippen, das kein gespeicherter Kontakt ist (data/ContactRequests.kt) -->
+    <string name="chat_contact_request_send">Send contact request</string>
+    <string name="chat_contact_request_sent">Contact request sent to %1$s</string>
+    <string name="chat_contact_request_message">Send message</string>
+    <string name="chat_contact_request_info">Contact info</string>
+
     <!-- Chat: Hinweise und Banner -->
     <string name="chat_not_in_contacts">Not in your contacts</string>
     <string name="chat_add">Add</string>
