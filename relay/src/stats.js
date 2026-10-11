@@ -378,7 +378,7 @@ const TEXT = {
     devicesToday: 'Geräte heute',
     devicesTodayHint: (n) => `verschiedene · höchstens ${n} gleichzeitig`,
     bytesToday: 'Heute weitergereicht',
-    bytesTodayHint: (n) => `in ${n} Tunneln`,
+    bytesTodayHint: (n, raw) => (raw === 1 ? 'in einem Tunnel' : `in ${n} Tunneln`),
     hours: 'Letzte 24 Stunden',
     days: 'Letzte 30 Tage',
     chartPeak: 'Verbundene Geräte (Höchststand je Stunde)',
@@ -422,7 +422,7 @@ const TEXT = {
     devicesToday: 'Devices today',
     devicesTodayHint: (n) => `distinct · at most ${n} at once`,
     bytesToday: 'Relayed today',
-    bytesTodayHint: (n) => `in ${n} tunnels`,
+    bytesTodayHint: (n, raw) => (raw === 1 ? 'in one tunnel' : `in ${n} tunnels`),
     hours: 'Last 24 hours',
     days: 'Last 30 days',
     chartPeak: 'Connected devices (peak per hour)',
@@ -539,7 +539,7 @@ function renderPage(view, lang = 'de', now = Date.now()) {
     card(L.now, num(view.now.devices), view.features.includes('browser') && view.now.browser ? `${L.browser(num(view.now.browser))} · ${L.nowHint}` : L.nowHint),
     card(L.tunnelsNow, num(view.now.tunnels), L.tunnelsHint),
     card(L.devicesToday, num(view.today.devices), L.devicesTodayHint(num(view.today.peak))),
-    card(L.bytesToday, bytes(view.today.bytes), L.bytesTodayHint(num(view.today.tunnels))),
+    card(L.bytesToday, bytes(view.today.bytes), L.bytesTodayHint(num(view.today.tunnels), view.today.tunnels)),
   ].join('');
   const row = (k, v) => `<tr><th scope="row">${escapeHtml(k)}</th><td>${escapeHtml(v)}</td></tr>`;
   const totals = [

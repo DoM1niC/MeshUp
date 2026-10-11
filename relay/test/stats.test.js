@@ -202,6 +202,7 @@ test('Seite: ohne Skripte, Werte escaped, beide Sprachen', () => {
   assert.match(de, /<html lang="de">/);
   assert.match(de, /Gerade verbunden/);
   assert.match(de, /2,5 GB/);
+  assert.match(de, /in 0 Tunneln/);
   assert.match(de, /Verzeichnis „Kontakte finden“/);
   const en = stats.page('en');
   assert.match(en, /<html lang="en">/);
