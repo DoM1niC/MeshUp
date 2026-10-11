@@ -226,14 +226,28 @@ android {
         }
     }
 
-    // Die Oberfläche ist nur Deutsch: Bibliotheks-Übersetzungen weglassen.
-    androidResources { localeFilters += listOf("en", "de") }
+    // Die Oberfläche ist nur Deutsch: Bibliotheks-Übersetzungen weglassen. Modelle (Sticker freistellen) unkomprimiert, damit
+    // LiteRT sie direkt aus der APK einblenden kann (AssetManager.openFd).
+    androidResources {
+        localeFilters += listOf("en", "de")
+        noCompress += "tflite"
+    }
 
     testOptions { unitTests.isReturnDefaultValues = true }
 }
 
 room3 {
     schemaDirectory("$projectDir/schemas")
+}
+
+// LiteRT (Sticker freistellen) bringt seine Laufzeit für vier Prozessorarten mit, unkomprimiert in der APK. Ausgeliefert nur für
+// echte Handys (arm64-v8a, armeabi-v7a, zusammen ~7 MB); x86_64 nur in den Testbauten (Emulator), x86 (32 Bit) nie. Fehlt sie,
+// ist nur das automatische Freistellen nicht verfügbar (cutout.SubjectSegmenter) – Radierer und Zuschneiden gehen weiter.
+androidComponents {
+    onVariants { variant ->
+        variant.packaging.jniLibs.excludes.add("lib/x86/libtensorflowlite_jni.so")
+        if (variant.buildType == "release") variant.packaging.jniLibs.excludes.add("lib/x86_64/libtensorflowlite_jni.so")
+    }
 }
 
 kotlin {
@@ -305,6 +319,9 @@ dependencies {
     implementation(libs.androidx.glance.material3)
     // WorkManager kommt mit Glance; direkt nur für Configuration.Provider (Start erst bei Bedarf, siehe MeshUpApp).
     implementation(libs.androidx.work.runtime.ktx)
+    // Sticker: Motiv freistellen auf dem Gerät (LiteRT, eigenständig) und Lottie-Sticker aus Netzen.
+    implementation(libs.litert)
+    implementation(libs.lottie)
     constraints {
         // Glance zieht WorkManager 2.7.1 – auf die aktuelle Version heben.
         implementation(libs.androidx.work.runtime.ktx)

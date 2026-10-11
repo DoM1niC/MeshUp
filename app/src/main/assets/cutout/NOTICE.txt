@@ -1,0 +1,21 @@
+Modelle zum Freistellen von Stickern (MeshUp, eu.threedns.meshup.cutout)
+========================================================================
+
+u2netp_320_fp16.tflite (in der App)
+  U^2-Net (U-2-Net) – U2-Netp, Copyright (c) Xuebin Qin et al.
+  https://github.com/xuebinqin/U-2-Net – Apache License 2.0
+  Verändert: aus den veröffentlichten Gewichten (ONNX) nach TensorFlow Lite konvertiert, Gewichte als float16,
+  Eingabe NHWC 320x320, Ausgabe die fusionierte Maske (d0) mit Sigmoid.
+
+magic_touch_512.tflite (beim ersten Gebrauch geladen von https://meshup.3xd.eu/models/)
+  MediaPipe MagicTouch (Interactive Segmenter), Copyright Google LLC
+  https://github.com/google-ai-edge/mediapipe – Apache License 2.0
+  Model Card: https://storage.googleapis.com/mediapipe-assets/Model%20Card%20MagicTouch.pdf
+  Unverändert.
+
+Laufzeit: LiteRT (TensorFlow Lite) 1.4.2, Copyright The TensorFlow Authors – Apache License 2.0
+  https://github.com/google-ai-edge/LiteRT
+Lottie-Sticker: lottie-android 6.7.1, Copyright Airbnb, Inc. – Apache License 2.0
+  https://github.com/airbnb/lottie-android
+
+Der vollständige Lizenztext steht in LICENSE-Apache-2.0.txt.

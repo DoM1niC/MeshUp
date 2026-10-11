@@ -1,0 +1,8 @@
+Modelle für MeshUp (Sticker: Motiv freistellen)
+===============================================
+
+magic_touch_512.tflite – MediaPipe MagicTouch (Interactive Segmenter), Copyright Google LLC.
+  https://github.com/google-ai-edge/mediapipe – Apache License 2.0 (LICENSE-Apache-2.0.txt), unverändert.
+  Model Card: https://storage.googleapis.com/mediapipe-assets/Model%20Card%20MagicTouch.pdf
+  SHA-256: e24338a717c1b7ad8d159666677ef400babb7f33b8ad60c4d96db4ecf694cd25 (6 227 884 Bytes) –
+  die App prüft die Datei gegen diese Prüfsumme (app/…/cutout/CutoutModels.kt).

@@ -18,3 +18,6 @@
     public static int v(...);
     public static int d(...);
 }
+
+# LiteRT (Sticker freistellen, cutout.SubjectSegmenter): Der native Teil ruft Java-Klassen der Laufzeit auf.
+-keep class org.tensorflow.lite.** { *; }

@@ -34,6 +34,12 @@ fragment             = "1.9.1"
 # Constraint auf den aktuellen Stand gehoben, keine eigene Abhängigkeit.
 glance               = "1.2.0"
 work                 = "2.12.0"
+# Sticker (Stand 2026-10-11): Motiv freistellen auf dem Gerät mit LiteRT (TensorFlow Lite, Apache-2.0, eigenständig – nicht
+# die Play-Services-Variante). Bewusst die 1.x-Linie (neueste 1.4.2): Ab 2.0 zieht litert-api Play „ai-delivery“ (Alpha) und
+# Guava mit; das Interpreter-API ist dasselbe. Lottie-Sticker aus Netzen mit lottie-android (Apache-2.0; AppCompat und Okio
+# hat die App ohnehin).
+litert               = "1.4.2"
+lottie               = "6.7.1"
 junit                = "4.13.2"
 # Echtes SQLite für Unit-Tests der Abfragen (Suche, Abfragepläne) – Stand 2026-10-11.
 sqliteJdbc           = "3.53.4.0"
@@ -92,6 +98,8 @@ androidx-glance-appwidget            = { group = "androidx.glance", name = "glan
 androidx-glance-material3            = { group = "androidx.glance", name = "glance-material3", version.ref = "glance" }
 androidx-work-runtime-ktx            = { group = "androidx.work", name = "work-runtime-ktx", version.ref = "work" }
 
+litert                               = { group = "com.google.ai.edge.litert", name = "litert", version.ref = "litert" }
+lottie                               = { group = "com.airbnb.android", name = "lottie", version.ref = "lottie" }
 junit                                = { group = "junit", name = "junit", version.ref = "junit" }
 sqlite-jdbc                          = { group = "org.xerial", name = "sqlite-jdbc", version.ref = "sqliteJdbc" }
 
