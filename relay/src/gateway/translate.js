@@ -40,6 +40,16 @@
  * Ältere Apps und Bridges ohne das Feature zeigen bzw. senden nur ihn. Richtung Bridge geht dazu NetContent.mentions (die
  * IDs ohne „*“), beides nur an eine Bridge mit mentions.v1.
  *
+ * Sticker (Bridge-Link 1.1 NetContent.sticker und media.kind „sticker“, seit 1.16 sticker.v1 mit stickerMeta {emoji,
+ * packId, packName, publisher, animated, lottie}) ⇄ Payload.Message.sticker (StickerInfo). Aus dem Netz: WebP (auch PNG,
+ * JPEG) wie ein Foto in image bzw. als Datei-Angebot, Lottie (application/x-lottie+json, entpackt) immer als Datei-Angebot
+ * „sticker.json“ mit dem Standbild als Vorschau; dazu StickerInfo, ohne Text – nur Lottie trägt „Sticker“ für ältere Apps,
+ * die sonst bloß eine Datei sähen. Alte animierte Formate (video/lottie+json, application/was, gzip) bleiben eine
+ * Beschreibung. Gelesen wird tolerant: sticker auch als Objekt mit den Angaben, emojis als Liste, Pakete auch als pack
+ * {id, name, publisher}, IDs auch als Zahl. Aus MeshUp: ein WebP-Sticker geht als sticker: true mit media.kind „sticker“
+ * (512 × 512) an die Bridge, ohne Text; mit sticker.v1 dazu stickerMeta. Ob das Netz bzw. der Chat Sticker nimmt, weiß
+ * die Bridge (caps.stickerSend, sonst schickt sie ein Bild); Lottie aus MeshUp geht nicht.
+ *
  * Status (P6): NetContent „story“ ⇄ Payload.Story – Text mit Hintergrund (ARGB) und Schrift (netzneutral wie in MeshUp:
  * 0 normal, 1 Serifen, 2 Schreibschrift), Bild inline bzw. als Datei-Angebot, Video als Datei-Angebot. Die Laufzeit gilt
  * ab NetEvent.at (Zeit des Netzes); expiresInMs ist immer die volle Laufzeit eines Status.
@@ -113,6 +123,163 @@ function mentionContent(list, text) {
   if (!spans.length) return {};
   const ids = [...new Set(spans.map((m) => m.id).filter((id) => id !== '*'))];
   return { mentionSpans: spans, ...(ids.length ? { mentions: ids } : {}) };
+}
+
+/** Lottie-Sticker (sticker.v1): entpacktes Lottie-JSON, als Datei-Angebot „sticker.json“ bis LOTTIE_MAX, darüber Beschreibung. */
+const LOTTIE_MIME = 'application/x-lottie+json';
+const LOTTIE_NAME = 'sticker.json';
+const LOTTIE_MAX = 2 * 1024 * 1024;
+/** Mit stickerMeta.lottie gilt auch das als Lottie. */
+const LOTTIE_ALT_MIMES = new Set(['application/json', 'application/lottie+json']);
+/** Sticker-Bilder, die in MeshUp Sticker sein können; andere (WebM-Video, GIF) kommen wie bisher als Medium. */
+const STICKER_IMAGE = /^image\/(webp|png|jpeg)$/;
+/** Animierte Sticker in alten Formaten (ohne sticker.v1): nur als Beschreibung. gzip (Telegram .tgs) nur an Stickern. */
+const LEGACY_ANIMATED = new Set(['video/lottie+json', 'application/was']);
+const GZIP_MIMES = new Set(['application/gzip', 'application/x-gzip', 'application/x-tgsticker']);
+/** Seitenlänge eines Stickers (WhatsApp: 512 × 512) und Grenzen der Angaben. */
+const STICKER_SIZE = 512;
+const STICKER_TEXT_MAX = 256;
+const STICKER_EMOJI_MAX = 32;
+/** Text nur aus Emoji (manche Netze legen das Emoji des Stickers als Text ab). */
+const EMOJI_ONLY = /^[\p{Extended_Pictographic}\p{Emoji_Component}\u200d\ufe0f\s]+$/u;
+const EMOJI_ANY = /[\p{Extended_Pictographic}\p{Regional_Indicator}]/u;
+
+/** MIME ohne Parameter, klein. */
+function baseMime(mime) {
+  return String(mime || '').toLowerCase().split(';')[0].trim();
+}
+
+const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v) && !Buffer.isBuffer(v) && !(v instanceof Uint8Array);
+
+/** Ist der NetContent ein Sticker? sticker (true bzw. Objekt), media.kind „sticker“, stickerMeta an einem Medium oder Lottie. */
+function isSticker(c) {
+  if (!c) return false;
+  return !!c.sticker || c.media?.kind === 'sticker' || (!!c.media && isObject(c.stickerMeta)) || baseMime(c.media?.mime) === LOTTIE_MIME;
+}
+
+/** Wo die Angaben zum Sticker stehen können: stickerMeta (sticker.v1), sticker als Objekt, am Medium. */
+function stickerSources(c) {
+  return [c?.stickerMeta, c?.sticker, c?.media?.stickerMeta, c?.media?.sticker].filter(isObject);
+}
+
+/** Erster gesetzte Wert unter keys (auch „pack.id“) in den Quellen. */
+function firstOf(sources, ...keys) {
+  for (const s of sources) {
+    for (const k of keys) {
+      const v = k.split('.').reduce((o, p) => (isObject(o) ? o[p] : undefined), s);
+      if (v !== undefined && v !== null && v !== '') return v;
+    }
+  }
+  return undefined;
+}
+
+/** Emoji(s) als ein Text (auch aus einer Liste), höchstens STICKER_EMOJI_MAX Zeichen; null = keins. */
+function emojiOf(v) {
+  const t = (Array.isArray(v) ? v : [v])
+    .filter((x) => typeof x === 'string')
+    .map((x) => x.trim())
+    .filter(Boolean)
+    .join('');
+  if (!t) return null;
+  const chars = [...t];
+  return chars.length <= STICKER_EMOJI_MAX ? t : chars.slice(0, STICKER_EMOJI_MAX).join('');
+}
+
+/** Text, der nur aus Emoji besteht (ohne Leerraum), sonst null. */
+function emojiText(text) {
+  const t = typeof text === 'string' ? text.trim() : '';
+  if (!t || [...t].length > STICKER_EMOJI_MAX || !EMOJI_ONLY.test(t) || !EMOJI_ANY.test(t)) return null;
+  return t.replace(/\s+/g, '');
+}
+
+/** ID eines Pakets: Text bzw. Zahl (Telegram), höchstens STICKER_TEXT_MAX Zeichen (sonst keine – gekürzt taugt sie nicht). */
+function stickerId(v) {
+  const t = typeof v === 'number' || typeof v === 'bigint' ? String(v) : typeof v === 'string' ? v.trim() : '';
+  return t && t.length <= STICKER_TEXT_MAX ? t : null;
+}
+
+/** Name eines Pakets bzw. Erstellers: Text, gekürzt; null = keiner. */
+function stickerName(v) {
+  return typeof v === 'string' ? clip(v, STICKER_TEXT_MAX) : null;
+}
+
+/** Emoji eines Stickers aus dem Netz: aus den Angaben, sonst ein Text nur aus Emoji; null = keins. */
+function stickerEmoji(c) {
+  return emojiOf(firstOf(stickerSources(c), 'emoji', 'emojis')) || emojiText(c?.text);
+}
+
+/** „😀 Sticker“ bzw. „Sticker“ (Beschreibung, Kompatibilitätsmodus). */
+function stickerLabel(c) {
+  const emoji = stickerEmoji(c);
+  return emoji ? `${emoji} Sticker` : 'Sticker';
+}
+
+/**
+ * StickerInfo der App für einen Sticker aus dem Netz – ohne id, die kennt erst, wer das Medium hat (stickerWithBytes).
+ * null, wenn c kein Sticker ist oder sein Medium in MeshUp keiner sein kann (WebM-Video, GIF, alte Lottie-Formate).
+ */
+function stickerInfo(c) {
+  if (!isSticker(c) || !c.media) return null;
+  const src = stickerSources(c);
+  const mime = baseMime(c.media.mime);
+  const lottie = mime === LOTTIE_MIME || (firstOf(src, 'lottie') === true && LOTTIE_ALT_MIMES.has(mime));
+  // Ohne MIME: wie die Bridge es meint (Sticker sind WebP) – die App prüft das Medium ohnehin.
+  if (!lottie && mime && !STICKER_IMAGE.test(mime)) return null;
+  const info = {};
+  const emoji = stickerEmoji(c);
+  if (emoji) info.emoji = emoji;
+  if (lottie || firstOf(src, 'animated', 'isAnimated') === true) info.animated = true;
+  if (lottie) info.lottie = true;
+  const packId = stickerId(firstOf(src, 'packId', 'pack_id', 'pack.id'));
+  if (packId) info.packId = packId;
+  const packName = stickerName(firstOf(src, 'packName', 'pack_name', 'pack.name', 'pack.title'));
+  if (packName) info.packName = packName;
+  const publisher = stickerName(firstOf(src, 'publisher', 'pack.publisher', 'author'));
+  if (publisher) info.publisher = publisher;
+  return info;
+}
+
+/** Animiertes WebP? RIFF…WEBP mit VP8X-Kopf und gesetztem Animations-Bit (0x02 in Byte 20). */
+function webpAnimated(bytes) {
+  const b = Buffer.from(bytes || []);
+  return b.length >= 21 && b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP' && b.toString('latin1', 12, 16) === 'VP8X' && (b[20] & 0x02) !== 0;
+}
+
+/** StickerInfo samt id (SHA-256 des Mediums, Hex) und am WebP erkannter Animation – für ein Medium, das das Gateway hat. */
+function stickerWithBytes(info, bytes) {
+  if (!info) return null;
+  if (!bytes?.length) return { ...info };
+  const out = { ...info, id: crypto.createHash('sha256').update(bytes).digest('hex') };
+  if (!info.lottie && webpAnimated(bytes)) out.animated = true;
+  return out;
+}
+
+/**
+ * Medium, das als animierter Sticker in einem alten Format nur eine Beschreibung wird: video/lottie+json, application/was,
+ * an Stickern auch gzip (Telegram .tgs). sticker = es ist ein Sticker.
+ */
+function legacyAnimatedSticker(m, sticker = false) {
+  const mime = baseMime(m?.mime);
+  return LEGACY_ANIMATED.has(mime) || (sticker && GZIP_MIMES.has(mime));
+}
+
+/** Lottie-Sticker aus MeshUp (weitergeleitet aus einem Netz)? Den nimmt keine Bridge. */
+function lottieSticker(p) {
+  return !!p?.sticker && (!!p.sticker.lottie || baseMime(p.file?.mime) === LOTTIE_MIME);
+}
+
+/** Angaben eines Stickers aus MeshUp für die Bridge (stickerMeta, sticker.v1); null = keine. */
+function stickerMetaOut(s) {
+  if (!isObject(s)) return null;
+  const meta = {};
+  const emoji = emojiOf(s.emoji);
+  if (emoji) meta.emoji = emoji;
+  for (const k of ['packId', 'packName', 'publisher']) {
+    const v = typeof s[k] === 'string' ? s[k].trim().slice(0, STICKER_TEXT_MAX) : '';
+    if (v) meta[k] = v;
+  }
+  if (s.animated) meta.animated = true;
+  return Object.keys(meta).length ? meta : null;
 }
 
 /** Grenzen einer Linkvorschau wie in der App (LinkPreview.MAX_TITLE_LENGTH, MAX_DESCRIPTION_LENGTH). */
@@ -200,7 +367,7 @@ function clock(ms) {
 /** Medium als kurze Beschreibung. */
 function describeMedia(m) {
   if (!m) return '';
-  if (m.kind === 'sticker') return 'Sticker';
+  if (m.kind === 'sticker' || baseMime(m.mime) === LOTTIE_MIME) return 'Sticker';
   if (m.gif) return 'GIF';
   switch (m.kind) {
     case 'image':
@@ -335,15 +502,17 @@ function locationText(l) {
 /** Text einer Nachricht samt Beschreibung von Medien, Standort, Umfrage, Kontakten und Termin. */
 function messageText(c) {
   const parts = [];
-  if (c.media) parts.push(describeMedia(c.media));
-  if (c.sticker && !c.media) parts.push('Sticker');
+  // Sticker: „😀 Sticker“; ein Text nur aus Emoji ist dann das Emoji des Stickers, kein eigener Text.
+  const sticker = isSticker(c);
+  if (sticker) parts.push(stickerLabel(c));
+  else if (c.media) parts.push(describeMedia(c.media));
   if (c.location) parts.push(locationText(c.location));
   if (c.vcard || c.ics) parts.push(cardText(c));
   if (c.poll) {
     const opts = (c.poll.options || []).map((o) => o.text).join(' / ');
     return `📊 Umfrage: ${c.text || ''}${opts ? ` – ${opts}` : ''}`;
   }
-  if (c.text) parts.push(c.text);
+  if (c.text && !(sticker && emojiText(c.text))) parts.push(c.text);
   let out = parts.join(' – ');
   if (c.viewOnce) out = `${out} (einmal ansehen)`.trim();
   return out;
@@ -405,7 +574,8 @@ function contentToPayload(ev, prepared = null, opts = {}) {
       // die lesbare Fassung für Apps ohne Karten). Sonst stünde der Standort als Text da, und die App zeigte eine Textblase.
       const own = !!(c.location || c.poll || c.vcard || c.ics);
       const text = prepared ? c.text || '' : own ? (c.vcard || c.ics ? cardText(c) : c.text || '') : messageText(c);
-      const msg = { $type: 'msg', id: ev.eventId, sentAt: ev.at, text: text || null, ...(prepared || {}) };
+      const { sticker: preparedSticker, ...fields } = prepared || {};
+      const msg = { $type: 'msg', id: ev.eventId, sentAt: ev.at, text: text || null, ...fields };
       if (c.replyTo) msg.replyTo = c.replyTo;
       if (c.forwarded) msg.forwarded = true;
       if (c.expiresInMs) msg.expiresInMs = c.expiresInMs;
@@ -423,8 +593,15 @@ function contentToPayload(ev, prepared = null, opts = {}) {
         const link = linkInfo(c.preview, opts.previewImage);
         if (link) msg.link = link;
       }
+      // Sticker: Angaben am Medium (Bild bzw. Datei-Angebot) – vom Gateway (mit id, wenn es das Medium hat), beim Echo einer
+      // eigenen Sendung so, wie das Gerät sie schickte. Ohne Text; nur Lottie trägt „Sticker“ für ältere Apps.
+      const sticker = prepared && (prepared.image || prepared.file) ? preparedSticker || stickerInfo(c) : null;
+      if (sticker) {
+        msg.sticker = sticker;
+        msg.text = sticker.lottie ? 'Sticker' : null;
+      }
       // Album (album.v1): nur an einem Foto bzw. Video, das als Bild oder Datei-Angebot ankommt – nicht an der Beschreibung.
-      if (c.album && albumKind(c.media?.kind) && prepared && (prepared.image || prepared.file)) {
+      if (c.album && !sticker && albumKind(c.media?.kind) && prepared && (prepared.image || prepared.file)) {
         const album = albumInfo(c.album);
         if (album) msg.album = album;
       }
@@ -542,6 +719,7 @@ function payloadToContent(p, uploaded = null, opts = {}) {
   switch (p.$type) {
     case 'msg': {
       if (p.viewOnce) throw new Unsupported('„Einmal ansehen“ geht nicht über die Bridge');
+      if (lottieSticker(p)) throw new Unsupported(LOTTIE_UNSUPPORTED);
       if (hasMedia(p) && !uploaded) throw new Unsupported('Medium nicht hochgeladen');
       if (p.location?.liveUntil > 0) throw new Unsupported('Live-Standort teilen geht in Netz-Chats nicht – nur der aktuelle Standort');
       if (p.poll) {
@@ -556,6 +734,8 @@ function payloadToContent(p, uploaded = null, opts = {}) {
         if (p.replyTo) card.replyTo = p.replyTo;
         return card;
       }
+      // Sticker (nur WebP; andere Bilder gehen als Foto): sticker: true, media.kind „sticker“, ohne Text.
+      if (p.sticker && uploaded && baseMime(uploaded.mime) === 'image/webp') return stickerToContent(p, uploaded, opts);
       const c = { type: 'msg' };
       if (p.text) c.text = p.text;
       if (p.replyTo) c.replyTo = p.replyTo;
@@ -623,6 +803,28 @@ function payloadToContent(p, uploaded = null, opts = {}) {
     default:
       throw new Unsupported(`${p.$type} geht nicht über die Bridge`);
   }
+}
+
+/** Lottie-Sticker aus MeshUp: Die Bridge nimmt nur WebP. */
+const LOTTIE_UNSUPPORTED = 'Animierte Sticker im Lottie-Format gehen nicht über die Bridge';
+
+/**
+ * Sticker aus MeshUp → NetContent: sticker: true und media.kind „sticker“ (WebP, 512 × 512, wenn das Gerät nichts sagt) –
+ * das versteht die Bridge seit Bridge-Link 1.1; ob das Netz bzw. der Chat Sticker nimmt, entscheidet sie (caps.stickerSend,
+ * sonst ein Bild). Ohne Text; Antwort, Weiterleitung und Timer bleiben. opts.sticker = die Bridge kann sticker.v1: dann dazu
+ * stickerMeta (Emoji, Paket, Ersteller, animiert).
+ */
+function stickerToContent(p, uploaded, opts = {}) {
+  const media = stripEmpty(uploaded);
+  const c = { type: 'msg', sticker: true, media: { ...media, kind: 'sticker', mime: 'image/webp', w: media.w || STICKER_SIZE, h: media.h || STICKER_SIZE } };
+  if (p.replyTo) c.replyTo = p.replyTo;
+  if (p.forwarded) c.forwarded = true;
+  if (p.expiresInMs) c.expiresInMs = p.expiresInMs;
+  if (opts.sticker) {
+    const meta = stickerMetaOut(p.sticker);
+    if (meta) c.stickerMeta = meta;
+  }
+  return c;
 }
 
 /** Eigene Umfrage → NetContent: Options-IDs „1“…„n“, mehrere Antworten = beliebig viele (maxSelections = Anzahl). */
@@ -801,6 +1003,19 @@ function netLoginStep(l) {
 
 module.exports = {
   netPresence,
+  isSticker,
+  stickerInfo,
+  stickerLabel,
+  stickerWithBytes,
+  stickerMetaOut,
+  webpAnimated,
+  legacyAnimatedSticker,
+  lottieSticker,
+  LOTTIE_UNSUPPORTED,
+  LOTTIE_MIME,
+  LOTTIE_NAME,
+  LOTTIE_MAX,
+  STICKER_SIZE,
   STORY_KIND,
   STORY_TTL_MS,
   storyPayload,

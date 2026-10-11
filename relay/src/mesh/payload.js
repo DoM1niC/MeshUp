@@ -67,6 +67,19 @@ const CLASSES = {
     f('file', 'FileOffer', null),
   ],
   LocationRequestInfo: [f('until', 'long')],
+  // Sticker (Payload.Message.sticker, StickerInfo in Payload.kt): das Medium reist wie ein Foto (image) bzw. als
+  // Datei-Angebot (file). id = SHA-256 des Mediums als Hex (null = unbekannt, etwa ein Angebot aus dem Netz, das das
+  // Gateway nicht geholt hat); lottie = Datei-Angebot mit application/x-lottie+json. Netz-Chats: NetContent.sticker und
+  // stickerMeta (sticker.v1).
+  StickerInfo: [
+    f('id', 'string', null),
+    f('emoji', 'string', null),
+    f('animated', 'bool', false),
+    f('lottie', 'bool', false),
+    f('packId', 'string', null),
+    f('packName', 'string', null),
+    f('publisher', 'string', null),
+  ],
   // Erwähnung „@Name“ in text (Payload.kt Mention): id = Kontoschlüssel bzw. in Netz-Chats Ghost-/Besitzer-ID, „*“ = alle;
   // start/length in UTF-16-Einheiten von text, samt „@“. Netz-Chats: NetContent.mentionSpans (mentions.v1).
   Mention: [f('id', 'string'), f('start', 'int'), f('length', 'int')],
@@ -199,6 +212,8 @@ const PAYLOADS = {
     f('ics', 'string', null),
     f('mentions', 'list:Mention', []),
     f('sharedStory', 'string', null),
+    // Sticker: Angaben dazu, das Medium in image bzw. file (ältere Apps überlesen das Feld und zeigen Foto bzw. Datei).
+    f('sticker', 'StickerInfo', null),
   ],
   read: [f('ids', 'list:string'), f('at', 'long')],
   profile: [

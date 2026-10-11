@@ -222,12 +222,12 @@ test('Waker: dringend höchstens alle 5 s, TTL 30, Urgency high – und die 30 s
 
 // ---------------------------------------------------------------- mit Mesh-Node, Bridges und Geräten
 
-test('call.v2: Gateway spricht 1.15, Call-Link mit token und instance, Geräte-Feed, NetHello mit call.v2', async (t) => {
+test('call.v2: Gateway spricht mindestens 1.15, Call-Link mit token und instance, Geräte-Feed, NetHello mit call.v2', async (t) => {
   const ctx = await setup(t);
   const wa = ctx.bridge.main;
   const cb = ctx.call.main;
   const linkHello = wa.hellos.at(-1);
-  assert.equal(linkHello.minor, 15);
+  assert.ok(linkHello.minor >= 15);
   assert.ok(linkHello.features.includes('call.v2'));
   await until(() => cb.client, 3000, 'Call-Link');
   const h = cb.hellos.at(-1);

@@ -1241,6 +1241,8 @@ class Gateway {
       if (!conn) throw Object.assign(new Error(this.bridges.noRoute('net.send', { chatId: p.chatId }).message), { code: 'no_such_chat' });
       const inner = payload.decodePayload(p.inner);
       if (inner.viewOnce) throw new translate.Unsupported('„Einmal ansehen“ geht nicht über die Bridge');
+      // Lottie-Sticker (weitergeleitet aus einem Netz) nimmt keine Bridge – gar nicht erst vom Gerät laden.
+      if (inner.$type === 'msg' && translate.lottieSticker(inner)) throw new translate.Unsupported(translate.LOTTIE_UNSUPPORTED);
       // Was die Bridge laut ihrem letzten hello nicht kann, geht gar nicht erst raus (ohne hello: wie früher, sie antwortet).
       if (conn.hello && inner.$type === 'story' && !conn.knows('status.v1')) throw new translate.Unsupported(`Status kann die ${conn.title} nicht senden`);
       if (conn.hello && translate.hasMedia(inner) && !conn.knows('media.v1')) throw new translate.Unsupported(`Medien kann die ${conn.title} nicht senden`);
@@ -1314,10 +1316,13 @@ class Gateway {
         this.trySend(txn);
         return;
       }
+      // Sticker (WebP) gehen als Sticker (translate.stickerToContent), andere Bilder mit Sticker-Angaben als Foto.
+      const sticker = inner.$type === 'msg' && !!inner.sticker;
       if (inner.image) {
         // Nachricht (imageWidth/imageHeight) bzw. Status (width/height).
         const mime = sniffImage(inner.image);
-        uploaded = await this.putMedia(inner.image, { name: `foto${extOf(mime)}`, mime, kind: translate.mediaKindFor(mime), w: inner.imageWidth || inner.width, h: inner.imageHeight || inner.height }, conn);
+        const name = sticker && mime === 'image/webp' ? 'sticker.webp' : `foto${extOf(mime)}`;
+        uploaded = await this.putMedia(inner.image, { name, mime, kind: translate.mediaKindFor(mime), w: inner.imageWidth || inner.width, h: inner.imageHeight || inner.height }, conn);
       } else if (inner.audio) {
         // Sprachnachricht als sauberes Ogg Opus (oggopus.js) – so wie Android sie aufnimmt, spielt WhatsApp auf dem iPhone
         // sie nicht ab. Nur für Netze, die das brauchen; die anderen bekommen die Aufnahme, wie sie ist.
@@ -1713,7 +1718,8 @@ class Gateway {
   /**
    * Was translate beim Senden über die Bridge conn wissen muss: kann sie Kontakte, Termine und Umfragen (rich.v1),
    * Linkvorschauen (preview.v1, an Text-Status statuspreview.v1), Alben (album.v1), Videonotizen (videonote.v1) bzw.
-   * Erwähnungen (mentions.v1), Options-IDs der Umfragen, wie sie in Fehlern heißt. Maßgeblich ist ihr letztes hello – auch, solange sie gerade nicht verbunden ist.
+   * Erwähnungen (mentions.v1), Angaben zu Stickern (sticker.v1), Options-IDs der Umfragen, wie sie in Fehlern heißt.
+   * Maßgeblich ist ihr letztes hello – auch, solange sie gerade nicht verbunden ist.
    */
   sendOptions(conn) {
     const has = (f) => !!conn?.knows(f);
@@ -1725,6 +1731,7 @@ class Gateway {
       album: has('album.v1'),
       videoNote: has('videonote.v1'),
       mentions: has('mentions.v1'),
+      sticker: has('sticker.v1'),
       pollIds: (id) => this.pollIds(id),
       title: conn ? `die ${conn.title}` : undefined,
     };
@@ -1792,9 +1799,11 @@ class Gateway {
 
   /**
    * Was am Medium eines Netz-Ereignisses zu tun ist (P5), ohne etwas zu holen – für prefetch (beim Eintreffen) und
-   * prepareMedia (der Reihe nach). null = kein Medium bzw. nur als Beschreibung (animierter Sticker); {sent} = Echo einer
-   * eigenen Sendung (die Felder, wie das Gerät sie schickte); sonst {m, meta, voice, voiceFields, from, inline}. inline:
-   * Bild, Sticker bzw. Sprachnachricht bis 600 KiB (oder ohne Größe) – erst versuchen, es in die Nachricht zu legen.
+   * prepareMedia (der Reihe nach). null = kein Medium bzw. nur als Beschreibung (animierter Sticker in altem Format, Lottie
+   * über LOTTIE_MAX); {sent} = Echo einer eigenen Sendung (die Felder, wie das Gerät sie schickte); sonst {m, meta, voice,
+   * voiceFields, from, inline, sticker, max}. inline: Bild, Sticker bzw. Sprachnachricht bis 600 KiB (oder ohne Größe) – erst
+   * versuchen, es in die Nachricht zu legen. sticker: StickerInfo (ohne id) bzw. null; Lottie (sticker.v1) wird immer ein
+   * Datei-Angebot „sticker.json“. max: Grenze, wenn die Größe unbekannt ist (0 = UNKNOWN_SIZE_MAX).
    */
   mediaPlan(conn, ev, { backfill = false } = {}) {
     const c = ev.inner;
@@ -1805,16 +1814,20 @@ class Gateway {
     if (sent) return { sent: sentMediaFields(sent) };
     const mime = String(m.mime || '').toLowerCase();
     const kind = m.kind || 'file';
-    if (mime === 'video/lottie+json' || mime === 'application/was') return null; // animierte Sticker: nur Beschreibung
+    const sticker = c.type === 'msg' ? translate.stickerInfo(c) : null;
+    const lottie = !!sticker?.lottie;
+    // Animierte Sticker in alten Formaten (ohne sticker.v1) und zu große Lottie: nur Beschreibung.
+    if (translate.legacyAnimatedSticker(m, translate.isSticker(c))) return null;
+    if (lottie && Number(m.size) > translate.LOTTIE_MAX) return null;
     // Sprachnachricht: was die Bridge so nennt; bei WhatsApp auch jedes Ogg-Audio (dort immer eine Sprachnachricht).
     const network = ev.network || this.networkOf(ev.chatId, conn);
     const voice = kind === 'audio' && (!!m.voice || (OGG_VOICE_NETWORKS.has(network) && mime.startsWith('audio/ogg')));
     const from = conn?.name || null;
-    const picture = (kind === 'image' || kind === 'sticker') && /^image\/(jpeg|png|webp)/.test(mime);
+    const picture = !lottie && (kind === 'image' || kind === 'sticker') && /^image\/(jpeg|png|webp)/.test(mime);
     const meta = {
       uri: m.uri,
-      name: m.name || defaultMediaName(kind, mime),
-      mime: m.mime || defaultMime(kind),
+      name: lottie ? translate.LOTTIE_NAME : m.name || defaultMediaName(kind, mime),
+      mime: lottie ? translate.LOTTIE_MIME : m.mime || defaultMime(kind),
       size: Number(m.size) || 0,
       width: m.w || 0,
       height: m.h || 0,
@@ -1824,7 +1837,8 @@ class Gateway {
       bridge: from,
     };
     const voiceFields = voice ? { audioDurationMs: meta.durationMs, ...(m.waveform?.length ? { waveform: Buffer.from(m.waveform) } : {}) } : {};
-    return { m, meta, voice, voiceFields, from, inline: (picture || voice) && !backfill && (!meta.size || meta.size <= INLINE_MAX) };
+    const inline = (picture || voice) && !backfill && (!meta.size || meta.size <= INLINE_MAX);
+    return { m, meta, voice, voiceFields, from, inline, sticker, max: lottie ? translate.LOTTIE_MAX : 0 };
   }
 
   /**
@@ -1887,16 +1901,17 @@ class Gateway {
     return this.media.fetchBytes(plan.m.uri, { max: INLINE_MAX, timeoutMs: INLINE_FETCH_MS, totalMs: INLINE_FETCH_MS, bridge: plan.from });
   }
 
-  /** Medium ohne Größe ganz holen – blockweise auf die Platte, bis UNKNOWN_SIZE_MAX (media.fetchToStore). */
+  /** Medium ohne Größe ganz holen – blockweise auf die Platte, bis UNKNOWN_SIZE_MAX bzw. plan.max (media.fetchToStore). */
   fetchUnsized(plan) {
-    return this.media.fetchToStore(plan.meta, { max: this.o.unknownSizeMax || UNKNOWN_SIZE_MAX, timeoutMs: UNKNOWN_FETCH_IDLE_MS, totalMs: UNKNOWN_FETCH_TOTAL_MS, bridge: plan.from });
+    return this.media.fetchToStore(plan.meta, { max: plan.max || this.o.unknownSizeMax || UNKNOWN_SIZE_MAX, timeoutMs: UNKNOWN_FETCH_IDLE_MS, totalMs: UNKNOWN_FETCH_TOTAL_MS, bridge: plan.from });
   }
 
   /**
    * Medium eines Netz-Ereignisses vorbereiten (P5): Bilder, Sticker und Sprachnachrichten bis 600 KiB legt das Gateway in
    * die Nachricht; alles andere – und im Verlauf alles – wird ein Datei-Angebot, geladen erst, wenn ein Gerät es annimmt.
    * null = als Beschreibung (kein Medium, animierter Sticker, Größe unbekannt im Verlauf). fetched: was prefetch schon
-   * geholt hat; was fehlt, holt es jetzt.
+   * geholt hat; was fehlt, holt es jetzt. Sticker tragen dazu sticker (StickerInfo) – mit id (SHA-256), wenn das Gateway das
+   * Medium geholt hat, auch wenn es dann doch als Angebot geht (zu groß für den Umschlag).
    */
   async prepareMedia(conn, ev, { backfill = false, fetched = null } = {}) {
     const plan = this.mediaPlan(conn, ev, { backfill });
@@ -1905,12 +1920,21 @@ class Gateway {
     const { m, meta, voice, voiceFields } = plan;
     const f = fetched || {};
     let expired = null;
+    // Sticker: Angaben samt id, sobald das Gateway die Bytes hat (inline bzw. vom Inline-Versuch der Vorarbeit).
+    const sticker = async (bytes = null) => {
+      if (!plan.sticker) return {};
+      if (!bytes && f.inline) {
+        const r = await f.inline;
+        if (r.ok) bytes = r.value.bytes;
+      }
+      return { sticker: translate.stickerWithBytes(plan.sticker, bytes) };
+    };
     if (plan.inline) {
       const r = await (f.inline || settle(this.fetchInline(plan)));
       if (r.ok) {
         const { bytes } = r.value;
         if (voice) return { audio: bytes, ...voiceFields };
-        return { image: bytes, imageWidth: meta.width, imageHeight: meta.height };
+        return { image: bytes, imageWidth: meta.width, imageHeight: meta.height, ...(await sticker(bytes)) };
       }
       this.log(`Medium ${ev.eventId.slice(0, 10)} nicht inline (${r.error.code}: ${r.error.message}) – als Datei-Angebot`);
       if (r.error.code === 'media_expired') expired = { code: r.error.code, message: r.error.message, retryable: false };
@@ -1924,7 +1948,10 @@ class Gateway {
         this.log(`Medium ${ev.eventId.slice(0, 10)} ohne Größe nicht geholt: ${r.error.message}`);
         return null;
       }
-      return { file: offerOf(r.value, await this.takeThumb(f, conn, m)), ...voiceFields };
+      const file = offerOf(r.value, await this.takeThumb(f, conn, m));
+      // Lottie immer als „sticker.json“ mit application/x-lottie+json, auch wenn die Bridge beim Abruf etwas anderes nennt.
+      if (plan.sticker?.lottie) Object.assign(file, { name: meta.name, mime: meta.mime });
+      return { file, ...voiceFields, ...(await sticker()) };
     }
     const offer = this.media.offerRemote(meta, await this.takeThumb(f, conn, m));
     if (expired) {
@@ -1933,7 +1960,7 @@ class Gateway {
       e.error = expired;
       this.media.save();
     }
-    return { file: offer, ...voiceFields };
+    return { file: offer, ...voiceFields, ...(await sticker()) };
   }
 
   /** Vorschaubild eines Mediums aus der Vorarbeit, sonst jetzt holen. */
@@ -2403,7 +2430,8 @@ function sentMediaFields(sent) {
     const m = payload.decodePayload(Buffer.from(sent.inner, 'base64'));
     const out = {};
     // Nachricht bzw. Status (width, height, durationMs).
-    for (const k of ['image', 'imageWidth', 'imageHeight', 'audio', 'audioDurationMs', 'waveform', 'file', 'width', 'height', 'durationMs']) if (m[k] != null && m[k] !== 0) out[k] = m[k];
+    // sticker: Andere eigene Geräte sehen einen Sticker, wie das Gerät ihn schickte – auch wenn das Netz ein Bild bekam.
+    for (const k of ['image', 'imageWidth', 'imageHeight', 'audio', 'audioDurationMs', 'waveform', 'file', 'width', 'height', 'durationMs', 'sticker']) if (m[k] != null && m[k] !== 0) out[k] = m[k];
     return Object.keys(out).length ? out : null;
   } catch {
     return null;
