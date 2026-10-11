@@ -46,6 +46,14 @@ object NotificationRefresh {
     fun reaction(visible: Boolean, about: String?, deleted: Set<String>): Action =
         if (visible && (about == null || about in deleted)) Action.Remove else Action.Keep
 
+    /**
+     * Nach einer Antwort aus der Benachrichtigung: dieselben Nachrichten wie bisher ([shown], null = unbekannt) und dahinter
+     * die eigene Antwort ([sent], null = nichts gesendet) – wie bei WhatsApp, ohne ältere, schon gelesene Nachrichten des
+     * Chats nachzuladen. Höchstens die [limit] neuesten.
+     */
+    fun replied(shown: List<String>?, sent: String?, limit: Int): List<String> =
+        (shown.orEmpty() + listOfNotNull(sent)).distinct().takeLast(limit)
+
     /** Gemeinsame Benachrichtigung ohne Inhalt (App-Sperre): nur die Zahl der Ungelesenen ändert sich. */
     fun hidden(visible: Boolean, unread: Int): Action = when {
         !visible -> Action.Keep

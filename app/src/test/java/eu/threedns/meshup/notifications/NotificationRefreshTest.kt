@@ -100,4 +100,18 @@ class NotificationRefreshTest {
         assertEquals(Action.Update(listOf("a", "b")), NotificationRefresh.edited(true, null, setOf("b"), listOf("a", "b")))
         assertEquals(Action.Keep, NotificationRefresh.edited(true, null, setOf("z"), listOf("a", "b")))
     }
+
+    @Test
+    fun replyKeepsTheShownMessagesAndAddsOnlyTheOwnAnswer() {
+        // Wie bei WhatsApp: was die Benachrichtigung zeigte, dahinter die Antwort – keine älteren, schon gelesenen Nachrichten.
+        assertEquals(listOf("a", "b", "ich1"), NotificationRefresh.replied(listOf("a", "b"), "ich1", 8))
+        // Zweite Antwort: die erste bleibt stehen.
+        assertEquals(listOf("a", "b", "ich1", "ich2"), NotificationRefresh.replied(listOf("a", "b", "ich1"), "ich2", 8))
+        // Nichts gesendet (leere Eingabe): unverändert; nur ein Hinweis ohne Nachricht bzw. unbekannt: nur die Antwort.
+        assertEquals(listOf("a"), NotificationRefresh.replied(listOf("a"), null, 8))
+        assertEquals(listOf("ich1"), NotificationRefresh.replied(emptyList(), "ich1", 8))
+        assertEquals(listOf("ich1"), NotificationRefresh.replied(null, "ich1", 8))
+        // Höchstens die neuesten.
+        assertEquals(listOf("c", "ich1"), NotificationRefresh.replied(listOf("a", "b", "c"), "ich1", 2))
+    }
 }

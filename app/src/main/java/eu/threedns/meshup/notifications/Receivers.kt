@@ -63,9 +63,9 @@ class NotificationActionReceiver : BroadcastReceiver() {
                         container.repository.markRead(conversationId)
                         // Zeigte die Benachrichtigung zuletzt eine Thread-Nachricht, geht die Antwort in diesen Thread (data.Threads).
                         val thread = intent.getStringExtra(Notifier.EXTRA_THREAD)
-                        if (!text.isNullOrBlank()) container.repository.sendText(conversationId, text, thread = thread)
+                        val sent = if (!text.isNullOrBlank()) container.repository.sendText(conversationId, text, thread = thread) else null
                         // Stehen lassen und die eigene Antwort zeigen – so kann man direkt weiterschreiben.
-                        container.notifier.notifyReplied(conversationId)
+                        container.notifier.notifyReplied(conversationId, sent)
                     }
                     ACTION_MARK_READ -> {
                         container.repository.markRead(conversationId)

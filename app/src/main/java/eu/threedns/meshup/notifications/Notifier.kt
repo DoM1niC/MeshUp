@@ -452,14 +452,21 @@ class Notifier(
 
     /**
      * Nach einer Antwort aus der Benachrichtigung: wie bei WhatsApp stehen bleiben und die eigene
-     * Antwort (mit eigenem Profilbild) im Verlauf zeigen – ohne erneut zu klingeln.
+     * Antwort (mit eigenem Profilbild) im Verlauf zeigen – ohne erneut zu klingeln. Gezeigt werden dieselben Nachrichten
+     * wie bisher und dahinter [sent] (null = nichts gesendet), nicht ältere, schon gelesene des Chats ([NotificationRefresh.replied]).
      */
-    suspend fun notifyReplied(conversationId: String) {
+    suspend fun notifyReplied(conversationId: String, sent: String?) {
         if (!settings.settings.value.notifications || !canPost() || settings.settings.value.hideNotificationContent) return
         val conv = db.conversations().get(conversationId)?.takeIf { !it.locked } ?: return
-        val recent = db.messages().latestForNotification(conversationId, 6).reversed()
-        if (recent.isEmpty()) return cancelConversation(conversationId)
-        postConversation(conv, recent, null, silent = true)
+        val shown = synchronized(groupLock) {
+            restoreGroups()
+            messagesOf[chatId(conversationId)]
+        }
+        val ids = NotificationRefresh.replied(shown, sent, MAX_MESSAGES)
+        val byId = db.messages().getMany(ids).associateBy { it.id }
+        val list = ids.mapNotNull { byId[it] }.filter { !it.deleted }
+        if (list.isEmpty()) return cancelConversation(conversationId)
+        postConversation(conv, list, null, silent = true)
     }
 
     /** [onlyIfShown]: nur auffrischen, solange sie noch zu sehen ist – eine weggewischte nicht zurückholen. */

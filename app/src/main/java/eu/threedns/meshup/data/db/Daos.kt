@@ -705,7 +705,7 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND outgoing = 0 AND read = 0 AND deleted = 0 AND kind != 2 ORDER BY timestamp DESC LIMIT :limit")
     suspend fun unreadForNotification(conversationId: String, limit: Int): List<MessageEntity>
 
-    /** Letzte Nachrichten beider Seiten – für die Benachrichtigung nach einer Antwort. */
+    /** Letzte Nachrichten beider Seiten (Demo-Daten). */
     @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND kind NOT IN (2, 4) AND deleted = 0 ORDER BY timestamp DESC LIMIT :limit")
     suspend fun latestForNotification(conversationId: String, limit: Int): List<MessageEntity>
 
