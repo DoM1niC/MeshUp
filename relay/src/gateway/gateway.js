@@ -435,6 +435,9 @@ class Gateway {
     this.log(this.owner.bound ? `Besitzer ${this.owner.account.slice(0, 12)} mit ${this.owner.devices().length} Gerät(en)` : 'Noch kein Besitzer – koppeln mit: meshup-gateway pair');
     if (this.peers.lanPort) this.log(`LAN: ${this.o.listen} (Port ${this.peers.lanPort})`);
     if (this.compat.enabled) this.log('Kompatibilitätsmodus an: Netz-Nachrichten gehen als Text an Apps ohne Bridge-Unterstützung');
+    // Status-Medien von früher (ohne Ablauf): leben ab jetzt höchstens 24 h ab dem Anlegen – ältere räumt der nächste sweep weg.
+    const marked = this.media.markStories((chatId) => st(this).chats[chatId]?.kind === 'status', translate.STORY_TTL_MS);
+    if (marked) this.log(`${marked} Status-Medien mit Ablauf versehen`);
     this.announceName();
   }
 
@@ -1365,7 +1368,7 @@ class Gateway {
           // GIF-Datei (ffmpeg macht ein Video daraus) bzw. schon ein GIF-Video (etwa weitergeleitet aus WhatsApp).
           gif: (offer.mime === 'image/gif' || !!offer.gif) && kind === 'video',
         }, conn);
-        this.media.adoptUpload(offer);
+        this.media.adoptUpload(offer, { expiresAt: inner.$type === 'story' ? (o.at || this.now()) + translate.STORY_TTL_MS : null });
         // Videonotiz (videonote.v1): Das Vorschaubild geht mit – WhatsApp zeigt es, bis das Video geladen ist, und kann
         // es aus dem MP4 nicht selbst erzeugen. Scheitert nur das Bild, geht die Notiz ohne.
         if (offer.videoNote && kind === 'video' && offer.thumbnail?.length && conn?.knows('videonote.v1')) {
@@ -1380,8 +1383,9 @@ class Gateway {
       }
       o.content = translate.payloadToContent(inner, uploaded, this.sendOptions(conn));
       o.stage = 'send';
-      // Für das Echo an die anderen eigenen Geräte: die Nachricht, wie dieses Gerät sie geschickt hat (dieselbe Datei).
-      this.sentMedia.put(txn, o.inner);
+      // Für das Echo an die anderen eigenen Geräte: die Nachricht, wie dieses Gerät sie geschickt hat (dieselbe Datei). Ein
+      // Status höchstens so lange wie im Netz: zurückdatiert, damit ihn sweep nach 24 statt 72 h löscht.
+      this.sentMedia.put(txn, o.inner, inner.$type === 'story' ? this.now() - (SENT_MEDIA_TTL_MS - translate.STORY_TTL_MS) : undefined);
       this.state.save('hot');
       this.log(`Medium für ${String(txn).slice(0, 8)} bei der Bridge (${uploaded.kind}, ${uploaded.size} Byte)`);
       this.uploading.delete(txn);
@@ -1853,6 +1857,8 @@ class Gateway {
       chatId: ev.chatId,
       eventId: ev.eventId,
       bridge: from,
+      // Status: Das Medium lebt beim Gateway nicht länger als im Netz (media.expire).
+      expiresAt: c.type === 'story' ? (ev.at || this.now()) + translate.STORY_TTL_MS : null,
     };
     const voiceFields = voice ? { audioDurationMs: meta.durationMs, ...(m.waveform?.length ? { waveform: Buffer.from(m.waveform) } : {}) } : {};
     const inline = (picture || voice) && !backfill && (!meta.size || meta.size <= INLINE_MAX);

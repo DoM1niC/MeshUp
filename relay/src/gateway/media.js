@@ -25,6 +25,8 @@
  *    14 Tage ohne Abruf). Ein verdrängtes Medium lässt sich wieder holen, solange das Netz es hat – das Angebot bleibt
  *    gültig, bis es 30 Tage niemand mehr wollte (NO_BLOB_TTL_MS). „Zuletzt benutzt“ steht nur im Speicher und geht alle
  *    zehn Minuten (sweep) bzw. beim Beenden in media.json – früher schrieb jedes FILE_QUERY die ganze Datei.
+ *  - **Status** (expiresAt im Eintrag, 24 h ab der Zeit des Netzes): Danach löscht sweep Blob, Schlüssel und Adresse, und wer
+ *    noch fragt, erfährt „abgelaufen“ (expire) – unabhängig von „zuletzt benutzt“, ein Status lebt nicht länger als im Netz.
  *  - **Profil- und Gruppenbilder** holt das Gateway auf Anfrage eines Geräts (NetCommand „avatar“) und hält sie ebenfalls
  *    im Speicher, damit nicht jedes Gerät WhatsApp fragt.
  *  - **Mehrere Bridges** (bridges.js): Medien-URIs gelten nur bei der Bridge, die sie ausgegeben hat (signiert mit ihrem
@@ -66,6 +68,8 @@ const INDEX_TTL_MS = 120 * 24 * 3600 * 1000;
  * nie jemand – bei 120 Tagen wuchs media.json auf viele MB, und jede Änderung schrieb alles neu.
  */
 const NO_BLOB_TTL_MS = 30 * 24 * 3600 * 1000;
+/** Abgelaufene Status (expire) bleiben als Eintrag ohne Schlüssel so lange, damit Fragende „abgelaufen“ erfahren. */
+const EXPIRED_KEEP_MS = 3 * 24 * 3600 * 1000;
 /** Ein Gerät, das nach einer abgelaufenen Datei fragt, erfährt das höchstens so oft. */
 const PROBLEM_REPEAT_MS = 60 * 1000;
 /** Hochladen vom Gerät: so viele Blöcke gleichzeitig angefragt (wie INFLIGHT_LAN der App). */
@@ -76,6 +80,9 @@ const UPLOAD_STALL_MS = 10 * 60 * 1000;
 /** Medium ohne Größe (fetchToStore) bzw. auf Abruf (doFetch): Gesamtfrist trotz Frist je Block. */
 const STORE_FETCH_TOTAL_MS = 10 * 60 * 1000;
 const FETCH_TOTAL_MS = 60 * 60 * 1000;
+
+/** Meldung an Fragende nach dem Ablauf eines Status. */
+const EXPIRED_TEXT = 'Status abgelaufen';
 
 /** Blockgröße wie FileTransfers.chunkSizeFor: 256 KiB, bei sehr großen Dateien mehr – höchstens 4096 Blöcke. */
 function chunkSizeFor(size) {
@@ -293,6 +300,7 @@ class MediaStore {
       bridge: meta.bridge || null,
       chatId: meta.chatId || null,
       eventId: meta.eventId || null,
+      expiresAt: meta.expiresAt || null,
       state: 'idle',
       have: '',
       createdAt: this.now(),
@@ -325,6 +333,7 @@ class MediaStore {
       bridge: meta.bridge || null,
       chatId: meta.chatId || null,
       eventId: meta.eventId || null,
+      expiresAt: meta.expiresAt || null,
       state: 'ok',
       have: '',
       createdAt: this.now(),
@@ -353,14 +362,31 @@ class MediaStore {
    * Ein vom Gerät hochgeladenes Angebot (mit Prüfsummen) als servierbaren Eintrag behalten – für das Echo an die anderen
    * eigenen Geräte (dieselbe Datei, dieselben Schlüssel).
    */
-  adoptUpload(offer) {
+  adoptUpload(offer, { expiresAt = null } = {}) {
     const e = this.entry(Buffer.from(offer.fileId).toString('hex'));
     if (e) {
       e.upload = false;
       e.lastUsed = this.now();
+      // Eigener Status: lebt hier nicht länger als im Netz (expire).
+      if (expiresAt) e.expiresAt = expiresAt;
       this.save();
     }
     return e;
+  }
+
+  /**
+   * Einträgen ohne Ablauf, für die isStory(chatId) gilt, einen geben: 24 h (storyMs) ab dem Anlegen – für Status-Medien
+   * aus der Zeit, bevor das Gateway sie markierte. Liefert, wie viele.
+   */
+  markStories(isStory, storyMs) {
+    let n = 0;
+    for (const e of Object.values(this.index.data.files)) {
+      if (e.expiresAt || !e.chatId || !isStory(e.chatId)) continue;
+      e.expiresAt = (e.createdAt || this.now()) + storyMs;
+      n++;
+    }
+    if (n) this.save();
+    return n;
   }
 
   // ---------------------------------------------------------------- Netz → Geräte: Abruf
@@ -466,6 +492,7 @@ class MediaStore {
       bridge: meta.bridge || null,
       chatId: meta.chatId || null,
       eventId: meta.eventId || null,
+      expiresAt: meta.expiresAt || null,
       state: 'ok',
       have: '',
       hashes: Buffer.concat(hashes).toString('base64'),
@@ -597,6 +624,8 @@ class MediaStore {
   async request(fileId) {
     const e = this.entry(fileId);
     if (!e) throw new MediaError('no_such_event', 'Datei unbekannt');
+    if (this.expiredNow(e)) this.expire(e);
+    if (e.expired) throw new MediaError('media_expired', EXPIRED_TEXT);
     if (this.isComplete(e)) return e;
     await this.running(e);
     e.state = 'idle';
@@ -643,6 +672,7 @@ class MediaStore {
       const id = body.subarray(2 + i * 16, 18 + i * 16).toString('hex');
       const e = this.entry(id);
       if (!e || e.upload) continue;
+      if (this.expiredNow(e)) this.expire(e);
       // Zuletzt benutzt: nur im Speicher (geht mit dem nächsten Schreiben bzw. alle zehn Minuten mit, sweep).
       e.lastUsed = this.now();
       this.index.touch();
@@ -666,8 +696,9 @@ class MediaStore {
     const id = body.subarray(0, 16).toString('hex');
     const count = Math.min(body.readUInt16BE(16), MAX_REQUEST);
     const e = this.entry(id);
-    if (!e || e.upload) {
-      // Unbekannt: leer antworten, damit das Gerät woanders fragt (wie FileTransfers.onRequest).
+    if (e && this.expiredNow(e)) this.expire(e);
+    if (!e || e.upload || e.expired) {
+      // Unbekannt (bzw. abgelaufen): leer antworten, damit das Gerät woanders fragt (wie FileTransfers.onRequest).
       this.sendFrame(device, FrameType.FILE_HAVE, Buffer.concat([Buffer.from([0, 1]), body.subarray(0, 16), Buffer.from([0, 0, 0])]));
       return;
     }
@@ -1002,6 +1033,23 @@ class MediaStore {
     return total;
   }
 
+  /** Ist der Status zu Eintrag e jetzt abgelaufen (und noch nicht weggeräumt)? Läuft gerade etwas, erst danach. */
+  expiredNow(e) {
+    return !!e.expiresAt && !e.expired && this.now() >= e.expiresAt && !this.busy(e.fileId);
+  }
+
+  /** Status abgelaufen: Blob, Schlüssel und Adresse weg – übrig bleibt nur, dass es ihn gab („abgelaufen“ für Fragende). */
+  expire(e) {
+    this.dropBlob(e);
+    delete e.key;
+    delete e.uri;
+    delete e.hashes;
+    e.expired = true;
+    e.state = 'expired';
+    e.error = { code: 'media_expired', message: EXPIRED_TEXT, retryable: false };
+    this.save();
+  }
+
   dropBlob(e) {
     try {
       fs.unlinkSync(this.blobPath(e.fileId));
@@ -1048,6 +1096,15 @@ class MediaStore {
     let n = 0;
     for (const [id, e] of Object.entries(this.index.data.files)) {
       if (this.busy(id)) continue;
+      if (this.expiredNow(e)) {
+        this.expire(e);
+        n++;
+      }
+      if (e.expired && now - e.expiresAt > EXPIRED_KEEP_MS) {
+        delete this.index.data.files[id];
+        n++;
+        continue;
+      }
       const unused = now - (e.lastUsed || e.createdAt || 0);
       if (e.have && unused > this.ttlMs) {
         this.dropBlob(e);
