@@ -174,13 +174,18 @@ import kotlinx.serialization.json.JsonObject
  *     Ohne neue Stufe dazu: „open“ mit `read: false` öffnet den Chat, ohne ihn als gelesen zu markieren (der Computer ist nicht
  *     vorn), „media“ mit `preview` = längster Seite liefert ein Foto verkleinert (JPEG, im Cache gemerkt) – ältere Computer
  *     schicken beides nicht.
+ * 29. Erwähnungen in Bildunterschriften ([DesktopMentions.caption]) – keine neue Anfrage, nur ein Feld: Jeder Teil in `items`
+ *     von „sendMedia“ nimmt `mentions` = `[{id, start, length}]` in seiner `caption` wie „send“ (Bereiche im Text vor dem
+ *     Kürzen um Leerraum außen), in Gruppen und Netz-Gruppen geht es mit der Bildunterschrift (Payload.Message.mentions). Ältere
+ *     Handys überlesen das Feld und senden nur den Text – der Computer bietet dort keine Vorschläge an (phonecompat.js,
+ *     Funktion `captionMentions`).
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 28
+    const val API_LEVEL = 29
     const val VERSION = 1
     const val CALLS = 1
 

@@ -97,6 +97,20 @@ class MentionsTest {
     }
 
     @Test
+    fun captionTrimmedLikeAMessage() {
+        // Bildunterschrift: wie der Text einer Nachricht – Leerraum außen weg, die Bereiche rücken mit.
+        val (text, spans) = Mentions.caption("  @Anna schau 😀 @alle\n", listOf(Mention("a", 2, 5), Mention(Mention.ALL, 17, 5)), 100)
+        assertEquals("@Anna schau 😀 @alle", text)
+        assertEquals(listOf(Mention("a", 0, 5), Mention(Mention.ALL, 15, 5)), spans)
+        spans.forEach { assertEquals('@', text!![it.start]) }
+        // Leer bzw. nur Leerraum: keine Bildunterschrift, keine Erwähnungen.
+        assertEquals(null to emptyList<Mention>(), Mentions.caption(" \n ", listOf(Mention("a", 0, 2)), 100))
+        assertEquals(null to emptyList<Mention>(), Mentions.caption(null, listOf(Mention("a", 0, 2)), 100))
+        // Gekürzt: was nicht mehr ganz drinsteht, fällt weg.
+        assertEquals("Hi @An" to emptyList<Mention>(), Mentions.caption("Hi @Anna", listOf(Mention("a", 3, 5)), 6))
+    }
+
+    @Test
     fun sharedMatchCases() {
         for (c in list("match")) {
             val extra = c["extra"]?.jsonPrimitive?.content

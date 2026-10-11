@@ -67,6 +67,7 @@ import eu.threedns.meshup.files.VideoTrim
 import eu.threedns.meshup.location.StaticMap
 import eu.threedns.meshup.mesh.MeshEngine
 import eu.threedns.meshup.mesh.protocol.AlbumInfo
+import eu.threedns.meshup.mesh.protocol.Mention
 import eu.threedns.meshup.ui.components.PresenceText
 import eu.threedns.meshup.networks.NetAvatars
 import eu.threedns.meshup.networks.NetContactBook
@@ -1655,26 +1656,38 @@ internal class DesktopApi(
         return file
     }
 
-    private class Item(val file: File, val name: String, val mime: String, val kind: String, val caption: String?, val clip: ClipRange? = null)
+    private class Item(
+        val file: File,
+        val name: String,
+        val mime: String,
+        val kind: String,
+        val caption: String?,
+        val clip: ClipRange? = null,
+        /** Erwähnungen in [caption] (Stufe 29, [DesktopMentions.caption]). */
+        val mentions: List<Mention> = emptyList(),
+    )
 
     /**
      * Fotos, Videos und Dateien senden – wie aus der App: mehrere Fotos/Videos als Album, in der
      * gewählten Qualität. Läuft im Hintergrund weiter; Fortschritt und Ergebnis als Ereignis.
      * Stufe 19: Videos mit `trimStartMs`/`trimEndMs` nur als dieser Ausschnitt ([DesktopVideoTrim]) – geprüft, bevor
-     * etwas gesendet wird (BAD_REQUEST, VIDEO).
+     * etwas gesendet wird (BAD_REQUEST, VIDEO). Stufe 29: Erwähnungen in der Bildunterschrift (`mentions` je Teil, wie bei
+     * „send“ – [DesktopMentions.caption]), mitgesendet nur in Gruppen.
      */
     private suspend fun sendMedia(request: JsonObject): JsonObject {
         val chat = chatOf(request)
         val items = request.array("items").mapNotNull { it as? JsonObject }.map { item ->
             val file = uploadedFile(uploadIdOf(item), item.long("size"))
             val kind = item.str("as") ?: "file"
+            val (caption, mentions) = DesktopMentions.caption(item)
             Item(
                 file = file,
                 name = item.str("name") ?: file.name,
                 mime = item.str("mime") ?: "application/octet-stream",
                 kind = kind,
-                caption = item.str("caption")?.trim()?.ifBlank { null },
+                caption = caption,
                 clip = trimOf(item, file, video = kind == "video", maxMs = null),
+                mentions = mentions,
             )
         }
         if (items.isEmpty()) fail(R.string.desktop_error_upload)
@@ -1746,11 +1759,15 @@ internal class DesktopApi(
                 val messageId = UUID.randomUUID().toString()
                 val id = try {
                     when {
-                        item.kind == "video" -> repo.sendVideo(chat, uri, quality, item.caption, reply, album, time, messageId = messageId, clip = item.clip) { label, p ->
+                        item.kind == "video" -> repo.sendVideo(chat, uri, quality, item.caption, reply, album, time, messageId = messageId, clip = item.clip, mentions = item.mentions) { label, p ->
                             progress(chat, job, "$step · $label", (index + p) / total)
                         }
-                        item.kind == "image" && quality != MediaQuality.ORIGINAL -> repo.sendImage(chat, uri, item.caption, reply, quality, album, time, messageId = messageId)
-                        else -> repo.sendFile(chat, uri, item.caption, reply, nameOverride = item.name, mimeOverride = item.mime, album = album, timestamp = time, messageId = messageId, onProgress = onProgress)
+                        item.kind == "image" && quality != MediaQuality.ORIGINAL ->
+                            repo.sendImage(chat, uri, item.caption, reply, quality, album, time, messageId = messageId, mentions = item.mentions)
+                        else -> repo.sendFile(
+                            chat, uri, item.caption, reply, nameOverride = item.name, mimeOverride = item.mime, album = album, timestamp = time, messageId = messageId,
+                            mentions = item.mentions, onProgress = onProgress,
+                        )
                     }
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     if (repo.canResend(messageId)) keep += item.file
@@ -1775,7 +1792,7 @@ internal class DesktopApi(
                     }
                     val album = albumOf(item, index)
                     runCatching {
-                        repo.keepUnsentPart(chat, Uri.fromFile(item.file), kind, quality, item.caption, null, album, album?.let { start + index }, item.name, item.mime, item.clip)
+                        repo.keepUnsentPart(chat, Uri.fromFile(item.file), kind, quality, item.caption, null, album, album?.let { start + index }, item.name, item.mime, item.clip, item.mentions)
                     }.onSuccess { if (repo.canResend(it)) keep += item.file }
                 }
             }

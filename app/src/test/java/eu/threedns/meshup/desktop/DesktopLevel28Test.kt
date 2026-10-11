@@ -22,9 +22,9 @@ class DesktopLevel28Test {
 
     @Test
     fun level28OnBothSides() {
-        assertEquals(28, DesktopProtocol.API_LEVEL)
-        assertEquals(DesktopProtocol.API_LEVEL, DesktopDiff.API)
-        assertEquals("28", Regex("""const API_LEVEL = (\d+);""").find(compat)!!.groupValues[1])
+        assertTrue(DesktopProtocol.API_LEVEL >= 28)
+        assertEquals(28, DesktopDiff.API)
+        assertTrue(Regex("""const API_LEVEL = (\d+);""").find(compat)!!.groupValues[1].toInt() >= 28)
         assertTrue(compat.contains("partialEvents: 28,"))
         assertTrue(DesktopDiff.wanted(28))
         assertFalse(DesktopDiff.wanted(27))

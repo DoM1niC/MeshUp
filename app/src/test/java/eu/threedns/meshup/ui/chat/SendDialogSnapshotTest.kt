@@ -1,5 +1,6 @@
 package eu.threedns.meshup.ui.chat
 
+import eu.threedns.meshup.mesh.protocol.Mention
 import eu.threedns.meshup.share.ShareKind
 import eu.threedns.meshup.share.ShareSnapshot
 import eu.threedns.meshup.ui.chat.SendDialogSnapshot.Files
@@ -154,5 +155,30 @@ class SendDialogSnapshotTest {
         assertEquals(video2, SendDialogSnapshot.mediaFromSaveable(arrayListOf(video2.uri, true, null, true)))
         assertNull(SendDialogSnapshot.mediaFromSaveable(arrayListOf("nur", "zwei")))
         assertNull(SendDialogSnapshot.mediaFromSaveable(null))
+    }
+
+    @Test
+    fun captionMentionsSurviveRestart() {
+        val anna = Mention("a".repeat(64), 0, 5)
+        val all = Mention(Mention.ALL, 11, 5)
+        val mentioned = picked.copy(caption = "@Anna  und @alle", mentions = listOf(anna, all))
+        val both = mentioned.copy(video = true, clip = eu.threedns.meshup.files.ClipRange(1_000, 9_000))
+        for (m in listOf(mentioned, both)) assertEquals(m, SendDialogSnapshot.mediaFromSaveable(SendDialogSnapshot.mediaToSaveable(m)))
+        // Ohne Ausschnitt stehen an seiner Stelle zwei null, die Erwähnungen dahinter.
+        val saved = SendDialogSnapshot.mediaToSaveable(mentioned)
+        assertEquals(7, saved.size)
+        assertNull(saved[4])
+        assertNull(saved[5])
+        // Ein ganzer Sendedialog samt Erwähnungen.
+        val s = SendDialogSnapshot(media = listOf(mentioned, camera), quality = "HIGH")
+        val back = SendDialogSnapshot.fromSaveable(s.toSaveable())!!
+        assertEquals(listOf(anna, all), back.media!![0].mentions)
+        assertEquals(emptyList<Mention>(), back.media[1].mentions)
+        // Geteilte Dateien: die Bildunterschrift samt Erwähnungen; ohne sie wie bisher zwei Felder.
+        val files = SendDialogSnapshot(files = Files(listOf(pdf), "@alle bitte lesen", listOf(Mention(Mention.ALL, 0, 5))), share = share)
+        assertEquals(files.files, SendDialogSnapshot.fromSaveable(files.toSaveable())!!.files)
+        val plainFiles = SendDialogSnapshot(files = Files(listOf(pdf), "Bitte bis Freitag"), share = share)
+        assertEquals(2, (plainFiles.toSaveable()[4] as List<*>).size)
+        assertEquals(plainFiles.files, SendDialogSnapshot.fromSaveable(plainFiles.toSaveable())!!.files)
     }
 }

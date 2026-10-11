@@ -111,7 +111,10 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   „@“), die Chatliste zeigt ein „@“ vor der Zahl, solange die Erwähnung ungelesen ist – auf allen eigenen Geräten. Im
   Protokoll `Payload.Message.mentions` bzw. `Payload.Edit.mentions` (`util/Mentions.kt`); ältere Versionen zeigen den
   Text. Über eine Bridge bei WhatsApp und Matrix als echte Erwähnung (`mentions.v1`, siehe netze.md), am Computer ab
-  Funktionsstufe 21. Noch nicht in Bildunterschriften des Sendedialogs
+  Funktionsstufe 21. Ebenso in der Bildunterschrift des Sendedialogs (Fotos, Videos und Dateien, im Album je Teil):
+  dieselbe Karte direkt über dem Feld, die Erwähnungen gehen wie bei Text in `Payload.Message.mentions` mit dem Foto bzw.
+  dem Datei-Angebot, über eine Bridge an der Bildunterschrift; am Computer und im Browser ab Funktionsstufe 29 (ältere
+  Handys senden dort nur den Text)
 - **Reaktionen** (👍 ❤️ 😂 😮 😢 🙏 und mehr) per langem Druck – die Leiste schwebt wie bei WhatsApp
   direkt über der Nachricht bzw. dem Album –, mit Übersicht, wer wie reagiert hat
 - **Umfragen** wie bei WhatsApp: „Abstimmung erstellen" mit 2–12 Optionen (per Ziehgriff

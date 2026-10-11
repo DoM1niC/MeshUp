@@ -19,6 +19,8 @@ import kotlinx.serialization.json.intOrNull
  *  - In der Chatliste: `mention` = ungelesene Erwähnung („@“ vor der Zahl, auch stumme Chats melden sich dann).
  *  - „send“, „edit“ und „schedule“ nehmen `mentions` = `[{id, start, length}]` (IDs wie aus „chatInfo“), ältere Handys
  *    überlesen es und senden nur den Text – daher die Stufe.
+ *  - Ab Stufe 29 ([CAPTION_API]) ebenso jeder Teil in `items` von „sendMedia“: `mentions` in seiner `caption` ([caption]).
+ *    Ältere Handys überlesen es und senden nur die Bildunterschrift; der Computer bietet dort keine Vorschläge an.
  *  - „chatInfo“ nennt je Mitglied einer Gruppe bzw. Netz-Gruppe `mentionName` (so steht es im Text: der Name in der Gruppe,
  *    bei Pseudonymen nie etwas von der echten Identität) und `detail` (Nummer im Netz bzw. der Name in der Gruppe, wenn ich
  *    die Person anders nenne) – für die Vorschläge nach „@“.
@@ -32,6 +34,9 @@ internal object DesktopMentions {
     const val API = 21
 
     const val CHAT = "mentionChat"
+
+    /** Ab dieser Stufe nehmen die Teile von „sendMedia“ Erwähnungen in ihrer Bildunterschrift an ([caption]). */
+    const val CAPTION_API = 29
 
     /**
      * Erwähnungen einer Nachricht für den Computer; null = keine (bzw. keine bekannte). In eigenen Nachrichten ([outgoing])
@@ -65,6 +70,13 @@ internal object DesktopMentions {
         val length = (o["length"] as? JsonPrimitive)?.intOrNull ?: return@mapNotNull null
         Mention(id, start, length)
     }.take(Mentions.MAX)
+
+    /**
+     * Bildunterschrift eines Teils von „sendMedia“ samt seinen `mentions` (Stufe 29, wie bei „send“): Leerraum außen weg, die
+     * Bereiche rücken mit; leer = keine (null, ohne Erwähnungen). Ob sie mitgehen (nur in Gruppen) und die Länge prüft das
+     * Senden selbst (ChatRepository).
+     */
+    fun caption(item: JsonObject): Pair<String?, List<Mention>> = Mentions.caption(item.str("caption"), parse(item), Int.MAX_VALUE)
 
     /** Felder je Mitglied für „chatInfo“ ([MentionPerson] aus data.MentionPeople). */
     fun memberFields(p: MentionPerson?): Array<Pair<String, Any?>> =

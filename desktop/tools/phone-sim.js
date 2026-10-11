@@ -33,6 +33,7 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { KeyPair, HandshakeState, EMPTY } = require('../src/main/noise');
 const { Reader, frame, MAGIC, PROLOGUE } = require('../src/main/link');
+const MeshMentions = require('../src/renderer/mentions');
 
 const CHUNK = 60000;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -644,7 +645,8 @@ class DemoSos {
  * story. Was gepostet wurde, steht zum Prüfen in handler.storyPosts.
  * Stufe 19: Zuschnitt (trimStartMs/trimEndMs) an „storyPost“ und an den Videos in „sendMedia“ wie das Handy geprüft
  * ([trimOf]); „sendMedia“ nimmt die Dateien aus „upload“ an, antwortet mit {job} und meldet gleich darauf das Ereignis
- * „progress“ mit done – gesendet wird nichts, was ankam, steht zum Prüfen in handler.mediaSends (je Teil trim).
+ * „progress“ mit done – gesendet wird nichts, was ankam, steht zum Prüfen in handler.mediaSends (je Teil trim; ab Stufe 29
+ * auch mentions der Bildunterschrift, um den Leerraum davor verschoben wie DesktopMentions.caption).
  * Stufe 20: fremde Status stehen in handler.storyAuthors (leer; Verfasser wie in „stories“, dazu bridgeDown: Die Bridge
  * antwortet nicht) – „storyChat“ liefert den Chat mit dem Verfasser wie DesktopApi.storyChat, „startChat“ (ältere Handys)
  * den Einzelchat eines MeshUp-Kontakts, beide legen ihn bei Bedarf an (Ereignis „chats“); „storyMute“ schaltet stumm.
@@ -1052,8 +1054,11 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
           if (!up || (it.size != null && up.bytes.length !== Number(it.size))) throw coded(UPLOAD_ERROR, 'UPLOAD');
           const as = typeof it.as === 'string' ? it.as : 'file';
           const trim = trimOf(it, as === 'video', mp4DurationMs(up.bytes), null);
-          const caption = it.caption == null ? null : String(it.caption).trim() || null;
-          return { name: it.name ?? up.name, mime: it.mime ?? 'application/octet-stream', as, size: up.bytes.length, caption, trim };
+          // Stufe 29: Erwähnungen in der Bildunterschrift – Leerraum außen weg, die Bereiche rücken mit (DesktopMentions.caption).
+          const raw = it.caption == null ? '' : String(it.caption);
+          const shown = MeshMentions.trimmed(raw, Array.isArray(it.mentions) ? it.mentions : [], raw.length);
+          const caption = shown.text || null;
+          return { name: it.name ?? up.name, mime: it.mime ?? 'application/octet-stream', as, size: up.bytes.length, caption, mentions: caption ? shown.mentions : [], trim };
         });
         if (!items.length) throw coded(UPLOAD_ERROR, 'UPLOAD');
         for (const it of list) uploads.delete(String(it.upload));

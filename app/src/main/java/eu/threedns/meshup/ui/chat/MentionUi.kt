@@ -18,6 +18,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -32,12 +35,14 @@ import eu.threedns.meshup.data.MentionPeople
 import eu.threedns.meshup.data.MentionPerson
 import eu.threedns.meshup.mesh.protocol.Mention
 import eu.threedns.meshup.ui.components.Avatar
+import eu.threedns.meshup.ui.components.EmoticonTyping
 import eu.threedns.meshup.ui.theme.MeshTheme
 import eu.threedns.meshup.util.Mentions
 
 /*
  * Erwähnungen in Gruppen wie bei WhatsApp (die Regeln stehen in util/Mentions.kt, wer sich erwähnen lässt in data/MentionPeople.kt):
- * die Vorschläge über dem Eingabefeld ([MentionSuggestions]) und die Hervorhebung in den Blasen ([MentionLookup]).
+ * die Vorschläge über dem Eingabefeld ([MentionSuggestions]) bzw. über einer Bildunterschrift ([FieldMentionSuggestions]) und
+ * die Hervorhebung in den Blasen ([MentionLookup]).
  */
 
 
@@ -73,6 +78,37 @@ class MentionLookup(
 /** Anzuzeigender Text mit seinen Erwähnungen ([MentionMark] im Rohtext samt Markierungen). */
 @Immutable
 data class MentionText(val text: String, val marks: List<MentionMark>)
+
+/**
+ * Vorschläge zur angefangenen Erwähnung im Feld [typing] ([MentionSuggestions]) aus [people] – für Felder neben dem
+ * Eingabefeld des Chats: Bildunterschrift im Sendedialog (mit „@alle“ zuerst, [allLabel]) und im Status (ohne, [allLabel] =
+ * null). Gewählt steht „@Name “ im Feld ([EmoticonTyping.insertMention]). Leer, solange kein „@“ getippt ist oder niemand passt.
+ */
+@Composable
+fun FieldMentionSuggestions(typing: EmoticonTyping, people: Map<String, MentionPerson>, allLabel: String?, modifier: Modifier = Modifier) {
+    val query by remember(typing) {
+        derivedStateOf {
+            val sel = typing.state.selection
+            if (sel.collapsed) Mentions.query(typing.state.text.toString(), sel.start, typing.mentions) else null
+        }
+    }
+    val items = remember(query, people, allLabel) {
+        query?.let { q -> MentionPeople.suggestions(people.values, q.text, allLabel.orEmpty(), all = allLabel != null) }.orEmpty()
+    }
+    if (items.isEmpty()) return
+    MentionSuggestions(
+        items,
+        onPick = { s ->
+            val q = query ?: return@MentionSuggestions
+            val p = s.person
+            when {
+                p != null -> typing.insertMention(q, p.id, p.label)
+                allLabel != null -> typing.insertMention(q, Mention.ALL, allLabel)
+            }
+        },
+        modifier = modifier,
+    )
+}
 
 /**
  * Vorschläge zum Erwähnen über dem Eingabefeld wie bei WhatsApp: eine abgerundete Karte in der Farbe des Felds, so breit wie

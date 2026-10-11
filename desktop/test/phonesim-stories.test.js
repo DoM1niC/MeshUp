@@ -1,7 +1,8 @@
 'use strict';
 
 // Handy-Simulator (tools/phone-sim.js), Stufe 18: Status-Datenschutz und Status vom Computer wie DesktopApi.kt;
-// Stufe 19: Videos zuschneiden (trimStartMs/trimEndMs an storyPost und sendMedia); Stufe 20: aus dem Status in den Chat.
+// Stufe 19: Videos zuschneiden (trimStartMs/trimEndMs an storyPost und sendMedia); Stufe 20: aus dem Status in den Chat;
+// Stufe 29: Erwähnungen in der Bildunterschrift (mentions an den Teilen von sendMedia).
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { demoHandler, demoStoryAuthors } = require('../tools/phone-sim');
@@ -235,4 +236,29 @@ test('Stufe 20: aus dem Status in den Chat wie DesktopApi.storyChat, ältere Han
   // Gesehen auch bei fremden Status.
   await ask(h, { t: 'storySeen', story: 'demo-lucas-0' });
   assert.equal(h.storyAuthors[0].stories[0].viewed, true);
+});
+
+test('Stufe 29: sendMedia mit Erwähnungen in der Bildunterschrift – wie das Handy um den Leerraum davor verschoben', async () => {
+  const h = demoHandler();
+  const p = await upload(h, 'up-mn1', PNG, 'bild.png');
+  const q = await upload(h, 'up-mn2', PNG, 'zwei.png');
+  const tom = 'dd44';
+  await ask(h, {
+    t: 'sendMedia',
+    chat: 'g1',
+    items: [
+      { upload: 'up-mn1', size: p, as: 'image', caption: '  @Tom und @alle ', mentions: [{ id: tom, start: 2, length: 4 }, { id: '*', start: 11, length: 5 }] },
+      // Nur Leerraum: keine Bildunterschrift, keine Erwähnungen.
+      { upload: 'up-mn2', size: q, as: 'image', caption: '   ', mentions: [{ id: tom, start: 0, length: 2 }] },
+    ],
+  });
+  const [first, second] = h.mediaSends.at(-1).items;
+  assert.equal(first.caption, '@Tom und @alle');
+  assert.deepEqual(first.mentions, [{ id: tom, start: 0, length: 4 }, { id: '*', start: 9, length: 5 }]);
+  assert.equal(second.caption, null);
+  assert.deepEqual(second.mentions, []);
+  // Ältere Computer schicken keine mentions – nur der Text.
+  const r = await upload(h, 'up-mn3', PNG, 'drei.png');
+  await ask(h, { t: 'sendMedia', chat: 'g1', items: [{ upload: 'up-mn3', size: r, as: 'image', caption: '@Tom' }] });
+  assert.deepEqual(h.mediaSends.at(-1).items[0].mentions, []);
 });

@@ -51,6 +51,16 @@
     return { text: out, mentions: clean((mentions || []).map((m) => ({ ...m, start: m.start - lead })), out) };
   }
 
+  /**
+   * Bildunterschrift eines Teils für „sendMedia“ (Stufe 29, wie Mentions.caption in der App): Leerraum außen weg, die Bereiche
+   * rücken mit. → {caption} bzw. {caption, mentions}, wenn welche bleiben; mentions null = keine schicken (Einzelchat, Status,
+   * älteres Handy).
+   */
+  function captionFields(caption, mentions) {
+    const r = trimmed(String(caption ?? ''), mentions || [], Number.MAX_SAFE_INTEGER);
+    return r.mentions.length ? { caption: r.text, mentions: r.mentions } : { caption: r.text };
+  }
+
   /** Kleinster geänderter Bereich; mehrdeutig verschoben, dass er an der Schreibmarke endet (wie Mentions.diff). */
   function diff(old, now, caret) {
     const shorter = Math.min(old.length, now.length);
@@ -201,5 +211,5 @@
     return others.length && match(allLabel, q) != null ? [{ person: null }, ...list] : list;
   }
 
-  return { MAX, MAX_ID, MAX_QUERY, ALL, clean, trimmed, edit, query, label, insert, display, fold, match, isMe, suggestions };
+  return { MAX, MAX_ID, MAX_QUERY, ALL, clean, trimmed, captionFields, edit, query, label, insert, display, fold, match, isMe, suggestions };
 });
