@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+2d9b4a16 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+a80289d5 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -3218,7 +3218,7 @@
         if (typeof module === "object" && module.exports) module.exports = api;
         else root.MeshPhoneCompat = api;
       })(globalThis, () => {
-        const API_LEVEL = 29;
+        const API_LEVEL = 30;
         const NEEDED = 3;
         const UPDATE_URL = "https://git.3dns.eu/dom1nic/meshup/releases/tag/nightly";
         const LEVEL_2 = "around upload sendMedia sendVoice poll vote edit delete forward retry info votes reactors typing chatSet clearChat deleteChat chatInfo contacts startChat block createGroup group fileInfo fileChunk download search stories storyMedia storySeen storyReply storyPost storyDelete storyViews";
@@ -3239,6 +3239,7 @@
         const LEVEL_24 = "mapTile liveStop liveMap";
         const LEVEL_26 = "memberInfo";
         const LEVEL_27 = "netLogins netLoginStart netLoginSubmit netLoginClose";
+        const LEVEL_30 = "scheduleMedia";
         const REQUEST_LEVEL = Object.freeze(
           Object.fromEntries([
             ...LEVEL_2.split(" ").map((t2) => [t2, 2]),
@@ -3258,7 +3259,8 @@
             ...LEVEL_23.split(" ").map((t2) => [t2, 23]),
             ...LEVEL_24.split(" ").map((t2) => [t2, 24]),
             ...LEVEL_26.split(" ").map((t2) => [t2, 26]),
-            ...LEVEL_27.split(" ").map((t2) => [t2, 27])
+            ...LEVEL_27.split(" ").map((t2) => [t2, 27]),
+            ...LEVEL_30.split(" ").map((t2) => [t2, 30])
           ])
         );
         const FEATURE_LEVEL = Object.freeze({
@@ -3313,7 +3315,9 @@
           // Teil-Updates der Ereignisse „chats“ und „messages“ (partial) – der Computer versteht beide Formen; nur zur Anzeige.
           partialEvents: 28,
           // Erwähnungen in der Bildunterschrift des Sendedialogs: mentions an den Teilen von „sendMedia“ (nur ein Feld).
-          captionMentions: 29
+          captionMentions: 29,
+          // Fotos, Videos und Dateien planen: „Senden planen“ im Sendedialog („scheduleMedia“), geplante Medien in der Liste.
+          scheduleMedia: 30
         });
         function levelOf(hello) {
           const api = Number(hello?.api);
@@ -5650,7 +5654,8 @@
               await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
             }),
             copyText: call((text) => navigator.clipboard.writeText(String(text ?? ""))),
-            sendMedia: call(async ({ chat, items, quality, replyTo }) => {
+            // at (Stufe 30): planen statt gleich senden – dieselben Uploads, dann „scheduleMedia“.
+            sendMedia: call(async ({ chat, items, quality, replyTo, at }) => {
               const session = c.phone();
               const list = (Array.isArray(items) ? items : []).slice(0, 30);
               const total = list.reduce((n, it) => n + (Number(it.size) || 0), 0);
@@ -5663,6 +5668,7 @@
                 uploaded.push({ upload: r.upload, size: r.size, name: it.name, mime: it.mime, as: it.as, caption: it.caption || null, ...trimOf(it), ...mentionsOf(it) });
               }
               c.emit("transfer", { chat, kind: "upload", done: true });
+              if (at) return session.request("scheduleMedia", { chat, quality, replyTo: replyTo || null, items: uploaded, at });
               return session.request("sendMedia", { chat, quality, replyTo: replyTo || null, items: uploaded });
             }),
             sendVoice: call(async ({ chat, bytes: data, durationMs, waveform, replyTo }) => {
@@ -5885,7 +5891,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+2d9b4a16" : "dev";
+  var VERSION = true ? "0.1.0+a80289d5" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -6674,6 +6680,11 @@
     sched_exact_hint: '“Alarms & reminders” isn’t allowed on the phone – a message may go out up to 10 minutes late.',
     send_now: 'Send now',
     no_scheduled: 'No scheduled messages',
+    sched_media_photos: { one: '{count} photo', other: '{count} photos' },
+    sched_media_videos: { one: '{count} video', other: '{count} videos' },
+    sched_media_files: { one: '{count} file', other: '{count} files' },
+    sched_caption_of: 'Caption for {name}',
+    sched_failed: 'Couldn’t schedule: {error}',
 
     // Notruf (SOS) vom Handy
     sos_title: 'Emergency alert',
@@ -7636,6 +7647,11 @@
     sched_exact_hint: '„Wecker und Erinnerungen“ ist auf dem Handy nicht erlaubt – eine Nachricht kann bis zu 10 Minuten später rausgehen.',
     send_now: 'Jetzt senden',
     no_scheduled: 'Keine geplanten Nachrichten',
+    sched_media_photos: { one: '{count} Foto', other: '{count} Fotos' },
+    sched_media_videos: { one: '{count} Video', other: '{count} Videos' },
+    sched_media_files: { one: '{count} Datei', other: '{count} Dateien' },
+    sched_caption_of: 'Bildunterschrift zu {name}',
+    sched_failed: 'Planen nicht möglich: {error}',
 
     // Notruf (SOS) vom Handy
     sos_title: 'Notruf',
@@ -8563,6 +8579,11 @@
  *      „sendMedia“ nehmen mentions [{id, start, length}] in ihrer caption (wie „send“, Stufe 21); der Sendedialog
  *      (sendview.js) zeigt dafür nach „@“ die Vorschläge wie das Eingabefeld. Ältere Handys überlesen das Feld und senden
  *      nur den Text – dort keine Vorschläge in der Bildunterschrift
+ *  30  Fotos, Videos und Dateien planen wie im Sendedialog der App (Rechtsklick auf Senden in sendview.js): „scheduleMedia“
+ *      {chat, items, quality, replyTo, at} – Teile wie bei „sendMedia“ (vorher per „upload“) → {scheduled}; das Handy sendet
+ *      sie zum Zeitpunkt wie ein „sendMedia“. Geplante Nachrichten tragen bei Medien media {viewOnce, parts: [{kind, name,
+ *      mime, size, caption}], thumbId} (Vorschaubild per „avatar“) und als text die erste Bildunterschrift; „scheduledEdit“
+ *      nimmt dafür captions (je Teil). Ältere Handys: „Senden planen“ nur für Text aus dem Eingabefeld.
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -8572,7 +8593,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 29;
+  const API_LEVEL = 30;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -8599,6 +8620,7 @@
   const LEVEL_24 = 'mapTile liveStop liveMap';
   const LEVEL_26 = 'memberInfo';
   const LEVEL_27 = 'netLogins netLoginStart netLoginSubmit netLoginClose';
+  const LEVEL_30 = 'scheduleMedia';
 
   /** Anfrage → nötige Stufe; was hier fehlt, gibt es seit Stufe 1. */
   const REQUEST_LEVEL = Object.freeze(
@@ -8621,6 +8643,7 @@
       ...LEVEL_24.split(' ').map((t) => [t, 24]),
       ...LEVEL_26.split(' ').map((t) => [t, 26]),
       ...LEVEL_27.split(' ').map((t) => [t, 27]),
+      ...LEVEL_30.split(' ').map((t) => [t, 30]),
     ]),
   );
 
@@ -8678,6 +8701,8 @@
     partialEvents: 28,
     // Erwähnungen in der Bildunterschrift des Sendedialogs: mentions an den Teilen von „sendMedia“ (nur ein Feld).
     captionMentions: 29,
+    // Fotos, Videos und Dateien planen: „Senden planen“ im Sendedialog („scheduleMedia“), geplante Medien in der Liste.
+    scheduleMedia: 30,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */
@@ -20818,7 +20843,7 @@ function trimEditor(host, url, { start = null, maxMs = null, onChange = () => {}
 /* global S, h, icon, t, api, toast, errorText, canUse, lockTitle, closeFloating, setChildren, overlayRoot, renderComposer,
    setSending, previewEl, attachment, MeshEmoticons, MeshImageFile, openEmojiPanel, insertIntoField, loadStories,
    storyPrivacyDialog, storyPrivacyLabel, QUALITIES, MAX_ATTACH, setToggle, MeshMentions, attachMentionSuggest,
-   setFieldMentions, fieldMentions, mentionChatOf */
+   setFieldMentions, fieldMentions, mentionChatOf, placeNear, scheduleDialog, scheduledLabel, scheduledMediaLabel */
 
 /*
  * Fotos, Videos und Dateien vor dem Senden – bzw. Fotos und Videos für einen Status – wie bei WhatsApp Web: oben die
@@ -20835,6 +20860,8 @@ function trimEditor(host, url, { start = null, maxMs = null, onChange = () => {}
  * Erwähnungen in der Bildunterschrift wie im Eingabefeld (mentionsuggest.js): In Gruppen zeigt „@“ die Mitglieder, gewählt
  * steht „@Name “ im Text; je Teil merkt sich die Ansicht die Erwähnungen (items[i].mentions) und schickt sie mit der
  * Bildunterschrift an „sendMedia“ – erst ab Stufe 29 des Handys (captionMentions), ältere senden nur den Text.
+ * Rechtsklick auf Senden (wie im Eingabefeld): „Senden planen“ – dieselben Teile samt Bildunterschriften, Qualität und
+ * Zuschnitt gehen zum gewählten Zeitpunkt vom Handy raus („scheduleMedia“, ab Stufe 30 des Handys; ältere: kein Menü).
  */
 
 /** Seitenverhältnisse beim Zuschneiden: Breite/Höhe in Pixeln, null = frei. */
@@ -20910,7 +20937,11 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
   };
   const head = h('div', { class: 'sd-head' });
   const strip = h('div', { class: 'sd-strip' });
-  const sendBtn = h('button', { class: 'send', title: t(status ? 'post' : 'send'), 'aria-label': t(status ? 'post' : 'send'), onclick: () => submit() }, icon('send'));
+  const sendBtn = h(
+    'button',
+    { class: 'send', title: t(status ? 'post' : 'send'), 'aria-label': t(status ? 'post' : 'send'), onclick: () => submit(), oncontextmenu: (e) => openScheduleMenu(e) },
+    icon('send'),
+  );
   const counter = h('span', { class: 'sd-count' });
   const audience = h('div', { class: 'sd-audience' });
   // Status-Video: Wie die App kürzt das Handy auf die ersten Sekunden (storyVideoMaxMs im Profil, Stufe 18).
@@ -21183,7 +21214,8 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
 
   // ---------------------------------------------------------------- Senden
 
-  async function submit() {
+  /** at: geplant für diesen Zeitpunkt („scheduleMedia“) statt gleich. */
+  async function submit(at = null) {
     if (!items.length || crop || trim) return;
     leave();
     // trimStartMs/trimEndMs (Stufe 19): den Abschnitt schneidet das Handy beim Umrechnen heraus; mentions (Stufe 29) nur, wo
@@ -21205,11 +21237,45 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
     renderComposer();
     setSending(chat, { label: t('uploading'), progress: 0 });
     try {
-      await api.sendMedia({ chat, items: list, quality, replyTo });
+      await api.sendMedia({ chat, items: list, quality, replyTo, ...(at ? { at } : {}) });
+      // Geplant: Fortschritt gibt es vom Handy keinen mehr – das Hochladen ist fertig.
+      if (at) {
+        setSending(chat, null);
+        toast(t('sched_done', { time: scheduledLabel(at) }));
+      }
     } catch (err) {
       setSending(chat, null);
-      toast(t('send_failed', { error: errorText(err) }));
+      toast(t(at ? 'sched_failed' : 'send_failed', { error: errorText(err) }));
     }
+  }
+
+  /** Rechtsklick auf Senden: „Senden planen“ – nicht für Status und erst ab Stufe 30 des Handys (sonst kein Menü). */
+  function openScheduleMenu(e) {
+    if (status || !canUse('scheduleMedia') || !items.length || crop || trim) return;
+    e.preventDefault();
+    closeFloating();
+    const menu = h(
+      'div',
+      { class: 'menu with-icons' },
+      h(
+        'button',
+        {
+          onclick: () => {
+            closeFloating();
+            leave();
+            scheduleDialog({
+              title: t('schedule_send'),
+              text: scheduledMediaLabel(items.map((it) => ({ kind: it.as, name: it.name }))),
+              confirm: t('sched_confirm'),
+              onConfirm: (at) => submit(at),
+            });
+          },
+        },
+        icon('schedule'),
+        h('span', {}, t('schedule_send')),
+      ),
+    );
+    placeNear(menu, sendBtn, true);
   }
 
   document.addEventListener('keydown', onKey, true);
@@ -21998,7 +22064,7 @@ function runChatAction(id, en) {
 'use strict';
 /* global api, S, h, icon, t, toast, errorText, closeFloating, renderSidebar, jumpTo, chatTime, fmtTime, panelHead, overlayRoot, fmtFull, duration,
    placeNear, openPanel, renderPanel, renderComposer, stopTyping, fmtShort, previewNodes, formattedNodes, MeshEmoticons, MeshMentions, fieldMentions,
-   setFieldMentions */
+   setFieldMentions, loadAvatar */
 
 /*
  * Chat-Extras am Computer: markierte Nachrichten (Stern), angepinnte Nachrichten, „Einmal ansehen“
@@ -22230,23 +22296,30 @@ function scheduledLabel(ms) {
 
 /**
  * Zeitpunkt (und beim Bearbeiten den Text) wählen. Planen ist erlaubt, wenn der Zeitpunkt in der
- * Zukunft liegt; das Handy prüft es noch einmal.
+ * Zukunft liegt; das Handy prüft es noch einmal. Geplante Medien (Stufe 30): statt des Texts je Teil eine Bildunterschrift
+ * (captions = [{label, value}], auch leer) – onConfirm bekommt sie als drittes.
  */
-function scheduleDialog({ title, text, at, editText, confirm, onConfirm }) {
+function scheduleDialog({ title, text, at, editText, captions, confirm, onConfirm }) {
   const when = h('input', { type: 'datetime-local', value: toLocalInput(at || suggestedTime()), min: toLocalInput(Date.now()) });
   const area = editText ? h('textarea', { class: 'sched-text', rows: 4, value: text || '' }) : null;
   if (area) area.value = text || '';
+  const fields = (captions || []).map((c) => {
+    const field = h('textarea', { class: 'sched-text', rows: 2, placeholder: t('add_caption') });
+    field.value = c.value || '';
+    MeshEmoticons.attach(field);
+    return { label: c.label, field };
+  });
   const error = h('p', { class: 'sched-error', hidden: true }, t('sched_past'));
   const hint = S.exactAlarms ? null : h('p', { class: 'sched-hint' }, t('sched_exact_hint'));
   const go = () => {
     const ms = new Date(when.value).getTime();
     const body = area ? area.value.trim() : text;
-    if (!Number.isFinite(ms) || ms <= Date.now() || !body) {
+    if (!Number.isFinite(ms) || ms <= Date.now() || (!body && !captions)) {
       error.hidden = false;
       return;
     }
     overlay.remove();
-    onConfirm(ms, body);
+    onConfirm(ms, body, fields.map((f) => MeshEmoticons.finishField(f.field).trim()));
   };
   const overlay = h(
     'div',
@@ -22256,6 +22329,7 @@ function scheduleDialog({ title, text, at, editText, confirm, onConfirm }) {
       { class: 'dialog', role: 'dialog' },
       h('h3', {}, title),
       area || (text ? h('p', { class: 'sched-preview' }, text) : null),
+      ...fields.map((f) => h('label', { class: 'sched-when' }, h('span', {}, f.label), f.field)),
       h('label', { class: 'sched-when' }, h('span', {}, t('sched_when')), when),
       error,
       hint,
@@ -22263,7 +22337,49 @@ function scheduleDialog({ title, text, at, editText, confirm, onConfirm }) {
     ),
   );
   overlayRoot().append(overlay);
-  (area || when).focus();
+  (area || fields[0]?.field || when).focus();
+}
+
+/** Was geplant ist (Stufe 30): „Foto“, „Video“, der Dateiname bzw. „2 Fotos, 1 Video“ – „Einmal ansehen“ dahinter. */
+function scheduledMediaLabel(parts, viewOnce = false) {
+  const list = parts || [];
+  if (list.length === 1) {
+    const p = list[0];
+    const kind = p.kind === 'image' ? t('photo') : p.kind === 'video' ? t('video') : p.name || t('file');
+    return viewOnce ? `${kind} · ${t('view_once')}` : kind;
+  }
+  const count = (kind) => list.filter((p) => p.kind === kind).length;
+  return [
+    ['image', 'sched_media_photos'],
+    ['video', 'sched_media_videos'],
+    ['file', 'sched_media_files'],
+  ]
+    .filter(([kind]) => count(kind) > 0)
+    .map(([kind, key]) => t(key, { count: count(kind) }))
+    .join(', ');
+}
+
+/** Name eines Teils für sein Feld beim Bearbeiten: „Foto 2/3“, „Video 1/3“ bzw. der Dateiname. */
+function scheduledPartLabel(p, i, n) {
+  if (n === 1) return t('add_caption');
+  const name = p.kind === 'image' ? `${t('photo')} ${i + 1}/${n}` : p.kind === 'video' ? `${t('video')} ${i + 1}/${n}` : p.name || `${t('file')} ${i + 1}/${n}`;
+  return t('sched_caption_of', { name });
+}
+
+/** Vorschaubild geplanter Medien (per „avatar“ vom Handy), ohne eins ein Symbol der Art; mehrere Teile: ihre Zahl. */
+function scheduledMediaEl(media) {
+  const first = media.parts.find((p) => p.kind === 'image' || p.kind === 'video') || media.parts[0];
+  const box = h('div', { class: 'sched-thumb' }, icon(first?.kind === 'video' ? 'video' : first?.kind === 'image' ? 'image' : 'doc'));
+  if (media.parts.length > 1) box.append(h('span', { class: 'sched-thumb-count' }, String(media.parts.length)));
+  if (media.thumbId) {
+    loadAvatar(media.thumbId)
+      ?.then((url) => {
+        box.querySelector('.icon')?.remove();
+        box.prepend(h('img', { src: url, alt: '' }));
+      })
+      .catch(() => {});
+  }
+  return h('div', { class: 'sched-media' }, box, h('span', { class: 'sched-media-label' }, scheduledMediaLabel(media.parts, media.viewOnce)));
 }
 
 /** Text aus dem Eingabefeld planen (Rechtsklick auf Senden). */
@@ -22347,7 +22463,9 @@ function renderScheduledPanel(panel) {
       'div',
       { class: 'sched-row' },
       h('div', { class: 'sched-when-label' }, t('sched_at', { time: scheduledLabel(s.at) })),
-      h('div', { class: 'sched-row-text' }, formattedNodes(s.text)),
+      // Fotos, Videos und Dateien (Stufe 30): Vorschaubild und was es ist, darunter die erste Bildunterschrift.
+      s.media?.parts?.length ? scheduledMediaEl(s.media) : null,
+      s.text ? h('div', { class: 'sched-row-text' }, formattedNodes(s.text)) : null,
       h(
         'div',
         { class: 'sched-actions' },
@@ -22358,14 +22476,24 @@ function renderScheduledPanel(panel) {
           {
             class: 'link-btn',
             onclick: () =>
-              scheduleDialog({
-                title: t('sched_edit'),
-                text: s.text,
-                at: s.at,
-                editText: true,
-                confirm: t('save'),
-                onConfirm: (at, text) => run('scheduledEdit', { scheduled: s.id, text, at }),
-              }),
+              s.media?.parts?.length
+                ? scheduleDialog({
+                    title: t('sched_edit'),
+                    // „Einmal ansehen“ ohne Bildunterschrift: dann nur der Zeitpunkt.
+                    text: s.media.viewOnce ? scheduledMediaLabel(s.media.parts, true) : null,
+                    at: s.at,
+                    captions: s.media.viewOnce ? null : s.media.parts.map((p, i, all) => ({ label: scheduledPartLabel(p, i, all.length), value: p.caption || '' })),
+                    confirm: t('save'),
+                    onConfirm: (at, _text, captions) => run('scheduledEdit', { scheduled: s.id, at, captions: s.media.viewOnce ? [] : captions }),
+                  })
+                : scheduleDialog({
+                    title: t('sched_edit'),
+                    text: s.text,
+                    at: s.at,
+                    editText: true,
+                    confirm: t('save'),
+                    onConfirm: (at, text) => run('scheduledEdit', { scheduled: s.id, text, at }),
+                  }),
           },
           t('edit'),
         ),
