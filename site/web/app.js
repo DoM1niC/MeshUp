@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+7a90b7d7 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+db474045 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -3218,7 +3218,7 @@
         if (typeof module === "object" && module.exports) module.exports = api;
         else root.MeshPhoneCompat = api;
       })(globalThis, () => {
-        const API_LEVEL = 35;
+        const API_LEVEL = 36;
         const NEEDED = 3;
         const UPDATE_URL = "https://git.3dns.eu/dom1nic/meshup/releases/tag/nightly";
         const LEVEL_2 = "around upload sendMedia sendVoice poll vote edit delete forward retry info votes reactors typing chatSet clearChat deleteChat chatInfo contacts startChat block createGroup group fileInfo fileChunk download search stories storyMedia storySeen storyReply storyPost storyDelete storyViews";
@@ -3243,6 +3243,7 @@
         const LEVEL_31 = "contactRequest";
         const LEVEL_32 = "callVideoRequest callVideoAnswer";
         const LEVEL_35 = "stickers stickerMedia stickerSend stickerFav stickerToPack stickerCreate";
+        const LEVEL_36 = "thread threadClose threadMore threads";
         const REQUEST_LEVEL = Object.freeze(
           Object.fromEntries([
             ...LEVEL_2.split(" ").map((t2) => [t2, 2]),
@@ -3266,7 +3267,8 @@
             ...LEVEL_30.split(" ").map((t2) => [t2, 30]),
             ...LEVEL_31.split(" ").map((t2) => [t2, 31]),
             ...LEVEL_32.split(" ").map((t2) => [t2, 32]),
-            ...LEVEL_35.split(" ").map((t2) => [t2, 35])
+            ...LEVEL_35.split(" ").map((t2) => [t2, 35]),
+            ...LEVEL_36.split(" ").map((t2) => [t2, 36])
           ])
         );
         const FEATURE_LEVEL = Object.freeze({
@@ -3332,7 +3334,9 @@
           viewerChat: 33,
           // Gesperrte Chats: Hinweis „nur auf dem Handy sichtbar“ (lockedHint an „chats“), verschwundenen offenen Chat schließen.
           lockedChats: 34,
-          stickers: 35
+          stickers: 35,
+          // Threads wie Element (Matrix m.thread): Thread-Ansicht, Zusammenfassung unter der Wurzel, Liste „Threads“ rechts.
+          threads: 36
         });
         function levelOf(hello) {
           const api = Number(hello?.api);
@@ -5519,10 +5523,11 @@
           return icon || "icon-192.png";
         }
         /**
-         * Systembenachrichtigung (Notification API), wenn erlaubt; Klick holt die Seite nach vorn und öffnet den Chat.
-         * wanted: nach dem Laden des Profilbilds noch einmal gefragt – false, und sie erscheint nicht (inzwischen gelesen).
+         * Systembenachrichtigung (Notification API), wenn erlaubt; Klick holt die Seite nach vorn und öffnet den Chat (thread:
+         * eine Nachricht in einem Thread, Stufe 36 – dann ihn). wanted: nach dem Laden des Profilbilds noch einmal gefragt – false,
+         * und sie erscheint nicht (inzwischen gelesen).
          */
-        async showNotification({ title, body, avatarId = null, chat = null, silent = false, tag = null, urgent = false, renotify = false, wanted = null }) {
+        async showNotification({ title, body, avatarId = null, chat = null, thread = null, silent = false, tag = null, urgent = false, renotify = false, wanted = null }) {
           if (typeof Notification !== "function" || Notification.permission !== "granted") return null;
           const icon = await this.iconFor(avatarId);
           if (wanted && !wanted()) return null;
@@ -5532,7 +5537,7 @@
             note.onclick = () => {
               window.focus();
               note.close();
-              if (chat) this.emit("openChat", chat);
+              if (chat) this.emit("openChat", thread ? { chat, thread } : chat);
             };
             return note;
           } catch {
@@ -5544,11 +5549,11 @@
          * ersetzt sie; dieselbe Nachricht (key) nicht zweimal. Wird der Chat gelesen, während das Profilbild noch lädt,
          * erscheint sie nicht mehr.
          */
-        async notifyChat({ title, body, avatarId = null, chat, key = null, silent = false }) {
+        async notifyChat({ title, body, avatarId = null, chat, thread = null, key = null, silent = false }) {
           if (key && this.chatNotes.get(chat)?.meshKey === key) return;
           const ticket = ++this.chatNotesSeq;
           this.chatNotesPending.set(chat, ticket);
-          const note = await this.showNotification({ title, body, avatarId, chat, silent, renotify: true, wanted: () => this.chatNotesPending.get(chat) === ticket });
+          const note = await this.showNotification({ title, body, avatarId, chat, thread, silent, renotify: true, wanted: () => this.chatNotesPending.get(chat) === ticket });
           if (this.chatNotesPending.get(chat) === ticket) this.chatNotesPending.delete(chat);
           if (!note) return;
           note.meshKey = key;
@@ -5634,7 +5639,7 @@
             }),
             notify: (n) => {
               if (!n || !n.chat) return;
-              c.notifyChat({ title: n.title, body: n.body, avatarId: n.avatarId, chat: String(n.chat), key: n.key ? String(n.key) : null, silent: !!n.silent });
+              c.notifyChat({ title: n.title, body: n.body, avatarId: n.avatarId, chat: String(n.chat), thread: n.thread ? String(n.thread) : null, key: n.key ? String(n.key) : null, silent: !!n.silent });
             },
             closeNotifications: (chat) => c.closeChatNotes(chat == null ? null : String(chat)),
             badge: (count) => {
@@ -5681,8 +5686,8 @@
               await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
             }),
             copyText: call((text) => navigator.clipboard.writeText(String(text ?? ""))),
-            // at (Stufe 30): planen statt gleich senden – dieselben Uploads, dann „scheduleMedia“.
-            sendMedia: call(async ({ chat, items, quality, replyTo, at }) => {
+            // at (Stufe 30): planen statt gleich senden – dieselben Uploads, dann „scheduleMedia“. thread (Stufe 36): im Thread.
+            sendMedia: call(async ({ chat, items, quality, replyTo, at, thread }) => {
               const session = c.phone();
               const list = (Array.isArray(items) ? items : []).slice(0, 30);
               const total = list.reduce((n, it) => n + (Number(it.size) || 0), 0);
@@ -5695,13 +5700,14 @@
                 uploaded.push({ upload: r.upload, size: r.size, name: it.name, mime: it.mime, as: it.as, caption: it.caption || null, ...trimOf(it), ...mentionsOf(it) });
               }
               c.emit("transfer", { chat, kind: "upload", done: true });
-              if (at) return session.request("scheduleMedia", { chat, quality, replyTo: replyTo || null, items: uploaded, at });
-              return session.request("sendMedia", { chat, quality, replyTo: replyTo || null, items: uploaded });
+              const inThread = thread ? { thread: String(thread) } : {};
+              if (at) return session.request("scheduleMedia", { chat, quality, replyTo: replyTo || null, ...inThread, items: uploaded, at });
+              return session.request("sendMedia", { chat, quality, replyTo: replyTo || null, ...inThread, items: uploaded });
             }),
-            sendVoice: call(async ({ chat, bytes: data, durationMs, waveform, replyTo }) => {
+            sendVoice: call(async ({ chat, bytes: data, durationMs, waveform, replyTo, thread }) => {
               const session = c.phone();
               const r = await files.upload(session, { bytes: data, name: "voice.webm" });
-              return session.request("sendVoice", { chat, upload: r.upload, size: r.size, durationMs, waveform, replyTo: replyTo || null }, 6e4);
+              return session.request("sendVoice", { chat, upload: r.upload, size: r.size, durationMs, waveform, replyTo: replyTo || null, ...thread ? { thread: String(thread) } : {} }, 6e4);
             }),
             postStoryImage: call(async ({ token, bytes: data, name, mime, size, caption, alsoNet, trimStartMs, trimEndMs }) => {
               const session = c.phone();
@@ -5918,7 +5924,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+7a90b7d7" : "dev";
+  var VERSION = true ? "0.1.0+db474045" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -7049,6 +7055,24 @@
     key_shift: 'Shift',
     sticker: 'Sticker',
     sticker_cutout_photo: 'Cut out subject',
+    // Threads (Stufe 36, threadview.js)
+    thread: 'Thread',
+    threads: 'Threads',
+    thread_reply: 'Reply in thread',
+    thread_open: 'Open thread',
+    thread_replies: { one: '{count} reply', other: '{count} replies' },
+    thread_no_replies: 'No replies yet',
+    thread_unread: { one: '{count} unread reply', other: '{count} unread replies' },
+    thread_root_unavailable: 'Original message not available',
+    thread_back: 'Back to chat',
+    thread_show_in_chat: 'Show in chat',
+    thread_placeholder: 'Reply in thread',
+    threads_all: 'All threads',
+    threads_filter_all: 'All threads',
+    threads_filter_mine: 'My threads',
+    threads_empty: 'No threads yet.',
+    threads_empty_hint: 'Right-click a message and choose “Reply in thread”.',
+    threads_empty_mine: 'You haven’t taken part in a thread yet.',
   };
 
   const de = {
@@ -8034,6 +8058,24 @@
     key_shift: 'Umschalt',
     sticker: 'Sticker',
     sticker_cutout_photo: 'Motiv ausschneiden',
+    // Threads (Stufe 36, threadview.js)
+    thread: 'Thread',
+    threads: 'Threads',
+    thread_reply: 'Im Thread antworten',
+    thread_open: 'Thread öffnen',
+    thread_replies: { one: '{count} Antwort', other: '{count} Antworten' },
+    thread_no_replies: 'Noch keine Antworten',
+    thread_unread: { one: '{count} ungelesene Antwort', other: '{count} ungelesene Antworten' },
+    thread_root_unavailable: 'Ursprüngliche Nachricht nicht verfügbar',
+    thread_back: 'Zurück zum Chat',
+    thread_show_in_chat: 'Im Chat zeigen',
+    thread_placeholder: 'Im Thread antworten',
+    threads_all: 'Alle Threads',
+    threads_filter_all: 'Alle Threads',
+    threads_filter_mine: 'Meine Threads',
+    threads_empty: 'Noch keine Threads.',
+    threads_empty_hint: 'Klicke mit der rechten Maustaste auf eine Nachricht und wähle „Im Thread antworten“.',
+    threads_empty_mine: 'Du hast noch in keinem Thread geschrieben.',
   };
 
   const system = String(navigator.language || 'en');
@@ -8676,6 +8718,16 @@
  *      dann „Gesperrte Chats sind nur auf dem Handy sichtbar“; ein offener Chat, der aus der Liste verschwindet (gesperrt
  *      bzw. gelöscht), schließt. Ältere Handys: kein Hinweis, der Chat bleibt offen
  *  35  Sticker (Vertrag in stickerpanel.js). Ältere Handys: Foto bzw. Datei wie bisher
+ *  36  Threads wie Matrix m.thread (threadview.js, Logik in threads.js): Nachrichten tragen thread (ID der Wurzel) bzw.
+ *      replyFallback: true (replyTo ist nur der Rückfall für Geräte ohne Threads – kein Zitat), Wurzeln mit Antworten
+ *      threadInfo {count, lastAt, lastSender, lastSenderKey, lastText, lastKind, unread, mine}. „open“, „more“, „around“
+ *      und das Ereignis „messages“ liefern nur die Haupt-Timeline. „thread“ {chat, root, limit?, read?} → {chat, root,
+ *      rootMessage, messages} öffnet einen Thread (einer je Sitzung, danach Ereignis „threadMessages“ {chat, root,
+ *      rootMessage, messages, removed?, partial?}), „threadClose“ → {}, „threadMore“ {chat, root, before, limit?} →
+ *      {chat, root, messages}, „threads“ {chat} → {chat, threads: [{root, rootMessage, count, lastAt, lastSender,
+ *      lastSenderKey, lastText, lastKind, unread, mine}]}, „read“ {chat, root?} (mit root nur dieser Thread). Senden im
+ *      Thread: thread an „send“, „schedule“, „sendMedia“, „scheduleMedia“, „sendVoice“, „poll“, „stickerSend“ und
+ *      „stickerCreate“; netCaps.thread an Netz-Chats. Ältere Handys: keine Thread-Aktionen, alles in einer Timeline
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -8685,7 +8737,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 35;
+  const API_LEVEL = 36;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -8716,6 +8768,7 @@
   const LEVEL_31 = 'contactRequest';
   const LEVEL_32 = 'callVideoRequest callVideoAnswer';
   const LEVEL_35 = 'stickers stickerMedia stickerSend stickerFav stickerToPack stickerCreate';
+  const LEVEL_36 = 'thread threadClose threadMore threads';
 
   /** Anfrage → nötige Stufe; was hier fehlt, gibt es seit Stufe 1. */
   const REQUEST_LEVEL = Object.freeze(
@@ -8742,6 +8795,7 @@
       ...LEVEL_31.split(' ').map((t) => [t, 31]),
       ...LEVEL_32.split(' ').map((t) => [t, 32]),
       ...LEVEL_35.split(' ').map((t) => [t, 35]),
+      ...LEVEL_36.split(' ').map((t) => [t, 36]),
     ]),
   );
 
@@ -8810,6 +8864,8 @@
     // Gesperrte Chats: Hinweis „nur auf dem Handy sichtbar“ (lockedHint an „chats“), verschwundenen offenen Chat schließen.
     lockedChats: 34,
     stickers: 35,
+    // Threads wie Element (Matrix m.thread): Thread-Ansicht, Zusammenfassung unter der Wurzel, Liste „Threads“ rechts.
+    threads: 36,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */
@@ -9020,7 +9076,7 @@ const MeshLazy = (() => {
  * ({reply, react, edit, delete, poll, location, cards, images, videos, audio, voice, files, typing}, je true/false; aus den
  * Fähigkeiten der Bridge, networks.NetCaps in der App). Ohne neue Stufe: Ältere Handys schicken netCaps nicht – dann gilt
  * wie bisher alles; MeshUp-Chats ohnehin. Bearbeiten und Löschen für alle rechnet das Handy je Nachricht aus (canEdit,
- * canRevoke).
+ * canRevoke). Ab Stufe 36 dazu thread (Threads, Bridge-Link thread.v1, caps.thread ≥ 1) – siehe thread().
  *
  * Läuft in der Oberfläche (window.MeshNetCaps) und unter Node (Tests).
  */
@@ -9030,7 +9086,7 @@ const MeshLazy = (() => {
   else root.MeshNetCaps = api;
 })(globalThis, () => {
   /** Alle bekannten Fähigkeiten (Schlüssel in netCaps). */
-  const KEYS = Object.freeze(['reply', 'react', 'edit', 'delete', 'poll', 'location', 'cards', 'images', 'videos', 'audio', 'voice', 'files', 'typing']);
+  const KEYS = Object.freeze(['reply', 'react', 'edit', 'delete', 'poll', 'location', 'cards', 'images', 'videos', 'audio', 'voice', 'files', 'typing', 'thread']);
 
   /** Kann der Chat [what]? Nur ein ausdrückliches false sperrt – fehlt die Angabe, geht es. */
   function allows(chat, what) {
@@ -9065,12 +9121,24 @@ const MeshLazy = (() => {
     return allows(chat, 'files');
   }
 
+  /**
+   * Threads anbieten (Im Thread antworten)? MeshUp-Einzelchats und -Gruppen ja, Broadcast-Listen und der Status-Chat nie,
+   * Netz-Chats nur mit ausdrücklichem thread: true (das Netz kann Threads, caps.thread ≥ 1) – anders als bei den übrigen
+   * Fähigkeiten genügt hier das Fehlen der Angabe nicht. Ob das Handy Threads überhaupt kann (Stufe 36), prüft der Aufrufer.
+   */
+  function thread(chat) {
+    if (!chat || chat.broadcast || chat.netKind === 'status') return false;
+    const caps = chat.netCaps && typeof chat.netCaps === 'object' ? chat.netCaps : null;
+    if (caps?.thread === false) return false;
+    return chat.network ? caps?.thread === true : true;
+  }
+
   /** Kennung des Stands – ändert er sich, zeichnet die Eingabezeile neu. */
   function signature(chat) {
     return chat?.network ? KEYS.map((k) => (allows(chat, k) ? '1' : '0')).join('') : '';
   }
 
-  return Object.freeze({ KEYS, allows, media, anyFile, attach, file, signature });
+  return Object.freeze({ KEYS, allows, media, anyFile, attach, file, thread, signature });
 });
 
 
@@ -11211,7 +11279,7 @@ window.addEventListener('resize', () => hideEmojiSuggest());
 
 // ---- src/renderer/mentionsuggest.js ----
 'use strict';
-/* global MeshMentions, h, t, api, avatar, toast, canUse, insertIntoField, openMemberInfo, openMemberChat, renderPanel, S, icon, closeFloating, placeNear, errorText */
+/* global MeshMentions, h, t, api, avatar, toast, canUse, insertIntoField, openMemberInfo, openMemberChat, renderPanel, S, icon, closeFloating, placeNear, errorText, msgById */
 
 /*
  * Erwähnungen in Gruppen am Computer und im Browser – wie in der App (Funktionsstufe 21 des Handys, Regeln in mentions.js):
@@ -11503,7 +11571,7 @@ async function openSenderInfo(key, messageId, anchor = null) {
   if (people && !p && !S.chats.find((c) => c.id === chat)?.network) return;
   if (!people) loadMentionPeople(chat);
   if (p?.request && canUse('contactRequest')) return contactRequestCard(chat, p, anchor);
-  const m = S.msgs.find((x) => x.id === messageId);
+  const m = msgById(messageId);
   openMemberInfo(chat, { key, name: p?.name || m?.sender || '', avatarId: p?.avatarId ?? m?.senderAvatarId ?? null });
 }
 
@@ -13021,7 +13089,7 @@ window.addEventListener('resize', () => hideMentionSuggest());
 'use strict';
 /* global api, S, h, setChildren, icon, t, toast, errorText, closeFloating, KIND, loadMedia, bytes, duration, renderComposer, renderMessages, fmtTime, senderOf, overlayRoot, MeshVoiceWave,
    videoTransfer, viewerVideo, leaveViewerVideo, toggleViewerVideo, videoEscape, MeshVoiceLimits, currentChat, MeshMusicInfo, MeshMotion, setImageSource,
-   MeshEmoticons, MeshImageFile, MeshNetCaps, MeshAudioDevices, isSticker */
+   MeshEmoticons, MeshImageFile, MeshNetCaps, MeshAudioDevices, isSticker, viewMessages, threadParams, threadRootNow */
 
 /*
  * Medien am Computer: Fotos, Videos und Dateien senden (Auswahl, Ziehen & Ablegen, Einfügen aus der
@@ -13358,7 +13426,8 @@ async function copyImageFileMessage(m, fullLoaded) {
 
 /** Fotos (auch als Datei, etwa in „Original“) und Videos des geöffneten Chats, chronologisch – zum Durchblättern. */
 function galleryItems() {
-  return S.msgs.filter((m) => !m.deleted && !isSticker(m) && ((m.kind === KIND.IMAGE && m.image) || (m.kind === KIND.FILE && isVideo(m.file?.mime)) || MeshImageFile.showsAsImage(m)));
+  // Im Thread (threadview.js) samt der Wurzel oben.
+  return viewMessages().filter((m) => !m.deleted && !isSticker(m) && ((m.kind === KIND.IMAGE && m.image) || (m.kind === KIND.FILE && isVideo(m.file?.mime)) || MeshImageFile.showsAsImage(m)));
 }
 
 /**
@@ -13545,7 +13614,7 @@ async function startRecording() {
   const recorder = new MediaRecorder(stream, { mimeType: 'audio/webm;codecs=opus', audioBitsPerSecond: limit.bitrate, audioBitrateMode: limit.mode });
   const chunks = [];
   const started = performance.now();
-  const rec = { chat, recorder, stream, ctx, started, limit, bytes: 0, warned: false, full: false, frames: [], live: [], liveAt: started, cancelled: false, replyTo: S.replyTo?.id || null };
+  const rec = { chat, recorder, stream, ctx, started, limit, bytes: 0, warned: false, full: false, frames: [], live: [], liveAt: started, cancelled: false, replyTo: S.replyTo?.id || null, thread: threadRootNow() };
   S.recording = rec;
   // Wie in der App: Die Gegenseite sieht „nimmt Sprachnachricht auf …“ (Signal läuft nach 6 s ab).
   const announce = () => api.rpc('typing', { chat, typing: true, recording: true }).catch(() => {});
@@ -13577,7 +13646,8 @@ async function startRecording() {
     try {
       // Wellenform aus der fertigen Aufnahme (genau wie in der App), sonst aus den Live-Pegeln.
       const wave = (await MeshVoiceWave.analyzeAudio(data.buffer.slice(0))) || MeshVoiceWave.fromFrames(rec.frames);
-      await api.sendVoice({ chat, bytes: data, durationMs: Math.min(ms, limit.ms), waveform: MeshVoiceWave.toBase64(wave), replyTo: rec.replyTo });
+      // Im Thread aufgenommen (Stufe 36): thread mit.
+      await api.sendVoice({ chat, bytes: data, durationMs: Math.min(ms, limit.ms), waveform: MeshVoiceWave.toBase64(wave), replyTo: rec.replyTo, ...threadParams(rec.thread) });
       if (S.replyTo?.id === rec.replyTo) S.replyTo = null;
       renderComposer();
       if (rec.full) toast(t('voice_limit_sent'));
@@ -14067,7 +14137,7 @@ function recordingBar() {
 
 // ---- src/renderer/video.js ----
 'use strict';
-/* global api, S, h, icon, t, errorText, bytes, duration, loadMedia, lazyImage, MeshLocalCap, openViewer, openMessageFile, phoneProgress, MeshVideoState, pauseMusic, setImageSource, pauseLoudNote */
+/* global api, S, h, icon, t, errorText, bytes, duration, loadMedia, lazyImage, MeshLocalCap, openViewer, openMessageFile, phoneProgress, MeshVideoState, pauseMusic, setImageSource, pauseLoudNote, msgById */
 
 /*
  * Videos im Chat wie bei Telegram am Computer: Vorschaubild mit Play-Knopf, Dauer und Größe; ein Klick
@@ -14724,7 +14794,7 @@ function onVisibility(entries) {
 
 /** Bekannt GIF-artiges Video im Bild: stumm in Schleife starten (nur kleine, die das Handy hat). */
 function autoGif(box) {
-  const m = S.msgs.find((x) => x.id === box.dataset.vid);
+  const m = msgById(box.dataset.vid);
   if (!m || !box.isConnected || VP.players.has(m.id) || VP.declined.has(m.id)) return;
   const f = m.file || {};
   if (!f.complete || (f.size || 0) > VS.GIF_AUTO_MAX_BYTES || !isGifVideo(m)) return;
@@ -15939,7 +16009,8 @@ function startMusicLoop() {
    openReactions, copyImageMessage, saveMessageFile, openMessageFile, overlayRoot, replyText, quoteEl, setStarred, setPinned, quoteThumb, canUse,
    lockTitle, openPanel, closePanel, panelHead, sameDay, isYesterday, fmtDayMonth, fmtFull, plainText, emojiCount, bigEmojiEl, bubbleEl, tickIcon,
    fmtShort, metaEl, currentChat, avatarKind, MeshDelivery, cardEl, openCard, saveCard, netBadge, MeshNetCaps, MeshMentions, setFieldMentions, editMentionsOf,
-   MeshStoryMedia, messageStatus, isSticker, canCutOut, cutOutPhoto, stickerEl, MeshLazy, MeshStickerPanel */
+   MeshStoryMedia, messageStatus, isSticker, canCutOut, cutOutPhoto, stickerEl, MeshLazy, MeshStickerPanel, msgById, threadActionFor,
+   threadParams, threadRootNow */
 
 /*
  * Was man mit einer Nachricht tun kann (Menü per Rechtsklick oder ⌄): antworten, reagieren,
@@ -15969,6 +16040,9 @@ function openMessageMenu(m, anchor, point) {
     // In einer Broadcast-Liste sähe niemand eine Reaktion – reagiert wird im Einzelchat.
     if (!chat?.broadcast && MeshNetCaps.allows(chat, 'react')) items.push(menuButton(t('react'), 'emoji', () => openReactions(m, anchor || document.querySelector(`.msg[data-id="${CSS.escape(m.id)}"] .bubble`))));
   }
+  // „Im Thread antworten“ bzw. „Thread öffnen“ (Stufe 36, threadview.js) – nur, wo es Threads gibt; ältere Handys: gar nicht.
+  const thread = threadActionFor(m);
+  if (thread) items.splice(Math.min(1, items.length), 0, menuButton(thread.label, 'thread', thread.run));
   const sticker = isSticker(m);
   // Wie in der App: Text, Bildunterschrift bzw. die Frage einer Umfrage.
   if (!sticker && !m.deleted && m.text && (m.kind === KIND.TEXT || m.kind === KIND.IMAGE || m.kind === KIND.FILE || m.kind === KIND.POLL)) {
@@ -16496,7 +16570,7 @@ function infoNetEls(m, r, chat) {
 async function renderMessageInfoPanel(panel) {
   const chat = S.open;
   const id = S.infoMessage;
-  const m = S.msgs.find((x) => x.id === id);
+  const m = msgById(id);
   if (!m) {
     // Gelöscht oder anderer Chat geöffnet.
     closePanel();
@@ -16632,7 +16706,7 @@ function pollEl(m) {
   const most = ended ? Math.max(0, ...p.options.map((o) => o.count)) : 0;
   const vote = (index) => {
     // Die Blase kann von einer früheren, gleich gebliebenen Liste stammen: am aktuellen Stand abstimmen.
-    const p = (S.msgs.find((x) => x.id === m.id) || m).poll;
+    const p = (msgById(m.id) || m).poll;
     if (pollEnded(p)) return;
     const mine = new Set(p.options.map((o, i) => (o.mine ? i : -1)).filter((i) => i >= 0));
     const had = mine.size > 0;
@@ -16769,7 +16843,7 @@ async function votersDialog(m) {
       busy = false;
     }
   };
-  openVotes = { id: m.id, signature: pollSignature(S.msgs.find((x) => x.id === m.id) || m), overlay, refresh };
+  openVotes = { id: m.id, signature: pollSignature(msgById(m.id) || m), overlay, refresh };
   // „gerade eben“ und „vor N Min.“ laufen weiter, solange die Details offen sind (wie in der App).
   const clock = setInterval(() => (overlay.isConnected ? render() : clearInterval(clock)), 20000);
 }
@@ -16827,6 +16901,8 @@ function pollMessages(messages) {
 function pollDialog() {
   const chat = S.open;
   if (!chat) return;
+  // Im Thread erstellt (Stufe 36): Die Umfrage geht in diesen Thread.
+  const thread = threadRootNow();
   closeFloating();
   const MAX = 12;
   const options = ['', ''];
@@ -17021,7 +17097,7 @@ function pollDialog() {
     }
     overlay.remove();
     try {
-      await api.rpc('poll', { chat, question: question.value.trim(), options: clean(), multiple: multi.checked, ...(end ? { endsAt: end } : {}) });
+      await api.rpc('poll', { chat, question: question.value.trim(), options: clean(), multiple: multi.checked, ...threadParams(thread), ...(end ? { endsAt: end } : {}) });
     } catch (e) {
       toast(errorText(e));
     }
@@ -17038,7 +17114,7 @@ function pollDialog() {
    renderMessages, renderMain, fmtTime, chatTime, overlayRoot, loadAvatar, pickAndSend, KIND, b64ToBlob, loadMedia, scrollToMessage, duration,
    renderStarredPanel, renderScheduledPanel, pauseVideos, renderMessageInfoPanel, infoTitle, MeshTextFormat, attachEmojiSuggest,
    MeshStoryMedia, MeshEmoticons, fromFileList, MeshMemberSearch, canUse, storyTargetsDialog, mediaBytes, stamp, startCall, callsAvailable, callBusy,
-   sendContactRequest */
+   sendContactRequest, openThread, closeThread, threadsMenuEntry, renderThreadsPanel, findInThreads, msgById, MeshThreads, leaveThread */
 
 /*
  * Alles rund um die Chats: Menü im Chatkopf, Info-Leiste rechts (Kontakt, Gruppe mit Mitgliedern
@@ -17099,6 +17175,8 @@ function openChatMenu(anchor) {
     item(c.group ? t('group_info') : t('contact_info'), 'info', () => openPanel('info')),
     item(t('search_in_chat'), 'search', () => openPanel('search')),
     canUse('gallery') ? item(t('media_links_docs'), 'gallery', () => openGallery('media')) : null,
+    // Threads (Stufe 36, threadview.js) mit der Zahl ungelesener Antworten.
+    threadsMenuEntry(c),
     sep(),
     item(c.muted ? t('cm_unmute') : t('cm_mute'), c.muted ? 'bell' : 'muted', () => set({ muted: !c.muted })),
     item(c.pinned ? t('cm_unpin') : t('cm_pin'), 'pin', () => set({ pinned: !c.pinned })),
@@ -17121,6 +17199,7 @@ function openChatMenu(anchor) {
 
 function closeChatAfterDelete(id) {
   if (S.open !== id) return;
+  leaveThread({ notify: false });
   S.open = null;
   S.msgs = [];
   S.panel = null;
@@ -17216,6 +17295,11 @@ async function renderPanel() {
   }
   if (S.panel === 'member') {
     renderMemberPanel(panel);
+    return;
+  }
+  if (S.panel === 'threads') {
+    // Alle Threads des Chats (threadview.js).
+    renderThreadsPanel(panel);
     return;
   }
   const chat = S.open;
@@ -18238,7 +18322,7 @@ function renderSearchPanel(panel) {
     const q = S.chatSearch.query.trim();
     results.replaceChildren(
       ...(S.chatSearch.hits.length
-        ? S.chatSearch.hits.map((x) => h('button', { class: 'hit', onclick: () => jumpTo(chat, x.id) }, h('div', { class: 'hit-time' }, chatTime(x.time)), h('div', { class: 'hit-text' }, highlight(x.text || '', q))))
+        ? S.chatSearch.hits.map((x) => h('button', { class: 'hit', onclick: () => jumpTo(chat, x.id, x.thread, x.time) }, h('div', { class: 'hit-time' }, chatTime(x.time)), h('div', { class: 'hit-text' }, highlight(x.text || '', q))))
         : [h('div', { class: 'empty-list' }, q.length < 2 ? t('search_hint') : t('no_results'))]),
     );
   }
@@ -18286,7 +18370,7 @@ function searchHitsEl() {
     S.searchHits.slice(0, 80).map((x) =>
       h(
         'button',
-        { class: 'hit', onclick: () => jumpTo(x.chat, x.id) },
+        { class: 'hit', onclick: () => jumpTo(x.chat, x.id, x.thread, x.time) },
         h('div', { class: 'hit-line' }, h('b', {}, x.title || ''), h('span', { class: 'hit-time' }, chatTime(x.time))),
         h('div', { class: 'hit-text' }, x.outgoing ? `${t('you')}: ` : '', highlight(x.text || '', q)),
       ),
@@ -18294,13 +18378,44 @@ function searchHitsEl() {
   );
 }
 
-/** Zu einer Nachricht springen; fehlt sie im geladenen Verlauf, lädt das Handy bis zu ihr. */
-async function jumpTo(chat, messageId) {
+/**
+ * Zu einer Nachricht springen; fehlt sie im geladenen Verlauf, lädt das Handy bis zu ihr. Stufe 36 (threadview.js): Steht
+ * sie in einem Thread (thread = ID der Wurzel, an Suchtreffern, markierten Nachrichten, Medien …), öffnet sich der Thread
+ * und springt dorthin. Ohne thread: erst im offenen Thread, dann in der Haupt-Timeline – „around“ liefert ab Stufe 36 nur
+ * diese; findet sie sich dort nicht, wird in den Threads gesucht (time = Zeit der Nachricht, falls bekannt).
+ */
+async function jumpTo(chat, messageId, thread = null, time = 0) {
+  if (thread && canUse('threads')) {
+    await openThread(chat, thread, { jump: messageId });
+    return;
+  }
   if (S.open !== chat) await openChat(chat);
+  if (S.open !== chat) return;
+  if (S.thread) {
+    // Im offenen Thread (auch seine Wurzel oben)?
+    if (msgById(messageId)) {
+      scrollToMessage(messageId);
+      return;
+    }
+    closeThread();
+  }
   if (!S.msgs.some((m) => m.id === messageId)) {
     try {
       const r = await api.rpc('around', { chat, message: messageId });
-      if (S.open !== chat) return;
+      if (S.open !== chat || S.thread) return;
+      // Ab Stufe 36 nennt das Handy die Wurzel, wenn die Nachricht in einem Thread steht (r.thread, Verlauf um die Wurzel).
+      if (typeof r.thread === 'string' && r.thread && canUse('threads')) {
+        await openThread(chat, r.thread, { jump: messageId });
+        return;
+      }
+      // Ein Handy, das die Nachricht doch mitschickt, sagt so, in welchem Thread sie steht.
+      const found = r.messages.find((m) => m.id === messageId);
+      if (found && MeshThreads.inThread(found) && canUse('threads')) {
+        await openThread(chat, found.thread, { jump: messageId });
+        return;
+      }
+      if (!found && canUse('threads') && (await findInThreads(chat, messageId, time))) return;
+      if (S.open !== chat || S.thread) return;
       const ids = new Set(r.messages.map((m) => m.id));
       S.msgs = [...r.messages, ...S.msgs.filter((m) => !ids.has(m.id) && m.time > (r.messages.at(-1)?.time ?? 0))];
       S.hasMore = r.hasMore;
@@ -20946,7 +21061,7 @@ function openGalleryViewer(id) {
     items: () => [...(S.gallery?.items || [])].filter((m) => m.kind === KIND.IMAGE || isGalleryVideo(m) || MeshImageFile.showsAsImage(m)).reverse(),
     showInChat: (m) => {
       closePanel();
-      jumpTo(chat, m.id);
+      jumpTo(chat, m.id, m.thread, m.time);
     },
   });
 }
@@ -20972,7 +21087,7 @@ function showInChatBtn(m) {
       onclick: (e) => {
         e.stopPropagation();
         closePanel();
-        jumpTo(chat, m.id);
+        jumpTo(chat, m.id, m.thread, m.time);
       },
     },
     icon('open'),
@@ -21369,7 +21484,7 @@ function trimEditor(host, url, { start = null, maxMs = null, onChange = () => {}
 /* global S, h, icon, t, api, toast, errorText, canUse, lockTitle, closeFloating, setChildren, overlayRoot, renderComposer,
    setSending, previewEl, attachment, MeshEmoticons, MeshImageFile, openEmojiPanel, insertIntoField, loadStories,
    storyPrivacyDialog, storyPrivacyLabel, QUALITIES, MAX_ATTACH, setToggle, MeshMentions, attachMentionSuggest,
-   setFieldMentions, fieldMentions, mentionChatOf, placeNear, scheduleDialog, scheduledLabel, scheduledMediaLabel */
+   setFieldMentions, fieldMentions, mentionChatOf, placeNear, scheduleDialog, scheduledLabel, scheduledMediaLabel, threadParams, threadRootNow */
 
 /*
  * Fotos, Videos und Dateien vor dem Senden – bzw. Fotos und Videos für einen Status – wie bei WhatsApp Web: oben die
@@ -21425,6 +21540,8 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
   // Längste Status-Videos: aus dem Profil (Stufe 18: 30 s, ab Stufe 19 90 s wie in der App).
   const storyMax = () => S.profile?.storyVideoMaxMs || 30000;
   const replyTo = status ? null : S.replyTo?.id || null;
+  // Im Thread geöffnet (Stufe 36, threadview.js): Die Teile gehen in diesen Thread – auch wenn er inzwischen zu ist.
+  const thread = status ? null : threadRootNow();
 
   const stage = h('div', { class: 'sd-stage' });
   const caption = h('input', {
@@ -21763,7 +21880,7 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
     renderComposer();
     setSending(chat, { label: t('uploading'), progress: 0 });
     try {
-      await api.sendMedia({ chat, items: list, quality, replyTo, ...(at ? { at } : {}) });
+      await api.sendMedia({ chat, items: list, quality, replyTo, ...threadParams(thread), ...(at ? { at } : {}) });
       // Geplant: Fortschritt gibt es vom Handy keinen mehr – das Hochladen ist fertig.
       if (at) {
         setSending(chat, null);
@@ -22247,7 +22364,7 @@ async function storyPrivacyDialog(onChange = () => {}) {
 // ---- src/renderer/chatmenu.js ----
 'use strict';
 /* global floatTop, api, S, CL, ICONS, h, icon, t, toast, errorText, closeFloating, placeNear, canUse, lockTitle, dialog, openChat, closeChat,
-   openPanel, blockDialog, renderChatList, renderMessages, updateConversationHead, MeshPhoneCompat, MeshChatMenu */
+   openPanel, blockDialog, renderChatList, renderMessages, updateConversationHead, MeshPhoneCompat, MeshChatMenu, MeshThreads, closeThread */
 
 /*
  * Menü zu einem Chat in der Chatliste – wie bei WhatsApp am Computer: Rechtsklick auf die Zeile (an der Maus), der Pfeil
@@ -22508,7 +22625,8 @@ function patchChat(id, fields, { resort = false } = {}) {
 function chatRemoved(id) {
   if (S.open === id) closeChat();
   S.msgCache.delete(id);
-  S.drafts.delete(id);
+  // Samt den Entwürfen seiner Threads (Stufe 36).
+  for (const key of [...S.drafts.keys()]) if (MeshThreads.draftOfChat(key, id)) S.drafts.delete(key);
   S.chats = S.chats.filter((x) => x.id !== id);
   renderChatList();
 }
@@ -22572,6 +22690,8 @@ function runChatAction(id, en) {
         rpc('clearChat', {}, () => {
           S.msgCache.delete(id);
           if (S.open === id) {
+            // Ein offener Thread ist mit weg (Stufe 36).
+            if (S.thread) closeThread();
             S.msgs = [];
             renderMessages(true);
           }
@@ -22599,7 +22719,7 @@ function runChatAction(id, en) {
 'use strict';
 /* global api, S, h, icon, t, toast, errorText, closeFloating, renderSidebar, jumpTo, chatTime, fmtTime, panelHead, overlayRoot, fmtFull, duration,
    placeNear, openPanel, renderPanel, renderComposer, stopTyping, fmtShort, previewNodes, formattedNodes, MeshEmoticons, MeshMentions, fieldMentions,
-   setFieldMentions, loadAvatar */
+   setFieldMentions, loadAvatar, threadParams, threadRootNow, draftKey */
 
 /*
  * Chat-Extras am Computer: markierte Nachrichten (Stern), angepinnte Nachrichten, „Einmal ansehen“
@@ -22669,7 +22789,7 @@ function starredRows(list, withChat) {
   return list.map((m) =>
     h(
       'button',
-      { class: `starred-row ${m.outgoing ? 'out' : 'in'}`, title: t('jump_to_message'), onclick: () => jumpTo(m.chat, m.id) },
+      { class: `starred-row ${m.outgoing ? 'out' : 'in'}`, title: t('jump_to_message'), onclick: () => jumpTo(m.chat, m.id, m.thread, m.time) },
       h('div', { class: 'starred-head' }, h('span', { class: 'starred-who' }, withChat ? starredRoute(m) : m.sender), h('span', { class: 'starred-time' }, chatTime(m.time))),
       h('div', { class: 'starred-bubble' }, h('span', { class: 'starred-text' }, formattedNodes(m.text, m.kind)), h('span', { class: 'starred-meta' }, icon('star'), fmtTime.format(m.time))),
     ),
@@ -22735,7 +22855,7 @@ function renderPinBar() {
   const label = pins.length > 1 ? t('pinned_n_of', { n: index + 1, total: pins.length }) : t('pinned_message');
   const segments = h('div', { class: 'pin-segments' }, pins.map((_, i) => h('i', { class: i === index ? 'on' : '' })));
   const open = () => {
-    jumpTo(S.open, p.id);
+    jumpTo(S.open, p.id, p.thread);
     if (pins.length > 1) {
       S.pinIndex = (index + 1) % pins.length;
       renderPinBar();
@@ -22927,21 +23047,24 @@ function scheduleFromComposer() {
   if (!text || !S.open) return;
   const chat = S.open;
   const replyTo = S.replyTo?.id || null;
+  // Im Thread geplant (Stufe 36): Das Handy sendet sie zum Zeitpunkt in diesen Thread.
+  const thread = threadRootNow();
+  const draft = draftKey();
   scheduleDialog({
     title: t('schedule_send'),
     text,
     confirm: t('sched_confirm'),
     onConfirm: async (at) => {
       try {
-        await api.rpc('schedule', { chat, text, at, replyTo, ...(mentions.length ? { mentions } : {}) });
+        await api.rpc('schedule', { chat, text, at, replyTo, ...threadParams(thread), ...(mentions.length ? { mentions } : {}) });
         toast(t('sched_done', { time: scheduledLabel(at) }));
-        if (S.open === chat) {
+        if (S.open === chat && threadRootNow() === thread) {
           const box = document.getElementById('input');
           if (box && box.value.trim() === text) {
             box.value = '';
             setFieldMentions(box, []);
-            S.drafts.delete(chat);
-            S.draftMentions.delete(chat);
+            S.drafts.delete(draft);
+            S.draftMentions.delete(draft);
           }
           if (S.replyTo?.id === replyTo) S.replyTo = null;
           stopTyping();
@@ -23040,6 +23163,701 @@ function renderScheduledPanel(panel) {
     ? [S.exactAlarms ? null : h('p', { class: 'sched-hint' }, t('sched_exact_hint')), h('p', { class: 'sched-offline' }, t('sched_offline')), ...rows].filter(Boolean)
     : [h('div', { class: 'empty-list' }, t('no_scheduled'))];
   panel.replaceChildren(panelHead(t('scheduled_messages')), h('div', { class: 'panel-body sched-list' }, body));
+}
+
+
+// ---- src/renderer/threads.js ----
+'use strict';
+
+/*
+ * Threads wie bei Element (Matrix m.thread) – die Regeln ohne Oberfläche (die steht in threadview.js). Vertrag mit dem Handy
+ * ab Stufe 36 (phonecompat.js):
+ *
+ *   - Ein Thread hängt an einer Wurzel, einer gewöhnlichen Nachricht der Haupt-Timeline. Jede Antwort trägt thread = ID der
+ *     Wurzel – immer die Wurzel, nie eine Zwischennachricht: Keine verschachtelten Threads.
+ *   - replyTo einer Antwort ist entweder eine echte Antwort im Thread (Zitat) oder mit replyFallback: true nur der Rückfall
+ *     für Geräte ohne Threads (Matrix is_falling_back) – dann zeigt der Computer kein Zitat.
+ *   - Wurzeln mit Antworten tragen threadInfo {count, lastAt, lastSender, lastSenderKey, lastText, lastKind, unread, mine};
+ *     „threads“ liefert dieselben Felder je Thread samt root und rootMessage.
+ *   - Ungelesenes: Thread-Antworten zählen zum Ungelesen-Zähler des Chats (chat.unread). Den Chat ansehen markiert nur die
+ *     Haupt-Timeline gelesen, einen Thread ansehen nur ihn.
+ *
+ * Läuft in der Oberfläche (window.MeshThreads) und unter Node (Tests).
+ */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.MeshThreads = api;
+})(globalThis, () => {
+  const count = (n) => Math.max(0, Math.floor(Number(n) || 0));
+  const id = (x) => (typeof x === 'string' && x ? x : null);
+
+  /** Wurzel des Threads, in den eine Antwort auf m gehört: steht m schon in einem Thread, dessen Wurzel. */
+  function rootOf(m) {
+    return id(m?.thread) || id(m?.id);
+  }
+
+  /** threadInfo einer Wurzel mit Antworten, sonst null. */
+  function info(m) {
+    const i = m?.threadInfo;
+    return i && typeof i === 'object' && count(i.count) > 0 ? i : null;
+  }
+
+  /** Steht m in einem Thread (ist eine Antwort darin)? */
+  function inThread(m) {
+    return !!id(m?.thread);
+  }
+
+  /** Zeigt die Blase ein Zitat? Nicht, wenn replyTo nur der Rückfall für Geräte ohne Threads ist. */
+  function showsQuote(m) {
+    return !!m?.reply && m.replyFallback !== true;
+  }
+
+  /**
+   * Kann man zu m einen Thread anfangen bzw. öffnen? supported = das Handy kann Threads (Stufe 36), allowed = neue Threads
+   * im Chat erlaubt (MeshNetCaps.thread); inThreadView = die Nachricht steht gerade in der Thread-Ansicht (dort gibt es
+   * keinen Thread im Thread). Nicht an Systemhinweisen, Anrufen, eben gesendeten (noch ohne ID vom Handy) und Antworten auf
+   * einen Status. Gibt es den Thread schon (Antworten, m steht darin), lässt er sich auch ohne die Fähigkeit öffnen – die
+   * Daten gewinnen.
+   */
+  function canThread(m, { supported = false, allowed = false, inThreadView = false, callKind = 4 } = {}) {
+    if (!supported || !m || inThreadView || m.system || m.kind === callKind || !id(m.id) || m.id.startsWith('pending-')) return false;
+    if (inThread(m) || info(m)) return true;
+    return !!allowed && !m.deleted && !m.story;
+  }
+
+  /** Was der Eintrag tut: „open“ (es gibt den Thread schon) bzw. „reply“ (Im Thread antworten). */
+  function action(m) {
+    return inThread(m) || info(m) ? 'open' : 'reply';
+  }
+
+  /** Eintrag der Liste „threads“ in einheitlicher Form (fehlende Zahlen 0, mine als Wahrheitswert). */
+  function entry(x) {
+    if (!x || !id(x.root)) return null;
+    return {
+      root: x.root,
+      rootMessage: x.rootMessage && typeof x.rootMessage === 'object' ? x.rootMessage : null,
+      count: count(x.count),
+      lastAt: Number(x.lastAt) || 0,
+      lastSender: typeof x.lastSender === 'string' ? x.lastSender : '',
+      lastSenderKey: typeof x.lastSenderKey === 'string' ? x.lastSenderKey : '',
+      lastText: typeof x.lastText === 'string' ? x.lastText : '',
+      lastKind: Number(x.lastKind) || 0,
+      unread: count(x.unread),
+      mine: !!x.mine,
+    };
+  }
+
+  /** Threads für die Liste: filter „mine“ = nur meine (geschrieben oder Autor der Wurzel), neueste Aktivität zuerst. */
+  function list(threads, filter = 'all') {
+    const all = (Array.isArray(threads) ? threads : []).map(entry).filter(Boolean);
+    return (filter === 'mine' ? all.filter((x) => x.mine) : all).sort((a, b) => b.lastAt - a.lastAt);
+  }
+
+  /** Ungelesene Antworten in allen Threads. */
+  function unread(threads) {
+    return (Array.isArray(threads) ? threads : []).reduce((n, x) => n + count(x?.unread), 0);
+  }
+
+  /**
+   * Ungelesenes der Haupt-Timeline: chat.unread zählt die Thread-Antworten mit. null = unbekannt (Liste der Threads noch nicht
+   * da) – dann lieber nichts als gelesen melden, sonst gingen ungelesene Threads mit.
+   */
+  function mainUnread(chatUnread, threads) {
+    if (!Array.isArray(threads)) return null;
+    return Math.max(0, count(chatUnread) - unread(threads));
+  }
+
+  /** Was sich an den Wurzeln (threadInfo) einer Liste ändern kann – ändert es sich, ist die Liste der Threads alt. */
+  function signature(msgs) {
+    return JSON.stringify(
+      (Array.isArray(msgs) ? msgs : [])
+        .filter((m) => info(m))
+        .map((m) => [m.id, count(m.threadInfo.count), count(m.threadInfo.unread), Number(m.threadInfo.lastAt) || 0]),
+    );
+  }
+
+  /**
+   * Wo eine Nachricht suchen, die nicht in der Haupt-Timeline steht (Sprung ohne thread, etwa ein Suchtreffer eines älteren
+   * Handys): Threads, die nach time noch Antworten bekamen (bzw. alle, wenn time fehlt), neueste Aktivität zuerst, höchstens max.
+   */
+  function candidates(threads, time = 0, max = 10) {
+    const t = Number(time) || 0;
+    return list(threads)
+      .filter((x) => x.count > 0 && (!t || x.lastAt >= t))
+      .slice(0, max);
+  }
+
+  /** Ältere Antworten (threadMore) vor die geladenen setzen – ohne doppelte, chronologisch. */
+  function prependOlder(current, older) {
+    const have = new Set((current || []).map((m) => m.id));
+    return [...(older || []).filter((m) => m && !have.has(m.id)), ...(current || [])];
+  }
+
+  /**
+   * Thread der letzten Nachricht eines Chats (Benachrichtigung, Klick öffnet ihn): lastThread an der Zeile der Chatliste
+   * (bzw. thread); null, wenn sie in der Haupt-Timeline steht.
+   */
+  function lastThread(chat) {
+    return id(chat?.lastThread) || id(chat?.thread);
+  }
+
+  /** Ziel aus einer Benachrichtigung: Chat-ID bzw. {chat, thread}. null, wenn nichts Brauchbares. */
+  function openTarget(v) {
+    if (typeof v === 'string' && v) return { chat: v, thread: null };
+    if (v && typeof v === 'object' && id(v.chat)) return { chat: v.chat, thread: id(v.thread) };
+    return null;
+  }
+
+  /** Entwurf je Ansicht: der Chat selbst bzw. ein Thread darin. */
+  function draftKey(chat, root = null) {
+    return root ? `${chat}#thread:${root}` : chat;
+  }
+
+  /** Gehört der Entwurf zum Chat (der Chat selbst oder einer seiner Threads)? */
+  function draftOfChat(key, chat) {
+    return key === chat || (typeof key === 'string' && key.startsWith(`${chat}#thread:`));
+  }
+
+  return Object.freeze({ rootOf, info, inThread, showsQuote, canThread, action, entry, list, unread, mainUnread, signature, candidates, prependOlder, lastThread, openTarget, draftKey, draftOfChat });
+});
+
+
+// ---- src/renderer/threadview.js ----
+'use strict';
+/* global api, S, h, icon, t, toast, errorText, closeFloating, placeNear, toggledShut, avatar, currentChat, openChat, renderConversation,
+   renderMessages, renderPanel, canUse, MeshThreads, MeshNetCaps, MeshDelivery, MeshPartial, scrollAnchor, scrollToMessage, msgById,
+   readingNow, chatTime, previewNodes, replyText, saveDraftOf, draftKey, stopTyping, stopRecording, PAGE, KIND, jumpTo, mergeLatest,
+   panelHead, whenShown, pollMessages, applyChatExtras, withMain, markRead, senderColor, refreshStarred */
+
+/*
+ * Threads wie bei Element (Matrix m.thread) am Computer – ab Stufe 36 des Handys (phonecompat.js; die Regeln ohne
+ * Oberfläche stehen in threads.js):
+ *
+ *  - Unter einer Wurzel mit Antworten steht in der Haupt-Timeline die Zusammenfassung: Symbol, „3 Antworten“, Bild, Name und
+ *    Vorschau der letzten Antwort, Zeit, Ungelesen-Punkt. Ein Klick öffnet den Thread.
+ *  - Der Thread ersetzt die Timeline im Hauptbereich (Kopf „← Thread · Chatname“): oben die Wurzel als volle Nachricht,
+ *    darunter „N Antworten“, dann die Antworten – dieselbe Darstellung und dieselbe Eingabeleiste wie im Chat (Anhänge,
+ *    Ziehen & Ablegen, Sprachnachricht, Sticker, Umfrage, Planen …), alles mit thread an der Anfrage (threadParams).
+ *    Dafür tauscht die Ansicht S.msgs: Solange ein Thread offen ist, stehen dort seine Antworten; die Haupt-Timeline wartet
+ *    in S.thread.main und bekommt die Ereignisse „messages“ weiter (withMain in app.js). So gilt alles, was mit S.msgs
+ *    arbeitet (Menüs, Zitate, Bearbeiten mit ↑, Vollbild …), im Thread genauso.
+ *  - Die Liste „Threads“ (Alle | Meine) steht in der Leiste rechts (S.panel 'threads'); das Menü ⋮ im Chatkopf nennt die
+ *    Zahl ungelesener Thread-Antworten, ein Punkt am ⋮ zeigt, dass es welche gibt.
+ *  - Gelesen: Den Thread ansehen meldet nur ihn („read“ mit root), den Chat ansehen nur die Haupt-Timeline (markRead in
+ *    app.js, mit der Liste der Threads als Maß, was davon ungelesen ist).
+ */
+
+const TV = { seq: 0, listSeq: 0, listTimer: null, readRoot: null, readAt: 0 };
+
+/** Kann das Handy Threads (Stufe 36)? */
+function threadsSupported() {
+  return canUse('threads');
+}
+
+/** Neue Threads im Chat (MeshUp-Chats ja, Broadcast-Listen nein, Netz-Chats laut caps.thread). */
+function threadsAllowed(chat = currentChat()) {
+  return threadsSupported() && MeshNetCaps.thread(chat);
+}
+
+/** Wurzel des gerade offenen Threads im offenen Chat – null in der Haupt-Timeline. */
+function threadRootNow() {
+  return S.thread && S.thread.chat === S.open ? S.thread.root : null;
+}
+
+/** Parameter für Sende-Anfragen: {thread} im Thread, sonst nichts (ältere Handys sehen das Feld nie). */
+function threadParams(root = threadRootNow()) {
+  return root ? { thread: root } : {};
+}
+
+/** „Im Thread antworten“ bzw. „Thread öffnen“ zu m – {label, open, run} oder null (alte App, Broadcast, im Thread …). */
+function threadActionFor(m) {
+  const ok = MeshThreads.canThread(m, { supported: threadsSupported(), allowed: threadsAllowed(), inThreadView: !!S.thread, callKind: KIND.CALL });
+  if (!ok) return null;
+  const open = MeshThreads.action(m) === 'open';
+  const root = MeshThreads.rootOf(m);
+  return {
+    label: open ? t('thread_open') : t('thread_reply'),
+    open,
+    run: () => openThread(S.open, root, { compose: !open, rootMessage: root === m.id ? m : null }),
+  };
+}
+
+// ------------------------------------------------------------------ Öffnen und schließen
+
+/**
+ * Thread [root] in [chat] öffnen: ersetzt die Timeline, lädt die Antworten vom Handy („thread“, als gelesen nur, wenn man
+ * hinsieht) und springt auf Wunsch zu [jump]. compose: gleich ins Eingabefeld (Im Thread antworten).
+ */
+async function openThread(chat, root, { jump = null, compose = false, rootMessage = null } = {}) {
+  if (!chat || !root || !threadsSupported()) return;
+  closeFloating();
+  if (S.open !== chat) {
+    await openChat(chat);
+    if (S.open !== chat) return;
+  }
+  if (S.thread?.root === root) {
+    if (jump) await jumpInThread(jump);
+    if (compose) focusComposer();
+    return;
+  }
+  enterThread(root, rootMessage);
+  if (compose) focusComposer();
+  await loadThread({ jump });
+}
+
+/** Ansicht auf den Thread umstellen (ohne Laden); die Haupt-Timeline samt Stelle und Antwort wartet in S.thread.main. */
+function enterThread(root, rootMessage = null) {
+  const input = document.getElementById('input');
+  if (input && !S.editing) saveDraftOf(draftKey(), input);
+  stopTyping();
+  stopRecording(true);
+  const main = S.thread
+    ? S.thread.main
+    : { msgs: S.msgs, hasMore: S.hasMore, anchor: scrollAnchor(document.getElementById('messages')), replyTo: S.replyTo };
+  const known = rootMessage?.id === root ? rootMessage : main.msgs.find((m) => m.id === root) || null;
+  S.thread = { chat: S.open, root, rootMessage: known, main, loading: true, seq: ++TV.seq };
+  S.msgs = [];
+  S.hasMore = false;
+  S.loadingMore = false;
+  S.replyTo = null;
+  S.editing = null;
+  renderConversation();
+  if (S.panel === 'threads') renderPanel();
+}
+
+/** Antworten des offenen Threads (neu) vom Handy – auch nach einem neuen Verbinden (die Sitzung kennt ihn dann nicht mehr). */
+async function loadThread({ jump = null } = {}) {
+  const th = S.thread;
+  if (!th) return;
+  if (!S.app?.connected) {
+    th.loading = false;
+    renderMessages(true);
+    return;
+  }
+  try {
+    const r = await api.rpc('thread', { chat: th.chat, root: th.root, limit: PAGE, ...(readingNow() ? {} : { read: false }) });
+    if (S.thread !== th) return;
+    th.loading = false;
+    if (Object.hasOwn(r, 'rootMessage')) th.rootMessage = r.rootMessage || null;
+    const list = Array.isArray(r.messages) ? r.messages : [];
+    const shown = S.msgs.length > 0;
+    S.msgs = [...list, ...MeshDelivery.stillPending(S.msgs, list)];
+    S.hasMore = list.length >= PAGE;
+    renderMessages(!jump && !shown);
+    scheduleThreadList();
+    if (jump) await jumpInThread(jump);
+  } catch (e) {
+    if (S.thread !== th) return;
+    th.loading = false;
+    renderMessages(true);
+    toast(errorText(e));
+  }
+}
+
+/**
+ * Zurück zur Haupt-Timeline – an die Stelle, an der man sie verlassen hat; toRoot: stattdessen zur Wurzel springen („Im Chat
+ * zeigen“). Der Entwurf des Threads bleibt für das nächste Mal.
+ */
+function closeThread({ toRoot = false } = {}) {
+  const th = S.thread;
+  if (!th) return;
+  closeFloating();
+  const input = document.getElementById('input');
+  if (input && !S.editing) saveDraftOf(draftKey(), input);
+  stopTyping();
+  stopRecording(true);
+  leaveThread();
+  S.restoreScroll = toRoot ? null : th.main.anchor;
+  renderConversation();
+  if (S.panel === 'threads') renderPanel();
+  scheduleThreadList();
+  if (toRoot) jumpTo(th.chat, th.root);
+  else markRead();
+}
+
+/**
+ * Thread verlassen, ohne zu zeichnen (anderer Chat, Chat zu, abgemeldet): Die Haupt-Timeline steht wieder in S.msgs, das Handy
+ * schließt den Thread („threadClose“). Liefert den bisherigen Thread (mit main.anchor) oder null.
+ */
+function leaveThread({ notify = true } = {}) {
+  const th = S.thread;
+  if (!th) return null;
+  S.thread = null;
+  S.msgs = th.main.msgs;
+  S.hasMore = th.main.hasMore;
+  S.loadingMore = false;
+  S.replyTo = th.main.replyTo || null;
+  S.editing = null;
+  if (notify && S.app?.connected) api.rpc('threadClose').catch(() => {});
+  return th;
+}
+
+function focusComposer() {
+  requestAnimationFrame(() => document.getElementById('input')?.focus());
+}
+
+/** Im offenen Thread zu einer Nachricht; ältere Antworten lädt er dafür nach (höchstens zehn Seiten). */
+async function jumpInThread(id) {
+  const th = S.thread;
+  if (!th) return;
+  for (let i = 0; i < 10 && S.thread === th && !msgById(id) && S.hasMore; i++) await loadMoreThread();
+  if (S.thread === th && msgById(id)) scrollToMessage(id);
+}
+
+/** Ältere Antworten („threadMore“) – oben unter der Wurzel. */
+async function loadMoreThread() {
+  const th = S.thread;
+  if (!th || S.loadingMore || !S.hasMore || !S.app?.connected) return;
+  const first = S.msgs.find((m) => !m.id.startsWith('pending-'));
+  if (!first) return;
+  S.loadingMore = true;
+  renderMessages();
+  try {
+    const r = await api.rpc('threadMore', { chat: th.chat, root: th.root, before: first.time, limit: PAGE });
+    if (S.thread !== th) return;
+    const list = Array.isArray(r.messages) ? r.messages : [];
+    S.msgs = MeshThreads.prependOlder(S.msgs, list);
+    S.hasMore = list.length >= PAGE;
+  } catch (e) {
+    toast(errorText(e));
+  } finally {
+    if (S.thread === th) {
+      S.loadingMore = false;
+      renderMessages();
+    }
+  }
+}
+
+// ------------------------------------------------------------------ Ereignisse
+
+/** Ereignis „threadMessages“: neuer Stand des offenen Threads (ganz oder nur Geändertes, wie „messages“). */
+function onThreadMessagesEvent(m) {
+  if (m.chat === S.open) scheduleThreadList();
+  const th = S.thread;
+  if (!th || m.chat !== th.chat || m.root !== th.root) return;
+  if (Object.hasOwn(m, 'rootMessage')) th.rootMessage = m.rootMessage || null;
+  const list = Array.isArray(m.messages) ? m.messages : [];
+  if (m.partial) S.msgs = MeshPartial.messages(S.msgs, list, m.removed, MeshDelivery.stillPending);
+  else mergeLatest(list);
+  th.loading = false;
+  whenShown('threadMessages', () => {
+    if (S.thread !== th) return;
+    renderMessages(false, { animate: true });
+    pollMessages(list);
+    if (S.sideMode === 'starred') refreshStarred();
+    if (S.panel === 'starred' || S.panel === 'msginfo') renderPanel();
+  });
+  markThreadRead(true);
+}
+
+/**
+ * Ereignis „messages“, während ein Thread offen ist: Es gilt der Haupt-Timeline (gezeichnet wird sie erst beim Zurückkehren).
+ * Steht die Wurzel darin, übernimmt der Kopf des Threads ihren neuen Stand (bearbeitet, Reaktion …).
+ */
+function onMainMessagesInThread(m) {
+  const th = S.thread;
+  const before = MeshThreads.signature(th.main.msgs);
+  withMain(() => {
+    if (m.partial) S.msgs = MeshPartial.messages(S.msgs, m.messages, m.removed, MeshDelivery.stillPending);
+    else mergeLatest(m.messages);
+  });
+  if (MeshThreads.signature(th.main.msgs) !== before) scheduleThreadList();
+  const root = (m.messages || []).find((x) => x.id === th.root);
+  whenShown('main-in-thread', () => {
+    applyChatExtras(m);
+    if (S.thread !== th) return;
+    if (root) {
+      // threadInfo kommt mit „threadMessages“ – die Wurzel aus der Haupt-Timeline bringt es auch mit.
+      th.rootMessage = root;
+      renderMessages();
+    }
+    pollMessages(m.messages || []);
+    if (S.panel === 'starred') renderPanel();
+  });
+}
+
+/**
+ * Offenen Thread als gelesen melden („read“ mit root), solange das Fenster vorn ist – mit Ungelesenem darin bzw. mit [seen]
+ * höchstens alle 5 s (wie markRead in app.js).
+ */
+function markThreadRead(seen = false) {
+  const th = S.thread;
+  if (!th || !S.app?.connected || !S.focused) return;
+  const unread = Number(MeshThreads.info(th.rootMessage)?.unread) || 0;
+  if (!unread) {
+    const now = Date.now();
+    if (!seen || (TV.readRoot === th.root && now - TV.readAt < 5000)) return;
+    TV.readRoot = th.root;
+    TV.readAt = now;
+  }
+  api.rpc('read', { chat: th.chat, root: th.root }).catch(() => {});
+}
+
+// ------------------------------------------------------------------ Liste der Threads
+
+/** Liste der Threads des offenen Chats bald neu holen (mehrere Anlässe kurz hintereinander zählen einmal). */
+function scheduleThreadList(delay = 400) {
+  clearTimeout(TV.listTimer);
+  TV.listTimer = setTimeout(refreshThreadList, delay);
+}
+
+/** „threads“ vom Handy: für die Leiste rechts, den Zähler im Menü und das Ungelesene der Haupt-Timeline (markRead). */
+async function refreshThreadList() {
+  clearTimeout(TV.listTimer);
+  const chat = S.open;
+  const c = currentChat();
+  if (!chat || !c || c.broadcast || !S.app?.connected || !threadsSupported()) return;
+  const seq = ++TV.listSeq;
+  if (S.threadList?.chat !== chat) S.threadList = { chat, threads: null };
+  try {
+    const r = await api.rpc('threads', { chat });
+    if (S.open !== chat || seq !== TV.listSeq) return;
+    // unread: Zähler des Chats zu diesem Stand – weicht er später ab, ist die Liste alt (markRead in app.js).
+    S.threadList = { chat, threads: Array.isArray(r.threads) ? r.threads : [], unread: Number(currentChat()?.unread) || 0 };
+  } catch (e) {
+    if (S.open !== chat || seq !== TV.listSeq) return;
+    S.threadList = { chat, threads: S.threadList?.threads ?? [], unread: Number(currentChat()?.unread) || 0, error: errorText(e) };
+  }
+  refreshThreadBadge();
+  if (S.panel === 'threads') renderPanel();
+  // Jetzt ist bekannt, was davon in Threads ungelesen ist – der Rest gehört der Haupt-Timeline.
+  if (!S.thread) markRead();
+}
+
+/** Liste der Threads des offenen Chats (roh vom Handy) oder null, solange sie nicht da ist. */
+function threadListNow() {
+  return S.threadList?.chat === S.open ? S.threadList.threads : null;
+}
+
+/** Ungelesene Thread-Antworten im offenen Chat. */
+function threadUnreadCount() {
+  return MeshThreads.unread(threadListNow());
+}
+
+/** Punkt am ⋮ im Chatkopf bzw. am Knopf „Alle Threads“ im Thread: ungelesene Thread-Antworten. */
+function refreshThreadBadge() {
+  const n = threadUnreadCount();
+  for (const id of ['conv-menu', 'thread-list-btn']) document.getElementById(id)?.classList.toggle('has-dot', n > 0);
+}
+
+/** Eintrag „Threads“ für das Menü ⋮ im Chatkopf (panels.js) – mit der Zahl ungelesener Antworten; null ohne Threads. */
+function threadsMenuEntry(c) {
+  if (!threadsSupported() || !c || c.broadcast || c.netKind === 'status') return null;
+  // Netz-Chats ohne Threads: nur, wenn trotzdem welche hereinkamen (die Daten gewinnen).
+  if (!MeshNetCaps.thread(c) && !threadListNow()?.length) return null;
+  const n = threadUnreadCount();
+  return h(
+    'button',
+    { onclick: () => { closeFloating(); openThreadsPanel(); } },
+    icon('thread'),
+    h('span', {}, t('threads')),
+    n > 0 ? h('span', { class: 'menu-count', 'aria-label': t('thread_unread', { count: n }) }, n > 99 ? '99+' : String(n)) : null,
+  );
+}
+
+/** Leiste rechts mit allen Threads des Chats. */
+function openThreadsPanel() {
+  if (!S.open) return;
+  S.panel = 'threads';
+  renderPanel();
+  refreshThreadList();
+}
+
+/** Bild zu einem Absender: das an der Nachricht, das eigene bzw. das seines Einzelchats. */
+function threadAvatarId(key, m = null) {
+  if (m?.senderAvatarId) return m.senderAvatarId;
+  if (!key) return null;
+  if (key === S.profile?.key || m?.outgoing) return S.profile?.avatarId ?? null;
+  return S.chats.find((c) => !c.group && c.id === key)?.avatarId ?? S.msgs.find((x) => x.senderKey === key && x.senderAvatarId)?.senderAvatarId ?? null;
+}
+
+/** Vorschau einer Wurzel bzw. Antwort: wie im Zitat („📷 Bildunterschrift“), gelöscht als Hinweis. */
+function threadPreviewNodes(m) {
+  if (!m) return t('thread_root_unavailable');
+  if (m.deleted) return m.outgoing ? t('deleted_mine') : t('deleted');
+  return previewNodes(replyText(m), m.kind);
+}
+
+function renderThreadsPanel(panel) {
+  const chat = S.open;
+  const threads = threadListNow();
+  const filter = S.threadFilter === 'mine' ? 'mine' : 'all';
+  const old = panel.querySelector('.thread-list');
+  const top = old ? old.scrollTop : 0;
+  const seg = h(
+    'div',
+    { class: 'seg-buttons', role: 'radiogroup', 'aria-label': t('threads') },
+    [
+      ['all', t('threads_filter_all')],
+      ['mine', t('threads_filter_mine')],
+    ].map(([key, label]) =>
+      h(
+        'button',
+        { type: 'button', role: 'radio', 'aria-checked': String(filter === key), class: filter === key ? 'on' : '', onclick: () => { S.threadFilter = key; renderPanel(); } },
+        filter === key ? icon('check') : null,
+        h('span', {}, label),
+      ),
+    ),
+  );
+  let body;
+  if (!threads) {
+    body = [h('div', { class: 'spinner center' })];
+  } else {
+    const list = MeshThreads.list(threads, filter);
+    body = list.length
+      ? list.map((x) => threadRowEl(x))
+      : [
+          h(
+            'div',
+            { class: 'thread-empty' },
+            h('span', { class: 'thread-empty-badge' }, icon('thread')),
+            h('b', {}, filter === 'mine' ? t('threads_empty_mine') : t('threads_empty')),
+            filter === 'mine' ? null : h('span', {}, t('threads_empty_hint')),
+          ),
+        ];
+  }
+  const listEl = h('div', { class: 'panel-body thread-list', role: 'list' }, body);
+  panel.replaceChildren(panelHead(t('threads')), h('div', { class: 'thread-filter' }, seg), listEl);
+  listEl.scrollTop = top;
+  if (!threads && S.threadList?.chat !== chat) refreshThreadList();
+}
+
+/** Zeile der Liste: Wurzel (Bild, Name, Zeit, Text), darunter Zahl und letzte Antwort, ungelesen hervorgehoben. */
+function threadRowEl(x) {
+  const r = x.rootMessage;
+  const name = r ? (r.outgoing ? t('you') : r.sender || '') : '';
+  const open = S.thread?.root === x.root;
+  return h(
+    'button',
+    {
+      class: `thread-row${open ? ' on' : ''}${x.unread ? ' unread' : ''}`,
+      type: 'button',
+      role: 'listitem',
+      'aria-current': open ? 'true' : null,
+      onclick: () => openThread(S.open, x.root, { rootMessage: r }),
+    },
+    avatar(threadAvatarId(r?.senderKey, r), 36, name, r?.senderKey || x.root),
+    h(
+      'div',
+      { class: 'thread-row-main' },
+      h('div', { class: 'thread-row-head' }, h('span', { class: 'thread-row-name', style: r && !r.outgoing ? { color: senderColor(r.senderKey) } : null }, r ? name : t('thread_root_unavailable')), h('span', { class: 'thread-row-time' }, chatTime(x.lastAt || r?.time || 0))),
+      r ? h('div', { class: 'thread-row-text' }, threadPreviewNodes(r)) : null,
+      h(
+        'div',
+        { class: 'thread-row-sum' },
+        icon('thread'),
+        h('span', { class: 'ts-count' }, t('thread_replies', { count: x.count })),
+        x.lastSender ? h('span', { class: 'thread-row-last' }, h('span', { class: 'thread-row-who' }, `${x.lastSender}: `), previewNodes(x.lastText, x.lastKind)) : null,
+        x.unread ? h('span', { class: 'badge', 'aria-label': t('thread_unread', { count: x.unread }) }, x.unread > 99 ? '99+' : String(x.unread)) : null,
+      ),
+    ),
+  );
+}
+
+// ------------------------------------------------------------------ Im Verlauf
+
+/** Zusammenfassung unter einer Wurzel in der Haupt-Timeline (Zeile im Verlauf); null ohne Antworten. */
+function threadSummaryRow(m, grouped) {
+  const i = MeshThreads.info(m);
+  if (!i) return null;
+  const unread = Number(i.unread) > 0;
+  const who = i.lastSenderKey || '';
+  const button = h(
+    'button',
+    {
+      class: `thread-summary${unread ? ' unread' : ''}`,
+      type: 'button',
+      title: t('thread_open'),
+      onclick: (e) => {
+        e.stopPropagation();
+        openThread(S.open, m.id, { rootMessage: m });
+      },
+    },
+    icon('thread'),
+    h('span', { class: 'ts-count' }, t('thread_replies', { count: i.count })),
+    i.lastSender ? avatar(threadAvatarId(who), 20, i.lastSender, who) : null,
+    i.lastSender ? h('span', { class: 'ts-name' }, i.lastSender) : null,
+    h('span', { class: 'ts-text' }, previewNodes(i.lastText || '', i.lastKind)),
+    i.lastAt ? h('span', { class: 'ts-time' }, chatTime(i.lastAt)) : null,
+    unread ? h('span', { class: 'ts-dot', role: 'img', 'aria-label': t('thread_unread', { count: i.unread }) }) : null,
+  );
+  return h('div', { class: `thread-summary-row ${m.outgoing ? 'out' : 'in'}${grouped && !m.outgoing ? ' gutter' : ''}`, 'data-time': m.time, 'data-root': m.id }, button);
+}
+
+/** Trenner unter der Wurzel in der Thread-Ansicht: „3 Antworten“ bzw. „Noch keine Antworten“. */
+function threadSepEl(n) {
+  return h('div', { class: 'thread-sep', role: 'separator' }, h('span', {}, n > 0 ? t('thread_replies', { count: n }) : t('thread_no_replies')));
+}
+
+/** Zahl der Antworten im offenen Thread: laut Wurzel, sonst die geladenen. */
+function threadReplyCount() {
+  const th = S.thread;
+  const loaded = S.msgs.filter((m) => !m.id.startsWith('pending-') && !m.system).length;
+  const known = Number(MeshThreads.info(th?.rootMessage)?.count) || 0;
+  return Math.max(known, loaded);
+}
+
+/** Kopf der Thread-Ansicht: ← zurück, „Thread“ mit dem Chat darunter, alle Threads, Menü (Im Chat zeigen, Alle Threads). */
+function threadHeadEl(chat) {
+  const head = h(
+    'div',
+    { class: 'conv-head thread-head' },
+    h('button', { class: 'icon-btn thread-back', title: t('thread_back'), 'aria-label': t('thread_back'), onclick: () => closeThread() }, icon('back')),
+    h(
+      'div',
+      { class: 'conv-who thread-who', title: t('thread_show_in_chat'), onclick: () => closeThread({ toRoot: true }) },
+      h('span', { class: 'thread-badge' }, icon('thread')),
+      h('div', { class: 'who' }, h('div', { class: 'name' }, t('thread')), h('div', { class: 'status' }, chat?.title || '')),
+    ),
+    h('button', { class: 'icon-btn', id: 'thread-list-btn', title: t('threads_all'), 'aria-label': t('threads_all'), onclick: () => (S.panel === 'threads' ? closePanelFromThread() : openThreadsPanel()) }, icon('thread')),
+    h('button', { class: 'icon-btn', id: 'thread-menu', title: t('menu'), 'aria-label': t('menu'), onclick: (e) => { e.stopPropagation(); openThreadMenu(e.currentTarget); } }, icon('more')),
+  );
+  head.querySelector('#thread-list-btn').classList.toggle('has-dot', threadUnreadCount() > 0);
+  return head;
+}
+
+function closePanelFromThread() {
+  S.panel = null;
+  renderPanel();
+}
+
+/** Name des Chats im Kopf des Threads nachziehen (neue Chatliste). */
+function updateThreadHead(chat) {
+  const status = document.querySelector('.thread-head .who .status');
+  if (status && status.textContent !== (chat?.title || '')) status.textContent = chat?.title || '';
+}
+
+function openThreadMenu(anchor) {
+  if (toggledShut('.menu.thread-menu')) return;
+  if (!S.thread) return;
+  const item = (label, iconName, fn) => h('button', { onclick: () => { closeFloating(); fn(); } }, icon(iconName), h('span', {}, label));
+  placeNear(h('div', { class: 'menu with-icons thread-menu' }, item(t('thread_show_in_chat'), 'chat', () => closeThread({ toRoot: true })), item(t('threads_all'), 'thread', () => openThreadsPanel())), anchor, false);
+}
+
+/**
+ * Sprung zu einer Nachricht, die nicht in der Haupt-Timeline steht und deren Thread unbekannt ist (Suchtreffer, markierte
+ * Nachricht von einem Handy, das thread dort nicht mitschickt): in den Threads suchen, die danach noch Antworten bekamen.
+ * true, wenn gefunden (der Thread ist dann offen und die Nachricht im Bild).
+ */
+async function findInThreads(chat, messageId, time = 0) {
+  if (!threadsSupported() || S.open !== chat) return false;
+  await refreshThreadList();
+  for (const x of MeshThreads.candidates(threadListNow(), time, 10)) {
+    if (S.open !== chat) return false;
+    try {
+      const r = await api.rpc('thread', { chat, root: x.root, limit: 200, read: false });
+      if ((r.messages || []).some((m) => m.id === messageId)) {
+        await openThread(chat, x.root, { jump: messageId, rootMessage: r.rootMessage || x.rootMessage });
+        return true;
+      }
+    } catch {
+      return false;
+    }
+  }
+  // Keinen gefunden: Das Handy soll keinen der abgefragten Threads offen halten.
+  if (S.app?.connected && !S.thread) api.rpc('threadClose').catch(() => {});
+  return false;
 }
 
 
@@ -25049,7 +25867,10 @@ callMediaReady();
    MeshNotify, MeshMotion, pollEnded, pollStatus, schedulePollRender, locreqState, locreqUntil, scheduleLocreqRender, locreqConfirm,
    MeshEmoticons, chatRowMenuButton, onChatRowContextMenu, onChatRowMenuKey, MeshImageFile, callDuration, MeshNetCaps,
    videoNoteEl, sweepVideoNotes, MeshVideoNoteState, MeshMentions, attachMentionSuggest, setFieldMentions, fieldMentions, openMention, openSenderInfo, MeshAudioDevices,
-   MeshMediaLoad, MeshLocalCap, MeshSessionPush, MeshPartial, MeshDelivery, isSticker, stickerEl, stickerPreview, stickersChanged */
+   MeshMediaLoad, MeshLocalCap, MeshSessionPush, MeshPartial, MeshDelivery, isSticker, stickerEl, stickerPreview, stickersChanged,
+   MeshThreads, threadActionFor, threadParams, threadRootNow, threadHeadEl, updateThreadHead, threadSummaryRow, threadSepEl, threadReplyCount,
+   leaveThread, closeThread, loadThread, loadMoreThread, openThread, onThreadMessagesEvent, onMainMessagesInThread, markThreadRead,
+   scheduleThreadList, refreshThreadBadge, threadListNow, threadsSupported */
 
 /*
  * Oberfläche von MeshUp am Computer. Alle Daten kommen per RPC vom Handy (window.meshup.rpc);
@@ -25218,6 +26039,8 @@ const ICONS = {
   laptop: 'M20 18c1.1 0 1.99-.9 1.99-2L22 6c0-1.1-.9-2-2-2H4c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2H0v2h24v-2h-4zM4 6h16v10H4V6z',
   sticker: 'M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10l6-6V5a2 2 0 0 0-2-2zM5 5h14v9h-5v5H5z',
   devices: 'M4 6h18V4H4c-1.1 0-2 .9-2 2v11H0v3h14v-3H4V6zm19 2h-6c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h6c.55 0 1-.45 1-1V9c0-.55-.45-1-1-1zm-1 9h-4v-7h4v7z',
+  // Threads (threadview.js): zwei Sprechblasen wie Material „forum“.
+  thread: 'M21 6h-2v9H6v2c0 .55.45 1 1 1h11l4 4V7c0-.55-.45-1-1-1zm-4 6V3c0-.55-.45-1-1-1H3c-.55 0-1 .45-1 1v14l4-4h10c.55 0 1-.45 1-1z',
 };
 
 const LOGO =
@@ -25261,6 +26084,14 @@ const S = {
   hasMore: false,
   loadingMore: false,
   replyTo: null,
+  /**
+   * Offener Thread (threadview.js): {chat, root, rootMessage, main: {msgs, hasMore, anchor, replyTo}, loading} – solange er
+   * offen ist, stehen seine Antworten in msgs und die Haupt-Timeline in main. null = Haupt-Timeline.
+   */
+  thread: null,
+  /** Threads des offenen Chats vom Handy ({chat, threads}) und der Filter ihrer Liste (all | mine). */
+  threadList: null,
+  threadFilter: 'all',
   // Im Browser überstehen Entwürfe das Neuladen (src/web/api.js), am Computer bleiben sie im Speicher.
   drafts: api.drafts?.() ?? new Map(),
   /** Erwähnungen in den Entwürfen (mentionsuggest.js): Chat → [{id, start, length}], nur in dieser Sitzung. */
@@ -25659,13 +26490,55 @@ function senderOf(m) {
  * Nachricht des offenen Chats nach ID – über eine Tabelle, die je Stand von S.msgs (neues Array bei jeder Änderung) einmal
  * entsteht. Vorher suchte jede Zeile mit Zitat die ganze Liste ab (quadratisch).
  */
-const MSG_INDEX = { list: null, map: new Map() };
+const MSG_INDEX = { list: null, root: null, map: new Map() };
 function msgById(id) {
-  if (MSG_INDEX.list !== S.msgs) {
+  // Im Thread gehört die Wurzel dazu (sie steht oben in der Ansicht, nicht in S.msgs).
+  const root = S.thread?.rootMessage || null;
+  if (MSG_INDEX.list !== S.msgs || MSG_INDEX.root !== root) {
     MSG_INDEX.list = S.msgs;
+    MSG_INDEX.root = root;
     MSG_INDEX.map = new Map(S.msgs.map((m) => [m.id, m]));
+    if (root) MSG_INDEX.map.set(root.id, root);
   }
   return (id && MSG_INDEX.map.get(id)) || null;
+}
+
+/** Was die Ansicht gerade zeigt: im Thread die Wurzel samt Antworten, sonst die Haupt-Timeline (etwa fürs Vollbild). */
+function viewMessages() {
+  const root = S.thread?.rootMessage;
+  return root ? [root, ...S.msgs] : S.msgs;
+}
+
+/** Kennung der Ansicht: der Chat bzw. ein Thread darin – wechselt sie, baut der Verlauf neu auf. */
+function viewKey() {
+  return S.thread ? `${S.open}\n${S.thread.root}` : S.open;
+}
+
+/** Entwurf der Ansicht: Chat und jeder Thread darin haben ihren eigenen (threads.js). */
+function draftKey() {
+  return MeshThreads.draftKey(S.open, threadRootNow());
+}
+
+/**
+ * Haupt-Timeline des offenen Chats bearbeiten (fn synchron, ohne zu zeichnen) – auch, während ein Thread sie verdeckt: Dann
+ * steht sie für fn kurz in S.msgs und S.hasMore, danach wieder in S.thread.main.
+ */
+function withMain(fn) {
+  const th = S.thread;
+  if (!th) return fn();
+  const view = { msgs: S.msgs, hasMore: S.hasMore, loadingMore: S.loadingMore };
+  S.msgs = th.main.msgs;
+  S.hasMore = th.main.hasMore;
+  S.loadingMore = false;
+  try {
+    return fn();
+  } finally {
+    th.main.msgs = S.msgs;
+    th.main.hasMore = S.hasMore;
+    S.msgs = view.msgs;
+    S.hasMore = view.hasMore;
+    S.loadingMore = view.loadingMore;
+  }
 }
 
 /** Nachricht in die Mitte holen und kurz aufleuchten lassen. */
@@ -26400,13 +27273,13 @@ function renderConversation() {
     return;
   }
   // Derselbe Chat neu aufgebaut (Verbindung, Design …): Der Verlauf bleibt, wo er war. Ein anderer Chat steht an der
-  // gemerkten Stelle (S.restoreScroll) bzw. unten und blendet kurz ein.
-  const same = conv.dataset.chat === S.open;
+  // gemerkten Stelle (S.restoreScroll) bzw. unten und blendet kurz ein. Ein Thread (threadview.js) zählt als eigene Ansicht.
+  const same = conv.dataset.chat === viewKey();
   const oldList = document.getElementById('messages');
   const anchor = same ? scrollAnchor(oldList) : S.restoreScroll;
   S.restoreScroll = null;
-  conv.dataset.chat = S.open;
-  const head = h(
+  conv.dataset.chat = viewKey();
+  const head = S.thread ? threadHeadEl(chat) : h(
     'div',
     { class: 'conv-head' },
     h('button', { class: 'icon-btn conv-back', title: t('back_to_chats'), 'aria-label': t('back_to_chats'), onclick: () => closeChat() }, icon('back')),
@@ -26417,8 +27290,8 @@ function renderConversation() {
   );
   // Laufender Gruppenanruf: Hinweis mit „Beitreten“ (call.js).
   const join = h('div', { id: 'call-join' }, ...[joinBanner(chat)].filter(Boolean));
-  // Angepinnte Nachrichten (extras.js).
-  const pinBar = h('div', { class: 'pin-bar', id: 'pin-bar', hidden: true });
+  // Angepinnte Nachrichten (extras.js) – nicht im Thread.
+  const pinBar = S.thread ? null : h('div', { class: 'pin-bar', id: 'pin-bar', hidden: true });
   const messages = h('div', {
     class: `messages${S.app.connected ? '' : ' offline'}`,
     id: 'messages',
@@ -26438,7 +27311,9 @@ function renderConversation() {
   const list = h('div', { class: 'messages-wrap' }, messages, dayFloat, toBottom);
   // Geplante Nachrichten (extras.js): Hinweis über dem Eingabefeld.
   const schedBar = h('div', { class: 'sched-bar', id: 'sched-bar', hidden: true });
-  conv.replaceChildren(head, join, pinBar, list, h('div', { class: 'sending-card', id: 'sending-card', hidden: true }), schedBar, composer());
+  conv.replaceChildren(...[head, join, pinBar, list, h('div', { class: 'sending-card', id: 'sending-card', hidden: true }), schedBar, composer()].filter(Boolean));
+  conv.classList.toggle('in-thread', !!S.thread);
+  refreshThreadBadge();
   renderPinBar();
   renderScheduledBar();
   if (!conv.dataset.drop) {
@@ -26512,7 +27387,8 @@ function scrollAnchor(box) {
   if (followsEnd(box) || endGap(box) < 120) return { bottom: true };
   const top = box.getBoundingClientRect().top;
   for (const el of box.children) {
-    if (!el._key || !(el.classList.contains('msg') || el.classList.contains('system'))) continue;
+    // Die Wurzel oben im Thread bleibt stehen, wenn ältere Antworten unter ihr dazukommen – sie taugt nicht als Halt.
+    if (!el._key || !(el.classList.contains('msg') || el.classList.contains('system')) || el.classList.contains('thread-root')) continue;
     const r = el.getBoundingClientRect();
     if (r.bottom > top) return { key: el._key, offset: r.top - top };
   }
@@ -26546,6 +27422,12 @@ function updateConversationHead() {
   const conv = document.getElementById('conversation');
   const head = conv?.querySelector('.conv-head');
   if (!head) return;
+  if (S.thread) {
+    // Im Thread: „Thread“ mit dem Namen des Chats darunter (threadview.js).
+    updateThreadHead(currentChat());
+    refreshCallHead();
+    return;
+  }
   const who = head.querySelector('.who');
   // Nur bei Änderung (Name, tippt, Status) – die Chatliste kommt bei jedem Ereignis neu.
   const chat = currentChat();
@@ -27513,12 +28395,22 @@ function actionButtons(m) {
   }
   const reply = MeshNetCaps.allows(chat, 'reply') ? h('button', { title: t('reply') }, icon('reply')) : null;
   if (reply) reply.onclick = () => startReply(m);
-  return (m.outgoing ? [more, react, reply] : [reply, react, more]).filter(Boolean);
+  // Im Thread antworten bzw. Thread öffnen (Stufe 36, threadview.js) – neben „Antworten“ wie bei Element.
+  const action = threadActionFor(m);
+  const thread = action ? h('button', { title: action.label, 'aria-label': action.label }, icon('thread')) : null;
+  if (thread) {
+    thread.onclick = (e) => {
+      e.stopPropagation();
+      action.run();
+    };
+  }
+  return (m.outgoing ? [more, react, thread, reply] : [reply, thread, react, more]).filter(Boolean);
 }
 
 /** Zitat über einer Antwort; ein Klick springt zur zitierten Nachricht. null = keine Antwort. */
 function replyQuoteEl(m) {
-  if (!m.reply || m.deleted) return null;
+  // replyFallback (Stufe 36): replyTo ist nur der Rückfall für Geräte ohne Threads – kein Zitat (threads.js).
+  if (!MeshThreads.showsQuote(m) || m.deleted) return null;
   // Zitiertes Foto oder Video (wenn geladen): mit Vorschaubild und „🎥 Video“ statt „Datei“.
   const target = m.reply.id ? msgById(m.reply.id) : null;
   const thumb = quoteThumb(target);
@@ -27642,7 +28534,7 @@ function bigEmojiEl(m, count, showSender) {
 
 function plainText(m) {
   // Status-Antworten (story) zeigen ihr Status-Zitat in der Blase – auch eine reine Emoji-Reaktion auf einen Status.
-  return m.kind === KIND.TEXT && !m.deleted && !m.reply && !m.story && !m.forwarded && !m.link;
+  return m.kind === KIND.TEXT && !m.deleted && !MeshThreads.showsQuote(m) && !m.story && !m.forwarded && !m.link;
 }
 
 function groupable(m) {
@@ -27794,6 +28686,31 @@ function messageItems() {
   const ctx = rowContext(chat);
   const now = Date.now();
   const items = [];
+  const dayItem = (time) => {
+    const label = dayHeader(time);
+    return { key: `day:${new Date(time).toDateString()}`, sig: `${label}|${time}`, build: () => h('div', { class: 'day', role: 'heading', 'aria-level': '3', 'data-time': time }, h('span', {}, label)) };
+  };
+  // Im Thread (threadview.js) oben die Wurzel als volle Nachricht, darunter „N Antworten“ – ältere Antworten laden darunter.
+  const th = S.thread;
+  if (th) {
+    const r = th.rootMessage;
+    if (r) {
+      items.push(dayItem(r.time));
+      const base = JSON.stringify([ctx, 'root', statusless(r), volatileSig(r, now)]);
+      const build = () => {
+        const row = messageRow(r, null, true, group && !r.outgoing, group, directAvatars);
+        row.classList.add('thread-root');
+        return row;
+      };
+      items.push({ key: `troot:${r.id}`, base, sig: `${base}|${r.status}`, msg: r, time: r.time, build });
+    } else if (!th.loading) {
+      items.push({ key: 'troot-missing', sig: '', build: () => h('div', { class: 'system thread-root-missing' }, h('span', {}, t('thread_root_unavailable'))) });
+    }
+    if (r || !th.loading) {
+      const n = threadReplyCount();
+      items.push({ key: 'thread-sep', sig: String(n), build: () => threadSepEl(n) });
+    }
+  }
   if (S.hasMore) {
     items.push({
       key: 'load-more',
@@ -27801,17 +28718,16 @@ function messageItems() {
       build: () => h('div', { class: 'load-more', role: 'status', 'aria-label': S.loadingMore ? t('loading_older') : null }, S.loadingMore ? h('span', { class: 'spinner small' }) : null),
     });
   }
-  if (!S.msgs.length && S.loading === S.open) items.push({ key: 'skeleton', sig: '', build: messageSkeleton });
+  if (!S.msgs.length && (th ? th.loading : S.loading === S.open)) items.push({ key: 'skeleton', sig: '', build: messageSkeleton });
   let prev = null;
+  // Tag der Nachricht davor: im Thread die Wurzel (ihr Trenner steht schon oben).
+  const rootDay = th?.rootMessage ? th.rootMessage.time : null;
   const visualAlbum = (m) => m.album && !m.deleted && !isSticker(m) && (m.kind === KIND.IMAGE || (m.kind === KIND.FILE && isVideoFile(m)) || MeshImageFile.showsAsImage(m));
   for (let i = 0; i < S.msgs.length; i++) {
     const m = S.msgs[i];
-    const newDay = !prev || !sameDay(prev.time, m.time);
+    const newDay = prev ? !sameDay(prev.time, m.time) : rootDay == null || !sameDay(rootDay, m.time);
     // Trenner als Überschrift: Mit dem Bildschirmleser springt man von Tag zu Tag (statt der schwebenden Pille).
-    if (newDay) {
-      const label = dayHeader(m.time);
-      items.push({ key: `day:${new Date(m.time).toDateString()}`, sig: `${label}|${m.time}`, build: () => h('div', { class: 'day', role: 'heading', 'aria-level': '3', 'data-time': m.time }, h('span', {}, label)) });
-    }
+    if (newDay) items.push(dayItem(m.time));
     if (m.system) {
       items.push({ key: m.id, sig: JSON.stringify([m.text || '', m.time]), build: () => h('div', { class: 'system', 'data-time': m.time }, h('span', {}, m.text || '')) });
       prev = m;
@@ -27833,6 +28749,9 @@ function messageItems() {
     const target = m.reply?.id ? msgById(m.reply.id) : null;
     const base = JSON.stringify([ctx, first, gutter, list.map(statusless), target && statusless(target), volatileSig(m, now)]);
     items.push({ key: m.id, base, sig: `${base}|${last.status}`, msg: last, out: !!m.outgoing, text: m.text || '', time: m.time, build: () => messageRow(m, album, first, showSender, group, directAvatars) });
+    // Wurzel eines Threads in der Haupt-Timeline: die Zusammenfassung darunter (Stufe 36, threadview.js).
+    const root = th ? null : list.find((x) => MeshThreads.info(x));
+    if (root) items.push({ key: `ts:${root.id}`, sig: JSON.stringify([ctx, root.threadInfo, root.outgoing, group]), build: () => threadSummaryRow(root, group) });
     prev = last;
   }
   return items;
@@ -27870,8 +28789,9 @@ const MSG_KEEP = 240;
 function renderMessages(toBottom = false, { animate = false, restore = null, trim = true } = {}) {
   const box = document.getElementById('messages');
   if (!box) return;
-  if (MR.chat !== S.open) {
-    MR.chat = S.open;
+  // Je Ansicht (Chat bzw. Thread darin) eigene Zeilen.
+  if (MR.chat !== viewKey()) {
+    MR.chat = viewKey();
     MR.rows = new Map();
   }
   // Leere Liste (gerade aufgebaut): nichts zu messen – das erspart ein Layout des ganzen Gesprächs.
@@ -27982,8 +28902,11 @@ function mergeLatest(list) {
 const MSG_CACHE_CHATS = 30;
 const MSG_CACHE_MESSAGES = 200;
 
-/** Stand des offenen Chats merken, bevor er verlassen wird: Nachrichten, Leisten und die Stelle im Verlauf. */
-function rememberChat() {
+/**
+ * Stand des offenen Chats merken, bevor er verlassen wird: Nachrichten, Leisten und die Stelle im Verlauf. scroll: die Stelle,
+ * wenn der Verlauf gerade nicht zu sehen ist (war ein Thread offen, die gemerkte der Haupt-Timeline).
+ */
+function rememberChat(scroll = undefined) {
   const id = S.open;
   if (!id) return;
   S.msgCache.delete(id);
@@ -27994,7 +28917,7 @@ function rememberChat() {
     msgs = msgs.slice(-MSG_CACHE_MESSAGES);
     hasMore = true;
   }
-  S.msgCache.set(id, { msgs, hasMore, pins: S.pins, canPin: S.canPin, scheduled: S.scheduled, scroll: scrollAnchor(document.getElementById('messages')) });
+  S.msgCache.set(id, { msgs, hasMore, pins: S.pins, canPin: S.canPin, scheduled: S.scheduled, scroll: scroll !== undefined ? scroll : scrollAnchor(document.getElementById('messages')) });
   while (S.msgCache.size > MSG_CACHE_CHATS) S.msgCache.delete(S.msgCache.keys().next().value);
 }
 
@@ -28069,10 +28992,13 @@ async function openChat(id, { reopen = false } = {}) {
   }
   if (S.open !== id) {
     const input = document.getElementById('input');
-    if (S.open && input && !S.editing) saveDraftOf(S.open, input);
+    if (S.open && input && !S.editing) saveDraftOf(draftKey(), input);
     stopTyping();
     stopRecording(true);
-    rememberChat();
+    // Ein offener Thread (threadview.js) geht zu; gemerkt wird die Haupt-Timeline samt ihrer Stelle.
+    const th = leaveThread();
+    rememberChat(th ? th.main.anchor : undefined);
+    S.threadList = null;
     const cached = S.msgCache.get(id);
     S.open = id;
     S.msgs = cached?.msgs || [];
@@ -28093,29 +29019,40 @@ async function openChat(id, { reopen = false } = {}) {
   if (!S.app.connected) {
     if (S.loading === id) {
       S.loading = null;
-      renderMessages(true);
+      if (!S.thread) renderMessages(true);
     }
     return;
   }
+  // Liste der Threads (Stufe 36): für den Zähler im Menü und was in der Haupt-Timeline ungelesen ist.
+  if (threadsSupported()) scheduleThreadList(0);
   try {
     // Nicht vorn (neu verbunden, aus einer Benachrichtigung, Fenster dahinter): read: false – das Handy öffnet den Chat,
     // ohne ihn als gelesen zu markieren; das meldet markRead, sobald das Fenster vorn ist. Ohne neue Stufe: Ältere Handys
     // überlesen read und markieren wie bisher – deshalb öffnet reopenChat im Hintergrund gar nicht erst.
     const r = await api.rpc('open', { chat: id, limit: PAGE, ...(readingNow() ? {} : { read: false }) });
     if (S.open !== id) return;
-    const shown = S.msgs.length > 0;
     const first = S.loading === id;
     // Steht schon ein Verlauf da (gemerkt, erneut geöffnet) und ist die Antwort nur die neueste Seite: einsortieren –
-    // Älteres und die Stelle bleiben. Sonst (erstes Mal, ganzer kurzer Chat) gilt die Antwort.
-    if (shown && r.messages.length >= PAGE) {
-      mergeLatest(r.messages);
-      S.hasMore = true;
-    } else {
-      S.msgs = [...r.messages, ...MeshDelivery.stillPending(S.msgs, r.messages)];
-      S.hasMore = r.messages.length >= PAGE;
-    }
+    // Älteres und die Stelle bleiben. Sonst (erstes Mal, ganzer kurzer Chat) gilt die Antwort. Ist ein Thread offen, gilt
+    // sie der Haupt-Timeline dahinter.
+    const shown = withMain(() => {
+      const had = S.msgs.length > 0;
+      if (had && r.messages.length >= PAGE) {
+        mergeLatest(r.messages);
+        S.hasMore = true;
+      } else {
+        S.msgs = [...r.messages, ...MeshDelivery.stillPending(S.msgs, r.messages)];
+        S.hasMore = r.messages.length >= PAGE;
+      }
+      return had;
+    });
     S.loading = null;
     applyChatExtras(r);
+    if (S.thread) {
+      // Neu verbunden: Das Handy kennt den offenen Thread nicht mehr – noch einmal anfragen.
+      if (reopen) loadThread();
+      return;
+    }
     renderMessages(!shown);
     // Stand schon der Platzhalter da (Antwort brauchte länger), blendet der Verlauf statt seiner ein; sonst trägt das
     // Einblenden beim Wechsel.
@@ -28123,7 +29060,7 @@ async function openChat(id, { reopen = false } = {}) {
   } catch (e) {
     if (S.loading === id) {
       S.loading = null;
-      renderMessages(true);
+      if (!S.thread) renderMessages(true);
     }
     toast(errorText(e));
   }
@@ -28132,10 +29069,12 @@ async function openChat(id, { reopen = false } = {}) {
 function closeChat() {
   if (!S.open) return;
   const input = document.getElementById('input');
-  if (input && !S.editing) saveDraftOf(S.open, input);
+  if (input && !S.editing) saveDraftOf(draftKey(), input);
   stopTyping();
   stopRecording(true);
-  rememberChat();
+  const th = leaveThread();
+  rememberChat(th ? th.main.anchor : undefined);
+  S.threadList = null;
   S.editing = null;
   S.panel = null;
   S.open = null;
@@ -28172,6 +29111,8 @@ function syncNetWatch() {
 }
 
 async function loadMore() {
+  // Im Thread: ältere Antworten („threadMore“, threadview.js).
+  if (S.thread) return loadMoreThread();
   if (S.loadingMore || !S.hasMore || !S.open || !S.msgs.length || !S.app.connected) return;
   S.loadingMore = true;
   // Ladekreis oben (gleiche Höhe wie ohne – nichts verschiebt sich).
@@ -28202,12 +29143,29 @@ let lastSeen = { chat: null, at: 0 };
 function markRead(seen = false) {
   const chat = currentChat();
   if (!chat || !S.app.connected || !S.focused) return;
-  if (chat.unread === 0) {
+  // Im Thread nur ihn (threadview.js).
+  if (S.thread) return markThreadRead(seen);
+  // Stufe 36: chat.unread zählt die Thread-Antworten mit – den Chat ansehen meldet nur die Haupt-Timeline gelesen. Was davon
+  // in Threads ungelesen ist, sagt die Liste der Threads; fehlt sie oder ist sie älter als der Zähler, erst neu holen
+  // (refreshThreadList ruft dann wieder). Ungelesenes in Threads: kein „gesehen“ ohne Neues in der Haupt-Timeline – ein
+  // Handy ohne main markierte sonst die Threads mit.
+  let unread = chat.unread;
+  if (threadsSupported() && !chat.broadcast) {
+    const list = S.threadList?.chat === chat.id ? S.threadList : null;
+    if (!list?.threads || list.unread !== (Number(chat.unread) || 0)) {
+      scheduleThreadList(0);
+      return;
+    }
+    unread = MeshThreads.mainUnread(chat.unread, list.threads);
+    if (unread === 0 && MeshThreads.unread(list.threads) > 0) return;
+  }
+  if (unread === 0) {
     const now = Date.now();
     if (!seen || (lastSeen.chat === chat.id && now - lastSeen.at < 5000)) return;
     lastSeen = { chat: chat.id, at: now };
   }
-  api.rpc('read', { chat: chat.id }).catch(() => {});
+  // main: nur die Haupt-Timeline (ein Handy, das das nicht kennt, markiert den ganzen Chat – wie „read“ ohne root).
+  api.rpc('read', { chat: chat.id, ...(threadsSupported() && !chat.broadcast ? { main: true } : {}) }).catch(() => {});
 }
 
 // ------------------------------------------------------------------ Eingabe
@@ -28216,7 +29174,7 @@ function composer() {
   return h('div', { class: 'composer', id: 'composer' });
 }
 
-/** Entwurf des Chats samt seinen Erwähnungen merken. */
+/** Entwurf des Chats (bzw. eines Threads darin, draftKey) samt seinen Erwähnungen merken. */
 function saveDraftOf(chat, input) {
   S.drafts.set(chat, input.value);
   const mentions = fieldMentions(input);
@@ -28289,7 +29247,7 @@ function renderComposer() {
   const voiceFeature = chat?.network ? 'netMedia' : 'voice';
   // Was die Eingabezeile bestimmt. Bleibt es gleich (neuer Stand vom Handy, Antworten, Abbrechen …), bleibt das Feld
   // stehen – mit Fokus, Cursor, Rückgängig und angefangener Eingabe (IME); nur die Leiste darüber wechselt.
-  const rowSig = JSON.stringify([S.open, connected, recording, S.editing?.id ?? null, canUse(mediaFeature), lockTitle(mediaFeature, ''), canUse(voiceFeature), lockTitle(voiceFeature, ''), MeshNetCaps.signature(chat)]);
+  const rowSig = JSON.stringify([S.open, threadRootNow(), connected, recording, S.editing?.id ?? null, canUse(mediaFeature), lockTitle(mediaFeature, ''), canUse(voiceFeature), lockTitle(voiceFeature, ''), MeshNetCaps.signature(chat)]);
   const topSig = recording ? null : JSON.stringify(S.editing ? ['edit', S.editing.id, S.editing.text] : S.replyTo ? ['reply', S.replyTo.id, S.replyTo.outgoing, S.replyTo.sender, replyText(S.replyTo), S.replyTo.kind] : null);
   const oldTop = box.querySelector(':scope > .reply-bar:not(.leaving)');
   if (box._row === rowSig && box.querySelector(recording ? '.compose-row.recording' : '#input')) {
@@ -28316,7 +29274,7 @@ function renderComposer() {
   const input = h('textarea', {
     id: 'input',
     rows: 1,
-    placeholder: connected ? t('message_placeholder') : t('composer_waiting'),
+    placeholder: connected ? (S.thread ? t('thread_placeholder') : t('message_placeholder')) : t('composer_waiting'),
     disabled: !connected,
     oninput: (e) => {
       autosize(e.target);
@@ -28347,10 +29305,10 @@ function renderComposer() {
       }
     },
   });
-  input.value = S.editing ? S.editing.text || '' : S.drafts.get(S.open) || '';
+  input.value = S.editing ? S.editing.text || '' : S.drafts.get(draftKey()) || '';
   // Erwähnungen (mentionsuggest.js): wandern beim Tippen mit; „@“ zeigt in Gruppen die Mitglieder – vor den „:“-Vorschlägen,
   // damit ihre Tasten zuerst dort ankommen.
-  setFieldMentions(input, S.editing ? editMentionsOf(S.editing) : S.draftMentions.get(S.open));
+  setFieldMentions(input, S.editing ? editMentionsOf(S.editing) : S.draftMentions.get(draftKey()));
   attachMentionSuggest(input, {
     box: () => input.closest('.compose-box') || input,
     chat: () => mentionChatOf(currentChat()),
@@ -28495,7 +29453,7 @@ function composerChanged() {
   const input = document.getElementById('input');
   const action = document.getElementById('compose-action');
   if (!input || !action) return;
-  if (S.open && !S.editing) saveDraftOf(S.open, input);
+  if (S.open && !S.editing) saveDraftOf(draftKey(), input);
   // Ein Netz ohne Sprachnachrichten (netcaps.js): immer der Senden-Knopf statt des Mikrofons.
   const ready = !!S.editing || !!input.value.trim() || !MeshNetCaps.allows(currentChat(), 'voice');
   action.classList.toggle('ready', ready);
@@ -28519,7 +29477,8 @@ function openAttachMenu(anchor) {
     // Umfragen nicht an Broadcast-Listen (abgestimmt würde in jedem Einzelchat für sich); in Netz-Chats ab Stufe 12, ohne Laufzeit.
     chat?.broadcast || !MeshNetCaps.allows(chat, 'poll') ? null : chat?.network ? lockedItem('poll', t('poll'), 'netPolls', () => pollDialog()) : item('poll', t('poll'), () => pollDialog()),
     // Bitte um den Live-Standort: nur in Einzelchats; mit älterer App auf dem Handy gesperrt (Stufe 7).
-    canRequestLiveLocation() && !currentChat()?.network ? lockedItem('place', t('locreq_request'), 'locationRequest', () => requestLiveLocation()) : null,
+    // Nicht im Thread – die Bitte gehört in den Chat selbst.
+    canRequestLiveLocation() && !currentChat()?.network && !S.thread ? lockedItem('place', t('locreq_request'), 'locationRequest', () => requestLiveLocation()) : null,
   );
   placeNear(menu, anchor, true);
 }
@@ -28573,25 +29532,28 @@ async function send() {
   if (!text) return;
   const chat = S.open;
   const replyTo = S.replyTo?.id || null;
+  // Im Thread (Stufe 36): thread = Wurzel; den Rückfall für Geräte ohne Threads setzt das Handy selbst.
+  const thread = threadRootNow();
+  const draft = draftKey();
   input.value = '';
   setFieldMentions(input, []);
   autosize(input);
-  S.drafts.delete(chat);
-  S.draftMentions.delete(chat);
+  S.drafts.delete(draft);
+  S.draftMentions.delete(draft);
   S.replyTo = null;
   stopTyping();
   closeFloating();
   // Sofort anzeigen; die echte Nachricht kommt gleich mit dem nächsten Ereignis vom Handy.
-  S.msgs = [...S.msgs, { id: `pending-${Date.now()}`, outgoing: true, sender: t('you'), senderKey: '', kind: KIND.TEXT, text, time: Date.now(), status: STATUS.PENDING, reactions: [] }];
+  S.msgs = [...S.msgs, { id: `pending-${Date.now()}`, outgoing: true, sender: t('you'), senderKey: '', kind: KIND.TEXT, text, time: Date.now(), status: STATUS.PENDING, reactions: [], ...(thread ? { thread } : {}) }];
   renderComposer();
   renderMessages(true, { animate: true });
   try {
     // Stufe 21: mit Erwähnungen; ältere Handys überlesen sie und senden nur den Text.
-    await api.rpc('send', { chat, text, replyTo, ...(mentions.length ? { mentions } : {}) });
+    await api.rpc('send', { chat, text, replyTo, ...threadParams(thread), ...(mentions.length ? { mentions } : {}) });
   } catch (e) {
     toast(t('send_failed', { error: errorText(e) }));
     S.msgs = S.msgs.filter((m) => !(m.id.startsWith('pending-') && m.text === text));
-    if (S.open === chat) {
+    if (S.open === chat && threadRootNow() === thread) {
       const box = document.getElementById('input');
       if (box) {
         box.value = text;
@@ -28622,9 +29584,12 @@ function onChats(chats, lockedHint) {
     const line = prefs.preview ? plainPreview(c.lastText, c.lastKind) || t('new_message') : t('new_message');
     // Erwähnt (Stufe 21): „@“ davor – so meldet sich auch ein stummer Chat (notifyrules.js).
     const body = c.mention ? t('mention_notify', { text: line }) : line;
-    api.notify({ title, body, chat: c.id, key, avatarId: c.avatarId || null });
+    // Stufe 36: Steht die Nachricht in einem Thread, öffnet ein Klick ihn (threads.js lastThread).
+    const thread = MeshThreads.lastThread(c);
+    api.notify({ title, body, chat: c.id, key, avatarId: c.avatarId || null, ...(thread ? { thread } : {}) });
   }
   api.badge(r.badge);
+  const unreadBefore = S.chats.find((c) => c.id === S.open)?.unread;
   S.chats = chats;
   S.chatsLoaded = true;
   // Stufe 34: Der offene Chat ist nicht mehr in der Liste (am Handy gesperrt bzw. gelöscht) – zu.
@@ -28637,6 +29602,8 @@ function onChats(chats, lockedHint) {
   });
   MeshBoot.done();
   syncNetWatch();
+  // Neues bzw. Gelesenes im offenen Chat: Die Liste der Threads (Zähler, Ungelesenes der Haupt-Timeline) ist alt.
+  if (S.open && threadsSupported() && currentChat()?.unread !== unreadBefore) scheduleThreadList();
   if (S.open && S.focused && currentChat()?.unread > 0) markRead();
 }
 
@@ -28706,11 +29673,20 @@ function onEvent(m) {
     // Neue Verbindung zum Handy (vor ihrem ersten Ereignis): Die nächste Chatliste ist der Rückstau.
     S.notifier.connected(m.since);
     stickersChanged();
+  } else if (m.e === 'threadMessages') {
+    // Stufe 36: der offene Thread (threadview.js).
+    onThreadMessagesEvent(m);
+  } else if (m.e === 'messages' && m.chat === S.open && S.thread) {
+    // Haupt-Timeline hinter dem offenen Thread (threadview.js).
+    onMainMessagesInThread(m);
   } else if (m.e === 'messages' && m.chat === S.open) {
+    const threadsBefore = threadsSupported() ? MeshThreads.signature(S.msgs) : null;
     // Stufe 28: nur geänderte Nachrichten und die gelöschten (partial.js); sonst die neueste Seite.
     if (m.partial) S.msgs = MeshPartial.messages(S.msgs, m.messages, m.removed, MeshDelivery.stillPending);
     else mergeLatest(m.messages);
     S.loading = null;
+    // Neue Antworten in einem Thread (threadInfo an der Wurzel): Liste der Threads nachziehen.
+    if (threadsBefore != null && MeshThreads.signature(S.msgs) !== threadsBefore) scheduleThreadList();
     // Im Hintergrund nur der Stand; gezeichnet wird beim Sichtbarwerden (mit den Leisten des letzten Ereignisses).
     whenShown('messages', () => {
       // Inzwischen ein anderer Chat offen (aus einer Benachrichtigung): Dessen Stand kommt mit „open“.
@@ -28794,6 +29770,8 @@ function onState(st) {
     S.lockedHint = false;
     S.chatsLoaded = false;
     S.open = null;
+    S.thread = null;
+    S.threadList = null;
     S.msgs = [];
     S.msgCache.clear();
     CL.rows.clear();
@@ -28854,6 +29832,9 @@ document.addEventListener('keydown', (e) => {
       renderComposer();
     } else if (S.panel) {
       closePanel();
+    } else if (S.thread) {
+      // Aus dem Thread zurück in den Chat (threadview.js).
+      closeThread();
     } else if (S.sideMode === 'settings' && S.settingsPage) {
       S.settingsPage = null;
       renderSidebar();
@@ -28886,7 +29867,14 @@ setInterval(() => {
   api.onState(onState);
   api.onEvent(onEvent);
   api.onTransfer(onTransfer);
-  api.onOpenChat((id) => openChat(id));
+  // Aus einer Benachrichtigung: Chat-ID bzw. {chat, thread} – eine Thread-Nachricht öffnet ihren Thread (Stufe 36).
+  api.onOpenChat((v) => {
+    const target = MeshThreads.openTarget(v);
+    if (!target) return;
+    if (target.thread && threadsSupported()) openThread(target.chat, target.thread);
+    else if (S.thread && S.open === target.chat) closeThread();
+    else openChat(target.chat);
+  });
   api.onFocus((focused) => {
     S.focused = focused;
     if (focused) onPageShown();

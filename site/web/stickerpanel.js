@@ -1,9 +1,9 @@
-/*! MeshUp im Browser 0.1.0+7a90b7d7 – nachgeladen */
+/*! MeshUp im Browser 0.1.0+db474045 – nachgeladen */
 
 // ---- src/renderer/stickerpanel.js ----
 'use strict';
 /* global api, S, h, icon, t, toast, errorText, closeFloating, placeNear, overlayRoot, renderComposer, setImageSource, loadMedia, cachedMedia, fetchMedia, KIND, MeshMediaLoad,
-   MeshLazy, MeshEmoji, MeshStickerMask, MeshStickerEditor, MeshStickerView, stickerPreview, menuButton, b64ToBlob, lottie */
+   MeshLazy, MeshEmoji, MeshStickerMask, MeshStickerEditor, MeshStickerView, stickerPreview, menuButton, b64ToBlob, lottie, threadParams, threadRootNow */
 
 /*
  * Sticker am Computer, nachgeladen (renderer/lazy.js, Teil „stickers“) – wie bei WhatsApp. Im Start steht nur sticker.js
@@ -242,13 +242,14 @@ const MeshStickerPanel = (() => {
     });
   }
 
-  /** Sticker senden: in den offenen Chat, als Antwort, wenn eine offen ist. */
+  /** Sticker senden: in den offenen Chat (bzw. Thread, Stufe 36), als Antwort, wenn eine offen ist. */
   async function send(s) {
     const chat = S.open;
     if (!chat) return;
     const replyTo = S.replyTo?.id || null;
+    const thread = threadRootNow();
     try {
-      await api.rpc('stickerSend', { chat, sticker: s.id, replyTo });
+      await api.rpc('stickerSend', { chat, sticker: s.id, replyTo, ...threadParams(thread) });
       if (replyTo && S.replyTo?.id === replyTo && S.open === chat) {
         S.replyTo = null;
         renderComposer();
