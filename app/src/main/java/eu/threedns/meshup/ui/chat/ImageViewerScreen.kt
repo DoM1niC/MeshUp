@@ -175,6 +175,14 @@ fun ImageViewerContent(path: String, title: String, messageId: String?) {
                             },
                         )
                     }
+                    // Motiv ausschneiden: Sticker aus diesem Foto (Sticker-Editor) – nicht aus „Einmal ansehen“ und keinem Sticker.
+                    if (gif == null && (viewer == null || !eu.threedns.meshup.data.ChatRepository.isViewOnce(viewer.message) && viewer.message.sticker == null)) {
+                        add(
+                            stringResource(R.string.sticker_cut_out) to {
+                                nav.open(eu.threedns.meshup.ui.nav.StickerEditor(android.net.Uri.fromFile(java.io.File(path)).toString(), viewer?.message?.conversationId))
+                            },
+                        )
+                    }
                     add(stringResource(R.string.chat_details) to { details = true })
                 },
                 modifier = Modifier.align(Alignment.TopCenter),

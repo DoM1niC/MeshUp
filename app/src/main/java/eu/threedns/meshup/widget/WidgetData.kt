@@ -122,7 +122,9 @@ object WidgetTexts {
         if (row.lastDeleted == true) {
             return texts.get(if (row.lastOutgoing == true) R.string.home_you_deleted_message else R.string.home_message_deleted)
         }
-        val body = when (kind) {
+        val body = if (row.lastSticker != null) {
+            eu.threedns.meshup.data.Stickers.label(eu.threedns.meshup.data.Stickers.decode(row.lastSticker), texts.get(R.string.sticker_label))
+        } else when (kind) {
             // Text und Bildunterschriften ohne Markierungszeichen der Formatierung (Widgets können nicht formatieren).
             MessageKind.IMAGE -> "📷 " + (row.lastText?.let(eu.threedns.meshup.util.TextFormat::plain) ?: texts.get(R.string.home_photo))
             MessageKind.VOICE -> "🎤 " + texts.get(R.string.home_voice_message)

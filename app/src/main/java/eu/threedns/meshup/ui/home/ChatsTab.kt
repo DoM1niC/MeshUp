@@ -542,6 +542,7 @@ private fun Preview(row: ChatListRow) {
     }
     val icon = when {
         row.lastDeleted == true -> null
+        row.lastSticker != null -> eu.threedns.meshup.ui.chat.StickerIcon
         row.lastKind == MessageKind.IMAGE -> Icons.Filled.Photo
         row.lastKind == MessageKind.VOICE && row.lastRadio == true -> Icons.Outlined.SettingsInputAntenna
         row.lastKind == MessageKind.VOICE -> Icons.Filled.Mic
@@ -561,6 +562,8 @@ private fun Preview(row: ChatListRow) {
     }
     val text = when {
         row.lastDeleted == true -> stringResource(if (row.lastOutgoing == true) R.string.home_you_deleted_message else R.string.home_message_deleted)
+        // Sticker: „😀 Sticker“ (das Symbol steht davor).
+        row.lastSticker != null -> eu.threedns.meshup.data.Stickers.label(eu.threedns.meshup.data.Stickers.decode(row.lastSticker), stringResource(R.string.sticker_label))
         row.lastKind == MessageKind.IMAGE -> row.lastText ?: stringResource(R.string.home_photo)
         row.lastKind == MessageKind.VOICE && row.lastRadio == true -> stringResource(R.string.radio_badge)
         row.lastKind == MessageKind.VOICE -> stringResource(R.string.home_voice_message)

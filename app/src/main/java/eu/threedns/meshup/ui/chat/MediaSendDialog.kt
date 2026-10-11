@@ -164,6 +164,8 @@ fun MediaSendDialog(
     mentionPeople: Map<String, MentionPerson>? = null,
     /** „Senden planen“ (langer Druck auf Senden): Teile, Stufe, „Einmal ansehen“ und Zeitpunkt; null = nicht anbieten. */
     onSchedule: ((items: List<PendingMedia>, quality: MediaQuality, viewOnce: Boolean, at: Long) -> Unit)? = null,
+    /** „Als Sticker“: dieses Foto im Sticker-Editor freistellen (nur bei einem einzelnen Foto); null = nicht anbieten. */
+    onSticker: ((PendingMedia) -> Unit)? = null,
 ) {
     var quality by remember { mutableStateOf(initialQuality) }
     var viewOnceChosen by remember { mutableStateOf(initialViewOnce) }
@@ -273,6 +275,9 @@ fun MediaSendDialog(
             ) {
                 OverlayIconButton(Icons.Filled.Close, stringResource(R.string.chat_cancel), onClick = onDismiss)
                 Spacer(Modifier.weight(1f))
+                if (!current.video && items.size == 1 && onSticker != null) {
+                    OverlayIconButton(StickerIcon, stringResource(R.string.sticker_as_sticker)) { onSticker(current) }
+                }
                 if (!current.video) {
                     OverlayIconButton(Icons.Filled.CropRotate, stringResource(R.string.photo_edit_open)) { editing = current }
                 } else if ((info?.durationMs ?: 0L) > 0) {

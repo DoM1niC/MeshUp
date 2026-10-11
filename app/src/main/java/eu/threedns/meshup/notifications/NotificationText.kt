@@ -42,7 +42,9 @@ internal fun notificationText(text: String, mentions: List<Mention> = emptyList(
  * Worauf jemand reagiert hat – für „Laura hat mit ❤️ auf „…“ reagiert“: Text ohne Markierungszeichen der Formatierung bzw.
  * die Art der Nachricht (Foto, Sprachnachricht …). MeshUp- und Netz-Chats gleich.
  */
-internal fun reactionPreview(m: eu.threedns.meshup.data.db.MessageEntity): String = when (m.kind) {
+internal fun reactionPreview(m: eu.threedns.meshup.data.db.MessageEntity): String = if (m.sticker != null) {
+    eu.threedns.meshup.data.Stickers.label(eu.threedns.meshup.data.Stickers.decode(m.sticker), eu.threedns.meshup.util.Strings.get(eu.threedns.meshup.R.string.sticker_label))
+} else when (m.kind) {
     eu.threedns.meshup.data.db.MessageKind.IMAGE -> m.text?.let(TextFormat::plain) ?: eu.threedns.meshup.util.Strings.get(eu.threedns.meshup.R.string.data_photo)
     eu.threedns.meshup.data.db.MessageKind.VOICE -> eu.threedns.meshup.util.Strings.get(eu.threedns.meshup.R.string.data_voice_message)
     eu.threedns.meshup.data.db.MessageKind.LOCATION -> eu.threedns.meshup.util.Strings.get(eu.threedns.meshup.R.string.data_location)

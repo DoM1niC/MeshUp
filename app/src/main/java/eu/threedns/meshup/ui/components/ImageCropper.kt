@@ -27,7 +27,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -60,19 +63,36 @@ enum class CropShape(val aspect: Float, val circle: Boolean, @StringRes val titl
     BANNER(3f, false, R.string.crop_title_banner),
     /** Hochformat wie der Bildschirm (für den Chat-Hintergrund). */
     WALLPAPER(0.5f, false, R.string.crop_title_wallpaper),
+    /** Sticker (ui.chat.StickerEditorScreen): quadratisch oder – mit `free` – frei aufziehbar. */
+    STICKER(1f, false, R.string.crop_title_sticker),
 }
 
 /**
  * Zuschneiden per Geste: Bild verschieben und mit zwei Fingern zoomen, der
  * Rahmen bleibt fest (Kreis fürs Profilbild, 3:1 fürs Banner). Doppeltippen
  * setzt zurück, der Knopf unten dreht um 90°.
+ *
+ * Mit [free] (Sticker) lässt sich der Rahmen an seinen Ecken frei aufziehen; ein Schalter stellt auf quadratisch zurück.
+ * [onRegion] bekommt statt des fertigen Bilds die Zahl der Vierteldrehungen im Uhrzeigersinn und den Ausschnitt im gedrehten
+ * Bild – so lässt sich derselbe Schnitt auf weitere Ebenen anwenden (etwa die Maske eines Stickers).
  */
 @Composable
-fun ImageCropper(source: Bitmap, shape: CropShape, onCancel: () -> Unit, onDone: (Bitmap) -> Unit) {
+fun ImageCropper(
+    source: Bitmap,
+    shape: CropShape,
+    onCancel: () -> Unit,
+    onDone: (Bitmap) -> Unit,
+    free: Boolean = false,
+    onRegion: ((turns: Int, region: android.graphics.Rect) -> Unit)? = null,
+) {
     var bitmap by remember(source) { mutableStateOf(source) }
+    var turns by remember(source) { mutableIntStateOf(0) }
     val image = remember(bitmap) { bitmap.asImageBitmap() }
     var scale by remember(bitmap) { mutableFloatStateOf(0f) }
     var offset by remember(bitmap) { mutableStateOf(Offset.Zero) }
+    // Frei aufgezogener Rahmen (nur mit [free]); null = Standardrahmen aus dem Seitenverhältnis.
+    var customFrame by remember(bitmap) { mutableStateOf<Rect?>(null) }
+    var square by remember { mutableStateOf(!free) }
     // Rahmen wird beim Layout berechnet; kein State, sonst schreibt die Komposition in sich selbst.
     val frameRef = remember { FrameRef() }
     val density = LocalDensity.current
@@ -106,13 +126,15 @@ fun ImageCropper(source: Bitmap, shape: CropShape, onCancel: () -> Unit, onDone:
             val margin = with(density) { 24.dp.toPx() }
             val w = constraints.maxWidth.toFloat()
             val h = constraints.maxHeight.toFloat()
+            // Frei: anfangs im Seitenverhältnis des Bilds, sonst in dem der Form.
+            val aspect = if (free && !square) bitmap.width.toFloat() / bitmap.height else shape.aspect
             var fw = w - 2 * margin
-            var fh = fw / shape.aspect
+            var fh = fw / aspect
             if (fh > h - 2 * margin) {
                 fh = h - 2 * margin
-                fw = fh * shape.aspect
+                fw = fh * aspect
             }
-            val f = Rect(Offset((w - fw) / 2, (h - fh) / 2), Size(fw, fh))
+            val f = customFrame?.takeIf { free && !square } ?: Rect(Offset((w - fw) / 2, (h - fh) / 2), Size(fw, fh))
             frameRef.rect = f
             // Gedreht: neuer Rahmen – Zoom und Lage in Pixeln passten nicht mehr, also neu einpassen.
             LaunchedEffect(fw, fh) {
@@ -121,9 +143,42 @@ fun ImageCropper(source: Bitmap, shape: CropShape, onCancel: () -> Unit, onDone:
             }
             val current = if (scale == 0f) minScale(f) else scale
 
+            val handle = with(density) { 36.dp.toPx() }
+            val minSide = with(density) { 56.dp.toPx() }
             Box(
                 Modifier
                     .fillMaxSize()
+                    .pointerInput(bitmap, free, square) {
+                        if (!free || square) return@pointerInput
+                        // Ecke anfassen und ziehen: Rahmen aufziehen (die Geste gehört dann nicht dem Verschieben).
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val fr = frameRef.rect
+                            val corners = listOf(fr.topLeft, fr.topRight, fr.bottomLeft, fr.bottomRight)
+                            val corner = corners.indexOfFirst { (it - down.position).getDistance() <= handle }
+                            if (corner < 0) return@awaitEachGesture
+                            down.consume()
+                            var rect = fr
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) break
+                                val p = Offset(change.position.x.coerceIn(margin / 2, w - margin / 2), change.position.y.coerceIn(margin / 2, h - margin / 2))
+                                rect = when (corner) {
+                                    0 -> Rect(min(p.x, rect.right - minSide), min(p.y, rect.bottom - minSide), rect.right, rect.bottom)
+                                    1 -> Rect(rect.left, min(p.y, rect.bottom - minSide), max(p.x, rect.left + minSide), rect.bottom)
+                                    2 -> Rect(min(p.x, rect.right - minSide), rect.top, rect.right, max(p.y, rect.top + minSide))
+                                    else -> Rect(rect.left, rect.top, max(p.x, rect.left + minSide), max(p.y, rect.top + minSide))
+                                }
+                                customFrame = rect
+                                // Das Bild muss den Rahmen weiter ganz füllen.
+                                val min = minScale(rect)
+                                if (scale != 0f && scale < min) scale = min
+                                offset = clamp(offset, if (scale == 0f) min else scale, rect)
+                                change.consume()
+                            }
+                        }
+                    }
                     .pointerInput(bitmap) {
                         detectTransformGestures { _, pan, zoom, _ ->
                             val fr = frameRef.rect
@@ -167,18 +222,34 @@ fun ImageCropper(source: Bitmap, shape: CropShape, onCancel: () -> Unit, onDone:
                             val x = f.left + f.width * i / 3
                             drawLine(Color.White.copy(alpha = 0.35f), Offset(x, f.top), Offset(x, f.bottom), 1.dp.toPx())
                         }
+                        // Frei: Griffe an den Ecken.
+                        if (free && !square) {
+                            listOf(f.topLeft, f.topRight, f.bottomLeft, f.bottomRight).forEach { drawCircle(Color.White, 7.dp.toPx(), it) }
+                        }
                     }
                 }
             }
         }
         Text(
-            stringResource(R.string.crop_hint),
+            stringResource(if (free && !square) R.string.crop_hint_free else R.string.crop_hint),
             color = Color.White.copy(alpha = 0.7f),
             fontSize = 13.sp,
             modifier = Modifier
                 .align(Alignment.CenterHorizontally)
                 .padding(8.dp),
         )
+        if (free) {
+            Row(Modifier.align(Alignment.CenterHorizontally), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(false to R.string.crop_free, true to R.string.crop_square).forEach { (sq, label) ->
+                    TextButton(onClick = {
+                        square = sq
+                        customFrame = null
+                        scale = 0f
+                        offset = Offset.Zero
+                    }) { Text(stringResource(label), color = if (square == sq) MeshTheme.accent.a300 else Color.White) }
+                }
+            }
+        }
         Row(
             Modifier
                 .fillMaxWidth()
@@ -189,6 +260,7 @@ fun ImageCropper(source: Bitmap, shape: CropShape, onCancel: () -> Unit, onDone:
             TextButton(onClick = onCancel) { Text(stringResource(R.string.crop_cancel), color = Color.White) }
             IconButton(onClick = {
                 bitmap = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, Matrix().apply { postRotate(90f) }, true)
+                turns = (turns + 1) % 4
             }) {
                 Icon(Icons.AutoMirrored.Filled.RotateRight, stringResource(R.string.crop_rotate), tint = Color.White)
             }
@@ -203,7 +275,7 @@ fun ImageCropper(source: Bitmap, shape: CropShape, onCancel: () -> Unit, onDone:
                 val sy = ((f.top - imageTop) / sc).roundToInt().coerceIn(0, bitmap.height - 1)
                 val sw = min((f.width / sc).roundToInt(), bitmap.width - sx).coerceAtLeast(1)
                 val sh = min((f.height / sc).roundToInt(), bitmap.height - sy).coerceAtLeast(1)
-                onDone(Bitmap.createBitmap(bitmap, sx, sy, sw, sh))
+                if (onRegion != null) onRegion(turns, android.graphics.Rect(sx, sy, sx + sw, sy + sh)) else onDone(Bitmap.createBitmap(bitmap, sx, sy, sw, sh))
             }) { Text(stringResource(R.string.crop_done), color = MeshTheme.accent.a300) }
         }
     }

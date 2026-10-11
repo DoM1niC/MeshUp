@@ -625,6 +625,9 @@ fun MessageItem(
                 CompositionLocalProvider(LocalPendingTap provides actions.onPending) {
                     if (emojis > 0) {
                         BigEmoji(row, emojis, showSender)
+                    } else if (isSticker(m)) {
+                        // Sticker: ohne Blase, durchsichtig auf dem Hintergrund (StickerViews).
+                        StickerBubble(row, showSender, myKey, actions, file)
                     } else if (isVideoNote(row)) {
                         // Videonotiz: runder Kreis ohne Blase (VideoNoteBubble).
                         VideoNoteBubble(row, showSender, myKey, actions, file, transfer, videoNotes)
@@ -1195,6 +1198,8 @@ internal fun Quote(row: MessageRow, myKey: String, outgoing: Boolean, onClick: (
                 else -> eu.threedns.meshup.data.ViewOnce.Kind.PHOTO
             },
         )
+        // Sticker: „😀 Sticker“ statt „Foto“.
+        row.replySticker != null -> eu.threedns.meshup.data.Stickers.label(eu.threedns.meshup.data.Stickers.decode(row.replySticker), stringResource(R.string.sticker_label))
         row.replyKind == MessageKind.IMAGE -> "📷 " + (row.replyText ?: stringResource(R.string.chat_photo))
         row.replyKind == MessageKind.VOICE -> "🎤 " + stringResource(R.string.chat_voice_message)
         row.replyKind == MessageKind.LOCATION -> "📍 " + stringResource(R.string.chat_location)
@@ -1230,7 +1235,13 @@ internal fun Quote(row: MessageRow, myKey: String, outgoing: Boolean, onClick: (
             val format = formatsText(row.replyKind) && row.replyDeleted != true && !replyViewOnce
             Text(previewText(preview, format), color = colors.metaIn, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        if (row.replyKind == MessageKind.IMAGE && row.replyMediaPath != null && !replyViewOnce) {
+        if (row.replySticker != null && row.replyMediaPath != null && row.replyDeleted != true) {
+            // Sticker im Zitat: ganz und durchsichtig, nicht beschnitten.
+            val thumb = rememberLocalImage(row.replyMediaPath, 160)
+            if (thumb != null) {
+                Image(thumb, null, contentScale = ContentScale.Fit, modifier = Modifier.align(Alignment.CenterVertically).padding(2.dp).size(48.dp))
+            }
+        } else if (row.replyKind == MessageKind.IMAGE && row.replyMediaPath != null && !replyViewOnce) {
             val thumb = rememberLocalImage(row.replyMediaPath, 160, exact = true)
             if (thumb != null) {
                 Image(thumb, null, contentScale = ContentScale.Crop, modifier = Modifier.size(52.dp))

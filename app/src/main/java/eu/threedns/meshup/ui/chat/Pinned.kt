@@ -164,6 +164,7 @@ private fun PinSegments(count: Int, current: Int) {
 @Composable
 fun pinPreview(row: PinnedRow): String {
     val m = row.message
+    if (m.sticker != null) return stickerLine(m)
     return when (m.kind) {
         MessageKind.IMAGE -> "📷 " + (m.text ?: stringResource(R.string.chat_photo))
         MessageKind.VOICE -> "🎤 " + stringResource(R.string.chat_voice_message_duration, Format.duration(m.mediaDuration))

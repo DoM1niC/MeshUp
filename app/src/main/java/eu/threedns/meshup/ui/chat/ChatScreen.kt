@@ -321,6 +321,9 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     var deleteDialog by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var selectionMenu by remember { mutableStateOf(false) }
+    // Sticker: angetippter (Blatt mit „Zu Favoriten“) bzw. einer, der in ein Paket soll (Auswahl des Pakets).
+    var stickerSheetFor by remember { mutableStateOf<String?>(null) }
+    var stickerPackFor by remember { mutableStateOf<String?>(null) }
     var attachSheet by remember { mutableStateOf(false) }
     var timerDialog by remember { mutableStateOf(false) }
     var groupCallDialog by remember { mutableStateOf(false) }
@@ -927,7 +930,8 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                         IconButton(onClick = { deleteDialog = true }) { Icon(Icons.Filled.Delete, stringResource(R.string.chat_delete)) }
                         val savable = selected.filter { r ->
                             val m = r.message
-                            !m.deleted && !eu.threedns.meshup.data.ChatRepository.isViewOnce(m) && when (m.kind) {
+                            // Sticker nicht (wie bei WhatsApp): dafür „Zu Favoriten“.
+                            !m.deleted && !eu.threedns.meshup.data.ChatRepository.isViewOnce(m) && m.sticker == null && when (m.kind) {
                                 MessageKind.IMAGE, MessageKind.VOICE -> m.mediaPath != null
                                 MessageKind.FILE -> m.fileId?.let { fileStates[it] }?.let { it.complete || it.own } == true
                                 else -> false
@@ -942,19 +946,31 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                             polls[selected[0].message.id]?.let { eu.threedns.meshup.data.Polls.canClose(selected[0].message.outgoing, selected[0].message.deleted, it.closedAt) } == true
                         // Teilen nach außen (Android-Teilen-Menü) – nur, wenn alles Ausgewählte teilbar ist.
                         val shareable = selected.isNotEmpty() &&
-                            selected.all { r -> eu.threedns.meshup.share.canShare(r.message, r.message.fileId?.let { fileStates[it] }) }
+                            selected.all { r -> r.message.sticker == null && eu.threedns.meshup.share.canShare(r.message, r.message.fileId?.let { fileStates[it] }) }
                         // Eine fertige Tondatei: „Öffnen mit …“ (externer Player).
                         val audioFile = selected.singleOrNull()?.message
                             ?.takeIf { it.kind == MessageKind.FILE && !it.deleted && !eu.threedns.meshup.data.ChatRepository.isViewOnce(it) }
                             ?.fileId?.takeIf { id -> fileStates[id]?.let { (it.complete || it.own) && eu.threedns.meshup.audio.AudioFiles.isAudio(it.mime, it.name) } == true }
                         // Fotos und Videos als eigener Status (StoryFromChat): alle Ausgewählten, je einer, höchstens wie ein Album.
                         val storyMedia = selected.sortedBy { it.message.timestamp }
-                            .mapNotNull { r -> StoryFromChat.mediaOf(r.message, r.message.fileId?.let { fileStates[it] })?.let { r.message to it } }
+                            .mapNotNull { r -> r.takeIf { it.message.sticker == null }?.let { StoryFromChat.mediaOf(r.message, r.message.fileId?.let { fileStates[it] }) }?.let { r.message to it } }
                             .takeIf { it.isNotEmpty() && it.size == selected.size && it.size <= MAX_ALBUM_ITEMS }
-                        if (savable.isNotEmpty() || info || starInMenu || pinnable || shareable || storyMedia != null || closable || audioFile != null) {
+                        // Sticker: „Zu Favoriten“, „Zu Sticker-Paket hinzufügen“; Foto: „Motiv ausschneiden“ (StickerChatActions).
+                        val stickerItems = stickerSelection(selected, fileStates)
+                        if (savable.isNotEmpty() || info || starInMenu || pinnable || shareable || storyMedia != null || closable || audioFile != null || stickerItems.any) {
                             Box {
                                 IconButton(onClick = { selectionMenu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.chat_more)) }
                                 MeshDropdownMenu(expanded = selectionMenu, onDismissRequest = { selectionMenu = false }) {
+                                    StickerMenuItems(
+                                        selection = stickerItems,
+                                        conversationId = conversationId,
+                                        onClose = {
+                                            selectionMenu = false
+                                            selection = emptySet()
+                                        },
+                                        onMessage = { text -> scope.launch { snackbar.showSnackbar(text) } },
+                                        onChoosePack = { stickerPackFor = it },
+                                    )
                                     if (starInMenu) {
                                         DropdownMenuItem(
                                             text = { Text(stringResource(if (allStarred) R.string.star_unmark else R.string.star_mark)) },
@@ -1409,6 +1425,9 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                                             toggle()
                                                         } else if (eu.threedns.meshup.data.ChatRepository.isUnsent(m)) {
                                                             failedIds = listOf(m.id)
+                                                        } else if (isSticker(m)) {
+                                                            // Sticker: Blatt mit dem Sticker groß und „Zu Favoriten“.
+                                                            stickerSheetFor = m.id
                                                         } else if (m.mediaPath != null) {
                                                             nav.open(MediaViewer(conversationId, m.id))
                                                         }
@@ -1621,7 +1640,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                             {
                                 ReplyPreview(
                                     name = nameFor(r),
-                                    text = when (r.message.kind) {
+                                    text = if (r.message.sticker != null) stickerLine(r.message) else when (r.message.kind) {
                                         MessageKind.IMAGE -> "📷 " + (r.message.text ?: stringResource(R.string.chat_photo))
                                         MessageKind.VOICE ->
                                             "🎤 " + stringResource(R.string.chat_voice_message_duration, Format.duration(r.message.mediaDuration))
@@ -1741,7 +1760,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                 }
                 // Emoji-Fach an Stelle der Tastatur, wie bei WhatsApp.
                 if (emojiPanel) {
-                    EmojiPanel(
+                    ChatEmojiPanel(
                         // An der Cursorstelle (ersetzt eine Auswahl); zählt wie Getipptes (Linkvorschau, „schreibt …“).
                         onEmoji = { emoji ->
                             input.edit {
@@ -1756,6 +1775,25 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                         // Im Querformat niedriger (wie die Tastatur dort), sonst bliebe kein Platz für den Verlauf.
                         height = windowShape.panelHeight(300.dp),
                         modifier = Modifier.navigationBarsPadding(),
+                        // Sticker-Reiter: wo Fotos gehen (Netz-Chats nur mit Bildern; die Bridge schickt dort notfalls ein Bild).
+                        stickers = if (!isNetwork || netCaps.images) {
+                            StickerTabActions(
+                                onSend = { sticker ->
+                                    val reply = replyTo?.message?.id
+                                    replyTo = null
+                                    scope.launch {
+                                        val sent = runCatching { container.stickers.send(conversationId, sticker.id, reply) }
+                                        if (sent.getOrNull() == null) {
+                                            snackbar.showSnackbar(sent.exceptionOrNull()?.message ?: Strings.get(R.string.sticker_error_send))
+                                        }
+                                    }
+                                },
+                                onCreate = { uri -> nav.open(eu.threedns.meshup.ui.nav.StickerEditor(uri.toString(), conversationId, replyTo?.message?.id)) },
+                                onMessage = { text -> scope.launch { snackbar.showSnackbar(text) } },
+                            )
+                        } else {
+                            null
+                        },
                     )
                 }
             }
@@ -1844,6 +1882,15 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                 sendDialogs.closeMedia()
                 shareMedia?.let { container.shareInbox.release(it) }
                 shareMedia = null
+            },
+            // „Als Sticker“: das Foto im Sticker-Editor freistellen und von dort senden (nicht in Netz-Chats ohne Bilder).
+            onSticker = if (!isNetwork || netCaps.images) {
+                { item ->
+                    sendDialogs.closeMedia()
+                    nav.open(eu.threedns.meshup.ui.nav.StickerEditor(item.uri.toString(), conversationId, replyTo?.message?.id))
+                }
+            } else {
+                null
             },
             onSend = { items, quality, viewOnce ->
                 val sending = when {
@@ -2205,6 +2252,24 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
             confirmButton = {},
             dismissButton = { TextButton(onClick = { deleteDialog = false }) { Text(stringResource(R.string.chat_cancel)) } },
         )
+    }
+
+    stickerSheetFor?.let { id ->
+        val m = messages.firstOrNull { it.message.id == id }?.message
+        if (m == null) {
+            stickerSheetFor = null
+        } else {
+            StickerSheet(m, m.fileId?.let { fileStates[it] }, onDismiss = { stickerSheetFor = null }, onMessage = { text -> scope.launch { snackbar.showSnackbar(text) } })
+        }
+    }
+    stickerPackFor?.let { id ->
+        StickerPackChooser(onDismiss = { stickerPackFor = null }) { packId, newName ->
+            stickerPackFor = null
+            scope.launch {
+                val pack = container.stickers.addMessageToPack(id, packId, newName)
+                snackbar.showSnackbar(if (pack != null) Strings.get(R.string.sticker_added_to_pack, pack.name) else Strings.get(R.string.sticker_error_pack))
+            }
+        }
     }
 
     failedIds?.let { ids ->

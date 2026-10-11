@@ -203,6 +203,13 @@ data class StoryCollage(val uris: List<String>) : NavKey
 @Serializable
 data class TextStory(val text: String = "") : NavKey
 
+/**
+ * „Sticker erstellen“ aus dem Bild [uri] (Galerie, Kamera, Foto aus dem Chat): Motiv freistellen, zuschneiden, nacharbeiten.
+ * [conversationId]: aus einem Chat geöffnet – dann auch „Senden“ (als Antwort auf [replyTo]).
+ */
+@Serializable
+data class StickerEditor(val uri: String, val conversationId: String? = null, val replyTo: String? = null) : NavKey
+
 /** Wer meinen Status sieht. */
 @Serializable
 data object StoryPrivacySettings : NavKey

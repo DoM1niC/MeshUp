@@ -378,7 +378,7 @@ private fun AppRoot(startOnboarding: Boolean, events: Channel<AppEvent>, onboard
         val top = backStack.lastOrNull()
         val fullScreen = top == Onboarding || top is ImageViewer || top is VideoPlayer || top is eu.threedns.meshup.ui.nav.MediaViewer ||
             top is eu.threedns.meshup.ui.nav.StoryViewer || top is eu.threedns.meshup.ui.nav.StoryEditor || top is eu.threedns.meshup.ui.nav.TextStory ||
-                top is eu.threedns.meshup.ui.nav.StoryCollage
+                top is eu.threedns.meshup.ui.nav.StoryCollage || top is eu.threedns.meshup.ui.nav.StickerEditor
         OngoingCallScaffold(LocalContainer.current.calls, enabled = !fullScreen) {
             NavDisplay(
                 backStack = backStack,
@@ -423,6 +423,7 @@ private fun AppRoot(startOnboarding: Boolean, events: Channel<AppEvent>, onboard
                     entry<eu.threedns.meshup.ui.nav.StoryCollage> { eu.threedns.meshup.ui.stories.StoryCollageScreen(it.uris) }
                     entry<eu.threedns.meshup.ui.nav.StoryEditor> { eu.threedns.meshup.ui.stories.StoryEditorScreen(it.uri, it.video, it.queue, it.caption) }
                     entry<eu.threedns.meshup.ui.nav.TextStory> { eu.threedns.meshup.ui.stories.TextStoryScreen(it.text) }
+                    entry<eu.threedns.meshup.ui.nav.StickerEditor> { eu.threedns.meshup.ui.chat.StickerEditorScreen(it.uri, it.conversationId, it.replyTo) }
                     entry<eu.threedns.meshup.ui.nav.StoryPrivacySettings> { eu.threedns.meshup.ui.stories.StoryPrivacyScreen() }
                     entry<Privacy> { PrivacyScreen() }
                     entry<eu.threedns.meshup.ui.nav.DiscoverySettings> { eu.threedns.meshup.ui.discovery.DiscoveryScreen() }

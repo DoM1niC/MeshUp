@@ -397,7 +397,8 @@ class Notifier(
      * Fotos (ganz da: das Foto, sonst seine Vorschau). Videos, Videonotizen und andere Dateien nicht; null ohne Bild.
      */
     private suspend fun notificationImage(m: MessageEntity): NotificationImages.Image? = withContext(Dispatchers.IO) {
-        val source = when (m.kind) {
+        // Sticker: nur „😀 Sticker“ – das durchsichtige Bild würde in der Benachrichtigung schwarz hinterlegt.
+        val source = if (m.sticker != null) null else when (m.kind) {
             MessageKind.IMAGE -> m.mediaPath
             MessageKind.FILE -> {
                 val f = m.fileId?.let { db.files().get(it) }
@@ -513,6 +514,8 @@ class Notifier(
                 viewOnce == eu.threedns.meshup.data.ViewOnce.Kind.VIDEO -> "🎬 " + Strings.get(R.string.vo_preview_video)
                 viewOnce == eu.threedns.meshup.data.ViewOnce.Kind.VOICE -> "🎤 " + Strings.get(R.string.vo_preview_voice)
                 // Text und Bildunterschriften formatiert wie im Chat, ohne Markierungszeichen; Erwähnungen fett.
+                // Sticker: „😀 Sticker“ (auch als Datei-Angebot).
+                m.sticker != null -> eu.threedns.meshup.data.Stickers.label(eu.threedns.meshup.data.Stickers.decode(m.sticker), Strings.get(R.string.sticker_label))
                 m.kind == MessageKind.IMAGE -> notificationText("📷 " + (m.text ?: Strings.get(R.string.data_photo)), mentionsOf(m), offset = "📷 ".length)
                 m.kind == MessageKind.VOICE -> if (m.radio) {
                     "📻 " + Strings.get(R.string.radio_message_duration, formatDuration(m.mediaDuration / 1000))

@@ -266,7 +266,8 @@ fun MessageInfoScreen(conversationId: String, messageId: String) {
                                 onClick = {},
                                 onLongClick = {},
                                 onReply = {},
-                                onImage = { if (m.mediaPath != null) nav.open(MediaViewer(conversationId, m.id)) },
+                                // Sticker zeigt die Lightbox nicht (eigenes Blatt im Chat).
+                                onImage = { if (m.mediaPath != null && m.sticker == null) nav.open(MediaViewer(conversationId, m.id)) },
                                 onQuote = {},
                                 onTogglePlay = {
                                     val audioFile = m.fileId?.takeIf { m.kind == MessageKind.FILE }
