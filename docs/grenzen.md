@@ -78,6 +78,11 @@ zurück zur [README](../README.md).
 - **Karten:** Kartenausschnitte kommen von den Kachelservern von OpenStreetMap — die sehen,
   welche Gegend angezeigt wird. Abschaltbar unter Datenschutz. Die Kartenbibliothek
   osmdroid (6.1.20) ist die neueste Version, das Projekt wird aber nicht mehr weiterentwickelt.
+- **Sticker:** Das genauere Freistellen (MagicTouch, 6,2 MB) lädt die App beim ersten Gebrauch von meshup.3xd.eu – der
+  Server sieht dabei die IP-Adresse, sonst nichts; das Freistellen selbst läuft nur auf dem Gerät. Die Sammlung (Favoriten,
+  Pakete) gleicht sich zwischen eigenen Geräten nicht ab (nur beim Koppeln kommt sie einmal mit), ein ganzes Paket lässt sich
+  noch nicht teilen. Ohne die Laufzeit für die Prozessorart (die App liefert sie nur für ARM) gibt es kein automatisches
+  Freistellen, nur Radierer und Zuschneiden; animierte Sticker lassen sich nicht selbst erstellen.
 - **Backup:** Ohne Passwort lässt sich ein Backup nicht öffnen – es gibt keine Hintertür.
   Beim Wiederherstellen fehlt, was seit dem Backup dazukam; danach sollte MeshUp nur noch auf
   einem Gerät laufen. Ordner-Berechtigung und Backup-Schlüssel gelten je Gerät: nach dem

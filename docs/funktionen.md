@@ -23,7 +23,7 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
 
 **Inhalt**
 
-- [Chats](#chats): [Nachrichten](#nachrichten) · [Fotos, Videos und Musik](#fotos-videos-und-musik) ·
+- [Chats](#chats): [Nachrichten](#nachrichten) · [Fotos, Videos und Musik](#fotos-videos-und-musik) · [Sticker](#sticker) ·
   [Sprachnachrichten und Wiedergabe](#sprachnachrichten-und-wiedergabe) · [Benachrichtigungen](#benachrichtigungen)
 - [Teilen, Shortcuts und Widgets](#teilen-shortcuts-und-widgets)
 - [Status (Stories)](#status-stories)
@@ -220,6 +220,65 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   an; Audiofokus, Abziehen der Kopfhörer und Anrufe halten die Musik an. Chatliste, Benachrichtigung,
   Zitat und Antwort zeigen „🎵 Titel – Interpret“ (bis die Datei da ist bzw. ohne Tags den Dateinamen)
 - **„Medien, Links und Doks"** je Chat
+
+### Sticker
+
+- **Im Chat wie bei WhatsApp:** ohne Blase, etwa 160 dp groß und durchsichtig auf dem Chat-Hintergrund, Zeit und Häkchen
+  als kleine Pille darunter; Antwort bzw. „Weitergeleitet“ stehen klein darüber. Statische und animierte WebP (animierte
+  laufen in Schleife), aus Netzen auch PNG/APNG/GIF und **Lottie** (Telegram, WhatsApp – gerendert mit lottie-android;
+  bis zum Laden das Standbild). Chatliste, Benachrichtigung, Zitat und Angepinntes zeigen „😀 Sticker“. Sticker gehören
+  nicht in „Medien, Links und Doks“ und nicht in die Lightbox.
+- **Antippen** öffnet ein Blatt mit dem Sticker groß, Emoji, Paket und Ersteller sowie „Zu Favoriten“ bzw. „Aus Favoriten
+  entfernen“ und „Zu Sticker-Paket hinzufügen“. **Langer Druck:** Reaktion, Antworten, Weiterleiten, Löschen, im ⋮-Menü
+  „Zu Favoriten“ und „Zu Sticker-Paket hinzufügen“ (kein Speichern als Foto, kein Bearbeiten).
+- **Sticker-Reiter** im Emoji-Fach (oben „Emoji | Sticker“): „Erstellen“ (Galerie oder Kamera), Emojis der eigenen Sticker als
+  Filter, „Zuletzt benutzt“, Favoriten und eigene Pakete; Antippen sendet (auch als Antwort). Langer Druck auf einen Sticker:
+  senden, zu/aus Favoriten, in ein Paket, aus dem Paket entfernen, darin nach vorn/hinten, aus „Zuletzt“ entfernen. Pakete
+  anlegen („Neues Paket“), über ihr ⋮-Menü umbenennen, verschieben und löschen (bis 120 Sticker je Paket).
+- **Sticker erstellen – Motiv ausschneiden:** im Sticker-Reiter „Erstellen“, auf einem Foto im Chat (Auswahl → ⋮ „Motiv
+  ausschneiden“), im Bildbetrachter (⋮) und im Sendedialog für ein Foto („Als Sticker“). Der Editor zeigt das Motiv auf
+  Schachbrett:
+  - **„Freistellen“** stellt das Motiv automatisch frei – auf dem Gerät, ohne Google-Dienste (siehe unten). Mehrere Motive:
+    **„Motiv wählen“** und antippen; mit MagicTouch schneidet ein Tipp genau das Motiv unter dem Finger aus, weitere Tipps
+    nehmen Motive dazu.
+  - **„Zuschneiden“** frei (Ecken aufziehen) oder quadratisch, drehen.
+  - **Radierer** und **Wiederherstellen** mit Pinselgröße zum Nacharbeiten, **Rückgängig** (bis 12 Schritte).
+  - **„Weiter“:** fertiger Sticker in der Vorschau, **weißer Rand** (Sticker-Look) ein/aus, Emoji zuordnen (für die Suche),
+    Ziel Favoriten oder ein Paket (auch neu), dann **Senden** (aus einem Chat) bzw. **Speichern**; dazu **Kopieren** (PNG mit
+    Transparenz in die Zwischenablage), **Teilen** und **In Galerie** (PNG).
+  - Ausgabe immer WebP 512×512 mit Transparenz, das Motiv mit kleinem Rand eingepasst, höchstens 100 KiB (Qualität passt sich
+    an; einfarbige Motive verlustfrei).
+- **Freistellen auf dem Gerät:** LiteRT (TensorFlow Lite 1.4.2, Apache-2.0, eigenständig – nicht die Play-Services-Variante)
+  mit zwei quelloffenen Modellen:
+  - **U²-Netp** (Apache-2.0, nach TFLite konvertiert, fp16, 2,3 MB) ist eingebaut und schätzt das Motiv – gut bei klaren
+    Motiven, schwächer bei Haaren und unruhigen Hintergründen.
+  - **MediaPipe MagicTouch** (Apache-2.0, 6,2 MB) zeichnet die Kanten genau nach (Haare, Fell) und macht „Motiv antippen“
+    möglich. Es wird beim ersten Gebrauch im Editor geladen („Modell laden“, mit Fortschritt und Abbrechen) von
+    `https://meshup.3xd.eu/models/magic_touch_512.tflite`, geprüft gegen eine fest eingebaute SHA-256 und unter
+    `filesDir/models` abgelegt (nicht im Backup). Ohne es (offline) bleibt U²-Netp allein.
+  - Automatisch rechnen beide zusammen: U²-Netp findet die Motive (bis zu drei Flächen), MagicTouch schneidet je Fläche an
+    bis zu drei Punkten im Inneren aus, es zählt die Maske, die die Fläche am besten trifft (`cutout/CutoutPipeline.kt`).
+    Verglichen wurden U²-Netp, U²-Net, IS-Net, BiRefNet-lite, silueta und MagicTouch an zwölf Fotos (Personen, Tiere,
+    Gegenstände, Logo, Essen): BiRefNet ist am besten, aber 224 MB groß und auf dem Handy viel zu langsam; die Kombination
+    kommt ihm bei zehn der zwölf Fotos nahe. NC-lizenzierte Modelle (etwa BRIA RMBG) kommen nicht in Frage.
+  - Gerechnet wird im Hintergrund (Handy: wenige hundert Millisekunden), große Fotos werden geglättet verkleinert, die Maske
+    hochskaliert und an den Kanten weich gehalten. Die Laufzeit liegt nur für ARM (arm64-v8a, armeabi-v7a) in der APK
+    (~7 MB), x86_64 nur in den Testbauten; ohne sie gehen Radierer und Zuschneiden trotzdem. Lizenzhinweise:
+    `app/src/main/assets/cutout/NOTICE.txt`.
+- **Protokoll:** `Payload.Message.sticker` (`StickerInfo`: SHA-256 als ID, Emoji, animiert, Lottie, Paket-ID, -Name,
+  Ersteller, Beschreibung). Das Medium reist wie ein Foto im Umschlag (`image`), zu große (animiert bis 500 KiB, Lottie) als
+  Datei-Angebot – kleine laden von selbst, sobald sie zu sehen sind. Ältere Versionen zeigen ein Foto bzw. eine Datei.
+  Weiterleiten, Abgleich der eigenen Geräte und Lückenfüller nehmen das Feld mit; in Netz-Chats geht ein Sticker als Sticker
+  (Bridge-Link `sticker.v1`, siehe [Netze](netze.md#sticker)), Lottie dort als Standbild.
+- **Gespeichert** auf dem Gerät (Tabellen `stickers`, `sticker_packs`, `sticker_pack_items`; Dateien in `filesDir/stickers`,
+  benannt nach der ID); die 30 zuletzt gesendeten bleiben, was weder Favorit noch in einem Paket ist, räumt die App weg.
+  **Backups** nehmen Sticker und Pakete immer mit, beim **Koppeln** eines weiteren Geräts kommen sie einmal mit; danach gleicht
+  sich die Sammlung zwischen eigenen Geräten nicht ab (Sticker in Chats schon).
+- **Am Computer** (Funktionsstufe 35): Sticker im Chat wie in der App, Sticker-Reiter im Emoji-Picker mit der Sammlung vom
+  Handy (senden, zu Favoriten), „Zu Sticker-Paket hinzufügen“ und **Sticker erstellen** mit Freistellen im Browser
+  (onnxruntime-web, dieselben Modelle als ONNX, erst beim Öffnen des Editors geladen); das Handy speichert den fertigen
+  Sticker. Ältere Handys bzw. Computer: kein Sticker-Reiter, Sticker erscheinen als Foto.
+- **Noch nicht:** ein ganzes Sticker-Paket teilen (Paketkarte mit „Paket hinzufügen“), animierte Sticker selbst erstellen.
 
 ### Sprachnachrichten und Wiedergabe
 
