@@ -31,6 +31,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.automirrored.outlined.PhoneMissed
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AddReaction
 import androidx.compose.material.icons.outlined.Apps
@@ -42,6 +43,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Computer
 import androidx.compose.material.icons.outlined.DataUsage
+import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
@@ -67,7 +69,6 @@ import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.PhoneInTalk
-import androidx.compose.material.icons.outlined.PhoneMissed
 import androidx.compose.material.icons.outlined.PhonelinkSetup
 import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.SettingsInputAntenna
@@ -549,7 +550,7 @@ private fun NotificationsPage() {
         Notifier.CHANNEL_NETWORKS to Icons.Outlined.Hub,
         Notifier.CHANNEL_REACTIONS to Icons.Outlined.AddReaction,
         Notifier.CHANNEL_CALLS to Icons.Outlined.Call,
-        Notifier.CHANNEL_MISSED to Icons.Outlined.PhoneMissed,
+        Notifier.CHANNEL_MISSED to Icons.AutoMirrored.Outlined.PhoneMissed,
         Notifier.CHANNEL_ONGOING_CALL to Icons.Outlined.PhoneInTalk,
         Notifier.CHANNEL_SOS to Icons.Outlined.Sos,
         Notifier.CHANNEL_SOS_STATUS to Icons.Outlined.HealthAndSafety,
@@ -1000,15 +1001,8 @@ private fun HelpPage() {
     val context = LocalContext.current
     // „0.1.62 (3f2a1b9)“: Versionsnummer und Commit des Builds.
     val version = BuildConfig.VERSION_NAME + BuildConfig.GIT_COMMIT.takeIf { it.isNotEmpty() }?.let { " ($it)" }.orEmpty()
-    val container = LocalContainer.current
-    val scope = rememberCoroutineScope()
     SettingsGroup {
-        PlainRow(
-            "MeshUp $version",
-            stringResource(R.string.settings_help_about),
-            // Lange drücken: Entwickler-Bereich zeigen (in Debug-Builds ist er immer da).
-            onLongClick = { scope.launch { container.settings.setDeveloperOptions(true) } },
-        ) {
+        PlainRow("MeshUp $version", stringResource(R.string.settings_help_about)) {
             context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri()))
         }
         PlainRow(stringResource(R.string.settings_help_source), "git.3dns.eu/dom1nic/meshup") {
@@ -1019,7 +1013,6 @@ private fun HelpPage() {
         }
     }
     UpdateSection()
-    DeveloperSection()
 }
 
 /** „App-Updates“ unter Hilfe: anstehendes Update, „Nach Updates suchen“ und die automatische Prüfung. */
@@ -1055,13 +1048,16 @@ private fun UpdateSection() {
 }
 
 /**
- * Erweitert: Dinge, die die meisten nie brauchen – bisher „Verbundene Netze“ (andere Messenger über eine eigene Bridge,
- * Plan „MeshUp-Bridges“). Bewusst unauffällig: nur eine Zeile, Einzelheiten erst auf der eigenen Seite.
+ * Erweitert: Dinge, die die meisten nie brauchen – „Verbundene Netze“ (andere Messenger über eine eigene Bridge,
+ * Plan „MeshUp-Bridges“) und „Mehrgeräte (Vorschau)“. Bewusst unauffällig: je eine Zeile, Einzelheiten erst auf der
+ * eigenen Seite bzw. unter Verknüpfte Geräte.
  */
 @Composable
 private fun AdvancedPage() {
     val container = LocalContainer.current
     val nav = LocalNavigator.current
+    val settings by container.settings.settings.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
     val bridges by remember { container.db.net().observeBridges() }.collectAsStateWithLifecycle(emptyList())
     val paired = bridges.count { it.pairedAt > 0 }
     SettingsGroup {
@@ -1070,6 +1066,16 @@ private fun AdvancedPage() {
             stringResource(R.string.net_title),
             if (paired == 0) stringResource(R.string.net_settings_summary_none) else pluralStringResource(R.plurals.net_settings_summary, paired, paired),
         ) { nav.open(eu.threedns.meshup.ui.nav.Networks()) }
+    }
+    // Ohne den Schalter verhält sich die App wie vor den Mehrgeräten: keine Einrichtung „verknüpfen“, kein „Gerät
+    // hinzufügen“ für Handys.
+    SettingsGroup {
+        SwitchRow(
+            Icons.Outlined.Devices,
+            stringResource(R.string.settings_multi_device),
+            stringResource(R.string.settings_multi_device_summary),
+            settings.multiDevicePreview,
+        ) { scope.launch { container.settings.setMultiDevicePreview(it) } }
     }
 }
 

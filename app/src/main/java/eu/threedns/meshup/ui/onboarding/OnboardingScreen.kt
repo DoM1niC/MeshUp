@@ -135,7 +135,7 @@ private fun Welcome(onNext: () -> Unit) {
                 .size(140.dp)
                 .clip(CircleShape)
                 .background(colors.fab)
-                // Lange drücken: „Mehrgeräte (Vorschau)“ ein/aus – sonst nur im Entwickler-Bereich (Debug-Builds: an).
+                // Lange drücken: „Mehrgeräte (Vorschau)“ ein/aus – später unter Einstellungen → Erweitert (Debug-Builds: an).
                 .multiDevicePreviewToggle(),
             contentAlignment = Alignment.Center,
         ) {

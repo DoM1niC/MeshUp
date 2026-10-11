@@ -1,11 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Developer section (Help) -->
-    <string name="developer_section">Developer</string>
-    <string name="developer_multi_device">Multi-device (preview)</string>
-    <string name="developer_multi_device_summary">One account on several phones: “Link to existing account” during setup and adding phones under Linked devices. Messages and calls reach all devices; read state, contacts, profile and account settings sync, and whatever one device missed it catches up from the others. Groups can be managed from any device; anonymous groups and broadcast lists work on all of them.</string>
-    <string name="developer_multi_device_on">Multi-device (preview) turned on</string>
-    <string name="developer_multi_device_off">Multi-device (preview) turned off</string>
+    <!-- Mehrgeräte (Einstellungen → Erweitert) -->
+    <string name="settings_multi_device">Multi-device (preview)</string>
+    <string name="settings_multi_device_summary">One account on several phones: “Link to existing account” during setup and adding phones under Linked devices. Messages and calls reach all devices; read state, contacts, profile and account settings sync, and whatever one device missed it catches up from the others. Groups can be managed from any device; anonymous groups and broadcast lists work on all of them.</string>
+    <string name="settings_multi_device_on">Multi-device (preview) turned on</string>
+    <string name="settings_multi_device_off">Multi-device (preview) turned off</string>
 
     <!-- Backups auf Zweitgeräten -->
     <string name="pair_backup_secondary">This backup comes from a secondary device and doesn’t contain the account key – an account can only be restored from a backup of the primary device. Set up this phone with “Link to existing account”; chats and contacts then come from the primary device.</string>

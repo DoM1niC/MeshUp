@@ -1,7 +1,8 @@
 # Mehrere Geräte (Vorschau)
 
 Ein Konto auf mehreren Handys und Tablets: Jedes Gerät hat einen eigenen Schlüssel, Nachrichten und
-Anrufe kommen auf allen an. Noch eine Vorschau, nur mit dem Schalter im Entwickler-Bereich (Hilfe).
+Anrufe kommen auf allen an. Noch eine Vorschau: einschalten unter Einstellungen → Erweitert → „Mehrgeräte
+(Vorschau)“ (in der Einrichtung auch per langem Druck auf das Logo).
 Zurück zur [README](../README.md); die übrige Technik steht unter
 [So funktioniert es](so-funktioniert-es.md).
 

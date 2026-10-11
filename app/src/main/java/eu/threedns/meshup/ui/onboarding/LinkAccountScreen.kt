@@ -92,7 +92,7 @@ internal fun LinkAccountButton() {
     TextButton(onClick = { nav.open(LinkAccount) }) { Text(stringResource(R.string.onboarding_link_account)) }
 }
 
-/** Lange drücken schaltet „Mehrgeräte (Vorschau)“ um – der versteckte Weg in Release-Builds, schon in der Einrichtung. */
+/** Lange drücken schaltet „Mehrgeräte (Vorschau)“ um – schon in der Einrichtung, bevor es die Einstellungen (Erweitert) gibt. */
 internal fun Modifier.multiDevicePreviewToggle(): Modifier = composed {
     val container = LocalContainer.current
     val context = LocalContext.current
@@ -104,7 +104,7 @@ internal fun Modifier.multiDevicePreviewToggle(): Modifier = composed {
         onLongClick = {
             val on = !container.settings.settings.value.multiDevicePreview
             scope.launch { container.settings.setMultiDevicePreview(on) }
-            Toast.makeText(context, if (on) R.string.developer_multi_device_on else R.string.developer_multi_device_off, Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, if (on) R.string.settings_multi_device_on else R.string.settings_multi_device_off, Toast.LENGTH_SHORT).show()
         },
     )
 }
