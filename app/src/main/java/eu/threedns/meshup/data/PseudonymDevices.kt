@@ -301,6 +301,8 @@ class PseudonymDevices(
                 u.banned.filter { it.key.size == 32 }.map { GroupBanEntity(u.groupId, it.key.toHex(), it.name.take(ChatRepository.MAX_NAME), now) },
             )
         }
+        // Signierte Gruppe: Gründer, Zufall und Ernennungen wie beim Gerät, das beigetreten ist (zum Signieren als Admin P).
+        repo.saveGroupTrust(u.groupId, eu.threedns.meshup.groups.GroupTrust().adopt(u.groupId, u.auth, admins))
         // Namen der Mitglieder kennen; anonyme bewusst nicht als Kontakt anlegen (wie beim Empfang eines Gruppenstands).
         members.forEach { (key, name) -> if (!identities.isMine(key) && key !in anonymous) repo.ensureContact(key, name) }
     }

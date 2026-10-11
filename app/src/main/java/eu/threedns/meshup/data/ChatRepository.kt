@@ -28,6 +28,10 @@ import eu.threedns.meshup.data.db.ConversationEntity
 import eu.threedns.meshup.data.db.ConversationType
 import eu.threedns.meshup.data.db.GroupBanEntity
 import eu.threedns.meshup.data.db.GroupMemberEntity
+import eu.threedns.meshup.data.db.GroupTrustEntity
+import eu.threedns.meshup.groups.GroupAuth
+import eu.threedns.meshup.groups.GroupTrust
+import eu.threedns.meshup.mesh.protocol.GroupStateCodec
 import eu.threedns.meshup.data.db.MessageEntity
 import eu.threedns.meshup.data.db.MessageKind
 import eu.threedns.meshup.data.db.MessageRow
@@ -120,6 +124,12 @@ class ChatRepository(
      * demselben Pseudonym (nie im Abgleich des Kontos). Kommt nach dem Aufbau dazu; ohne solche Geräte schickt es nichts.
      */
     var pseudonyms: PseudonymFanout? = null
+
+    /**
+     * Gerätelisten (Mehrgeräte): Ein Zweitgerät signiert Gruppenstände mit seinem Geräteschlüssel und legt die eigene, vom
+     * Konto signierte Liste bei; widerrufene Geräte zählen beim Prüfen nicht. Kommt nach dem Aufbau dazu (AppContainer).
+     */
+    var devices: eu.threedns.meshup.devices.DeviceLists? = null
 
     /**
      * Netze über eine Bridge (Plan „MeshUp-Bridges“): Was in einem Netz-Chat ([ConversationType.NETWORK]) geschieht – senden,
@@ -2481,6 +2491,7 @@ class ChatRepository(
         db.scheduled().deleteForConversation(conversationId)
         // Broadcast-Listen: nur die Liste – die Kopien in den Einzelchats bleiben.
         if (conv.type == ConversationType.GROUP || conv.type == ConversationType.BROADCAST) groups.deleteAll(conversationId)
+        if (conv.type == ConversationType.GROUP) groups.deleteTrust(conversationId)
         // Netz-Gruppe: die Gebannten laut Netz (kommen mit dem nächsten NetChat wieder, falls es den Chat noch gibt).
         if (conv.type == ConversationType.NETWORK) groups.deleteBans(conversationId)
         conversations.delete(conversationId)
@@ -2748,7 +2759,10 @@ class ChatRepository(
     fun groupBans(groupId: String): Flow<List<GroupBanEntity>> = groups.observeBans(groupId)
 
     suspend fun createGroup(name: String, memberKeys: List<String>): String {
-        val groupId = UUID.randomUUID().toString()
+        // Signierte Gruppe (groups.GroupAuth): Die ID bindet das Konto als Gründer – jeder Stand braucht dann die Signatur eines
+        // Admins mit Ernennung bis zum Gründer.
+        val nonce = Crypto.randomBytes(GroupStateCodec.NONCE_SIZE)
+        val groupId = GroupStateCodec.groupId(myKey.hexToBytes(), nonce)
         val now = System.currentTimeMillis()
         val me = settings.profile.value
         val members = buildList {
@@ -2770,6 +2784,7 @@ class ChatRepository(
                 ),
             )
             groups.upsertAll(members)
+            groups.upsertTrust(GroupTrustEntity(groupId, GroupTrust(founder = myKey.hexToBytes(), nonce = nonce, lastBy = myKey).encode(), now))
         }
         addSystemMessage(groupId, Strings.get(R.string.data_sys_group_created_you, name.trim()))
         broadcastGroup(groupId, touch = true)
@@ -2900,10 +2915,11 @@ class ChatRepository(
     }
 
     suspend fun leaveGroup(groupId: String) {
-        val conv = conversations.get(groupId) ?: return
+        var conv = conversations.get(groupId) ?: return
         if (!conv.active) return
-        val now = System.currentTimeMillis()
         val me = selfOf(conv)
+        handOverAdmin(conv, me)?.let { conv = it }
+        val now = System.currentTimeMillis()
         val sender = senderOf(conv) ?: return
         // An die übrigen Mitglieder – und an die eigenen anderen Geräte, die die Gruppe dann ebenfalls verlassen.
         val ids = sealToChat(conv, Payload.GroupLeave(groupId, now), sender)
@@ -2911,6 +2927,23 @@ class ChatRepository(
         conversations.upsert(conv.copy(active = false, inviteSecret = null))
         addSystemMessage(groupId, Strings.get(R.string.data_sys_group_left_you))
         outbox.announce(ids)
+    }
+
+    /**
+     * Signierte Gruppe, der letzte Admin ([me]) geht: vorher alle übrigen Mitglieder zu Admins machen – signiert, mit Ernennung.
+     * Die Mitglieder machen das bei einem Weggang ohne Admin zwar auch selbst (IncomingHandler.onGroupLeave), doch ohne
+     * Ernennung nähmen Neulinge ihre Stände nicht an. Liefert die Gruppe danach (null = nichts geändert).
+     */
+    private suspend fun handOverAdmin(conv: ConversationEntity, me: String): ConversationEntity? {
+        if (!GroupStateCodec.isSignedId(conv.id)) return null
+        val members = groups.members(conv.id)
+        val others = members.filter { it.memberKey != me }
+        if (others.isEmpty() || others.any { it.admin } || members.none { it.memberKey == me && it.admin }) return null
+        val before = groupSyncState(conv.id)
+        groups.upsertAll(others.map { it.copy(admin = true) })
+        conversations.upsert(conv.copy(groupVersion = nextVersion(conv), inviteSecret = conv.inviteSecret ?: Crypto.randomBytes(16).toHex()))
+        broadcastGroup(conv.id, before = before, touch = true)
+        return conversations.get(conv.id)
     }
 
     suspend fun isAdmin(groupId: String): Boolean {
@@ -2962,6 +2995,7 @@ class ChatRepository(
             if (groups.members(existing.id).any { it.memberKey == invite.adminKey && it.admin }) return existing.id
             // Sonst hat uns jemand eine gleichnamige Gruppen-ID untergeschoben: neu beitreten.
             groups.deleteAll(existing.id)
+            groups.deleteTrust(existing.id)
         }
         val shownName = name.trim().take(MAX_NAME).ifBlank { settings.profile.value.name }
         val sender = if (anonymous) identities.createPseudonym(shownName, invite.groupId) else identities.main
@@ -3014,7 +3048,7 @@ class ChatRepository(
     ) {
         val conv = conversations.get(groupId) ?: return
         val members = groups.members(groupId)
-        val base = groupUpdateOf(conv, members, groups.bans(groupId), memberNodes(members))
+        val base = signGroupState(conv, groupUpdateOf(conv, members, groups.bans(groupId), memberNodes(members)))
         val adminKeys = members.filter { it.admin }.map { it.memberKey }.toSet()
         val avatarBytes = media.read(conv.avatarPath)
         val bannerBytes = media.read(conv.bannerPath)
@@ -3064,6 +3098,50 @@ class ChatRepository(
         pinAdminsOnly = conv.pinAdminsOnly,
     )
 
+    /** Vertrauensdaten der Gruppe [groupId] (groups.GroupTrust); null = keine gespeichert. */
+    suspend fun groupTrust(groupId: String): GroupTrust? = GroupTrust.decode(groups.trust(groupId)?.data)
+
+    suspend fun saveGroupTrust(groupId: String, trust: GroupTrust) {
+        groups.upsertTrust(GroupTrustEntity(groupId, trust.encode(), System.currentTimeMillis()))
+    }
+
+    /** Hier als widerrufen bekannter Geräteschlüssel (Mehrgeräte) – zählt beim Prüfen signierter Gruppenstände nicht. */
+    fun isRevokedDevice(key: String): Boolean = devices?.isRevokedDevice(key) == true
+
+    /**
+     * Gruppe mit signierter ID (groups.GroupAuth): Stand [u] als eigene Identität signieren – auf einem Zweitgerät mit dem
+     * Geräteschlüssel und der eigenen Geräteliste, als Pseudonym mit dessen Schlüssel –, samt Ernennungen für alle Admins;
+     * neue merkt sich das Gerät. Ist die eigene Identität dort kein Admin, nur die Vertrauensdaten ohne Signatur (für die
+     * eigenen Geräte; Mitglieder lehnen das ab). Ältere Gruppen: unverändert.
+     */
+    private suspend fun signGroupState(conv: ConversationEntity, u: Payload.GroupUpdate): Payload.GroupUpdate {
+        if (!GroupStateCodec.isSignedId(conv.id)) return u
+        val trust = groupTrust(conv.id)?.takeIf { it.anchored(conv.id) }
+        val founder = trust?.founder
+        val nonce = trust?.nonce
+        if (trust == null || founder == null || nonce == null) {
+            android.util.Log.w("ChatRepository", "Gruppe ${conv.id.take(8)} ohne Gründer – Stand bleibt unsigniert")
+            return u
+        }
+        val keys = senderOf(conv) ?: return u.copy(auth = trust.info())
+        val self = selfOf(conv)
+        val by = self.hexToBytes()
+        val deviceList = if (keys.publicKey.contentEquals(by)) null else devices?.own?.signed
+        val signed = withContext(Dispatchers.Default) {
+            GroupAuth.sign(u, founder, nonce, GroupAuth.Signer(by, keys, deviceList), trust.certs, trust.lists, ::isRevokedDevice)
+        }
+        if (signed == null) {
+            if (u.admins.any { it.contentEquals(by) }) android.util.Log.w("ChatRepository", "Gruppe ${conv.id.take(8)}: Stand nicht signiert (Geräteliste fehlt)")
+            return u.copy(auth = trust.info())
+        }
+        if (signed.unchained.isNotEmpty()) {
+            android.util.Log.w("ChatRepository", "Gruppe ${conv.id.take(8)}: ${signed.unchained.size} Admins ohne Ernennung bis zum Gründer")
+        }
+        val admins = u.admins.map { it.toHex() }.toSet()
+        saveGroupTrust(conv.id, trust.copy(certs = signed.certs, lists = signed.lists, lastBy = self).pruned(admins))
+        return signed.update
+    }
+
     /**
      * Mesh-Nodes der (nicht anonymen) Mitglieder für den Gruppenstand: die eigene Identität mit den eigenen Nodes, die anderen
      * mit dem, was wir von ihnen wissen. Anonyme bekommen nie welche – die Nodes könnten sie verraten.
@@ -3082,7 +3160,8 @@ class ChatRepository(
     suspend fun groupStateForOwnDevice(groupId: String): Payload.GroupUpdate? {
         val conv = conversations.get(groupId)?.takeIf { it.type == ConversationType.GROUP } ?: return null
         val members = groups.members(groupId)
-        var update = groupUpdateOf(conv, members, groups.bans(groupId)).copy(avatar = media.read(conv.avatarPath), banner = media.read(conv.bannerPath))
+        var update = groupUpdateOf(conv, members, groups.bans(groupId))
+            .copy(avatar = media.read(conv.avatarPath), banner = media.read(conv.bannerPath), auth = groupTrust(groupId)?.info())
         if (members.any { it.memberKey == selfOf(conv) && it.admin }) conv.inviteSecret?.let { update = update.copy(invite = it.hexToBytes()) }
         return update
     }
@@ -3127,7 +3206,7 @@ class ChatRepository(
     suspend fun syncGroupToOwnDevices(groupId: String, before: GroupSync.State?, rejected: List<String> = emptyList()) {
         val conv = conversations.get(groupId)?.takeIf { it.type == ConversationType.GROUP && it.selfKey == null } ?: return
         val members = groups.members(groupId)
-        var own = groupUpdateOf(conv, members, groups.bans(groupId))
+        var own = groupUpdateOf(conv, members, groups.bans(groupId)).copy(auth = groupTrust(groupId)?.info())
         if (members.any { it.memberKey == myKey && it.admin }) conv.inviteSecret?.let { own = own.copy(invite = it.hexToBytes()) }
         outbox.announce(syncGroupState(conv, own, before, touch = before != null, rejected = rejected))
     }
@@ -3140,7 +3219,7 @@ class ChatRepository(
         val conv = conversations.get(groupId)?.takeIf { it.type == ConversationType.GROUP && it.active } ?: return
         val members = groups.members(groupId)
         val member = members.firstOrNull { it.memberKey == key } ?: return
-        var update = groupUpdateOf(conv, members, groups.bans(groupId), memberNodes(members))
+        var update = signGroupState(conv, groupUpdateOf(conv, members, groups.bans(groupId), memberNodes(members)))
             .copy(avatar = media.read(conv.avatarPath), banner = media.read(conv.bannerPath))
         if (member.admin) conv.inviteSecret?.let { update = update.copy(invite = it.hexToBytes()) }
         val sender = senderOf(conv) ?: return

@@ -90,6 +90,9 @@ fehlt dem Stand bei den Mitgliedern (höchste Version, Format unverändert) dana
 Hauptgerät ihn neu. Beitrittsanfragen erscheinen auf allen Geräten (ohne Mehrgeräte-Hülle über die
 Brücke) und werden genau einmal entschieden: das Hauptgerät sofort, ein Zweitgerät bzw. ein
 verspätet erreichtes Hauptgerät nach kurzer Wartezeit, wenn bis dahin kein anderes entschieden hat.
+Signierte Gruppenstände ([So funktioniert es](so-funktioniert-es.md#gruppenstand)) signiert ein
+Zweitgerät mit seinem Geräteschlüssel und legt die Geräteliste des Kontos bei; Gründer und
+Ernennungen kommen im Abgleich mit.
 
 Anonyme Gruppen laufen auf allen eigenen Geräten: Das Pseudonym bleibt nach außen ein Schlüssel ohne
 Geräteliste (sie würde mit der Zahl der Geräte einen Fingerabdruck zur Liste des Kontos liefern);

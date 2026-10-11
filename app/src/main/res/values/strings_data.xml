@@ -60,6 +60,7 @@
     <string name="data_sys_members_removed">%1$s removed %2$s</string>
     <string name="data_sys_members_removed_banned">%1$s removed and banned %2$s</string>
     <string name="data_sys_member_left">%1$s left the group</string>
+    <string name="data_sys_group_state_conflict">Conflicting group state from %1$s not applied – your state does not list %1$s as admin, and theirs does not list the admin your state came from. Best check directly who really manages the group.</string>
     <string name="data_sys_member_joined_link">%1$s joined using the invite link</string>
     <string name="data_sys_pseudonym_from_other_device">“%1$s” (anonymous) taken over from your other device – earlier messages stay there.</string>
     <string name="data_sys_join_rejected_banned">Request to join declined — you\'re banned from this group.</string>

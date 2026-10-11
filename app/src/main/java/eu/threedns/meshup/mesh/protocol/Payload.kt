@@ -146,7 +146,10 @@ sealed class Payload {
         }
     }
 
-    /** Vollständiger Gruppenstand; nur Admins dürfen ihn ändern. */
+    /**
+     * Vollständiger Gruppenstand; nur Admins dürfen ihn ändern. In Gruppen mit signierter ID ([GroupStateCodec.isSignedId])
+     * gilt er nur mit gültiger Signatur eines Admins ([auth], geprüft in groups.GroupAuth).
+     */
     @Serializable
     @SerialName("group")
     data class GroupUpdate(
@@ -171,6 +174,11 @@ sealed class Payload {
          * hat eine ältere Version, die die Einstellung nicht kennt – dann bleibt sie, wie sie ist.
          */
         val pinAdminsOnly: Boolean? = null,
+        /**
+         * Signatur des Admins, der den Stand gesetzt hat, samt Nachweis, dass er Admin ist ([GroupAuthInfo]) – nur in Gruppen
+         * mit signierter ID. Ältere Versionen überlesen das Feld; ohne es bleibt der Stand bei ihnen gültig wie bisher.
+         */
+        val auth: GroupAuthInfo? = null,
     ) : Payload()
 
     /** Bitte um Aufnahme über einen Einladungslink — geht an einen Admin. */
@@ -1357,9 +1365,16 @@ data class Hello(
          */
         const val FEATURE_NET_BATCH = 128
 
+        /**
+         * Signierte Gruppenstände ([Payload.GroupUpdate.auth], [GroupStateCodec]): legt neue Gruppen mit signierter ID an,
+         * signiert als Admin jeden Stand und nimmt in solchen Gruppen nur signierte an. Ältere Versionen bleiben Mitglied,
+         * ihre Änderungen als Admin übernehmen neuere dort aber nicht – die App weist beim Ernennen darauf hin.
+         */
+        const val FEATURE_GROUP_SIGNATURES = 256
+
         /** Was diese Version kann – im Hello und in den Mehrgeräte-Hüllen. */
         const val FEATURES = FEATURE_DEVICE_LISTS or FEATURE_MULTI_DEVICE or FEATURE_DEVICE_SYNC or FEATURE_DEVICE_CALLS or FEATURE_DEVICE_GROUPS or
-            FEATURE_NETWORKS or FEATURE_NET_CALLS or FEATURE_NET_BATCH
+            FEATURE_NETWORKS or FEATURE_NET_CALLS or FEATURE_NET_BATCH or FEATURE_GROUP_SIGNATURES
     }
 }
 

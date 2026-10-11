@@ -7,7 +7,7 @@ Wege, auf denen eine Nachricht ankommt. Was die App damit anfängt, steht unter
 **Inhalt:** [Zustellwege](#zustellwege) · [Schlüssel und Verschlüsselung](#schlüssel-und-verschlüsselung) ·
 [Transporte](#transporte) · [Mesh-Weiterleitung](#mesh-weiterleitung) ·
 [Verzeichnis und Push](#verzeichnis-und-push) · [Funkgerät und Notruf](#funkgerät-und-notruf) ·
-[Mehrere Geräte](#mehrere-geräte) · [Abwärtskompatibilität](#abwärtskompatibilität)
+[Gruppenstand](#gruppenstand) · [Mehrere Geräte](#mehrere-geräte) · [Abwärtskompatibilität](#abwärtskompatibilität)
 
 ## Zustellwege
 
@@ -82,6 +82,27 @@ Mehr zum Verzeichnis in [relay/README.md](../relay/README.md#verzeichnis-kontakt
 | Funkgerät | Frames RADIO_SIGNAL (TALK/END, Vorrang wie Anruf-Signale) und RADIO_AUDIO (`txId \| seq \| ADPCM`, Vorrang wie Anrufton) über direkte Verbindungen; danach die Aufnahme als Opus-Sprachnachricht mit Funk-Kennzeichen |
 | Notruf | An Notfallkontakte als Inhalt `sos` im Umschlag; an Geräte in der Nähe als Frame SOS: Stand mit ID und Zähler, mit dem Identitätsschlüssel per XEdDSA signiert (nur die Hop-Zahl nicht), höchstens 8 Sprünge, je Verbindung und je Absender begrenzt |
 
+## Gruppenstand
+
+Eine Gruppe hat keinen Server: Jeder Admin schickt den vollständigen Stand (Name, Bild, Mitglieder,
+Admins, Sperren, Version) an alle Mitglieder. Damit niemand außer Admins ihn fälschen kann – auch
+nicht gegenüber jemandem, der die Gruppe noch gar nicht kennt –, sind Stände neuer Gruppen signiert
+(`groups/GroupAuth.kt`, Format in `mesh/protocol/GroupState.kt`):
+
+| Schicht | Umsetzung |
+|---|---|
+| Gruppen-ID | bindet den Gründer: SHA-256(`MeshUp-group-id/1` ‖ Konto des Gründers ‖ 16 Byte Zufall), die ersten 16 Byte als UUID Version 8 – für ältere Versionen eine gewöhnliche UUID; ältere Gruppen (Version 4) bleiben unsigniert |
+| Stand | XEdDSA des Admins über `MeshUp-group-state/1` ‖ kanonisches CBOR des Stands samt Admin (Listen nach Schlüssel sortiert, ohne Einladungsgeheimnis und Bild-Bytes – die Bilder über ihre Prüfsumme) |
+| Admin-Nachweis | Ernennungen XEdDSA(`MeshUp-group-admin/1` ‖ ID ‖ Admin ‖ Ernennender), eine Kette bis zum Gründer; jeder Stand bringt sie für alle seine Admins mit, fehlt einem eine, ernennt ihn der Signierende |
+| Mehrere Geräte | ein Zweitgerät signiert mit seinem Geräteschlüssel und legt die vom Konto signierte Geräteliste bei (hier als widerrufen bekannte Geräte zählen nicht); das Hauptgerät ersetzt solche Ernennungen später durch eigene. Pseudonyme signieren mit ihrem eigenen Schlüssel, ohne Geräteliste |
+
+Angenommen wird ein Stand in einer neuen Gruppe nur mit gültiger Signatur des Admins, der ihn auch
+selbst zugestellt hat und darin Admin ist; wer die Gruppe noch nicht kennt, verlangt die Kette bis
+zum Gründer, wer sie kennt, wie bisher, dass der Absender laut eigenem Stand Admin ist und die
+Version neuer. Unsignierte Stände gelten dort nie. Schließt ein neuerer Stand den bisherigen aus
+(jeder nennt einen Admin, den der andere nicht als Admin führt), bleibt die App beim bisherigen
+und weist einmal darauf hin. Grenzen unter [Grenzen](grenzen.md).
+
 ## Mehrere Geräte
 
 Konto und Geräteliste, Koppeln, Abgleich zwischen den eigenen Geräten und Anrufe auf mehreren
@@ -92,3 +113,6 @@ Geräten (Vorschau) beschreibt [Mehrere Geräte](mehrgeraete.md).
 Neue Frame-Typen und Inhalte sind abwärtskompatibel: Ältere Versionen ignorieren unbekannte
 Frames, ohne die Verbindung zu trennen, und verwerfen unbekannte Inhalte (der Umschlag wird
 trotzdem quittiert); neue Felder haben Standardwerte und werden von älteren Versionen überlesen.
+So auch die Signatur des Gruppenstands (`auth`): Ältere Versionen bleiben Mitglied neuer Gruppen,
+ihre Änderungen als Admin übernehmen neuere dort aber nicht; dass ein Gerät signiert, sagt es im
+Hello (`FEATURE_GROUP_SIGNATURES`).

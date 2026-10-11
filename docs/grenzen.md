@@ -47,11 +47,34 @@ zurück zur [README](../README.md).
 - **Vorwärtsgeheimnis:** Umschläge nutzen pro Nachricht einen neuen ephemeren Schlüssel,
   aber keinen Double Ratchet; wird ein privater Schlüssel kompromittiert, sind
   mitgeschnittene Umschläge an ihn lesbar.
-- **Gruppenbeitritt:** Wer über einen Link beitritt, akzeptiert den ersten Gruppenstand nur
-  vom Admin aus dem Link. Wird man dagegen von jemandem *hinzugefügt*, gilt der erste
-  empfangene Gruppenstand — ein böswilliges Mitglied, das ihn schneller zustellt als der
-  echte Admin, könnte so eine Sitzung „vorbelegen". Abhilfe wären von Admins signierte
-  Gruppenstände (offener Punkt).
+- **Gruppenstand:** Neue Gruppen haben eine ID, die ihren Gründer bindet; jeden Stand signiert
+  ein Admin, und Ernennungen belegen bis zum Gründer, dass er Admin ist (siehe
+  [So funktioniert es](so-funktioniert-es.md#gruppenstand)). Ein Mitglied ohne Admin-Rechte kann
+  damit auch einem Neuling keinen Stand mehr unterschieben – die frühere Lücke, dass beim
+  *Hinzufügen* der erste empfangene Stand galt, ist für diese Gruppen geschlossen. Was bleibt:
+  - Ein *abgesetzter* Admin behält seine alte Ernennung. Wer die Gruppe kennt, nimmt von ihm
+    nichts mehr an (und sieht einen Hinweis, wenn er die Gruppe an sich reißen will); einen
+    Neuling, den er vor dem echten Admin erreicht, könnte er aber in einen abweichenden Stand
+    holen. Sobald dort ein neuerer echter Stand ankommt, zeigt die App „Widersprüchlicher
+    Gruppenstand …“, wählt aber nicht selbst – wer die Gruppe verwaltet, klärt man dann direkt.
+    Hat der abgesetzte Admin den echten Admin in seinem Stand gelassen, gilt der nächste neuere
+    echte Stand ohne Weiteres; mit einer Version bis zu einem Tag in der Zukunft verzögert er
+    das. Dasselbe gilt für das widerrufene Zweitgerät eines Admins, solange der Neuling den
+    Widerruf nicht kennt.
+  - Ältere Gruppen (vor dieser Version angelegt) behalten ihre ID ohne Gründer: Dort gilt für
+    Neulinge weiter der erste Stand (Vertrauen beim ersten Mal), widersprüchliche Stände erkennt
+    die App aber und weist darauf hin. Wer eine Gruppe schon kennt, nimmt – wie bisher – Stände
+    nur von ihren Admins an.
+  - Ältere App-Versionen signieren nicht: Werden sie in einer neuen Gruppe Admin, übernehmen
+    neuere ihre Änderungen nicht (die App weist beim Ernennen darauf hin); das gilt auch für ein
+    eigenes Zweitgerät mit älterer Version. Geht der letzte Admin ohne Übergabe (etwa mit einer
+    älteren Version), werden alle Mitglieder wie bisher Admin – ohne Ernennung: Die Mitglieder
+    nehmen ihre Stände an, Neulinge nicht.
+  - Im Stand stehen der Schlüssel des Gründers und wer wen zum Admin ernannt hat; signiert ein
+    Zweitgerät, sehen die Mitglieder die Geräteliste des Kontos (die sie als Mitglieder ohnehin
+    bekommen).
+- **Gruppenbeitritt über einen Link:** Den ersten Gruppenstand nimmt man nur vom Admin aus dem
+  Link an – in neuen Gruppen zusätzlich nur mit gültiger Signatur und Ernennung.
 - **Karten:** Kartenausschnitte kommen von den Kachelservern von OpenStreetMap — die sehen,
   welche Gegend angezeigt wird. Abschaltbar unter Datenschutz. Die Kartenbibliothek
   osmdroid (6.1.20) ist die neueste Version, das Projekt wird aber nicht mehr weiterentwickelt.

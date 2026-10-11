@@ -10,7 +10,7 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 
 /** Aktuelle Schemaversion – auch für die Kontoübertragung (neuere Backups ablehnen). */
-const val DB_VERSION = 36
+const val DB_VERSION = 38
 
 /**
  * 11 → 12: Likes für Status (story_views.liked und likedAt). Von Hand statt als AutoMigration: nur zwei
@@ -363,6 +363,19 @@ val MIGRATION_INDEXES = Migration(35, 36) { connection ->
     )
 }
 
+/**
+ * 37 → 38: Vertrauensdaten signierter Gruppenstände (group_trust, groups.GroupTrust): Gründer und Zufall der Gruppen-ID,
+ * Ernennungen der Admins, wer den geltenden Stand gesetzt hat. Nur eine neue, leere Tabelle (GroupTrustMigrationTest vergleicht
+ * mit den Schema-Dateien); in sich geschlossen, damit sie sich beim Zusammenführen umnummerieren lässt – 36 → 37 kommt aus einem
+ * anderen Zweig.
+ */
+val MIGRATION_GROUP_TRUST = Migration(37, 38) { connection ->
+    connection.execSQL(
+        "CREATE TABLE IF NOT EXISTS `group_trust` (`groupId` TEXT NOT NULL, `data` BLOB NOT NULL, `updatedAt` INTEGER NOT NULL, " +
+            "PRIMARY KEY(`groupId`))",
+    )
+}
+
 @Database(
     entities = [
         ContactEntity::class,
@@ -400,6 +413,7 @@ val MIGRATION_INDEXES = Migration(35, 36) { connection ->
         NetLoginEntity::class,
         ExtContactEntity::class,
         PeerNodesEntity::class,
+        GroupTrustEntity::class,
     ],
     version = DB_VERSION,
     exportSchema = true,
@@ -440,7 +454,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_PSEUDONYM_DEVICES, MIGRATION_NETWORKS, MIGRATION_NET_INFO, MIGRATION_NET_STORIES,
                     MIGRATION_NET_CHAT_STATE, MIGRATION_NET_MEMBER_JOINED, MIGRATION_STORY_NET_LINKS, MIGRATION_STORY_LINKS,
                     MIGRATION_VIDEO_NOTES, MIGRATION_MENTIONS, MIGRATION_NET_MEMBER_COUNT, MIGRATION_STORY_NO_SAVE, MIGRATION_STORY_MENTIONS,
-                    MIGRATION_GIF, MIGRATION_PEER_NODES, MIGRATION_INDEXES,
+                    MIGRATION_GIF, MIGRATION_PEER_NODES, MIGRATION_INDEXES, MIGRATION_GROUP_TRUST,
                 )
                 .build()
     }

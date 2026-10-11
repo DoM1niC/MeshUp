@@ -149,6 +149,19 @@ data class GroupBanEntity(
     val bannedAt: Long,
 )
 
+/**
+ * Vertrauensdaten einer Gruppe (groups.GroupTrust, als CBOR in [data]): bei signierter Gruppen-ID Gründer und Zufall der ID,
+ * Ernennungen der Admins samt nötiger Gerätelisten; in allen Gruppen, wer den geltenden Stand gesetzt hat. Eigene Tabelle statt
+ * Spalte in conversations: Die Chatliste liest die Ernennungen so nicht mit, und ein veralteter Gruppen-Datensatz, den eine
+ * Admin-Aktion zurückschreibt, überschreibt sie nicht. [updatedAt] = wann hier geschrieben (eigene Uhr).
+ */
+@Entity(tableName = "group_trust")
+data class GroupTrustEntity(
+    @PrimaryKey val groupId: String,
+    val data: ByteArray,
+    val updatedAt: Long,
+)
+
 /** Pseudonyme Identitäten für anonym beigetretene Gruppen. Privater Schlüssel per Keystore verschlüsselt. */
 @Entity(tableName = "identities")
 data class IdentityEntity(

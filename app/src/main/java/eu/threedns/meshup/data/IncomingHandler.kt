@@ -26,6 +26,8 @@ import eu.threedns.meshup.devices.DeviceEnvelopes
 import eu.threedns.meshup.devices.DeviceLists
 import eu.threedns.meshup.devices.GroupSync
 import eu.threedns.meshup.files.FileTransfers
+import eu.threedns.meshup.groups.GroupStateRules
+import eu.threedns.meshup.groups.GroupTrust
 import eu.threedns.meshup.delivery.DeliveryPath
 import eu.threedns.meshup.delivery.DeliveryRoute
 import eu.threedns.meshup.delivery.RouteReports
@@ -1174,34 +1176,45 @@ class IncomingHandler(
      * Gruppenstand von Admin [senderKey]. [own] = von einem eigenen anderen Gerät (Mehrgeräte, Abgleich): Das Konto ist
      * selbst Admin – der Stand gilt, sobald er neuer ist, auch ohne „Wer darf mich hinzufügen“, und die Hinweise heißen
      * „Du hast …“.
+     *
+     * Ob er gilt, entscheidet groups.GroupStateRules: wie bisher (Admin laut Stand und laut eigenem Stand, neuere Version, erster
+     * Stand nur vom Admin aus dem Link bzw. von jemandem, der einen hinzufügen darf), in Gruppen mit signierter ID zusätzlich nur
+     * mit gültiger Signatur und – für den ersten Stand – mit Ernennungen bis zum Gründer (groups.GroupAuth). Widersprüchliche
+     * Stände bekommen einen Hinweis im Verlauf.
      */
     private suspend fun onGroupUpdate(senderKey: String, u: Payload.GroupUpdate, self: String, own: Boolean = false) {
         if (!GroupInvite.isValidGroupId(u.groupId)) return
-        // Versionen weit in der Zukunft würden alle späteren Updates blockieren.
-        if (u.version > System.currentTimeMillis() + MAX_VERSION_SKEW_MS) return
+        val existing = conversations.get(u.groupId)
+        if (existing != null && (existing.type != ConversationType.GROUP || repo.selfOf(existing) != self)) return
+        val oldMembers = groups.members(u.groupId)
+        val trust = repo.groupTrust(u.groupId) ?: GroupTrust()
+        val known = existing?.let {
+            GroupStateRules.Known(
+                version = it.groupVersion,
+                admins = oldMembers.filter { m -> m.admin }.map { m -> m.memberKey }.toSet(),
+                linkAdmin = it.peerKey,
+                lastBy = trust.lastBy,
+                warned = trust.warned.toSet(),
+            )
+        }
+        val now = System.currentTimeMillis()
+        val mayAdd = existing == null && !own && mayAddToGroup(senderKey)
+        val decision = GroupStateRules.decide(u, senderKey, self, known, own, mayAdd, now, repo::isRevokedDevice)
+        if (decision is GroupStateRules.Decision.Reject) {
+            if (decision.suspicious) Log.w(TAG, "Gruppenstand ${u.groupId.take(8)} von ${senderKey.take(8)} abgelehnt: ${decision.reason}")
+            // Gültig verkettet, nur nicht von einem Admin des eigenen Stands: seine Ernennungen für die eigenen Admins merken
+            // (geprüft wird jede erst beim Verwenden).
+            val adopted = if (decision.chained && known != null) trust.adopt(u.groupId, u.auth, known.admins) else trust
+            if (adopted !== trust) repo.saveGroupTrust(u.groupId, adopted)
+            if (decision.conflict && existing != null) warnConflict(existing.id, senderKey, u, adopted)
+            return
+        }
         val newMembers = u.members.filter { it.key.size == 32 }.associate { it.key.toHex() to it.name.take(ChatRepository.MAX_NAME) }
         val admins = u.admins.filter { it.size == 32 }.map { it.toHex() }.toSet()
         val anonymous = u.anonymous.filter { it.size == 32 }.map { it.toHex() }.toSet()
-        if (senderKey !in admins) return
-
-        val existing = conversations.get(u.groupId)
-        val oldMembers = groups.members(u.groupId)
         // Mehrgeräte Phase 7: Stand davor, für die Uhren der Einträge, die ein anderer Admin ändert.
         val clockKeeper = ownState?.takeIf { !own && self == myKey && it.hasOthers() }
         val stateBefore = if (clockKeeper != null && existing != null && existing.groupVersion > 0) repo.groupSyncState(u.groupId) else null
-        if (existing != null) {
-            if (existing.type != ConversationType.GROUP || repo.selfOf(existing) != self) return
-            val placeholder = existing.groupVersion <= 0L
-            // Eigene Beitrittsanfrage: nur der Admin aus dem Link darf den ersten Stand liefern.
-            if (!own && placeholder && existing.peerKey != null && existing.peerKey != senderKey) return
-            val senderWasAdmin = oldMembers.any { it.memberKey == senderKey && it.admin }
-            if (!own && !placeholder && !senderWasAdmin) return
-            if (u.version <= existing.groupVersion) return
-        } else if (self !in newMembers || (!own && !mayAddToGroup(senderKey))) {
-            return
-        }
-
-        val now = System.currentTimeMillis()
         val iAmMember = self in newMembers
         val iAmAdmin = self in admins
         val (avatarPath, avatarHash) = groupImage(u.groupId, u.avatarHash, u.avatar, existing?.avatarPath, existing?.avatarHash, banner = false)
@@ -1232,6 +1245,9 @@ class IncomingHandler(
         groups.upsertBans(
             u.banned.filter { it.key.size == 32 }.map { GroupBanEntity(u.groupId, it.key.toHex(), it.name.take(ChatRepository.MAX_NAME), now) },
         )
+        // Signierte Gruppen: Gründer und Ernennungen merken (zum Signieren, sobald man selbst Admin ist); in allen Gruppen, von
+        // wem der geltende Stand kam (Widersprüche erkennen).
+        repo.saveGroupTrust(u.groupId, trust.adopt(u.groupId, u.auth, admins).copy(lastBy = senderKey))
         // Namen der Mitglieder kennen; anonyme bewusst nicht als Kontakt anlegen.
         newMembers.forEach { (key, name) -> if (!repo.identities.isMine(key) && key !in anonymous) repo.ensureContact(key, name) }
         // Nodes der Mitglieder laut Admin: nur, solange nichts Besseres bekannt ist (NodeHints.merge) – nie für anonyme.
@@ -1298,6 +1314,19 @@ class IncomingHandler(
         catchUpNewMembers(u.groupId, joinedNow, u.version)
         // Nachrichten neuer Mitglieder, die vor diesem Stand ankamen: jetzt hinter „… hat … hinzugefügt“.
         notifyAdopted(u.groupId, self)
+    }
+
+    /**
+     * Widersprüchlicher Gruppenstand (groups.GroupStateRules): [senderKey] ist laut eigenem Stand kein Admin, laut seinem schon,
+     * und wer den eigenen Stand gesetzt hat, ist dort keiner. Nicht übernommen – einmal je Absender ein Hinweis im Verlauf, ohne
+     * Benachrichtigung.
+     */
+    private suspend fun warnConflict(groupId: String, senderKey: String, u: Payload.GroupUpdate, trust: GroupTrust) {
+        Log.w(TAG, "Widersprüchlicher Gruppenstand ${groupId.take(8)} von ${senderKey.take(8)} – nicht übernommen")
+        repo.saveGroupTrust(groupId, trust.warnedAbout(senderKey))
+        val members = u.members.filter { it.key.size == 32 }.associate { it.key.toHex() to it.name.take(ChatRepository.MAX_NAME) }
+        val anonymous = u.anonymous.filter { it.size == 32 }.map { it.toHex() }.toSet()
+        repo.addSystemMessage(groupId, Strings.get(R.string.data_sys_group_state_conflict, memberLabel(senderKey, members, anonymous)), senderKey)
     }
 
     /**
@@ -1542,6 +1571,9 @@ class IncomingHandler(
         groups.deleteBans(u.groupId)
         groups.upsertBans(m.bans.map { (key, name) -> GroupBanEntity(u.groupId, key, name, now) })
         ownState?.setItemClocks(u.groupId, merge.clocks)
+        // Signierte Gruppen: Gründer, Zufall und Ernennungen vom eigenen Gerät (ohne Signatur – es ist das eigene Konto).
+        val trust = (repo.groupTrust(u.groupId) ?: GroupTrust()).adopt(u.groupId, u.auth, m.members.filterValues { it.admin }.keys)
+        repo.saveGroupTrust(u.groupId, if (u.version > localVersion) trust.copy(lastBy = myKey) else trust)
         m.members.forEach { (key, member) -> if (!repo.identities.isMine(key) && !member.anonymous) repo.ensureContact(key, member.name) }
         val joined = g.joined.mapNotNull { OwnSync.normalizeKey(it) }.toSet()
         g.rejected.mapNotNull { OwnSync.normalizeKey(it) }.forEach { rejectedAt[it] = now }

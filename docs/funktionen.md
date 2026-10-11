@@ -525,6 +525,10 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
 ## Gruppen
 
 - Admins, Mitglieder hinzufügen/entfernen, umbenennen, verlassen
+- **Signierter Gruppenstand:** In neuen Gruppen signiert jeder Admin seine Änderungen; niemand ohne
+  Admin-Rechte kann einem Mitglied oder Neuling eine falsche Gruppe unterschieben (Einzelheiten unter
+  [So funktioniert es](so-funktioniert-es.md#gruppenstand)). Geht der letzte Admin, macht er vorher
+  alle übrigen zu Admins
 - **Gruppenbild und -banner** mit Zuschneide-Editor (Admins)
 - **Einladungslink/QR-Code** für die Gruppe, zurücksetzbar
 - **Anonym beitreten:** eigenes Pseudonym-Schlüsselpaar nur für diese Gruppe — kein

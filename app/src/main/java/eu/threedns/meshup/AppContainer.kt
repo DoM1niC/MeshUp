@@ -438,6 +438,8 @@ class AppContainer(val app: Application) {
         ownState.start()
         // Mehrgeräte Phase 7: anonyme Gruppen auf allen eigenen Geräten.
         repository.pseudonyms = pseudonymFanout
+        // Signierte Gruppenstände: Zweitgeräte signieren mit Geräteschlüssel und eigener Liste, widerrufene Geräte zählen nicht.
+        repository.devices = deviceLists
         // Netze über eine Bridge: Eingang (Net*-Payloads, NET_SIGNAL) und Ausgang (Netz-Chats).
         incoming.networks = networks
         repository.networks = networks
