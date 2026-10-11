@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+08649800 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+caf3daf6 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -3218,7 +3218,7 @@
         if (typeof module === "object" && module.exports) module.exports = api;
         else root.MeshPhoneCompat = api;
       })(globalThis, () => {
-        const API_LEVEL = 32;
+        const API_LEVEL = 33;
         const NEEDED = 3;
         const UPDATE_URL = "https://git.3dns.eu/dom1nic/meshup/releases/tag/nightly";
         const LEVEL_2 = "around upload sendMedia sendVoice poll vote edit delete forward retry info votes reactors typing chatSet clearChat deleteChat chatInfo contacts startChat block createGroup group fileInfo fileChunk download search stories storyMedia storySeen storyReply storyPost storyDelete storyViews";
@@ -3325,7 +3325,9 @@
           // Kontaktanfrage an ein Gruppenmitglied, das kein gespeicherter Kontakt ist („contactRequest“, request in „chatInfo“).
           contactRequest: 31,
           // Im laufenden Sprachanruf zu Video wechseln: „Video“ im Sprachanruf, Anfrage annehmen bzw. ablehnen (callupgrade.js).
-          videoSwitch: 32
+          videoSwitch: 32,
+          // „Gesehen von“ am eigenen Status: Klick auf einen Betrachter öffnet den Chat mit ihm („storyChat“ mit viewer).
+          viewerChat: 33
         });
         function levelOf(hello) {
           const api = Number(hello?.api);
@@ -5911,7 +5913,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+08649800" : "dev";
+  var VERSION = true ? "0.1.0+caf3daf6" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -8643,6 +8645,10 @@
  *      „callVideoAnswer“ {accept} beantwortet die Anfrage des Gegenübers – nur, wo Ton und Bild gerade laufen
  *      (callupgrade.js). Ältere Handys: kein Knopf; ältere Computer zeigen nach dem Wechsel das Bild wie bei jedem
  *      Videoanruf, gefragt wird dann am Handy.
+ *  33  Aus „Gesehen von“ am eigenen Status in den Chat mit dem Betrachter wie in der App – keine neue Anfrage, nur ein Feld:
+ *      „storyChat“ nimmt viewer (Schlüssel bzw. x:-ID aus „storyViews“) und liefert {chat} mit ihm, bei Betrachtern aus
+ *      einem anderen Netz den Einzelchat dort (bei Bedarf angelegt). Ältere Handys: bei MeshUp-Kontakten „startChat“,
+ *      Betrachter aus einem anderen Netz nicht anklickbar
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -8652,7 +8658,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 32;
+  const API_LEVEL = 33;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -8770,6 +8776,8 @@
     contactRequest: 31,
     // Im laufenden Sprachanruf zu Video wechseln: „Video“ im Sprachanruf, Anfrage annehmen bzw. ablehnen (callupgrade.js).
     videoSwitch: 32,
+    // „Gesehen von“ am eigenen Status: Klick auf einen Betrachter öffnet den Chat mit ihm („storyChat“ mit viewer).
+    viewerChat: 33,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */
@@ -19450,22 +19458,61 @@ function openStoryViewer(authorKey, storyId = null) {
     });
   }
 
+  /**
+   * „Gesehen von“: Weg zum Chat mit dem Betrachter [v] – ab Stufe 33 „storyChat“ mit viewer (auch Betrachter aus einem anderen
+   * Netz, deren Einzelchat das Handy bei Bedarf anlegt), ältere Handys bei MeshUp-Kontakten „startChat“; sonst keiner.
+   */
+  function viewerChatWay(v) {
+    if (canUse('viewerChat')) return 'storyChat';
+    return !v.netLabel && /^[0-9a-f]{64}$/.test(String(v.key ?? '')) ? 'startChat' : null;
+  }
+
+  /**
+   * Zum Chat mit einem Betrachter des eigenen Status wie in der App: Bis das Handy ihn gefunden bzw. angelegt hat, dreht
+   * in der Zeile ein Kreis; dann schließt der Betrachter und der Chat geht auf. Scheitert es: Hinweis, die Liste bleibt.
+   */
+  async function openViewerChat(s, v, way, row) {
+    if (holds.has('chat')) return;
+    hold('chat');
+    const spin = h('div', { class: 'spinner small', 'aria-hidden': 'true' });
+    row.setAttribute('aria-busy', 'true');
+    row.append(spin);
+    try {
+      const r = way === 'storyChat' ? await api.rpc('storyChat', { story: s.id, viewer: v.key }) : await api.rpc('startChat', { key: v.key });
+      if (!overlay.isConnected) return;
+      if (!r?.chat) throw new Error('ohne Chat');
+      close();
+      S.sideMode = 'chats';
+      renderSidebar();
+      openChat(r.chat);
+    } catch {
+      if (overlay.isConnected) toast(t('status_open_chat_failed'));
+    } finally {
+      spin.remove();
+      row.removeAttribute('aria-busy');
+      release('chat');
+    }
+  }
+
   async function storyViews(s) {
     setPaused(true);
     try {
       const r = await api.rpc('storyViews', { story: s.id });
       // Oben die Aufrufe und daneben die Likes, bei jedem, dem es gefällt, ein rotes Herz.
       const label = h('div', { class: 'list-label sv-count' }, t('viewed_by', { count: r.views.length }), likeCount(r.views.filter((v) => v.liked).length));
-      const rows = r.views.map((v) =>
-        h(
-          'div',
-          { class: 'info-row' },
+      const rows = r.views.map((v) => {
+        const parts = [
           avatar(null, 32, v.name, v.key),
           h('div', { class: 'info-body' }, h('div', { class: 'info-name' }, v.name), v.netLabel ? netBadge({ network: v.netLabel, netLabel: v.netLabel }) : null),
           v.liked ? h('span', { class: 'sv-liked', title: t('liked_status') }, icon('heart')) : null,
           h('span', { class: 'info-sub' }, fmtTime.format(v.at)),
-        ),
-      );
+        ];
+        // Anklicken: Chat mit dem Betrachter wie in der App.
+        const way = viewerChatWay(v);
+        return way
+          ? h('button', { class: 'info-row sv-viewer', title: t('status_open_chat'), onclick: (e) => openViewerChat(s, v, way, e.currentTarget) }, ...parts)
+          : h('div', { class: 'info-row' }, ...parts);
+      });
       const box = h('div', { class: 'sv-viewers' }, label, rows);
       foot.replaceChildren(box, h('button', { class: 'link-btn', onclick: () => { setPaused(false); show(); } }, t('close')));
     } catch (e) {
