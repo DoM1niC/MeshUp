@@ -202,28 +202,34 @@ einem Tablet oder am Computer zeigen. Verlassen der Seite bricht den Vorgang ab
 ## Sticker
 
 Bridge-Link 1.1 (`NetContent.sticker`, `media.kind: sticker`), seit 1.16 mit Feature `sticker.v1`: Angaben in
-`stickerMeta` (`emoji`, `packId`, `packName`, `publisher`, `animated`, `lottie`), Lottie als entpacktes JSON und in den
-Fähigkeiten des Chats `caps.stickerSend`. In der App ist ein Sticker eine Nachricht mit `Message.sticker` (`StickerInfo`:
-`id` = SHA-256 des Mediums als Hex, `emoji`, `animated`, `lottie`, `packId`, `packName`, `publisher`); das Medium reist wie
-ein Foto in `image` bzw. als Datei-Angebot in `file`. Ältere Apps überlesen `sticker` und zeigen ein Foto bzw. eine Datei.
+`stickerMeta` (`emoji` – ein Emoji, `label` – Beschreibung für Screenreader bzw. Ersatztext, `packId`, `packName`,
+`publisher`, `animated`, `lottie`), Lottie als entpacktes JSON und in den Fähigkeiten der Netze `caps.stickerSend` (WhatsApp,
+Matrix, Signal, Telegram). Beides schickt die Bridge nur, wenn das Gateway `sticker.v1` nennt. In der App ist ein Sticker
+eine Nachricht mit `Message.sticker` (`StickerInfo`: `id` = SHA-256 des Mediums als Hex, `emoji`, `animated`, `lottie`,
+`packId`, `packName`, `publisher`, `label`); das Medium reist wie ein Foto in `image` bzw. als Datei-Angebot in `file`.
+Ältere Apps überlesen `sticker` und zeigen ein Foto bzw. eine Datei.
 
-- **Empfangen:** WebP-Sticker (auch PNG/JPEG, statisch und animiert) bis 600 KiB legt das Gateway wie Bilder in die
-  Nachricht (mit Maßen), dazu `sticker` mit `id` (SHA-256 der Bytes), Emoji und Paket aus `stickerMeta` und `animated`
-  (aus `stickerMeta`, sonst am WebP erkannt: VP8X mit Animations-Bit). Ohne Text – auch wenn das Netz das Emoji als Text
-  schickt (es wird dann zum Emoji des Stickers). Größer, zu groß für den Umschlag oder im Verlauf: Datei-Angebot (`image/webp`,
+- **Empfangen:** WebP-Sticker (statisch und animiert), bei Discord auch PNG/APNG und GIF, bis 600 KiB legt das Gateway
+  wie Bilder in die Nachricht, dazu `sticker` mit `id` (SHA-256 der Bytes), Emoji, Beschreibung und Paket aus
+  `stickerMeta` und `animated` (aus `stickerMeta`, sonst am Bild erkannt: WebP mit VP8X-Animations-Bit, APNG mit `acTL`,
+  GIF mit Schleifen-Angabe). Die Maße (`w`/`h`) reicht es durch, wie sie kommen – oft eine Anzeigegröße des Netzes
+  (WhatsApp 190, Telegram bis 256), keine Pixel. Ohne Text – auch wenn das Netz das Emoji als Text schickt (es wird dann
+  zum Emoji des Stickers). Größer, zu groß für den Umschlag oder im Verlauf: Datei-Angebot (`image/webp`,
   mit Vorschaubild) mit `sticker`; `id` nur, wenn das Gateway die Bytes schon hatte, sonst null (die App rechnet nach).
 - **Lottie** (Telegram .tgs, WhatsApp .was – von einer Bridge mit `sticker.v1` als `application/x-lottie+json`, entpackt,
-  das Standbild in `media.thumb`): immer ein Datei-Angebot „sticker.json“ (`application/x-lottie+json`) mit dem Standbild
-  als Vorschau, `sticker.lottie` und `animated`, Text „Sticker“ – ältere Apps sähen sonst nur eine Datei; die neue App
-  blendet den Text bei Stickern aus. Über 2 MiB: Beschreibung.
+  ohne `size`; ein Standbild in `media.thumb` nur, wenn das Netz eins hat): immer ein Datei-Angebot „sticker.json“
+  (`application/x-lottie+json`) mit dem Standbild als Vorschau, falls vorhanden, `sticker.lottie` und `animated`, Text
+  „Sticker“ – ältere Apps sähen sonst nur eine Datei; die neue App blendet den Text bei Stickern aus. Weil die Größe fehlt,
+  holt das Gateway Lottie gleich ganz (Grenze 2 MiB beim Holen) und bietet es aus seinem Speicher an; größer oder im
+  Verlauf ohne Größe: Beschreibung.
 - **Rückfälle:** Lottie in alten Formaten (ohne `sticker.v1`: `video/lottie+json`, `application/was`, gzip) und Sticker
   ohne Größe im Verlauf kommen als Beschreibung „😀 Sticker“ bzw. „Sticker“ – so auch im Kompatibilitätsmodus. Sticker als
-  Video (WebM) oder GIF kommen wie andere Medien, ohne `sticker`. Das Gateway liest tolerant: `sticker` auch als Objekt mit
+  Video (WebM) kommen wie andere Medien, ohne `sticker`. Das Gateway liest tolerant: `sticker` auch als Objekt mit
   den Angaben, `emojis` als Liste, Pakete als `pack {id, name, publisher}`, IDs auch als Zahl; fehlt `stickerMeta`, ist es
-  ein Sticker ohne Emoji und Paket.
+  ein Sticker ohne Emoji, Beschreibung und Paket.
 - **Senden:** Ein Sticker aus MeshUp (`Message.sticker`, WebP in `image` bzw. als Datei-Angebot) geht als `sticker: true`
   mit `media.kind: sticker`, `image/webp`, 512 × 512, ohne Text an die Bridge; Antwort, Weiterleitung und Timer bleiben. Kann
-  die Bridge `sticker.v1`, gehen Emoji, Paket, Ersteller und `animated` als `stickerMeta` mit. Ob das Netz bzw. der Chat
+  die Bridge `sticker.v1`, gehen Emoji, Beschreibung (`label`), Paket, Ersteller und `animated` als `stickerMeta` mit. Ob das Netz bzw. der Chat
   Sticker nimmt, entscheidet die Bridge (`caps.stickerSend`, vom Gateway unverändert an die App gereicht); sonst schickt sie
   ein Bild. Lottie-Sticker (weitergeleitet aus einem Netz) lehnt das Gateway ab (`unsupported`); ein Sticker, der kein WebP
   ist, geht als Foto. Die anderen eigenen Geräte bekommen im Echo den Sticker, wie das Gerät ihn schickte (dieselbe Datei,
