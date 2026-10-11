@@ -42,8 +42,18 @@ import java.util.concurrent.atomic.AtomicLong
 
 enum class CallPhase { CALLING, RINGING, INCOMING, CONNECTED, RECONNECTING, ENDED }
 
-/** Ein anderer Teilnehmer eines Gruppenanrufs; [camera] = sein Bild kommt (Gruppen-Videoanruf). */
-data class CallParticipant(val key: String, val name: String, val avatarPath: String?, val state: PeerState, val camera: Boolean = false)
+/**
+ * Ein anderer Teilnehmer eines Gruppenanrufs; [camera] = sein Bild kommt (Gruppen-Videoanruf), [upgrade] = er versteht den
+ * Wechsel zu Video (CallSignal.upgrade in seinem JOIN bzw. PRESENT).
+ */
+data class CallParticipant(
+    val key: String,
+    val name: String,
+    val avatarPath: String?,
+    val state: PeerState,
+    val camera: Boolean = false,
+    val upgrade: Boolean = false,
+)
 
 /** Ein Mitglied der Gruppe eines laufenden Gruppenanrufs – zum (erneuten) Einladen. */
 data class GroupCallMember(val key: String, val name: String, val avatarPath: String?)
@@ -89,6 +99,12 @@ data class CallState(
     val chatId: String? = null,
     /** Anruf über eine Bridge (WhatsApp …, Stufe 3); null = Anruf in MeshUp. */
     val net: NetCallInfo? = null,
+    /** 1:1: Das Gegenüber versteht den Wechsel zu Video (CallSignal.upgrade in seinem OFFER bzw. ACCEPT, [CallUpgrade]). */
+    val peerUpgrade: Boolean = false,
+    /** 1:1: offene Anfrage, zu Video zu wechseln – von mir bzw. vom Gegenüber. */
+    val videoRequest: VideoRequest? = null,
+    /** Kurzer Hinweis, warum es nach einer Anfrage beim Ton bleibt („Video abgelehnt …“); verschwindet nach wenigen Sekunden. */
+    val videoNotice: String? = null,
 ) {
     /** Kein Video über Bluetooth — dafür ist die Verbindung zu langsam. */
     val videoBlocked: Boolean get() = video && transport == TransportKind.BLUETOOTH
@@ -113,6 +129,8 @@ data class NetCallInfo(
     val label: String,
     /** Eigener Login im Netz (bei mehreren Nummern). */
     val login: String? = null,
+    /** Der Chat bietet Video an (caps.call.video, NetCalls.videoCallable) – Voraussetzung für den Wechsel zu Video. */
+    val video: Boolean = false,
 ) {
     /** Bezug auf den Netz-Chat für [CallSignal.net]. */
     fun ref(): NetCallRef = NetCallRef(chatId = remoteChatId, login = login, network = network)
@@ -319,6 +337,22 @@ class CallManager(
 
     /** Zuletzt im Vordergrunddienst angemeldet: mit Bildschirmaufnahme? */
     private var serviceScreen = false
+
+    // Wechsel zu Video ([CallUpgrade]).
+
+    /** Frist der eigenen Anfrage bzw. Sicherung der empfangenen. */
+    private var videoRequestJob: Job? = null
+    private var videoNoticeJob: Job? = null
+
+    /** 1:1: Ich habe in diesem Anruf gefragt – ein spätes VIDEO_ACCEPT gilt dann noch; [videoExpired] = zuletzt abgelaufen. */
+    private var videoAsked = false
+    private var videoExpired = false
+
+    /** 1:1: Ich habe die Anfrage des Gegenübers angenommen – kommt danach sein „zurückgezogen“, gilt das ACCEPT trotzdem. */
+    private var videoAccepted = false
+
+    /** Gruppenanruf: Konten, die den Wechsel zu Video verstehen (CallSignal.upgrade in INVITE, JOIN bzw. PRESENT). */
+    private val upgraders = HashSet<String>()
 
     init {
         net.attach(this)
@@ -636,7 +670,7 @@ class CallManager(
             cameraOn = video,
             device = device?.name,
             chatId = conv.id,
-            net = NetCallInfo(bridge, conv.remoteChatId.orEmpty(), conv.network, label, conv.netLogin),
+            net = NetCallInfo(bridge, conv.remoteChatId.orEmpty(), conv.network, label, conv.netLogin, video = NetCalls.videoCallable(conv, true)),
         )
         scope.launch { fillNetChat(callId, bridge, conv.remoteChatId.orEmpty()) }
         platform.stopVoicePlayback()
@@ -676,7 +710,7 @@ class CallManager(
         val s = _state.value ?: return
         if (s.callId != callId || !s.outgoing || peerDevice != null || (s.phase != CallPhase.CALLING && s.phase != CallPhase.RINGING)) return
         if (device in offered) return
-        if (!sendSignal(device, CallSignal(callId, CallSignal.OFFER, video = s.video))) return
+        if (!sendSignal(device, CallSignal(callId, CallSignal.OFFER, video = s.video, upgrade = true))) return
         val first = offered.isEmpty()
         offered += device
         waking -= device
@@ -738,7 +772,7 @@ class CallManager(
             if (s.video && device == null) newGroupVideo(s.callId, s.groupId!!)
             acceptGroup(s)
         } else {
-            sendSignal(peerDevice ?: s.peerKey, CallSignal(s.callId, CallSignal.ACCEPT, video = s.video))
+            sendSignal(peerDevice ?: s.peerKey, CallSignal(s.callId, CallSignal.ACCEPT, video = s.video, upgrade = true))
             startRouting()
             connect()
         }
@@ -802,9 +836,16 @@ class CallManager(
         platform.selectRoute(if (current == AudioRoute.SPEAKER) AudioRoute.EARPIECE else AudioRoute.SPEAKER)
     }
 
-    /** Eigene Kamera an/aus (Videoanruf). Die Berechtigung holt der Anrufbildschirm vorher. */
+    /**
+     * Eigene Kamera an/aus (Videoanruf). Die Berechtigung holt der Anrufbildschirm vorher. Solange ich frage, ob wir zu Video
+     * wechseln, zieht „aus“ die Anfrage zurück.
+     */
     fun setCameraOn(on: Boolean) {
-        if (_state.value?.video != true) return
+        val s = _state.value ?: return
+        if (!s.video) {
+            if (!on && s.videoRequest == VideoRequest.SENT) cancelVideoRequest()
+            return
+        }
         _state.update { it?.copy(cameraOn = on) }
     }
 
@@ -842,10 +883,11 @@ class CallManager(
         updateVideo()
     }
 
-    /** Sollte der Vordergrunddienst gerade die Kamera mit anmelden? */
+    /** Sollte der Vordergrunddienst gerade die Kamera mit anmelden? Auch für die Vorschau, solange ich frage, ob wir zu Video wechseln. */
     fun cameraInUse(): Boolean {
         val s = _state.value ?: return false
-        return mediaDevice == null && s.video && s.cameraOn && !s.screenSharing && !s.videoBlocked && hasCameraPermission() &&
+        val wanted = s.video || s.videoRequest == VideoRequest.SENT
+        return mediaDevice == null && wanted && s.cameraOn && !s.screenSharing && !s.videoBlocked && hasCameraPermission() &&
             s.phase in setOf(CallPhase.CALLING, CallPhase.RINGING, CallPhase.CONNECTED, CallPhase.RECONNECTING)
     }
 
@@ -854,6 +896,223 @@ class CallManager(
 
     /** Eigenes Bild im Gruppenanruf: nach dem langsamsten Weg ([kinds]) und der gewählten Videoqualität. */
     fun groupProfile(kinds: Collection<TransportKind?>): VideoProfile? = VideoProfile.forGroup(kinds, dir.videoQuality())
+
+    // ---------------------------------------------------------------- Wechsel zu Video
+
+    /** Was „Video“ im laufenden Sprachanruf gerade bedeutet (Knopf, Anfrage, Hinweis) – siehe [CallUpgrade]. */
+    fun videoSwitch(): VideoSwitch = CallUpgrade.option(_state.value)
+
+    /**
+     * „Video“ im Sprachanruf: im 1:1-Anruf die Anfrage an das Gegenüber (meine Kamera läuft schon als Vorschau, das Bild geht
+     * erst nach der Annahme hinaus), im Gruppenanruf die Kamera an – das macht ohne Rückfrage einen Gruppen-Videoanruf daraus.
+     * Fragt das Gegenüber gerade selbst, ist es eine Annahme. Die Kamera-Berechtigung holt der Anrufbildschirm vorher.
+     * false = geht gerade nicht ([videoSwitch] sagt, warum).
+     */
+    fun requestVideo(): Boolean {
+        val s = _state.value ?: return false
+        return when (CallUpgrade.option(s)) {
+            VideoSwitch.REQUEST -> sendVideoRequest(s)
+            VideoSwitch.ANSWER -> {
+                answerVideoRequest(accept = true)
+                true
+            }
+            VideoSwitch.CAMERA -> {
+                switchGroupToVideo(camera = true)
+                true
+            }
+            else -> false
+        }
+    }
+
+    private fun sendVideoRequest(s: CallState): Boolean {
+        val device = peerDevice ?: return false
+        if (!sendSignal(device, CallSignal(s.callId, CallSignal.VIDEO_REQUEST))) return false
+        videoAsked = true
+        videoExpired = false
+        // Die eigene Kamera schon als Vorschau – läuft das Bild auf einem Computer, zeigt er sie selbst.
+        if (mediaDevice == null && videoSender == null) newVideo(s.peerKey, s.callId)
+        clearVideoNotice()
+        _state.update { it?.copy(videoRequest = VideoRequest.SENT, cameraOn = true) }
+        updateProximity()
+        videoRequestJob?.cancel()
+        videoRequestJob = scope.launch {
+            delay(CallUpgrade.REQUEST_TIMEOUT_MS)
+            val now = _state.value
+            if (now == null || now.callId != s.callId || now.video || now.videoRequest != VideoRequest.SENT) return@launch
+            peerDevice?.let { sendSignal(it, CallSignal(s.callId, CallSignal.VIDEO_DECLINE, CallSignal.UPGRADE_EXPIRED)) }
+            videoExpired = true
+            Log.i(TAG, "Anruf ${s.callId.take(8)}: keine Antwort auf den Wechsel zu Video – bleibt beim Ton")
+            endVideoRequest(R.string.call_video_switch_expired)
+        }
+        Log.i(TAG, "Anruf ${s.callId.take(8)}: Wechsel zu Video angefragt")
+        return true
+    }
+
+    /** Meine Anfrage zurückziehen („Abbrechen“ bzw. Kamera aus): Es bleibt beim Ton. */
+    fun cancelVideoRequest() {
+        val s = _state.value ?: return
+        if (s.video || s.videoRequest != VideoRequest.SENT) return
+        peerDevice?.let { sendSignal(it, CallSignal(s.callId, CallSignal.VIDEO_DECLINE, CallSignal.UPGRADE_WITHDRAWN)) }
+        endVideoRequest(null)
+    }
+
+    /**
+     * Anfrage des Gegenübers beantworten. Angenommen läuft der Anruf auf beiden Seiten als Videoanruf weiter, meine Kamera nach
+     * [camera] – ohne Kamera-Berechtigung ohne eigenes Bild (das Gegenüber sieht dann mein Profilbild, ich sein Bild).
+     */
+    fun answerVideoRequest(accept: Boolean, camera: Boolean = true) {
+        val s = _state.value ?: return
+        if (s.video || s.videoRequest != VideoRequest.RECEIVED) return
+        val device = peerDevice ?: return
+        videoRequestJob?.cancel()
+        videoRequestJob = null
+        if (!accept) {
+            sendSignal(device, CallSignal(s.callId, CallSignal.VIDEO_DECLINE, CallSignal.UPGRADE_DECLINED))
+            _state.update { it?.copy(videoRequest = null) }
+            Log.i(TAG, "Anruf ${s.callId.take(8)}: Wechsel zu Video abgelehnt")
+            return
+        }
+        videoAccepted = true
+        sendSignal(device, CallSignal(s.callId, CallSignal.VIDEO_ACCEPT))
+        switchToVideo(camera)
+    }
+
+    /** VIDEO_REQUEST, VIDEO_ACCEPT bzw. VIDEO_DECLINE vom Gerät [device] der Gegenseite eines 1:1-Anrufs. */
+    private fun onVideoSwitch(device: String, signal: CallSignal, s: CallState) {
+        if (s.group || s.connectedAt == null) return
+        when (signal.type) {
+            CallSignal.VIDEO_REQUEST -> when {
+                // Schon Video (mein ACCEPT ging verloren, die Anfrage kam doppelt): noch einmal bestätigen.
+                s.video -> sendSignal(device, CallSignal(s.callId, CallSignal.VIDEO_ACCEPT))
+                // Beide haben zugleich gefragt: Das zählt als Annahme – auf beiden Seiten.
+                s.videoRequest == VideoRequest.SENT -> {
+                    videoAccepted = true
+                    sendSignal(device, CallSignal(s.callId, CallSignal.VIDEO_ACCEPT))
+                    switchToVideo(camera = true)
+                }
+                s.videoRequest == VideoRequest.RECEIVED -> Unit
+                else -> {
+                    clearVideoNotice()
+                    _state.update { it?.copy(videoRequest = VideoRequest.RECEIVED, peerUpgrade = true) }
+                    // Auffällig machen – aus WhatsApp zieht das Handy eine unbeantwortete Anfrage schon nach etwa 5 s zurück.
+                    if (mediaDevice == null) platform.videoRequestAlert()
+                    videoRequestJob?.cancel()
+                    videoRequestJob = scope.launch {
+                        // Sicherung, falls das „abgelaufen“ der Gegenseite verloren geht.
+                        delay(CallUpgrade.REQUEST_TIMEOUT_MS + CallUpgrade.RECEIVED_SLACK_MS)
+                        _state.update { c -> if (c != null && c.callId == s.callId && c.videoRequest == VideoRequest.RECEIVED) c.copy(videoRequest = null) else c }
+                    }
+                    Log.i(TAG, "Anruf ${s.callId.take(8)}: Gegenüber möchte zu Video wechseln")
+                }
+            }
+            // Angenommen gilt auch, wenn meine Anfrage hier inzwischen abgelaufen bzw. zurückgezogen war (beides hat sich
+            // gekreuzt): weiter als Videoanruf, die eigene Kamera nur, wenn ich noch wollte. Ohne je gefragt zu haben: nichts.
+            CallSignal.VIDEO_ACCEPT -> if (!s.video && (s.videoRequest == VideoRequest.SENT || videoAsked)) {
+                switchToVideo(camera = s.videoRequest == VideoRequest.SENT || videoExpired)
+            }
+            CallSignal.VIDEO_DECLINE -> when {
+                // Ich hatte angenommen, drüben war die Anfrage schon zurückgezogen bzw. abgelaufen: Mein ACCEPT gilt – noch
+                // einmal, damit die Gegenseite auch wechselt.
+                s.video -> if (videoAccepted && signal.reason != CallSignal.UPGRADE_DECLINED) {
+                    sendSignal(device, CallSignal(s.callId, CallSignal.VIDEO_ACCEPT))
+                }
+                // Abgelehnt – bzw. drüben abgelaufen (die Bridge meldet so, dass WhatsApp nach wenigen Sekunden ohne Antwort
+                // selbst aufgibt): Es bleibt beim Ton.
+                s.videoRequest == VideoRequest.SENT -> {
+                    val expired = signal.reason == CallSignal.UPGRADE_EXPIRED
+                    Log.i(TAG, "Anruf ${s.callId.take(8)}: Wechsel zu Video " + (if (expired) "drüben abgelaufen" else "abgelehnt") + " – bleibt beim Ton")
+                    endVideoRequest(if (expired) R.string.call_video_switch_expired else R.string.call_video_switch_declined)
+                }
+                s.videoRequest == VideoRequest.RECEIVED -> {
+                    videoRequestJob?.cancel()
+                    videoRequestJob = null
+                    _state.update { it?.copy(videoRequest = null) }
+                }
+            }
+        }
+    }
+
+    /**
+     * Der 1:1-Sprachanruf läuft ab jetzt als Videoanruf: Bild aufbauen (hier bzw. am Computer, der es am Stand sieht), eigene
+     * Kamera nach [camera], Lautsprecher wie bei Videoanrufen, und beide Seiten beginnen mit einem Schlüsselbild. Die Kamera der
+     * Gegenseite gilt als an (sie hat gefragt bzw. angenommen) – sonst sagt es ihr VIDEO_OFF gleich.
+     */
+    private fun switchToVideo(camera: Boolean) {
+        val s = _state.value ?: return
+        if (s.video || s.group) return
+        videoRequestJob?.cancel()
+        videoRequestJob = null
+        videoNoticeJob?.cancel()
+        videoNoticeJob = null
+        // Die Vorschau meiner Anfrage wird zum Bild des Anrufs; sonst (angenommen) jetzt Sender und Empfänger.
+        if (mediaDevice == null && (videoSender == null || receivers[s.peerKey] == null)) newVideo(s.peerKey, s.callId)
+        cameraAnnounced = null
+        _state.update {
+            it?.copy(
+                video = true,
+                cameraOn = camera,
+                remoteCameraOn = true,
+                remotePaused = false,
+                videoRequest = null,
+                videoNotice = null,
+                peerUpgrade = true,
+            )
+        }
+        if (mediaDevice == null && s.route == AudioRoute.EARPIECE && !platform.headsetConnected()) platform.selectRoute(AudioRoute.SPEAKER)
+        updateProximity()
+        requestKeyframe()
+        peerDevice?.let { sendSignal(it, CallSignal(s.callId, CallSignal.KEYFRAME)) }
+        Log.i(TAG, "Anruf ${s.callId.take(8)} läuft jetzt als Videoanruf" + if (camera) "" else " (ohne eigene Kamera)")
+    }
+
+    /** Meine Anfrage endet ohne Wechsel: Vorschau aus, kurzer Hinweis [notice] (null = selbst zurückgezogen, keiner). */
+    private fun endVideoRequest(@StringRes notice: Int?) {
+        videoRequestJob?.cancel()
+        videoRequestJob = null
+        val s = _state.value ?: return
+        if (s.video) return
+        releaseVideo()
+        _state.update { it?.copy(videoRequest = null, cameraOn = false) }
+        updateProximity()
+        if (notice != null) showVideoNotice(notice)
+    }
+
+    private fun showVideoNotice(@StringRes id: Int) {
+        val callId = _state.value?.callId ?: return
+        _state.update { it?.copy(videoNotice = text(id)) }
+        // Ohne sichtbaren Anrufbildschirm (verkleinert) zusätzlich als Toast – die Leiste oben hat dafür keinen Platz.
+        if (!uiVisible && mediaDevice == null) platform.toast(id)
+        videoNoticeJob?.cancel()
+        videoNoticeJob = scope.launch {
+            delay(CallUpgrade.NOTICE_MS)
+            _state.update { c -> if (c != null && c.callId == callId) c.copy(videoNotice = null) else c }
+        }
+    }
+
+    private fun clearVideoNotice() {
+        videoNoticeJob?.cancel()
+        videoNoticeJob = null
+        if (_state.value?.videoNotice != null) _state.update { it?.copy(videoNotice = null) }
+    }
+
+    /**
+     * Gruppen-Sprachanruf → Gruppen-Videoanruf ohne Rückfrage (wie bei WhatsApp): weil ich die Kamera einschalte ([camera]) bzw.
+     * ein anderer Teilnehmer es getan hat (JOIN/PRESENT mit video, VIDEO_ON) – dann ohne eigene Kamera. Alle erfahren es per
+     * PRESENT mit video; wer nicht teilnimmt, sieht danach „Gruppen-Videoanruf läuft“.
+     */
+    private fun switchGroupToVideo(camera: Boolean) {
+        val s = _state.value ?: return
+        val groupId = s.groupId ?: return
+        if (s.video || !inGroupCall(s)) return
+        if (mediaDevice == null) newGroupVideo(s.callId, groupId)
+        cameraAnnounced = null
+        _state.value = s.copy(video = true, cameraOn = camera)
+        if (mediaDevice == null && s.route == AudioRoute.EARPIECE && !platform.headsetConnected()) platform.selectRoute(AudioRoute.SPEAKER)
+        updateProximity()
+        publishGroup()
+        _state.value?.let { sendToGroup(presentSignal(it), everyone = true) }
+        Log.i(TAG, "Gruppenanruf ${s.callId.take(8)} läuft jetzt mit Video" + if (camera) " (Kamera eingeschaltet)" else "")
+    }
 
     // ---------------------------------------------------------------- Computer als Endgerät
 
@@ -892,6 +1151,9 @@ class CallManager(
             if (s.connectedAt != null) startLocalAudio()
             if (s.video) {
                 if (s.group) newGroupVideo(s.callId, s.groupId!!) else newVideo(s.peerKey, s.callId)
+            } else if (s.videoRequest == VideoRequest.SENT) {
+                // Ich frage gerade, ob wir zu Video wechseln: die Vorschau jetzt hier.
+                newVideo(s.peerKey, s.callId)
             }
             updateVideo()
         }
@@ -1069,6 +1331,7 @@ class CallManager(
         invitedDevices.clear()
         myInvites.clear()
         reinvites.clear()
+        upgraders.clear()
     }
 
     /**
@@ -1156,9 +1419,11 @@ class CallManager(
         groupId = s.groupId,
         members = (roster?.audioTargets().orEmpty() + me).toList(),
         camera = cameraAnnounced == true,
+        upgrade = true,
     )
 
-    private fun joinSignal(s: CallState) = CallSignal(s.callId, CallSignal.JOIN, video = s.video, groupId = s.groupId, camera = cameraAnnounced == true)
+    private fun joinSignal(s: CallState) =
+        CallSignal(s.callId, CallSignal.JOIN, video = s.video, groupId = s.groupId, camera = cameraAnnounced == true, upgrade = true)
 
     /**
      * Einladungen an alle, die noch keine haben und jetzt erreichbar sind; wer nicht verbunden ist, wird geweckt. Je Konto
@@ -1185,6 +1450,7 @@ class CallManager(
                         members = (joined + me).toList(),
                         invited = (pending - account).toList(),
                         again = account in reinvites,
+                        upgrade = true,
                     )
                     if (sendSignal(device, invite)) {
                         invitesSent += device
@@ -1244,7 +1510,7 @@ class CallManager(
         }
         val participants = r.states().map { (key, state) ->
             val (name, avatar) = names[key] ?: (ChatRepository.fallbackName(key) to null)
-            CallParticipant(key, name, avatar, state, camera = s.video && cameras[key] == true)
+            CallParticipant(key, name, avatar, state, camera = s.video && cameras[key] == true, upgrade = key in upgraders)
         }
         var phase = s.phase
         var connectedAt = s.connectedAt
@@ -1335,6 +1601,7 @@ class CallManager(
                     mine -> if (s.phase == CallPhase.INCOMING) {
                         sendSignal(device, CallSignal(signal.callId, CallSignal.RINGING, groupId = groupId))
                     } else {
+                        if (signal.upgrade) upgraders += account
                         joinedFrom(account, device)
                         sendSignal(device, presentSignal(s))
                         publishGroup()
@@ -1361,10 +1628,13 @@ class CallManager(
                 noteOngoing(groupId, signal.callId, setOf(account), signal.video)
                 if (mine) {
                     cameras[account] = signal.camera
+                    if (signal.upgrade) upgraders += account
                     joinedFrom(account, device)
                     silenceOthers(account, device, CallSignal.REASON_ELSEWHERE)
                     if (inGroupCall(s)) sendSignal(device, presentSignal(s))
                     publishGroup()
+                    // Wer mit Bild beitritt, macht aus meinem Sprachanruf einen Videoanruf (er hat die Kamera eingeschaltet).
+                    if (signal.video) switchGroupToVideo(camera = false)
                 }
             }
             CallSignal.PRESENT -> {
@@ -1372,10 +1642,13 @@ class CallManager(
                 if (mine) {
                     val r = roster ?: return
                     cameras[account] = signal.camera
+                    if (signal.upgrade) upgraders += account
                     joinedFrom(account, device)
                     silenceOthers(account, device, CallSignal.REASON_ELSEWHERE)
                     signal.members?.filter { it != me && it != account }?.forEach { r.hint(it) }
                     publishGroup()
+                    // Der Anruf läuft bei den anderen schon mit Bild (jemand hat die Kamera eingeschaltet): hier auch.
+                    if (signal.video) switchGroupToVideo(camera = false)
                 } else if (signal.callId in leftGroupCalls) {
                     // Ich war drin und bin gegangen – das LEAVE ging wohl verloren.
                     sendSignal(device, CallSignal(signal.callId, CallSignal.LEAVE, groupId = groupId))
@@ -1410,11 +1683,15 @@ class CallManager(
                 }
             }
             // Gruppen-Videoanruf: Kamera eines Teilnehmers an/aus, Schlüsselbild bzw. weniger Bitrate für mein Bild.
-            CallSignal.VIDEO_ON, CallSignal.VIDEO_OFF -> if (mine && s.video) {
+            CallSignal.VIDEO_ON, CallSignal.VIDEO_OFF -> if (mine) {
                 val on = signal.type == CallSignal.VIDEO_ON
-                cameras[account] = on
-                if (!on) receivers[account]?.remoteStopped()
-                publishGroup()
+                // Kamera eines Teilnehmers im Sprachanruf an: ab jetzt ein Gruppen-Videoanruf (ohne Rückfrage, wie bei WhatsApp).
+                if (on && !s.video) switchGroupToVideo(camera = false)
+                if (_state.value?.video == true) {
+                    cameras[account] = on
+                    if (!on) receivers[account]?.remoteStopped()
+                    publishGroup()
+                }
             }
             CallSignal.KEYFRAME -> if (mine) requestKeyframe()
             CallSignal.VIDEO_SLOW -> if (mine) {
@@ -1445,6 +1722,7 @@ class CallManager(
         signal.invited?.filter { it != me }?.forEach { r.invite(it) }
         roster = r
         resetGroupDevices()
+        if (signal.upgrade) upgraders += account
         joinedFrom(account, device)
         groupMembers = members.filter { !it.anonymous && it.memberKey != me }.mapTo(LinkedHashSet()) { it.memberKey }
         groupFanOut = fanOutFor(groupMembers)
@@ -1585,9 +1863,9 @@ class CallManager(
         if (net.isOnline(device)) {
             if (device in offered) {
                 val signal = if (s.phase == CallPhase.CALLING) {
-                    CallSignal(s.callId, CallSignal.OFFER, video = s.video)
+                    CallSignal(s.callId, CallSignal.OFFER, video = s.video, upgrade = true)
                 } else {
-                    CallSignal(s.callId, CallSignal.RESUME, CallSignal.STATE_WAITING, video = s.video)
+                    CallSignal(s.callId, CallSignal.RESUME, CallSignal.STATE_WAITING, video = s.video, upgrade = true)
                 }
                 sendSignal(device, signal)
             } else if (s.net != null) {
@@ -1644,7 +1922,9 @@ class CallManager(
         val device = peerDevice ?: return
         if (s.phase == CallPhase.ENDED) return
         val state = if (s.connectedAt != null) CallSignal.STATE_CONNECTED else CallSignal.STATE_WAITING
-        sendSignal(device, CallSignal(s.callId, CallSignal.RESUME, state, video = s.video))
+        sendSignal(device, CallSignal(s.callId, CallSignal.RESUME, state, video = s.video, upgrade = true))
+        // Meine Anfrage, zu Video zu wechseln, kann mit der alten Verbindung verloren gegangen sein (doppelt schadet nicht).
+        if (!s.video && s.videoRequest == VideoRequest.SENT) sendSignal(device, CallSignal(s.callId, CallSignal.VIDEO_REQUEST))
         if (s.connectedAt != null) {
             // Kamera-Stand neu melden und gleich ein Schlüsselbild – was unterwegs war, ist verloren.
             cameraAnnounced = null
@@ -1670,7 +1950,7 @@ class CallManager(
             // Das ACCEPT der Gegenseite ging verloren – sie hat längst angenommen.
             s.outgoing && s.connectedAt == null && remoteConnected -> {
                 if (peerDevice == null) answeredBy(device, s)
-                onAccepted(s, signal.video)
+                onAccepted(s, signal.video, signal.upgrade)
             }
             s.outgoing && s.phase == CallPhase.CALLING -> {
                 _state.update { it?.copy(phase = CallPhase.RINGING) }
@@ -1678,7 +1958,7 @@ class CallManager(
             }
             // Unser ACCEPT ging verloren: noch einmal.
             !s.outgoing && s.connectedAt != null && !remoteConnected ->
-                sendSignal(device, CallSignal(s.callId, CallSignal.ACCEPT, video = s.video))
+                sendSignal(device, CallSignal(s.callId, CallSignal.ACCEPT, video = s.video, upgrade = true))
             s.connectedAt != null -> requestKeyframe()
         }
     }
@@ -1733,7 +2013,7 @@ class CallManager(
                     peerDevice == null && peerKey !in offered -> Unit
                     else -> {
                         if (peerDevice == null) answeredBy(peerKey, s)
-                        onAccepted(s, signal.video)
+                        onAccepted(s, signal.video, signal.upgrade)
                     }
                 }
             }
@@ -1759,6 +2039,8 @@ class CallManager(
                 if (device != null) device.slow() else videoSender?.onRemoteSlow()
             }
             CallSignal.RESUME -> onResume(peerKey, signal)
+            CallSignal.VIDEO_REQUEST, CallSignal.VIDEO_ACCEPT, CallSignal.VIDEO_DECLINE ->
+                if (s != null && s.callId == signal.callId && s.phase != CallPhase.ENDED && fromPeer(peerKey)) onVideoSwitch(peerKey, signal, s)
         }
     }
 
@@ -1842,6 +2124,7 @@ class CallManager(
             video = signal.video,
             cameraOn = signal.video,
             remoteCameraOn = signal.video,
+            peerUpgrade = signal.upgrade,
         )
         sendSignal(device, CallSignal(signal.callId, CallSignal.RINGING))
         platform.showIncomingCall(signal.callId, name, contact?.avatarPath, signal.video)
@@ -1904,7 +2187,8 @@ class CallManager(
             cameraOn = signal.video,
             remoteCameraOn = signal.video,
             chatId = conversationId,
-            net = NetCallInfo(device, ref.chatId, network, label, ref.login ?: conv?.netLogin),
+            net = NetCallInfo(device, ref.chatId, network, label, ref.login ?: conv?.netLogin, video = NetCalls.videoCallable(conv, true)),
+            peerUpgrade = signal.upgrade,
         )
         sendSignal(device, CallSignal(signal.callId, CallSignal.RINGING))
         val ringText = text(if (signal.video) R.string.net_call_incoming_video else R.string.net_call_incoming, label)
@@ -1978,8 +2262,10 @@ class CallManager(
         if (device != null) device.keyframe() else videoSender?.requestKeyframe()
     }
 
-    private fun onAccepted(s: CallState, remoteVideo: Boolean) {
+    /** Angenommen; [upgrade] = die Gegenseite versteht den Wechsel zu Video. */
+    private fun onAccepted(s: CallState, remoteVideo: Boolean, upgrade: Boolean) {
         stopRingback()
+        if (upgrade) _state.update { it?.copy(peerUpgrade = true) }
         if (s.video && !remoteVideo) {
             // Ältere Version ohne Video bzw. im Netz nur mit Ton angenommen (die Bridge schickt ACCEPT ohne video): als
             // Sprachanruf weiter.
@@ -2183,7 +2469,8 @@ class CallManager(
         val connected = s.phase == CallPhase.CONNECTED
         val sending = connected && profile != null && ((camera && uiVisible) || (s.screenSharing && v.screenActive))
         v.setSending(sending)
-        if (connected && cameraAnnounced != sending) {
+        // Vorschau, solange ich frage, ob wir zu Video wechseln: Im Sprachanruf meldet niemand eine Kamera.
+        if (connected && s.video && cameraAnnounced != sending) {
             cameraAnnounced = sending
             val reason = if ((s.cameraOn && hasCameraPermission()) || s.screenSharing) CallSignal.REASON_PAUSED else CallSignal.REASON_CAMERA_OFF
             sendToPeers(s, CallSignal(s.callId, if (sending) CallSignal.VIDEO_ON else CallSignal.VIDEO_OFF, reason, groupId = s.groupId))
@@ -2265,7 +2552,9 @@ class CallManager(
     private fun updateProximity() {
         val s = _state.value
         val active = s != null && s.phase in setOf(CallPhase.CALLING, CallPhase.RINGING, CallPhase.CONNECTED, CallPhase.RECONNECTING)
-        platform.proximityLock(active && mediaDevice == null && !s.video && s.route == AudioRoute.EARPIECE)
+        // Auch nicht, solange ich frage, ob wir zu Video wechseln (meine Vorschau ist zu sehen).
+        val video = s != null && (s.video || s.videoRequest == VideoRequest.SENT)
+        platform.proximityLock(active && mediaDevice == null && !video && s.route == AudioRoute.EARPIECE)
     }
 
     private fun startRingback() {
@@ -2329,6 +2618,14 @@ class CallManager(
         serviceScreen = false
         screenGrant = null
         cameras.clear()
+        videoRequestJob?.cancel()
+        videoRequestJob = null
+        videoNoticeJob?.cancel()
+        videoNoticeJob = null
+        videoAsked = false
+        videoExpired = false
+        videoAccepted = false
+        upgraders.clear()
         platform.stopRouting()
         platform.proximityLock(false)
         platform.cancelIncomingCall()

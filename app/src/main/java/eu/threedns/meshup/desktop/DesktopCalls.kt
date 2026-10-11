@@ -12,6 +12,7 @@ import eu.threedns.meshup.call.CallMediaDevice
 import eu.threedns.meshup.call.CallPhase
 import eu.threedns.meshup.call.CallState
 import eu.threedns.meshup.call.PeerState
+import eu.threedns.meshup.call.VideoRequest
 import eu.threedns.meshup.data.ChatRepository
 import eu.threedns.meshup.data.db.ConversationType
 import kotlinx.coroutines.CoroutineScope
@@ -114,6 +115,19 @@ internal class DesktopCalls(
             "callMute" -> calls.setMuted(request.bool("muted") == true)
             "callCamera" -> devices[session]?.let { calls.setDeviceCamera(it, request.bool("on") == true, request.bool("screen") == true) }
             "callSignal" -> devices[session]?.let { calls.deviceSignal(it, request.int("type") ?: 0, request.str("to")) }
+            // Wechsel zu Video (Stufe 32, DesktopVideoSwitch): nur, wo Ton und Bild gerade laufen.
+            "callVideoRequest" -> {
+                if (!DesktopVideoSwitch.here(calls.mediaDevice, devices[session])) fail(R.string.call_video_switch_not_here)
+                if (request.bool("cancel") == true) {
+                    calls.cancelVideoRequest()
+                } else if (!calls.requestVideo()) {
+                    throw IllegalStateException(DesktopVideoSwitch.hint(calls.state.value) ?: eu.threedns.meshup.util.Strings.get(R.string.call_ui_video_unavailable))
+                }
+            }
+            "callVideoAnswer" -> {
+                if (!DesktopVideoSwitch.here(calls.mediaDevice, devices[session])) fail(R.string.call_video_switch_not_here)
+                calls.answerVideoRequest(request.bool("accept") == true)
+            }
             else -> fail(R.string.desktop_error_unknown_request)
         }
         obj()
@@ -161,7 +175,8 @@ internal class DesktopCalls(
     private fun json(session: DesktopApi.Session, s: CallState): JsonObject {
         val here = s.device != null && calls.mediaDevice === devices[session]
         val profile = when {
-            !s.video -> null
+            // Während ich frage, ob wir zu Video wechseln, läuft am Computer schon die Vorschau – mit dem Profil des Anrufs.
+            !s.video && s.videoRequest != VideoRequest.SENT -> null
             s.group -> calls.groupProfile(s.participants.filter { it.state == PeerState.JOINED }.map { calls.transportTo(it.key) }.ifEmpty { listOf(s.transport) })
             else -> calls.oneToOneProfile(s)
         }
@@ -198,6 +213,8 @@ internal class DesktopCalls(
             "remoteCamera" to s.remoteCameraOn,
             "remotePaused" to s.remotePaused,
             "transport" to s.transport?.label,
+            // Wechsel zu Video (Stufe 32): ältere Computer überlesen die Felder.
+            *DesktopVideoSwitch.callFields(s),
             "profile" to profile?.let {
                 obj("width" to it.width, "height" to it.height, "fps" to it.fps, "bitrate" to it.bitrate, "maxPacket" to it.maxPacket)
             },

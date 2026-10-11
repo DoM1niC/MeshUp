@@ -459,7 +459,8 @@ internal class DesktopApi(
         // Stufe 22: Mitglieder einer Netz-Gruppe verwalten (DesktopNetMembers).
         DesktopNetMembers.MEMBER -> netMember(request)
         DesktopNetMembers.CANDIDATES -> netMemberCandidates(session, request)
-        "callStart", "callAccept", "callDecline", "callHangUp", "callJoin", "callTake", "callTransfer", "callMute", "callCamera", "callSignal" ->
+        "callStart", "callAccept", "callDecline", "callHangUp", "callJoin", "callTake", "callTransfer", "callMute", "callCamera", "callSignal",
+        "callVideoRequest", "callVideoAnswer" ->
             calls.handle(session, request)
         "sosAlerts" -> obj("alerts" to sosJson(session, sos.incoming().first()))
         "sosRespond" -> {

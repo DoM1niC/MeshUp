@@ -95,7 +95,8 @@ nach Feldnamen, unbekannte Felder werden überlesen. Die Bridge darf kerndetermi
 ```
 CallSignal { callId: text, type: int, reason: int = 0, video: bool = false, groupId: text? = null,
              members: [text]? = null, invited: [text]? = null, camera: bool = false, again: bool = false,
-             net: NetCallRef? = null }                                   // net NEU, letztes Feld
+             net: NetCallRef? = null,                                    // net NEU (Stufe 3)
+             upgrade: bool = false }                                     // upgrade NEU (Wechsel zu Video), letztes Feld
 NetCallRef { chatId: text, callId: text? , login: text?, sender: text?, name: text?, network: text?,
              error: text?, where: text?, group: bool = false }
 ```
@@ -107,14 +108,24 @@ NetCallRef { chatId: text, callId: text? , login: text?, sender: text?, name: te
   `REASON_NET_FAILED` (`privacy`, `not_on_network`, `unsupported`, `media`, `busy_here`, `rate_limited`, `timeout`,
   `failed`, `server:<code>`). `where` bei END(ELSEWHERE): `phone` bzw. `meshup`.
 - Typen, die die Bridge nutzt: OFFER 1, RINGING 2, ACCEPT 3, REJECT 4, END 5, RESUME 10 (`reason` = `STATE_WAITING` 0 bzw.
-  `STATE_CONNECTED` 1).
+  `STATE_CONNECTED` 1); mit Video (Stufe 4) VIDEO_ON 6, VIDEO_OFF 7, KEYFRAME 8, VIDEO_SLOW 9.
 - Gründe: 0 DECLINED, 1 BUSY, 2 ELSEWHERE, 3 DECLINED_ELSEWHERE, **4 NET_FAILED, 5 NET_UNAVAILABLE, 6 NO_ANSWER** (neu).
+- **Wechsel zu Video mitten im 1:1-Anruf** (Ablauf §8): **VIDEO_REQUEST 16** (Absender möchte zu Video wechseln; seine Kamera
+  läuft lokal schon als Vorschau, Bild geht erst nach der Annahme hinaus), **VIDEO_ACCEPT 17** (angenommen: ab jetzt `video`
+  auf beiden Seiten, der Annehmende schaltet seine Kamera ein, danach wie gewohnt VIDEO_ON/VIDEO_OFF) und **VIDEO_DECLINE 18**
+  (in beide Richtungen, `reason` 0 = vom Angefragten abgelehnt, 1 = vom Anfragenden zurückgezogen, 2 = abgelaufen). Das Feld
+  **`upgrade`** (letztes Feld, nach `net`) setzen OFFER und ACCEPT von Versionen, die das verstehen; nur dann bietet die
+  Gegenseite im Sprachanruf „Video“ an (ältere Versionen ignorieren unbekannte Typen). Die Bridge setzt es, wenn der Anruf im
+  Netz Video kann. Die App setzt es außerdem in RESUME (falls das ACCEPT verloren ging) und im Gruppenanruf in INVITE, JOIN
+  und PRESENT – die Bridge darf es dort weglassen bzw. überlesen.
 - Hello-Bit der App: **`FEATURE_NET_CALLS = 64`**.
 - Gemeinsame Testvektoren: `relay/test/vectors/call-signal-vectors.json`, eine Kopie von `pkg/meshcall/testdata/signal_vectors.json`
   der Bridge, erzeugt mit echtem kotlinx-serialization-cbor 1.11.0 (`gen-signal-vectors.sh`). Sie enthalten je Fall die
   Kodierung der App (`kotlin`), die der Bridge (`go`) und was kotlinx daraus liest. Das Gateway prüft beide Richtungen:
-  `kotlin` lesen und Byte für Byte gleich schreiben, `go` lesen (`relay/test/vectors.test.js`). Die App kann dieselbe
-  Datei in `GatewayVectorsTest` übernehmen.
+  `kotlin` lesen und Byte für Byte gleich schreiben, `go` lesen (`relay/test/vectors.test.js`). Die App prüft dieselbe
+  Datei (`app/src/test/resources/call_signal_vectors.json`, `NetCallSignalTest`). Seit dem Wechsel zu Video (Bridge 873edfe)
+  35 Fälle, auch mit den Typen 16–18, allen Gründen von VIDEO_DECLINE und `upgrade` (mit und ohne `net`); die 25 älteren
+  sind Byte für Byte gleich geblieben.
 
 ## 5. Regeln Gateway
 
@@ -129,8 +140,10 @@ NetCallRef { chatId: text, callId: text? , login: text?, sender: text?, name: te
    fällt zuerst), nur im Speicher.
 3. **Chat-IDs:** Kollidiert eine Chat-ID zwischen zwei Bridges, trägt der Chat im Gateway eine eigene ID (`aliases`). Zur
    Bridge hin wird `net.chatId` mit `outChat` übersetzt, zum Gerät hin zurück (nur bekannte Aliase, ohne Nebenwirkung). **Nur
-   wenn sich die ID ändert, wird neu kodiert** (kotlinx-Stil; unbekannte Felder fallen dabei weg). Sonst gehen die Bytes
-   unverändert durch.
+   wenn sich die ID ändert, wird neu kodiert** (kotlinx-Stil; unbekannte Felder fallen dabei weg – deshalb kennt das Schema
+   des Gateways `upgrade`, `relay/src/mesh/payload.js`). Sonst gehen die Bytes unverändert durch. Die Typen 16–18 (Wechsel zu
+   Video) behandelt das Gateway wie jedes andere Signal: mit `net` an die Bridge des Chats, ohne über die Zuordnung, ohne
+   Bridge überlesen (keine Ersatz-Antwort).
 4. **Ton:** AUD vom Gerät geht nur an die Bridge, für die `media on` gilt, sonst wird er verworfen. Zur Bridge verwirft das
    Gateway AUD/VID, sobald im Socket mehr als 64 KiB ungeschrieben liegen. SIG und CTL verwirft es nie. Zum Gerät geht AUD
    über die gerade gültige Verbindung und wird verworfen, sobald mehr als 4608 B ungeschrieben im Socket liegen (etwa
@@ -227,6 +240,37 @@ NetCallRef { chatId: text, callId: text? , login: text?, sender: text?, name: te
 1. Die App schickt `OFFER{callId, net{chatId, login, network}}` an B.
 2. Das Gateway wählt die Bridge nach `chatId`. Ohne verbundenen Call-Link antwortet es selbst mit REJECT(5).
 3. Die Bridge antwortet RINGING bzw. ACCEPT mit `net.callId`, oder REJECT/END mit Grund 4 bzw. 6.
+
+**Wechsel zu Video** (1:1, Sprachanruf läuft, die Gegenseite hat in OFFER bzw. ACCEPT `upgrade` gesagt; bei Netz-Anrufen
+außerdem nur, wo der Chat `caps.call.video` nennt):
+1. A tippt „Video“ (Kamera-Berechtigung vorher): `VIDEO_REQUEST` an das Gerät der Gegenseite, das im Anruf ist (Mehrgeräte:
+   nur dieses). As Kamera läuft als Vorschau, gesendet wird nichts; A sieht „Warte auf …“ mit „Abbrechen“.
+2. B sieht „<A> möchte zu einem Videoanruf wechseln“ mit „Wechseln“ und „Ablehnen“ (auch in der Leiste über der App und
+   in der Anruf-Benachrichtigung), dazu ein Anklopf-Ton im Gespräch und kurzes Vibrieren – aus WhatsApp ist die Anfrage
+   schnell wieder weg (das Handy zieht sie nach etwa 5 s ohne Antwort zurück, die Bridge meldet das als `VIDEO_DECLINE(2)`,
+   ein Zurückziehen am Handy als `VIDEO_DECLINE(1)`).
+3. Wechseln: B schickt `VIDEO_ACCEPT`, beide laufen ab jetzt als Videoanruf (`video` = true, Lautsprecher, Schlüsselbild
+   per KEYFRAME in beide Richtungen), danach VIDEO_ON/VIDEO_OFF wie gewohnt. Ohne Kamera-Berechtigung nimmt B trotzdem an,
+   dann ohne eigenes Bild.
+4. Ablehnen: B schickt `VIDEO_DECLINE(0)`; A bleibt beim Ton und sieht kurz „Video abgelehnt – weiter als Sprachanruf“.
+   Meldet B (etwa die Bridge, wenn WhatsApp nicht antwortet) `VIDEO_DECLINE(2)`, endet As Anfrage gleich mit „Keine
+   Antwort – weiter als Sprachanruf“ statt erst nach 30 s.
+5. Ohne Antwort nach **30 s**: A schickt `VIDEO_DECLINE(2)` und bleibt beim Ton („Keine Antwort …“). Bei B verschwindet die
+   Anfrage damit – spätestens 35 s nach dem Eintreffen auch ohne dieses Signal.
+6. Abbrechen (oder Kamera aus, solange gefragt wird): A schickt `VIDEO_DECLINE(1)`.
+7. Gleichzeitig: Wer eine eigene offene Anfrage hat und `VIDEO_REQUEST` bekommt, wertet das als Annahme und schickt
+   `VIDEO_ACCEPT` (beide wechseln). `VIDEO_ACCEPT` ist idempotent: Läuft schon Video, ändert es nichts; kommt `VIDEO_REQUEST`
+   bei schon laufendem Video, antwortet man noch einmal mit `VIDEO_ACCEPT`.
+8. Gekreuzt: Kommt `VIDEO_ACCEPT`, nachdem A abgebrochen hat bzw. die Anfrage abgelaufen ist, gilt es trotzdem – A wechselt
+   (nach Abbrechen ohne eigene Kamera). Kommt bei B nach seinem `VIDEO_ACCEPT` noch ein `VIDEO_DECLINE(1/2)`, schickt B das
+   `VIDEO_ACCEPT` noch einmal; so laufen am Ende beide als Videoanruf. Nach einer neuen Verbindung (RESUME) schickt A eine
+   noch offene Anfrage noch einmal.
+9. Anrufliste: Der Eintrag wird zum Videoanruf (`CallEntity.video`). Netz-Anrufe trägt weiter nur die Bridge ein.
+
+**Gruppenanruf:** Kamera einschalten macht ohne Rückfrage einen Gruppen-Videoanruf daraus (wie bei WhatsApp) – bei
+höchstens 4 Teilnehmern (mit allen, bei denen es noch klingelt) und wenn alle im Anruf in JOIN bzw. PRESENT `upgrade` gesagt
+haben. Wer umschaltet, schickt PRESENT mit `video` an alle; wer ein JOIN bzw. PRESENT mit `video` oder ein VIDEO_ON bekommt,
+schaltet ebenfalls um (ohne eigene Kamera). Gruppenanrufe gibt es über die Bridge nicht.
 
 **Abriss:**
 1. Der Call-Link fällt weg: Der Echtzeitbetrieb endet, die Ersatz-Ablehnung greift.

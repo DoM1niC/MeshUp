@@ -592,6 +592,14 @@
     call_to_phone: 'To phone',
     call_via: 'via {transport}',
     call_video_unavailable: 'Video isn’t working on this computer',
+    call_video_switch: 'Video',
+    call_video_switch_unavailable: 'Video isn’t possible in this call right now',
+    call_video_cancel: 'Cancel video',
+    call_video_waiting: 'Waiting for {name}…',
+    call_video_request_from: '{name} wants to switch to a video call',
+    call_video_request_short: 'wants to switch to video',
+    call_video_accept: 'Switch',
+    call_video_decline: 'Decline',
 
     // Markierte Nachrichten
     star: 'Star',
@@ -1564,6 +1572,14 @@
     call_to_phone: 'Aufs Handy',
     call_via: 'über {transport}',
     call_video_unavailable: 'Video funktioniert auf diesem Computer nicht',
+    call_video_switch: 'Video',
+    call_video_switch_unavailable: 'Video ist in diesem Anruf gerade nicht möglich',
+    call_video_cancel: 'Video abbrechen',
+    call_video_waiting: 'Warte auf {name} …',
+    call_video_request_from: '{name} möchte zu einem Videoanruf wechseln',
+    call_video_request_short: 'möchte zu Video wechseln',
+    call_video_accept: 'Wechseln',
+    call_video_decline: 'Ablehnen',
 
     // Markierte Nachrichten
     star: 'Markieren',

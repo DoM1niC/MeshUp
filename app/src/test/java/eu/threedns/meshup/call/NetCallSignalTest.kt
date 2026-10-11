@@ -22,11 +22,12 @@ import org.junit.Test
  * Anrufe über eine Bridge (Stufe 3): [CallSignal.net] auf dem Draht – gegen die Testvektoren der Bridge.
  *
  * `src/test/resources/call_signal_vectors.json` ist eine unveränderte Kopie von
- * meshup-bridge `pkg/meshcall/testdata/signal_vectors.json` (Branch meshcall, Stand 5832680, sha256 6f973a87…), erzeugt von
+ * meshup-bridge `pkg/meshcall/testdata/signal_vectors.json` (Stand 873edfe „Wechsel Sprache → Video“, sha256 faeb464c…), erzeugt von
  * `pkg/meshcall/testdata/gen-signal-vectors.sh` mit echtem kotlinx-serialization-cbor 1.11.0 aus einer wörtlichen Kopie von
  * CallSignal und NetCallRef. Dieselbe Datei liegt im Gateway als `relay/test/vectors/call-signal-vectors.json`. Je Fall:
  * `kotlin` = was kotlinx (wie die App) schreibt, `go` = was die Bridge schreibt (kerndeterministisch, bestimmte Längen),
- * `kotlinReadsGo`/`oldAppReadsGo` = was kotlinx davon liest – mit bzw. ohne `net`. Ändert sich CallSignal, die Datei in der
+ * `kotlinReadsGo`/`oldAppReadsGo` = was kotlinx davon liest – mit bzw. ohne `net` und `upgrade` (Fälle mit den Typen 16–18 und
+ * `upgrade` prüft außerdem CallSignalUpgradeTest). Ändert sich CallSignal, die Datei in der
  * Bridge neu erzeugen und hierher kopieren.
  */
 class NetCallSignalTest {
@@ -91,6 +92,13 @@ class NetCallSignalTest {
         assertTrue(cases.any { it.signal.reason == CallSignal.REASON_NO_ANSWER })
         assertTrue(cases.any { it.signal.net?.where == NetCallRef.WHERE_PHONE })
         assertTrue(cases.any { it.signal.net?.where == NetCallRef.WHERE_MESHUP })
+        // Wechsel zu Video: die Typen 16–18 mit allen Gründen von VIDEO_DECLINE und upgrade (auch mit net).
+        for (type in listOf(CallSignal.VIDEO_REQUEST, CallSignal.VIDEO_ACCEPT, CallSignal.VIDEO_DECLINE)) assertTrue(cases.any { it.signal.type == type })
+        for (reason in listOf(CallSignal.UPGRADE_DECLINED, CallSignal.UPGRADE_WITHDRAWN, CallSignal.UPGRADE_EXPIRED)) {
+            assertTrue(cases.any { it.signal.type == CallSignal.VIDEO_DECLINE && it.signal.reason == reason })
+        }
+        assertTrue(cases.any { it.signal.upgrade && it.signal.net != null && it.signal.type == CallSignal.OFFER })
+        assertTrue(cases.any { it.signal.upgrade && it.signal.type == CallSignal.ACCEPT })
     }
 
     @Test
@@ -127,7 +135,7 @@ class NetCallSignalTest {
 
     @Test
     fun signalsWithoutNetAreUnchangedOnTheWire() {
-        for (c in cases.filter { it.signal.net == null }) {
+        for (c in cases.filter { it.signal.net == null && !it.signal.upgrade }) {
             val s = c.signal
             val old = OldCallSignal(s.callId, s.type, s.reason, s.video, s.groupId, s.members, s.invited, s.camera, s.again)
             assertArrayEquals(c.name, Codec.cbor.encodeToByteArray(OldCallSignal.serializer(), old), Codec.cbor.encodeToByteArray(CallSignal.serializer(), s))
@@ -172,7 +180,9 @@ class NetCallSignalTest {
         assertFalse(Codec.cbor.decodeFromByteArray(NetCall.serializer(), Codec.cbor.encodeToByteArray(OldNetCall.serializer(), old)).here)
         // Letztes Feld der Klasse (Feldreihenfolge im Gateway).
         assertEquals("here", NetCall.serializer().descriptor.let { it.getElementName(it.elementsCount - 1) })
-        assertEquals("net", CallSignal.serializer().descriptor.let { it.getElementName(it.elementsCount - 1) })
+        // net kam als letztes Feld dazu, danach nur noch upgrade (Wechsel zu Video, CallSignalUpgradeTest).
+        assertEquals("net", CallSignal.serializer().descriptor.let { it.getElementName(it.elementsCount - 2) })
+        assertEquals("upgrade", CallSignal.serializer().descriptor.let { it.getElementName(it.elementsCount - 1) })
         assertNull(CallSignal("c", CallSignal.OFFER).net)
     }
 

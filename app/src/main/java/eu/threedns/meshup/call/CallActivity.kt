@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.os.Bundle
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
 import androidx.activity.compose.setContent
@@ -93,10 +94,24 @@ class CallActivity : ComponentActivity() {
         if (result.resultCode == RESULT_OK && data != null) calls.startScreenShare(result.resultCode, data)
     }
 
-    /** Kamera im laufenden Videoanruf einschalten. */
+    /** Wechsel zu Video, der auf die Kamera-Berechtigung wartet: selbst fragen bzw. die Anfrage des Gegenübers annehmen. */
+    private var videoAfterPermission: VideoSwitch? = null
+
+    /**
+     * Kamera im laufenden Videoanruf einschalten – bzw. zu Video wechseln: Ohne Erlaubnis fragt man nicht; eine Anfrage des
+     * Gegenübers wird trotzdem angenommen, dann ohne eigenes Bild (wie ein Videoanruf ohne Kamera-Berechtigung).
+     */
     private val cameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         cameraGranted = granted
-        if (granted) calls.setCameraOn(true) else calls.onCameraPermission(false)
+        when (videoAfterPermission) {
+            VideoSwitch.REQUEST -> if (granted) calls.requestVideo() else cameraDenied()
+            VideoSwitch.ANSWER -> {
+                calls.answerVideoRequest(accept = true, camera = granted)
+                if (!granted) cameraDenied()
+            }
+            else -> if (granted) calls.setCameraOn(true) else calls.onCameraPermission(false)
+        }
+        videoAfterPermission = null
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -114,7 +129,13 @@ class CallActivity : ComponentActivity() {
         handle(intent)
         // Zurück verkleinert wie der Knopf oben links: Der Anruf läuft weiter, oben in der App erscheint die Leiste.
         onBackPressedDispatcher.addCallback(this) { minimize() }
-        val actions = CallUiActions(minimize = ::minimize, openChat = ::openChat, invite = { inviting = true })
+        val actions = CallUiActions(
+            minimize = ::minimize,
+            openChat = ::openChat,
+            invite = { inviting = true },
+            video = ::requestVideo,
+            answerVideo = ::answerVideo,
+        )
         setContent {
             val container = (application as MeshUpApp).container
             val prefs = container.settings.settings.value
@@ -163,6 +184,9 @@ class CallActivity : ComponentActivity() {
         val state = calls.state.value ?: return
         if (intent?.action == ACTION_ANSWER) {
             answer()
+        } else if (intent?.action == ACTION_ACCEPT_VIDEO) {
+            // „Wechseln“ in der Leiste oben in der App: hier mit Kamera weiter.
+            answerVideo(true)
         } else if (state.outgoing && state.video) {
             val missing = missingForVideo()
             if (missing.isNotEmpty()) videoPermissions.launch(missing)
@@ -255,6 +279,32 @@ class CallActivity : ComponentActivity() {
         }
     }
 
+    /** „Video“ im Sprachanruf: erst die Kamera (läuft das Bild am Computer, braucht es sie hier nicht), dann fragen. */
+    private fun requestVideo() {
+        val s = calls.state.value ?: return
+        if (s.device != null || hasCamera()) {
+            calls.requestVideo()
+        } else {
+            videoAfterPermission = VideoSwitch.REQUEST
+            cameraPermission.launch(Manifest.permission.CAMERA)
+        }
+    }
+
+    /** Anfrage des Gegenübers beantworten; „Wechseln“ fragt vorher nach der Kamera. */
+    private fun answerVideo(accept: Boolean) {
+        val s = calls.state.value ?: return
+        if (!accept || s.device != null || hasCamera()) {
+            calls.answerVideoRequest(accept)
+        } else {
+            videoAfterPermission = VideoSwitch.ANSWER
+            cameraPermission.launch(Manifest.permission.CAMERA)
+        }
+    }
+
+    private fun cameraDenied() {
+        Toast.makeText(this, R.string.video_camera_denied, Toast.LENGTH_LONG).show()
+    }
+
     private fun toggleCamera() {
         val s = calls.state.value ?: return
         when {
@@ -266,6 +316,9 @@ class CallActivity : ComponentActivity() {
 
     companion object {
         const val ACTION_ANSWER = "eu.threedns.meshup.ANSWER"
+
+        /** Aus der Leiste „zurück zum Anruf“: die Anfrage des Gegenübers annehmen, zu Video zu wechseln. */
+        const val ACTION_ACCEPT_VIDEO = "eu.threedns.meshup.ACCEPT_VIDEO"
 
         fun intent(context: Context, action: String?): Intent =
             Intent(context, CallActivity::class.java)
@@ -297,17 +350,24 @@ private fun CallScreen(
     val now = rememberCallClock(s.connectedAt)
     val status = CallUiText.status(s, now, AppTexts)
 
-    if (s.device != null && s.phase != CallPhase.INCOMING) {
-        DeviceCallScreen(s, manager, status, onTakeHere)
-    } else if (s.group && s.video && s.phase != CallPhase.INCOMING) {
-        GroupVideoScreen(s, manager, status, myName, myAvatar, cameraGranted, onCamera, onScreen)
-    } else if (s.group) {
-        GroupCallScreen(s, manager, status, myName, myAvatar, onAccept)
-    } else if (s.video && s.phase != CallPhase.INCOMING) {
-        VideoCallScreen(s, manager, status, cameraGranted, onCamera, onScreen)
-    } else {
-        CallLayout(s, status) {
-            if (s.phase == CallPhase.INCOMING) IncomingControls(s, manager, onAccept) else VoiceControls(s, manager)
+    Box(Modifier.fillMaxSize()) {
+        if (s.device != null && s.phase != CallPhase.INCOMING) {
+            DeviceCallScreen(s, manager, status, onTakeHere)
+        } else if (s.group && s.video && s.phase != CallPhase.INCOMING) {
+            GroupVideoScreen(s, manager, status, myName, myAvatar, cameraGranted, onCamera, onScreen)
+        } else if (s.group) {
+            GroupCallScreen(s, manager, status, myName, myAvatar, onAccept)
+        } else if ((s.video || s.videoRequest == VideoRequest.SENT) && s.phase != CallPhase.INCOMING) {
+            // Videoanruf – bzw. ich frage, ob wir zu Video wechseln: dann schon mit meiner Vorschau.
+            VideoCallScreen(s, manager, status, cameraGranted, onCamera, onScreen)
+        } else {
+            CallLayout(s, status, CallUpgrade.notice(s, AppTexts)) {
+                if (s.phase == CallPhase.INCOMING) IncomingControls(s, manager, onAccept) else VoiceControls(s, manager)
+            }
+        }
+        // Das Gegenüber möchte zu Video wechseln: Karte über der Anrufansicht (auch, wenn Ton und Bild am Computer laufen).
+        if (!s.video && s.videoRequest == VideoRequest.RECEIVED && s.phase != CallPhase.ENDED) {
+            VideoRequestCard(s, Modifier.align(Alignment.Center))
         }
     }
 }

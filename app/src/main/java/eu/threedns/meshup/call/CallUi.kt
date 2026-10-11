@@ -105,6 +105,10 @@ internal class CallUiActions(
     val openChat: () -> Unit,
     /** Gruppenanruf: weitere bzw. erneut Teilnehmer einladen (GroupInviteSheet). */
     val invite: () -> Unit = {},
+    /** „Video“ im Sprachanruf ([VideoSwitchButton]): erst die Kamera-Berechtigung, dann CallManager.requestVideo. */
+    val video: () -> Unit = {},
+    /** Anfrage des Gegenübers, zu Video zu wechseln, beantworten ([VideoRequestCard]); „Wechseln“ fragt vorher nach der Kamera. */
+    val answerVideo: (Boolean) -> Unit = {},
 )
 
 internal val LocalCallActions = staticCompositionLocalOf { CallUiActions(minimize = {}, openChat = {}) }
@@ -544,20 +548,20 @@ internal fun inviteItem(s: CallState): CallMenuItem {
 }
 
 /**
- * „Video“ im Sprachanruf: Ein laufender Sprachanruf lässt sich in MeshUp nicht zum Videoanruf machen. Der Knopf ist
- * ausgegraut und sagt beim Antippen, wie es geht – statt tot dazustehen.
+ * „Video“ im Sprachanruf, wenn der Wechsel gerade nicht geht ([CallUpgrade.hint]): ausgegraut, sagt beim Antippen [hint] –
+ * statt tot dazustehen.
  */
 @Composable
-internal fun VideoUnavailableButton(modifier: Modifier = Modifier) {
+internal fun VideoUnavailableButton(modifier: Modifier = Modifier, hint: String? = null) {
     val context = LocalContext.current
-    val hint = stringResource(R.string.call_ui_video_unavailable)
+    val text = hint ?: stringResource(R.string.call_ui_video_unavailable)
     CallButton(
         icon = Icons.Filled.Videocam,
         label = stringResource(R.string.video_action),
-        description = hint,
+        description = text,
         unavailable = true,
         modifier = modifier,
-        onClick = { Toast.makeText(context, hint, Toast.LENGTH_SHORT).show() },
+        onClick = { Toast.makeText(context, text, Toast.LENGTH_SHORT).show() },
     )
 }
 
@@ -600,7 +604,7 @@ internal fun ShareScreenButton(s: CallState, manager: CallManager, onScreen: () 
         description = stringResource(if (s.screenSharing) R.string.video_screen_stop else R.string.video_screen_share),
         active = s.screenSharing,
         toggle = true,
-        enabled = !s.videoBlocked && s.phase == CallPhase.CONNECTED,
+        enabled = s.video && !s.videoBlocked && s.phase == CallPhase.CONNECTED,
         showLabel = showLabel,
         modifier = modifier,
         onClick = { if (s.screenSharing) manager.stopScreenShare() else onScreen() },
@@ -613,7 +617,7 @@ internal fun shareScreenItem(s: CallState, manager: CallManager, onScreen: () ->
     CallMenuItem(
         icon = if (s.screenSharing) Icons.AutoMirrored.Filled.StopScreenShare else Icons.AutoMirrored.Filled.ScreenShare,
         label = stringResource(if (s.screenSharing) R.string.video_screen_stop else R.string.video_screen_share),
-        enabled = !s.videoBlocked && s.phase == CallPhase.CONNECTED,
+        enabled = s.video && !s.videoBlocked && s.phase == CallPhase.CONNECTED,
     ) { if (s.screenSharing) manager.stopScreenShare() else onScreen() }
 
 /** Menüeintrag „Chat öffnen“ für „Mehr“. */
@@ -625,14 +629,15 @@ internal fun openChatItem(): CallMenuItem {
 
 /**
  * Knöpfe eines Sprachanrufs (1:1 und Gruppe), zwei Reihen wie bei WhatsApp:
- * Lautsprecher · Video · Stumm, darunter Mehr · Chat · Beenden – im Gruppenanruf Mehr (Chat öffnen) · Einladen · Beenden.
+ * Lautsprecher · Video (Wechsel zu Video, [VideoSwitchButton]) · Stumm, darunter Mehr · Chat · Beenden – im Gruppenanruf
+ * Mehr (Chat öffnen) · Einladen · Beenden.
  */
 @Composable
 internal fun VoiceControls(s: CallState, manager: CallManager) {
     CallControlsCard {
         CallButtonRow {
             SpeakerButton(s, manager, Modifier.weight(1f))
-            VideoUnavailableButton(Modifier.weight(1f))
+            VideoSwitchButton(s, Modifier.weight(1f))
             MuteButton(s, manager, Modifier.weight(1f))
         }
         CallButtonRow {

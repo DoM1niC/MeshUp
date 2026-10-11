@@ -6,6 +6,10 @@ import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.media.projection.MediaProjectionManager
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.util.Log
 import android.widget.Toast
 import androidx.core.content.ContextCompat
@@ -190,6 +194,19 @@ class AndroidCallPlatform(
         tone.startTone(ToneGenerator.TONE_PROP_BEEP2, 300)
     }
 
+    override fun videoRequestAlert() {
+        // Anklopf-Ton über den Weg des Gesprächs (Hörmuschel, Lautsprecher, Headset) …
+        val tone = beeper ?: runCatching { ToneGenerator(AudioManager.STREAM_VOICE_CALL, 40) }.getOrNull()?.also { beeper = it }
+        tone?.startTone(ToneGenerator.TONE_SUP_CALL_WAITING, VIDEO_REQUEST_ALERT_MS)
+        // … und kurz vibrieren, falls das Handy gerade nicht am Ohr ist.
+        val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            context.getSystemService(VibratorManager::class.java)?.defaultVibrator
+        } else {
+            context.getSystemService(Vibrator::class.java)
+        }
+        runCatching { vibrator?.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 180, 120, 180), -1)) }
+    }
+
     override fun newAudio(send: (ByteArray) -> Unit): CallAudio {
         // Ab jetzt hält der Gesprächston den Modus; seine Wiedergabe soll den Weg für Sprache bekommen, nicht das Freizeichen.
         ringbackTone.stop()
@@ -213,5 +230,8 @@ class AndroidCallPlatform(
 
     private companion object {
         const val TAG = "CallManager"
+
+        /** Anklopf-Ton, wenn das Gegenüber zu Video wechseln möchte. */
+        const val VIDEO_REQUEST_ALERT_MS = 700
     }
 }

@@ -214,14 +214,25 @@ test('Stufe 30: Fotos, Videos und Dateien planen – „scheduleMedia“', () =>
 });
 
 test('Stufe 31: Kontaktanfrage aus einer Gruppe heraus – „contactRequest“', () => {
-  assert.equal(C.API_LEVEL, 31);
+  assert.ok(C.API_LEVEL >= 31);
   assert.equal(C.requiredLevel('contactRequest'), 31);
   assert.equal(C.FEATURE_LEVEL.contactRequest, 31);
   assert.ok(!C.supports(30, 'contactRequest'), 'ältere Handys: Klick auf eine Erwähnung öffnet wie bisher die Info');
   assert.ok(C.supports(31, 'contactRequest'));
   // Die Info zum Mitglied (Rückfall) gibt es weiter ab Stufe 26.
   assert.ok(C.supports(30, 'memberInfo'));
-  assert.equal(Math.max(...Object.values(C.REQUEST_LEVEL)), 31);
+  assert.ok(Object.values(C.REQUEST_LEVEL).includes(31));
+});
+
+test('Stufe 32: im laufenden Sprachanruf zu Video wechseln – „callVideoRequest“, „callVideoAnswer“', () => {
+  assert.ok(C.API_LEVEL >= 32);
+  assert.equal(C.requiredLevel('callVideoRequest'), 32);
+  assert.equal(C.requiredLevel('callVideoAnswer'), 32);
+  assert.equal(C.FEATURE_LEVEL.videoSwitch, 32);
+  assert.ok(!C.supports(31, 'videoSwitch'), 'ältere Handys: kein Knopf');
+  assert.ok(C.supports(32, 'videoSwitch'));
+  // Die übrigen Anruf-Anfragen bleiben bei Stufe 3.
+  assert.equal(C.requiredLevel('callCamera'), 3);
 });
 
 test('Stufe 29: Erwähnungen in Bildunterschriften – nur ein Feld an „sendMedia“, keine neue Anfrage', () => {

@@ -38,6 +38,9 @@ class SimCallNetwork(val dispatcher: TestDispatcher) {
     /** Alle Signale: „Anna B→Carl: ACCEPT“ usw. */
     val trace = mutableListOf<String>()
 
+    /** Dieselben Signale vollständig: (Absender-Gerät, Empfänger-Gerät, Signal). */
+    val sent = mutableListOf<Triple<String, String, CallSignal>>()
+
     /** Tonpakete: Absender-Gerät → Empfänger-Gerät. */
     val audio = mutableListOf<Pair<String, String>>()
 
@@ -87,6 +90,7 @@ class SimCallNetwork(val dispatcher: TestDispatcher) {
         val target = phones[to] ?: return false
         if (!linked(from.device, to)) return false
         trace += "${from.name}→${target.name}: ${describe(signal)}"
+        sent += Triple(from.device, to, signal)
         scope.launch { if (linked(from.device, to)) target.handler?.onCallSignal(from.device, signal) }
         return true
     }
@@ -117,6 +121,7 @@ class SimCallNetwork(val dispatcher: TestDispatcher) {
             CallSignal.END to "END", CallSignal.VIDEO_ON to "VIDEO_ON", CallSignal.VIDEO_OFF to "VIDEO_OFF", CallSignal.KEYFRAME to "KEYFRAME",
             CallSignal.VIDEO_SLOW to "VIDEO_SLOW", CallSignal.RESUME to "RESUME", CallSignal.INVITE to "INVITE", CallSignal.JOIN to "JOIN",
             CallSignal.PRESENT to "PRESENT", CallSignal.LEAVE to "LEAVE", CallSignal.DEVICE_STATE to "DEVICE_STATE",
+            CallSignal.VIDEO_REQUEST to "VIDEO_REQUEST", CallSignal.VIDEO_ACCEPT to "VIDEO_ACCEPT", CallSignal.VIDEO_DECLINE to "VIDEO_DECLINE",
         )
 
         fun describe(signal: CallSignal): String {
@@ -132,6 +137,9 @@ class SimCallNetwork(val dispatcher: TestDispatcher) {
                 signal.reason == CallSignal.REASON_NET_FAILED && (signal.type == CallSignal.END || signal.type == CallSignal.REJECT) -> " net-failed"
                 signal.reason == CallSignal.REASON_NET_UNAVAILABLE && (signal.type == CallSignal.END || signal.type == CallSignal.REJECT) -> " net-unavailable"
                 signal.reason == CallSignal.REASON_NO_ANSWER && signal.type == CallSignal.END -> " no-answer"
+                signal.type == CallSignal.VIDEO_DECLINE && signal.reason == CallSignal.UPGRADE_DECLINED -> " declined"
+                signal.type == CallSignal.VIDEO_DECLINE && signal.reason == CallSignal.UPGRADE_WITHDRAWN -> " withdrawn"
+                signal.type == CallSignal.VIDEO_DECLINE && signal.reason == CallSignal.UPGRADE_EXPIRED -> " expired"
                 else -> ""
             }
             // Netz-Anrufe: mit Bezug auf den Netz-Chat.
@@ -348,6 +356,14 @@ class FakeCallPlatform : CallPlatform {
     }
 
     override fun reconnectBeep() = Unit
+
+    /** Wie oft eine Anfrage, zu Video zu wechseln, angeklopft hat (Ton und Vibrieren). */
+    var videoAlerts = 0
+        private set
+
+    override fun videoRequestAlert() {
+        videoAlerts++
+    }
     override fun newAudio(send: (ByteArray) -> Unit): CallAudio? = null
     override fun newVideoSender(sendFrame: (List<ByteArray>) -> Boolean, onFailure: () -> Unit, onScreenEnded: () -> Unit): VideoSender? = null
     override fun newVideoReceiver(sendSignal: (Int) -> Unit, onFailure: () -> Unit): VideoReceiver? = null

@@ -22,10 +22,10 @@ class DesktopLevel31Test {
     private val member = GroupMemberEntity(groupId, ben, "Ben", admin = false)
 
     @Test
-    fun level32OnBothSides() {
-        assertEquals(31, DesktopProtocol.API_LEVEL)
+    fun level31OnBothSides() {
+        assertTrue(DesktopProtocol.API_LEVEL >= 31)
         assertEquals(31, DesktopContactRequest.API)
-        assertEquals(31, Regex("""const API_LEVEL = (\d+);""").find(compat)!!.groupValues[1].toInt())
+        assertTrue(Regex("""const API_LEVEL = (\d+);""").find(compat)!!.groupValues[1].toInt() >= 31)
         assertTrue(compat.contains("contactRequest: 31,"))
         assertTrue(compat.contains("const LEVEL_31 = 'contactRequest';"))
         assertTrue(api.contains("DesktopContactRequest.REQUEST -> contactRequest(request)"))

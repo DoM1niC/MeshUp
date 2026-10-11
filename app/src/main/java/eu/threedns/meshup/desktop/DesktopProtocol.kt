@@ -191,13 +191,20 @@ import kotlinx.serialization.json.JsonObject
  *     `{t: "contactRequest", chat, member}` → `{sent}` speichert das Mitglied als Kontakt und stellt sich vor, mit der Gruppe
  *     als Herkunft (Payload.Profile.viaGroup). Fehler CHAT_NOT_FOUND, NOT_ALLOWED. Ältere Handys kennen die Anfrage nicht – ein
  *     Klick auf eine Erwähnung öffnet dort wie bisher die Info zum Mitglied (phonecompat.js, Funktion `contactRequest`).
+ * 32. Im laufenden Sprachanruf zu Video wechseln wie in der App ([DesktopVideoSwitch], call.CallUpgrade): Das Ereignis „call“
+ *     trägt `canVideo`, `videoHint`, `videoRequest` (`sent`/`received`) und `videoNotice`; `{t: "callVideoRequest", cancel?}`
+ *     fragt (im Gruppenanruf: Kamera an, das macht ohne Rückfrage einen Gruppen-Videoanruf) bzw. zieht zurück,
+ *     `{t: "callVideoAnswer", accept}` beantwortet die Anfrage des Gegenübers → `{}` – nur auf dem Computer, auf dem Ton und
+ *     Bild gerade laufen. Ältere Computer überlesen die Felder; nach dem Wechsel zeigen sie das Bild wie bei jedem Videoanruf
+ *     (`video` wird true), gefragt wird dann an der Anrufansicht des Handys. Ältere Handys: kein Knopf (phonecompat.js,
+ *     Funktion `videoSwitch`).
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 31
+    const val API_LEVEL = 32
     const val VERSION = 1
     const val CALLS = 1
 

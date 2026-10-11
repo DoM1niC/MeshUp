@@ -39,7 +39,12 @@ object CallUiText {
      * Kurzer Zustand für die Leiste über der App („Dominic – Es klingelt“, „Dominic – 00:42“) – ohne Auslassungspunkte,
      * damit er neben dem Namen Platz hat.
      */
-    fun bannerStatus(s: CallState, now: Long, texts: TextSource): String = when (s.phase) {
+    fun bannerStatus(s: CallState, now: Long, texts: TextSource): String = when {
+        bannerVideoRequest(s) -> texts.get(R.string.call_video_switch_banner)
+        else -> phaseBanner(s, now, texts)
+    }
+
+    private fun phaseBanner(s: CallState, now: Long, texts: TextSource): String = when (s.phase) {
         CallPhase.CALLING -> texts.get(R.string.call_ui_banner_connecting)
         CallPhase.RINGING -> texts.get(R.string.call_ui_banner_ringing)
         CallPhase.INCOMING -> texts.get(R.string.call_ui_banner_incoming)
@@ -51,6 +56,9 @@ object CallUiText {
     /** Stummschalten in der Leiste: nur im Anruf und nur, solange der Ton auf dem Handy läuft. */
     fun bannerCanMute(s: CallState): Boolean =
         s.device == null && (s.phase == CallPhase.CALLING || s.phase == CallPhase.RINGING || s.phase == CallPhase.CONNECTED || s.phase == CallPhase.RECONNECTING)
+
+    /** Das Gegenüber möchte zu Video wechseln: Die Leiste zeigt es und bietet „Ablehnen“ und „Wechseln“ (statt Auflegen). */
+    fun bannerVideoRequest(s: CallState): Boolean = !s.video && s.videoRequest == VideoRequest.RECEIVED && s.phase != CallPhase.ENDED
 
     /** Auflegen bzw. (eingehend) ablehnen in der Leiste – nach dem Ende nicht mehr. */
     fun bannerCanHangUp(s: CallState): Boolean = s.phase != CallPhase.ENDED

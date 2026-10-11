@@ -128,6 +128,12 @@
  *      sich vor, mit der Gruppe als Herkunft (sent: false = war schon gespeichert). Ein Klick auf eine Erwähnung bzw. auf Name
  *      oder Bild am Absender zeigt dann eine Karte mit „Kontaktanfrage senden“, „Nachricht schreiben“ und „Kontaktinfo“
  *      (mentionsuggest.js). Ältere Handys: wie bisher gleich die Info zum Mitglied
+ *  32  Im laufenden Sprachanruf zu Video wechseln wie in der App: Das Ereignis „call“ trägt canVideo, videoHint,
+ *      videoRequest (sent = ich frage, received = das Gegenüber fragt) und videoNotice; „callVideoRequest“ {cancel?} fragt
+ *      (im Gruppenanruf: Kamera an – das macht ohne Rückfrage einen Gruppen-Videoanruf) bzw. zieht zurück,
+ *      „callVideoAnswer“ {accept} beantwortet die Anfrage des Gegenübers – nur, wo Ton und Bild gerade laufen
+ *      (callupgrade.js). Ältere Handys: kein Knopf; ältere Computer zeigen nach dem Wechsel das Bild wie bei jedem
+ *      Videoanruf, gefragt wird dann am Handy.
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -137,7 +143,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 31;
+  const API_LEVEL = 32;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -166,6 +172,7 @@
   const LEVEL_27 = 'netLogins netLoginStart netLoginSubmit netLoginClose';
   const LEVEL_30 = 'scheduleMedia';
   const LEVEL_31 = 'contactRequest';
+  const LEVEL_32 = 'callVideoRequest callVideoAnswer';
 
   /** Anfrage → nötige Stufe; was hier fehlt, gibt es seit Stufe 1. */
   const REQUEST_LEVEL = Object.freeze(
@@ -190,6 +197,7 @@
       ...LEVEL_27.split(' ').map((t) => [t, 27]),
       ...LEVEL_30.split(' ').map((t) => [t, 30]),
       ...LEVEL_31.split(' ').map((t) => [t, 31]),
+      ...LEVEL_32.split(' ').map((t) => [t, 32]),
     ]),
   );
 
@@ -251,6 +259,8 @@
     scheduleMedia: 30,
     // Kontaktanfrage an ein Gruppenmitglied, das kein gespeicherter Kontakt ist („contactRequest“, request in „chatInfo“).
     contactRequest: 31,
+    // Im laufenden Sprachanruf zu Video wechseln: „Video“ im Sprachanruf, Anfrage annehmen bzw. ablehnen (callupgrade.js).
+    videoSwitch: 32,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

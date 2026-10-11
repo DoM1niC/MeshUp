@@ -111,7 +111,9 @@ const CLASSES = {
   ],
   // Anruf-Signalisierung (Frame CALL_SIGNAL 0x40): die Klasse direkt, ohne Hülle (MeshEngine.sendCallSignal,
   // Codec.cbor.encodeToByteArray(CallSignal.serializer(), …)). Feldreihenfolge wie CallSignal in Payload.kt; net (Anrufe
-  // über eine Bridge, Call-Link 1.0, docs/call-link.md) kommt als letztes Feld dazu.
+  // über eine Bridge, Call-Link 1.0, docs/call-link.md) kam als letztes Feld dazu, danach upgrade (Wechsel zu Video mitten
+  // im Anruf: OFFER/ACCEPT sagen, dass VIDEO_REQUEST 16, VIDEO_ACCEPT 17 und VIDEO_DECLINE 18 verstanden werden). Das
+  // Gateway muss es kennen: Beim Übersetzen einer Chat-ID kodiert es neu, unbekannte Felder fielen dabei weg.
   CallSignal: [
     f('callId', 'string'),
     f('type', 'int'),
@@ -123,6 +125,7 @@ const CLASSES = {
     f('camera', 'bool', false),
     f('again', 'bool', false),
     f('net', 'NetCallRef', null),
+    f('upgrade', 'bool', false),
   ],
   // Bezug eines Anrufs auf einen Netz-Chat (CallSignal.net): Chat-ID im Gateway (zur Bridge hin übersetzt), Anruf-ID
   // des Netzes, Login, Ghost des Anrufers, Anzeigename, Netz, Fehler-Einzelheit, wo angenommen, Gruppe (Stufe 4).
