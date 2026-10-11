@@ -52,8 +52,8 @@ import kotlin.coroutines.resume
 class SocketStream(private val socket: Socket) : DuplexStream {
     override val input: InputStream = socket.getInputStream()
     override val output: OutputStream = socket.getOutputStream()
-    override val description: String =
-        "${socket.inetAddress?.hostAddress?.substringBefore('%')}:${socket.port}"
+    override val remoteHost: String? = socket.inetAddress?.hostAddress?.substringBefore('%')
+    override val description: String = "$remoteHost:${socket.port}"
 
     override fun setRealtime(enabled: Boolean) {
         runCatching { socket.sendBufferSize = if (enabled) REALTIME_SEND_BUFFER else BULK_SEND_BUFFER }
@@ -182,6 +182,12 @@ class TcpTransport(
                 if (!ss.isClosed) Log.w(TAG, "accept", e)
                 break
             }
+            // Eben abgewiesenes (blockiertes) Gerät: gleich schließen, noch vor dem Handshake – sonst sähe es uns bei jedem
+            // neuen Versuch kurz als verbunden, und auch eine ältere App wartet dann immer länger bis zum nächsten.
+            if (socket.inetAddress?.hostAddress?.substringBefore('%')?.let(host::refusesAddress) == true) {
+                runCatching { socket.close() }
+                continue
+            }
             configure(socket)
             host.onStream(SocketStream(socket), TransportKind.LAN, initiator = false)
         }
@@ -204,7 +210,7 @@ class TcpTransport(
             // Läuft ein Anruf über den Mesh-Node, das Gegenüber im WLAN öfter versuchen: direkt ist besser.
             val callShortIds = host.callPeers.value.mapTo(HashSet()) { shortIdOf(it.hexToBytes()) }
             for (ep in endpoints.values) {
-                if (ep.connecting || host.hasLink(ep.shortId, TransportKind.LAN)) continue
+                if (ep.connecting || host.hasLink(ep.shortId, TransportKind.LAN) || host.refusesShortId(ep.shortId)) continue
                 val wait = schedule.backoff(ep.failures).let { if (ep.shortId in callShortIds) minOf(it, CALL_BACKOFF_MS) else it }
                 // Gleichzeitiges Wählen vermeiden: die größere Kurz-ID wartet kurz.
                 val due = schedule.dueAt(ep.lastAttempt, ep.failures, ep.firstSeen, host.shouldInitiateFirst(ep.shortId), wait)

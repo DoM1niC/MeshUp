@@ -77,4 +77,10 @@ interface LinkHost {
 
     /** Gerät eines blockierten Kontakts: keine Tunnel zu oder von ihm (es soll nicht sehen, dass wir da sind). */
     fun refuses(key: String): Boolean = false
+
+    /** Kurz-ID eines eben abgewiesenen (blockierten) Geräts: nicht anwählen – im WLAN und per Bluetooth. */
+    fun refusesShortId(shortId: String): Boolean = false
+
+    /** WLAN-Adresse eines eben abgewiesenen Geräts, von der sonst niemand kam: neue Verbindungen gleich schließen. */
+    fun refusesAddress(address: String): Boolean = false
 }

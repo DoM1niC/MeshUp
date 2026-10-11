@@ -428,6 +428,8 @@ class BleTransport(
             var allLinked = true
             for (ep in endpoints.values) {
                 if (host.hasLink(ep.shortId, TransportKind.BLUETOOTH)) continue
+                // Blockiert: nicht anwählen (er wird ohnehin abgewiesen).
+                if (host.refusesShortId(ep.shortId)) continue
                 allLinked = false
                 next = minOf(next, ep.lastSeen + STALE_MS + 1)
                 val due = schedule.dueAt(ep.lastAttempt, ep.failures, ep.firstSeen, host.shouldInitiateFirst(ep.shortId))

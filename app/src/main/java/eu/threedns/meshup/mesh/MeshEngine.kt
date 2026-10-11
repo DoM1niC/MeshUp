@@ -488,6 +488,33 @@ class MeshEngine(
 
     override fun refuses(key: String): Boolean = refusing(key)
 
+    /**
+     * Eben abgewiesene (blockierte) Geräte: Kurz-ID → Schlüssel und WLAN-Adresse → Schlüssel und Zeit. Sonst wählte jede Seite
+     * alle paar Sekunden neu an, und beim Blockierten blinkte „In der Nähe“. Gilt nur, solange der Schlüssel abgewiesen wird.
+     */
+    private val refusedShort = ConcurrentHashMap<String, String>()
+    private val refusedHosts = ConcurrentHashMap<String, Pair<String, Long>>()
+
+    /** WLAN-Adressen, von denen zuletzt ein Gerät angenommen wurde – teilen sich zwei eine (zwei Profile), dort nicht abweisen. */
+    private val acceptedHosts = ConcurrentHashMap<String, Long>()
+
+    private fun noteRefused(key: String, remoteKey: ByteArray, stream: DuplexStream, kind: TransportKind) {
+        refusedShort[shortIdOf(remoteKey)] = key
+        if (kind == TransportKind.LAN) stream.remoteHost?.let { refusedHosts[it] = key to clock() }
+    }
+
+    override fun refusesShortId(shortId: String): Boolean = refusedShort[shortId]?.let(::refuses) == true
+
+    override fun refusesAddress(address: String): Boolean {
+        val (key, at) = refusedHosts[address] ?: return false
+        val now = clock()
+        if (now - at > REFUSED_HOST_MS || !refuses(key)) {
+            refusedHosts.remove(address)
+            return false
+        }
+        return acceptedHosts[address]?.let { now - it < REFUSED_HOST_MS } != true
+    }
+
     override suspend fun connectStream(stream: DuplexStream, kind: TransportKind): String? {
         val result = CompletableDeferred<String?>()
         scope.launch { establish(stream, kind, initiator = true, result) }
@@ -513,7 +540,11 @@ class MeshEngine(
         val link = try {
             // Als Antwortender wissen wir noch nicht, wer verbindet: ohne Info (sie folgt per ABOUT, nur an wen sie sehen darf).
             val hello = callbacks.currentHello().let { if (initiator) it else it.copy(about = "", aboutHidden = true) }
-            runInterruptible { SecureLink.handshake(stream, device, hello, initiator) { refuses(it.toHex()) } }
+            runInterruptible {
+                SecureLink.handshake(stream, device, hello, initiator) { remote ->
+                    refuses(remote.toHex()).also { if (it) noteRefused(remote.toHex(), remote, stream, kind) }
+                }
+            }
         } catch (e: Exception) {
             Log.d(TAG, "Handshake mit ${stream.description} fehlgeschlagen: ${e.message}")
             runCatching { stream.close() }
@@ -529,11 +560,18 @@ class MeshEngine(
             result?.complete(null)
             return
         }
-        if (key == myKey || refuses(key) || !callbacks.onPeerConnected(key, link.remoteHello)) {
+        if (key == myKey) {
             link.close()
-            result?.complete(if (key == myKey) null else key)
+            result?.complete(null)
             return
         }
+        if (refuses(key) || !callbacks.onPeerConnected(key, link.remoteHello)) {
+            noteRefused(key, link.remoteKey, stream, kind)
+            link.close()
+            result?.complete(null)
+            return
+        }
+        if (kind == TransportKind.LAN) stream.remoteHost?.let { acceptedHosts[it] = clock() }
         val session = Session(nextId.getAndIncrement(), link, kind)
         probeRivals(session)
         val rival = register(session)
@@ -546,7 +584,18 @@ class MeshEngine(
             if (other && devices != null) compareListsThenClose(session, rival) else session.close()
             return
         }
-        result?.complete(key)
+        scope.launch {
+            // Erst melden, wenn die Gegenseite etwas geschickt hat (Apps beginnen sofort mit Online-Status und Inventar): Trennt
+            // sie gleich wieder, ohne ein Wort (sie hat uns blockiert), zählt der Versuch als gescheitert – der Transport wartet
+            // dann immer länger, statt alle paar Sekunden neu zu wählen. Schweigt sie nur (etwa eine Bridge ohne Wartendes),
+            // gilt sie nach der Frist als verbunden.
+            val heard = withTimeoutOrNull(FIRST_FRAME_WAIT_MS) { session.firstFrame.await() }
+            if (heard == null && !session.closed) {
+                session.shown = true
+                publishPeers()
+            }
+            result?.complete(if (heard == false) null else key)
+        }
         // Nur die Kurz-ID – Kontaktnamen gehören nicht ins Log.
         Log.i(TAG, "Verbunden mit ${session.shortId} über ${kind.label}: ${link.description}")
         run(session)
@@ -730,7 +779,7 @@ class MeshEngine(
 
     /** Nur brauchbare Verbindungen – eine hängende zählt nicht als „verbunden“. */
     private fun publishPeers() {
-        _peers.value = sessions.values.filter { it.usable }.sortedBy { it.since }.map {
+        _peers.value = sessions.values.filter { it.usable && it.shown }.sortedBy { it.since }.map {
             ConnectedPeer(
                 key = it.key,
                 shortId = it.shortId,
@@ -774,6 +823,15 @@ class MeshEngine(
         @Volatile
         var about: String = hello.about
         val since: Long = System.currentTimeMillis()
+
+        /**
+         * Erster Frame der Gegenseite (true) bzw. vorher getrennt (false). Erst danach zählt die Verbindung als „verbunden“
+         * (publishPeers) – eine, die die Gegenseite gleich nach dem Handshake schließt (blockiert), blinkt so nicht auf.
+         */
+        val firstFrame = CompletableDeferred<Boolean>()
+
+        /** In „verbunden“ zu sehen (publishPeers): nach dem ersten Frame bzw. der Frist ohne Trennung. */
+        @Volatile var shown = false
         val outgoing = Channel<Outgoing>(Channel.UNLIMITED)
         private val queued = AtomicInteger()
 
@@ -918,6 +976,7 @@ class MeshEngine(
         fun close() {
             if (closed) return
             closed = true
+            firstFrame.complete(false)
             outgoing.close()
             signals.close()
             realtime.close()
@@ -1041,6 +1100,10 @@ class MeshEngine(
                 while (!s.closed) {
                     val frame = s.link.receive()
                     s.lastReceived = clock()
+                    if (s.firstFrame.complete(true)) {
+                        s.shown = true
+                        publishPeers()
+                    }
                     // Eine hängende Verbindung meldet sich wieder: gleich weiter auf ihr, nicht erst bei der nächsten Prüfung.
                     if (s.stale && s.lastReceived > s.staleSince) recover(s)
                     handleFrame(s, frame)
@@ -1740,6 +1803,12 @@ class MeshEngine(
 
         /** Länger nimmt „In der Nähe“ keine Info an (wie ChatRepository.MAX_ABOUT). */
         private const val MAX_ABOUT_CHARS = 140
+
+        /** So lange wartet [connectStream] auf den ersten Frame der Gegenseite, bevor es die Verbindung als gelungen meldet. */
+        private const val FIRST_FRAME_WAIT_MS = 4_000L
+
+        /** So lange bleibt die WLAN-Adresse eines abgewiesenen Geräts gesperrt ([refusesAddress]). */
+        private const val REFUSED_HOST_MS = 10 * 60_000L
 
         /** So lange darf das letzte Profil an einen eben Blockierten unterwegs sein, bevor die Verbindung endet ([shutOut]). */
         private const val SHUT_OUT_FLUSH_MS = 3_000L

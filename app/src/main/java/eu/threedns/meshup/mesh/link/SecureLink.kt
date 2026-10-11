@@ -23,6 +23,9 @@ interface DuplexStream : Closeable {
     val output: OutputStream
     val description: String
 
+    /** Adresse der Gegenseite im WLAN (ohne Port), wo es eine gibt – zum frühen Abweisen Blockierter. */
+    val remoteHost: String? get() = null
+
     /**
      * Während eines Anrufs nur wenig im Sendepuffer des Systems halten: Bricht der Mobilfunk ein,
      * stauten sich dort sonst Sekunden an Video vor dem Ton.
