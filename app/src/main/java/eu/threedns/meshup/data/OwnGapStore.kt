@@ -189,6 +189,7 @@ class OwnGapStore(
             },
             // Erwähnungen gehören zum Text: nur, wenn er mitgeht.
             mentions = if (m.deleted || !(full || m.editedAt > 0)) emptyList() else eu.threedns.meshup.util.Mentions.decode(m.mentions),
+            sticker = if (withContent) m.sticker else null,
         )
     }
 

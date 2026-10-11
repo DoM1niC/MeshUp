@@ -54,6 +54,7 @@ import kotlin.coroutines.coroutineContext
  * files/media/…              Vorschaubilder: Fotos verkleinert (…_preview.jpg), Video- und Linkbilder wie sie sind;
  *                            mit „voller Größe“ die Fotos selbst
  * files/cards/…              geteilte Kontakte und Termine (vCard, iCalendar) – klein, gehören zum Verlauf
+ * files/stickers/…           eigene Sticker (Favoriten, Pakete, zuletzt benutzt); Sticker im Verlauf liegen wie sie sind in media/
  * files/voice/…              nur mit „voller Größe“: Sprachnachrichten
  * files/files/…              nur mit „voller Größe“: als Original gesendete Fotos (P2P-Datei, verschlüsselte Blöcke)
  * ```
@@ -76,8 +77,11 @@ object PairingArchive {
     private const val PREVIEW_SIDE = 480
     private const val PREVIEW_QUALITY = 70
 
-    /** Verzeichnisse, die ganz mitkommen. */
-    private val IMAGE_DIRS = listOf("avatars", "banners")
+    /** Verzeichnisse, die ganz mitkommen – auch die eigenen Sticker (Favoriten, Pakete; data.StickerStore). */
+    private val IMAGE_DIRS = listOf("avatars", "banners", "stickers")
+
+    /** Art „Sticker“ für [mediaCopy]: klein und durchsichtig – wie er ist, nie als JPEG-Vorschau (Hintergrund würde schwarz). */
+    const val STICKER_KIND = -1
 
     /** Verzeichnisse mit Dateien von Nachrichten – was davon mitkommt, entscheidet [mediaCopy]. */
     private val MEDIA_DIRS = listOf("media", "cards", "voice", "files")
@@ -154,6 +158,7 @@ object PairingArchive {
         return when (relative.substringBefore('/')) {
             "media" -> when {
                 relative.endsWith("_thumb.jpg") || relative.endsWith("_link.jpg") || relative.endsWith(PREVIEW_SUFFIX) -> MediaCopy.AS_IS
+                kind == STICKER_KIND -> MediaCopy.AS_IS
                 kind == MessageKind.IMAGE -> if (full) MediaCopy.AS_IS else MediaCopy.PREVIEW
                 else -> MediaCopy.SKIP
             }
@@ -341,7 +346,7 @@ object PairingArchive {
                     if (statement.contains('?')) sql.execSQL(statement, arrayOf<Any>(now, now)) else sql.execSQL(statement)
                 }
                 val rows = sql.rawQuery(
-                    "SELECT mediaPath, kind, NULL FROM messages WHERE mediaPath IS NOT NULL " +
+                    "SELECT mediaPath, CASE WHEN sticker IS NOT NULL THEN $STICKER_KIND ELSE kind END, NULL FROM messages WHERE mediaPath IS NOT NULL " +
                         "UNION ALL SELECT linkImagePath, NULL, NULL FROM messages WHERE linkImagePath IS NOT NULL " +
                         "UNION ALL SELECT path, NULL, mime FROM files WHERE complete = 1 AND messageId IN (SELECT id FROM messages)",
                     null,

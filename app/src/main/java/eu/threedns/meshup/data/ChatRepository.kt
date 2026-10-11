@@ -733,6 +733,60 @@ class ChatRepository(
         }
     }
 
+    /**
+     * Sticker senden ([Stickers], aus data.StickerStore): [bytes] = das WebP (bzw. bei [StickerInfo.lottie] das Lottie-JSON),
+     * [still] = Standbild als Vorschau (WebP/PNG) für Datei-Angebote. Passt er samt Angaben in einen Umschlag, geht er wie ein
+     * Foto (Payload.Message.image) – ältere Versionen zeigen dann ein Foto –, sonst (animiert bis 500 KiB, Lottie) als
+     * Datei-Angebot. Ohne Text, ohne Album. Als Pseudonym nur im Umschlag (Dateien gehen dort nicht).
+     */
+    suspend fun sendSticker(
+        conversationId: String,
+        bytes: ByteArray,
+        info: eu.threedns.meshup.mesh.protocol.StickerInfo,
+        width: Int,
+        height: Int,
+        replyTo: String? = null,
+        still: ByteArray? = null,
+    ): String? {
+        val conv = conversations.get(conversationId) ?: return null
+        val sticker = Stickers.encode(info.copy(id = Stickers.idOf(bytes)))
+        if (!info.lottie) {
+            val probe = Payload.Message(
+                id = UUID.randomUUID().toString(),
+                sentAt = System.currentTimeMillis(),
+                groupId = conv.id.takeIf { conv.type == ConversationType.GROUP },
+                image = bytes,
+                imageWidth = width,
+                imageHeight = height,
+                replyTo = replyTo,
+                expiresInMs = conv.disappearingMs,
+                sticker = Stickers.decode(sticker),
+            )
+            if (PayloadBudget.fits(probe)) {
+                return sendMessage(conversationId, MessageKind.IMAGE, null, Attachment(MessageKind.IMAGE, bytes, width, height), replyTo, Extras(sticker = sticker))
+            }
+        }
+        if (conv.selfKey != null) throw IllegalStateException(Strings.get(R.string.data_error_anonymous_large_files))
+        if (conv.type == ConversationType.GROUP && !conv.active) return null
+        if (conv.type == ConversationType.DIRECT && contacts.get(conv.peerKey!!)?.blocked == true) return null
+        requireBroadcastTargets(conv)
+        val id = UUID.randomUUID().toString()
+        val mime = if (info.lottie) Stickers.MIME_LOTTIE else (Stickers.imageMime(bytes.copyOf(minOf(bytes.size, 64))) ?: Stickers.MIME_WEBP)
+        val name = if (info.lottie) "sticker.json" else "sticker.${mime.substringAfter('/')}"
+        val offer = transfers().prepareOutgoing(bytes.inputStream(), name, mime, bytes.size.toLong(), id).copy(
+            thumbnail = still?.takeIf { it.size <= 160 * 1024 },
+            width = width,
+            height = height,
+        )
+        try {
+            val thumbPath = offer.thumbnail?.let { media.saveThumbnail(id, it) }
+            return sendFileMessage(conv, id, offer, null, thumbPath, replyTo, sticker = sticker)
+        } catch (e: Exception) {
+            withContext(NonCancellable) { deleteUnreferencedFiles(listOf(offer.fileId.toHex())) }
+            throw e
+        }
+    }
+
     /** Bildunterschrift samt Erwähnungen, wie sie mitgeht ([Mentions.caption]); „Einmal ansehen“ hat keine. */
     private fun captionOf(caption: String?, mentions: List<Mention>, viewOnce: Boolean): Pair<String?, List<Mention>> =
         if (viewOnce) null to emptyList() else Mentions.caption(caption, mentions, MAX_TEXT)
@@ -1283,6 +1337,8 @@ class ChatRepository(
         viewOnce: Boolean = false,
         /** Erwähnungen in [caption] (geprüft gegen den Text, nur in Gruppen – [mentionsFor]). */
         mentions: List<Mention> = emptyList(),
+        /** Sticker als Datei (großes animiertes WebP bzw. Lottie; MessageEntity.sticker als JSON); null = keiner. */
+        sticker: String? = null,
     ): String {
         val now = System.currentTimeMillis()
         val recipients = recipientsOf(conv)
@@ -1323,6 +1379,7 @@ class ChatRepository(
             // GIF als Video: ebenso am Angebot (weitergeleitet aus einem Netz-Chat).
             gif = eu.threedns.meshup.files.GifMedia.acceptsVideo(offer, viewOnce = viewOnce),
             mentions = Mentions.encode(mentionsFor(conv, caption?.take(MAX_TEXT), mentions)),
+            sticker = sticker.takeIf { !viewOnce },
         )
         val replaced = unsentRow(id)
         db.withWriteTransaction {
@@ -1343,6 +1400,7 @@ class ChatRepository(
             album = album,
             // Erwähnungen in der Bildunterschrift wie im Text einer Nachricht (ältere Versionen zeigen den Text).
             mentions = Mentions.decode(entity.mentions),
+            sticker = Stickers.decode(entity.sticker),
         )
         val payload = if (viewOnce) ViewOnce.wrap(plain, ViewOnce.Kind.VIDEO) else plain
         if (broadcast) {
@@ -1612,6 +1670,8 @@ class ChatRepository(
         val answersRequest: String? = null,
         /** Erwähnungen im Text bzw. in der Bildunterschrift (nur in Gruppen, siehe [mentionsFor]). */
         val mentions: List<Mention> = emptyList(),
+        /** Foto ist ein Sticker (MessageEntity.sticker als JSON, siehe [sendSticker]). */
+        val sticker: String? = null,
     )
 
     /**
@@ -1707,6 +1767,7 @@ class ChatRepository(
             broadcastId = id.takeIf { broadcast },
             requestUntil = extras.requestUntil.takeIf { kind == MessageKind.LOCATION_REQUEST } ?: 0,
             mentions = Mentions.encode(mentionsFor(conv, text, extras.mentions)),
+            sticker = extras.sticker.takeIf { kind == MessageKind.IMAGE && !extras.viewOnce },
         )
         // Neuer Versuch nach gescheitertem Vorbereiten: Der Platzhalter macht der echten Nachricht Platz.
         val replaced = extras.id?.let { unsentRow(it) }
@@ -1780,6 +1841,8 @@ class ChatRepository(
             mentions = if (card == null) Mentions.decode(m.mentions) else emptyList(),
             // Geteilter Status: nur die ID – die Vorschau baut jeder Empfänger aus seinem eigenen Status (SharedStories).
             sharedStory = m.storyId?.let(SharedStories::sharedId)?.takeIf { m.kind == MessageKind.STORY },
+            // Sticker: Angaben neben dem Medium (Foto bzw. Datei); ältere Versionen zeigen ein Foto bzw. eine Datei.
+            sticker = Stickers.decode(m.sticker)?.takeIf { m.kind == MessageKind.IMAGE || m.kind == MessageKind.FILE },
         )
     }
 
@@ -1881,7 +1944,9 @@ class ChatRepository(
                 val bytes = media.read(m.mediaPath) ?: throw IllegalStateException(Strings.get(R.string.data_error_image_gone))
                 // Als Pseudonym keine Kameradaten weitergeben.
                 val clean = if (conv.selfKey != null) JpegMetadata.strip(bytes) else bytes
-                sendMessage(conv.id, MessageKind.IMAGE, m.text, Attachment(MessageKind.IMAGE, clean, m.mediaWidth, m.mediaHeight), null, forwarded)
+                // Sticker bleibt Sticker (ohne Text – wie beim Empfang).
+                val extras = if (m.sticker != null) Extras(forwarded = true, sticker = m.sticker) else forwarded
+                sendMessage(conv.id, MessageKind.IMAGE, m.text.takeIf { m.sticker == null }, Attachment(MessageKind.IMAGE, clean, m.mediaWidth, m.mediaHeight), null, extras)
             }
             MessageKind.VOICE -> {
                 val bytes = media.read(m.mediaPath) ?: throw IllegalStateException(Strings.get(R.string.data_error_voice_gone))
@@ -1895,7 +1960,14 @@ class ChatRepository(
                 // Ein Live-Standort geht als fester Standort (letzte Position) weiter.
                 sendMessage(conv.id, MessageKind.LOCATION, null, null, null, Extras(forwarded = true, location = LocationInfo(lat, lon, m.accuracy)))
             }
-            MessageKind.FILE -> forwardFile(m, conv)
+            // Lottie-Sticker nimmt kein Netz an (die Bridge lehnt ab): dorthin das Standbild als Sticker.
+            MessageKind.FILE -> if (conv.type == ConversationType.NETWORK && Stickers.decode(m.sticker)?.lottie == true) {
+                val still = media.read(m.mediaPath) ?: throw IllegalStateException(Strings.get(R.string.sticker_error_unavailable))
+                val info = Stickers.decode(m.sticker)!!
+                sendSticker(conv.id, still, info.copy(id = null, lottie = false, animated = false), m.mediaWidth, m.mediaHeight)
+            } else {
+                forwardFile(m, conv)
+            }
             MessageKind.CONTACT, MessageKind.EVENT -> {
                 val bytes = media.read(m.mediaPath) ?: throw IllegalStateException(Strings.get(R.string.card_unavailable))
                 sendCardTo(conv, m.kind, bytes, m.text, forwarded)
@@ -1939,7 +2011,10 @@ class ChatRepository(
         val id = UUID.randomUUID().toString()
         val offer = fileOfferFor(m) ?: throw IllegalStateException(Strings.get(R.string.data_error_file_gone))
         val thumbPath = offer.thumbnail?.let { media.saveThumbnail(id, it) }
-        return sendFileMessage(conv, id, offer, m.text, thumbPath, replyTo = null, forwarded = forwarded, album = album, timestamp = timestamp)
+        return sendFileMessage(
+            conv, id, offer, m.text.takeIf { m.sticker == null }, thumbPath, replyTo = null, forwarded = forwarded, album = album, timestamp = timestamp,
+            sticker = m.sticker,
+        )
     }
 
     /** Medium einer Nachricht in der Galerie, unter „Recordings" (Sprachnachrichten), „Music" (Tondateien) oder in „Download" ablegen. Liefert den Ordner. */
@@ -3591,7 +3666,7 @@ class ChatRepository(
         const val EDIT_WINDOW_MS = 15 * 60_000L
 
         fun canEdit(m: MessageEntity, now: Long = System.currentTimeMillis()) =
-            m.outgoing && !m.deleted && !isViewOnce(m) && !isUnsent(m) && (m.kind == MessageKind.TEXT || m.kind == MessageKind.IMAGE) &&
+            m.outgoing && !m.deleted && !isViewOnce(m) && !isUnsent(m) && (m.kind == MessageKind.TEXT || m.kind == MessageKind.IMAGE && m.sticker == null) &&
                 now - m.timestamp in 0..EDIT_WINDOW_MS
 
         fun fallbackName(key: String) = "~" + key.take(8)

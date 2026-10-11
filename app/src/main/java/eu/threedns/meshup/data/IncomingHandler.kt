@@ -709,9 +709,12 @@ class IncomingHandler(
             card != null -> media.saveCard(m.id, card.data, contact = card.kind == MessageKind.CONTACT)
             else -> null
         }
+        // Sticker (Stickers.accept): nur mit Foto bzw. Datei-Angebot, nie „Einmal ansehen“ – sonst bleibt es ein Foto bzw. eine
+        // Datei wie bei älteren Versionen. Ohne Text und Album.
+        val sticker = if (!viewOnce && !voice && !voiceFile && card == null) Stickers.accept(m.sticker, m.image, m.file?.takeIf { fileId != null }) else null
         // Album: Teile, die später kommen (Videos werden erst umkodiert), reihen sich hinter die
         // schon empfangenen ein – so bleibt das Raster beisammen.
-        val album = m.album?.takeIf { MESSAGE_ID.matches(it.id) && it.index in 0 until MAX_ALBUM && (mediaPath != null || fileId != null) && !voice && !voiceFile && card == null }
+        val album = m.album?.takeIf { MESSAGE_ID.matches(it.id) && it.index in 0 until MAX_ALBUM && (mediaPath != null || fileId != null) && !voice && !voiceFile && card == null && sticker == null }
         val timestamp = album?.let { a ->
             messages.albumMember(conv.id, a.id, senderKey)?.let { it.timestamp - it.albumIndex + a.index }
         } ?: now
@@ -719,10 +722,13 @@ class IncomingHandler(
         // Geteilter Status: eigener Hinweis in der Sprache dieses Geräts statt des Rückfalltextes für ältere Versionen.
         val text = if (sharedStory != null) {
             SharedStories.fallbackText()
+        } else if (sticker != null) {
+            // Der Text eines Stickers ist nur der Hinweis für ältere Versionen (Lottie aus Netzen).
+            null
         } else {
             card?.summary ?: (m.text ?: locationRequest?.let { LocationRequests.fallbackText() })?.take(if (pollOptions != null) Polls.MAX_QUESTION else ChatRepository.MAX_TEXT)
         }
-        val mentions = if (m.groupId != null && card == null && pollOptions == null && sharedStory == null) eu.threedns.meshup.util.Mentions.clean(m.mentions, text) else emptyList()
+        val mentions = if (m.groupId != null && card == null && pollOptions == null && sharedStory == null && sticker == null) eu.threedns.meshup.util.Mentions.clean(m.mentions, text) else emptyList()
         val entity = MessageEntity(
             id = m.id,
             conversationId = conv.id,
@@ -785,6 +791,7 @@ class IncomingHandler(
             mentions = eu.threedns.meshup.util.Mentions.encode(mentions),
             // Gemeint bin ich unter der Identität, mit der ich in dieser Gruppe auftrete – auf jedem eigenen Gerät gleich.
             mentionsMe = repo.mentionsMe(conv, mentions),
+            sticker = sticker?.let(Stickers::encode),
         )
         if (entity.text == null && mediaPath == null && fileId == null && location == null) return false
         var stored = entity

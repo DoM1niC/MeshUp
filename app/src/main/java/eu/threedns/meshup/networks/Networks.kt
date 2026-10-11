@@ -953,6 +953,8 @@ class Networks(
             else -> null
         }
         if (text.isNullOrBlank() && location == null && mediaPath == null && fileId == null) return
+        // Sticker aus dem Netz (Gateway, sticker.v1): nur mit Bild bzw. Datei-Angebot – sonst bleibt es ein Bild bzw. Text.
+        val sticker = if (!voice && !voiceFile && card == null) eu.threedns.meshup.data.Stickers.accept(m.sticker, m.image, m.file?.takeIf { fileId != null }) else null
         // Linkvorschau aus dem Netz (Bridge-Link 1.7, preview.v1): nur an reinem Text, wie in MeshUp-Chats. Das Vorschaubild
         // von WhatsApp kann größer sein als die eigenen – dann hier verkleinern.
         val link = m.link?.takeIf {
@@ -969,10 +971,10 @@ class Networks(
         val read = fromMe || backfill
         // Album aus dem Netz (Bridge-Link 1.8, album.v1): nur Fotos und Videos; spätere Teile reihen sich neben die
         // schon empfangenen desselben Absenders ein.
-        val album = m.album?.takeIf { albumOk(it) && (mediaPath != null || fileId != null) && !voice && !voiceFile && card == null }
+        val album = m.album?.takeIf { albumOk(it) && (mediaPath != null || fileId != null) && !voice && !voiceFile && card == null && sticker == null }
         val timestamp = albumTimestamp(album?.let { messages.albumMember(conv.id, it.id, sender) }, album?.index ?: 0, timeOf(ev.at, now))
         // Erwähnungen nur in Netz-Gruppen und nur am Text der Nachricht (nicht an Standort, Umfrage, Karte).
-        val spans = if (conv.peerKey == null && card == null && pollOptions == null && location == null && m.poll == null) Mentions.clean(mentions, text) else emptyList()
+        val spans = if (conv.peerKey == null && card == null && pollOptions == null && location == null && m.poll == null && sticker == null) Mentions.clean(mentions, text) else emptyList()
         val entity = MessageEntity(
             id = ev.eventId,
             conversationId = conv.id,
@@ -989,7 +991,8 @@ class Networks(
                 pollOptions != null -> MessageKind.POLL
                 else -> MessageKind.TEXT
             },
-            text = text,
+            // Der Text eines Stickers ist nur der Hinweis für ältere Versionen (Lottie: „Sticker“).
+            text = text.takeIf { sticker == null },
             mediaPath = mediaPath,
             mediaWidth = if (fileId != null && !voiceFile) m.file.width else m.imageWidth,
             mediaHeight = if (fileId != null && !voiceFile) m.file.height else m.imageHeight,
@@ -1030,6 +1033,7 @@ class Networks(
             mentions = Mentions.encode(spans),
             // Ich bin gemeint (mein Konto bzw. „@alle“) – auf jedem eigenen Gerät gleich, die Bridge nennt sie alle gleich.
             mentionsMe = !fromMe && repo.mentionsMe(conv, spans),
+            sticker = sticker?.let(eu.threedns.meshup.data.Stickers::encode),
         )
         var inserted = false
         db.withWriteTransaction {

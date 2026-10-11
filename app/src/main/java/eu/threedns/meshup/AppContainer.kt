@@ -240,6 +240,9 @@ class AppContainer(val app: Application) {
         }
     }
 
+    /** Sticker auf diesem Gerät: Favoriten, eigene Pakete, zuletzt benutzt (data.StickerStore). */
+    val stickers = eu.threedns.meshup.data.StickerStore(app, db, repository, { transfers }, appScope)
+
     /**
      * Netze über eine Bridge (Plan „MeshUp-Bridges“): Kopplung, Logins, Netz-Chats. Unauffällig – ohne gekoppelte Bridge
      * zeigt die App davon nichts.
@@ -430,7 +433,7 @@ class AppContainer(val app: Application) {
 
     /** Warum eigene Nachrichten noch unterwegs sind (Uhr an der Nachricht, Nachrichteninfo, „In der Nähe“). */
     val delivery = eu.threedns.meshup.delivery.PendingDeliveries(internet, db, engine, deviceLists, push, relay, settings)
-    val desktop = DesktopBridge(app, local.device, myKey, settings, repository, db, engine, myShortId, transfers, stories, calls, scheduler, sos, notifier, delivery, relay, netContactBook)
+    val desktop = DesktopBridge(app, local.device, myKey, settings, repository, db, engine, myShortId, transfers, stories, calls, scheduler, sos, notifier, delivery, relay, netContactBook, stickers)
     val controller = MeshController(this)
 
     init {

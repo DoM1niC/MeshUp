@@ -105,6 +105,12 @@ object GapItems {
             liveDevice = item.liveDevice?.takeIf { live && it != myDevice && KEY.matches(it) },
             mentions = Mentions.encode(mentions),
             mentionsMe = !item.outgoing && Mentions.mentionsMe(mentions, myKey, myKey),
+            // Sticker nur an Foto bzw. Datei, geprüft wie beim Empfang (die ID rechnet erst die Datei nach).
+            sticker = if (deleted || item.viewOnce || (item.kind != MessageKind.IMAGE && item.kind != MessageKind.FILE)) {
+                null
+            } else {
+                eu.threedns.meshup.data.Stickers.decode(item.sticker)?.let { eu.threedns.meshup.data.Stickers.encode(eu.threedns.meshup.data.Stickers.clean(it)) }
+            },
         )
     }
 

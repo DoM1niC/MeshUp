@@ -15,9 +15,11 @@ object AutoDownload {
     /** Standard über Mobilfunk. */
     val MOBILE_DEFAULT: Set<String> = setOf(Kind.PHOTO.key, Kind.AUDIO.key)
 
-    /** Art eines Angebots: GIFs zählen als Foto, Videonotizen als Sprach- bzw. Videonachricht (kurz und persönlich). */
+    /** Art eines Angebots: GIFs und Lottie-Sticker zählen als Foto, Videonotizen als Sprach- bzw. Videonachricht (kurz und persönlich). */
     fun kindOf(mime: String, videoNote: Boolean = false, gif: Boolean = false): Kind = when {
         gif || mime == "image/gif" -> Kind.PHOTO
+        // Lottie-Sticker aus Netzen (data.Stickers): klein, gehört zum Chat wie ein Foto.
+        mime == "application/x-lottie+json" -> Kind.PHOTO
         videoNote -> Kind.AUDIO
         mime.startsWith("image/") -> Kind.PHOTO
         mime.startsWith("audio/") -> Kind.AUDIO

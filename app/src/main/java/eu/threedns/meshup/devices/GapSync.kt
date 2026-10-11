@@ -188,6 +188,8 @@ data class GapItem(
     val receipts: List<GapReceipt> = emptyList(),
     /** Erwähnungen in [text] (wie Payload.Message.mentions); ältere eigene Geräte überlesen sie. */
     val mentions: List<eu.threedns.meshup.mesh.protocol.Mention> = emptyList(),
+    /** Sticker (MessageEntity.sticker, JSON wie data.Stickers.encode); ältere eigene Geräte zeigen ein Foto bzw. eine Datei. */
+    val sticker: String? = null,
 )
 
 @Serializable

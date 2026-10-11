@@ -279,6 +279,8 @@ class OwnSync(
             else -> MessageKind.TEXT
         }
         if (!viewOnce && m.text == null && mediaPath == null && fileId == null && location == null) return
+        // Eigener Sticker von einem anderen eigenen Gerät: wie beim Empfang geprüft.
+        val sticker = if (!viewOnce && !voice && !voiceFile && card == null) Stickers.accept(m.sticker, m.image, m.file?.takeIf { fileId != null }) else null
         // Album: wie beim Empfang hinter die schon vorhandenen Teile, damit das Raster beisammen bleibt.
         val album = m.album?.takeIf {
             MESSAGE_ID.matches(it.id) && it.index in 0 until MAX_ALBUM && !voice && !voiceFile && card == null && (mediaPath != null || fileId != null || viewOnce)
@@ -340,8 +342,9 @@ class OwnSync(
             requestUntil = locationRequest?.let { LocationRequests.localUntil(it.until, m.sentAt, now) } ?: 0,
             // Eigene Erwähnungen wie auf dem sendenden Gerät (nur in Gruppen, nur am Text der Nachricht).
             mentions = eu.threedns.meshup.util.Mentions.encode(
-                if (m.groupId != null && card == null && pollOptions == null && sharedStory == null) eu.threedns.meshup.util.Mentions.clean(m.mentions, m.text?.take(ChatRepository.MAX_TEXT)) else emptyList(),
+                if (m.groupId != null && card == null && pollOptions == null && sharedStory == null && sticker == null) eu.threedns.meshup.util.Mentions.clean(m.mentions, m.text?.take(ChatRepository.MAX_TEXT)) else emptyList(),
             ),
+            sticker = sticker?.let(Stickers::encode),
         )
         var inserted = false
         db.withWriteTransaction {
