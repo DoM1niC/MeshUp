@@ -460,7 +460,7 @@ class MediaCompressor(private val context: Context) {
                         }
                     }
                     cont.invokeOnCancellation {
-                        progressJob?.cancel()
+                        progressJob.cancel()
                         // Der Transformer will seinen eigenen Thread (Main); abgebrochen wird womöglich von woanders
                         // („Abbrechen“ in der Benachrichtigung, ein abgebrochenes Album).
                         mainHandler.post {

@@ -248,7 +248,7 @@ fun VideoPlayerContent(fileId: String, title: String, messageId: String?, active
     val loading = s != null && !s.complete && !s.own
     val subtitle = if (loading) {
         val info = progress[fileId]
-        val percent = s!!.haveCount * 100 / s.chunkCount.coerceAtLeast(1)
+        val percent = s.haveCount * 100 / s.chunkCount.coerceAtLeast(1)
         val transfer = if (info != null && info.peers > 0) "${Format.bytes(info.bytesPerSecond)}/s" else stringResource(R.string.chat_video_waiting)
         stringResource(R.string.chat_video_progress, percent, Format.bytes(s.size)) + " · " + transfer
     } else {
@@ -343,7 +343,7 @@ fun VideoPlayerContent(fileId: String, title: String, messageId: String?, active
                 )
                 if (loading) {
                     LinearWavyProgressIndicator(
-                        progress = { s!!.haveCount.toFloat() / s.chunkCount.coerceAtLeast(1) },
+                        progress = { s.haveCount.toFloat() / s.chunkCount.coerceAtLeast(1) },
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 4.dp),

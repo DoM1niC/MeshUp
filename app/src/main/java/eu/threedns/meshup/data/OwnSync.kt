@@ -731,10 +731,11 @@ class OwnSync(
             val sealed = runCatching {
                 when {
                     message != null -> outbox.sealWithProfile(r, message, tag)
-                    // Profil (Vorstellung, geänderte Sichtbarkeit): das eigene, mit der Push-Adresse dieses Hauptgeräts.
+                    // Profil (Vorstellung, geänderte Sichtbarkeit): das eigene, mit der Push-Adresse dieses Hauptgeräts – die
+                    // Herkunft einer Kontaktanfrage (Verzeichnis, Gruppe) wie vom Zweitgerät.
                     inner is Payload.Profile -> {
                         repo.ensureContact(r)
-                        val profile = outbox.profilePayload(r, intro = inner.intro, viaDirectory = inner.viaDirectory)
+                        val profile = outbox.profilePayload(r, intro = inner.intro, viaDirectory = inner.viaDirectory, viaGroup = inner.viaGroup)
                         val ids = outbox.seal(r, profile)
                         db.contacts().setProfileSent(r, profile.version)
                         Outbox.Sealed(ids.first(), ids, ids.drop(1))

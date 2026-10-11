@@ -17,6 +17,7 @@ import eu.threedns.meshup.crypto.hexToBytes
 import eu.threedns.meshup.data.AppTexts
 import eu.threedns.meshup.data.Broadcasts
 import eu.threedns.meshup.data.ChatRepository
+import eu.threedns.meshup.data.ContactRequests
 import eu.threedns.meshup.data.SharedStories
 import eu.threedns.meshup.data.FileDetails
 import eu.threedns.meshup.data.FilePreview
@@ -447,6 +448,8 @@ internal class DesktopApi(
         DesktopStories.SHARE -> storyShare(request)
         DesktopStories.FORWARD -> storyForward(request)
         DesktopMentions.CHAT -> mentionChat(request)
+        // Stufe 32: Kontaktanfrage an ein Gruppenmitglied, das kein gespeicherter Kontakt ist (DesktopContactRequest).
+        DesktopContactRequest.REQUEST -> contactRequest(request)
         // Stufe 26: Info zu einem Gruppenmitglied, ohne einen Chat anzulegen (DesktopMemberInfo).
         DesktopMemberInfo.INFO -> memberInfo(session, request)
         // Stufe 24: Karte am Computer – Kacheln vom Handy, eigenen Live-Standort beenden (DesktopMap).
@@ -2155,6 +2158,8 @@ internal class DesktopApi(
                             "avatarId" to c?.avatarPath?.let(session::register),
                             // Stufe 21: für die Vorschläge nach „@“.
                             *DesktopMentions.memberFields(mentionable[mm.memberKey]),
+                            // Stufe 32: Klick auf das Mitglied bietet „Kontaktanfrage senden“ an.
+                            "request" to DesktopContactRequest.offer(conv, mm, c, repo.identities.isMine(mm.memberKey)),
                         )
                     },
                 ),
@@ -2588,7 +2593,30 @@ internal class DesktopApi(
         if (!DesktopMemberInfo.allowed(person) && !netSender) fail(R.string.desktop_error_not_allowed)
         if (NetIds.isExternal(id)) return netMemberInfo(session, id)
         if (!NetIds.isKey(id)) fail(R.string.desktop_error_not_allowed)
-        return contactInfo(session, id, repo.getConversation(id), fallbackName = person?.label?.takeIf { it.isNotBlank() })
+        val info = contactInfo(session, id, repo.getConversation(id), fallbackName = person?.label?.takeIf { it.isNotBlank() })
+        // Stufe 32: „Kontaktanfrage senden“ auch in der Info (DesktopContactRequest).
+        val member = repo.members(conv.id).firstOrNull { it.memberKey == id }
+        val request = member != null && DesktopContactRequest.offer(conv, member, repo.getContact(id), repo.identities.isMine(id))
+        return JsonObject(info + ("request" to JsonPrimitive(request)))
+    }
+
+    /**
+     * Stufe 32 ([DesktopContactRequest]): Kontaktanfrage an das Mitglied `member` der Gruppe `chat` wie „Kontaktanfrage senden“
+     * in der App – als Kontakt speichern und vorstellen, mit der Gruppe als Herkunft. Regeln in data.ContactRequests.
+     */
+    private suspend fun contactRequest(request: JsonObject): JsonObject {
+        val conv = repo.getConversation(chatOf(request)) ?: fail(R.string.desktop_error_chat_not_found)
+        val key = request.str("member") ?: fail(R.string.desktop_error_bad_request)
+        val member = repo.members(conv.id).firstOrNull { it.memberKey == key }
+        val contact = repo.getContact(key)
+        when (DesktopContactRequest.outcome(conv, member, contact, repo.identities.isMine(key))) {
+            DesktopContactRequest.Outcome.NOT_ALLOWED -> fail(R.string.desktop_error_not_allowed)
+            DesktopContactRequest.Outcome.SAVED -> return obj("sent" to false)
+            DesktopContactRequest.Outcome.SEND -> Unit
+        }
+        val name = contact?.name?.takeIf { it.isNotBlank() } ?: member?.name.orEmpty()
+        repo.addContact(key, name, verified = false, viaGroup = ContactRequests.viaGroup(conv))
+        return obj("sent" to true)
     }
 
     /** Ein Kontakt im Netz als Mitglied einer Netz-Gruppe – wie netChatInfo seines Einzelchats, auch ohne den. */

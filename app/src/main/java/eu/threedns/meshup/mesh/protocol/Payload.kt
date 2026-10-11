@@ -102,6 +102,12 @@ sealed class Payload {
          * erreicht ihn als Gast darüber. Leer = er nutzt keine (Mesh-Nodes aus); null = ältere Version, die nichts dazu sagt.
          */
         val nodes: List<String>? = null,
+        /**
+         * Mit [intro]: Kontaktanfrage aus dieser Gruppe heraus (ID der MeshUp-Gruppe, siehe data.ContactRequests) – nie aus einer
+         * Gruppe, in der der Absender als Pseudonym auftritt. Der Empfänger nennt die Gruppe nur, wenn er sie selbst kennt und der
+         * Absender dort Mitglied ist, mit ihrem Namen aus der eigenen Datenbank. null = keine; ältere Versionen überlesen es.
+         */
+        val viaGroup: String? = null,
     ) : Payload()
 
     /**

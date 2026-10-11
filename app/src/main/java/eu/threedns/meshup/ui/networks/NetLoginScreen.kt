@@ -22,10 +22,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -149,7 +149,7 @@ fun NetLoginScreen(bridgeKey: String, network: String, flow: String?, override: 
             CookieLoginStep(
                 step = step,
                 networkName = networkName,
-                error = view?.error,
+                error = view.error,
                 modifier = Modifier.padding(padding),
                 onSubmit = { values -> networks.submitCookies(bridgeKey, step.process, values) },
                 onCancel = {
@@ -175,7 +175,7 @@ fun NetLoginScreen(bridgeKey: String, network: String, flow: String?, override: 
                 }
                 step == null -> Waiting(stringResource(R.string.net_login_waiting))
                 step.type == "user_input" -> InputStep(step) { values -> networks.submitLogin(bridgeKey, step.process, values) }
-                step.type == "display_and_wait" -> DisplayStep(step, network, networkName, view?.error, onMessage = { scope.launch { snackbar.showSnackbar(it) } })
+                step.type == "display_and_wait" -> DisplayStep(step, network, networkName, view.error, onMessage = { scope.launch { snackbar.showSnackbar(it) } })
                 step.type == "webauthn" -> Explanation(stringResource(R.string.net_login_webauthn, networkName), step.instructions)
                 step.type == "complete" -> Complete(networkName) { nav.back() }
                 step.type == "cancelled" -> Problem(stringResource(R.string.net_login_cancelled)) {
@@ -401,7 +401,7 @@ private fun DisplayStep(step: Payload.NetLoginStep, network: String, networkName
                         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         runCatching { context.startActivity(intent) }.onFailure { onMessage(Strings.get(R.string.net_login_app_missing, networkName)) }
                     }) {
-                        Icon(Icons.Outlined.OpenInNew, null, Modifier.size(18.dp))
+                        Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(stringResource(R.string.net_login_open_app, networkName))
                     }

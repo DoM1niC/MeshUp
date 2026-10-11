@@ -25,9 +25,9 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ScreenShare
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.MicOff
-import androidx.compose.material.icons.filled.ScreenShare
 import androidx.compose.material.icons.outlined.Computer
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.FilledTonalButton
@@ -353,7 +353,7 @@ internal fun GroupVideoScreen(
                 ) {
                     when {
                         s.screenSharing -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Filled.ScreenShare, stringResource(R.string.video_screen_sharing), tint = Color.White, modifier = Modifier.size(40.dp))
+                            Icon(Icons.AutoMirrored.Filled.ScreenShare, stringResource(R.string.video_screen_sharing), tint = Color.White, modifier = Modifier.size(40.dp))
                         }
                         sender != null && cameraOn && s.phase != CallPhase.ENDED ->
                             CameraTile(sender, s.frontCamera, profile, Modifier.fillMaxSize(), manager::onCameraError)

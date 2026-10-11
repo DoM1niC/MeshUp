@@ -51,6 +51,7 @@
     <string name="data_sys_join_requested">Beitrittsanfrage gesendet — du wirst aufgenommen, sobald ein Admin erreichbar ist.</string>
     <string name="data_sys_join_requested_anonymous">Du trittst anonym als „%1$s“ bei. Beitrittsanfrage gesendet — du wirst aufgenommen, sobald ein Admin erreichbar ist.</string>
     <string name="data_sys_contact_added_you">%1$s hat dich als Kontakt hinzugefügt</string>
+    <string name="data_sys_contact_added_you_via_group">%1$s hat dich über die Gruppe „%2$s“ als Kontakt hinzugefügt</string>
     <string name="data_sys_group_joined_you">Du bist der Gruppe „%1$s“ beigetreten</string>
     <string name="data_sys_group_added_you">%1$s hat dich zur Gruppe „%2$s“ hinzugefügt</string>
     <string name="data_sys_group_renamed">%1$s hat den Gruppennamen in „%2$s“ geändert</string>

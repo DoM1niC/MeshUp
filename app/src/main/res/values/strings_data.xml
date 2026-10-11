@@ -51,6 +51,7 @@
     <string name="data_sys_join_requested">Request to join sent — you\'ll be added as soon as an admin is reachable.</string>
     <string name="data_sys_join_requested_anonymous">You\'re joining anonymously as “%1$s”. Request to join sent — you\'ll be added as soon as an admin is reachable.</string>
     <string name="data_sys_contact_added_you">%1$s added you as a contact</string>
+    <string name="data_sys_contact_added_you_via_group">%1$s added you as a contact from the group “%2$s”</string>
     <string name="data_sys_group_joined_you">You joined the group “%1$s”</string>
     <string name="data_sys_group_added_you">%1$s added you to the group “%2$s”</string>
     <string name="data_sys_group_renamed">%1$s changed the group name to “%2$s”</string>

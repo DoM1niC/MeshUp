@@ -58,7 +58,6 @@ import androidx.compose.material3.SheetState
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberBottomSheetState
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -150,7 +149,7 @@ fun ChatAttachmentSheet(
     var blocked by remember { mutableStateOf(isBlocked(access)) }
     // Mehrfachauswahl in der Reihenfolge des Antippens – so erscheint sie auch im Album.
     var selection by remember { mutableStateOf(listOf<DeviceMedia>()) }
-    val sheetState = rememberModalBottomSheetState()
+    val sheetState = rememberBottomSheetState(SheetValue.Hidden)
     val grid = rememberLazyGridState()
     val maxText = stringResource(R.string.chat_attach_max, MAX_ALBUM_ITEMS)
 

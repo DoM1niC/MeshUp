@@ -249,9 +249,17 @@ class ChatRepository(
     /**
      * Kontakt speichern (QR-Code, „In der Nähe“, Vorschlag aus dem Adressbuch). Liefert die
      * Konversations-ID. [viaDirectory]: über das Verzeichnis gefunden – steht in der Vorstellung. [nodes]: seine
-     * Mesh-Nodes aus der Kontaktkarte (siehe mesh.NodeHints).
+     * Mesh-Nodes aus der Kontaktkarte (siehe mesh.NodeHints). [viaGroup]: Kontaktanfrage aus dieser MeshUp-Gruppe heraus
+     * (ContactRequests.viaGroup) – steht ebenfalls in der Vorstellung.
      */
-    suspend fun addContact(key: String, name: String, verified: Boolean, viaDirectory: Boolean = false, nodes: List<String> = emptyList()): String {
+    suspend fun addContact(
+        key: String,
+        name: String,
+        verified: Boolean,
+        viaDirectory: Boolean = false,
+        nodes: List<String> = emptyList(),
+        viaGroup: String? = null,
+    ): String {
         require(key.length == 64 && key != myKey) { "Ungültiger Schlüssel" }
         val now = System.currentTimeMillis()
         // Nodes aus der Kontaktkarte zuerst: Damit erreicht die Vorstellung ihn auch, wenn wir keinen Node teilen.
@@ -267,7 +275,7 @@ class ChatRepository(
         val isNew = conversations.get(key) == null
         val conv = ensureDirectConversation(key)
         // Damit die Gegenseite weiß, wer wir sind, auch bevor wir schreiben.
-        if (existing?.saved != true) outbox.announce(outbox.introduce(key, viaDirectory))
+        if (existing?.saved != true) outbox.announce(outbox.introduce(key, viaDirectory, viaGroup))
         if (isNew) applyDefaultTimer(conv.id)
         // Mehrgeräte: auch auf den anderen eigenen Geräten gespeichert (und bestätigt, wenn es hier neu bestätigt ist).
         val newlyVerified = verified && existing?.verified != true

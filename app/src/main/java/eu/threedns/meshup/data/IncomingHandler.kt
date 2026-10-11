@@ -679,7 +679,7 @@ class IncomingHandler(
         val voice = m.audio != null && m.audio.size <= MediaFiles.MAX_VOICE_BYTES
         // Lange Sprachnachricht: kam als Datei (VoiceLimits) – trotzdem eine Sprachnachricht mit Wellenform. Die
         // Tondatei legt ChatRepository.materializeVoices an, sobald die Blöcke da sind.
-        val voiceFile = fileId != null && VoiceLimits.isVoiceFile(m.file!!.mime, m.file.size, m.audioDurationMs, inlineAudio = m.audio != null)
+        val voiceFile = fileId != null && VoiceLimits.isVoiceFile(m.file.mime, m.file.size, m.audioDurationMs, inlineAudio = m.audio != null)
         // Funkspruch, der hier schon live zu hören war: still und als gehört in den Verlauf.
         val heardLive = m.radio && voice && radioHeard(m.id)
         val now = System.currentTimeMillis()
@@ -703,7 +703,7 @@ class IncomingHandler(
                 locationRequest == null && card == null
         }
         val mediaPath = when {
-            voice -> media.saveVoice(m.id, m.audio!!)
+            voice -> media.saveVoice(m.id, m.audio)
             m.image != null -> media.saveMessageImage(m.id, m.image)
             m.file?.thumbnail != null && m.file.thumbnail.size <= 200 * 1024 && !voiceFile -> media.saveThumbnail(m.id, m.file.thumbnail)
             card != null -> media.saveCard(m.id, card.data, contact = card.kind == MessageKind.CONTACT)
@@ -744,12 +744,12 @@ class IncomingHandler(
             // Karte: Namen bzw. Titel (für Suche und Vorschau) statt des Rückfalltextes für ältere Versionen.
             text = text,
             mediaPath = mediaPath,
-            mediaWidth = if (fileId != null && !voiceFile) m.file!!.width else m.imageWidth,
-            mediaHeight = if (fileId != null && !voiceFile) m.file!!.height else m.imageHeight,
+            mediaWidth = if (fileId != null && !voiceFile) m.file.width else m.imageWidth,
+            mediaHeight = if (fileId != null && !voiceFile) m.file.height else m.imageHeight,
             mediaDuration = when {
                 voice -> m.audioDurationMs.coerceIn(0, 30 * 60_000)
                 voiceFile -> m.audioDurationMs.coerceIn(0, VoiceLimits.MAX_RECEIVED_MS)
-                fileId != null -> m.file!!.durationMs.coerceAtLeast(0)
+                fileId != null -> m.file.durationMs.coerceAtLeast(0)
                 else -> 0
             },
             fileId = fileId,
@@ -803,7 +803,7 @@ class IncomingHandler(
         }
         if (pollOptions != null) {
             // Ende in der Uhr des Erstellers; liegt es schon zurück, ist die Umfrage hier gleich zu Ende.
-            db.polls().insert(PollEntity(stored.id, Polls.encodeOptions(pollOptions), m.poll!!.multiple, endsAt = m.poll.endsAt?.takeIf { it > 0 } ?: 0))
+            db.polls().insert(PollEntity(stored.id, Polls.encodeOptions(pollOptions), m.poll.multiple, endsAt = m.poll.endsAt?.takeIf { it > 0 } ?: 0))
             applyEarlyPollClose(m.id, senderKey)
         }
         if (locationRequest != null) {
@@ -1164,9 +1164,12 @@ class IncomingHandler(
         val existed = conversations.get(senderKey) != null
         val conv = repo.ensureDirectConversation(senderKey)
         if (!existed) {
-            // Über die eigene Nummer/E-Mail gefunden: sagen, woher die Anfrage kommt – ob man die Person kennt, entscheidet man selbst.
-            val template = if (p.viaDirectory) R.string.discovery_sys_found_you else R.string.data_sys_contact_added_you
-            val text = Strings.get(template, repo.displayName(senderKey))
+            // Über die eigene Nummer/E-Mail bzw. aus einer Gruppe heraus: sagen, woher die Anfrage kommt – ob man die Person
+            // kennt, entscheidet man selbst. Die Gruppe nur, wenn man sie kennt und er dort Mitglied ist, mit dem eigenen Namen
+            // für sie (ContactRequests.groupTitle).
+            val group = p.viaGroup?.takeIf { GroupInvite.isValidGroupId(it) }
+                ?.let { id -> ContactRequests.groupTitle(id, conversations.get(id), groups.members(id), senderKey) }
+            val text = ContactRequests.introText(repo.displayName(senderKey), group, p.viaDirectory)
             repo.addSystemMessage(conv.id, text, senderKey)
             notifier.notifyConversation(conv.id, force = true, fallbackText = text)
         }

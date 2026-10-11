@@ -26,6 +26,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.automirrored.filled.ScreenShare
+import androidx.compose.material.icons.automirrored.filled.StopScreenShare
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.Call
@@ -38,8 +40,6 @@ import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PhoneInTalk
-import androidx.compose.material.icons.filled.ScreenShare
-import androidx.compose.material.icons.filled.StopScreenShare
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.VideocamOff
 import androidx.compose.material.icons.outlined.Hub
@@ -599,7 +599,7 @@ internal fun FlipButton(s: CallState, manager: CallManager, cameraOn: Boolean, m
 @Composable
 internal fun ShareScreenButton(s: CallState, manager: CallManager, onScreen: () -> Unit, modifier: Modifier = Modifier, showLabel: Boolean = true) {
     CallButton(
-        icon = if (s.screenSharing) Icons.Filled.StopScreenShare else Icons.Filled.ScreenShare,
+        icon = if (s.screenSharing) Icons.AutoMirrored.Filled.StopScreenShare else Icons.AutoMirrored.Filled.ScreenShare,
         label = stringResource(R.string.call_ui_share),
         description = stringResource(if (s.screenSharing) R.string.video_screen_stop else R.string.video_screen_share),
         active = s.screenSharing,
@@ -615,7 +615,7 @@ internal fun ShareScreenButton(s: CallState, manager: CallManager, onScreen: () 
 @Composable
 internal fun shareScreenItem(s: CallState, manager: CallManager, onScreen: () -> Unit): CallMenuItem =
     CallMenuItem(
-        icon = if (s.screenSharing) Icons.Filled.StopScreenShare else Icons.Filled.ScreenShare,
+        icon = if (s.screenSharing) Icons.AutoMirrored.Filled.StopScreenShare else Icons.AutoMirrored.Filled.ScreenShare,
         label = stringResource(if (s.screenSharing) R.string.video_screen_stop else R.string.video_screen_share),
         enabled = s.video && !s.videoBlocked && s.phase == CallPhase.CONNECTED,
     ) { if (s.screenSharing) manager.stopScreenShare() else onScreen() }

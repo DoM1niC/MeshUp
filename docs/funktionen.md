@@ -107,8 +107,10 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   Gruppe heißt (bei Pseudonymen nie etwas von der echten Identität). Die Erwähnung wandert beim Weitertippen mit, die
   Rücktaste in sie hinein löscht sie ganz, Tippen darin macht sie zu Text; Entwürfe, Bearbeiten und geplante Nachrichten
   behalten sie, Weiterleiten nicht. In der Blase hervorgehoben (die eigene und „@alle“ stärker) und mit dem eigenen Namen
-  für die Person, antippbar → Kontakt-Info; wer erwähnt ist, bekommt die Benachrichtigung auch in stummen Gruppen (mit
-  „@“), die Chatliste zeigt ein „@“ vor der Zahl, solange die Erwähnung ungelesen ist – auf allen eigenen Geräten. Im
+  für die Person, antippbar → Kontakt-Info (bei MeshUp-Nutzern, die kein gespeicherter Kontakt sind, erst das Blatt mit
+  „Kontaktanfrage senden“, siehe [Kontakte](#kontakte)); wer erwähnt ist, bekommt die Benachrichtigung auch in stummen
+  Gruppen (mit „@“), die Chatliste zeigt ein „@“ vor der Zahl, solange die Erwähnung ungelesen ist – auf allen eigenen
+  Geräten. Im
   Protokoll `Payload.Message.mentions` bzw. `Payload.Edit.mentions` (`util/Mentions.kt`); ältere Versionen zeigen den
   Text. Über eine Bridge bei WhatsApp und Matrix als echte Erwähnung (`mentions.v1`, siehe netze.md), am Computer ab
   Funktionsstufe 21. Ebenso in der Bildunterschrift des Sendedialogs (Fotos, Videos und Dateien, im Album je Teil):
@@ -305,6 +307,18 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   mit Hilfslinien in der Mitte und bei 0°/90°, Schriftgröße beim Schreiben per Regler. Zeichnen
   mit Farben, Bildunterschrift – beim Senden genau wie in der Vorschau ins Foto bzw. ins Video
   eingebrannt
+- **Text hervorheben** (Status-Editor für Fotos und Videos): Beim Schreiben schaltet das „A“ oben
+  wie bei WhatsApp zwischen keiner Hervorhebung (Text mit leichtem Schatten wie bisher),
+  **Umrandung** um die Buchstaben (Stärke dünn/mittel/dick per Knopf daneben) und **Hintergrund**
+  – ein abgerundeter Kasten hinter jeder Zeile. Mit Hervorhebung wählt man unten, ob die Farben für
+  den Text oder für Umrandung bzw. Hintergrund gelten, und stellt deren **Deckkraft** per Regler ein
+  (10–100 %, Umrandung anfangs 100 %, Hintergrund 60 %). Die Farbe steht anfangs im Kontrast zur
+  Schrift (Schwarz um helle, Weiß um dunkle) und folgt ihr, bis man selbst eine wählt. Maße relativ
+  zur Schriftgröße, gedreht und vergrößert mit der Ebene; Vorschau und Einbrennen zeichnen dasselbe
+  (`ui/stories/StoryHighlight.kt`). Wie der Text selbst wird sie eingebrannt – Empfänger, ältere
+  Versionen und der Computer sehen sie ohne Neues. Emojis bekommen keine. Den Textstatus betrifft
+  sie nicht: Er wird nicht eingebrannt, sondern bei jedem Empfänger aus Text, Farbe und Schrift
+  gesetzt (eine Hervorhebung bräuchte dort ein neues Feld im Protokoll)
 - Betrachter mit Balken, Tippen vor/zurück, Halten zum Anhalten – wie bei WhatsApp und Instagram läuft der Status
   beim Loslassen nur weiter, ohne zu blättern (`ui/stories/StoryTaps.kt`); Antworten landen mit
   Status-Zitat im Chat, bei eigenen Status die Aufrufe. Im Querformat stehen neben „Antworten“ wie bei
@@ -542,6 +556,17 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   geladen, die sich Chatliste, Sprachnachrichten und „Senden an …“ teilen. Solange ein Bild lädt, bleibt der Kreis leer –
   nicht erst die Initialen und dann das Foto; kommt die Datei später an, erscheint sie ohne neues Öffnen
 - Kontaktanfragen von Unbekannten mit „Hinzufügen/Blockieren"
+- **Kontaktanfrage aus einer Gruppe heraus:** Wer in einer MeshUp-Gruppe eine Erwähnung oder das Bild am Absender eines
+  Mitglieds antippt, das kein gespeicherter Kontakt ist, bekommt ein Blatt mit Profilbild, Name, „Nicht in deinen
+  Kontakten“ und „Kontaktanfrage senden“ (speichert den Kontakt und stellt sich vor wie beim Hinzufügen; danach „Kontaktanfrage
+  an … gesendet“), „Nachricht schreiben“ und „Kontakt-Info“ – gespeicherte Kontakte öffnen wie bisher gleich die Kontakt-Info.
+  Nie bei einem selbst, anonymen Mitgliedern, Blockierten, Kontakten in anderen Netzen und nie in einer Gruppe, in der man
+  selbst als Pseudonym auftritt (die Anfrage käme vom echten Konto und verriete es). Der Empfänger liest „Anna hat dich über
+  die Gruppe „Familie“ als Kontakt hinzugefügt“ – den Gruppennamen aus seiner eigenen Datenbank und nur, wenn er die Gruppe
+  kennt und Anna dort Mitglied ist, sonst wie bisher „… hat dich als Kontakt hinzugefügt“ (`Payload.Profile.viaGroup`,
+  ältere Versionen überlesen es; Regeln in `data/ContactRequests.kt`). Am Computer und im Browser ab Funktionsstufe 32 eine
+  Karte an der Erwähnung bzw. am Absender mit denselben Aktionen, „Kontaktanfrage senden“ auch in der Info zum Mitglied;
+  ältere Handys öffnen wie bisher gleich die Info
 - **Kontakte aus dem Adressbuch finden (freiwillig):** Mit SIM-Karte fragt MeshUp einmal (bei
   der Einrichtung bzw. als Karte in der Chatliste), ob die eigene Nummer verknüpft werden soll –
   vorausgefüllt von der SIM, sonst von Hand, dazu optional eine E-Mail-Adresse. Unter
@@ -576,7 +601,9 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   ab Funktionsstufe 22 (siehe netze.md, Bridge-Link 1.14)
 - **Info zu einem Mitglied:** Antippen eines Mitglieds (als Admin im Menü „Info anzeigen“), seines Namens bzw. Bilds im
   Verlauf oder einer Erwähnung öffnet seine Kontakt-Info bzw. Netz-Info – in der App und am Computer bzw. im Browser
-  (dort rechts neben dem Chat, ab Funktionsstufe 26, ohne dafür einen Chat anzulegen). Nicht zu anonymen Mitgliedern
+  (dort rechts neben dem Chat, ab Funktionsstufe 26, ohne dafür einen Chat anzulegen). Nicht zu anonymen Mitgliedern.
+  Ist das Mitglied kein gespeicherter Kontakt, kommt im Verlauf erst „Kontaktanfrage senden“ (siehe
+  [Kontakte](#kontakte))
 
 ## Broadcast-Listen
 

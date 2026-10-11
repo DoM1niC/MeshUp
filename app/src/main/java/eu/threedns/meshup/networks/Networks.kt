@@ -944,9 +944,9 @@ class Networks(
             transfers().registerIncoming(offer, ev.eventId, auto, verifyByKey = offer.hashes.isEmpty())
         }
         val voice = m.audio != null && m.audio.size <= MediaFiles.MAX_VOICE_BYTES
-        val voiceFile = fileId != null && VoiceLimits.isVoiceFile(m.file!!.mime, m.file.size, m.audioDurationMs, inlineAudio = m.audio != null)
+        val voiceFile = fileId != null && VoiceLimits.isVoiceFile(m.file.mime, m.file.size, m.audioDurationMs, inlineAudio = m.audio != null)
         val mediaPath = when {
-            voice -> media.saveVoice(ev.eventId, m.audio!!)
+            voice -> media.saveVoice(ev.eventId, m.audio)
             m.image != null -> media.saveMessageImage(ev.eventId, m.image)
             m.file?.thumbnail != null && m.file.thumbnail.size <= MAX_THUMBNAIL && !voiceFile -> media.saveThumbnail(ev.eventId, m.file.thumbnail)
             card != null -> media.saveCard(ev.eventId, card.data, contact = card.kind == MessageKind.CONTACT)
@@ -991,12 +991,12 @@ class Networks(
             },
             text = text,
             mediaPath = mediaPath,
-            mediaWidth = if (fileId != null && !voiceFile) m.file!!.width else m.imageWidth,
-            mediaHeight = if (fileId != null && !voiceFile) m.file!!.height else m.imageHeight,
+            mediaWidth = if (fileId != null && !voiceFile) m.file.width else m.imageWidth,
+            mediaHeight = if (fileId != null && !voiceFile) m.file.height else m.imageHeight,
             mediaDuration = when {
                 voice -> m.audioDurationMs.coerceIn(0, 30 * 60_000)
                 voiceFile -> m.audioDurationMs.coerceIn(0, VoiceLimits.MAX_RECEIVED_MS)
-                fileId != null -> m.file!!.durationMs.coerceAtLeast(0)
+                fileId != null -> m.file.durationMs.coerceAtLeast(0)
                 else -> 0
             },
             fileId = fileId,
@@ -1036,7 +1036,7 @@ class Networks(
             if (messages.insertIgnore(entity) != -1L) {
                 inserted = true
                 if (!read && arrival != LiveRead.Arrival.READ) conversations.incrementUnread(conv.id)
-                if (pollOptions != null) db.polls().insert(PollEntity(entity.id, Polls.encodeOptions(pollOptions), m.poll!!.multiple))
+                if (pollOptions != null) db.polls().insert(PollEntity(entity.id, Polls.encodeOptions(pollOptions), m.poll.multiple))
             }
             // Verlauf kommt nicht unbedingt in der richtigen Reihenfolge: zuletzt ist die neueste Nachricht.
             conversations.setLast(conv.id, messages.latestId(conv.id), timestamp)
@@ -1752,7 +1752,7 @@ class Networks(
                 netKind = NetStories.KIND_STATUS,
             ),
         )
-        data?.str("login")?.takeIf { it.isNotBlank() }?.let { net.fillNetLogin(id, it) }
+        data.str("login")?.takeIf { it.isNotBlank() }?.let { net.fillNetLogin(id, it) }
         return conversations.get(id)
     }
 
@@ -1962,7 +1962,7 @@ class Networks(
         val r = command(bridgeKey, "create_dm", buildJsonObject { put("identifier", identifier.trim()) }, timeoutMs = timeoutMs)
         if (r == null) return Result.failure(IllegalStateException(Strings.get(R.string.net_error_bridge_silent, displayName(network))))
         if (!r.ok) {
-            val text = if (r?.error?.code == "bad_request") Strings.get(R.string.net_new_chat_not_found) else resultError(r)
+            val text = if (r.error?.code == "bad_request") Strings.get(R.string.net_new_chat_not_found) else resultError(r)
             return Result.failure(IllegalStateException(text))
         }
         val data = dataOf(r) ?: return Result.failure(IllegalStateException(errorText(null)))

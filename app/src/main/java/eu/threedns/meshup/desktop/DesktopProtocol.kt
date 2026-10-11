@@ -185,6 +185,12 @@ import kotlinx.serialization.json.JsonObject
  *     `{viewOnce, parts: [{kind, name, mime, size, caption}], thumbId}` und als `text` die erste Bildunterschrift;
  *     „scheduledEdit“ nimmt dafür `captions` (je Teil). Ältere Handys kennen „scheduleMedia“ nicht – der Computer bietet
  *     „Senden planen“ im Sendedialog erst ab dieser Stufe an (phonecompat.js, Funktion `scheduleMedia`).
+ * 32. Kontaktanfrage aus einer Gruppe heraus ([DesktopContactRequest], wie „Kontaktanfrage senden“ in der App): „chatInfo“ einer
+ *     MeshUp-Gruppe nennt je Mitglied `request` (kein gespeicherter Kontakt, dem man eine Anfrage schicken kann – nicht ich,
+ *     nicht anonym, nicht blockiert, ich dort nicht als Pseudonym; Regeln in data.ContactRequests), „memberInfo“ ebenso;
+ *     `{t: "contactRequest", chat, member}` → `{sent}` speichert das Mitglied als Kontakt und stellt sich vor, mit der Gruppe
+ *     als Herkunft (Payload.Profile.viaGroup). Fehler CHAT_NOT_FOUND, NOT_ALLOWED. Ältere Handys kennen die Anfrage nicht – ein
+ *     Klick auf eine Erwähnung öffnet dort wie bisher die Info zum Mitglied (phonecompat.js, Funktion `contactRequest`).
  * 33. Im laufenden Sprachanruf zu Video wechseln wie in der App ([DesktopVideoSwitch], call.CallUpgrade): Das Ereignis „call“
  *     trägt `canVideo`, `videoHint`, `videoRequest` (`sent`/`received`) und `videoNotice`; `{t: "callVideoRequest", cancel?}`
  *     fragt (im Gruppenanruf: Kamera an, das macht ohne Rückfrage einen Gruppen-Videoanruf) bzw. zieht zurück,

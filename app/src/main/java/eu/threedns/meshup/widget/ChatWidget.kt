@@ -114,7 +114,7 @@ private fun ChatWidgetContent(data: WidgetSnapshot, chatId: String?) {
                     .padding(horizontal = 10.dp, vertical = 3.dp),
             ) {
                 Text(
-                    chat!!.title,
+                    chat.title,
                     maxLines = 1,
                     style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 13.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center),
                 )

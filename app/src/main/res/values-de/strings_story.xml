@@ -78,6 +78,17 @@
     <string name="story_rotate">Drehen</string>
     <string name="story_undo">Rückgängig</string>
     <string name="story_text_size">Textgröße</string>
+    <string name="story_highlight">Hervorhebung</string>
+    <string name="story_highlight_none">Keine</string>
+    <string name="story_highlight_outline">Umrandung</string>
+    <string name="story_highlight_box">Hintergrund</string>
+    <string name="story_highlight_text">Text</string>
+    <string name="story_highlight_opacity">Deckkraft der Hervorhebung</string>
+    <string name="story_highlight_percent">%1$d %%</string>
+    <string name="story_highlight_weight">Stärke der Umrandung</string>
+    <string name="story_highlight_thin">Dünn</string>
+    <string name="story_highlight_medium">Mittel</string>
+    <string name="story_highlight_thick">Dick</string>
     <string name="story_type_hint">Status schreiben</string>
     <string name="story_background">Hintergrundfarbe</string>
     <string name="story_font">Schrift</string>
