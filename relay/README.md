@@ -459,7 +459,7 @@ Node kopiert `src/gateway/` und `src/mesh/` nicht mit.
 
 ```bash
 node src/index.js --gateway run --data ./data-gateway --node mesh-node1.3xd.eu:47480 \
-     --bridge-socket /run/meshup-bridge/link.sock --name WhatsApp [--listen 0.0.0.0:47591] [--compat on]
+     --bridge-socket /run/meshup-bridge/link.sock --name MeshUp-Bridge [--listen 0.0.0.0:47591] [--compat on]
 node src/index.js --gateway pair [--replace]        # Kopplungslink und QR-Code (qrencode), 10 Minuten gültig
 node src/index.js --gateway status                  # Zustand als JSON (über den Steuer-Socket)
 node src/index.js --gateway notify "Wartung um 22 Uhr"   # Text an alle Geräte des Besitzers (weckt)

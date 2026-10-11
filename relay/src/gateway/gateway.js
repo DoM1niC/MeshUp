@@ -435,6 +435,21 @@ class Gateway {
     this.log(this.owner.bound ? `Besitzer ${this.owner.account.slice(0, 12)} mit ${this.owner.devices().length} Gerät(en)` : 'Noch kein Besitzer – koppeln mit: meshup-gateway pair');
     if (this.peers.lanPort) this.log(`LAN: ${this.o.listen} (Port ${this.peers.lanPort})`);
     if (this.compat.enabled) this.log('Kompatibilitätsmodus an: Netz-Nachrichten gehen als Text an Apps ohne Bridge-Unterstützung');
+    this.announceName();
+  }
+
+  /**
+   * Name geändert (--name) seit dem letzten Profil an die Geräte: Die Apps übernehmen ein Profil nur mit höherer Version –
+   * also hochzählen und allen schicken (wartet auf schlafende Geräte wie jede Nachricht). Ältere Daten kennen den zuletzt
+   * geschickten Namen nicht – dann einmal vorsorglich. true = geschickt.
+   */
+  announceName() {
+    if (!this.owner.bound || this.owner.data.profileName === this.name) return false;
+    this.owner.data.profileName = this.name;
+    this.owner.bumpProfile();
+    this.sendProfile();
+    this.log(`Name „${this.name}“ an die Geräte geschickt (Profil ${this.owner.data.profileVersion})`);
+    return true;
   }
 
   async stop() {
@@ -486,6 +501,8 @@ class Gateway {
     if (learned.push) this.owner.setPush(device, learned.push);
     this.peers.updateWatch();
     this.log(`Gekoppelt (${how}) mit Konto ${account.slice(0, 12)} über Gerät ${device.slice(0, 8)}`);
+    this.owner.data.profileName = this.name;
+    this.owner.json.save();
     this.sendProfile();
     // Apps mit Net*-Payloads zeigen die Kopplung in „Verbundene Netze“ (NetResult), ältere bekommen den Hinweis als Text.
     const greeting =
