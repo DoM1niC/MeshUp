@@ -84,4 +84,19 @@ class HelloCompatTest {
         assertTrue(back.supports(0x40))
         assertFalse(back.supports(0x2))
     }
+
+    @Test
+    fun responderHelloWithoutAboutKeepsTheStoredOneAtOlderPeers() {
+        // Als Antwortender ohne Info (sie folgt per FrameType.ABOUT): ältere Versionen lesen „verborgen“ und behalten die
+        // gespeicherte Info, statt sie zu löschen.
+        val bytes = Codec.cbor.encodeToByteArray(Hello.serializer(), Hello(name = "Anna", about = "hi").copy(about = "", aboutHidden = true))
+        val old = oldCbor.decodeFromByteArray(OldHello.serializer(), bytes)
+        assertEquals("", old.about)
+        assertTrue(old.aboutHidden)
+        // Die Info selbst: „verborgen“ ist nicht „gelöscht“; ein leeres Signal liest sich als verborgen nur mit dem Merker.
+        val about = eu.threedns.meshup.mesh.protocol.AboutSignal(hidden = true)
+        val decoded = Codec.cbor.decodeFromByteArray(eu.threedns.meshup.mesh.protocol.AboutSignal.serializer(), Codec.cbor.encodeToByteArray(eu.threedns.meshup.mesh.protocol.AboutSignal.serializer(), about))
+        assertTrue(decoded.hidden)
+        assertEquals("", decoded.about)
+    }
 }

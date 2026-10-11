@@ -92,6 +92,61 @@ test('Ohne gegenseitiges Beobachten keine Erreichbarkeit – Tunnel nur auf Anfr
   assert.equal((await cs.next('unavailable')).ref, 2);
 });
 
+test('Zusage (gate): „ready“ erst mit der Datenverbindung des Ziels, Ablehnen sieht aus wie „nicht da“', async (t) => {
+  const { relay, port } = await start({ gateTimeoutMs: 300 });
+  t.after(() => relay.close());
+  const a = KeyPair.generate();
+  const b = KeyPair.generate();
+  const ca = await RelayClient.connect({ host: '127.0.0.1', port, identity: a });
+  const cb = await RelayClient.connect({ host: '127.0.0.1', port, identity: b });
+  t.after(() => {
+    ca.close();
+    cb.close();
+  });
+  cb.send({ t: 'gate' });
+  cb.send({ t: 'watch', keys: [] });
+  await cb.next('online');
+
+  // Annehmen: A hört erst „pending“, „ready“ kommt mit B's Datenverbindung – danach läuft der Tunnel wie sonst.
+  let incoming = cb.next('incoming');
+  ca.send({ t: 'connect', key: hex(b), ref: 1 });
+  assert.equal((await ca.next('pending')).ref, 1);
+  let readyEarly = false;
+  const ready = ca.next('ready').then((m) => {
+    readyEarly = true;
+    return m;
+  });
+  const inc = await incoming;
+  await wait(50);
+  assert.equal(readyEarly, false);
+  const sb = await cb.openData(inc.token);
+  const r = await ready;
+  assert.equal(r.ref, 1);
+  assert.equal(r.token, inc.token);
+  const sa = await ca.openData(r.token);
+  t.after(() => {
+    sa.destroy();
+    sb.destroy();
+  });
+  const gotB = readOnce(sb);
+  sa.write('hallo');
+  assert.equal(await gotB, 'hallo');
+
+  // Ablehnen (etwa blockiert): „unavailable“ wie für ein Gerät, das nicht da ist – nie „ready“.
+  incoming = cb.next('incoming');
+  ca.send({ t: 'connect', key: hex(b), ref: 2 });
+  assert.equal((await ca.next('pending')).ref, 2);
+  cb.send({ t: 'decline', token: (await incoming).token });
+  assert.equal((await ca.next('unavailable')).ref, 2);
+
+  // Schweigt das Ziel: nach der Frist ebenso „unavailable“.
+  incoming = cb.next('incoming');
+  ca.send({ t: 'connect', key: hex(b), ref: 3 });
+  await incoming;
+  assert.equal((await ca.next('unavailable')).ref, 3);
+  assert.equal(relay.stats().pending, 0);
+});
+
 test('Anfragen sind begrenzt, unbekannte Tokens werden abgewiesen', async (t) => {
   const { relay, port } = await start({ connectsPerMinute: 2 });
   t.after(() => relay.close());

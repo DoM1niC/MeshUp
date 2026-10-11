@@ -14,12 +14,20 @@
  *
  *   Gerät → Node: {t:"watch", keys:[hex…]}   wessen Erreichbarkeit es wissen will (Kontakte)
  *                 {t:"connect", key, ref}     Tunnel zu einem Gerät anfragen
+ *                 {t:"gate"}                  Tunnel zu mir erst melden, wenn ich zusage (nur mit feature "gate")
+ *                 {t:"decline", token}        angebotenen Tunnel ablehnen (etwa von einem blockierten Kontakt)
  *                 {t:"ping"} / {t:"pong"}
  *   Node → Gerät: {t:"online", keys:[…]}      beobachtete Geräte, die gerade verbunden sind
  *                 {t:"presence", key, online} Änderung (nur wenn beide einander beobachten)
+ *                 {t:"pending", ref}          Anfrage angekommen, das Ziel entscheidet noch (nur bei "gate")
  *                 {t:"ready", ref, token}     Tunnel angenommen: Datenverbindung öffnen (Initiator)
  *                 {t:"incoming", from, token} jemand will einen Tunnel (Antwortender)
- *                 {t:"unavailable", ref}      Gerät nicht verbunden
+ *                 {t:"unavailable", ref}      Gerät nicht verbunden (oder lehnt ab – das sieht der Anfragende nicht)
+ *
+ *   Zusage ("gate"): Sonst verriete schon „ready“, dass das Ziel am Node ist – auch einem, den es blockiert hat. Hat das
+ *   Ziel "gate" gemeldet, bekommt es „incoming“, der Anfragende erst „pending“ und „ready“, sobald die Datenverbindung des
+ *   Ziels mit dem Token ankommt (nur das Ziel kennt es da schon). Lehnt es ab oder schweigt es, heißt es „unavailable“ –
+ *   wie für ein Gerät, das nicht da ist, und wie dort erst nach einer kurzen zufälligen Pause (UNAVAILABLE_*).
  *
  *   Verzeichnis (nur wenn features "dir" enthält; ältere Nodes ignorieren die Nachrichten):
  *   Gerät → Node: {t:"dir-register", ids:[hex…], ttl?, ref}  eigene Kennungen (ersetzt die bisherigen)
@@ -63,6 +71,9 @@ const PING_INTERVAL_MS = 30000;
 // Geräte pingen alle 30 s und antworten auf unsere Pings: so lange Stille heißt „weg" (Netzwechsel, Funkloch).
 const SILENT_TIMEOUT_MS = 75000;
 const TOKEN_TTL_MS = 20000;
+// „unavailable“ auf connect frühestens nach so viel plus Zufall – ob das Ziel fehlt oder ablehnt, sieht man nicht an der Zeit.
+const UNAVAILABLE_MIN_MS = 150;
+const UNAVAILABLE_JITTER_MS = 350;
 const DATA_IDLE_TIMEOUT_MS = 180000;
 const KEY_PATTERN = /^[0-9a-f]{64}$/;
 
@@ -74,6 +85,8 @@ const DEFAULT_LIMITS = {
   watchesPerMinute: 30,
   watchWindowMs: 60000,
   maxTunnelsPerClient: 64,
+  // Zusage ("gate"): so lange wartet der Node auf die Datenverbindung des Ziels – unter der Antwortfrist der Apps (6 s).
+  gateTimeoutMs: 4000,
   connectsPerMinute: 120,
   // Offene Tunnel-Token (angefragt, Datenverbindungen noch nicht beide da) je Adresse (IPv6: /64) der Anfragenden.
   pendingPerIp: 64,
@@ -199,6 +212,8 @@ class Client {
     /** Aufgeschobenes watch (zu viele in einer Minute): das letzte, angewandt, sobald wieder Platz ist. */
     this.pendingWatch = null;
     this.watchTimer = null;
+    // Tunnel zu diesem Gerät erst nach seiner Zusage melden ({t:"gate"}).
+    this.gate = false;
     this.closed = false;
     this.lastReceived = Date.now();
     this.pinger = setInterval(() => this.send({ t: 'ping' }), PING_INTERVAL_MS);
@@ -309,7 +324,7 @@ class Relay extends EventEmitter {
     this.limits = { ...DEFAULT_LIMITS, ...limits };
     this.log = log;
     this.clients = new Map(); // Schlüssel → Client
-    this.pending = new Map(); // Token → {expires, sockets: [], a, b, address}
+    this.pending = new Map(); // Token → {expires, sockets: [], a, b, address, ref, askedAt, gated, accepted, gateTimer}
     this.pendingByIp = new Map(); // Adresse der Anfragenden → Zahl offener Token
     this.watchers = new Map(); // Schlüssel → Set<Client>, die ihn beobachten (leere Sets fliegen raus)
     this.servers = [];
@@ -354,7 +369,7 @@ class Relay extends EventEmitter {
 
   /** Was dieser Node zusätzlich kann (Handshake-Nachricht 2); ältere Apps ignorieren das Feld. */
   features() {
-    return [...(this.directory ? ['dir'] : []), ...(this.waker ? ['wake'] : []), ...(this.mailbox ? ['mbox'] : [])];
+    return ['gate', ...(this.directory ? ['dir'] : []), ...(this.waker ? ['wake'] : []), ...(this.mailbox ? ['mbox'] : [])];
   }
 
   /** Handshake-Nachricht 2: Name, Version, Fähigkeiten – mit Weckrufen auch, an welche Rechner, mit Postfach dessen Grenzen. */
@@ -424,7 +439,10 @@ class Relay extends EventEmitter {
     for (const s of this.servers) s.close();
     for (const w of this.wsServers) w.close();
     for (const c of [...this.clients.values()]) c.close();
-    for (const p of this.pending.values()) p.sockets.forEach((s) => s.socket.destroy());
+    for (const p of this.pending.values()) {
+      clearTimeout(p.gateTimer);
+      p.sockets.forEach((s) => s.socket.destroy());
+    }
     this.pending.clear();
     this.pendingByIp.clear();
     this.directory?.close();
@@ -519,6 +537,7 @@ class Relay extends EventEmitter {
       }
       case 'connect': {
         const ref = m.ref;
+        const askedAt = Date.now();
         const target = typeof m.key === 'string' ? this.clients.get(m.key) : null;
         if (
           !target ||
@@ -528,13 +547,36 @@ class Relay extends EventEmitter {
           target.tunnels >= this.limits.maxTunnelsPerClient ||
           (this.pendingByIp.get(client.address) || 0) >= this.limits.pendingPerIp
         ) {
-          client.send({ t: 'unavailable', ref });
+          this.unavailable(client, ref, askedAt);
           break;
         }
         const token = crypto.randomBytes(16);
-        this.addPending(token.toString('hex'), { expires: Date.now() + TOKEN_TTL_MS, sockets: [], a: client, b: target, address: client.address });
+        const hex = token.toString('hex');
+        const p = { expires: askedAt + TOKEN_TTL_MS, sockets: [], a: client, b: target, address: client.address, ref, askedAt, gated: target.gate };
+        this.addPending(hex, p);
         target.send({ t: 'incoming', from: client.key, token: token.toString('base64') });
-        client.send({ t: 'ready', ref, token: token.toString('base64') });
+        if (p.gated) {
+          // Erst die Zusage des Ziels (seine Datenverbindung) – bis dahin weiß der Anfragende nicht, ob es da ist.
+          client.send({ t: 'pending', ref });
+          p.gateTimer = setTimeout(() => this.refuseTunnel(hex), this.limits.gateTimeoutMs);
+          p.gateTimer.unref?.();
+        } else {
+          client.send({ t: 'ready', ref, token: token.toString('base64') });
+        }
+        break;
+      }
+      case 'gate':
+        client.gate = true;
+        break;
+      case 'decline': {
+        let hex = null;
+        try {
+          hex = typeof m.token === 'string' ? Buffer.from(m.token, 'base64').toString('hex') : null;
+        } catch {
+          hex = null;
+        }
+        const p = hex ? this.pending.get(hex) : null;
+        if (p && p.b === client && p.gated && !p.accepted) this.refuseTunnel(hex);
         break;
       }
       case 'dir-register':
@@ -574,6 +616,30 @@ class Relay extends EventEmitter {
     client.send({ t: 'online', keys: online });
     // Wer mich beobachtet und den ich jetzt auch beobachte, erfährt, dass ich da bin.
     for (const k of online) this.clients.get(k)?.send({ t: 'presence', key: client.key, online: true });
+  }
+
+  /**
+   * „unavailable“ auf connect – frühestens UNAVAILABLE_MIN_MS plus Zufall nach der Anfrage ([askedAt]): Ein Ziel, das ablehnt
+   * („gate“), antwortet nach seiner Laufzeit; ein fehlendes sofort. So sieht man den Unterschied nicht an der Zeit.
+   */
+  unavailable(client, ref, askedAt) {
+    const wait = askedAt + UNAVAILABLE_MIN_MS + Math.floor(Math.random() * UNAVAILABLE_JITTER_MS) - Date.now();
+    if (wait <= 0) {
+      client.send({ t: 'unavailable', ref });
+      return;
+    }
+    setTimeout(() => {
+      if (!client.closed) client.send({ t: 'unavailable', ref });
+    }, wait).unref?.();
+  }
+
+  /** Ziel lehnt ab oder sagt nicht rechtzeitig zu („gate“): Token weg, der Anfragende hört „unavailable“. */
+  refuseTunnel(token) {
+    const p = this.dropPending(token);
+    if (!p) return;
+    clearTimeout(p.gateTimer);
+    p.sockets.forEach((s) => s.socket.destroy());
+    this.unavailable(p.a, p.ref, p.askedAt);
   }
 
   /** Offenes Tunnel-Token anlegen bzw. austragen – mitgezählt je Adresse (pendingPerIp). */
@@ -658,6 +724,12 @@ class Relay extends EventEmitter {
     socket.removeAllListeners('timeout');
     const rest = reader.detach(socket);
     p.sockets.push({ socket, rest });
+    if (p.gated && !p.accepted) {
+      // Zusage: Die erste Datenverbindung ist die des Ziels – der Anfragende kennt das Token erst mit „ready“.
+      p.accepted = true;
+      clearTimeout(p.gateTimer);
+      if (!p.a.closed) p.a.send({ t: 'ready', ref: p.ref, token: Buffer.from(token, 'hex').toString('base64') });
+    }
     if (p.sockets.length < 2) return;
     this.dropPending(token);
     const [x, y] = p.sockets;
@@ -710,6 +782,7 @@ class Relay extends EventEmitter {
     }
     for (const [token, p] of [...this.pending]) {
       if (p.expires < now) {
+        clearTimeout(p.gateTimer);
         p.sockets.forEach((s) => s.socket.destroy());
         this.dropPending(token);
       }

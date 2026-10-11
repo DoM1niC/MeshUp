@@ -1482,6 +1482,10 @@ data class TypingSignal(val groupId: String? = null, val typing: Boolean, val re
 @Serializable
 data class PresenceSignal(val active: Boolean, val lastActiveAgoMs: Long? = null)
 
+/** Info nach dem Handshake (FrameType.ABOUT): [hidden] = darf sie nicht sehen – ein leeres [about] heißt dann nicht „gelöscht“. */
+@Serializable
+data class AboutSignal(val about: String = "", val hidden: Boolean = false)
+
 object Codec {
     val cbor = Cbor { ignoreUnknownKeys = true }
 

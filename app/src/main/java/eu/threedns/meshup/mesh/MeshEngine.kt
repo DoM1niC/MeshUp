@@ -22,6 +22,7 @@ import eu.threedns.meshup.mesh.protocol.Hello
 import eu.threedns.meshup.mesh.protocol.LinkProfile
 import eu.threedns.meshup.mesh.protocol.RadioSignal
 import eu.threedns.meshup.mesh.protocol.TypingSignal
+import eu.threedns.meshup.mesh.protocol.AboutSignal
 import eu.threedns.meshup.mesh.protocol.PresenceSignal
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -76,6 +77,12 @@ interface MeshCallbacks {
     suspend fun onPeerProfile(device: String, profile: LinkProfile)
     /** Eigener Online-Status für ein direkt verbundenes Gerät — je nach Datenschutz; null = nichts senden. */
     suspend fun presenceFor(peerKey: String): PresenceSignal?
+
+    /** Eigene Info für ein direkt verbundenes Gerät (FrameType.ABOUT) — je nach Datenschutz, nie an Blockierte. */
+    suspend fun aboutFor(peerKey: String): AboutSignal = AboutSignal(hidden = true)
+
+    /** Info der Gegenseite nach dem Handshake (FrameType.ABOUT). */
+    suspend fun onPeerAbout(device: String, about: AboutSignal) = Unit
     /** Online-Status der Gegenseite; [lastActive] in eigener Uhrzeit, 0 = verborgen. */
     suspend fun onPeerPresence(key: String, active: Boolean, lastActive: Long)
     /** Profilbild oder Banner der Gegenseite fehlt oder ist veraltet. */
@@ -236,6 +243,13 @@ interface GapFrameHandler {
  * das gerade mit einem Konto verknüpft wird). Er bleibt dann ohne Quittung unterwegs und kommt später erneut.
  */
 class EnvelopeHeldBack : Exception("Umschlag zurückgehalten")
+
+/**
+ * Wirft [MeshCallbacks.onEnvelopeOpened] für eine Einzelnachricht eines blockierten Kontakts: still verwerfen und nicht
+ * quittieren – wie bei WhatsApp bleibt es bei ihm bei einem Haken. Gemerkt wird der Umschlag trotzdem (ohne Quittungsgeheimnis),
+ * damit er nicht noch einmal geholt wird.
+ */
+class EnvelopeRefused : Exception("Umschlag abgewiesen")
 
 /** Notrufe, die von Gerät zu Gerät weitergereicht werden (FrameType.SOS). */
 interface SosHandler {
@@ -497,7 +511,9 @@ class MeshEngine(
             runCatching { stream.close() }
         }
         val link = try {
-            runInterruptible { SecureLink.handshake(stream, device, callbacks.currentHello(), initiator) { refuses(it.toHex()) } }
+            // Als Antwortender wissen wir noch nicht, wer verbindet: ohne Info (sie folgt per ABOUT, nur an wen sie sehen darf).
+            val hello = callbacks.currentHello().let { if (initiator) it else it.copy(about = "", aboutHidden = true) }
+            runInterruptible { SecureLink.handshake(stream, device, hello, initiator) { refuses(it.toHex()) } }
         } catch (e: Exception) {
             Log.d(TAG, "Handshake mit ${stream.description} fehlgeschlagen: ${e.message}")
             runCatching { stream.close() }
@@ -719,7 +735,7 @@ class MeshEngine(
                 key = it.key,
                 shortId = it.shortId,
                 name = it.hello.name,
-                about = it.hello.about,
+                about = it.about,
                 transport = it.kind,
                 address = it.link.description,
                 since = it.since,
@@ -753,6 +769,10 @@ class MeshEngine(
         val shortId: String = shortIdOf(link.remoteKey)
         val tag: String = EnvelopeCrypto.tagFor(link.remoteKey).toHex()
         val hello: Hello = link.remoteHello
+
+        /** Info der Gegenseite für „In der Nähe“: aus dem Hello, als Antwortender kommt sie per FrameType.ABOUT nach. */
+        @Volatile
+        var about: String = hello.about
         val since: Long = System.currentTimeMillis()
         val outgoing = Channel<Outgoing>(Channel.UNLIMITED)
         private val queued = AtomicInteger()
@@ -1073,8 +1093,9 @@ class MeshEngine(
     }
 
     private suspend fun onLinkUp(s: Session) {
-        // 0. Eigener Online-Status — klein, deshalb vor dem Abgleich.
+        // 0. Eigener Online-Status — klein, deshalb vor dem Abgleich. Als Antwortender auch die Info, die im Hello fehlte.
         callbacks.presenceFor(s.key)?.let { s.send(FrameType.PRESENCE, Codec.cbor.encodeToByteArray(PresenceSignal.serializer(), it)) }
+        if (!s.link.initiator) s.send(FrameType.ABOUT, Codec.cbor.encodeToByteArray(AboutSignal.serializer(), callbacks.aboutFor(s.key)))
         val now = System.currentTimeMillis()
         // 1. Was direkt an die Gegenseite adressiert ist — begrenzt, der Rest kommt über das Inventar.
         val direct = envelopes.idsForTag(s.tag, now).take(DIRECT_PUSH_LIMIT).toSet()
@@ -1131,6 +1152,15 @@ class MeshEngine(
             FrameType.PROFILE -> runCatching {
                 Codec.cbor.decodeFromByteArray(LinkProfile.serializer(), frame.body)
             }.getOrNull()?.let { callbacks.onPeerProfile(s.key, it) }
+            FrameType.ABOUT -> runCatching {
+                Codec.cbor.decodeFromByteArray(AboutSignal.serializer(), frame.body)
+            }.getOrNull()?.let { signal ->
+                if (!signal.hidden && signal.about != s.about) {
+                    s.about = signal.about.take(MAX_ABOUT_CHARS)
+                    publishPeers()
+                }
+                callbacks.onPeerAbout(s.key, signal)
+            }
             FrameType.TYPING -> runCatching {
                 Codec.cbor.decodeFromByteArray(TypingSignal.serializer(), frame.body)
             }.getOrNull()?.let { signal ->
@@ -1246,6 +1276,10 @@ class MeshEngine(
                 }
                 if (processed.isFailure) {
                     val error = processed.exceptionOrNull()
+                    if (error is EnvelopeRefused) {
+                        tombstones.insert(TombstoneEntity(id, null, now, envelope.expiresAt))
+                        return
+                    }
                     if (error is EnvelopeHeldBack) {
                         Log.d(TAG, "Umschlag $id zurückgehalten — kommt später erneut")
                     } else {
@@ -1359,6 +1393,10 @@ class MeshEngine(
             val processed = runCatching { callbacks.onEnvelopeOpened(senderDevice, opened.payload, owner.publicKey.toHex(), arrival) }
             if (processed.isFailure) {
                 val error = processed.exceptionOrNull()
+                if (error is EnvelopeRefused) {
+                    tombstones.insert(TombstoneEntity(id, null, now, envelope.expiresAt))
+                    return MailboxIntake.ACCEPTED
+                }
                 if (error !is EnvelopeHeldBack) Log.e(TAG, "Verarbeitung von $id aus dem Postfach fehlgeschlagen – bleibt liegen", error)
                 return MailboxIntake.HELD
             }
@@ -1699,6 +1737,9 @@ class MeshEngine(
     companion object {
         private const val TAG = "Mesh"
         private const val HANDSHAKE_TIMEOUT_MS = 20_000L
+
+        /** Länger nimmt „In der Nähe“ keine Info an (wie ChatRepository.MAX_ABOUT). */
+        private const val MAX_ABOUT_CHARS = 140
 
         /** So lange darf das letzte Profil an einen eben Blockierten unterwegs sein, bevor die Verbindung endet ([shutOut]). */
         private const val SHUT_OUT_FLUSH_MS = 3_000L

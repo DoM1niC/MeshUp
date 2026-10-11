@@ -82,7 +82,7 @@ test('Ohne --mailbox: keine Fähigkeit, mbox-Nachrichten bleiben unbeantwortet; 
   const port = await relay.listen(0, '127.0.0.1');
   t.after(() => relay.close());
   const c = await client(t, port);
-  assert.deepEqual(c.info.features, ['dir']);
+  assert.deepEqual(c.info.features, ['gate', 'dir']);
   assert.equal(c.info.mbox, undefined);
   let answered = false;
   c.on('message', (m) => {

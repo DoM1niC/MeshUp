@@ -52,7 +52,7 @@ Die Noise-Implementierung ist gegen die offiziellen
 |---|---|
 | WLAN | mDNS/DNS-SD `_meshup._tcp` + TCP (Port 47474) |
 | Bluetooth | BLE-Advertising (Service-UUID + Kurz-ID + PSM) und unsichere L2CAP-Kanäle (ab Android 10) |
-| Mesh-Node | Steuerverbindung mit Noise_XX (Port 47480); Erreichbarkeit nur bei gegenseitigem Beobachten; Tunnel per Einmal-Token, darin die normale Geräteverbindung |
+| Mesh-Node | Steuerverbindung mit Noise_XX (Port 47480); Erreichbarkeit nur bei gegenseitigem Beobachten; Tunnel per Einmal-Token, darin die normale Geräteverbindung. Mit „gate“ meldet der Node einen Tunnel erst, wenn das Ziel zusagt (seine Datenverbindung öffnet) – lehnt es ab (blockiert) oder schweigt es, hört der Anfragende „unavailable“ wie für ein Gerät, das nicht da ist, zeitlich nicht zu unterscheiden |
 | Verschiedene Nodes | Nodes kennen einander nicht – die Apps tauschen ihre aus: Kontaktkarte (`meshup://add?…&r=<Nodes>`), Profil (`nodes`), Hinweis an Kontakte bei Änderung (`Payload.Nodes`, ohne Weckruf), Gruppenstand (`GroupMember.nodes`, nie für anonyme Mitglieder); höchstens 3 je Gegenüber. Teilt die App keinen Node mit einem Gegenüber, das gerade gebraucht wird (Anruf, offener Chat, wartende Nachricht, frisch geweckt), verbindet sie sich als Gast mit seinem und beobachtet dort nur diese Schlüssel; ohne Bedarf endet die Gastverbindung nach 90 s (`mesh/NodeHints.kt`) |
 
 ## Mesh-Weiterleitung

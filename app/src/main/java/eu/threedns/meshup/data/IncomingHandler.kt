@@ -34,6 +34,7 @@ import eu.threedns.meshup.delivery.RouteReports
 import eu.threedns.meshup.mesh.EnvelopeArrival
 import eu.threedns.meshup.mesh.MeshCallbacks
 import eu.threedns.meshup.mesh.TransportKind
+import eu.threedns.meshup.mesh.protocol.AboutSignal
 import eu.threedns.meshup.mesh.protocol.Codec
 import eu.threedns.meshup.mesh.protocol.Hello
 import eu.threedns.meshup.mesh.protocol.LinkPreviewInfo
@@ -178,6 +179,20 @@ class IncomingHandler(
                 else -> (System.currentTimeMillis() - last).coerceAtLeast(0)
             },
         )
+    }
+
+    override suspend fun aboutFor(peerKey: String): AboutSignal {
+        val visible = outbox.visibleTo(accountOf(peerKey), settings.settings.value.aboutVisibility)
+        return if (visible) AboutSignal(settings.profile.value.about) else AboutSignal(hidden = true)
+    }
+
+    override suspend fun onPeerAbout(device: String, about: AboutSignal) {
+        // Wie die Info im Hello: nur für bekannte Kontakte übernehmen, und „verborgen“ lässt die gespeicherte stehen.
+        if (about.hidden) return
+        val key = accountOf(device)
+        val c = contacts.get(key)?.takeIf { !it.blocked } ?: return
+        val text = about.about.take(ChatRepository.MAX_ABOUT)
+        if (text != c.about) contacts.upsert(c.copy(about = text))
     }
 
     override suspend fun onPeerPresence(key: String, active: Boolean, lastActive: Long) {
@@ -389,7 +404,12 @@ class IncomingHandler(
         // Abgleich und Brücke gelten nur von eigenen Geräten.
         if (eu.threedns.meshup.devices.DeviceRouting.ownOnly(content)) return
         val sender = contacts.get(senderKey)
-        if (sender?.blocked == true) return
+        if (sender?.blocked == true) {
+            // Einzelnachricht: nicht quittieren – bei ihm bleibt es wie bei WhatsApp bei einem Haken. Alles andere (auch
+            // Gruppen, wo er sonst als Einziger keinen Empfang sähe) verwerfen wir still wie bisher, mit Quittung.
+            if (content is Payload.Message && content.groupId == null) throw eu.threedns.meshup.mesh.EnvelopeRefused()
+            return
+        }
         // Brücke: Kam es ohne Mehrgeräte-Hülle oder für eine ältere eigene Liste, hat es nur dieses Hauptgerät – an die
         // übrigen eigenen Geräte weiterreichen. Vor der eigenen Verarbeitung: Ein „gelesen“, das sie auslöst (Chat offen),
         // kommt dort so nach der Nachricht an.

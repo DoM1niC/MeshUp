@@ -70,6 +70,13 @@ object FrameType {
      * Nur von Geräten der eigenen Liste angenommen; ältere Versionen ignorieren den Typ.
      */
     const val GAP = 0x27
+
+    /**
+     * Info („about“) nach dem Handshake ([eu.threedns.meshup.mesh.protocol.AboutSignal]): Als Antwortender geht unser Hello
+     * hinaus, bevor wir wissen, wer verbindet – dort steht die Info deshalb nicht mehr, sondern kommt danach, nur an wen sie
+     * sehen darf (nie an Blockierte). Ältere Versionen ignorieren den Typ und behalten die gespeicherte Info.
+     */
+    const val ABOUT = 0x28
     const val TYPING = 0x30
     const val PRESENCE = 0x31
 

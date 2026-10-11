@@ -198,7 +198,7 @@ test('Node: Verzeichnis über die Steuerverbindung, an den angemeldeten Schlüss
   const a = KeyPair.generate();
   const ca = await connect(t, port, a);
   const cb = await connect(t, port);
-  assert.deepEqual(ca.info.features, ['dir']);
+  assert.deepEqual(ca.info.features, ['gate', 'dir']);
 
   const reg = await ca.request({ t: 'dir-register', ids: [PHONE, MAIL], ttl: 30 * 86400 });
   assert.equal(reg.t, 'dir-registered');
@@ -273,7 +273,7 @@ test('Node: neue Kennungen je Adresse begrenzt, Erneuern kostet nichts', async (
 test('Node: Verzeichnis abschaltbar – Anfragen bleiben unbeantwortet wie bei älteren Nodes', async (t) => {
   const { port, relay } = await start(t, { directory: false });
   const c = await connect(t, port);
-  assert.deepEqual(c.info.features, []);
+  assert.deepEqual(c.info.features, ['gate']);
   assert.equal(relay.stats().directory, undefined);
   let answered = false;
   c.on('message', (m) => {

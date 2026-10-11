@@ -600,6 +600,9 @@ class RelayTransport(
             linkRequesters[node] = requestLink
         }
         launch { requests.collect { requestTunnel(it, CALL_TUNNEL_RETRY_MS) } }
+        // Tunnel zu uns erst nach unserer Zusage melden (Node-Fähigkeit „gate“, ältere Nodes überlesen es): Sonst verriete schon
+        // das „ready“ an einen Blockierten, dass wir am Node sind. Zusagen heißt die Datenverbindung öffnen, sonst „decline“.
+        link.send(obj("t" to "gate"))
         launch {
             val watched = if (guest) {
                 guestKeys.map { RelayLinks.watchList(it[node].orEmpty(), emptySet(), myKey, MAX_WATCH) }
@@ -710,6 +713,8 @@ class RelayTransport(
             when (m.str("t")) {
                 "ping" -> link.send(obj("t" to "pong"))
                 "pong" -> answered()
+                // „gate“ beim Ziel: Der Node hat die Anfrage, „ready“ bzw. „unavailable“ folgt, sobald das Ziel entscheidet.
+                "pending" -> answered()
                 "online" -> {
                     val (computers, peers) = RelayLinks.split(m["keys"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty(), linkKeys.value)
                     setLinkOnline(node, computers)
@@ -755,11 +760,14 @@ class RelayTransport(
                     }
                 }
                 "incoming" -> {
-                    // Verknüpfte Computer fragen keine Tunnel an – das tut immer das Handy (openLink).
-                    if (m.str("from") in linkKeys.value) continue
-                    // Blockierte: gar nicht erst annehmen – im Handshake ginge sonst unser Hello (Name, Info) an sie.
-                    if (m.str("from")?.let(host::refuses) == true) continue
                     val token = m.str("token") ?: continue
+                    // Blockierte: ablehnen – mit „gate“ hört der Anfragende dann nur „unavailable“, wie wenn wir nicht da wären,
+                    // und unser Hello (Name, Info) erreicht ihn nicht. Verknüpfte Computer fragen keine Tunnel an – das tut
+                    // immer das Handy (openLink).
+                    if (m.str("from").let { it == null || it in linkKeys.value || host.refuses(it) }) {
+                        link.send(obj("t" to "decline", "token" to token))
+                        continue
+                    }
                     Log.d(TAG, "Tunnel von ${m.str("from")?.take(8)} angeboten")
                     launch {
                         val stream = runCatching { runInterruptible { RelayControl.openData(node, token) } }.getOrNull() ?: return@launch
