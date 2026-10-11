@@ -102,6 +102,37 @@ test('NetContent → Payload: mentionSpans werden mentions, auch an Bilduntersch
   assert.equal(translate.contentToPayload({ ...ev, inner: { type: 'edit', id: '$m:x', text: 'ohne', editedAt: 7 } }).inner.mentions, undefined);
 });
 
+test('Payload → NetContent: Erwähnungen in Bildunterschriften – Foto, Teil eines Albums, Datei; ohne Bildunterschrift keine', () => {
+  const caption = '@Anna schau, @alle 😀';
+  const spans = [{ id: ANNA, start: 0, length: 5 }, { id: '*', start: 13, length: 5 }];
+  const photo = { uri: 'mxc://x/foto', kind: 'image', mime: 'image/jpeg', size: 1234, w: 1600, h: 1200 };
+  // Foto mit Bildunterschrift (inline hochgeladen): die Spans an der Bildunterschrift, das Medium daneben.
+  const c = translate.payloadToContent({ $type: 'msg', id: 'm', sentAt: 1, text: caption, image: Buffer.from([0xff, 0xd8, 0xff]), mentions: spans }, photo, { mentions: true });
+  assert.deepEqual([c.text, c.media.uri], [caption, 'mxc://x/foto']);
+  assert.deepEqual(c.mentionSpans, spans);
+  assert.deepEqual(c.mentions, [ANNA]);
+  // Teil eines Albums (album.v1): jeder Teil trägt seine eigene Bildunterschrift samt Erwähnungen.
+  const part = translate.payloadToContent(
+    { $type: 'msg', id: 'm2', sentAt: 1, text: '@Bea', image: Buffer.from([0xff, 0xd8, 0xff]), album: { id: 'ab'.repeat(16), index: 1, count: 3 }, mentions: [{ id: BEA, start: 0, length: 4 }] },
+    photo,
+    { mentions: true, album: true },
+  );
+  assert.deepEqual([part.album.index, part.mentionSpans, part.mentions], [1, [{ id: BEA, start: 0, length: 4 }], [BEA]]);
+  // Datei-Angebot (Video, Dokument): ebenso.
+  const file = translate.payloadToContent(
+    { $type: 'msg', id: 'm3', sentAt: 1, text: caption, file: { name: 'clip.mp4', mime: 'video/mp4' }, mentions: spans },
+    { uri: 'mxc://x/clip', kind: 'video', mime: 'video/mp4', size: 99 },
+    { mentions: true },
+  );
+  assert.deepEqual([file.media.kind, file.mentionSpans], ['video', spans]);
+  // Bridge ohne mentions.v1: nur die Bildunterschrift mit „@Name“.
+  const old = translate.payloadToContent({ $type: 'msg', id: 'm4', sentAt: 1, text: caption, image: Buffer.from([0xff, 0xd8, 0xff]), mentions: spans }, photo, {});
+  assert.deepEqual([old.text, old.mentionSpans, old.mentions], [caption, undefined, undefined]);
+  // Medium ohne Bildunterschrift: keine Erwähnungen, auch wenn welche mitkämen.
+  const bare = translate.payloadToContent({ $type: 'msg', id: 'm5', sentAt: 1, image: Buffer.from([0xff, 0xd8, 0xff]), mentions: spans }, photo, { mentions: true });
+  assert.deepEqual([bare.text, bare.mentionSpans], [undefined, undefined]);
+});
+
 /** Vektoren der Bridge (Bridge-Link 1.13, test/vectors/bridge-link.json): genau das, was sie schickt bzw. erwartet. */
 const BRIDGE = require('./vectors/bridge-link.json').filter((v) => v.name.includes('mention'));
 
@@ -229,6 +260,26 @@ test('Durch das Gateway: Erwähnungen aus der App an die Bridge, aus WhatsApp an
   const e = payload.decodePayload(gotEdit.payload.inner);
   assert.equal(e.$type, 'edit');
   assert.deepEqual(plain(e.mentions), [{ id: '*', start: 0, length: 5 }]);
+});
+
+test('Durch das Gateway: Foto mit Erwähnungen in der Bildunterschrift – erst hochgeladen, dann mit mentionSpans, Echo mit mentions', async (t) => {
+  const ctx = await setup(t);
+  const photo = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), crypto.randomBytes(4000), Buffer.from([0xff, 0xd9])]);
+  const caption = '@Bea schau mal, @alle';
+  const mentions = [{ id: BEA, start: 0, length: 4 }, { id: '*', start: 16, length: 5 }];
+  const m = { $type: 'msg', id: 'txn-cap', sentAt: Date.now(), text: caption, image: photo, imageWidth: 40, imageHeight: 30, mentions };
+  ctx.a.send(ctx.B, { $type: 'net-send', chatId: ctx.chatId, txn: m.id, inner: payload.encodePayload(m) });
+  await until(() => ctx.bridge.sent.some((s) => s.txn === 'txn-cap'), 6000, 'net.send mit Foto');
+  const s = ctx.bridge.sent.find((x) => x.txn === 'txn-cap');
+  assert.ok(ctx.bridge.uploaded.find((u) => u.uri === s.inner.media.uri).bytes.equals(photo), 'das Foto liegt bei der Bridge');
+  assert.equal(s.inner.text, caption);
+  assert.deepEqual(plain(s.inner.mentionSpans), mentions);
+  assert.deepEqual(plain(s.inner.mentions), [BEA]);
+  // Echo an die eigenen Geräte: das Foto, wie es geschickt wurde, die Erwähnungen an der Bildunterschrift.
+  const echo = await ctx.a.waitFor((p) => p.$type === 'net-ev' && p.txn === 'txn-cap', 6000, 'Echo');
+  const back = payload.decodePayload(echo.payload.inner);
+  assert.equal(back.text, caption);
+  assert.deepEqual(plain(back.mentions), mentions);
 });
 
 test('Bridge ohne mentions.v1: nur der Text mit „@Name“, ohne mentionSpans und mentions', async (t) => {
