@@ -43,6 +43,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.RotateRight
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Close
@@ -50,7 +51,6 @@ import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EmojiEmotions
-import androidx.compose.material.icons.filled.RotateRight
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FloatingActionButton
@@ -433,7 +433,7 @@ fun StoryEditorScreen(
                     ToolButton(Icons.Filled.Close, stringResource(R.string.story_close)) { nav.back() }
                     Spacer(Modifier.weight(1f))
                     if (!video && overlays.isEmpty() && strokes.isEmpty()) {
-                        ToolButton(Icons.Filled.RotateRight, stringResource(R.string.story_rotate)) {
+                        ToolButton(Icons.AutoMirrored.Filled.RotateRight, stringResource(R.string.story_rotate)) {
                             bitmap?.let { b ->
                                 val rotated = Bitmap.createBitmap(b, 0, 0, b.width, b.height, Matrix().apply { postRotate(90f) }, true)
                                 bitmap = rotated
