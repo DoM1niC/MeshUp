@@ -280,6 +280,15 @@ test('Abholen in Teilen: höchstens fetchItems je Anfrage, weiter mit after', as
   assert.deepEqual(seen, ids, 'alle, in der Reihenfolge der Ablage');
   // Ohne Bestätigung bleibt alles da.
   assert.equal((await owner.request({ t: 'mbox-open', id: box.id, key: box.key })).count, 5);
+
+  // Wie die App: je Runde bestätigen, was ging, und nach dem letzten Gelieferten weiter – auch wenn der schon gelöscht ist.
+  const first = await owner.requestAll({ t: 'mbox-fetch' }, 'mbox-fetched');
+  const firstItems = first.filter((m) => m.t === 'mbox-item');
+  assert.ok(firstItems.every((m) => Number.isFinite(m.at)));
+  await owner.request({ t: 'mbox-ack', ids: firstItems.map((m) => m.id) });
+  const last = firstItems.at(-1);
+  const next = await owner.requestAll({ t: 'mbox-fetch', after: last.id, afterAt: last.at }, 'mbox-fetched');
+  assert.deepEqual(next.filter((m) => m.t === 'mbox-item').map((m) => m.id), ids.slice(2, 4));
 });
 
 test('Ablauf: Umschläge nach der Aufbewahrung, Postfächer ohne Erneuerung nach 30 Tagen', async (t) => {

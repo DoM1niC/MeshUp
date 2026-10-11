@@ -20,13 +20,13 @@
  * Gerät → Node (nur, wenn der Node "mbox" in features nennt; ältere Nodes ignorieren die Nachrichten):
  *   {t:"mbox-open", id, key, push?, revoked?, ref}  Postfach einrichten bzw. erneuern (bei jedem Verbinden)
  *   {t:"mbox-close", ref}                           eigenes Postfach samt Inhalt löschen
- *   {t:"mbox-fetch", after?, ref}                   abholen (ab dem Umschlag nach after)
+ *   {t:"mbox-fetch", after?, afterAt?, ref}         abholen (ab dem Umschlag nach after, abgelegt um afterAt)
  *   {t:"mbox-ack", ids, ref}                        verarbeitet – sofort löschen
  *   {t:"mbox-put", id, label, token, env, wake?, ref}  Umschlag (Base64) ablegen
  * Node → Gerät:
  *   {t:"mbox-opened", ref, ok, count, bytes, wake, expires} bzw. {…, ok:false, error}
  *   {t:"mbox-closed", ref, removed}
- *   {t:"mbox-item", ref, id, env} … {t:"mbox-fetched", ref, count, more, busy?, retryAfter?}
+ *   {t:"mbox-item", ref, id, at, env} … {t:"mbox-fetched", ref, count, more, busy?, retryAfter?}
  *   {t:"mbox-acked", ref, removed}
  *   {t:"mbox-stored", ref, status, wake?, retryAfter?}  stored, duplicate, denied, gone, full, too-large, invalid, limited
  *   {t:"mbox-new", count}                           an den verbundenen Besitzer, sobald etwas abgelegt wurde
@@ -256,7 +256,7 @@ class Mailboxes {
   }
 
   newBox(id, owner, key, push, revoked, expires) {
-    return { id, owner, key, push, revoked, expires, items: new Map(), bytes: 0, senders: new Map(), wake: { last: 0, count: 0 } };
+    return { id, owner, key, push, revoked, expires, items: new Map(), bytes: 0, senders: new Map(), wake: { last: 0, count: 0 }, lastAt: 0 };
   }
 
   /**
@@ -340,6 +340,7 @@ class Mailboxes {
 
   addItem(box, item) {
     box.items.set(item.id, item);
+    box.lastAt = Math.max(box.lastAt, item.at);
     box.bytes += item.size;
     const s = box.senders.get(item.from) || { n: 0, bytes: 0 };
     s.n += 1;
@@ -527,10 +528,15 @@ class Mailboxes {
     if (limited) return client.send({ t: 'mbox-fetched', ref, count: 0, more: !!box?.items.size, busy: true, retryAfter: limited });
     if (!box || !box.items.size) return client.send({ t: 'mbox-fetched', ref, count: 0, more: false });
     const order = [...box.items.values()].sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
+    // Weiter nach dem zuletzt gelieferten Umschlag – auch, wenn er inzwischen bestätigt (gelöscht) ist (afterAt = seine Ablage).
     let start = 0;
     if (typeof m.after === 'string') {
       const i = order.findIndex((it) => it.id === m.after);
       if (i >= 0) start = i + 1;
+      else if (Number.isFinite(m.afterAt)) {
+        const j = order.findIndex((it) => it.at > m.afterAt || (it.at === m.afterAt && it.id > m.after));
+        start = j < 0 ? order.length : j;
+      }
     }
     const batch = [];
     let bytes = 0;
@@ -556,7 +562,7 @@ class Mailboxes {
         const env = await this.readEnvelope(box, item);
         if (!env) continue;
         outstanding += 1;
-        client.send({ t: 'mbox-item', ref, id: item.id, env: env.toString('base64') }, flushed);
+        client.send({ t: 'mbox-item', ref, id: item.id, at: item.at, env: env.toString('base64') }, flushed);
         sent += 1;
       }
     } finally {
@@ -625,7 +631,10 @@ class Mailboxes {
     }
     const from = this.senderOf(box.id, m.label);
     const exp = Math.min(parsed.expiresAt, now + this.limits.days * DAY_MS);
-    const header = Buffer.from(JSON.stringify({ at: now, exp, from, wake: m.wake !== false }));
+    // Je Postfach streng steigend: Die Reihenfolge der Ablage ist die des Abholens (auch zwei in derselben Millisekunde).
+    const at = Math.max(now, box.lastAt + 1);
+    box.lastAt = at;
+    const header = Buffer.from(JSON.stringify({ at, exp, from, wake: m.wake !== false }));
     const size = 6 + header.length + env.length;
     const sender = box.senders.get(from) || { n: 0, bytes: 0 };
     if (
@@ -639,7 +648,7 @@ class Mailboxes {
     }
     if (this.quota.available(client.address) < size) return reject('limited', { retryAfter: this.quota.retryAfter(client.address) });
     this.quota.consume(client.address, size);
-    const item = { id: parsed.id, at: now, exp, from, wake: m.wake !== false, size };
+    const item = { id: parsed.id, at, exp, from, wake: m.wake !== false, size };
     box.writing = box.writing || new Set();
     box.writing.add(item.id);
     this.total += size;
