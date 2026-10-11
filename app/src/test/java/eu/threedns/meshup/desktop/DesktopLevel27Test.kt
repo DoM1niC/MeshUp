@@ -11,7 +11,6 @@ import eu.threedns.meshup.mesh.protocol.NetNetwork
 import eu.threedns.meshup.mesh.protocol.Payload
 import eu.threedns.meshup.networks.Networks
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -124,6 +123,6 @@ class DesktopLevel27Test {
         assertEquals(true, fields[1].jsonObject.bool("optional"))
         assertNull(s.str("how"))
         val cookies = Payload.NetLoginStep(process = "p3", type = "cookies", network = "discord", flow = "token", url = "https://discord.com/login")
-        assertEquals(true, (DesktopNetLogin.stepJson(cookies, "Discord", texts) as JsonObject).bool("phoneOnly"))
+        assertEquals(true, DesktopNetLogin.stepJson(cookies, "Discord", texts).bool("phoneOnly"))
     }
 }

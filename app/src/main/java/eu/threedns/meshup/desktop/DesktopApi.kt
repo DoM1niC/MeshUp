@@ -623,7 +623,7 @@ internal class DesktopApi(
                 val before = last
                 last = DesktopDiff.byId(chats)
                 val diff = if (partial) DesktopDiff.of(before, chats) else null
-                val unchanged = before != null && before == last && before.keys.toList() == last!!.keys.toList()
+                val unchanged = before != null && before == last && before.keys.toList() == last.keys.toList()
                 DesktopDiff.chatsEvent(diff, chats, unchanged)?.let { session.send(it) }
             }
     }
@@ -1088,7 +1088,7 @@ internal class DesktopApi(
         // die Liste kommt dann neu (der Verlauf beobachtet ext_contacts mit).
         val senderAvatars = if (group) senderAvatarsOf(rows) else emptyMap()
         // Erwähnungen (Stufe 21): wer erwähnt ist und ob ich gemeint bin – nur, wenn die Nachrichten welche tragen.
-        val mentionPeople = if (group && conv != null && rows.any { it.message.mentions != null }) mentionPeopleOf(conv) else emptyMap()
+        val mentionPeople = if (group && rows.any { it.message.mentions != null }) mentionPeopleOf(conv) else emptyMap()
         // Kontakte und Termine (Karten-Nachrichten, .vcf-/.ics-Dateien): fertig gelesen für den Computer.
         val cards = HashMap<String, JsonObject>()
         val cardTexts = HashMap<String, String>()
