@@ -167,6 +167,8 @@ if want call; then
     log "Zweite Instanz einrichten"
     TAP_WAIT=10 tap "Your name" && adb shell input text "Jonas" && sleep 1
     TAP_WAIT=10 tap "Next"
+    # Telefonnummer verknüpfen (seit dem Verzeichnis): überspringen.
+    TAP_WAIT=10 tap "Skip"
     TAP_WAIT=10 tap "Allow and start"
     sleep 3
   fi
@@ -264,9 +266,11 @@ for L in $LANGS; do
     D2=$(adb shell dumpsys display | grep -o 'Display [0-9]*:' | grep -v 'Display 0:' | head -1 | grep -o '[0-9]*')
     adb shell am start --display "$D2" -n $PEER/$NS.MainActivity -a $NS.OPEN_CHAT --es conversation "$MY_KEY" >/dev/null
     sleep 8
-    # Positionen auf dem zweiten Display (720×1280 bei 320 dpi): Videoanruf, dann Rückkamera (virtuelle Szene).
+    # Positionen auf dem zweiten Display (720×1280 bei 320 dpi): Videoanruf, „Anrufen“ in der Rückfrage („… anrufen?“),
+    # dann Kamera wechseln (zweiter Knopf der Leiste) auf die Rückkamera mit der virtuellen Szene.
     adb shell input -d "$D2" tap 472 112; sleep 3
-    adb shell input -d "$D2" tap 326 1061; sleep 2
+    adb shell input -d "$D2" tap 534 731; sleep 4
+    adb shell input -d "$D2" tap 230 1100; sleep 2
     # Annehmen über den Knopf „Video“ der Heads-up-Benachrichtigung (uiautomator sieht sie nicht, daher die Position).
     adb shell input tap 772 328; sleep 4
     call_el "$T_CAM_OFF" tap
