@@ -1,2 +1,4 @@
 node_modules/
 dist/
+# Fremde Bibliotheken der Sticker (tools/vendor.js aus node_modules, nicht eingecheckt)
+src/renderer/vendor/

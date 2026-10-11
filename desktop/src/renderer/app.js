@@ -6,7 +6,7 @@
    MeshNotify, MeshMotion, pollEnded, pollStatus, schedulePollRender, locreqState, locreqUntil, scheduleLocreqRender, locreqConfirm,
    MeshEmoticons, chatRowMenuButton, onChatRowContextMenu, onChatRowMenuKey, MeshImageFile, callDuration, MeshNetCaps,
    videoNoteEl, sweepVideoNotes, MeshVideoNoteState, MeshMentions, attachMentionSuggest, setFieldMentions, fieldMentions, openMention, openSenderInfo, MeshAudioDevices,
-   MeshMediaLoad, MeshLocalCap, MeshSessionPush, MeshPartial, MeshDelivery */
+   MeshMediaLoad, MeshLocalCap, MeshSessionPush, MeshPartial, MeshDelivery, STICKER_ICON, isSticker, stickerEl, stickerSource, stickerPreview, onStickersEvent */
 
 /*
  * Oberfläche von MeshUp am Computer. Alle Daten kommen per RPC vom Handy (window.meshup.rpc);
@@ -173,6 +173,8 @@ const ICONS = {
   cloud: 'M19.35 10.04A7.49 7.49 0 0 0 12 4C9.11 4 6.6 5.64 5.35 8.04A5.994 5.994 0 0 0 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96z',
   lan: 'M13 22h8v-7h-3v-4h-5V9h3V2H8v7h3v2H6v4H3v7h8v-7H8v-2h8v2h-3z',
   laptop: 'M20 18c1.1 0 1.99-.9 1.99-2L22 6c0-1.1-.9-2-2-2H4c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2H0v2h24v-2h-4zM4 6h16v10H4V6z',
+  // Sticker (sticker.js): Gesicht mit umgeschlagener Ecke
+  sticker: STICKER_ICON,
   devices: 'M4 6h18V4H4c-1.1 0-2 .9-2 2v11H0v3h14v-3H4V6zm19 2h-6c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h6c.55 0 1-.45 1-1V9c0-.55-.45-1-1-1zm-1 9h-4v-7h4v7z',
 };
 
@@ -271,6 +273,8 @@ const S = {
   profileEdit: null,
   calls: null,
   callsSeen: 0,
+  /** Sticker vom Handy (Stufe 35, „stickers“): {recent, favorites, packs} – null = beim nächsten Gebrauch neu holen. */
+  stickerSets: null,
 };
 
 // ------------------------------------------------------------------ Hilfsfunktionen
@@ -1737,6 +1741,15 @@ function quoteEl(reply, thumb = null) {
 /** Vorschaubild für ein Zitat, wenn die zitierte Nachricht ein Foto oder Video ist (sonst null). */
 function quoteThumb(m) {
   if (!m || m.deleted) return null;
+  if (isSticker(m)) {
+    // Sticker: durchsichtig, ganz zu sehen (nicht angeschnitten wie ein Foto).
+    const source = stickerSource(m);
+    if (!source) return null;
+    const img = h('img', { alt: '' });
+    const el = h('div', { class: 'q-thumb sticker' }, img);
+    lazyImage(el, source.key, () => source.load(false), (url) => setImageSource(img, url));
+    return el;
+  }
   const video = m.kind === KIND.FILE && isVideoFile(m);
   const fileImage = MeshImageFile.showsAsImage(m);
   if (!video && !fileImage && !(m.kind === KIND.IMAGE && m.image)) return null;
@@ -1759,6 +1772,7 @@ const PREVIEW_SIDE = 640;
  */
 function mediaSource(m) {
   if (!m || m.deleted) return null;
+  if (isSticker(m)) return stickerSource(m);
   if (m.kind === KIND.IMAGE && m.image) return { key: `${m.id}#p`, load: (urgent) => loadMedia(`${m.id}#p`, { message: m.id, preview: PREVIEW_SIDE }, { urgent }) };
   if (m.kind !== KIND.FILE) return null;
   if (m.file?.thumb) return { key: `${m.id}#thumb`, load: (urgent) => loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true }, { urgent }) };
@@ -2660,14 +2674,17 @@ function messageRow(m, album, first, showSender, group, directAvatars) {
     row.append(h('div', { class: 'gutter' }, first ? senderPicEl(m, directAvatars) : null));
   }
   const count = plainText(m) ? emojiCount(m.text) : 0;
-  // Videonotiz: runder Kreis ohne Blase (videonote.js); ältere Handys schicken file.videoNote nicht – dann ein Video.
+  // Videonotiz: runder Kreis ohne Blase (videonote.js); ältere Handys schicken file.videoNote nicht – dann ein Video. Sticker
+  // (Stufe 35, sticker.js) ebenfalls ohne Blase; ältere Handys schicken sticker nicht – dann ein Foto bzw. eine Datei.
   const content = album
     ? albumBubble(album, showSender)
     : count
       ? bigEmojiEl(m, count, showSender)
-      : MeshVideoNoteState.isVideoNote(m)
-        ? videoNoteEl(m, showSender)
-        : bubbleEl(m, showSender);
+      : isSticker(m)
+        ? stickerEl(m, showSender)
+        : MeshVideoNoteState.isVideoNote(m)
+          ? videoNoteEl(m, showSender)
+          : bubbleEl(m, showSender);
   const actions = actionsEl();
   if (m.outgoing) row.append(...[actions, failedEl(album || [m]), content].filter(Boolean));
   else row.append(content, actions);
@@ -2746,7 +2763,7 @@ function messageItems() {
   }
   if (!S.msgs.length && S.loading === S.open) items.push({ key: 'skeleton', sig: '', build: messageSkeleton });
   let prev = null;
-  const visualAlbum = (m) => m.album && !m.deleted && (m.kind === KIND.IMAGE || (m.kind === KIND.FILE && isVideoFile(m)) || MeshImageFile.showsAsImage(m));
+  const visualAlbum = (m) => m.album && !m.deleted && !isSticker(m) && (m.kind === KIND.IMAGE || (m.kind === KIND.FILE && isVideoFile(m)) || MeshImageFile.showsAsImage(m));
   for (let i = 0; i < S.msgs.length; i++) {
     const m = S.msgs[i];
     const newDay = !prev || !sameDay(prev.time, m.time);
@@ -3488,6 +3505,7 @@ function stopTyping() {
 function replyText(m) {
   const card = cardPreview(m);
   if (card) return card;
+  if (isSticker(m)) return stickerPreview(m);
   if (m.kind === KIND.IMAGE) return `📷 ${m.text || t('photo')}`;
   if (m.kind === KIND.VOICE && m.voice?.radio) return `📻 ${t('radio_message')}`;
   if (m.kind === KIND.VOICE) return `🎤 ${t('voice_message', { duration: duration(m.voice?.ms) })}`;
@@ -3626,6 +3644,9 @@ function onEvent(m) {
     onCallsEvent(m.calls || []);
   } else if (m.e === 'storyUpload') {
     onStoryUploadEvent(m.progress);
+  } else if (m.e === 'stickers') {
+    // Stufe 35: Favoriten, Pakete oder „Zuletzt benutzt“ geändert (ohne Inhalt) – die Liste beim nächsten Gebrauch neu holen.
+    onStickersEvent();
   } else if (m.e === 'liveMap') {
     // Laufende Live-Standorte (Stufe 24, map.js): offene Karte und „Live-Standorte“ im Menü.
     onLiveMapEvent(m.live);
@@ -3641,6 +3662,8 @@ function onEvent(m) {
   } else if (m.e === 'session') {
     // Neue Verbindung zum Handy (vor ihrem ersten Ereignis): Die nächste Chatliste ist der Rückstau.
     S.notifier.connected(m.since);
+    // Sticker könnten sich inzwischen am Handy geändert haben (das Ereignis „stickers“ kam dann nicht hier an).
+    S.stickerSets = null;
   } else if (m.e === 'messages' && m.chat === S.open) {
     // Stufe 28: nur geänderte Nachrichten und die gelöschten (partial.js); sonst die neueste Seite.
     if (m.partial) S.msgs = MeshPartial.messages(S.msgs, m.messages, m.removed, MeshDelivery.stillPending);

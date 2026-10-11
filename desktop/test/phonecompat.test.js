@@ -235,6 +235,17 @@ test('Stufe 32: im laufenden Sprachanruf zu Video wechseln – „callVideoReque
   assert.equal(C.requiredLevel('callCamera'), 3);
 });
 
+test('Stufe 35: Sticker – anzeigen, senden, Favoriten, Pakete und am Computer erstellen', () => {
+  assert.ok(C.API_LEVEL >= 35);
+  for (const t of ['stickers', 'stickerMedia', 'stickerSend', 'stickerFav', 'stickerToPack', 'stickerCreate']) assert.equal(C.requiredLevel(t), 35, t);
+  assert.equal(C.FEATURE_LEVEL.stickers, 35);
+  assert.ok(!C.supports(34, 'stickers'), 'ältere Handys: Sticker wie bisher als Foto bzw. Datei');
+  assert.ok(C.supports(35, 'stickers'));
+  // Das Medium eines Stickers kommt über „media“ (mit sticker: true) – das gibt es seit Stufe 1.
+  assert.equal(C.requiredLevel('media'), 1);
+  assert.equal(C.requiredLevel('upload'), 2);
+});
+
 test('Stufe 29: Erwähnungen in Bildunterschriften – nur ein Feld an „sendMedia“, keine neue Anfrage', () => {
   assert.ok(C.API_LEVEL >= 29);
   assert.equal(C.FEATURE_LEVEL.captionMentions, 29);

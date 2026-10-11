@@ -21,7 +21,9 @@
  * in der Chatliste, mentionName/detail in „chatInfo“, „mentionChat“); mit --mentions erwähnt Tom in „Schweden 2026“ mich,
  * Steven und alle. Mit --api 26 die Info zu einem Gruppenmitglied („memberInfo“, ohne einen Chat anzulegen). Mit --api 31
  * Kontaktanfragen aus der Gruppe heraus (request an den Mitgliedern, „contactRequest“); mit --strangers ist Jana Weber in
- * „Schweden 2026“, aber kein Kontakt – Tom erwähnt sie, sie schreibt selbst. Beantwortet werden die Anfragen auf jeder Stufe.
+ * „Schweden 2026“, aber kein Kontakt – Tom erwähnt sie, sie schreibt selbst. Mit --api 35 Sticker; mit --stickers schickt
+ * Lucas Sticker (Foto, großes animiertes, das erst aufs Handy muss, Lottie), dazu Favoriten, „Zuletzt benutzt“ und das Paket
+ * „Tiere“. Beantwortet werden die Anfragen auf jeder Stufe.
  *
  * Mit --videos hat der Chat „Mama“ Videos (mit ffmpeg erzeugt, H.264 + AAC, in desktop/build-test/
  * phone-sim): ein kurzes, ein hohes, ein GIF-artiges ohne Ton, ein langes, das langsam kommt, und
@@ -415,6 +417,56 @@ function demoPng(w, h, [r, g, b]) {
   }
   const zlib = require('node:zlib');
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+
+/**
+ * Sticker-Bild als PNG mit Durchsichtigkeit (Stufe 35): eine Scheibe in rgb mit hellem Glanzpunkt auf durchsichtigem Grund.
+ * Das Handy schickt WebP; der Computer nimmt den Typ aus der Antwort.
+ */
+function demoStickerPng(size, [r, g, b]) {
+  const chunk = (type, data) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const body = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(body));
+    return Buffer.concat([len, body, crc]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(size, 0);
+  ihdr.writeUInt32BE(size, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 6; // RGBA
+  const raw = Buffer.alloc((size * 4 + 1) * size);
+  const c = size / 2;
+  for (let y = 0; y < size; y++) {
+    const row = y * (size * 4 + 1);
+    for (let x = 0; x < size; x++) {
+      const d = Math.hypot(x + 0.5 - c, y + 0.5 - c);
+      const a = Math.max(0, Math.min(1, size * 0.42 - d + 0.5));
+      const shine = Math.hypot(x - size * 0.38, y - size * 0.36) < size * 0.08;
+      raw.set(shine ? [255, 255, 255, Math.round(a * 255)] : [r, g, b, Math.round(a * 255)], row + 1 + x * 4);
+    }
+  }
+  const zlib = require('node:zlib');
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+
+/** Lottie-Sticker (Stufe 35): ein hüpfender orangefarbener Ball, zwei Sekunden in Schleife. */
+function demoLottie() {
+  const key = (t, y) => ({ t, s: [256, y, 0], i: { x: [0.5], y: [1] }, o: { x: [0.5], y: [0] } });
+  return {
+    v: '5.7.4', fr: 30, ip: 0, op: 60, w: 512, h: 512, nm: 'Ball', ddd: 0, assets: [],
+    layers: [{
+      ddd: 0, ind: 1, ty: 4, nm: 'Ball', sr: 1, ao: 0, ip: 0, op: 60, st: 0, bm: 0,
+      ks: { o: { a: 0, k: 100 }, r: { a: 0, k: 0 }, p: { a: 1, k: [key(0, 150), key(30, 360), { t: 60, s: [256, 150, 0] }] }, a: { a: 0, k: [0, 0, 0] }, s: { a: 0, k: [100, 100, 100] } },
+      shapes: [{ ty: 'gr', nm: 'Kreis', it: [
+        { ty: 'el', nm: 'Ellipse', p: { a: 0, k: [0, 0] }, s: { a: 0, k: [200, 200] } },
+        { ty: 'fl', nm: 'Farbe', c: { a: 0, k: [1, 0.55, 0, 1] }, o: { a: 0, k: 100 } },
+        { ty: 'tr', p: { a: 0, k: [0, 0] }, a: { a: 0, k: [0, 0] }, s: { a: 0, k: [100, 100] }, r: { a: 0, k: 0 }, o: { a: 0, k: 100 } },
+      ] }],
+    }],
+  };
 }
 
 /** Typ eines Bildes an seinen ersten Bytes (JPEG, PNG, GIF, WebP); null = kein Bild, das das Handy lesen könnte. */
@@ -907,6 +959,57 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
   // Stufe 31: Mitglieder ohne gespeicherten Kontakt (--strangers) und die gesendeten Kontaktanfragen.
   const strangers = [];
   const contactRequests = [];
+  // Stufe 35: Sticker wie DesktopApi (Vertrag in renderer/phonecompat.js) – gespeichert je SHA-256 (id), Favoriten und
+  // „Zuletzt benutzt“ als Listen von IDs, Pakete; was am Computer erstellt bzw. gesendet wurde, zum Prüfen in Tests.
+  const stickerStore = new Map();
+  const stickerSets = { recent: [], favorites: [], packs: [] };
+  const stickerCreates = [];
+  const stickerSends = [];
+  const stickerLoads = [];
+  /** Nachricht → Zeitgeber, solange ihr Sticker aufs Handy lädt (nicht an der Nachricht: die geht als JSON raus). */
+  const stickerTimers = new Map();
+  const stickerOf = (id) => stickerStore.get(id) || null;
+  const stickerEntry = (id) => {
+    const s = stickerStore.get(id);
+    return { id, emoji: s.emoji, animated: s.animated, lottie: s.lottie };
+  };
+  const putSticker = (bytes, mime, o = {}) => {
+    const id = crypto.createHash('sha256').update(bytes).digest('hex');
+    if (!stickerStore.has(id)) stickerStore.set(id, { id, bytes, mime, emoji: o.emoji ?? null, animated: !!o.animated, lottie: !!o.lottie, label: o.label ?? null, thumb: o.thumb ?? null });
+    return id;
+  };
+  const packJson = (p) => ({ id: p.id, name: p.name, publisher: p.publisher });
+  /** sticker an einer Nachricht wie DesktopApi.stickerJson; ready: liegt das Medium auf dem Handy? */
+  const stickerJson = (id, ready = true) => {
+    const s = stickerStore.get(id);
+    const pack = stickerSets.packs.find((p) => p.ids.includes(id));
+    return { id, emoji: s.emoji, animated: s.animated, lottie: s.lottie, pack: pack ? packJson(pack) : null, fav: stickerSets.favorites.includes(id), ready, label: s.label };
+  };
+  /** Nachricht mit Sticker: Art 1 (Foto) bzw. 5 (Datei – großes animiertes WebP, Lottie). */
+  const stickerMessage = (mid, id, o = {}) => {
+    const s = stickerStore.get(id);
+    const asFile = s.lottie || s.animated;
+    const file = asFile ? { name: s.lottie ? 'sticker.json' : 'sticker.webp', size: s.bytes.length, mime: s.mime, complete: o.ready !== false, have: 1, chunks: 1, own: !!o.outgoing, wanted: false, thumb: !!s.thumb, w: 512, h: 512, ms: 0, audio: null } : null;
+    return msg(mid, { kind: asFile ? 5 : 1, text: '', image: asFile ? null : { w: 512, h: 512 }, file, sticker: stickerJson(id, o.ready !== false), ...o, ready: undefined });
+  };
+  const stickerChanged = () => emit?.({ t: 'event', e: 'stickers' });
+  const messagesChanged = (chat) => emit?.({ t: 'event', e: 'messages', chat, messages: (messages[chat] || []).map(fresh) });
+  /** Nachrichten mit diesem Sticker auf den neuen Stand (fav, Paket) bringen. */
+  const refreshStickerMessages = (id) => {
+    for (const [chat, list] of Object.entries(messages)) {
+      let changed = false;
+      for (const m of list) {
+        if (m.sticker?.id !== id) continue;
+        m.sticker = stickerJson(id, m.sticker.ready);
+        changed = true;
+      }
+      if (changed) messagesChanged(chat);
+    }
+  };
+  const stickerMessageOf = (id) => Object.values(messages).flat().find((m) => m.id === id && m.sticker) || null;
+  const useRecent = (id) => {
+    stickerSets.recent = [id, ...stickerSets.recent.filter((x) => x !== id)].slice(0, 30);
+  };
   const members = () => [...GROUP_MEMBERS, ...strangers];
   const saved = (key) => contactList.some((c) => c.key === key);
   const handler = (req) => fileOrDemo(req, () => {
@@ -975,6 +1078,29 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
         return r;
       }
       case 'media': {
+        // Stufe 35: das Medium eines Stickers (sticker: true) bzw. sein Standbild (thumb). Liegt es noch nicht auf dem Handy,
+        // lädt es das (wie aus dem Netz) und schickt die Nachricht danach mit ready: true erneut.
+        const sm = stickerMessageOf(req.message);
+        if (sm && (req.sticker || req.thumb)) {
+          const s = stickerOf(sm.sticker.id);
+          if (req.thumb) {
+            if (!s.thumb) throw new Error('Nur auf dem Handy verfügbar');
+            return { mime: 'image/png', data: s.thumb.toString('base64') };
+          }
+          if (!sm.sticker.ready) {
+            stickerLoads.push(sm.id);
+            if (!stickerTimers.has(sm.id)) {
+              stickerTimers.set(sm.id, setTimeout(() => {
+                sm.sticker = { ...stickerJson(s.id), ready: true };
+                if (sm.file) sm.file = { ...sm.file, complete: true };
+                const chat = Object.keys(messages).find((c) => messages[c].includes(sm));
+                messagesChanged(chat);
+              }, handler.stickerLoadMs));
+            }
+            throw coded('Der Sticker wird noch aufs Handy geladen', 'STICKER_LOADING');
+          }
+          return { mime: s.mime, data: s.bytes.toString('base64') };
+        }
         // Fotos aus „Medien, Links und Doks“ (auch als Vorschau); sonst wie bisher nur auf dem Handy.
         const img = galleryImages.get(req.message);
         if (!img || req.link || req.map || req.card || req.cover) throw new Error('Nur auf dem Handy verfügbar');
@@ -1130,6 +1256,90 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
           storiesChanged();
         }
         return {};
+      }
+      case 'stickers':
+        return {
+          recent: stickerSets.recent.map(stickerEntry),
+          favorites: stickerSets.favorites.map(stickerEntry),
+          packs: stickerSets.packs.map((p) => ({ ...packJson(p), stickers: p.ids.map(stickerEntry) })),
+        };
+      case 'stickerMedia': {
+        // Die Sticker-ID heißt sticker – id ist die Nummer der Anfrage (wie DesktopApi).
+        const s = stickerOf(String(req.sticker || ''));
+        if (!s) throw coded('Sticker nicht gefunden', 'STICKER_NOT_FOUND');
+        // still: Standbild (animierte, Lottie) – hier das Vorschaubild.
+        if (req.still && s.thumb) return { mime: 'image/png', data: s.thumb.toString('base64') };
+        return { mime: s.mime, data: s.bytes.toString('base64') };
+      }
+      case 'stickerSend': {
+        if (!chats.some((c) => c.id === req.chat)) throw coded('Chat nicht gefunden', 'CHAT_NOT_FOUND');
+        const s = stickerOf(String(req.sticker || ''));
+        if (!s) throw coded('Sticker nicht gefunden', 'STICKER_NOT_FOUND');
+        stickerSends.push({ chat: req.chat, sticker: s.id, replyTo: req.replyTo ?? null });
+        const reply = req.replyTo ? Object.values(messages).flat().find((m) => m.id === req.replyTo) : null;
+        (messages[req.chat] ||= []).push(stickerMessage(`sk${Date.now()}${stickerSends.length}`, s.id, { outgoing: true, sender: 'Du', time: Date.now(), status: 1, reply: reply ? { id: reply.id, kind: reply.kind, sender: reply.sender, text: reply.text || '' } : null }));
+        useRecent(s.id);
+        messagesChanged(req.chat);
+        stickerChanged();
+        return {};
+      }
+      case 'stickerFav': {
+        const id = req.message != null ? stickerMessageOf(String(req.message))?.sticker.id : String(req.sticker || '');
+        if (!id || !stickerOf(id)) throw coded('Sticker nicht gefunden', 'STICKER_NOT_FOUND');
+        if (typeof req.fav !== 'boolean') throw coded(BAD_REQUEST, 'BAD_REQUEST');
+        stickerSets.favorites = stickerSets.favorites.filter((x) => x !== id);
+        if (req.fav) stickerSets.favorites.unshift(id);
+        refreshStickerMessages(id);
+        stickerChanged();
+        return {};
+      }
+      case 'stickerToPack': {
+        const id = stickerMessageOf(String(req.message || ''))?.sticker.id;
+        if (!id) throw coded('Sticker nicht gefunden', 'STICKER_NOT_FOUND');
+        let pack = null;
+        if (req.pack != null) {
+          pack = stickerSets.packs.find((p) => p.id === req.pack);
+          if (!pack) throw coded('Paket nicht gefunden', 'PACK_NOT_FOUND');
+        } else if (typeof req.newPack === 'string' && req.newPack.trim()) {
+          pack = { id: `pk${stickerSets.packs.length + 1}`, name: req.newPack.trim().slice(0, 64), publisher: profile.name, ids: [] };
+          stickerSets.packs.push(pack);
+        } else {
+          throw coded(BAD_REQUEST, 'BAD_REQUEST');
+        }
+        if (!pack.ids.includes(id)) pack.ids.push(id);
+        refreshStickerMessages(id);
+        stickerChanged();
+        return { pack: pack.id };
+      }
+      case 'stickerCreate': {
+        // Wie DesktopApi.stickerCreate: erst alles prüfen (Upload, Bild, Ziel), dann speichern; Ziel ohne Angabe: Favoriten.
+        const up = uploads.get(String(req.upload || ''));
+        if (!up || (req.size != null && up.bytes.length !== Number(req.size))) throw coded(UPLOAD_ERROR, 'UPLOAD');
+        const mime = imageMime(up.bytes);
+        if (mime !== 'image/webp' && mime !== 'image/png') throw coded('Bild konnte nicht gelesen werden', 'IMAGE');
+        let pack = null;
+        if (req.pack != null) {
+          pack = stickerSets.packs.find((p) => p.id === req.pack);
+          if (!pack) throw coded('Paket nicht gefunden', 'PACK_NOT_FOUND');
+        }
+        if (req.send != null && !chats.some((c) => c.id === req.send)) throw coded('Chat nicht gefunden', 'CHAT_NOT_FOUND');
+        uploads.delete(String(req.upload));
+        if (!pack && typeof req.newPack === 'string' && req.newPack.trim()) {
+          pack = { id: `pk${stickerSets.packs.length + 1}`, name: req.newPack.trim().slice(0, 64), publisher: profile.name, ids: [] };
+          stickerSets.packs.push(pack);
+        }
+        const id = putSticker(up.bytes, mime, { emoji: typeof req.emoji === 'string' && req.emoji ? req.emoji : null });
+        stickerCreates.push({ id, mime, size: up.bytes.length, name: req.name ?? null, emoji: req.emoji ?? null, pack: pack?.id ?? null, fav: req.fav === true || !pack, send: req.send ?? null, replyTo: req.replyTo ?? null });
+        if (pack && !pack.ids.includes(id)) pack.ids.push(id);
+        if ((req.fav === true || !pack) && !stickerSets.favorites.includes(id)) stickerSets.favorites.unshift(id);
+        if (req.send != null) {
+          const reply = req.replyTo ? Object.values(messages).flat().find((m) => m.id === req.replyTo) : null;
+          (messages[req.send] ||= []).push(stickerMessage(`sk${Date.now()}c`, id, { outgoing: true, sender: 'Du', time: Date.now(), status: 1, reply: reply ? { id: reply.id, kind: reply.kind, sender: reply.sender, text: reply.text || '' } : null }));
+          useRecent(id);
+          messagesChanged(req.send);
+        }
+        stickerChanged();
+        return { sticker: id };
       }
       case 'chats':
         return { chats };
@@ -1361,6 +1571,40 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
   };
   // Stufe 31: gesendete Kontaktanfragen.
   handler.contactRequests = contactRequests;
+  // Stufe 35: Sticker – was am Computer erstellt bzw. gesendet und welche Sticker erst geladen wurden.
+  handler.stickerCreates = stickerCreates;
+  handler.stickerSends = stickerSends;
+  handler.stickerLoads = stickerLoads;
+  handler.stickerSets = stickerSets;
+  handler.stickerStore = stickerStore;
+  /** So lange braucht ein Sticker, der erst aufs Handy muss (Tests stellen kürzer). */
+  handler.stickerLoadMs = 1200;
+  /**
+   * Lucas schickt Sticker (--stickers): ein Foto-Sticker (😂, aus dem Paket „Tiere“), ein großes animiertes, das erst aufs
+   * Handy muss (mit Standbild), ein Lottie-Sticker (mit Standbild), dazu ein eigener aus den Favoriten und eine Antwort auf
+   * den ersten. Favoriten, „Zuletzt benutzt“ und das Paket gleich mit.
+   */
+  handler.addStickerDemo = () => {
+    const laugh = putSticker(demoStickerPng(512, [250, 190, 40]), 'image/png', { emoji: '😂', label: 'Lachender Smiley' });
+    const heart = putSticker(demoStickerPng(512, [225, 40, 70]), 'image/png', { emoji: '❤️' });
+    const dog = putSticker(demoStickerPng(512, [150, 100, 60]), 'image/png', { emoji: '🐶' });
+    const cat = putSticker(demoStickerPng(512, [120, 120, 130]), 'image/png', { emoji: '🐱' });
+    const big = putSticker(demoStickerPng(384, [40, 160, 220]), 'image/png', { emoji: '🎉', animated: true, thumb: demoStickerPng(128, [40, 160, 220]) });
+    const ball = putSticker(Buffer.from(JSON.stringify(demoLottie())), 'application/x-lottie+json', { emoji: '⚽', animated: true, lottie: true, thumb: demoStickerPng(128, [255, 140, 0]) });
+    stickerSets.packs.push({ id: 'pk1', name: 'Tiere', publisher: 'Lucas Brandt', ids: [laugh, dog, cat] });
+    stickerSets.favorites.push(heart, ball);
+    stickerSets.recent.push(laugh, heart);
+    const lucas = { sender: 'Lucas Brandt', senderKey: 'aa11' };
+    const t0 = Date.now() - 8 * 60000;
+    messages.aa11.push(
+      stickerMessage('sk1', laugh, { ...lucas, time: t0 }),
+      stickerMessage('sk2', heart, { outgoing: true, sender: 'Du', time: t0 + 60000, status: 3 }),
+      stickerMessage('sk3', big, { ...lucas, time: t0 + 120000, ready: false }),
+      stickerMessage('sk4', ball, { ...lucas, time: t0 + 180000 }),
+      msg('sk5', { ...lucas, text: 'Der ist gut 😂', time: t0 + 240000, reply: { id: 'sk1', kind: 1, sender: 'Lucas Brandt', text: '😂 Sticker' } }),
+    );
+    return { laugh, heart, dog, cat, big, ball };
+  };
   /** Jana Weber (kein Kontakt) in „Schweden 2026“: Tom erwähnt sie, sie schreibt selbst (Name und Bild am Absender). */
   handler.addStrangerDemo = () => {
     if (!strangers.includes(STRANGER)) strangers.push(STRANGER);
@@ -1410,7 +1654,7 @@ function demoFiles(dir, onChange) {
   return files;
 }
 
-module.exports = { connectPhone, phoneAtRelay, parsePairing, demoHandler, demoStoryAuthors, DemoCalls, DemoSos, DemoFiles, demoFiles, makeDemoVideos, chunkSizeFor, demoPng };
+module.exports = { connectPhone, phoneAtRelay, parsePairing, demoHandler, demoStoryAuthors, DemoCalls, DemoSos, DemoFiles, demoFiles, makeDemoVideos, chunkSizeFor, demoPng, demoStickerPng, demoLottie };
 
 /** Was die erste Desktop-Version der App konnte (Stufe 1); alles andere: „Unbekannte Anfrage“. */
 const STAGE_1 = new Set(['profile', 'chats', 'avatar', 'open', 'close', 'more', 'send', 'react', 'read', 'media']);
@@ -1463,6 +1707,7 @@ if (require.main === module) {
     if (process.argv.includes('--stories')) handler.storyAuthors.push(...demoStoryAuthors());
     if (process.argv.includes('--mentions')) handler.addMentionDemo();
     if (process.argv.includes('--strangers')) handler.addStrangerDemo();
+    if (process.argv.includes('--stickers')) handler.addStickerDemo();
     phone = await connectPhone({
       address: pairing.addresses.find((a) => a.startsWith('127.')) || pairing.addresses[0],
       desktopKey: pairing.key,

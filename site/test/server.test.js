@@ -241,6 +241,29 @@ test('Vorkomprimiert (.br/.gz neben der Datei): ausgeliefert statt selbst zu kom
   assert.equal(zlib.brotliDecompressSync(fresh.body).toString(), js);
 });
 
+test('Sticker im Browser: WASM als application/wasm, groß und vorkomprimiert (Brotli), das Modell unverändert', async () => {
+  // Wie ONNX Runtime Web: über 8 MiB (früher die Grenze fürs Komprimieren), daneben die Fassung aus build-web.js.
+  const wasm = Buffer.alloc(9 * 1024 * 1024, 7);
+  wasm.write('\0asm', 0, 'latin1');
+  put('web/vendor/ort/x.wasm', wasm);
+  put('web/vendor/ort/x.wasm.br', zlib.brotliCompressSync(wasm));
+  const br = await request('GET', '/web/vendor/ort/x.wasm', { 'Accept-Encoding': 'gzip, br' });
+  assert.equal(br.status, 200);
+  assert.equal(br.headers['content-type'], 'application/wasm');
+  assert.equal(br.headers['content-encoding'], 'br');
+  assert.ok(br.body.length < 100000, `komprimiert ausgeliefert (${br.body.length} Bytes)`);
+  assert.ok(zlib.brotliDecompressSync(br.body).equals(wasm));
+  assert.match(br.headers['content-security-policy'], /'wasm-unsafe-eval'/);
+  const plain = await request('GET', '/web/vendor/ort/x.wasm');
+  assert.equal(plain.headers['content-encoding'], undefined);
+  assert.equal(plain.body.length, wasm.length);
+  put('web/models/m.onnx', Buffer.alloc(3 * 1024 * 1024, 3));
+  const model = await request('GET', '/web/models/m.onnx', { 'Accept-Encoding': 'br' });
+  assert.equal(model.headers['content-type'], 'application/octet-stream');
+  assert.equal(model.headers['content-encoding'], undefined, 'Gewichte lassen sich kaum komprimieren');
+  assert.equal(model.body.length, 3 * 1024 * 1024);
+});
+
 test('ETag aus dem Inhalt: nach einem Deploy (neue Zeit, gleicher Inhalt) weiter 304', async () => {
   put('fonts/y.woff2', Buffer.from('wOF2-schrift'));
   const first = await request('GET', '/fonts/y.woff2');
@@ -296,7 +319,10 @@ test('/web/: eigene CSP (WebSocket zum Mesh-Node, blob: für Worker und Medien),
   const redirect = await request('GET', '/web');
   assert.equal(redirect.status, 301);
   assert.equal(redirect.headers.location, '/web/');
+  // Sticker: WebAssembly übersetzen ja, eval nein.
+  assert.match(csp, /script-src 'self' 'wasm-unsafe-eval';/);
+  assert.doesNotMatch(csp, /'unsafe-eval'|'unsafe-inline'/);
   const home = await request('GET', '/');
-  assert.doesNotMatch(home.headers['content-security-policy'], /connect-src|wss:|blob:/);
+  assert.doesNotMatch(home.headers['content-security-policy'], /connect-src|wss:|blob:|wasm-unsafe-eval/);
   assert.match(home.headers['content-security-policy'], /script-src 'self' 'sha256-[A-Za-z0-9+/=]+'/);
 });

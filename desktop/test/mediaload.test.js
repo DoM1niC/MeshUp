@@ -156,6 +156,14 @@ test('Computer: Kartenausschnitte, Karten und Unbekanntes nicht auf die Platte',
   assert.equal(images.ref('media', {}), null);
   await assert.rejects(images.file('media', { message: 'm1', map: true }), /zwischenspeicherbar/);
   assert.deepEqual(images.ref('storyMedia', { story: 's1' }), { cached: 'storyMedia', scope: '', story: 's1' });
+  // Sticker (Stufe 35): das Medium einer Nachricht und gespeicherte Sticker nach ihrer SHA-256 – sonst nicht.
+  assert.deepEqual(images.ref('media', { message: 'm1', sticker: true }), { cached: 'media', scope: '', message: 'm1', sticker: true });
+  const id = 'ab'.repeat(32);
+  assert.deepEqual(images.ref('stickerMedia', { sticker: id }), { cached: 'stickerMedia', scope: '', sticker: id });
+  assert.equal(images.ref('stickerMedia', { sticker: 'fav-1' }), null);
+  assert.equal(images.ref('stickerMedia', { sticker: true }), null);
+  assert.equal(images.ref('stickerMedia', { id }), null, 'id ist die Nummer der Anfrage');
+  assert.equal(images.ref('stickerMedia', {}), null);
 });
 
 test('Computer: Endung nach MIME-Typ (meshup-media: liefert danach aus)', () => {

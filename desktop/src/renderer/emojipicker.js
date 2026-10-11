@@ -1,5 +1,5 @@
 'use strict';
-/* global MeshEmoji, MeshLazy, MeshEmoticons, MeshI18n, MeshMotion, h, t, closeFloating, placeNear, api, toast, errorText */
+/* global MeshEmoji, MeshLazy, MeshEmoticons, MeshI18n, MeshMotion, MeshStickerPanel, h, t, icon, closeFloating, placeNear, api, toast, errorText, canUse */
 
 /*
  * Emoji-Auswahl und „:“-Vorschläge am Computer und im Browser – wie bei Element bzw. Discord. Suche, Ranking und
@@ -16,6 +16,9 @@
  *    ↑/↓ wählen, Enter oder Tab übernehmen (Enter sendet dann nicht), Esc schließt, das Getippte bleibt; „:bee:“
  *    wird sofort zu 🐝. Dazu werden Emoticons wie „:)“ zu Emojis (emoticons.js); „:-P“ zeigt deshalb keine Liste.
  *
+ * Am Eingabefeld unten zwei Reiter wie bei WhatsApp: Emoji und Sticker (Stufe 35 auf dem Handy). Der Reiter Sticker
+ * (stickerpanel.js, erst dann geladen) ersetzt den Inhalt der Auswahl; welcher Reiter zuletzt offen war, bleibt gemerkt.
+ *
  * Eingefügt wird per insertText – Strg+Z macht es rückgängig, und das input-Ereignis merkt wie beim Tippen den
  * Entwurf und schaltet den Senden-Knopf um (composerChanged). „Zuletzt verwendet“ und die Hautfarbe liegen im
  * localStorage wie die übrigen Einstellungen der Oberfläche (im Browser löscht „Abmelden“ sie mit).
@@ -23,6 +26,8 @@
 
 const EMOJI_RECENT_STORE = 'emojiRecent';
 const EMOJI_SKIN_STORE = 'emojiSkin';
+/** Zuletzt offener Reiter am Eingabefeld: 'emoji' bzw. 'stickers'. */
+const EMOJI_KIND_STORE = 'emojiPanelKind';
 /** Spalten und Zellengröße wie .ep-grid in style.css – daraus die Höhe noch nicht gezeichneter Gruppen. */
 const EMOJI_COLS = 9;
 const EMOJI_CELL = 36;
@@ -95,7 +100,7 @@ function openEmojiPanel(options) {
   return buildEmojiPanel(options);
 }
 
-function buildEmojiPanel({ onPick, keepOpen = false, mount = null, anchor = null, current = null, onClose = null }) {
+function buildEmojiPanel({ onPick, keepOpen = false, mount = null, anchor = null, current = null, onClose = null, stickers = false }) {
   const anchorRect = anchor?.getBoundingClientRect();
   closeFloating();
   const maxVersion = MeshEmoji.supportedVersion();
@@ -126,6 +131,12 @@ function buildEmojiPanel({ onPick, keepOpen = false, mount = null, anchor = null
   );
   const body = h('div', { class: 'ep-body' });
   const preview = h('div', { class: 'ep-preview' });
+  // Reiter Emoji | Sticker (nur am Eingabefeld und ab Stufe 35 auf dem Handy).
+  const kindTab = (kind, label, content) =>
+    h('button', { class: 'ep-kind', role: 'tab', 'data-kind': kind, 'aria-selected': String(kind === 'emoji'), title: label, 'aria-label': label, onclick: () => showKind(kind) }, content);
+  const kinds = stickers
+    ? h('div', { class: 'ep-kinds', role: 'tablist' }, kindTab('emoji', t('sticker_tab_emoji'), icon('emoji')), kindTab('stickers', t('sticker_tab_stickers'), icon('sticker')))
+    : null;
   const panel = h(
     'div',
     { class: `emoji-panel${mount ? '' : ' floating'}`, role: 'dialog', 'aria-label': t('emoji'), onclick: (e) => e.stopPropagation() },
@@ -134,7 +145,20 @@ function buildEmojiPanel({ onPick, keepOpen = false, mount = null, anchor = null
     tabs,
     body,
     preview,
+    kinds,
   );
+
+  /** Reiter wechseln: Sticker kommen nach (stickerpanel.js) und stehen dann statt der Emojis in der Auswahl. */
+  function showKind(kind) {
+    emojiStore(EMOJI_KIND_STORE, kind);
+    for (const b of kinds.children) b.setAttribute('aria-selected', String(b.dataset.kind === kind));
+    if (kind === 'emoji') {
+      panel.classList.remove('stickers');
+      search.focus();
+      return;
+    }
+    MeshLazy.run('stickers', () => panel.isConnected && MeshStickerPanel.mount(panel, kinds));
+  }
 
   function showPreview(entry, code) {
     if (!entry) {
@@ -406,7 +430,7 @@ function buildEmojiPanel({ onPick, keepOpen = false, mount = null, anchor = null
       }
       close();
       onClose?.();
-    } else if (e.key === 'Tab') {
+    } else if (e.key === 'Tab' && !panel.classList.contains('stickers')) {
       // Tab bleibt im Panel: Suche → Hautfarbe (→ Auswahl der Hautfarbe) → Leiste → Emojis → Suche.
       const stops = [search, skinBtn, skins.hidden ? null : skins.children[tone], [...tabs.children].find((x) => x.tabIndex === 0), cellAt(cursor.s, cursor.i)].filter(Boolean);
       const at = stops.findIndex((x) => x === document.activeElement || x.contains(document.activeElement) || (x.parentNode === skins && skins.contains(document.activeElement)));
@@ -426,6 +450,7 @@ function buildEmojiPanel({ onPick, keepOpen = false, mount = null, anchor = null
   fillTop();
   highlight();
   search.focus();
+  if (kinds && emojiLoad(EMOJI_KIND_STORE, 'emoji') === 'stickers') showKind('stickers');
   return panel;
 }
 
@@ -447,6 +472,8 @@ function toggleEmojiPanel(input) {
   const panel = openEmojiPanel({
     keepOpen: true,
     mount: conversation,
+    // Reiter Sticker (Stufe 35): senden in den offenen Chat, als Antwort, wenn eine offen ist (stickerpanel.js).
+    stickers: canUse('stickers'),
     onPick: (emoji) => {
       const f = field();
       if (f) insertIntoField(f, emoji);

@@ -21,6 +21,7 @@ const { WebSocketSocket, hostOf } = require('../shared/wssocket');
 const { PhoneWaker, validEndpoint } = require('../shared/wake');
 const { TEXTS } = require('../shared/texts');
 const { mimeOf } = require('../shared/mime');
+const { stickerCreateParams } = require('../shared/stickers');
 const { isOutdated, UPDATE_URL } = require('../renderer/phonecompat');
 const { WebStore } = require('./store');
 const { AvatarStore } = require('./avatars');
@@ -838,6 +839,13 @@ class WebClient {
         const session = c.phone();
         const r = await files.upload(session, source({ token, bytes: data, name: name || 'profile.png' }));
         return session.request('profileSet', { avatarUpload: r.upload }, 60000);
+      }),
+      // Sticker am Computer erstellt (Stufe 35, stickereditor.js): hochladen, dann „stickerCreate“. WASM und Modell zum
+      // Freistellen holt die Oberfläche hier selbst (fetch, gleicher Ursprung) – kein assetBytes wie am Computer.
+      createSticker: call(async (args = {}) => {
+        const session = c.phone();
+        const r = await files.upload(session, { bytes: args.bytes, name: args.name || 'sticker.webp' });
+        return session.request('stickerCreate', stickerCreateParams({ ...args, upload: r.upload, size: r.size }), 60000);
       }),
       mediaFile: call(async (ref, name) => ({ url: (await media(ref, name, false)).url })),
       // Bild vom Handy als blob:-Adresse samt Blob; Profilbilder übers Neuladen hinweg gemerkt (avatars.js).

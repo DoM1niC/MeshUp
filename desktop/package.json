@@ -17,7 +17,8 @@
   },
   "scripts": {
     "start": "node tools/start.js",
-    "pretest": "install-electron",
+    "postinstall": "node tools/vendor.js",
+    "pretest": "install-electron && node tools/vendor.js",
     "test": "node --test",
     "serve": "node tools/serve.js",
     "dist": "electron-builder",
@@ -36,7 +37,9 @@
     "electron": "44.5.1",
     "electron-builder": "26.17.0",
     "emojibase-data": "17.0.0",
-    "esbuild": "0.28.2"
+    "esbuild": "0.28.2",
+    "lottie-web": "5.13.0",
+    "onnxruntime-web": "1.30.0"
   },
   "build": {
     "appId": "eu.threedns.meshup.desktop",

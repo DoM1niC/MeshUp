@@ -39,10 +39,13 @@ const TYPES = {
   '.gif': 'image/gif',
   '.ico': 'image/x-icon',
   '.woff2': 'font/woff2',
+  // MeshUp im Browser, Sticker: ONNX Runtime Web (WebAssembly) und das Modell zum Freistellen.
+  '.wasm': 'application/wasm',
+  '.onnx': 'application/octet-stream',
 };
 
 /** Textartige Typen, die komprimiert ausgeliefert werden (im Speicher zwischengespeichert). */
-const COMPRESSIBLE = new Set(['.html', '.css', '.js', '.mjs', '.json', '.webmanifest', '.svg', '.xml', '.txt', '.ico']);
+const COMPRESSIBLE = new Set(['.html', '.css', '.js', '.mjs', '.json', '.webmanifest', '.svg', '.xml', '.txt', '.ico', '.wasm']);
 /** Seiten und Verzeichnisse, die sich ohne neuen Namen ändern: immer nachfragen (ETag/Last-Modified). */
 const REVALIDATE = new Set(['.html', '.webmanifest', '.xml', '.txt', '.json']);
 /**
@@ -56,8 +59,11 @@ const BLOCKED_TOP = new Set(['server.js', 'analytics.js', 'deploy', 'test', 'too
 
 /** Dateien bis zu dieser Größe kommen aus dem Speicher (Binärdateien); größere werden gestreamt. */
 const MAX_CACHE_FILE = 2 * 1024 * 1024;
-/** Text (komprimiert ausgeliefert) bis zu dieser Größe: app.js von MeshUp im Browser liegt nahe 2 MiB. */
-const MAX_CACHE_TEXT = 8 * 1024 * 1024;
+/**
+ * Komprimiert Ausgeliefertes bis zu dieser Größe (gemerkt wird die komprimierte Fassung): app.js von MeshUp im Browser
+ * liegt nahe 2 MiB, die WASM-Datei von ONNX Runtime Web (Sticker, Freistellen) bei gut 14 MiB – mit Brotli knapp 3 MiB.
+ */
+const MAX_CACHE_TEXT = 16 * 1024 * 1024;
 const MAX_CACHE_BYTES = 64 * 1024 * 1024;
 /** Ab dieser Größe komprimiert der Server ohne vorkomprimierte Fassung schneller (Brotli 5 statt 11: Millisekunden statt Sekunden). */
 const FAST_COMPRESS_FROM = 256 * 1024;
@@ -109,14 +115,15 @@ const SECURITY_HEADERS = {
  * /web/ – Web-Version des Desktop-Clients (Dateien unter site/web/, baut ein eigener Schritt):
  * Verbindung zum Mesh-Node per WebSocket, Worker und Medien aus blob:-Adressen, Kamera, Mikrofon und
  * Bildschirm für Anrufe. Alles ohne neuen Namen nachfragen (no-cache), damit Updates sofort greifen.
- * Braucht der Web-Client WebAssembly, hier bei script-src 'wasm-unsafe-eval' ergänzen.
+ * script-src 'wasm-unsafe-eval': nur WebAssembly übersetzen – „Freistellen“ der Sticker rechnet mit ONNX Runtime Web
+ * (selbst gehostet unter /web/vendor/, erst beim ersten Gebrauch geladen); eval und new Function bleiben verboten.
  */
 const PATH_RULES = [
   {
     prefix: '/web/',
     headers: {
       'Content-Security-Policy': csp({
-        'script-src': "'self'",
+        'script-src': "'self' 'wasm-unsafe-eval'",
         'img-src': "'self' blob: data:",
         'connect-src': "'self' wss://mesh-node1.3xd.eu",
         'worker-src': "'self' blob:",

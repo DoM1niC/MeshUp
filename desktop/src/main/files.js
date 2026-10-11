@@ -644,10 +644,16 @@ class MediaCache {
   }
 }
 
-/** Anfragen, deren Antwort (Bild bzw. Ton als {mime, data}) auf die Platte darf – sie ändert sich unter denselben Angaben nie. */
-const CACHEABLE = new Set(['media', 'avatar', 'storyMedia']);
+/**
+ * Anfragen, deren Antwort (Bild bzw. Ton als {mime, data}) auf die Platte darf – sie ändert sich unter denselben Angaben nie.
+ * Sticker (Stufe 35): „media“ mit sticker: true (das Medium einer Nachricht) und „stickerMedia“ mit der SHA-256 des Stickers
+ * (sticker), auch als Standbild (still).
+ */
+const CACHEABLE = new Set(['media', 'avatar', 'storyMedia', 'stickerMedia']);
 /** Nur diese Angaben (keine Kartenausschnitte: die hängen an Position und Einstellungen des Handys). */
-const CACHEABLE_PARAMS = new Set(['message', 'thumb', 'link', 'cover', 'preview', 'avatarId', 'story']);
+const CACHEABLE_PARAMS = new Set(['message', 'thumb', 'link', 'cover', 'preview', 'avatarId', 'story', 'sticker', 'still']);
+/** Kennung eines Stickers auf dem Handy: SHA-256 seines Inhalts – nie für einen anderen. */
+const STICKER_ID = /^[0-9a-f]{64}$/i;
 /**
  * Profilbilder nur, wenn ihre Kennung (Dateiname auf dem Handy) nie für einen anderen Inhalt stehen kann: mit Prüfsumme
  * (MediaFiles.saveAvatar: „<besitzer>_<12 hex>.jpg“) bzw. einmalig (Link-Bilder „…-<12 hex>_link.jpg“).
@@ -686,6 +692,7 @@ class CachedRequests {
     }
     if (!Object.keys(clean).length) return null;
     if (t === 'avatar' && !STABLE_AVATAR.test(String(clean.avatarId || ''))) return null;
+    if (t === 'stickerMedia' && !STICKER_ID.test(String(clean.sticker || ''))) return null;
     return { cached: t, scope: String(this.scope() || ''), ...clean };
   }
 

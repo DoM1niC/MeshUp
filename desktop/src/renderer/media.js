@@ -1,7 +1,7 @@
 'use strict';
 /* global api, S, h, setChildren, icon, t, toast, errorText, closeFloating, KIND, loadMedia, bytes, duration, renderComposer, renderMessages, fmtTime, senderOf, overlayRoot, MeshVoiceWave,
    videoTransfer, viewerVideo, leaveViewerVideo, toggleViewerVideo, videoEscape, MeshVoiceLimits, currentChat, MeshMusicInfo, MeshMotion, setImageSource,
-   MeshEmoticons, MeshImageFile, MeshNetCaps, MeshAudioDevices */
+   MeshEmoticons, MeshImageFile, MeshNetCaps, MeshAudioDevices, isSticker, canCutOut, cutOutPhoto */
 
 /*
  * Medien am Computer: Fotos, Videos und Dateien senden (Auswahl, Ziehen & Ablegen, Einfügen aus der
@@ -338,7 +338,8 @@ async function copyImageFileMessage(m, fullLoaded) {
 
 /** Fotos (auch als Datei, etwa in „Original“) und Videos des geöffneten Chats, chronologisch – zum Durchblättern. */
 function galleryItems() {
-  return S.msgs.filter((m) => !m.deleted && ((m.kind === KIND.IMAGE && m.image) || (m.kind === KIND.FILE && isVideo(m.file?.mime)) || MeshImageFile.showsAsImage(m)));
+  // Sticker (Stufe 35) nicht – sie öffnen ihre eigene Ansicht (sticker.js).
+  return S.msgs.filter((m) => !m.deleted && !isSticker(m) && ((m.kind === KIND.IMAGE && m.image) || (m.kind === KIND.FILE && isVideo(m.file?.mime)) || MeshImageFile.showsAsImage(m)));
 }
 
 /**
@@ -416,7 +417,9 @@ function openViewer(messageId, source = null) {
     const inChat = source?.showInChat
       ? h('button', { class: 'icon-btn', title: t('show_in_chat'), onclick: () => { close(); source.showInChat(m); } }, icon('open'))
       : null;
-    tools.replaceChildren(...[inChat, copy, save, h('button', { class: 'icon-btn', title: t('close'), onclick: close }, icon('close'))].filter(Boolean));
+    // Foto: Motiv ausschneiden – als Sticker (Stufe 35, stickereditor.js).
+    const cut = canCutOut(m) ? h('button', { class: 'icon-btn', title: t('sticker_cutout_photo'), onclick: () => { close(); cutOutPhoto(m); } }, icon('sticker')) : null;
+    tools.replaceChildren(...[inChat, cut, copy, save, h('button', { class: 'icon-btn', title: t('close'), onclick: close }, icon('close'))].filter(Boolean));
     if (m.kind === KIND.IMAGE) {
       const img = h('img', { alt: '' });
       body.replaceChildren(img);

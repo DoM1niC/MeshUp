@@ -1,0 +1,16 @@
+Modelle zum Freistellen der Sticker in MeshUp am Computer und im Browser (renderer/stickermask.js, MODELS)
+=========================================================================================================
+
+u2netp_320_fp16w.onnx
+  U²-Netp aus U²-Net (Xuebin Qin, Zichen Zhang, Chenyang Huang, Masood Dehghan, Osmar R. Zaiane, Martin Jagersand),
+  https://github.com/xuebinqin/U-2-Net – Apache License 2.0.
+  Geändert: nach ONNX (Opset 11) konvertiert, feste Eingabe 1 × 3 × 320 × 320, Sigmoid in der Ausgabe, Gewichte als
+  FLOAT16 gespeichert (gerechnet wird in FLOAT32).
+
+magic_touch_512.onnx
+  MagicTouch aus MediaPipe (Google LLC, The MediaPipe Authors), Model Card:
+  https://storage.googleapis.com/mediapipe-assets/Model%20Card%20MagicTouch.pdf – Apache License 2.0.
+  Geändert: aus TensorFlow Lite nach ONNX (Opset 17) konvertiert, Eingabe NCHW 1 × 4 × 512 × 512, Gewichte als FLOAT16
+  gespeichert (gerechnet wird in FLOAT32).
+
+Der Text der Apache License 2.0 liegt daneben in LICENSE-Apache-2.0.txt.

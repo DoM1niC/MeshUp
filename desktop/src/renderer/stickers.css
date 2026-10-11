@@ -1,0 +1,660 @@
+/*
+ * Sticker am Computer (Stufe 35) – Stile, die erst mit den Stickern nachkommen (renderer/lazy.js): Reiter „Sticker“ in der
+ * Emoji-Auswahl, Ansicht eines Stickers, „Zu Sticker-Paket hinzufügen“ und der Editor. Sticker im Chat stehen in style.css.
+ */
+
+:root {
+  --stk-checker-a: #ffffff;
+  --stk-checker-b: #e4e4e4;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --stk-checker-a: #2a3237;
+    --stk-checker-b: #1f2629;
+  }
+}
+
+:root[data-theme="dark"] {
+  --stk-checker-a: #2a3237;
+  --stk-checker-b: #1f2629;
+}
+
+/* ------------------------------------------------------------ Reiter „Sticker“ (stickerpanel.js) */
+
+.emoji-panel.stickers > .ep-top,
+.emoji-panel.stickers > .ep-skins,
+.emoji-panel.stickers > .ep-tabs,
+.emoji-panel.stickers > .ep-body,
+.emoji-panel.stickers > .ep-preview,
+.emoji-panel:not(.stickers) > .stk-view {
+  display: none;
+}
+
+.stk-view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.stk-create {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 34px;
+  padding: 0 12px 0 8px;
+  border-radius: 17px;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.stk-create .icon {
+  width: 20px;
+  height: 20px;
+}
+
+.stk-create:hover,
+.stk-create:focus-visible {
+  background: var(--accent-soft);
+  outline: none;
+}
+
+.stk-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 8px 8px 10px;
+}
+
+.stk-note {
+  color: var(--text-2);
+  font-weight: 400;
+}
+
+.stk-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+
+.stk-cell {
+  position: relative;
+  aspect-ratio: 1;
+  padding: 6px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+}
+
+.stk-cell img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  user-select: none;
+}
+
+.stk-cell img:not([src]) {
+  visibility: hidden;
+}
+
+.stk-cell:hover,
+.stk-cell:focus-visible {
+  background: var(--hover);
+  outline: none;
+}
+
+.stk-cell:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.stk-cell.missing {
+  background: color-mix(in srgb, var(--field) 70%, transparent);
+}
+
+.stk-loading {
+  display: grid;
+  place-items: center;
+  padding: 48px 0;
+}
+
+.stk-none b {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--text);
+}
+
+.stk-none p {
+  margin: 0;
+}
+
+.stk-retry {
+  display: block;
+  margin: 12px auto 0;
+  padding: 7px 14px;
+  border-radius: 18px;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.stk-retry:hover {
+  background: var(--accent-soft);
+}
+
+/* Lottie über dem Standbild (Chat, Auswahl, Ansicht); das Standbild verschwindet, sobald das erste Bild steht. */
+.stk-lottie {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.stk-cell .stk-lottie {
+  inset: 6px;
+}
+
+.stk-lottie svg {
+  display: block;
+}
+
+img.under-lottie {
+  visibility: hidden;
+}
+
+.stk-menu {
+  z-index: 70;
+}
+
+/* ------------------------------------------------------------ Sticker groß (Klick im Chat) */
+
+.dialog.stk-sheet {
+  width: min(340px, calc(100% - 48px));
+  padding-top: 20px;
+  text-align: center;
+}
+
+.stk-big {
+  position: relative;
+  width: 240px;
+  height: 240px;
+  max-width: 100%;
+  margin: 0 auto 8px;
+  display: grid;
+  place-items: center;
+}
+
+.stk-big.missing::after {
+  content: "";
+  position: absolute;
+  inset: 20px;
+  border-radius: 16px;
+  background: var(--field);
+}
+
+.stk-emoji {
+  font-size: 30px;
+  line-height: 1.2;
+}
+
+.stk-pack {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 6px 0 4px;
+}
+
+.stk-pack span {
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.stk-sheet .stk-note {
+  margin: 6px 0 0;
+  font-size: 13px;
+}
+
+.stk-sheet .buttons {
+  margin-top: 16px;
+}
+
+/* ------------------------------------------------------------ Zu Sticker-Paket hinzufügen */
+
+.stk-packs {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 50vh;
+  overflow-y: auto;
+  margin: 0 -8px 10px;
+}
+
+.stk-packs > p {
+  margin: 0 8px 6px;
+}
+
+.stk-pack-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px;
+  border-radius: 12px;
+  cursor: pointer;
+}
+
+.stk-pack-row:hover {
+  background: var(--hover);
+}
+
+.stk-pack-row input {
+  accent-color: var(--accent);
+  width: 18px;
+  height: 18px;
+  margin: 0;
+}
+
+.stk-pack-row small {
+  display: block;
+  color: var(--text-2);
+}
+
+.stk-pack-name,
+.se-target,
+.se-pack-name {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  color: var(--text);
+  background: var(--field);
+  border: 0;
+  border-radius: 10px;
+  padding: 9px 12px;
+  outline: none;
+}
+
+.stk-pack-name {
+  margin-bottom: 16px;
+}
+
+.stk-pack-name:focus-visible,
+.se-target:focus-visible,
+.se-pack-name:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+/* ------------------------------------------------------------ Editor (stickereditor.js) */
+
+.se-checker {
+  background-color: var(--stk-checker-a);
+  background-image: conic-gradient(var(--stk-checker-b) 25%, transparent 0 50%, var(--stk-checker-b) 0 75%, transparent 0);
+  background-size: 18px 18px;
+}
+
+.dialog.se-dialog {
+  width: min(560px, calc(100% - 32px));
+  max-height: calc(100vh - 32px);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  padding: 16px 0 16px;
+  overflow-y: auto;
+}
+
+.se-stage {
+  position: relative;
+  flex: none;
+  margin: 0 20px;
+  height: min(360px, calc(100vh - 320px));
+  min-height: 200px;
+  border-radius: 16px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+}
+
+.se-stage.dragging {
+  box-shadow: inset 0 0 0 3px var(--accent);
+}
+
+.se-stage.cropping {
+  background: #0b0f12;
+}
+
+.se-stage.finish {
+  height: auto;
+  min-height: 0;
+  display: block;
+  overflow: visible;
+  border-radius: 0;
+}
+
+.se-drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  max-width: 80%;
+  padding: 22px 26px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--raised) 88%, transparent);
+  text-align: center;
+}
+
+.se-drop p {
+  margin: 0;
+  color: var(--text-2);
+}
+
+.se-drop-icon .icon {
+  width: 52px;
+  height: 52px;
+  color: var(--accent);
+}
+
+.se-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 18px;
+  border-radius: 20px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+
+.se-pick .icon {
+  width: 20px;
+  height: 20px;
+}
+
+.se-canvas-wrap {
+  position: relative;
+  line-height: 0;
+}
+
+.se-canvas {
+  display: block;
+  touch-action: none;
+}
+
+/* Ohne Pinsel schneidet ein Klick das Motiv dort aus (MagicTouch). */
+.se-canvas.tap {
+  cursor: crosshair;
+}
+
+.se-cursor {
+  position: absolute;
+  border-radius: 50%;
+  border: 1.5px solid #fff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.se-canvas-wrap:has(.se-cursor:not([hidden])) .se-canvas {
+  cursor: none;
+}
+
+.se-hint,
+.se-status {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 88%;
+  padding: 6px 12px;
+  border-radius: 14px;
+  background: rgba(11, 20, 26, 0.78);
+  color: #fff;
+  font-size: 13px;
+  line-height: 1.35;
+  text-align: center;
+  pointer-events: none;
+}
+
+.se-hint {
+  top: 10px;
+}
+
+.se-status {
+  bottom: 10px;
+}
+
+.se-hint[hidden],
+.se-status[hidden] {
+  display: none;
+}
+
+.se-crop-host {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+
+.se-tools {
+  flex: none;
+  margin: 12px 20px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.se-tools:empty {
+  display: none;
+}
+
+.se-tools:has(.se-ratios) {
+  flex-direction: row;
+  justify-content: center;
+  align-items: center;
+}
+
+.se-main-tools {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+}
+
+.se-big {
+  min-width: 112px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 18px;
+  border-radius: 14px;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.se-big .icon {
+  width: 26px;
+  height: 26px;
+  color: var(--accent);
+}
+
+.se-big:hover:not(:disabled),
+.se-big:focus-visible {
+  background: var(--hover);
+  outline: none;
+}
+
+.se-big:disabled,
+.se-tool:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.se-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.se-tool {
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--text-2);
+}
+
+.se-tool .icon {
+  width: 22px;
+  height: 22px;
+}
+
+.se-tool:hover:not(:disabled),
+.se-tool:focus-visible {
+  background: var(--hover);
+  outline: none;
+}
+
+.se-tool[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.se-size {
+  width: 110px;
+  accent-color: var(--accent);
+}
+
+.se-gap {
+  flex: 1;
+}
+
+.se-ratios {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 18px;
+  background: var(--field);
+}
+
+.se-ratios button {
+  padding: 5px 12px;
+  border-radius: 15px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.se-ratios button.on {
+  background: var(--raised);
+  color: var(--accent);
+  font-weight: 600;
+  box-shadow: var(--shadow);
+}
+
+.se-foot {
+  flex: none;
+  margin: 14px 20px 0;
+}
+
+.se-foot .buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.se-next {
+  width: 100%;
+  padding: 11px;
+  border-radius: 22px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+  font-size: 15px;
+}
+
+.se-next:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.se-finish {
+  display: flex;
+  gap: 20px;
+  align-items: flex-start;
+}
+
+.se-preview {
+  flex: none;
+  width: 200px;
+  height: 200px;
+  border-radius: 16px;
+  overflow: hidden;
+}
+
+.se-preview img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.se-fields {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.se-label {
+  margin-top: 4px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.se-emojis {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+
+.se-emoji {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  font-size: 20px;
+  line-height: 1;
+}
+
+.se-emoji .icon {
+  width: 20px;
+  height: 20px;
+  color: var(--text-2);
+}
+
+.se-emoji:hover,
+.se-emoji:focus-visible {
+  background: var(--hover);
+  outline: none;
+}
+
+.se-emoji.on {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+/* Emoji-Auswahl über dem Editor (sonst läge sie unter seinem Hintergrund). */
+.emoji-panel.above-overlay {
+  z-index: 95;
+}
+
+@media (max-width: 560px) {
+  .se-finish {
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .se-row {
+    flex-wrap: wrap;
+  }
+}

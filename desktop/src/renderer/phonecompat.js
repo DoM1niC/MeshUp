@@ -134,6 +134,17 @@
  *      „callVideoAnswer“ {accept} beantwortet die Anfrage des Gegenübers – nur, wo Ton und Bild gerade laufen
  *      (callupgrade.js). Ältere Handys: kein Knopf; ältere Computer zeigen nach dem Wechsel das Bild wie bei jedem
  *      Videoanruf, gefragt wird dann am Handy.
+ *  35  Sticker wie in der App (sticker.js, stickerpanel.js, stickereditor.js): Nachrichten der Art 1 (Foto) bzw. 5 (Datei:
+ *      großes animiertes WebP, Lottie) tragen sticker {id, emoji, animated, lottie, pack: {id, name, publisher}, fav, ready}
+ *      (id = SHA-256 des Stickers auf dem Handy; ready = Medium liegt dort ganz vor, sonst kommt die Nachricht erneut);
+ *      „media“ mit sticker: true liefert das Medium selbst (WebP, PNG bzw. application/x-lottie+json; noch nicht da: Fehler,
+ *      das Handy lädt es), „stickers“ → {recent, favorites, packs: [{id, name, publisher, stickers}]} mit Einträgen {id, emoji,
+ *      animated, lottie}, „stickerMedia“ {sticker, still?} → {mime, data} (still: Standbild), „stickerSend“ {chat, sticker, replyTo?}, „stickerFav“ {fav,
+ *      sticker | message}, „stickerToPack“ {message, pack | newPack} → {pack}, „stickerCreate“ {upload, name, emoji?, pack? |
+ *      newPack?, fav?, send?, replyTo?} → {sticker} (am Computer erstellt, vorher per „upload“) – die Sticker-ID heißt in
+ *      Anfragen und Antworten sticker, denn id ist im Protokoll die Nummer der Anfrage; Ereignis „stickers“ ohne Inhalt bei jeder
+ *      Änderung an Favoriten, Paketen und „Zuletzt benutzt“. Ältere Handys schicken kein sticker – dann wie bisher ein Foto
+ *      bzw. eine Datei; ältere Computer sehen ebenso nur image bzw. file
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -143,7 +154,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 32;
+  const API_LEVEL = 35;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -173,6 +184,7 @@
   const LEVEL_30 = 'scheduleMedia';
   const LEVEL_31 = 'contactRequest';
   const LEVEL_32 = 'callVideoRequest callVideoAnswer';
+  const LEVEL_35 = 'stickers stickerMedia stickerSend stickerFav stickerToPack stickerCreate';
 
   /** Anfrage → nötige Stufe; was hier fehlt, gibt es seit Stufe 1. */
   const REQUEST_LEVEL = Object.freeze(
@@ -198,6 +210,7 @@
       ...LEVEL_30.split(' ').map((t) => [t, 30]),
       ...LEVEL_31.split(' ').map((t) => [t, 31]),
       ...LEVEL_32.split(' ').map((t) => [t, 32]),
+      ...LEVEL_35.split(' ').map((t) => [t, 35]),
     ]),
   );
 
@@ -261,6 +274,8 @@
     contactRequest: 31,
     // Im laufenden Sprachanruf zu Video wechseln: „Video“ im Sprachanruf, Anfrage annehmen bzw. ablehnen (callupgrade.js).
     videoSwitch: 32,
+    // Sticker anzeigen (ohne Blase), senden, als Favorit bzw. in Pakete und am Computer erstellen (sticker.js).
+    stickers: 35,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

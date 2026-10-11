@@ -96,10 +96,20 @@ test('Web-Build: alles selbst gehostet, keine Inline-Skripte, Oberfläche in der
   assert.ok(!app.includes('// ---- src/renderer/callcodec.js ----'), 'callcodec.js nur einmal (eigene Datei)');
   assert.ok(!/node_modules\/qrcode\//.test(app) && fs.readFileSync(path.join(out, 'qrcode.js'), 'utf8').includes('MeshQrCode'), 'QR-Code nachgeladen');
   assert.ok(!/node_modules\/@noble\/curves\/(ed25519|abstract\/edwards|abstract\/frost)\.js/.test(app), 'nur X25519 aus @noble/curves');
+  // Sticker (Stufe 35): Auswahl, Editor, ONNX Runtime, lottie-web und die Modelle nur nachgeladen, selbst gehostet.
+  assert.ok(!/const MeshStickerPanel|const MeshStickerEditor|MeshStickerMask = api/.test(app), 'Sticker-Teile nicht im Start');
+  for (const f of ['stickers.css', 'vendor/ort/ort.wasm.min.js', 'vendor/ort/ort-wasm-simd-threaded.mjs', 'vendor/ort/ort-wasm-simd-threaded.wasm', 'vendor/lottie_light.min.js', 'vendor/ort/LICENSE.txt', 'models/NOTICE.txt']) {
+    assert.ok(fs.existsSync(path.join(out, f)), f);
+  }
+  const { MODELS } = require('../src/renderer/stickermask');
+  for (const m of Object.values(MODELS)) assert.ok(fs.statSync(path.join(out, m.file)).size > 1e6, m.file);
 
   const sw = fs.readFileSync(path.join(out, 'sw.js'), 'utf8');
   assert.ok(sw.includes(`const CACHE = "${r.cacheName}";`));
   assert.ok(/const SHELL = \[.*"index.html".*"app.js".*\];/.test(sw));
+  const shell = JSON.parse(/const SHELL = (\[.*\]);/.exec(sw)[1]);
+  assert.ok(shell.includes('stickereditor.js') && shell.includes('stickers.css'), 'kleine Sticker-Teile offline da');
+  assert.ok(!shell.some((f) => /\.(wasm|onnx)$|^vendor\//.test(f)), 'WASM, Modelle und fremde Bibliotheken nicht im Gerüst (nicht jeder braucht sie)');
   assert.ok(!sw.includes('__MESHUP_'), 'Platzhalter ersetzt');
   const manifest = JSON.parse(fs.readFileSync(path.join(out, 'manifest.webmanifest'), 'utf8'));
   assert.equal(manifest.display, 'standalone');

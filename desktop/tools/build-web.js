@@ -14,6 +14,10 @@
  *   siehe LAZY und renderer/lazy.js), app.css (style.css + web.css), callcodec.js und callworklet.js (AudioWorklet der Anrufe,
  *   eigene Dateien), sw.js (App-Gerüst, Cache-Name mit Prüfsumme), manifest.webmanifest, Symbole – dazu je Text-Datei
  *   eine .br- und .gz-Fassung (vorkomprimiert, nicht eingecheckt; site/deploy/install.sh legt sie sonst vor dem Hochladen an).
+ *   Sticker (Stufe 35) ganz nachgeladen: stickerpanel.js, stickermask.js, stickereditor.js, stickers.css, das Modell zum
+ *   Freistellen (models/, aus src/renderer) und die fremden Bibliotheken unter vendor/ (tools/vendor.js: ONNX Runtime Web samt
+ *   WASM-Datei, lottie-web – aus node_modules). Die großen davon (WASM, Modell) stehen nicht im Gerüst des Service Workers:
+ *   Sie kommen erst beim ersten „Freistellen“ und dann aus dem Cache des Browsers; die WASM-Datei liegt vorkomprimiert daneben.
  * Lesbar, nicht verkleinert (der Code lässt sich prüfen); --minify verkleinert nur den gebündelten Teil.
  * site/web/README.md bleibt stehen, alles andere im Zielordner wird ersetzt.
  */
@@ -21,7 +25,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
+const zlib = require('node:zlib');
 const esbuild = require('esbuild');
+const { vendorFiles } = require('./vendor');
 
 const ROOT = path.join(__dirname, '..');
 const RENDERER = path.join(ROOT, 'src', 'renderer');
@@ -46,7 +52,15 @@ const LAZY = {
   'emojidata.js': ['emojidata.js'],
   'callmedia.js': ['callaudio.js', 'callvideo.js'],
   'mapview.js': ['mapmath.js', 'map.js'],
+  // Sticker: stehen nicht in index.html, auch Electron lädt sie erst bei Bedarf – je Datei ein Teil gleichen Namens.
+  'stickerpanel.js': ['stickerpanel.js'],
+  'stickermask.js': ['stickermask.js'],
+  'stickereditor.js': ['stickereditor.js'],
 };
+/** Unverändert kopiert und ebenfalls erst bei Bedarf geladen (renderer/lazy.js): Stile der Sticker. */
+const LAZY_STYLES = ['stickers.css'];
+/** Modelle zum Freistellen aus src/renderer/models (stickermask.js MODELS) – groß, nicht im Gerüst. */
+const MODELS = 'models';
 /** Nicht in app.js: die nachgeladenen Teile und callcodec.js (eigene Datei). */
 const NOT_IN_APP = new Set(['callcodec.js', ...Object.values(LAZY).flat()]);
 
@@ -56,6 +70,13 @@ function appScripts() {
 }
 
 const section = (f) => `\n// ---- src/renderer/${f} ----\n${fs.readFileSync(path.join(RENDERER, f), 'utf8')}`;
+
+/** Binärdatei (WASM) als .br (Brotli 9 – Stufe 11 bräuchte 20 s für kaum weniger) und .gz daneben. */
+function precompressBinary(file) {
+  const raw = fs.readFileSync(file);
+  fs.writeFileSync(`${file}.br`, zlib.brotliCompressSync(raw, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 9, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: raw.length } }));
+  fs.writeFileSync(`${file}.gz`, zlib.gzipSync(raw, { level: 9 }));
+}
 
 function version() {
   const pkg = require(path.join(ROOT, 'package.json'));
@@ -111,6 +132,20 @@ async function build({ out, relay, minify = false, quiet = false, precompress = 
   );
   files.set('app.css', `${fs.readFileSync(path.join(RENDERER, 'style.css'), 'utf8')}\n\n${fs.readFileSync(path.join(WEB, 'web.css'), 'utf8')}`);
   for (const worklet of ['callcodec.js', 'callworklet.js']) files.set(worklet, fs.readFileSync(path.join(RENDERER, worklet), 'utf8'));
+  for (const style of LAZY_STYLES) files.set(style, fs.readFileSync(path.join(RENDERER, style), 'utf8'));
+  // Sticker: Modell und fremde Bibliotheken (tools/vendor.js) – direkt aus node_modules, unabhängig von src/renderer/vendor.
+  const large = [];
+  if (fs.existsSync(path.join(RENDERER, MODELS))) {
+    // Modelle samt Lizenzhinweisen (NOTICE.txt, LICENSE-Apache-2.0.txt).
+    for (const name of fs.readdirSync(path.join(RENDERER, MODELS)).filter((n) => /\.(onnx|txt)$/.test(n))) {
+      files.set(`${MODELS}/${name}`, fs.readFileSync(path.join(RENDERER, MODELS, name)));
+      if (name.endsWith('.onnx')) large.push(`${MODELS}/${name}`);
+    }
+  }
+  for (const [dest, src] of vendorFiles()) {
+    files.set(dest, Buffer.isBuffer(src) ? src : fs.readFileSync(src));
+    if (/\.wasm$/.test(dest)) large.push(dest);
+  }
   // Nachgeladene Teile (renderer/lazy.js) und die QR-Code-Bibliothek (nur zum Koppeln).
   for (const [name, parts] of Object.entries(LAZY)) files.set(name, `/*! MeshUp im Browser ${ver} – nachgeladen */\n${parts.map(section).join('\n')}\n`);
   files.set('qrcode.js', `/*! MeshUp im Browser ${ver} – QR-Code (nachgeladen) */\n${qr.outputFiles[0].text}`);
@@ -127,7 +162,8 @@ async function build({ out, relay, minify = false, quiet = false, precompress = 
   for (const [name, data] of [...files].sort(([a], [b]) => a.localeCompare(b))) hash.update(name).update(data);
   const cacheName = `meshup-web-${hash.digest('hex').slice(0, 12)}`;
   // Auch die nachgeladenen Teile – so geht offline alles, was die Seite schon kann.
-  const shell = ['index.html', 'app.js', 'app.css', 'callcodec.js', 'callworklet.js', ...Object.keys(LAZY), 'qrcode.js', 'manifest.webmanifest', ...[...files.keys()].filter((n) => /\.(png|svg|woff2)$/.test(n))];
+  // Ohne die großen Dateien der Sticker (WASM, Modell) und die fremden Bibliotheken – nicht jeder braucht sie.
+  const shell = ['index.html', 'app.js', 'app.css', 'callcodec.js', 'callworklet.js', ...Object.keys(LAZY), ...LAZY_STYLES, 'qrcode.js', 'manifest.webmanifest', ...[...files.keys()].filter((n) => /\.(png|svg|woff2)$/.test(n) && !n.startsWith('vendor/'))];
   files.set(
     'sw.js',
     fs
@@ -151,10 +187,16 @@ async function build({ out, relay, minify = false, quiet = false, precompress = 
   if (precompress) {
     const { precompressDir } = require(path.join(ROOT, '..', 'site', 'tools', 'precompress.cjs'));
     precompressDir(out);
+    // Die WASM-Datei (gut 14 MB, Brotli knapp 3 MB) kennt precompress.cjs nicht – hier daneben legen; site/server.js liefert sie.
+    for (const name of large.filter((n) => /\.wasm$/.test(n))) precompressBinary(path.join(out, name));
     const br = (n) => (fs.existsSync(path.join(out, `${n}.br`)) ? ` (br ${Math.round(fs.statSync(path.join(out, `${n}.br`)).size / 1024)} KiB)` : '');
     packed = br('app.js');
   }
-  if (!quiet) console.log(`MeshUp im Browser ${ver} → ${path.relative(process.cwd(), out) || '.'} (app.js ${size('app.js')}${packed}, app.css ${size('app.css')}, Cache ${cacheName}, Mesh-Node ${relay})`);
+  const lazyKiB = Math.round([...Object.keys(LAZY), ...LAZY_STYLES].filter((n) => /^sticker/.test(n)).reduce((sum, n) => sum + Buffer.byteLength(files.get(n)), 0) / 1024);
+  if (!quiet) {
+    console.log(`MeshUp im Browser ${ver} → ${path.relative(process.cwd(), out) || '.'} (app.js ${size('app.js')}${packed}, app.css ${size('app.css')}, Cache ${cacheName}, Mesh-Node ${relay})`);
+    console.log(`  Sticker nachgeladen: ${lazyKiB} KiB Oberfläche, ${large.map((n) => `${n} ${(files.get(n).length / 1048576).toFixed(1)} MB`).join(', ')}`);
+  }
   return { out, version: ver, cacheName, files: [...files.keys()] };
 }
 
@@ -170,4 +212,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { build, rendererScripts, appScripts, LAZY };
+module.exports = { build, rendererScripts, appScripts, LAZY, LAZY_STYLES };
