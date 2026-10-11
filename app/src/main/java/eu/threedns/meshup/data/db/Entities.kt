@@ -346,6 +346,11 @@ data class MessageEntity(
      * Chatliste zeigt „@“, solange sie ungelesen ist.
      */
     @ColumnInfo(defaultValue = "0") val mentionsMe: Boolean = false,
+    /**
+     * Sticker (Payload.Message.sticker, geprüft mit data.Stickers.accept, als JSON): ohne Blase gezeigt, nicht in der Galerie.
+     * Die Art bleibt IMAGE (Medium in [mediaPath]) bzw. FILE (großes animiertes WebP oder Lottie als Datei). null = kein Sticker.
+     */
+    val sticker: String? = null,
 ) {
     // Von Hand statt vom data class: [waveform] ist ein Array und zählt nach Inhalt, nicht als Objekt. Sonst wäre jede neue
     // Liste aus Room „anders“, und der Chat baute bei jedem fremden Schreibvorgang den ganzen Verlauf neu. Eine neue Spalte
@@ -368,7 +373,7 @@ data class MessageEntity(
             radio == other.radio && broadcastId == other.broadcastId && requestState == other.requestState &&
             requestUntil == other.requestUntil && liveDevice == other.liveDevice && netTxn == other.netTxn &&
             netError == other.netError && videoNote == other.videoNote && gif == other.gif && mentions == other.mentions &&
-            mentionsMe == other.mentionsMe
+            mentionsMe == other.mentionsMe && sticker == other.sticker
     }
 
     override fun hashCode(): Int {
@@ -420,6 +425,7 @@ data class MessageEntity(
         h = 31 * h + gif.hashCode()
         h = 31 * h + (mentions?.hashCode() ?: 0)
         h = 31 * h + mentionsMe.hashCode()
+        h = 31 * h + (sticker?.hashCode() ?: 0)
         return h
     }
 }

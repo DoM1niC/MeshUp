@@ -76,6 +76,12 @@ sealed class Payload {
          * ist der Hinweis für ältere Versionen, ohne etwas vom Status.
          */
         val sharedStory: String? = null,
+        /**
+         * Sticker (siehe [StickerInfo], data.Stickers): Das Medium steckt wie ein Foto in [image] (WebP 512×512 mit
+         * Transparenz, statisch höchstens 100 KiB) bzw. – zu groß für den Umschlag (animiert bis 500 KiB) oder Lottie aus
+         * einem Netz – als Datei-Angebot in [file]. Ältere Versionen überlesen das Feld und zeigen ein Foto bzw. eine Datei.
+         */
+        val sticker: StickerInfo? = null,
     ) : Payload()
 
     /** Lesebestätigung. Zustellbestätigungen laufen über die Umschlag-Quittung (DONE). */
@@ -1178,6 +1184,28 @@ data class ViewOnceMedia(
     val audioDurationMs: Int = 0,
     /** Video: nur das Manifest, die Blöcke kommen P2P. */
     val file: FileOffer? = null,
+)
+
+/**
+ * Angaben zu einem Sticker ([Payload.Message.sticker]); das Medium selbst reist wie ein Foto bzw. als Datei-Angebot.
+ * Alles außer dem Kennzeichen ist optional – Empfänger prüfen und rechnen [id] selbst nach (data.Stickers.accept).
+ */
+@Serializable
+data class StickerInfo(
+    /** SHA-256 des Mediums (WebP bzw. Lottie-JSON) als Hex, zugleich die Sticker-ID; null = dem Absender unbekannt (Gateway). */
+    val id: String? = null,
+    /** Emoji(s), die der Sticker ausdrückt (Suche, Chatliste „😀 Sticker“); null = keins. */
+    val emoji: String? = null,
+    /** Animiert (animiertes WebP bzw. Lottie). */
+    val animated: Boolean = false,
+    /** Lottie aus einem Netz (Telegram .tgs, WhatsApp .was): Datei-Angebot mit application/x-lottie+json, Standbild als Vorschau. */
+    val lottie: Boolean = false,
+    /** Sticker-Paket: ID, Name und Ersteller, wie der Absender sie kennt. */
+    val packId: String? = null,
+    val packName: String? = null,
+    val publisher: String? = null,
+    /** Beschreibung für Screenreader bzw. als Ersatztext (WhatsApp „accessibilityLabel“, Name eines Discord-Stickers); null = keine. */
+    val label: String? = null,
 )
 
 @Serializable

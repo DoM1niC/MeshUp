@@ -39,6 +39,7 @@ import eu.threedns.meshup.mesh.protocol.Payload
 import eu.threedns.meshup.mesh.protocol.PollInfo
 import eu.threedns.meshup.mesh.protocol.PresenceSignal
 import eu.threedns.meshup.mesh.protocol.SignedDeviceList
+import eu.threedns.meshup.mesh.protocol.StickerInfo
 import eu.threedns.meshup.mesh.protocol.TypingSignal
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
@@ -462,6 +463,23 @@ class GatewayVectorsTest {
         val albumPart = Payload.Message("m-5", t0, image = byteArrayOf(-1, -40, -1, -39), imageWidth = 1600, imageHeight = 1200, album = AlbumInfo("8f6e2c1a-4b3d-4e5f-9a8b-7c6d5e4f3a2b", 0, 3, 1))
         add(payload("net-send-album-photo", Payload.NetSend("!c:bridge.meshup.invalid", "m-5", Codec.encodePayload(albumPart))))
         add(payload("msg-net-album", Payload.Message("\$album1:bridge.meshup.invalid", t0, file = remoteOffer, album = AlbumInfo("5f0c2a9e7d4b41e3a8c6b0d2e9f17a35", 1, 2))))
+        // Bridge-Link 1.16 (sticker.v1): Sticker aus MeshUp (WebP im Umschlag, mit Paket und Beschreibung) und aus dem Netz
+        // (Lottie als Datei-Angebot, Text nur für ältere Versionen).
+        val sticker = Payload.Message(
+            "m-6", t0, image = byteArrayOf(82, 73, 70, 70, 4, 0, 0, 0, 87, 69, 66, 80), imageWidth = 512, imageHeight = 512,
+            sticker = StickerInfo(id = "ab".repeat(32), emoji = "😀", packId = "p-1", packName = "Meine Sticker", publisher = "Erika", label = "Lachendes Gesicht"),
+        )
+        add(payload("msg-sticker", sticker))
+        add(payload("net-send-sticker", Payload.NetSend("!c:bridge.meshup.invalid", "m-6", Codec.encodePayload(sticker))))
+        add(
+            payload(
+                "msg-net-sticker-lottie",
+                Payload.Message(
+                    "\$lottie:bridge.meshup.invalid", t0, text = "Sticker", file = remoteOffer.copy(name = "sticker.json", mime = "application/x-lottie+json"),
+                    sticker = StickerInfo(emoji = "🐘", animated = true, lottie = true),
+                ),
+            ),
+        )
         // Bridge-Link 1.9 (call.v1): wie das Gateway die Anrufe aus den Bridge-Vektoren weitergibt – erstes Ereignis eines
         // Anrufs mit Hinweis für ältere Versionen, späteres ohne.
         add(

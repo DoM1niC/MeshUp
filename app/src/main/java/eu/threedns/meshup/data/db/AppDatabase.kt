@@ -10,7 +10,7 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 
 /** Aktuelle Schemaversion – auch für die Kontoübertragung (neuere Backups ablehnen). */
-const val DB_VERSION = 38
+const val DB_VERSION = 40
 
 /**
  * 11 → 12: Likes für Status (story_views.liked und likedAt). Von Hand statt als AutoMigration: nur zwei
@@ -384,6 +384,32 @@ val MIGRATION_SCHEDULED_MEDIA = Migration(37, 38) { connection ->
     connection.execSQL("ALTER TABLE `scheduled_messages` ADD COLUMN `media` TEXT")
 }
 
+/**
+ * 39 → 40: Sticker – an der Nachricht ihre Angaben (messages.sticker, data.Stickers als JSON) und die Sticker auf diesem Gerät
+ * (stickers: Favoriten, zuletzt benutzt; sticker_packs und sticker_pack_items: eigene Pakete, siehe data.StickerStore). Eine
+ * neue Spalte ohne Wert und neue, leere Tabellen; in sich geschlossen, damit sie sich beim Zusammenführen umnummerieren lässt
+ * (StickerMigrationTest vergleicht mit den Schema-Dateien).
+ */
+val MIGRATION_STICKERS = Migration(39, 40) { connection ->
+    connection.execSQL("ALTER TABLE `messages` ADD COLUMN `sticker` TEXT")
+    connection.execSQL(
+        "CREATE TABLE IF NOT EXISTS `stickers` (`id` TEXT NOT NULL, `mime` TEXT NOT NULL, `width` INTEGER NOT NULL, `height` INTEGER NOT NULL, " +
+            "`size` INTEGER NOT NULL, `animated` INTEGER NOT NULL DEFAULT 0, `emoji` TEXT, `favoriteAt` INTEGER NOT NULL DEFAULT 0, " +
+            "`usedAt` INTEGER NOT NULL DEFAULT 0, `addedAt` INTEGER NOT NULL, `packId` TEXT, `packName` TEXT, `publisher` TEXT, PRIMARY KEY(`id`))",
+    )
+    connection.execSQL("CREATE INDEX IF NOT EXISTS `index_stickers_usedAt` ON `stickers` (`usedAt`)")
+    connection.execSQL("CREATE INDEX IF NOT EXISTS `index_stickers_favoriteAt` ON `stickers` (`favoriteAt`)")
+    connection.execSQL(
+        "CREATE TABLE IF NOT EXISTS `sticker_packs` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `publisher` TEXT, " +
+            "`position` INTEGER NOT NULL DEFAULT 0, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+    )
+    connection.execSQL(
+        "CREATE TABLE IF NOT EXISTS `sticker_pack_items` (`packId` TEXT NOT NULL, `stickerId` TEXT NOT NULL, " +
+            "`position` INTEGER NOT NULL DEFAULT 0, `addedAt` INTEGER NOT NULL, PRIMARY KEY(`packId`, `stickerId`))",
+    )
+    connection.execSQL("CREATE INDEX IF NOT EXISTS `index_sticker_pack_items_stickerId` ON `sticker_pack_items` (`stickerId`)")
+}
+
 @Database(
     entities = [
         ContactEntity::class,
@@ -422,6 +448,9 @@ val MIGRATION_SCHEDULED_MEDIA = Migration(37, 38) { connection ->
         ExtContactEntity::class,
         PeerNodesEntity::class,
         GroupTrustEntity::class,
+        StickerEntity::class,
+        StickerPackEntity::class,
+        StickerPackItemEntity::class,
     ],
     version = DB_VERSION,
     exportSchema = true,
@@ -451,6 +480,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun pseudonymDevices(): PseudonymDeviceDao
     abstract fun net(): NetDao
     abstract fun peerNodes(): PeerNodeDao
+    abstract fun stickers(): StickerDao
 
     companion object {
         fun create(context: Context): AppDatabase =
@@ -463,6 +493,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_NET_CHAT_STATE, MIGRATION_NET_MEMBER_JOINED, MIGRATION_STORY_NET_LINKS, MIGRATION_STORY_LINKS,
                     MIGRATION_VIDEO_NOTES, MIGRATION_MENTIONS, MIGRATION_NET_MEMBER_COUNT, MIGRATION_STORY_NO_SAVE, MIGRATION_STORY_MENTIONS,
                     MIGRATION_GIF, MIGRATION_PEER_NODES, MIGRATION_INDEXES, MIGRATION_GROUP_TRUST, MIGRATION_SCHEDULED_MEDIA,
+                    MIGRATION_STICKERS,
                 )
                 .build()
     }

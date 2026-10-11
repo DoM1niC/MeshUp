@@ -36,6 +36,8 @@ data class ChatListRow(
     val lastRadio: Boolean? = null,
     /** Letzte Nachricht ist eine Videonotiz. */
     val lastVideoNote: Boolean? = null,
+    /** Letzte Nachricht ist ein Sticker (MessageEntity.sticker, JSON) – „😀 Sticker“ statt „Foto“. */
+    val lastSticker: String? = null,
     /** Gruppen und Broadcast-Listen: Zahl der Mitglieder bzw. Empfänger (für „3 Empfänger“). */
     val memberCount: Int = 0,
     /** Ungelesene Nachricht, in der ich erwähnt bin (persönlich oder „@alle“) – „@“ in der Chatliste wie bei WhatsApp. */
@@ -70,6 +72,8 @@ data class MessageRow(
     val replyFileId: String? = null,
     /** Zitierte Nachricht ist eine Videonotiz – „Videonotiz“ mit rundem Vorschaubild statt des Dateinamens. */
     val replyVideoNote: Boolean? = null,
+    /** Zitierte Nachricht ist ein Sticker (MessageEntity.sticker) – „Sticker“ statt „Foto“. */
+    val replySticker: String? = null,
 )
 
 /** Standort für die Karte: Nachricht mit Namen und Profilbild des Absenders. */
@@ -227,7 +231,7 @@ internal const val CHAT_LIST =
           COALESCE(sc.alias, NULLIF(sc.name, ''), NULLIF(gm.name, ''), xs.name) AS lastSenderName,
           COALESCE(NULLIF(p.name, ''), xp.name) AS peerName, p.alias AS peerAlias, COALESCE(p.avatarPath, xp.avatarPath) AS peerAvatar, p.saved AS peerSaved,
           f.name AS lastFileName, f.mime AS lastFileMime, f.fileId AS lastFileId, (f.complete OR f.own) AS lastFileReady, f.size AS lastFileSize,
-          m.viewOnce AS lastViewOnce, m.radio AS lastRadio, m.videoNote AS lastVideoNote,
+          m.viewOnce AS lastViewOnce, m.radio AS lastRadio, m.videoNote AS lastVideoNote, m.sticker AS lastSticker,
           (SELECT COUNT(*) FROM group_members bm WHERE bm.groupId = c.id) AS memberCount,
           EXISTS (SELECT 1 FROM messages um WHERE um.conversationId = c.id AND um.mentionsMe = 1 AND um.read = 0 AND um.outgoing = 0 AND um.deleted = 0) AS unreadMention
         FROM conversations c
@@ -426,7 +430,7 @@ interface MessageDao {
           r.text AS replyText, r.kind AS replyKind, r.senderKey AS replySenderKey, r.outgoing AS replyOutgoing,
           r.deleted AS replyDeleted, r.mediaPath AS replyMediaPath,
           COALESCE(rc.alias, NULLIF(rc.name, ''), NULLIF(rgm.name, ''), rxc.name) AS replySenderName, r.viewOnce AS replyViewOnce,
-          r.fileId AS replyFileId, r.videoNote AS replyVideoNote
+          r.fileId AS replyFileId, r.videoNote AS replyVideoNote, r.sticker AS replySticker
         FROM messages m
         LEFT JOIN contacts sc ON sc.`key` = m.senderKey
         LEFT JOIN group_members gm ON gm.groupId = m.conversationId AND gm.memberKey = m.senderKey
@@ -450,7 +454,7 @@ interface MessageDao {
           r.text AS replyText, r.kind AS replyKind, r.senderKey AS replySenderKey, r.outgoing AS replyOutgoing,
           r.deleted AS replyDeleted, r.mediaPath AS replyMediaPath,
           COALESCE(rc.alias, NULLIF(rc.name, ''), NULLIF(rgm.name, ''), rxc.name) AS replySenderName, r.viewOnce AS replyViewOnce,
-          r.fileId AS replyFileId, r.videoNote AS replyVideoNote
+          r.fileId AS replyFileId, r.videoNote AS replyVideoNote, r.sticker AS replySticker
         FROM messages m
         LEFT JOIN contacts sc ON sc.`key` = m.senderKey
         LEFT JOIN group_members gm ON gm.groupId = m.conversationId AND gm.memberKey = m.senderKey
@@ -687,11 +691,11 @@ interface MessageDao {
     @Query("SELECT id FROM messages WHERE conversationId = :conversationId ORDER BY timestamp DESC LIMIT 1")
     suspend fun latestId(conversationId: String): String?
 
-    @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND kind = 1 AND deleted = 0 AND viewOnce = 0 AND mediaPath IS NOT NULL ORDER BY timestamp DESC")
+    @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND kind = 1 AND deleted = 0 AND viewOnce = 0 AND sticker IS NULL AND mediaPath IS NOT NULL ORDER BY timestamp DESC")
     fun observeMedia(conversationId: String): Flow<List<MessageEntity>>
 
     /** Fotos, Videos und Dokumente eines Chats (für „Medien, Links und Doks"); nie „Einmal ansehen“. */
-    @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND deleted = 0 AND viewOnce = 0 AND (kind = 1 OR kind = 5 OR linkUrl IS NOT NULL) ORDER BY timestamp DESC")
+    @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND deleted = 0 AND viewOnce = 0 AND sticker IS NULL AND (kind = 1 OR kind = 5 OR linkUrl IS NOT NULL) ORDER BY timestamp DESC")
     fun observeMediaLinksDocs(conversationId: String): Flow<List<MessageEntity>>
 
     /**
@@ -708,7 +712,7 @@ interface MessageDao {
           r.text AS replyText, r.kind AS replyKind, r.senderKey AS replySenderKey, r.outgoing AS replyOutgoing,
           r.deleted AS replyDeleted, r.mediaPath AS replyMediaPath,
           COALESCE(rc.alias, NULLIF(rc.name, ''), NULLIF(rgm.name, ''), rxc.name) AS replySenderName, r.viewOnce AS replyViewOnce,
-          r.fileId AS replyFileId, r.videoNote AS replyVideoNote
+          r.fileId AS replyFileId, r.videoNote AS replyVideoNote, r.sticker AS replySticker
         FROM messages m
         LEFT JOIN files f ON f.fileId = m.fileId
         LEFT JOIN contacts sc ON sc.`key` = m.senderKey
@@ -718,7 +722,7 @@ interface MessageDao {
         LEFT JOIN group_members rgm ON rgm.groupId = m.conversationId AND rgm.memberKey = r.senderKey
         LEFT JOIN ext_contacts xc ON xc.id = m.senderKey
         LEFT JOIN ext_contacts rxc ON rxc.id = r.senderKey
-        WHERE m.conversationId = :conversationId AND m.deleted = 0 AND m.viewOnce = 0
+        WHERE m.conversationId = :conversationId AND m.deleted = 0 AND m.viewOnce = 0 AND m.sticker IS NULL
           AND CASE :tab
             WHEN 0 THEN m.kind = 1 OR (m.kind = 5 AND (f.mime GLOB 'image/*' OR f.mime GLOB 'video/*'))
             WHEN 1 THEN m.kind = 5 AND NOT COALESCE(f.mime GLOB 'image/*' OR f.mime GLOB 'video/*', 0)
@@ -741,13 +745,14 @@ interface MessageDao {
           COUNT(*) AS total
         FROM messages m
         LEFT JOIN files f ON f.fileId = m.fileId
-        WHERE m.conversationId = :conversationId AND m.deleted = 0 AND m.viewOnce = 0 AND (m.kind = 1 OR m.kind = 5 OR m.linkUrl IS NOT NULL)
+        WHERE m.conversationId = :conversationId AND m.deleted = 0 AND m.viewOnce = 0 AND m.sticker IS NULL
+          AND (m.kind = 1 OR m.kind = 5 OR m.linkUrl IS NOT NULL)
         """,
     )
     suspend fun galleryCounts(conversationId: String): GalleryCounts
 
     /** Zahl neben „Medien, Links und Doks“ (wie [GalleryCounts.total]) – ohne die Nachrichten zu laden. */
-    @Query("SELECT COUNT(*) FROM messages WHERE conversationId = :conversationId AND deleted = 0 AND viewOnce = 0 AND (kind = 1 OR kind = 5 OR linkUrl IS NOT NULL)")
+    @Query("SELECT COUNT(*) FROM messages WHERE conversationId = :conversationId AND deleted = 0 AND viewOnce = 0 AND sticker IS NULL AND (kind = 1 OR kind = 5 OR linkUrl IS NOT NULL)")
     fun observeGalleryTotal(conversationId: String): Flow<Int>
 
     /**
@@ -755,7 +760,7 @@ interface MessageDao {
      * derselben Auswahl wie [observeMediaLinksDocs] – statt alle zu laden.
      */
     @Query(
-        "SELECT * FROM messages WHERE conversationId = :conversationId AND deleted = 0 AND viewOnce = 0 " +
+        "SELECT * FROM messages WHERE conversationId = :conversationId AND deleted = 0 AND viewOnce = 0 AND sticker IS NULL " +
             "AND (kind = 1 OR (kind = 5 AND mediaPath IS NOT NULL)) ORDER BY timestamp DESC LIMIT :limit",
     )
     fun observeMediaStrip(conversationId: String, limit: Int): Flow<List<MessageEntity>>
@@ -801,7 +806,7 @@ interface MessageDao {
     @Query(
         """
         SELECT m.*, f.mime AS fileMime FROM messages m LEFT JOIN files f ON f.fileId = m.fileId
-        WHERE m.conversationId = :conversationId AND m.deleted = 0 AND m.viewOnce = 0
+        WHERE m.conversationId = :conversationId AND m.deleted = 0 AND m.viewOnce = 0 AND m.sticker IS NULL
           AND ((m.kind = 1 AND m.mediaPath IS NOT NULL) OR (m.kind = 5 AND (f.mime LIKE 'video/%' OR f.mime LIKE 'image/%')))
         ORDER BY m.timestamp ASC
         """,
