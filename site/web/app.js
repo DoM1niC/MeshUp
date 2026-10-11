@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+a80289d5 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+5e6e9fe2 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -3218,7 +3218,7 @@
         if (typeof module === "object" && module.exports) module.exports = api;
         else root.MeshPhoneCompat = api;
       })(globalThis, () => {
-        const API_LEVEL = 30;
+        const API_LEVEL = 31;
         const NEEDED = 3;
         const UPDATE_URL = "https://git.3dns.eu/dom1nic/meshup/releases/tag/nightly";
         const LEVEL_2 = "around upload sendMedia sendVoice poll vote edit delete forward retry info votes reactors typing chatSet clearChat deleteChat chatInfo contacts startChat block createGroup group fileInfo fileChunk download search stories storyMedia storySeen storyReply storyPost storyDelete storyViews";
@@ -3240,6 +3240,7 @@
         const LEVEL_26 = "memberInfo";
         const LEVEL_27 = "netLogins netLoginStart netLoginSubmit netLoginClose";
         const LEVEL_30 = "scheduleMedia";
+        const LEVEL_31 = "contactRequest";
         const REQUEST_LEVEL = Object.freeze(
           Object.fromEntries([
             ...LEVEL_2.split(" ").map((t2) => [t2, 2]),
@@ -3260,7 +3261,8 @@
             ...LEVEL_24.split(" ").map((t2) => [t2, 24]),
             ...LEVEL_26.split(" ").map((t2) => [t2, 26]),
             ...LEVEL_27.split(" ").map((t2) => [t2, 27]),
-            ...LEVEL_30.split(" ").map((t2) => [t2, 30])
+            ...LEVEL_30.split(" ").map((t2) => [t2, 30]),
+            ...LEVEL_31.split(" ").map((t2) => [t2, 31])
           ])
         );
         const FEATURE_LEVEL = Object.freeze({
@@ -3317,7 +3319,9 @@
           // Erwähnungen in der Bildunterschrift des Sendedialogs: mentions an den Teilen von „sendMedia“ (nur ein Feld).
           captionMentions: 29,
           // Fotos, Videos und Dateien planen: „Senden planen“ im Sendedialog („scheduleMedia“), geplante Medien in der Liste.
-          scheduleMedia: 30
+          scheduleMedia: 30,
+          // Kontaktanfrage an ein Gruppenmitglied, das kein gespeicherter Kontakt ist („contactRequest“, request in „chatInfo“).
+          contactRequest: 31
         });
         function levelOf(hello) {
           const api = Number(hello?.api);
@@ -5891,7 +5895,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+a80289d5" : "dev";
+  var VERSION = true ? "0.1.0+5e6e9fe2" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -6637,6 +6641,11 @@
     view_info: 'View info',
     member_message: 'Message',
     member_info_none: 'Your phone has no further info about this person.',
+    // Kontaktanfrage aus einer Gruppe heraus (Stufe 31, mentionsuggest.js)
+    contact_request_send: 'Send contact request',
+    contact_request_sent: 'Contact request sent to {name}',
+    contact_request_already: '{name} is already in your contacts',
+    contact_request_message: 'Send message',
     rename_broadcast: 'Change list name',
     broadcast_name_auto: 'Leave it empty and the list is called “{name}”.',
     delete_broadcast: 'Delete broadcast list',
@@ -7604,6 +7613,11 @@
     view_info: 'Info anzeigen',
     member_message: 'Nachricht',
     member_info_none: 'Zu dieser Person hat das Handy keine weiteren Infos.',
+    // Kontaktanfrage aus einer Gruppe heraus (Stufe 31, mentionsuggest.js)
+    contact_request_send: 'Kontaktanfrage senden',
+    contact_request_sent: 'Kontaktanfrage an {name} gesendet',
+    contact_request_already: '{name} ist schon in deinen Kontakten',
+    contact_request_message: 'Nachricht schreiben',
     rename_broadcast: 'Listennamen ändern',
     broadcast_name_auto: 'Bleibt das Feld leer, heißt die Liste „{name}“.',
     delete_broadcast: 'Broadcast-Liste löschen',
@@ -8584,6 +8598,12 @@
  *      sie zum Zeitpunkt wie ein „sendMedia“. Geplante Nachrichten tragen bei Medien media {viewOnce, parts: [{kind, name,
  *      mime, size, caption}], thumbId} (Vorschaubild per „avatar“) und als text die erste Bildunterschrift; „scheduledEdit“
  *      nimmt dafür captions (je Teil). Ältere Handys: „Senden planen“ nur für Text aus dem Eingabefeld.
+ *  31  Kontaktanfrage aus einer Gruppe heraus wie in der App: „chatInfo“ einer MeshUp-Gruppe nennt je Mitglied request (kein
+ *      gespeicherter Kontakt, dem man eine Anfrage schicken kann – nicht ich, nicht anonym, nicht blockiert, ich dort nicht als
+ *      Pseudonym), „memberInfo“ ebenso; „contactRequest“ {chat, member} → {sent} speichert das Mitglied als Kontakt und stellt
+ *      sich vor, mit der Gruppe als Herkunft (sent: false = war schon gespeichert). Ein Klick auf eine Erwähnung bzw. auf Name
+ *      oder Bild am Absender zeigt dann eine Karte mit „Kontaktanfrage senden“, „Nachricht schreiben“ und „Kontaktinfo“
+ *      (mentionsuggest.js). Ältere Handys: wie bisher gleich die Info zum Mitglied
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -8593,7 +8613,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 30;
+  const API_LEVEL = 31;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -8621,6 +8641,7 @@
   const LEVEL_26 = 'memberInfo';
   const LEVEL_27 = 'netLogins netLoginStart netLoginSubmit netLoginClose';
   const LEVEL_30 = 'scheduleMedia';
+  const LEVEL_31 = 'contactRequest';
 
   /** Anfrage → nötige Stufe; was hier fehlt, gibt es seit Stufe 1. */
   const REQUEST_LEVEL = Object.freeze(
@@ -8644,6 +8665,7 @@
       ...LEVEL_26.split(' ').map((t) => [t, 26]),
       ...LEVEL_27.split(' ').map((t) => [t, 27]),
       ...LEVEL_30.split(' ').map((t) => [t, 30]),
+      ...LEVEL_31.split(' ').map((t) => [t, 31]),
     ]),
   );
 
@@ -8703,6 +8725,8 @@
     captionMentions: 29,
     // Fotos, Videos und Dateien planen: „Senden planen“ im Sendedialog („scheduleMedia“), geplante Medien in der Liste.
     scheduleMedia: 30,
+    // Kontaktanfrage an ein Gruppenmitglied, das kein gespeicherter Kontakt ist („contactRequest“, request in „chatInfo“).
+    contactRequest: 31,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */
@@ -11084,7 +11108,7 @@ window.addEventListener('resize', () => hideEmojiSuggest());
 
 // ---- src/renderer/mentionsuggest.js ----
 'use strict';
-/* global MeshMentions, h, t, api, avatar, toast, canUse, insertIntoField, openMemberInfo, S */
+/* global MeshMentions, h, t, api, avatar, toast, canUse, insertIntoField, openMemberInfo, openMemberChat, renderPanel, S, icon, closeFloating, placeNear, errorText */
 
 /*
  * Erwähnungen in Gruppen am Computer und im Browser – wie in der App (Funktionsstufe 21 des Handys, Regeln in mentions.js):
@@ -11099,6 +11123,10 @@ window.addEventListener('resize', () => hideEmojiSuggest());
  *    nicht), Esc schließt, Klick übernimmt. Die Mitglieder kommen aus „chatInfo“ (mentionName = so steht es im Text).
  *  - Ein Klick auf eine Erwähnung in einer Blase öffnet die Info zur Person in der Leiste rechts (Stufe 26, wie in der App;
  *    ältere Handys: ihren Chat samt Info über „mentionChat“), ebenso ein Klick auf Name bzw. Bild am Absender.
+ *  - Ist die Person in einer MeshUp-Gruppe kein gespeicherter Kontakt (Stufe 31, request aus „chatInfo“ – das Handy
+ *    entscheidet nach data/ContactRequests.kt), steht stattdessen eine Karte an der Stelle wie das Blatt in der App: Bild,
+ *    Name, „Nicht in deinen Kontakten“ und „Kontaktanfrage senden“ („contactRequest“), „Nachricht schreiben“ („mentionChat“),
+ *    „Kontaktinfo“ (die Info rechts). Ältere Handys: wie bisher gleich die Info.
  */
 
 /** Offene Liste (höchstens eine): Feld, Einträge, Auswahl, Suche; dismissed = mit Esc geschlossen für dieses „@“. */
@@ -11122,7 +11150,17 @@ function loadMentionPeople(chat) {
     .then((info) => {
       const people = (info.members || [])
         .filter((m) => m.key)
-        .map((m) => ({ id: m.key, mentionName: m.mentionName || m.name, name: m.name || m.mentionName, detail: m.detail ?? null, avatarId: m.avatarId ?? null, me: !!m.me, anonymous: !!m.anonymous }));
+        .map((m) => ({
+          id: m.key,
+          mentionName: m.mentionName || m.name,
+          name: m.name || m.mentionName,
+          detail: m.detail ?? null,
+          avatarId: m.avatarId ?? null,
+          me: !!m.me,
+          anonymous: !!m.anonymous,
+          // Stufe 31: kein gespeicherter Kontakt – Klick bietet „Kontaktanfrage senden“ an.
+          request: !!m.request,
+        }));
       mentionPeopleCache.set(chat, { at: Date.now(), people });
       return people;
     })
@@ -11326,30 +11364,100 @@ function attachMentionSuggest(field, { box = null, chat = () => null, blocked = 
   field.addEventListener('blur', () => mentionSuggest.field === field && hideMentionSuggest());
 }
 
-/** Erwähnung in einer Blase angeklickt (nur, wenn das Handy sie als „open“ meldet): Info zur Person, name = so steht sie im Text. */
-function openMention(id, name = '') {
+/** Stufe 31: Muss vor der Info erst die Mitgliederliste da sein (ob „Kontaktanfrage senden“ kommt)? Nur in MeshUp-Gruppen. */
+function waitsForRequest(chat) {
+  return canUse('contactRequest') && !mentionPeopleNow(chat) && !S.chats.find((c) => c.id === chat)?.network;
+}
+
+/**
+ * Erwähnung in einer Blase angeklickt (nur, wenn das Handy sie als „open“ meldet): Info zur Person bzw. – kein gespeicherter
+ * Kontakt (Stufe 31) – die Karte mit „Kontaktanfrage senden“ an der Erwähnung (anchor); name = so steht sie im Text.
+ */
+async function openMention(id, name = '', anchor = null) {
   const chat = S.open;
   if (!chat || !id || !canUse('mentions')) return;
-  const p = mentionPeopleNow(chat)?.find((x) => x.id === id);
+  const people = waitsForRequest(chat) ? await loadMentionPeople(chat) : mentionPeopleNow(chat);
+  if (S.open !== chat) return;
+  const p = people?.find((x) => x.id === id);
+  if (p?.request && canUse('contactRequest')) return contactRequestCard(chat, p, anchor);
   openMemberInfo(chat, { key: id, name: p?.name || name, avatarId: p?.avatarId ?? null });
 }
 
 /**
  * Name bzw. Bild am Absender in einer Gruppe angeklickt: Info zum Mitglied – sofort, ohne auf die Mitgliederliste zu warten
- * (das Handy entscheidet). Ist die Liste schon da (Vorschläge nach „@“), bleiben ich und anonyme Mitglieder gleich ohne;
- * Ausgetretene einer MeshUp-Gruppe auch. In Netz-Gruppen fehlen Absender oft in der gekürzten Liste großer Gruppen –
- * dort öffnet der Klick trotzdem.
+ * (das Handy entscheidet); ab Stufe 31 wartet eine MeshUp-Gruppe auf sie, weil ein Mitglied ohne gespeicherten Kontakt
+ * erst die Karte mit „Kontaktanfrage senden“ bekommt. Ist die Liste da (Vorschläge nach „@“), bleiben ich und anonyme
+ * Mitglieder gleich ohne; Ausgetretene einer MeshUp-Gruppe auch. In Netz-Gruppen fehlen Absender oft in der gekürzten Liste
+ * großer Gruppen – dort öffnet der Klick trotzdem.
  */
-function openSenderInfo(key, messageId) {
+async function openSenderInfo(key, messageId, anchor = null) {
   const chat = S.open;
   if (!chat || !key) return;
-  const people = mentionPeopleNow(chat);
+  const people = waitsForRequest(chat) ? await loadMentionPeople(chat) : mentionPeopleNow(chat);
+  if (S.open !== chat) return;
   const p = people?.find((x) => x.id === key);
   if (p && (p.me || p.anonymous)) return;
   if (people && !p && !S.chats.find((c) => c.id === chat)?.network) return;
   if (!people) loadMentionPeople(chat);
+  if (p?.request && canUse('contactRequest')) return contactRequestCard(chat, p, anchor);
   const m = S.msgs.find((x) => x.id === messageId);
   openMemberInfo(chat, { key, name: p?.name || m?.sender || '', avatarId: p?.avatarId ?? m?.senderAvatarId ?? null });
+}
+
+/**
+ * Stufe 31: Kontaktanfrage an Mitglied p ({id, name}) der Gruppe chat („contactRequest“) – danach ein Hinweis, und ist gerade
+ * seine Info offen, steht sie neu da (ohne „Nicht in deinen Kontakten“).
+ */
+async function sendContactRequest(chat, p) {
+  try {
+    const r = await api.rpc('contactRequest', { chat, member: p.id });
+    // Danach ist die Person gespeichert: die Liste (mit request) beim nächsten Klick neu holen.
+    mentionPeopleCache.delete(chat);
+    toast(t(r?.sent === false ? 'contact_request_already' : 'contact_request_sent', { name: p.name }));
+    if (S.panel === 'member' && S.member?.key === p.id && S.open === chat) renderPanel();
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
+
+/**
+ * Stufe 31: Karte zu Mitglied p der Gruppe chat, das kein gespeicherter Kontakt ist – wie das Blatt in der App
+ * (ContactRequestSheet): Bild, Name, „Nicht in deinen Kontakten“, darunter „Kontaktanfrage senden“ (hervorgehoben),
+ * „Nachricht schreiben“ und „Kontaktinfo“. Steht an der angeklickten Stelle (anchor), sonst mittig.
+ */
+function contactRequestCard(chat, p, anchor = null) {
+  closeFloating();
+  const mm = { key: p.id, name: p.name, avatarId: p.avatarId ?? null };
+  const item = (iconName, label, run, cls = '') =>
+    h(
+      'button',
+      {
+        class: cls,
+        role: 'menuitem',
+        onclick: () => {
+          closeFloating();
+          run();
+        },
+      },
+      icon(iconName),
+      h('span', {}, label),
+    );
+  const card = h(
+    'div',
+    { class: 'menu with-icons contact-request', role: 'menu', 'aria-label': p.name },
+    h(
+      'div',
+      { class: 'cr-head' },
+      avatar(p.avatarId, 44, p.name, p.id),
+      h('div', { class: 'cr-body' }, h('div', { class: 'cr-name' }, p.name), h('div', { class: 'cr-sub' }, t('not_in_contacts'))),
+    ),
+    item('personAdd', t('contact_request_send'), () => sendContactRequest(chat, p), 'primary'),
+    item('chat', t('contact_request_message'), () => openMemberChat({ id: chat }, mm)),
+    item('info', t('contact_info'), () => openMemberInfo(chat, mm)),
+  );
+  const middle = { left: window.innerWidth / 2, top: window.innerHeight / 2, bottom: window.innerHeight / 2, width: 0, height: 0 };
+  placeNear(card, anchor?.isConnected ? anchor : middle, false);
+  card.querySelector('button')?.focus();
 }
 
 // Klick daneben schließt die Liste (auch wenn das Feld dabei verschwindet).
@@ -16724,7 +16832,8 @@ function pollDialog() {
 /* global api, S, h, icon, t, toast, errorText, closeFloating, placeNear, dialog, avatar, currentChat, openChat, renderSidebar, MeshMotion,
    renderMessages, renderMain, fmtTime, chatTime, overlayRoot, loadAvatar, pickAndSend, KIND, b64ToBlob, loadMedia, scrollToMessage, duration,
    renderStarredPanel, renderScheduledPanel, pauseVideos, renderMessageInfoPanel, infoTitle, MeshTextFormat, attachEmojiSuggest,
-   MeshStoryMedia, MeshEmoticons, fromFileList, MeshMemberSearch, canUse, storyTargetsDialog, mediaBytes, stamp, startCall, callsAvailable, callBusy */
+   MeshStoryMedia, MeshEmoticons, fromFileList, MeshMemberSearch, canUse, storyTargetsDialog, mediaBytes, stamp, startCall, callsAvailable, callBusy,
+   sendContactRequest */
 
 /*
  * Alles rund um die Chats: Menü im Chatkopf, Info-Leiste rechts (Kontakt, Gruppe mit Mitgliedern
@@ -17491,10 +17600,31 @@ function memberInfoEl(m, info) {
         h('div', { class: 'info-badges' }, info.verified ? h('span', { class: 'chip ok' }, icon('check'), t('verified')) : null, !info.saved ? h('span', { class: 'chip' }, t('not_in_contacts')) : null),
         pills,
       );
+  // Stufe 31: kein gespeicherter Kontakt, den man aus der Gruppe heraus anfragen kann – wie „Kontaktanfrage senden“ in der App.
+  const request =
+    !net && info.request && canUse('contactRequest')
+      ? h(
+          'div',
+          { class: 'info-card' },
+          h(
+            'button',
+            {
+              class: 'info-action accent',
+              onclick: (e) => {
+                e.currentTarget.disabled = true;
+                sendContactRequest(m.chat, { id: m.key, name });
+              },
+            },
+            icon('personAdd'),
+            h('span', {}, t('contact_request_send')),
+          ),
+        )
+      : null;
   return h(
     'div',
     { class: 'panel-body member-info', 'data-key': m.key },
     hero,
+    request,
     info.about
       ? h(
           'div',
@@ -24472,6 +24602,7 @@ const ICONS = {
   bridge: 'M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1zM8 13h8v-2H8v2zm9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1s-1.39 3.1-3.1 3.1h-4V17h4c2.76 0 5-2.24 5-5s-2.24-5-5-5z',
   group: 'M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z',
   person: 'M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z',
+  personAdd: 'M15 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm-9-2V7H4v3H1v2h3v3h2v-3h3v-2H6zm9 4c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z',
   phone: 'M15.5 1h-8A2.5 2.5 0 0 0 5 3.5v17A2.5 2.5 0 0 0 7.5 23h8a2.5 2.5 0 0 0 2.5-2.5v-17A2.5 2.5 0 0 0 15.5 1zm-4 21c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm4.5-4H7V4h9v14z',
   wifi: 'M1 9l2 2c4.97-4.97 13.03-4.97 18 0l2-2C16.93 2.93 7.08 2.93 1 9zm8 8 3 3 3-3a4.24 4.24 0 0 0-6 0zm-4-4 2 2a7.07 7.07 0 0 1 10 0l2-2C15.14 9.14 8.87 9.14 5 13z',
   attach: 'M16.5 6v11.5c0 2.21-1.79 4-4 4s-4-1.79-4-4V5a2.5 2.5 0 0 1 5 0v10.5c0 .55-.45 1-1 1s-1-.45-1-1V6H10v9.5a2.5 2.5 0 0 0 5 0V5c0-2.21-1.79-4-4-4S7 2.79 7 5v12.5c0 3.04 2.46 5.5 5.5 5.5s5.5-2.46 5.5-5.5V6h-1.5z',
@@ -26000,14 +26131,14 @@ function onMessagesClick(e) {
   const sender = e.target.closest('[data-member]');
   if (sender) {
     e.stopPropagation();
-    openSenderInfo(sender.dataset.member, sender.closest('.msg')?.dataset.id);
+    openSenderInfo(sender.dataset.member, sender.closest('.msg')?.dataset.id, sender);
     return;
   }
   // Erwähnung angeklickt: Info zur Person (mentionsuggest.js).
   const mention = e.target.closest('.mention[role="link"]');
   if (mention) {
     e.stopPropagation();
-    openMention(mention.dataset.mention, mention.textContent.replace(/^@/, ''));
+    openMention(mention.dataset.mention, mention.textContent.replace(/^@/, ''), mention);
     return;
   }
   // Uhr bzw. Häkchen an einer noch nicht zugestellten Nachricht: warum (Nachrichteninfo rechts).
