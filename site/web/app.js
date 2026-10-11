@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+2a452b7a – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+99eab113 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -5078,9 +5078,20 @@
           this.save();
           return had;
         }
+        /**
+         * Nichts mehr schreiben – beim Abmelden und wenn ein anderer Tab übernommen hat. Ein Speichern, das noch in den 300 ms
+         * wartet (oder eins, das die Oberfläche danach noch auslöst), schrieb die Entwürfe sonst zurück in den localStorage.
+         */
+        discard() {
+          clearTimeout(this.timer);
+          this.closed = true;
+          super.clear();
+        }
         save() {
           clearTimeout(this.timer);
+          if (this.closed) return;
           this.timer = setTimeout(() => {
+            if (this.closed) return;
             try {
               localStorage.setItem(DRAFTS_KEY, JSON.stringify([...this.entries()].slice(-200)));
             } catch {
@@ -5567,6 +5578,7 @@
           this.closeChatNotes();
           if (session) await Promise.race([new Promise((resolve) => session.once("close", resolve)), sleep(2500)]);
           this.shutdown();
+          this.drafts.discard();
           this.local.clear();
           this.cache.clear();
           await WebStore.wipe();
@@ -5899,7 +5911,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+2a452b7a" : "dev";
+  var VERSION = true ? "0.1.0+99eab113" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -5984,6 +5996,7 @@
     });
     tabs.onTakenOver = () => {
       client.shutdown();
+      client.drafts.discard();
       cover({ title: t("web_other_tab_title"), text: t("web_other_tab_text"), button: t("web_use_here"), onClick: () => location.reload() });
     };
     client.on("state", (st) => {
