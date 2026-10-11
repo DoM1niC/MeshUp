@@ -189,7 +189,7 @@ einem Tablet oder am Computer zeigen. Verlassen der Seite bricht den Vorgang ab
   Bridge das Medium erst holt, wenn ein Gerät es annimmt; `FileTransfers` prüft dann jeden Block über den AEAD-Tag
   (`registerIncoming(verifyByKey)`) und rechnet die Prüfsummen nach, sobald die Datei da ist (weiterleitbar).
   Bilder ohne Vorschaubild (etwa aus dem Verlauf, wenn die Bridge keins hatte) bekommen eine, sobald sie geladen
-  sind. Animierte Sticker (Lottie) bleiben eine Beschreibung.
+  sind. Sticker – auch animierte und Lottie – kommen als Sticker, siehe [Sticker](#sticker).
 - **Sofort oder auf Abruf:** Einstellung „Medien sofort laden“ unter Verbundene Netze, Standard wie in
   MeshUp-Chats (bis 50 MB von selbst). Aus: erst auf Antippen – bis dahin holt auch die Bridge nichts von WhatsApp.
   Der Verlauf lädt nie von selbst.
@@ -198,6 +198,36 @@ einem Tablet oder am Computer zeigen. Verlassen der Seite bricht den Vorgang ab
 - **Senden:** wie in MeshUp-Chats vorbereitet (Qualität aus dem Sendedialog, Videos umkodiert, lange
   Sprachnachrichten als Datei) und als `NetSend` mit dem gewohnten `Message`-Payload; Datei-Angebote holt sich das
   Gateway mit dem Datei-Protokoll von diesem Gerät. „Einmal ansehen“ gibt es in Netz-Chats nicht.
+
+## Sticker
+
+Bridge-Link 1.1 (`NetContent.sticker`, `media.kind: sticker`), seit 1.16 mit Feature `sticker.v1`: Angaben in
+`stickerMeta` (`emoji`, `packId`, `packName`, `publisher`, `animated`, `lottie`), Lottie als entpacktes JSON und in den
+Fähigkeiten des Chats `caps.stickerSend`. In der App ist ein Sticker eine Nachricht mit `Message.sticker` (`StickerInfo`:
+`id` = SHA-256 des Mediums als Hex, `emoji`, `animated`, `lottie`, `packId`, `packName`, `publisher`); das Medium reist wie
+ein Foto in `image` bzw. als Datei-Angebot in `file`. Ältere Apps überlesen `sticker` und zeigen ein Foto bzw. eine Datei.
+
+- **Empfangen:** WebP-Sticker (auch PNG/JPEG, statisch und animiert) bis 600 KiB legt das Gateway wie Bilder in die
+  Nachricht (mit Maßen), dazu `sticker` mit `id` (SHA-256 der Bytes), Emoji und Paket aus `stickerMeta` und `animated`
+  (aus `stickerMeta`, sonst am WebP erkannt: VP8X mit Animations-Bit). Ohne Text – auch wenn das Netz das Emoji als Text
+  schickt (es wird dann zum Emoji des Stickers). Größer, zu groß für den Umschlag oder im Verlauf: Datei-Angebot (`image/webp`,
+  mit Vorschaubild) mit `sticker`; `id` nur, wenn das Gateway die Bytes schon hatte, sonst null (die App rechnet nach).
+- **Lottie** (Telegram .tgs, WhatsApp .was – von einer Bridge mit `sticker.v1` als `application/x-lottie+json`, entpackt,
+  das Standbild in `media.thumb`): immer ein Datei-Angebot „sticker.json“ (`application/x-lottie+json`) mit dem Standbild
+  als Vorschau, `sticker.lottie` und `animated`, Text „Sticker“ – ältere Apps sähen sonst nur eine Datei; die neue App
+  blendet den Text bei Stickern aus. Über 2 MiB: Beschreibung.
+- **Rückfälle:** Lottie in alten Formaten (ohne `sticker.v1`: `video/lottie+json`, `application/was`, gzip) und Sticker
+  ohne Größe im Verlauf kommen als Beschreibung „😀 Sticker“ bzw. „Sticker“ – so auch im Kompatibilitätsmodus. Sticker als
+  Video (WebM) oder GIF kommen wie andere Medien, ohne `sticker`. Das Gateway liest tolerant: `sticker` auch als Objekt mit
+  den Angaben, `emojis` als Liste, Pakete als `pack {id, name, publisher}`, IDs auch als Zahl; fehlt `stickerMeta`, ist es
+  ein Sticker ohne Emoji und Paket.
+- **Senden:** Ein Sticker aus MeshUp (`Message.sticker`, WebP in `image` bzw. als Datei-Angebot) geht als `sticker: true`
+  mit `media.kind: sticker`, `image/webp`, 512 × 512, ohne Text an die Bridge; Antwort, Weiterleitung und Timer bleiben. Kann
+  die Bridge `sticker.v1`, gehen Emoji, Paket, Ersteller und `animated` als `stickerMeta` mit. Ob das Netz bzw. der Chat
+  Sticker nimmt, entscheidet die Bridge (`caps.stickerSend`, vom Gateway unverändert an die App gereicht); sonst schickt sie
+  ein Bild. Lottie-Sticker (weitergeleitet aus einem Netz) lehnt das Gateway ab (`unsupported`); ein Sticker, der kein WebP
+  ist, geht als Foto. Die anderen eigenen Geräte bekommen im Echo den Sticker, wie das Gerät ihn schickte (dieselbe Datei,
+  dieselbe `id`) – auch wenn das Netz ein Bild bekam.
 
 ## Standort, Karten, Umfragen
 
@@ -224,8 +254,7 @@ Bridge-Link 1.3 (Feature `rich.v1`, P7). Was die App aus einem Netz bekommt, sie
   ausgeblendet. Stimmen tragen im Netz die IDs der Antworten (bei WhatsApp der SHA-256 des Textes); das Gateway
   merkt sich die IDs je Umfrage und übersetzt in den Index der Antwort (`Payload.Vote`) und zurück.
 - Kontakte und Termine bietet das Anhänge-Blatt nur an, wenn die Bridge `rich.v1` meldet (`NetHello.features`);
-  Standort und Umfragen nach den Fähigkeiten des Chats (`location_message`, `poll`). Sticker senden gibt es nicht
-  (MeshUp hat keine Sticker-Auswahl).
+  Standort und Umfragen nach den Fähigkeiten des Chats (`location_message`, `poll`). Sticker: siehe [Sticker](#sticker).
 
 ## Verlauf
 
@@ -367,6 +396,6 @@ Einzelchat mit ihm.
 
 ## Was noch fehlt
 
-Communities, Gruppenverwaltung, Kontakte zusammenführen, Sticker senden (P7), Optionen der Bridge und QR-Login am
+Communities, Gruppenverwaltung, Kontakte zusammenführen, Optionen der Bridge und QR-Login am
 Computer (P8). Nicht möglich: eigenen Live-Standort senden, laufende Positionen eines Live-Standorts empfangen
 (WhatsApp schickt sie nicht an verknüpfte Geräte), Umfragen mit Laufzeit.

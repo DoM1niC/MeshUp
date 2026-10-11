@@ -393,6 +393,16 @@ Weitere Schalter im Kopf von `src/gateway/main.js` (auch als `MESHUP_GATEWAY_<NA
   `net.send` mit der URI. GIF, WebM und QuickTime gehen nur als Video, wenn die Bridge ffmpeg meldet, sonst als Datei.
   Das Echo an die anderen eigenen Geräte trägt das Original (dieselbe Datei). Profil- und Gruppenbilder holt die App
   mit `NetCommand avatar` (Antwort mit Base64), das Gateway hält sie ebenfalls im Speicher.
+  **Sticker** (Bridge-Link 1.1 `NetContent.sticker`/`media.kind: sticker`, seit 1.16 `sticker.v1` mit `stickerMeta` und
+  Lottie) kommen als `Payload.Message.sticker` (`StickerInfo`) an: WebP (auch PNG/JPEG) wie Bilder inline, ohne Text,
+  mit `id` = SHA-256 der Bytes und `animated` aus `stickerMeta`, sonst am WebP erkannt (VP8X, Bit 0x02); zu groß bzw. im
+  Verlauf als Angebot mit `sticker` (`id` nur, wenn das Gateway die Bytes schon hatte). Lottie (`application/x-lottie+json`,
+  entpackt) wird immer ein Angebot „sticker.json“ bis 2 MiB mit dem Standbild aus `media.thumb` und Text „Sticker“ für
+  ältere Apps; alte Formate (`video/lottie+json`, `application/was`, gzip) bleiben die Beschreibung „😀 Sticker“. Gelesen
+  wird tolerant (`sticker` auch als Objekt, `emojis` als Liste, `pack {id, name}`, Zahlen-IDs). Sticker der Geräte (WebP
+  in `image` bzw. als Angebot) gehen als `sticker: true` mit `media.kind: sticker`, 512 × 512, ohne Text, mit
+  `sticker.v1` samt `stickerMeta` (Emoji, Paket, Ersteller, animiert); Lottie lehnt das Gateway ab. Ob der Chat Sticker
+  nimmt, entscheidet die Bridge (`caps.stickerSend`, das Gateway reicht die Fähigkeiten unverändert an die App).
 - **Verlauf:** `net.backfill` still und in Umschläge geteilt; nichts darin wird sofort geholt. Den Fortschritt
   („12 von 40 Chats“) bekommen verbundene Geräte als `NetSync`, nach 20 s ohne neuen Verlauf mit `active: false`.
 - **Status (P6, Bridge-Link 1.2):** Status der Kontakte kommen im Status-Chat (`NetChat` mit `kind: status`) als
