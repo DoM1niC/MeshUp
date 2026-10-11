@@ -184,6 +184,8 @@ async function main() {
   const files = new DemoFiles();
   files.add('vid-1', { ...video, name: 'Status_vid-1.mp4', audio: true });
   files.add('vid-light', { ...light.video, name: 'Status_vid-light.mp4', audio: true });
+  // Kommt langsam vom Handy: Der Betrachter ist zu, bevor es da ist (darf dann nicht im Hintergrund spielen).
+  files.add('vid-slow', { ...video, name: 'Status_vid-slow.mp4', audio: true, delayMs: 1500 });
 
   const now = Date.now();
   const min = 60000;
@@ -193,6 +195,7 @@ async function main() {
     story('vid-1', { kind: 1, video: true, hasMedia: true, w: video.w, h: video.h, ms: video.ms, text: 'Abendrunde im Park 🌳', created: now - 50 * min }),
     story('img-1', { kind: 0, hasMedia: true, w: 320, h: 180, text: 'Am See', created: now - 40 * min }),
     story('txt-1', { kind: 2, text: 'Wer hat Lust auf *Kino* heute Abend? 🍿', background: '#7B47B8', created: now - 30 * min }),
+    story('vid-slow', { kind: 1, video: true, hasMedia: true, w: video.w, h: video.h, ms: video.ms, text: 'Langsam', created: now - 5 * min }),
   ];
   // Helles: weißes Foto, fast weißes Video, Textstatus aus WhatsApp auf Weiß und Gelb – und eigene mit Aufrufen.
   const mia = 'b2'.repeat(32);
@@ -426,6 +429,34 @@ async function main() {
     check('… ein Klick schaltet den Ton ein', s.muted === false && s.pressed === 'false' && s.stored === 'on' && s.playing, JSON.stringify(s));
     await page.eval('HTMLMediaElement.prototype.play = window.__play');
     await page.key('Escape');
+
+    // ------------------------------------------------------------ Geschlossen heißt still
+    // Ein Video, das erst nach dem Schließen vom Handy kommt, und „Pause aus“ beim Verlassen des Antwortfelds während des
+    // Schließens spielten früher unsichtbar im Hintergrund (losgelöstes <video>).
+    await page.eval(`(() => {
+      window.__detached = 0;
+      window.__play2 = HTMLMediaElement.prototype.play;
+      HTMLMediaElement.prototype.play = function () {
+        if (!this.isConnected) window.__detached++;
+        return window.__play2.call(this);
+      };
+    })()`);
+    await page.eval(`openStoryViewer('${lucas}', 'vid-slow')`);
+    await sleep(400);
+    await page.key('Escape');
+    await sleep(6000);
+    let quiet = await page.eval(`({ detached: window.__detached, viewer: !!document.querySelector('.story-viewer:not(.leaving)') })`);
+    check('Status zu, bevor das Video vom Handy da ist: es spielt nicht im Hintergrund', quiet.detached === 0 && !quiet.viewer, JSON.stringify(quiet));
+    await open('vid-1');
+    await waitFor('Video läuft wieder', async () => ((await state()).playing ? true : null), 15000);
+    await page.eval("document.querySelector('.story-viewer .sv-reply input')?.focus()");
+    await page.key('Escape');
+    await sleep(300);
+    if (await page.eval("!!document.querySelector('.story-viewer:not(.leaving)')")) await page.key('Escape');
+    await sleep(1500);
+    quiet = await page.eval(`({ detached: window.__detached, viewer: !!document.querySelector('.story-viewer:not(.leaving)') })`);
+    check('… und nach dem Schließen aus dem Antwortfeld heraus ebenso', quiet.detached === 0 && !quiet.viewer, JSON.stringify(quiet));
+    await page.eval('HTMLMediaElement.prototype.play = window.__play2');
 
     // ------------------------------------------------------------ Helles: Bedienelemente bleiben lesbar
     // Farben und Schatten, wie sie berechnet ankommen; Helligkeit als relative Leuchtdichte (0 schwarz … 1 weiß).

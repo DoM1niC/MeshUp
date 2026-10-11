@@ -1974,6 +1974,9 @@ function openStoryViewer(authorKey, storyId = null) {
   let elapsed = 0;
   let length = STORY_SHOW_MS;
   let paused = false;
+  // Geschlossen: Nichts darf mehr abspielen – ein Video, das erst danach vom Handy kommt, oder „Pause aus“ beim Verlassen
+  // des Antwortfelds spielten sonst unsichtbar im Hintergrund weiter.
+  let closed = false;
   // Das Bild eines Foto-Status kommt noch vom Handy: Die Zeit steht still (showStoryImage).
   let loading = false;
   // Was den Status sonst noch anhält, wie in der App: das Menü ⋮, die Rückfrage „Stummschalten?“ und die Suche nach dem
@@ -2024,11 +2027,12 @@ function openStoryViewer(authorKey, storyId = null) {
   const onFocus = () => resumeAfterLink();
 
   function close() {
+    closed = true;
     keepScreenAwake(false);
     window.removeEventListener('focus', onFocus);
     resized.disconnect();
     clearInterval(timer);
-    overlay.querySelector('video')?.pause();
+    stopVideos();
     document.querySelector('.menu.sv-menu')?.remove();
     overlay.remove();
     document.removeEventListener('keydown', onKey, true);
@@ -2125,13 +2129,14 @@ function openStoryViewer(authorKey, storyId = null) {
     MeshStoryMedia.saveSound(storage, soundChoice);
     if (video) {
       video.muted = soundChoice;
-      if (!soundChoice && !paused && video.paused) video.play().catch(() => {});
+      if (!soundChoice && !paused && video.paused && !closed && video.isConnected) video.play().catch(() => {});
     }
     paintSound();
   }
 
   /** Abspielen mit dem gewählten Ton; sperrt der Browser Ton ohne Klick (Autoplay), stumm – ein Klick aufs Symbol schaltet ihn ein. */
   function playVideo(video) {
+    if (closed || !video.isConnected) return;
     video.muted = MeshStoryMedia.startMuted(soundChoice);
     paintSound();
     video.play().catch((e) => {
@@ -2178,7 +2183,7 @@ function openStoryViewer(authorKey, storyId = null) {
       video?.pause();
     } else {
       started = performance.now();
-      video?.play().catch(() => {});
+      if (!closed && video?.isConnected) video.play().catch(() => {});
     }
   }
 
@@ -2365,9 +2370,18 @@ function openStoryViewer(authorKey, storyId = null) {
     if (next?.kind === STORY_KIND.IMAGE) loadStoryMedia(next).catch(() => {});
   }
 
+  /** Alle Videos des Betrachters anhalten und entladen (ohne Quelle lädt und spielt nichts mehr, auch losgelöst). */
+  function stopVideos() {
+    for (const v of overlay.querySelectorAll('video')) {
+      v.pause();
+      v.removeAttribute('src');
+      v.load();
+    }
+  }
+
   function show() {
     clearInterval(timer);
-    overlay.querySelector('video')?.pause();
+    stopVideos();
     const a = authors[ai];
     const s = a.stories[si];
     elapsed = 0;
@@ -2471,7 +2485,7 @@ function openStoryViewer(authorKey, storyId = null) {
       stage.replaceChildren(wait);
       api.mediaFile({ story: s.id }, storyVideoName(s))
         .then(({ url }) => {
-          if (authors[ai]?.stories[si] !== s) return;
+          if (closed || authors[ai]?.stories[si] !== s || !stage.isConnected) return;
           const v = h('video', { src: url, playsinline: true });
           v.onended = () => step(1);
           stage.replaceChildren(v);
