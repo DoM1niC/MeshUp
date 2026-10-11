@@ -234,6 +234,12 @@ class StoriesViewModel(private val c: AppContainer) : ViewModel() {
         onResult(id)
     }
 
+    /** Chat mit einem Betrachter des eigenen Status [storyId] öffnen („Gesehen von“); [onResult] mit der Chat-ID oder null. */
+    fun chatForViewer(storyId: String, viewerKey: String, onResult: (String?) -> Unit) = viewModelScope.launch {
+        val id = runCatching { c.repository.chatForViewer(storyId, viewerKey) }.onFailure { Log.w("Stories", "Chat zum Betrachter", it) }.getOrNull()
+        onResult(id)
+    }
+
     // Status aus einem anderen Netz (P6): ChatRepository schickt die Antwort mit Status-Zitat über die Bridge.
     fun reply(story: StoryEntity, text: String, onDone: (Boolean) -> Unit) = viewModelScope.launch {
         val sent = runCatching { c.repository.sendStoryReply(story.authorKey, story.id, text) }.onFailure { Log.w("Stories", "Antwort auf Status", it) }.getOrNull()

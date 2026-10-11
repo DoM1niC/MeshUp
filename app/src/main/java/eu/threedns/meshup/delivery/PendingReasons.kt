@@ -49,6 +49,9 @@ sealed interface PendingReason {
     /** Ein Gerät des Empfängers ist verbunden – die Nachricht geht gerade raus. */
     data class Connected(val via: TransportKind) : PendingReason
 
+    /** Im Postfach seines Mesh-Nodes abgelegt (mesh.Mailbox); kommt an, sobald sich sein Handy dort meldet. */
+    data object InMailbox : PendingReason
+
     /** Per Push geweckt (um [at]); kommt an, sobald sich sein Handy meldet. */
     data class Woken(val at: Long) : PendingReason
 
@@ -80,6 +83,7 @@ sealed interface PendingReason {
         /** Name für den Computer (DesktopApi, desktop/src/renderer/delivery.js). */
         fun key(r: PendingReason): String = when (r) {
             is Connected -> "connected"
+            InMailbox -> "mailbox"
             is Woken -> "woken"
             Waking -> "waking"
             NodeConnecting -> "nodeConnecting"
@@ -92,14 +96,15 @@ sealed interface PendingReason {
 
         private fun rank(r: PendingReason): Int = when (r) {
             is Connected -> 0
-            is Woken -> 1
-            Waking -> 2
-            NodeConnecting -> 3
-            NotWakeable -> 4
-            NodeUnreachable -> 5
-            NodesOff -> 6
-            NoInternet -> 7
-            Expired -> 8
+            InMailbox -> 1
+            is Woken -> 2
+            Waking -> 3
+            NodeConnecting -> 4
+            NotWakeable -> 5
+            NodeUnreachable -> 6
+            NodesOff -> 7
+            NoInternet -> 8
+            Expired -> 9
         }
     }
 }
@@ -195,6 +200,7 @@ object DeliveryTexts {
     /** Grund für [name]; [now] für „vor 3 Min.“. */
     fun reason(reason: PendingReason, name: String, now: Long, texts: TextSource = AppTexts): String = when (reason) {
         is PendingReason.Connected -> texts.get(R.string.delivery_reason_connected, via(reason.via, texts))
+        PendingReason.InMailbox -> texts.get(R.string.delivery_reason_mailbox, name)
         is PendingReason.Woken -> texts.get(R.string.delivery_reason_woken, name, ago(now - reason.at, texts))
         PendingReason.Waking -> texts.get(R.string.delivery_reason_waking, name)
         PendingReason.NodeConnecting -> texts.get(R.string.delivery_reason_node_connecting)

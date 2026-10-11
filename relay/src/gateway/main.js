@@ -11,7 +11,7 @@
  *   notify <Text>    Nachricht an alle Geräte des Besitzers (weckt), etwa vor einer Wartung
  *
  * Schalter (oder Umgebung MESHUP_GATEWAY_<NAME>):
- *   --data <dir>            Zustandsverzeichnis (Standard ./data-gateway; systemd: /var/lib/meshup-gateway)
+ *   --data <dir>            Zustandsverzeichnis (Standard ./data-gateway; auf messenger: /opt/meshup-gateway/data)
  *   --node <host:port,…>    Mesh-Node(s) (Standard mesh-node1.3xd.eu:47480)
  *   --listen <host:port>    zusätzlich LAN-Verbindungen annehmen (Standard aus)
  *   --advertise <a,…>       Adressen im Kopplungslink (Standard: die Nodes und --listen)

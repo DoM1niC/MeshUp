@@ -270,8 +270,11 @@ interface ConversationDao {
     )
     fun observeShortcutRows(): Flow<List<ShortcutRow>>
 
-    /** Welche der Chats [ids] die Chatliste ([observeList]) zeigt – etwa für den Computer (Anrufliste, Medien eines Chats). */
-    @Query("SELECT c.id FROM conversations c WHERE c.id IN (:ids) AND (" + LISTED_CHAT + ")")
+    /**
+     * Welche der Chats [ids] die Chatliste ([observeList]) zeigt und nicht gesperrt sind (data.ChatLocks) – für den Computer
+     * (Anrufliste, Medien eines Chats), der gesperrte Chats nicht kennt.
+     */
+    @Query("SELECT c.id FROM conversations c WHERE c.id IN (:ids) AND c.locked = 0 AND (" + LISTED_CHAT + ")")
     suspend fun listedIds(ids: List<String>): List<String>
 
     @Query("SELECT * FROM conversations WHERE id = :id")
@@ -296,8 +299,24 @@ interface ConversationDao {
     )
     suspend fun unreadTotal(): Int
 
-    @Query("SELECT COUNT(*) FROM conversations WHERE unreadCount > 0")
+    /**
+     * Ungelesene, nicht gesperrte Chats (Zahl am Reiter „Chats“) – gesperrte zählen nur am Eintrag
+     * „Gesperrte Chats“, der nichts verrät, solange sie ausgeblendet sind.
+     */
+    @Query("SELECT COUNT(*) FROM conversations WHERE unreadCount > 0 AND locked = 0")
     fun observeUnreadChats(): Flow<Int>
+
+    /**
+     * Wie [unreadTotal], nur in gesperrten Chats – für die gemeinsame Benachrichtigung ohne Absender und Inhalt
+     * (notifications.LockedNotifications).
+     */
+    @Query(
+        """
+        SELECT COUNT(*) FROM conversations c CROSS JOIN messages m ON m.conversationId = c.id AND m.read = 0
+        WHERE c.locked = 1 AND c.muted = 0 AND m.outgoing = 0 AND m.deleted = 0 AND m.kind != 2
+        """,
+    )
+    suspend fun unreadLockedTotal(): Int
 
     @Upsert
     suspend fun upsert(conversation: ConversationEntity)
@@ -336,6 +355,29 @@ interface ConversationDao {
 
     @Query("UPDATE conversations SET favorite = :favorite WHERE id = :id")
     suspend fun setFavorite(id: String, favorite: Boolean)
+
+    // ---------------------------------------------------------------- Chats sperren (data.ChatLocks)
+
+    @Query("UPDATE conversations SET locked = :locked WHERE id = :id")
+    suspend fun setLocked(id: String, locked: Boolean)
+
+    /**
+     * Ist dieser Chat gesperrt? null = es gibt ihn (noch) nicht. Wer einen Chat zeigt oder aus der App hinausgibt (Export,
+     * Teilen, Computer), fragt hier – und lässt ihn vorher entsperren (data.ChatLocks.isLocked).
+     */
+    @Query("SELECT locked FROM conversations WHERE id = :id")
+    suspend fun isLocked(id: String): Boolean?
+
+    /** Wie [isLocked] als Flow – für die Sperre vor dem Chat (ui.chatlock.ChatLockGate). */
+    @Query("SELECT locked FROM conversations WHERE id = :id")
+    fun observeLocked(id: String): Flow<Boolean?>
+
+    /** IDs aller gesperrten Chats. */
+    @Query("SELECT id FROM conversations WHERE locked = 1")
+    suspend fun lockedIds(): List<String>
+
+    @Query("SELECT id FROM conversations WHERE locked = 1")
+    fun observeLockedIds(): Flow<List<String>>
 
     /** Gruppen, in denen [key] Mitglied ist (für „Gemeinsame Gruppen"). */
     @Query("SELECT c.* FROM conversations c INNER JOIN group_members m ON m.groupId = c.id WHERE m.memberKey = :key AND c.type = 1 AND c.active = 1 ORDER BY c.lastActivity DESC")
@@ -562,7 +604,7 @@ interface MessageDao {
     @Query("UPDATE messages SET starredAt = :at WHERE id IN (:ids)")
     suspend fun setStarred(ids: List<String>, at: Long)
 
-    /** Markierte Nachrichten aller Chats ([conversationId] null) oder eines Chats, neueste zuerst. */
+    /** Markierte Nachrichten aller Chats ([conversationId] null, ohne gesperrte) oder eines Chats, neueste zuerst. */
     @Query(
         """
         SELECT m.*,
@@ -579,6 +621,7 @@ interface MessageDao {
         LEFT JOIN contacts p ON p.`key` = c.peerKey
         LEFT JOIN files f ON f.fileId = m.fileId
         WHERE m.starredAt > 0 AND m.deleted = 0 AND (:conversationId IS NULL OR m.conversationId = :conversationId)
+          AND (:conversationId IS NOT NULL OR c.locked = 0)
         ORDER BY m.timestamp DESC
         """,
     )
@@ -830,8 +873,8 @@ interface MessageDao {
 
     /**
      * Live-Standorte aus allen Chats, die nach [since] noch liefen: eigene und solche, die andere
-     * mit mir geteilt haben. Ohne gelöschte, ohne blockierte Absender und ohne Gruppen, die man
-     * verlassen hat. Neueste Position zuerst.
+     * mit mir geteilt haben. Ohne gelöschte, ohne blockierte Absender, ohne Gruppen, die man
+     * verlassen hat, und ohne gesperrte Chats (data.ChatLocks). Neueste Position zuerst.
      */
     @Query(
         """
@@ -843,7 +886,7 @@ interface MessageDao {
         WHERE m.kind = 6 AND m.deleted = 0 AND m.liveUntil > :since
           AND m.latitude IS NOT NULL AND m.longitude IS NOT NULL
           AND (m.outgoing = 1 OR COALESCE(sc.blocked, 0) = 0)
-          AND (c.type = 0 OR c.active = 1)
+          AND (c.type = 0 OR c.active = 1) AND c.locked = 0
         ORDER BY m.locationUpdatedAt DESC
         """,
     )
@@ -914,6 +957,7 @@ interface MessageDao {
     @Query("SELECT COUNT(*) FROM messages WHERE conversationId = :conversationId AND timestamp > (SELECT timestamp FROM messages WHERE id = :id)")
     suspend fun newerThan(conversationId: String, id: String): Int
 
+    /** Suche in allen Chats außer den gesperrten (data.ChatLocks) – höchstens 100 Treffer, neueste zuerst. */
     @Query(
         """
         SELECT m.id, m.conversationId, m.text, m.kind, m.timestamp, m.outgoing, c.title, c.type, p.name AS peerName, p.alias AS peerAlias,
@@ -921,7 +965,7 @@ interface MessageDao {
         FROM messages m
         INNER JOIN conversations c ON c.id = m.conversationId
         LEFT JOIN contacts p ON p.`key` = c.peerKey
-        WHERE m.deleted = 0 AND """ + TEXT_MATCH + """
+        WHERE m.deleted = 0 AND c.locked = 0 AND """ + TEXT_MATCH + """
         ORDER BY m.timestamp DESC LIMIT 100
         """,
     )
@@ -929,7 +973,7 @@ interface MessageDao {
 
     /**
      * Fertige bzw. eigene .vcf- und .ics-Dateien (nach Endung bzw. Typ grob vorgewählt, bis [maxBytes]) – für die Suche
-     * nach den Namen bzw. dem Titel darin (data.CardFileSearch); [conversationId] null = alle Chats. Neueste zuerst.
+     * nach den Namen bzw. dem Titel darin (data.CardFileSearch); [conversationId] null = alle Chats außer den gesperrten. Neueste zuerst.
      */
     @Query(
         """
@@ -941,7 +985,7 @@ interface MessageDao {
         INNER JOIN conversations c ON c.id = m.conversationId
         LEFT JOIN contacts p ON p.`key` = c.peerKey
         WHERE m.deleted = 0 AND m.kind = 5 AND m.viewOnce = 0 AND (f.complete = 1 OR f.own = 1) AND f.size BETWEEN 1 AND :maxBytes
-          AND (:conversationId IS NULL OR m.conversationId = :conversationId)
+          AND (:conversationId IS NULL OR m.conversationId = :conversationId) AND (:conversationId IS NOT NULL OR c.locked = 0)
           AND (LOWER(f.name) LIKE '%.vcf' OR LOWER(f.name) LIKE '%.vcard' OR LOWER(f.name) LIKE '%.ics' OR LOWER(f.name) LIKE '%.ical'
             OR LOWER(f.name) LIKE '%.icalendar' OR LOWER(f.mime) LIKE '%vcard%' OR LOWER(f.mime) LIKE '%calendar%'
             OR LOWER(f.mime) LIKE '%ics%' OR LOWER(f.mime) LIKE 'text/directory%')
@@ -1529,6 +1573,14 @@ interface PeerNodeDao {
     @Upsert
     suspend fun upsert(row: PeerNodesEntity)
 
+    /** Postfächer eines Geräts (mesh.Mailbox) – nur in einer vorhandenen Zeile. */
+    @Query("UPDATE peer_nodes SET mailboxes = :mailboxes WHERE `key` = :key")
+    suspend fun setMailboxes(key: String, mailboxes: String?)
+
+    /** Geräte, deren Postfach wir kennen (mesh.Mailbox). */
+    @Query("SELECT `key` FROM peer_nodes WHERE mailboxes IS NOT NULL AND mailboxes != '[]'")
+    suspend fun keysWithMailboxes(): List<String>
+
     @Query("DELETE FROM peer_nodes WHERE `key` = :key")
     suspend fun delete(key: String)
 }
@@ -1583,6 +1635,24 @@ interface EnvelopeDao {
     @Query("UPDATE envelopes SET transmitted = 1 WHERE id = :id")
     suspend fun markTransmitted(id: String)
 
+    /**
+     * Postfach (mesh.Mailbox): eigene Umschläge an [devices] (Geräte, deren Postfach wir kennen), die noch im Postfach eines
+     * Mesh-Nodes abgelegt werden dürfen – ohne Status (die gehen an viele zugleich und wecken nie), ohne die großen Daten, die
+     * ältesten zuerst. Nur an diese Geräte: Sonst füllten Umschläge an Kontakte ohne Postfach (ältere Versionen) die Liste.
+     * „+storedAt“: sortiert nach dem abdeckenden Index statt über (own, storedAt, size) – der läse für jede Zeile die Daten mit.
+     */
+    @Query(
+        "SELECT id, COALESCE(deviceKey, recipientKey) AS device, recipientKey, messageId, storedAt FROM envelopes " +
+            "WHERE own = 1 AND mailbox = 0 AND recipientKey IS NOT NULL AND expiresAt > :now " +
+            "AND (messageId IS NULL OR messageId NOT LIKE 'story:%') AND COALESCE(deviceKey, recipientKey) IN (:devices) " +
+            "ORDER BY +storedAt LIMIT :limit",
+    )
+    suspend fun mailboxCandidates(now: Long, devices: List<String>, limit: Int): List<MailboxCandidate>
+
+    /** Postfach-Stand eines eigenen Umschlags setzen (mesh.MailboxState). */
+    @Query("UPDATE envelopes SET mailbox = :state WHERE id = :id")
+    suspend fun setMailbox(id: String, state: Int)
+
     @Query("DELETE FROM envelopes WHERE id = :id")
     suspend fun delete(id: String)
 
@@ -1613,12 +1683,14 @@ interface EnvelopeDao {
      * per Push, und es wird kein Tunnel über einen Mesh-Node angefragt. Mehrgeräte: je Gerät (deviceKey), ohne
      * Angabe das Konto selbst (D0 = A, ältere Umschläge). [PendingDevice.receiptOnly]: nur noch Bestätigungen
      * ([eu.threedns.meshup.data.Outbox.RECEIPT_TAG]) – dafür wird ein Tunnel angefragt, geweckt wird niemand (push.WakeWait).
-     * [PendingDevice.latest]: wann der neueste Inhalt (keine Bestätigung) abgelegt wurde – Neues weckt gleich wieder.
+     * Wie Bestätigungen zählen Umschläge im Postfach eines Mesh-Nodes, der den Empfänger selbst weckt (mesh.MailboxState.DEPOSITED):
+     * Für sie weckt die App nicht mehr und bleibt nicht wach. [PendingDevice.latest]: wann der neueste Inhalt (keine Bestätigung)
+     * abgelegt wurde – Neues weckt gleich wieder.
      */
     @Query(
         "SELECT COALESCE(deviceKey, recipientKey) AS device, " +
-            "MIN(CASE WHEN messageId = '" + eu.threedns.meshup.data.Outbox.RECEIPT_TAG + "' THEN 1 ELSE 0 END) AS receiptOnly, " +
-            "MAX(CASE WHEN messageId = '" + eu.threedns.meshup.data.Outbox.RECEIPT_TAG + "' THEN 0 ELSE storedAt END) AS latest " +
+            "MIN(CASE WHEN messageId = '" + eu.threedns.meshup.data.Outbox.RECEIPT_TAG + "' OR mailbox = 1 THEN 1 ELSE 0 END) AS receiptOnly, " +
+            "MAX(CASE WHEN messageId = '" + eu.threedns.meshup.data.Outbox.RECEIPT_TAG + "' OR mailbox = 1 THEN 0 ELSE storedAt END) AS latest " +
             "FROM envelopes WHERE own = 1 AND recipientKey IS NOT NULL " +
             "AND (messageId IS NULL OR messageId NOT LIKE 'story:%') GROUP BY COALESCE(deviceKey, recipientKey)",
     )
@@ -1638,7 +1710,8 @@ interface EnvelopeDao {
     @Query(
         """
         SELECT e.messageId AS messageId, m.conversationId AS conversationId, e.recipientKey AS recipientKey,
-          MIN(e.createdAt) AS createdAt, MIN(e.expiresAt) AS expiresAt, MAX(e.transmitted) AS transmitted
+          MIN(e.createdAt) AS createdAt, MIN(e.expiresAt) AS expiresAt, MAX(e.transmitted) AS transmitted,
+          MAX(e.mailbox IN (1, 2)) AS deposited
         FROM envelopes e INNER JOIN messages m ON m.id = e.messageId
         WHERE e.own = 1 AND e.recipientKey IS NOT NULL AND m.deleted = 0
           AND NOT EXISTS (SELECT 1 FROM receipts r WHERE r.messageId = e.messageId AND r.recipientKey = e.recipientKey AND r.deliveredAt IS NOT NULL)
@@ -1651,7 +1724,8 @@ interface EnvelopeDao {
     @Query(
         """
         SELECT e.messageId AS messageId, m.conversationId AS conversationId, e.recipientKey AS recipientKey,
-          MIN(e.createdAt) AS createdAt, MIN(e.expiresAt) AS expiresAt, MAX(e.transmitted) AS transmitted
+          MIN(e.createdAt) AS createdAt, MIN(e.expiresAt) AS expiresAt, MAX(e.transmitted) AS transmitted,
+          MAX(e.mailbox IN (1, 2)) AS deposited
         FROM envelopes e INNER JOIN messages m ON m.id = e.messageId
         WHERE e.own = 1 AND e.recipientKey IS NOT NULL
           AND (e.messageId = :messageId OR e.messageId IN (SELECT id FROM messages WHERE broadcastId = :messageId))
@@ -1681,6 +1755,17 @@ data class PendingEnvelopeRow(
     val expiresAt: Long,
     /** An mindestens ein Gerät übergeben (an den Empfänger selbst oder zum Weiterreichen). */
     val transmitted: Boolean,
+    /** Im Postfach eines Mesh-Nodes abgelegt (mesh.Mailbox). */
+    val deposited: Boolean = false,
+)
+
+/** Postfach (mesh.Mailbox): ein eigener Umschlag, der noch abgelegt werden darf – an [device] des Kontos [recipientKey]. */
+data class MailboxCandidate(
+    val id: String,
+    val device: String,
+    val recipientKey: String,
+    val messageId: String?,
+    val storedAt: Long,
 )
 
 @Dao

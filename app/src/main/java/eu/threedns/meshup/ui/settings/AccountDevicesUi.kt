@@ -123,18 +123,17 @@ fun startPhonePairing(container: AppContainer, code: PairCode, onNotPrimary: () 
 
 /**
  * Eigene Handys und Tablets unter Verknüpfte Geräte (Mehrgeräte): Name, Art, hinzugefügt am, zuletzt aktiv; antippen
- * zum Umbenennen (nur hier) und Entfernen (am Hauptgerät) bzw. Abmelden (dieses Zweitgerät). Erscheint mit „Mehrgeräte
- * (Vorschau)“ oder sobald das Konto mehr als ein Gerät hat.
+ * zum Umbenennen (nur hier) und Entfernen (am Hauptgerät) bzw. Abmelden (dieses Zweitgerät). Erscheint, sobald das
+ * Konto mehr als ein Gerät hat (bzw. auf einem Zweitgerät).
  */
 @Composable
 fun AccountDevicesSection(snackbar: SnackbarHostState) {
     val container = LocalContainer.current
-    val settings by container.settings.settings.collectAsStateWithLifecycle()
     val local = container.local
     val devices by remember { container.deviceLists.observe(local.accountId) }.collectAsStateWithLifecycle(emptyList())
     val notes by container.ownDeviceNotes.notes.collectAsStateWithLifecycle(emptyMap())
     val peers by container.engine.peers.collectAsStateWithLifecycle()
-    if (!settings.multiDevicePreview && devices.size <= 1 && local.isPrimary) return
+    if (devices.size <= 1 && local.isPrimary) return
     val scope = rememberCoroutineScope()
     var details by remember { mutableStateOf<String?>(null) }
     var rename by remember { mutableStateOf<String?>(null) }
@@ -183,13 +182,13 @@ fun AccountDevicesSection(snackbar: SnackbarHostState) {
             canRemove = local.isPrimary && !d.primary,
             canLeave = self && !local.isPrimary,
             // Phase 8: Ein Handy oder Tablet kann Hauptgerät werden (nicht, solange eine Übertragung offen ist).
-            canMakePrimary = local.isPrimary && !d.primary && !d.desktop && settings.multiDevicePreview && handoverPending.outgoing == null,
+            canMakePrimary = local.isPrimary && !d.primary && !d.desktop && handoverPending.outgoing == null,
             onMakePrimary = {
                 details = null
                 makePrimary = d.key
             },
             // Phase 5b: mit einem verbundenen eigenen Gerät gleich abgleichen, was fehlt (sonst bei jeder Verbindung, höchstens alle paar Stunden).
-            canCatchUp = !self && !d.desktop && d.key in connected && settings.multiDevicePreview,
+            canCatchUp = !self && !d.desktop && d.key in connected,
             onCatchUp = {
                 details = null
                 val label = d.key

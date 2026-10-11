@@ -61,12 +61,31 @@ class PendingReasonsTest {
     fun keysForTheComputer() {
         // Dieselben Namen kennt desktop/src/renderer/delivery.js (REASONS); neue Gründe zeigt der Computer mit dem Text des Handys.
         val all = listOf(
-            PendingReason.Connected(TransportKind.LAN), PendingReason.Woken(1), PendingReason.Waking, PendingReason.NodeConnecting,
+            PendingReason.Connected(TransportKind.LAN), PendingReason.InMailbox, PendingReason.Woken(1), PendingReason.Waking, PendingReason.NodeConnecting,
             PendingReason.NotWakeable, PendingReason.NodeUnreachable, PendingReason.NodesOff, PendingReason.NoInternet, PendingReason.Expired,
         )
         assertEquals(
-            listOf("connected", "woken", "waking", "nodeConnecting", "notWakeable", "nodeUnreachable", "nodesOff", "noInternet", "expired"),
+            listOf("connected", "mailbox", "woken", "waking", "nodeConnecting", "notWakeable", "nodeUnreachable", "nodesOff", "noInternet", "expired"),
             all.map { PendingReason.key(it) },
+        )
+    }
+
+    @Test
+    fun inTheMailboxComesRightAfterConnected() {
+        // Mehrgeräte: Liegt der Umschlag an ein Gerät im Postfach, ist das aussichtsreicher als ein Weckruf ins Leere.
+        assertEquals(PendingReason.InMailbox, PendingReason.best(listOf(PendingReason.Woken(3), PendingReason.InMailbox, PendingReason.NotWakeable)))
+        assertEquals(
+            PendingReason.Connected(TransportKind.RELAY),
+            PendingReason.best(listOf(PendingReason.InMailbox, PendingReason.Connected(TransportKind.RELAY))),
+        )
+        val now = 10 * day
+        assertEquals(
+            "Im Postfach des Mesh-Nodes von Ben abgelegt – kommt an, sobald sich das Handy dort meldet",
+            DeliveryTexts.reason(PendingReason.InMailbox, "Ben", now, de),
+        )
+        assertEquals(
+            "Left in the mesh node mailbox of Ben – arrives as soon as the phone checks in",
+            DeliveryTexts.reason(PendingReason.InMailbox, "Ben", now, en),
         )
     }
 

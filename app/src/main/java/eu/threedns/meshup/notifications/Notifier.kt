@@ -89,6 +89,14 @@ class Notifier(
     /** Gezeigte Reaktion je offener ID – zum stillen Neubauen, wenn das Bild des Reagierenden ankommt. */
     private val reactionsOf = HashMap<Int, ShownReaction>()
 
+    /** Für kleine Nacharbeiten aus nicht-suspendierenden Aufrufen (Zahl der Benachrichtigung gesperrter Chats). */
+    @Volatile
+    private var scope: CoroutineScope? = null
+
+    /** Steht (vermutlich) die Benachrichtigung gesperrter Chats ([LockedNotifications]) – erst dann lohnt das Nachzählen. */
+    @Volatile
+    private var lockedPosted = false
+
     private data class ShownReaction(val reactorKey: String, val emoji: String, val preview: String, val messageId: String, val at: Long)
 
     init {
@@ -114,6 +122,8 @@ class Notifier(
      * still neu bauen ([refreshAvatars]). Kurz warten – der Pfad landet erst nach dem Speichern der Datei in der Datenbank.
      */
     fun start(scope: CoroutineScope) {
+        this.scope = scope
+        lockedPosted = activeIds()?.contains(LockedNotifications.ID) == true
         scope.launch {
             MediaFiles.avatarStored.conflate().collect {
                 delay(AVATAR_SETTLE_MS)
@@ -135,7 +145,7 @@ class Notifier(
         val ready = missing.values.flatten().toSet().filterTo(HashSet()) { NotificationAvatars.ready(avatarPathOf(it), ::avatarFileReady) }
         for (id in NotificationAvatars.due(missing, visible) { it in ready }) {
             val (conversationId, messageIds, reaction) = synchronized(groupLock) { Triple(chatsOf[id], messagesOf[id], reactionsOf[id]) }
-            val conv = conversationId?.let { db.conversations().get(it) } ?: continue
+            val conv = conversationId?.let { db.conversations().get(it) }?.takeIf { !it.locked } ?: continue
             when {
                 id == chatId(conv.id) -> {
                     val list = db.messages().getMany(messageIds.orEmpty()).filter { !it.deleted }.sortedBy { it.timestamp }
@@ -303,6 +313,12 @@ class Notifier(
             postHidden(force)
             return
         }
+        // Gesperrter Chat: „Neue Nachricht“ ohne Absender, Inhalt, Bild und Antworten (LockedNotifications).
+        if (conv.locked) {
+            cancelConversation(conversationId)
+            postLocked(force = force && unread.isNotEmpty(), silent = false)
+            return
+        }
         if (unread.isEmpty() && !force) {
             cancelConversation(conversationId)
             return
@@ -325,6 +341,7 @@ class Notifier(
         }
         val s = settings.settings.value
         if (s.hideNotificationContent) refreshHidden()
+        refreshLocked()
         if (ids == null) {
             removeMembers(listOf(chat, reaction).filter { it in visible })
             return
@@ -336,7 +353,7 @@ class Notifier(
         if (chat !in visible) return
         val conv = db.conversations().get(conversationId)
         // Abgeschaltet oder ohne Inhalt: nichts neu zeigen, nur Gelöschtes entfernen. Stumm: nur, wo ich erwähnt bin.
-        val remaining = if (conv == null || !s.notifications || s.hideNotificationContent) {
+        val remaining = if (conv == null || !s.notifications || s.hideNotificationContent || conv.locked) {
             emptyList()
         } else {
             NotificationRefresh.remaining(
@@ -367,7 +384,7 @@ class Notifier(
             perform(reconcile(), null)
             (chat in groups.members) to messagesOf[chat]
         }
-        val conv = db.conversations().get(conversationId) ?: return
+        val conv = db.conversations().get(conversationId)?.takeIf { !it.locked } ?: return
         // Stumm: Gezeigt werden nur Nachrichten, in denen ich erwähnt bin.
         val unread = MentionNotifications.shown(conv.muted, db.messages().unreadForNotification(conversationId, MAX_MESSAGES)).map { it.id }.reversed()
         when (val action = NotificationRefresh.edited(visible, shownChat, ids.toSet(), unread)) {
@@ -439,7 +456,7 @@ class Notifier(
      */
     suspend fun notifyReplied(conversationId: String) {
         if (!settings.settings.value.notifications || !canPost() || settings.settings.value.hideNotificationContent) return
-        val conv = db.conversations().get(conversationId) ?: return
+        val conv = db.conversations().get(conversationId)?.takeIf { !it.locked } ?: return
         val recent = db.messages().latestForNotification(conversationId, 6).reversed()
         if (recent.isEmpty()) return cancelConversation(conversationId)
         postConversation(conv, recent, null, silent = true)
@@ -665,6 +682,73 @@ class Notifier(
         post(ID_HIDDEN_MESSAGES, notification)
     }
 
+    /**
+     * Gesperrte Chats ([eu.threedns.meshup.data.ChatLocks]): eine gemeinsame Benachrichtigung für alle – „Neue Nachricht“ bzw.
+     * „3 neue Nachrichten“, ohne Absender, Inhalt, Bild, Shortcut und Antworten; Antippen öffnet nur die App. Gezählt werden
+     * ungelesene Nachrichten gesperrter, nicht stummer Chats. [silent]: nur die Zahl auffrischen, ohne erneut zu klingeln.
+     */
+    private suspend fun postLocked(force: Boolean, silent: Boolean) {
+        val count = db.conversations().unreadLockedTotal()
+        if (count == 0 && !force) {
+            manager.cancel(LockedNotifications.ID)
+            lockedPosted = false
+            return
+        }
+        val open = PendingIntent.getActivity(
+            context,
+            LockedNotifications.ID,
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val notification = NotificationCompat.Builder(context, CHANNEL_DIRECT)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(BRAND_COLOR)
+            .setContentTitle(Strings.get(R.string.app_name))
+            .setContentText(LockedNotifications.text(count))
+            .setContentIntent(open)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            // Auch auf dem Sperrbildschirm nur so viel.
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(LockedNotifications.publicVersion(context, CHANNEL_DIRECT, BRAND_COLOR, count))
+            .setAutoCancel(true)
+            .setNumber(count)
+            .setOnlyAlertOnce(silent)
+            .setSilent(silent)
+            // Eigene Gruppe, sonst bündelt Android sie mit der Dienst-Benachrichtigung bzw. den Chats.
+            .setGroup(LockedNotifications.GROUP)
+            .build()
+        post(LockedNotifications.ID, notification)
+        lockedPosted = true
+    }
+
+    /** Benachrichtigung gesperrter Chats: nur die Zahl still anpassen bzw. entfernen – nie zurückholen. */
+    private suspend fun refreshLocked() {
+        if (!lockedPosted) return
+        val visible = activeIds()?.contains(LockedNotifications.ID) == true
+        if (!visible) {
+            lockedPosted = false
+            return
+        }
+        when (NotificationRefresh.hidden(true, db.conversations().unreadLockedTotal())) {
+            NotificationRefresh.Action.Keep -> Unit
+            NotificationRefresh.Action.Remove -> {
+                manager.cancel(LockedNotifications.ID)
+                lockedPosted = false
+            }
+            is NotificationRefresh.Action.Update -> postLocked(force = false, silent = true)
+        }
+    }
+
+    /**
+     * Chat gesperrt bzw. entsperrt (hier oder auf einem anderen eigenen Handy, data.ChatLocks): Seine Benachrichtigungen
+     * verschwinden, die gemeinsame der gesperrten Chats passt ihre Zahl an. Neu geklingelt wird nicht.
+     */
+    suspend fun onChatLockChanged(conversationId: String, locked: Boolean) {
+        if (locked) cancelConversation(conversationId)
+        refreshLocked()
+    }
+
     /** Erwähnungen einer Nachricht für die fette Hervorhebung im Text (nur die, deren Bereich passt). */
     private fun mentionsOf(m: MessageEntity) = eu.threedns.meshup.util.Mentions.clean(eu.threedns.meshup.util.Mentions.decode(m.mentions), m.text)
 
@@ -698,6 +782,8 @@ class Notifier(
         perform(reconcile() + groups.removeAll(listOf(chatId(conversationId), reactionId(conversationId), locationAnswerId(conversationId)), cancel = true), null)
         // Die gemeinsame Benachrichtigung ohne Inhalt verrät keinen Chat – wer liest, braucht sie nicht mehr.
         if (settings.settings.value.hideNotificationContent) manager.cancel(ID_HIDDEN_MESSAGES)
+        // Gesperrte Chats: Zahl anpassen (gelesen), still.
+        if (lockedPosted) scope?.launch { runCatching { refreshLocked() } }
     }
 
     /** Reaktionen eines Chats als gesehen („Gelesen“ an der Benachrichtigung) – nur sie, die Nachrichten bleiben. */
@@ -921,7 +1007,8 @@ class Notifier(
         val s = settings.settings.value
         // Ohne Inhalt in Benachrichtigungen verriete schon die Reaktion zu viel.
         if (!s.notifications || !canPost() || s.hideNotificationContent) return
-        val conv = db.conversations().get(conversationId) ?: return
+        // Gesperrte Chats: keine Reaktionen – sie verrieten Namen und Inhalt.
+        val conv = db.conversations().get(conversationId)?.takeIf { !it.locked } ?: return
         // Auch Gruppen in einem anderen Netz (WhatsApp über die Bridge: Netz-Chat ohne Gegenüber).
         val isGroup = conv.type == ConversationType.GROUP || (conv.type == ConversationType.NETWORK && conv.peerKey == null)
         if (conv.muted || (isGroup && !s.reactionNotificationsGroup) || (!isGroup && !s.reactionNotificationsDirect)) return
@@ -1011,7 +1098,7 @@ class Notifier(
         val s = settings.settings.value
         if (!s.notifications || !canPost() || s.hideNotificationContent) return
         val conv = db.conversations().get(conversationId) ?: return
-        if (conv.muted) return
+        if (conv.muted || conv.locked) return
         val contact = db.contacts().get(peerKey)
         val who = contact?.displayName() ?: ChatRepository.fallbackName(peerKey)
         val id = locationAnswerId(conversationId)

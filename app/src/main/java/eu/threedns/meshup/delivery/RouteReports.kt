@@ -16,6 +16,8 @@ import kotlinx.coroutines.launch
  * Zustellweg-Meldungen an Absender ([Payload.Route]), gesammelt je Absender: Bringt ein Gerät mehrere Umschläge auf
  * einmal mit, geht nur eine Meldung zurück. Nur für Umschläge, die nicht direkt vom Gerät des Absenders kamen – sonst
  * weiß er den Weg selbst. Bricht der Prozess vorher ab, fehlt die Meldung eben (sie ist nur zur Anzeige).
+ * Aus dem Postfach eines Mesh-Nodes Abgeholtes meldet sie als [DeliveryPath.MAILBOX] samt Quittungsgeheimnis ([RouteInfo.ack]):
+ * Der Absender war ja nicht verbunden und erfährt so, dass er den Umschlag verwerfen kann (✓✓).
  * [send] versiegelt und verschickt eine Meldung an ein Konto.
  */
 class RouteReports(
@@ -28,7 +30,11 @@ class RouteReports(
     /** [arrival] eines Umschlags von [sender] (Konto) zurückmelden. */
     fun report(sender: String, arrival: EnvelopeArrival) {
         if (arrival.fromSender) return
-        val info = RouteInfo(arrival.envelopeId.hexToBytes(), DeliveryPath.of(arrival.via), arrival.hops)
+        val info = if (arrival.mailbox) {
+            RouteInfo(arrival.envelopeId.hexToBytes(), DeliveryPath.MAILBOX, arrival.hops, arrival.ack?.takeIf { it.size == 32 })
+        } else {
+            RouteInfo(arrival.envelopeId.hexToBytes(), DeliveryPath.of(arrival.via), arrival.hops)
+        }
         val first = synchronized(pending) {
             val list = pending.getOrPut(sender) { mutableListOf() }
             list += info

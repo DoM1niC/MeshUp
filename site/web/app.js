@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+08649800 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+085ac027 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -3218,7 +3218,7 @@
         if (typeof module === "object" && module.exports) module.exports = api;
         else root.MeshPhoneCompat = api;
       })(globalThis, () => {
-        const API_LEVEL = 32;
+        const API_LEVEL = 34;
         const NEEDED = 3;
         const UPDATE_URL = "https://git.3dns.eu/dom1nic/meshup/releases/tag/nightly";
         const LEVEL_2 = "around upload sendMedia sendVoice poll vote edit delete forward retry info votes reactors typing chatSet clearChat deleteChat chatInfo contacts startChat block createGroup group fileInfo fileChunk download search stories storyMedia storySeen storyReply storyPost storyDelete storyViews";
@@ -3325,7 +3325,11 @@
           // Kontaktanfrage an ein Gruppenmitglied, das kein gespeicherter Kontakt ist („contactRequest“, request in „chatInfo“).
           contactRequest: 31,
           // Im laufenden Sprachanruf zu Video wechseln: „Video“ im Sprachanruf, Anfrage annehmen bzw. ablehnen (callupgrade.js).
-          videoSwitch: 32
+          videoSwitch: 32,
+          // „Gesehen von“ am eigenen Status: Klick auf einen Betrachter öffnet den Chat mit ihm („storyChat“ mit viewer).
+          viewerChat: 33,
+          // Gesperrte Chats: Hinweis „nur auf dem Handy sichtbar“ (lockedHint an „chats“), verschwundenen offenen Chat schließen.
+          lockedChats: 34
         });
         function levelOf(hello) {
           const api = Number(hello?.api);
@@ -5911,7 +5915,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+08649800" : "dev";
+  var VERSION = true ? "0.1.0+085ac027" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -6150,6 +6154,7 @@
 
     // Chatliste
     no_chats_found: 'No chats found',
+    locked_chats_hint: 'Locked chats are only visible on your phone',
     no_chats_yet: 'No chats yet',
     chats_when_connected: 'Your chats will appear once your phone is connected',
     typing: 'typing…',
@@ -7135,6 +7140,7 @@
 
     // Chatliste
     no_chats_found: 'Keine Chats gefunden',
+    locked_chats_hint: 'Gesperrte Chats sind nur auf dem Handy sichtbar',
     no_chats_yet: 'Noch keine Chats',
     chats_when_connected: 'Chats erscheinen, sobald das Handy verbunden ist',
     typing: 'schreibt …',
@@ -8643,6 +8649,15 @@
  *      „callVideoAnswer“ {accept} beantwortet die Anfrage des Gegenübers – nur, wo Ton und Bild gerade laufen
  *      (callupgrade.js). Ältere Handys: kein Knopf; ältere Computer zeigen nach dem Wechsel das Bild wie bei jedem
  *      Videoanruf, gefragt wird dann am Handy.
+ *  33  Aus „Gesehen von“ am eigenen Status in den Chat mit dem Betrachter wie in der App – keine neue Anfrage, nur ein Feld:
+ *      „storyChat“ nimmt viewer (Schlüssel bzw. x:-ID aus „storyViews“) und liefert {chat} mit ihm, bei Betrachtern aus
+ *      einem anderen Netz den Einzelchat dort (bei Bedarf angelegt). Ältere Handys: bei MeshUp-Kontakten „startChat“,
+ *      Betrachter aus einem anderen Netz nicht anklickbar
+ *  34  Gesperrte Chats (DesktopChatLocks.kt): Am Computer gibt es sie nicht – das Handy lässt sie aus Chatliste, Suche,
+ *      markierten Nachrichten, Live-Standorten, Weiterleiten und Anrufliste heraus (für jeden Computer). Ab dieser Stufe trägt
+ *      „chats“ (Antwort und Ereignis) lockedHint: true, wenn es gesperrte, nicht ausgeblendete gibt – die Chatliste zeigt
+ *      dann „Gesperrte Chats sind nur auf dem Handy sichtbar“; ein offener Chat, der aus der Liste verschwindet (gesperrt
+ *      bzw. gelöscht), schließt. Ältere Handys: kein Hinweis, der Chat bleibt offen
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -8652,7 +8667,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 32;
+  const API_LEVEL = 34;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -8770,6 +8785,10 @@
     contactRequest: 31,
     // Im laufenden Sprachanruf zu Video wechseln: „Video“ im Sprachanruf, Anfrage annehmen bzw. ablehnen (callupgrade.js).
     videoSwitch: 32,
+    // „Gesehen von“ am eigenen Status: Klick auf einen Betrachter öffnet den Chat mit ihm („storyChat“ mit viewer).
+    viewerChat: 33,
+    // Gesperrte Chats: Hinweis „nur auf dem Handy sichtbar“ (lockedHint an „chats“), verschwundenen offenen Chat schließen.
+    lockedChats: 34,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */
@@ -19450,22 +19469,61 @@ function openStoryViewer(authorKey, storyId = null) {
     });
   }
 
+  /**
+   * „Gesehen von“: Weg zum Chat mit dem Betrachter [v] – ab Stufe 33 „storyChat“ mit viewer (auch Betrachter aus einem anderen
+   * Netz, deren Einzelchat das Handy bei Bedarf anlegt), ältere Handys bei MeshUp-Kontakten „startChat“; sonst keiner.
+   */
+  function viewerChatWay(v) {
+    if (canUse('viewerChat')) return 'storyChat';
+    return !v.netLabel && /^[0-9a-f]{64}$/.test(String(v.key ?? '')) ? 'startChat' : null;
+  }
+
+  /**
+   * Zum Chat mit einem Betrachter des eigenen Status wie in der App: Bis das Handy ihn gefunden bzw. angelegt hat, dreht
+   * in der Zeile ein Kreis; dann schließt der Betrachter und der Chat geht auf. Scheitert es: Hinweis, die Liste bleibt.
+   */
+  async function openViewerChat(s, v, way, row) {
+    if (holds.has('chat')) return;
+    hold('chat');
+    const spin = h('div', { class: 'spinner small', 'aria-hidden': 'true' });
+    row.setAttribute('aria-busy', 'true');
+    row.append(spin);
+    try {
+      const r = way === 'storyChat' ? await api.rpc('storyChat', { story: s.id, viewer: v.key }) : await api.rpc('startChat', { key: v.key });
+      if (!overlay.isConnected) return;
+      if (!r?.chat) throw new Error('ohne Chat');
+      close();
+      S.sideMode = 'chats';
+      renderSidebar();
+      openChat(r.chat);
+    } catch {
+      if (overlay.isConnected) toast(t('status_open_chat_failed'));
+    } finally {
+      spin.remove();
+      row.removeAttribute('aria-busy');
+      release('chat');
+    }
+  }
+
   async function storyViews(s) {
     setPaused(true);
     try {
       const r = await api.rpc('storyViews', { story: s.id });
       // Oben die Aufrufe und daneben die Likes, bei jedem, dem es gefällt, ein rotes Herz.
       const label = h('div', { class: 'list-label sv-count' }, t('viewed_by', { count: r.views.length }), likeCount(r.views.filter((v) => v.liked).length));
-      const rows = r.views.map((v) =>
-        h(
-          'div',
-          { class: 'info-row' },
+      const rows = r.views.map((v) => {
+        const parts = [
           avatar(null, 32, v.name, v.key),
           h('div', { class: 'info-body' }, h('div', { class: 'info-name' }, v.name), v.netLabel ? netBadge({ network: v.netLabel, netLabel: v.netLabel }) : null),
           v.liked ? h('span', { class: 'sv-liked', title: t('liked_status') }, icon('heart')) : null,
           h('span', { class: 'info-sub' }, fmtTime.format(v.at)),
-        ),
-      );
+        ];
+        // Anklicken: Chat mit dem Betrachter wie in der App.
+        const way = viewerChatWay(v);
+        return way
+          ? h('button', { class: 'info-row sv-viewer', title: t('status_open_chat'), onclick: (e) => openViewerChat(s, v, way, e.currentTarget) }, ...parts)
+          : h('div', { class: 'info-row' }, ...parts);
+      });
       const box = h('div', { class: 'sv-viewers' }, label, rows);
       foot.replaceChildren(box, h('button', { class: 'link-btn', onclick: () => { setPaused(false); show(); } }, t('close')));
     } catch (e) {
@@ -25971,18 +26029,29 @@ function chatSkeleton() {
   );
 }
 
+/**
+ * Hinweis über der Chatliste (Stufe 34): Gesperrte Chats zeigt das Handy hier nicht. Nur ohne Suche und Filter und nur, wenn
+ * das Handy ihn schickt (es gibt gesperrte, nicht ausgeblendete Chats).
+ */
+function lockedHintEl() {
+  if (!S.lockedHint || !canUse('lockedChats') || S.query.trim() || S.filter !== 'all') return null;
+  if (!CL.lockedHint) CL.lockedHint = h('div', { class: 'locked-hint' }, icon('lock'), h('span', {}, t('locked_chats_hint')));
+  return CL.lockedHint;
+}
+
 function renderChatList() {
   const list = document.getElementById('chat-list');
   if (!list) return;
   const chats = visibleChats();
   const hits = searchHitsEl();
+  const lockedHint = lockedHintEl();
   if (!chats.length) {
     if ((S.app.connected || startGrace(S.app)) && !S.chatsLoaded && !S.chats.length) {
       if (!list.querySelector('.skeleton-list')) list.replaceChildren(chatSkeleton());
       return;
     }
     const text = S.chats.length ? t('no_chats_found') : S.app.connected ? t('no_chats_yet') : t('chats_when_connected');
-    list.replaceChildren(...[hits ? null : h('div', { class: 'empty-list' }, text), hits].filter(Boolean));
+    list.replaceChildren(...[lockedHint, hits ? null : h('div', { class: 'empty-list' }, text), hits].filter(Boolean));
     return;
   }
   // Wo standen die Zeilen bisher? Rückt ein Chat nach oben, gleiten die anderen an ihren neuen Platz (FLIP). Gemessen
@@ -25995,7 +26064,7 @@ function renderChatList() {
     const reorder = shown.length !== chats.length || chats.some((c, i) => c.id !== shown[i]);
     if (reorder) for (const el of list.children) if (el._chat) before.set(el, el.getBoundingClientRect().top);
   }
-  const out = [];
+  const out = lockedHint ? [lockedHint] : [];
   const keep = new Set();
   for (const c of chats) {
     let row = CL.rows.get(c.id);
@@ -28315,7 +28384,9 @@ async function send() {
 
 // ------------------------------------------------------------------ Daten vom Handy
 
-function onChats(chats) {
+function onChats(chats, lockedHint) {
+  // Stufe 34: Hinweis auf gesperrte Chats (fehlt er, bleibt der bisherige – ältere Handys schicken ihn nie).
+  if (typeof lockedHint === 'boolean') S.lockedHint = lockedHint;
   // Nicht melden, was das Fenster gerade zeigt, während es vorn ist.
   const visible = S.focused ? S.open : null;
   const r = S.notifier.update(chats, { visible });
@@ -28334,6 +28405,8 @@ function onChats(chats) {
   api.badge(r.badge);
   S.chats = chats;
   S.chatsLoaded = true;
+  // Stufe 34: Der offene Chat ist nicht mehr in der Liste (am Handy gesperrt bzw. gelöscht) – zu.
+  if (S.open && canUse('lockedChats') && !chats.some((c) => c.id === S.open)) closeChat();
   // Gezeichnet wird erst, wenn man hinsieht (whenShown); Benachrichtigungen und Zähler gelten sofort.
   whenShown('chats', () => {
     renderChatList();
@@ -28376,7 +28449,7 @@ async function loadChats() {
     // Oberfläche kurz einen älteren Stand: schon Gelesenes als ungelesen, eine zweite Benachrichtigung).
     if (S.chatsSeq === seq) {
       S.chatsSeq++;
-      onChats(chats.chats);
+      onChats(chats.chats, chats.lockedHint);
     }
   } catch (e) {
     MeshBoot.done();
@@ -28404,7 +28477,7 @@ function onEvent(m) {
       return;
     }
     S.chatsSeq++;
-    onChats(chats);
+    onChats(chats, m.lockedHint);
   } else if (m.e === 'session') {
     // Neue Verbindung zum Handy (vor ihrem ersten Ereignis): Die nächste Chatliste ist der Rückstau.
     S.notifier.connected(m.since);
@@ -28493,6 +28566,7 @@ function onState(st) {
   if (!st.paired) {
     S.profile = null;
     S.chats = [];
+    S.lockedHint = false;
     S.chatsLoaded = false;
     S.open = null;
     S.msgs = [];

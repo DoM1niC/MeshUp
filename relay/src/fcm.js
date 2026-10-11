@@ -28,6 +28,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const { DailyQuota } = require('./directory');
 const { addressBucket } = require('./relay');
+const { isTrustedProxy } = require('./ws');
 
 const SCOPE = 'https://www.googleapis.com/auth/firebase.messaging';
 const FCM_BASE = 'https://fcm.googleapis.com';
@@ -131,6 +132,7 @@ class FcmGateway {
     limits = {},
     fcmBase = FCM_BASE,
     responseWaitMs = RESPONSE_WAIT_MS,
+    trustedProxies = [],
   } = {}) {
     this.credentialsFile = credentialsFile;
     this.credentialsText = credentials;
@@ -140,6 +142,8 @@ class FcmGateway {
     this.limits = { ...DEFAULT_LIMITS, ...limits };
     this.fcmBase = fcmBase.replace(/\/+$/, '');
     this.responseWaitMs = responseWaitMs;
+    // Außer localhost: Adressen, deren X-Real-IP gilt (--trusted-proxies, Caddy auf einem anderen Rechner).
+    this.trustedProxies = [...trustedProxies];
     this.account = null;
     this.loadedAt = -Infinity;
     this.missingLogged = false;
@@ -378,11 +382,10 @@ class FcmGateway {
 
   // ---------------------------------------------------------------- HTTP
 
-  /** Absenderadresse: hinter Caddy (Verbindung von localhost) aus X-Real-IP bzw. X-Forwarded-For. */
+  /** Absenderadresse: hinter Caddy (localhost bzw. --trusted-proxies) aus X-Real-IP bzw. X-Forwarded-For. */
   clientOf(req) {
     const peer = req.socket.remoteAddress || '';
-    const local = peer === '127.0.0.1' || peer === '::1' || peer === '::ffff:127.0.0.1';
-    if (local) {
+    if (isTrustedProxy(peer, this.trustedProxies)) {
       const real = req.headers['x-real-ip'];
       if (typeof real === 'string' && real.trim()) return addressBucket(real.trim());
       const forwarded = req.headers['x-forwarded-for'];

@@ -43,7 +43,6 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Computer
 import androidx.compose.material.icons.outlined.DataUsage
-import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
@@ -54,6 +53,7 @@ import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.HealthAndSafety
 import androidx.compose.material.icons.outlined.Diversity3
 import androidx.compose.material.icons.outlined.Hub
+import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.SignalCellularAlt
 import androidx.compose.material.icons.outlined.InstallMobile
 import androidx.compose.material.icons.outlined.Inventory2
@@ -73,6 +73,7 @@ import androidx.compose.material.icons.outlined.PhonelinkSetup
 import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.SettingsInputAntenna
 import androidx.compose.material.icons.outlined.Sos
+import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Tune
@@ -668,6 +669,10 @@ private fun ConnectionsPage() {
             SwitchRow(Icons.Outlined.Diversity3, stringResource(R.string.settings_contact_nodes), stringResource(R.string.settings_contact_nodes_summary), settings.contactNodes) {
                 scope.launch { s.setContactNodes(it) }
             }
+            // Postfach (mesh.Mailbox): was der Node dabei sieht, sagt der Text darunter.
+            SwitchRow(Icons.Outlined.Inbox, stringResource(R.string.settings_mailbox), stringResource(R.string.settings_mailbox_summary), settings.mailboxEnabled) {
+                scope.launch { s.setMailboxEnabled(it) }
+            }
         }
     }
     if (addNode) {
@@ -943,6 +948,13 @@ private fun StoragePage() {
     val relay by remember { container.db.envelopes().observeRelayStats() }.collectAsStateWithLifecycle(null)
     val scope = rememberCoroutineScope()
     var relayDialog by remember { mutableStateOf(false) }
+    val nav = LocalNavigator.current
+    // „Speicher verwalten“ wie bei WhatsApp: Medien je Chat, Größer als 5 MB, Zwischenspeicher (ui.storage).
+    SettingsGroup {
+        ClickRow(Icons.Outlined.Storage, stringResource(R.string.storage_manage), stringResource(R.string.storage_manage_summary)) {
+            nav.open(eu.threedns.meshup.ui.nav.ManageStorage)
+        }
+    }
     SettingsGroup(stringResource(R.string.settings_mesh_relay)) {
     SwitchRow(
         Icons.Outlined.Inventory2,
@@ -1049,15 +1061,12 @@ private fun UpdateSection() {
 
 /**
  * Erweitert: Dinge, die die meisten nie brauchen – „Verbundene Netze“ (andere Messenger über eine eigene Bridge,
- * Plan „MeshUp-Bridges“) und „Mehrgeräte (Vorschau)“. Bewusst unauffällig: je eine Zeile, Einzelheiten erst auf der
- * eigenen Seite bzw. unter Verknüpfte Geräte.
+ * Plan „MeshUp-Bridges“). Bewusst unauffällig: eine Zeile, Einzelheiten erst auf der eigenen Seite.
  */
 @Composable
 private fun AdvancedPage() {
     val container = LocalContainer.current
     val nav = LocalNavigator.current
-    val settings by container.settings.settings.collectAsStateWithLifecycle()
-    val scope = rememberCoroutineScope()
     val bridges by remember { container.db.net().observeBridges() }.collectAsStateWithLifecycle(emptyList())
     val paired = bridges.count { it.pairedAt > 0 }
     SettingsGroup {
@@ -1066,16 +1075,6 @@ private fun AdvancedPage() {
             stringResource(R.string.net_title),
             if (paired == 0) stringResource(R.string.net_settings_summary_none) else pluralStringResource(R.plurals.net_settings_summary, paired, paired),
         ) { nav.open(eu.threedns.meshup.ui.nav.Networks()) }
-    }
-    // Ohne den Schalter verhält sich die App wie vor den Mehrgeräten: keine Einrichtung „verknüpfen“, kein „Gerät
-    // hinzufügen“ für Handys.
-    SettingsGroup {
-        SwitchRow(
-            Icons.Outlined.Devices,
-            stringResource(R.string.settings_multi_device),
-            stringResource(R.string.settings_multi_device_summary),
-            settings.multiDevicePreview,
-        ) { scope.launch { container.settings.setMultiDevicePreview(it) } }
     }
 }
 

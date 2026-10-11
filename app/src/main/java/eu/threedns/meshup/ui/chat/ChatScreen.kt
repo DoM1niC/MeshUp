@@ -131,7 +131,6 @@ import eu.threedns.meshup.data.db.MessageRow
 import eu.threedns.meshup.data.db.MessageStatus
 import eu.threedns.meshup.ui.components.Avatar
 import eu.threedns.meshup.ui.components.Format
-import eu.threedns.meshup.ui.components.chatWallpaper
 import eu.threedns.meshup.ui.components.rememberWindowShape
 import eu.threedns.meshup.ui.components.rememberLocalImage
 import eu.threedns.meshup.ui.nav.MediaViewer
@@ -290,7 +289,8 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
         if (ok) scheduledDone(at) else scope.launch { snackbar.showSnackbar(Strings.get(R.string.sched_error_time)) }
     }
     val listState = rememberLazyListState()
-    val wallpaperImage = eu.threedns.meshup.ui.components.rememberWallpaperImage(settings.wallpaperPath)
+    // Eigener Hintergrund des Chats (Chatinfo → „Hintergrund“), sonst der aus den Einstellungen.
+    val backdrop = rememberChatBackdrop(conversationId, settings)
     // Heutiger Tag: wechselt um Mitternacht, dann springen „Heute“/„Gestern“ an den Datums-Chips um.
     val today = eu.threedns.meshup.ui.components.rememberToday()
 
@@ -331,6 +331,8 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     var confirmCall by remember { mutableStateOf<Boolean?>(null) }
     var confirmBlock by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
+    // „Chat exportieren“ im Menü: Dialoge und Ergebnis (ChatExportUi).
+    val chatExport = rememberChatExport(conversationId, anonymous = vm.isAnonymous)
     var emojiPickerFor by remember { mutableStateOf<String?>(null) }
     var reactionsFor by remember { mutableStateOf<String?>(null) }
     // Reaktionsleiste an der lange gedrückten Nachricht: Lage der Blase (mit Schlüssel des Eintrags),
@@ -1229,6 +1231,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                         onClick = { menu = false; vm.setMuted(conversation?.muted != true) },
                                     )
                                 }
+                                DropdownMenuItem(text = { Text(stringResource(R.string.export_chat)) }, onClick = { menu = false; chatExport.open() })
                                 DropdownMenuItem(text = { Text(stringResource(R.string.chat_menu_clear)) }, onClick = { menu = false; confirmClear = true })
                                 if (!isGroup && !isBroadcast && !isNetwork) {
                                     DropdownMenuItem(
@@ -1251,11 +1254,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
             Modifier
                 .padding(top = padding.calculateTopPadding())
                 .fillMaxSize()
-                .chatWallpaper(
-                    image = wallpaperImage,
-                    pattern = settings.wallpaperPattern,
-                    dim = settings.wallpaperDim / 100f,
-                ),
+                .chatBackdrop(backdrop),
         )
         Box(
             Modifier

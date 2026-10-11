@@ -30,7 +30,7 @@
     <string name="settings_connections">Verbindungen</string>
     <string name="settings_connections_summary">WLAN, Bluetooth, Hintergrund und Push</string>
     <string name="settings_storage">Speicher und Daten</string>
-    <string name="settings_storage_summary">Mesh-Weiterleitung, Speicher für andere</string>
+    <string name="settings_storage_summary">Speicher verwalten, Mesh-Weiterleitung</string>
     <string name="settings_help">Hilfe</string>
     <string name="settings_help_summary">Über MeshUp, Version, Updates, Quelltext</string>
 
@@ -246,7 +246,6 @@
     <string name="settings_linked_unreachable">Computer nicht erreichbar</string>
     <string name="settings_linked_scan_title">QR-Code scannen</string>
     <string name="settings_linked_invalid_code">Das ist kein Code von MeshUp Desktop</string>
-    <string name="settings_linked_scan_hint">Scanne den QR-Code in MeshUp Desktop auf deinem Computer oder in MeshUp im Browser.</string>
     <string name="settings_linked_none">Noch kein Gerät verknüpft</string>
     <!-- %1$d = Anzahl Geräte (mindestens 1) -->
     <plurals name="settings_linked_count">
@@ -330,7 +329,7 @@
     <string name="settings_language_name">Deutsch</string>
     <string name="settings_language_device">%1$s (Gerätesprache)</string>
     <string name="settings_mesh_nodes">Mesh-Nodes</string>
-    <string name="settings_mesh_nodes_summary">Kontakte über das Internet erreichen, wenn WLAN und Bluetooth nicht reichen. Ein Node verbindet nur Geräte: Er sieht keine Inhalte und speichert nichts – außer Prüfsummen einer Nummer oder E-Mail-Adresse, die du selbst verknüpft hast.</string>
+    <string name="settings_mesh_nodes_summary">Kontakte über das Internet erreichen, wenn WLAN und Bluetooth nicht reichen. Ein Node verbindet nur Geräte: Er sieht keine Inhalte und speichert nichts – außer Prüfsummen einer Nummer oder E-Mail-Adresse, die du selbst verknüpft hast, und mit Postfach verschlüsselte Nachrichten bis zur Abholung.</string>
     <string name="settings_contact_nodes">Nodes von Kontakten nutzen</string>
     <string name="settings_contact_nodes_summary">Kontakte erreichen, die einen anderen Mesh-Node nutzen: Teilt ihr keinen, verbindet sich MeshUp bei Bedarf kurz als Gast mit ihrem. Dieser Node sieht dabei deine IP-Adresse.</string>
     <string name="settings_mesh_nodes_add">Node hinzufügen</string>

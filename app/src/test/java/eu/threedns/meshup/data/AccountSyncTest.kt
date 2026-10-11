@@ -63,7 +63,7 @@ class AccountSyncTest {
         val local = listOf(
             "lanEnabled", "bluetoothEnabled", "relayEnabled", "meshNodesEnabled", "runInBackground", "pushEnabled", "fcmEnabled",
             "notifications", "theme", "accentColor", "dynamicColor", "wallpaperPath", "mediaQuality", "appLock", "appLockAfterMs",
-            "desktopKeepConnected", "radioEnabled", "sosEnabled", "emergencyContacts", "multiDevicePreview", "enterToSend",
+            "desktopKeepConnected", "radioEnabled", "sosEnabled", "emergencyContacts", "enterToSend",
             "reactionNotificationsDirect", "widgetPreviews", "discoveryPhone",
         )
         for (key in local) {

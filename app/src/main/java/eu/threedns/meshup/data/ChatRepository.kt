@@ -297,7 +297,8 @@ class ChatRepository(
         for (c in contacts.observeAll().first()) {
             if (c.blocked || identities.isMine(c.key) || !NetIds.isKey(c.key) || c.key in bridges) continue
             if (!c.saved && c.profileSentVersion <= 0) continue
-            ids += outbox.seal(c.key, Payload.Nodes(nodes, version), messageId = Outbox.RECEIPT_TAG)
+            // Mit den eigenen Postfächern samt Ablage-Token nur für ihn (mesh.Mailbox).
+            ids += outbox.seal(c.key, Payload.Nodes(nodes, version, outbox.mailboxHintsFor(c.key)), messageId = Outbox.RECEIPT_TAG)
         }
         outbox.announce(ids)
     }
@@ -459,6 +460,17 @@ class ChatRepository(
         }
         ensureContact(authorKey)
         return ensureDirectConversation(authorKey).id
+    }
+
+    /**
+     * Chat mit [viewerKey], der den eigenen Status [storyId] angesehen hat („Gesehen von“): MeshUp-Kontakte bekommen ihren
+     * Einzelchat (bei Bedarf angelegt), Betrachter aus einem anderen Netz (P6) den Einzelchat dort (über die Bridge, wie bei
+     * einer Erwähnung). null = kein Chat möglich – kein eigener Status, kein Betrachter davon, ich selbst.
+     */
+    suspend fun chatForViewer(storyId: String, viewerKey: String): String? {
+        val story = db.stories().get(storyId)?.takeIf { it.authorKey == myKey } ?: return null
+        if (viewerKey == myKey || db.stories().view(story.id, viewerKey) == null) return null
+        return if (NetIds.isExternal(viewerKey)) networks?.directChatWith(viewerKey) else startChat(viewerKey)
     }
 
     suspend fun sendStoryReply(authorKey: String, storyId: String, text: String): String? {
@@ -2610,6 +2622,11 @@ class ChatRepository(
         if (conv.type == ConversationType.GROUP) {
             media.deleteAvatar(conversationId)
             media.deleteBanner(conversationId)
+        }
+        // Eigener Hintergrund des Chats (data.ChatWallpapers): Zeile und Bild.
+        db.chatWallpapers().get(conversationId)?.let { w ->
+            db.chatWallpapers().delete(conversationId)
+            w.image?.let { media.deleteChatWallpaper(it) }
         }
         if (sync) ownState?.chatCleared(conv, upTo, deleted = true)
     }

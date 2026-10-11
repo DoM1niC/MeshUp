@@ -113,6 +113,8 @@ object PairingArchive {
         "DELETE FROM story_net_links",
         "DELETE FROM stories",
         "DELETE FROM own_pending",
+        // Hintergrund je Chat gehört wie der aus den Einstellungen zum Gerät (data.ChatWallpapers); die Sperre kommt mit.
+        "DELETE FROM chat_wallpapers",
         "UPDATE conversations SET draft = NULL",
         "UPDATE messages SET starredAt = 0",
         "UPDATE messages SET liveUntil = ? WHERE outgoing = 1 AND liveUntil > ?",

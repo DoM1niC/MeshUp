@@ -198,6 +198,18 @@ import kotlinx.serialization.json.JsonObject
  *     Bild gerade laufen. Ältere Computer überlesen die Felder; nach dem Wechsel zeigen sie das Bild wie bei jedem Videoanruf
  *     (`video` wird true), gefragt wird dann an der Anrufansicht des Handys. Ältere Handys: kein Knopf (phonecompat.js,
  *     Funktion `videoSwitch`).
+ * 33. Aus „Gesehen von“ am eigenen Status in den Chat mit dem Betrachter wie in der App ([DesktopStories],
+ *     ChatRepository.chatForViewer): `{t: "storyChat", story, viewer}` → `{chat}` – `viewer` ist der Schlüssel bzw. die
+ *     x:-ID aus „storyViews“; MeshUp-Kontakte bekommen ihren Einzelchat (bei Bedarf angelegt), Betrachter aus einem anderen
+ *     Netz den Einzelchat dort (über die Bridge, höchstens 15 s). Fehler NOT_ALLOWED (kein eigener Status bzw. kein
+ *     Betrachter davon), START_FAILED. Ältere Handys überlesen `viewer` und lehnen den eigenen Status ab (NOT_ALLOWED) – der
+ *     Computer nimmt dort bei MeshUp-Kontakten „startChat“ (phonecompat.js, Funktion `viewerChat`).
+ * 34. Gesperrte Chats ([DesktopChatLocks], data.ChatLocks): Die gibt es am Computer nicht – das Handy lässt sie für jeden Computer
+ *     aus Chatliste, Suche, markierten Nachrichten, Live-Standorten, Weiterleiten und der Anrufliste (ohne Link) heraus, Anfragen
+ *     zu ihnen scheitern mit CHAT_NOT_FOUND bzw. PHONE_ONLY. Ab dieser Stufe trägt die Chatliste („chats“, Antwort und
+ *     Ereignis) `lockedHint` – true, wenn es gesperrte, nicht ausgeblendete Chats gibt; der Computer zeigt dann „Gesperrte
+ *     Chats sind nur auf dem Handy sichtbar“ und schließt einen offenen Chat, der aus der Liste verschwindet. Ältere Computer
+ *     überlesen das Feld (phonecompat.js, Funktion `lockedChats`).
  * 35. Sticker ([DesktopStickers]): Sticker-Nachrichten (Art IMAGE bzw. FILE) tragen `sticker` = `{id, emoji, animated, lottie,
  *     pack: {id, name, publisher}|null, fav, ready}`; „media“ mit `sticker: true` liefert ihr Medium (WebP, PNG bzw. Lottie-JSON).
  *     Die Sammlung des Handys: `{t: "stickers"}` → `{recent, favorites, packs}`, `{t: "stickerMedia", sticker, still?}`,

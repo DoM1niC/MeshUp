@@ -64,11 +64,12 @@ fun StoryShareScreen(storyId: String) {
     val scope = rememberCoroutineScope()
     val groupLabel = stringResource(R.string.chat_group)
     val broadcastLabel = stringResource(R.string.bc_list)
-    val groups = rememberPickerTargets(chats, contacts, bridges, groupLabel, broadcastLabel) {
+    val unlocked by container.appLock.chatsUnlocked.collectAsStateWithLifecycle()
+    val groups = rememberPickerTargets(chats, contacts, bridges, groupLabel, broadcastLabel, unlocked) {
         val c = chats ?: return@rememberPickerTargets null
         val k = contacts ?: return@rememberPickerTargets null
         val b = bridges ?: return@rememberPickerTargets null
-        ChatTargets.forStoryShare(c, k, "", groupLabel, { it.title() }, broadcastLabel, b)
+        ChatTargets.forStoryShare(c, k, "", groupLabel, { it.title() }, broadcastLabel, b, includeLocked = unlocked)
     }
     val sections = remember(groups, query) { groups?.let { ChatTargets.filter(it, query) }.orEmpty() }
     val all = remember(groups) { groups.orEmpty().flatMap { it.targets } }
@@ -138,6 +139,8 @@ fun StoryShareScreen(storyId: String) {
                     }
                 }
             }
+            // Gesperrte Chats fehlen in der Auswahl, bis man sie entsperrt (data.ChatLocks).
+            item(key = "locked") { eu.threedns.meshup.ui.chatlock.LockedChatsPickerRow(chats) }
             if (groups != null && sections.isEmpty()) {
                 item {
                     val q = query.trim()

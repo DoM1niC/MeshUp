@@ -15,6 +15,8 @@
     <string name="delivery_reason_node_unreachable">Mesh-Node nicht erreichbar – wartet auf ein Gerät in der Nähe</string>
     <string name="delivery_reason_nodes_off">Mesh-Nodes ausgeschaltet – wartet auf ein Gerät in der Nähe</string>
     <string name="delivery_reason_no_internet">Kein Internet – wartet auf ein Gerät in der Nähe</string>
+    <!-- %1$s = Name; Postfach auf dem Mesh-Node (mesh.Mailbox) -->
+    <string name="delivery_reason_mailbox">Im Postfach des Mesh-Nodes von %1$s abgelegt – kommt an, sobald sich das Handy dort meldet</string>
     <string name="delivery_reason_expired">Abgelaufen – nicht angekommen. Du kannst sie erneut senden.</string>
 
     <!-- Wege, z. B. in „Verbunden über WLAN“ -->
@@ -109,6 +111,7 @@
     <string name="delivery_route_bluetooth">über Bluetooth</string>
     <string name="delivery_route_node">über Mesh-Node (Internet)</string>
     <string name="delivery_route_address">über feste Adresse</string>
+    <string name="delivery_route_mailbox">im Postfach des Mesh-Nodes abgelegt</string>
     <string name="delivery_route_relayed">über andere Geräte weitergereicht</string>
     <plurals name="delivery_route_relayed_stations">
         <item quantity="one">über andere Geräte weitergereicht (%d Station)</item>

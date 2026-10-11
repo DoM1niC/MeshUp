@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Chat exportieren: Englisch (Standard). Deutsch in values-de. -->
+<resources>
+    <!-- Menü, Chat- und Gruppeninfo, Dialog -->
+    <string name="export_chat">Export chat</string>
+    <string name="export_dialog_text">The chat history is exported as a text file. Including media adds photos, videos, voice messages and files, together in a ZIP file – this makes the export larger.</string>
+    <string name="export_dialog_size">About %1$s without media, about %2$s with media.</string>
+    <string name="export_dialog_estimating">Calculating size…</string>
+    <string name="export_dialog_view_once">View-once media is never exported.</string>
+    <string name="export_dialog_anonymous">You joined this group anonymously: the export shows you under your pseudonym and the others under their names in the group.</string>
+    <string name="export_without_media">Without media</string>
+    <string name="export_with_media">Include media</string>
+    <string name="export_running">Exporting chat…</string>
+    <string name="export_running_hint">You can close this dialog – the export continues in the background.</string>
+    <string name="export_percent">%1$d%%</string>
+    <string name="export_hide">Run in background</string>
+    <string name="export_cancel">Cancel</string>
+    <string name="export_close">Close</string>
+    <string name="export_continue">Export</string>
+    <string name="export_done_title">Export ready</string>
+    <plurals name="export_done_missing">
+        <item quantity="one">%1$d media item is not (fully) on this device and is missing from the export.</item>
+        <item quantity="other">%1$d media items are not (fully) on this device and are missing from the export.</item>
+    </plurals>
+    <string name="export_share">Share</string>
+    <string name="export_share_title">Share export</string>
+    <string name="export_save">Save as…</string>
+    <string name="export_saved">Export saved</string>
+    <string name="export_save_failed">Couldn\'t save the export</string>
+    <string name="export_failed">Export failed</string>
+    <string name="export_cancelled">Export cancelled</string>
+    <string name="export_busy">An export is already running</string>
+    <string name="export_large_title">Large export</string>
+    <string name="export_large_text">The export will be about %1$s. Export anyway?</string>
+    <string name="export_no_space">Not enough free storage: the export needs about %1$s, %2$s are free.</string>
+    <string name="export_error_no_chat">Chat not found</string>
+
+    <!-- Dateiname („MeshUp chat with Anna.zip“) und Inhalt der Textdatei (wie bei WhatsApp) -->
+    <string name="export_file_name">MeshUp chat with %1$s</string>
+    <string name="export_anonymous">Anonymous</string>
+    <string name="export_media_omitted">&lt;Media omitted&gt;</string>
+    <string name="export_attached">&lt;attached: %1$s&gt;</string>
+    <string name="export_not_on_device">&lt;not on this device&gt;</string>
+    <string name="export_view_once">&lt;View once – not exported&gt;</string>
+    <string name="export_deleted">This message was deleted.</string>
+    <string name="export_you_deleted">You deleted this message.</string>
+    <string name="export_edited">&lt;This message was edited&gt;</string>
+    <string name="export_location">Location: %1$s</string>
+    <string name="export_live_location">Live location: %1$s</string>
+    <string name="export_poll">POLL:</string>
+    <string name="export_poll_closed">(closed)</string>
+    <plurals name="export_poll_option">
+        <item quantity="one">OPTION: %1$s (%2$d vote)</item>
+        <item quantity="other">OPTION: %1$s (%2$d votes)</item>
+    </plurals>
+    <string name="export_call">📞 %1$s</string>
+    <string name="export_call_duration">📞 %1$s (%2$s)</string>
+</resources>

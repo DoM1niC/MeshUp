@@ -262,3 +262,26 @@ test('Stufe 29: sendMedia mit Erwähnungen in der Bildunterschrift – wie das H
   await ask(h, { t: 'sendMedia', chat: 'g1', items: [{ upload: 'up-mn3', size: r, as: 'image', caption: '@Tom' }] });
   assert.deepEqual(h.mediaSends.at(-1).items[0].mentions, []);
 });
+
+test('Stufe 33: aus „Gesehen von“ in den Chat mit dem Betrachter wie DesktopApi.storyChat mit viewer', async () => {
+  const h = demoHandler();
+  const { story } = await ask(h, { t: 'storyPost', text: 'Meiner' });
+  const tom = { key: 'x:0a1b2c3d:whatsapp:4917000000000', name: 'Tom', at: Date.now(), liked: true, netLabel: 'WhatsApp', network: 'whatsapp' };
+  const gone = { ...tom, key: 'x:0a1b2c3d:whatsapp:4917000000001', name: 'Weg', liked: false, bridgeDown: true };
+  h.storyViewers.set(story, [{ key: ALL[0], name: 'Anna', at: Date.now(), liked: false, netLabel: null }, tom, gone]);
+  // „storyViews“ nur mit den Feldern des Handys.
+  const views = (await ask(h, { t: 'storyViews', story })).views;
+  assert.deepEqual(views.map((v) => Object.keys(v).sort()), views.map(() => ['at', 'key', 'liked', 'name', 'netLabel']));
+  assert.deepEqual(views.map((v) => v.name), ['Anna', 'Tom', 'Weg']);
+
+  // MeshUp-Kontakt: sein Einzelchat; Betrachter aus WhatsApp: der Einzelchat dort.
+  assert.deepEqual(await ask(h, { t: 'storyChat', story, viewer: ALL[0] }), { chat: 'aa11' });
+  const { chat } = await ask(h, { t: 'storyChat', story, viewer: tom.key });
+  assert.equal((await ask(h, { t: 'chats' })).chats.find((c) => c.id === chat).network, 'whatsapp');
+  assert.deepEqual(h.storyChats.map((x) => x.viewer), [ALL[0], tom.key]);
+  // Fehler wie das Handy: kein Betrachter, Bridge antwortet nicht, fremder Status.
+  await assert.rejects(ask(h, { t: 'storyChat', story, viewer: ALL[3] }), { code: 'START_FAILED' });
+  await assert.rejects(ask(h, { t: 'storyChat', story, viewer: gone.key }), { code: 'START_FAILED' });
+  h.storyAuthors.push(...demoStoryAuthors());
+  await assert.rejects(ask(h, { t: 'storyChat', story: 'demo-lucas-1', viewer: ALL[0] }), { code: 'NOT_ALLOWED' });
+});

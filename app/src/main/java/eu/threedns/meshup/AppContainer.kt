@@ -66,6 +66,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import eu.threedns.meshup.desktop.DesktopBridge
 
@@ -194,6 +195,10 @@ class AppContainer(val app: Application) {
      */
     val ownState = eu.threedns.meshup.data.OwnState(db, repository, stories, settings, media, outbox, notifier, deviceLists, appScope)
 
+    /** Chats sperren (gleicht sich mit den eigenen Handys ab) und eigener Hintergrund je Chat (nur auf diesem Gerät). */
+    val chatLocks = eu.threedns.meshup.data.ChatLocks(app, db, notifier, appScope) { ownState }
+    val chatWallpapers = eu.threedns.meshup.data.ChatWallpapers(app, db, appScope)
+
     /**
      * Mehrgeräte Phase 7: anonyme Gruppen auf allen eigenen Geräten – ein Pseudonym geht nur über eine direkte Verbindung an
      * die anderen eigenen Geräte ([pseudonymDevices]); danach reichen sie einander weiter, was an P ging ([pseudonymFanout]).
@@ -272,6 +277,20 @@ class AppContainer(val app: Application) {
     /** Räumt einmal am Tag verwaiste Dateien und alte entschlüsselte Kopien auf. */
     val janitor = eu.threedns.meshup.data.StorageJanitor(app, db) { transfers }
 
+    /** „Chat exportieren“ (Text bzw. ZIP mit Medien, im Hintergrund unter der Benachrichtigung des Vorbereitens). */
+    val chatExporter by lazy { eu.threedns.meshup.export.ChatExporter(app, db, identities, settings, { transfers }, mediaPrep, appScope) }
+
+    /** „Speicher verwalten“: Medien je Chat, Löschen nur auf diesem Gerät, Zwischenspeicher. */
+    val storageUsage by lazy {
+        eu.threedns.meshup.storage.StorageUsage(
+            app,
+            db,
+            { transfers },
+            appScope,
+            eu.threedns.meshup.storage.StorageCaches(app, db, { chatExporter }) { mediaPrep.busy },
+        )
+    }
+
     val tcp = TcpTransport(app, engine) { settings.settings.value.manualPeers }
     val ble = BleTransport(app, engine)
 
@@ -327,6 +346,20 @@ class AppContainer(val app: Application) {
 
     /** Wecken per Push (UnifiedPush/ntfy, sonst FCM) – unabhängig vom Dauer-Dienst („Dauerhaft verbunden“). */
     val push = PushManager(app, settings, db, engine, appScope)
+
+    /**
+     * Postfach auf dem Mesh-Node: Umschläge an nicht erreichbare Kontakte beim Node ihres Geräts ablegen, die eigenen beim eigenen
+     * abholen (mesh.Mailbox, relay/src/mailbox.js).
+     */
+    val mailbox = eu.threedns.meshup.mesh.Mailbox(
+        engine,
+        relay,
+        db,
+        settings,
+        repository.peerNodes,
+        app.getSharedPreferences(eu.threedns.meshup.mesh.Mailbox.PREFS, android.content.Context.MODE_PRIVATE),
+        appScope,
+    )
 
     init {
         // Kontakte mit anderen Mesh-Nodes: bei Bedarf als Gast an einen von ihren (mesh.GuestNodes).
@@ -498,6 +531,15 @@ class AppContainer(val app: Application) {
         push.onWake = { controller.onPushWake() }
         push.start()
         controller.start()
+        // Postfach: Häkchen nach dem Ablegen, Hinweise samt Token in Profil und Node-Hinweis, Quittungen aus dem Zustellweg.
+        mailbox.onDeposited = { id, hops -> incoming.onEnvelopeDeposited(id, hops) }
+        mailbox.onHintsChanged = {
+            val s = settings.settings.value
+            repository.announceNodes(eu.threedns.meshup.mesh.NodeHints.advertised(s.meshNodesEnabled, s.meshNodes))
+        }
+        outbox.mailboxHints = { contact -> mailbox.hintsFor(contact) }
+        incoming.mailboxAcks = { acks -> engine.confirmAcks(acks) }
+        mailbox.start()
         // Push ohne „Dauerhaft verbunden“ verteilt jetzt auch die Adresse: einmal das Profil neu, damit Kontakte sie bekommen.
         appScope.launch { runCatching { settings.migratePushWithoutBackground() }.onFailure { Log.w("MeshUp", "Push ohne Hintergrund", it) } }
         appScope.launch {
@@ -577,6 +619,8 @@ class AppContainer(val app: Application) {
             // Kopien geplanter Fotos, Videos und Dateien, zu denen es keine geplante Nachricht mehr gibt (Chat gelöscht, beim
             // Kopieren beendet, Teil zum „Erneut senden“ aufgehoben).
             runCatching { scheduler.sweepFiles() }.onFailure { Log.w("MeshUp", "Kopien geplanter Medien", it) }
+            // Hintergründe gelöschter Chats und Bilder ohne Zeile (etwa nach einem Wiederherstellen).
+            chatWallpapers.cleanUp()
             var first = true
             while (true) {
                 runCatching { repository.deleteExpired() }.onFailure { Log.w("MeshUp", "Aufräumen abgelaufener Nachrichten", it) }
@@ -586,7 +630,11 @@ class AppContainer(val app: Application) {
                 runCatching { pollEnds.closeDue() }.onFailure { Log.w("MeshUp", "Umfragen beenden", it) }
                 // Eigene „Einmal ansehen“ (nach 14 Tagen) und verwaiste Dateien: einmal am Tag reicht.
                 daily(DAILY_VIEW_ONCE) { repository.sweepViewOnce() }
-                daily(DAILY_STORAGE) { janitor.sweep() }
+                daily(DAILY_STORAGE) {
+                    janitor.sweep()
+                    // Exporte, die nach einem Tag noch im Cache liegen, braucht niemand mehr (geteilt bzw. gespeichert ist längst).
+                    chatExporter.clean()
+                }
                 if (!first) battery.refresh()
                 first = false
                 delay(30_000)
@@ -803,9 +851,16 @@ class MeshController(private val c: AppContainer) {
             stayAwake(0)
             return
         }
-        MeshService.stop(c.app)
-        c.engine.stop()
-        wakeLog.end()
+        // Vor dem Abschalten: Was noch an nicht erreichbare Kontakte wartet, im Postfach ihres Mesh-Nodes ablegen.
+        c.appScope.launch {
+            withTimeoutOrNull(MAILBOX_FLUSH_MS) { c.mailbox.flush() }
+            withContext(Dispatchers.Main) {
+                if (foreground) return@withContext
+                MeshService.stop(c.app)
+                c.engine.stop()
+                wakeLog.end()
+            }
+        }
     }
 
     /**
@@ -826,6 +881,8 @@ class MeshController(private val c: AppContainer) {
         woke(WakeLog.Trigger.PUSH)
         // Der Verteiler bzw. eine FCM-Nachricht hoher Priorität erlaubt für einige Sekunden den Start des Dienstes.
         if (!MeshService.start(c.app)) c.engine.start()
+        // Vielleicht weckt der eigene Mesh-Node, weil etwas im Postfach liegt: dort nachsehen (stand die Verbindung schon).
+        c.mailbox.poke()
         // Schlafen erst nach WAKE_MS – und nur, wenn Internet und Node stabil da sind (SleepPolicy).
         if (!foreground && pushMode) stayAwake(WAKE_MS, Grace.WAKE)
         // Vielleicht weckt gerade ein Computer (desktop/wake.js): sofort verbinden.
@@ -1068,6 +1125,12 @@ class MeshController(private val c: AppContainer) {
                     if (SleepPolicy.unreachable(reason)) Log.i(TAG, "Bleibe wach (${reason.name}): ein Weckruf käme jetzt nicht an")
                 }
                 if (reason != SleepPolicy.Reason.NONE) continue
+                // Postfach: Was noch an nicht erreichbare Kontakte wartet, beim Mesh-Node ablegen – sonst käme es nicht an, wenn
+                // sie aufwachen, während wir schlafen.
+                withTimeoutOrNull(MAILBOX_FLUSH_MS) { c.mailbox.flush() }
+                if (foreground || !sleepsInBackground) return@launch
+                // Inzwischen etwas Neues (Anruf, Weckruf …)? Dann weiter wach.
+                if (SleepPolicy.reason(sleepState()) != SleepPolicy.Reason.NONE) continue
                 Log.i(TAG, "Keine Arbeit mehr – schlafen bis zum nächsten Weckruf")
                 MeshService.stop(c.app)
                 c.engine.stop()
@@ -1126,6 +1189,9 @@ class MeshController(private val c: AppContainer) {
 
         /** Eben geweckt, der Dienst startet erst noch (exakter Wecker): bis dahin dieselbe Wach-Phase. */
         const val SAME_PHASE_MS = 60_000L
+
+        /** Höchstens so lange vor dem Einschlafen im Postfach ablegen (mesh.Mailbox.flush). */
+        const val MAILBOX_FLUSH_MS = 15_000L
 
     }
 }

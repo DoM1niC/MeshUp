@@ -14,7 +14,18 @@ zurück zur [README](../README.md).
 - **Mesh-Nodes und Push** sehen Metadaten: Der Node weiß, welche Schlüssel gerade verbunden
   sind und wer wen beobachtet, der Push-Server, dass ein Gerät geweckt wird – mit FCM also
   Google (über das Token, ohne Absender) und der Mesh-Node, der den Weckruf weiterreicht.
-  Inhalte sieht niemand davon. Geht die App als Gast an den Node eines Kontakts, sieht dieser
+  Inhalte sieht niemand davon.
+- **Postfach auf dem Mesh-Node:** Damit bewahrt ein Node Nachrichten auf – Ende-zu-Ende-verschlüsselt,
+  bis zur Abholung, höchstens einige Tage (`mesh-node1.3xd.eu`: 7 Tage, 200 MB insgesamt). Er speichert
+  je Umschlag dessen Kopf (ID, Empfänger-Tag, Zeiten – wer den öffentlichen Schlüssel des Empfängers
+  kennt, kann prüfen, wem er gilt), Größe, Zeitpunkt und eine Kurzform des Absender-Labels, je
+  Postfach die Kennung, den Besitzer als HMAC und die Push-Adresse des Besitzers. Absenderschlüssel und
+  Inhalte speichert er nicht; im Betrieb sieht er – wie bei Tunneln –, welcher angemeldete Schlüssel
+  ablegt und abholt. Wer das nicht möchte, schaltet das Postfach unter Einstellungen > Verbindungen ab
+  (das eigene wird dann geschlossen, Kontakte erfahren es); Nachrichten an solche Kontakte warten wie
+  bisher beim Absender. Der Node bietet es nur an, wenn der Betreiber es einschaltet. Ein Postfach ist
+  kein Server-Konto: Fällt der Node aus oder läuft die Aufbewahrung ab, liegt die Nachricht weiter im
+  Postausgang des Absenders und geht direkt, sobald beide erreichbar sind. Geht die App als Gast an den Node eines Kontakts, sieht dieser
   fremde Node die eigene IP-Adresse und mit wem sie dort einen Tunnel will (nur diese Kontakte,
   nicht die übrige Kontaktliste). Alles lässt sich unter Einstellungen > Verbindungen abschalten,
   Gastverbindungen einzeln („Nodes von Kontakten nutzen“).
@@ -41,9 +52,28 @@ zurück zur [README](../README.md).
   Anruf bei Rettungsdiensten. Wer ihn weiterreicht, sieht Name, Standort und Text. Die
   Signatur beweist, dass er vom Schlüssel im Notruf stammt – bei Fremden nicht, wer dahintersteht.
   Den Alarmton bei „Nicht stören“ erlaubt man in den Android-Einstellungen des Kanals „Notrufe“.
+- **Chats sperren** schützt vor jemandem, der das entsperrte Handy in der Hand hat – nicht vor
+  jemandem mit Zugriff auf die App-Daten (die Datenbank ist dieselbe wie ohne Sperre) und nicht vor
+  dem Gegenüber. Ohne Displaysperre lässt sich kein Chat sperren; wird sie später entfernt, öffnen
+  sich gesperrte Chats ohne Nachfrage (wie die App-Sperre – es gibt nichts zum Ausweisen). Anrufe
+  zeigen Namen wie bisher, und Android merkt sich mitunter selbst Teilen-Ziele oder Unterhaltungen
+  aus der Zeit vor dem Sperren (Einstellungen → Benachrichtigungen → Unterhaltungen). Ein
+  Bildschirmfoto für „Zuletzt verwendet“ verhindert MeshUp erst ab Android 13. Der Geheimcode ist so
+  stark wie gewählt: Ein kurzer Code ließe sich aus dem Hash auf einem gerooteten Handy durchprobieren
+  – deshalb bleibt er auf dem Gerät und kommt nicht ins Backup. Auf einem weiteren eigenen Handy ist
+  ein gesperrter Chat gesperrt, aber erst ausgeblendet, wenn man dort einen Code festlegt.
 - **Anonymität:** In anonymen Gruppen sind große Dateien deaktiviert (die Blöcke liefen
   über Verbindungen mit der Hauptidentität). Geräte in direkter Funkreichweite sehen den
   Profilnamen aus dem Verbindungsaufbau.
+- **Chat exportieren:** Antworten erscheinen ohne Zitat, Reaktionen und Lesebestätigungen fehlen (wie bei
+  WhatsApp). Videos und Dateien kommen nur mit, wenn sie ganz geladen sind, Fotos nur in der Größe, in
+  der sie auf dem Gerät liegen (auf einem Zweitgerät vielleicht nur als Vorschau). Am Computer gibt es
+  „Chat exportieren“ noch nicht – dort exportiert man am Handy. Die Datei ist nicht verschlüsselt:
+  Wer sie bekommt, kann alles darin lesen.
+- **Speicher verwalten:** Ein auf diesem Gerät gelöschtes Foto lässt sich nicht von selbst neu laden –
+  Fotos reisen im Umschlag, und es gibt keinen Server, der sie aufhebt; im Chat bleibt ein Platzhalter.
+  Videos und Dateien lädt nur neu, wer mit einem Gerät verbunden ist, das sie noch hat; sonst bleiben
+  sie „nicht geladen“.
 - **Vorwärtsgeheimnis:** Umschläge nutzen pro Nachricht einen neuen ephemeren Schlüssel,
   aber keinen Double Ratchet; wird ein privater Schlüssel kompromittiert, sind
   mitgeschnittene Umschläge an ihn lesbar.

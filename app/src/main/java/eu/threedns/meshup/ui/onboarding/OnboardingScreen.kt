@@ -134,9 +134,7 @@ private fun Welcome(onNext: () -> Unit) {
             Modifier
                 .size(140.dp)
                 .clip(CircleShape)
-                .background(colors.fab)
-                // Lange drücken: „Mehrgeräte (Vorschau)“ ein/aus – später unter Einstellungen → Erweitert (Debug-Builds: an).
-                .multiDevicePreviewToggle(),
+                .background(colors.fab),
             contentAlignment = Alignment.Center,
         ) {
             Image(painterResource(R.drawable.ic_launcher_foreground), null, modifier = Modifier.size(200.dp))

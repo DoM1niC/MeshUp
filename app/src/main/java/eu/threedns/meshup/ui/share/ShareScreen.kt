@@ -217,11 +217,12 @@ fun ShareScreen(sessionId: String, status: Boolean, target: String?) {
     val allowAnonymous = content?.allowsAnonymous ?: session.preview.allowsAnonymous
     val canStatus = content?.canPostStatus ?: session.preview.canPostStatus
     val broadcastLabel = stringResource(R.string.bc_list)
-    val groups = rememberPickerTargets(chats, contacts, allowAnonymous, net.ready, net.picks, groupLabel, broadcastLabel) {
+    val unlocked by container.appLock.chatsUnlocked.collectAsStateWithLifecycle()
+    val groups = rememberPickerTargets(chats, contacts, allowAnonymous, net.ready, net.picks, groupLabel, broadcastLabel, unlocked) {
         val c = chats ?: return@rememberPickerTargets null
         val k = contacts ?: return@rememberPickerTargets null
         if (!net.ready) return@rememberPickerTargets null
-        ChatTargets.forShare(c, k, "", allowAnonymous, groupLabel, { it.title() }, broadcastLabel = broadcastLabel, net = net.picks)
+        ChatTargets.forShare(c, k, "", allowAnonymous, groupLabel, { it.title() }, broadcastLabel = broadcastLabel, net = net.picks, includeLocked = unlocked)
     }
     val sections = remember(groups, query) { groups?.let { ChatTargets.filter(it, query) }.orEmpty() }
     val all = remember(groups) { groups.orEmpty().flatMap { it.targets } }
@@ -322,6 +323,8 @@ fun ShareScreen(sessionId: String, status: Boolean, target: String?) {
                 }
             }
             netLoadingItems(net, sections)
+            // Gesperrte Chats fehlen in der Auswahl, bis man sie entsperrt (data.ChatLocks).
+            item(key = "locked") { eu.threedns.meshup.ui.chatlock.LockedChatsPickerRow(chats) }
             if (groups != null && sections.isEmpty() && !net.loading) {
                 item {
                     val q = query.trim()

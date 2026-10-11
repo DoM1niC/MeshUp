@@ -127,6 +127,27 @@ class RelayClient extends EventEmitter {
     });
   }
 
+  /**
+   * Anfrage mit eigener ref, deren Antwort aus mehreren Nachrichten besteht (etwa mbox-fetch: mbox-item … mbox-fetched):
+   * alle Nachrichten mit derselben ref bis einschließlich der vom Typ [last].
+   */
+  requestAll(message, last) {
+    this.nextRef = (this.nextRef || 0) + 1;
+    const ref = this.nextRef;
+    const out = [];
+    return new Promise((resolve) => {
+      const onMessage = (m) => {
+        if (m.ref !== ref) return;
+        out.push(m);
+        if (m.t !== last) return;
+        this.off('message', onMessage);
+        resolve(out);
+      };
+      this.on('message', onMessage);
+      this.send({ ...message, ref });
+    });
+  }
+
   /** Datenverbindung zum Token öffnen; danach ist der Socket ein durchgereichter Tunnel. */
   async openData(tokenBase64) {
     const socket = await this.open();

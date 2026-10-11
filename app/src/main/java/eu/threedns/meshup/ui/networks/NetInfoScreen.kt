@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.outlined.Archive
+import androidx.compose.material.icons.outlined.IosShare
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
@@ -104,6 +105,8 @@ fun NetInfoScreen(id: String) {
     val networks = container.networks
     val conversation by remember(id) { repo.conversation(id) }.collectAsStateWithLifecycle(null)
     val conv = conversation?.takeIf { it.type == ConversationType.NETWORK }
+    // „Chat exportieren“ (Dialoge und Ergebnis, ui.chat.ChatExportUi) – nur für den Chat selbst, nicht aus der Info eines Kontakts.
+    val chatExport = eu.threedns.meshup.ui.chat.rememberChatExport(conv?.id ?: id)
     // Kontakt: der Ghost selbst bzw. das Gegenüber eines Einzelchats.
     val contactId = if (conv != null) conv.peerKey else id
     val contactFlow = remember(contactId) { contactId?.let { net.observeExtContact(it) } ?: flowOf(null) }
@@ -342,6 +345,10 @@ fun NetInfoScreen(id: String) {
                             SettingsSwitch(stringResource(R.string.net_info_archived, networkName), null, conv.netArchived, icon = Icons.Outlined.Archive) {
                                 scope.launch { networks.setChatArchived(conv, it) }
                             }
+                            SettingsRow(stringResource(R.string.export_chat), icon = Icons.Outlined.IosShare, onClick = { chatExport.open() })
+                            // Hintergrund und Sperre gelten nur in MeshUp (nicht im Netz).
+                            eu.threedns.meshup.ui.chatlock.ChatWallpaperInfoRow(conv.id, conv.title.orEmpty(), settingsStyle = true)
+                            eu.threedns.meshup.ui.chatlock.ChatLockInfoSwitch(conv.id, settingsStyle = true)
                         } else if (dm != null) {
                             SettingsRow(stringResource(R.string.net_info_open_chat), icon = Icons.AutoMirrored.Outlined.Chat, onClick = { nav.open(Chat(dm.id)) })
                         }

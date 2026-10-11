@@ -6,6 +6,7 @@ Wege, auf denen eine Nachricht ankommt. Was die App damit anfängt, steht unter
 
 **Inhalt:** [Zustellwege](#zustellwege) · [Schlüssel und Verschlüsselung](#schlüssel-und-verschlüsselung) ·
 [Transporte](#transporte) · [Mesh-Weiterleitung](#mesh-weiterleitung) ·
+[Postfach auf dem Mesh-Node](#postfach-auf-dem-mesh-node) ·
 [Verzeichnis und Push](#verzeichnis-und-push) · [Funkgerät und Notruf](#funkgerät-und-notruf) ·
 [Gruppenstand](#gruppenstand) · [Mehrere Geräte](#mehrere-geräte) · [Abwärtskompatibilität](#abwärtskompatibilität)
 
@@ -20,8 +21,10 @@ dieser Wege:
   und reichen sie weiter, bis der Empfänger sie quittiert
 - **über feste Adressen** (host:port), etwa in einem VPN
 - **über einen Mesh-Node** im Internet (auch über verschiedene: die App geht bei Bedarf als Gast an den
-  Node des anderen) – er vermittelt nur einen Tunnel zwischen zwei Geräten, die
-  gerade online sind, und bewahrt nichts auf
+  Node des anderen) – er vermittelt einen Tunnel zwischen zwei Geräten, die gerade online sind
+- **über das Postfach eines Mesh-Nodes** – ist der Empfänger nicht erreichbar, legt der Absender den
+  verschlüsselten Umschlag beim Node des Empfängers ab, und der holt ihn beim nächsten Verbinden ab
+  ([Postfach auf dem Mesh-Node](#postfach-auf-dem-mesh-node))
 
 Auf jedem Weg laufen dieselbe Noise-Verbindung und dieselben Ende-zu-Ende-verschlüsselten Umschläge.
 Schläft das Gerät des Empfängers, weckt es ein inhaltsloser Push
@@ -65,6 +68,26 @@ Eigene Umschläge starten mit zufälligem Hop-Zähler, Quittungen für Pseudonym
 verzögert raus. Jede Verbindung hat eine begrenzte Warteschlange; große Inhalte werden
 erst beim Senden geladen.
 
+## Postfach auf dem Mesh-Node
+
+Ohne Postfach wartet eine Nachricht an ein schlafendes oder ausgeschaltetes Handy beim Absender, bis
+beide zugleich erreichbar sind. Mit Postfach (in der App Standard, auf dem Node Sache des Betreibers,
+`--mailbox on`) legt der Absender Umschläge, die er nicht zustellen kann, beim Node des Empfängers ab
+(`mesh/Mailbox.kt`, `relay/src/mailbox.js`):
+
+| Schicht | Umsetzung |
+|---|---|
+| Einrichten | Jedes Gerät richtet beim Verbinden mit einem eigenen Node, der `mbox` anbietet, ein Postfach ein: Kennung und Postfach-Schlüssel per HMAC-SHA256 aus einem Geheimnis des Geräts und dem Schlüssel des Nodes (je Node verschieden, ohne Bezug zum eigenen Schlüssel), dazu die eigene Push-Adresse (nur, wenn der Node dorthin wecken darf) und die Labels blockierter Kontakte |
+| Ablage-Token | Kontakte bekommen im Profil bzw. Node-Hinweis (`Payload.Profile.mailboxes`, `Payload.Nodes.mailboxes`, nur Ende-zu-Ende-verschlüsselt) je Postfach Node, Kennung, ein Label nur für sie und das Token HMAC(Postfach-Schlüssel, Label); der Node prüft es, ohne die Kontakte zu kennen. Blockieren sperrt das Label, ein neuer Schlüssel alle |
+| Ablegen | Eigene Umschläge an ein Gerät, das seit einer Minute nicht verbunden ist (Bestätigungen: drei Minuten), und alles Wartende, bevor die App einschläft – an einem verbundenen Node (eigener oder Gast-Node), der das Postfach des Geräts hat. Je Gerät des Empfängerkontos ein Umschlag (wie der Fan-out sonst auch), nie Status, nie von Pseudonymen, jeder höchstens einmal (`envelopes.mailbox`). Abgelegt = ✓, Zustellweg „im Postfach des Mesh-Nodes abgelegt“ |
+| Wecken | Der Node weckt den Empfänger über dessen Push-Adresse (sofort, dann mit wachsenden Abständen); die App des Absenders weckt danach nicht mehr und bleibt dafür nicht wach. Kann der Node nicht wecken, sagt er das – dann weckt der Absender wie bisher |
+| Abholen | Beim Verbinden mit dem eigenen Node, wenn der Node „neu“ meldet, und nach einem Weckruf: in Runden abholen, wie direkt empfangene Umschläge öffnen und verarbeiten, bestätigen – der Node löscht sofort. Doppeltes (auch direkt angekommen) verwirft der Empfänger über die Umschlag-ID |
+| Quittung | Der Empfänger meldet den Zustellweg (`Payload.Route`, Weg „Postfach“) samt Quittungsgeheimnis zurück; der Absender verwirft den Umschlag damit wie nach DONE (✓✓) – die Meldung reist wie jede Bestätigung, notfalls über sein Postfach |
+
+Ältere Apps kennen die Felder nicht und überlesen sie; sie legen nichts ab und bekommen nichts ins
+Postfach. Ältere Nodes nennen `mbox` nicht – dann tut die App dort nichts. Ein neues Hello-Bit braucht es
+nicht: Wer Postfach-Hinweise schickt, kann sie auch nutzen.
+
 ## Verzeichnis und Push
 
 | Schicht | Umsetzung |
@@ -106,7 +129,7 @@ und weist einmal darauf hin. Grenzen unter [Grenzen](grenzen.md).
 ## Mehrere Geräte
 
 Konto und Geräteliste, Koppeln, Abgleich zwischen den eigenen Geräten und Anrufe auf mehreren
-Geräten (Vorschau) beschreibt [Mehrere Geräte](mehrgeraete.md).
+Geräten beschreibt [Mehrere Geräte](mehrgeraete.md).
 
 ## Abwärtskompatibilität
 

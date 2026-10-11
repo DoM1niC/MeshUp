@@ -5,6 +5,7 @@ import eu.threedns.meshup.ui.components.MemberSheet
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.RemoveModerator
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.IosShare
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -346,6 +347,8 @@ fun GroupInfoScreen(groupId: String) {
     val snackbar = remember { SnackbarHostState() }
     var rename by remember { mutableStateOf(false) }
     var confirmLeave by remember { mutableStateOf(false) }
+    // „Chat exportieren“ (Dialoge und Ergebnis, ui.chat.ChatExportUi); anonym beigetreten: nur das Pseudonym im Export.
+    val chatExport = eu.threedns.meshup.ui.chat.rememberChatExport(groupId, anonymous = anonymousSelf)
     var inviteDialog by remember { mutableStateOf<GroupInvite?>(null) }
     var confirmBan by remember { mutableStateOf<GroupMemberEntity?>(null) }
     var pinPolicyDialog by remember { mutableStateOf(false) }
@@ -487,6 +490,9 @@ fun GroupInfoScreen(groupId: String) {
                         stringResource(if (adminsOnly) R.string.pin_policy_admins else R.string.pin_policy_all),
                         onClick = if (iAmAdmin) ({ pinPolicyDialog = true }) else null,
                     )
+                    // Hintergrund nur dieses Chats und „Chat sperren“ (wie bei WhatsApp).
+                    eu.threedns.meshup.ui.chatlock.ChatWallpaperInfoRow(groupId, title)
+                    eu.threedns.meshup.ui.chatlock.ChatLockInfoSwitch(groupId)
                     }
                 }
                 item {
@@ -620,6 +626,15 @@ fun GroupInfoScreen(groupId: String) {
                             }
                         }
                         }
+                    }
+                }
+                item {
+                    SettingsGroup {
+                        SettingsRow(
+                            stringResource(R.string.export_chat),
+                            icon = Icons.Outlined.IosShare,
+                            onClick = { chatExport.open() },
+                        )
                     }
                 }
                 if (active) {

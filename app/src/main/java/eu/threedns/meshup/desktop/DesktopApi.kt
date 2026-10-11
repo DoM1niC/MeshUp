@@ -192,9 +192,21 @@ internal class DesktopApi(
         uploadDir.listFiles()?.forEach { it.deleteRecursively() }
     }
 
-    suspend fun handle(session: Session, scope: CoroutineScope, request: JsonObject): JsonObject = when (request.str("t")) {
+    /**
+     * Eine Anfrage des Computers. Gesperrte Chats gibt es dort nicht ([DesktopChatLocks]): Was einen davon nennt, scheitert mit
+     * CHAT_NOT_FOUND; eine Antwort, die auf einen führen würde, mit PHONE_ONLY.
+     */
+    suspend fun handle(session: Session, scope: CoroutineScope, request: JsonObject): JsonObject {
+        val locked = db.conversations().lockedIds().toHashSet()
+        if (DesktopChatLocks.touches(request, locked) { repo.getMessage(it)?.conversationId }) fail(R.string.desktop_error_chat_not_found)
+        val response = dispatch(session, scope, request)
+        if (locked.isEmpty()) return response
+        return DesktopChatLocks.response(request.str("t"), response, locked) ?: fail(R.string.desktop_error_phone_only)
+    }
+
+    private suspend fun dispatch(session: Session, scope: CoroutineScope, request: JsonObject): JsonObject = when (request.str("t")) {
         "profile" -> profileJson(session)
-        "chats" -> obj("chats" to chatsJson(session))
+        "chats" -> chatsJson(session).let { (chats, hint) -> DesktopChatLocks.withHint(obj("chats" to chats), hint) }
         "avatar" -> media(session.pathOf(request.str("avatarId")), "image/jpeg")
         // read: false (ohne neue Stufe) – der Computer öffnet den Chat, ohne dass jemand hinsieht (neu verbunden, Fenster nicht
         // vorn): nicht als gelesen markieren; das meldet er mit „read“, sobald sein Fenster vorn ist. Ältere Computer: gelesen.
@@ -739,17 +751,24 @@ internal class DesktopApi(
         // Stufe 28 ([DesktopDiff]): nur Geändertes; Unverändertes (etwa ein Online-Wechsel, der keinen Chat betrifft) gar nicht.
         val partial = DesktopDiff.wanted(session.remoteApiLevel)
         var last: Map<String, JsonObject>? = null
+        // Gesperrte Chats (Stufe 34, DesktopChatLocks): Ausblenden am Handy ändert nur den Hinweis – auch dann neu schicken.
+        var lastHint: Boolean? = null
+        val lockPrefs = eu.threedns.meshup.lock.ChatLockPrefs.get(context).state
         // Die geteilte, gedrosselte Chatliste (ChatRepository.sharedChatList) – keine eigene Abfrage je Computer.
         combine(repo.sharedChatList, engine.presence, engine.typing, settings.settings, ongoingGroupCalls) { _, _, _, _, _ -> Unit }
             .combine(netLive) { _, _ -> Unit }
+            .combine(lockPrefs) { _, _ -> Unit }
             .paced()
             .collect {
-                val chats = chatsJson(session)
+                val (chats, hint) = chatsJson(session)
                 val before = last
                 last = DesktopDiff.byId(chats)
                 val diff = if (partial) DesktopDiff.of(before, chats) else null
                 val unchanged = before != null && before == last && before.keys.toList() == last.keys.toList()
-                DesktopDiff.chatsEvent(diff, chats, unchanged)?.let { session.send(it) }
+                val event = DesktopDiff.chatsEvent(diff, chats, unchanged)
+                    ?: if (hint != lastHint) obj("t" to "event", "e" to "chats", "chats" to chats) else null
+                lastHint = hint
+                event?.let { session.send(DesktopChatLocks.withHint(it, hint)) }
             }
     }
 
@@ -908,8 +927,14 @@ internal class DesktopApi(
         )
     }
 
-    private suspend fun chatsJson(session: Session): JsonArray {
-        val rows = repo.chatList().first()
+    /**
+     * Chatliste für den Computer – ohne gesperrte Chats ([DesktopChatLocks]) – und ob er den Hinweis auf sie zeigen darf (nur,
+     * wenn es welche gibt und sie am Handy nicht ausgeblendet sind).
+     */
+    private suspend fun chatsJson(session: Session): Pair<JsonArray, Boolean> {
+        val all = repo.chatList().first()
+        val rows = all.filter { !it.conversation.locked }
+        val hint = eu.threedns.meshup.data.ChatLocks.desktopHint(all.size - rows.size, eu.threedns.meshup.lock.ChatLockPrefs.get(context).state.value.hidden)
         val typing = engine.typing.value
         val keys = rows.mapNotNull { it.conversation.peerKey }
         // Broadcast-Listen: Empfänger für den Untertitel („Anna, Ben, Carl“).
@@ -945,7 +970,7 @@ internal class DesktopApi(
             rows.map {
                 chatJson(session, it, contacts, status + recipientLines + netStatus, online, typingPeers, typingGroups, recording, admin, fileLines[it.conversation.id], netTyping, netCaps[it.conversation.id])
             },
-        )
+        ) to hint
     }
 
     /** Fähigkeiten der Netz-Chats für den Computer (Chat-ID → netCaps, siehe NetCaps.flags). */
@@ -1115,6 +1140,11 @@ internal class DesktopApi(
                 .drop(1)
                 .paced()
                 .collect {
+                    // Inzwischen gesperrt: Am Computer gibt es ihn nicht mehr – nichts mehr schicken.
+                    if (db.conversations().isLocked(conv.id) == true) {
+                        session.openJob?.cancel()
+                        return@collect
+                    }
                     val messages = messagesJson(session, conv.id, repo.messages(conv.id, n).first())
                     val extras = chatExtrasJson(session, conv.id)
                     val diff = if (partial) DesktopDiff.ofMessages(last, messages) else null
@@ -2131,8 +2161,12 @@ internal class DesktopApi(
         )
     }
 
-    /** Zustellweg: „via“ wifi, bluetooth, node, address oder relayed – weitergereicht mit „stations“ und „last“. */
+    /**
+     * Zustellweg: „via“ wifi, bluetooth, node, address, mailbox (Postfach des Mesh-Nodes) oder relayed – weitergereicht mit
+     * „stations“ und „last“. Unbekannte Wege zeigt der Computer mit „text“.
+     */
     private fun routeJson(route: DeliveryRoute): JsonObject = when (route) {
+        DeliveryRoute.Mailbox -> obj("via" to "mailbox", "text" to RouteTexts.route(route))
         is DeliveryRoute.Direct -> obj(
             "via" to DeliveryPath.key(route.path),
             "text" to RouteTexts.route(route),
@@ -2667,6 +2701,7 @@ internal class DesktopApi(
      */
     private suspend fun storyChat(request: JsonObject): JsonObject {
         val story = storyOf(request)
+        request.str("viewer")?.let { return viewerChat(story, it) }
         if (story.authorKey == stories.myKey) fail(R.string.desktop_error_not_allowed)
         val chat = try {
             withTimeoutOrNull(DesktopStories.CHAT_TIMEOUT_MS) { repo.chatForStory(story.authorKey, story.id) }
@@ -2674,6 +2709,25 @@ internal class DesktopApi(
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "Chat zum Status nicht gefunden bzw. angelegt", e)
+            null
+        }
+        return obj("chat" to (chat ?: fail(R.string.desktop_error_start_failed)))
+    }
+
+    /**
+     * Stufe 33 ([DesktopStories.VIEWER_CHAT_API]): „Gesehen von“ am eigenen Status – Chat mit dem Betrachter [viewer] wie in der
+     * App (ChatRepository.chatForViewer): MeshUp-Kontakte bekommen ihren Einzelchat, Betrachter aus einem anderen Netz den dort
+     * (über die Bridge, höchstens [DesktopStories.CHAT_TIMEOUT_MS]). Kein eigener Status: NOT_ALLOWED; kein Chat möglich (auch
+     * kein Betrachter dieses Status): START_FAILED.
+     */
+    private suspend fun viewerChat(story: StoryEntity, viewer: String): JsonObject {
+        if (story.authorKey != stories.myKey) fail(R.string.desktop_error_not_allowed)
+        val chat = try {
+            withTimeoutOrNull(DesktopStories.CHAT_TIMEOUT_MS) { repo.chatForViewer(story.id, viewer) }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Chat zum Betrachter nicht gefunden bzw. angelegt", e)
             null
         }
         return obj("chat" to (chat ?: fail(R.string.desktop_error_start_failed)))

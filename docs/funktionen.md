@@ -37,6 +37,7 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
 - [Broadcast-Listen](#broadcast-listen)
 - [Datenschutz](#datenschutz)
 - [Backup und Wiederherstellen](#backup-und-wiederherstellen)
+- [Speicher verwalten](#speicher-verwalten)
 - [Am Computer (MeshUp Desktop)](#am-computer-meshup-desktop)
 - [Netz](#netz)
 - [Sprache](#sprache)
@@ -56,10 +57,11 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   bei „Einmal ansehen“ „Geöffnet“; in Gruppen je Mitglied („Gelesen von“, „Zugestellt an“, „Noch
   nicht zugestellt“). „Abgespielt“ meldet der Empfänger nur mit Lesebestätigungen. Dazu der
   **Zustellweg** je Empfänger mit Symbol: „über WLAN“, „über Bluetooth“, „über Mesh-Node
-  (Internet)“, „über feste Adresse“ oder „über andere Geräte weitergereicht (2 Stationen), zuletzt
-  über Bluetooth“ – wem das Handy den Umschlag direkt übergeben hat, weiß es selbst; kam er
-  weitergereicht an, meldet der Empfänger Weg und Stationen verschlüsselt zurück (ältere Versionen
-  nicht – dann gilt die eigene Angabe, ohne beides steht nichts da)
+  (Internet)“, „über feste Adresse“, „über andere Geräte weitergereicht (2 Stationen), zuletzt
+  über Bluetooth“ oder „im Postfach des Mesh-Nodes abgelegt“ – wem das Handy den Umschlag direkt
+  übergeben hat, weiß es selbst; kam er weitergereicht oder aus dem Postfach an, meldet der
+  Empfänger Weg und Stationen verschlüsselt zurück (ältere Versionen nicht – dann gilt die eigene
+  Angabe, ohne beides steht nichts da)
 - Tipp-Anzeige, Ungelesen-Trenner, Datums-Chips, Entwürfe, Anheften, Stummschalten, Favoriten;
   beim Scrollen schwebt oben das Datum der obersten Nachricht (wie bei Element X, auch am Computer)
 - **Textformatierung wie bei WhatsApp**, mit derselben Auszeichnung: `*fett*`, `_kursiv_`,
@@ -178,6 +180,30 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
 - **Linkvorschau:** der Absender lädt Titel, Beschreibung und Bild der Seite und schickt
   sie mit — Empfänger rufen die Seite nie selbst ab
 - **Selbstlöschende Nachrichten** (24 Stunden, 7 oder 90 Tage) je Chat, Standard für neue Chats
+- **Chat exportieren** wie bei WhatsApp (⋮ im Chat, Kontakt-, Gruppen- und Netz-Info): „Ohne Medien“
+  ergibt eine Textdatei „MeshUp-Chat mit Anna.txt“, „Medien einbeziehen“ ein ZIP mit dem Text und
+  den Fotos, Videos, Sprachnachrichten, Dateien, Kontakten (.vcf) und Terminen (.ics). Jede
+  Nachricht als „[11.10.26, 14:03:22] Anna: Text“ – Datum, Uhrzeit (12/24 Stunden) und Zeitzone
+  wie auf dem Gerät eingestellt, weitere Zeilen darunter, Hinweise ohne Namen, Medien als
+  „<Medien ausgeschlossen>“ bzw. „<angehängt: IMG-20261011-MU0001.jpg>“ (Dateien behalten ihren
+  Namen), Umfragen wie bei WhatsApp („UMFRAGE:“, „OPTION: Pizza (2 Stimmen)“), Standorte als
+  OpenStreetMap-Link, Kontakte und Termine lesbar, Gelöschtes und Bearbeitetes markiert. Vorab
+  steht die ungefähre Größe da; sehr große Exporte (über 1 GB) fragt die App nach, bei zu wenig
+  freiem Speicher fängt sie gar nicht erst an. Der Export läuft im Hintergrund unter derselben
+  Benachrichtigung wie das Vorbereiten von Videos („Chat wird exportiert … 45 %“, Abbrechen),
+  schreibt Seite für Seite bzw. Block für Block (nie alles im Speicher) und endet mit „Teilen“
+  (Teilen-Blatt von Android) oder „Speichern unter …“; der Dialog lässt sich zwischendurch
+  schließen. Fertige Exporte liegen nur im Cache und werden nach spätestens einem Tag gelöscht.
+  „Einmal ansehen“ geht nie mit (weder Medium noch Bildunterschrift); in anonym beigetretenen
+  Gruppen steht man unter dem Pseudonym und die anderen unter ihrem Namen in der Gruppe – nichts
+  vom eigenen Profil, keine eigenen Spitznamen. Medien, die nicht (ganz) auf dem Gerät liegen,
+  stehen als „<nicht auf diesem Gerät>“ im Text
+- **Hintergrund je Chat** wie „Chat-Design“ bei WhatsApp: in der Chat- bzw. Gruppeninfo unter
+  „Hintergrund“ ein eigenes Bild (mit dem Zuschneide-Editor), eine Farbe, Muster an/aus und Abdunkeln
+  im dunklen Design – mit Vorschau; „Standard verwenden“ nimmt wieder den aus Einstellungen →
+  Darstellung. Gilt wie dieser nur auf diesem Gerät und für helles und dunkles Design zugleich. Die
+  Bilder liegen im App-Speicher (`wallpaper/chats`), gehen mit „Standard verwenden“ bzw. dem Chat
+  und kommen in jedes Backup; beim Koppeln eines weiteren Handys bleiben sie hier
 
 ### Fotos, Videos und Musik
 
@@ -442,6 +468,10 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   Aufrufen rote Herzen bei allen, denen er gefällt, oben die Zahl der Likes neben der der
   Aufrufe – ohne eigene Benachrichtigung. Jede Änderung ist ein neuer „angesehen“-Umschlag mit
   späterem Zeitpunkt, die letzte gewinnt; ältere Versionen zählen ein Like als Aufruf
+- **Aus „Gesehen von“ in den Chat:** Antippen eines Betrachters in der Liste der Aufrufe öffnet wie bei WhatsApp den
+  Chat mit ihm – bei MeshUp-Kontakten den Einzelchat, bei Betrachtern aus einem anderen Netz den Einzelchat dort (über
+  die Bridge bei Bedarf angelegt) (`ChatRepository.chatForViewer`). Am Computer und im Browser per Klick, ab
+  Funktionsstufe 33 auch bei Betrachtern aus einem anderen Netz (ältere Handys: nur MeshUp-Kontakte)
 - **Stummschalten** einzelner Kontakte (langes Drücken in der Liste, ⋮ im Betrachter oder
   Schalter in der Kontaktinfo): Ihre Status stehen eingeklappt unter „Stummgeschaltet“ ganz
   unten, laufen nicht automatisch nach den anderen und zählen nicht zum Punkt am Tab; in der
@@ -570,7 +600,7 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   MeshUp-Videoanrufen über das Gateway zur Bridge, die H.264 nur umverpackt. Nimmt das Gegenüber nur mit Ton an, geht es
   als Sprachanruf weiter. Auch hier lässt sich ein laufender Sprachanruf **zu Video wechseln** (in beide Richtungen), wenn
   die Bridge es für den Anruf anbietet. Auch am Computer und im Browser
-- **Mehrere Geräte (Vorschau):** Es klingelt auf allen Handys und Tablets eines Kontos, wer zuerst
+- **Mehrere Geräte:** Es klingelt auf allen Handys und Tablets eines Kontos, wer zuerst
   annimmt, telefoniert – Einzelheiten unter [Mehrere Geräte](mehrgeraete.md#anrufe-auf-mehreren-geräten)
 
 ## Funkgerät (Push-to-Talk)
@@ -686,6 +716,31 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
 
 ## Datenschutz
 
+- **Chats sperren** wie bei WhatsApp: langer Druck auf einen Chat → Menü → „Chat sperren“ bzw. der
+  Schalter in Chat-, Gruppen-, Broadcast- und Netz-Info – bestätigt mit Fingerabdruck, Gesicht oder
+  Displaysperre. Gesperrte Chats stehen nicht mehr in der Chatliste, sondern unter **„Gesperrte
+  Chats“** ganz oben; der Eintrag öffnet sich erst nach dem Ausweisen, danach sind alle gesperrten
+  Chats offen, bis man MeshUp verlässt (ein Abstecher in Galerie oder Kamera zählt nicht). Wer einen
+  gesperrten Chat auf anderem Weg öffnet (Kontakte, Anrufliste, Erwähnung, Status), steht vor
+  derselben Sperre; „Zuletzt verwendet“ zeigt ihn ab Android 13 nicht. In der Liste „Gesperrte
+  Chats“: entsperren, stummschalten, löschen, „Jetzt sperren“ – und **„Gesperrte Chats
+  ausblenden“** mit einem **Geheimcode**: Dann verschwindet auch der Eintrag, und nur der Code in
+  der Suche der Chatliste führt hin. Gespeichert wird nur ein gesalzener PBKDF2-Hash, nur auf diesem
+  Handy (nicht im Backup, nicht auf anderen eigenen Handys). Zu finden auch unter Einstellungen →
+  Datenschutz → „Gesperrte Chats“
+  - Gesperrte Chats verraten sich nicht: Benachrichtigungen nur „Neue Nachricht“ bzw. „3 neue
+    Nachrichten“ ohne Absender, Inhalt, Bild und Antworten (Reaktionen gar nicht), nicht in der Zahl
+    am Reiter „Chats“, nicht in App-Shortcuts, Teilen-Zielen von Android und Widgets (auf den
+    Startbildschirm gezogene Shortcuts werden neutral und deaktiviert), nicht in der Suche über alle
+    Chats, bei markierten Nachrichten und Live-Standorten, nicht unter „Zuletzt“ beim Teilen und
+    Weiterleiten (dort erst nach „Gesperrte Chats zeigen“), in „Speicher verwalten“ nur als eine Zeile
+    „Gesperrte Chats“ (einzeln nach dem Entsperren), nicht in der Benachrichtigung beim Vorbereiten bzw.
+    Exportieren. „Chat exportieren“ fragt bei einem gesperrten Chat noch einmal nach Fingerabdruck bzw.
+    PIN. Wie bei WhatsApp zeigt die **Anrufliste** Anrufe weiter mit Namen – die Chatsperre sperrt keine
+    Anrufe
+  - Gesperrt ist ein Chat auf allen eigenen Handys (Mehrgeräte-Abgleich); Backups nehmen die Sperre
+    mit, den Geheimcode nicht – nach dem Wiederherstellen steht „Gesperrte Chats“ wieder oben.
+    Verknüpfte Computer sehen gesperrte Chats gar nicht (ab Stufe 34 mit Hinweis)
 - **Online und zuletzt online** wie bei WhatsApp (gegenseitig): „online" heißt App geöffnet
 - Wer Profilbild/Banner und Info sieht: Alle, Meine Kontakte, Niemand – Änderungen wirken
   bei verbundenen Geräten sofort
@@ -717,7 +772,39 @@ Zu finden unter Einstellungen > Chats > Chat-Backup.
   in einem Schritt tauschen, neu starten – danach gleiche Kurz-ID, gleiche Kontakte und Chats.
   „Konto übertragen“ erzeugt Dateien im selben Format
 
+## Speicher verwalten
+
+Zu finden unter Einstellungen > Speicher und Daten > Speicher verwalten – wie bei WhatsApp.
+
+- **Belegung oben:** ein Balken mit den MeshUp-Medien, dem übrigen MeshUp (App, Datenbank, Cache),
+  Apps und sonstigem und dem freien Platz des Geräts, darunter die Zahlen
+- **Elemente prüfen und löschen:** „Größer als 5 MB“ und „Weitergeleitet“, darunter alle **Chats nach
+  Größe** (mit Vorschau-, Link- und Kartenbildern). Antippen zeigt die Medien als Raster mit Größe
+  (Videos mit Dauer), sortiert nach Neueste, Älteste oder Größte; Fotos und Videos öffnen die
+  Lightbox, lange drücken bzw. bei laufender Auswahl antippen wählt aus („Alle auswählen“)
+- **Löschen nur auf diesem Gerät** (mit Bestätigung und freigegebener Größe): Die Nachrichten bleiben.
+  Ein Foto wird zum Platzhalter (wie nach einem Backup ohne die Datei); Videos, Dokumente und lange
+  Sprachnachrichten gelten wieder als „nicht geladen“ – ihr Vorschaubild bleibt, Antippen lädt sie
+  erneut von Geräten, die sie noch haben (P2P). Nie gelöscht: „Einmal ansehen“, Vorschauen vom
+  Koppeln eines Zweitgeräts (die lädt es noch in voller Größe nach), eigene Dateien, die noch nicht
+  zugestellt sind, Dateien eines Status, Kopien geplanter Nachrichten und alles, worauf außer den
+  gewählten Nachrichten noch etwas zeigt (etwa Kopien einer Rundnachricht)
+- **Zwischenspeicher** getrennt mit Größe und „Leeren“: Kartenkacheln, Profilbilder aus Netzen (holt
+  die App wieder, sobald sie zu sehen sind), Vorschaubilder für den Computer und Benachrichtigungen,
+  temporäre Dateien (entschlüsselte Kopien, Reste von Bearbeiten, Kamera, Aufnahmen, Weiterleiten
+  und Hochladen, alte Exporte). Was gerade benutzt werden könnte, ist jünger und bleibt; Geteiltes,
+  das noch gesendet wird, Koppeln und Nachladen der eigenen Geräte, Backups und Updates fasst die
+  Seite nicht an
+- **Schnell trotz vieler Medien:** gezählt wird im Hintergrund aus der Datenbank (Dateien mit ihrer
+  Größe von dort), Fotos und Sprachnachrichten über gemerkte Dateigrößen – gemessen wird nur, was neu
+  ist. Das letzte Ergebnis steht beim Öffnen sofort da
+
 ## Am Computer (MeshUp Desktop)
+
+- **Gesperrte Chats** gibt es am Computer nicht: Das Handy lässt sie aus Chatliste, Suche,
+  Benachrichtigungen, markierten Nachrichten, Live-Standorten und Weiterleiten heraus (für jeden
+  Computer); ab Funktionsstufe 34 steht über der Chatliste „Gesperrte Chats sind nur auf dem Handy
+  sichtbar“ – nicht, wenn sie am Handy ausgeblendet sind. Ein offener Chat, der gesperrt wird, schließt
 
 Download, Starten, Updates und das Protokoll zwischen Handy und Computer beschreibt
 [desktop/README.md](../desktop/README.md).
@@ -806,15 +893,28 @@ Download, Starten, Updates und das Protokoll zwischen Handy und Computer beschre
   „Verbunden über WLAN – wird gerade zugestellt“, „Ben wurde vor 3 Min. per Push geweckt – kommt
   an, sobald sich das Handy meldet“, „Ben ist nicht per Push weckbar – kommt an, sobald Ben
   MeshUp öffnet oder ein anderes Gerät sie mitbringt“, „Kein Internet – wartet auf ein Gerät in
-  der Nähe“, Mesh-Node aus bzw. nicht erreichbar. Der Mesh-Node bewahrt nichts auf, er vermittelt
-  nur Tunnel zwischen Geräten, die gerade online sind. Dieselben Gründe stehen je Empfänger in der
+  der Nähe“, Mesh-Node aus bzw. nicht erreichbar, „Im Postfach des Mesh-Nodes von Ben abgelegt –
+  kommt an, sobald sich das Handy dort meldet“. Dieselben Gründe stehen je Empfänger in der
   Nachrichteninfo (auch am Computer); die Dienst-Benachrichtigung führt bei „Nachrichten für
   andere“ zur Erklärung
+- **Postfach auf dem Mesh-Node** (Einstellungen > Verbindungen, Standard an): Ist ein Kontakt eine
+  Minute lang nicht erreichbar – oder schläft die eigene App gleich ein –, legt MeshUp seine
+  Nachrichten verschlüsselt im Postfach des Mesh-Nodes ab, an dem sein Handy hängt (sein Node oder
+  als Gast); das zählt als ✓ wie „an ein Gerät übergeben“. Der Node weckt ihn, er holt beim
+  Verbinden ab, und der Node löscht sofort; ✓✓ kommt mit seiner Zustellmeldung. Gilt für Text,
+  Fotos, Sprachnachrichten und Steuernachrichten in Einzelchats und Gruppen (je Gerät des Empfängers
+  ein Umschlag, nie doppelt zugestellt), nicht für Status und große Dateien. Umgekehrt holt MeshUp
+  beim Verbinden mit dem eigenen Node und nach einem Weckruf ab, was für einen selbst dort liegt.
+  Kontakte bekommen dafür im Profil ein Ablage-Token nur für sie; blockierte nicht mehr. Der Node
+  sieht keine Inhalte und speichert keine Absender, nur Größe und Zeitpunkt unter einer
+  Postfach-Kennung (und die eigene Push-Adresse, um zu wecken) – Einzelheiten unter
+  [relay/README.md](../relay/README.md#postfach)
 - **Mesh-Nodes** (Standard `mesh-node1.3xd.eu`): Kontakte über das Internet erreichen, wenn
   WLAN und Bluetooth nicht reichen. Der Node vermittelt nur Tunnel zwischen zwei Geräten,
   darin läuft die normale Noise-Verbindung; er sieht keine Inhalte. Gespeichert wird nur das
   freiwillige Verzeichnis (Prüfsummen von Telefonnummern bzw. E-Mail-Adressen, siehe
-  [relay/README.md](../relay/README.md#verzeichnis-kontakte-finden)). Eigene Nodes lassen sich
+  [relay/README.md](../relay/README.md#verzeichnis-kontakte-finden)) und – wo der Betreiber es
+  anbietet – das Postfach (verschlüsselte Umschläge bis zur Abholung). Eigene Nodes lassen sich
   eintragen, der Server liegt unter [`relay/`](../relay/). Kontakte mit einem anderen Node bleiben
   erreichbar: Die Apps nennen einander ihre Nodes (QR-Code, Profil, Gruppen), und wo es keinen
   gemeinsamen gibt, verbindet sich MeshUp bei Bedarf kurz als Gast mit dem Node des Kontakts

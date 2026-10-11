@@ -17,7 +17,8 @@ Empfänger – ohne Server, ohne Konto, ohne Telefonnummer.
 ## Was MeshUp ausmacht
 
 - **Kein Server:** Die Chats liegen nur auf den Geräten, Nachrichten gehen von Gerät zu Gerät.
-  Mesh-Nodes vermitteln höchstens einen Tunnel und sehen keine Inhalte.
+  Mesh-Nodes vermitteln höchstens einen Tunnel und halten Nachrichten an gerade nicht erreichbare
+  Geräte verschlüsselt bereit, bis sie abgeholt sind – Inhalte sehen sie nie.
 - **Auch ohne Internet:** Geräte in der Nähe finden sich über WLAN und Bluetooth LE, andere
   MeshUp-Geräte tragen Nachrichten weiter (Mesh, Store-and-forward).
 - **Ende-zu-Ende-verschlüsselt:** Noise für jede Verbindung und jede Nachricht, Sicherheitsnummer
@@ -78,15 +79,15 @@ in [docs/bauen.md](docs/bauen.md). Den Desktop-Client startet man nach
   Transporte, Mesh-Weiterleitung, Protokoll
 - [Push und Hintergrund](docs/push-und-hintergrund.md) – Weckruf per UnifiedPush oder FCM,
   Vordergrunddienst, Akku, eigenes Firebase-Projekt
-- [Mehrere Geräte (Vorschau)](docs/mehrgeraete.md) – ein Konto auf mehreren Handys und Tablets
+- [Mehrere Geräte](docs/mehrgeraete.md) – ein Konto auf mehreren Handys und Tablets
 - [Bauen und testen](docs/bauen.md) – Varianten, Signatur, Versionen, Nightly (CI), Tests,
   Demodaten und Bildschirmfotos
 - [Grenzen und Hinweise](docs/grenzen.md) – was MeshUp nicht kann und wer welche Metadaten sieht
 - [Projektaufbau](docs/projektaufbau.md) – wo im Repo was liegt
 - [MeshUp am Computer](desktop/README.md) – der Desktop-Client: Download, Starten, Updates, Anrufe,
   Protokoll und Verbindung zum Handy
-- [Mesh-Node](relay/README.md) – der Server für Tunnel, Verzeichnis und FCM-Weckrufe: Betrieb und
-  Protokoll
+- [Mesh-Node](relay/README.md) – der Server für Tunnel, Verzeichnis, Postfach und FCM-Weckrufe: Betrieb
+  und Protokoll
 - [Landingpage](site/README.md) – meshup.3xd.eu: Aufbau, Bildschirmfotos, Server und Bereitstellung
 
 ## Lizenz

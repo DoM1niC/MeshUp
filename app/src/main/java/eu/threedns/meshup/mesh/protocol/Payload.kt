@@ -114,16 +114,21 @@ sealed class Payload {
          * Absender dort Mitglied ist, mit ihrem Namen aus der eigenen Datenbank. null = keine; ältere Versionen überlesen es.
          */
         val viaGroup: String? = null,
+        /**
+         * Postfächer des sendenden Geräts auf seinen Mesh-Nodes – mit Ablage-Token nur für den Empfänger dieses Profils
+         * (mesh.Mailbox). Leer = keins (mehr); null = ältere Version, die nichts dazu sagt. Ältere Versionen überlesen es.
+         */
+        val mailboxes: List<MailboxHint>? = null,
     ) : Payload()
 
     /**
      * Eigene Mesh-Nodes haben sich geändert (oder die Kontakte kennen sie noch nicht): kleiner Hinweis an Kontakte, ohne Profilbild
      * und ohne Weckruf – er geht mit der nächsten Verbindung mit. [version] = wann (neuere ersetzen ältere). Ältere Versionen
-     * verwerfen den unbekannten Inhalt still.
+     * verwerfen den unbekannten Inhalt still. [mailboxes] wie [Profile.mailboxes] (auch, wenn sich nur das Postfach ändert).
      */
     @Serializable
     @SerialName("nodes")
-    data class Nodes(val nodes: List<String>, val version: Long) : Payload()
+    data class Nodes(val nodes: List<String>, val version: Long, val mailboxes: List<MailboxHint>? = null) : Payload()
 
     /**
      * Bridge → Gerät: mehrere Net*-Payloads in einem Umschlag (Schnappschuss mit Chats und Kontakten eines Netzes – sonst je
@@ -600,7 +605,8 @@ sealed class Payload {
      * Mehrgeräte Phase 4, nur in [Own]: Chat [chat] (Konto im Einzelchat bzw. Gruppen-ID) anderswo geändert – [pinned]
      * angeheftet, [muted] stumm, [favorite] Favorit (nur die gesetzten). [cleared] > 0: geleert (Uhr des Geräts), und zwar
      * bis einschließlich Nachricht [upTo] – Neueres bleibt; [deleted]: zugleich gelöscht (verschwindet, wenn danach nichts
-     * mehr darin steht). Entwürfe gleichen sich nicht ab.
+     * mehr darin steht). Entwürfe gleichen sich nicht ab. [locked]: gesperrt (data.ChatLocks) – ältere Versionen überlesen es;
+     * der Geheimcode zum Ausblenden bleibt auf jedem Gerät für sich.
      */
     @Serializable
     @SerialName("own-chat")
@@ -613,6 +619,7 @@ sealed class Payload {
         val cleared: Long = 0,
         val upTo: String? = null,
         val deleted: Boolean = false,
+        val locked: Boolean? = null,
     ) : Payload()
 
     /** Mehrgeräte Phase 4, nur in [Own]: geänderte Konto-Einstellungen (data.AccountSync), je Eintrag mit eigener Uhr. */
@@ -1167,10 +1174,27 @@ data class OwnSettingInfo(val key: String, val value: String, val at: Long)
 
 /**
  * Ein Umschlag ([envelope], die 16 Byte seiner ID) kam über [via] (letzte Strecke, delivery.DeliveryPath) mit [hops]
- * Weiterreichungen im Kopf – samt dem zufälligen Startwert, den nur der Absender kennt; -1 = unbekannt.
+ * Weiterreichungen im Kopf – samt dem zufälligen Startwert, den nur der Absender kennt; -1 = unbekannt. Kam er aus dem
+ * Postfach eines Mesh-Nodes ([via] = DeliveryPath.MAILBOX), trägt [ack] sein Quittungsgeheimnis (32 Byte, wie in DONE): Der
+ * Absender verwirft den Umschlag dann wie nach einer Quittung, statt bis zum nächsten Treffen zu warten. Ältere Versionen
+ * überlesen das Feld.
  */
 @Serializable
-data class RouteInfo(@ByteString val envelope: ByteArray, val via: Int = 0, val hops: Int = -1)
+data class RouteInfo(@ByteString val envelope: ByteArray, val via: Int = 0, val hops: Int = -1, @ByteString val ack: ByteArray? = null)
+
+/**
+ * Postfach eines Geräts auf einem Mesh-Node (mesh.Mailbox): Ist das Gerät nicht erreichbar, darf der Empfänger dieses Hinweises
+ * dort Umschläge an es ablegen. [node] wie in [Payload.Nodes.nodes] („host:port“), [id] = Postfach-Kennung (16 Byte), [label]
+ * und [token] (je 16 Byte) = Ablage-Berechtigung nur für diesen Kontakt. Reist nur Ende-zu-Ende-verschlüsselt (Profil,
+ * Node-Hinweis); der Node sieht beim Ablegen Kennung, Label und Token, aber nicht, wem sie gehören.
+ */
+@Serializable
+data class MailboxHint(
+    val node: String,
+    @ByteString val id: ByteArray,
+    @ByteString val label: ByteArray,
+    @ByteString val token: ByteArray,
+)
 
 /** Medium einer „Einmal ansehen“-Nachricht: genau eins von Foto, Sprachnachricht oder Video (Manifest ohne Vorschaubild). */
 @Serializable

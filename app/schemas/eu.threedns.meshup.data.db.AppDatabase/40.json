@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 40,
-    "identityHash": "87ed68930f7af453b4afbbb9bda361bc",
+    "identityHash": "ff2cf405b41a78b0d0f10783484d678e",
     "entities": [
       {
         "tableName": "contacts",
@@ -115,7 +115,7 @@
       },
       {
         "tableName": "conversations",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `type` INTEGER NOT NULL, `peerKey` TEXT, `title` TEXT, `createdAt` INTEGER NOT NULL, `lastActivity` INTEGER NOT NULL, `lastMessageId` TEXT, `unreadCount` INTEGER NOT NULL, `pinned` INTEGER NOT NULL, `muted` INTEGER NOT NULL, `draft` TEXT, `groupVersion` INTEGER NOT NULL, `active` INTEGER NOT NULL, `selfKey` TEXT, `inviteSecret` TEXT, `disappearingMs` INTEGER NOT NULL DEFAULT 0, `favorite` INTEGER NOT NULL DEFAULT 0, `avatarPath` TEXT, `avatarHash` TEXT, `bannerPath` TEXT, `bannerHash` TEXT, `pinAdminsOnly` INTEGER NOT NULL DEFAULT 0, `network` TEXT, `bridgeKey` TEXT, `remoteChatId` TEXT, `netKind` TEXT, `parentId` TEXT, `capabilities` TEXT, `netArchived` INTEGER NOT NULL DEFAULT 0, `netLogin` TEXT, `netFavorite` INTEGER NOT NULL DEFAULT 0, `draftMentions` TEXT, `netMemberCount` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `type` INTEGER NOT NULL, `peerKey` TEXT, `title` TEXT, `createdAt` INTEGER NOT NULL, `lastActivity` INTEGER NOT NULL, `lastMessageId` TEXT, `unreadCount` INTEGER NOT NULL, `pinned` INTEGER NOT NULL, `muted` INTEGER NOT NULL, `draft` TEXT, `groupVersion` INTEGER NOT NULL, `active` INTEGER NOT NULL, `selfKey` TEXT, `inviteSecret` TEXT, `disappearingMs` INTEGER NOT NULL DEFAULT 0, `favorite` INTEGER NOT NULL DEFAULT 0, `avatarPath` TEXT, `avatarHash` TEXT, `bannerPath` TEXT, `bannerHash` TEXT, `pinAdminsOnly` INTEGER NOT NULL DEFAULT 0, `network` TEXT, `bridgeKey` TEXT, `remoteChatId` TEXT, `netKind` TEXT, `parentId` TEXT, `capabilities` TEXT, `netArchived` INTEGER NOT NULL DEFAULT 0, `netLogin` TEXT, `netFavorite` INTEGER NOT NULL DEFAULT 0, `draftMentions` TEXT, `netMemberCount` INTEGER NOT NULL DEFAULT 0, `locked` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -302,6 +302,13 @@
             "affinity": "INTEGER",
             "notNull": true,
             "defaultValue": "0"
+          },
+          {
+            "fieldPath": "locked",
+            "columnName": "locked",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
           }
         ],
         "primaryKey": {
@@ -374,7 +381,7 @@
       },
       {
         "tableName": "messages",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `conversationId` TEXT NOT NULL, `senderKey` TEXT NOT NULL, `outgoing` INTEGER NOT NULL, `kind` INTEGER NOT NULL, `text` TEXT, `mediaPath` TEXT, `mediaWidth` INTEGER NOT NULL, `mediaHeight` INTEGER NOT NULL, `mediaDuration` INTEGER NOT NULL, `waveform` BLOB, `played` INTEGER NOT NULL, `fileId` TEXT, `replyToId` TEXT, `timestamp` INTEGER NOT NULL, `sentAt` INTEGER NOT NULL, `status` INTEGER NOT NULL, `read` INTEGER NOT NULL, `deleted` INTEGER NOT NULL, `forwarded` INTEGER NOT NULL DEFAULT 0, `linkUrl` TEXT, `linkTitle` TEXT, `linkDescription` TEXT, `linkImagePath` TEXT, `latitude` REAL, `longitude` REAL, `accuracy` REAL NOT NULL DEFAULT 0, `liveUntil` INTEGER NOT NULL DEFAULT 0, `locationUpdatedAt` INTEGER NOT NULL DEFAULT 0, `expiresAt` INTEGER NOT NULL DEFAULT 0, `editedAt` INTEGER NOT NULL DEFAULT 0, `storyId` TEXT, `albumId` TEXT, `albumIndex` INTEGER NOT NULL DEFAULT 0, `starredAt` INTEGER NOT NULL DEFAULT 0, `viewOnce` INTEGER NOT NULL DEFAULT 0, `viewedAt` INTEGER NOT NULL DEFAULT 0, `radio` INTEGER NOT NULL DEFAULT 0, `broadcastId` TEXT, `requestState` INTEGER NOT NULL DEFAULT 0, `requestUntil` INTEGER NOT NULL DEFAULT 0, `liveDevice` TEXT, `netTxn` TEXT, `netError` TEXT, `videoNote` INTEGER NOT NULL DEFAULT 0, `gif` INTEGER NOT NULL DEFAULT 0, `mentions` TEXT, `mentionsMe` INTEGER NOT NULL DEFAULT 0, `sticker` TEXT, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `conversationId` TEXT NOT NULL, `senderKey` TEXT NOT NULL, `outgoing` INTEGER NOT NULL, `kind` INTEGER NOT NULL, `text` TEXT, `mediaPath` TEXT, `mediaWidth` INTEGER NOT NULL, `mediaHeight` INTEGER NOT NULL, `mediaDuration` INTEGER NOT NULL, `waveform` BLOB, `played` INTEGER NOT NULL, `fileId` TEXT, `replyToId` TEXT, `timestamp` INTEGER NOT NULL, `sentAt` INTEGER NOT NULL, `status` INTEGER NOT NULL, `read` INTEGER NOT NULL, `deleted` INTEGER NOT NULL, `forwarded` INTEGER NOT NULL DEFAULT 0, `linkUrl` TEXT, `linkTitle` TEXT, `linkDescription` TEXT, `linkImagePath` TEXT, `latitude` REAL, `longitude` REAL, `accuracy` REAL NOT NULL DEFAULT 0, `liveUntil` INTEGER NOT NULL DEFAULT 0, `locationUpdatedAt` INTEGER NOT NULL DEFAULT 0, `expiresAt` INTEGER NOT NULL DEFAULT 0, `editedAt` INTEGER NOT NULL DEFAULT 0, `storyId` TEXT, `albumId` TEXT, `albumIndex` INTEGER NOT NULL DEFAULT 0, `starredAt` INTEGER NOT NULL DEFAULT 0, `viewOnce` INTEGER NOT NULL DEFAULT 0, `viewedAt` INTEGER NOT NULL DEFAULT 0, `radio` INTEGER NOT NULL DEFAULT 0, `broadcastId` TEXT, `requestState` INTEGER NOT NULL DEFAULT 0, `requestUntil` INTEGER NOT NULL DEFAULT 0, `liveDevice` TEXT, `netTxn` TEXT, `netError` TEXT, `videoNote` INTEGER NOT NULL DEFAULT 0, `gif` INTEGER NOT NULL DEFAULT 0, `mentions` TEXT, `mentionsMe` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -661,11 +668,6 @@
             "affinity": "INTEGER",
             "notNull": true,
             "defaultValue": "0"
-          },
-          {
-            "fieldPath": "sticker",
-            "columnName": "sticker",
-            "affinity": "TEXT"
           }
         ],
         "primaryKey": {
@@ -834,7 +836,7 @@
       },
       {
         "tableName": "envelopes",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `tag` TEXT NOT NULL, `ackHash` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `expiresAt` INTEGER NOT NULL, `hops` INTEGER NOT NULL, `size` INTEGER NOT NULL, `data` BLOB NOT NULL, `own` INTEGER NOT NULL, `messageId` TEXT, `recipientKey` TEXT, `receivedFrom` TEXT, `storedAt` INTEGER NOT NULL, `transmitted` INTEGER NOT NULL, `deviceKey` TEXT, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `tag` TEXT NOT NULL, `ackHash` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `expiresAt` INTEGER NOT NULL, `hops` INTEGER NOT NULL, `size` INTEGER NOT NULL, `data` BLOB NOT NULL, `own` INTEGER NOT NULL, `messageId` TEXT, `recipientKey` TEXT, `receivedFrom` TEXT, `storedAt` INTEGER NOT NULL, `transmitted` INTEGER NOT NULL, `deviceKey` TEXT, `mailbox` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -921,6 +923,13 @@
             "fieldPath": "deviceKey",
             "columnName": "deviceKey",
             "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "mailbox",
+            "columnName": "mailbox",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
           }
         ],
         "primaryKey": {
@@ -974,7 +983,7 @@
             "createSql": "CREATE INDEX IF NOT EXISTS `index_envelopes_own_storedAt_size` ON `${TABLE_NAME}` (`own`, `storedAt`, `size`)"
           },
           {
-            "name": "index_envelopes_own_recipientKey_deviceKey_messageId_storedAt_createdAt_expiresAt_transmitted",
+            "name": "index_envelopes_own_recipientKey_deviceKey_messageId_storedAt_createdAt_expiresAt_transmitted_mailbox_id",
             "unique": false,
             "columnNames": [
               "own",
@@ -984,10 +993,12 @@
               "storedAt",
               "createdAt",
               "expiresAt",
-              "transmitted"
+              "transmitted",
+              "mailbox",
+              "id"
             ],
             "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_envelopes_own_recipientKey_deviceKey_messageId_storedAt_createdAt_expiresAt_transmitted` ON `${TABLE_NAME}` (`own`, `recipientKey`, `deviceKey`, `messageId`, `storedAt`, `createdAt`, `expiresAt`, `transmitted`)"
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_envelopes_own_recipientKey_deviceKey_messageId_storedAt_createdAt_expiresAt_transmitted_mailbox_id` ON `${TABLE_NAME}` (`own`, `recipientKey`, `deviceKey`, `messageId`, `storedAt`, `createdAt`, `expiresAt`, `transmitted`, `mailbox`, `id`)"
           }
         ]
       },
@@ -2784,7 +2795,7 @@
       },
       {
         "tableName": "peer_nodes",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`key` TEXT NOT NULL, `nodes` TEXT NOT NULL, `source` INTEGER NOT NULL, `version` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`key`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`key` TEXT NOT NULL, `nodes` TEXT NOT NULL, `source` INTEGER NOT NULL, `version` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `mailboxes` TEXT, PRIMARY KEY(`key`))",
         "fields": [
           {
             "fieldPath": "key",
@@ -2815,6 +2826,11 @@
             "columnName": "updatedAt",
             "affinity": "INTEGER",
             "notNull": true
+          },
+          {
+            "fieldPath": "mailboxes",
+            "columnName": "mailboxes",
+            "affinity": "TEXT"
           }
         ],
         "primaryKey": {
@@ -2855,145 +2871,34 @@
         }
       },
       {
-        "tableName": "stickers",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `mime` TEXT NOT NULL, `width` INTEGER NOT NULL, `height` INTEGER NOT NULL, `size` INTEGER NOT NULL, `animated` INTEGER NOT NULL DEFAULT 0, `emoji` TEXT, `favoriteAt` INTEGER NOT NULL DEFAULT 0, `usedAt` INTEGER NOT NULL DEFAULT 0, `addedAt` INTEGER NOT NULL, `packId` TEXT, `packName` TEXT, `publisher` TEXT, PRIMARY KEY(`id`))",
+        "tableName": "chat_wallpapers",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`conversationId` TEXT NOT NULL, `image` TEXT, `color` INTEGER, `pattern` INTEGER NOT NULL, `dim` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`conversationId`))",
         "fields": [
           {
-            "fieldPath": "id",
-            "columnName": "id",
+            "fieldPath": "conversationId",
+            "columnName": "conversationId",
             "affinity": "TEXT",
             "notNull": true
           },
           {
-            "fieldPath": "mime",
-            "columnName": "mime",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "width",
-            "columnName": "width",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "height",
-            "columnName": "height",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "size",
-            "columnName": "size",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "animated",
-            "columnName": "animated",
-            "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
-          },
-          {
-            "fieldPath": "emoji",
-            "columnName": "emoji",
+            "fieldPath": "image",
+            "columnName": "image",
             "affinity": "TEXT"
           },
           {
-            "fieldPath": "favoriteAt",
-            "columnName": "favoriteAt",
-            "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
+            "fieldPath": "color",
+            "columnName": "color",
+            "affinity": "INTEGER"
           },
           {
-            "fieldPath": "usedAt",
-            "columnName": "usedAt",
-            "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
-          },
-          {
-            "fieldPath": "addedAt",
-            "columnName": "addedAt",
+            "fieldPath": "pattern",
+            "columnName": "pattern",
             "affinity": "INTEGER",
             "notNull": true
           },
           {
-            "fieldPath": "packId",
-            "columnName": "packId",
-            "affinity": "TEXT"
-          },
-          {
-            "fieldPath": "packName",
-            "columnName": "packName",
-            "affinity": "TEXT"
-          },
-          {
-            "fieldPath": "publisher",
-            "columnName": "publisher",
-            "affinity": "TEXT"
-          }
-        ],
-        "primaryKey": {
-          "autoGenerate": false,
-          "columnNames": [
-            "id"
-          ]
-        },
-        "indices": [
-          {
-            "name": "index_stickers_usedAt",
-            "unique": false,
-            "columnNames": [
-              "usedAt"
-            ],
-            "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_stickers_usedAt` ON `${TABLE_NAME}` (`usedAt`)"
-          },
-          {
-            "name": "index_stickers_favoriteAt",
-            "unique": false,
-            "columnNames": [
-              "favoriteAt"
-            ],
-            "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_stickers_favoriteAt` ON `${TABLE_NAME}` (`favoriteAt`)"
-          }
-        ]
-      },
-      {
-        "tableName": "sticker_packs",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `publisher` TEXT, `position` INTEGER NOT NULL DEFAULT 0, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`id`))",
-        "fields": [
-          {
-            "fieldPath": "id",
-            "columnName": "id",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "name",
-            "columnName": "name",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "publisher",
-            "columnName": "publisher",
-            "affinity": "TEXT"
-          },
-          {
-            "fieldPath": "position",
-            "columnName": "position",
-            "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
-          },
-          {
-            "fieldPath": "createdAt",
-            "columnName": "createdAt",
+            "fieldPath": "dim",
+            "columnName": "dim",
             "affinity": "INTEGER",
             "notNull": true
           },
@@ -3007,63 +2912,14 @@
         "primaryKey": {
           "autoGenerate": false,
           "columnNames": [
-            "id"
+            "conversationId"
           ]
         }
-      },
-      {
-        "tableName": "sticker_pack_items",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`packId` TEXT NOT NULL, `stickerId` TEXT NOT NULL, `position` INTEGER NOT NULL DEFAULT 0, `addedAt` INTEGER NOT NULL, PRIMARY KEY(`packId`, `stickerId`))",
-        "fields": [
-          {
-            "fieldPath": "packId",
-            "columnName": "packId",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "stickerId",
-            "columnName": "stickerId",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "position",
-            "columnName": "position",
-            "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
-          },
-          {
-            "fieldPath": "addedAt",
-            "columnName": "addedAt",
-            "affinity": "INTEGER",
-            "notNull": true
-          }
-        ],
-        "primaryKey": {
-          "autoGenerate": false,
-          "columnNames": [
-            "packId",
-            "stickerId"
-          ]
-        },
-        "indices": [
-          {
-            "name": "index_sticker_pack_items_stickerId",
-            "unique": false,
-            "columnNames": [
-              "stickerId"
-            ],
-            "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_sticker_pack_items_stickerId` ON `${TABLE_NAME}` (`stickerId`)"
-          }
-        ]
       }
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '87ed68930f7af453b4afbbb9bda361bc')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'ff2cf405b41a78b0d0f10783484d678e')"
     ]
   }
 }

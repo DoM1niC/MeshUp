@@ -1205,18 +1205,29 @@ function chatSkeleton() {
   );
 }
 
+/**
+ * Hinweis über der Chatliste (Stufe 34): Gesperrte Chats zeigt das Handy hier nicht. Nur ohne Suche und Filter und nur, wenn
+ * das Handy ihn schickt (es gibt gesperrte, nicht ausgeblendete Chats).
+ */
+function lockedHintEl() {
+  if (!S.lockedHint || !canUse('lockedChats') || S.query.trim() || S.filter !== 'all') return null;
+  if (!CL.lockedHint) CL.lockedHint = h('div', { class: 'locked-hint' }, icon('lock'), h('span', {}, t('locked_chats_hint')));
+  return CL.lockedHint;
+}
+
 function renderChatList() {
   const list = document.getElementById('chat-list');
   if (!list) return;
   const chats = visibleChats();
   const hits = searchHitsEl();
+  const lockedHint = lockedHintEl();
   if (!chats.length) {
     if ((S.app.connected || startGrace(S.app)) && !S.chatsLoaded && !S.chats.length) {
       if (!list.querySelector('.skeleton-list')) list.replaceChildren(chatSkeleton());
       return;
     }
     const text = S.chats.length ? t('no_chats_found') : S.app.connected ? t('no_chats_yet') : t('chats_when_connected');
-    list.replaceChildren(...[hits ? null : h('div', { class: 'empty-list' }, text), hits].filter(Boolean));
+    list.replaceChildren(...[lockedHint, hits ? null : h('div', { class: 'empty-list' }, text), hits].filter(Boolean));
     return;
   }
   // Wo standen die Zeilen bisher? Rückt ein Chat nach oben, gleiten die anderen an ihren neuen Platz (FLIP). Gemessen
@@ -1229,7 +1240,7 @@ function renderChatList() {
     const reorder = shown.length !== chats.length || chats.some((c, i) => c.id !== shown[i]);
     if (reorder) for (const el of list.children) if (el._chat) before.set(el, el.getBoundingClientRect().top);
   }
-  const out = [];
+  const out = lockedHint ? [lockedHint] : [];
   const keep = new Set();
   for (const c of chats) {
     let row = CL.rows.get(c.id);
@@ -3552,7 +3563,9 @@ async function send() {
 
 // ------------------------------------------------------------------ Daten vom Handy
 
-function onChats(chats) {
+function onChats(chats, lockedHint) {
+  // Stufe 34: Hinweis auf gesperrte Chats (fehlt er, bleibt der bisherige – ältere Handys schicken ihn nie).
+  if (typeof lockedHint === 'boolean') S.lockedHint = lockedHint;
   // Nicht melden, was das Fenster gerade zeigt, während es vorn ist.
   const visible = S.focused ? S.open : null;
   const r = S.notifier.update(chats, { visible });
@@ -3571,6 +3584,8 @@ function onChats(chats) {
   api.badge(r.badge);
   S.chats = chats;
   S.chatsLoaded = true;
+  // Stufe 34: Der offene Chat ist nicht mehr in der Liste (am Handy gesperrt bzw. gelöscht) – zu.
+  if (S.open && canUse('lockedChats') && !chats.some((c) => c.id === S.open)) closeChat();
   // Gezeichnet wird erst, wenn man hinsieht (whenShown); Benachrichtigungen und Zähler gelten sofort.
   whenShown('chats', () => {
     renderChatList();
@@ -3613,7 +3628,7 @@ async function loadChats() {
     // Oberfläche kurz einen älteren Stand: schon Gelesenes als ungelesen, eine zweite Benachrichtigung).
     if (S.chatsSeq === seq) {
       S.chatsSeq++;
-      onChats(chats.chats);
+      onChats(chats.chats, chats.lockedHint);
     }
   } catch (e) {
     MeshBoot.done();
@@ -3643,7 +3658,7 @@ function onEvent(m) {
       return;
     }
     S.chatsSeq++;
-    onChats(chats);
+    onChats(chats, m.lockedHint);
   } else if (m.e === 'session') {
     // Neue Verbindung zum Handy (vor ihrem ersten Ereignis): Die nächste Chatliste ist der Rückstau.
     S.notifier.connected(m.since);
@@ -3733,6 +3748,7 @@ function onState(st) {
   if (!st.paired) {
     S.profile = null;
     S.chats = [];
+    S.lockedHint = false;
     S.chatsLoaded = false;
     S.open = null;
     S.msgs = [];

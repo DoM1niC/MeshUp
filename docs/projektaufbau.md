@@ -22,13 +22,15 @@ app/src/main/java/eu/threedns/meshup/
   cards/       Kontakte und Termine teilen: vCard und iCalendar lesen und schreiben, Karten im Chat
   discovery/   Kontakte finden: Nummer/E-Mail normalisieren, Argon2id, Verzeichnis der Nodes, Adressbuch
   desktop/     Verbindung zu MeshUp Desktop: Kopplung, Protokoll, Anrufe, verknüpfte Computer
-  devices/     Mehrere Geräte (Vorschau): Gerätelisten, Koppeln, Abgleich, Hauptgerät übertragen
+  devices/     Mehrere Geräte: Gerätelisten, Koppeln, Abgleich, Hauptgerät übertragen
   notifications/  Benachrichtigungen, Aktionen, Boot
   push/        Wecken per UnifiedPush oder FCM (Anmeldung, Weckrufe, Prüfung im Schlaf)
   share/       Teilen an MeshUp (Eingang, Zielauswahl, Senden an mehrere), Teilen nach außen, App-Shortcuts
   widget/      Startbildschirm-Widgets (Jetpack Glance) samt Auswahl des Chats
   update/      Update in der App (Nightly-Info, Download mit Prüfung, PackageInstaller-Session)
   backup/      Verschlüsseltes Backup: Containerformat, Inhalt und Wiederherstellen, Planung (JobScheduler)
+  export/      Chat exportieren: Textformat wie bei WhatsApp, ZIP mit Medien, Hintergrund und Teilen
+  storage/     Speicher verwalten: Größen je Chat, Löschen nur auf diesem Gerät, Zwischenspeicher
   lock/        App-Sperre
   ui/          Compose-Oberfläche (Navigation 3), darin stories/ für Status, Editor und Betrachter
   util/        kleine Hilfen für Texte

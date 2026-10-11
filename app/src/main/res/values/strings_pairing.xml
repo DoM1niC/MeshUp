@@ -1,10 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Mehrgeräte (Einstellungen → Erweitert) -->
-    <string name="settings_multi_device">Multi-device (preview)</string>
-    <string name="settings_multi_device_summary">One account on several phones: “Link to existing account” during setup and adding phones under Linked devices. Messages and calls reach all devices; read state, contacts, profile and account settings sync, and whatever one device missed it catches up from the others. Groups can be managed from any device; anonymous groups and broadcast lists work on all of them.</string>
-    <string name="settings_multi_device_on">Multi-device (preview) turned on</string>
-    <string name="settings_multi_device_off">Multi-device (preview) turned off</string>
 
     <!-- Backups auf Zweitgeräten -->
     <string name="pair_backup_secondary">This backup comes from a secondary device and doesn’t contain the account key – an account can only be restored from a backup of the primary device. Set up this phone with “Link to existing account”; chats and contacts then come from the primary device.</string>
@@ -15,7 +11,7 @@
     <string name="link_intro">This phone becomes another device of your MeshUp account – with its own key. Profile, account settings, contacts, groups and chats come from your primary device; there you choose whether full-size photos and voice messages come along too.</string>
     <string name="link_permissions">To find your primary device over Wi-Fi or Bluetooth, MeshUp needs access to nearby devices. Over the internet (mesh node) it works without.</string>
     <string name="link_start">Show code</string>
-    <string name="link_scan_hint">Open MeshUp on your primary device: Settings › Linked devices › Add device – and scan this code.</string>
+    <string name="link_scan_hint">Open MeshUp on your primary device: Settings › Linked devices › Link a device – and scan this code.</string>
     <string name="link_device_name">This device: %1$s</string>
     <string name="link_waiting">Waiting for your primary device …</string>
     <string name="link_starting">Preparing connections …</string>
@@ -44,7 +40,7 @@
     <string name="link_preview_note">Preview: messages and calls reach all devices, and contacts, profile and settings sync.</string>
 
     <!-- Primary device: add device -->
-    <string name="pair_scan_hint">Scan the QR code on the new phone or in MeshUp Desktop on your computer.</string>
+    <string name="pair_scan_hint">Scan the QR code on the new phone, in MeshUp Desktop on your computer or in MeshUp in the browser.</string>
     <string name="pair_connecting">Connecting to %1$s …</string>
     <string name="pair_confirm_title">Add device %1$s?</string>
     <string name="pair_confirm_text">It becomes another device of your account and gets your profile, account settings, contacts, groups and chats. Only add it if it’s yours.</string>

@@ -75,7 +75,8 @@ class WidgetSource(
                     ring = if (group) StoryRing.NONE else WidgetPicks.ring(c.peerKey?.let { rings[it] }),
                 )
             },
-            unreadChats = rows.count { it.conversation.unreadCount > 0 },
+            // Gesperrte Chats (data.ChatLocks) zählen nicht – das Widget verriete sie sonst.
+            unreadChats = rows.count { it.conversation.unreadCount > 0 && !it.conversation.locked },
             previews = previews,
         )
     }

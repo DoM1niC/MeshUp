@@ -288,8 +288,8 @@ class MainActivity : ComponentActivity() {
                     events.trySend(AppEvent.BridgeLink(data))
                     return
                 }
-                // Computer koppeln – mit „Mehrgeräte (Vorschau)“ auch ein neues Handy (beides unter Verknüpfte Geräte).
-                val phone = eu.threedns.meshup.devices.PairCode.looksLike(data) && (application as MeshUpApp).container.settings.settings.value.multiDevicePreview
+                // Computer oder ein neues Handy koppeln (beides unter Verknüpfte Geräte).
+                val phone = eu.threedns.meshup.devices.PairCode.looksLike(data)
                 if (DesktopPairing.parse(data) != null || phone) {
                     events.trySend(AppEvent.DesktopLink(data))
                     return
@@ -399,24 +399,40 @@ private fun AppRoot(startOnboarding: Boolean, events: Channel<AppEvent>, onboard
                 entryProvider = entryProvider {
                     entry<Onboarding> { OnboardingScreen(onboardingStep) }
                     entry<Home> { HomeScreen() }
-                    entry<Chat> { ChatScreen(it.conversationId, it.search, it.jumpTo, it.share, it.callBack) }
-                    entry<ContactInfo> { ContactInfoScreen(it.key) }
-                    entry<GroupInfo> { GroupInfoScreen(it.groupId) }
+                    // Gesperrte Chats (data.ChatLocks): alles, was einen Chat zeigt, erst nach dem Entsperren.
+                    entry<Chat> { eu.threedns.meshup.ui.chatlock.ChatLockGate(it.conversationId) { ChatScreen(it.conversationId, it.search, it.jumpTo, it.share, it.callBack) } }
+                    entry<ContactInfo> { eu.threedns.meshup.ui.chatlock.ChatLockGate(it.key) { ContactInfoScreen(it.key) } }
+                    entry<GroupInfo> { eu.threedns.meshup.ui.chatlock.ChatLockGate(it.groupId) { GroupInfoScreen(it.groupId) } }
+                    entry<eu.threedns.meshup.ui.nav.LockedChats> { eu.threedns.meshup.ui.chatlock.ChatLockGate(null) { eu.threedns.meshup.ui.chatlock.LockedChatsScreen() } }
+                    entry<eu.threedns.meshup.ui.nav.ChatWallpaper> { eu.threedns.meshup.ui.chatlock.ChatLockGate(it.conversationId) { eu.threedns.meshup.ui.chat.ChatWallpaperScreen(it.conversationId, it.title) } }
                     entry<NewChat> { NewChatScreen(it.forCall) }
                     entry<SelectMembers> { SelectMembersScreen(it.addToGroup, it.preselected) }
                     entry<eu.threedns.meshup.ui.nav.NewBroadcast> { eu.threedns.meshup.ui.broadcast.NewBroadcastScreen(it.editId) }
-                    entry<eu.threedns.meshup.ui.nav.BroadcastInfo> { eu.threedns.meshup.ui.broadcast.BroadcastInfoScreen(it.broadcastId) }
+                    entry<eu.threedns.meshup.ui.nav.BroadcastInfo> { eu.threedns.meshup.ui.chatlock.ChatLockGate(it.broadcastId) { eu.threedns.meshup.ui.broadcast.BroadcastInfoScreen(it.broadcastId) } }
                     entry<AddContact> { AddContactScreen(it.scan, it.verifyKey) }
                     entry<Settings> { SettingsScreen() }
                     entry<EditProfile> { EditProfileScreen() }
-                    entry<ImageViewer> { ImageViewerScreen(it.path, it.title, it.messageId) }
-                    entry<VideoPlayer> { VideoPlayerScreen(it.fileId, it.title, it.messageId) }
-                    entry<eu.threedns.meshup.ui.nav.PdfViewer> { eu.threedns.meshup.ui.chat.PdfViewerScreen(it.path, it.title, it.fileId, it.messageId) }
+                    entry<ImageViewer> { eu.threedns.meshup.ui.chatlock.MessageLockGate(it.messageId) { ImageViewerScreen(it.path, it.title, it.messageId) } }
+                    entry<VideoPlayer> { eu.threedns.meshup.ui.chatlock.MessageLockGate(it.messageId) { VideoPlayerScreen(it.fileId, it.title, it.messageId) } }
+                    entry<eu.threedns.meshup.ui.nav.PdfViewer> { eu.threedns.meshup.ui.chatlock.MessageLockGate(it.messageId) { eu.threedns.meshup.ui.chat.PdfViewerScreen(it.path, it.title, it.fileId, it.messageId) } }
                     entry<Forward> { ForwardScreen(it.messageIds, it.from) }
-                    entry<MediaGallery> { MediaGalleryScreen(it.conversationId, it.title) }
-                    entry<eu.threedns.meshup.ui.nav.Starred> { eu.threedns.meshup.ui.chat.StarredMessagesScreen(it.conversationId) }
-                    entry<eu.threedns.meshup.ui.nav.MessageInfo> { eu.threedns.meshup.ui.chat.MessageInfoScreen(it.conversationId, it.messageId) }
-                    entry<eu.threedns.meshup.ui.nav.MediaViewer> { eu.threedns.meshup.ui.chat.MediaViewerScreen(it.conversationId, it.messageId) }
+                    entry<MediaGallery> { eu.threedns.meshup.ui.chatlock.ChatLockGate(it.conversationId) { MediaGalleryScreen(it.conversationId, it.title) } }
+                    entry<eu.threedns.meshup.ui.nav.ManageStorage> { eu.threedns.meshup.ui.storage.ManageStorageScreen() }
+                    entry<eu.threedns.meshup.ui.nav.StorageMedia> {
+                        // Medien eines gesperrten Chats erst nach dem Entsperren.
+                        val chat = (eu.threedns.meshup.storage.StorageFilter.decode(it.filter) as? eu.threedns.meshup.storage.StorageFilter.Chat)?.conversationId
+                        if (chat == null) {
+                            eu.threedns.meshup.ui.storage.StorageMediaScreen(it.filter, it.title)
+                        } else {
+                            eu.threedns.meshup.ui.chatlock.ChatLockGate(chat) { eu.threedns.meshup.ui.storage.StorageMediaScreen(it.filter, it.title) }
+                        }
+                    }
+                    entry<eu.threedns.meshup.ui.nav.Starred> {
+                        val chat = it.conversationId
+                        if (chat == null) eu.threedns.meshup.ui.chat.StarredMessagesScreen(null) else eu.threedns.meshup.ui.chatlock.ChatLockGate(chat) { eu.threedns.meshup.ui.chat.StarredMessagesScreen(chat) }
+                    }
+                    entry<eu.threedns.meshup.ui.nav.MessageInfo> { eu.threedns.meshup.ui.chatlock.ChatLockGate(it.conversationId) { eu.threedns.meshup.ui.chat.MessageInfoScreen(it.conversationId, it.messageId) } }
+                    entry<eu.threedns.meshup.ui.nav.MediaViewer> { eu.threedns.meshup.ui.chatlock.ChatLockGate(it.conversationId) { eu.threedns.meshup.ui.chat.MediaViewerScreen(it.conversationId, it.messageId) } }
                     entry<eu.threedns.meshup.ui.nav.StoryViewer> { eu.threedns.meshup.ui.stories.StoryViewerScreen(it.authorKey, it.queue, it.storyId) }
                     entry<eu.threedns.meshup.ui.nav.StoryShare> { eu.threedns.meshup.ui.stories.StoryShareScreen(it.storyId) }
                     entry<eu.threedns.meshup.ui.nav.StoryForward> { eu.threedns.meshup.ui.stories.StoryForwardScreen(it.storyId) }
@@ -431,19 +447,23 @@ private fun AppRoot(startOnboarding: Boolean, events: Channel<AppEvent>, onboard
                     entry<LinkedDevices> { LinkedDevicesScreen(it.pairUri) }
                     entry<eu.threedns.meshup.ui.nav.Networks> { eu.threedns.meshup.ui.networks.NetworksScreen(it.pairUri) }
                     entry<eu.threedns.meshup.ui.nav.NetLogin> { eu.threedns.meshup.ui.networks.NetLoginScreen(it.bridgeKey, it.network, it.flow, it.override) }
-                    entry<eu.threedns.meshup.ui.nav.NetInfo> { eu.threedns.meshup.ui.networks.NetInfoScreen(it.id) }
-                    entry<eu.threedns.meshup.ui.nav.NetAddMembers> { eu.threedns.meshup.ui.networks.NetAddMembersScreen(it.chatId) }
+                    entry<eu.threedns.meshup.ui.nav.NetInfo> { eu.threedns.meshup.ui.chatlock.ChatLockGate(it.id) { eu.threedns.meshup.ui.networks.NetInfoScreen(it.id) } }
+                    entry<eu.threedns.meshup.ui.nav.NetAddMembers> { eu.threedns.meshup.ui.chatlock.ChatLockGate(it.chatId) { eu.threedns.meshup.ui.networks.NetAddMembersScreen(it.chatId) } }
                     entry<eu.threedns.meshup.ui.nav.LinkAccount> { eu.threedns.meshup.ui.onboarding.LinkAccountScreen() }
                     entry<eu.threedns.meshup.ui.nav.AccountTransfer> { eu.threedns.meshup.ui.settings.AccountTransferScreen(it.restoreOnly) }
                     entry<eu.threedns.meshup.ui.nav.Backup> { eu.threedns.meshup.ui.settings.BackupScreen(it.restoreOnly) }
-                    entry<SendLocation> { SendLocationScreen(it.conversationId) }
-                    entry<eu.threedns.meshup.ui.nav.ShareContacts> { eu.threedns.meshup.ui.cards.ShareContactsScreen(it.conversationId) }
-                    entry<eu.threedns.meshup.ui.nav.ShareEvent> { eu.threedns.meshup.ui.cards.ShareEventScreen(it.conversationId) }
+                    entry<SendLocation> { eu.threedns.meshup.ui.chatlock.ChatLockGate(it.conversationId) { SendLocationScreen(it.conversationId) } }
+                    entry<eu.threedns.meshup.ui.nav.ShareContacts> { eu.threedns.meshup.ui.chatlock.ChatLockGate(it.conversationId) { eu.threedns.meshup.ui.cards.ShareContactsScreen(it.conversationId) } }
+                    entry<eu.threedns.meshup.ui.nav.ShareEvent> { eu.threedns.meshup.ui.chatlock.ChatLockGate(it.conversationId) { eu.threedns.meshup.ui.cards.ShareEventScreen(it.conversationId) } }
                     entry<LocationView> { LocationViewScreen(it.messageId) }
                     entry<eu.threedns.meshup.ui.nav.Sos> { eu.threedns.meshup.ui.sos.SosScreen() }
                     entry<eu.threedns.meshup.ui.nav.SosAlert> { eu.threedns.meshup.ui.sos.SosAlertScreen(it.id) }
                     entry<eu.threedns.meshup.ui.nav.EmergencySettings> { eu.threedns.meshup.ui.sos.EmergencySettingsScreen() }
-                    entry<Share> { ShareScreen(it.session, it.status, it.target) }
+                    // Direct Share in einen gesperrten Chat: erst entsperren.
+                    entry<Share> {
+                        val target = it.target
+                        if (target == null) ShareScreen(it.session, it.status, null) else eu.threedns.meshup.ui.chatlock.ChatLockGate(target) { ShareScreen(it.session, it.status, target) }
+                    }
                 },
             )
         }

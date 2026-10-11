@@ -109,6 +109,7 @@
 
     // Chatliste
     no_chats_found: 'No chats found',
+    locked_chats_hint: 'Locked chats are only visible on your phone',
     no_chats_yet: 'No chats yet',
     chats_when_connected: 'Your chats will appear once your phone is connected',
     typing: 'typing…',
@@ -1096,6 +1097,7 @@
 
     // Chatliste
     no_chats_found: 'Keine Chats gefunden',
+    locked_chats_hint: 'Gesperrte Chats sind nur auf dem Handy sichtbar',
     no_chats_yet: 'Noch keine Chats',
     chats_when_connected: 'Chats erscheinen, sobald das Handy verbunden ist',
     typing: 'schreibt …',

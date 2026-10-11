@@ -10,7 +10,7 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 
 /** Aktuelle Schemaversion – auch für die Kontoübertragung (neuere Backups ablehnen). */
-const val DB_VERSION = 40
+const val DB_VERSION = 41
 
 /**
  * 11 → 12: Likes für Status (story_views.liked und likedAt). Von Hand statt als AutoMigration: nur zwei
@@ -384,13 +384,46 @@ val MIGRATION_SCHEDULED_MEDIA = Migration(37, 38) { connection ->
     connection.execSQL("ALTER TABLE `scheduled_messages` ADD COLUMN `media` TEXT")
 }
 
+// ---------------------------------------------------------------- Chats sperren, Hintergrund je Chat
+// In sich geschlossener Block (ChatLockMigrationTest liest die Versionen aus der Migration selbst).
+
 /**
- * 39 → 40: Sticker – an der Nachricht ihre Angaben (messages.sticker, data.Stickers als JSON) und die Sticker auf diesem Gerät
+ * 38 → 39: Chats sperren und Hintergrund je Chat – conversations.locked (data.ChatLocks, Standard: nicht gesperrt) und die neue,
+ * leere Tabelle chat_wallpapers (data.ChatWallpapers). Nur eine neue Spalte und eine neue Tabelle, keine Daten
+ * (ChatLockMigrationTest vergleicht mit den Schema-Dateien).
+ */
+val MIGRATION_CHAT_LOCK = Migration(38, 39) { connection ->
+    connection.execSQL("ALTER TABLE `conversations` ADD COLUMN `locked` INTEGER NOT NULL DEFAULT 0")
+    connection.execSQL(
+        "CREATE TABLE IF NOT EXISTS `chat_wallpapers` (`conversationId` TEXT NOT NULL, `image` TEXT, `color` INTEGER, " +
+            "`pattern` INTEGER NOT NULL, `dim` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`conversationId`))",
+    )
+}
+
+/**
+ * 39 → 40: Postfach auf dem Mesh-Node (mesh.Mailbox). envelopes.mailbox (eigene
+ * Umschläge im Postfach eines Nodes abgelegt, mesh.MailboxState) – samt der ID auch im abdeckenden Index der wartenden Geräte,
+ * damit „wartet noch“ und „was ins Postfach darf“ die großen Daten nicht lesen –, peer_nodes.mailboxes (Postfächer der Gegenüber samt Ablage-Token).
+ * Nur neue Spalten mit Standardwert und ein ersetzter Index (MailboxMigrationTest vergleicht mit den Schema-Dateien); in sich
+ * geschlossen, damit sie sich beim Zusammenführen umnummerieren lässt.
+ */
+val MIGRATION_MAILBOX = Migration(39, 40) { connection ->
+    connection.execSQL("ALTER TABLE `envelopes` ADD COLUMN `mailbox` INTEGER NOT NULL DEFAULT 0")
+    connection.execSQL("ALTER TABLE `peer_nodes` ADD COLUMN `mailboxes` TEXT")
+    connection.execSQL("DROP INDEX IF EXISTS `index_envelopes_own_recipientKey_deviceKey_messageId_storedAt_createdAt_expiresAt_transmitted`")
+    connection.execSQL(
+        "CREATE INDEX IF NOT EXISTS `index_envelopes_own_recipientKey_deviceKey_messageId_storedAt_createdAt_expiresAt_transmitted_mailbox_id` " +
+            "ON `envelopes` (`own`, `recipientKey`, `deviceKey`, `messageId`, `storedAt`, `createdAt`, `expiresAt`, `transmitted`, `mailbox`, `id`)",
+    )
+}
+
+/**
+ * 40 → 41: Sticker – an der Nachricht ihre Angaben (messages.sticker, data.Stickers als JSON) und die Sticker auf diesem Gerät
  * (stickers: Favoriten, zuletzt benutzt; sticker_packs und sticker_pack_items: eigene Pakete, siehe data.StickerStore). Eine
  * neue Spalte ohne Wert und neue, leere Tabellen; in sich geschlossen, damit sie sich beim Zusammenführen umnummerieren lässt
  * (StickerMigrationTest vergleicht mit den Schema-Dateien).
  */
-val MIGRATION_STICKERS = Migration(39, 40) { connection ->
+val MIGRATION_STICKERS = Migration(40, 41) { connection ->
     connection.execSQL("ALTER TABLE `messages` ADD COLUMN `sticker` TEXT")
     connection.execSQL(
         "CREATE TABLE IF NOT EXISTS `stickers` (`id` TEXT NOT NULL, `mime` TEXT NOT NULL, `width` INTEGER NOT NULL, `height` INTEGER NOT NULL, " +
@@ -448,6 +481,7 @@ val MIGRATION_STICKERS = Migration(39, 40) { connection ->
         ExtContactEntity::class,
         PeerNodesEntity::class,
         GroupTrustEntity::class,
+        ChatWallpaperEntity::class,
         StickerEntity::class,
         StickerPackEntity::class,
         StickerPackItemEntity::class,
@@ -480,6 +514,10 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun pseudonymDevices(): PseudonymDeviceDao
     abstract fun net(): NetDao
     abstract fun peerNodes(): PeerNodeDao
+    abstract fun chatWallpapers(): ChatWallpaperDao
+
+    /** „Chat exportieren“ und „Speicher verwalten“ (nur Abfragen, keine eigenen Tabellen). */
+    abstract fun storage(): StorageDao
     abstract fun stickers(): StickerDao
 
     companion object {
@@ -493,6 +531,8 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_NET_CHAT_STATE, MIGRATION_NET_MEMBER_JOINED, MIGRATION_STORY_NET_LINKS, MIGRATION_STORY_LINKS,
                     MIGRATION_VIDEO_NOTES, MIGRATION_MENTIONS, MIGRATION_NET_MEMBER_COUNT, MIGRATION_STORY_NO_SAVE, MIGRATION_STORY_MENTIONS,
                     MIGRATION_GIF, MIGRATION_PEER_NODES, MIGRATION_INDEXES, MIGRATION_GROUP_TRUST, MIGRATION_SCHEDULED_MEDIA,
+                    MIGRATION_CHAT_LOCK,
+                    MIGRATION_MAILBOX,
                     MIGRATION_STICKERS,
                 )
                 .build()

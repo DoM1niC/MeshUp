@@ -235,6 +235,15 @@ test('Stufe 32: im laufenden Sprachanruf zu Video wechseln – „callVideoReque
   assert.equal(C.requiredLevel('callCamera'), 3);
 });
 
+test('Stufe 33: aus „Gesehen von“ in den Chat – nur viewer an „storyChat“, keine neue Anfrage', () => {
+  assert.ok(C.API_LEVEL >= 33);
+  assert.equal(C.FEATURE_LEVEL.viewerChat, 33);
+  assert.ok(!C.supports(32, 'viewerChat'), 'ältere Handys: nur MeshUp-Kontakte über „startChat“');
+  assert.ok(C.supports(33, 'viewerChat'));
+  assert.equal(C.requiredLevel('storyChat'), 20);
+  assert.ok(C.supports(2, 'startChat'));
+});
+
 test('Stufe 35: Sticker – anzeigen, senden, Favoriten, Pakete und am Computer erstellen', () => {
   assert.ok(C.API_LEVEL >= 35);
   for (const t of ['stickers', 'stickerMedia', 'stickerSend', 'stickerFav', 'stickerToPack', 'stickerCreate']) assert.equal(C.requiredLevel(t), 35, t);

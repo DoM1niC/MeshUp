@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.Wifi
@@ -114,6 +115,11 @@ fun RelayInfoSheet(onDismiss: () -> Unit) {
         .collectAsStateWithLifecycle(emptyList())
     val names = remember(contacts) { contacts.associate { it.key to it.displayName() } }
     val chatById = remember(chats) { chats.associateBy { it.conversation.id } }
+    // Gesperrte Chats (data.ChatLocks) nur, solange sie entsperrt sind – sonst verriete die Liste ihre Namen.
+    val chatsUnlocked by container.appLock.chatsUnlocked.collectAsStateWithLifecycle()
+    val shownPending = remember(pending, chatById, chatsUnlocked) {
+        pending.filter { chatsUnlocked || chatById[it.conversationId]?.conversation?.locked != true }
+    }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberSheetState()) {
         LazyColumn(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBottom), contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -147,7 +153,7 @@ fun RelayInfoSheet(onDismiss: () -> Unit) {
                 HorizontalDivider(Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
                 SectionTitle(stringResource(R.string.delivery_info_own_title))
                 Paragraph(stringResource(R.string.delivery_info_own_text, TTL_DAYS))
-                if (pending.isEmpty()) {
+                if (shownPending.isEmpty()) {
                     Text(
                         stringResource(R.string.delivery_info_own_empty),
                         style = MaterialTheme.typography.bodyLarge,
@@ -155,7 +161,7 @@ fun RelayInfoSheet(onDismiss: () -> Unit) {
                     )
                 }
             }
-            items(pending, key = { "chat-" + it.conversationId }) { chat ->
+            items(shownPending, key = { "chat-" + it.conversationId }) { chat ->
                 val row = chatById[chat.conversationId]
                 val group = row?.conversation?.type == ConversationType.GROUP
                 val title = row?.title() ?: chat.recipients.firstOrNull()?.let { names[it] ?: ChatRepository.fallbackName(it) } ?: ""
@@ -334,6 +340,7 @@ fun PendingMessageSheet(conversationId: String, messageId: String, onMessageInfo
 @Composable
 fun RouteLine(route: DeliveryRoute, modifier: Modifier = Modifier) {
     val icon = when (route) {
+        DeliveryRoute.Mailbox -> Icons.Filled.Inbox
         is DeliveryRoute.Relayed -> Icons.Filled.Devices
         is DeliveryRoute.Direct -> when (route.path) {
             DeliveryPath.WIFI -> Icons.Filled.Wifi

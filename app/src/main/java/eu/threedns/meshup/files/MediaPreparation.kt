@@ -248,6 +248,8 @@ class MediaPreparation(
     }
 
     private suspend fun chatName(conversationId: String): String? {
+        // Gesperrter Chat (data.ChatLocks): ohne Namen – auch beim Exportieren und Vorbereiten von Videos für ihn.
+        if (runCatching { db.conversations().isLocked(conversationId) }.getOrNull() == true) return null
         if (names.containsKey(conversationId)) return names[conversationId]
         val name = runCatching {
             val conv = db.conversations().get(conversationId) ?: return@runCatching null

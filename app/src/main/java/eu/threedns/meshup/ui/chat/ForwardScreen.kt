@@ -77,11 +77,12 @@ internal fun ForwardPicker(
     val net = rememberNetPicker()
 
     val broadcastLabel = stringResource(R.string.bc_list)
-    val groups = rememberPickerTargets(chats, contacts, net.ready, net.picks, groupLabel, broadcastLabel) {
+    val unlocked by container.appLock.chatsUnlocked.collectAsStateWithLifecycle()
+    val groups = rememberPickerTargets(chats, contacts, net.ready, net.picks, groupLabel, broadcastLabel, unlocked) {
         val c = chats ?: return@rememberPickerTargets null
         val k = contacts ?: return@rememberPickerTargets null
         if (!net.ready) return@rememberPickerTargets null
-        ChatTargets.forForward(c, k, "", groupLabel, { it.title() }, broadcastLabel, net.picks)
+        ChatTargets.forForward(c, k, "", groupLabel, { it.title() }, broadcastLabel, net.picks, includeLocked = unlocked)
     }
     val sections = remember(groups, query) { groups?.let { ChatTargets.filter(it, query) }.orEmpty() }
     val all = remember(groups) { groups.orEmpty().flatMap { it.targets } }
@@ -158,6 +159,8 @@ internal fun ForwardPicker(
                 }
             }
             netLoadingItems(net, sections)
+            // Gesperrte Chats fehlen in der Auswahl, bis man sie entsperrt (data.ChatLocks).
+            item(key = "locked") { eu.threedns.meshup.ui.chatlock.LockedChatsPickerRow(chats) }
             if (groups != null && sections.isEmpty() && !net.loading) {
                 item {
                     val q = query.trim()

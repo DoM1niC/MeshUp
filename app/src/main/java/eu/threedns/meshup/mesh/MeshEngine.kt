@@ -118,9 +118,35 @@ data class ConnectedPeer(
 
 /**
  * Wie ein Umschlag ankam: über [via] von einem Gerät, das der Absender selbst ist ([fromSender]) oder ihn
- * weitergereicht hat; [hops] = Weiterreichungen im Kopf (samt zufälligem Startwert des Absenders).
+ * weitergereicht hat; [hops] = Weiterreichungen im Kopf (samt zufälligem Startwert des Absenders). [mailbox] = aus dem
+ * Postfach eines Mesh-Nodes abgeholt ([MeshEngine.receiveFromMailbox]); dann trägt [ack] das Quittungsgeheimnis, das der
+ * Zustellweg dem Absender mitbringt (er ist ja nicht verbunden).
  */
-data class EnvelopeArrival(val envelopeId: String, val via: TransportKind, val fromSender: Boolean, val hops: Int, val expiresAt: Long = 0)
+@Suppress("ArrayInDataClass")
+data class EnvelopeArrival(
+    val envelopeId: String,
+    val via: TransportKind,
+    val fromSender: Boolean,
+    val hops: Int,
+    val expiresAt: Long = 0,
+    val mailbox: Boolean = false,
+    val ack: ByteArray? = null,
+)
+
+/** Was mit einem Umschlag aus dem Postfach geschieht ([MeshEngine.receiveFromMailbox]): bestätigen (der Node löscht) oder liegen lassen. */
+enum class MailboxIntake {
+    /** Geöffnet und verarbeitet – bestätigen. */
+    ACCEPTED,
+
+    /** Schon da (zugestellt, Grabstein) – bestätigen. */
+    KNOWN,
+
+    /** Kaputt, abgelaufen oder nicht an uns – bestätigen, damit der Node ihn löscht. */
+    INVALID,
+
+    /** Gerade nicht annehmbar (Verarbeitung gescheitert, Einrichtung läuft) – liegen lassen, kommt beim nächsten Abholen erneut. */
+    HELD,
+}
 
 /** Tippt gerade; [recording] = nimmt stattdessen eine Sprachnachricht auf. */
 data class TypingState(val groupId: String?, val until: Long, val recording: Boolean = false)
@@ -1262,16 +1288,17 @@ class MeshEngine(
         }
     }
 
-    private suspend fun handleDone(s: Session, body: ByteArray) {
+    /** Quittungen von [s] – oder ohne Verbindung ([s] = null, aus einer Zustellweg-Meldung, siehe [confirmAcks]). */
+    private suspend fun handleDone(s: Session?, body: ByteArray) {
         val entries = unpackDone(body)
         val confirmed = mutableListOf<Pair<String, ByteArray>>()
         val now = System.currentTimeMillis()
         intake.withLock {
             for ((id, secret) in entries) {
-                s.known += id
+                s?.known?.add(id)
                 val entity = envelopes.get(id) ?: continue
                 if (!EnvelopeCrypto.verifyAck(entity.ackHash.hexToBytes(), secret)) {
-                    Log.w(TAG, "Falsche Quittung für $id von ${s.shortId}")
+                    Log.w(TAG, "Falsche Quittung für $id von ${s?.shortId ?: "einer Zustellweg-Meldung"}")
                     continue
                 }
                 envelopes.delete(id)
@@ -1285,6 +1312,63 @@ class MeshEngine(
             val packed = packDone(confirmed)
             sessions.values.filter { it !== s }.forEach { it.send(FrameType.DONE, packed) }
         }
+    }
+
+    /**
+     * Quittungen, die nicht über eine Verbindung kamen: Der Empfänger holte unsere Umschläge aus dem Postfach eines Mesh-Nodes und
+     * meldet ihre Quittungsgeheimnisse im Zustellweg (mesh.Mailbox). Geprüft wie DONE und an verbundene Geräte weitergegeben; im
+     * Hintergrund, weil die Meldung selbst gerade verarbeitet wird.
+     */
+    fun confirmAcks(entries: List<Pair<String, ByteArray>>) {
+        val valid = entries.filter { (id, secret) -> id.length == 32 && secret.size == 32 }
+        if (valid.isEmpty()) return
+        scope.launch { runCatching { handleDone(null, packDone(valid)) }.onFailure { Log.w(TAG, "Quittungen aus dem Zustellweg", it) } }
+    }
+
+    /**
+     * Ein Umschlag aus dem Postfach eines Mesh-Nodes (mesh.Mailbox): wie ein direkt empfangener, nur ohne Verbindung – prüfen,
+     * öffnen, verarbeiten, quittieren (DONE an alle verbundenen Geräte; dem Absender bringt der Zustellweg die Quittung mit).
+     * Liegen bleibt er nur, wenn die Verarbeitung gerade nicht geht ([MailboxIntake.HELD]).
+     */
+    suspend fun receiveFromMailbox(bytes: ByteArray): MailboxIntake {
+        val envelope = runCatching { Envelope.decode(bytes) }.getOrNull() ?: return MailboxIntake.INVALID
+        val id = envelope.id.toHex()
+        val now = System.currentTimeMillis()
+        if (envelope.expiresAt <= now || envelope.createdAt > now + MAX_CLOCK_SKEW_MS || envelope.expiresAt > now + MAX_TTL_MS) {
+            return MailboxIntake.INVALID
+        }
+        if (!EnvelopeCrypto.hasValidId(envelope)) return MailboxIntake.INVALID
+        val owner = ownTags[envelope.tag.toHex()] ?: return MailboxIntake.INVALID
+        intake.withLock {
+            if (tombstones.get(id) != null || envelopes.existingIds(listOf(id)).isNotEmpty()) return MailboxIntake.KNOWN
+            val opened = runCatching { EnvelopeCrypto.open(owner, envelope) }.getOrElse {
+                Log.d(TAG, "Umschlag $id aus dem Postfach ließ sich nicht öffnen: ${it.message}")
+                return MailboxIntake.INVALID
+            }
+            val senderDevice = opened.senderKey.toHex()
+            val arrival = EnvelopeArrival(
+                id, TransportKind.RELAY, fromSender = false, hops = envelope.hops, expiresAt = envelope.expiresAt,
+                mailbox = true, ack = opened.ackSecret,
+            )
+            val processed = runCatching { callbacks.onEnvelopeOpened(senderDevice, opened.payload, owner.publicKey.toHex(), arrival) }
+            if (processed.isFailure) {
+                val error = processed.exceptionOrNull()
+                if (error !is EnvelopeHeldBack) Log.e(TAG, "Verarbeitung von $id aus dem Postfach fehlgeschlagen – bleibt liegen", error)
+                return MailboxIntake.HELD
+            }
+            tombstones.insert(TombstoneEntity(id, opened.ackSecret, now, envelope.expiresAt))
+            val done = packDone(listOf(id to opened.ackSecret))
+            if (owner === device) {
+                sessions.values.forEach { it.send(FrameType.DONE, done) }
+            } else {
+                // Pseudonym: nicht sofort, sondern verzögert an alle (wie bei direkt empfangenen).
+                scope.launch {
+                    delay(PSEUDONYM_DONE_DELAY_MS + Crypto.random.nextInt(PSEUDONYM_DONE_JITTER_MS))
+                    sessions.values.forEach { it.send(FrameType.DONE, done) }
+                }
+            }
+        }
+        return MailboxIntake.ACCEPTED
     }
 
     /** Neuen Umschlag an passende Verbindungen verteilen – fremde zum Weiterreichen nur an Geräte in der Nähe. */

@@ -15,6 +15,10 @@ import kotlinx.coroutines.launch
  * Anrufe (CallActivity) bleiben frei. Ein kurzer Abstecher in Galerie, Kamera oder einen Teilen-Dialog,
  * den die App selbst geöffnet hat, sperrt nicht. Ohne Displaysperre auf dem Gerät gibt es nichts zum
  * Ausweisen – dann sperrt sie gar nicht erst.
+ *
+ * Dazu die Sitzung der gesperrten Chats ([chatsUnlocked], data.ChatLocks): Nach dem Ausweisen (oder dem Geheimcode in der Suche)
+ * sind sie offen, bis die App in den Hintergrund geht – wie bei WhatsApp ohne Frist, nur ein Abstecher in Galerie, Kamera oder
+ * Teilen zählt nicht (höchstens [EXTERNAL_GRACE_MS]). Das gilt auch ohne App-Sperre.
  */
 class AppLock(
     private val settings: StateFlow<AppSettings>,
@@ -28,6 +32,11 @@ class AppLock(
 
     /** Sperrbildschirm zeigen? */
     val locked: StateFlow<Boolean> = _locked.asStateFlow()
+
+    private val _chatsUnlocked = MutableStateFlow(false)
+
+    /** Gesperrte Chats gerade offen ([unlockChats]) – bis die App in den Hintergrund geht. */
+    val chatsUnlocked: StateFlow<Boolean> = _chatsUnlocked.asStateFlow()
 
     /** Seit wann die App im Hintergrund ist; 0 = im Vordergrund. */
     private var backgroundSince = 0L
@@ -54,6 +63,8 @@ class AppLock(
         if (authenticating) return
         val now = clock()
         backgroundSince = now
+        // Gesperrte Chats: sofort wieder zu – außer bei einem Abstecher, den die App selbst geöffnet hat.
+        if (!recentExternal(now)) _chatsUnlocked.value = false
         val s = settings.value
         // „Sofort“: gleich sperren, damit beim Zurückkehren nichts aufblitzt.
         if (s.appLock && s.appLockAfterMs == 0L && !recentExternal(now)) lock()
@@ -66,6 +77,7 @@ class AppLock(
         val external = recentExternal(since)
         externalAt = 0
         if (authenticating || since == 0L) return
+        if (external && clock() - since >= EXTERNAL_GRACE_MS) _chatsUnlocked.value = false
         val s = settings.value
         if (!s.appLock) return
         val after = if (external) maxOf(s.appLockAfterMs, EXTERNAL_GRACE_MS) else s.appLockAfterMs
@@ -87,6 +99,16 @@ class AppLock(
         authenticating = false
         backgroundSince = 0
         if (success) _locked.value = false
+    }
+
+    /** Gesperrte Chats öffnen – nach dem Ausweisen ([LockPrompt]) bzw. mit dem richtigen Geheimcode. */
+    fun unlockChats() {
+        _chatsUnlocked.value = true
+    }
+
+    /** Gesperrte Chats wieder schließen (etwa „Sperren“ in ihrer Liste). */
+    fun lockChats() {
+        _chatsUnlocked.value = false
     }
 
     /** Displaysperre inzwischen entfernt: Ausweisen geht nicht mehr, also offen lassen. */

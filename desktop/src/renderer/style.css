@@ -1268,6 +1268,23 @@ body.has-titlebar :is(.boot, .call-layer, .overlay, .send-dialog, .sos-overlay, 
   color: var(--text-2);
 }
 
+/* Hinweis über der Chatliste: Gesperrte Chats zeigt nur das Handy (Stufe 34). */
+.locked-hint {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 16px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.locked-hint .icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
 .avatar {
   border-radius: 50%;
   flex: none;
@@ -7651,6 +7668,26 @@ button.sv-author[aria-busy='true'] {
 .sv-viewers .list-label {
   color: #fff;
   padding-left: 0;
+}
+
+/* Betrachter anklickbar: zum Chat mit ihm (panels.js openViewerChat). */
+.sv-viewers button.sv-viewer {
+  width: calc(100% + 16px);
+  margin: 0 -8px;
+  padding: 8px;
+  border-radius: 8px;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+}
+
+.sv-viewers button.sv-viewer:hover,
+.sv-viewers button.sv-viewer:focus-visible {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.sv-viewers button.sv-viewer[aria-busy='true'] {
+  cursor: progress;
 }
 
 /*

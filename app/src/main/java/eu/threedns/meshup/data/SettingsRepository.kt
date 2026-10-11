@@ -107,6 +107,11 @@ data class AppSettings(
      * von ihren (mesh.GuestNodes). Der fremde Node sieht dabei die eigene IP-Adresse – deshalb abschaltbar.
      */
     val contactNodes: Boolean = true,
+    /**
+     * Postfach auf dem Mesh-Node (mesh.Mailbox): eigenes Postfach auf den eigenen Nodes einrichten und abholen, Umschläge an
+     * nicht erreichbare Kontakte in deren Postfach ablegen. Aus: das eigene wird geschlossen, Kontakte erfahren es.
+     */
+    val mailboxEnabled: Boolean = true,
     /** Über Mobilfunk automatisch laden: Arten aus files.AutoDownload.Kind (im WLAN lädt die App alles bis zur Größengrenze). */
     val mobileAutoDownload: Set<String> = eu.threedns.meshup.files.AutoDownload.MOBILE_DEFAULT,
     /** Zuletzt an die Kontakte gemeldete eigene Nodes (kommagetrennt, null = noch nie) – ändern sie sich, gibt es einen Hinweis. */
@@ -218,14 +223,6 @@ data class AppSettings(
     /** Verknüpfte Computer im Hintergrund verbunden halten (Vordergrunddienst mit dezenter Benachrichtigung). */
     val desktopKeepConnected: Boolean = true,
     /**
-     * „Mehrgeräte (Vorschau)“: ein Konto auf mehreren Handys – Einrichtung „Mit bestehendem Konto verknüpfen“ und
-     * „Gerät hinzufügen“ für Handys. Nachrichten, Lesestand, Kontakte, Profil und Konto-Einstellungen gleichen sich ab
-     * (Phase 4), Anrufe klingeln überall (Phase 6), das Hauptgerät lässt sich übertragen (Phase 8), Gruppen, Pseudonyme und
-     * Broadcast-Listen laufen auf allen Geräten (Phase 7), Verpasstes holt der Lückenfüller nach (Phase 5b); bis ein Feldtest
-     * mit echten Handys durch ist, bleibt es eine Vorschau – aus, außer in Debug-Builds; Schalter unter Einstellungen → Erweitert.
-     */
-    val multiDevicePreview: Boolean = false,
-    /**
      * Zweitgerät: Push-Adresse des Hauptgeräts, wie sie beim Koppeln war. Sie steht in Profilen, die dieses Gerät an
      * Kontakte schickt (die übernehmen sie nur vom Hauptgerät), und weckt das Hauptgerät, bis es selbst eine neuere nennt.
      * Die eigene Adresse dieses Geräts geht je Gerät in der Absender-Hülle mit (Push je Gerät, Phase 3).
@@ -302,6 +299,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         val meshNodesEnabled = booleanPreferencesKey("mesh_nodes_enabled")
         val meshNodes = stringSetPreferencesKey("mesh_nodes")
         val contactNodes = booleanPreferencesKey("contact_nodes")
+        val mailboxEnabled = booleanPreferencesKey("mailbox_enabled")
         val nodesAnnounced = stringPreferencesKey("nodes_announced")
         val mobileAutoDownload = stringSetPreferencesKey("mobile_auto_download")
         val pushEnabled = booleanPreferencesKey("push_enabled")
@@ -357,7 +355,6 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         val widgetPreviews = booleanPreferencesKey("widget_previews")
         val gifAutoplay = booleanPreferencesKey("gif_autoplay")
         val desktopKeepConnected = booleanPreferencesKey("desktop_keep_connected")
-        val multiDevice = booleanPreferencesKey("multi_device_preview")
         val primaryPush = stringPreferencesKey("primary_push_endpoint")
         val ownDevices = stringPreferencesKey("own_devices")
     }
@@ -397,6 +394,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         meshNodesEnabled = this[Keys.meshNodesEnabled] ?: true,
         meshNodes = this[Keys.meshNodes] ?: setOf(RelayTransport.DEFAULT_NODE),
         contactNodes = this[Keys.contactNodes] ?: true,
+        mailboxEnabled = this[Keys.mailboxEnabled] ?: true,
         nodesAnnounced = this[Keys.nodesAnnounced],
         mobileAutoDownload = this[Keys.mobileAutoDownload] ?: eu.threedns.meshup.files.AutoDownload.MOBILE_DEFAULT,
         pushEnabled = this[Keys.pushEnabled] ?: true,
@@ -444,7 +442,6 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         widgetPreviews = this[Keys.widgetPreviews] ?: true,
         gifAutoplay = this[Keys.gifAutoplay] ?: true,
         desktopKeepConnected = this[Keys.desktopKeepConnected] ?: true,
-        multiDevicePreview = this[Keys.multiDevice] ?: BuildConfig.DEBUG,
         primaryPushEndpoint = this[Keys.primaryPush],
     )
 
@@ -468,8 +465,6 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         store.data.map { it[Keys.ownDevices] }.stateIn(scope, SharingStarted.Eagerly, initial[Keys.ownDevices])
 
     suspend fun updateOwnDevicesJson(transform: (String?) -> String) = edit { it[Keys.ownDevices] = transform(it[Keys.ownDevices]) }
-
-    suspend fun setMultiDevicePreview(v: Boolean) = edit { it[Keys.multiDevice] = v }
 
     /**
      * Konto-Einstellungen für ein neues Gerät (Koppeln): Profil und, was laut Design „Wird abgeglichen“ zum Konto gehört –
@@ -584,6 +579,8 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
     }
 
     suspend fun setContactNodes(v: Boolean) = edit { it[Keys.contactNodes] = v }
+
+    suspend fun setMailboxEnabled(v: Boolean) = edit { it[Keys.mailboxEnabled] = v }
 
     suspend fun setMobileAutoDownload(kinds: Set<String>) = edit { it[Keys.mobileAutoDownload] = kinds }
 

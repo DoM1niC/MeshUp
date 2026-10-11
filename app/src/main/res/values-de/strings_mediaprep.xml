@@ -8,6 +8,7 @@
     <string name="mediaprep_file">Datei wird vorbereitet …</string>
     <string name="mediaprep_status">Status wird vorbereitet …</string>
     <string name="mediaprep_media">Medien werden vorbereitet …</string>
+    <string name="mediaprep_export">Chat wird exportiert …</string>
     <plurals name="mediaprep_share">
         <item quantity="one">Wird an %1$d Chat gesendet …</item>
         <item quantity="other">Wird an %1$d Chats gesendet …</item>

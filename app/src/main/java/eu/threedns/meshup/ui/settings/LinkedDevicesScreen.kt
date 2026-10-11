@@ -142,7 +142,7 @@ fun LinkedDevicesScreen(pairUri: String?) {
     val appSettings by container.settings.settings.collectAsStateWithLifecycle()
     val notPrimary = stringResource(R.string.pair_not_primary)
 
-    /** Mehrgeräte (Vorschau): Kopplungscode eines neuen Handys – am Hauptgerät koppeln, sonst Hinweis. */
+    /** Mehrgeräte: Kopplungscode eines neuen Handys – am Hauptgerät koppeln, sonst Hinweis. */
     fun startPhone(code: PairCode) {
         scanning = false
         startPhonePairing(container, code) { scope.launch { snackbar.showSnackbar(notPrimary) } }
@@ -151,7 +151,7 @@ fun LinkedDevicesScreen(pairUri: String?) {
     // Nur einmal – kehrt man auf die Seite zurück, startet derselbe (inzwischen veraltete) Code nicht noch einmal.
     var phoneUriHandled by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(pairUri) {
-        if (phoneUriHandled || pairUri == null || !appSettings.multiDevicePreview) return@LaunchedEffect
+        if (phoneUriHandled || pairUri == null) return@LaunchedEffect
         PairCode.parse(pairUri)?.let {
             phoneUriHandled = true
             startPhone(it)
@@ -198,7 +198,7 @@ fun LinkedDevicesScreen(pairUri: String?) {
                 val invalidMessage = stringResource(R.string.settings_linked_invalid_code)
                 QrScanner(Modifier.fillMaxSize()) { text ->
                     val p = DesktopPairing.parse(text)
-                    val phone = if (appSettings.multiDevicePreview) PairCode.parse(text) else null
+                    val phone = PairCode.parse(text)
                     if (p != null) {
                         pairing = p
                     } else if (phone != null) {
@@ -214,7 +214,7 @@ fun LinkedDevicesScreen(pairUri: String?) {
                         .border(3.dp, Color.White.copy(alpha = 0.85f), RoundedCornerShape(24.dp)),
                 )
                 Text(
-                    stringResource(if (appSettings.multiDevicePreview) R.string.pair_scan_hint else R.string.settings_linked_scan_hint),
+                    stringResource(R.string.pair_scan_hint),
                     color = Color.White,
                     textAlign = TextAlign.Center,
                     modifier = Modifier

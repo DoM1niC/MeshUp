@@ -1,9 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="settings_multi_device">Mehrgeräte (Vorschau)</string>
-    <string name="settings_multi_device_summary">Ein Konto auf mehreren Handys: Einrichtung „Mit bestehendem Konto verknüpfen“ und Handys unter Verknüpfte Geräte hinzufügen. Nachrichten und Anrufe kommen auf allen Geräten an; Lesestand, Kontakte, Profil und Konto-Einstellungen gleichen sich ab, und was ein Gerät verpasst hat, holt es von den anderen nach. Gruppen lassen sich von jedem Gerät verwalten, anonyme Gruppen und Broadcast-Listen laufen auf allen.</string>
-    <string name="settings_multi_device_on">Mehrgeräte (Vorschau) eingeschaltet</string>
-    <string name="settings_multi_device_off">Mehrgeräte (Vorschau) ausgeschaltet</string>
 
     <!-- Backups auf Zweitgeräten -->
     <string name="pair_backup_secondary">Dieses Backup stammt von einem Zweitgerät und enthält den Kontoschlüssel nicht – ein Konto lässt sich nur aus einem Backup des Hauptgeräts wiederherstellen. Richte dieses Handy mit „Mit bestehendem Konto verknüpfen“ ein; Chats und Kontakte kommen dann vom Hauptgerät.</string>
@@ -43,7 +39,7 @@
     <string name="link_preview_note">Vorschau: Nachrichten und Anrufe kommen auf allen Geräten an, Kontakte, Profil und Einstellungen gleichen sich ab.</string>
 
     <!-- Hauptgerät: Gerät hinzufügen -->
-    <string name="pair_scan_hint">Scanne den QR-Code am neuen Handy oder in MeshUp Desktop auf deinem Computer.</string>
+    <string name="pair_scan_hint">Scanne den QR-Code am neuen Handy, in MeshUp Desktop auf deinem Computer oder in MeshUp im Browser.</string>
     <string name="pair_connecting">Verbinde mit %1$s …</string>
     <string name="pair_confirm_title">Gerät %1$s hinzufügen?</string>
     <string name="pair_confirm_text">Es wird ein weiteres Gerät deines Kontos und bekommt Profil, Konto-Einstellungen, Kontakte, Gruppen und Chats. Füge es nur hinzu, wenn es dir gehört.</string>

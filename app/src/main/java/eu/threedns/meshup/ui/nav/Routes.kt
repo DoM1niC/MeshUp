@@ -49,6 +49,14 @@ data class NewChat(val forCall: Boolean = false) : NavKey
 @Serializable
 data class SelectMembers(val addToGroup: String? = null, val preselected: List<String> = emptyList()) : NavKey
 
+/** „Gesperrte Chats“ (ui.chatlock.LockedChatsScreen) – öffnet sich erst nach dem Entsperren; dort auch Geheimcode und Ausblenden. */
+@Serializable
+data object LockedChats : NavKey
+
+/** „Hintergrund“ eines Chats (ui.chat.ChatWallpaperScreen) – eigener Hintergrund nur für [conversationId]. */
+@Serializable
+data class ChatWallpaper(val conversationId: String, val title: String) : NavKey
+
 /** „Neuer Broadcast“: Empfänger wählen – mit [editId] die Empfänger einer bestehenden Liste bearbeiten. */
 @Serializable
 data class NewBroadcast(val editId: String? = null) : NavKey
@@ -160,6 +168,14 @@ data class Backup(val restoreOnly: Boolean = false) : NavKey
 /** „Medien, Links und Doks" eines Chats. */
 @Serializable
 data class MediaGallery(val conversationId: String, val title: String) : NavKey
+
+/** „Speicher verwalten“ (Einstellungen > Speicher und Daten): Belegung, Medien je Chat, Zwischenspeicher. */
+@Serializable
+data object ManageStorage : NavKey
+
+/** Medien in „Speicher verwalten“ zum Löschen: [filter] = storage.StorageFilter.encode (ein Chat, größer als 5 MB, weitergeleitet). */
+@Serializable
+data class StorageMedia(val filter: String, val title: String) : NavKey
 
 /** „Markierte Nachrichten“ – aus allen Chats oder nur aus [conversationId]. */
 @Serializable

@@ -134,6 +134,15 @@
  *      „callVideoAnswer“ {accept} beantwortet die Anfrage des Gegenübers – nur, wo Ton und Bild gerade laufen
  *      (callupgrade.js). Ältere Handys: kein Knopf; ältere Computer zeigen nach dem Wechsel das Bild wie bei jedem
  *      Videoanruf, gefragt wird dann am Handy.
+ *  33  Aus „Gesehen von“ am eigenen Status in den Chat mit dem Betrachter wie in der App – keine neue Anfrage, nur ein Feld:
+ *      „storyChat“ nimmt viewer (Schlüssel bzw. x:-ID aus „storyViews“) und liefert {chat} mit ihm, bei Betrachtern aus
+ *      einem anderen Netz den Einzelchat dort (bei Bedarf angelegt). Ältere Handys: bei MeshUp-Kontakten „startChat“,
+ *      Betrachter aus einem anderen Netz nicht anklickbar
+ *  34  Gesperrte Chats (DesktopChatLocks.kt): Am Computer gibt es sie nicht – das Handy lässt sie aus Chatliste, Suche,
+ *      markierten Nachrichten, Live-Standorten, Weiterleiten und Anrufliste heraus (für jeden Computer). Ab dieser Stufe trägt
+ *      „chats“ (Antwort und Ereignis) lockedHint: true, wenn es gesperrte, nicht ausgeblendete gibt – die Chatliste zeigt
+ *      dann „Gesperrte Chats sind nur auf dem Handy sichtbar“; ein offener Chat, der aus der Liste verschwindet (gesperrt
+ *      bzw. gelöscht), schließt. Ältere Handys: kein Hinweis, der Chat bleibt offen
  *  35  Sticker (Vertrag in stickerpanel.js). Ältere Handys: Foto bzw. Datei wie bisher
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
@@ -264,6 +273,10 @@
     contactRequest: 31,
     // Im laufenden Sprachanruf zu Video wechseln: „Video“ im Sprachanruf, Anfrage annehmen bzw. ablehnen (callupgrade.js).
     videoSwitch: 32,
+    // „Gesehen von“ am eigenen Status: Klick auf einen Betrachter öffnet den Chat mit ihm („storyChat“ mit viewer).
+    viewerChat: 33,
+    // Gesperrte Chats: Hinweis „nur auf dem Handy sichtbar“ (lockedHint an „chats“), verschwundenen offenen Chat schließen.
+    lockedChats: 34,
     stickers: 35,
   });
 

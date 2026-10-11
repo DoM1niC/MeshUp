@@ -118,6 +118,12 @@ data class ConversationEntity(
      * gekürzten Liste (höchstens 1000, Admins und Aktive zuerst). 0 = keine Angabe, dann zählt die Liste.
      */
     @ColumnInfo(defaultValue = "0") val netMemberCount: Int = 0,
+    /**
+     * Chat gesperrt („Chat sperren“ wie bei WhatsApp, data.ChatLocks): steht nicht in der Chatliste, sondern unter „Gesperrte
+     * Chats“, und öffnet sich erst nach Fingerabdruck, Gesicht bzw. Displaysperre. Gleicht sich mit den eigenen Handys ab
+     * (Payload.OwnChat.locked); verknüpfte Computer sehen solche Chats gar nicht.
+     */
+    @ColumnInfo(defaultValue = "0") val locked: Boolean = false,
 )
 
 /**
@@ -518,7 +524,7 @@ data class ReceiptEntity(
         Index("tag"), Index("messageId"),
         Index(value = ["expiresAt", "createdAt", "id", "tag", "receivedFrom", "own"]),
         Index(value = ["own", "storedAt", "size"]),
-        Index(value = ["own", "recipientKey", "deviceKey", "messageId", "storedAt", "createdAt", "expiresAt", "transmitted"]),
+        Index(value = ["own", "recipientKey", "deviceKey", "messageId", "storedAt", "createdAt", "expiresAt", "transmitted", "mailbox", "id"]),
     ],
 )
 data class EnvelopeEntity(
@@ -541,6 +547,11 @@ data class EnvelopeEntity(
      * Hauptgerät derselbe Schlüssel). Danach richten sich Weckruf und Tunnel am Mesh-Node; null = [recipientKey].
      */
     val deviceKey: String? = null,
+    /**
+     * Eigene Umschläge: im Postfach eines Mesh-Nodes abgelegt? (mesh.MailboxState: 0 = noch nicht, 1 = ja und der Node weckt den
+     * Empfänger, 2 = ja, wecken muss weiter der Absender, 3 = nie – etwa von einem Pseudonym.)
+     */
+    @ColumnInfo(defaultValue = "0") val mailbox: Int = 0,
 )
 
 /** Umschlag-Kopf ohne Daten — für Inventar-Abfragen. */
@@ -914,6 +925,11 @@ data class PeerNodesEntity(
     val source: Int,
     val version: Long,
     val updatedAt: Long,
+    /**
+     * Postfächer dieses Geräts auf seinen Nodes samt Ablage-Token für uns (mesh.MailboxRules.encodeHints) – nur aus seinen eigenen
+     * Angaben (Profil, Node-Hinweis); null = nichts bekannt.
+     */
+    val mailboxes: String? = null,
 )
 
 /**

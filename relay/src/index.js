@@ -8,7 +8,9 @@
  *                     [--directory on|off] [--fcm-port 47482] [--fcm-host 127.0.0.1] [--fcm-credentials <json>]
  *                     [--ws-port 47483] [--ws-host 127.0.0.1] [--ws-origins https://meshup.3xd.eu,http://localhost]
  *                     [--wake-hosts push-gateway.messenger.3dns.eu,ntfy.sh] [--fcm-hosts mesh-node1.3xd.eu]
- *                     [--stats-port 47484] [--stats-host 127.0.0.1]
+ *                     [--stats-port 47484] [--stats-host 127.0.0.1] [--trusted-proxies 10.0.0.1,2002:dc3::1]
+ *                     [--mailbox off|on] [--mailbox-days 7] [--mailbox-mb 200] [--mailbox-box-mb 20] [--mailbox-box-items 300]
+ *                     [--mailbox-sender-mb 8] [--mailbox-sender-items 100] [--mailbox-envelope-kb 768] [--mailbox-boxes 10000]
  *   node src/index.js --gateway [run|pair|status|unpair] …   Bridge-Gateway statt Node (src/gateway/main.js)
  *
  * Gespeichert werden der eigene Schlüssel des Nodes (data/identity.json) und – solange das
@@ -28,9 +30,18 @@
  * Handys im Auftrag eines Browsers (wake.js): an Push-Adressen auf diesen Rechnern bzw. an die eigenen
  * FCM-Adressen https://<fcm-host>/fcm/<token> (direkt über das FCM-Gateway, braucht --fcm-port).
  *
+ * Läuft Caddy auf einem anderen Rechner (Node auf messenger, Caddy auf dem Router), lauschen FCM, WebSocket und
+ * Statistik auf einer internen Adresse (--fcm-host, --ws-host, --stats-host) und --trusted-proxies nennt die Adressen,
+ * von denen Caddy kommt: Nur deren X-Real-IP gilt (sonst nur die von localhost) – danach begrenzt der Node je Absender.
+ *
  * Mit --stats-port zählt der Node mit und zeigt eine öffentliche Statistik (stats.js; /stats und /stats.json,
  * davor Caddy unter https://mesh-node1.3xd.eu/stats): nur Zähler, keine Adressen, Schlüssel oder Kontakte;
  * gespeichert in data/stats.json.
+ *
+ * Mit --mailbox on bietet der Node ein Postfach an (mailbox.js): Absender legen Ende-zu-Ende-verschlüsselte Umschläge für
+ * gerade nicht erreichbare Empfänger ab, die sie beim nächsten Verbinden abholen; gespeichert unter data/mailbox, höchstens
+ * --mailbox-days Tage und --mailbox-mb MB insgesamt. Standard aus: Wer den Node betreibt, entscheidet, ob er Nachrichten
+ * (verschlüsselt) aufbewahrt – das gehört dann in seine Datenschutzerklärung, und der Platz muss da sein.
  */
 const fs = require('node:fs');
 const http = require('node:http');
@@ -56,6 +67,18 @@ function fcmCredentials(dataDir) {
   const fromSystemd = process.env.CREDENTIALS_DIRECTORY && path.join(process.env.CREDENTIALS_DIRECTORY, 'meshup-fcm.json');
   if (fromSystemd && fs.existsSync(fromSystemd)) return fromSystemd;
   return path.join(dataDir, 'firebase-service-account.json');
+}
+
+/** Schalter an/aus (on, yes, true, 1 bzw. off, no, false, 0); fehlt er, fallback. */
+function flag(name, fallback) {
+  const value = String(arg(name, fallback ? 'on' : 'off')).toLowerCase();
+  return !['off', 'no', 'false', '0'].includes(value);
+}
+
+/** Positive Zahl aus einem Schalter, sonst fallback. */
+function number(name, fallback) {
+  const value = Number(arg(name, fallback));
+  return Number.isFinite(value) && value > 0 ? value : fallback;
 }
 
 /** Kommagetrennte Liste aus einem Schalter; fehlt er, fallback. */
@@ -95,10 +118,24 @@ if (process.argv.includes('--gateway')) {
   const dataDir = arg('data', path.join(__dirname, '..', 'data'));
   const identity = loadIdentity(dataDir);
   const directory = !['off', 'no', 'false', '0'].includes(String(arg('directory', 'on')).toLowerCase());
+  const mailbox = flag('mailbox', false);
+  const MB = 1024 * 1024;
+  const mailboxLimits = {
+    days: number('mailbox-days', 7),
+    totalBytes: Math.round(number('mailbox-mb', 200) * MB),
+    boxBytes: Math.round(number('mailbox-box-mb', 20) * MB),
+    boxItems: Math.round(number('mailbox-box-items', 300)),
+    senderBytes: Math.round(number('mailbox-sender-mb', 8) * MB),
+    senderItems: Math.round(number('mailbox-sender-items', 100)),
+    maxEnvelope: Math.round(Math.min(number('mailbox-envelope-kb', 768), 768) * 1024),
+    maxBoxes: Math.round(number('mailbox-boxes', 10000)),
+  };
 
   // FCM zuerst: Weckrufe im Auftrag von Browsern gehen an die eigenen FCM-Adressen direkt (wake.js).
   const fcmPort = Number(arg('fcm-port', 0));
-  const fcm = fcmPort ? new FcmGateway({ credentialsFile: fcmCredentials(dataDir), log: (m) => console.log(m) }) : null;
+  // Caddy auf einem anderen Rechner (etwa dem Router): dessen X-Real-IP gilt für Weckrufe und WebSocket wie die von localhost.
+  const trustedProxies = list('trusted-proxies');
+  const fcm = fcmPort ? new FcmGateway({ credentialsFile: fcmCredentials(dataDir), log: (m) => console.log(m), trustedProxies }) : null;
   const waker = new WakeProxy({ hosts: list('wake-hosts'), fcmHosts: list('fcm-hosts'), fcm });
 
   // Statistik: Ereignisse vom Relay, Zahlen über usage() – erst abgefragt, wenn der Relay steht (meter.start()).
@@ -112,6 +149,7 @@ if (process.argv.includes('--gateway')) {
           ...(Number(arg('ws-port', 0)) ? ['browser'] : []),
           ...(waker.enabled ? ['wake'] : []),
           ...(fcm ? ['fcm'] : []),
+          ...(mailbox ? ['mailbox'] : []),
         ],
         log: (m) => console.log(m),
         source: () => relay.usage(),
@@ -129,6 +167,7 @@ if (process.argv.includes('--gateway')) {
     directoryFile: directory ? path.join(dataDir, 'directory.json') : null,
     waker,
     meter,
+    mailbox: mailbox ? { dir: path.join(dataDir, 'mailbox'), limits: mailboxLimits } : false,
   });
   meter?.start();
   await relay.listen(port, host);
@@ -136,6 +175,17 @@ if (process.argv.includes('--gateway')) {
   console.log(`Schlüssel: ${identity.publicKey.toString('hex')}`);
   const entries = relay.directory?.size ?? 0;
   console.log(directory ? `Verzeichnis an (${entries} ${entries === 1 ? 'Eintrag' : 'Einträge'})` : 'Verzeichnis aus');
+  if (relay.mailbox) {
+    const m = relay.mailbox.stats();
+    const l = relay.mailbox.limits;
+    console.log(
+      `Postfach an (${m.boxes} Postfächer, ${m.items} Umschläge, ${(m.bytes / MB).toFixed(1)} MB; ` +
+        `höchstens ${l.days} Tage, ${Math.round(l.totalBytes / MB)} MB, je Postfach ${Math.round(l.boxBytes / MB)} MB bzw. ${l.boxItems} Umschläge)` +
+        (relay.waker ? '' : ' – ohne Weckrufe (--wake-hosts bzw. --fcm-hosts)'),
+    );
+  } else {
+    console.log('Postfach aus');
+  }
 
   if (fcm) {
     const fcmHost = arg('fcm-host', '127.0.0.1');
@@ -147,7 +197,7 @@ if (process.argv.includes('--gateway')) {
   if (wsPort) {
     const wsHost = arg('ws-host', '127.0.0.1');
     const origins = list('ws-origins', DEFAULT_ORIGINS);
-    await relay.listenWs(wsPort, wsHost, { origins });
+    await relay.listenWs(wsPort, wsHost, { origins, trustedProxies });
     console.log(`WebSocket auf ${wsHost}:${wsPort} (Herkunft: ${origins.join(', ')})`);
   }
   if (relay.waker) console.log(`Weckrufe für Browser an: ${relay.waker.info().hosts.join(', ')}`);
