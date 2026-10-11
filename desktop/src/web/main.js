@@ -118,6 +118,9 @@ async function main() {
   });
   tabs.onTakenOver = () => {
     client.shutdown();
+    // Der Speicher gehört jetzt dem anderen Tab: hier keine Entwürfe mehr schreiben (sonst überschrieb dieser Tab dessen
+    // neuere – und nach dem Abmelden dort stand der alte Entwurf wieder im localStorage).
+    client.drafts.discard();
     cover({ title: t('web_other_tab_title'), text: t('web_other_tab_text'), button: t('web_use_here'), onClick: () => location.reload() });
   };
   client.on('state', (st) => {

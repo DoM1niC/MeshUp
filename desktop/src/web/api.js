@@ -141,9 +141,21 @@ class DraftMap extends Map {
     return had;
   }
 
+  /**
+   * Nichts mehr schreiben – beim Abmelden und wenn ein anderer Tab übernommen hat. Ein Speichern, das noch in den 300 ms
+   * wartet (oder eins, das die Oberfläche danach noch auslöst), schrieb die Entwürfe sonst zurück in den localStorage.
+   */
+  discard() {
+    clearTimeout(this.timer);
+    this.closed = true;
+    super.clear();
+  }
+
   save() {
     clearTimeout(this.timer);
+    if (this.closed) return;
     this.timer = setTimeout(() => {
+      if (this.closed) return;
       try {
         localStorage.setItem(DRAFTS_KEY, JSON.stringify([...this.entries()].slice(-200)));
       } catch {
@@ -684,6 +696,7 @@ class WebClient {
     this.closeChatNotes();
     if (session) await Promise.race([new Promise((resolve) => session.once('close', resolve)), sleep(2500)]);
     this.shutdown();
+    this.drafts.discard();
     this.local.clear();
     this.cache.clear();
     await WebStore.wipe();

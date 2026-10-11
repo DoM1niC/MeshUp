@@ -531,8 +531,8 @@ async function main() {
     check('Abmelden: Handy bekommt {t: unlinked}', conn.unlinkedByComputer, dialogText?.slice(0, 80));
     const after = await waitFor('Neue Kopplungsseite', () => second.eval(`!window.__vorAbmelden && window.meshup?.state && window.meshup.state().then((s) => !s.paired && s.relay.state === 'online' && s.pairing.uri)`), 20000);
     const newKey = Buffer.from(after.match(/k=([^&]+)/)[1], 'base64url').toString('hex');
-    const left = await second.eval(`({ storage: localStorage.length, drafts: localStorage.getItem('meshup.drafts') })`);
-    check('Abmelden: neuer Schlüssel, nichts mehr gespeichert', newKey !== firstKey && !left.drafts, `localStorage ${left.storage} Einträge`);
+    const left = await second.eval(`({ storage: localStorage.length, keys: Object.keys(localStorage), drafts: localStorage.getItem('meshup.drafts') })`);
+    check('Abmelden: neuer Schlüssel, nichts mehr gespeichert', newKey !== firstKey && !left.drafts, `localStorage ${left.storage} Einträge ${JSON.stringify(left.keys)} drafts=${String(left.drafts).slice(0, 80)} neu=${newKey !== firstKey}`);
 
     const problems = [...page.problems, ...second.problems].filter((p) => !/Verbindung abgelehnt|Service Worker/.test(p));
     check('Keine Fehler in der Seite', problems.length === 0, problems.slice(0, 3).join(' | '));
