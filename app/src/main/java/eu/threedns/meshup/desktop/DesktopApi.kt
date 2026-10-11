@@ -2544,6 +2544,7 @@ internal class DesktopApi(
      */
     private suspend fun storyChat(request: JsonObject): JsonObject {
         val story = storyOf(request)
+        request.str("viewer")?.let { return viewerChat(story, it) }
         if (story.authorKey == stories.myKey) fail(R.string.desktop_error_not_allowed)
         val chat = try {
             withTimeoutOrNull(DesktopStories.CHAT_TIMEOUT_MS) { repo.chatForStory(story.authorKey, story.id) }
@@ -2551,6 +2552,25 @@ internal class DesktopApi(
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "Chat zum Status nicht gefunden bzw. angelegt", e)
+            null
+        }
+        return obj("chat" to (chat ?: fail(R.string.desktop_error_start_failed)))
+    }
+
+    /**
+     * Stufe 33 ([DesktopStories.VIEWER_CHAT_API]): „Gesehen von“ am eigenen Status – Chat mit dem Betrachter [viewer] wie in der
+     * App (ChatRepository.chatForViewer): MeshUp-Kontakte bekommen ihren Einzelchat, Betrachter aus einem anderen Netz den dort
+     * (über die Bridge, höchstens [DesktopStories.CHAT_TIMEOUT_MS]). Kein eigener Status: NOT_ALLOWED; kein Chat möglich (auch
+     * kein Betrachter dieses Status): START_FAILED.
+     */
+    private suspend fun viewerChat(story: StoryEntity, viewer: String): JsonObject {
+        if (story.authorKey != stories.myKey) fail(R.string.desktop_error_not_allowed)
+        val chat = try {
+            withTimeoutOrNull(DesktopStories.CHAT_TIMEOUT_MS) { repo.chatForViewer(story.id, viewer) }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Chat zum Betrachter nicht gefunden bzw. angelegt", e)
             null
         }
         return obj("chat" to (chat ?: fail(R.string.desktop_error_start_failed)))

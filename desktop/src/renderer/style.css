@@ -7630,6 +7630,26 @@ button.sv-author[aria-busy='true'] {
   padding-left: 0;
 }
 
+/* Betrachter anklickbar: zum Chat mit ihm (panels.js openViewerChat). */
+.sv-viewers button.sv-viewer {
+  width: calc(100% + 16px);
+  margin: 0 -8px;
+  padding: 8px;
+  border-radius: 8px;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+}
+
+.sv-viewers button.sv-viewer:hover,
+.sv-viewers button.sv-viewer:focus-visible {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.sv-viewers button.sv-viewer[aria-busy='true'] {
+  cursor: progress;
+}
+
 /*
  * Plakette „über WhatsApp“ im Kopf in den Farben des Betrachters statt der Oberfläche – vorher dunkelgrau auf dunkler
  * Pille, auf hellen und bunten Textstatus nicht zu lesen.

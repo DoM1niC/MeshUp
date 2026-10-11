@@ -655,6 +655,8 @@ class DemoSos {
  * antwortet nicht) – „storyChat“ liefert den Chat mit dem Verfasser wie DesktopApi.storyChat, „startChat“ (ältere Handys)
  * den Einzelchat eines MeshUp-Kontakts, beide legen ihn bei Bedarf an (Ereignis „chats“); „storyMute“ schaltet stumm.
  * Was gefragt wurde, steht in handler.storyChats.
+ * Stufe 33: Betrachter eigener Status in handler.storyViewers (Status-ID → [{key, name, at, liked, netLabel, network,
+ * bridgeDown}]) – „storyViews“ nennt sie wie das Handy, „storyChat“ mit viewer liefert den Chat mit einem davon.
  */
 function demoHandler(calls = null, sos = null, files = null, emit = null) {
   const now = Date.now();
@@ -798,6 +800,8 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
   // Stufe 20: fremde Status (Verfasser wie in „stories“, dazu bridgeDown) und was „storyChat“/„startChat“ lieferten.
   const storyAuthors = [];
   const storyChats = [];
+  // Stufe 33: Betrachter eigener Status (Status-ID → Liste).
+  const storyViewers = new Map();
   const storiesJson = () => ({
     authors: [
       ...(myStories.length ? [{ key: me, mine: true, name: profile.name, avatarId: profile.avatarId, network: null, netLabel: null, unseen: false, muted: false, stories: myStories }] : []),
@@ -1077,6 +1081,16 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
         return { job };
       }
       case 'storyChat': {
+        // Stufe 33: viewer = Betrachter eines eigenen Status („Gesehen von“) – sein Einzelchat wie ChatRepository.chatForViewer.
+        if (req.viewer != null) {
+          const own = myStories.find((x) => x.id === req.story);
+          if (!own) throw coded('Bei dieser Nachricht nicht möglich', 'NOT_ALLOWED');
+          const v = (storyViewers.get(own.id) ?? []).find((x) => x.key === req.viewer);
+          if (!v || v.bridgeDown) throw coded('Chat ließ sich nicht anlegen', 'START_FAILED');
+          const chat = directChat(v.key, v.name, v.network || null, v.netLabel || null);
+          storyChats.push({ t: 'storyChat', story: req.story, viewer: req.viewer, chat });
+          return { chat };
+        }
         // Wie DesktopApi.storyChat (Stufe 20) mit ChatRepository.chatForStory: eigener Status NOT_ALLOWED; MeshUp-Kontakt:
         // sein Einzelchat; Kontakt in einem anderen Netz: der Einzelchat dort – antwortet die Bridge nicht, START_FAILED.
         if (myStories.some((x) => x.id === req.story)) throw coded('Bei dieser Nachricht nicht möglich', 'NOT_ALLOWED');
@@ -1122,7 +1136,7 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
           const img = storyImages.get(req.story);
           return { mime: img.mime, data: img.data.toString('base64') };
         }
-        if (req.t === 'storyViews') return { views: [] };
+        if (req.t === 'storyViews') return { views: (storyViewers.get(req.story) ?? []).map(({ key, name, at, liked, netLabel }) => ({ key, name, at, liked: !!liked, netLabel: netLabel ?? null })) };
         if (req.t === 'storyDelete') {
           myStories.splice(i, 1);
           storyFiles.delete(req.story);
@@ -1347,6 +1361,7 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
   handler.mediaSends = mediaSends;
   handler.storyAuthors = storyAuthors;
   handler.storyChats = storyChats;
+  handler.storyViewers = storyViewers;
   // Stufe 21: was mit Erwähnungen gesendet bzw. bearbeitet wurde und welche Erwähnung angeklickt.
   handler.textSends = textSends;
   handler.edits = edits;

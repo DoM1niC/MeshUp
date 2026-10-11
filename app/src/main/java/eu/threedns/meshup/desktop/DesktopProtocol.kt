@@ -198,13 +198,19 @@ import kotlinx.serialization.json.JsonObject
  *     Bild gerade laufen. Ältere Computer überlesen die Felder; nach dem Wechsel zeigen sie das Bild wie bei jedem Videoanruf
  *     (`video` wird true), gefragt wird dann an der Anrufansicht des Handys. Ältere Handys: kein Knopf (phonecompat.js,
  *     Funktion `videoSwitch`).
+ * 33. Aus „Gesehen von“ am eigenen Status in den Chat mit dem Betrachter wie in der App ([DesktopStories],
+ *     ChatRepository.chatForViewer): `{t: "storyChat", story, viewer}` → `{chat}` – `viewer` ist der Schlüssel bzw. die
+ *     x:-ID aus „storyViews“; MeshUp-Kontakte bekommen ihren Einzelchat (bei Bedarf angelegt), Betrachter aus einem anderen
+ *     Netz den Einzelchat dort (über die Bridge, höchstens 15 s). Fehler NOT_ALLOWED (kein eigener Status bzw. kein
+ *     Betrachter davon), START_FAILED. Ältere Handys überlesen `viewer` und lehnen den eigenen Status ab (NOT_ALLOWED) – der
+ *     Computer nimmt dort bei MeshUp-Kontakten „startChat“ (phonecompat.js, Funktion `viewerChat`).
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 32
+    const val API_LEVEL = 33
     const val VERSION = 1
     const val CALLS = 1
 

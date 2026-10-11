@@ -292,6 +292,22 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
         }
     }
 
+    // „Gesehen von“: zum Chat mit dem Betrachter (aus einem anderen Netz der Einzelchat dort, bei Bedarf angelegt). Das
+    // Blatt bleibt offen, bis der Chat da ist; dann schließt der Betrachter wie bei „Chat öffnen“.
+    fun openViewerChat(storyId: String, viewerKey: String) {
+        if (openingChat) return
+        openingChat = true
+        vm.chatForViewer(storyId, viewerKey) { id ->
+            openingChat = false
+            if (id != null) {
+                showViews = false
+                nav.openChat(id)
+            } else {
+                Toast.makeText(context, R.string.story_open_chat_failed, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     // Gesten und Video-Ende laufen länger als eine Zusammensetzung – immer die aktuellen Aktionen nehmen.
     val onNext by rememberUpdatedState { next() }
     val onRelease by rememberUpdatedState { step: StoryRelease ->
@@ -694,7 +710,14 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
                         // MeshUp-Kontakte und (P6) Betrachter aus dem Netz, gemischt nach Zeit; die aus dem Netz mit Plakette.
                         val p = people[v.viewerKey]
                         val name = p?.name ?: ("~" + v.viewerKey.take(8))
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        // Antippen: Chat mit dem Betrachter (wie bei WhatsApp).
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable(role = Role.Button, onClickLabel = stringResource(R.string.story_open_chat)) { openViewerChat(current.id, v.viewerKey) }
+                                .padding(horizontal = 20.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             Avatar(p?.avatarPath, 40.dp, name = name, colorKey = v.viewerKey)
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {

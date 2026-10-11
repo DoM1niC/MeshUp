@@ -396,6 +396,10 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   Aufrufen rote Herzen bei allen, denen er gefällt, oben die Zahl der Likes neben der der
   Aufrufe – ohne eigene Benachrichtigung. Jede Änderung ist ein neuer „angesehen“-Umschlag mit
   späterem Zeitpunkt, die letzte gewinnt; ältere Versionen zählen ein Like als Aufruf
+- **Aus „Gesehen von“ in den Chat:** Antippen eines Betrachters in der Liste der Aufrufe öffnet wie bei WhatsApp den
+  Chat mit ihm – bei MeshUp-Kontakten den Einzelchat, bei Betrachtern aus einem anderen Netz den Einzelchat dort (über
+  die Bridge bei Bedarf angelegt) (`ChatRepository.chatForViewer`). Am Computer und im Browser per Klick, ab
+  Funktionsstufe 33 auch bei Betrachtern aus einem anderen Netz (ältere Handys: nur MeshUp-Kontakte)
 - **Stummschalten** einzelner Kontakte (langes Drücken in der Liste, ⋮ im Betrachter oder
   Schalter in der Kontaktinfo): Ihre Status stehen eingeklappt unter „Stummgeschaltet“ ganz
   unten, laufen nicht automatisch nach den anderen und zählen nicht zum Punkt am Tab; in der

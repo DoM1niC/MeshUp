@@ -461,6 +461,17 @@ class ChatRepository(
         return ensureDirectConversation(authorKey).id
     }
 
+    /**
+     * Chat mit [viewerKey], der den eigenen Status [storyId] angesehen hat („Gesehen von“): MeshUp-Kontakte bekommen ihren
+     * Einzelchat (bei Bedarf angelegt), Betrachter aus einem anderen Netz (P6) den Einzelchat dort (über die Bridge, wie bei
+     * einer Erwähnung). null = kein Chat möglich – kein eigener Status, kein Betrachter davon, ich selbst.
+     */
+    suspend fun chatForViewer(storyId: String, viewerKey: String): String? {
+        val story = db.stories().get(storyId)?.takeIf { it.authorKey == myKey } ?: return null
+        if (viewerKey == myKey || db.stories().view(story.id, viewerKey) == null) return null
+        return if (NetIds.isExternal(viewerKey)) networks?.directChatWith(viewerKey) else startChat(viewerKey)
+    }
+
     suspend fun sendStoryReply(authorKey: String, storyId: String, text: String): String? {
         val trimmed = text.trim().takeIf { it.isNotEmpty() } ?: return null
         // Status aus einem anderen Netz (P6): Antwort mit Status-Zitat in den Einzelchat im Netz (über die Bridge).

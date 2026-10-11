@@ -63,6 +63,9 @@ internal object DesktopStories {
     /** Chat mit dem Verfasser eines Status (Stufe [CHAT_API]). */
     const val CHAT = "storyChat"
 
+    /** Ab dieser Stufe nimmt [CHAT] `viewer`: Chat mit einem Betrachter des eigenen Status („Gesehen von“). */
+    const val VIEWER_CHAT_API = 33
+
     /** Ab dieser Stufe des Handys: [SHARE] und [FORWARD] (DesktopProtocol.API_LEVEL, phonecompat.js). */
     const val SHARE_API = 23
 
