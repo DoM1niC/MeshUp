@@ -1,5 +1,6 @@
 package eu.threedns.meshup.ui.home
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
@@ -9,9 +10,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -20,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -158,6 +162,17 @@ fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String)
     }
     val hits by vm.messageHits.collectAsStateWithLifecycle()
     LaunchedEffect(query) { vm.messageQuery.value = query }
+    // Zurück (auch die Wischgeste) beendet die Suche, statt die App zu verlassen: Text weg, Feld ohne Fokus, Tastatur zu.
+    var searchFocused by remember { mutableStateOf(false) }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    BackHandler(enabled = selection.isEmpty() && (query.isNotEmpty() || searchFocused)) {
+        query = ""
+        focusManager.clearFocus()
+    }
+    // Ist die Tastatur offen, schließt Zurück erst nur sie (das macht Android selbst) – mit Suchtext bleiben die Treffer zum
+    // Durchsehen stehen, ohne endet die Suche gleich mit.
+    val imeVisible = WindowInsets.isImeVisible
+    LaunchedEffect(imeVisible) { if (!imeVisible && searchFocused && query.isEmpty()) focusManager.clearFocus() }
 
     // Nur neu filtern, wenn sich Liste, Filter oder Suche ändern – nicht bei jeder Neuzusammensetzung (etwa „schreibt …“).
     val visible = remember(chats, filter, activeNet, query, filterLoaded) {
@@ -180,7 +195,7 @@ fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String)
     }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
-        item(key = "search") { SearchPill(query) { query = it } }
+        item(key = "search") { SearchPill(query, onFocus = { searchFocused = it }) { query = it } }
         item(key = "filters") {
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 16.dp),
@@ -316,7 +331,7 @@ fun ChatListRow.title(): String = when (conversation.type) {
 }
 
 @Composable
-private fun SearchPill(query: String, onChange: (String) -> Unit) {
+private fun SearchPill(query: String, onFocus: (Boolean) -> Unit, onChange: (String) -> Unit) {
     Row(
         Modifier
             .padding(horizontal = 16.dp, vertical = 8.dp)
@@ -339,7 +354,9 @@ private fun SearchPill(query: String, onChange: (String) -> Unit) {
                 // Enter bzw. die Lupe der Bildschirmtastatur schließt die Tastatur.
                 keyboardOptions = eu.threedns.meshup.ui.chat.SearchKeyboardOptions,
                 keyboardActions = eu.threedns.meshup.ui.chat.rememberSearchKeyboardActions(),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { onFocus(it.isFocused) },
             )
         }
         if (query.isNotEmpty()) {
