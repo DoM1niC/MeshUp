@@ -10,7 +10,7 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 
 /** Aktuelle Schemaversion – auch für die Kontoübertragung (neuere Backups ablehnen). */
-const val DB_VERSION = 38
+const val DB_VERSION = 37
 
 /**
  * 11 → 12: Likes für Status (story_views.liked und likedAt). Von Hand statt als AutoMigration: nur zwei
@@ -364,12 +364,11 @@ val MIGRATION_INDEXES = Migration(35, 36) { connection ->
 }
 
 /**
- * 37 → 38: Vertrauensdaten signierter Gruppenstände (group_trust, groups.GroupTrust): Gründer und Zufall der Gruppen-ID,
+ * 36 → 37: Vertrauensdaten signierter Gruppenstände (group_trust, groups.GroupTrust): Gründer und Zufall der Gruppen-ID,
  * Ernennungen der Admins, wer den geltenden Stand gesetzt hat. Nur eine neue, leere Tabelle (GroupTrustMigrationTest vergleicht
- * mit den Schema-Dateien); in sich geschlossen, damit sie sich beim Zusammenführen umnummerieren lässt – 36 → 37 kommt aus einem
- * anderen Zweig.
+ * mit den Schema-Dateien).
  */
-val MIGRATION_GROUP_TRUST = Migration(37, 38) { connection ->
+val MIGRATION_GROUP_TRUST = Migration(36, 37) { connection ->
     connection.execSQL(
         "CREATE TABLE IF NOT EXISTS `group_trust` (`groupId` TEXT NOT NULL, `data` BLOB NOT NULL, `updatedAt` INTEGER NOT NULL, " +
             "PRIMARY KEY(`groupId`))",
