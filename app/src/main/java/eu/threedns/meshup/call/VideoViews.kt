@@ -185,7 +185,7 @@ internal fun VideoCallScreen(
         }
         if (localOn) {
             LocalCamera(
-                sender = sender!!,
+                sender = sender,
                 front = s.frontCamera,
                 profile = manager.oneToOneProfile(s) ?: VideoProfile.forTransport(TransportKind.LAN)!!,
                 pip = !localFull,

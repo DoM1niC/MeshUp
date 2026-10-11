@@ -100,7 +100,7 @@ fun OngoingCallScaffold(calls: CallManager, enabled: Boolean, content: @Composab
                     enter = expandVertically(expandFrom = Alignment.Top),
                     exit = shrinkVertically(shrinkTowards = Alignment.Top),
                 ) {
-                    OngoingCallBar(shown!!, calls) { context.startActivity(CallActivity.intent(context, null)) }
+                    OngoingCallBar(shown, calls) { context.startActivity(CallActivity.intent(context, null)) }
                 }
             }
         }

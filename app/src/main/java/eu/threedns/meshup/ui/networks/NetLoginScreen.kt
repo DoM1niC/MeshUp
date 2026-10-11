@@ -149,7 +149,7 @@ fun NetLoginScreen(bridgeKey: String, network: String, flow: String?, override: 
             CookieLoginStep(
                 step = step,
                 networkName = networkName,
-                error = view?.error,
+                error = view.error,
                 modifier = Modifier.padding(padding),
                 onSubmit = { values -> networks.submitCookies(bridgeKey, step.process, values) },
                 onCancel = {
@@ -175,7 +175,7 @@ fun NetLoginScreen(bridgeKey: String, network: String, flow: String?, override: 
                 }
                 step == null -> Waiting(stringResource(R.string.net_login_waiting))
                 step.type == "user_input" -> InputStep(step) { values -> networks.submitLogin(bridgeKey, step.process, values) }
-                step.type == "display_and_wait" -> DisplayStep(step, network, networkName, view?.error, onMessage = { scope.launch { snackbar.showSnackbar(it) } })
+                step.type == "display_and_wait" -> DisplayStep(step, network, networkName, view.error, onMessage = { scope.launch { snackbar.showSnackbar(it) } })
                 step.type == "webauthn" -> Explanation(stringResource(R.string.net_login_webauthn, networkName), step.instructions)
                 step.type == "complete" -> Complete(networkName) { nav.back() }
                 step.type == "cancelled" -> Problem(stringResource(R.string.net_login_cancelled)) {

@@ -153,7 +153,7 @@ fun ImageViewerContent(path: String, title: String, messageId: String?) {
                     if (shareable) {
                         add(
                             stringResource(R.string.chat_share) to {
-                                val m = viewer!!.message
+                                val m = viewer.message
                                 scope.launch { if (!container.shareOut.share(listOf(m))) snackbar.showSnackbar(shareFailed) }
                             },
                         )

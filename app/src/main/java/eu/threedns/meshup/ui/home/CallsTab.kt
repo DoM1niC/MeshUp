@@ -79,7 +79,7 @@ private fun groupCalls(calls: List<CallRow>): List<CallGroup> {
         val same = last != null && last.row.call.peerKey == c.peerKey && last.row.call.groupId == c.groupId && last.row.call.outgoing == c.outgoing &&
             (last.row.call.status == CallStatus.MISSED) == (c.status == CallStatus.MISSED) &&
             last.row.call.video == c.video && Format.isSameDay(last.row.call.startedAt, c.startedAt)
-        if (same) out[out.lastIndex] = CallGroup(last!!.row, last.count + 1) else out += CallGroup(row, 1)
+        if (same) out[out.lastIndex] = CallGroup(last.row, last.count + 1) else out += CallGroup(row, 1)
     }
     return out
 }
@@ -165,7 +165,7 @@ fun CallsTab(vm: HomeViewModel, onMessage: (String) -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 when {
-                    groupCall -> Avatar(row.groupAvatarPath, AvatarList, group = true, name = name, colorKey = groupId!!)
+                    groupCall -> Avatar(row.groupAvatarPath, AvatarList, group = true, name = name, colorKey = groupId)
                     network != null -> Avatar(row.avatarPath ?: row.groupAvatarPath, AvatarList, name = name, colorKey = call.peerKey)
                     else -> Avatar(row.avatarPath, AvatarList, name = name, colorKey = call.peerKey)
                 }

@@ -1006,7 +1006,7 @@ private fun LinkCard(row: MessageRow, onOpen: (String) -> Unit) {
     ) {
         if (wide) {
             Image(
-                image!!,
+                image,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
@@ -1452,7 +1452,7 @@ private fun FileContent(row: MessageRow, file: FileStatus?, transfer: TransferIn
         ) {
             if (image != null) Image(image, file?.name, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
             if (gifDrawable != null) GifImage(gifDrawable, playing, Modifier.matchParentSize())
-            if (gif && !gifFile && playing && file != null) GifVideo(file.fileId, mime, playing = true, modifier = Modifier.matchParentSize())
+            if (gif && !gifFile && playing) GifVideo(file.fileId, mime, playing = true, modifier = Modifier.matchParentSize())
             when {
                 gif && ready -> if (!playing) GifPlayBadge()
                 gif && file != null && !ready -> ProgressButton(downloading, fraction, onClick = actions.onFileToggle, dark = true)

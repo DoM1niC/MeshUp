@@ -59,7 +59,7 @@ class MessageEntityEqualityTest {
                 java.lang.Integer.TYPE -> (value as Int) + 1
                 java.lang.Long.TYPE -> (value as Long) + 1
                 java.lang.Float.TYPE -> (value as Float) + 1f
-                java.lang.Double::class.java -> ((value as Double?) ?: 0.0) + 1.0
+                Double::class.javaObjectType -> ((value as Double?) ?: 0.0) + 1.0
                 ByteArray::class.java -> byteArrayOf(9)
                 else -> error("Unbekannter Typ von ${field.name}: ${field.type}")
             }

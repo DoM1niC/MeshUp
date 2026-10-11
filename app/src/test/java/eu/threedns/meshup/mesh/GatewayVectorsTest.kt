@@ -75,7 +75,7 @@ class GatewayVectorsTest {
     fun vectorsMatchTheCommittedFile() {
         val text = pretty.encodeToString(JsonElement.serializer(), vectors()) + "\n"
         if (System.getenv("MESHUP_WRITE_VECTORS") != null) {
-            file.parentFile.mkdirs()
+            file.parentFile?.mkdirs()
             file.writeText(text)
             return
         }
