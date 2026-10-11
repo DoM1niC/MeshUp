@@ -39,7 +39,8 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
@@ -199,14 +200,20 @@ private fun rememberAvatarImage(path: String?, px: Int): AvatarLoad {
     var settled by remember(path, px) { mutableStateOf(path == null || AvatarImages.has(path, px)) }
     LaunchedEffect(path, px) {
         if (path == null) return@LaunchedEffect
-        if (!AvatarImages.has(path, px)) AvatarImages.load(path, px)?.let { image = it }
-        settled = true
         // Datei (noch) nicht da: Kommt sie unter diesem Pfad an – erstmals geholt oder verloren und neu geholt –, laden. Ein
-        // neues Bild hätte einen neuen Pfad; derselbe Pfad meldet sich nur, wenn bisher nichts zu lesen war.
+        // neues Bild hätte einen neuen Pfad; derselbe Pfad meldet sich nur, wenn bisher nichts zu lesen war. Schon vor dem
+        // ersten Versuch hinhören: Käme die Datei genau dazwischen an, wartete die Anzeige sonst vergeblich.
+        val stored = Channel<Unit>(Channel.CONFLATED)
+        val listening = launch(start = CoroutineStart.UNDISPATCHED) { MediaFiles.avatarStored.collect { if (it == path) stored.trySend(Unit) } }
+        // Auch, was schon im Cache liegt: Hat eine andere Anzeige das Bild seit dem Zusammensetzen geladen (nach dem Start
+        // etwa dieselbe Zeile im Filter „Favoriten“ oder mit Status-Ring), bliebe der Kreis sonst leer, bis die Zeile neu entsteht.
+        AvatarImages.load(path, px)?.let { image = it }
+        settled = true
         while (image == null) {
-            MediaFiles.avatarStored.first { it == path }
+            stored.receive()
             AvatarImages.load(path, px)?.let { image = it }
         }
+        listening.cancel()
     }
     return AvatarLoad(image, settled)
 }
