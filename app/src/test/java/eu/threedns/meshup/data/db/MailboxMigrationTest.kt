@@ -25,9 +25,10 @@ class MailboxMigrationTest {
     private val migration = MIGRATION_MAILBOX
 
     @Test
-    fun endsAtTheCurrentVersion() {
+    fun staysWithinTheCurrentVersion() {
         assertTrue(migration.startVersion < migration.endVersion)
-        assertEquals(DB_VERSION, migration.endVersion)
+        // Spätere Migrationen (Sticker) bauen darauf auf – wie bei ChatLockMigrationTest nur „nicht über DB_VERSION“.
+        assertTrue(migration.endVersion <= DB_VERSION)
     }
 
     @Test
