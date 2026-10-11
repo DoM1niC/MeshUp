@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+532a3153 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+2a452b7a – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -5899,7 +5899,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+532a3153" : "dev";
+  var VERSION = true ? "0.1.0+2a452b7a" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -16235,7 +16235,12 @@ function infoDirectEls(m, r) {
   ];
 }
 
-/** Gruppe: Abschnitte „Abgespielt von“/„Geöffnet von“, „Gelesen von“, „Zugestellt an“, „Ausstehend“. */
+/** Titel eines Abschnitts der Nachrichteninfo wie in der App: Symbol des Stands und Text in der Akzentfarbe über der Gruppe. */
+function infoHead(kind, title) {
+  return h('div', { class: 'list-label msginfo-head' }, infoIcon(kind), h('span', {}, title));
+}
+
+/** Gruppe: Abschnitte „Abgespielt von“/„Geöffnet von“, „Gelesen von“, „Zugestellt an“, „Ausstehend“ – je Titel und Gruppe. */
 function infoGroupEls(m, r) {
   const extra = infoExtra(m);
   const stage = (x) => (extra && x.opened ? extra : x.read ? 'read' : x.delivered ? 'delivered' : 'pending');
@@ -16245,14 +16250,14 @@ function infoGroupEls(m, r) {
     { kind: 'delivered', title: t('info_delivered_to'), time: (x) => infoTime(x.delivered) },
     { kind: 'pending', title: t('info_pending'), time: infoPending },
   ].filter(Boolean);
-  const out = sections
-    .map((s) => {
-      const list = r.receipts.filter((x) => stage(x) === s.kind);
-      if (!list.length) return null;
-      return h(
+  const out = sections.flatMap((s) => {
+    const list = r.receipts.filter((x) => stage(x) === s.kind);
+    if (!list.length) return [];
+    return [
+      infoHead(s.kind, s.title),
+      h(
         'div',
         { class: 'info-card msginfo-card' },
-        h('div', { class: 'msginfo-head' }, infoIcon(s.kind), h('span', {}, s.title)),
         list.map((x) =>
           h(
             'div',
@@ -16261,10 +16266,11 @@ function infoGroupEls(m, r) {
             h('div', { class: 'info-body' }, h('div', { class: 'info-name' }, x.name), h('div', { class: 'info-sub' }, s.time(x)), s.kind === 'pending' ? infoPendingDetails(x) : infoRoute(x)),
           ),
         ),
+        // Wie Nachrichten ohne Server reisen: als Hinweis-Zeile der Gruppe (SettingsNote in der App).
         s.kind === 'pending' && list.some((x) => x.pending) ? infoExplain() : null,
-      );
-    })
-    .filter(Boolean);
+      ),
+    ];
+  });
   return out.length ? out : [h('div', { class: 'info-card msginfo-card' }, h('div', { class: 'info-sub' }, t('no_receipts')))];
 }
 
@@ -16299,22 +16305,26 @@ function infoNetEls(m, r, chat) {
       const list = receipts.filter((x) => stage(x) === s.kind).sort((a, b) => (s.time(b) || 0) - (s.time(a) || 0));
       const unknown = s.kind === 'read' && net.readByUnknown;
       if (!list.length && !unknown) continue;
-      out.push(
-        h(
-          'div',
-          { class: 'info-card msginfo-card' },
-          h('div', { class: 'msginfo-head' }, infoIcon(s.kind), h('span', {}, s.title)),
-          list.map((x) =>
-            h('div', { class: 'info-row' }, avatar(x.avatarId, 40, x.name, x.key), h('div', { class: 'info-body' }, h('div', { class: 'info-name' }, x.name), h('div', { class: 'info-sub' }, infoTime(s.time(x))))),
+      out.push(infoHead(s.kind, s.title));
+      if (list.length) {
+        out.push(
+          h(
+            'div',
+            { class: 'info-card msginfo-card' },
+            list.map((x) =>
+              h('div', { class: 'info-row' }, avatar(x.avatarId, 40, x.name, x.key), h('div', { class: 'info-body' }, h('div', { class: 'info-name' }, x.name), h('div', { class: 'info-sub' }, infoTime(s.time(x))))),
+            ),
           ),
-          unknown ? h('div', { class: 'info-sub msginfo-unknown' }, t('info_read_by_unknown')) : null,
-        ),
-      );
+        );
+      }
+      // Wie in der App unter der Gruppe: Gelesen haben (auch) andere, die das Netz nicht nennt.
+      if (unknown) out.push(h('div', { class: 'info-sub msginfo-unknown' }, t('info_read_by_unknown')));
     }
     out.push(h('div', { class: 'info-card msginfo-card' }, row('sent', t('info_sent'), infoTime(net.sent))));
   }
+  // Was das Netz nicht meldet: Hinweise unter den Gruppen wie in der App.
   const hints = (net.hints || []).map((x) => MeshDelivery.netHintText(x, label, t)).filter(Boolean);
-  if (hints.length) out.push(h('div', { class: 'info-card msginfo-card msginfo-hints' }, hints.map((text) => h('div', { class: 'msginfo-hint' }, icon('info'), h('span', {}, text)))));
+  if (hints.length) out.push(h('div', { class: 'msginfo-hints' }, hints.map((text) => h('div', { class: 'msginfo-hint' }, icon('info'), h('span', {}, text)))));
   return out;
 }
 
@@ -16327,7 +16337,7 @@ async function renderMessageInfoPanel(panel) {
     closePanel();
     return;
   }
-  const fill = (children) => panel.replaceChildren(panelHead(t('message_info')), h('div', { class: 'panel-body msginfo' }, infoPreviewEl(m), children));
+  const fill = (children) => panel.replaceChildren(panelHead(t('message_info')), h('div', { class: 'panel-body msginfo info-list' }, infoPreviewEl(m), children));
   if (!panel.querySelector('.msginfo')) fill([h('div', { class: 'spinner center' })]);
   try {
     const r = await api.rpc('info', { message: id });
@@ -17049,7 +17059,7 @@ async function renderPanel() {
   const back = S.memberBack?.chat === chat ? S.memberBack : null;
   S.memberBack = null;
   memberSearchState.query = back?.query ?? '';
-  panel.replaceChildren(panelHead(infoTitle(currentChat())), h('div', { class: 'panel-body' }, h('div', { class: 'spinner center' })));
+  panel.replaceChildren(panelHead(infoTitle(currentChat())), h('div', { class: 'panel-body info-list' }, h('div', { class: 'spinner center' })));
   try {
     const info = await api.rpc('chatInfo', { chat });
     if (S.open !== chat || S.panel !== 'info') return;
@@ -17089,6 +17099,24 @@ function starredAction() {
   return h('button', { class: 'info-action', onclick: () => openPanel('starred') }, icon('star'), h('span', {}, t('starred_messages')));
 }
 
+/**
+ * Gruppe der Info wie SettingsGroup in der App: der Titel (falls es einen gibt) in der Akzentfarbe darüber, darunter die
+ * Zeilen, jede auf eigener Fläche (.info-card, style.css). Liefert eine Liste für h().
+ */
+function infoGroup(title, ...rows) {
+  return [title ? h('div', { class: 'list-label' }, title) : null, h('div', { class: 'info-card' }, ...rows)];
+}
+
+/** Angabe als Zeile einer Gruppe (Info-Text, Verschlüsselung): Symbol, Text und darunter klein, was er ist. */
+function infoLine(iconName, text, sub = null) {
+  return h(
+    'div',
+    { class: 'info-action info-line' },
+    iconName ? icon(iconName) : null,
+    h('div', { class: 'info-body' }, h('div', { class: 'info-text' }, text), sub ? h('div', { class: 'info-sub' }, sub) : null),
+  );
+}
+
 function panelHead(title) {
   return h('div', { class: 'panel-head' }, h('button', { class: 'icon-btn', title: t('close'), onclick: closePanel }, icon('close')), h('h3', {}, title));
 }
@@ -17126,7 +17154,7 @@ function networkInfoEl(info) {
   const total = Math.max(info.memberCount || 0, members.length);
   return h(
     'div',
-    { class: 'panel-body' },
+    { class: 'panel-body info-list' },
     h(
       'div',
       { class: 'info-hero' },
@@ -17145,22 +17173,18 @@ function networkInfoEl(info) {
           : null,
       info.group ? h('div', { class: 'info-sub' }, t('group_members', { count: total })) : null,
     ),
-    info.about
-      ? h(
-          'div',
-          { class: 'info-card' },
-          h('div', { class: 'info-label' }, t('about')),
-          h('div', {}, info.about),
-          info.aboutAt ? h('div', { class: 'info-sub' }, new Date(info.aboutAt).toLocaleDateString()) : null,
-        )
-      : null,
+    info.about ? infoGroup(null, infoLine('info', info.about, aboutSub(info))) : null,
     galleryCard(c?.id),
-    h('div', { class: 'info-card' }, h('div', { class: 'info-label' }, t('net_security_title')), h('div', {}, info.security || '')),
-    h('div', { class: 'info-card' }, starredAction()),
+    infoGroup(null, infoLine('lock', t('net_security_title'), info.security || null), starredAction()),
     info.group && (members.length || actions.includes('invite')) ? netMembersCard(c, info, members, total, actions) : null,
     info.group && info.invited?.length ? netInvitedCard(c, info, actions) : null,
     info.group && info.banned?.length ? netBannedCard(c, info, actions) : null,
   );
+}
+
+/** Unter dem Info-Text: „Info“, im Netz mit dem Datum, seit dem er gilt. */
+function aboutSub(info) {
+  return info.network && info.aboutAt ? `${t('about')} · ${new Date(info.aboutAt).toLocaleDateString()}` : t('about');
 }
 
 // ------------------------------------------------------------------ Mitglieder (Suche, Netz-Gruppen verwalten)
@@ -17180,12 +17204,13 @@ function memberTexts(mm) {
  * Mitgliederliste der Gruppeninfo (MeshUp- und Netz-Gruppen): jede Zeile einmal gebaut (rowOf), ab MeshMemberSearch.MIN_MEMBERS
  * mit Suchfeld „Mitglieder suchen“ darüber – die Suche blendet nur aus, so bleibt auch eine Liste mit 1000 Mitgliedern
  * flüssig (Zeilen außerhalb des Bilds zeichnet der Browser nicht, style.css); die Reihenfolge bleibt (Admins zuerst). extra
- * steht darunter und verschwindet während einer Suche.
+ * steht darunter und verschwindet während einer Suche. Die Liste ist eine Gruppe für sich (.info-card) wie die Mitglieder in
+ * der App (SettingsSegment); Suche und extra stehen außerhalb.
  */
 function memberListEl(members, rowOf, extra = null) {
   const rows = members.map((mm) => ({ mm, el: rowOf(mm) }));
   const none = h('div', { class: 'info-sub member-none', hidden: true }, t('member_search_none'));
-  const list = h('div', { class: 'member-list' }, rows.map((r) => r.el), none);
+  const list = h('div', { class: 'member-list info-card' }, rows.map((r) => r.el), none);
   if (!MeshMemberSearch.shows(members.length)) return [list, extra];
   const apply = (q) => {
     const shown = new Set(MeshMemberSearch.filter(members, q, memberTexts));
@@ -17207,19 +17232,24 @@ function memberListEl(members, rowOf, extra = null) {
   return [h('label', { class: 'search member-search' }, icon('search'), input), list, extra];
 }
 
-/** Teilnehmer einer Netz-Gruppe: Zahl aller, „Mitglieder hinzufügen“, Suche, Zeilen mit Menü und „… und 234 weitere“. */
+/**
+ * Teilnehmer einer Netz-Gruppe: Zahl aller als Titel, „Mitglieder hinzufügen“, Suche, Zeilen mit Menü und „… und 234
+ * weitere“ – als Liste für h().
+ */
 function netMembersCard(c, info, members, total, actions) {
   const hidden = total - members.length;
   const more = hidden > 0 ? h('div', { class: 'info-sub member-more' }, t('members_more', { count: hidden })) : null;
-  return h(
-    'div',
-    { class: 'info-card' },
-    h('div', { class: 'info-label' }, t('group_members', { count: total })),
+  return [
+    h('div', { class: 'list-label' }, t('group_members', { count: total })),
     actions.includes('invite')
-      ? h('button', { class: 'member-row add', onclick: (e) => netAddMembersDialog(c, info, e.currentTarget) }, h('span', { class: 'round-icon' }, icon('add')), h('span', {}, t('add_members')))
+      ? h(
+          'div',
+          { class: 'info-card' },
+          h('button', { class: 'member-row add', onclick: (e) => netAddMembersDialog(c, info, e.currentTarget) }, h('span', { class: 'round-icon' }, icon('add')), h('span', {}, t('add_members'))),
+        )
       : null,
-    memberListEl(members, (mm) => netMemberRow(c, info, mm, actions), more),
-  );
+    ...memberListEl(members, (mm) => netMemberRow(c, info, mm, actions), more),
+  ];
 }
 
 /**
@@ -17363,10 +17393,8 @@ async function runNetMember(c, mm, action, reason = null, textAction = action) {
 
 /** Eingeladene einer Netz-Gruppe (Matrix, noch nicht beigetreten) mit „Zurückziehen“, wenn ich darf. */
 function netInvitedCard(c, info, actions) {
-  return h(
-    'div',
-    { class: 'info-card' },
-    h('div', { class: 'info-label' }, t('net_member_invited', { count: info.invited.length })),
+  return infoGroup(
+    t('net_member_invited', { count: info.invited.length }),
     info.invited.map((m) =>
       h(
         'div',
@@ -17379,23 +17407,25 @@ function netInvitedCard(c, info, actions) {
   );
 }
 
-/** Gebannte einer Netz-Gruppe (etwa Matrix) mit „Entbannen“, wenn ich darf. */
+/** Gebannte einer Netz-Gruppe (etwa Matrix) mit „Entbannen“, wenn ich darf – der Hinweis wie in der App unter dem Titel. */
 function netBannedCard(c, info, actions) {
-  return h(
-    'div',
-    { class: 'info-card' },
-    h('div', { class: 'info-label' }, t('net_member_banned', { count: info.banned.length })),
+  return [
+    h('div', { class: 'list-label' }, t('net_member_banned', { count: info.banned.length })),
     h('div', { class: 'info-sub' }, t('net_member_banned_hint')),
-    info.banned.map((b) =>
-      h(
-        'div',
-        { class: 'member-row', 'data-key': b.key },
-        h('span', { class: 'round-icon banned' }, icon('block')),
-        h('div', { class: 'member-body' }, h('div', {}, b.name), b.detail ? h('div', { class: 'info-sub' }, b.detail) : null),
-        actions.includes('unban') ? h('button', { class: 'link-btn', onclick: () => runNetMember(c, b, 'unban') }, t('net_member_unban')) : null,
+    h(
+      'div',
+      { class: 'info-card' },
+      info.banned.map((b) =>
+        h(
+          'div',
+          { class: 'member-row', 'data-key': b.key },
+          h('span', { class: 'round-icon banned' }, icon('block')),
+          h('div', { class: 'member-body' }, h('div', {}, b.name), b.detail ? h('div', { class: 'info-sub' }, b.detail) : null),
+          actions.includes('unban') ? h('button', { class: 'link-btn', onclick: () => runNetMember(c, b, 'unban') }, t('net_member_unban')) : null,
+        ),
       ),
     ),
-  );
+  ];
 }
 
 /**
@@ -17542,7 +17572,7 @@ function renderMemberPanel(panel) {
   if (panel.querySelector('.member-info')?.dataset.key !== m.key) {
     panel.replaceChildren(
       head,
-      h('div', { class: 'panel-body member-info', 'data-key': m.key }, h('div', { class: 'info-hero' }, avatar(m.avatarId, 200, m.name, m.key), h('h2', {}, m.name)), h('div', { class: 'spinner center' })),
+      h('div', { class: 'panel-body member-info info-list', 'data-key': m.key }, h('div', { class: 'info-hero' }, avatar(m.avatarId, 200, m.name, m.key), h('h2', {}, m.name)), h('div', { class: 'spinner center' })),
     );
   }
   api.rpc('memberInfo', { chat: m.chat, member: m.key }).then(
@@ -17560,9 +17590,9 @@ function renderMemberPanel(panel) {
         head,
         h(
           'div',
-          { class: 'panel-body member-info', 'data-key': m.key },
+          { class: 'panel-body member-info info-list', 'data-key': m.key },
           h('div', { class: 'info-hero' }, avatar(m.avatarId, 200, m.name, m.key), h('h2', {}, m.name)),
-          h('div', { class: 'info-card' }, h('div', {}, t('member_info_none')), h('div', { class: 'info-sub' }, errorText(e))),
+          infoGroup(null, infoLine(null, t('member_info_none'), errorText(e))),
         ),
       );
     },
@@ -17633,9 +17663,8 @@ function memberInfoEl(m, info) {
   // Stufe 31: kein gespeicherter Kontakt, den man aus der Gruppe heraus anfragen kann – wie „Kontaktanfrage senden“ in der App.
   const request =
     !net && info.request && canUse('contactRequest')
-      ? h(
-          'div',
-          { class: 'info-card' },
+      ? infoGroup(
+          null,
           h(
             'button',
             {
@@ -17652,34 +17681,31 @@ function memberInfoEl(m, info) {
       : null;
   return h(
     'div',
-    { class: 'panel-body member-info', 'data-key': m.key },
+    { class: 'panel-body member-info info-list', 'data-key': m.key },
     hero,
     request,
-    info.about
-      ? h(
-          'div',
-          { class: 'info-card' },
-          h('div', { class: 'info-label' }, t('about')),
-          h('div', {}, info.about),
-          net && info.aboutAt ? h('div', { class: 'info-sub' }, new Date(info.aboutAt).toLocaleDateString()) : null,
-        )
-      : null,
-    !net && info.groups?.length
-      ? h(
-          'div',
-          { class: 'info-card' },
-          h('div', { class: 'info-label' }, t('groups_in_common', { count: info.groups.length })),
-          info.groups.map((g) => h('button', { class: 'member-row', onclick: () => openChat(g.id) }, avatar(g.avatarId, 40, g.title, g.id, true), h('span', {}, g.title || t('group')))),
-        )
-      : null,
+    info.about ? infoGroup(null, infoLine('info', info.about, aboutSub(info))) : null,
+    !net && info.groups?.length ? commonGroups(info.groups) : null,
     net
       ? null
-      : h(
-          'div',
-          { class: 'info-card' },
+      : infoGroup(
+          null,
           h('button', { class: 'info-action danger', onclick: () => blockDialog({ peerKey: m.key, title: name, blocked: !!info.blocked }, () => renderPanel()) }, icon('block'), h('span', {}, info.blocked ? t('unblock') : t('block'))),
         ),
   );
+}
+
+/** „2 gemeinsame Gruppen“ als Gruppe mit Titel – ein Klick öffnet die Gruppe. */
+function commonGroups(groups) {
+  return infoGroup(
+    t('groups_in_common', { count: groups.length }),
+    groups.map((g) => h('button', { class: 'member-row', onclick: () => openChat(g.id) }, avatar(g.avatarId, 40, g.title, g.id, true), h('span', { class: 'member-body' }, g.title || t('group')))),
+  );
+}
+
+/** „Selbstlöschende Nachrichten“ mit dem Wert rechts (in Gruppen nur für Admins änderbar). */
+function timerAction(c, info, disabled = false) {
+  return h('button', { class: 'info-action', disabled, onclick: () => timerDialog(c) }, icon('timer'), h('span', {}, t('disappearing')), h('span', { class: 'info-value' }, timerLabel(info.disappearing)));
 }
 
 function contactInfoEl(info) {
@@ -17687,7 +17713,7 @@ function contactInfoEl(info) {
   const name = info.alias || info.name || c?.title || '';
   return h(
     'div',
-    { class: 'panel-body' },
+    { class: 'panel-body info-list' },
     h(
       'div',
       { class: 'info-hero' },
@@ -17697,18 +17723,11 @@ function contactInfoEl(info) {
       h('div', { class: 'info-id' }, shortIdText(info.shortId)),
       h('div', { class: 'info-badges' }, info.verified ? h('span', { class: 'chip ok' }, icon('check'), t('verified')) : null, !info.saved ? h('span', { class: 'chip' }, t('not_in_contacts')) : null),
     ),
-    info.about ? h('div', { class: 'info-card' }, h('div', { class: 'info-label' }, t('about')), h('div', {}, info.about)) : null,
+    info.about ? infoGroup(null, infoLine('info', info.about, aboutSub(info))) : null,
     galleryCard(c?.id),
-    h('div', { class: 'info-card' }, h('button', { class: 'info-action', onclick: () => timerDialog(c) }, icon('timer'), h('span', {}, t('disappearing')), h('span', { class: 'info-value' }, timerLabel(info.disappearing))), starredAction()),
-    info.groups?.length
-      ? h(
-          'div',
-          { class: 'info-card' },
-          h('div', { class: 'info-label' }, t('groups_in_common', { count: info.groups.length })),
-          info.groups.map((g) => h('button', { class: 'member-row', onclick: () => openChat(g.id) }, avatar(g.avatarId, 40, g.title, g.id, true), h('span', {}, g.title || t('group')))),
-        )
-      : null,
-    h('div', { class: 'info-card' }, h('button', { class: 'info-action danger', onclick: () => blockDialog({ ...c, blocked: info.blocked }) }, icon('block'), h('span', {}, info.blocked ? t('unblock') : t('block')))),
+    infoGroup(null, timerAction(c, info), starredAction()),
+    info.groups?.length ? commonGroups(info.groups) : null,
+    infoGroup(null, h('button', { class: 'info-action danger', onclick: () => blockDialog({ ...c, blocked: info.blocked }) }, icon('block'), h('span', {}, info.blocked ? t('unblock') : t('block')))),
   );
 }
 
@@ -17717,7 +17736,7 @@ function groupInfoEl(info) {
   const members = [...info.members].sort((a, b) => (b.me - a.me) || (b.admin - a.admin) || a.name.localeCompare(b.name));
   return h(
     'div',
-    { class: 'panel-body' },
+    { class: 'panel-body info-list' },
     h(
       'div',
       { class: 'info-hero' },
@@ -17727,43 +17746,54 @@ function groupInfoEl(info) {
       info.admin && info.active ? h('button', { class: 'link-btn', onclick: () => renameDialog(c, info.title) }, t('rename_group')) : null,
     ),
     galleryCard(c?.id),
-    h('div', { class: 'info-card' }, h('button', { class: 'info-action', disabled: !(info.admin && info.active), onclick: () => timerDialog(c) }, icon('timer'), h('span', {}, t('disappearing')), h('span', { class: 'info-value' }, timerLabel(info.disappearing))), starredAction()),
-    h(
-      'div',
-      { class: 'info-card' },
-      h('div', { class: 'info-label' }, t('group_members', { count: info.members.length })),
-      info.admin && info.active ? h('button', { class: 'member-row add', onclick: () => addMembersDialog(c, info) }, h('span', { class: 'round-icon' }, icon('add')), h('span', {}, t('add_members'))) : null,
-      // Ab 15 Mitgliedern mit Suche (Name, Name in der Gruppe, Schlüssel) – wie in der App.
-      memberListEl(members, (mm) => {
-        const row = h(
-          'div',
-          { class: 'member-row' },
-          avatar(mm.avatarId, 40, mm.name, mm.key),
-          h('div', { class: 'member-body' }, h('div', {}, mm.me ? t('you') : mm.name), mm.about ? h('div', { class: 'info-sub' }, mm.about) : null),
-          mm.admin ? h('span', { class: 'chip' }, t('admin')) : null,
-        );
-        // Wie in der App: Admins bekommen ein Menü (Info, Admin, entfernen), alle anderen gleich die Info zum Mitglied.
-        const manage = info.admin && info.active && !mm.me;
-        if (!manage && !memberInfoOpenable(mm)) return row;
-        row.classList.add('clickable');
-        row.tabIndex = 0;
-        const open = (anchor) => (manage ? memberMenu(c, mm, anchor) : openMemberInfo(S.open, mm));
-        row.onclick = (e) => {
-          e.stopPropagation();
-          open(e.currentTarget);
-        };
-        row.onkeydown = (e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            open(row);
-          }
-        };
-        return row;
-      }),
-    ),
+    infoGroup(null, timerAction(c, info, !(info.admin && info.active)), starredAction()),
+    // Wie in der App: Titel mit der Zahl, „Mitglieder hinzufügen“ als eigene Gruppe, darunter die Mitglieder.
+    h('div', { class: 'list-label' }, t('group_members', { count: info.members.length })),
+    info.admin && info.active
+      ? h('div', { class: 'info-card' }, h('button', { class: 'member-row add', onclick: () => addMembersDialog(c, info) }, h('span', { class: 'round-icon' }, icon('add')), h('span', {}, t('add_members'))))
+      : null,
+    // Ab 15 Mitgliedern mit Suche (Name, Name in der Gruppe, Schlüssel) – wie in der App.
+    memberListEl(members, (mm) => {
+      const row = h(
+        'div',
+        { class: 'member-row' },
+        avatar(mm.avatarId, 40, mm.name, mm.key),
+        h('div', { class: 'member-body' }, h('div', {}, mm.me ? t('you') : mm.name), mm.about ? h('div', { class: 'info-sub' }, mm.about) : null),
+        mm.admin ? h('span', { class: 'chip' }, t('admin')) : null,
+      );
+      // Wie in der App: Admins bekommen ein Menü (Info, Admin, entfernen), alle anderen gleich die Info zum Mitglied.
+      const manage = info.admin && info.active && !mm.me;
+      if (!manage && !memberInfoOpenable(mm)) return row;
+      row.classList.add('clickable');
+      row.tabIndex = 0;
+      const open = (anchor) => (manage ? memberMenu(c, mm, anchor) : openMemberInfo(S.open, mm));
+      row.onclick = (e) => {
+        e.stopPropagation();
+        open(e.currentTarget);
+      };
+      row.onkeydown = (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          open(row);
+        }
+      };
+      return row;
+    }),
     info.active
-      ? h('div', { class: 'info-card' }, h('button', { class: 'info-action danger', onclick: () => dialog({ title: t('leave_group_title', { name: info.title }), text: t('leave_group_text'), confirm: t('leave_group'), danger: true, onConfirm: () => api.rpc('group', { chat: c.id, action: 'leave' }).then(() => renderPanel()).catch((e) => toast(errorText(e))) }) }, icon('back'), h('span', {}, t('leave_group'))))
-      : h('div', { class: 'info-card info-sub' }, t('not_a_member')),
+      ? infoGroup(
+          null,
+          h(
+            'button',
+            {
+              class: 'info-action danger',
+              onclick: () =>
+                dialog({ title: t('leave_group_title', { name: info.title }), text: t('leave_group_text'), confirm: t('leave_group'), danger: true, onConfirm: () => api.rpc('group', { chat: c.id, action: 'leave' }).then(() => renderPanel()).catch((e) => toast(errorText(e))) }),
+            },
+            icon('back'),
+            h('span', {}, t('leave_group')),
+          ),
+        )
+      : h('div', { class: 'info-sub' }, t('not_a_member')),
   );
 }
 
@@ -17774,7 +17804,7 @@ function broadcastInfoEl(info) {
   const run = (params) => api.rpc('broadcast', { chat: c.id, ...params }).then(() => renderPanel()).catch((e) => toast(errorText(e)));
   return h(
     'div',
-    { class: 'panel-body' },
+    { class: 'panel-body info-list' },
     h(
       'div',
       { class: 'info-hero' },
@@ -17784,21 +17814,20 @@ function broadcastInfoEl(info) {
       h('div', { class: 'info-sub' }, info.name ? `${t('broadcast_list')} · ${t('broadcast_recipients', { count: info.recipients.length })}` : t('broadcast_list')),
       h('button', { class: 'link-btn', onclick: () => renameBroadcastDialog(c, info) }, t('rename_broadcast')),
     ),
-    h('div', { class: 'info-card' }, starredAction()),
+    infoGroup(null, starredAction()),
+    h('div', { class: 'list-label' }, t('broadcast_recipients', { count: info.recipients.length })),
+    h('div', { class: 'info-card' }, h('button', { class: 'member-row add', onclick: () => addRecipientsDialog(c, info) }, h('span', { class: 'round-icon' }, icon('add')), h('span', {}, t('add_recipients')))),
     h(
       'div',
-      { class: 'info-card' },
-      h('div', { class: 'info-label' }, t('broadcast_recipients', { count: info.recipients.length })),
-      h('button', { class: 'member-row add', onclick: () => addRecipientsDialog(c, info) }, h('span', { class: 'round-icon' }, icon('add')), h('span', {}, t('add_recipients'))),
+      { class: 'info-card', hidden: !info.recipients.length },
       info.recipients.map((r) => {
         const row = h(
           'div',
-          { class: 'member-row clickable' },
+          { class: 'member-row clickable', tabindex: '0' },
           avatar(r.avatarId, 40, r.name, r.key),
           h('div', { class: 'member-body' }, h('div', {}, r.name), r.about ? h('div', { class: 'info-sub' }, r.about) : null),
         );
-        row.onclick = (e) => {
-          e.stopPropagation();
+        const menu = (anchor) => {
           closeFloating();
           placeNear(
             h(
@@ -17807,15 +17836,26 @@ function broadcastInfoEl(info) {
               h('button', { onclick: () => { closeFloating(); startChatWith(r.key); } }, t('message_to', { name: r.name })),
               h('button', { class: 'danger', onclick: () => { closeFloating(); dialog({ title: t('remove_recipient_title', { name: r.name }), text: '', confirm: t('remove'), danger: true, onConfirm: () => run({ action: 'remove', key: r.key }) }); } }, t('remove')),
             ),
-            e.currentTarget,
+            anchor,
             false,
           );
+        };
+        row.onclick = (e) => {
+          e.stopPropagation();
+          menu(e.currentTarget);
+        };
+        // Wie die Mitglieder der Gruppeninfo auch mit der Tastatur.
+        row.onkeydown = (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            menu(row);
+          }
         };
         return row;
       }),
     ),
-    h('div', { class: 'info-card info-sub' }, t('broadcast_hint')),
-    h('div', { class: 'info-card' }, h('button', { class: 'info-action danger', onclick: () => deleteBroadcastDialog(c) }, icon('delete'), h('span', {}, t('delete_broadcast')))),
+    h('div', { class: 'info-sub' }, t('broadcast_hint')),
+    infoGroup(null, h('button', { class: 'info-action danger', onclick: () => deleteBroadcastDialog(c) }, icon('delete'), h('span', {}, t('delete_broadcast')))),
   );
 }
 
@@ -17925,7 +17965,8 @@ function pickContacts(title, contacts, onDone, confirmLabel = t('add'), options 
   const chosen = new Set(options.selected || []);
   let query = '';
   const max = options.max ?? Infinity;
-  const list = h('div', { class: 'pick-list' });
+  // Gruppenstil wie in der App (SelectMembers): weitere Wege als Gruppe, die Kontakte darunter als Segmente.
+  const list = h('div', { class: 'pick-list group-list' });
   const okBtn = h('button', { class: 'send', title: confirmLabel, disabled: true }, icon('check'));
   const counter = options.counter ? h('div', { class: 'info-sub' }) : null;
   const search = h('input', { type: 'search', placeholder: t('search'), oninput: (e) => { query = e.target.value.trim().toLowerCase(); render(); } });
@@ -17942,7 +17983,7 @@ function pickContacts(title, contacts, onDone, confirmLabel = t('add'), options 
       options.actions?.length
         ? h(
             'div',
-            { class: 'pick-actions' },
+            { class: 'pick-actions info-card' },
             options.actions.map((a) =>
               h('button', { class: 'member-row add', onclick: () => { overlay.remove(); a.onClick(); } }, h('span', { class: 'round-icon' }, icon('add')), h('span', {}, a.label)),
             ),
@@ -18170,7 +18211,8 @@ function contactsSidebar() {
         },
       }),
     ),
-    h('div', { class: 'chat-list', id: 'contact-list' }, contactRows()),
+    // Gruppenstil wie in der App (NewChatScreen.kt): Aktionen oben als Gruppe, darunter je Abschnitt eine Gruppe.
+    h('div', { class: 'chat-list group-list', id: 'contact-list' }, contactRows()),
   ];
 }
 
@@ -18178,19 +18220,41 @@ function renderContactRows() {
   document.getElementById('contact-list')?.replaceChildren(...contactRows());
 }
 
+/** Zeile, die wie ein Knopf wirkt: anklickbar, mit Tab erreichbar, Eingabe bzw. Leertaste lösen aus. */
+function pressRow(cls, onPress, ...children) {
+  return h(
+    'div',
+    {
+      class: cls,
+      role: 'button',
+      tabindex: '0',
+      onclick: onPress,
+      onkeydown: (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onPress();
+        }
+      },
+    },
+    ...children,
+  );
+}
+
 function contactRows() {
   if (!S.contacts) return [h('div', { class: 'empty-list' }, h('div', { class: 'spinner center' }))];
   const q = (S.contactQuery || '').trim().toLowerCase();
   const list = S.contacts.filter((x) => !x.blocked && (!q || x.name.toLowerCase().includes(q)));
   const net = netTargetRows();
+  const action = (iconName, label, onPress) => pressRow('chat-row', onPress, h('span', { class: 'round-icon big' }, icon(iconName)), h('div', { class: 'body' }, h('span', { class: 'title' }, label)));
   return [
-    q ? null : h('div', { class: 'chat-row', onclick: () => newGroup() }, h('span', { class: 'round-icon big' }, icon('group')), h('div', { class: 'body' }, h('span', { class: 'title' }, t('new_group')))),
+    q ? null : action('group', t('new_group'), () => newGroup()),
+    q || !canUse('broadcast') ? null : action('broadcast', t('new_broadcast'), () => newBroadcast()),
     list.length || !net.length ? h('div', { class: 'list-label' }, t('contacts')) : null,
     ...(list.length
       ? list.map((x) =>
-          h(
-            'div',
-            { class: 'chat-row', onclick: () => startChatWith(x.key) },
+          pressRow(
+            'chat-row',
+            () => startChatWith(x.key),
             avatar(x.avatarId, 49, x.name, x.key),
             h('div', { class: 'body' }, h('div', { class: 'line' }, h('span', { class: 'title' }, x.name)), h('div', { class: 'line' }, h('span', { class: 'preview' }, x.about || shortIdText(x.shortId)))),
           ),
@@ -18214,19 +18278,18 @@ function netTargetRows() {
       const chat = S.chats.some((c) => c.id === tg.id);
       const locked = !chat && !canUse('newChatTargets');
       const busy = S.startingTarget === tg.id;
-      rows.push(
-        h(
-          'div',
-          {
-            class: `chat-row${locked ? ' locked' : ''}${busy ? ' busy' : ''}`,
-            title: locked ? lockTitle('newChatTargets', tg.title) : null,
-            onclick: () => !locked && !S.startingTarget && startNetChat(tg),
-          },
-          avatar(tg.avatarId ?? null, 49, tg.title, tg.id, !!tg.group),
-          h('div', { class: 'body' }, h('div', { class: 'line' }, h('span', { class: 'title' }, tg.title)), tg.subtitle ? h('div', { class: 'line' }, h('span', { class: 'preview' }, tg.subtitle)) : null),
-          busy ? h('div', { class: 'spinner small' }) : null,
-        ),
+      const row = pressRow(
+        `chat-row${locked ? ' locked' : ''}${busy ? ' busy' : ''}`,
+        () => !locked && !S.startingTarget && startNetChat(tg),
+        avatar(tg.avatarId ?? null, 49, tg.title, tg.id, !!tg.group),
+        h('div', { class: 'body' }, h('div', { class: 'line' }, h('span', { class: 'title' }, tg.title)), tg.subtitle ? h('div', { class: 'line' }, h('span', { class: 'preview' }, tg.subtitle)) : null),
+        busy ? h('div', { class: 'spinner small' }) : null,
       );
+      if (locked) {
+        row.title = lockTitle('newChatTargets', tg.title);
+        row.setAttribute('aria-disabled', 'true');
+      }
+      rows.push(row);
     }
   }
   if (nt.loading) {
@@ -21843,24 +21906,33 @@ async function storyPrivacyDialog(onChange = () => {}) {
       'div',
       { class: 'dialog sp-dialog', role: 'dialog' },
       h('h3', {}, t('status_privacy')),
-      h('p', {}, t('status_privacy_question')),
-      row('contacts', t('status_privacy_contacts'), t('status_privacy_contacts_sub')),
-      row('except', t('status_privacy_except'), privacy.except?.length ? t('status_privacy_n_excluded', { count: privacy.except.length }) : t('status_privacy_except_sub')),
-      row('only', t('status_privacy_only'), privacy.only?.length ? t('status_privacy_n_included', { count: privacy.only.length }) : t('status_privacy_only_sub')),
-      // Speichern und Weiterleiten (nur, wenn das Handy es kennt – ältere schicken allowSave nicht mit).
-      typeof privacy.allowSave === 'boolean'
-        ? setToggle({
-            title: t('status_allow_save'),
-            sub: t('status_allow_save_sub'),
-            checked: privacy.allowSave,
-            cls: 'sp-save',
-            onChange: (v) => {
-              privacy.allowSave = v;
-              save({ mode: privacy.mode, allowSave: v });
-            },
-          })
-        : null,
-      h('p', { class: 'sp-note' }, t('status_privacy_note')),
+      // Gruppen wie in den Einstellungen bzw. in der App (StoryPrivacyScreen): die Frage als Titel über der Auswahl.
+      h(
+        'div',
+        { class: 'settings-list', 'data-page': 'status-privacy' },
+        h('div', { class: 'list-label' }, t('status_privacy_question')),
+        h(
+          'div',
+          { class: 'set-choice', role: 'radiogroup', 'aria-label': t('status_privacy_question') },
+          row('contacts', t('status_privacy_contacts'), t('status_privacy_contacts_sub')),
+          row('except', t('status_privacy_except'), privacy.except?.length ? t('status_privacy_n_excluded', { count: privacy.except.length }) : t('status_privacy_except_sub')),
+          row('only', t('status_privacy_only'), privacy.only?.length ? t('status_privacy_n_included', { count: privacy.only.length }) : t('status_privacy_only_sub')),
+        ),
+        // Speichern und Weiterleiten (nur, wenn das Handy es kennt – ältere schicken allowSave nicht mit).
+        typeof privacy.allowSave === 'boolean'
+          ? setToggle({
+              title: t('status_allow_save'),
+              sub: t('status_allow_save_sub'),
+              checked: privacy.allowSave,
+              cls: 'sp-save',
+              onChange: (v) => {
+                privacy.allowSave = v;
+                save({ mode: privacy.mode, allowSave: v });
+              },
+            })
+          : null,
+        h('p', { class: 'sp-note' }, t('status_privacy_note')),
+      ),
       h('div', { class: 'buttons' }, h('button', { onclick: () => overlay.remove() }, t('close'))),
     ),
   );
@@ -29356,8 +29428,8 @@ const MeshNetLogin = (() => {
   };
   const ready = (fields) => fields.every((f) => ((values[f.id] || '').trim() ? matches(f, values[f.id]) : f.optional));
 
-  /** Inhalt des Dialogs je Schritt. */
-  function body(a) {
+  /** Inhalt des Dialogs je Schritt; Knöpfe des Schritts (etwa „Weiter“) kommen in [actions] – unten neben „Abbrechen“. */
+  function body(a, actions) {
     const step = a?.step;
     if (a?.error && !step) return [h('p', { class: 'netlogin-error' }, a.error)];
     if (!step) return [h('p', { class: 'netlogin-wait' }, t('netlogin_waiting'))];
@@ -29402,7 +29474,7 @@ const MeshNetLogin = (() => {
       }
       refresh();
       if (sent) out.push(h('p', { class: 'netlogin-wait' }, t('netlogin_waiting')));
-      out.push(h('div', { class: 'buttons' }, button));
+      actions.push(button);
     } else if (step.type === 'complete') {
       out.push(h('p', {}, t('netlogin_done', { name: a.name })));
     } else {
@@ -29433,12 +29505,14 @@ const MeshNetLogin = (() => {
     // Formular: nicht neu aufbauen, solange der Schritt bleibt (sonst verlöre das Eingabefeld den Fokus).
     const key = a?.step ? `${a.process}|${a.step.step}|${a.step.type}|${a.step.display?.data || ''}|${a.error || ''}|${sent}` : `wait|${a?.error || ''}`;
     if (overlay && overlay.dataset.key === key) return;
+    const actions = [];
+    const content = body(a, actions);
     const dialog = h(
       'div',
       { class: 'dialog netlogin', role: 'dialog' },
       h('h3', {}, t('netlogin_title', { name })),
-      ...body(a),
-      h('div', { class: 'buttons' }, h('button', { class: finished ? 'primary' : '', onclick: close }, t(finished ? 'netlogin_close' : 'cancel'))),
+      ...content,
+      h('div', { class: 'buttons' }, h('button', { class: finished ? 'primary' : '', onclick: close }, t(finished ? 'netlogin_close' : 'cancel')), actions),
     );
     const next = h('div', { class: 'overlay', 'data-key': key, onclick: (e) => e.target === next && !a?.step?.type?.startsWith('user') && close() }, dialog);
     if (overlay) overlay.replaceWith(next);

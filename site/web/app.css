@@ -4329,12 +4329,6 @@ body:has(.compose-row.recording) .toast {
   width: min(460px, calc(100% - 48px));
 }
 
-.sp-dialog .set-row {
-  width: 100%;
-  margin: 0;
-  padding: 10px 8px;
-}
-
 .sp-dialog .set-row input {
   width: 18px;
   height: 18px;
@@ -4346,11 +4340,6 @@ body:has(.compose-row.recording) .toast {
 .sp-dialog .set-row input.switch {
   width: 44px;
   height: 26px;
-}
-
-.sp-dialog .sp-save {
-  margin-top: 6px;
-  border-top: 1px solid var(--border);
 }
 
 .sp-note {
@@ -5966,18 +5955,6 @@ body:has(.compose-row.recording) .toast {
   height: 14px;
 }
 
-.info-card {
-  background: var(--card);
-  padding: 14px 20px;
-  display: grid;
-  gap: 6px;
-}
-
-.info-label {
-  color: var(--text-2);
-  font-size: 13.5px;
-}
-
 .info-action {
   display: flex;
   align-items: center;
@@ -6071,8 +6048,18 @@ button.member-row:hover {
   color: var(--text-2);
 }
 
-.pick-actions {
-  padding: 0 4px 4px;
+/* Weitere Wege über der Auswahl (etwa „Per Telefonnummer hinzufügen“): eine Gruppe (.info-card). */
+.dialog .pick-actions {
+  margin: 0 16px 10px;
+}
+
+/* Kontakte auswählen: Segmente wie in der App, bündig mit Suche und Weg darüber. */
+.dialog .pick-list.group-list {
+  padding: 0 16px 12px;
+}
+
+.dialog .pick-list.group-list > .pick-row:first-child {
+  margin-top: 4px;
 }
 
 .round-icon {
@@ -9635,17 +9622,13 @@ body.has-call-bar #root {
   padding: 8px 0;
 }
 
-.msginfo-status + .msginfo-status {
-  border-top: 1px solid var(--border);
-}
-
-.msginfo-card .tick {
+:is(.msginfo-card, .msginfo-head) .tick {
   width: 20px;
   height: 20px;
   color: var(--tick);
 }
 
-.msginfo-card .tick.read {
+:is(.msginfo-card, .msginfo-head) .tick.read {
   color: var(--tick-read);
 }
 
@@ -9679,7 +9662,7 @@ body.has-call-bar #root {
   cursor: pointer;
 }
 
-.msginfo-card .vo-icon {
+:is(.msginfo-card, .msginfo-head) .vo-icon {
   flex: none;
   width: 20px;
   height: 20px;
@@ -9699,7 +9682,7 @@ body.has-call-bar #root {
   padding: 10px 20px;
 }
 
-.msginfo-card .tick.failed {
+:is(.msginfo-card, .msginfo-head) .tick.failed {
   color: var(--danger);
 }
 
@@ -10438,34 +10421,66 @@ label.set-row {
 }
 
 /*
- * Einstellungen wie in der App (Material 3): Zeilen in Gruppen – jede auf eigener Fläche, 2 px Abstand, außen stark
- * und innen leicht gerundet. Eine Gruppe endet an allem, was keine Zeile ist (Trenner, Überschrift, Hinweis, Auswahl);
- * Überschriften in der Akzentfarbe darüber. Nur in den Einstellungen – andere Listen mit set-row bleiben, wie sie sind.
+ * Gruppenstil wie in der App (Material 3, SettingsKit.kt): Zeilen in Gruppen – jede auf eigener Fläche (--group-bg), 2 px
+ * Abstand, außen stark (20 px) und innen leicht (4 px) gerundet; Überschriften in der Akzentfarbe darüber, Trenner nur als
+ * Abstand.
+ *
+ * Flache Listen wie SettingsSegment in der App: Eine Gruppe endet an allem, was keine Zeile ist (Trenner, Überschrift,
+ * Hinweis, Auswahl). So die Einstellungen (.settings-list mit .set-row, auch im Status-Datenschutz) und Listen mit anderen
+ * Zeilen (.group-list: „Neuer Chat“ mit .chat-row, Kontakte auswählen mit .pick-row). Andere Listen mit diesen Zeilen
+ * (Chatliste, Status, Weiterleiten …) bleiben, wie sie sind; die Info rechts nimmt Behälter (.info-card, weiter unten).
  */
-.settings-list {
+:root {
+  --group-bg: var(--field);
+}
+
+/* In Dialogen heben sich die Zeilen vom Dialog ab (der ist im dunklen Design fast so hell wie --field). */
+.dialog {
+  --group-bg: color-mix(in srgb, var(--text) 7%, var(--raised));
+}
+
+.settings-list,
+.group-list {
   padding: 4px 12px 20px;
+}
+
+.settings-list .set-row,
+.group-list > :is(.chat-row, .pick-row) {
+  margin: 2px 0 0;
+  border-radius: 4px;
+  background: var(--group-bg);
 }
 
 .settings-list .set-row {
   width: 100%;
   min-height: 60px;
-  margin: 2px 0 0;
   padding: 12px 16px;
   gap: 16px;
-  border-radius: 4px;
-  background: var(--field);
+}
+
+.group-list > .chat-row {
+  padding: 0 16px;
+}
+
+.group-list > .pick-row {
+  min-height: 60px;
+  padding: 8px 16px;
 }
 
 .settings-list button.set-row:not(:disabled):hover,
-.settings-list label.set-row:not(.disabled):hover {
-  background: color-mix(in srgb, var(--text) 7%, var(--field));
+.settings-list label.set-row:not(.disabled):hover,
+.group-list > :is(.chat-row, .pick-row):is(:hover, :active),
+.info-card > :is(button, .clickable):not(:disabled):is(:hover, :active) {
+  background: color-mix(in srgb, var(--text) 7%, var(--group-bg));
 }
 
 /* Erste Zeile einer Gruppe */
 .settings-list > .set-row:first-child,
 .settings-list > :not(.set-row) + .set-row,
 .settings-list > .set-heading + .set-row,
-.settings-list .set-choice > .set-row:first-child {
+.settings-list .set-choice > .set-row:first-child,
+.group-list > :is(.chat-row, .pick-row):first-child,
+.group-list > :not(.chat-row, .pick-row) + :is(.chat-row, .pick-row) {
   margin-top: 14px;
   border-top-left-radius: 20px;
   border-top-right-radius: 20px;
@@ -10475,14 +10490,18 @@ label.set-row {
 .settings-list > .set-row:last-child,
 .settings-list > .set-row:has(+ :not(.set-row)),
 .settings-list > .set-row:has(+ .set-heading),
-.settings-list .set-choice > .set-row:last-child {
+.settings-list .set-choice > .set-row:last-child,
+.group-list > :is(.chat-row, .pick-row):last-child,
+.group-list > :is(.chat-row, .pick-row):has(+ :not(.chat-row, .pick-row)) {
   border-bottom-left-radius: 20px;
   border-bottom-right-radius: 20px;
 }
 
-/* Überschrift einer Gruppe (auch die Netz-Namen auf „Verbundene Netze“) */
+/* Überschrift einer Gruppe (auch die Netz-Namen auf „Verbundene Netze“ und die Abschnitte der Info rechts) */
 .settings-list > .list-label,
-.settings-list .set-row.set-heading {
+.settings-list .set-row.set-heading,
+.group-list > .list-label,
+.info-list > .list-label {
   min-height: 0;
   margin: 0;
   padding: 20px 16px 0;
@@ -10499,7 +10518,9 @@ label.set-row {
 
 .settings-list > .list-label + .set-row,
 .settings-list > .list-label + .set-choice > .set-row:first-child,
-.settings-list > .set-heading + .set-row {
+.settings-list > .set-heading + .set-row,
+.group-list > .list-label + :is(.chat-row, .pick-row),
+.info-list > .list-label + .info-card {
   margin-top: 8px;
 }
 
@@ -10515,22 +10536,159 @@ label.set-row {
   padding-left: 16px;
 }
 
+/* Hinweise unter bzw. zwischen den Gruppen */
 .settings-list > .profile-hint,
-.settings-list > p {
+.settings-list > p,
+.info-list > .info-sub {
   padding: 12px 16px 0;
 }
 
-/* Profil oben auf der Liste der Einstellungen: eigene Karte */
+/* Kopf als eigene Karte: das Profil oben in den Einstellungen, Bild und Name oben in der Info rechts */
+.settings-list .set-profile,
+.info-list > .info-hero {
+  margin: 8px 0 0;
+  border-radius: 24px;
+  background: var(--group-bg);
+}
+
 .settings-list .set-profile {
   width: 100%;
-  margin: 8px 0 0;
   padding: 16px;
-  border-radius: 24px;
-  background: var(--field);
 }
 
 .settings-list .set-profile:hover {
-  background: color-mix(in srgb, var(--text) 7%, var(--field));
+  background: color-mix(in srgb, var(--text) 7%, var(--group-bg));
+}
+
+/* Einstellungen in einem Dialog (Status-Datenschutz): ohne eigenen Rand, der Titel gleich unter der Überschrift. */
+.dialog .settings-list {
+  padding: 0;
+}
+
+.dialog .settings-list > .list-label:first-child {
+  padding-top: 0;
+}
+
+/*
+ * Info rechts (Kontakt, Gruppe, Netz-Chat, Mitglied, Broadcast-Liste, Nachrichteninfo) in denselben Gruppen – hier als
+ * Behälter wie SettingsGroup in der App: Jede .info-card ist eine Gruppe, schneidet außen rund ab und gibt jeder Zeile darin
+ * ihre Fläche. So lassen ausgeblendete Zeilen (Suche in den Mitgliedern, noch leere Vorschau der Medien) weder eine Lücke
+ * noch eine falsche Ecke. Der Titel steht als .list-label darüber, Hinweise (.info-sub) darunter (Regeln oben).
+ */
+/* Als Block, nicht als Raster: Im zu hohen Raster schrumpften Titel (min-height: 0, wie in den Einstellungen) auf ihren Rand. */
+.panel-body.info-list {
+  display: block;
+  padding: 4px 12px 20px;
+  background: var(--panel);
+}
+
+.info-card {
+  display: grid;
+  gap: 2px;
+  margin-top: 14px;
+  padding: 0;
+  border-radius: 20px;
+  overflow: clip;
+  background: none;
+}
+
+.info-card > * {
+  min-width: 0;
+  margin: 0;
+  padding: 12px 16px;
+  border-radius: 4px;
+  background: var(--group-bg);
+}
+
+.info-card > .info-action {
+  width: 100%;
+  min-height: 56px;
+  gap: 16px;
+}
+
+.info-card > :is(.member-row, .info-row) {
+  min-height: 60px;
+  padding-block: 10px;
+}
+
+.member-list > .member-row {
+  contain-intrinsic-size: auto 60px;
+}
+
+/* Angabe als Zeile (Info-Text, Verschlüsselung): Symbol oben neben dem Text, der umbrechen darf. */
+.info-line {
+  align-items: flex-start;
+}
+
+.info-line .icon {
+  flex: none;
+  margin-top: 1px;
+}
+
+.info-line .info-text {
+  overflow-wrap: anywhere;
+}
+
+/* Medien, Links und Doks: die Vorschau gehört zur Zeile darüber – eine Fläche wie MediaStrip in der App. */
+.info-card > .info-action:has(+ .gallery-strip:not([hidden])) {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.info-card > .gallery-strip {
+  margin-top: -2px;
+  padding: 0 16px 16px;
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+
+.info-list > .info-hero {
+  padding: 24px 16px 20px;
+}
+
+/* Plaketten und Knöpfe auf den Flächen: eine Stufe abgesetzt, sonst verschwänden sie darin. */
+.info-list .chip:not(.ok),
+.info-list .info-pill,
+.info-list .round-icon.invited {
+  background: var(--panel);
+}
+
+.info-list .info-pill {
+  border-color: transparent;
+}
+
+.info-list .info-pill:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 7%, var(--panel));
+}
+
+/* Suche über den Mitgliedern, Hinweise zwischen Titel und Gruppe (Gebannte) */
+.info-list > .search.member-search {
+  margin: 8px 0 0;
+}
+
+.info-list > .search + .info-card,
+.info-list > .list-label + .info-sub + .info-card {
+  margin-top: 8px;
+}
+
+.info-list > .list-label + .info-sub {
+  padding-top: 4px;
+}
+
+/* Nachrichteninfo: die Nachricht oben über die ganze Breite, Plakette des Netzes und Hinweise ohne Fläche. */
+.info-list > .msginfo-preview {
+  margin: -4px -12px 0;
+}
+
+.info-list > .msginfo-net {
+  padding: 14px 16px 0;
+  background: none;
+}
+
+.info-list > .msginfo-hints {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px 0;
 }
 
 /* Startseite der Einstellungen: Symbole auf farbigen Scheiben wie in der App (je Bereich eine Farbe). */
