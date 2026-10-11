@@ -35,7 +35,13 @@ object PresenceText {
      * das gemerkte „zuletzt online“ [stored] – mit denselben Regeln der Gegenseitigkeit (NetPresenceRules.line).
      */
     fun netStatus(p: NetPresenceView?, stored: Long, s: AppSettings): String = when (val line = NetPresenceRules.line(p, stored, s)) {
-        NetPresenceRules.Line.Online -> Strings.get(R.string.components_online)
+        // Steam: „spielt Counter-Strike 2“ statt nur „online“, sonst abwesend/beschäftigt.
+        is NetPresenceRules.Line.Online -> when {
+            line.activity != null -> Strings.get(R.string.components_playing, line.activity)
+            line.status == "away" -> Strings.get(R.string.components_away)
+            line.status == "busy" -> Strings.get(R.string.components_busy)
+            else -> Strings.get(R.string.components_online)
+        }
         is NetPresenceRules.Line.LastSeen -> Format.lastSeen(line.at)
         NetPresenceRules.Line.Nothing -> ""
     }

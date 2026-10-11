@@ -735,13 +735,20 @@ function netError(e) {
 
 /**
  * net.presence der Bridge (Bridge-Link 1.4) → Felder von NetPresence (Frame NET_PRESENCE); null = unbrauchbar. Online heißt
- * „gerade online“ – ein lastSeen der Bridge zählt dann nicht. Ohne at gilt die Zeit des Gateways.
+ * „gerade online“ – ein lastSeen der Bridge zählt dann nicht. Ohne at gilt die Zeit des Gateways. Nur bei online dazu, was
+ * das Netz genauer weiß: status („away“, „busy“) und activity (etwa das laufende Spiel, gekürzt).
  */
 function netPresence(b, now) {
   if (typeof b?.ghostId !== 'string' || !b.ghostId) return null;
   const online = !!b.online;
-  return { ghostId: b.ghostId, online, lastSeen: online ? 0 : Math.max(0, Number(b.lastSeen) || 0), at: Number(b.at) || now };
+  const p = { ghostId: b.ghostId, online, lastSeen: online ? 0 : Math.max(0, Number(b.lastSeen) || 0), at: Number(b.at) || now };
+  if (online && (b.status === 'away' || b.status === 'busy')) p.status = b.status;
+  if (online && typeof b.activity === 'string' && b.activity.trim()) p.activity = b.activity.trim().slice(0, PRESENCE_ACTIVITY_MAX);
+  return p;
 }
+
+/** So lang darf eine Aktivität (etwa ein Spielname) im Online-Status höchstens sein. */
+const PRESENCE_ACTIVITY_MAX = 120;
 
 /** Text oder null (der Bridge-Link schreibt optionale Felder nicht; null = fehlt auch in der Payload). */
 const textOrNull = (v) => (typeof v === 'string' ? v : null);

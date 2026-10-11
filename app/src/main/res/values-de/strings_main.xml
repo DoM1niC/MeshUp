@@ -279,6 +279,9 @@
     <string name="components_size_kb">%1$.0f KB</string>
     <string name="components_size_mb">%1$.1f MB</string>
     <string name="components_online">online</string>
+    <string name="components_playing">spielt %1$s</string>
+    <string name="components_away">abwesend</string>
+    <string name="components_busy">beschäftigt</string>
     <string name="components_qr_code">QR-Code</string>
 
     <!-- call -->

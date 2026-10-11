@@ -34,7 +34,7 @@ class NetPresenceRulesTest {
         val online = NetPresenceView(online = true, lastSeen = 0, at = 1000)
         val seen = NetPresenceView(online = false, lastSeen = 1_791_090_720_000, at = 1000)
         val hidden = NetPresenceView(online = false, lastSeen = 0, at = 1000)
-        assertEquals(NetPresenceRules.Line.Online, NetPresenceRules.line(online, 0, everyone))
+        assertEquals(NetPresenceRules.Line.Online(), NetPresenceRules.line(online, 0, everyone))
         assertEquals(NetPresenceRules.Line.LastSeen(1_791_090_720_000), NetPresenceRules.line(seen, 5, everyone))
         // Bekannt, aber verborgen: nichts – nicht das alte gemerkte „zuletzt online“.
         assertEquals(NetPresenceRules.Line.Nothing, NetPresenceRules.line(hidden, 1_700_000_000_000, everyone))
@@ -43,7 +43,7 @@ class NetPresenceRulesTest {
         assertEquals(NetPresenceRules.Line.Nothing, NetPresenceRules.line(null, 0, everyone))
         // Gegenseitig: Wer „zuletzt online“ verbirgt, sieht es auch hier nicht – „online“ nur mit „online“ für alle.
         val noLastSeen = everyone.copy(lastSeenVisibility = Visibility.NOBODY, onlineVisibility = OnlineVisibility.EVERYONE)
-        assertEquals(NetPresenceRules.Line.Online, NetPresenceRules.line(online, 0, noLastSeen))
+        assertEquals(NetPresenceRules.Line.Online(), NetPresenceRules.line(online, 0, noLastSeen))
         assertEquals(NetPresenceRules.Line.Nothing, NetPresenceRules.line(seen, 0, noLastSeen))
         val nothing = noLastSeen.copy(onlineVisibility = OnlineVisibility.SAME_AS_LAST_SEEN)
         assertEquals(NetPresenceRules.Line.Nothing, NetPresenceRules.line(online, 0, nothing))
@@ -89,5 +89,20 @@ class NetPresenceRulesTest {
         assertEquals(w, Codec.cbor.decodeFromByteArray(NetWatch.serializer(), Codec.cbor.encodeToByteArray(NetWatch.serializer(), w)))
         val p = NetPresence("@whatsapp_lid-1:bridge.meshup.invalid", lastSeen = 42, at = 43)
         assertEquals(p, Codec.cbor.decodeFromByteArray(NetPresence.serializer(), Codec.cbor.encodeToByteArray(NetPresence.serializer(), p)))
+    }
+
+    @Test
+    fun steamTellsTheGameAndAwayOnlyWhileOnline() {
+        val playing = NetPresence("@steam_1:bridge.meshup.invalid", online = true, at = 5, status = "away", activity = "  Counter-Strike 2 ")
+        val view = NetPresenceRules.view(playing, now = 10)
+        assertEquals("Counter-Strike 2", view.activity)
+        assertEquals("away", view.status)
+        assertEquals(NetPresenceRules.Line.Online("away", "Counter-Strike 2"), NetPresenceRules.line(view, 0, everyone))
+        val offline = NetPresenceRules.view(NetPresence("@steam_1:bridge.meshup.invalid", lastSeen = 3, status = "busy", activity = "Dota 2"), now = 10)
+        assertEquals(null, offline.activity)
+        assertEquals(null, offline.status)
+        val odd = NetPresenceRules.view(NetPresence("@steam_1:bridge.meshup.invalid", online = true, status = "weird", activity = " "), now = 10)
+        assertEquals(null, odd.status)
+        assertEquals(null, odd.activity)
     }
 }

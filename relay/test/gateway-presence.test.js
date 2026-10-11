@@ -130,7 +130,7 @@ test('Online-Status: „schaut hin“ der Geräte → net.cmd presence, net.pres
   const queuedBefore = gw.queue.count(d1.key);
   bridge.emitVolatile('net.presence', { ghostId, online: true, at: 1791090700000 });
   await until(() => fromA.length === 1 && fromD1.length === 1, 3000, 'NET_PRESENCE');
-  assert.deepEqual(fromA[0], { ghostId, online: true, lastSeen: 0, at: 1791090700000 });
+  assert.deepEqual(fromA[0], { ghostId, online: true, lastSeen: 0, at: 1791090700000, status: null, activity: null });
   // Flüchtig: nichts kommt in die Warteschlange (sie kann sich nebenbei leeren, aber nicht wachsen).
   assert.ok(gw.queue.count(d1.key) <= queuedBefore);
 
@@ -171,7 +171,7 @@ test('Online-Status: „schaut hin“ der Geräte → net.cmd presence, net.pres
   const queued = gw.queue.count(d1.key);
   bridge.emitVolatile('net.presence', { ghostId, lastSeen: 1791090720000, at: 1791090725000 });
   await until(() => fromA.length === 2, 3000, 'zuletzt online');
-  assert.deepEqual(fromA[1], { ghostId, online: false, lastSeen: 1791090720000, at: 1791090725000 });
+  assert.deepEqual(fromA[1], { ghostId, online: false, lastSeen: 1791090720000, at: 1791090725000, status: null, activity: null });
   await wait(100);
   assert.equal(gw.queue.count(d1.key), queued);
 
@@ -206,7 +206,7 @@ test('Online-Status: Wer sich (wieder) verbindet, bekommt die frischen bekannten
   t.after(() => again.close());
   await online(again);
   await until(() => fromAgain.length === 1, 3000, 'bekannter Stand nach dem Verbinden');
-  assert.deepEqual(fromAgain[0], { ghostId, online: true, lastSeen: 0, at: 1791090700000 });
+  assert.deepEqual(fromAgain[0], { ghostId, online: true, lastSeen: 0, at: 1791090700000, status: null, activity: null });
   // Zu alt (über 10 min): nicht mehr.
   ctx.clock.offset = 11 * 60 * 1000;
   again.close();

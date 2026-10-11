@@ -1075,6 +1075,10 @@ data class NetPresence(
     val online: Boolean = false,
     val lastSeen: Long = 0,
     val at: Long = 0,
+    /** Nur bei [online], wenn das Netz es kennt (Steam): "away" (abwesend) bzw. "busy" (beschäftigt); null = einfach online. */
+    val status: String? = null,
+    /** Nur bei [online]: was der Kontakt gerade tut, etwa das laufende Spiel (Steam). */
+    val activity: String? = null,
 )
 
 /**

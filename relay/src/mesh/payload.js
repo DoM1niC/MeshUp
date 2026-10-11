@@ -155,7 +155,15 @@ const CLASSES = {
   PresenceSignal: [f('active', 'bool'), f('lastActiveAgoMs', 'long', null)],
   NetSignal: [f('chatId', 'string'), f('typing', 'bool'), f('user', 'string', null), f('recording', 'bool', false), f('timeoutMs', 'long', 0)],
   // Bridge-Link 1.4 (presence.v1): Online-Status (Frame NET_PRESENCE) und „schaut hin“ (Frame NET_WATCH).
-  NetPresence: [f('ghostId', 'string'), f('online', 'bool', false), f('lastSeen', 'long', 0), f('at', 'long', 0)],
+  // status/activity: nur bei online, wenn das Netz sie kennt (Steam: abwesend/beschäftigt, laufendes Spiel).
+  NetPresence: [
+    f('ghostId', 'string'),
+    f('online', 'bool', false),
+    f('lastSeen', 'long', 0),
+    f('at', 'long', 0),
+    f('status', 'string', null),
+    f('activity', 'string', null),
+  ],
   NetWatch: [f('chatId', 'string'), f('watching', 'bool')],
 };
 

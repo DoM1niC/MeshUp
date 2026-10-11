@@ -5,8 +5,11 @@ import eu.threedns.meshup.data.OnlineVisibility
 import eu.threedns.meshup.data.Visibility
 import eu.threedns.meshup.mesh.protocol.NetPresence
 
-/** Online-Status eines Kontakts in einem Netz: [online] bzw. zuletzt online [lastSeen] (0 = verborgen), Stand [at]. */
-data class NetPresenceView(val online: Boolean, val lastSeen: Long, val at: Long)
+/**
+ * Online-Status eines Kontakts in einem Netz: [online] bzw. zuletzt online [lastSeen] (0 = verborgen), Stand [at]; online
+ * genauer [status] („away“, „busy“) und [activity] (etwa das laufende Spiel), wenn das Netz sie kennt.
+ */
+data class NetPresenceView(val online: Boolean, val lastSeen: Long, val at: Long, val status: String? = null, val activity: String? = null)
 
 /**
  * Regeln des Online-Status in Netzen über eine Bridge (Bridge-Link 1.4, presence.v1) – ohne Android, damit es sich testen
@@ -23,11 +26,22 @@ object NetPresenceRules {
 
     /** Was ankommt, als Stand: online ohne Zeit, Zeiten nicht in der Zukunft, ohne Zeitpunkt der Bridge jetzt. */
     fun view(p: NetPresence, now: Long): NetPresenceView =
-        NetPresenceView(p.online, if (p.online) 0 else p.lastSeen.coerceIn(0, now), p.at.takeIf { it in 1..now } ?: now)
+        NetPresenceView(
+            p.online,
+            if (p.online) 0 else p.lastSeen.coerceIn(0, now),
+            p.at.takeIf { it in 1..now } ?: now,
+            status = p.status?.takeIf { p.online && it in STATUSES },
+            activity = p.activity?.trim()?.take(MAX_ACTIVITY)?.takeIf { p.online && it.isNotEmpty() },
+        )
+
+    /** Bekannte genauere Zustände (Steam): abwesend, beschäftigt. */
+    private val STATUSES = setOf("away", "busy")
+    private const val MAX_ACTIVITY = 120
 
     /** Was der Kopf eines Netz-Einzelchats zeigt. */
     sealed interface Line {
-        data object Online : Line
+        /** Online, genauer: [status] („away“, „busy“) bzw. [activity] (etwa das laufende Spiel), wenn bekannt. */
+        data class Online(val status: String? = null, val activity: String? = null) : Line
 
         data class LastSeen(val at: Long) : Line
 
@@ -44,14 +58,14 @@ object NetPresenceRules {
         val canSeeOnline = canSeeLastSeen || s.onlineVisibility == OnlineVisibility.EVERYONE
         val lastSeen = if (p != null) p.lastSeen else stored
         return when {
-            p?.online == true && canSeeOnline -> Line.Online
+            p?.online == true && canSeeOnline -> Line.Online(p.status, p.activity)
             canSeeLastSeen && lastSeen > 0 -> Line.LastSeen(lastSeen)
             else -> Line.Nothing
         }
     }
 
     /** Punkt „online“ am Profilbild (Chatliste): nur, was auch der Kopf des Chats als „online“ zeigte, und nur bei Austausch. */
-    fun isOnline(p: NetPresenceView?, s: AppSettings): Boolean = p?.online == true && allowed(s) && line(p, 0, s) == Line.Online
+    fun isOnline(p: NetPresenceView?, s: AppSettings): Boolean = p?.online == true && allowed(s) && line(p, 0, s) is Line.Online
 
     /**
      * Abgleich „schaut hin“: Welche Chats neu zu melden ([Plan.start]) und welche abzumelden sind ([Plan.stop]) – ein Chat,
