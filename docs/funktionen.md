@@ -305,6 +305,18 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   mit Hilfslinien in der Mitte und bei 0°/90°, Schriftgröße beim Schreiben per Regler. Zeichnen
   mit Farben, Bildunterschrift – beim Senden genau wie in der Vorschau ins Foto bzw. ins Video
   eingebrannt
+- **Text hervorheben** (Status-Editor für Fotos und Videos): Beim Schreiben schaltet das „A“ oben
+  wie bei WhatsApp zwischen keiner Hervorhebung (Text mit leichtem Schatten wie bisher),
+  **Umrandung** um die Buchstaben (Stärke dünn/mittel/dick per Knopf daneben) und **Hintergrund**
+  – ein abgerundeter Kasten hinter jeder Zeile. Mit Hervorhebung wählt man unten, ob die Farben für
+  den Text oder für Umrandung bzw. Hintergrund gelten, und stellt deren **Deckkraft** per Regler ein
+  (10–100 %, Umrandung anfangs 100 %, Hintergrund 60 %). Die Farbe steht anfangs im Kontrast zur
+  Schrift (Schwarz um helle, Weiß um dunkle) und folgt ihr, bis man selbst eine wählt. Maße relativ
+  zur Schriftgröße, gedreht und vergrößert mit der Ebene; Vorschau und Einbrennen zeichnen dasselbe
+  (`ui/stories/StoryHighlight.kt`). Wie der Text selbst wird sie eingebrannt – Empfänger, ältere
+  Versionen und der Computer sehen sie ohne Neues. Emojis bekommen keine. Den Textstatus betrifft
+  sie nicht: Er wird nicht eingebrannt, sondern bei jedem Empfänger aus Text, Farbe und Schrift
+  gesetzt (eine Hervorhebung bräuchte dort ein neues Feld im Protokoll)
 - Betrachter mit Balken, Tippen vor/zurück, Halten zum Anhalten – wie bei WhatsApp und Instagram läuft der Status
   beim Loslassen nur weiter, ohne zu blättern (`ui/stories/StoryTaps.kt`); Antworten landen mit
   Status-Zitat im Chat, bei eigenen Status die Aufrufe. Im Querformat stehen neben „Antworten“ wie bei

@@ -36,6 +36,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -50,15 +52,21 @@ import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EmojiEmotions
+import androidx.compose.material.icons.filled.Opacity
 import androidx.compose.material.icons.filled.RotateRight
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheetProperties
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -108,12 +116,17 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -549,14 +562,15 @@ fun StoryEditorScreen(
                 initial = editing?.text.orEmpty(),
                 initialColor = editing?.color ?: StoryOverlayStyle.COLORS[0],
                 initialSize = editing?.size ?: 1f,
+                initialHighlight = editing?.highlight ?: TextHighlight(),
                 mediaWidth = mediaSize.width,
-                onDone = { text, color, size ->
+                onDone = { text, color, size, highlight ->
                     val trimmed = text.trim()
                     when {
                         editing != null && trimmed.isEmpty() -> removeLayer(editing.id)
-                        editing != null -> replaceLayer(editing.copy(text = trimmed, color = color, size = size))
+                        editing != null -> replaceLayer(editing.copy(text = trimmed, color = color, size = size, highlight = highlight))
                         trimmed.isNotEmpty() -> {
-                            overlays.add(StoryOverlay(nextId, trimmed, color, emoji = false, size = size))
+                            overlays.add(StoryOverlay(nextId, trimmed, color, emoji = false, size = size, highlight = highlight))
                             selectedId = nextId++
                         }
                     }
@@ -597,13 +611,20 @@ fun StoryEditorScreen(
 
 @Composable
 private fun ToolButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    ToolButton(onClick) { Icon(icon, label, tint = Color.White) }
+}
+
+/** Runder Werkzeugknopf auf dunklem Grund – lesbar auf hellen wie dunklen Bildern. */
+@Composable
+private fun ToolButton(onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     IconButton(
         onClick = onClick,
-        modifier = Modifier
+        modifier = modifier
             .padding(horizontal = 2.dp)
             .clip(CircleShape)
             .background(Color.Black.copy(alpha = 0.35f)),
-    ) { Icon(icon, label, tint = Color.White) }
+        content = content,
+    )
 }
 
 @Composable
@@ -634,20 +655,24 @@ private val SNAP_DISTANCE = 8.dp
  * Ein Text bzw. Emoji: bei Maßstab 1 gesetzt (Schrift und Zeilenbreite relativ zur Bildbreite), mit der Mitte an
  * (x, y); Größe und Drehung kommen als Ebene darüber – genau wie beim Einbrennen in [drawStoryOverlays]. Gesten hat
  * die Ebene selbst keine, die liegen auf der ganzen Editorfläche ([detectLayerGestures]). [onMeasured] meldet die
- * ungedrehte Größe bei Maßstab 1 für den Treffer-Test.
+ * ungedrehte Größe bei Maßstab 1 für den Treffer-Test – samt Hervorhebung, die rundherum Platz bekommt.
  */
 @Composable
 private fun OverlayItem(overlay: StoryOverlay, mediaSize: IntSize, faded: Boolean, onMeasured: (IntSize) -> Unit) {
     val density = LocalDensity.current
     val fontPx = StoryOverlayStyle.fontPx(overlay.emoji, mediaSize.width, overlay.size)
     val wrap = StoryOverlayStyle.wrapPx(mediaSize.width)
+    val highlight = StoryHighlight.of(overlay)
+    val margin = StoryHighlight.marginPx(highlight, fontPx)
+    var textLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
     BasicText(
         overlay.text,
-        style = StoryOverlayStyle.textStyle(overlay.emoji, overlay.color, fontPx, density),
+        style = StoryOverlayStyle.textStyle(overlay.emoji, overlay.color, fontPx, density, highlight.kind),
+        onTextLayout = { textLayout = it },
         modifier = Modifier
             .layout { measurable, constraints ->
                 // Höhe unbegrenzt: Ein langer Text auf einem Querformat wird wie beim Einbrennen ganz gesetzt.
-                val placeable = measurable.measure(Constraints(maxWidth = wrap))
+                val placeable = measurable.measure(Constraints(maxWidth = wrap + 2 * margin))
                 layout(constraints.maxWidth, constraints.maxHeight) {
                     placeable.placeWithLayer(
                         (overlay.x * constraints.maxWidth - placeable.width / 2f).roundToInt(),
@@ -660,7 +685,13 @@ private fun OverlayItem(overlay: StoryOverlay, mediaSize: IntSize, faded: Boolea
                     }
                 }
             }
-            .onSizeChanged(onMeasured),
+            .onSizeChanged(onMeasured)
+            .drawBehind { textLayout?.let { drawTextHighlight(it, highlight, overlay.color, fontPx, Offset(margin.toFloat(), margin.toFloat())) } }
+            // Rand für die Hervorhebung: Der Text bricht weiter bei der vollen Zeilenbreite um, die Mitte bleibt.
+            .layout { measurable, constraints ->
+                val placeable = measurable.measure(Constraints(maxWidth = (constraints.maxWidth - 2 * margin).coerceAtLeast(0)))
+                layout(placeable.width + 2 * margin, placeable.height + 2 * margin) { placeable.place(margin, margin) }
+            },
     )
 }
 
@@ -690,44 +721,71 @@ private fun SnapGuides(vertical: Boolean, horizontal: Boolean) {
  * Text eingeben: abgedunkelt, Schrift wie auf dem Bild bei Maßstab 1 – gleiche Zeilenbreite, gleiche Umbrüche. Links
  * der Regler für die Schriftgröße wie bei Instagram: größer heißt weniger Wörter je Zeile, der Text bleibt auf dem
  * Bildschirm. Was per Pinch vergrößert oder gedreht wurde, behält die Ebene danach; unten die Farben.
+ *
+ * Oben das „A“ wie bei WhatsApp: keine Hervorhebung, Umrandung oder Hintergrund hinter den Zeilen, bei der Umrandung
+ * daneben ihre Stärke. Mit Hervorhebung wählt man unten, wofür die Farben gelten (Text oder Umrandung bzw. Hintergrund),
+ * und stellt ihre Deckkraft ein. Ihre Farbe steht anfangs im Kontrast zur Schrift und folgt ihr, bis man selbst eine wählt.
  */
 @Composable
-private fun TextInputLayer(initial: String, initialColor: Int, initialSize: Float, mediaWidth: Int, onDone: (String, Int, Float) -> Unit) {
+private fun TextInputLayer(
+    initial: String,
+    initialColor: Int,
+    initialSize: Float,
+    initialHighlight: TextHighlight,
+    mediaWidth: Int,
+    onDone: (String, Int, Float, TextHighlight) -> Unit,
+) {
     var text by remember { mutableStateOf(initial) }
     var color by remember { mutableIntStateOf(initialColor) }
     var size by remember { mutableFloatStateOf(initialSize) }
+    var highlight by remember { mutableStateOf(initialHighlight) }
+    // Wofür die Farben unten gelten: Text (false) oder Hervorhebung (true).
+    var paintHighlight by remember { mutableStateOf(false) }
+    var textLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
     val focus = remember { FocusRequester() }
     val density = LocalDensity.current
     val width = mediaWidth.takeIf { it > 0 } ?: LocalWindowInfo.current.containerSize.width
     val fontPx = StoryOverlayStyle.fontPx(false, width, size)
     val wrap = StoryOverlayStyle.wrapPx(width)
     LaunchedEffect(Unit) { focus.requestFocus() }
-    BackHandler { onDone(text, color, size) }
+    BackHandler { onDone(text, color, size, highlight) }
     Box(
         Modifier
             .fillMaxSize()
             .background(Color.Black.copy(alpha = 0.6f))
             .imePadding(),
     ) {
-        TextButton(
-            onClick = { onDone(text, color, size) },
-            modifier = Modifier
+        Row(
+            Modifier
                 .align(Alignment.TopEnd)
                 .windowInsetsPadding(WindowInsets.safeTop)
                 .padding(8.dp),
-        ) { Text(stringResource(R.string.story_done), color = Color.White, fontSize = 17.sp) }
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            HighlightButton(highlight.kind) {
+                highlight = StoryHighlight.next(highlight)
+                if (highlight.kind == TextHighlight.Kind.NONE) paintHighlight = false
+            }
+            if (highlight.kind == TextHighlight.Kind.OUTLINE) {
+                WeightButton(highlight.weight) { highlight = highlight.copy(weight = StoryHighlight.nextWeight(highlight.weight)) }
+            }
+            TextButton(onClick = { onDone(text, color, size, highlight) }) { Text(stringResource(R.string.story_done), color = Color.White, fontSize = 17.sp) }
+        }
         BasicTextField(
             value = text,
             onValueChange = { text = it.take(300) },
-            textStyle = StoryOverlayStyle.textStyle(false, color, fontPx, density),
-            cursorBrush = SolidColor(Color.White),
+            textStyle = StoryOverlayStyle.textStyle(false, color, fontPx, density, highlight.kind),
+            // Auf einem weißen Kasten verschwände ein weißer Cursor – dort in der Farbe der Schrift.
+            cursorBrush = SolidColor(if (highlight.kind == TextHighlight.Kind.BOX) Color(color) else Color.White),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+            onTextLayout = { textLayout = it },
             modifier = Modifier
                 .align(Alignment.Center)
                 .layout { measurable, _ ->
                     val placeable = measurable.measure(Constraints.fixedWidth(wrap))
                     layout(placeable.width, placeable.height) { placeable.place(0, 0) }
                 }
+                .drawBehind { textLayout?.let { drawTextHighlight(it, highlight, color, fontPx) } }
                 .focusRequester(focus),
         )
         TextSizeSlider(
@@ -737,8 +795,181 @@ private fun TextInputLayer(initial: String, initialColor: Int, initialSize: Floa
                 .align(Alignment.CenterStart)
                 .padding(start = 6.dp),
         )
-        ColorRow(color, onPick = { color = it }, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp))
+        Column(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (highlight.kind != TextHighlight.Kind.NONE) {
+                HighlightPanel(
+                    highlight = highlight,
+                    textColor = color,
+                    paintHighlight = paintHighlight,
+                    onTarget = { paintHighlight = it },
+                    onAlpha = { highlight = highlight.copy(alpha = it) },
+                )
+            }
+            ColorRow(
+                selected = if (paintHighlight) StoryHighlight.color(highlight, color) else color,
+                onPick = { c -> if (paintHighlight) highlight = highlight.copy(color = c) else color = c },
+            )
+        }
     }
+}
+
+/** Knopf „A“ wie bei WhatsApp: zeigt die gewählte Hervorhebung (keine, Umrandung, Hintergrund) und schaltet weiter. */
+@Composable
+private fun HighlightButton(kind: TextHighlight.Kind, onClick: () -> Unit) {
+    val label = stringResource(R.string.story_highlight)
+    val state = stringResource(
+        when (kind) {
+            TextHighlight.Kind.NONE -> R.string.story_highlight_none
+            TextHighlight.Kind.OUTLINE -> R.string.story_highlight_outline
+            TextHighlight.Kind.BOX -> R.string.story_highlight_box
+        },
+    )
+    val letter = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold)
+    val outline = with(LocalDensity.current) { 1.5.dp.toPx() }
+    ToolButton(
+        onClick,
+        Modifier.semantics {
+            contentDescription = label
+            stateDescription = state
+        },
+    ) {
+        val hidden = Modifier.clearAndSetSemantics {}
+        when (kind) {
+            TextHighlight.Kind.NONE -> Text("A", color = Color.White, style = letter, modifier = hidden)
+            TextHighlight.Kind.OUTLINE -> Text("A", color = Color.White, style = letter.copy(drawStyle = Stroke(outline, join = StrokeJoin.Round)), modifier = hidden)
+            TextHighlight.Kind.BOX -> Box(
+                Modifier
+                    .size(24.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color.White),
+                contentAlignment = Alignment.Center,
+            ) { Text("A", color = Color.Black, style = letter, modifier = hidden) }
+        }
+    }
+}
+
+/** Stärke der Umrandung: ein Strich in der gewählten Dicke, antippen schaltet dünn → mittel → dick. */
+@Composable
+private fun WeightButton(weight: TextHighlight.Weight, onClick: () -> Unit) {
+    val label = stringResource(R.string.story_highlight_weight)
+    val state = stringResource(
+        when (weight) {
+            TextHighlight.Weight.THIN -> R.string.story_highlight_thin
+            TextHighlight.Weight.MEDIUM -> R.string.story_highlight_medium
+            TextHighlight.Weight.THICK -> R.string.story_highlight_thick
+        },
+    )
+    val thickness = when (weight) {
+        TextHighlight.Weight.THIN -> 2.dp
+        TextHighlight.Weight.MEDIUM -> 4.dp
+        TextHighlight.Weight.THICK -> 7.dp
+    }
+    ToolButton(
+        onClick,
+        Modifier.semantics {
+            contentDescription = label
+            stateDescription = state
+        },
+    ) {
+        Canvas(Modifier.size(22.dp)) {
+            val w = thickness.toPx()
+            drawLine(Color.White, Offset(w / 2, center.y), Offset(size.width - w / 2, center.y), strokeWidth = w, cap = StrokeCap.Round)
+        }
+    }
+}
+
+/**
+ * Über den Farben, solange eine Hervorhebung gewählt ist: wofür die Farben gelten – Text oder Umrandung bzw. Hintergrund,
+ * je mit einem Punkt in seiner Farbe – und darunter die Deckkraft der Hervorhebung (10 … 100 %).
+ */
+@Composable
+private fun HighlightPanel(
+    highlight: TextHighlight,
+    textColor: Int,
+    paintHighlight: Boolean,
+    onTarget: (Boolean) -> Unit,
+    onAlpha: (Float) -> Unit,
+) {
+    Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TargetChip(stringResource(R.string.story_highlight_text), textColor, selected = !paintHighlight) { onTarget(false) }
+        TargetChip(
+            stringResource(if (highlight.kind == TextHighlight.Kind.BOX) R.string.story_highlight_box else R.string.story_highlight_outline),
+            StoryHighlight.color(highlight, textColor),
+            selected = paintHighlight,
+        ) { onTarget(true) }
+    }
+    val label = stringResource(R.string.story_highlight_opacity)
+    // Außer dem Regler ändert nur das „A“ die Deckkraft (Standard der neuen Art) – dann beginnt er neu.
+    val slider = remember(highlight.kind) {
+        SliderState(highlight.alpha, steps = StoryHighlight.ALPHA_STEPS, trackRange = StoryHighlight.ALPHA_MIN..1f)
+    }
+    Row(
+        Modifier
+            .widthIn(max = 360.dp)
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Filled.Opacity, null, tint = Color.White, modifier = Modifier.size(20.dp))
+        Slider(
+            state = slider,
+            onValueChange = {
+                slider.value = it
+                onAlpha(StoryHighlight.snapAlpha(it))
+            },
+            colors = SliderDefaults.colors(
+                thumbColor = Color.White,
+                activeTrackColor = Color.White,
+                inactiveTrackColor = Color.White.copy(alpha = 0.3f),
+                activeTickColor = Color.Transparent,
+                inactiveTickColor = Color.Transparent,
+            ),
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 8.dp)
+                .semantics { contentDescription = label },
+        )
+        Text(
+            stringResource(R.string.story_highlight_percent, StoryHighlight.percent(highlight.alpha)),
+            color = Color.White,
+            style = MaterialTheme.typography.labelLarge,
+            textAlign = TextAlign.End,
+            modifier = Modifier.width(44.dp),
+        )
+    }
+}
+
+/** Wahl, wofür die Farben gelten: Material-Chip hell auf dem dunklen Schleier, vorn ein Punkt in der jeweiligen Farbe. */
+@Composable
+private fun TargetChip(label: String, color: Int, selected: Boolean, onClick: () -> Unit) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = { Text(label) },
+        leadingIcon = {
+            Box(
+                Modifier
+                    .size(16.dp)
+                    .clip(CircleShape)
+                    .background(Color(color))
+                    .border(1.5.dp, if (selected) Color.Black.copy(alpha = 0.3f) else Color.White, CircleShape),
+            )
+        },
+        shape = RoundedCornerShape(50),
+        colors = FilterChipDefaults.filterChipColors(
+            containerColor = Color.White.copy(alpha = 0.18f),
+            labelColor = Color.White,
+            selectedContainerColor = Color.White,
+            selectedLabelColor = Color.Black,
+        ),
+        border = null,
+    )
 }
 
 /**
