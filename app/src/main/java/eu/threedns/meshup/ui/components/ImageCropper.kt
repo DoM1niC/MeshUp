@@ -28,6 +28,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -145,9 +146,19 @@ fun ImageCropper(
 
             val handle = with(density) { 36.dp.toPx() }
             val minSide = with(density) { 56.dp.toPx() }
+            // Frei: Die Griffe liegen nah am Rand – dort keine Zurück-Geste des Systems (sonst schlösse Ziehen den Zuschnitt).
+            val corner = { pick: (Rect) -> Offset ->
+                Modifier.systemGestureExclusion { _ ->
+                    if (free && !square) Rect(pick(frameRef.rect), handle) else Rect.Zero
+                }
+            }
             Box(
                 Modifier
                     .fillMaxSize()
+                    .then(corner { it.topLeft })
+                    .then(corner { it.topRight })
+                    .then(corner { it.bottomLeft })
+                    .then(corner { it.bottomRight })
                     .pointerInput(bitmap, free, square) {
                         if (!free || square) return@pointerInput
                         // Ecke anfassen und ziehen: Rahmen aufziehen (die Geste gehört dann nicht dem Verschieben).
@@ -164,6 +175,7 @@ fun ImageCropper(
                                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
                                 if (!change.pressed) break
                                 val p = Offset(change.position.x.coerceIn(margin / 2, w - margin / 2), change.position.y.coerceIn(margin / 2, h - margin / 2))
+                                val before = rect
                                 rect = when (corner) {
                                     0 -> Rect(min(p.x, rect.right - minSide), min(p.y, rect.bottom - minSide), rect.right, rect.bottom)
                                     1 -> Rect(rect.left, min(p.y, rect.bottom - minSide), max(p.x, rect.left + minSide), rect.bottom)
@@ -171,10 +183,11 @@ fun ImageCropper(
                                     else -> Rect(rect.left, rect.top, max(p.x, rect.left + minSide), max(p.y, rect.top + minSide))
                                 }
                                 customFrame = rect
-                                // Das Bild muss den Rahmen weiter ganz füllen.
+                                // Das Bild bleibt, wo es ist (es hängt an der Mitte des Rahmens), und muss den Rahmen weiter ganz füllen.
                                 val min = minScale(rect)
-                                if (scale != 0f && scale < min) scale = min
-                                offset = clamp(offset, if (scale == 0f) min else scale, rect)
+                                val current = if (scale == 0f) minScale(before) else scale
+                                scale = maxOf(current, min)
+                                offset = clamp(offset + (before.center - rect.center), scale, rect)
                                 change.consume()
                             }
                         }

@@ -506,11 +506,10 @@ private fun MaskedPreview(
         val brushPx = with(density) { brushDp.dp.toPx() }
         fun toImage(p: Offset) = Offset((p.x - left) / scale, (p.y - top) / scale)
         Box(Modifier.fillMaxSize()) {
-            Checkerboard(
-                Modifier
-                    .padding(start = with(density) { left.toDp() }, top = with(density) { top.toDp() })
-                    .size(with(density) { dw.toDp() }, with(density) { dh.toDp() }),
-            )
+            // Schachbrett genau unter dem Bild – im selben Koordinatensystem gezeichnet wie das Bild.
+            val light = MaterialTheme.colorScheme.surfaceContainerLow
+            val dark = MaterialTheme.colorScheme.surfaceContainerHighest
+            Canvas(Modifier.fillMaxSize()) { checkerboard(Offset(left, top), androidx.compose.ui.geometry.Size(dw, dh), 12.dp.toPx(), light, dark) }
             Canvas(
                 Modifier
                     .fillMaxSize()

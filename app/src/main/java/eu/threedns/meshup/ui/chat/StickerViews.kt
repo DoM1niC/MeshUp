@@ -30,7 +30,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -269,8 +268,9 @@ internal fun StickerSheet(message: MessageEntity, file: FileStatus?, onDismiss: 
                 Text(pack, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
             }
             Spacer(Modifier.height(16.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilledTonalButton(
+                    modifier = Modifier.fillMaxWidth(),
                     enabled = ready,
                     onClick = {
                         scope.launch {
@@ -283,7 +283,7 @@ internal fun StickerSheet(message: MessageEntity, file: FileStatus?, onDismiss: 
                     Spacer(Modifier.width(8.dp))
                     Text(stringResource(if (favorite) R.string.sticker_unfavorite else R.string.sticker_favorite))
                 }
-                OutlinedButton(enabled = ready, onClick = { choosePack = true }) {
+                OutlinedButton(modifier = Modifier.fillMaxWidth(), enabled = ready, onClick = { choosePack = true }) {
                     Icon(Icons.Outlined.Folder, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(stringResource(R.string.sticker_to_pack))
@@ -325,25 +325,36 @@ internal fun StickerPackChooser(onDismiss: () -> Unit, onPick: (packId: String?,
         text = {
             LazyColumn {
                 items(library.packs, key = { it.pack.id }) { p ->
-                    ListItem(
-                        headlineContent = { Text(p.pack.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        supportingContent = { Text(stringResource(R.string.sticker_pack_count, p.stickers.size)) },
-                        leadingContent = { Icon(Icons.Outlined.Folder, null) },
-                        modifier = Modifier.clickable { onPick(p.pack.id, null) },
-                    )
+                    PackRow(Icons.Outlined.Folder, p.pack.name, stringResource(R.string.sticker_pack_count, p.stickers.size)) { onPick(p.pack.id, null) }
                 }
                 item {
-                    ListItem(
-                        headlineContent = { Text(stringResource(R.string.sticker_pack_new)) },
-                        leadingContent = { Icon(Icons.Outlined.Add, null) },
-                        modifier = Modifier.clickable { naming = true },
-                    )
+                    PackRow(Icons.Outlined.Add, stringResource(R.string.sticker_pack_new), null) { naming = true }
                 }
             }
         },
         confirmButton = {},
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.sticker_cancel)) } },
     )
+}
+
+/** Zeile der Paketwahl: Symbol, Name, darunter etwa die Zahl der Sticker. */
+@Composable
+private fun PackRow(icon: ImageVector, title: String, subtitle: String?, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 16.sp)
+            if (subtitle != null) Text(subtitle, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
 }
 
 /** Name eines Pakets eingeben (neu bzw. umbenennen). */
@@ -405,18 +416,24 @@ internal val StickerIcon: ImageVector by lazy {
 internal fun Checkerboard(modifier: Modifier = Modifier, cell: Dp = 12.dp) {
     val dark = MaterialTheme.colorScheme.surfaceContainerHighest
     val light = MaterialTheme.colorScheme.surfaceContainerLow
-    Canvas(modifier) {
-        val c = cell.toPx()
-        drawRect(light)
-        var y = 0
-        while (y * c < size.height) {
-            var x = 0
-            while (x * c < size.width) {
-                if ((x + y) % 2 == 0) drawRect(dark, Offset(x * c, y * c), Size(c, c))
-                x++
+    Canvas(modifier) { checkerboard(Offset.Zero, size, cell.toPx(), light, dark) }
+}
+
+/** Schachbrett im Rechteck [topLeft]/[area] – im selben Koordinatensystem wie das Bild darüber gezeichnet. */
+internal fun androidx.compose.ui.graphics.drawscope.DrawScope.checkerboard(topLeft: Offset, area: Size, cell: Float, light: Color, dark: Color) {
+    drawRect(light, topLeft, area)
+    var y = 0
+    while (y * cell < area.height) {
+        var x = 0
+        while (x * cell < area.width) {
+            if ((x + y) % 2 == 0) {
+                val w = minOf(cell, area.width - x * cell)
+                val h = minOf(cell, area.height - y * cell)
+                drawRect(dark, Offset(topLeft.x + x * cell, topLeft.y + y * cell), Size(w, h))
             }
-            y++
+            x++
         }
+        y++
     }
 }
 

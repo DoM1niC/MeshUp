@@ -398,7 +398,8 @@ class Notifier(
      */
     private suspend fun notificationImage(m: MessageEntity): NotificationImages.Image? = withContext(Dispatchers.IO) {
         // Sticker: nur „😀 Sticker“ – das durchsichtige Bild würde in der Benachrichtigung schwarz hinterlegt.
-        val source = if (m.sticker != null) null else when (m.kind) {
+        if (m.sticker != null) return@withContext null
+        val source = when (m.kind) {
             MessageKind.IMAGE -> m.mediaPath
             MessageKind.FILE -> {
                 val f = m.fileId?.let { db.files().get(it) }
