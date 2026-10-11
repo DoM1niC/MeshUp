@@ -27,7 +27,7 @@ import kotlinx.coroutines.launch
 /**
  * Mehrgeräte Phase 4: Zustand der eigenen Geräte abgleichen (Design „Wird abgeglichen“) – Lesestand, „abgespielt“ und
  * „Einmal ansehen“ geöffnet (Benachrichtigungen verschwinden überall), Kontakte samt Alias und Blockierung, angeheftet,
- * stumm, Favorit, geleert und gelöscht, Konto-Einstellungen ([AccountSync]), Profil, Status und die Häkchen eigener
+ * stumm, Favorit, gesperrt (ohne den Geheimcode), geleert und gelöscht, Konto-Einstellungen ([AccountSync]), Profil, Status und die Häkchen eigener
  * Nachrichten. Die Anrufliste meldet der CallManager des Geräts, das den Anruf geführt hat (call.OwnCalls, Phase 6). Ausgehend schickt es kleine Ereignisse im Abgleich-Kanal ([Payload.Own], über data.Outbox), eingehend
  * übernimmt es sie (aufgerufen von [OwnSync], nur von Geräten der eigenen aktuellen Liste).
  *
@@ -112,18 +112,24 @@ class OwnState(
     }
 
     /**
-     * Angeheftet, stumm oder Favorit hier umgeschaltet. Netz-Chats: Angeheftet und stumm hält die Bridge auf allen eigenen
-     * Geräten gleich (NetChat); der Favorit ist eine MeshUp-Einstellung und geht wie bei jedem Chat mit.
+     * Angeheftet, stumm, Favorit oder gesperrt hier umgeschaltet. Netz-Chats: Angeheftet und stumm hält die Bridge auf allen
+     * eigenen Geräten gleich (NetChat); Favorit und Sperre sind MeshUp-Einstellungen und gehen wie bei jedem Chat mit.
      */
-    suspend fun chatChanged(conversationId: String, pinned: Boolean? = null, muted: Boolean? = null, favorite: Boolean? = null) {
+    suspend fun chatChanged(
+        conversationId: String,
+        pinned: Boolean? = null,
+        muted: Boolean? = null,
+        favorite: Boolean? = null,
+        locked: Boolean? = null,
+    ) {
         if (!hasOthers()) return
         val conv = conversations.get(conversationId) ?: return
         if (conv.type == ConversationType.NETWORK) {
-            if (favorite != null) send(conv.id, events.chat(conv.id, favorite = favorite))
+            if (favorite != null || locked != null) send(conv.id, events.chat(conv.id, favorite = favorite, locked = locked))
             return
         }
         val chat = syncChatOf(conv) ?: return
-        send(chat, events.chat(chat, pinned = pinned, muted = muted, favorite = favorite))
+        send(chat, events.chat(chat, pinned = pinned, muted = muted, favorite = favorite, locked = locked))
     }
 
     /** Chat hier geleert bzw. gelöscht; [upTo] = neueste Nachricht, die auch die anderen Geräte haben, vor dem Leeren. */
@@ -348,14 +354,15 @@ class OwnState(
         Log.i(TAG, "Kontakt ${key.take(8)} von einem anderen Gerät: ${update.items.joinToString { it.substringAfterLast(':') }}")
     }
 
-    /** Chat anderswo angeheftet, stummgeschaltet, als Favorit markiert, geleert oder gelöscht. */
+    /** Chat anderswo angeheftet, stummgeschaltet, als Favorit markiert, gesperrt, geleert oder gelöscht. */
     suspend fun applyChat(e: Payload.OwnChat) {
         val onlyFlags = e.cleared <= 0
-        // Netz-Chat: nur der Favorit (angeheftet und stumm kommen von der Bridge, geleert wird dort nichts).
+        // Netz-Chat: nur Favorit und Sperre (angeheftet und stumm kommen von der Bridge, geleert wird dort nichts).
         if (eu.threedns.meshup.networks.NetIds.isExternal(e.chat)) {
             val conv = conversations.get(e.chat)?.takeIf { it.type == ConversationType.NETWORK } ?: return
             val update = OwnStateRules.chatUpdate(e.copy(pinned = null, muted = null, cleared = 0), clocks) ?: return
             update.favorite?.let { conversations.setFavorite(conv.id, it) }
+            update.locked?.let { applyLocked(conv.id, it) }
             clocks.set(update.items, e.at)
             return
         }
@@ -364,9 +371,16 @@ class OwnState(
         update.pinned?.let { conversations.setPinned(conv.id, it) }
         update.muted?.let { conversations.setMuted(conv.id, it) }
         update.favorite?.let { conversations.setFavorite(conv.id, it) }
+        update.locked?.let { applyLocked(conv.id, it) }
         clocks.set(update.items, e.at)
         if (update.clear) clearUpTo(conv, e, update.delete)
         Log.i(TAG, "Chat ${conv.id.take(8)} von einem anderen Gerät: ${update.items.joinToString { it.substringAfterLast(':') }}${if (update.delete) " (gelöscht)" else ""}")
+    }
+
+    /** Anderswo gesperrt bzw. entsperrt: Benachrichtigungen des Chats passen sich an (data.ChatLocks). */
+    private suspend fun applyLocked(conversationId: String, locked: Boolean) {
+        conversations.setLocked(conversationId, locked)
+        notifier.onChatLockChanged(conversationId, locked)
     }
 
     /**

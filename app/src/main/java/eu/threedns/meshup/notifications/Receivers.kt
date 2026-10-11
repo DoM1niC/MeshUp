@@ -50,6 +50,11 @@ class NotificationActionReceiver : BroadcastReceiver() {
         val pending = goAsync()
         container.appScope.launch {
             try {
+                // Inzwischen gesperrt (eine Benachrichtigung von vorher): weder antworten noch als gelesen markieren.
+                if (container.db.conversations().isLocked(conversationId) == true && intent.action != ACTION_REACTION_SEEN) {
+                    container.notifier.cancelConversation(conversationId)
+                    return@launch
+                }
                 when (intent.action) {
                     ACTION_REPLY -> {
                         val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(Notifier.KEY_REPLY)?.toString()

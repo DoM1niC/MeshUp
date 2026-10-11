@@ -594,7 +594,8 @@ sealed class Payload {
      * Mehrgeräte Phase 4, nur in [Own]: Chat [chat] (Konto im Einzelchat bzw. Gruppen-ID) anderswo geändert – [pinned]
      * angeheftet, [muted] stumm, [favorite] Favorit (nur die gesetzten). [cleared] > 0: geleert (Uhr des Geräts), und zwar
      * bis einschließlich Nachricht [upTo] – Neueres bleibt; [deleted]: zugleich gelöscht (verschwindet, wenn danach nichts
-     * mehr darin steht). Entwürfe gleichen sich nicht ab.
+     * mehr darin steht). Entwürfe gleichen sich nicht ab. [locked]: gesperrt (data.ChatLocks) – ältere Versionen überlesen es;
+     * der Geheimcode zum Ausblenden bleibt auf jedem Gerät für sich.
      */
     @Serializable
     @SerialName("own-chat")
@@ -607,6 +608,7 @@ sealed class Payload {
         val cleared: Long = 0,
         val upTo: String? = null,
         val deleted: Boolean = false,
+        val locked: Boolean? = null,
     ) : Payload()
 
     /** Mehrgeräte Phase 4, nur in [Own]: geänderte Konto-Einstellungen (data.AccountSync), je Eintrag mit eigener Uhr. */

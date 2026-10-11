@@ -194,6 +194,10 @@ class AppContainer(val app: Application) {
      */
     val ownState = eu.threedns.meshup.data.OwnState(db, repository, stories, settings, media, outbox, notifier, deviceLists, appScope)
 
+    /** Chats sperren (gleicht sich mit den eigenen Handys ab) und eigener Hintergrund je Chat (nur auf diesem Gerät). */
+    val chatLocks = eu.threedns.meshup.data.ChatLocks(app, db, notifier, appScope) { ownState }
+    val chatWallpapers = eu.threedns.meshup.data.ChatWallpapers(app, db, appScope)
+
     /**
      * Mehrgeräte Phase 7: anonyme Gruppen auf allen eigenen Geräten – ein Pseudonym geht nur über eine direkte Verbindung an
      * die anderen eigenen Geräte ([pseudonymDevices]); danach reichen sie einander weiter, was an P ging ([pseudonymFanout]).
@@ -588,6 +592,8 @@ class AppContainer(val app: Application) {
             // Kopien geplanter Fotos, Videos und Dateien, zu denen es keine geplante Nachricht mehr gibt (Chat gelöscht, beim
             // Kopieren beendet, Teil zum „Erneut senden“ aufgehoben).
             runCatching { scheduler.sweepFiles() }.onFailure { Log.w("MeshUp", "Kopien geplanter Medien", it) }
+            // Hintergründe gelöschter Chats und Bilder ohne Zeile (etwa nach einem Wiederherstellen).
+            chatWallpapers.cleanUp()
             var first = true
             while (true) {
                 runCatching { repository.deleteExpired() }.onFailure { Log.w("MeshUp", "Aufräumen abgelaufener Nachrichten", it) }

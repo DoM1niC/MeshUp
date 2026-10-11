@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Chats sperren (data.ChatLocks, ui.chatlock) -->
+    <string name="chatlock_title">Chat sperren</string>
+    <string name="chatlock_subtitle">Steht dann nicht mehr in der Chatliste und öffnet sich nur mit Fingerabdruck oder Displaysperre</string>
+    <string name="chatlock_locked_chats">Gesperrte Chats</string>
+    <string name="chatlock_locked_chat">Gesperrter Chat</string>
+    <string name="chatlock_prompt_lock">Chat sperren</string>
+    <string name="chatlock_prompt_unlock">Gesperrte Chats öffnen</string>
+    <string name="chatlock_no_device_lock">Gesperrte Chats öffnen sich nur mit Fingerabdruck, Gesicht oder Displaysperre. Richte zuerst in den Android-Einstellungen eine Displaysperre ein (PIN, Muster, Passwort oder Fingerabdruck).</string>
+    <string name="chatlock_gate_title">Dieser Chat ist gesperrt</string>
+    <string name="chatlock_gate_text">Mit Fingerabdruck, Gesicht oder Displaysperre öffnest du ihn – und alle anderen gesperrten Chats, bis du MeshUp verlässt.</string>
+    <string name="chatlock_locked_hint">Chat gesperrt – du findest ihn unter „Gesperrte Chats“ oben in der Chatliste.</string>
+    <string name="chatlock_picker_show">Gesperrte Chats zeigen</string>
+    <string name="chatlock_lock_now">Jetzt sperren</string>
+    <plurals name="chatlock_lock_chats">
+        <item quantity="one">Chat sperren</item>
+        <item quantity="other">Chats sperren</item>
+    </plurals>
+    <plurals name="chatlock_unlock_chats">
+        <item quantity="one">Chat entsperren</item>
+        <item quantity="other">Chats entsperren</item>
+    </plurals>
+    <plurals name="chatlock_locked_done">
+        <item quantity="one">Chat gesperrt – oben unter „Gesperrte Chats“</item>
+        <item quantity="other">%d Chats gesperrt – oben unter „Gesperrte Chats“</item>
+    </plurals>
+    <plurals name="chatlock_unlocked_done">
+        <item quantity="one">Chat entsperrt</item>
+        <item quantity="other">%d Chats entsperrt</item>
+    </plurals>
+    <string name="chatlock_empty_title">Keine gesperrten Chats</string>
+    <string name="chatlock_empty_text">Halte einen Chat in der Chatliste gedrückt und wähle im Menü „Chat sperren“ – oder schalte „Chat sperren“ in der Chat- bzw. Gruppeninfo ein.</string>
+
+    <!-- Einstellungen der Chatsperre (Liste „Gesperrte Chats“) -->
+    <string name="chatlock_settings">Chatsperre</string>
+    <string name="chatlock_settings_footer">Gesperrt ist ein Chat auf all deinen Handys. Geheimcode und „Ausblenden“ gelten nur auf diesem Handy und kommen nicht ins Backup. Verknüpfte Computer zeigen gesperrte Chats nicht.</string>
+    <string name="chatlock_hide">Gesperrte Chats ausblenden</string>
+    <string name="chatlock_hide_summary">„Gesperrte Chats“ verschwindet aus der Chatliste – du öffnest sie, indem du deinen Geheimcode in die Suche tippst</string>
+    <string name="chatlock_code">Geheimcode</string>
+    <string name="chatlock_code_repeat">Geheimcode wiederholen</string>
+    <string name="chatlock_code_set">Geheimcode festlegen</string>
+    <string name="chatlock_code_change">Geheimcode ändern</string>
+    <string name="chatlock_code_summary">Wörter oder Emojis, mindestens 4 Zeichen</string>
+    <string name="chatlock_code_hint">Tippst du den Code in die Suche der Chatliste, erscheinen deine gesperrten Chats. Mindestens %1$d Zeichen, Groß- und Kleinschreibung zählt nicht. Gespeichert wird nur ein Hash.</string>
+    <string name="chatlock_code_too_short">Mindestens %1$d Zeichen</string>
+    <string name="chatlock_code_mismatch">Die beiden Eingaben stimmen nicht überein</string>
+    <string name="chatlock_code_save">Speichern</string>
+    <string name="chatlock_code_saved">Geheimcode gespeichert – gesperrte Chats sind jetzt ausgeblendet</string>
+    <string name="chatlock_code_remove">Geheimcode entfernen</string>
+    <string name="chatlock_code_remove_summary">„Gesperrte Chats“ steht dann wieder oben in der Chatliste</string>
+    <string name="chatlock_code_removed">Geheimcode entfernt</string>
+
+    <!-- Einstellungen → Datenschutz -->
+    <string name="chatlock_privacy_summary">Gesperrte Chats öffnen, ausblenden, Geheimcode</string>
+
+    <!-- Benachrichtigung und Shortcuts gesperrter Chats -->
+    <string name="chatlock_notification_one">Neue Nachricht</string>
+    <string name="chatlock_shortcut_disabled">Chat gesperrt</string>
+
+    <!-- Hintergrund je Chat (data.ChatWallpapers, ui.chat.ChatWallpaperScreen) -->
+    <string name="chatwp_title">Hintergrund</string>
+    <string name="chatwp_summary_default">Standard</string>
+    <string name="chatwp_summary_image">Eigenes Bild</string>
+    <string name="chatwp_summary_color">Eigene Farbe</string>
+    <string name="chatwp_summary_custom">Angepasst</string>
+    <string name="chatwp_use_default">Standard verwenden</string>
+    <string name="chatwp_color">Farbe</string>
+    <string name="chatwp_color_theme">Farbe des Designs</string>
+    <string name="chatwp_note">Gilt nur für diesen Chat und nur auf diesem Gerät. „Standard verwenden“ nimmt wieder den Chat-Hintergrund aus Einstellungen → Darstellung.</string>
+</resources>

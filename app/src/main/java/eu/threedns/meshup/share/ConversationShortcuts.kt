@@ -62,12 +62,14 @@ object ShortcutPicks {
     /**
      * Darf dieser Chat als Shortcut, in Direct Share oder in Widgets erscheinen? Nie: Pseudonym-Chats
      * (anonyme Gruppen – sie dürfen nicht mit der echten Identität verknüpft sichtbar werden),
-     * blockierte Kontakte und Gruppen, die man verlassen hat. Netz-Gruppen (Netz-Chat ohne Gegenüber) wie Gruppen.
+     * gesperrte Chats (data.ChatLocks), blockierte Kontakte und Gruppen, die man verlassen hat. Netz-Gruppen (Netz-Chat ohne
+     * Gegenüber) wie Gruppen.
      */
     fun eligible(row: ChatListRow, blocked: Set<String>): Boolean = eligible(row.conversation, blocked)
 
     fun eligible(c: ConversationEntity, blocked: Set<String>): Boolean = when {
         c.selfKey != null -> false
+        c.locked -> false
         c.type == ConversationType.GROUP -> c.active
         c.type == ConversationType.NETWORK && c.peerKey == null -> c.active
         else -> c.peerKey != null && c.peerKey !in blocked
@@ -134,6 +136,7 @@ class ConversationShortcuts(
                     picks = ShortcutPicks.pickBy(rows, blocked, LIMIT) { it.conversation }.map { row -> specOf(row.conversation, row.peer()) },
                     all = rows.mapTo(HashSet()) { it.conversation.id },
                     ineligible = rows.filter { !ShortcutPicks.eligible(it.conversation, blocked) }.mapTo(HashSet()) { it.conversation.id },
+                    locked = rows.filter { it.conversation.locked }.mapTo(HashSet()) { it.conversation.id },
                 )
             }
                 .distinctUntilChanged()
@@ -144,7 +147,7 @@ class ConversationShortcuts(
         }
     }
 
-    private data class Snapshot(val picks: List<ShortcutSpec>, val all: Set<String>, val ineligible: Set<String>)
+    private data class Snapshot(val picks: List<ShortcutSpec>, val all: Set<String>, val ineligible: Set<String>, val locked: Set<String> = emptySet())
 
     private class Peer(val name: String, val avatarPath: String?)
 
@@ -207,12 +210,20 @@ class ConversationShortcuts(
             ShortcutManagerCompat.disableShortcuts(context, gone, Strings.get(R.string.share_shortcut_chat_deleted))
             gone.forEach { published.remove(it) }
         }
-        // Blockiert, Pseudonym, Gruppe verlassen: nicht mehr anbieten.
+        // Blockiert, Pseudonym, Gruppe verlassen, gesperrt: nicht mehr anbieten.
         val hidden = existing.filter { conversationOf(it) in snapshot.ineligible }
         if (hidden.isNotEmpty()) {
             ShortcutManagerCompat.removeLongLivedShortcuts(context, hidden)
             hidden.forEach { published.remove(it) }
         }
+        // Gesperrt: Auf den Startbildschirm gezogene Shortcuts lassen sich nicht entfernen – sie verlieren Name und Bild und
+        // werden deaktiviert. Wird der Chat wieder entsperrt, gibt es sie mit Name und Bild zurück ([reviveDisabled]).
+        val locked = hidden.filter { conversationOf(it) in snapshot.locked }
+        if (locked.isNotEmpty()) {
+            runCatching { ShortcutManagerCompat.updateShortcuts(context, locked.map(::neutral)) }
+            ShortcutManagerCompat.disableShortcuts(context, locked, Strings.get(R.string.chatlock_shortcut_disabled))
+        }
+        reviveDisabled(snapshot)
         // Aus einer Zwischenversion: Unterhaltungs-Shortcuts der Benachrichtigungen mit der Chat-ID ohne
         // Präfix – sonst stünde ein Chat doppelt im Teilen-Menü und am App-Symbol.
         val legacy = ShortcutManagerCompat.getShortcuts(context, ShortcutManagerCompat.FLAG_MATCH_DYNAMIC or ShortcutManagerCompat.FLAG_MATCH_CACHED)
@@ -268,9 +279,37 @@ class ConversationShortcuts(
         cleanIcons(keepIcons, chats)
     }
 
+    /** Neutraler Shortcut eines gesperrten Chats: „Gesperrter Chat“ mit dem App-Symbol, öffnet nur die App. */
+    private fun neutral(id: String): ShortcutInfoCompat =
+        ShortcutInfoCompat.Builder(context, id)
+            .setShortLabel(Strings.get(R.string.chatlock_locked_chat))
+            .setLongLabel(Strings.get(R.string.chatlock_locked_chat))
+            .setIntent(Intent(context, MainActivity::class.java).setAction(Intent.ACTION_MAIN))
+            .setIcon(IconCompat.createWithResource(context, R.mipmap.ic_launcher))
+            .build()
+
+    /**
+     * Deaktivierte Shortcuts (angeheftet: Chat gesperrt bzw. gelöscht) zu Chats, die es gibt und die wieder einen haben dürfen
+     * (etwa wieder entsperrt): mit Name und Bild zurück. Die der Auswahl schaltet [apply] ohnehin ein.
+     */
+    private suspend fun reviveDisabled(snapshot: Snapshot) {
+        val picks = snapshot.picks.mapTo(HashSet()) { it.id }
+        val disabled = ShortcutManagerCompat.getShortcuts(context, ALL_FLAGS)
+            .filter { it.id.startsWith(PREFIX) && !it.isEnabled && it.id !in picks }
+            .map { it.id }
+            .distinct()
+            .filter { id -> conversationOf(id).let { it in snapshot.all && it !in snapshot.ineligible } }
+        if (disabled.isEmpty()) return
+        val infos = disabled.mapNotNull { id -> conversationOf(id)?.let { db.conversations().get(it) }?.let { currentSpec(it) } }
+            .map { spec -> build(spec, rankOf(published[spec.id])) }
+        if (infos.isEmpty()) return
+        ShortcutManagerCompat.enableShortcuts(context, infos)
+        runCatching { ShortcutManagerCompat.updateShortcuts(context, infos) }
+    }
+
     /** Wie der Shortcut von [conv] jetzt aussähe; null, wenn der Chat keinen (mehr) haben soll. */
     private suspend fun currentSpec(conv: ConversationEntity): ShortcutSpec? {
-        if (conv.selfKey != null || (conv.type == ConversationType.GROUP && !conv.active)) return null
+        if (conv.selfKey != null || conv.locked || (conv.type == ConversationType.GROUP && !conv.active)) return null
         val contact = conv.peerKey?.let { db.contacts().get(it) }
         if (conv.type == ConversationType.DIRECT && (conv.peerKey == null || contact?.blocked == true)) return null
         val ext = conv.peerKey?.takeIf { eu.threedns.meshup.networks.NetIds.isExternal(it) }?.let { db.net().extContact(it) }

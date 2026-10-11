@@ -175,6 +175,8 @@ class LiveLocationService : LifecycleService() {
     private suspend fun chatName(conversationId: String): String {
         val repo = (application as MeshUpApp).container.repository
         val conv = repo.getConversation(conversationId)
+        // Gesperrter Chat (data.ChatLocks): Die Benachrichtigung bleibt sichtbar – ohne seinen Namen.
+        if (conv?.locked == true) return eu.threedns.meshup.util.Strings.get(eu.threedns.meshup.R.string.chatlock_locked_chat)
         val peer = conv?.peerKey ?: conversationId.takeIf { conv?.type == eu.threedns.meshup.data.db.ConversationType.DIRECT || conv == null }
         return conv?.title?.takeIf { it.isNotBlank() && peer == null } ?: peer?.let { repo.displayName(it) } ?: conv?.title.orEmpty()
     }

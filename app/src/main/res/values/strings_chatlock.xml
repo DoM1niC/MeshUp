@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Chats sperren (data.ChatLocks, ui.chatlock) -->
+    <string name="chatlock_title">Lock chat</string>
+    <string name="chatlock_subtitle">Hides it from the chat list – it only opens with your fingerprint or screen lock</string>
+    <string name="chatlock_locked_chats">Locked chats</string>
+    <string name="chatlock_locked_chat">Locked chat</string>
+    <string name="chatlock_prompt_lock">Lock chat</string>
+    <string name="chatlock_prompt_unlock">Open locked chats</string>
+    <string name="chatlock_no_device_lock">Locked chats only open with your fingerprint, face or screen lock. Set up a screen lock in Android settings first (PIN, pattern, password or fingerprint).</string>
+    <string name="chatlock_gate_title">This chat is locked</string>
+    <string name="chatlock_gate_text">Unlock it with your fingerprint, face or screen lock – this also opens your other locked chats until you leave MeshUp.</string>
+    <string name="chatlock_locked_hint">Chat locked – you’ll find it under “Locked chats” at the top of your chat list.</string>
+    <string name="chatlock_picker_show">Show locked chats</string>
+    <string name="chatlock_lock_now">Lock now</string>
+    <plurals name="chatlock_lock_chats">
+        <item quantity="one">Lock chat</item>
+        <item quantity="other">Lock chats</item>
+    </plurals>
+    <plurals name="chatlock_unlock_chats">
+        <item quantity="one">Unlock chat</item>
+        <item quantity="other">Unlock chats</item>
+    </plurals>
+    <plurals name="chatlock_locked_done">
+        <item quantity="one">Chat locked – find it under “Locked chats” at the top</item>
+        <item quantity="other">%d chats locked – find them under “Locked chats” at the top</item>
+    </plurals>
+    <plurals name="chatlock_unlocked_done">
+        <item quantity="one">Chat unlocked</item>
+        <item quantity="other">%d chats unlocked</item>
+    </plurals>
+    <string name="chatlock_empty_title">No locked chats</string>
+    <string name="chatlock_empty_text">Long-press a chat in your chat list and choose “Lock chat” from the menu – or turn on “Lock chat” in the chat or group info.</string>
+
+    <!-- Einstellungen der Chatsperre (Liste „Gesperrte Chats“) -->
+    <string name="chatlock_settings">Chat lock</string>
+    <string name="chatlock_settings_footer">A locked chat is locked on all your phones. The secret code and “Hide” only apply to this phone and are not included in backups. Linked computers don’t show locked chats.</string>
+    <string name="chatlock_hide">Hide locked chats</string>
+    <string name="chatlock_hide_summary">“Locked chats” disappears from your chat list – open them by typing your secret code into the search</string>
+    <string name="chatlock_code">Secret code</string>
+    <string name="chatlock_code_repeat">Repeat secret code</string>
+    <string name="chatlock_code_set">Set secret code</string>
+    <string name="chatlock_code_change">Change secret code</string>
+    <string name="chatlock_code_summary">Words or emoji, at least 4 characters</string>
+    <string name="chatlock_code_hint">Type the code into the search of your chat list to show your locked chats. At least %1$d characters, not case-sensitive. Only a hash is stored.</string>
+    <string name="chatlock_code_too_short">At least %1$d characters</string>
+    <string name="chatlock_code_mismatch">The two entries don’t match</string>
+    <string name="chatlock_code_save">Save</string>
+    <string name="chatlock_code_saved">Secret code saved – locked chats are now hidden</string>
+    <string name="chatlock_code_remove">Remove secret code</string>
+    <string name="chatlock_code_remove_summary">“Locked chats” shows at the top of your chat list again</string>
+    <string name="chatlock_code_removed">Secret code removed</string>
+
+    <!-- Einstellungen → Datenschutz -->
+    <string name="chatlock_privacy_summary">Open locked chats, hide them, secret code</string>
+
+    <!-- Benachrichtigung und Shortcuts gesperrter Chats -->
+    <string name="chatlock_notification_one">New message</string>
+    <string name="chatlock_shortcut_disabled">Chat locked</string>
+
+    <!-- Hintergrund je Chat (data.ChatWallpapers, ui.chat.ChatWallpaperScreen) -->
+    <string name="chatwp_title">Wallpaper</string>
+    <string name="chatwp_summary_default">Default</string>
+    <string name="chatwp_summary_image">Custom image</string>
+    <string name="chatwp_summary_color">Custom color</string>
+    <string name="chatwp_summary_custom">Customized</string>
+    <string name="chatwp_use_default">Use default</string>
+    <string name="chatwp_color">Color</string>
+    <string name="chatwp_color_theme">Theme color</string>
+    <string name="chatwp_note">Applies only to this chat and only on this device. “Use default” goes back to the chat wallpaper from Settings → Appearance.</string>
+</resources>

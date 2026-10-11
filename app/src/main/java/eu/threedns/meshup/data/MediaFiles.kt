@@ -89,15 +89,22 @@ class MediaFiles(private val context: Context) {
     /** Eigener Chat-Hintergrund (zugeschnitten); ersetzt den bisherigen. */
     fun saveWallpaper(cropped: Bitmap): String {
         val dir = File(context.filesDir, "wallpaper").apply { mkdirs() }
-        dir.listFiles()?.forEach { it.delete() }
+        // Nur Dateien: Der Ordner wallpaper/chats gehört den Hintergründen einzelner Chats (ChatWallpapers).
+        dir.listFiles()?.filter { it.isFile }?.forEach { it.delete() }
         val scaled = if (cropped.height > 2400) Bitmap.createScaledBitmap(cropped, cropped.width * 2400 / cropped.height, 2400, true) else cropped
         val file = File(dir, "wallpaper_${System.currentTimeMillis()}.jpg")
         file.writeBytes(scaled.toJpeg(88))
         return file.absolutePath
     }
 
+    /** Bild des Hintergrunds eines Chats ([name] aus ChatWallpaperEntity.image) löschen. */
+    fun deleteChatWallpaper(name: String) {
+        File(File(context.filesDir, ChatWallpapers.DIR), name).takeIf { it.name == name }?.delete()
+    }
+
+    /** Nur der eigene Hintergrund aus den Einstellungen – die Bilder einzelner Chats (wallpaper/chats, ChatWallpapers) bleiben. */
     fun deleteWallpaper() {
-        File(context.filesDir, "wallpaper").deleteRecursively()
+        File(context.filesDir, "wallpaper").listFiles()?.filter { it.isFile }?.forEach { it.delete() }
     }
 
     fun saveVoice(messageId: String, bytes: ByteArray): String {

@@ -83,6 +83,9 @@ class NetPicks(
  * Welche Chats und Kontakte in einer Auswahl stehen und in welcher Reihenfolge – für
  * „Weiterleiten an …“ und „Teilen mit …“. Rein, damit es prüfbar bleibt: Titel kommen über
  * [titleOf] (in der App aus der Chatliste, mit übersetztem „Gruppe“ als Rückfall).
+ *
+ * Gesperrte Chats (data.ChatLocks) fehlen, solange sie nicht entsperrt sind (`includeLocked`) – auch als Kontakt ohne Chat
+ * (der Einzelchat hat die ID des Kontakts) und als Kontakt im Netz (er hat ja einen Chat).
  */
 object ChatTargets {
     /** So viele letzte Chats stehen beim Teilen oben unter „Zuletzt“. */
@@ -111,12 +114,15 @@ object ChatTargets {
         recentLimit: Int = RECENT_LIMIT,
         broadcastLabel: String = groupLabel,
         net: NetPicks = NetPicks.NONE,
+        includeLocked: Boolean = false,
     ): List<TargetGroup> {
         val byKey = contacts.associateBy { it.key }
         val blocked = contacts.filter { it.blocked }.mapTo(HashSet()) { it.key }
+        val locked = lockedIds(chats, includeLocked)
         val rows = chats.filter { row ->
             val c = row.conversation
             when {
+                c.id in locked -> false
                 (c.type == ConversationType.GROUP || c.type == ConversationType.NETWORK) && !c.active -> false
                 c.type == ConversationType.DIRECT && c.peerKey in blocked -> false
                 c.selfKey != null && !allowAnonymous -> false
@@ -135,7 +141,7 @@ object ChatTargets {
         val broadcasts = others.filter { it.conversation.type == ConversationType.BROADCAST }
             .map(target)
             .sortedBy { it.title.lowercase() }
-        val savedOthers = contacts.filter { it.saved && !it.blocked && it.key !in recentIds && it.key !in net.bridges }
+        val savedOthers = contacts.filter { it.saved && !it.blocked && it.key !in recentIds && it.key !in net.bridges && it.key !in locked }
             .map { ChatTarget(it.key, it.displayName(), it.about, it.avatarPath, group = false) }
         val directOthers = others.filter { it.conversation.type == ConversationType.DIRECT }.map(target)
         val people = (savedOthers + directOthers).distinctBy { it.id }.sortedBy { it.title.lowercase() }
@@ -163,13 +169,16 @@ object ChatTargets {
         titleOf: (ChatListRow) -> String,
         broadcastLabel: String = groupLabel,
         net: NetPicks = NetPicks.NONE,
+        includeLocked: Boolean = false,
     ): List<TargetGroup> {
+        val locked = lockedIds(chats, includeLocked)
         val recent = chats
+            .filter { it.conversation.id !in locked }
             .filter { (it.conversation.type != ConversationType.GROUP && it.conversation.type != ConversationType.NETWORK) || it.conversation.active }
             .map { row -> targetOf(row, groupLabel, broadcastLabel, titleOf, net) { "" } }
         val chatIds = recent.mapTo(HashSet()) { it.id }
         val others = savedContacts
-            .filter { it.key !in chatIds && !it.blocked && it.key !in net.bridges }
+            .filter { it.key !in chatIds && !it.blocked && it.key !in net.bridges && it.key !in locked }
             .map { ChatTarget(it.key, it.displayName(), it.about, it.avatarPath, group = false) }
         return (
             listOf(TargetGroup(TargetSection.RECENT, recent), TargetGroup(TargetSection.CONTACTS, others)) +
@@ -191,21 +200,31 @@ object ChatTargets {
         titleOf: (ChatListRow) -> String,
         broadcastLabel: String = groupLabel,
         bridges: Set<String> = emptySet(),
+        includeLocked: Boolean = false,
     ): List<TargetGroup> {
         val blocked = savedContacts.filter { it.blocked }.mapTo(HashSet()) { it.key }
+        val locked = lockedIds(chats, includeLocked)
         val recent = chats
             .filter { row ->
                 val c = row.conversation
-                eu.threedns.meshup.data.SharedStories.canShareIn(c) &&
+                c.id !in locked &&
+                    eu.threedns.meshup.data.SharedStories.canShareIn(c) &&
                     !(c.type == ConversationType.DIRECT && (c.peerKey in blocked || c.peerKey in bridges))
             }
             .map { row -> targetOf(row, groupLabel, broadcastLabel, titleOf, NetPicks.NONE) { "" } }
         val chatIds = recent.mapTo(HashSet()) { it.id }
         val others = savedContacts
-            .filter { it.key !in chatIds && !it.blocked && it.key !in bridges }
+            .filter { it.key !in chatIds && !it.blocked && it.key !in bridges && it.key !in locked }
             .map { ChatTarget(it.key, it.displayName(), it.about, it.avatarPath, group = false) }
         return listOf(TargetGroup(TargetSection.RECENT, recent), TargetGroup(TargetSection.CONTACTS, others)).filtered(query)
     }
+
+    /** Gesperrte Chats unter [chats], die nicht in die Auswahl dürfen; leer mit [includeLocked] (gerade entsperrt). */
+    private fun lockedIds(chats: List<ChatListRow>, includeLocked: Boolean): Set<String> =
+        if (includeLocked) emptySet() else chats.filter { it.conversation.locked }.mapTo(HashSet()) { it.conversation.id }
+
+    /** Gibt es unter [chats] gesperrte, die die Auswahl gerade weglässt? Dann bietet sie „Gesperrte Chats zeigen“ an. */
+    fun hasLocked(chats: List<ChatListRow>): Boolean = chats.any { it.conversation.locked }
 
     /** Netz-Gruppe: Netz-Chat ohne Gegenüber (Einzelchats im Netz haben die x:-ID des Kontakts als peerKey). */
     private fun isNetGroup(row: ChatListRow) = row.conversation.type == ConversationType.NETWORK && row.conversation.peerKey == null

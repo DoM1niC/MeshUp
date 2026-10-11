@@ -266,8 +266,11 @@ interface ConversationDao {
     )
     fun observeShortcutRows(): Flow<List<ShortcutRow>>
 
-    /** Welche der Chats [ids] die Chatliste ([observeList]) zeigt – etwa für den Computer (Anrufliste, Medien eines Chats). */
-    @Query("SELECT c.id FROM conversations c WHERE c.id IN (:ids) AND (" + LISTED_CHAT + ")")
+    /**
+     * Welche der Chats [ids] die Chatliste ([observeList]) zeigt und nicht gesperrt sind (data.ChatLocks) – für den Computer
+     * (Anrufliste, Medien eines Chats), der gesperrte Chats nicht kennt.
+     */
+    @Query("SELECT c.id FROM conversations c WHERE c.id IN (:ids) AND c.locked = 0 AND (" + LISTED_CHAT + ")")
     suspend fun listedIds(ids: List<String>): List<String>
 
     @Query("SELECT * FROM conversations WHERE id = :id")
@@ -292,8 +295,24 @@ interface ConversationDao {
     )
     suspend fun unreadTotal(): Int
 
-    @Query("SELECT COUNT(*) FROM conversations WHERE unreadCount > 0")
+    /**
+     * Ungelesene, nicht gesperrte Chats (Zahl am Reiter „Chats“) – gesperrte zählen nur am Eintrag
+     * „Gesperrte Chats“, der nichts verrät, solange sie ausgeblendet sind.
+     */
+    @Query("SELECT COUNT(*) FROM conversations WHERE unreadCount > 0 AND locked = 0")
     fun observeUnreadChats(): Flow<Int>
+
+    /**
+     * Wie [unreadTotal], nur in gesperrten Chats – für die gemeinsame Benachrichtigung ohne Absender und Inhalt
+     * (notifications.LockedNotifications).
+     */
+    @Query(
+        """
+        SELECT COUNT(*) FROM conversations c CROSS JOIN messages m ON m.conversationId = c.id AND m.read = 0
+        WHERE c.locked = 1 AND c.muted = 0 AND m.outgoing = 0 AND m.deleted = 0 AND m.kind != 2
+        """,
+    )
+    suspend fun unreadLockedTotal(): Int
 
     @Upsert
     suspend fun upsert(conversation: ConversationEntity)
@@ -332,6 +351,29 @@ interface ConversationDao {
 
     @Query("UPDATE conversations SET favorite = :favorite WHERE id = :id")
     suspend fun setFavorite(id: String, favorite: Boolean)
+
+    // ---------------------------------------------------------------- Chats sperren (data.ChatLocks)
+
+    @Query("UPDATE conversations SET locked = :locked WHERE id = :id")
+    suspend fun setLocked(id: String, locked: Boolean)
+
+    /**
+     * Ist dieser Chat gesperrt? null = es gibt ihn (noch) nicht. Wer einen Chat zeigt oder aus der App hinausgibt (Export,
+     * Teilen, Computer), fragt hier – und lässt ihn vorher entsperren (data.ChatLocks.isLocked).
+     */
+    @Query("SELECT locked FROM conversations WHERE id = :id")
+    suspend fun isLocked(id: String): Boolean?
+
+    /** Wie [isLocked] als Flow – für die Sperre vor dem Chat (ui.chatlock.ChatLockGate). */
+    @Query("SELECT locked FROM conversations WHERE id = :id")
+    fun observeLocked(id: String): Flow<Boolean?>
+
+    /** IDs aller gesperrten Chats. */
+    @Query("SELECT id FROM conversations WHERE locked = 1")
+    suspend fun lockedIds(): List<String>
+
+    @Query("SELECT id FROM conversations WHERE locked = 1")
+    fun observeLockedIds(): Flow<List<String>>
 
     /** Gruppen, in denen [key] Mitglied ist (für „Gemeinsame Gruppen"). */
     @Query("SELECT c.* FROM conversations c INNER JOIN group_members m ON m.groupId = c.id WHERE m.memberKey = :key AND c.type = 1 AND c.active = 1 ORDER BY c.lastActivity DESC")
@@ -558,7 +600,7 @@ interface MessageDao {
     @Query("UPDATE messages SET starredAt = :at WHERE id IN (:ids)")
     suspend fun setStarred(ids: List<String>, at: Long)
 
-    /** Markierte Nachrichten aller Chats ([conversationId] null) oder eines Chats, neueste zuerst. */
+    /** Markierte Nachrichten aller Chats ([conversationId] null, ohne gesperrte) oder eines Chats, neueste zuerst. */
     @Query(
         """
         SELECT m.*,
@@ -575,6 +617,7 @@ interface MessageDao {
         LEFT JOIN contacts p ON p.`key` = c.peerKey
         LEFT JOIN files f ON f.fileId = m.fileId
         WHERE m.starredAt > 0 AND m.deleted = 0 AND (:conversationId IS NULL OR m.conversationId = :conversationId)
+          AND (:conversationId IS NOT NULL OR c.locked = 0)
         ORDER BY m.timestamp DESC
         """,
     )
@@ -825,8 +868,8 @@ interface MessageDao {
 
     /**
      * Live-Standorte aus allen Chats, die nach [since] noch liefen: eigene und solche, die andere
-     * mit mir geteilt haben. Ohne gelöschte, ohne blockierte Absender und ohne Gruppen, die man
-     * verlassen hat. Neueste Position zuerst.
+     * mit mir geteilt haben. Ohne gelöschte, ohne blockierte Absender, ohne Gruppen, die man
+     * verlassen hat, und ohne gesperrte Chats (data.ChatLocks). Neueste Position zuerst.
      */
     @Query(
         """
@@ -838,7 +881,7 @@ interface MessageDao {
         WHERE m.kind = 6 AND m.deleted = 0 AND m.liveUntil > :since
           AND m.latitude IS NOT NULL AND m.longitude IS NOT NULL
           AND (m.outgoing = 1 OR COALESCE(sc.blocked, 0) = 0)
-          AND (c.type = 0 OR c.active = 1)
+          AND (c.type = 0 OR c.active = 1) AND c.locked = 0
         ORDER BY m.locationUpdatedAt DESC
         """,
     )
@@ -909,6 +952,7 @@ interface MessageDao {
     @Query("SELECT COUNT(*) FROM messages WHERE conversationId = :conversationId AND timestamp > (SELECT timestamp FROM messages WHERE id = :id)")
     suspend fun newerThan(conversationId: String, id: String): Int
 
+    /** Suche in allen Chats außer den gesperrten (data.ChatLocks) – höchstens 100 Treffer, neueste zuerst. */
     @Query(
         """
         SELECT m.id, m.conversationId, m.text, m.kind, m.timestamp, m.outgoing, c.title, c.type, p.name AS peerName, p.alias AS peerAlias,
@@ -916,7 +960,7 @@ interface MessageDao {
         FROM messages m
         INNER JOIN conversations c ON c.id = m.conversationId
         LEFT JOIN contacts p ON p.`key` = c.peerKey
-        WHERE m.deleted = 0 AND """ + TEXT_MATCH + """
+        WHERE m.deleted = 0 AND c.locked = 0 AND """ + TEXT_MATCH + """
         ORDER BY m.timestamp DESC LIMIT 100
         """,
     )
@@ -924,7 +968,7 @@ interface MessageDao {
 
     /**
      * Fertige bzw. eigene .vcf- und .ics-Dateien (nach Endung bzw. Typ grob vorgewählt, bis [maxBytes]) – für die Suche
-     * nach den Namen bzw. dem Titel darin (data.CardFileSearch); [conversationId] null = alle Chats. Neueste zuerst.
+     * nach den Namen bzw. dem Titel darin (data.CardFileSearch); [conversationId] null = alle Chats außer den gesperrten. Neueste zuerst.
      */
     @Query(
         """
@@ -936,7 +980,7 @@ interface MessageDao {
         INNER JOIN conversations c ON c.id = m.conversationId
         LEFT JOIN contacts p ON p.`key` = c.peerKey
         WHERE m.deleted = 0 AND m.kind = 5 AND m.viewOnce = 0 AND (f.complete = 1 OR f.own = 1) AND f.size BETWEEN 1 AND :maxBytes
-          AND (:conversationId IS NULL OR m.conversationId = :conversationId)
+          AND (:conversationId IS NULL OR m.conversationId = :conversationId) AND (:conversationId IS NOT NULL OR c.locked = 0)
           AND (LOWER(f.name) LIKE '%.vcf' OR LOWER(f.name) LIKE '%.vcard' OR LOWER(f.name) LIKE '%.ics' OR LOWER(f.name) LIKE '%.ical'
             OR LOWER(f.name) LIKE '%.icalendar' OR LOWER(f.mime) LIKE '%vcard%' OR LOWER(f.mime) LIKE '%calendar%'
             OR LOWER(f.mime) LIKE '%ics%' OR LOWER(f.mime) LIKE 'text/directory%')

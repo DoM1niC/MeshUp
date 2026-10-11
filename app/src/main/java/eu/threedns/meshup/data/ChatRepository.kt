@@ -2547,6 +2547,11 @@ class ChatRepository(
             media.deleteAvatar(conversationId)
             media.deleteBanner(conversationId)
         }
+        // Eigener Hintergrund des Chats (data.ChatWallpapers): Zeile und Bild.
+        db.chatWallpapers().get(conversationId)?.let { w ->
+            db.chatWallpapers().delete(conversationId)
+            w.image?.let { media.deleteChatWallpaper(it) }
+        }
         if (sync) ownState?.chatCleared(conv, upTo, deleted = true)
     }
 

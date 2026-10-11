@@ -10,7 +10,7 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 
 /** Aktuelle Schemaversion – auch für die Kontoübertragung (neuere Backups ablehnen). */
-const val DB_VERSION = 38
+const val DB_VERSION = 41
 
 /**
  * 11 → 12: Likes für Status (story_views.liked und likedAt). Von Hand statt als AutoMigration: nur zwei
@@ -384,6 +384,23 @@ val MIGRATION_SCHEDULED_MEDIA = Migration(37, 38) { connection ->
     connection.execSQL("ALTER TABLE `scheduled_messages` ADD COLUMN `media` TEXT")
 }
 
+// ---------------------------------------------------------------- Chats sperren, Hintergrund je Chat
+// In sich geschlossener Block: 39 und 40 sind für parallele Zweige reserviert. Beim Zusammenführen nur die beiden Zahlen in
+// Migration(…) anpassen (ChatLockMigrationTest liest sie aus der Migration selbst).
+
+/**
+ * 38 → 41: Chats sperren und Hintergrund je Chat – conversations.locked (data.ChatLocks, Standard: nicht gesperrt) und die neue,
+ * leere Tabelle chat_wallpapers (data.ChatWallpapers). Nur eine neue Spalte und eine neue Tabelle, keine Daten
+ * (ChatLockMigrationTest vergleicht mit den Schema-Dateien).
+ */
+val MIGRATION_CHAT_LOCK = Migration(38, 41) { connection ->
+    connection.execSQL("ALTER TABLE `conversations` ADD COLUMN `locked` INTEGER NOT NULL DEFAULT 0")
+    connection.execSQL(
+        "CREATE TABLE IF NOT EXISTS `chat_wallpapers` (`conversationId` TEXT NOT NULL, `image` TEXT, `color` INTEGER, " +
+            "`pattern` INTEGER NOT NULL, `dim` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`conversationId`))",
+    )
+}
+
 @Database(
     entities = [
         ContactEntity::class,
@@ -422,6 +439,7 @@ val MIGRATION_SCHEDULED_MEDIA = Migration(37, 38) { connection ->
         ExtContactEntity::class,
         PeerNodesEntity::class,
         GroupTrustEntity::class,
+        ChatWallpaperEntity::class,
     ],
     version = DB_VERSION,
     exportSchema = true,
@@ -451,6 +469,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun pseudonymDevices(): PseudonymDeviceDao
     abstract fun net(): NetDao
     abstract fun peerNodes(): PeerNodeDao
+    abstract fun chatWallpapers(): ChatWallpaperDao
 
     /** „Chat exportieren“ und „Speicher verwalten“ (nur Abfragen, keine eigenen Tabellen). */
     abstract fun storage(): StorageDao
@@ -466,6 +485,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_NET_CHAT_STATE, MIGRATION_NET_MEMBER_JOINED, MIGRATION_STORY_NET_LINKS, MIGRATION_STORY_LINKS,
                     MIGRATION_VIDEO_NOTES, MIGRATION_MENTIONS, MIGRATION_NET_MEMBER_COUNT, MIGRATION_STORY_NO_SAVE, MIGRATION_STORY_MENTIONS,
                     MIGRATION_GIF, MIGRATION_PEER_NODES, MIGRATION_INDEXES, MIGRATION_GROUP_TRUST, MIGRATION_SCHEDULED_MEDIA,
+                    MIGRATION_CHAT_LOCK,
                 )
                 .build()
     }

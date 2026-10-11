@@ -118,6 +118,12 @@ data class ConversationEntity(
      * gekürzten Liste (höchstens 1000, Admins und Aktive zuerst). 0 = keine Angabe, dann zählt die Liste.
      */
     @ColumnInfo(defaultValue = "0") val netMemberCount: Int = 0,
+    /**
+     * Chat gesperrt („Chat sperren“ wie bei WhatsApp, data.ChatLocks): steht nicht in der Chatliste, sondern unter „Gesperrte
+     * Chats“, und öffnet sich erst nach Fingerabdruck, Gesicht bzw. Displaysperre. Gleicht sich mit den eigenen Handys ab
+     * (Payload.OwnChat.locked); verknüpfte Computer sehen solche Chats gar nicht.
+     */
+    @ColumnInfo(defaultValue = "0") val locked: Boolean = false,
 )
 
 /**
