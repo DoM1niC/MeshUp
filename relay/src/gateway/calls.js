@@ -36,8 +36,11 @@ const { CallLink, Kind } = require('./calllink');
  */
 const VIDEO_REALTIME_MAX = 96 * 1024;
 
-/** CallSignal-Typen und -Gründe (Payload.kt; 4–6 neu mit Stufe 3). */
-const Type = { OFFER: 1, RINGING: 2, ACCEPT: 3, REJECT: 4, END: 5, RESUME: 10 };
+/**
+ * CallSignal-Typen und -Gründe (Payload.kt; 4–6 neu mit Stufe 3). VIDEO_* (Wechsel zu Video mitten im Anruf, Feld upgrade)
+ * reicht das Gateway wie jedes Signal durch – ohne Netz-Chat über die Zuordnung (Gerät, Anruf); ohne Bridge überliest es sie.
+ */
+const Type = { OFFER: 1, RINGING: 2, ACCEPT: 3, REJECT: 4, END: 5, KEYFRAME: 8, RESUME: 10, VIDEO_REQUEST: 16, VIDEO_ACCEPT: 17, VIDEO_DECLINE: 18 };
 const Reason = { DECLINED: 0, BUSY: 1, ELSEWHERE: 2, DECLINED_ELSEWHERE: 3, NET_FAILED: 4, NET_UNAVAILABLE: 5, NO_ANSWER: 6 };
 
 /** So viele Zuordnungen (Gerät, Anruf) → Bridge merkt sich das Gateway (nur im Speicher). */

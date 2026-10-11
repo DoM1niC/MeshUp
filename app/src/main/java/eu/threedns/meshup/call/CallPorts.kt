@@ -150,6 +150,12 @@ interface CallPlatform {
     /** Ein kurzer Piepton, während die Verbindung wiederhergestellt wird. */
     fun reconnectBeep()
 
+    /**
+     * Das Gegenüber möchte zu Video wechseln: kurzer Anklopf-Ton im Gespräch und Vibrieren – die Anfrage kann schnell wieder
+     * weg sein (aus WhatsApp nach etwa 5 s).
+     */
+    fun videoRequestAlert() = Unit
+
     /** Ton des Anrufs (Mikrofon und Wiedergabe); null, wo es keinen gibt (Tests). */
     fun newAudio(send: (ByteArray) -> Unit): CallAudio?
 

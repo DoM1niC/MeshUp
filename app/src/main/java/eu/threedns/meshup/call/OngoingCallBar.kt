@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CallEnd
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.VideocamOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -117,6 +118,7 @@ fun OngoingCallScaffold(calls: CallManager, enabled: Boolean, content: @Composab
 @Composable
 private fun OngoingCallBar(s: CallState, calls: CallManager, onOpen: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
+    val context = LocalContext.current
     // Im hellen Design ein dunkleres Grün, damit die Schrift auf hellem Grund gut lesbar bleibt.
     val green = if (scheme.surface.luminance() < 0.5f) CallColors.accept else Color(0xFF008069)
     val now = rememberCallClock(s.connectedAt)
@@ -155,7 +157,24 @@ private fun OngoingCallBar(s: CallState, calls: CallManager, onOpen: () -> Unit)
             Text(s.name.ifBlank { "…" }, style = text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             Text(" – $status", style = text, maxLines = 1, softWrap = false)
         }
-        if (CallUiText.bannerCanHangUp(s)) {
+        if (CallUiText.bannerVideoRequest(s)) {
+            // Das Gegenüber möchte zu Video wechseln: gleich hier ablehnen bzw. wechseln (öffnet den Anruf mit Kamera).
+            BarButton(
+                icon = Icons.Filled.VideocamOff,
+                description = stringResource(R.string.call_video_switch_decline_desc),
+                background = scheme.onSurface.copy(alpha = 0.10f),
+                tint = scheme.onSurface,
+                onClick = { calls.answerVideoRequest(false) },
+            )
+            Spacer(Modifier.width(8.dp))
+            BarButton(
+                icon = Icons.Filled.Videocam,
+                description = stringResource(R.string.call_video_switch_accept_desc),
+                background = CallColors.accept,
+                tint = Color.White,
+                onClick = { context.startActivity(CallActivity.intent(context, CallActivity.ACTION_ACCEPT_VIDEO)) },
+            )
+        } else if (CallUiText.bannerCanHangUp(s)) {
             BarButton(
                 icon = Icons.Filled.CallEnd,
                 description = stringResource(if (s.phase == CallPhase.INCOMING) R.string.call_decline else R.string.call_hang_up),

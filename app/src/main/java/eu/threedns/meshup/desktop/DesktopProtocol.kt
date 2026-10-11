@@ -185,13 +185,20 @@ import kotlinx.serialization.json.JsonObject
  *     `{viewOnce, parts: [{kind, name, mime, size, caption}], thumbId}` und als `text` die erste Bildunterschrift;
  *     „scheduledEdit“ nimmt dafür `captions` (je Teil). Ältere Handys kennen „scheduleMedia“ nicht – der Computer bietet
  *     „Senden planen“ im Sendedialog erst ab dieser Stufe an (phonecompat.js, Funktion `scheduleMedia`).
+ * 32. Im laufenden Sprachanruf zu Video wechseln wie in der App ([DesktopVideoSwitch], call.CallUpgrade): Das Ereignis „call“
+ *     trägt `canVideo`, `videoHint`, `videoRequest` (`sent`/`received`) und `videoNotice`; `{t: "callVideoRequest", cancel?}`
+ *     fragt (im Gruppenanruf: Kamera an, das macht ohne Rückfrage einen Gruppen-Videoanruf) bzw. zieht zurück,
+ *     `{t: "callVideoAnswer", accept}` beantwortet die Anfrage des Gegenübers → `{}` – nur auf dem Computer, auf dem Ton und
+ *     Bild gerade laufen. Ältere Computer überlesen die Felder; nach dem Wechsel zeigen sie das Bild wie bei jedem Videoanruf
+ *     (`video` wird true), gefragt wird dann an der Anrufansicht des Handys. Ältere Handys: kein Knopf (phonecompat.js,
+ *     Funktion `videoSwitch`).
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 30
+    const val API_LEVEL = 32
     const val VERSION = 1
     const val CALLS = 1
 

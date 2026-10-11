@@ -1,6 +1,6 @@
 'use strict';
 /* global api, S, h, icon, t, toast, errorText, avatar, closeFloating, currentChat, overlayRoot, MeshCallAudio, MeshCallTones, MeshVideoCall, MeshLazy,
-   pauseVideos, canUse, lockTitle, MeshMotion */
+   pauseVideos, canUse, lockTitle, MeshMotion, MeshCallUpgrade */
 
 /*
  * Anrufe am Computer. Der Anruf läuft im CallManager des Handys (Signalisierung, Verbindung,
@@ -11,7 +11,8 @@
  *
  * Hier: Anrufknöpfe im Chatkopf samt Auswahl für Gruppenanrufe, „Beitreten“ bei einem laufenden
  * Gruppenanruf, die Anrufansicht (ganzes Fenster oder schmale Leiste oben) – im Gruppen-Videoanruf
- * ein Raster mit Kachel je Teilnehmer –, Bildschirm teilen und welche Geräte gerade laufen.
+ * ein Raster mit Kachel je Teilnehmer –, Bildschirm teilen und welche Geräte gerade laufen. Im
+ * Sprachanruf „Video“: Wechsel zu Video wie in der App (callupgrade.js, Stufe 32).
  */
 
 const CALL_ICONS = {
@@ -376,6 +377,60 @@ function transferCall() {
   callRpc('callTransfer');
 }
 
+// ------------------------------------------------------------------ Wechsel zu Video (Stufe 32, callupgrade.js)
+
+/** „Video“ im Sprachanruf: im 1:1-Anruf fragen (die eigene Kamera läuft als Vorschau), im Gruppenanruf Kamera an. */
+function requestVideoSwitch() {
+  if (!CALL.call?.here) return;
+  callRpc('callVideoRequest');
+}
+
+/** Eigene Anfrage zurückziehen – es bleibt beim Ton. */
+function cancelVideoSwitch() {
+  if (!CALL.call?.here) return;
+  callRpc('callVideoRequest', { cancel: true });
+}
+
+/** Anfrage des Gegenübers beantworten; angenommen läuft der Anruf mit Kamera weiter (ohne Erlaubnis ohne eigenes Bild). */
+function answerVideoSwitch(accept) {
+  if (!CALL.call?.here) return;
+  callRpc('callVideoAnswer', { accept: !!accept });
+}
+
+/** Knopf „Video“ im Sprachanruf (callupgrade.js: videoButton) – gesperrt erklärt er beim Klick, warum. */
+function videoSwitchControl(b) {
+  switch (b.kind) {
+    case 'request':
+      return callControl('video', t('call_video_switch'), requestVideoSwitch, 'video-switch');
+    case 'camera':
+      return callControl('videoOff', t('call_camera'), requestVideoSwitch, 'camera on');
+    case 'cancel':
+      return callControl('videoOff', t('call_video_cancel'), cancelVideoSwitch, 'camera on');
+    case 'accept':
+      return callControl('video', t('call_video_accept'), () => answerVideoSwitch(true), 'video-switch go');
+    default: {
+      const hint = b.hint || t('call_video_switch_unavailable');
+      return h('div', { class: 'call-ctl locked' }, h('button', { title: hint, 'aria-label': hint, onclick: () => toast(hint) }, callIcon('video')), h('span', {}, t('call_video_switch')));
+    }
+  }
+}
+
+/** „<Name> möchte zu einem Videoanruf wechseln“ mit „Ablehnen“ und „Wechseln“ über der Anrufansicht. */
+function videoRequestCard(c, subject) {
+  return h(
+    'div',
+    { class: 'call-vreq', role: 'alertdialog', 'aria-label': t('call_video_request_from', { name: subject.name }) },
+    h('span', { class: 'call-vreq-icon' }, callIcon('video')),
+    h('div', { class: 'call-vreq-text' }, t('call_video_request_from', { name: subject.name })),
+    h(
+      'div',
+      { class: 'call-vreq-btns' },
+      h('button', { class: 'decline', onclick: () => answerVideoSwitch(false) }, t('call_video_decline')),
+      h('button', { class: 'accept', onclick: () => answerVideoSwitch(true) }, t('call_video_accept')),
+    ),
+  );
+}
+
 /** Laufendem Gruppenanruf beitreten – ob mit Bild, sagt danach der Stand vom Handy (call.video). */
 async function joinCall(chat) {
   if (!chat?.groupCall || callBusy()) return;
@@ -591,6 +646,9 @@ function onCallUpdate(call) {
     const now = call?.participants?.find((x) => x.key === p.key);
     if ((!now || CALL_GONE.includes(now.state)) && callMediaReady()) MeshCallAudio.drop(p.key);
   }
+  // Wechsel zu Video abgelehnt bzw. ohne Antwort: kurzer Hinweis (nur, wo der Anruf läuft).
+  const notice = MeshCallUpgrade.newNotice(prev, call);
+  if (notice && call?.here) toast(notice);
   syncCallMedia();
   renderCall();
   refreshCallHead();
@@ -654,7 +712,8 @@ function syncCallMedia() {
  * Empfänger – im 1:1-Anruf die Gegenseite, im Gruppen-Videoanruf jeder, von dem „cv“ kommt.
  */
 function syncCallVideo(c) {
-  if (!c || !c.video) {
+  // Während meiner Anfrage, zu Video zu wechseln, läuft schon die Vorschau der Kamera (callupgrade.js) – gesendet wird erst danach.
+  if (!MeshCallUpgrade.wantsVideo(c)) {
     releaseCallVideo();
     return;
   }
@@ -675,7 +734,7 @@ function syncCallVideo(c) {
   // Kein Video über Bluetooth: Profil null (wie VideoProfile.forTransport in der App).
   v.sender.setProfile(c.profile);
   v.sender.setCamera(c.cameraOn && !videoBlocked(c));
-  v.sender.setSending(c.phase === 'connected' && !!c.profile && (c.cameraOn || sharing));
+  v.sender.setSending(MeshCallUpgrade.sending(c, sharing));
   // Wer seine Kamera ausschaltet (oder pausiert), beginnt danach neu mit einem Schlüsselbild.
   const people = c.participants || [];
   const cameras = new Set(c.group ? people.filter((p) => p.camera).map((p) => p.key) : c.remoteCamera && c.peerKey ? [c.peerKey] : []);
@@ -719,6 +778,11 @@ function onVideoError(kind) {
     return;
   }
   const c = CALL.call;
+  if (MeshCallUpgrade.waiting(c)) {
+    // Ohne Kamera keine Anfrage, zu Video zu wechseln.
+    cancelVideoSwitch();
+    return;
+  }
   if (c?.cameraOn) {
     c.cameraOn = false;
     syncCallMedia();
@@ -851,7 +915,8 @@ function callLayer() {
   const c = CALL.call;
   const subject = callSubject();
   const here = !!c && !!c.here && CALL_LIVE.includes(c.phase);
-  const videoHere = here && c.video && !c.group;
+  // Videoanruf hier – bzw. ich frage, ob wir zu Video wechseln: dann schon mit der Vorschau.
+  const videoHere = here && !c.group && MeshCallUpgrade.wantsVideo(c);
   const group = c ? !!c.group : CALL.pending.group;
   const groupVideo = here && c.video && group && c.phase !== 'incoming';
   const layer = h('div', { class: `call-layer${videoHere ? ' video' : ''}${group ? ' group' : ''}${groupVideo ? ' group-video' : ''}`, id: 'call-layer', role: 'dialog', 'aria-label': subject.name });
@@ -866,6 +931,7 @@ function callLayer() {
     c && c.phase !== 'ended' ? h('button', { class: 'call-icon-btn', title: t('call_minimize'), onclick: minimizeCall }, callIcon('minimize')) : null,
   );
   layer.append(head, callStage(c, subject, here, videoHere), h('div', { class: 'call-controls' }, callControls(c)));
+  if (MeshCallUpgrade.requestShown(c, canUse('videoSwitch'))) layer.append(videoRequestCard(c, subject));
   return layer;
 }
 
@@ -889,7 +955,8 @@ function callHero(c, subject, size = 160) {
   if (c && c.phase !== 'ended' && c.phase !== 'incoming' && !c.here) sub.push(elsewhereText(c));
   else if (viaText(c)) sub.push(viaText(c));
   else if (!c && CALL.pending?.netLabel) sub.push(t('call_via', { transport: CALL.pending.netLabel }));
-  const notice = c && c.video && !c.group && c.here && videoBlocked(c) && c.phase !== 'ended' ? t('call_bluetooth') : null;
+  let notice = c && c.video && !c.group && c.here && videoBlocked(c) && c.phase !== 'ended' ? t('call_bluetooth') : null;
+  if (MeshCallUpgrade.waiting(c) && c.here) notice = t('call_video_waiting', { name: subject.name });
   return h(
     'div',
     { class: 'call-hero' },
@@ -917,7 +984,7 @@ function callStage(c, subject, here, videoHere) {
   const info = h('div', { class: 'call-video-info' }, h('b', {}, subject.name), h('span', { class: 'call-status-text' }, callStatusText(c)));
   const placeholder = callHero(c, subject, 120);
   placeholder.classList.add('call-placeholder');
-  const remoteNote = c.phase === 'connected' && !c.remoteCamera ? h('div', { class: 'call-notice' }, t(c.remotePaused ? 'call_remote_paused' : 'call_remote_camera_off')) : null;
+  const remoteNote = c.video && c.phase === 'connected' && !c.remoteCamera ? h('div', { class: 'call-notice' }, t(c.remotePaused ? 'call_remote_paused' : 'call_remote_camera_off')) : null;
   if (remoteNote) placeholder.append(remoteNote);
   // Ohne geteilten Bildschirm kein Hinweis – leere Plätze heraus, append machte aus null sonst den Text „null“.
   stage.append(...[CALL.canvas, placeholder, info, preview('call-preview'), CALL.screen?.stream ? screenPill() : null].filter(Boolean));
@@ -1121,6 +1188,8 @@ function callControls(c) {
     return [callControl('computer', t('call_take'), takeCall, 'take', CALL.busy), callControl('callEnd', c.group ? t('call_leave') : t('call_hang_up'), hangUp, 'end')];
   }
   const out = [callControl(c.muted ? 'micOff' : 'mic', c.muted ? t('call_muted') : t('call_microphone'), toggleMute, c.muted ? 'on' : '')];
+  const switchButton = MeshCallUpgrade.videoButton(c, canUse('videoSwitch'));
+  if (switchButton) out.push(videoSwitchControl(switchButton));
   if (c.video) {
     // Beim Teilen zeigt der Kamera-Knopf, ob danach die Kamera wieder angeht.
     const sharing = !!CALL.screen?.stream;
@@ -1145,6 +1214,9 @@ function callBar() {
     text = [h('b', {}, subject.name), h('span', { class: 'call-status-text' }, callStatusText(c))];
     const answered = CALL.answered === c.id;
     actions = [pill(t('call_decline'), declineCall, 'danger', 'callEnd', answered), pill(t('call_accept'), () => acceptCall(true), 'accept', c.video ? 'video' : 'call', answered)];
+  } else if (MeshCallUpgrade.requestShown(c, canUse('videoSwitch'))) {
+    text = [h('b', {}, subject.name), h('span', {}, t('call_video_request_short'))];
+    actions = [pill(t('call_video_decline'), () => answerVideoSwitch(false), 'danger', 'videoOff'), pill(t('call_video_accept'), () => answerVideoSwitch(true), 'accept', 'video')];
   } else if (!c.here && c.phase !== 'ended') {
     text = [h('b', {}, elsewhereText(c)), h('span', {}, subject.name), h('span', { class: 'call-status-text' }, callStatusText(c))];
     actions = [pill(t('call_take'), takeCall, '', 'computer', CALL.busy), pill(c.group ? t('call_leave') : t('call_hang_up'), hangUp, 'danger', 'callEnd')];

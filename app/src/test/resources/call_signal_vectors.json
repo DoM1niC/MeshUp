@@ -1,5 +1,5 @@
 {
-  "comment": "Erzeugt von testdata/kotlin/SignalVectors.kt (testdata/gen-signal-vectors.sh) – nicht von Hand ändern. kotlin = kotlinx-serialization-cbor wie Codec.cbor der App; go = EncodeSignal der Bridge; kotlinReadsGo/oldAppReadsGo = was kotlinx aus go liest (mit bzw. ohne net), kotlinChecked = die dabei gelesene go-Kodierung.",
+  "comment": "Erzeugt von testdata/kotlin/SignalVectors.kt (testdata/gen-signal-vectors.sh) – nicht von Hand ändern. kotlin = kotlinx-serialization-cbor wie Codec.cbor der App; go = EncodeSignal der Bridge; kotlinReadsGo/oldAppReadsGo = was kotlinx aus go liest (mit bzw. ohne net und upgrade), kotlinChecked = die dabei gelesene go-Kodierung.",
   "kotlinxSerialization": "1.11.0",
   "kotlin": "2.4.20",
   "meshup": "341ea932",
@@ -17,7 +17,8 @@
         "invited": null,
         "camera": false,
         "again": false,
-        "net": null
+        "net": null,
+        "upgrade": false
       },
       "kotlin": "bf6663616c6c4964782436663163306432612d356237652d346331642d396133662d306532643463366238613130647479706501ff",
       "go": "a26474797065016663616c6c4964782436663163306432612d356237652d346331642d396133662d306532643463366238613130",
@@ -32,7 +33,8 @@
         "invited": null,
         "camera": false,
         "again": false,
-        "net": null
+        "net": null,
+        "upgrade": false
       },
       "oldAppReadsGo": {
         "callId": "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10",
@@ -59,7 +61,8 @@
         "invited": null,
         "camera": false,
         "again": false,
-        "net": null
+        "net": null,
+        "upgrade": false
       },
       "kotlin": "bf6663616c6c4964782436663163306432612d356237652d346331642d396133662d30653264346336623861313064747970650165766964656ff5ff",
       "go": "a364747970650165766964656ff56663616c6c4964782436663163306432612d356237652d346331642d396133662d306532643463366238613130",
@@ -74,7 +77,8 @@
         "invited": null,
         "camera": false,
         "again": false,
-        "net": null
+        "net": null,
+        "upgrade": false
       },
       "oldAppReadsGo": {
         "callId": "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10",
@@ -101,7 +105,8 @@
         "invited": null,
         "camera": false,
         "again": false,
-        "net": null
+        "net": null,
+        "upgrade": false
       },
       "kotlin": "bf6663616c6c4964782436663163306432612d356237652d346331642d396133662d306532643463366238613130647479706502ff",
       "go": "a26474797065026663616c6c4964782436663163306432612d356237652d346331642d396133662d306532643463366238613130",
@@ -116,7 +121,8 @@
         "invited": null,
         "camera": false,
         "again": false,
-        "net": null
+        "net": null,
+        "upgrade": false
       },
       "oldAppReadsGo": {
         "callId": "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10",
@@ -143,7 +149,8 @@
         "invited": null,
         "camera": false,
         "again": false,
-        "net": null
+        "net": null,
+        "upgrade": false
       },
       "kotlin": "bf6663616c6c4964782436663163306432612d356237652d346331642d396133662d30653264346336623861313064747970650365766964656ff5ff",
       "go": "a364747970650365766964656ff56663616c6c4964782436663163306432612d356237652d346331642d396133662d306532643463366238613130",
@@ -158,7 +165,8 @@
         "invited": null,
         "camera": false,
         "again": false,
-        "net": null
+        "net": null,
+        "upgrade": false
       },
       "oldAppReadsGo": {
         "callId": "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10",
@@ -185,7 +193,8 @@
         "invited": null,
         "camera": false,
         "again": false,
-        "net": null
+        "net": null,
+        "upgrade": false
       },
       "kotlin": "bf6663616c6c4964782436663163306432612d356237652d346331642d396133662d30653264346336623861313064747970650466726561736f6e01ff",
       "go": "a36474797065046663616c6c4964782436663163306432612d356237652d346331642d396133662d30653264346336623861313066726561736f6e01",
@@ -200,7 +209,8 @@
         "invited": null,
         "camera": false,
         "again": false,
-        "net": null
+        "net": null,
+        "upgrade": false
       },
       "oldAppReadsGo": {
         "callId": "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10",
@@ -227,7 +237,8 @@
         "invited": null,
         "camera": false,
         "again": false,
-        "net": null
+        "net": null,
+        "upgrade": false
       },
       "kotlin": "bf6663616c6c4964782436663163306432612d356237652d346331642d396133662d30653264346336623861313064747970650566726561736f6e02ff",
       "go": "a36474797065056663616c6c4964782436663163306432612d356237652d346331642d396133662d30653264346336623861313066726561736f6e02",
@@ -242,7 +253,8 @@
         "invited": null,
         "camera": false,
         "again": false,
-        "net": null
+        "net": null,
+        "upgrade": false
       },
       "oldAppReadsGo": {
         "callId": "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10",
@@ -269,7 +281,8 @@
         "invited": null,
         "camera": false,
         "again": false,
-        "net": null
+        "net": null,
+        "upgrade": false
       },
       "kotlin": "bf6663616c6c4964782436663163306432612d356237652d346331642d396133662d30653264346336623861313064747970650566726561736f6e03ff",
       "go": "a36474797065056663616c6c4964782436663163306432612d356237652d346331642d396133662d30653264346336623861313066726561736f6e03",
@@ -284,7 +297,8 @@
         "invited": null,
         "camera": false,
         "again": false,
-        "net": null
+        "net": null,
+        "upgrade": false
       },
       "oldAppReadsGo": {
         "callId": "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10",
@@ -311,7 +325,8 @@
         "invited": null,
         "camera": false,
         "again": false,
-        "net": null
+        "net": null,
+        "upgrade": false
       },
       "kotlin": "bf6663616c6c4964782436663163306432612d356237652d346331642d396133662d30653264346336623861313064747970650a66726561736f6e01ff",
       "go": "a364747970650a6663616c6c4964782436663163306432612d356237652d346331642d396133662d30653264346336623861313066726561736f6e01",
@@ -326,7 +341,8 @@
         "invited": null,
         "camera": false,
         "again": false,
-        "net": null
+        "net": null,
+        "upgrade": false
       },
       "oldAppReadsGo": {
         "callId": "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10",
@@ -353,7 +369,8 @@
         "invited": null,
         "camera": false,
         "again": false,
-        "net": null
+        "net": null,
+        "upgrade": false
       },
       "kotlin": "bf6663616c6c4964782436663163306432612d356237652d346331642d396133662d30653264346336623861313064747970650766726561736f6e01ff",
       "go": "a36474797065076663616c6c4964782436663163306432612d356237652d346331642d396133662d30653264346336623861313066726561736f6e01",
@@ -368,7 +385,8 @@
         "invited": null,
         "camera": false,
         "again": false,
-        "net": null
+        "net": null,
+        "upgrade": false
       },
       "oldAppReadsGo": {
         "callId": "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10",
@@ -395,7 +413,8 @@
         "invited": null,
         "camera": false,
         "again": false,
-        "net": null
+        "net": null,
+        "upgrade": false
       },
       "kotlin": "bf6663616c6c4964782436663163306432612d356237652d346331642d396133662d30653264346336623861313064747970650f66726561736f6e01ff",
       "go": "a364747970650f6663616c6c4964782436663163306432612d356237652d346331642d396133662d30653264346336623861313066726561736f6e01",
@@ -410,7 +429,8 @@
         "invited": null,
         "camera": false,
         "again": false,
-        "net": null
+        "net": null,
+        "upgrade": false
       },
       "oldAppReadsGo": {
         "callId": "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10",
@@ -442,7 +462,8 @@
         ],
         "camera": true,
         "again": true,
-        "net": null
+        "net": null,
+        "upgrade": false
       },
       "kotlin": "bf6663616c6c4964782436663163306432612d356237652d346331642d396133662d30653264346336623861313064747970650b6767726f7570496466672d31323334676d656d626572739f784061616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161784062626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262ff67696e76697465649f784063636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363ff6663616d657261f565616761696ef5ff",
       "go": "a764747970650b65616761696ef56663616c6c4964782436663163306432612d356237652d346331642d396133662d3065326434633662386131306663616d657261f56767726f7570496466672d3132333467696e766974656481784063636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363676d656d6265727382784061616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161784062626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262",
@@ -462,7 +483,8 @@
         ],
         "camera": true,
         "again": true,
-        "net": null
+        "net": null,
+        "upgrade": false
       },
       "oldAppReadsGo": {
         "callId": "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10",
@@ -494,7 +516,8 @@
         "invited": null,
         "camera": false,
         "again": false,
-        "net": null
+        "net": null,
+        "upgrade": false
       },
       "kotlin": "bf6663616c6c4964782436663163306432612d356237652d346331642d396133662d3065326434633662386131306474797065016767726f7570496460ff",
       "go": "a36474797065016663616c6c4964782436663163306432612d356237652d346331642d396133662d3065326434633662386131306767726f7570496460",
@@ -509,7 +532,8 @@
         "invited": null,
         "camera": false,
         "again": false,
-        "net": null
+        "net": null,
+        "upgrade": false
       },
       "oldAppReadsGo": {
         "callId": "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10",
@@ -546,7 +570,8 @@
           "error": null,
           "where": null,
           "group": false
-        }
+        },
+        "upgrade": false
       },
       "kotlin": "bf6663616c6c4964782436663163306432612d356237652d346331642d396133662d306532643463366238613130647479706501636e6574bf66636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c69646663616c6c496478203242364339453046344131443343354537463941314233443546374539433041656c6f67696e6d343933353031373637323431346673656e64657278334077686174736170705f6c69642d3232373130303930383838333937353a6272696467652e6d65736875702e696e76616c6964646e616d656c4ac3bc7267656e20f09f918b676e6574776f726b687768617473617070ffff",
       "go": "a3636e6574a6646e616d656c4ac3bc7267656e20f09f918b656c6f67696e6d343933353031373637323431346663616c6c49647820324236433945304634413144334335453746394131423344354637453943304166636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c69646673656e64657278334077686174736170705f6c69642d3232373130303930383838333937353a6272696467652e6d65736875702e696e76616c6964676e6574776f726b6877686174736170706474797065016663616c6c4964782436663163306432612d356237652d346331642d396133662d306532643463366238613130",
@@ -571,7 +596,8 @@
           "error": null,
           "where": null,
           "group": false
-        }
+        },
+        "upgrade": false
       },
       "oldAppReadsGo": {
         "callId": "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10",
@@ -608,7 +634,8 @@
           "error": null,
           "where": null,
           "group": false
-        }
+        },
+        "upgrade": false
       },
       "kotlin": "bf6663616c6c4964782436663163306432612d356237652d346331642d396133662d306532643463366238613130647479706501636e6574bf66636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c6964656c6f67696e6d34393335303137363732343134676e6574776f726b687768617473617070ffff",
       "go": "a3636e6574a3656c6f67696e6d3439333530313736373234313466636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c6964676e6574776f726b6877686174736170706474797065016663616c6c4964782436663163306432612d356237652d346331642d396133662d306532643463366238613130",
@@ -633,7 +660,8 @@
           "error": null,
           "where": null,
           "group": false
-        }
+        },
+        "upgrade": false
       },
       "oldAppReadsGo": {
         "callId": "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10",
@@ -670,7 +698,8 @@
           "error": null,
           "where": null,
           "group": false
-        }
+        },
+        "upgrade": false
       },
       "kotlin": "bf6663616c6c4964782436663163306432612d356237652d346331642d396133662d306532643463366238613130647479706502636e6574bf66636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c69646663616c6c496478203242364339453046344131443343354537463941314233443546374539433041ffff",
       "go": "a3636e6574a26663616c6c49647820324236433945304634413144334335453746394131423344354637453943304166636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c69646474797065026663616c6c4964782436663163306432612d356237652d346331642d396133662d306532643463366238613130",
@@ -695,7 +724,8 @@
           "error": null,
           "where": null,
           "group": false
-        }
+        },
+        "upgrade": false
       },
       "oldAppReadsGo": {
         "callId": "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10",
@@ -732,7 +762,8 @@
           "error": null,
           "where": null,
           "group": false
-        }
+        },
+        "upgrade": false
       },
       "kotlin": "bf6663616c6c4964782436663163306432612d356237652d346331642d396133662d306532643463366238613130647479706503636e6574bf66636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c69646663616c6c496478203242364339453046344131443343354537463941314233443546374539433041ffff",
       "go": "a3636e6574a26663616c6c49647820324236433945304634413144334335453746394131423344354637453943304166636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c69646474797065036663616c6c4964782436663163306432612d356237652d346331642d396133662d306532643463366238613130",
@@ -757,7 +788,8 @@
           "error": null,
           "where": null,
           "group": false
-        }
+        },
+        "upgrade": false
       },
       "oldAppReadsGo": {
         "callId": "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10",
@@ -794,7 +826,8 @@
           "error": "privacy",
           "where": null,
           "group": false
-        }
+        },
+        "upgrade": false
       },
       "kotlin": "bf6663616c6c4964782436663163306432612d356237652d346331642d396133662d30653264346336623861313064747970650466726561736f6e04636e6574bf66636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c6964656572726f726770726976616379ffff",
       "go": "a4636e6574a2656572726f72677072697661637966636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c69646474797065046663616c6c4964782436663163306432612d356237652d346331642d396133662d30653264346336623861313066726561736f6e04",
@@ -819,7 +852,8 @@
           "error": "privacy",
           "where": null,
           "group": false
-        }
+        },
+        "upgrade": false
       },
       "oldAppReadsGo": {
         "callId": "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10",
@@ -846,7 +880,8 @@
         "invited": null,
         "camera": false,
         "again": false,
-        "net": null
+        "net": null,
+        "upgrade": false
       },
       "kotlin": "bf6663616c6c4964782436663163306432612d356237652d346331642d396133662d30653264346336623861313064747970650466726561736f6e05ff",
       "go": "a36474797065046663616c6c4964782436663163306432612d356237652d346331642d396133662d30653264346336623861313066726561736f6e05",
@@ -861,7 +896,8 @@
         "invited": null,
         "camera": false,
         "again": false,
-        "net": null
+        "net": null,
+        "upgrade": false
       },
       "oldAppReadsGo": {
         "callId": "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10",
@@ -898,7 +934,8 @@
           "error": null,
           "where": null,
           "group": false
-        }
+        },
+        "upgrade": false
       },
       "kotlin": "bf6663616c6c4964782436663163306432612d356237652d346331642d396133662d30653264346336623861313064747970650566726561736f6e06636e6574bf66636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c69646663616c6c496478203242364339453046344131443343354537463941314233443546374539433041ffff",
       "go": "a4636e6574a26663616c6c49647820324236433945304634413144334335453746394131423344354637453943304166636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c69646474797065056663616c6c4964782436663163306432612d356237652d346331642d396133662d30653264346336623861313066726561736f6e06",
@@ -923,7 +960,8 @@
           "error": null,
           "where": null,
           "group": false
-        }
+        },
+        "upgrade": false
       },
       "oldAppReadsGo": {
         "callId": "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10",
@@ -960,7 +998,8 @@
           "error": null,
           "where": "phone",
           "group": false
-        }
+        },
+        "upgrade": false
       },
       "kotlin": "bf6663616c6c4964782436663163306432612d356237652d346331642d396133662d30653264346336623861313064747970650566726561736f6e02636e6574bf66636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c69646663616c6c4964782032423643394530463441314433433545374639413142334435463745394330416577686572656570686f6e65ffff",
       "go": "a4636e6574a36577686572656570686f6e656663616c6c49647820324236433945304634413144334335453746394131423344354637453943304166636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c69646474797065056663616c6c4964782436663163306432612d356237652d346331642d396133662d30653264346336623861313066726561736f6e02",
@@ -985,7 +1024,8 @@
           "error": null,
           "where": "phone",
           "group": false
-        }
+        },
+        "upgrade": false
       },
       "oldAppReadsGo": {
         "callId": "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10",
@@ -1022,7 +1062,8 @@
           "error": null,
           "where": "meshup",
           "group": false
-        }
+        },
+        "upgrade": false
       },
       "kotlin": "bf6663616c6c4964782436663163306432612d356237652d346331642d396133662d30653264346336623861313064747970650566726561736f6e02636e6574bf66636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c69646663616c6c496478203242364339453046344131443343354537463941314233443546374539433041657768657265666d6573687570ffff",
       "go": "a4636e6574a3657768657265666d65736875706663616c6c49647820324236433945304634413144334335453746394131423344354637453943304166636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c69646474797065056663616c6c4964782436663163306432612d356237652d346331642d396133662d30653264346336623861313066726561736f6e02",
@@ -1047,7 +1088,8 @@
           "error": null,
           "where": "meshup",
           "group": false
-        }
+        },
+        "upgrade": false
       },
       "oldAppReadsGo": {
         "callId": "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10",
@@ -1084,7 +1126,8 @@
           "error": null,
           "where": null,
           "group": true
-        }
+        },
+        "upgrade": false
       },
       "kotlin": "bf6663616c6c4964782436663163306432612d356237652d346331642d396133662d306532643463366238613130647479706501636e6574bf66636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c69646567726f7570f5ffff",
       "go": "a3636e6574a26567726f7570f566636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c69646474797065016663616c6c4964782436663163306432612d356237652d346331642d396133662d306532643463366238613130",
@@ -1109,7 +1152,8 @@
           "error": null,
           "where": null,
           "group": true
-        }
+        },
+        "upgrade": false
       },
       "oldAppReadsGo": {
         "callId": "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10",
@@ -1146,7 +1190,8 @@
           "error": "unsupported",
           "where": null,
           "group": false
-        }
+        },
+        "upgrade": false
       },
       "kotlin": "bf6663616c6c4964782436663163306432612d356237652d346331642d396133662d30653264346336623861313064747970650466726561736f6e04636e6574bf6663686174496460656572726f726b756e737570706f72746564ffff",
       "go": "a4636e6574a2656572726f726b756e737570706f7274656466636861744964606474797065046663616c6c4964782436663163306432612d356237652d346331642d396133662d30653264346336623861313066726561736f6e04",
@@ -1171,7 +1216,8 @@
           "error": "unsupported",
           "where": null,
           "group": false
-        }
+        },
+        "upgrade": false
       },
       "oldAppReadsGo": {
         "callId": "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10",
@@ -1198,7 +1244,8 @@
         "invited": null,
         "camera": false,
         "again": false,
-        "net": null
+        "net": null,
+        "upgrade": false
       },
       "kotlin": "bf6663616c6c4964617864747970651a000186a066726561736f6e3a0001116fff",
       "go": "a364747970651a000186a06663616c6c4964617866726561736f6e3a0001116f",
@@ -1213,12 +1260,573 @@
         "invited": null,
         "camera": false,
         "again": false,
-        "net": null
+        "net": null,
+        "upgrade": false
       },
       "oldAppReadsGo": {
         "callId": "x",
         "type": 100000,
         "reason": -70000,
+        "video": false,
+        "groupId": null,
+        "members": null,
+        "invited": null,
+        "camera": false,
+        "again": false
+      }
+    },
+    {
+      "name": "offer-net-upgrade",
+      "comment": "Bridge → Gerät: WhatsApp ruft an, der Anruf kann zu Video wechseln (upgrade nach net)",
+      "signal": {
+        "callId": "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10",
+        "type": 1,
+        "reason": 0,
+        "video": false,
+        "groupId": null,
+        "members": null,
+        "invited": null,
+        "camera": false,
+        "again": false,
+        "net": {
+          "chatId": "!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid",
+          "callId": "2B6C9E0F4A1D3C5E7F9A1B3D5F7E9C0A",
+          "login": "4935017672414",
+          "sender": "@whatsapp_lid-227100908883975:bridge.meshup.invalid",
+          "name": null,
+          "network": "whatsapp",
+          "error": null,
+          "where": null,
+          "group": false
+        },
+        "upgrade": true
+      },
+      "kotlin": "bf6663616c6c4964782436663163306432612d356237652d346331642d396133662d306532643463366238613130647479706501636e6574bf66636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c69646663616c6c496478203242364339453046344131443343354537463941314233443546374539433041656c6f67696e6d343933353031373637323431346673656e64657278334077686174736170705f6c69642d3232373130303930383838333937353a6272696467652e6d65736875702e696e76616c6964676e6574776f726b687768617473617070ff6775706772616465f5ff",
+      "go": "a4636e6574a5656c6f67696e6d343933353031373637323431346663616c6c49647820324236433945304634413144334335453746394131423344354637453943304166636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c69646673656e64657278334077686174736170705f6c69642d3232373130303930383838333937353a6272696467652e6d65736875702e696e76616c6964676e6574776f726b6877686174736170706474797065016663616c6c4964782436663163306432612d356237652d346331642d396133662d3065326434633662386131306775706772616465f5",
+      "kotlinChecked": "a4636e6574a5656c6f67696e6d343933353031373637323431346663616c6c49647820324236433945304634413144334335453746394131423344354637453943304166636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c69646673656e64657278334077686174736170705f6c69642d3232373130303930383838333937353a6272696467652e6d65736875702e696e76616c6964676e6574776f726b6877686174736170706474797065016663616c6c4964782436663163306432612d356237652d346331642d396133662d3065326434633662386131306775706772616465f5",
+      "kotlinReadsGo": {
+        "callId": "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10",
+        "type": 1,
+        "reason": 0,
+        "video": false,
+        "groupId": null,
+        "members": null,
+        "invited": null,
+        "camera": false,
+        "again": false,
+        "net": {
+          "chatId": "!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid",
+          "callId": "2B6C9E0F4A1D3C5E7F9A1B3D5F7E9C0A",
+          "login": "4935017672414",
+          "sender": "@whatsapp_lid-227100908883975:bridge.meshup.invalid",
+          "name": null,
+          "network": "whatsapp",
+          "error": null,
+          "where": null,
+          "group": false
+        },
+        "upgrade": true
+      },
+      "oldAppReadsGo": {
+        "callId": "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10",
+        "type": 1,
+        "reason": 0,
+        "video": false,
+        "groupId": null,
+        "members": null,
+        "invited": null,
+        "camera": false,
+        "again": false
+      }
+    },
+    {
+      "name": "offer-upgrade",
+      "comment": "Gerät → Bridge: Anruf aus MeshUp, das Gerät kann wechseln",
+      "signal": {
+        "callId": "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10",
+        "type": 1,
+        "reason": 0,
+        "video": false,
+        "groupId": null,
+        "members": null,
+        "invited": null,
+        "camera": false,
+        "again": false,
+        "net": {
+          "chatId": "!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid",
+          "callId": null,
+          "login": null,
+          "sender": null,
+          "name": null,
+          "network": null,
+          "error": null,
+          "where": null,
+          "group": false
+        },
+        "upgrade": true
+      },
+      "kotlin": "bf6663616c6c4964782436663163306432612d356237652d346331642d396133662d306532643463366238613130647479706501636e6574bf66636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c6964ff6775706772616465f5ff",
+      "go": "a4636e6574a166636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c69646474797065016663616c6c4964782436663163306432612d356237652d346331642d396133662d3065326434633662386131306775706772616465f5",
+      "kotlinChecked": "a4636e6574a166636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c69646474797065016663616c6c4964782436663163306432612d356237652d346331642d396133662d3065326434633662386131306775706772616465f5",
+      "kotlinReadsGo": {
+        "callId": "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10",
+        "type": 1,
+        "reason": 0,
+        "video": false,
+        "groupId": null,
+        "members": null,
+        "invited": null,
+        "camera": false,
+        "again": false,
+        "net": {
+          "chatId": "!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid",
+          "callId": null,
+          "login": null,
+          "sender": null,
+          "name": null,
+          "network": null,
+          "error": null,
+          "where": null,
+          "group": false
+        },
+        "upgrade": true
+      },
+      "oldAppReadsGo": {
+        "callId": "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10",
+        "type": 1,
+        "reason": 0,
+        "video": false,
+        "groupId": null,
+        "members": null,
+        "invited": null,
+        "camera": false,
+        "again": false
+      }
+    },
+    {
+      "name": "accept-upgrade",
+      "comment": "ACCEPT eines Geräts mit Video und Wechsel (ohne net)",
+      "signal": {
+        "callId": "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10",
+        "type": 3,
+        "reason": 0,
+        "video": true,
+        "groupId": null,
+        "members": null,
+        "invited": null,
+        "camera": false,
+        "again": false,
+        "net": null,
+        "upgrade": true
+      },
+      "kotlin": "bf6663616c6c4964782436663163306432612d356237652d346331642d396133662d30653264346336623861313064747970650365766964656ff56775706772616465f5ff",
+      "go": "a464747970650365766964656ff56663616c6c4964782436663163306432612d356237652d346331642d396133662d3065326434633662386131306775706772616465f5",
+      "kotlinChecked": "a464747970650365766964656ff56663616c6c4964782436663163306432612d356237652d346331642d396133662d3065326434633662386131306775706772616465f5",
+      "kotlinReadsGo": {
+        "callId": "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10",
+        "type": 3,
+        "reason": 0,
+        "video": true,
+        "groupId": null,
+        "members": null,
+        "invited": null,
+        "camera": false,
+        "again": false,
+        "net": null,
+        "upgrade": true
+      },
+      "oldAppReadsGo": {
+        "callId": "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10",
+        "type": 3,
+        "reason": 0,
+        "video": true,
+        "groupId": null,
+        "members": null,
+        "invited": null,
+        "camera": false,
+        "again": false
+      }
+    },
+    {
+      "name": "accept-net-upgrade",
+      "comment": "Bridge → Gerät: angenommen, Wechsel möglich",
+      "signal": {
+        "callId": "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10",
+        "type": 3,
+        "reason": 0,
+        "video": false,
+        "groupId": null,
+        "members": null,
+        "invited": null,
+        "camera": false,
+        "again": false,
+        "net": {
+          "chatId": "!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid",
+          "callId": "2B6C9E0F4A1D3C5E7F9A1B3D5F7E9C0A",
+          "login": null,
+          "sender": null,
+          "name": null,
+          "network": null,
+          "error": null,
+          "where": null,
+          "group": false
+        },
+        "upgrade": true
+      },
+      "kotlin": "bf6663616c6c4964782436663163306432612d356237652d346331642d396133662d306532643463366238613130647479706503636e6574bf66636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c69646663616c6c496478203242364339453046344131443343354537463941314233443546374539433041ff6775706772616465f5ff",
+      "go": "a4636e6574a26663616c6c49647820324236433945304634413144334335453746394131423344354637453943304166636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c69646474797065036663616c6c4964782436663163306432612d356237652d346331642d396133662d3065326434633662386131306775706772616465f5",
+      "kotlinChecked": "a4636e6574a26663616c6c49647820324236433945304634413144334335453746394131423344354637453943304166636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c69646474797065036663616c6c4964782436663163306432612d356237652d346331642d396133662d3065326434633662386131306775706772616465f5",
+      "kotlinReadsGo": {
+        "callId": "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10",
+        "type": 3,
+        "reason": 0,
+        "video": false,
+        "groupId": null,
+        "members": null,
+        "invited": null,
+        "camera": false,
+        "again": false,
+        "net": {
+          "chatId": "!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid",
+          "callId": "2B6C9E0F4A1D3C5E7F9A1B3D5F7E9C0A",
+          "login": null,
+          "sender": null,
+          "name": null,
+          "network": null,
+          "error": null,
+          "where": null,
+          "group": false
+        },
+        "upgrade": true
+      },
+      "oldAppReadsGo": {
+        "callId": "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10",
+        "type": 3,
+        "reason": 0,
+        "video": false,
+        "groupId": null,
+        "members": null,
+        "invited": null,
+        "camera": false,
+        "again": false
+      }
+    },
+    {
+      "name": "video-request",
+      "comment": "Gerät → Bridge: zu Video wechseln",
+      "signal": {
+        "callId": "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10",
+        "type": 16,
+        "reason": 0,
+        "video": false,
+        "groupId": null,
+        "members": null,
+        "invited": null,
+        "camera": false,
+        "again": false,
+        "net": null,
+        "upgrade": false
+      },
+      "kotlin": "bf6663616c6c4964782436663163306432612d356237652d346331642d396133662d306532643463366238613130647479706510ff",
+      "go": "a26474797065106663616c6c4964782436663163306432612d356237652d346331642d396133662d306532643463366238613130",
+      "kotlinChecked": "a26474797065106663616c6c4964782436663163306432612d356237652d346331642d396133662d306532643463366238613130",
+      "kotlinReadsGo": {
+        "callId": "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10",
+        "type": 16,
+        "reason": 0,
+        "video": false,
+        "groupId": null,
+        "members": null,
+        "invited": null,
+        "camera": false,
+        "again": false,
+        "net": null,
+        "upgrade": false
+      },
+      "oldAppReadsGo": {
+        "callId": "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10",
+        "type": 16,
+        "reason": 0,
+        "video": false,
+        "groupId": null,
+        "members": null,
+        "invited": null,
+        "camera": false,
+        "again": false
+      }
+    },
+    {
+      "name": "video-request-net",
+      "comment": "Bridge → Gerät: das Gegenüber bittet um Video",
+      "signal": {
+        "callId": "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10",
+        "type": 16,
+        "reason": 0,
+        "video": false,
+        "groupId": null,
+        "members": null,
+        "invited": null,
+        "camera": false,
+        "again": false,
+        "net": {
+          "chatId": "!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid",
+          "callId": "2B6C9E0F4A1D3C5E7F9A1B3D5F7E9C0A",
+          "login": null,
+          "sender": null,
+          "name": null,
+          "network": null,
+          "error": null,
+          "where": null,
+          "group": false
+        },
+        "upgrade": false
+      },
+      "kotlin": "bf6663616c6c4964782436663163306432612d356237652d346331642d396133662d306532643463366238613130647479706510636e6574bf66636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c69646663616c6c496478203242364339453046344131443343354537463941314233443546374539433041ffff",
+      "go": "a3636e6574a26663616c6c49647820324236433945304634413144334335453746394131423344354637453943304166636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c69646474797065106663616c6c4964782436663163306432612d356237652d346331642d396133662d306532643463366238613130",
+      "kotlinChecked": "a3636e6574a26663616c6c49647820324236433945304634413144334335453746394131423344354637453943304166636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c69646474797065106663616c6c4964782436663163306432612d356237652d346331642d396133662d306532643463366238613130",
+      "kotlinReadsGo": {
+        "callId": "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10",
+        "type": 16,
+        "reason": 0,
+        "video": false,
+        "groupId": null,
+        "members": null,
+        "invited": null,
+        "camera": false,
+        "again": false,
+        "net": {
+          "chatId": "!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid",
+          "callId": "2B6C9E0F4A1D3C5E7F9A1B3D5F7E9C0A",
+          "login": null,
+          "sender": null,
+          "name": null,
+          "network": null,
+          "error": null,
+          "where": null,
+          "group": false
+        },
+        "upgrade": false
+      },
+      "oldAppReadsGo": {
+        "callId": "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10",
+        "type": 16,
+        "reason": 0,
+        "video": false,
+        "groupId": null,
+        "members": null,
+        "invited": null,
+        "camera": false,
+        "again": false
+      }
+    },
+    {
+      "name": "video-accept",
+      "comment": "",
+      "signal": {
+        "callId": "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10",
+        "type": 17,
+        "reason": 0,
+        "video": false,
+        "groupId": null,
+        "members": null,
+        "invited": null,
+        "camera": false,
+        "again": false,
+        "net": {
+          "chatId": "!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid",
+          "callId": "2B6C9E0F4A1D3C5E7F9A1B3D5F7E9C0A",
+          "login": null,
+          "sender": null,
+          "name": null,
+          "network": null,
+          "error": null,
+          "where": null,
+          "group": false
+        },
+        "upgrade": false
+      },
+      "kotlin": "bf6663616c6c4964782436663163306432612d356237652d346331642d396133662d306532643463366238613130647479706511636e6574bf66636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c69646663616c6c496478203242364339453046344131443343354537463941314233443546374539433041ffff",
+      "go": "a3636e6574a26663616c6c49647820324236433945304634413144334335453746394131423344354637453943304166636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c69646474797065116663616c6c4964782436663163306432612d356237652d346331642d396133662d306532643463366238613130",
+      "kotlinChecked": "a3636e6574a26663616c6c49647820324236433945304634413144334335453746394131423344354637453943304166636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c69646474797065116663616c6c4964782436663163306432612d356237652d346331642d396133662d306532643463366238613130",
+      "kotlinReadsGo": {
+        "callId": "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10",
+        "type": 17,
+        "reason": 0,
+        "video": false,
+        "groupId": null,
+        "members": null,
+        "invited": null,
+        "camera": false,
+        "again": false,
+        "net": {
+          "chatId": "!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid",
+          "callId": "2B6C9E0F4A1D3C5E7F9A1B3D5F7E9C0A",
+          "login": null,
+          "sender": null,
+          "name": null,
+          "network": null,
+          "error": null,
+          "where": null,
+          "group": false
+        },
+        "upgrade": false
+      },
+      "oldAppReadsGo": {
+        "callId": "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10",
+        "type": 17,
+        "reason": 0,
+        "video": false,
+        "groupId": null,
+        "members": null,
+        "invited": null,
+        "camera": false,
+        "again": false
+      }
+    },
+    {
+      "name": "video-decline",
+      "comment": "abgelehnt",
+      "signal": {
+        "callId": "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10",
+        "type": 18,
+        "reason": 0,
+        "video": false,
+        "groupId": null,
+        "members": null,
+        "invited": null,
+        "camera": false,
+        "again": false,
+        "net": null,
+        "upgrade": false
+      },
+      "kotlin": "bf6663616c6c4964782436663163306432612d356237652d346331642d396133662d306532643463366238613130647479706512ff",
+      "go": "a26474797065126663616c6c4964782436663163306432612d356237652d346331642d396133662d306532643463366238613130",
+      "kotlinChecked": "a26474797065126663616c6c4964782436663163306432612d356237652d346331642d396133662d306532643463366238613130",
+      "kotlinReadsGo": {
+        "callId": "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10",
+        "type": 18,
+        "reason": 0,
+        "video": false,
+        "groupId": null,
+        "members": null,
+        "invited": null,
+        "camera": false,
+        "again": false,
+        "net": null,
+        "upgrade": false
+      },
+      "oldAppReadsGo": {
+        "callId": "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10",
+        "type": 18,
+        "reason": 0,
+        "video": false,
+        "groupId": null,
+        "members": null,
+        "invited": null,
+        "camera": false,
+        "again": false
+      }
+    },
+    {
+      "name": "video-decline-withdrawn",
+      "comment": "vom Bittenden zurückgezogen",
+      "signal": {
+        "callId": "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10",
+        "type": 18,
+        "reason": 1,
+        "video": false,
+        "groupId": null,
+        "members": null,
+        "invited": null,
+        "camera": false,
+        "again": false,
+        "net": null,
+        "upgrade": false
+      },
+      "kotlin": "bf6663616c6c4964782436663163306432612d356237652d346331642d396133662d30653264346336623861313064747970651266726561736f6e01ff",
+      "go": "a36474797065126663616c6c4964782436663163306432612d356237652d346331642d396133662d30653264346336623861313066726561736f6e01",
+      "kotlinChecked": "a36474797065126663616c6c4964782436663163306432612d356237652d346331642d396133662d30653264346336623861313066726561736f6e01",
+      "kotlinReadsGo": {
+        "callId": "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10",
+        "type": 18,
+        "reason": 1,
+        "video": false,
+        "groupId": null,
+        "members": null,
+        "invited": null,
+        "camera": false,
+        "again": false,
+        "net": null,
+        "upgrade": false
+      },
+      "oldAppReadsGo": {
+        "callId": "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10",
+        "type": 18,
+        "reason": 1,
+        "video": false,
+        "groupId": null,
+        "members": null,
+        "invited": null,
+        "camera": false,
+        "again": false
+      }
+    },
+    {
+      "name": "video-decline-expired",
+      "comment": "abgelaufen",
+      "signal": {
+        "callId": "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10",
+        "type": 18,
+        "reason": 2,
+        "video": false,
+        "groupId": null,
+        "members": null,
+        "invited": null,
+        "camera": false,
+        "again": false,
+        "net": {
+          "chatId": "!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid",
+          "callId": "2B6C9E0F4A1D3C5E7F9A1B3D5F7E9C0A",
+          "login": null,
+          "sender": null,
+          "name": null,
+          "network": null,
+          "error": null,
+          "where": null,
+          "group": false
+        },
+        "upgrade": false
+      },
+      "kotlin": "bf6663616c6c4964782436663163306432612d356237652d346331642d396133662d30653264346336623861313064747970651266726561736f6e02636e6574bf66636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c69646663616c6c496478203242364339453046344131443343354537463941314233443546374539433041ffff",
+      "go": "a4636e6574a26663616c6c49647820324236433945304634413144334335453746394131423344354637453943304166636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c69646474797065126663616c6c4964782436663163306432612d356237652d346331642d396133662d30653264346336623861313066726561736f6e02",
+      "kotlinChecked": "a4636e6574a26663616c6c49647820324236433945304634413144334335453746394131423344354637453943304166636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c69646474797065126663616c6c4964782436663163306432612d356237652d346331642d396133662d30653264346336623861313066726561736f6e02",
+      "kotlinReadsGo": {
+        "callId": "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10",
+        "type": 18,
+        "reason": 2,
+        "video": false,
+        "groupId": null,
+        "members": null,
+        "invited": null,
+        "camera": false,
+        "again": false,
+        "net": {
+          "chatId": "!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid",
+          "callId": "2B6C9E0F4A1D3C5E7F9A1B3D5F7E9C0A",
+          "login": null,
+          "sender": null,
+          "name": null,
+          "network": null,
+          "error": null,
+          "where": null,
+          "group": false
+        },
+        "upgrade": false
+      },
+      "oldAppReadsGo": {
+        "callId": "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10",
+        "type": 18,
+        "reason": 2,
         "video": false,
         "groupId": null,
         "members": null,
@@ -1250,7 +1858,8 @@
           "error": null,
           "where": null,
           "group": true
-        }
+        },
+        "upgrade": false
       },
       "kotlin": "bf6663616c6c4964782436663163306432612d356237652d346331642d396133662d30653264346336623861313064747970650566726561736f6e02656d65646961076474616773bf61616162ff636e6574bf66636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c69646663616c6c496478203242364339453046344131443343354537463941314233443546374539433041637669616572656c617964686f70739f0102ff6567726f7570f5ff6663616d657261f564626c6f629f010203ffff",
       "go": "a5636e6574a36567726f7570f56663616c6c49647820324236433945304634413144334335453746394131423344354637453943304166636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c69646474797065056663616c6c4964782436663163306432612d356237652d346331642d396133662d3065326434633662386131306663616d657261f566726561736f6e02",
@@ -1275,7 +1884,8 @@
           "error": null,
           "where": null,
           "group": true
-        }
+        },
+        "upgrade": false
       },
       "oldAppReadsGo": {
         "callId": "6f1c0d2a-5b7e-4c1d-9a3f-0e2d4c6b8a10",

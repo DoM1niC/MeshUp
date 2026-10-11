@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Im laufenden Sprachanruf zu Video wechseln – wie bei WhatsApp (call.CallUpgrade, CallSignal.VIDEO_REQUEST) -->
+    <string name="call_video_switch_incoming">%1$s möchte zu einem Videoanruf wechseln</string>
+    <string name="call_video_switch_banner">möchte zu Video wechseln</string>
+    <string name="call_video_switch_accept">Wechseln</string>
+    <string name="call_video_switch_accept_desc">Zu Video wechseln</string>
+    <string name="call_video_switch_decline">Ablehnen</string>
+    <string name="call_video_switch_decline_desc">Video ablehnen</string>
+    <string name="call_video_switch_waiting">Warte auf %1$s …</string>
+    <string name="call_video_switch_cancel">Abbrechen</string>
+    <string name="call_video_switch_declined">Video abgelehnt – weiter als Sprachanruf</string>
+    <string name="call_video_switch_expired">Keine Antwort – weiter als Sprachanruf</string>
+    <!-- Warum „Video“ gerade nicht geht (Hinweis beim Antippen) -->
+    <string name="call_video_switch_not_connected">Video geht, sobald der Anruf verbunden ist</string>
+    <string name="call_video_switch_old_peer">Mit diesem Kontakt geht der Wechsel zu Video noch nicht – dort braucht es ein neueres MeshUp</string>
+    <string name="call_video_switch_net">%1$s bietet in diesem Anruf kein Video an</string>
+    <string name="call_video_switch_group_too_many">Gruppen-Videoanrufe gehen mit höchstens %1$d Personen</string>
+    <string name="call_video_switch_group_old_peer">Nicht alle in diesem Anruf können schon zu Video wechseln – dort braucht es ein neueres MeshUp</string>
+    <!-- Computer: „Video“ geht nur dort, wo Ton und Bild gerade laufen -->
+    <string name="call_video_switch_not_here">Zu Video wechseln geht nur dort, wo der Anruf gerade läuft</string>
+</resources>

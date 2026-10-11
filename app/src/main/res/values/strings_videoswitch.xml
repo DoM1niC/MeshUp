@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Switching to video during a voice call – like WhatsApp (call.CallUpgrade, CallSignal.VIDEO_REQUEST) -->
+    <string name="call_video_switch_incoming">%1$s wants to switch to a video call</string>
+    <string name="call_video_switch_banner">wants to switch to video</string>
+    <string name="call_video_switch_accept">Switch</string>
+    <string name="call_video_switch_accept_desc">Switch to video</string>
+    <string name="call_video_switch_decline">Decline</string>
+    <string name="call_video_switch_decline_desc">Decline video</string>
+    <string name="call_video_switch_waiting">Waiting for %1$s…</string>
+    <string name="call_video_switch_cancel">Cancel</string>
+    <string name="call_video_switch_declined">Video declined – continuing as a voice call</string>
+    <string name="call_video_switch_expired">No answer – continuing as a voice call</string>
+    <!-- Why "Video" isn't available right now (hint on tap) -->
+    <string name="call_video_switch_not_connected">Video is available once the call is connected</string>
+    <string name="call_video_switch_old_peer">Switching to video isn\'t possible with this contact yet – they need a newer version of MeshUp</string>
+    <string name="call_video_switch_net">%1$s doesn\'t offer video in this call</string>
+    <string name="call_video_switch_group_too_many">Group video calls work with up to %1$d people</string>
+    <string name="call_video_switch_group_old_peer">Not everyone in this call can switch to video yet – they need a newer version of MeshUp</string>
+    <!-- Computer: "Video" only works where audio and video are running -->
+    <string name="call_video_switch_not_here">You can only switch to video where the call is running</string>
+</resources>

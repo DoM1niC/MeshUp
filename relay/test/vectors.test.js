@@ -154,7 +154,7 @@ test('Hello, Linkprofil und Signal-Frames wie kotlinx', () => {
 });
 
 test('CallSignal (Frame CALL_SIGNAL) mit NetCallRef: Vektoren aus kotlinx und der Bridge, beide Richtungen', () => {
-  // Kopie von meshup-bridge pkg/meshcall/testdata/signal_vectors.json (Zweig meshcall, 5832680), erzeugt mit echtem
+  // Kopie von meshup-bridge pkg/meshcall/testdata/signal_vectors.json (873edfe, Wechsel Sprache → Video), erzeugt mit echtem
   // kotlinx-serialization-cbor 1.11.0 aus einer wörtlichen Kopie von CallSignal plus net/NetCallRef
   // (testdata/gen-signal-vectors.sh). kotlin = wie die App schreibt, go = wie die Bridge schreibt, kotlinReadsGo = was
   // kotlinx daraus liest.
@@ -162,16 +162,45 @@ test('CallSignal (Frame CALL_SIGNAL) mit NetCallRef: Vektoren aus kotlinx und de
   assert.ok(V.cases.length >= 20);
   // future-fields schrieb eine spätere App (mehr Felder); signal ist das, was das heutige Schema daraus liest.
   const writtenByOtherSchema = new Set(['future-fields']);
+  // upgrade (Wechsel zu Video): Fehlt es (ältere Vektoren), liest das Gateway false – geschrieben wird es dann nicht.
+  const withUpgrade = (sig) => ({ ...sig, upgrade: sig.upgrade ?? false });
+  // Die Vektoren decken den Wechsel zu Video ab: Typen 16–18 (mit den Gründen 0–2) und upgrade nach net.
+  for (const type of [16, 17, 18]) assert.ok(V.cases.some((c) => c.signal.type === type), `Typ ${type}`);
+  for (const reason of [0, 1, 2]) assert.ok(V.cases.some((c) => c.signal.type === 18 && c.signal.reason === reason), `VIDEO_DECLINE ${reason}`);
+  assert.ok(V.cases.some((c) => c.signal.upgrade && c.signal.net), 'upgrade mit net');
   for (const c of V.cases) {
     // App → Gateway: lesen; Gateway → App bzw. Bridge: Byte für Byte wie kotlinx schreiben.
-    assert.deepEqual(payload.decodeClass('CallSignal', hex(c.kotlin)), c.signal, `${c.name}: lesen`);
+    assert.deepEqual(payload.decodeClass('CallSignal', hex(c.kotlin)), withUpgrade(c.signal), `${c.name}: lesen`);
     if (!writtenByOtherSchema.has(c.name)) assert.equal(payload.encodeClass('CallSignal', c.signal).toString('hex'), c.kotlin, `${c.name}: schreiben`);
     // Bridge → Gateway: die kerndeterministische Kodierung der Bridge liest das Gateway wie kotlinx.
-    assert.deepEqual(payload.decodeClass('CallSignal', hex(c.go)), c.kotlinReadsGo, `${c.name}: Kodierung der Bridge`);
+    assert.deepEqual(payload.decodeClass('CallSignal', hex(c.go)), withUpgrade(c.kotlinReadsGo), `${c.name}: Kodierung der Bridge`);
   }
   // Pflichtfelder fehlen (callId bzw. net.chatId): Fehler – das Gateway verwirft den Frame.
   assert.throws(() => payload.decodeClass('CallSignal', cbor.encode({ type: 1 })));
   assert.throws(() => payload.decodeClass('CallSignal', cbor.encode({ callId: 'c', type: 1, net: { callId: 'W' } })));
+});
+
+test('CallSignal.upgrade (Wechsel zu Video): letztes Feld nach net, Standard false – wie kotlinx (CallSignalUpgradeTest der App)', () => {
+  // Dieselbe Kodierung prüft die App: kotlinx-Regeln, Map unbestimmter Länge, upgrade nach net.
+  const UPGRADE_OFFER = [
+    'bf',
+    '6663616c6c4964', '626331', // callId: "c1"
+    '6474797065', '01', // type: OFFER
+    '636e6574', 'bf', '66636861744964', '6178', 'ff', // net: {chatId: "x"}
+    '6775706772616465', 'f5', // upgrade: true
+    'ff',
+  ].join('');
+  const sig = { callId: 'c1', type: 1, net: { chatId: 'x' }, upgrade: true };
+  assert.equal(payload.encodeClass('CallSignal', sig).toString('hex'), UPGRADE_OFFER);
+  const read = payload.decodeClass('CallSignal', hex(UPGRADE_OFFER));
+  assert.equal(read.upgrade, true);
+  assert.equal(read.net.chatId, 'x');
+  // Ohne upgrade unverändert wie vorher (fehlt in den Bytes).
+  const plain = payload.encodeClass('CallSignal', { callId: 'c1', type: 16 });
+  assert.equal(plain.toString('hex'), 'bf6663616c6c49646263316474797065' + '10' + 'ff');
+  assert.equal(payload.decodeClass('CallSignal', plain).upgrade, false);
+  // Die neuen Typen 16–18 sind gewöhnliche Zahlen; der Grund von VIDEO_DECLINE (0–2) steht in reason.
+  assert.deepEqual(payload.decodeClass('CallSignal', payload.encodeClass('CallSignal', { callId: 'c1', type: 18, reason: 2 })).reason, 2);
 });
 
 test('NetCall.here (call.v2): letztes Feld, Standard false – fehlt in den Bytes, wenn false', () => {

@@ -103,6 +103,8 @@ class CallService : LifecycleService() {
             else -> Strings.get(if (s.video) R.string.video_incoming else R.string.call_incoming)
         }
         CallPhase.CONNECTED -> when {
+            // Das Gegenüber möchte zu Video wechseln – auch in der Benachrichtigung, falls die App gerade nicht vorn ist.
+            !s.video && s.videoRequest == VideoRequest.RECEIVED -> Strings.get(R.string.call_video_switch_incoming, s.name)
             s.device != null -> Strings.get(R.string.call_on_device_title, s.device)
             s.group -> (s.participants.count { it.state == PeerState.JOINED || it.state == PeerState.RECONNECTING } + 1)
                 .let { Strings.plural(R.plurals.call_group_ongoing, it, it) }

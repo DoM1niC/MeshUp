@@ -652,3 +652,86 @@ test('wake der Bridge: dringender Weckruf (TTL 30) und Tunnel sofort; ein verbun
   assert.equal(ctx.fetches.length, before + 1);
   assert.equal(ctx.gw.calls.counts.wakes, 3);
 });
+
+test('Wechsel zu Video: upgrade und VIDEO_REQUEST/ACCEPT/DECLINE byte-genau, danach Bild – obwohl das OFFER ohne video war', async (t) => {
+  const ctx = await setup(t, { nets: [{ name: 'main', video: true }] });
+  const wa = ctx.bridge.main;
+  const cb = ctx.call.main;
+  const { chatId } = wa.setupDm();
+  const a = await pairA(ctx);
+  const frames = callFrames(a);
+  await waitCtl(cb, (m) => m.t === 'dev' && keyOf(m) === a.key && m.up);
+  const callId = 'c-upgrade';
+  // Sprachanruf aus MeshUp, die App sagt upgrade; die Bridge nimmt mit upgrade an (der WhatsApp-Anruf kann Video).
+  const offer = encode({ callId, type: Type.OFFER, net: { chatId, network: 'whatsapp' }, upgrade: true });
+  a.link.send(FrameType.CALL_SIGNAL, offer);
+  await until(() => cb.sigs.length === 1, 3000, 'OFFER bei der Bridge');
+  assert.deepEqual(cb.sigs[0].body, offer, 'byte-genau');
+  assert.equal(decode(cb.sigs[0].body).upgrade, true);
+  const accept = encode({ callId, type: Type.ACCEPT, net: { chatId, callId: 'WA-UP' }, upgrade: true });
+  cb.sendSig(a.key, accept);
+  await until(() => frames.length === 1, 3000, 'ACCEPT beim Gerät');
+  assert.deepEqual(frames[0].body, accept);
+  media(cb, a.key, callId, true);
+  await until(() => ctx.gw.calls.inCall(a.key), 2000, 'media on');
+
+  // Die App fragt (mit net), ein „zurückgezogen“ ohne net folgt der Zuordnung (Gerät, Anruf).
+  const request = encode({ callId, type: Type.VIDEO_REQUEST, net: { chatId } });
+  a.link.send(FrameType.CALL_SIGNAL, request);
+  const withdrawn = encode({ callId, type: Type.VIDEO_DECLINE, reason: 1 });
+  a.link.send(FrameType.CALL_SIGNAL, withdrawn);
+  await until(() => cb.sigs.length === 3, 3000, 'VIDEO_REQUEST und VIDEO_DECLINE bei der Bridge');
+  assert.deepEqual(cb.sigs.slice(1).map((s) => s.body.toString('hex')), [request.toString('hex'), withdrawn.toString('hex')]);
+  // Die Bridge nimmt an (gekreuzt) und bittet um ein Schlüsselbild.
+  const videoAccept = encode({ callId, type: Type.VIDEO_ACCEPT, net: { chatId, callId: 'WA-UP' } });
+  const keyframe = encode({ callId, type: Type.KEYFRAME, net: { chatId, callId: 'WA-UP' } });
+  cb.sendSig(a.key, videoAccept);
+  cb.sendSig(a.key, keyframe);
+  await until(() => signals(frames).length === 3, 3000, 'VIDEO_ACCEPT beim Gerät');
+  assert.deepEqual(frames[1].body, videoAccept);
+  assert.equal(decode(frames[1].body).type, 17);
+
+  // Ab jetzt Bild in beide Richtungen – das Gateway fragt nur die Bridge (video im hello), nicht das OFFER.
+  const frag = (n) => Buffer.alloc(1200, n);
+  cb.sendVid(a.key, frag(1));
+  a.link.send(FrameType.CALL_VIDEO, frag(2));
+  await until(() => frames.some((f) => f.type === FrameType.CALL_VIDEO) && cb.media.some((m) => m.kind === FrameType.CALL_VIDEO), 3000, 'Bild');
+  assert.deepEqual(frames.find((f) => f.type === FrameType.CALL_VIDEO).body, frag(1));
+  assert.deepEqual(cb.media.find((m) => m.kind === FrameType.CALL_VIDEO).body, frag(2));
+
+  // Ohne passende Bridge überliest das Gateway die neuen Typen (keine Ersatz-Antwort).
+  const before = signals(frames).length;
+  a.link.send(FrameType.CALL_SIGNAL, encode({ callId: 'ohne-bridge', type: Type.VIDEO_REQUEST, net: { chatId: `!fremd:${SERVER}` } }));
+  await wait(150);
+  assert.equal(signals(frames).length, before);
+});
+
+test('Wechsel zu Video bei übersetzter Chat-ID: upgrade und die neuen Typen überstehen das Neukodieren', async (t) => {
+  const ctx = await setup(t, { nets: [{ name: 'main' }, { name: 'snapchat', network: 'snapchat', displayName: 'Snapchat', login: 'snap-user-1' }] });
+  const { main: wa, snapchat: snap } = ctx.bridge;
+  const same = `!gleich:${SERVER}`;
+  wa.setupDm({ chatId: same });
+  await until(() => ctx.gw.state.data.chats[same], 3000, 'WhatsApp-Chat');
+  snap.setupDm({ chatId: same, name: 'Sina', remoteId: 'snap-conv-1' });
+  const alias = aliasId('snapchat', same);
+  await until(() => ctx.gw.state.data.chats[alias], 3000, 'Snapchat-Chat unter eigener ID');
+  const a = await pairA(ctx);
+  const frames = callFrames(a);
+  await until(() => ctx.call.snapchat.client, 3000, 'Call-Link');
+
+  // Gerät → Bridge: Die Chat-ID wird übersetzt (neu kodiert), upgrade bleibt.
+  a.link.send(FrameType.CALL_SIGNAL, encode({ callId: 'c-alias', type: Type.OFFER, net: { chatId: alias, network: 'snapchat' }, upgrade: true }));
+  a.link.send(FrameType.CALL_SIGNAL, encode({ callId: 'c-alias', type: Type.VIDEO_REQUEST, net: { chatId: alias } }));
+  await until(() => ctx.call.snapchat.sigs.length === 2, 3000, 'bei Snapchat');
+  const [offer, request] = ctx.call.snapchat.sigs.map((s) => decode(s.body));
+  assert.deepEqual([offer.net.chatId, offer.upgrade], [same, true]);
+  assert.deepEqual([request.type, request.net.chatId], [Type.VIDEO_REQUEST, same]);
+
+  // Bridge → Gerät: zurückübersetzt, upgrade und Typ bleiben.
+  ctx.call.snapchat.sendSig(a.key, encode({ callId: 'c-alias', type: Type.ACCEPT, net: { chatId: same, callId: 'S1' }, upgrade: true }));
+  ctx.call.snapchat.sendSig(a.key, encode({ callId: 'c-alias', type: Type.VIDEO_DECLINE, reason: 0, net: { chatId: same, callId: 'S1' } }));
+  await until(() => signals(frames).length === 2, 3000, 'beim Gerät');
+  const [acc, dec] = signals(frames);
+  assert.deepEqual([acc.type, acc.net.chatId, acc.upgrade], [Type.ACCEPT, alias, true]);
+  assert.deepEqual([dec.type, dec.reason, dec.net.chatId, dec.upgrade], [Type.VIDEO_DECLINE, 0, alias, false]);
+});

@@ -434,6 +434,18 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
 - **Videoanrufe:** H.264 über dieselbe Verbindung (WLAN ≈ 640×480 bei 800 kbit/s, über
   Mesh-Nodes weniger, über Bluetooth nur Ton); eigenes Bild klein und verschiebbar, Kamera
   an/aus und wechseln, die Bitrate passt sich an; Rückfall auf Software-Codecs
+- **Im Sprachanruf zu Video wechseln** wie bei WhatsApp: „Video“ in der Anrufansicht fragt das Gegenüber – die eigene
+  Kamera läuft schon als Vorschau, mit „Warte auf Anna …“ und „Abbrechen“. Drüben steht „Ben möchte zu einem Videoanruf
+  wechseln“ mit **Wechseln** und **Ablehnen** – über der Anrufansicht, in der Leiste oben in der App (verkleinert) und in
+  der Anruf-Benachrichtigung, mit Anklopf-Ton und kurzem Vibrieren (aus WhatsApp ist eine Anfrage nach etwa 5 s wieder
+  weg). Angenommen läuft der Anruf auf beiden Seiten als Videoanruf weiter (beide Kameras an, über den
+  Lautsprecher, danach wie gewohnt einzeln aus- und einschaltbar); in Anrufliste und Chat steht dann ein Videoanruf.
+  Abgelehnt bzw. nach 30 s ohne Antwort bleibt es beim Ton, mit kurzem Hinweis beim Fragenden. Fragen beide zugleich,
+  wechseln beide. Ohne Kamera-Berechtigung fragt man nicht; eine Anfrage lässt sich trotzdem annehmen (dann ohne eigenes
+  Bild). Geht es nicht, ist „Video“ ausgegraut und sagt warum: Gegenüber mit älterem MeshUp, Netz ohne Video, Bluetooth,
+  noch nicht verbunden. **Im Gruppen-Sprachanruf** schaltet „Video“ die eigene Kamera ein und macht ohne Rückfrage einen
+  Gruppen-Videoanruf daraus – bei höchstens 4 Teilnehmern und wenn alle es können. Auch am Computer und im Browser
+  (Funktionsstufe 32); Ablauf in [call-link.md](call-link.md#8-abläufe)
 - **Übersteht Netzwechsel und Funklöcher:** Die Anrufverbindung wird sekündlich geprüft;
   WLAN → Mobilfunk wechselt in rund einer Sekunde auf den Mesh-Node, nach einem Funkloch geht
   es sofort weiter. Bis zu 45 s „Verbindung wird wiederhergestellt“ mit leisem Piepen, danach
@@ -477,7 +489,8 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
 - **Videoanrufe mit WhatsApp-Kontakten** über die eigene Bridge (Stufe 4), wo sie es für den Chat anbietet
   (`caps.call.video`): Videoknopf neben „Über WhatsApp anrufen“, eingehend „WhatsApp-Videoanruf“; das Bild läuft wie bei
   MeshUp-Videoanrufen über das Gateway zur Bridge, die H.264 nur umverpackt. Nimmt das Gegenüber nur mit Ton an, geht es
-  als Sprachanruf weiter. Auch am Computer und im Browser
+  als Sprachanruf weiter. Auch hier lässt sich ein laufender Sprachanruf **zu Video wechseln** (in beide Richtungen), wenn
+  die Bridge es für den Anruf anbietet. Auch am Computer und im Browser
 - **Mehrere Geräte (Vorschau):** Es klingelt auf allen Handys und Tablets eines Kontos, wer zuerst
   annimmt, telefoniert – Einzelheiten unter [Mehrere Geräte](mehrgeraete.md#anrufe-auf-mehreren-geräten)
 
@@ -649,7 +662,8 @@ Download, Starten, Updates und das Protokoll zwischen Handy und Computer beschre
   als Sprach- oder Videoanruf starten (Auswahl, wer angerufen wird) und laufenden beitreten –
   im Gruppen-Video ein Raster mit Kachel je Teilnehmer –, den **Bildschirm teilen** (ganzer
   Bildschirm oder ein Fenster, unter Wayland über die Auswahl des Systems), stumm, Kamera an/aus,
-  das Gerät mitten im Anruf wechseln (Handy ↔ Computer). Der Anruf läuft im Handy; der Computer
+  das Gerät mitten im Anruf wechseln (Handy ↔ Computer), im Sprachanruf zu Video wechseln bzw. eine
+  Anfrage annehmen oder ablehnen (Funktionsstufe 32, siehe Anrufe). Der Anruf läuft im Handy; der Computer
   ist Mikrofon, Lautsprecher, Kamera und Bildschirm
 - **Audiogeräte am Computer und im Browser** (Einstellungen → Audio): Mikrofon und Wiedergabegerät (Lautsprecher,
   Kopfhörer) wählen – gilt für Sprachnachrichten, Anrufe samt Klingeln und Freizeichen, Videos, Videonotizen, Musik und

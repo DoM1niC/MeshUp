@@ -1452,6 +1452,9 @@ object PayloadBudget {
  * Dafür gibt es [INVITE], [JOIN], [PRESENT] und [LEAVE]; RINGING und REJECT gelten auch dort.
  * Ältere Versionen ignorieren die neuen Typen – bei ihnen klingelt es dann einfach nicht.
  *
+ * Wechsel zu Video mitten im 1:1-Anruf: [VIDEO_REQUEST], [VIDEO_ACCEPT] und [VIDEO_DECLINE] – nur, wenn die Gegenseite in
+ * OFFER bzw. ACCEPT [upgrade] gesagt hat. Signale gehen nur an das Gerät, das im Anruf ist (docs/call-link.md §4).
+ *
  * Mehrgeräte (Hello.FEATURE_DEVICE_CALLS): Signale kommen von Geräten, Teilnehmer sind Konten – [members] und
  * [invited] nennen weiter Konten. Der Anrufer klingelt jedes Gerät des Kontos an; wer zuerst annimmt, gewinnt, die
  * übrigen bekommen END mit [REASON_ELSEWHERE] (abgelehnt: [REASON_DECLINED_ELSEWHERE], besetzt: [REASON_BUSY]). Die
@@ -1480,9 +1483,18 @@ data class CallSignal(
     /**
      * Anruf über eine Bridge (WhatsApp …, Stufe 3, [Hello.FEATURE_NET_CALLS]): Bezug auf den Netz-Chat. Die Bridge B ist dann
      * das Gerät der Gegenseite, das Gegenüber ein Kontakt im Netz. Die Bridge schickt es in jedem Signal, die App in jedem
-     * Signal eines Netz-Anrufs (das Gateway wählt danach die Bridge). Bewusst das letzte Feld; ältere Versionen überlesen es.
+     * Signal eines Netz-Anrufs (das Gateway wählt danach die Bridge). Kam als letztes Feld dazu (danach nur [upgrade]); ältere
+     * Versionen überlesen es.
      */
     val net: NetCallRef? = null,
+    /**
+     * OFFER und ACCEPT eines 1:1-Anrufs: Der Absender versteht den Wechsel zu Video mitten im Anruf ([VIDEO_REQUEST],
+     * [VIDEO_ACCEPT], [VIDEO_DECLINE]). Nur dann bietet die Gegenseite im Sprachanruf „Video“ an – ältere Versionen ignorieren
+     * die Typen, ohne das Feld gäbe es kein Angebot. Die Bridge setzt es, wenn der Anruf im Netz Video kann. Die App setzt es
+     * außerdem in RESUME (falls das ACCEPT verloren ging) und im Gruppenanruf in INVITE, JOIN und PRESENT (Kamera einschalten
+     * macht dort ohne Rückfrage einen Gruppen-Videoanruf, wenn alle es können). Neues letztes Feld nach [net].
+     */
+    val upgrade: Boolean = false,
 ) {
     companion object {
         const val OFFER = 1
@@ -1531,6 +1543,23 @@ data class CallSignal(
          */
         const val DEVICE_STATE = 15
 
+        /**
+         * 1:1-Sprachanruf: Ich möchte zu Video wechseln. Meine Kamera läuft hier schon als Vorschau, das Bild geht erst nach
+         * [VIDEO_ACCEPT] hinaus. Ohne Antwort verfällt die Anfrage nach 30 s (dann [VIDEO_DECLINE] mit [UPGRADE_EXPIRED]).
+         * Wer selbst gerade fragt und so eine Anfrage bekommt, wertet sie als Annahme. Nur an Gegenseiten, die [upgrade]
+         * gesagt haben; ältere Versionen ignorieren den Typ.
+         */
+        const val VIDEO_REQUEST = 16
+
+        /**
+         * Angenommen: Ab jetzt läuft der Anruf auf beiden Seiten als Videoanruf ([video] = true), der Annehmende schaltet
+         * seine Kamera ein; danach wie gewohnt [VIDEO_ON]/[VIDEO_OFF]. Mehrfach bzw. bei schon laufendem Video: nichts Neues.
+         */
+        const val VIDEO_ACCEPT = 17
+
+        /** Nicht gewechselt, es bleibt beim Ton; [reason] = [UPGRADE_DECLINED], [UPGRADE_WITHDRAWN] oder [UPGRADE_EXPIRED]. */
+        const val VIDEO_DECLINE = 18
+
         const val REASON_DECLINED = 0
 
         /** REJECT: besetzt. END (Mehrgeräte): Ein anderes Gerät des angerufenen Kontos ist besetzt – also das ganze Konto. */
@@ -1566,6 +1595,11 @@ data class CallSignal(
         /** VIDEO_OFF: Kamera ausgeschaltet bzw. nur pausiert (Anrufbildschirm verlassen, Bluetooth). */
         const val REASON_CAMERA_OFF = 0
         const val REASON_PAUSED = 1
+
+        /** VIDEO_DECLINE: vom Angefragten abgelehnt, vom Anfragenden zurückgezogen bzw. abgelaufen (30 s ohne Antwort). */
+        const val UPGRADE_DECLINED = 0
+        const val UPGRADE_WITHDRAWN = 1
+        const val UPGRADE_EXPIRED = 2
     }
 }
 

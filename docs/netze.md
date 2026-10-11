@@ -173,7 +173,11 @@ einem Tablet oder am Computer zeigen. Verlassen der Seite bricht den Vorgang ab
   (Vollbild auf dem Sperrbildschirm, „WhatsApp-Anruf“ bzw. „WhatsApp-Videoanruf“) und lassen sich annehmen oder ablehnen;
   ausgehend „Über WhatsApp anrufen“ im Chat, in der Anrufliste und als Rückruf. Anrufbar ist ein Einzelchat, wenn die
   Bridge `call.v2` nennt und der Chat in seinen Fähigkeiten `call` mit audio trägt (`NetCalls.callable`); Video, wo er
-  `caps.call.video` nennt – nimmt das Gegenüber nur mit Ton an, geht es als Sprachanruf weiter. Der Verlauf kommt weiter
+  `caps.call.video` nennt – nimmt das Gegenüber nur mit Ton an, geht es als Sprachanruf weiter. **Wechsel zu Video** im
+  laufenden Sprachanruf wie bei WhatsApp, in beide Richtungen: Die Bridge sagt in OFFER bzw. ACCEPT `upgrade`, wenn der
+  WhatsApp-Anruf Video kann; dann bietet MeshUp „Video“ an (nur, wo der Chat `caps.call.video` nennt), fragt per
+  `VIDEO_REQUEST` und zeigt eine Anfrage aus WhatsApp mit „Wechseln“ / „Ablehnen“ (`VIDEO_ACCEPT` bzw. `VIDEO_DECLINE`,
+  [call-link.md](call-link.md#4-callsignal-frame-0x40)); das Bild läuft danach wie bei Videoanrufen. Der Verlauf kommt weiter
   von der Bridge, mit „· in MeshUp angenommen / abgelehnt / geführt“ (`NetCall.here`). Auch am Computer und im Browser
   (Stufe 25). Gruppenanrufe in WhatsApp-Gruppen gehen nicht.
 

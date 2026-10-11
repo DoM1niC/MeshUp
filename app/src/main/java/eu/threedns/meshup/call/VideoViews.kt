@@ -132,9 +132,12 @@ internal fun VideoCallScreen(
     val cameraOn = s.cameraOn && cameraGranted
     val localOn = sender != null && active && cameraOn && !s.videoBlocked && !s.screenSharing
     val showRemote = receiver != null && connected && s.remoteCameraOn && remote != null && !s.videoBlocked
+    // Ich frage im Sprachanruf, ob wir zu Video wechseln (CallUpgrade): meine Vorschau wie vor dem Annehmen.
+    val requesting = !s.video && s.videoRequest == VideoRequest.SENT
     // Vor dem Annehmen: eigenes Bild bildschirmfüllend, danach klein in der Ecke.
-    val localFull = localOn && !connected
+    val localFull = localOn && (!connected || requesting)
     val notice = when {
+        requesting -> null
         s.videoBlocked -> stringResource(R.string.video_bluetooth)
         connected && !s.remoteCameraOn -> stringResource(if (s.remotePaused) R.string.video_remote_paused else R.string.video_remote_camera_off)
         else -> null
@@ -202,11 +205,18 @@ internal fun VideoCallScreen(
                 TopInfo(s.name, status, notice)
             }
             AnimatedVisibility(controlsVisible, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomCenter)) {
-                Box(
+                Column(
                     Modifier
                         .navigationBarsPadding()
                         .padding(start = 12.dp, end = 12.dp, bottom = 24.dp),
-                ) { VideoControls(s, manager, cameraOn, overlay = true, onCamera = onCamera, onScreen = onScreen, onMenu = { menuOpen = it }) }
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    if (requesting) {
+                        VideoRequestWaiting(s, onCancel = manager::cancelVideoRequest)
+                        Spacer(Modifier.height(12.dp))
+                    }
+                    VideoControls(s, manager, cameraOn, overlay = true, onCamera = onCamera, onScreen = onScreen, onMenu = { menuOpen = it })
+                }
             }
         }
     }

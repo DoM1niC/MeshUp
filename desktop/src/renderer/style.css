@@ -8194,6 +8194,82 @@ button.sv-author[aria-busy='true'] {
   font-size: 14px;
 }
 
+/* Wechsel zu Video (callupgrade.js): „Video“ gesperrt blass, „Wechseln“ grün, Karte bei einer Anfrage des Gegenübers */
+.call-ctl.locked button {
+  opacity: 0.4;
+}
+
+.call-ctl.go button {
+  background: #25d366;
+}
+
+.call-ctl.go button:hover:not(:disabled) {
+  background: #3fe07c;
+}
+
+.call-vreq {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 3;
+  width: min(380px, calc(100% - 32px));
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  padding: 24px 24px 18px;
+  border-radius: 28px;
+  background: #1f2c34;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+  text-align: center;
+}
+
+.call-vreq-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #25d366;
+  color: #fff;
+}
+
+.call-vreq-icon .icon {
+  width: 24px;
+  height: 24px;
+}
+
+.call-vreq-text {
+  color: #e9edef;
+  font-size: 17px;
+  font-weight: 500;
+}
+
+.call-vreq-btns {
+  width: 100%;
+  display: flex;
+  gap: 12px;
+}
+
+.call-vreq-btns button {
+  flex: 1;
+  height: 40px;
+  border-radius: 20px;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.call-vreq-btns .decline {
+  border: 1px solid #8696a0;
+  background: transparent;
+  color: #e9edef;
+}
+
+.call-vreq-btns .accept {
+  background: #25d366;
+  color: #0b141a;
+}
+
 /* Videoanruf: Bild der Gegenseite über die ganze Fläche, eigene Vorschau gespiegelt in der Ecke */
 .call-layer.video {
   background: #0b141a;
