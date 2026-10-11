@@ -660,6 +660,11 @@
     sched_exact_hint: '“Alarms & reminders” isn’t allowed on the phone – a message may go out up to 10 minutes late.',
     send_now: 'Send now',
     no_scheduled: 'No scheduled messages',
+    sched_media_photos: { one: '{count} photo', other: '{count} photos' },
+    sched_media_videos: { one: '{count} video', other: '{count} videos' },
+    sched_media_files: { one: '{count} file', other: '{count} files' },
+    sched_caption_of: 'Caption for {name}',
+    sched_failed: 'Couldn’t schedule: {error}',
 
     // Notruf (SOS) vom Handy
     sos_title: 'Emergency alert',
@@ -1622,6 +1627,11 @@
     sched_exact_hint: '„Wecker und Erinnerungen“ ist auf dem Handy nicht erlaubt – eine Nachricht kann bis zu 10 Minuten später rausgehen.',
     send_now: 'Jetzt senden',
     no_scheduled: 'Keine geplanten Nachrichten',
+    sched_media_photos: { one: '{count} Foto', other: '{count} Fotos' },
+    sched_media_videos: { one: '{count} Video', other: '{count} Videos' },
+    sched_media_files: { one: '{count} Datei', other: '{count} Dateien' },
+    sched_caption_of: 'Bildunterschrift zu {name}',
+    sched_failed: 'Planen nicht möglich: {error}',
 
     // Notruf (SOS) vom Handy
     sos_title: 'Notruf',

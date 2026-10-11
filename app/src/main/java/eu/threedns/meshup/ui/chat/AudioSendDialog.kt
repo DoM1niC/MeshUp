@@ -50,7 +50,15 @@ class AudioPreview(val name: String, val mime: String, val size: Long, val tags:
  * Dauer, Typ und Größe. Gesendet wird die Datei unverändert als Datei-Nachricht.
  */
 @Composable
-internal fun AudioSendDialog(uri: Uri, chatTitle: String, load: suspend (Uri) -> AudioPreview, onSend: () -> Unit, onDismiss: () -> Unit) {
+internal fun AudioSendDialog(
+    uri: Uri,
+    chatTitle: String,
+    load: suspend (Uri) -> AudioPreview,
+    onSend: () -> Unit,
+    onDismiss: () -> Unit,
+    /** Langer Druck auf „Senden“ → „Senden planen“ mit dem Zeitpunkt; null = nicht anbieten. */
+    onSchedule: ((Long) -> Unit)? = null,
+) {
     val preview by produceState<AudioPreview?>(null, uri) { value = runCatching { load(uri) }.getOrNull() }
     val accent = MeshTheme.chat.tickRead
     AlertDialog(
@@ -100,7 +108,7 @@ internal fun AudioSendDialog(uri: Uri, chatTitle: String, load: suspend (Uri) ->
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onSend) { Text(stringResource(R.string.chat_send)) } },
+        confirmButton = { ScheduleSendButton(filled = false, onSend = onSend, onSchedule = onSchedule) },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.chat_cancel)) } },
     )
 }

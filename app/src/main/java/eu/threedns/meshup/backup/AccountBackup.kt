@@ -72,8 +72,11 @@ object AccountBackup {
     /** Immer dabei (klein): Profilbilder, Banner, Chat-Hintergrund und geteilte Kontakte und Termine (Karten). */
     private val PROFILE_DIRS = listOf("avatars", "banners", "wallpaper", "cards")
 
-    /** Mit Medien: Fotos, Sprachnachrichten, große Dateien und Videos. */
-    private val MEDIA_DIRS = listOf("media", "voice", "files")
+    /**
+     * Mit Medien: Fotos, Sprachnachrichten, große Dateien und Videos – und die Kopien geplanter Fotos, Videos und Dateien
+     * (data.ScheduledFiles), sonst stünden sie nach dem Wiederherstellen ohne ihre Dateien in der Liste.
+     */
+    private val MEDIA_DIRS = listOf("media", "voice", "files", "scheduled")
 
     internal val json = Json { ignoreUnknownKeys = true }
 

@@ -590,8 +590,92 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
         viewModelScope.launch { onResult(c.scheduler.schedule(conversationId, text, replyTo, at, mentions) != null) }
     }
 
+    /**
+     * Fotos und Videos aus dem Sendedialog für [at] planen – mehrere als Album, je mit Bildunterschrift, in [quality] (Videos samt
+     * Ausschnitt), [viewOnce] nur für ein einzelnes. Die Kopien entstehen jetzt ([scheduleSources]); umgewandelt wird zum
+     * Zeitpunkt wie beim sofortigen Senden.
+     */
+    fun scheduleMedia(
+        items: List<PendingMedia>,
+        quality: MediaQuality,
+        viewOnce: Boolean,
+        replyTo: String?,
+        at: Long,
+        onResult: (Boolean) -> Unit,
+        onError: (String) -> Unit,
+    ): Job? = scheduleSources(
+        items.map { item ->
+            eu.threedns.meshup.data.ScheduledFiles.Source(
+                uri = item.uri,
+                kind = if (item.video) eu.threedns.meshup.data.ScheduledMedia.VIDEO else eu.threedns.meshup.data.ScheduledMedia.IMAGE,
+                caption = item.caption.takeIf { !viewOnce },
+                clip = item.clip.takeIf { item.video },
+            )
+        },
+        quality, viewOnce, replyTo, at, onResult, onError,
+    )
+
+    /** Geteilte Dateien (bzw. eine Tondatei aus „Audio“) für [at] planen; [caption] an der ersten. */
+    fun scheduleFiles(
+        items: List<Triple<Uri, String?, String?>>,
+        caption: String?,
+        replyTo: String?,
+        at: Long,
+        onResult: (Boolean) -> Unit,
+        onError: (String) -> Unit,
+    ): Job? = scheduleSources(
+        items.mapIndexed { i, (uri, name, mime) ->
+            eu.threedns.meshup.data.ScheduledFiles.Source(uri, eu.threedns.meshup.data.ScheduledMedia.FILE, caption.takeIf { i == 0 }, name = name, mime = mime)
+        },
+        MediaQuality.ORIGINAL, false, replyTo, at, onResult, onError,
+    )
+
+    /**
+     * Kopieren und vormerken – im App-Bereich wie das Senden (verlässt man den Chat, läuft es weiter), mit der Karte
+     * „Wird geplant …“ samt ✕. [onResult] false = Zeitpunkt inzwischen vorbei bzw. Chat weg; scheitert das Kopieren (Quelle
+     * nicht lesbar, Speicher voll), meldet es [onError].
+     */
+    private fun scheduleSources(
+        sources: List<eu.threedns.meshup.data.ScheduledFiles.Source>,
+        quality: MediaQuality,
+        viewOnce: Boolean,
+        replyTo: String?,
+        at: Long,
+        onResult: (Boolean) -> Unit,
+        onError: (String) -> Unit,
+    ): Job? {
+        if (sources.isEmpty()) return null
+        if (prepareJob?.isActive == true) {
+            onError(Strings.get(R.string.chat_wait_previous_file))
+            return null
+        }
+        val label = Strings.get(R.string.sched_media_preparing)
+        _preparing.value = Preparing(label, 0f)
+        prepareJob = c.appScope.launch {
+            try {
+                val id = c.scheduler.scheduleMedia(conversationId, sources, quality, viewOnce, replyTo, at) { _preparing.value = Preparing(label, it) }
+                onResult(id != null)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("ChatViewModel", "Planen fehlgeschlagen", e)
+                onError(Strings.get(R.string.sched_media_failed, e.message ?: e::class.simpleName.toString()))
+            } finally {
+                _preparing.value = null
+            }
+        }
+        return prepareJob
+    }
+
     fun updateScheduled(id: String, text: String, at: Long, onResult: (Boolean) -> Unit) =
         viewModelScope.launch { onResult(c.scheduler.update(id, text, at)) }
+
+    /** Bildunterschriften (je Teil) und Zeitpunkt geplanter Medien ändern. */
+    fun updateScheduledMedia(id: String, captions: List<String?>, at: Long, onResult: (Boolean) -> Unit) =
+        viewModelScope.launch { onResult(c.scheduler.updateMedia(id, captions, at)) }
+
+    /** Vorschaubild einer geplanten Nachricht mit Medien (Pfad; fehlt die Datei, zeigt die Liste ein Symbol). */
+    fun scheduledThumb(id: String): String = c.scheduler.files.thumbOf(id).path
 
     fun deleteScheduled(id: String) = viewModelScope.launch { c.scheduler.delete(id) }
 

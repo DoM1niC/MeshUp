@@ -1,7 +1,8 @@
 'use strict';
 /* global S, h, icon, t, api, toast, errorText, canUse, lockTitle, closeFloating, setChildren, overlayRoot, renderComposer,
    setSending, previewEl, attachment, MeshEmoticons, MeshImageFile, openEmojiPanel, insertIntoField, loadStories,
-   storyPrivacyDialog, storyPrivacyLabel, QUALITIES, MAX_ATTACH, setToggle */
+   storyPrivacyDialog, storyPrivacyLabel, QUALITIES, MAX_ATTACH, setToggle, placeNear, scheduleDialog, scheduledLabel,
+   scheduledMediaLabel */
 
 /*
  * Fotos, Videos und Dateien vor dem Senden – bzw. Fotos und Videos für einen Status – wie bei WhatsApp Web: oben die
@@ -14,6 +15,9 @@
  * abgedunkelt, drehen in 90°-Schritten, Seitenverhältnis frei, 1:1, 4:3, 3:4 oder 16:9. Das Ergebnis ist eine neue
  * Bilddatei (PNG bleibt PNG, sonst JPEG) und geht als Bytes hinaus wie ein eingefügtes Bild; das Original bleibt
  * zum erneuten Bearbeiten.
+ *
+ * Rechtsklick auf Senden (wie im Eingabefeld): „Senden planen“ – dieselben Teile samt Bildunterschriften, Qualität und
+ * Zuschnitt gehen zum gewählten Zeitpunkt vom Handy raus („scheduleMedia“, ab Stufe 30 des Handys; ältere: kein Menü).
  */
 
 /** Seitenverhältnisse beim Zuschneiden: Breite/Höhe in Pixeln, null = frei. */
@@ -79,7 +83,11 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
   };
   const head = h('div', { class: 'sd-head' });
   const strip = h('div', { class: 'sd-strip' });
-  const sendBtn = h('button', { class: 'send', title: t(status ? 'post' : 'send'), 'aria-label': t(status ? 'post' : 'send'), onclick: () => submit() }, icon('send'));
+  const sendBtn = h(
+    'button',
+    { class: 'send', title: t(status ? 'post' : 'send'), 'aria-label': t(status ? 'post' : 'send'), onclick: () => submit(), oncontextmenu: (e) => openScheduleMenu(e) },
+    icon('send'),
+  );
   const counter = h('span', { class: 'sd-count' });
   const audience = h('div', { class: 'sd-audience' });
   // Status-Video: Wie die App kürzt das Handy auf die ersten Sekunden (storyVideoMaxMs im Profil, Stufe 18).
@@ -348,7 +356,8 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
 
   // ---------------------------------------------------------------- Senden
 
-  async function submit() {
+  /** at: geplant für diesen Zeitpunkt („scheduleMedia“) statt gleich. */
+  async function submit(at = null) {
     if (!items.length || crop || trim) return;
     leave();
     // trimStartMs/trimEndMs (Stufe 19): den Abschnitt schneidet das Handy beim Umrechnen heraus.
@@ -359,11 +368,45 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
     renderComposer();
     setSending(chat, { label: t('uploading'), progress: 0 });
     try {
-      await api.sendMedia({ chat, items: list, quality, replyTo });
+      await api.sendMedia({ chat, items: list, quality, replyTo, ...(at ? { at } : {}) });
+      // Geplant: Fortschritt gibt es vom Handy keinen mehr – das Hochladen ist fertig.
+      if (at) {
+        setSending(chat, null);
+        toast(t('sched_done', { time: scheduledLabel(at) }));
+      }
     } catch (err) {
       setSending(chat, null);
-      toast(t('send_failed', { error: errorText(err) }));
+      toast(t(at ? 'sched_failed' : 'send_failed', { error: errorText(err) }));
     }
+  }
+
+  /** Rechtsklick auf Senden: „Senden planen“ – nicht für Status und erst ab Stufe 30 des Handys (sonst kein Menü). */
+  function openScheduleMenu(e) {
+    if (status || !canUse('scheduleMedia') || !items.length || crop || trim) return;
+    e.preventDefault();
+    closeFloating();
+    const menu = h(
+      'div',
+      { class: 'menu with-icons' },
+      h(
+        'button',
+        {
+          onclick: () => {
+            closeFloating();
+            leave();
+            scheduleDialog({
+              title: t('schedule_send'),
+              text: scheduledMediaLabel(items.map((it) => ({ kind: it.as, name: it.name }))),
+              confirm: t('sched_confirm'),
+              onConfirm: (at) => submit(at),
+            });
+          },
+        },
+        icon('schedule'),
+        h('span', {}, t('schedule_send')),
+      ),
+    );
+    placeNear(menu, sendBtn, true);
   }
 
   document.addEventListener('keydown', onKey, true);

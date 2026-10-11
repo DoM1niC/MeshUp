@@ -1,7 +1,7 @@
 'use strict';
 /* global api, S, h, icon, t, toast, errorText, closeFloating, renderSidebar, jumpTo, chatTime, fmtTime, panelHead, overlayRoot, fmtFull, duration,
    placeNear, openPanel, renderPanel, renderComposer, stopTyping, fmtShort, previewNodes, formattedNodes, MeshEmoticons, MeshMentions, fieldMentions,
-   setFieldMentions */
+   setFieldMentions, loadAvatar */
 
 /*
  * Chat-Extras am Computer: markierte Nachrichten (Stern), angepinnte Nachrichten, „Einmal ansehen“
@@ -233,23 +233,30 @@ function scheduledLabel(ms) {
 
 /**
  * Zeitpunkt (und beim Bearbeiten den Text) wählen. Planen ist erlaubt, wenn der Zeitpunkt in der
- * Zukunft liegt; das Handy prüft es noch einmal.
+ * Zukunft liegt; das Handy prüft es noch einmal. Geplante Medien (Stufe 30): statt des Texts je Teil eine Bildunterschrift
+ * (captions = [{label, value}], auch leer) – onConfirm bekommt sie als drittes.
  */
-function scheduleDialog({ title, text, at, editText, confirm, onConfirm }) {
+function scheduleDialog({ title, text, at, editText, captions, confirm, onConfirm }) {
   const when = h('input', { type: 'datetime-local', value: toLocalInput(at || suggestedTime()), min: toLocalInput(Date.now()) });
   const area = editText ? h('textarea', { class: 'sched-text', rows: 4, value: text || '' }) : null;
   if (area) area.value = text || '';
+  const fields = (captions || []).map((c) => {
+    const field = h('textarea', { class: 'sched-text', rows: 2, placeholder: t('add_caption') });
+    field.value = c.value || '';
+    MeshEmoticons.attach(field);
+    return { label: c.label, field };
+  });
   const error = h('p', { class: 'sched-error', hidden: true }, t('sched_past'));
   const hint = S.exactAlarms ? null : h('p', { class: 'sched-hint' }, t('sched_exact_hint'));
   const go = () => {
     const ms = new Date(when.value).getTime();
     const body = area ? area.value.trim() : text;
-    if (!Number.isFinite(ms) || ms <= Date.now() || !body) {
+    if (!Number.isFinite(ms) || ms <= Date.now() || (!body && !captions)) {
       error.hidden = false;
       return;
     }
     overlay.remove();
-    onConfirm(ms, body);
+    onConfirm(ms, body, fields.map((f) => MeshEmoticons.finishField(f.field).trim()));
   };
   const overlay = h(
     'div',
@@ -259,6 +266,7 @@ function scheduleDialog({ title, text, at, editText, confirm, onConfirm }) {
       { class: 'dialog', role: 'dialog' },
       h('h3', {}, title),
       area || (text ? h('p', { class: 'sched-preview' }, text) : null),
+      ...fields.map((f) => h('label', { class: 'sched-when' }, h('span', {}, f.label), f.field)),
       h('label', { class: 'sched-when' }, h('span', {}, t('sched_when')), when),
       error,
       hint,
@@ -266,7 +274,49 @@ function scheduleDialog({ title, text, at, editText, confirm, onConfirm }) {
     ),
   );
   overlayRoot().append(overlay);
-  (area || when).focus();
+  (area || fields[0]?.field || when).focus();
+}
+
+/** Was geplant ist (Stufe 30): „Foto“, „Video“, der Dateiname bzw. „2 Fotos, 1 Video“ – „Einmal ansehen“ dahinter. */
+function scheduledMediaLabel(parts, viewOnce = false) {
+  const list = parts || [];
+  if (list.length === 1) {
+    const p = list[0];
+    const kind = p.kind === 'image' ? t('photo') : p.kind === 'video' ? t('video') : p.name || t('file');
+    return viewOnce ? `${kind} · ${t('view_once')}` : kind;
+  }
+  const count = (kind) => list.filter((p) => p.kind === kind).length;
+  return [
+    ['image', 'sched_media_photos'],
+    ['video', 'sched_media_videos'],
+    ['file', 'sched_media_files'],
+  ]
+    .filter(([kind]) => count(kind) > 0)
+    .map(([kind, key]) => t(key, { count: count(kind) }))
+    .join(', ');
+}
+
+/** Name eines Teils für sein Feld beim Bearbeiten: „Foto 2/3“, „Video 1/3“ bzw. der Dateiname. */
+function scheduledPartLabel(p, i, n) {
+  if (n === 1) return t('add_caption');
+  const name = p.kind === 'image' ? `${t('photo')} ${i + 1}/${n}` : p.kind === 'video' ? `${t('video')} ${i + 1}/${n}` : p.name || `${t('file')} ${i + 1}/${n}`;
+  return t('sched_caption_of', { name });
+}
+
+/** Vorschaubild geplanter Medien (per „avatar“ vom Handy), ohne eins ein Symbol der Art; mehrere Teile: ihre Zahl. */
+function scheduledMediaEl(media) {
+  const first = media.parts.find((p) => p.kind === 'image' || p.kind === 'video') || media.parts[0];
+  const box = h('div', { class: 'sched-thumb' }, icon(first?.kind === 'video' ? 'video' : first?.kind === 'image' ? 'image' : 'doc'));
+  if (media.parts.length > 1) box.append(h('span', { class: 'sched-thumb-count' }, String(media.parts.length)));
+  if (media.thumbId) {
+    loadAvatar(media.thumbId)
+      ?.then((url) => {
+        box.querySelector('.icon')?.remove();
+        box.prepend(h('img', { src: url, alt: '' }));
+      })
+      .catch(() => {});
+  }
+  return h('div', { class: 'sched-media' }, box, h('span', { class: 'sched-media-label' }, scheduledMediaLabel(media.parts, media.viewOnce)));
 }
 
 /** Text aus dem Eingabefeld planen (Rechtsklick auf Senden). */
@@ -350,7 +400,9 @@ function renderScheduledPanel(panel) {
       'div',
       { class: 'sched-row' },
       h('div', { class: 'sched-when-label' }, t('sched_at', { time: scheduledLabel(s.at) })),
-      h('div', { class: 'sched-row-text' }, formattedNodes(s.text)),
+      // Fotos, Videos und Dateien (Stufe 30): Vorschaubild und was es ist, darunter die erste Bildunterschrift.
+      s.media?.parts?.length ? scheduledMediaEl(s.media) : null,
+      s.text ? h('div', { class: 'sched-row-text' }, formattedNodes(s.text)) : null,
       h(
         'div',
         { class: 'sched-actions' },
@@ -361,14 +413,24 @@ function renderScheduledPanel(panel) {
           {
             class: 'link-btn',
             onclick: () =>
-              scheduleDialog({
-                title: t('sched_edit'),
-                text: s.text,
-                at: s.at,
-                editText: true,
-                confirm: t('save'),
-                onConfirm: (at, text) => run('scheduledEdit', { scheduled: s.id, text, at }),
-              }),
+              s.media?.parts?.length
+                ? scheduleDialog({
+                    title: t('sched_edit'),
+                    // „Einmal ansehen“ ohne Bildunterschrift: dann nur der Zeitpunkt.
+                    text: s.media.viewOnce ? scheduledMediaLabel(s.media.parts, true) : null,
+                    at: s.at,
+                    captions: s.media.viewOnce ? null : s.media.parts.map((p, i, all) => ({ label: scheduledPartLabel(p, i, all.length), value: p.caption || '' })),
+                    confirm: t('save'),
+                    onConfirm: (at, _text, captions) => run('scheduledEdit', { scheduled: s.id, at, captions: s.media.viewOnce ? [] : captions }),
+                  })
+                : scheduleDialog({
+                    title: t('sched_edit'),
+                    text: s.text,
+                    at: s.at,
+                    editText: true,
+                    confirm: t('save'),
+                    onConfirm: (at, text) => run('scheduledEdit', { scheduled: s.id, text, at }),
+                  }),
           },
           t('edit'),
         ),

@@ -113,6 +113,12 @@
  *      Ohne neue Stufe dazu: „open“ mit read: false (nicht als gelesen markieren – der Computer öffnet den Chat, ohne dass
  *      jemand hinsieht) und „media“ mit preview (Fotos verkleinert, längste Seite in Pixeln). Ältere Handys überlesen
  *      beides: Sie markieren beim Öffnen und schicken das Foto
+ *  30  Fotos, Videos und Dateien planen wie im Sendedialog der App (Rechtsklick auf Senden in sendview.js): „scheduleMedia“
+ *      {chat, items, quality, replyTo, at} – Teile wie bei „sendMedia“ (vorher per „upload“) → {scheduled}; das Handy sendet
+ *      sie zum Zeitpunkt wie ein „sendMedia“. Geplante Nachrichten tragen bei Medien media {viewOnce, parts: [{kind, name,
+ *      mime, size, caption}], thumbId} (Vorschaubild per „avatar“) und als text die erste Bildunterschrift; „scheduledEdit“
+ *      nimmt dafür captions (je Teil). Ältere Handys: „Senden planen“ nur für Text aus dem Eingabefeld. (Stufe 29 ist frei
+ *      gehalten – beim Zusammenführen ggf. umnummerieren.)
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -122,7 +128,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 28;
+  const API_LEVEL = 30;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -149,6 +155,7 @@
   const LEVEL_24 = 'mapTile liveStop liveMap';
   const LEVEL_26 = 'memberInfo';
   const LEVEL_27 = 'netLogins netLoginStart netLoginSubmit netLoginClose';
+  const LEVEL_30 = 'scheduleMedia';
 
   /** Anfrage → nötige Stufe; was hier fehlt, gibt es seit Stufe 1. */
   const REQUEST_LEVEL = Object.freeze(
@@ -171,6 +178,7 @@
       ...LEVEL_24.split(' ').map((t) => [t, 24]),
       ...LEVEL_26.split(' ').map((t) => [t, 26]),
       ...LEVEL_27.split(' ').map((t) => [t, 27]),
+      ...LEVEL_30.split(' ').map((t) => [t, 30]),
     ]),
   );
 
@@ -226,6 +234,8 @@
     netLogin: 27,
     // Teil-Updates der Ereignisse „chats“ und „messages“ (partial) – der Computer versteht beide Formen; nur zur Anzeige.
     partialEvents: 28,
+    // Fotos, Videos und Dateien planen: „Senden planen“ im Sendedialog („scheduleMedia“), geplante Medien in der Liste.
+    scheduleMedia: 30,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

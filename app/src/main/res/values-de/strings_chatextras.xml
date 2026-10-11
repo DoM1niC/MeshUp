@@ -94,4 +94,9 @@
     <string name="sched_offline_hint">Ist dann niemand erreichbar, wartet sie wie jede andere Nachricht im Postausgang.</string>
     <string name="sched_exact_hint">Für pünktliches Senden „Wecker und Erinnerungen“ für MeshUp erlauben. Ohne diese Erlaubnis kann eine Nachricht bis zu 10 Minuten später rausgehen.</string>
     <string name="sched_exact_allow">Erlauben</string>
+    <!-- Geplante Fotos, Videos und Dateien -->
+    <string name="sched_media_preparing">Wird geplant …</string>
+    <string name="sched_media_no_space">Nicht genug freier Speicher, um die Dateien bis zum Senden aufzubewahren.</string>
+    <string name="sched_media_failed">Planen nicht möglich: %1$s</string>
+    <string name="sched_media_caption_of">Bildunterschrift zu %1$s</string>
 </resources>

@@ -433,7 +433,8 @@ data class PinEntity(
 /**
  * Geplante Nachricht: liegt nur auf diesem Gerät und wird zum Zeitpunkt [sendAt] wie eine
  * gewöhnliche Textnachricht verschickt – ohne Verbindung geht sie dann wie jede andere in den
- * Postausgang. Die anderen erfahren vorher nichts davon.
+ * Postausgang. Die anderen erfahren vorher nichts davon. Mit [media] sind es Fotos, Videos bzw.
+ * Dateien (data.ScheduledMedia, Kopien in data.ScheduledFiles), [text] bleibt dann leer.
  */
 @Entity(tableName = "scheduled_messages", indices = [Index("conversationId"), Index("sendAt")])
 data class ScheduledMessageEntity(
@@ -446,6 +447,8 @@ data class ScheduledMessageEntity(
     val createdAt: Long,
     /** Erwähnungen in [text] (util.Mentions.encode); null = keine. */
     val mentions: String? = null,
+    /** Fotos, Videos bzw. Dateien samt Bildunterschriften (data.ScheduledMedia als JSON); null = Text. */
+    val media: String? = null,
 )
 
 /** Reaktion (Emoji) einer Person auf eine Nachricht — höchstens eine je Person und Nachricht. */

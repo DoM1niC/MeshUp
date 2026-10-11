@@ -573,7 +573,8 @@ function wireFiles() {
   handle('copy-image', (_e, bytes) => files.copyImage(bytes));
   handle('copy-text', (_e, text) => clipboard.writeText(String(text ?? '')));
 
-  handle('send-media', async (_e, { chat, items, quality, replyTo }) => {
+  // at (Stufe 30): planen statt gleich senden – dieselben Uploads, dann „scheduleMedia“.
+  handle('send-media', async (_e, { chat, items, quality, replyTo, at }) => {
     const session = phone();
     const list = (Array.isArray(items) ? items : []).slice(0, 30);
     const total = list.reduce((n, it) => n + (Number(it.size) || 0), 0);
@@ -590,6 +591,7 @@ function wireFiles() {
       uploaded.push({ upload: r.upload, size: r.size, name: it.name, mime: it.mime, as: it.as, caption: it.caption || null, ...trimOf(it) });
     }
     transferEvent({ chat, kind: 'upload', done: true });
+    if (at) return session.request('scheduleMedia', { chat, quality, replyTo: replyTo || null, items: uploaded, at });
     return session.request('sendMedia', { chat, quality, replyTo: replyTo || null, items: uploaded });
   });
   handle('send-voice', async (_e, { chat, bytes, durationMs, waveform, replyTo }) => {

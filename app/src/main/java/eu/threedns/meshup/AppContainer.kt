@@ -403,7 +403,7 @@ class AppContainer(val app: Application) {
     }
 
     /** Geplante Nachrichten (Senden zum Zeitpunkt per AlarmManager). */
-    val scheduler = eu.threedns.meshup.data.ScheduledMessages(app, db, repository)
+    val scheduler = eu.threedns.meshup.data.ScheduledMessages(app, db, repository, appScope)
 
     /** Ende eigener Umfragen: Endstand zum Ende der Laufzeit (Wecker wie bei den geplanten Nachrichten). */
     val pollEnds = eu.threedns.meshup.data.PollEnds(app, db, repository, appScope)
@@ -563,6 +563,9 @@ class AppContainer(val app: Application) {
             runCatching { repository.purgeOpenedViewOnce() }.onFailure { Log.w("MeshUp", "Aufräumen „Einmal ansehen“", it) }
             // Lange Sprachnachrichten, deren Blöcke fertig wurden, während die App nicht lief.
             runCatching { repository.materializeVoices() }.onFailure { Log.w("MeshUp", "Sprachnachrichten", it) }
+            // Kopien geplanter Fotos, Videos und Dateien, zu denen es keine geplante Nachricht mehr gibt (Chat gelöscht, beim
+            // Kopieren beendet, Teil zum „Erneut senden“ aufgehoben).
+            runCatching { scheduler.sweepFiles() }.onFailure { Log.w("MeshUp", "Kopien geplanter Medien", it) }
             var first = true
             while (true) {
                 runCatching { repository.deleteExpired() }.onFailure { Log.w("MeshUp", "Aufräumen abgelaufener Nachrichten", it) }

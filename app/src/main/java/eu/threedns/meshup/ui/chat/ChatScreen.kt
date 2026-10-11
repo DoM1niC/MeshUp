@@ -274,6 +274,21 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     val windowShape = rememberWindowShape()
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
+    /** Geplant: „Geplant: …“ – ohne exakte Wecker gleich mit „Erlauben“. */
+    fun scheduledDone(at: Long) {
+        scope.launch {
+            val result = snackbar.showSnackbar(
+                Strings.get(R.string.sched_done, Format.fullDateTime(at)),
+                actionLabel = if (exactAlarms) null else Strings.get(R.string.sched_exact_allow),
+                withDismissAction = true,
+            )
+            if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) openExactAlarmSettings(context)
+        }
+    }
+    /** Ergebnis beim Planen von Medien: geplant bzw. Zeitpunkt inzwischen vorbei. */
+    fun scheduledMedia(ok: Boolean, at: Long) {
+        if (ok) scheduledDone(at) else scope.launch { snackbar.showSnackbar(Strings.get(R.string.sched_error_time)) }
+    }
     val listState = rememberLazyListState()
     val wallpaperImage = eu.threedns.meshup.ui.components.rememberWallpaperImage(settings.wallpaperPath)
     // Heutiger Tag: wechselt um Mitternacht, dann springen „Heute“/„Gestern“ an den Datums-Chips um.
@@ -1840,6 +1855,28 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                 shareMedia?.let { container.shareInbox.release(it, sending) }
                 shareMedia = null
             },
+            // Langer Druck auf Senden: dieselben Teile für später – mit denselben Grenzen wie beim Senden.
+            onSchedule = { items, quality, viewOnce, at ->
+                val copying = when {
+                    anonymousName != null && items.any { it.video } -> {
+                        scope.launch { snackbar.showSnackbar(Strings.get(R.string.album_anonymous_videos)) }
+                        null
+                    }
+                    anonymousName != null && quality == MediaQuality.ORIGINAL && !viewOnce -> {
+                        scope.launch { snackbar.showSnackbar(Strings.get(R.string.chat_anonymous_files)) }
+                        null
+                    }
+                    else -> vm.scheduleMedia(
+                        items, quality, viewOnce, replyTo?.message?.id, at,
+                        onResult = { ok -> scheduledMedia(ok, at) },
+                        onError = { msg -> scope.launch { snackbar.showSnackbar(msg) } },
+                    ).also { replyTo = null }
+                }
+                sendDialogs.closeMedia()
+                // Geteilte Kopien erst löschen, wenn das Planen sie kopiert hat.
+                shareMedia?.let { container.shareInbox.release(it, copying) }
+                shareMedia = null
+            },
         )
     }
 
@@ -1865,6 +1902,21 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                     vm.sendFiles(shared.items, caption) { msg -> scope.launch { snackbar.showSnackbar(msg) } }
                 }
                 shareFiles?.let { container.shareInbox.release(it, sending) }
+                shareFiles = null
+            },
+            onSchedule = { caption, at ->
+                sharedFiles = null
+                val copying = if (anonymousName != null) {
+                    scope.launch { snackbar.showSnackbar(Strings.get(R.string.chat_anonymous_files)) }
+                    null
+                } else {
+                    vm.scheduleFiles(
+                        shared.items.map { Triple(it.uri, it.name, it.mime) }, caption, null, at,
+                        onResult = { ok -> scheduledMedia(ok, at) },
+                        onError = { msg -> scope.launch { snackbar.showSnackbar(msg) } },
+                    )
+                }
+                shareFiles?.let { container.shareInbox.release(it, copying) }
                 shareFiles = null
             },
         )
@@ -1937,6 +1989,14 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                 vm.sendDocument(uri) { msg -> scope.launch { snackbar.showSnackbar(msg) } }
             },
             onDismiss = { audioToSend = null },
+            onSchedule = { at ->
+                audioToSend = null
+                vm.scheduleFiles(
+                    listOf(Triple(uri, null, null)), null, null, at,
+                    onResult = { ok -> scheduledMedia(ok, at) },
+                    onError = { msg -> scope.launch { snackbar.showSnackbar(msg) } },
+                )
+            },
         )
     }
 
@@ -2174,15 +2234,8 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                     // Nur leeren, was geplant wurde – hat man inzwischen weitergetippt, bleibt es stehen.
                     if (input.text == text) setText("")
                     if (replyTo?.message?.id == reply) replyTo = null
-                    scope.launch {
-                        // Ohne exakte Wecker gleich anbieten, sie zu erlauben.
-                        val result = snackbar.showSnackbar(
-                            Strings.get(R.string.sched_done, Format.fullDateTime(at)),
-                            actionLabel = if (exactAlarms) null else Strings.get(R.string.sched_exact_allow),
-                            withDismissAction = true,
-                        )
-                        if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) openExactAlarmSettings(context)
-                    }
+                    // Ohne exakte Wecker gleich anbieten, sie zu erlauben.
+                    scheduledDone(at)
                 }
             },
             onDismiss = { scheduleDraft = null },
@@ -2199,10 +2252,26 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
             onEdit = { scheduledEdit = it },
             onDelete = { vm.deleteScheduled(it.id) },
             onDismiss = { scheduledSheet = false },
+            thumbOf = vm::scheduledThumb,
         )
     }
 
-    scheduledEdit?.let { item ->
+    val scheduledEditMedia = scheduledEdit?.let { remember(it.id, it.media) { eu.threedns.meshup.data.ScheduledMedia.decode(it.media) } }
+    if (scheduledEditMedia != null) {
+        val item = scheduledEdit!!
+        ScheduledMediaEditDialog(
+            item = item,
+            media = scheduledEditMedia,
+            thumbPath = vm.scheduledThumb(item.id),
+            enterToSend = settings.enterToSend,
+            emoticons = settings.emoticons,
+            onSave = { captions, at ->
+                scheduledEdit = null
+                vm.updateScheduledMedia(item.id, captions, at) { ok -> if (!ok) scope.launch { snackbar.showSnackbar(Strings.get(R.string.sched_error_time)) } }
+            },
+            onDismiss = { scheduledEdit = null },
+        )
+    } else scheduledEdit?.let { item ->
         ScheduledEditDialog(
             item = item,
             enterToSend = settings.enterToSend,

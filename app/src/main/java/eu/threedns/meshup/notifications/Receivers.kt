@@ -118,7 +118,11 @@ class ScheduledSendReceiver : BroadcastReceiver() {
         container.appScope.launch {
             try {
                 when (intent.action) {
-                    ACTION_SEND_DUE -> container.scheduler.sendDue()
+                    ACTION_SEND_DUE -> {
+                        container.scheduler.sendDue()
+                        // Geplante Fotos u. Ä.: kurz warten, solange der Empfänger die App wach hält (goAsync, ~10 s).
+                        container.scheduler.awaitSending(MEDIA_WAIT_MS)
+                    }
                     ACTION_CLOSE_POLLS -> container.pollEnds.closeDue()
                     android.app.AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED -> {
                         container.scheduler.arm()
@@ -133,6 +137,9 @@ class ScheduledSendReceiver : BroadcastReceiver() {
 
     companion object {
         const val ACTION_SEND_DUE = "eu.threedns.meshup.SEND_SCHEDULED"
+
+        /** So lange wartet der Empfänger höchstens auf geplante Medien (goAsync erlaubt etwa 10 s). */
+        private const val MEDIA_WAIT_MS = 8_000L
         const val ACTION_CLOSE_POLLS = "eu.threedns.meshup.CLOSE_POLLS"
     }
 }
