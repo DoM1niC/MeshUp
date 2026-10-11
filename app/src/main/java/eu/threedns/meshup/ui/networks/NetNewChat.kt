@@ -3,15 +3,18 @@ package eu.threedns.meshup.ui.networks
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -37,6 +40,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.threedns.meshup.R
@@ -44,7 +48,15 @@ import eu.threedns.meshup.data.db.ExtContactEntity
 import eu.threedns.meshup.networks.Networks
 import eu.threedns.meshup.ui.components.Avatar
 import eu.threedns.meshup.ui.components.AvatarList
+import eu.threedns.meshup.ui.components.FastScroller
+import eu.threedns.meshup.ui.components.SettingsGroup
+import eu.threedns.meshup.ui.components.SettingsGroupTitle
+import eu.threedns.meshup.ui.components.SettingsNote
+import eu.threedns.meshup.ui.components.SettingsSegment
+import eu.threedns.meshup.ui.components.settingsItemSurface
+import eu.threedns.meshup.share.ChatTargets
 import eu.threedns.meshup.ui.contacts.ActionRow
+import eu.threedns.meshup.ui.contacts.ContactLetters
 import eu.threedns.meshup.ui.nav.LocalContainer
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -69,6 +81,8 @@ class NetNewChatUi(
     /** Beispiel für die Kennung (idHint der Bridge, etwa „@name:server“). */
     val idHint: String? = null,
     val onId: () -> Unit = {},
+    /** Zeile wird gezeigt: fehlendes Profilbild holen (Networks.ensureShownAvatar). */
+    val onShown: (Networks.NetContact) -> Unit = {},
 )
 
 /**
@@ -206,65 +220,114 @@ fun rememberNetNewChat(target: NetTarget?, onChat: (String) -> Unit, onError: (S
             dismissButton = { TextButton(onClick = { idDialog = false }) { Text(stringResource(R.string.chat_cancel)) } },
         )
     }
-    return NetNewChatUi(target, contacts, loading, error, avatars, busy, { c -> open(c.identifier, c.name, c.id) }, { phoneDialog = true }, phone, id, idHint) { idDialog = true }
+    return NetNewChatUi(
+        target, contacts, loading, error, avatars, busy, { c -> open(c.identifier, c.name, c.id) }, { phoneDialog = true }, phone, id, idHint,
+        onId = { idDialog = true },
+        onShown = { c -> avatars[c.id]?.let { networks.ensureShownAvatar(it) } },
+    )
 }
 
-/** Einträge des Abschnitts „über …“ in der Liste von „Neuer Chat“. */
-fun LazyListScope.netNewChatItems(ui: NetNewChatUi) {
-    val target = ui.target ?: return
-    // Schlüssel je Bridge und Netz: Mehrere Netze stehen untereinander.
-    val k = target.bridgeKey.take(16) + "-" + target.network
-    item(key = "net-header-$k") {
-        Text(
-            stringResource(R.string.net_new_chat_section, target.name),
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp),
-        )
-    }
-    if (ui.phone) {
-        item(key = "net-phone-$k") {
-            ActionRow(Icons.Filled.Dialpad, stringResource(R.string.net_new_chat_phone), stringResource(R.string.net_new_chat_phone_subtitle, target.name)) { ui.onPhone() }
-        }
-    }
-    if (ui.id) {
-        item(key = "net-id-$k") {
-            ActionRow(Icons.Filled.AlternateEmail, stringResource(R.string.net_new_chat_id, target.name), ui.idHint ?: stringResource(R.string.net_new_chat_phone_subtitle, target.name)) { ui.onId() }
-        }
-    }
+/** Was unter dem Namen eines Kontakts im Netz steht: Telefonnummer bzw. Matrix-ID („@name:server“), sonst nichts. */
+fun netContactLine(c: Networks.NetContact): String? = c.identifiers.firstNotNullOfOrNull { id ->
     when {
-        ui.loading -> item(key = "net-loading-$k") {
-            Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                Spacer(Modifier.width(12.dp))
-                Text(stringResource(R.string.net_new_chat_loading), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        id.startsWith("tel:") -> id.removePrefix("tel:")
+        id.startsWith("matrix:u/") -> "@" + id.removePrefix("matrix:u/")
+        else -> null
+    }
+}
+
+/** Passt [c] zur Suche [query] (Name, Nummer bzw. Kennung)? */
+fun netContactMatches(c: Networks.NetContact, query: String): Boolean {
+    val q = query.trim()
+    if (q.isEmpty()) return true
+    return c.name.contains(q, ignoreCase = true) ||
+        netContactLine(c)?.contains(q, ignoreCase = true) == true ||
+        ChatTargets.phoneMatches(q, c.identifiers.filter { it.startsWith("tel:") })
+}
+
+/**
+ * Reiter eines Netzes in „Kontakt auswählen“ im Gruppenstil der Einstellungen: oben „Neuer Chat per Telefonnummer“ bzw.
+ * „per Kennung“, darunter die Favoriten im Netz und alle Kontakte – ab [ContactLetters.FROM] nach Anfangsbuchstaben
+ * gegliedert, damit lange Listen (Matrix, Telegram) übersichtlich bleiben. [query] filtert (dann ohne Aktionen und
+ * Buchstaben).
+ */
+@Composable
+fun NetNewChatPage(ui: NetNewChatUi, query: String, modifier: Modifier = Modifier, bottom: Dp = 24.dp) {
+    val target = ui.target ?: return
+    val searching = query.isNotBlank()
+    val shown = remember(ui.contacts, query) { ui.contacts.filter { netContactMatches(it, query) } }
+    val sections = remember(shown, searching) { ContactLetters.sections(shown, from = if (searching) Int.MAX_VALUE else ContactLetters.FROM) { it.name } }
+    val favorites = remember(ui.contacts, searching) { if (searching) emptyList() else ContactLetters.sorted(ui.contacts.filter { it.favorite }) { it.name } }
+    val all = stringResource(R.string.contacts_contacts)
+    val list = rememberLazyListState()
+    Box(modifier.fillMaxSize()) {
+    LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = bottom)) {
+        if (!searching && (ui.phone || ui.id)) {
+            item(key = "actions") {
+                SettingsGroup(padTop = false, modifier = Modifier.padding(top = 8.dp)) {
+                    if (ui.phone) {
+                        ActionRow(Icons.Filled.Dialpad, stringResource(R.string.net_new_chat_phone), stringResource(R.string.net_new_chat_phone_subtitle, target.name)) { ui.onPhone() }
+                    }
+                    if (ui.id) {
+                        ActionRow(Icons.Filled.AlternateEmail, stringResource(R.string.net_new_chat_id, target.name), ui.idHint ?: stringResource(R.string.net_new_chat_phone_subtitle, target.name)) { ui.onId() }
+                    }
+                }
             }
         }
-        ui.error != null -> item(key = "net-error-$k") {
-            Text(ui.error, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-        }
-    }
-    items(ui.contacts, key = { "net-$k-" + it.id }) { c ->
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clickable(enabled = ui.busy == null) { ui.onOpen(c) }
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Avatar(ui.avatars[c.id]?.avatarPath, AvatarList, name = c.name, colorKey = c.id)
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(c.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val phone = c.identifiers.firstOrNull { it.startsWith("tel:") }?.removePrefix("tel:")
+        when {
+            ui.loading && ui.contacts.isEmpty() -> item(key = "loading") {
+                SettingsGroup {
+                    Row(settingsItemSurface().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Text(stringResource(R.string.net_new_chat_loading), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            ui.error != null -> item(key = "error") { SettingsGroup { SettingsNote(ui.error, indent = false) } }
+            shown.isEmpty() -> item(key = "empty") {
                 Text(
-                    phone ?: stringResource(R.string.net_badge_via, target.name),
-                    style = MaterialTheme.typography.bodyMedium,
+                    if (searching) stringResource(R.string.chat_search_no_results) else stringResource(R.string.net_new_chat_none, target.name),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 32.dp, vertical = 24.dp),
                 )
             }
-            if (ui.busy == c.id) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
         }
+        if (favorites.isNotEmpty()) {
+            item(key = "fav-title") { SettingsGroupTitle(stringResource(R.string.net_new_chat_favorites)) }
+            itemsIndexed(favorites, key = { _, c -> "fav-" + c.id }) { index, c ->
+                SettingsSegment(index, favorites.size) { NetContactRow(c, ui) }
+            }
+        }
+        for ((letter, entries) in sections) {
+            item(key = "title-" + (letter ?: "all")) { SettingsGroupTitle(letter ?: all) }
+            itemsIndexed(entries, key = { _, c -> c.id }) { index, c ->
+                SettingsSegment(index, entries.size) { NetContactRow(c, ui) }
+            }
+        }
+    }
+    FastScroller(list, { ContactLetters.labelAt(sections, list.layoutInfo.totalItemsCount, it) }, Modifier.align(Alignment.TopEnd), bottom = bottom)
+    }
+}
+
+/** Ein Kontakt im Netz: Bild, Name, Nummer bzw. Kennung; antippen beginnt den Chat über die Bridge. */
+@Composable
+private fun NetContactRow(c: Networks.NetContact, ui: NetNewChatUi) {
+    LaunchedEffect(c.id) { ui.onShown(c) }
+    Row(
+        settingsItemSurface()
+            .clickable(enabled = ui.busy == null) { ui.onOpen(c) }
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Avatar(ui.avatars[c.id]?.avatarPath, AvatarList, name = c.name, colorKey = c.id)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(c.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            netContactLine(c)?.let { line ->
+                Text(line, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (ui.busy == c.id) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
     }
 }

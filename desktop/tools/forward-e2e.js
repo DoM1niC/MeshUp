@@ -287,10 +287,16 @@ async function main() {
     await page.shot(shots, 'forward-05-hinweis');
 
     // ------------------------------------------------------------ Neuer Chat mit Kontakten im Netz (Stufe 17)
+    // Mit Netzen schwebt unten die Leiste: „MeshUp“ zuerst gewählt, der Chip „WhatsApp“ zeigt die Kontakte im Netz.
+    const whatsappChip = "[...document.querySelectorAll('#net-filter .net-chip')].find((b) => b.textContent === 'WhatsApp')";
     await page.eval("S.app.phoneApi = 17; showContacts()");
-    await waitFor('Kontakte im Netz', () => page.eval("[...document.querySelectorAll('#contact-list .list-label')].some((l) => l.textContent === 'Über WhatsApp') && document.querySelectorAll('#contact-list .chat-row').length > 3"), 6000);
+    await waitFor('Leiste mit „WhatsApp“', () => page.eval(`!!${whatsappChip} && !document.getElementById('net-filter').hidden`), 6000);
+    const meshFirst = await page.eval("document.querySelector('#net-filter .net-chip[aria-pressed=\"true\"]')?.textContent");
+    check('Neuer Chat: Leiste mit „MeshUp“ (gewählt) und „WhatsApp“', meshFirst === 'MeshUp', String(meshFirst));
+    await page.eval(`${whatsappChip}.click()`);
+    await waitFor('Kontakte im Netz', () => page.eval(`document.querySelectorAll('#contact-list .chat-row').length >= ${NET.length}`), 6000);
     const netRows = await page.eval("[...document.querySelectorAll('#contact-list .chat-row .title')].map((t) => t.textContent)");
-    check('Neuer Chat: MeshUp-Kontakte und „Über WhatsApp“ mit den Kontakten im Netz', NET.every((n) => netRows.includes(n.title)), netRows.join(' | '));
+    check('Chip „WhatsApp“: die Kontakte im Netz', NET.every((n) => netRows.includes(n.title)), netRows.join(' | '));
     await page.shot(shots, 'neuer-chat-whatsapp');
     await page.eval(`[...document.querySelectorAll('#contact-list .chat-row')].find((r) => r.textContent.includes(${JSON.stringify(NET[1].title)})).click()`);
     const started = await waitFor('startTarget ans Handy', () => rpcs.find((r) => r.t === 'startTarget'));
@@ -298,7 +304,9 @@ async function main() {
     await waitFor('Chat offen', () => page.eval("S.open === 'x:ac8bed5d:dm:lid-3' && S.sideMode === 'chats'"), 4000);
     check('… danach ist sein Chat offen, die Seitenleiste zurück bei den Chats', true);
     await page.eval("closeChat(); showContacts()");
-    await waitFor('Kontakte im Netz', () => page.eval("document.querySelectorAll('#contact-list .chat-row').length > 3"), 6000);
+    await waitFor('Leiste mit „WhatsApp“', () => page.eval(`!!${whatsappChip}`), 6000);
+    await page.eval(`${whatsappChip}.click()`);
+    await waitFor('Kontakte im Netz', () => page.eval(`document.querySelectorAll('#contact-list .chat-row').length >= ${NET.length}`), 6000);
     await page.eval(`[...document.querySelectorAll('#contact-list .chat-row')].find((r) => r.textContent.includes(${JSON.stringify(NET[2].title)})).click()`);
     const failToast = await waitFor('Hinweis', () => page.eval("document.getElementById('toast')?.textContent?.includes('nicht im Netz') && document.getElementById('toast').textContent"), 4000);
     check('Emil: Grund der Bridge als Hinweis, „Neuer Chat“ bleibt offen', !!failToast && (await page.eval("S.sideMode === 'contacts' && !document.querySelector('#contact-list .chat-row.busy')")), String(failToast));

@@ -241,6 +241,8 @@
     <string name="net_new_chat_id_text_hint">The person\'s ID on %1$s, e.g. %2$s.</string>
     <string name="net_new_chat_start">Start chat</string>
     <string name="net_new_chat_loading">Loading contacts …</string>
+    <string name="net_new_chat_none">No contacts on %1$s</string>
+    <string name="net_new_chat_favorites">Favourites</string>
     <string name="net_new_chat_not_found">This number isn’t on the network</string>
     <!-- P7: location, live location, polls and cards in network chats -->
     <string name="net_notice_live_location">📍 Live location shared – only visible in %1$s on the phone</string>

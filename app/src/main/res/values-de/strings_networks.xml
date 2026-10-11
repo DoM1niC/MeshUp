@@ -241,6 +241,8 @@
     <string name="net_new_chat_id_text_hint">Die Kennung der Person bei %1$s, etwa %2$s.</string>
     <string name="net_new_chat_start">Chat beginnen</string>
     <string name="net_new_chat_loading">Kontakte werden geladen …</string>
+    <string name="net_new_chat_none">Keine Kontakte über %1$s</string>
+    <string name="net_new_chat_favorites">Favoriten</string>
     <string name="net_new_chat_not_found">Diese Nummer ist nicht im Netz</string>
     <!-- P7: Standort, Live-Standort, Umfragen und Karten in Netz-Chats -->
     <string name="net_notice_live_location">📍 Live-Standort geteilt – zu sehen nur in %1$s auf dem Handy</string>

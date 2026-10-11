@@ -11499,3 +11499,99 @@ label.set-row {
 .netlogin-field small {
   color: var(--text-2);
 }
+
+/*
+ * „Neuer Chat“ mit Netzen: unten schwebt eine Leiste wie in der App (NewChatScreen.kt, Material 3 Expressive) – ein Chip je
+ * Netz, der gewählte gefüllt; gedrückt wird ein Chip kurz eckiger. Bei vielen Netzen scrollt sie seitlich und blendet an
+ * den Rändern aus, solange es dort weitergeht (.fade-start/.fade-end).
+ */
+.contact-pane {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+#contact-list.with-bar {
+  padding-bottom: 88px;
+}
+
+.net-filter-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  max-width: calc(100% - 32px);
+  display: flex;
+  gap: 2px;
+  padding: 6px;
+  border-radius: 999px;
+  background: var(--raised);
+  box-shadow: var(--menu-shadow);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.net-filter-bar[hidden] {
+  display: none;
+}
+
+.net-filter-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.net-filter-bar.fade-start {
+  mask-image: linear-gradient(to right, transparent, #000 28px);
+}
+
+.net-filter-bar.fade-end {
+  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+}
+
+.net-filter-bar.fade-start.fade-end {
+  mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent);
+}
+
+.net-chip {
+  flex: none;
+  min-height: 40px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--chip-text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 0.2s,
+    color 0.2s,
+    border-radius 0.2s;
+}
+
+.net-chip:hover {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+
+.net-chip:active {
+  border-radius: 12px;
+}
+
+.net-chip[aria-pressed='true'] {
+  background: var(--nav-pill);
+  color: var(--on-nav-pill);
+}
+
+.net-chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .net-chip {
+    transition: none;
+  }
+}

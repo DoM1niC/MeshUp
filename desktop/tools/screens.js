@@ -589,6 +589,13 @@ function demo(lang, { extras = false } = {}) {
     { id: 'wa-new-1', title: tr('Oma Gerda', 'Grandma Rose'), subtitle: tr('+49 160 9876543', '+44 7700 900456'), avatarId: null, group: false },
     { id: 'wa-new-2', title: tr('Fahrradwerkstatt Kurz', 'Bike Repair Shop'), subtitle: tr('+49 89 1234567', '+44 20 7946 0000'), avatarId: null, group: false },
   ];
+  // Ein zweites Netz mit vielen Kontakten: In „Neuer Chat“ gliedern dann Buchstaben die Liste (Chip „Matrix“ unten).
+  const matrixTargets = [
+    'Alina Berg', 'Arne Vogt', 'Bastian Kühn', 'Bea Lorenz', 'Carla Nowak', 'Chris Adler', 'Daria Engel', 'David Roth', 'Elif Kaya',
+    'Emil Hartmann', 'Finn Wagner', 'Frieda Sommer', 'Gregor Lang', 'Hanna Busch', 'Ida Krüger', 'Jonas Peters', 'Klara Wolf',
+    'Lena Brandt', 'Malte Jung', 'Nora Fischer', 'Ole Schmitt', 'Paula Graf', 'Quentin Herz', 'Rosa Maier', 'Sami Yilmaz',
+    'Tara König', 'Uwe Seidel', 'Vera Klein', 'Wanda Frank', 'Yusuf Demir', 'Zoe Albrecht',
+  ].map((title, i) => ({ id: `mx-${i}`, title, subtitle: `@${title.split(' ')[0].toLowerCase()}:matrix.org`, avatarId: null, group: false }));
   const privacy = { mode: 'except', except: [key('papa'), key('mehmet')], only: [], allowSave: true };
   // Verbundene Netze (Stufe 27): WhatsApp angemeldet, Signal und Telegram noch nicht.
   const bridge = 'bb'.repeat(32);
@@ -656,7 +663,14 @@ function demo(lang, { extras = false } = {}) {
         return { contacts };
       case 'forwardTargets': {
         const q = String(req.query || '').toLowerCase();
-        return { sections: [{ section: 'network', network: 'WhatsApp', targets: netTargets.filter((x) => !q || x.title.toLowerCase().includes(q)) }], loading: null };
+        const hit = (x) => !q || x.title.toLowerCase().includes(q);
+        return {
+          sections: [
+            { section: 'network', network: 'WhatsApp', targets: netTargets.filter(hit) },
+            { section: 'network', network: 'Matrix', targets: matrixTargets.filter(hit) },
+          ],
+          loading: null,
+        };
       }
       case 'netMemberCandidates':
         return { contacts: netTargets.filter((x) => !x.group).map((x) => ({ key: ghost(x.id), name: x.title, about: x.subtitle, avatarId: x.avatarId })), phone: true, byId: false };
@@ -878,6 +892,10 @@ async function shoot(lang, { out, dir, themes, scenes, width, height, scale, por
         await page.eval("document.getElementById('contact-list').scrollTop = 1e6");
         await sleep(300);
         await capture(name.replace('-newchat-', '-newchat-end-'));
+        // Chip „Matrix“ in der Leiste unten: nur dieses Netz, nach Anfangsbuchstaben gegliedert.
+        await page.eval("[...document.querySelectorAll('#net-filter .net-chip')].find((b) => b.textContent === 'Matrix').click()");
+        await sleep(300);
+        await capture(name.replace('-newchat-', '-newchat-net-'));
       });
       await shot('newgroup', theme, async (name) => {
         await page.eval('newGroup()');

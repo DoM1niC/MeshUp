@@ -30,6 +30,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,6 +75,10 @@ fun ChatPickerTopBar(
     onQuery: (String) -> Unit,
     onSearch: (Boolean) -> Unit,
     onBack: () -> Unit,
+    /** Zeile unter dem Titel, solange nichts gewählt ist (etwa die Zahl der Kontakte). */
+    subtitle: String? = null,
+    /** Lupe oben anbieten – false, wenn die Suche woanders liegt (etwa in einer schwebenden Leiste). */
+    searchAction: Boolean = true,
 ) {
     TopAppBar(
         navigationIcon = {
@@ -80,6 +88,9 @@ fun ChatPickerTopBar(
         },
         title = {
             if (searching) {
+                // Suche geöffnet: gleich tippen können.
+                val focus = remember { FocusRequester() }
+                LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
                 BasicTextField(
                     value = query,
                     onValueChange = onQuery,
@@ -93,14 +104,17 @@ fun ChatPickerTopBar(
                         if (query.isEmpty()) Text(stringResource(R.string.chat_search_hint), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 18.sp)
                         inner()
                     },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focus),
                 )
             } else {
                 Column {
                     Text(title)
-                    if (selected > 0) {
+                    val line = if (selected > 0) stringResource(R.string.chat_selected_count, selected) else subtitle
+                    if (line != null) {
                         Text(
-                            stringResource(R.string.chat_selected_count, selected),
+                            line,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -109,7 +123,7 @@ fun ChatPickerTopBar(
             }
         },
         actions = {
-            if (!searching) IconButton(onClick = { onSearch(true) }) { Icon(Icons.Filled.Search, stringResource(R.string.chat_search)) }
+            if (!searching && searchAction) IconButton(onClick = { onSearch(true) }) { Icon(Icons.Filled.Search, stringResource(R.string.chat_search)) }
         },
     )
 }

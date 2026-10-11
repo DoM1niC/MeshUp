@@ -273,9 +273,17 @@ Bridge-Link 1.3 (Feature `rich.v1`, P7). Was die App aus einem Netz bekommt, sie
 
 ## Neuer Chat, Kontakte, Info
 
-- **Neuer Chat:** Mit gekoppelter Bridge und verbundenem Login zeigt „Neuer Chat“ unter den MeshUp-Kontakten
-  den Abschnitt „Über WhatsApp“: die Kontaktliste der Bridge (`contacts`) und „Neuer Chat per Telefonnummer“
-  (`create_dm`); der Chat steht sofort da, `NetChat` ergänzt ihn.
+- **Neuer Chat:** Mit gekoppelter Bridge und verbundenem Login schwebt unten in „Kontakt auswählen“ eine Leiste
+  (Material 3 Expressive) mit einem Chip je Netz – „MeshUp“, „WhatsApp“, „Matrix“ … (Namen, keine Logos), der gewählte
+  gefüllt; bei vielen Netzen scrollt sie seitlich und blendet an den Rändern aus. Antippen oder seitlich Wischen wechselt das
+  Netz, so stehen Hunderte Kontakte etwa bei Matrix nicht unter den eigenen. Daneben die Suche (Name, Nummer, Matrix-ID im
+  gewählten Netz); beim Scrollen nach unten schrumpft die Leiste auf den Such-Knopf. Je Netz: „Neuer Chat per Telefonnummer“
+  bzw. „per Matrix-ID“ (`create_dm`), Favoriten des Netzes und die Kontaktliste der Bridge (`contacts`) im Gruppenstil, ab
+  20 Kontakten nach Anfangsbuchstaben gegliedert (Umlaute beim Grundbuchstaben, Ziffern und Emojis unter „#“ am Ende,
+  `ui/contacts/ContactLetters.kt`), mit Schnellscroller (Griff rechts, Buchstabenblase beim Ziehen). Unter dem Namen steht
+  die Nummer bzw. Matrix-ID; fehlende Profilbilder kommen, sobald die Zeile zu sehen ist. Beim Anrufen dasselbe mit den
+  anrufbaren Netz-Chats. Der Chat steht sofort da, `NetChat` ergänzt ihn. **Am Computer und im Browser** dieselbe Leiste
+  unten in „Neuer Chat“ (`contactletters.js`, gleiche Regeln), ohne Änderung am Handy (Stufe 15/17).
 - **Senden an … und Weiterleiten:** Netz-Gruppen stehen bei den Gruppen, Netz-Einzelchats und die Kontaktliste der
   Bridge (für die Auswahl zehn Minuten im Speicher, `NetContactBook`) im Abschnitt „Über WhatsApp“ – mit Profilbild,
   Nummer und Plakette, nichts doppelt; die Suche findet Namen und Nummern („0170 123“ findet „+49 170 1234567“). Ein

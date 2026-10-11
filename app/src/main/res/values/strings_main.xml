@@ -186,6 +186,7 @@
     <string name="contacts_join">Join</string>
     <string name="contacts_start_call">Start call</string>
     <string name="contacts_select_contact">Select contact</string>
+    <string name="contacts_tab_meshup" translatable="false">MeshUp</string>
     <plurals name="contacts_count">
         <item quantity="one">%1$d contact</item>
         <item quantity="other">%1$d contacts</item>
