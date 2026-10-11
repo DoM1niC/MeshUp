@@ -667,8 +667,11 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
     am Reiter „Chats“, nicht in App-Shortcuts, Teilen-Zielen von Android und Widgets (auf den
     Startbildschirm gezogene Shortcuts werden neutral und deaktiviert), nicht in der Suche über alle
     Chats, bei markierten Nachrichten und Live-Standorten, nicht unter „Zuletzt“ beim Teilen und
-    Weiterleiten (dort erst nach „Gesperrte Chats zeigen“). Wie bei WhatsApp zeigt die **Anrufliste**
-    Anrufe weiter mit Namen – die Chatsperre sperrt keine Anrufe
+    Weiterleiten (dort erst nach „Gesperrte Chats zeigen“), in „Speicher verwalten“ nur als eine Zeile
+    „Gesperrte Chats“ (einzeln nach dem Entsperren), nicht in der Benachrichtigung beim Vorbereiten bzw.
+    Exportieren. „Chat exportieren“ fragt bei einem gesperrten Chat noch einmal nach Fingerabdruck bzw.
+    PIN. Wie bei WhatsApp zeigt die **Anrufliste** Anrufe weiter mit Namen – die Chatsperre sperrt keine
+    Anrufe
   - Gesperrt ist ein Chat auf allen eigenen Handys (Mehrgeräte-Abgleich); Backups nehmen die Sperre
     mit, den Geheimcode nicht – nach dem Wiederherstellen steht „Gesperrte Chats“ wieder oben.
     Verknüpfte Computer sehen gesperrte Chats gar nicht (ab Stufe 34 mit Hinweis)
