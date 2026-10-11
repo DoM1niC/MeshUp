@@ -31,6 +31,7 @@ import eu.threedns.meshup.data.Polls
 import eu.threedns.meshup.data.ScheduledFiles
 import eu.threedns.meshup.data.ScheduledMedia
 import eu.threedns.meshup.data.Scheduling
+import eu.threedns.meshup.data.Timeline
 import eu.threedns.meshup.data.SettingsRepository
 import eu.threedns.meshup.data.ViewOnce
 import eu.threedns.meshup.data.StoryRepository
@@ -220,7 +221,8 @@ internal class DesktopApi(
         "send" -> {
             val text = request.str("text")?.takeIf { it.isNotBlank() } ?: fail(R.string.desktop_error_no_text)
             // Stufe 21: mit Erwähnungen (in Gruppen per „@“ gewählt, DesktopMentions).
-            val id = repo.sendText(chatOf(request), text, request.str("replyTo"), mentions = DesktopMentions.parse(request))
+            // Stufe 36: im Thread `thread` (Wurzel) – `replyTo` ist dann eine echte Antwort darin (data.Threads).
+            val id = repo.sendText(chatOf(request), text, request.str("replyTo"), mentions = DesktopMentions.parse(request), thread = threadOf(request))
             obj("messageId" to (id ?: fail(R.string.desktop_error_send_failed)))
         }
         "react" -> {
@@ -264,7 +266,7 @@ internal class DesktopApi(
         "schedule" -> {
             val text = request.str("text")?.takeIf { it.isNotBlank() } ?: fail(R.string.desktop_error_no_text)
             val at = request.long("at") ?: fail(R.string.sched_error_time)
-            val id = scheduler.schedule(chatOf(request), text, request.str("replyTo"), at, DesktopMentions.parse(request)) ?: fail(R.string.sched_error_time)
+            val id = scheduler.schedule(chatOf(request), text, request.str("replyTo"), at, DesktopMentions.parse(request), threadOf(request)) ?: fail(R.string.sched_error_time)
             obj("scheduled" to id)
         }
         DesktopScheduledMedia.REQUEST -> scheduleMedia(request)
@@ -290,7 +292,17 @@ internal class DesktopApi(
             obj()
         }
         "read" -> {
-            markRead(chatOf(request))
+            // Stufe 36: mit `root` nur diesen Thread, mit `main: true` nur die Haupt-Timeline (Thread-Antworten bleiben ungelesen),
+            // sonst (wie bisher) den ganzen Chat samt Threads.
+            val root = request.str("root")?.takeIf { it.isNotBlank() }
+            markRead(
+                chatOf(request),
+                when {
+                    root != null -> Timeline.Thread(root)
+                    request.bool("main") == true -> Timeline.Main
+                    else -> Timeline.All
+                },
+            )
             obj()
         }
         "played" -> {
@@ -307,7 +319,7 @@ internal class DesktopApi(
             val options = request.array("options").mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
             // Ab Stufe 6 mit Laufzeit: endsAt in der Uhr des Handys (der Computer rechnet mit seiner, beide gehen gleich genug).
             val endsAt = request.long("endsAt")?.takeIf { it > 0 }
-            val id = repo.sendPoll(chatOf(request), request.str("question").orEmpty(), options, request.bool("multiple") == true, endsAt)
+            val id = repo.sendPoll(chatOf(request), request.str("question").orEmpty(), options, request.bool("multiple") == true, endsAt, threadOf(request))
             obj("messageId" to (id ?: fail(R.string.desktop_error_poll_invalid)))
         }
         "pollClose" -> {
@@ -465,6 +477,14 @@ internal class DesktopApi(
         DesktopMentions.CHAT -> mentionChat(request)
         // Stufe 31: Kontaktanfrage an ein Gruppenmitglied, das kein gespeicherter Kontakt ist (DesktopContactRequest).
         DesktopContactRequest.REQUEST -> contactRequest(request)
+        // Stufe 36: Threads (DesktopThreads, data.Threads) – ein offener Thread je Verbindung neben dem offenen Chat.
+        DesktopThreads.THREAD -> thread(session, scope, request)
+        DesktopThreads.CLOSE -> {
+            threadJobs.remove(session)?.cancel()
+            obj()
+        }
+        DesktopThreads.MORE -> threadMore(session, request)
+        DesktopThreads.LIST -> threadsList(session, chatOf(request))
         // Stufe 35: Sticker (DesktopStickers).
         DesktopStickers.LIBRARY -> stickerLibrary()
         DesktopStickers.MEDIA -> stickerMedia(request)
@@ -622,11 +642,17 @@ internal class DesktopApi(
         throw DesktopError(ERROR_CODES.getValue(R.string.desktop_error_start_failed), reason ?: Strings.get(R.string.desktop_error_start_failed))
     }
 
-    /** Am Computer gelesen: wie in der App gelesen markieren, die Benachrichtigung auf dem Handy verschwindet. */
-    private suspend fun markRead(chat: String) {
-        repo.markRead(chat)
+    /**
+     * Am Computer gelesen: wie in der App gelesen markieren, die Benachrichtigung auf dem Handy verschwindet. [timeline]: der ganze
+     * Chat, die Haupt-Timeline (offener Chat ab Stufe 36) bzw. ein Thread (data.Threads).
+     */
+    private suspend fun markRead(chat: String, timeline: Timeline = Timeline.All) {
+        repo.markRead(chat, timeline = timeline)
         notifier.cancelConversation(chat)
     }
+
+    /** Wurzel des Threads, in den gesendet wird (Stufe 36); null = Haupt-Timeline. */
+    private fun threadOf(request: JsonObject): String? = request.str("thread")?.takeIf { it.isNotBlank() }
 
     /** Ton- und Videopakete eines Anrufs vom Computer (ohne Antwort). */
     fun callMedia(session: Session, message: JsonObject) = calls.media(session, message)
@@ -636,6 +662,7 @@ internal class DesktopApi(
 
     /** Verbindung weg: Lief ein Anruf dort, geht er auf dem Handy weiter; in Netz-Chats schaut er nicht mehr hin. */
     fun sessionClosed(session: Session) {
+        threadJobs.remove(session)?.cancel()
         calls.sessionClosed(session)
         repo.networks?.watch(watchSource(session), null)
     }
@@ -700,7 +727,7 @@ internal class DesktopApi(
         val chat = chatOf(request)
         val id = request.str("sticker") ?: fail(R.string.desktop_error_file_missing)
         val sent = try {
-            stickerStore().send(chat, id, request.str("replyTo"))
+            stickerStore().send(chat, id, request.str("replyTo"), threadOf(request))
         } catch (e: IllegalStateException) {
             throw DesktopError(ERROR_CODES.getValue(R.string.desktop_error_send_failed), e.message ?: Strings.get(R.string.desktop_error_send_failed))
         }
@@ -737,7 +764,7 @@ internal class DesktopApi(
         val packId = request.str("pack") ?: request.str("newPack")?.trim()?.takeIf { it.isNotEmpty() }?.let { store.createPack(it).id }
         val s = store.save(normalized.first, request.str("emoji"), packId, favorite = request.bool("fav") == true)
         request.str("send")?.let { chat ->
-            store.send(chat, s.id, request.str("replyTo")) ?: fail(R.string.desktop_error_send_failed)
+            store.send(chat, s.id, request.str("replyTo"), threadOf(request)) ?: fail(R.string.desktop_error_send_failed)
         }
         return obj("sticker" to s.id)
     }
@@ -973,15 +1000,23 @@ internal class DesktopApi(
         ) to hint
     }
 
-    /** Fähigkeiten der Netz-Chats für den Computer (Chat-ID → netCaps, siehe NetCaps.flags). */
+    /**
+     * Fähigkeiten der Netz-Chats für den Computer (Chat-ID → netCaps, siehe NetCaps.flags). Stufe 36: dazu `thread` (data.Threads)
+     * – Netz-Chats laut caps.thread; MeshUp-Chats tragen netCaps nur mit `thread` (Einzelchat, Gruppe true; Broadcast-Listen false).
+     */
     private suspend fun netCapsJson(convs: List<ConversationEntity>): Map<String, JsonObject> {
-        val networks = repo.networks ?: return emptyMap()
+        val meshUp = convs.filter { it.type != ConversationType.NETWORK }
+            .associate { c -> c.id to obj("thread" to (c.type == ConversationType.DIRECT || c.type == ConversationType.GROUP)) }
+        val networks = repo.networks ?: return meshUp
         val net = convs.filter { it.type == ConversationType.NETWORK }
-        if (net.isEmpty()) return emptyMap()
+        if (net.isEmpty()) return meshUp
         val bridges = db.net().bridges().associateBy { it.key }
-        return net.associate { c ->
+        return meshUp + net.associate { c ->
             val cards = c.bridgeKey?.let { bridges[it] }?.let { networks.cardsAllowed(it, c) } == true
-            c.id to JsonObject(eu.threedns.meshup.networks.NetCaps.parse(c.capabilities, c.network).flags(cards).mapValues { JsonPrimitive(it.value) })
+            val flags = eu.threedns.meshup.networks.NetCaps.parse(c.capabilities, c.network).flags(cards).toMutableMap()
+            // Wie in der App (ChatRepository.threadsAllowed): Kanäle nie.
+            flags["thread"] = repo.threadsAllowed(c)
+            c.id to JsonObject(flags.mapValues { JsonPrimitive(it.value) })
         }
     }
 
@@ -1074,7 +1109,11 @@ internal class DesktopApi(
             "anonymous" to (c.selfKey != null),
             "saved" to (contact?.saved == true),
             "blocked" to (contact?.blocked == true),
-        )
+        ).let { json ->
+            // Stufe 36: Die letzte Nachricht steht in einem Thread (Wurzel) – die Benachrichtigung am Computer öffnet ihn
+            // (data.Threads). Sonst fehlt das Feld.
+            row.lastThread?.takeIf { row.lastKind != null }?.let { JsonObject(json + ("lastThread" to JsonPrimitive(it))) } ?: json
+        }
     }
 
     private fun previewText(row: ChatListRow, fileLine: String?): String? {
@@ -1108,12 +1147,21 @@ internal class DesktopApi(
 
     // ---------------------------------------------------------------- Nachrichten
 
+    /**
+     * Nachrichten eines Chats für [session], neueste zuerst: ab Stufe 36 nur die Haupt-Timeline (data.Threads, Wurzeln mit
+     * `threadInfo`), für ältere Computer wie bisher alle samt Thread-Antworten.
+     */
+    private fun timelineOf(session: Session, chat: String, limit: Int): kotlinx.coroutines.flow.Flow<List<MessageRow>> =
+        if (DesktopThreads.wanted(session.remoteApiLevel)) repo.mainMessages(chat, limit) else repo.messages(chat, limit)
+
     private suspend fun open(session: Session, scope: CoroutineScope, chat: String, limit: Int, read: Boolean = true): JsonObject {
         val conv = repo.getConversation(chat) ?: fail(R.string.desktop_error_chat_not_found)
         val n = limit.coerceIn(1, MAX_LIMIT)
         session.openJob?.cancel()
-        if (read) markRead(conv.id)
-        val initial = messagesJson(session, conv.id, repo.messages(conv.id, n).first())
+        val threads = DesktopThreads.wanted(session.remoteApiLevel)
+        // Ab Stufe 36 wie in der App: den Chat öffnen liest nur die Haupt-Timeline – ältere Computer zeigen alles, also alles.
+        if (read) markRead(conv.id, if (threads) Timeline.Main else Timeline.All)
+        val initial = messagesJson(session, conv.id, timelineOf(session, conv.id, n).first())
         // Stufe 28 ([DesktopDiff]): danach nur geänderte Nachrichten – nicht bei jeder Quittung alle.
         val partial = DesktopDiff.wanted(session.remoteApiLevel)
         var last: Map<String, JsonObject> = DesktopDiff.byId(initial)
@@ -1121,7 +1169,9 @@ internal class DesktopApi(
         session.openJob = scope.launch {
             combine(
                 listOf<kotlinx.coroutines.flow.Flow<Any?>>(
-                    repo.messages(conv.id, n),
+                    timelineOf(session, conv.id, n),
+                    // Stufe 36: Zusammenfassungen unter den Wurzeln (neue Antworten, gelesen).
+                    if (threads) repo.threadSummaries(conv.id) else flowOf(Unit),
                     repo.reactions(conv.id),
                     db.files().observeForConversation(conv.id),
                     repo.polls(conv.id),
@@ -1145,7 +1195,7 @@ internal class DesktopApi(
                         session.openJob?.cancel()
                         return@collect
                     }
-                    val messages = messagesJson(session, conv.id, repo.messages(conv.id, n).first())
+                    val messages = messagesJson(session, conv.id, timelineOf(session, conv.id, n).first())
                     val extras = chatExtrasJson(session, conv.id)
                     val diff = if (partial) DesktopDiff.ofMessages(last, messages) else null
                     val now = DesktopDiff.byId(messages)
@@ -1190,7 +1240,7 @@ internal class DesktopApi(
                         "kind" to m.kind,
                         "text" to messagePreview(m, p.fileName, p.fileMime),
                         "until" to p.pinUntil,
-                    )
+                    ).withThread(m.threadRootId)
                 },
             ),
         )
@@ -1198,16 +1248,142 @@ internal class DesktopApi(
 
     private suspend fun more(session: Session, chat: String, before: Long, limit: Int): JsonObject {
         val n = limit.coerceIn(1, MAX_LIMIT)
-        val rows = repo.messages(chat, MAX_LIMIT * 4).first().filter { it.message.timestamp < before }.take(n)
+        val rows = timelineOf(session, chat, MAX_LIMIT * 4).first().filter { it.message.timestamp < before }.take(n)
         return obj("chat" to chat, "messages" to messagesJson(session, chat, rows))
     }
 
-    /** Alles von der Nachricht bis heute – zum Springen zu einem Suchtreffer oder Zitat. */
+    /**
+     * Alles von der Nachricht bis heute – zum Springen zu einem Suchtreffer oder Zitat. Ab Stufe 36 in der Haupt-Timeline; steht
+     * die Nachricht in einem Thread, dann um seine Wurzel, mit `thread` (Wurzel) – der Computer öffnet ihn und springt dort hin.
+     */
     private suspend fun around(session: Session, chat: String, messageId: String): JsonObject {
-        val newer = repo.positionOf(chat, messageId)
+        val threads = DesktopThreads.wanted(session.remoteApiLevel)
+        val inThread = if (threads) repo.getMessage(messageId)?.takeIf { it.conversationId == chat }?.threadRootId else null
+        val newer = repo.positionOf(chat, inThread ?: messageId, if (threads) Timeline.Main else Timeline.All)
         val limit = (newer + AROUND_MARGIN).coerceIn(1, MAX_AROUND)
-        val rows = repo.messages(chat, limit).first()
-        return obj("chat" to chat, "messages" to messagesJson(session, chat, rows), "hasMore" to (rows.size >= limit))
+        val rows = timelineOf(session, chat, limit).first()
+        val body = obj("chat" to chat, "messages" to messagesJson(session, chat, rows), "hasMore" to (rows.size >= limit))
+        return if (inThread == null) body else JsonObject(body + ("thread" to JsonPrimitive(inThread)))
+    }
+
+    // ---------------------------------------------------------------- Threads (Stufe 36, DesktopThreads)
+
+    /** Der offene Thread je Verbindung (neben dem offenen Chat, [Session.openJob]); ein neuer „thread“ ersetzt den alten. */
+    private val threadJobs = ConcurrentHashMap<Session, Job>()
+
+    /** Wurzel (Nachrichten-JSON bzw. null = unbekannt) und Antworten (chronologisch, die neuesten [limit]) eines Threads. */
+    private suspend fun threadSnapshot(session: Session, chat: String, root: String, limit: Int): Pair<JsonObject?, JsonArray> {
+        val replies = repo.threadMessages(chat, root, limit).first()
+        val rootRow = repo.messageRowNow(root)?.takeIf { it.message.conversationId == chat }
+        val rootJson = rootRow?.let { messagesJson(session, chat, listOf(it)).firstOrNull() as? JsonObject }
+        return rootJson to messagesJson(session, chat, replies)
+    }
+
+    /**
+     * `{t: "thread", chat, root, limit?, read?}`: Wurzel und Antworten, danach live das Ereignis „threadMessages“ (gleiches
+     * Diff-Verfahren wie „messages“, Stufe 28). `read !== false` = den Thread als gelesen markieren.
+     */
+    private suspend fun thread(session: Session, scope: CoroutineScope, request: JsonObject): JsonObject {
+        val conv = repo.getConversation(chatOf(request)) ?: fail(R.string.desktop_error_chat_not_found)
+        val root = request.str("root")?.takeIf { it.isNotBlank() } ?: fail(R.string.desktop_error_message_missing)
+        val n = (request.int("limit") ?: DEFAULT_LIMIT).coerceIn(1, MAX_LIMIT)
+        threadJobs.remove(session)?.cancel()
+        if (request.bool("read") != false) markRead(conv.id, Timeline.Thread(root))
+        val (rootJson, initial) = threadSnapshot(session, conv.id, root, n)
+        val partial = DesktopDiff.wanted(session.remoteApiLevel)
+        var last: Map<String, JsonObject> = DesktopDiff.byId(initial)
+        var lastRoot = rootJson
+        val job = scope.launch {
+            combine(
+                listOf<kotlinx.coroutines.flow.Flow<Any?>>(
+                    repo.threadMessages(conv.id, root, n),
+                    repo.messageRow(root),
+                    repo.reactions(conv.id),
+                    db.files().observeForConversation(conv.id),
+                    repo.polls(conv.id),
+                    repo.pollVotes(conv.id),
+                    repo.pinned(conv.id),
+                    repo.heardVoice(conv.id),
+                    videoAudio.changes,
+                    musicTags.changes,
+                ),
+            ) { Unit }
+                .drop(1)
+                .paced()
+                .collect {
+                    // Inzwischen gesperrt: Am Computer gibt es ihn nicht mehr – nichts mehr schicken.
+                    if (db.conversations().isLocked(conv.id) == true) {
+                        threadJobs.remove(session)?.cancel()
+                        return@collect
+                    }
+                    val (rootNow, messages) = threadSnapshot(session, conv.id, root, n)
+                    val diff = if (partial) DesktopDiff.ofMessages(last, messages) else null
+                    val now = DesktopDiff.byId(messages)
+                    val same = now == last && rootNow == lastRoot
+                    last = now
+                    lastRoot = rootNow
+                    if (same) return@collect
+                    val body = if (diff != null) {
+                        event(
+                            DesktopThreads.EVENT, "chat" to conv.id, "root" to root, "rootMessage" to rootNow, "messages" to JsonArray(diff.changed),
+                            "removed" to JsonArray(diff.removed.map(::JsonPrimitive)), "partial" to true,
+                        )
+                    } else {
+                        event(DesktopThreads.EVENT, "chat" to conv.id, "root" to root, "rootMessage" to rootNow, "messages" to messages)
+                    }
+                    session.send(body)
+                }
+        }
+        threadJobs.put(session, job)?.cancel()
+        return obj("chat" to conv.id, "root" to root, "rootMessage" to rootJson, "messages" to initial)
+    }
+
+    /** `{t: "threadMore", chat, root, before, limit?}`: ältere Antworten eines Threads (chronologisch). */
+    private suspend fun threadMore(session: Session, request: JsonObject): JsonObject {
+        val chat = chatOf(request)
+        val root = request.str("root")?.takeIf { it.isNotBlank() } ?: fail(R.string.desktop_error_message_missing)
+        val n = (request.int("limit") ?: DEFAULT_LIMIT).coerceIn(1, MAX_LIMIT)
+        val before = request.long("before") ?: Long.MAX_VALUE
+        val rows = repo.threadMessages(chat, root, MAX_LIMIT * 4).first().filter { it.message.timestamp < before }.take(n)
+        return obj("chat" to chat, "root" to root, "messages" to messagesJson(session, chat, rows))
+    }
+
+    /** `{t: "threads", chat}`: alle Threads des Chats, neueste Aktivität zuerst – je Eintrag die Wurzel und ihre Zusammenfassung. */
+    private suspend fun threadsList(session: Session, chat: String): JsonObject {
+        val conv = repo.getConversation(chat) ?: fail(R.string.desktop_error_chat_not_found)
+        val summaries = repo.threadSummariesNow(conv.id)
+        val roots = summaries.mapNotNull { repo.messageRowNow(it.root)?.takeIf { r -> r.message.conversationId == conv.id } }
+        val rootJson = messagesJson(session, conv.id, roots).mapNotNull { it as? JsonObject }.associateBy { (it["id"] as? JsonPrimitive)?.content }
+        val peerName = conv.peerKey?.let { repo.displayName(it) }
+        return obj(
+            "chat" to conv.id,
+            "threads" to JsonArray(summaries.map { t -> DesktopThreads.listEntry(t, rootJson[t.root], threadSender(t, peerName), threadLastText(conv.id, t)) }),
+        )
+    }
+
+    /** Anzeigename des Absenders der letzten Antwort (wie im Chat: „Du“, Name im Chat, sonst das Gegenüber). */
+    private fun threadSender(t: eu.threedns.meshup.data.db.ThreadSummaryRow, peerName: String?): String = when {
+        t.lastOutgoing -> Strings.get(R.string.data_you)
+        else -> t.lastSenderName ?: peerName ?: ChatRepository.fallbackName(t.lastSenderKey)
+    }
+
+    /** Vorschau der letzten Antwort wie in der Chatliste. */
+    private fun threadLastText(chat: String, t: eu.threedns.meshup.data.db.ThreadSummaryRow): String = when {
+        t.lastDeleted -> Strings.get(if (t.lastOutgoing) R.string.desktop_deleted_own else R.string.desktop_deleted)
+        t.lastViewOnce -> when (t.lastKind) {
+            MessageKind.VOICE -> "🎤 " + Strings.get(R.string.vo_preview_voice)
+            MessageKind.FILE -> "🎬 " + Strings.get(R.string.vo_preview_video)
+            else -> "📷 " + Strings.get(R.string.vo_preview_photo)
+        }
+        t.lastKind == MessageKind.VOICE && t.lastRadio -> "📻 " + Strings.get(R.string.radio_badge)
+        else -> messagePreview(
+            MessageEntity(
+                id = t.lastId, conversationId = chat, senderKey = t.lastSenderKey, outgoing = t.lastOutgoing, kind = t.lastKind, text = t.lastText,
+                timestamp = t.lastAt, sentAt = t.lastAt, videoNote = t.lastVideoNote, sticker = t.lastSticker,
+            ),
+            t.lastFileName,
+            t.lastFileMime,
+        )
     }
 
     /** Nachrichten-JSON zu [rows] (neueste zuerst, wie aus der Datenbank) – chronologisch bzw. mit [chronological] = false so belassen. */
@@ -1249,6 +1425,13 @@ internal class DesktopApi(
         val senderAvatars = if (group) senderAvatarsOf(rows) else emptyMap()
         // Erwähnungen (Stufe 21): wer erwähnt ist und ob ich gemeint bin – nur, wenn die Nachrichten welche tragen.
         val mentionPeople = if (group && rows.any { it.message.mentions != null }) mentionPeopleOf(conv) else emptyMap()
+        // Stufe 36 (data.Threads): an Wurzeln die Zusammenfassung ihres Threads.
+        val threadInfo = if (DesktopThreads.wanted(session.remoteApiLevel) && rows.isNotEmpty()) {
+            val summaries = repo.threadSummariesNow(chat).associateBy { it.root }
+            rows.mapNotNull { r -> summaries[r.message.id]?.let { t -> r.message.id to DesktopThreads.info(t, threadSender(t, peerName ?: conv?.title), threadLastText(chat, t)) } }.toMap()
+        } else {
+            emptyMap()
+        }
         // Kontakte und Termine (Karten-Nachrichten, .vcf-/.ics-Dateien): fertig gelesen für den Computer.
         val cards = HashMap<String, JsonObject>()
         val cardTexts = HashMap<String, String>()
@@ -1267,11 +1450,14 @@ internal class DesktopApi(
                 } else {
                     m.storyId?.let { id -> StoryQuotes.target(quoted[id], m.outgoing, stories.myKey, peerBlocked, now) !is StoryQuoteTarget.Open }
                 }
-                messageJson(
+                val json = messageJson(
                     session, it, group, peerName, reactions[m.id].orEmpty(), files, polls[m.id], votes[m.id].orEmpty(), me, people, now, pins, storyGone,
                     peerBlocked, cards[m.id], cardTexts[m.id], m.id in heard, if (m.outgoing) null else senderAvatars[m.senderKey], netCaps,
                     conv?.let { c -> DesktopMentions.json(m.text, m.mentions, mentionPeople, m.outgoing) { id -> isMe(c, id) } },
                 )
+                // Stufe 36: `thread`, `replyFallback` und `threadInfo` (ältere Computer überlesen sie und zeigen das Zitat).
+                val threadFields = DesktopThreads.messageFields(m.threadRootId, m.replyFallback, threadInfo[m.id])
+                if (threadFields.isEmpty()) json else JsonObject(json + threadFields)
             },
         )
     }
@@ -1508,11 +1694,14 @@ internal class DesktopApi(
                         "kind" to m.kind,
                         "text" to messagePreview(m, r.fileName, r.fileMime),
                         "time" to m.timestamp,
-                    )
+                    ).withThread(m.threadRootId)
                 },
             ),
         )
     }
+
+    /** Stufe 36: `thread` (Wurzel), wenn die Nachricht in einem Thread steht – der Computer springt dann gleich hinein. */
+    private fun JsonObject.withThread(thread: String?): JsonObject = if (thread == null) this else JsonObject(this + ("thread" to JsonPrimitive(thread)))
 
     /**
      * „Medien, Links und Doks“ eines Chats, seitenweise (Stufe 16, [DesktopGallery]) – wie in der App über die Info des Chats.
@@ -1873,10 +2062,10 @@ internal class DesktopApi(
                 // hier oft aus dem Hintergrund, ob Android den Dienst dann zulässt, siehe MediaPreparation.
                 if (quality == MediaQuality.ORIGINAL || items.any { it.kind != "image" }) {
                     repo.preparation.batch(PreparationProgress.Kind.MEDIA, chat, items.size) { batch ->
-                        sendItems(chat, job, items, quality, request.str("replyTo"), keep, batch)
+                        sendItems(chat, job, items, quality, request.str("replyTo"), keep, batch, threadOf(request))
                     }
                 } else {
-                    sendItems(chat, job, items, quality, request.str("replyTo"), keep, null)
+                    sendItems(chat, job, items, quality, request.str("replyTo"), keep, null, threadOf(request))
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -1904,6 +2093,8 @@ internal class DesktopApi(
         replyTo: String?,
         keep: MutableSet<File>,
         batch: PreparationJobs.Batch?,
+        /** Im Thread mit dieser Wurzel (Stufe 36) – alle Teile. */
+        thread: String? = null,
     ) {
         val visual = items.filter { it.kind == "image" || it.kind == "video" }
         val docs = items.filter { it !in visual }
@@ -1930,14 +2121,16 @@ internal class DesktopApi(
                 val messageId = UUID.randomUUID().toString()
                 val id = try {
                     when {
-                        item.kind == "video" -> repo.sendVideo(chat, uri, quality, item.caption, reply, album, time, messageId = messageId, clip = item.clip, mentions = item.mentions) { label, p ->
+                        item.kind == "video" -> repo.sendVideo(
+                            chat, uri, quality, item.caption, reply, album, time, messageId = messageId, clip = item.clip, mentions = item.mentions, thread = thread,
+                        ) { label, p ->
                             progress(chat, job, "$step · $label", (index + p) / total)
                         }
                         item.kind == "image" && quality != MediaQuality.ORIGINAL ->
-                            repo.sendImage(chat, uri, item.caption, reply, quality, album, time, messageId = messageId, mentions = item.mentions)
+                            repo.sendImage(chat, uri, item.caption, reply, quality, album, time, messageId = messageId, mentions = item.mentions, thread = thread)
                         else -> repo.sendFile(
                             chat, uri, item.caption, reply, nameOverride = item.name, mimeOverride = item.mime, album = album, timestamp = time, messageId = messageId,
-                            mentions = item.mentions, onProgress = onProgress,
+                            mentions = item.mentions, thread = thread, onProgress = onProgress,
                         )
                     }
                 } catch (e: kotlinx.coroutines.CancellationException) {
@@ -1963,7 +2156,10 @@ internal class DesktopApi(
                     }
                     val album = albumOf(item, index)
                     runCatching {
-                        repo.keepUnsentPart(chat, Uri.fromFile(item.file), kind, quality, item.caption, null, album, album?.let { start + index }, item.name, item.mime, item.clip, item.mentions)
+                        repo.keepUnsentPart(
+                            chat, Uri.fromFile(item.file), kind, quality, item.caption, null, album, album?.let { start + index }, item.name, item.mime, item.clip, item.mentions,
+                            thread,
+                        )
                     }.onSuccess { if (repo.canResend(it)) keep += item.file }
                 }
             }
@@ -2007,7 +2203,7 @@ internal class DesktopApi(
         if (items.isEmpty() || items.size > ScheduledMedia.MAX_PARTS) fail(R.string.desktop_error_upload)
         val quality = MediaQuality.entries[DesktopProtocol.qualityOrdinal(request.str("quality"))]
         val id = try {
-            scheduler.scheduleFiles(chat, items, quality, request.str("replyTo"), at)
+            scheduler.scheduleFiles(chat, items, quality, request.str("replyTo"), at, threadOf(request))
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -2050,7 +2246,7 @@ internal class DesktopApi(
             ?: given
             ?: ByteArray(VoiceWaveform.BARS)
         val ms = (request.int("durationMs")?.takeIf { it > 0 } ?: duration).coerceIn(1, MAX_VOICE_MS)
-        val id = repo.sendVoice(chat, output, ms, waveform, request.str("replyTo")) ?: fail(R.string.desktop_error_send_failed)
+        val id = repo.sendVoice(chat, output, ms, waveform, request.str("replyTo"), thread = threadOf(request)) ?: fail(R.string.desktop_error_send_failed)
         return obj("messageId" to id)
     }
 
@@ -2518,7 +2714,13 @@ internal class DesktopApi(
         val query = request.str("query")?.trim().orEmpty()
         val chat = request.str("chat")
         if (query.length < MIN_QUERY) return obj("hits" to JsonArray(emptyList()), "ids" to JsonArray(emptyList()))
-        if (chat != null) return obj("ids" to JsonArray(repo.search(chat, query).map { JsonPrimitive(it) }))
+        if (chat != null) {
+            val ids = repo.search(chat, query)
+            // Stufe 36: Treffer in Threads – je ID die Wurzel (`threads`), der Computer springt dann in den Thread.
+            val inThreads = ids.chunked(MAX_SQL_IDS).flatMap { db.messages().getMany(it) }.filter { it.threadRootId != null }
+            val threads = JsonObject(inThreads.associate { it.id to JsonPrimitive(it.threadRootId) })
+            return obj("ids" to JsonArray(ids.map { JsonPrimitive(it) }), "threads" to threads)
+        }
         val hits = repo.searchAll(query).first().take(MAX_HITS).map { h ->
             val group = h.type == ConversationType.GROUP
             obj(
@@ -2533,7 +2735,7 @@ internal class DesktopApi(
                     h.type == ConversationType.BROADCAST -> Broadcasts.title(h.title, h.memberCount)
                     else -> h.peerAlias?.takeIf { it.isNotBlank() } ?: h.peerName
                 },
-            )
+            ).withThread(h.thread)
         }
         return obj("hits" to JsonArray(hits))
     }
@@ -3062,6 +3264,9 @@ internal class DesktopApi(
         private const val PROGRESS_INTERVAL_MS = 300L
         private const val DEFAULT_LIMIT = 80
         private const val MAX_LIMIT = 300
+
+        /** Höchstens so viele IDs je Abfrage (ältere SQLite: 999 Parameter). */
+        private const val MAX_SQL_IDS = 500
         private const val AROUND_MARGIN = 30
         private const val MAX_AROUND = 2000
         private const val MAX_MEDIA = 8 * 1024 * 1024

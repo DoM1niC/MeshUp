@@ -131,6 +131,34 @@ class QueryPlanTest {
     }
 
     @Test
+    fun threadQueriesUseTheThreadIndex() {
+        // Threads (data.Threads): Haupt-Timeline, ein Thread und die Zusammenfassungen je Wurzel über (conversationId, threadRootId,
+        // timestamp) – ohne Sortieren und ohne Lauf durch alle Nachrichten.
+        for (sql in listOf(
+            MESSAGE_ROWS + "WHERE m.conversationId = :conversationId AND m.threadRootId IS NULL ORDER BY m.timestamp DESC LIMIT 150",
+            MESSAGE_ROWS + "WHERE m.conversationId = :conversationId AND m.threadRootId = :root ORDER BY m.timestamp DESC LIMIT 150",
+            "SELECT id FROM messages WHERE conversationId = ? AND threadRootId = ? AND kind != 2 AND (outgoing = 0 OR sentAt > 0) ORDER BY timestamp DESC LIMIT 1",
+            "UPDATE messages SET threadRootId = ? WHERE conversationId = ? AND threadRootId = ? AND timestamp >= ?",
+        )) {
+            val plan = plan(sql)
+            assertTrue("$sql\n$plan", plan.any { it.contains("SEARCH m USING INDEX index_messages_conversationId_threadRootId_timestamp") || it.contains("USING INDEX index_messages_conversationId_threadRootId_timestamp") })
+            assertFalse("$sql\n$plan", plan.any { it.contains("TEMP B-TREE") })
+        }
+        val summaries = plan(THREAD_SUMMARIES)
+        assertTrue(summaries.toString(), summaries.any { it.contains("t USING") && it.contains("index_messages_conversationId_threadRootId_timestamp") })
+        assertFalse(summaries.toString(), summaries.any { it.contains("TEMP B-TREE FOR GROUP BY") })
+        assertFalse(summaries.toString(), summaries.any { it.matches(Regex("SCAN (t|r)( .*)?")) && !it.contains("INDEX") })
+        // Lesen je Timeline bleibt beim Index der Ungelesenen.
+        for (sql in listOf(
+            "SELECT * FROM messages WHERE conversationId = ? AND outgoing = 0 AND read = 0 AND threadRootId IS NULL",
+            "UPDATE messages SET read = 1 WHERE conversationId = ? AND outgoing = 0 AND read = 0 AND (threadRootId = ? OR id = ?)",
+        )) {
+            val plan = plan(sql)
+            assertTrue("$sql\n$plan", plan.any { it.contains("index_messages_conversationId_read_timestamp") || it.contains("index_messages_conversationId_threadRootId_timestamp") })
+        }
+    }
+
+    @Test
     fun searchStillWorksWithTheSchema() {
         // Die Suche läuft durch alle Nachrichten (LIKE mit führendem %) – hier nur, dass sie sich übersetzen lässt.
         plan("SELECT m.id FROM messages m WHERE m.deleted = 0 AND $TEXT_MATCH ORDER BY m.timestamp DESC LIMIT 100")

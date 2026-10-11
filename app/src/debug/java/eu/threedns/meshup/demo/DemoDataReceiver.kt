@@ -39,6 +39,8 @@ import kotlinx.coroutines.launch
  *                                                              nach den Demodaten)
  *   adb shell am broadcast $D --es cmd voice --es lang de       Sprachnachrichten in allen Zuständen bei Lena und in den
  *                                                              Wanderfreunden, abspielbar (nach den Demodaten)
+ *   adb shell am broadcast $D --es cmd threads --es lang de     Threads in den Wanderfreunden (Zusammenfassung, Thread-
+ *                                                              Ansicht, „Threads“; nach den Demodaten)
  *   adb shell am broadcast $D --es cmd stories-light --es lang de  Status auf Hellem (weißes Foto und Video, Textstatus
  *                                                              auf Weiß, Gelb, Hellgrau, eigene mit Aufrufen) – für
  *                                                              den Status-Betrachter (nach den Demodaten)
@@ -71,6 +73,7 @@ class DemoDataReceiver : BroadcastReceiver() {
                     "format" -> demo.formatSample(intent.getStringExtra("lang") ?: "de")
                     "photo" -> demo.photoSample(intent.getStringExtra("lang") ?: "de", intent.getStringExtra("from") ?: "lena", intent.getIntExtra("days", 0))
                     "voice" -> demo.voiceSample(intent.getStringExtra("lang") ?: "de")
+                    "threads" -> demo.threadSample(intent.getStringExtra("lang") ?: "de")
                     "video-selftest" -> VideoSelfTest.run(context.applicationContext, intent.getIntExtra("jitter", 60).toLong())
                     "notify-avatars" -> demo.notifyAvatarsSample(intent.getStringExtra("lang") ?: "de", intent.getStringExtra("from") ?: "mehmet", intent.getIntExtra("after", 6).toLong() * 1000)
                     "stories-light" -> demo.lightStories(intent.getStringExtra("lang") ?: "de")

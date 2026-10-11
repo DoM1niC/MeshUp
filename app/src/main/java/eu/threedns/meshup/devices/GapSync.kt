@@ -190,6 +190,10 @@ data class GapItem(
     val mentions: List<eu.threedns.meshup.mesh.protocol.Mention> = emptyList(),
     /** Sticker (MessageEntity.sticker, JSON wie data.Stickers.encode); ältere eigene Geräte zeigen ein Foto bzw. eine Datei. */
     val sticker: String? = null,
+    /** Thread (MessageEntity.threadRootId, data.Threads); ältere eigene Geräte zeigen die Nachricht über [replyTo] als Antwort. */
+    val thread: String? = null,
+    /** [replyTo] ist nur der Rückfall einer Thread-Nachricht (MessageEntity.replyFallback). */
+    val replyFallback: Boolean = false,
 )
 
 @Serializable

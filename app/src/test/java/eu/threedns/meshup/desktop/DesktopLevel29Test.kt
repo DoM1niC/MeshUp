@@ -48,9 +48,10 @@ class DesktopLevel29Test {
         val body = api.substringAfter("private suspend fun sendMedia(").substringBefore("\n    /** Fortschritt an die Computer")
         assertTrue(body.contains("val (caption, mentions) = DesktopMentions.caption(item)"))
         // Video, Foto, Datei und der Platzhalter eines abgebrochenen Teils.
-        assertTrue(body.contains("clip = item.clip, mentions = item.mentions)"))
-        assertTrue(body.contains("messageId = messageId, mentions = item.mentions)"))
-        assertTrue(body.contains("mentions = item.mentions, onProgress = onProgress"))
-        assertTrue(body.contains("item.name, item.mime, item.clip, item.mentions)"))
+        // Stufe 36: dahinter noch der Thread (DesktopLevel36Test).
+        assertTrue(body.contains("clip = item.clip, mentions = item.mentions, thread = thread"))
+        assertTrue(body.contains("messageId = messageId, mentions = item.mentions, thread = thread"))
+        assertTrue(body.contains("mentions = item.mentions, thread = thread, onProgress = onProgress"))
+        assertTrue(body.contains("item.name, item.mime, item.clip, item.mentions,"))
     }
 }

@@ -183,7 +183,10 @@ class ChatExporter(
                     val extras = extras(row, media, clock, now)
                     if (extras.missing) missing++
                     val sender = if (m.kind == MessageKind.SYSTEM) null else senderOf(row, ownName, anonymous)
-                    out.write(ChatExportFormat.entry(clock.stamp(m.timestamp), sender, ChatExportFormat.body(m, extras, texts)))
+                    val body = ChatExportFormat.body(m, extras, texts)
+                    // Thread-Antworten erkennbar: „(im Thread „…“)“ vor dem Text (data.Threads).
+                    val shown = if (m.threadRootId != null) ChatExportFormat.threadMark(row.threadRootText, texts) + " " + body else body
+                    out.write(ChatExportFormat.entry(clock.stamp(m.timestamp), sender, shown))
                 }
                 done += page.size
                 progress(textShare * done.coerceAtMost(total) / total)

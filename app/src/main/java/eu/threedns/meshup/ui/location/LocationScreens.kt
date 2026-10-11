@@ -171,7 +171,7 @@ private fun liveDurationLabel(ms: Long): String {
 /** „Standort senden": aktueller Standort oder Live-Standort für einen Chat. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun SendLocationScreen(conversationId: String) {
+fun SendLocationScreen(conversationId: String, thread: String? = null) {
     val container = LocalContainer.current
     val nav = LocalNavigator.current
     val context = LocalContext.current
@@ -244,7 +244,7 @@ fun SendLocationScreen(conversationId: String) {
         if (sending) return
         sending = true
         scope.launch {
-            container.repository.sendLocation(conversationId, loc.latitude, loc.longitude, loc.accuracy, liveForMs)
+            container.repository.sendLocation(conversationId, loc.latitude, loc.longitude, loc.accuracy, liveForMs, thread)
             if (liveForMs > 0) LiveLocationService.start(context)
             nav.back()
         }

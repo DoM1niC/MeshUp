@@ -278,6 +278,31 @@
             }
         },
         {
+            "name": "msg-thread",
+            "hex": "9f636d7367bf62696478192474323a6272696467652e6d65736875702e696e76616c69646673656e7441741b000001a1054b8dcd647465787469496d20546872656164677265706c79546f78192474313a6272696467652e6d65736875702e696e76616c696466746872656164781b24726f6f743a6272696467652e6d65736875702e696e76616c69646d7265706c7946616c6c6261636bf5ffff",
+            "json": {
+                "#type": "msg",
+                "id": "$t2:bridge.meshup.invalid",
+                "sentAt": 1791090200013,
+                "text": "Im Thread",
+                "replyTo": "$t1:bridge.meshup.invalid",
+                "thread": "$root:bridge.meshup.invalid",
+                "replyFallback": true
+            }
+        },
+        {
+            "name": "msg-thread-reply",
+            "hex": "9f636d7367bf626964646d2d74726673656e7441741b000001a1054b8dce64746578746547656e6175677265706c79546f646d2d743166746872656164666d2d726f6f74ffff",
+            "json": {
+                "#type": "msg",
+                "id": "m-tr",
+                "sentAt": 1791090200014,
+                "text": "Genau",
+                "replyTo": "m-t1",
+                "thread": "m-root"
+            }
+        },
+        {
             "name": "react",
             "hex": "9f657265616374bf696d6573736167654964636d2d3165656d6f6a6964f09f918d6261741b000001a1054b8dc1ffff",
             "json": {

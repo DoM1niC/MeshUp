@@ -240,6 +240,9 @@ class GatewayVectorsTest {
             ),
         )
         add(payload("edit-mentions", Payload.Edit("m-mn", "@Bea bitte", t0 + 61_000, listOf(Mention("@whatsapp_lid-222:bridge.meshup.invalid", 0, 4)))))
+        // Threads (Bridge-Link 1.17, thread.v1): Wurzel und Rückfall-Antwort (Matrix is_falling_back) bzw. echte Antwort im Thread.
+        add(payload("msg-thread", Payload.Message("\$t2:bridge.meshup.invalid", t0 + 13, text = "Im Thread", replyTo = "\$t1:bridge.meshup.invalid", thread = "\$root:bridge.meshup.invalid", replyFallback = true)))
+        add(payload("msg-thread-reply", Payload.Message("m-tr", t0 + 14, text = "Genau", replyTo = "m-t1", thread = "m-root")))
         add(payload("react", Payload.Reaction("m-1", "👍", at = t0 + 1)))
         add(payload("react-removed", Payload.Reaction("m-1", "", at = t0 + 2)))
         add(payload("vote", Payload.Vote("m-full", listOf(0, 2), at = t0 + 3)))

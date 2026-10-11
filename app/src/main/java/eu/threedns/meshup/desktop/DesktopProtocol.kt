@@ -218,13 +218,30 @@ import kotlinx.serialization.json.JsonObject
  *     Computer erstellt, das Handy rechnet auf WebP 512² ≤ 100 KiB um); Ereignis `{t: "event", e: "stickers"}` bei jeder Änderung
  *     (nur an Computer ab dieser Stufe). Ältere Computer zeigen Sticker als Foto bzw. Datei; ältere Handys: kein Sticker-Reiter,
  *     kein Editor (phonecompat.js, Funktion `stickers`).
+ * 36. Threads wie Matrix m.thread ([DesktopThreads], data.Threads): Nachrichten tragen `thread` (Wurzel, nur an Thread-Nachrichten),
+ *     `replyFallback: true` (nur wenn gesetzt – `reply` ist dann nur der Rückfall für Geräte ohne Threads, kein Zitat) und Wurzeln
+ *     mit Antworten `threadInfo` = `{count, lastAt, lastSender, lastSenderKey, lastText, lastKind, unread, mine}`. Für Computer ab
+ *     dieser Stufe liefern „open“, „more“, „around“ und das Ereignis „messages“ nur die Haupt-Timeline (ohne Thread-Antworten);
+ *     „open“ mit read liest nur sie; „around“ zu einer Thread-Nachricht liefert die Haupt-Timeline um ihre Wurzel und `thread`.
+ *     Neu: `{t: "thread", chat, root, limit?, read?}` → `{chat, root, rootMessage, messages}` (Wurzel bzw. null, Antworten
+ *     chronologisch), danach Ereignis `{t: "event", e: "threadMessages", chat, root, rootMessage, messages, removed?, partial?}`
+ *     (Diff wie „messages“, ein offener Thread je Verbindung neben dem offenen Chat), `{t: "threadClose"}` → `{}`,
+ *     `{t: "threadMore", chat, root, before, limit?}` → `{chat, root, messages}`, `{t: "threads", chat}` → `{chat, threads:
+ *     [{root, rootMessage, count, lastAt, lastSender, lastSenderKey, lastText, lastKind, unread, mine}]}` (neueste Aktivität
+ *     zuerst). `{t: "read", chat, root?, main?}`: mit `root` nur dieser Thread, mit `main: true` nur die Haupt-Timeline, sonst
+ *     der ganze Chat. `thread` (Wurzel) nehmen „send“, „schedule“, „sendMedia“, „scheduleMedia“, „sendVoice“, „poll“,
+ *     „stickerSend“ und „stickerCreate“ (mit send) – das Handy rechnet Rückfall-Antwort und `replyFallback` selbst, `replyTo` ist
+ *     dann eine echte Antwort im Thread. `netCaps.thread` an jedem Chat (Netz-Chats laut caps.thread, MeshUp-Chats true,
+ *     Broadcast-Listen false), die Chatliste nennt `lastThread` (letzte Nachricht im Thread), Treffer der Suche (`threads` bzw.
+ *     `thread` je Treffer), markierte und angepinnte Nachrichten `thread`. Ältere Computer sehen wie bisher alle Nachrichten
+ *     chronologisch, Thread-Antworten über `reply` als Antworten; ältere Handys: keine Threads (phonecompat.js, Funktion `threads`).
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 35
+    const val API_LEVEL = 36
     const val VERSION = 1
     const val CALLS = 1
 

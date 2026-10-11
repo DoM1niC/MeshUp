@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.sp
 import com.airbnb.lottie.LottieCompositionFactory
 import com.airbnb.lottie.LottieDrawable
 import eu.threedns.meshup.R
+import eu.threedns.meshup.data.db.quoteId
 import eu.threedns.meshup.data.ChatRepository
 import eu.threedns.meshup.data.StickerStore
 import eu.threedns.meshup.data.Stickers
@@ -138,7 +139,7 @@ internal fun StickerBubble(row: MessageRow, showSender: Boolean, myKey: String, 
                     .padding(horizontal = 8.dp, vertical = 3.dp),
             )
         }
-        if (m.forwarded || m.replyToId != null) {
+        if (m.forwarded || m.quoteId != null) {
             Column(
                 Modifier
                     .padding(bottom = 3.dp)
@@ -147,7 +148,7 @@ internal fun StickerBubble(row: MessageRow, showSender: Boolean, myKey: String, 
                     .padding(3.dp),
             ) {
                 if (m.forwarded) ForwardedLabel()
-                if (m.replyToId != null) Quote(row, myKey, m.outgoing, actions.onQuote)
+                if (m.quoteId != null) Quote(row, myKey, m.outgoing, actions.onQuote)
             }
         }
         Box(

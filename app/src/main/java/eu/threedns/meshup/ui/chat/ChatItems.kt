@@ -3,6 +3,7 @@ package eu.threedns.meshup.ui.chat
 import eu.threedns.meshup.data.db.MessageEntity
 import eu.threedns.meshup.data.db.MessageKind
 import eu.threedns.meshup.data.db.MessageRow
+import eu.threedns.meshup.data.db.ThreadSummaryRow
 import eu.threedns.meshup.ui.components.Format
 import java.util.TimeZone
 
@@ -13,8 +14,17 @@ internal sealed interface ChatItem {
     /** Art für die LazyColumn (contentType): Gleiches wird wiederverwendet, ein Foto nicht aus einer Textblase gebaut. */
     val contentType: Any
 
-    /** Eine Nachricht – oder ein Album ([album] = alle Teile, zeitlich; [row] trägt Zeit und Status). */
-    data class Msg(val row: MessageRow, val tail: Boolean, val showSender: Boolean, val album: List<MessageRow>? = null) : ChatItem {
+    /**
+     * Eine Nachricht – oder ein Album ([album] = alle Teile, zeitlich; [row] trägt Zeit und Status). [thread] = Zusammenfassung des
+     * Threads, dessen Wurzel sie ist (data.Threads) – steht wie bei Element unter der Blase; null = keiner.
+     */
+    data class Msg(
+        val row: MessageRow,
+        val tail: Boolean,
+        val showSender: Boolean,
+        val album: List<MessageRow>? = null,
+        val thread: ThreadSummaryRow? = null,
+    ) : ChatItem {
         override val key get() = row.message.id
 
         /**
@@ -43,6 +53,18 @@ internal sealed interface ChatItem {
         override val key get() = "e2e"
         override val contentType: Any get() = ChatItems.TYPE_ENCRYPTION
     }
+
+    /** Thread-Ansicht: Trenner „N Antworten“ unter der Wurzel. */
+    data class ThreadHeader(val count: Int) : ChatItem {
+        override val key get() = "thread-header"
+        override val contentType: Any get() = ChatItems.TYPE_THREAD_HEADER
+    }
+
+    /** Thread-Ansicht: Die Wurzel liegt hier nicht (älter als der Verlauf) – „Ursprüngliche Nachricht nicht verfügbar“. */
+    data object ThreadRootMissing : ChatItem {
+        override val key get() = "thread-root-missing"
+        override val contentType: Any get() = ChatItems.TYPE_THREAD_ROOT
+    }
 }
 
 /** Aufbau der Chatliste aus den geladenen Nachrichten – ohne Compose, damit er auch abseits des Hauptthreads laufen kann. */
@@ -50,6 +72,8 @@ internal object ChatItems {
     const val TYPE_DAY = -1
     const val TYPE_UNREAD = -2
     const val TYPE_ENCRYPTION = -3
+    const val TYPE_THREAD_HEADER = -4
+    const val TYPE_THREAD_ROOT = -5
 
     /** Ab so vielen Nachrichten wird die Liste im Hintergrund gebaut (Dispatchers.Default) statt in der Zusammensetzung. */
     const val BACKGROUND_FROM = 600
@@ -74,6 +98,10 @@ internal object ChatItems {
      *
      * Einträge aus [previous], die sich nicht geändert haben, kommen unverändert (dasselbe Objekt) zurück – so erkennt Compose
      * sie auch ohne Vergleich als gleich und lässt ihre Blasen stehen. Tage werden über [Format.epochDay] verglichen.
+     *
+     * Threads (data.Threads): [threads] = Zusammenfassungen je Wurzel, die unter ihren Blasen stehen (Haupt-Timeline). In der
+     * Thread-Ansicht ([threadRoot]) steht die Wurzel oben, darunter der Trenner „N Antworten“ ([ChatItem.ThreadHeader]) – fehlt sie
+     * (älter als der Verlauf), sobald alles geladen ist, „Ursprüngliche Nachricht nicht verfügbar“; kein Hinweis zur Verschlüsselung.
      */
     fun build(
         rows: List<MessageRow>,
@@ -83,6 +111,8 @@ internal object ChatItems {
         complete: Boolean,
         previous: List<ChatItem> = emptyList(),
         zone: TimeZone = TimeZone.getDefault(),
+        threads: Map<String, ThreadSummaryRow> = emptyMap(),
+        threadRoot: String? = null,
     ): List<ChatItem> {
         val reuse = if (previous.isEmpty()) emptyMap() else HashMap<String, ChatItem.Msg>(previous.size * 2).also { map ->
             for (item in previous) if (item is ChatItem.Msg) map[item.key] = item
@@ -106,21 +136,35 @@ internal object ChatItems {
             val m = rows[j].message
             val older = rows.getOrNull(j + 1)?.message
             val newDay = older == null || days[j + 1] != days[j]
-            val sameSenderAsOlder = !newDay && groupable(older) && groupable(m) && older.senderKey == m.senderKey && older.outgoing == m.outgoing
+            // Die Wurzel eines Threads steht über dem Trenner „N Antworten“ – die erste Antwort gehört nicht zu ihrer Gruppe.
+            val sameSenderAsOlder = !newDay && groupable(older) && groupable(m) && older.senderKey == m.senderKey && older.outgoing == m.outgoing &&
+                older.id != threadRoot
             val row = if (album != null) albumMetaRow(album) else rows[i]
             val tail = !sameSenderAsOlder
             val showSender = isGroup && !m.outgoing && !sameSenderAsOlder
+            // Zusammenfassung (nur in der Haupt-Timeline): beim Album die des Teils, der Wurzel ist.
+            val thread = if (threadRoot != null || threads.isEmpty()) null else (album?.firstNotNullOfOrNull { threads[it.message.id] } ?: threads[row.message.id])
             val before = reuse[row.message.id]
-            out += if (before != null && before.tail == tail && before.showSender == showSender && before.row == row && before.album == album) {
+            // Noch ohne Antworten (gerade „Im Thread antworten“): kein „0 Antworten“.
+            if (row.message.id == threadRoot && rows.size > 1) out += ChatItem.ThreadHeader(rows.size - 1)
+            out += if (before != null && before.tail == tail && before.showSender == showSender && before.row == row && before.album == album && before.thread == thread) {
                 before
             } else {
-                ChatItem.Msg(row, tail = tail, showSender = showSender, album = album)
+                ChatItem.Msg(row, tail = tail, showSender = showSender, album = album, thread = thread)
             }
             if ((i..j).any { rows[it].message.id == firstUnreadId }) out += ChatItem.Unread(unreadAtOpen)
             if (newDay && (older != null || complete)) out += ChatItem.Day(m.timestamp)
             i = j + 1
         }
-        if (complete) out += ChatItem.Encryption
+        if (threadRoot != null) {
+            // Wurzel unbekannt: Die Antworten bilden trotzdem den Thread, oben der Platzhalter.
+            if (complete && rows.none { it.message.id == threadRoot }) {
+                out += ChatItem.ThreadHeader(rows.size)
+                out += ChatItem.ThreadRootMissing
+            }
+        } else if (complete) {
+            out += ChatItem.Encryption
+        }
         return out
     }
 

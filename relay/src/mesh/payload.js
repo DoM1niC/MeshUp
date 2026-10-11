@@ -215,6 +215,8 @@ const PAYLOADS = {
     f('sharedStory', 'string', null),
     // Sticker: Angaben dazu, das Medium in image bzw. file (ältere Apps überlesen das Feld und zeigen Foto bzw. Datei).
     f('sticker', 'StickerInfo', null),
+    f('thread', 'string', null),
+    f('replyFallback', 'bool', false),
   ],
   read: [f('ids', 'list:string'), f('at', 'long')],
   profile: [

@@ -6,6 +6,7 @@ import eu.threedns.meshup.data.db.MessageRow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -87,6 +88,46 @@ class ChatItemsTest {
         val next = build(more, previous = first)
         assertEquals("5", next[0].key)
         assertSame(first[0], next[1])
+    }
+
+    private fun summary(root: String, count: Int = 2, unread: Int = 0) = eu.threedns.meshup.data.db.ThreadSummaryRow(
+        root = root, count = count, lastAt = noon, lastId = "r", lastSenderKey = "ben", lastOutgoing = false, lastKind = MessageKind.TEXT,
+        lastText = "Antwort", lastDeleted = false, lastSticker = null, lastViewOnce = false, lastVideoNote = false, lastRadio = false,
+        lastFileName = null, lastFileMime = null, lastSenderName = "Ben", unread = unread, ownReplies = 0, rootSenderKey = "anna",
+        rootOutgoing = false, rootKind = MessageKind.TEXT, rootText = "t", rootDeleted = false, rootSticker = null, rootViewOnce = false,
+        rootVideoNote = false, rootTimestamp = noon, rootFileName = null, rootFileMime = null, rootSenderName = "Anna",
+    )
+
+    @Test
+    fun threadSummariesHangUnderTheirRoot() {
+        // Haupt-Timeline (data.Threads): Die Zusammenfassung gehört zur Wurzel, ändert sie sich, entsteht nur deren Eintrag neu.
+        val first = ChatItems.build(rows(), true, 0, null, true, zone = zone, threads = mapOf("3" to summary("3")))
+        assertEquals(summary("3"), (first[1] as ChatItem.Msg).thread)
+        assertNull((first[0] as ChatItem.Msg).thread)
+        val next = ChatItems.build(rows(), true, 0, null, true, previous = first, zone = zone, threads = mapOf("3" to summary("3", count = 3)))
+        assertSame(first[0], next[0])
+        assertNotSame(first[1], next[1])
+        assertEquals(3, (next[1] as ChatItem.Msg).thread?.count)
+    }
+
+    @Test
+    fun threadViewShowsTheRootOnTopWithTheReplyCount() {
+        // Thread-Ansicht: Antworten neueste zuerst, die Wurzel als älteste; darunter (in der Liste davor) „2 Antworten“, kein Hinweis
+        // zur Verschlüsselung. Die erste Antwort steht für sich, auch vom selben Absender wie die Wurzel.
+        val thread = listOf(msg("r2", noon + 2 * hour), msg("r1", noon + hour), msg("root", noon))
+        val items = ChatItems.build(thread, true, 0, null, true, zone = zone, threadRoot = "root")
+        assertEquals(listOf("r2", "r1", "thread-header", "root", "day-$noon"), items.map { it.key })
+        assertEquals(2, (items[2] as ChatItem.ThreadHeader).count)
+        assertTrue((items[1] as ChatItem.Msg).tail)
+        assertTrue((items[1] as ChatItem.Msg).showSender)
+        // Wurzel unbekannt (älter als der Verlauf): die Antworten bilden trotzdem den Thread, oben der Platzhalter.
+        val missing = ChatItems.build(thread.dropLast(1), true, 0, null, true, zone = zone, threadRoot = "root")
+        assertEquals(listOf("r2", "r1", "day-${noon + hour}", "thread-header", "thread-root-missing"), missing.map { it.key })
+        // Noch ohne Antworten: nur die Wurzel, kein „0 Antworten“.
+        assertEquals(listOf("root", "day-$noon"), ChatItems.build(thread.takeLast(1), true, 0, null, true, zone = zone, threadRoot = "root").map { it.key })
+        // Noch nicht alles geladen: weder Trenner noch Platzhalter.
+        val partial = ChatItems.build(thread.dropLast(1), true, 0, null, false, zone = zone, threadRoot = "root")
+        assertEquals(listOf("r2", "r1"), partial.map { it.key })
     }
 
     @Test

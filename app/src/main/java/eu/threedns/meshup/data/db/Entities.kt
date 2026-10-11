@@ -243,6 +243,8 @@ object MessageStatus {
     indices = [
         Index(value = ["conversationId", "timestamp"]), Index("broadcastId"), Index("netTxn"),
         Index(value = ["conversationId", "read", "timestamp"]), Index("expiresAt"), Index("liveUntil"), Index("fileId"),
+        // Threads (data.Threads): Haupt-Timeline (threadRootId IS NULL), ein Thread und die Zusammenfassungen je Wurzel.
+        Index(value = ["conversationId", "threadRootId", "timestamp"]),
     ],
 )
 data class MessageEntity(
@@ -357,6 +359,16 @@ data class MessageEntity(
      * Die Art bleibt IMAGE (Medium in [mediaPath]) bzw. FILE (großes animiertes WebP oder Lottie als Datei). null = kein Sticker.
      */
     val sticker: String? = null,
+    /**
+     * Thread (wie Matrix m.thread, data.Threads): ID der Wurzel-Nachricht in diesem Chat; null = Haupt-Timeline. Die Wurzel
+     * selbst steht in der Haupt-Timeline und trägt hier null.
+     */
+    val threadRootId: String? = null,
+    /**
+     * [replyToId] ist nur der Rückfall für Geräte ohne Threads (Matrix is_falling_back): die jüngste ältere Nachricht des Threads
+     * bzw. die Wurzel – kein Zitat zeigen ([quoteId]). false = echte Antwort (bzw. keine).
+     */
+    @ColumnInfo(defaultValue = "0") val replyFallback: Boolean = false,
 ) {
     // Von Hand statt vom data class: [waveform] ist ein Array und zählt nach Inhalt, nicht als Objekt. Sonst wäre jede neue
     // Liste aus Room „anders“, und der Chat baute bei jedem fremden Schreibvorgang den ganzen Verlauf neu. Eine neue Spalte
@@ -379,7 +391,8 @@ data class MessageEntity(
             radio == other.radio && broadcastId == other.broadcastId && requestState == other.requestState &&
             requestUntil == other.requestUntil && liveDevice == other.liveDevice && netTxn == other.netTxn &&
             netError == other.netError && videoNote == other.videoNote && gif == other.gif && mentions == other.mentions &&
-            mentionsMe == other.mentionsMe && sticker == other.sticker
+            mentionsMe == other.mentionsMe && sticker == other.sticker && threadRootId == other.threadRootId &&
+            replyFallback == other.replyFallback
     }
 
     override fun hashCode(): Int {
@@ -432,9 +445,17 @@ data class MessageEntity(
         h = 31 * h + (mentions?.hashCode() ?: 0)
         h = 31 * h + mentionsMe.hashCode()
         h = 31 * h + (sticker?.hashCode() ?: 0)
+        h = 31 * h + (threadRootId?.hashCode() ?: 0)
+        h = 31 * h + replyFallback.hashCode()
         return h
     }
 }
+
+/**
+ * Zitat, das die Blase zeigt: [MessageEntity.replyToId] – außer es ist nur der Rückfall einer Thread-Nachricht für Geräte ohne
+ * Threads ([MessageEntity.replyFallback]). null = kein Zitat.
+ */
+val MessageEntity.quoteId: String? get() = replyToId?.takeIf { !replyFallback }
 
 /**
  * Angepinnte Nachricht – gilt für alle im Chat, höchstens drei zugleich. Gelöste bleiben mit
@@ -474,6 +495,8 @@ data class ScheduledMessageEntity(
     val mentions: String? = null,
     /** Fotos, Videos bzw. Dateien samt Bildunterschriften (data.ScheduledMedia als JSON); null = Text. */
     val media: String? = null,
+    /** Im Thread mit dieser Wurzel geplant (data.Threads); null = Haupt-Timeline. */
+    val threadRootId: String? = null,
 )
 
 /** Reaktion (Emoji) einer Person auf eine Nachricht — höchstens eine je Person und Nachricht. */

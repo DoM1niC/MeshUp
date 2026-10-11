@@ -131,6 +131,13 @@ class AppContainer(val app: Application) {
     /** Gerade geöffneter Chat — dort gibt es keine Benachrichtigung; steht man unten, gilt Neues sofort als gelesen ([liveRead]). */
     val activeConversation = MutableStateFlow<String?>(null)
 
+    /**
+     * Wer [activeConversation] gesetzt hat (der offene Chat bzw. Thread, ui.chat.ChatViewModel): Zwischen Chat und seinem Thread
+     * (data.Threads) ist es derselbe Chat – nur wer ihn gesetzt hat, nimmt ihn beim Verlassen wieder weg.
+     */
+    @Volatile
+    var activeChatOwner: Any? = null
+
     val identities = Identities(local, db, identityStore)
 
     // lateinit mit Absicht: Die Lambdas oben und unten lesen die Felder erst später, sind aber schon vor der Zuweisung da –
@@ -179,7 +186,7 @@ class AppContainer(val app: Application) {
         activeConversation,
         interactive = { app.getSystemService(android.os.PowerManager::class.java)?.isInteractive != false },
         scope = appScope,
-    ) { repository.markRead(it) }
+    ) { chat, timeline -> repository.markRead(chat, timeline = timeline) }
 
     /** Linkvorschauen, die beim Senden noch nicht fertig waren, hinterher nachreichen. */
     private val latePreviews = eu.threedns.meshup.data.LatePreviews(repository, settings, appScope)

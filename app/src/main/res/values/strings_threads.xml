@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Threads wie bei Element (Matrix m.thread): data.Threads, ui.chat.Threads*, ChatScreen im Thread -->
+    <string name="thread_reply_in">Reply in thread</string>
+    <string name="thread_open">Open thread</string>
+    <string name="thread_title">Thread</string>
+    <string name="threads_menu">Threads</string>
+    <string name="threads_title">Threads</string>
+    <string name="threads_all">All threads</string>
+    <string name="threads_mine">My threads</string>
+    <string name="threads_empty">No threads yet. Press and hold a message and choose “Reply in thread”.</string>
+    <string name="threads_empty_mine">You haven’t written in any thread here yet.</string>
+    <string name="thread_show_in_chat">Show in chat</string>
+    <string name="thread_root_unavailable">Original message not available</string>
+    <!-- Benachrichtigung: Nachricht in einem Thread („🧵 Hallo“). -->
+    <string name="notif_in_thread">🧵 %1$s</string>
+    <!-- Chat-Export: hinter dem Namen, vor dem Text einer Thread-Antwort. -->
+    <string name="export_in_thread">(in thread “%1$s”)</string>
+    <string name="export_in_thread_plain">(in thread)</string>
+    <plurals name="thread_replies">
+        <item quantity="one">%d reply</item>
+        <item quantity="other">%d replies</item>
+    </plurals>
+    <plurals name="thread_unread_count">
+        <item quantity="one">%d unread</item>
+        <item quantity="other">%d unread</item>
+    </plurals>
+</resources>

@@ -42,6 +42,8 @@ data class ChatListRow(
     val memberCount: Int = 0,
     /** Ungelesene Nachricht, in der ich erwähnt bin (persönlich oder „@alle“) – „@“ in der Chatliste wie bei WhatsApp. */
     val unreadMention: Boolean = false,
+    /** Letzte Nachricht steht in einem Thread: die Wurzel (data.Threads) – der Computer öffnet dann den Thread. */
+    val lastThread: String? = null,
 )
 
 /** Chat für App-Shortcuts und Direct Share ([ConversationDao.observeShortcutRows]) – ohne letzte Nachricht. */
@@ -75,6 +77,48 @@ data class MessageRow(
     /** Zitierte Nachricht ist ein Sticker (MessageEntity.sticker) – „Sticker“ statt „Foto“. */
     val replySticker: String? = null,
 )
+
+/**
+ * Zusammenfassung eines Threads (data.Threads, wie Matrix m.thread) aus [MessageDao.threadSummaries]: Wurzel [root], Zahl der
+ * Antworten, die letzte Antwort (Zeit, Absender, Art und Text für die Vorschau), ungelesene Antworten und ob ich darin geschrieben
+ * habe ([ownReplies] > 0). Dazu die Wurzel selbst, soweit sie hier liegt ([rootKind] null = unbekannt, älter als der Verlauf).
+ */
+@androidx.compose.runtime.Immutable
+data class ThreadSummaryRow(
+    val root: String,
+    val count: Int,
+    val lastAt: Long,
+    val lastId: String,
+    val lastSenderKey: String,
+    val lastOutgoing: Boolean,
+    val lastKind: Int,
+    val lastText: String?,
+    val lastDeleted: Boolean,
+    val lastSticker: String?,
+    val lastViewOnce: Boolean,
+    val lastVideoNote: Boolean,
+    val lastRadio: Boolean,
+    val lastFileName: String?,
+    val lastFileMime: String?,
+    val lastSenderName: String?,
+    val unread: Int,
+    val ownReplies: Int,
+    val rootSenderKey: String?,
+    val rootOutgoing: Boolean?,
+    val rootKind: Int?,
+    val rootText: String?,
+    val rootDeleted: Boolean?,
+    val rootSticker: String?,
+    val rootViewOnce: Boolean?,
+    val rootVideoNote: Boolean?,
+    val rootTimestamp: Long?,
+    val rootFileName: String?,
+    val rootFileMime: String?,
+    val rootSenderName: String?,
+) {
+    /** „Meine Threads“: ich habe darin geschrieben oder bin der Autor der Wurzel. */
+    val mine: Boolean get() = ownReplies > 0 || rootOutgoing == true
+}
 
 /** Standort für die Karte: Nachricht mit Namen und Profilbild des Absenders. */
 data class MapLocationRow(
@@ -231,7 +275,7 @@ internal const val CHAT_LIST =
           COALESCE(sc.alias, NULLIF(sc.name, ''), NULLIF(gm.name, ''), xs.name) AS lastSenderName,
           COALESCE(NULLIF(p.name, ''), xp.name) AS peerName, p.alias AS peerAlias, COALESCE(p.avatarPath, xp.avatarPath) AS peerAvatar, p.saved AS peerSaved,
           f.name AS lastFileName, f.mime AS lastFileMime, f.fileId AS lastFileId, (f.complete OR f.own) AS lastFileReady, f.size AS lastFileSize,
-          m.viewOnce AS lastViewOnce, m.radio AS lastRadio, m.videoNote AS lastVideoNote, m.sticker AS lastSticker,
+          m.viewOnce AS lastViewOnce, m.radio AS lastRadio, m.videoNote AS lastVideoNote, m.sticker AS lastSticker, m.threadRootId AS lastThread,
           (SELECT COUNT(*) FROM group_members bm WHERE bm.groupId = c.id) AS memberCount,
           EXISTS (SELECT 1 FROM messages um WHERE um.conversationId = c.id AND um.mentionsMe = 1 AND um.read = 0 AND um.outgoing = 0 AND um.deleted = 0) AS unreadMention
         FROM conversations c
@@ -463,52 +507,163 @@ internal const val TEXT_MATCH =
     "(m.text LIKE :pattern ESCAPE '\\' OR (m.text LIKE :loose ESCAPE '\\' " +
         "AND REPLACE(REPLACE(REPLACE(REPLACE(m.text, '*', ''), '_', ''), '~', ''), '`', '') LIKE :plain ESCAPE '\\'))"
 
+/** Nachrichten mit Absender und Zitat wie im Chat ([MessageRow]); dahinter folgt „WHERE …“ (Alias m). */
+internal const val MESSAGE_ROWS =
+    """
+        SELECT m.*,
+          COALESCE(sc.alias, NULLIF(sc.name, ''), NULLIF(gm.name, ''), xc.name) AS senderName,
+          r.text AS replyText, r.kind AS replyKind, r.senderKey AS replySenderKey, r.outgoing AS replyOutgoing,
+          r.deleted AS replyDeleted, r.mediaPath AS replyMediaPath,
+          COALESCE(rc.alias, NULLIF(rc.name, ''), NULLIF(rgm.name, ''), rxc.name) AS replySenderName, r.viewOnce AS replyViewOnce,
+          r.fileId AS replyFileId, r.videoNote AS replyVideoNote, r.sticker AS replySticker
+        FROM messages m
+        LEFT JOIN contacts sc ON sc.`key` = m.senderKey
+        LEFT JOIN group_members gm ON gm.groupId = m.conversationId AND gm.memberKey = m.senderKey
+        LEFT JOIN messages r ON r.id = m.replyToId
+        LEFT JOIN contacts rc ON rc.`key` = r.senderKey
+        LEFT JOIN group_members rgm ON rgm.groupId = m.conversationId AND rgm.memberKey = r.senderKey
+        LEFT JOIN ext_contacts xc ON xc.id = m.senderKey
+        LEFT JOIN ext_contacts rxc ON rxc.id = r.senderKey
+    """
+
+/**
+ * Zusammenfassungen der Threads eines Chats ([ThreadSummaryRow]), neueste Aktivität zuerst – je Wurzel gruppiert über den Index
+ * (conversationId, threadRootId, timestamp). Die Spalten der letzten Antwort stammen aus der Zeile mit MAX(timestamp): Steht in
+ * einer Abfrage genau ein MAX, nimmt SQLite die übrigen Spalten aus dessen Zeile (darum zählen SUMs, kein zweites MAX). Dazu
+ * Absender, Datei und die Wurzel, soweit sie in diesem Chat liegt.
+ */
+internal const val THREAD_SUMMARIES =
+    """
+        SELECT g.root, g.count, g.lastAt, g.lastId, g.lastSenderKey, g.lastOutgoing, g.lastKind, g.lastText, g.lastDeleted,
+          g.lastSticker, g.lastViewOnce, g.lastVideoNote, g.lastRadio, f.name AS lastFileName, f.mime AS lastFileMime,
+          COALESCE(sc.alias, NULLIF(sc.name, ''), NULLIF(gm.name, ''), xc.name) AS lastSenderName,
+          g.unread, g.ownReplies,
+          r.senderKey AS rootSenderKey, r.outgoing AS rootOutgoing, r.kind AS rootKind, r.text AS rootText, r.deleted AS rootDeleted,
+          r.sticker AS rootSticker, r.viewOnce AS rootViewOnce, r.videoNote AS rootVideoNote, r.timestamp AS rootTimestamp,
+          rf.name AS rootFileName, rf.mime AS rootFileMime,
+          COALESCE(rc.alias, NULLIF(rc.name, ''), NULLIF(rgm.name, ''), rxc.name) AS rootSenderName
+        FROM (
+          SELECT t.threadRootId AS root, COUNT(*) AS count, MAX(t.timestamp) AS lastAt, t.id AS lastId, t.senderKey AS lastSenderKey,
+            t.outgoing AS lastOutgoing, t.kind AS lastKind, t.text AS lastText, t.deleted AS lastDeleted, t.sticker AS lastSticker,
+            t.viewOnce AS lastViewOnce, t.videoNote AS lastVideoNote, t.radio AS lastRadio, t.fileId AS lastFileId,
+            SUM(t.outgoing = 0 AND t.read = 0) AS unread, SUM(t.outgoing) AS ownReplies
+          FROM messages t
+          WHERE t.conversationId = :conversationId AND t.threadRootId IS NOT NULL
+          GROUP BY t.threadRootId
+        ) g
+        LEFT JOIN messages r ON r.id = g.root AND r.conversationId = :conversationId
+        LEFT JOIN files f ON f.fileId = g.lastFileId
+        LEFT JOIN files rf ON rf.fileId = r.fileId
+        LEFT JOIN contacts sc ON sc.`key` = g.lastSenderKey
+        LEFT JOIN group_members gm ON gm.groupId = :conversationId AND gm.memberKey = g.lastSenderKey
+        LEFT JOIN ext_contacts xc ON xc.id = g.lastSenderKey
+        LEFT JOIN contacts rc ON rc.`key` = r.senderKey
+        LEFT JOIN group_members rgm ON rgm.groupId = :conversationId AND rgm.memberKey = r.senderKey
+        LEFT JOIN ext_contacts rxc ON rxc.id = r.senderKey
+        ORDER BY g.lastAt DESC
+    """
+
 @Dao
 interface MessageDao {
-    @Query(
-        """
-        SELECT m.*,
-          COALESCE(sc.alias, NULLIF(sc.name, ''), NULLIF(gm.name, ''), xc.name) AS senderName,
-          r.text AS replyText, r.kind AS replyKind, r.senderKey AS replySenderKey, r.outgoing AS replyOutgoing,
-          r.deleted AS replyDeleted, r.mediaPath AS replyMediaPath,
-          COALESCE(rc.alias, NULLIF(rc.name, ''), NULLIF(rgm.name, ''), rxc.name) AS replySenderName, r.viewOnce AS replyViewOnce,
-          r.fileId AS replyFileId, r.videoNote AS replyVideoNote, r.sticker AS replySticker
-        FROM messages m
-        LEFT JOIN contacts sc ON sc.`key` = m.senderKey
-        LEFT JOIN group_members gm ON gm.groupId = m.conversationId AND gm.memberKey = m.senderKey
-        LEFT JOIN messages r ON r.id = m.replyToId
-        LEFT JOIN contacts rc ON rc.`key` = r.senderKey
-        LEFT JOIN group_members rgm ON rgm.groupId = m.conversationId AND rgm.memberKey = r.senderKey
-        LEFT JOIN ext_contacts xc ON xc.id = m.senderKey
-        LEFT JOIN ext_contacts rxc ON rxc.id = r.senderKey
-        WHERE m.conversationId = :conversationId
-        ORDER BY m.timestamp DESC
-        LIMIT :limit
-        """,
-    )
+    /** Alle Nachrichten eines Chats, neueste zuerst – auch Thread-Antworten (Computer vor Stufe 36; sonst [observeMain]). */
+    @Query(MESSAGE_ROWS + "WHERE m.conversationId = :conversationId ORDER BY m.timestamp DESC LIMIT :limit")
     fun observeConversation(conversationId: String, limit: Int): Flow<List<MessageRow>>
 
-    /** Eine Nachricht mit denselben Angaben wie im Chat (Absender, Zitat) – für die Nachrichteninfo. */
+    /** Haupt-Timeline eines Chats ohne Thread-Antworten (data.Threads), neueste zuerst – über den Index der Threads. */
+    @Query(MESSAGE_ROWS + "WHERE m.conversationId = :conversationId AND m.threadRootId IS NULL ORDER BY m.timestamp DESC LIMIT :limit")
+    fun observeMain(conversationId: String, limit: Int): Flow<List<MessageRow>>
+
+    /** Antworten im Thread [root] (ohne die Wurzel selbst), neueste zuerst. */
+    @Query(MESSAGE_ROWS + "WHERE m.conversationId = :conversationId AND m.threadRootId = :root ORDER BY m.timestamp DESC LIMIT :limit")
+    fun observeThread(conversationId: String, root: String, limit: Int): Flow<List<MessageRow>>
+
+    /** Zusammenfassungen aller Threads eines Chats ([THREAD_SUMMARIES]). */
+    @Query(THREAD_SUMMARIES)
+    fun observeThreadSummaries(conversationId: String): Flow<List<ThreadSummaryRow>>
+
+    @Query(THREAD_SUMMARIES)
+    suspend fun threadSummaries(conversationId: String): List<ThreadSummaryRow>
+
+    /**
+     * Jüngste Nachricht im Thread [root] – das Rückfall-Zitat einer neuen Thread-Nachricht für Geräte ohne Threads (data.Threads).
+     * Ohne Hinweise und nie vorbereitete eigene; mit [confirmedOnly] (Netz-Chats) nur eigene, die das Netz schon kennt.
+     */
     @Query(
-        """
-        SELECT m.*,
-          COALESCE(sc.alias, NULLIF(sc.name, ''), NULLIF(gm.name, ''), xc.name) AS senderName,
-          r.text AS replyText, r.kind AS replyKind, r.senderKey AS replySenderKey, r.outgoing AS replyOutgoing,
-          r.deleted AS replyDeleted, r.mediaPath AS replyMediaPath,
-          COALESCE(rc.alias, NULLIF(rc.name, ''), NULLIF(rgm.name, ''), rxc.name) AS replySenderName, r.viewOnce AS replyViewOnce,
-          r.fileId AS replyFileId, r.videoNote AS replyVideoNote, r.sticker AS replySticker
-        FROM messages m
-        LEFT JOIN contacts sc ON sc.`key` = m.senderKey
-        LEFT JOIN group_members gm ON gm.groupId = m.conversationId AND gm.memberKey = m.senderKey
-        LEFT JOIN messages r ON r.id = m.replyToId
-        LEFT JOIN contacts rc ON rc.`key` = r.senderKey
-        LEFT JOIN group_members rgm ON rgm.groupId = m.conversationId AND rgm.memberKey = r.senderKey
-        LEFT JOIN ext_contacts xc ON xc.id = m.senderKey
-        LEFT JOIN ext_contacts rxc ON rxc.id = r.senderKey
-        WHERE m.id = :id
-        """,
+        "SELECT id FROM messages WHERE conversationId = :conversationId AND threadRootId = :root AND kind != 2 " +
+            "AND (outgoing = 0 OR (sentAt > 0 AND (:confirmedOnly = 0 OR status IN (1, 2, 3)))) ORDER BY timestamp DESC LIMIT 1",
     )
+    suspend fun latestInThread(conversationId: String, root: String, confirmedOnly: Boolean): String?
+
+    /** Wie viele Nachrichten der Haupt-Timeline sind neuer als [id]? (Position, neueste zuerst) */
+    @Query(
+        "SELECT COUNT(*) FROM messages WHERE conversationId = :conversationId AND threadRootId IS NULL " +
+            "AND timestamp > (SELECT timestamp FROM messages WHERE id = :id)",
+    )
+    suspend fun newerThanInMain(conversationId: String, id: String): Int
+
+    /** Wie viele Antworten im Thread [root] sind neuer als [id]? */
+    @Query(
+        "SELECT COUNT(*) FROM messages WHERE conversationId = :conversationId AND threadRootId = :root " +
+            "AND timestamp > (SELECT timestamp FROM messages WHERE id = :id)",
+    )
+    suspend fun newerThanInThread(conversationId: String, root: String, id: String): Int
+
+    /** Ungelesene eingegangene der Haupt-Timeline – den Chat öffnen liest nur sie (data.Threads). */
+    @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND outgoing = 0 AND read = 0 AND threadRootId IS NULL")
+    suspend fun unreadInMain(conversationId: String): List<MessageEntity>
+
+    /** Ungelesene eingegangene im Thread [root] samt der Wurzel (sie steht oben im Thread). */
+    @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND outgoing = 0 AND read = 0 AND (threadRootId = :root OR id = :root)")
+    suspend fun unreadInThread(conversationId: String, root: String): List<MessageEntity>
+
+    /** Zahl der Ungelesenen der Haupt-Timeline (Trenner „N ungelesene“ beim Öffnen). */
+    @Query("SELECT COUNT(*) FROM messages WHERE conversationId = :conversationId AND outgoing = 0 AND read = 0 AND threadRootId IS NULL")
+    suspend fun unreadCountInMain(conversationId: String): Int
+
+    /** Zahl der ungelesenen Antworten im Thread [root]. */
+    @Query("SELECT COUNT(*) FROM messages WHERE conversationId = :conversationId AND outgoing = 0 AND read = 0 AND threadRootId = :root")
+    suspend fun unreadCountInThread(conversationId: String, root: String): Int
+
+    /** Älteste ungelesene der Haupt-Timeline ohne Hinweise (Trenner). */
+    @Query(
+        "SELECT id FROM messages WHERE conversationId = :conversationId AND outgoing = 0 AND read = 0 AND kind != 2 AND threadRootId IS NULL " +
+            "ORDER BY timestamp LIMIT 1",
+    )
+    suspend fun oldestUnreadInMainId(conversationId: String): String?
+
+    /** Älteste ungelesene Antwort im Thread [root] (Trenner in der Thread-Ansicht). */
+    @Query(
+        "SELECT id FROM messages WHERE conversationId = :conversationId AND outgoing = 0 AND read = 0 AND kind != 2 AND threadRootId = :root " +
+            "ORDER BY timestamp LIMIT 1",
+    )
+    suspend fun oldestUnreadInThreadId(conversationId: String, root: String): String?
+
+    @Query("UPDATE messages SET read = 1 WHERE conversationId = :conversationId AND outgoing = 0 AND read = 0 AND threadRootId IS NULL")
+    suspend fun markReadInMain(conversationId: String)
+
+    @Query("UPDATE messages SET read = 1 WHERE conversationId = :conversationId AND outgoing = 0 AND read = 0 AND (threadRootId = :root OR id = :root)")
+    suspend fun markReadInThread(conversationId: String, root: String)
+
+    /** Textsuche in der Haupt-Timeline eines Chats (wie [search]). */
+    @Query(
+        "SELECT m.id FROM messages m WHERE m.conversationId = :conversationId AND m.threadRootId IS NULL AND m.deleted = 0 AND (" +
+            TEXT_MATCH + " OR m.linkTitle LIKE :pattern ESCAPE '\\') ORDER BY m.timestamp DESC LIMIT 500",
+    )
+    suspend fun searchInMain(conversationId: String, pattern: String, plain: String, loose: String): List<String>
+
+    /** Textsuche im Thread [root] samt Wurzel (wie [search]). */
+    @Query(
+        "SELECT m.id FROM messages m WHERE m.conversationId = :conversationId AND (m.threadRootId = :root OR m.id = :root) AND m.deleted = 0 " +
+            "AND (" + TEXT_MATCH + " OR m.linkTitle LIKE :pattern ESCAPE '\\') ORDER BY m.timestamp DESC LIMIT 500",
+    )
+    suspend fun searchInThread(conversationId: String, root: String, pattern: String, plain: String, loose: String): List<String>
+
+    /** Eine Nachricht mit denselben Angaben wie im Chat (Absender, Zitat) – für die Nachrichteninfo und die Wurzel eines Threads. */
+    @Query(MESSAGE_ROWS + "WHERE m.id = :id")
     fun observeRow(id: String): Flow<MessageRow?>
+
+    @Query(MESSAGE_ROWS + "WHERE m.id = :id")
+    suspend fun row(id: String): MessageRow?
 
     @Query("SELECT * FROM messages WHERE id = :id")
     suspend fun get(id: String): MessageEntity?
@@ -961,7 +1116,7 @@ interface MessageDao {
     @Query(
         """
         SELECT m.id, m.conversationId, m.text, m.kind, m.timestamp, m.outgoing, c.title, c.type, p.name AS peerName, p.alias AS peerAlias,
-          (SELECT COUNT(*) FROM group_members bm WHERE bm.groupId = m.conversationId) AS memberCount
+          (SELECT COUNT(*) FROM group_members bm WHERE bm.groupId = m.conversationId) AS memberCount, m.threadRootId AS thread
         FROM messages m
         INNER JOIN conversations c ON c.id = m.conversationId
         LEFT JOIN contacts p ON p.`key` = c.peerKey
@@ -978,7 +1133,7 @@ interface MessageDao {
     @Query(
         """
         SELECT m.id, m.conversationId, m.text, m.kind, m.timestamp, m.outgoing, c.title, c.type, p.name AS peerName, p.alias AS peerAlias,
-          (SELECT COUNT(*) FROM group_members bm WHERE bm.groupId = m.conversationId) AS memberCount,
+          (SELECT COUNT(*) FROM group_members bm WHERE bm.groupId = m.conversationId) AS memberCount, m.threadRootId AS thread,
           f.fileId AS fileId, f.name AS fileName, f.mime AS fileMime, f.size AS fileSize
         FROM messages m
         INNER JOIN files f ON f.fileId = m.fileId
@@ -1290,6 +1445,8 @@ data class SearchHit(
     val peerAlias: String?,
     /** Broadcast-Listen: Zahl der Empfänger (für den automatischen Namen). */
     val memberCount: Int = 0,
+    /** Treffer in einem Thread: dessen Wurzel (data.Threads) – der Sprung öffnet den Thread. */
+    val thread: String? = null,
 )
 
 @Dao
@@ -2166,6 +2323,14 @@ interface NetDao {
     @Query("UPDATE messages SET replyToId = :new WHERE conversationId = :conversationId AND timestamp >= :since AND replyToId = :old")
     suspend fun rekeyReplies(old: String, new: String, conversationId: String, since: Long)
 
+    /** Antworten im Thread der Sendung ziehen mit (data.Threads) – über den Index (conversationId, threadRootId, timestamp). */
+    @Query("UPDATE messages SET threadRootId = :new WHERE conversationId = :conversationId AND threadRootId = :old AND timestamp >= :since")
+    suspend fun rekeyThreads(old: String, new: String, conversationId: String, since: Long)
+
+    /** Geplante Nachrichten im Thread der Sendung ebenso. */
+    @Query("UPDATE scheduled_messages SET threadRootId = :new WHERE threadRootId = :old")
+    suspend fun rekeyScheduledThreads(old: String, new: String)
+
     @Query("UPDATE conversations SET lastMessageId = :new WHERE lastMessageId = :old")
     suspend fun rekeyLast(old: String, new: String)
 
@@ -2193,12 +2358,37 @@ interface NetDao {
     @Query("UPDATE messages SET read = 1 WHERE conversationId = :conversationId AND outgoing = 0 AND read = 0 AND timestamp <= :upTo")
     suspend fun markReadUpTo(conversationId: String, upTo: Long): Int
 
+    /** Wie [markReadUpTo], nur die Haupt-Timeline (die gemeldete Nachricht steht dort, data.Threads). */
+    @Query("UPDATE messages SET read = 1 WHERE conversationId = :conversationId AND outgoing = 0 AND read = 0 AND timestamp <= :upTo AND threadRootId IS NULL")
+    suspend fun markReadUpToInMain(conversationId: String, upTo: Long): Int
+
+    /** Wie [markReadUpTo], nur im Thread [root] samt Wurzel (die gemeldete Nachricht steht dort). */
+    @Query(
+        "UPDATE messages SET read = 1 WHERE conversationId = :conversationId AND outgoing = 0 AND read = 0 AND timestamp <= :upTo " +
+            "AND (threadRootId = :root OR id = :root)",
+    )
+    suspend fun markReadUpToInThread(conversationId: String, root: String, upTo: Long): Int
+
     /**
      * Neueste eingegangene Nachricht eines Chats – bis zu ihr meldet „gelesen“ an die Bridge. Ohne Hinweise und Anrufe: Deren
      * IDs kennt das Netz nicht (Anrufe aus dem Netz, Bridge-Link 1.9, tragen eine eigene ID).
      */
     @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND outgoing = 0 AND kind != 2 AND kind != 4 ORDER BY timestamp DESC LIMIT 1")
     suspend fun newestIncoming(conversationId: String): MessageEntity?
+
+    /** Wie [newestIncoming], nur in der Haupt-Timeline. */
+    @Query(
+        "SELECT * FROM messages WHERE conversationId = :conversationId AND outgoing = 0 AND kind != 2 AND kind != 4 AND threadRootId IS NULL " +
+            "ORDER BY timestamp DESC LIMIT 1",
+    )
+    suspend fun newestIncomingInMain(conversationId: String): MessageEntity?
+
+    /** Wie [newestIncoming], nur im Thread [root] (Antworten; sonst die Wurzel, wenn sie eingegangen ist). */
+    @Query(
+        "SELECT * FROM messages WHERE conversationId = :conversationId AND outgoing = 0 AND kind != 2 AND kind != 4 " +
+            "AND (threadRootId = :root OR id = :root) ORDER BY timestamp DESC LIMIT 1",
+    )
+    suspend fun newestIncomingInThread(conversationId: String, root: String): MessageEntity?
 
     /** Eigene Nachricht geht als NetSend an die Bridge: Kennung merken, „ausstehend“ (auch wenn der Chat keine Empfänger hat). */
     @Query("UPDATE messages SET netTxn = :txn, status = 0, netError = NULL WHERE id = :id AND outgoing = 1")

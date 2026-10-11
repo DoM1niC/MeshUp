@@ -313,6 +313,45 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   Sticker-Reiter, Sticker erscheinen als Foto bzw. Datei.
 - **Noch nicht:** ein ganzes Sticker-Paket teilen (Paketkarte mit „Paket hinzufügen“), animierte Sticker selbst erstellen.
 
+### Threads
+
+- **Wie bei Element (Matrix `m.thread`):** Ein Thread hängt an einer Nachricht der Haupt-Timeline (der **Wurzel**); seine
+  Antworten stehen in einem eigenen **Unterchat** statt im Verlauf. **Langer Druck** auf eine Nachricht → im ⋮-Menü der
+  Auswahl als erster Eintrag „Im Thread antworten“ (bzw. „Thread öffnen“, wenn es schon Antworten gibt). Keine
+  verschachtelten Threads: Auf eine Nachricht in einem Thread antwortet man in dessen Thread.
+- **Thread-Ansicht = derselbe Chat:** dieselbe Timeline und Eingabeleiste – Text, Antworten (wischen), Fotos, Videos, Dateien,
+  Kamera, Sprachnachricht, Videonotiz, Sticker, GIF, Umfrage, Standort, Kontakt, Termin, Erwähnungen, Bearbeiten, Reaktionen,
+  Anpinnen, Markieren, Weiterleiten, Planen. Kopf „Thread“ mit dem Chatnamen darunter, ganz oben die Wurzel als volle
+  Nachricht, darunter „N Antworten“, dann die Antworten. ⋮: „Im Chat zeigen“ (springt zur Wurzel) und „Alle Threads“.
+- **Unter der Wurzel** steht wie bei Element eine Zusammenfassung: Symbol, „3 Antworten“, Bild, Name und Vorschau der letzten
+  Antwort, Zeit und ein Punkt für Ungelesenes; Antippen öffnet den Thread. Ist die Wurzel unbekannt (älter als der Verlauf),
+  zeigt der Thread „Ursprüngliche Nachricht nicht verfügbar“, gelöscht „Nachricht gelöscht“.
+- **„Threads“** im ⋮-Menü der Chat-Kopfleiste (mit der Zahl ungelesener Thread-Nachrichten; ein Punkt am ⋮ zeigt sie schon
+  vorher): alle Threads des Chats, neueste Aktivität zuerst, Filter „Alle Threads“ / „Meine Threads“ (darin geschrieben oder
+  Wurzel von mir).
+- **Gelesen wie bei Element:** Thread-Nachrichten zählen zum Ungelesen-Zähler des Chats. Den Chat öffnen liest nur die
+  Haupt-Timeline, einen Thread öffnen nur ihn (erst dann gehen Lesebestätigungen an die Absender). „Als gelesen markieren“
+  aus der Chatliste, der Benachrichtigung bzw. vom Computer liest alles. Mitlesen (unten in der Liste) gilt je Timeline – eine
+  Thread-Nachricht, während man die Haupt-Timeline sieht, bleibt still ungelesen.
+- **Benachrichtigungen** nennen Thread-Nachrichten mit „🧵“; Antippen öffnet den Thread, die Direktantwort landet darin. Sprünge
+  aus der Suche, von markierten und angepinnten Nachrichten, aus einem Zitat oder der Benachrichtigung öffnen den Thread und
+  springen dort hin; die Suche im Chat sucht in dem, was er zeigt (Haupt-Timeline bzw. Thread).
+- **Protokoll:** `Payload.Message.thread` (ID der Wurzel) und `replyFallback` (am Ende der Nachricht; Standardwerte werden nicht
+  kodiert). `replyTo` einer Thread-Nachricht ist eine echte Antwort im Thread oder – mit `replyFallback` – nur der Rückfall für
+  Geräte ohne Threads (die jüngste ältere Nachricht des Threads bzw. die Wurzel), wie `m.in_reply_to` mit `is_falling_back` in
+  Matrix. Ältere Versionen zeigen Thread-Nachrichten so als gewöhnliche Antworten im Verlauf – nichts geht verloren. Bearbeiten,
+  Löschen, Reaktionen, Anpinnen und Lesebestätigungen zielen wie sonst auf die Nachricht; Weitergeleitetes verliert seinen
+  Thread. Keine Threads in Broadcast-Listen und an Status-Antworten.
+- **Netz-Chats:** nur, wo das Netz laut Fähigkeiten Threads kann (`caps.thread` ≥ 1, etwa Matrix und Discord) – über die
+  Bridge (Bridge-Link 1.17, `thread.v1`) als echte Threads; WhatsApp sieht eine Antwort auf den Rückfall. Kommen trotzdem
+  Thread-Nachrichten herein, zeigt die App sie als Thread.
+- **Mitgenommen:** Abgleich der eigenen Geräte und Lückenfüller, Planen (auch Medien) im Thread, Backup und Koppeln (die
+  Datenbank, Schema 42 mit `messages.threadRootId`/`replyFallback` und dem Index für Haupt-Timeline, Thread und
+  Zusammenfassungen), Chat-Export (Thread-Antworten mit „(im Thread „…“)“ vor dem Text).
+- **Am Computer und im Browser** (Handy ab Funktionsstufe 36): Thread-Zusammenfassung unter der Wurzel, „Im Thread antworten“
+  im Nachrichtenmenü und beim Überfahren, der Thread im Hauptbereich (Kopf „← Thread · Chatname“) und die Liste der Threads
+  in der rechten Seitenleiste. Ältere Computer sehen alle Nachrichten chronologisch, Thread-Antworten als Antworten.
+
 ### Sprachnachrichten und Wiedergabe
 
 - Sprachnachrichten (Opus): halten zum Aufnehmen, links wischen zum Abbrechen, nach oben

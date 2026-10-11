@@ -137,12 +137,25 @@ class NetCapsTest {
     fun flagsForTheComputer() {
         val sc = NetCaps.parse(snapchat).flags(cards = false)
         assertEquals(
-            listOf("reply", "react", "edit", "delete", "poll", "location", "cards", "images", "videos", "audio", "voice", "files", "typing"),
+            listOf("reply", "react", "edit", "delete", "poll", "location", "cards", "images", "videos", "audio", "voice", "files", "typing", "thread"),
             sc.keys.toList(),
         )
         assertEquals(setOf("reply", "react", "delete", "typing"), sc.filterValues { it }.keys)
-        assertTrue(NetCaps.parse(whatsapp).flags(cards = true).values.all { it })
-        assertTrue(NetCaps.DEFAULT.flags(cards = true).values.all { it })
+        // Threads nur, wenn das Netz sie nennt – WhatsApp nicht, und ohne Fähigkeiten auch nicht (ältere Bridge).
+        assertEquals(setOf("thread"), NetCaps.parse(whatsapp).flags(cards = true).filterValues { !it }.keys)
+        assertEquals(setOf("thread"), NetCaps.DEFAULT.flags(cards = true).filterValues { !it }.keys)
+    }
+
+    @Test
+    fun threadsOnlyWhereTheNetworkHasThem() {
+        // Matrix (matrixconn) bzw. Discord melden „thread“: 2 – WhatsApp und Snapchat gar nicht.
+        assertTrue(NetCaps.parse("""{"reply":2,"thread":2}""").thread)
+        assertTrue(NetCaps.parse("""{"reply":2,"thread":1.0}""").thread)
+        assertFalse(NetCaps.parse("""{"reply":2,"thread":0}""").thread)
+        assertFalse(NetCaps.parse("""{"reply":2,"thread":-1}""").thread)
+        assertFalse(NetCaps.parse(whatsapp).thread)
+        assertFalse(NetCaps.parse(snapchat).thread)
+        assertFalse(NetCaps.parse(null, "matrix").thread)
     }
 
     @Test

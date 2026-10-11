@@ -524,9 +524,10 @@ class Notifier(
             }
             style.addMessage(lastText, lastTime, speaker)
         }
+        val threadPrefix = Strings.get(R.string.notif_in_thread, "")
         for (m in unread) {
             val viewOnce = eu.threedns.meshup.data.ViewOnce.kindOf(m)
-            val text: CharSequence = when {
+            val body: CharSequence = when {
                 // „Einmal ansehen“: nur die Art, kein Dateiname.
                 viewOnce == eu.threedns.meshup.data.ViewOnce.Kind.PHOTO -> "📷 " + Strings.get(R.string.vo_preview_photo)
                 viewOnce == eu.threedns.meshup.data.ViewOnce.Kind.VIDEO -> "🎬 " + Strings.get(R.string.vo_preview_video)
@@ -557,6 +558,8 @@ class Notifier(
                 m.kind == MessageKind.TEXT -> notificationText(m.text ?: "", mentionsOf(m))
                 else -> m.text ?: ""
             }
+            // Thread (data.Threads): „🧵“ davor – Antippen öffnet ihn, die Direktantwort landet darin (siehe unten).
+            val text: CharSequence = if (m.threadRootId != null) android.text.TextUtils.concat(threadPrefix, body) else body
             // null = vom Nutzer selbst (MessagingStyle zeigt dann „Du“ mit eigenem Bild).
             val sender = if (m.outgoing) null else person(m.senderKey)
             // Empfangene Fotos wie bei WhatsApp als Bild (aufgeklappt groß), nicht bei „Einmal ansehen“.
@@ -573,10 +576,14 @@ class Notifier(
         }
 
         val notificationId = chatId(conversationId)
+        // Steht die neueste gezeigte Nachricht in einem Thread, öffnet Antippen ihn (dort bei ihr), und die Direktantwort geht hinein.
+        val newest = unread.lastOrNull()
+        val thread = newest?.threadRootId
         val open = PendingIntent.getActivity(
             context,
             notificationId,
-            openChatIntent(conversationId).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            openChatIntent(conversationId, thread, newest?.id?.takeIf { thread != null })
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val replyIntent = PendingIntent.getBroadcast(
@@ -584,7 +591,8 @@ class Notifier(
             notificationId,
             Intent(context, NotificationActionReceiver::class.java)
                 .setAction(NotificationActionReceiver.ACTION_REPLY)
-                .putExtra(EXTRA_CONVERSATION, conversationId),
+                .putExtra(EXTRA_CONVERSATION, conversationId)
+                .putExtra(EXTRA_THREAD, thread),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
         )
         val readIntent = PendingIntent.getBroadcast(
@@ -752,10 +760,13 @@ class Notifier(
     /** Erwähnungen einer Nachricht für die fette Hervorhebung im Text (nur die, deren Bereich passt). */
     private fun mentionsOf(m: MessageEntity) = eu.threedns.meshup.util.Mentions.clean(eu.threedns.meshup.util.Mentions.decode(m.mentions), m.text)
 
-    private fun openChatIntent(conversationId: String): Intent =
+    /** Chat öffnen – mit [thread] gleich diesen Thread (data.Threads), dort bei [jumpTo]. */
+    private fun openChatIntent(conversationId: String, thread: String? = null, jumpTo: String? = null): Intent =
         Intent(context, MainActivity::class.java)
             .setAction(ACTION_OPEN_CHAT)
             .putExtra(EXTRA_CONVERSATION, conversationId)
+            .putExtra(EXTRA_THREAD, thread)
+            .putExtra(EXTRA_MESSAGE, jumpTo)
 
     private fun dismissIntent(notificationId: Int): PendingIntent = PendingIntent.getBroadcast(
         context,
@@ -1675,6 +1686,10 @@ class Notifier(
         const val EXTRA_VIDEO = "video"
         const val EXTRA_GROUP = "group"
         const val EXTRA_CONVERSATION = "conversation"
+
+        /** Thread im Chat (data.Threads): Wurzel – Öffnen zeigt ihn, die Direktantwort geht hinein; dazu die Nachricht darin. */
+        const val EXTRA_THREAD = "thread"
+        const val EXTRA_MESSAGE = "message"
         const val EXTRA_CALL_ID = "call_id"
         const val EXTRA_NOTIFICATION_ID = "notification_id"
         const val KEY_REPLY = "reply"

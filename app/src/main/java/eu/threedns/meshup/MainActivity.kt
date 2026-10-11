@@ -95,7 +95,8 @@ import eu.threedns.meshup.ui.stories.rememberStoryPicker
 
 /** Was von außen hereinkommt: Benachrichtigung, Einladungslink, NFC-Tag, Teilen, Widget. */
 sealed interface AppEvent {
-    data class OpenChat(val conversationId: String) : AppEvent
+    /** Chat öffnen – mit [thread] gleich diesen Thread (data.Threads), dort bei [jumpTo]. */
+    data class OpenChat(val conversationId: String, val thread: String? = null, val jumpTo: String? = null) : AppEvent
 
     /** „Anrufen“ in der Benachrichtigung eines verpassten Anrufs: Chat öffnen, dort zurückrufen bzw. dem Gruppenanruf beitreten. */
     data class CallBack(val conversationId: String, val video: Boolean, val group: Boolean) : AppEvent
@@ -245,7 +246,7 @@ class MainActivity : ComponentActivity() {
         intent ?: return
         when (intent.action) {
             Notifier.ACTION_OPEN_CHAT -> intent.getStringExtra(Notifier.EXTRA_CONVERSATION)?.let {
-                events.trySend(AppEvent.OpenChat(it))
+                events.trySend(AppEvent.OpenChat(it, intent.getStringExtra(Notifier.EXTRA_THREAD), intent.getStringExtra(Notifier.EXTRA_MESSAGE)))
             }
             Notifier.ACTION_OPEN_STORY -> {
                 val author = intent.getStringExtra(Notifier.EXTRA_STORY_AUTHOR) ?: return
@@ -345,7 +346,8 @@ private fun AppRoot(startOnboarding: Boolean, events: Channel<AppEvent>, onboard
             events.receiveAsFlow().collect { event ->
                 if (backStack.lastOrNull() == Onboarding) return@collect
                 when (event) {
-                    is AppEvent.OpenChat -> navigator.openChat(event.conversationId)
+                    is AppEvent.OpenChat -> event.thread?.let { navigator.openThread(event.conversationId, it, event.jumpTo) }
+                        ?: navigator.openChat(event.conversationId)
                     is AppEvent.CallBack -> {
                         val request = eu.threedns.meshup.ui.chat.MissedCallBackRequests.post(event.conversationId, event.video, event.group)
                         navigator.openChat(event.conversationId, callBack = request.id)
@@ -401,6 +403,11 @@ private fun AppRoot(startOnboarding: Boolean, events: Channel<AppEvent>, onboard
                     entry<Home> { HomeScreen() }
                     // Gesperrte Chats (data.ChatLocks): alles, was einen Chat zeigt, erst nach dem Entsperren.
                     entry<Chat> { eu.threedns.meshup.ui.chatlock.ChatLockGate(it.conversationId) { ChatScreen(it.conversationId, it.search, it.jumpTo, it.share, it.callBack) } }
+                    // Threads (data.Threads): der Unterchat ist derselbe Chat-Bildschirm mit der Wurzel; dazu die Liste der Threads.
+                    entry<eu.threedns.meshup.ui.nav.ChatThread> {
+                        eu.threedns.meshup.ui.chatlock.ChatLockGate(it.conversationId) { ChatScreen(it.conversationId, jumpTo = it.jumpTo, threadRoot = it.root) }
+                    }
+                    entry<eu.threedns.meshup.ui.nav.ChatThreads> { eu.threedns.meshup.ui.chatlock.ChatLockGate(it.conversationId) { eu.threedns.meshup.ui.chat.ThreadsScreen(it.conversationId) } }
                     entry<ContactInfo> { eu.threedns.meshup.ui.chatlock.ChatLockGate(it.key) { ContactInfoScreen(it.key) } }
                     entry<GroupInfo> { eu.threedns.meshup.ui.chatlock.ChatLockGate(it.groupId) { GroupInfoScreen(it.groupId) } }
                     entry<eu.threedns.meshup.ui.nav.LockedChats> { eu.threedns.meshup.ui.chatlock.ChatLockGate(null) { eu.threedns.meshup.ui.chatlock.LockedChatsScreen() } }
@@ -439,7 +446,7 @@ private fun AppRoot(startOnboarding: Boolean, events: Channel<AppEvent>, onboard
                     entry<eu.threedns.meshup.ui.nav.StoryCollage> { eu.threedns.meshup.ui.stories.StoryCollageScreen(it.uris) }
                     entry<eu.threedns.meshup.ui.nav.StoryEditor> { eu.threedns.meshup.ui.stories.StoryEditorScreen(it.uri, it.video, it.queue, it.caption) }
                     entry<eu.threedns.meshup.ui.nav.TextStory> { eu.threedns.meshup.ui.stories.TextStoryScreen(it.text) }
-                    entry<eu.threedns.meshup.ui.nav.StickerEditor> { eu.threedns.meshup.ui.chat.StickerEditorScreen(it.uri, it.conversationId, it.replyTo) }
+                    entry<eu.threedns.meshup.ui.nav.StickerEditor> { eu.threedns.meshup.ui.chat.StickerEditorScreen(it.uri, it.conversationId, it.replyTo, it.thread) }
                     entry<eu.threedns.meshup.ui.nav.StoryPrivacySettings> { eu.threedns.meshup.ui.stories.StoryPrivacyScreen() }
                     entry<Privacy> { PrivacyScreen() }
                     entry<eu.threedns.meshup.ui.nav.DiscoverySettings> { eu.threedns.meshup.ui.discovery.DiscoveryScreen() }
@@ -452,9 +459,9 @@ private fun AppRoot(startOnboarding: Boolean, events: Channel<AppEvent>, onboard
                     entry<eu.threedns.meshup.ui.nav.LinkAccount> { eu.threedns.meshup.ui.onboarding.LinkAccountScreen() }
                     entry<eu.threedns.meshup.ui.nav.AccountTransfer> { eu.threedns.meshup.ui.settings.AccountTransferScreen(it.restoreOnly) }
                     entry<eu.threedns.meshup.ui.nav.Backup> { eu.threedns.meshup.ui.settings.BackupScreen(it.restoreOnly) }
-                    entry<SendLocation> { eu.threedns.meshup.ui.chatlock.ChatLockGate(it.conversationId) { SendLocationScreen(it.conversationId) } }
-                    entry<eu.threedns.meshup.ui.nav.ShareContacts> { eu.threedns.meshup.ui.chatlock.ChatLockGate(it.conversationId) { eu.threedns.meshup.ui.cards.ShareContactsScreen(it.conversationId) } }
-                    entry<eu.threedns.meshup.ui.nav.ShareEvent> { eu.threedns.meshup.ui.chatlock.ChatLockGate(it.conversationId) { eu.threedns.meshup.ui.cards.ShareEventScreen(it.conversationId) } }
+                    entry<SendLocation> { eu.threedns.meshup.ui.chatlock.ChatLockGate(it.conversationId) { SendLocationScreen(it.conversationId, it.thread) } }
+                    entry<eu.threedns.meshup.ui.nav.ShareContacts> { eu.threedns.meshup.ui.chatlock.ChatLockGate(it.conversationId) { eu.threedns.meshup.ui.cards.ShareContactsScreen(it.conversationId, it.thread) } }
+                    entry<eu.threedns.meshup.ui.nav.ShareEvent> { eu.threedns.meshup.ui.chatlock.ChatLockGate(it.conversationId) { eu.threedns.meshup.ui.cards.ShareEventScreen(it.conversationId, it.thread) } }
                     entry<LocationView> { LocationViewScreen(it.messageId) }
                     entry<eu.threedns.meshup.ui.nav.Sos> { eu.threedns.meshup.ui.sos.SosScreen() }
                     entry<eu.threedns.meshup.ui.nav.SosAlert> { eu.threedns.meshup.ui.sos.SosAlertScreen(it.id) }

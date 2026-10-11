@@ -17,7 +17,9 @@ class LiveReadTest {
     private var screenOn = true
     private val marked = mutableListOf<String>()
 
-    private fun TestScope.liveRead() = LiveRead(active, { screenOn }, backgroundScope) { marked += it }
+    private fun TestScope.liveRead() = LiveRead(active, { screenOn }, backgroundScope) { chat, timeline ->
+        marked += if (timeline is Timeline.Thread) chat + "/" + timeline.root else chat
+    }
 
     @Test
     fun decisionLikeWhatsApp() {
@@ -74,6 +76,27 @@ class LiveReadTest {
     }
 
     @Test
+    fun threadsAreReadOnlyWhileOpen() = runTest {
+        val live = liveRead()
+        active.value = "a"
+        // Haupt-Timeline offen und unten: eine Thread-Nachricht bleibt still ungelesen (Zusammenfassung, „Threads“).
+        live.setReading("a", true)
+        assertEquals(Arrival.READ, live.arrival("a"))
+        assertEquals(Arrival.SILENT, live.arrival("a", "root"))
+        // Thread offen und unten: dort Neues gleich gelesen, die Haupt-Timeline still.
+        live.setReading("a", false)
+        live.setReading("a", true, thread = "root")
+        assertEquals(Arrival.READ, live.arrival("a", "root"))
+        assertEquals(Arrival.SILENT, live.arrival("a"))
+        assertEquals(Arrival.SILENT, live.arrival("a", "other"))
+        // Bestätigt wird je Timeline – der Thread für sich.
+        live.readSoon("a", "root")
+        live.readSoon("a")
+        advanceTimeBy(LiveRead.DELAY_MS + 1)
+        assertEquals(listOf("a/root", "a"), marked)
+    }
+
+    @Test
     fun receiptsAreBundled() = runTest {
         val live = liveRead()
         live.readSoon("a")
@@ -99,9 +122,9 @@ class LiveReadTest {
         // Kommt etwas an, während markRead läuft, darf es nicht in der laufenden Runde untergehen.
         lateinit var live: LiveRead
         var calls = 0
-        live = LiveRead(active, { true }, backgroundScope) {
+        live = LiveRead(active, { true }, backgroundScope) { chat, _ ->
             calls++
-            if (calls == 1) live.readSoon(it)
+            if (calls == 1) live.readSoon(chat)
         }
         live.readSoon("a")
         advanceTimeBy(LiveRead.DELAY_MS + 1)

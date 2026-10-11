@@ -82,6 +82,14 @@ sealed class Payload {
          * einem Netz – als Datei-Angebot in [file]. Ältere Versionen überlesen das Feld und zeigen ein Foto bzw. eine Datei.
          */
         val sticker: StickerInfo? = null,
+        /**
+         * Thread (wie Matrix m.thread): ID der Wurzel-Nachricht, siehe docs/funktionen.md („Threads“) und data.Threads. Immer
+         * die Wurzel, nie eine Zwischen-Nachricht; die Wurzel selbst trägt kein Thread-Feld. Ältere Versionen überlesen das Feld
+         * und zeigen die Nachricht über [replyTo] als gewöhnliche Antwort in der Haupt-Timeline.
+         */
+        val thread: String? = null,
+        /** true = [replyTo] ist nur der Rückfall für Geräte ohne Threads (Matrix is_falling_back) – kein Zitat zeigen. */
+        val replyFallback: Boolean = false,
     ) : Payload()
 
     /** Lesebestätigung. Zustellbestätigungen laufen über die Umschlag-Quittung (DONE). */

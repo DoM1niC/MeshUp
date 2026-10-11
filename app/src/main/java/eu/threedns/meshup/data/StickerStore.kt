@@ -298,7 +298,7 @@ class StickerStore(
      * Gespeicherten Sticker [id] in Chat [conversationId] senden (ChatRepository.sendSticker); er rückt in „Zuletzt benutzt“
      * nach vorn. Ein eigenes Paket, in dem er steckt, geht mit Namen und Ersteller mit.
      */
-    suspend fun send(conversationId: String, id: String, replyTo: String? = null): String? {
+    suspend fun send(conversationId: String, id: String, replyTo: String? = null, thread: String? = null): String? {
         val s = dao.get(id) ?: return null
         val still = withContext(Dispatchers.IO) { still(s.id).takeIf { it.isFile }?.readBytes() }
         // Lottie nimmt kein Netz an (die Bridge lehnt ab): dorthin das Standbild als gewöhnlicher Sticker.
@@ -316,7 +316,7 @@ class StickerStore(
             publisher = pack?.publisher ?: s.publisher,
         )
         val (w, h) = if (asStill) size(bytes) else (s.width.takeIf { it > 0 } ?: Stickers.SIDE) to (s.height.takeIf { it > 0 } ?: Stickers.SIDE)
-        val messageId = repo.sendSticker(conversationId, bytes, info, w, h, replyTo, still.takeIf { !asStill })
+        val messageId = repo.sendSticker(conversationId, bytes, info, w, h, replyTo, still.takeIf { !asStill }, thread)
         if (messageId != null) {
             dao.setUsed(id, System.currentTimeMillis())
             sweep()
@@ -333,12 +333,22 @@ class StickerStore(
     }
 
     /** Bild als Sticker senden, ohne es zu sammeln ([favorite] false) – etwa „Als Sticker“ im Sendedialog; es landet in „Zuletzt“. */
-    suspend fun createAndSend(conversationId: String, motif: Bitmap, emoji: String?, outline: Boolean, replyTo: String?, favorite: Boolean = false, packId: String? = null): String? {
+    suspend fun createAndSend(
+        conversationId: String,
+        motif: Bitmap,
+        emoji: String?,
+        outline: Boolean,
+        replyTo: String?,
+        favorite: Boolean = false,
+        packId: String? = null,
+        /** Im Thread mit dieser Wurzel (data.Threads). */
+        thread: String? = null,
+    ): String? {
         val bytes = withContext(Dispatchers.Default) { StickerImages.encodeWebp(StickerImages.compose(motif, outline)) }
         val s = put(bytes, StickerInfo(emoji = emoji?.trim()?.take(Stickers.MAX_EMOJI)?.takeIf { it.isNotEmpty() }))
         if (packId != null) addToPack(packId, s.id)
         if (favorite) dao.setFavorite(s.id, System.currentTimeMillis())
-        return send(conversationId, s.id, replyTo)
+        return send(conversationId, s.id, replyTo, thread)
     }
 
     /** Aufräumen: Sticker, die nichts mehr hält, samt Dateien. */

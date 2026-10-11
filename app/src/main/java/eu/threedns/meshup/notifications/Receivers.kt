@@ -61,7 +61,9 @@ class NotificationActionReceiver : BroadcastReceiver() {
                         // Wer antwortet, hat gelesen (wie bei WhatsApp): Lesebestätigung, sofern an – vor der Antwort, damit
                         // beim Absender erst die Haken blau werden und dann die Antwort kommt.
                         container.repository.markRead(conversationId)
-                        if (!text.isNullOrBlank()) container.repository.sendText(conversationId, text)
+                        // Zeigte die Benachrichtigung zuletzt eine Thread-Nachricht, geht die Antwort in diesen Thread (data.Threads).
+                        val thread = intent.getStringExtra(Notifier.EXTRA_THREAD)
+                        if (!text.isNullOrBlank()) container.repository.sendText(conversationId, text, thread = thread)
                         // Stehen lassen und die eigene Antwort zeigen – so kann man direkt weiterschreiben.
                         container.notifier.notifyReplied(conversationId)
                     }

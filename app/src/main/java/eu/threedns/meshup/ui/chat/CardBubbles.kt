@@ -127,14 +127,14 @@ class CardAttach(val contact: AttachOption, val event: AttachOption)
 
 /** Einträge fürs Anhänge-Blatt: öffnen die Kontakt- bzw. Terminauswahl (ui.cards); Farben wie bei WhatsApp. */
 @Composable
-internal fun rememberCardAttach(conversationId: String): CardAttach {
+internal fun rememberCardAttach(conversationId: String, thread: String? = null): CardAttach {
     val nav = LocalNavigator.current
     val contact = stringResource(R.string.card_attach_contact)
     val event = stringResource(R.string.card_attach_event)
-    return remember(conversationId, nav, contact, event) {
+    return remember(conversationId, thread, nav, contact, event) {
         CardAttach(
-            contact = AttachOption(contact, Icons.Filled.Person, Color(0xFF009DE2)) { nav.open(ShareContacts(conversationId)) },
-            event = AttachOption(event, Icons.Filled.Event, Color(0xFFE5486A)) { nav.open(ShareEvent(conversationId)) },
+            contact = AttachOption(contact, Icons.Filled.Person, Color(0xFF009DE2)) { nav.open(ShareContacts(conversationId, thread)) },
+            event = AttachOption(event, Icons.Filled.Event, Color(0xFFE5486A)) { nav.open(ShareEvent(conversationId, thread)) },
         )
     }
 }

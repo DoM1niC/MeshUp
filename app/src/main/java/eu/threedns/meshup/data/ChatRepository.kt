@@ -39,6 +39,7 @@ import eu.threedns.meshup.data.db.MessageStatus
 import eu.threedns.meshup.data.db.ReceiptEntity
 import eu.threedns.meshup.data.db.ReceiptEnvelopeEntity
 import eu.threedns.meshup.data.db.RequestState
+import eu.threedns.meshup.data.db.quoteId
 import eu.threedns.meshup.files.ClipRange
 import eu.threedns.meshup.files.FileTransfers
 import eu.threedns.meshup.files.MediaCompressor
@@ -149,8 +150,24 @@ class ChatRepository(
      */
     val sharedChatList: Flow<List<ChatListRow>> by lazy { ChatListSource(db).rows }
     fun conversation(id: String): Flow<ConversationEntity?> = conversations.observe(id)
+    /** Alle Nachrichten eines Chats samt Thread-Antworten (Computer vor Stufe 36); der Chat zeigt [mainMessages] bzw. [threadMessages]. */
     fun messages(conversationId: String, limit: Int): Flow<List<MessageRow>> = messages.observeConversation(conversationId, limit)
+
+    /** Haupt-Timeline ohne Thread-Antworten (data.Threads), neueste zuerst. */
+    fun mainMessages(conversationId: String, limit: Int): Flow<List<MessageRow>> = messages.observeMain(conversationId, limit)
+
+    /** Antworten im Thread [root] (ohne die Wurzel), neueste zuerst. */
+    fun threadMessages(conversationId: String, root: String, limit: Int): Flow<List<MessageRow>> = messages.observeThread(conversationId, root, limit)
+
+    /** Zusammenfassungen der Threads eines Chats (Zahl, letzte Antwort, Ungelesenes), neueste Aktivität zuerst. */
+    fun threadSummaries(conversationId: String): Flow<List<eu.threedns.meshup.data.db.ThreadSummaryRow>> = messages.observeThreadSummaries(conversationId)
+
+    /** Wie [threadSummaries], einmal (Computer). */
+    suspend fun threadSummariesNow(conversationId: String): List<eu.threedns.meshup.data.db.ThreadSummaryRow> = messages.threadSummaries(conversationId)
     fun messageRow(id: String): Flow<MessageRow?> = messages.observeRow(id)
+
+    /** Eine Nachricht mit Absender und Zitat wie im Chat, einmal. */
+    suspend fun messageRowNow(id: String): MessageRow? = messages.row(id)
     fun media(conversationId: String): Flow<List<MessageEntity>> = messages.observeMedia(conversationId)
     fun mediaLinksDocs(conversationId: String): Flow<List<MessageEntity>> = messages.observeMediaLinksDocs(conversationId)
     fun viewerMedia(conversationId: String): Flow<List<eu.threedns.meshup.data.db.ViewerMediaRow>> = messages.observeViewerMedia(conversationId)
@@ -178,12 +195,26 @@ class ChatRepository(
     /** Wie [searchMessages] als Flow mit genau einem Ergebnis (etwa für first()) – beobachtet die Datenbank nicht. */
     fun searchAll(query: String): Flow<List<eu.threedns.meshup.data.db.SearchHit>> = kotlinx.coroutines.flow.flow { emit(searchMessages(query)) }
 
-    /** Treffer der Textsuche in einem Chat (IDs, neueste zuerst) – auch .vcf/.ics als Datei nach den Namen darin. */
-    suspend fun search(conversationId: String, query: String): List<String> {
+    /**
+     * Treffer der Textsuche in einem Chat (IDs, neueste zuerst) – auch .vcf/.ics als Datei nach den Namen darin. [timeline]: nur
+     * in der Haupt-Timeline bzw. einem Thread (der Chat sucht, was er zeigt, data.Threads); der Computer sucht im ganzen Chat.
+     */
+    suspend fun search(conversationId: String, query: String, timeline: Timeline = Timeline.All): List<String> {
         if (query.isBlank()) return emptyList()
-        val ids = messages.search(conversationId, likePattern(query), plainLikePattern(query), looseLikePattern(query))
+        val pattern = likePattern(query)
+        val ids = when (timeline) {
+            Timeline.All -> messages.search(conversationId, pattern, plainLikePattern(query), looseLikePattern(query))
+            Timeline.Main -> messages.searchInMain(conversationId, pattern, plainLikePattern(query), looseLikePattern(query))
+            is Timeline.Thread -> messages.searchInThread(conversationId, timeline.root, pattern, plainLikePattern(query), looseLikePattern(query))
+        }
         val known = ids.toHashSet()
-        val cards = cardFileHits(conversationId, query).filter { it.id !in known }
+        val cardHits = cardFileHits(conversationId, query).filter { it.id !in known }
+        val cards = if (timeline == Timeline.All || cardHits.isEmpty()) {
+            cardHits
+        } else {
+            val inside = messages.getMany(cardHits.map { it.id }).filter { inTimeline(it, timeline) }.mapTo(HashSet()) { it.id }
+            cardHits.filter { it.id in inside }
+        }
         if (cards.isEmpty()) return ids
         val times = messages.getMany(ids).associate { it.id to it.timestamp }
         return (ids.map { it to (times[it] ?: 0L) } + cards.map { it.id to it.timestamp }).sortedByDescending { it.second }.map { it.first }
@@ -200,8 +231,46 @@ class ChatRepository(
             row.hit.takeIf { CardFileSearch.matches(card.summary, query) }?.let { CardFileSearch.asCard(it, card.kind, card.summary) }
         }
 
-    /** Position einer Nachricht von unten (0 = neueste) — zum Nachladen vor dem Hinspringen. */
-    suspend fun positionOf(conversationId: String, messageId: String): Int = messages.newerThan(conversationId, messageId)
+    /** Position einer Nachricht von unten (0 = neueste) in [timeline] — zum Nachladen vor dem Hinspringen. */
+    suspend fun positionOf(conversationId: String, messageId: String, timeline: Timeline = Timeline.All): Int = when (timeline) {
+        Timeline.All -> messages.newerThan(conversationId, messageId)
+        Timeline.Main -> messages.newerThanInMain(conversationId, messageId)
+        is Timeline.Thread -> messages.newerThanInThread(conversationId, timeline.root, messageId)
+    }
+
+    /** Steht [m] in [timeline]? Die Wurzel eines Threads steht in der Haupt-Timeline und oben in ihrem Thread. */
+    fun inTimeline(m: MessageEntity, timeline: Timeline): Boolean = when (timeline) {
+        Timeline.All -> true
+        Timeline.Main -> m.threadRootId == null
+        is Timeline.Thread -> m.threadRootId == timeline.root || m.id == timeline.root
+    }
+
+    /** Kann der Chat Threads (data.Threads)? Broadcast-Listen nie, Netz-Chats nur mit caps.thread. */
+    fun threadsAllowed(conv: ConversationEntity?): Boolean =
+        Threads.allowedIn(conv, conv?.type == ConversationType.NETWORK && eu.threedns.meshup.networks.NetCaps.parse(conv.capabilities, conv.network).thread)
+
+    /**
+     * Thread einer neuen Nachricht in [conv] (data.Threads): Wurzel (nie verschachtelt), Antwortziel und ob es nur der Rückfall ist –
+     * [replyTo] = echte Antwort im Thread, sonst die jüngste Nachricht des Threads bzw. die Wurzel. null = kein Thread bzw. der Chat
+     * kann keine (dann [replyWithoutThread]).
+     */
+    private suspend fun threadLink(conv: ConversationEntity, thread: String?, replyTo: String?): Threads.Link? {
+        val wanted = thread ?: return null
+        if (conv.type != ConversationType.NETWORK && !threadsAllowed(conv)) return null
+        val root = Threads.normalize(wanted, messages.get(wanted)?.takeIf { it.conversationId == conv.id })
+        val network = conv.type == ConversationType.NETWORK
+        val latest = messages.latestInThread(conv.id, root, confirmedOnly = network)
+        // Netz-Chat ohne caps.thread: nur in einen Thread, der schon hereinkam (die Daten gewinnen) – ohne neue anzufangen.
+        if (network && !threadsAllowed(conv) && (latest == null || conv.netKind == "channel")) return null
+        return Threads.link(root, replyTo, latest.takeIf { replyTo == null })
+    }
+
+    /**
+     * Antwortziel, wenn [thread] gewünscht war, der Chat aber keine Threads kann: in einem Netz-Chat ohne Threads eine Antwort auf
+     * die Wurzel (so bleibt der Zusammenhang wie bei Geräten ohne Threads), in Broadcast-Listen nur [replyTo].
+     */
+    private fun replyWithoutThread(conv: ConversationEntity, thread: String?, replyTo: String?): String? =
+        replyTo ?: thread?.takeIf { conv.type == ConversationType.NETWORK }
     fun adminGroups(): Flow<List<ConversationEntity>> = conversations.observeAdminGroups(myKey)
     fun contact(key: String): Flow<ContactEntity?> = contacts.observe(key)
     fun savedContacts(): Flow<List<ContactEntity>> = contacts.observeSaved()
@@ -432,12 +501,17 @@ class ChatRepository(
         latePreview: Boolean = true,
         keepDraft: Boolean = false,
         mentions: List<Mention> = emptyList(),
+        /** Im Thread mit dieser Wurzel (data.Threads); [replyTo] ist dann eine echte Antwort darin. */
+        thread: String? = null,
     ): String? {
         val (body, spans) = Mentions.trimmed(text, mentions, MAX_TEXT)
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return null
         val preview = link?.takeIf { trimmed.contains(it.url.removePrefix("https://").removePrefix("http://").take(40)) }
-        val id = sendMessage(conversationId, MessageKind.TEXT, body, null, replyTo, Extras(link = preview, keepDraft = keepDraft, latePreview = latePreview, mentions = spans))
+        val id = sendMessage(
+            conversationId, MessageKind.TEXT, body, null, replyTo,
+            Extras(link = preview, keepDraft = keepDraft, latePreview = latePreview, mentions = spans, thread = thread),
+        )
         if (id != null && preview == null && latePreview && conversations.get(conversationId)?.type != ConversationType.NETWORK) {
             firstUrl(trimmed)?.let { url -> onSentWithoutPreview?.invoke(id, url) }
         }
@@ -510,11 +584,11 @@ class ChatRepository(
      * Umfrage senden; null, wenn Frage, Antworten oder Ende nicht passen. [endsAt] = Ende der Laufzeit (in dieser Uhr,
      * null = ohne): in der Zukunft und höchstens ein Jahr hin. Zum Ende schickt [PollEnds] den Endstand von selbst.
      */
-    suspend fun sendPoll(conversationId: String, question: String, options: List<String>, multiple: Boolean, endsAt: Long? = null): String? {
+    suspend fun sendPoll(conversationId: String, question: String, options: List<String>, multiple: Boolean, endsAt: Long? = null, thread: String? = null): String? {
         val q = question.trim().take(Polls.MAX_QUESTION).takeIf { it.isNotEmpty() } ?: return null
         val clean = Polls.cleanOptions(options) ?: return null
         if (endsAt != null && !Polls.validEnd(endsAt, System.currentTimeMillis())) return null
-        return sendMessage(conversationId, MessageKind.POLL, q, null, null, Extras(poll = PollInfo(clean, multiple, endsAt)))
+        return sendMessage(conversationId, MessageKind.POLL, q, null, null, Extras(poll = PollInfo(clean, multiple, endsAt), thread = thread))
     }
 
     /**
@@ -522,10 +596,17 @@ class ChatRepository(
      * [Cards.fromFile]). Die vCard bzw. das iCalendar liegt danach als Datei bei der Nachricht; ältere Versionen
      * bekommen den lesbaren Text ([Cards.fallback]). [messageId]: Platzhalter einer nicht vorbereiteten Datei ersetzen.
      */
-    suspend fun sendCard(conversationId: String, card: Cards.Prepared, replyTo: String? = null, timestamp: Long? = null, messageId: String? = null): String? {
+    suspend fun sendCard(
+        conversationId: String,
+        card: Cards.Prepared,
+        replyTo: String? = null,
+        timestamp: Long? = null,
+        messageId: String? = null,
+        thread: String? = null,
+    ): String? {
         if (card.kind != MessageKind.CONTACT && card.kind != MessageKind.EVENT) return null
         val attachment = Attachment(card.kind, card.data.toByteArray(Charsets.UTF_8))
-        return sendMessage(conversationId, card.kind, card.summary, attachment, replyTo, Extras(timestamp = timestamp, id = messageId))
+        return sendMessage(conversationId, card.kind, card.summary, attachment, replyTo, Extras(timestamp = timestamp, id = messageId, thread = thread))
     }
 
     /** Nimmt der Chat Karten? Netz-Chats nur, wenn die Bridge sie kann (rich.v1); alle anderen ja. */
@@ -619,7 +700,7 @@ class ChatRepository(
         return true
     }
 
-    suspend fun sendLocation(conversationId: String, lat: Double, lon: Double, accuracy: Float, liveForMs: Long = 0): String? {
+    suspend fun sendLocation(conversationId: String, lat: Double, lon: Double, accuracy: Float, liveForMs: Long = 0, thread: String? = null): String? {
         val liveUntil = if (liveForMs > 0) System.currentTimeMillis() + liveForMs else 0
         return sendMessage(
             conversationId,
@@ -627,7 +708,7 @@ class ChatRepository(
             null,
             null,
             null,
-            Extras(location = LocationInfo(lat, lon, accuracy, liveUntil)),
+            Extras(location = LocationInfo(lat, lon, accuracy, liveUntil), thread = thread),
         )
     }
 
@@ -730,15 +811,17 @@ class ChatRepository(
         viewOnce: Boolean = false,
         messageId: String? = null,
         mentions: List<Mention> = emptyList(),
+        /** Im Thread mit dieser Wurzel (data.Threads). */
+        thread: String? = null,
     ): String? {
         val id = messageId ?: UUID.randomUUID().toString()
         return try {
-            sendImageNow(conversationId, uri, caption, replyTo, quality, album, timestamp, viewOnce, id, mentions)
+            sendImageNow(conversationId, uri, caption, replyTo, quality, album, timestamp, viewOnce, id, mentions, thread)
         } catch (e: Exception) {
             val (text, spans) = captionOf(caption, mentions, viewOnce)
             withContext(NonCancellable) {
-                keepUnsent(id, conversationId, MessageKind.IMAGE, text, replyTo, album.takeIf { !viewOnce }, timestamp, viewOnce, uri, null, e, mentions = spans) { m ->
-                    sendImage(conversationId, uri, caption, m.replyToId, quality, album, m.timestamp, viewOnce, m.id, mentions)
+                keepUnsent(id, conversationId, MessageKind.IMAGE, text, replyTo, album.takeIf { !viewOnce }, timestamp, viewOnce, uri, null, e, mentions = spans, thread = thread) { m ->
+                    sendImage(conversationId, uri, caption, m.quoteId, quality, album, m.timestamp, viewOnce, m.id, mentions, m.threadRootId)
                 }
             }
             throw e
@@ -759,6 +842,8 @@ class ChatRepository(
         height: Int,
         replyTo: String? = null,
         still: ByteArray? = null,
+        /** Im Thread mit dieser Wurzel (data.Threads). */
+        thread: String? = null,
     ): String? {
         val conv = conversations.get(conversationId) ?: return null
         val sticker = Stickers.encode(info.copy(id = Stickers.idOf(bytes)))
@@ -770,12 +855,13 @@ class ChatRepository(
                 image = bytes,
                 imageWidth = width,
                 imageHeight = height,
-                replyTo = replyTo,
+                replyTo = replyTo ?: thread,
                 expiresInMs = conv.disappearingMs,
                 sticker = Stickers.decode(sticker),
+                thread = thread,
             )
             if (PayloadBudget.fits(probe)) {
-                return sendMessage(conversationId, MessageKind.IMAGE, null, Attachment(MessageKind.IMAGE, bytes, width, height), replyTo, Extras(sticker = sticker))
+                return sendMessage(conversationId, MessageKind.IMAGE, null, Attachment(MessageKind.IMAGE, bytes, width, height), replyTo, Extras(sticker = sticker, thread = thread))
             }
         }
         if (conv.selfKey != null) throw IllegalStateException(Strings.get(R.string.data_error_anonymous_large_files))
@@ -792,7 +878,7 @@ class ChatRepository(
         )
         try {
             val thumbPath = offer.thumbnail?.let { media.saveThumbnail(id, it) }
-            return sendFileMessage(conv, id, offer, null, thumbPath, replyTo, sticker = sticker)
+            return sendFileMessage(conv, id, offer, null, thumbPath, replyTo, sticker = sticker, thread = thread)
         } catch (e: Exception) {
             withContext(NonCancellable) { deleteUnreferencedFiles(listOf(offer.fileId.toHex())) }
             throw e
@@ -814,6 +900,7 @@ class ChatRepository(
         viewOnce: Boolean,
         id: String,
         mentions: List<Mention>,
+        thread: String?,
     ): String? {
         val conv = conversations.get(conversationId) ?: return null
         // Als Pseudonym keine Kameradaten mitschicken — sie könnten das Gerät verraten. Bei „Einmal
@@ -828,10 +915,12 @@ class ChatRepository(
             sentAt = System.currentTimeMillis(),
             groupId = conv.id.takeIf { conv.type == ConversationType.GROUP },
             text = text,
-            replyTo = replyTo,
+            // Im Thread geht immer ein Antwortziel mit (echt oder Rückfall) – so lang wie eine ID.
+            replyTo = replyTo ?: thread,
             expiresInMs = conv.disappearingMs,
             album = albumInfo,
             mentions = mentionsFor(conv, text, spans),
+            thread = thread,
         )
         val image = withContext(Dispatchers.IO) {
             media.encodeForMessage(uri, quality, keepExif = !anonymous && !viewOnce) {
@@ -844,7 +933,10 @@ class ChatRepository(
             width = image.width,
             height = image.height,
         )
-        return sendMessage(conversationId, MessageKind.IMAGE, text, attachment, replyTo, Extras(album = albumInfo, timestamp = timestamp, viewOnce = viewOnce, id = id, mentions = spans))
+        return sendMessage(
+            conversationId, MessageKind.IMAGE, text, attachment, replyTo,
+            Extras(album = albumInfo, timestamp = timestamp, viewOnce = viewOnce, id = id, mentions = spans, thread = thread),
+        )
     }
 
     /**
@@ -861,12 +953,14 @@ class ChatRepository(
         viewOnce: Boolean = false,
         radio: Boolean = false,
         messageId: String? = null,
+        /** Im Thread mit dieser Wurzel (data.Threads). */
+        thread: String? = null,
     ): String? {
         val bytes = withContext(Dispatchers.IO) { recording.readBytes().also { recording.delete() } }
         if (bytes.isEmpty() || bytes.size > VoiceLimits.MAX_FILE_BYTES) return null
         val conv = conversations.get(conversationId) ?: return null
         // Ohne Wellenform: Sie verriete vorab etwas über den Inhalt und bliebe stehen.
-        return sendVoiceBytes(conv, messageId, bytes, durationMs, waveform.takeIf { !viewOnce }, replyTo, viewOnce, radio)
+        return sendVoiceBytes(conv, messageId, bytes, durationMs, waveform.takeIf { !viewOnce }, replyTo, viewOnce, radio, thread = thread)
     }
 
     /**
@@ -885,11 +979,12 @@ class ChatRepository(
         radio: Boolean,
         forwarded: Boolean = false,
         offer: FileOffer? = null,
+        thread: String? = null,
     ): String? {
-        val inline = offer == null && fitsInline(conv, bytes, durationMs, waveform, replyTo, viewOnce, radio)
+        val inline = offer == null && fitsInline(conv, bytes, durationMs, waveform, replyTo ?: thread, viewOnce, radio, thread)
         if (inline || conv.selfKey != null) {
             val attachment = Attachment(kind = MessageKind.VOICE, bytes = bytes, durationMs = durationMs, waveform = waveform)
-            return sendMessage(conv.id, MessageKind.VOICE, null, attachment, replyTo, Extras(forwarded = forwarded, viewOnce = viewOnce, radio = radio, id = messageId))
+            return sendMessage(conv.id, MessageKind.VOICE, null, attachment, replyTo, Extras(forwarded = forwarded, viewOnce = viewOnce, radio = radio, id = messageId, thread = thread))
         }
         if (conv.type == ConversationType.GROUP && !conv.active) return null
         if (conv.type == ConversationType.DIRECT && contacts.get(conv.peerKey!!)?.blocked == true) return null
@@ -897,6 +992,7 @@ class ChatRepository(
         val file = offer ?: voiceOffer(id, bytes, durationMs)
         val now = System.currentTimeMillis()
         val recipients = recipientsOf(conv)
+        val link = threadLink(conv, thread, replyTo)
         val entity = MessageEntity(
             id = id,
             conversationId = conv.id,
@@ -909,13 +1005,15 @@ class ChatRepository(
             waveform = waveform,
             fileId = file.fileId.toHex(),
             played = true,
-            replyToId = replyTo,
+            replyToId = link?.replyTo ?: replyWithoutThread(conv, thread, replyTo),
             timestamp = now,
             sentAt = now,
             status = if (recipients.isEmpty()) MessageStatus.READ else MessageStatus.PENDING,
             forwarded = forwarded,
             expiresAt = if (conv.disappearingMs > 0) now + conv.disappearingMs else 0,
             viewOnce = viewOnce,
+            threadRootId = link?.root,
+            replyFallback = link?.fallback == true,
         )
         db.withWriteTransaction {
             messages.insertIgnore(entity)
@@ -927,7 +1025,16 @@ class ChatRepository(
     }
 
     /** Passt die Sprachnachricht samt Kodierung in einen Umschlag (und nimmt der Empfänger sie so an)? */
-    private fun fitsInline(conv: ConversationEntity, bytes: ByteArray, durationMs: Int, waveform: ByteArray?, replyTo: String?, viewOnce: Boolean, radio: Boolean): Boolean {
+    private fun fitsInline(
+        conv: ConversationEntity,
+        bytes: ByteArray,
+        durationMs: Int,
+        waveform: ByteArray?,
+        replyTo: String?,
+        viewOnce: Boolean,
+        radio: Boolean,
+        thread: String? = null,
+    ): Boolean {
         if (bytes.size > MediaFiles.MAX_VOICE_BYTES) return false
         val probe = Payload.Message(
             id = UUID.randomUUID().toString(),
@@ -939,6 +1046,7 @@ class ChatRepository(
             waveform = waveform,
             expiresInMs = conv.disappearingMs,
             radio = radio,
+            thread = thread,
         )
         return PayloadBudget.fits(if (viewOnce) ViewOnce.wrap(probe, ViewOnce.Kind.VOICE) else probe)
     }
@@ -996,18 +1104,20 @@ class ChatRepository(
         viewOnce: Boolean = false,
         messageId: String? = null,
         mentions: List<Mention> = emptyList(),
+        /** Im Thread mit dieser Wurzel (data.Threads). */
+        thread: String? = null,
         onProgress: (Float) -> Unit = {},
     ): String? {
         // Kleine .vcf- bzw. .ics-Datei ohne Bildunterschrift (vom Computer, aus „Dokument“, an MeshUp geteilt): als Karte –
         // ältere Empfänger lesen dann den Text statt einer Datei, die erst P2P kommen muss. Sonst wie jede Datei – auch in
         // einem Netz-Chat, dessen Bridge keine Karten kann (dann bekommt das Netz die Datei selbst).
         if (caption.isNullOrBlank() && album == null && !viewOnce && takesCards(conversationId)) {
-            cardFromFile(uri, nameOverride, mimeOverride)?.let { card -> return sendCard(conversationId, card, replyTo, timestamp, messageId) }
+            cardFromFile(uri, nameOverride, mimeOverride)?.let { card -> return sendCard(conversationId, card, replyTo, timestamp, messageId, thread) }
         }
         val id = messageId ?: UUID.randomUUID().toString()
         return try {
             preparation.item(PreparationProgress.kindOf(mimeOverride ?: compressor.mimeOf(uri)), conversationId) { report ->
-                sendFileNow(conversationId, uri, caption, replyTo, nameOverride, mimeOverride, album, timestamp, viewOnce, id, mentions = mentions) {
+                sendFileNow(conversationId, uri, caption, replyTo, nameOverride, mimeOverride, album, timestamp, viewOnce, id, mentions = mentions, thread = thread) {
                     onProgress(it)
                     report(it)
                 }
@@ -1015,8 +1125,8 @@ class ChatRepository(
         } catch (e: Exception) {
             val (text, spans) = captionOf(caption, mentions, viewOnce)
             withContext(NonCancellable) {
-                keepUnsent(id, conversationId, MessageKind.FILE, text, replyTo, album.takeIf { !viewOnce }, timestamp, viewOnce, uri, mimeOverride, e, mentions = spans) { m ->
-                    sendFile(conversationId, uri, caption, m.replyToId, nameOverride, mimeOverride, album, m.timestamp, viewOnce, m.id, mentions)
+                keepUnsent(id, conversationId, MessageKind.FILE, text, replyTo, album.takeIf { !viewOnce }, timestamp, viewOnce, uri, mimeOverride, e, mentions = spans, thread = thread) { m ->
+                    sendFile(conversationId, uri, caption, m.quoteId, nameOverride, mimeOverride, album, m.timestamp, viewOnce, m.id, mentions, m.threadRootId)
                 }
             }
             throw e
@@ -1036,6 +1146,7 @@ class ChatRepository(
         id: String,
         videoNote: Boolean = false,
         mentions: List<Mention> = emptyList(),
+        thread: String? = null,
         onProgress: (Float) -> Unit,
     ): String? {
         val conv = conversations.get(conversationId) ?: return null
@@ -1082,6 +1193,7 @@ class ChatRepository(
                 timestamp = timestamp,
                 viewOnce = viewOnce,
                 mentions = spans,
+                thread = thread,
             )
         } catch (e: Exception) {
             // Nicht gesendet (auch abgebrochen): die eben verschlüsselte Datei nicht liegen lassen – hängt sie schon
@@ -1131,6 +1243,8 @@ class ChatRepository(
         clip: ClipRange? = null,
         videoNote: Boolean = false,
         mentions: List<Mention> = emptyList(),
+        /** Im Thread mit dieser Wurzel (data.Threads). */
+        thread: String? = null,
         onProgress: (String, Float) -> Unit = { _, _ -> },
     ): String? {
         // Als Video gewählt, die Datei ist aber ein Foto (bewegtes Foto, falscher MIME des Anbieters): als Foto senden –
@@ -1139,32 +1253,32 @@ class ChatRepository(
         if (head != null && eu.threedns.meshup.files.MediaSniffer.sniff(head) == eu.threedns.meshup.files.MediaSniffer.Kind.IMAGE) {
             android.util.Log.i("ChatRepository", "Als Video gewählt, ist aber ein Foto – geht als Foto")
             return if (quality == MediaQuality.ORIGINAL && !viewOnce) {
-                sendFile(conversationId, uri, caption, replyTo, album = album, timestamp = timestamp, messageId = messageId, mentions = mentions) {
+                sendFile(conversationId, uri, caption, replyTo, album = album, timestamp = timestamp, messageId = messageId, mentions = mentions, thread = thread) {
                     onProgress(Strings.get(R.string.data_progress_preparing), it)
                 }
             } else {
-                sendImage(conversationId, uri, caption, replyTo, if (quality == MediaQuality.ORIGINAL) MediaQuality.HIGH else quality, album, timestamp, viewOnce, messageId, mentions)
+                sendImage(conversationId, uri, caption, replyTo, if (quality == MediaQuality.ORIGINAL) MediaQuality.HIGH else quality, album, timestamp, viewOnce, messageId, mentions, thread)
             }
         }
         val id = messageId ?: UUID.randomUUID().toString()
         return try {
             preparation.item(PreparationProgress.Kind.VIDEO, conversationId) { report ->
                 if (videoNote) {
-                    sendVideoNoteNow(conversationId, uri, replyTo, timestamp, id, onProgress, report)
+                    sendVideoNoteNow(conversationId, uri, replyTo, timestamp, id, onProgress, report, thread)
                 } else {
-                    sendVideoNow(conversationId, uri, quality, caption, replyTo, album, timestamp, viewOnce, id, clip, mentions, onProgress, report)
+                    sendVideoNow(conversationId, uri, quality, caption, replyTo, album, timestamp, viewOnce, id, clip, mentions, onProgress, report, thread)
                 }
             }
         } catch (e: Exception) {
             withContext(NonCancellable) {
                 if (videoNote) {
-                    keepUnsent(id, conversationId, MessageKind.FILE, null, replyTo, null, timestamp, false, uri, "video/*", e, videoNote = true) { m ->
-                        sendVideo(conversationId, uri, quality, null, m.replyToId, null, m.timestamp, false, m.id, videoNote = true)
+                    keepUnsent(id, conversationId, MessageKind.FILE, null, replyTo, null, timestamp, false, uri, "video/*", e, videoNote = true, thread = thread) { m ->
+                        sendVideo(conversationId, uri, quality, null, m.quoteId, null, m.timestamp, false, m.id, videoNote = true, thread = m.threadRootId)
                     }
                 } else {
                     val (text, spans) = captionOf(caption, mentions, viewOnce)
-                    keepUnsent(id, conversationId, MessageKind.FILE, text, replyTo, album.takeIf { !viewOnce }, timestamp, viewOnce, uri, "video/*", e, mentions = spans) { m ->
-                        sendVideo(conversationId, uri, quality, caption, m.replyToId, album, m.timestamp, viewOnce, m.id, clip, mentions = mentions)
+                    keepUnsent(id, conversationId, MessageKind.FILE, text, replyTo, album.takeIf { !viewOnce }, timestamp, viewOnce, uri, "video/*", e, mentions = spans, thread = thread) { m ->
+                        sendVideo(conversationId, uri, quality, caption, m.quoteId, album, m.timestamp, viewOnce, m.id, clip, mentions = mentions, thread = m.threadRootId)
                     }
                 }
             }
@@ -1186,6 +1300,7 @@ class ChatRepository(
         id: String,
         onProgress: (String, Float) -> Unit,
         report: (Float) -> Unit,
+        thread: String?,
     ): String? {
         val info = withContext(Dispatchers.IO) { compressor.probe(uri) }
             ?: throw java.io.IOException(Strings.get(R.string.data_error_video_note_unreadable))
@@ -1206,7 +1321,7 @@ class ChatRepository(
         try {
             val name = friendlyName(compressor.nameOf(uri), "video/mp4").substringBeforeLast('.') + ".mp4"
             val preparing = Strings.get(R.string.data_progress_preparing)
-            return sendFileNow(conversationId, Uri.fromFile(note), null, replyTo, name, "video/mp4", null, timestamp, false, id, videoNote = true) {
+            return sendFileNow(conversationId, Uri.fromFile(note), null, replyTo, name, "video/mp4", null, timestamp, false, id, videoNote = true, thread = thread) {
                 onProgress(preparing, it)
                 report(TRANSCODE_SHARE + it * (1 - TRANSCODE_SHARE))
             }
@@ -1238,14 +1353,15 @@ class ChatRepository(
         mentions: List<Mention>,
         onProgress: (String, Float) -> Unit,
         report: (Float) -> Unit,
+        thread: String?,
     ): String? {
         val info = withContext(Dispatchers.IO) { compressor.probe(uri) }
         val clip = VideoTrim.effective(requested, info?.durationMs ?: 0L)
         val plan = info?.let { VideoPresets.plan(VideoTrim.trimmedInfo(it, clip), quality) }
         val preparing = Strings.get(R.string.data_progress_preparing)
-        if (clip != null) return sendTrimmedVideo(conversationId, uri, info, plan, clip, caption, replyTo, album, timestamp, viewOnce, id, mentions, onProgress, report)
+        if (clip != null) return sendTrimmedVideo(conversationId, uri, info, plan, clip, caption, replyTo, album, timestamp, viewOnce, id, mentions, onProgress, report, thread)
         if (info == null || plan == null || !plan.transcode) {
-            return sendFileNow(conversationId, uri, caption, replyTo, null, null, album, timestamp, viewOnce, id, mentions = mentions) {
+            return sendFileNow(conversationId, uri, caption, replyTo, null, null, album, timestamp, viewOnce, id, mentions = mentions, thread = thread) {
                 onProgress(preparing, it)
                 report(it)
             }
@@ -1269,7 +1385,7 @@ class ChatRepository(
                 // Das Gerät kann das Format weder per Hardware noch per Software umkodieren: Original senden.
                 android.util.Log.w("ChatRepository", "Komprimieren fehlgeschlagen, sende Original", e)
                 val original = Strings.get(R.string.data_progress_compress_failed)
-                return sendFileNow(conversationId, uri, caption, replyTo, null, null, album, timestamp, viewOnce, id, mentions = mentions) {
+                return sendFileNow(conversationId, uri, caption, replyTo, null, null, album, timestamp, viewOnce, id, mentions = mentions, thread = thread) {
                     onProgress(original, it)
                     report(it)
                 }
@@ -1277,7 +1393,7 @@ class ChatRepository(
         }
         try {
             val base = friendlyName(compressor.nameOf(uri), "video/mp4").substringBeforeLast('.')
-            return sendFileNow(conversationId, Uri.fromFile(compressed), caption, replyTo, "$base.mp4", "video/mp4", album, timestamp, viewOnce, id, mentions = mentions) {
+            return sendFileNow(conversationId, Uri.fromFile(compressed), caption, replyTo, "$base.mp4", "video/mp4", album, timestamp, viewOnce, id, mentions = mentions, thread = thread) {
                 onProgress(preparing, it)
                 report(TRANSCODE_SHARE + it * (1 - TRANSCODE_SHARE))
             }
@@ -1302,6 +1418,7 @@ class ChatRepository(
         mentions: List<Mention>,
         onProgress: (String, Float) -> Unit,
         report: (Float) -> Unit,
+        thread: String?,
     ): String? {
         // Eine Stufe, die umwandelt: zugleich zuschneiden; „Original“ bzw. schon kleiner: nur schneiden.
         val compress = plan?.takeIf { it.transcode }
@@ -1327,7 +1444,7 @@ class ChatRepository(
         try {
             val base = friendlyName(compressor.nameOf(uri), "video/mp4").substringBeforeLast('.')
             val preparing = Strings.get(R.string.data_progress_preparing)
-            return sendFileNow(conversationId, Uri.fromFile(trimmed), caption, replyTo, "$base.mp4", "video/mp4", album, timestamp, viewOnce, id, mentions = mentions) {
+            return sendFileNow(conversationId, Uri.fromFile(trimmed), caption, replyTo, "$base.mp4", "video/mp4", album, timestamp, viewOnce, id, mentions = mentions, thread = thread) {
                 onProgress(preparing, it)
                 report(TRANSCODE_SHARE + it * (1 - TRANSCODE_SHARE))
             }
@@ -1351,10 +1468,14 @@ class ChatRepository(
         mentions: List<Mention> = emptyList(),
         /** Sticker als Datei (großes animiertes WebP bzw. Lottie; MessageEntity.sticker als JSON); null = keiner. */
         sticker: String? = null,
+        /** Im Thread mit dieser Wurzel (data.Threads). */
+        thread: String? = null,
     ): String {
         val now = System.currentTimeMillis()
         val recipients = recipientsOf(conv)
         val broadcast = conv.type == ConversationType.BROADCAST
+        val link = threadLink(conv, thread, replyTo)
+        val reply = link?.replyTo ?: replyWithoutThread(conv, thread, replyTo)
         val targets = try {
             requireBroadcastTargets(conv)
         } catch (e: IllegalStateException) {
@@ -1375,7 +1496,7 @@ class ChatRepository(
             mediaHeight = offer.height,
             mediaDuration = offer.durationMs,
             fileId = offer.fileId.toHex(),
-            replyToId = replyTo,
+            replyToId = reply,
             // Album: feste Reihenfolge, auch wenn Videos erst nach dem Umkodieren fertig werden.
             timestamp = timestamp ?: now,
             sentAt = now,
@@ -1392,6 +1513,8 @@ class ChatRepository(
             gif = eu.threedns.meshup.files.GifMedia.acceptsVideo(offer, viewOnce = viewOnce),
             mentions = Mentions.encode(mentionsFor(conv, caption?.take(MAX_TEXT), mentions)),
             sticker = sticker.takeIf { !viewOnce },
+            threadRootId = link?.root,
+            replyFallback = link?.fallback == true,
         )
         val replaced = unsentRow(id)
         db.withWriteTransaction {
@@ -1405,7 +1528,7 @@ class ChatRepository(
             sentAt = now,
             groupId = conv.id.takeIf { conv.type == ConversationType.GROUP },
             text = entity.text,
-            replyTo = replyTo,
+            replyTo = reply,
             file = offer,
             forwarded = forwarded,
             expiresInMs = conv.disappearingMs,
@@ -1413,6 +1536,8 @@ class ChatRepository(
             // Erwähnungen in der Bildunterschrift wie im Text einer Nachricht (ältere Versionen zeigen den Text).
             mentions = Mentions.decode(entity.mentions),
             sticker = Stickers.decode(entity.sticker),
+            thread = entity.threadRootId,
+            replyFallback = entity.replyFallback,
         )
         val payload = if (viewOnce) ViewOnce.wrap(plain, ViewOnce.Kind.VIDEO) else plain
         if (broadcast) {
@@ -1526,16 +1651,18 @@ class ChatRepository(
         mimeOverride: String? = null,
         clip: ClipRange? = null,
         mentions: List<Mention> = emptyList(),
+        /** Im Thread mit dieser Wurzel (data.Threads). */
+        thread: String? = null,
     ): String {
         val id = UUID.randomUUID().toString()
         val (text, spans) = captionOf(caption, mentions, viewOnce = false)
         val messageKind = if (kind == PartKind.IMAGE) MessageKind.IMAGE else MessageKind.FILE
         val mime = mimeOverride ?: if (kind == PartKind.VIDEO) "video/*" else null
-        keepUnsent(id, conversationId, messageKind, text, replyTo, album, timestamp, false, uri, mime, eu.threedns.meshup.files.PreparationCancelledException(), mentions = spans) { m ->
+        keepUnsent(id, conversationId, messageKind, text, replyTo, album, timestamp, false, uri, mime, eu.threedns.meshup.files.PreparationCancelledException(), mentions = spans, thread = thread) { m ->
             when (kind) {
-                PartKind.IMAGE -> sendImage(conversationId, uri, caption, m.replyToId, quality, album, m.timestamp, false, m.id, mentions)
-                PartKind.VIDEO -> sendVideo(conversationId, uri, quality, caption, m.replyToId, album, m.timestamp, false, m.id, clip, mentions = mentions)
-                PartKind.FILE -> sendFile(conversationId, uri, caption, m.replyToId, nameOverride, mimeOverride, album, m.timestamp, false, m.id, mentions)
+                PartKind.IMAGE -> sendImage(conversationId, uri, caption, m.quoteId, quality, album, m.timestamp, false, m.id, mentions, m.threadRootId)
+                PartKind.VIDEO -> sendVideo(conversationId, uri, quality, caption, m.quoteId, album, m.timestamp, false, m.id, clip, mentions = mentions, thread = m.threadRootId)
+                PartKind.FILE -> sendFile(conversationId, uri, caption, m.quoteId, nameOverride, mimeOverride, album, m.timestamp, false, m.id, mentions, m.threadRootId)
             }
         }
         return id
@@ -1562,6 +1689,8 @@ class ChatRepository(
         videoNote: Boolean = false,
         /** Erwähnungen in [caption] – auch der Platzhalter zeigt sie (nur in Gruppen, [mentionsFor]). */
         mentions: List<Mention> = emptyList(),
+        /** Im Thread mit dieser Wurzel – auch der Platzhalter steht dort (data.Threads). */
+        thread: String? = null,
         again: suspend (MessageEntity) -> String?,
     ) {
         // Abbrechen ist auch eine IllegalStateException (CancellationException) – das behebt ein neuer Versuch sehr wohl.
@@ -1591,6 +1720,7 @@ class ChatRepository(
             }
         }
         val now = System.currentTimeMillis()
+        val link = threadLink(conv, thread, replyTo)
         val entity = MessageEntity(
             id = id,
             conversationId = conv.id,
@@ -1601,7 +1731,9 @@ class ChatRepository(
             mediaPath = thumb?.let { media.saveThumbnail(id, it.first) },
             mediaWidth = thumb?.second?.first ?: 0,
             mediaHeight = thumb?.second?.second ?: 0,
-            replyToId = replyTo,
+            replyToId = link?.replyTo ?: replyWithoutThread(conv, thread, replyTo),
+            threadRootId = link?.root,
+            replyFallback = link?.fallback == true,
             timestamp = timestamp ?: now,
             // Nie versiegelt: daran erkennt [isUnsent] den Platzhalter.
             sentAt = 0,
@@ -1623,10 +1755,11 @@ class ChatRepository(
      * Geplante Nachricht, die sich nicht senden ließ: als fehlgeschlagene Nachricht in den Chat, damit sie
      * nicht verloren geht – „Erneut senden“ versiegelt sie dann wie jede andere. null, wenn der Chat weg ist.
      */
-    suspend fun addFailedText(conversationId: String, text: String, replyTo: String?): String? {
+    suspend fun addFailedText(conversationId: String, text: String, replyTo: String?, thread: String? = null): String? {
         val conv = conversations.get(conversationId) ?: return null
         val now = System.currentTimeMillis()
         val id = UUID.randomUUID().toString()
+        val link = threadLink(conv, thread, replyTo)
         val entity = MessageEntity(
             id = id,
             conversationId = conv.id,
@@ -1634,7 +1767,9 @@ class ChatRepository(
             outgoing = true,
             kind = MessageKind.TEXT,
             text = text.trim().take(MAX_TEXT),
-            replyToId = replyTo,
+            replyToId = link?.replyTo ?: replyWithoutThread(conv, thread, replyTo),
+            threadRootId = link?.root,
+            replyFallback = link?.fallback == true,
             timestamp = now,
             sentAt = now,
             status = MessageStatus.FAILED,
@@ -1684,6 +1819,8 @@ class ChatRepository(
         val mentions: List<Mention> = emptyList(),
         /** Foto ist ein Sticker (MessageEntity.sticker als JSON, siehe [sendSticker]). */
         val sticker: String? = null,
+        /** Im Thread mit dieser Wurzel (data.Threads); das Antwortziel ist dann eine echte Antwort darin. */
+        val thread: String? = null,
     )
 
     /**
@@ -1711,14 +1848,18 @@ class ChatRepository(
         val conv = conversations.get(conversationId) ?: return null
         if (conv.type == ConversationType.GROUP && !conv.active) return null
         if (conv.type == ConversationType.DIRECT && contacts.get(conv.peerKey!!)?.blocked == true) return null
+        // Thread (data.Threads): Wurzel, Antwortziel und ob es nur der Rückfall für Geräte ohne Threads ist – nie an Status-Antworten.
+        val thread = extras.thread.takeIf { extras.storyId == null }
+        val inThread = threadLink(conv, thread, replyTo)
+        val reply = inThread?.replyTo ?: replyWithoutThread(conv, thread, replyTo)
         // Netz-Chat: über die Bridge. Text direkt; Fotos, Sprachnachrichten, Standort, Umfragen und Karten wie hier
         // vorbereitet, dann als NetSend (deliver). Live-Standort, Umfragen mit Laufzeit und „einmal ansehen“ nimmt das Netz
         // nicht an; Kontakte und Termine nur, wenn die Bridge sie kann (rich.v1).
         if (conv.type == ConversationType.NETWORK) {
             if (kind == MessageKind.TEXT && attachment == null) {
                 return networks?.sendText(
-                    conv, text.orEmpty(), replyTo, extras.id, keepDraft = extras.keepDraft, link = extras.link, latePreview = extras.latePreview,
-                    mentions = extras.mentions,
+                    conv, text.orEmpty(), reply, extras.id, keepDraft = extras.keepDraft, link = extras.link, latePreview = extras.latePreview,
+                    mentions = extras.mentions, thread = inThread,
                 )
             }
             val supported = (kind == MessageKind.IMAGE || kind == MessageKind.VOICE) && attachment != null ||
@@ -1756,7 +1897,7 @@ class ChatRepository(
             mediaDuration = attachment?.durationMs ?: 0,
             waveform = attachment?.waveform,
             played = true,
-            replyToId = replyTo,
+            replyToId = reply,
             timestamp = extras.timestamp ?: now,
             sentAt = now,
             status = if (recipients.isEmpty() && !broadcast) MessageStatus.READ else MessageStatus.PENDING,
@@ -1780,6 +1921,8 @@ class ChatRepository(
             requestUntil = extras.requestUntil.takeIf { kind == MessageKind.LOCATION_REQUEST } ?: 0,
             mentions = Mentions.encode(mentionsFor(conv, text, extras.mentions)),
             sticker = extras.sticker.takeIf { kind == MessageKind.IMAGE && !extras.viewOnce },
+            threadRootId = inThread?.root,
+            replyFallback = inThread?.fallback == true,
         )
         // Neuer Versuch nach gescheitertem Vorbereiten: Der Platzhalter macht der echten Nachricht Platz.
         val replaced = extras.id?.let { unsentRow(it) }
@@ -1855,6 +1998,9 @@ class ChatRepository(
             sharedStory = m.storyId?.let(SharedStories::sharedId)?.takeIf { m.kind == MessageKind.STORY },
             // Sticker: Angaben neben dem Medium (Foto bzw. Datei); ältere Versionen zeigen ein Foto bzw. eine Datei.
             sticker = Stickers.decode(m.sticker)?.takeIf { m.kind == MessageKind.IMAGE || m.kind == MessageKind.FILE },
+            // Thread (data.Threads): Ältere Versionen zeigen die Nachricht über replyTo als gewöhnliche Antwort.
+            thread = m.threadRootId,
+            replyFallback = Threads.fallback(m.replyFallback, m.replyToId, m.threadRootId),
         )
     }
 
@@ -2268,27 +2414,51 @@ class ChatRepository(
         }
     }
 
-    /** Älteste ungelesene eingegangene Nachricht eines Chats (ohne Hinweise) – über ihr steht der Trenner „N ungelesene“. */
-    suspend fun oldestUnreadId(conversationId: String): String? = messages.oldestUnreadId(conversationId)
+    /** Älteste ungelesene eingegangene Nachricht in [timeline] (ohne Hinweise) – über ihr steht der Trenner „N ungelesene“. */
+    suspend fun oldestUnreadId(conversationId: String, timeline: Timeline = Timeline.All): String? = when (timeline) {
+        Timeline.All -> messages.oldestUnreadId(conversationId)
+        Timeline.Main -> messages.oldestUnreadInMainId(conversationId)
+        is Timeline.Thread -> messages.oldestUnreadInThreadId(conversationId, timeline.root)
+    }
+
+    /** Zahl der Ungelesenen in [timeline] (für den Trenner beim Öffnen; [Timeline.All] = der Zähler des Chats ohne Markierung). */
+    suspend fun unreadCount(conversationId: String, timeline: Timeline): Int = when (timeline) {
+        Timeline.All -> messages.unreadCount(conversationId)
+        Timeline.Main -> messages.unreadCountInMain(conversationId)
+        is Timeline.Thread -> messages.unreadCountInThread(conversationId, timeline.root)
+    }
 
     /**
      * Eingehende Nachrichten als gelesen markieren und ggf. Lesebestätigungen schicken. [notificationShown] = der Chat
      * zeigte beim Öffnen eine Benachrichtigung (Mehrgeräte: ohne Ungelesenes verschwindet sie trotzdem überall).
      * [clearNetMarker]: War ein Netz-Chat nur als ungelesen markiert, die Markierung auch im Netz aufheben.
      */
-    suspend fun markRead(conversationId: String, notificationShown: Boolean = false, clearNetMarker: Boolean = true) {
+    suspend fun markRead(conversationId: String, notificationShown: Boolean = false, clearNetMarker: Boolean = true, timeline: Timeline = Timeline.All) {
         // Vorher: War der Netz-Chat als ungelesen markiert (etwa am Handy, Bridge-Link 1.6)?
         val before = if (clearNetMarker) conversations.get(conversationId)?.takeIf { it.type == ConversationType.NETWORK } else null
         // In einem Zug: Was zwischen Abfrage und Markieren ankommt (etwa beim Mitlesen, LiveRead), wäre sonst gelesen, ohne
-        // dass es jemand bestätigt.
+        // dass es jemand bestätigt. Nur die Haupt-Timeline bzw. ein Thread (data.Threads): Der Zähler zählt danach, was in den
+        // anderen Threads noch ungelesen ist – eine Markierung „ungelesen“ fällt dabei weg.
+        var unreadBefore = 0
         val unread = db.withWriteTransaction {
-            val list = messages.unread(conversationId)
-            conversations.clearUnread(conversationId)
-            if (list.isNotEmpty()) messages.markRead(conversationId)
-            list
+            unreadBefore = messages.unreadCount(conversationId)
+            when (timeline) {
+                Timeline.All -> messages.unread(conversationId).also { list ->
+                    conversations.clearUnread(conversationId)
+                    if (list.isNotEmpty()) messages.markRead(conversationId)
+                }
+                Timeline.Main -> messages.unreadInMain(conversationId).also { list ->
+                    if (list.isNotEmpty()) messages.markReadInMain(conversationId)
+                    conversations.recountUnread(conversationId)
+                }
+                is Timeline.Thread -> messages.unreadInThread(conversationId, timeline.root).also { list ->
+                    if (list.isNotEmpty()) messages.markReadInThread(conversationId, timeline.root)
+                    conversations.recountUnread(conversationId)
+                }
+            }
         }
         // Als ungelesen markiert (Zähler über den ungelesenen Nachrichten): Lesen hebt die Markierung auch im Netz auf.
-        if (before != null && eu.threedns.meshup.networks.NetChatState.hasMarker(before.unreadCount, unread.size)) networks?.clearMarkedUnread(before)
+        if (before != null && eu.threedns.meshup.networks.NetChatState.hasMarker(before.unreadCount, unreadBefore)) networks?.clearMarkedUnread(before)
         if (unread.isEmpty()) {
             if (notificationShown) ownState?.seenHere(conversationId)
             return
@@ -2297,7 +2467,7 @@ class ChatRepository(
         // Netz-Chat: „gelesen bis …“ an die Bridge – sie spiegelt es an die anderen eigenen Geräte und (mit
         // Lesebestätigungen) ins Netz. Lesebestätigungen an x:-Absender gehen nie als Umschlag.
         if (conv.type == ConversationType.NETWORK) {
-            networks?.markRead(conv, unread)
+            networks?.markRead(conv, unread, timeline)
             return
         }
         // Mehrgeräte: Die eigenen anderen Geräte erfahren es auch ohne Lesebestätigungen – dort gilt der Chat dann ebenso

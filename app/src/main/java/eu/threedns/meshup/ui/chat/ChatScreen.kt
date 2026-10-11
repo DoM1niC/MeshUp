@@ -187,30 +187,58 @@ private const val NARROW_TOOLBAR_DP = 400
  * Verläufe (ab [ChatItems.BACKGROUND_FROM] Nachrichten) baut Dispatchers.Default – bis dahin bleibt der letzte Stand stehen.
  */
 @Composable
-private fun rememberChatItems(rows: List<MessageRow>, isGroup: Boolean, unreadAtOpen: Int, firstUnreadId: String?, complete: Boolean, loaded: Boolean): List<ChatItem> {
+private fun rememberChatItems(
+    rows: List<MessageRow>,
+    isGroup: Boolean,
+    unreadAtOpen: Int,
+    firstUnreadId: String?,
+    complete: Boolean,
+    loaded: Boolean,
+    threads: Map<String, eu.threedns.meshup.data.db.ThreadSummaryRow>,
+    threadRoot: String?,
+): List<ChatItem> {
     // Letzter gebauter Stand – kein Zustand, nur die Vorlage für den nächsten Aufbau.
     val last = remember { arrayOf<List<ChatItem>>(emptyList()) }
     if (!loaded) return emptyList()
     if (rows.size < ChatItems.BACKGROUND_FROM) {
-        return remember(rows, isGroup, complete) {
-            ChatItems.build(rows, isGroup, unreadAtOpen, firstUnreadId, complete, last[0]).also { last[0] = it }
+        return remember(rows, isGroup, complete, threads) {
+            ChatItems.build(rows, isGroup, unreadAtOpen, firstUnreadId, complete, last[0], threads = threads, threadRoot = threadRoot).also { last[0] = it }
         }
     }
-    val built by produceState(last[0], rows, isGroup, complete) {
+    val built by produceState(last[0], rows, isGroup, complete, threads) {
         val previous = last[0]
-        value = withContext(Dispatchers.Default) { ChatItems.build(rows, isGroup, unreadAtOpen, firstUnreadId, complete, previous) }
-            .also { last[0] = it }
+        value = withContext(Dispatchers.Default) {
+            ChatItems.build(rows, isGroup, unreadAtOpen, firstUnreadId, complete, previous, threads = threads, threadRoot = threadRoot)
+        }.also { last[0] = it }
     }
     return built
 }
 
+/**
+ * Ein Chat – bzw. mit [threadRoot] ein Thread darin (data.Threads, wie bei Element): derselbe Bildschirm als Unterchat mit
+ * derselben Timeline und Eingabeleiste, Kopf „Thread“ mit dem Chatnamen, oben die Wurzel, darunter „N Antworten“.
+ */
 @Composable
-fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: String? = null, share: String? = null, callBack: Long = 0L) {
+fun ChatScreen(
+    conversationId: String,
+    startSearch: Boolean = false,
+    jumpTo: String? = null,
+    share: String? = null,
+    callBack: Long = 0L,
+    threadRoot: String? = null,
+) {
     val container = LocalContainer.current
     val nav = LocalNavigator.current
     val context = LocalContext.current
     val clipboard = LocalClipboard.current
-    val vm: ChatViewModel = viewModel(key = conversationId) { ChatViewModel(container, conversationId) }
+    val vm: ChatViewModel = viewModel(key = conversationId + (threadRoot?.let { "/thread/$it" } ?: "")) {
+        ChatViewModel(container, conversationId, threadRoot)
+    }
+    // Threads (data.Threads): im Thread ein Unterchat; in der Haupt-Timeline die Zusammenfassungen unter den Wurzeln.
+    val inThread = threadRoot != null
+    val threadsByRoot by vm.threadsByRoot.collectAsStateWithLifecycle()
+    val threadUnread by vm.threadUnread.collectAsStateWithLifecycle()
+    val threadsAllowed by vm.threadsAllowed.collectAsStateWithLifecycle()
     val messages by vm.messages.collectAsStateWithLifecycle()
     val loaded by vm.loaded.collectAsStateWithLifecycle()
     val memberAvatars by vm.memberAvatars.collectAsStateWithLifecycle()
@@ -498,7 +526,11 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     val complete = loaded && !vm.canLoadMore
     // Bis die erste Seite da ist, bleibt die Liste leer. Sonst merkt sie sich den Hinweis zur
     // Verschlüsselung als Anker und springt nach dem Laden ganz nach oben statt zum Neuesten.
-    val items = rememberChatItems(messages, isGroup || netGroup, vm.unreadAtOpen, vm.firstUnreadAtOpen, complete, loaded)
+    val items = rememberChatItems(
+        messages, isGroup || netGroup, vm.unreadAtOpen, vm.firstUnreadAtOpen, complete, loaded,
+        threads = if (inThread) emptyMap() else threadsByRoot,
+        threadRoot = threadRoot,
+    )
     val currentItems by androidx.compose.runtime.rememberUpdatedState(items)
 
     // Videonotizen: Es läuft immer nur eine stumm in Schleife – die am weitesten sichtbare, nicht beim Scrollen (VideoNotes);
@@ -574,8 +606,19 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     // Nachricht, die nach dem Hinspringen kurz aufleuchtet.
     var flashId by remember { mutableStateOf<String?>(null) }
 
-    /** Zu einer Nachricht springen — ältere Seiten werden dafür nachgeladen; [flash] = danach kurz aufleuchten. */
+    /**
+     * Zu einer Nachricht springen — ältere Seiten werden dafür nachgeladen; [flash] = danach kurz aufleuchten. Steht sie nicht
+     * hier (data.Threads): in einem Thread → ihn öffnen und dort hin; im Thread eine aus der Haupt-Timeline → im Chat zeigen.
+     */
     suspend fun scrollTo(messageId: String, flash: Boolean = false) {
+        if (vm.isHere(messageId) == false) {
+            val root = vm.threadOf(messageId)
+            when {
+                root != null -> nav.open(eu.threedns.meshup.ui.nav.ChatThread(conversationId, root, jumpTo = messageId))
+                inThread -> nav.showInChat(conversationId, messageId)
+            }
+            return
+        }
         vm.ensureLoaded(messageId)
         val index = withTimeoutOrNull(5_000) {
             snapshotFlow { currentItems.indexOfFirst { (it as? ChatItem.Msg)?.has(messageId) == true } }.first { it >= 0 }
@@ -589,7 +632,18 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     }
 
     LaunchedEffect(Unit) { if (startSearch && vm.searchQuery.value == null) vm.searchQuery.value = "" }
-    LaunchedEffect(jumpTo) { jumpTo?.let { scrollTo(it, flash = true) } }
+    // Nur einmal: Zurück aus einem Thread, in den der Sprung führte (data.Threads), springt es nicht noch einmal.
+    var jumped by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(jumpTo) {
+        if (jumpTo != null && !jumped) {
+            jumped = true
+            scrollTo(jumpTo, flash = true)
+        }
+    }
+    // Leerer Thread (gerade „Im Thread antworten“): gleich schreiben.
+    LaunchedEffect(loaded) {
+        if (loaded && inThread && messages.none { it.message.threadRootId == threadRoot } && jumpTo == null) runCatching { inputFocus.requestFocus() }
+    }
     // Beim Öffnen unten beim Neuesten beginnen — oder wie bei WhatsApp beim Trenner
     // „N ungelesene Nachrichten“, mit den ungelesenen darunter.
     var positioned by rememberSaveable { mutableStateOf(false) }
@@ -959,10 +1013,31 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                             .takeIf { it.isNotEmpty() && it.size == selected.size && it.size <= MAX_ALBUM_ITEMS }
                         // Sticker: „Zu Favoriten“, „Zu Sticker-Paket hinzufügen“; Foto: „Motiv ausschneiden“ (StickerChatActions).
                         val stickerItems = stickerSelection(selected, fileStates)
-                        if (savable.isNotEmpty() || info || starInMenu || pinnable || shareable || storyMedia != null || closable || audioFile != null || stickerItems.any) {
+                        // Threads (data.Threads): „Im Thread antworten“ bzw. „Thread öffnen“ – genau eine Nachricht (ein Album zählt als
+                        // eine), wo der Chat Threads kann; nicht im Thread selbst (keine verschachtelten Threads).
+                        val threadTarget = selectedItem?.takeIf { !inThread && threadsAllowed && it.ids.toSet() == selection }?.let { item ->
+                            val first = item.album?.first()?.message ?: item.row.message
+                            val existing = item.ids.firstNotNullOfOrNull { threadsByRoot[it] }?.root
+                            when {
+                                existing != null -> existing to true
+                                eu.threedns.meshup.data.Threads.canThread(first) -> eu.threedns.meshup.data.Threads.rootFor(first).let { it to (threadsByRoot[it] != null) }
+                                else -> null
+                            }
+                        }
+                        if (threadTarget != null || savable.isNotEmpty() || info || starInMenu || pinnable || shareable || storyMedia != null || closable || audioFile != null || stickerItems.any) {
                             Box {
                                 IconButton(onClick = { selectionMenu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.chat_more)) }
                                 MeshDropdownMenu(expanded = selectionMenu, onDismissRequest = { selectionMenu = false }) {
+                                    threadTarget?.let { (root, exists) ->
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(if (exists) R.string.thread_open else R.string.thread_reply_in)) },
+                                            onClick = {
+                                                selectionMenu = false
+                                                selection = emptySet()
+                                                nav.open(eu.threedns.meshup.ui.nav.ChatThread(conversationId, root))
+                                            },
+                                        )
+                                    }
                                     StickerMenuItems(
                                         selection = stickerItems,
                                         conversationId = conversationId,
@@ -1070,6 +1145,14 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                         }
                     },
                 )
+            } else if (inThread) {
+                ThreadTopBar(
+                    chatTitle = header.title,
+                    onBack = { nav.back() },
+                    onShowInChat = { nav.showInChat(conversationId, threadRoot) },
+                    onAllThreads = { nav.open(eu.threedns.meshup.ui.nav.ChatThreads(conversationId)) },
+                    onSearch = { vm.searchQuery.value = "" },
+                )
             } else {
                 TopAppBar(
                     navigationIcon = {
@@ -1174,8 +1257,28 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                             }
                         }
                         Box {
-                            IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.chat_menu)) }
+                            IconButton(onClick = { menu = true }) {
+                                // Ungelesenes in Threads (data.Threads): ein Punkt am ⋮, die Zahl steht an „Threads“.
+                                androidx.compose.material3.BadgedBox(
+                                    badge = { if (threadUnread > 0) Badge(containerColor = colors.unreadBadge, contentColor = colors.onUnreadBadge) },
+                                ) { Icon(Icons.Filled.MoreVert, stringResource(R.string.chat_menu)) }
+                            }
                             MeshDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                // „Threads“ wie bei Element: alle Threads des Chats, mit der Zahl ungelesener Thread-Nachrichten.
+                                if (threadsAllowed || threadsByRoot.isNotEmpty()) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.threads_menu)) },
+                                        trailingIcon = if (threadUnread > 0) {
+                                            { Badge(containerColor = colors.unreadBadge, contentColor = colors.onUnreadBadge) { Text("$threadUnread") } }
+                                        } else {
+                                            null
+                                        },
+                                        onClick = {
+                                            menu = false
+                                            nav.open(eu.threedns.meshup.ui.nav.ChatThreads(conversationId))
+                                        },
+                                    )
+                                }
                                 DropdownMenuItem(
                                     text = {
                                         Text(
@@ -1268,12 +1371,12 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                     .fillMaxSize()
                     .imePadding(),
             ) {
-                if (!isGroup && peer != null && peer?.saved == false && peer?.blocked == false) {
+                if (!inThread && !isGroup && peer != null && peer?.saved == false && peer?.blocked == false) {
                     UnknownBanner(onAdd = { vm.addContact() }, onBlock = { confirmBlock = true })
                 }
                 anonymousName?.let { AnonymousBanner(it) }
-                RadioSpeakingBanner(conversationId)
-                if (isGroup) {
+                if (!inThread) RadioSpeakingBanner(conversationId)
+                if (isGroup && !inThread) {
                     ongoingCall?.let { call ->
                         GroupCallBanner(call.participants.size, call.video) {
                             if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
@@ -1285,7 +1388,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                     }
                 }
                 AnimatedVisibility(
-                    visible = pins.isNotEmpty(),
+                    visible = pins.isNotEmpty() && !inThread,
                     enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
                     exit = shrinkVertically(MaterialTheme.motionScheme.fastSpatialSpec()) + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
                 ) {
@@ -1388,6 +1491,16 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                                     null
                                                 },
                                                 onBounds = if (item.key == barKey) { bounds -> reportBubble(item.key, bounds) } else null,
+                                                // Wurzel eines Threads (data.Threads): Zusammenfassung darunter wie bei Element.
+                                                thread = item.thread,
+                                                threadSender = item.thread?.let { t -> if (t.lastOutgoing) you else t.lastSenderName ?: header.title },
+                                                threadAvatar = item.thread?.let { t ->
+                                                    when {
+                                                        t.lastOutgoing -> if (anonymousName != null) null else myAvatar
+                                                        isGroup || netGroup -> senderAvatars[t.lastSenderKey]
+                                                        else -> header.avatarPath
+                                                    }
+                                                },
                                                 locating = locatingRequest == m.id,
                                                 netProblem = m.fileId?.takeIf { isNetwork }?.let { mediaProblems[it] },
                                                 onNetRequest = m.fileId?.let { id -> { vm.requestNetMedia(id) } },
@@ -1549,6 +1662,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                                     },
                                                     selecting = selection.isNotEmpty(),
                                                     onPending = { if (selection.isNotEmpty()) toggle() else pendingFor = m.id },
+                                                    onThread = { item.thread?.let { t -> nav.open(eu.threedns.meshup.ui.nav.ChatThread(conversationId, t.root)) } },
                                                 ),
                                             )
                                         }
@@ -1556,6 +1670,8 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                     // „Heute“ wird um Mitternacht „Gestern“ (today); formatiert nur, wenn sich Tag oder Datum ändern.
                                     is ChatItem.Day -> CenterChip(remember(item.time, today) { Format.dayHeader(item.time, today) }, heading = true)
                                     is ChatItem.Unread -> UnreadDivider(item.count)
+                                    is ChatItem.ThreadHeader -> ThreadHeaderDivider(item.count)
+                                    ChatItem.ThreadRootMissing -> CenterChip(stringResource(R.string.thread_root_unavailable), system = true)
                                     ChatItem.Encryption -> if (isNetwork) {
                                         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                                             // Ganz oben: ältere Nachrichten werden geladen bzw. der Verlauf wird übertragen.
@@ -1609,7 +1725,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                     }
                 }
                 if (scheduled.isNotEmpty()) ScheduledChip(scheduled, thumbOf = vm::scheduledThumb) { scheduledSheet = true }
-                if (radioOpen && radioAvailable(conversation, peer?.blocked == true)) RadioPanel(conversationId) { radioOpen = false }
+                if (!inThread && radioOpen && radioAvailable(conversation, peer?.blocked == true)) RadioPanel(conversationId) { radioOpen = false }
                 when {
                     !isGroup && peer?.blocked == true -> BottomNotice(stringResource(R.string.chat_blocked_notice)) { vm.setBlocked(false) }
                     broadcastNotice != null -> BottomNotice(stringResource(broadcastNotice!!)) { nav.open(NewBroadcast(editId = conversationId)) }
@@ -1781,13 +1897,13 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                     val reply = replyTo?.message?.id
                                     replyTo = null
                                     scope.launch {
-                                        val sent = runCatching { container.stickers.send(conversationId, sticker.id, reply) }
+                                        val sent = runCatching { container.stickers.send(conversationId, sticker.id, reply, threadRoot) }
                                         if (sent.getOrNull() == null) {
                                             snackbar.showSnackbar(sent.exceptionOrNull()?.message ?: Strings.get(R.string.sticker_error_send))
                                         }
                                     }
                                 },
-                                onCreate = { uri -> nav.open(eu.threedns.meshup.ui.nav.StickerEditor(uri.toString(), conversationId, replyTo?.message?.id)) },
+                                onCreate = { uri -> nav.open(eu.threedns.meshup.ui.nav.StickerEditor(uri.toString(), conversationId, replyTo?.message?.id, threadRoot)) },
                                 onMessage = { text -> scope.launch { snackbar.showSnackbar(text) } },
                             )
                         } else {
@@ -1843,7 +1959,12 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                         contentColor = colors.onDateChip,
                         shape = CircleShape,
                     ) { Icon(Icons.Filled.KeyboardDoubleArrowDown, stringResource(R.string.chat_scroll_to_bottom)) }
-                    val unread = conversation?.unreadCount ?: 0
+                    // Nur, was hier ungelesen ist (data.Threads): in der Haupt-Timeline ohne die Thread-Antworten, im Thread seine.
+                    val unread = if (inThread) {
+                        threadsByRoot[threadRoot]?.unread ?: 0
+                    } else {
+                        ((conversation?.unreadCount ?: 0) - threadUnread).coerceAtLeast(0)
+                    }
                     if (unread > 0) {
                         Badge(containerColor = colors.unreadBadge, contentColor = colors.onUnreadBadge, modifier = Modifier.align(Alignment.TopEnd)) {
                             Text("$unread")
@@ -1886,7 +2007,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
             onSticker = if (!isNetwork || netCaps.images) {
                 { item ->
                     sendDialogs.closeMedia()
-                    nav.open(eu.threedns.meshup.ui.nav.StickerEditor(item.uri.toString(), conversationId, replyTo?.message?.id))
+                    nav.open(eu.threedns.meshup.ui.nav.StickerEditor(item.uri.toString(), conversationId, replyTo?.message?.id, threadRoot))
                 }
             } else {
                 null
@@ -1982,7 +2103,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
         val anonymous = anonymousName != null
         // Anonym nur Fotos; ein Netz, das keine Videos annimmt, ebenso.
         val imagesOnly = anonymous || (isNetwork && !netCaps.videos)
-        val cards = rememberCardAttach(conversationId)
+        val cards = rememberCardAttach(conversationId, threadRoot)
         // Die Kamera steht als erste Kachel vor den letzten Fotos und Videos.
         ChatAttachmentSheet(
             options = listOf(
@@ -2004,7 +2125,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                 // Netz-Chats (P7): Standort (der Live-Standort ist dort gesperrt, siehe SendLocationScreen), Umfragen ohne
                 // Laufzeit; Kontakt und Termin nur, wenn die Bridge sie senden kann (rich.v1).
                 AttachOption(stringResource(R.string.chat_location), AttachIcons.Location, AttachColors.Location) {
-                    nav.open(SendLocation(conversationId))
+                    nav.open(SendLocation(conversationId, threadRoot))
                 }.takeIf { !isNetwork || netCaps.location },
                 // Kontakt und Termin wie bei WhatsApp (siehe CardBubbles, ui.cards).
                 cards.contact.takeIf { !isNetwork || netCards },
@@ -2383,6 +2504,41 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
             onDismiss = { pinDialogFor = null },
         )
     }
+}
+
+/** Kopfleiste im Thread (data.Threads): „Thread“ mit dem Chatnamen darunter; ⋮ mit „Im Chat zeigen“, „Alle Threads“ und Suche. */
+@Composable
+private fun ThreadTopBar(chatTitle: String, onBack: () -> Unit, onShowInChat: () -> Unit, onAllThreads: () -> Unit, onSearch: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    TopAppBar(
+        navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.chat_back)) } },
+        title = {
+            Column {
+                Text(stringResource(R.string.thread_title), fontSize = 18.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                if (chatTitle.isNotEmpty()) {
+                    Text(
+                        chatTitle,
+                        fontSize = 13.sp,
+                        lineHeight = 16.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        },
+        actions = {
+            Box {
+                IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.chat_menu)) }
+                MeshDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text(stringResource(R.string.thread_show_in_chat)) }, onClick = { menu = false; onShowInChat() })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.threads_all)) }, onClick = { menu = false; onAllThreads() })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.chat_search)) }, onClick = { menu = false; onSearch() })
+                }
+            }
+        },
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+    )
 }
 
 @Composable

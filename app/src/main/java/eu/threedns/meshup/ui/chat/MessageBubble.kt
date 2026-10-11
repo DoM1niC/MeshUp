@@ -145,6 +145,7 @@ import eu.threedns.meshup.net.LinkFinder
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import eu.threedns.meshup.R
+import eu.threedns.meshup.data.db.quoteId
 
 internal val TailSize = 8.dp
 internal val BubbleRadius = 8.dp
@@ -414,6 +415,8 @@ data class BubbleActions(
     val selecting: Boolean = false,
     /** Uhr bzw. Häkchen an einer eigenen, noch nicht zugestellten Nachricht antippen: warum; null = nicht antippbar. */
     val onPending: (() -> Unit)? = null,
+    /** Thread-Zusammenfassung unter der Wurzel antippen: den Thread öffnen (data.Threads). */
+    val onThread: () -> Unit = {},
 )
 
 @Composable
@@ -470,6 +473,10 @@ fun MessageItem(
     videoNotes: VideoNotePlayback? = null,
     /** Erwähnungen in Gruppen hervorheben und antippbar machen; null = keine (Einzelchats). */
     mentions: MentionLookup? = null,
+    /** Wurzel eines Threads (data.Threads): die Zusammenfassung darunter wie bei Element, mit Bild und Name der letzten Antwort. */
+    thread: eu.threedns.meshup.data.db.ThreadSummaryRow? = null,
+    threadAvatar: String? = null,
+    threadSender: String? = null,
 ) {
     val m = row.message
     // Erwähnungen: Text mit den Namen, unter denen ich die Personen kenne, samt Bereichen; null = wie gesendet.
@@ -648,6 +655,16 @@ fun MessageItem(
                             .padding(horizontal = 14.dp),
                     )
                 }
+                if (thread != null) {
+                    ThreadSummaryChip(
+                        thread,
+                        sender = threadSender.orEmpty(),
+                        avatarPath = threadAvatar,
+                        outgoing = m.outgoing,
+                        onClick = if (actions.selecting) actions.onClick else actions.onThread,
+                        modifier = Modifier.padding(start = if (m.outgoing) 0.dp else TailSize, end = if (m.outgoing) TailSize else 0.dp, bottom = 2.dp),
+                    )
+                }
             }
             if (forward != null && !m.outgoing) ForwardShortcut(forward, Modifier.align(Alignment.CenterVertically))
         }
@@ -701,7 +718,7 @@ private fun forwardShortcut(row: MessageRow, file: FileStatus?): Boolean {
 private fun bigEmojiAllowed(row: MessageRow): Boolean {
     val m = row.message
     // Status-Antworten (storyId) zeigen ihr Status-Zitat in der Blase – auch eine reine Emoji-Reaktion auf einen Status.
-    return m.kind == MessageKind.TEXT && !m.deleted && m.replyToId == null && m.storyId == null && !m.forwarded && m.linkUrl == null
+    return m.kind == MessageKind.TEXT && !m.deleted && m.quoteId == null && m.storyId == null && !m.forwarded && m.linkUrl == null
 }
 
 @Composable
@@ -833,7 +850,7 @@ private fun Bubble(
                     )
                 }
                 if (m.forwarded && !m.deleted) ForwardedLabel()
-                if (m.replyToId != null && !m.deleted) {
+                if (m.quoteId != null && !m.deleted) {
                     Quote(row, myKey, outgoing, actions.onQuote)
                 }
                 if (m.storyId != null && !m.deleted && m.kind != MessageKind.STORY) {

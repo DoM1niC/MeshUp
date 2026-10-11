@@ -693,9 +693,13 @@ class IncomingHandler(
             repo.ensureDirectConversation(senderKey)
         }
 
+        // Thread (data.Threads): Wurzel in diesem Chat, nie verschachtelt; nie an einer Antwort auf einen Status.
+        val thread = Threads.incoming(m.thread, m.id, story = m.storyId != null)
+            ?.let { root -> Threads.normalize(root, messages.get(root)?.takeIf { it.conversationId == conv.id }) }
         // Chat offen: keine Benachrichtigung. Steht man dort unten in der Liste, gilt sie gleich als gelesen – gespeichert wird
-        // sie trotzdem erst ungelesen (ohne Zähler), damit markRead sie findet und dem Absender bestätigt (LiveRead).
-        val arrival = liveRead.arrival(conv.id)
+        // sie trotzdem erst ungelesen (ohne Zähler), damit markRead sie findet und dem Absender bestätigt (LiveRead). Eine
+        // Thread-Nachricht nur im offenen Thread, eine der Haupt-Timeline nur dort.
+        val arrival = liveRead.arrival(conv.id, thread)
         // Große Datei: Manifest übernehmen. In anonymen Gruppen kein automatischer Download —
         // die Blöcke liefen über Verbindungen mit der Hauptidentität.
         val fileId = m.file?.let { offer ->
@@ -818,6 +822,8 @@ class IncomingHandler(
             // Gemeint bin ich unter der Identität, mit der ich in dieser Gruppe auftrete – auf jedem eigenen Gerät gleich.
             mentionsMe = repo.mentionsMe(conv, mentions),
             sticker = sticker?.let(Stickers::encode),
+            threadRootId = thread,
+            replyFallback = Threads.fallback(m.replyFallback, m.replyTo, thread),
         )
         if (entity.text == null && mediaPath == null && fileId == null && location == null) return false
         var stored = entity
@@ -860,7 +866,7 @@ class IncomingHandler(
         when (arrival) {
             // Mitgelesen: gleich gelesen und gebündelt bestätigt – auch an die anderen eigenen Geräte (markRead).
             LiveRead.Arrival.READ -> {
-                if (!stored.read) liveRead.readSoon(conv.id)
+                if (!stored.read) liveRead.readSoon(conv.id, thread)
                 return false
             }
             // Offen, aber man liest weiter oben: ungelesen ohne Benachrichtigung, bis man wieder unten ist (ChatViewModel).

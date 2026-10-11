@@ -56,6 +56,12 @@ data class NetCaps(
      * „unban“ gar nicht (mautrix kennt die Aktion nicht), geht Entbannen mit.
      */
     val memberActions: Set<String> = emptySet(),
+    /**
+     * Threads wie Matrix m.thread („thread“ der RoomFeatures ab Stufe 1, data.Threads): Nur dann bietet die App „Im Thread
+     * antworten“ an. Ohne Angabe nicht – auch ganz ohne Fähigkeiten, denn eine ältere Bridge reicht Threads nicht weiter. Kommen
+     * trotzdem Nachrichten mit Thread herein, zeigt die App sie als Thread (die Daten gewinnen).
+     */
+    val thread: Boolean = false,
 ) {
     fun canEdit(sentAt: Long, now: Long = System.currentTimeMillis()): Boolean = editBlock(sentAt, now) == null
 
@@ -111,6 +117,7 @@ data class NetCaps(
         "voice" to voice,
         "files" to documents,
         "typing" to typing,
+        "thread" to thread,
     )
 
     companion object {
@@ -164,6 +171,7 @@ data class NetCaps(
                 pollOptionMaxLength = o.int("poll_option_max_length")?.takeIf { it > 0 } ?: DEFAULT_POLL_OPTION_LENGTH,
                 files = fileTypes(o["file"] as? JsonObject),
                 memberActions = memberActions(o["member_actions"] as? JsonObject),
+                thread = o.level("thread") ?: false,
             )
         }
 

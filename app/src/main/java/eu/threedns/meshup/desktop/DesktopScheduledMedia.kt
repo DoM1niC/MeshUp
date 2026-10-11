@@ -45,7 +45,10 @@ internal object DesktopScheduledMedia {
                     "thumbId" to thumbId,
                 )
             },
-        )
+        ).let { json ->
+            // Stufe 36: im Thread geplant (Wurzel, data.Threads); sonst fehlt das Feld.
+            s.threadRootId?.let { JsonObject(json + ("thread" to JsonPrimitive(it))) } ?: json
+        }
     }
 
     /** `captions` aus „scheduledEdit“ (je Teil; null = bleibt); null = keine Angabe. */

@@ -17,6 +17,8 @@ data class ExportRow(
     val fileMime: String?,
     val fileSize: Long?,
     val fileReady: Boolean?,
+    /** Thread-Antwort (data.Threads): Text der Wurzel für „(im Thread „…“)“ – nicht, wenn sie gelöscht bzw. „Einmal ansehen“ ist. */
+    val threadRootText: String? = null,
 )
 
 /**
@@ -128,12 +130,14 @@ internal const val EXPORT_PAGE = """
     SELECT m.*,
       COALESCE(sc.alias, NULLIF(sc.name, ''), NULLIF(gm.name, ''), xc.name) AS senderName,
       NULLIF(gm.name, '') AS memberName,
-      f.name AS fileName, f.mime AS fileMime, f.size AS fileSize, (f.complete = 1 OR f.own = 1) AS fileReady
+      f.name AS fileName, f.mime AS fileMime, f.size AS fileSize, (f.complete = 1 OR f.own = 1) AS fileReady,
+      CASE WHEN tr.deleted = 0 AND tr.viewOnce = 0 THEN tr.text END AS threadRootText
     FROM messages m
     LEFT JOIN contacts sc ON sc.`key` = m.senderKey
     LEFT JOIN group_members gm ON gm.groupId = m.conversationId AND gm.memberKey = m.senderKey
     LEFT JOIN ext_contacts xc ON xc.id = m.senderKey
     LEFT JOIN files f ON f.fileId = m.fileId
+    LEFT JOIN messages tr ON tr.id = m.threadRootId AND tr.conversationId = m.conversationId
     WHERE m.conversationId = :conversationId AND m.timestamp >= :afterTime AND (m.timestamp > :afterTime OR m.id > :afterId)
       AND (+m.expiresAt = 0 OR +m.expiresAt > :now)
     ORDER BY m.timestamp, m.id

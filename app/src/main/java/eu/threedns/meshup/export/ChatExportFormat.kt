@@ -90,6 +90,19 @@ object ChatExportFormat {
         return if (m.editedAt > 0) main + " " + texts.get(R.string.export_edited) else main
     }
 
+    /** So viele Zeichen der Wurzel nennt [threadMark]. */
+    const val THREAD_ROOT_PREVIEW = 40
+
+    /**
+     * Thread-Antwort (data.Threads) – im Export chronologisch zwischen den anderen Nachrichten, davor erkennbar markiert:
+     * „(im Thread „Wurzeltext…“)“, die Wurzel gekürzt und einzeilig; ohne Text (Foto, gelöscht, unbekannt) nur „(im Thread)“.
+     */
+    fun threadMark(rootText: String?, texts: TextSource): String {
+        val preview = rootText?.replace(Regex("\\s+"), " ")?.trim()?.takeIf { it.isNotEmpty() }
+            ?.let { if (it.length > THREAD_ROOT_PREVIEW) it.take(THREAD_ROOT_PREVIEW).trimEnd() + "…" else it }
+        return if (preview != null) texts.get(R.string.export_in_thread, preview) else texts.get(R.string.export_in_thread_plain)
+    }
+
     /** Zeile eines Mediums: beigelegt, nicht auf dem Gerät oder ausgeschlossen – bei Dateien mit ihrem Namen davor. */
     private fun media(extras: ExportExtras, name: String?, texts: TextSource): String {
         extras.attached?.let { return texts.get(R.string.export_attached, it) }

@@ -161,7 +161,7 @@ fun MediaReplyBar(viewer: ViewerMessage, onReplied: () -> Unit, modifier: Modifi
         val t = typing.finish().trim()
         typing.set("")
         scope.launch {
-            repo.sendText(m.conversationId, t, replyTo = m.id)
+            repo.sendText(m.conversationId, t, replyTo = m.id, thread = m.threadRootId)
             onReplied()
         }
     }

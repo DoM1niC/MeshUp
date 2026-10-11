@@ -9,6 +9,8 @@ import eu.threedns.meshup.cards.Cards
 import eu.threedns.meshup.data.ChatRepository
 import eu.threedns.meshup.data.IncomingHandler
 import eu.threedns.meshup.data.LiveRead
+import eu.threedns.meshup.data.Threads
+import eu.threedns.meshup.data.Timeline
 import eu.threedns.meshup.data.MediaFiles
 import eu.threedns.meshup.data.Outbox
 import eu.threedns.meshup.data.NetStatusSink
@@ -966,8 +968,13 @@ class Networks(
         // von einem anderen eigenen Gerät) – dann zeigt die Blase das Status-Zitat statt eines Zitats.
         val story = m.replyTo?.let { stories.byNetEvent(it) }
         val fromMe = sender == myKey
-        // Wie in MeshUp-Chats (LiveRead): Mitgelesenes erst ungelesen (ohne Zähler) speichern, damit markRead es bestätigt.
-        val arrival = liveRead.arrival(conv.id)
+        // Thread (Bridge-Link 1.17, thread.v1, data.Threads): Ereignis-ID der Wurzel → lokale ID; keine verschachtelten Threads.
+        // Kommt sie, zeigt die App den Thread – auch ohne caps.thread (die Daten gewinnen).
+        val thread = Threads.incoming(m.thread, ev.eventId, story = story != null)?.let { root -> Threads.normalize(root, find(root)) }
+        val reply = if (story != null) null else m.replyTo?.let { find(it)?.id ?: it }
+        // Wie in MeshUp-Chats (LiveRead): Mitgelesenes erst ungelesen (ohne Zähler) speichern, damit markRead es bestätigt –
+        // im offenen Thread bzw. in der offenen Haupt-Timeline.
+        val arrival = liveRead.arrival(conv.id, thread)
         val read = fromMe || backfill
         // Album aus dem Netz (Bridge-Link 1.8, album.v1): nur Fotos und Videos; spätere Teile reihen sich neben die
         // schon empfangenen desselben Absenders ein.
@@ -1006,7 +1013,7 @@ class Networks(
             waveform = if (voice || voiceFile) m.waveform?.take(WAVEFORM_MAX)?.toByteArray() else null,
             // Eigene Sprachnachrichten (vom Handy im Netz bzw. aus dem Verlauf) gelten als gehört.
             played = fromMe || backfill,
-            replyToId = if (story != null) null else m.replyTo?.let { find(it)?.id ?: it },
+            replyToId = reply,
             storyId = story?.id,
             timestamp = timestamp,
             sentAt = ev.at.takeIf { it > 0 } ?: timestamp,
@@ -1034,6 +1041,8 @@ class Networks(
             // Ich bin gemeint (mein Konto bzw. „@alle“) – auf jedem eigenen Gerät gleich, die Bridge nennt sie alle gleich.
             mentionsMe = !fromMe && repo.mentionsMe(conv, spans),
             sticker = sticker?.let(eu.threedns.meshup.data.Stickers::encode),
+            threadRootId = thread,
+            replyFallback = Threads.fallback(m.replyFallback, reply, thread),
         )
         var inserted = false
         db.withWriteTransaction {
@@ -1056,7 +1065,7 @@ class Networks(
         if (fromMe) return
         when {
             // Mitgelesen: gleich gelesen – „gelesen bis …“ (NetRead) gebündelt an die Bridge, sofern Lesebestätigungen an sind.
-            !backfill && arrival == LiveRead.Arrival.READ -> liveRead.readSoon(conv.id)
+            !backfill && arrival == LiveRead.Arrival.READ -> liveRead.readSoon(conv.id, thread)
             // Offen, aber man liest weiter oben: ungelesen ohne Benachrichtigung.
             !backfill && arrival == LiveRead.Arrival.SILENT -> Unit
             !quiet -> notifier.notifyConversation(conv.id)
@@ -1230,8 +1239,8 @@ class Networks(
         }
         val m = find(r.upTo)?.takeIf { it.conversationId == conv.id } ?: return
         if (NetIds.isOwner(r.reader, b.remoteOwner) || r.reader == "self") {
-            // Auf einem anderen eigenen Gerät (bzw. im Netz) gelesen.
-            markIncomingRead(conv, m.timestamp)
+            // Auf einem anderen eigenen Gerät (bzw. im Netz) gelesen – bis zu dieser Nachricht in ihrer Timeline (data.Threads).
+            markIncomingRead(conv, m.timestamp, m.threadRootId)
         } else if (r.delivered) {
             net.advance(m.id, MessageStatus.DELIVERED)
             recordReceipt(b, conv, r, m, delivered = true)
@@ -1296,8 +1305,13 @@ class Networks(
         }
     }
 
-    private suspend fun markIncomingRead(conv: ConversationEntity, upTo: Long) {
-        if (net.markReadUpTo(conv.id, upTo) == 0) return
+    /**
+     * Eingegangene bis [upTo] gelesen – in der Timeline der gemeldeten Nachricht: [thread] null = Haupt-Timeline, sonst dieser
+     * Thread (wie Matrix-Lesebestätigungen je Thread). Ein Netz ohne Threads meldet immer die Haupt-Timeline.
+     */
+    private suspend fun markIncomingRead(conv: ConversationEntity, upTo: Long, thread: String? = null) {
+        val marked = if (thread == null) net.markReadUpToInMain(conv.id, upTo) else net.markReadUpToInThread(conv.id, thread, upTo)
+        if (marked == 0) return
         conversations.recountUnread(conv.id)
         notifier.notifyConversation(conv.id)
     }
@@ -1352,8 +1366,13 @@ class Networks(
         val sent = messages.get(old)
         db.withWriteTransaction {
             net.rekeyMessage(old, new)
-            // Antworten nur im Chat der Sendung und ab ihrer Zeit (über den Index statt durch alle Nachrichten).
-            if (sent != null) net.rekeyReplies(old, new, sent.conversationId, sent.timestamp)
+            // Antworten nur im Chat der Sendung und ab ihrer Zeit (über den Index statt durch alle Nachrichten) – ebenso die
+            // Nachrichten in ihrem Thread (data.Threads).
+            if (sent != null) {
+                net.rekeyReplies(old, new, sent.conversationId, sent.timestamp)
+                net.rekeyThreads(old, new, sent.conversationId, sent.timestamp)
+            }
+            net.rekeyScheduledThreads(old, new)
             net.rekeyLast(old, new)
             net.rekeyReactions(old, new)
             net.deleteReactionsOf(old)
@@ -1387,6 +1406,8 @@ class Networks(
         link: LinkPreviewInfo? = null,
         latePreview: Boolean = false,
         mentions: List<Mention> = emptyList(),
+        /** Thread (data.Threads, ChatRepository.threadLink): Wurzel und ob [replyTo] nur der Rückfall ist; null = kein Thread. */
+        thread: Threads.Link? = null,
     ): String? {
         val bridge = conv.bridgeKey ?: return null
         val chat = conv.remoteChatId ?: return null
@@ -1396,7 +1417,9 @@ class Networks(
         if (body.isEmpty()) return null
         val txn = id ?: UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
-        val reply = replyTo?.takeIf { caps.reply && story == null }
+        // Im Thread (nur mit caps.thread, siehe ChatRepository.threadsAllowed) geht das Antwortziel immer mit: echt oder als Rückfall.
+        val inThread = thread?.takeIf { story == null }
+        val reply = replyTo?.takeIf { (caps.reply || inThread != null) && story == null }
         // Nur für den ersten Link im Text und nur, wenn die Bridge Vorschauen weiterreicht.
         val url = if (story == null && canSendPreviews(bridge)) firstUrl(body) else null
         val ready = link?.takeIf { url != null && it.url == url }
@@ -1418,13 +1441,24 @@ class Networks(
             linkDescription = ready?.description,
             linkImagePath = ready?.image?.let { media.saveLinkImage(txn, it) },
             mentions = Mentions.encode(spans),
+            threadRootId = inThread?.root,
+            replyFallback = Threads.fallback(inThread?.fallback == true, reply, inThread?.root),
         )
         db.withWriteTransaction {
             messages.insertIgnore(m)
             conversations.setLast(conv.id, txn, now)
             if (!keepDraft) conversations.setDraft(conv.id, null)
         }
-        val payload = Payload.Message(id = txn, sentAt = now, text = body, replyTo = story?.netEventId ?: reply, link = ready, mentions = toNet(conv, spans))
+        val payload = Payload.Message(
+            id = txn,
+            sentAt = now,
+            text = body,
+            replyTo = story?.netEventId ?: reply,
+            link = ready,
+            mentions = toNet(conv, spans),
+            thread = m.threadRootId,
+            replyFallback = m.replyFallback,
+        )
         val wait = url.takeIf { ready == null && latePreview && settings.settings.value.linkPreviews }
         if (wait == null) {
             if (!sendNet(bridge, chat, txn, payload)) messages.setStatus(txn, MessageStatus.FAILED)
@@ -1463,7 +1497,17 @@ class Networks(
         // Die Vorschau geht beim neuen Versuch wieder mit.
         val link = m.linkUrl?.takeIf { canSendPreviews(bridge) }?.let { LinkPreviewInfo(it, m.linkTitle, m.linkDescription, media.read(m.linkImagePath)) }
         val mentions = toNet(conv, Mentions.decode(m.mentions))
-        val ok = sendNet(bridge, chat, txn, Payload.Message(id = txn, sentAt = m.sentAt, text = m.text, replyTo = replyTo, link = link, mentions = mentions))
+        val payload = Payload.Message(
+            id = txn,
+            sentAt = m.sentAt,
+            text = m.text,
+            replyTo = replyTo,
+            link = link,
+            mentions = mentions,
+            thread = m.threadRootId,
+            replyFallback = Threads.fallback(m.replyFallback, replyTo, m.threadRootId),
+        )
+        val ok = sendNet(bridge, chat, txn, payload)
         if (!ok) messages.setStatus(m.id, MessageStatus.FAILED)
         return ok
     }
@@ -1553,15 +1597,28 @@ class Networks(
         if (unconfirmed.isNotEmpty()) Log.d(TAG, "${unconfirmed.size} unbestätigte Sendung(en) nur hier gelöscht")
     }
 
-    /** Gelesen bis zur neuesten eingegangenen Nachricht – an die Bridge (sie spiegelt es an die anderen eigenen Geräte). */
-    suspend fun markRead(conv: ConversationEntity, unread: List<MessageEntity>) {
+    /**
+     * Gelesen bis zur neuesten eingegangenen Nachricht – an die Bridge (sie spiegelt es an die anderen eigenen Geräte). Je
+     * Timeline wie Matrix-Lesebestätigungen je Thread (data.Threads): die Haupt-Timeline bis zu ihrer neuesten, ein Thread bis
+     * zu seiner; der ganze Chat ([Timeline.All]) meldet beides – die Haupt-Timeline und jeden Thread mit Gelesenem.
+     */
+    suspend fun markRead(conv: ConversationEntity, unread: List<MessageEntity>, timeline: Timeline = Timeline.All) {
         if (unread.isEmpty()) return
         notifier.notifyConversation(conv.id)
         if (!settings.settings.value.readReceipts) return
         val bridge = conv.bridgeKey ?: return
         val chat = conv.remoteChatId ?: return
-        val newest = net.newestIncoming(conv.id) ?: return
-        send(bridge, Payload.NetRead(chat, newest.id, System.currentTimeMillis()))
+        val newest = when (timeline) {
+            Timeline.Main -> listOfNotNull(net.newestIncomingInMain(conv.id))
+            is Timeline.Thread -> listOfNotNull(net.newestIncomingInThread(conv.id, timeline.root))
+            Timeline.All -> {
+                val threads = unread.mapNotNull { it.threadRootId }.distinct()
+                val main = net.newestIncomingInMain(conv.id)?.takeIf { unread.any { m -> m.threadRootId == null } }
+                (listOfNotNull(main) + threads.mapNotNull { net.newestIncomingInThread(conv.id, it) }).ifEmpty { listOfNotNull(net.newestIncoming(conv.id)) }
+            }
+        }
+        val now = System.currentTimeMillis()
+        for (m in newest.distinctBy { it.id }) send(bridge, Payload.NetRead(chat, m.id, now))
     }
 
     /** „tippt …“ bzw. „nimmt auf …“ in einem Netz-Chat – nur über eine bestehende Verbindung zur Bridge. */

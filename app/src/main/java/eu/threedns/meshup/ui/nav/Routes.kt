@@ -28,6 +28,17 @@ data class Chat(
 ) : NavKey
 
 /**
+ * Thread im Chat (data.Threads, wie bei Element): Unterchat mit der Wurzel [root] oben – dieselbe Timeline und Eingabe wie im
+ * Chat (ui.chat.ChatScreen mit threadRoot). [jumpTo] = dort zu dieser Nachricht springen.
+ */
+@Serializable
+data class ChatThread(val conversationId: String, val root: String, val jumpTo: String? = null) : NavKey
+
+/** „Threads“ eines Chats (ui.chat.ThreadsScreen): alle bzw. meine, neueste Aktivität zuerst. */
+@Serializable
+data class ChatThreads(val conversationId: String) : NavKey
+
+/**
  * „Teilen mit …“: an MeshUp Geteiltes ([session] im ShareInbox) an Chats oder als Status senden.
  * [status] geht gleich in den Status-Editor („Als Status teilen“), [target] gleich in diesen Chat
  * (Direct Share aus dem Teilen-Menü von Android).
@@ -104,17 +115,17 @@ data class Forward(val messageIds: List<String>, val from: String? = null) : Nav
 @Serializable
 data class LocationView(val messageId: String? = null) : NavKey
 
-/** „Standort senden": aktueller Standort oder Live-Standort für [conversationId]. */
+/** „Standort senden": aktueller Standort oder Live-Standort für [conversationId] – mit [thread] in diesen Thread. */
 @Serializable
-data class SendLocation(val conversationId: String) : NavKey
+data class SendLocation(val conversationId: String, val thread: String? = null) : NavKey
 
-/** „Kontakt senden“: Kontakte aus dem Adressbuch als Visitenkarte an [conversationId]. */
+/** „Kontakt senden“: Kontakte aus dem Adressbuch als Visitenkarte an [conversationId] (mit [thread] in diesen Thread). */
 @Serializable
-data class ShareContacts(val conversationId: String) : NavKey
+data class ShareContacts(val conversationId: String, val thread: String? = null) : NavKey
 
-/** „Termin senden“: ein kommender Termin aus dem Kalender als Termin-Karte an [conversationId]. */
+/** „Termin senden“: ein kommender Termin aus dem Kalender als Termin-Karte an [conversationId] (mit [thread] in diesen Thread). */
 @Serializable
-data class ShareEvent(val conversationId: String) : NavKey
+data class ShareEvent(val conversationId: String, val thread: String? = null) : NavKey
 
 @Serializable
 data object Privacy : NavKey
@@ -221,10 +232,10 @@ data class TextStory(val text: String = "") : NavKey
 
 /**
  * „Sticker erstellen“ aus dem Bild [uri] (Galerie, Kamera, Foto aus dem Chat): Motiv freistellen, zuschneiden, nacharbeiten.
- * [conversationId]: aus einem Chat geöffnet – dann auch „Senden“ (als Antwort auf [replyTo]).
+ * [conversationId]: aus einem Chat geöffnet – dann auch „Senden“ (als Antwort auf [replyTo], mit [thread] in diesen Thread).
  */
 @Serializable
-data class StickerEditor(val uri: String, val conversationId: String? = null, val replyTo: String? = null) : NavKey
+data class StickerEditor(val uri: String, val conversationId: String? = null, val replyTo: String? = null, val thread: String? = null) : NavKey
 
 /** Wer meinen Status sieht. */
 @Serializable
@@ -275,6 +286,27 @@ class Navigator(val backStack: NavBackStack<NavKey>, private val onExit: () -> U
     fun openChat(conversationId: String, jumpTo: String? = null, callBack: Long = 0L) {
         while (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
         backStack.add(Chat(conversationId, jumpTo = jumpTo, callBack = callBack))
+    }
+
+    /**
+     * In einen Thread springen (Benachrichtigung, Suche, markierte Nachrichten): alles über der Startseite verwerfen, darunter der
+     * Chat – „zurück“ führt in ihn –, darauf der Thread mit [root], dort bei [jumpTo].
+     */
+    fun openThread(conversationId: String, root: String, jumpTo: String? = null) {
+        while (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
+        backStack.add(Chat(conversationId))
+        backStack.add(ChatThread(conversationId, root, jumpTo))
+    }
+
+    /**
+     * Aus einem Thread „Im Chat zeigen“ (bzw. ein Sprung aus ihm in die Haupt-Timeline): Threads und Thread-Liste dieses Chats
+     * oben und der Chat darunter machen Platz, dann der Chat neu – dort bei [messageId].
+     */
+    fun showInChat(conversationId: String, messageId: String) {
+        fun ours(key: NavKey?) = key is ChatThread && key.conversationId == conversationId || key is ChatThreads && key.conversationId == conversationId
+        while (backStack.size > 1 && ours(backStack.lastOrNull())) backStack.removeAt(backStack.lastIndex)
+        if (backStack.size > 1 && (backStack.lastOrNull() as? Chat)?.conversationId == conversationId) backStack.removeAt(backStack.lastIndex)
+        backStack.add(Chat(conversationId, jumpTo = messageId))
     }
 }
 

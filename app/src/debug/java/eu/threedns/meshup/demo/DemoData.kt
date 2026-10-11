@@ -271,6 +271,47 @@ class DemoData(private val c: AppContainer) {
         Log.i(TAG, "Sprachbeispiel angelegt: lena=$lena hiking=$hiking")
     }
 
+    /**
+     * Threads (data.Threads) in den Wanderfreunden: an Sophies „Treffpunkt für Samstag 📍“ vier Antworten (zwei davon ungelesen,
+     * eine echte Antwort im Thread), an Jonas' „Wer kommt am Samstag mit?“ eine eigene. Zeigt die Zusammenfassung unter der
+     * Wurzel, die Thread-Ansicht und „Threads“ im Menü. Braucht die Demodaten.
+     */
+    suspend fun threadSample(lang: String) {
+        de = !lang.startsWith("en")
+        people.forEach { keys[it.slot] = demoKey(it.slot) }
+        val g = demoGroup("hiking")
+        // Wurzeln wie in [hiking] angelegt: 4. Nachricht (Treffpunkt) und 8. (Abstimmung).
+        val meeting = demoId("msg/$g/4")
+        val vote = demoId("msg/$g/8")
+        if (db.messages().get(meeting) == null || db.messages().get(vote) == null) {
+            Log.w(TAG, "Threadbeispiel: erst Demodaten anlegen")
+            return
+        }
+        counters[g] = 950
+        // Zeiten wie in [seed]: „heute 9:41“ als Bezug.
+        val now = System.currentTimeMillis()
+        nine41 = Calendar.getInstance().apply {
+            timeInMillis = now
+            set(Calendar.HOUR_OF_DAY, 9)
+            set(Calendar.MINUTE, 41)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        reference = minOf(now, nine41)
+        val keys = listOf("lena", "jonas", "sophie", "mehmet", "clara").map { key(it) }
+        fun inThread(root: String, reply: String, fallback: Boolean): (MessageEntity) -> MessageEntity = { it.copy(threadRootId = root, replyToId = reply, replyFallback = fallback) }
+        val m1 = message(g, key("mehmet"), at(1, 18, 45), text = tr("Parken wir am Wanderparkplatz oder im Ort?", "Do we park at the trailhead or in town?"), fill = inThread(meeting, meeting, true))
+        val m2 = message(g, null, at(1, 18, 52), text = tr("Am Wanderparkplatz – der ist kostenlos 👍", "At the trailhead – it's free 👍"), recipients = keys, fill = inThread(meeting, m1, false))
+        react(m2, key("mehmet"), "👍", at(1, 18, 53))
+        val m3 = message(g, key("lena"), at(0, 9, 40), text = tr("Ich nehme Clara mit, wir sind um 7:20 da 🚗", "I'll give Clara a lift, we'll be there at 7:20 🚗"), read = false, fill = inThread(meeting, m2, true))
+        message(g, key("clara"), at(0, 9, 42), text = tr("Danke, Lena! 🙏", "Thanks, Lena! 🙏"), read = false, fill = inThread(meeting, m3, true))
+        message(g, null, at(0, 9, 12), text = tr("Herzogstand hat meine Stimme – die Aussicht ist der Hammer", "Eagle Ridge gets my vote – the view is stunning"), recipients = keys, fill = inThread(vote, vote, true))
+        finish(g)
+        // Benachrichtigung mit den ungelesenen Thread-Nachrichten („🧵“, Antippen öffnet den Thread).
+        c.notifier.notifyConversation(g)
+        Log.i(TAG, "Threadbeispiel angelegt: hiking=$g meeting=$meeting vote=$vote")
+    }
+
     /** Merkdatei: die zweite Instanz der letzten Runde – ihr Chat gehört zu den Demodaten. */
     private val peerFile = media.stateFile("demo-peer")
 

@@ -90,7 +90,7 @@ import java.time.ZoneOffset
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun ShareEventScreen(conversationId: String) {
+fun ShareEventScreen(conversationId: String, thread: String? = null) {
     val context = LocalContext.current
     val activity = LocalActivity.current
     val nav = LocalNavigator.current
@@ -146,7 +146,7 @@ fun ShareEventScreen(conversationId: String) {
                     Toast.makeText(context, context.getString(R.string.card_too_large), Toast.LENGTH_LONG).show()
                 } else {
                     container.appScope.launch {
-                        val id = container.repository.sendCard(conversationId, prepared)
+                        val id = container.repository.sendCard(conversationId, prepared, thread = thread)
                         if (id == null) withContext(Dispatchers.Main) { Toast.makeText(context, context.getString(R.string.card_send_failed), Toast.LENGTH_SHORT).show() }
                     }
                     nav.back()

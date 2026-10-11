@@ -74,6 +74,9 @@ object GapItems {
             played = item.outgoing || item.played,
             fileId = if (deleted || item.viewOnce) null else fileId,
             replyToId = item.replyTo?.takeIf { MESSAGE_ID.matches(it) },
+            // Thread (data.Threads): wie beim Empfang geprüft – die Wurzel ist eine Nachrichten-ID, nie die Nachricht selbst.
+            threadRootId = threadOf(item),
+            replyFallback = eu.threedns.meshup.data.Threads.fallback(item.replyFallback, item.replyTo?.takeIf { MESSAGE_ID.matches(it) }, threadOf(item)),
             timestamp = item.timestamp.coerceIn(1, now),
             sentAt = item.sentAt.coerceAtLeast(1),
             status = if (item.outgoing) item.status.coerceIn(MessageStatus.PENDING, MessageStatus.FAILED) else MessageStatus.DELIVERED,
@@ -113,6 +116,11 @@ object GapItems {
             },
         )
     }
+
+    /** Thread einer gelieferten Nachricht (MessageEntity.threadRootId): eine gültige ID, nicht sie selbst; sonst Haupt-Timeline. */
+    private fun threadOf(item: GapItem): String? =
+        eu.threedns.meshup.data.Threads.incoming(item.thread, item.id, story = item.storyId != null && item.kind != MessageKind.STORY)
+            ?.takeIf { MESSAGE_ID.matches(it) }
 
     /**
      * Was eine Lieferung an der vorhandenen Nachricht [local] ändert – nur Zuwachs: [delete] (für alle gelöscht), [edit]

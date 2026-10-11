@@ -289,6 +289,10 @@ class OwnSync(
             messages.albumMember(conv.id, a.id, self)?.let { it.timestamp - it.albumIndex + a.index }
         } ?: sentAt
         val recipients = recipientsOf(conv)
+        // Thread (data.Threads) wie beim sendenden Gerät – die Wurzel in diesem Chat, nie verschachtelt.
+        val thread = Threads.incoming(m.thread, m.id, story = m.storyId != null)
+            ?.let { root -> Threads.normalize(root, messages.get(root)?.takeIf { it.conversationId == conv.id }) }
+        val reply = m.replyTo?.takeIf { MESSAGE_ID.matches(it.substringBefore('~')) }
         val entity = MessageEntity(
             id = m.id,
             conversationId = conv.id,
@@ -313,7 +317,7 @@ class OwnSync(
             fileId = fileId,
             waveform = if (voice || voiceFile) m.waveform?.take(WAVEFORM_MAX)?.toByteArray() else null,
             played = true,
-            replyToId = m.replyTo?.takeIf { MESSAGE_ID.matches(it.substringBefore('~')) },
+            replyToId = reply,
             timestamp = timestamp,
             sentAt = sentAt,
             status = if (recipients.isEmpty()) MessageStatus.READ else MessageStatus.PENDING,
@@ -345,6 +349,8 @@ class OwnSync(
                 if (m.groupId != null && card == null && pollOptions == null && sharedStory == null && sticker == null) eu.threedns.meshup.util.Mentions.clean(m.mentions, m.text?.take(ChatRepository.MAX_TEXT)) else emptyList(),
             ),
             sticker = sticker?.let(Stickers::encode),
+            threadRootId = thread,
+            replyFallback = Threads.fallback(m.replyFallback, reply, thread),
         )
         var inserted = false
         db.withWriteTransaction {

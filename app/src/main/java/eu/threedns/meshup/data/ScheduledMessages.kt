@@ -79,15 +79,23 @@ class ScheduledMessages(
 
     /**
      * Nachricht planen; null = leer, Chat unbekannt oder Zeitpunkt ungültig (vorbei bzw. mehr als ein Jahr hin). [mentions] =
-     * Erwähnungen im Text (gehen zum Zeitpunkt mit).
+     * Erwähnungen im Text (gehen zum Zeitpunkt mit); [thread] = im Thread mit dieser Wurzel (data.Threads), [replyTo] ist dann eine
+     * echte Antwort darin.
      */
-    suspend fun schedule(conversationId: String, text: String, replyTo: String?, at: Long, mentions: List<Mention> = emptyList()): String? {
+    suspend fun schedule(
+        conversationId: String,
+        text: String,
+        replyTo: String?,
+        at: Long,
+        mentions: List<Mention> = emptyList(),
+        thread: String? = null,
+    ): String? {
         val now = System.currentTimeMillis()
         val (body, spans) = Mentions.trimmed(text, mentions, ChatRepository.MAX_TEXT)
         val clean = body.takeIf { it.isNotEmpty() } ?: return null
         if (!Scheduling.isValid(at, now) || repo.getConversation(conversationId) == null) return null
         val id = UUID.randomUUID().toString()
-        dao.upsert(ScheduledMessageEntity(id, conversationId, clean, replyTo, at, now, Mentions.encode(spans)))
+        dao.upsert(ScheduledMessageEntity(id, conversationId, clean, replyTo, at, now, Mentions.encode(spans), threadRootId = thread))
         arm()
         return id
     }
@@ -105,13 +113,14 @@ class ScheduledMessages(
         viewOnce: Boolean,
         replyTo: String?,
         at: Long,
+        thread: String? = null,
         onProgress: (Float) -> Unit = {},
     ): String? {
         if (sources.isEmpty() || sources.size > ScheduledMedia.MAX_PARTS) return null
         if (!Scheduling.isValid(at, System.currentTimeMillis()) || repo.getConversation(conversationId) == null) return null
         val id = UUID.randomUUID().toString()
         val parts = files.copyIn(id, sources, onProgress)
-        return keep(id, conversationId, parts, quality, viewOnce && sources.size == 1, replyTo, at)
+        return keep(id, conversationId, parts, quality, viewOnce && sources.size == 1, replyTo, at, thread)
     }
 
     /**
@@ -124,12 +133,13 @@ class ScheduledMessages(
         quality: MediaQuality,
         replyTo: String?,
         at: Long,
+        thread: String? = null,
     ): String? {
         if (uploads.isEmpty() || uploads.size > ScheduledMedia.MAX_PARTS) return null
         if (!Scheduling.isValid(at, System.currentTimeMillis()) || repo.getConversation(conversationId) == null) return null
         val id = UUID.randomUUID().toString()
         val parts = files.adopt(id, uploads)
-        return keep(id, conversationId, parts, quality, false, replyTo, at)
+        return keep(id, conversationId, parts, quality, false, replyTo, at, thread)
     }
 
     private suspend fun keep(
@@ -140,6 +150,7 @@ class ScheduledMessages(
         viewOnce: Boolean,
         replyTo: String?,
         at: Long,
+        thread: String?,
     ): String? {
         // Inzwischen vorbei (Kopieren dauerte) bzw. Chat weg: nichts aufheben.
         if (!Scheduling.isValid(at, System.currentTimeMillis()) || repo.getConversation(conversationId) == null) {
@@ -148,7 +159,7 @@ class ScheduledMessages(
         }
         val media = ScheduledMedia(quality.name, viewOnce, parts)
         try {
-            dao.upsert(ScheduledMessageEntity(id, conversationId, "", replyTo, at, System.currentTimeMillis(), null, ScheduledMedia.encode(media)))
+            dao.upsert(ScheduledMessageEntity(id, conversationId, "", replyTo, at, System.currentTimeMillis(), null, ScheduledMedia.encode(media), thread))
         } catch (e: Exception) {
             files.delete(id)
             throw e
@@ -265,12 +276,12 @@ class ScheduledMessages(
             return false
         }
         val id = try {
-            repo.sendText(m.conversationId, m.text, m.replyToId, keepDraft = true, mentions = Mentions.decode(m.mentions))
+            repo.sendText(m.conversationId, m.text, m.replyToId, keepDraft = true, mentions = Mentions.decode(m.mentions), thread = m.threadRootId)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "Geplante Nachricht ließ sich nicht senden", e)
-            val kept = runCatching { repo.addFailedText(m.conversationId, m.text, m.replyToId) }.getOrNull()
+            val kept = runCatching { repo.addFailedText(m.conversationId, m.text, m.replyToId, m.threadRootId) }.getOrNull()
             if (kept == null) runCatching { dao.upsert(m) }.onFailure { Log.e(TAG, "Geplante Nachricht verloren", it) }
             return kept != null
         }
@@ -309,7 +320,7 @@ class ScheduledMessages(
                         val uri = Uri.fromFile(files.fileOf(m.id, step.part))
                         val messageId = UUID.randomUUID().toString()
                         val id = try {
-                            sendStep(conv.id, uri, step, media.viewOnce, messageId)
+                            sendStep(conv.id, uri, step, media.viewOnce, messageId, m.threadRootId)
                         } catch (e: kotlinx.coroutines.CancellationException) {
                             if (repo.canResend(messageId)) keep = true
                             throw e
@@ -335,6 +346,7 @@ class ScheduledMessages(
                                 repo.keepUnsentPart(
                                     conv.id, Uri.fromFile(files.fileOf(m.id, step.part)), kind, step.quality, step.caption, step.replyTo,
                                     step.album, step.timestamp, step.part.name, step.part.mime.takeIf { kind == ChatRepository.PartKind.FILE }, step.part.clip,
+                                    thread = m.threadRootId,
                                 )
                             }.onSuccess { if (repo.canResend(it)) keep = true }
                         }
@@ -360,17 +372,21 @@ class ScheduledMessages(
         }
     }
 
-    /** Ein Teil auf seinem Weg; liefert die ID der Nachricht (null = Chat weg, Gruppe verlassen, Kontakt blockiert). */
-    private suspend fun sendStep(chat: String, uri: Uri, step: ScheduledMedia.Step, viewOnce: Boolean, messageId: String): String? = when (step.way) {
+    /**
+     * Ein Teil auf seinem Weg – im Thread [thread] alle Teile (data.Threads); liefert die ID der Nachricht (null = Chat weg, Gruppe
+     * verlassen, Kontakt blockiert).
+     */
+    private suspend fun sendStep(chat: String, uri: Uri, step: ScheduledMedia.Step, viewOnce: Boolean, messageId: String, thread: String?): String? = when (step.way) {
         ScheduledMedia.Way.VIDEO -> repo.sendVideo(
             chat, uri, step.quality, step.caption, step.replyTo, step.album, step.timestamp, viewOnce, messageId, step.part.clip, mentions = step.mentions,
+            thread = thread,
         )
         ScheduledMedia.Way.IMAGE -> repo.sendImage(
-            chat, uri, step.caption, step.replyTo, step.quality, step.album, step.timestamp, viewOnce, messageId, mentions = step.mentions,
+            chat, uri, step.caption, step.replyTo, step.quality, step.album, step.timestamp, viewOnce, messageId, mentions = step.mentions, thread = thread,
         )
         ScheduledMedia.Way.FILE -> repo.sendFile(
             chat, uri, step.caption, step.replyTo, nameOverride = step.part.name, mimeOverride = step.part.mime,
-            album = step.album, timestamp = step.timestamp, messageId = messageId, mentions = step.mentions,
+            album = step.album, timestamp = step.timestamp, messageId = messageId, mentions = step.mentions, thread = thread,
         )
     }
 

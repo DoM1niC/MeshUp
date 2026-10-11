@@ -72,9 +72,17 @@ data class ChatHeader(
     val isBroadcast: Boolean = false,
 )
 
-class ChatViewModel(private val c: AppContainer, val conversationId: String) : ViewModel(), MediaPreviewSource {
+/**
+ * Zustand des offenen Chats – bzw. mit [threadRoot] eines Threads darin (data.Threads, wie bei Element): derselbe Chat-Bildschirm
+ * als Unterchat mit der Wurzel oben. Dann zeigt er nur den Thread, liest nur ihn und schickt alles (Text, Medien, Sprachnachrichten,
+ * Umfragen, Planen …) in ihn.
+ */
+class ChatViewModel(private val c: AppContainer, val conversationId: String, val threadRoot: String? = null) : ViewModel(), MediaPreviewSource {
     private val repo = c.repository
     val myKey = c.myKey
+
+    /** Was dieser Bildschirm zeigt: die Haupt-Timeline bzw. den Thread [threadRoot]. */
+    val timeline: eu.threedns.meshup.data.Timeline = eu.threedns.meshup.data.Timeline.of(threadRoot)
 
     /** Eigener Schlüssel in diesem Chat (Pseudonym in anonymen Gruppen). */
     val selfKey: String get() = conversation.value?.selfKey ?: myKey
@@ -102,9 +110,28 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
      */
     private val windowStart = MutableStateFlow<Long?>(null)
 
+    /** Wie viele Nachrichten die begrenzte Abfrage zuletzt lieferte (im Thread: Antworten ohne die Wurzel) – für [canLoadMore]. */
+    @Volatile
+    private var windowRows = 0
+
+    /**
+     * Haupt-Timeline (ohne Thread-Antworten) bzw. im Thread seine Antworten, neueste zuerst – und, sobald alle geladen sind, die
+     * Wurzel als älteste (nur aus diesem Chat; fehlt sie, zeigt die Liste „Ursprüngliche Nachricht nicht verfügbar“).
+     */
     val messages: StateFlow<List<MessageRow>> = limit.flatMapLatest { lim ->
-        repo.messages(conversationId, lim).onEach { rows ->
-            windowStart.value = eu.threedns.meshup.data.ChatWindow.since(windowStart.value, rows.lastOrNull()?.message?.timestamp, rows.size, lim)
+        val window = if (threadRoot == null) {
+            repo.mainMessages(conversationId, lim)
+        } else {
+            combine(repo.threadMessages(conversationId, threadRoot, lim), repo.messageRow(threadRoot)) { replies, root ->
+                windowRows = replies.size
+                val own = root?.takeIf { it.message.conversationId == conversationId }
+                if (replies.size < lim && own != null) replies + own else replies
+            }
+        }
+        window.onEach { rows ->
+            val counted = if (threadRoot == null) rows.size.also { windowRows = it } else windowRows
+            val oldest = if (threadRoot == null) rows.lastOrNull() else rows.lastOrNull { it.message.id != threadRoot }
+            windowStart.value = eu.threedns.meshup.data.ChatWindow.since(windowStart.value, oldest?.message?.timestamp, counted, lim)
         }
     }
         .onEach { rows ->
@@ -229,7 +256,30 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
         .map { list -> list.associateBy { it.key } }.state(emptyMap())
 
     fun sendPoll(question: String, options: List<String>, multiple: Boolean, endsAt: Long? = null) =
-        viewModelScope.launch { repo.sendPoll(conversationId, question, options, multiple, endsAt) }
+        viewModelScope.launch { repo.sendPoll(conversationId, question, options, multiple, endsAt, threadRoot) }
+
+    // ---------------------------------------------------------------- Threads (data.Threads)
+
+    /** Threads dieses Chats (Zusammenfassungen unter den Wurzeln, „Threads“ im Menü, ungelesene Antworten). */
+    val threadSummaries: StateFlow<List<eu.threedns.meshup.data.db.ThreadSummaryRow>> =
+        repo.threadSummaries(conversationId).flowOn(Dispatchers.Default).state(emptyList())
+
+    /** Zusammenfassung je Wurzel. */
+    val threadsByRoot: StateFlow<Map<String, eu.threedns.meshup.data.db.ThreadSummaryRow>> =
+        threadSummaries.map { list -> list.associateBy { it.root } }.state(emptyMap())
+
+    /** Ungelesene Antworten in allen Threads des Chats (Zahl an „Threads“, Punkt am ⋮). */
+    val threadUnread: StateFlow<Int> = threadSummaries.map { list -> list.sumOf { it.unread } }.distinctUntilChanged().state(0)
+
+    /** Kann dieser Chat Threads (MeshUp-Chats ja, Broadcast-Listen nie, Netz-Chats laut caps.thread)? */
+    val threadsAllowed: StateFlow<Boolean> = conversation.map { repo.threadsAllowed(it) }.distinctUntilChanged().state(false)
+
+    /** Wurzel des Threads, in dem [messageId] steht (null = Haupt-Timeline bzw. unbekannt) – für Sprünge in den Thread. */
+    suspend fun threadOf(messageId: String): String? = repo.getMessage(messageId)?.takeIf { it.conversationId == conversationId }?.threadRootId
+
+    /** Steht [messageId] dort, wo dieser Bildschirm ist (Haupt-Timeline bzw. dieser Thread samt Wurzel)? null = unbekannt. */
+    suspend fun isHere(messageId: String): Boolean? =
+        repo.getMessage(messageId)?.takeIf { it.conversationId == conversationId }?.let { repo.inTimeline(it, timeline) }
 
     /** Eigene Umfrage beenden: Endstand an alle im Chat (siehe ChatRepository.closePoll). */
     fun closePoll(messageId: String) = viewModelScope.launch { repo.closePoll(messageId) }
@@ -242,13 +292,13 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
     val searchQuery = MutableStateFlow<String?>(null)
     val searchResults: StateFlow<List<String>> = searchQuery
         .debounce(200)
-        .mapLatest { q -> if (q.isNullOrBlank()) emptyList() else repo.search(conversationId, q) }
+        .mapLatest { q -> if (q.isNullOrBlank()) emptyList() else repo.search(conversationId, q, timeline) }
         .state(emptyList())
     val searchIndex = MutableStateFlow(0)
 
     /** Sorgt dafür, dass [messageId] in der geladenen Liste steckt (ältere Seiten nachladen). */
     suspend fun ensureLoaded(messageId: String) {
-        val position = repo.positionOf(conversationId, messageId)
+        val position = repo.positionOf(conversationId, messageId, timeline)
         if (position >= limit.value - 5) limit.value = position + PAGE / 2
     }
 
@@ -490,13 +540,15 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
 
     init {
         viewModelScope.launch {
-            unreadAtOpen = runCatching { repo.getConversation(conversationId)?.unreadCount }.getOrNull() ?: 0
-            if (unreadAtOpen > 0) firstUnreadAtOpen = runCatching { repo.oldestUnreadId(conversationId) }.getOrNull()
+            // Nur, was dieser Bildschirm zeigt (Haupt-Timeline bzw. Thread) – Ungelesenes in Threads zählt dort mit.
+            unreadAtOpen = runCatching { repo.unreadCount(conversationId, timeline) }.getOrNull() ?: 0
+            if (unreadAtOpen > 0) firstUnreadAtOpen = runCatching { repo.oldestUnreadId(conversationId, timeline) }.getOrNull()
             unreadKnown.complete(Unit)
         }
     }
 
     fun onVisible() {
+        c.activeChatOwner = this
         c.activeConversation.value = conversationId
         visible = true
         // Netz-Chat: „schaut hin“ an die Bridge (Online-Status, Bridge-Link 1.4); andere Chats überliest Networks.
@@ -508,20 +560,25 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
         // Erst gelesen markieren, wenn die Zahl für den Trenner feststeht.
         viewModelScope.launch {
             unreadKnown.await()
-            repo.markRead(conversationId, notificationShown = shown)
+            // Den Chat öffnen liest nur die Haupt-Timeline, einen Thread nur ihn (data.Threads, wie bei Element).
+            repo.markRead(conversationId, notificationShown = shown, timeline = timeline)
         }
     }
 
     fun onHidden() {
-        if (c.activeConversation.value == conversationId) c.activeConversation.value = null
+        // Chat und sein Thread sind derselbe Chat: Nur wer ihn gesetzt hat, nimmt ihn weg (der Thread öffnet sich vor dem Ende des Chats).
+        if (c.activeChatOwner === this) {
+            c.activeChatOwner = null
+            if (c.activeConversation.value == conversationId) c.activeConversation.value = null
+        }
         visible = false
         c.networks.watch(watchSource, null)
         updateLiveRead()
         stopTyping()
     }
 
-    /** Quelle für Networks.watch – je Chat eigen, damit sich Wechsel zwischen Chats nicht in die Quere kommen. */
-    private val watchSource = "app:chat:$conversationId"
+    /** Quelle für Networks.watch – je Chat (und Thread) eigen, damit sich Wechsel zwischen Chats nicht in die Quere kommen. */
+    private val watchSource = "app:chat:$conversationId" + (threadRoot?.let { ":$it" } ?: "")
 
     // ---------------------------------------------------------------- Mitlesen (LiveRead)
 
@@ -542,8 +599,20 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
 
     private fun updateLiveRead() {
         val on = visible && following
-        c.liveRead.setReading(conversationId, on)
+        c.liveRead.setReading(conversationId, on, threadRoot)
         reading.value = on
+    }
+
+    /**
+     * Gibt es dort, wo dieser Bildschirm ist, Ungelesenes? Haupt-Timeline: der Zähler des Chats ohne die ungelesenen
+     * Thread-Antworten; Thread: seine ungelesenen Antworten bzw. die Wurzel.
+     */
+    private val unreadHere: kotlinx.coroutines.flow.Flow<Boolean> = if (threadRoot == null) {
+        combine(conversation, threadUnread) { conv, inThreads -> (conv?.unreadCount ?: 0) > inThreads }
+    } else {
+        combine(threadsByRoot, messages) { byRoot, rows ->
+            (byRoot[threadRoot]?.unread ?: 0) > 0 || rows.any { it.message.id == threadRoot && !it.message.read }
+        }
     }
 
     init {
@@ -551,17 +620,17 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
         // gelesen und bestätigt. Was ankommt, während man schon unten steht, erledigt der Empfang selbst (LiveRead.READ).
         viewModelScope.launch {
             unreadKnown.await()
-            combine(reading, conversation.map { (it?.unreadCount ?: 0) > 0 }) { on, unread -> on && unread }
+            combine(reading, unreadHere) { on, unread -> on && unread }
                 .distinctUntilChanged()
-                .collect { if (it) c.liveRead.readSoon(conversationId) }
+                .collect { if (it) c.liveRead.readSoon(conversationId, threadRoot) }
         }
     }
 
     fun loadMore() {
-        if (messages.value.size >= limit.value) limit.value += PAGE
+        if (windowRows >= limit.value) limit.value += PAGE
     }
 
-    val canLoadMore: Boolean get() = messages.value.size >= limit.value
+    val canLoadMore: Boolean get() = windowRows >= limit.value
 
     // ---------------------------------------------------------------- Senden
 
@@ -574,13 +643,14 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
         previewJob?.cancel()
         _linkPreview.value = null
         dismissedUrl = null
-        viewModelScope.launch { repo.sendText(conversationId, text, replyTo, link, latePreview = late, mentions = mentions) }
+        viewModelScope.launch { repo.sendText(conversationId, text, replyTo, link, latePreview = late, mentions = mentions, thread = threadRoot) }
     }
 
     // ---------------------------------------------------------------- Geplante Nachrichten
 
-    /** Geplante Nachrichten dieses Chats, die nächste zuerst. */
-    val scheduled: StateFlow<List<eu.threedns.meshup.data.db.ScheduledMessageEntity>> = c.scheduler.observe(conversationId).state(emptyList())
+    /** Geplante Nachrichten dieses Chats (im Thread nur die für ihn, in der Haupt-Timeline die ohne Thread), die nächste zuerst. */
+    val scheduled: StateFlow<List<eu.threedns.meshup.data.db.ScheduledMessageEntity>> =
+        c.scheduler.observe(conversationId).map { list -> list.filter { it.threadRootId == threadRoot } }.state(emptyList())
 
     /** Text aus dem Eingabefeld (samt Erwähnungen) für [at] planen; [onResult] false = Zeitpunkt ungültig. */
     fun schedule(text: String, replyTo: String?, at: Long, mentions: List<Mention> = emptyList(), onResult: (Boolean) -> Unit) {
@@ -588,7 +658,7 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
         previewJob?.cancel()
         _linkPreview.value = null
         dismissedUrl = null
-        viewModelScope.launch { onResult(c.scheduler.schedule(conversationId, text, replyTo, at, mentions) != null) }
+        viewModelScope.launch { onResult(c.scheduler.schedule(conversationId, text, replyTo, at, mentions, threadRoot) != null) }
     }
 
     /**
@@ -659,7 +729,7 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
         _preparing.value = Preparing(label, 0f)
         prepareJob = c.appScope.launch {
             try {
-                val id = c.scheduler.scheduleMedia(conversationId, sources, quality, viewOnce, replyTo, at) { _preparing.value = Preparing(label, it) }
+                val id = c.scheduler.scheduleMedia(conversationId, sources, quality, viewOnce, replyTo, at, threadRoot) { _preparing.value = Preparing(label, it) }
                 onResult(id != null)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -743,7 +813,7 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
         mentions: List<Mention> = emptyList(),
     ): Job =
         c.appScope.launch {
-            runCatching { repo.sendImage(conversationId, uri, caption, replyTo, quality, viewOnce = viewOnce, mentions = mentions) }
+            runCatching { repo.sendImage(conversationId, uri, caption, replyTo, quality, viewOnce = viewOnce, mentions = mentions, thread = threadRoot) }
                 .onFailure { onError(Strings.get(R.string.chat_send_image_failed)) }
         }
 
@@ -772,11 +842,13 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
         }
         return runPreparing(onError) {
             if (video) {
-                repo.sendVideo(conversationId, uri, quality, caption, replyTo, viewOnce = viewOnce, clip = clip, mentions = mentions) { label, p ->
+                repo.sendVideo(conversationId, uri, quality, caption, replyTo, viewOnce = viewOnce, clip = clip, mentions = mentions, thread = threadRoot) { label, p ->
                     _preparing.value = Preparing(label, p)
                 }
             } else {
-                repo.sendFile(conversationId, uri, caption, replyTo, mentions = mentions) { _preparing.value = Preparing(Strings.get(R.string.chat_preparing), it) }
+                repo.sendFile(conversationId, uri, caption, replyTo, mentions = mentions, thread = threadRoot) {
+                    _preparing.value = Preparing(Strings.get(R.string.chat_preparing), it)
+                }
             }
         }
     }
@@ -788,7 +860,7 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
      * sie für „Erneut senden“ liegen.
      */
     fun sendVideoNote(uri: Uri, replyTo: String?, onError: (String) -> Unit): Job? = runPreparing(onError) {
-        val id = repo.sendVideo(conversationId, uri, MediaQuality.MEDIUM, replyTo = replyTo, videoNote = true) { label, p ->
+        val id = repo.sendVideo(conversationId, uri, MediaQuality.MEDIUM, replyTo = replyTo, videoNote = true, thread = threadRoot) { label, p ->
             _preparing.value = Preparing(label, p)
         }
         if (id != null) eu.threedns.meshup.files.CameraFiles.delete(c.app, uri)
@@ -856,14 +928,17 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
                         _preparing.value = Preparing(step, index.toFloat() / items.size)
                         val id = try {
                             when {
-                                item.video -> repo.sendVideo(conversationId, item.uri, quality, item.caption, reply, album, start + index, clip = item.clip, mentions = item.mentions) { label, p ->
+                                item.video -> repo.sendVideo(
+                                    conversationId, item.uri, quality, item.caption, reply, album, start + index, clip = item.clip, mentions = item.mentions,
+                                    thread = threadRoot,
+                                ) { label, p ->
                                     _preparing.value = Preparing("$step · $label", p)
                                 }
                                 quality == MediaQuality.ORIGINAL || (!isAnonymous && isGif(item.uri)) ->
-                                    repo.sendFile(conversationId, item.uri, item.caption, reply, album = album, timestamp = start + index, mentions = item.mentions) {
+                                    repo.sendFile(conversationId, item.uri, item.caption, reply, album = album, timestamp = start + index, mentions = item.mentions, thread = threadRoot) {
                                         _preparing.value = Preparing(step, it)
                                     }
-                                else -> repo.sendImage(conversationId, item.uri, item.caption, reply, quality, album, start + index, mentions = item.mentions)
+                                else -> repo.sendImage(conversationId, item.uri, item.caption, reply, quality, album, start + index, mentions = item.mentions, thread = threadRoot)
                             }
                         } catch (e: kotlinx.coroutines.CancellationException) {
                             throw e
@@ -885,7 +960,10 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
                                 else -> ChatRepository.PartKind.IMAGE
                             }
                             runCatching {
-                                repo.keepUnsentPart(conversationId, item.uri, kind, quality, item.caption, null, albumOf(index), start + index, clip = item.clip, mentions = item.mentions)
+                                repo.keepUnsentPart(
+                                    conversationId, item.uri, kind, quality, item.caption, null, albumOf(index), start + index, clip = item.clip, mentions = item.mentions,
+                                    thread = threadRoot,
+                                )
                             }
                         }
                     }
@@ -913,7 +991,7 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
 
     fun sendDocument(uri: Uri, onError: (String) -> Unit) {
         runPreparing(onError) {
-            repo.sendFile(conversationId, uri) { _preparing.value = Preparing(Strings.get(R.string.chat_preparing), it) }
+            repo.sendFile(conversationId, uri, thread = threadRoot) { _preparing.value = Preparing(Strings.get(R.string.chat_preparing), it) }
         }
     }
 
@@ -952,13 +1030,17 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
                                 nameOverride = item.name,
                                 mimeOverride = item.mime,
                                 mentions = mentions.takeIf { index == 0 }.orEmpty(),
+                                thread = threadRoot,
                             ) { _preparing.value = Preparing(step, it) }
                         }
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         withContext(kotlinx.coroutines.NonCancellable) {
                             items.drop(next).forEach { item ->
                                 runCatching {
-                                    repo.keepUnsentPart(conversationId, item.uri, ChatRepository.PartKind.FILE, MediaQuality.ORIGINAL, null, null, null, null, item.name, item.mime)
+                                    repo.keepUnsentPart(
+                                        conversationId, item.uri, ChatRepository.PartKind.FILE, MediaQuality.ORIGINAL, null, null, null, null, item.name, item.mime,
+                                        thread = threadRoot,
+                                    )
                                 }
                             }
                         }
@@ -1047,6 +1129,11 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
     val isAnonymous: Boolean get() = conversation.value?.selfKey != null
 
     fun saveDraft(text: String, mentions: List<Mention> = emptyList()) {
+        // Thread: eigener Entwurf, nur im Speicher (der gespeicherte Entwurf des Chats gehört der Haupt-Timeline).
+        if (threadRoot != null) {
+            ThreadDrafts.put(conversationId, threadRoot, text, mentions)
+            return
+        }
         viewModelScope.launch { repo.saveDraft(conversationId, text, mentions) }
     }
 
@@ -1123,7 +1210,7 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
             } else {
                 rec.waveform
             }
-            repo.sendVoice(conversationId, rec.file, rec.durationMs, waveform, replyTo, viewOnce)
+            repo.sendVoice(conversationId, rec.file, rec.durationMs, waveform, replyTo, viewOnce, thread = threadRoot)
         }
     }
 
@@ -1405,11 +1492,15 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
 
     fun clearChat() = viewModelScope.launch { repo.clearChat(conversationId) }
 
-    suspend fun draft(): String? = repo.conversation(conversationId).first()?.draft
+    suspend fun draft(): String? = if (threadRoot != null) ThreadDrafts.get(conversationId, threadRoot)?.first else repo.conversation(conversationId).first()?.draft
 
     /** Entwurf samt seinen Erwähnungen; null = keiner. */
     suspend fun draftWithMentions(): Pair<String, List<Mention>>? =
-        repo.conversation(conversationId).first()?.let { conv -> conv.draft?.let { it to Mentions.decode(conv.draftMentions) } }
+        if (threadRoot != null) {
+            ThreadDrafts.get(conversationId, threadRoot)
+        } else {
+            repo.conversation(conversationId).first()?.let { conv -> conv.draft?.let { it to Mentions.decode(conv.draftMentions) } }
+        }
 
     override fun onCleared() {
         onHidden()
@@ -1425,6 +1516,27 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
         /** Höchstens so viele Status-IDs je Abfrage (jede steht zweimal darin; ältere SQLite: 999 Parameter). */
         private const val MAX_STORY_IDS = 400
     }
+}
+
+/**
+ * Entwürfe in Threads (data.Threads): nur im Speicher, je Chat und Wurzel – der gespeicherte Entwurf des Chats (Chatliste,
+ * Mehrgeräte) bleibt der der Haupt-Timeline. Höchstens [MAX] (die ältesten fallen weg).
+ */
+internal object ThreadDrafts {
+    private const val MAX = 32
+    private val drafts = object : LinkedHashMap<String, Pair<String, List<Mention>>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<String, List<Mention>>>?): Boolean = size > MAX
+    }
+
+    private fun key(conversationId: String, root: String) = conversationId + "\u0000" + root
+
+    @Synchronized
+    fun put(conversationId: String, root: String, text: String, mentions: List<Mention>) {
+        if (text.isBlank()) drafts.remove(key(conversationId, root)) else drafts[key(conversationId, root)] = text to mentions
+    }
+
+    @Synchronized
+    fun get(conversationId: String, root: String): Pair<String, List<Mention>>? = drafts[key(conversationId, root)]
 }
 
 /**

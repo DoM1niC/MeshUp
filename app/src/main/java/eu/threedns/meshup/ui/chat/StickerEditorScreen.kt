@@ -125,10 +125,10 @@ private enum class Tool { NONE, SELECT, ERASE, RESTORE }
  * Gerät – [SubjectSegmenter]), „Zuschneiden“ ([ImageCropper], quadratisch oder frei), Radierer und Wiederherstellen mit
  * Pinselgröße, Rückgängig; bei mehreren Motiven wählt ein Tipp eins. „Weiter“ führt zu Emoji, Ziel (Favoriten bzw. Paket),
  * weißem Rand und Senden bzw. Speichern; dazu Kopieren, Teilen und in der Galerie speichern (PNG mit Transparenz).
- * [conversationId]: aus einem Chat geöffnet – dann gibt es „Senden“ (als Antwort auf [replyTo]).
+ * [conversationId]: aus einem Chat geöffnet – dann gibt es „Senden“ (als Antwort auf [replyTo], mit [thread] in diesen Thread).
  */
 @Composable
-fun StickerEditorScreen(uri: String, conversationId: String?, replyTo: String?) {
+fun StickerEditorScreen(uri: String, conversationId: String?, replyTo: String?, thread: String? = null) {
     val container = LocalContainer.current
     val nav = LocalNavigator.current
     val context = LocalContext.current
@@ -332,6 +332,7 @@ fun StickerEditorScreen(uri: String, conversationId: String?, replyTo: String?) 
                     motif = remember(image, maskVersion) { composite(image, mask) },
                     conversationId = conversationId,
                     replyTo = replyTo,
+                    thread = thread,
                     onMessage = { scope.launch { snackbar.showSnackbar(it) } },
                     onDone = { nav.back() },
                 )
@@ -573,7 +574,7 @@ private val QUICK_EMOJIS = listOf("😀", "😂", "😍", "😎", "😮", "😢"
 
 /** Schritt 2: fertiger Sticker (mit weißem Rand nach Wunsch), Emoji, Ziel – senden bzw. speichern, kopieren, teilen. */
 @Composable
-private fun FinishStep(motif: Bitmap, conversationId: String?, replyTo: String?, onMessage: (String) -> Unit, onDone: () -> Unit) {
+private fun FinishStep(motif: Bitmap, conversationId: String?, replyTo: String?, thread: String?, onMessage: (String) -> Unit, onDone: () -> Unit) {
     val container = LocalContainer.current
     val store = container.stickers
     val context = LocalContext.current
@@ -649,7 +650,7 @@ private fun FinishStep(motif: Bitmap, conversationId: String?, replyTo: String?,
                 onClick = {
                     busy = true
                     scope.launch {
-                        val sent = runCatching { store.createAndSend(conversationId, motif, emoji, outline, replyTo, favorite = packId == null, packId = packId) }
+                        val sent = runCatching { store.createAndSend(conversationId, motif, emoji, outline, replyTo, favorite = packId == null, packId = packId, thread = thread) }
                         busy = false
                         if (sent.getOrNull() != null) onDone() else onMessage(sent.exceptionOrNull()?.message ?: Strings.get(R.string.sticker_error_send))
                     }

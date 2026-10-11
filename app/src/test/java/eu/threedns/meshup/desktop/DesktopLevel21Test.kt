@@ -75,9 +75,9 @@ class DesktopLevel21Test {
         assertEquals(listOf(Mention("k", 0, 5)), DesktopMentions.parse(request))
         assertEquals(emptyList<Mention>(), DesktopMentions.parse(JsonObject(emptyMap())))
         // „send“, „edit“ und „schedule“ geben sie weiter; „mentionChat“ ist angebunden.
-        assertTrue(api.contains("repo.sendText(chatOf(request), text, request.str(\"replyTo\"), mentions = DesktopMentions.parse(request))"))
+        assertTrue(api.contains("repo.sendText(chatOf(request), text, request.str(\"replyTo\"), mentions = DesktopMentions.parse(request)"))
         assertTrue(api.contains("repo.editMessage(messageOf(request), request.str(\"text\").orEmpty(), DesktopMentions.parse(request))"))
-        assertTrue(api.contains("scheduler.schedule(chatOf(request), text, request.str(\"replyTo\"), at, DesktopMentions.parse(request))"))
+        assertTrue(api.contains("scheduler.schedule(chatOf(request), text, request.str(\"replyTo\"), at, DesktopMentions.parse(request)"))
         assertTrue(api.contains("DesktopMentions.CHAT -> mentionChat(request)"))
         val body = api.substringAfter("private suspend fun mentionChat(").substringBefore("\n    }\n")
         assertTrue("nur erwähnbare Mitglieder, nie anonyme oder ich", body.contains("it.openable && !it.me"))

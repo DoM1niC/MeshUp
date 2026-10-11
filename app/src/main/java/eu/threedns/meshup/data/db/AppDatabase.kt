@@ -10,7 +10,7 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 
 /** Aktuelle Schemaversion – auch für die Kontoübertragung (neuere Backups ablehnen). */
-const val DB_VERSION = 41
+const val DB_VERSION = 42
 
 /**
  * 11 → 12: Likes für Status (story_views.liked und likedAt). Von Hand statt als AutoMigration: nur zwei
@@ -443,6 +443,22 @@ val MIGRATION_STICKERS = Migration(40, 41) { connection ->
     connection.execSQL("CREATE INDEX IF NOT EXISTS `index_sticker_pack_items_stickerId` ON `sticker_pack_items` (`stickerId`)")
 }
 
+/**
+ * 41 → 42: Threads wie Matrix m.thread (data.Threads) – an der Nachricht die Wurzel ihres Threads (messages.threadRootId, null =
+ * Haupt-Timeline) und ob ihr Zitat nur der Rückfall für Geräte ohne Threads ist (messages.replyFallback), dazu der Index für
+ * Haupt-Timeline, Thread und die Zusammenfassungen je Wurzel; geplante Nachrichten im Thread (scheduled_messages.threadRootId).
+ * Nur neue Spalten mit bzw. ohne Standardwert und ein neuer Index; in sich geschlossen, damit sie sich beim Zusammenführen
+ * umnummerieren lässt (ThreadsMigrationTest vergleicht mit den Schema-Dateien).
+ */
+val MIGRATION_THREADS = Migration(41, 42) { connection ->
+    connection.execSQL("ALTER TABLE `messages` ADD COLUMN `threadRootId` TEXT")
+    connection.execSQL("ALTER TABLE `messages` ADD COLUMN `replyFallback` INTEGER NOT NULL DEFAULT 0")
+    connection.execSQL(
+        "CREATE INDEX IF NOT EXISTS `index_messages_conversationId_threadRootId_timestamp` ON `messages` (`conversationId`, `threadRootId`, `timestamp`)",
+    )
+    connection.execSQL("ALTER TABLE `scheduled_messages` ADD COLUMN `threadRootId` TEXT")
+}
+
 @Database(
     entities = [
         ContactEntity::class,
@@ -534,6 +550,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_CHAT_LOCK,
                     MIGRATION_MAILBOX,
                     MIGRATION_STICKERS,
+                    MIGRATION_THREADS,
                 )
                 .build()
     }

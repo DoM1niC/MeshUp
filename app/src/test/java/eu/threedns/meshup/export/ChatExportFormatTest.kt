@@ -13,7 +13,7 @@ import java.time.ZonedDateTime
 import java.util.Locale
 
 class ChatExportFormatTest {
-    private val files = arrayOf("strings_export.xml", "strings_data.xml", "strings_cards.xml", "strings_locreq.xml")
+    private val files = arrayOf("strings_export.xml", "strings_data.xml", "strings_cards.xml", "strings_locreq.xml", "strings_threads.xml")
     private val de = ResourceTexts.german(*files)
     private val en = ResourceTexts.english(*files)
     private val berlin = ZoneId.of("Europe/Berlin")
@@ -99,6 +99,18 @@ class ChatExportFormatTest {
         val text = body(viewOnce, ExportExtras(attached = "IMG-x.jpg"))
         assertEquals("<Einmal ansehen – nicht exportiert>", text)
         assertFalse(text.contains("Bildunterschrift"))
+    }
+
+    @Test
+    fun threadRepliesAreMarked() {
+        // Thread-Antworten (data.Threads) stehen chronologisch dazwischen, davor erkennbar mit der Wurzel – gekürzt und einzeilig.
+        assertEquals("(im Thread „Grillen am Samstag?“)", ChatExportFormat.threadMark("Grillen am\nSamstag?", de))
+        assertEquals("(in thread “Grillen am Samstag?”)", ChatExportFormat.threadMark("Grillen am Samstag?", en))
+        val long = "x".repeat(ChatExportFormat.THREAD_ROOT_PREVIEW + 10)
+        assertEquals("(im Thread „" + "x".repeat(ChatExportFormat.THREAD_ROOT_PREVIEW) + "…“)", ChatExportFormat.threadMark(long, de))
+        // Wurzel ohne Text (Foto, gelöscht, unbekannt).
+        assertEquals("(im Thread)", ChatExportFormat.threadMark(null, de))
+        assertEquals("(in thread)", ChatExportFormat.threadMark("  ", en))
     }
 
     @Test
