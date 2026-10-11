@@ -260,11 +260,16 @@ fun scheduledLabel(at: Long): String {
     }
 }
 
-/** Über dem Eingabefeld, solange in diesem Chat etwas geplant ist: „2 geplante Nachrichten“. */
+/**
+ * Über dem Eingabefeld, solange in diesem Chat etwas geplant ist: „2 geplante Nachrichten“. Ist die nächste ein Foto, Video
+ * bzw. eine Datei, steht ihr Vorschaubild bzw. Symbol davor ([thumbOf]: Pfad je ID).
+ */
 @Composable
-fun ScheduledChip(scheduled: List<ScheduledMessageEntity>, onClick: () -> Unit) {
+fun ScheduledChip(scheduled: List<ScheduledMessageEntity>, thumbOf: (String) -> String? = { null }, onClick: () -> Unit) {
     val colors = MeshTheme.chat
-    val next = scheduled.minOfOrNull { it.sendAt } ?: return
+    val first = scheduled.minByOrNull { it.sendAt } ?: return
+    val next = first.sendAt
+    val media = remember(first.id, first.media) { ScheduledMedia.decode(first.media) }
     Row(
         Modifier
             .padding(start = 8.dp, end = 8.dp, top = 6.dp)
@@ -276,6 +281,10 @@ fun ScheduledChip(scheduled: List<ScheduledMessageEntity>, onClick: () -> Unit) 
     ) {
         Icon(Icons.Outlined.Schedule, null, Modifier.size(18.dp), tint = colors.unreadBadge)
         Spacer(Modifier.width(8.dp))
+        if (media != null) {
+            ScheduledMediaThumb(media, thumbOf(first.id), size = 24.dp, badge = false)
+            Spacer(Modifier.width(8.dp))
+        }
         Text(
             pluralStringResource(R.plurals.sched_count, scheduled.size, scheduled.size) + " · " + scheduledLabel(next),
             style = MaterialTheme.typography.bodyMedium,
@@ -525,15 +534,18 @@ fun scheduledMediaLabel(media: ScheduledMedia): String {
     ).joinToString(", ")
 }
 
-/** Vorschaubild des ersten Teils ([path]); ohne eins ein Symbol der Art. Mehrere Teile: ihre Zahl in der Ecke. */
+/**
+ * Vorschaubild des ersten Teils ([path]); ohne eins ein Symbol der Art. Mehrere Teile: ihre Zahl in der Ecke ([badge]; im
+ * kleinen Vorschaubild über dem Eingabefeld nicht).
+ */
 @Composable
-private fun ScheduledMediaThumb(media: ScheduledMedia, path: String?, size: Dp = 48.dp) {
+private fun ScheduledMediaThumb(media: ScheduledMedia, path: String?, size: Dp = 48.dp, badge: Boolean = true) {
     val image = rememberLocalImage(path, 160, exact = true)
     val first = media.parts.firstOrNull { it.visual } ?: media.parts.first()
     Box(
         Modifier
             .size(size)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(size / 5))
             .background(MaterialTheme.colorScheme.secondaryContainer),
         contentAlignment = Alignment.Center,
     ) {
@@ -545,9 +557,9 @@ private fun ScheduledMediaThumb(media: ScheduledMedia, path: String?, size: Dp =
                 ScheduledMedia.VIDEO -> Icons.Outlined.Videocam
                 else -> fileIcon(first.mime.orEmpty())
             }
-            Icon(icon, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+            Icon(icon, null, Modifier.size(size / 2), tint = MaterialTheme.colorScheme.onSecondaryContainer)
         }
-        if (image != null && first.kind == ScheduledMedia.VIDEO) {
+        if (image != null && first.kind == ScheduledMedia.VIDEO && badge) {
             Icon(
                 Icons.Filled.Videocam,
                 null,
@@ -558,7 +570,7 @@ private fun ScheduledMediaThumb(media: ScheduledMedia, path: String?, size: Dp =
                     .size(14.dp),
             )
         }
-        if (media.parts.size > 1) {
+        if (media.parts.size > 1 && badge) {
             Text(
                 "${media.parts.size}",
                 color = Color.White,

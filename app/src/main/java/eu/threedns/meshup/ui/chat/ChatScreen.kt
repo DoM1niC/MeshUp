@@ -1584,7 +1584,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                         PreparingCard(p, onCancel = { vm.cancelPreparing() })
                     }
                 }
-                if (scheduled.isNotEmpty()) ScheduledChip(scheduled) { scheduledSheet = true }
+                if (scheduled.isNotEmpty()) ScheduledChip(scheduled, thumbOf = vm::scheduledThumb) { scheduledSheet = true }
                 if (radioOpen && radioAvailable(conversation, peer?.blocked == true)) RadioPanel(conversationId) { radioOpen = false }
                 when {
                     !isGroup && peer?.blocked == true -> BottomNotice(stringResource(R.string.chat_blocked_notice)) { vm.setBlocked(false) }
