@@ -204,13 +204,19 @@ import kotlinx.serialization.json.JsonObject
  *     Netz den Einzelchat dort (über die Bridge, höchstens 15 s). Fehler NOT_ALLOWED (kein eigener Status bzw. kein
  *     Betrachter davon), START_FAILED. Ältere Handys überlesen `viewer` und lehnen den eigenen Status ab (NOT_ALLOWED) – der
  *     Computer nimmt dort bei MeshUp-Kontakten „startChat“ (phonecompat.js, Funktion `viewerChat`).
+ * 34. Gesperrte Chats ([DesktopChatLocks], data.ChatLocks): Die gibt es am Computer nicht – das Handy lässt sie für jeden Computer
+ *     aus Chatliste, Suche, markierten Nachrichten, Live-Standorten, Weiterleiten und der Anrufliste (ohne Link) heraus, Anfragen
+ *     zu ihnen scheitern mit CHAT_NOT_FOUND bzw. PHONE_ONLY. Ab dieser Stufe trägt die Chatliste („chats“, Antwort und
+ *     Ereignis) `lockedHint` – true, wenn es gesperrte, nicht ausgeblendete Chats gibt; der Computer zeigt dann „Gesperrte
+ *     Chats sind nur auf dem Handy sichtbar“ und schließt einen offenen Chat, der aus der Liste verschwindet. Ältere Computer
+ *     überlesen das Feld (phonecompat.js, Funktion `lockedChats`).
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 33
+    const val API_LEVEL = 34
     const val VERSION = 1
     const val CALLS = 1
 

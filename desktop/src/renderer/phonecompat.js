@@ -138,6 +138,11 @@
  *      „storyChat“ nimmt viewer (Schlüssel bzw. x:-ID aus „storyViews“) und liefert {chat} mit ihm, bei Betrachtern aus
  *      einem anderen Netz den Einzelchat dort (bei Bedarf angelegt). Ältere Handys: bei MeshUp-Kontakten „startChat“,
  *      Betrachter aus einem anderen Netz nicht anklickbar
+ *  34  Gesperrte Chats (DesktopChatLocks.kt): Am Computer gibt es sie nicht – das Handy lässt sie aus Chatliste, Suche,
+ *      markierten Nachrichten, Live-Standorten, Weiterleiten und Anrufliste heraus (für jeden Computer). Ab dieser Stufe trägt
+ *      „chats“ (Antwort und Ereignis) lockedHint: true, wenn es gesperrte, nicht ausgeblendete gibt – die Chatliste zeigt
+ *      dann „Gesperrte Chats sind nur auf dem Handy sichtbar“; ein offener Chat, der aus der Liste verschwindet (gesperrt
+ *      bzw. gelöscht), schließt. Ältere Handys: kein Hinweis, der Chat bleibt offen
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -147,7 +152,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 33;
+  const API_LEVEL = 34;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -267,6 +272,8 @@
     videoSwitch: 32,
     // „Gesehen von“ am eigenen Status: Klick auf einen Betrachter öffnet den Chat mit ihm („storyChat“ mit viewer).
     viewerChat: 33,
+    // Gesperrte Chats: Hinweis „nur auf dem Handy sichtbar“ (lockedHint an „chats“), verschwundenen offenen Chat schließen.
+    lockedChats: 34,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */
