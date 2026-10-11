@@ -53,6 +53,7 @@ import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.HealthAndSafety
 import androidx.compose.material.icons.outlined.Diversity3
 import androidx.compose.material.icons.outlined.Hub
+import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.SignalCellularAlt
 import androidx.compose.material.icons.outlined.InstallMobile
 import androidx.compose.material.icons.outlined.Inventory2
@@ -667,6 +668,10 @@ private fun ConnectionsPage() {
             ClickRow(Icons.Outlined.Add, stringResource(R.string.settings_mesh_nodes_add), stringResource(R.string.settings_mesh_nodes_add_summary)) { addNode = true }
             SwitchRow(Icons.Outlined.Diversity3, stringResource(R.string.settings_contact_nodes), stringResource(R.string.settings_contact_nodes_summary), settings.contactNodes) {
                 scope.launch { s.setContactNodes(it) }
+            }
+            // Postfach (mesh.Mailbox): was der Node dabei sieht, sagt der Text darunter.
+            SwitchRow(Icons.Outlined.Inbox, stringResource(R.string.settings_mailbox), stringResource(R.string.settings_mailbox_summary), settings.mailboxEnabled) {
+                scope.launch { s.setMailboxEnabled(it) }
             }
         }
     }

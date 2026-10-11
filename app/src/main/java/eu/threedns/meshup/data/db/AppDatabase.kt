@@ -10,7 +10,7 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 
 /** Aktuelle Schemaversion – auch für die Kontoübertragung (neuere Backups ablehnen). */
-const val DB_VERSION = 39
+const val DB_VERSION = 40
 
 /**
  * 11 → 12: Likes für Status (story_views.liked und likedAt). Von Hand statt als AutoMigration: nur zwei
@@ -400,6 +400,23 @@ val MIGRATION_CHAT_LOCK = Migration(38, 39) { connection ->
     )
 }
 
+/**
+ * 39 → 40: Postfach auf dem Mesh-Node (mesh.Mailbox). envelopes.mailbox (eigene
+ * Umschläge im Postfach eines Nodes abgelegt, mesh.MailboxState) – samt der ID auch im abdeckenden Index der wartenden Geräte,
+ * damit „wartet noch“ und „was ins Postfach darf“ die großen Daten nicht lesen –, peer_nodes.mailboxes (Postfächer der Gegenüber samt Ablage-Token).
+ * Nur neue Spalten mit Standardwert und ein ersetzter Index (MailboxMigrationTest vergleicht mit den Schema-Dateien); in sich
+ * geschlossen, damit sie sich beim Zusammenführen umnummerieren lässt.
+ */
+val MIGRATION_MAILBOX = Migration(39, 40) { connection ->
+    connection.execSQL("ALTER TABLE `envelopes` ADD COLUMN `mailbox` INTEGER NOT NULL DEFAULT 0")
+    connection.execSQL("ALTER TABLE `peer_nodes` ADD COLUMN `mailboxes` TEXT")
+    connection.execSQL("DROP INDEX IF EXISTS `index_envelopes_own_recipientKey_deviceKey_messageId_storedAt_createdAt_expiresAt_transmitted`")
+    connection.execSQL(
+        "CREATE INDEX IF NOT EXISTS `index_envelopes_own_recipientKey_deviceKey_messageId_storedAt_createdAt_expiresAt_transmitted_mailbox_id` " +
+            "ON `envelopes` (`own`, `recipientKey`, `deviceKey`, `messageId`, `storedAt`, `createdAt`, `expiresAt`, `transmitted`, `mailbox`, `id`)",
+    )
+}
+
 @Database(
     entities = [
         ContactEntity::class,
@@ -485,6 +502,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_VIDEO_NOTES, MIGRATION_MENTIONS, MIGRATION_NET_MEMBER_COUNT, MIGRATION_STORY_NO_SAVE, MIGRATION_STORY_MENTIONS,
                     MIGRATION_GIF, MIGRATION_PEER_NODES, MIGRATION_INDEXES, MIGRATION_GROUP_TRUST, MIGRATION_SCHEDULED_MEDIA,
                     MIGRATION_CHAT_LOCK,
+                    MIGRATION_MAILBOX,
                 )
                 .build()
     }

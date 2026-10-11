@@ -329,7 +329,7 @@
     <string name="settings_language_name">English</string>
     <string name="settings_language_device">%1$s (device language)</string>
     <string name="settings_mesh_nodes">Mesh nodes</string>
-    <string name="settings_mesh_nodes_summary">Reach contacts over the internet when Wi-Fi and Bluetooth can\'t. A node only connects devices: it sees no content and stores nothing – except checksums of a phone number or email address you chose to link.</string>
+    <string name="settings_mesh_nodes_summary">Reach contacts over the internet when Wi-Fi and Bluetooth can\'t. A node only connects devices: it sees no content and stores nothing – except checksums of a phone number or email address you chose to link and, with the mailbox, encrypted messages until they\'re picked up.</string>
     <string name="settings_contact_nodes">Use contacts\' nodes</string>
     <string name="settings_contact_nodes_summary">Reach contacts who use a different mesh node: if you share none, MeshUp briefly connects to theirs as a guest. That node sees your IP address.</string>
     <string name="settings_mesh_nodes_add">Add node</string>

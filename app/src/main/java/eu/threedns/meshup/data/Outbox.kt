@@ -49,6 +49,19 @@ class Outbox(
     private val local get() = deviceLists.local
 
     /**
+     * Postfach (mesh.Mailbox): Hinweise auf die eigenen Postfächer samt Ablage-Token für einen Kontakt (Konto) – für Profil und
+     * Node-Hinweis. Leer = keins (mehr); null = nichts sagen. Setzt der AppContainer.
+     */
+    var mailboxHints: suspend (String) -> List<eu.threedns.meshup.mesh.protocol.MailboxHint>? = { null }
+
+    /**
+     * Postfach-Hinweise für [recipientKey] – nur, wenn der Umschlag direkt von diesem Gerät kommt: Über das Hauptgerät
+     * weitergereicht, hielte der Empfänger sie für die des Hauptgeräts.
+     */
+    suspend fun mailboxHintsFor(recipientKey: String): List<eu.threedns.meshup.mesh.protocol.MailboxHint>? =
+        if (needsRelay(recipientKey)) null else mailboxHints(recipientKey)
+
+    /**
      * Ergebnis von [sealWithProfile]: [main] = der Umschlag an das Konto bzw. sein erstes Gerät, [devices] = die an
      * weitere Geräte desselben Empfängers, [all] = alle erzeugten IDs samt Profil und Geräteliste. [viaPrimary] = Zweitgerät:
      * [main] geht an das eigene Hauptgerät, das an den Empfänger weiterreicht – seine Quittung heißt noch nicht zugestellt.
@@ -165,6 +178,8 @@ class Outbox(
                 recipientKey = recipientKey,
                 storedAt = now,
                 deviceKey = storedDevice,
+                // Postfach (mesh.Mailbox): nie für Pseudonyme – das Ablage-Token gehört zur Hauptidentität.
+                mailbox = if (sender === device) eu.threedns.meshup.mesh.MailboxState.OPEN else eu.threedns.meshup.mesh.MailboxState.NEVER,
             ),
         )
         return id
@@ -410,6 +425,8 @@ class Outbox(
             // Eigene Mesh-Nodes: Wer keinen davon nutzt, erreicht uns als Gast darüber (mesh.NodeHints).
             nodes = NodeHints.advertised(privacy.meshNodesEnabled, privacy.meshNodes),
             viaGroup = viaGroup?.takeIf { intro && GroupInvite.isValidGroupId(it) },
+            // Eigene Postfächer mit Ablage-Token nur für ihn (mesh.Mailbox).
+            mailboxes = mailboxHintsFor(recipientKey),
         )
     }
 

@@ -85,6 +85,12 @@ class IncomingHandler(
     /** Netze über eine Bridge (Net*-Payloads gekoppelter Bridges); kommt nach dem Aufbau dazu (AppContainer). */
     var networks: eu.threedns.meshup.networks.Networks? = null
 
+    /**
+     * Postfach (mesh.Mailbox): Quittungen, die ein Empfänger im Zustellweg mitschickt, weil er unsere Umschläge aus dem Postfach
+     * eines Mesh-Nodes abgeholt hat – an die Engine (MeshEngine.confirmAcks). Setzt der AppContainer.
+     */
+    var mailboxAcks: ((List<Pair<String, ByteArray>>) -> Unit)? = null
+
     private val contacts = db.contacts()
     private val conversations = db.conversations()
     private val groups = db.groups()
@@ -280,14 +286,23 @@ class IncomingHandler(
     // Quittungen gelten je Umschlag. Mit mehreren Geräten beim Empfänger hat jedes seinen eigenen (receipt_envelopes):
     // ✓ = an irgendein Gerät übergeben, ✓✓ = ein Gerät hat geöffnet, blau = auf einem Gerät gelesen.
 
-    override suspend fun onEnvelopeSent(envelopeId: String, via: TransportKind, direct: Boolean, hops: Int) {
+    override suspend fun onEnvelopeSent(envelopeId: String, via: TransportKind, direct: Boolean, hops: Int) =
+        markSent(envelopeId, DeliveryPath.of(via), direct, hops)
+
+    /**
+     * Postfach (mesh.Mailbox): Umschlag [envelopeId] liegt im Postfach des Mesh-Nodes, an dem der Empfänger hängt – ✓ wie „an ein
+     * Gerät übergeben“, Zustellweg „im Postfach des Mesh-Nodes abgelegt“ (bis der Empfänger meldet, wie er wirklich ankam).
+     */
+    suspend fun onEnvelopeDeposited(envelopeId: String, hops: Int) = markSent(envelopeId, DeliveryPath.MAILBOX, direct = true, hops = hops)
+
+    private suspend fun markSent(envelopeId: String, path: Int, direct: Boolean, hops: Int) {
         val now = System.currentTimeMillis()
         // In einem Zug: fünf einzelne Updates je Umschlag ließen sonst den offenen Chat fünfmal neu abfragen.
         db.withWriteTransaction {
             receipts.markSent(envelopeId, now)
             receipts.markSentByDevice(envelopeId, now)
-            // Zustellweg für die Nachrichteninfo: direkt an ein Gerät des Empfängers oder anderen zum Weiterreichen mitgegeben.
-            val path = DeliveryPath.of(via)
+            // Zustellweg für die Nachrichteninfo: direkt an ein Gerät des Empfängers, anderen zum Weiterreichen mitgegeben oder
+            // im Postfach abgelegt.
             receipts.markSentPath(envelopeId, path, direct, hops)
             receipts.markSentPathByDevice(envelopeId, path, direct)
             receipts.setDeviceStartHops(envelopeId, hops)
@@ -449,8 +464,13 @@ class IncomingHandler(
                 onProfile(senderKey, content, fromPrimary = senderDevice == senderKey)
                 // Seine Nodes gelten für das Gerät, das spricht (auf dem Hauptgerät D0 = Konto); ältere Versionen sagen nichts.
                 content.nodes?.let { repo.peerNodes.learn(senderDevice, it, NodeHints.SOURCE_SELF, content.version) }
+                // Ebenso seine Postfächer samt Ablage-Token für uns (mesh.Mailbox).
+                content.mailboxes?.let { repo.peerNodes.learnMailboxes(senderDevice, it, content.version) }
             }
-            is Payload.Nodes -> if (!pseudonym) repo.peerNodes.learn(senderDevice, content.nodes, NodeHints.SOURCE_SELF, content.version)
+            is Payload.Nodes -> if (!pseudonym) {
+                repo.peerNodes.learn(senderDevice, content.nodes, NodeHints.SOURCE_SELF, content.version)
+                content.mailboxes?.let { repo.peerNodes.learnMailboxes(senderDevice, it, content.version) }
+            }
             is Payload.GroupUpdate -> onGroupUpdate(senderKey, content, recipientKey)
             is Payload.GroupLeave -> onGroupLeave(senderKey, content, recipientKey)
             is Payload.Delete -> onDelete(senderKey, content)
@@ -511,10 +531,13 @@ class IncomingHandler(
     /**
      * Zustellweg vom Empfänger [senderKey]: je eigenem Umschlag, der weitergereicht bei ihm ankam, der Weg der letzten
      * Strecke und – mit dem Startwert unseres Umschlags – die Zahl der Stationen. Nur für Umschläge, die an ihn gingen.
+     * Aus dem Postfach Abgeholtes ([DeliveryPath.MAILBOX]) bringt sein Quittungsgeheimnis mit: an die Engine wie DONE.
      */
     private suspend fun onRoute(senderKey: String, r: Payload.Route) {
+        val acks = mutableListOf<Pair<String, ByteArray>>()
         for (entry in r.entries.take(MAX_ROUTE_ENTRIES)) {
-            if (entry.envelope.size != 16 || !DeliveryPath.isTransport(entry.via)) continue
+            val mailbox = entry.via == DeliveryPath.MAILBOX
+            if (entry.envelope.size != 16 || !(mailbox || DeliveryPath.isTransport(entry.via))) continue
             val id = entry.envelope.toHex()
             val main = receipts.forEnvelope(id)
             val device = if (main == null) receipts.deviceEnvelope(id) else null
@@ -522,8 +545,11 @@ class IncomingHandler(
             val recipient = main?.recipientKey ?: device?.recipientKey ?: continue
             if (recipient != senderKey) continue
             val start = main?.startHops ?: device?.startHops ?: -1
-            receipts.setRoute(messageId, recipient, entry.via, DeliveryRoute.stations(entry.hops.coerceAtMost(255), start))
+            val stations = if (mailbox) -1 else DeliveryRoute.stations(entry.hops.coerceAtMost(255), start)
+            receipts.setRoute(messageId, recipient, entry.via, stations)
+            entry.ack?.takeIf { mailbox && it.size == 32 }?.let { acks += id to it }
         }
+        if (acks.isNotEmpty()) mailboxAcks?.invoke(acks)
     }
 
     /**

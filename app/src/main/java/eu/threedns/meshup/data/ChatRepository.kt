@@ -297,7 +297,8 @@ class ChatRepository(
         for (c in contacts.observeAll().first()) {
             if (c.blocked || identities.isMine(c.key) || !NetIds.isKey(c.key) || c.key in bridges) continue
             if (!c.saved && c.profileSentVersion <= 0) continue
-            ids += outbox.seal(c.key, Payload.Nodes(nodes, version), messageId = Outbox.RECEIPT_TAG)
+            // Mit den eigenen Postfächern samt Ablage-Token nur für ihn (mesh.Mailbox).
+            ids += outbox.seal(c.key, Payload.Nodes(nodes, version, outbox.mailboxHintsFor(c.key)), messageId = Outbox.RECEIPT_TAG)
         }
         outbox.announce(ids)
     }

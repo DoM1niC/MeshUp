@@ -110,12 +110,15 @@ class QueryPlanTest {
         listOf(
             "SELECT COUNT(*) AS count, COALESCE(SUM(size), 0) AS bytes FROM envelopes WHERE own = 0",
             "SELECT COUNT(*) FROM envelopes WHERE own = 1",
-            "SELECT COALESCE(deviceKey, recipientKey) AS device, MIN(CASE WHEN messageId = 'receipt' THEN 1 ELSE 0 END), " +
-                "MAX(CASE WHEN messageId = 'receipt' THEN 0 ELSE storedAt END) FROM envelopes WHERE own = 1 AND recipientKey IS NOT NULL " +
+            "SELECT COALESCE(deviceKey, recipientKey) AS device, MIN(CASE WHEN messageId = 'receipt' OR mailbox = 1 THEN 1 ELSE 0 END), " +
+                "MAX(CASE WHEN messageId = 'receipt' OR mailbox = 1 THEN 0 ELSE storedAt END) FROM envelopes WHERE own = 1 AND recipientKey IS NOT NULL " +
                 "AND (messageId IS NULL OR messageId NOT LIKE 'story:%') GROUP BY COALESCE(deviceKey, recipientKey)",
+            "SELECT id, COALESCE(deviceKey, recipientKey) AS device, recipientKey, messageId, storedAt FROM envelopes " +
+                "WHERE own = 1 AND mailbox = 0 AND recipientKey IS NOT NULL AND expiresAt > 5 " +
+                "AND (messageId IS NULL OR messageId NOT LIKE 'story:%') ORDER BY +storedAt LIMIT 200",
             "SELECT id, tag, receivedFrom, own FROM envelopes WHERE expiresAt > ? ORDER BY createdAt",
             "SELECT COUNT(*) FROM envelopes e WHERE e.own = 1 AND (e.messageId IS NULL)",
-            "SELECT e.messageId, e.recipientKey, MIN(e.createdAt), MIN(e.expiresAt), MAX(e.transmitted) FROM envelopes e " +
+            "SELECT e.messageId, e.recipientKey, MIN(e.createdAt), MIN(e.expiresAt), MAX(e.transmitted), MAX(e.mailbox IN (1, 2)) FROM envelopes e " +
                 "WHERE e.own = 1 AND e.recipientKey IS NOT NULL GROUP BY e.messageId, e.recipientKey",
         ).forEach { sql ->
             val plan = plan(sql)

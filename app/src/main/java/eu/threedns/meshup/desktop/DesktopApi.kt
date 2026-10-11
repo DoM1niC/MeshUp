@@ -2038,8 +2038,12 @@ internal class DesktopApi(
         )
     }
 
-    /** Zustellweg: „via“ wifi, bluetooth, node, address oder relayed – weitergereicht mit „stations“ und „last“. */
+    /**
+     * Zustellweg: „via“ wifi, bluetooth, node, address, mailbox (Postfach des Mesh-Nodes) oder relayed – weitergereicht mit
+     * „stations“ und „last“. Unbekannte Wege zeigt der Computer mit „text“.
+     */
     private fun routeJson(route: DeliveryRoute): JsonObject = when (route) {
+        DeliveryRoute.Mailbox -> obj("via" to "mailbox", "text" to RouteTexts.route(route))
         is DeliveryRoute.Direct -> obj(
             "via" to DeliveryPath.key(route.path),
             "text" to RouteTexts.route(route),

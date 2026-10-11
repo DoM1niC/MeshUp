@@ -1568,6 +1568,10 @@ interface PeerNodeDao {
     @Upsert
     suspend fun upsert(row: PeerNodesEntity)
 
+    /** Postfächer eines Geräts (mesh.Mailbox) – nur in einer vorhandenen Zeile. */
+    @Query("UPDATE peer_nodes SET mailboxes = :mailboxes WHERE `key` = :key")
+    suspend fun setMailboxes(key: String, mailboxes: String?)
+
     @Query("DELETE FROM peer_nodes WHERE `key` = :key")
     suspend fun delete(key: String)
 }
@@ -1622,6 +1626,22 @@ interface EnvelopeDao {
     @Query("UPDATE envelopes SET transmitted = 1 WHERE id = :id")
     suspend fun markTransmitted(id: String)
 
+    /**
+     * Postfach (mesh.Mailbox): eigene Umschläge, die noch im Postfach eines Mesh-Nodes abgelegt werden dürfen – ohne Status (die
+     * gehen an viele zugleich und wecken nie), ohne die großen Daten, die ältesten zuerst. „+storedAt“: sortiert nach dem
+     * abdeckenden Index statt über (own, storedAt, size) – der läse für jede Zeile die Daten mit.
+     */
+    @Query(
+        "SELECT id, COALESCE(deviceKey, recipientKey) AS device, recipientKey, messageId, storedAt FROM envelopes " +
+            "WHERE own = 1 AND mailbox = 0 AND recipientKey IS NOT NULL AND expiresAt > :now " +
+            "AND (messageId IS NULL OR messageId NOT LIKE 'story:%') ORDER BY +storedAt LIMIT :limit",
+    )
+    suspend fun mailboxCandidates(now: Long, limit: Int): List<MailboxCandidate>
+
+    /** Postfach-Stand eines eigenen Umschlags setzen (mesh.MailboxState). */
+    @Query("UPDATE envelopes SET mailbox = :state WHERE id = :id")
+    suspend fun setMailbox(id: String, state: Int)
+
     @Query("DELETE FROM envelopes WHERE id = :id")
     suspend fun delete(id: String)
 
@@ -1652,12 +1672,14 @@ interface EnvelopeDao {
      * per Push, und es wird kein Tunnel über einen Mesh-Node angefragt. Mehrgeräte: je Gerät (deviceKey), ohne
      * Angabe das Konto selbst (D0 = A, ältere Umschläge). [PendingDevice.receiptOnly]: nur noch Bestätigungen
      * ([eu.threedns.meshup.data.Outbox.RECEIPT_TAG]) – dafür wird ein Tunnel angefragt, geweckt wird niemand (push.WakeWait).
-     * [PendingDevice.latest]: wann der neueste Inhalt (keine Bestätigung) abgelegt wurde – Neues weckt gleich wieder.
+     * Wie Bestätigungen zählen Umschläge im Postfach eines Mesh-Nodes, der den Empfänger selbst weckt (mesh.MailboxState.DEPOSITED):
+     * Für sie weckt die App nicht mehr und bleibt nicht wach. [PendingDevice.latest]: wann der neueste Inhalt (keine Bestätigung)
+     * abgelegt wurde – Neues weckt gleich wieder.
      */
     @Query(
         "SELECT COALESCE(deviceKey, recipientKey) AS device, " +
-            "MIN(CASE WHEN messageId = '" + eu.threedns.meshup.data.Outbox.RECEIPT_TAG + "' THEN 1 ELSE 0 END) AS receiptOnly, " +
-            "MAX(CASE WHEN messageId = '" + eu.threedns.meshup.data.Outbox.RECEIPT_TAG + "' THEN 0 ELSE storedAt END) AS latest " +
+            "MIN(CASE WHEN messageId = '" + eu.threedns.meshup.data.Outbox.RECEIPT_TAG + "' OR mailbox = 1 THEN 1 ELSE 0 END) AS receiptOnly, " +
+            "MAX(CASE WHEN messageId = '" + eu.threedns.meshup.data.Outbox.RECEIPT_TAG + "' OR mailbox = 1 THEN 0 ELSE storedAt END) AS latest " +
             "FROM envelopes WHERE own = 1 AND recipientKey IS NOT NULL " +
             "AND (messageId IS NULL OR messageId NOT LIKE 'story:%') GROUP BY COALESCE(deviceKey, recipientKey)",
     )
@@ -1677,7 +1699,8 @@ interface EnvelopeDao {
     @Query(
         """
         SELECT e.messageId AS messageId, m.conversationId AS conversationId, e.recipientKey AS recipientKey,
-          MIN(e.createdAt) AS createdAt, MIN(e.expiresAt) AS expiresAt, MAX(e.transmitted) AS transmitted
+          MIN(e.createdAt) AS createdAt, MIN(e.expiresAt) AS expiresAt, MAX(e.transmitted) AS transmitted,
+          MAX(e.mailbox IN (1, 2)) AS deposited
         FROM envelopes e INNER JOIN messages m ON m.id = e.messageId
         WHERE e.own = 1 AND e.recipientKey IS NOT NULL AND m.deleted = 0
           AND NOT EXISTS (SELECT 1 FROM receipts r WHERE r.messageId = e.messageId AND r.recipientKey = e.recipientKey AND r.deliveredAt IS NOT NULL)
@@ -1690,7 +1713,8 @@ interface EnvelopeDao {
     @Query(
         """
         SELECT e.messageId AS messageId, m.conversationId AS conversationId, e.recipientKey AS recipientKey,
-          MIN(e.createdAt) AS createdAt, MIN(e.expiresAt) AS expiresAt, MAX(e.transmitted) AS transmitted
+          MIN(e.createdAt) AS createdAt, MIN(e.expiresAt) AS expiresAt, MAX(e.transmitted) AS transmitted,
+          MAX(e.mailbox IN (1, 2)) AS deposited
         FROM envelopes e INNER JOIN messages m ON m.id = e.messageId
         WHERE e.own = 1 AND e.recipientKey IS NOT NULL
           AND (e.messageId = :messageId OR e.messageId IN (SELECT id FROM messages WHERE broadcastId = :messageId))
@@ -1720,6 +1744,17 @@ data class PendingEnvelopeRow(
     val expiresAt: Long,
     /** An mindestens ein Gerät übergeben (an den Empfänger selbst oder zum Weiterreichen). */
     val transmitted: Boolean,
+    /** Im Postfach eines Mesh-Nodes abgelegt (mesh.Mailbox). */
+    val deposited: Boolean = false,
+)
+
+/** Postfach (mesh.Mailbox): ein eigener Umschlag, der noch abgelegt werden darf – an [device] des Kontos [recipientKey]. */
+data class MailboxCandidate(
+    val id: String,
+    val device: String,
+    val recipientKey: String,
+    val messageId: String?,
+    val storedAt: Long,
 )
 
 @Dao

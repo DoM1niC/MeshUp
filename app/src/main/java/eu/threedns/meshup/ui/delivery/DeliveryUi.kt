@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.Wifi
@@ -339,6 +340,7 @@ fun PendingMessageSheet(conversationId: String, messageId: String, onMessageInfo
 @Composable
 fun RouteLine(route: DeliveryRoute, modifier: Modifier = Modifier) {
     val icon = when (route) {
+        DeliveryRoute.Mailbox -> Icons.Filled.Inbox
         is DeliveryRoute.Relayed -> Icons.Filled.Devices
         is DeliveryRoute.Direct -> when (route.path) {
             DeliveryPath.WIFI -> Icons.Filled.Wifi

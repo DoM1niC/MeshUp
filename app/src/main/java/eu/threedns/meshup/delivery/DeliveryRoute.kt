@@ -18,6 +18,11 @@ import eu.threedns.meshup.mesh.TransportKind
  *
  * Liegt die Angabe des Empfängers vor, gilt sie; sonst die eigene. Ältere Gegenüber melden nichts: dann bleibt es bei
  * dem, was der Absender selbst weiß, und ohne beides zeigt die Nachrichteninfo nichts.
+ *
+ * Postfach (mesh.Mailbox): Konnte der Absender nicht zustellen, legt er den Umschlag im Postfach des Mesh-Nodes ab, an dem
+ * der Empfänger hängt (receipts.sentPath = [DeliveryPath.MAILBOX], dazu ✓). Holt der Empfänger ihn dort ab, meldet er das
+ * wie einen weitergereichten Umschlag (routeVia = [DeliveryPath.MAILBOX]); kam die Nachricht doch noch direkt an, gilt der
+ * direkte Weg.
  */
 
 /** Wege als Zahl (Datenbank, Payload.Route, Computer). */
@@ -29,6 +34,9 @@ object DeliveryPath {
 
     /** Feste Adresse (host:port) – WLAN, Hotspot, VPN oder Internet; die App weiß es nicht. */
     const val ADDRESS = 4
+
+    /** Im Postfach eines Mesh-Nodes abgelegt (Absender) bzw. von dort abgeholt (Meldung des Empfängers). */
+    const val MAILBOX = 5
 
     /** Absenderseite: nur an andere Geräte zum Weiterreichen übergeben, nie direkt an den Empfänger. */
     const val RELAYED = 9
@@ -49,6 +57,7 @@ object DeliveryPath {
         BLUETOOTH -> "bluetooth"
         MESH_NODE -> "node"
         ADDRESS -> "address"
+        MAILBOX -> "mailbox"
         RELAYED -> "relayed"
         else -> null
     }
@@ -65,14 +74,19 @@ sealed interface DeliveryRoute {
      */
     data class Relayed(val stations: Int? = null, val lastPath: Int = DeliveryPath.UNKNOWN) : DeliveryRoute
 
+    /** Im Postfach des Mesh-Nodes abgelegt, an dem der Empfänger hängt (und von dort abgeholt). */
+    data object Mailbox : DeliveryRoute
+
     companion object {
         /**
          * Aus dem Empfangsstand eines Empfängers: [routeVia]/[routeStations] meldet der Empfänger (nur, wenn der Umschlag
          * nicht direkt vom Absender kam), [sentPath] weiß der Absender selbst. null = nichts bekannt (ältere Nachrichten).
          */
         fun of(sentPath: Int, routeVia: Int, routeStations: Int): DeliveryRoute? = when {
+            routeVia == DeliveryPath.MAILBOX -> Mailbox
             DeliveryPath.isTransport(routeVia) -> Relayed(routeStations.takeIf { it > 0 }, routeVia)
             DeliveryPath.isTransport(sentPath) -> Direct(sentPath)
+            sentPath == DeliveryPath.MAILBOX -> Mailbox
             sentPath == DeliveryPath.RELAYED -> Relayed()
             else -> null
         }
@@ -97,8 +111,9 @@ object RouteTexts {
         else -> null
     }
 
-    /** „über WLAN“ bzw. „über andere Geräte weitergereicht (2 Stationen), zuletzt über Bluetooth“. */
+    /** „über WLAN“ bzw. „über andere Geräte weitergereicht (2 Stationen), zuletzt über Bluetooth“ bzw. „im Postfach …“. */
     fun route(route: DeliveryRoute, texts: TextSource = AppTexts): String = when (route) {
+        DeliveryRoute.Mailbox -> texts.get(R.string.delivery_route_mailbox)
         is DeliveryRoute.Direct -> via(route.path, texts) ?: texts.get(R.string.delivery_route_relayed)
         is DeliveryRoute.Relayed -> {
             val relayed = route.stations?.let { texts.plural(R.plurals.delivery_route_relayed_stations, it, it) }

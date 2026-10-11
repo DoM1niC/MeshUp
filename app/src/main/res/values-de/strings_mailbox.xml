@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Postfach auf dem Mesh-Node (mesh.Mailbox) -->
+    <string name="settings_mailbox">Postfach auf dem Mesh-Node</string>
+    <string name="settings_mailbox_summary">Bist du nicht erreichbar, legen Kontakte ihre Nachrichten verschlüsselt bei deinem Mesh-Node ab, und MeshUp holt sie beim nächsten Verbinden ab – umgekehrt genauso. Der Node sieht keine Inhalte und speichert keine Absender, nur Größe und Zeitpunkt unter einer Postfach-Kennung (und deine Push-Adresse, um dich zu wecken); nach dem Abholen löscht er sofort, sonst nach einigen Tagen.</string>
+</resources>

@@ -76,9 +76,16 @@ class PendingDeliveries(
         ),
     )
 
-    /** Stand einer ausstehenden Nachricht für ihren Empfänger; abgelaufen, sobald der Umschlag verfällt. */
+    /**
+     * Stand einer ausstehenden Nachricht für ihren Empfänger; abgelaufen, sobald der Umschlag verfällt. Liegt sie im Postfach
+     * seines Mesh-Nodes (mesh.Mailbox) und ist er nicht verbunden, sagt das der Grund.
+     */
     fun info(row: PendingEnvelopeRow, state: LinkState): PendingInfo = PendingInfo(
-        reason = if (row.expiresAt <= state.at) PendingReason.Expired else reason(row.recipientKey, state),
+        reason = when {
+            row.expiresAt <= state.at -> PendingReason.Expired
+            row.deposited && state.connected[row.recipientKey] == null -> PendingReason.InMailbox
+            else -> reason(row.recipientKey, state)
+        },
         since = row.createdAt,
         expiresAt = row.expiresAt,
         // Übergeben, aber nicht an ihn selbst (der ist ja nicht verbunden): andere Geräte reichen sie weiter.

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Mailbox on the mesh node (mesh.Mailbox) -->
+    <string name="settings_mailbox">Mailbox on the mesh node</string>
+    <string name="settings_mailbox_summary">If you can\'t be reached, contacts leave their messages encrypted with your mesh node, and MeshUp picks them up the next time it connects – and the same the other way round. The node sees no content and stores no senders, only size and time under a mailbox ID (and your push address to wake you); it deletes them as soon as they\'re picked up, otherwise after a few days.</string>
+</resources>

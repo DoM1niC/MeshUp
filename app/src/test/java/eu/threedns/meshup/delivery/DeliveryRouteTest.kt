@@ -56,6 +56,40 @@ class DeliveryRouteTest {
     }
 
     @Test
+    fun mailboxRoute() {
+        assertEquals("mailbox", DeliveryPath.key(DeliveryPath.MAILBOX))
+        assertTrue(!DeliveryPath.isTransport(DeliveryPath.MAILBOX))
+        // Abgelegt (✓), noch nichts gemeldet: im Postfach.
+        assertEquals(DeliveryRoute.Mailbox, DeliveryRoute.of(DeliveryPath.MAILBOX, 0, -1))
+        // Der Empfänger meldet: aus dem Postfach abgeholt – auch wenn wir es später noch direkt übergeben hatten.
+        assertEquals(DeliveryRoute.Mailbox, DeliveryRoute.of(DeliveryPath.WIFI, DeliveryPath.MAILBOX, -1))
+        // Kam doch direkt bzw. weitergereicht an: das gilt.
+        assertEquals(DeliveryRoute.Direct(DeliveryPath.MESH_NODE), DeliveryRoute.of(DeliveryPath.MESH_NODE, 0, -1))
+        assertEquals(DeliveryRoute.Relayed(1, DeliveryPath.BLUETOOTH), DeliveryRoute.of(DeliveryPath.MAILBOX, DeliveryPath.BLUETOOTH, 1))
+        assertEquals("im Postfach des Mesh-Nodes abgelegt", RouteTexts.route(DeliveryRoute.Mailbox, de))
+        assertEquals("left in the mesh node's mailbox", RouteTexts.route(DeliveryRoute.Mailbox, en))
+    }
+
+    @Test
+    fun mailboxArrivalsReportTheirAck() {
+        val scope = TestScope()
+        val sent = mutableListOf<Pair<String, Payload.Route>>()
+        val reports = RouteReports(scope, batchMs = 1_000) { sender, report -> sent += sender to report }
+        val id = ByteArray(16) { 4 }
+        val ack = ByteArray(32) { 5 }
+        reports.report("ben", EnvelopeArrival(id.toHex(), TransportKind.RELAY, fromSender = false, hops = 3, mailbox = true, ack = ack))
+        reports.report("ben", EnvelopeArrival(ByteArray(16) { 6 }.toHex(), TransportKind.RELAY, fromSender = false, hops = 1))
+        scope.advanceTimeBy(1_001)
+        scope.runCurrent()
+        val entries = sent.single().second.entries
+        assertEquals(DeliveryPath.MAILBOX, entries[0].via)
+        assertArrayEquals(ack, entries[0].ack)
+        // Über den Mesh-Node weitergereicht: keine Quittung (die läuft dort über DONE).
+        assertEquals(DeliveryPath.MESH_NODE, entries[1].via)
+        assertNull(entries[1].ack)
+    }
+
+    @Test
     fun stationsSubtractTheRandomStart() {
         assertEquals(2, DeliveryRoute.stations(reportedHops = 5, startHops = 3))
         assertEquals(0, DeliveryRoute.stations(3, 3))

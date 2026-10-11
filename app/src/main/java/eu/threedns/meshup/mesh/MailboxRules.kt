@@ -1,0 +1,159 @@
+package eu.threedns.meshup.mesh
+
+import eu.threedns.meshup.crypto.Crypto
+import eu.threedns.meshup.crypto.hexToBytes
+import eu.threedns.meshup.crypto.toHex
+import eu.threedns.meshup.data.Outbox
+import eu.threedns.meshup.data.db.MailboxCandidate
+import eu.threedns.meshup.mesh.protocol.MailboxHint
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
+
+/** Postfach-Stand eines eigenen Umschlags (envelopes.mailbox, siehe [Mailbox]). */
+object MailboxState {
+    /** Noch nicht abgelegt – darf, wenn der Empfänger lange genug nicht erreichbar ist. */
+    const val OPEN = 0
+
+    /** Im Postfach abgelegt, der Node weckt den Empfänger: Die App weckt nicht mehr und bleibt dafür nicht wach. */
+    const val DEPOSITED = 1
+
+    /** Im Postfach abgelegt, der Node kann den Empfänger aber nicht wecken – das tut weiter die App (wie bisher). */
+    const val DEPOSITED_SELF_WAKE = 2
+
+    /** Nie ablegen: von einem Pseudonym (das Ablage-Token gehört zur Hauptidentität und verriete, wer dahintersteht). */
+    const val NEVER = 3
+}
+
+/**
+ * Schlüssel des eigenen Postfachs und Ablage-Token für Kontakte – aus einem Geheimnis des Geräts ([master], 32 Byte) und dem
+ * statischen Schlüssel des Nodes ([nodeKey], aus dem Noise-Handshake). Je Node andere Werte: Was ein Node sieht, nützt bei
+ * keinem anderen, und die Kennung verrät den eigenen Schlüssel nicht. Der Node prüft nur [token] (relay/src/mailbox.js,
+ * mailboxToken) – mit dem Postfach-Schlüssel, den er beim Einrichten bekommt; die Kontakte kennt er nicht.
+ * Gemeinsamer Testvektor: relay/test/mailbox.test.js und MailboxKeysTest.
+ */
+object MailboxKeys {
+    private val KEY = "MeshUp-mailbox-key/1".toByteArray()
+    private val ID = "MeshUp-mailbox-id/1".toByteArray()
+    private val LABEL = "MeshUp-mailbox-label/1".toByteArray()
+    private val TOKEN = "MeshUp-mailbox-token/1".toByteArray()
+
+    /** Postfach-Schlüssel (32 Byte) – bekommt nur der Node. */
+    fun boxKey(master: ByteArray, nodeKey: ByteArray): ByteArray = Crypto.hmacSha256(master, KEY, nodeKey)
+
+    /** Postfach-Kennung (16 Byte): statt des eigenen Schlüssels. */
+    fun boxId(master: ByteArray, nodeKey: ByteArray): ByteArray = Crypto.hmacSha256(master, ID, nodeKey).copyOf(16)
+
+    /** Kennung eines Kontakts (Konto [contact]) in diesem Postfach (16 Byte) – für den Node ein Pseudonym. */
+    fun label(master: ByteArray, nodeKey: ByteArray, contact: ByteArray): ByteArray = Crypto.hmacSha256(master, LABEL, nodeKey, contact).copyOf(16)
+
+    /** Ablage-Token zu [label] (16 Byte). */
+    fun token(boxKey: ByteArray, label: ByteArray): ByteArray = Crypto.hmacSha256(boxKey, TOKEN, label).copyOf(16)
+
+    /** Hinweis für Kontakt [contact] auf das Postfach an [node]. */
+    fun hint(master: ByteArray, node: String, nodeKey: ByteArray, contact: ByteArray): MailboxHint {
+        val label = label(master, nodeKey, contact)
+        return MailboxHint(node, boxId(master, nodeKey), label, token(boxKey(master, nodeKey), label))
+    }
+}
+
+/**
+ * Regeln des Postfachs ohne Android (getestet): wann ein Umschlag abgelegt wird, wohin, was die Antwort des Nodes bedeutet und
+ * wie die Postfächer der Gegenüber gespeichert werden.
+ *
+ * Abgelegt wird erst, wenn der Empfänger eine Weile nicht erreichbar war – nicht bei jedem kurzen Aussetzer: Inhalte nach
+ * [CONTENT_DELAY_MS] (ein geweckter Empfänger meldet sich meist binnen Sekunden; die App wartet nach einem Weckruf ohnehin
+ * 90 s, push.WakeWait.STAY_MS), Bestätigungen nach [RECEIPT_DELAY_MS]. Bevor die App einschläft, alles, was noch wartet – sonst
+ * käme es nicht an, wenn der Absender offline geht, bevor der Empfänger aufwacht. Nie an ein gerade verbundenes Gerät.
+ */
+object MailboxRules {
+    const val CONTENT_DELAY_MS = 60_000L
+    const val RECEIPT_DELAY_MS = 3 * 60_000L
+
+    /** Nach „voll“ oder einem Fehler frühestens so spät wieder. */
+    const val RETRY_MS = 30 * 60_000L
+
+    /** Ein Postfach eines Gegenübers, alles als Hex (Kennung, Label, Token je 16 Byte). */
+    @Serializable
+    data class Hint(val node: String, val id: String, val label: String, val token: String)
+
+    private val json = Json { ignoreUnknownKeys = true }
+    private val HEX32 = Regex("^[0-9a-f]{32}$")
+
+    /** Gültige Hinweise: Node wie [NodeHints.normalize], Kennung, Label und Token je 16 Byte; je Node einer, höchstens [NodeHints.MAX]. */
+    fun cleanHints(hints: List<MailboxHint>): List<Hint> = hints.asSequence()
+        .filter { it.id.size == 16 && it.label.size == 16 && it.token.size == 16 }
+        .mapNotNull { h -> NodeHints.normalize(h.node)?.let { Hint(it, h.id.toHex(), h.label.toHex(), h.token.toHex()) } }
+        .distinctBy { it.node }
+        .take(NodeHints.MAX)
+        .toList()
+
+    fun encodeHints(hints: List<Hint>): String = json.encodeToString(ListSerializer(Hint.serializer()), hints)
+
+    fun decodeHints(text: String?): List<Hint> {
+        if (text.isNullOrBlank()) return emptyList()
+        return runCatching { json.decodeFromString(ListSerializer(Hint.serializer()), text) }.getOrDefault(emptyList())
+            .filter { HEX32.matches(it.id) && HEX32.matches(it.label) && HEX32.matches(it.token) && it.node.isNotBlank() }
+    }
+
+    /** Ist [c] jetzt dran? [linked] = gerade direkt verbundene Geräte, [beforeSleep] = die App schläft gleich ein. */
+    fun due(c: MailboxCandidate, linked: Set<String>, now: Long, beforeSleep: Boolean): Boolean {
+        if (c.device in linked) return false
+        if (beforeSleep) return true
+        val delay = if (c.messageId == Outbox.RECEIPT_TAG) RECEIPT_DELAY_MS else CONTENT_DELAY_MS
+        return now - c.storedAt >= delay
+    }
+
+    /** Das erste Postfach des Geräts an einem verbundenen Node, der eins anbietet; null = gerade keins erreichbar. */
+    fun target(hints: List<Hint>, connected: Set<String>): Hint? = hints.firstOrNull { it.node in connected }
+
+    /** Soll der Node den Empfänger wecken? Für Bestätigungen nie (wie push.WakeWait). */
+    fun wakes(messageId: String?): Boolean = messageId != Outbox.RECEIPT_TAG
+
+    /** Was nach der Antwort des Nodes ([status] aus mbox-stored, null = keine Antwort) mit dem Umschlag geschieht. */
+    sealed interface Outcome {
+        /** Liegt im Postfach: neuer [state] ([MailboxState.DEPOSITED] bzw. [MailboxState.DEPOSITED_SELF_WAKE]). */
+        data class Deposited(val state: Int) : Outcome
+
+        /** Diesen Umschlag erst ab [at] wieder versuchen. */
+        data class Retry(val at: Long) : Outcome
+
+        /** Dieses Postfach gilt nicht mehr (unbekannt oder Token abgelehnt) – vergessen, bis das Gegenüber ein neues nennt. */
+        data object Forget : Outcome
+
+        /** Für diesen Node vorerst gar nichts mehr (zu viele, keine Antwort) – ab [at]. */
+        data class Pause(val at: Long) : Outcome
+    }
+
+    fun outcome(status: String?, wake: Boolean, now: Long, retryAfterSec: Long? = null): Outcome = when (status) {
+        "stored", "duplicate" -> Outcome.Deposited(if (wake) MailboxState.DEPOSITED else MailboxState.DEPOSITED_SELF_WAKE)
+        "gone", "denied" -> Outcome.Forget
+        // Zu groß bzw. vom Node nicht anzunehmen: bleibt beim direkten Weg (bis der Umschlag abläuft).
+        "too-large", "invalid" -> Outcome.Retry(Long.MAX_VALUE)
+        "full" -> Outcome.Retry(now + RETRY_MS)
+        "limited" -> Outcome.Pause(now + (retryAfterSec ?: 60).coerceIn(1, 3600) * 1000)
+        null -> Outcome.Pause(now + 60_000)
+        else -> Outcome.Retry(now + RETRY_MS)
+    }
+
+    /**
+     * Fingerabdruck der eigenen Postfächer ([boxes]: Node → Kennung) samt Schalter – ändert er sich, bekommen die Kontakte
+     * einen neuen Hinweis ([eu.threedns.meshup.mesh.protocol.Payload.Nodes]).
+     */
+    fun fingerprint(enabled: Boolean, boxes: Map<String, String>): String =
+        if (!enabled) "off" else boxes.entries.sortedBy { it.key }.joinToString(",") { "${it.key}=${it.value}" }
+
+    /** Darf der Node an diese Push-Adresse wecken? [hosts] wie im Handshake des Nodes (`wake.hosts`, „host“ bzw. „host:port“). */
+    fun pushAllowed(push: String?, hosts: Set<String>): Boolean {
+        if (push == null || hosts.isEmpty()) return false
+        val uri = runCatching { java.net.URI(push) }.getOrNull() ?: return false
+        if (uri.scheme != "https") return false
+        val host = uri.host?.lowercase()?.trimEnd('.') ?: return false
+        return (if (uri.port > 0) "$host:${uri.port}" else host) in hosts
+    }
+
+    /** Kennung und Schlüssel als Hex für mbox-open. */
+    fun hex(bytes: ByteArray): String = bytes.toHex()
+
+    fun bytes(hex: String): ByteArray = hex.hexToBytes()
+}

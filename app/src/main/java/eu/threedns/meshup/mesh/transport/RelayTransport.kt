@@ -19,13 +19,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
@@ -87,6 +90,9 @@ import java.util.concurrent.atomic.AtomicReference
  * Verknüpfte Computer bzw. Browser, die über den Node erreichbar sind (MeshUp im Browser, [setLinkKeys]), beobachtet die
  * Steuerverbindung mit; sie sind keine Mesh-Geräte: Ist einer am Node, steht er in [linkOnline], und DesktopBridge holt sich
  * mit [openLink] einen Tunnel, in dem sie das Desktop-Protokoll spricht. Tunnel zu ihnen baut nur das Handy auf.
+ *
+ * Postfach (Handshake-Feld `features` enthält "mbox", mesh.Mailbox): Verbundene Nodes mit Postfach – eigene wie Gast-Nodes –
+ * stehen in [mailboxNodes]; [mailboxCall] schickt ihnen mbox-*-Anfragen, [mailboxNews] meldet „etwas abgelegt“ von eigenen.
  *
  * Gast-Nodes ([setGuests], mesh.GuestNodes): Nutzt ein Gegenüber einen Node, den wir nicht haben, verbindet sich die App bei
  * Bedarf als Gast mit seinem. Dort beobachtet und fragt sie nur nach den Schlüsseln, derentwegen sie da ist (unsere übrige
@@ -159,6 +165,71 @@ class RelayTransport(
 
     /** Gast-Nodes, die gerade nicht erreichbar sind – mesh.GuestNodes nimmt dann den nächsten Node des Gegenübers. */
     val guestDown: StateFlow<Set<String>> = _guestDown.asStateFlow()
+
+    /**
+     * Ein verbundener Node mit Postfach (mesh.Mailbox): [node] wie verbunden, [nodeKey] sein statischer Schlüssel (Noise), [maxEnvelope]
+     * und [days] seine Grenzen, [wakeHosts] = an diese Rechner darf er wecken, [guest] = als Gast verbunden, [session] je Verbindung neu.
+     */
+    class MailboxNode(
+        val node: String,
+        val nodeKey: ByteArray,
+        val maxEnvelope: Int,
+        val days: Int,
+        val wakeHosts: Set<String>,
+        val guest: Boolean,
+        val session: Long,
+    )
+
+    private val _mailboxNodes = MutableStateFlow<Map<String, MailboxNode>>(emptyMap())
+
+    /** Verbundene Nodes mit Postfach – eigene und Gast-Nodes. */
+    val mailboxNodes: StateFlow<Map<String, MailboxNode>> = _mailboxNodes.asStateFlow()
+    private val mailboxLinks = ConcurrentHashMap<String, MailboxLink>()
+    private val _mailboxNews = MutableSharedFlow<String>(extraBufferCapacity = 16)
+
+    /** Ein eigener Node meldet: Im eigenen Postfach liegt etwas Neues (mbox-new) – abholen. */
+    val mailboxNews: SharedFlow<String> = _mailboxNews.asSharedFlow()
+
+    /**
+     * Postfach-Anfrage an [node] (eigener oder Gast-Node mit "mbox"): schickt [message] mit eigener ref und sammelt die Antworten,
+     * bis eine vom Typ [last] kommt (die liefert sie); alles davor (mbox-item) geht an [onEach]. null: nicht verbunden, getrennt
+     * oder keine Antwort binnen [timeoutMs]. Solange sie läuft (große Umschläge), hält der Wachhund der Steuerverbindung still.
+     */
+    suspend fun mailboxCall(
+        node: String,
+        message: JsonObject,
+        last: String,
+        timeoutMs: Long = MAILBOX_TIMEOUT_MS,
+        onEach: suspend (JsonObject) -> Unit = {},
+    ): JsonObject? {
+        val mbox = mailboxLinks[node] ?: return null
+        val ref = mbox.nextRef.getAndIncrement()
+        val replies = Channel<JsonObject>(Channel.UNLIMITED)
+        mbox.pending[ref] = replies
+        mbox.busy.incrementAndGet()
+        return try {
+            withContext(Dispatchers.IO) { mbox.link.send(JsonObject(message + ("ref" to JsonPrimitive(ref)))) }
+            withTimeoutOrNull(timeoutMs) {
+                var reply: JsonObject
+                while (true) {
+                    reply = replies.receive()
+                    if (reply.str("t") == last) break
+                    onEach(reply)
+                }
+                reply
+            }
+        } catch (e: CancellationException) {
+            if (!currentCoroutineContext().isActive) throw e
+            null // Verbindung getrennt
+        } catch (e: Exception) {
+            Log.d(TAG, "Postfach-Anfrage an ${hostOf(node)}: ${e.message}")
+            null
+        } finally {
+            mbox.pending.remove(ref)
+            mbox.quietUntil = System.currentTimeMillis() + REPLY_TIMEOUT_MS
+            mbox.busy.decrementAndGet()
+        }
+    }
 
     /** Gast-Verbindungen nach Plan ([eu.threedns.meshup.mesh.GuestNodes]): Node → Schlüssel. Vor [start] setzen. */
     fun setGuests(plan: Flow<Map<String, Set<String>>>) {
@@ -277,6 +348,8 @@ class RelayTransport(
         _guestDown.value = emptySet()
         failed.clear()
         directoryLinks.clear()
+        mailboxLinks.clear()
+        _mailboxNodes.value = emptyMap()
         linkRequesters.clear()
         checkers.clear()
         synchronized(linkOnlineByNode) {
@@ -357,6 +430,13 @@ class RelayTransport(
             // Ältere Nodes schicken keine features: dann kein Verzeichnis. Als Gast nie (dort meldet sich die App nicht an).
             val dir = if (!guest && "dir" in link.features()) DirectoryLink(link) else null
             val session = if (guest) null else NodeSession(sessionIds.incrementAndGet(), dir != null)
+            // Postfach (mesh.Mailbox): eigene und Gast-Nodes – Umschläge legt die App auch bei fremden Nodes ab.
+            val mbox = if ("mbox" in link.features()) MailboxLink(link) else null
+            val mboxKey = NodeHintsKey.of(node)
+            mbox?.let { m ->
+                mailboxLinks[mboxKey] = m
+                _mailboxNodes.update { it + (mboxKey to link.mailboxNode(mboxKey, guest, sessionIds.incrementAndGet())) }
+            }
             if (guest) {
                 _guestDown.update { it - node }
                 guestLinks[node] = link
@@ -379,6 +459,10 @@ class RelayTransport(
                 if (dir != null) {
                     directoryLinks.remove(node, dir)
                     dir.pending.values.forEach { it.cancel() }
+                }
+                if (mbox != null) {
+                    if (mailboxLinks.remove(mboxKey, mbox)) _mailboxNodes.update { it - mboxKey }
+                    mbox.pending.values.forEach { it.close() }
                 }
                 // Nach stop()/start() kann schon die nächste Verbindung eingetragen sein – die bleibt.
                 if (session != null) _nodeSessions.update { if (it[node] == session) it - node else it }
@@ -424,6 +508,8 @@ class RelayTransport(
         checker: AtomicReference<(() -> Unit)?>,
         guest: Boolean,
     ) = coroutineScope {
+        // Schreibweise des Nodes für das Postfach (mailboxNodes, mailboxLinks).
+        val mboxKey = NodeHintsKey.of(node)
         // Als Gast nur die Schlüssel, derentwegen die App hier ist – sonst erführe der fremde Node, wen wir alles suchen.
         val relevant: (String) -> Boolean = if (guest) { key -> key in guestKeys.value[node].orEmpty() } else { _ -> true }
         val refs = ConcurrentHashMap<Int, String>()
@@ -541,7 +627,9 @@ class RelayTransport(
                 val asked = askedAt.get()
                 val now = System.currentTimeMillis()
                 val short = deadline.get()
-                if (asked != 0L && (now - asked > REPLY_TIMEOUT_MS || short != 0L && now > short)) {
+                // Ein großer Umschlag fürs Postfach geht gerade raus bzw. kommt herein: Ein Ping dahinter wartet nur.
+                val bulk = mailboxLinks[mboxKey]?.takeIf { it.link === link }?.let { it.busy.get() > 0 || now < it.quietUntil } == true
+                if (!bulk && asked != 0L && (now - asked > REPLY_TIMEOUT_MS || short != 0L && now > short)) {
                     Log.i(TAG, "Mesh-Node $node antwortet nicht${if (short != 0L) " (nach Stille)" else ""} – neu verbinden")
                     link.close()
                     break
@@ -685,6 +773,12 @@ class RelayTransport(
                     val ref = m["ref"]?.jsonPrimitive?.intOrNull ?: continue
                     dir?.pending?.remove(ref)?.complete(m)
                 }
+                // Postfach (mesh.Mailbox): Antworten an die laufende Anfrage; „neu abgelegt“ nur vom eigenen Node.
+                "mbox-new" -> if (!guest) _mailboxNews.tryEmit(mboxKey)
+                "mbox-opened", "mbox-closed", "mbox-item", "mbox-fetched", "mbox-acked", "mbox-stored" -> {
+                    val ref = m["ref"]?.jsonPrimitive?.intOrNull ?: continue
+                    mailboxLinks[mboxKey]?.takeIf { it.link === link }?.pending?.get(ref)?.trySend(m)
+                }
             }
         }
     }
@@ -731,6 +825,9 @@ class RelayTransport(
 
         /** So lange auf ready bzw. unavailable für einen Tunnel zu einem verknüpften Computer warten. */
         private const val LINK_REPLY_MS = 6_000L
+
+        /** Postfach: so lange auf die Antwort warten – ein Umschlag bis 768 KiB geht auch über ein langsames Mobilnetz. */
+        const val MAILBOX_TIMEOUT_MS = 90_000L
         const val DEFAULT_PORT = 47480
 
         /** "host", "host:port" oder "[IPv6]:port"; ohne Port gilt der Standard-Port der Nodes. */
@@ -794,12 +891,39 @@ private class DirectoryLink(val link: RelayControl) {
     val pending = ConcurrentHashMap<Int, CompletableDeferred<JsonObject>>()
 }
 
+/** Offene Postfach-Anfragen einer Steuerverbindung, nach ref; [busy] = laufende, [quietUntil] = Wachhund still bis dahin. */
+private class MailboxLink(val link: RelayControl) {
+    val nextRef = AtomicInteger(1)
+    val pending = ConcurrentHashMap<Int, Channel<JsonObject>>()
+    val busy = AtomicInteger(0)
+
+    @Volatile
+    var quietUntil = 0L
+}
+
+/** Postfach-Angaben aus der Handshake-Nachricht 2 (`mbox`, `wake.hosts`) – Grenzen, die der Node nennt. */
+private fun RelayControl.mailboxNode(node: String, guest: Boolean, session: Long): RelayTransport.MailboxNode {
+    val mbox = info["mbox"] as? JsonObject
+    val max = (mbox?.get("max") as? JsonPrimitive)?.intOrNull ?: 0
+    val days = (mbox?.get("days") as? JsonPrimitive)?.intOrNull ?: 0
+    val hosts = ((info["wake"] as? JsonObject)?.get("hosts") as? JsonArray)
+        ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.lowercase() }?.toSet().orEmpty()
+    return RelayTransport.MailboxNode(node, nodeKey, max.coerceIn(0, 768 * 1024), days, hosts, guest, session)
+}
+
+/** Schreibweise der Nodes für das Postfach: wie in den Hinweisen der Gegenüber (mesh.NodeHints.normalize), sonst unverändert. */
+internal object NodeHintsKey {
+    fun of(node: String): String = eu.threedns.meshup.mesh.NodeHints.normalize(node) ?: node
+}
+
 /** Steuerverbindung zu einem Mesh-Node: Noise_XX mit dem eigenen Schlüssel, danach JSON in Stücken. */
 private class RelayControl private constructor(
     private val socket: Socket,
     private val send: CipherState,
     private val recv: CipherState,
     val info: JsonObject,
+    /** Statischer Schlüssel des Nodes aus dem Handshake (für das Postfach, mesh.MailboxKeys). */
+    val nodeKey: ByteArray,
 ) : Closeable {
     private val out = DataOutputStream(BufferedOutputStream(socket.getOutputStream(), 16 * 1024))
     private val inp = DataInputStream(BufferedInputStream(socket.getInputStream(), 16 * 1024))
@@ -847,7 +971,9 @@ private class RelayControl private constructor(
         private val MAGIC_DATA = byteArrayOf(0x4d, 0x53, 0x48, 0x52, 0x02) // „MSHR“ 2
         private val PROLOGUE = "MeshUp-relay/1".toByteArray()
         private const val CHUNK = 60_000
-        private const val MAX_MESSAGE = 1024 * 1024
+
+        /** Postfach: ein Umschlag bis 768 KiB als Base64 (1 MiB) samt JSON drumherum. */
+        private const val MAX_MESSAGE = 1280 * 1024
         private const val CONNECT_TIMEOUT_MS = 8_000
         private const val HANDSHAKE_TIMEOUT_MS = 10_000
         private const val IDLE_TIMEOUT_MS = 90_000
@@ -889,7 +1015,7 @@ private class RelayControl private constructor(
                 val (send, recv) = hs.split()
                 socket.soTimeout = IDLE_TIMEOUT_MS
                 val infoJson = runCatching { Json.parseToJsonElement(info.decodeToString()).jsonObject }.getOrElse { JsonObject(emptyMap()) }
-                return RelayControl(socket, send, recv, infoJson)
+                return RelayControl(socket, send, recv, infoJson, hs.remoteStaticKey?.copyOf() ?: ByteArray(0))
             } catch (e: Exception) {
                 runCatching { socket.close() }
                 throw e
