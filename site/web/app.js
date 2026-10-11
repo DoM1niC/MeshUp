@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+84e904c5 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+7a90b7d7 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -5918,7 +5918,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+84e904c5" : "dev";
+  var VERSION = true ? "0.1.0+7a90b7d7" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -6417,6 +6417,8 @@
     forward_contacts_loading: 'Loading contacts …',
     forward_empty: 'No chats or contacts yet.',
     forward_no_results: 'No results for “{query}”.',
+    net_filter: 'Choose network',
+    net_filter_none: 'No contacts on {name}',
     forward_no_chat: 'Couldn’t start a chat with {names}: {reason}',
     forward_to: 'Forward to …',
     forwarded_to: { one: 'Forwarded to {count} chat', other: 'Forwarded to {count} chats' },
@@ -7402,6 +7404,8 @@
     forward_contacts_loading: 'Kontakte werden geladen …',
     forward_empty: 'Noch keine Chats oder Kontakte.',
     forward_no_results: 'Keine Treffer für „{query}“.',
+    net_filter: 'Netz wählen',
+    net_filter_none: 'Keine Kontakte über {name}',
     forward_no_chat: 'Chat mit {names} nicht möglich: {reason}',
     forward_to: 'Weiterleiten an …',
     forwarded_to: { one: 'An {count} Chat weitergeleitet', other: 'An {count} Chats weitergeleitet' },
@@ -11626,6 +11630,65 @@ window.addEventListener('resize', () => hideMentionSuggest());
   }
 
   return Object.freeze({ MIN_MEMBERS, shows, normalize, matches, filter });
+});
+
+
+// ---- src/renderer/contactletters.js ----
+'use strict';
+
+/*
+ * Lange Kontaktlisten nach Anfangsbuchstaben gliedern wie die Kontakte von Android – dieselben Regeln wie ContactLetters.kt
+ * in der App (ui/contacts): sortiert nach der Sprache (Groß- und Kleinschreibung und Akzente egal), je Buchstabe ein
+ * Abschnitt, Umlaute und Akzente beim Grundbuchstaben (Ä bei A). Namen ohne Buchstaben vorn (Ziffern, Emojis) stehen unter
+ * OTHER am Ende. Kurze Listen (unter FROM) bleiben ein Abschnitt ohne Titel.
+ *
+ * Läuft in der Oberfläche (window.MeshContactLetters) und unter Node (test/contactletters.test.js).
+ */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.MeshContactLetters = api;
+})(globalThis, () => {
+  const FROM = 20;
+  const OTHER = '#';
+  const LETTER = /\p{L}/u;
+  const MARKS = /\p{Mn}+/gu;
+
+  /** Abschnitt des Namens: sein erster Buchstabe ohne Akzent, groß; sonst OTHER. */
+  function letter(name) {
+    const first = [...String(name ?? '').trim()][0];
+    if (!first || !LETTER.test(first)) return OTHER;
+    return first.normalize('NFD').replace(MARKS, '').charAt(0).toUpperCase();
+  }
+
+  /** items nach nameOf sortiert, wie Menschen in lang es erwarten. */
+  function sorted(items, nameOf, lang) {
+    const collator = new Intl.Collator(lang, { sensitivity: 'base' });
+    return [...items].sort((a, b) => collator.compare(String(nameOf(a)).trim(), String(nameOf(b)).trim()));
+  }
+
+  /**
+   * items sortiert und ab from Einträgen nach Buchstaben gegliedert: [{ title, items }]. title null heißt ein einziger
+   * Abschnitt ohne Titel (kurze Liste); leer bleibt leer.
+   */
+  function sections(items, nameOf, { from = FROM, lang } = {}) {
+    const list = sorted(items, nameOf, lang);
+    if (!list.length) return [];
+    if (list.length < from) return [{ title: null, items: list }];
+    const groups = new Map();
+    for (const x of list) {
+      const l = letter(nameOf(x));
+      if (!groups.has(l)) groups.set(l, []);
+      groups.get(l).push(x);
+    }
+    const other = groups.get(OTHER);
+    groups.delete(OTHER);
+    const out = [...groups].map(([title, entries]) => ({ title, items: entries }));
+    if (other) out.push({ title: OTHER, items: other });
+    return out;
+  }
+
+  return Object.freeze({ FROM, OTHER, letter, sorted, sections });
 });
 
 
@@ -18259,6 +18322,8 @@ async function showContacts() {
   S.contacts = null;
   S.netTargets = null;
   S.contactQuery = '';
+  S.contactFilter = MESH_FILTER;
+  S.netNetworks = [];
   renderSidebar();
   loadNetTargets();
   try {
@@ -18285,6 +18350,10 @@ async function loadNetTargets() {
     const r = await api.rpc('forwardTargets', { query: (S.contactQuery || '').trim() });
     if (mine !== NT.asked || S.sideMode !== 'contacts') return;
     S.netTargets = { sections: (r.sections || []).filter((sec) => sec.section === 'network'), loading: r.loading || null };
+    // Netze für die Leiste: was einmal da war, bleibt (die Suche lässt Abschnitte ohne Treffer weg).
+    for (const name of [...S.netTargets.sections.map((sec) => sec.network), S.netTargets.loading]) {
+      if (name && !S.netNetworks.includes(name)) S.netNetworks.push(name);
+    }
     if (r.loading) NT.timer = setTimeout(loadNetTargets, 1500);
   } catch {
     if (mine !== NT.asked) return;
@@ -18313,13 +18382,81 @@ function contactsSidebar() {
         },
       }),
     ),
-    // Gruppenstil wie in der App (NewChatScreen.kt): Aktionen oben als Gruppe, darunter je Abschnitt eine Gruppe.
-    h('div', { class: 'chat-list group-list', id: 'contact-list' }, contactRows()),
+    // Gruppenstil wie in der App (NewChatScreen.kt): Aktionen oben als Gruppe, darunter je Abschnitt eine Gruppe. Mit Netzen
+    // schwebt unten die Leiste mit einem Chip je Netz.
+    h(
+      'div',
+      { class: 'contact-pane' },
+      h('div', { class: `chat-list group-list${S.netNetworks?.length ? ' with-bar' : ''}`, id: 'contact-list' }, contactRows()),
+      netFilterBar(),
+    ),
   ];
 }
 
 function renderContactRows() {
-  document.getElementById('contact-list')?.replaceChildren(...contactRows());
+  const list = document.getElementById('contact-list');
+  if (!list) return;
+  renderNetFilter();
+  list.replaceChildren(...contactRows());
+}
+
+/** „MeshUp“ in der Leiste von „Neuer Chat“ – die eigenen Kontakte; sonst steht dort der Name des Netzes. */
+const MESH_FILTER = '';
+
+/**
+ * Leiste unten in „Neuer Chat“ wie in der App (Material 3 Expressive): ein Chip je Netz, der gewählte gefüllt; nur mit
+ * Netzen. Bei vielen scrollt sie seitlich und blendet an den Rändern aus, solange es dort weitergeht.
+ */
+function netFilterBar() {
+  const nets = S.netNetworks || [];
+  if (S.contactFilter && !nets.includes(S.contactFilter)) S.contactFilter = MESH_FILTER;
+  const current = S.contactFilter || MESH_FILTER;
+  const chip = (value, label) =>
+    h(
+      'button',
+      {
+        class: 'net-chip',
+        type: 'button',
+        'aria-pressed': String(current === value),
+        onclick: () => {
+          if ((S.contactFilter || MESH_FILTER) === value) return;
+          S.contactFilter = value;
+          renderContactRows();
+          const list = document.getElementById('contact-list');
+          if (list) list.scrollTop = 0;
+        },
+      },
+      label,
+    );
+  const bar = h('div', { class: 'net-filter-bar', id: 'net-filter', role: 'toolbar', 'aria-label': t('net_filter') }, ...(nets.length ? [chip(MESH_FILTER, 'MeshUp'), ...nets.map((n) => chip(n, n))] : []));
+  bar.hidden = !nets.length;
+  bar.addEventListener('scroll', () => fadeNetFilter(bar), { passive: true });
+  requestAnimationFrame(() => {
+    bar.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    fadeNetFilter(bar);
+  });
+  return bar;
+}
+
+/** Leiste neu (Netze kamen dazu, anderer Chip gewählt) – an derselben Stelle gescrollt. */
+function renderNetFilter() {
+  const old = document.getElementById('net-filter');
+  if (!old) return;
+  const bar = netFilterBar();
+  old.replaceWith(bar);
+  bar.scrollLeft = old.scrollLeft;
+  document.getElementById('contact-list')?.classList.toggle('with-bar', !bar.hidden);
+}
+
+function fadeNetFilter(bar) {
+  bar.classList.toggle('fade-start', bar.scrollLeft > 1);
+  bar.classList.toggle('fade-end', bar.scrollLeft + bar.clientWidth < bar.scrollWidth - 1);
+}
+
+/** Ab MeshContactLetters.FROM Einträgen je Anfangsbuchstabe eine Überschrift (wie in der App), sonst eine: „Kontakte“. */
+function letterRows(items, nameOf, rowOf, searching) {
+  const groups = MeshContactLetters.sections(items, nameOf, { from: searching ? Infinity : MeshContactLetters.FROM, lang: MeshI18n.locale });
+  return groups.flatMap((g) => [h('div', { class: 'list-label' }, g.title ?? t('contacts')), ...g.items.map(rowOf)]);
 }
 
 /** Zeile, die wie ein Knopf wirkt: anklickbar, mit Tab erreichbar, Eingabe bzw. Leertaste lösen aus. */
@@ -18345,61 +18482,72 @@ function pressRow(cls, onPress, ...children) {
 function contactRows() {
   if (!S.contacts) return [h('div', { class: 'empty-list' }, h('div', { class: 'spinner center' }))];
   const q = (S.contactQuery || '').trim().toLowerCase();
+  // Netz gewählt (Leiste unten): nur seine Kontakte.
+  if (S.contactFilter) return netTargetRows(S.contactFilter, !!q);
   const list = S.contacts.filter((x) => !x.blocked && (!q || x.name.toLowerCase().includes(q)));
-  const net = netTargetRows();
+  // Ohne Netze (keine Leiste) stehen die Netze wie bisher darunter.
+  const net = S.netNetworks?.length ? [] : netTargetRows(null, !!q);
   const action = (iconName, label, onPress) => pressRow('chat-row', onPress, h('span', { class: 'round-icon big' }, icon(iconName)), h('div', { class: 'body' }, h('span', { class: 'title' }, label)));
+  const row = (x) =>
+    pressRow(
+      'chat-row',
+      () => startChatWith(x.key),
+      avatar(x.avatarId, 49, x.name, x.key),
+      h('div', { class: 'body' }, h('div', { class: 'line' }, h('span', { class: 'title' }, x.name)), h('div', { class: 'line' }, h('span', { class: 'preview' }, x.about || shortIdText(x.shortId)))),
+    );
   return [
     q ? null : action('group', t('new_group'), () => newGroup()),
     q || !canUse('broadcast') ? null : action('broadcast', t('new_broadcast'), () => newBroadcast()),
-    list.length || !net.length ? h('div', { class: 'list-label' }, t('contacts')) : null,
-    ...(list.length
-      ? list.map((x) =>
-          pressRow(
-            'chat-row',
-            () => startChatWith(x.key),
-            avatar(x.avatarId, 49, x.name, x.key),
-            h('div', { class: 'body' }, h('div', { class: 'line' }, h('span', { class: 'title' }, x.name)), h('div', { class: 'line' }, h('span', { class: 'preview' }, x.about || shortIdText(x.shortId)))),
-          ),
-        )
-      : net.length
-        ? []
-        : [h('div', { class: 'empty-list' }, t('no_contacts'))]),
+    ...(list.length ? letterRows(list, (x) => x.name, row, !!q) : net.length ? [] : [h('div', { class: 'empty-list' }, t('no_contacts'))]),
     ...net,
   ].filter(Boolean);
 }
 
-/** Abschnitte „Über WhatsApp“ …: Klick öffnet den Chat bzw. legt ihn über die Bridge an (Stufe 17). */
-function netTargetRows() {
+/**
+ * Abschnitte „Über WhatsApp“ …: Klick öffnet den Chat bzw. legt ihn über die Bridge an (Stufe 17). Mit [only] nur dieses
+ * Netz (Chip in der Leiste) – nach Anfangsbuchstaben gegliedert wie die eigenen Kontakte.
+ */
+function netTargetRows(only = null, searching = false) {
   const nt = S.netTargets;
-  if (!nt) return [];
+  if (!nt) return only ? [h('div', { class: 'pick-loading' }, h('div', { class: 'spinner small' }), h('span', {}, t('forward_contacts_loading')))] : [];
   const rows = [];
   for (const sec of nt.sections) {
+    if (only && sec.network !== only) continue;
     if (!sec.targets?.length) continue;
-    rows.push(h('div', { class: 'list-label' }, t('forward_via', { name: sec.network || t('forward_contacts') })));
-    for (const tg of sec.targets) {
-      const chat = S.chats.some((c) => c.id === tg.id);
-      const locked = !chat && !canUse('newChatTargets');
-      const busy = S.startingTarget === tg.id;
-      const row = pressRow(
-        `chat-row${locked ? ' locked' : ''}${busy ? ' busy' : ''}`,
-        () => !locked && !S.startingTarget && startNetChat(tg),
-        avatar(tg.avatarId ?? null, 49, tg.title, tg.id, !!tg.group),
-        h('div', { class: 'body' }, h('div', { class: 'line' }, h('span', { class: 'title' }, tg.title)), tg.subtitle ? h('div', { class: 'line' }, h('span', { class: 'preview' }, tg.subtitle)) : null),
-        busy ? h('div', { class: 'spinner small' }) : null,
-      );
-      if (locked) {
-        row.title = lockTitle('newChatTargets', tg.title);
-        row.setAttribute('aria-disabled', 'true');
-      }
-      rows.push(row);
+    const rowOf = (tg) => netTargetRow(tg);
+    if (only) {
+      rows.push(...letterRows(sec.targets, (tg) => tg.title, rowOf, searching));
+      continue;
     }
+    rows.push(h('div', { class: 'list-label' }, t('forward_via', { name: sec.network || t('forward_contacts') })));
+    rows.push(...sec.targets.map(rowOf));
   }
-  if (nt.loading) {
+  if (nt.loading && (!only || nt.loading === only)) {
     const last = nt.sections.at(-1);
-    if (!(last?.network === nt.loading && last.targets?.length)) rows.push(h('div', { class: 'list-label' }, t('forward_via', { name: nt.loading })));
+    if (!only && !(last?.network === nt.loading && last.targets?.length)) rows.push(h('div', { class: 'list-label' }, t('forward_via', { name: nt.loading })));
     rows.push(h('div', { class: 'pick-loading' }, h('div', { class: 'spinner small' }), h('span', {}, t('forward_contacts_loading'))));
   }
+  if (only && !rows.length) rows.push(h('div', { class: 'empty-list' }, searching ? t('forward_no_results', { query: (S.contactQuery || '').trim() }) : t('net_filter_none', { name: only })));
   return rows;
+}
+
+/** Ein Kontakt bzw. Einzelchat im Netz in „Neuer Chat“. */
+function netTargetRow(tg) {
+  const chat = S.chats.some((c) => c.id === tg.id);
+  const locked = !chat && !canUse('newChatTargets');
+  const busy = S.startingTarget === tg.id;
+  const row = pressRow(
+    `chat-row${locked ? ' locked' : ''}${busy ? ' busy' : ''}`,
+    () => !locked && !S.startingTarget && startNetChat(tg),
+    avatar(tg.avatarId ?? null, 49, tg.title, tg.id, !!tg.group),
+    h('div', { class: 'body' }, h('div', { class: 'line' }, h('span', { class: 'title' }, tg.title)), tg.subtitle ? h('div', { class: 'line' }, h('span', { class: 'preview' }, tg.subtitle)) : null),
+    busy ? h('div', { class: 'spinner small' }) : null,
+  );
+  if (locked) {
+    row.title = lockTitle('newChatTargets', tg.title);
+    row.setAttribute('aria-disabled', 'true');
+  }
+  return row;
 }
 
 async function startNetChat(tg) {

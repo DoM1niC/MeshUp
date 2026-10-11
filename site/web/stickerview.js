@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+84e904c5 – nachgeladen */
+/*! MeshUp im Browser 0.1.0+7a90b7d7 – nachgeladen */
 
 // ---- src/renderer/stickerview.js ----
 'use strict';
