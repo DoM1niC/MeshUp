@@ -14,6 +14,13 @@
  * tools/screens-pack.py macht daraus WebP und screens.json. Uhrzeiten beziehen sich auf heute 09:41 wie die Uhr auf den
  * Handy-Bildern. Kartenausschnitte kommen von den OSM-Kachelservern (mit eigenem User-Agent, wenige Kacheln).
  *
+ * Weitere Szenen zum Prüfen der Oberfläche (Gruppenstil wie in der App) – mit ihnen meldet das Handy die aktuelle Stufe
+ * (sonst 19, --api ändert das) und die Liste bekommt Netz-Chats und eine Broadcast-Liste dazu:
+ *   contact (Kontaktinfo), members (große Gruppe mit Suche), member (Info zu einem Mitglied, Kontaktanfrage), netinfo
+ *   (WhatsApp-Chat), netgroup (WhatsApp-Gruppe mit „… und n weitere“), netadd (Mitglieder hinzufügen), broadcastinfo,
+ *   msginfo (Nachrichteninfo in Gruppe und Einzelchat), newchat, newgroup, newbroadcast, storyprivacy, netlogin.
+ * Infoseiten, die nicht ins Fenster passen, gibt es zusätzlich ganz nach unten gescrollt (…-end-…).
+ *
  * Für die Szene „devices“ der App (tools/screens-android.sh) dient derselbe Aufruf mit --serve-link: MeshUp läuft dann
  * unsichtbar, gibt den Kopplungslink aus („PAIRING meshup://link?…“) und wartet, bis es beendet wird.
  *
@@ -30,8 +37,11 @@ const { KeyPair } = require('../src/main/noise');
 const { connectPhone, parsePairing } = require('./phone-sim');
 const { PAINT_SOURCE } = require('./screens-paint');
 const VW = require('../src/renderer/voicewave');
+const { API_LEVEL } = require('../src/renderer/phonecompat');
 
 const ROOT = path.join(__dirname, '..');
+/** Szenen, für die das Handy die aktuelle Stufe meldet und die Liste weitere Chats bekommt (siehe Kopf). */
+const EXTRA_SCENES = ['contact', 'members', 'member', 'netinfo', 'netgroup', 'netadd', 'broadcastinfo', 'msginfo', 'newchat', 'newgroup', 'newbroadcast', 'storyprivacy', 'netlogin'];
 const arg = (name, fallback) => {
   const i = process.argv.indexOf(`--${name}`);
   return i >= 0 ? process.argv[i + 1] : fallback;
@@ -183,7 +193,7 @@ function waveform(seconds, seed) {
  * Chats, Nachrichten und Bilder für [lang] – Inhalt wie DemoData.kt in der App. Liefert den Handler für das simulierte
  * Handy (Anfragen wie DesktopApi.kt) und die Malaufträge für Profilbilder und Fotos.
  */
-function demo(lang) {
+function demo(lang, { extras = false } = {}) {
   const de = lang === 'de';
   const tr = (g, e) => (de ? g : e);
   const R = reference();
@@ -428,6 +438,171 @@ function demo(lang) {
     call('paul', { id: 'c8', outgoing: true, time: at(4, 12, 1), sec: 96 }),
   ];
 
+  // ---------------------------------------------------------------- Für die weiteren Szenen (Infoseiten, Auswahl)
+  const shortId = (k) => k.slice(0, 16);
+  const contactSlots = ['lena', 'jonas', 'sophie', 'mehmet', 'clara', 'lukas', 'paul', 'mia', 'ben', 'mama', 'papa'];
+  const contacts = contactSlots
+    .map((s) => ({ key: key(s), name: name(s), about: P[s].about, avatarId: P[s].avatarId, shortId: shortId(key(s)), verified: s === 'lena' || s === 'mama', blocked: false }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const groupsOf = (slot) => [hiking, 'neighbors', band, family].filter((g) => (g === hiking ? hikingMembers.includes(slot) : g === 'neighbors' ? slot === 'nina' || slot === 'mia' : g === band ? slot === 'paul' : slot === 'mama' || slot === 'papa')).map((g) => ({ id: g, title: chats.find((c) => c.id === g)?.title, avatarId: groupAvatar[g] }));
+  // Einzelchat mit [slot] als Info (wie DesktopApi.chatInfo bzw. memberInfo).
+  const personInfo = (slot, o = {}) => ({
+    group: false,
+    key: key(slot),
+    shortId: shortId(key(slot)),
+    name: name(slot),
+    alias: null,
+    about: P[slot].about || null,
+    avatarId: P[slot].avatarId,
+    bannerId: null,
+    saved: contactSlots.includes(slot),
+    verified: slot === 'lena',
+    blocked: false,
+    disappearing: 0,
+    groups: groupsOf(slot),
+    ...o,
+  });
+  chatInfo[lena] = personInfo('lena');
+  // Nachbarn: große Gruppe (Suche ab 15 Mitgliedern), ich bin kein Admin; Nina ist kein Kontakt (Kontaktanfrage).
+  const extraNames = de
+    ? ['Herbert Maier', 'Gisela Wolf', 'Kemal Arslan', 'Julia Brandt', 'Stefan Koch', 'Petra Lang', 'Uwe Krause', 'Sabine Roth', 'Ahmet Demir', 'Monika Frank', 'Dieter Busch', 'Laura Engel', 'Frank Vogel', 'Heike Jung', 'Rainer Haas', 'Elif Kaya', 'Bernd Ziegler', 'Anja Lorenz']
+    : ['Harold Moore', 'Gloria West', 'Kevin Arnold', 'Julia Brandt', 'Steven Cook', 'Patricia Long', 'Owen Cross', 'Sabrina Ross', 'Adam Dean', 'Monica Frank', 'Dennis Bush', 'Laura Angel', 'Frank Fowler', 'Heather Young', 'Ray Hayes', 'Ellie Kay', 'Bernard Zane', 'Annie Lawson'];
+  const neighborKey = (i) => keyOf(`neighbor/${i}`);
+  chatInfo.neighbors = {
+    group: true,
+    title: tr('Nachbarn Lindenstraße 🏡', 'Maple Street Neighbors 🏡'),
+    avatarId: groupAvatar.neighbors,
+    bannerId: null,
+    active: true,
+    admin: false,
+    anonymous: false,
+    disappearing: 7 * day,
+    members: [
+      { key: me, name: myName, about: tr('Hier und jetzt ✨', 'Here and now ✨'), admin: false, anonymous: false, me: true, avatarId: myAvatar },
+      { key: key('nina'), name: name('nina'), about: P.nina.about, admin: true, anonymous: false, me: false, avatarId: P.nina.avatarId, request: true },
+      { key: key('mia'), name: name('mia'), about: P.mia.about, admin: false, anonymous: false, me: false, avatarId: null },
+      ...extraNames.map((n, i) => ({ key: neighborKey(i), name: n, about: i % 3 ? null : tr('Hallo! Ich benutze MeshUp.', "Hey there! I'm using MeshUp."), admin: i === 4, anonymous: false, me: false, avatarId: null, request: true })),
+    ],
+  };
+  // WhatsApp: ein Einzelchat, eine große Gruppe (gekürzte Liste, „… und 214 weitere“) – über die eigene Bridge.
+  const waTom = 'net-wa-tom';
+  const waGroup = 'net-wa-club';
+  const ghost = (s) => `x:whatsapp:${s}`;
+  const waSecurity = tr(
+    'Nachrichten in WhatsApp-Chats sind nur auf dem Weg zwischen MeshUp und deiner Bridge verschlüsselt.',
+    'Messages in WhatsApp chats are only encrypted between MeshUp and your bridge.',
+  );
+  const tomAvatar = avatarId('tom', 'leaf', 0xffaed581, 0xff33691e, 31);
+  const clubAvatar = avatarOfGroup('club', 'sun', 0xffffd54f, 0xffef6c00);
+  chatInfo[waTom] = {
+    group: false,
+    network: 'whatsapp',
+    netLabel: 'WhatsApp',
+    netKind: 'dm',
+    title: name('tom'),
+    avatarId: tomAvatar,
+    phones: [tr('+49 171 2345678', '+44 7700 900123')],
+    identifiers: [],
+    about: tr('Lieber spät als nie ⏰', 'Better late than never ⏰'),
+    aboutAt: at(12, 10, 0),
+    status: tr('zuletzt online heute um 08:12', 'last seen today at 8:12 AM'),
+    security: waSecurity,
+    members: [],
+    active: true,
+    disappearing: 0,
+  };
+  const clubNames = de
+    ? ['Trainer Bernd', 'Kathrin Ott', 'Markus Jäger', 'Selin Aydın', 'Tobias Brenner', 'Vanessa Kühn', 'Oliver Seidel', 'Ramona Beck', 'Dennis Graf', 'Yvonne Hahn', 'Marco Pohl', 'Steffi Kraus', 'Timo Wendt', 'Carina Albrecht', 'Ralf Schuster', 'Bianca Thiel', 'Sven Busch', 'Nadine Pfeiffer', 'Erik Sommer']
+    : ['Coach Bernie', 'Kathy Otis', 'Mark Hunter', 'Selina Ayers', 'Toby Brenner', 'Vanessa Kuhn', 'Oliver Sutton', 'Ramona Beck', 'Dennis Grant', 'Yvonne Hart', 'Marco Pope', 'Steph Kraus', 'Tim Wendt', 'Carina Albright', 'Ralph Shuster', 'Bianca Teal', 'Sven Bush', 'Nadine Piper', 'Eric Summers'];
+  chatInfo[waGroup] = {
+    group: true,
+    network: 'whatsapp',
+    netLabel: 'WhatsApp',
+    netKind: 'group',
+    title: tr('TSV Laufgruppe 🏃', 'Running Club 🏃'),
+    avatarId: clubAvatar,
+    phones: [],
+    identifiers: [],
+    about: tr('Dienstags und donnerstags 18:30 am Sportplatz', 'Tuesdays and Thursdays 6:30 pm at the track'),
+    security: waSecurity,
+    active: true,
+    disappearing: 0,
+    memberCount: 234,
+    memberActions: ['invite', 'kick', 'ban'],
+    members: [
+      { key: ghost('me'), name: myName, me: true, admin: true, mentionName: myName, detail: null, avatarId: myAvatar },
+      { key: ghost('ben'), name: name('ben'), me: false, admin: true, mentionName: name('ben'), detail: null, avatarId: P.ben.avatarId },
+      ...clubNames.map((n, i) => ({ key: ghost(`m${i}`), name: n, me: false, admin: i === 0, mentionName: n, detail: null, avatarId: null })),
+    ],
+  };
+  // Broadcast-Liste mit vier Empfängern.
+  const bl = 'bl-party';
+  const blSlots = ['lena', 'jonas', 'sophie', 'clara'];
+  chatInfo[bl] = {
+    group: false,
+    broadcast: true,
+    title: tr('Einladung Grillfest', 'BBQ invitation'),
+    name: tr('Einladung Grillfest', 'BBQ invitation'),
+    autoName: tr('4 Empfänger', '4 recipients'),
+    max: 256,
+    recipients: blSlots.map((s) => ({ key: key(s), name: name(s), about: P[s].about, avatarId: P[s].avatarId })),
+  };
+  msg(bl, 'bl1', { outgoing: true, broadcast: true, text: tr('Samstag ab 17 Uhr bei uns im Garten 🔥', 'Saturday from 5 pm in our garden 🔥'), time: at(2, 19, 4) });
+  msg(waTom, 'w1', from('tom', { text: tr('Bin in 10 Minuten da!', "I'll be there in 10 minutes!"), time: at(0, 8, 2) }));
+  msg(waGroup, 'w2', from('ben', { text: tr('Heute Intervalle – 6 × 800 m 💪', 'Intervals today – 6 × 800 m 💪'), time: at(0, 7, 45) }));
+  if (extras) {
+    chats.push(
+      { ...direct('tom', { lastText: tr('Bin in 10 Minuten da!', "I'll be there in 10 minutes!"), lastTime: at(0, 8, 2) }), id: waTom, avatarId: tomAvatar, peerKey: ghost('tom'), network: 'whatsapp', netLabel: 'WhatsApp', netKind: 'dm', saved: false },
+      { ...group(waGroup, chatInfo[waGroup].title, { lastText: `${name('ben')}: ${tr('Heute Intervalle – 6 × 800 m 💪', 'Intervals today – 6 × 800 m 💪')}`, lastTime: at(0, 7, 45) }), avatarId: clubAvatar, network: 'whatsapp', netLabel: 'WhatsApp', netKind: 'group' },
+      { ...group(bl, chatInfo[bl].title, { lastText: tr('Samstag ab 17 Uhr bei uns im Garten 🔥', 'Saturday from 5 pm in our garden 🔥'), lastOutgoing: true, lastTime: at(2, 19, 4) }), group: false, broadcast: true, avatarId: null },
+    );
+  }
+  // Nachrichteninfo: in der Gruppe nach Stand, im Einzelchat mit Weg (wie DesktopApi.info).
+  const receipt = (slot, sent, o) => ({ key: key(slot), name: name(slot), avatarId: P[slot].avatarId, sent, delivered: null, read: null, opened: null, ...o });
+  const infos = {
+    h9: () => {
+      const t0 = at(0, 9, 16);
+      return {
+        time: t0,
+        sentAt: t0,
+        edited: 0,
+        group: true,
+        receipts: [
+          receipt('lena', t0, { delivered: t0 + min, read: t0 + 3 * min, route: { via: 'wifi', text: tr('über WLAN', 'over Wi-Fi') } }),
+          receipt('sophie', t0, { delivered: t0 + min, read: t0 + 18 * min, route: { via: 'internet', text: tr('über das Internet', 'over the internet') } }),
+          receipt('jonas', t0, { delivered: t0 + 2 * min, route: { via: 'relayed', stations: 2, last: 'bluetooth', text: tr('über andere Geräte weitergereicht (2 Stationen), zuletzt über Bluetooth', 'passed on by other devices (2 hops), last over Bluetooth') } }),
+          receipt('mehmet', t0, { delivered: t0 + 6 * min }),
+          receipt('clara', t0, {
+            pending: { reason: 'offline', at: t0 + min, since: t0, expires: t0 + 14 * day, handedOn: true, text: tr(`${name('clara')} ist gerade nicht erreichbar`, `${name('clara')} can't be reached right now`) },
+          }),
+        ],
+      };
+    },
+    l10: () => {
+      const t0 = at(0, 9, 38);
+      return { time: t0, sentAt: t0, edited: 0, group: false, receipts: [receipt('lena', t0, { delivered: t0 + 0.2 * min, read: t0 + min, route: { via: 'wifi', text: tr('über WLAN', 'over Wi-Fi') } })] };
+    },
+  };
+  // Neuer Chat: Kontakte im Netz (Stufe 15/17) unter den MeshUp-Kontakten.
+  const netTargets = [
+    { id: waTom, title: name('tom'), subtitle: tr('+49 171 2345678', '+44 7700 900123'), avatarId: tomAvatar, group: false },
+    { id: 'wa-new-1', title: tr('Oma Gerda', 'Grandma Rose'), subtitle: tr('+49 160 9876543', '+44 7700 900456'), avatarId: null, group: false },
+    { id: 'wa-new-2', title: tr('Fahrradwerkstatt Kurz', 'Bike Repair Shop'), subtitle: tr('+49 89 1234567', '+44 20 7946 0000'), avatarId: null, group: false },
+  ];
+  const privacy = { mode: 'except', except: [key('papa'), key('mehmet')], only: [], allowSave: true };
+  // Verbundene Netze (Stufe 27): WhatsApp angemeldet, Signal und Telegram noch nicht.
+  const bridge = 'bb'.repeat(32);
+  const netLogins = {
+    networks: [
+      { bridge, bridgeName: tr('Meine Bridge', 'My bridge'), network: 'whatsapp', name: 'WhatsApp', online: true, flows: [{ id: 'qr', name: tr('QR-Code', 'QR code'), text: tr('Zum Scannen mit dem Handy', 'Scan it with your phone'), phoneOnly: false }], logins: [{ id: 'wa1', name: tr('+49 170 1112223', '+44 7700 900789'), status: 'connected', statusText: tr('Verbunden', 'Connected') }] },
+      { bridge, bridgeName: tr('Meine Bridge', 'My bridge'), network: 'signal', name: 'Signal', online: true, flows: [{ id: 'qr', name: tr('QR-Code', 'QR code'), text: tr('Zum Scannen mit dem Handy', 'Scan it with your phone'), phoneOnly: false }], logins: [] },
+      { bridge, bridgeName: tr('Meine Bridge', 'My bridge'), network: 'telegram', name: 'Telegram', online: true, flows: [{ id: 'phone', name: tr('Telefonnummer', 'Phone number'), text: tr('Der Code kommt in der Telegram-App', 'The code arrives in the Telegram app'), phoneOnly: false }], logins: [] },
+    ],
+    active: [],
+  };
+  /** Ereignisse ans Computer schicken (setzt shoot, sobald das Handy verbunden ist). */
+  const events = { send: () => {} };
+
   const handler = (images) => async (req) => {
     switch (req.t) {
       case 'profile':
@@ -470,6 +645,49 @@ function demo(lang) {
       case 'chatInfo':
         if (chatInfo[req.chat]) return chatInfo[req.chat];
         throw new Error('Nur auf dem Handy verfügbar');
+      case 'memberInfo': {
+        // Wie DesktopApi.memberInfo (Stufe 26): Nina aus den Nachbarn ist kein Kontakt – Kontaktanfrage (Stufe 31).
+        const slot = Object.keys(P).find((s) => key(s) === req.member);
+        if (!slot) throw new Error('Nicht erlaubt');
+        const found = chats.find((c) => c.peerKey === req.member && !c.network);
+        return personInfo(slot, { request: !contactSlots.includes(slot), saved: contactSlots.includes(slot), chat: found?.id ?? null, disappearing: found ? 0 : null });
+      }
+      case 'contacts':
+        return { contacts };
+      case 'forwardTargets': {
+        const q = String(req.query || '').toLowerCase();
+        return { sections: [{ section: 'network', network: 'WhatsApp', targets: netTargets.filter((x) => !q || x.title.toLowerCase().includes(q)) }], loading: null };
+      }
+      case 'netMemberCandidates':
+        return { contacts: netTargets.filter((x) => !x.group).map((x) => ({ key: ghost(x.id), name: x.title, about: x.subtitle, avatarId: x.avatarId })), phone: true, byId: false };
+      case 'info':
+        if (infos[req.message]) return infos[req.message]();
+        throw new Error('Nur auf dem Handy verfügbar');
+      case 'storyPrivacy':
+        return { ...privacy };
+      // Leer, damit kein Hinweis „Nur auf dem Handy verfügbar“ im Bild steht.
+      case 'stories':
+        return { authors: [] };
+      case 'liveMap':
+        return { live: [] };
+      case 'sosAlerts':
+        return { alerts: [] };
+      case 'netLogins':
+        return netLogins;
+      case 'netLoginStart': {
+        const n = netLogins.networks.find((x) => x.network === req.network);
+        netLogins.active = [{ bridge: req.bridge, network: req.network, name: n?.name, flow: req.flow, process: 'p1', error: null, step: null }];
+        setTimeout(() => {
+          const step = { type: 'user_input', step: 'phone', instructions: tr('Gib deine Telefonnummer ein, mit der du bei Telegram angemeldet bist.', 'Enter the phone number you use for Telegram.'), fields: [{ id: 'phone', type: 'phone_number', name: tr('Telefonnummer', 'Phone number'), hint: tr('mit Ländervorwahl, etwa +49 …', 'with country code, e.g. +44 …'), pattern: '\\+[0-9]{6,15}', optional: false }], phoneOnly: false };
+          netLogins.active = [{ ...netLogins.active[0], step }];
+          events.send({ t: 'event', e: 'netLogins', ...netLogins });
+        }, 200);
+        return {};
+      }
+      case 'netLoginClose':
+        netLogins.active = [];
+        setTimeout(() => events.send({ t: 'event', e: 'netLogins', ...netLogins }), 50);
+        return {};
       case 'votes': {
         const p = polls[req.message];
         return { question: p.question, multiple: p.multiple, options: p.options.map((text, i) => ({ text, voters: voted(p).filter(([, v]) => v.choices.includes(i)).map(([k, v]) => ({ ...people.get(k), at: v.at })) })), endsAt: null, closedAt: null, canClose: false };
@@ -485,7 +703,7 @@ function demo(lang) {
     }
   };
   const locations = Object.values(messages).flat().filter((m) => m.location).map((m) => ({ id: m.id, ...m.location }));
-  return { paint, handler, maps, locations, chats: { lena, hiking } };
+  return { paint, handler, maps, locations, events, chats: { lena, hiking, neighbors: 'neighbors', waTom, waGroup, bl }, people: { nina: { key: key('nina'), name: name('nina'), avatarId: P.nina.avatarId } } };
 }
 
 // ------------------------------------------------------------------ Karten
@@ -522,7 +740,7 @@ async function serveLink() {
   await app.exited;
 }
 
-async function shoot(lang, { out, dir, themes, scenes, width, height, scale, port, debugPort }) {
+async function shoot(lang, { out, dir, themes, scenes, width, height, scale, port, debugPort, api }) {
   const app = startElectron({ dir: path.join(dir, lang), port, debugPort, lang });
   let page = null;
   let phone = null;
@@ -530,7 +748,8 @@ async function shoot(lang, { out, dir, themes, scenes, width, height, scale, por
     const link = parsePairing(await app.pairing);
     page = await Page.open(debugPort);
     await page.eval(PAINT_SOURCE);
-    const data = demo(lang);
+    const extras = scenes.some((x) => EXTRA_SCENES.includes(x));
+    const data = demo(lang, { extras });
     const images = new Map();
     for (const job of data.paint) {
       const fn = job.kind === 'avatar' ? 'avatar' : 'scene';
@@ -547,8 +766,9 @@ async function shoot(lang, { out, dir, themes, scenes, width, height, scale, por
       secret: link.secret,
       name: lang === 'de' ? 'Annas Handy' : "Sarah's phone",
       handler: data.handler(images),
-      features: { calls: 1, api: 19, appVersion: 'dev' },
+      features: { calls: 1, api: api ?? (extras ? API_LEVEL : 19), appVersion: 'dev' },
     });
+    data.events.send = (m) => phone.send(m);
     await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile: false });
     await waitFor('verbunden', () => page.eval('S.app?.connected === true && S.chats.length > 0'), 20000);
     const settle = async () => {
@@ -562,25 +782,165 @@ async function shoot(lang, { out, dir, themes, scenes, width, height, scale, por
       fs.writeFileSync(file, Buffer.from(r.data, 'base64'));
       console.log(file);
     };
+    /** Leiste rechts ganz nach unten – nur, wenn sie nicht ins Fenster passt. */
+    const panelEnd = async (name) => {
+      const more = await page.eval("(() => { const b = document.querySelector('#panel .panel-body'); if (!b || b.scrollHeight <= b.clientHeight + 4) return false; b.scrollTop = b.scrollHeight; return true; })()");
+      if (!more) return;
+      await sleep(400);
+      await capture(name);
+    };
+    /** Chat öffnen, Leiste rechts mit der Info, Bilder geladen. */
+    const openInfo = async (chat, ready = '#panel .info-hero h2') => {
+      await page.eval(`closeFloating(); showSection('chats'); openChat(${JSON.stringify(chat)})`);
+      await waitFor('Chat offen', () => page.eval(`S.open === ${JSON.stringify(chat)} && !!document.querySelector('.conv-who')`), 8000);
+      await page.eval("openPanel('info')");
+      await waitFor('Info', () => page.eval(`!!document.querySelector(${JSON.stringify(ready)})`), 8000);
+      await settle();
+    };
+    /** Eine weitere Szene, falls gewünscht; danach alles zu (Leiste, Dialoge, Chat). */
+    const shot = async (scene, theme, fn) => {
+      if (!scenes.includes(scene)) return;
+      await fn(`desktop-${scene}-${theme}-${lang}`, `desktop-${scene}-end-${theme}-${lang}`);
+      await page.eval("closeFloating(); document.querySelectorAll('.overlay').forEach((o) => o.remove()); S.panel = null; closeChat(); showSection('chats')");
+      await sleep(200);
+    };
+    /** Weitere Szenen (Infoseiten, Auswahl, Status-Datenschutz, Netze) – siehe Kopf der Datei. */
+    const extraScenes = async (theme) => {
+      await shot('contact', theme, async (name, end) => {
+        await openInfo(data.chats.lena);
+        await capture(name);
+        await panelEnd(end);
+      });
+      await shot('members', theme, async (name, end) => {
+        await openInfo(data.chats.neighbors);
+        await page.eval("document.querySelector('#panel .member-search')?.scrollIntoView({ block: 'start' })");
+        await sleep(300);
+        await capture(name);
+        await page.eval("(() => { const i = document.querySelector('#panel .member-search input'); i.value = 'an'; i.dispatchEvent(new Event('input')); })()");
+        await sleep(300);
+        await capture(end.replace('-end-', '-search-'));
+        await page.eval("(() => { const i = document.querySelector('#panel .member-search input'); i.value = ''; i.dispatchEvent(new Event('input')); })()");
+        await panelEnd(end);
+      });
+      await shot('member', theme, async (name, end) => {
+        await page.eval(`closeFloating(); showSection('chats'); openChat(${JSON.stringify(data.chats.neighbors)})`);
+        await waitFor('Chat offen', () => page.eval(`S.open === ${JSON.stringify(data.chats.neighbors)}`), 8000);
+        await page.eval(`openMemberInfo(${JSON.stringify(data.chats.neighbors)}, ${JSON.stringify(data.people.nina)})`);
+        await waitFor('Info zum Mitglied', () => page.eval("!!document.querySelector('#panel .member-info .info-pills')"), 8000);
+        await settle();
+        await capture(name);
+        await panelEnd(end);
+      });
+      await shot('netinfo', theme, async (name, end) => {
+        await openInfo(data.chats.waTom);
+        await capture(name);
+        await panelEnd(end);
+      });
+      await shot('netgroup', theme, async (name, end) => {
+        await openInfo(data.chats.waGroup);
+        await capture(name);
+        await panelEnd(end);
+      });
+      await shot('netadd', theme, async (name) => {
+        await openInfo(data.chats.waGroup);
+        await page.eval("document.querySelector('#panel .member-row.add').click()");
+        await waitFor('Auswahl', () => page.eval("!!document.querySelector('.dialog.pick .pick-row')"), 8000);
+        await page.eval("document.querySelector('.dialog.pick .pick-row input').click()");
+        await settle();
+        await capture(name);
+      });
+      await shot('broadcastinfo', theme, async (name, end) => {
+        await openInfo(data.chats.bl);
+        await capture(name);
+        await panelEnd(end);
+      });
+      await shot('msginfo', theme, async (name, end) => {
+        await page.eval(`closeFloating(); showSection('chats'); openChat(${JSON.stringify(data.chats.hiking)})`);
+        await waitFor('Chat offen', () => page.eval("S.msgs.some((m) => m.id === 'h9')"), 8000);
+        await page.eval("openMessageInfo(S.msgs.find((m) => m.id === 'h9'))");
+        await waitFor('Nachrichteninfo', () => page.eval("!!document.querySelector('#panel .msginfo-card')"), 8000);
+        await settle();
+        await capture(name);
+        await panelEnd(end);
+        await page.eval(`closeFloating(); openChat(${JSON.stringify(data.chats.lena)})`);
+        await waitFor('Chat offen', () => page.eval("S.msgs.some((m) => m.id === 'l10')"), 8000);
+        await page.eval("openMessageInfo(S.msgs.find((m) => m.id === 'l10'))");
+        await waitFor('Nachrichteninfo', () => page.eval("!!document.querySelector('#panel .msginfo-status')"), 8000);
+        await settle();
+        await capture(name.replace('-msginfo-', '-msginfo1-'));
+      });
+      await shot('newchat', theme, async (name) => {
+        await page.eval('showContacts()');
+        await waitFor('Kontakte', () => page.eval("document.querySelectorAll('#contact-list .chat-row').length > 5"), 8000);
+        await waitFor('Netz-Kontakte', () => page.eval('!!S.netTargets'), 8000);
+        await settle();
+        await capture(name);
+        await page.eval("document.getElementById('contact-list').scrollTop = 1e6");
+        await sleep(300);
+        await capture(name.replace('-newchat-', '-newchat-end-'));
+      });
+      await shot('newgroup', theme, async (name) => {
+        await page.eval('newGroup()');
+        await waitFor('Auswahl', () => page.eval("document.querySelectorAll('.dialog.pick .pick-row').length > 3"), 8000);
+        await page.eval("document.querySelectorAll('.dialog.pick .pick-row input')[1].click(); document.querySelectorAll('.dialog.pick .pick-row input')[2].click()");
+        await settle();
+        await capture(name);
+      });
+      await shot('newbroadcast', theme, async (name) => {
+        await page.eval('newBroadcast()');
+        await waitFor('Auswahl', () => page.eval("document.querySelectorAll('.dialog.pick .pick-row').length > 3"), 8000);
+        await page.eval("document.querySelectorAll('.dialog.pick .pick-row input')[0].click()");
+        await settle();
+        await capture(name);
+      });
+      await shot('storyprivacy', theme, async (name) => {
+        await page.eval("showSection('status'); storyPrivacyDialog()");
+        await waitFor('Status-Datenschutz', () => page.eval("!!document.querySelector('.dialog.sp-dialog')"), 8000);
+        await settle();
+        await capture(name);
+        await page.eval("document.querySelectorAll('.sp-dialog .sp-row input')[2].click()");
+        await waitFor('Auswahl', () => page.eval("document.querySelectorAll('.dialog.pick .pick-row').length > 3"), 8000);
+        await settle();
+        await capture(name.replace('-storyprivacy-', '-storyprivacy-pick-'));
+      });
+      await shot('netlogin', theme, async (name) => {
+        await page.eval("showSection('settings'); openSettingsPage('networks')");
+        await waitFor('Verbundene Netze', () => page.eval("!!document.querySelector('.settings-list[data-page=\"networks\"] .set-heading')"), 8000);
+        await settle();
+        await capture(name);
+        await page.eval("[...document.querySelectorAll('.settings-list[data-page=\"networks\"] button.set-row')].at(-1).click()");
+        await waitFor('Anmeldung', () => page.eval("!!document.querySelector('.dialog.netlogin input')"), 8000);
+        await settle();
+        await capture(name.replace('-netlogin-', '-netlogin-dialog-'));
+        await page.eval("document.querySelector('.dialog.netlogin > .buttons:last-child button').click()");
+        await page.eval("openSettingsPage(null)");
+      });
+    };
     for (const theme of themes) {
       await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] });
       // Chat mit Chatliste: Hauptchat offen, ganz unten.
       await page.eval('closeFloating(); S.panel = null;');
-      await page.eval(`openChat(${JSON.stringify(data.chats.lena)})`);
-      await waitFor('Chat offen', () => page.eval("document.querySelectorAll('.msg').length > 5"));
-      await settle();
-      await capture(`desktop-chat-${theme}-${lang}`);
-      // Gruppe mit Umfrage und offenem Info-Panel.
-      await page.eval(`openChat(${JSON.stringify(data.chats.hiking)})`);
-      await waitFor('Umfrage', () => page.eval("!!document.querySelector('.msg .poll')"));
-      await page.eval("openPanel('info')");
-      await waitFor('Info-Panel', () => page.eval("!!document.querySelector('#panel .avatar')"), 8000);
-      await settle();
-      // Das Panel macht das Gespräch schmaler (höher) – wieder ganz nach unten.
-      await page.eval('scrollToBottom()');
-      await sleep(400);
-      await capture(`desktop-group-${theme}-${lang}`);
+      if (scenes.includes('chat')) {
+        await page.eval(`openChat(${JSON.stringify(data.chats.lena)})`);
+        await waitFor('Chat offen', () => page.eval("document.querySelectorAll('.msg').length > 5"));
+        await settle();
+        await capture(`desktop-chat-${theme}-${lang}`);
+      }
+      if (scenes.includes('group')) {
+        // Gruppe mit Umfrage und offenem Info-Panel.
+        await page.eval(`openChat(${JSON.stringify(data.chats.hiking)})`);
+        await waitFor('Umfrage', () => page.eval("!!document.querySelector('.msg .poll')"));
+        await page.eval("openPanel('info')");
+        await waitFor('Info-Panel', () => page.eval("!!document.querySelector('#panel .avatar')"), 8000);
+        await settle();
+        // Das Panel macht das Gespräch schmaler (höher) – wieder ganz nach unten.
+        await page.eval('scrollToBottom()');
+        await sleep(400);
+        await capture(`desktop-group-${theme}-${lang}`);
+        if (extras) await panelEnd(`desktop-group-end-${theme}-${lang}`);
+      }
       await page.eval('closeChat()');
+      await extraScenes(theme);
       // Bereiche der Leiste links (nav.js), nur auf Wunsch (--scenes „… settings profile calls“).
       if (scenes.includes('send') || scenes.includes('crop')) {
         // Sendeansicht im Chat (sendview.js) mit dem gemalten Seebild – und auf Wunsch gleich im Zuschneiden.
@@ -677,6 +1037,7 @@ async function main() {
     scale: Number(arg('scale', 2)),
     port: Number(arg('port', 47596)),
     debugPort: Number(arg('debug-port', 9406)),
+    api: arg('api', null) == null ? null : Number(arg('api', null)),
   };
   for (const lang of arg('langs', 'de en').split(/\s+/).filter(Boolean)) await shoot(lang, opts);
 }
