@@ -70,10 +70,24 @@ function isLoopback(address) {
   return address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1';
 }
 
-/** Absenderadresse: hinter Caddy (Verbindung von localhost) aus X-Real-IP bzw. X-Forwarded-For. */
-function clientAddress(req) {
+/** Adresse ohne IPv4-in-IPv6-Vorsatz (::ffff:10.0.0.1 → 10.0.0.1). */
+function plainAddress(address) {
+  return address.startsWith('::ffff:') && net.isIPv4(address.slice(7)) ? address.slice(7) : address;
+}
+
+/**
+ * Darf [peer] die Absenderadresse vorgeben (X-Real-IP bzw. X-Forwarded-For)? localhost immer (Caddy auf demselben Rechner),
+ * sonst nur die Adressen aus [trusted] (--trusted-proxies: Caddy auf einem anderen Rechner, etwa dem Router).
+ */
+function isTrustedProxy(peer, trusted = []) {
+  const p = plainAddress(String(peer || ''));
+  return isLoopback(p) || trusted.some((t) => plainAddress(String(t)) === p);
+}
+
+/** Absenderadresse: hinter Caddy (localhost bzw. [trusted]) aus X-Real-IP bzw. X-Forwarded-For. */
+function clientAddress(req, trusted = []) {
   const peer = req.socket.remoteAddress || '';
-  if (isLoopback(peer)) {
+  if (isTrustedProxy(peer, trusted)) {
     const real = req.headers['x-real-ip'];
     if (typeof real === 'string' && net.isIP(real.trim())) return real.trim();
     const forwarded = req.headers['x-forwarded-for'];
@@ -388,9 +402,10 @@ class WsServer extends EventEmitter {
    * @param {{onSocket: (ws: WsSocket) => void, origins?: string[], paths?: string[], maxConnections?: number,
    *          perAddress?: number, socketOptions?: object}} options
    *   perAddress: höchstens so viele gleichzeitige Verbindungen je Adresse (IPv6: je Adresse, nicht /64 – Browser
-   *   haben selten viele); socketOptions gehen an WsSocket (Tests: kürzere Lebenszeichen).
+   *   haben selten viele); socketOptions gehen an WsSocket (Tests: kürzere Lebenszeichen); trustedProxies: Adressen, deren
+   *   X-Real-IP gilt (außer localhost, siehe isTrustedProxy).
    */
-  constructor({ onSocket, origins = DEFAULT_ORIGINS, paths = DEFAULT_PATHS, maxConnections = 20000, perAddress = 64, socketOptions = {} }) {
+  constructor({ onSocket, origins = DEFAULT_ORIGINS, paths = DEFAULT_PATHS, maxConnections = 20000, perAddress = 64, socketOptions = {}, trustedProxies = [] }) {
     super();
     this.onSocket = onSocket;
     this.origins = [...origins];
@@ -398,6 +413,7 @@ class WsServer extends EventEmitter {
     this.maxConnections = maxConnections;
     this.perAddress = perAddress;
     this.socketOptions = socketOptions;
+    this.trustedProxies = [...trustedProxies];
     this.sockets = new Set();
     this.byAddress = new Map();
     this.server = http.createServer((req, res) => {
@@ -443,7 +459,7 @@ class WsServer extends EventEmitter {
     const key = String(req.headers['sec-websocket-key'] || '');
     if (Buffer.from(key, 'base64').length !== 16) return refuse(400, 'Bad Request');
     if (!originAllowed(req.headers.origin, this.origins)) return refuse(403, 'Forbidden');
-    const address = clientAddress(req);
+    const address = clientAddress(req, this.trustedProxies);
     const fromAddress = this.byAddress.get(address) || 0;
     if (this.sockets.size >= this.maxConnections || fromAddress >= this.perAddress) return refuse(503, 'Service Unavailable');
     socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${acceptKey(key)}\r\n\r\n`);
@@ -513,4 +529,4 @@ function connectWs(url, { origin = null, headers = {}, socketOptions = {} } = {}
   });
 }
 
-module.exports = { WsSocket, WsServer, connectWs, acceptKey, originAllowed, clientAddress, frameHeader, OP, DEFAULT_ORIGINS, MAX_FRAME };
+module.exports = { WsSocket, WsServer, connectWs, acceptKey, originAllowed, clientAddress, isTrustedProxy, frameHeader, OP, DEFAULT_ORIGINS, MAX_FRAME };

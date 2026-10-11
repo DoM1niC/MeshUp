@@ -6,22 +6,25 @@ Wants=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=/opt/meshup_relay
-ExecStart=/usr/bin/node /opt/meshup_relay/src/index.js --port 47480 --host :: --name mesh-node1 --data /var/lib/meshup_relay --status-port 47481 --fcm-port 47482 --ws-port 47483 --fcm-hosts mesh-node1.3xd.eu --wake-hosts push-gateway.messenger.3dns.eu,ntfy.sh --stats-port 47484 --mailbox on --mailbox-days 7 --mailbox-mb 200
+# Läuft auf messenger (10.0.0.8); der Router leitet TCP 47480 per DNAT hierher (IPv4 und IPv6, /etc/nftables/nat) und
+# reicht /fcm, /ws und /stats über Caddy an 10.0.0.8:47482–47484 weiter – nur dessen X-Real-IP gilt (--trusted-proxies:
+# die Adressen, von denen der Router hier ankommt). Der Status (47481) bleibt auf localhost.
+ExecStart=/usr/bin/node /opt/meshup_relay/src/index.js --port 47480 --host :: --name mesh-node1 --data /opt/meshup_relay/data --status-port 47481 --fcm-port 47482 --fcm-host 10.0.0.8 --ws-port 47483 --ws-host 10.0.0.8 --fcm-hosts mesh-node1.3xd.eu --wake-hosts push-gateway.messenger.3dns.eu,ntfy.sh --stats-port 47484 --stats-host 10.0.0.8 --trusted-proxies 10.0.254.254,2002:dc3::254 --mailbox on --mailbox-days 7 --mailbox-mb 200
 Restart=always
 RestartSec=3s
-# Eigener, flüchtiger Benutzer. In /var/lib/meshup_relay liegen nur der Schlüssel des Nodes und das
+# Eigener Systembenutzer (install.sh legt ihn an). In /opt/meshup_relay/data (0700) liegen nur der Schlüssel des Nodes und das
 # freiwillige Verzeichnis (directory.json, Prüfsummen) – ohne Verzeichnis: --directory off anhängen – sowie
-# stats.json, die Zähler der öffentlichen Statistik (127.0.0.1:47484, davor Caddy unter /stats; ohne: --stats-port weglassen).
+# stats.json, die Zähler der öffentlichen Statistik (10.0.0.8:47484, davor Caddy unter /stats; ohne: --stats-port weglassen).
 # Postfach (--mailbox on, im Code Standard aus): mailbox/ mit Ende-zu-Ende-verschlüsselten Umschlägen für gerade nicht
 # erreichbare Empfänger, bis zur Abholung, höchstens 7 Tage und 200 MB insgesamt (dazu je Postfach 20 MB bzw. 300 Umschläge,
 # je Absender 8 MB bzw. 100). Aus: --mailbox off – vorhandene Umschläge löscht dann niemand, mailbox/ von Hand entfernen.
-DynamicUser=yes
-StateDirectory=meshup_relay
-StateDirectoryMode=0700
-# FCM-Weckrufe (127.0.0.1:47482, davor Caddy, siehe meshup-fcm.caddy): Dienstkonto-Schlüssel aus der
-# Firebase-Konsole als /etc/credstore/meshup-fcm.json (root, 0600). systemd reicht ihn dem flüchtigen
-# Benutzer unter $CREDENTIALS_DIRECTORY durch; fehlt die Datei, startet der Dienst trotzdem (Endpunkt: 503).
-# MeshUp im Browser: WebSocket auf 127.0.0.1:47483 (davor Caddy, wss://mesh-node1.3xd.eu/ws); Weckrufe im Auftrag
+User=meshup-relay
+Group=meshup-relay
+ReadWritePaths=/opt/meshup_relay/data
+# FCM-Weckrufe (10.0.0.8:47482, davor Caddy auf dem Router, siehe meshup-fcm.caddy): Dienstkonto-Schlüssel aus der
+# Firebase-Konsole als /etc/credstore/meshup-fcm.json (root, 0600). systemd reicht ihn dem Dienst
+# unter $CREDENTIALS_DIRECTORY durch; fehlt die Datei, startet der Dienst trotzdem (Endpunkt: 503).
+# MeshUp im Browser: WebSocket auf 10.0.0.8:47483 (davor Caddy, wss://mesh-node1.3xd.eu/ws); Weckrufe im Auftrag
 # des Browsers nur an die eigenen FCM-Adressen und an Push-Adressen auf den Rechnern hinter --wake-hosts.
 ImportCredential=meshup-fcm.json
 NoNewPrivileges=yes

@@ -8,7 +8,7 @@
  *                     [--directory on|off] [--fcm-port 47482] [--fcm-host 127.0.0.1] [--fcm-credentials <json>]
  *                     [--ws-port 47483] [--ws-host 127.0.0.1] [--ws-origins https://meshup.3xd.eu,http://localhost]
  *                     [--wake-hosts push-gateway.messenger.3dns.eu,ntfy.sh] [--fcm-hosts mesh-node1.3xd.eu]
- *                     [--stats-port 47484] [--stats-host 127.0.0.1]
+ *                     [--stats-port 47484] [--stats-host 127.0.0.1] [--trusted-proxies 10.0.0.1,2002:dc3::1]
  *                     [--mailbox off|on] [--mailbox-days 7] [--mailbox-mb 200] [--mailbox-box-mb 20] [--mailbox-box-items 300]
  *                     [--mailbox-sender-mb 8] [--mailbox-sender-items 100] [--mailbox-envelope-kb 768] [--mailbox-boxes 10000]
  *   node src/index.js --gateway [run|pair|status|unpair] …   Bridge-Gateway statt Node (src/gateway/main.js)
@@ -29,6 +29,10 @@
  * Seiten (Standard https://meshup.3xd.eu und localhost). Mit --wake-hosts bzw. --fcm-hosts weckt der Node
  * Handys im Auftrag eines Browsers (wake.js): an Push-Adressen auf diesen Rechnern bzw. an die eigenen
  * FCM-Adressen https://<fcm-host>/fcm/<token> (direkt über das FCM-Gateway, braucht --fcm-port).
+ *
+ * Läuft Caddy auf einem anderen Rechner (Node auf messenger, Caddy auf dem Router), lauschen FCM, WebSocket und
+ * Statistik auf einer internen Adresse (--fcm-host, --ws-host, --stats-host) und --trusted-proxies nennt die Adressen,
+ * von denen Caddy kommt: Nur deren X-Real-IP gilt (sonst nur die von localhost) – danach begrenzt der Node je Absender.
  *
  * Mit --stats-port zählt der Node mit und zeigt eine öffentliche Statistik (stats.js; /stats und /stats.json,
  * davor Caddy unter https://mesh-node1.3xd.eu/stats): nur Zähler, keine Adressen, Schlüssel oder Kontakte;
@@ -129,7 +133,9 @@ if (process.argv.includes('--gateway')) {
 
   // FCM zuerst: Weckrufe im Auftrag von Browsern gehen an die eigenen FCM-Adressen direkt (wake.js).
   const fcmPort = Number(arg('fcm-port', 0));
-  const fcm = fcmPort ? new FcmGateway({ credentialsFile: fcmCredentials(dataDir), log: (m) => console.log(m) }) : null;
+  // Caddy auf einem anderen Rechner (etwa dem Router): dessen X-Real-IP gilt für Weckrufe und WebSocket wie die von localhost.
+  const trustedProxies = list('trusted-proxies');
+  const fcm = fcmPort ? new FcmGateway({ credentialsFile: fcmCredentials(dataDir), log: (m) => console.log(m), trustedProxies }) : null;
   const waker = new WakeProxy({ hosts: list('wake-hosts'), fcmHosts: list('fcm-hosts'), fcm });
 
   // Statistik: Ereignisse vom Relay, Zahlen über usage() – erst abgefragt, wenn der Relay steht (meter.start()).
@@ -191,7 +197,7 @@ if (process.argv.includes('--gateway')) {
   if (wsPort) {
     const wsHost = arg('ws-host', '127.0.0.1');
     const origins = list('ws-origins', DEFAULT_ORIGINS);
-    await relay.listenWs(wsPort, wsHost, { origins });
+    await relay.listenWs(wsPort, wsHost, { origins, trustedProxies });
     console.log(`WebSocket auf ${wsHost}:${wsPort} (Herkunft: ${origins.join(', ')})`);
   }
   if (relay.waker) console.log(`Weckrufe für Browser an: ${relay.waker.info().hosts.join(', ')}`);
