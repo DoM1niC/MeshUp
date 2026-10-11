@@ -237,6 +237,7 @@
     <string name="group_make_admin">Zum Admin machen</string>
     <string name="group_remove">Entfernen</string>
     <string name="group_member_removed">%1$s entfernt — kann über den Link wieder beitreten</string>
+    <string name="group_admin_needs_update">Nutzt %1$s noch eine ältere MeshUp-Version, nehmen die anderen Mitglieder Änderungen als Admin erst nach einem Update an.</string>
     <string name="group_remove_and_ban">Entfernen und sperren</string>
     <string name="group_banned_count">Gesperrt (%1$d)</string>
     <string name="group_banned_hint">Gesperrte können der Gruppe auch mit Einladungslink nicht beitreten.</string>

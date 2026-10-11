@@ -60,6 +60,7 @@
     <string name="data_sys_members_removed">%1$s hat %2$s entfernt</string>
     <string name="data_sys_members_removed_banned">%1$s hat %2$s entfernt und gesperrt</string>
     <string name="data_sys_member_left">%1$s hat die Gruppe verlassen</string>
+    <string name="data_sys_group_state_conflict">Widersprüchlichen Gruppenstand von %1$s nicht übernommen – laut deinem Stand ist %1$s kein Admin, und der Admin, von dem dein Stand kommt, ist es in seinem nicht. Wer die Gruppe wirklich verwaltet, klärt ihr am besten direkt.</string>
     <string name="data_sys_member_joined_link">%1$s ist über den Einladungslink beigetreten</string>
     <string name="data_sys_pseudonym_from_other_device">Anonym als „%1$s“ von deinem anderen Gerät übernommen – frühere Nachrichten bleiben dort.</string>
     <string name="data_sys_join_rejected_banned">Beitritt abgelehnt — du bist in dieser Gruppe gesperrt.</string>

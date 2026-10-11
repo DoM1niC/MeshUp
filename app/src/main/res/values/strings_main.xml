@@ -237,6 +237,7 @@
     <string name="group_make_admin">Make group admin</string>
     <string name="group_remove">Remove</string>
     <string name="group_member_removed">%1$s removed — can rejoin via the link</string>
+    <string name="group_admin_needs_update">If %1$s still uses an older MeshUp version, the other members will only accept their changes as admin after an update.</string>
     <string name="group_remove_and_ban">Remove and ban</string>
     <string name="group_banned_count">Banned (%1$d)</string>
     <string name="group_banned_hint">Banned people can\'t join the group, not even with an invite link.</string>

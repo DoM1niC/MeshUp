@@ -95,6 +95,7 @@ object PairingArchive {
         "DELETE FROM messages WHERE conversationId IN (SELECT id FROM conversations WHERE selfKey IS NOT NULL)",
         "DELETE FROM group_members WHERE groupId IN (SELECT id FROM conversations WHERE selfKey IS NOT NULL)",
         "DELETE FROM group_bans WHERE groupId IN (SELECT id FROM conversations WHERE selfKey IS NOT NULL)",
+        "DELETE FROM group_trust WHERE groupId IN (SELECT id FROM conversations WHERE selfKey IS NOT NULL)",
         "DELETE FROM pins WHERE conversationId IN (SELECT id FROM conversations WHERE selfKey IS NOT NULL)",
         "DELETE FROM conversations WHERE selfKey IS NOT NULL",
         "DELETE FROM identities",

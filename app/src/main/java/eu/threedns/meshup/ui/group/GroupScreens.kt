@@ -120,6 +120,8 @@ import eu.threedns.meshup.ui.components.SettingsSegment
 import eu.threedns.meshup.ui.components.settingsItemSurface
 import androidx.compose.foundation.lazy.itemsIndexed
 import eu.threedns.meshup.util.Strings
+import eu.threedns.meshup.mesh.protocol.GroupStateCodec
+import eu.threedns.meshup.mesh.protocol.Hello
 
 /** Mitglieder auswählen; danach (bei neuer Gruppe) Namen vergeben. */
 @Composable
@@ -563,7 +565,17 @@ fun GroupInfoScreen(groupId: String) {
                                         MemberSheetAction(
                                             stringResource(if (m.admin) R.string.group_dismiss_admin else R.string.group_make_admin),
                                             if (m.admin) Icons.Filled.RemoveModerator else Icons.Filled.AdminPanelSettings,
-                                        ) { scope.launch { repo.setAdmin(groupId, m.memberKey, !m.admin) } },
+                                        ) {
+                                            scope.launch {
+                                                repo.setAdmin(groupId, m.memberKey, !m.admin)
+                                                // Signierte Gruppe: Ältere Versionen signieren nicht – ihre Änderungen als Admin nähmen
+                                                // die anderen nicht an. Ob das Gegenüber es kann, sagt sein Hello (sonst unbekannt).
+                                                val signs = (contact?.features ?: 0) and Hello.FEATURE_GROUP_SIGNATURES != 0
+                                                if (!m.admin && !m.anonymous && !signs && GroupStateCodec.isSignedId(groupId)) {
+                                                    snackbar.showSnackbar(Strings.get(R.string.group_admin_needs_update, memberName(m)))
+                                                }
+                                            }
+                                        },
                                     )
                                     add(
                                         MemberSheetAction(stringResource(R.string.group_remove), Icons.Filled.PersonRemove) {

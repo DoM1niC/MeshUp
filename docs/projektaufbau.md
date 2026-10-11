@@ -18,6 +18,7 @@ app/src/main/java/eu/threedns/meshup/
   sos/         Notruf: Flutung, Auslösen/Empfangen, Standort-Dienst, Alarm, Vollbild
   audio/       Audio-Routing, Sprachnachrichten (Aufnahme/Wiedergabe), Näherungssensor
   contact/     Kontaktkarte, Gruppeneinladung, NFC (HCE-Tag + Leser)
+  groups/      Signierte Gruppenstände: Gründer in der ID, Ernennungen, Prüfen und Signieren, Annahme-Regeln
   cards/       Kontakte und Termine teilen: vCard und iCalendar lesen und schreiben, Karten im Chat
   discovery/   Kontakte finden: Nummer/E-Mail normalisieren, Argon2id, Verzeichnis der Nodes, Adressbuch
   desktop/     Verbindung zu MeshUp Desktop: Kopplung, Protokoll, Anrufe, verknüpfte Computer

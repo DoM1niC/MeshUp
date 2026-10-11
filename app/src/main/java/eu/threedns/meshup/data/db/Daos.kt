@@ -383,6 +383,16 @@ interface GroupDao {
 
     @Query("DELETE FROM group_bans WHERE groupId = :groupId AND memberKey = :memberKey")
     suspend fun deleteBan(groupId: String, memberKey: String)
+
+    /** Vertrauensdaten der Gruppe (groups.GroupTrust) – null, solange keine gespeichert sind. */
+    @Query("SELECT * FROM group_trust WHERE groupId = :groupId")
+    suspend fun trust(groupId: String): GroupTrustEntity?
+
+    @Upsert
+    suspend fun upsertTrust(trust: GroupTrustEntity)
+
+    @Query("DELETE FROM group_trust WHERE groupId = :groupId")
+    suspend fun deleteTrust(groupId: String)
 }
 
 @Dao
