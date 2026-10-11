@@ -26,6 +26,12 @@ Was geht:
   oder Tab, Esc – Enter sendet dann nicht), `:bee:` wird sofort zu 🐝 (Strg+Z holt den Kurzcode zurück); nicht
   in URLs oder Uhrzeiten wie 12:30. Auch beim Bearbeiten, im Text-Status und in Antworten auf einen Status.
   Reagieren mit jedem Emoji über „+“ neben den schnellen Reaktionen (siehe [Emojis](#emojis))
+- **Sticker** wie bei WhatsApp (Handy ab Stufe 35): im Chat ohne Blase, durchsichtig, animierte WebP und Lottie laufen
+  von selbst; Klick zeigt ihn groß mit „Zu Favoriten“, im Menü auch „Zu Sticker-Paket hinzufügen“. Reiter „Sticker“ in
+  der Emoji-Auswahl (Zuletzt benutzt, Favoriten, Pakete vom Handy, Suche nach Emoji bzw. Wort) – ein Klick sendet.
+  **Sticker erstellen** am Computer: Bild wählen, hineinziehen, einfügen oder „Motiv ausschneiden“ an einem Foto,
+  „Freistellen“ automatisch bzw. ein Klick aufs Motiv (rechnet im Fenster selbst, nichts geht an einen Server),
+  zuschneiden, radieren, weißer Rand (siehe [Sticker](#sticker))
 - **Fotos, Videos und Dateien senden** – auswählen, hineinziehen oder mit **Strg+V aus der
   Zwischenablage einfügen** (Bildschirmfotos, Bilder aus dem Browser, im Dateimanager kopierte
   Dateien). Vorschau wie bei WhatsApp Web (`renderer/sendview.js`) über dem Gespräch – Chatkopf und Chatliste bleiben
@@ -517,6 +523,65 @@ verwendet“ ohne DOM in `src/renderer/emoji.js` (Unit-Tests in `test/emoji.test
   Eingefügter oder vorbelegter Text (Entwurf, Bearbeiten) bleibt; das Gedächtnis übersteht das Neuzeichnen
   des Eingabefelds, solange der Text gleich ist. Abschaltbar im ⋮-Menü (localStorage `emoticons`).
 
+## Sticker
+
+Ab Stufe 35 des Handys (`phonecompat.js`, Funktion `stickers`); ältere Handys schicken kein `sticker` – dann bleiben
+Sticker Fotos bzw. Dateien wie bisher. Im Start steht nur, was der Verlauf braucht (`src/renderer/sticker.js`, Stile in
+`style.css`); Auswahl, Ansicht und Pakete (`stickerpanel.js`), der Editor (`stickereditor.js`), das Rechnen dazu
+(`stickermask.js`, Unit-Tests in `test/stickermask.test.js`), ihre Stile (`stickers.css`), ONNX Runtime Web und lottie-web
+kommen erst bei Bedarf (`renderer/lazy.js`) – am Computer ebenso, im Browser als eigene Dateien.
+
+- **Im Chat:** Das Handy schickt Sticker als Foto (Art 1) bzw. Datei (Art 5: großes animiertes WebP, Lottie) mit
+  `sticker {id, emoji, animated, lottie, pack, fav, ready, label}`. Gezeigt werden sie ohne Blase, 160 px, durchsichtig
+  auf dem Hintergrund des Chats, Uhrzeit und Haken als Pille darunter; Ersatztext ist `label` aus dem Netz, sonst
+  „😀 Sticker“. Das Medium kommt über `media` mit `sticker: true` (am Computer auf der Platte gemerkt wie Fotos); ist es
+  noch nicht auf dem Handy (`ready: false`), zeigt die Blase das Standbild, fragt einmal (das Handy lädt dann) und holt es,
+  sobald die Nachricht mit `ready: true` wiederkommt. Lottie (auch gzip wie Telegram-Sticker) spielt `lottie_light` als SVG
+  in Schleife, nur solange der Sticker zu sehen ist. Zitate und die Antwort-Leiste zeigen „😀 Sticker“ mit dem Sticker als
+  Vorschau, die Chatliste den Text vom Handy. Menü: Antworten, Reagieren, Markieren, Anpinnen, Weiterleiten, „Zu
+  Favoriten“ bzw. „Aus Favoriten entfernen“, „Zu Sticker-Paket hinzufügen“ (Paket wählen oder neues), Info, Löschen –
+  nichts für Fotos (kopieren, speichern, als Status). Klick: Sticker groß mit Emoji, Paket und Ersteller.
+- **Auswahl:** Reiter Emoji | Sticker unten in der Emoji-Auswahl am Eingabefeld (der zuletzt offene bleibt gemerkt,
+  `emojiPanelKind`). „Zuletzt benutzt“, Favoriten und die Pakete vom Handy (`stickers`, Bilder einzeln über
+  `stickerMedia` – animierte bzw. Lottie mit `still` als Standbild, unter der Maus laufen sie). Suche nach Emoji (ohne
+  Varianten und Hautfarbe) bzw. Wort über die Emoji-Suche („Hund“ → 🐶). Klick sendet (`stickerSend`) – als Antwort,
+  wenn eine offen ist; Rechtsklick: zu bzw. aus den Favoriten. Das Ereignis `stickers` verwirft die Liste.
+- **Erstellen** (`stickereditor.js`, wie „Sticker erstellen“ in der App): Bild wählen, hineinziehen oder einfügen (Strg+V,
+  am Computer auch im Dateimanager kopierte Bilder), bzw. „Motiv ausschneiden“ im Menü eines Fotos und im Vollbild. Vorschau
+  auf Schachbrett; **Freistellen** wie die App: U²-Netp findet die Motive, MagicTouch schneidet jedes an seinen Saatpunkten
+  aus (Flächen über 0,5, je bis zu drei Saatpunkte aus der Abstandstransformation, beste Überdeckung, sonst U²-Netp –
+  `MeshStickerMask.autoMask`). Ein Klick ins Bild schneidet das Motiv dort aus (MagicTouch; der erste Klick nach dem
+  Freistellen ersetzt, weitere fügen hinzu). Dazu **Zuschneiden** (frei bzw. quadratisch, `cropEditor` aus `sendview.js`),
+  **Radierer** und **Wiederherstellen** mit Pinselgröße, **weißer Rand**, Rückgängig (Strg+Z). „Weiter“: 512 × 512 mit
+  Durchsichtigkeit, Motiv mit kleinem Rand eingepasst, WebP mit sinkender Qualität bis 100 KiB (Browser ohne
+  WebP-Kodierer wie Safari: PNG – das Handy bringt ihn ohnehin auf WebP 512 ≤ 100 KiB); Emoji zuordnen, Ziel (Favoriten,
+  Paket, neues Paket), dann „Speichern“ bzw. „Senden“ in den offenen Chat – `upload`, dann `stickerCreate`
+  (`api.createSticker`, Angaben aus `src/shared/stickers.js`).
+- **Modelle** (`src/renderer/models/`, Lizenzhinweise in `NOTICE.txt`): `u2netp_320_fp16w.onnx` (U²-Netp, 2,2 MB,
+  Eingabe 1 × 3 × 320 × 320, RGB/255 mit mean/std, Ausgabe schon Sigmoid) und `magic_touch_512.onnx` (MediaPipe
+  MagicTouch, 5,9 MB, 1 × 4 × 512 × 512: RGB/255 und als vierte Ebene ein Kreis mit Radius 5 um den Tipp). Beide nach
+  ONNX konvertiert, Gewichte FP16, gerechnet in FP32. Eingaben: das ganze Bild (bzw. der Zuschnitt) auf das Quadrat
+  gestreckt, geglättet verkleinert (halbieren, dann `imageSmoothingQuality: 'high'`), Durchsichtiges auf Weiß. Was davon
+  abhängt (Dateien, Größen, Normierung, Schritte der Automatik), steht nur in `MeshStickerMask.MODELS` und `AUTO`.
+  Einthreadig in WebAssembly: Freistellen gut 2–3 s, ein Klick aufs Motiv unter 1 s.
+- **ONNX Runtime Web** (1.30, MIT) und **lottie-web** (5.13, MIT) sind devDependencies; `tools/vendor.js` kopiert die
+  nötigen Dateien nach `src/renderer/vendor/` (nicht eingecheckt – `npm ci`/`npm install` über `postinstall`, `npm test`,
+  `npm start`): `ort.wasm.min.js` (global `ort`), der Emscripten-Teil `ort-wasm-simd-threaded.mjs` (per `import()`) und die
+  WASM-Datei (14 MB), dazu `lottie_light.min.js`. electron-builder packt sie mit `src/**`; der Web-Build kopiert sie aus
+  `node_modules`. Ein Thread, kein Worker, kein Proxy: Ohne Cross-Origin-Isolation gibt es kein `SharedArrayBuffer`, und
+  die CSP erlaubt keine Worker. Die Bytes von WASM und Modellen reicht die Oberfläche selbst herein
+  (`env.wasm.wasmBinary`): am Computer liest sie der Hauptprozess (`api.assetBytes`, nur `vendor/` und `models/` – die
+  CSP der Oberfläche kennt kein `connect-src`), im Browser `fetch` vom eigenen Server (mit Fortschritt beim ersten Mal).
+- **CSP:** `script-src 'self' 'wasm-unsafe-eval'` – am Computer in `src/renderer/index.html`, im Browser in
+  `site/server.js` (und `tools/web-harness.js`). Erlaubt nur, WebAssembly zu übersetzen (ohne dies scheitert
+  `WebAssembly.instantiate` an der CSP); `eval` und `new Function` bleiben verboten, lottie_light braucht keins.
+
+```bash
+node --test test/stickermask.test.js test/phonesim-stickers.test.js   # Rechnen (auch mit den echten Modellen), Simulator
+node tools/sticker-e2e.js --shots build-test/sticker-shots            # Ende zu Ende: Computer (Electron) und Browser (Web-Build)
+node tools/phone-sim.js '<QR-Inhalt>' --api 35 --stickers             # zum Ausprobieren: Sticker von „Lucas“, Favoriten, Paket
+```
+
 ## Sprache
 
 Die Oberfläche folgt der Systemsprache: Deutsch, wenn das System auf Deutsch steht, sonst
@@ -565,8 +630,10 @@ und denselben Node nutzen (Standard `mesh-node1.3xd.eu:47480` = `wss://mesh-node
   trägt die Prüfsumme des Bildes) bleiben übers Neuladen im Cache Storage (`meshup-web-avatars`, höchstens 400,
   `src/web/avatars.js`); „Abmelden“ löscht sie mit. Videos und Musik spielen, sobald sie ganz geladen sind (am
   Computer schon während des Ladens).
-- **Kleiner Start:** Emoji-Daten, Ton und Bild der Anrufe, die Karte und der QR-Code (nur zum Koppeln) stehen in
-  eigenen Dateien und kommen erst beim ersten Gebrauch (`renderer/lazy.js`, `tools/build-web.js`); X25519 kommt ohne den
+- **Kleiner Start:** Emoji-Daten, Ton und Bild der Anrufe, die Karte, der QR-Code (nur zum Koppeln) und die Sticker
+  (Auswahl, Editor, ONNX Runtime samt WASM, Modelle, lottie-web – siehe [Sticker](#sticker)) stehen in eigenen Dateien und
+  kommen erst beim ersten Gebrauch (`renderer/lazy.js`, `tools/build-web.js`); WASM-Datei und Modelle stehen nicht im
+  Gerüst des Service Workers (nur wer freistellt, lädt sie), die WASM-Datei liegt vorkomprimiert daneben. X25519 kommt ohne den
   Rest von `@noble/curves/ed25519.js`. Der Server liefert vorkomprimierte `.br`/`.gz`-Fassungen (beim Bauen angelegt) mit
   einem ETag aus dem Inhalt; der Service Worker legt das Gerüst einmal je Version ab.
 - Dateien: Auswahl, Ziehen & Ablegen, Einfügen von Bildern; abgelegte Dateien werden beim Senden stückweise
@@ -1038,3 +1105,18 @@ SOFTWARE.
 
 Unicode CLDR (https://cldr.unicode.org): Unicode License v3 (SPDX `Unicode-3.0`), Copyright © 1991-2025
 Unicode, Inc. – der vollständige Text steht im Kopf von `src/renderer/emojidata.js`.
+
+Für die Sticker (erst bei Bedarf geladen, siehe [Sticker](#sticker)):
+
+- **ONNX Runtime Web** 1.30.0 (https://github.com/microsoft/onnxruntime, npm `onnxruntime-web`): MIT License,
+  Copyright (c) Microsoft Corporation. Die WebAssembly-Datei enthält weitere Teile unter eigenen Lizenzen (u. a. ONNX,
+  Protocol Buffers, Eigen, Abseil, FlatBuffers – https://github.com/microsoft/onnxruntime/blob/main/ThirdPartyNotices.txt).
+  Text in `src/renderer/vendor/ort/LICENSE.txt` (von `tools/vendor.js` angelegt, im Browser unter `vendor/ort/`).
+- **lottie-web** 5.13.0 (https://github.com/airbnb/lottie-web, `lottie_light`): MIT License, Copyright (c) 2015 Bodymovin –
+  Text in `src/renderer/vendor/LICENSE-lottie-web.md`.
+- **U²-Netp** (U²-Net, Xuebin Qin u. a., https://github.com/xuebinqin/U-2-Net): Apache License 2.0 – nach ONNX
+  konvertiert, Gewichte FP16 (`src/renderer/models/u2netp_320_fp16w.onnx`).
+- **MagicTouch** (MediaPipe, Google LLC, Model Card https://storage.googleapis.com/mediapipe-assets/Model%20Card%20MagicTouch.pdf):
+  Apache License 2.0 – aus TensorFlow Lite nach ONNX konvertiert, Gewichte FP16 (`src/renderer/models/magic_touch_512.onnx`).
+  Hinweise zu beiden Modellen in `src/renderer/models/NOTICE.txt`, der Lizenztext daneben in `LICENSE-Apache-2.0.txt`
+  (beides auch im Browser unter `models/`).

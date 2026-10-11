@@ -11,6 +11,11 @@ Datei. Nichts hier verändern; die Dateien sind gebaut, nicht von Hand geschrieb
 | `app.js` | `src/web` mit esbuild gebündelt (Verbindung, Noise, QR-Code), dahinter die Oberfläche aus `src/renderer` – lesbar, nicht verkleinert |
 | `app.css` | `style.css` der Oberfläche + `web.css` |
 | `callcodec.js`, `callworklet.js` | AudioWorklet der Anrufe (lädt der Browser einzeln nach) |
+| `emojidata.js`, `callmedia.js`, `mapview.js`, `qrcode.js` | nachgeladene Teile (Emoji-Daten, Anrufe, Karte, QR-Code) |
+| `stickerpanel.js`, `stickermask.js`, `stickereditor.js`, `stickers.css` | Sticker: Auswahl, Ansicht, Editor (nachgeladen) |
+| `vendor/ort/…` | ONNX Runtime Web (MIT): `ort.wasm.min.js`, `ort-wasm-simd-threaded.mjs`, `ort-wasm-simd-threaded.wasm` (14 MB, `.br` knapp 3 MB) – Freistellen der Sticker, erst beim ersten Gebrauch |
+| `vendor/lottie_light.min.js` | lottie-web (MIT, ohne Ausdrücke) – Lottie-Sticker |
+| `models/*.onnx`, `models/NOTICE.txt` | Modelle zum Freistellen (U²-Netp 2,2 MB, MagicTouch 5,9 MB; Apache-2.0), erst beim ersten Gebrauch |
 | `sw.js` | Service Worker nur fürs App-Gerüst (Cache-Name mit Prüfsumme, erst Netz, dann Cache) |
 | `manifest.webmanifest`, `icon*.png`, `icon.svg` | installierbar als App (PWA) |
 | `*.br`, `*.gz` | vorkomprimierte Fassungen der Text-Dateien (`site/tools/precompress.cjs`), nicht eingecheckt – `npm run build:web` bzw. `deploy/install.sh` legt sie an |
@@ -22,7 +27,7 @@ Der Node-Server der Landingpage (`site/server.js`) liefert den Ordner unter `/we
 diese CSP – strenger geht nicht, lockern darf man sie nicht:
 
 ```
-Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; connect-src 'self' wss://mesh-node1.3xd.eu; worker-src 'self' blob:; media-src 'self' blob:; upgrade-insecure-requests
+Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; connect-src 'self' wss://mesh-node1.3xd.eu; worker-src 'self' blob:; media-src 'self' blob:; upgrade-insecure-requests
 Permissions-Policy: camera=(self), microphone=(self), display-capture=(self), geolocation=(), payment=(), usb=(), browsing-topics=()
 X-Content-Type-Options: nosniff
 Referrer-Policy: no-referrer
@@ -37,10 +42,15 @@ Cache-Control: no-cache
   Build mit `--relay`) muss hier eingetragen werden.
 - `img-src blob: data:` – Fotos und Profilbilder vom Handy kommen als `blob:`, der QR-Code als `data:`;
   `media-src blob:` – Videos, Musik, Sprachnachrichten; `worker-src 'self' blob:` – Service Worker.
+- `script-src 'wasm-unsafe-eval'` erlaubt nur, WebAssembly zu übersetzen – „Freistellen“ der Sticker rechnet mit ONNX
+  Runtime Web im Browser (selbst gehostet unter `vendor/`, ein Thread, kein Worker). `eval` und `new Function` bleiben
+  verboten (`'unsafe-eval'` fehlt weiter). Ohne die Angabe scheitert `WebAssembly.instantiate` an der CSP.
 - Die AudioWorklets der Anrufe fallen unter `script-src 'self'`; Kamera, Mikrofon und Bildschirm teilen
   braucht die Seite für Anrufe und Sprachnachrichten (`Permissions-Policy`), der Browser fragt jedes Mal.
-- MIME-Typen: `.js` → `text/javascript`, `.css` → `text/css`, `.webmanifest` → `application/manifest+json`,
-  `.svg` → `image/svg+xml`, `.png` → `image/png`, `.html` → `text/html; charset=utf-8`.
+- MIME-Typen: `.js`/`.mjs` → `text/javascript`, `.css` → `text/css`, `.webmanifest` → `application/manifest+json`,
+  `.svg` → `image/svg+xml`, `.png` → `image/png`, `.html` → `text/html; charset=utf-8`, `.wasm` → `application/wasm`
+  (komprimiert ausgeliefert, vorkomprimiert daneben), `.onnx` → `application/octet-stream` (unkomprimiert – Gewichte
+  lassen sich kaum packen).
 - `Cache-Control: no-cache` für alles (die Dateinamen tragen keine Prüfsumme); der Service Worker fragt ohnehin
   zuerst das Netz. Der ETag kommt aus dem Inhalt (SHA-256): Nach einem Deploy antwortet der Server für unveränderte
   Dateien (Schriften, Symbole) mit 304. Liegt neben einer Datei eine `.br`- bzw. `.gz`-Fassung, die nicht älter ist,
