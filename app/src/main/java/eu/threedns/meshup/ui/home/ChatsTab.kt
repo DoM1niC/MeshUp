@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
@@ -35,7 +36,6 @@ import androidx.compose.material.icons.filled.Photo
 import androidx.compose.material.icons.filled.Poll
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.DonutLarge
 import androidx.compose.material.icons.outlined.SettingsInputAntenna
@@ -440,7 +440,7 @@ private fun ChatRow(
                         Preview(row)
                     }
                 }
-                if (c.muted) Icon(Icons.Filled.VolumeOff, stringResource(R.string.home_muted), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (c.muted) Icon(Icons.AutoMirrored.Filled.VolumeOff, stringResource(R.string.home_muted), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (c.pinned) Icon(Icons.Filled.PushPin, stringResource(R.string.home_pinned), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 // Ungelesene Erwähnung (persönlich oder „@alle“): rundes „@“ vor der Zahl wie bei WhatsApp.
                 if (row.unreadMention) {

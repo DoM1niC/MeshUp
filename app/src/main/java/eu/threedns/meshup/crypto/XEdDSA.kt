@@ -210,5 +210,5 @@ object XEdDSA {
         return out
     }
 
-    private fun field(v: BigInteger): IntArray = X25519Field.create().also { X25519Field.decode(bytes(v), 0, it, 0) }
+    private fun field(v: BigInteger): IntArray = X25519Field.create().also { X25519Field.decode255(bytes(v), 0, it, 0) }
 }

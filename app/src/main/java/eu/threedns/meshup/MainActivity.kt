@@ -206,8 +206,10 @@ class MainActivity : ComponentActivity() {
     /**
      * Jeder Start einer Activity von hier aus (auch startActivity und Activity-Result-Launcher) läuft hier
      * durch: Galerie, Kamera oder Teilen sind ein Abstecher, nach dem die App-Sperre nicht gleich greift.
+     * Bleibt mit Absicht die veraltete Methode: Die Activity Result API selbst startet über sie – ein anderer
+     * Haken für alle Starts fehlt (startActivity allein verpasste die Launcher).
      */
-    @Suppress("OVERRIDE_DEPRECATION")
+    @Suppress("OVERRIDE_DEPRECATION", "DEPRECATION")
     override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
         if (intent.component?.packageName != packageName) container.appLock.onExternalLaunch()
         super.startActivityForResult(intent, requestCode, options)
