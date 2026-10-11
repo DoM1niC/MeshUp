@@ -1292,6 +1292,11 @@ async function jumpTo(chat, messageId, thread = null, time = 0) {
     try {
       const r = await api.rpc('around', { chat, message: messageId });
       if (S.open !== chat || S.thread) return;
+      // Ab Stufe 36 nennt das Handy die Wurzel, wenn die Nachricht in einem Thread steht (r.thread, Verlauf um die Wurzel).
+      if (typeof r.thread === 'string' && r.thread && canUse('threads')) {
+        await openThread(chat, r.thread, { jump: messageId });
+        return;
+      }
       // Ein Handy, das die Nachricht doch mitschickt, sagt so, in welchem Thread sie steht.
       const found = r.messages.find((m) => m.id === messageId);
       if (found && MeshThreads.inThread(found) && canUse('threads')) {

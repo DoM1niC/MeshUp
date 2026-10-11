@@ -156,6 +156,8 @@ fun ChatInputBar(
     allowCamera: Boolean = !textOnly,
     /** Mikrofon für Sprachnachrichten (Netz-Chats: nur, wenn das Netz sie annimmt); sonst steht dort Senden. */
     allowVoice: Boolean = !textOnly,
+    /** Platzhalter im leeren Feld (im Thread „Im Thread antworten“); null = „Nachricht“. */
+    hint: String? = null,
 ) {
     val colors = MeshTheme.chat
     val text = input.state.text
@@ -216,7 +218,7 @@ fun ChatInputBar(
                                 .weight(1f)
                                 .padding(vertical = 12.dp),
                         ) {
-                            if (text.isEmpty()) Text(stringResource(R.string.chat_input_hint), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 17.sp)
+                            if (text.isEmpty()) Text(hint ?: stringResource(R.string.chat_input_hint), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 17.sp)
                             // TextFieldState statt TextFieldValue: Emoticons ersetzt die InputTransformation im selben
                             // Schritt wie die Eingabe – die Tastatur startet nicht neu, schnell Getipptes geht nicht verloren.
                             BasicTextField(

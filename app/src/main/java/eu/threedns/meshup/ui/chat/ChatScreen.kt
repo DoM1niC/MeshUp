@@ -1740,6 +1740,7 @@ fun ChatScreen(
                     else -> ChatInputBar(
                         input = input,
                         enterToSend = settings.enterToSend,
+                        hint = if (threadRoot != null) stringResource(R.string.thread_reply_in) else null,
                         reply = editing?.let { e ->
                             {
                                 EditPreview(
