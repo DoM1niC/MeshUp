@@ -73,6 +73,16 @@ object Mentions {
         return out to clean(mentions.map { it.copy(start = it.start - lead) }, out)
     }
 
+    /**
+     * Bildunterschrift vor dem Senden wie [trimmed]; leer bzw. nur Leerraum = keine (null, ohne Erwähnungen). Dieselben Bereiche
+     * wie im Text einer Nachricht (Payload.Message.mentions) – ein Foto bzw. eine Datei trägt sie wie eine Textnachricht.
+     */
+    fun caption(text: String?, mentions: List<Mention>, maxLength: Int): Pair<String?, List<Mention>> {
+        if (text.isNullOrBlank()) return null to emptyList()
+        val (out, spans) = trimmed(text, mentions, maxLength)
+        return out to spans
+    }
+
     /** Ergebnis einer Änderung: neuer Text (anders als getippt, wenn eine Erwähnung ganz wegfiel), Bereiche, Schreibmarke. */
     data class Change(val text: String, val mentions: List<Mention>, val caret: Int? = null)
 

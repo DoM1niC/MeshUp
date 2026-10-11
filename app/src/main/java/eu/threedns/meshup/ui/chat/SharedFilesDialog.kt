@@ -45,14 +45,17 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import eu.threedns.meshup.R
+import eu.threedns.meshup.data.MentionPerson
+import eu.threedns.meshup.mesh.protocol.Mention
 import eu.threedns.meshup.share.SharedItem
 import eu.threedns.meshup.ui.components.EmoticonTyping
 import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.ui.components.ObserveUserText
 import eu.threedns.meshup.ui.nav.LocalContainer
+import eu.threedns.meshup.ui.stories.StoryMentionOutput
 
-/** An MeshUp geteilte Dateien für einen Chat, mit vorbelegter Bildunterschrift. */
-data class SharedFiles(val items: List<SharedItem>, val caption: String)
+/** An MeshUp geteilte Dateien für einen Chat, mit vorbelegter Bildunterschrift (samt ihren Erwähnungen, in Gruppen). */
+data class SharedFiles(val items: List<SharedItem>, val caption: String, val mentions: List<Mention> = emptyList())
 
 /** Symbol für eine Datei nach ihrem Typ. */
 fun fileIcon(mime: String): ImageVector = when {
@@ -67,24 +70,34 @@ fun fileIcon(mime: String): ImageVector = when {
  * Bildunterschrift für die erste Datei. Was der Nutzer dort tippt, meldet [onCaptionChange] – der Aufrufer rettet es über
  * einen Neustart des Prozesses ([SendDialogs]). Emoticons werden wie im Chat zu Emojis; mit [enterToSend] („Enter zum
  * Senden“) sendet Enter wie „Senden“ (Bildschirmtastatur und Hardware-Tastatur, auch ohne Bildunterschrift).
+ * In Gruppen ([mentionPeople]) öffnet „@“ über dem Feld die Vorschläge zum Erwähnen wie im Eingabefeld; die Erwähnungen
+ * ([mentions]) gehen mit der Bildunterschrift.
  */
 @Composable
 fun SharedFilesDialog(
     files: List<SharedItem>,
     caption: String,
-    onCaptionChange: (String) -> Unit,
+    onCaptionChange: (String, List<Mention>) -> Unit,
     enterToSend: Boolean,
     onDismiss: () -> Unit,
-    onSend: (String) -> Unit,
+    onSend: (String, List<Mention>) -> Unit,
+    mentions: List<Mention> = emptyList(),
+    /** Wen man in der Bildunterschrift erwähnen kann (Gruppe bzw. Netz-Gruppe); null = keine Erwähnungen. */
+    mentionPeople: Map<String, MentionPerson>? = null,
 ) {
     val emoticons = LocalContainer.current.settings.settings.collectAsState().value.emoticons
     // Nicht rememberSaveable: Die Bildunterschrift rettet der Aufrufer (caption) – ein gespeichertes Feld käme sonst nach
     // einem Neustart womöglich im nächsten, ganz anderen Dialog wieder.
-    val typing = remember { EmoticonTyping(caption) }
+    val typing = remember { EmoticonTyping(caption).also { if (mentions.isNotEmpty()) it.set(caption, mentions) } }
     typing.enabled = emoticons
-    ObserveUserText(typing) { onCaptionChange(it) }
-    fun send() = onSend(typing.finish())
+    // Die Erwähnungen ändern sich nur mit dem Text – sie gehen mit ihm an den Aufrufer.
+    ObserveUserText(typing) { onCaptionChange(it, typing.mentions) }
+    fun send() {
+        val text = typing.finish()
+        onSend(text, if (mentionPeople != null && text.isNotBlank()) typing.mentions else emptyList())
+    }
     val enterKeys = rememberEnterKeyHandler(typing, enterToSend, needsText = false) { send() }
+    val primary = MaterialTheme.colorScheme.primary
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(pluralStringResource(R.plurals.share_files_title, files.size, files.size)) },
@@ -114,9 +127,15 @@ fun SharedFilesDialog(
                     )
                 }
                 Spacer(Modifier.height(2.dp))
+                // „@“ in Gruppen: Vorschläge direkt über dem Feld wie im Eingabefeld des Chats.
+                if (mentionPeople != null) {
+                    FieldMentionSuggestions(typing, mentionPeople, stringResource(R.string.mention_all), Modifier.fillMaxWidth())
+                }
                 OutlinedTextField(
                     state = typing.state,
                     inputTransformation = typing.inputTransformation,
+                    // Gewählte Erwähnungen hervorgehoben (fett, leicht hinterlegt).
+                    outputTransformation = remember(typing, primary) { StoryMentionOutput({ typing.mentions }, primary) },
                     placeholder = { Text(stringResource(R.string.chat_caption_hint)) },
                     lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 3),
                     keyboardOptions = KeyboardOptions(

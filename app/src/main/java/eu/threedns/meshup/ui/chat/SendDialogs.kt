@@ -60,10 +60,12 @@ class SendDialogs internal constructor(restoring: SendDialogSnapshot? = null) {
         val session = (shareMedia ?: shareFiles.value)?.let { inbox.session(it) }
         val copies = (session?.state?.value as? ShareInbox.State.Ready)?.content?.items.orEmpty().map { it.uri.toString() }.toSet()
         return SendDialogSnapshot(
-            media = media?.map { SendDialogSnapshot.Media(it.uri.toString(), it.video, it.caption, shared = shareMedia != null && it.uri.toString() in copies, clip = it.clip) },
+            media = media?.map {
+                SendDialogSnapshot.Media(it.uri.toString(), it.video, it.caption, shared = shareMedia != null && it.uri.toString() in copies, clip = it.clip, mentions = it.mentions)
+            },
             quality = quality.value?.name?.takeIf { media != null },
             viewOnce = viewOnce.value && media != null,
-            files = files?.let { f -> SendDialogSnapshot.Files(f.items.map { it.uri.toString() }, f.caption) },
+            files = files?.let { f -> SendDialogSnapshot.Files(f.items.map { it.uri.toString() }, f.caption, f.mentions) },
             share = session?.let(inbox::snapshot),
         )
     }
@@ -81,11 +83,11 @@ class SendDialogs internal constructor(restoring: SendDialogSnapshot? = null) {
         val readable = withContext(Dispatchers.IO) { picked.filter { readable(context, it) }.toSet() }
         val r = pending.restore(content?.items?.map { it.uri.toString() }?.toSet(), readable)
         Log.i(TAG, "Sendedialog nach Neustart: ${r.media?.size ?: 0} Fotos/Videos, ${r.files?.size ?: 0} Dateien, verloren=${r.lost}, fehlen=${r.missing}")
-        media.value = r.media?.map { PendingMedia(Uri.parse(it.uri), it.video, it.caption, clip = it.clip) }
+        media.value = r.media?.map { PendingMedia(Uri.parse(it.uri), it.video, it.caption, clip = it.clip, mentions = it.mentions) }
         quality.value = pending.quality?.let { q -> MediaQuality.entries.firstOrNull { it.name == q } }?.takeIf { r.media != null }
         viewOnce.value = pending.viewOnce && r.media != null
         files.value = r.files?.let { uris ->
-            SharedFiles(uris.mapNotNull { u -> content?.files?.firstOrNull { it.uri.toString() == u } }, pending.files?.caption.orEmpty())
+            SharedFiles(uris.mapNotNull { u -> content?.files?.firstOrNull { it.uri.toString() == u } }, pending.files?.caption.orEmpty(), pending.files?.mentions.orEmpty())
         }
         shareMedia.value = session?.id?.takeIf { r.shareMedia }
         shareFiles.value = session?.id?.takeIf { r.shareFiles }
@@ -128,11 +130,13 @@ fun rememberSendDialogs(inbox: ShareInbox): SendDialogs {
  */
 val PendingMediaStateSaver: Saver<MutableState<List<PendingMedia>?>, Any> = Saver(
     save = { state ->
-        state.value?.let { list -> ArrayList(list.map { SendDialogSnapshot.mediaToSaveable(SendDialogSnapshot.Media(it.uri.toString(), it.video, it.caption, shared = true, clip = it.clip)) }) }
+        state.value?.let { list ->
+            ArrayList(list.map { SendDialogSnapshot.mediaToSaveable(SendDialogSnapshot.Media(it.uri.toString(), it.video, it.caption, shared = true, clip = it.clip, mentions = it.mentions)) })
+        }
     },
     restore = { saved ->
         val list = (saved as? List<*>)?.mapNotNull { SendDialogSnapshot.mediaFromSaveable(it) }?.takeIf { it.isNotEmpty() }
-        mutableStateOf(list?.map { PendingMedia(Uri.parse(it.uri), it.video, it.caption, clip = it.clip) })
+        mutableStateOf(list?.map { PendingMedia(Uri.parse(it.uri), it.video, it.caption, clip = it.clip, mentions = it.mentions) })
     },
 )
 

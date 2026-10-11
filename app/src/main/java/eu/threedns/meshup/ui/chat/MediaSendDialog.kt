@@ -105,8 +105,16 @@ import kotlinx.coroutines.withContext
 import eu.threedns.meshup.files.VideoPresets
 import eu.threedns.meshup.files.ClipRange
 import eu.threedns.meshup.files.VideoTrim
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
+import eu.threedns.meshup.data.MentionPerson
 import eu.threedns.meshup.ui.components.EmoticonTyping
 import eu.threedns.meshup.ui.components.Format
+import eu.threedns.meshup.ui.stories.StoryMentionOutput
+import kotlin.math.roundToInt
 import eu.threedns.meshup.ui.nav.LocalContainer
 import java.util.Locale
 import eu.threedns.meshup.ui.theme.MeshTheme
@@ -129,6 +137,11 @@ import eu.threedns.meshup.R
  * einer Hardware-Tastatur (Umschalt+Enter bricht um, Strg+Enter sendet immer; [rememberEnterKeyHandler]), auch ohne
  * Bildunterschrift. Gewählte Stufe und „Einmal ansehen“ meldet der Dialog über [onQualityChange] und [onViewOnceChange],
  * damit der Aufrufer sie über einen Neustart des Prozesses retten kann ([initialQuality], [initialViewOnce]).
+ *
+ * Erwähnungen in Gruppen wie im Eingabefeld des Chats ([mentionPeople]): „@“ am Wortanfang öffnet direkt über der
+ * Bildunterschrift dieselbe Karte (zuerst „@alle“, dann die Mitglieder, gefiltert nach dem Weitergetippten), gewählt steht
+ * „@Name “ im Text; die Rücktaste in eine Erwähnung hinein löscht sie ganz, Tippen darin macht sie zu Text. Sie stehen je
+ * Foto/Video an [PendingMedia.mentions] und gehen mit der Bildunterschrift (Payload.Message.mentions).
  */
 @Composable
 fun MediaSendDialog(
@@ -144,6 +157,8 @@ fun MediaSendDialog(
     onQualityChange: (MediaQuality) -> Unit = {},
     initialViewOnce: Boolean = false,
     onViewOnceChange: (Boolean) -> Unit = {},
+    /** Wen man in der Bildunterschrift erwähnen kann (Gruppe bzw. Netz-Gruppe); null = keine Erwähnungen. */
+    mentionPeople: Map<String, MentionPerson>? = null,
 ) {
     var quality by remember { mutableStateOf(initialQuality) }
     var viewOnceChosen by remember { mutableStateOf(initialViewOnce) }
@@ -179,29 +194,39 @@ fun MediaSendDialog(
     val settings = LocalContainer.current.settings.settings.collectAsState().value
     val emoticons = settings.emoticons
     val captions = remember { HashMap<Uri, EmoticonTyping>() }
-    fun captionOf(item: PendingMedia) = captions.getOrPut(item.uri) { EmoticonTyping(item.caption.orEmpty()) }.also { it.enabled = emoticons }
+    fun captionOf(item: PendingMedia) = captions.getOrPut(item.uri) {
+        val text = item.caption.orEmpty()
+        // Erwähnungen samt Text zurück (nach einem Neuaufbau bzw. Neustart aus PendingMedia).
+        EmoticonTyping(text).also { if (item.mentions.isNotEmpty()) it.set(text, item.mentions) }
+    }.also { it.enabled = emoticons }
     val caption = captionOf(current)
     val currentItems by rememberUpdatedState(items)
     val currentOnItemsChange by rememberUpdatedState(onItemsChange)
     LaunchedEffect(caption) {
         val uri = current.uri
-        snapshotFlow { caption.state.text.toString() }.collect { text ->
+        // Die Erwähnungen ändern sich nur mit dem Text (gewählt, mitgewandert, gelöscht) – sie gehen mit ihm an den Aufrufer.
+        snapshotFlow { caption.state.text.toString() to caption.mentions }.collect { (text, mentions) ->
             val list = currentItems
-            if (caption.takeUserChange() && list.any { it.uri == uri && it.caption.orEmpty() != text }) {
-                currentOnItemsChange(list.map { if (it.uri == uri) it.copy(caption = text) else it })
+            if (caption.takeUserChange() && list.any { it.uri == uri && (it.caption.orEmpty() != text || it.mentions != mentions) }) {
+                currentOnItemsChange(list.map { if (it.uri == uri) it.copy(caption = text, mentions = mentions) else it })
             }
         }
     }
+    val mentionAllLabel = stringResource(R.string.mention_all)
+    // Abstand der Zeile mit der Bildunterschrift vom unteren Rand (px) – darüber erscheinen die Vorschläge zum Erwähnen.
+    var captionAbove by remember { mutableIntStateOf(0) }
 
     // Foto, das gerade gedreht bzw. zugeschnitten wird; Video, das gerade zugeschnitten wird.
     var editing by remember { mutableStateOf<PendingMedia?>(null) }
     var trimming by remember { mutableStateOf<PendingMedia?>(null) }
 
     fun send() {
-        // Getippte Emoticons, die noch dastehen (etwa am Ende), wie beim Senden im Chat ersetzen.
+        // Getippte Emoticons, die noch dastehen (etwa am Ende), wie beim Senden im Chat ersetzen – die Erwähnungen rücken mit.
         val clean = items.map { item ->
-            val text = captions[item.uri]?.finish() ?: item.caption
-            item.copy(caption = text?.ifBlank { null }?.takeIf { !viewOnce })
+            val typing = captions[item.uri]
+            val text = typing?.finish() ?: item.caption
+            val keep = !viewOnce && !text.isNullOrBlank() && mentionPeople != null
+            item.copy(caption = text?.ifBlank { null }?.takeIf { !viewOnce }, mentions = if (keep) typing?.mentions ?: item.mentions else emptyList())
         }
         video.pause()
         onSend(clean, quality, viewOnce)
@@ -338,7 +363,12 @@ fun MediaSendDialog(
                             .padding(bottom = 8.dp),
                     )
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.onGloballyPositioned { c ->
+                        captionAbove = (c.findRootCoordinates().size.height - c.positionInRoot().y).roundToInt()
+                    },
+                ) {
                     Row(
                         Modifier
                             .weight(1f)
@@ -360,6 +390,8 @@ fun MediaSendDialog(
                                     BasicTextField(
                                         state = caption.state,
                                         inputTransformation = caption.inputTransformation,
+                                        // Gewählte Erwähnungen hervorgehoben wie in der Bildunterschrift eines Status.
+                                        outputTransformation = remember(caption) { StoryMentionOutput({ caption.mentions }) },
                                         textStyle = TextStyle(color = Color.White, fontSize = 16.sp),
                                         cursorBrush = SolidColor(MeshTheme.accent.a300),
                                         lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 4),
@@ -420,6 +452,19 @@ fun MediaSendDialog(
                     }
                 }
             }
+            // „@“ in Gruppen: Vorschläge direkt über der Bildunterschrift, so breit wie ihr Feld (ohne den Senden-Knopf) – über
+            // Qualität und Miniaturen, ohne dass die Leiste springt.
+            if (mentionPeople != null && !viewOnce && captionAbove > 0) {
+                FieldMentionSuggestions(
+                    caption,
+                    mentionPeople,
+                    mentionAllLabel,
+                    Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(start = 8.dp, end = 68.dp, bottom = with(LocalDensity.current) { captionAbove.toDp() } + 6.dp)
+                        .fillMaxWidth(),
+                )
+            }
         }
     }
     trimming?.let { item ->
@@ -446,7 +491,7 @@ fun MediaSendDialog(
                 } else {
                     item.copy(uri = uri, original = item.original ?: item.uri, edit = edit)
                 }
-                currentOnItemsChange(currentItems.map { if (it.uri == item.uri) replaced.copy(caption = it.caption) else it })
+                currentOnItemsChange(currentItems.map { if (it.uri == item.uri) replaced.copy(caption = it.caption, mentions = it.mentions) else it })
             },
         )
     }

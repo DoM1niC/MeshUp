@@ -1808,6 +1808,8 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
             source = vm,
             // Netz-Chats: „einmal ansehen“ nimmt die Bridge nicht an.
             allowViewOnce = !isNetwork,
+            // Erwähnungen in der Bildunterschrift wie im Eingabefeld – nur in Gruppen und Netz-Gruppen, in denen man schreibt.
+            mentionPeople = mentionPeople.takeIf { canMention },
             onItemsChange = { pendingMedia = it },
             onAddMore = {
                 gallery.launch(
@@ -1848,21 +1850,23 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
         SharedFilesDialog(
             files = shared.items,
             caption = shared.caption,
-            // Die Bildunterschrift liegt in sendDialogs und übersteht so auch einen Neustart des Prozesses.
-            onCaptionChange = { caption -> sharedFiles = sharedFiles?.copy(caption = caption) },
+            // Die Bildunterschrift liegt in sendDialogs und übersteht so auch einen Neustart des Prozesses – samt Erwähnungen.
+            mentions = shared.mentions,
+            mentionPeople = mentionPeople.takeIf { canMention },
+            onCaptionChange = { caption, mentions -> sharedFiles = sharedFiles?.copy(caption = caption, mentions = mentions) },
             enterToSend = settings.enterToSend,
             onDismiss = {
                 sharedFiles = null
                 shareFiles?.let { container.shareInbox.release(it) }
                 shareFiles = null
             },
-            onSend = { caption ->
+            onSend = { caption, mentions ->
                 sharedFiles = null
                 val sending = if (anonymousName != null) {
                     scope.launch { snackbar.showSnackbar(Strings.get(R.string.chat_anonymous_files)) }
                     null
                 } else {
-                    vm.sendFiles(shared.items, caption) { msg -> scope.launch { snackbar.showSnackbar(msg) } }
+                    vm.sendFiles(shared.items, caption, mentions) { msg -> scope.launch { snackbar.showSnackbar(msg) } }
                 }
                 shareFiles?.let { container.shareInbox.release(it, sending) }
                 shareFiles = null

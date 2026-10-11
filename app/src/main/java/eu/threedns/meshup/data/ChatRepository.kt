@@ -687,7 +687,7 @@ class ChatRepository(
     /**
      * Foto senden; [viewOnce] = „Einmal ansehen“ (ohne Bildunterschrift, nie im Album, ohne Kameradaten).
      * Scheitert schon das Vorbereiten oder wird es abgebrochen (Album abgebrochen), bleibt es als fehlgeschlagene
-     * Nachricht stehen ([keepUnsent]).
+     * Nachricht stehen ([keepUnsent]). [mentions] = Erwähnungen in der Bildunterschrift (nur in Gruppen, [mentionsFor]).
      */
     suspend fun sendImage(
         conversationId: String,
@@ -699,20 +699,25 @@ class ChatRepository(
         timestamp: Long? = null,
         viewOnce: Boolean = false,
         messageId: String? = null,
+        mentions: List<Mention> = emptyList(),
     ): String? {
         val id = messageId ?: UUID.randomUUID().toString()
         return try {
-            sendImageNow(conversationId, uri, caption, replyTo, quality, album, timestamp, viewOnce, id)
+            sendImageNow(conversationId, uri, caption, replyTo, quality, album, timestamp, viewOnce, id, mentions)
         } catch (e: Exception) {
-            val text = caption?.trim()?.ifBlank { null }?.take(MAX_TEXT)?.takeIf { !viewOnce }
+            val (text, spans) = captionOf(caption, mentions, viewOnce)
             withContext(NonCancellable) {
-                keepUnsent(id, conversationId, MessageKind.IMAGE, text, replyTo, album.takeIf { !viewOnce }, timestamp, viewOnce, uri, null, e) { m ->
-                    sendImage(conversationId, uri, caption, m.replyToId, quality, album, m.timestamp, viewOnce, m.id)
+                keepUnsent(id, conversationId, MessageKind.IMAGE, text, replyTo, album.takeIf { !viewOnce }, timestamp, viewOnce, uri, null, e, mentions = spans) { m ->
+                    sendImage(conversationId, uri, caption, m.replyToId, quality, album, m.timestamp, viewOnce, m.id, mentions)
                 }
             }
             throw e
         }
     }
+
+    /** Bildunterschrift samt Erwähnungen, wie sie mitgeht ([Mentions.caption]); „Einmal ansehen“ hat keine. */
+    private fun captionOf(caption: String?, mentions: List<Mention>, viewOnce: Boolean): Pair<String?, List<Mention>> =
+        if (viewOnce) null to emptyList() else Mentions.caption(caption, mentions, MAX_TEXT)
 
     private suspend fun sendImageNow(
         conversationId: String,
@@ -724,12 +729,13 @@ class ChatRepository(
         timestamp: Long?,
         viewOnce: Boolean,
         id: String,
+        mentions: List<Mention>,
     ): String? {
         val conv = conversations.get(conversationId) ?: return null
         // Als Pseudonym keine Kameradaten mitschicken — sie könnten das Gerät verraten. Bei „Einmal
         // ansehen“ auch nicht: Ort und Gerät sollen nicht länger leben als das Foto selbst.
         val anonymous = conv.selfKey != null
-        val text = caption?.trim()?.ifBlank { null }?.take(MAX_TEXT)?.takeIf { !viewOnce }
+        val (text, spans) = captionOf(caption, mentions, viewOnce)
         val albumInfo = album.takeIf { !viewOnce }
         // So wird die Nachricht verschickt: Das Bild muss samt Bildunterschrift, Album und Kodierung in einen
         // Umschlag passen – sonst scheiterte das Versiegeln mit „Nachricht zu groß“.
@@ -741,6 +747,7 @@ class ChatRepository(
             replyTo = replyTo,
             expiresInMs = conv.disappearingMs,
             album = albumInfo,
+            mentions = mentionsFor(conv, text, spans),
         )
         val image = withContext(Dispatchers.IO) {
             media.encodeForMessage(uri, quality, keepExif = !anonymous && !viewOnce) {
@@ -753,7 +760,7 @@ class ChatRepository(
             width = image.width,
             height = image.height,
         )
-        return sendMessage(conversationId, MessageKind.IMAGE, text, attachment, replyTo, Extras(album = albumInfo, timestamp = timestamp, viewOnce = viewOnce, id = id))
+        return sendMessage(conversationId, MessageKind.IMAGE, text, attachment, replyTo, Extras(album = albumInfo, timestamp = timestamp, viewOnce = viewOnce, id = id, mentions = spans))
     }
 
     /**
@@ -890,7 +897,8 @@ class ChatRepository(
     /**
      * Große Datei (Dokument, Video, Original-Foto) P2P senden: verschlüsseln, in
      * Blöcke teilen, nur das Manifest geht per Umschlag. [onProgress] 0..1. Das Vorbereiten läuft unter dem
-     * Vordergrunddienst ([MediaPreparation]); abgebrochen bleibt die Datei als „nicht gesendet“ stehen.
+     * Vordergrunddienst ([MediaPreparation]); abgebrochen bleibt die Datei als „nicht gesendet“ stehen. [mentions] =
+     * Erwähnungen in der Bildunterschrift (nur in Gruppen, [mentionsFor]).
      */
     suspend fun sendFile(
         conversationId: String,
@@ -903,6 +911,7 @@ class ChatRepository(
         timestamp: Long? = null,
         viewOnce: Boolean = false,
         messageId: String? = null,
+        mentions: List<Mention> = emptyList(),
         onProgress: (Float) -> Unit = {},
     ): String? {
         // Kleine .vcf- bzw. .ics-Datei ohne Bildunterschrift (vom Computer, aus „Dokument“, an MeshUp geteilt): als Karte –
@@ -914,15 +923,16 @@ class ChatRepository(
         val id = messageId ?: UUID.randomUUID().toString()
         return try {
             preparation.item(PreparationProgress.kindOf(mimeOverride ?: compressor.mimeOf(uri)), conversationId) { report ->
-                sendFileNow(conversationId, uri, caption, replyTo, nameOverride, mimeOverride, album, timestamp, viewOnce, id) {
+                sendFileNow(conversationId, uri, caption, replyTo, nameOverride, mimeOverride, album, timestamp, viewOnce, id, mentions = mentions) {
                     onProgress(it)
                     report(it)
                 }
             }
         } catch (e: Exception) {
+            val (text, spans) = captionOf(caption, mentions, viewOnce)
             withContext(NonCancellable) {
-                keepUnsent(id, conversationId, MessageKind.FILE, caption?.trim()?.ifBlank { null }?.takeIf { !viewOnce }, replyTo, album.takeIf { !viewOnce }, timestamp, viewOnce, uri, mimeOverride, e) { m ->
-                    sendFile(conversationId, uri, caption, m.replyToId, nameOverride, mimeOverride, album, m.timestamp, viewOnce, m.id)
+                keepUnsent(id, conversationId, MessageKind.FILE, text, replyTo, album.takeIf { !viewOnce }, timestamp, viewOnce, uri, mimeOverride, e, mentions = spans) { m ->
+                    sendFile(conversationId, uri, caption, m.replyToId, nameOverride, mimeOverride, album, m.timestamp, viewOnce, m.id, mentions)
                 }
             }
             throw e
@@ -941,6 +951,7 @@ class ChatRepository(
         viewOnce: Boolean,
         id: String,
         videoNote: Boolean = false,
+        mentions: List<Mention> = emptyList(),
         onProgress: (Float) -> Unit,
     ): String? {
         val conv = conversations.get(conversationId) ?: return null
@@ -975,16 +986,18 @@ class ChatRepository(
         )
         try {
             val thumbPath = thumb?.first?.takeIf { !viewOnce }?.let { media.saveThumbnail(id, it) }
+            val (text, spans) = captionOf(caption, mentions, viewOnce)
             return sendFileMessage(
                 conv,
                 id,
                 offer,
-                caption?.trim()?.ifBlank { null }?.takeIf { !viewOnce },
+                text,
                 thumbPath,
                 replyTo,
                 album = album.takeIf { !viewOnce },
                 timestamp = timestamp,
                 viewOnce = viewOnce,
+                mentions = spans,
             )
         } catch (e: Exception) {
             // Nicht gesendet (auch abgebrochen): die eben verschlüsselte Datei nicht liegen lassen – hängt sie schon
@@ -1019,7 +1032,7 @@ class ChatRepository(
      * (✕ im Chat, „Abbrechen“ in der Benachrichtigung), bleibt es als „nicht gesendet“ stehen ([keepUnsent]).
      * [clip]: nur dieser Ausschnitt (Anfang und Ende im Video-Editor bzw. vom Computer gewählt), siehe [sendVideoNow].
      * [videoNote]: als Videonotiz – quadratisch umgewandelt, ohne Bildunterschrift, Album und Ausschnitt ([sendVideoNoteNow]);
-     * [quality] gilt dann nicht.
+     * [quality] gilt dann nicht. [mentions] = Erwähnungen in der Bildunterschrift (nur in Gruppen, [mentionsFor]).
      */
     suspend fun sendVideo(
         conversationId: String,
@@ -1033,6 +1046,7 @@ class ChatRepository(
         messageId: String? = null,
         clip: ClipRange? = null,
         videoNote: Boolean = false,
+        mentions: List<Mention> = emptyList(),
         onProgress: (String, Float) -> Unit = { _, _ -> },
     ): String? {
         // Als Video gewählt, die Datei ist aber ein Foto (bewegtes Foto, falscher MIME des Anbieters): als Foto senden –
@@ -1041,11 +1055,11 @@ class ChatRepository(
         if (head != null && eu.threedns.meshup.files.MediaSniffer.sniff(head) == eu.threedns.meshup.files.MediaSniffer.Kind.IMAGE) {
             android.util.Log.i("ChatRepository", "Als Video gewählt, ist aber ein Foto – geht als Foto")
             return if (quality == MediaQuality.ORIGINAL && !viewOnce) {
-                sendFile(conversationId, uri, caption, replyTo, album = album, timestamp = timestamp, messageId = messageId) {
+                sendFile(conversationId, uri, caption, replyTo, album = album, timestamp = timestamp, messageId = messageId, mentions = mentions) {
                     onProgress(Strings.get(R.string.data_progress_preparing), it)
                 }
             } else {
-                sendImage(conversationId, uri, caption, replyTo, if (quality == MediaQuality.ORIGINAL) MediaQuality.HIGH else quality, album, timestamp, viewOnce, messageId)
+                sendImage(conversationId, uri, caption, replyTo, if (quality == MediaQuality.ORIGINAL) MediaQuality.HIGH else quality, album, timestamp, viewOnce, messageId, mentions)
             }
         }
         val id = messageId ?: UUID.randomUUID().toString()
@@ -1054,7 +1068,7 @@ class ChatRepository(
                 if (videoNote) {
                     sendVideoNoteNow(conversationId, uri, replyTo, timestamp, id, onProgress, report)
                 } else {
-                    sendVideoNow(conversationId, uri, quality, caption, replyTo, album, timestamp, viewOnce, id, clip, onProgress, report)
+                    sendVideoNow(conversationId, uri, quality, caption, replyTo, album, timestamp, viewOnce, id, clip, mentions, onProgress, report)
                 }
             }
         } catch (e: Exception) {
@@ -1064,8 +1078,9 @@ class ChatRepository(
                         sendVideo(conversationId, uri, quality, null, m.replyToId, null, m.timestamp, false, m.id, videoNote = true)
                     }
                 } else {
-                    keepUnsent(id, conversationId, MessageKind.FILE, caption?.trim()?.ifBlank { null }?.takeIf { !viewOnce }, replyTo, album.takeIf { !viewOnce }, timestamp, viewOnce, uri, "video/*", e) { m ->
-                        sendVideo(conversationId, uri, quality, caption, m.replyToId, album, m.timestamp, viewOnce, m.id, clip)
+                    val (text, spans) = captionOf(caption, mentions, viewOnce)
+                    keepUnsent(id, conversationId, MessageKind.FILE, text, replyTo, album.takeIf { !viewOnce }, timestamp, viewOnce, uri, "video/*", e, mentions = spans) { m ->
+                        sendVideo(conversationId, uri, quality, caption, m.replyToId, album, m.timestamp, viewOnce, m.id, clip, mentions = mentions)
                     }
                 }
             }
@@ -1136,6 +1151,7 @@ class ChatRepository(
         viewOnce: Boolean,
         id: String,
         requested: ClipRange?,
+        mentions: List<Mention>,
         onProgress: (String, Float) -> Unit,
         report: (Float) -> Unit,
     ): String? {
@@ -1143,9 +1159,9 @@ class ChatRepository(
         val clip = VideoTrim.effective(requested, info?.durationMs ?: 0L)
         val plan = info?.let { VideoPresets.plan(VideoTrim.trimmedInfo(it, clip), quality) }
         val preparing = Strings.get(R.string.data_progress_preparing)
-        if (clip != null) return sendTrimmedVideo(conversationId, uri, info, plan, clip, caption, replyTo, album, timestamp, viewOnce, id, onProgress, report)
+        if (clip != null) return sendTrimmedVideo(conversationId, uri, info, plan, clip, caption, replyTo, album, timestamp, viewOnce, id, mentions, onProgress, report)
         if (info == null || plan == null || !plan.transcode) {
-            return sendFileNow(conversationId, uri, caption, replyTo, null, null, album, timestamp, viewOnce, id) {
+            return sendFileNow(conversationId, uri, caption, replyTo, null, null, album, timestamp, viewOnce, id, mentions = mentions) {
                 onProgress(preparing, it)
                 report(it)
             }
@@ -1169,7 +1185,7 @@ class ChatRepository(
                 // Das Gerät kann das Format weder per Hardware noch per Software umkodieren: Original senden.
                 android.util.Log.w("ChatRepository", "Komprimieren fehlgeschlagen, sende Original", e)
                 val original = Strings.get(R.string.data_progress_compress_failed)
-                return sendFileNow(conversationId, uri, caption, replyTo, null, null, album, timestamp, viewOnce, id) {
+                return sendFileNow(conversationId, uri, caption, replyTo, null, null, album, timestamp, viewOnce, id, mentions = mentions) {
                     onProgress(original, it)
                     report(it)
                 }
@@ -1177,7 +1193,7 @@ class ChatRepository(
         }
         try {
             val base = friendlyName(compressor.nameOf(uri), "video/mp4").substringBeforeLast('.')
-            return sendFileNow(conversationId, Uri.fromFile(compressed), caption, replyTo, "$base.mp4", "video/mp4", album, timestamp, viewOnce, id) {
+            return sendFileNow(conversationId, Uri.fromFile(compressed), caption, replyTo, "$base.mp4", "video/mp4", album, timestamp, viewOnce, id, mentions = mentions) {
                 onProgress(preparing, it)
                 report(TRANSCODE_SHARE + it * (1 - TRANSCODE_SHARE))
             }
@@ -1199,6 +1215,7 @@ class ChatRepository(
         timestamp: Long?,
         viewOnce: Boolean,
         id: String,
+        mentions: List<Mention>,
         onProgress: (String, Float) -> Unit,
         report: (Float) -> Unit,
     ): String? {
@@ -1226,7 +1243,7 @@ class ChatRepository(
         try {
             val base = friendlyName(compressor.nameOf(uri), "video/mp4").substringBeforeLast('.')
             val preparing = Strings.get(R.string.data_progress_preparing)
-            return sendFileNow(conversationId, Uri.fromFile(trimmed), caption, replyTo, "$base.mp4", "video/mp4", album, timestamp, viewOnce, id) {
+            return sendFileNow(conversationId, Uri.fromFile(trimmed), caption, replyTo, "$base.mp4", "video/mp4", album, timestamp, viewOnce, id, mentions = mentions) {
                 onProgress(preparing, it)
                 report(TRANSCODE_SHARE + it * (1 - TRANSCODE_SHARE))
             }
@@ -1246,6 +1263,8 @@ class ChatRepository(
         album: AlbumInfo? = null,
         timestamp: Long? = null,
         viewOnce: Boolean = false,
+        /** Erwähnungen in [caption] (geprüft gegen den Text, nur in Gruppen – [mentionsFor]). */
+        mentions: List<Mention> = emptyList(),
     ): String {
         val now = System.currentTimeMillis()
         val recipients = recipientsOf(conv)
@@ -1285,6 +1304,7 @@ class ChatRepository(
             videoNote = VideoNote.accepts(offer, viewOnce = viewOnce),
             // GIF als Video: ebenso am Angebot (weitergeleitet aus einem Netz-Chat).
             gif = eu.threedns.meshup.files.GifMedia.acceptsVideo(offer, viewOnce = viewOnce),
+            mentions = Mentions.encode(mentionsFor(conv, caption?.take(MAX_TEXT), mentions)),
         )
         val replaced = unsentRow(id)
         db.withWriteTransaction {
@@ -1303,6 +1323,8 @@ class ChatRepository(
             forwarded = forwarded,
             expiresInMs = conv.disappearingMs,
             album = album,
+            // Erwähnungen in der Bildunterschrift wie im Text einer Nachricht (ältere Versionen zeigen den Text).
+            mentions = Mentions.decode(entity.mentions),
         )
         val payload = if (viewOnce) ViewOnce.wrap(plain, ViewOnce.Kind.VIDEO) else plain
         if (broadcast) {
@@ -1415,16 +1437,17 @@ class ChatRepository(
         nameOverride: String? = null,
         mimeOverride: String? = null,
         clip: ClipRange? = null,
+        mentions: List<Mention> = emptyList(),
     ): String {
         val id = UUID.randomUUID().toString()
-        val text = caption?.trim()?.ifBlank { null }?.take(MAX_TEXT)
+        val (text, spans) = captionOf(caption, mentions, viewOnce = false)
         val messageKind = if (kind == PartKind.IMAGE) MessageKind.IMAGE else MessageKind.FILE
         val mime = mimeOverride ?: if (kind == PartKind.VIDEO) "video/*" else null
-        keepUnsent(id, conversationId, messageKind, text, replyTo, album, timestamp, false, uri, mime, eu.threedns.meshup.files.PreparationCancelledException()) { m ->
+        keepUnsent(id, conversationId, messageKind, text, replyTo, album, timestamp, false, uri, mime, eu.threedns.meshup.files.PreparationCancelledException(), mentions = spans) { m ->
             when (kind) {
-                PartKind.IMAGE -> sendImage(conversationId, uri, caption, m.replyToId, quality, album, m.timestamp, false, m.id)
-                PartKind.VIDEO -> sendVideo(conversationId, uri, quality, caption, m.replyToId, album, m.timestamp, false, m.id, clip)
-                PartKind.FILE -> sendFile(conversationId, uri, caption, m.replyToId, nameOverride, mimeOverride, album, m.timestamp, false, m.id)
+                PartKind.IMAGE -> sendImage(conversationId, uri, caption, m.replyToId, quality, album, m.timestamp, false, m.id, mentions)
+                PartKind.VIDEO -> sendVideo(conversationId, uri, quality, caption, m.replyToId, album, m.timestamp, false, m.id, clip, mentions = mentions)
+                PartKind.FILE -> sendFile(conversationId, uri, caption, m.replyToId, nameOverride, mimeOverride, album, m.timestamp, false, m.id, mentions)
             }
         }
         return id
@@ -1449,6 +1472,8 @@ class ChatRepository(
         mime: String?,
         error: Exception,
         videoNote: Boolean = false,
+        /** Erwähnungen in [caption] – auch der Platzhalter zeigt sie (nur in Gruppen, [mentionsFor]). */
+        mentions: List<Mention> = emptyList(),
         again: suspend (MessageEntity) -> String?,
     ) {
         // Abbrechen ist auch eine IllegalStateException (CancellationException) – das behebt ein neuer Versuch sehr wohl.
@@ -1498,6 +1523,7 @@ class ChatRepository(
             viewOnce = viewOnce,
             // Auch nicht gesendet rund im Chat.
             videoNote = videoNote && kind == MessageKind.FILE,
+            mentions = Mentions.encode(mentionsFor(conv, caption, mentions)),
         )
         db.withWriteTransaction {
             messages.insertIgnore(entity)

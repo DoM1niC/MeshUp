@@ -140,8 +140,12 @@ einem Tablet oder am Computer zeigen. Verlassen der Seite bricht den Vorgang ab
   mit den IDs ohne „*“. Die App speichert die IDs wie in MeshUp-Gruppen (x:-ID bzw. das eigene Konto) und rechnet beim
   Senden zurück. Das Gateway gibt beides nur an eine Bridge mit `mentions.v1` weiter – sonst geht nur der Text mit dem
   „@Name“; eingehend rücken Erwähnungen in Bildunterschriften hinter die Medienbeschreibung, Bearbeitungen und das Echo
-  an die eigenen Geräte tragen sie ebenso. Bei WhatsApp setzt die Bridge den Namen samt „@“ in den Text (ein Ghost ohne
-  Namen erscheint als „@Nummer“, mehrfache Leerzeichen können zu einem werden), bei Matrix wird `@room` zu „@alle“.
+  an die eigenen Geräte tragen sie ebenso. Ausgehend gilt dasselbe für Bildunterschriften: Foto, Video, Datei bzw. Teil
+  eines Albums aus dem Sendedialog tragen `mentions` wie eine Textnachricht, das Gateway setzt sie nach dem Hochladen als
+  `mentionSpans` an den NetContent mit `media` und `text`. Bei WhatsApp setzt die Bridge den Namen samt „@“ in den Text
+  (ein Ghost ohne Namen erscheint als „@Nummer“, mehrfache Leerzeichen können zu einem werden), bei Matrix wird `@room` zu
+  „@alle“. Ausnahme: sehr große Dateien, die die Bridge an WhatsApp am Connector vorbei hochlädt (ab 16 MiB), tragen die
+  Bildunterschrift nur als Text – die Erwähnung wird dort keine echte.
 - **Mitglieder verwalten** (Bridge-Link 1.14, `member.v1`): `NetCommand member` mit `args {chatId, member, action,
   reason?}` (`member` = Ghost-ID aus `NetChat.members`, `action` = `kick`, `ban`, `unban`, `invite`); die Bridge antwortet
   erst, wenn das Netz fertig ist (bis 25 s), mit `{chatId}`, der neue Stand kommt als `NetChat`. Angeboten wird, was die

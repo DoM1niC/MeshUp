@@ -643,16 +643,25 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
     }
 
     // Im App-Bereich: Wer gleich nach dem Senden den Chat verlässt, bricht das Komprimieren nicht ab.
-    fun sendImage(uri: Uri, caption: String?, replyTo: String?, quality: MediaQuality, onError: (String) -> Unit, viewOnce: Boolean = false): Job =
+    fun sendImage(
+        uri: Uri,
+        caption: String?,
+        replyTo: String?,
+        quality: MediaQuality,
+        onError: (String) -> Unit,
+        viewOnce: Boolean = false,
+        mentions: List<Mention> = emptyList(),
+    ): Job =
         c.appScope.launch {
-            runCatching { repo.sendImage(conversationId, uri, caption, replyTo, quality, viewOnce = viewOnce) }
+            runCatching { repo.sendImage(conversationId, uri, caption, replyTo, quality, viewOnce = viewOnce, mentions = mentions) }
                 .onFailure { onError(Strings.get(R.string.chat_send_image_failed)) }
         }
 
     /**
      * Foto oder Video in der gewählten Qualität senden. [viewOnce] = „Einmal ansehen“: Fotos gehen dann
      * immer als Bild in der Nachricht (Original würde zur Datei, die man öffnen und speichern könnte).
-     * [clip]: zugeschnittenes Video, nur dieser Ausschnitt. Liefert das Senden (null, wenn noch eine andere Vorbereitung läuft).
+     * [clip]: zugeschnittenes Video, nur dieser Ausschnitt. [mentions]: Erwähnungen in der Bildunterschrift (in Gruppen).
+     * Liefert das Senden (null, wenn noch eine andere Vorbereitung läuft).
      */
     fun sendMedia(
         uri: Uri,
@@ -663,18 +672,21 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
         onError: (String) -> Unit,
         viewOnce: Boolean = false,
         clip: eu.threedns.meshup.files.ClipRange? = null,
+        mentions: List<Mention> = emptyList(),
     ): Job? {
         // GIF: unverändert als Datei, sonst wird ein Standbild (JPEG) daraus – nicht in anonymen Gruppen (ohne Dateien) und
         // nicht als „Einmal ansehen“ (geht immer als Bild in der Nachricht).
         val gif = !video && !viewOnce && !isAnonymous && isGif(uri)
         if (!video && !gif && (quality != MediaQuality.ORIGINAL || viewOnce)) {
-            return sendImage(uri, caption, replyTo, if (quality == MediaQuality.ORIGINAL) MediaQuality.HIGH else quality, onError, viewOnce)
+            return sendImage(uri, caption, replyTo, if (quality == MediaQuality.ORIGINAL) MediaQuality.HIGH else quality, onError, viewOnce, mentions)
         }
         return runPreparing(onError) {
             if (video) {
-                repo.sendVideo(conversationId, uri, quality, caption, replyTo, viewOnce = viewOnce, clip = clip) { label, p -> _preparing.value = Preparing(label, p) }
+                repo.sendVideo(conversationId, uri, quality, caption, replyTo, viewOnce = viewOnce, clip = clip, mentions = mentions) { label, p ->
+                    _preparing.value = Preparing(label, p)
+                }
             } else {
-                repo.sendFile(conversationId, uri, caption, replyTo) { _preparing.value = Preparing(Strings.get(R.string.chat_preparing), it) }
+                repo.sendFile(conversationId, uri, caption, replyTo, mentions = mentions) { _preparing.value = Preparing(Strings.get(R.string.chat_preparing), it) }
             }
         }
     }
@@ -727,7 +739,7 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
         if (items.isEmpty()) return null
         if (items.size == 1) {
             // „Einmal ansehen“ gibt es nur für ein einzelnes Foto bzw. Video, ohne Bildunterschrift.
-            return items[0].let { sendMedia(it.uri, it.video, quality, it.caption.takeIf { !viewOnce }, replyTo, onError, viewOnce, it.clip) }
+            return items[0].let { sendMedia(it.uri, it.video, quality, it.caption.takeIf { !viewOnce }, replyTo, onError, viewOnce, it.clip, it.mentions.takeIf { !viewOnce }.orEmpty()) }
         }
         if (prepareJob?.isActive == true) {
             onError(Strings.get(R.string.chat_wait_previous_file))
@@ -754,13 +766,14 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
                         _preparing.value = Preparing(step, index.toFloat() / items.size)
                         val id = try {
                             when {
-                                item.video -> repo.sendVideo(conversationId, item.uri, quality, item.caption, reply, album, start + index, clip = item.clip) { label, p ->
+                                item.video -> repo.sendVideo(conversationId, item.uri, quality, item.caption, reply, album, start + index, clip = item.clip, mentions = item.mentions) { label, p ->
                                     _preparing.value = Preparing("$step · $label", p)
                                 }
-                                quality == MediaQuality.ORIGINAL || (!isAnonymous && isGif(item.uri)) -> repo.sendFile(conversationId, item.uri, item.caption, reply, album = album, timestamp = start + index) {
-                                    _preparing.value = Preparing(step, it)
-                                }
-                                else -> repo.sendImage(conversationId, item.uri, item.caption, reply, quality, album, start + index)
+                                quality == MediaQuality.ORIGINAL || (!isAnonymous && isGif(item.uri)) ->
+                                    repo.sendFile(conversationId, item.uri, item.caption, reply, album = album, timestamp = start + index, mentions = item.mentions) {
+                                        _preparing.value = Preparing(step, it)
+                                    }
+                                else -> repo.sendImage(conversationId, item.uri, item.caption, reply, quality, album, start + index, mentions = item.mentions)
                             }
                         } catch (e: kotlinx.coroutines.CancellationException) {
                             throw e
@@ -781,7 +794,9 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
                                 quality == MediaQuality.ORIGINAL -> ChatRepository.PartKind.FILE
                                 else -> ChatRepository.PartKind.IMAGE
                             }
-                            runCatching { repo.keepUnsentPart(conversationId, item.uri, kind, quality, item.caption, null, albumOf(index), start + index, clip = item.clip) }
+                            runCatching {
+                                repo.keepUnsentPart(conversationId, item.uri, kind, quality, item.caption, null, albumOf(index), start + index, clip = item.clip, mentions = item.mentions)
+                            }
                         }
                     }
                     throw e
@@ -813,10 +828,10 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
     }
 
     /**
-     * An MeshUp geteilte Dateien nacheinander senden, [caption] an der ersten. Läuft wie ein Album
-     * im App-Bereich weiter, auch wenn man den Chat verlässt.
+     * An MeshUp geteilte Dateien nacheinander senden, [caption] samt ihren Erwähnungen [mentions] an der ersten. Läuft wie
+     * ein Album im App-Bereich weiter, auch wenn man den Chat verlässt.
      */
-    fun sendFiles(items: List<eu.threedns.meshup.share.SharedItem>, caption: String?, onError: (String) -> Unit): Job? {
+    fun sendFiles(items: List<eu.threedns.meshup.share.SharedItem>, caption: String?, mentions: List<Mention> = emptyList(), onError: (String) -> Unit): Job? {
         if (items.isEmpty()) return null
         // Zusammen mit Fotos/Videos geteilt: deren Vorbereitung (z. B. Komprimieren) läuft evtl. noch –
         // die Dateien kommen danach dran, statt abgewiesen zu werden.
@@ -839,12 +854,14 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
                             batch.at(index)
                             val step = if (items.size > 1) Strings.get(R.string.album_progress, index + 1, items.size) else Strings.get(R.string.chat_preparing)
                             _preparing.value = Preparing(step, 0f)
+                            // Leerraum außen schneidet das Senden ab – die Erwähnungen rücken dabei mit.
                             repo.sendFile(
                                 conversationId,
                                 item.uri,
-                                caption?.trim()?.ifBlank { null }.takeIf { index == 0 },
+                                caption.takeIf { index == 0 },
                                 nameOverride = item.name,
                                 mimeOverride = item.mime,
+                                mentions = mentions.takeIf { index == 0 }.orEmpty(),
                             ) { _preparing.value = Preparing(step, it) }
                         }
                     } catch (e: kotlinx.coroutines.CancellationException) {
@@ -1297,6 +1314,7 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
  * Ein ausgewähltes Foto oder Video vor dem Senden, mit eigener Bildunterschrift. Gedreht bzw. zugeschnitten zeigt [uri]
  * auf das bearbeitete Foto; [original] und [edit] halten fest, woraus es entstand – erneut bearbeitet wird vom Original aus.
  * Ein Video bleibt [uri]; zugeschnitten steht der Ausschnitt in [clip] (Anfang und Ende, geschnitten wird beim Senden).
+ * [mentions]: Erwähnungen („@Name“) in [caption] – in Gruppen wie im Eingabefeld gewählt (util.Mentions).
  */
 data class PendingMedia(
     val uri: Uri,
@@ -1305,6 +1323,7 @@ data class PendingMedia(
     val original: Uri? = null,
     val edit: eu.threedns.meshup.files.PhotoEdit? = null,
     val clip: eu.threedns.meshup.files.ClipRange? = null,
+    val mentions: List<Mention> = emptyList(),
 )
 
 /**

@@ -1,7 +1,9 @@
 package eu.threedns.meshup.ui.chat
 
 import eu.threedns.meshup.files.ClipRange
+import eu.threedns.meshup.mesh.protocol.Mention
 import eu.threedns.meshup.share.ShareSnapshot
+import eu.threedns.meshup.util.Mentions
 
 /**
  * Was die Sendedialoge eines Chats über einen Neustart des App-Prozesses rettet: Android beendet den Prozess im Hintergrund
@@ -23,12 +25,19 @@ data class SendDialogSnapshot(
 ) {
     /**
      * Ein Foto bzw. Video im Sendedialog. [shared]: Kopie aus [share]; sonst aus Galerie, Kamera oder „+“. [clip]: der im
-     * Video-Editor gewählte Ausschnitt.
+     * Video-Editor gewählte Ausschnitt. [mentions]: Erwähnungen in [caption] (in Gruppen).
      */
-    data class Media(val uri: String, val video: Boolean, val caption: String?, val shared: Boolean = false, val clip: ClipRange? = null)
+    data class Media(
+        val uri: String,
+        val video: Boolean,
+        val caption: String?,
+        val shared: Boolean = false,
+        val clip: ClipRange? = null,
+        val mentions: List<Mention> = emptyList(),
+    )
 
-    /** Geteilte Dateien (Adressen der Kopien aus [share]) und die Bildunterschrift dazu. */
-    data class Files(val uris: List<String>, val caption: String)
+    /** Geteilte Dateien (Adressen der Kopien aus [share]) und die Bildunterschrift dazu samt ihren Erwähnungen. */
+    data class Files(val uris: List<String>, val caption: String, val mentions: List<Mention> = emptyList())
 
     /** Was nach dem Neustart wieder offen ist. */
     data class Restored(
@@ -79,7 +88,8 @@ data class SendDialogSnapshot(
         media?.let { list -> ArrayList(list.map { mediaToSaveable(it) }) },
         quality,
         viewOnce,
-        files?.let { arrayListOf<Any?>(ArrayList(it.uris), it.caption) },
+        // Erwähnungen (JSON) hängen hinten an – ohne sie liest sich der Eintrag wie vorher.
+        files?.let { f -> arrayListOf<Any?>(ArrayList(f.uris), f.caption).apply { Mentions.encode(f.mentions)?.let { add(it) } } },
         share?.toSaveable(),
     )
 
@@ -90,7 +100,7 @@ data class SendDialogSnapshot(
         fun fromSaveable(saved: Any?): SendDialogSnapshot? = runCatching {
             val l = saved as? List<*> ?: return null
             if (l.size != 6 || l[0] != VERSION) return null
-            val files = (l[4] as List<*>?)?.let { f -> Files((f[0] as List<*>).map { it as String }, f[1] as String) }
+            val files = (l[4] as List<*>?)?.let { f -> Files((f[0] as List<*>).map { it as String }, f[1] as String, Mentions.decode(f.getOrNull(2) as String?)) }
             val share = l[5]?.let { ShareSnapshot.fromSaveable(it) ?: return null }
             SendDialogSnapshot(
                 media = (l[1] as List<*>?)?.map { mediaFromSaveable(it) ?: return null },
@@ -103,15 +113,20 @@ data class SendDialogSnapshot(
 
         /**
          * Ein Foto bzw. Video für den gespeicherten Zustand – auch für die Auswahl in „Senden an …“ (mehrere Chats). Der
-         * Ausschnitt hängt hinten an (Anfang, Ende); ohne ihn liest sich ein Eintrag wie vorher.
+         * Ausschnitt hängt hinten an (Anfang, Ende), danach die Erwähnungen (JSON, [Mentions.encode]) – mit Erwähnungen, aber
+         * ohne Ausschnitt stehen dort zwei null; ohne beides liest sich ein Eintrag wie vorher.
          */
         fun mediaToSaveable(m: Media): ArrayList<Any?> =
-            arrayListOf<Any?>(m.uri, m.video, m.caption, m.shared).apply { m.clip?.let { addAll(listOf(it.startMs, it.endMs)) } }
+            arrayListOf<Any?>(m.uri, m.video, m.caption, m.shared).apply {
+                val mentions = Mentions.encode(m.mentions)
+                if (m.clip != null || mentions != null) addAll(listOf(m.clip?.startMs, m.clip?.endMs))
+                if (mentions != null) add(mentions)
+            }
 
         fun mediaFromSaveable(saved: Any?): Media? = runCatching {
             val l = saved as List<*>
-            val clip = if (l.size >= 6) ClipRange(l[4] as Long, l[5] as Long) else null
-            Media(l[0] as String, l[1] as Boolean, l[2] as String?, l[3] as Boolean, clip)
+            val clip = if (l.size >= 6 && l[4] != null) ClipRange(l[4] as Long, l[5] as Long) else null
+            Media(l[0] as String, l[1] as Boolean, l[2] as String?, l[3] as Boolean, clip, Mentions.decode(l.getOrNull(6) as String?))
         }.getOrNull()
     }
 }
