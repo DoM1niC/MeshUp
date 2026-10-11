@@ -80,8 +80,8 @@ const GALLERY = [
     en: ['Safety number', 'Verify contacts by QR code or number.', 'Screenshot: a contact’s safety number'],
   }],
   ['android', 'devices', {
-    de: ['Mehrere Geräte', 'Ein Konto auf mehreren Handys – noch eine Vorschau.', 'Bildschirmfoto: verknüpfte Geräte in MeshUp'],
-    en: ['Multiple devices', 'One account on several phones – still a preview.', 'Screenshot: linked devices in MeshUp'],
+    de: ['Mehrere Geräte', 'Ein Konto auf mehreren Handys.', 'Bildschirmfoto: verknüpfte Geräte in MeshUp'],
+    en: ['Multiple devices', 'One account on several phones.', 'Screenshot: linked devices in MeshUp'],
   }],
   ['desktop', 'group', {
     de: ['Gruppen am Computer', 'Gruppenchat im Desktop-Client.', 'Bildschirmfoto: Gruppenchat in MeshUp Desktop'],
