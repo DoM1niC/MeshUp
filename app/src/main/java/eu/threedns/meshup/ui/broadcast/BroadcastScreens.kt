@@ -371,6 +371,8 @@ fun BroadcastInfoScreen(broadcastId: String) {
                         stringResource(R.string.star_title),
                         if (starred > 0) "$starred" else stringResource(R.string.star_none),
                     ) { nav.open(eu.threedns.meshup.ui.nav.Starred(broadcastId)) }
+                    eu.threedns.meshup.ui.chatlock.ChatWallpaperInfoRow(broadcastId, title)
+                    eu.threedns.meshup.ui.chatlock.ChatLockInfoSwitch(broadcastId)
                 }
             }
             item(key = "section") {

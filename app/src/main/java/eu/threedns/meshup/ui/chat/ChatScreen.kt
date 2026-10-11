@@ -131,7 +131,6 @@ import eu.threedns.meshup.data.db.MessageRow
 import eu.threedns.meshup.data.db.MessageStatus
 import eu.threedns.meshup.ui.components.Avatar
 import eu.threedns.meshup.ui.components.Format
-import eu.threedns.meshup.ui.components.chatWallpaper
 import eu.threedns.meshup.ui.components.rememberWindowShape
 import eu.threedns.meshup.ui.components.rememberLocalImage
 import eu.threedns.meshup.ui.nav.MediaViewer
@@ -290,7 +289,8 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
         if (ok) scheduledDone(at) else scope.launch { snackbar.showSnackbar(Strings.get(R.string.sched_error_time)) }
     }
     val listState = rememberLazyListState()
-    val wallpaperImage = eu.threedns.meshup.ui.components.rememberWallpaperImage(settings.wallpaperPath)
+    // Eigener Hintergrund des Chats (Chatinfo → „Hintergrund“), sonst der aus den Einstellungen.
+    val backdrop = rememberChatBackdrop(conversationId, settings)
     // Heutiger Tag: wechselt um Mitternacht, dann springen „Heute“/„Gestern“ an den Datums-Chips um.
     val today = eu.threedns.meshup.ui.components.rememberToday()
 
@@ -1238,11 +1238,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
             Modifier
                 .padding(top = padding.calculateTopPadding())
                 .fillMaxSize()
-                .chatWallpaper(
-                    image = wallpaperImage,
-                    pattern = settings.wallpaperPattern,
-                    dim = settings.wallpaperDim / 100f,
-                ),
+                .chatBackdrop(backdrop),
         )
         Box(
             Modifier

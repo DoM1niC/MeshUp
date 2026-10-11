@@ -131,6 +131,7 @@ fun HomeScreen() {
     }
     var selection by remember { mutableStateOf(setOf<String>()) }
     var confirmDelete by remember { mutableStateOf(false) }
+    val lockActions = eu.threedns.meshup.ui.chatlock.rememberChatLockActions()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val colors = MeshTheme.chat
@@ -174,6 +175,18 @@ fun HomeScreen() {
                                         more = false
                                         vm.setFavorite(selection, !allFavorite)
                                         selection = emptySet()
+                                    },
+                                )
+                                // Wie bei WhatsApp: „Chat sperren“ – erst nach Fingerabdruck bzw. PIN (data.ChatLocks).
+                                DropdownMenuItem(
+                                    text = { Text(pluralStringResource(R.plurals.chatlock_lock_chats, selection.size)) },
+                                    onClick = {
+                                        more = false
+                                        val ids = selection
+                                        lockActions.lock(ids) {
+                                            selection = emptySet()
+                                            scope.launch { snackbar.showSnackbar(eu.threedns.meshup.util.Strings.plural(R.plurals.chatlock_locked_done, ids.size, ids.size)) }
+                                        }
                                     },
                                 )
                                 // Wie bei WhatsApp (und im Menü der Chatliste am Computer): nur, wenn keiner der gewählten

@@ -346,6 +346,9 @@ fun NetInfoScreen(id: String) {
                                 scope.launch { networks.setChatArchived(conv, it) }
                             }
                             SettingsRow(stringResource(R.string.export_chat), icon = Icons.Outlined.IosShare, onClick = { chatExport.open() })
+                            // Hintergrund und Sperre gelten nur in MeshUp (nicht im Netz).
+                            eu.threedns.meshup.ui.chatlock.ChatWallpaperInfoRow(conv.id, conv.title.orEmpty(), settingsStyle = true)
+                            eu.threedns.meshup.ui.chatlock.ChatLockInfoSwitch(conv.id, settingsStyle = true)
                         } else if (dm != null) {
                             SettingsRow(stringResource(R.string.net_info_open_chat), icon = Icons.AutoMirrored.Outlined.Chat, onClick = { nav.open(Chat(dm.id)) })
                         }

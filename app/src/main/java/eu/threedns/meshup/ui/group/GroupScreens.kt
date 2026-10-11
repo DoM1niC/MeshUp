@@ -490,6 +490,9 @@ fun GroupInfoScreen(groupId: String) {
                         stringResource(if (adminsOnly) R.string.pin_policy_admins else R.string.pin_policy_all),
                         onClick = if (iAmAdmin) ({ pinPolicyDialog = true }) else null,
                     )
+                    // Hintergrund nur dieses Chats und „Chat sperren“ (wie bei WhatsApp).
+                    eu.threedns.meshup.ui.chatlock.ChatWallpaperInfoRow(groupId, title)
+                    eu.threedns.meshup.ui.chatlock.ChatLockInfoSwitch(groupId)
                     }
                 }
                 item {

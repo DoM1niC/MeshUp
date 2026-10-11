@@ -162,6 +162,12 @@ fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String)
     }
     val hits by vm.messageHits.collectAsStateWithLifecycle()
     LaunchedEffect(query) { vm.messageQuery.value = query }
+    // Gesperrte Chats (data.ChatLocks): nicht in der Liste, sondern als Eintrag oben – ausgeblendet nur über den Geheimcode.
+    val container = eu.threedns.meshup.ui.nav.LocalContainer.current
+    val lockState by container.chatLocks.state.collectAsStateWithLifecycle()
+    val lockActions = eu.threedns.meshup.ui.chatlock.rememberChatLockActions()
+    val lockedRows = remember(chats) { chats.filter { it.conversation.locked } }
+    val codeHit = eu.threedns.meshup.ui.chatlock.rememberSecretCodeHit(query, lockState.hidden)
     // Zurück (auch die Wischgeste) beendet die Suche, statt die App zu verlassen: Text weg, Feld ohne Fokus, Tastatur zu.
     var searchFocused by remember { mutableStateOf(false) }
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
@@ -181,6 +187,7 @@ fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String)
             emptyList()
         } else {
             chats.filter { row ->
+                if (row.conversation.locked) return@filter false
                 val matchesFilter = activeNet?.let { n -> row.conversation.type == ConversationType.NETWORK && row.conversation.network == n } ?: when (filter) {
                     ChatFilter.ALL -> true
                     ChatFilter.UNREAD -> row.conversation.unreadCount > 0
@@ -238,7 +245,25 @@ fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String)
         if (query.isBlank()) item(key = "discovery") { eu.threedns.meshup.ui.discovery.DiscoveryCard() }
         // Einmal fragen, ob ohne ntfy über Google (FCM) geweckt werden darf (nur mit Play-Diensten).
         if (query.isBlank()) item(key = "fcm") { eu.threedns.meshup.ui.push.FcmCard() }
-        if (chats.isEmpty()) {
+        // „Gesperrte Chats“: oben, solange nicht ausgeblendet – sonst nur, wenn der Geheimcode in der Suche steht (öffnet ohne
+        // weitere Nachfrage, der Code gilt als Ausweis).
+        if (codeHit) {
+            item(key = "locked-code") {
+                eu.threedns.meshup.ui.chatlock.LockedChatsEntry(lockedRows.count { it.conversation.unreadCount > 0 }) {
+                    container.appLock.unlockChats()
+                    query = ""
+                    focusManager.clearFocus()
+                    nav.open(eu.threedns.meshup.ui.nav.LockedChats)
+                }
+            }
+        } else if (query.isBlank() && lockedRows.isNotEmpty() && !lockState.hidden && activeNet == null && filter == ChatFilter.ALL) {
+            item(key = "locked") {
+                eu.threedns.meshup.ui.chatlock.LockedChatsEntry(lockedRows.count { it.conversation.unreadCount > 0 }) {
+                    lockActions.unlock { nav.open(eu.threedns.meshup.ui.nav.LockedChats) }
+                }
+            }
+        }
+        if (chats.size == lockedRows.size) {
             item(key = "empty") { EmptyChats { nav.open(AddContact(scan = true)) } }
         }
         items(visible, key = { it.conversation.id }) { row ->
@@ -271,7 +296,7 @@ fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String)
             }
             items(hits, key = { "hit-" + it.id }) { hit -> SearchHitRow(hit, query, today) { nav.open(Chat(hit.conversationId, jumpTo = hit.id)) } }
         }
-        if (chats.isNotEmpty()) {
+        if (chats.size > lockedRows.size) {
             item(key = "footer") {
                 Row(
                     Modifier
@@ -284,7 +309,7 @@ fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String)
                     Spacer(Modifier.width(4.dp))
                     // Mit Netz-Chats ehrlich: Die laufen nur bis zur eigenen Bridge verschlüsselt (Plan „MeshUp-Bridges“ §7.5).
                     Text(
-                        stringResource(if (chats.any { it.conversation.type == ConversationType.NETWORK }) R.string.net_home_footer else R.string.home_footer_encrypted),
+                        stringResource(if (chats.any { it.conversation.type == ConversationType.NETWORK && !it.conversation.locked }) R.string.net_home_footer else R.string.home_footer_encrypted),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -371,7 +396,7 @@ private fun SearchPill(query: String, onFocus: (Boolean) -> Unit, onChange: (Str
 }
 
 @Composable
-private fun ChatRow(
+internal fun ChatRow(
     row: ChatListRow,
     storyRing: List<Boolean>?,
     onStory: () -> Unit,

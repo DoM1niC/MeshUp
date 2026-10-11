@@ -33,12 +33,20 @@ import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.unit.dp
 import eu.threedns.meshup.ui.theme.MeshTheme
 
-/** Chat-Hintergrund mit dezentem Kritzelmuster, angelehnt an WhatsApp. */
+/**
+ * Chat-Hintergrund mit dezentem Kritzelmuster, angelehnt an WhatsApp. [color]: eigene Farbe statt der des Designs (Hintergrund
+ * je Chat, data.ChatWallpapers) – im dunklen Design um [dim] abgedunkelt wie ein Bild, das Muster passt sich ihrer Helligkeit an.
+ */
 @Composable
-fun Modifier.chatWallpaper(image: ImageBitmap? = null, pattern: Boolean = true, dim: Float = 0f): Modifier {
+fun Modifier.chatWallpaper(image: ImageBitmap? = null, pattern: Boolean = true, dim: Float = 0f, color: Color? = null): Modifier {
     val colors = MeshTheme.chat
+    val dark = colors.wallpaper.luminance() < 0.5f
+    val base = when {
+        color == null -> colors.wallpaper
+        dark && dim > 0f -> androidx.compose.ui.graphics.lerp(color, Color.Black, dim.coerceIn(0f, 1f))
+        else -> color
+    }
     if (image != null) {
-        val dark = colors.wallpaper.luminance() < 0.5f
         return this
             .background(colors.wallpaper)
             .drawWithCache {
@@ -53,19 +61,25 @@ fun Modifier.chatWallpaper(image: ImageBitmap? = null, pattern: Boolean = true, 
                 }
             }
     }
-    if (!pattern) return this.background(colors.wallpaper)
+    if (!pattern) return this.background(base)
     val painters = listOf(
         Icons.Outlined.ChatBubbleOutline, Icons.Outlined.FavoriteBorder, Icons.Outlined.StarOutline,
         Icons.Outlined.CameraAlt, Icons.Outlined.MusicNote, Icons.Outlined.Cloud, Icons.Outlined.Pets,
         Icons.Outlined.Cake, Icons.Outlined.LocalCafe, Icons.Outlined.EmojiEmotions, Icons.Outlined.Spa,
         Icons.Outlined.WbSunny, Icons.Outlined.Headphones,
     ).map { rememberVectorPainter(it) }
-    val tint = ColorFilter.tint(colors.doodle)
+    // Auf eigener Farbe: dunkles Muster auf hellem Grund, helles auf dunklem – so dezent wie im Design.
+    val doodle = when {
+        color == null -> colors.doodle
+        base.luminance() > 0.5f -> Color.Black.copy(alpha = 0.07f)
+        else -> Color.White.copy(alpha = 0.05f)
+    }
+    val tint = ColorFilter.tint(doodle)
     // Das Muster zeichnet über den Rand hinaus (angeschnittene Symbole) – ohne Beschnitt läge es neben der Fläche,
     // etwa im Querformat im seitlichen Rand unter Navigationsleiste oder Kamera-Aussparung.
     return this
         .clipToBounds()
-        .background(colors.wallpaper)
+        .background(base)
         .drawWithCache {
             val cell = 58.dp.toPx()
             val icon = 22.dp.toPx()

@@ -67,7 +67,6 @@ import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.ui.components.SettingsGroup
 import eu.threedns.meshup.ui.components.SettingsSegment
 import eu.threedns.meshup.ui.components.StatusTicks
-import eu.threedns.meshup.ui.components.chatWallpaper
 import eu.threedns.meshup.ui.components.rowInset
 import eu.threedns.meshup.ui.components.settingsItemSurface
 import eu.threedns.meshup.ui.delivery.RelayInfoSheet
@@ -183,7 +182,8 @@ fun MessageInfoScreen(conversationId: String, messageId: String) {
     val files by remember(conversationId) { container.db.files().observeForConversation(conversationId) }.collectAsStateWithLifecycle(emptyList())
     val polls by remember(conversationId) { repo.polls(conversationId) }.collectAsStateWithLifecycle(emptyList())
     val votes by remember(conversationId) { repo.pollVotes(conversationId) }.collectAsStateWithLifecycle(emptyList())
-    val wallpaper = eu.threedns.meshup.ui.components.rememberWallpaperImage(settings.wallpaperPath)
+    // Hintergrund wie im Chat (eigener des Chats oder der aus den Einstellungen).
+    val backdrop = rememberChatBackdrop(conversationId, settings)
     // Warum noch nicht zugestellt – je Empfänger, live (Verbindungen, Mesh-Node, Push).
     val pendingInfos = rememberPendingInfos(messageId)
     var relayInfo by remember { mutableStateOf(false) }
@@ -243,7 +243,7 @@ fun MessageInfoScreen(conversationId: String, messageId: String) {
                             .fillMaxWidth()
                             // Das Muster wird über den Rand hinaus gemalt – hier nur in diesem Streifen.
                             .clipToBounds()
-                            .chatWallpaper(image = wallpaper, pattern = settings.wallpaperPattern, dim = settings.wallpaperDim / 100f)
+                            .chatBackdrop(backdrop)
                             .padding(top = 20.dp, bottom = 24.dp),
                     ) {
                         val poll = if (m.kind == MessageKind.POLL) polls.firstOrNull { it.messageId == m.id } else null

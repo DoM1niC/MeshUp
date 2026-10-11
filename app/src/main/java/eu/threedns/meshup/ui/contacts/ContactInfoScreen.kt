@@ -311,6 +311,9 @@ fun ContactInfoScreen(key: String) {
                         repo.setFavorite(key, !favorite)
                     }
                 }
+                // Hintergrund nur dieses Chats und „Chat sperren“ (wie bei WhatsApp).
+                eu.threedns.meshup.ui.chatlock.ChatWallpaperInfoRow(key, name)
+                eu.threedns.meshup.ui.chatlock.ChatLockInfoSwitch(key) { repo.ensureDirectConversation(key) }
                 }
 
                 SettingsGroup(

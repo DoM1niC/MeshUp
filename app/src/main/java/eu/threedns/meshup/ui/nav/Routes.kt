@@ -49,6 +49,14 @@ data class NewChat(val forCall: Boolean = false) : NavKey
 @Serializable
 data class SelectMembers(val addToGroup: String? = null, val preselected: List<String> = emptyList()) : NavKey
 
+/** „Gesperrte Chats“ (ui.chatlock.LockedChatsScreen) – öffnet sich erst nach dem Entsperren; dort auch Geheimcode und Ausblenden. */
+@Serializable
+data object LockedChats : NavKey
+
+/** „Hintergrund“ eines Chats (ui.chat.ChatWallpaperScreen) – eigener Hintergrund nur für [conversationId]. */
+@Serializable
+data class ChatWallpaper(val conversationId: String, val title: String) : NavKey
+
 /** „Neuer Broadcast“: Empfänger wählen – mit [editId] die Empfänger einer bestehenden Liste bearbeiten. */
 @Serializable
 data class NewBroadcast(val editId: String? = null) : NavKey

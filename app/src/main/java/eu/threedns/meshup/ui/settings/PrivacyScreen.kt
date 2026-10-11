@@ -90,6 +90,7 @@ fun PrivacyScreen() {
     val contacts by remember { container.repository.allContacts() }.collectAsStateWithLifecycle(emptyList())
     val live by remember { container.repository.observeOwnLiveLocations() }.collectAsStateWithLifecycle(emptyList())
     val chats by remember { container.repository.chatList() }.collectAsStateWithLifecycle(emptyList())
+    val chatsUnlocked by container.appLock.chatsUnlocked.collectAsStateWithLifecycle()
     val now = System.currentTimeMillis()
     val activeLive = live.filter { it.liveUntil > now }
     val blocked = contacts.filter { it.blocked }
@@ -193,6 +194,10 @@ fun PrivacyScreen() {
                     settings.appLockNotificationContent,
                 ) { scope.launch { s.setAppLockNotificationContent(it) } }
             }
+            // Gesperrte Chats (data.ChatLocks): öffnet sich erst nach dem Entsperren – auch wenn sie ausgeblendet sind.
+            PrivacyRow(stringResource(R.string.chatlock_locked_chats), stringResource(R.string.chatlock_privacy_summary)) {
+                nav.open(eu.threedns.meshup.ui.nav.LockedChats)
+            }
             }
             SettingsGroup(stringResource(R.string.settings_privacy_advanced)) {
             PrivacySwitch(
@@ -282,7 +287,15 @@ fun PrivacyScreen() {
                     activeLive.forEach { m ->
                         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text(chats.firstOrNull { it.conversation.id == m.conversationId }?.title() ?: stringResource(R.string.settings_privacy_chat_fallback))
+                                // Gesperrter Chat (data.ChatLocks): ohne Namen, solange er nicht entsperrt ist.
+                                val row = chats.firstOrNull { it.conversation.id == m.conversationId }
+                                Text(
+                                    when {
+                                        row == null -> stringResource(R.string.settings_privacy_chat_fallback)
+                                        row.conversation.locked && !chatsUnlocked -> stringResource(R.string.chatlock_locked_chat)
+                                        else -> row.title()
+                                    },
+                                )
                                 Text(stringResource(R.string.settings_privacy_live_location_until, Format.time(m.liveUntil)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             TextButton(onClick = { scope.launch { container.repository.stopLiveLocation(m.id) } }) {
