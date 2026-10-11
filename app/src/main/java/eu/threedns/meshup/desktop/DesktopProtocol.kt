@@ -198,13 +198,21 @@ import kotlinx.serialization.json.JsonObject
  *     Bild gerade laufen. Ältere Computer überlesen die Felder; nach dem Wechsel zeigen sie das Bild wie bei jedem Videoanruf
  *     (`video` wird true), gefragt wird dann an der Anrufansicht des Handys. Ältere Handys: kein Knopf (phonecompat.js,
  *     Funktion `videoSwitch`).
+ * 35. Sticker ([DesktopStickers]): Sticker-Nachrichten (Art IMAGE bzw. FILE) tragen `sticker` = `{id, emoji, animated, lottie,
+ *     pack: {id, name, publisher}|null, fav, ready}`; „media“ mit `sticker: true` liefert ihr Medium (WebP, PNG bzw. Lottie-JSON).
+ *     Die Sammlung des Handys: `{t: "stickers"}` → `{recent, favorites, packs}`, `{t: "stickerMedia", sticker, still?}`,
+ *     `{t: "stickerSend", chat, sticker, replyTo?}`, `{t: "stickerFav", fav, sticker? | message?}`, `{t: "stickerToPack", message,
+ *     pack? | newPack?}` → `{pack}` und `{t: "stickerCreate", upload, name, emoji?, pack?, newPack?, fav?, send?, replyTo?}` → `{sticker}` (am
+ *     Computer erstellt, das Handy rechnet auf WebP 512² ≤ 100 KiB um); Ereignis `{t: "event", e: "stickers"}` bei jeder Änderung
+ *     (nur an Computer ab dieser Stufe). Ältere Computer zeigen Sticker als Foto bzw. Datei; ältere Handys: kein Sticker-Reiter,
+ *     kein Editor (phonecompat.js, Funktion `stickers`).
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 32
+    const val API_LEVEL = 35
     const val VERSION = 1
     const val CALLS = 1
 

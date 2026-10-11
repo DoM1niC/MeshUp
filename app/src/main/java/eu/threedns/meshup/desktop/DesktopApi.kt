@@ -19,6 +19,7 @@ import eu.threedns.meshup.data.Broadcasts
 import eu.threedns.meshup.data.ChatRepository
 import eu.threedns.meshup.data.ContactRequests
 import eu.threedns.meshup.data.SharedStories
+import eu.threedns.meshup.data.Stickers
 import eu.threedns.meshup.data.FileDetails
 import eu.threedns.meshup.data.FilePreview
 import eu.threedns.meshup.data.ImageEdit
@@ -148,6 +149,8 @@ internal class DesktopApi(
     private val delivery: PendingDeliveries,
     /** Kontaktliste des Netzes für „forwardTargets“ (Stufe 15) – dieselbe wie in der App. */
     private val netBook: eu.threedns.meshup.networks.NetContactBook?,
+    /** Sticker-Sammlung des Handys (Stufe 35, [DesktopStickers]); null = keine (Tests). */
+    private val stickers: eu.threedns.meshup.data.StickerStore? = null,
     /** Ereignis an alle verbundenen Computer. */
     private val broadcast: suspend (JsonObject) -> Unit,
 ) {
@@ -450,6 +453,13 @@ internal class DesktopApi(
         DesktopMentions.CHAT -> mentionChat(request)
         // Stufe 31: Kontaktanfrage an ein Gruppenmitglied, das kein gespeicherter Kontakt ist (DesktopContactRequest).
         DesktopContactRequest.REQUEST -> contactRequest(request)
+        // Stufe 35: Sticker (DesktopStickers).
+        DesktopStickers.LIBRARY -> stickerLibrary()
+        DesktopStickers.MEDIA -> stickerMedia(request)
+        DesktopStickers.SEND -> stickerSend(request)
+        DesktopStickers.FAVORITE -> stickerFavorite(request)
+        DesktopStickers.TO_PACK -> stickerToPack(request)
+        DesktopStickers.CREATE -> stickerCreate(request)
         // Stufe 26: Info zu einem Gruppenmitglied, ohne einen Chat anzulegen (DesktopMemberInfo).
         DesktopMemberInfo.INFO -> memberInfo(session, request)
         // Stufe 24: Karte am Computer – Kacheln vom Handy, eigenen Live-Standort beenden (DesktopMap).
@@ -620,6 +630,105 @@ internal class DesktopApi(
 
     /** Quelle für Networks.watch – je Verbindung eine. */
     private fun watchSource(session: Session) = "desktop:" + System.identityHashCode(session)
+
+    // ---------------------------------------------------------------- Sticker (Stufe 35)
+
+    /** IDs der Favoriten (für `fav` an Sticker-Nachrichten) – aktuell, solange ein Computer ab Stufe 35 verbunden ist. */
+    @Volatile
+    private var favoriteStickers: Set<String> = emptySet()
+
+    private fun stickerStore(): eu.threedns.meshup.data.StickerStore = stickers ?: fail(R.string.desktop_error_phone_only)
+
+    /**
+     * Sammlung an den Computer (Stufe 35): gleich beim Verbinden die Favoriten merken, bei jeder Änderung das Ereignis „stickers“
+     * (der Computer holt sie dann neu) – nur an Computer, die es kennen.
+     */
+    suspend fun pushStickers(session: Session) {
+        val store = stickers ?: return
+        var first = true
+        store.library.collect { lib ->
+            favoriteStickers = lib.favorites.mapTo(HashSet()) { it.id }
+            if (!first) session.send(event(DesktopStickers.EVENT))
+            first = false
+        }
+    }
+
+    private suspend fun stickerLibrary(): JsonObject {
+        val lib = stickerStore().snapshot()
+        favoriteStickers = lib.favorites.mapTo(HashSet()) { it.id }
+        return DesktopStickers.libraryJson(lib.recent, lib.favorites, lib.packs.map { it.pack to it.stickers })
+    }
+
+    private suspend fun stickerMedia(request: JsonObject): JsonObject {
+        val store = stickerStore()
+        // „sticker“ statt „id“: „id“ trägt die Nummer der Anfrage.
+        val s = request.str("sticker")?.let { store.get(it) } ?: fail(R.string.desktop_error_file_missing)
+        val still = request.bool("still") == true
+        val file = if (still) store.still(s.id) else store.file(s)
+        return media(file.path, if (still) Stickers.MIME_WEBP else s.mime)
+    }
+
+    /** Medium eines Stickers im Chat: Foto im Umschlag bzw. die fertige Datei (sonst laden und später neu fragen). */
+    private suspend fun messageStickerMedia(m: MessageEntity): JsonObject {
+        val info = Stickers.decode(m.sticker) ?: fail(R.string.desktop_error_not_allowed)
+        if (m.kind == MessageKind.FILE) {
+            val f = m.fileId?.let { db.files().get(it) } ?: fail(R.string.desktop_error_file_missing)
+            if (!f.complete && !f.own) {
+                transfers.startDownload(f.fileId)
+                fail(R.string.desktop_error_file_incomplete)
+            }
+        }
+        val bytes = stickerStore().bytesOf(m) ?: fail(R.string.desktop_error_file_missing)
+        if (bytes.size > MAX_MEDIA) fail(R.string.desktop_error_file_too_large)
+        val mime = if (info.lottie) Stickers.MIME_LOTTIE else Stickers.imageMime(bytes.copyOf(minOf(bytes.size, 64))) ?: Stickers.MIME_WEBP
+        return obj("mime" to mime, "data" to b64(bytes))
+    }
+
+    private suspend fun stickerSend(request: JsonObject): JsonObject {
+        val chat = chatOf(request)
+        val id = request.str("sticker") ?: fail(R.string.desktop_error_file_missing)
+        val sent = try {
+            stickerStore().send(chat, id, request.str("replyTo"))
+        } catch (e: IllegalStateException) {
+            throw DesktopError(ERROR_CODES.getValue(R.string.desktop_error_send_failed), e.message ?: Strings.get(R.string.desktop_error_send_failed))
+        }
+        sent ?: fail(R.string.desktop_error_send_failed)
+        return obj()
+    }
+
+    private suspend fun stickerFavorite(request: JsonObject): JsonObject {
+        val store = stickerStore()
+        val fav = request.bool("fav") != false
+        val id = request.str("sticker")
+        if (id != null) {
+            store.get(id) ?: fail(R.string.desktop_error_file_missing)
+            store.setFavorite(id, fav)
+        } else if (!store.setFavoriteFromMessage(messageOf(request), fav)) {
+            fail(R.string.desktop_error_file_missing)
+        }
+        return obj()
+    }
+
+    private suspend fun stickerToPack(request: JsonObject): JsonObject {
+        val pack = stickerStore().addMessageToPack(messageOf(request), request.str("pack"), request.str("newPack")?.trim()?.takeIf { it.isNotEmpty() })
+            ?: fail(R.string.desktop_error_not_allowed)
+        return obj("pack" to pack.id)
+    }
+
+    /** Am Computer erstellter Sticker (vorher per „upload“): auf WebP 512² umgerechnet, gespeichert, auf Wunsch gesendet. */
+    private suspend fun stickerCreate(request: JsonObject): JsonObject {
+        val store = stickerStore()
+        val upload = uploadIdOf(request)
+        val file = uploadedFile(upload, request.long("size"))
+        val raw = withContext(Dispatchers.IO) { file.readBytes().also { File(uploadDir, upload).deleteRecursively() } }
+        val normalized = withContext(Dispatchers.Default) { eu.threedns.meshup.files.StickerImages.normalize(raw) } ?: fail(R.string.desktop_error_image)
+        val packId = request.str("pack") ?: request.str("newPack")?.trim()?.takeIf { it.isNotEmpty() }?.let { store.createPack(it).id }
+        val s = store.save(normalized.first, request.str("emoji"), packId, favorite = request.bool("fav") == true)
+        request.str("send")?.let { chat ->
+            store.send(chat, s.id, request.str("replyTo")) ?: fail(R.string.desktop_error_send_failed)
+        }
+        return obj("sticker" to s.id)
+    }
 
     // ---------------------------------------------------------------- Ereignisse
 
@@ -952,6 +1061,8 @@ internal class DesktopApi(
                 MessageKind.FILE -> "🎬 " + Strings.get(R.string.vo_preview_video)
                 else -> "📷 " + Strings.get(R.string.vo_preview_photo)
             }
+            // Sticker: „😀 Sticker“ – auch als Datei-Angebot (sonst stünde dort der Dateiname).
+            row.lastSticker != null -> Stickers.label(Stickers.decode(row.lastSticker), Strings.get(R.string.sticker_label))
             row.lastKind == MessageKind.IMAGE -> "📷 " + (row.lastText ?: Strings.get(R.string.data_photo))
             row.lastKind == MessageKind.VOICE && row.lastRadio == true -> "📻 " + Strings.get(R.string.radio_badge)
             row.lastKind == MessageKind.VOICE -> "🎤 " + Strings.get(R.string.data_voice_message)
@@ -1200,6 +1311,11 @@ internal class DesktopApi(
             "system" to (m.kind == MessageKind.SYSTEM),
             "viewOnce" to viewOnce?.let { obj("kind" to it.name.lowercase(Locale.ROOT), "opened" to (m.viewedAt > 0), "ms" to m.mediaDuration) },
             "image" to if (m.kind == MessageKind.IMAGE && m.mediaPath != null && viewOnce == null) obj("w" to m.mediaWidth, "h" to m.mediaHeight) else null,
+            // Stufe 35: Sticker (ältere Computer sehen das Foto bzw. die Datei).
+            "sticker" to m.sticker?.takeIf { viewOnce == null && !m.deleted }?.let(Stickers::decode)?.let { info ->
+                val ready = if (m.kind == MessageKind.IMAGE) m.mediaPath != null else file?.let { it.complete || it.own } == true
+                DesktopStickers.messageJson(info, info.id?.let { it in favoriteStickers } == true, ready)
+            },
             "voice" to if (m.kind == MessageKind.VOICE && viewOnce == null) {
                 // ready = false: lange Sprachnachricht (als Datei), die das Handy noch lädt. heard: eigene, von allen
                 // Empfängern abgespielt (blaues Mikrofon); ältere Computer überlesen das.
@@ -1455,7 +1571,12 @@ internal class DesktopApi(
     }
 
     /** Eine Zeile Vorschau zu einer Nachricht (wie in der Chatliste). */
-    private fun messagePreview(m: MessageEntity, fileName: String?, fileMime: String?): String = when (m.kind) {
+    private fun messagePreview(m: MessageEntity, fileName: String?, fileMime: String?): String = when {
+        m.sticker != null -> Stickers.label(Stickers.decode(m.sticker), Strings.get(R.string.sticker_label))
+        else -> messageKindPreview(m, fileName, fileMime)
+    }
+
+    private fun messageKindPreview(m: MessageEntity, fileName: String?, fileMime: String?): String = when (m.kind) {
         MessageKind.IMAGE -> "📷 " + (m.text ?: Strings.get(R.string.data_photo))
         MessageKind.VOICE -> "🎤 " + Strings.get(R.string.data_voice_message)
         MessageKind.FILE -> FilePreview.of(m.text, fileName, fileMime, AppTexts, fileDetails.peek(m.fileId, fileName, fileMime, 0), m.videoNote).line
@@ -1510,6 +1631,8 @@ internal class DesktopApi(
         val m = repo.getMessage(messageOf(request)) ?: fail(R.string.desktop_error_message_not_found)
         if (ChatRepository.isViewOnce(m)) fail(R.string.vo_desktop_phone_only)
         return when {
+            // Stufe 35: das Medium eines Stickers, wie es ist (durchsichtig; nie als JPEG-Vorschau).
+            request.bool("sticker") == true && m.sticker != null -> messageStickerMedia(m)
             request.bool("link") == true -> media(m.linkImagePath, "image/jpeg")
             request.bool("map") == true -> mapPreview(m, request.int("w"), request.int("h"))
             // Kontakte bzw. Termin als .vcf/.ics – zum Speichern oder Öffnen am Computer.

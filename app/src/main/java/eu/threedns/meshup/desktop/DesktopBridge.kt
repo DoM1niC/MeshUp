@@ -122,11 +122,13 @@ class DesktopBridge(
     private val relay: RelayTransport,
     /** Kontaktliste des Netzes für „Weiterleiten“ am Computer (Stufe 15). */
     netBook: eu.threedns.meshup.networks.NetContactBook? = null,
+    /** Sticker-Sammlung des Handys (Stufe 35). */
+    stickers: eu.threedns.meshup.data.StickerStore? = null,
 ) {
     val store = LinkedDesktopStore(settings)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val sessions: MutableSet<DesktopSession> = ConcurrentHashMap.newKeySet()
-    private val api = DesktopApi(context, accountKey, myShortId, settings, repo, db, engine, transfers, stories, calls, scheduler, sos, scope, notifier, delivery, netBook) { message ->
+    private val api = DesktopApi(context, accountKey, myShortId, settings, repo, db, engine, transfers, stories, calls, scheduler, sos, scope, notifier, delivery, netBook, stickers) { message ->
         sessions.forEach { runCatching { it.send(message) } }
     }
     private val jobs = ConcurrentHashMap<String, Job>()
@@ -825,6 +827,8 @@ class DesktopBridge(
                 if (DesktopMap.eventWanted(remoteApi)) launch { api.pushLiveMap(this@DesktopSession) }
                 // Anmelden in Netzen (Stufe 27) ebenso.
                 if (DesktopNetLogin.eventWanted(remoteApi)) launch { api.pushNetLogins(this@DesktopSession) }
+                // Sticker-Sammlung (Stufe 35) ebenso.
+                if (DesktopStickers.eventWanted(remoteApi)) launch { api.pushStickers(this@DesktopSession) }
                 launch { pushUpdates() }
                 launch { heartbeat() }
                 // „Zuletzt aktiv“ auch während langer Verbindungen aktuell halten (falls die App beendet wird).
