@@ -133,4 +133,21 @@ class ProtocolTest {
         assertArrayEquals(byteArrayOf(7), f3.body)
         pool.shutdownNow()
     }
+
+    @Test
+    fun initiatorRefusesBlockedPeerBeforeSendingItsHello() {
+        // Blockiert: Als Initiator kennen wir die Gegenseite nach Nachricht 2 – unser Hello (Name, Info) erreicht sie nicht mehr.
+        val (a, b) = pipePair()
+        val pool = Executors.newFixedThreadPool(2)
+        val futureA = pool.submit<SecureLink> {
+            SecureLink.handshake(a, alice, Hello(name = "Alice", about = "geheim"), initiator = true) { it.contentEquals(bob.publicKey) }
+        }
+        val futureB = pool.submit<SecureLink> { SecureLink.handshake(b, bob, Hello(name = "Bob"), initiator = false) }
+        val refused = runCatching { futureA.get() }.exceptionOrNull()
+        assertTrue(refused?.cause is eu.threedns.meshup.mesh.protocol.ProtocolException)
+        // Die Engine schließt den Strom danach; Bob bekommt kein Hello und keine Verbindung.
+        a.close()
+        assertTrue(runCatching { futureB.get() }.isFailure)
+        pool.shutdownNow()
+    }
 }

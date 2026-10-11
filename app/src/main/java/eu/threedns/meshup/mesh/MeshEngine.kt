@@ -468,6 +468,12 @@ class MeshEngine(
         scope.launch { establish(stream, kind, initiator, null) }
     }
 
+    /** Abzuweisende Geräteschlüssel (Konten blockierter Kontakte und ihre Geräte); setzt der AppContainer. */
+    @Volatile
+    var refusing: (String) -> Boolean = { false }
+
+    override fun refuses(key: String): Boolean = refusing(key)
+
     override suspend fun connectStream(stream: DuplexStream, kind: TransportKind): String? {
         val result = CompletableDeferred<String?>()
         scope.launch { establish(stream, kind, initiator = true, result) }
@@ -491,7 +497,7 @@ class MeshEngine(
             runCatching { stream.close() }
         }
         val link = try {
-            runInterruptible { SecureLink.handshake(stream, device, callbacks.currentHello(), initiator) }
+            runInterruptible { SecureLink.handshake(stream, device, callbacks.currentHello(), initiator) { refuses(it.toHex()) } }
         } catch (e: Exception) {
             Log.d(TAG, "Handshake mit ${stream.description} fehlgeschlagen: ${e.message}")
             runCatching { stream.close() }
@@ -507,7 +513,7 @@ class MeshEngine(
             result?.complete(null)
             return
         }
-        if (key == myKey || !callbacks.onPeerConnected(key, link.remoteHello)) {
+        if (key == myKey || refuses(key) || !callbacks.onPeerConnected(key, link.remoteHello)) {
             link.close()
             result?.complete(if (key == myKey) null else key)
             return
@@ -1547,6 +1553,31 @@ class MeshEngine(
         sessions.values.filter { it.key == key }.forEach { it.close() }
     }
 
+    /**
+     * Konto [account] gerade blockiert: Verbindungen zu seinen Geräten trennen – auch zu einem, dessen Liste wir nicht kennen,
+     * das sich im Hello aber zu ihm zählt. Vorher noch Profil und Online-Status, wie er sie jetzt sehen darf (ohne Bild und
+     * Info, offline ohne „zuletzt online“) – seine App löscht damit, was sie bisher zeigte.
+     */
+    fun shutOut(account: String) {
+        scope.launch {
+            val of = { s: Session -> s.key == account || accountOf(s.key) == account || s.hello.account?.toHex() == account }
+            for (s in sessions.values.filter { of(it) && !it.closed }) {
+                val sent = CompletableDeferred<Unit>()
+                runCatching { callbacks.linkProfile(s.key) }.getOrNull()?.let {
+                    s.send(FrameType.PROFILE, Codec.cbor.encodeToByteArray(LinkProfile.serializer(), it))
+                }
+                val presence = runCatching { callbacks.presenceFor(s.key) }.getOrNull()
+                if (presence != null) {
+                    s.send(FrameType.PRESENCE, Codec.cbor.encodeToByteArray(PresenceSignal.serializer(), presence)) { sent.complete(Unit) }
+                } else {
+                    sent.complete(Unit)
+                }
+                withTimeoutOrNull(SHUT_OUT_FLUSH_MS) { sent.await() }
+                s.close()
+            }
+        }
+    }
+
     private var typingExpiryJob: Job? = null
 
     private fun scheduleTypingExpiry() {
@@ -1668,6 +1699,9 @@ class MeshEngine(
     companion object {
         private const val TAG = "Mesh"
         private const val HANDSHAKE_TIMEOUT_MS = 20_000L
+
+        /** So lange darf das letzte Profil an einen eben Blockierten unterwegs sein, bevor die Verbindung endet ([shutOut]). */
+        private const val SHUT_OUT_FLUSH_MS = 3_000L
 
         /** So lange bleibt eine überflüssige Verbindung offen, die eine andere Geräteliste nennt (Listenvergleich). */
         private const val LIST_CHECK_MS = 8_000L

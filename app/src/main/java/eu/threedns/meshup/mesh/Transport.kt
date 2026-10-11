@@ -74,4 +74,7 @@ interface LinkHost {
 
     /** Wie [onStream], wartet aber den Handshake ab und liefert den Schlüssel der Gegenseite. */
     suspend fun connectStream(stream: DuplexStream, kind: TransportKind): String?
+
+    /** Gerät eines blockierten Kontakts: keine Tunnel zu oder von ihm (es soll nicht sehen, dass wir da sind). */
+    fun refuses(key: String): Boolean = false
 }

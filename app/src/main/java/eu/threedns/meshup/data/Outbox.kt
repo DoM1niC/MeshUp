@@ -399,7 +399,8 @@ class Outbox(
      * dieser MeshUp-Gruppe heraus (data.ContactRequests.viaGroup).
      */
     suspend fun introduce(recipientKey: String, viaDirectory: Boolean = false, viaGroup: String? = null): List<String> {
-        if (!NetIds.isKey(recipientKey)) return emptyList()
+        // Blockiert: keine Vorstellung (sie käme bei ihm als „hat dich hinzugefügt“ an).
+        if (!NetIds.isKey(recipientKey) || contacts.get(recipientKey)?.blocked == true) return emptyList()
         val ids = seal(recipientKey, profilePayload(recipientKey, intro = true, viaDirectory = viaDirectory, viaGroup = viaGroup))
         contacts.setProfileSent(recipientKey, settings.profile.value.version)
         return ids + deviceListIfNeeded(recipientKey)
@@ -407,11 +408,13 @@ class Outbox(
 
     /**
      * Eigenes Profil für [recipientKey] — Profilbild, Banner und Info nur, wenn er sie sehen darf. [viaDirectory] und [viaGroup]
-     * (Herkunft einer Kontaktanfrage) gehen nur mit [intro] mit.
+     * (Herkunft einer Kontaktanfrage) gehen nur mit [intro] mit. Blockierte bekommen nur den Namen: ohne Bilder und Info (sie
+     * löschen die bisherigen), ohne Push-Adresse und ohne eigene Mesh-Nodes – wecken und als Gast erreichen sollen sie uns nicht.
      */
     suspend fun profilePayload(recipientKey: String, intro: Boolean = false, viaDirectory: Boolean = false, viaGroup: String? = null): Payload.Profile {
         val profile = settings.profile.value
         val privacy = settings.settings.value
+        val blocked = contacts.get(recipientKey)?.blocked == true
         val photo = visibleTo(recipientKey, privacy.profilePhotoVisibility)
         return Payload.Profile(
             name = profile.name,
@@ -420,10 +423,10 @@ class Outbox(
             banner = if (photo) media.read(profile.bannerPath) else null,
             version = profile.version,
             intro = intro,
-            pushEndpoint = accountPushEndpoint(),
+            pushEndpoint = accountPushEndpoint().takeUnless { blocked },
             viaDirectory = intro && viaDirectory,
             // Eigene Mesh-Nodes: Wer keinen davon nutzt, erreicht uns als Gast darüber (mesh.NodeHints).
-            nodes = NodeHints.advertised(privacy.meshNodesEnabled, privacy.meshNodes),
+            nodes = if (blocked) emptyList() else NodeHints.advertised(privacy.meshNodesEnabled, privacy.meshNodes),
             viaGroup = viaGroup?.takeIf { intro && GroupInvite.isValidGroupId(it) },
             // Eigene Postfächer mit Ablage-Token nur für ihn (mesh.Mailbox).
             mailboxes = mailboxHintsFor(recipientKey),
@@ -443,17 +446,27 @@ class Outbox(
     /** Push-Adresse dieses Geräts (ntfy oder FCM), wie es sie verteilt; null = nicht weckbar. */
     fun devicePushEndpoint(): String? = settings.settings.value.advertisedPushEndpoint
 
-    /** Darf [key] etwas mit dieser Sichtbarkeit sehen? „Meine Kontakte" = gespeicherte Kontakte. */
-    suspend fun visibleTo(key: String?, visibility: Int): Boolean = when (visibility) {
-        Visibility.EVERYONE -> true
-        Visibility.CONTACTS -> key != null && contacts.get(key)?.saved == true
-        else -> false
+    /**
+     * Darf [key] etwas mit dieser Sichtbarkeit sehen? „Meine Kontakte" = gespeicherte Kontakte. Blockierte nie – auch nicht bei
+     * „Alle“ (wie bei WhatsApp: kein Profilbild, keine Info, kein „zuletzt online“).
+     */
+    suspend fun visibleTo(key: String?, visibility: Int): Boolean {
+        val contact = key?.let { contacts.get(it) }
+        if (contact?.blocked == true) return false
+        return when (visibility) {
+            Visibility.EVERYONE -> true
+            Visibility.CONTACTS -> contact?.saved == true
+            else -> false
+        }
     }
 
     fun announce(ids: List<String>) = engine().announce(ids)
 
     /** Neues Profil sofort an direkt verbundene Geräte; Kontakte bekommen es mit der nächsten Nachricht. */
     fun broadcastProfile() = engine().broadcastProfile()
+
+    /** Eben blockiert: Verbindungen zu allen Geräten des Kontos [account] trennen, vorher Profil und Status wie für Blockierte. */
+    fun shutOut(account: String) = engine().shutOut(account)
 
     companion object {
         private const val TAG = "Outbox"

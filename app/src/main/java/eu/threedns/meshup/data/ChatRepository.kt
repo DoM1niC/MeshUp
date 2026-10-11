@@ -402,6 +402,29 @@ class ChatRepository(
         if (c.blocked != blocked) ownState?.contactChanged(key, blocked = blocked)
     }
 
+    /**
+     * Kontakt [key] wurde blockiert bzw. wieder freigegeben – hier, am Computer oder auf einem anderen eigenen Gerät (AppContainer
+     * beobachtet die Liste). Blockiert sieht er wie bei WhatsApp weder Profilbild noch Info noch Online-Status: Bestehende
+     * Verbindungen bekommen noch das eingeschränkte Profil und „offline“ und enden (neue weist die Engine ab), und ein Live-Standort
+     * im Einzelchat endet. Das Hauptgerät schickt ihm zusätzlich das eingeschränkte Profil übers Mesh – mit neuer Version, sonst
+     * nähme er es nicht an. Freigegeben bekommt er mit neuer Version wieder das volle.
+     */
+    suspend fun onBlockChanged(key: String, blocked: Boolean) {
+        if (!NetIds.isKey(key) || identities.isMine(key)) return
+        if (blocked) {
+            outbox.shutOut(key)
+            val now = System.currentTimeMillis()
+            for (m in messages.ownLive(now)) if (m.conversationId == key) stopLiveLocation(m.id)
+        }
+        if (!identities.local.isPrimary) return
+        val c = contacts.get(key) ?: return
+        // Hatte er unser Profil nie, gibt es nichts zu löschen – und freigegeben stellen wir uns nicht ungefragt vor.
+        if (c.profileSentVersion <= 0) return
+        settings.bumpProfileVersion()
+        settings.awaitProfile()
+        outbox.profileIfNeeded(key)?.let { outbox.announce(it) }
+    }
+
     suspend fun setVerified(key: String) {
         // Kein Schlüssel, keine Sicherheitsnummer: x:-Kontakte sind nie „bestätigt“ (Plan §7.5).
         if (!NetIds.isKey(key)) return

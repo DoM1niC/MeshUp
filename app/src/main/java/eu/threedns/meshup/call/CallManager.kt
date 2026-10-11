@@ -1705,10 +1705,8 @@ class CallManager(
         val conv = dir.getConversation(groupId)
         if (conv == null || conv.type != ConversationType.GROUP || !conv.active || conv.selfKey != null) return
         val contact = dir.getContact(account)
-        if (contact?.blocked == true) {
-            sendSignal(device, CallSignal(signal.callId, CallSignal.REJECT, CallSignal.REASON_DECLINED, groupId = groupId))
-            return
-        }
+        // Blockiert: still übergehen (wie im Einzelanruf) – er erfährt nicht, ob wir erreichbar sind.
+        if (contact?.blocked == true) return
         val members = dir.members(groupId)
         val inviter = contact?.displayName() ?: members.firstOrNull { it.memberKey == account }?.name?.takeIf { it.isNotBlank() }
             ?: dir.displayName(account)
@@ -2060,6 +2058,9 @@ class CallManager(
             net.sendCallSignal(device, CallSignal(signal.callId, CallSignal.REJECT, CallSignal.REASON_BUSY, net = signal.net))
             return
         }
+        // Blockiert: still übergehen – wie bei WhatsApp klingelt es beim Anrufer weiter, ohne dass er erfährt, ob wir erreichbar
+        // sind oder gerade telefonieren (vor „besetzt“). Kein Eintrag in der Anrufliste.
+        if (!bridge && dir.getContact(accountFor(device))?.blocked == true) return
         // Nach einer Unterbrechung erneut angeboten, hier aber schon vorbei (z. B. abgelehnt).
         if (signal.callId in ended || (s != null && s.callId == signal.callId && s.phase == CallPhase.ENDED)) {
             replyEnded(device, signal.callId)
@@ -2094,10 +2095,6 @@ class CallManager(
             return
         }
         val contact = dir.getContact(account)
-        if (contact?.blocked == true) {
-            sendSignal(device, CallSignal(signal.callId, CallSignal.REJECT, CallSignal.REASON_DECLINED))
-            return
-        }
         // Datenschutz → „Unbekannte Anrufer stummschalten": kein Klingeln, nur ein Eintrag in der Anrufliste.
         if (dir.silenceUnknownCallers() && contact?.saved != true) {
             sendSignal(device, CallSignal(signal.callId, CallSignal.REJECT, CallSignal.REASON_DECLINED))

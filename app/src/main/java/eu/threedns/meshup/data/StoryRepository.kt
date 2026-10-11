@@ -516,6 +516,17 @@ class StoryRepository(
     }
 
     /**
+     * Eben blockiert: Laufende eigene Status verschwinden bei [key] (wie bei WhatsApp). Neue bekommt er ohnehin nicht mehr
+     * ([recipients]); freigegeben liefert [shareWithNewContacts] die laufenden wieder nach.
+     */
+    suspend fun withdrawFrom(key: String) {
+        val now = System.currentTimeMillis()
+        val ids = stories.byAuthor(myKey).filter { it.expiresAt > now && !Stories.postedInNet(it) }.map { it.id }
+        if (ids.isEmpty()) return
+        outbox.announce(outbox.seal(key, Payload.StoryDelete(ids), ttlMillis = Stories.TTL_MS))
+    }
+
+    /**
      * Neu gespeicherte oder entsperrte Kontakte bekommen die laufenden Status nachgeliefert.
      * Läuft, solange der Prozess lebt; der erste Stand gilt als bekannt.
      */

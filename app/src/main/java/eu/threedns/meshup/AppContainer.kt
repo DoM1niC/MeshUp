@@ -55,6 +55,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
@@ -64,6 +66,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -224,6 +227,12 @@ class AppContainer(val app: Application) {
         pseudonymFanout = pseudonymFanout,
     )
 
+    /** Konten blockierter Kontakte: Ihre Geräte weist die Engine ab, Tunnel zu ihnen fragt die App nicht an. */
+    private val blockedAccounts: StateFlow<Set<String>> = db.contacts().observeBlockedKeys()
+        .map { it.toSet() }
+        .distinctUntilChanged()
+        .stateIn(appScope, SharingStarted.Eagerly, emptySet())
+
     val engine: MeshEngine = MeshEngine(
         local.device,
         db,
@@ -241,6 +250,10 @@ class AppContainer(val app: Application) {
     ).also {
         engineRef = it
         it.devices = deviceLists
+        it.refusing = { key ->
+            val blocked = blockedAccounts.value
+            blocked.isNotEmpty() && (key in blocked || deviceLists.accountOf(key) in blocked)
+        }
     }
 
     val transfers = FileTransfers(app, db, engine).also {
@@ -398,7 +411,8 @@ class AppContainer(val app: Application) {
                 own = own,
                 calls = calls,
                 focus = focus,
-                pending = pending.associate { it.device to it.latest },
+                // Für Blockierte nicht als Gast an ihren Node (Tunnel zu ihnen fragt die App ohnehin nicht an).
+                pending = pending.filterNot { engine.refuses(it.device) }.associate { it.device to it.latest },
                 woken = wakes,
                 linked = linked,
                 down = down,
@@ -592,6 +606,21 @@ class AppContainer(val app: Application) {
                 .collect { runCatching { repository.onProfilePrivacyChanged() }.onFailure { Log.w("MeshUp", "Profil nach Datenschutz-Änderung", it) } }
         }
         appScope.launch { stories.shareWithNewContacts() }
+        // Blockieren und Freigeben – hier, am Computer oder auf einem anderen eigenen Gerät: Wer blockiert ist, sieht weder
+        // Profilbild noch Info, Online-Status oder laufende Status (ChatRepository.onBlockChanged). Der erste Stand gilt als bekannt.
+        appScope.launch {
+            var known: Set<String>? = null
+            db.contacts().observeBlockedKeys().map { it.toSet() }.distinctUntilChanged().collect { now ->
+                val before = known
+                known = now
+                if (before == null) return@collect
+                for (key in now - before) {
+                    runCatching { repository.onBlockChanged(key, blocked = true) }.onFailure { Log.w("MeshUp", "Blockieren", it) }
+                    if (local.isPrimary) runCatching { stories.withdrawFrom(key) }.onFailure { Log.w("MeshUp", "Status zurückziehen", it) }
+                }
+                for (key in before - now) runCatching { repository.onBlockChanged(key, blocked = false) }.onFailure { Log.w("MeshUp", "Freigeben", it) }
+            }
+        }
         // Lange Sprachnachrichten kommen als Datei: vollständig geladen, werden sie zur abspielbaren Tondatei (die beim Start
         // fertigen, während die App nicht lief, holt die Wartung unten nach). Musik ganz da: Eine Benachrichtigung, die sie
         // zeigt, bekommt Titel und Interpret. Bilder aus Netz-Chats ohne Vorschaubild bekommen eine.

@@ -163,7 +163,10 @@ class IncomingHandler(
 
     override suspend fun presenceFor(peerKey: String): PresenceSignal {
         val s = settings.settings.value
-        val lastSeen = outbox.visibleTo(accountOf(peerKey), s.lastSeenVisibility)
+        val account = accountOf(peerKey)
+        // Blockiert: nie online, kein „zuletzt online“ – auch nicht bei „Alle“ (die Gegenseite löscht den bisherigen).
+        if (contacts.get(account)?.blocked == true) return PresenceSignal(active = false, lastActiveAgoMs = null)
+        val lastSeen = outbox.visibleTo(account, s.lastSeenVisibility)
         val online = lastSeen || s.onlineVisibility == OnlineVisibility.EVERYONE
         val active = presence.active.value
         val last = presence.lastActive
@@ -193,6 +196,9 @@ class IncomingHandler(
         val key = accountOf(device)
         // Fähigkeiten merken, auch wenn es (noch) kein Kontakt ist – übernommen mit seinem ersten Umschlag.
         helloFeatures.merge(key, hello.features) { a, b -> a or b }
+        // Ein Zweitgerät, dessen Liste wir (noch) nicht kennen, nennt sein Konto im Hello: Ist das blockiert, auch abweisen –
+        // Listen blockierter Konten nehmen wir nicht an, ein neues Gerät von ihm wäre sonst ein Fremder.
+        if (hello.account?.let { contacts.get(it.toHex())?.blocked } == true) return false
         val c = contacts.get(key) ?: return true
         if (c.blocked) return false
         var updated = c.copy(

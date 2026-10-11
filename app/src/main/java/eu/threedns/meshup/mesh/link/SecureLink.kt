@@ -188,9 +188,11 @@ class SecureLink private constructor(
 
         /**
          * Führt den Noise_XX-Handshake aus. Blockierend; der Aufrufer sorgt für
-         * ein Zeitlimit, indem er [stream] bei Bedarf schließt.
+         * ein Zeitlimit, indem er [stream] bei Bedarf schließt. [refuse]: Als Initiator kennen wir die Gegenseite nach
+         * Nachricht 2 – ist sie abzuweisen (blockiert), bricht der Handshake ab, bevor unser Hello (Name, Info) sie erreicht.
+         * Als Antwortender geht das Hello schon mit Nachricht 2 hinaus, die Engine weist danach ab.
          */
-        fun handshake(stream: DuplexStream, identity: KeyPair, hello: Hello, initiator: Boolean): SecureLink {
+        fun handshake(stream: DuplexStream, identity: KeyPair, hello: Hello, initiator: Boolean, refuse: (ByteArray) -> Boolean = { false }): SecureLink {
             val out = DataOutputStream(stream.output)
             val inp = DataInputStream(stream.input)
             val hs = HandshakeState(HandshakePattern.XX, initiator, PROLOGUE, identity)
@@ -200,6 +202,7 @@ class SecureLink private constructor(
                 out.write(MAGIC)
                 writeNoiseMessage(out, hs.writeMessage(EMPTY))
                 remoteHelloBytes = hs.readMessage(readNoiseMessage(inp))
+                if (refuse(hs.remoteStaticKey!!)) throw ProtocolException("Gegenseite abgewiesen")
                 writeNoiseMessage(out, hs.writeMessage(myHello))
             } else {
                 val magic = ByteArray(MAGIC.size)

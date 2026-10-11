@@ -702,6 +702,9 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         changed(AccountSync.ABOUT_VISIBILITY)
     }
 
+    /** Neue Profil-Version ohne Änderung – etwa damit ein eben Blockierter das eingeschränkte Profil annimmt. */
+    suspend fun bumpProfileVersion() = edit { bumpProfile(it) }
+
     private fun bumpProfile(prefs: MutablePreferences) {
         prefs[Keys.version] = maxOf(System.currentTimeMillis(), (prefs[Keys.version] ?: 0) + 1)
     }

@@ -793,6 +793,13 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   bei verbundenen Geräten sofort
 - Lesebestätigungen und Tipp-Anzeige abschaltbar; wer mich zu Gruppen hinzufügen darf
 - Unbekannte Anrufer stummschalten, blockierte Kontakte, laufende Live-Standorte
+- **Blockieren** wie bei WhatsApp: Der Blockierte sieht kein Profilbild, keinen Banner, keine Info, nicht
+  „online“ und kein „zuletzt online“ mehr – auch bei „Alle“. Verbundene Geräte löschen das Bisherige sofort,
+  sonst kommt das eingeschränkte Profil übers Mesh nach; laufende Status verschwinden bei ihm, ein Live-Standort
+  im Einzelchat endet. Danach verbindet sich die App nicht mehr mit seinen Geräten (auch nicht über den Mesh-Node),
+  Anrufe von ihm klingeln bei ihm einfach weiter. In gemeinsamen Gruppen sieht er weiter Namen und Nachrichten.
+  Grenze: Baut sein Handy in der Nähe selbst eine Verbindung auf (WLAN, Bluetooth), geht wie an jedes Gerät der
+  Gruß mit Namen und – bei „Alle“ – der Info hinaus, bevor die App ihn erkennt und trennt
 - Linkvorschauen und Kartenausschnitte (OpenStreetMap) einzeln abschaltbar
 - Telefonnummer und E-Mail nur auf Wunsch: Sie bleiben auf dem Handy, der Mesh-Node bekommt nur
   langsame Prüfsummen (Argon2id); das Adressbuch wird nur gelesen, wenn man den Abgleich

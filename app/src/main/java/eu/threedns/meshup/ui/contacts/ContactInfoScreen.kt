@@ -424,10 +424,8 @@ fun ContactInfoScreen(key: String) {
             text = { Text(stringResource(R.string.contacts_block_text)) },
             confirmButton = {
                 TextButton(onClick = {
-                    scope.launch {
-                        repo.setBlocked(key, true)
-                        container.engine.disconnect(key)
-                    }
+                    // Verbindungen trennt ChatRepository.onBlockChanged (vorher noch Profil und Status wie für Blockierte).
+                    scope.launch { repo.setBlocked(key, true) }
                     confirmBlock = false
                 }) { Text(stringResource(R.string.contacts_block), color = MaterialTheme.colorScheme.error) }
             },

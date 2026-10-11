@@ -196,6 +196,10 @@ interface ContactDao {
     @Query("SELECT * FROM contacts")
     fun observeAll(): Flow<List<ContactEntity>>
 
+    /** Schlüssel blockierter Kontakte (Konten) – ihre Geräte weist die Engine ab. */
+    @Query("SELECT `key` FROM contacts WHERE blocked = 1")
+    fun observeBlockedKeys(): Flow<List<String>>
+
     @Query("SELECT * FROM contacts WHERE `key` IN (:keys)")
     suspend fun getMany(keys: List<String>): List<ContactEntity>
 

@@ -549,7 +549,8 @@ class RelayTransport(
         checkers[node] = checkQuiet
 
         fun requestTunnel(key: String, retryMs: Long = TUNNEL_RETRY_MS) {
-            if (key == myKey || host.hasLinkToKey(key) || !eu.threedns.meshup.networks.NetIds.isKey(key) || !relevant(key)) return
+            // Blockierte nie anfragen: Der Node meldete ihnen den Tunnel – und damit, dass wir da sind.
+            if (key == myKey || host.hasLinkToKey(key) || !eu.threedns.meshup.networks.NetIds.isKey(key) || !relevant(key) || host.refuses(key)) return
             val now = System.currentTimeMillis()
             // Nicht ständig neu anfragen, solange ein Tunnel im Aufbau ist – und nichts nachschieben, solange der
             // Node schweigt: Sonst kommen nach einem Funkloch alle gestauten Anfragen auf einmal an.
@@ -756,11 +757,13 @@ class RelayTransport(
                 "incoming" -> {
                     // Verknüpfte Computer fragen keine Tunnel an – das tut immer das Handy (openLink).
                     if (m.str("from") in linkKeys.value) continue
+                    // Blockierte: gar nicht erst annehmen – im Handshake ginge sonst unser Hello (Name, Info) an sie.
+                    if (m.str("from")?.let(host::refuses) == true) continue
                     val token = m.str("token") ?: continue
                     Log.d(TAG, "Tunnel von ${m.str("from")?.take(8)} angeboten")
                     launch {
                         val stream = runCatching { runInterruptible { RelayControl.openData(node, token) } }.getOrNull() ?: return@launch
-                        // Annehmen entscheidet die Engine (blockierte Kontakte werden nach dem Handshake abgewiesen).
+                        // Annehmen entscheidet die Engine (auch blockierte Geräte, die wir hier noch nicht kannten).
                         host.onStream(stream, TransportKind.RELAY, initiator = false)
                     }
                 }
