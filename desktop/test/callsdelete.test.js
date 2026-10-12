@@ -23,6 +23,9 @@ test('Stufe 37: „callsDelete“; ältere Handys ohne Löschen', () => {
 test('Anrufliste: Rechtsklick löscht alle Anrufe einer Zeile, ⋮ leert die Liste mit Rückfrage', () => {
   const nav = read('renderer/nav.js');
   assert.match(nav, /oncontextmenu: \(e\) => callRowMenu\(e, c\)/);
+  // Sichtbar auch ohne Rechtsklick: der Pfeil ⌄ in der Zeile wie in der Chatliste.
+  assert.match(nav, /callRowMenuButton\(c\)/);
+  assert.match(nav, /class: 'row-menu'/);
   assert.match(nav, /deleteCalls\(\{ ids: c\.ids \}\)/);
   assert.match(nav, /deleteCalls\(\{ all: true \}\)/);
   assert.match(nav, /api\.rpc\('callsDelete', args\)/);
