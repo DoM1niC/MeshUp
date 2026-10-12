@@ -11,7 +11,8 @@ dann durch einen Tunnel über den Mesh-Node (siehe [MeshUp im Browser](#meshup-i
 
 Was geht:
 - Chats lesen und schreiben, antworten (Klick aufs Zitat springt hin), reagieren, **bearbeiten**
-  (auch ↑ im leeren Feld), **löschen** für mich/alle, **weiterleiten**, Nachrichteninfo (mit Zustellweg
+  (auch ↑ im leeren Feld), **löschen** für mich/alle, **weiterleiten** (wie in der App oben „Zuletzt kontaktiert“,
+  darunter „Weitere Chats“, Kontakte ohne Chat über die Suche – Handy ab Stufe 38), Nachrichteninfo (mit Zustellweg
   und dem Grund, warum eine Nachricht noch unterwegs ist; ein Klick auf die Uhr an der Blase öffnet sie –
   ältere Apps liefern beides nicht, dann bleibt es beim bisherigen Text); nicht
   gesendete Nachrichten tragen wie bei WhatsApp ein rotes Ausrufezeichen – ein Klick darauf sendet
@@ -979,6 +980,13 @@ Gleich wie in der Android-App (`desktop/DesktopLink.kt`, `DesktopBridge.kt`):
     Netz-Gruppen gehen sie mit dem Foto bzw. der Datei. Der Sendedialog zeigt dafür nach „@“ dieselben Vorschläge wie das
     Eingabefeld (`mentionsuggest.js`). Ältere Handys überlesen das Feld – dort keine Vorschläge in der Bildunterschrift
     (Funktion `captionMentions` in `phonecompat.js`)
+  - Stufe 38 – Weiterleiten mit „Zuletzt kontaktiert“ wie in der App (Handy: `ChatTargets.contactedFirst`, Computer:
+    `renderer/forwardpick.js`), ohne neue Anfrage, nur ein Feld: `forwardTargets` mit `layout: "contacted"` liefert die
+    Abschnitte `contacted` (bis 8 Chats, in die man zuletzt selbst geschrieben bzw. angerufen hat) und `chats` (die übrigen
+    nach letzter Aktivität); Kontakte ohne Chat (`contacts`, `network`) nur mit Suche, als Abschnitte mit `searchOnly:
+    true` – ohne Suche fehlen sie, `searchHint: true` sagt dann, dass es sie gibt (Hinweis unter der Liste). „Neuer Chat“
+    und „In Chat teilen“ (Status, `for: "storyShare"`) fragen ohne `layout`. Ältere Handys überlesen das Feld – dann die
+    Abschnitte von Stufe 15 (Funktion `forwardContacted` in `phonecompat.js`)
   - Was das Handy nach dem Verbinden selbst schickt (`chats`, `calls`, `liveMap`, `sos`, `netLogins`), fragt der Computer
     nicht noch einmal an – nur, wenn es binnen 2,5 s ausbleibt bzw. die Oberfläche mitten in der Sitzung geladen wurde
     (`renderer/sessionpush.js`)

@@ -5,6 +5,7 @@ import eu.threedns.meshup.share.TargetGroup
 import eu.threedns.meshup.share.TargetSection
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * Was Handy und Computer über die Verknüpfung vereinbaren – ohne Android, damit es sich testen lässt.
@@ -240,13 +241,24 @@ import kotlinx.serialization.json.JsonObject
  *     („Anrufliste löschen“: alles bis zum jüngsten Eintrag). Nur die Liste, die Hinweise in den Chats bleiben; auch auf den
  *     anderen eigenen Geräten des Kontos. Danach wie sonst das Ereignis „calls“. Ältere Handys: kein Löschen (phonecompat.js,
  *     Funktion `callsDelete`).
+ * 38. Weiterleiten am Computer wie in der App mit „Zuletzt kontaktiert“ (share.ChatTargets.contactedFirst) – keine neue
+ *     Anfrage, nur ein Feld: „forwardTargets“ mit `layout: "contacted"` ([LAYOUT_CONTACTED]) liefert oben den Abschnitt
+ *     „contacted“ (bis 8 Chats, in die man selbst zuletzt geschrieben bzw. angerufen hat – ChatRepository.lastOwnPerChat,
+ *     MeshUp und Netze gemischt), darunter „chats“ (die übrigen Chats nach letzter Aktivität). MeshUp-Kontakte („contacts“)
+ *     und Kontakte im Netz („network“) ohne Chat gibt es nur mit Suche – als Abschnitte mit `searchOnly: true`; ohne Suche
+ *     fehlen sie, dafür trägt die Antwort `searchHint` (true: es gibt solche Ziele bzw. die Kontaktliste eines Netzes kommt
+ *     noch – der Computer zeigt dann wie die App „Kontakte ohne Chat … findest du über die Suche“). „forward“ mit `targets`,
+ *     „startTarget“ und „storyForward“ nehmen dieselben Ziele wie bisher. Ohne `layout` (ältere Computer und „Neuer Chat“,
+ *     der daraus nur die Netz-Abschnitte nimmt) und mit `for: "storyShare"` bleibt die Antwort genau wie in Stufe 15 bzw.
+ *     23. Ältere Handys überlesen das Feld und schicken die Abschnitte von Stufe 15 – der Computer schickt es erst ab dieser
+ *     Stufe (phonecompat.js, Funktion `forwardContacted`).
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 37
+    const val API_LEVEL = 38
     const val VERSION = 1
     const val CALLS = 1
 
@@ -322,6 +334,15 @@ internal object DesktopProtocol {
     /** `{t: "startTarget", target}` → `{chat}`. */
     const val START_TARGET = "startTarget"
 
+    /** Ab dieser Stufe: „forwardTargets“ mit `layout: "contacted"` – oben „Zuletzt kontaktiert“ wie in der App. */
+    const val CONTACTED_TARGETS_API = 38
+
+    /** Wert von `layout` an „forwardTargets“ (Stufe 38): Abschnitte wie ForwardScreen in der App. */
+    const val LAYOUT_CONTACTED = "contacted"
+
+    /** Will der Computer die Auswahl mit „Zuletzt kontaktiert“ (Stufe 38)? Ohne bzw. mit anderem `layout`: wie bisher. */
+    fun contactedLayout(request: JsonObject): Boolean = request.str("layout") == LAYOUT_CONTACTED
+
     /** Abschnitt einer Auswahl als Schlüssel für den Computer (er übersetzt selbst). */
     fun sectionKey(section: TargetSection): String = when (section) {
         TargetSection.RECENT -> "recent"
@@ -329,21 +350,33 @@ internal object DesktopProtocol {
         TargetSection.BROADCASTS -> "broadcasts"
         TargetSection.CONTACTS -> "contacts"
         TargetSection.NETWORK -> "network"
-        // Nur in der App (Zuletzt kontaktiert); der Computer bekommt die Abschnitte wie bisher.
-        TargetSection.CONTACTED -> "recent"
+        // Stufe 38 („Zuletzt kontaktiert“, „Weitere Chats“) – nur für Computer, die `layout: "contacted"` schicken.
+        TargetSection.CONTACTED -> "contacted"
         TargetSection.CHATS -> "chats"
     }
+
+    /** Abschnitte mit bestehenden Chats – deren Ziele brauchen keinen neuen Chat (`newChat` false). */
+    private val CHAT_SECTIONS = setOf(TargetSection.RECENT, TargetSection.CONTACTED, TargetSection.CHATS)
+
+    /**
+     * Stufe 38: Gibt es in der ungefilterten Auswahl [all] Ziele nur für die Suche (Kontakte ohne Chat) – oder kommt die
+     * Kontaktliste eines Netzes noch ([loading])? Dann zeigt der Computer ohne Suche den Hinweis wie die App.
+     */
+    fun searchHint(all: List<TargetGroup>, loading: String?): Boolean =
+        loading != null || all.any { it.searchOnly && it.targets.isNotEmpty() }
 
     /**
      * Antwort auf „forwardTargets“ (Stufe 15): die Abschnitte wie in der App (ChatTargets.forForward), je Ziel `id`,
      * `title`, `subtitle`, `avatarId` ([avatarId] meldet das Bild für „avatar“ an), `group`, `broadcast`, `netLabel`
      * (Plakette „über …“), `favorite` und `newChat` (noch kein Chat – er entsteht beim Weiterleiten). [loading] = Name des
-     * Netzes, dessen Kontaktliste gerade erst kommt.
+     * Netzes, dessen Kontaktliste gerade erst kommt. Stufe 38 (nur mit `layout: "contacted"`): Abschnitte nur für die
+     * Suche tragen `searchOnly: true`, die Antwort [searchHint] ([DesktopProtocol.searchHint]); null = Feld fehlt (wie
+     * bisher).
      */
-    fun forwardTargets(groups: List<TargetGroup>, avatarId: (String) -> String?, loading: String?): JsonObject = obj(
-        "sections" to JsonArray(
+    fun forwardTargets(groups: List<TargetGroup>, avatarId: (String) -> String?, loading: String?, searchHint: Boolean? = null): JsonObject {
+        val sections = JsonArray(
             groups.map { g ->
-                obj(
+                val section = obj(
                     "section" to sectionKey(g.section),
                     "network" to g.network,
                     "targets" to JsonArray(
@@ -357,15 +390,18 @@ internal object DesktopProtocol {
                                 "broadcast" to t.broadcast,
                                 "netLabel" to t.network,
                                 "favorite" to t.favorite,
-                                "newChat" to (g.section != TargetSection.RECENT),
+                                "newChat" to (g.section !in CHAT_SECTIONS),
                             )
                         },
                     ),
                 )
+                // Nur, wenn gesetzt – die Antwort für ältere Computer bleibt Feld für Feld wie in Stufe 15.
+                if (g.searchOnly) JsonObject(section + ("searchOnly" to JsonPrimitive(true))) else section
             },
-        ),
-        "loading" to loading,
-    )
+        )
+        val json = obj("sections" to sections, "loading" to loading)
+        return if (searchHint == null) json else JsonObject(json + ("searchHint" to JsonPrimitive(searchHint)))
+    }
 
     /**
      * Was „forward“ mit `targets` (Stufe 15) wirklich bekommt: nur, was die Auswahl auch anbietet ([offered], wie in der

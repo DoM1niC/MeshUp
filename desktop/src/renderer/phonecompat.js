@@ -156,6 +156,13 @@
  *      „stickerCreate“; netCaps.thread an Netz-Chats. Ältere Handys: keine Thread-Aktionen, alles in einer Timeline
  *  37  Anrufliste löschen wie in der App: „callsDelete“ {ids} bzw. {all: true} → {deleted} (nur die Liste, die Hinweise in den
  *      Chats bleiben; auch auf den anderen eigenen Geräten), danach Ereignis „calls“. Ältere Handys: kein Löschen
+ *  38  Weiterleiten wie in der App mit „Zuletzt kontaktiert“ (forwardpick.js) – keine neue Anfrage, nur ein Feld:
+ *      „forwardTargets“ mit layout: 'contacted' liefert oben section contacted (bis 8 Chats, in die man zuletzt selbst
+ *      geschrieben bzw. angerufen hat), darunter chats (die übrigen nach letzter Aktivität); Kontakte ohne Chat (contacts,
+ *      network) nur beim Suchen, mit searchOnly: true – ohne Suche fehlen sie, dafür searchHint (Hinweis „findest du über
+ *      die Suche“). „forward“ mit targets wie bisher. Ohne layout (ältere Computer, „Neuer Chat“) und mit for: storyShare
+ *      bleibt die Antwort wie in Stufe 15 bzw. 23. Ältere Handys überlesen das Feld – dann wie bisher die Abschnitte von
+ *      Stufe 15
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -165,7 +172,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 37;
+  const API_LEVEL = 38;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -298,6 +305,8 @@
     threads: 36,
     // Anrufliste löschen: einzelne Einträge (Rechtsklick) und „Anrufliste löschen“ im Menü der Liste.
     callsDelete: 37,
+    // Weiterleiten mit „Zuletzt kontaktiert“, Kontakte ohne Chat nur beim Suchen: layout an „forwardTargets“ (nur ein Feld).
+    forwardContacted: 38,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

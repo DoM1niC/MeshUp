@@ -389,8 +389,13 @@ internal class DesktopApi(
         // Stufe 15: Auswahl für „Weiterleiten an …“ wie in der App (Chats, Kontakte ohne Chat, „Über WhatsApp“).
         "forwardTargets" -> {
             // Stufe 23: `for: "storyShare"` – die Ziele für „In Chat teilen“ (keine Netz-Chats, keine Pseudonyme).
-            val picker = forwardPicker(request.str("query").orEmpty().take(MAX_TARGET_QUERY), storyShare = request.str("for") == DesktopStories.SHARE)
-            DesktopProtocol.forwardTargets(picker.groups, session::register, picker.loading)
+            // Stufe 38: `layout: "contacted"` – oben „Zuletzt kontaktiert“, Kontakte ohne Chat nur beim Suchen (wie die App).
+            val picker = forwardPicker(
+                request.str("query").orEmpty().take(MAX_TARGET_QUERY),
+                storyShare = request.str("for") == DesktopStories.SHARE,
+                contacted = DesktopProtocol.contactedLayout(request),
+            )
+            DesktopProtocol.forwardTargets(picker.groups, session::register, picker.loading, picker.searchHint)
         }
         // Stufe 17: „Neuer Chat“ am Computer mit einem Ziel dieser Auswahl – auch Kontakte im Netz ohne Chat.
         DesktopProtocol.START_TARGET -> startTarget(request)
@@ -528,14 +533,19 @@ internal class DesktopApi(
         else -> fail(R.string.desktop_error_unknown_request)
     }
 
-    /** Auswahl für „Weiterleiten an …“: [groups] gefiltert nach der Suche, [all] ungefiltert, [loading] wie im Protokoll. */
-    private class ForwardPicker(val groups: List<TargetGroup>, val all: List<ChatTarget>, val loading: String?)
+    /**
+     * Auswahl für „Weiterleiten an …“: [groups] gefiltert nach der Suche, [all] ungefiltert, [loading] wie im Protokoll,
+     * [searchHint] nur mit „Zuletzt kontaktiert“ (Stufe 38, sonst null – das Feld fehlt dann).
+     */
+    private class ForwardPicker(val groups: List<TargetGroup>, val all: List<ChatTarget>, val loading: String?, val searchHint: Boolean? = null)
 
     /**
-     * Wie ForwardScreen in der App: ChatTargets.forForward mit dem Netz-Teil (Kontaktliste der Bridge, NetContactBook). Mit
-     * [storyShare] wie StoryShareScreen: ChatTargets.forStoryShare – nur Chats mit dem eigenen Konto, ohne Netz.
+     * Wie die Auswahl der App vor „Zuletzt kontaktiert“: ChatTargets.forForward mit dem Netz-Teil (Kontaktliste der Bridge,
+     * NetContactBook). Mit [contacted] (Stufe 38) wie ForwardScreen heute: oben die Chats, in die man zuletzt selbst
+     * geschrieben hat, Kontakte ohne Chat nur beim Suchen – dieselben Ziele, nur anders geordnet. Mit [storyShare] wie
+     * StoryShareScreen: ChatTargets.forStoryShare – nur Chats mit dem eigenen Konto, ohne Netz.
      */
-    private suspend fun forwardPicker(query: String, storyShare: Boolean = false): ForwardPicker {
+    private suspend fun forwardPicker(query: String, storyShare: Boolean = false, contacted: Boolean = false): ForwardPicker {
         val chats = repo.chatList().first()
         val contacts = repo.savedContacts().first()
         val groupLabel = Strings.get(R.string.chat_group)
@@ -548,6 +558,11 @@ internal class DesktopApi(
             return ForwardPicker(groups, all.flatMap { it.targets }, null)
         }
         val (net, loading) = netPicks()
+        if (contacted) {
+            // Ohne Suche lässt ChatTargets.filter die Abschnitte nur für die Suche weg – der Computer zeigt dafür den Hinweis.
+            val all = ChatTargets.forForward(chats, contacts, "", groupLabel, titleOf, broadcastLabel, net, lastOwn = repo.lastOwnPerChat())
+            return ForwardPicker(ChatTargets.filter(all, query), all.flatMap { it.targets }, loading, DesktopProtocol.searchHint(all, loading))
+        }
         val all = ChatTargets.forForward(chats, contacts, "", groupLabel, titleOf, broadcastLabel, net)
         val groups = if (query.isBlank()) all else ChatTargets.forForward(chats, contacts, query, groupLabel, titleOf, broadcastLabel, net)
         return ForwardPicker(groups, all.flatMap { it.targets }, loading)

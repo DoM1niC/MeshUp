@@ -1342,7 +1342,8 @@ async function showContacts() {
 /**
  * Kontakte im Netz (WhatsApp …) für „Neuer Chat“ – dieselbe Auswahl wie beim Weiterleiten (Stufe 15, „forwardTargets“,
  * nur die Abschnitte der Netze: Einzelchats und Kontakte ohne Chat). Gesucht wird auf dem Handy (Namen und Nummern);
- * kommt die Kontaktliste des Netzes noch, kurz darauf noch einmal.
+ * kommt die Kontaktliste des Netzes noch, kurz darauf noch einmal. Bewusst ohne layout (Stufe 38): Mit „Zuletzt
+ * kontaktiert“ kämen die Kontakte im Netz nur beim Suchen – hier stehen sie auch ohne Suche.
  */
 const NT = { asked: 0, timer: 0, typing: 0 };
 

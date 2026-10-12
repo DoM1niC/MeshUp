@@ -292,7 +292,9 @@ Bridge-Link 1.3 (Feature `rich.v1`, P7). Was die App aus einem Netz bekommt, sie
 - **Senden an … und Weiterleiten** (in der App): oben „Zuletzt kontaktiert“ – bis 8 Chats, in die man selbst zuletzt
   geschrieben bzw. angerufen hat, MeshUp und Netze gemischt (Chats, in denen nur andere schreiben, rücken so nicht nach
   oben) –, darunter „Weitere Chats“ nach letzter Aktivität. Kontakte ohne Chat (MeshUp und Netze) erscheinen nur beim
-  Suchen; ein Hinweis unter der Liste sagt das. Der Computer bekommt die Auswahl wie bisher (Stufe 15). Beim Suchen
+  Suchen; ein Hinweis unter der Liste sagt das. **Am Computer und im Browser** dasselbe beim Weiterleiten von Nachrichten
+  und Status ab Stufe 38 (`forwardTargets` mit `layout: "contacted"`, `renderer/forwardpick.js`); mit älterem Handy die
+  Abschnitte von Stufe 15, „Neuer Chat“ am Computer fragt weiter ohne `layout`. Beim Suchen
   stehen Netz-Einzelchats und die Kontaktliste der
   Bridge (für die Auswahl zehn Minuten im Speicher, `NetContactBook`) im Abschnitt „Über WhatsApp“ – mit Profilbild,
   Nummer und Plakette, nichts doppelt; die Suche findet Namen und Nummern („0170 123“ findet „+49 170 1234567“). Ein
@@ -416,6 +418,12 @@ Dauer darunter, auch für Anrufe aus WhatsApp. Ebenfalls ohne neue Stufe: Teilne
 `key` und `avatarId` (das Handy holt fehlende Bilder der ersten 64 und wartet höchstens zwei Sekunden darauf), eingegangene
 Nachrichten in Gruppen und Netz-Gruppen mit `senderAvatarId` – der Computer zeigt das Bild am Absender auch ohne
 Einzelchat mit ihm.
+Stufe 38: „Weiterleiten an …“ am Computer wie die App heute – `forwardTargets` mit `layout: "contacted"` liefert oben
+„Zuletzt kontaktiert“ (`contacted`: bis 8 Chats, in die man selbst zuletzt geschrieben bzw. angerufen hat), darunter
+„Weitere Chats“ (`chats`, nach letzter Aktivität); MeshUp-Kontakte und Kontakte im Netz ohne Chat kommen nur mit Suche
+(Abschnitte mit `searchOnly: true`), ohne Suche sagt `searchHint`, dass es sie gibt – der Computer zeigt dann den Hinweis
+„Kontakte ohne Chat – in MeshUp und in deinen Netzen – findest du über die Suche“. Ohne `layout` (ältere Computer,
+„Neuer Chat“) bleibt die Antwort wie in Stufe 15.
 
 ## Was noch fehlt
 

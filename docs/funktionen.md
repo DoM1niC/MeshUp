@@ -144,7 +144,10 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   Chatliste, Benachrichtigung und Suche –, kleine selbst geschickte auch. Ältere Versionen bekommen
   den Kontakt bzw. Termin als lesbaren Text
 - **Weiterleiten** von Texten, Fotos, Sprachnachrichten, Standorten, Kontakten, Terminen und großen Dateien an
-  mehrere Chats („Weitergeleitet"); Dateien gehen als dasselbe P2P-Manifest weiter
+  mehrere Chats („Weitergeleitet"); Dateien gehen als dasselbe P2P-Manifest weiter. Die Auswahl (auch beim Teilen)
+  zeigt oben „Zuletzt kontaktiert“ – die Chats, in die man selbst zuletzt geschrieben bzw. angerufen hat –, darunter
+  „Weitere Chats“; Kontakte ohne Chat (MeshUp und Netze) findet die Suche. Am Computer und im Browser genauso
+  (Handy ab Stufe 38)
 - **Suche** im Chat (mit Treffer-Navigation) und über alle Chats
 - **Markierte Nachrichten** (Stern, nur auf dem eigenen Gerät): im Nachrichtenmenü markieren
   oder die Markierung entfernen, kleiner Stern an der Blase; Übersicht „Markierte Nachrichten"
