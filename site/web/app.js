@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+f7e0c57d – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+90a05fdc – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -3218,7 +3218,7 @@
         if (typeof module === "object" && module.exports) module.exports = api;
         else root.MeshPhoneCompat = api;
       })(globalThis, () => {
-        const API_LEVEL = 37;
+        const API_LEVEL = 38;
         const NEEDED = 3;
         const UPDATE_URL = "https://git.3dns.eu/dom1nic/meshup/releases/tag/nightly";
         const LEVEL_2 = "around upload sendMedia sendVoice poll vote edit delete forward retry info votes reactors typing chatSet clearChat deleteChat chatInfo contacts startChat block createGroup group fileInfo fileChunk download search stories storyMedia storySeen storyReply storyPost storyDelete storyViews";
@@ -3340,7 +3340,9 @@
           // Threads wie Element (Matrix m.thread): Thread-Ansicht, Zusammenfassung unter der Wurzel, Liste „Threads“ rechts.
           threads: 36,
           // Anrufliste löschen: einzelne Einträge (Rechtsklick) und „Anrufliste löschen“ im Menü der Liste.
-          callsDelete: 37
+          callsDelete: 37,
+          // Weiterleiten mit „Zuletzt kontaktiert“, Kontakte ohne Chat nur beim Suchen: layout an „forwardTargets“ (nur ein Feld).
+          forwardContacted: 38
         });
         function levelOf(hello) {
           const api = Number(hello?.api);
@@ -5928,7 +5930,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+f7e0c57d" : "dev";
+  var VERSION = true ? "0.1.0+90a05fdc" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -6420,6 +6422,9 @@
     forward: 'Forward',
     forward_partial: 'Forwarded {sent}, {skipped} not possible',
     forward_recent: 'Recent chats',
+    forward_contacted: 'Recently contacted',
+    forward_chats: 'More chats',
+    forward_search_hint: 'Contacts without a chat – in MeshUp and your networks – are found via search.',
     forward_groups: 'Groups',
     forward_broadcasts: 'Broadcast lists',
     forward_contacts: 'Contacts',
@@ -7429,6 +7434,9 @@
     forward: 'Weiterleiten',
     forward_partial: '{sent} weitergeleitet, {skipped} nicht möglich',
     forward_recent: 'Zuletzt',
+    forward_contacted: 'Zuletzt kontaktiert',
+    forward_chats: 'Weitere Chats',
+    forward_search_hint: 'Kontakte ohne Chat – in MeshUp und in deinen Netzen – findest du über die Suche.',
     forward_groups: 'Gruppen',
     forward_broadcasts: 'Broadcast-Listen',
     forward_contacts: 'Kontakte',
@@ -8742,6 +8750,13 @@
  *      „stickerCreate“; netCaps.thread an Netz-Chats. Ältere Handys: keine Thread-Aktionen, alles in einer Timeline
  *  37  Anrufliste löschen wie in der App: „callsDelete“ {ids} bzw. {all: true} → {deleted} (nur die Liste, die Hinweise in den
  *      Chats bleiben; auch auf den anderen eigenen Geräten), danach Ereignis „calls“. Ältere Handys: kein Löschen
+ *  38  Weiterleiten wie in der App mit „Zuletzt kontaktiert“ (forwardpick.js) – keine neue Anfrage, nur ein Feld:
+ *      „forwardTargets“ mit layout: 'contacted' liefert oben section contacted (bis 8 Chats, in die man zuletzt selbst
+ *      geschrieben bzw. angerufen hat), darunter chats (die übrigen nach letzter Aktivität); Kontakte ohne Chat (contacts,
+ *      network) nur beim Suchen, mit searchOnly: true – ohne Suche fehlen sie, dafür searchHint (Hinweis „findest du über
+ *      die Suche“). „forward“ mit targets wie bisher. Ohne layout (ältere Computer, „Neuer Chat“) und mit for: storyShare
+ *      bleibt die Antwort wie in Stufe 15 bzw. 23. Ältere Handys überlesen das Feld – dann wie bisher die Abschnitte von
+ *      Stufe 15
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -8751,7 +8766,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 37;
+  const API_LEVEL = 38;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -8884,6 +8899,8 @@
     threads: 36,
     // Anrufliste löschen: einzelne Einträge (Rechtsklick) und „Anrufliste löschen“ im Menü der Liste.
     callsDelete: 37,
+    // Weiterleiten mit „Zuletzt kontaktiert“, Kontakte ohne Chat nur beim Suchen: layout an „forwardTargets“ (nur ein Feld).
+    forwardContacted: 38,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */
@@ -16021,6 +16038,61 @@ function startMusicLoop() {
 }
 
 
+// ---- src/renderer/forwardpick.js ----
+'use strict';
+
+/*
+ * Auswahl „Weiterleiten an …“ (forwardDialog in actions.js) ab Stufe 38 wie in der App (ForwardScreen,
+ * ChatTargets.contactedFirst): oben „Zuletzt kontaktiert“ (Chats, in die man zuletzt selbst geschrieben bzw. angerufen hat),
+ * darunter „Weitere Chats“ nach letzter Aktivität. Kontakte ohne Chat – MeshUp-Kontakte und Kontakte im Netz – stehen nur
+ * beim Suchen da (Abschnitte mit searchOnly); ohne Suche sagt ein Hinweis unter der Liste, dass die Suche sie findet.
+ *
+ * Das Handy ordnet und sucht („forwardTargets“ mit layout: 'contacted'); hier steht nur, was der Computer fragt und was er
+ * davon zeigt. „Neuer Chat“ (panels.js, loadNetTargets) fragt weiter ohne layout – er braucht die Netz-Abschnitte von
+ * Stufe 15 mit allen Kontakten im Netz.
+ *
+ * Läuft in der Oberfläche (window.MeshForwardPick) und unter Node (test/forwardpick.test.js).
+ */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.MeshForwardPick = api;
+})(globalThis, () => {
+  /** Wert von layout an „forwardTargets“ (DesktopProtocol.LAYOUT_CONTACTED). */
+  const LAYOUT = 'contacted';
+
+  /**
+   * Anfrage „forwardTargets“: query wie bisher, for (etwa 'storyShare', Stufe 23) nur wenn gesetzt, layout nur mit
+   * contacted – also nur, wenn das Handy Stufe 38 kann und die Auswahl keine eigene Art hat (for).
+   */
+  function request(query, { targetsFor = null, contacted = false } = {}) {
+    const r = { query: String(query ?? '') };
+    if (targetsFor) r.for = targetsFor;
+    else if (contacted) r.layout = LAYOUT;
+    return r;
+  }
+
+  /**
+   * Was die Liste zeigt – aus der Antwort r des Handys und der Suche query:
+   *  - sections: ohne Suche ohne die Abschnitte nur für die Suche (searchOnly), leere fallen weg
+   *  - hint: „Kontakte ohne Chat … findest du über die Suche“ – nur mit contacted, ohne Suche und wenn das Handy solche Ziele
+   *    kennt (searchHint) bzw. sie mitschickt
+   *  - loading: Netz, dessen Kontaktliste noch kommt – mit contacted nur beim Suchen (wie die App), sonst wie bisher
+   */
+  function view(r, query, contacted) {
+    const searching = String(query ?? '').trim() !== '';
+    const all = Array.isArray(r?.sections) ? r.sections : [];
+    const sections = all.filter((sec) => (searching || !contacted || !sec.searchOnly) && (sec.targets || []).length > 0);
+    const hidden = all.some((sec) => sec.searchOnly && (sec.targets || []).length > 0);
+    const hint = !!contacted && !searching && (r?.searchHint === true || hidden);
+    const loading = r?.loading && (searching || !contacted) ? r.loading : null;
+    return { sections, hint, loading };
+  }
+
+  return Object.freeze({ LAYOUT, request, view });
+});
+
+
 // ---- src/renderer/actions.js ----
 'use strict';
 /* global floatTop, api, S, h, icon, t, toast, errorText, closeFloating, placeNear, dialog, KIND, STATUS, fmtTime, avatar, renderComposer, renderMessages,
@@ -16028,7 +16100,7 @@ function startMusicLoop() {
    lockTitle, openPanel, closePanel, panelHead, sameDay, isYesterday, fmtDayMonth, fmtFull, plainText, emojiCount, bigEmojiEl, bubbleEl, tickIcon,
    fmtShort, metaEl, currentChat, avatarKind, MeshDelivery, cardEl, openCard, saveCard, netBadge, MeshNetCaps, MeshMentions, setFieldMentions, editMentionsOf,
    MeshStoryMedia, messageStatus, isSticker, canCutOut, cutOutPhoto, stickerEl, MeshLazy, MeshStickerPanel, msgById, threadActionFor,
-   threadParams, threadRootNow */
+   threadParams, threadRootNow, MeshForwardPick */
 
 /*
  * Was man mit einer Nachricht tun kann (Menü per Rechtsklick oder ⌄): antworten, reagieren,
@@ -16204,15 +16276,20 @@ function deleteDialog(m, ids = [m.id]) {
  * Weiterleiten an einen oder mehrere Chats (wie in der App mit „Weitergeleitet“). Ab Stufe 15 wie in der App auch an
  * Kontakte ohne Chat: Die Auswahl kommt dann vom Handy („forwardTargets“ – Zuletzt, Kontakte und „Über WhatsApp“ mit den
  * Kontakten des Netzes, Favoriten oben; die Suche nach Namen und Nummern läuft dort), und wer noch keinen Chat hat,
- * bekommt ihn beim Weiterleiten. Ältere Handys: wie bisher nur die Chats aus der Chatliste.
+ * bekommt ihn beim Weiterleiten. Ab Stufe 38 wie die App heute (forwardpick.js): oben „Zuletzt kontaktiert“, darunter
+ * „Weitere Chats“, Kontakte ohne Chat nur beim Suchen, sonst ein Hinweis unter der Liste. Ältere Handys: wie bisher nur
+ * die Chats aus der Chatliste.
  *
  * Für Status (Stufe 23, storyTargetsDialog) mit [opts]: title, note (Hinweis über der Liste), targetsFor (an
- * „forwardTargets“ als for), send(targets) → Antwort wie „forward“ und done(r) → Meldung. Liefert das Overlay.
+ * „forwardTargets“ als for – dann ohne „Zuletzt kontaktiert“), send(targets) → Antwort wie „forward“ und done(r) →
+ * Meldung. Liefert das Overlay.
  */
 function forwardDialog(messages, opts = {}) {
   const chosen = new Map(); // ID → Titel (bleibt, auch wenn die Suche das Ziel gerade ausblendet)
   let query = '';
   let rich = !!opts.send || canUse('forwardContacts');
+  // Stufe 38: „Zuletzt kontaktiert“ – nicht für eine eigene Auswahl (for: storyShare, Stufe 23).
+  const contacted = !opts.targetsFor && canUse('forwardContacted');
   let picked = null; // Antwort von „forwardTargets“
   let asked = 0;
   let searchTimer = null;
@@ -16280,11 +16357,12 @@ function forwardDialog(messages, opts = {}) {
     return t(`forward_${sec.section}`);
   }
 
-  /** Ab Stufe 15: die Abschnitte vom Handy. */
+  /** Ab Stufe 15: die Abschnitte vom Handy (ab Stufe 38 ohne Suche ohne die Kontakte ohne Chat, dafür der Hinweis). */
   function targetRows() {
     if (!picked) return [h('div', { class: 'empty-list' }, h('div', { class: 'spinner center' }))];
+    const shown = MeshForwardPick.view(picked, query, contacted);
     const rows = [];
-    for (const sec of picked.sections || []) {
+    for (const sec of shown.sections) {
       rows.push(h('div', { class: 'list-label pick-section' }, sectionLabel(sec)));
       for (const tg of sec.targets || []) {
         // Im Abschnitt des Netzes sagt die Überschrift „Über WhatsApp“, sonst die Plakette an der Zeile.
@@ -16293,12 +16371,14 @@ function forwardDialog(messages, opts = {}) {
         rows.push(row(tg.id, tg.title, tg.subtitle, avatar(tg.avatarId ?? null, 40, tg.title, tg.id, kind), badge));
       }
     }
-    if (picked.loading) {
-      const last = (picked.sections || []).at(-1);
-      if (!(last?.section === 'network' && last.network === picked.loading)) rows.push(h('div', { class: 'list-label pick-section' }, t('forward_via', { name: picked.loading })));
+    if (shown.loading) {
+      const last = shown.sections.at(-1);
+      if (!(last?.section === 'network' && last.network === shown.loading)) rows.push(h('div', { class: 'list-label pick-section' }, t('forward_via', { name: shown.loading })));
       rows.push(h('div', { class: 'pick-loading' }, h('div', { class: 'spinner small' }), h('span', {}, t('forward_contacts_loading'))));
     }
-    if (!rows.length) rows.push(h('div', { class: 'empty-list' }, query ? t('forward_no_results', { query }) : t('forward_empty')));
+    // Noch keine Chats, aber Kontakte für die Suche: nur der Hinweis („Noch keine Chats oder Kontakte“ stimmte nicht).
+    if (shown.hint) rows.push(h('p', { class: 'pick-search-hint' }, t('forward_search_hint')));
+    else if (!rows.length) rows.push(h('div', { class: 'empty-list' }, query ? t('forward_no_results', { query }) : t('forward_empty')));
     return rows;
   }
 
@@ -16315,11 +16395,12 @@ function forwardDialog(messages, opts = {}) {
     const mine = ++asked;
     clearTimeout(pollTimer);
     try {
-      const r = await api.rpc('forwardTargets', opts.targetsFor ? { query, for: opts.targetsFor } : { query });
+      const r = await api.rpc('forwardTargets', MeshForwardPick.request(query, { targetsFor: opts.targetsFor, contacted }));
       if (mine !== asked || !overlay.isConnected) return;
       picked = r;
       render();
-      if (r.loading) pollTimer = setTimeout(load, 1500);
+      // Ab Stufe 38 ohne Suche nicht nachfragen: Die Kontakte im Netz zeigt die Liste erst beim Suchen (das fragt neu).
+      if (r.loading && (query || !contacted)) pollTimer = setTimeout(load, 1500);
     } catch (e) {
       if (mine !== asked || !overlay.isConnected) return;
       // Status (Stufe 23): ohne die Auswahl vom Handy geht es nicht.
@@ -18471,7 +18552,8 @@ async function showContacts() {
 /**
  * Kontakte im Netz (WhatsApp …) für „Neuer Chat“ – dieselbe Auswahl wie beim Weiterleiten (Stufe 15, „forwardTargets“,
  * nur die Abschnitte der Netze: Einzelchats und Kontakte ohne Chat). Gesucht wird auf dem Handy (Namen und Nummern);
- * kommt die Kontaktliste des Netzes noch, kurz darauf noch einmal.
+ * kommt die Kontaktliste des Netzes noch, kurz darauf noch einmal. Bewusst ohne layout (Stufe 38): Mit „Zuletzt
+ * kontaktiert“ kämen die Kontakte im Netz nur beim Suchen – hier stehen sie auch ohne Suche.
  */
 const NT = { asked: 0, timer: 0, typing: 0 };
 

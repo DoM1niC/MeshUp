@@ -6309,6 +6309,15 @@ button.member-row:hover {
   font-size: 13px;
 }
 
+/* Ab Stufe 38 unter der Liste wie in der App: Kontakte ohne Chat findet die Suche; stärker als „.dialog p“ */
+.dialog .pick-search-hint {
+  margin: 0;
+  padding: 12px;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
 .send.busy .icon {
   display: none;
 }
