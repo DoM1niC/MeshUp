@@ -32,10 +32,14 @@ data class ChatTarget(
 )
 
 /** Abschnitte einer Chat-Auswahl; [NETWORK] = „Über WhatsApp“ (Einzelchats und Kontakte eines Netzes). */
-enum class TargetSection { RECENT, GROUPS, BROADCASTS, CONTACTS, NETWORK }
+/** CONTACTED („Zuletzt kontaktiert“) und CHATS („Weitere Chats“) nur mit [ChatTargets.contactedFirst]. */
+enum class TargetSection { RECENT, GROUPS, BROADCASTS, CONTACTS, NETWORK, CONTACTED, CHATS }
 
-/** [network] = Name des Netzes bei [TargetSection.NETWORK]. */
-data class TargetGroup(val section: TargetSection, val targets: List<ChatTarget>, val network: String? = null)
+/**
+ * [network] = Name des Netzes bei [TargetSection.NETWORK]. [searchOnly]: nur beim Suchen zu sehen (Kontakte ohne Chat,
+ * wenn oben „Zuletzt kontaktiert“ steht) – die Auswahl kennt sie trotzdem.
+ */
+data class TargetGroup(val section: TargetSection, val targets: List<ChatTarget>, val network: String? = null, val searchOnly: Boolean = false)
 
 /** Ein Kontakt im Netz (Kontaktliste der Bridge bzw. ext_contacts) – Ziel, auch wenn es noch keinen Chat gibt. */
 data class NetPerson(
@@ -115,6 +119,7 @@ object ChatTargets {
         broadcastLabel: String = groupLabel,
         net: NetPicks = NetPicks.NONE,
         includeLocked: Boolean = false,
+        lastOwn: Map<String, Long>? = null,
     ): List<TargetGroup> {
         val byKey = contacts.associateBy { it.key }
         val blocked = contacts.filter { it.blocked }.mapTo(HashSet()) { it.key }
@@ -130,6 +135,10 @@ object ChatTargets {
             }
         }
         val target = { row: ChatListRow -> targetOf(row, groupLabel, broadcastLabel, titleOf, net) { byKey[it]?.about.orEmpty() } }
+        if (lastOwn != null) {
+            val savedPeople = contacts.filter { it.saved && !it.blocked && it.key !in net.bridges && it.key !in locked }
+            return contactedFirst(rows, lastOwn, recentLimit, target, savedPeople, chats, net).built(query)
+        }
         val recentRows = rows.filter { it.conversation.lastMessageId != null }
             .sortedByDescending { it.conversation.lastActivity }
             .take(recentLimit)
@@ -170,8 +179,18 @@ object ChatTargets {
         broadcastLabel: String = groupLabel,
         net: NetPicks = NetPicks.NONE,
         includeLocked: Boolean = false,
+        lastOwn: Map<String, Long>? = null,
     ): List<TargetGroup> {
         val locked = lockedIds(chats, includeLocked)
+        if (lastOwn != null) {
+            val rows = chats.filter { row ->
+                row.conversation.id !in locked &&
+                    ((row.conversation.type != ConversationType.GROUP && row.conversation.type != ConversationType.NETWORK) || row.conversation.active)
+            }
+            val people = savedContacts.filter { !it.blocked && it.key !in net.bridges && it.key !in locked }
+            val target = { row: ChatListRow -> targetOf(row, groupLabel, broadcastLabel, titleOf, net) { "" } }
+            return contactedFirst(rows, lastOwn, RECENT_LIMIT, target, people, chats, net).built(query)
+        }
         val recent = chats
             .filter { it.conversation.id !in locked }
             .filter { (it.conversation.type != ConversationType.GROUP && it.conversation.type != ConversationType.NETWORK) || it.conversation.active }
@@ -222,6 +241,37 @@ object ChatTargets {
     /** Gesperrte Chats unter [chats], die nicht in die Auswahl dürfen; leer mit [includeLocked] (gerade entsperrt). */
     private fun lockedIds(chats: List<ChatListRow>, includeLocked: Boolean): Set<String> =
         if (includeLocked) emptySet() else chats.filter { it.conversation.locked }.mapTo(HashSet()) { it.conversation.id }
+
+    /**
+     * „Zuletzt kontaktiert“ (Teilen und Weiterleiten in der App): oben bis [limit] Chats, in die man selbst zuletzt
+     * geschrieben bzw. angerufen hat ([lastOwn], neueste zuerst) – MeshUp und Netze gemischt; Chats, in denen nur andere
+     * schreiben, rücken so nicht nach oben. Darunter alle übrigen Chats nach letzter Aktivität. MeshUp-Kontakte ([people])
+     * und Kontakte im Netz ohne Chat stehen nur beim Suchen da ([TargetGroup.searchOnly]).
+     */
+    internal fun contactedFirst(
+        rows: List<ChatListRow>,
+        lastOwn: Map<String, Long>,
+        limit: Int,
+        target: (ChatListRow) -> ChatTarget,
+        people: List<ContactEntity>,
+        chats: List<ChatListRow>,
+        net: NetPicks,
+    ): List<TargetGroup> {
+        val recent = rows.filter { lastOwn[it.conversation.id] != null }
+            .sortedByDescending { lastOwn[it.conversation.id] }
+            .take(limit)
+        val recentIds = recent.mapTo(HashSet()) { it.conversation.id }
+        val others = rows.filter { it.conversation.id !in recentIds }.sortedByDescending { it.conversation.lastActivity }
+        val chatIds = rows.mapTo(HashSet()) { it.conversation.id }
+        val contactsWithoutChat = people.filter { it.key !in chatIds }
+            .map { ChatTarget(it.key, it.displayName(), it.about, it.avatarPath, group = false) }
+            .sortedBy { it.title.lowercase() }
+        return listOf(
+            TargetGroup(TargetSection.CONTACTED, recent.map(target)),
+            TargetGroup(TargetSection.CHATS, others.map(target)),
+            TargetGroup(TargetSection.CONTACTS, contactsWithoutChat, searchOnly = true),
+        ) + networkSections(netPeopleWithoutChat(chats, net)).map { it.copy(searchOnly = true) }
+    }
 
     /** Gibt es unter [chats] gesperrte, die die Auswahl gerade weglässt? Dann bietet sie „Gesperrte Chats zeigen“ an. */
     fun hasLocked(chats: List<ChatListRow>): Boolean = chats.any { it.conversation.locked }
@@ -332,9 +382,20 @@ object ChatTargets {
      */
     fun filter(groups: List<TargetGroup>, query: String): List<TargetGroup> = groups.filtered(query)
 
+    /**
+     * Zusammenstellung mit [query]: ohne Suche bleiben die Abschnitte nur für die Suche ([TargetGroup.searchOnly]) dabei –
+     * die Auswahl filtert bei jedem Tastendruck daraus ([filter]), ohne Suche zeigt sie sie nicht.
+     */
+    private fun List<TargetGroup>.built(query: String): List<TargetGroup> =
+        if (query.isBlank()) filter { it.targets.isNotEmpty() } else filtered(query)
+
     private fun List<TargetGroup>.filtered(query: String): List<TargetGroup> {
         val q = query.trim()
-        return map { g -> if (q.isEmpty()) g else g.copy(targets = g.targets.filter { it.title.contains(q, ignoreCase = true) || phoneMatches(q, it.phones) }) }
-            .filter { it.targets.isNotEmpty() }
+        return mapNotNull { g ->
+            when {
+                q.isEmpty() -> g.takeUnless { it.searchOnly }
+                else -> g.copy(targets = g.targets.filter { it.title.contains(q, ignoreCase = true) || phoneMatches(q, it.phones) })
+            }
+        }.filter { it.targets.isNotEmpty() }
     }
 }

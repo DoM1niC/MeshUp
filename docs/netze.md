@@ -289,7 +289,11 @@ Bridge-Link 1.3 (Feature `rich.v1`, P7). Was die App aus einem Netz bekommt, sie
   Telefonnummer und ohne Kennung, etwa Discord und LinkedIn –, bekommen keinen Chip. Beim Anrufen dasselbe mit den
   anrufbaren Netz-Chats. Der Chat steht sofort da, `NetChat` ergänzt ihn. **Am Computer und im Browser** dieselbe Leiste
   unten in „Neuer Chat“ (`contactletters.js`, gleiche Regeln), ohne Änderung am Handy (Stufe 15/17).
-- **Senden an … und Weiterleiten:** Netz-Gruppen stehen bei den Gruppen, Netz-Einzelchats und die Kontaktliste der
+- **Senden an … und Weiterleiten** (in der App): oben „Zuletzt kontaktiert“ – bis 8 Chats, in die man selbst zuletzt
+  geschrieben bzw. angerufen hat, MeshUp und Netze gemischt (Chats, in denen nur andere schreiben, rücken so nicht nach
+  oben) –, darunter „Weitere Chats“ nach letzter Aktivität. Kontakte ohne Chat (MeshUp und Netze) erscheinen nur beim
+  Suchen; ein Hinweis unter der Liste sagt das. Der Computer bekommt die Auswahl wie bisher (Stufe 15). Beim Suchen
+  stehen Netz-Einzelchats und die Kontaktliste der
   Bridge (für die Auswahl zehn Minuten im Speicher, `NetContactBook`) im Abschnitt „Über WhatsApp“ – mit Profilbild,
   Nummer und Plakette, nichts doppelt; die Suche findet Namen und Nummern („0170 123“ findet „+49 170 1234567“). Ein
   Kontakt ohne Chat bekommt ihn beim Senden über `create_dm` (mehrere gleichzeitig, aus der Auswahl höchstens 15 s statt

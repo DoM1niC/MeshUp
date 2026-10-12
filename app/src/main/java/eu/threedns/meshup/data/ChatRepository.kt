@@ -275,6 +275,9 @@ class ChatRepository(
     fun adminGroups(): Flow<List<ConversationEntity>> = conversations.observeAdminGroups(myKey)
     fun contact(key: String): Flow<ContactEntity?> = contacts.observe(key)
     fun savedContacts(): Flow<List<ContactEntity>> = contacts.observeSaved()
+
+    /** Chat → Zeit der letzten eigenen Nachricht („Zuletzt kontaktiert“ beim Teilen und Weiterleiten). */
+    suspend fun lastOwnPerChat(): Map<String, Long> = messages.lastOwnPerChat().associate { it.id to it.at }
     fun allContacts(): Flow<List<ContactEntity>> = contacts.observeAll()
     fun contacts(keys: List<String>): Flow<List<ContactEntity>> = contacts.observeMany(keys)
     fun groupMembers(groupId: String): Flow<List<GroupMemberEntity>> = groups.observeMembers(groupId)

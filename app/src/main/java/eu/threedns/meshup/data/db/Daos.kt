@@ -8,6 +8,9 @@ import androidx.room3.Query
 import androidx.room3.Upsert
 import kotlinx.coroutines.flow.Flow
 
+/** Chat [id] und ein Zeitpunkt [at] (etwa die letzte eigene Nachricht, MessageDao.lastOwnPerChat). */
+data class ChatTime(val id: String, val at: Long)
+
 data class ChatListRow(
     @Embedded val conversation: ConversationEntity,
     val lastText: String?,
@@ -569,6 +572,13 @@ internal const val THREAD_SUMMARIES =
 
 @Dao
 interface MessageDao {
+    /**
+     * Je Chat die Zeit der letzten eigenen Nachricht (auch eigener Anrufe) – „Zuletzt kontaktiert“ beim Teilen und
+     * Weiterleiten (share.ChatTargets). Hinweise des Systems zählen nicht.
+     */
+    @Query("SELECT conversationId AS id, MAX(timestamp) AS at FROM messages WHERE outgoing = 1 AND kind != 2 GROUP BY conversationId")
+    suspend fun lastOwnPerChat(): List<ChatTime>
+
     /** Alle Nachrichten eines Chats, neueste zuerst – auch Thread-Antworten (Computer vor Stufe 36; sonst [observeMain]). */
     @Query(MESSAGE_ROWS + "WHERE m.conversationId = :conversationId ORDER BY m.timestamp DESC LIMIT :limit")
     fun observeConversation(conversationId: String, limit: Int): Flow<List<MessageRow>>

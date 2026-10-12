@@ -329,6 +329,9 @@ internal object DesktopProtocol {
         TargetSection.BROADCASTS -> "broadcasts"
         TargetSection.CONTACTS -> "contacts"
         TargetSection.NETWORK -> "network"
+        // Nur in der App (Zuletzt kontaktiert); der Computer bekommt die Abschnitte wie bisher.
+        TargetSection.CONTACTED -> "recent"
+        TargetSection.CHATS -> "chats"
     }
 
     /**

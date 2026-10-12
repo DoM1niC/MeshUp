@@ -185,6 +185,8 @@ fun sectionLabel(section: TargetSection): String = stringResource(
         TargetSection.BROADCASTS -> R.string.chat_forward_broadcasts
         TargetSection.CONTACTS -> R.string.chat_forward_contacts
         TargetSection.NETWORK -> R.string.net_generic
+        TargetSection.CONTACTED -> R.string.chat_forward_contacted
+        TargetSection.CHATS -> R.string.chat_forward_more_chats
     },
 )
 

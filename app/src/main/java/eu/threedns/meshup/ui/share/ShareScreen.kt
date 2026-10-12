@@ -218,11 +218,14 @@ fun ShareScreen(sessionId: String, status: Boolean, target: String?) {
     val canStatus = content?.canPostStatus ?: session.preview.canPostStatus
     val broadcastLabel = stringResource(R.string.bc_list)
     val unlocked by container.appLock.chatsUnlocked.collectAsStateWithLifecycle()
-    val groups = rememberPickerTargets(chats, contacts, allowAnonymous, net.ready, net.picks, groupLabel, broadcastLabel, unlocked) {
+    // „Zuletzt kontaktiert“: wann man in welchem Chat zuletzt selbst geschrieben hat.
+    val lastOwn by produceState<Map<String, Long>?>(null) { value = repo.lastOwnPerChat() }
+    val groups = rememberPickerTargets(chats, contacts, allowAnonymous, net.ready, net.picks, groupLabel, broadcastLabel, unlocked, lastOwn) {
         val c = chats ?: return@rememberPickerTargets null
         val k = contacts ?: return@rememberPickerTargets null
+        val own = lastOwn ?: return@rememberPickerTargets null
         if (!net.ready) return@rememberPickerTargets null
-        ChatTargets.forShare(c, k, "", allowAnonymous, groupLabel, { it.title() }, broadcastLabel = broadcastLabel, net = net.picks, includeLocked = unlocked)
+        ChatTargets.forShare(c, k, "", allowAnonymous, groupLabel, { it.title() }, broadcastLabel = broadcastLabel, net = net.picks, includeLocked = unlocked, lastOwn = own)
     }
     val sections = remember(groups, query) { groups?.let { ChatTargets.filter(it, query) }.orEmpty() }
     val all = remember(groups) { groups.orEmpty().flatMap { it.targets } }
@@ -322,7 +325,19 @@ fun ShareScreen(sessionId: String, status: Boolean, target: String?) {
                     }
                 }
             }
-            netLoadingItems(net, sections)
+            // Kontakte ohne Chat (MeshUp und Netze) gibt es nur beim Suchen – dann auch „Kontakte werden geladen …“.
+            if (query.isNotBlank()) {
+                netLoadingItems(net, sections)
+            } else if (groups?.any { it.searchOnly && it.targets.isNotEmpty() } == true) {
+                item(key = "search-hint") {
+                    Text(
+                        stringResource(R.string.chat_forward_search_hint),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    )
+                }
+            }
             // Gesperrte Chats fehlen in der Auswahl, bis man sie entsperrt (data.ChatLocks).
             item(key = "locked") { eu.threedns.meshup.ui.chatlock.LockedChatsPickerRow(chats) }
             if (groups != null && sections.isEmpty() && !net.loading) {

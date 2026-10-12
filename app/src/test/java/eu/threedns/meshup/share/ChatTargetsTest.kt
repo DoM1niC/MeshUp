@@ -87,6 +87,41 @@ class ChatTargetsTest {
         assertTrue(share.flatMap { it.targets }.filter { it.title in setOf("Nachbarn", "Verein") }.all { it.broadcast && it.subtitle == "Broadcast-Liste" })
     }
 
+    // ---------------------------------------------------------------- Zuletzt kontaktiert (Teilen und Weiterleiten in der App)
+
+    @Test
+    fun contactedFirstByOwnMessagesThenOtherChatsContactsOnlyWhenSearching() {
+        val chats = listOf(
+            fx.direct('a', 100, "Anna"),
+            fx.direct('b', 900, "Ben"),
+            fx.group("g1", 800, "Großgruppe"),
+            fx.netDm("!w1", fx.ghost("1"), 500, "Willi"),
+            fx.direct('c', 10, "Carla"),
+        )
+        val contacts = listOf(fx.contact('a', "Anna"), fx.contact('b', "Ben"), fx.contact('c', "Carla"), fx.contact('d', "Dora"))
+        val people = listOf(fx.netPerson("2", "Wanda", phone = "+49 170 2222222"))
+        // Selbst geschrieben: zuletzt an Willi (WhatsApp), davor an Anna; in Ben und der Großgruppe schreiben nur andere.
+        val own = mapOf(fx.netDm("!w1", fx.ghost("1"), 0, "").conversation.id to 600L, fx.key('a') to 400L)
+        for (result in listOf(
+            ChatTargets.forShare(chats, contacts, "", false, "Gruppe", fx::title, net = net(people), lastOwn = own),
+            ChatTargets.forForward(chats, contacts, "", "Gruppe", fx::title, net = net(people), lastOwn = own),
+        )) {
+            assertEquals(listOf("Willi", "Anna"), ids(result, TargetSection.CONTACTED))
+            assertEquals(listOf("Ben", "Großgruppe", "Carla"), ids(result, TargetSection.CHATS))
+            // Ohne Suche keine Kontakte ohne Chat (Dora, Wanda) – die Auswahl kennt sie trotzdem.
+            assertEquals(listOf(TargetSection.CONTACTED, TargetSection.CHATS), ChatTargets.filter(result, "").map { it.section })
+            assertTrue(result.any { g -> g.searchOnly && g.targets.any { it.title == "Dora" } })
+            val search = ChatTargets.filter(result, "wa")
+            assertEquals(listOf("Wanda"), search.filter { it.section == TargetSection.NETWORK }.flatMap { it.targets }.map { it.title })
+            assertEquals(listOf("Dora"), ChatTargets.filter(result, "dor").flatMap { it.targets }.map { it.title })
+            assertEquals(listOf("Wanda"), ChatTargets.filter(result, "0170 2222").flatMap { it.targets }.map { it.title })
+        }
+        // Noch nie selbst geschrieben: alles unter „Weitere Chats“ nach letzter Aktivität.
+        val fresh = ChatTargets.forShare(chats, contacts, "", false, "Gruppe", fx::title, lastOwn = emptyMap())
+        assertEquals(listOf(TargetSection.CHATS), ChatTargets.filter(fresh, "").map { it.section })
+        assertEquals(listOf("Ben", "Großgruppe", "Willi", "Anna", "Carla"), ids(fresh, TargetSection.CHATS))
+    }
+
     // ---------------------------------------------------------------- Netze über eine Bridge
 
     private fun net(people: List<NetPerson> = emptyList(), peers: List<NetPerson> = emptyList()) =

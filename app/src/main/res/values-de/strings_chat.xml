@@ -263,6 +263,9 @@
     <string name="chat_forward_title">Weiterleiten an …</string>
     <string name="chat_selected_count">%1$d ausgewählt</string>
     <string name="chat_forward_recent">Zuletzt</string>
+    <string name="chat_forward_contacted">Zuletzt kontaktiert</string>
+    <string name="chat_forward_more_chats">Weitere Chats</string>
+    <string name="chat_forward_search_hint">Kontakte ohne Chat – in MeshUp und in deinen Netzen – findest du über die Suche.</string>
     <string name="chat_forward_contacts">Kontakte</string>
     <string name="chat_forward_broadcasts">Broadcast-Listen</string>
     <string name="chat_forward_empty">Noch keine Chats oder Kontakte.</string>
