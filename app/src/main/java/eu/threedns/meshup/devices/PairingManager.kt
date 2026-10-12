@@ -151,6 +151,8 @@ class PairingManager(private val c: AppContainer) : PairingHandler {
         c.deviceLists.pairingDevice = device
         val ids = runCatching { c.stories.shareActiveWithOwnDevice(device) }.onFailure { Log.w(TAG, "Laufende Status", it) }.getOrDefault(emptyList())
         c.outbox.announce(ids)
+        // Status aus den Netzen (WhatsApp …) schickt das Gateway dem neuen Gerät nicht – die reicht das Hauptgerät nach.
+        c.handOverNetStories(device)
     }
 
     /**

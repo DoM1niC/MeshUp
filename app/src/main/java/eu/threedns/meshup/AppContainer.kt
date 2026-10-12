@@ -606,6 +606,17 @@ class AppContainer(val app: Application) {
                 .collect { runCatching { repository.onProfilePrivacyChanged() }.onFailure { Log.w("MeshUp", "Profil nach Datenschutz-Änderung", it) } }
         }
         appScope.launch { stories.shareWithNewContacts() }
+        // Mehrgeräte: Laufende Status aus den Netzen (WhatsApp …) schickt das Gateway einem eigenen Gerät erst ab seiner
+        // Kopplung – das Hauptgerät reicht jedem einmal nach, was gerade läuft (auch Geräten, die schon gekoppelt sind).
+        if (local.isPrimary) {
+            appScope.launch {
+                delay(MAINTENANCE_DELAY_MS)
+                deviceLists.observe(local.accountId)
+                    .map { list -> list.filter { !it.desktop && it.key != local.deviceId }.map { it.key }.toSet() }
+                    .distinctUntilChanged()
+                    .collect { devices -> devices.forEach { handOverNetStories(it) } }
+            }
+        }
         // Blockieren und Freigeben – hier, am Computer oder auf einem anderen eigenen Gerät: Wer blockiert ist, sieht weder
         // Profilbild noch Info, Online-Status oder laufende Status (ChatRepository.onBlockChanged). Der erste Stand gilt als bekannt.
         appScope.launch {
@@ -691,6 +702,23 @@ class AppContainer(val app: Application) {
      * endet die Sprachnachricht. Bei Anrufen hält die Musik an (Sprachnachrichten beendet der CallManager selbst), und
      * gelöschte Musik – von mir oder für alle – spielt nicht weiter.
      */
+    /** Eigene Geräte, die die laufenden Status aus den Netzen schon bekommen haben ([handOverNetStories]) → wann. */
+    private val netStoryHandoff by lazy { app.getSharedPreferences("net_story_handoff", android.content.Context.MODE_PRIVATE) }
+
+    /**
+     * Mehrgeräte: die laufenden Status aus den Netzen einmal an das eigene Gerät [device] (StoryRepository
+     * .shareNetStoriesWithOwnDevice) – beim Koppeln (PairingManager) bzw. für schon gekoppelte Geräte nach dem Start. Danach
+     * bekommt es neue vom Gateway selbst.
+     */
+    suspend fun handOverNetStories(device: String) {
+        if (netStoryHandoff.contains(device)) return
+        netStoryHandoff.edit().putLong(device, System.currentTimeMillis()).apply()
+        val ids = runCatching { stories.shareNetStoriesWithOwnDevice(device) }
+            .onFailure { Log.w("MeshUp", "Status aus den Netzen an ${device.take(8)}", it) }
+            .getOrDefault(emptyList())
+        if (ids.isNotEmpty()) outbox.announce(ids)
+    }
+
     /** Letzte Läufe der täglichen Wartung ([daily]) – über Neustarts des Prozesses hinweg (im Push-Modus startet er oft). */
     private val maintenance by lazy { app.getSharedPreferences("maintenance", android.content.Context.MODE_PRIVATE) }
 

@@ -109,6 +109,7 @@ class IncomingHandler(
         groupUpdate = { u, self -> onGroupUpdate(self, u, self, own = true) },
         state = ownState,
         ownGroup = { onOwnGroup(it) },
+        netStory = { stories.receiveNetFromOwn(it) },
     )
 
     /** Zustellweg an Absender, wenn ihr Umschlag weitergereicht ankam (Nachrichteninfo). */
@@ -529,7 +530,7 @@ class IncomingHandler(
             // Hüllen sind ausgepackt; abmelden, abgleichen und weiterreichen gibt es nur zwischen eigenen Geräten (oben).
             is Payload.MultiDevice, is Payload.FromDevice, is Payload.DeviceLeave,
             is Payload.Own, is Payload.Bridged, is Payload.DeleteForMe, is Payload.OwnReceipt,
-            is Payload.OwnContact, is Payload.OwnChat, is Payload.OwnSettings, is Payload.OwnCall, is Payload.OwnCallDelete, is Payload.OwnReceipts,
+            is Payload.OwnContact, is Payload.OwnChat, is Payload.OwnSettings, is Payload.OwnCall, is Payload.OwnCallDelete, is Payload.OwnNetStory, is Payload.OwnReceipts,
             is Payload.OwnGroup, is Payload.OwnBroadcast, is Payload.PseudonymSync -> Unit
             is Payload.Route -> if (!pseudonym) onRoute(senderKey, content)
             // Netze über eine Bridge: nur von einer selbst gekoppelten Bridge (networks.Networks), nie unter einem Pseudonym.

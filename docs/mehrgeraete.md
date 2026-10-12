@@ -41,7 +41,10 @@ Löschen, Gruppenstand, Lesestand, Kontakte, Einstellungen), bekommt das neue Ge
 Abgleich und Brücke gehen schon während der Kopplung an das Gerät, das gerade gekoppelt wird; dessen
 Umschläge hält es bis zum Neustart als Zweitgerät zurück, weitergereichte Nachrichten kommen dann
 ohne Benachrichtigung. Laufende Status (eigene und von Kontakten) gehen dabei mit, der Zeitpunkt des
-Schnappschusses bleibt auf beiden Geräten gespeichert.
+Schnappschusses bleibt auf beiden Geräten gespeichert. Laufende Status aus den Netzen einer Bridge (WhatsApp …) schickt
+das Gateway einem neuen Gerät nicht (nur Chats, Kontakte und Anmeldungen) – die reicht das Hauptgerät einmal je eigenem
+Gerät nach (`own-net-story`, beim Koppeln bzw. für schon gekoppelte Geräte nach dem nächsten Start), samt „schon
+angesehen“; Bilder klein im Inhalt, große und Videos holt das Gerät beim Gateway. Neue kommen danach vom Gateway selbst.
 
 Ein Vordergrunddienst („dataSync“) hält Koppeln, Nachladen und Abgleich auf beiden Seiten am Laufen,
 auch wenn die App im Hintergrund liegt.

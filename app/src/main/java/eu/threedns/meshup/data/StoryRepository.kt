@@ -470,7 +470,7 @@ class StoryRepository(
         for (s in stories.active(now)) {
             val remaining = s.expiresAt - now
             if (remaining < MIN_RESEND_MS) continue
-            // Status aus dem Netz einer Bridge bekommt das neue Gerät von der Bridge selbst.
+            // Status aus dem Netz einer Bridge: shareNetStoriesWithOwnDevice (das Gateway schickt sie neuen Geräten nicht).
             if (s.network != null) continue
             val payload = ownDevicePayload(s, remaining) ?: continue
             val tag = Stories.envelopeTag(s.id)
@@ -490,6 +490,71 @@ class StoryRepository(
         }
         if (ids.isNotEmpty()) Log.i(TAG, "Laufende Status an das neue Gerät ${device.take(8)} (${ids.size} Umschläge)")
         return ids
+    }
+
+    /**
+     * Mehrgeräte: laufende Status aus den Netzen einer Bridge (WhatsApp …) an das eigene Gerät [device] – das Gateway schickt
+     * einem neuen Gerät nur Chats, Kontakte und Anmeldungen, keine Status von vorher. Je Status ein [Payload.OwnNetStory] mit
+     * allem, was der Empfang vom Gateway braucht (receiveNet); Bilder klein im Inhalt, große und Videos als Angebot (die
+     * Blöcke hat das Gateway, solange der Status läuft). Doppelte erkennt das Gerät an der festen ID. Liefert die Umschläge.
+     */
+    suspend fun shareNetStoriesWithOwnDevice(device: String): List<String> {
+        val now = System.currentTimeMillis()
+        val ids = mutableListOf<String>()
+        val bridges = db.net().bridges().map { it.key }
+        for (s in stories.active(now)) {
+            val remaining = s.expiresAt - now
+            if (s.network == null || remaining < MIN_RESEND_MS) continue
+            val chat = s.netChatId ?: continue
+            val event = s.netEventId ?: continue
+            // Die Bridge steckt in der ID des Status (NetStories.storyId).
+            val bridge = bridges.firstOrNull { NetStories.storyId(it, event) == s.id } ?: continue
+            val story = netDevicePayload(s, remaining) ?: continue
+            val payload = Payload.OwnNetStory(bridge, s.authorKey, s.network, chat, event, s.sentAt, story, viewed = s.viewed)
+            runCatching { ids += outbox.syncOwnTo(device, null, payload, tag = Stories.envelopeTag(s.id), ttlMillis = remaining) }
+                .onFailure { Log.w(TAG, "Status ${s.id.take(8)} aus dem Netz nicht an das eigene Gerät: ${it.message}") }
+        }
+        if (ids.isNotEmpty()) Log.i(TAG, "Laufende Status aus den Netzen an das eigene Gerät ${device.take(8)} (${ids.size} Umschläge)")
+        return ids
+    }
+
+    /**
+     * Status aus dem Netz, den das Hauptgerät nachreicht ([shareNetStoriesWithOwnDevice]): wie vom Gateway ablegen, wenn die
+     * Bridge hier gekoppelt ist und Verfasser und Status-Chat zu ihr gehören; dort schon angesehen → hier auch (ohne
+     * Rückmeldung ans Netz).
+     */
+    suspend fun receiveNetFromOwn(p: Payload.OwnNetStory) {
+        if (!NetStories.fromOwnDevice(p.bridge, p.author, p.chat, p.event, myKey)) return
+        if (db.net().bridge(p.bridge)?.takeIf { it.pairedAt > 0 } == null) return
+        val network = p.network.lowercase().takeIf { it.isNotBlank() && it.length <= 32 } ?: return
+        receiveNet(p.bridge, p.author, network, p.chat, p.event, p.at, p.story)
+        if (p.viewed) stories.get(NetStories.storyId(p.bridge, p.event))?.takeIf { !it.viewed }?.let { stories.markViewed(it.id) }
+    }
+
+    /** Inhalt eines laufenden Status aus dem Netz für ein eigenes Gerät (wie ihn receiveNet vom Gateway erwartet). */
+    private suspend fun netDevicePayload(s: StoryEntity, remaining: Long): Payload.Story? {
+        val link = linkPayload(s)
+        val thumbnail = media.read(s.mediaPath)?.takeIf { it.size <= NET_THUMBNAIL_BYTES }
+        return when (s.kind) {
+            StoryKind.TEXT -> Payload.Story(
+                s.id, s.sentAt, StoryKind.TEXT, s.text, background = s.background, font = s.font, expiresInMs = remaining,
+                textScale = s.textScale, link = link,
+            )
+            StoryKind.IMAGE, StoryKind.VIDEO -> {
+                val f = s.fileId?.let { db.files().get(it) }
+                when {
+                    f != null -> Payload.Story(
+                        s.id, s.sentAt, s.kind, s.text, width = s.width, height = s.height, durationMs = s.durationMs, expiresInMs = remaining, link = link,
+                        file = FileOffer(f.fileId.hexToBytes(), f.name, f.mime, f.size, f.chunkSize, f.key, f.hashes, thumbnail, s.width, s.height, s.durationMs),
+                    )
+                    s.kind == StoryKind.IMAGE -> media.read(s.mediaPath)?.let { bytes ->
+                        Payload.Story(s.id, s.sentAt, StoryKind.IMAGE, s.text, image = bytes, width = s.width, height = s.height, expiresInMs = remaining, link = link)
+                    }
+                    else -> null
+                }
+            }
+            else -> null
+        }
     }
 
     /** Inhalt eines laufenden Status für ein eigenes Gerät – Videos auch, wenn die Blöcke hier (noch) nicht alle da sind. */
@@ -965,6 +1030,9 @@ class StoryRepository(
         private const val NET_IMAGE_SIDE = 2048
         /** Status, die gleich ablaufen, lohnen das Nachliefern nicht mehr. */
         private const val MIN_RESEND_MS = 5 * 60_000L
+
+        /** Vorschaubild eines Status aus dem Netz für ein eigenes Gerät – so groß nimmt receiveNet es an. */
+        private const val NET_THUMBNAIL_BYTES = 200 * 1024
         /** So lange wartet ein Status ohne fertige Linkvorschau höchstens auf sie, bevor er verteilt wird. */
         private const val LINK_WAIT_MS = 8_000L
 

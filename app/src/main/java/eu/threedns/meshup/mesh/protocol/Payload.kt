@@ -594,6 +594,27 @@ sealed class Payload {
     @SerialName("own-call-delete")
     data class OwnCallDelete(val ids: List<String> = emptyList(), val upTo: Long = 0) : Payload()
 
+    /**
+     * Nur in [Own]: ein laufender Status aus dem Netz einer Bridge (WhatsApp …), den das Hauptgerät einem eigenen Gerät
+     * nachreicht – das Gateway schickt einem neuen Gerät nur Chats, Kontakte und Anmeldungen, keine Status von vorher.
+     * Felder wie beim Empfang vom Gateway (data.StoryRepository.receiveNet): [bridge] (Schlüssel B), [author] (`x:`-ID bzw.
+     * das eigene Konto), [network], [chat] (Status-Chat der App), [event] (Ereignis-ID der Bridge, daraus die ID des
+     * Status), [at] (Zeit laut Netz), [story] (Bilder klein im Inhalt, große und Videos als Angebot – die Blöcke hat das
+     * Gateway); [viewed] = auf dem Hauptgerät schon angesehen. Ältere eigene Geräte verwerfen den Typ still.
+     */
+    @Serializable
+    @SerialName("own-net-story")
+    data class OwnNetStory(
+        val bridge: String,
+        val author: String,
+        val network: String,
+        val chat: String,
+        val event: String,
+        val at: Long,
+        val story: Story,
+        val viewed: Boolean = false,
+    ) : Payload()
+
     // Mehrgeräte Phase 4 – Zustand der eigenen Geräte abgleichen. Alles nur in [Own] und nur von Geräten der eigenen
     // aktuellen Liste; [at] ist jeweils die logische Uhr der Änderung (devices.LogicalClock, je Wert gewinnt die letzte).
     // Eigene Geräte mit Phase 3 kennen die Typen nicht: Ihr OwnSync verwirft den unlesbaren Inhalt still. Was es schon

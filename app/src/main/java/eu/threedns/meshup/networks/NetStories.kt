@@ -25,6 +25,16 @@ object NetStories {
     fun storyId(bridgeKey: String, eventId: String): String =
         "n" + Crypto.sha256("$bridgeKey|$eventId".toByteArray(Charsets.UTF_8)).toHex().take(31)
 
+    /**
+     * Status aus dem Netz, den ein eigenes Gerät nachreicht (Payload.OwnNetStory): Verfasser (Kontakt im Netz bzw. das
+     * eigene Konto [myKey]) und Status-Chat gehören zur Bridge [bridgeKey], die Ereignis-ID ist vernünftig.
+     */
+    fun fromOwnDevice(bridgeKey: String, author: String, chat: String, event: String, myKey: String): Boolean {
+        if (bridgeKey.length != 64 || event.isBlank() || event.length > 255) return false
+        val prefix = NetIds.PREFIX + NetIds.bridgeTag(bridgeKey) + ":"
+        return chat.startsWith(prefix) && (author == myKey || author.startsWith(prefix))
+    }
+
     /** Ablauf: 24 Stunden ab der Zeit des Netzes ([at], höchstens jetzt). */
     fun expiresAt(at: Long, now: Long): Long = (at.takeIf { it in 1..now } ?: now) + Stories.TTL_MS
 

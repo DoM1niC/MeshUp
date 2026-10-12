@@ -77,6 +77,8 @@ class OwnSync(
     private val state: OwnState? = null,
     /** Phase 7: Gruppenstand mit Uhren von einem eigenen Gerät zusammenführen (IncomingHandler). */
     private val ownGroup: suspend (Payload.OwnGroup) -> Unit = {},
+    /** Laufender Status aus einem Netz, vom Hauptgerät nachgereicht (StoryRepository.receiveNetFromOwn). */
+    private val netStory: suspend (Payload.OwnNetStory) -> Unit = {},
 ) {
     private val messages = db.messages()
     private val conversations = db.conversations()
@@ -164,6 +166,7 @@ class OwnSync(
             is Payload.OwnSettings -> state?.applySettings(inner)
             is Payload.OwnCall -> mirrorCall(inner)
             is Payload.OwnCallDelete -> repo.deleteCalls(inner.ids.take(ChatRepository.MAX_CALL_DELETE), inner.upTo, sync = false)
+            is Payload.OwnNetStory -> if (self == myKey) netStory(inner)
             is Payload.Profile -> state?.applyProfile(inner)
             is Payload.Opened -> state?.applyOpened(chat, inner)
             is Payload.Story -> state?.applyStory(inner)
