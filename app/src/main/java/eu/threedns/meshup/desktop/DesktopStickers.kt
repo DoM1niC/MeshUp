@@ -27,6 +27,12 @@ import kotlinx.serialization.json.JsonObject
  * Nachrichten heißt sie `id`.
  *
  * Ereignis `{t: "event", e: "stickers"}` bei jeder Änderung der Sammlung – nur an Computer ab Stufe [API].
+ *
+ * Stufe 39 ([PACK_API]), geteilte Sticker-Pakete (data.StickerPacks, MessageKind.STICKER_PACK): Paketnachrichten tragen
+ * `stickerPack` = [packJson] `{name, count, publisher, previews, added, ready}` (ältere Computer zeigen den Text „Sticker-Paket
+ * „Name““); `{t: "media", message, pack: i}` → `{mime: "image/png", data}` = i-tes Vorschaubild (0 bis previews − 1);
+ * `{t: "stickerPackAdd", message}` → `{pack, name}` fügt das Paket bei den eigenen Stickern hinzu (wie „Hinzufügen“ am Handy;
+ * ein Paket als Datei lädt das Handy dafür – bis dahin Fehler STICKER_LOADING). Danach kommen „messages“ (added) und „stickers“.
  */
 internal object DesktopStickers {
     const val API = 35
@@ -38,6 +44,10 @@ internal object DesktopStickers {
     const val TO_PACK = "stickerToPack"
     const val CREATE = "stickerCreate"
     const val EVENT = "stickers"
+
+    /** Stufe der geteilten Sticker-Pakete. */
+    const val PACK_API = 39
+    const val PACK_ADD = "stickerPackAdd"
 
     fun eventWanted(remoteApi: Int?): Boolean = (remoteApi ?: 0) >= API
 
@@ -51,6 +61,19 @@ internal object DesktopStickers {
         "lottie" to info.lottie,
         "pack" to if (info.packId != null || info.packName != null) obj("id" to info.packId, "name" to info.packName, "publisher" to info.publisher) else null,
         "fav" to favorite,
+        "ready" to ready,
+    )
+
+    /**
+     * `stickerPack` an einer Paketnachricht: Name, Zahl, Ersteller, wie viele Vorschaubilder es gibt, ob das Paket schon bei den
+     * eigenen Stickern ist und ob es ganz auf dem Handy liegt (sonst lädt „stickerPackAdd“ es erst).
+     */
+    fun packJson(name: String, count: Int, publisher: String?, previews: Int, added: Boolean, ready: Boolean): JsonObject = obj(
+        "name" to name,
+        "count" to count,
+        "publisher" to publisher,
+        "previews" to previews,
+        "added" to added,
         "ready" to ready,
     )
 

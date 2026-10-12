@@ -1011,6 +1011,9 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
     }
   };
   const stickerMessageOf = (id) => Object.values(messages).flat().find((m) => m.id === id && m.sticker) || null;
+  // Stufe 39: geteilte Sticker-Pakete – Nachricht → {local, name, publisher, ids} (local = Paket-ID beim Hinzufügen).
+  const sharedPacks = new Map();
+  const packMessageOf = (id) => Object.values(messages).flat().find((m) => m.id === id && m.stickerPack) || null;
   const useRecent = (id) => {
     stickerSets.recent = [id, ...stickerSets.recent.filter((x) => x !== id)].slice(0, 30);
   };
@@ -1082,6 +1085,13 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
         return r;
       }
       case 'media': {
+        // Stufe 39: Vorschaubild einer Paketkarte (pack: i).
+        if (req.pack != null) {
+          const sp = sharedPacks.get(String(req.message));
+          const id = sp?.ids[Number(req.pack)];
+          if (!id || !packMessageOf(String(req.message))) throw coded('Datei nicht vorhanden', 'FILE_MISSING');
+          return { mime: 'image/png', data: stickerOf(id).bytes.toString('base64') };
+        }
         // Stufe 35: das Medium eines Stickers (sticker: true) bzw. sein Standbild (thumb). Liegt es noch nicht auf dem Handy,
         // lädt es das (wie aus dem Netz) und schickt die Nachricht danach mit ready: true erneut.
         const sm = stickerMessageOf(req.message);
@@ -1306,6 +1316,22 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
         refreshStickerMessages(id);
         stickerChanged();
         return {};
+      }
+      case 'stickerPackAdd': {
+        // Wie DesktopApi.stickerPackAdd: das geteilte Paket bei den eigenen Stickern anlegen (schon da: bleibt es).
+        const m = packMessageOf(String(req.message || ''));
+        const sp = m && sharedPacks.get(m.id);
+        if (!sp) throw coded('Nachricht nicht gefunden', 'MESSAGE_NOT_FOUND');
+        if (!m.stickerPack.ready) throw coded('Die Datei ist noch nicht vollständig auf dem Handy', 'FILE_INCOMPLETE');
+        let pack = stickerSets.packs.find((p) => p.id === sp.local);
+        if (!pack) {
+          pack = { id: sp.local, name: sp.name, publisher: sp.publisher, ids: [...sp.ids] };
+          stickerSets.packs.push(pack);
+          stickerChanged();
+        }
+        m.stickerPack = { ...m.stickerPack, added: true };
+        messagesChanged(Object.keys(messages).find((c) => messages[c].includes(m)));
+        return { pack: pack.id, name: pack.name };
       }
       case 'stickerToPack': {
         const id = stickerMessageOf(String(req.message || ''))?.sticker.id;
@@ -1597,7 +1623,7 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
   /**
    * Lucas schickt Sticker (--stickers): ein Foto-Sticker (😂, aus dem Paket „Tiere“), ein großes animiertes, das erst aufs
    * Handy muss (mit Standbild), ein Lottie-Sticker (mit Standbild), dazu ein eigener aus den Favoriten und eine Antwort auf
-   * den ersten. Favoriten, „Zuletzt benutzt“ und das Paket gleich mit.
+   * den ersten. Favoriten, „Zuletzt benutzt“ und das Paket gleich mit. Stufe 39: zwei geteilte Sticker-Pakete (eins lädt noch).
    */
   handler.addStickerDemo = () => {
     const laugh = putSticker(demoStickerPng(512, [250, 190, 40]), 'image/png', { emoji: '😂', label: 'Lachender Smiley' });
@@ -1617,6 +1643,14 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
       stickerMessage('sk3', big, { ...lucas, time: t0 + 120000, ready: false }),
       stickerMessage('sk4', ball, { ...lucas, time: t0 + 180000 }),
       msg('sk5', { ...lucas, text: 'Der ist gut 😂', time: t0 + 240000, reply: { id: 'sk1', kind: 1, sender: 'Lucas Brandt', text: '😂 Sticker' } }),
+    );
+    // Stufe 39: Lucas teilt sein Paket „Haustiere“ (Art 12), dazu ein großes, das noch aufs Handy lädt.
+    sharedPacks.set('sp1', { local: 'pk-lucas-haustiere', name: 'Haustiere', publisher: 'Lucas Brandt', ids: [dog, cat, laugh] });
+    sharedPacks.set('sp2', { local: 'pk-lucas-gross', name: 'Großes Paket', publisher: null, ids: [heart] });
+    const packMsg = (id, time, o) => msg(id, { ...lucas, kind: 12, time, text: `Sticker-Paket „${o.name}“`, stickerPack: { publisher: null, added: false, ready: true, ...o } });
+    messages.aa11.push(
+      packMsg('sp1', t0 + 300000, { name: 'Haustiere', count: 3, publisher: 'Lucas Brandt', previews: 3 }),
+      packMsg('sp2', t0 + 360000, { name: 'Großes Paket', count: 60, previews: 1, ready: false }),
     );
     return { laugh, heart, dog, cat, big, ball };
   };

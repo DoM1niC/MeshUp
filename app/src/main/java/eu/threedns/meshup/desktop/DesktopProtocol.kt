@@ -252,13 +252,18 @@ import kotlinx.serialization.json.JsonPrimitive
  *     der daraus nur die Netz-Abschnitte nimmt) und mit `for: "storyShare"` bleibt die Antwort genau wie in Stufe 15 bzw.
  *     23. Ältere Handys überlesen das Feld und schicken die Abschnitte von Stufe 15 – der Computer schickt es erst ab dieser
  *     Stufe (phonecompat.js, Funktion `forwardContacted`).
+ * 39. Geteilte Sticker-Pakete ([DesktopStickers], data.StickerPacks): Paketnachrichten (Art 12) tragen `stickerPack` = `{name,
+ *     count, publisher, previews, added, ready}`, „media“ mit `pack: i` liefert das i-te Vorschaubild (PNG), `{t:
+ *     "stickerPackAdd", message}` → `{pack, name}` fügt das Paket bei den eigenen Stickern hinzu (FILE_INCOMPLETE, solange das
+ *     Paket als Datei noch aufs Handy lädt; das Handy lädt es dafür). Ältere Computer zeigen den Text „Sticker-Paket „Name““,
+ *     ältere Handys schicken kein `stickerPack` (phonecompat.js, Funktion `stickerPacks`).
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 38
+    const val API_LEVEL = 39
     const val VERSION = 1
     const val CALLS = 1
 

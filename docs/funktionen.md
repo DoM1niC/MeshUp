@@ -333,9 +333,11 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   Klick aufs Motiv schneidet genau dieses aus; dazu Zuschneiden, Radierer und weißer Rand, dann Emoji und Ziel und Speichern
   oder Senden – das Handy speichert den Sticker als WebP 512 × 512. Im Browser kommen Rechenteil und Modelle (gut 11 MB) erst
   beim ersten Freistellen, der Start der Web-App wächst um gut 1 KB (komprimiert). Ältere Handys bzw. Computer: kein
-  Sticker-Reiter, Sticker erscheinen als Foto bzw. Datei. Ein geteiltes Sticker-Paket steht am Computer als Text
-  „Sticker-Paket „Name““ im Chat; hinzufügen und teilen geht am Handy.
-- **Noch nicht:** animierte Sticker selbst erstellen; Pakete am Computer teilen bzw. hinzufügen.
+  Sticker-Reiter, Sticker erscheinen als Foto bzw. Datei. **Geteilte Sticker-Pakete** zeigt der Computer (Handy ab
+  Funktionsstufe 39) als Karte wie in der App – die ersten Sticker, Name, Zahl und „Hinzufügen“ (das Paket landet bei den
+  Stickern auf dem Handy; kam es als Datei, lädt das Handy es erst). Ältere Handys bzw. Computer: der Text „Sticker-Paket
+  „Name““.
+- **Noch nicht:** animierte Sticker selbst erstellen; ein Paket vom Computer aus teilen (das geht im Sticker-Reiter am Handy).
 
 ### Threads
 

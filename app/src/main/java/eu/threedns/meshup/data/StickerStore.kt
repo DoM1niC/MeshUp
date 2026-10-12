@@ -365,6 +365,15 @@ class StickerStore(
         PackCard(localIdOf(m, head), head.name, head.publisher, head.count, previews).also { cards.put(path, it) }
     }
 
+    /** Gibt es das Paket [id] hier (Paketkarte: „Hinzugefügt“)? */
+    suspend fun hasPack(id: String): Boolean = dao.pack(id) != null
+
+    /** [index]-tes Vorschaubild der Paketkarte als PNG (für den Computer); null = gibt es nicht. */
+    suspend fun packPreviewPng(m: MessageEntity, index: Int): ByteArray? {
+        val bitmap = packCard(m)?.previews?.getOrNull(index) ?: return null
+        return withContext(Dispatchers.Default) { ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray() }
+    }
+
     /** Paket-ID hier zu einer Paketnachricht: das eigene Paket selbst bzw. vom Absender abgeleitet (StickerPacks.localId). */
     private fun localIdOf(m: MessageEntity, head: StickerPackFile): String = if (m.outgoing) head.id else StickerPacks.localId(m.senderKey, head.id)
 

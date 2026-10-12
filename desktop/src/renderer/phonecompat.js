@@ -163,6 +163,10 @@
  *      die Suche“). „forward“ mit targets wie bisher. Ohne layout (ältere Computer, „Neuer Chat“) und mit for: storyShare
  *      bleibt die Antwort wie in Stufe 15 bzw. 23. Ältere Handys überlesen das Feld – dann wie bisher die Abschnitte von
  *      Stufe 15
+ *  39  Geteilte Sticker-Pakete (sticker.js stickerPackEl): Paketnachrichten tragen stickerPack {name, count, publisher,
+ *      previews, added, ready}, „media“ mit pack: i liefert das i-te Vorschaubild, „stickerPackAdd“ {message} → {pack, name}
+ *      fügt das Paket bei den eigenen Stickern hinzu (FILE_INCOMPLETE, solange es noch aufs Handy lädt). Ältere Handys: nur der
+ *      Text „Sticker-Paket „Name““
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -172,7 +176,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 38;
+  const API_LEVEL = 39;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -205,6 +209,7 @@
   const LEVEL_35 = 'stickers stickerMedia stickerSend stickerFav stickerToPack stickerCreate';
   const LEVEL_36 = 'thread threadClose threadMore threads';
   const LEVEL_37 = 'callsDelete';
+  const LEVEL_39 = 'stickerPackAdd';
 
   /** Anfrage → nötige Stufe; was hier fehlt, gibt es seit Stufe 1. */
   const REQUEST_LEVEL = Object.freeze(
@@ -233,6 +238,7 @@
       ...LEVEL_35.split(' ').map((t) => [t, 35]),
       ...LEVEL_36.split(' ').map((t) => [t, 36]),
       ...LEVEL_37.split(' ').map((t) => [t, 37]),
+      ...LEVEL_39.split(' ').map((t) => [t, 39]),
     ]),
   );
 
@@ -307,6 +313,8 @@
     callsDelete: 37,
     // Weiterleiten mit „Zuletzt kontaktiert“, Kontakte ohne Chat nur beim Suchen: layout an „forwardTargets“ (nur ein Feld).
     forwardContacted: 38,
+    // Geteilte Sticker-Pakete: Karte mit Vorschau und „Hinzufügen“ („stickerPackAdd“).
+    stickerPacks: 39,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

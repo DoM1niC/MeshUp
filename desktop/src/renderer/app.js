@@ -6,7 +6,7 @@
    MeshNotify, MeshMotion, pollEnded, pollStatus, schedulePollRender, locreqState, locreqUntil, scheduleLocreqRender, locreqConfirm,
    MeshEmoticons, chatRowMenuButton, onChatRowContextMenu, onChatRowMenuKey, MeshImageFile, callDuration, MeshNetCaps,
    videoNoteEl, sweepVideoNotes, MeshVideoNoteState, MeshMentions, attachMentionSuggest, setFieldMentions, fieldMentions, openMention, openSenderInfo, MeshAudioDevices,
-   MeshMediaLoad, MeshLocalCap, MeshSessionPush, MeshPartial, MeshDelivery, isSticker, stickerEl, stickerPreview, stickersChanged,
+   MeshMediaLoad, MeshLocalCap, MeshSessionPush, MeshPartial, MeshDelivery, isSticker, stickerEl, stickerPreview, stickersChanged, stickerPackEl,
    MeshThreads, threadActionFor, threadParams, threadRootNow, threadHeadEl, updateThreadHead, threadSummaryRow, threadSepEl, threadReplyCount,
    leaveThread, closeThread, loadThread, loadMoreThread, openThread, onThreadMessagesEvent, onMainMessagesInThread, markThreadRead,
    scheduleThreadList, refreshThreadBadge, threadListNow, threadsSupported */
@@ -2630,6 +2630,10 @@ function bubbleEl(m, showSender) {
     bubble.append(locationRequestEl(m), metaEl(m));
   } else if (m.kind === KIND.CALL) {
     bubble.append(callEl(m), metaEl(m));
+  } else if (m.stickerPack) {
+    // Geteiltes Sticker-Paket (Stufe 39, sticker.js); ältere Handys schicken nur den Text.
+    bubble.classList.add('card-bubble');
+    bubble.append(stickerPackEl(m), metaEl(m));
   } else {
     if (m.link) bubble.append(linkCardEl(m));
     bubble.append(caption(m.text || ''), metaEl(m));

@@ -508,6 +508,8 @@ internal class DesktopApi(
         DesktopStickers.FAVORITE -> stickerFavorite(request)
         DesktopStickers.TO_PACK -> stickerToPack(request)
         DesktopStickers.CREATE -> stickerCreate(request)
+        // Stufe 39: geteiltes Sticker-Paket hinzufügen.
+        DesktopStickers.PACK_ADD -> stickerPackAdd(request)
         // Stufe 26: Info zu einem Gruppenmitglied, ohne einen Chat anzulegen (DesktopMemberInfo).
         DesktopMemberInfo.INFO -> memberInfo(session, request)
         // Stufe 24: Karte am Computer – Kacheln vom Handy, eigenen Live-Standort beenden (DesktopMap).
@@ -778,6 +780,34 @@ internal class DesktopApi(
         val pack = stickerStore().addMessageToPack(messageOf(request), request.str("pack"), request.str("newPack")?.trim()?.takeIf { it.isNotEmpty() })
             ?: fail(R.string.desktop_error_not_allowed)
         return obj("pack" to pack.id)
+    }
+
+    /**
+     * Stufe 39: geteiltes Sticker-Paket hinzufügen – wie „Hinzufügen“ an der Karte am Handy (StickerStore.importPack). Ein Paket
+     * als Datei muss erst ganz aufs Handy: Das Handy lädt es, bis dahin FILE_INCOMPLETE.
+     */
+    private suspend fun stickerPackAdd(request: JsonObject): JsonObject {
+        val m = repo.getMessage(messageOf(request))?.takeIf { it.kind == MessageKind.STICKER_PACK && !it.deleted } ?: fail(R.string.desktop_error_message_not_found)
+        m.fileId?.let { id ->
+            val f = db.files().get(id) ?: fail(R.string.desktop_error_file_missing)
+            if (!f.complete && !f.own) {
+                transfers.startDownload(id)
+                fail(R.string.desktop_error_file_incomplete)
+            }
+        }
+        val pack = try {
+            stickerStore().importPack(m.id)
+        } catch (e: IllegalStateException) {
+            throw DesktopError(ERROR_CODES.getValue(R.string.desktop_error_not_allowed), e.message ?: Strings.get(R.string.desktop_error_not_allowed))
+        }
+        return obj("pack" to pack.id, "name" to pack.name)
+    }
+
+    /** Stufe 39: [index]-tes Vorschaubild einer Paketkarte (PNG). */
+    private suspend fun stickerPackPreview(m: MessageEntity, index: Int): JsonObject {
+        if (m.kind != MessageKind.STICKER_PACK || m.deleted) fail(R.string.desktop_error_not_allowed)
+        val png = stickerStore().packPreviewPng(m, index) ?: fail(R.string.desktop_error_file_missing)
+        return obj("mime" to "image/png", "data" to b64(png))
     }
 
     /** Am Computer erstellter Sticker (vorher per „upload“): auf WebP 512² umgerechnet, gespeichert, auf Wunsch gesendet. */
@@ -1458,6 +1488,17 @@ internal class DesktopApi(
         } else {
             emptyMap()
         }
+        // Stufe 39: geteilte Sticker-Pakete – Name, Zahl, Vorschaubilder, schon hinzugefügt, ganz auf dem Handy.
+        val packCards = HashMap<String, JsonObject>()
+        stickers?.let { store ->
+            for (row in rows) {
+                val m = row.message
+                if (m.kind != MessageKind.STICKER_PACK || m.deleted) continue
+                val card = store.packCard(m) ?: continue
+                val ready = m.fileId?.let { files[it] }?.let { it.complete || it.own } ?: (m.fileId == null)
+                packCards[m.id] = DesktopStickers.packJson(card.name, card.count, card.publisher, card.previews.size, store.hasPack(card.id), ready)
+            }
+        }
         // Kontakte und Termine (Karten-Nachrichten, .vcf-/.ics-Dateien): fertig gelesen für den Computer.
         val cards = HashMap<String, JsonObject>()
         val cardTexts = HashMap<String, String>()
@@ -1483,7 +1524,9 @@ internal class DesktopApi(
                 )
                 // Stufe 36: `thread`, `replyFallback` und `threadInfo` (ältere Computer überlesen sie und zeigen das Zitat).
                 val threadFields = DesktopThreads.messageFields(m.threadRootId, m.replyFallback, threadInfo[m.id])
-                if (threadFields.isEmpty()) json else JsonObject(json + threadFields)
+                // Stufe 39: Karte eines geteilten Sticker-Pakets (ältere Computer zeigen den Text).
+                val packFields = packCards[m.id]?.let { mapOf("stickerPack" to it) }.orEmpty()
+                if (threadFields.isEmpty() && packFields.isEmpty()) json else JsonObject(json + threadFields + packFields)
             },
         )
     }
@@ -1878,6 +1921,8 @@ internal class DesktopApi(
         return when {
             // Stufe 35: das Medium eines Stickers, wie es ist (durchsichtig; nie als JPEG-Vorschau).
             request.bool("sticker") == true && m.sticker != null -> messageStickerMedia(m)
+            // Stufe 39: Vorschaubild einer Paketkarte.
+            request.int("pack") != null && m.kind == MessageKind.STICKER_PACK -> stickerPackPreview(m, request.int("pack")!!)
             request.bool("link") == true -> media(m.linkImagePath, "image/jpeg")
             request.bool("map") == true -> mapPreview(m, request.int("w"), request.int("h"))
             // Kontakte bzw. Termin als .vcf/.ics – zum Speichern oder Öffnen am Computer.
