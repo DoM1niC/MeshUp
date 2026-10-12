@@ -62,6 +62,13 @@
     <string name="home_add">Hinzufügen</string>
     <string name="home_my_code">Mein Code</string>
     <string name="home_recent">Letzte</string>
+    <string name="home_clear_call_log">Anrufliste löschen</string>
+    <string name="home_clear_call_log_title">Anrufliste löschen?</string>
+    <string name="home_clear_call_log_text">Alle Anrufe verschwinden aus der Anrufliste, auch auf deinen anderen Geräten. Die Hinweise in den Chats bleiben.</string>
+    <plurals name="home_calls_deleted">
+        <item quantity="one">%1$d Anruf gelöscht</item>
+        <item quantity="other">%1$d Anrufe gelöscht</item>
+    </plurals>
     <string name="home_no_calls">Noch keine Anrufe. Anrufe laufen direkt von Gerät zu Gerät, wenn ihr per WLAN oder Bluetooth verbunden seid.</string>
     <string name="home_nearby_title">Ohne Server, ohne Internet</string>
     <string name="home_nearby_text">MeshUp verbindet sich direkt mit Geräten in der Nähe. Nachrichten an Kontakte, die gerade nicht erreichbar sind, reisen verschlüsselt über andere Geräte weiter, bis sie ankommen.</string>

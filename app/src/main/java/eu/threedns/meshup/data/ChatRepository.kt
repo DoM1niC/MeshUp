@@ -20,6 +20,7 @@ import eu.threedns.meshup.crypto.KeyPair
 import eu.threedns.meshup.crypto.hexToBytes
 import eu.threedns.meshup.crypto.toHex
 import eu.threedns.meshup.data.db.AppDatabase
+import eu.threedns.meshup.data.db.CallDeletionEntity
 import eu.threedns.meshup.data.db.CallEntity
 import eu.threedns.meshup.data.db.CallStatus
 import eu.threedns.meshup.data.db.ChatListRow
@@ -3769,7 +3770,10 @@ class ChatRepository(
     suspend fun logCall(new: CallEntity): CallEntity {
         val call = db.withWriteTransaction<CallEntity> {
             val existing = db.calls().get(new.id)
-            eu.threedns.meshup.call.OwnCalls.logged(existing, new).also { if (it != existing) db.calls().insert(it) }
+            eu.threedns.meshup.call.OwnCalls.logged(existing, new).also {
+                // Aus der Anrufliste gelöscht: dort nicht wieder (der Hinweis im Chat bleibt wie sonst).
+                if (it != existing && !isCallDeleted(it.id, it.startedAt)) db.calls().insert(it)
+            }
         }
         // Gruppenanrufe stehen im Verlauf der Gruppe.
         val groupConv = call.groupId?.let { conversations.get(it) }
@@ -3822,10 +3826,55 @@ class ChatRepository(
     /** Eintrag der Anrufliste (für den Abgleich der eigenen Geräte). */
     suspend fun getCall(id: String): CallEntity? = db.calls().get(id)
 
+    /** „Anrufliste löschen“: alle Einträge bis zum jüngsten ([deleteCalls] mit upTo), auch auf den anderen eigenen Geräten. */
+    suspend fun clearCallLog(): Int = db.calls().latestStart()?.let { deleteCalls(emptyList(), upTo = it) } ?: 0
+
+    /** Aus der Anrufliste gelöscht ([deleteCalls])? Dann trägt ihn nichts wieder ein. */
+    suspend fun isCallDeleted(id: String, startedAt: Long): Boolean =
+        eu.threedns.meshup.call.OwnCalls.deleted(db.calls().deletedAt(id), db.calls().deletedAt(CallDeletionEntity.ALL), startedAt)
+
+    /**
+     * Anrufe aus der Anrufliste löschen – [ids] bzw. mit [upTo] > 0 alle, die bis dahin begannen („Anrufliste löschen“, [upTo]
+     * = Beginn des jüngsten Eintrags, so bleibt ein gerade laufender Anruf). Nur die Liste: Die Hinweise in den Chats bleiben,
+     * wie bei WhatsApp. Gemerkt (call_deletions), damit sie kein verspäteter Abgleich und kein Verlauf einer Bridge
+     * zurückbringt; mit [sync] auch auf den anderen eigenen Geräten (Payload.OwnCallDelete). Liefert, wie viele weg sind.
+     */
+    suspend fun deleteCalls(ids: Collection<String>, upTo: Long = 0, sync: Boolean = true): Int {
+        val list = ids.filter { it.isNotBlank() && it.length <= MAX_CALL_ID }.distinct().take(MAX_CALL_DELETE)
+        if (list.isEmpty() && upTo <= 0) return 0
+        val now = System.currentTimeMillis()
+        val gone = db.withWriteTransaction<Int> {
+            var n = 0
+            if (upTo > 0) {
+                n += db.calls().deleteUpTo(upTo)
+                val before = db.calls().deletedAt(CallDeletionEntity.ALL) ?: 0
+                if (upTo > before) db.calls().rememberDeleted(listOf(CallDeletionEntity(CallDeletionEntity.ALL, upTo)))
+            }
+            list.chunked(MAX_SQL_IDS).forEach { chunk ->
+                n += db.calls().delete(chunk)
+                db.calls().rememberDeleted(chunk.map { CallDeletionEntity(it, now) })
+            }
+            n
+        }
+        if (sync) {
+            runCatching {
+                val sent = outbox.syncOwn(null, Payload.OwnCallDelete(list, upTo))
+                if (sent.isNotEmpty()) outbox.announce(sent)
+            }.onFailure { android.util.Log.w("ChatRepository", "Gelöschte Anrufe an die eigenen Geräte", it) }
+        }
+        return gone
+    }
+
     companion object {
         const val MAX_NAME = 64
         const val MAX_ABOUT = 140
         const val MAX_TEXT = 8000
+
+        /** Höchstens so viele Anrufe auf einmal aus der Anrufliste löschen (so viele zeigt sie, CallDao.observeAll). */
+        const val MAX_CALL_DELETE = 300
+
+        /** Längste Anruf-ID (auch Netz-Anrufe „x:…“), die [deleteCalls] annimmt. */
+        private const val MAX_CALL_ID = 512
 
         /** Höchstens so viele IDs je IN-Liste (ältere SQLite-Versionen erlauben 999 Parameter je Anweisung). */
         const val MAX_SQL_IDS = 400

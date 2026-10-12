@@ -585,6 +585,15 @@ sealed class Payload {
         val groupId: String? = null,
     ) : Payload()
 
+    /**
+     * Nur in [Own]: Einträge der Anrufliste, die ein anderes eigenes Gerät gelöscht hat – [ids] (Anruf-IDs) bzw. mit
+     * [upTo] > 0 die ganze Liste bis zum Anruf mit diesem Beginn („Anrufliste löschen“). Nur die Liste; die Hinweise in den
+     * Chats bleiben. Ältere eigene Geräte kennen den Typ nicht und verwerfen ihn still.
+     */
+    @Serializable
+    @SerialName("own-call-delete")
+    data class OwnCallDelete(val ids: List<String> = emptyList(), val upTo: Long = 0) : Payload()
+
     // Mehrgeräte Phase 4 – Zustand der eigenen Geräte abgleichen. Alles nur in [Own] und nur von Geräten der eigenen
     // aktuellen Liste; [at] ist jeweils die logische Uhr der Änderung (devices.LogicalClock, je Wert gewinnt die letzte).
     // Eigene Geräte mit Phase 3 kennen die Typen nicht: Ihr OwnSync verwirft den unlesbaren Inhalt still. Was es schon

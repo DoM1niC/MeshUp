@@ -10,7 +10,7 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 
 /** Aktuelle Schemaversion – auch für die Kontoübertragung (neuere Backups ablehnen). */
-const val DB_VERSION = 42
+const val DB_VERSION = 43
 
 /**
  * 11 → 12: Likes für Status (story_views.liked und likedAt). Von Hand statt als AutoMigration: nur zwei
@@ -459,6 +459,15 @@ val MIGRATION_THREADS = Migration(41, 42) { connection ->
     connection.execSQL("ALTER TABLE `scheduled_messages` ADD COLUMN `threadRootId` TEXT")
 }
 
+/**
+ * 42 → 43: aus der Anrufliste gelöschte Anrufe (call_deletions, CallDeletionEntity), damit sie kein Abgleich und kein Verlauf
+ * einer Bridge zurückbringt. Nur eine neue Tabelle; in sich geschlossen, damit sie sich beim Zusammenführen umnummerieren lässt
+ * (CallDeletionsMigrationTest vergleicht mit den Schema-Dateien).
+ */
+val MIGRATION_CALL_DELETIONS = Migration(42, 43) { connection ->
+    connection.execSQL("CREATE TABLE IF NOT EXISTS `call_deletions` (`id` TEXT NOT NULL, `at` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+}
+
 @Database(
     entities = [
         ContactEntity::class,
@@ -501,6 +510,7 @@ val MIGRATION_THREADS = Migration(41, 42) { connection ->
         StickerEntity::class,
         StickerPackEntity::class,
         StickerPackItemEntity::class,
+        CallDeletionEntity::class,
     ],
     version = DB_VERSION,
     exportSchema = true,
@@ -551,6 +561,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_MAILBOX,
                     MIGRATION_STICKERS,
                     MIGRATION_THREADS,
+                    MIGRATION_CALL_DELETIONS,
                 )
                 .build()
     }

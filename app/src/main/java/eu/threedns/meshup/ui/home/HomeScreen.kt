@@ -131,13 +131,18 @@ fun HomeScreen() {
     }
     var selection by remember { mutableStateOf(setOf<String>()) }
     var confirmDelete by remember { mutableStateOf(false) }
+    // Anrufliste: gewählte Zeilen (ID ihres ersten Anrufs, CallsTab) und „Anrufliste löschen?“.
+    val calls by vm.calls.collectAsStateWithLifecycle()
+    var callSelection by remember { mutableStateOf(setOf<String>()) }
+    var confirmClearCalls by remember { mutableStateOf(false) }
     val lockActions = eu.threedns.meshup.ui.chatlock.rememberChatLockActions()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val colors = MeshTheme.chat
 
     BackHandler(enabled = selection.isNotEmpty()) { selection = emptySet() }
-    BackHandler(enabled = selection.isEmpty() && tab != Tab.CHATS) { tab = Tab.CHATS }
+    BackHandler(enabled = callSelection.isNotEmpty()) { callSelection = emptySet() }
+    BackHandler(enabled = selection.isEmpty() && callSelection.isEmpty() && tab != Tab.CHATS) { tab = Tab.CHATS }
 
     Scaffold(
         topBar = {
@@ -205,6 +210,24 @@ fun HomeScreen() {
                         }
                     },
                 )
+            } else if (callSelection.isNotEmpty()) {
+                TopAppBar(
+                    title = { Text("${callSelection.size}") },
+                    navigationIcon = {
+                        IconButton(onClick = { callSelection = emptySet() }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.home_cancel))
+                        }
+                    },
+                    actions = {
+                        // Wie bei WhatsApp ohne Rückfrage: nur die Anrufliste, die Hinweise in den Chats bleiben.
+                        IconButton(onClick = {
+                            val ids = callIdsOf(calls, callSelection)
+                            vm.deleteCalls(ids)
+                            callSelection = emptySet()
+                            scope.launch { snackbar.showSnackbar(eu.threedns.meshup.util.Strings.plural(R.plurals.home_calls_deleted, ids.size, ids.size)) }
+                        }) { Icon(Icons.Filled.Delete, stringResource(R.string.home_delete)) }
+                    },
+                )
             } else {
                 var menu by remember { mutableStateOf(false) }
                 TopAppBar(
@@ -256,6 +279,9 @@ fun HomeScreen() {
                                 if (tab == Tab.UPDATES) {
                                     DropdownMenuItem(text = { Text(stringResource(R.string.story_privacy)) }, onClick = { menu = false; nav.open(StoryPrivacySettings) })
                                 }
+                                if (tab == Tab.CALLS && calls.isNotEmpty()) {
+                                    DropdownMenuItem(text = { Text(stringResource(R.string.home_clear_call_log)) }, onClick = { menu = false; confirmClearCalls = true })
+                                }
                                 DropdownMenuItem(text = { Text(stringResource(R.string.home_settings)) }, onClick = { menu = false; nav.open(Settings) })
                             }
                         }
@@ -276,7 +302,7 @@ fun HomeScreen() {
                     val dot = t == Tab.UPDATES && storySections.hasNew
                     NavigationBarItem(
                         selected = tab == t,
-                        onClick = { tab = t; selection = emptySet() },
+                        onClick = { tab = t; selection = emptySet(); callSelection = emptySet() },
                         icon = {
                             BadgedBox(badge = {
                                 if (badge != null) Badge(containerColor = colors.unreadBadge, contentColor = colors.onUnreadBadge) { Text("$badge") }
@@ -305,7 +331,7 @@ fun HomeScreen() {
                         Icon(Icons.Filled.CameraAlt, stringResource(R.string.story_new_media))
                     }
                 }
-            } else if (selection.isEmpty()) {
+            } else if (selection.isEmpty() && callSelection.isEmpty()) {
                 FloatingActionButton(
                     onClick = {
                         when (tab) {
@@ -354,7 +380,12 @@ fun HomeScreen() {
                         )
                         Tab.UPDATES -> UpdatesTab(vm = storiesVm, onAdd = { storySheet = true })
                         Tab.NEARBY -> NearbyTab(vm = vm, onMessage = { scope.launch { snackbar.showSnackbar(it) } }, onRelayInfo = { relaySheet = true })
-                        Tab.CALLS -> CallsTab(vm = vm, onMessage = { scope.launch { snackbar.showSnackbar(it) } })
+                        Tab.CALLS -> CallsTab(
+                            vm = vm,
+                            onMessage = { scope.launch { snackbar.showSnackbar(it) } },
+                            selection = callSelection,
+                            onToggleSelect = { id -> callSelection = if (id in callSelection) callSelection - id else callSelection + id },
+                        )
                     }
                 }
             }
@@ -366,6 +397,21 @@ fun HomeScreen() {
     if (relaySheet) eu.threedns.meshup.ui.delivery.RelayInfoSheet(onDismiss = { relaySheet = false })
     // Bei jedem Öffnen: Update verfügbar? (bis „Später“ für 6 Stunden)
     eu.threedns.meshup.ui.update.UpdatePrompt()
+
+    if (confirmClearCalls) {
+        AlertDialog(
+            onDismissRequest = { confirmClearCalls = false },
+            title = { Text(stringResource(R.string.home_clear_call_log_title)) },
+            text = { Text(stringResource(R.string.home_clear_call_log_text)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.clearCallLog()
+                    confirmClearCalls = false
+                }) { Text(stringResource(R.string.home_delete), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirmClearCalls = false }) { Text(stringResource(R.string.home_cancel)) } },
+        )
+    }
 
     if (confirmDelete) {
         AlertDialog(

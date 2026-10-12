@@ -73,7 +73,7 @@ Abgeglichen werden Lesestand, „abgespielt“ und „Einmal ansehen“ geöffne
 verschwinden auf allen Geräten, auch wenn das „gelesen“ vor der Nachricht ankommt –, Kontakte mit
 Alias, Blockierung und Löschen, angeheftet, stumm, Favorit, geleert und gelöscht, Nachrichtendauer,
 Profil, eigene Status samt Ansehen und Likes, Anrufliste (`own-call`, siehe
-[Anrufe](#anrufe-auf-mehreren-geräten)), Häkchen (✓✓ über gesammelte Quittungen) und die
+[Anrufe](#anrufe-auf-mehreren-geräten); Löschen aus der Liste `own-call-delete`), Häkchen (✓✓ über gesammelte Quittungen) und die
 Konto-Einstellungen, die auch beim Koppeln mitkommen; je Wert gewinnt die letzte Änderung nach einer
 logischen Uhr.
 

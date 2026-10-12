@@ -1176,7 +1176,8 @@ class Networks(
             read = true,
         )
         db.withWriteTransaction {
-            db.calls().insert(entity)
+            // Aus der Anrufliste gelöscht (etwa erneut im Verlauf der Bridge): dort nicht wieder, der Hinweis im Chat wie sonst.
+            if (!repo.isCallDeleted(entity.id, entity.startedAt)) db.calls().insert(entity)
             if (messages.insertIgnore(m) == -1L) messages.updateCall(m.id, text, entity.durationSec)
             conversations.setLast(conv.id, messages.latestId(conv.id), entity.startedAt)
         }

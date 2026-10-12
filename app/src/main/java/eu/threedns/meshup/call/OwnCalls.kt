@@ -81,6 +81,13 @@ object OwnCalls {
     fun noLongerMissed(before: CallEntity?, after: CallEntity): Boolean =
         before != null && !before.outgoing && before.status == CallStatus.MISSED && after.status != CallStatus.MISSED
 
+    /**
+     * Aus der Anrufliste gelöscht (ChatRepository.deleteCalls)? Einzeln (seit [own]) bzw. mit der ganzen Liste, die bis zum
+     * Anruf mit Beginn [all] reichte – dann bringt ihn nichts zurück. Später begonnene (auch ein Anruf, der beim Leeren noch
+     * lief) kommen wie sonst in die Liste.
+     */
+    fun deleted(own: Long?, all: Long?, startedAt: Long): Boolean = own != null || (all != null && startedAt <= all)
+
     /** Derselbe Anruf: dieselbe Gruppe bzw. – einzeln – dasselbe Gegenüber. */
     private fun sameCall(a: CallEntity, b: CallEntity) = a.groupId == b.groupId && (a.groupId != null || a.peerKey == b.peerKey)
 

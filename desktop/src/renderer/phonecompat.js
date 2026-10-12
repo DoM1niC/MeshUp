@@ -154,6 +154,8 @@
  *      lastSenderKey, lastText, lastKind, unread, mine}]}, „read“ {chat, root?} (mit root nur dieser Thread). Senden im
  *      Thread: thread an „send“, „schedule“, „sendMedia“, „scheduleMedia“, „sendVoice“, „poll“, „stickerSend“ und
  *      „stickerCreate“; netCaps.thread an Netz-Chats. Ältere Handys: keine Thread-Aktionen, alles in einer Timeline
+ *  37  Anrufliste löschen wie in der App: „callsDelete“ {ids} bzw. {all: true} → {deleted} (nur die Liste, die Hinweise in den
+ *      Chats bleiben; auch auf den anderen eigenen Geräten), danach Ereignis „calls“. Ältere Handys: kein Löschen
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -163,7 +165,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 36;
+  const API_LEVEL = 37;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -195,6 +197,7 @@
   const LEVEL_32 = 'callVideoRequest callVideoAnswer';
   const LEVEL_35 = 'stickers stickerMedia stickerSend stickerFav stickerToPack stickerCreate';
   const LEVEL_36 = 'thread threadClose threadMore threads';
+  const LEVEL_37 = 'callsDelete';
 
   /** Anfrage → nötige Stufe; was hier fehlt, gibt es seit Stufe 1. */
   const REQUEST_LEVEL = Object.freeze(
@@ -222,6 +225,7 @@
       ...LEVEL_32.split(' ').map((t) => [t, 32]),
       ...LEVEL_35.split(' ').map((t) => [t, 35]),
       ...LEVEL_36.split(' ').map((t) => [t, 36]),
+      ...LEVEL_37.split(' ').map((t) => [t, 37]),
     ]),
   );
 
@@ -292,6 +296,8 @@
     stickers: 35,
     // Threads wie Element (Matrix m.thread): Thread-Ansicht, Zusammenfassung unter der Wurzel, Liste „Threads“ rechts.
     threads: 36,
+    // Anrufliste löschen: einzelne Einträge (Rechtsklick) und „Anrufliste löschen“ im Menü der Liste.
+    callsDelete: 37,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

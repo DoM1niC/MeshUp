@@ -102,6 +102,12 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
         ids.forEach { c.repository.deleteChat(it) }
     }
 
+    /** Anrufe aus der Anrufliste löschen (die Hinweise in den Chats bleiben), auch auf den anderen eigenen Geräten. */
+    fun deleteCalls(ids: Collection<String>) = viewModelScope.launch { c.repository.deleteCalls(ids) }
+
+    /** „Anrufliste löschen“. */
+    fun clearCallLog() = viewModelScope.launch { c.repository.clearCallLog() }
+
     /** Als gelesen markieren – ein als ungelesen markierter Netz-Chat auch im Netz (ChatRepository.setMarkedUnread). */
     fun markRead(ids: Collection<String>) = viewModelScope.launch {
         ids.forEach { c.repository.setMarkedUnread(it, false) }

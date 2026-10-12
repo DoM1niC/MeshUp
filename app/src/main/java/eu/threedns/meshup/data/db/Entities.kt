@@ -620,6 +620,21 @@ data class CallEntity(
 )
 
 /**
+ * Aus der Anrufliste gelöscht (ChatRepository.deleteCalls): Anruf [id] seit [at] – damit ihn weder ein verspäteter Abgleich
+ * eines anderen eigenen Geräts noch der Verlauf einer Bridge zurückbringt. [id] = [ALL]: die ganze Liste geleert, alle Anrufe,
+ * die bis [at] begannen.
+ */
+@Entity(tableName = "call_deletions")
+data class CallDeletionEntity(
+    @PrimaryKey val id: String,
+    val at: Long,
+) {
+    companion object {
+        const val ALL = "*"
+    }
+}
+
+/**
  * Eine große Datei, die in verschlüsselten Blöcken von Gerät zu Gerät geht.
  * Auf der Platte liegen die Blöcke verschlüsselt (Block i bei i * (chunkSize + 16));
  * so kann jedes Gerät, das Blöcke hat, sie weitergeben, ohne den Inhalt zu kennen.

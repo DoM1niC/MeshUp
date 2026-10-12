@@ -634,6 +634,12 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
 - **Rückfrage vor dem Anrufen:** Die Anruf-Knöpfe oben im Chat (Sprache, Video, Anruf und Videoanruf über WhatsApp) fragen erst
   „Anna anrufen?“ – wie ein Anruf-Eintrag im Verlauf; ein versehentliches Antippen klingelt so nicht beim Gegenüber
 - Anruf-Benachrichtigung mit Vollbild auf dem Sperrbildschirm, Anrufliste, verpasste Anrufe
+- **Anrufliste löschen** wie bei WhatsApp: lange auf einen Anruf tippen wählt ihn aus (weiteres Tippen wählt mehr), der
+  Papierkorb oben löscht sie – eine Zeile „Anna (3)“ mit allen drei Anrufen; im Menü ⋮ des Reiters „Anrufliste löschen“
+  (mit Rückfrage). Nur die Liste: Die Hinweise in den Chats bleiben. Gelöschte merkt sich die App (`call_deletions`), damit
+  sie weder ein verspäteter Abgleich eines anderen eigenen Geräts noch der Verlauf einer Bridge zurückbringt; das Löschen
+  gilt auch auf den anderen eigenen Geräten (`own-call-delete`). Am Computer: Rechtsklick auf einen Anruf bzw. ⋮ über der
+  Liste (Stufe 37). In WhatsApp & Co. selbst bleibt die Anrufliste, wie sie ist (die Bridges bieten das nicht an).
 - **Verpasster Anruf** mit den Knöpfen **Anrufen** und **Nachricht** (wie bei WhatsApp): „Anrufen“ ruft
   gleich zurück – nach einem verpassten Videoanruf per Video, sonst per Sprache; nach einem verpassten
   Gruppenanruf tritt es dem noch laufenden bei bzw. öffnet „Gruppenanruf starten“ im Gruppenchat.

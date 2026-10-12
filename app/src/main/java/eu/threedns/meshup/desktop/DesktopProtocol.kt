@@ -235,13 +235,18 @@ import kotlinx.serialization.json.JsonObject
  *     Broadcast-Listen false), die Chatliste nennt `lastThread` (letzte Nachricht im Thread), Treffer der Suche (`threads` bzw.
  *     `thread` je Treffer), markierte und angepinnte Nachrichten `thread`. Ältere Computer sehen wie bisher alle Nachrichten
  *     chronologisch, Thread-Antworten über `reply` als Antworten; ältere Handys: keine Threads (phonecompat.js, Funktion `threads`).
+ * 37. Anrufliste löschen wie in der App ([DesktopCallLog], ChatRepository.deleteCalls): `{t: "callsDelete", ids}` → `{deleted}`
+ *     (IDs aus „calls“ – eine zusammengefasste Zeile „(3)“ schickt alle drei) bzw. `{t: "callsDelete", all: true}` → `{deleted}`
+ *     („Anrufliste löschen“: alles bis zum jüngsten Eintrag). Nur die Liste, die Hinweise in den Chats bleiben; auch auf den
+ *     anderen eigenen Geräten des Kontos. Danach wie sonst das Ereignis „calls“. Ältere Handys: kein Löschen (phonecompat.js,
+ *     Funktion `callsDelete`).
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 36
+    const val API_LEVEL = 37
     const val VERSION = 1
     const val CALLS = 1
 

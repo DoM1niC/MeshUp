@@ -1986,6 +1986,24 @@ interface CallDao {
 
     @Query("DELETE FROM calls")
     suspend fun clear()
+
+    @Query("DELETE FROM calls WHERE id IN (:ids)")
+    suspend fun delete(ids: List<String>): Int
+
+    /** Beginn des jüngsten Eintrags; null = Liste leer. */
+    @Query("SELECT MAX(startedAt) FROM calls")
+    suspend fun latestStart(): Long?
+
+    /** Die ganze Liste bis [before] (Beginn) – „Anrufliste löschen“. */
+    @Query("DELETE FROM calls WHERE startedAt <= :before")
+    suspend fun deleteUpTo(before: Long): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun rememberDeleted(deletions: List<CallDeletionEntity>)
+
+    /** Seit wann [id] (bzw. mit [CallDeletionEntity.ALL] die ganze Liste) gelöscht ist; null = nicht. */
+    @Query("SELECT at FROM call_deletions WHERE id = :id")
+    suspend fun deletedAt(id: String): Long?
 }
 
 @Dao

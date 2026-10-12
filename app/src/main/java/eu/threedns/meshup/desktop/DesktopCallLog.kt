@@ -20,6 +20,9 @@ import kotlinx.serialization.json.JsonObject
  *  - `peerKey`: MeshUp-Kontakt eines Einzelanrufs; null bei Gruppenanrufen und Anrufen in einem anderen Netz
  *  - `title` (Name wie in der App), `avatarId` (Bild per „avatar“), `group` (Gruppenanruf, auch in einer Netz-Gruppe)
  *  - `network`, `netLabel`: Anruf in einem anderen Netz (Plakette „über …“; zurückrufen geht dort nur am Handy)
+ *
+ * Stufe [DELETE_API]: `{t: "callsDelete", ids}` bzw. `{t: "callsDelete", all: true}` → `{deleted}` löscht aus der Anrufliste
+ * (ChatRepository.deleteCalls bzw. clearCallLog, auch auf den anderen eigenen Geräten); die Hinweise in den Chats bleiben.
  */
 internal object DesktopCallLog {
     /** Ab dieser Stufe des Handys gibt es Anfrage und Ereignis (DesktopProtocol.API_LEVEL, phonecompat.js). */
@@ -27,6 +30,10 @@ internal object DesktopCallLog {
 
     const val REQUEST = "calls"
     const val EVENT = "calls"
+
+    /** Ab dieser Stufe lässt sich die Anrufliste vom Computer aus löschen. */
+    const val DELETE_API = 37
+    const val DELETE = "callsDelete"
 
     const val DEFAULT_LIMIT = 100
 

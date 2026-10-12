@@ -163,6 +163,7 @@ class OwnSync(
             is Payload.OwnChat -> state?.applyChat(inner)
             is Payload.OwnSettings -> state?.applySettings(inner)
             is Payload.OwnCall -> mirrorCall(inner)
+            is Payload.OwnCallDelete -> repo.deleteCalls(inner.ids.take(ChatRepository.MAX_CALL_DELETE), inner.upTo, sync = false)
             is Payload.Profile -> state?.applyProfile(inner)
             is Payload.Opened -> state?.applyOpened(chat, inner)
             is Payload.Story -> state?.applyStory(inner)

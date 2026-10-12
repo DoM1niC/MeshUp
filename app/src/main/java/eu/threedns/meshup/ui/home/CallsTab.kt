@@ -1,6 +1,8 @@
 package eu.threedns.meshup.ui.home
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -68,8 +70,10 @@ import eu.threedns.meshup.ui.nav.Chat
 import eu.threedns.meshup.ui.nav.NewChat
 import eu.threedns.meshup.util.Strings
 
-/** Aufeinanderfolgende gleiche Anrufe mit derselben Person — WhatsApp zeigt sie als „Name (2)“. */
-private class CallGroup(val row: CallRow, val count: Int)
+/** Aufeinanderfolgende gleiche Anrufe mit derselben Person — WhatsApp zeigt sie als „Name (2)“. [ids]: alle Anrufe der Zeile. */
+private class CallGroup(val row: CallRow, val ids: List<String>) {
+    val count get() = ids.size
+}
 
 private fun groupCalls(calls: List<CallRow>): List<CallGroup> {
     val out = ArrayList<CallGroup>()
@@ -79,10 +83,14 @@ private fun groupCalls(calls: List<CallRow>): List<CallGroup> {
         val same = last != null && last.row.call.peerKey == c.peerKey && last.row.call.groupId == c.groupId && last.row.call.outgoing == c.outgoing &&
             (last.row.call.status == CallStatus.MISSED) == (c.status == CallStatus.MISSED) &&
             last.row.call.video == c.video && Format.isSameDay(last.row.call.startedAt, c.startedAt)
-        if (same) out[out.lastIndex] = CallGroup(last.row, last.count + 1) else out += CallGroup(row, 1)
+        if (same) out[out.lastIndex] = CallGroup(last.row, last.ids + c.id) else out += CallGroup(row, listOf(c.id))
     }
     return out
 }
+
+/** Alle Anrufe der gewählten Zeilen ([selected] = ID des ersten Anrufs je Zeile) – „Name (3)“ löscht alle drei. */
+internal fun callIdsOf(calls: List<CallRow>, selected: Set<String>): List<String> =
+    groupCalls(calls).filter { it.row.call.id in selected }.flatMap { it.ids }
 
 /** „Heute, 20:10“, „Gestern, 20:10“, „1. September, 20:10“. */
 private fun callTime(time: Long): String {
@@ -95,8 +103,12 @@ private fun callTime(time: Long): String {
     return Format.date(time, withYear) + ", " + clock
 }
 
+/**
+ * Reiter „Anrufe“. Lange tippen wählt eine Zeile ([selection], ID ihres ersten Anrufs) – wie bei WhatsApp lassen sich die
+ * gewählten dann oben löschen (HomeScreen); während der Auswahl wählt Tippen weitere.
+ */
 @Composable
-fun CallsTab(vm: HomeViewModel, onMessage: (String) -> Unit) {
+fun CallsTab(vm: HomeViewModel, onMessage: (String) -> Unit, selection: Set<String> = emptySet(), onToggleSelect: (String) -> Unit = {}) {
     val nav = LocalNavigator.current
     val container = LocalContainer.current
     val context = LocalContext.current
@@ -157,17 +169,41 @@ fun CallsTab(vm: HomeViewModel, onMessage: (String) -> Unit) {
                 else -> row.alias?.takeIf { it.isNotBlank() } ?: row.name?.takeIf { it.isNotBlank() } ?: ChatRepository.fallbackName(call.peerKey)
             }
             val missed = call.status == CallStatus.MISSED && !call.outgoing
+            val selected = call.id in selection
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .clickable { if (groupId != null) nav.open(Chat(groupId)) else nav.open(ContactInfo(call.peerKey)) }
+                    .background(if (selected) colors.selection else MaterialTheme.colorScheme.surface)
+                    .combinedClickable(
+                        onClick = {
+                            when {
+                                selection.isNotEmpty() -> onToggleSelect(call.id)
+                                groupId != null -> nav.open(Chat(groupId))
+                                else -> nav.open(ContactInfo(call.peerKey))
+                            }
+                        },
+                        onLongClick = { onToggleSelect(call.id) },
+                    )
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                when {
-                    groupCall -> Avatar(row.groupAvatarPath, AvatarList, group = true, name = name, colorKey = groupId)
-                    network != null -> Avatar(row.avatarPath ?: row.groupAvatarPath, AvatarList, name = name, colorKey = call.peerKey)
-                    else -> Avatar(row.avatarPath, AvatarList, name = name, colorKey = call.peerKey)
+                Box {
+                    when {
+                        groupCall -> Avatar(row.groupAvatarPath, AvatarList, group = true, name = name, colorKey = groupId)
+                        network != null -> Avatar(row.avatarPath ?: row.groupAvatarPath, AvatarList, name = name, colorKey = call.peerKey)
+                        else -> Avatar(row.avatarPath, AvatarList, name = name, colorKey = call.peerKey)
+                    }
+                    if (selected) {
+                        Icon(
+                            Icons.Filled.CheckCircle,
+                            null,
+                            tint = colors.online,
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .size(20.dp)
+                                .background(MaterialTheme.colorScheme.surface, CircleShape),
+                        )
+                    }
                 }
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
@@ -206,7 +242,8 @@ fun CallsTab(vm: HomeViewModel, onMessage: (String) -> Unit) {
                 }
                 // Zurückrufen wie zuletzt: Videoanrufe wieder per Video; Gruppen im Gruppenchat (dort mit Auswahl). Anrufe aus
                 // einem anderen Netz: über die Bridge, nur Sprache – und nur, wenn der Chat das kann; sonst kein Knopf.
-                if (netCallBack) IconButton(onClick = {
+                // Während der Auswahl keine Rückruf-Knöpfe (Tippen wählt dann nur).
+                if (netCallBack && selection.isEmpty()) IconButton(onClick = {
                     scope.launch {
                         val error = container.calls.startNetCall(groupId!!)
                         if (error != null) onMessage(error) else context.startActivity(CallActivity.intent(context, null))
@@ -214,7 +251,7 @@ fun CallsTab(vm: HomeViewModel, onMessage: (String) -> Unit) {
                 }) {
                     Icon(Icons.Outlined.Call, stringResource(R.string.net_call_action, network.orEmpty()))
                 }
-                if (network == null) IconButton(onClick = {
+                if (network == null && selection.isEmpty()) IconButton(onClick = {
                     if (groupId != null) {
                         nav.open(Chat(groupId))
                         return@IconButton

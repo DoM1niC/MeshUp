@@ -1,7 +1,7 @@
 'use strict';
 /* global S, h, icon, t, api, avatar, toast, errorText, canUse, lockTitle, isDark, closeFloating, renderSidebar, renderConversation, openChat,
    chatTime, shortIdText, placeNear, menuButton, openAvatarViewer, openRelinkDialog, confirmUnlink, themeChoice, setTheme, netBadge,
-   startCall, groupCallDialog, callBusy, callsAvailable, toggledShut, MeshEmoticons, MeshAudioDevices */
+   startCall, groupCallDialog, callBusy, callsAvailable, toggledShut, dialog, MeshEmoticons, MeshAudioDevices */
 
 /*
  * Leiste links wie die Navigationsleiste der App bzw. von WhatsApp Web: Chats, Status und Anrufe, unten Einstellungen
@@ -661,23 +661,56 @@ function markCallsSeen() {
 
 /**
  * Aufeinanderfolgende Anrufe mit derselben Person in dieselbe Richtung (und gleich verpasst) am selben Tag fasst die
- * Liste wie die App zu einer Zeile mit Anzahl zusammen.
+ * Liste wie die App zu einer Zeile mit Anzahl zusammen; ids sind alle Anrufe der Zeile (zum Löschen).
  */
 function groupCalls(calls) {
   const out = [];
   const day = (ms) => new Date(ms).toDateString();
   for (const c of calls) {
     const last = out.at(-1);
-    if (last && (last.chat || last.peerKey) === (c.chat || c.peerKey) && last.outgoing === c.outgoing && last.missed === c.missed && day(last.time) === day(c.time)) last.count++;
-    else out.push({ ...c, count: 1 });
+    if (last && (last.chat || last.peerKey) === (c.chat || c.peerKey) && last.outgoing === c.outgoing && last.missed === c.missed && day(last.time) === day(c.time)) {
+      last.count++;
+      last.ids.push(c.id);
+    } else {
+      out.push({ ...c, count: 1, ids: [c.id] });
+    }
   }
   return out;
 }
 
+/** Anrufe aus der Liste löschen (Stufe 37) – nur die Liste; die neue kommt mit dem Ereignis „calls“. */
+async function deleteCalls(args) {
+  try {
+    await api.rpc('callsDelete', args);
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
+
+/** Rechtsklick auf einen Anruf: „Aus Anrufliste löschen“ (eine Zeile „(3)“ mit allen drei Anrufen). */
+function callRowMenu(e, c) {
+  e.preventDefault();
+  if (!canUse('callsDelete')) return;
+  closeFloating();
+  placeNear(h('div', { class: 'menu with-icons call-row-menu' }, menuButton(t('call_delete'), 'delete', () => deleteCalls({ ids: c.ids }), true)), e.currentTarget, false);
+}
+
+/** ⋮ über der Liste: „Anrufliste löschen“ (mit Rückfrage). */
+function callsMoreMenu(anchor) {
+  if (toggledShut('.menu.calls-more-menu')) return;
+  const clear = () =>
+    dialog({ title: t('calls_clear_title'), text: t('calls_clear_text'), confirm: t('delete'), danger: true, onConfirm: () => deleteCalls({ all: true }) });
+  placeNear(h('div', { class: 'menu with-icons calls-more-menu' }, menuButton(t('calls_clear'), 'delete', clear, true, 'callsDelete')), anchor, false);
+}
+
 function callsSidebar() {
   const list = S.calls;
+  const more =
+    Array.isArray(list) && list.length
+      ? h('button', { class: 'icon-btn', title: t('menu'), 'aria-label': t('menu'), onclick: (e) => { e.stopPropagation(); callsMoreMenu(e.currentTarget); } }, icon('more'))
+      : null;
   return [
-    sectionHead(t('calls')),
+    sectionHead(t('calls'), more),
     h(
       'div',
       { class: 'chat-list', id: 'call-list' },
@@ -705,7 +738,7 @@ function callRow(c) {
   };
   return h(
     'div',
-    { class: `chat-row call-row${c.missed ? ' missed' : ''}`, role: 'button', tabindex: '0', onclick: () => openCallChat(c) },
+    { class: `chat-row call-row${c.missed ? ' missed' : ''}`, role: 'button', tabindex: '0', onclick: () => openCallChat(c), oncontextmenu: (e) => callRowMenu(e, c) },
     avatar(c.avatarId, 49, c.title, c.group ? c.chat : c.peerKey || c.chat, !!c.group),
     h(
       'div',

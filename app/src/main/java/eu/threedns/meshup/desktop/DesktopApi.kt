@@ -237,6 +237,17 @@ internal class DesktopApi(
         // Stufe 16: „Medien, Links und Doks“ eines Chats, Anrufliste, eigenes Profil bearbeiten.
         DesktopGallery.REQUEST -> gallery(session, request)
         DesktopCallLog.REQUEST -> obj("calls" to callLogJson(session, db.calls().observeAll().first().take(DesktopCallLog.limit(request.int("limit")))))
+        // Stufe 37: aus der Anrufliste löschen bzw. sie leeren wie in der App; die Liste kommt danach mit dem Ereignis „calls“.
+        DesktopCallLog.DELETE -> {
+            val deleted = if (request.bool("all") == true) {
+                repo.clearCallLog()
+            } else {
+                val ids = request.array("ids").mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+                if (ids.isEmpty()) fail(R.string.desktop_error_bad_request)
+                repo.deleteCalls(ids.take(ChatRepository.MAX_CALL_DELETE))
+            }
+            obj("deleted" to deleted)
+        }
         // Stufe 27: in einem Netz anmelden (QR-Code am Computer, DesktopNetLogin).
         DesktopNetLogin.REQUEST -> netLoginsJson()
         DesktopNetLogin.START -> netLoginStart(request)

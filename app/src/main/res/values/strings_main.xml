@@ -62,6 +62,13 @@
     <string name="home_add">Add</string>
     <string name="home_my_code">My code</string>
     <string name="home_recent">Recent</string>
+    <string name="home_clear_call_log">Clear call log</string>
+    <string name="home_clear_call_log_title">Clear call log?</string>
+    <string name="home_clear_call_log_text">All calls will be removed from the call log, also on your other devices. The call notes in your chats stay.</string>
+    <plurals name="home_calls_deleted">
+        <item quantity="one">%1$d call deleted</item>
+        <item quantity="other">%1$d calls deleted</item>
+    </plurals>
     <string name="home_no_calls">No calls yet. Calls go directly from device to device when you\'re connected via Wi-Fi or Bluetooth.</string>
     <string name="home_nearby_title">No server, no internet</string>
     <string name="home_nearby_text">MeshUp connects directly to devices nearby. Messages to contacts who can\'t be reached right now travel on, encrypted, via other devices until they arrive.</string>
