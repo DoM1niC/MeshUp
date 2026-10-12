@@ -56,7 +56,7 @@ class GapManager(
                 return c.engine.sendGapFrame(key, { build()?.let { GapProtocol.encodeFitting(it) } }, onSent = { touch(this@Session) })
             }
         }
-        val peer = GapPeer(key, c.local.deviceId, OwnGapStore(c.db, c.repository, c.media, { c.transfers }, c.deviceLists, c.ownState, c.settings, c.notifier, applyOwn, key), link)
+        val peer = GapPeer(key, c.local.deviceId, OwnGapStore(c.db, c.repository, c.media, { c.transfers }, c.deviceLists, c.ownState, c.settings, c.notifier, applyOwn, key, c.stickerSync), link)
         val worker: Job = scope.launch {
             for (command in inbox) {
                 touch(this@Session)

@@ -44,6 +44,31 @@
     <string name="sticker_error_too_large">Sticker too large</string>
     <string name="sticker_error_send">Sticker not sent</string>
     <string name="sticker_error_save">Not saved</string>
+    <!-- Sharing sticker packs (data.StickerPacks, ui.chat.StickerPackBubble) -->
+    <string name="sticker_pack_message">Sticker pack “%1$s”</string>
+    <plurals name="sticker_pack_fallback">
+        <item quantity="one">Sticker pack “%1$s” with %2$d sticker – update MeshUp to add it</item>
+        <item quantity="other">Sticker pack “%1$s” with %2$d stickers – update MeshUp to add it</item>
+    </plurals>
+    <plurals name="sticker_pack_card_count">
+        <item quantity="one">%d sticker</item>
+        <item quantity="other">%d stickers</item>
+    </plurals>
+    <string name="sticker_pack_card_label">Sticker pack</string>
+    <string name="sticker_pack_share">Share pack</string>
+    <string name="sticker_pack_share_title">Share “%1$s”?</string>
+    <string name="sticker_pack_share_text">The pack is sent to this chat as a card. Whoever gets it can tap “Add” to put it with their own stickers.</string>
+    <string name="sticker_pack_share_send">Send</string>
+    <string name="sticker_pack_add">Add</string>
+    <string name="sticker_pack_added">Added</string>
+    <string name="sticker_pack_added_toast">“%1$s” is now with your stickers</string>
+    <string name="sticker_pack_loading">Loading …</string>
+    <string name="sticker_pack_loading_percent">Loading … %1$d %%</string>
+    <string name="sticker_pack_unavailable">This sticker pack is not available (any more)</string>
+    <string name="sticker_pack_error_loading">The pack is still loading – try again in a moment</string>
+    <string name="sticker_pack_error_empty">The pack is empty</string>
+    <string name="sticker_pack_error_too_large">The pack is too large to share</string>
+    <string name="sticker_pack_error_share">Pack not sent</string>
     <!-- Editor -->
     <string name="sticker_cut_out">Cut out subject</string>
     <string name="sticker_as_sticker">As sticker</string>

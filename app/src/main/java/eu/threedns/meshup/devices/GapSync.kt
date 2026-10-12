@@ -438,8 +438,8 @@ object GapRules {
         return frames
     }
 
-    /** Über den Mesh-Node nur Text: Fotos, Sprachnachrichten und Dateien warten auf eine direkte Verbindung. */
-    fun textOnly(kind: Int): Boolean = kind != MessageKind.IMAGE && kind != MessageKind.VOICE && kind != MessageKind.FILE
+    /** Über den Mesh-Node nur Text: Fotos, Sprachnachrichten, Dateien und Sticker-Pakete warten auf eine direkte Verbindung. */
+    fun textOnly(kind: Int): Boolean = kind != MessageKind.IMAGE && kind != MessageKind.VOICE && kind != MessageKind.FILE && kind != MessageKind.STICKER_PACK
 }
 
 /** Was der Lückenfüller vom Gerät braucht (in der App data.OwnGapStore über die Datenbank, in Tests im Speicher). */

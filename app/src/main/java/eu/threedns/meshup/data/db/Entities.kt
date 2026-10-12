@@ -211,6 +211,13 @@ object MessageKind {
      * und Vorschau – nie Inhalt oder Verfasser). Die Vorschau kommt aus dem Status auf diesem Gerät, falls er hier liegt.
      */
     const val STORY = 11
+
+    /**
+     * Geteiltes Sticker-Paket (siehe data.StickerPacks): text = „Sticker-Paket „Name““ (für Suche, Chatliste, Zitate und ältere
+     * Computer), mediaPath = die Paketdatei (Payload.StickerPackFile) – das ganze Paket bzw. nur die Vorschau, wenn das Paket als
+     * P2P-Datei kam ([MessageEntity.fileId]).
+     */
+    const val STICKER_PACK = 12
 }
 
 /** Stand einer Bitte um den Live-Standort ([MessageEntity.requestState]); abgelaufen ist eine offene nach requestUntil. */

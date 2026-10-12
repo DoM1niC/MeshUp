@@ -56,6 +56,8 @@ class OwnGapStore(
     /** Abgleich-Ereignis wie aus einem Umschlag verarbeiten (IncomingHandler.applyOwn). */
     private val applyOwn: suspend (fromDevice: String, own: Payload.Own) -> Unit,
     private val peer: String,
+    /** Eigene Sticker-Sammlung (Pakete, Favoriten) – ihre Uhren stehen wie die übrigen in own_clocks. */
+    private val stickers: StickerSync? = null,
 ) : GapStore {
     private val messages = db.messages()
     private val conversations = db.conversations()
@@ -334,6 +336,8 @@ class OwnGapStore(
         MessageKind.VOICE -> media.saveVoice(item.id, bytes)
         MessageKind.FILE -> media.saveThumbnail(item.id, bytes)
         MessageKind.CONTACT, MessageKind.EVENT -> media.saveCard(item.id, bytes.decodeToString(), contact = item.kind == MessageKind.CONTACT)
+        // Paketdatei eines geteilten Sticker-Pakets – nur, wenn sie taugt.
+        MessageKind.STICKER_PACK -> bytes.takeIf { StickerPacks.decode(it) != null }?.let { media.saveStickerPack(item.id, it) }
         else -> null
     }
 
@@ -383,7 +387,8 @@ class OwnGapStore(
 
     // ---------------------------------------------------------------- Uhren und Ereignisse
 
-    override suspend fun clocks(): Map<String, Long> = db.ownState().allClocks().associate { it.item to it.at }
+    override suspend fun clocks(): Map<String, Long> =
+        db.ownState().allClocks().filter { it.item != eu.threedns.meshup.devices.StickerSyncRules.SNAPSHOT }.associate { it.item to it.at }
 
     override suspend fun events(items: Collection<String>): List<ByteArray> {
         val clocks = clocks()
@@ -394,10 +399,12 @@ class OwnGapStore(
         val groups = LinkedHashSet<String>()
         val broadcasts = LinkedHashSet<String>()
         val current = settings.settings.value
+        val stickerItems = mutableListOf<String>()
         for (item in items) {
             val at = clocks[item] ?: continue
             runCatching {
                 when {
+                    eu.threedns.meshup.devices.StickerSyncRules.isItem(item) -> stickerItems += item
                     item == OwnStateRules.PROFILE -> out += own(null, profile(at))
                     item.startsWith(CONTACT) -> contactEvent(item, at)?.let { out += own(null, it) }
                     item.startsWith(CHAT) -> {
@@ -419,6 +426,10 @@ class OwnGapStore(
         settingsEntries.chunked(AccountSync.MAX_ENTRIES).forEach { out += own(null, Payload.OwnSettings(it)) }
         for (id in groups) runCatching { groupEvent(id)?.let { out += own(id, it) } }.onFailure { Log.w(TAG, "Gruppenstand ${id.take(8)} nicht gebaut", it) }
         for (id in broadcasts) runCatching { broadcastEvent(id)?.let { out += own(null, it) } }.onFailure { Log.w(TAG, "Broadcast-Liste ${id.take(8)} nicht gebaut", it) }
+        val sync = stickers
+        if (stickerItems.isNotEmpty() && sync != null) {
+            runCatching { sync.events(stickerItems).forEach { out += own(null, it) } }.onFailure { Log.w(TAG, "Sticker-Abgleich nicht gebaut", it) }
+        }
         return out
     }
 

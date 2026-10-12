@@ -13,7 +13,9 @@ import eu.threedns.meshup.data.db.StickerPackItemEntity
 import eu.threedns.meshup.files.FileTransfers
 import eu.threedns.meshup.files.MediaSniffer
 import eu.threedns.meshup.files.StickerImages
+import eu.threedns.meshup.mesh.protocol.StickerData
 import eu.threedns.meshup.mesh.protocol.StickerInfo
+import eu.threedns.meshup.mesh.protocol.StickerPackFile
 import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -38,8 +40,11 @@ import java.util.UUID
  * Pfade in der Datenbank. Ein Sticker bleibt, solange ihn etwas hält (Favorit, Paket oder unter den [RECENT_MAX] zuletzt
  * gesendeten); danach räumt [sweep] Zeile und Datei weg.
  *
- * Mehrere Geräte: Die Sammlung gehört diesem Gerät – beim Koppeln kommt sie einmal mit (PairingArchive), danach gleicht sie
- * sich nicht ab. Sticker in Chats laufen wie jede Nachricht über alle eigenen Geräte.
+ * Mehrere Geräte: Beim Koppeln kommt die Sammlung mit (PairingArchive); danach gleichen sich Pakete und Favoriten zwischen den
+ * eigenen Handys ab ([sync], data.StickerSync) – „Zuletzt benutzt“ bleibt je Gerät. Sticker in Chats laufen wie jede Nachricht
+ * über alle eigenen Geräte.
+ *
+ * Pakete teilen ([sharePack], data.StickerPacks): als Nachricht mit Paketkarte; „Hinzufügen“ ([importPack]) legt es hier an.
  */
 class StickerStore(
     private val context: Context,
@@ -50,6 +55,10 @@ class StickerStore(
 ) {
     private val dao = db.stickers()
     private val dir = File(context.filesDir, DIR)
+
+    /** Abgleich mit den anderen eigenen Geräten (setzt der AppContainer); null = keiner (Tests, vor dem Aufbau). */
+    @Volatile
+    var sync: StickerSync? = null
 
     /** Ein eigenes Paket mit seinen Stickern in ihrer Reihenfolge. */
     class Pack(val pack: StickerPackEntity, val stickers: List<StickerEntity>)
@@ -182,6 +191,7 @@ class StickerStore(
 
     suspend fun setFavorite(id: String, favorite: Boolean) {
         dao.setFavorite(id, if (favorite) System.currentTimeMillis() else 0)
+        sync?.favoriteChanged(id, favorite)
         if (!favorite) sweep()
     }
 
@@ -214,22 +224,28 @@ class StickerStore(
         val position = (dao.packs().maxOfOrNull { it.position } ?: -1) + 1
         val pack = StickerPackEntity(UUID.randomUUID().toString(), clean, publisher?.take(Stickers.MAX_NAME), position, now, now)
         dao.upsertPack(pack)
+        sync?.packChanged(pack.id, created = true)
         return pack
     }
 
     suspend fun renamePack(id: String, name: String) {
         val clean = name.trim().take(Stickers.MAX_NAME).takeIf { it.isNotEmpty() } ?: return
         dao.renamePack(id, clean, System.currentTimeMillis())
+        sync?.packChanged(id, renamed = true)
     }
 
     /** Paket eine Stelle nach vorn ([up]) bzw. hinten. */
-    suspend fun movePack(id: String, up: Boolean) = db.withWriteTransaction {
-        val list = dao.packs().toMutableList()
-        val i = list.indexOfFirst { it.id == id }
-        val j = if (up) i - 1 else i + 1
-        if (i < 0 || j !in list.indices) return@withWriteTransaction
-        java.util.Collections.swap(list, i, j)
-        list.forEachIndexed { index, p -> if (p.position != index) dao.setPackPosition(p.id, index) }
+    suspend fun movePack(id: String, up: Boolean) {
+        val moved = db.withWriteTransaction<Boolean> {
+            val list = dao.packs().toMutableList()
+            val i = list.indexOfFirst { it.id == id }
+            val j = if (up) i - 1 else i + 1
+            if (i < 0 || j !in list.indices) return@withWriteTransaction false
+            java.util.Collections.swap(list, i, j)
+            list.forEachIndexed { index, p -> if (p.position != index) dao.setPackPosition(p.id, index) }
+            true
+        }
+        if (moved) sync?.orderChanged()
     }
 
     suspend fun deletePack(id: String) {
@@ -237,17 +253,23 @@ class StickerStore(
             dao.deleteItems(id)
             dao.deletePack(id)
         }
+        sync?.packDeleted(id)
         sweep()
     }
 
     /** Sticker [stickerId] hinten an Paket [packId]; false = Paket voll ([Stickers.MAX_PER_PACK]) bzw. unbekannt. */
-    suspend fun addToPack(packId: String, stickerId: String): Boolean = db.withWriteTransaction {
-        dao.pack(packId) ?: return@withWriteTransaction false
-        val items = dao.items(packId)
-        if (items.any { it.stickerId == stickerId }) return@withWriteTransaction true
-        if (items.size >= Stickers.MAX_PER_PACK) return@withWriteTransaction false
-        dao.insertItem(StickerPackItemEntity(packId, stickerId, (items.maxOfOrNull { it.position } ?: -1) + 1, System.currentTimeMillis()))
-        true
+    suspend fun addToPack(packId: String, stickerId: String): Boolean {
+        // null = schon drin, true = eben hinzugefügt, false = nicht möglich.
+        val added = db.withWriteTransaction<Boolean?> {
+            dao.pack(packId) ?: return@withWriteTransaction false
+            val items = dao.items(packId)
+            if (items.any { it.stickerId == stickerId }) return@withWriteTransaction null
+            if (items.size >= Stickers.MAX_PER_PACK) return@withWriteTransaction false
+            dao.insertItem(StickerPackItemEntity(packId, stickerId, (items.maxOfOrNull { it.position } ?: -1) + 1, System.currentTimeMillis()))
+            true
+        }
+        if (added == true) sync?.packChanged(packId, items = true, added = listOf(stickerId))
+        return added != false
     }
 
     /** Sticker einer Nachricht in ein Paket (bzw. ein neues mit [newPackName]); liefert das Paket oder null. */
@@ -259,17 +281,129 @@ class StickerStore(
 
     suspend fun removeFromPack(packId: String, stickerId: String) {
         dao.deleteItem(packId, stickerId)
+        sync?.packChanged(packId, items = true)
         sweep()
     }
 
     /** Sticker im Paket eine Stelle nach vorn bzw. hinten. */
-    suspend fun moveInPack(packId: String, stickerId: String, up: Boolean) = db.withWriteTransaction {
-        val list = dao.items(packId).toMutableList()
-        val i = list.indexOfFirst { it.stickerId == stickerId }
-        val j = if (up) i - 1 else i + 1
-        if (i < 0 || j !in list.indices) return@withWriteTransaction
-        java.util.Collections.swap(list, i, j)
-        list.forEachIndexed { index, item -> if (item.position != index) dao.setItemPosition(packId, item.stickerId, index) }
+    suspend fun moveInPack(packId: String, stickerId: String, up: Boolean) {
+        val moved = db.withWriteTransaction<Boolean> {
+            val list = dao.items(packId).toMutableList()
+            val i = list.indexOfFirst { it.stickerId == stickerId }
+            val j = if (up) i - 1 else i + 1
+            if (i < 0 || j !in list.indices) return@withWriteTransaction false
+            java.util.Collections.swap(list, i, j)
+            list.forEachIndexed { index, item -> if (item.position != index) dao.setItemPosition(packId, item.stickerId, index) }
+            true
+        }
+        if (moved) sync?.packChanged(packId, items = true)
+    }
+
+    // ---------------------------------------------------------------- Pakete teilen (data.StickerPacks)
+
+    /**
+     * Paket [packId] in Chat [conversationId] teilen: eine Nachricht mit Paketkarte (ChatRepository.sendStickerPack) – alle
+     * Sticker samt Medium, im Umschlag bzw. als P2P-Datei. Nicht in Netz-Chats (null). Wirft bei einem leeren oder zu großen
+     * Paket (Meldung für den Nutzer).
+     */
+    suspend fun sharePack(conversationId: String, packId: String, replyTo: String? = null, thread: String? = null): String? {
+        val pack = dao.pack(packId) ?: return null
+        val file = withContext(Dispatchers.IO) {
+            val data = dao.items(packId).mapNotNull { dao.get(it.stickerId) }.mapNotNull { packed(it) }
+            StickerPackFile(pack.id, pack.name, pack.publisher, data.size, data)
+        }
+        if (file.stickers.isEmpty()) throw IllegalStateException(Strings.get(R.string.sticker_pack_error_empty))
+        val full = withContext(Dispatchers.Default) { StickerPacks.encode(file) }
+        if (full.size > StickerPacks.MAX_FILE_BYTES) throw IllegalStateException(Strings.get(R.string.sticker_pack_error_too_large))
+        return repo.sendStickerPack(
+            conversationId,
+            full,
+            preview = { withContext(Dispatchers.Default) { StickerPacks.encode(previewOf(file)) } },
+            label = StickerPacks.label(pack.name),
+            fallback = StickerPacks.fallbackText(pack.name, file.count),
+            replyTo = replyTo,
+            thread = thread,
+        )
+    }
+
+    /** Sticker [s] samt Medium für ein Paket bzw. den Abgleich (Lottie gepackt, mit Standbild); null = Datei fehlt. */
+    internal fun packed(s: StickerEntity): StickerData? {
+        val bytes = runCatching { file(s).readBytes() }.getOrNull() ?: return null
+        val still = if (s.mime == Stickers.MIME_LOTTIE) runCatching { still(s.id).readBytes() }.getOrNull() else null
+        return StickerPacks.pack(s.id, s.mime, bytes, still, s.emoji)
+    }
+
+    /** Vorschau eines Pakets für die Karte: die ersten Sticker verkleinert (WebP), solange das Paket als Datei unterwegs ist. */
+    private fun previewOf(file: StickerPackFile): StickerPackFile {
+        val previews = file.stickers.asSequence().mapNotNull { previewImage(it) }.take(StickerPacks.PREVIEW_COUNT).toList()
+        return file.copy(stickers = previews, preview = true)
+    }
+
+    private fun previewImage(d: StickerData): StickerData? {
+        val u = StickerPacks.unpack(d) ?: return null
+        val source = if (u.mime == Stickers.MIME_LOTTIE) u.still ?: return null else u.bytes
+        val bitmap = StickerImages.decodeFirstFrame(source, StickerPacks.PREVIEW_SIDE) ?: return null
+        val webp = runCatching { StickerImages.encodeWebp(bitmap, StickerPacks.MAX_PREVIEW_BYTES) }.getOrNull() ?: return null
+        return StickerData(Stickers.idOf(webp), Stickers.MIME_WEBP, webp, emoji = u.emoji)
+    }
+
+    /** Was die Paketkarte einer Nachricht zeigt: [id] = das Paket hier (zum Vergleich „schon hinzugefügt“), die ersten Sticker. */
+    class PackCard(val id: String, val name: String, val publisher: String?, val count: Int, val previews: List<Bitmap>)
+
+    private val cards = android.util.LruCache<String, PackCard>(16)
+
+    /** Paketkarte der Nachricht [m] (MessageKind.STICKER_PACK); null = Paketdatei fehlt bzw. unlesbar. */
+    suspend fun packCard(m: MessageEntity): PackCard? = withContext(Dispatchers.IO) {
+        val path = m.mediaPath ?: return@withContext null
+        cards.get(path)?.let { return@withContext it }
+        val head = StickerPacks.decode(runCatching { File(path).readBytes() }.getOrNull()) ?: return@withContext null
+        val previews = head.stickers.asSequence().mapNotNull { d ->
+            val u = StickerPacks.unpack(d) ?: return@mapNotNull null
+            val source = if (u.mime == Stickers.MIME_LOTTIE) u.still else u.bytes
+            source?.let { StickerImages.decodeFirstFrame(it, CARD_SIDE) }
+        }.take(StickerPacks.PREVIEW_COUNT).toList()
+        PackCard(localIdOf(m, head), head.name, head.publisher, head.count, previews).also { cards.put(path, it) }
+    }
+
+    /** Paket-ID hier zu einer Paketnachricht: das eigene Paket selbst bzw. vom Absender abgeleitet (StickerPacks.localId). */
+    private fun localIdOf(m: MessageEntity, head: StickerPackFile): String = if (m.outgoing) head.id else StickerPacks.localId(m.senderKey, head.id)
+
+    /**
+     * „Hinzufügen“ an einer Paketkarte: legt das Paket hier an (alle brauchbaren Sticker, StickerPacks.unpack) und gleicht es mit
+     * den anderen eigenen Geräten ab; schon vorhanden, bleibt es, wie es ist. Ein Paket als Datei muss vollständig geladen sein.
+     * Wirft mit einer Meldung für den Nutzer, wenn es nicht geht.
+     */
+    suspend fun importPack(messageId: String): StickerPackEntity {
+        val unavailable = { IllegalStateException(Strings.get(R.string.sticker_pack_unavailable)) }
+        val m = repo.getMessage(messageId)?.takeIf { it.kind == MessageKind.STICKER_PACK && !it.deleted } ?: throw unavailable()
+        val head = withContext(Dispatchers.IO) { StickerPacks.decode(m.mediaPath?.let { runCatching { File(it).readBytes() }.getOrNull() }) } ?: throw unavailable()
+        val localId = localIdOf(m, head)
+        dao.pack(localId)?.let { return it }
+        val bytes = withContext(Dispatchers.IO) {
+            val fileId = m.fileId
+            when {
+                fileId == null -> runCatching { File(m.mediaPath!!).readBytes() }.getOrNull()
+                !transfers().complete(fileId) -> throw IllegalStateException(Strings.get(R.string.sticker_pack_error_loading))
+                else -> runCatching { ByteArrayOutputStream().also { transfers().export(fileId, it) }.toByteArray() }.getOrNull()
+            }
+        } ?: throw unavailable()
+        val file = withContext(Dispatchers.Default) { StickerPacks.decode(bytes) }?.takeIf { !it.preview && it.id == head.id } ?: throw unavailable()
+        val unpacked = withContext(Dispatchers.Default) { file.stickers.mapNotNull { StickerPacks.unpack(it) } }
+        val stickers = unpacked.mapNotNull { u ->
+            runCatching { put(u.bytes, StickerInfo(emoji = u.emoji, lottie = u.mime == Stickers.MIME_LOTTIE), u.still) }.getOrNull()
+        }.distinctBy { it.id }.take(Stickers.MAX_PER_PACK)
+        if (stickers.isEmpty()) throw unavailable()
+        val now = System.currentTimeMillis()
+        var created = false
+        val pack = db.withWriteTransaction<StickerPackEntity> {
+            dao.pack(localId) ?: StickerPackEntity(localId, file.name, file.publisher, (dao.packs().maxOfOrNull { it.position } ?: -1) + 1, now, now).also { p ->
+                dao.upsertPack(p)
+                stickers.forEachIndexed { i, s -> dao.insertItem(StickerPackItemEntity(localId, s.id, i, now)) }
+                created = true
+            }
+        }
+        if (created) sync?.packChanged(localId, created = true, added = stickers.map { it.id })
+        return pack
     }
 
     // ---------------------------------------------------------------- Erstellen und Senden
@@ -289,7 +423,10 @@ class StickerStore(
         val s = put(bytes, StickerInfo(emoji = clean))
         if (clean != null && s.emoji != clean) dao.setEmoji(s.id, clean)
         if (packId != null) addToPack(packId, s.id)
-        if (favorite || packId == null) dao.setFavorite(s.id, System.currentTimeMillis())
+        if (favorite || packId == null) {
+            dao.setFavorite(s.id, System.currentTimeMillis())
+            sync?.favoriteChanged(s.id, true)
+        }
         saved.value = Saved(s.id, System.currentTimeMillis())
         return dao.get(s.id) ?: s
     }
@@ -347,7 +484,10 @@ class StickerStore(
         val bytes = withContext(Dispatchers.Default) { StickerImages.encodeWebp(StickerImages.compose(motif, outline)) }
         val s = put(bytes, StickerInfo(emoji = emoji?.trim()?.take(Stickers.MAX_EMOJI)?.takeIf { it.isNotEmpty() }))
         if (packId != null) addToPack(packId, s.id)
-        if (favorite) dao.setFavorite(s.id, System.currentTimeMillis())
+        if (favorite) {
+            dao.setFavorite(s.id, System.currentTimeMillis())
+            sync?.favoriteChanged(s.id, true)
+        }
         return send(conversationId, s.id, replyTo, thread)
     }
 
@@ -374,6 +514,9 @@ class StickerStore(
 
     companion object {
         const val DIR = "stickers"
+
+        /** Kantenlänge der Vorschaubilder auf der Paketkarte (Pixel). */
+        private const val CARD_SIDE = 128
 
         /** So viele zuletzt gesendete zeigt der Reiter. */
         const val RECENT_SHOWN = 24

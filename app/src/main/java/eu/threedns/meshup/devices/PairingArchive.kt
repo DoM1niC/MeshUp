@@ -54,7 +54,8 @@ import kotlin.coroutines.coroutineContext
  * files/media/…              Vorschaubilder: Fotos verkleinert (…_preview.jpg), Video- und Linkbilder wie sie sind;
  *                            mit „voller Größe“ die Fotos selbst
  * files/cards/…              geteilte Kontakte und Termine (vCard, iCalendar) – klein, gehören zum Verlauf
- * files/stickers/…           eigene Sticker (Favoriten, Pakete, zuletzt benutzt); Sticker im Verlauf liegen wie sie sind in media/
+ * files/stickers/…           eigene Sticker (Favoriten, Pakete, zuletzt benutzt); Sticker im Verlauf und Paketdateien geteilter
+ *                            Sticker-Pakete liegen wie sie sind in media/
  * files/voice/…              nur mit „voller Größe“: Sprachnachrichten
  * files/files/…              nur mit „voller Größe“: als Original gesendete Fotos (P2P-Datei, verschlüsselte Blöcke)
  * ```
@@ -161,6 +162,8 @@ object PairingArchive {
             "media" -> when {
                 relative.endsWith("_thumb.jpg") || relative.endsWith("_link.jpg") || relative.endsWith(PREVIEW_SUFFIX) -> MediaCopy.AS_IS
                 kind == STICKER_KIND -> MediaCopy.AS_IS
+                // Paketdatei eines geteilten Sticker-Pakets: ohne sie gäbe es nichts hinzuzufügen.
+                kind == MessageKind.STICKER_PACK -> MediaCopy.AS_IS
                 kind == MessageKind.IMAGE -> if (full) MediaCopy.AS_IS else MediaCopy.PREVIEW
                 else -> MediaCopy.SKIP
             }

@@ -493,7 +493,7 @@ private fun EventBubble(row: MessageRow, event: CalendarEvent, meta: Boolean, mo
 
 /** Uhrzeit und Häkchen unten rechts in der Karte (über dem Knopf). */
 @Composable
-private fun CardMeta(row: MessageRow, show: Boolean) {
+internal fun CardMeta(row: MessageRow, show: Boolean) {
     if (show) {
         Box(Modifier.fillMaxWidth().padding(end = 6.dp, bottom = 3.dp), contentAlignment = Alignment.CenterEnd) { MessageMeta(row) }
     } else {

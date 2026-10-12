@@ -417,6 +417,8 @@ data class BubbleActions(
     val onPending: (() -> Unit)? = null,
     /** Thread-Zusammenfassung unter der Wurzel antippen: den Thread öffnen (data.Threads). */
     val onThread: () -> Unit = {},
+    /** Kurze Meldung unter dem Chat (etwa „Sticker-Paket hinzugefügt“). */
+    val onNotice: (String) -> Unit = {},
 )
 
 @Composable
@@ -895,6 +897,7 @@ private fun Bubble(
                     )
                     m.kind == MessageKind.CONTACT || m.kind == MessageKind.EVENT -> SharedCardContent(row, actions, maxWidth)
                     m.kind == MessageKind.STORY -> SharedStoryContent(row, extras.story, extras.storyAuthor, actions.onStoryQuote)
+                    m.kind == MessageKind.STICKER_PACK -> StickerPackContent(row, file, actions, maxWidth)
                     m.kind == MessageKind.FILE -> {
                         // .vcf- bzw. .ics-Datei: als Karte, sobald sie da ist (siehe CardBubbles).
                         if (!fileCard(row, file, actions, maxWidth)) FileContent(row, file, transfer, actions, maxWidth)

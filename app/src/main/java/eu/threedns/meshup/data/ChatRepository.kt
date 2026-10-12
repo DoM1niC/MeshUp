@@ -59,6 +59,7 @@ import eu.threedns.meshup.mesh.protocol.LocationRequestInfo
 import eu.threedns.meshup.mesh.protocol.Mention
 import eu.threedns.meshup.mesh.protocol.Payload
 import eu.threedns.meshup.mesh.protocol.PayloadBudget
+import eu.threedns.meshup.mesh.protocol.StickerPackShare
 import eu.threedns.meshup.mesh.protocol.ProtocolException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -906,6 +907,55 @@ class ChatRepository(
         try {
             val thumbPath = offer.thumbnail?.let { media.saveThumbnail(id, it) }
             return sendFileMessage(conv, id, offer, null, thumbPath, replyTo, sticker = sticker, thread = thread)
+        } catch (e: Exception) {
+            withContext(NonCancellable) { deleteUnreferencedFiles(listOf(offer.fileId.toHex())) }
+            throw e
+        }
+    }
+
+    /**
+     * Sticker-Paket in Chat [conversationId] teilen (data.StickerPacks, aufgerufen von StickerStore.sharePack): [full] = Paketdatei
+     * mit allen Stickern. Passt sie samt Hinweis für ältere Versionen in einen Umschlag, geht sie darin; sonst als P2P-Datei wie ein
+     * Video, und die Nachricht trägt nur die Vorschau ([preview], erst dann gebaut). Nicht in Netz-Chats (null), als Pseudonym
+     * nur im Umschlag. [label] = Zeile der Nachricht („Sticker-Paket „Name““).
+     */
+    suspend fun sendStickerPack(
+        conversationId: String,
+        full: ByteArray,
+        preview: suspend () -> ByteArray,
+        label: String,
+        fallback: String,
+        replyTo: String? = null,
+        /** Im Thread mit dieser Wurzel (data.Threads). */
+        thread: String? = null,
+    ): String? {
+        val conv = conversations.get(conversationId) ?: return null
+        if (conv.type == ConversationType.NETWORK) return null
+        val probe = Payload.Message(
+            id = UUID.randomUUID().toString(),
+            sentAt = System.currentTimeMillis(),
+            groupId = conv.id.takeIf { conv.type == ConversationType.GROUP },
+            text = fallback,
+            replyTo = replyTo ?: thread,
+            expiresInMs = conv.disappearingMs,
+            thread = thread,
+            stickerPack = StickerPackShare(full),
+        )
+        if (PayloadBudget.fits(probe)) {
+            return sendMessage(conv.id, MessageKind.STICKER_PACK, label, Attachment(MessageKind.STICKER_PACK, full), replyTo, Extras(keepDraft = true, thread = thread))
+        }
+        if (conv.selfKey != null) throw IllegalStateException(Strings.get(R.string.data_error_anonymous_large_files))
+        if (full.size > StickerPacks.MAX_FILE_BYTES) throw IllegalStateException(Strings.get(R.string.sticker_pack_error_too_large))
+        if (conv.type == ConversationType.GROUP && !conv.active) return null
+        if (conv.type == ConversationType.DIRECT && contacts.get(conv.peerKey!!)?.blocked == true) return null
+        requireBroadcastTargets(conv)
+        val id = UUID.randomUUID().toString()
+        val name = StickerPacks.decode(full)?.name ?: label
+        val offer = transfers().prepareOutgoing(full.inputStream(), StickerPacks.fileName(name), StickerPacks.MIME, full.size.toLong(), id)
+        try {
+            val sent = sendMessage(conv.id, MessageKind.STICKER_PACK, label, Attachment(MessageKind.STICKER_PACK, preview()), replyTo, Extras(id = id, keepDraft = true, thread = thread, stickerPackFile = offer))
+            if (sent == null) withContext(NonCancellable) { deleteUnreferencedFiles(listOf(offer.fileId.toHex())) }
+            return sent
         } catch (e: Exception) {
             withContext(NonCancellable) { deleteUnreferencedFiles(listOf(offer.fileId.toHex())) }
             throw e
@@ -1848,6 +1898,8 @@ class ChatRepository(
         val sticker: String? = null,
         /** Im Thread mit dieser Wurzel (data.Threads); das Antwortziel ist dann eine echte Antwort darin. */
         val thread: String? = null,
+        /** Sticker-Paket als P2P-Datei (zu groß für den Umschlag, siehe [sendStickerPack]); die Nachricht trägt die Vorschau. */
+        val stickerPackFile: FileOffer? = null,
     )
 
     /**
@@ -1899,12 +1951,15 @@ class ChatRepository(
         val broadcast = conv.type == ConversationType.BROADCAST
         val targets = if (broadcast) broadcastTargets(conv) else emptyList()
         if (broadcast && (targets.isEmpty() || kind == MessageKind.POLL || (extras.location?.liveUntil ?: 0L) > 0)) return null
+        // Dateien gehen als Pseudonym nicht (die Blöcke liefen über Verbindungen mit der Hauptidentität).
+        if (extras.stickerPackFile != null && conv.selfKey != null) throw IllegalStateException(Strings.get(R.string.data_error_anonymous_large_files))
         val id = extras.id ?: UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
         val mediaPath = attachment?.let {
             when (it.kind) {
                 MessageKind.VOICE -> media.saveVoice(id, it.bytes)
                 MessageKind.CONTACT, MessageKind.EVENT -> media.saveCard(id, it.bytes.toString(Charsets.UTF_8), contact = it.kind == MessageKind.CONTACT)
+                MessageKind.STICKER_PACK -> media.saveStickerPack(id, it.bytes)
                 else -> media.saveMessageImage(id, it.bytes)
             }
         }
@@ -1924,6 +1979,7 @@ class ChatRepository(
             mediaDuration = attachment?.durationMs ?: 0,
             waveform = attachment?.waveform,
             played = true,
+            fileId = extras.stickerPackFile?.takeIf { kind == MessageKind.STICKER_PACK }?.fileId?.toHex(),
             replyToId = reply,
             timestamp = extras.timestamp ?: now,
             sentAt = now,
@@ -1959,12 +2015,12 @@ class ChatRepository(
             extras.poll?.let { polls.insert(PollEntity(id, Polls.encodeOptions(it.options), it.multiple, endsAt = it.endsAt ?: 0)) }
             conversations.setLast(conv.id, id, now)
             // Standort und Karten kommen nicht aus dem Eingabefeld – dessen Entwurf bleibt.
-            if (kind != MessageKind.LOCATION && kind != MessageKind.CONTACT && kind != MessageKind.EVENT && !extras.keepDraft && replaced == null) {
+            if (kind != MessageKind.LOCATION && kind != MessageKind.CONTACT && kind != MessageKind.EVENT && kind != MessageKind.STICKER_PACK && !extras.keepDraft && replaced == null) {
                 conversations.setDraft(conv.id, null)
             }
         }
         replaced?.mediaPath?.takeIf { it != mediaPath }?.let { media.delete(it) }
-        val payload = payloadFor(entity, conv, attachment?.bytes, extras.poll).let { p ->
+        val payload = payloadFor(entity, conv, attachment?.bytes, extras.poll, file = extras.stickerPackFile.takeIf { kind == MessageKind.STICKER_PACK }).let { p ->
             // Live-Standort als Antwort auf eine Anfrage: mit Verweis darauf (ältere Versionen überlesen ihn).
             extras.answersRequest?.let { r -> p.copy(location = p.location?.copy(requestId = r)) } ?: p
         }.let { p ->
@@ -1989,11 +2045,15 @@ class ChatRepository(
         val voice = m.kind == MessageKind.VOICE
         // Karte: vCard bzw. iCalendar ins eigene Feld, im Text die lesbare Fassung für ältere Versionen.
         val card = if (m.kind == MessageKind.CONTACT || m.kind == MessageKind.EVENT) bytes?.toString(Charsets.UTF_8) else null
+        // Sticker-Paket: Paketdatei ins eigene Feld (das ganze Paket bzw. die Vorschau mit dem Datei-Angebot), im Text der Hinweis
+        // für ältere Versionen.
+        val pack = if (m.kind == MessageKind.STICKER_PACK && bytes != null) StickerPackShare(bytes, file) else null
+        val packText = pack?.let { StickerPacks.decode(bytes)?.let { f -> StickerPacks.fallbackText(f.name, f.count) } }
         return Payload.Message(
             id = m.id,
             sentAt = m.sentAt,
             groupId = conv.id.takeIf { conv.type == ConversationType.GROUP },
-            text = if (card != null) cardFallback(m.kind, card, m.text) else m.text,
+            text = if (card != null) cardFallback(m.kind, card, m.text) else packText ?: m.text,
             image = bytes.takeIf { m.kind == MessageKind.IMAGE },
             imageWidth = m.mediaWidth,
             imageHeight = m.mediaHeight,
@@ -2020,7 +2080,7 @@ class ChatRepository(
             vcard = card.takeIf { m.kind == MessageKind.CONTACT },
             ics = card.takeIf { m.kind == MessageKind.EVENT },
             // Erwähnungen nur, wo der Text der Nachricht ihr Text ist (nicht der Rückfall einer Karte).
-            mentions = if (card == null) Mentions.decode(m.mentions) else emptyList(),
+            mentions = if (card == null && pack == null) Mentions.decode(m.mentions) else emptyList(),
             // Geteilter Status: nur die ID – die Vorschau baut jeder Empfänger aus seinem eigenen Status (SharedStories).
             sharedStory = m.storyId?.let(SharedStories::sharedId)?.takeIf { m.kind == MessageKind.STORY },
             // Sticker: Angaben neben dem Medium (Foto bzw. Datei); ältere Versionen zeigen ein Foto bzw. eine Datei.
@@ -2028,6 +2088,7 @@ class ChatRepository(
             // Thread (data.Threads): Ältere Versionen zeigen die Nachricht über replyTo als gewöhnliche Antwort.
             thread = m.threadRootId,
             replyFallback = Threads.fallback(m.replyFallback, m.replyToId, m.threadRootId),
+            stickerPack = pack,
         )
     }
 
@@ -2156,6 +2217,12 @@ class ChatRepository(
             MessageKind.CONTACT, MessageKind.EVENT -> {
                 val bytes = media.read(m.mediaPath) ?: throw IllegalStateException(Strings.get(R.string.card_unavailable))
                 sendCardTo(conv, m.kind, bytes, m.text, forwarded)
+            }
+            // Sticker-Paket: dieselbe Paketdatei bzw. dasselbe Manifest weiter – nie in Netz-Chats (sendMessage lehnt dort ab).
+            MessageKind.STICKER_PACK -> if (conv.type == ConversationType.NETWORK) null else {
+                val bytes = media.read(m.mediaPath) ?: throw IllegalStateException(Strings.get(R.string.sticker_pack_unavailable))
+                val offer = m.fileId?.let { fileOfferFor(m)?.copy(thumbnail = null) ?: throw IllegalStateException(Strings.get(R.string.data_error_file_incomplete)) }
+                sendMessage(conv.id, MessageKind.STICKER_PACK, m.text, Attachment(MessageKind.STICKER_PACK, bytes), null, Extras(forwarded = true, keepDraft = true, stickerPackFile = offer))
             }
             else -> null
         }
@@ -3000,6 +3067,10 @@ class ChatRepository(
     /** Inhalt zum erneuten Senden; null, wenn das Medium nicht mehr da ist (z. B. „Einmal ansehen“ schon gelöscht). */
     private suspend fun retryPayload(m: MessageEntity, conv: ConversationEntity): Payload.Message? = when (m.kind) {
         MessageKind.IMAGE, MessageKind.CONTACT, MessageKind.EVENT -> media.read(m.mediaPath)?.let { payloadFor(m, conv, it) }
+        // Sticker-Paket: Paketdatei bzw. Vorschau samt Angebot des ganzen Pakets (ohne Vorschaubild – die Vorschau ist die Paketdatei).
+        MessageKind.STICKER_PACK -> media.read(m.mediaPath)?.let { bytes ->
+            if (m.fileId == null) payloadFor(m, conv, bytes) else fileOfferFor(m)?.let { payloadFor(m, conv, bytes, file = it.copy(thumbnail = null)) }
+        }
         MessageKind.VOICE -> voiceRetryPayload(m, conv)
         MessageKind.FILE -> fileOfferFor(m)?.let { payloadFor(m, conv, null, file = it) }
         else -> payloadFor(m, conv, null, polls.get(m.id)?.toInfo())
@@ -3899,6 +3970,7 @@ class ChatRepository(
             MessageKind.LOCATION,
             MessageKind.CONTACT,
             MessageKind.EVENT,
+            MessageKind.STICKER_PACK,
         )
 
         /**

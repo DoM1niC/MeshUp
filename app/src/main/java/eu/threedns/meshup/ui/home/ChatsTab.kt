@@ -579,6 +579,7 @@ private fun Preview(row: ChatListRow) {
         row.lastKind == MessageKind.CONTACT -> Icons.Filled.Person
         row.lastKind == MessageKind.EVENT -> Icons.Filled.Event
         row.lastKind == MessageKind.STORY -> Icons.Outlined.DonutLarge
+        row.lastKind == MessageKind.STICKER_PACK -> eu.threedns.meshup.ui.chat.StickerIcon
         else -> null
     }
     if (icon != null) {

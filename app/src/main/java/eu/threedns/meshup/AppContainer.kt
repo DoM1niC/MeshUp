@@ -268,6 +268,12 @@ class AppContainer(val app: Application) {
     /** Sticker auf diesem Gerät: Favoriten, eigene Pakete, zuletzt benutzt (data.StickerStore). */
     val stickers = eu.threedns.meshup.data.StickerStore(app, db, repository, { transfers }, appScope)
 
+    /** Pakete und Favoriten auf allen eigenen Handys (data.StickerSync); ohne weitere eigene Geräte schickt es nichts. */
+    val stickerSync = eu.threedns.meshup.data.StickerSync(db, stickers, outbox, deviceLists, appScope).also {
+        stickers.sync = it
+        incoming.stickerSync = it
+    }
+
     /**
      * Netze über eine Bridge (Plan „MeshUp-Bridges“): Kopplung, Logins, Netz-Chats. Unauffällig – ohne gekoppelte Bridge
      * zeigt die App davon nichts.
@@ -499,6 +505,7 @@ class AppContainer(val app: Application) {
         // Mehrgeräte Phase 4: Änderungen an Kontakten, Chats, Lesestand und Profil auch an die anderen eigenen Geräte.
         repository.ownState = ownState
         ownState.start()
+        stickerSync.start()
         // Mehrgeräte Phase 7: anonyme Gruppen auf allen eigenen Geräten.
         repository.pseudonyms = pseudonymFanout
         // Signierte Gruppenstände: Zweitgeräte signieren mit Geräteschlüssel und eigener Liste, widerrufene Geräte zählen nicht.

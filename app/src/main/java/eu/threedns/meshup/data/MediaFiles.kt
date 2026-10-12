@@ -120,6 +120,16 @@ class MediaFiles(private val context: Context) {
         return file.absolutePath
     }
 
+    /**
+     * Paketdatei eines geteilten Sticker-Pakets (data.StickerPacks, MessageKind.STICKER_PACK) – das ganze Paket bzw. nur die
+     * Vorschau, wenn es als P2P-Datei kam; liefert den Pfad.
+     */
+    fun saveStickerPack(messageId: String, bytes: ByteArray): String {
+        val file = File(mediaDir, "${unique(messageId)}.${StickerPacks.EXTENSION}")
+        file.writeBytes(bytes)
+        return file.absolutePath
+    }
+
     /** Kleine Merkdatei im App-Speicher, etwa die vorgezogenen Endstände von Umfragen ([PendingPollCloses]). */
     fun stateFile(name: String): File = File(context.filesDir, name)
 

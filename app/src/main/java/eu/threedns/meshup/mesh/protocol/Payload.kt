@@ -90,6 +90,12 @@ sealed class Payload {
         val thread: String? = null,
         /** true = [replyTo] ist nur der Rückfall für Geräte ohne Threads (Matrix is_falling_back) – kein Zitat zeigen. */
         val replyFallback: Boolean = false,
+        /**
+         * Geteiltes Sticker-Paket (siehe [StickerPackShare], data.StickerPacks): der Empfänger sieht eine Karte mit Vorschau und
+         * „Hinzufügen“. [text] ist der Hinweis für ältere Versionen („Sticker-Paket „Name“ …“) – sie überlesen das Feld und zeigen
+         * nur ihn; das Paket selbst steckt nie in [image] bzw. [file].
+         */
+        val stickerPack: StickerPackShare? = null,
     ) : Payload()
 
     /** Lesebestätigung. Zustellbestätigungen laufen über die Umschlag-Quittung (DONE). */
@@ -602,6 +608,29 @@ sealed class Payload {
      * Status), [at] (Zeit laut Netz), [story] (Bilder klein im Inhalt, große und Videos als Angebot – die Blöcke hat das
      * Gateway); [viewed] = auf dem Hauptgerät schon angesehen. Ältere eigene Geräte verwerfen den Typ still.
      */
+    /**
+     * Nur in [Own]: die eigene Sticker-Sammlung (data.StickerSync) – Pakete ([packs]: angelegt, umbenannt, Sticker darin und
+     * ihre Reihenfolge, gelöscht), die Reihenfolge der Pakete ([order] mit Uhr [orderAt]; null = unverändert) und Favoriten
+     * ([favorites]), je Wert mit logischer Uhr (devices.LogicalClock, die letzte Änderung gewinnt). [stickers] = Medien von
+     * Stickern, die die anderen Geräte vielleicht noch nicht haben (neu in ein Paket bzw. zu den Favoriten); [want] = Sticker,
+     * die dem sendenden Gerät fehlen – wer sie hat, schickt sie ihm mit [stickers]. [merge] = Erstabgleich einer Sammlung, die
+     * vor dem Abgleich entstand: zusammenführen statt ersetzen (nichts geht verloren); der Empfänger antwortet einmal mit seinem
+     * eigenen Erstabgleich ([reply] – der wird nicht wieder beantwortet). „Zuletzt benutzt“ bleibt je Gerät. Ältere eigene Geräte
+     * kennen den Typ nicht und verwerfen ihn still.
+     */
+    @Serializable
+    @SerialName("own-stickers")
+    data class OwnStickers(
+        val packs: List<OwnStickerPack> = emptyList(),
+        val order: List<String>? = null,
+        val orderAt: Long = 0,
+        val favorites: List<OwnStickerFavorite> = emptyList(),
+        val stickers: List<StickerData> = emptyList(),
+        val want: List<String> = emptyList(),
+        val merge: Boolean = false,
+        val reply: Boolean = false,
+    ) : Payload()
+
     @Serializable
     @SerialName("own-net-story")
     data class OwnNetStory(
@@ -1165,6 +1194,69 @@ data class NetWatch(val chatId: String, val watching: Boolean)
  */
 @Serializable
 data class OwnClockInfo(val item: String, val at: Long)
+
+/**
+ * Ein eigenes Sticker-Paket im Abgleich ([Payload.OwnStickers]): [at] = Uhr seines Bestehens (angelegt bzw. [deleted]),
+ * [name]/[publisher] mit Uhr [nameAt], die Sticker-IDs in ihrer Reihenfolge ([items], höchstens data.Stickers.MAX_PER_PACK)
+ * mit Uhr [itemsAt] – null heißt jeweils unverändert. [createdAt] nur zur Anzeige der Reihenfolge neuer Pakete.
+ */
+@Serializable
+data class OwnStickerPack(
+    val id: String,
+    val at: Long,
+    val deleted: Boolean = false,
+    val name: String? = null,
+    val publisher: String? = null,
+    val nameAt: Long = 0,
+    val items: List<String>? = null,
+    val itemsAt: Long = 0,
+    val createdAt: Long = 0,
+)
+
+/** Favorit im Abgleich ([Payload.OwnStickers]): Sticker [id] (SHA-256, Hex) ist seit [at] Favorit bzw. nicht mehr. */
+@Serializable
+data class OwnStickerFavorite(val id: String, val at: Long, val favorite: Boolean)
+
+/**
+ * Ein Sticker samt Medium – in einem geteilten Paket ([StickerPackFile]) und im Abgleich der eigenen Geräte
+ * ([Payload.OwnStickers.stickers]). [id] = SHA-256 des Mediums (Hex; der Empfänger rechnet sie nach), [mime] = image/webp,
+ * image/png bzw. application/x-lottie+json, [data] = das Medium – Lottie mit [deflated] gepackt (Deflate, wie bei .tgs um ein
+ * Vielfaches kleiner), [still] = Standbild eines Lottie-Stickers (WebP), [emoji] wie in [StickerInfo].
+ */
+@Serializable
+data class StickerData(
+    val id: String,
+    val mime: String,
+    @ByteString val data: ByteArray,
+    val deflated: Boolean = false,
+    @ByteString val still: ByteArray? = null,
+    val emoji: String? = null,
+)
+
+/**
+ * Paketdatei eines geteilten Sticker-Pakets (data.StickerPacks, CBOR): im Umschlag ([StickerPackShare.data]) bzw. als P2P-Datei
+ * ([StickerPackShare.file], Typ application/x-meshup-stickers). [id] = Paket-ID beim Absender, [count] = Zahl aller Sticker;
+ * [preview] = nur die ersten Sticker verkleinert (Vorschau der Karte), das ganze Paket kommt dann als Datei.
+ */
+@Serializable
+data class StickerPackFile(
+    val id: String,
+    val name: String,
+    val publisher: String? = null,
+    val count: Int = 0,
+    val stickers: List<StickerData> = emptyList(),
+    val preview: Boolean = false,
+)
+
+/**
+ * Geteiltes Sticker-Paket ([Payload.Message.stickerPack]): [data] = Paketdatei ([StickerPackFile], CBOR) – passt das ganze
+ * Paket in den Umschlag, ist sie es selbst, sonst nur die Vorschau, und das Paket kommt als P2P-Datei [file] (wie Videos).
+ */
+@Serializable
+data class StickerPackShare(
+    @ByteString val data: ByteArray,
+    val file: FileOffer? = null,
+)
 
 /** Kopie der Rundnachricht [master] (ID des Originals) aus der Broadcast-Liste [list], nur in [Payload.Own]. */
 @Serializable

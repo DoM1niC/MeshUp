@@ -110,7 +110,7 @@ object Stickers {
     )
 
     /** Gekürzt auf [max] Zeichen, ohne ein Zeichenpaar (Emoji) zu zerschneiden; leer = null. */
-    private fun clip(s: String?, max: Int): String? {
+    internal fun clip(s: String?, max: Int): String? {
         val t = s?.trim() ?: return null
         val cut = if (t.length > max && Character.isHighSurrogate(t[max - 1])) t.take(max - 1) else t.take(max)
         return cut.takeIf { it.isNotEmpty() }

@@ -49,7 +49,7 @@ object DeviceRouting {
     fun ownOnly(content: Payload): Boolean = when (content) {
         is Payload.Own, is Payload.Bridged, is Payload.DeleteForMe, is Payload.OwnReceipt,
         is Payload.OwnContact, is Payload.OwnChat, is Payload.OwnSettings, is Payload.OwnCall, is Payload.OwnCallDelete, is Payload.OwnNetStory, is Payload.OwnReceipts,
-        is Payload.OwnGroup, is Payload.OwnBroadcast, is Payload.PseudonymSync -> true
+        is Payload.OwnStickers, is Payload.OwnGroup, is Payload.OwnBroadcast, is Payload.PseudonymSync -> true
         else -> false
     }
 

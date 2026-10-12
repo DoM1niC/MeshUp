@@ -264,8 +264,25 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
 - **Sticker-Reiter** im Emoji-Fach (oben „Emoji | Sticker“): „Erstellen“ (Galerie oder Kamera), Emojis der eigenen Sticker als
   Filter, „Zuletzt benutzt“, Favoriten und eigene Pakete; Antippen sendet (auch als Antwort). Langer Druck auf einen Sticker:
   senden, zu/aus Favoriten, in ein Paket, aus dem Paket entfernen, darin nach vorn/hinten, aus „Zuletzt“ entfernen. Pakete
-  anlegen („Neues Paket“), über ihr ⋮-Menü umbenennen, verschieben und löschen (bis 120 Sticker je Paket). Derselbe Reiter
-  steht im Status-Editor – dort legt Antippen den Sticker aufs Bild (siehe [Status](#status-stories)).
+  anlegen („Neues Paket“), über ihr ⋮-Menü teilen, umbenennen, verschieben und löschen (bis 120 Sticker je Paket). Derselbe
+  Reiter steht im Status-Editor – dort legt Antippen den Sticker aufs Bild (siehe [Status](#status-stories)).
+- **Sticker-Pakete teilen** wie bei WhatsApp: im Sticker-Reiter eines Chats ⋮ am Paket → „Paket teilen“ schickt das ganze
+  Paket als Karte in diesen Chat (Einzelchat, Gruppe, Broadcast-Liste; weiterleiten wie jede Nachricht). Die Karte zeigt die
+  ersten vier Sticker, „Sticker-Paket“, Name, Zahl und Ersteller, darunter **„Hinzufügen“** – das legt das Paket bei den eigenen
+  Stickern an (alle Sticker, auch auf den anderen eigenen Handys) und zeigt danach „Hinzugefügt“. Dasselbe Paket zweimal
+  hinzugefügt bleibt eins (die Paket-ID hier ist aus Absender und seiner Paket-ID abgeleitet – ein Absender trifft nie ein
+  eigenes Paket). Jeder Sticker wird beim Hinzufügen geprüft (Typ, Größe, SHA-256 nachgerechnet), unbrauchbare fallen weg.
+  **Netz-Chats** (WhatsApp & Co.) bieten das nicht an – die Netze kennen keine geteilten Pakete; Weiterleiten dorthin
+  überspringt die Paketkarte.
+  - **Übertragung:** `Payload.Message.stickerPack` (`StickerPackShare`) mit der Paketdatei (`StickerPackFile`, CBOR: ID, Name,
+    Ersteller, Sticker als `StickerData` – WebP/PNG wie sie sind, Lottie gepackt mit Standbild). Passt sie in den Umschlag
+    (etwa ein Dutzend eigene Sticker), geht sie darin – auch übers Postfach des Mesh-Nodes; größere Pakete (bis 24 MB) gehen
+    als P2P-Datei wie Videos (`application/x-meshup-stickers`), die Nachricht trägt dann nur die Vorschau (die ersten vier
+    Sticker verkleinert). Pakete bis 5 MB laden von selbst, größere beim Tippen auf „Hinzufügen“ (danach fügt die Karte sie
+    von selbst hinzu). In anonymen Gruppen nur im Umschlag.
+  - **Ältere Versionen** überlesen das Feld und zeigen den Text „Sticker-Paket „Name“ mit 12 Stickern – zum Hinzufügen MeshUp
+    aktualisieren“. In der App ist es Art `STICKER_PACK` (Chatliste, Benachrichtigung, Zitat und Suche: „Sticker-Paket
+    „Name““, die Paketdatei liegt in `media/`); Lückenfüller und Koppeln nehmen sie mit.
 - **Sticker erstellen – Motiv ausschneiden:** im Sticker-Reiter „Erstellen“, auf einem Foto im Chat (Auswahl → ⋮ „Motiv
   ausschneiden“), im Bildbetrachter (⋮) und im Sendedialog für ein Foto („Als Sticker“). Der Editor zeigt das Motiv auf
   Schachbrett:
@@ -303,8 +320,10 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   (Bridge-Link `sticker.v1`, siehe [Netze](netze.md#sticker)), Lottie dort als Standbild.
 - **Gespeichert** auf dem Gerät (Tabellen `stickers`, `sticker_packs`, `sticker_pack_items`; Dateien in `filesDir/stickers`,
   benannt nach der ID); die 30 zuletzt gesendeten bleiben, was weder Favorit noch in einem Paket ist, räumt die App weg.
-  **Backups** nehmen Sticker und Pakete immer mit, beim **Koppeln** eines weiteren Geräts kommen sie einmal mit; danach gleicht
-  sich die Sammlung zwischen eigenen Geräten nicht ab (Sticker in Chats schon).
+  **Backups** nehmen Sticker und Pakete immer mit, beim **Koppeln** eines weiteren Geräts kommen sie mit; danach gleichen sich
+  Pakete (anlegen, umbenennen, löschen, Sticker hinein, heraus und verschieben, Reihenfolge) und Favoriten zwischen den eigenen
+  Handys ab, samt der Sticker selbst – „Zuletzt benutzt“ bleibt je Gerät (siehe
+  [Mehrere Geräte](mehrgeraete.md#sticker-pakete-und-favoriten)).
 - **Am Computer und im Browser** (Handy ab Funktionsstufe 35): Sticker stehen im Chat ohne Blase und durchsichtig, animierte
   und Lottie-Sticker (lottie-web) laufen von selbst; ein Klick zeigt den Sticker groß mit „Zu Favoriten“, im Menü gibt es „Zu
   Sticker-Paket hinzufügen“. Der Reiter „Sticker“ der Emoji-Auswahl hat „Zuletzt benutzt“, Favoriten und Pakete vom Handy und
@@ -314,8 +333,9 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   Klick aufs Motiv schneidet genau dieses aus; dazu Zuschneiden, Radierer und weißer Rand, dann Emoji und Ziel und Speichern
   oder Senden – das Handy speichert den Sticker als WebP 512 × 512. Im Browser kommen Rechenteil und Modelle (gut 11 MB) erst
   beim ersten Freistellen, der Start der Web-App wächst um gut 1 KB (komprimiert). Ältere Handys bzw. Computer: kein
-  Sticker-Reiter, Sticker erscheinen als Foto bzw. Datei.
-- **Noch nicht:** ein ganzes Sticker-Paket teilen (Paketkarte mit „Paket hinzufügen“), animierte Sticker selbst erstellen.
+  Sticker-Reiter, Sticker erscheinen als Foto bzw. Datei. Ein geteiltes Sticker-Paket steht am Computer als Text
+  „Sticker-Paket „Name““ im Chat; hinzufügen und teilen geht am Handy.
+- **Noch nicht:** animierte Sticker selbst erstellen; Pakete am Computer teilen bzw. hinzufügen.
 
 ### Threads
 

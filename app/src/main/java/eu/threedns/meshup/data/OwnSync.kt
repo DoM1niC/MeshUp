@@ -79,6 +79,8 @@ class OwnSync(
     private val ownGroup: suspend (Payload.OwnGroup) -> Unit = {},
     /** Laufender Status aus einem Netz, vom Hauptgerät nachgereicht (StoryRepository.receiveNetFromOwn). */
     private val netStory: suspend (Payload.OwnNetStory) -> Unit = {},
+    /** Eigene Sticker-Sammlung von einem anderen eigenen Gerät (data.StickerSync.apply; [String] = dessen Geräteschlüssel). */
+    private val stickers: suspend (String, Payload.OwnStickers) -> Unit = { _, _ -> },
 ) {
     private val messages = db.messages()
     private val conversations = db.conversations()
@@ -167,6 +169,7 @@ class OwnSync(
             is Payload.OwnCall -> mirrorCall(inner)
             is Payload.OwnCallDelete -> repo.deleteCalls(inner.ids.take(ChatRepository.MAX_CALL_DELETE), inner.upTo, sync = false)
             is Payload.OwnNetStory -> if (self == myKey) netStory(inner)
+            is Payload.OwnStickers -> if (self == myKey) stickers(fromDevice, inner)
             is Payload.Profile -> state?.applyProfile(inner)
             is Payload.Opened -> state?.applyOpened(chat, inner)
             is Payload.Story -> state?.applyStory(inner)
@@ -256,6 +259,14 @@ class OwnSync(
             MESSAGE_ID.matches(it) && !viewOnce && fileId == null && !voice && m.image == null && location == null && pollOptions == null &&
                 locationRequest == null && card == null
         }
+        // Geteiltes Sticker-Paket (StickerPacks) wie beim Empfang; ein kleines Paket als Datei lädt von selbst.
+        val pack = m.stickerPack?.takeIf {
+            !viewOnce && fileId == null && !voice && m.image == null && location == null && pollOptions == null && locationRequest == null &&
+                card == null && sharedStory == null
+        }?.let { StickerPacks.accept(it) }
+        val packFileId = pack?.offer?.let { offer ->
+            transfers().registerIncoming(offer, m.id, offer.size <= StickerPacks.AUTO_DOWNLOAD_BYTES) ?: return
+        }
         // Kopie einer Rundnachricht, deren Original hier schon steht: dieselbe Datei wie das Original (wie auf dem sendenden
         // Gerät, siehe Broadcasts) statt einer weiteren je Empfänger.
         val sharedMedia = broadcast?.let { messages.get(it.master) }?.takeIf { it.outgoing && !it.deleted && it.broadcastId == it.id }?.mediaPath
@@ -266,6 +277,7 @@ class OwnSync(
             m.image != null -> media.saveMessageImage(m.id, m.image)
             m.file?.thumbnail != null && m.file.thumbnail.size <= 200 * 1024 && !voiceFile -> media.saveThumbnail(m.id, m.file.thumbnail)
             card != null -> media.saveCard(m.id, card.data, contact = card.kind == MessageKind.CONTACT)
+            pack != null -> media.saveStickerPack(m.id, pack.data)
             else -> null
         }
         val kind = when {
@@ -275,6 +287,7 @@ class OwnSync(
             voice -> MessageKind.VOICE
             // Vor dem Foto: Auch die Karte liegt als Datei in mediaPath.
             card != null -> card.kind
+            pack != null -> MessageKind.STICKER_PACK
             mediaPath != null -> MessageKind.IMAGE
             location != null -> MessageKind.LOCATION
             pollOptions != null -> MessageKind.POLL
@@ -287,7 +300,7 @@ class OwnSync(
         val sticker = if (!viewOnce && !voice && !voiceFile && card == null) Stickers.accept(m.sticker, m.image, m.file?.takeIf { fileId != null }) else null
         // Album: wie beim Empfang hinter die schon vorhandenen Teile, damit das Raster beisammen bleibt.
         val album = m.album?.takeIf {
-            MESSAGE_ID.matches(it.id) && it.index in 0 until MAX_ALBUM && !voice && !voiceFile && card == null && (mediaPath != null || fileId != null || viewOnce)
+            MESSAGE_ID.matches(it.id) && it.index in 0 until MAX_ALBUM && !voice && !voiceFile && card == null && pack == null && (mediaPath != null || fileId != null || viewOnce)
         }
         val timestamp = album?.let { a ->
             messages.albumMember(conv.id, a.id, self)?.let { it.timestamp - it.albumIndex + a.index }
@@ -306,6 +319,8 @@ class OwnSync(
             // Karte: Namen bzw. Titel statt des Rückfalltextes für ältere Versionen; geteilter Status: der eigene Hinweis.
             text = if (sharedStory != null) {
                 SharedStories.fallbackText()
+            } else if (pack != null) {
+                StickerPacks.label(pack.file.name)
             } else {
                 card?.summary ?: (m.text ?: locationRequest?.let { LocationRequests.fallbackText() })?.take(if (pollOptions != null) Polls.MAX_QUESTION else ChatRepository.MAX_TEXT)
             },
@@ -318,7 +333,7 @@ class OwnSync(
                 fileId != null -> m.file!!.durationMs.coerceAtLeast(0)
                 else -> 0
             },
-            fileId = fileId,
+            fileId = fileId ?: packFileId,
             waveform = if (voice || voiceFile) m.waveform?.take(WAVEFORM_MAX)?.toByteArray() else null,
             played = true,
             replyToId = reply,
@@ -350,7 +365,7 @@ class OwnSync(
             requestUntil = locationRequest?.let { LocationRequests.localUntil(it.until, m.sentAt, now) } ?: 0,
             // Eigene Erwähnungen wie auf dem sendenden Gerät (nur in Gruppen, nur am Text der Nachricht).
             mentions = eu.threedns.meshup.util.Mentions.encode(
-                if (m.groupId != null && card == null && pollOptions == null && sharedStory == null && sticker == null) eu.threedns.meshup.util.Mentions.clean(m.mentions, m.text?.take(ChatRepository.MAX_TEXT)) else emptyList(),
+                if (m.groupId != null && card == null && pollOptions == null && sharedStory == null && sticker == null && pack == null) eu.threedns.meshup.util.Mentions.clean(m.mentions, m.text?.take(ChatRepository.MAX_TEXT)) else emptyList(),
             ),
             sticker = sticker?.let(Stickers::encode),
             threadRootId = thread,

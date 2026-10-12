@@ -1663,6 +1663,7 @@ fun ChatScreen(
                                                     selecting = selection.isNotEmpty(),
                                                     onPending = { if (selection.isNotEmpty()) toggle() else pendingFor = m.id },
                                                     onThread = { item.thread?.let { t -> nav.open(eu.threedns.meshup.ui.nav.ChatThread(conversationId, t.root)) } },
+                                                    onNotice = { text -> scope.launch { snackbar.showSnackbar(text) } },
                                                 ),
                                             )
                                         }
@@ -1906,6 +1907,21 @@ fun ChatScreen(
                                 },
                                 onCreate = { uri -> nav.open(eu.threedns.meshup.ui.nav.StickerEditor(uri.toString(), conversationId, replyTo?.message?.id, threadRoot)) },
                                 onMessage = { text -> scope.launch { snackbar.showSnackbar(text) } },
+                                // Eigenes Paket in diesen Chat teilen (Paketkarte) – nicht in Netz-Chats: WhatsApp & Co. kennen das nicht.
+                                onSharePack = if (!isNetwork) {
+                                    { pack ->
+                                        val reply = replyTo?.message?.id
+                                        replyTo = null
+                                        scope.launch {
+                                            val sent = runCatching { container.stickers.sharePack(conversationId, pack.pack.id, reply, threadRoot) }
+                                            if (sent.getOrNull() == null) {
+                                                snackbar.showSnackbar(sent.exceptionOrNull()?.message ?: Strings.get(R.string.sticker_pack_error_share))
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    null
+                                },
                             )
                         } else {
                             null

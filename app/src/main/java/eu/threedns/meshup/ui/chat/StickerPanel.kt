@@ -80,13 +80,15 @@ import kotlinx.coroutines.launch
 
 /**
  * Was der Sticker-Reiter kann: senden, neuen erstellen (aus einem gewählten Bild), Meldungen zeigen. [pickLabel]: was
- * Antippen tut – im Chat „Senden“, im Status-Editor „Hinzufügen“.
+ * Antippen tut – im Chat „Senden“, im Status-Editor „Hinzufügen“. [onSharePack]: ein eigenes Paket in diesen Chat teilen
+ * (data.StickerPacks); null = hier nicht (Status-Editor, Netz-Chats).
  */
 class StickerTabActions(
     val onSend: (StickerEntity) -> Unit,
     val onCreate: (Uri) -> Unit,
     val onMessage: (String) -> Unit,
     @param:StringRes val pickLabel: Int = R.string.sticker_send,
+    val onSharePack: ((StickerStore.Pack) -> Unit)? = null,
 )
 
 /** Höhe der Leiste „Emoji | Sticker“ über dem Fach. */
@@ -197,6 +199,7 @@ private fun StickerPicker(actions: StickerTabActions, modifier: Modifier) {
     var newPack by remember { mutableStateOf(false) }
     var renamePack by remember { mutableStateOf<StickerStore.Pack?>(null) }
     var deletePack by remember { mutableStateOf<StickerStore.Pack?>(null) }
+    var sharePack by remember { mutableStateOf<StickerStore.Pack?>(null) }
     var packFor by remember { mutableStateOf<StickerEntity?>(null) }
     val colors = MaterialTheme.colorScheme
     val emojis = remember(library) { library.byId.values.flatMap { Stickers.emojis(it.emoji) }.distinct().take(40) }
@@ -264,6 +267,7 @@ private fun StickerPicker(actions: StickerTabActions, modifier: Modifier) {
                                     onRename = { renamePack = pack },
                                     onMove = { up -> scope.launch { store.movePack(pack.pack.id, up) } },
                                     onDelete = { deletePack = pack },
+                                    onShare = if (actions.onSharePack != null && pack.stickers.isNotEmpty()) ({ sharePack = pack }) else null,
                                 )
                             } else {
                                 Text(
@@ -358,6 +362,20 @@ private fun StickerPicker(actions: StickerTabActions, modifier: Modifier) {
             dismissButton = { TextButton(onClick = { deletePack = null }) { Text(stringResource(R.string.sticker_cancel)) } },
         )
     }
+    sharePack?.let { p ->
+        AlertDialog(
+            onDismissRequest = { sharePack = null },
+            title = { Text(stringResource(R.string.sticker_pack_share_title, p.pack.name)) },
+            text = { Text(stringResource(R.string.sticker_pack_share_text)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    sharePack = null
+                    actions.onSharePack?.invoke(p)
+                }) { Text(stringResource(R.string.sticker_pack_share_send)) }
+            },
+            dismissButton = { TextButton(onClick = { sharePack = null }) { Text(stringResource(R.string.sticker_cancel)) } },
+        )
+    }
     packFor?.let { s ->
         StickerPackChooser(onDismiss = { packFor = null }) { packId, newName ->
             packFor = null
@@ -371,7 +389,15 @@ private fun StickerPicker(actions: StickerTabActions, modifier: Modifier) {
 }
 
 @Composable
-private fun PackHeader(pack: StickerStore.Pack, first: Boolean, last: Boolean, onRename: () -> Unit, onMove: (Boolean) -> Unit, onDelete: () -> Unit) {
+private fun PackHeader(
+    pack: StickerStore.Pack,
+    first: Boolean,
+    last: Boolean,
+    onRename: () -> Unit,
+    onMove: (Boolean) -> Unit,
+    onDelete: () -> Unit,
+    onShare: (() -> Unit)? = null,
+) {
     var menu by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().padding(start = 8.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -382,6 +408,7 @@ private fun PackHeader(pack: StickerStore.Pack, first: Boolean, last: Boolean, o
         Box {
             IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.sticker_pack_menu), tint = colors.onSurfaceVariant) }
             MeshDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                if (onShare != null) DropdownMenuItem(text = { Text(stringResource(R.string.sticker_pack_share)) }, onClick = { menu = false; onShare() })
                 DropdownMenuItem(text = { Text(stringResource(R.string.sticker_pack_rename)) }, onClick = { menu = false; onRename() })
                 if (!first) DropdownMenuItem(text = { Text(stringResource(R.string.sticker_move_up)) }, onClick = { menu = false; onMove(true) })
                 if (!last) DropdownMenuItem(text = { Text(stringResource(R.string.sticker_move_down)) }, onClick = { menu = false; onMove(false) })

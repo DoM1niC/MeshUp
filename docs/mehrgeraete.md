@@ -13,7 +13,7 @@ Zurück zur [README](../README.md); die übrige Technik steht unter
 
 **Inhalt:** [Konto und Geräteliste](#konto-und-geräteliste) · [Koppeln](#koppeln) ·
 [Handy mit eigenem Konto hinzufügen](#handy-mit-eigenem-konto-hinzufügen) · [Lückenfüller](#lückenfüller) · [Nachrichten auf allen Geräten](#nachrichten-auf-allen-geräten) ·
-[Zustand abgleichen](#zustand-abgleichen-phase-4) ·
+[Zustand abgleichen](#zustand-abgleichen-phase-4) · [Sticker](#sticker-pakete-und-favoriten) ·
 [Gruppen, Pseudonyme und Broadcast-Listen](#gruppen-pseudonyme-und-broadcast-listen-phase-7) ·
 [Hauptgerät übertragen oder ersetzen](#hauptgerät-übertragen-oder-ersetzen) · [Backups](#backups) ·
 [Anrufe auf mehreren Geräten](#anrufe-auf-mehreren-geräten)
@@ -120,6 +120,31 @@ Einen Live-Standort misst nur das Gerät, das ihn begonnen hat, die anderen zeig
 geht von jedem. Je Gerät bleiben Transporte, Hintergrund und Push, Benachrichtigungston, Design,
 Medienqualität, App-Sperre, Backup-Ordner, verknüpfte Computer und Entwürfe. Wer nur ein Gerät hat,
 schickt nichts davon.
+
+## Sticker-Pakete und Favoriten
+
+Die eigene Sticker-Sammlung ist auf allen eigenen Handys dieselbe (`own-stickers`, `data/StickerSync.kt`, Regeln in
+`devices/StickerSyncRules.kt`): Paket anlegen (auch per „Hinzufügen“ eines geteilten Pakets), umbenennen, löschen, Sticker
+hinein, heraus und verschieben, die Reihenfolge der Pakete und Favoriten. Je Wert gewinnt die letzte Änderung nach der
+logischen Uhr – Bestehen bzw. Löschen eines Pakets, Name, die Sticker darin samt Reihenfolge (als Ganzes), die Reihenfolge
+der Pakete, je Sticker „Favorit“; die Uhren stehen in `own_clocks` (`stickerpack:<ID>[:name|:items]`, `stickerpacks:order`,
+`stickerfav:<SHA-256>`). Ein gelöschtes Paket bleibt gelöscht, bis es irgendwo später wieder angelegt wird. „Zuletzt
+benutzt“ bleibt je Gerät.
+
+- **Medien:** Wer einen Sticker neu in ein Paket bzw. zu den Favoriten nimmt, schickt ihn gleich mit (WebP wie es ist,
+  Lottie gepackt mit Standbild; je Umschlag bis 560 KiB, mehr in weiteren). Fehlt einem Gerät trotzdem einer, bittet es das
+  Gerät, von dem der Abgleich kam, darum (`want`) – die Antwort bringt Medium und Favoriten-Stand; beim Start fragt jedes
+  Gerät nach Stickern, die seine Pakete nennen, die aber fehlen.
+- **Koppeln:** Tabellen `stickers`, `sticker_packs`, `sticker_pack_items` und `own_clocks` kommen mit dem Schnappschuss,
+  die Dateien mit `files/stickers` – das neue Gerät hat denselben Stand.
+- **Schon gekoppelte Geräte (Erstabgleich):** Was vor dem Abgleich entstand (ohne Uhren), schickt jedes Gerät einmal als
+  Erstabgleich (`merge`); der Empfänger führt zusammen statt zu ersetzen – Sticker eines Pakets aus beiden Geräten (Reihenfolge
+  des Absenders, dahinter die eigenen), Favoriten beider, eigener Name bleibt – und antwortet einmal mit seinem eigenen
+  (`reply`). Hat er mehr als der Absender, schickt er das Paket mit neuer Uhr zurück; danach gilt überall dasselbe.
+  Merkzeichen `stickers:snapshot` in `own_clocks` (kommt beim Koppeln mit, der Lückenfüller vergleicht es nicht).
+- **Lückenfüller:** Die Uhren der Sammlung tauscht er wie alle anderen; was ein Gerät verpasst hat, kommt über eine direkte
+  Verbindung nach (Medien dann per `want`). Paketnachrichten im Verlauf (geteilte Pakete) liefert er nur direkt, nie über
+  den Mesh-Node.
 
 ## Gruppen, Pseudonyme und Broadcast-Listen (Phase 7)
 

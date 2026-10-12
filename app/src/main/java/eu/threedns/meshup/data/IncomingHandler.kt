@@ -86,6 +86,9 @@ class IncomingHandler(
     /** Netze über eine Bridge (Net*-Payloads gekoppelter Bridges); kommt nach dem Aufbau dazu (AppContainer). */
     var networks: eu.threedns.meshup.networks.Networks? = null
 
+    /** Abgleich der eigenen Sticker-Sammlung (Payload.OwnStickers); kommt nach dem Aufbau dazu (AppContainer). */
+    var stickerSync: StickerSync? = null
+
     /**
      * Postfach (mesh.Mailbox): Quittungen, die ein Empfänger im Zustellweg mitschickt, weil er unsere Umschläge aus dem Postfach
      * eines Mesh-Nodes abgeholt hat – an die Engine (MeshEngine.confirmAcks). Setzt der AppContainer.
@@ -110,6 +113,7 @@ class IncomingHandler(
         state = ownState,
         ownGroup = { onOwnGroup(it) },
         netStory = { stories.receiveNetFromOwn(it) },
+        stickers = { from, p -> stickerSync?.apply(from, p) },
     )
 
     /** Zustellweg an Absender, wenn ihr Umschlag weitergereicht ankam (Nachrichteninfo). */
@@ -531,7 +535,7 @@ class IncomingHandler(
             is Payload.MultiDevice, is Payload.FromDevice, is Payload.DeviceLeave,
             is Payload.Own, is Payload.Bridged, is Payload.DeleteForMe, is Payload.OwnReceipt,
             is Payload.OwnContact, is Payload.OwnChat, is Payload.OwnSettings, is Payload.OwnCall, is Payload.OwnCallDelete, is Payload.OwnNetStory, is Payload.OwnReceipts,
-            is Payload.OwnGroup, is Payload.OwnBroadcast, is Payload.PseudonymSync -> Unit
+            is Payload.OwnStickers, is Payload.OwnGroup, is Payload.OwnBroadcast, is Payload.PseudonymSync -> Unit
             is Payload.Route -> if (!pseudonym) onRoute(senderKey, content)
             // Netze über eine Bridge: nur von einer selbst gekoppelten Bridge (networks.Networks), nie unter einem Pseudonym.
             is Payload.NetHello, is Payload.NetState, is Payload.NetLoginStep, is Payload.NetChat, is Payload.NetChatGone,
@@ -759,11 +763,21 @@ class IncomingHandler(
             MESSAGE_ID.matches(it) && !viewOnce && fileId == null && !voice && m.image == null && location == null && pollOptions == null &&
                 locationRequest == null && card == null
         }
+        // Geteiltes Sticker-Paket (StickerPacks.accept): nur als reine Nachricht – sonst bleibt der Text, wie ihn ältere Versionen
+        // zeigen. Zu groß für den Umschlag, kommt das Paket als Datei (wie ein Video); die Nachricht trägt dann nur die Vorschau.
+        val pack = m.stickerPack?.takeIf {
+            !viewOnce && fileId == null && !voice && m.image == null && location == null && pollOptions == null && locationRequest == null &&
+                card == null && sharedStory == null
+        }?.let { StickerPacks.accept(it) }
+        val packFileId = pack?.offer?.let { offer ->
+            transfers().registerIncoming(offer, m.id, conv.selfKey == null && offer.size <= StickerPacks.AUTO_DOWNLOAD_BYTES) ?: return false
+        }
         val mediaPath = when {
             voice -> media.saveVoice(m.id, m.audio)
             m.image != null -> media.saveMessageImage(m.id, m.image)
             m.file?.thumbnail != null && m.file.thumbnail.size <= 200 * 1024 && !voiceFile -> media.saveThumbnail(m.id, m.file.thumbnail)
             card != null -> media.saveCard(m.id, card.data, contact = card.kind == MessageKind.CONTACT)
+            pack != null -> media.saveStickerPack(m.id, pack.data)
             else -> null
         }
         // Sticker (Stickers.accept): nur mit Foto bzw. Datei-Angebot, nie „Einmal ansehen“ – sonst bleibt es ein Foto bzw. eine
@@ -771,7 +785,9 @@ class IncomingHandler(
         val sticker = if (!viewOnce && !voice && !voiceFile && card == null) Stickers.accept(m.sticker, m.image, m.file?.takeIf { fileId != null }) else null
         // Album: Teile, die später kommen (Videos werden erst umkodiert), reihen sich hinter die
         // schon empfangenen ein – so bleibt das Raster beisammen.
-        val album = m.album?.takeIf { MESSAGE_ID.matches(it.id) && it.index in 0 until MAX_ALBUM && (mediaPath != null || fileId != null) && !voice && !voiceFile && card == null && sticker == null }
+        val album = m.album?.takeIf {
+            MESSAGE_ID.matches(it.id) && it.index in 0 until MAX_ALBUM && (mediaPath != null || fileId != null) && !voice && !voiceFile && card == null && sticker == null && pack == null
+        }
         val timestamp = album?.let { a ->
             messages.albumMember(conv.id, a.id, senderKey)?.let { it.timestamp - it.albumIndex + a.index }
         } ?: now
@@ -779,13 +795,16 @@ class IncomingHandler(
         // Geteilter Status: eigener Hinweis in der Sprache dieses Geräts statt des Rückfalltextes für ältere Versionen.
         val text = if (sharedStory != null) {
             SharedStories.fallbackText()
+        } else if (pack != null) {
+            // Sticker-Paket: „Sticker-Paket „Name““ in der Sprache dieses Geräts (Suche, Chatliste, Zitate).
+            StickerPacks.label(pack.file.name)
         } else if (sticker != null) {
             // Der Text eines Stickers ist nur der Hinweis für ältere Versionen (Lottie aus Netzen).
             null
         } else {
             card?.summary ?: (m.text ?: locationRequest?.let { LocationRequests.fallbackText() })?.take(if (pollOptions != null) Polls.MAX_QUESTION else ChatRepository.MAX_TEXT)
         }
-        val mentions = if (m.groupId != null && card == null && pollOptions == null && sharedStory == null && sticker == null) eu.threedns.meshup.util.Mentions.clean(m.mentions, text) else emptyList()
+        val mentions = if (m.groupId != null && card == null && pollOptions == null && sharedStory == null && sticker == null && pack == null) eu.threedns.meshup.util.Mentions.clean(m.mentions, text) else emptyList()
         val entity = MessageEntity(
             id = m.id,
             conversationId = conv.id,
@@ -797,6 +816,8 @@ class IncomingHandler(
                 voice -> MessageKind.VOICE
                 // Vor dem Foto: Auch die Karte liegt als Datei in mediaPath.
                 card != null -> card.kind
+                // Ebenso die Paketdatei eines Sticker-Pakets.
+                pack != null -> MessageKind.STICKER_PACK
                 mediaPath != null -> MessageKind.IMAGE
                 location != null -> MessageKind.LOCATION
                 pollOptions != null -> MessageKind.POLL
@@ -815,7 +836,7 @@ class IncomingHandler(
                 fileId != null -> m.file.durationMs.coerceAtLeast(0)
                 else -> 0
             },
-            fileId = fileId,
+            fileId = fileId ?: packFileId,
             waveform = if (voice || voiceFile) m.waveform?.take(WAVEFORM_MAX)?.toByteArray() else null,
             played = heardLive || (ahead.opened && !viewOnce),
             replyToId = m.replyTo,

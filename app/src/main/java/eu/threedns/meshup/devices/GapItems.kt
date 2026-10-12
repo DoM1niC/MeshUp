@@ -19,7 +19,7 @@ object GapItems {
     private val GROUP_ID = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
     /** Was ein eigenes Gerät nie liefert: Hinweise und Anrufeinträge schreibt jedes Gerät selbst. */
-    private val KINDS = (MessageKind.TEXT..MessageKind.STORY).toSet() - MessageKind.SYSTEM - MessageKind.CALL
+    private val KINDS = (MessageKind.TEXT..MessageKind.STICKER_PACK).toSet() - MessageKind.SYSTEM - MessageKind.CALL
 
     fun isGroup(chat: String): Boolean = GROUP_ID.matches(chat)
 
