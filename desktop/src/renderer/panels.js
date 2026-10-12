@@ -2803,7 +2803,7 @@ function openStoryViewer(authorKey, storyId = null) {
       const label = h('div', { class: 'list-label sv-count' }, t('viewed_by', { count: r.views.length }), likeCount(r.views.filter((v) => v.liked).length));
       const rows = r.views.map((v) => {
         const parts = [
-          avatar(null, 32, v.name, v.key),
+          avatar(v.avatarId || null, 32, v.name, v.key),
           h('div', { class: 'info-body' }, h('div', { class: 'info-name' }, v.name), v.netLabel ? netBadge({ network: v.netLabel, netLabel: v.netLabel }) : null),
           v.liked ? h('span', { class: 'sv-liked', title: t('liked_status') }, icon('heart')) : null,
           h('span', { class: 'info-sub' }, fmtTime.format(v.at)),

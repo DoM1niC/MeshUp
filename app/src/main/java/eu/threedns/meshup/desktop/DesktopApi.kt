@@ -472,7 +472,7 @@ internal class DesktopApi(
             // Im Netz gepostet (status.own) bzw. auch dorthin gegangen: ob die Bitte ans Netz ging (ältere Computer überlesen es).
             if (story.netChatId != null) obj("netDeleted" to netDeleted) else obj()
         }
-        "storyViews" -> storyViews(storyOf(request).id)
+        "storyViews" -> storyViews(session, storyOf(request).id)
         "storyLike" -> {
             val story = storyOf(request)
             // Eigene nicht; Status aus anderen Netzen kennen keine Likes (P6).
@@ -3179,10 +3179,14 @@ internal class DesktopApi(
     /** Bin ich in [conv] mit [id] gemeint (util.Mentions.isMe)? */
     private fun isMe(conv: ConversationEntity, id: String): Boolean = Mentions.isMe(id, repo.selfOf(conv), repo.myKey, repo.identities.local::isOwnKey)
 
-    private suspend fun storyViews(storyId: String): JsonObject {
+    private suspend fun storyViews(session: Session, storyId: String): JsonObject {
         val views = stories.observeOwnViews().first().filter { it.storyId == storyId }.sortedByDescending { it.viewedAt }
         // Betrachter aus dem Netz einer Bridge (P6) mit der Plakette „über …“, gemischt mit den MeshUp-Kontakten.
         val ext = db.net().extContacts(views.map { it.viewerKey }.filter { NetIds.isExternal(it) }).associateBy { it.id }
+        val contacts = views.map { it.viewerKey }.filterNot { NetIds.isExternal(it) }.takeIf { it.isNotEmpty() }
+            ?.let { keys -> db.contacts().getMany(keys).associateBy { it.key } }.orEmpty()
+        // Fehlende Profilbilder aus dem Netz holen (wie in der Liste der App) – beim nächsten Öffnen sind sie da.
+        ext.values.filter { it.avatarPath == null }.forEach { repo.networks?.ensureShownAvatar(it) }
         return obj(
             "views" to JsonArray(
                 views.map { v ->
@@ -3192,6 +3196,8 @@ internal class DesktopApi(
                         "at" to v.viewedAt,
                         "liked" to v.liked,
                         "netLabel" to ext[v.viewerKey]?.let { repo.networks?.displayName(it.network) },
+                        // Profilbild („avatar“) – MeshUp-Kontakt bzw. Kontakt im Netz; ältere Computer überlesen es.
+                        "avatarId" to (contacts[v.viewerKey]?.avatarPath ?: ext[v.viewerKey]?.avatarPath)?.let(session::register),
                     )
                 },
             ),

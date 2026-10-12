@@ -37,7 +37,8 @@ import kotlinx.serialization.json.JsonPrimitive
  * 12. Status über eine Bridge (P6): In „stories“ auch Kontakte in anderen Netzen (`network`, `netLabel` am Verfasser und am
  *     Status, `canLike: false`), eigene Status mit `alsoNet` (auch dorthin gesendet), dazu `netStatus` = `{label, default}`,
  *     wenn eigene Status auch ins Netz können; „storyPost“ nimmt `alsoNet`, „storyMute“ auch x:-IDs, „storyViews“ nennt
- *     Betrachter aus dem Netz mit `netLabel`. „storyReply“ antwortet bei Status aus dem Netz im Einzelchat dort.
+ *     Betrachter aus dem Netz mit `netLabel` (und seit Stufe 40 jeden Betrachter mit `avatarId`, Bild per „avatar“; ältere
+ *     Computer überlesen es). „storyReply“ antwortet bei Status aus dem Netz im Einzelchat dort.
  *     Standort, Umfragen und Karten in Netz-Chats (P7): `location` mit `inNetwork` (Beginn eines Live-Standorts, den nur
  *     die App des Netzes weiterführt), Name und Anschrift stehen im `text`; Umfragen („poll“ ohne `endsAt`) und Stimmen
  *     („vote“) gehen über die Bridge, Kontakte und Termine kommen als Karten (Arten 9 und 10) wie sonst.
