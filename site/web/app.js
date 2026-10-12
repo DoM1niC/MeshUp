@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+db474045 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+f7e0c57d – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -3218,7 +3218,7 @@
         if (typeof module === "object" && module.exports) module.exports = api;
         else root.MeshPhoneCompat = api;
       })(globalThis, () => {
-        const API_LEVEL = 36;
+        const API_LEVEL = 37;
         const NEEDED = 3;
         const UPDATE_URL = "https://git.3dns.eu/dom1nic/meshup/releases/tag/nightly";
         const LEVEL_2 = "around upload sendMedia sendVoice poll vote edit delete forward retry info votes reactors typing chatSet clearChat deleteChat chatInfo contacts startChat block createGroup group fileInfo fileChunk download search stories storyMedia storySeen storyReply storyPost storyDelete storyViews";
@@ -3244,6 +3244,7 @@
         const LEVEL_32 = "callVideoRequest callVideoAnswer";
         const LEVEL_35 = "stickers stickerMedia stickerSend stickerFav stickerToPack stickerCreate";
         const LEVEL_36 = "thread threadClose threadMore threads";
+        const LEVEL_37 = "callsDelete";
         const REQUEST_LEVEL = Object.freeze(
           Object.fromEntries([
             ...LEVEL_2.split(" ").map((t2) => [t2, 2]),
@@ -3268,7 +3269,8 @@
             ...LEVEL_31.split(" ").map((t2) => [t2, 31]),
             ...LEVEL_32.split(" ").map((t2) => [t2, 32]),
             ...LEVEL_35.split(" ").map((t2) => [t2, 35]),
-            ...LEVEL_36.split(" ").map((t2) => [t2, 36])
+            ...LEVEL_36.split(" ").map((t2) => [t2, 36]),
+            ...LEVEL_37.split(" ").map((t2) => [t2, 37])
           ])
         );
         const FEATURE_LEVEL = Object.freeze({
@@ -3336,7 +3338,9 @@
           lockedChats: 34,
           stickers: 35,
           // Threads wie Element (Matrix m.thread): Thread-Ansicht, Zusammenfassung unter der Wurzel, Liste „Threads“ rechts.
-          threads: 36
+          threads: 36,
+          // Anrufliste löschen: einzelne Einträge (Rechtsklick) und „Anrufliste löschen“ im Menü der Liste.
+          callsDelete: 37
         });
         function levelOf(hello) {
           const api = Number(hello?.api);
@@ -5924,7 +5928,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+db474045" : "dev";
+  var VERSION = true ? "0.1.0+f7e0c57d" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -6947,6 +6951,10 @@
     photo_apply: 'Use photo',
     id_copied: 'MeshUp ID copied',
     calls_empty: 'No calls yet',
+    calls_clear: 'Clear call log',
+    calls_clear_title: 'Clear call log?',
+    calls_clear_text: 'All calls will be removed from the call log, also on your phone and your other devices. The call notes in your chats stay.',
+    call_delete: 'Remove from call log',
     call_outgoing: 'Outgoing',
     call_incoming: 'Incoming',
     call_missed_label: 'Missed',
@@ -7950,6 +7958,10 @@
     photo_apply: 'Übernehmen',
     id_copied: 'MeshUp-ID kopiert',
     calls_empty: 'Noch keine Anrufe',
+    calls_clear: 'Anrufliste löschen',
+    calls_clear_title: 'Anrufliste löschen?',
+    calls_clear_text: 'Alle Anrufe verschwinden aus der Anrufliste, auch auf deinem Handy und deinen anderen Geräten. Die Hinweise in den Chats bleiben.',
+    call_delete: 'Aus Anrufliste löschen',
     call_outgoing: 'Ausgehend',
     call_incoming: 'Eingehend',
     call_missed_label: 'Verpasst',
@@ -8728,6 +8740,8 @@
  *      lastSenderKey, lastText, lastKind, unread, mine}]}, „read“ {chat, root?} (mit root nur dieser Thread). Senden im
  *      Thread: thread an „send“, „schedule“, „sendMedia“, „scheduleMedia“, „sendVoice“, „poll“, „stickerSend“ und
  *      „stickerCreate“; netCaps.thread an Netz-Chats. Ältere Handys: keine Thread-Aktionen, alles in einer Timeline
+ *  37  Anrufliste löschen wie in der App: „callsDelete“ {ids} bzw. {all: true} → {deleted} (nur die Liste, die Hinweise in den
+ *      Chats bleiben; auch auf den anderen eigenen Geräten), danach Ereignis „calls“. Ältere Handys: kein Löschen
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -8737,7 +8751,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 36;
+  const API_LEVEL = 37;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -8769,6 +8783,7 @@
   const LEVEL_32 = 'callVideoRequest callVideoAnswer';
   const LEVEL_35 = 'stickers stickerMedia stickerSend stickerFav stickerToPack stickerCreate';
   const LEVEL_36 = 'thread threadClose threadMore threads';
+  const LEVEL_37 = 'callsDelete';
 
   /** Anfrage → nötige Stufe; was hier fehlt, gibt es seit Stufe 1. */
   const REQUEST_LEVEL = Object.freeze(
@@ -8796,6 +8811,7 @@
       ...LEVEL_32.split(' ').map((t) => [t, 32]),
       ...LEVEL_35.split(' ').map((t) => [t, 35]),
       ...LEVEL_36.split(' ').map((t) => [t, 36]),
+      ...LEVEL_37.split(' ').map((t) => [t, 37]),
     ]),
   );
 
@@ -8866,6 +8882,8 @@
     stickers: 35,
     // Threads wie Element (Matrix m.thread): Thread-Ansicht, Zusammenfassung unter der Wurzel, Liste „Threads“ rechts.
     threads: 36,
+    // Anrufliste löschen: einzelne Einträge (Rechtsklick) und „Anrufliste löschen“ im Menü der Liste.
+    callsDelete: 37,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */
@@ -20024,7 +20042,7 @@ function loadStoryMedia(s) {
 'use strict';
 /* global S, h, icon, t, api, avatar, toast, errorText, canUse, lockTitle, isDark, closeFloating, renderSidebar, renderConversation, openChat,
    chatTime, shortIdText, placeNear, menuButton, openAvatarViewer, openRelinkDialog, confirmUnlink, themeChoice, setTheme, netBadge,
-   startCall, groupCallDialog, callBusy, callsAvailable, toggledShut, MeshEmoticons, MeshAudioDevices */
+   startCall, groupCallDialog, callBusy, callsAvailable, toggledShut, dialog, MeshEmoticons, MeshAudioDevices */
 
 /*
  * Leiste links wie die Navigationsleiste der App bzw. von WhatsApp Web: Chats, Status und Anrufe, unten Einstellungen
@@ -20684,23 +20702,56 @@ function markCallsSeen() {
 
 /**
  * Aufeinanderfolgende Anrufe mit derselben Person in dieselbe Richtung (und gleich verpasst) am selben Tag fasst die
- * Liste wie die App zu einer Zeile mit Anzahl zusammen.
+ * Liste wie die App zu einer Zeile mit Anzahl zusammen; ids sind alle Anrufe der Zeile (zum Löschen).
  */
 function groupCalls(calls) {
   const out = [];
   const day = (ms) => new Date(ms).toDateString();
   for (const c of calls) {
     const last = out.at(-1);
-    if (last && (last.chat || last.peerKey) === (c.chat || c.peerKey) && last.outgoing === c.outgoing && last.missed === c.missed && day(last.time) === day(c.time)) last.count++;
-    else out.push({ ...c, count: 1 });
+    if (last && (last.chat || last.peerKey) === (c.chat || c.peerKey) && last.outgoing === c.outgoing && last.missed === c.missed && day(last.time) === day(c.time)) {
+      last.count++;
+      last.ids.push(c.id);
+    } else {
+      out.push({ ...c, count: 1, ids: [c.id] });
+    }
   }
   return out;
 }
 
+/** Anrufe aus der Liste löschen (Stufe 37) – nur die Liste; die neue kommt mit dem Ereignis „calls“. */
+async function deleteCalls(args) {
+  try {
+    await api.rpc('callsDelete', args);
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
+
+/** Rechtsklick auf einen Anruf: „Aus Anrufliste löschen“ (eine Zeile „(3)“ mit allen drei Anrufen). */
+function callRowMenu(e, c) {
+  e.preventDefault();
+  if (!canUse('callsDelete')) return;
+  closeFloating();
+  placeNear(h('div', { class: 'menu with-icons call-row-menu' }, menuButton(t('call_delete'), 'delete', () => deleteCalls({ ids: c.ids }), true)), e.currentTarget, false);
+}
+
+/** ⋮ über der Liste: „Anrufliste löschen“ (mit Rückfrage). */
+function callsMoreMenu(anchor) {
+  if (toggledShut('.menu.calls-more-menu')) return;
+  const clear = () =>
+    dialog({ title: t('calls_clear_title'), text: t('calls_clear_text'), confirm: t('delete'), danger: true, onConfirm: () => deleteCalls({ all: true }) });
+  placeNear(h('div', { class: 'menu with-icons calls-more-menu' }, menuButton(t('calls_clear'), 'delete', clear, true, 'callsDelete')), anchor, false);
+}
+
 function callsSidebar() {
   const list = S.calls;
+  const more =
+    Array.isArray(list) && list.length
+      ? h('button', { class: 'icon-btn', title: t('menu'), 'aria-label': t('menu'), onclick: (e) => { e.stopPropagation(); callsMoreMenu(e.currentTarget); } }, icon('more'))
+      : null;
   return [
-    sectionHead(t('calls')),
+    sectionHead(t('calls'), more),
     h(
       'div',
       { class: 'chat-list', id: 'call-list' },
@@ -20728,7 +20779,7 @@ function callRow(c) {
   };
   return h(
     'div',
-    { class: `chat-row call-row${c.missed ? ' missed' : ''}`, role: 'button', tabindex: '0', onclick: () => openCallChat(c) },
+    { class: `chat-row call-row${c.missed ? ' missed' : ''}`, role: 'button', tabindex: '0', onclick: () => openCallChat(c), oncontextmenu: (e) => callRowMenu(e, c) },
     avatar(c.avatarId, 49, c.title, c.group ? c.chat : c.peerKey || c.chat, !!c.group),
     h(
       'div',
