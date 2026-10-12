@@ -75,7 +75,9 @@ Tunnel am Mesh-Node je Gerät.
 ## Zustand abgleichen (Phase 4)
 
 Abgeglichen werden Lesestand, „abgespielt“ und „Einmal ansehen“ geöffnet – Benachrichtigungen
-verschwinden auf allen Geräten, auch wenn das „gelesen“ vor der Nachricht ankommt –, Kontakte mit
+verschwinden auf allen Geräten, auch wenn das „gelesen“ vor der Nachricht ankommt (in Netz-Chats geht das „gelesen“
+über das Gateway: es spiegelt es als `net-rr` mit „self“ an die anderen Geräte und weckt sie, wenn in dem Chat seit dem
+letzten Mal eine Nachricht geweckt hat; die App räumt die Benachrichtigung dann still weg) –, Kontakte mit
 Alias, Blockierung und Löschen, angeheftet, stumm, Favorit, geleert und gelöscht, Nachrichtendauer,
 Profil, eigene Status samt Ansehen und Likes, Anrufliste (`own-call`, siehe
 [Anrufe](#anrufe-auf-mehreren-geräten); Löschen aus der Liste `own-call-delete`), Häkchen (✓✓ über gesammelte Quittungen) und die

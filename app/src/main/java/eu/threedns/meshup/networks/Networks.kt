@@ -1311,10 +1311,18 @@ class Networks(
      * Thread (wie Matrix-Lesebestätigungen je Thread). Ein Netz ohne Threads meldet immer die Haupt-Timeline.
      */
     private suspend fun markIncomingRead(conv: ConversationEntity, upTo: Long, thread: String? = null) {
+        val shown = messages.unreadForNotification(conv.id, READ_SYNC_SCAN).map { it.id }
         val marked = if (thread == null) net.markReadUpToInMain(conv.id, upTo) else net.markReadUpToInThread(conv.id, thread, upTo)
         if (marked == 0) return
         conversations.recountUnread(conv.id)
-        notifier.notifyConversation(conv.id)
+        // Wie bei MeshUp-Chats (OwnState.applyRead): die Benachrichtigung weg bzw. still nur noch mit dem, was ungelesen
+        // bleibt – nicht neu gepostet (das klingelte noch einmal und holte eine weggewischte zurück).
+        if (!messages.hasUnread(conv.id)) {
+            notifier.cancelConversation(conv.id)
+        } else {
+            val still = messages.unreadForNotification(conv.id, READ_SYNC_SCAN).mapTo(HashSet()) { it.id }
+            notifier.onMessagesDeleted(conv.id, shown.filter { it !in still })
+        }
     }
 
     private suspend fun onAck(b: BridgeEntity, a: Payload.NetAck) {
@@ -2590,6 +2598,9 @@ class Networks(
 
         /** Feature des Bridge-Links für Standort-Details, Kontakte, Termine und Umfragen (1.2). */
         const val RICH = "rich.v1"
+
+        /** So viele Ungelesene vergleicht „anderswo gelesen“ für die Benachrichtigung (markIncomingRead). */
+        private const val READ_SYNC_SCAN = 100
 
         /** Fehlercode der Bridge: Das Netz kann das nicht. */
         const val UNSUPPORTED = "unsupported"

@@ -519,7 +519,7 @@ test('Geräte mit Net*-Payloads: NetPair, Schnappschuss, NetEvent, NetSend mit E
   a.send(ctx.B, { $type: 'net-read', chatId, eventId: ev, at: Date.now() });
   await until(() => ctx.bridge.requests.some((q) => q.t === 'net.read' && q.b.eventId === ev), 3000, 'net.read');
   const rr = await d1.waitFor((p) => p.$type === 'net-rr' && p.upTo === ev);
-  assert.equal(rr.payload.reader, ctx.bridge.owner);
+  assert.equal(rr.payload.reader, 'self');
   // Befehl mit Antwort nur an den Anfragenden.
   a.send(ctx.B, { $type: 'net-cmd', id: 'c1', cmd: 'contacts', args: '{}' });
   const res = await a.waitFor((p) => p.$type === 'net-result' && p.id === 'c1');

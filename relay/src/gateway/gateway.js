@@ -366,6 +366,11 @@ class Gateway {
     this.watchTimer = null;
     /** Ghost → zuletzt gemeldeter Online-Status (für Geräte, die einen schon beobachteten Chat öffnen); nur im Speicher. */
     this.presence = new Map();
+    /**
+     * Chats, in denen seit dem letzten gespiegelten „gelesen“ ein Ereignis geweckt hat (dort steht eine Benachrichtigung):
+     * Das nächste „gelesen“ weckt die anderen Geräte, damit sie sie wegräumen ([mirrorRead]); nur im Speicher.
+     */
+    this.wokeChats = new Set();
   }
 
   /** Bridge-Link der ersten Bridge (bzw. der einzigen) – wie früher this.bridge. */
@@ -1567,11 +1572,16 @@ class Gateway {
     }
   }
 
-  /** NetRead eines Geräts an die anderen eigenen Geräte spiegeln (Plan §5.4). */
+  /**
+   * NetRead eines Geräts an die anderen eigenen Geräte spiegeln (Plan §5.4) – als „self“ (die App nimmt das seit P3 wie den
+   * Besitzer; der kann je Bridge anders heißen). Weckt, wenn in dem Chat seit dem letzten Spiegeln ein Ereignis geweckt hat:
+   * Sonst bliebe die Benachrichtigung auf einem schlafenden Handy stehen, bis die nächste Nachricht es weckt.
+   */
   mirrorRead(sender, chatId, eventId, at) {
-    const owner = this.ownerIdFor(chatId);
     const others = this.owner.devices().filter((d) => d !== sender);
-    if (others.length) this.deliver({ forNet: { $type: 'net-rr', chatId, reader: owner, upTo: eventId, at }, forCompat: null, only: others, kind: 'net' });
+    if (!others.length) return;
+    const wake = this.wokeChats.delete(chatId);
+    this.deliver({ forNet: { $type: 'net-rr', chatId, reader: 'self', upTo: eventId, at }, forCompat: null, only: others, wake, kind: 'net' });
   }
 
   // ---------------------------------------------------------------- Bridge-Link
@@ -1712,11 +1722,16 @@ class Gateway {
       case 'net.event':
         await this.onNetEvent(conn, b, early);
         break;
-      case 'net.receipt':
-        // Ohne Zeit der Bridge gilt, wann sie sich meldete – die Geräte bekommen es vielleicht erst viel später.
-        this.deliver({ forNet: { $type: 'net-rr', chatId: b.chatId, reader: b.reader, upTo: b.upTo, at: b.at || Date.now(), delivered: !!b.delivered }, forCompat: null, kind: 'net' });
+      case 'net.receipt': {
+        // Ohne Zeit der Bridge gilt, wann sie sich meldete – die Geräte bekommen es vielleicht erst viel später. Im Netz selbst
+        // gelesen (der Besitzer, etwa am WhatsApp-Handy): als „self“ und weckend wie ein gespiegeltes „gelesen“ ([mirrorRead]).
+        const own = !b.delivered && b.reader === this.ownerIdFor(b.chatId);
+        const wake = own && this.wokeChats.delete(b.chatId);
+        const reader = own ? 'self' : b.reader;
+        this.deliver({ forNet: { $type: 'net-rr', chatId: b.chatId, reader, upTo: b.upTo, at: b.at || Date.now(), delivered: !!b.delivered }, forCompat: null, wake, kind: 'net' });
         this.compat.onReceipt(b);
         break;
+      }
       case 'net.ack': {
         const ids = this.deliver({
           // „at“: Zustellungen nennen im Netz keine Zeit – die Nachrichteninfo zeigt, wann die Bridge sie meldete.
@@ -2077,7 +2092,9 @@ class Gateway {
     // Im Status-Chat ist alles still – auch wenn die Bridge es nicht eigens sagt.
     if (silent) p.silent = true;
     if (p.call && !this.firstCallEvent(p.chatId, p.call.id)) p.notice = null;
-    this.deliver({ forNet: p, forCompat: null, wake: !silent && !ev.fromMe, ttl, kind: status ? 'status' : 'net' });
+    const wake = !silent && !ev.fromMe;
+    if (wake) this.wokeChats.add(p.chatId);
+    this.deliver({ forNet: p, forCompat: null, wake, ttl, kind: status ? 'status' : 'net' });
     this.compat.onEvent(ev, silent);
   }
 
