@@ -4107,6 +4107,615 @@ body:has(.compose-row.recording) .toast {
   display: none;
 }
 
+/*
+ * Status-Editor (sendview.js für einen Status, storyeditor.js) wie StoryEditorScreen in der App: schwarz in beiden Schemas
+ * (die App zeigt den Editor ebenso dunkel), das Teil groß in der Mitte, oben links Schließen und rechts runde Werkzeuge,
+ * unten die Bildunterschrift als Pille, wer den Status sieht, „Auch als …-Status“ und der runde Senden-Knopf. Menüs, die
+ * Emoji- und Sticker-Auswahl und Dialoge darüber folgen dem Schema der Oberfläche.
+ */
+.send-dialog.sd-status {
+  --ste-round: rgba(255, 255, 255, 0.12);
+  --ste-round-hover: rgba(255, 255, 255, 0.22);
+  --ste-chip: rgba(255, 255, 255, 0.16);
+  --ste-field: rgba(255, 255, 255, 0.14);
+  background: #000;
+  color: #fff;
+  color-scheme: dark;
+}
+
+.sd-status .sd-head {
+  grid-template-columns: auto 1fr;
+  padding: 0 14px;
+}
+
+.sd-status .ste-tools {
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/*
+ * Runde Werkzeuge auf dunklem Grund wie ToolButton in der App – lesbar auf hellen wie dunklen Bildern; weiß auch im hellen
+ * Schema (.sd-tools .icon-btn nähme sonst die Textfarbe der Oberfläche).
+ */
+.send-dialog .ste-tool,
+.ste-round {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--ste-round);
+  color: #fff;
+  transition: background-color var(--motion-fast, 120ms) linear;
+}
+
+.send-dialog .ste-tool:hover:not(:disabled),
+.ste-round:hover {
+  background: var(--ste-round-hover);
+}
+
+.send-dialog .ste-tool:focus-visible,
+.ste-round:focus-visible,
+.ste-done:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+.send-dialog .ste-tool:disabled {
+  opacity: 0.45;
+  cursor: default;
+  background: var(--ste-round);
+}
+
+.sd-status .sd-stage {
+  padding: 4px 24px 12px;
+}
+
+/* Foto im Rahmen seiner Größe (storyeditor.js fitImage), darüber Ebenen und Auswahl. */
+.ste-media {
+  position: relative;
+  flex: none;
+}
+
+.ste-media > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  /* Durchsichtiges (PNG) auf Weiß wie im fertigen Status – das Handy legt es vor dem Einbrennen auf Weiß. */
+  background: #fff;
+}
+
+.sd-status .lp-frame {
+  box-shadow: none;
+  overflow: visible;
+}
+
+/* Fokus per Tastatur: der übliche Ring um das Bild (Tab wählt dann die Ebenen). */
+.ste-layer {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+  user-select: none;
+}
+
+.ste-layer.drawing {
+  cursor: crosshair;
+}
+
+.ste-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* Hilfslinien beim Einrasten in der Mitte – weiß mit dunkler Kante wie in der App. */
+.ste-guide {
+  position: absolute;
+  pointer-events: none;
+  background: rgba(255, 255, 255, 0.9);
+}
+
+.ste-guide.v {
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  box-shadow: 1px 0 0 rgba(0, 0, 0, 0.3);
+}
+
+.ste-guide.h {
+  top: 50%;
+  left: 0;
+  right: 0;
+  height: 1px;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.3);
+}
+
+/* Gewählte Ebene: gestrichelter Rahmen, Griff zum Drehen oben, zum Vergrößern unten rechts, Entfernen oben links. */
+.ste-select {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1.5px dashed rgba(255, 255, 255, 0.95);
+  border-radius: 6px;
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.35),
+    inset 0 0 0 1px rgba(0, 0, 0, 0.25);
+  pointer-events: none;
+}
+
+.ste-h {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow:
+    0 0 0 1.5px rgba(0, 0, 0, 0.35),
+    0 1px 4px rgba(0, 0, 0, 0.45);
+  pointer-events: auto;
+}
+
+.ste-h.scale {
+  right: -9px;
+  bottom: -9px;
+  cursor: nwse-resize;
+}
+
+.ste-h.rotate {
+  left: 50%;
+  top: -34px;
+  margin-left: -8px;
+  cursor: grab;
+}
+
+.ste-h.rotate::after {
+  content: '';
+  position: absolute;
+  left: 7px;
+  top: 16px;
+  width: 1.5px;
+  height: 18px;
+  background: rgba(255, 255, 255, 0.9);
+}
+
+.ste-del {
+  position: absolute;
+  left: -13px;
+  top: -13px;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #e53935;
+  color: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  pointer-events: auto;
+}
+
+.ste-del .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.ste-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Unten wie in der App: Bildunterschrift als helle Pille auf Schwarz, darunter Empfänger, „Auch als …“ und Senden. */
+.sd-status .sd-note {
+  background: rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.sd-status .sd-capbox {
+  width: min(720px, calc(100% - 48px));
+  border-radius: 24px;
+  padding: 0 6px 0 18px;
+  background: var(--ste-field);
+}
+
+.sd-status .sd-caption {
+  color: #fff;
+}
+
+.sd-status .sd-caption::placeholder {
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.sd-status .sd-capbox:focus-within {
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.55);
+}
+
+.sd-status .sd-emoji {
+  color: #fff;
+}
+
+.sd-status .sd-emoji:hover {
+  background: var(--ste-round);
+}
+
+.sd-status .sd-row {
+  width: min(760px, 100%);
+  margin: 0 auto;
+  border-top: 0;
+  padding: 0 20px 18px;
+}
+
+.sd-status .sd-pill {
+  border: 0;
+  background: var(--ste-chip);
+  color: #fff;
+}
+
+.sd-status .sd-pill:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+.sd-status .sd-pill.on {
+  background: #fff;
+  color: #111;
+}
+
+.sd-status .sd-pill:disabled {
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.sd-status .sd-pill:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+.sd-status .sd-thumb {
+  background: #222;
+}
+
+.sd-status .sd-thumb.on {
+  outline-color: #fff;
+}
+
+.sd-status .sd-add {
+  border-color: rgba(255, 255, 255, 0.4);
+  color: #fff;
+}
+
+.sd-status .sd-add:hover {
+  background: var(--ste-round);
+}
+
+/* Runder Senden-Knopf in der Akzentfarbe wie der FAB im Editor der App. */
+.sd-status .sd-send .send {
+  background: var(--accent);
+  color: #fff;
+}
+
+.sd-status .sd-send .send:hover {
+  background: color-mix(in srgb, var(--accent) 86%, #fff);
+}
+
+.sd-status .sd-count {
+  background: #fff;
+  color: #111;
+}
+
+/* Beim Schreiben und Zeichnen nur Bild und Werkzeuge des Modus (die Fläche bleibt gleich groß). */
+.send-dialog.ste-mode .sd-head,
+.send-dialog.ste-mode .sd-bottom {
+  visibility: hidden;
+}
+
+/* Zeichnen: oben Rückgängig und „Fertig“, rechts Farben und Pinselstärke – wie in der App. */
+.ste-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 64px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px;
+}
+
+.ste-bar-gap {
+  flex: 1;
+}
+
+.ste-done {
+  padding: 9px 18px;
+  border-radius: 22px;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.ste-done:hover {
+  background: var(--ste-round);
+}
+
+.ste-side {
+  position: absolute;
+  right: 18px;
+  top: 50%;
+  z-index: 2;
+  transform: translateY(-50%);
+  display: grid;
+  justify-items: center;
+  gap: 20px;
+}
+
+.ste-colors {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ste-colors.vertical {
+  flex-direction: column;
+}
+
+/* Farbpunkte wie ColorDot in der App: 26 px mit weißem Rand, gewählt 30 px mit dickem Rand. */
+.ste-color {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1.5px solid #fff;
+  box-sizing: border-box;
+  flex: none;
+  transition:
+    width var(--motion-fast, 120ms) ease,
+    height var(--motion-fast, 120ms) ease;
+}
+
+.ste-color.on {
+  width: 30px;
+  height: 30px;
+  border-width: 3px;
+}
+
+.ste-color:focus-visible,
+.ste-brush:focus-visible,
+.ste-chip:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+.ste-brushes {
+  display: grid;
+  gap: 6px;
+  justify-items: center;
+}
+
+.ste-brush {
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+}
+
+.ste-brush.on {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.ste-brush i {
+  display: block;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.75);
+}
+
+/* Text schreiben: abgedunkelt, der Text so groß wie auf dem Bild (gezeichnet im Canvas, das Feld darüber durchsichtig). */
+.ste-text {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  background: rgba(0, 0, 0, 0.6);
+}
+
+.ste-input-block {
+  position: absolute;
+}
+
+.ste-input-paint {
+  position: absolute;
+  pointer-events: none;
+}
+
+.ste-input {
+  position: absolute;
+  left: 0;
+  top: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  resize: none;
+  overflow: hidden;
+  background: transparent;
+  color: transparent;
+  text-align: center;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: normal;
+  hyphens: none;
+}
+
+.ste-input::placeholder {
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.ste-input::selection {
+  background: rgba(120, 170, 255, 0.45);
+  color: transparent;
+}
+
+.ste-text-top {
+  position: absolute;
+  top: 10px;
+  right: 14px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* „A“ wie bei WhatsApp: zeigt die gewählte Hervorhebung – keine, Umrandung, Hintergrund. */
+.ste-a span {
+  font: 700 18px/1 "MeshUp Roboto", Roboto, sans-serif;
+}
+
+.ste-a.outline span {
+  color: transparent;
+  -webkit-text-stroke: 1.5px #fff;
+}
+
+.ste-a.box span {
+  padding: 3px 6px;
+  border-radius: 6px;
+  background: #fff;
+  color: #000;
+}
+
+.ste-weight i {
+  display: block;
+  width: 22px;
+  border-radius: 4px;
+  background: #fff;
+}
+
+.ste-weight i.thin {
+  height: 2px;
+}
+
+.ste-weight i.medium {
+  height: 4px;
+}
+
+.ste-weight i.thick {
+  height: 7px;
+}
+
+/* Regler für die Textgröße wie in der App: senkrechter Keil, oben groß, unten klein. */
+.ste-size {
+  position: absolute;
+  left: 16px;
+  top: 50%;
+  width: 44px;
+  height: 240px;
+  transform: translateY(-50%);
+  cursor: ns-resize;
+  touch-action: none;
+  border-radius: 22px;
+  outline: none;
+}
+
+.ste-size:focus-visible {
+  box-shadow: 0 0 0 2px #fff;
+}
+
+.ste-size-wedge {
+  position: absolute;
+  left: 50%;
+  top: 14px;
+  bottom: 14px;
+  width: 16px;
+  margin-left: -8px;
+  background: rgba(255, 255, 255, 0.45);
+  clip-path: polygon(0 0, 100% 0, 59% 100%, 41% 100%);
+}
+
+.ste-size-knob {
+  position: absolute;
+  left: 50%;
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+}
+
+.ste-text-bottom {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 22px;
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+}
+
+.ste-targets {
+  display: flex;
+  gap: 8px;
+}
+
+/* Wofür die Farben gelten: Chips hell auf dem Schleier, vorn ein Punkt in der jeweiligen Farbe (TargetChip in der App). */
+.ste-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px 6px 8px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.18);
+  color: #fff;
+  font-size: 14px;
+}
+
+.ste-chip.on {
+  background: #fff;
+  color: #000;
+}
+
+.ste-chip i {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 1.5px solid #fff;
+  box-sizing: border-box;
+}
+
+.ste-chip.on i {
+  border-color: rgba(0, 0, 0, 0.3);
+}
+
+.ste-alpha {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(360px, calc(100% - 48px));
+  color: #fff;
+}
+
+.ste-alpha .icon {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+
+.ste-opacity {
+  flex: 1;
+  accent-color: #fff;
+}
+
+.ste-pct {
+  width: 48px;
+  text-align: right;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
 /* Eigener Player der Vorschau (videotrim.js): im Stil der Videos im Chat. */
 .lp {
   width: 100%;
@@ -6711,8 +7320,54 @@ button.member-row:hover {
   color: var(--accent);
 }
 
+/* Ohne eigenen Status: nur das Bild mit „+“ wie in der App – kein Ring, gleich breit wie mit. */
 .story-ring.none {
-  border-style: dashed;
+  border-color: transparent;
+}
+
+/*
+ * Ring wie StoryRingAvatar in der App (panels.js storyRing): je Status ein Bogen, ungesehene im Verlauf (Gelb unten links bis
+ * Lila oben rechts), gesehene grau, eigene immer farbig. Das Profilbild liegt 4 px innen.
+ */
+.story-ring.seg {
+  position: relative;
+  border: 0;
+  padding: 4px;
+}
+
+.story-ring-arcs {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.story-ring-arcs path {
+  fill: none;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+
+.story-ring-arcs path.on {
+  stroke: url(#mu-story-gradient);
+}
+
+.story-ring-arcs path.off {
+  stroke: var(--tick);
+  opacity: 0.7;
+}
+
+.story-gradient-defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+/* Chips über der Status-Liste (Alle, MeshUp, je Netz) wie in der App – im Stil der Chips über der Chatliste. */
+.chat-list > .story-filters {
+  padding: 4px 16px 6px;
 }
 
 /* Stummgeschaltete Status: eigener, eingeklappter Abschnitt ganz unten, blass */
@@ -7303,8 +7958,8 @@ button.member-row:hover {
   grid-row: 1;
   grid-column: 1;
   display: flex;
-  gap: 4px;
-  padding: 4px 10px 0;
+  gap: 3px;
+  padding: 6px 8px 0;
   margin-bottom: -6px;
   z-index: 3;
 }
@@ -7321,15 +7976,13 @@ button.member-row:hover {
   outline-offset: 0;
 }
 
-/* Leerer Teil halbdurchsichtig mit dunklem Rand – auf Weiß bleibt er zu sehen. */
+/* Leerer Teil halbdurchsichtig mit dunklem Rand – auf Weiß bleibt er zu sehen (wie StoryProgressBar: 2,5 px, Rand 0,75 px). */
 .sv-seg > span {
   display: block;
-  height: 3px;
+  height: 2.5px;
   border-radius: 2px;
   background: rgba(255, 255, 255, 0.4);
-  box-shadow:
-    0 0 0 0.5px rgba(0, 0, 0, 0.28),
-    0 1px 2px rgba(0, 0, 0, 0.25);
+  box-shadow: 0 0 0 0.75px rgba(0, 0, 0, 0.28);
   overflow: hidden;
   transition: background var(--motion-fast, 120ms) ease;
 }

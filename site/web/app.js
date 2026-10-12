@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+9dfc8bce – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+dac70fc6 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -3218,7 +3218,7 @@
         if (typeof module === "object" && module.exports) module.exports = api;
         else root.MeshPhoneCompat = api;
       })(globalThis, () => {
-        const API_LEVEL = 39;
+        const API_LEVEL = 40;
         const NEEDED = 3;
         const UPDATE_URL = "https://git.3dns.eu/dom1nic/meshup/releases/tag/nightly";
         const LEVEL_2 = "around upload sendMedia sendVoice poll vote edit delete forward retry info votes reactors typing chatSet clearChat deleteChat chatInfo contacts startChat block createGroup group fileInfo fileChunk download search stories storyMedia storySeen storyReply storyPost storyDelete storyViews";
@@ -3346,7 +3346,9 @@
           // Weiterleiten mit „Zuletzt kontaktiert“, Kontakte ohne Chat nur beim Suchen: layout an „forwardTargets“ (nur ein Feld).
           forwardContacted: 38,
           // Geteilte Sticker-Pakete: Karte mit Vorschau und „Hinzufügen“ („stickerPackAdd“).
-          stickerPacks: 39
+          stickerPacks: 39,
+          // Status-Editor wie in der App: Text, Emojis, Sticker und Zeichnen auf Foto und Video (overlays/strokes an „storyPost“).
+          storyEditor: 40
         });
         function levelOf(hello) {
           const api = Number(hello?.api);
@@ -5025,6 +5027,11 @@
         const list = Array.isArray(it?.mentions) ? it.mentions.filter((m) => m && typeof m.id === "string") : [];
         return list.length ? { mentions: list.slice(0, 100).map((m) => ({ id: m.id, start: m.start, length: m.length })) } : {};
       }
+      function storyLayersOf(it) {
+        const overlays = Array.isArray(it?.overlays) ? it.overlays.filter((o) => o && typeof o === "object").slice(0, 40) : [];
+        const strokes = Array.isArray(it?.strokes) ? it.strokes.filter((x) => x && typeof x === "object").slice(0, 200) : [];
+        return overlays.length || strokes.length ? { overlays, strokes } : {};
+      }
       var RECONNECT_SHOWN_MS = 2 * 60 * 1e3;
       var OTHER_PHONE_MS = 10 * 60 * 1e3;
       var PROBE_AFTER_SILENCE_MS = 5e3;
@@ -5719,11 +5726,11 @@
               const r = await files.upload(session, { bytes: data, name: "voice.webm" });
               return session.request("sendVoice", { chat, upload: r.upload, size: r.size, durationMs, waveform, replyTo: replyTo || null, ...thread ? { thread: String(thread) } : {} }, 6e4);
             }),
-            postStoryImage: call(async ({ token, bytes: data, name, mime, size, caption, alsoNet, trimStartMs, trimEndMs }) => {
+            postStoryImage: call(async ({ token, bytes: data, name, mime, size, caption, alsoNet, trimStartMs, trimEndMs, overlays, strokes }) => {
               const session = c.phone();
               const r = await files.upload(session, source({ token, bytes: data, name: name || "status.png" }), (sent) => c.emit("transfer", { story: true, kind: "upload", sent, total: size || data?.length || sent }));
               c.emit("transfer", { story: true, kind: "upload", done: true });
-              return session.request("storyPost", { upload: r.upload, size: r.size, caption: caption || null, ...mime ? { mime } : {}, ...trimOf({ trimStartMs, trimEndMs }), ...alsoNet ? { alsoNet: true } : {} }, 3e5);
+              return session.request("storyPost", { upload: r.upload, size: r.size, caption: caption || null, ...mime ? { mime } : {}, ...trimOf({ trimStartMs, trimEndMs }), ...alsoNet ? { alsoNet: true } : {}, ...storyLayersOf({ overlays, strokes }) }, 3e5);
             }),
             // Eigenes Profilbild (Stufe 16): hochladen, das Handy schneidet zu und verteilt es wie in der App.
             setProfilePhoto: call(async ({ token, bytes: data, name }) => {
@@ -5934,7 +5941,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+9dfc8bce" : "dev";
+  var VERSION = true ? "0.1.0+dac70fc6" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -6983,6 +6990,44 @@
     show_in_chat: 'Show in chat',
     copy: 'Copy',
     crop_rotate: 'Crop and rotate',
+    // Status-Editor (storyeditor.js, Stufe 40) – Texte wie in der App
+    story_emoji_tool: 'Emojis and stickers',
+    story_text_tool: 'Text',
+    story_text_hint: 'Type something',
+    story_draw_tool: 'Draw',
+    story_undo: 'Undo',
+    story_text_size: 'Text size',
+    story_highlight: 'Highlight',
+    story_highlight_none: 'None',
+    story_highlight_outline: 'Outline',
+    story_highlight_box: 'Background',
+    story_highlight_text: 'Text',
+    story_highlight_opacity: 'Highlight opacity',
+    story_highlight_weight: 'Outline thickness',
+    story_size_thin: 'Thin',
+    story_size_medium: 'Medium',
+    story_size_thick: 'Thick',
+    story_brush: 'Brush size',
+    story_color: 'Colour',
+    story_color_white: 'White',
+    story_color_black: 'Black',
+    story_color_red: 'Red',
+    story_color_orange: 'Orange',
+    story_color_yellow: 'Yellow',
+    story_color_green: 'Green',
+    story_color_blue: 'Blue',
+    story_color_purple: 'Purple',
+    story_color_pink: 'Pink',
+    story_layers: 'Text, emojis and stickers on the status',
+    story_layers_hint: 'Drag to move · mouse wheel resizes · Shift + mouse wheel rotates · Delete removes · double-click edits text',
+    story_layer_text: 'Text “{text}”',
+    story_layer_emoji: 'Emoji {emoji}',
+    story_layer_removed: 'Removed',
+    story_layer_scale: 'Resize',
+    story_layer_rotate: 'Rotate',
+    story_layers_full: 'At most {count} texts, emojis and stickers',
+    story_strokes_full: 'At most {count} strokes',
+    story_sticker_failed: 'Sticker isn’t available',
     rotate_left: 'Rotate left',
     aspect_ratio: 'Aspect ratio',
     crop_free: 'Free',
@@ -8002,6 +8047,44 @@
     show_in_chat: 'Im Chat zeigen',
     copy: 'Kopieren',
     crop_rotate: 'Zuschneiden und drehen',
+    // Status-Editor (storyeditor.js, Stufe 40) – Texte wie in der App
+    story_emoji_tool: 'Emojis und Sticker',
+    story_text_tool: 'Text',
+    story_text_hint: 'Text eingeben',
+    story_draw_tool: 'Zeichnen',
+    story_undo: 'Rückgängig',
+    story_text_size: 'Textgröße',
+    story_highlight: 'Hervorhebung',
+    story_highlight_none: 'Keine',
+    story_highlight_outline: 'Umrandung',
+    story_highlight_box: 'Hintergrund',
+    story_highlight_text: 'Text',
+    story_highlight_opacity: 'Deckkraft der Hervorhebung',
+    story_highlight_weight: 'Stärke der Umrandung',
+    story_size_thin: 'Dünn',
+    story_size_medium: 'Mittel',
+    story_size_thick: 'Dick',
+    story_brush: 'Pinselstärke',
+    story_color: 'Farbe',
+    story_color_white: 'Weiß',
+    story_color_black: 'Schwarz',
+    story_color_red: 'Rot',
+    story_color_orange: 'Orange',
+    story_color_yellow: 'Gelb',
+    story_color_green: 'Grün',
+    story_color_blue: 'Blau',
+    story_color_purple: 'Lila',
+    story_color_pink: 'Pink',
+    story_layers: 'Text, Emojis und Sticker auf dem Status',
+    story_layers_hint: 'Ziehen verschiebt · Mausrad ändert die Größe · Umschalt + Mausrad dreht · Entf entfernt · Doppelklick bearbeitet Text',
+    story_layer_text: 'Text „{text}“',
+    story_layer_emoji: 'Emoji {emoji}',
+    story_layer_removed: 'Entfernt',
+    story_layer_scale: 'Größe ändern',
+    story_layer_rotate: 'Drehen',
+    story_layers_full: 'Höchstens {count} Texte, Emojis und Sticker',
+    story_strokes_full: 'Höchstens {count} Striche',
+    story_sticker_failed: 'Sticker nicht verfügbar',
     rotate_left: 'Nach links drehen',
     aspect_ratio: 'Seitenverhältnis',
     crop_free: 'Frei',
@@ -8783,6 +8866,11 @@
  *      previews, added, ready}, „media“ mit pack: i liefert das i-te Vorschaubild, „stickerPackAdd“ {message} → {pack, name}
  *      fügt das Paket bei den eigenen Stickern hinzu (FILE_INCOMPLETE, solange es noch aufs Handy lädt). Ältere Handys: nur der
  *      Text „Sticker-Paket „Name““
+ *  40  Status-Editor wie in der App (storyeditor.js, Maße in storylayers.js) – keine neue Anfrage, nur Felder: „storyPost“ mit
+ *      einem Foto bzw. Video nimmt overlays [{kind: text|emoji|sticker, text, sticker, color, x, y, scale, rotation, size,
+ *      highlight: {kind, color, alpha, weight}}] und strokes [{color, width, points: [[x, y], …]}] (relativ zum fertigen
+ *      Bild); das Handy brennt sie wie sein Editor ein (Foto) bzw. legt sie beim Umwandeln übers Video. Sticker sind IDs aus
+ *      „stickers“. Ältere Handys überlesen die Felder – Text, Emojis, Sticker und Zeichnen gibt es erst ab dieser Stufe
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -8792,7 +8880,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 39;
+  const API_LEVEL = 40;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -8931,6 +9019,8 @@
     forwardContacted: 38,
     // Geteilte Sticker-Pakete: Karte mit Vorschau und „Hinzufügen“ („stickerPackAdd“).
     stickerPacks: 39,
+    // Status-Editor wie in der App: Text, Emojis, Sticker und Zeichnen auf Foto und Video (overlays/strokes an „storyPost“).
+    storyEditor: 40,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */
@@ -10555,7 +10645,8 @@ const emojiGroupLabel = (key) => (key === 'recent' ? t('emoji_recent') : key ===
 /**
  * Emoji-Auswahl öffnen. onPick(emoji) bekommt das Emoji samt Hautfarbe. keepOpen: bleibt nach der Wahl offen
  * (Eingabefeld – mehrere hintereinander). mount: darin absolut positioniert, sonst fest neben anchor. current:
- * hervorgehoben (die eigene Reaktion). onClose: nach Esc (etwa zurück ins Eingabefeld).
+ * hervorgehoben (die eigene Reaktion). onClose: nach Esc (etwa zurück ins Eingabefeld). stickers: {onPick(sticker)} –
+ * auch schwebend mit dem Reiter „Sticker“, ein Klick wählt den Sticker statt ihn zu senden (Status-Editor, storyeditor.js).
  */
 function openEmojiPanel(options) {
   // Im Browser kommen die Emoji-Daten erst jetzt (lazy.js) – dann öffnet die Auswahl einen Augenblick später.
@@ -10566,7 +10657,7 @@ function openEmojiPanel(options) {
   return buildEmojiPanel(options);
 }
 
-function buildEmojiPanel({ onPick, keepOpen = false, mount = null, anchor = null, current = null, onClose = null }) {
+function buildEmojiPanel({ onPick, keepOpen = false, mount = null, anchor = null, current = null, onClose = null, stickers = null }) {
   const anchorRect = anchor?.getBoundingClientRect();
   closeFloating();
   const maxVersion = MeshEmoji.supportedVersion();
@@ -10597,8 +10688,8 @@ function buildEmojiPanel({ onPick, keepOpen = false, mount = null, anchor = null
   );
   const body = h('div', { class: 'ep-body' });
   const preview = h('div', { class: 'ep-preview' });
-  // Am Eingabefeld (mount) die Reiter Emoji | Sticker (stickerpanel.js), der letzte gemerkt.
-  const kinds = mount && canUse('stickers')
+  // Am Eingabefeld (mount) bzw. mit stickers die Reiter Emoji | Sticker (stickerpanel.js), der letzte gemerkt.
+  const kinds = (mount || stickers?.onPick) && canUse('stickers')
     ? h('div', { class: 'ep-tabs ep-kinds', role: 'tablist' }, ['emoji', 'sticker'].map((k) => h('button', { class: 'ep-tab', role: 'tab', 'data-kind': k, title: t(k), onclick: () => showKind(k) }, icon(k))))
     : null;
   const panel = h(
@@ -10615,7 +10706,7 @@ function buildEmojiPanel({ onPick, keepOpen = false, mount = null, anchor = null
   function showKind(kind) {
     emojiStore(EMOJI_KIND_STORE, kind);
     for (const b of kinds.children) b.classList.toggle('active', b.dataset.kind === kind);
-    if (kind === 'sticker') MeshLazy.run('stickers', () => panel.isConnected && MeshStickerPanel.mount(panel, kinds));
+    if (kind === 'sticker') MeshLazy.run('stickers', () => panel.isConnected && MeshStickerPanel.mount(panel, kinds, stickers?.onPick ? (s) => { close(); stickers.onPick(s); } : null));
     else panel.classList.remove('stickers');
   }
 
@@ -14193,9 +14284,55 @@ function recordingBar() {
     return new Uint8Array(await blob.arrayBuffer());
   }
 
+  // ------------------------------------------------------------------ Status-Übersicht
+
+  /**
+   * Ring um das Profilbild wie StoryRingAvatar in der App: ein Bogen je Status (bis zu 30, darüber einer für alle), zwischen
+   * mehreren 6° Abstand, der erste oben. seen in zeitlicher Reihenfolge; Bögen ungesehener (und eigener, own) Status sind
+   * farbig, gesehene grau. → [{start, sweep, color}] in Grad im Uhrzeigersinn ab „oben“ (−90° im Kreis).
+   */
+  function ringSegments(seen, own = false) {
+    const list = Array.isArray(seen) && seen.length ? (seen.length > 30 ? [seen.every(Boolean)] : seen) : [true];
+    const n = list.length;
+    const gap = n > 1 ? 6 : 0;
+    const sweep = 360 / n - gap;
+    return list.map((s, i) => ({ start: -90 + i * (sweep + gap) + gap / 2, sweep, color: own || !s }));
+  }
+
+  /** SVG-Pfad eines Bogens um (c, c) mit Radius r von start über sweep Grad (ein ganzer Kreis als zwei Hälften). */
+  function arcPath(c, r, start, sweep) {
+    const at = (deg) => {
+      const a = (deg * Math.PI) / 180;
+      return `${Math.round((c + r * Math.cos(a)) * 1000) / 1000} ${Math.round((c + r * Math.sin(a)) * 1000) / 1000}`;
+    };
+    if (sweep >= 359.99) return `M ${at(start)} A ${r} ${r} 0 1 1 ${at(start + 180)} A ${r} ${r} 0 1 1 ${at(start + 360)}`;
+    return `M ${at(start)} A ${r} ${r} 0 ${sweep > 180 ? 1 : 0} 1 ${at(start + sweep)}`;
+  }
+
+  /** Filter der Übersicht wie in der App (StoryLists): null = alle, 'meshup' = nur MeshUp, sonst das Netz (network). */
+  const MESHUP = 'meshup';
+
+  /** Netze, aus denen gerade Status da sind (je einmal, in der Reihenfolge der Liste) – ohne sie gibt es keine Chips. */
+  function storyNetworks(authors) {
+    const out = [];
+    for (const a of authors || []) {
+      if (a.mine || !a.network || out.some((n) => n.network === a.network)) continue;
+      out.push({ network: a.network, label: a.netLabel || a.network });
+    }
+    return out;
+  }
+
+  /** Verfasser, die der Filter zeigt (eigene zählen nicht – „Mein Status“ steht immer oben). */
+  function filterAuthors(authors, filter) {
+    const list = (authors || []).filter((a) => !a.mine);
+    if (!filter) return list;
+    if (filter === MESHUP) return list.filter((a) => !a.network);
+    return list.filter((a) => a.network === filter);
+  }
+
   return {
-    SOUND_KEY, TEXT_IMAGE, KIND, LIGHT_LUMINANCE, parseSound, loadSound, saveSound, startMuted, luminance, isLightBackground, linkHost,
-    wideLinkImage, chatWay, fromMessage, fileName, lineRuns, textStoryPng,
+    SOUND_KEY, TEXT_IMAGE, KIND, LIGHT_LUMINANCE, MESHUP, parseSound, loadSound, saveSound, startMuted, luminance, isLightBackground, linkHost,
+    wideLinkImage, chatWay, fromMessage, fileName, lineRuns, textStoryPng, ringSegments, arcPath, storyNetworks, filterAuthors,
   };
 });
 
@@ -18999,11 +19136,74 @@ async function openQuotedStory(storyId) {
   openStoryViewer(author.key, storyId);
 }
 
+/** Verlauf ungesehener Status wie in der App (StoryRingAvatar): Gelb unten links über Orange und Pink zu Lila oben rechts. */
+const STORY_GRADIENT = ['#FEDA75', '#FA7E1E', '#D62976', '#962FBF', '#4F5BD5'];
+/** Größe des Rings um ein Profilbild in der Status-Übersicht (das Bild 8 px kleiner, wie 56/48 dp in der App). */
+const STORY_RING = 54;
+
+/** Der Verlauf als SVG-Vorlage, einmal im Dokument – jeder Ring zeichnet seine Bögen damit (gleiche Koordinaten). */
+function storyGradient() {
+  if (document.getElementById('mu-story-gradient')) return;
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('class', 'story-gradient-defs');
+  svg.setAttribute('aria-hidden', 'true');
+  const grad = document.createElementNS(ns, 'linearGradient');
+  grad.id = 'mu-story-gradient';
+  for (const [k, v] of Object.entries({ gradientUnits: 'userSpaceOnUse', x1: '0', y1: String(STORY_RING), x2: String(STORY_RING), y2: '0' })) grad.setAttribute(k, v);
+  STORY_GRADIENT.forEach((c, i) => {
+    const stop = document.createElementNS(ns, 'stop');
+    stop.setAttribute('offset', String(i / (STORY_GRADIENT.length - 1)));
+    stop.setAttribute('stop-color', c);
+    grad.append(stop);
+  });
+  const defs = document.createElementNS(ns, 'defs');
+  defs.append(grad);
+  svg.append(defs);
+  document.body.append(svg);
+}
+
+/**
+ * Profilbild mit Status-Ring wie StoryRingAvatar in der App: ein Bogen je Status (seen in zeitlicher Reihenfolge), ungesehene
+ * im Verlauf, gesehene grau; eigene (own) immer farbig (MeshStoryMedia.ringSegments).
+ */
+function storyRing(seen, face, { own = false } = {}) {
+  storyGradient();
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', `0 0 ${STORY_RING} ${STORY_RING}`);
+  svg.setAttribute('class', 'story-ring-arcs');
+  svg.setAttribute('aria-hidden', 'true');
+  const stroke = 2.5;
+  for (const seg of MeshStoryMedia.ringSegments(seen, own)) {
+    const path = document.createElementNS(ns, 'path');
+    path.setAttribute('d', MeshStoryMedia.arcPath(STORY_RING / 2, (STORY_RING - stroke) / 2, seg.start, seg.sweep));
+    path.setAttribute('class', seg.color ? 'on' : 'off');
+    svg.append(path);
+  }
+  const unseen = seen.some((x) => !x);
+  return h('div', { class: `story-ring seg${unseen ? ' unseen' : ''}${own ? ' own' : ''}` }, svg, face);
+}
+
+/** Chips über der Liste wie in der App, sobald Status aus einem anderen Netz da sind: Alle, MeshUp, je Netz. */
+function storyFilterChips(authors) {
+  const nets = MeshStoryMedia.storyNetworks(authors);
+  if (!nets.length) {
+    S.storyFilter = null;
+    return null;
+  }
+  if (S.storyFilter && S.storyFilter !== MeshStoryMedia.MESHUP && !nets.some((n) => n.network === S.storyFilter)) S.storyFilter = null;
+  const chip = (key, label) =>
+    h('button', { class: S.storyFilter === key ? 'on' : '', 'aria-pressed': String(S.storyFilter === key), onclick: () => { S.storyFilter = key; renderSidebar(); } }, label);
+  return h('div', { class: 'filters story-filters', role: 'toolbar', 'aria-label': t('status') }, chip(null, t('filter_all')), chip(MeshStoryMedia.MESHUP, 'MeshUp'), nets.map((n) => chip(n.network, n.label)));
+}
+
 function statusSidebar() {
   const authors = S.stories;
   const progress = storyProgress();
   const mine = authors?.find((a) => a.mine);
-  const others = (authors || []).filter((a) => !a.mine);
+  const filters = storyFilterChips(authors);
+  const others = MeshStoryMedia.filterAuthors(authors, S.storyFilter);
   // Wie in der App: Stummgeschaltete eingeklappt ganz unten, nicht bei den neuen oder angesehenen.
   const muted = others.filter((a) => a.muted);
   const fresh = others.filter((a) => a.unseen && !a.muted);
@@ -19012,7 +19212,7 @@ function statusSidebar() {
     h(
       'div',
       { class: `chat-row${a.muted ? ' muted-story' : ''}`, onclick: () => openStoryViewer(a.key), oncontextmenu: (e) => storyRowMenu(e, a) },
-      h('div', { class: `story-ring${a.unseen ? ' unseen' : ''}` }, avatar(a.avatarId, 44, a.name, a.key)),
+      storyRing(a.stories.map((x) => !!x.viewed), avatar(a.avatarId, STORY_RING - 8, a.name, a.key)),
       h('div', { class: 'body' }, h('div', { class: 'line' }, h('span', { class: 'title' }, label || a.name), netBadge(a)), h('div', { class: 'line' }, h('span', { class: 'preview' }, chatTime(a.stories.at(-1).created)))),
     );
   const toggleMuted = () => {
@@ -19050,9 +19250,12 @@ function statusSidebar() {
                 'div',
                 { class: 'my-status-face' },
                 // Während ein eigener Status hochlädt bzw. vorbereitet wird: Ring mit Fortschritt wie in der App.
+                // Ohne eigenen Status nur das Bild mit „+“ (wie in der App), mit eigenen der farbige Ring.
                 progress
-                  ? uploadRing(progress.p, avatar(S.profile?.avatarId, 44, S.profile?.name, S.profile?.key))
-                  : h('div', { class: `story-ring${mine ? ' own' : ' none'}` }, avatar(S.profile?.avatarId, 44, S.profile?.name, S.profile?.key)),
+                  ? uploadRing(progress.p, avatar(S.profile?.avatarId, STORY_RING - 8, S.profile?.name, S.profile?.key))
+                  : mine
+                    ? storyRing(mine.stories.map(() => true), avatar(S.profile?.avatarId, STORY_RING - 8, S.profile?.name, S.profile?.key), { own: true })
+                    : h('div', { class: 'story-ring none' }, avatar(S.profile?.avatarId, STORY_RING - 8, S.profile?.name, S.profile?.key)),
                 h('button', { class: 'story-add-badge', title: t('new_status'), 'aria-label': t('new_status'), onclick: (e) => { e.stopPropagation(); statusAddMenu(e.currentTarget.closest('.chat-row')); } }, icon('add')),
               ),
               h(
@@ -19068,12 +19271,13 @@ function statusSidebar() {
                     progress
                       ? t(progress.phase === 'phone' ? 'story_sending' : 'story_uploading', { pct: Math.round(progress.p * 100) })
                       : mine
-                        ? t('status_count', { count: mine.stories.length })
+                        ? chatTime(mine.stories.at(-1).created)
                         : t('status_add_hint'),
                   ),
                 ),
               ),
             ),
+            filters,
             // h() glättet nur eine Ebene: die Zeilen ausbreiten, sonst stünde dort „[object HTMLDivElement]“.
             fresh.length ? h('div', { class: 'list-label' }, t('recent_updates')) : null,
             ...fresh.map((a) => row(a)),
@@ -21717,12 +21921,1595 @@ function trimEditor(host, url, { start = null, maxMs = null, onChange = () => {}
 }
 
 
+// ---- src/renderer/storylayers.js ----
+'use strict';
+
+/*
+ * Ebenen des Status-Editors am Computer (storyeditor.js) ohne DOM – Maße, Zeilenumbruch, Hervorhebung, Geometrie und was an
+ * „storyPost“ geht (Stufe 40, phonecompat.js Funktion storyEditor). Alles wie im Editor der App, damit das Handy genau das
+ * einbrennt, was man am Computer sieht:
+ *
+ *  - Maße relativ zur Bildbreite wie StoryOverlayStyle (ui/stories/StoryOverlays.kt): Schrift 0,075 · Breite mal der Größe
+ *    vom Regler, Emojis 0,16, Sticker mit der längsten Seite 0,4, Zeilen bis 0,86 · Breite, Pinsel 0,012. Fett, mittig,
+ *    einfacher Umbruch ohne Silbentrennung, Text ohne Hervorhebung mit leichtem Schatten. Zeilenhöhe und Grundlinie wie
+ *    Roboto beim Einbrennen (StaticLayout ohne Rand) – dieselbe Schrift liegt dem Computer bei (fonts/, „MeshUp Roboto“).
+ *  - Hervorhebung wie StoryHighlight.kt: keine, Umrandung (drei Stärken) oder Kasten hinter jeder Zeile, Farbe automatisch im
+ *    Kontrast zur Schrift oder gewählt, Deckkraft 10 … 100 % in 5-%-Schritten.
+ *  - Geometrie wie StoryLayers.kt: Mitte relativ zum Bild (0..1), Vergrößerung 0,3 … 6, Drehung in Grad im Uhrzeigersinn,
+ *    Einrasten in der Mitte und bei Vielfachen von 90°, Schriftgröße vom Regler 0,5 … 3 (logarithmisch).
+ *  - Anfrage (toRequest): overlays [{kind: text|emoji|sticker, text, sticker, color, x, y, scale, rotation, size, highlight}]
+ *    und strokes [{color, width, points}] – Farben als ARGB mit Vorzeichen wie Kotlin-Int, Zahlen gerundet, Striche
+ *    vereinfacht; Grenzen wie DesktopStoryOverlays.kt (40 Ebenen, Text bis 700 Zeichen, 200 Striche, je 2000 Punkte).
+ *
+ * Eine Ebene: {id, kind, text, sticker, color, x, y, scale, rotation, size, highlight, w, h} – w/h nur bei Stickern (Größe
+ * des Bildes, für das Seitenverhältnis). Ein Strich: {color, width, points: [[x, y], …]}.
+ *
+ * Läuft in der Oberfläche (window.MeshStoryLayers) und in Node (require) für die Tests.
+ */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.MeshStoryLayers = api;
+})(globalThis, () => {
+  /** Maße relativ zur Bildbreite wie StoryOverlayStyle in der App. */
+  const STYLE = Object.freeze({
+    TEXT_SIZE: 0.075,
+    EMOJI_SIZE: 0.16,
+    STICKER_SIZE: 0.4,
+    TEXT_WIDTH: 0.86,
+    STROKE_WIDTH: 0.012,
+    /** Zeilenhöhe und Abstand der Grundlinie vom Zeilenanfang relativ zur Schriftgröße – Roboto (2048 Einheiten: 1900 über, 500 unter der Linie). */
+    LINE_HEIGHT: 2400 / 2048,
+    ASCENT: 1900 / 2048,
+    /** Schatten unter Text ohne Hervorhebung: Unschärfe und Versatz nach unten relativ zur Schriftgröße, Farbe 0x66000000. */
+    SHADOW_RADIUS: 0.08,
+    SHADOW_DY: 0.04,
+  });
+
+  /** Farben wie StoryOverlayStyle.COLORS (ARGB, ohne Vorzeichen): Weiß, Schwarz, Rot, Orange, Gelb, Grün, Blau, Lila, Pink. */
+  const COLORS = Object.freeze([0xffffffff, 0xff000000, 0xffe53935, 0xfffb8c00, 0xfffdd835, 0xff43a047, 0xff1e88e5, 0xff8e24aa, 0xffec407a]);
+
+  /** Hervorhebung wie StoryHighlight.kt; WEIGHTS = Strichbreite der Umrandung relativ zur Schriftgröße. */
+  const HIGHLIGHT = Object.freeze({
+    ALPHA_MIN: 0.1,
+    ALPHA_STEP: 0.05,
+    OUTLINE_ALPHA: 1,
+    BOX_ALPHA: 0.6,
+    BOX_ASCENT: 0.92,
+    BOX_DESCENT: 0.32,
+    BOX_PAD: 0.28,
+    BOX_RADIUS: 0.22,
+    WEIGHTS: Object.freeze({ thin: 0.08, medium: 0.14, thick: 0.22 }),
+  });
+  const KINDS = Object.freeze(['none', 'outline', 'box']);
+  const WEIGHT_ORDER = Object.freeze(['thin', 'medium', 'thick']);
+
+  /** Geometrie wie StoryLayers.kt. */
+  const GEOMETRY = Object.freeze({ MIN_SCALE: 0.3, MAX_SCALE: 6, SNAP_DEGREES: 5, SIZE_MIN: 0.5, SIZE_MAX: 3 });
+
+  /** Grenzen einer Anfrage wie DesktopStoryOverlays.kt; STROKE_MIN/MAX = Pinselbreite relativ zur Bildbreite. */
+  const LIMITS = Object.freeze({ LAYERS: 40, TEXT: 700, STROKES: 200, POINTS: 2000, STROKE_MIN: 0.002, STROKE_MAX: 0.1 });
+
+  /** Pinselbreiten am Computer (die App kennt nur die mittlere): dünn, mittel (wie die App), dick. */
+  const BRUSHES = Object.freeze([0.006, STYLE.STROKE_WIDTH, 0.024]);
+
+  const BLACK = 0xff000000;
+  const WHITE = 0xffffffff;
+  /** Ab dieser Leuchtdichte der Schrift ist Schwarz der stärkere Kontrast (StoryHighlight.CONTRAST_SWITCH). */
+  const CONTRAST_SWITCH = Math.sqrt(1.05 * 0.05) - 0.05;
+
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const finite = (v) => typeof v === 'number' && Number.isFinite(v);
+  const round = (v, digits) => {
+    const f = 10 ** digits;
+    // + 0: aus −0 wird 0 (JSON schreibt beides als 0, Tests vergleichen genau).
+    return Math.round(v * f) / f + 0;
+  };
+
+  // ------------------------------------------------------------------ Farben
+
+  /** ARGB ohne Vorzeichen (0 … 0xFFFFFFFF). */
+  const unsigned = (argb) => Number(argb) >>> 0;
+  /** ARGB mit Vorzeichen wie ein Kotlin-Int (so schickt der Computer Farben ans Handy). */
+  const signed = (argb) => Number(argb) | 0;
+  /** Deckend (Alpha 255). */
+  const opaque = (argb) => (unsigned(argb) | BLACK) >>> 0;
+
+  /** CSS-Farbe einer ARGB-Zahl. */
+  function css(argb) {
+    const v = unsigned(argb);
+    const a = (v >>> 24) & 0xff;
+    const rgb = `${(v >>> 16) & 0xff}, ${(v >>> 8) & 0xff}, ${v & 0xff}`;
+    return a === 255 ? `rgb(${rgb})` : `rgba(${rgb}, ${round(a / 255, 3)})`;
+  }
+
+  /** Relative Leuchtdichte nach WCAG 2 (StoryContrast.luminance; Alpha zählt nicht). */
+  function luminance(argb) {
+    const v = unsigned(argb);
+    const ch = (c) => {
+      const x = c / 255;
+      return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+    };
+    return 0.2126 * ch((v >>> 16) & 0xff) + 0.7152 * ch((v >>> 8) & 0xff) + 0.0722 * ch(v & 0xff);
+  }
+
+  // ------------------------------------------------------------------ Hervorhebung
+
+  /** Keine Hervorhebung (Standard, wie bisher: Text mit Schatten). */
+  const noHighlight = () => ({ kind: 'none', color: null, alpha: HIGHLIGHT.OUTLINE_ALPHA, weight: 'medium' });
+
+  /** Standard-Deckkraft je Art: Umrandung deckend, Kasten durchscheinend wie bei Instagram. */
+  const defaultAlpha = (kind) => (kind === 'box' ? HIGHLIGHT.BOX_ALPHA : HIGHLIGHT.OUTLINE_ALPHA);
+
+  /** Knopf „A“: keine → Umrandung → Kasten → keine; die Deckkraft springt auf den Standard der neuen Art. */
+  function nextHighlight(h) {
+    const kind = KINDS[(KINDS.indexOf(h?.kind || 'none') + 1) % KINDS.length];
+    return { ...noHighlight(), ...h, kind, alpha: defaultAlpha(kind) };
+  }
+
+  /** Knopf „Stärke“: dünn → mittel → dick → dünn. */
+  const nextWeight = (w) => WEIGHT_ORDER[(Math.max(0, WEIGHT_ORDER.indexOf(w)) + 1) % WEIGHT_ORDER.length];
+
+  /** Standardfarbe zur Schrift: Schwarz um helle Schrift, Weiß um dunkle. */
+  const autoColor = (textColor) => (luminance(textColor) > CONTRAST_SWITCH ? BLACK : WHITE);
+
+  /** Farbe, in der die Hervorhebung gezeichnet wird (deckend; die Deckkraft kommt über die ganze Ebene). */
+  const highlightColor = (h, textColor) => opaque(h?.color ?? autoColor(textColor));
+
+  /** Deckkraft vom Regler auf 5-%-Schritte in ALPHA_MIN … 1. */
+  const snapAlpha = (a) => clamp(round(Math.round(a / HIGHLIGHT.ALPHA_STEP) * HIGHLIGHT.ALPHA_STEP, 4), HIGHLIGHT.ALPHA_MIN, 1);
+
+  const percent = (a) => Math.round(a * 100);
+
+  /** Hervorhebung, die eine Ebene bekommt – nur Text, Emojis und Sticker nie. */
+  const highlightOf = (layer) => (layer?.kind === 'text' && layer.highlight ? layer.highlight : noHighlight());
+
+  /** Schatten unter dem Text nur ohne Hervorhebung, nie unter Emojis. */
+  const shadow = (layer) => layer?.kind === 'text' && highlightOf(layer).kind === 'none';
+
+  /** Produkt in Float wie in Kotlin – sonst rundet etwa 0,14 · 100 = 14,000000000000002 beim Aufrunden auf 15. */
+  const f32 = (a, b) => Math.fround(Math.fround(a) * Math.fround(b));
+
+  /** Strichbreite der Umrandung in Pixeln bei Schriftgröße fontPx. */
+  const strokePx = (h, fontPx) => f32(HIGHLIGHT.WEIGHTS[h?.weight] ?? HIGHLIGHT.WEIGHTS.medium, fontPx);
+
+  const boxRadius = (fontPx) => HIGHLIGHT.BOX_RADIUS * fontPx;
+
+  /** So weit ragt die Hervorhebung über den Text hinaus (aufgerundet, ein Pixel Kantenglättung dazu). */
+  function marginPx(h, fontPx) {
+    if (h?.kind === 'outline') return Math.ceil(Math.fround(strokePx(h, fontPx) / 2)) + 1;
+    if (h?.kind === 'box') return Math.ceil(f32(HIGHLIGHT.BOX_PAD, fontPx)) + 1;
+    return 0;
+  }
+
+  /** Kästen hinter den Zeilen (left, right, baseline in Pixeln); leere Zeilen bekommen keinen. */
+  function boxes(lines, fontPx) {
+    return lines
+      .filter((l) => l.right - l.left > 0.5)
+      .map((l) => ({
+        left: l.left - HIGHLIGHT.BOX_PAD * fontPx,
+        top: l.baseline - HIGHLIGHT.BOX_ASCENT * fontPx,
+        right: l.right + HIGHLIGHT.BOX_PAD * fontPx,
+        bottom: l.baseline + HIGHLIGHT.BOX_DESCENT * fontPx,
+      }));
+  }
+
+  // ------------------------------------------------------------------ Maße und Zeilen
+
+  /** Schriftgröße in Pixeln bei Maßstab 1 für ein Bild der Breite width; size vom Regler (nur Text). */
+  const fontPx = (layer, width) => (layer.kind === 'emoji' ? STYLE.EMOJI_SIZE * width : STYLE.TEXT_SIZE * width * (layer.size || 1));
+
+  /** Zeilenbreite in Pixeln bei Maßstab 1 – in Vorschau und Einbrennen dieselbe Rundung. */
+  const wrapPx = (width) => Math.max(1, Math.trunc(STYLE.TEXT_WIDTH * width));
+
+  /** Größe eines Stickers (w × h Pixel) bei Maßstab 1 auf einem Bild der Breite width – längste Seite STICKER_SIZE. */
+  function stickerSize(width, w, h) {
+    const scale = (STYLE.STICKER_SIZE * width) / Math.max(w || 1, h || 1, 1);
+    return { w: (w || 1) * scale, h: (h || 1) * scale };
+  }
+
+  /** Schrift für Canvas bzw. CSS: fett wie beim Einbrennen (Typeface.DEFAULT_BOLD = Roboto). */
+  const font = (px) => `700 ${px}px "MeshUp Roboto", Roboto, "Noto Color Emoji", "Segoe UI Emoji", "Apple Color Emoji", sans-serif`;
+
+  const SEGMENTER = typeof Intl !== 'undefined' && Intl.Segmenter ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
+
+  /** Zeichen, wie man sie sieht (Emojis mit Hautfarbe und Familien bleiben ganz). */
+  const graphemes = (s) => (SEGMENTER ? Array.from(SEGMENTER.segment(s), (x) => x.segment) : Array.from(s));
+
+  /** Zeichen, nach dem (bzw. um das) eine Zeile umbrechen darf wie bei ICU: Leerraum, Bindestrich, Schriftzeichen, Emojis. */
+  const SPACE = /^\s+$/u;
+  const SOLO = /\p{Extended_Pictographic}|\p{Script=Han}|\p{Script=Hiragana}|\p{Script=Katakana}|\p{Script=Hangul}/u;
+
+  /**
+   * Teile eines Absatzes, zwischen denen umbrochen werden darf: ein Wort samt Leerraum danach, bis einschließlich Bindestrich,
+   * Schriftzeichen und Emojis einzeln.
+   */
+  function tokens(paragraph) {
+    const out = [];
+    let cur = '';
+    let space = false;
+    for (const g of graphemes(paragraph)) {
+      const isSpace = SPACE.test(g);
+      if (space && !isSpace) {
+        out.push(cur);
+        cur = '';
+        space = false;
+      }
+      if (!isSpace && SOLO.test(g)) {
+        if (cur) out.push(cur);
+        cur = g;
+        continue;
+      }
+      if (cur && !space && !isSpace && SOLO.test(graphemes(cur).at(-1))) {
+        out.push(cur);
+        cur = '';
+      }
+      cur += g;
+      if (isSpace) space = true;
+      else if (g === '-' || g === '‐' || g === '–') {
+        out.push(cur);
+        cur = '';
+      }
+    }
+    if (cur) out.push(cur);
+    return out;
+  }
+
+  const trimEnd = (s) => s.replace(/\s+$/u, '');
+
+  /**
+   * Zeilen eines Textes wie StaticLayout am Handy (BREAK_STRATEGY_SIMPLE, ohne Silbentrennung): Absätze an „\n“, darin so
+   * viel wie passt (greedy) bis zur Zeilenbreite wrap; ein Wort, das allein zu breit ist, bricht zeichenweise. measure(s)
+   * liefert die Breite in Pixeln; Leerraum am Zeilenende zählt nicht (er hängt über). → [{text, width}]
+   */
+  function wrapLines(text, wrap, measure) {
+    const lines = [];
+    const push = (s) => {
+      const shown = trimEnd(s);
+      lines.push({ text: shown, width: shown ? measure(shown) : 0 });
+    };
+    for (const paragraph of String(text).split('\n')) {
+      let line = '';
+      const fits = (s) => measure(trimEnd(s)) <= wrap + 0.01;
+      const place = (tok) => {
+        if (line && fits(line + tok)) {
+          line += tok;
+          return;
+        }
+        if (line) {
+          push(line);
+          line = '';
+        }
+        if (fits(tok)) {
+          line = tok;
+          return;
+        }
+        // Allein zu breit: Zeichen für Zeichen, so viel wie passt.
+        for (const g of graphemes(tok)) {
+          if (line && !fits(line + g)) {
+            push(line);
+            line = '';
+          }
+          line += SPACE.test(g) && !line ? '' : g;
+        }
+      };
+      for (const tok of tokens(paragraph)) place(tok);
+      push(line);
+    }
+    return lines;
+  }
+
+  /**
+   * Gesetzter Text einer Ebene bei Maßstab 1 wie beim Einbrennen: Zeilen mittig in der vollen Zeilenbreite wrap, Höhe
+   * Zeilen · LINE_HEIGHT · Schrift. Liefert lines [{text, width, left, right, baseline}] (Pixel, oben links am Kasten
+   * der Breite wrap), width = breiteste Zeile, height, wrap und fontPx.
+   */
+  function layoutText(text, px, wrap, measure) {
+    const lineH = STYLE.LINE_HEIGHT * px;
+    const lines = wrapLines(text, wrap, measure).map((l, i) => {
+      const left = (wrap - l.width) / 2;
+      return { ...l, left, right: left + l.width, baseline: i * lineH + STYLE.ASCENT * px };
+    });
+    return { lines, width: Math.max(0, ...lines.map((l) => l.width)), height: lines.length * lineH, wrap, fontPx: px, lineHeight: lineH };
+  }
+
+  /**
+   * Ungedrehte Größe einer Ebene bei Maßstab 1 in Pixeln eines Bildes der Breite width (für den Treffer-Test und den Rahmen
+   * der Auswahl) – wie in der App die breiteste Zeile samt Rand der Hervorhebung. measure(s, px): Breite von s in Schrift px.
+   */
+  function layerSize(layer, width, measure) {
+    if (layer.kind === 'sticker') return stickerSize(width, layer.w, layer.h);
+    const px = fontPx(layer, width);
+    const lay = layoutText(layer.text, px, wrapPx(width), (s) => measure(s, px));
+    const margin = marginPx(highlightOf(layer), px);
+    return { w: lay.width + 2 * margin, h: lay.height + 2 * margin };
+  }
+
+  // ------------------------------------------------------------------ Geometrie
+
+  /** Dreht v um deg Grad im Uhrzeigersinn auf dem Bildschirm (y nach unten). */
+  function rotate(v, deg) {
+    const r = (deg * Math.PI) / 180;
+    const c = Math.cos(r);
+    const s = Math.sin(r);
+    return { x: v.x * c - v.y * s, y: v.x * s + v.y * c };
+  }
+
+  /** Wo das Bild liegt (Pixel): frame = {left, top, width, height}. */
+  const toScreen = (frame, x, y) => ({ x: frame.left + x * frame.width, y: frame.top + y * frame.height });
+  const toImage = (frame, p) => ({ x: (p.x - frame.left) / frame.width, y: (p.y - frame.top) / frame.height });
+
+  /** Liegt p auf der Ebene? size = ungedrehte Größe bei Maßstab 1 (Bildschirmpixel); kleine zählen mindestens minTouch. */
+  function hits(layer, size, frame, p, minTouch) {
+    const c = toScreen(frame, layer.x, layer.y);
+    const local = rotate({ x: p.x - c.x, y: p.y - c.y }, -layer.rotation);
+    return Math.abs(local.x) <= Math.max(size.w * layer.scale, minTouch) / 2 && Math.abs(local.y) <= Math.max(size.h * layer.scale, minTouch) / 2;
+  }
+
+  /** Oberste Ebene unter p – layers von hinten nach vorn; sizes: id → Größe. */
+  function hitTest(layers, sizes, frame, p, minTouch) {
+    for (let i = layers.length - 1; i >= 0; i--) {
+      const size = sizes.get ? sizes.get(layers[i].id) : sizes[layers[i].id];
+      if (size && hits(layers[i], size, frame, p, minTouch)) return layers[i];
+    }
+    return null;
+  }
+
+  const clampScale = (s) => clamp(finite(s) ? s : 1, GEOMETRY.MIN_SCALE, GEOMETRY.MAX_SCALE);
+
+  /** Ebene um (dx, dy) Bildschirmpixel verschoben, die Mitte bleibt im Bild. */
+  function moved(layer, frame, dx, dy) {
+    return { ...layer, x: clamp(layer.x + dx / frame.width, 0, 1), y: clamp(layer.y + dy / frame.height, 0, 1) };
+  }
+
+  /** Winkel (Grad, im Uhrzeigersinn) von c nach p – für den Drehgriff. */
+  const angleOf = (c, p) => (Math.atan2(p.y - c.y, p.x - c.x) * 180) / Math.PI;
+
+  /** Winkel in (−180, 180]. */
+  function normAngle(a) {
+    let v = a % 360;
+    if (v > 180) v -= 360;
+    if (v <= -180) v += 360;
+    return v + 0;
+  }
+
+  /**
+   * Leichtes Einrasten wie in der App: in der Mitte (bis distance Bildschirmpixel daneben) und bei Vielfachen von 90° (bis
+   * SNAP_DEGREES daneben). raw ist die Lage ohne Einrasten. → {layer, centerX, centerY, angle}
+   */
+  function snap(raw, frame, distance) {
+    const centerX = Math.abs((raw.x - 0.5) * frame.width) <= distance;
+    const centerY = Math.abs((raw.y - 0.5) * frame.height) <= distance;
+    const turn = Math.round(raw.rotation / 90) * 90;
+    const angle = Math.abs(raw.rotation - turn) <= GEOMETRY.SNAP_DEGREES;
+    return {
+      layer: { ...raw, x: centerX ? 0.5 : raw.x, y: centerY ? 0.5 : raw.y, rotation: angle ? turn + 0 : raw.rotation },
+      centerX,
+      centerY,
+      angle,
+    };
+  }
+
+  /** Stellung des Reglers (0 unten … 1 oben) → Schriftgröße, logarithmisch. */
+  const sliderSize = (fraction) => GEOMETRY.SIZE_MIN * (GEOMETRY.SIZE_MAX / GEOMETRY.SIZE_MIN) ** clamp(fraction, 0, 1);
+
+  /** Schriftgröße → Stellung des Reglers. */
+  const sliderFraction = (size) => (size <= GEOMETRY.SIZE_MIN ? 0 : clamp(Math.log(size / GEOMETRY.SIZE_MIN) / Math.log(GEOMETRY.SIZE_MAX / GEOMETRY.SIZE_MIN), 0, 1));
+
+  // ------------------------------------------------------------------ Ebenen anlegen
+
+  /** Textebene wie nach „Fertig“ im Editor der App: mittig, etwas über der Mitte. */
+  function textLayer(id, { text, color = WHITE, size = 1, highlight = null } = {}) {
+    return { id, kind: 'text', text: String(text ?? '').trim(), color: opaque(color), x: 0.5, y: 0.45, scale: 1, rotation: 0, size: clamp(size, GEOMETRY.SIZE_MIN, GEOMETRY.SIZE_MAX), highlight: highlight ? { ...noHighlight(), ...highlight } : noHighlight() };
+  }
+
+  /** Emoji wie in der App: weiß gesetzt, bei 0,4 der Höhe. */
+  const emojiLayer = (id, emoji) => ({ id, kind: 'emoji', text: String(emoji), color: WHITE, x: 0.5, y: 0.4, scale: 1, rotation: 0, size: 1, highlight: noHighlight() });
+
+  /** Sticker aus der eigenen Sammlung (ID vom Handy); w/h = Größe seines Bildes. */
+  const stickerLayer = (id, sticker, w, h) => ({ id, kind: 'sticker', text: '', sticker: String(sticker), color: WHITE, x: 0.5, y: 0.4, scale: 1, rotation: 0, size: 1, highlight: noHighlight(), w, h });
+
+  // ------------------------------------------------------------------ Striche
+
+  /** Abstand von p zur Strecke a–b. */
+  function segmentDistance(p, a, b) {
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const len = dx * dx + dy * dy;
+    const t = len ? clamp(((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len, 0, 1) : 0;
+    return Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy));
+  }
+
+  /**
+   * Strich vereinfachen (Ramer–Douglas–Peucker, tolerance in Bildanteilen) und auf höchstens max Punkte ausdünnen – Anfang
+   * und Ende bleiben. Punkte [[x, y], …].
+   */
+  function simplify(points, tolerance = 0.0008, max = LIMITS.POINTS) {
+    const pts = points.filter((p) => Array.isArray(p) && finite(p[0]) && finite(p[1]));
+    if (pts.length <= 2) return pts.map((p) => [p[0], p[1]]);
+    const keep = new Uint8Array(pts.length);
+    keep[0] = 1;
+    keep[pts.length - 1] = 1;
+    const stack = [[0, pts.length - 1]];
+    while (stack.length) {
+      const [a, b] = stack.pop();
+      let far = -1;
+      let best = tolerance;
+      for (let i = a + 1; i < b; i++) {
+        const d = segmentDistance(pts[i], pts[a], pts[b]);
+        if (d > best) {
+          best = d;
+          far = i;
+        }
+      }
+      if (far >= 0) {
+        keep[far] = 1;
+        stack.push([a, far], [far, b]);
+      }
+    }
+    let out = pts.filter((_, i) => keep[i]).map((p) => [p[0], p[1]]);
+    if (out.length > max) {
+      const step = (out.length - 1) / (max - 1);
+      out = Array.from({ length: max }, (_, i) => out[Math.round(i * step)]);
+    }
+    return out;
+  }
+
+  // ------------------------------------------------------------------ Anfrage
+
+  /** Höchstens n Zeichen, ohne ein Zeichen (Emoji mit Hautfarbe …) zu zerteilen; gezählt in UTF-16 wie am Handy. */
+  function cut(text, n) {
+    if (text.length <= n) return text;
+    let out = '';
+    for (const g of graphemes(text)) {
+      if (out.length + g.length > n) break;
+      out += g;
+    }
+    return out;
+  }
+
+  /** Eine Ebene für „storyPost“ – null, wenn es nichts zu zeigen gibt. */
+  function layerJson(l) {
+    const base = { kind: l.kind, x: round(clamp(l.x, 0, 1), 5), y: round(clamp(l.y, 0, 1), 5), scale: round(clampScale(l.scale), 4), rotation: round(normAngle(l.rotation || 0), 2) };
+    if (l.kind === 'sticker') return l.sticker ? { ...base, sticker: String(l.sticker) } : null;
+    const text = cut(String(l.text ?? '').trim(), LIMITS.TEXT);
+    if (!text) return null;
+    if (l.kind === 'emoji') return { ...base, text };
+    if (l.kind !== 'text') return null;
+    const out = { ...base, text, color: signed(opaque(l.color ?? WHITE)), size: round(clamp(l.size || 1, GEOMETRY.SIZE_MIN, GEOMETRY.SIZE_MAX), 4) };
+    const h = l.highlight;
+    if (h && h.kind !== 'none' && KINDS.includes(h.kind)) {
+      out.highlight = { kind: h.kind, ...(h.color != null ? { color: signed(opaque(h.color)) } : {}), alpha: round(snapAlpha(h.alpha ?? defaultAlpha(h.kind)), 2), weight: WEIGHT_ORDER.includes(h.weight) ? h.weight : 'medium' };
+    }
+    return out;
+  }
+
+  /** Ein Strich für „storyPost“ – vereinfacht, Punkte auf 4 Stellen; null ohne Punkte. */
+  function strokeJson(s) {
+    const points = simplify(s.points || []).map((p) => [round(clamp(p[0], 0, 1), 4), round(clamp(p[1], 0, 1), 4)]);
+    if (!points.length) return null;
+    return { color: signed(opaque(s.color ?? COLORS[2])), width: round(clamp(s.width || STYLE.STROKE_WIDTH, LIMITS.STROKE_MIN, LIMITS.STROKE_MAX), 4), points };
+  }
+
+  /**
+   * Felder für „storyPost“ (Stufe 40): {overlays, strokes} – leer ({}), wenn es nichts gibt; so geht ein Status ohne Ebenen
+   * genau wie bisher hinaus.
+   */
+  function toRequest(layers, strokes) {
+    const overlays = (layers || []).map(layerJson).filter(Boolean).slice(0, LIMITS.LAYERS);
+    const lines = (strokes || []).map(strokeJson).filter(Boolean).slice(0, LIMITS.STROKES);
+    if (!overlays.length && !lines.length) return {};
+    return { overlays, strokes: lines };
+  }
+
+  /** Gibt es etwas einzubrennen? */
+  const hasContent = (draft) => !!draft && ((draft.layers?.length || 0) > 0 || (draft.strokes?.length || 0) > 0);
+
+  // ------------------------------------------------------------------ Rückgängig
+
+  /**
+   * Verlauf zum Rückgängigmachen: snapshot() vor jeder Änderung merken (Ebenen und Striche als Kopie), undo() liefert den
+   * vorigen Stand bzw. null. Höchstens max Schritte.
+   */
+  function history(max = 60) {
+    const past = [];
+    const copy = (d) => ({ layers: (d.layers || []).map((l) => ({ ...l, highlight: l.highlight ? { ...l.highlight } : l.highlight })), strokes: (d.strokes || []).map((s) => ({ ...s, points: s.points.slice() })) });
+    return {
+      push(draft) {
+        past.push(copy(draft));
+        if (past.length > max) past.shift();
+      },
+      undo() {
+        return past.pop() || null;
+      },
+      get size() {
+        return past.length;
+      },
+      clear() {
+        past.length = 0;
+      },
+    };
+  }
+
+  return Object.freeze({
+    STYLE,
+    COLORS,
+    HIGHLIGHT,
+    KINDS,
+    WEIGHT_ORDER,
+    GEOMETRY,
+    LIMITS,
+    BRUSHES,
+    unsigned,
+    signed,
+    opaque,
+    css,
+    luminance,
+    noHighlight,
+    defaultAlpha,
+    nextHighlight,
+    nextWeight,
+    autoColor,
+    highlightColor,
+    snapAlpha,
+    percent,
+    highlightOf,
+    shadow,
+    strokePx,
+    boxRadius,
+    marginPx,
+    boxes,
+    fontPx,
+    wrapPx,
+    stickerSize,
+    font,
+    graphemes,
+    tokens,
+    wrapLines,
+    layoutText,
+    layerSize,
+    rotate,
+    toScreen,
+    toImage,
+    hits,
+    hitTest,
+    clampScale,
+    moved,
+    angleOf,
+    normAngle,
+    snap,
+    sliderSize,
+    sliderFraction,
+    textLayer,
+    emojiLayer,
+    stickerLayer,
+    simplify,
+    cut,
+    layerJson,
+    strokeJson,
+    toRequest,
+    hasContent,
+    history,
+  });
+});
+
+
+// ---- src/renderer/storyeditor.js ----
+'use strict';
+/* global h, icon, t, toast, canUse, lockTitle, closeFloating, openEmojiPanel, fetchMedia, cachedMedia, MeshStoryLayers */
+
+/*
+ * Status-Editor am Computer wie in der App (ui/stories/StoryEditorScreen.kt, Stufe 40 – phonecompat.js storyEditor): auf ein
+ * Foto bzw. Video kommen Text („Text“: Farben, Größe am Regler links, Hervorhebung „A“ mit Umrandung oder Hintergrund, deren
+ * Farbe und Deckkraft), Emojis und Sticker aus der eigenen Sammlung (Emoji-Auswahl mit dem Reiter „Sticker“) und Zeichnungen
+ * (Farben, drei Pinselstärken, Rückgängig). Die Ebenen lassen sich mit der Maus wählen und ziehen, am Griff unten rechts
+ * vergrößern und am Griff oben drehen – oder mit dem Mausrad (Umschalt + Mausrad dreht); Entf bzw. Rücktaste entfernt die
+ * gewählte, ein Doppelklick auf Text schreibt ihn neu. Wie in der App rasten Ebenen in der Mitte und bei 0°, 90° … ein.
+ * Per Tastatur: Tab wählt die Ebenen der Reihe nach, Pfeiltasten verschieben, + und − ändern die Größe, [ und ] drehen,
+ * Eingabe bzw. F2 bearbeitet Text, Strg+Z macht rückgängig.
+ *
+ * Gezeigt wird mit denselben Maßen wie in der App (storylayers.js: Schrift, Zeilenbreite, Umbrüche, Hervorhebung, Schatten,
+ * Sticker-Größe) in einem Canvas genau über dem Bild bzw. über dem laufenden Video. Eingebrannt wird auf dem Handy: Die
+ * Ebenen gehen mit „storyPost“ hinaus (overlays/strokes, MeshStoryLayers.toRequest) – so sieht der Status aus wie hier.
+ *
+ * Der Entwurf hängt am Teil der Sendeansicht (item.story) – Wechsel zu einem anderen Teil und zurück behält ihn.
+ */
+const MeshStoryEditor = (() => {
+  const L = MeshStoryLayers;
+  /** Mindest-Trefferfläche kleiner Ebenen (Maus: kleiner als die 48 dp am Handy). */
+  const MIN_TOUCH = 28;
+  /** Einrasten in der Mitte bis so weit daneben (Pixel). */
+  const SNAP_PX = 6;
+  /** Ab so viel Bewegung wird aus einem Klick ein Ziehen. */
+  const DRAG_SLOP = 3;
+  const COLOR_NAMES = ['white', 'black', 'red', 'orange', 'yellow', 'green', 'blue', 'purple', 'pink'];
+  const BRUSH_NAMES = ['thin', 'medium', 'thick'];
+
+  // ------------------------------------------------------------------ Sticker und Schrift
+
+  /** Standbild eines Stickers aus der Sammlung des Handys („stickerMedia“ mit still) – wie StickerStore.image beim Einbrennen. */
+  const STICKERS = new Map();
+  function stickerImage(id) {
+    if (!STICKERS.has(id)) {
+      const p = cachedMedia(`sts:${id}`, () => fetchMedia('stickerMedia', { sticker: id, still: true })).then(
+        (url) =>
+          new Promise((resolve, reject) => {
+            const img = new Image();
+            img.onload = () => resolve(img);
+            img.onerror = () => reject(new Error(t('story_sticker_failed')));
+            img.src = url;
+          }),
+      );
+      p.catch(() => STICKERS.delete(id));
+      STICKERS.set(id, p);
+    }
+    return STICKERS.get(id);
+  }
+
+  /** Breite eines Textes in Schrift px – gemerkt je Schrift (das Canvas löst die Schrift beim Setzen auf). */
+  const measureCtx = document.createElement('canvas').getContext('2d');
+  let measureFont = '';
+  function measure(s, px) {
+    const f = L.font(px);
+    if (f !== measureFont) {
+      measureCtx.font = f;
+      measureFont = f;
+    }
+    return measureCtx.measureText(s).width;
+  }
+
+  /** Roboto fett geladen (sonst mäße das Canvas mit einer Ersatzschrift und bräche anders um als das Handy). */
+  let fontLoad = null;
+  function fontsReady() {
+    if (!fontLoad) {
+      fontLoad = (document.fonts?.load ? Promise.all([document.fonts.load(L.font(24)), document.fonts.load(L.font(24), 'ÄĀ')]) : Promise.resolve())
+        .catch(() => {})
+        .then(() => {
+          measureFont = '';
+        });
+    }
+    return fontLoad;
+  }
+
+  // ------------------------------------------------------------------ Zeichnen
+
+  /** Schatten unter Text ohne Hervorhebung wie setShadowLayer am Handy – im Canvas in Gerätepixeln, also selbst gedreht. */
+  function setShadow(g, px, rotation, k) {
+    const r = L.STYLE.SHADOW_RADIUS * px * k;
+    const off = L.rotate({ x: 0, y: L.STYLE.SHADOW_DY * px * k }, rotation);
+    g.shadowColor = 'rgba(0, 0, 0, 0.4)';
+    // Skia: Unschärfe-Radius → Sigma 0,57735 · r + 0,5; das Canvas nimmt das Doppelte des Sigmas.
+    g.shadowBlur = 2 * (0.57735 * r + 0.5);
+    g.shadowOffsetX = off.x;
+    g.shadowOffsetY = off.y;
+  }
+
+  function clearShadow(g) {
+    g.shadowColor = 'transparent';
+    g.shadowBlur = 0;
+    g.shadowOffsetX = 0;
+    g.shadowOffsetY = 0;
+  }
+
+  /**
+   * Hervorhebung hinter dem gesetzten Text lay (oben links bei 0, 0) – wie drawTextHighlight in der App: Umrandung als Strich um
+   * dieselben Buchstaben, Kasten hinter jeder Zeile; die Deckkraft gilt für die Ebene als Ganzes. k = Gerätepixel je Pixel.
+   */
+  function drawHighlight(g, lay, hl, textColor, px, k) {
+    const color = L.css(L.highlightColor(hl, textColor));
+    const alpha = Math.round(hl.alpha * 255) / 255;
+    const draw = (c) => {
+      if (hl.kind === 'outline') {
+        c.font = L.font(px);
+        c.textBaseline = 'alphabetic';
+        c.lineWidth = L.strokePx(hl, px);
+        c.lineJoin = 'round';
+        c.lineCap = 'round';
+        c.strokeStyle = color;
+        for (const line of lay.lines) if (line.text) c.strokeText(line.text, line.left, line.baseline);
+      } else {
+        // Ein Pfad, einmal gefüllt: Wo sich Kästen überlappen, wird es nicht dunkler.
+        c.fillStyle = color;
+        c.beginPath();
+        for (const b of L.boxes(lay.lines, px)) c.roundRect(b.left, b.top, b.right - b.left, b.bottom - b.top, L.boxRadius(px));
+        c.fill();
+      }
+    };
+    if (alpha >= 1 || hl.kind === 'box') {
+      g.save();
+      g.globalAlpha *= alpha;
+      draw(g);
+      g.restore();
+      return;
+    }
+    // Durchscheinende Umrandung: erst deckend in eine eigene Ebene, dann als Ganzes – überlappende Striche werden nicht dunkler.
+    const m = L.marginPx(hl, px);
+    const w = lay.wrap + 2 * m;
+    const hh = lay.height + 2 * m;
+    const off = document.createElement('canvas');
+    off.width = Math.max(1, Math.ceil(w * k));
+    off.height = Math.max(1, Math.ceil(hh * k));
+    const c = off.getContext('2d');
+    c.scale(k, k);
+    c.translate(m, m);
+    draw(c);
+    g.save();
+    g.globalAlpha *= alpha;
+    g.drawImage(off, -m, -m, w, hh);
+    g.restore();
+  }
+
+  /** Gesetzten Text (lay, oben links bei 0, 0) zeichnen: Hervorhebung, dann die Zeilen – Text ohne Hervorhebung mit Schatten. */
+  function drawTextBlock(g, layer, lay, px, k) {
+    const hl = L.highlightOf(layer);
+    if (hl.kind !== 'none') drawHighlight(g, lay, hl, layer.color, px, k);
+    g.font = L.font(px);
+    g.textAlign = 'left';
+    g.textBaseline = 'alphabetic';
+    g.fillStyle = L.css(layer.kind === 'emoji' ? 0xffffffff : layer.color);
+    if (L.shadow(layer)) setShadow(g, px, layer.rotation || 0, k);
+    for (const line of lay.lines) if (line.text) g.fillText(line.text, line.left, line.baseline);
+    clearShadow(g);
+  }
+
+  /**
+   * Striche und Ebenen in g (Bild W × H Pixel, dpr Gerätepixel je Pixel) wie drawStoryOverlays in der App: erst die Striche,
+   * dann die Ebenen von hinten nach vorn, jede bei Maßstab 1 gesetzt, dann um ihre Mitte gedreht und vergrößert. images: Sticker-ID
+   * → Bild (noch nicht geladen: ausgelassen); skip: Ebene, die gerade geschrieben wird.
+   */
+  function paintAll(g, W, H, dpr, draft, images, { skip = null, drawing = null } = {}) {
+    g.save();
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    const strokes = drawing ? [...draft.strokes, drawing] : draft.strokes;
+    for (const s of strokes) {
+      if (!s.points.length) continue;
+      g.strokeStyle = L.css(s.color);
+      g.lineWidth = s.width * W;
+      g.beginPath();
+      s.points.forEach(([x, y], i) => (i ? g.lineTo(x * W, y * H) : g.moveTo(x * W, y * H)));
+      if (s.points.length === 1) g.lineTo(s.points[0][0] * W + 0.1, s.points[0][1] * H);
+      g.stroke();
+    }
+    for (const layer of draft.layers) {
+      if (layer.id === skip) continue;
+      g.save();
+      g.translate(layer.x * W, layer.y * H);
+      g.rotate(((layer.rotation || 0) * Math.PI) / 180);
+      g.scale(layer.scale, layer.scale);
+      if (layer.kind === 'sticker') {
+        const img = images.get(layer.sticker);
+        if (img) {
+          const size = L.stickerSize(W, img.naturalWidth, img.naturalHeight);
+          g.imageSmoothingQuality = 'high';
+          g.drawImage(img, -size.w / 2, -size.h / 2, size.w, size.h);
+        }
+      } else {
+        const px = L.fontPx(layer, W);
+        const lay = L.layoutText(layer.text, px, L.wrapPx(W), (s) => measure(s, px));
+        // Jede Zeile mittig in der vollen Zeilenbreite – also mittig unter der Position.
+        g.translate(-lay.wrap / 2, -lay.height / 2);
+        drawTextBlock(g, layer, lay, px, layer.scale * dpr);
+      }
+      g.restore();
+    }
+    g.restore();
+  }
+
+  // ------------------------------------------------------------------ Editor
+
+  /** Entwurf am Teil der Sendeansicht: Ebenen, Striche, nächste ID, Verlauf zum Rückgängigmachen. */
+  function draftOf(item) {
+    if (!item.story) item.story = { layers: [], strokes: [], nextId: 1, history: L.history() };
+    return item.story;
+  }
+
+  /** Felder für „storyPost“ (Stufe 40) – nur, wenn das Handy sie kennt und es etwas gibt. */
+  function requestOf(item) {
+    if (!item?.story || !canUse('storyEditor')) return {};
+    return L.toRequest(item.story.layers, item.story.strokes);
+  }
+
+  /**
+   * Editor an ein Teil der Sendeansicht hängen. item: das Teil (Entwurf in item.story); media: das gezeigte Medium – {img} für
+   * ein Foto (der Editor legt es in einen Rahmen in seiner Größe) oder {frame, video} für ein Video (der Rahmen des Players,
+   * schon in Videogröße); host: die Sendeansicht (dort liegen die Leisten beim Schreiben und Zeichnen); onMode(mode): 'text',
+   * 'draw' oder null; onChange(): Kopf neu (etwa Rückgängig); onEmptyClick(): Klick neben die Ebenen ohne Auswahl (Video:
+   * abspielen bzw. anhalten). Liefert {el, tools(), escape(), hasLayers(), destroy()} – el kommt an die Stelle des Mediums.
+   */
+  function attach({ item, media, host, onMode = () => {}, onChange = () => {}, onEmptyClick = null }) {
+    const draft = draftOf(item);
+    const images = new Map();
+    const canvas = h('canvas', { class: 'ste-canvas', 'aria-hidden': 'true' });
+    const guideV = h('i', { class: 'ste-guide v', hidden: true });
+    const guideH = h('i', { class: 'ste-guide h', hidden: true });
+    const del = h('button', { class: 'ste-del', type: 'button', title: t('remove'), 'aria-label': t('remove'), tabindex: '-1' }, icon('close'));
+    const box = h(
+      'div',
+      { class: 'ste-select', hidden: true },
+      h('span', { class: 'ste-h rotate', 'data-h': 'rotate', title: t('story_layer_rotate') }),
+      h('span', { class: 'ste-h scale', 'data-h': 'scale', title: t('story_layer_scale') }),
+      del,
+    );
+    const live = h('div', { class: 'ste-live', 'aria-live': 'polite' });
+    const layerEl = h(
+      'div',
+      { class: 'ste-layer', tabindex: '0', role: 'group', 'aria-roledescription': t('story_layers'), 'aria-label': t('story_layers'), title: t('story_layers_hint') },
+      canvas,
+      guideV,
+      guideH,
+      box,
+      live,
+    );
+    let el;
+    let frame;
+    if (media.img) {
+      frame = h('div', { class: 'ste-media' }, media.img, layerEl);
+      el = frame;
+    } else {
+      frame = media.frame;
+      // Über dem Video, unter Knopf und Leiste des Players (sie kommen danach).
+      media.video.after(layerEl);
+      el = null;
+    }
+
+    let mode = null;
+    let selected = null;
+    let editingId = null;
+    let drawing = null;
+    let gesture = null;
+    let modeEls = [];
+    let destroyed = false;
+    let drawColor = L.COLORS[2];
+    let brush = 1;
+    let wheelBurst = 0;
+    let keyBurst = 0;
+    let frameRaf = 0;
+
+    const W = () => layerEl.clientWidth;
+    const H = () => layerEl.clientHeight;
+    const geometry = () => ({ left: 0, top: 0, width: W(), height: H() });
+    const layerById = (id) => draft.layers.find((l) => l.id === id) || null;
+    const point = (e) => {
+      const r = layerEl.getBoundingClientRect();
+      return { x: e.clientX - r.left, y: e.clientY - r.top };
+    };
+    function sizes() {
+      const out = new Map();
+      for (const l of draft.layers) {
+        if (l.kind === 'sticker' && !(l.w && l.h)) continue;
+        out.set(l.id, L.layerSize(l, W(), measure));
+      }
+      return out;
+    }
+
+    function layerName(l) {
+      if (!l) return '';
+      if (l.kind === 'text') return t('story_layer_text', { text: l.text.length > 40 ? `${l.text.slice(0, 40)}…` : l.text });
+      if (l.kind === 'emoji') return t('story_layer_emoji', { emoji: l.text });
+      return t('sticker');
+    }
+
+    // ---- Zeichnen und Auswahl
+
+    function paint() {
+      frameRaf = 0;
+      if (destroyed) return;
+      const w = W();
+      const hh = H();
+      if (!w || !hh) return;
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const cw = Math.round(w * dpr);
+      const ch = Math.round(hh * dpr);
+      if (canvas.width !== cw || canvas.height !== ch) {
+        canvas.width = cw;
+        canvas.height = ch;
+      }
+      const g = canvas.getContext('2d');
+      g.clearRect(0, 0, cw, ch);
+      paintAll(g, w, hh, dpr, draft, images, { skip: editingId, drawing });
+      paintSelection();
+    }
+
+    function repaint() {
+      if (!frameRaf) frameRaf = requestAnimationFrame(paint);
+    }
+
+    function paintSelection() {
+      const l = mode ? null : layerById(selected);
+      box.hidden = !l;
+      if (!l) return;
+      const size = sizes().get(l.id) || { w: MIN_TOUCH, h: MIN_TOUCH };
+      Object.assign(box.style, {
+        left: `${l.x * W()}px`,
+        top: `${l.y * H()}px`,
+        width: `${Math.max(size.w * l.scale, 16)}px`,
+        height: `${Math.max(size.h * l.scale, 16)}px`,
+        transform: `translate(-50%, -50%) rotate(${l.rotation || 0}deg)`,
+      });
+    }
+
+    function select(id, announce = true) {
+      selected = id;
+      layerEl.setAttribute('aria-label', id ? `${t('story_layers')}: ${layerName(layerById(id))}` : t('story_layers'));
+      if (announce && id) live.textContent = layerName(layerById(id));
+      paintSelection();
+    }
+
+    function guides(s) {
+      guideV.hidden = !s?.centerX;
+      guideH.hidden = !s?.centerY;
+    }
+
+    /** Vor jeder Änderung: Stand merken (Rückgängig), danach Kopf neu (der Knopf erscheint). */
+    function remember() {
+      draft.history.push(draft);
+      onChange();
+    }
+
+    function replace(layer) {
+      const i = draft.layers.findIndex((l) => l.id === layer.id);
+      if (i >= 0) draft.layers[i] = layer;
+    }
+
+    function toFront(id) {
+      const i = draft.layers.findIndex((l) => l.id === id);
+      if (i >= 0 && i < draft.layers.length - 1) draft.layers.push(...draft.layers.splice(i, 1));
+    }
+
+    function removeLayer(id) {
+      if (!layerById(id)) return;
+      remember();
+      draft.layers = draft.layers.filter((l) => l.id !== id);
+      if (selected === id) select(null);
+      live.textContent = t('story_layer_removed');
+      repaint();
+      onChange();
+    }
+
+    function undo() {
+      const before = draft.history.undo();
+      if (!before) return;
+      draft.layers = before.layers;
+      draft.strokes = before.strokes;
+      if (!layerById(selected)) select(null);
+      for (const l of draft.layers) if (l.kind === 'sticker') loadSticker(l).catch(() => {});
+      repaint();
+      onChange();
+    }
+
+    function full() {
+      if (draft.layers.length < L.LIMITS.LAYERS) return false;
+      toast(t('story_layers_full', { count: L.LIMITS.LAYERS }));
+      return true;
+    }
+
+    function add(layer) {
+      remember();
+      draft.layers.push(layer);
+      draft.nextId = Math.max(draft.nextId, layer.id + 1);
+      select(layer.id);
+      repaint();
+      layerEl.focus({ preventScroll: true });
+    }
+
+    function loadSticker(l) {
+      if (images.has(l.sticker)) return Promise.resolve(images.get(l.sticker));
+      return stickerImage(l.sticker).then((img) => {
+        images.set(l.sticker, img);
+        repaint();
+        return img;
+      });
+    }
+
+    function addEmoji(emoji) {
+      if (!full()) add(L.emojiLayer(draft.nextId++, emoji));
+    }
+
+    function addSticker(id) {
+      if (full()) return;
+      stickerImage(id)
+        .then((img) => {
+          if (destroyed) return;
+          images.set(id, img);
+          add(L.stickerLayer(draft.nextId++, id, img.naturalWidth, img.naturalHeight));
+        })
+        .catch(() => toast(t('story_sticker_failed')));
+    }
+
+    /** Emojis und Sticker wie im Editor der App: eine Auswahl mit den Reitern Emoji | Sticker (diese erst ab Stufe 35). */
+    function openPicker(anchor) {
+      if (document.querySelector('.emoji-panel:not(.leaving)')) return closeFloating();
+      openEmojiPanel({
+        anchor,
+        onPick: (emoji) => addEmoji(emoji),
+        stickers: canUse('stickers') ? { onPick: (s) => addSticker(s.id) } : null,
+        onClose: () => layerEl.focus({ preventScroll: true }),
+      });
+      return undefined;
+    }
+
+    // ---- Maus
+
+    layerEl.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || mode === 'text') return;
+      const p = point(e);
+      if (mode === 'draw') {
+        if (draft.strokes.length >= L.LIMITS.STROKES) {
+          toast(t('story_strokes_full', { count: L.LIMITS.STROKES }));
+          return;
+        }
+        e.preventDefault();
+        layerEl.setPointerCapture(e.pointerId);
+        drawing = { color: drawColor, width: L.BRUSHES[brush], points: [[clamp01(p.x / W()), clamp01(p.y / H())]] };
+        repaint();
+        return;
+      }
+      if (e.target === del || del.contains(e.target)) return;
+      const handle = e.target.dataset?.h;
+      const sel = layerById(selected);
+      if (handle && sel) {
+        e.preventDefault();
+        layerEl.setPointerCapture(e.pointerId);
+        const c = { x: sel.x * W(), y: sel.y * H() };
+        gesture = { kind: handle, id: sel.id, start: { ...sel }, from: p, c, moved: false };
+        return;
+      }
+      const hit = L.hitTest(draft.layers, sizes(), geometry(), p, MIN_TOUCH);
+      if (!hit) {
+        const had = selected != null;
+        select(null);
+        gesture = { kind: 'empty', had, from: p };
+        return;
+      }
+      e.preventDefault();
+      layerEl.focus({ preventScroll: true });
+      layerEl.setPointerCapture(e.pointerId);
+      select(hit.id);
+      gesture = { kind: 'move', id: hit.id, start: { ...hit }, from: p, moved: false };
+    });
+
+    layerEl.addEventListener('pointermove', (e) => {
+      const p = point(e);
+      if (drawing) {
+        const last = drawing.points.at(-1);
+        const x = clamp01(p.x / W());
+        const y = clamp01(p.y / H());
+        if (Math.hypot((x - last[0]) * W(), (y - last[1]) * H()) >= 1) {
+          drawing.points.push([x, y]);
+          repaint();
+        }
+        return;
+      }
+      if (!gesture || gesture.kind === 'empty') return;
+      if (!gesture.moved) {
+        if (Math.hypot(p.x - gesture.from.x, p.y - gesture.from.y) < DRAG_SLOP) return;
+        gesture.moved = true;
+        remember();
+        // Die bewegte Ebene kommt nach vorn – wie in der App.
+        toFront(gesture.id);
+      }
+      const frameGeo = geometry();
+      let raw;
+      if (gesture.kind === 'move') {
+        raw = L.moved(gesture.start, frameGeo, p.x - gesture.from.x, p.y - gesture.from.y);
+      } else if (gesture.kind === 'scale') {
+        const d0 = Math.max(4, Math.hypot(gesture.from.x - gesture.c.x, gesture.from.y - gesture.c.y));
+        const d1 = Math.hypot(p.x - gesture.c.x, p.y - gesture.c.y);
+        raw = { ...gesture.start, scale: L.clampScale(gesture.start.scale * (d1 / d0)) };
+      } else {
+        const turn = L.angleOf(gesture.c, p) - L.angleOf(gesture.c, gesture.from);
+        raw = { ...gesture.start, rotation: L.normAngle(gesture.start.rotation + turn) };
+      }
+      // Einrasten wie in der App: beim Ziehen die Mitte, beim Drehen der Winkel; Alt hält es aus.
+      const s = e.altKey || gesture.kind === 'scale' ? { layer: raw, centerX: false, centerY: false } : L.snap(raw, frameGeo, SNAP_PX);
+      const next = gesture.kind === 'move' ? { ...s.layer, rotation: raw.rotation } : gesture.kind === 'rotate' ? { ...raw, rotation: s.layer.rotation } : s.layer;
+      replace(next);
+      guides(gesture.kind === 'move' ? s : null);
+      repaint();
+    });
+
+    const endPointer = (e) => {
+      if (drawing) {
+        const stroke = drawing;
+        drawing = null;
+        remember();
+        draft.strokes.push(stroke);
+        repaint();
+        return;
+      }
+      const g = gesture;
+      gesture = null;
+      guides(null);
+      if (!g) return;
+      if (g.kind === 'empty' && e.type === 'pointerup' && !g.had && onEmptyClick) onEmptyClick();
+      if (g.moved) live.textContent = layerName(layerById(g.id));
+      paintSelection();
+    };
+    layerEl.addEventListener('pointerup', endPointer);
+    layerEl.addEventListener('pointercancel', endPointer);
+
+    layerEl.addEventListener('dblclick', (e) => {
+      if (mode) return;
+      const hit = L.hitTest(draft.layers, sizes(), geometry(), point(e), MIN_TOUCH);
+      if (hit?.kind === 'text') openText(hit);
+    });
+
+    del.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (selected != null) removeLayer(selected);
+    });
+
+    // Mausrad: Größe der Ebene unter dem Zeiger bzw. der gewählten; mit Umschalt drehen (der Browser macht daraus oft deltaX).
+    layerEl.addEventListener(
+      'wheel',
+      (e) => {
+        if (mode) return;
+        const hit = L.hitTest(draft.layers, sizes(), geometry(), point(e), MIN_TOUCH) || layerById(selected);
+        if (!hit) return;
+        e.preventDefault();
+        const delta = e.deltaY || e.deltaX;
+        if (!delta) return;
+        if (performance.now() - wheelBurst > 500) remember();
+        wheelBurst = performance.now();
+        select(hit.id, false);
+        const next = e.shiftKey ? { ...hit, rotation: L.normAngle(hit.rotation + Math.sign(delta) * Math.min(15, Math.abs(delta) / 8)) } : { ...hit, scale: L.clampScale(hit.scale * Math.exp(-delta * 0.0015)) };
+        replace(next);
+        repaint();
+      },
+      { passive: false },
+    );
+
+    // ---- Tastatur (im Bild)
+
+    layerEl.addEventListener('keydown', (e) => {
+      if (mode) return;
+      const l = layerById(selected);
+      const step = (dx, dy) => {
+        if (performance.now() - keyBurst > 600) remember();
+        keyBurst = performance.now();
+        replace(L.moved(l, geometry(), dx, dy));
+      };
+      if (e.key === 'Tab' && draft.layers.length) {
+        // Tab wählt die Ebenen der Reihe nach; nach der letzten (bzw. vor der ersten) geht der Fokus weiter.
+        const i = draft.layers.findIndex((x) => x.id === selected);
+        const next = e.shiftKey ? (i < 0 ? draft.layers.length - 1 : i - 1) : i + 1;
+        if (next < 0 || next >= draft.layers.length) {
+          select(null);
+          return;
+        }
+        e.preventDefault();
+        select(draft.layers[next].id);
+        return;
+      }
+      if (!l) return;
+      const big = e.shiftKey ? 10 : 1;
+      const unit = Math.max(1, W() / 100) * big;
+      if (e.key === 'Delete' || e.key === 'Backspace') removeLayer(l.id);
+      else if (e.key === 'ArrowLeft') step(-unit, 0);
+      else if (e.key === 'ArrowRight') step(unit, 0);
+      else if (e.key === 'ArrowUp') step(0, -unit);
+      else if (e.key === 'ArrowDown') step(0, unit);
+      else if (e.key === '+' || e.key === '=' || e.key === '-') {
+        if (performance.now() - keyBurst > 600) remember();
+        keyBurst = performance.now();
+        replace({ ...l, scale: L.clampScale(l.scale * (e.key === '-' ? 1 / 1.1 : 1.1)) });
+      } else if (e.key === '[' || e.key === ']') {
+        if (performance.now() - keyBurst > 600) remember();
+        keyBurst = performance.now();
+        replace({ ...l, rotation: L.normAngle(l.rotation + (e.key === '[' ? -15 : 15) / big) });
+      } else if ((e.key === 'Enter' || e.key === 'F2') && l.kind === 'text') openText(l);
+      else return;
+      e.preventDefault();
+      e.stopPropagation();
+      repaint();
+    });
+
+    // Strg+Z in der ganzen Ansicht (nicht in Eingabefeldern – dort macht es den Text rückgängig).
+    const onDocKey = (e) => {
+      if (destroyed || !(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== 'z' || e.shiftKey) return;
+      if (e.target instanceof Element && e.target.closest('input, textarea, [contenteditable="true"]')) return;
+      if (mode === 'text' || !draft.history.size) return;
+      e.preventDefault();
+      undo();
+    };
+    document.addEventListener('keydown', onDocKey);
+
+    // ---- Modi
+
+    function setMode(next) {
+      for (const x of modeEls) x.remove();
+      modeEls = [];
+      mode = next;
+      layerEl.classList.toggle('drawing', next === 'draw');
+      host.classList.toggle('ste-mode', !!next);
+      host.classList.toggle('ste-mode-text', next === 'text');
+      host.classList.toggle('ste-mode-draw', next === 'draw');
+      closeFloating();
+      paintSelection();
+      onMode(next);
+    }
+
+    function swatches(current, onPick, vertical = false) {
+      return h(
+        'div',
+        { class: `ste-colors${vertical ? ' vertical' : ''}`, role: 'radiogroup', 'aria-label': t('story_color') },
+        L.COLORS.map((c, i) =>
+          h('button', {
+            class: `ste-color${L.unsigned(current) === c ? ' on' : ''}`,
+            type: 'button',
+            role: 'radio',
+            'aria-checked': String(L.unsigned(current) === c),
+            title: t(`story_color_${COLOR_NAMES[i]}`),
+            'aria-label': t(`story_color_${COLOR_NAMES[i]}`),
+            style: { background: L.css(c) },
+            onclick: (e) => onPick(c, e, i),
+          }),
+        ),
+      );
+    }
+
+    /** Zeichnen wie in der App: oben Rückgängig und „Fertig“, rechts die Farben, darunter die Pinselstärke. */
+    function openDraw() {
+      if (!canUse('storyEditor')) return;
+      select(null);
+      setMode('draw');
+      const undoBtn = h('button', { class: 'ste-round', type: 'button', title: t('story_undo'), 'aria-label': t('story_undo'), 'aria-keyshortcuts': 'Control+Z', onclick: () => undo() }, icon('undo'));
+      const bar = h('div', { class: 'ste-bar' }, undoBtn, h('span', { class: 'ste-bar-gap' }), h('button', { class: 'ste-done', type: 'button', onclick: () => closeMode() }, t('done')));
+      const side = h('div', { class: 'ste-side' });
+      const paintSide = () => {
+        side.replaceChildren(
+          swatches(
+            drawColor,
+            (c, e, i) => {
+              drawColor = c;
+              paintSide();
+              if (e?.detail === 0) side.querySelector(`.ste-color:nth-child(${i + 1})`)?.focus();
+            },
+            true,
+          ),
+          h(
+            'div',
+            { class: 'ste-brushes', role: 'radiogroup', 'aria-label': t('story_brush') },
+            L.BRUSHES.map((w, i) =>
+              h(
+                'button',
+                { class: `ste-brush${i === brush ? ' on' : ''}`, type: 'button', role: 'radio', 'aria-checked': String(i === brush), title: t(`story_size_${BRUSH_NAMES[i]}`), 'aria-label': `${t('story_brush')}: ${t(`story_size_${BRUSH_NAMES[i]}`)}`, onclick: (e) => {
+                  brush = i;
+                  paintSide();
+                  if (e.detail === 0) side.querySelector(`.ste-brush:nth-child(${i + 1})`)?.focus();
+                } },
+                h('i', { style: { width: `${6 + i * 6}px`, height: `${6 + i * 6}px`, background: L.css(drawColor) } }),
+              ),
+            ),
+          ),
+        );
+      };
+      paintSide();
+      modeEls = [bar, side];
+      host.append(bar, side);
+      layerEl.focus({ preventScroll: true });
+    }
+
+    function closeMode() {
+      if (mode === 'text') modeEls.find((x) => x.classList.contains('ste-text'))?.finish?.();
+      else setMode(null);
+    }
+
+    /**
+     * Text schreiben wie TextInputLayer in der App: abgedunkelt, die Schrift so groß wie auf dem Bild bei Maßstab 1 (gleiche
+     * Zeilenbreite, gleiche Umbrüche), links der Regler für die Größe, oben das „A“ (keine Hervorhebung, Umrandung oder
+     * Hintergrund) und bei der Umrandung ihre Stärke, unten wofür die Farben gelten, die Deckkraft und die Farben.
+     * „Fertig“, Escape oder ein Klick daneben übernimmt; leer gelassen fällt die Ebene weg.
+     */
+    function openText(layer = null) {
+      if (!canUse('storyEditor')) return;
+      if (!layer && full()) return;
+      select(null);
+      setMode('text');
+      editingId = layer?.id ?? null;
+      repaint();
+      let color = layer?.color ?? L.COLORS[0];
+      let size = layer?.size ?? 1;
+      let hl = { ...L.noHighlight(), ...(layer?.highlight || {}) };
+      let paintHl = false;
+      const width = W();
+      const area = h('textarea', { class: 'ste-input', rows: '1', maxlength: String(L.LIMITS.TEXT), spellcheck: 'true', 'aria-label': t('story_text_tool'), placeholder: t('story_text_hint') });
+      area.value = layer?.text || '';
+      const preview = h('canvas', { class: 'ste-input-paint', 'aria-hidden': 'true' });
+      const block = h('div', { class: 'ste-input-block' }, preview, area);
+      const sizeKnob = h('i', { class: 'ste-size-knob' });
+      const sizeEl = h('div', { class: 'ste-size', role: 'slider', tabindex: '0', 'aria-label': t('story_text_size'), 'aria-orientation': 'vertical', 'aria-valuemin': '0', 'aria-valuemax': '100' }, h('span', { class: 'ste-size-wedge' }), sizeKnob);
+      const top = h('div', { class: 'ste-text-top' });
+      const bottom = h('div', { class: 'ste-text-bottom' });
+      const veil = h('div', { class: 'ste-text', role: 'dialog', 'aria-label': t('story_text_tool') }, block, sizeEl, top, bottom);
+
+      function relayout() {
+        const px = L.fontPx({ kind: 'text', size }, width);
+        const wrap = L.wrapPx(width);
+        const text = area.value;
+        const lay = L.layoutText(text || ' ', px, wrap, (s) => measure(s, px));
+        const m = L.marginPx(hl, px);
+        Object.assign(area.style, {
+          width: `${wrap}px`,
+          height: `${lay.height}px`,
+          font: L.font(px),
+          lineHeight: `${lay.lineHeight}px`,
+          // Auf einem hellen Kasten verschwände ein weißer Cursor – dort in der Farbe der Schrift.
+          caretColor: hl.kind === 'box' ? L.css(color) : '#fff',
+        });
+        const fr = layerEl.getBoundingClientRect();
+        const hr = host.getBoundingClientRect();
+        const cx = fr.left + fr.width / 2 - hr.left;
+        const cy = fr.top + fr.height / 2 - hr.top;
+        Object.assign(block.style, { width: `${wrap}px`, height: `${lay.height}px`, left: `${cx - wrap / 2}px`, top: `${Math.max(72, cy - lay.height / 2)}px` });
+        const dpr = Math.min(2, window.devicePixelRatio || 1);
+        const pw = wrap + 2 * m;
+        const ph = lay.height + 2 * m;
+        preview.width = Math.max(1, Math.ceil(pw * dpr));
+        preview.height = Math.max(1, Math.ceil(ph * dpr));
+        Object.assign(preview.style, { width: `${pw}px`, height: `${ph}px`, left: `${-m}px`, top: `${-m}px` });
+        const g = preview.getContext('2d');
+        g.setTransform(dpr, 0, 0, dpr, 0, 0);
+        g.clearRect(0, 0, pw, ph);
+        g.translate(m, m);
+        if (text) drawTextBlock(g, { kind: 'text', text, color, size, highlight: hl, rotation: 0 }, L.layoutText(text, px, wrap, (s) => measure(s, px)), px, dpr);
+        const f = L.sliderFraction(size);
+        sizeKnob.style.top = `${(1 - f) * 100}%`;
+        sizeEl.setAttribute('aria-valuenow', String(Math.round(f * 100)));
+        sizeEl.setAttribute('aria-valuetext', `${Math.round(size * 100)} %`);
+      }
+
+      /** Nach einem Knopf: mit der Maus zurück in den Text, per Tastatur auf dem (neu gezeichneten) Knopf bleiben. */
+      const keep = (e, selector) => (e?.detail === 0 ? veil.querySelector(selector)?.focus() : area.focus());
+
+      function paintTop() {
+        const label = t(`story_highlight_${hl.kind}`);
+        const a = h(
+          'button',
+          { class: `ste-round ste-a ${hl.kind}`, type: 'button', title: `${t('story_highlight')}: ${label}`, 'aria-label': t('story_highlight'), 'aria-description': label, onclick: (e) => {
+            hl = L.nextHighlight(hl);
+            if (hl.kind === 'none') paintHl = false;
+            paintTop();
+            paintBottom();
+            relayout();
+            keep(e, '.ste-a');
+          } },
+          h('span', { 'aria-hidden': 'true' }, 'A'),
+        );
+        const weight = hl.kind === 'outline'
+          ? h(
+              'button',
+              { class: 'ste-round ste-weight', type: 'button', title: `${t('story_highlight_weight')}: ${t(`story_size_${hl.weight}`)}`, 'aria-label': t('story_highlight_weight'), 'aria-description': t(`story_size_${hl.weight}`), onclick: (e) => {
+                hl = { ...hl, weight: L.nextWeight(hl.weight) };
+                paintTop();
+                relayout();
+                keep(e, '.ste-weight');
+              } },
+              h('i', { class: hl.weight }),
+            )
+          : null;
+        top.replaceChildren(...[a, weight, h('button', { class: 'ste-done', type: 'button', onclick: () => finish() }, t('done'))].filter(Boolean));
+      }
+
+      function paintBottom() {
+        const parts = [];
+        if (hl.kind !== 'none') {
+          const chip = (on, label, c, fn) =>
+            h('button', { class: `ste-chip${on ? ' on' : ''}`, type: 'button', role: 'radio', 'aria-checked': String(on), onclick: fn }, h('i', { style: { background: L.css(c) } }), h('span', {}, label));
+          parts.push(
+            h(
+              'div',
+              { class: 'ste-targets', role: 'radiogroup', 'aria-label': t('story_color') },
+              chip(!paintHl, t('story_highlight_text'), color, (e) => {
+                paintHl = false;
+                paintBottom();
+                keep(e, '.ste-chip:nth-child(1)');
+              }),
+              chip(paintHl, t(`story_highlight_${hl.kind}`), L.highlightColor(hl, color), (e) => {
+                paintHl = true;
+                paintBottom();
+                keep(e, '.ste-chip:nth-child(2)');
+              }),
+            ),
+          );
+          const range = h('input', { class: 'ste-opacity', type: 'range', min: '10', max: '100', step: '5', value: String(L.percent(hl.alpha)), 'aria-label': t('story_highlight_opacity') });
+          const pct = h('span', { class: 'ste-pct' }, `${L.percent(hl.alpha)} %`);
+          range.addEventListener('input', () => {
+            hl = { ...hl, alpha: L.snapAlpha(Number(range.value) / 100) };
+            pct.textContent = `${L.percent(hl.alpha)} %`;
+            relayout();
+          });
+          parts.push(h('div', { class: 'ste-alpha' }, icon('opacity'), range, pct));
+        }
+        parts.push(
+          swatches(paintHl ? L.highlightColor(hl, color) : color, (c, e, i) => {
+            if (paintHl) hl = { ...hl, color: c };
+            else color = c;
+            paintBottom();
+            relayout();
+            keep(e, `.ste-colors .ste-color:nth-child(${i + 1})`);
+          }),
+        );
+        bottom.replaceChildren(...parts);
+      }
+
+      function setSize(fraction) {
+        size = L.sliderSize(fraction);
+        relayout();
+      }
+      sizeEl.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        sizeEl.setPointerCapture(e.pointerId);
+        const from = (ev) => {
+          const r = sizeEl.getBoundingClientRect();
+          setSize(1 - (ev.clientY - r.top - 14) / Math.max(1, r.height - 28));
+        };
+        from(e);
+        const move = (ev) => from(ev);
+        const up = () => {
+          sizeEl.removeEventListener('pointermove', move);
+          sizeEl.removeEventListener('pointerup', up);
+          area.focus();
+        };
+        sizeEl.addEventListener('pointermove', move);
+        sizeEl.addEventListener('pointerup', up);
+      });
+      sizeEl.addEventListener('keydown', (e) => {
+        const f = L.sliderFraction(size);
+        const d = { ArrowUp: 0.05, ArrowRight: 0.05, ArrowDown: -0.05, ArrowLeft: -0.05, PageUp: 0.2, PageDown: -0.2 }[e.key];
+        if (d != null) setSize(f + d);
+        else if (e.key === 'Home') setSize(0);
+        else if (e.key === 'End') setSize(1);
+        else return;
+        e.preventDefault();
+      });
+
+      function finish() {
+        if (!veil.isConnected) return;
+        const text = area.value.trim();
+        const old = layer ? layerById(layer.id) : null;
+        editingId = null;
+        setMode(null);
+        if (old && !text) {
+          removeLayer(old.id);
+        } else if (old) {
+          const next = { ...old, text, color, size, highlight: hl };
+          if (JSON.stringify(next) !== JSON.stringify(old)) {
+            remember();
+            replace(next);
+          }
+          select(old.id);
+        } else if (text) {
+          add(L.textLayer(draft.nextId++, { text, color, size, highlight: hl }));
+        }
+        repaint();
+        layerEl.focus({ preventScroll: true });
+      }
+      veil.finish = finish;
+
+      area.addEventListener('input', () => relayout());
+      area.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+          e.preventDefault();
+          finish();
+        }
+      });
+      // Klick daneben (nicht auf Text und Knöpfe) übernimmt – wie „Fertig“.
+      veil.addEventListener('pointerdown', (e) => {
+        if (e.target === veil) {
+          e.preventDefault();
+          finish();
+        }
+      });
+
+      paintTop();
+      paintBottom();
+      modeEls = [veil];
+      host.append(veil);
+      relayout();
+      fontsReady().then(() => veil.isConnected && relayout());
+      area.focus();
+      area.setSelectionRange(area.value.length, area.value.length);
+    }
+
+    // ---- Größe
+
+    function fitImage() {
+      const img = media.img;
+      const stage = frame.parentElement;
+      if (!img?.naturalWidth || !stage) return;
+      const cs = getComputedStyle(stage);
+      const aw = stage.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      const ah = stage.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+      if (aw <= 0 || ah <= 0) return;
+      const scale = Math.min(aw / img.naturalWidth, ah / img.naturalHeight);
+      frame.style.width = `${Math.max(1, Math.floor(img.naturalWidth * scale))}px`;
+      frame.style.height = `${Math.max(1, Math.floor(img.naturalHeight * scale))}px`;
+    }
+    const resize = new ResizeObserver(() => {
+      if (media.img) fitImage();
+      repaint();
+    });
+    resize.observe(layerEl);
+    if (media.img) {
+      if (media.img.complete) fitImage();
+      else media.img.addEventListener('load', () => {
+        fitImage();
+        repaint();
+      }, { once: true });
+      // Die Fläche selbst ändert sich mit dem Fenster.
+      requestAnimationFrame(() => frame.parentElement && resize.observe(frame.parentElement));
+    }
+    for (const l of draft.layers) if (l.kind === 'sticker') loadSticker(l).catch(() => {});
+    fontsReady().then(repaint);
+    repaint();
+
+    function tool(label, iconName, fn, extra = {}) {
+      const locked = !canUse('storyEditor');
+      return h(
+        'button',
+        { class: 'icon-btn ste-tool', type: 'button', title: locked ? lockTitle('storyEditor', label) : label, 'aria-label': label, disabled: locked, onclick: fn, ...extra },
+        icon(iconName),
+      );
+    }
+
+    return {
+      el,
+      /** Werkzeuge für den Kopf der Sendeansicht wie oben rechts in der App: Emojis und Sticker, Text, Zeichnen, Rückgängig. */
+      tools() {
+        return [
+          draft.history.size && canUse('storyEditor') ? tool(t('story_undo'), 'undo', () => undo(), { 'aria-keyshortcuts': 'Control+Z' }) : null,
+          tool(t('story_emoji_tool'), 'emoji', (e) => {
+            e.stopPropagation();
+            openPicker(e.currentTarget);
+          }),
+          tool(t('story_text_tool'), 'text', () => openText(null)),
+          tool(t('story_draw_tool'), 'edit', () => openDraw()),
+        ].filter(Boolean);
+      },
+      /** Escape: erst den Modus beenden bzw. die Auswahl aufheben – true, wenn es etwas zu tun gab. */
+      escape() {
+        if (mode) {
+          closeMode();
+          return true;
+        }
+        if (selected != null) {
+          select(null);
+          return true;
+        }
+        return false;
+      },
+      get mode() {
+        return mode;
+      },
+      hasLayers: () => L.hasContent(draft),
+      destroy() {
+        destroyed = true;
+        if (frameRaf) cancelAnimationFrame(frameRaf);
+        resize.disconnect();
+        document.removeEventListener('keydown', onDocKey);
+        for (const x of modeEls) x.remove();
+        host.classList.remove('ste-mode', 'ste-mode-text', 'ste-mode-draw');
+        layerEl.remove();
+      },
+    };
+  }
+
+  const clamp01 = (v) => Math.min(1, Math.max(0, v));
+
+  return Object.freeze({ attach, draftOf, requestOf, paintAll, stickerImage });
+})();
+
+
 // ---- src/renderer/sendview.js ----
 'use strict';
 /* global S, h, icon, t, api, toast, errorText, canUse, lockTitle, closeFloating, setChildren, overlayRoot, renderComposer,
    setSending, previewEl, attachment, MeshEmoticons, MeshImageFile, openEmojiPanel, insertIntoField, loadStories,
    storyPrivacyDialog, storyPrivacyLabel, QUALITIES, MAX_ATTACH, setToggle, MeshMentions, attachMentionSuggest,
-   setFieldMentions, fieldMentions, mentionChatOf, placeNear, scheduleDialog, scheduledLabel, scheduledMediaLabel, threadParams, threadRootNow */
+   setFieldMentions, fieldMentions, mentionChatOf, placeNear, scheduleDialog, scheduledLabel, scheduledMediaLabel, threadParams, threadRootNow,
+   MeshStoryEditor */
 
 /*
  * Fotos, Videos und Dateien vor dem Senden – bzw. Fotos und Videos für einen Status – wie bei WhatsApp Web: oben die
@@ -21741,6 +23528,13 @@ function trimEditor(host, url, { start = null, maxMs = null, onChange = () => {}
  * Bildunterschrift an „sendMedia“ – erst ab Stufe 29 des Handys (captionMentions), ältere senden nur den Text.
  * Rechtsklick auf Senden (wie im Eingabefeld): „Senden planen“ – dieselben Teile samt Bildunterschriften, Qualität und
  * Zuschnitt gehen zum gewählten Zeitpunkt vom Handy raus („scheduleMedia“, ab Stufe 30 des Handys; ältere: kein Menü).
+ *
+ * Für einen Status sieht die Ansicht aus wie der Status-Editor der App (ui/stories/StoryEditorScreen.kt): schwarz, das Teil
+ * groß in der Mitte, oben links Schließen und rechts runde Werkzeuge (Zuschneiden bzw. Video zuschneiden, Emojis und Sticker,
+ * Text, Zeichnen, Rückgängig), unten die Bildunterschrift, wer den Status sieht, „Auch als …-Status“ und der runde
+ * Senden-Knopf. Text, Emojis, Sticker und Zeichnungen (storyeditor.js) gibt es ab Stufe 40 des Handys (storyEditor) –
+ * davor sind die Werkzeuge gesperrt. Zuschneiden und drehen nur, solange nichts darauf liegt (wie in der App: sonst
+ * verrutschten die Ebenen).
  */
 
 /** Seitenverhältnisse beim Zuschneiden: Breite/Höhe in Pixeln, null = frei. */
@@ -21775,6 +23569,7 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
   let trim = null; // Video zuschneiden läuft (videotrim.js)
   let trimInfo = null; // Auswahl und Länge für den Kopf des Video-Editors
   let player = null; // eigener Player der Vorschau (videotrim.js)
+  let editor = null; // Status-Editor auf dem gezeigten Teil (storyeditor.js)
   // Längste Status-Videos: aus dem Profil (Stufe 18: 30 s, ab Stufe 19 90 s wie in der App).
   const storyMax = () => S.profile?.storyVideoMaxMs || 30000;
   const replyTo = status ? null : S.replyTo?.id || null;
@@ -21836,15 +23631,17 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
   );
   const overlay = h('div', { class: `send-dialog${status ? ' sd-status' : ''}`, role: 'dialog', 'aria-label': t(status ? 'status' : 'send') }, head, stage, bottom);
 
-  // Status: eingefügtes Bild (Strg+V) ersetzt das gezeigte – Bildunterschrift und Schalter bleiben.
+  // Status: eingefügtes Bild (Strg+V) ersetzt das gezeigte – Bildunterschrift, Schalter und was darauf liegt bleiben.
   if (status) {
-    overlay.addEventListener('paste', (e) =>
+    overlay.addEventListener('paste', (e) => {
+      // Beim Schreiben eines Textes auf dem Bild gilt Strg+V dem Text.
+      if (e.target instanceof Element && e.target.closest('.ste-text')) return;
       pasteStatusImage(e, (file) => {
         const keep = items[index].caption || caption.value;
-        items[index] = { ...attachment(file), caption: keep };
+        items[index] = { ...attachment(file), caption: keep, story: items[index].story };
         render();
-      }),
-    );
+      });
+    });
   }
 
   /** Bildunterschrift des gezeigten Teils abschließen (Emoticons am Ende ersetzen), bevor ein anderer Teil kommt. */
@@ -21855,6 +23652,8 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
   }
 
   function close() {
+    editor?.destroy();
+    editor = null;
     player?.destroy();
     trim?.destroy();
     resizer.disconnect();
@@ -21870,6 +23669,8 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
     e.stopPropagation();
     if (crop) endCrop(false);
     else if (trim) endTrim(false);
+    // Status-Editor: erst Text bzw. Zeichnen beenden und die Auswahl aufheben.
+    else if (editor?.escape()) return;
     else close();
   }
 
@@ -21925,6 +23726,24 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
       );
       return;
     }
+    if (status) {
+      // Wie oben im Editor der App: links Schließen, rechts die runden Werkzeuge.
+      const layered = !!editor?.hasLayers();
+      head.replaceChildren(
+        h('button', { class: 'icon-btn ste-tool', title: t('close'), 'aria-label': t('close'), onclick: () => close() }, icon('close')),
+        h(
+          'div',
+          { class: 'sd-tools ste-tools' },
+          ...(editor ? editor.tools() : []),
+          // Zuschneiden und drehen nur ohne Ebenen (wie „Drehen“ in der App) – sonst verrutschte, was darauf liegt.
+          isImage(item) && !layered ? h('button', { class: 'icon-btn ste-tool', title: t('crop_rotate'), 'aria-label': t('crop_rotate'), onclick: () => startCrop() }, icon('crop')) : null,
+          isVideo(item)
+            ? h('button', { class: 'icon-btn ste-tool', title: lockTitle('videoTrim', t('video_trim')), 'aria-label': t('video_trim'), disabled: !canUse('videoTrim'), onclick: () => startTrim() }, icon('trim'))
+            : null,
+        ),
+      );
+      return;
+    }
     const visual = !status && items.some((it) => it.as !== 'file');
     head.replaceChildren(
       h('button', { class: 'icon-btn', title: t('cancel'), 'aria-label': t('cancel'), onclick: () => close() }, icon('close')),
@@ -21962,6 +23781,11 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
     setChildren(audience, who, alsoNetBtn);
   }
 
+  /** Status-Editor schreibt bzw. zeichnet (mode) oder ist fertig (null): danach zurück in die Bildunterschrift. */
+  function onMode(mode) {
+    if (!mode) renderHead();
+  }
+
   function render() {
     if (!items.length) return close();
     index = Math.min(index, items.length - 1);
@@ -21969,16 +23793,29 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
     overlay.classList.toggle('cropping', !!crop || !!trim);
     renderHead();
     if (!crop && !trim) {
+      editor?.destroy();
+      editor = null;
       player?.destroy();
       player = null;
       if (isVideo(item)) {
-        // Eigener Player (videotrim.js); zugeschnitten nur der gewählte Abschnitt.
-        player = localPlayer(item.url, { range: item.trim || null });
+        // Eigener Player (videotrim.js); zugeschnitten nur der gewählte Abschnitt. Als Status wie in der App gleich in
+        // Schleife (stumm – der Ton lässt sich unten einschalten), darüber der Editor.
+        player = localPlayer(item.url, { range: item.trim || null, loop: status });
         stage.replaceChildren(player.el);
         player.video.addEventListener('loadedmetadata', () => paintNote(item, player.video.duration * 1000), { once: true });
+        if (status) {
+          const p = player;
+          p.video.muted = true;
+          p.video.play().catch(() => {});
+          editor = MeshStoryEditor.attach({ item, media: { frame: p.el.querySelector('.lp-frame'), video: p.video }, host: overlay, onMode, onChange: () => renderHead(), onEmptyClick: () => p.video.click() });
+        }
+      } else if (status && isImage(item)) {
+        editor = MeshStoryEditor.attach({ item, media: { img: previewEl(item, true) }, host: overlay, onMode, onChange: () => renderHead() });
+        stage.replaceChildren(editor.el);
       } else {
         stage.replaceChildren(previewEl(item, true));
       }
+      renderHead();
     }
     caption.value = item.caption || '';
     setFieldMentions(caption, item.mentions);
@@ -22097,7 +23934,7 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
 
   /** at: geplant für diesen Zeitpunkt („scheduleMedia“) statt gleich. */
   async function submit(at = null) {
-    if (!items.length || crop || trim) return;
+    if (!items.length || crop || trim || editor?.mode) return;
     leave();
     // trimStartMs/trimEndMs (Stufe 19): den Abschnitt schneidet das Handy beim Umrechnen heraus; mentions (Stufe 29) nur, wo
     // man jemanden erwähnen kann.
@@ -22111,6 +23948,8 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
       as: it.as,
       ...MeshMentions.captionFields(it.caption, mentions ? it.mentions : null),
       ...(it.trim ? { trimStartMs: it.trim.startMs, trimEndMs: it.trim.endMs } : {}),
+      // Stufe 40: Text, Emojis, Sticker und Zeichnungen vom Status-Editor – eingebrannt auf dem Handy.
+      ...(status ? MeshStoryEditor.requestOf(it) : {}),
     }));
     close();
     if (status) return postStatuses(list, net);
@@ -22218,7 +24057,7 @@ async function postStatuses(list, alsoNet) {
     SP.upload = 0;
     paintStoryProgress();
     try {
-      await api.postStoryImage({ token: it.token, bytes: it.bytes, name: it.name, mime: it.mime, size: it.size, caption: it.caption, alsoNet, trimStartMs: it.trimStartMs, trimEndMs: it.trimEndMs });
+      await api.postStoryImage({ token: it.token, bytes: it.bytes, name: it.name, mime: it.mime, size: it.size, caption: it.caption, alsoNet, trimStartMs: it.trimStartMs, trimEndMs: it.trimEndMs, overlays: it.overlays, strokes: it.strokes });
       posted++;
     } catch (e) {
       toast(errorText(e));
@@ -26260,6 +28099,9 @@ const ICONS = {
   star: 'M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z',
   drag: 'M20 9H4v2h16V9zM4 15h16v-2H4v2z',
   text: 'M2.5 4v3h5v12h3V7h5V4h-13zm19 5h-9v3h3v7h3v-7h3V9z',
+  // Status-Editor (storyeditor.js): Rückgängig und Deckkraft der Hervorhebung wie in der App.
+  undo: 'M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62c1.39-1.16 3.16-1.88 5.12-1.88 3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z',
+  opacity: 'M17.66 8 12 2.35 6.34 8C4.78 9.56 4 11.64 4 13.64s.78 4.11 2.34 5.67 3.61 2.35 5.66 2.35 4.1-.79 5.66-2.35S20 15.64 20 13.64 19.22 9.56 17.66 8zM6 14c.01-2 .62-3.27 1.76-4.4L12 5.27l4.24 4.38C17.38 10.77 17.99 12 18 14H6z',
   star: 'M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z',
   pin: 'M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z',
   schedule: 'M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z',
@@ -26359,6 +28201,8 @@ const S = {
   stories: null,
   /** Abschnitt „Stummgeschaltet“ in der Statusliste aufgeklappt (Standard: zu). */
   mutedStoriesOpen: false,
+  // Filter der Status-Übersicht wie in der App: null = alle, 'meshup' oder ein Netz (panels.js storyFilterChips).
+  storyFilter: null,
   contacts: null,
   contactQuery: '',
   recording: null,

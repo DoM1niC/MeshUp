@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+9dfc8bce – nachgeladen */
+/*! MeshUp im Browser 0.1.0+dac70fc6 – nachgeladen */
 
 // ---- src/renderer/stickerpanel.js ----
 'use strict';
@@ -283,11 +283,14 @@ const MeshStickerPanel = (() => {
     return MeshEmoji.search(q, { limit: 24 }).map((x) => x.entry.emoji);
   }
 
-  /** Reiter „Sticker“ in panel (der Emoji-Auswahl) vor kinds (der Leiste Emoji | Sticker) zeigen. */
-  function mount(panel, kinds) {
+  /**
+   * Reiter „Sticker“ in panel (der Emoji-Auswahl) vor kinds (der Leiste Emoji | Sticker) zeigen. pick(sticker): statt zu
+   * senden wählen (Status-Editor) – dann ohne „Erstellen“.
+   */
+  function mount(panel, kinds, pick = null) {
     let view = panel.querySelector(':scope > .stk-view');
     if (!view) {
-      view = build();
+      view = build(pick);
       panel.insertBefore(view, kinds);
     } else {
       view.reload();
@@ -297,12 +300,14 @@ const MeshStickerPanel = (() => {
     view.querySelector('.stk-search')?.focus();
   }
 
-  function build() {
+  function build(pick = null) {
     const search = h('input', { class: 'ep-search stk-search', type: 'search', placeholder: t('sticker_search'), 'aria-label': t('sticker_search'), spellcheck: 'false', autocomplete: 'off' });
-    const create = h('button', { class: 'stk-create', title: t('sticker_create_title'), onclick: () => {
-      closeFloating();
-      MeshLazy.run('stickerEditor', () => MeshStickerEditor.open({}));
-    } }, icon('add'), h('span', {}, t('create')));
+    const create = pick
+      ? null
+      : h('button', { class: 'stk-create', title: t('sticker_create_title'), onclick: () => {
+          closeFloating();
+          MeshLazy.run('stickerEditor', () => MeshStickerEditor.open({}));
+        } }, icon('add'), h('span', {}, t('create')));
     const body = h('div', { class: 'stk-body', role: 'list' });
     const view = h('div', { class: 'stk-view' }, h('div', { class: 'ep-top' }, search, create), body);
     let data = null;
@@ -319,7 +324,7 @@ const MeshStickerPanel = (() => {
           list.map((s) => {
             const cell = h('button', { class: 'stk-cell', 'data-id': s.id, title: s.emoji || '', 'aria-label': s.emoji ? `${t('sticker')} ${s.emoji}` : t('sticker') });
             cellImage(cell, s);
-            cell.onclick = () => send(s);
+            cell.onclick = () => (pick ? pick(s) : send(s));
             cell.oncontextmenu = (e) => {
               e.preventDefault();
               cellMenu(s, cell, { x: e.clientX, y: e.clientY });
