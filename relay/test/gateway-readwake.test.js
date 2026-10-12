@@ -55,3 +55,14 @@ test('im Netz selbst gelesen weckt wie gespiegelt; Kontakte und Zustellungen nie
   assert.equal(sent.at(-1).forNet.reader, 'self');
   assert.equal(gw.wokeChats.has('!chat'), false);
 });
+
+test('ohne Lesebestätigungen (mirrorOnly): nichts ans Netz, aber an die anderen Geräte; Merkmal readmirror.v1', async (t) => {
+  const { gw, sent } = gateway(t);
+  const requests = [];
+  gw.bridgeRequest = (type, body) => requests.push({ type, body });
+  await gw.dispatch('A', { $type: 'net-read', chatId: '!chat', eventId: '$e', at: 5, mirrorOnly: true }, {});
+  assert.deepEqual(requests, [], 'keine Lesebestätigung ins Netz');
+  assert.equal(sent.at(-1).forNet.$type, 'net-rr');
+  assert.deepEqual(sent.at(-1).only, ['B']);
+  assert.ok(gw.netHello().features.includes('readmirror.v1'));
+});

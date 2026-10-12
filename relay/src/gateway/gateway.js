@@ -120,6 +120,11 @@ const WATCH_TTL_MS = 75 * 1000;
 /** So oft geht net.cmd presence für einen Chat erneut an die Bridge, solange jemand hinschaut. */
 const WATCH_REFRESH_MS = 30 * 1000;
 /** Den zuletzt gemeldeten Online-Status eines Kontakts so lange für ein Gerät, das den Chat neu öffnet. */
+/**
+ * Merkmale des Gateways selbst im NetHello (neben denen der Bridges): readmirror.v1 – „net-read“ mit mirrorOnly geht nur an
+ * die anderen eigenen Geräte (gelesen ohne Lesebestätigungen, Mehrgeräte).
+ */
+const GATEWAY_FEATURES = ['readmirror.v1'];
 const PRESENCE_CACHE_MS = 10 * 60 * 1000;
 const MAX_PRESENCE_CACHE = 2000;
 /**
@@ -693,6 +698,8 @@ class Gateway {
         features.push(f);
       }
     }
+    // Was das Gateway selbst kann (unabhängig von den Bridges).
+    for (const f of GATEWAY_FEATURES) if (!features.includes(f)) features.push(f);
     return {
       $type: 'net-hello',
       version: versions.join(' / '),
@@ -1137,7 +1144,8 @@ class Gateway {
         await this.netSend(sender, p, ctx);
         return 'ack';
       case 'net-read':
-        this.bridgeRequest('net.read', { chatId: p.chatId, eventId: p.eventId, at: p.at || this.now() });
+        // Ohne Lesebestätigungen (mirrorOnly, readmirror.v1): nur die anderen eigenen Geräte erfahren es, das Netz nicht.
+        if (!p.mirrorOnly) this.bridgeRequest('net.read', { chatId: p.chatId, eventId: p.eventId, at: p.at || this.now() });
         this.mirrorRead(sender, p.chatId, p.eventId, p.at || this.now());
         return 'ack';
       case 'net-login-start':

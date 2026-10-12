@@ -1614,9 +1614,12 @@ class Networks(
     suspend fun markRead(conv: ConversationEntity, unread: List<MessageEntity>, timeline: Timeline = Timeline.All) {
         if (unread.isEmpty()) return
         notifier.notifyConversation(conv.id)
-        if (!settings.settings.value.readReceipts) return
         val bridge = conv.bridgeKey ?: return
         val chat = conv.remoteChatId ?: return
+        // Ohne Lesebestätigungen erfährt das Netz nichts – die eigenen anderen Geräte schon (nur mit readmirror.v1, ein
+        // älteres Gateway gäbe es sonst doch als Lesebestätigung weiter).
+        val mirrorOnly = !settings.settings.value.readReceipts
+        if (mirrorOnly && net.bridge(bridge)?.let { READ_MIRROR in featuresOf(it) } != true) return
         val newest = when (timeline) {
             Timeline.Main -> listOfNotNull(net.newestIncomingInMain(conv.id))
             is Timeline.Thread -> listOfNotNull(net.newestIncomingInThread(conv.id, timeline.root))
@@ -1627,7 +1630,7 @@ class Networks(
             }
         }
         val now = System.currentTimeMillis()
-        for (m in newest.distinctBy { it.id }) send(bridge, Payload.NetRead(chat, m.id, now))
+        for (m in newest.distinctBy { it.id }) send(bridge, Payload.NetRead(chat, m.id, now, mirrorOnly = mirrorOnly))
     }
 
     /** „tippt …“ bzw. „nimmt auf …“ in einem Netz-Chat – nur über eine bestehende Verbindung zur Bridge. */
@@ -2604,6 +2607,9 @@ class Networks(
 
         /** Fehlercode der Bridge: Das Netz kann das nicht. */
         const val UNSUPPORTED = "unsupported"
+
+        /** Merkmal des Gateways: „gelesen“ nur an die eigenen Geräte spiegeln (NetRead.mirrorOnly). */
+        const val READ_MIRROR = "readmirror.v1"
 
         /** Feature des Bridge-Links für den Online-Status (1.4): NET_WATCH und NET_PRESENCE. */
         const val PRESENCE = "presence.v1"

@@ -968,10 +968,13 @@ sealed class Payload {
         val login: String? = null,
     ) : Payload()
 
-    /** Gerät → Bridge: gelesen bis [eventId]; das Gateway spiegelt es als [NetReceipt] an die anderen Geräte. */
+    /**
+     * Gerät → Bridge: gelesen bis [eventId]; das Gateway spiegelt es als [NetReceipt] an die anderen Geräte. [mirrorOnly]
+     * (nur mit dem Merkmal `readmirror.v1` des Gateways): ohne Lesebestätigung ins Netz, nur an die eigenen Geräte.
+     */
     @Serializable
     @SerialName("net-read")
-    data class NetRead(val chatId: String, val eventId: String, val at: Long = 0) : Payload()
+    data class NetRead(val chatId: String, val eventId: String, val at: Long = 0, val mirrorOnly: Boolean = false) : Payload()
 
     /**
      * Gerät → Bridge: Verwaltungsbefehl ([cmd] etwa contacts, resolve_identifier, create_dm, create_group, leave), [args]
