@@ -20,7 +20,7 @@
     <string name="settings_privacy">Privacy</string>
     <string name="settings_privacy_summary">Blocked contacts, disappearing messages</string>
     <string name="settings_linked_devices">Linked devices</string>
-    <string name="settings_linked_devices_summary">Use MeshUp on your computer</string>
+    <string name="settings_linked_devices_summary">Computers and more phones</string>
     <string name="settings_chats">Chats</string>
     <string name="settings_chats_summary">Input, media quality, chat backup</string>
     <string name="settings_appearance">Appearance</string>
@@ -252,11 +252,12 @@
         <item quantity="one">%1$d device linked</item>
         <item quantity="other">%1$d devices linked</item>
     </plurals>
-    <string name="settings_linked_intro">Use MeshUp on your computer — your chats stay on this phone.</string>
+    <string name="settings_linked_intro">Use MeshUp on your computer or on more phones and tablets with the same account.</string>
+    <string name="settings_linked_phone_hint">New phone: install MeshUp there, choose “Link to existing account” during setup and scan the QR code it shows with “Link a device”.</string>
     <string name="settings_linked_linking">Linking…</string>
     <string name="settings_linked_add">Link a device</string>
-    <string name="settings_linked_header">LINKED DEVICES</string>
-    <string name="settings_linked_tap_hint">Tap a device to rename it or log out.</string>
+    <string name="settings_linked_header">COMPUTERS</string>
+    <string name="settings_linked_tap_hint">On a computer, your chats stay on this phone. Tap a computer to rename it or log it out.</string>
     <string name="settings_linked_security_info">Linked devices can read all your chats and write in your name. The connection is end-to-end encrypted (Noise) and runs directly over your Wi-Fi or VPN – or, for MeshUp in the browser (meshup.3xd.eu/web), through a mesh node that only forwards encrypted data. You can rename or log out devices at any time.</string>
     <!-- %1$s = Name des Computers -->
     <string name="settings_linked_confirm_title">Link with “%1$s”?</string>

@@ -3,7 +3,9 @@
 Ein Konto auf mehreren Handys und Tablets: Jedes Gerät hat einen eigenen Schlüssel, Nachrichten und
 Anrufe kommen auf allen an. Das neue Gerät wählt in der Einrichtung „Mit bestehendem Konto verknüpfen“
 und zeigt einen QR-Code; das Hauptgerät scannt ihn unter Einstellungen → Verknüpfte Geräte → „Gerät
-hinzufügen“.
+hinzufügen“. Wie bei WhatsApp stehen Computer und Handys dort zusammen: „Handys und Tablets“ zeigt immer die eigenen
+Geräte (auch nur dieses als Hauptgerät), darunter „Computer“; ein Hinweis unter „Gerät hinzufügen“ sagt, wie ein neues
+Handy dazukommt.
 Zurück zur [README](../README.md); die übrige Technik steht unter
 [So funktioniert es](so-funktioniert-es.md).
 

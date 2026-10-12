@@ -20,7 +20,7 @@
     <string name="settings_privacy">Datenschutz</string>
     <string name="settings_privacy_summary">Blockierte Kontakte, selbstlöschende Nachrichten</string>
     <string name="settings_linked_devices">Verknüpfte Geräte</string>
-    <string name="settings_linked_devices_summary">MeshUp am Computer nutzen</string>
+    <string name="settings_linked_devices_summary">Computer und weitere Handys</string>
     <string name="settings_chats">Chats</string>
     <string name="settings_chats_summary">Eingabe, Medienqualität, Chat-Backup</string>
     <string name="settings_appearance">Darstellung</string>
@@ -252,11 +252,12 @@
         <item quantity="one">%1$d Gerät verknüpft</item>
         <item quantity="other">%1$d Geräte verknüpft</item>
     </plurals>
-    <string name="settings_linked_intro">Nutze MeshUp auf deinem Computer — die Chats bleiben auf diesem Handy.</string>
+    <string name="settings_linked_intro">Nutze MeshUp auf deinem Computer oder auf weiteren Handys und Tablets mit demselben Konto.</string>
+    <string name="settings_linked_phone_hint">Neues Handy: Dort MeshUp installieren, bei der Einrichtung „Mit bestehendem Konto verknüpfen“ wählen und den angezeigten QR-Code mit „Gerät hinzufügen“ scannen.</string>
     <string name="settings_linked_linking">Wird verknüpft …</string>
     <string name="settings_linked_add">Gerät hinzufügen</string>
-    <string name="settings_linked_header">VERKNÜPFTE GERÄTE</string>
-    <string name="settings_linked_tap_hint">Tippe auf ein Gerät, um es umzubenennen oder abzumelden.</string>
+    <string name="settings_linked_header">COMPUTER</string>
+    <string name="settings_linked_tap_hint">Am Computer bleiben die Chats auf diesem Handy. Tippe auf einen Computer, um ihn umzubenennen oder abzumelden.</string>
     <string name="settings_linked_security_info">Verknüpfte Geräte können alle deine Chats lesen und in deinem Namen schreiben. Die Verbindung ist Ende-zu-Ende-verschlüsselt (Noise) und läuft direkt über dein WLAN oder VPN – oder, für MeshUp im Browser (meshup.3xd.eu/web), über einen Mesh-Node, der nur verschlüsselte Daten weiterreicht. Du kannst die Geräte jederzeit umbenennen oder abmelden.</string>
     <!-- %1$s = Name des Computers -->
     <string name="settings_linked_confirm_title">Mit „%1$s“ verknüpfen?</string>

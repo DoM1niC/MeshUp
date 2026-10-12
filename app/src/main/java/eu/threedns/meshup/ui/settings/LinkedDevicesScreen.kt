@@ -237,10 +237,13 @@ fun LinkedDevicesScreen(pairUri: String?) {
                     .size(width = 230.dp, height = 140.dp),
             )
             Spacer(Modifier.height(20.dp))
+            // Computer und die anderen eigenen Handys und Tablets zusammen.
+            val ownDevices by remember { container.deviceLists.observe(container.local.accountId) }.collectAsStateWithLifecycle(emptyList())
+            val linked = devices.size + ownDevices.count { it.key != container.local.deviceId && !it.desktop }
             Text(
-                when (devices.size) {
+                when (linked) {
                     0 -> stringResource(R.string.settings_linked_none)
-                    else -> pluralStringResource(R.plurals.settings_linked_count, devices.size, devices.size)
+                    else -> pluralStringResource(R.plurals.settings_linked_count, linked, linked)
                 },
                 style = MaterialTheme.typography.bodyLarge,
             )
@@ -269,8 +272,18 @@ fun LinkedDevicesScreen(pairUri: String?) {
                     Text(stringResource(R.string.settings_linked_add), fontWeight = FontWeight.SemiBold)
                 }
             }
-            // Mehrgeräte: eigene Handys und Tablets (mit „Mehrgeräte (Vorschau)“ oder sobald es mehrere gibt).
-            AccountDevicesSection(snackbar)
+            // Neues Handy (Mehrgeräte): wie es geht – nur am Hauptgerät, das als einziges Geräte hinzufügt.
+            if (container.local.isPrimary) {
+                Text(
+                    stringResource(R.string.settings_linked_phone_hint),
+                    textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 32.dp, end = 32.dp, bottom = 8.dp),
+                )
+            }
+            // Mehrgeräte wie bei WhatsApp hier: eigene Handys und Tablets, immer (auch mit nur diesem Handy als Hauptgerät).
+            AccountDevicesSection(snackbar, always = true)
             if (devices.isNotEmpty()) {
                 SettingsGroup(stringResource(R.string.settings_linked_header), footer = stringResource(R.string.settings_linked_tap_hint)) {
                     devices.forEach { d ->

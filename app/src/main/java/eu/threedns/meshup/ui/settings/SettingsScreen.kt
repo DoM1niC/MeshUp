@@ -41,8 +41,8 @@ import androidx.compose.material.icons.outlined.Bluetooth
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudUpload
-import androidx.compose.material.icons.outlined.Computer
 import androidx.compose.material.icons.outlined.DataUsage
+import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
@@ -224,7 +224,8 @@ fun SettingsScreen() {
             SettingsGroup {
                 CategoryRow(Icons.Outlined.Key, stringResource(R.string.settings_account), stringResource(R.string.settings_account_summary), Hue.YELLOW) { nav.open(SettingsPage(SettingsPages.ACCOUNT)) }
                 CategoryRow(Icons.Outlined.Lock, stringResource(R.string.settings_privacy), stringResource(R.string.settings_privacy_summary), Hue.GREEN) { nav.open(Privacy) }
-                CategoryRow(Icons.Outlined.Computer, stringResource(R.string.settings_linked_devices), stringResource(R.string.settings_linked_devices_summary), Hue.BLUE) { nav.open(LinkedDevices()) }
+                // Wie bei WhatsApp: Computer und weitere Handys (Mehrgeräte) an einer Stelle.
+                CategoryRow(Icons.Outlined.Devices, stringResource(R.string.settings_linked_devices), stringResource(R.string.settings_linked_devices_summary), Hue.BLUE) { nav.open(LinkedDevices()) }
             }
             // Chatten
             SettingsGroup {

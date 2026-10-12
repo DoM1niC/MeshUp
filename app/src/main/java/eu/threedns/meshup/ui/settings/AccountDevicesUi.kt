@@ -124,16 +124,16 @@ fun startPhonePairing(container: AppContainer, code: PairCode, onNotPrimary: () 
 /**
  * Eigene Handys und Tablets unter Verknüpfte Geräte (Mehrgeräte): Name, Art, hinzugefügt am, zuletzt aktiv; antippen
  * zum Umbenennen (nur hier) und Entfernen (am Hauptgerät) bzw. Abmelden (dieses Zweitgerät). Erscheint, sobald das
- * Konto mehr als ein Gerät hat (bzw. auf einem Zweitgerät).
+ * Konto mehr als ein Gerät hat (bzw. auf einem Zweitgerät) – mit [always] auch mit nur diesem Handy (Seite „Mehrere Handys“).
  */
 @Composable
-fun AccountDevicesSection(snackbar: SnackbarHostState) {
+fun AccountDevicesSection(snackbar: SnackbarHostState, always: Boolean = false) {
     val container = LocalContainer.current
     val local = container.local
     val devices by remember { container.deviceLists.observe(local.accountId) }.collectAsStateWithLifecycle(emptyList())
     val notes by container.ownDeviceNotes.notes.collectAsStateWithLifecycle(emptyMap())
     val peers by container.engine.peers.collectAsStateWithLifecycle()
-    if (devices.size <= 1 && local.isPrimary) return
+    if (!always && devices.size <= 1 && local.isPrimary) return
     val scope = rememberCoroutineScope()
     var details by remember { mutableStateOf<String?>(null) }
     var rename by remember { mutableStateOf<String?>(null) }
@@ -154,7 +154,7 @@ fun AccountDevicesSection(snackbar: SnackbarHostState) {
         ?: ownName.takeIf { d.key == local.deviceId }
         ?: stringResource(R.string.devices_unnamed, d.key.take(8).uppercase())
 
-    SettingsGroup(stringResource(R.string.devices_section), footer = stringResource(R.string.devices_secondary_hint).takeIf { !local.isPrimary }) {
+    if (sorted.isNotEmpty()) SettingsGroup(stringResource(R.string.devices_section), footer = stringResource(R.string.devices_secondary_hint).takeIf { !local.isPrimary }) {
         sorted.forEach { d ->
             OwnDeviceRow(d, nameOf(d), notes[d.key], self = d.key == local.deviceId, online = d.key in connected) { details = d.key }
         }
