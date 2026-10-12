@@ -235,6 +235,19 @@ class IdentityStore(private val context: Context) : eu.threedns.meshup.devices.R
         @Volatile
         private var cachedKey: SecretKey? = null
         private val KEY_LOCK = Any()
+
+        /**
+         * Keystore-Schlüssel verwerfen – nur beim Zurücksetzen (devices.AccountReset), wenn alles damit Versiegelte schon
+         * beiseitegelegt ist und noch nichts ihn geladen hat. Der nächste Schlüssel entsteht neu wie nach einer Installation.
+         */
+        fun forgetKeystoreKey() {
+            if (Security.getProvider(KEYSTORE) == null) return
+            synchronized(KEY_LOCK) {
+                cachedKey = null
+                runCatching { KeyStore.getInstance(KEYSTORE).apply { load(null) }.deleteEntry(ALIAS) }
+                    .onFailure { Log.w(TAG, "Keystore-Schlüssel nicht gelöscht", it) }
+            }
+        }
     }
 }
 

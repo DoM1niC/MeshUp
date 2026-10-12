@@ -141,9 +141,12 @@ data object DiscoverySettings : NavKey
 @Serializable
 data class LinkedDevices(val pairUri: String? = null) : NavKey
 
-/** Einrichtung: dieses Gerät mit einem bestehenden Konto verknüpfen (Mehrgeräte) – QR-Code zeigen, Hauptgerät scannt. */
+/**
+ * Einrichtung: dieses Gerät mit einem bestehenden Konto verknüpfen (Mehrgeräte) – QR-Code zeigen, Hauptgerät scannt.
+ * [start]: gleich loslegen (Berechtigungen, dann der Code) – nach „Mit anderem Konto verknüpfen“ (devices.Relink).
+ */
 @Serializable
-data object LinkAccount : NavKey
+data class LinkAccount(val start: Boolean = false) : NavKey
 
 /**
  * „Verbundene Netze“ (Einstellungen → Erweitert): Bridges koppeln und ihre Logins verwalten (Plan „MeshUp-Bridges“ §5.6, §5.7);

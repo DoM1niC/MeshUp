@@ -139,8 +139,6 @@ fun AccountDevicesSection(snackbar: SnackbarHostState, always: Boolean = false) 
     var rename by remember { mutableStateOf<String?>(null) }
     var remove by remember { mutableStateOf<String?>(null) }
     var leave by remember { mutableStateOf(false) }
-    var leaving by remember { mutableStateOf(false) }
-    var leaveUnconfirmed by remember { mutableStateOf(false) }
     var makePrimary by remember { mutableStateOf<String?>(null) }
     val handoverPending by container.handover.pending.collectAsStateWithLifecycle()
     val connected = peers.map { it.key }.toSet()
@@ -257,41 +255,71 @@ fun AccountDevicesSection(snackbar: SnackbarHostState, always: Boolean = false) 
         )
     }
     if (leave) {
-        AlertDialog(
-            onDismissRequest = { if (!leaving) leave = false },
-            title = { Text(stringResource(R.string.devices_leave_title)) },
-            text = {
-                if (leaving) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                        Spacer(Modifier.width(12.dp))
-                        Text(stringResource(R.string.devices_leaving))
-                    }
-                } else {
-                    Text(stringResource(R.string.devices_leave_text))
-                }
-            },
-            confirmButton = {
-                TextButton(enabled = !leaving, onClick = {
-                    leaving = true
-                    scope.launch {
-                        val confirmed = container.pairing.leave()
-                        if (confirmed) container.pairing.resetAndRestart() else leaveUnconfirmed = true
-                    }
-                }) { Text(stringResource(R.string.devices_leave), color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = { if (!leaving) TextButton(onClick = { leave = false }) { Text(stringResource(R.string.settings_cancel)) } },
+        LeaveDialog(
+            title = stringResource(R.string.devices_leave_title),
+            text = stringResource(R.string.devices_leave_text),
+            confirm = stringResource(R.string.devices_leave),
+            onDismiss = { leave = false },
         )
     }
-    if (leaveUnconfirmed) {
+}
+
+/**
+ * Zweitgerät abmelden (Mehrgeräte): Bitte ans Hauptgerät, dann alle Kontodaten löschen und neu starten – auch wenn das
+ * Hauptgerät nicht antwortet (dann der Hinweis, es dort von Hand zu entfernen). Unter Verknüpfte Geräte („Abmelden“) und für
+ * „Mit anderem Konto verknüpfen“ ([link]: danach gleich der QR-Code). [guard] fragt vorher nach Fingerabdruck oder PIN.
+ */
+@Composable
+internal fun LeaveDialog(
+    title: String,
+    text: String,
+    confirm: String,
+    link: Boolean = false,
+    guard: (proceed: () -> Unit) -> Unit = { it() },
+    onDismiss: () -> Unit,
+) {
+    val container = LocalContainer.current
+    val scope = rememberCoroutineScope()
+    var leaving by remember { mutableStateOf(false) }
+    var unconfirmed by remember { mutableStateOf(false) }
+    if (unconfirmed) {
         // Gelöscht wird trotzdem – am Hauptgerät lässt sich das Gerät auch von Hand entfernen.
         AlertDialog(
             onDismissRequest = {},
             properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
             text = { Text(stringResource(R.string.devices_leave_unconfirmed)) },
-            confirmButton = { TextButton(onClick = { container.pairing.resetAndRestart() }) { Text(stringResource(R.string.devices_ok)) } },
+            confirmButton = { TextButton(onClick = { container.pairing.resetAndRestart(link) }) { Text(stringResource(R.string.devices_ok)) } },
         )
+        return
     }
+    AlertDialog(
+        onDismissRequest = { if (!leaving) onDismiss() },
+        properties = DialogProperties(dismissOnBackPress = !leaving, dismissOnClickOutside = !leaving),
+        title = { Text(title) },
+        text = {
+            if (leaving) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Text(stringResource(R.string.devices_leaving))
+                }
+            } else {
+                Text(text)
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !leaving, onClick = {
+                guard {
+                    leaving = true
+                    scope.launch {
+                        val confirmed = container.pairing.leave()
+                        if (confirmed) container.pairing.resetAndRestart(link) else unconfirmed = true
+                    }
+                }
+            }) { Text(confirm, color = MaterialTheme.colorScheme.error) }
+        },
+        dismissButton = { if (!leaving) TextButton(onClick = onDismiss) { Text(stringResource(R.string.settings_cancel)) } },
+    )
 }
 
 @Composable

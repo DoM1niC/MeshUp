@@ -88,6 +88,10 @@ class PushManager(
     @Volatile
     private var unifiedPushFailed = false
 
+    /** Das Konto wird gleich von diesem Gerät gelöscht ([retire]): nichts mehr anmelden, keine neue Adresse verteilen. */
+    @Volatile
+    private var retired = false
+
     /** Adresse ändern und Kontakten mitteilen – nacheinander, damit sich ntfy und FCM nicht überholen. */
     private val endpointLock = Mutex()
 
@@ -246,6 +250,7 @@ class PushManager(
      * beim Verteiler erneut anmelden (nicht direkt nach einem Fehlschlag, sonst ginge das endlos im Kreis).
      */
     fun sync(retryUnifiedPush: Boolean = true) {
+        if (retired) return
         val s = settings.settings.value
         if (!s.onboarded) return
         if (!s.pushEnabled) {
@@ -279,6 +284,17 @@ class PushManager(
                 replaceEndpoint(null)
             }
         }
+    }
+
+    /**
+     * Das Konto wird von diesem Gerät gelöscht (devices.AccountReset – abmelden, entfernt, „Mit anderem Konto verknüpfen“):
+     * beim Verteiler abmelden, damit die alte Adresse nicht mehr weckt, und ein FCM-Token löschen. Danach meldet sich nichts
+     * mehr neu an; das nächste Konto bekommt nach dem Neustart eine eigene Adresse.
+     */
+    suspend fun retire() {
+        retired = true
+        if (currentDistributor() != null) runCatching { UnifiedPush.unregister(app, INSTANCE) }.onFailure { Log.w(TAG, "Abmelden beim Verteiler", it) }
+        if (!fcm.stop()) Log.w(TAG, "FCM-Token beim Zurücksetzen nicht gelöscht")
     }
 
     /** Installierte Verteiler (Paketnamen), z. B. ntfy. */
@@ -377,6 +393,7 @@ class PushManager(
 
     /** Neues Token von FCM (auch nach einer Erneuerung durch Google). */
     fun onFcmToken(token: String) {
+        if (retired) return
         scope.launch {
             if (!fcmWanted()) {
                 // Ohne Einwilligung oder mit ntfy: kein Token behalten.
@@ -406,6 +423,7 @@ class PushManager(
     // ---------------------------------------------------------------- Ereignisse vom Verteiler (UnifiedPush)
 
     fun onNewEndpoint(url: String) {
+        if (retired) return
         val valid = validEndpoint(url)
         if (valid == null) {
             Log.w(TAG, "Push-Adresse ohne https wird nicht genutzt")
@@ -422,6 +440,7 @@ class PushManager(
     }
 
     fun onUnregistered() {
+        if (retired) return
         // Die Adresse des Verteilers gilt nicht mehr; eine FCM-Adresse bleibt.
         replaceEndpoint(null) { it != null && !fcm.isAddress(it) }
         if (!settings.settings.value.pushEnabled) {
@@ -433,6 +452,7 @@ class PushManager(
     }
 
     fun onRegistrationFailed(reason: String) {
+        if (retired) return
         Log.w(TAG, "Verteiler lehnt ab: $reason")
         unifiedPushFailed = true
         // Mit FCM als Ausweg weiter; sonst „fehlgeschlagen“ (erneut beim nächsten Öffnen oder per Tippen).

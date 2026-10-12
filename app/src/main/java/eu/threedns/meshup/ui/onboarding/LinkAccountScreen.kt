@@ -45,6 +45,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -79,7 +80,7 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun LinkAccountButton() {
     val nav = LocalNavigator.current
-    TextButton(onClick = { nav.open(LinkAccount) }) { Text(stringResource(R.string.onboarding_link_account)) }
+    TextButton(onClick = { nav.open(LinkAccount()) }) { Text(stringResource(R.string.onboarding_link_account)) }
 }
 
 /**
@@ -88,9 +89,10 @@ internal fun LinkAccountButton() {
  * fragen nach, dann kommen Profil, Konto-Einstellungen, Kontakte, Gruppen und Chats; danach startet die App neu und
  * läuft als Zweitgerät des Kontos. Reißt die Übertragung ab, bleibt der Code stehen und das Hauptgerät setzt fort; nach
  * einem Neustart zeigt „Fortsetzen“ denselben Code (Phase 5a). Die Seite verlassen unterbricht nur, „Abbrechen“ löscht.
+ * [start]: ohne die Erklärung gleich loslegen – nach „Mit anderem Konto verknüpfen“ hat die Rückfrage dort schon erklärt.
  */
 @Composable
-fun LinkAccountScreen() {
+fun LinkAccountScreen(start: Boolean = false) {
     val container = LocalContainer.current
     val nav = LocalNavigator.current
     val pairing = container.pairing
@@ -106,6 +108,14 @@ fun LinkAccountScreen() {
     }
     // Mit oder ohne Erlaubnis: über WLAN-Adressen im Code und den Mesh-Node klappt es auch so.
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { pairing.startLink() }
+    // Einmal (auch nicht nach dem Drehen oder Zurückkehren noch einmal): Berechtigungen, dann der Code.
+    var autoStarted by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(start) {
+        if (start && !autoStarted) {
+            autoStarted = true
+            if (pairing.linking.value == null) launcher.launch(permissions)
+        }
+    }
 
     fun leave() {
         pairing.dismiss()
@@ -170,7 +180,7 @@ fun LinkAccountScreen() {
                     }
                     // Widerrufener Schlüssel: Nur ein frischer hilft – die App setzt sich zurück und erzeugt ihn.
                     if (step.reason == PairProtocol.Reason.REVOKED) {
-                        OutlinedButton(onClick = { pairing.resetAndRestart() }, modifier = Modifier.padding(top = 8.dp)) { Text(stringResource(R.string.link_reset)) }
+                        OutlinedButton(onClick = { pairing.resetAndRestart(link = true) }, modifier = Modifier.padding(top = 8.dp)) { Text(stringResource(R.string.link_reset)) }
                     }
                 }
                 current.code == null -> Progress(stringResource(R.string.link_starting), null)

@@ -5,12 +5,14 @@ Anrufe kommen auf allen an. Das neue Gerät wählt in der Einrichtung „Mit bes
 und zeigt einen QR-Code; das Hauptgerät scannt ihn unter Einstellungen → Verknüpfte Geräte → „Gerät
 hinzufügen“. Wie bei WhatsApp stehen Computer und Handys dort zusammen: „Handys und Tablets“ zeigt immer die eigenen
 Geräte (auch nur dieses als Hauptgerät), darunter „Computer“; ein Hinweis unter „Gerät hinzufügen“ sagt, wie ein neues
-Handy dazukommt.
+Handy dazukommt. Läuft MeshUp auf dem neuen Handy schon mit einem eigenen Konto, geht es dort über Einstellungen →
+Konto → „Mit anderem Konto verknüpfen“ ([siehe unten](#handy-mit-eigenem-konto-hinzufügen)) – ohne App-Daten zu löschen
+oder neu zu installieren.
 Zurück zur [README](../README.md); die übrige Technik steht unter
 [So funktioniert es](so-funktioniert-es.md).
 
 **Inhalt:** [Konto und Geräteliste](#konto-und-geräteliste) · [Koppeln](#koppeln) ·
-[Lückenfüller](#lückenfüller) · [Nachrichten auf allen Geräten](#nachrichten-auf-allen-geräten) ·
+[Handy mit eigenem Konto hinzufügen](#handy-mit-eigenem-konto-hinzufügen) · [Lückenfüller](#lückenfüller) · [Nachrichten auf allen Geräten](#nachrichten-auf-allen-geräten) ·
 [Zustand abgleichen](#zustand-abgleichen-phase-4) ·
 [Gruppen, Pseudonyme und Broadcast-Listen](#gruppen-pseudonyme-und-broadcast-listen-phase-7) ·
 [Hauptgerät übertragen oder ersetzen](#hauptgerät-übertragen-oder-ersetzen) · [Backups](#backups) ·
@@ -48,6 +50,34 @@ angesehen“; Bilder klein im Inhalt, große und Videos holt das Gerät beim Gat
 
 Ein Vordergrunddienst („dataSync“) hält Koppeln, Nachladen und Abgleich auf beiden Seiten am Laufen,
 auch wenn die App im Hintergrund liegt.
+
+## Handy mit eigenem Konto hinzufügen
+
+Den QR-Code zum Verknüpfen zeigt nur ein Handy ohne Konto. Ist MeshUp dort schon mit einem eigenen Konto eingerichtet,
+führt Einstellungen → Konto → **„Mit anderem Konto verknüpfen“** hin: Das bisherige Konto verschwindet dabei von diesem
+Handy, danach startet die App neu und zeigt gleich den QR-Code, den das Hauptgerät des anderen Kontos unter Verknüpfte
+Geräte → „Gerät hinzufügen“ scannt. Vorher fragt die App je nach Lage nach (Regeln in `devices.Relink`):
+
+- **Einziges Gerät des Kontos** (Hauptgerät, höchstens Computer verknüpft): Warnung, dass Chats, Kontakte, Gruppen,
+  Einstellungen und Schlüssel gelöscht werden und das Konto ohne Backup verloren ist (Kontakte erreichen die alte
+  Kurz-ID nicht mehr); dazu der Stand des letzten Backups mit „Backup erstellen“, ggf. der Hinweis auf Computer und
+  verbundene Netze, ein Haken „Ich weiß, dass …“ und „Löschen und verknüpfen“.
+- **Zweitgerät:** dasselbe wie Verknüpfte Geräte → „Abmelden“ (Bitte ans Hauptgerät; antwortet es nicht, entfernt man
+  das Gerät dort von Hand) – „Abmelden und verknüpfen“. Auf den anderen Geräten bleibt alles.
+- **Ersetztes Hauptgerät** (ein anderes hat übernommen): nur löschen, das Konto läuft dort weiter.
+- **Hauptgerät mit weiteren Handys oder Tablets:** gesperrt – ohne Hauptgerät könnten sie keine Geräte mehr
+  hinzufügen oder entfernen. Erst unter Verknüpfte Geräte eines davon „Zum Hauptgerät machen“ (danach ist dieses Handy
+  Zweitgerät, siehe oben) oder die anderen entfernen.
+- Läuft gerade eine Kopplung, eine Übertragung des Hauptgeräts oder ein Backup, heißt es erst warten.
+
+Bestätigt wird mit Fingerabdruck, Gesicht oder PIN, sofern das Handy eine Displaysperre hat (auch ohne App-Sperre).
+Gelöscht wird wie beim Abmelden (`AccountReset`): erst vormerken, dann beim Push-Verteiler abmelden bzw. ein FCM-Token
+löschen, Benachrichtigungen, geplante Jobs (automatisches Backup, Netzprüfung), die Freigabe des Backup-Ordners und die
+Chat-Shortcuts entfernen; beim nächsten Start, bevor irgendetwas sie öffnet, Datenbank (samt eigener Geräteliste),
+Dateien, Einstellungen, Teilstände, Cache und WebView-Daten beiseitelegen und im Hintergrund löschen und den
+Keystore-Schlüssel verwerfen, mit dem Kontoschlüssel und Pseudonyme versiegelt waren. Danach entsteht ein frischer
+Schlüssel wie nach einer Neuinstallation; die Einrichtung beginnt gleich mit „Mit bestehendem Konto verknüpfen“, zurück
+geht es zur Begrüßung. Dasselbe Gründliche gilt jetzt auch beim Abmelden, Entfernen und für ein ersetztes Hauptgerät.
 
 ## Lückenfüller
 

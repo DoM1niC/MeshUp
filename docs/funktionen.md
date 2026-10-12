@@ -3,7 +3,8 @@
 Was MeshUp kann, Bereich für Bereich – die Kurzfassung steht in der [README](../README.md). Wie es
 technisch funktioniert, beschreibt [So funktioniert es](so-funktioniert-es.md); wie MeshUp im
 Hintergrund erreichbar bleibt, steht unter [Push und Hintergrund](push-und-hintergrund.md), ein Konto
-auf mehreren Geräten unter [Mehrere Geräte](mehrgeraete.md).
+auf mehreren Geräten unter [Mehrere Geräte](mehrgeraete.md) – auch wie ein Handy dazukommt, auf dem MeshUp schon mit
+eigenem Konto läuft (Einstellungen → Konto → „Mit anderem Konto verknüpfen“).
 
 Serverloser Peer-to-Peer-Messenger für Android im Stil von WhatsApp (Akzentfarbe: 3DNS-Blau).
 Kein Server, kein Konto, keine Telefonnummer nötig: Geräte finden sich über WLAN und Bluetooth LE,
@@ -835,6 +836,10 @@ Zu finden unter Einstellungen > Chats > Chat-Backup.
   Einstellungen (mit Warnung): Passwort prüfen, entschlüsseln, Datenbank, Dateien und Schlüssel
   in einem Schritt tauschen, neu starten – danach gleiche Kurz-ID, gleiche Kontakte und Chats.
   „Konto übertragen“ erzeugt Dateien im selben Format
+- **Vor „Mit anderem Konto verknüpfen“** (Einstellungen → Konto: dieses Handy wird weiteres Gerät eines anderen
+  Kontos, das bisherige verschwindet von hier) zeigt die Rückfrage den Stand des letzten Backups mit „Backup
+  erstellen“ – ist dieses Handy das einzige Gerät des Kontos, ist es ohne Backup danach verloren
+  ([Details](mehrgeraete.md#handy-mit-eigenem-konto-hinzufügen))
 
 ## Speicher verwalten
 

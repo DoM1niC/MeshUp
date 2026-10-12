@@ -349,6 +349,8 @@ private fun AccountPage(snackbar: SnackbarHostState) {
             }
         }
     }
+    // Mehrgeräte: dieses Handy einem anderen Konto anschließen – ersetzt das Konto hier (devices.Relink, RelinkUi).
+    SettingsGroup { RelinkRow() }
 }
 
 @Composable

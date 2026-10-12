@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Mehrgeräte: „Mit anderem Konto verknüpfen“ (Einstellungen → Konto), devices.Relink -->
+    <string name="relink_row">Mit anderem Konto verknüpfen</string>
+    <string name="relink_row_summary">Dieses Handy als weiteres Gerät eines anderen Kontos – ersetzt das Konto hier</string>
+    <string name="relink_title">Mit anderem Konto verknüpfen?</string>
+    <string name="relink_alone_text">Dein Konto „%1$s“ wird von diesem Handy gelöscht – Chats, Kontakte, Gruppen, Einstellungen und Schlüssel. Danach zeigt das Handy einen QR-Code, den du am Hauptgerät des anderen Kontos unter Verknüpfte Geräte → „Gerät hinzufügen“ scannst.</string>
+    <string name="relink_alone_warning">Dieses Handy ist das einzige Gerät deines Kontos. Ohne Backup ist es danach verloren, und unter deiner bisherigen Kurz-ID erreicht dich niemand mehr.</string>
+    <string name="relink_desktops">Verknüpfte Computer verlieren die Verbindung.</string>
+    <string name="relink_networks">Verbundene Netze wie WhatsApp bleiben beim Gateway angemeldet – brauchst du sie nicht mehr, melde sie vorher unter Verbundene Netze ab.</string>
+    <string name="relink_backup_last">Letztes Backup: %1$s</string>
+    <string name="relink_backup_action">Backup erstellen</string>
+    <string name="relink_backup_running">Gerade läuft ein Backup – warte, bis es fertig ist.</string>
+    <string name="relink_understood">Ich weiß, dass mein Konto von diesem Handy gelöscht wird.</string>
+    <string name="relink_confirm">Löschen und verknüpfen</string>
+    <string name="relink_replaced_text">Ein anderes Gerät ist jetzt Hauptgerät deines Kontos – dort geht es weiter. Die Daten auf diesem Handy werden gelöscht, danach zeigt es einen QR-Code, den du am Hauptgerät des anderen Kontos unter Verknüpfte Geräte → „Gerät hinzufügen“ scannst.</string>
+    <string name="relink_secondary_text">Dieses Handy ist ein weiteres Gerät deines Kontos „%1$s“. Es meldet sich dafür beim Hauptgerät ab – wie unter Verknüpfte Geräte → Abmelden – und Chats, Kontakte und Einstellungen werden von diesem Handy gelöscht. Auf deinen anderen Geräten bleibt alles erhalten.\n\nDanach zeigt das Handy einen QR-Code, den du am Hauptgerät des anderen Kontos unter Verknüpfte Geräte → „Gerät hinzufügen“ scannst.</string>
+    <string name="relink_secondary_confirm">Abmelden und verknüpfen</string>
+    <string name="relink_devices_title">Erst Hauptgerät übertragen</string>
+    <string name="relink_devices_text">Dieses Handy ist das Hauptgerät deines Kontos „%1$s“, und es gehören noch weitere Handys dazu. Ohne Hauptgerät könnten sie keine Geräte mehr hinzufügen oder entfernen.\n\nTippe unter Verknüpfte Geräte auf eines davon und wähle „Zum Hauptgerät machen“ – oder entferne die anderen Handys dort. Danach kannst du dieses Handy mit einem anderen Konto verknüpfen.</string>
+    <string name="relink_busy_title">Gerade nicht möglich</string>
+    <string name="relink_busy_text">Unter Verknüpfte Geräte läuft gerade eine Kopplung oder die Übertragung des Hauptgeräts. Schließ sie erst ab oder brich sie ab.</string>
+    <string name="relink_open_devices">Verknüpfte Geräte</string>
+    <string name="relink_lock_title">Konto von diesem Handy löschen</string>
+    <string name="relink_resetting">Konto wird von diesem Handy gelöscht …</string>
+</resources>

@@ -1,6 +1,5 @@
 package eu.threedns.meshup.devices
 
-import android.app.NotificationManager
 import android.content.pm.ApplicationInfo
 import android.os.Build
 import android.provider.Settings
@@ -805,12 +804,25 @@ class PairingManager(private val c: AppContainer) : PairingHandler {
         return withTimeoutOrNull(LEAVE_TIMEOUT_MS) { c.deviceLists.delivered.first { it in ids } } != null
     }
 
-    /** Alle Kontodaten dieses Geräts löschen und neu einrichten (abgemeldet oder entfernt). */
-    fun resetAndRestart() {
+    @Volatile
+    private var resetting = false
+
+    /**
+     * Alle Kontodaten dieses Geräts löschen und neu einrichten (abgemeldet, entfernt, ersetzt oder „Mit anderem Konto
+     * verknüpfen“) – so gründlich wie eine Neuinstallation: Vorgemerkt wird zuerst (bricht danach etwas ab, setzt der nächste
+     * Start trotzdem zurück), dann Push-Anmeldung aufheben (höchstens [RESET_PUSH_MS]) und was sonst außerhalb des
+     * App-Ordners liegt ([AccountReset.releaseSystemState]), dann Neustart. [link]: danach gleich der QR-Code zum Verknüpfen.
+     */
+    fun resetAndRestart(link: Boolean = false) {
+        if (resetting) return
+        resetting = true
+        AccountReset.schedule(c.app, link)
         stopForRestart()
-        runCatching { c.app.getSystemService(NotificationManager::class.java)?.cancelAll() }
-        AccountReset.schedule(c.app)
-        RestartActivity.restart(c.app)
+        scope.launch {
+            withTimeoutOrNull(RESET_PUSH_MS) { runCatching { c.push.retire() }.onFailure { Log.w(TAG, "Push beim Zurücksetzen", it) } }
+            AccountReset.releaseSystemState(c.app)
+            RestartActivity.restart(c.app)
+        }
     }
 
     companion object {
@@ -824,6 +836,9 @@ class PairingManager(private val c: AppContainer) : PairingHandler {
         private const val RELAY_RETRY_MS = 5_000L
         private const val LINK_GRACE_MS = 8_000L
         private const val LEAVE_TIMEOUT_MS = 12_000L
+
+        /** So lange darf das Abmelden beim Push-Verteiler bzw. bei FCM vor dem Zurücksetzen dauern. */
+        private const val RESET_PUSH_MS = 4_000L
         private const val SPACE_RESERVE = 64L * 1024 * 1024
 
         /** So lange verbindet das Hauptgerät nach einem Abbruch von selbst neu (je Fortschritt neu). */

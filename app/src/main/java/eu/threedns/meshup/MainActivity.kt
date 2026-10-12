@@ -153,6 +153,9 @@ class MainActivity : ComponentActivity() {
             return
         }
         if (savedInstanceState == null && !sharing) handle(intent)
+        // „Mit anderem Konto verknüpfen“: Nach dem Zurücksetzen beginnt die Einrichtung gleich mit dem QR-Code (einmal).
+        val linkNext = savedInstanceState == null && eu.threedns.meshup.devices.AccountReset.takeLinkRequest(this) &&
+            !container.settings.settings.value.onboarded
         setContent {
             val settings by container.settings.settings.collectAsStateWithLifecycle()
             val locked by container.appLock.locked.collectAsStateWithLifecycle()
@@ -170,6 +173,7 @@ class MainActivity : ComponentActivity() {
                             events = events,
                             onboardingStep = if (restored) 2 else 0,
                             start = shareStart ?: Home,
+                            startLink = linkNext && !restored,
                             onExit = { finish() },
                         )
                     }
@@ -329,11 +333,25 @@ class MainActivity : ComponentActivity() {
 
 /**
  * [start] ist der unterste Eintrag: die Startseite oder – beim Teilen aus einer anderen App – die
- * Zielauswahl. [onExit] schließt die Activity, wenn von dort zurückgegangen wird.
+ * Zielauswahl. [onExit] schließt die Activity, wenn von dort zurückgegangen wird. [startLink]: Einrichtung gleich mit
+ * „Mit bestehendem Konto verknüpfen“ (nach „Mit anderem Konto verknüpfen“) – zurück geht es zur Begrüßung.
  */
 @Composable
-private fun AppRoot(startOnboarding: Boolean, events: Channel<AppEvent>, onboardingStep: Int = 0, start: NavKey = Home, onExit: () -> Unit = {}) {
-    val backStack = rememberNavBackStack(if (startOnboarding) Onboarding else start)
+private fun AppRoot(
+    startOnboarding: Boolean,
+    events: Channel<AppEvent>,
+    onboardingStep: Int = 0,
+    start: NavKey = Home,
+    startLink: Boolean = false,
+    onExit: () -> Unit = {},
+) {
+    // Nur der erste Aufruf zählt (wie bisher): Ändert sich danach etwa „eingerichtet“, bleibt der Stapel, wie er ist.
+    val initial = when {
+        startOnboarding && startLink -> arrayOf<NavKey>(Onboarding, eu.threedns.meshup.ui.nav.LinkAccount(start = true))
+        startOnboarding -> arrayOf<NavKey>(Onboarding)
+        else -> arrayOf<NavKey>(start)
+    }
+    val backStack = rememberNavBackStack(*initial)
     val navigator = remember(backStack) { Navigator(backStack, onExit) }
     var pendingCard by remember { mutableStateOf<AppEvent.ContactLink?>(null) }
     var pendingInvite by remember { mutableStateOf<GroupInvite?>(null) }
@@ -456,7 +474,7 @@ private fun AppRoot(startOnboarding: Boolean, events: Channel<AppEvent>, onboard
                     entry<eu.threedns.meshup.ui.nav.NetLogin> { eu.threedns.meshup.ui.networks.NetLoginScreen(it.bridgeKey, it.network, it.flow, it.override) }
                     entry<eu.threedns.meshup.ui.nav.NetInfo> { eu.threedns.meshup.ui.chatlock.ChatLockGate(it.id) { eu.threedns.meshup.ui.networks.NetInfoScreen(it.id) } }
                     entry<eu.threedns.meshup.ui.nav.NetAddMembers> { eu.threedns.meshup.ui.chatlock.ChatLockGate(it.chatId) { eu.threedns.meshup.ui.networks.NetAddMembersScreen(it.chatId) } }
-                    entry<eu.threedns.meshup.ui.nav.LinkAccount> { eu.threedns.meshup.ui.onboarding.LinkAccountScreen() }
+                    entry<eu.threedns.meshup.ui.nav.LinkAccount> { eu.threedns.meshup.ui.onboarding.LinkAccountScreen(it.start) }
                     entry<eu.threedns.meshup.ui.nav.AccountTransfer> { eu.threedns.meshup.ui.settings.AccountTransferScreen(it.restoreOnly) }
                     entry<eu.threedns.meshup.ui.nav.Backup> { eu.threedns.meshup.ui.settings.BackupScreen(it.restoreOnly) }
                     entry<SendLocation> { eu.threedns.meshup.ui.chatlock.ChatLockGate(it.conversationId) { SendLocationScreen(it.conversationId, it.thread) } }

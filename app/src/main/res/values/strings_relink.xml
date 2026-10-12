@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Mehrgeräte: „Mit anderem Konto verknüpfen“ (Einstellungen → Konto), devices.Relink -->
+    <string name="relink_row">Link to another account</string>
+    <string name="relink_row_summary">Use this phone as another device of a different account – replaces the account here</string>
+    <string name="relink_title">Link to another account?</string>
+    <string name="relink_alone_text">Your account “%1$s” is deleted from this phone – chats, contacts, groups, settings and keys. Afterwards the phone shows a QR code that you scan on the primary device of the other account under Linked devices → “Add device”.</string>
+    <string name="relink_alone_warning">This phone is the only device of your account. Without a backup it is lost afterwards, and nobody can reach you under your previous short ID anymore.</string>
+    <string name="relink_desktops">Linked computers lose their connection.</string>
+    <string name="relink_networks">Connected networks such as WhatsApp stay logged in at the gateway – if you no longer need them, log them out under Connected networks first.</string>
+    <string name="relink_backup_last">Last backup: %1$s</string>
+    <string name="relink_backup_action">Create backup</string>
+    <string name="relink_backup_running">A backup is running right now – wait until it has finished.</string>
+    <string name="relink_understood">I understand that my account will be deleted from this phone.</string>
+    <string name="relink_confirm">Delete and link</string>
+    <string name="relink_replaced_text">Another device is now the primary device of your account – it carries on there. The data on this phone is deleted, then it shows a QR code that you scan on the primary device of the other account under Linked devices → “Add device”.</string>
+    <string name="relink_secondary_text">This phone is another device of your account “%1$s”. For this it logs out at the primary device – like Linked devices → Log out – and chats, contacts and settings are deleted from this phone. Everything stays on your other devices.\n\nAfterwards the phone shows a QR code that you scan on the primary device of the other account under Linked devices → “Add device”.</string>
+    <string name="relink_secondary_confirm">Log out and link</string>
+    <string name="relink_devices_title">Transfer the primary device first</string>
+    <string name="relink_devices_text">This phone is the primary device of your account “%1$s”, and further phones belong to it. Without a primary device they could no longer add or remove devices.\n\nUnder Linked devices, tap one of them and choose “Make primary device” – or remove the other phones there. Then you can link this phone to another account.</string>
+    <string name="relink_busy_title">Not possible right now</string>
+    <string name="relink_busy_text">A pairing or the transfer of the primary device is in progress under Linked devices. Finish or cancel it first.</string>
+    <string name="relink_open_devices">Linked devices</string>
+    <string name="relink_lock_title">Delete account from this phone</string>
+    <string name="relink_resetting">Deleting account from this phone …</string>
+</resources>

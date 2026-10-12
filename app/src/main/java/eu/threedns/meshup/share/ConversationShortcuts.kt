@@ -438,5 +438,18 @@ class ConversationShortcuts(
 
         /** Chat zu einer Shortcut-ID (z. B. aus Direct Share); null, wenn es keiner von uns ist. */
         fun conversationOf(shortcutId: String): String? = shortcutId.takeIf { it.startsWith(PREFIX) }?.removePrefix(PREFIX)?.takeIf { it.isNotEmpty() }
+
+        /**
+         * Konto wird zurückgesetzt (devices.AccountReset): alle Chat-Shortcuts mit Namen und Bildern der Kontakte weg aus
+         * Launcher, Teilen-Menü und Zwischenspeicher; angeheftete lassen sich nicht entfernen und werden deaktiviert.
+         */
+        fun removeAll(context: Context) {
+            val ours = ShortcutManagerCompat.getShortcuts(context, ALL_FLAGS).filter { it.id.startsWith(PREFIX) }
+            if (ours.isEmpty()) return
+            val ids = ours.map { it.id }.distinct()
+            ShortcutManagerCompat.removeLongLivedShortcuts(context, ids)
+            val pinned = ours.filter { it.isPinned }.map { it.id }.distinct()
+            if (pinned.isNotEmpty()) ShortcutManagerCompat.disableShortcuts(context, pinned, Strings.get(R.string.share_shortcut_chat_deleted))
+        }
     }
 }
