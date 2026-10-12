@@ -61,8 +61,11 @@ import eu.threedns.meshup.ui.nav.LocalContainer
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
-/** Ein Netz einer gekoppelten Bridge mit verbundenem Login – dort lässt sich ein neuer Chat beginnen. */
-data class NetTarget(val bridgeKey: String, val network: String, val name: String)
+/**
+ * Ein Netz einer gekoppelten Bridge mit verbundenem Login. [newChat]: Dort lässt sich ein neuer Chat beginnen – über die
+ * Kontaktliste, per Telefonnummer oder per Kennung (Networks.newChatPossible); sonst zeigt „Neuer Chat“ das Netz nicht.
+ */
+data class NetTarget(val bridgeKey: String, val network: String, val name: String, val newChat: Boolean = true)
 
 /** Zustand des Abschnitts „über …“ in „Neuer Chat“: Kontaktliste der Bridge, Laden, Fehler, „per Telefonnummer“. */
 class NetNewChatUi(
@@ -83,6 +86,8 @@ class NetNewChatUi(
     val onId: () -> Unit = {},
     /** Zeile wird gezeigt: fehlendes Profilbild holen (Networks.ensureShownAvatar). */
     val onShown: (Networks.NetContact) -> Unit = {},
+    /** Lässt sich hier überhaupt ein Chat beginnen (Kontaktliste, Nummer oder Kennung)? Sonst zeigt „Neuer Chat“ das Netz nicht. */
+    val offers: Boolean = true,
 )
 
 /**
@@ -97,10 +102,17 @@ fun rememberNetTargets(): List<NetTarget> {
     val logins by remember { container.db.net().observeLogins() }.collectAsStateWithLifecycle(emptyList())
     val names by container.networks.networkNames.collectAsStateWithLifecycle()
     return remember(bridges, logins, names) {
-        val paired = bridges.filter { it.pairedAt > 0 }.map { it.key }.toSet()
+        val paired = bridges.filter { it.pairedAt > 0 }.associateBy { it.key }
         logins.filter { it.bridgeKey in paired && it.state == "CONNECTED" }
             .distinctBy { it.bridgeKey to it.network }
-            .map { l -> NetTarget(l.bridgeKey, l.network, names[l.network]?.takeIf { it.isNotBlank() } ?: l.network.replaceFirstChar { it.titlecase() }) }
+            .map { l ->
+                NetTarget(
+                    l.bridgeKey,
+                    l.network,
+                    names[l.network]?.takeIf { it.isNotBlank() } ?: l.network.replaceFirstChar { it.titlecase() },
+                    newChat = container.networks.newChatPossible(paired.getValue(l.bridgeKey), l.network),
+                )
+            }
             .sortedBy { it.name.lowercase() }
     }
 }
@@ -119,16 +131,25 @@ fun rememberNetNewChat(target: NetTarget?, onChat: (String) -> Unit, onError: (S
     var contacts by remember { mutableStateOf<List<Networks.NetContact>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    // Die Bridge hat für dieses Netz keine Kontaktliste („unsupported“, ältere Bridges ohne caps.contacts).
+    var noList by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf<String?>(null) }
     var phoneDialog by remember { mutableStateOf(false) }
     var idDialog by remember { mutableStateOf(false) }
-    LaunchedEffect(target?.bridgeKey, target?.network) {
+    val bridge = remember(target, bridges) { target?.let { t -> bridges.firstOrNull { it.key == t.bridgeKey } } }
+    // Erst fragen, wenn die Bridge bekannt ist – ohne Kontaktliste laut ihren Fähigkeiten gar nicht.
+    val listed = if (target != null && bridge != null) networks.contactList(bridge, target.network) else null
+    LaunchedEffect(target?.bridgeKey, target?.network, listed) {
         val t = target ?: return@LaunchedEffect
+        if (listed != true) {
+            noList = listed == false
+            return@LaunchedEffect
+        }
         loading = true
         error = null
         networks.contacts(t.bridgeKey, t.network)
             .onSuccess { contacts = it }
-            .onFailure { error = it.message }
+            .onFailure { e -> if ((e as? Networks.CommandFailed)?.unsupported == true) noList = true else error = e.message }
         loading = false
     }
     val extFlow = remember(target?.bridgeKey) { target?.let { container.db.net().observeExtContacts(it.bridgeKey) } ?: flowOf(emptyList()) }
@@ -138,7 +159,6 @@ fun rememberNetNewChat(target: NetTarget?, onChat: (String) -> Unit, onError: (S
         val t = target ?: return@remember false
         bridges.firstOrNull { it.key == t.bridgeKey }?.let { networks.phoneLookup(it, t.network, ext) } ?: false
     }
-    val bridge = remember(target, bridges) { target?.let { t -> bridges.firstOrNull { it.key == t.bridgeKey } } }
     val id = target != null && bridge != null && networks.idLookup(bridge, target.network)
     val idHint = if (target != null && bridge != null) networks.idHint(bridge, target.network) else null
 
@@ -224,6 +244,7 @@ fun rememberNetNewChat(target: NetTarget?, onChat: (String) -> Unit, onError: (S
         target, contacts, loading, error, avatars, busy, { c -> open(c.identifier, c.name, c.id) }, { phoneDialog = true }, phone, id, idHint,
         onId = { idDialog = true },
         onShown = { c -> avatars[c.id]?.let { networks.ensureShownAvatar(it) } },
+        offers = !noList || phone || id,
     )
 }
 

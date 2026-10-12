@@ -111,6 +111,21 @@ class NetCapsTest {
     }
 
     @Test
+    fun presenceOfAllContactsAndContactList() {
+        // Steam meldet den Stand aller Freunde laufend; Discord und LinkedIn haben keine Kontaktliste.
+        val steam = """{"cards":false,"lookupPhone":false,"presence":true,"presenceAll":true,"lookupId":true}"""
+        val dc = """{"cards":false,"lookupPhone":false,"presence":false,"contacts":false}"""
+        val wa = """{"disappearingMessages":true,"ffmpeg":true}"""
+        assertTrue(NetCaps.presenceAll(steam))
+        assertFalse("ohne Angabe wie WhatsApp: nur Chats, in die jemand schaut", NetCaps.presenceAll(wa))
+        assertFalse(NetCaps.presenceAll(null))
+        assertFalse(NetCaps.contacts(dc))
+        assertTrue("ohne Angabe gibt es eine Kontaktliste", NetCaps.contacts(wa))
+        assertTrue(NetCaps.contacts(steam))
+        assertTrue(NetCaps.contacts(null))
+    }
+
+    @Test
     fun phoneNumbersOnlyWhereTheNetworkHasThem() {
         // Ohne Angabe der Bridge geschätzt: Anmeldung per Nummer (WhatsApp „phone“) oder Kontakte mit tel:-Kennung.
         assertTrue(Networks.phoneNetwork(listOf("qr", "phone"), emptyList()))

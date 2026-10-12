@@ -64,8 +64,12 @@ object NetPresenceRules {
         }
     }
 
-    /** Punkt „online“ am Profilbild (Chatliste): nur, was auch der Kopf des Chats als „online“ zeigte, und nur bei Austausch. */
-    fun isOnline(p: NetPresenceView?, s: AppSettings): Boolean = p?.online == true && allowed(s) && line(p, 0, s) is Line.Online
+    /**
+     * Punkt „online“ am Profilbild (Chatliste): nur, was auch der Kopf des Chats als „online“ zeigte, und nur bei Austausch –
+     * nicht bei „abwesend“ (Steam: weg vom Rechner), es sei denn, der Kontakt spielt gerade.
+     */
+    fun isOnline(p: NetPresenceView?, s: AppSettings): Boolean =
+        p?.online == true && allowed(s) && (p.status != "away" || p.activity != null) && line(p, 0, s) is Line.Online
 
     /**
      * Abgleich „schaut hin“: Welche Chats neu zu melden ([Plan.start]) und welche abzumelden sind ([Plan.stop]) – ein Chat,

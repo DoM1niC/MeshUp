@@ -223,6 +223,15 @@ data class NetCaps(
         fun presence(networkCaps: String?): Boolean = flag(networkCaps, "presence") ?: true
 
         /**
+         * Meldet das Netz den Online-Status aller Kontakte laufend, nicht nur der Chats, in die jemand schaut (NetNetwork.caps
+         * „presenceAll“, etwa Steam)? Dann bleibt er nach dem Verlassen eines Chats stehen. Ohne Angabe nicht (WhatsApp).
+         */
+        fun presenceAll(networkCaps: String?): Boolean = flag(networkCaps, "presenceAll") ?: false
+
+        /** Hat das Netz eine Kontaktliste (NetNetwork.caps „contacts“, NetCommand „contacts“)? Ohne Angabe ja. */
+        fun contacts(networkCaps: String?): Boolean = flag(networkCaps, "contacts") ?: true
+
+        /**
          * Lässt sich ein neuer Chat per Kennung im Netz beginnen, etwa per Matrix-ID (NetNetwork.caps „lookupId“)? Die
          * Kennung geht unverändert an create_dm. Ohne Angabe nicht – bisher kannte kein Netz das.
          */

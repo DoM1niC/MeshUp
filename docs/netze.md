@@ -121,7 +121,10 @@ einem Tablet oder am Computer zeigen. Verlassen der Seite bricht den Vorgang ab
   Frame `NET_PRESENCE` (0x33) nur an verbundene Geräte – er weckt nie und wird nicht aufgehoben. WhatsApp schickt ihn
   nur, wenn der Kontakt „zuletzt online/online“ freigibt und man es selbst auch tut. Schalter unter Verbundene Netze:
   „Online-Status austauschen“ (Standard an, je Gerät); wer in MeshUp „zuletzt online“ niemandem und „online“ nur
-  denselben zeigt, tauscht ihn auch mit WhatsApp nicht aus.
+  denselben zeigt, tauscht ihn auch mit WhatsApp nicht aus. Nach dem Verlassen eines Chats gilt ein „online“ als
+  „zuletzt online“ (ohne Abo käme kein „offline“ mehr) – außer in Netzen, die den Stand aller Kontakte laufend melden
+  (NetHello-Caps `presenceAll`, etwa Steam): Dort bleibt er stehen. Steam zeigt dazu „spielt …“, „abwesend“ bzw.
+  „beschäftigt“; „abwesend“ (ohne laufendes Spiel) bekommt in der Chatliste keinen Online-Punkt.
 - **Linkvorschau** (Bridge-Link 1.7, `preview.v1`): Wie bei WhatsApp erzeugt der Absender die Vorschau. Eigene
   Nachrichten nehmen die Vorschau aus dem Eingabefeld mit; ist sie noch nicht fertig (schnell gesendet, vom Computer,
   aus der Benachrichtigung), lädt die App sie vor dem Senden – die Nachricht steht so lange mit Uhr da, höchstens
@@ -281,7 +284,9 @@ Bridge-Link 1.3 (Feature `rich.v1`, P7). Was die App aus einem Netz bekommt, sie
   bzw. „per Matrix-ID“ (`create_dm`), Favoriten des Netzes und die Kontaktliste der Bridge (`contacts`) im Gruppenstil, ab
   20 Kontakten nach Anfangsbuchstaben gegliedert (Umlaute beim Grundbuchstaben, Ziffern und Emojis unter „#“ am Ende,
   `ui/contacts/ContactLetters.kt`), mit Schnellscroller (Griff rechts, Buchstabenblase beim Ziehen). Unter dem Namen steht
-  die Nummer bzw. Matrix-ID; fehlende Profilbilder kommen, sobald die Zeile zu sehen ist. Beim Anrufen dasselbe mit den
+  die Nummer bzw. Matrix-ID; fehlende Profilbilder kommen, sobald die Zeile zu sehen ist. Netze, in denen sich so kein
+  Chat beginnen lässt – ohne Kontaktliste (NetHello-Caps `contacts: false` bzw. `contacts` antwortet „unsupported“), ohne
+  Telefonnummer und ohne Kennung, etwa Discord und LinkedIn –, bekommen keinen Chip. Beim Anrufen dasselbe mit den
   anrufbaren Netz-Chats. Der Chat steht sofort da, `NetChat` ergänzt ihn. **Am Computer und im Browser** dieselbe Leiste
   unten in „Neuer Chat“ (`contactletters.js`, gleiche Regeln), ohne Änderung am Handy (Stufe 15/17).
 - **Senden an … und Weiterleiten:** Netz-Gruppen stehen bei den Gruppen, Netz-Einzelchats und die Kontaktliste der

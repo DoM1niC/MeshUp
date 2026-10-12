@@ -41,7 +41,14 @@ class NetContactBook(private val networks: Networks, private val scope: Coroutin
             try {
                 networks.contacts(bridgeKey, network)
                     .onSuccess { list -> _books.update { it + (key to Book(list, System.currentTimeMillis())) } }
-                    .onFailure { Log.d(TAG, "Kontaktliste des Netzes nicht geladen: ${it.message}") }
+                    .onFailure { e ->
+                        // Netz ohne Kontaktliste (Discord, LinkedIn): leer merken statt bei jedem Öffnen erneut zu fragen.
+                        if ((e as? Networks.CommandFailed)?.unsupported == true) {
+                            _books.update { it + (key to Book(emptyList(), System.currentTimeMillis())) }
+                        } else {
+                            Log.d(TAG, "Kontaktliste des Netzes nicht geladen: ${e.message}")
+                        }
+                    }
             } finally {
                 _loading.update { it - key }
             }

@@ -105,4 +105,16 @@ class NetPresenceRulesTest {
         assertEquals(null, odd.status)
         assertEquals(null, odd.activity)
     }
+
+    @Test
+    fun awayHasNoOnlineDotUnlessPlaying() {
+        // Steam „abwesend“: im Chat „abwesend“, in der Chatliste kein Punkt „online“ – außer beim Spielen; beschäftigt bleibt online.
+        fun view(status: String?, activity: String? = null) =
+            NetPresenceRules.view(NetPresence("@steam_1:bridge.meshup.invalid", online = true, at = 5, status = status, activity = activity), now = 10)
+        assertFalse(NetPresenceRules.isOnline(view("away"), everyone))
+        assertEquals(NetPresenceRules.Line.Online("away"), NetPresenceRules.line(view("away"), 0, everyone))
+        assertTrue(NetPresenceRules.isOnline(view("away", "Counter-Strike 2"), everyone))
+        assertTrue(NetPresenceRules.isOnline(view("busy"), everyone))
+        assertTrue(NetPresenceRules.isOnline(view(null), everyone))
+    }
 }

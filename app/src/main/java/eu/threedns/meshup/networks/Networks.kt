@@ -1667,8 +1667,11 @@ class Networks(
     private val _presence = MutableStateFlow<Map<String, NetPresenceView>>(emptyMap())
     val presence: StateFlow<Map<String, NetPresenceView>> = _presence.asStateFlow()
 
-    /** Ein Netz-Chat, in den gerade jemand schaut, so wie die Bridge ihn kennt. */
-    private data class WatchTarget(val bridgeKey: String, val chatId: String, val peer: String?)
+    /**
+     * Ein Netz-Chat, in den gerade jemand schaut, so wie die Bridge ihn kennt. [keep]: Das Netz meldet den Online-Status
+     * aller Kontakte laufend (NetCaps.presenceAll, etwa Steam) – nach dem Verlassen bleibt er stehen.
+     */
+    private data class WatchTarget(val bridgeKey: String, val chatId: String, val peer: String?, val keep: Boolean = false)
 
     /** Wer gerade in welchen Netz-Chat schaut: Quelle („app:chat:…“, „app:info:…“, „desktop:…“) → Chat-ID der App. */
     private val watchers = ConcurrentHashMap<String, String>()
@@ -1729,15 +1732,16 @@ class Networks(
                 val conv = conversations.get(convId)?.takeIf { it.type == ConversationType.NETWORK && it.netKind !in HIDDEN_KINDS } ?: continue
                 val bridge = conv.bridgeKey ?: continue
                 val chat = conv.remoteChatId ?: continue
-                if (!supportsPresence(bridge)) continue
-                wanted[convId] = WatchTarget(bridge, chat, conv.peerKey)
+                val b = net.bridge(bridge) ?: continue
+                if (PRESENCE !in featuresOf(b)) continue
+                wanted[convId] = WatchTarget(bridge, chat, conv.peerKey, keep = NetCaps.presenceAll(networkCaps(b, conv.network)))
             }
         }
         val plan = NetPresenceRules.plan(reported.toMap(), wanted)
         for (convId in plan.stop) {
             val target = reported.remove(convId) ?: continue
             sendWatch(target, false)
-            leavePresence(target.peer)
+            if (!target.keep) leavePresence(target.peer)
         }
         for (convId in plan.start) {
             val target = wanted.getValue(convId)
@@ -1761,7 +1765,9 @@ class Networks(
 
     /**
      * Niemand schaut mehr in den Einzelchat mit [peer]: Ohne Abo käme kein „offline“ mehr – ein „online“ gälte sonst ewig.
-     * Bis eben war der Kontakt online (das Abo hätte das Gegenteil gemeldet), also zählt das als „zuletzt online“.
+     * Bis eben war der Kontakt online (das Abo hätte das Gegenteil gemeldet), also zählt das als „zuletzt online“. Nicht in
+     * Netzen, die den Stand aller Kontakte laufend melden (WatchTarget.keep): Dort stimmt er weiter – sonst stünde etwa ein
+     * Steam-Freund nach dem Schreiben als offline da, bis die Bridge den Stand wiederholt.
      */
     private suspend fun leavePresence(peer: String?) {
         peer ?: return
@@ -1980,13 +1986,26 @@ class Networks(
         val identifier: String get() = identifiers.firstOrNull { it.startsWith("tel:") }?.removePrefix("tel:") ?: remoteId ?: ghostId
     }
 
-    /** Kontaktliste des Netzes laut Bridge (NetCommand „contacts“); die Kontakte landen auch in ext_contacts. */
+    /** Fehlschlag eines NetCommand mit dem Fehlercode der Bridge ([code], etwa [UNSUPPORTED]; null = keine Antwort). */
+    class CommandFailed(val code: String?, message: String) : IllegalStateException(message) {
+        /** Das Netz kann das nicht (etwa keine Kontaktliste) – nicht erneut fragen. */
+        val unsupported: Boolean get() = code == UNSUPPORTED
+    }
+
+    /**
+     * Kontaktliste des Netzes laut Bridge (NetCommand „contacts“); die Kontakte landen auch in ext_contacts. Fehlschlag als
+     * [CommandFailed] („unsupported“: das Netz hat keine).
+     */
     suspend fun contacts(bridgeKey: String, network: String): Result<List<NetContact>> {
         // Mit Netz: Ohne gibt ein Gateway mit mehreren Bridges die Kontakte aller Netze zusammen – unter „Über Matrix“
         // standen dann auch die von WhatsApp.
         val args = network.takeIf { it.isNotBlank() }?.let { buildJsonObject { put("network", it) } }
+        // Ohne Kontaktliste laut Bridge (Discord, LinkedIn) gar nicht erst fragen.
+        if (network.isNotBlank() && net.bridge(bridgeKey)?.let { contactList(it, network) } == false) {
+            return Result.failure(CommandFailed(UNSUPPORTED, errorText(NetError(UNSUPPORTED))))
+        }
         val r = command(bridgeKey, "contacts", args, timeoutMs = CONTACTS_TIMEOUT_MS)
-        if (r == null || !r.ok) return Result.failure(IllegalStateException(resultError(r)))
+        if (r == null || !r.ok) return Result.failure(CommandFailed(r?.error?.code, resultError(r)))
         val list = dataOf(r)?.get("contacts")?.let { runCatching { it.jsonArray }.getOrNull() }.orEmpty()
         val now = System.currentTimeMillis()
         val out = list.mapNotNull { e ->
@@ -2499,6 +2518,16 @@ class Networks(
     /** Neuer Chat per Kennung im Netz [network] der Bridge [b] (etwa Matrix-ID)? Nur wenn die Bridge es sagt („lookupId“). */
     fun idLookup(b: BridgeEntity, network: String): Boolean = NetCaps.lookupId(networkCaps(b, network))
 
+    /** Hat das Netz [network] der Bridge [b] eine Kontaktliste („contacts“, ohne Angabe ja)? */
+    fun contactList(b: BridgeEntity, network: String): Boolean = NetCaps.contacts(networkCaps(b, network))
+
+    /**
+     * Lässt sich im Netz [network] der Bridge [b] ein neuer Chat beginnen – über die Kontaktliste, per Telefonnummer oder per
+     * Kennung? Discord und LinkedIn können nichts davon; „Neuer Chat“ zeigt sie dann nicht.
+     */
+    fun newChatPossible(b: BridgeEntity, network: String): Boolean =
+        contactList(b, network) || idLookup(b, network) || phoneLookup(b, network, emptyList())
+
     /** Beispiel für diese Kennung („idHint“ der Bridge), null = keins. */
     fun idHint(b: BridgeEntity, network: String): String? = NetCaps.idHint(networkCaps(b, network))
 
@@ -2560,6 +2589,9 @@ class Networks(
 
         /** Feature des Bridge-Links für Standort-Details, Kontakte, Termine und Umfragen (1.2). */
         const val RICH = "rich.v1"
+
+        /** Fehlercode der Bridge: Das Netz kann das nicht. */
+        const val UNSUPPORTED = "unsupported"
 
         /** Feature des Bridge-Links für den Online-Status (1.4): NET_WATCH und NET_PRESENCE. */
         const val PRESENCE = "presence.v1"
