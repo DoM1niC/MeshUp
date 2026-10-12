@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+90a05fdc – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+4b946e08 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -3218,7 +3218,7 @@
         if (typeof module === "object" && module.exports) module.exports = api;
         else root.MeshPhoneCompat = api;
       })(globalThis, () => {
-        const API_LEVEL = 38;
+        const API_LEVEL = 39;
         const NEEDED = 3;
         const UPDATE_URL = "https://git.3dns.eu/dom1nic/meshup/releases/tag/nightly";
         const LEVEL_2 = "around upload sendMedia sendVoice poll vote edit delete forward retry info votes reactors typing chatSet clearChat deleteChat chatInfo contacts startChat block createGroup group fileInfo fileChunk download search stories storyMedia storySeen storyReply storyPost storyDelete storyViews";
@@ -3245,6 +3245,7 @@
         const LEVEL_35 = "stickers stickerMedia stickerSend stickerFav stickerToPack stickerCreate";
         const LEVEL_36 = "thread threadClose threadMore threads";
         const LEVEL_37 = "callsDelete";
+        const LEVEL_39 = "stickerPackAdd";
         const REQUEST_LEVEL = Object.freeze(
           Object.fromEntries([
             ...LEVEL_2.split(" ").map((t2) => [t2, 2]),
@@ -3270,7 +3271,8 @@
             ...LEVEL_32.split(" ").map((t2) => [t2, 32]),
             ...LEVEL_35.split(" ").map((t2) => [t2, 35]),
             ...LEVEL_36.split(" ").map((t2) => [t2, 36]),
-            ...LEVEL_37.split(" ").map((t2) => [t2, 37])
+            ...LEVEL_37.split(" ").map((t2) => [t2, 37]),
+            ...LEVEL_39.split(" ").map((t2) => [t2, 39])
           ])
         );
         const FEATURE_LEVEL = Object.freeze({
@@ -3342,7 +3344,9 @@
           // Anrufliste löschen: einzelne Einträge (Rechtsklick) und „Anrufliste löschen“ im Menü der Liste.
           callsDelete: 37,
           // Weiterleiten mit „Zuletzt kontaktiert“, Kontakte ohne Chat nur beim Suchen: layout an „forwardTargets“ (nur ein Feld).
-          forwardContacted: 38
+          forwardContacted: 38,
+          // Geteilte Sticker-Pakete: Karte mit Vorschau und „Hinzufügen“ („stickerPackAdd“).
+          stickerPacks: 39
         });
         function levelOf(hello) {
           const api = Number(hello?.api);
@@ -5930,7 +5934,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+90a05fdc" : "dev";
+  var VERSION = true ? "0.1.0+4b946e08" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -7068,6 +7072,15 @@
     key_shift: 'Shift',
     sticker: 'Sticker',
     sticker_cutout_photo: 'Cut out subject',
+    sticker_pack: 'Sticker pack',
+    sticker_pack_count: '{count} stickers',
+    sticker_pack_count_one: '{count} sticker',
+    sticker_pack_by: 'by {name}',
+    sticker_pack_add: 'Add',
+    sticker_pack_is_added: 'Added',
+    sticker_pack_add_done: '“{name}” is now with your stickers',
+    sticker_pack_add_failed: 'Pack not added: {error}',
+    sticker_pack_loading_phone: 'The pack is still loading on the phone – try again in a moment.',
     // Threads (Stufe 36, threadview.js)
     thread: 'Thread',
     threads: 'Threads',
@@ -8078,6 +8091,15 @@
     key_shift: 'Umschalt',
     sticker: 'Sticker',
     sticker_cutout_photo: 'Motiv ausschneiden',
+    sticker_pack: 'Sticker-Paket',
+    sticker_pack_count: '{count} Sticker',
+    sticker_pack_count_one: '{count} Sticker',
+    sticker_pack_by: 'von {name}',
+    sticker_pack_add: 'Hinzufügen',
+    sticker_pack_is_added: 'Hinzugefügt',
+    sticker_pack_add_done: '„{name}“ ist jetzt bei deinen Stickern',
+    sticker_pack_add_failed: 'Paket nicht hinzugefügt: {error}',
+    sticker_pack_loading_phone: 'Das Paket wird noch aufs Handy geladen – gleich noch einmal versuchen.',
     // Threads (Stufe 36, threadview.js)
     thread: 'Thread',
     threads: 'Threads',
@@ -8757,6 +8779,10 @@
  *      die Suche“). „forward“ mit targets wie bisher. Ohne layout (ältere Computer, „Neuer Chat“) und mit for: storyShare
  *      bleibt die Antwort wie in Stufe 15 bzw. 23. Ältere Handys überlesen das Feld – dann wie bisher die Abschnitte von
  *      Stufe 15
+ *  39  Geteilte Sticker-Pakete (sticker.js stickerPackEl): Paketnachrichten tragen stickerPack {name, count, publisher,
+ *      previews, added, ready}, „media“ mit pack: i liefert das i-te Vorschaubild, „stickerPackAdd“ {message} → {pack, name}
+ *      fügt das Paket bei den eigenen Stickern hinzu (FILE_INCOMPLETE, solange es noch aufs Handy lädt). Ältere Handys: nur der
+ *      Text „Sticker-Paket „Name““
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -8766,7 +8792,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 38;
+  const API_LEVEL = 39;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -8799,6 +8825,7 @@
   const LEVEL_35 = 'stickers stickerMedia stickerSend stickerFav stickerToPack stickerCreate';
   const LEVEL_36 = 'thread threadClose threadMore threads';
   const LEVEL_37 = 'callsDelete';
+  const LEVEL_39 = 'stickerPackAdd';
 
   /** Anfrage → nötige Stufe; was hier fehlt, gibt es seit Stufe 1. */
   const REQUEST_LEVEL = Object.freeze(
@@ -8827,6 +8854,7 @@
       ...LEVEL_35.split(' ').map((t) => [t, 35]),
       ...LEVEL_36.split(' ').map((t) => [t, 36]),
       ...LEVEL_37.split(' ').map((t) => [t, 37]),
+      ...LEVEL_39.split(' ').map((t) => [t, 39]),
     ]),
   );
 
@@ -8901,6 +8929,8 @@
     callsDelete: 37,
     // Weiterleiten mit „Zuletzt kontaktiert“, Kontakte ohne Chat nur beim Suchen: layout an „forwardTargets“ (nur ein Feld).
     forwardContacted: 38,
+    // Geteilte Sticker-Pakete: Karte mit Vorschau und „Hinzufügen“ („stickerPackAdd“).
+    stickerPacks: 39,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */
@@ -15353,7 +15383,7 @@ window.addEventListener('resize', () => sizeNotes());
 
 // ---- src/renderer/sticker.js ----
 'use strict';
-/* global h, icon, t, KIND, canUse, MeshLazy, MeshMediaLoad, senderEl, noteHeadEl, reactionsEl, broadcastMark, statusTick, fmtTime, MeshImageFile, MeshStickerView, MeshStickerPanel, MeshStickerEditor */
+/* global h, icon, t, KIND, canUse, MeshLazy, MeshMediaLoad, senderEl, noteHeadEl, reactionsEl, broadcastMark, statusTick, fmtTime, MeshImageFile, MeshStickerView, MeshStickerPanel, MeshStickerEditor, api, toast, errorText, lazyImage, loadMedia */
 
 // Sticker (Stufe 35): nur der Rahmen ohne Blase; Bild, Ansicht, Menü, Auswahl, Editor und Vertrag kommen nach (sticker*.js).
 const isSticker = (m) => !!m?.sticker && canUse('stickers');
@@ -15379,6 +15409,62 @@ const stickersChanged = () => typeof MeshStickerPanel !== 'undefined' && MeshSti
 // Foto (auch als Datei): „Motiv ausschneiden“ im Sticker-Editor.
 const canCutOut = (m) => !m.deleted && !m.viewOnce && !m.sticker && canUse('stickers') && (m.kind === KIND.IMAGE ? !!m.image : MeshImageFile.showsAsImage(m));
 const cutOutPhoto = (m) => MeshLazy.run('stickerEditor', () => MeshStickerEditor.open({ photo: m, cutout: true }));
+
+// Geteiltes Sticker-Paket (Stufe 39): Karte wie in der App – die ersten Sticker, „Sticker-Paket“, Name, Zahl und „Hinzufügen“;
+// das Paket landet bei den Stickern auf dem Handy. Ältere Handys schicken kein stickerPack, dann bleibt es der Text.
+const STICKER_PACK_PREVIEWS = 4;
+
+function stickerPackEl(m) {
+  const p = m.stickerPack;
+  const previews = h('div', { class: 'sticker-pack-previews' });
+  for (let i = 0; i < Math.min(STICKER_PACK_PREVIEWS, Number(p.previews) || 0); i++) {
+    const img = h('img', { draggable: 'false', alt: '' });
+    previews.append(img);
+    const key = `${m.id}#pack${i}`;
+    lazyImage(img, key, () => loadMedia(key, { message: m.id, pack: i }, { urgent: false }), (url) => {
+      img.src = url;
+    });
+  }
+  if (!previews.childElementCount) previews.append(icon('sticker'));
+  const count = t(p.count === 1 ? 'sticker_pack_count_one' : 'sticker_pack_count', { count: p.count });
+  const button = h('button', { class: 'sticker-pack-add', type: 'button' });
+  const state = () => {
+    button.textContent = p.added ? t('sticker_pack_is_added') : t('sticker_pack_add');
+    button.disabled = !!p.added;
+  };
+  button.onclick = async (e) => {
+    e.stopPropagation();
+    if (p.added || button.disabled) return;
+    button.disabled = true;
+    try {
+      const r = await api.rpc('stickerPackAdd', { message: m.id });
+      p.added = true;
+      toast(t('sticker_pack_add_done', { name: r?.name || p.name }));
+    } catch (err) {
+      // Als Datei: Das Handy lädt das Paket erst – danach noch einmal.
+      toast(err?.code === 'FILE_INCOMPLETE' ? t('sticker_pack_loading_phone') : t('sticker_pack_add_failed', { error: errorText(err) }));
+    }
+    state();
+  };
+  state();
+  return h(
+    'div',
+    { class: 'card sticker-pack-card' },
+    h(
+      'div',
+      { class: 'card-head' },
+      h(
+        'div',
+        { class: 'card-body' },
+        previews,
+        h('span', { class: 'card-sub' }, t('sticker_pack')),
+        h('span', { class: 'card-title' }, p.name),
+        h('span', { class: 'card-sub' }, p.publisher ? `${count} · ${t('sticker_pack_by', { name: p.publisher })}` : count),
+      ),
+    ),
+    canUse('stickerPacks') ? h('div', { class: 'card-actions' }, button) : null,
+  );
+}
 
 
 // ---- src/renderer/delivery.js ----
@@ -26000,7 +26086,7 @@ callMediaReady();
    MeshNotify, MeshMotion, pollEnded, pollStatus, schedulePollRender, locreqState, locreqUntil, scheduleLocreqRender, locreqConfirm,
    MeshEmoticons, chatRowMenuButton, onChatRowContextMenu, onChatRowMenuKey, MeshImageFile, callDuration, MeshNetCaps,
    videoNoteEl, sweepVideoNotes, MeshVideoNoteState, MeshMentions, attachMentionSuggest, setFieldMentions, fieldMentions, openMention, openSenderInfo, MeshAudioDevices,
-   MeshMediaLoad, MeshLocalCap, MeshSessionPush, MeshPartial, MeshDelivery, isSticker, stickerEl, stickerPreview, stickersChanged,
+   MeshMediaLoad, MeshLocalCap, MeshSessionPush, MeshPartial, MeshDelivery, isSticker, stickerEl, stickerPreview, stickersChanged, stickerPackEl,
    MeshThreads, threadActionFor, threadParams, threadRootNow, threadHeadEl, updateThreadHead, threadSummaryRow, threadSepEl, threadReplyCount,
    leaveThread, closeThread, loadThread, loadMoreThread, openThread, onThreadMessagesEvent, onMainMessagesInThread, markThreadRead,
    scheduleThreadList, refreshThreadBadge, threadListNow, threadsSupported */
@@ -28624,6 +28710,10 @@ function bubbleEl(m, showSender) {
     bubble.append(locationRequestEl(m), metaEl(m));
   } else if (m.kind === KIND.CALL) {
     bubble.append(callEl(m), metaEl(m));
+  } else if (m.stickerPack) {
+    // Geteiltes Sticker-Paket (Stufe 39, sticker.js); ältere Handys schicken nur den Text.
+    bubble.classList.add('card-bubble');
+    bubble.append(stickerPackEl(m), metaEl(m));
   } else {
     if (m.link) bubble.append(linkCardEl(m));
     bubble.append(caption(m.text || ''), metaEl(m));

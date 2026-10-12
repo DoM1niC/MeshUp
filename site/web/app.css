@@ -9895,6 +9895,31 @@ body.has-call-bar #root {
   width: 48px;
 }
 
+/* Geteiltes Sticker-Paket (sticker.js stickerPackEl): die ersten Sticker in einer Reihe, darunter Name und Zahl. */
+.sticker-pack-previews {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.sticker-pack-previews img {
+  width: 56px;
+  height: 56px;
+  object-fit: contain;
+}
+
+.sticker-pack-previews .icon {
+  width: 48px;
+  height: 48px;
+  color: var(--text-2);
+}
+
+.sticker-pack-card .card-actions button:disabled {
+  color: var(--text-2);
+  background: none;
+  cursor: default;
+}
+
 /* Kalenderblatt: Monat im roten Kopf, groß der Tag, darunter der Wochentag. */
 .cal-tile {
   width: 54px;
