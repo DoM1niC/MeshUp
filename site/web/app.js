@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+dac70fc6 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+40b38a48 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -5941,7 +5941,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+dac70fc6" : "dev";
+  var VERSION = true ? "0.1.0+40b38a48" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -20236,7 +20236,7 @@ function openStoryViewer(authorKey, storyId = null) {
       const label = h('div', { class: 'list-label sv-count' }, t('viewed_by', { count: r.views.length }), likeCount(r.views.filter((v) => v.liked).length));
       const rows = r.views.map((v) => {
         const parts = [
-          avatar(null, 32, v.name, v.key),
+          avatar(v.avatarId || null, 32, v.name, v.key),
           h('div', { class: 'info-body' }, h('div', { class: 'info-name' }, v.name), v.netLabel ? netBadge({ network: v.netLabel, netLabel: v.netLabel }) : null),
           v.liked ? h('span', { class: 'sv-liked', title: t('liked_status') }, icon('heart')) : null,
           h('span', { class: 'info-sub' }, fmtTime.format(v.at)),
