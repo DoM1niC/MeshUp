@@ -32,7 +32,8 @@ Was geht:
   der Emoji-Auswahl (Zuletzt benutzt, Favoriten, Pakete vom Handy, Suche nach Emoji bzw. Wort) – ein Klick sendet.
   **Sticker erstellen** am Computer: Bild wählen, hineinziehen, einfügen oder „Motiv ausschneiden“ an einem Foto,
   „Freistellen“ automatisch bzw. ein Klick aufs Motiv (rechnet im Fenster selbst, nichts geht an einen Server),
-  zuschneiden, radieren, weißer Rand (siehe [Sticker](#sticker))
+  zuschneiden, radieren, weißer Rand (siehe [Sticker](#sticker)). **Geteilte Sticker-Pakete** (Handy ab Stufe 39) als Karte
+  mit den ersten Stickern und „Hinzufügen“
 - **Threads** wie bei Element bzw. Matrix `m.thread` (Handy ab Stufe 36): „Im Thread antworten“ im Nachrichtenmenü
   (⌄/Rechtsklick) und als Symbol beim Überfahren; unter der Wurzel eine Zusammenfassung („3 Antworten“, letzte Antwort,
   Ungelesen-Punkt). Der Thread ersetzt die Timeline (Kopf „← Thread · Chatname“, oben die Wurzel) – mit derselben
@@ -553,6 +554,11 @@ die übrigen Texte (`stickertexts.js` über `MeshI18n.add`), Auswahl, Ansicht, M
   für Fotos (kopieren, speichern, als Status); „Zu Favoriten“ bzw. „Aus Favoriten entfernen“ und „Zu Sticker-Paket
   hinzufügen“ (Paket wählen oder neues) kommen nachgeladen ins offene Menü. Klick: Sticker groß mit Emoji, Paket und
   Ersteller.
+- **Geteilte Pakete** (Stufe 39, `phonecompat.js` Funktion `stickerPacks`): Paketnachrichten (Art 12) tragen `stickerPack
+  {name, count, publisher, previews, added, ready}`; `sticker.js` (`stickerPackEl`) zeigt sie als Karte wie Kontakte bzw.
+  Termine – die ersten Sticker (über `media` mit `pack: i`), „Sticker-Paket“, Name, Zahl und „Hinzufügen“ (`stickerPackAdd`;
+  kam das Paket als Datei, lädt das Handy es erst – FILE_INCOMPLETE, dann noch einmal). Ältere Handys schicken nur den Text
+  „Sticker-Paket „Name““. Teilen geht nur am Handy (Sticker-Reiter, ⋮ am Paket).
 - **Auswahl:** Reiter Emoji | Sticker unten in der Emoji-Auswahl am Eingabefeld (der zuletzt offene bleibt gemerkt,
   `emojiPanelKind`). „Zuletzt benutzt“, Favoriten und die Pakete vom Handy (`stickers`, Bilder einzeln über
   `stickerMedia` – animierte bzw. Lottie mit `still` als Standbild, unter der Maus laufen sie). Suche nach Emoji (ohne
