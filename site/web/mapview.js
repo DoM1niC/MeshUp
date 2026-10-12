@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+4b946e08 – nachgeladen */
+/*! MeshUp im Browser 0.1.0+9dfc8bce – nachgeladen */
 
 // ---- src/renderer/mapmath.js ----
 'use strict';

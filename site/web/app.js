@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+4b946e08 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+9dfc8bce – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -5934,7 +5934,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+4b946e08" : "dev";
+  var VERSION = true ? "0.1.0+9dfc8bce" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -20896,12 +20896,26 @@ async function deleteCalls(args) {
   }
 }
 
-/** Rechtsklick auf einen Anruf: „Aus Anrufliste löschen“ (eine Zeile „(3)“ mit allen drei Anrufen). */
+/**
+ * Rechtsklick auf einen Anruf bzw. der Pfeil ⌄ in seiner Zeile (wie in der Chatliste): „Aus Anrufliste löschen“ – eine
+ * Zeile „(3)“ mit allen drei Anrufen. Ein zweiter Klick auf den Pfeil schließt das Menü nur.
+ */
 function callRowMenu(e, c) {
   e.preventDefault();
+  e.stopPropagation();
   if (!canUse('callsDelete')) return;
-  closeFloating();
+  if (toggledShut('.menu.call-row-menu')) return;
   placeNear(h('div', { class: 'menu with-icons call-row-menu' }, menuButton(t('call_delete'), 'delete', () => deleteCalls({ ids: c.ids }), true)), e.currentTarget, false);
+}
+
+/** Pfeil ⌄ ganz rechts in der zweiten Zeile eines Anrufs – nur, wenn das Handy Löschen kann (Stufe 37). */
+function callRowMenuButton(c) {
+  if (!canUse('callsDelete')) return null;
+  return h(
+    'button',
+    { class: 'row-menu', tabindex: '-1', title: t('call_delete'), 'aria-label': t('call_delete'), 'aria-haspopup': 'menu', onclick: (e) => callRowMenu(e, c) },
+    icon('down'),
+  );
 }
 
 /** ⋮ über der Liste: „Anrufliste löschen“ (mit Rückfrage). */
@@ -20953,7 +20967,12 @@ function callRow(c) {
       'div',
       { class: 'body' },
       h('div', { class: 'line' }, h('span', { class: 'title' }, c.title || ''), netBadge(c), h('span', { class: 'time' }, chatTime(c.time))),
-      h('div', { class: 'line' }, h('span', { class: 'preview call-kind' }, icon(dirIcon), `${kind}${c.count > 1 ? ` (${c.count})` : ''}${c.sec > 0 ? ` · ${callLength(c.sec)}` : ''}`)),
+      h(
+        'div',
+        { class: 'line' },
+        h('span', { class: 'preview call-kind' }, icon(dirIcon), `${kind}${c.count > 1 ? ` (${c.count})` : ''}${c.sec > 0 ? ` · ${callLength(c.sec)}` : ''}`),
+        callRowMenuButton(c),
+      ),
     ),
     canCall
       ? h(
