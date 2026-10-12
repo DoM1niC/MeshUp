@@ -2,7 +2,8 @@
 /* global S, h, icon, t, api, toast, errorText, canUse, lockTitle, closeFloating, setChildren, overlayRoot, renderComposer,
    setSending, previewEl, attachment, MeshEmoticons, MeshImageFile, openEmojiPanel, insertIntoField, loadStories,
    storyPrivacyDialog, storyPrivacyLabel, QUALITIES, MAX_ATTACH, setToggle, MeshMentions, attachMentionSuggest,
-   setFieldMentions, fieldMentions, mentionChatOf, placeNear, scheduleDialog, scheduledLabel, scheduledMediaLabel, threadParams, threadRootNow */
+   setFieldMentions, fieldMentions, mentionChatOf, placeNear, scheduleDialog, scheduledLabel, scheduledMediaLabel, threadParams, threadRootNow,
+   MeshStoryEditor */
 
 /*
  * Fotos, Videos und Dateien vor dem Senden – bzw. Fotos und Videos für einen Status – wie bei WhatsApp Web: oben die
@@ -21,6 +22,13 @@
  * Bildunterschrift an „sendMedia“ – erst ab Stufe 29 des Handys (captionMentions), ältere senden nur den Text.
  * Rechtsklick auf Senden (wie im Eingabefeld): „Senden planen“ – dieselben Teile samt Bildunterschriften, Qualität und
  * Zuschnitt gehen zum gewählten Zeitpunkt vom Handy raus („scheduleMedia“, ab Stufe 30 des Handys; ältere: kein Menü).
+ *
+ * Für einen Status sieht die Ansicht aus wie der Status-Editor der App (ui/stories/StoryEditorScreen.kt): schwarz, das Teil
+ * groß in der Mitte, oben links Schließen und rechts runde Werkzeuge (Zuschneiden bzw. Video zuschneiden, Emojis und Sticker,
+ * Text, Zeichnen, Rückgängig), unten die Bildunterschrift, wer den Status sieht, „Auch als …-Status“ und der runde
+ * Senden-Knopf. Text, Emojis, Sticker und Zeichnungen (storyeditor.js) gibt es ab Stufe 40 des Handys (storyEditor) –
+ * davor sind die Werkzeuge gesperrt. Zuschneiden und drehen nur, solange nichts darauf liegt (wie in der App: sonst
+ * verrutschten die Ebenen).
  */
 
 /** Seitenverhältnisse beim Zuschneiden: Breite/Höhe in Pixeln, null = frei. */
@@ -55,6 +63,7 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
   let trim = null; // Video zuschneiden läuft (videotrim.js)
   let trimInfo = null; // Auswahl und Länge für den Kopf des Video-Editors
   let player = null; // eigener Player der Vorschau (videotrim.js)
+  let editor = null; // Status-Editor auf dem gezeigten Teil (storyeditor.js)
   // Längste Status-Videos: aus dem Profil (Stufe 18: 30 s, ab Stufe 19 90 s wie in der App).
   const storyMax = () => S.profile?.storyVideoMaxMs || 30000;
   const replyTo = status ? null : S.replyTo?.id || null;
@@ -116,15 +125,17 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
   );
   const overlay = h('div', { class: `send-dialog${status ? ' sd-status' : ''}`, role: 'dialog', 'aria-label': t(status ? 'status' : 'send') }, head, stage, bottom);
 
-  // Status: eingefügtes Bild (Strg+V) ersetzt das gezeigte – Bildunterschrift und Schalter bleiben.
+  // Status: eingefügtes Bild (Strg+V) ersetzt das gezeigte – Bildunterschrift, Schalter und was darauf liegt bleiben.
   if (status) {
-    overlay.addEventListener('paste', (e) =>
+    overlay.addEventListener('paste', (e) => {
+      // Beim Schreiben eines Textes auf dem Bild gilt Strg+V dem Text.
+      if (e.target instanceof Element && e.target.closest('.ste-text')) return;
       pasteStatusImage(e, (file) => {
         const keep = items[index].caption || caption.value;
-        items[index] = { ...attachment(file), caption: keep };
+        items[index] = { ...attachment(file), caption: keep, story: items[index].story };
         render();
-      }),
-    );
+      });
+    });
   }
 
   /** Bildunterschrift des gezeigten Teils abschließen (Emoticons am Ende ersetzen), bevor ein anderer Teil kommt. */
@@ -135,6 +146,8 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
   }
 
   function close() {
+    editor?.destroy();
+    editor = null;
     player?.destroy();
     trim?.destroy();
     resizer.disconnect();
@@ -150,6 +163,8 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
     e.stopPropagation();
     if (crop) endCrop(false);
     else if (trim) endTrim(false);
+    // Status-Editor: erst Text bzw. Zeichnen beenden und die Auswahl aufheben.
+    else if (editor?.escape()) return;
     else close();
   }
 
@@ -205,6 +220,24 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
       );
       return;
     }
+    if (status) {
+      // Wie oben im Editor der App: links Schließen, rechts die runden Werkzeuge.
+      const layered = !!editor?.hasLayers();
+      head.replaceChildren(
+        h('button', { class: 'icon-btn ste-tool', title: t('close'), 'aria-label': t('close'), onclick: () => close() }, icon('close')),
+        h(
+          'div',
+          { class: 'sd-tools ste-tools' },
+          ...(editor ? editor.tools() : []),
+          // Zuschneiden und drehen nur ohne Ebenen (wie „Drehen“ in der App) – sonst verrutschte, was darauf liegt.
+          isImage(item) && !layered ? h('button', { class: 'icon-btn ste-tool', title: t('crop_rotate'), 'aria-label': t('crop_rotate'), onclick: () => startCrop() }, icon('crop')) : null,
+          isVideo(item)
+            ? h('button', { class: 'icon-btn ste-tool', title: lockTitle('videoTrim', t('video_trim')), 'aria-label': t('video_trim'), disabled: !canUse('videoTrim'), onclick: () => startTrim() }, icon('trim'))
+            : null,
+        ),
+      );
+      return;
+    }
     const visual = !status && items.some((it) => it.as !== 'file');
     head.replaceChildren(
       h('button', { class: 'icon-btn', title: t('cancel'), 'aria-label': t('cancel'), onclick: () => close() }, icon('close')),
@@ -242,6 +275,11 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
     setChildren(audience, who, alsoNetBtn);
   }
 
+  /** Status-Editor schreibt bzw. zeichnet (mode) oder ist fertig (null): danach zurück in die Bildunterschrift. */
+  function onMode(mode) {
+    if (!mode) renderHead();
+  }
+
   function render() {
     if (!items.length) return close();
     index = Math.min(index, items.length - 1);
@@ -249,16 +287,29 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
     overlay.classList.toggle('cropping', !!crop || !!trim);
     renderHead();
     if (!crop && !trim) {
+      editor?.destroy();
+      editor = null;
       player?.destroy();
       player = null;
       if (isVideo(item)) {
-        // Eigener Player (videotrim.js); zugeschnitten nur der gewählte Abschnitt.
-        player = localPlayer(item.url, { range: item.trim || null });
+        // Eigener Player (videotrim.js); zugeschnitten nur der gewählte Abschnitt. Als Status wie in der App gleich in
+        // Schleife (stumm – der Ton lässt sich unten einschalten), darüber der Editor.
+        player = localPlayer(item.url, { range: item.trim || null, loop: status });
         stage.replaceChildren(player.el);
         player.video.addEventListener('loadedmetadata', () => paintNote(item, player.video.duration * 1000), { once: true });
+        if (status) {
+          const p = player;
+          p.video.muted = true;
+          p.video.play().catch(() => {});
+          editor = MeshStoryEditor.attach({ item, media: { frame: p.el.querySelector('.lp-frame'), video: p.video }, host: overlay, onMode, onChange: () => renderHead(), onEmptyClick: () => p.video.click() });
+        }
+      } else if (status && isImage(item)) {
+        editor = MeshStoryEditor.attach({ item, media: { img: previewEl(item, true) }, host: overlay, onMode, onChange: () => renderHead() });
+        stage.replaceChildren(editor.el);
       } else {
         stage.replaceChildren(previewEl(item, true));
       }
+      renderHead();
     }
     caption.value = item.caption || '';
     setFieldMentions(caption, item.mentions);
@@ -377,7 +428,7 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
 
   /** at: geplant für diesen Zeitpunkt („scheduleMedia“) statt gleich. */
   async function submit(at = null) {
-    if (!items.length || crop || trim) return;
+    if (!items.length || crop || trim || editor?.mode) return;
     leave();
     // trimStartMs/trimEndMs (Stufe 19): den Abschnitt schneidet das Handy beim Umrechnen heraus; mentions (Stufe 29) nur, wo
     // man jemanden erwähnen kann.
@@ -391,6 +442,8 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
       as: it.as,
       ...MeshMentions.captionFields(it.caption, mentions ? it.mentions : null),
       ...(it.trim ? { trimStartMs: it.trim.startMs, trimEndMs: it.trim.endMs } : {}),
+      // Stufe 40: Text, Emojis, Sticker und Zeichnungen vom Status-Editor – eingebrannt auf dem Handy.
+      ...(status ? MeshStoryEditor.requestOf(it) : {}),
     }));
     close();
     if (status) return postStatuses(list, net);
@@ -498,7 +551,7 @@ async function postStatuses(list, alsoNet) {
     SP.upload = 0;
     paintStoryProgress();
     try {
-      await api.postStoryImage({ token: it.token, bytes: it.bytes, name: it.name, mime: it.mime, size: it.size, caption: it.caption, alsoNet, trimStartMs: it.trimStartMs, trimEndMs: it.trimEndMs });
+      await api.postStoryImage({ token: it.token, bytes: it.bytes, name: it.name, mime: it.mime, size: it.size, caption: it.caption, alsoNet, trimStartMs: it.trimStartMs, trimEndMs: it.trimEndMs, overlays: it.overlays, strokes: it.strokes });
       posted++;
     } catch (e) {
       toast(errorText(e));

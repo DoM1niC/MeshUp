@@ -509,6 +509,62 @@ const STORY_VIDEO_MAX_MS = 90000;
 const TRIM_END_SLACK_MS = 500;
 
 /**
+ * Stufe 40: Ebenen vom Status-Editor an „storyPost“ (overlays, strokes) wie DesktopStoryOverlays.parse am Handy – nachsichtig:
+ * unbekannte Arten, Ebenen ohne Text bzw. Sticker und Striche ohne Punkte fallen weg, Zahlen auf ihre Grenzen, höchstens
+ * 40 Ebenen, 200 Striche mit je 2000 Punkten, Text bis 700 Zeichen. Der Simulator brennt nichts ein, er merkt sich nur, was
+ * ankam (storyPosts). null, wenn nichts bleibt – wie bei älteren Computern ohne die Felder.
+ */
+function storyLayersOf(req) {
+  const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const str = (v) => (typeof v === 'string' ? v : null);
+  const text = (v) => {
+    const s = str(v)?.trim();
+    if (!s) return null;
+    if (s.length <= 700) return s;
+    const cut = /[\uD800-\uDBFF]/.test(s[699]) ? 699 : 700;
+    return s.slice(0, cut).trimEnd() || null;
+  };
+  const color = (v, fallback) => {
+    const n = num(v);
+    return n == null || n < -2147483648 || n > 0xffffffff ? fallback : (n | 0xff000000) | 0;
+  };
+  const overlays = (Array.isArray(req.overlays) ? req.overlays : [])
+    .filter((o) => o && typeof o === 'object' && !Array.isArray(o))
+    .map((o) => {
+      const base = { x: clamp(num(o.x) ?? 0.5, 0, 1), y: clamp(num(o.y) ?? 0.5, 0, 1), scale: num(o.scale) > 0 ? clamp(o.scale, 0.3, 6) : 1, rotation: (num(o.rotation) ?? 0) % 360 };
+      if (o.kind === 'text') {
+        const t = text(o.text);
+        const hl = o.highlight && typeof o.highlight === 'object' && ['outline', 'box'].includes(o.highlight.kind) ? { kind: o.highlight.kind, color: num(o.highlight.color) == null ? null : color(o.highlight.color, null), alpha: num(o.highlight.alpha), weight: ['thin', 'thick'].includes(o.highlight.weight) ? o.highlight.weight : 'medium' } : null;
+        return t ? { kind: 'text', text: t, color: color(o.color, -1), size: clamp(num(o.size) ?? 1, 0.5, 3), highlight: hl, ...base } : null;
+      }
+      if (o.kind === 'emoji') {
+        const t = text(o.text);
+        return t ? { kind: 'emoji', text: t, ...base } : null;
+      }
+      if (o.kind === 'sticker') {
+        const id = str(o.sticker)?.trim();
+        return id && id.length <= 128 ? { kind: 'sticker', sticker: id, ...base } : null;
+      }
+      return null;
+    })
+    .filter(Boolean)
+    .slice(0, 40);
+  const strokes = (Array.isArray(req.strokes) ? req.strokes : [])
+    .filter((x) => x && typeof x === 'object' && !Array.isArray(x))
+    .map((x) => {
+      const points = (Array.isArray(x.points) ? x.points : [])
+        .filter((p) => Array.isArray(p) && p.length >= 2 && num(p[0]) != null && num(p[1]) != null)
+        .slice(0, 2000)
+        .map(([a, b]) => [clamp(a, 0, 1), clamp(b, 0, 1)]);
+      return points.length ? { color: color(x.color, 0xffe53935 | 0), width: num(x.width) > 0 ? clamp(x.width, 0.002, 0.1) : 0.012, points } : null;
+    })
+    .filter(Boolean)
+    .slice(0, 200);
+  return overlays.length || strokes.length ? { overlays, strokes } : null;
+}
+
+/**
  * Zuschnitt vom Computer wie DesktopVideoTrim.kt und VideoTrim.check (Stufe 19): trimStartMs/trimEndMs in ms der Quelle,
  * je optional; null = keiner. Nicht an Videos ([video] false), keine Zahl, ungültig (0 ≤ Anfang < Ende ≤ Länge, bis
  * 500 ms darüber gilt als Ende; mit [maxMs] höchstens so lang): BAD_REQUEST; Länge nicht lesbar ([durationMs] null): VIDEO.
@@ -699,6 +755,8 @@ class DemoSos {
  * oder Video (Video laut mime oder Kopf der Datei) – jeder gepostete steht als eigener Status in „stories“ (vorher ist die
  * Liste leer) samt Ereignis „stories“, Foto bzw. Vorschaubild per „storyMedia“, das Video per „fileInfo“/„fileChunk“ mit
  * story. Was gepostet wurde, steht zum Prüfen in handler.storyPosts.
+ * Stufe 40: „storyPost“ mit overlays/strokes (Status-Editor am Computer) – gelesen wie am Handy ([storyLayersOf]), in
+ * handler.storyPosts dann mit overlays und strokes (eingebrannt wird nichts).
  * Stufe 19: Zuschnitt (trimStartMs/trimEndMs) an „storyPost“ und an den Videos in „sendMedia“ wie das Handy geprüft
  * ([trimOf]); „sendMedia“ nimmt die Dateien aus „upload“ an, antwortet mit {job} und meldet gleich darauf das Ereignis
  * „progress“ mit done – gesendet wird nichts, was ankam, steht zum Prüfen in handler.mediaSends (je Teil trim; ab Stufe 29
@@ -1172,6 +1230,8 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
         if (!up || (req.size != null && up.bytes.length !== Number(req.size))) throw coded(UPLOAD_ERROR, 'UPLOAD');
         uploads.delete(String(req.upload));
         const video = /^video\//i.test(String(req.mime ?? '').trim()) || sniffsAsVideo(up.bytes);
+        // Stufe 40: Text, Emojis, Sticker und Zeichnungen vom Editor am Computer (ohne die Felder wie bisher).
+        const layers = storyLayersOf(req);
         // Stufe 19: Zuschnitt nur an Videos, höchstens 90 s – vor allem anderen geprüft wie DesktopApi.trimOf.
         const trim = trimOf(req, video, sniffsAsVideo(up.bytes) ? mp4DurationMs(up.bytes) : null, STORY_VIDEO_MAX_MS);
         if (video) {
@@ -1179,7 +1239,7 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
           if (!sniffsAsVideo(up.bytes)) throw coded('Video konnte nicht gelesen werden', 'VIDEO');
           // Er wandelt nicht um und kürzt nicht, nennt aber die Dauer, wie das Handy sie nach dem Kürzen hätte.
           const full = mp4DurationMs(up.bytes);
-          storyPosts.push({ kind: 'video', mime: req.mime ?? null, size: up.bytes.length, name: up.name, caption, alsoNet, ms: full, trim });
+          storyPosts.push({ kind: 'video', mime: req.mime ?? null, size: up.bytes.length, name: up.name, caption, alsoNet, ms: full, trim, ...(layers || {}) });
           const ms = trim ? trim.endMs - trim.startMs : Math.min(full ?? STORY_VIDEO_MAX_MS, STORY_VIDEO_MAX_MS);
           const id = ownStory(1, { text: caption, w: 720, h: 1280, ms, alsoNet });
           storyFiles.set(id, { bytes: up.bytes, mime: 'video/mp4', name: `Status_${id}.mp4` });
@@ -1188,7 +1248,7 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
         }
         const mime = imageMime(up.bytes);
         if (!mime) throw coded('Bild konnte nicht gelesen werden', 'IMAGE');
-        storyPosts.push({ kind: 'image', mime, size: up.bytes.length, name: up.name, caption, alsoNet });
+        storyPosts.push({ kind: 'image', mime, size: up.bytes.length, name: up.name, caption, alsoNet, ...(layers || {}) });
         const id = ownStory(0, { text: caption, alsoNet });
         storyImages.set(id, { mime, data: up.bytes });
         return { story: id };
@@ -1594,6 +1654,8 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
     }
   });
   handler.storyPosts = storyPosts;
+  // Foto bzw. Vorschaubild je eigenem Status (Story-ID → {mime, data}) – Werkzeuge können es ersetzen (story-editor-e2e.js).
+  handler.storyImages = storyImages;
   handler.mediaSends = mediaSends;
   handler.storyAuthors = storyAuthors;
   handler.storyChats = storyChats;
@@ -1703,7 +1765,7 @@ function demoFiles(dir, onChange) {
   return files;
 }
 
-module.exports = { connectPhone, phoneAtRelay, parsePairing, demoHandler, demoStoryAuthors, DemoCalls, DemoSos, DemoFiles, demoFiles, makeDemoVideos, chunkSizeFor, demoPng, demoStickerPng, demoLottie };
+module.exports = { connectPhone, phoneAtRelay, parsePairing, demoHandler, demoStoryAuthors, storyLayersOf, DemoCalls, DemoSos, DemoFiles, demoFiles, makeDemoVideos, chunkSizeFor, demoPng, demoStickerPng, demoLottie };
 
 /** Was die erste Desktop-Version der App konnte (Stufe 1); alles andere: „Unbekannte Anfrage“. */
 const STAGE_1 = new Set(['profile', 'chats', 'avatar', 'open', 'close', 'more', 'send', 'react', 'read', 'media']);

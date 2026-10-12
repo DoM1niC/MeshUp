@@ -242,8 +242,54 @@
     return new Uint8Array(await blob.arrayBuffer());
   }
 
+  // ------------------------------------------------------------------ Status-Übersicht
+
+  /**
+   * Ring um das Profilbild wie StoryRingAvatar in der App: ein Bogen je Status (bis zu 30, darüber einer für alle), zwischen
+   * mehreren 6° Abstand, der erste oben. seen in zeitlicher Reihenfolge; Bögen ungesehener (und eigener, own) Status sind
+   * farbig, gesehene grau. → [{start, sweep, color}] in Grad im Uhrzeigersinn ab „oben“ (−90° im Kreis).
+   */
+  function ringSegments(seen, own = false) {
+    const list = Array.isArray(seen) && seen.length ? (seen.length > 30 ? [seen.every(Boolean)] : seen) : [true];
+    const n = list.length;
+    const gap = n > 1 ? 6 : 0;
+    const sweep = 360 / n - gap;
+    return list.map((s, i) => ({ start: -90 + i * (sweep + gap) + gap / 2, sweep, color: own || !s }));
+  }
+
+  /** SVG-Pfad eines Bogens um (c, c) mit Radius r von start über sweep Grad (ein ganzer Kreis als zwei Hälften). */
+  function arcPath(c, r, start, sweep) {
+    const at = (deg) => {
+      const a = (deg * Math.PI) / 180;
+      return `${Math.round((c + r * Math.cos(a)) * 1000) / 1000} ${Math.round((c + r * Math.sin(a)) * 1000) / 1000}`;
+    };
+    if (sweep >= 359.99) return `M ${at(start)} A ${r} ${r} 0 1 1 ${at(start + 180)} A ${r} ${r} 0 1 1 ${at(start + 360)}`;
+    return `M ${at(start)} A ${r} ${r} 0 ${sweep > 180 ? 1 : 0} 1 ${at(start + sweep)}`;
+  }
+
+  /** Filter der Übersicht wie in der App (StoryLists): null = alle, 'meshup' = nur MeshUp, sonst das Netz (network). */
+  const MESHUP = 'meshup';
+
+  /** Netze, aus denen gerade Status da sind (je einmal, in der Reihenfolge der Liste) – ohne sie gibt es keine Chips. */
+  function storyNetworks(authors) {
+    const out = [];
+    for (const a of authors || []) {
+      if (a.mine || !a.network || out.some((n) => n.network === a.network)) continue;
+      out.push({ network: a.network, label: a.netLabel || a.network });
+    }
+    return out;
+  }
+
+  /** Verfasser, die der Filter zeigt (eigene zählen nicht – „Mein Status“ steht immer oben). */
+  function filterAuthors(authors, filter) {
+    const list = (authors || []).filter((a) => !a.mine);
+    if (!filter) return list;
+    if (filter === MESHUP) return list.filter((a) => !a.network);
+    return list.filter((a) => a.network === filter);
+  }
+
   return {
-    SOUND_KEY, TEXT_IMAGE, KIND, LIGHT_LUMINANCE, parseSound, loadSound, saveSound, startMuted, luminance, isLightBackground, linkHost,
-    wideLinkImage, chatWay, fromMessage, fileName, lineRuns, textStoryPng,
+    SOUND_KEY, TEXT_IMAGE, KIND, LIGHT_LUMINANCE, MESHUP, parseSound, loadSound, saveSound, startMuted, luminance, isLightBackground, linkHost,
+    wideLinkImage, chatWay, fromMessage, fileName, lineRuns, textStoryPng, ringSegments, arcPath, storyNetworks, filterAuthors,
   };
 });

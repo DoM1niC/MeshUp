@@ -155,3 +155,33 @@ test('Als Status posten: Fotos und Videos aus dem Chat, die auf dem Handy liegen
   assert.equal(M.fromMessage({ ...file('video/mp4'), viewOnce: true }), null);
   assert.equal(M.fromMessage(null), null);
 });
+
+test('Status-Übersicht wie in der App: ein Bogen je Status, ungesehene farbig, eigene immer', () => {
+  assert.deepEqual(M.ringSegments([]), [{ start: -90, sweep: 360, color: false }], 'ohne Liste ein ganzer Ring wie gesehen');
+  assert.deepEqual(M.ringSegments([], true), [{ start: -90, sweep: 360, color: true }], '… eigene farbig');
+  assert.deepEqual(M.ringSegments([true]), [{ start: -90, sweep: 360, color: false }], 'ein gesehener: grau');
+  const two = M.ringSegments([true, false]);
+  assert.deepEqual(two.map((s) => s.color), [false, true], 'in zeitlicher Reihenfolge ab oben');
+  assert.deepEqual(two.map((s) => s.sweep), [174, 174], '6° Abstand zwischen den Bögen');
+  assert.deepEqual(two.map((s) => s.start), [-87, 93]);
+  assert.ok(M.ringSegments([true, true, true], true).every((s) => s.color), 'eigene immer farbig');
+  assert.equal(M.ringSegments(Array(40).fill(false)).length, 1, 'sehr viele: ein Ring');
+  assert.match(M.arcPath(27, 25, -90, 360), /^M 27 2 A 25 25 0 1 1 27 52 A 25 25 0 1 1 27 2$/, 'ganzer Kreis aus zwei Hälften');
+  assert.match(M.arcPath(27, 25, -90, 90), /^M 27 2 A 25 25 0 0 1 52 27$/);
+});
+
+test('Filter der Übersicht wie in der App: Alle, MeshUp, je Netz', () => {
+  const authors = [
+    { key: 'me', mine: true, network: null },
+    { key: 'a', network: null },
+    { key: 'g', network: 'whatsapp', netLabel: 'WhatsApp' },
+    { key: 'h', network: 'whatsapp', netLabel: 'WhatsApp' },
+    { key: 's', network: 'signal', netLabel: null },
+  ];
+  assert.deepEqual(M.storyNetworks(authors), [{ network: 'whatsapp', label: 'WhatsApp' }, { network: 'signal', label: 'signal' }]);
+  assert.deepEqual(M.storyNetworks([{ key: 'me', mine: true, network: 'whatsapp' }]), [], 'eigene zählen nicht');
+  assert.deepEqual(M.filterAuthors(authors, null).map((a) => a.key), ['a', 'g', 'h', 's'], 'alle außer mir');
+  assert.deepEqual(M.filterAuthors(authors, M.MESHUP).map((a) => a.key), ['a']);
+  assert.deepEqual(M.filterAuthors(authors, 'whatsapp').map((a) => a.key), ['g', 'h']);
+  assert.deepEqual(M.filterAuthors(null, null), []);
+});

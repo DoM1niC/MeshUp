@@ -257,13 +257,24 @@ import kotlinx.serialization.json.JsonPrimitive
  *     "stickerPackAdd", message}` → `{pack, name}` fügt das Paket bei den eigenen Stickern hinzu (FILE_INCOMPLETE, solange das
  *     Paket als Datei noch aufs Handy lädt; das Handy lädt es dafür). Ältere Computer zeigen den Text „Sticker-Paket „Name““,
  *     ältere Handys schicken kein `stickerPack` (phonecompat.js, Funktion `stickerPacks`).
+ * 40. Status-Editor am Computer wie in der App ([DesktopStoryOverlays], ui.stories.StoryEditorScreen) – keine neue Anfrage,
+ *     nur Felder: „storyPost“ mit einem Foto bzw. Video nimmt `overlays` = Text-, Emoji- und Sticker-Ebenen von hinten nach
+ *     vorn (`{kind: "text"|"emoji"|"sticker", text?, sticker?, color, x, y, scale, rotation, size, highlight?}` – Mitte 0..1
+ *     im fertigen Bild, Drehung in Grad im Uhrzeigersinn, `size` die Schriftgröße vom Regler, `color` ARGB, `highlight` =
+ *     `{kind: "none"|"outline"|"box", color?, alpha?, weight?}`, `sticker` = ID aus „stickers“) und `strokes` = Pinselstriche
+ *     (`{color, width, points: [[x, y], …]}`, Breite relativ zur Bildbreite). Das Handy brennt sie genau wie der Editor der App
+ *     ein – ins Foto (in dessen Auflösung, höchstens 2048 px) bzw. als Overlay ins Video (der Zuschnitt der Stufe 19 bleibt);
+ *     fehlende Sticker fallen weg, Unbekanntes wird überlesen, höchstens 40 Ebenen, 200 Striche mit je 2000 Punkten, Text bis
+ *     700 Zeichen. Der Computer zeigt die Ebenen mit denselben Maßen (StoryOverlayStyle, desktop/src/renderer/storylayers.js).
+ *     Ältere Handys überlesen die Felder und posten das Foto bzw. Video ohne – der Computer bietet die Werkzeuge erst ab
+ *     dieser Stufe an (phonecompat.js, Funktion `storyEditor`).
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 39
+    const val API_LEVEL = 40
     const val VERSION = 1
     const val CALLS = 1
 

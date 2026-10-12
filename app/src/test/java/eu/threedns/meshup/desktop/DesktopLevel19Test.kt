@@ -86,9 +86,10 @@ class DesktopLevel19Test {
         val post = api.substringAfter("private suspend fun storyPost(").substringBefore("\n    }\n")
         assertTrue(post.contains("trimOf(request, file, video, DesktopStories.MAX_VIDEO_MS)"))
         assertTrue("falscher Zuschnitt: Upload weg", post.contains("file.parentFile?.deleteRecursively()"))
-        assertTrue(post.contains("storyVideo(file, request.str(\"caption\"), alsoNet, clip)"))
+        // Stufe 40: dahinter die Ebenen vom Editor am Computer (DesktopLevel40Test).
+        assertTrue(post.contains("storyVideo(file, request.str(\"caption\"), alsoNet, clip, layers)"))
         val video = api.substringAfter("private suspend fun storyVideo(").substringBefore("\n    }\n")
-        assertTrue(video.contains("stories.postVideo(Uri.fromFile(file), overlay = null, caption = caption, alsoNet = alsoNet, fetchLink = true, clip = clip)"))
+        assertTrue(video.contains("stories.postVideo(Uri.fromFile(file), overlay = overlay, caption = caption, alsoNet = alsoNet, fetchLink = true, clip = clip)"))
         // Derselbe Ausschnitt wie in der App: StoryRepository begrenzt ihn ein zweites Mal auf 90 s.
         val repo = File("src/main/java/eu/threedns/meshup/data/StoryRepository.kt").readText()
         assertTrue(repo.contains("val clip = VideoTrim.forStatus(requested, info.durationMs, Stories.MAX_VIDEO_MS)"))

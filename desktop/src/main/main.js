@@ -516,6 +516,16 @@ function mentionsOf(it) {
   return list.length ? { mentions: list.slice(0, 100).map((m) => ({ id: m.id, start: m.start, length: m.length })) } : {};
 }
 
+/**
+ * Ebenen vom Status-Editor (Stufe 40: overlays, strokes – renderer/storylayers.js toRequest) – nur Listen mit Inhalt; die
+ * Grenzen prüft das Handy (DesktopStoryOverlays.kt), hier nur gegen Unsinn gekappt.
+ */
+function storyLayersOf(it) {
+  const overlays = Array.isArray(it?.overlays) ? it.overlays.filter((o) => o && typeof o === 'object').slice(0, 40) : [];
+  const strokes = Array.isArray(it?.strokes) ? it.strokes.filter((x) => x && typeof x === 'object').slice(0, 200) : [];
+  return overlays.length || strokes.length ? { overlays, strokes } : {};
+}
+
 function wireWindow() {
   // Eigene Titelleiste (renderer/titlebar.js): Fensterknöpfe; Schließen geht denselben Weg wie das Kreuz des Systems
   // (mit Symbol im Infobereich nur ausblenden).
@@ -606,7 +616,7 @@ function wireFiles() {
     const r = await files.upload(session, { bytes, name: 'voice.webm' });
     return session.request('sendVoice', { chat, upload: r.upload, size: r.size, durationMs, waveform, replyTo: replyTo || null, ...(thread ? { thread: String(thread) } : {}) }, 60000);
   });
-  handle('post-story-image', async (_e, { token, bytes, name, mime, size, caption, alsoNet, trimStartMs, trimEndMs }) => {
+  handle('post-story-image', async (_e, { token, bytes, name, mime, size, caption, alsoNet, trimStartMs, trimEndMs, overlays, strokes }) => {
     const session = phone();
     const file = token ? local.path(token) : null;
     // Fortschritt wie beim Senden im Chat (Ring an „Mein Status“, renderer/sendview.js): story statt chat.
@@ -614,8 +624,9 @@ function wireFiles() {
     transferEvent({ story: true, kind: 'upload', done: true });
     // alsoNet (Stufe 12): auch als Status im Netz einer Bridge; mime (Stufe 18): Videos als Video-Status (das Handy
     // rechnet sie um und verteilt sie erst – bis zu 5 Minuten warten; bricht es vorher ab, kommt der Status trotzdem
-    // mit dem Ereignis „stories“). Ältere Handys überlesen beides.
-    return session.request('storyPost', { upload: r.upload, size: r.size, caption: caption || null, ...(mime ? { mime } : {}), ...trimOf({ trimStartMs, trimEndMs }), ...(alsoNet ? { alsoNet: true } : {}) }, 300000);
+    // mit dem Ereignis „stories“). Ältere Handys überlesen beides. overlays/strokes (Stufe 40): Text, Emojis, Sticker und
+    // Zeichnungen vom Status-Editor (renderer/storyeditor.js) – das Handy brennt sie ein.
+    return session.request('storyPost', { upload: r.upload, size: r.size, caption: caption || null, ...(mime ? { mime } : {}), ...trimOf({ trimStartMs, trimEndMs }), ...(alsoNet ? { alsoNet: true } : {}), ...storyLayersOf({ overlays, strokes }) }, 300000);
   });
   // Bytes einer ausgewählten Datei zum Bearbeiten (Zuschneiden vor dem Senden): Bilder aus meshup-media: darf die
   // Oberfläche nicht ins Canvas lesen (fremder Ursprung) – so kommen sie als Bytes. Höchstens 64 MB.

@@ -518,6 +518,22 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   ausgewählte werden je ein eigener Status (`ui/stories/StoryFromChat.kt`). Nur, was ganz auf dem Handy liegt, nicht bei
   „Einmal ansehen“. Am Computer und im Browser per Rechtsklick auf die Nachricht: Die Datei kommt vom Handy in die
   Status-Ansicht wie bei „Fotos & Videos“ (Videos ab Stufe 18, ohne neue Anfrage)
+- **Status-Editor am Computer und im Browser** wie in der App (ab Funktionsstufe 40 des Handys): Foto bzw. Video
+  schwarz und groß in der Mitte, oben links Schließen, rechts runde Werkzeuge – **Emojis und Sticker** (Emoji-Auswahl mit
+  dem Reiter „Sticker“ aus der eigenen Sammlung), **Text** (Farben, Größe am Regler links, „A“ für Umrandung oder
+  Hintergrund mit Stärke, Farbe und Deckkraft), **Zeichnen** (Farben, drei Pinselstärken), Rückgängig, Zuschneiden bzw.
+  Video zuschneiden; unten Bildunterschrift, „Status (…)“, „Auch als WhatsApp-Status“ und der runde Senden-Knopf. Ebenen
+  mit der Maus ziehen (rastet in der Mitte ein), am Griff unten rechts bzw. mit dem Mausrad vergrößern, am Griff oben bzw.
+  mit Umschalt + Mausrad drehen (rastet bei 0°/90° ein, Alt hält es aus), Entf entfernt, Doppelklick schreibt Text neu,
+  Strg+Z macht rückgängig; per Tastatur wählt Tab die Ebenen, Pfeiltasten verschieben, + und − ändern die Größe, [ und ]
+  drehen. Über einem Video liegen die Ebenen live über dem laufenden Video. Gezeigt wird mit denselben Maßen wie in der App
+  (Schrift, Zeilenbreite, Umbrüche, Hervorhebung, Schatten, Sticker-Größe – `desktop/src/renderer/storylayers.js`), das
+  Handy brennt die Ebenen genau wie sein Editor ein (`desktop/DesktopStoryOverlays.kt`). Zuschneiden und drehen geht wie in
+  der App nur, solange nichts auf dem Bild liegt. Ältere Handys: Werkzeuge gesperrt mit Hinweis, der Status geht wie
+  bisher ohne Ebenen raus
+- **Status-Übersicht am Computer** wie in der App: Ring je Status ums Profilbild (ungesehene im Farbverlauf, gesehene
+  grau), ohne eigenen Status nur das Bild mit „+“, unter „Mein Status“ die Zeit des letzten; sobald Status aus einem
+  anderen Netz da sind, Chips „Alle“, „MeshUp“ und je Netz
 - **Speichern und Weiterleiten erlauben** (Status-Datenschutz, auch am Computer): Schalter, ob Kontakte die eigenen
   Status speichern und weiterleiten dürfen (Standard an). Er geht mit jedem neuen Status mit (`noSave` im Status),
   gilt also ab dem nächsten; ist er aus, bieten MeshUp und der Computer bei diesen Status weder „Speichern“ noch
@@ -921,7 +937,8 @@ Download, Starten, Updates und das Protokoll zwischen Handy und Computer beschre
   **Anrufliste** wie in der App und **Medien, Links und Doks** in der Kontakt- bzw. Gruppeninfo;
   **Neuer Chat** auch mit Kontakten aus WhatsApp; Fotos vor dem Senden **zuschneiden und drehen**, Videos mit eigenem Player und **Video-Editor
   zum Zuschneiden** (Abschnitt wählen), Status über ein
-  Menü wie bei WhatsApp Web, mit Video und **Status-Datenschutz**
+  Menü wie bei WhatsApp Web, mit Video und **Status-Datenschutz**; Foto- und Video-Status im **Status-Editor wie in der
+  App** mit Text, Emojis, Stickern und Zeichnen (Funktionsstufe 40, siehe [Status](#status-stories))
 - **Videos direkt im Chat** wie bei Telegram am Computer: Klick aufs Vorschaubild spielt in der
   Blase ab, mit eigener Leiste (Play/Pause, Spulen, Zeit, Ton, Vollbild – läuft in der
   Vollbildansicht an derselben Stelle weiter). Noch nicht geladene Videos streamen vom Handy:

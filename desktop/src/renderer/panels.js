@@ -1703,11 +1703,74 @@ async function openQuotedStory(storyId) {
   openStoryViewer(author.key, storyId);
 }
 
+/** Verlauf ungesehener Status wie in der App (StoryRingAvatar): Gelb unten links über Orange und Pink zu Lila oben rechts. */
+const STORY_GRADIENT = ['#FEDA75', '#FA7E1E', '#D62976', '#962FBF', '#4F5BD5'];
+/** Größe des Rings um ein Profilbild in der Status-Übersicht (das Bild 8 px kleiner, wie 56/48 dp in der App). */
+const STORY_RING = 54;
+
+/** Der Verlauf als SVG-Vorlage, einmal im Dokument – jeder Ring zeichnet seine Bögen damit (gleiche Koordinaten). */
+function storyGradient() {
+  if (document.getElementById('mu-story-gradient')) return;
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('class', 'story-gradient-defs');
+  svg.setAttribute('aria-hidden', 'true');
+  const grad = document.createElementNS(ns, 'linearGradient');
+  grad.id = 'mu-story-gradient';
+  for (const [k, v] of Object.entries({ gradientUnits: 'userSpaceOnUse', x1: '0', y1: String(STORY_RING), x2: String(STORY_RING), y2: '0' })) grad.setAttribute(k, v);
+  STORY_GRADIENT.forEach((c, i) => {
+    const stop = document.createElementNS(ns, 'stop');
+    stop.setAttribute('offset', String(i / (STORY_GRADIENT.length - 1)));
+    stop.setAttribute('stop-color', c);
+    grad.append(stop);
+  });
+  const defs = document.createElementNS(ns, 'defs');
+  defs.append(grad);
+  svg.append(defs);
+  document.body.append(svg);
+}
+
+/**
+ * Profilbild mit Status-Ring wie StoryRingAvatar in der App: ein Bogen je Status (seen in zeitlicher Reihenfolge), ungesehene
+ * im Verlauf, gesehene grau; eigene (own) immer farbig (MeshStoryMedia.ringSegments).
+ */
+function storyRing(seen, face, { own = false } = {}) {
+  storyGradient();
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', `0 0 ${STORY_RING} ${STORY_RING}`);
+  svg.setAttribute('class', 'story-ring-arcs');
+  svg.setAttribute('aria-hidden', 'true');
+  const stroke = 2.5;
+  for (const seg of MeshStoryMedia.ringSegments(seen, own)) {
+    const path = document.createElementNS(ns, 'path');
+    path.setAttribute('d', MeshStoryMedia.arcPath(STORY_RING / 2, (STORY_RING - stroke) / 2, seg.start, seg.sweep));
+    path.setAttribute('class', seg.color ? 'on' : 'off');
+    svg.append(path);
+  }
+  const unseen = seen.some((x) => !x);
+  return h('div', { class: `story-ring seg${unseen ? ' unseen' : ''}${own ? ' own' : ''}` }, svg, face);
+}
+
+/** Chips über der Liste wie in der App, sobald Status aus einem anderen Netz da sind: Alle, MeshUp, je Netz. */
+function storyFilterChips(authors) {
+  const nets = MeshStoryMedia.storyNetworks(authors);
+  if (!nets.length) {
+    S.storyFilter = null;
+    return null;
+  }
+  if (S.storyFilter && S.storyFilter !== MeshStoryMedia.MESHUP && !nets.some((n) => n.network === S.storyFilter)) S.storyFilter = null;
+  const chip = (key, label) =>
+    h('button', { class: S.storyFilter === key ? 'on' : '', 'aria-pressed': String(S.storyFilter === key), onclick: () => { S.storyFilter = key; renderSidebar(); } }, label);
+  return h('div', { class: 'filters story-filters', role: 'toolbar', 'aria-label': t('status') }, chip(null, t('filter_all')), chip(MeshStoryMedia.MESHUP, 'MeshUp'), nets.map((n) => chip(n.network, n.label)));
+}
+
 function statusSidebar() {
   const authors = S.stories;
   const progress = storyProgress();
   const mine = authors?.find((a) => a.mine);
-  const others = (authors || []).filter((a) => !a.mine);
+  const filters = storyFilterChips(authors);
+  const others = MeshStoryMedia.filterAuthors(authors, S.storyFilter);
   // Wie in der App: Stummgeschaltete eingeklappt ganz unten, nicht bei den neuen oder angesehenen.
   const muted = others.filter((a) => a.muted);
   const fresh = others.filter((a) => a.unseen && !a.muted);
@@ -1716,7 +1779,7 @@ function statusSidebar() {
     h(
       'div',
       { class: `chat-row${a.muted ? ' muted-story' : ''}`, onclick: () => openStoryViewer(a.key), oncontextmenu: (e) => storyRowMenu(e, a) },
-      h('div', { class: `story-ring${a.unseen ? ' unseen' : ''}` }, avatar(a.avatarId, 44, a.name, a.key)),
+      storyRing(a.stories.map((x) => !!x.viewed), avatar(a.avatarId, STORY_RING - 8, a.name, a.key)),
       h('div', { class: 'body' }, h('div', { class: 'line' }, h('span', { class: 'title' }, label || a.name), netBadge(a)), h('div', { class: 'line' }, h('span', { class: 'preview' }, chatTime(a.stories.at(-1).created)))),
     );
   const toggleMuted = () => {
@@ -1754,9 +1817,12 @@ function statusSidebar() {
                 'div',
                 { class: 'my-status-face' },
                 // Während ein eigener Status hochlädt bzw. vorbereitet wird: Ring mit Fortschritt wie in der App.
+                // Ohne eigenen Status nur das Bild mit „+“ (wie in der App), mit eigenen der farbige Ring.
                 progress
-                  ? uploadRing(progress.p, avatar(S.profile?.avatarId, 44, S.profile?.name, S.profile?.key))
-                  : h('div', { class: `story-ring${mine ? ' own' : ' none'}` }, avatar(S.profile?.avatarId, 44, S.profile?.name, S.profile?.key)),
+                  ? uploadRing(progress.p, avatar(S.profile?.avatarId, STORY_RING - 8, S.profile?.name, S.profile?.key))
+                  : mine
+                    ? storyRing(mine.stories.map(() => true), avatar(S.profile?.avatarId, STORY_RING - 8, S.profile?.name, S.profile?.key), { own: true })
+                    : h('div', { class: 'story-ring none' }, avatar(S.profile?.avatarId, STORY_RING - 8, S.profile?.name, S.profile?.key)),
                 h('button', { class: 'story-add-badge', title: t('new_status'), 'aria-label': t('new_status'), onclick: (e) => { e.stopPropagation(); statusAddMenu(e.currentTarget.closest('.chat-row')); } }, icon('add')),
               ),
               h(
@@ -1772,12 +1838,13 @@ function statusSidebar() {
                     progress
                       ? t(progress.phase === 'phone' ? 'story_sending' : 'story_uploading', { pct: Math.round(progress.p * 100) })
                       : mine
-                        ? t('status_count', { count: mine.stories.length })
+                        ? chatTime(mine.stories.at(-1).created)
                         : t('status_add_hint'),
                   ),
                 ),
               ),
             ),
+            filters,
             // h() glättet nur eine Ebene: die Zeilen ausbreiten, sonst stünde dort „[object HTMLDivElement]“.
             fresh.length ? h('div', { class: 'list-label' }, t('recent_updates')) : null,
             ...fresh.map((a) => row(a)),

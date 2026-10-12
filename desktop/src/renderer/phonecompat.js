@@ -167,6 +167,11 @@
  *      previews, added, ready}, „media“ mit pack: i liefert das i-te Vorschaubild, „stickerPackAdd“ {message} → {pack, name}
  *      fügt das Paket bei den eigenen Stickern hinzu (FILE_INCOMPLETE, solange es noch aufs Handy lädt). Ältere Handys: nur der
  *      Text „Sticker-Paket „Name““
+ *  40  Status-Editor wie in der App (storyeditor.js, Maße in storylayers.js) – keine neue Anfrage, nur Felder: „storyPost“ mit
+ *      einem Foto bzw. Video nimmt overlays [{kind: text|emoji|sticker, text, sticker, color, x, y, scale, rotation, size,
+ *      highlight: {kind, color, alpha, weight}}] und strokes [{color, width, points: [[x, y], …]}] (relativ zum fertigen
+ *      Bild); das Handy brennt sie wie sein Editor ein (Foto) bzw. legt sie beim Umwandeln übers Video. Sticker sind IDs aus
+ *      „stickers“. Ältere Handys überlesen die Felder – Text, Emojis, Sticker und Zeichnen gibt es erst ab dieser Stufe
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -176,7 +181,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 39;
+  const API_LEVEL = 40;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -315,6 +320,8 @@
     forwardContacted: 38,
     // Geteilte Sticker-Pakete: Karte mit Vorschau und „Hinzufügen“ („stickerPackAdd“).
     stickerPacks: 39,
+    // Status-Editor wie in der App: Text, Emojis, Sticker und Zeichnen auf Foto und Video (overlays/strokes an „storyPost“).
+    storyEditor: 40,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

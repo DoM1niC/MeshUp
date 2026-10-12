@@ -85,7 +85,8 @@ const emojiGroupLabel = (key) => (key === 'recent' ? t('emoji_recent') : key ===
 /**
  * Emoji-Auswahl öffnen. onPick(emoji) bekommt das Emoji samt Hautfarbe. keepOpen: bleibt nach der Wahl offen
  * (Eingabefeld – mehrere hintereinander). mount: darin absolut positioniert, sonst fest neben anchor. current:
- * hervorgehoben (die eigene Reaktion). onClose: nach Esc (etwa zurück ins Eingabefeld).
+ * hervorgehoben (die eigene Reaktion). onClose: nach Esc (etwa zurück ins Eingabefeld). stickers: {onPick(sticker)} –
+ * auch schwebend mit dem Reiter „Sticker“, ein Klick wählt den Sticker statt ihn zu senden (Status-Editor, storyeditor.js).
  */
 function openEmojiPanel(options) {
   // Im Browser kommen die Emoji-Daten erst jetzt (lazy.js) – dann öffnet die Auswahl einen Augenblick später.
@@ -96,7 +97,7 @@ function openEmojiPanel(options) {
   return buildEmojiPanel(options);
 }
 
-function buildEmojiPanel({ onPick, keepOpen = false, mount = null, anchor = null, current = null, onClose = null }) {
+function buildEmojiPanel({ onPick, keepOpen = false, mount = null, anchor = null, current = null, onClose = null, stickers = null }) {
   const anchorRect = anchor?.getBoundingClientRect();
   closeFloating();
   const maxVersion = MeshEmoji.supportedVersion();
@@ -127,8 +128,8 @@ function buildEmojiPanel({ onPick, keepOpen = false, mount = null, anchor = null
   );
   const body = h('div', { class: 'ep-body' });
   const preview = h('div', { class: 'ep-preview' });
-  // Am Eingabefeld (mount) die Reiter Emoji | Sticker (stickerpanel.js), der letzte gemerkt.
-  const kinds = mount && canUse('stickers')
+  // Am Eingabefeld (mount) bzw. mit stickers die Reiter Emoji | Sticker (stickerpanel.js), der letzte gemerkt.
+  const kinds = (mount || stickers?.onPick) && canUse('stickers')
     ? h('div', { class: 'ep-tabs ep-kinds', role: 'tablist' }, ['emoji', 'sticker'].map((k) => h('button', { class: 'ep-tab', role: 'tab', 'data-kind': k, title: t(k), onclick: () => showKind(k) }, icon(k))))
     : null;
   const panel = h(
@@ -145,7 +146,7 @@ function buildEmojiPanel({ onPick, keepOpen = false, mount = null, anchor = null
   function showKind(kind) {
     emojiStore(EMOJI_KIND_STORE, kind);
     for (const b of kinds.children) b.classList.toggle('active', b.dataset.kind === kind);
-    if (kind === 'sticker') MeshLazy.run('stickers', () => panel.isConnected && MeshStickerPanel.mount(panel, kinds));
+    if (kind === 'sticker') MeshLazy.run('stickers', () => panel.isConnected && MeshStickerPanel.mount(panel, kinds, stickers?.onPick ? (s) => { close(); stickers.onPick(s); } : null));
     else panel.classList.remove('stickers');
   }
 

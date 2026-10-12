@@ -39,6 +39,16 @@ function mentionsOf(it) {
   return list.length ? { mentions: list.slice(0, 100).map((m) => ({ id: m.id, start: m.start, length: m.length })) } : {};
 }
 
+/**
+ * Ebenen vom Status-Editor (Stufe 40: overlays, strokes – renderer/storylayers.js toRequest) – nur Listen mit Inhalt; die
+ * Grenzen prüft das Handy (DesktopStoryOverlays.kt), hier nur gegen Unsinn gekappt.
+ */
+function storyLayersOf(it) {
+  const overlays = Array.isArray(it?.overlays) ? it.overlays.filter((o) => o && typeof o === 'object').slice(0, 40) : [];
+  const strokes = Array.isArray(it?.strokes) ? it.strokes.filter((x) => x && typeof x === 'object').slice(0, 200) : [];
+  return overlays.length || strokes.length ? { overlays, strokes } : {};
+}
+
 /** So lange heißt es nach dem Verlust „verbinde neu …“, danach wieder „Warte auf …“. */
 const RECONNECT_SHOWN_MS = 2 * 60 * 1000;
 /** So lange bleibt der Hinweis auf ein anderes Handy nach seinem letzten Versuch stehen. */
@@ -826,14 +836,15 @@ class WebClient {
         const r = await files.upload(session, { bytes: data, name: 'voice.webm' });
         return session.request('sendVoice', { chat, upload: r.upload, size: r.size, durationMs, waveform, replyTo: replyTo || null, ...(thread ? { thread: String(thread) } : {}) }, 60000);
       }),
-      postStoryImage: call(async ({ token, bytes: data, name, mime, size, caption, alsoNet, trimStartMs, trimEndMs }) => {
+      postStoryImage: call(async ({ token, bytes: data, name, mime, size, caption, alsoNet, trimStartMs, trimEndMs, overlays, strokes }) => {
         const session = c.phone();
         // Fortschritt wie beim Senden im Chat (Ring an „Mein Status“, renderer/sendview.js): story statt chat.
         const r = await files.upload(session, source({ token, bytes: data, name: name || 'status.png' }), (sent) => c.emit('transfer', { story: true, kind: 'upload', sent, total: size || data?.length || sent }));
         c.emit('transfer', { story: true, kind: 'upload', done: true });
         // alsoNet (Stufe 12): auch als Status im Netz einer Bridge; mime (Stufe 18): Videos als Video-Status – das Handy
-        // rechnet sie erst um (bis zu 5 Minuten warten). Ältere Handys überlesen beides.
-        return session.request('storyPost', { upload: r.upload, size: r.size, caption: caption || null, ...(mime ? { mime } : {}), ...trimOf({ trimStartMs, trimEndMs }), ...(alsoNet ? { alsoNet: true } : {}) }, 300000);
+        // rechnet sie erst um (bis zu 5 Minuten warten). Ältere Handys überlesen beides. overlays/strokes (Stufe 40): Ebenen
+        // vom Status-Editor (renderer/storyeditor.js) – das Handy brennt sie ein.
+        return session.request('storyPost', { upload: r.upload, size: r.size, caption: caption || null, ...(mime ? { mime } : {}), ...trimOf({ trimStartMs, trimEndMs }), ...(alsoNet ? { alsoNet: true } : {}), ...storyLayersOf({ overlays, strokes }) }, 300000);
       }),
       // Eigenes Profilbild (Stufe 16): hochladen, das Handy schneidet zu und verteilt es wie in der App.
       setProfilePhoto: call(async ({ token, bytes: data, name }) => {

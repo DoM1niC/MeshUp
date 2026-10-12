@@ -285,3 +285,33 @@ test('Stufe 33: aus „Gesehen von“ in den Chat mit dem Betrachter wie Desktop
   h.storyAuthors.push(...demoStoryAuthors());
   await assert.rejects(ask(h, { t: 'storyChat', story: 'demo-lucas-1', viewer: ALL[0] }), { code: 'NOT_ALLOWED' });
 });
+
+test('Stufe 40: „storyPost“ mit Ebenen vom Status-Editor – gelesen wie DesktopStoryOverlays, ohne Felder wie bisher', async () => {
+  const L = require('../src/renderer/storylayers');
+  const h = demoHandler();
+  const size = await upload(h, 'up-layers-1', PNG, 'Strand.png');
+  const fields = L.toRequest(
+    [
+      L.textLayer(1, { text: 'Hallo', color: 0xffe53935, size: 1.5, highlight: { kind: 'box', alpha: 0.6 } }),
+      L.emojiLayer(2, '😎'),
+      L.stickerLayer(3, 'ab'.repeat(32), 512, 512),
+      { ...L.emojiLayer(4, '🙂'), kind: 'gif' },
+    ],
+    [{ color: 0xff1e88e5, width: 0.012, points: [[0.1, 0.1], [0.5, 0.9]] }],
+  );
+  assert.equal(fields.overlays.length, 3, 'eine unbekannte Art schickt der Computer gar nicht');
+  const { story } = await ask(h, { t: 'storyPost', upload: 'up-layers-1', size, caption: 'Sonne', ...fields, overlays: [...fields.overlays, { kind: 'gif', text: 'x' }, { kind: 'sticker' }] });
+  assert.ok(story);
+  const post = h.storyPosts.at(-1);
+  assert.equal(post.kind, 'image');
+  assert.deepEqual(post.overlays.map((o) => o.kind), ['text', 'emoji', 'sticker'], 'Unbekanntes und Sticker ohne ID fallen weg');
+  assert.equal(post.overlays[0].text, 'Hallo');
+  assert.equal(post.overlays[0].color, 0xffe53935 | 0);
+  assert.equal(post.overlays[0].highlight.kind, 'box');
+  assert.equal(post.overlays[2].sticker, 'ab'.repeat(32));
+  assert.deepEqual(post.strokes[0].points, [[0.1, 0.1], [0.5, 0.9]]);
+  // Ohne Felder (ältere Computer): wie bisher, kein overlays am Eintrag.
+  const size2 = await upload(h, 'up-layers-2', PNG, 'Nacht.png');
+  await ask(h, { t: 'storyPost', upload: 'up-layers-2', size: size2 });
+  assert.deepEqual(Object.keys(h.storyPosts.at(-1)).sort(), ['alsoNet', 'caption', 'kind', 'mime', 'name', 'size']);
+});

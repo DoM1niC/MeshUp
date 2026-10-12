@@ -154,7 +154,18 @@ Was geht:
   Bildschirm nicht ab (am Computer powerSaveBlocker, im Browser Screen Wake Lock). Unterwegs zeigt „Mein Status“ wie die
   App einen Ring mit „Wird hochgeladen … %“ bzw. „Wird gesendet … %“. Lädt ein Foto-Status noch, steht die Zeit still
   (Ladekreis, nach 6 s „Dein Handy braucht etwas länger …“); schlägt es fehl, „Erneut versuchen“. Das nächste Foto lädt
-  schon vorher
+  schon vorher. Die Übersicht wie in der App: ein Bogen je Status ums Profilbild (ungesehene im Farbverlauf, gesehene
+  grau), Chips „Alle“, „MeshUp“ und je Netz, sobald Status aus einem anderen Netz da sind
+- **Status-Editor wie in der App** (Handy ab Stufe 40, `renderer/storyeditor.js`, Maße in `renderer/storylayers.js`):
+  Foto- und Video-Status schwarz und groß, oben rechts runde Werkzeuge – **Emojis und Sticker** (Reiter „Sticker“ wählt aus
+  der eigenen Sammlung), **Text** (Farben, Größe am Regler links, „A“: Umrandung in drei Stärken oder Hintergrund, Farbe
+  und Deckkraft), **Zeichnen** (Farben, drei Pinselstärken), Rückgängig, Zuschneiden bzw. Video zuschneiden; unten
+  Bildunterschrift, „Status (…)“, „Auch als …-Status“ und Senden. Ebenen ziehen (rastet in der Mitte ein), am Griff bzw.
+  mit dem Mausrad vergrößern, am oberen Griff bzw. mit Umschalt + Mausrad drehen (rastet bei 0°/90° ein, Alt hält es
+  aus), Entf entfernt, Doppelklick schreibt Text neu, Strg+Z; per Tastatur Tab, Pfeiltasten, + − und [ ]. Über Videos
+  laufen die Ebenen live mit. Gezeigt wird mit denselben Maßen wie in der App (Roboto fett, Zeilenbreite 0,86 · Bild,
+  Schrift 0,075 · Bild, Emojis 0,16, Sticker 0,4, Schatten ohne Hervorhebung); eingebrannt wird auf dem Handy. Zuschneiden
+  nur, solange nichts darauf liegt. Ältere Handys: Werkzeuge gesperrt mit Hinweis
 - **Anrufe:** Sprach- und Videoanrufe annehmen, ablehnen und selbst anrufen (Knöpfe im
   Chatkopf), Gruppenanrufe als Sprach- oder **Videoanruf** starten (Auswahl wie in der App) und
   laufenden **beitreten**, **Bildschirm teilen**, stumm, Kamera an/aus, **Gerät wechseln** –
@@ -738,6 +749,7 @@ node tools/locreq-e2e.js --dir "$PWD/build-test/locreq" --shots build-test/shots
 node tools/notify-e2e.js --dir "$PWD/build-test/notify" --shots build-test/shots  # Benachrichtigungen mit rundem Profilbild, kein Rückstau, je Nachricht eine, am Handy gelesen → geschlossen und Zähler 0, blaue Haken eigener Nachrichten (Ports 47525, 9383)
 node tools/story-e2e.js --dir "$PWD/build-test/story" --shots build-test/shots  # Status-Zitat öffnet den Status (Ports 47565, 9423)
 node tools/story-media-e2e.js --dir "$PWD/build-test/story-media" --shots build-test/shots  # Status: Ton und Speichern; lesbar auf Hellem – weißes Foto und Video mit Verlauf und Schatten, helle Textstatus mit dunkler Schrift und dunklen Symbolen (Ports 47512, 9512)
+node tools/story-editor-e2e.js --dir "$PWD/build-test/story-editor" --shots build-test/shots  # Status-Editor (Stufe 40): Text mit Hervorhebung, Emoji, Sticker, Zeichnen, Ziehen/Mausrad/Griffe, Tastatur, Video, overlays/strokes an storyPost, Stufe 39 gesperrt; Übersicht mit Ringen und Chips, Betrachter – Bilder hell/dunkel (Ports 47647, 9647)
 node tools/card-e2e.js --dir "$PWD/build-test/card" --shots build-test/shots  # Kontakte und Termine als Karten, speichern, öffnen (Ports 47555, 9413)
 node tools/msginfo-e2e.js --dir "$PWD/build-test/msginfo" --shots build-test/shots  # Nachrichteninfo: Grund und Zustellweg, Uhr an der Blase (Ports 47575, 9433)
 node tools/panel-e2e.js --dir "$PWD/build-test/panel" --shots build-test/shots  # Lange Listen rechts und links scrollen (Gruppeninfo & Co.), auch bei 820 × 560 (Ports 47585, 9443)
@@ -993,6 +1005,18 @@ Gleich wie in der Android-App (`desktop/DesktopLink.kt`, `DesktopBridge.kt`):
     true` – ohne Suche fehlen sie, `searchHint: true` sagt dann, dass es sie gibt (Hinweis unter der Liste). „Neuer Chat“
     und „In Chat teilen“ (Status, `for: "storyShare"`) fragen ohne `layout`. Ältere Handys überlesen das Feld – dann die
     Abschnitte von Stufe 15 (Funktion `forwardContacted` in `phonecompat.js`)
+  - Stufe 40 – Status-Editor wie in der App (Handy: `desktop/DesktopStoryOverlays.kt`, Computer: `renderer/storyeditor.js`,
+    `renderer/storylayers.js`), ohne neue Anfrage, nur Felder: `storyPost` mit einem Foto bzw. Video nimmt `overlays` =
+    Ebenen von hinten nach vorn `[{kind: "text"|"emoji"|"sticker", text?, sticker?, color, x, y, scale, rotation, size,
+    highlight?}]` (Mitte `x`/`y` 0…1 im fertigen Bild, `rotation` Grad im Uhrzeigersinn, `size` Schriftgröße vom Regler
+    0,5…3, `scale` 0,3…6, `color` ARGB mit Vorzeichen wie ein Kotlin-Int, `highlight` = `{kind: "none"|"outline"|"box",
+    color?, alpha?, weight?: "thin"|"medium"|"thick"}` – ohne `color` automatisch im Kontrast, `sticker` = ID aus
+    `stickers`) und `strokes` = `[{color, width, points: [[x, y], …]}]` (`width` relativ zur Bildbreite). Das Handy liest
+    nachsichtig (Unbekanntes fällt weg, Zahlen auf ihre Grenzen; höchstens 40 Ebenen, Text bis 700 Zeichen, 200 Striche
+    mit je 2000 Punkten – der Computer vereinfacht Striche vorher) und brennt sie wie sein Editor ein: ins Foto in dessen
+    Auflösung (höchstens 2048 px, auf Weiß) bzw. als Overlay ins Video im Seitenverhältnis des Videos; der Zuschnitt der
+    Stufe 19 bleibt, Sticker, die es auf dem Handy nicht (mehr) gibt, fallen weg. Ältere Handys überlesen die Felder –
+    darum die Funktion `storyEditor` in `phonecompat.js`; die Werkzeuge erst ab dieser Stufe
   - Was das Handy nach dem Verbinden selbst schickt (`chats`, `calls`, `liveMap`, `sos`, `netLogins`), fragt der Computer
     nicht noch einmal an – nur, wenn es binnen 2,5 s ausbleibt bzw. die Oberfläche mitten in der Sitzung geladen wurde
     (`renderer/sessionpush.js`)

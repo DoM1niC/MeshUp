@@ -70,6 +70,7 @@ import eu.threedns.meshup.files.MediaQuality
 import eu.threedns.meshup.files.OrientedImages
 import eu.threedns.meshup.files.PreparationProgress
 import eu.threedns.meshup.files.VideoTrim
+import eu.threedns.meshup.files.withWhiteBackground
 import eu.threedns.meshup.location.StaticMap
 import eu.threedns.meshup.mesh.MeshEngine
 import eu.threedns.meshup.mesh.protocol.AlbumInfo
@@ -3215,9 +3216,10 @@ internal class DesktopApi(
     }
 
     /**
-     * Textstatus, Foto oder (Stufe 18) Video vom Computer (ohne Editor, mit Bildunterschrift). Steht ein Link darin, lädt das
-     * Handy die Linkvorschau vor dem Verteilen (kurz, wie beim Senden vom Computer im Chat; nur mit eingeschalteten
-     * Linkvorschauen).
+     * Textstatus, Foto oder (Stufe 18) Video vom Computer, mit Bildunterschrift. Steht ein Link darin, lädt das Handy die
+     * Linkvorschau vor dem Verteilen (kurz, wie beim Senden vom Computer im Chat; nur mit eingeschalteten Linkvorschauen).
+     * Stufe 40: Text, Emojis, Sticker und Zeichnungen vom Editor am Computer ([DesktopStoryOverlays]) – eingebrannt wie im
+     * Editor der App: ins Foto ([storyImage]) bzw. als Overlay ins Video ([storyVideo]).
      */
     private suspend fun storyPost(request: JsonObject): JsonObject {
         val uploadId = request.str("upload")
@@ -3239,15 +3241,40 @@ internal class DesktopApi(
                 file.parentFile?.deleteRecursively()
                 throw e
             }
-            if (video) return obj("story" to storyVideo(file, request.str("caption"), alsoNet, clip))
+            // Stufe 40: Ebenen vom Editor am Computer (ältere Computer schicken keine – dann wie bisher).
+            val layers = DesktopStoryOverlays.parse(request)
+            if (video) return obj("story" to storyVideo(file, request.str("caption"), alsoNet, clip, layers))
             try {
                 val bitmap = withContext(Dispatchers.IO) { decodeScaled(file) } ?: fail(R.string.desktop_error_image)
-                stories.postImage(bitmap, request.str("caption"), alsoNet = alsoNet, fetchLink = true)
+                stories.postImage(storyImage(bitmap, layers), request.str("caption"), alsoNet = alsoNet, fetchLink = true)
             } finally {
                 file.parentFile?.deleteRecursively()
             }
         }
         return obj("story" to (id ?: fail(R.string.desktop_error_send_failed)))
+    }
+
+    /**
+     * Foto-Status mit den Ebenen vom Computer (Stufe 40) wie StoryEditorScreen.send: auf Weiß (wie MediaFiles.loadForStory im
+     * Editor), dann [renderStoryImage] in der Auflösung des Fotos. Ohne Ebenen das Foto unverändert.
+     */
+    private suspend fun storyImage(bitmap: Bitmap, layers: DesktopStoryOverlays.Layers): Bitmap {
+        if (layers.isEmpty) return bitmap
+        val stickers = storyStickers(layers)
+        return withContext(Dispatchers.Default) {
+            eu.threedns.meshup.ui.stories.renderStoryImage(bitmap.withWhiteBackground(), layers.overlays, layers.strokes, stickers)
+        }
+    }
+
+    /**
+     * Bilder der Sticker-Ebenen (Stufe 40) aus der eigenen Sammlung wie im Editor der App (StickerStore.image: Standbild, bei
+     * animierten das erste Bild); was fehlt, fällt beim Einbrennen weg. Die gefundenen rücken wie dort in „Zuletzt benutzt“.
+     */
+    private suspend fun storyStickers(layers: DesktopStoryOverlays.Layers): Map<String, Bitmap> {
+        val store = stickers ?: return emptyMap()
+        val images = layers.stickers.mapNotNull { id -> store.image(id)?.let { id to it } }.toMap()
+        if (images.isNotEmpty()) scope.launch { runCatching { store.markUsed(images.keys) } }
+        return images
     }
 
     /** Anfang einer Datei vom Computer – genug, um ein Video zu erkennen ([DesktopStories.sniffsAsVideo]). */
@@ -3269,12 +3296,15 @@ internal class DesktopApi(
      * die den Status sehen dürfen, mit [alsoNet] auch ins Netz. Wie in der App läuft das unter dem Vordergrunddienst (mit
      * „Abbrechen“ in der Benachrichtigung) und im Bereich der Verknüpfung weiter, auch wenn der Computer nicht mehr wartet –
      * der neue Status kommt dann mit dem Ereignis „stories“. Fehler VIDEO (nicht lesbar), SEND_FAILED (gescheitert bzw. am
-     * Handy abgebrochen – dann mit dessen Text „Abgebrochen“).
+     * Handy abgebrochen – dann mit dessen Text „Abgebrochen“). [layers] (Stufe 40): Ebenen vom Editor am Computer – wie in
+     * StoryEditorScreen.send als durchsichtiges Overlay im Seitenverhältnis des Videos ([renderVideoOverlay]), das beim
+     * Umwandeln darübergelegt wird; der Zuschnitt bleibt davon unberührt.
      */
-    private suspend fun storyVideo(file: File, caption: String?, alsoNet: Boolean, clip: ClipRange? = null): String {
+    private suspend fun storyVideo(file: File, caption: String?, alsoNet: Boolean, clip: ClipRange? = null, layers: DesktopStoryOverlays.Layers = DesktopStoryOverlays.NONE): String {
         val posting = scope.async {
             try {
-                stories.postVideo(Uri.fromFile(file), overlay = null, caption = caption, alsoNet = alsoNet, fetchLink = true, clip = clip)
+                val overlay = videoOverlay(file, layers)
+                stories.postVideo(Uri.fromFile(file), overlay = overlay, caption = caption, alsoNet = alsoNet, fetchLink = true, clip = clip)
             } finally {
                 file.parentFile?.deleteRecursively()
             }
@@ -3292,6 +3322,15 @@ internal class DesktopApi(
             fail(R.string.desktop_error_send_failed)
         }
         return id ?: fail(R.string.desktop_error_video)
+    }
+
+    /** Overlay für einen Videostatus mit Ebenen (Stufe 40): Seitenverhältnis wie im Editor der App (gedreht, sonst 9:16). */
+    private suspend fun videoOverlay(file: File, layers: DesktopStoryOverlays.Layers): Bitmap? {
+        if (layers.isEmpty) return null
+        val stickers = storyStickers(layers)
+        val info = withContext(Dispatchers.IO) { compressor.probe(Uri.fromFile(file)) }
+        val aspect = info?.let { if (it.height > 0) it.width.toFloat() / it.height else null } ?: (9f / 16f)
+        return withContext(Dispatchers.Default) { eu.threedns.meshup.ui.stories.renderVideoOverlay(aspect, layers.overlays, layers.strokes, stickers) }
     }
 
     /**
