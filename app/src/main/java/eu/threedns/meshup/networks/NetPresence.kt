@@ -49,9 +49,33 @@ object NetPresenceRules {
     }
 
     /**
+     * Gemerktes „zuletzt online“ des Kontakts als Ersatz, solange kein Stand da ist – nur in Netzen, die ihn nicht live melden
+     * ([live]: Bridge mit presence.v1, Netz mit Fähigkeit „presence“). Dort zeigte es bis zur ersten Meldung womöglich einen
+     * veralteten Stand (etwa „zuletzt online“ eines Steam-Freunds, der gerade spielt); wie bei WhatsApp steht dann erst nichts.
+     */
+    fun stored(lastSeen: Long, live: Boolean): Long = if (live) 0 else lastSeen
+
+    /**
+     * Eine Meldung annehmen? In Netzen, die den Stand aller Kontakte laufend melden ([all], etwa Steam), immer; sonst
+     * (WhatsApp: nur auf Abo) nur für ein Gegenüber, in dessen Chat gerade jemand schaut ([watched]) – ein „online“ ohne Abo
+     * (aus dem Zwischenspeicher des Gateways oder kurz nach dem Verlassen) bekäme nie ein „offline“ und stünde für immer da.
+     * [all] null: Netz (noch) unbekannt – annehmen.
+     */
+    fun accept(all: Boolean?, watched: Boolean): Boolean = all != false || watched
+
+    /**
+     * Verbindung zur Bridge [bridgeKey] weg: ihre Stände (x:-IDs mit ihrer Kurzkennung) gelten nicht mehr – Änderungen kämen
+     * jetzt nicht an. Nach dem Verbinden schickt das Gateway die frischen.
+     */
+    fun withoutBridge(m: Map<String, NetPresenceView>, bridgeKey: String): Map<String, NetPresenceView> {
+        val prefix = NetIds.PREFIX + NetIds.bridgeTag(bridgeKey) + ":"
+        return if (m.keys.none { it.startsWith(prefix) }) m else m.filterKeys { !it.startsWith(prefix) }
+    }
+
+    /**
      * Zeile für das Gegenüber: der Online-Status laut Bridge, solange er bekannt ist (auch „verborgen“), sonst das zuletzt
-     * gemerkte „zuletzt online“ des Kontakts ([stored], 0 = keins) – mit denselben Regeln der Gegenseitigkeit wie bei
-     * MeshUp-Kontakten (PresenceText).
+     * gemerkte „zuletzt online“ des Kontakts ([stored], 0 = keins, siehe [stored]) – mit denselben Regeln der Gegenseitigkeit
+     * wie bei MeshUp-Kontakten (PresenceText).
      */
     fun line(p: NetPresenceView?, stored: Long, s: AppSettings): Line {
         val canSeeLastSeen = s.lastSeenVisibility != Visibility.NOBODY

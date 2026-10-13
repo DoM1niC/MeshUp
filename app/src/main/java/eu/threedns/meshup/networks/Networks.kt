@@ -308,6 +308,24 @@ class Networks(
     /** Führt die Bridge [bridgeKey] Anrufe? */
     fun supportsCallMedia(bridgeKey: String?): Boolean = bridgeKey != null && bridgeKey in callBridges.value
 
+    /**
+     * Netze mit Online-Status (Bridge mit presence.v1, Netz mit Fähigkeit „presence“), Schlüssel „Bridge/Netz“ → meldet es den
+     * Stand aller Kontakte laufend (NetCaps.presenceAll, etwa Steam)? null = Bridges noch nicht gelesen. Ohne Datenbank – für
+     * eingehende Meldungen und die Zeile im Kopf.
+     */
+    val presenceNets: StateFlow<Map<String, Boolean>?> = net.observeBridges()
+        .map { list ->
+            list.filter { PRESENCE in featuresOf(it) }.flatMap { b ->
+                networksOf(b).filter { NetCaps.presence(it.caps) }.map { "${b.key}/${it.id}" to NetCaps.presenceAll(it.caps) }
+            }.toMap()
+        }
+        .distinctUntilChanged()
+        .stateIn(scope, SharingStarted.Eagerly, null)
+
+    /** Meldet die Bridge [bridgeKey] im Netz [network] den Online-Status live (siehe [presenceNets])? */
+    fun livePresence(bridgeKey: String?, network: String?, nets: Map<String, Boolean>? = presenceNets.value): Boolean =
+        bridgeKey != null && network != null && nets?.containsKey("$bridgeKey/$network") == true
+
     /** Lässt sich der Netz-Chat [conv] aus MeshUp anrufen (nur Sprache, Einzelchat, Bridge mit call.v2, Fähigkeit „call“)? */
     fun canCall(conv: ConversationEntity?): Boolean = NetCalls.callable(conv, supportsCallMedia(conv?.bridgeKey))
 
@@ -1701,9 +1719,14 @@ class Networks(
                 syncWatches()
             }
         }
-        // Verbindung zur Bridge (wieder) da: „schaut hin“ gleich melden, nicht erst beim nächsten Takt.
+        // Verbindung zur Bridge (wieder) da: „schaut hin“ gleich melden, nicht erst beim nächsten Takt. Weg: Ihr Online-Stand
+        // gilt nicht mehr (Änderungen kämen nicht an) – sonst stünde nach dem Zurückkehren in die App kurz ein alter da, etwa
+        // „abwesend“ samt Spiel eines Steam-Freunds, der längst offline ist. Nach dem Verbinden schickt das Gateway den frischen.
         scope.launch {
+            var before = emptySet<String>()
             engine().peers.map { list -> list.map { it.key }.toSet() }.distinctUntilChanged().collect { keys ->
+                for (gone in before - keys) _presence.update { NetPresenceRules.withoutBridge(it, gone) }
+                before = keys
                 for (target in reported.values.toSet()) if (target.bridgeKey in keys) sendWatch(target, true)
             }
         }
@@ -1776,30 +1799,39 @@ class Networks(
     }
 
     /**
-     * Niemand schaut mehr in den Einzelchat mit [peer]: Ohne Abo käme kein „offline“ mehr – ein „online“ gälte sonst ewig.
-     * Bis eben war der Kontakt online (das Abo hätte das Gegenteil gemeldet), also zählt das als „zuletzt online“. Nicht in
-     * Netzen, die den Stand aller Kontakte laufend melden (WatchTarget.keep): Dort stimmt er weiter – sonst stünde etwa ein
-     * Steam-Freund nach dem Schreiben als offline da, bis die Bridge den Stand wiederholt.
+     * Niemand schaut mehr in den Einzelchat mit [peer]: Ohne Abo käme kein „offline“ mehr – ein „online“ gälte sonst ewig, also
+     * gilt der Stand als unbekannt. Kein selbst ausgedachtes „zuletzt online“ (das hieße bei Kontakten, die es verbergen,
+     * mehr zu zeigen als das Netz). Nicht in Netzen, die den Stand aller Kontakte laufend melden (WatchTarget.keep): Dort stimmt
+     * er weiter – sonst stünde etwa ein Steam-Freund nach dem Schreiben als offline da, bis die Bridge den Stand wiederholt.
      */
     private suspend fun leavePresence(peer: String?) {
         peer ?: return
         if (reported.values.any { it.peer == peer }) return
-        val p = _presence.value[peer] ?: return
+        if (_presence.value[peer] == null) return
         _presence.update { it - peer }
-        if (p.online) net.touchExtLastSeen(peer, System.currentTimeMillis())
     }
 
     override fun onNetPresence(peerKey: String, body: ByteArray) {
         if (peerKey !in bridgeKeys || !presenceAllowed()) return
         val p = runCatching { Codec.cbor.decodeFromByteArray(NetPresence.serializer(), body) }.getOrNull() ?: return
         if (!NetIds.isGhostId(p.ghostId) || NetIds.isOwner(p.ghostId)) return
-        val id = NetIds.ghost(peerKey, NetIds.networkOf(p.ghostId) ?: NETWORK_FALLBACK, p.ghostId)
+        val network = NetIds.networkOf(p.ghostId) ?: NETWORK_FALLBACK
+        val id = NetIds.ghost(peerKey, network, p.ghostId)
+        val all = presenceNets.value?.let { it["$peerKey/$network"] }
+        if (!NetPresenceRules.accept(all, watched = reported.values.any { it.peer == id })) return
         val now = System.currentTimeMillis()
         val view = NetPresenceRules.view(p, now)
         _presence.update { it + (id to view) }
-        // „Zuletzt online“ auch in der Kontakt-Info festhalten (gerade online = jetzt).
-        val seen = if (p.online) now else view.lastSeen
-        if (seen > 0) scope.launch { runCatching { net.touchExtLastSeen(id, seen, minStep = IncomingHandler.LAST_SEEN_STEP_MS) } }
+        // „Zuletzt online“ für später festhalten – nur, was das Netz selbst nennt: Aus „online“ eine eigene Zeit zu machen,
+        // zeigte bei Kontakten, die „zuletzt online“ verbergen (aber „online“ zeigen), beim nächsten Öffnen kurz ein „zuletzt
+        // online …“, das es im Netz nicht gibt. Offline ohne Zeit (verborgen): ein gemerktes gilt nicht mehr.
+        if (!p.online) {
+            scope.launch {
+                runCatching {
+                    if (view.lastSeen > 0) net.touchExtLastSeen(id, view.lastSeen, minStep = IncomingHandler.LAST_SEEN_STEP_MS) else net.clearExtLastSeen(id)
+                }
+            }
+        }
     }
 
     // ---------------------------------------------------------------- Status (P6)

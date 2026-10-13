@@ -121,10 +121,14 @@ einem Tablet oder am Computer zeigen. Verlassen der Seite bricht den Vorgang ab
   Frame `NET_PRESENCE` (0x33) nur an verbundene Geräte – er weckt nie und wird nicht aufgehoben. WhatsApp schickt ihn
   nur, wenn der Kontakt „zuletzt online/online“ freigibt und man es selbst auch tut. Schalter unter Verbundene Netze:
   „Online-Status austauschen“ (Standard an, je Gerät); wer in MeshUp „zuletzt online“ niemandem und „online“ nur
-  denselben zeigt, tauscht ihn auch mit WhatsApp nicht aus. Nach dem Verlassen eines Chats gilt ein „online“ als
-  „zuletzt online“ (ohne Abo käme kein „offline“ mehr) – außer in Netzen, die den Stand aller Kontakte laufend melden
-  (NetHello-Caps `presenceAll`, etwa Steam): Dort bleibt er stehen. Steam zeigt dazu „spielt …“, „abwesend“ bzw.
-  „beschäftigt“; „abwesend“ (ohne laufendes Spiel) bekommt in der Chatliste keinen Online-Punkt.
+  denselben zeigt, tauscht ihn auch mit WhatsApp nicht aus. Nach dem Verlassen eines Chats ist der Stand unbekannt (ohne
+  Abo käme kein „offline“ mehr), und Meldungen für Chats, in die niemand schaut, nimmt die App nicht an – außer in
+  Netzen, die den Stand aller Kontakte laufend melden (NetHello-Caps `presenceAll`, etwa Steam): Dort bleibt er stehen.
+  Reißt die Verbindung zur Bridge ab, verwirft die App ihren Stand; nach dem Verbinden schickt das Gateway den frischen
+  (die Bridge wiederholt ihn alle 5 Minuten und gleich, wenn sich ein Gateway verbindet). Bis eine Meldung da ist, steht
+  in Netzen mit Online-Status „über …“ – kein gemerktes „zuletzt online“, das veraltet sein könnte; „zuletzt online“
+  merkt sich die App nur, wie das Netz es nennt (nie aus „online“ abgeleitet). Steam zeigt dazu „spielt …“,
+  „abwesend“ bzw. „beschäftigt“; „abwesend“ (ohne laufendes Spiel) bekommt in der Chatliste keinen Online-Punkt.
 - **Linkvorschau** (Bridge-Link 1.7, `preview.v1`): Wie bei WhatsApp erzeugt der Absender die Vorschau. Eigene
   Nachrichten nehmen die Vorschau aus dem Eingabefeld mit; ist sie noch nicht fertig (schnell gesendet, vom Computer,
   aus der Benachrichtigung), lädt die App sie vor dem Senden – die Nachricht steht so lange mit Uhr da, höchstens

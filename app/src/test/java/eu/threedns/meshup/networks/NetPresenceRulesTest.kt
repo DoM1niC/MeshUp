@@ -50,6 +50,41 @@ class NetPresenceRulesTest {
     }
 
     @Test
+    fun storedLastSeenOnlyWithoutLivePresence() {
+        // Netz mit Live-Status (WhatsApp, Steam): bis zur ersten Meldung nichts – kein womöglich veraltetes „zuletzt online“.
+        assertEquals(0L, NetPresenceRules.stored(1_700_000_000_000, live = true))
+        assertEquals(NetPresenceRules.Line.Nothing, NetPresenceRules.line(null, NetPresenceRules.stored(1_700_000_000_000, live = true), everyone))
+        // Ohne Live-Status bleibt das gemerkte.
+        assertEquals(1_700_000_000_000, NetPresenceRules.stored(1_700_000_000_000, live = false))
+    }
+
+    @Test
+    fun onlyWatchedPeersInNetworksWithoutPresenceForAll() {
+        // Steam (presenceAll): immer.
+        assertTrue(NetPresenceRules.accept(all = true, watched = false))
+        // WhatsApp: nur, solange jemand in den Chat schaut – sonst bliebe ein „online“ ohne „offline“ stehen.
+        assertTrue(NetPresenceRules.accept(all = false, watched = true))
+        assertFalse(NetPresenceRules.accept(all = false, watched = false))
+        // Netz (noch) unbekannt: annehmen.
+        assertTrue(NetPresenceRules.accept(all = null, watched = false))
+    }
+
+    @Test
+    fun lostBridgeForgetsItsPresence() {
+        val view = NetPresenceView(online = true, lastSeen = 0, at = 1000, status = "away", activity = "Counter-Strike 2")
+        val steam = "0f755c84aa" + "0".repeat(54)
+        val other = "1a2b3c4d" + "0".repeat(56)
+        val m = mapOf(
+            NetIds.ghost(steam, "steam", "@steam_1:bridge.meshup.invalid") to view,
+            NetIds.ghost(other, "whatsapp", "@whatsapp_lid-1:bridge.meshup.invalid") to view,
+        )
+        assertEquals(setOf(NetIds.ghost(other, "whatsapp", "@whatsapp_lid-1:bridge.meshup.invalid")), NetPresenceRules.withoutBridge(m, steam).keys)
+        // Nichts von dieser Bridge: dieselbe Map (kein neuer Stand für die Oberfläche).
+        val rest = NetPresenceRules.withoutBridge(m, steam)
+        assertTrue(rest === NetPresenceRules.withoutBridge(rest, steam))
+    }
+
+    @Test
     fun listDotOnlyWhenTheHeaderSaysOnline() {
         val online = NetPresenceView(online = true, lastSeen = 0, at = 1000)
         assertTrue(NetPresenceRules.isOnline(online, everyone))

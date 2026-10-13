@@ -135,6 +135,7 @@ fun NetInfoScreen(id: String) {
         onPauseOrDispose { networks.watch(source, null) }
     }
     val presence by networks.presence.collectAsStateWithLifecycle()
+    val presenceNets by networks.presenceNets.collectAsStateWithLifecycle()
     val settings by container.settings.settings.collectAsStateWithLifecycle()
     // Beim Öffnen: Profilbild holen, Info laut Netz auffrischen (Info höchstens alle paar Stunden, Bild alle paar Minuten).
     LaunchedEffect(contact?.id, contact?.avatar) {
@@ -277,7 +278,7 @@ fun NetInfoScreen(id: String) {
                     // Online-Status wie im Chat-Kopf (live, mit den Regeln der Gegenseitigkeit); ausgeschaltet nur „zuletzt online“
                     // aus der letzten Abfrage der Info.
                     val presenceLine = if (!group && contactId != null && networks.presenceAllowed(settings)) {
-                        eu.threedns.meshup.ui.chat.netPresenceLine(presence[contactId], contact, settings)
+                        eu.threedns.meshup.ui.chat.netPresenceLine(presence[contactId], contact, settings, networks.livePresence(bridge?.key, network, presenceNets))
                     } else {
                         contact?.lastSeen?.takeIf { it > 0 }?.let { Format.lastSeen(it) }.orEmpty()
                     }

@@ -470,14 +470,22 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String, val
         }
     }.distinctUntilChanged()
 
-    /** Online-Status des Gegenübers im Netz (Bridge-Link 1.4), mit dem Kontakt und den Einstellungen dazu. */
+    /**
+     * Online-Status des Gegenübers im Netz (Bridge-Link 1.4), mit dem Kontakt und den Einstellungen dazu; [live]: Das Netz meldet
+     * ihn live (dann kein gemerktes „zuletzt online“ als Ersatz, siehe NetPresenceRules.stored).
+     */
     private data class NetLive(
         val presence: Map<String, eu.threedns.meshup.networks.NetPresenceView>,
         val peer: eu.threedns.meshup.data.db.ExtContactEntity?,
         val settings: eu.threedns.meshup.data.AppSettings,
+        val live: Boolean,
     )
 
-    private val netLive = combine(c.networks.presence, netPeer, c.settings.settings, ::NetLive)
+    private val netLivePresence: Flow<Boolean> = combine(conversation, c.networks.presenceNets) { conv, nets ->
+        conv != null && c.networks.livePresence(conv.bridgeKey, conv.network, nets)
+    }.distinctUntilChanged()
+
+    private val netLive = combine(c.networks.presence, netPeer, c.settings.settings, netLivePresence, ::NetLive)
 
     /**
      * Kopf des Chats; in Netz-Chats mit „schreibt …“ (NET_SIGNAL), im Einzelchat mit dem Online-Status wie bei
@@ -495,7 +503,7 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String, val
                 val names = members.value.filter { !c.identities.isMine(it.memberKey) }.map { m -> m.name.takeIf { it.isNotBlank() } ?: repo.displayName(m.memberKey) }
                 if (names.isEmpty()) via else "$via · " + (names + Strings.get(R.string.chat_you)).joinToString()
             }
-            c.networks.presenceAllowed(live.settings) -> netPresenceLine(live.presence[conv.peerKey], live.peer, live.settings).ifEmpty { via }
+            c.networks.presenceAllowed(live.settings) -> netPresenceLine(live.presence[conv.peerKey], live.peer, live.settings, live.live).ifEmpty { via }
             else -> via
         }
         h.copy(subtitle = subtitle, typing = t != null, avatarPath = avatar)
@@ -1557,10 +1565,12 @@ data class PendingMedia(
 
 /**
  * „online“ bzw. „zuletzt online …“ für das Gegenüber eines Netz-Einzelchats: der Online-Status laut Bridge, solange er bekannt
- * ist (auch „verborgen“), sonst das zuletzt gemerkte „zuletzt online“ des Kontakts; leer = nichts zu sagen.
+ * ist (auch „verborgen“), sonst – nur in Netzen ohne Live-Status ([live], siehe NetPresenceRules.stored) – das zuletzt
+ * gemerkte „zuletzt online“ des Kontakts; leer = nichts zu sagen.
  */
 internal fun netPresenceLine(
     p: eu.threedns.meshup.networks.NetPresenceView?,
     peer: eu.threedns.meshup.data.db.ExtContactEntity?,
     s: eu.threedns.meshup.data.AppSettings,
-): String = eu.threedns.meshup.ui.components.PresenceText.netStatus(p, peer?.lastSeen ?: 0, s)
+    live: Boolean,
+): String = eu.threedns.meshup.ui.components.PresenceText.netStatus(p, eu.threedns.meshup.networks.NetPresenceRules.stored(peer?.lastSeen ?: 0, live), s)

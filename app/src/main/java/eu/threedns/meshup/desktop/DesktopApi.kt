@@ -1081,11 +1081,13 @@ internal class DesktopApi(
     private suspend fun netStatusLines(convs: List<ConversationEntity>, s: eu.threedns.meshup.data.AppSettings): Map<String, String> {
         val networks = repo.networks ?: return emptyMap()
         if (!networks.presenceAllowed(s)) return emptyMap()
-        val peers = convs.filter { it.type == ConversationType.NETWORK && it.peerKey != null }.mapNotNull { it.peerKey }
-        if (peers.isEmpty()) return emptyMap()
+        val dms = convs.filter { it.type == ConversationType.NETWORK && it.peerKey != null }.associateBy { it.peerKey!! }
+        if (dms.isEmpty()) return emptyMap()
         val presence = networks.presence.value
-        val ext = db.net().extContacts(peers).associateBy { it.id }
-        return peers.associateWith { eu.threedns.meshup.ui.chat.netPresenceLine(presence[it], ext[it], s) }.filterValues { it.isNotEmpty() }
+        val ext = db.net().extContacts(dms.keys.toList()).associateBy { it.id }
+        return dms.mapValues { (peer, c) ->
+            eu.threedns.meshup.ui.chat.netPresenceLine(presence[peer], ext[peer], s, networks.livePresence(c.bridgeKey, c.network))
+        }.filterValues { it.isNotEmpty() }
     }
 
     private fun chatJson(

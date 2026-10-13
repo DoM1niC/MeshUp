@@ -2452,6 +2452,10 @@ interface NetDao {
     @Query("UPDATE ext_contacts SET lastSeen = :lastSeen WHERE id = :id AND lastSeen + :minStep < :lastSeen")
     suspend fun touchExtLastSeen(id: String, lastSeen: Long, minStep: Long = 0)
 
+    /** Das Netz nennt kein „zuletzt online“ (verborgen): ein gemerktes gilt nicht mehr. */
+    @Query("UPDATE ext_contacts SET lastSeen = 0 WHERE id = :id AND lastSeen != 0")
+    suspend fun clearExtLastSeen(id: String)
+
     /** Geholte Profilbilder der Kontakte einer Bridge (beim Entkoppeln mit löschen). */
     @Query("SELECT avatarPath FROM ext_contacts WHERE bridgeKey = :bridgeKey AND avatarPath IS NOT NULL")
     suspend fun extAvatarPaths(bridgeKey: String): List<String>
