@@ -3737,9 +3737,14 @@ function onChats(chats, lockedHint) {
     api.notify({ title, body, chat: c.id, key, avatarId: c.avatarId || null, ...(thread ? { thread } : {}) });
   }
   api.badge(r.badge);
-  const unreadBefore = S.chats.find((c) => c.id === S.open)?.unread;
+  const openBefore = S.chats.find((c) => c.id === S.open);
+  const unreadBefore = openBefore?.unread;
   S.chats = chats;
   S.chatsLoaded = true;
+  // Offene Netz-Info eines Einzelchats: Online-Status und – bei Steam – das Spiel folgen dem Stand wie in der App (sonst
+  // stand dort „spielt …“ von gestern, bis man die Info neu öffnet).
+  const openNow = currentChat();
+  if (S.panel === 'info' && openNow?.network && !openNow.group && openBefore && openBefore.status !== openNow.status) reloadInfo(S.open);
   // Stufe 34: Der offene Chat ist nicht mehr in der Liste (am Handy gesperrt bzw. gelöscht) – zu.
   if (S.open && canUse('lockedChats') && !chats.some((c) => c.id === S.open)) closeChat();
   // Gezeichnet wird erst, wenn man hinsieht (whenShown); Benachrichtigungen und Zähler gelten sofort.

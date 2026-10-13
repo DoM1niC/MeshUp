@@ -9,7 +9,7 @@
  *  - „netWatch“: an, sobald das Fenster vorn und der Netz-Chat offen ist (alle 30 s wiederholt), aus beim Verlassen des
  *    Chats bzw. wenn das Fenster nach hinten geht; mit älterer App (Stufe 12) gar nicht,
  *  - Netz-Info mit dem Online-Status; ein Klick aufs Profilbild öffnet es groß (auch in der Kontaktinfo eines
- *    MeshUp-Kontakts), Escape schließt.
+ *    MeshUp-Kontakts), Escape schließt; die offene Info folgt dem Online-Status samt Info-Text (bei Steam das Spiel).
  *
  * Farben im hellen Schema (Emulation), unabhängig vom System.
  *
@@ -166,7 +166,9 @@ async function main() {
       if (req.t === 'open' && req.chat === net.id) return { chat: req.chat, messages };
       if (req.t === 'more' && req.chat === net.id) return { chat: req.chat, messages: [] };
       if (req.t === 'chatInfo' && req.chat === net.id) {
-        return { group: false, network: 'whatsapp', netLabel: 'WhatsApp', netKind: 'dm', title: 'Anna Beispiel', avatarId: 'av-anna', status: current.status, lastSeen: 0, phones: ['+49 170 1111111'], identifiers: ['+491701111111'], security: 'Verschlüsselt bis zu deiner Bridge.', members: [] };
+        // Wie das Handy bei Steam (NetPresenceRules.about): der Info-Text nur, solange online.
+        const about = current.status === 'online' ? 'Im Hauptmenü' : null;
+        return { group: false, network: 'whatsapp', netLabel: 'WhatsApp', netKind: 'dm', title: 'Anna Beispiel', avatarId: 'av-anna', status: current.status, lastSeen: 0, about, phones: ['+49 170 1111111'], identifiers: ['+491701111111'], security: 'Verschlüsselt bis zu deiner Bridge.', members: [] };
       }
       const r = await demo(req);
       if (req.t === 'chats') return { chats: [current, ...r.chats] };
@@ -230,6 +232,16 @@ async function main() {
     await page.shot(shots, 'computer-04-profilbild-gross');
     await page.eval("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
     check('Escape schließt die Ansicht', await waitFor('Ansicht zu', () => page.eval("!document.querySelector('.viewer')")));
+    // Info bleibt offen, der Kontakt geht offline: Status und Info-Text ziehen nach, ohne die Info neu zu öffnen (wie in der App).
+    const aboutShown = () => page.eval("[...document.querySelectorAll('#panel .info-text')].some((e) => e.textContent === 'Im Hauptmenü')");
+    check('Info-Text, solange online', await aboutShown());
+    await push({ status: 'zuletzt online heute um 00:52' });
+    const followed = await waitFor('Info zieht nach', () => page.eval("[...document.querySelectorAll('.info-hero .info-sub')].some((e) => e.textContent === 'zuletzt online heute um 00:52')"), 5000).catch(() => false);
+    check('Offene Info: „zuletzt online …“ ohne neues Öffnen', !!followed);
+    check('Offline: Info-Text weg', !(await aboutShown()));
+    check('Kein „online“ mehr in der Info', !(await page.eval("[...document.querySelectorAll('.info-hero .info-sub')].some((e) => e.textContent === 'online')")));
+    await push({ status: 'online' });
+    check('Wieder online: Info-Text da', !!(await waitFor('Info-Text wieder da', aboutShown, 5000).catch(() => false)));
     await page.eval('closePanel()');
 
     // 5) Chat verlassen: netWatch aus.
