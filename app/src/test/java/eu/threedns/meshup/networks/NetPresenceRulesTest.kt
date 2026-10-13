@@ -152,4 +152,24 @@ class NetPresenceRulesTest {
         assertTrue(NetPresenceRules.isOnline(view("busy"), everyone))
         assertTrue(NetPresenceRules.isOnline(view(null), everyone))
     }
+
+    @Test
+    fun steamInfoTextOnlyWhileOnline() {
+        val playing = NetPresenceView(online = true, lastSeen = 0, at = 5, activity = "Killing Floor 3")
+        val online = NetPresenceView(online = true, lastSeen = 0, at = 5)
+        val offline = NetPresenceView(online = false, lastSeen = 1_791_090_720_000, at = 5)
+        // Offline, unbekannt bzw. ohne Austausch: kein Spiel von gestern.
+        assertEquals(null, NetPresenceRules.about("steam", "Spielt Killing Floor 3", offline, everyone))
+        assertEquals(null, NetPresenceRules.about("steam", "Spielt Killing Floor 3", null, everyone))
+        assertEquals(null, NetPresenceRules.about("steam", "Im Hauptmenü", online, everyone.copy(netPresence = false)))
+        // Online: nicht, was die Zeile darüber schon sagt („spielt Killing Floor 3“) – mehr dazu schon.
+        assertEquals(null, NetPresenceRules.about("steam", "Spielt Killing Floor 3", playing, everyone))
+        assertEquals(null, NetPresenceRules.about("steam", "killing floor 3", playing, everyone))
+        assertEquals("Killing Floor 3 – Welle 4 von 10", NetPresenceRules.about("steam", "Killing Floor 3 – Welle 4 von 10", playing, everyone))
+        assertEquals("Im Hauptmenü", NetPresenceRules.about("steam", "Im Hauptmenü", online, everyone))
+        // Andere Netze: der Info-Text, wie er ist – auch offline.
+        assertEquals("Hey there!", NetPresenceRules.about("whatsapp", "Hey there!", offline, everyone))
+        assertEquals("Hey there!", NetPresenceRules.about("telegram", "Hey there!", null, everyone.copy(netPresence = false)))
+        assertEquals(null, NetPresenceRules.about("whatsapp", "  ", null, everyone))
+    }
 }

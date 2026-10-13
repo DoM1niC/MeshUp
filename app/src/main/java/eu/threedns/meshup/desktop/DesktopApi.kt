@@ -1090,6 +1090,26 @@ internal class DesktopApi(
         }.filterValues { it.isNotEmpty() }
     }
 
+    /**
+     * Was die Netz-Info am Computer über [ext] sagt – wie NetInfoScreen der App: `status` = Online-Status (live, auch ohne
+     * Einzelchat), `lastSeen` = gemerktes „zuletzt online“ nur ohne Austausch (der Computer zeigt es, wenn `status` fehlt;
+     * sonst stünde dort ein womöglich veraltetes), `about`/`aboutAt` = Info-Text (bei Steam nur, solange online: das Spiel).
+     */
+    private fun netPresenceFields(ext: eu.threedns.meshup.data.db.ExtContactEntity?, network: String?): Array<Pair<String, Any?>> {
+        val s = settings.settings.value
+        val networks = repo.networks
+        val allowed = networks?.presenceAllowed(s) == true
+        val p = ext?.let { networks?.presence?.value?.get(it.id) }
+        val about = ext?.let { eu.threedns.meshup.networks.NetPresenceRules.about(network, it.about, p, s) }
+        val status = ext?.takeIf { allowed }?.let { eu.threedns.meshup.ui.chat.netPresenceLine(p, it, s, networks?.livePresence(it.bridgeKey, it.network) == true) }
+        return arrayOf(
+            "about" to about,
+            "aboutAt" to (if (about != null) ext?.aboutAt ?: 0L else 0L),
+            "lastSeen" to (if (allowed) 0L else ext?.lastSeen ?: 0L),
+            "status" to status?.takeIf { it.isNotEmpty() },
+        )
+    }
+
     private fun chatJson(
         session: Session,
         row: ChatListRow,
@@ -2661,12 +2681,9 @@ internal class DesktopApi(
             .map { n -> runCatching { android.telephony.PhoneNumberUtils.formatNumber(n.removePrefix("tel:"), Locale.getDefault().country) }.getOrNull() ?: n.removePrefix("tel:") }
         return obj(
             "avatarId" to (if (group) conv.avatarPath else ext?.avatarPath)?.let(session::register),
-            "about" to ext?.about?.takeIf { it.isNotBlank() },
-            "aboutAt" to (ext?.aboutAt ?: 0L),
             "business" to ext?.business?.takeIf { it.isNotBlank() },
-            "lastSeen" to (ext?.lastSeen ?: 0L),
-            // Stufe 13: Online-Status wie im Kopf (leer = unbekannt, verborgen bzw. Austausch aus).
-            "status" to netStatusLines(listOf(conv), settings.settings.value)[conv.peerKey],
+            // Stufe 13: Online-Status wie im Kopf (leer = unbekannt, verborgen bzw. Austausch aus); Info-Text wie in der App.
+            *netPresenceFields(ext, conv.network ?: ext?.network),
             "phones" to JsonArray(phones.map { JsonPrimitive(it) }),
             "group" to group,
             "network" to conv.network,
@@ -3090,11 +3107,8 @@ internal class DesktopApi(
             "netLabel" to label,
             "title" to (ext.name?.takeIf { it.isNotBlank() } ?: Strings.get(R.string.net_unknown_contact)),
             "avatarId" to ext.avatarPath?.let(session::register),
-            "about" to ext.about?.takeIf { it.isNotBlank() },
-            "aboutAt" to ext.aboutAt,
             "business" to ext.business?.takeIf { it.isNotBlank() },
-            "lastSeen" to ext.lastSeen,
-            "status" to dm?.let { netStatusLines(listOf(it), settings.settings.value)[it.peerKey] },
+            *netPresenceFields(ext, ext.network),
             "phones" to JsonArray(phones.map { JsonPrimitive(it) }),
             "identifiers" to JsonArray(identifiers.map { JsonPrimitive(it.removePrefix("tel:")) }),
             "chat" to dm?.id,

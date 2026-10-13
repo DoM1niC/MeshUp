@@ -296,8 +296,9 @@ fun NetInfoScreen(id: String) {
                     conv?.netKind?.takeIf { it == "channel" }?.let {
                         Text(stringResource(R.string.net_channel_read_only), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    // Info-Text im Netz („About“) samt Datum.
-                    contact?.about?.takeIf { it.isNotBlank() && !group }?.let { about ->
+                    // Info-Text im Netz („About“) samt Datum – bei Steam nur, solange der Kontakt online ist (das Spiel).
+                    val aboutText = contactId?.let { eu.threedns.meshup.networks.NetPresenceRules.about(network, contact?.about, presence[it], settings) }
+                    aboutText?.takeIf { !group }?.let { about ->
                         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
                             Text(stringResource(R.string.net_info_about), style = MaterialTheme.typography.titleSmall)
                             Spacer(Modifier.height(4.dp))

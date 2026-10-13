@@ -96,6 +96,31 @@ object NetPresenceRules {
         p?.online == true && allowed(s) && (p.status != "away" || p.activity != null) && line(p, 0, s) is Line.Online
 
     /**
+     * Info-Text („About“) eines Kontakts im Netz [network] zum Zeigen (null = keiner). Bei Steam ist er der laufende Stand – das
+     * Spiel bzw. was das Spiel dazu meldet; einen Profiltext gibt Steam unter Freunden nicht – und bliebe nach dem Spielen
+     * stehen: dort nur, solange der Kontakt laut Online-Status ([p], nur bei Austausch) online ist – wie „spielt …“ im Kopf –,
+     * und nicht, wenn er nur das Spiel nennt, das die Zeile darüber schon zeigt. In anderen Netzen wie geliefert.
+     */
+    fun about(network: String?, about: String?, p: NetPresenceView?, s: AppSettings): String? {
+        if (about.isNullOrBlank()) return null
+        if (network !in LIVE_ABOUT) return about
+        if (!allowed(s) || line(p, 0, s) !is Line.Online) return null
+        val activity = p?.activity ?: return about
+        return about.takeUnless { onlyActivity(it, activity) }
+    }
+
+    /** Netze, deren Info-Text der laufende Stand ist ([about]). */
+    private val LIVE_ABOUT = setOf("steam")
+
+    /** Nennt [about] nur das Spiel [activity] – höchstens mit einem Wort dazu („Spielt Killing Floor 3“)? */
+    private fun onlyActivity(about: String, activity: String): Boolean {
+        val at = about.indexOf(activity, ignoreCase = true)
+        if (at < 0) return false
+        val rest = (about.take(at) + " " + about.drop(at + activity.length)).split(' ').filter { w -> w.any { it.isLetterOrDigit() } }
+        return rest.size <= 1
+    }
+
+    /**
      * Abgleich „schaut hin“: Welche Chats neu zu melden ([Plan.start]) und welche abzumelden sind ([Plan.stop]) – ein Chat,
      * dessen Ziel sich änderte, wird ab- und neu gemeldet.
      */

@@ -128,7 +128,10 @@ einem Tablet oder am Computer zeigen. Verlassen der Seite bricht den Vorgang ab
   (die Bridge wiederholt ihn alle 5 Minuten und gleich, wenn sich ein Gateway verbindet). Bis eine Meldung da ist, steht
   in Netzen mit Online-Status „über …“ – kein gemerktes „zuletzt online“, das veraltet sein könnte; „zuletzt online“
   merkt sich die App nur, wie das Netz es nennt (nie aus „online“ abgeleitet). Steam zeigt dazu „spielt …“,
-  „abwesend“ bzw. „beschäftigt“; „abwesend“ (ohne laufendes Spiel) bekommt in der Chatliste keinen Online-Punkt.
+  „abwesend“ bzw. „beschäftigt“; „abwesend“ (ohne laufendes Spiel) bekommt in der Chatliste keinen Online-Punkt. Den
+  Info-Text eines Steam-Freunds (dort der laufende Stand des Spiels, einen Profiltext gibt Steam nicht) zeigen Netz-Info
+  und Computer nur, solange er online ist, und nicht, wenn er nur das Spiel aus der Zeile darüber wiederholt
+  (`NetPresenceRules.about`); eine offene Netz-Info am Computer folgt dem Online-Status, ohne sie neu zu öffnen.
 - **Linkvorschau** (Bridge-Link 1.7, `preview.v1`): Wie bei WhatsApp erzeugt der Absender die Vorschau. Eigene
   Nachrichten nehmen die Vorschau aus dem Eingabefeld mit; ist sie noch nicht fertig (schnell gesendet, vom Computer,
   aus der Benachrichtigung), lädt die App sie vor dem Senden – die Nachricht steht so lange mit Uhr da, höchstens
