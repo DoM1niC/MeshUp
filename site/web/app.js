@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+40b38a48 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+85750aff – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -5941,7 +5941,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+40b38a48" : "dev";
+  var VERSION = true ? "0.1.0+85750aff" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -31675,9 +31675,14 @@ function onChats(chats, lockedHint) {
     api.notify({ title, body, chat: c.id, key, avatarId: c.avatarId || null, ...(thread ? { thread } : {}) });
   }
   api.badge(r.badge);
-  const unreadBefore = S.chats.find((c) => c.id === S.open)?.unread;
+  const openBefore = S.chats.find((c) => c.id === S.open);
+  const unreadBefore = openBefore?.unread;
   S.chats = chats;
   S.chatsLoaded = true;
+  // Offene Netz-Info eines Einzelchats: Online-Status und – bei Steam – das Spiel folgen dem Stand wie in der App (sonst
+  // stand dort „spielt …“ von gestern, bis man die Info neu öffnet).
+  const openNow = currentChat();
+  if (S.panel === 'info' && openNow?.network && !openNow.group && openBefore && openBefore.status !== openNow.status) reloadInfo(S.open);
   // Stufe 34: Der offene Chat ist nicht mehr in der Liste (am Handy gesperrt bzw. gelöscht) – zu.
   if (S.open && canUse('lockedChats') && !chats.some((c) => c.id === S.open)) closeChat();
   // Gezeichnet wird erst, wenn man hinsieht (whenShown); Benachrichtigungen und Zähler gelten sofort.
