@@ -644,6 +644,12 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   noch nicht verbunden. **Im Gruppen-Sprachanruf** schaltet „Video“ die eigene Kamera ein und macht ohne Rückfrage einen
   Gruppen-Videoanruf daraus – bei höchstens 4 Teilnehmern und wenn alle es können. Auch am Computer und im Browser
   (Funktionsstufe 32); Ablauf in [call-link.md](call-link.md#8-abläufe)
+- **Bei Android angemeldet (Telecom, ohne Google-Dienste):** Kommt während eines MeshUp-Anrufs ein Telefonat oder ein
+  Anruf aus einer anderen App (WhatsApp, Signal …), klopft er nur an. Annehmen hält den MeshUp-Anruf: kein Ton in beide
+  Richtungen, das Gegenüber sieht „In der Warteschleife“ (in Gruppen „Gehalten“ an der Kachel), hier steht „Gehalten“
+  mit **Fortsetzen** (Android hält dafür das andere Gespräch an). Ein MeshUp-Anruf während eines Telefonats hält beim
+  Annehmen das Telefonat. Annehmen und Auflegen gehen auch über Headset, Auto und Uhr; den Tonweg führt dann Android.
+  Ohne Telecom (manche Tablets) läuft alles wie bisher. Am Computer und im Browser: „Gehalten“ mit Fortsetzen
 - **Übersteht Netzwechsel und Funklöcher:** Die Anrufverbindung wird sekündlich geprüft;
   WLAN → Mobilfunk wechselt in rund einer Sekunde auf den Mesh-Node, nach einem Funkloch geht
   es sofort weiter. Bis zu 45 s „Verbindung wird wiederhergestellt“ mit leisem Piepen, danach

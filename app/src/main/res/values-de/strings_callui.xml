@@ -22,4 +22,10 @@
     <string name="call_ui_banner_incoming">Eingehender Anruf</string>
     <string name="call_ui_banner_reconnecting">Verbindet neu</string>
     <string name="call_ui_banner_ended">Anruf beendet</string>
+    <!-- Halten: Android hält den Anruf, solange ein anderes Gespräch läuft (Telefon, andere App) -->
+    <string name="call_ui_held">Gehalten</string>
+    <string name="call_ui_held_remote">In der Warteschleife</string>
+    <string name="call_ui_held_hint">Gehalten, solange du ein anderes Gespräch führst</string>
+    <string name="call_ui_resume">Fortsetzen</string>
+    <string name="call_ui_resume_failed">Beende zuerst das andere Gespräch</string>
 </resources>

@@ -113,6 +113,8 @@ internal class DesktopCalls(
                 calls.moveMedia(null)
             }
             "callMute" -> calls.setMuted(request.bool("muted") == true)
+            // Gehalten (anderes Gespräch am Handy): fortsetzen – geht es nicht, sagt es das Handy.
+            "callResume" -> calls.resume()
             "callCamera" -> devices[session]?.let { calls.setDeviceCamera(it, request.bool("on") == true, request.bool("screen") == true) }
             "callSignal" -> devices[session]?.let { calls.deviceSignal(it, request.int("type") ?: 0, request.str("to")) }
             // Wechsel zu Video (Stufe 32, DesktopVideoSwitch): nur, wo Ton und Bild gerade laufen.
@@ -201,6 +203,7 @@ internal class DesktopCalls(
                         "avatar" to p.avatarPath?.let(session::register),
                         "state" to stateName(p.state),
                         "camera" to p.camera,
+                        "held" to p.held,
                     )
                 },
             ),
@@ -212,6 +215,9 @@ internal class DesktopCalls(
             "screenSharing" to s.screenSharing,
             "remoteCamera" to s.remoteCameraOn,
             "remotePaused" to s.remotePaused,
+            // Halten (ältere Computer überlesen es): Android hält den Anruf am Handy bzw. das Gegenüber hält.
+            "held" to s.held,
+            "remoteHeld" to s.remoteHeld,
             "transport" to s.transport?.label,
             // Wechsel zu Video (Stufe 32): ältere Computer überlesen die Felder.
             *DesktopVideoSwitch.callFields(s),

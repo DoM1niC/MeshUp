@@ -369,6 +369,10 @@ private fun CallScreen(
         if (!s.video && s.videoRequest == VideoRequest.RECEIVED && s.phase != CallPhase.ENDED) {
             VideoRequestCard(s, Modifier.align(Alignment.Center))
         }
+        // Android hält den Anruf (anderes Gespräch angenommen): „Fortsetzen“ hält dafür das andere an.
+        if (s.held && s.phase != CallPhase.ENDED) {
+            HeldCard(onResume = manager::resume, modifier = Modifier.align(Alignment.Center))
+        }
     }
 }
 

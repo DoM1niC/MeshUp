@@ -13,6 +13,7 @@ import android.os.VibratorManager
 import android.util.Log
 import android.widget.Toast
 import androidx.core.content.ContextCompat
+import eu.threedns.meshup.BuildConfig
 import eu.threedns.meshup.audio.AudioRoute
 import eu.threedns.meshup.audio.AudioRouter
 import eu.threedns.meshup.audio.ProximityScreenLock
@@ -38,11 +39,18 @@ import eu.threedns.meshup.notifications.Notifier
 import eu.threedns.meshup.push.PushManager
 import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 /** [CallNet] der App: Verbindungen der MeshEngine, Zuordnung Gerät → Konto aus den Gerätelisten, Wecken per Push. */
 class MeshCallNet(
@@ -129,16 +137,40 @@ class RepoCallDirectory(
     }
 }
 
-/** [CallPlatform] der App: Benachrichtigungen, Vordergrunddienst, Tonweg, Töne, Mikrofon, Kamera und Bildschirm. */
+/**
+ * [CallPlatform] der App: Benachrichtigungen, Vordergrunddienst, Tonweg, Töne, Mikrofon, Kamera und Bildschirm – und die
+ * Anmeldung der Anrufe bei Android ([SystemCalls]). Den Tonweg führt Android, sobald der Anruf dort angemeldet ist; bis dahin
+ * und ohne Anmeldung der [AudioRouter]. Die Anrufansicht sieht davon nur [route] und [routes].
+ */
 class AndroidCallPlatform(
     private val context: Context,
     private val notifier: Notifier,
     private val voicePlayer: VoicePlayer,
 ) : CallPlatform {
     private val router = AudioRouter(context)
+    private val systemCalls = SystemCalls(context, BuildConfig.SYSTEM_CALLS)
     private val screenLock = ProximityScreenLock(context)
     private val ringbackTone = RingbackTone()
     private var beeper: ToneGenerator? = null
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    private val _route = MutableStateFlow(AudioRoute.EARPIECE)
+    private val _routes = MutableStateFlow<List<RouteOption>>(emptyList())
+
+    /** Ein Anruf hält gerade den Tonweg ([startRouting] bis [stopRouting]). */
+    private var routing = false
+
+    /** Gewünschter Tonweg: anfangs der vom CallManager, dann die Wahl in der Anrufansicht – geht beim Wechsel mit. */
+    private var chosen: AudioRoute? = null
+
+    /** Angemeldeter Anruf, über den der Tonweg gerade läuft; null = AudioRouter. */
+    private var system: SystemCalls.Session? = null
+    private var mirror: Job? = null
+
+    init {
+        // Android führt den Anruf jetzt (bzw. nicht mehr): Tonweg dorthin bzw. zurück zum AudioRouter.
+        scope.launch { systemCalls.ready.collect { onSystemSession(it) } }
+    }
 
     override fun text(id: Int, vararg args: Any): String = Strings.get(id, *args)
 
@@ -162,23 +194,76 @@ class AndroidCallPlatform(
 
     override fun cancelMissedCall(key: String) = notifier.cancelMissedCall(key)
 
-    override val route: StateFlow<AudioRoute> get() = router.current
-    override val routes: StateFlow<List<RouteOption>> get() = router.available
+    override val route: StateFlow<AudioRoute> = _route.asStateFlow()
+    override val routes: StateFlow<List<RouteOption>> = _routes.asStateFlow()
+
     override fun startRouting(preferred: AudioRoute?) {
-        router.start(preferred)
+        routing = true
+        chosen = preferred
+        val session = systemCalls.ready.value
+        if (session != null) routeViaSystem(session) else routeViaRouter()
         // Bis der Gesprächston läuft, hält die (stille) Wiedergabe Kommunikationsmodus und Tonweg – siehe RingbackTone.
         ringbackTone.start()
     }
 
     override fun stopRouting() {
+        routing = false
+        chosen = null
+        mirror?.cancel()
+        mirror = null
+        system = null
         ringbackTone.stop()
         router.stop()
         beeper?.release()
         beeper = null
     }
 
-    override fun selectRoute(route: AudioRoute) = router.select(route)
+    override fun selectRoute(route: AudioRoute) {
+        chosen = route
+        val session = system
+        if (session != null) session.select(route) else router.select(route)
+    }
+
     override fun headsetConnected() = router.headsetConnected()
+
+    private fun onSystemSession(session: SystemCalls.Session?) {
+        if (!routing || session === system) return
+        if (session != null) routeViaSystem(session) else routeViaRouter()
+    }
+
+    /** Android führt den Tonweg: den eigenen abgeben (Modus, Gerät) und Androids Stand anzeigen. */
+    private fun routeViaSystem(session: SystemCalls.Session) {
+        system = session
+        router.stop()
+        mirror?.cancel()
+        mirror = scope.launch {
+            combine(session.endpoint, session.endpoints) { endpoint, list -> endpoint to list }.collect { (endpoint, list) ->
+                _routes.value = SystemCalls.options(list)
+                SystemCalls.routeOf(endpoint)?.let { _route.value = it }
+            }
+        }
+        chosen?.let { session.select(it) }
+        Log.i(TAG, "Tonweg über Android")
+    }
+
+    /** Ohne Anmeldung (bzw. nicht mehr): der AudioRouter wie bisher. */
+    private fun routeViaRouter() {
+        val wasSystem = system != null
+        system = null
+        mirror?.cancel()
+        mirror = scope.launch {
+            combine(router.current, router.available) { current, list -> current to list }.collect { (current, list) ->
+                _routes.value = list
+                _route.value = current
+            }
+        }
+        router.start(chosen ?: if (wasSystem) _route.value else null)
+    }
+
+    override fun startSystemCall(call: SystemCall, events: SystemCallEvents) = systemCalls.start(call, events)
+    override fun activateSystemCall(callId: String) = systemCalls.activate(callId)
+    override fun resumeSystemCall(callId: String, done: (Boolean) -> Unit) = systemCalls.resume(callId, done)
+    override fun endSystemCall(callId: String, missed: Boolean) = systemCalls.end(callId, missed)
 
     override fun proximityLock(on: Boolean) {
         if (on) screenLock.acquire() else screenLock.release()

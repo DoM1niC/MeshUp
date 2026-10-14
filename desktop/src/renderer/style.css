@@ -8986,6 +8986,11 @@ button.sv-author[aria-busy='true'] {
   color: #fff;
 }
 
+/* Gehalten: Pause statt grünem Video-Symbol */
+.call-vreq.held .call-vreq-icon {
+  background: #3b4a54;
+}
+
 .call-vreq-icon .icon {
   width: 24px;
   height: 24px;

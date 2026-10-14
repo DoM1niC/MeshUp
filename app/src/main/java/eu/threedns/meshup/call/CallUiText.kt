@@ -20,7 +20,10 @@ object CallUiText {
     /** Wie lange der Anruf schon verbunden ist (0 vor dem Verbinden). */
     fun elapsed(s: CallState, now: Long): Long = s.connectedAt?.let { (now - it).coerceAtLeast(0) } ?: 0
 
-    /** Zustand unter dem Namen im Anrufbildschirm: „Es klingelt …“, „Verbinde …“, im Gespräch die Dauer. */
+    /**
+     * Zustand unter dem Namen im Anrufbildschirm: „Es klingelt …“, „Verbinde …“, im Gespräch die Dauer – gehalten „Gehalten“
+     * bzw. „In der Warteschleife“.
+     */
     fun status(s: CallState, now: Long, texts: TextSource): String = when (s.phase) {
         CallPhase.CALLING -> texts.get(R.string.call_connecting)
         CallPhase.RINGING -> texts.get(R.string.call_ringing)
@@ -30,9 +33,16 @@ object CallUiText {
             s.net != null -> texts.get(if (s.video) R.string.net_call_incoming_video else R.string.net_call_incoming, s.net.label)
             else -> texts.get(if (s.video) R.string.video_incoming else R.string.call_incoming_voice)
         }
-        CallPhase.CONNECTED -> duration(elapsed(s, now))
+        CallPhase.CONNECTED -> held(s, texts) ?: duration(elapsed(s, now))
         CallPhase.RECONNECTING -> texts.get(R.string.call_reconnecting)
         CallPhase.ENDED -> s.endReason ?: texts.get(R.string.call_ended)
+    }
+
+    /** „Gehalten“ (ich telefoniere woanders) bzw. „In der Warteschleife“ (das Gegenüber hält); null = keins von beiden. */
+    fun held(s: CallState, texts: TextSource): String? = when {
+        s.held -> texts.get(R.string.call_ui_held)
+        s.remoteHeld -> texts.get(R.string.call_ui_held_remote)
+        else -> null
     }
 
     /**
@@ -48,7 +58,7 @@ object CallUiText {
         CallPhase.CALLING -> texts.get(R.string.call_ui_banner_connecting)
         CallPhase.RINGING -> texts.get(R.string.call_ui_banner_ringing)
         CallPhase.INCOMING -> texts.get(R.string.call_ui_banner_incoming)
-        CallPhase.CONNECTED -> duration(elapsed(s, now))
+        CallPhase.CONNECTED -> held(s, texts) ?: duration(elapsed(s, now))
         CallPhase.RECONNECTING -> texts.get(R.string.call_ui_banner_reconnecting)
         CallPhase.ENDED -> texts.get(R.string.call_ui_banner_ended)
     }

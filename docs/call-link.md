@@ -118,6 +118,10 @@ NetCallRef { chatId: text, callId: text? , login: text?, sender: text?, name: te
   Gegenseite im Sprachanruf „Video“ an (ältere Versionen ignorieren unbekannte Typen). Die Bridge setzt es, wenn der Anruf im
   Netz Video kann. Die App setzt es außerdem in RESUME (falls das ACCEPT verloren ging) und im Gruppenanruf in INVITE, JOIN
   und PRESENT – die Bridge darf es dort weglassen bzw. überlesen.
+- **Halten** zwischen MeshUp-Geräten (nicht über die Bridge): **HOLD 19** (Android hält den Anruf des Absenders, weil er ein
+  anderes Gespräch angenommen hat – bis UNHOLD weder Ton noch Bild von ihm) und **UNHOLD 20**; im Gruppenanruf mit `groupId`
+  an alle Teilnehmer. Nach RESUME bzw. PRESENT folgt HOLD erneut, solange gehalten wird. In einem Netz-Anruf schickt die App
+  beides nicht – dort ist es nur still. Ältere Versionen ignorieren die Typen.
 - Hello-Bit der App: **`FEATURE_NET_CALLS = 64`**.
 - Gemeinsame Testvektoren: `relay/test/vectors/call-signal-vectors.json`, eine Kopie von `pkg/meshcall/testdata/signal_vectors.json`
   der Bridge, erzeugt mit echtem kotlinx-serialization-cbor 1.11.0 (`gen-signal-vectors.sh`). Sie enthalten je Fall die

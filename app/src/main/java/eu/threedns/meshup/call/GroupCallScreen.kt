@@ -115,8 +115,8 @@ internal fun GroupCallScreen(
             )
             Spacer(Modifier.height(16.dp))
             val tiles = buildList {
-                if (s.phase != CallPhase.INCOMING) add(Tile(CallAudio.SELF, myName, myAvatar, null, s.muted))
-                s.participants.sortedBy { ORDER.indexOf(it.state) }.forEach { add(Tile(it.key, it.name, it.avatarPath, it.state, false)) }
+                if (s.phase != CallPhase.INCOMING) add(Tile(CallAudio.SELF, myName, myAvatar, null, s.muted, s.held))
+                s.participants.sortedBy { ORDER.indexOf(it.state) }.forEach { add(Tile(it.key, it.name, it.avatarPath, it.state, false, it.held)) }
             }
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = 104.dp),
@@ -151,7 +151,8 @@ internal fun GroupCallScreen(
     }
 }
 
-private class Tile(val key: String, val name: String, val avatarPath: String?, val state: PeerState?, val muted: Boolean)
+/** [held] = hält den Anruf gerade (telefoniert woanders). */
+private class Tile(val key: String, val name: String, val avatarPath: String?, val state: PeerState?, val muted: Boolean, val held: Boolean = false)
 
 /** Wer drin ist, steht vorn; wer abgelehnt hat oder gegangen ist, hinten. */
 private val ORDER = listOf(
@@ -223,7 +224,7 @@ private fun ParticipantTile(tile: Tile, speaking: Boolean, onRetry: (() -> Unit)
             PeerState.NO_ANSWER -> R.string.call_peer_no_answer
             PeerState.UNREACHABLE -> R.string.call_peer_unreachable
             PeerState.LEFT -> R.string.call_peer_left
-            PeerState.JOINED, null -> null
+            PeerState.JOINED, null -> if (tile.held) R.string.call_ui_held else null
         }
         Text(
             label?.let { stringResource(it) } ?: "",
@@ -376,7 +377,11 @@ internal fun GroupVideoScreen(
                         colorKey = p.key,
                         speaking = p.key in speaking,
                         muted = false,
-                        label = if (p.state == PeerState.RECONNECTING) stringResource(R.string.call_peer_reconnecting) else null,
+                        label = when {
+                            p.state == PeerState.RECONNECTING -> stringResource(R.string.call_peer_reconnecting)
+                            p.held -> stringResource(R.string.call_ui_held)
+                            else -> null
+                        },
                     ) {
                         if (receiver != null && p.camera) {
                             key(receiver) { RemoteVideoView(receiver, remote, Modifier.fillMaxSize()) }

@@ -4,6 +4,8 @@ agp                  = "9.4.1"
 kotlin               = "2.4.21"
 ksp                  = "2.3.12"
 coreKtx              = "1.19.1"
+# Anrufe bei Android anmelden (Telecom: anklopfen, halten, Headset-Tasten) – Stand 2026-10-14 neueste stabile (1.1.0 nur rc).
+coreTelecom          = "1.0.1"
 lifecycle            = "2.11.0"
 activityCompose      = "1.13.0"
 composeBom           = "2026.09.00"
@@ -46,6 +48,7 @@ sqliteJdbc           = "3.53.4.0"
 
 [libraries]
 androidx-core-ktx                    = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
+androidx-core-telecom                = { group = "androidx.core", name = "core-telecom", version.ref = "coreTelecom" }
 androidx-lifecycle-runtime-compose   = { group = "androidx.lifecycle", name = "lifecycle-runtime-compose", version.ref = "lifecycle" }
 androidx-lifecycle-viewmodel-compose = { group = "androidx.lifecycle", name = "lifecycle-viewmodel-compose", version.ref = "lifecycle" }
 androidx-lifecycle-viewmodel-navigation3 = { group = "androidx.lifecycle", name = "lifecycle-viewmodel-navigation3", version.ref = "lifecycle" }

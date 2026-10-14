@@ -1755,6 +1755,16 @@ data class CallSignal(
         /** Nicht gewechselt, es bleibt beim Ton; [reason] = [UPGRADE_DECLINED], [UPGRADE_WITHDRAWN] oder [UPGRADE_EXPIRED]. */
         const val VIDEO_DECLINE = 18
 
+        /**
+         * Ich halte den Anruf: Android hat ihn angehalten, weil ich ein anderes Gespräch angenommen habe (Telefon, andere
+         * App). Von mir kommt bis [UNHOLD] weder Ton noch Bild, ich höre nichts. Im Gruppenanruf mit [groupId] an alle
+         * Teilnehmer. Ältere Versionen ignorieren den Typ – bei ihnen ist es dann einfach still.
+         */
+        const val HOLD = 19
+
+        /** Ich bin zurück im Anruf ([HOLD] vorbei). */
+        const val UNHOLD = 20
+
         const val REASON_DECLINED = 0
 
         /** REJECT: besetzt. END (Mehrgeräte): Ein anderes Gerät des angerufenen Kontos ist besetzt – also das ganze Konto. */

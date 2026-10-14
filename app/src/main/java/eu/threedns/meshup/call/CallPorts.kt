@@ -164,4 +164,35 @@ interface CallPlatform {
 
     /** Bildschirm teilen mit der Einwilligung aus dem System-Dialog; false = ging nicht. */
     fun startScreen(sender: VideoSender, resultCode: Int, data: Intent): Boolean
+
+    // Anmeldung bei Android (Telecom): Dann weiß das System vom Anruf – ein Anruf über das Telefon oder eine andere App klopft
+    // nur an, nimmt man ihn an, hält Android diesen Anruf ([SystemCallEvents.onSystemHold]); Headset- und Autotasten gehen.
+    // Ohne Telecom (Tests, Geräte ohne, Fehler) geschieht nichts davon – der Anruf läuft wie bisher.
+
+    /** Anruf [call] bei Android anmelden; was Android damit tut, kommt an [events]. */
+    fun startSystemCall(call: SystemCall, events: SystemCallEvents) = Unit
+
+    /** Das Gespräch läuft (angenommen bzw. verbunden). */
+    fun activateSystemCall(callId: String) = Unit
+
+    /** Gehaltenen Anruf fortsetzen: Android hält dafür das andere Gespräch an; [done] = ob es geht. */
+    fun resumeSystemCall(callId: String, done: (Boolean) -> Unit) = done(true)
+
+    /** Anruf zu Ende; [missed] = eingehend und nie angenommen. */
+    fun endSystemCall(callId: String, missed: Boolean) = Unit
+}
+
+/** Ein Anruf, wie ihn Android sieht: wer, in welche Richtung, mit Bild. */
+data class SystemCall(val callId: String, val name: String, val peerKey: String, val incoming: Boolean, val video: Boolean)
+
+/** Was Android mit einem angemeldeten Anruf tut (Hauptthread). */
+interface SystemCallEvents {
+    /** Angenommen über das System (Headset-Taste, Auto, Uhr). */
+    fun onSystemAnswer(callId: String)
+
+    /** Aufgelegt bzw. abgelehnt über das System – auch „Beenden und annehmen“ beim Anklopfen. */
+    fun onSystemDisconnect(callId: String)
+
+    /** Android hält den Anruf an ([held], ein anderes Gespräch läuft) bzw. setzt ihn fort. */
+    fun onSystemHold(callId: String, held: Boolean)
 }

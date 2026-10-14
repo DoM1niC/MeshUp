@@ -53,6 +53,8 @@ data class CallParticipant(
     val state: PeerState,
     val camera: Boolean = false,
     val upgrade: Boolean = false,
+    /** Hält den Anruf gerade (CallSignal.HOLD): telefoniert woanders, hört und sendet nichts. */
+    val held: Boolean = false,
 )
 
 /** Ein Mitglied der Gruppe eines laufenden Gruppenanrufs – zum (erneuten) Einladen. */
@@ -105,6 +107,13 @@ data class CallState(
     val videoRequest: VideoRequest? = null,
     /** Kurzer Hinweis, warum es nach einer Anfrage beim Ton bleibt („Video abgelehnt …“); verschwindet nach wenigen Sekunden. */
     val videoNotice: String? = null,
+    /**
+     * Android hält den Anruf, weil ich ein anderes Gespräch angenommen habe (Telefon, andere App): kein Ton und kein Bild in
+     * beide Richtungen, bis er fortgesetzt wird ([CallManager.resume] bzw. durch Android).
+     */
+    val held: Boolean = false,
+    /** 1:1: Das Gegenüber hält den Anruf (CallSignal.HOLD) – ich bin in der Warteschleife. */
+    val remoteHeld: Boolean = false,
 ) {
     /** Kein Video über Bluetooth — dafür ist die Verbindung zu langsam. */
     val videoBlocked: Boolean get() = video && transport == TransportKind.BLUETOOTH
@@ -197,7 +206,7 @@ class CallManager(
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
     /** Uhr (in Tests die virtuelle Zeit des Test-Dispatchers). */
     private val clock: () -> Long = System::currentTimeMillis,
-) : RealtimeHandler {
+) : RealtimeHandler, SystemCallEvents {
     private val _state = MutableStateFlow<CallState?>(null)
     val state: StateFlow<CallState?> = _state.asStateFlow()
 
@@ -354,6 +363,14 @@ class CallManager(
     /** Gruppenanruf: Konten, die den Wechsel zu Video verstehen (CallSignal.upgrade in INVITE, JOIN bzw. PRESENT). */
     private val upgraders = HashSet<String>()
 
+    /** Gruppenanruf: Konten, die den Anruf gerade halten (CallSignal.HOLD). */
+    private val heldPeers = HashSet<String>()
+
+    // Anmeldung bei Android ([syncSystemCall]): welcher Anruf, ob eingehend angemeldet, ob er schon läuft.
+    private var systemCall: String? = null
+    private var systemIncoming = false
+    private var systemActive = false
+
     init {
         net.attach(this)
         // Verbindungsüberwachung, Kamera, Senden, Vordergrunddienst und der Stand für die eigenen Geräte folgen jeder Zustandsänderung.
@@ -362,6 +379,7 @@ class CallManager(
                 net.setCallPeers(callPeersOf(s))
                 updateVideo()
                 announceOwn(s)
+                syncSystemCall(s)
             }
         }
         scope.launch {
@@ -836,6 +854,91 @@ class CallManager(
         platform.selectRoute(if (current == AudioRoute.SPEAKER) AudioRoute.EARPIECE else AudioRoute.SPEAKER)
     }
 
+    // ---------------------------------------------------------------- Halten (Anmeldung bei Android)
+
+    /**
+     * „Fortsetzen“ im Anrufbildschirm: Android hält dafür das andere Gespräch an. Geht das nicht (etwa ein Telefonat, das
+     * sich nicht halten lässt), bleibt der Anruf gehalten.
+     */
+    fun resume() {
+        val s = _state.value ?: return
+        if (!s.held || s.phase == CallPhase.ENDED) return
+        val id = systemCall ?: return setHeld(false)
+        platform.resumeSystemCall(id) { ok ->
+            if (_state.value?.callId != s.callId) return@resumeSystemCall
+            if (ok) setHeld(false) else platform.toast(R.string.call_ui_resume_failed)
+        }
+    }
+
+    override fun onSystemAnswer(callId: String) {
+        if (callId == systemCall && _state.value?.phase == CallPhase.INCOMING) accept()
+    }
+
+    override fun onSystemDisconnect(callId: String) {
+        if (callId != systemCall) return
+        Log.i(TAG, "Anruf ${callId.take(8)} über Android beendet")
+        hangUp()
+    }
+
+    override fun onSystemHold(callId: String, held: Boolean) {
+        if (callId == systemCall) setHeld(held)
+    }
+
+    /**
+     * Anmeldung bei Android folgt dem Zustand: angemeldet, sobald der Anruf einen Namen hat (Android zeigt ihn beim
+     * Anklopfen; ausgehend kommt er gleich aus den Kontakten), laufend, sobald verbunden, abgemeldet mit dem Ende.
+     */
+    private fun syncSystemCall(s: CallState?) {
+        val current = systemCall
+        val live = s != null && s.phase != CallPhase.ENDED
+        if (current != null && (!live || s?.callId != current)) {
+            platform.endSystemCall(current, missed = systemIncoming && !systemActive)
+            systemCall = null
+            systemActive = false
+        }
+        if (s == null || !live) return
+        if (systemCall == null) {
+            if (s.name.isBlank() && s.connectedAt == null) return
+            systemCall = s.callId
+            systemIncoming = s.phase == CallPhase.INCOMING
+            platform.startSystemCall(SystemCall(s.callId, s.name.ifBlank { APP_NAME }, s.peerKey, incoming = systemIncoming, video = s.video), this)
+        }
+        if (!systemActive && s.connectedAt != null) {
+            systemActive = true
+            platform.activateSystemCall(s.callId)
+        }
+    }
+
+    /**
+     * Android hält den Anruf an ([held]: ein anderes Gespräch läuft) bzw. setzt ihn fort. Gehalten gibt es weder Ton noch
+     * Bild – das Mikrofon gehört dem anderen Gespräch; die anderen erfahren es per HOLD bzw. UNHOLD.
+     */
+    private fun setHeld(held: Boolean) {
+        val s = _state.value ?: return
+        if (s.held == held || s.phase == CallPhase.ENDED) return
+        Log.i(TAG, "Anruf ${s.callId.take(8)} " + if (held) "gehalten – ein anderes Gespräch läuft" else "fortgesetzt")
+        _state.update { it?.copy(held = held) }
+        if (held) {
+            stopRingback()
+            stopReconnectTone()
+            stopLocalAudio()
+        } else {
+            if (s.phase == CallPhase.RINGING) startRingback()
+            if (s.phase == CallPhase.RECONNECTING) startReconnectTone()
+            if (s.connectedAt != null && mediaDevice == null) startLocalAudio()
+        }
+        updateVideo()
+        updateProximity()
+        if (s.connectedAt != null) announceHold(held)
+    }
+
+    /** HOLD bzw. UNHOLD an alle im Anruf – nicht an eine Bridge (im Netz gibt es das nicht, dort ist es nur still). */
+    private fun announceHold(held: Boolean) {
+        val s = _state.value ?: return
+        if (s.net != null) return
+        sendToPeers(s, CallSignal(s.callId, if (held) CallSignal.HOLD else CallSignal.UNHOLD, groupId = s.groupId))
+    }
+
     /**
      * Eigene Kamera an/aus (Videoanruf). Die Berechtigung holt der Anrufbildschirm vorher. Solange ich frage, ob wir zu Video
      * wechseln, zieht „aus“ die Anfrage zurück.
@@ -1176,7 +1279,7 @@ class CallManager(
     fun deviceAudio(device: CallMediaDevice, packet: ByteArray) {
         if (mediaDevice !== device) return
         val s = _state.value ?: return
-        if (s.muted || (s.phase != CallPhase.CONNECTED && s.phase != CallPhase.RECONNECTING)) return
+        if (s.muted || s.held || (s.phase != CallPhase.CONNECTED && s.phase != CallPhase.RECONNECTING)) return
         sendAudio(packet)
     }
 
@@ -1184,7 +1287,7 @@ class CallManager(
     fun deviceVideo(device: CallMediaDevice, fragments: List<ByteArray>): Boolean {
         if (mediaDevice !== device) return false
         val s = _state.value ?: return false
-        if (!s.video || s.phase != CallPhase.CONNECTED || s.videoBlocked) return false
+        if (!s.video || s.phase != CallPhase.CONNECTED || s.videoBlocked || s.held) return false
         if (fragments.isEmpty() || fragments.any { it.size <= VideoPackets.HEADER }) return false
         val peer = peerDevice
         val sent = if (s.group) sendGroupVideo(fragments) else peer != null && sendVideo(peer, fragments)
@@ -1422,6 +1525,12 @@ class CallManager(
         upgrade = true,
     )
 
+    /** PRESENT an [device] – und halte ich gerade, gleich danach HOLD (PRESENT setzt „gehalten“ dort zurück). */
+    private fun sendPresent(device: String, s: CallState) {
+        sendSignal(device, presentSignal(s))
+        if (s.held) sendSignal(device, CallSignal(s.callId, CallSignal.HOLD, groupId = s.groupId))
+    }
+
     private fun joinSignal(s: CallState) =
         CallSignal(s.callId, CallSignal.JOIN, video = s.video, groupId = s.groupId, camera = cameraAnnounced == true, upgrade = true)
 
@@ -1499,6 +1608,9 @@ class CallManager(
         audioTargets = targets.flatMapTo(LinkedHashSet()) { groupDevices[it]?.takeIf { d -> d.isNotEmpty() } ?: setOf(it) }
         // Neu im Gespräch: Läuft mein Bild schon, erfahren sie es gleich – mein JOIN bzw. VIDEO_ON kann vor ihnen rausgegangen sein.
         if (s.video && cameraAnnounced == true) newcomers.forEach { sendToAccount(it, CallSignal(s.callId, CallSignal.VIDEO_ON, groupId = s.groupId)) }
+        // Ebenso, dass ich gerade halte.
+        if (s.held) newcomers.forEach { sendToAccount(it, CallSignal(s.callId, CallSignal.HOLD, groupId = s.groupId)) }
+        heldPeers.retainAll(targets)
         if (s.video && videoSender != null) {
             targets.forEach { key -> addReceiver(key) { type -> sendToAccount(key, CallSignal(s.callId, type, groupId = s.groupId)) } }
             (receivers.keys - targets).forEach { removeReceiver(it) }
@@ -1510,7 +1622,7 @@ class CallManager(
         }
         val participants = r.states().map { (key, state) ->
             val (name, avatar) = names[key] ?: (ChatRepository.fallbackName(key) to null)
-            CallParticipant(key, name, avatar, state, camera = s.video && cameras[key] == true, upgrade = key in upgraders)
+            CallParticipant(key, name, avatar, state, camera = s.video && cameras[key] == true, upgrade = key in upgraders, held = key in heldPeers)
         }
         var phase = s.phase
         var connectedAt = s.connectedAt
@@ -1603,7 +1715,7 @@ class CallManager(
                     } else {
                         if (signal.upgrade) upgraders += account
                         joinedFrom(account, device)
-                        sendSignal(device, presentSignal(s))
+                        sendPresent(device, s)
                         publishGroup()
                     }
                     signal.callId in leftGroupCalls ->
@@ -1631,7 +1743,9 @@ class CallManager(
                     if (signal.upgrade) upgraders += account
                     joinedFrom(account, device)
                     silenceOthers(account, device, CallSignal.REASON_ELSEWHERE)
-                    if (inGroupCall(s)) sendSignal(device, presentSignal(s))
+                    // Neu bzw. wieder beigetreten: Ein HOLD von vorher gilt nicht mehr.
+                    heldPeers -= account
+                    if (inGroupCall(s)) sendPresent(device, s)
                     publishGroup()
                     // Wer mit Bild beitritt, macht aus meinem Sprachanruf einen Videoanruf (er hat die Kamera eingeschaltet).
                     if (signal.video) switchGroupToVideo(camera = false)
@@ -1645,6 +1759,8 @@ class CallManager(
                     if (signal.upgrade) upgraders += account
                     joinedFrom(account, device)
                     silenceOthers(account, device, CallSignal.REASON_ELSEWHERE)
+                    // Wer noch hält, schickt gleich danach HOLD (sendPresent) – ein UNHOLD kann verloren gegangen sein.
+                    heldPeers -= account
                     signal.members?.filter { it != me && it != account }?.forEach { r.hint(it) }
                     publishGroup()
                     // Der Anruf läuft bei den anderen schon mit Bild (jemand hat die Kamera eingeschaltet): hier auch.
@@ -1659,7 +1775,10 @@ class CallManager(
                 val gone = !mine || leftFrom(account, device)
                 if (gone) forgetOngoing(groupId, signal.callId, account)
                 if (mine) {
-                    if (gone) roster?.left(account)
+                    if (gone) {
+                        roster?.left(account)
+                        heldPeers -= account
+                    }
                     publishGroup()
                     checkGroupEnd()
                 }
@@ -1697,6 +1816,10 @@ class CallManager(
             CallSignal.VIDEO_SLOW -> if (mine) {
                 val media = mediaDevice
                 if (media != null) media.slow() else videoSender?.onRemoteSlow()
+            }
+            CallSignal.HOLD, CallSignal.UNHOLD -> if (mine && account in audioAccounts) {
+                if (signal.type == CallSignal.HOLD) heldPeers += account else heldPeers -= account
+                publishGroup()
             }
         }
     }
@@ -1778,6 +1901,8 @@ class CallManager(
 
     override fun onCallAudio(peerKey: String, data: ByteArray) {
         val s = _state.value ?: return
+        // Gehalten: Ich telefoniere woanders – nichts abspielen.
+        if (s.held) return
         val key = if (s.group) {
             if (peerKey !in audioTargets) return
             net.accountOf(peerKey)
@@ -1791,6 +1916,7 @@ class CallManager(
 
     override fun onCallVideo(peerKey: String, data: ByteArray) {
         val s = _state.value ?: return
+        if (s.held) return
         val key = if (s.group) {
             if (!s.video || peerKey !in audioTargets) return
             net.accountOf(peerKey)
@@ -1904,7 +2030,7 @@ class CallManager(
         // Neue Verbindung: Signale nachholen, die mit der alten verloren gingen.
         when {
             inGroupCall(s) && (before == PeerState.JOINED || before == PeerState.RECONNECTING || before == PeerState.CONNECTING) ->
-                sendSignal(device, presentSignal(s))
+                sendPresent(device, s)
             before == PeerState.INVITED || before == PeerState.RINGING -> invitesSent -= device
         }
         publishGroup()
@@ -1921,6 +2047,8 @@ class CallManager(
         if (s.phase == CallPhase.ENDED) return
         val state = if (s.connectedAt != null) CallSignal.STATE_CONNECTED else CallSignal.STATE_WAITING
         sendSignal(device, CallSignal(s.callId, CallSignal.RESUME, state, video = s.video, upgrade = true))
+        // Gehalten: gleich nach dem RESUME (das bei der Gegenseite „gehalten“ zurücksetzt).
+        if (s.held && s.connectedAt != null && s.net == null) sendSignal(device, CallSignal(s.callId, CallSignal.HOLD))
         // Meine Anfrage, zu Video zu wechseln, kann mit der alten Verbindung verloren gegangen sein (doppelt schadet nicht).
         if (!s.video && s.videoRequest == VideoRequest.SENT) sendSignal(device, CallSignal(s.callId, CallSignal.VIDEO_REQUEST))
         if (s.connectedAt != null) {
@@ -1944,6 +2072,8 @@ class CallManager(
             return
         }
         val remoteConnected = signal.reason == CallSignal.STATE_CONNECTED
+        // Hält die Gegenseite noch, schickt sie gleich danach HOLD – ein UNHOLD kann mit der alten Verbindung verloren sein.
+        if (s.remoteHeld) _state.update { it?.copy(remoteHeld = false) }
         when {
             // Das ACCEPT der Gegenseite ging verloren – sie hat längst angenommen.
             s.outgoing && s.connectedAt == null && remoteConnected -> {
@@ -1970,7 +2100,7 @@ class CallManager(
     }
 
     private fun startReconnectTone() {
-        if (_state.value?.phase != CallPhase.RECONNECTING || reconnectTone?.isActive == true || mediaDevice != null) return
+        if (_state.value?.phase != CallPhase.RECONNECTING || _state.value?.held == true || reconnectTone?.isActive == true || mediaDevice != null) return
         reconnectTone = scope.launch {
             while (_state.value?.phase == CallPhase.RECONNECTING) {
                 platform.reconnectBeep()
@@ -2039,6 +2169,9 @@ class CallManager(
             CallSignal.RESUME -> onResume(peerKey, signal)
             CallSignal.VIDEO_REQUEST, CallSignal.VIDEO_ACCEPT, CallSignal.VIDEO_DECLINE ->
                 if (s != null && s.callId == signal.callId && s.phase != CallPhase.ENDED && fromPeer(peerKey)) onVideoSwitch(peerKey, signal, s)
+            CallSignal.HOLD, CallSignal.UNHOLD -> if (s != null && s.callId == signal.callId && s.phase != CallPhase.ENDED && fromPeer(peerKey)) {
+                _state.update { it?.copy(remoteHeld = signal.type == CallSignal.HOLD) }
+            }
         }
     }
 
@@ -2292,6 +2425,7 @@ class CallManager(
         startMedia()
         _state.update { it?.copy(phase = CallPhase.CONNECTED, connectedAt = clock()) }
         updateProximity()
+        if (s.held) announceHold(true)
         Log.i(TAG, "Anruf verbunden über ${net.transportTo(device)?.name}" + (if (s.video) " (Video)" else "") + (mediaDevice?.let { " auf ${it.name}" } ?: ""))
     }
 
@@ -2301,7 +2435,8 @@ class CallManager(
     }
 
     private fun startLocalAudio() {
-        if (audio != null) return
+        // Gehalten gehört das Mikrofon dem anderen Gespräch; es geht mit dem Fortsetzen weiter.
+        if (audio != null || _state.value?.held == true) return
         val callAudio = platform.newAudio { packet -> sendAudio(packet) } ?: return
         audio = callAudio
         callAudio.muted = _state.value?.muted == true
@@ -2447,10 +2582,11 @@ class CallManager(
             // auch wenn er sie schon vor dem Verbinden gemeldet hat. Sonst sähen die anderen nur das Profilbild, bis man die
             // Kamera einmal aus- und wieder einschaltet.
             if (s != null && s.video && s.phase == CallPhase.CONNECTED) {
-                val on = s.cameraOn || s.screenSharing
+                val on = (s.cameraOn || s.screenSharing) && !s.held
                 if (cameraAnnounced != on) {
                     cameraAnnounced = on
-                    sendToPeers(s, CallSignal(s.callId, if (on) CallSignal.VIDEO_ON else CallSignal.VIDEO_OFF, CallSignal.REASON_CAMERA_OFF, groupId = s.groupId))
+                    val reason = if (s.held) CallSignal.REASON_PAUSED else CallSignal.REASON_CAMERA_OFF
+                    sendToPeers(s, CallSignal(s.callId, if (on) CallSignal.VIDEO_ON else CallSignal.VIDEO_OFF, reason, groupId = s.groupId))
                 }
             }
             return
@@ -2464,7 +2600,7 @@ class CallManager(
         }
         v.setProfile(profile)
         val connected = s.phase == CallPhase.CONNECTED
-        val sending = connected && profile != null && ((camera && uiVisible) || (s.screenSharing && v.screenActive))
+        val sending = connected && profile != null && !s.held && ((camera && uiVisible) || (s.screenSharing && v.screenActive))
         v.setSending(sending)
         // Vorschau, solange ich frage, ob wir zu Video wechseln: Im Sprachanruf meldet niemand eine Kamera.
         if (connected && s.video && cameraAnnounced != sending) {
@@ -2551,11 +2687,11 @@ class CallManager(
         val active = s != null && s.phase in setOf(CallPhase.CALLING, CallPhase.RINGING, CallPhase.CONNECTED, CallPhase.RECONNECTING)
         // Auch nicht, solange ich frage, ob wir zu Video wechseln (meine Vorschau ist zu sehen).
         val video = s != null && (s.video || s.videoRequest == VideoRequest.SENT)
-        platform.proximityLock(active && mediaDevice == null && !video && s.route == AudioRoute.EARPIECE)
+        platform.proximityLock(active && mediaDevice == null && !video && !s.held && s.route == AudioRoute.EARPIECE)
     }
 
     private fun startRingback() {
-        if (ringbackOn || mediaDevice != null) return
+        if (ringbackOn || mediaDevice != null || _state.value?.held == true) return
         ringbackOn = true
         platform.ringback(true)
     }
@@ -2623,6 +2759,7 @@ class CallManager(
         videoExpired = false
         videoAccepted = false
         upgraders.clear()
+        heldPeers.clear()
         platform.stopRouting()
         platform.proximityLock(false)
         platform.cancelIncomingCall()
@@ -2687,6 +2824,9 @@ class CallManager(
     companion object {
         private const val TAG = "CallManager"
         private const val RING_TIMEOUT_MS = 45_000L
+
+        /** Name für Android, solange der des Gegenübers fehlt. */
+        private const val APP_NAME = "MeshUp"
         /** Schlafendes Gegenüber per Push wecken: so lange auf die Verbindung warten. */
         private const val WAKE_TIMEOUT_MS = 25_000L
 

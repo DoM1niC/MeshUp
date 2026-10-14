@@ -122,6 +122,7 @@ class SimCallNetwork(val dispatcher: TestDispatcher) {
             CallSignal.VIDEO_SLOW to "VIDEO_SLOW", CallSignal.RESUME to "RESUME", CallSignal.INVITE to "INVITE", CallSignal.JOIN to "JOIN",
             CallSignal.PRESENT to "PRESENT", CallSignal.LEAVE to "LEAVE", CallSignal.DEVICE_STATE to "DEVICE_STATE",
             CallSignal.VIDEO_REQUEST to "VIDEO_REQUEST", CallSignal.VIDEO_ACCEPT to "VIDEO_ACCEPT", CallSignal.VIDEO_DECLINE to "VIDEO_DECLINE",
+            CallSignal.HOLD to "HOLD", CallSignal.UNHOLD to "UNHOLD",
         )
 
         fun describe(signal: CallSignal): String {
@@ -364,6 +365,40 @@ class FakeCallPlatform : CallPlatform {
     override fun videoRequestAlert() {
         videoAlerts++
     }
+    /** Anmeldung bei Android, der Reihe nach: „start Ben out“, „active“, „resume“, „end“ bzw. „end missed“. */
+    val system = mutableListOf<String>()
+
+    /** Wohin Android antwortet, und für welchen Anruf (zum Nachstellen von Halten, Auflegen, Annehmen). */
+    var systemEvents: SystemCallEvents? = null
+        private set
+    var systemCallId: String? = null
+        private set
+
+    /** Lässt Android das Fortsetzen zu (das andere Gespräch lässt sich halten)? */
+    var resumeAllowed = true
+
+    override fun startSystemCall(call: SystemCall, events: SystemCallEvents) {
+        system += "start ${call.name} " + (if (call.incoming) "in" else "out") + (if (call.video) " video" else "")
+        systemEvents = events
+        systemCallId = call.callId
+    }
+
+    override fun activateSystemCall(callId: String) {
+        system += "active"
+    }
+
+    override fun resumeSystemCall(callId: String, done: (Boolean) -> Unit) {
+        system += "resume"
+        done(resumeAllowed)
+    }
+
+    override fun endSystemCall(callId: String, missed: Boolean) {
+        system += if (missed) "end missed" else "end"
+    }
+
+    /** Android hält den angemeldeten Anruf an bzw. setzt ihn fort. */
+    fun systemHold(held: Boolean) = systemEvents!!.onSystemHold(systemCallId!!, held)
+
     override fun newAudio(send: (ByteArray) -> Unit): CallAudio? = null
     override fun newVideoSender(sendFrame: (List<ByteArray>) -> Boolean, onFailure: () -> Unit, onScreenEnded: () -> Unit): VideoSender? = null
     override fun newVideoReceiver(sendSignal: (Int) -> Unit, onFailure: () -> Unit): VideoReceiver? = null

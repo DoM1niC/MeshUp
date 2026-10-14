@@ -131,6 +131,8 @@ android {
         buildConfigField("String", "GIT_COMMIT", "\"$gitCommit\"")
         buildConfigField("String", "UPDATE_URL", "\"$updateUrl\"")
         buildConfigField("boolean", "SELF_UPDATE", "true")
+        // Anrufe bei Android anmelden (Telecom, call/SystemCalls.kt).
+        buildConfigField("boolean", "SYSTEM_CALLS", "true")
         // Weckrufe per FCM sendet der Mesh-Node des Nutzers (relay/src/fcm.js, Caddy reicht /fcm/* weiter):
         // eigene Push-Adresse = <FCM_GATEWAY>/<FCM-Token>.
         buildConfigField("String", "FCM_GATEWAY", "\"https://mesh-node1.3xd.eu/fcm\"")
@@ -168,6 +170,9 @@ android {
             applicationIdSuffix = ".peer"
             manifestPlaceholders["appLabel"] = "MeshUp B"
             matchingFallbacks += "debug"
+            // Ohne Anmeldung bei Android: Zwei angemeldete Anrufe auf einem Gerät hielte Android gegenseitig an (Tests mit
+            // debug und peer auf einem Emulator).
+            buildConfigField("boolean", "SYSTEM_CALLS", "false")
             // Eigene App in Firebase („eu.threedns.meshup.peer“); fehlt sie in google-services.json, gibt es hier kein FCM.
             fcmFields(baseApplicationId + applicationIdSuffix.orEmpty())
         }
@@ -177,6 +182,7 @@ android {
             applicationIdSuffix = ".peer2"
             manifestPlaceholders["appLabel"] = "MeshUp C"
             matchingFallbacks += "debug"
+            buildConfigField("boolean", "SYSTEM_CALLS", "false")
             fcmFields(baseApplicationId + applicationIdSuffix.orEmpty())
         }
         release {
@@ -266,6 +272,7 @@ kotlin {
 
 dependencies {
     implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.core.telecom)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.lifecycle.viewmodel.navigation3)
