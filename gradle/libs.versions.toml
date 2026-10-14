@@ -1,16 +1,16 @@
-# Stand 2026-10-01: jeweils die neueste STABILE Version (keine alpha/beta/rc).
+# Stand 2026-10-14: jeweils die neueste STABILE Version (keine alpha/beta/rc).
 [versions]
 agp                  = "9.4.1"
-kotlin               = "2.4.20"
+kotlin               = "2.4.21"
 ksp                  = "2.3.12"
 coreKtx              = "1.19.1"
 lifecycle            = "2.11.0"
 activityCompose      = "1.13.0"
 composeBom           = "2026.09.00"
-# Ausnahme: Material 3 als Alpha über der BOM (dort 1.4.0) – für die
+# Ausnahme: Material 3 als Beta über der BOM (dort 1.4.0) – für die
 # M3-Expressive-Komponenten (wellige Fortschrittsanzeigen, LoadingIndicator,
-# verbundene Schaltflächen). Zieht Compose UI/Foundation 1.13.0-alpha mit.
-material3            = "1.5.0-alpha29"
+# verbundene Schaltflächen). Seit der Beta auf dem stabilen Compose 1.12 (die Alphas zogen 1.13.0-alpha mit).
+material3            = "1.5.0-beta01"
 navigation3          = "1.2.0"
 room3                = "3.0.3"
 sqlite               = "2.7.1"
@@ -25,9 +25,9 @@ bouncycastle         = "1.86"
 zxing                = "3.5.4"
 osmdroid             = "6.1.20"
 unifiedpush          = "3.3.5"
-# FCM als Ausweg zum Wecken ohne ntfy (Stand 2026-10-03): nur firebase-messaging aus der BoM,
+# FCM als Ausweg zum Wecken ohne ntfy (Stand 2026-10-14; BoM 35 = Messaging 26, minSdk 24): nur firebase-messaging aus der BoM,
 # keine Analytics, kein Google-Services-Plugin (siehe app/build.gradle.kts).
-firebaseBom          = "34.19.0"
+firebaseBom          = "35.0.0"
 # play-services-base (über firebase-messaging) zieht Fragment 1.1.0 – per Constraint auf den aktuellen Stand.
 fragment             = "1.9.1"
 # Startbildschirm-Widgets (Stand 2026-10-03). Glance bringt WorkManager 2.7 mit – per
