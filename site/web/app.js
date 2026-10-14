@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+85750aff – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+bae89394 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -5941,7 +5941,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+85750aff" : "dev";
+  var VERSION = true ? "0.1.0+bae89394" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -6636,6 +6636,10 @@
     call_reconnecting: 'Reconnecting…',
     call_remote_camera_off: 'Camera off',
     call_remote_paused: 'Video paused',
+    call_held: 'On hold',
+    call_held_remote: "You're on hold",
+    call_held_hint: 'On hold while the phone is in another call',
+    call_resume: 'Resume',
     call_ringing: 'Ringing…',
     call_screen_failed: 'Screen sharing isn’t possible',
     call_screen_pick_title: 'What do you want to share?',
@@ -7693,6 +7697,10 @@
     call_reconnecting: 'Verbindung wird wiederhergestellt …',
     call_remote_camera_off: 'Kamera aus',
     call_remote_paused: 'Video pausiert',
+    call_held: 'Gehalten',
+    call_held_remote: 'In der Warteschleife',
+    call_held_hint: 'Gehalten, solange am Handy ein anderes Gespräch läuft',
+    call_resume: 'Fortsetzen',
     call_ringing: 'Klingelt …',
     call_screen_failed: 'Bildschirm teilen ist nicht möglich',
     call_screen_pick_title: 'Was möchtest du teilen?',
@@ -27333,9 +27341,11 @@ function syncCallMedia() {
   const here = live && !!c.here;
   if (here || CALL.claiming) MeshCallAudio.start().catch((e) => console.warn('Ton nicht verfügbar:', e?.message || e));
   else MeshCallAudio.stop();
-  MeshCallAudio.setSending(here && (c.phase === 'connected' || c.phase === 'reconnecting') && !c.muted);
+  // Gehalten (das Handy telefoniert gerade woanders): nichts senden, keine Töne.
+  MeshCallAudio.setSending(here && (c.phase === 'connected' || c.phase === 'reconnecting') && !c.muted && !c.held);
   let tone = null;
   if (c?.phase === 'incoming' && CALL.answered !== c.id) tone = 'ring';
+  else if (here && c.held) tone = null;
   else if (here && c.phase === 'ringing') tone = 'ringback';
   else if (here && c.phase === 'reconnecting') tone = 'reconnect';
   MeshCallTones.set(tone);
@@ -27458,6 +27468,8 @@ function callStatusText(c) {
       if (c.network) return t(c.video ? 'call_incoming_net_video' : 'call_incoming_net', { network: c.netLabel || c.network });
       return t(c.video ? 'call_incoming_video' : 'call_incoming_voice');
     case 'connected':
+      if (c.held) return t('call_held');
+      if (c.remoteHeld) return t('call_held_remote');
       return CALL.connectedAt === null ? t('call_connected') : callDuration(performance.now() - CALL.connectedAt);
     case 'reconnecting':
       return t('call_reconnecting');
@@ -27488,6 +27500,7 @@ function elsewhereText(c) {
 }
 
 function participantState(p) {
+  if (p.state === 'joined' && p.held) return t('call_held');
   return CALL_STATES.includes(p.state) ? t(`call_state_${p.state}`) : '';
 }
 
@@ -27567,7 +27580,19 @@ function callLayer() {
   );
   layer.append(head, callStage(c, subject, here, videoHere), h('div', { class: 'call-controls' }, callControls(c)));
   if (MeshCallUpgrade.requestShown(c, canUse('videoSwitch'))) layer.append(videoRequestCard(c, subject));
+  else if (c?.held && c.phase !== 'ended') layer.append(heldCard());
   return layer;
+}
+
+/** Das Handy hält den Anruf (dort läuft ein anderes Gespräch): „Fortsetzen“ hält dafür das andere an. */
+function heldCard() {
+  return h(
+    'div',
+    { class: 'call-vreq held', role: 'status' },
+    h('span', { class: 'call-vreq-icon' }, icon('pause')),
+    h('div', { class: 'call-vreq-text' }, t('call_held_hint')),
+    h('div', { class: 'call-vreq-btns' }, h('button', { class: 'accept', onclick: () => callRpc('callResume') }, t('call_resume'))),
+  );
 }
 
 /** Gruppen-Videoanruf: Name und Stand oben links in der Kopfzeile (wie in der App) – die Höhe bleibt den Kacheln. */
@@ -27801,7 +27826,7 @@ function peerTile(p, spotlightable) {
     },
     canvas,
     h('div', { class: 'call-vtile-avatar' }, avatar(p.avatar, 96, p.name, p.key)),
-    tileLabel(p.name || '…', false, p.state === 'reconnecting' ? participantState(p) : null),
+    tileLabel(p.name || '…', false, p.state === 'reconnecting' || p.held ? participantState(p) : null),
   );
 }
 
