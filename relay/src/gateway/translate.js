@@ -675,6 +675,8 @@ function contentToPayload(ev, prepared = null, opts = {}) {
     case 'delete':
       return { inner: { $type: 'delete', ids: c.ids || [] }, notice: null };
     case 'react':
+      // Ohne Ziel (ältere Bridge bei einer zurückgenommenen Reaktion): nichts – die App könnte sie keiner Nachricht zuordnen.
+      if (!c.messageId) return { inner: null, notice: null };
       return { inner: { $type: 'react', messageId: c.messageId, emoji: c.emoji || '', at: c.at || ev.at }, notice: null };
     case 'timer':
       return { inner: { $type: 'timer', disappearingMs: c.disappearingMs || 0, at: ev.at }, notice: null };

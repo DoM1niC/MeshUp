@@ -2,7 +2,8 @@
 
 /**
  * Kleinere Bausteine der Optimierungen: Eingangspuffer (bytequeue.js), laufende Summe der Warteschlange, deliver kodiert
- * je Payload einmal, WANT mit Gegendruck, Bridge-Link mit Gesamtfrist und ohne Nachricht hinter einer gescheiterten.
+ * je Payload einmal, WANT mit Gegendruck, Bridge-Link mit Gesamtfrist und ohne Nachricht hinter einer gescheiterten, eine
+ * nicht kodierbare überspringt er.
  */
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -15,6 +16,7 @@ const { ByteQueue } = require('../src/gateway/bytequeue');
 const { EnvelopeQueue } = require('../src/gateway/queue');
 const { Gateway } = require('../src/gateway/gateway');
 const { BridgeLink } = require('../src/gateway/bridgelink');
+const { CborError } = require('../src/mesh/cbor');
 const payload = require('../src/mesh/payload');
 const { FrameType } = require('../src/mesh/securelink');
 const { FakeBridge } = require('./fake-bridge');
@@ -177,4 +179,37 @@ test('Bridge-Link: Gesamtfrist trotz laufender Blöcke; nichts hinter einer gesc
   await until(() => processed.length >= 3, 6000, 'alle drei verarbeitet');
   assert.deepEqual(processed, [1, 2, 3]);
   assert.equal(link.state.lastSeq, bridge.seq);
+});
+
+test('Bridge-Link: Nachricht, die nicht ins Format der App passt, übersprungen statt den Link anzuhalten', async (t) => {
+  const dir = tmp(t);
+  const socketPath = path.join(dir, 'link.sock');
+  const bridge = new FakeBridge({ socketPath });
+  await bridge.listen();
+  const processed = [];
+  const logs = [];
+  let connects = 0;
+  const link = new BridgeLink({
+    socketPath,
+    state: {},
+    saveState: () => {},
+    log: (line) => logs.push(line),
+    onDurable: async (msg) => {
+      if (msg.b.n === 2) throw new CborError('Reaction.messageId fehlt'); // gelänge auch beim nächsten Mal nicht
+      processed.push(msg.b.n);
+    },
+  });
+  link.on('connected', () => connects++);
+  t.after(() => {
+    link.stop();
+    bridge.close();
+  });
+  link.start();
+  await until(() => link.connected && !link.inSnapshot, 3000, 'verbunden');
+  const before = connects;
+  for (const n of [1, 2, 3]) bridge.emitDurable('net.receipt', { n, chatId: '!c:x' });
+  await until(() => processed.length >= 2 && link.state.lastSeq === bridge.seq, 3000, 'alle übernommen');
+  assert.deepEqual(processed, [1, 3]);
+  assert.equal(connects, before, 'nicht neu verbunden');
+  assert.ok(logs.some((l) => /net\.receipt \(seq \d+\) übersprungen: Reaction\.messageId fehlt/.test(l)), logs.join('\n'));
 });

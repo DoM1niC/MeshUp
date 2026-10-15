@@ -9,6 +9,8 @@
  *  - **Dauerhafte Nachrichten** (net.state, net.chat, net.ghost, net.event, net.receipt, net.ack, net.backfill …) tragen
  *    eine seq. Sie gehen der Reihe nach an onDurable; erst wenn das durch ist (das Gateway hat sie in seine
  *    Warteschlangen übernommen) und der Stand gespeichert ist, bestätigt ack{upTo} sie. seq ≤ lastSeq ist doppelt.
+ *    Scheitert eine, kommt sie nach dem Neuverbinden wieder – außer sie passt nicht ins Format der App (CborError):
+ *    Die wird übersprungen, sonst hielte sie den Link für immer an.
  *    Langsames (Medien holen) stößt onPrepare schon beim Eintreffen an – für höchstens LOOKAHEAD Nachrichten voraus;
  *    onDurable bekommt das Ergebnis. So hält ein Abruf (bis 25 s) nicht alle folgenden Ereignisse auf, die Zustellung
  *    bleibt trotzdem in Reihenfolge.
@@ -313,7 +315,14 @@ class BridgeLink extends EventEmitter {
       }
       if (!job.checked) this.prepare(job);
       const early = job.early ? await job.early : null;
-      await this.onDurable(job.msg, early);
+      try {
+        await this.onDurable(job.msg, early);
+      } catch (err) {
+        // Passt der Inhalt nicht ins Format der App (Pflichtfeld fehlt), gelänge es auch beim nächsten Mal nicht – die
+        // Nachricht hielte sonst alles danach für immer auf (Neuverbinden im Sekundentakt). Überspringen und melden.
+        if (!(err instanceof cbor.CborError)) throw err;
+        this.log(`${this.tag}: ${job.msg.t} (seq ${job.seq}) übersprungen: ${err.message}`);
+      }
       this.state.lastSeq = job.seq;
       this.scheduleAck();
     } finally {

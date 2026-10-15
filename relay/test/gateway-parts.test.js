@@ -33,6 +33,8 @@ test('NetContent → Payload: Text, Antwort, Umfrage, Bearbeiten, Reaktion, Time
   assert.equal(image.text, '📷 Bild – Urlaub');
   assert.deepEqual(translate.contentToPayload({ ...ev, inner: { type: 'edit', id: '$o:x', text: 'neu', editedAt: 9 } }).inner, { $type: 'edit', id: '$o:x', text: 'neu', editedAt: 9 });
   assert.deepEqual(translate.contentToPayload({ ...ev, inner: { type: 'react', messageId: '$o:x' } }).inner, { $type: 'react', messageId: '$o:x', emoji: '', at: 5 });
+  // Ohne Ziel (zurückgenommene Reaktion einer älteren Bridge): nichts – sonst scheiterte das Kodieren.
+  assert.deepEqual(translate.contentToPayload({ ...ev, inner: { type: 'react' } }), { inner: null, notice: null });
   assert.deepEqual(translate.contentToPayload({ ...ev, inner: { type: 'timer', disappearingMs: 604800000 } }).inner, { $type: 'timer', disappearingMs: 604800000, at: 5 });
   assert.deepEqual(translate.contentToPayload({ ...ev, inner: { type: 'notice', kind: 'call', text: 'Anruf' } }), { inner: null, notice: { kind: 'call', text: 'Anruf' } });
   // Status (P6): Payload.Story; ein Status, dessen Medium sich nicht vorbereiten ließ, bleibt ein Hinweis.
