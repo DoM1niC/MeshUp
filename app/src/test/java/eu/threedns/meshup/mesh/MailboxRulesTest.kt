@@ -45,6 +45,20 @@ class MailboxRulesTest {
     }
 
     @Test
+    fun seenNotesWaitLikeReceiptsNeverWakeAndTakeTheirSlot() {
+        val now = 1_000_000L
+        assertFalse(MailboxRules.due(candidate(now - 2 * 60_000, Outbox.SEEN_TAG), emptySet(), now, beforeSleep = false))
+        assertTrue(MailboxRules.due(candidate(now - MailboxRules.RECEIPT_DELAY_MS, Outbox.SEEN_TAG), emptySet(), now, beforeSleep = false))
+        assertTrue(MailboxRules.due(candidate(now, Outbox.SEEN_TAG), emptySet(), now, beforeSleep = true))
+        assertFalse(MailboxRules.wakes(Outbox.SEEN_TAG))
+        // Nur „zuletzt online“ hat einen Platz (der neue ersetzt am Node den alten) – Nachrichten und Bestätigungen nie.
+        assertEquals("seen", MailboxRules.slot(Outbox.SEEN_TAG))
+        assertNull(MailboxRules.slot(Outbox.RECEIPT_TAG))
+        assertNull(MailboxRules.slot("msg-1"))
+        assertNull(MailboxRules.slot(null))
+    }
+
+    @Test
     fun targetIsTheFirstMailboxOnAConnectedNode() {
         val a = MailboxRules.Hint("a.example:47480", "11".repeat(16), "22".repeat(16), "33".repeat(16))
         val b = MailboxRules.Hint("b.example:47480", "44".repeat(16), "55".repeat(16), "66".repeat(16))

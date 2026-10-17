@@ -48,6 +48,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
@@ -168,7 +169,8 @@ class RelayTransport(
 
     /**
      * Ein verbundener Node mit Postfach (mesh.Mailbox): [node] wie verbunden, [nodeKey] sein statischer Schlüssel (Noise), [maxEnvelope]
-     * und [days] seine Grenzen, [wakeHosts] = an diese Rechner darf er wecken, [guest] = als Gast verbunden, [session] je Verbindung neu.
+     * und [days] seine Grenzen, [wakeHosts] = an diese Rechner darf er wecken, [guest] = als Gast verbunden, [session] je Verbindung neu,
+     * [slots] = er kennt Plätze (ein neuer Umschlag ersetzt den alten desselben Absenders, mesh.MailboxRules.slot).
      */
     class MailboxNode(
         val node: String,
@@ -178,6 +180,7 @@ class RelayTransport(
         val wakeHosts: Set<String>,
         val guest: Boolean,
         val session: Long,
+        val slots: Boolean = false,
     )
 
     private val _mailboxNodes = MutableStateFlow<Map<String, MailboxNode>>(emptyMap())
@@ -917,9 +920,10 @@ private fun RelayControl.mailboxNode(node: String, guest: Boolean, session: Long
     val mbox = info["mbox"] as? JsonObject
     val max = (mbox?.get("max") as? JsonPrimitive)?.intOrNull ?: 0
     val days = (mbox?.get("days") as? JsonPrimitive)?.intOrNull ?: 0
+    val slots = (mbox?.get("slots") as? JsonPrimitive)?.booleanOrNull == true
     val hosts = ((info["wake"] as? JsonObject)?.get("hosts") as? JsonArray)
         ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.lowercase() }?.toSet().orEmpty()
-    return RelayTransport.MailboxNode(node, nodeKey, max.coerceIn(0, 768 * 1024), days, hosts, guest, session)
+    return RelayTransport.MailboxNode(node, nodeKey, max.coerceIn(0, 768 * 1024), days, hosts, guest, session, slots)
 }
 
 /** Schreibweise der Nodes für das Postfach: wie in den Hinweisen der Gegenüber (mesh.NodeHints.normalize), sonst unverändert. */

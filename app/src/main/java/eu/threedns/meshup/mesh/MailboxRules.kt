@@ -63,8 +63,9 @@ object MailboxKeys {
  *
  * Abgelegt wird erst, wenn der Empfänger eine Weile nicht erreichbar war – nicht bei jedem kurzen Aussetzer: Inhalte nach
  * [CONTENT_DELAY_MS] (ein geweckter Empfänger meldet sich meist binnen Sekunden; die App wartet nach einem Weckruf ohnehin
- * 90 s, push.WakeWait.STAY_MS), Bestätigungen nach [RECEIPT_DELAY_MS]. Bevor die App einschläft, alles, was noch wartet – sonst
- * käme es nicht an, wenn der Absender offline geht, bevor der Empfänger aufwacht. Nie an ein gerade verbundenes Gerät.
+ * 90 s, push.WakeWait.STAY_MS), Bestätigungen und „zuletzt online“-Hinweise nach [RECEIPT_DELAY_MS]. Bevor die App einschläft,
+ * alles, was noch wartet – sonst käme es nicht an, wenn der Absender offline geht, bevor der Empfänger aufwacht. Nie an ein gerade
+ * verbundenes Gerät. Hinweise mit Platz ([slot]) nur an Nodes, die Plätze kennen: Dort ersetzt der neue den alten.
  */
 object MailboxRules {
     const val CONTENT_DELAY_MS = 60_000L
@@ -100,15 +101,23 @@ object MailboxRules {
     fun due(c: MailboxCandidate, linked: Set<String>, now: Long, beforeSleep: Boolean): Boolean {
         if (c.device in linked) return false
         if (beforeSleep) return true
-        val delay = if (c.messageId == Outbox.RECEIPT_TAG) RECEIPT_DELAY_MS else CONTENT_DELAY_MS
+        val delay = if (c.messageId == Outbox.RECEIPT_TAG || c.messageId == Outbox.SEEN_TAG) RECEIPT_DELAY_MS else CONTENT_DELAY_MS
         return now - c.storedAt >= delay
     }
 
     /** Das erste Postfach des Geräts an einem verbundenen Node, der eins anbietet; null = gerade keins erreichbar. */
     fun target(hints: List<Hint>, connected: Set<String>): Hint? = hints.firstOrNull { it.node in connected }
 
-    /** Soll der Node den Empfänger wecken? Für Bestätigungen nie (wie push.WakeWait). */
-    fun wakes(messageId: String?): Boolean = messageId != Outbox.RECEIPT_TAG
+    /** Soll der Node den Empfänger wecken? Für Bestätigungen und „zuletzt online“ nie (wie push.WakeWait). */
+    fun wakes(messageId: String?): Boolean = messageId != Outbox.RECEIPT_TAG && messageId != Outbox.SEEN_TAG
+
+    /**
+     * Platz im Postfach (relay/src/mailbox.js, `slot`): Ein Umschlag mit Platz ersetzt dort den bisherigen desselben Absenders –
+     * für „zuletzt online“, von dem nur der neueste zählt. null = kein Platz (alles andere).
+     */
+    fun slot(messageId: String?): String? = if (messageId == Outbox.SEEN_TAG) SEEN_SLOT else null
+
+    private const val SEEN_SLOT = "seen"
 
     /** Was nach der Antwort des Nodes ([status] aus mbox-stored, null = keine Antwort) mit dem Umschlag geschieht. */
     sealed interface Outcome {

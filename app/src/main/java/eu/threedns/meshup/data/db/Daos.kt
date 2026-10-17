@@ -259,6 +259,20 @@ interface ContactDao {
     )
     suspend fun touch(key: String, time: Long, minStep: Long = 0)
 
+    /**
+     * „Zuletzt online“ aus einem Hinweis im Postfach (data.SeenNotes) – nur nach vorn, um mindestens [minStep] ms, und nur, wenn
+     * der Kontakt es schon direkt geteilt hat (lastSeen > 0): 0 heißt „teilt es nicht“, das ändert erst die nächste Verbindung.
+     */
+    @Query("UPDATE contacts SET lastSeen = :time WHERE `key` = :key AND blocked = 0 AND lastSeen > 0 AND :time - lastSeen >= :minStep")
+    suspend fun raiseLastSeen(key: String, time: Long, minStep: Long)
+
+    /** Für „zuletzt online“ im Postfach (data.SeenNotes): Gegenüber der Einzelchats mit Aktivität seit [since], die jüngsten zuerst. */
+    @Query(
+        "SELECT peerKey FROM conversations WHERE type = 0 AND peerKey IS NOT NULL AND lastActivity >= :since " +
+            "ORDER BY lastActivity DESC LIMIT :limit",
+    )
+    suspend fun recentDirectPeers(since: Long, limit: Int): List<String>
+
     @Query("UPDATE contacts SET profileSentVersion = :version WHERE `key` = :key")
     suspend fun setProfileSent(key: String, version: Long)
 
@@ -1830,6 +1844,10 @@ interface EnvelopeDao {
     @Query("DELETE FROM envelopes WHERE messageId IN (:messageIds) AND own = 1")
     suspend fun deleteOwnForMessages(messageIds: List<String>)
 
+    /** Eigene Umschläge mit Kennung [tag] an Konto [recipientKey] – etwa den bisherigen „zuletzt online“-Hinweis (Outbox.SEEN_TAG). */
+    @Query("DELETE FROM envelopes WHERE own = 1 AND messageId = :tag AND recipientKey = :recipientKey")
+    suspend fun deleteOwnTagged(tag: String, recipientKey: String): Int
+
     /** Mehrgeräte Phase 5b: eigene Umschläge an Gerät [deviceKey] – etwa vorab für eine Kopplung, die nicht zustande kam. */
     @Query("DELETE FROM envelopes WHERE own = 1 AND deviceKey = :deviceKey")
     suspend fun deleteOwnForDevice(deviceKey: String): Int
@@ -1850,8 +1868,9 @@ interface EnvelopeDao {
     fun observeOutboxCount(): Flow<Int>
 
     /**
-     * Geräte, für die eigene, noch nicht zugestellte Umschläge warten – ohne Status: für Status weckt niemand
-     * per Push, und es wird kein Tunnel über einen Mesh-Node angefragt. Mehrgeräte: je Gerät (deviceKey), ohne
+     * Geräte, für die eigene, noch nicht zugestellte Umschläge warten – ohne Status und ohne „zuletzt online“-Hinweise
+     * ([eu.threedns.meshup.data.Outbox.SEEN_TAG]): für sie weckt niemand per Push, und es wird kein Tunnel über einen
+     * Mesh-Node angefragt. Mehrgeräte: je Gerät (deviceKey), ohne
      * Angabe das Konto selbst (D0 = A, ältere Umschläge). [PendingDevice.receiptOnly]: nur noch Bestätigungen
      * ([eu.threedns.meshup.data.Outbox.RECEIPT_TAG]) – dafür wird ein Tunnel angefragt, geweckt wird niemand (push.WakeWait).
      * Wie Bestätigungen zählen Umschläge im Postfach eines Mesh-Nodes, der den Empfänger selbst weckt (mesh.MailboxState.DEPOSITED):
@@ -1863,7 +1882,8 @@ interface EnvelopeDao {
             "MIN(CASE WHEN messageId = '" + eu.threedns.meshup.data.Outbox.RECEIPT_TAG + "' OR mailbox = 1 THEN 1 ELSE 0 END) AS receiptOnly, " +
             "MAX(CASE WHEN messageId = '" + eu.threedns.meshup.data.Outbox.RECEIPT_TAG + "' OR mailbox = 1 THEN 0 ELSE storedAt END) AS latest " +
             "FROM envelopes WHERE own = 1 AND recipientKey IS NOT NULL " +
-            "AND (messageId IS NULL OR messageId NOT LIKE 'story:%') GROUP BY COALESCE(deviceKey, recipientKey)",
+            "AND (messageId IS NULL OR (messageId NOT LIKE 'story:%' AND messageId != '" + eu.threedns.meshup.data.Outbox.SEEN_TAG + "')) " +
+            "GROUP BY COALESCE(deviceKey, recipientKey)",
     )
     fun observePendingDevices(): Flow<List<PendingDevice>>
 

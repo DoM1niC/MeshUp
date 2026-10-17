@@ -57,8 +57,9 @@ import java.util.concurrent.ConcurrentHashMap
  *
  * Ablegen ([deposit]): eigene Umschläge an Geräte, die eine Weile nicht verbunden waren ([MailboxRules.due]), in deren Postfach an
  * einem verbundenen Node (eigener oder Gast-Node, mesh.GuestNodes); vor dem Einschlafen alles, was noch wartet ([flush]). Nie
- * Status, nie von Pseudonymen ([MailboxState.NEVER]). Jeder Umschlag höchstens einmal; was doch noch direkt ankommt, verwirft der
- * Empfänger über seine ID (Grabstein). Abgelegt = ✓ wie „an ein Gerät übergeben“ ([onDeposited]).
+ * Status, nie von Pseudonymen ([MailboxState.NEVER]); „zuletzt online“ nur mit Platz ([MailboxRules.slot]). Jeder Umschlag
+ * höchstens einmal; was doch noch direkt ankommt, verwirft der Empfänger über seine ID (Grabstein). Abgelegt = ✓ wie „an ein
+ * Gerät übergeben“ ([onDeposited]).
  *
  * Gespeichert (SharedPreferences [prefs]): das Geheimnis, die eingerichteten Postfächer (Node → Schlüssel des Nodes, Kennung) und
  * was den Kontakten zuletzt gemeldet wurde. Ins Log kommen nur Anzahlen und Rechnernamen der Nodes, keine Schlüssel oder Kennungen.
@@ -305,7 +306,10 @@ class Mailbox(
         val connected = nodes.keys.filterTo(HashSet()) { (pausedUntil[it] ?: 0) <= now }
         var stored = 0
         for (c in due) {
-            val hint = MailboxRules.target(hints[c.device].orEmpty(), connected) ?: continue
+            // Mit Platz („zuletzt online“) nur an Nodes, die ihn kennen – sonst sammelten sich dort die Hinweise.
+            val slot = MailboxRules.slot(c.messageId)
+            val usable = if (slot == null) connected else connected.filterTo(HashSet()) { nodes[it]?.slots == true }
+            val hint = MailboxRules.target(hints[c.device].orEmpty(), usable) ?: continue
             val node = nodes[hint.node] ?: continue
             val entity = envelopes.get(c.id) ?: continue
             if (entity.mailbox != MailboxState.OPEN || engine.isOnline(c.device)) continue
@@ -320,6 +324,7 @@ class Mailbox(
                 put("token", hint.token)
                 put("env", Base64.getEncoder().encodeToString(entity.data))
                 put("wake", MailboxRules.wakes(c.messageId))
+                if (slot != null) put("slot", slot)
             }
             val reply = relay.mailboxCall(hint.node, message, "mbox-stored")
             when (val o = MailboxRules.outcome(reply?.str("status"), reply?.bool("wake") == true, System.currentTimeMillis(), reply?.long("retryAfter"))) {

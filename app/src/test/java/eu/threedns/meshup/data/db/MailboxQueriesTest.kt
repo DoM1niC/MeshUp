@@ -17,7 +17,9 @@ import java.sql.DriverManager
 /**
  * Postfach in der Datenbank (echtes SQLite mit dem aktuellen Schema, Abfragen wie in Daos.kt): welche Umschläge abgelegt werden
  * dürfen – jeder höchstens einmal, nie Status, nie von Pseudonymen –, und dass abgelegte für Weckruf und Wachbleiben wie
- * Bestätigungen zählen, solange der Node den Empfänger selbst weckt. Die Pläne laufen über den abdeckenden Index (ohne die Daten).
+ * Bestätigungen zählen, solange der Node den Empfänger selbst weckt. „Zuletzt online“-Hinweise gehen ins Postfach, wecken aber nie
+ * und lassen keinen Tunnel anfragen; beim Empfänger frischen sie „zuletzt online“ nur nach vorn auf. Die Pläne laufen über den
+ * abdeckenden Index (ohne die Daten).
  */
 class MailboxQueriesTest {
     private val db: Connection = DriverManager.getConnection("jdbc:sqlite::memory:").also { createSchema(it, DB_VERSION) }
@@ -91,6 +93,71 @@ class MailboxQueriesTest {
     }
 
     @Test
+    fun seenNotesGoToTheMailboxButNeverWakeOrAskForATunnel() {
+        envelope("s1", "devS", Outbox.SEEN_TAG, now - 30)
+        envelope("s2", null, Outbox.SEEN_TAG, now - 20, recipient = "acct2")
+        envelope("m", "devM", "m1", now - 10)
+        assertEquals(listOf("s1", "m"), rows(CANDIDATES, now, "devS", "devM", "devX", 200).map { it[0] })
+        assertEquals(listOf("devM"), rows(PENDING_DEVICES).map { it[0] })
+        // Neuer Hinweis an acct: der bisherige fällt weg – nur der an acct, keine Nachricht, keiner an andere.
+        val deleted = db.prepareStatement(DELETE_TAGGED).use { ps ->
+            ps.setString(1, Outbox.SEEN_TAG)
+            ps.setString(2, "acct")
+            ps.executeUpdate()
+        }
+        assertEquals(1, deleted)
+        assertEquals(listOf("m", "s2"), rows("SELECT id FROM envelopes ORDER BY id").map { it[0] })
+    }
+
+    @Test
+    fun lastSeenFromTheMailboxOnlyMovesForwardAndOnlyIfShared() {
+        fun contact(key: String, lastSeen: Long, blocked: Boolean = false) = db.createStatement().use {
+            it.execute(
+                "INSERT INTO contacts (`key`, name, about, profileVersion, saved, verified, blocked, lastSeen, createdAt, profileSentVersion) " +
+                    "VALUES ('$key', '', '', 0, 1, 0, ${if (blocked) 1 else 0}, $lastSeen, 0, 0)",
+            )
+        }
+        fun raise(key: String, time: Long) = db.prepareStatement(RAISE_LAST_SEEN).use { ps ->
+            ps.setLong(1, time)
+            ps.setString(2, key)
+            ps.setLong(3, time)
+            ps.setLong(4, 60_000)
+            ps.executeUpdate()
+        }
+        fun lastSeen(key: String) = (rows("SELECT lastSeen FROM contacts WHERE `key` = ?", key).single()[0] as Number).toLong()
+        contact("a", now)
+        contact("hidden", 0)
+        contact("blocked", now, blocked = true)
+        assertEquals(1, raise("a", now + 120_000))
+        assertEquals(now + 120_000, lastSeen("a"))
+        // Älter (kam nach einer direkten Verbindung) bzw. kaum neuer: bleibt.
+        assertEquals(0, raise("a", now))
+        assertEquals(0, raise("a", now + 150_000))
+        assertEquals(now + 120_000, lastSeen("a"))
+        // Teilt es nicht (oder noch nie direkt bekommen) bzw. blockiert: bleibt.
+        assertEquals(0, raise("hidden", now))
+        assertEquals(0, raise("blocked", now + 600_000))
+        assertEquals(0, raise("unknown", now))
+    }
+
+    @Test
+    fun recentDirectPeersAreTheNewestChatsFirst() {
+        fun chat(id: String, type: Int, peer: String?, lastActivity: Long) = db.createStatement().use {
+            it.execute(
+                "INSERT INTO conversations (id, type, peerKey, createdAt, lastActivity, unreadCount, pinned, muted, groupVersion, active) " +
+                    "VALUES ('$id', $type, ${peer?.let { p -> "'$p'" } ?: "NULL"}, 0, $lastActivity, 0, 0, 0, 0, 1)",
+            )
+        }
+        chat("c1", 0, "old", now - 100_000)
+        chat("c2", 0, "new", now - 10)
+        chat("c3", 1, null, now) // Gruppe
+        chat("c4", 0, "mid", now - 1_000)
+        chat("c5", 0, "ancient", now - 10_000_000)
+        assertEquals(listOf("new", "mid", "old"), rows(RECENT_PEERS, now - 1_000_000, 10).map { it[0] })
+        assertEquals(listOf("new", "mid"), rows(RECENT_PEERS, now - 1_000_000, 2).map { it[0] })
+    }
+
+    @Test
     fun pendingMessagesKnowTheyAreInTheMailbox() {
         for (id in listOf("m1", "m2")) {
             db.createStatement().use { st ->
@@ -131,7 +198,14 @@ class MailboxQueriesTest {
             "MIN(CASE WHEN messageId = '" + Outbox.RECEIPT_TAG + "' OR mailbox = 1 THEN 1 ELSE 0 END) AS receiptOnly, " +
             "MAX(CASE WHEN messageId = '" + Outbox.RECEIPT_TAG + "' OR mailbox = 1 THEN 0 ELSE storedAt END) AS latest " +
             "FROM envelopes WHERE own = 1 AND recipientKey IS NOT NULL " +
-            "AND (messageId IS NULL OR messageId NOT LIKE 'story:%') GROUP BY COALESCE(deviceKey, recipientKey)"
+            "AND (messageId IS NULL OR (messageId NOT LIKE 'story:%' AND messageId != '" + Outbox.SEEN_TAG + "')) " +
+            "GROUP BY COALESCE(deviceKey, recipientKey)"
+
+        // Wie in Daos.kt (EnvelopeDao.deleteOwnTagged, ContactDao.raiseLastSeen, ContactDao.recentDirectPeers).
+        const val DELETE_TAGGED = "DELETE FROM envelopes WHERE own = 1 AND messageId = ? AND recipientKey = ?"
+        const val RAISE_LAST_SEEN = "UPDATE contacts SET lastSeen = ? WHERE `key` = ? AND blocked = 0 AND lastSeen > 0 AND ? - lastSeen >= ?"
+        const val RECENT_PEERS = "SELECT peerKey FROM conversations WHERE type = 0 AND peerKey IS NOT NULL AND lastActivity >= ? " +
+            "ORDER BY lastActivity DESC LIMIT ?"
         val PENDING_MESSAGES = """
             SELECT e.messageId AS messageId, m.conversationId AS conversationId, e.recipientKey AS recipientKey,
               MIN(e.createdAt) AS createdAt, MIN(e.expiresAt) AS expiresAt, MAX(e.transmitted) AS transmitted,

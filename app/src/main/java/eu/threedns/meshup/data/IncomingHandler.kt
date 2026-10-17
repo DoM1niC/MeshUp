@@ -206,6 +206,16 @@ class IncomingHandler(
         contacts.touch(accountOf(key), lastActive, minStep = LAST_SEEN_STEP_MS)
     }
 
+    /**
+     * „Zuletzt online“ aus dem Postfach (data.SeenNotes) – kam an, während wir nicht verbunden waren. Nur nach vorn und nur, was
+     * der Kontakt schon direkt geteilt hat (ContactDao.raiseLastSeen): Ein älterer Hinweis nach einer direkten Verbindung
+     * ändert nichts. 0 = er teilt es nicht mehr.
+     */
+    private suspend fun onLastSeenNote(senderKey: String, note: Payload.LastSeen) {
+        if (note.at <= 0) contacts.touch(senderKey, 0)
+        else contacts.raiseLastSeen(senderKey, note.at.coerceAtMost(System.currentTimeMillis()), LAST_SEEN_STEP_MS)
+    }
+
     override fun relayEnabled() = settings.settings.value.relayEnabled
     override fun relayLimitBytes() = settings.settings.value.relayLimitMb * 1024L * 1024L
 
@@ -502,6 +512,7 @@ class IncomingHandler(
                 repo.peerNodes.learn(senderDevice, content.nodes, NodeHints.SOURCE_SELF, content.version)
                 content.mailboxes?.let { repo.peerNodes.learnMailboxes(senderDevice, it, content.version) }
             }
+            is Payload.LastSeen -> if (!pseudonym) onLastSeenNote(senderKey, content)
             is Payload.GroupUpdate -> onGroupUpdate(senderKey, content, recipientKey)
             is Payload.GroupLeave -> onGroupLeave(senderKey, content, recipientKey)
             is Payload.Delete -> onDelete(senderKey, content)

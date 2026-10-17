@@ -482,6 +482,13 @@ class Outbox(
          */
         const val RECEIPT_TAG = "receipt"
 
+        /**
+         * Kennung der „zuletzt online“-Hinweise im Speicher ([Payload.LastSeen], data.SeenNotes): je Empfänger nur der neueste
+         * (ein neuer ersetzt den alten, auch im Postfach am Node). Für sie weckt niemand, kein Tunnel wird ihretwegen angefragt
+         * (envelopes.observePendingDevices), abgelegt wird nur an Nodes mit Plätzen (mesh.MailboxRules.slot).
+         */
+        const val SEEN_TAG = "seen"
+
         /** Höchstens so viele Empfänger je Umschlag ans Hauptgerät (je ~70 Byte, siehe PayloadBudget.RESERVE). */
         const val MAX_RELAY_RECIPIENTS = 40
     }

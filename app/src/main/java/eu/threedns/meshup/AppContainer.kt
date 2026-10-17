@@ -387,6 +387,19 @@ class AppContainer(val app: Application) {
         appScope,
     )
 
+    /** „Zuletzt online“ beim Schließen in die Postfächer der Kontakte der letzten Einzelchats (data.SeenNotes). */
+    val seenNotes = eu.threedns.meshup.data.SeenNotes(
+        db,
+        outbox,
+        settings,
+        identities,
+        deviceLists,
+        repository.peerNodes,
+        presence,
+        app.getSharedPreferences(eu.threedns.meshup.data.SeenNotes.PREFS, android.content.Context.MODE_PRIVATE),
+        appScope,
+    )
+
     init {
         // Kontakte mit anderen Mesh-Nodes: bei Bedarf als Gast an einen von ihren (mesh.GuestNodes).
         relay.setGuests(guestNodePlan())
@@ -903,7 +916,11 @@ class MeshController(private val c: AppContainer) {
 
     fun onAppBackground() {
         foreground = false
-        if (c.presence.set(false)) c.engine.broadcastPresence()
+        if (c.presence.set(false)) {
+            c.engine.broadcastPresence()
+            // Kontakte, die gerade nicht verbunden sind, erfahren „zuletzt online“ über ihr Postfach am Mesh-Node.
+            c.seenNotes.closed()
+        }
         val s = c.settings.settings.value
         if (s.runInBackground && !pushMode) return
         if (pushMode) {

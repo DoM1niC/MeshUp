@@ -145,6 +145,16 @@ sealed class Payload {
     data class Nodes(val nodes: List<String>, val version: Long, val mailboxes: List<MailboxHint>? = null) : Payload()
 
     /**
+     * „Zuletzt online“ ([at], ms) für Kontakte, die gerade nicht verbunden sind (data.SeenNotes): beim Schließen der App an die
+     * Kontakte der letzten Einzelchats, die es sehen dürfen – nur über ihr Postfach am Mesh-Node, ohne Weckruf, und dort ersetzt
+     * ein neuerer den älteren (Platz „seen“). 0 = nicht mehr sichtbar. Direkt verbunden gilt weiter PresenceSignal. Ältere
+     * Versionen verwerfen den unbekannten Inhalt still.
+     */
+    @Serializable
+    @SerialName("seen")
+    data class LastSeen(val at: Long) : Payload()
+
+    /**
      * Bridge → Gerät: mehrere Net*-Payloads in einem Umschlag (Schnappschuss mit Chats und Kontakten eines Netzes – sonst je
      * einer, tausende Umschläge). [items] = je Payload 4 Byte Länge (big-endian) und ihre CBOR-Bytes; das Gerät verarbeitet
      * sie der Reihe nach wie einzeln gekommene. Nur an Geräte mit [Hello.FEATURE_NET_BATCH].
