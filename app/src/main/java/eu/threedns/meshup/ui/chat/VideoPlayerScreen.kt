@@ -74,6 +74,8 @@ import eu.threedns.meshup.ui.components.FullscreenRotation
 import eu.threedns.meshup.ui.components.ReleaseWhenHeld
 import eu.threedns.meshup.ui.components.RequestOrientation
 import eu.threedns.meshup.ui.components.isLandscape
+import eu.threedns.meshup.ui.components.keepScreenOnWhile
+import eu.threedns.meshup.ui.components.rememberPlayerRunning
 import eu.threedns.meshup.ui.components.safeBottom
 import eu.threedns.meshup.ui.components.SingleSoundSource
 import eu.threedns.meshup.ui.nav.Forward
@@ -201,7 +203,8 @@ fun VideoPlayerContent(fileId: String, title: String, messageId: String?, active
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                playing = isPlaying || player.playWhenReady
+                // Am Ende bleibt playWhenReady gesetzt – dann zeigt der Knopf „Abspielen“, nicht „Pause“.
+                playing = isPlaying || (player.playWhenReady && player.playbackState != Player.STATE_ENDED)
             }
 
             override fun onPlaybackStateChanged(state: Int) {
@@ -238,8 +241,13 @@ fun VideoPlayerContent(fileId: String, title: String, messageId: String?, active
 
     fun togglePlay() {
         lastTouch = System.currentTimeMillis()
-        if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
-        player.playWhenReady = !player.playWhenReady
+        // Zu Ende: von vorn abspielen (playWhenReady ist dann noch gesetzt – umschalten hielte nur an).
+        if (player.playbackState == Player.STATE_ENDED) {
+            player.seekTo(0)
+            player.playWhenReady = true
+        } else {
+            player.playWhenReady = !player.playWhenReady
+        }
         playing = player.playWhenReady
     }
 
@@ -265,14 +273,13 @@ fun VideoPlayerContent(fileId: String, title: String, messageId: String?, active
     ) {
         AndroidView(
             factory = { ctx ->
-                PlayerView(ctx).apply {
-                    useController = false
-                    keepScreenOn = true
-                }
+                PlayerView(ctx).apply { useController = false }
             },
             update = { it.player = player },
             modifier = Modifier
                 .fillMaxSize()
+                // Display nur an, solange das Video läuft oder lädt – pausiert oder zu Ende gilt die eingestellte Zeit.
+                .keepScreenOnWhile(rememberPlayerRunning(player))
                 .pointerInput(Unit) {
                     detectTapGestures(
                         onTap = {

@@ -81,6 +81,8 @@ import eu.threedns.meshup.files.OrientedImages
 import eu.threedns.meshup.files.P2PDataSource
 import eu.threedns.meshup.files.TransferInfo
 import eu.threedns.meshup.ui.components.Format
+import eu.threedns.meshup.ui.components.keepScreenOnWhile
+import eu.threedns.meshup.ui.components.rememberPlayerRunning
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.theme.MeshTheme
 import kotlinx.coroutines.Dispatchers
@@ -285,13 +287,12 @@ private fun ViewOnceVideo(fileId: String?, mime: String) {
     AndroidView(
         factory = { ctx ->
             PlayerView(ctx).apply {
-                keepScreenOn = true
                 setShowNextButton(false)
                 setShowPreviousButton(false)
             }
         },
         update = { it.player = player },
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().keepScreenOnWhile(rememberPlayerRunning(player)),
     )
 }
 
@@ -325,6 +326,7 @@ private fun ViewOnceVoice(path: String?, durationMs: Int) {
     Column(
         Modifier
             .fillMaxSize()
+            .keepScreenOnWhile(playing)
             .padding(horizontal = 32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,

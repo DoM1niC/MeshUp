@@ -65,6 +65,7 @@ import androidx.media3.ui.PlayerView
 import eu.threedns.meshup.R
 import eu.threedns.meshup.files.VideoTrim
 import eu.threedns.meshup.ui.chat.rememberPreviewVideo
+import eu.threedns.meshup.ui.components.keepScreenOnWhile
 import eu.threedns.meshup.ui.components.safeBottom
 import eu.threedns.meshup.ui.components.safeTop
 import eu.threedns.meshup.ui.theme.MeshTheme
@@ -89,7 +90,8 @@ internal fun VideoNoteReview(take: NoteTake, recipient: String?, onDiscard: () -
     val playing = video.playing
     val duration = video.duration.takeIf { it > 0 } ?: take.durationMs
 
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    // Beim Ansehen vor dem Senden bleibt das Display an – angehalten oder zu Ende gilt die eingestellte Zeit.
+    BoxWithConstraints(Modifier.fillMaxSize().keepScreenOnWhile(playing)) {
         val circle = min(maxWidth, maxHeight * 0.55f) * 0.86f
         val offset = (-36).dp
         Box(
@@ -105,10 +107,7 @@ internal fun VideoNoteReview(take: NoteTake, recipient: String?, onDiscard: () -
             val player = video.player
             if (player != null) {
                 AndroidView(
-                    factory = { ctx ->
-                        // Beim Ansehen vor dem Senden bleibt das Display an.
-                        (LayoutInflater.from(ctx).inflate(R.layout.video_note_player, null) as PlayerView).apply { keepScreenOn = true }
-                    },
+                    factory = { ctx -> LayoutInflater.from(ctx).inflate(R.layout.video_note_player, null) as PlayerView },
                     update = { it.player = player },
                     onRelease = { it.player = null },
                     modifier = Modifier

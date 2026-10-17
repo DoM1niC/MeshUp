@@ -3,6 +3,8 @@ package eu.threedns.meshup.ui.stories
 import androidx.compose.foundation.layout.width
 import eu.threedns.meshup.ui.components.rememberWindowShape
 import eu.threedns.meshup.ui.components.KeepPortrait
+import eu.threedns.meshup.ui.components.keepScreenOnWhile
+import eu.threedns.meshup.ui.components.rememberPlayerRunning
 import eu.threedns.meshup.ui.components.safeSides
 import eu.threedns.meshup.ui.components.safeTop
 import eu.threedns.meshup.ui.components.safeBottom
@@ -1226,12 +1228,11 @@ private fun LocalVideoPreview(uri: Uri, clip: ClipRange?, paused: Boolean) {
                 useController = false
                 resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                 setShutterBackgroundColor(android.graphics.Color.BLACK)
-                // Das Video läuft in Schleife, während man daran arbeitet: Display bleibt an.
-                keepScreenOn = true
             }
         },
         update = { it.player = player },
-        modifier = Modifier.fillMaxSize(),
+        // Das Video läuft in Schleife, während man daran arbeitet: Display bleibt an – angehalten nicht mehr.
+        modifier = Modifier.fillMaxSize().keepScreenOnWhile(rememberPlayerRunning(player)),
     )
 }
 

@@ -115,6 +115,7 @@ import eu.threedns.meshup.R
 import eu.threedns.meshup.files.ClipRange
 import eu.threedns.meshup.files.VideoInfo
 import eu.threedns.meshup.files.VideoTrim
+import eu.threedns.meshup.ui.components.keepScreenOnWhile
 import eu.threedns.meshup.ui.components.SingleSoundSource
 import eu.threedns.meshup.ui.components.rememberWindowShape
 import eu.threedns.meshup.ui.components.safeBars
@@ -363,11 +364,14 @@ private fun TrimEditor(source: Uri, info: VideoInfo, initial: ClipRange?, maxMs:
 @Composable
 private fun TrimVideo(playback: TrimPlayback, playLabel: String, modifier: Modifier) {
     Box(
-        modifier.clickable(
-            interactionSource = remember { MutableInteractionSource() },
-            indication = null,
-            onClickLabel = playLabel,
-        ) { playback.toggle(null) },
+        modifier
+            // Display nur an, solange die Auswahl läuft – angehalten gilt die eingestellte Zeit.
+            .keepScreenOnWhile(playback.playing && playback.error == null)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClickLabel = playLabel,
+            ) { playback.toggle(null) },
         contentAlignment = Alignment.Center,
     ) {
         AndroidView(
@@ -376,7 +380,6 @@ private fun TrimVideo(playback: TrimPlayback, playLabel: String, modifier: Modif
                     useController = false
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                     setShutterBackgroundColor(android.graphics.Color.BLACK)
-                    keepScreenOn = true
                 }
             },
             update = { it.player = playback.player },

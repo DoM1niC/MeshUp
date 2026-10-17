@@ -109,6 +109,7 @@ import eu.threedns.meshup.R
 import eu.threedns.meshup.files.CameraFiles
 import eu.threedns.meshup.files.VideoNote
 import eu.threedns.meshup.ui.components.KeepPortrait
+import eu.threedns.meshup.ui.components.keepScreenOnWhile
 import eu.threedns.meshup.ui.components.safeBottom
 import eu.threedns.meshup.ui.components.safeTop
 import eu.threedns.meshup.ui.nav.LocalContainer
@@ -219,7 +220,6 @@ private fun CameraContent(
             // TextureView: Nur so lässt sich der Sucher der Videonotiz kreisrund beschneiden.
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
             scaleType = PreviewView.ScaleType.FILL_CENTER
-            keepScreenOn = true
         }
     }
     val session = remember { CameraSession(context, previewView) }
@@ -350,6 +350,9 @@ private fun CameraContent(
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
+            // Während ein Video oder eine Videonotiz aufgenommen wird, bleibt das Display an (ginge es aus, bräche die
+            // Aufnahme ab, siehe ON_PAUSE oben). Im Sucher davor und danach gilt die eingestellte Zeit.
+            .keepScreenOnWhile(recording)
             .then(if (lit && note) Modifier.background(Color.White) else Modifier)
             .pointerInput(modes, mode) {
                 val swipe = 64.dp.toPx()

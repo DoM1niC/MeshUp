@@ -64,6 +64,7 @@ import eu.threedns.meshup.networks.NetIds
 import eu.threedns.meshup.networks.NetReceipts
 import eu.threedns.meshup.ui.components.Avatar
 import eu.threedns.meshup.ui.components.Format
+import eu.threedns.meshup.ui.components.keepScreenOnWhile
 import eu.threedns.meshup.ui.components.SettingsGroup
 import eu.threedns.meshup.ui.components.SettingsSegment
 import eu.threedns.meshup.ui.components.StatusTicks
@@ -179,6 +180,8 @@ fun MessageInfoScreen(conversationId: String, messageId: String) {
     val profile by container.settings.profile.collectAsStateWithLifecycle()
     // Als Zustand weitergereicht: Gelesen wird die Wiedergabe nur in der Blase (VoiceContent), nicht hier 20-mal je Sekunde.
     val playback = container.voicePlayer.state.collectAsStateWithLifecycle()
+    // Spielt die Sprachnachricht, bleibt das Display an – wie im Chat, danach gilt wieder die eingestellte Zeit.
+    val voicePlaying by remember(playback) { androidx.compose.runtime.derivedStateOf { playback.value.playing } }
     val files by remember(conversationId) { container.db.files().observeForConversation(conversationId) }.collectAsStateWithLifecycle(emptyList())
     val polls by remember(conversationId) { repo.polls(conversationId) }.collectAsStateWithLifecycle(emptyList())
     val votes by remember(conversationId) { repo.pollVotes(conversationId) }.collectAsStateWithLifecycle(emptyList())
@@ -221,6 +224,7 @@ fun MessageInfoScreen(conversationId: String, messageId: String) {
         contactByKey[key]?.displayName() ?: memberByKey[key]?.name?.ifBlank { null } ?: ChatRepository.fallbackName(key)
 
     Scaffold(
+        modifier = Modifier.keepScreenOnWhile(voicePlaying),
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.chat_info_title)) },

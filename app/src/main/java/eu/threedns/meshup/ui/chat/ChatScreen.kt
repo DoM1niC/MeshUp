@@ -79,7 +79,6 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.WavyProgressIndicatorDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -110,7 +109,6 @@ import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -131,6 +129,7 @@ import eu.threedns.meshup.data.db.MessageRow
 import eu.threedns.meshup.data.db.MessageStatus
 import eu.threedns.meshup.ui.components.Avatar
 import eu.threedns.meshup.ui.components.Format
+import eu.threedns.meshup.ui.components.keepScreenOnWhile
 import eu.threedns.meshup.ui.components.rememberWindowShape
 import eu.threedns.meshup.ui.components.rememberLocalImage
 import eu.threedns.meshup.ui.nav.MediaViewer
@@ -540,16 +539,13 @@ fun ChatScreen(
 
     // Display bleibt an, solange eine Sprachnachricht aufgenommen wird (eingerastet berührt niemand den Bildschirm, und ginge
     // er aus, bräche die Aufnahme ab – siehe onPauseOrDispose oben), eine Sprachnachricht spielt oder eine angetippte
-    // Videonotiz mit Ton läuft. Stumm in Schleife zählt nicht. Am Ohr schaltet der Näherungssensor trotzdem ab.
-    val rootView = LocalView.current
+    // Videonotiz mit Ton läuft – danach gilt wieder die eingestellte Zeit. Stumm in Schleife zählt nicht. Am Ohr schaltet
+    // der Näherungssensor trotzdem ab. Über den Modifier am Scaffold (gezählt), nicht per View.keepScreenOn: Das setzten
+    // sonst mehrere Bildschirme auf derselben Ansicht und schalteten es sich gegenseitig an und ab.
     // Nur „spielt“ zählt: Die Stelle der Sprachnachricht ändert sich 20-mal je Sekunde – gelesen hier, zeichnete sonst der ganze Chat mit.
     val voicePlaying by remember(playback) { derivedStateOf { playback.value.playing } }
     val loudNote by remember(videoNotes) { derivedStateOf { videoNotes.loud && videoNotes.playing } }
     val keepAwake = recordMode != RecordMode.IDLE || voicePlaying || loudNote
-    DisposableEffect(rootView, keepAwake) {
-        if (keepAwake) rootView.keepScreenOn = true
-        onDispose { if (keepAwake) rootView.keepScreenOn = false }
-    }
     val playableNotes = remember(items, fileStates) {
         items.mapNotNull { item ->
             val row = (item as? ChatItem.Msg)?.takeIf { it.album == null }?.row ?: return@mapNotNull null
@@ -931,6 +927,7 @@ fun ChatScreen(
     BackHandler(enabled = selection.isEmpty() && searchQuery != null) { vm.searchQuery.value = null }
 
     Scaffold(
+        modifier = Modifier.keepScreenOnWhile(keepAwake),
         topBar = {
             if (searchQuery != null && selection.isEmpty()) {
                 ChatSearchBar(

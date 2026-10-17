@@ -3,6 +3,7 @@ package eu.threedns.meshup.ui.chat
 import eu.threedns.meshup.ui.components.rememberWindowShape
 import eu.threedns.meshup.ui.components.safeTop
 import eu.threedns.meshup.ui.components.safeBottom
+import eu.threedns.meshup.ui.components.keepScreenOnWhile
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.WindowInsets
@@ -553,6 +554,8 @@ private fun PreviewPage(item: PendingMedia, source: MediaPreviewSource, video: P
     Box(
         Modifier
             .fillMaxSize()
+            // Display nur an, solange die Vorschau läuft – angehalten oder zu Ende gilt die eingestellte Zeit.
+            .keepScreenOnWhile(video?.playing == true)
             .then(if (video != null) Modifier.pointerInput(video) { detectTapGestures { video.toggle() } } else Modifier),
     ) {
         if (player != null) {
@@ -562,7 +565,6 @@ private fun PreviewPage(item: PendingMedia, source: MediaPreviewSource, video: P
                         useController = false
                         resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                         setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
-                        keepScreenOn = true
                     }
                 },
                 update = { it.player = player },
