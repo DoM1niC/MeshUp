@@ -216,12 +216,15 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
     val loaded = all
     val list = remember(loaded, author) { loaded.orEmpty().filter { it.authorKey == author }.sortedBy { it.createdAt } }
     val own = author == vm.myKey
+    val ownSeen = remember { OwnStorySeen(context) }
     var index by rememberSaveable(author) { mutableIntStateOf(-1) }
 
-    // Erst wenn die Liste da ist: beim gewünschten Status (Zitat einer Antwort), sonst bei fremden beim ersten ungesehenen.
+    // Erst wenn die Liste da ist: beim gewünschten Status (Zitat einer Antwort), sonst beim ersten ungesehenen – bei eigenen
+    // beim ersten, den ich hier noch nicht hatte ([OwnStorySeen]).
     LaunchedEffect(loaded != null, author) {
         if (loaded != null && index < 0) {
-            index = StoryQuotes.startIndex(list, storyId.takeIf { author == authorKey }, if (own) 0 else firstUnseen(list))
+            val unseen = if (own) OwnStorySeen.firstUnseen(list, ownSeen.upTo) else firstUnseen(list)
+            index = StoryQuotes.startIndex(list, storyId.takeIf { author == authorKey }, unseen)
         }
     }
     if (loaded == null || index < 0) {
@@ -333,7 +336,7 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
         }
     }
 
-    LaunchedEffect(current.id) { if (!own) vm.markViewed(current.id) }
+    LaunchedEffect(current.id) { if (own) ownSeen.saw(current.createdAt) else vm.markViewed(current.id) }
     // Erwähnungen (StoryMentions.kt): unter den Namen, unter denen ich die Personen kenne; ich selbst hervorgehoben.
     val mentionIds = remember(current.mentions) { eu.threedns.meshup.util.Mentions.decode(current.mentions).map { it.id } }
     val mentionPeople by produceState(emptyMap<String, eu.threedns.meshup.data.MentionPerson>(), mentionIds) { value = vm.mentionPeople(mentionIds) }
