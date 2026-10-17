@@ -296,8 +296,9 @@ class Mailbox(
         val linked = engine.peers.value.mapTo(HashSet()) { it.key }
         val devices = peerNodes.keysWithMailboxes().filter { it !in linked }
         if (devices.isEmpty()) return 0
+        // „Zuletzt online“ nach allem anderen: Die Ablagen je Minute sind begrenzt, Nachrichten gehen vor.
         val due = devices.chunked(SQL_CHUNK).flatMap { envelopes.mailboxCandidates(now, it, CANDIDATE_LIMIT) }
-            .sortedBy { it.storedAt }
+            .sortedWith(compareBy<eu.threedns.meshup.data.db.MailboxCandidate>({ it.messageId == eu.threedns.meshup.data.Outbox.SEEN_TAG }, { it.storedAt }))
             .filter { (retryAt[it.id] ?: 0) <= now && MailboxRules.due(it, linked, now, beforeSleep) }
             .take(CANDIDATE_LIMIT)
         if (due.isEmpty()) return 0

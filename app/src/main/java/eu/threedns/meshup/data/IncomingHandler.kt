@@ -207,9 +207,8 @@ class IncomingHandler(
     }
 
     /**
-     * „Zuletzt online“ aus dem Postfach (data.SeenNotes) – kam an, während wir nicht verbunden waren. Nur nach vorn und nur, was
-     * der Kontakt schon direkt geteilt hat (ContactDao.raiseLastSeen): Ein älterer Hinweis nach einer direkten Verbindung
-     * ändert nichts. 0 = er teilt es nicht mehr.
+     * „Zuletzt online“ aus dem Postfach (data.SeenNotes) – kam an, während wir nicht verbunden waren. Nur nach vorn
+     * (ContactDao.raiseLastSeen): Ein älterer Hinweis nach einer direkten Verbindung ändert nichts. 0 = er teilt es nicht mehr.
      */
     private suspend fun onLastSeenNote(senderKey: String, note: Payload.LastSeen) {
         if (note.at <= 0) contacts.touch(senderKey, 0)

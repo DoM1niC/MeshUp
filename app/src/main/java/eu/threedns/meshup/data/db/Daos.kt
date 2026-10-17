@@ -260,18 +260,27 @@ interface ContactDao {
     suspend fun touch(key: String, time: Long, minStep: Long = 0)
 
     /**
-     * „Zuletzt online“ aus einem Hinweis im Postfach (data.SeenNotes) – nur nach vorn, um mindestens [minStep] ms, und nur, wenn
-     * der Kontakt es schon direkt geteilt hat (lastSeen > 0): 0 heißt „teilt es nicht“, das ändert erst die nächste Verbindung.
+     * „Zuletzt online“ aus einem Hinweis im Postfach (data.SeenNotes) – nur nach vorn und um mindestens [minStep] ms. Auch von 0
+     * aus (noch nie direkt bekommen): Wer es nicht teilt, schickt keinen Hinweis, und wer es nicht mehr teilt, einmal 0.
      */
-    @Query("UPDATE contacts SET lastSeen = :time WHERE `key` = :key AND blocked = 0 AND lastSeen > 0 AND :time - lastSeen >= :minStep")
+    @Query("UPDATE contacts SET lastSeen = :time WHERE `key` = :key AND blocked = 0 AND :time - lastSeen >= :minStep")
     suspend fun raiseLastSeen(key: String, time: Long, minStep: Long)
 
-    /** Für „zuletzt online“ im Postfach (data.SeenNotes): Gegenüber der Einzelchats mit Aktivität seit [since], die jüngsten zuerst. */
+    /**
+     * Für „zuletzt online“ im Postfach (data.SeenNotes): gespeicherte Kontakte und Gegenüber der Einzelchats mit Aktivität seit
+     * [since] – wer zuletzt geschrieben hat, zuerst; gespeicherte ohne Chat zuletzt.
+     */
     @Query(
-        "SELECT peerKey FROM conversations WHERE type = 0 AND peerKey IS NOT NULL AND lastActivity >= :since " +
-            "ORDER BY lastActivity DESC LIMIT :limit",
+        """
+        SELECT k FROM (
+            SELECT peerKey AS k, lastActivity AS at FROM conversations WHERE type = 0 AND peerKey IS NOT NULL AND lastActivity >= :since
+            UNION ALL
+            SELECT ct.`key` AS k, COALESCE((SELECT MAX(cv.lastActivity) FROM conversations cv WHERE cv.type = 0 AND cv.peerKey = ct.`key`), 0) AS at
+                FROM contacts ct WHERE ct.saved = 1 AND ct.blocked = 0
+        ) GROUP BY k ORDER BY MAX(at) DESC LIMIT :limit
+        """,
     )
-    suspend fun recentDirectPeers(since: Long, limit: Int): List<String>
+    suspend fun seenNoteTargets(since: Long, limit: Int): List<String>
 
     @Query("UPDATE contacts SET profileSentVersion = :version WHERE `key` = :key")
     suspend fun setProfileSent(key: String, version: Long)

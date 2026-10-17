@@ -146,7 +146,7 @@ sealed class Payload {
 
     /**
      * „Zuletzt online“ ([at], ms) für Kontakte, die gerade nicht verbunden sind (data.SeenNotes): beim Schließen der App an die
-     * Kontakte der letzten Einzelchats, die es sehen dürfen – nur über ihr Postfach am Mesh-Node, ohne Weckruf, und dort ersetzt
+     * gespeicherten Kontakte und Gegenüber der letzten Einzelchats, die es sehen dürfen – nur über ihr Postfach am Mesh-Node, ohne Weckruf, und dort ersetzt
      * ein neuerer den älteren (Platz „seen“). 0 = nicht mehr sichtbar. Direkt verbunden gilt weiter PresenceSignal. Ältere
      * Versionen verwerfen den unbekannten Inhalt still.
      */

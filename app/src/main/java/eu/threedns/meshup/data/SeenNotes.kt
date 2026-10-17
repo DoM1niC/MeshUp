@@ -19,8 +19,8 @@ import kotlinx.serialization.json.Json
  * „Zuletzt online“ über das Postfach am Mesh-Node: Direkt geht der eigene Stand nur über eine Verbindung (PresenceSignal) – mit
  * Push schläft die App aber im Hintergrund, und zwei schlafende Handys verbinden sich erst, wenn eine Nachricht wartet. Kontakte
  * sähen dann bis zur nächsten Nachricht einen alten Stand. Deshalb legt die App beim Schließen ([closed]) ihren Stand als kleinen
- * Hinweis ([Payload.LastSeen]) in die Postfächer der Kontakte der letzten Einzelchats, die ihn sehen dürfen; die holen ihn beim
- * nächsten Öffnen ab.
+ * Hinweis ([Payload.LastSeen]) in die Postfächer der gespeicherten Kontakte und der Gegenüber der letzten Einzelchats, die ihn
+ * sehen dürfen; die holen ihn beim nächsten Öffnen ab – ohne dass jemand schreiben muss.
  *
  * Billig gehalten: höchstens [SeenNoteRules.MAX_CONTACTS] Kontakte, frühestens alle [SeenNoteRules.MIN_GAP_MS], nie ein Weckruf und
  * kein Tunnel ihretwegen ([Outbox.SEEN_TAG]); je Empfänger nur der neueste – hier im Speicher wie im Postfach (Platz „seen“, nur an
@@ -70,11 +70,14 @@ class SeenNotes(
         Log.i(TAG, "Zuletzt online ins Postfach: ${plan.visible.size} Kontakt(e)${if (plan.hidden.isNotEmpty()) ", ${plan.hidden.size}× nicht mehr sichtbar" else ""}")
     }
 
-    /** Gegenüber der letzten Einzelchats, die ein Postfach nennen – ohne Bridges, eigene Konten und solche, die nur übers Hauptgerät gehen. */
+    /**
+     * Gespeicherte Kontakte und Gegenüber der letzten Einzelchats, die ein Postfach nennen – ohne Bridges, eigene Konten und solche,
+     * die nur übers Hauptgerät gehen.
+     */
     private suspend fun recentWithMailbox(now: Long): List<String> {
         val bridges = db.net().bridges().mapTo(HashSet()) { it.key }
         val withMailbox = peerNodes.keysWithMailboxes().toHashSet()
-        return db.contacts().recentDirectPeers(now - SeenNoteRules.RECENT_MS, SeenNoteRules.MAX_CONTACTS * 2).filter { key ->
+        return db.contacts().seenNoteTargets(now - SeenNoteRules.RECENT_MS, SeenNoteRules.MAX_CONTACTS * 2).filter { key ->
             NetIds.isKey(key) && key !in bridges && !identities.isMine(key) && !outbox.needsRelay(key) &&
                 (key in withMailbox || deviceLists.targetsFor(key).keys.any { it in withMailbox })
         }
@@ -103,11 +106,14 @@ class SeenNotes(
 object SeenNoteRules {
     private const val DAY_MS = 24 * 3600_000L
 
-    /** Einzelchats mit Aktivität in dieser Zeit zählen als „zuletzt geschrieben“. */
+    /** Nicht gespeicherte Gegenüber zählen, solange ihr Einzelchat in dieser Zeit aktiv war (gespeicherte Kontakte immer). */
     const val RECENT_MS = 30 * DAY_MS
 
-    /** Höchstens so viele Kontakte je Runde – jeder Hinweis ist eine Ablage am Node (der nimmt 60 je Minute und Verbindung). */
-    const val MAX_CONTACTS = 15
+    /**
+     * Höchstens so viele Kontakte je Runde – jeder Hinweis ist eine Ablage am Node (der nimmt 60 je Minute und Verbindung; Nachrichten
+     * legt mesh.Mailbox vor den Hinweisen ab).
+     */
+    const val MAX_CONTACTS = 50
 
     /** Frühestens so bald wieder eine Runde (Öffnen und Schließen kurz hintereinander). */
     const val MIN_GAP_MS = 2 * 60_000L
@@ -122,7 +128,7 @@ object SeenNoteRules {
     data class Plan(val visible: List<String>, val hidden: List<String>, val notified: Map<String, Long>)
 
     /**
-     * [recent] = Gegenüber der letzten Einzelchats (jüngste zuerst, schon auf erreichbare beschränkt), [allowed] = wer „zuletzt
+     * [recent] = Kontakte und Gegenüber der letzten Einzelchats (jüngste zuerst, schon auf erreichbare beschränkt), [allowed] = wer „zuletzt
      * online“ jetzt sehen darf, [notified] = wem wann zuletzt ein Hinweis ging. Ohne [round] (zu kurz nach der letzten Runde)
      * gehen nur die „nicht mehr sichtbar“-Hinweise raus – die dulden keinen Aufschub.
      */

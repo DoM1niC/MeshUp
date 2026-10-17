@@ -18,7 +18,8 @@ import java.sql.DriverManager
  * Postfach in der Datenbank (echtes SQLite mit dem aktuellen Schema, Abfragen wie in Daos.kt): welche Umschläge abgelegt werden
  * dürfen – jeder höchstens einmal, nie Status, nie von Pseudonymen –, und dass abgelegte für Weckruf und Wachbleiben wie
  * Bestätigungen zählen, solange der Node den Empfänger selbst weckt. „Zuletzt online“-Hinweise gehen ins Postfach, wecken aber nie
- * und lassen keinen Tunnel anfragen; beim Empfänger frischen sie „zuletzt online“ nur nach vorn auf. Die Pläne laufen über den
+ * und lassen keinen Tunnel anfragen; beim Empfänger frischen sie „zuletzt online“ nur nach vorn auf. Sie gehen an gespeicherte
+ * Kontakte und die Gegenüber der letzten Einzelchats. Die Pläne laufen über den
  * abdeckenden Index (ohne die Daten).
  */
 class MailboxQueriesTest {
@@ -110,7 +111,7 @@ class MailboxQueriesTest {
     }
 
     @Test
-    fun lastSeenFromTheMailboxOnlyMovesForwardAndOnlyIfShared() {
+    fun lastSeenFromTheMailboxOnlyMovesForward() {
         fun contact(key: String, lastSeen: Long, blocked: Boolean = false) = db.createStatement().use {
             it.execute(
                 "INSERT INTO contacts (`key`, name, about, profileVersion, saved, verified, blocked, lastSeen, createdAt, profileSentVersion) " +
@@ -126,7 +127,7 @@ class MailboxQueriesTest {
         }
         fun lastSeen(key: String) = (rows("SELECT lastSeen FROM contacts WHERE `key` = ?", key).single()[0] as Number).toLong()
         contact("a", now)
-        contact("hidden", 0)
+        contact("never", 0)
         contact("blocked", now, blocked = true)
         assertEquals(1, raise("a", now + 120_000))
         assertEquals(now + 120_000, lastSeen("a"))
@@ -134,27 +135,41 @@ class MailboxQueriesTest {
         assertEquals(0, raise("a", now))
         assertEquals(0, raise("a", now + 150_000))
         assertEquals(now + 120_000, lastSeen("a"))
-        // Teilt es nicht (oder noch nie direkt bekommen) bzw. blockiert: bleibt.
-        assertEquals(0, raise("hidden", now))
+        // Noch nie direkt bekommen (etwa nie zugleich online): der Hinweis gilt – ohne dass jemand schreiben musste.
+        assertEquals(1, raise("never", now))
+        assertEquals(now, lastSeen("never"))
+        // Blockiert bzw. unbekannt: nichts.
         assertEquals(0, raise("blocked", now + 600_000))
         assertEquals(0, raise("unknown", now))
     }
 
     @Test
-    fun recentDirectPeersAreTheNewestChatsFirst() {
+    fun seenNotesGoToSavedContactsAndRecentChatsNewestFirst() {
         fun chat(id: String, type: Int, peer: String?, lastActivity: Long) = db.createStatement().use {
             it.execute(
                 "INSERT INTO conversations (id, type, peerKey, createdAt, lastActivity, unreadCount, pinned, muted, groupVersion, active) " +
                     "VALUES ('$id', $type, ${peer?.let { p -> "'$p'" } ?: "NULL"}, 0, $lastActivity, 0, 0, 0, 0, 1)",
             )
         }
+        fun contact(key: String, saved: Boolean, blocked: Boolean = false) = db.createStatement().use {
+            it.execute(
+                "INSERT INTO contacts (`key`, name, about, profileVersion, saved, verified, blocked, lastSeen, createdAt, profileSentVersion) " +
+                    "VALUES ('$key', '', '', 0, ${if (saved) 1 else 0}, 0, ${if (blocked) 1 else 0}, 0, 0, 0)",
+            )
+        }
         chat("c1", 0, "old", now - 100_000)
         chat("c2", 0, "new", now - 10)
         chat("c3", 1, null, now) // Gruppe
         chat("c4", 0, "mid", now - 1_000)
-        chat("c5", 0, "ancient", now - 10_000_000)
-        assertEquals(listOf("new", "mid", "old"), rows(RECENT_PEERS, now - 1_000_000, 10).map { it[0] })
-        assertEquals(listOf("new", "mid"), rows(RECENT_PEERS, now - 1_000_000, 2).map { it[0] })
+        chat("c5", 0, "ancient", 100) // nicht gespeichert, Chat zu alt
+        chat("c6", 0, "savedOld", 200)
+        contact("mid", saved = true) // gespeichert und im Chat: nur einmal
+        contact("savedOld", saved = true) // gespeichert, Chat alt: trotzdem, nach den aktiven
+        contact("savedNoChat", saved = true) // gespeichert, nie geschrieben: auch
+        contact("blocked", saved = true, blocked = true)
+        contact("stranger", saved = false)
+        assertEquals(listOf("new", "mid", "old", "savedOld", "savedNoChat"), rows(SEEN_TARGETS, now - 500_000, 10).map { it[0] })
+        assertEquals(listOf("new", "mid"), rows(SEEN_TARGETS, now - 500_000, 2).map { it[0] })
     }
 
     @Test
@@ -201,11 +216,17 @@ class MailboxQueriesTest {
             "AND (messageId IS NULL OR (messageId NOT LIKE 'story:%' AND messageId != '" + Outbox.SEEN_TAG + "')) " +
             "GROUP BY COALESCE(deviceKey, recipientKey)"
 
-        // Wie in Daos.kt (EnvelopeDao.deleteOwnTagged, ContactDao.raiseLastSeen, ContactDao.recentDirectPeers).
+        // Wie in Daos.kt (EnvelopeDao.deleteOwnTagged, ContactDao.raiseLastSeen, ContactDao.seenNoteTargets).
         const val DELETE_TAGGED = "DELETE FROM envelopes WHERE own = 1 AND messageId = ? AND recipientKey = ?"
-        const val RAISE_LAST_SEEN = "UPDATE contacts SET lastSeen = ? WHERE `key` = ? AND blocked = 0 AND lastSeen > 0 AND ? - lastSeen >= ?"
-        const val RECENT_PEERS = "SELECT peerKey FROM conversations WHERE type = 0 AND peerKey IS NOT NULL AND lastActivity >= ? " +
-            "ORDER BY lastActivity DESC LIMIT ?"
+        const val RAISE_LAST_SEEN = "UPDATE contacts SET lastSeen = ? WHERE `key` = ? AND blocked = 0 AND ? - lastSeen >= ?"
+        val SEEN_TARGETS = """
+            SELECT k FROM (
+                SELECT peerKey AS k, lastActivity AS at FROM conversations WHERE type = 0 AND peerKey IS NOT NULL AND lastActivity >= ?
+                UNION ALL
+                SELECT ct.`key` AS k, COALESCE((SELECT MAX(cv.lastActivity) FROM conversations cv WHERE cv.type = 0 AND cv.peerKey = ct.`key`), 0) AS at
+                    FROM contacts ct WHERE ct.saved = 1 AND ct.blocked = 0
+            ) GROUP BY k ORDER BY MAX(at) DESC LIMIT ?
+        """.trimIndent()
         val PENDING_MESSAGES = """
             SELECT e.messageId AS messageId, m.conversationId AS conversationId, e.recipientKey AS recipientKey,
               MIN(e.createdAt) AS createdAt, MIN(e.expiresAt) AS expiresAt, MAX(e.transmitted) AS transmitted,
