@@ -103,7 +103,7 @@ test('Ablegen, Abholen, Löschen nach Bestätigung – der Empfänger öffnet de
   const owner = await client(t, port);
   const sender = await client(t, port);
   assert.ok(owner.info.features.includes('mbox'));
-  assert.deepEqual(owner.info.mbox, { v: 1, max: 768 * 1024, days: 7, wake: false });
+  assert.deepEqual(owner.info.mbox, { v: 1, max: 768 * 1024, days: 7, wake: false, slots: true });
 
   // Ein Gerät ohne Postfach-Unterstützung nutzt den Node wie bisher.
   const old = await client(t, port);
@@ -253,6 +253,50 @@ test('Kontingente: je Postfach, je Absender, insgesamt und je Verbindung', async
   }
   assert.ok(limited, 'begrenzt');
   assert.ok(limited.retryAfter >= 1);
+});
+
+test('Plätze: ein neuer Umschlag ersetzt den bisherigen desselben Absenders mit demselben Platz – auch nach einem Neustart', async (t) => {
+  const dir = tmpDir(t);
+  const identity = KeyPair.generate();
+  const first = await start(t, { dir, identity, limits: { senderItems: 2 } });
+  const owner = await client(t, first.port);
+  const a = await client(t, first.port);
+  const b = await client(t, first.port);
+  const box = mailboxOf(owner.relayKey);
+  await owner.request({ t: 'mbox-open', id: box.id, key: box.key });
+  const put = (c, e, slot) => c.request({ t: 'mbox-put', id: box.id, ...box.access(c.keys.publicKey), env: e.bytes.toString('base64'), wake: false, ...(slot === undefined ? {} : { slot }) });
+  const ids = async (c = owner) => (await c.requestAll({ t: 'mbox-fetch' }, 'mbox-fetched')).filter((m) => m.t === 'mbox-item').map((m) => m.id);
+
+  const message = sealed(a.keys, owner.keys);
+  const seen1 = sealed(a.keys, owner.keys);
+  const seenB = sealed(b.keys, owner.keys);
+  assert.equal((await put(a, message)).status, 'stored');
+  assert.equal((await put(a, seen1, 'seen')).status, 'stored');
+  assert.equal((await put(b, seenB, 'seen')).status, 'stored');
+  // Ein Absender mit zwei Umschlägen hat sein Kontingent (2) voll – der neue Hinweis ersetzt trotzdem den alten.
+  const seen2 = sealed(a.keys, owner.keys);
+  assert.equal((await put(a, seen2, 'seen')).status, 'stored');
+  assert.deepEqual(await ids(), [message.id, seenB.id, seen2.id], 'nur der neueste Hinweis von a, der von b bleibt');
+  assert.equal(first.relay.mailbox.items, 3);
+  assert.equal(first.relay.stats().mailbox.replaced, 1);
+  await wait(30);
+  assert.equal(fs.existsSync(path.join(dir, 'mailbox', box.id, `${seen1.id}.mbx`)), false, 'die Datei des alten ist weg');
+  // Ohne Platz bleibt alles wie bisher: Das Kontingent gilt.
+  assert.equal((await put(a, sealed(a.keys, owner.keys))).status, 'full');
+  // Ungültige Plätze nimmt der Node nicht an.
+  for (const slot of ['', 'SEEN', 'x'.repeat(17), 7, 'se-en']) assert.equal((await put(a, sealed(a.keys, owner.keys), slot)).status, 'invalid');
+
+  // Nach einem Neustart kennt der Node die Plätze noch.
+  owner.close();
+  a.close();
+  first.relay.close();
+  const second = await start(t, { dir, identity, limits: { senderItems: 2 } });
+  const owner2 = await client(t, second.port, owner.keys);
+  await owner2.request({ t: 'mbox-open', id: box.id, key: box.key });
+  const a2 = await client(t, second.port, a.keys);
+  const seen3 = sealed(a2.keys, owner2.keys);
+  assert.equal((await put(a2, seen3, 'seen')).status, 'stored');
+  assert.deepEqual(await ids(owner2), [message.id, seenB.id, seen3.id]);
 });
 
 test('Abholen in Teilen: höchstens fetchItems je Anfrage, weiter mit after', async (t) => {

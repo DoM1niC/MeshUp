@@ -124,7 +124,7 @@ und solche mit `--directory off` ignorieren sie. Ältere Apps kennen sie nicht u
 `{t:"wake", push, ref}` → `{t:"woken", ref, status, retryAfter?}`, siehe
 [Weckrufe für den Browser](#weckrufe-für-den-browser). Ältere Nodes ignorieren die Nachricht.
 
-**Postfach** (nur mit `"mbox"` in `features`; Nachricht 2 nennt dann `mbox: {v, max, days, wake}`):
+**Postfach** (nur mit `"mbox"` in `features`; Nachricht 2 nennt dann `mbox: {v, max, days, wake, slots}`):
 `mbox-open`, `mbox-close`, `mbox-fetch`, `mbox-ack`, `mbox-put`, siehe [Postfach](#postfach). Ältere Nodes
 ignorieren die Nachrichten, ältere Apps schicken sie nie.
 
@@ -202,7 +202,7 @@ verschlüsselt darin), keine Status. Große Dateien laufen weiter direkt zwische
 | `{t:"mbox-close", ref}` – eigenes Postfach samt Inhalt löschen | `{t:"mbox-closed", ref, removed}` |
 | `{t:"mbox-fetch", after?, afterAt?, ref}` – abholen, weiter nach dem zuletzt gelieferten | `{t:"mbox-item", ref, id, at, env}` … `{t:"mbox-fetched", ref, count, more, busy?, retryAfter?}` |
 | `{t:"mbox-ack", ids, ref}` – verarbeitet, sofort löschen | `{t:"mbox-acked", ref, removed}` |
-| `{t:"mbox-put", id, label, token, env, wake?, ref}` – Umschlag (Base64) ablegen | `{t:"mbox-stored", ref, status, wake?, retryAfter?}` |
+| `{t:"mbox-put", id, label, token, env, wake?, slot?, ref}` – Umschlag (Base64) ablegen | `{t:"mbox-stored", ref, status, wake?, retryAfter?}` |
 | | `{t:"mbox-new", count}` – an den verbundenen Besitzer, sobald etwas abgelegt wurde |
 
 `status`: `stored`, `duplicate` (dieselbe Umschlag-ID liegt schon da), `denied` (Token falsch oder gesperrt), `gone`
@@ -211,6 +211,12 @@ Größe, ID passt nicht zum Inhalt, abgelaufen), `limited` (zu viele, mit `retry
 ob der Node den Empfänger weckt – sonst weckt der Absender weiter selbst. Ein Umschlag bis 768 KiB passt als Base64 in
 eine Nachricht der Steuerverbindung (höchstens 1,25 MiB); abgeholt wird in Runden zu höchstens 16 Umschlägen bzw.
 1,5 MiB.
+
+**Plätze** (`slots: true` in `mbox`): Ein Umschlag mit `slot` (1–16 Kleinbuchstaben) ersetzt beim Ablegen den bisherigen
+desselben Absender-Labels mit demselben Platz – für Hinweise, von denen nur der neueste zählt. Die App nutzt den Platz
+`seen` für „zuletzt online“ (beim Schließen an die Kontakte der letzten Einzelchats, ohne Weckruf); so füllen die Hinweise
+das Postfach nicht. Was ersetzt wird, zählt für die Kontingente nicht mit. Ein ungültiger Platz heißt `invalid`; Nodes
+ohne `slots` bekommen solche Umschläge von der App nicht.
 
 ### Postfach-Kennung und Ablage-Token
 

@@ -22,7 +22,7 @@
  *   {t:"mbox-close", ref}                           eigenes Postfach samt Inhalt löschen
  *   {t:"mbox-fetch", after?, afterAt?, ref}         abholen (ab dem Umschlag nach after, abgelegt um afterAt)
  *   {t:"mbox-ack", ids, ref}                        verarbeitet – sofort löschen
- *   {t:"mbox-put", id, label, token, env, wake?, ref}  Umschlag (Base64) ablegen
+ *   {t:"mbox-put", id, label, token, env, wake?, slot?, ref}  Umschlag (Base64) ablegen
  * Node → Gerät:
  *   {t:"mbox-opened", ref, ok, count, bytes, wake, expires} bzw. {…, ok:false, error}
  *   {t:"mbox-closed", ref, removed}
@@ -34,7 +34,7 @@
  * Gespeichert (unter <data>/mailbox, Verzeichnisse 0700, Dateien 0600, atomar geschrieben):
  *   boxes.json        je Postfach: id, owner (HMAC), Schlüssel und Push-Adresse versiegelt (ohne Geheimnis des Nodes
  *                     nicht lesbar), gesperrte Kennungen, Ablauf (auf Tage gerundet, 30 Tage nach dem letzten Einrichten)
- *   <id>/<Umschlag-ID>.mbx  ein Umschlag: „MBX1“ | u16 Länge | Kopf (JSON: at, exp, from, wake) | Umschlag
+ *   <id>/<Umschlag-ID>.mbx  ein Umschlag: „MBX1“ | u16 Länge | Kopf (JSON: at, exp, from, wake, slot?) | Umschlag
  *                     from = HMAC(Geheimnis, id ‖ label), 8 Byte – nur für die Kontingente je Absender
  * Beim Start fallen Abgelaufenes, Unbekanntes und halb Geschriebenes weg. Protokolliert wird nichts mit Schlüsseln,
  * Kennungen oder Adressen.
@@ -42,6 +42,10 @@
  * Wecken: Nennt der Besitzer beim Einrichten seine Push-Adresse (nur Rechner, an die dieser Node wecken darf, siehe
  * wake.js), weckt ihn der Node nach einer Ablage – sofort, dann nach 2, 10, 30 Minuten, 2, 6 und 12 Stunden, solange
  * Weckendes wartet und er nicht verbunden ist. Bestätigungen (wake: false) wecken nie.
+ *
+ * Plätze (`slot`, Fähigkeit `slots` in mbox): Ein Umschlag mit Platz ersetzt beim Ablegen den bisherigen desselben Absenders mit
+ * demselben Platz – für Hinweise, von denen nur der neueste zählt („zuletzt online“, die App legt ihn bei jedem Schließen neu
+ * ab). So füllen sie das Postfach nicht. Ältere Nodes kennen keine Plätze; die App legt solche Umschläge dort nicht ab.
  */
 const crypto = require('node:crypto');
 const fs = require('node:fs');
@@ -53,6 +57,7 @@ const MINUTE_MS = 60000;
 const FORMAT = 1;
 const HEX32 = /^[0-9a-f]{32}$/;
 const HEX64 = /^[0-9a-f]{64}$/;
+const SLOT = /^[a-z]{1,16}$/;
 const ITEM_FILE = /^([0-9a-f]{32})\.mbx$/;
 const ITEM_MAGIC = Buffer.from('MBX1');
 const TOKEN_LABEL = Buffer.from('MeshUp-mailbox-token/1');
@@ -174,14 +179,14 @@ class Mailboxes {
     this.total = 0; // belegte Bytes (Dateien), samt gerade geschriebener
     this.items = 0;
     this.inFlight = 0;
-    this.counts = { stored: 0, duplicate: 0, rejected: 0, fetched: 0, pickedUp: 0, expired: 0, woken: 0 };
+    this.counts = { stored: 0, duplicate: 0, replaced: 0, rejected: 0, fetched: 0, pickedUp: 0, expired: 0, woken: 0 };
     this.saveTimer = null;
     this.dirty = false;
   }
 
   /** Für Handshake-Nachricht 2 (`mbox`): Grenzen, die die App beim Ablegen braucht. */
   info() {
-    return { v: 1, max: this.limits.maxEnvelope, days: this.limits.days, wake: !!this.waker };
+    return { v: 1, max: this.limits.maxEnvelope, days: this.limits.days, wake: !!this.waker, slots: true };
   }
 
   /** Für die öffentliche Statistik: nur Gesamtwerte. */
@@ -330,7 +335,7 @@ class Mailboxes {
       const h = JSON.parse(json.toString('utf8'));
       if (!(h.exp > now) || !Number.isFinite(h.at) || typeof h.from !== 'string') return null;
       if (size - 6 - len < MIN_ENVELOPE) return null;
-      return { id, at: h.at, exp: h.exp, from: h.from, wake: !!h.wake, size };
+      return { id, at: h.at, exp: h.exp, from: h.from, wake: !!h.wake, slot: typeof h.slot === 'string' && SLOT.test(h.slot) ? h.slot : null, size };
     } catch {
       return null;
     } finally {
@@ -613,6 +618,8 @@ class Mailboxes {
     if (typeof m.id !== 'string' || !HEX32.test(m.id) || typeof m.label !== 'string' || !HEX32.test(m.label) || typeof m.token !== 'string' || !HEX32.test(m.token) || typeof m.env !== 'string') {
       return reject('invalid');
     }
+    const slot = m.slot ?? null;
+    if (slot !== null && (typeof slot !== 'string' || !SLOT.test(slot))) return reject('invalid');
     const box = this.boxes.get(m.id);
     const now = this.now();
     if (!box || box.expires <= now) return reject('gone');
@@ -634,21 +641,24 @@ class Mailboxes {
     // Je Postfach streng steigend: Die Reihenfolge der Ablage ist die des Abholens (auch zwei in derselben Millisekunde).
     const at = Math.max(now, box.lastAt + 1);
     box.lastAt = at;
-    const header = Buffer.from(JSON.stringify({ at, exp, from, wake: m.wake !== false }));
+    const header = Buffer.from(JSON.stringify(slot ? { at, exp, from, wake: m.wake !== false, slot } : { at, exp, from, wake: m.wake !== false }));
     const size = 6 + header.length + env.length;
     const sender = box.senders.get(from) || { n: 0, bytes: 0 };
+    // Was der neue Umschlag ersetzt (derselbe Absender, derselbe Platz), zählt für die Kontingente nicht mehr mit.
+    const replaced = slot ? [...box.items.values()].filter((it) => it.from === from && it.slot === slot) : [];
+    const freed = replaced.reduce((n, it) => n + it.size, 0);
     if (
-      box.items.size + (box.writing?.size || 0) >= this.limits.boxItems ||
-      box.bytes + size > this.limits.boxBytes ||
-      sender.n >= this.limits.senderItems ||
-      sender.bytes + size > this.limits.senderBytes ||
-      this.total + size > this.limits.totalBytes
+      box.items.size - replaced.length + (box.writing?.size || 0) >= this.limits.boxItems ||
+      box.bytes - freed + size > this.limits.boxBytes ||
+      sender.n - replaced.length >= this.limits.senderItems ||
+      sender.bytes - freed + size > this.limits.senderBytes ||
+      this.total - freed + size > this.limits.totalBytes
     ) {
       return reject('full');
     }
     if (this.quota.available(client.address) < size) return reject('limited', { retryAfter: this.quota.retryAfter(client.address) });
     this.quota.consume(client.address, size);
-    const item = { id: parsed.id, at, exp, from, wake: m.wake !== false, size };
+    const item = { id: parsed.id, at, exp, from, wake: m.wake !== false, slot, size };
     box.writing = box.writing || new Set();
     box.writing.add(item.id);
     this.total += size;
@@ -674,6 +684,12 @@ class Mailboxes {
       return { status: 'gone' };
     }
     this.addItem(box, item);
+    // Platz: Ältere desselben Absenders fallen weg (auch einer, der gleichzeitig geschrieben wurde – es bleibt der jüngste).
+    if (slot) {
+      for (const it of [...box.items.values()]) {
+        if (it !== item && it.from === from && it.slot === slot && it.at < item.at && this.dropItem(box, it.id)) this.counts.replaced += 1;
+      }
+    }
     this.counts.stored += 1;
     this.meter?.deposited(1);
     const owner = this.online.get(box.id);
