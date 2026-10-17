@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+bae89394 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+3708ffa5 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -5941,7 +5941,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+bae89394" : "dev";
+  var VERSION = true ? "0.1.0+3708ffa5" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -19579,6 +19579,26 @@ function fitTextStory(el, textScale) {
   fits(low);
 }
 
+// Eigene Status, die ich in diesem Fenster schon im Betrachter hatte: bis zu welchem (created). Wie OwnStorySeen in der
+// App nur hier gemerkt – „viewed“ bleibt bei eigenen wahr (Ring und Abgleich zählen sie nie als neu).
+const OWN_STORY_SEEN = 'storyOwnSeenUpTo';
+
+function ownStorySeenUpTo() {
+  try {
+    return Number(localStorage.getItem(OWN_STORY_SEEN)) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+function noteOwnStorySeen(created) {
+  try {
+    if (created > ownStorySeenUpTo()) localStorage.setItem(OWN_STORY_SEEN, String(created));
+  } catch {
+    // ohne Speicher (privates Fenster): beginnt wie früher vorn
+  }
+}
+
 /**
  * Betrachter wie in der App: Balken oben, Klick links/rechts zurück/weiter, Halten pausiert. Bei Video-Status das
  * Lautsprecher-Symbol (Klick bzw. Taste M, gemerkt – storymedia.js), bei jedem Status „Speichern“. Links im Text und in
@@ -19598,8 +19618,9 @@ function openStoryViewer(authorKey, storyId = null) {
   const authors = start?.muted || storyId ? [start].filter(Boolean) : all.filter((a) => !a.muted);
   let ai = authors.findIndex((a) => a.key === authorKey);
   if (ai < 0) return;
-  let si = Math.max(0, authors[ai].stories.findIndex((s) => !s.viewed));
-  if (authors[ai].mine) si = 0;
+  // Beim ersten ungesehenen – bei eigenen beim ersten, den ich hier noch nicht hatte (ownStorySeenUpTo, wie in der App).
+  const unseen = authors[ai].mine ? (s) => s.created > ownStorySeenUpTo() : (s) => !s.viewed;
+  let si = Math.max(0, authors[ai].stories.findIndex(unseen));
   const wanted = storyId ? authors[ai].stories.findIndex((s) => s.id === storyId) : -1;
   if (wanted >= 0) si = wanted;
   let timer = null;
@@ -20017,6 +20038,7 @@ function openStoryViewer(authorKey, storyId = null) {
     stopVideos();
     const a = authors[ai];
     const s = a.stories[si];
+    if (a.mine) noteOwnStorySeen(s.created);
     elapsed = 0;
     started = performance.now();
     // Hält noch etwas an (Menü, Rückfrage, Suche nach dem Chat), läuft auch der nächste erst danach.
