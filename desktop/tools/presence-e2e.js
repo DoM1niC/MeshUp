@@ -6,8 +6,9 @@
  * „Anna Beispiel“. Geprüft wird über das DevTools-Protokoll:
  *
  *  - Kopf: „online“ bzw. „zuletzt online …“ aus `status`, „schreibt …“ geht vor, ohne Status „über WhatsApp“,
- *  - „netWatch“: an, sobald das Fenster vorn und der Netz-Chat offen ist (alle 30 s wiederholt), aus beim Verlassen des
- *    Chats bzw. wenn das Fenster nach hinten geht; mit älterer App (Stufe 12) gar nicht,
+ *  - „netWatch“: an, sobald das Fenster vorn, der Netz-Chat offen ist und man im Fenster etwas tut (alle 30 s wiederholt),
+ *    aus nach zwei Minuten ohne Eingabe, beim Verlassen des Chats bzw. wenn das Fenster nach hinten geht; mit älterer App
+ *    (Stufe 12) gar nicht,
  *  - Netz-Info mit dem Online-Status; ein Klick aufs Profilbild öffnet es groß (auch in der Kontaktinfo eines
  *    MeshUp-Kontakts), Escape schließt; die offene Info folgt dem Online-Status samt Info-Text (bei Steam das Spiel).
  *
@@ -188,13 +189,23 @@ async function main() {
     };
     const subtitle = () => page.eval("document.querySelector('.conv-head .who .status')?.textContent || ''");
 
-    // 1) Fenster vorn, Netz-Chat offen: netWatch an.
-    await page.eval('S.focused = true');
+    // 1) Fenster vorn, Netz-Chat offen: netWatch erst, wenn man im Fenster etwas tut (Klick); nach NW_IDLE_MS ohne Eingabe aus.
+    await page.eval('S.focused = true; NW.input = 0');
     await page.eval(`openChat('${net.id}')`);
     await waitFor('Netz-Chat offen', () => page.eval("!!document.querySelector('.msg[data-id=\"n1\"]')"));
     check('Ohne Online-Status: „über WhatsApp“ im Kopf', (await subtitle()) === 'über WhatsApp', await subtitle());
+    await sleep(400);
+    check('Fenster vorn, aber unbenutzt: kein netWatch', watches.length === 0, JSON.stringify(watches));
+    await page.eval("document.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))");
     const first = await waitFor('netWatch an', () => watches.find((w) => w.watching && w.chat === net.id));
-    check('Fenster vorn und Netz-Chat offen: netWatch an', !!first);
+    check('Klick ins Fenster mit offenem Netz-Chat: netWatch an', !!first);
+    let n = watches.length;
+    await page.eval('NW.input = Date.now() - NW_IDLE_MS - 1000; syncNetWatch()');
+    const idle = await waitFor('netWatch aus nach Leerlauf', () => watches.slice(n).find((w) => !w.watching));
+    check('Zwei Minuten ohne Eingabe: netWatch aus', idle.chat === net.id, JSON.stringify(idle));
+    n = watches.length;
+    await page.eval("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', bubbles: true }))");
+    check('Taste gedrückt: netWatch wieder an', !!(await waitFor('netWatch nach Taste', () => watches.slice(n).find((w) => w.watching))));
 
     // 2) Kopf: online, schreibt … geht vor, zuletzt online.
     await push({ status: 'online' });
@@ -207,7 +218,7 @@ async function main() {
     await page.shot(shots, 'computer-02-kopf-zuletzt-online');
 
     // 3) Fenster nach hinten: netWatch aus; wieder vorn: an.
-    let n = watches.length;
+    n = watches.length;
     await page.eval('S.focused = false; syncNetWatch()');
     const off = await waitFor('netWatch aus', () => watches.slice(n).find((w) => !w.watching));
     check('Fenster nach hinten: netWatch aus', off.chat === net.id, JSON.stringify(off));

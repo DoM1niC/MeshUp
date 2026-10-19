@@ -3236,14 +3236,32 @@ function closeChat() {
 }
 
 /**
- * Online-Status in Netz-Chats (Stufe 13): Ist das Fenster vorn und ein Netz-Chat offen, schaut der Computer hin – das
- * Handy meldet es der Bridge (alle 30 s wiederholt). Solange ist man im Netz „online“, sonst nicht.
+ * Online-Status in Netz-Chats (Stufe 13): Ist das Fenster sichtbar und vorn, ein Netz-Chat offen und tut man darin gerade
+ * etwas (Klick, Taste, Scrollen, Maus – zuletzt vor höchstens NW_IDLE_MS), schaut der Computer hin – das Handy meldet es der
+ * Bridge (alle 30 s wiederholt). Solange ist man im Netz „online“, sonst nicht: nicht aus dem Infobereich, nicht hinter
+ * anderen Fenstern und nicht, wenn das Fenster bloß vorn liegen blieb.
  */
-const NW = { chat: null, timer: null };
+const NW = { chat: null, timer: null, input: 0 };
+const NW_IDLE_MS = 2 * 60 * 1000;
+
+function netWatchActive() {
+  return readingNow() && Date.now() - NW.input < NW_IDLE_MS;
+}
+
+/** Eingabe im Fenster: Aus „vorn, aber unbenutzt“ wird gleich „schaut hin“. */
+function noteInput(e) {
+  // Die Maus bloß über dem Fenster, das nicht vorn ist, zählt nicht. Der Klick, der es nach vorn holt, schon (er kann vor der
+  // Fokus-Meldung ankommen).
+  if (e.type === 'pointermove' && !readingNow()) return;
+  const was = netWatchActive();
+  NW.input = Date.now();
+  if (!was && netWatchActive()) syncNetWatch();
+}
+
 function syncNetWatch() {
   const chat = currentChat();
   const able = S.app?.connected && (S.app?.phoneApi ?? 0) >= MeshPhoneCompat.FEATURE_LEVEL.netPresence;
-  const want = able && S.focused && chat?.network && chat.netKind !== 'status' && chat.netKind !== 'space' ? chat.id : null;
+  const want = able && netWatchActive() && chat?.network && chat.netKind !== 'status' && chat.netKind !== 'space' ? chat.id : null;
   if (want === NW.chat) return;
   const prev = NW.chat;
   NW.chat = want;
@@ -3254,7 +3272,8 @@ function syncNetWatch() {
   if (prev && !want) send(prev, false);
   if (want) {
     send(want, true);
-    NW.timer = setInterval(() => NW.chat && send(NW.chat, true), 30000);
+    // Seit NW_IDLE_MS keine Eingabe mehr: abmelden (spätestens einen Takt später).
+    NW.timer = setInterval(() => (netWatchActive() ? NW.chat && send(NW.chat, true) : syncNetWatch()), 30000);
   }
 }
 
@@ -4037,7 +4056,11 @@ setInterval(() => {
   document.addEventListener('visibilitychange', () => {
     if (pageHidden()) onPageHidden();
     else onPageShown();
+    syncNetWatch();
   });
+  for (const type of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart']) {
+    document.addEventListener(type, noteInput, { capture: true, passive: true });
+  }
   if (pageHidden()) onPageHidden();
   onState(await api.state());
 })();

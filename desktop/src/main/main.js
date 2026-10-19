@@ -214,15 +214,17 @@ function createWindow() {
     trayHintOnce();
   });
   win.on('focus', () => {
-    win.webContents.send('focus', true);
+    sendFocus();
     onUserActive();
   });
-  win.on('blur', () => {
-    win.webContents.send('focus', false);
-    updateActivity();
-  });
-  win.on('show', updateActivity);
-  win.on('hide', updateActivity);
+  // Nicht nur bei blur: Unter Wayland bleibt es aus, wenn das Fenster fokussiert in den Infobereich geht – die Oberfläche
+  // hielt sich dann weiter für vorn (Online-Status in Netz-Chats, Lesebestätigungen).
+  for (const e of ['blur', 'show', 'hide', 'minimize', 'restore']) {
+    win.on(e, () => {
+      sendFocus();
+      updateActivity();
+    });
+  }
   win.on('maximize', () => win.webContents.send('window:maximized', true));
   win.on('unmaximize', () => win.webContents.send('window:maximized', false));
   // macOS: Im Vollbild blendet das System die Ampelknöpfe aus – die Titelleiste braucht dann links keinen Platz dafür.
@@ -392,10 +394,19 @@ function wireSession(session) {
   if (session.api == null) session.detectApi();
 }
 
+/** Fenster sichtbar, nicht minimiert und vorn. */
+function windowInFront() {
+  return !!win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && win.isFocused();
+}
+
+/** Der Oberfläche sagen, ob ihr Fenster vorn ist. */
+function sendFocus() {
+  if (win && !win.isDestroyed()) win.webContents.send('focus', windowInFront());
+}
+
 /** Fenster vorn oder Anruf: kurze Lebenszeichen, ein verschwundenes Handy fällt schneller auf. */
 function updateActivity() {
-  const focused = !!win && !win.isDestroyed() && win.isVisible() && win.isFocused();
-  server?.session?.setActive(focused || !!calls?.active);
+  server?.session?.setActive(windowInFront() || !!calls?.active);
 }
 
 /** Jemand nutzt den Computer (Fenster vorn): Ist das Handy noch da? Sonst wecken. */
