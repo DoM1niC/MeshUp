@@ -19,11 +19,19 @@ Leu/threedns/meshup/crypto/**;
 HSPLeu/threedns/meshup/mesh/**;->**(**)**
 Leu/threedns/meshup/mesh/**;
 
-# Erster Bildschirm: Chatliste und Design
-HSPLeu/threedns/meshup/ui/home/**;->**(**)**
-Leu/threedns/meshup/ui/home/**;
-HSPLeu/threedns/meshup/ui/theme/**;->**(**)**
-Leu/threedns/meshup/ui/theme/**;
+# Oberfläche: alle Bildschirme (Chatliste, Chat mit seinen Blasen, Infos, Einstellungen …) und was der Chat dafür braucht –
+# Netz-Chats, Dateien, Kontaktkarten, Hilfen. Ohne liefen sie nach jedem Update erst unübersetzt, und die Seitenübergänge
+# stockten mittendrin, sobald der neue Bildschirm (etwa ein Chat mit seinen Nachrichten) aufgebaut wird.
+HSPLeu/threedns/meshup/ui/**;->**(**)**
+Leu/threedns/meshup/ui/**;
+HSPLeu/threedns/meshup/networks/**;->**(**)**
+Leu/threedns/meshup/networks/**;
+HSPLeu/threedns/meshup/files/**;->**(**)**
+Leu/threedns/meshup/files/**;
+HSPLeu/threedns/meshup/cards/**;->**(**)**
+Leu/threedns/meshup/cards/**;
+HSPLeu/threedns/meshup/util/**;->**(**)**
+Leu/threedns/meshup/util/**;
 
 # BouncyCastle: X25519 (Noise, Umschläge) und Ed25519 (Gerätelisten, XEdDSA)
 HSPLorg/bouncycastle/math/ec/rfc7748/**;->**(**)**
