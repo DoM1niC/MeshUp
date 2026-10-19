@@ -7,7 +7,7 @@
  *
  *  - Kopf: „online“ bzw. „zuletzt online …“ aus `status`, „schreibt …“ geht vor, ohne Status „über WhatsApp“,
  *  - „netWatch“: an, sobald das Fenster vorn, der Netz-Chat offen ist und man im Fenster etwas tut (alle 30 s wiederholt),
- *    aus nach zwei Minuten ohne Eingabe, beim Verlassen des Chats bzw. wenn das Fenster nach hinten geht; mit älterer App
+ *    aus nach 30 s ohne Eingabe, beim Verlassen des Chats bzw. wenn das Fenster nach hinten geht; mit älterer App
  *    (Stufe 12) gar nicht,
  *  - Netz-Info mit dem Online-Status; ein Klick aufs Profilbild öffnet es groß (auch in der Kontaktinfo eines
  *    MeshUp-Kontakts), Escape schließt; die offene Info folgt dem Online-Status samt Info-Text (bei Steam das Spiel).
@@ -200,9 +200,10 @@ async function main() {
     const first = await waitFor('netWatch an', () => watches.find((w) => w.watching && w.chat === net.id));
     check('Klick ins Fenster mit offenem Netz-Chat: netWatch an', !!first);
     let n = watches.length;
-    await page.eval('NW.input = Date.now() - NW_IDLE_MS - 1000; syncNetWatch()');
+    // Leerlauf, der in 300 ms abläuft: Der Zeitgeber meldet von selbst ab.
+    await page.eval('NW.input = Date.now() - NW_IDLE_MS + 300; clearTimeout(NW.idle); NW.idle = null; armNetIdle()');
     const idle = await waitFor('netWatch aus nach Leerlauf', () => watches.slice(n).find((w) => !w.watching));
-    check('Zwei Minuten ohne Eingabe: netWatch aus', idle.chat === net.id, JSON.stringify(idle));
+    check('30 s ohne Eingabe: netWatch aus', idle.chat === net.id, JSON.stringify(idle));
     n = watches.length;
     await page.eval("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', bubbles: true }))");
     check('Taste gedrückt: netWatch wieder an', !!(await waitFor('netWatch nach Taste', () => watches.slice(n).find((w) => w.watching))));

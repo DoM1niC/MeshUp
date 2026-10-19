@@ -3241,11 +3241,26 @@ function closeChat() {
  * Bridge (alle 30 s wiederholt). Solange ist man im Netz „online“, sonst nicht: nicht aus dem Infobereich, nicht hinter
  * anderen Fenstern und nicht, wenn das Fenster bloß vorn liegen blieb.
  */
-const NW = { chat: null, timer: null, input: 0 };
-const NW_IDLE_MS = 2 * 60 * 1000;
+const NW = { chat: null, timer: null, idle: null, input: 0 };
+const NW_IDLE_MS = 30 * 1000;
 
 function netWatchActive() {
   return readingNow() && Date.now() - NW.input < NW_IDLE_MS;
+}
+
+/** Abmelden, sobald seit NW_IDLE_MS keine Eingabe kam – der Zeitgeber rückt nach, statt bei jeder Mausbewegung neu zu starten. */
+function armNetIdle() {
+  if (NW.idle) return;
+  const check = () => {
+    const left = NW.input + NW_IDLE_MS - Date.now();
+    if (left > 0) {
+      NW.idle = setTimeout(check, left + 50);
+    } else {
+      NW.idle = null;
+      syncNetWatch();
+    }
+  };
+  check();
 }
 
 /** Eingabe im Fenster: Aus „vorn, aber unbenutzt“ wird gleich „schaut hin“. */
@@ -3266,14 +3281,16 @@ function syncNetWatch() {
   const prev = NW.chat;
   NW.chat = want;
   clearInterval(NW.timer);
+  clearTimeout(NW.idle);
   NW.timer = null;
+  NW.idle = null;
   if (!able) return; // Verbindung weg: Das Handy vergisst es selbst.
   const send = (id, watching) => api.rpc('netWatch', { chat: id, watching }).catch(() => {});
   if (prev && !want) send(prev, false);
   if (want) {
     send(want, true);
-    // Seit NW_IDLE_MS keine Eingabe mehr: abmelden (spätestens einen Takt später).
-    NW.timer = setInterval(() => (netWatchActive() ? NW.chat && send(NW.chat, true) : syncNetWatch()), 30000);
+    NW.timer = setInterval(() => NW.chat && send(NW.chat, true), 30000);
+    armNetIdle();
   }
 }
 
