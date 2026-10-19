@@ -262,7 +262,9 @@ data object EmergencySettings : NavKey
  * Aufgabe, und nach dem Senden oder Abbrechen geht es zurück zu ihr.
  */
 class Navigator(val backStack: NavBackStack<NavKey>, private val onExit: () -> Unit = {}) {
+    /** Öffnet [key] – nicht noch einmal, wenn er schon oben liegt (doppelt angetippt: sonst zwei Übergänge ineinander). */
     fun open(key: NavKey) {
+        if (backStack.lastOrNull() == key) return
         backStack.add(key)
     }
 

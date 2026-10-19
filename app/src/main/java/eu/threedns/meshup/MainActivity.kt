@@ -406,6 +406,7 @@ private fun AppRoot(
                 entryDecorators = listOf(
                     rememberSaveableStateHolderNavEntryDecorator(),
                     rememberViewModelStoreNavEntryDecorator(),
+                    eu.threedns.meshup.ui.nav.rememberTransitionInputGuard(),
                 ),
                 transitionSpec = {
                     slideInHorizontally(initialOffsetX = { it }) togetherWith slideOutHorizontally(targetOffsetX = { -it / 4 })
