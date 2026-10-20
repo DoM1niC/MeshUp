@@ -2153,20 +2153,27 @@ class ChatRepository(
     /**
      * Nachrichten weiterleiten — als neue Nachrichten mit dem Hinweis „Weitergeleitet".
      * Große Dateien gehen als dasselbe Manifest weiter: Der Empfänger holt die Blöcke P2P
-     * (auch von uns), nichts wird neu verschlüsselt.
+     * (auch von uns), nichts wird neu verschlüsselt. Ein Album bleibt ein Album ([ForwardAlbums]).
      */
     suspend fun forward(messageIds: List<String>, conversationIds: List<String>): ForwardResult {
         val source = messages.getMany(messageIds)
             .filter { !it.deleted && it.kind in FORWARDABLE && !isUnsent(it) }
             .sortedBy { it.timestamp }
+        val videos = source.filter { it.kind == MessageKind.FILE }
+            .mapNotNullTo(HashSet()) { m -> m.id.takeIf { m.fileId?.let { id -> db.files().get(id) }?.mime?.startsWith("video/") == true } }
         var sent = 0
         var skipped = 0
         var reason: String? = null
         for (convId in conversationIds.distinct()) {
             val conv = conversations.get(convId) ?: continue
-            for (m in source) {
+            // Je Ziel ein neues Album, die Teile in fester Reihenfolge (Zeit des ersten Teils + Position) wie beim Senden.
+            val albums = ForwardAlbums.plan(source, { it.id in videos }) { UUID.randomUUID().toString() }
+            val starts = HashMap<String, Long>()
+            for ((i, m) in source.withIndex()) {
+                val album = albums[i]
+                val timestamp = album?.let { a -> starts.getOrPut(a.id) { System.currentTimeMillis() } + a.index }
                 val id = try {
-                    forwardOne(m, conv)
+                    forwardOne(m, conv, album, timestamp)
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -2179,10 +2186,13 @@ class ChatRepository(
         return ForwardResult(sent, skipped, reason)
     }
 
-    private suspend fun forwardOne(m: MessageEntity, conv: ConversationEntity): String? {
+    /** Eine Nachricht weiterleiten; [album] und [timestamp] für einen Teil eines weitergeleiteten Albums (siehe [forward]). */
+    private suspend fun forwardOne(m: MessageEntity, conv: ConversationEntity, album: AlbumInfo? = null, timestamp: Long? = null): String? {
         val forwarded = Extras(
             forwarded = true,
             link = m.linkUrl?.let { LinkPreviewInfo(it, m.linkTitle, m.linkDescription, media.read(m.linkImagePath)) },
+            album = album,
+            timestamp = timestamp,
         )
         return when (m.kind) {
             MessageKind.TEXT -> sendMessage(conv.id, MessageKind.TEXT, m.text, null, null, forwarded)
@@ -2212,7 +2222,7 @@ class ChatRepository(
                 val info = Stickers.decode(m.sticker)!!
                 sendSticker(conv.id, still, info.copy(id = null, lottie = false, animated = false), m.mediaWidth, m.mediaHeight)
             } else {
-                forwardFile(m, conv)
+                forwardFile(m, conv, album = album, timestamp = timestamp)
             }
             MessageKind.CONTACT, MessageKind.EVENT -> {
                 val bytes = media.read(m.mediaPath) ?: throw IllegalStateException(Strings.get(R.string.card_unavailable))
