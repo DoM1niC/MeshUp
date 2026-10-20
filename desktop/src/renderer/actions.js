@@ -64,9 +64,16 @@ function openMessageMenu(m, anchor, point) {
   // Foto bzw. Video als eigener Status (panels.js messageStatus) – Videos erst ab Stufe 18 wie bei „Fotos & Videos“.
   const statusKind = sticker ? null : MeshStoryMedia.fromMessage(m);
   if (statusKind) items.push(menuButton(t('post_as_status'), 'status', () => messageStatus(m), false, statusKind === 'video' ? 'storyVideo' : 'status'));
-  if (m.canStar) items.push(menuButton(m.starred ? t('unstar') : t('star'), 'star', () => setStarred(m, !m.starred)));
+  // Album wie in der App als Ganzes: Markieren, Weiterleiten und Löschen gelten allen Teilen – Kopieren und Speichern dem
+  // angeklickten Foto bzw. Video. Sind alle schon markiert, nimmt der Stern die Markierung wieder weg.
+  const album = albumOf(m);
+  const parts = album || [m];
+  const starrable = parts.filter((x) => x.canStar);
+  const starred = starrable.length > 0 && starrable.every((x) => x.starred);
+  if (starrable.length) items.push(menuButton(starred ? t('unstar') : t('star'), 'star', () => setStarred(starrable, !starred)));
   if (m.canPin) items.push(menuButton(m.pinned ? t('unpin') : t('pin'), 'pin', () => setPinned(m, !m.pinned)));
-  if (m.forwardable) items.push(menuButton(t('forward'), 'forward', () => forwardDialog([m]), false, 'manage'));
+  const forwardable = parts.filter((x) => x.forwardable);
+  if (forwardable.length) items.push(menuButton(t('forward'), 'forward', () => forwardDialog(forwardable), false, 'manage'));
   if (m.canEdit) items.push(menuButton(t('edit'), 'edit', () => startEdit(m), false, 'manage'));
   if (m.poll) items.push(menuButton(t('view_votes'), 'poll', () => votersDialog(m), false, 'polls'));
   // Eigene, noch offene Umfrage: beenden (Funktionsstufe 6 auf dem Handy).
@@ -74,7 +81,8 @@ function openMessageMenu(m, anchor, point) {
   if (m.reactions?.length) items.push(menuButton(t('reactions'), 'emoji', () => reactorsDialog(m), false, 'manage'));
   if (m.outgoing && !m.deleted && !m.system && m.kind !== KIND.CALL) items.push(menuButton(t('message_info'), 'info', () => openMessageInfo(m), false, 'manage'));
   if (m.outgoing && m.status === STATUS.FAILED) items.push(menuButton(t('retry'), 'send', () => api.rpc('retry', { message: m.id }).catch((e) => toast(errorText(e))), false, 'manage'));
-  if (!m.system) items.push(menuButton(t('delete'), 'delete', () => deleteDialog(m), true, 'manage'));
+  // „Für alle löschen“ beim Album nur, wenn es bei jedem Teil geht.
+  if (!m.system) items.push(menuButton(t('delete'), 'delete', () => deleteDialog(album ? { canRevoke: album.every((x) => x.canRevoke) } : m, parts.map((x) => x.id)), true, 'manage'));
   if (!items.length) return;
   const menu = h('div', { class: 'menu with-icons' }, items);
   document.querySelector(`.msg[data-id="${CSS.escape(m.id)}"]`)?.classList.add('menu-open');
@@ -90,6 +98,13 @@ function openMessageMenu(m, anchor, point) {
     placeNear(menu, anchor, false);
   }
   if (sticker) MeshLazy.run('stickers', () => MeshStickerPanel.menuItems(m, menu));
+}
+
+/** Alle Teile des Albums, in dessen Zeile [m] im Verlauf steht (data-ids, siehe messageRow); null = kein Album. */
+function albumOf(m) {
+  const row = document.querySelector(`.msg[data-ids~="${CSS.escape(m.id)}"]`);
+  const list = row ? row.dataset.ids.split(' ').map(msgById).filter(Boolean) : [];
+  return list.length > 1 ? list : null;
 }
 
 /**

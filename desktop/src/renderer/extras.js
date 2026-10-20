@@ -12,7 +12,8 @@
 // ------------------------------------------------------------------ Markierte Nachrichten
 
 function setStarred(m, starred) {
-  api.rpc('star', { messages: [m.id], starred }).catch((e) => toast(errorText(e)));
+  // Eine Nachricht oder (Album) mehrere.
+  api.rpc('star', { messages: [].concat(m).map((x) => x.id), starred }).catch((e) => toast(errorText(e)));
 }
 
 /** Alle markierten Nachrichten in der Seitenleiste (Hauptmenü). */
