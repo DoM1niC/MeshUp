@@ -301,6 +301,7 @@ private fun ViewOnceVideo(fileId: String?, mime: String) {
 @Composable
 private fun ViewOnceVoice(path: String?, durationMs: Int) {
     val colors = MeshTheme.chat
+    val sources = LocalContainer.current.audioSources
     val player = remember(path) {
         path?.let { p -> runCatching { MediaPlayer().apply { setDataSource(p); prepare() } }.getOrNull() }
     }
@@ -312,10 +313,21 @@ private fun ViewOnceVoice(path: String?, durationMs: Int) {
             playing = false
             position = total
         }
-        onDispose { player?.release() }
+        // Immer nur eine Tonquelle: Beginnt sie, enden andere Sprachnachrichten und Musik hält an – sonst liefen beide.
+        val unregister = player?.let { p ->
+            sources.register(p) {
+                if (p.isPlaying) p.pause()
+                playing = false
+            }
+        }
+        onDispose {
+            unregister?.invoke()
+            player?.release()
+        }
     }
     LaunchedEffect(player) {
         val p = player ?: return@LaunchedEffect
+        sources.claim(p)
         p.start()
         playing = true
         while (true) {
@@ -355,6 +367,7 @@ private fun ViewOnceVoice(path: String?, durationMs: Int) {
                     playing = false
                 } else {
                     if (position >= total) p.seekTo(0)
+                    sources.claim(p)
                     p.start()
                     playing = true
                 }

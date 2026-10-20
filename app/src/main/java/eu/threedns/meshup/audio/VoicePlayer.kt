@@ -1,6 +1,9 @@
 package eu.threedns.meshup.audio
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -10,6 +13,7 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.util.Log
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -36,7 +40,8 @@ data class PlaybackState(
  * Spielt Sprachnachrichten ab. Wie bei WhatsApp: hält man das Handy ans Ohr,
  * meldet der Näherungssensor „nah", der Bildschirm geht aus und die Wiedergabe
  * springt eine Sekunde zurück und läuft über die Hörmuschel weiter. Nimmt man
- * es weg, geht es über den Lautsprecher weiter. Mit Headset wird nicht umgeschaltet.
+ * es weg, geht es über den Lautsprecher weiter. Mit Headset wird nicht umgeschaltet;
+ * zieht man es ab bzw. trennt sich Bluetooth, hält die Wiedergabe an.
  */
 class VoicePlayer(private val context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -46,11 +51,13 @@ class VoicePlayer(private val context: Context) {
     private val sensors = context.getSystemService(SensorManager::class.java)
     private val proximity: Sensor? = sensors?.getDefaultSensor(Sensor.TYPE_PROXIMITY)
 
+    /** Nur während der Wiedergabe; angehalten gibt es keinen Player, nur [path] und die Stelle im Zustand. */
     private var player: MediaPlayer? = null
     private var path: String? = null
     private var ticker: Job? = null
     private var focus: AudioFocusRequest? = null
     private var sensorRegistered = false
+    private var noisyRegistered = false
 
     private val _state = MutableStateFlow(PlaybackState())
     val state: StateFlow<PlaybackState> = _state.asStateFlow()
@@ -65,14 +72,14 @@ class VoicePlayer(private val context: Context) {
         val s = _state.value
         when {
             s.messageId == messageId && s.playing -> pause()
-            s.messageId == messageId && player != null -> resume()
+            s.messageId == messageId && path != null -> resume()
             else -> play(messageId, filePath, durationHint, startAt = 0)
         }
     }
 
     fun seek(messageId: String, fraction: Float, filePath: String, durationHint: Int) {
         val s = _state.value
-        if (s.messageId != messageId || player == null) {
+        if (s.messageId != messageId || path == null) {
             play(messageId, filePath, durationHint, startAt = (fraction * durationHint).toInt())
             return
         }
@@ -91,14 +98,14 @@ class VoicePlayer(private val context: Context) {
     }
 
     fun resumeCurrent() {
-        if (!_state.value.playing && player != null) resume()
+        if (!_state.value.playing && path != null) resume()
     }
 
     /** Spulen in der aktuellen Nachricht (Millisekunden). */
     fun seekTo(positionMs: Int) {
-        val mp = player ?: return
+        if (path == null) return
         val target = positionMs.coerceIn(0, _state.value.durationMs.coerceAtLeast(0))
-        mp.seekTo(target)
+        player?.seekTo(target)
         _state.update { it.copy(positionMs = target) }
     }
 
@@ -119,6 +126,7 @@ class VoicePlayer(private val context: Context) {
         path = null
         leaveEarpiece()
         unregisterSensor()
+        unregisterNoisy()
         abandonFocus()
         _state.update { PlaybackState(speed = it.speed) }
     }
@@ -133,6 +141,7 @@ class VoicePlayer(private val context: Context) {
             return
         }
         registerSensor()
+        registerNoisy()
         onStarted?.invoke(messageId)
     }
 
@@ -148,7 +157,14 @@ class VoicePlayer(private val context: Context) {
             )
             mp.setDataSource(filePath)
             mp.prepare()
-            mp.setOnCompletionListener { onComplete() }
+            // Nur der laufende Player: Eine Meldung, die schon unterwegs war, als er angehalten wurde, startet nicht die nächste.
+            mp.setOnCompletionListener { if (player === mp) onComplete() }
+            // Ein Fehler ist kein Ende: aufhören, ohne die nächste Nachricht zu starten.
+            mp.setOnErrorListener { _, what, extra ->
+                Log.w(TAG, "Wiedergabefehler $what/$extra")
+                if (player === mp) stop()
+                true
+            }
             if (positionMs > 0) mp.seekTo(positionMs.coerceAtMost(mp.duration))
             applySpeed(mp, _state.value.speed)
             mp.start()
@@ -167,32 +183,33 @@ class VoicePlayer(private val context: Context) {
         runCatching { mp.playbackParams = mp.playbackParams.setSpeed(speed) }
     }
 
+    /**
+     * Anhalten heißt freigeben: Fortgesetzt wird ohnehin mit einem neuen Player über den Lautsprecher, und ein
+     * freigegebener spielt sicher nicht weiter.
+     */
     private fun pause() {
-        player?.pause()
         ticker?.cancel()
+        val mp = player
+        player = null
+        val pos = mp?.let { runCatching { it.currentPosition }.getOrNull() }
+        mp?.release()
         leaveEarpiece()
         unregisterSensor()
-        _state.update { it.copy(playing = false, earpiece = false) }
+        unregisterNoisy()
+        _state.update { it.copy(playing = false, earpiece = false, positionMs = pos ?: it.positionMs) }
     }
 
     private fun resume() {
-        val mp = player ?: return
         val p = path ?: return
         // Fokus erneut holen: nach einer Unterbrechung (anderer Player, Anruf) ist er weg.
         abandonFocus()
         if (!requestFocus()) Log.d(TAG, "Kein Audiofokus, spiele trotzdem")
-        if (_state.value.earpiece) {
-            mp.start()
-        } else {
-            // Nach Pause immer über den Lautsprecher fortsetzen (Player neu, falls er auf Hörmuschel lief).
-            val pos = mp.currentPosition
-            mp.release()
-            player = null
-            if (!startPlayer(p, earpiece = false, positionMs = pos)) return
+        if (!startPlayer(p, earpiece = false, positionMs = _state.value.positionMs)) {
+            stop()
+            return
         }
         registerSensor()
-        _state.update { it.copy(playing = true) }
-        startTicker()
+        registerNoisy()
     }
 
     private fun onComplete() {
@@ -258,6 +275,26 @@ class VoicePlayer(private val context: Context) {
         if (!sensorRegistered) return
         sensors?.unregisterListener(sensorListener)
         sensorRegistered = false
+    }
+
+    // ---------------------------------------------------------------- Kopfhörer abgezogen
+
+    private val noisyReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY && _state.value.playing) pause()
+        }
+    }
+
+    private fun registerNoisy() {
+        if (noisyRegistered) return
+        ContextCompat.registerReceiver(context, noisyReceiver, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY), ContextCompat.RECEIVER_NOT_EXPORTED)
+        noisyRegistered = true
+    }
+
+    private fun unregisterNoisy() {
+        if (!noisyRegistered) return
+        runCatching { context.unregisterReceiver(noisyReceiver) }
+        noisyRegistered = false
     }
 
     // ---------------------------------------------------------------- Audiofokus
