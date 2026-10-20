@@ -2120,11 +2120,38 @@ function voiceEl(m) {
   return el;
 }
 
-/** Audio-Element der Nachricht; es spielt immer nur eine. */
+/** Sprachnachricht, die gerade lädt ({ id, promise }) – die zuletzt angeklickte gewinnt. */
+let voiceLoading = null;
+
+/**
+ * Audio-Element der Nachricht; es spielt immer nur eine. Ein zweiter Klick, solange sie noch lädt, bekommt dasselbe
+ * Element; wurde inzwischen eine andere angeklickt, null. Sonst entstünden zwei, und das nicht mehr in S.audio stehende
+ * spielte weiter, während die Blase „angehalten“ zeigt.
+ */
 async function voiceAudio(m) {
-  if (S.audio?.id === m.id) return S.audio.el;
+  if (S.audio?.id === m.id) {
+    // Eine andere, die noch lädt, kommt nicht mehr dran.
+    voiceLoading = null;
+    return S.audio.el;
+  }
+  if (voiceLoading?.id === m.id) return voiceLoading.promise;
   S.audio?.el.pause();
-  const url = await loadMedia(m.id, { message: m.id });
+  const loading = { id: m.id, promise: null };
+  voiceLoading = loading;
+  loading.promise = loadMedia(m.id, { message: m.id }).then(
+    (url) => (voiceLoading === loading ? createVoiceAudio(m, url) : null),
+    (e) => {
+      if (voiceLoading !== loading) return null;
+      voiceLoading = null;
+      throw e;
+    },
+  );
+  return loading.promise;
+}
+
+function createVoiceAudio(m, url) {
+  voiceLoading = null;
+  S.audio?.el.pause();
   // Außerhalb des Dokuments: beim Wiedergabegerät aus Einstellungen → Audio selbst anmelden.
   const a = MeshAudioDevices.media(new Audio(url));
   a.preservesPitch = true;
@@ -2169,6 +2196,7 @@ function markVoicePlayed(id) {
 async function toggleVoice(m) {
   try {
     const a = await voiceAudio(m);
+    if (!a) return;
     if (a.paused) {
       await a.play();
     } else {
@@ -2187,6 +2215,7 @@ function voiceSeconds(a, ms) {
 async function seekVoice(m, p) {
   try {
     const a = await voiceAudio(m);
+    if (!a) return;
     const apply = () => {
       a.currentTime = p * voiceSeconds(a, m.voice?.ms);
       paintVoiceProgress();
