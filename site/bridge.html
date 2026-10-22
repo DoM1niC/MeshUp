@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>WhatsApp &amp; Co. in MeshUp – Anbindung holen</title>
-<meta name="description" content="Hol dir einen Platz an einer MeshUp-Bridge und lies deine Chats aus WhatsApp und anderen Messengern in MeshUp (Beta).">
+<meta name="description" content="Hol dir einen Platz an den MeshUp-Bridges und lies deine Chats aus WhatsApp und anderen Messengern in MeshUp – eine Anbindung für alle Netze (Beta).">
 <!-- Nicht verlinkt, nicht in sitemap.xml: Der Server schickt dazu X-Robots-Tag und Cache-Control: no-store (server.js). -->
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
@@ -15,11 +15,11 @@
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <script id="theme-init">try{var t=localStorage.getItem('meshup-theme');if(t==='dark'||t==='light')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
-<link rel="stylesheet" href="assets/css/site.css?v=b417ce0af0">
+<link rel="stylesheet" href="assets/css/site.css?v=686528f23a">
 <script src="assets/js/site.js?v=16a4086200" defer></script>
 <!-- QR-Code: Bibliothek „qrcode“ (MIT) aus MeshUp im Browser, ohne eigenen Build. -->
 <script src="web/qrcode.js" defer></script>
-<script src="assets/js/bridge.js?v=fe0b6726cb" defer></script>
+<script src="assets/js/bridge.js?v=698671c058" defer></script>
 </head>
 <body>
 <a class="skip-link" href="#inhalt">Zum Inhalt springen</a>
@@ -43,30 +43,34 @@
   <div class="bridge-head">
     <span class="badge">Beta</span>
     <h1>WhatsApp &amp; Co. in MeshUp</h1>
-    <p class="lead">Hol dir einen Platz an einer Bridge von MeshUp. Dann liest und beantwortest du deine Chats aus WhatsApp und anderen Messengern direkt in MeshUp – ohne eigenen Server.</p>
+    <p class="lead">Hol dir einen Platz an den Bridges von MeshUp. Dann liest und beantwortest du deine Chats aus WhatsApp und anderen Messengern direkt in MeshUp – ohne eigenen Server. Eine Anbindung gilt für alle angebotenen Netze.</p>
   </div>
 
   <ol class="bridge-steps">
-    <li><span class="step" aria-hidden="true">1</span><div><strong>Anbindung holen</strong><span>Netz wählen, Hinweise bestätigen.</span></div></li>
+    <li><span class="step" aria-hidden="true">1</span><div><strong>Anbindung holen</strong><span>Hinweise lesen und bestätigen.</span></div></li>
     <li><span class="step" aria-hidden="true">2</span><div><strong>In MeshUp koppeln</strong><span>Link antippen oder QR-Code scannen.</span></div></li>
-    <li><span class="step" aria-hidden="true">3</span><div><strong>Beim Netz anmelden</strong><span>In MeshUp, innerhalb von 6&nbsp;Stunden.</span></div></li>
+    <li><span class="step" aria-hidden="true">3</span><div><strong>Bei Netzen anmelden</strong><span>In MeshUp unter „Verbundene Netze“ – innerhalb von 6&nbsp;Stunden bei mindestens einem.</span></div></li>
   </ol>
 
   <section class="card bridge-card" id="bridge-form" aria-labelledby="bridge-form-title">
-    <h2 id="bridge-form-title">Netz wählen</h2>
+    <h2 id="bridge-form-title">Eine Anbindung für alle Netze</h2>
     <p class="bridge-status" id="bridge-status" role="status" aria-live="polite">Freie Plätze werden geladen …</p>
     <noscript><p class="bridge-status">Für die Anbindung braucht diese Seite JavaScript.</p></noscript>
-    <fieldset class="net-list" id="bridge-list" hidden>
-      <legend class="visually-hidden">Netz für die Anbindung</legend>
-    </fieldset>
+    <div class="bridge-offer" id="bridge-offer" hidden>
+      <p class="bridge-free" id="bridge-free" aria-live="polite"><strong id="bridge-free-count">0</strong> <span id="bridge-free-text">Plätze frei</span></p>
+      <p class="bridge-nets-title" id="bridge-nets-title">Damit nutzt du in MeshUp:</p>
+      <ul class="net-chips" id="bridge-list" aria-labelledby="bridge-nets-title"></ul>
+      <p class="bridge-nets-hint">Bei welchen Netzen du dich anmeldest, wählst du nach dem Koppeln in MeshUp unter „Verbundene Netze“. Weitere kannst du jederzeit dazunehmen.</p>
+      <p class="bridge-nets-hint" id="bridge-some-full" hidden>Bei Netzen mit „gerade voll“ kannst du dich anmelden, sobald dort wieder ein Platz frei ist.</p>
+    </div>
     <button class="btn btn-ghost" id="bridge-retry" type="button" hidden>Erneut prüfen</button>
 
     <h3 id="hinweise">Bevor du loslegst</h3>
     <ul class="bridge-notes">
-      <li><strong>Die Bridge kann mitlesen.</strong> MeshUp verschlüsselt Ende-zu-Ende nur bis zur Bridge. Sie läuft auf einem Server des Betreibers dieser Seite, entschlüsselt dort die Nachrichten des Netzes und verschlüsselt sie für MeshUp neu. Technisch könnte der Betreiber deshalb mitlesen; er tut es nicht, und Inhalte werden nicht protokolliert.</li>
-      <li><strong>Inoffiziell.</strong> Die Bridge meldet sich wie ein verknüpftes Gerät (etwa WhatsApp Web) bei deinem Konto an. Das ist vom Anbieter des Netzes nicht vorgesehen; er kann Konten deshalb sperren. Dieses Risiko trägst du.</li>
+      <li><strong>Die Bridge kann mitlesen.</strong> MeshUp verschlüsselt Ende-zu-Ende nur bis zur Bridge. Sie läuft auf einem Server des Betreibers dieser Seite, entschlüsselt dort die Nachrichten der Netze, bei denen du dich anmeldest, und verschlüsselt sie für MeshUp neu. Technisch könnte der Betreiber deshalb mitlesen; er tut es nicht, und Inhalte werden nicht protokolliert.</li>
+      <li><strong>Inoffiziell.</strong> Bei jedem Netz, bei dem du dich anmeldest, meldet sich die Bridge wie ein verknüpftes Gerät (etwa WhatsApp Web) bei deinem Konto an. Das ist von den Anbietern nicht vorgesehen; sie können Konten deshalb sperren. Dieses Risiko trägst du.</li>
       <li><strong>Beta ohne Gewähr.</strong> Der Dienst ist kostenlos, ein Test und kann sich jederzeit ändern oder enden. Es gibt keine Gewähr, dass Nachrichten ankommen – nicht für Notfälle nutzen.</li>
-      <li><strong>Plätze werden aufgeräumt.</strong> Eine Anbindung gilt 30&nbsp;Minuten. Meldest du dich nicht binnen 6&nbsp;Stunden beim Netz an, wird der Platz wieder frei; ebenso 7&nbsp;Tage nach einer Abmeldung und nach 30&nbsp;Tagen ohne Gerät in MeshUp. „Kopplung aufheben“ in MeshUp löscht den Platz sofort und meldet die Bridge beim Netz ab.</li>
+      <li><strong>Plätze werden aufgeräumt.</strong> Der Link gilt 30&nbsp;Minuten. Meldest du dich nicht binnen 6&nbsp;Stunden bei mindestens einem Netz an, wird der Platz wieder frei; ebenso 7&nbsp;Tage, nachdem du bei allen Netzen abgemeldet bist, und nach 30&nbsp;Tagen ohne Gerät in MeshUp. „Kopplung aufheben“ in MeshUp löscht den Platz sofort und meldet die Bridge bei allen Netzen ab.</li>
       <li><strong>Datenschutz.</strong> Gegen Missbrauch merkt sich diese Seite deine IP-Adresse nur als Prüfsumme mit täglich neuem Schlüssel, im Arbeitsspeicher und höchstens bis zum Tagesende. Mehr in der <a href="datenschutz.html#bridge">Datenschutzerklärung</a>.</li>
     </ul>
 
@@ -95,7 +99,7 @@
     <ul class="bridge-howto">
       <li><strong>Auf dem Handy:</strong> „In MeshUp öffnen“ antippen. MeshUp öffnet „Verbundene Netze“ und koppelt die Bridge.</li>
       <li><strong>Am Computer:</strong> In MeshUp auf dem Handy <em>Einstellungen&nbsp;› Erweitert&nbsp;› Verbundene Netze&nbsp;› Bridge koppeln</em> öffnen und diesen QR-Code scannen.</li>
-      <li><strong>Danach:</strong> Unter „Verbundene Netze“ erscheint die Bridge. Dort meldest du dich beim Netz an – bei WhatsApp per QR-Code oder Kopplungscode, den du in WhatsApp unter „Verknüpfte Geräte“ scannst bzw. eingibst. Bitte innerhalb von 6&nbsp;Stunden.</li>
+      <li><strong>Danach:</strong> Unter „Verbundene Netze“ erscheint die Bridge mit allen Netzen. Melde dich bei denen an, die du nutzen willst – bei WhatsApp etwa per QR-Code oder Kopplungscode, den du in WhatsApp unter „Verknüpfte Geräte“ scannst bzw. eingibst. Bitte innerhalb von 6&nbsp;Stunden bei mindestens einem Netz; weitere kannst du jederzeit später dazunehmen.</li>
     </ul>
     <p class="muted">Der Link gilt für genau ein MeshUp-Konto. Gib ihn nicht weiter.</p>
     <details class="bridge-link">
