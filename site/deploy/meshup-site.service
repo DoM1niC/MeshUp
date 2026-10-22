@@ -20,11 +20,10 @@ Environment=TRUST_PROXY=10.0.254.254,2002:dc3::254
 # Datei 0600 root. Ohne Datei bzw. Token ist die Statistik aus.
 EnvironmentFile=-/etc/meshup-site.env
 # Seite /bridge (nicht verlinkt, provision.js): Anbindung an eine MeshUp-Bridge über den provision-Socket des
-# Gateways (meshup-gateway --provision <pfad> --provision-group meshup-provision, Socket 0660). Leer bzw. „off“ = aus:
-# Die API antwortet 503, die Seite sagt „zurzeit keine Plätze“. Zum Einschalten hier oder in /etc/meshup-site.env z. B.
-#   BRIDGE_PROVISION=/run/meshup-gateway/provision.sock
-# (das Verzeichnis des Sockets muss für die Gruppe meshup-provision durchsuchbar sein).
-Environment=BRIDGE_PROVISION=
+# Gateways (Drop-in relay/deploy/gateway/tenants.conf: /run/meshup-gateway-provision, Gruppe meshup-provision, Socket 0660).
+# Leer bzw. „off“ = aus: Die API antwortet 503, die Seite sagt „zurzeit keine Plätze“ – zum Abschalten in
+# /etc/meshup-site.env „BRIDGE_PROVISION=off“ setzen (die Datei geht vor), oder am Gateway: meshup-gateway open off.
+Environment=BRIDGE_PROVISION=/run/meshup-gateway-provision/provision.sock
 # Kleiner Heap genügt; zusammen mit MemoryMax bleibt der Dienst schlank.
 Environment=NODE_OPTIONS=--max-old-space-size=96
 Restart=on-failure
