@@ -222,8 +222,8 @@ function createAnalytics(options = {}) {
   }
 
   /**
-   * Meldet ein Ereignis (Matomo-Ereignis: Kategorie, Aktion, Name), etwa „Bridge / Anbindung geholt / WhatsApp“ aus der
-   * API der Seite /bridge – mit denselben Regeln wie Seitenaufrufe. page = Pfad der Seite, zu der es gehört. Wirft nie.
+   * Meldet ein Ereignis (Matomo-Ereignis: Kategorie, Aktion, Name nur falls angegeben), etwa „Bridge / Anbindung geholt“
+   * aus der API der Seite /bridge – mit denselben Regeln wie Seitenaufrufe. page = Pfad der Seite, zu der es gehört. Wirft nie.
    */
   function event(req, { category, action, name = '', page = '/' }) {
     try {

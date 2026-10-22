@@ -1,17 +1,20 @@
 'use strict';
 
 /**
- * MeshUp – Landingpage: Anbindung an eine MeshUp-Bridge holen (nicht verlinkte Seite /bridge, Vertrag „Mandanten“ §3).
+ * MeshUp – Landingpage: Anbindung an die MeshUp-Bridges holen (nicht verlinkte Seite /bridge, Vertrag „Mandanten“ §3 in
+ * der Fassung v2: eine Anbindung = ein MeshUp-Konto über ALLE Netze; bei welchen es sich anmeldet, wählt man in MeshUp).
  *
- *   GET  /api/bridge/capacity                      → {ok, open, bridges: [{bridge, network, name, free, max}]}
- *   POST /api/bridge/reserve  {bridge, consent: true} → {ok, link, expiresAt, expiresIn, name}
+ *   GET  /api/bridge/capacity        → {ok, open, free, max, networks: [{network, name, free, max}]}
+ *   POST /api/bridge/reserve  {consent: true} → {ok, link, expiresAt, expiresIn, name}   (ein Feld „bridge“ wird ignoriert)
  *   Fehler immer als {ok: false, error: <code>} mit passendem Status.
  *
- * Der Seiten-Server fragt das Gateway über dessen provision.sock (Unix-Socket, Vertrag §2.4): eine JSON-Zeile hin, eine
- * zurück, dann ist die Verbindung zu. Mehr kann der Socket nicht – keine IDs, Konten oder Token kommen hier an.
- *   {"cmd":"capacity"}                → {"ok":true,"open":true,"bridges":[{"bridge":"main","network":"whatsapp","name":"WhatsApp","free":7,"max":10}]}
- *   {"cmd":"reserve","bridge":"main"} → {"ok":true,"link":"meshup://bridge?…","expiresAt":<ms>,"name":"WhatsApp-Bridge"}
- *                                       bzw. {"ok":false,"error":"full"|"closed"|"busy"|"unknown"|"rate"}
+ * Der Seiten-Server fragt das Gateway über dessen provision.sock (Unix-Socket, Vertrag v2 Gateway-Punkt 9): eine
+ * JSON-Zeile hin, eine zurück, dann ist die Verbindung zu. Mehr kann der Socket nicht – keine IDs, Konten oder Token
+ * kommen hier an.
+ *   {"cmd":"capacity"} → {"ok":true,"open":true,"free":12,"max":15,"networks":[{"network":"whatsapp","name":"WhatsApp","free":5,"max":5}]}
+ *                        (free/max: Plätze für Konten; je Netz: wie viele Konten sich dort noch anmelden können)
+ *   {"cmd":"reserve"}  → {"ok":true,"link":"meshup://bridge?…","expiresAt":<ms>,"name":"MeshUp-Bridge"}
+ *                        bzw. {"ok":false,"error":"full"|"closed"|"busy"|"unknown"|"rate"} (unknown: keine Bridge mit tenant.v1)
  *
  * Umgebung: BRIDGE_PROVISION=<Pfad zum Socket> (leer/fehlt = aus → 503, die Seite sagt „zurzeit keine Plätze“),
  * TRUST_PROXY (wie analytics.js: nur von diesen Adressen gilt X-Real-IP bzw. X-Forwarded-For).
@@ -36,8 +39,10 @@ const LIMITS = { perIpHour: 2, perIpDay: 4, triesPerIpHour: 10, globalHour: 30 }
 const MAX_KEYS = 20_000;
 /** Freie Plätze so lange zwischenspeichern – die Seite fragt bei jedem Aufruf. */
 const CAPACITY_CACHE_MS = 5000;
-/** Bridge-Namen wie im Gateway (relay/src/gateway/bridges.js). */
-const BRIDGE_NAME = /^[a-z0-9][a-z0-9_-]{0,31}$/;
+/** Kennung eines Netzes (z. B. whatsapp, signal), wie die Bridge sie im hello nennt. */
+const NETWORK_ID = /^[a-z0-9][a-z0-9_.-]{0,31}$/;
+/** So viele Netze reicht die Seite höchstens weiter. */
+const MAX_NETWORKS = 32;
 const LINK = /^meshup:\/\/bridge\?[\x21-\x7e]{1,2000}$/;
 
 /** Antworten der API: nie zwischenspeichern, nie indexieren. */
@@ -138,22 +143,32 @@ function text(v, max) {
   return typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, max) : '';
 }
 
-/** Nur die bekannten Felder weiterreichen; null = Antwort passt nicht zum Vertrag. */
+/** Freie und alle Plätze; frei höchstens so viele wie insgesamt (ohne bekannte Obergrenze wie gemeldet). */
+function slots(free, max) {
+  const m = count(max);
+  return { free: m ? Math.min(count(free), m) : count(free), max: m };
+}
+
+/**
+ * Nur die bekannten Felder weiterreichen; null = Antwort passt nicht zum Vertrag. Netze mit derselben Kennung (etwa zwei
+ * Bridges für WhatsApp) werden zu einem zusammengefasst, ihre Plätze addiert.
+ */
 function cleanCapacity(r) {
-  if (!r || r.ok !== true || !Array.isArray(r.bridges)) return null;
-  const bridges = [];
-  for (const b of r.bridges.slice(0, 32)) {
-    if (!b || typeof b.bridge !== 'string' || !BRIDGE_NAME.test(b.bridge)) continue;
-    const max = count(b.max);
-    bridges.push({
-      bridge: b.bridge,
-      network: text(b.network, 32).toLowerCase(),
-      name: text(b.name, 64) || b.bridge,
-      free: Math.min(count(b.free), max || count(b.free)),
-      max,
-    });
+  if (!r || r.ok !== true || !Array.isArray(r.networks)) return null;
+  const byId = new Map();
+  for (const n of r.networks.slice(0, 4 * MAX_NETWORKS)) {
+    const network = n && typeof n.network === 'string' ? n.network.trim().toLowerCase() : '';
+    if (!NETWORK_ID.test(network)) continue;
+    const s = slots(n.free, n.max);
+    const seen = byId.get(network);
+    if (seen) {
+      seen.free += s.free;
+      seen.max += s.max;
+    } else if (byId.size < MAX_NETWORKS) {
+      byId.set(network, { network, name: text(n.name, 64) || network, ...s });
+    }
   }
-  return { ok: true, open: r.open !== false, bridges };
+  return { ok: true, open: r.open !== false, ...slots(r.free, r.max), networks: [...byId.values()] };
 }
 
 function cleanReserve(r, now) {
@@ -312,13 +327,13 @@ function createBridgeApi(options = {}) {
   const timeoutMs = options.timeoutMs || TIMEOUT_MS;
   const limits = { ...LIMITS, ...(options.limits || {}) };
   const call = options.call || ((request) => provisionCall(socketPath, request, timeoutMs));
-  // Statistik (analytics.js event): (req, {action, name}) – Anbindung geholt bzw. keine Plätze frei, je Netz.
+  // Statistik (analytics.js event): (req, {action}) – „Anbindung geholt“ bzw. „Keine Plätze frei“, ohne Netz (eine
+  // Anbindung gilt für alle Netze).
   const onEvent = options.onEvent || (() => {});
   const limiter = createLimiter(now, limits);
   const lastWarn = new Map();
   let capacityCache = null; // {at, status, body}
   let capacityPending = null;
-  const names = new Map(); // Bridge → Anzeigename des Netzes (für die Statistik; überlebt das Leeren des Zwischenspeichers)
 
   /** Warnung höchstens einmal je Minute und Art – nie mit Adressen von Besuchern. */
   function warn(kind, line) {
@@ -370,11 +385,6 @@ function createBridgeApi(options = {}) {
     return normalizeIp(req.socket && req.socket.remoteAddress) || 'unbekannt';
   }
 
-  /** Anzeigename des Netzes einer Bridge (aus der letzten Liste der freien Plätze), sonst ihr Name. */
-  function networkName(bridge) {
-    return names.get(bridge) || bridge;
-  }
-
   async function capacity() {
     const t = now();
     if (capacityCache && t - capacityCache.at < CAPACITY_CACHE_MS) return capacityCache;
@@ -383,10 +393,7 @@ function createBridgeApi(options = {}) {
       let result;
       try {
         const clean = cleanCapacity(await call({ cmd: 'capacity' }));
-        if (clean) {
-          result = { status: 200, body: clean };
-          for (const b of clean.bridges) if (b.name) names.set(b.bridge, b.name);
-        }
+        if (clean) result = { status: 200, body: clean };
         else {
           warn('reply', 'unerwartete Antwort auf capacity');
           result = { status: STATUS.error, body: { ok: false, error: 'error' } };
@@ -435,10 +442,7 @@ function createBridgeApi(options = {}) {
       send(req, res, ctx, 400, { ok: false, error: 'consent' });
       return;
     }
-    if (typeof body.bridge !== 'string' || !BRIDGE_NAME.test(body.bridge)) {
-      send(req, res, ctx, 400, { ok: false, error: 'bridge' });
-      return;
-    }
+    // Ein Feld „bridge“ (Seite v1, noch offene alte Tabs) wird ignoriert: die Anbindung gilt für alle Netze.
     const slot = limiter.take(visitorIp(req));
     if (slot.error) {
       fail(req, res, ctx, slot.error, { 'Retry-After': String(slot.retryAfter) });
@@ -448,7 +452,7 @@ function createBridgeApi(options = {}) {
     try {
       let reply;
       try {
-        reply = await call({ cmd: 'reserve', bridge: body.bridge });
+        reply = await call({ cmd: 'reserve' });
       } catch (err) {
         fail(req, res, ctx, gatewayError(err));
         return;
@@ -457,7 +461,7 @@ function createBridgeApi(options = {}) {
         const error = typeof reply.error === 'string' && STATUS[reply.error] && !['off', 'limit', 'unavailable', 'timeout'].includes(reply.error) ? reply.error : 'error';
         if (error === 'error') warn('reply', `unbekannter Fehler vom Gateway (${text(String(reply.error), 40)})`);
         // Voll bzw. unbekannt: die Liste der freien Plätze ist veraltet.
-        if (error === 'full') onEvent(req, { action: 'Keine Plätze frei', name: networkName(body.bridge) });
+        if (error === 'full') onEvent(req, { action: 'Keine Plätze frei' });
         capacityCache = null;
         fail(req, res, ctx, error, error === 'rate' ? { 'Retry-After': '600' } : undefined);
         return;
@@ -469,7 +473,7 @@ function createBridgeApi(options = {}) {
         return;
       }
       ok = true;
-      onEvent(req, { action: 'Anbindung geholt', name: networkName(body.bridge) });
+      onEvent(req, { action: 'Anbindung geholt' });
       capacityCache = null;
       send(req, res, ctx, 200, clean);
     } finally {

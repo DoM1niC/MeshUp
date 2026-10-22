@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>WhatsApp &amp; co. in MeshUp – get a bridge connection</title>
-<meta name="description" content="Get a slot on a MeshUp bridge and read your chats from WhatsApp and other messengers in MeshUp (beta).">
+<meta name="description" content="Get a slot on the MeshUp bridges and read your chats from WhatsApp and other messengers in MeshUp – one connection for all networks (beta).">
 <!-- Not linked, not in sitemap.xml: the server adds X-Robots-Tag and Cache-Control: no-store (server.js). -->
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
@@ -15,11 +15,11 @@
 <link rel="icon" href="../favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="../apple-touch-icon.png">
 <script id="theme-init">try{var t=localStorage.getItem('meshup-theme');if(t==='dark'||t==='light')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
-<link rel="stylesheet" href="../assets/css/site.css?v=b417ce0af0">
+<link rel="stylesheet" href="../assets/css/site.css?v=686528f23a">
 <script src="../assets/js/site.js?v=16a4086200" defer></script>
 <!-- QR code: library "qrcode" (MIT) from MeshUp in the browser, no build of its own. -->
 <script src="../web/qrcode.js" defer></script>
-<script src="../assets/js/bridge.js?v=fe0b6726cb" defer></script>
+<script src="../assets/js/bridge.js?v=698671c058" defer></script>
 </head>
 <body>
 <a class="skip-link" href="#content">Skip to content</a>
@@ -43,30 +43,34 @@
   <div class="bridge-head">
     <span class="badge">Beta</span>
     <h1>WhatsApp &amp; co. in MeshUp</h1>
-    <p class="lead">Get a slot on a MeshUp bridge. Then you can read and answer your chats from WhatsApp and other messengers right in MeshUp – without a server of your own.</p>
+    <p class="lead">Get a slot on the MeshUp bridges. Then you can read and answer your chats from WhatsApp and other messengers right in MeshUp – without a server of your own. One connection covers all networks on offer.</p>
   </div>
 
   <ol class="bridge-steps">
-    <li><span class="step" aria-hidden="true">1</span><div><strong>Get a connection</strong><span>Pick a network, confirm the notes.</span></div></li>
+    <li><span class="step" aria-hidden="true">1</span><div><strong>Get a connection</strong><span>Read and confirm the notes.</span></div></li>
     <li><span class="step" aria-hidden="true">2</span><div><strong>Pair in MeshUp</strong><span>Tap the link or scan the QR code.</span></div></li>
-    <li><span class="step" aria-hidden="true">3</span><div><strong>Sign in to the network</strong><span>In MeshUp, within 6&nbsp;hours.</span></div></li>
+    <li><span class="step" aria-hidden="true">3</span><div><strong>Sign in to networks</strong><span>In MeshUp under “Connected networks” – to at least one within 6&nbsp;hours.</span></div></li>
   </ol>
 
   <section class="card bridge-card" id="bridge-form" aria-labelledby="bridge-form-title">
-    <h2 id="bridge-form-title">Pick a network</h2>
+    <h2 id="bridge-form-title">One connection for all networks</h2>
     <p class="bridge-status" id="bridge-status" role="status" aria-live="polite">Loading free slots …</p>
     <noscript><p class="bridge-status">This page needs JavaScript to get a connection.</p></noscript>
-    <fieldset class="net-list" id="bridge-list" hidden>
-      <legend class="visually-hidden">Network for the connection</legend>
-    </fieldset>
+    <div class="bridge-offer" id="bridge-offer" hidden>
+      <p class="bridge-free" id="bridge-free" aria-live="polite"><strong id="bridge-free-count">0</strong> <span id="bridge-free-text">slots free</span></p>
+      <p class="bridge-nets-title" id="bridge-nets-title">With it, you can use in MeshUp:</p>
+      <ul class="net-chips" id="bridge-list" aria-labelledby="bridge-nets-title"></ul>
+      <p class="bridge-nets-hint">You choose which networks to sign in to after pairing, in MeshUp under “Connected networks”. You can add more at any time.</p>
+      <p class="bridge-nets-hint" id="bridge-some-full" hidden>Networks marked “full right now” become available as soon as a slot frees up there.</p>
+    </div>
     <button class="btn btn-ghost" id="bridge-retry" type="button" hidden>Check again</button>
 
     <h3 id="notes">Before you start</h3>
     <ul class="bridge-notes">
-      <li><strong>The bridge can read along.</strong> MeshUp’s end-to-end encryption only reaches the bridge. It runs on a server of the operator of this site, decrypts the network’s messages there and re-encrypts them for MeshUp. Technically, the operator could therefore read them; he does not, and contents are not logged.</li>
-      <li><strong>Unofficial.</strong> The bridge signs in to your account like a linked device (WhatsApp Web, for example). The network’s provider does not intend this and may block accounts for it. You bear this risk.</li>
+      <li><strong>The bridge can read along.</strong> MeshUp’s end-to-end encryption only reaches the bridge. It runs on a server of the operator of this site, decrypts the messages of the networks you sign in to there and re-encrypts them for MeshUp. Technically, the operator could therefore read them; he does not, and contents are not logged.</li>
+      <li><strong>Unofficial.</strong> For every network you sign in to, the bridge signs in to your account like a linked device (WhatsApp Web, for example). The providers do not intend this and may block accounts for it. You bear this risk.</li>
       <li><strong>Beta, no guarantee.</strong> The service is free, an experiment and may change or end at any time. There is no guarantee that messages arrive – do not rely on it in emergencies.</li>
-      <li><strong>Slots are cleaned up.</strong> A connection link is valid for 30&nbsp;minutes. If you do not sign in to the network within 6&nbsp;hours, the slot is freed again; likewise 7&nbsp;days after signing out and after 30&nbsp;days without any device in MeshUp. “Unpair” in MeshUp deletes the slot at once and signs the bridge out of the network.</li>
+      <li><strong>Slots are cleaned up.</strong> The link is valid for 30&nbsp;minutes. If you do not sign in to at least one network within 6&nbsp;hours, the slot is freed again; likewise 7&nbsp;days after you have signed out of all networks and after 30&nbsp;days without any device in MeshUp. “Unpair” in MeshUp deletes the slot at once and signs the bridge out of all networks.</li>
       <li><strong>Privacy.</strong> To prevent abuse, this page remembers your IP address only as a checksum with a key that changes daily, in memory and at most until the end of the day. More in the <a href="privacy.html#bridge">privacy policy</a>.</li>
     </ul>
 
@@ -95,7 +99,7 @@
     <ul class="bridge-howto">
       <li><strong>On your phone:</strong> tap “Open in MeshUp”. MeshUp opens “Connected networks” and pairs the bridge.</li>
       <li><strong>On a computer:</strong> in MeshUp on your phone, open <em>Settings&nbsp;› Advanced&nbsp;› Connected networks&nbsp;› Pair a bridge</em> and scan this QR code.</li>
-      <li><strong>Then:</strong> the bridge shows up under “Connected networks”. Sign in to the network there – for WhatsApp with a QR code or a pairing code that you scan or enter in WhatsApp under “Linked devices”. Please do so within 6&nbsp;hours.</li>
+      <li><strong>Then:</strong> the bridge shows up under “Connected networks” with all its networks. Sign in to the ones you want to use – for WhatsApp, for example, with a QR code or a pairing code that you scan or enter in WhatsApp under “Linked devices”. Please sign in to at least one network within 6&nbsp;hours; you can add more at any time later.</li>
     </ul>
     <p class="muted">The link works for exactly one MeshUp account. Do not pass it on.</p>
     <details class="bridge-link">

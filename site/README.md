@@ -138,28 +138,34 @@ Die Web-Version des Desktop-Clients soll unter `https://meshup.3xd.eu/web/` lauf
   `/etc/meshup-site.env` (0600); ohne Token ist die Statistik aus. Weitere Variablen: `ANALYTICS_SITE_ID`,
   `ANALYTICS_URL`, `ANALYTICS_HOSTS`. Die Datenschutzerklärung beschreibt das in Abschnitt 3.4.
 
-## Seite /bridge (Anbindung an eine MeshUp-Bridge, Beta)
+## Seite /bridge (Anbindung an die MeshUp-Bridges, Beta)
 
 Nicht verlinkte Seite `https://meshup.3xd.eu/bridge` (`bridge.html`, englisch `en/bridge.html`): Wer WhatsApp & Co.
-in MeshUp nutzen will, holt sich dort einen Platz an einer Bridge des Betreibers (Vertrag „Mandanten“, §3). Die Seite
-zeigt die Netze mit freien Plätzen, Hinweise mit Häkchen (Bridge entschlüsselt beim Betreiber, inoffiziell/Sperrrisiko,
-Beta ohne Gewähr, Aufräumfristen) und nach „Anbindung holen“ den Kopplungslink `meshup://bridge?…` als QR-Code, Knopf
-„In MeshUp öffnen“, „Link kopieren“ und einen Countdown bis zum Ablauf (30 Minuten). In der App: Link antippen (öffnet
-„Verbundene Netze“ und koppelt) bzw. am Computer den QR-Code mit dem Handy scannen (Einstellungen › Erweitert ›
-Verbundene Netze › Bridge koppeln). Eine App-Änderung braucht es nicht.
+in MeshUp nutzen will, holt sich dort einen Platz an den Bridges des Betreibers (Vertrag „Mandanten“ §3 in der Fassung
+v2). **Eine Anbindung gilt für alle angebotenen Netze** – es gibt keine Netzauswahl. Die Seite zeigt die freien Plätze
+und darunter als Chips die Netze, die eine Anbindung umfasst (Netze ohne freien Platz mit „gerade voll“), Hinweise mit
+Häkchen (Bridge entschlüsselt beim Betreiber, inoffiziell/Sperrrisiko, Beta ohne Gewähr, Aufräumfristen) und nach
+„Anbindung holen“ den Kopplungslink `meshup://bridge?…` als QR-Code, Knopf „In MeshUp öffnen“, „Link kopieren“ und
+einen Countdown bis zum Ablauf (30 Minuten). In der App: Link antippen (öffnet „Verbundene Netze“ und koppelt) bzw. am
+Computer den QR-Code mit dem Handy scannen (Einstellungen › Erweitert › Verbundene Netze › Bridge koppeln). Danach
+meldet man sich dort bei den gewünschten Netzen an – innerhalb von 6 Stunden bei mindestens einem.
 
 - **Nicht verlinkt, nicht indexiert:** `noindex, nofollow` im Kopf und als `X-Robots-Tag`, nicht in `sitemap.xml`,
   bewusst auch nicht in `robots.txt` (das verriete die Adresse); `Cache-Control: no-store`, CSP mit `connect-src 'self'`
   (`PATH_RULES` in `server.js`). Ob und wo die Seite verlinkt wird, entscheidet der Betreiber.
 - **API** (`provision.js`, vor dem 405 in `server.js`):
-  `GET /api/bridge/capacity` → `{ok, open, bridges: [{bridge, network, name, free, max}]}` (5 s zwischengespeichert),
-  `POST /api/bridge/reserve` mit `{"bridge":"main","consent":true}` → `{ok, link, expiresAt, expiresIn, name}`; Fehler
-  als `{ok:false, error}`: `consent`/`bridge`/`json` 400, `origin` 403, `full` 409, `size` 413, `type` 415,
-  `limit`/`rate` 429 (mit `Retry-After`), `off`/`unavailable`/`closed`/`busy` 503, `timeout` 504, `error` 502.
+  `GET /api/bridge/capacity` → `{ok, open, free, max, networks: [{network, name, free, max}]}` (5 s zwischengespeichert;
+  `free`/`max` = Plätze für Konten, je Netz = wie viele Konten sich dort noch anmelden können; gleiche Netze werden
+  zusammengefasst), `POST /api/bridge/reserve` mit `{"consent":true}` (ein Feld `bridge` wird ignoriert) →
+  `{ok, link, expiresAt, expiresIn, name}`; Fehler als `{ok:false, error}`: `consent`/`json` 400, `origin` 403,
+  `unknown` 404, `full` 409, `size` 413, `type` 415, `limit`/`rate` 429 (mit `Retry-After`),
+  `off`/`unavailable`/`closed`/`busy` 503, `timeout` 504, `error` 502.
 - **Gateway:** Der Server spricht mit dem provision-Socket des Gateways (`meshup-gateway --provision <pfad>
-  --provision-group meshup-provision`, Vertrag §2.4): eine JSON-Zeile hin (`{"cmd":"capacity"}` bzw.
-  `{"cmd":"reserve","bridge":"main"}`), eine zurück, Zeitlimit 10 s. Weitergereicht werden nur die bekannten Felder; der
-  Link muss mit `meshup://bridge?` beginnen. IDs, Konten oder Token kommen nie bei der Seite an.
+  --provision-group meshup-provision`, Vertrag v2 Gateway-Punkt 9): eine JSON-Zeile hin (`{"cmd":"capacity"}` bzw.
+  `{"cmd":"reserve"}`), eine zurück, Zeitlimit 10 s. Weitergereicht werden nur die bekannten Felder; der Link muss mit
+  `meshup://bridge?` beginnen. IDs, Konten oder Token kommen nie bei der Seite an.
+- **Statistik:** Mit `ANALYTICS_*` meldet die API je geholter Anbindung das Ereignis „Bridge / Anbindung geholt“ bzw.
+  bei vollem Gateway „Bridge / Keine Plätze frei“ – ohne Netz, mit denselben Regeln wie Seitenaufrufe (`analytics.js`).
 - **Umgebung:** `BRIDGE_PROVISION=<Pfad zum Socket>` (Unit bzw. `/etc/meshup-site.env`); leer oder `off` = aus →
   503, die Seite sagt „zurzeit keine Plätze“. Die Unit hat dafür `SupplementaryGroups=meshup-provision` (legt
   `install.sh` an, falls es sie noch nicht gibt) und `AF_UNIX` in `RestrictAddressFamilies`; das Verzeichnis des Sockets

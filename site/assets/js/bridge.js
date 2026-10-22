@@ -1,11 +1,13 @@
 /*
- * MeshUp – Seite /bridge (bridge.html, en/bridge.html): Anbindung an eine MeshUp-Bridge holen.
+ * MeshUp – Seite /bridge (bridge.html, en/bridge.html): Anbindung an die MeshUp-Bridges holen.
  *
- * Fragt GET /api/bridge/capacity (freie Plätze je Netz), schickt nach dem Häkchen POST /api/bridge/reserve
- * {bridge, consent: true} und zeigt den Kopplungslink meshup://bridge?… als QR-Code, Knopf „In MeshUp öffnen“ und
- * „Link kopieren“ samt Countdown bis zum Ablauf. Server: provision.js. Den QR-Code rechnet die Bibliothek „qrcode“
- * (MIT) aus MeshUp im Browser (/web/qrcode.js, setzt window.MeshQrCode); gezeichnet wird hier als SVG ohne Inline-Stile
- * (CSP). Es wird nichts im Browser gespeichert.
+ * Eine Anbindung gilt für ALLE angebotenen Netze (Vertrag „Mandanten“ v2): Die Seite zeigt die freien Plätze und die
+ * Netze, die eine Anbindung umfasst (GET /api/bridge/capacity → {free, max, networks}), schickt nach dem Häkchen
+ * POST /api/bridge/reserve {consent: true} und zeigt den Kopplungslink meshup://bridge?… als QR-Code, Knopf „In MeshUp
+ * öffnen“ und „Link kopieren“ samt Countdown bis zum Ablauf. Bei welchen Netzen man sich anmeldet, wählt man danach in
+ * MeshUp unter „Verbundene Netze“. Server: provision.js. Den QR-Code rechnet die Bibliothek „qrcode“ (MIT) aus MeshUp
+ * im Browser (/web/qrcode.js, setzt window.MeshQrCode); gezeichnet wird hier als SVG ohne Inline-Stile (CSP). Es wird
+ * nichts im Browser gespeichert.
  */
 (function () {
   'use strict';
@@ -16,22 +18,24 @@
       off: 'Zurzeit gibt es keine freien Plätze. Schau später wieder vorbei.',
       none: 'Zurzeit gibt es keine freien Plätze. Schau später wieder vorbei.',
       full: 'Alle Plätze sind belegt. Schau später wieder vorbei.',
+      netsFull: 'Gerade sind bei allen Netzen die Plätze belegt. Schau später wieder vorbei.',
       closed: 'Zurzeit werden keine neuen Anbindungen vergeben. Schau später wieder vorbei.',
       unavailable: 'Die Bridge ist gerade nicht erreichbar. Bitte versuch es gleich noch einmal.',
-      pick: 'Wähle das Netz, das du in MeshUp nutzen willst.',
+      /** Hinter der großen Zahl der freien Plätze. */
       slots: function (free, max) {
-        if (free <= 0) return 'Alle Plätze belegt';
-        return max > 0 ? 'Noch ' + free + ' von ' + max + (max === 1 ? ' Platz' : ' Plätzen') + ' frei' : 'Plätze frei';
+        if (max > 0) return 'von ' + max + (max === 1 ? ' Platz frei' : ' Plätzen frei');
+        return free === 1 ? 'Platz frei' : 'Plätze frei';
       },
-      chooseFirst: 'Bitte wähle zuerst ein Netz mit freien Plätzen.',
+      netFull: 'gerade voll',
+      noSlots: 'Zurzeit gibt es keine freien Plätze.',
       consentMissing: 'Bitte lies die Hinweise und bestätige sie mit dem Häkchen.',
       busy: 'Anbindung wird angelegt …',
       ready: function (name) {
         return name ? 'Deine Anbindung an „' + name + '“ ist bereit' : 'Deine Anbindung ist bereit';
       },
       errors: {
-        full: 'Diese Bridge ist inzwischen voll. Die Liste ist neu geladen.',
-        unknown: 'Diese Bridge gibt es nicht mehr. Die Liste ist neu geladen.',
+        full: 'Inzwischen sind alle Plätze belegt. Die Anzeige ist neu geladen.',
+        unknown: 'Zurzeit bietet keine Bridge Anbindungen an. Die Anzeige ist neu geladen.',
         closed: 'Zurzeit werden keine neuen Anbindungen vergeben.',
         off: 'Zurzeit werden keine neuen Anbindungen vergeben.',
         busy: 'Gerade sind zu viele Anbindungen offen. Bitte versuch es in ein paar Minuten noch einmal.',
@@ -56,22 +60,23 @@
       off: 'There are no free slots right now. Please check back later.',
       none: 'There are no free slots right now. Please check back later.',
       full: 'All slots are taken. Please check back later.',
+      netsFull: 'All networks are full right now. Please check back later.',
       closed: 'No new connections are being handed out right now. Please check back later.',
       unavailable: 'The bridge cannot be reached right now. Please try again in a moment.',
-      pick: 'Pick the network you want to use in MeshUp.',
       slots: function (free, max) {
-        if (free <= 0) return 'No free slots';
-        return max > 0 ? free + ' of ' + max + (max === 1 ? ' slot' : ' slots') + ' free' : 'Slots free';
+        if (max > 0) return 'of ' + max + (max === 1 ? ' slot free' : ' slots free');
+        return free === 1 ? 'slot free' : 'slots free';
       },
-      chooseFirst: 'Please pick a network with free slots first.',
+      netFull: 'full right now',
+      noSlots: 'There are no free slots right now.',
       consentMissing: 'Please read the notes and confirm them with the checkbox.',
       busy: 'Setting up your connection …',
       ready: function (name) {
         return name ? 'Your connection to “' + name + '” is ready' : 'Your connection is ready';
       },
       errors: {
-        full: 'This bridge has just filled up. The list has been reloaded.',
-        unknown: 'This bridge no longer exists. The list has been reloaded.',
+        full: 'All slots have just been taken. The display has been reloaded.',
+        unknown: 'No bridge is offering connections right now. The display has been reloaded.',
         closed: 'No new connections are being handed out right now.',
         off: 'No new connections are being handed out right now.',
         busy: 'Too many connections are open right now. Please try again in a few minutes.',
@@ -97,7 +102,7 @@
 
   var t = TEXT[(document.documentElement.lang || 'de').slice(0, 2)] || TEXT.de;
   var el = {};
-  var bridges = [];
+  var offer = null; // {free, max, networks: [{network, name, free, max}]}
   var timer = null;
   var current = null; // {link, deadline}
 
@@ -127,69 +132,63 @@
     return { res: res, data: data && typeof data === 'object' ? data : null };
   }
 
-  function selected() {
-    var input = el.list.querySelector('input[name="bridge"]:checked');
-    if (!input) return null;
-    for (var i = 0; i < bridges.length; i++) if (bridges[i].bridge === input.value) return bridges[i];
-    return null;
+  /** Ganze Zahl ≥ 0 (sonst 0). */
+  function num(v) {
+    var n = Number(v);
+    return isFinite(n) && n > 0 ? Math.floor(n) : 0;
+  }
+
+  /** Lässt sich gerade eine Anbindung holen? Freie Plätze und mindestens ein Netz, bei dem man sich anmelden kann. */
+  function canReserve() {
+    return !!offer && offer.free > 0 && offer.networks.some(function (n) {
+      return n.free > 0;
+    });
   }
 
   function updateButton() {
-    var b = selected();
-    el.reserve.disabled = !b || b.free <= 0;
+    el.reserve.disabled = !canReserve();
   }
 
-  function renderList() {
-    var legend = el.list.querySelector('legend');
+  /** Freie Plätze und die Netze, die eine Anbindung umfasst (Chips; ohne Platz mit „gerade voll“). */
+  function renderOffer() {
+    el.freeCount.textContent = String(offer.free);
+    el.freeText.textContent = t.slots(offer.free, offer.max);
+    el.free.classList.toggle('is-empty', offer.free <= 0);
     el.list.textContent = '';
-    if (legend) el.list.appendChild(legend);
-    var names = {};
-    bridges.forEach(function (b) {
-      names[b.name] = (names[b.name] || 0) + 1;
-    });
-    var first = null;
-    bridges.forEach(function (b) {
-      var label = document.createElement('label');
-      label.className = 'net-option';
-      var input = document.createElement('input');
-      input.type = 'radio';
-      input.name = 'bridge';
-      input.value = b.bridge;
-      input.disabled = b.free <= 0;
-      if (!first && b.free > 0) first = input;
-      input.addEventListener('change', function () {
-        showError('');
-        updateButton();
-      });
+    var someFull = false;
+    offer.networks.forEach(function (n) {
+      var li = document.createElement('li');
+      li.className = 'net-chip';
       var tile = document.createElement('span');
       tile.className = 'net-tile';
       tile.setAttribute('aria-hidden', 'true');
-      tile.textContent = (b.name || b.bridge).charAt(0).toUpperCase();
-      var textBox = document.createElement('span');
-      textBox.className = 'net-text';
-      var strong = document.createElement('strong');
-      strong.textContent = names[b.name] > 1 ? b.name + ' · ' + b.bridge : b.name;
-      var slots = document.createElement('span');
-      slots.className = 'net-slots';
-      slots.textContent = t.slots(b.free, b.max);
-      textBox.appendChild(strong);
-      textBox.appendChild(slots);
-      label.appendChild(input);
-      label.appendChild(tile);
-      label.appendChild(textBox);
-      if (b.free <= 0) label.classList.add('is-full');
-      el.list.appendChild(label);
+      tile.textContent = n.name.charAt(0).toUpperCase();
+      var name = document.createElement('span');
+      name.className = 'net-name';
+      name.textContent = n.name;
+      li.appendChild(tile);
+      li.appendChild(name);
+      if (n.free <= 0) {
+        someFull = true;
+        li.classList.add('is-full');
+        var full = document.createElement('span');
+        full.className = 'net-full';
+        full.textContent = t.netFull;
+        li.appendChild(full);
+      }
+      el.list.appendChild(li);
     });
-    if (first) first.checked = true;
-    el.list.hidden = false;
+    el.someFull.hidden = !someFull || !canReserve();
+    el.offer.hidden = false;
     updateButton();
   }
 
   async function loadCapacity() {
     setStatus(t.loading);
-    el.list.hidden = true;
+    el.offer.hidden = true;
     el.retry.hidden = true;
     el.reserve.disabled = true;
+    offer = null;
     var r = await getJson('/api/bridge/capacity', { headers: { Accept: 'application/json' }, cache: 'no-store', credentials: 'same-origin' });
     var data = r.data;
     if (!data || data.ok !== true) {
@@ -203,27 +202,26 @@
       el.retry.hidden = false;
       return;
     }
-    bridges = (Array.isArray(data.bridges) ? data.bridges : []).filter(function (b) {
-      return b && typeof b.bridge === 'string';
-    }).map(function (b) {
+    var networks = (Array.isArray(data.networks) ? data.networks : []).filter(function (n) {
+      return n && typeof n.network === 'string' && n.network;
+    }).map(function (n) {
       return {
-        bridge: b.bridge,
-        name: typeof b.name === 'string' && b.name ? b.name : b.bridge,
-        free: Number(b.free) || 0,
-        max: Number(b.max) || 0,
+        network: n.network,
+        name: typeof n.name === 'string' && n.name ? n.name : n.network,
+        free: num(n.free),
+        max: num(n.max),
       };
     });
-    if (!bridges.length) {
+    if (!networks.length) {
       setStatus(t.none);
       el.retry.hidden = false;
       return;
     }
-    var anyFree = bridges.some(function (b) {
-      return b.free > 0;
-    });
-    setStatus(anyFree ? t.pick : t.full);
-    el.retry.hidden = anyFree;
-    renderList();
+    offer = { free: num(data.free), max: num(data.max), networks: networks };
+    var ok = canReserve();
+    setStatus(ok ? '' : offer.free > 0 ? t.netsFull : t.full);
+    el.retry.hidden = ok;
+    renderOffer();
   }
 
   function errorText(code, retryAfter) {
@@ -234,9 +232,8 @@
 
   async function reserve() {
     showError('');
-    var b = selected();
-    if (!b || b.free <= 0) {
-      showError(t.chooseFirst);
+    if (!canReserve()) {
+      showError(t.noSlots);
       return;
     }
     if (!el.consent.checked) {
@@ -251,7 +248,7 @@
     var r = await getJson('/api/bridge/reserve', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ bridge: b.bridge, consent: true }),
+      body: JSON.stringify({ consent: true }),
       cache: 'no-store',
       credentials: 'same-origin',
     });
@@ -391,7 +388,12 @@
       form: $('bridge-form'),
       formTitle: $('bridge-form-title'),
       status: $('bridge-status'),
+      offer: $('bridge-offer'),
+      free: $('bridge-free'),
+      freeCount: $('bridge-free-count'),
+      freeText: $('bridge-free-text'),
       list: $('bridge-list'),
+      someFull: $('bridge-some-full'),
       retry: $('bridge-retry'),
       consent: $('bridge-consent'),
       reserve: $('bridge-reserve'),
@@ -409,7 +411,7 @@
       expiredTitle: $('bridge-expired-title'),
       again: $('bridge-again'),
     };
-    if (!el.form || !el.list) return;
+    if (!el.form || !el.offer || !el.list) return;
     el.formTitle.setAttribute('tabindex', '-1');
     el.retry.addEventListener('click', loadCapacity);
     el.reserve.addEventListener('click', reserve);

@@ -1,8 +1,8 @@
 'use strict';
 // Tests für die Seite /bridge (provision.js + server.js): node --test site/test/
 // Der Seiten-Server spricht mit einem nachgebauten provision.sock des Gateways (Unix-Socket, eine JSON-Zeile hin, eine
-// zurück – Vertrag „Mandanten“ §2.4). Die Uhr ist eingespeist; Besucher-Adressen kommen per X-Real-IP vom „Router“
-// (TRUST_PROXY = 127.0.0.1).
+// zurück – Vertrag „Mandanten“ v2, Gateway-Punkt 9: eine Anbindung gilt für alle Netze). Die Uhr ist eingespeist;
+// Besucher-Adressen kommen per X-Real-IP vom „Router“ (TRUST_PROXY = 127.0.0.1).
 
 const { test, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
@@ -18,7 +18,7 @@ const { createAnalytics } = require('../analytics.js');
 const SITE = path.resolve(__dirname, '..');
 const START = Date.UTC(2026, 9, 22, 8, 0, 0); // 08:00 UTC – Stunden davor und danach bleiben am selben Tag
 const HOUR = 3600_000;
-const LINK = 'meshup://bridge?k=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&s=BBBBBBBBBBBBBBBBBBBBBB&a=mesh-node1.3xd.eu%3A47480&n=WhatsApp-Bridge&v=1';
+const LINK = 'meshup://bridge?k=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&s=BBBBBBBBBBBBBBBBBBBBBB&a=mesh-node1.3xd.eu%3A47480&n=MeshUp-Bridge&v=1';
 
 let dir;
 let sockPath;
@@ -98,7 +98,7 @@ function request(port, method, rawPath, { headers = {}, body, chunked = false } 
 }
 
 /** POST /api/bridge/reserve wie aus der Seite: same-origin, JSON, Einwilligung. */
-function reserve(site, { ip = '203.0.113.7', body = { bridge: 'main', consent: true }, headers = {} } = {}) {
+function reserve(site, { ip = '203.0.113.7', body = { consent: true }, headers = {} } = {}) {
   return request(site.port, 'POST', '/api/bridge/reserve', {
     headers: {
       'Content-Type': 'application/json',
@@ -118,13 +118,19 @@ function capacity(site, headers = { 'Sec-Fetch-Site': 'same-origin' }) {
 const CAPACITY = {
   ok: true,
   open: true,
-  bridges: [{ bridge: 'main', network: 'whatsapp', name: 'WhatsApp', free: 7, max: 10, id: 'geheim', token: 'geheim' }],
+  free: 12,
+  max: 15,
+  networks: [
+    { network: 'whatsapp', name: 'WhatsApp', free: 5, max: 5, bridge: 'main', socket: '/run/geheim.sock' },
+    { network: 'signal', name: 'Signal', free: 0, max: 5, token: 'geheim' },
+  ],
+  tenants: [{ id: 'geheim' }],
   secret: 'nicht weitergeben',
 };
 
 function okGateway(req) {
   if (req.cmd === 'capacity') return CAPACITY;
-  if (req.cmd === 'reserve') return { ok: true, link: LINK, expiresAt: clock + 30 * 60_000, name: 'WhatsApp-Bridge', id: '0123456789abcdef', token: 'x' };
+  if (req.cmd === 'reserve') return { ok: true, link: LINK, expiresAt: clock + 30 * 60_000, name: 'MeshUp-Bridge', id: '0123456789abcdef', token: 'x' };
   return { ok: false, error: 'unknown' };
 }
 
@@ -155,10 +161,19 @@ after(async () => {
   if (site) await site.close();
 });
 
-test('capacity: eine JSON-Zeile ans Gateway, nur bekannte Felder zurück, no-store, noindex, CSP', async () => {
+test('capacity: eine JSON-Zeile ans Gateway, freie Plätze und alle Netze, nur bekannte Felder zurück, no-store, noindex, CSP', async () => {
   const r = await capacity(site);
   assert.equal(r.status, 200);
-  assert.deepEqual(r.json, { ok: true, open: true, bridges: [{ bridge: 'main', network: 'whatsapp', name: 'WhatsApp', free: 7, max: 10 }] });
+  assert.deepEqual(r.json, {
+    ok: true,
+    open: true,
+    free: 12,
+    max: 15,
+    networks: [
+      { network: 'whatsapp', name: 'WhatsApp', free: 5, max: 5 },
+      { network: 'signal', name: 'Signal', free: 0, max: 5 },
+    ],
+  });
   assert.equal(received.length, 1);
   assert.equal(received[0].line, '{"cmd":"capacity"}');
   assert.equal(r.headers['content-type'], 'application/json; charset=utf-8');
@@ -166,7 +181,7 @@ test('capacity: eine JSON-Zeile ans Gateway, nur bekannte Felder zurück, no-sto
   assert.equal(r.headers['x-robots-tag'], 'noindex, nofollow');
   assert.match(r.headers['content-security-policy'], /default-src 'none'/);
   assert.equal(r.headers['x-content-type-options'], 'nosniff');
-  assert.doesNotMatch(r.text, /geheim|nicht weitergeben/);
+  assert.doesNotMatch(r.text, /geheim|nicht weitergeben|"bridge"|tenants/);
 });
 
 test('capacity: 5 s zwischengespeichert, direkt aufgerufen erlaubt, fremde Seiten nicht', async () => {
@@ -193,10 +208,10 @@ test('reserve: Link, Ablauf und Restzeit; keine IDs oder Token an die Seite', as
   assert.equal(r.json.link, LINK);
   assert.equal(r.json.expiresAt, START + 30 * 60_000);
   assert.equal(r.json.expiresIn, 30 * 60_000);
-  assert.equal(r.json.name, 'WhatsApp-Bridge');
+  assert.equal(r.json.name, 'MeshUp-Bridge');
   assert.deepEqual(Object.keys(r.json).sort(), ['expiresAt', 'expiresIn', 'link', 'name', 'ok']);
   assert.equal(received.length, 1);
-  assert.equal(received[0].line, '{"cmd":"reserve","bridge":"main"}');
+  assert.equal(received[0].line, '{"cmd":"reserve"}', 'ohne Bridge – eine Anbindung gilt für alle Netze');
   assert.equal(r.headers['cache-control'], 'no-store');
   assert.equal(r.headers['x-robots-tag'], 'noindex, nofollow');
   assert.doesNotMatch(r.text, /0123456789abcdef|"token"|"id"/);
@@ -235,53 +250,61 @@ test('reserve: nur von der eigenen Seite (Origin bzw. Sec-Fetch-Site)', async ()
   for (const headers of cases) {
     const clean = Object.fromEntries(Object.entries(headers).filter(([, v]) => v !== ''));
     const h = { 'Content-Type': 'application/json', 'X-Real-IP': '203.0.113.20', ...clean };
-    const r = await request(site.port, 'POST', '/api/bridge/reserve', { headers: h, body: '{"bridge":"main","consent":true}' });
+    const r = await request(site.port, 'POST', '/api/bridge/reserve', { headers: h, body: '{"consent":true}' });
     assert.equal(r.status, 403, JSON.stringify(headers));
     assert.equal(r.json.error, 'origin');
   }
   // Schreibt der Router den Host um, gilt X-Forwarded-Host – aber nur vom vertrauten Proxy (hier 127.0.0.1).
   const proxied = await request(site.port, 'POST', '/api/bridge/reserve', {
     headers: { 'Content-Type': 'application/json', Origin: 'https://meshup.3xd.eu', 'Sec-Fetch-Site': 'same-origin', 'X-Forwarded-Host': 'meshup.3xd.eu', 'X-Real-IP': '203.0.113.22' },
-    body: '{"bridge":"main","consent":true}',
+    body: '{"consent":true}',
   });
   assert.equal(proxied.status, 200);
   const spoofed = await request(site.port, 'POST', '/api/bridge/reserve', {
     headers: { 'Content-Type': 'application/json', Origin: 'https://example.org', 'Sec-Fetch-Site': 'same-origin', 'X-Forwarded-Host': 'meshup.3xd.eu', 'X-Real-IP': '203.0.113.23' },
-    body: '{"bridge":"main","consent":true}',
+    body: '{"consent":true}',
   });
   assert.equal(spoofed.status, 403);
   // Ältere Browser: nur Origin, passend → erlaubt.
   const legacy = await request(site.port, 'POST', '/api/bridge/reserve', {
     headers: { 'Content-Type': 'application/json', Origin: `http://127.0.0.1:${site.port}`, 'X-Real-IP': '203.0.113.21' },
-    body: '{"bridge":"main","consent":true}',
+    body: '{"consent":true}',
   });
   assert.equal(legacy.status, 200);
   assert.equal(received.length, 2, 'nur die erlaubten Aufrufe erreichen das Gateway');
 });
 
-test('reserve: Einwilligung Pflicht, Bridge-Name geprüft, JSON und Content-Type', async () => {
-  for (const body of [{ bridge: 'main' }, { bridge: 'main', consent: 'true' }, { bridge: 'main', consent: 1 }, { bridge: 'main', consent: false }]) {
+test('reserve: Einwilligung Pflicht, JSON und Content-Type', async () => {
+  for (const body of [{}, { bridge: 'main' }, { consent: 'true' }, { consent: 1 }, { consent: false }, { consent: null }]) {
     const r = await reserve(site, { body });
     assert.equal(r.status, 400, JSON.stringify(body));
     assert.equal(r.json.error, 'consent');
   }
-  for (const bridge of ['', 'Main', '../x', 'a'.repeat(33), 7]) {
-    const r = await reserve(site, { body: { bridge, consent: true } });
-    assert.equal(r.status, 400, String(bridge));
-    assert.equal(r.json.error, 'bridge');
-  }
-  const bad = await reserve(site, { body: '{"bridge":' });
+  const bad = await reserve(site, { body: '{"consent":' });
   assert.equal(bad.status, 400);
   assert.equal(bad.json.error, 'json');
   const arr = await reserve(site, { body: '[true]' });
   assert.equal(arr.status, 400);
-  const form = await reserve(site, { headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'bridge=main&consent=true' });
+  const nul = await reserve(site, { body: 'null' });
+  assert.equal(nul.status, 400);
+  assert.equal(nul.json.error, 'json');
+  const form = await reserve(site, { headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'consent=true' });
   assert.equal(form.status, 415);
   assert.equal(received.length, 0, 'nichts davon erreicht das Gateway');
 });
 
+test('reserve: ein Feld „bridge“ (Seite v1) wird ignoriert, auch wenn es kein gültiger Name ist', async () => {
+  let i = 0;
+  for (const bridge of ['main', '', 'Main', '../x', 'a'.repeat(33), 7, null, { x: 1 }]) {
+    const r = await reserve(site, { ip: `198.51.100.${++i}`, body: { bridge, consent: true } });
+    assert.equal(r.status, 200, JSON.stringify(bridge));
+  }
+  assert.ok(received.length > 0);
+  for (const x of received) assert.equal(x.line, '{"cmd":"reserve"}');
+});
+
 test('reserve: Rumpf über 1 KiB → 413 (mit und ohne Content-Length)', async () => {
-  const big = JSON.stringify({ bridge: 'main', consent: true, pad: 'x'.repeat(1100) });
+  const big = JSON.stringify({ consent: true, pad: 'x'.repeat(1100) });
   const r = await reserve(site, { body: big });
   assert.equal(r.status, 413);
   assert.equal(r.json.error, 'size');
@@ -291,7 +314,7 @@ test('reserve: Rumpf über 1 KiB → 413 (mit und ohne Content-Length)', async (
     chunked: true,
   });
   assert.equal(chunked.status, 413);
-  const fits = await reserve(site, { body: JSON.stringify({ bridge: 'main', consent: true, pad: 'x'.repeat(900) }) });
+  const fits = await reserve(site, { body: JSON.stringify({ consent: true, pad: 'x'.repeat(900) }) });
   assert.equal(fits.status, 200);
   assert.equal(received.length, 1);
 });
@@ -436,21 +459,59 @@ test('unpassende Antworten des Gateways werden nicht durchgereicht', async () =>
     assert.equal(r.status, 502, JSON.stringify(reply).slice(0, 60));
     assert.equal(r.json.error, 'error');
   }
-  gateway = () => ({ ok: true, bridges: 'nein' });
-  clock += 6000;
-  assert.equal((await capacity(site)).status, 502);
-  assert.deepEqual(cleanCapacity({ ok: true, bridges: [{ bridge: 'Böse', free: 1, max: 1 }, { bridge: 'b', free: -1, max: 'x' }] }), {
-    ok: true,
-    open: true,
-    bridges: [{ bridge: 'b', network: '', name: 'b', free: 0, max: 0 }],
-  });
+  for (const reply of [{ ok: true, networks: 'nein' }, { ok: true, free: 3, max: 5 }, { ok: true, open: true, bridges: [{ bridge: 'main', network: 'whatsapp', free: 1, max: 1 }] }, { ok: false, error: 'closed' }]) {
+    gateway = () => reply;
+    clock += 6000;
+    assert.equal((await capacity(site)).status, 502, JSON.stringify(reply).slice(0, 60));
+  }
+});
+
+test('cleanCapacity: Netze geprüft, zusammengefasst und begrenzt; frei nie mehr als insgesamt', () => {
+  assert.equal(cleanCapacity(null), null);
+  assert.equal(cleanCapacity({ ok: true }), null, 'ohne networks (Gateway v1 schickte bridges)');
+  assert.deepEqual(
+    cleanCapacity({
+      ok: true,
+      open: false,
+      free: 20,
+      max: 15,
+      networks: [
+        { network: 'Böse', free: 1, max: 1 },
+        { network: '../x', free: 1, max: 1 },
+        { network: 7, free: 1, max: 1 },
+        null,
+        { network: ' WhatsApp ', name: 'WhatsApp\u0007', free: 3, max: 5 },
+        { network: 'whatsapp', name: 'WhatsApp 2', free: 2, max: 5 },
+        { network: 'signal', free: -1, max: 'x' },
+        { network: 'matrix', name: 'Matrix', free: 9, max: 4 },
+        { network: 'steam', name: 'Steam', free: 2 },
+      ],
+    }),
+    {
+      ok: true,
+      open: false,
+      free: 15,
+      max: 15,
+      networks: [
+        { network: 'whatsapp', name: 'WhatsApp', free: 5, max: 10 },
+        { network: 'signal', name: 'signal', free: 0, max: 0 },
+        { network: 'matrix', name: 'Matrix', free: 4, max: 4 },
+        { network: 'steam', name: 'Steam', free: 2, max: 0 },
+      ],
+    },
+  );
+  // Ohne Zahlen: 0 freie Plätze (die Seite bietet dann nichts an).
+  assert.deepEqual(cleanCapacity({ ok: true, networks: [] }), { ok: true, open: true, free: 0, max: 0, networks: [] });
+  // Höchstens 32 Netze.
+  const many = Array.from({ length: 50 }, (_, i) => ({ network: `n${i}`, free: 1, max: 1 }));
+  assert.equal(cleanCapacity({ ok: true, free: 1, max: 1, networks: many }).networks.length, 32);
 });
 
 test('keine IP-Adresse im Protokoll', async () => {
   gateway = okGateway;
   await reserve(site, { ip: '203.0.113.99' });
   await reserve(site, { ip: '2001:db8:abcd:12::77' });
-  await reserve(site, { ip: '203.0.113.99', body: { bridge: 'main' } });
+  await reserve(site, { ip: '203.0.113.99', body: {} });
   await site.close();
   site = await startSite({ socketPath: path.join(dir, 'fehlt.sock') });
   await reserve(site, { ip: '203.0.113.99' });
@@ -515,6 +576,24 @@ test('Seite /bridge: noindex, nicht in der Sitemap, nicht von den Startseiten ve
   assert.match(read('en/privacy.html'), /id="bridge"/);
 });
 
+test('Seite /bridge v2: keine Netzauswahl; jedes Element, das bridge.js sucht, gibt es in beiden Sprachen', () => {
+  const read = (rel) => fs.readFileSync(path.join(SITE, rel), 'utf8');
+  const js = read('assets/js/bridge.js');
+  const ids = [...js.matchAll(/\$\('([a-z-]+)'\)/g)].map((m) => m[1]);
+  assert.ok(ids.includes('bridge-offer') && ids.includes('bridge-list') && ids.includes('bridge-free-count'), ids.join(', '));
+  for (const rel of ['bridge.html', 'en/bridge.html']) {
+    const html = read(rel);
+    for (const id of ids) assert.match(html, new RegExp(`id="${id}"`), `${rel}: #${id} fehlt`);
+    assert.match(html, /<ul class="net-chips" id="bridge-list"/, rel);
+    assert.doesNotMatch(html, /type="radio"|<fieldset|name="bridge"/, `${rel}: keine Netzauswahl mehr`);
+    // Frist: innerhalb von 6 Stunden bei mindestens einem Netz anmelden.
+    assert.match(html, rel.startsWith('en') ? /at least one[^<]*6&nbsp;hours|6&nbsp;hours[^<]*at least one/ : /6&nbsp;Stunden bei mindestens einem/, rel);
+  }
+  // Die Seite schickt nur die Einwilligung, kein Netz und keine Bridge.
+  assert.match(js, /JSON\.stringify\(\{ consent: true \}\)/);
+  assert.doesNotMatch(js, /bridge: /);
+});
+
 test('provisionCall: Antwort in Stücken, zu große Antwort, Zeitlimit', async () => {
   const file = path.join(dir, 'roh.sock');
   let mode = 'split';
@@ -546,7 +625,7 @@ test('X-Forwarded-Host gilt nur vom vertrauten Proxy', async () => {
   site = await startSite({ socketPath: sockPath, trustProxy: '10.0.254.254' });
   const r = await request(site.port, 'POST', '/api/bridge/reserve', {
     headers: { 'Content-Type': 'application/json', Origin: 'https://meshup.3xd.eu', 'Sec-Fetch-Site': 'same-origin', 'X-Forwarded-Host': 'meshup.3xd.eu' },
-    body: '{"bridge":"main","consent":true}',
+    body: '{"consent":true}',
   });
   assert.equal(r.status, 403);
   assert.equal(received.length, 0);
@@ -562,23 +641,26 @@ test('sameOrigin: Host muss zur Origin passen', () => {
   assert.equal(sameOrigin(req({ host: 'meshup.3xd.eu' }), false), true);
 });
 
-test('Statistik: Anbindung geholt bzw. keine Plätze frei als Ereignis je Netz, mit den Regeln der Seitenaufrufe', async () => {
+test('Statistik: „Anbindung geholt“ bzw. „Keine Plätze frei“ als Ereignis ohne Netz, mit den Regeln der Seitenaufrufe', async () => {
   const sent = [];
   const analytics = createAnalytics({ env: { ANALYTICS_TOKEN: 't'.repeat(40), ANALYTICS_HOSTS: 'meshup.3xd.eu', TRUST_PROXY: '127.0.0.1' }, send: (endpoint, params) => sent.push(params), log: () => {} });
   await site.close();
   site = await startSite({ socketPath: sockPath }, { analytics });
   const headers = { Host: 'meshup.3xd.eu', Origin: 'https://meshup.3xd.eu', 'User-Agent': 'Mozilla/5.0 Test' };
   await capacity(site, { ...headers, 'X-Real-IP': '203.0.113.9' });
-  assert.equal((await reserve(site, { headers })).status, 200);
+  // Ein altes Feld „bridge“ ändert nichts: kein Netz im Ereignis.
+  assert.equal((await reserve(site, { headers, body: { bridge: 'main', consent: true } })).status, 200);
   gateway = (req) => (req.cmd === 'reserve' ? { ok: false, error: 'full' } : okGateway(req));
   assert.equal((await reserve(site, { ip: '203.0.113.8', headers })).status, 409);
-  // Do Not Track: nichts melden; andere Fehler (Einwilligung) auch nicht.
+  // Do Not Track: nichts melden; andere Fehler (Einwilligung, Gateway geschlossen) auch nicht.
   await reserve(site, { ip: '203.0.113.10', headers: { ...headers, DNT: '1' } });
-  await reserve(site, { ip: '203.0.113.11', headers, body: { bridge: 'main' } });
+  await reserve(site, { ip: '203.0.113.11', headers, body: {} });
+  gateway = (req) => (req.cmd === 'reserve' ? { ok: false, error: 'closed' } : okGateway(req));
+  assert.equal((await reserve(site, { ip: '203.0.113.12', headers })).status, 503);
   const events = sent.filter((p) => p.get('e_c'));
   assert.deepEqual(events.map((p) => [p.get('e_c'), p.get('e_a'), p.get('e_n'), p.get('url'), p.get('cip')]), [
-    ['Bridge', 'Anbindung geholt', 'WhatsApp', 'https://meshup.3xd.eu/bridge', '203.0.113.7'],
-    ['Bridge', 'Keine Plätze frei', 'WhatsApp', 'https://meshup.3xd.eu/bridge', '203.0.113.8'],
+    ['Bridge', 'Anbindung geholt', null, 'https://meshup.3xd.eu/bridge', '203.0.113.7'],
+    ['Bridge', 'Keine Plätze frei', null, 'https://meshup.3xd.eu/bridge', '203.0.113.8'],
   ]);
   assert.ok(events.every((p) => !p.get('action_name')), 'Ereignisse sind keine Seitenaufrufe');
 });
