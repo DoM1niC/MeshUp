@@ -315,13 +315,16 @@ class Relay extends EventEmitter {
    *   im Speicher); now: Uhr für Verzeichnis und Kontingente (Tests); waker: Weckrufe im Auftrag von
    *   Teilnehmern (Browser, siehe wake.js) – ohne: keine; meter: öffentliche Statistik (stats.js) – bekommt
    *   nur Ereignisse und Zahlen, keine Adressen; mailbox: Postfach anbieten (mailbox.js, Standard aus) – dir: Ordner
-   *   dafür (sonst nur im Speicher), limits: Grenzen.
+   *   dafür (sonst nur im Speicher), limits: Grenzen. exemptAddresses: Adressen (IPv6 je /64), für die die Grenze offener
+   *   Tunnel-Token je Adresse (pendingPerIp) nicht gilt – etwa ein Bridge-Gateway mit Mandanten, dessen Instanzen alle
+   *   von derselben Adresse kommen (--exempt-addresses; Standard keine). Grenzen je Verbindung bzw. Schlüssel bleiben.
    */
-  constructor({ identity, name = 'mesh-node', limits = {}, log = () => {}, directory = true, directoryFile = null, now = () => Date.now(), waker = null, meter = null, mailbox = false }) {
+  constructor({ identity, name = 'mesh-node', limits = {}, log = () => {}, directory = true, directoryFile = null, now = () => Date.now(), waker = null, meter = null, mailbox = false, exemptAddresses = [] }) {
     super();
     this.identity = identity;
     this.name = name;
     this.limits = { ...DEFAULT_LIMITS, ...limits };
+    this.exempt = new Set(exemptAddresses.map((a) => addressBucket(String(a).trim())).filter((a) => a !== 'unbekannt'));
     this.log = log;
     this.clients = new Map(); // Schlüssel → Client
     this.pending = new Map(); // Token → {expires, sockets: [], a, b, address, ref, askedAt, gated, accepted, gateTimer}
@@ -545,7 +548,7 @@ class Relay extends EventEmitter {
           !client.allowConnect() ||
           client.tunnels >= this.limits.maxTunnelsPerClient ||
           target.tunnels >= this.limits.maxTunnelsPerClient ||
-          (this.pendingByIp.get(client.address) || 0) >= this.limits.pendingPerIp
+          (!this.exempt.has(client.address) && (this.pendingByIp.get(client.address) || 0) >= this.limits.pendingPerIp)
         ) {
           this.unavailable(client, ref, askedAt);
           break;

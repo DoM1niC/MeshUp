@@ -121,7 +121,9 @@ class FcmGateway {
    * @param {{credentialsFile?: string|null, credentials?: string|null, fetch?: typeof fetch, now?: () => number,
    *          log?: (msg: string) => void, limits?: object, fcmBase?: string, responseWaitMs?: number}} options
    *   credentialsFile: Pfad zur Dienstkonto-JSON (fehlt sie, antwortet der Endpunkt 503); credentials: dieselbe
-   *   JSON als Text (Tests); fcmBase: Adresse der FCM-API (Tests).
+   *   JSON als Text (Tests); fcmBase: Adresse der FCM-API (Tests). exemptAddresses: Absenderadressen (IPv6 je /64), für die
+   *   die Grenze je Adresse (perIp) nicht gilt – etwa ein Bridge-Gateway mit Mandanten (--exempt-addresses; Standard keine).
+   *   Die Grenzen je Token und insgesamt bleiben.
    */
   constructor({
     credentialsFile = null,
@@ -133,6 +135,7 @@ class FcmGateway {
     fcmBase = FCM_BASE,
     responseWaitMs = RESPONSE_WAIT_MS,
     trustedProxies = [],
+    exemptAddresses = [],
   } = {}) {
     this.credentialsFile = credentialsFile;
     this.credentialsText = credentials;
@@ -144,6 +147,7 @@ class FcmGateway {
     this.responseWaitMs = responseWaitMs;
     // Außer localhost: Adressen, deren X-Real-IP gilt (--trusted-proxies, Caddy auf einem anderen Rechner).
     this.trustedProxies = [...trustedProxies];
+    this.exempt = new Set(exemptAddresses.map((a) => addressBucket(String(a).trim())).filter((a) => a !== 'unbekannt'));
     this.account = null;
     this.loadedAt = -Infinity;
     this.missingLogged = false;
@@ -340,8 +344,10 @@ class FcmGateway {
    */
   async wake(rawToken, { ttl = MAX_TTL_S, priority = 'HIGH', client = 'unbekannt' } = {}) {
     const now = this.now();
-    if (this.perIp.available(client) <= 0) return this.limited(this.perIp.retryAfter(client));
-    this.perIp.consume(client, 1);
+    if (!this.exempt.has(client)) {
+      if (this.perIp.available(client) <= 0) return this.limited(this.perIp.retryAfter(client));
+      this.perIp.consume(client, 1);
+    }
     if (typeof rawToken !== 'string' || !TOKEN_PATTERN.test(rawToken)) {
       this.counts.invalid += 1;
       return { status: 404 };

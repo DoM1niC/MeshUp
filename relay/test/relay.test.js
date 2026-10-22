@@ -256,6 +256,31 @@ test('Offene Tunnel-Token je Adresse begrenzt (pendingPerIp)', async (t) => {
   assert.equal((await ca.next('ready')).ref, 10);
 });
 
+test('--exempt-addresses: offene Tunnel-Token ohne Grenze je Adresse für ausgenommene Absender (Mandanten-Gateway)', async (t) => {
+  const relay = new Relay({ identity: KeyPair.generate(), name: 'test-node', limits: { pendingPerIp: 1 }, exemptAddresses: ['127.0.0.1'] });
+  const port = await relay.listen(0, '127.0.0.1');
+  t.after(() => relay.close());
+  const a = KeyPair.generate();
+  const b = KeyPair.generate();
+  const ca = await RelayClient.connect({ host: '127.0.0.1', port, identity: a });
+  const cb = await RelayClient.connect({ host: '127.0.0.1', port, identity: b });
+  t.after(() => {
+    ca.close();
+    cb.close();
+  });
+  cb.send({ t: 'watch', keys: [] });
+  await cb.next('online');
+  for (let i = 0; i < 3; i++) {
+    ca.send({ t: 'connect', key: hex(b), ref: i });
+    assert.equal((await ca.next('ready')).ref, i, `Token ${i} trotz pendingPerIp 1`);
+  }
+  assert.equal(relay.pendingByIp.get('127.0.0.1'), 3);
+  // Ohne Ausnahme: wie bisher begrenzt (Standard: keine Ausnahmen).
+  const plain = new Relay({ identity: KeyPair.generate() });
+  assert.equal(plain.exempt.size, 0);
+  plain.close();
+});
+
 test('RelayClient.connect gibt nach der Frist auf, wenn der Node nicht antwortet', async (t) => {
   const net = require('node:net');
   const sockets = [];

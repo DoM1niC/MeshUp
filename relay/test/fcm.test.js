@@ -274,6 +274,22 @@ test('Begrenzung je Adresse: hinter Caddy zählt X-Real-IP bzw. X-Forwarded-For'
   assert.equal((await post(`${TOKEN}6`, a)).status, 200);
 });
 
+test('--exempt-addresses: ausgenommene Absender (Bridge-Gateway mit Mandanten) ohne Grenze je Adresse, andere wie immer', async (t) => {
+  const now = clock();
+  const google = await fakeGoogle(t);
+  const { post } = await gateway(t, google, { now, limits: { perIp: 1 }, exemptAddresses: ['10.0.0.8', '2001:db8:5::1'] });
+  const gw = { 'X-Real-IP': '10.0.0.8' };
+  for (let i = 0; i < 4; i++) assert.equal((await post(`${TOKEN}g${i}`, gw)).status, 200, `Gateway ${i}`);
+  // IPv6: das ganze /64 ist ausgenommen.
+  for (let i = 0; i < 2; i++) assert.equal((await post(`${TOKEN}v${i}`, { 'X-Real-IP': `2001:db8:5:0:${i + 1}::7` })).status, 200);
+  // Alle anderen: Grenze wie bisher.
+  const other = { 'X-Real-IP': '203.0.113.7' };
+  assert.equal((await post(`${TOKEN}o1`, other)).status, 200);
+  assert.equal((await post(`${TOKEN}o2`, other)).status, 429);
+  // Je Token gilt weiter (hier: eben erst geweckt – kein zweiter, aber kein 429 wegen der Adresse).
+  assert.equal(google.calls.send.length, 7);
+});
+
 test('Gesamtbegrenzung schont das Kontingent bei Google', async (t) => {
   const google = await fakeGoogle(t);
   const { post } = await gateway(t, google, { limits: { total: 2 } });
