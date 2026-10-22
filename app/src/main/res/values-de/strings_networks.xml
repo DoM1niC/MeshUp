@@ -32,7 +32,7 @@
     <string name="net_pair_cancel">Kopplung verwerfen</string>
     <string name="net_unpair">Kopplung aufheben</string>
     <string name="net_unpair_title">Kopplung mit „%1$s“ aufheben?</string>
-    <string name="net_unpair_text">Die Bridge nimmt danach nichts mehr von dir an. Die Chats dieser Bridge verschwinden von diesem Gerät; im Netz selbst ändert sich nichts.</string>
+    <string name="net_unpair_text">Die Bridge nimmt danach nichts mehr von dir an. Die Chats dieser Bridge verschwinden von diesem Gerät; im Netz selbst ändert sich nichts. Ist es ein Platz an der Bridge eines Betreibers (etwa über meshup.3xd.eu/bridge), wird er gelöscht und beim Netz abgemeldet.</string>
     <string name="net_unpaired">Kopplung aufgehoben</string>
 
     <!-- Stand der Bridge -->

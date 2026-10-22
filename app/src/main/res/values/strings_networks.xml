@@ -32,7 +32,7 @@
     <string name="net_pair_cancel">Discard pairing</string>
     <string name="net_unpair">Unpair</string>
     <string name="net_unpair_title">Unpair “%1$s”?</string>
-    <string name="net_unpair_text">The bridge will stop accepting anything from you. Its chats disappear from this device; nothing changes in the network itself.</string>
+    <string name="net_unpair_text">The bridge will stop accepting anything from you. Its chats disappear from this device; nothing changes in the network itself. If it is a slot on an operator’s bridge (e.g. from meshup.3xd.eu/bridge), the slot is deleted and logged out of the network.</string>
     <string name="net_unpaired">Unpaired</string>
 
     <!-- Bridge state -->
