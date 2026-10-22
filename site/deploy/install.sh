@@ -103,6 +103,9 @@ messenger)
 	set +f
 
 	say "Dienst $UNIT"
+	# SupplementaryGroups=meshup-provision (Seite /bridge, provision-Socket des Gateways): Ohne die Gruppe startete der
+	# Dienst nicht – also anlegen, falls das Gateway sie noch nicht angelegt hat (idempotent).
+	ssh "$HOST" 'getent group meshup-provision >/dev/null || groupadd --system meshup-provision'
 	scp -q deploy/meshup-site.service "$HOST:/etc/systemd/system/$UNIT"
 	ssh "$HOST" "systemctl daemon-reload && systemctl enable '$UNIT' >/dev/null 2>&1 && systemctl restart '$UNIT'"
 	ok "installiert und (neu) gestartet"

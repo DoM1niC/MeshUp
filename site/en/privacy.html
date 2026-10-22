@@ -15,7 +15,7 @@
 <link rel="icon" href="../favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="../apple-touch-icon.png">
 <script id="theme-init">try{var t=localStorage.getItem('meshup-theme');if(t==='dark'||t==='light')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
-<link rel="stylesheet" href="../assets/css/site.css?v=8b97d738ce">
+<link rel="stylesheet" href="../assets/css/site.css?v=9641aed565">
 <script src="../assets/js/site.js?v=16a4086200" defer></script>
 </head>
 <body>
@@ -40,7 +40,7 @@
   <h1>Privacy policy</h1>
   <p class="muted">Last updated: October 2026. This English version is provided for convenience; in case of doubt, the German <a href="../datenschutz.html" hreflang="de">Datenschutzerklärung</a> prevails.</p>
 
-  <p>This privacy policy explains which personal data is processed when you visit the website meshup.3xd.eu and when you use MeshUp, for what purpose and on what legal basis. It covers the website, the MeshUp app for Android, MeshUp Desktop for Linux, Windows and macOS, and the services the controller runs for them: the mesh node mesh-node1.3xd.eu, the push server push-gateway.messenger.3dns.eu and the downloads on git.3dns.eu. Terms such as “personal data” and “processing” are used as defined in Art.&nbsp;4 of the General Data Protection Regulation (GDPR).</p>
+  <p>This privacy policy explains which personal data is processed when you visit the website meshup.3xd.eu and when you use MeshUp, for what purpose and on what legal basis. It covers the website, the MeshUp app for Android, MeshUp Desktop for Linux, Windows and macOS, and the services the controller runs for them: the mesh node mesh-node1.3xd.eu, the push server push-gateway.messenger.3dns.eu, the downloads on git.3dns.eu and – as a beta – the bridges that connect MeshUp to other messengers. Terms such as “personal data” and “processing” are used as defined in Art.&nbsp;4 of the General Data Protection Regulation (GDPR).</p>
 
   <nav class="legal-toc" aria-label="Contents">
     <p class="legal-toc-title">Contents</p>
@@ -79,6 +79,7 @@
     <li>Push wake-ups contain neither content nor sender. MeshUp only uses Google’s Firebase Cloud Messaging if you explicitly consent.</li>
     <li>The app loads map tiles from OpenStreetMap, and link previews are loaded by the sender’s device. Both can be switched off.</li>
     <li>MeshUp contains no ads and no analytics or tracking libraries, and it works without Google services.</li>
+    <li>Exception, bridges (beta): if you get a slot on one of the controller’s bridges via meshup.3xd.eu/bridge, for example to use WhatsApp in MeshUp, that bridge decrypts the messages of the respective network on the controller’s server. What is processed and when it is deleted is described in section&nbsp;4.18.</li>
   </ul>
 
   <h2 id="website">3. The website meshup.3xd.eu</h2>
@@ -102,7 +103,7 @@
   <p>The legal basis is Art.&nbsp;6(1)(f) GDPR; the legitimate interest is to evaluate the use of the website statistically in order to improve its content and technology. You may object at any time (section&nbsp;8), most easily by enabling “Do Not Track” or “Global Privacy Control” in your browser.</p>
 
   <h3>3.5 No cookies, no third-party content</h3>
-  <p>This website sets no cookies, uses no third-party advertising or tracking services and embeds no third-party content – no external fonts, maps, videos or content delivery networks. Images, styles and scripts come from this domain, and text is set in your device’s own fonts. The pages instruct your browser not to send a referrer when you follow a link. There are no forms, no comments and no user accounts.</p>
+  <p>This website sets no cookies, uses no third-party advertising or tracking services and embeds no third-party content – no external fonts, maps, videos or content delivery networks. Images, styles and scripts come from this domain, and text is set in your device’s own fonts. The pages instruct your browser not to send a referrer when you follow a link. There are no comments and no user accounts; the only form is the request for a bridge connection (section&nbsp;3.8).</p>
 
   <h3>3.6 Storage in your browser</h3>
   <p>If you use the switch in the header to change between light and dark theme and your choice differs from your device’s system theme, your browser stores it locally (localStorage, entry <code>meshup-theme</code> with the value “light” or “dark”). The entry never leaves your device and is not transmitted to the server. If you switch back to your system theme, the page removes the entry itself; you can also delete it at any time by clearing the site data in your browser. The legal basis is § 25(2) no. 2 of the German Telecommunications Digital Services Data Protection Act (TDDDG), as the storage is strictly necessary for the function you explicitly requested.</p>
@@ -110,6 +111,12 @@
   <h3>3.7 Links to git.3dns.eu and other websites</h3>
   <p>Download and source code links lead to git.3dns.eu. This service is also run by the controller himself (3DNS). Your browser only connects to that server once you follow such a link; as with any website visit, your IP address, the time, the requested file and details about your browser are necessarily transmitted. The legal basis is Art.&nbsp;6(1)(f) GDPR; the legitimate interest is to provide downloads and source code.</p>
   <p>Other links, for example to the licence or to the supervisory authority, lead to third-party sites. No data is transmitted to their providers unless you click such a link; after that, their own privacy policies apply.</p>
+
+  <h3 id="bridge-request">3.8 Requesting a bridge connection (meshup.3xd.eu/bridge)</h3>
+  <p>On the page meshup.3xd.eu/bridge you can request a slot on one of the controller’s bridges (section&nbsp;4.18). When it loads, the page asks the page server for which networks slots are free; apart from the page visit itself (section&nbsp;3.1), no data about you is processed for this.</p>
+  <p>If you choose “Get connection”, your browser sends the selected network and your confirmation that you have read the notes to the page server. The page server asks the controller’s gateway for a slot through an internal interface and returns the pairing link to your browser. The link contains the gateway’s key, a one-time secret, the address of the mesh node and the name of the bridge, and is valid for 30&nbsp;minutes for exactly one MeshUp account. The gateway creates an empty slot with an expiry time for this and stores only a checksum of the one-time secret. The gateway does not receive your IP address. Your browser stores nothing; once you close the page, the link is gone there.</p>
+  <p><strong>Protection against abuse:</strong> slots are limited. So that a few people cannot take them all, the page server derives a checksum (HMAC) from your IP address (for IPv6 only from the first 64&nbsp;bits) with a key that is created anew every day and is kept only in memory, and uses it to count requests (at most 2 per hour and 4 per day). Checksums, counters and key disappear when the day changes, at the latest after 24&nbsp;hours, and whenever the server restarts; after that the IP address can no longer be derived from them. The IP address itself is neither stored nor logged. As described in section&nbsp;3.2, the page server’s log only contains method, path, status, size and duration. Audience measurement (section&nbsp;3.4) records the visit to the page, but not the requests.</p>
+  <p>The legal basis for the request is Art.&nbsp;6(1)(b) GDPR, as it serves to provide the service you asked for; for the protection against abuse it is Art.&nbsp;6(1)(f) GDPR, the legitimate interest being to distribute the limited slots fairly and to protect the service from automated mass requests.</p>
 
   <h2 id="app">4. Privacy when using MeshUp</h2>
   <p>This part describes what happens to your data when you use the MeshUp app for Android and MeshUp Desktop, and which data the controller’s services receive in the process. It is based on the published <a href="https://git.3dns.eu/dom1nic/meshup">source code</a>. Wherever something can be switched off, we name the setting in the app.</p>
@@ -223,14 +230,33 @@
     <li><strong>With others:</strong> what you have sent is also stored on the recipients’ devices and is under their control. Devices carrying envelopes delete them after delivery, at the latest after 14&nbsp;days.</li>
     <li><strong>Directory:</strong> remove your number and email address in the app or switch off “Findable by number and email” before uninstalling MeshUp. Otherwise the entry remains until it expires, at most 30&nbsp;days after the last connection.</li>
     <li><strong>Computer:</strong> uninstall MeshUp Desktop and delete its data folder to remove the key, the pairing and the cache.</li>
+    <li><strong>The controller’s bridge:</strong> unpair under Settings &gt; Advanced &gt; Connected networks; the slot is then deleted with all its data and the bridge signs out of the network. Otherwise the periods in section&nbsp;4.18 apply.</li>
   </ul>
 
+  <h3 id="bridge">4.18 Bridges: WhatsApp and other networks in MeshUp (beta)</h3>
+  <p>A bridge connects MeshUp to another messenger network such as WhatsApp, Signal or Telegram, so that you can read and answer its chats in MeshUp. You can run a bridge of your own; then you are responsible for the processing yourself. Alternatively, you can use a slot on one of the controller’s bridges via the page meshup.3xd.eu/bridge (section&nbsp;3.8). This section describes that case. The offer is a free beta without any guarantee and may end at any time.</p>
+  <p><strong>How it works:</strong> your app pairs with a gateway of the controller that has a key of its own for every slot. Between your devices and the gateway, messages are end-to-end encrypted (Noise) and travel via the mesh node (section&nbsp;4.6). Gateway and bridge run on a server of the controller’s own. The bridge signs in to the respective network with your account like a linked device (for WhatsApp, much like WhatsApp Web) and decrypts the network’s messages to do so. <strong>The contents of your chats in that network are therefore unencrypted on the server while they are processed; the controller could technically read them.</strong> He does not. Message contents are not logged, and the bridge only keeps them until the gateway has taken them over, encrypted for your devices. Every slot has its own data, separate from the other slots, and its own process on the bridge.</p>
+  <p><strong>Stored per slot:</strong></p>
+  <ul>
+    <li>the session with the network, that is, the credentials of the linked device including the identifier of your account (for WhatsApp, your phone number),</li>
+    <li>your chats and groups with names and profile pictures, and contact details of the people you talk to as the network passes them to the bridge (names, phone numbers or identifiers),</li>
+    <li>identifiers and times of messages, so that replies, reactions and read receipts can be matched,</li>
+    <li>at the gateway: the pairing key, the list of your paired devices with their push addresses, a checksum of your MeshUp key (so that an account takes only one slot per bridge) and the times of the last activity for the periods below,</li>
+    <li>messages that cannot reach your devices right now, end-to-end encrypted in the gateway’s queue until a device picks them up, at most 14&nbsp;days,</li>
+    <li>photos, videos, voice messages and files as a cache for as long as they are needed; anything nobody has requested for 14&nbsp;days is deleted.</li>
+  </ul>
+  <p>The system logs of bridge and gateway (systemd journal) contain no message contents, but may contain technical identifiers, for example of chats, which for WhatsApp include the phone number. They serve troubleshooting and are deleted by the automatic rotation of the system log.</p>
+  <p><strong>Deletion:</strong> the controller deletes a requested but unpaired slot after 30&nbsp;minutes, a paired slot without a sign-in to the network after 6&nbsp;hours, 7&nbsp;days after signing out of the network, and when none of your devices has checked in for 30&nbsp;days (with a notice one week before). If you unpair in MeshUp (Settings &gt; Advanced &gt; Connected networks), the slot is deleted immediately. On deletion the bridge signs out of the network (the linked device disappears there) and all data of the slot is removed. What your devices have already received stays there.</p>
+  <p><strong>Recipients:</strong> the provider of the respective network, for example WhatsApp Ireland Limited, receives what it receives from any other linked device, but the server’s IP address instead of yours. It is responsible for this itself, and its privacy policy applies; data may also reach third countries such as the USA. The connection uses ways the provider does not officially intend; it may therefore block accounts.</p>
+  <p>The legal basis is Art.&nbsp;6(1)(b) GDPR, as the processing serves to provide the connection you requested. For the data of the people you talk to, the legal basis is Art.&nbsp;6(1)(f) GDPR; the legitimate interest is to enable your communication with them in MeshUp, as the network already does for linked devices.</p>
+
   <h2 id="recipients">5. Recipients and transfers to third countries</h2>
-  <p>The controller runs the website, the statistics service analytics.3dns.eu (3DNS Analytics), the mesh node mesh-node1.3xd.eu, the push server push-gateway.messenger.3dns.eu and git.3dns.eu himself. Beyond that, data only reaches others in the cases described:</p>
+  <p>The controller runs the website, the statistics service analytics.3dns.eu (3DNS Analytics), the mesh node mesh-node1.3xd.eu, the push server push-gateway.messenger.3dns.eu, git.3dns.eu and the bridges including their gateway himself. Beyond that, data only reaches others in the cases described:</p>
   <ul>
     <li>Google via Firebase Cloud Messaging, only with your consent; a transfer to the USA is possible (section&nbsp;4.8),</li>
     <li>the OpenStreetMap Foundation in the United Kingdom, directly from your device, when the app loads map tiles (section&nbsp;4.10),</li>
     <li>the website whose link you send, directly from your device, when the app creates a link preview (section&nbsp;4.11),</li>
+    <li>the provider of another messenger network, for example WhatsApp, if you use one of the controller’s bridges; a transfer to third countries is possible (section&nbsp;4.18),</li>
     <li>push servers, mesh nodes or cloud storage that you choose yourself; their operators are responsible for that processing.</li>
   </ul>
   <p>Messages and other content are only received by the people you communicate with.</p>

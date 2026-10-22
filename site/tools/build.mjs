@@ -41,8 +41,9 @@ const PAGES = [
   { file: 'index.html', lang: 'de', prefix: '' },
   { file: 'en/index.html', lang: 'en', prefix: '../' },
 ];
-// Seiten ohne Bildschirmfotos, nur ?v= für CSS/JS.
-const OTHER_PAGES = ['impressum.html', 'datenschutz.html', 'en/imprint.html', 'en/privacy.html', '404.html'];
+// Seiten ohne Bildschirmfotos, nur ?v= für CSS/JS. bridge.html: nicht verlinkte Seite für eine Anbindung an eine
+// MeshUp-Bridge (provision.js); ihr QR-Code kommt ungestempelt aus web/qrcode.js (MeshUp im Browser, eigener Build).
+const OTHER_PAGES = ['impressum.html', 'datenschutz.html', 'en/imprint.html', 'en/privacy.html', '404.html', 'bridge.html', 'en/bridge.html'];
 
 const NAME_RE = /^(android|desktop)-([a-z0-9]+)-(dark|light)-(de|en)\.webp$/;
 
@@ -319,13 +320,18 @@ function replaceSlot(html, name, content, page) {
   return html.replace(re, (_, a, b) => `${a}\n${content ? `${content}\n` : ''}${b}`);
 }
 
-/** ?v=<Prüfsumme> an site.css und site.js (relativ oder absolut referenziert). */
+/** ?v=<Prüfsumme> an site.css, site.js und bridge.js (relativ oder absolut referenziert). */
 function stampAssets(html) {
   const css = hashFile(join(ROOT, 'assets/css/site.css'));
   const js = hashFile(join(ROOT, 'assets/js/site.js'));
-  return html
+  let out = html
     .replace(/((?:href)="[^"]*?assets\/css\/site\.css)(?:\?v=[0-9a-f]+)?"/g, `$1?v=${css}"`)
     .replace(/((?:src)="[^"]*?assets\/js\/site\.js)(?:\?v=[0-9a-f]+)?"/g, `$1?v=${js}"`);
+  if (existsSync(join(ROOT, 'assets/js/bridge.js'))) {
+    const bridge = hashFile(join(ROOT, 'assets/js/bridge.js'));
+    out = out.replace(/((?:src)="[^"]*?assets\/js\/bridge\.js)(?:\?v=[0-9a-f]+)?"/g, `$1?v=${bridge}"`);
+  }
+  return out;
 }
 
 function buildPage(page, screens) {

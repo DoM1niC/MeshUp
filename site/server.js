@@ -5,6 +5,7 @@
 //   HOST=10.0.0.8 PORT=8095 node server.js      # so im Dienst (deploy/meshup-site.service)
 //   SITE_ROOT=/pfad node server.js              # andere Wurzel
 //   LOG_REQUESTS=0 node server.js               # keine Zeile je Aufruf
+//   BRIDGE_PROVISION=/run/…/provision.sock      # Seite /bridge: Anbindung an eine MeshUp-Bridge (provision.js)
 //
 // TLS und HSTS übernimmt der vorgeschaltete Caddy auf dem Router. Der Server protokolliert je Aufruf
 // nur Methode, Pfad (ohne Parameter), Status, Größe und Dauer – keine IP-Adresse, keinen User-Agent.
@@ -17,6 +18,7 @@ const zlib = require('node:zlib');
 const crypto = require('node:crypto');
 const { promisify } = require('node:util');
 const { createAnalytics } = require('./analytics');
+const { createBridgeApi } = require('./provision');
 
 const brotli = promisify(zlib.brotliCompress);
 const gzip = promisify(zlib.gzip);
@@ -55,7 +57,7 @@ const REVALIDATE = new Set(['.html', '.webmanifest', '.xml', '.txt', '.json']);
  */
 const EMBEDDABLE = new Set(['.png', '.jpg', '.jpeg', '.webp', '.avif', '.gif', '.ico', '.svg']);
 /** Was oben in der Wurzel liegt, aber nicht ausgeliefert wird. */
-const BLOCKED_TOP = new Set(['server.js', 'analytics.js', 'deploy', 'test', 'tools', 'node_modules', 'package.json', 'package-lock.json', 'README.md']);
+const BLOCKED_TOP = new Set(['server.js', 'analytics.js', 'provision.js', 'deploy', 'test', 'tools', 'node_modules', 'package.json', 'package-lock.json', 'README.md']);
 
 /** Dateien bis zu dieser Größe kommen aus dem Speicher (Binärdateien); größere werden gestreamt. */
 const MAX_CACHE_FILE = 2 * 1024 * 1024;
@@ -119,6 +121,18 @@ const SECURITY_HEADERS = {
  * (selbst gehostet unter /web/vendor/, erst beim ersten Gebrauch geladen); eval und new Function bleiben verboten.
  */
 const PATH_RULES = [
+  /*
+   * /bridge – nicht verlinkte Seite für eine Anbindung an eine MeshUp-Bridge (provision.js): spricht per fetch mit
+   * /api/bridge/* (connect-src 'self'), nie zwischenspeichern, nie indexieren.
+   */
+  {
+    paths: ['/bridge', '/bridge.html', '/en/bridge', '/en/bridge.html'],
+    headers: {
+      'Content-Security-Policy': csp({ 'connect-src': "'self'" }),
+      'X-Robots-Tag': 'noindex, nofollow',
+    },
+    noStore: true,
+  },
   {
     prefix: '/web/',
     headers: {
@@ -137,7 +151,7 @@ const PATH_RULES = [
 ];
 
 function ruleFor(decodedPath) {
-  return PATH_RULES.find((r) => decodedPath.startsWith(r.prefix)) || null;
+  return PATH_RULES.find((r) => (r.prefix ? decodedPath.startsWith(r.prefix) : r.paths.includes(decodedPath))) || null;
 }
 
 /** Accept-Encoding auswerten: br vor gzip, q=0 schließt aus. */
@@ -207,6 +221,7 @@ function isFresh(req, etag, stat) {
 
 function cacheControl(ext, query, status, rule) {
   if (status === 404) return 'no-cache';
+  if (rule && rule.noStore) return 'no-store';
   if (REVALIDATE.has(ext)) return 'no-cache';
   if (/(^|&)v=[^&]+/.test(query)) return 'public, max-age=31536000, immutable';
   if (rule && rule.cacheControl) return rule.cacheControl;
@@ -220,13 +235,16 @@ function safePath(p) {
 
 /**
  * Erzeugt den HTTP-Server (noch nicht gestartet).
- * @param {{root?: string, log?: boolean|function}} options
+ * options.bridge: Optionen für provision.js (Tests: socketPath, now, timeoutMs …); ohne gilt BRIDGE_PROVISION.
+ * @param {{root?: string, log?: boolean|function, bridge?: object, analytics?: false|object}} options
  */
 function createServer(options = {}) {
   const root = fs.realpathSync(path.resolve(options.root || process.env.SITE_ROOT || __dirname));
   const log = options.log === false ? null : typeof options.log === 'function' ? options.log : (line) => console.log(line);
   // Serverseitige Reichweitenmessung (analytics.js): ohne ANALYTICS_TOKEN aus, im Browser ändert sich nichts.
   const analytics = options.analytics === false ? null : options.analytics || createAnalytics();
+  // Seite /bridge: Anbindung an eine MeshUp-Bridge über provision.sock des Gateways; ohne BRIDGE_PROVISION aus (503).
+  const bridge = createBridgeApi({ ...(options.bridge || {}), headers: SECURITY_HEADERS });
   const cache = new Map(); // abs|enc → { size, mtimeMs, buf } (älteste zuerst)
   const pending = new Map(); // abs|enc → Promise
   const hashes = new Map(); // abs → { size, mtimeMs, hash }
@@ -406,12 +424,6 @@ function createServer(options = {}) {
   }
 
   async function handle(req, res, ctx) {
-    if (req.method !== 'GET' && req.method !== 'HEAD') {
-      res.writeHead(405, { ...SECURITY_HEADERS, Allow: 'GET, HEAD', 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-cache' });
-      res.end('Methode nicht erlaubt\n');
-      ctx.status = 405;
-      return;
-    }
     const url = req.url || '/';
     if (url.length > MAX_URL) {
       res.writeHead(414, { ...SECURITY_HEADERS, 'Content-Type': 'text/plain; charset=utf-8' });
@@ -423,6 +435,17 @@ function createServer(options = {}) {
     const rawPath = q >= 0 ? url.slice(0, q) : url;
     const query = q >= 0 ? url.slice(q + 1) : '';
     ctx.path = rawPath;
+    // API der Seite /bridge (eigene Methoden und Header, provision.js) – vor dem 405 für alles außer GET/HEAD.
+    if (rawPath === '/api' || rawPath.startsWith('/api/')) {
+      await bridge.handle(req, res, ctx, rawPath);
+      return;
+    }
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      res.writeHead(405, { ...SECURITY_HEADERS, Allow: 'GET, HEAD', 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-cache' });
+      res.end('Methode nicht erlaubt\n');
+      ctx.status = 405;
+      return;
+    }
 
     const resolved = resolveRequestPath(root, rawPath);
     ctx.decodedPath = resolved.decoded;
@@ -470,6 +493,7 @@ function createServer(options = {}) {
   server.maxHeadersCount = 64;
   server.root = root;
   server.analytics = analytics;
+  server.bridge = bridge;
   return server;
 }
 
@@ -483,6 +507,7 @@ if (require.main === module) {
   server.listen(port, host, () => {
     console.log(`MeshUp-Seite läuft auf http://${host.includes(':') ? `[${host}]` : host}:${port} (Wurzel ${server.root})`);
     console.log(server.analytics?.enabled ? '3DNS Analytics: serverseitige Statistik an' : '3DNS Analytics: aus (ANALYTICS_TOKEN fehlt)');
+    console.log(server.bridge.enabled ? `Bridge-Anbindung (/bridge): an, Gateway über ${server.bridge.socketPath}` : 'Bridge-Anbindung (/bridge): aus (BRIDGE_PROVISION fehlt)');
   });
   const stop = (signal) => {
     console.log(`${signal} – beende`);

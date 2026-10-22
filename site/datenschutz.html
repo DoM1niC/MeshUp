@@ -15,7 +15,7 @@
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <script id="theme-init">try{var t=localStorage.getItem('meshup-theme');if(t==='dark'||t==='light')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
-<link rel="stylesheet" href="assets/css/site.css?v=8b97d738ce">
+<link rel="stylesheet" href="assets/css/site.css?v=9641aed565">
 <script src="assets/js/site.js?v=16a4086200" defer></script>
 </head>
 <body>
@@ -40,7 +40,7 @@
   <h1>Datenschutzerklärung</h1>
   <p class="muted">Stand: Oktober 2026</p>
 
-  <p>Diese Datenschutzerklärung informiert Sie darüber, welche personenbezogenen Daten beim Besuch der Website meshup.3xd.eu und bei der Nutzung von MeshUp verarbeitet werden, zu welchem Zweck und auf welcher Rechtsgrundlage. Sie gilt für die Website, die App MeshUp für Android, MeshUp Desktop für Linux, Windows und macOS sowie für die Dienste, die der Verantwortliche dafür betreibt: den Mesh-Node mesh-node1.3xd.eu, den Push-Server push-gateway.messenger.3dns.eu und die Downloads auf git.3dns.eu. Begriffe wie „personenbezogene Daten“ oder „Verarbeitung“ verwenden wir im Sinne von Art.&nbsp;4 der Datenschutz-Grundverordnung (DSGVO).</p>
+  <p>Diese Datenschutzerklärung informiert Sie darüber, welche personenbezogenen Daten beim Besuch der Website meshup.3xd.eu und bei der Nutzung von MeshUp verarbeitet werden, zu welchem Zweck und auf welcher Rechtsgrundlage. Sie gilt für die Website, die App MeshUp für Android, MeshUp Desktop für Linux, Windows und macOS sowie für die Dienste, die der Verantwortliche dafür betreibt: den Mesh-Node mesh-node1.3xd.eu, den Push-Server push-gateway.messenger.3dns.eu, die Downloads auf git.3dns.eu und – als Beta – die Bridges, die MeshUp mit anderen Messengern verbinden. Begriffe wie „personenbezogene Daten“ oder „Verarbeitung“ verwenden wir im Sinne von Art.&nbsp;4 der Datenschutz-Grundverordnung (DSGVO).</p>
 
   <nav class="legal-toc" aria-label="Inhalt">
     <p class="legal-toc-title">Inhalt</p>
@@ -79,6 +79,7 @@
     <li>Push-Weckrufe enthalten weder Inhalte noch Absender. Firebase Cloud Messaging von Google nutzt MeshUp nur, wenn Sie ausdrücklich einwilligen.</li>
     <li>Kartenausschnitte lädt die App von OpenStreetMap, Linkvorschauen lädt das Gerät des Absenders. Beides lässt sich abschalten.</li>
     <li>MeshUp enthält keine Werbung und keine Analyse- oder Tracking-Bibliotheken und funktioniert ohne Google-Dienste.</li>
+    <li>Ausnahme Bridges (Beta): Holen Sie sich über meshup.3xd.eu/bridge einen Platz an einer Bridge des Verantwortlichen, um etwa WhatsApp in MeshUp zu nutzen, entschlüsselt diese Bridge die Nachrichten des jeweiligen Netzes auf dem Server des Verantwortlichen. Was dabei verarbeitet und wann es gelöscht wird, steht in Abschnitt&nbsp;4.18.</li>
   </ul>
 
   <h2 id="website">3. Die Website meshup.3xd.eu</h2>
@@ -102,7 +103,7 @@
   <p>Rechtsgrundlage ist Art.&nbsp;6 Abs.&nbsp;1 lit.&nbsp;f DSGVO; das berechtigte Interesse liegt darin, die Nutzung der Website statistisch auszuwerten, um Inhalte und Technik zu verbessern. Sie können jederzeit widersprechen (Abschnitt&nbsp;8), am einfachsten, indem Sie in Ihrem Browser „Do Not Track“ oder „Global Privacy Control“ einschalten.</p>
 
   <h3>3.5 Keine Cookies, keine Inhalte Dritter</h3>
-  <p>Diese Website setzt keine Cookies, verwendet keine Werbe- oder Tracking-Dienste Dritter und bindet keine Inhalte Dritter ein – keine externen Schriften, Karten, Videos oder Content-Delivery-Networks. Bilder, Stile und Skripte kommen von dieser Domain, als Schrift dient die Ihres Geräts. Die Seiten weisen Ihren Browser an, beim Klick auf Links keine Herkunftsadresse (Referrer) zu übermitteln. Formulare, Kommentare oder Benutzerkonten gibt es nicht.</p>
+  <p>Diese Website setzt keine Cookies, verwendet keine Werbe- oder Tracking-Dienste Dritter und bindet keine Inhalte Dritter ein – keine externen Schriften, Karten, Videos oder Content-Delivery-Networks. Bilder, Stile und Skripte kommen von dieser Domain, als Schrift dient die Ihres Geräts. Die Seiten weisen Ihren Browser an, beim Klick auf Links keine Herkunftsadresse (Referrer) zu übermitteln. Kommentare oder Benutzerkonten gibt es nicht; einziges Formular ist die Anforderung einer Bridge-Anbindung (Abschnitt&nbsp;3.8).</p>
 
   <h3>3.6 Speicherung in Ihrem Browser</h3>
   <p>Wechseln Sie mit dem Schalter in der Kopfzeile zwischen hellem und dunklem Design und weicht Ihre Wahl vom Systemdesign Ihres Geräts ab, speichert Ihr Browser sie lokal (localStorage, Eintrag <code>meshup-theme</code> mit dem Wert „light“ oder „dark“). Der Eintrag verlässt Ihr Gerät nicht und wird nicht an den Server übertragen. Stellen Sie den Schalter wieder auf Ihr Systemdesign, entfernt die Seite den Eintrag selbst; Sie können ihn außerdem jederzeit löschen, indem Sie die Websitedaten in Ihrem Browser löschen. Rechtsgrundlage ist §&nbsp;25 Abs.&nbsp;2 Nr.&nbsp;2 TDDDG, da die Speicherung für die von Ihnen ausdrücklich gewünschte Funktion unbedingt erforderlich ist.</p>
@@ -110,6 +111,12 @@
   <h3>3.7 Links zu git.3dns.eu und anderen Websites</h3>
   <p>Download- und Quellcode-Links führen zu git.3dns.eu. Diesen Dienst betreibt der Verantwortliche ebenfalls selbst (3DNS). Erst wenn Sie einem solchen Link folgen, verbindet sich Ihr Browser mit diesem Server; dabei werden wie bei jedem Website-Aufruf technisch bedingt Ihre IP-Adresse, der Zeitpunkt, die abgerufene Datei und Angaben zu Ihrem Browser übertragen. Rechtsgrundlage ist Art.&nbsp;6 Abs.&nbsp;1 lit.&nbsp;f DSGVO; das berechtigte Interesse liegt darin, Downloads und Quellcode bereitzustellen.</p>
   <p>Weitere Links, etwa zur Lizenz oder zur Aufsichtsbehörde, führen zu Angeboten Dritter. Solange Sie einen solchen Link nicht anklicken, werden keine Daten an den Anbieter übertragen; danach gelten dessen Datenschutzbestimmungen.</p>
+
+  <h3 id="bridge-anfrage">3.8 Anbindung an eine Bridge anfordern (meshup.3xd.eu/bridge)</h3>
+  <p>Auf der Seite meshup.3xd.eu/bridge können Sie einen Platz an einer Bridge des Verantwortlichen anfordern (Abschnitt&nbsp;4.18). Beim Laden fragt die Seite beim Seiten-Server ab, für welche Netze Plätze frei sind; dabei werden außer dem Seitenaufruf selbst (Abschnitt&nbsp;3.1) keine Daten über Sie verarbeitet.</p>
+  <p>Wählen Sie „Anbindung holen“, sendet Ihr Browser das gewählte Netz und Ihre Bestätigung, die Hinweise gelesen zu haben, an den Seiten-Server. Dieser bittet das Gateway des Verantwortlichen über eine interne Schnittstelle um einen Platz und gibt Ihrem Browser den Kopplungslink zurück. Er enthält den Schlüssel des Gateways, ein Einmalgeheimnis, die Adresse des Mesh-Nodes und den Namen der Bridge und gilt 30&nbsp;Minuten für genau ein MeshUp-Konto. Das Gateway legt dafür einen noch leeren Platz mit Ablaufzeit an und speichert vom Einmalgeheimnis nur eine Prüfsumme. Ihre IP-Adresse erhält das Gateway nicht. Der Browser speichert nichts; schließen Sie die Seite, ist der Link dort weg.</p>
+  <p><strong>Schutz vor Missbrauch:</strong> Plätze sind begrenzt. Damit nicht wenige alle belegen, bildet der Seiten-Server bei jeder Anforderung aus Ihrer IP-Adresse (bei IPv6 nur aus den ersten 64&nbsp;Bit) einen Prüfwert (HMAC) mit einem Schlüssel, der täglich neu entsteht und nur im Arbeitsspeicher liegt, und zählt damit die Anforderungen (höchstens 2 je Stunde und 4 je Tag). Prüfwerte, Zähler und Schlüssel verschwinden mit dem Tageswechsel, spätestens nach 24&nbsp;Stunden, und bei jedem Neustart des Servers; danach lässt sich die IP-Adresse daraus nicht mehr ermitteln. Die IP-Adresse selbst wird weder gespeichert noch protokolliert. Das Protokoll des Seiten-Servers enthält wie in Abschnitt&nbsp;3.2 beschrieben nur Methode, Pfad, Status, Größe und Dauer. Die Reichweitenmessung (Abschnitt&nbsp;3.4) erfasst den Aufruf der Seite, nicht aber die Anforderungen.</p>
+  <p>Rechtsgrundlage für die Anforderung ist Art.&nbsp;6 Abs.&nbsp;1 lit.&nbsp;b DSGVO, da sie der Bereitstellung des von Ihnen gewünschten Dienstes dient; für den Schutz vor Missbrauch Art.&nbsp;6 Abs.&nbsp;1 lit.&nbsp;f DSGVO, das berechtigte Interesse liegt darin, die begrenzten Plätze fair zu verteilen und den Dienst vor automatisierten Massenanfragen zu schützen.</p>
 
   <h2 id="app">4. Datenschutz bei der Nutzung von MeshUp</h2>
   <p>Dieser Teil beschreibt, was beim Einsatz der App MeshUp für Android und von MeshUp Desktop mit Ihren Daten geschieht und welche Daten die Dienste des Verantwortlichen dabei erhalten. Grundlage ist der veröffentlichte <a href="https://git.3dns.eu/dom1nic/meshup">Quellcode</a>. Wo sich etwas abschalten lässt, nennen wir die Einstellung in der App.</p>
@@ -223,14 +230,33 @@
     <li><strong>Bei anderen:</strong> Was Sie verschickt haben, liegt auch auf den Geräten der Empfänger und unterliegt deren Kontrolle. Weitergereichte Umschläge löschen die transportierenden Geräte nach der Zustellung, spätestens nach 14&nbsp;Tagen.</li>
     <li><strong>Verzeichnis:</strong> Entfernen Sie Nummer und E-Mail-Adresse in der App oder schalten Sie „Über Nummer und E-Mail auffindbar“ ab, bevor Sie MeshUp deinstallieren. Sonst bleibt der Eintrag bis zu seinem Ablauf bestehen, höchstens 30&nbsp;Tage nach der letzten Verbindung.</li>
     <li><strong>Computer:</strong> Deinstallieren Sie MeshUp Desktop und löschen Sie dessen Datenordner, um Schlüssel, Kopplung und Zwischenspeicher zu entfernen.</li>
+    <li><strong>Bridge des Verantwortlichen:</strong> Heben Sie unter Einstellungen &gt; Erweitert &gt; Verbundene Netze die Kopplung auf; der Platz wird dann samt aller Daten gelöscht und die Bridge beim Netz abgemeldet. Sonst gelten die Fristen aus Abschnitt&nbsp;4.18.</li>
   </ul>
 
+  <h3 id="bridge">4.18 Bridges: WhatsApp und andere Netze in MeshUp (Beta)</h3>
+  <p>Eine Bridge verbindet MeshUp mit einem anderen Messenger-Netz, etwa WhatsApp, Signal oder Telegram, sodass Sie dessen Chats in MeshUp lesen und beantworten. Sie können eine eigene Bridge betreiben; dann sind Sie selbst für die Verarbeitung verantwortlich. Über die Seite meshup.3xd.eu/bridge (Abschnitt&nbsp;3.8) können Sie stattdessen einen Platz an einer Bridge des Verantwortlichen nutzen. Dieser Abschnitt beschreibt diesen Fall. Das Angebot ist eine kostenlose Beta ohne Gewähr und kann jederzeit enden.</p>
+  <p><strong>So funktioniert es:</strong> Ihre App koppelt sich mit einem Gateway des Verantwortlichen, das für jeden Platz einen eigenen Schlüssel hat. Zwischen Ihren Geräten und dem Gateway sind Nachrichten Ende-zu-Ende-verschlüsselt (Noise) und laufen über den Mesh-Node (Abschnitt&nbsp;4.6). Gateway und Bridge laufen auf einem eigenen Server des Verantwortlichen. Die Bridge meldet sich mit Ihrem Konto beim jeweiligen Netz an, wie ein verknüpftes Gerät (bei WhatsApp etwa wie WhatsApp Web), und entschlüsselt dafür die Nachrichten des Netzes. <strong>Auf dem Server liegen Inhalte Ihrer Chats in diesem Netz deshalb während der Verarbeitung unverschlüsselt vor; der Verantwortliche könnte sie technisch lesen.</strong> Er tut das nicht. Nachrichteninhalte werden nicht protokolliert, und die Bridge hält sie nur so lange vor, bis das Gateway sie für Ihre Geräte verschlüsselt übernommen hat. Jeder Platz hat eigene Daten, getrennt von den anderen Plätzen, und bei der Bridge einen eigenen Prozess.</p>
+  <p><strong>Gespeichert werden je Platz:</strong></p>
+  <ul>
+    <li>die Sitzung beim Netz, also die Zugangsdaten des verknüpften Geräts samt der Kennung Ihres Kontos (bei WhatsApp Ihre Telefonnummer),</li>
+    <li>Ihre Chats und Gruppen mit Namen und Profilbildern sowie Kontaktangaben Ihrer Gesprächspartner, die das Netz der Bridge mitteilt (Namen, Telefonnummern bzw. Kennungen),</li>
+    <li>Kennungen und Zeitpunkte von Nachrichten, damit Antworten, Reaktionen und Lesebestätigungen zugeordnet werden können,</li>
+    <li>beim Gateway: den Kopplungsschlüssel, die Liste Ihrer gekoppelten Geräte mit deren Push-Adressen, eine Prüfsumme Ihres MeshUp-Schlüssels (damit ein Konto je Bridge nur einen Platz belegt) und Zeitpunkte der letzten Aktivität für die Fristen unten,</li>
+    <li>Nachrichten, die Ihre Geräte gerade nicht erreichen, Ende-zu-Ende-verschlüsselt in der Warteschlange des Gateways, bis ein Gerät sie abholt, höchstens 14&nbsp;Tage,</li>
+    <li>Fotos, Videos, Sprachnachrichten und Dateien als Zwischenspeicher, solange sie gebraucht werden; was 14&nbsp;Tage lang niemand abruft, wird gelöscht.</li>
+  </ul>
+  <p>Die Systemprotokolle von Bridge und Gateway (systemd-Journal) enthalten keine Nachrichteninhalte, können aber technische Kennungen enthalten, etwa von Chats, die bei WhatsApp die Telefonnummer enthalten. Sie dienen der Fehlersuche und werden mit der automatischen Rotation des Systemprotokolls gelöscht.</p>
+  <p><strong>Löschung:</strong> Einen angeforderten, aber nicht gekoppelten Platz löscht der Verantwortliche nach 30&nbsp;Minuten, einen gekoppelten Platz ohne Anmeldung beim Netz nach 6&nbsp;Stunden, nach einer Abmeldung beim Netz nach 7&nbsp;Tagen und wenn sich 30&nbsp;Tage lang keines Ihrer Geräte meldet (mit einem Hinweis eine Woche vorher). Heben Sie in MeshUp die Kopplung auf (Einstellungen &gt; Erweitert &gt; Verbundene Netze), wird der Platz sofort gelöscht. Beim Löschen meldet die Bridge sich beim Netz ab (das verknüpfte Gerät verschwindet dort), und alle Daten des Platzes werden entfernt. Was Ihre Geräte schon empfangen haben, bleibt dort.</p>
+  <p><strong>Empfänger:</strong> Der Anbieter des jeweiligen Netzes, etwa WhatsApp Ireland Limited, erhält, was er auch bei jedem anderen verknüpften Gerät erhält, statt Ihrer IP-Adresse aber die des Servers. Er ist dafür selbst verantwortlich, und es gelten seine Datenschutzbestimmungen; dabei können Daten auch in Drittländer wie die USA gelangen. Die Anbindung nutzt Wege, die der Anbieter nicht offiziell vorsieht; er kann Konten deshalb sperren.</p>
+  <p>Rechtsgrundlage ist Art.&nbsp;6 Abs.&nbsp;1 lit.&nbsp;b DSGVO, da die Verarbeitung der Bereitstellung der von Ihnen angeforderten Anbindung dient. Für die Daten Ihrer Gesprächspartner ist Rechtsgrundlage Art.&nbsp;6 Abs.&nbsp;1 lit.&nbsp;f DSGVO; das berechtigte Interesse liegt darin, Ihre Kommunikation mit ihnen in MeshUp zu ermöglichen, wie es das Netz bei verknüpften Geräten ohnehin tut.</p>
+
   <h2 id="empfaenger">5. Empfänger und Übermittlung in Drittländer</h2>
-  <p>Die Website, den Statistikdienst analytics.3dns.eu (3DNS Analytics), den Mesh-Node mesh-node1.3xd.eu, den Push-Server push-gateway.messenger.3dns.eu und git.3dns.eu betreibt der Verantwortliche selbst. Darüber hinaus gelangen Daten nur in den beschriebenen Fällen an andere:</p>
+  <p>Die Website, den Statistikdienst analytics.3dns.eu (3DNS Analytics), den Mesh-Node mesh-node1.3xd.eu, den Push-Server push-gateway.messenger.3dns.eu, git.3dns.eu sowie die Bridges samt Gateway betreibt der Verantwortliche selbst. Darüber hinaus gelangen Daten nur in den beschriebenen Fällen an andere:</p>
   <ul>
     <li>an Google über Firebase Cloud Messaging, nur mit Ihrer Einwilligung; dabei ist eine Übermittlung in die USA möglich (Abschnitt&nbsp;4.8),</li>
     <li>direkt von Ihrem Gerät an die OpenStreetMap Foundation im Vereinigten Königreich, wenn die App Kartenausschnitte lädt (Abschnitt&nbsp;4.10),</li>
     <li>direkt von Ihrem Gerät an die Website, deren Link Sie verschicken, wenn die App eine Linkvorschau erstellt (Abschnitt&nbsp;4.11),</li>
+    <li>an den Anbieter eines anderen Messenger-Netzes, etwa WhatsApp, wenn Sie eine Bridge des Verantwortlichen nutzen; dabei ist eine Übermittlung in Drittländer möglich (Abschnitt&nbsp;4.18),</li>
     <li>an Push-Server, Mesh-Nodes oder Cloud-Speicher, die Sie selbst auswählen; dafür ist der jeweilige Betreiber verantwortlich.</li>
   </ul>
   <p>Nachrichten und andere Inhalte erhalten nur die Personen, mit denen Sie kommunizieren.</p>
