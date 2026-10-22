@@ -278,6 +278,7 @@ const PAYLOADS = {
     f('connected', 'bool', false),
     f('features', 'list:string', []),
     f('owner', 'string', ''),
+    f('name', 'string', ''),
   ],
   'net-state': [
     f('login', 'string'),

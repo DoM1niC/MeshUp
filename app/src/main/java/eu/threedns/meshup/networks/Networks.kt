@@ -570,6 +570,8 @@ class Networks(
                 features = json.encodeToString(ListSerializer(String.serializer()), h.features),
                 connected = h.connected,
                 remoteOwner = h.owner.ifBlank { b.remoteOwner },
+                // Sonst bliebe der Name aus dem Kopplungslink stehen, auch wenn der Betreiber das Gateway umbenennt.
+                name = h.name.trim().take(MAX_BRIDGE_NAME).ifBlank { b.name },
             ),
         )
     }
@@ -2578,6 +2580,9 @@ class Networks(
     companion object {
         private const val TAG = "Networks"
         const val PAIR_ID = "net-pair"
+
+        /** Längster Name einer Bridge (wie im Kopplungslink, BridgePairing). */
+        private const val MAX_BRIDGE_NAME = 64
 
         /** Schätzung für [phoneLookup] ohne Angabe der Bridge: Anmeldung per Nummer bzw. Kontakte mit „tel:“-Kennung. */
         fun phoneNetwork(loginFlows: List<String>, identifiers: List<List<String>>): Boolean =

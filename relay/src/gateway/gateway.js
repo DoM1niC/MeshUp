@@ -744,6 +744,9 @@ class Gateway {
       connected: this.bridges.list.some((c) => c.connected),
       features,
       owner: known.find((c) => c.hello.owner)?.hello.owner || '',
+      // Name des Gateways (--name bzw. Mandanten „{network}-Bridge“): Die App nimmt ihn für „Verbundene Netze“ – dort stand
+      // sonst für immer der Name aus dem Kopplungslink.
+      name: this.name,
     };
   }
 

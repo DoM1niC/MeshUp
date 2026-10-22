@@ -482,6 +482,8 @@ test('Geräte mit Net*-Payloads: NetPair, Schnappschuss, NetEvent, NetSend mit E
   assert.equal(hello.connected, true);
   assert.equal(hello.networks[0].id, 'whatsapp');
   assert.equal(hello.owner, '@a_00000000:bridge.meshup.invalid');
+  // Der Name des Gateways: die App nimmt ihn für „Verbundene Netze“ (sonst bliebe der aus dem Kopplungslink).
+  assert.equal(hello.name, ctx.gw.name);
   // Kein Text im Kompatibilitätsmodus für dieses Gerät – es versteht die Net*-Payloads.
   const ev = ctx.bridge.incoming(chatId, ghostId, 'Netz-Ereignis');
   const got = await a.waitFor((p) => p.$type === 'net-ev' && p.eventId === ev);

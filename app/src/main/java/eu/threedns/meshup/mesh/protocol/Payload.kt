@@ -798,6 +798,8 @@ sealed class Payload {
         val features: List<String> = emptyList(),
         /** Wie die Bridge den Besitzer nennt („@a_…:bridge.meshup.invalid“) – Absender eigener Nachrichten, Leser „ich“. */
         val owner: String = "",
+        /** Name des Gateways (etwa „MeshUp-Bridge“) – ändert sich mit dessen Einstellung; leer bei älteren Gateways. */
+        val name: String = "",
     ) : Payload()
 
     /** Bridge → Geräte: Zustand eines Logins ([state] etwa CONNECTED, TRANSIENT_DISCONNECT, BAD_CREDENTIALS, LOGGED_OUT). */
