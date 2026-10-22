@@ -41,6 +41,9 @@
  *    das Anrufprotokoll der App; das Gateway reicht CALL_SIGNAL und CALL_AUDIO zwischen den Geräten (Hello-Bit 64) und dem
  *    Call-Link der Bridge des Chats durch, weckt dringend, lehnt ohne Bridge selbst ab und hält Massenverkehr zu einem
  *    telefonierenden Gerät zurück (Umschläge gedrosselt, große und FILE_REQUEST bis zum Ende, seltener speichern).
+ *  - **Mandanten** (Bridge-Link 1.18, tenant.v1; tenants.js): Für jedes weitere MeshUp-Konto an einer Bridge-Instanz hält
+ *    der TenantManager eine eigene Instanz dieser Klasse (eigener Schlüssel B_i, eigener Datenordner, ein Bridge-Link zum
+ *    Kindprozess des Mandanten). Sie bekommt o.tenant und o.hooks; ohne Haken ist alles wie bisher.
  */
 const crypto = require('node:crypto');
 const path = require('node:path');
@@ -52,7 +55,7 @@ const { EnvelopeQueue } = require('./queue');
 const { SendTrace } = require('./sendtrace');
 const { Owner, FEATURE_DEVICE_LISTS, FEATURE_MULTI_DEVICE, FEATURE_DEVICE_SYNC } = require('./owner');
 const { Pairing, secretFromText, links } = require('./pairing');
-const { BridgeLink, LinkError, FEATURES: LINK_FEATURES } = require('./bridgelink');
+const { BridgeLink, LinkError, FEATURES: LINK_FEATURES, LINK_ONLY } = require('./bridgelink');
 const { NetCallSwitch } = require('./calls');
 const { Bridges, bridgeConfigs, requiredFeature } = require('./bridges');
 const { Peers } = require('./peers');
@@ -127,6 +130,10 @@ const WATCH_REFRESH_MS = 30 * 1000;
 const GATEWAY_FEATURES = ['readmirror.v1'];
 const PRESENCE_CACHE_MS = 10 * 60 * 1000;
 const MAX_PRESENCE_CACHE = 2000;
+/** Gründe der Haken (o.hooks.accountAllowed) als Text für die App – sie zeigt bei unbekanntem Fehlercode die Meldung. */
+const REFUSALS = {
+  taken: 'Dieses MeshUp-Konto hat an dieser Bridge schon eine Anbindung – je Konto und Netz geht nur eine.',
+};
 /**
  * Mehrere Bridges: Ist eine so lange weg, während andere laufen, bekommen die Geräte ihre Logins als BRIDGE_UNREACHABLE
  * (die App zeigt „unterbrochen“) – NetHello.connected bleibt ja wahr. Mit nur einer Bridge sagt das NetHello.connected.
@@ -245,6 +252,12 @@ class Gateway {
    * @param {string[]} [o.wakeHosts] nur an diese Rechner wecken (leer = alle)
    * @param {Object<string, string>} [o.callSockets] Call-Link je Bridge (Name → „auto“, „off“ oder Pfad; --call-socket)
    * @param {string} [o.callSocket] dasselbe für alle Bridges ohne Eintrag (Standard „auto“: Pfad aus dem hello der Bridge)
+   * @param {{id: string, bridge: string}} [o.tenant] Instanz eines Mandanten (tenants.js) – nur für Protokoll und status
+   * @param {{accountAllowed?: (account: string) => true|string, onBound?: (account: string) => void,
+   *          onUnbound?: (reason: string) => void, onActivity?: () => void}} [o.hooks] Haken für den TenantManager:
+   *   accountAllowed nach gültigem Kopplungsgeheimnis (true oder ein Grund wie „taken“ – dann keine Kopplung, das Gerät
+   *   bekommt den Grund), onBound nach dem Binden, onUnbound beim Aufheben der Kopplung (net-unpair, unpair), onActivity
+   *   bei jedem Lebenszeichen eines Geräts des Besitzers. Ohne Haken alles wie bisher.
    */
   constructor(o) {
     this.o = o;
@@ -442,7 +455,8 @@ class Gateway {
     this.mediaTicker = setInterval(() => this.media.tick(), 5000);
     this.mediaTicker.unref?.();
     this.log(`MeshUp-Gateway ${VERSION} „${this.name}“, Schlüssel ${this.myKey}`);
-    this.log(this.owner.bound ? `Besitzer ${this.owner.account.slice(0, 12)} mit ${this.owner.devices().length} Gerät(en)` : 'Noch kein Besitzer – koppeln mit: meshup-gateway pair');
+    if (this.owner.bound) this.log(`Besitzer ${this.owner.account.slice(0, 12)} mit ${this.owner.devices().length} Gerät(en)`);
+    else this.log(this.o.tenant ? 'Noch nicht gekoppelt (Kopplungslink der Reservierung)' : 'Noch kein Besitzer – koppeln mit: meshup-gateway pair');
     if (this.peers.lanPort) this.log(`LAN: ${this.o.listen} (Port ${this.peers.lanPort})`);
     if (this.compat.enabled) this.log('Kompatibilitätsmodus an: Netz-Nachrichten gehen als Text an Apps ohne Bridge-Unterstützung');
     // Status-Medien von früher (ohne Ablauf): leben ab jetzt höchstens 24 h ab dem Anlegen – ältere räumt der nächste sweep weg.
@@ -466,6 +480,8 @@ class Gateway {
   }
 
   async stop() {
+    // Danach nichts mehr einreihen (Mandant wird gelöscht: kein Ordner darf neu entstehen).
+    this.stopped = true;
     clearInterval(this.sweeper);
     clearInterval(this.mediaTicker);
     clearTimeout(this.sync.timer);
@@ -498,9 +514,12 @@ class Gateway {
    * (Fähigkeiten aus Hello bzw. Hülle, Push-Adresse, Geräteliste) – vor dem Schnappschuss übernommen.
    */
   async bindOwner(account, device, secret, how, learned = {}) {
-    const v = this.pairing.verify(secret);
+    // Mandanten: nach gültigem Geheimnis fragt der Haken, ob das Konto hier binden darf (sonst bleibt die Kopplung offen).
+    const allowed = this.o.hooks?.accountAllowed;
+    const v = this.pairing.verify(secret, allowed ? () => allowed(account) : null);
     if (!v.ok) {
       this.log(`Kopplung von ${account.slice(0, 12)} abgelehnt: ${v.reason}`);
+      if (v.refused) return { ok: false, code: v.reason, reason: REFUSALS[v.reason] || v.reason };
       return { ok: false, reason: v.reason };
     }
     const old = this.owner.account;
@@ -528,7 +547,20 @@ class Gateway {
     });
     for (const d of this.owner.devices()) if (this.speaksNet(d)) this.sendSnapshot(d);
     this.calls.syncDevices();
+    this.o.hooks?.onBound?.(account);
     return { ok: true };
+  }
+
+  /**
+   * Kopplung aufheben (App: net-unpair, `meshup-gateway unpair`, Kompatibilitätsmodus „/entkoppeln ja“): Warteschlangen
+   * leeren, Besitzer vergessen; der Haken onUnbound erfährt den Grund (Mandant: gleich löschen).
+   */
+  unpair(reason = 'unpair') {
+    for (const d of this.owner.devices()) this.queue.clear(d);
+    this.owner.unbind();
+    this.compat.reset();
+    this.peers.updateWatch();
+    this.o.hooks?.onUnbound?.(reason);
   }
 
   // ---------------------------------------------------------------- Zustellung an die Geräte des Besitzers
@@ -538,6 +570,7 @@ class Gateway {
    * diese nichts); all: für alle gleich. only: nur an diese Geräte. wake: darf wecken. ttl: Lebensdauer.
    */
   deliver({ all = null, forNet = all, forCompat = all, only = null, wake = false, ttl = envelope.TTL_MS, kind = '', ref = null }) {
+    if (this.stopped) return [];
     const targets = this.owner.targets();
     if (!targets) return [];
     const ids = [];
@@ -674,7 +707,8 @@ class Gateway {
    * connected = mindestens eine verbunden. Mit einer Bridge genau wie früher.
    */
   netHello() {
-    const ours = new Set(LINK_FEATURES);
+    // tenant.v1 gilt nur zwischen Gateway und Bridge (LINK_ONLY) – die Geräte sehen es nicht.
+    const ours = new Set(LINK_FEATURES.filter((f) => !LINK_ONLY.has(f)));
     const known = this.bridges.list.filter((c) => c.hello);
     const versions = [...new Set(known.map((c) => c.hello.version).filter(Boolean))];
     const networks = [];
@@ -753,6 +787,7 @@ class Gateway {
     if (this.owner.isOwnerDevice(device)) {
       this.owner.setFeatures(device, s.hello.features || 0, { fromHello: true });
       this.owner.seen(device);
+      this.o.hooks?.onActivity?.();
       this.waker.connected(device);
       // Hello nennt eine neuere Geräteliste: anfragen (DeviceLists.linkUp).
       if (this.owner.bound && (s.hello.devices || 0) > this.owner.listVersion) s.send(FrameType.DEVICES_REQUEST);
@@ -1079,7 +1114,7 @@ class Gateway {
       if (r.ok) this.prePairing.delete(sender);
       if (!r.ok && p.$type === 'net-pair') {
         // Antwort nur an dieses Gerät, ohne es zu binden: ein Umschlag direkt, ohne Warteschlange des Besitzers.
-        this.replyUnbound(sender, { $type: 'net-result', id: 'net-pair', ok: false, error: { code: 'not_allowed', message: r.reason, retryable: false } });
+        this.replyUnbound(sender, { $type: 'net-result', id: 'net-pair', ok: false, error: { code: r.code || 'not_allowed', message: r.reason, retryable: false } });
       }
       return 'ack';
     }
@@ -1092,6 +1127,7 @@ class Gateway {
       return 'reject';
     }
     this.owner.seen(sender);
+    this.o.hooks?.onActivity?.();
     if (features) this.owner.setFeatures(sender, features);
     if (push) this.owner.setPush(sender, push);
     return this.dispatch(sender, p, ctx);
@@ -1113,6 +1149,7 @@ class Gateway {
 
   /** Ein einzelner Umschlag an ein Gerät, das (noch) nicht zum Besitzer gehört – nur für die Antwort auf NetPair. */
   replyUnbound(device, p) {
+    if (this.stopped) return;
     const { envelope: env } = envelope.seal(this.identity, Buffer.from(device, 'hex'), payload.encodePayload(p), this.now(), LOGIN_TTL_MS);
     const id = env.id.toString('hex');
     this.queue.add(device, id, env.encode(), { expiresAt: env.expiresAt, ackHash: env.ackHash.toString('hex'), wake: false, kind: 'reply' });
@@ -1135,10 +1172,7 @@ class Gateway {
         return 'ack';
       case 'net-unpair':
         this.log(`Kopplung aufgehoben von Gerät ${sender.slice(0, 8)}`);
-        for (const d of this.owner.devices()) this.queue.clear(d);
-        this.owner.unbind();
-        this.compat.reset();
-        this.peers.updateWatch();
+        this.unpair('unpair');
         return 'ack';
       case 'net-send':
         await this.netSend(sender, p, ctx);
@@ -2361,6 +2395,7 @@ class Gateway {
       version: VERSION,
       key: this.myKey,
       name: this.name,
+      ...(this.o.tenant ? { tenant: this.o.tenant.id } : {}),
       owner: this.owner.account,
       devices: this.owner.devices().map((d) => ({
         key: d,

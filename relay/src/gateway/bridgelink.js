@@ -35,7 +35,7 @@ const { ByteQueue } = require('./bytequeue');
 
 const MAGIC = Buffer.from([0x4d, 0x53, 0x48, 0x42, 0x01]); // „MSHB“ 1
 const PROTO = 1;
-const MINOR = 17;
+const MINOR = 18;
 /**
  * media.request, ghost.info, cmd.chat seit 1.1 (P5: Medien nachfordern, Kontakt-Info, Chat-Befehle); story.style und
  * status.v1 seit 1.2 (P6: Status in beide Richtungen, Gestaltung von Text-Status); rich.v1 seit 1.3 (P7: Standort,
@@ -53,17 +53,26 @@ const MINOR = 17;
  * sticker.v1 seit 1.16 (Sticker: NetContent.stickerMeta mit Emoji, Paket, Ersteller, animiert und Lottie als entpacktes
  * application/x-lottie+json samt Standbild in media.thumb; in den Chat-Fähigkeiten caps.stickerSend); thread.v1 seit 1.17
  * (Threads wie Matrix m.thread: NetContent.thread = Ereignis-ID der Wurzel und replyFallback = replyTo ist nur der Rückfall
- * für Geräte ohne Threads – in beide Richtungen; in den Chat-Fähigkeiten caps.thread).
+ * für Geräte ohne Threads – in beide Richtungen; in den Chat-Fähigkeiten caps.thread); tenant.v1 seit 1.18 (Mandanten:
+ * weitere MeshUp-Konten an derselben Bridge-Instanz, je Konto ein Kindprozess mit eigenem Link – nur auf dem Link des
+ * Besitzers: hello.tenants {max, used}, Anfragen tenant.create/delete/list; tenants.js). tenant.v1 gilt nur zwischen Gateway
+ * und Bridge, die Geräte sehen es nicht (LINK_ONLY).
  */
 const FEATURES = [
   'media.v1', 'backfill.v1', 'login.v1', 'cmd.v1', 'story.style', 'media.request', 'ghost.info', 'cmd.chat', 'status.v1', 'rich.v1', 'presence.v1',
   'status.own', 'favorites.v1', 'preview.v1', 'album.v1', 'call.v1', 'statuspreview.v1', 'cookielogin.v1', 'videonote.v1',
-  'mentions.v1', 'member.v1', 'call.v2', 'sticker.v1', 'thread.v1',
+  'mentions.v1', 'member.v1', 'call.v2', 'sticker.v1', 'thread.v1', 'tenant.v1',
 ];
+/** Features nur zwischen Gateway und Bridge – nicht im NetHello an die Geräte. */
+const LINK_ONLY = new Set(['tenant.v1']);
 const MAX_FRAME = 4 * 1024 * 1024;
 const ABSOLUTE_MAX_FRAME = 16 * 1024 * 1024;
 const DURABLE = new Set(['net.state', 'net.chat', 'net.chat.gone', 'net.ghost', 'net.event', 'net.receipt', 'net.ack', 'net.backfill']);
 const REQUEST_TIMEOUT_MS = 30000;
+/** tenant.delete mit logout meldet den Mandanten im Netz ab (Bridge: bis ~75 s) – so lange wartet das Gateway höchstens. */
+const TENANT_DELETE_TIMEOUT_MS = 90000;
+/** Mandanten-ID (tenant.v1): genau 16 Zeichen 0–9a–f. */
+const TENANT_ID = /^[0-9a-f]{16}$/;
 /** Anfragen mit Frist je Block (idle, große Medien): so lange höchstens insgesamt, wenn nichts anderes gesagt ist. */
 const IDLE_TOTAL_MS = 60 * 60 * 1000;
 /** Bestätigungen gebündelt: höchstens so oft (davor wird links.json geschrieben). */
@@ -156,6 +165,18 @@ class BridgeLink extends EventEmitter {
     // Übernommenes festhalten (ohne ack): nach dem Neustart nennt hello es als lastSeq.
     if (this.state.lastSeq > this.ackedSeq) this.saveState({ ...this.state });
     this.socket?.destroy();
+  }
+
+  /** Gleich neu verbinden – etwa mit neuem Socket bzw. Token (Mandant bei der Bridge neu angelegt, tenants.js). */
+  reconnect() {
+    if (this.stopped) return;
+    this.backoff = 1000;
+    if (this.socket) {
+      this.socket.destroy(); // close plant den nächsten Versuch nach 1 s
+      return;
+    }
+    clearTimeout(this.retryTimer);
+    this.connectLoop();
   }
 
   connectLoop() {
@@ -476,10 +497,43 @@ class BridgeLink extends EventEmitter {
     return { socket: c.socket, proto: 1, audio: c.audio !== false, video: !!c.video, group: !!c.group };
   }
 
+  /**
+   * Mandanten (tenant.v1, 1.18): tenants aus dem hello der Bridge – {max, used} – oder null (nicht verbunden, eine Seite
+   * ohne tenant.v1, kein tenants im hello). Nur der Link des Besitzers trägt es; im Kindprozess eines Mandanten ist es aus.
+   */
+  get tenants() {
+    const t = this.server?.tenants;
+    if (!this.connected || !this.features.includes('tenant.v1') || !this.has('tenant.v1') || !t || typeof t !== 'object') return null;
+    return { max: Math.max(0, Number(t.max) || 0), used: Math.max(0, Number(t.used) || 0) };
+  }
+
+  /** tenant.create {id} → {id, socket (absolut), token}; Fehler capacity, bad_request, unsupported (LinkError). */
+  async tenantCreate(id) {
+    const data = await this.request('tenant.create', { id });
+    if (!data || data.id !== id || typeof data.socket !== 'string' || !data.socket.startsWith('/') || typeof data.token !== 'string' || !data.token) {
+      throw new LinkError({ code: 'internal', message: 'tenant.create: Antwort unvollständig' });
+    }
+    return { id: data.id, socket: data.socket, token: data.token };
+  }
+
+  /** tenant.delete {id, logout} → {} – mit logout dauert es (Abmelden im Netz), Frist TENANT_DELETE_TIMEOUT_MS. */
+  async tenantDelete(id, logout) {
+    await this.request('tenant.delete', { id, logout: !!logout }, { timeoutMs: TENANT_DELETE_TIMEOUT_MS });
+  }
+
+  /** tenant.list → {max, tenants: [{id, createdAt, running, restarts}]} (ungültige Einträge fallen weg). */
+  async tenantList() {
+    const data = (await this.request('tenant.list', {})) || {};
+    const tenants = (Array.isArray(data.tenants) ? data.tenants : [])
+      .filter((x) => x && typeof x.id === 'string' && TENANT_ID.test(x.id))
+      .map((x) => ({ id: x.id, createdAt: Number(x.createdAt) || 0, running: !!x.running, restarts: Number(x.restarts) || 0 }));
+    return { max: Math.max(0, Number(data.max) || 0), tenants };
+  }
+
   /** Ohne Antwort (net.typing). */
   notify(t, body) {
     return this.connected && this.sendRaw({ t, b: body });
   }
 }
 
-module.exports = { BridgeLink, LinkError, DURABLE, FEATURES, LOOKAHEAD };
+module.exports = { BridgeLink, LinkError, DURABLE, FEATURES, LINK_ONLY, LOOKAHEAD, TENANT_ID, TENANT_DELETE_TIMEOUT_MS };

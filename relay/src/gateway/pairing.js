@@ -54,8 +54,12 @@ class Pairing {
     this.json = new JsonFile(this.json.file, null);
   }
 
-  /** Prüft ein Geheimnis (Buffer); verbraucht die Kopplung bei Erfolg. */
-  verify(secret) {
+  /**
+   * Prüft ein Geheimnis (Buffer); verbraucht die Kopplung bei Erfolg. accept(): nach einem gültigen Geheimnis noch gefragt
+   * (Mandanten: Ist das Konto hier schon angebunden?) – true oder ein Grund (etwa „taken“). Mit Grund bleibt die Kopplung
+   * offen und es zählt nicht als Fehlversuch: {ok: false, refused: true, reason}.
+   */
+  verify(secret, accept = null) {
     if (!this.active) {
       this.reload();
       if (!this.active) return { ok: false, reason: 'Keine Kopplung aktiv (meshup-gateway pair)' };
@@ -67,6 +71,10 @@ class Pairing {
       this.json.saveNow();
       this.log(`Kopplung: falsches Geheimnis (${p.attempts}/${MAX_ATTEMPTS})`);
       return { ok: false, reason: p.attempts >= MAX_ATTEMPTS ? 'Zu viele Fehlversuche – Kopplung neu starten' : 'Geheimnis falsch' };
+    }
+    if (accept) {
+      const r = accept();
+      if (r !== true) return { ok: false, refused: true, reason: typeof r === 'string' && r ? r : 'not_allowed' };
     }
     const replace = !!p.replace;
     this.json.data = null;

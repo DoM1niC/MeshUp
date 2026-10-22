@@ -469,10 +469,7 @@ class Compat {
           return;
         }
         this.reply('Kopplung aufgehoben.');
-        for (const d of this.gw.owner.devices()) this.gw.queue.clear(d);
-        this.gw.owner.unbind();
-        this.reset();
-        this.gw.peers.updateWatch();
+        this.gw.unpair('unpair');
         return;
       default:
         this.reply(`Unbekannter Befehl „/${cmd}“. /hilfe zeigt die Befehle.`);

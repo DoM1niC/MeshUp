@@ -10,6 +10,14 @@
  *   unpair           Kopplung aufheben
  *   notify <Text>    Nachricht an alle Geräte des Besitzers (weckt), etwa vor einer Wartung
  *
+ * Mandanten (Bridge-Link 1.18, tenant.v1; tenants.js) – weitere MeshUp-Konten an einer Bridge-Instanz, je Konto eine eigene
+ * Gateway-Instanz (eigener Schlüssel B_i, eigener Datenordner <data>/tenants/<id>/) im selben Prozess:
+ *   reserve [<bridge>] [--ttl <min>]   neuen Mandanten anlegen und Kopplungslink/QR ausgeben wie pair (Standard 30 min;
+ *                    ohne Bridge die erste mit tenant.v1). Der Betreiber ist nicht an „open“ und die Grenzen der Seite gebunden.
+ *   tenants          Mandanten als JSON (Zustand, Fristen, Geräte – ohne Konten und Token)
+ *   tenant-delete <id> [--keep-login]  Mandanten löschen; Standard mit Abmelden im Netz (WhatsApp: verknüpftes Gerät weg)
+ *   open [on|off]    Notschalter für die Landingpage (provision.sock): neue Anbindungen über die Seite erlaubt? (gespeichert)
+ *
  * Schalter (oder Umgebung MESHUP_GATEWAY_<NAME>):
  *   --data <dir>            Zustandsverzeichnis (Standard ./data-gateway; auf messenger: /opt/meshup-gateway/data)
  *   --node <host:port,…>    Mesh-Node(s) (Standard mesh-node1.3xd.eu:47480)
@@ -40,6 +48,17 @@
  *   --control <pfad>        Steuer-Socket für pair/status (Standard <data>/control.sock; systemd: /run/meshup-gateway/control.sock)
  *   --media-max <MiB>       Medien-Speicher für Netz-Chats (Standard 2048; das am längsten Ungenutzte fliegt zuerst)
  *   --media-ttl <Tage>      ungenutzte Medien so lange behalten (Standard 14; danach erneut von der Bridge)
+ *   --tenants on|off        Mandanten (Standard on – tut nichts, solange keine Bridge tenant.v1 nennt; off: keine
+ *                           Mandanten-Instanzen, tenants.json bleibt, die Seite bekommt „closed“)
+ *   --tenant-media-max <MiB>  Medien-Speicher je Mandant (Standard 256)
+ *   --tenant-name <Muster>  Name der Mandanten-Bridge in der App, {network} = Anzeigename des Netzes (Standard
+ *                           „{network}-Bridge“, etwa „WhatsApp-Bridge“)
+ *   --provision <pfad>|off  Socket für die Landingpage (Standard off; systemd: /run/meshup-gateway-provision/provision.sock,
+ *                           eigener Laufzeitordner, siehe deploy/gateway/tenants.conf): eine
+ *                           JSON-Zeile hin, eine zurück – nur {"cmd":"capacity"} und {"cmd":"reserve","bridge":"main"}, ohne
+ *                           IDs, Konten oder Token in den Antworten
+ *   --provision-group <g>   Gruppe des Provision-Sockets (Modus 0660; Name oder Zahl, etwa meshup-provision); liegt er in
+ *                           einem eigenen Ordner des Gateways, bekommt der dieselbe Gruppe und 0750
  */
 const fs = require('node:fs');
 const net = require('node:net');
@@ -48,6 +67,15 @@ const { Gateway } = require('./gateway');
 const { Pairing, links, terminalQr } = require('./pairing');
 const { loadIdentity } = require('./store');
 const { DEFAULT_SOCKET, NAME } = require('./bridges');
+const { TenantManager, ERRORS: TENANT_ERRORS } = require('./tenants');
+const { TENANT_ID } = require('./bridgelink');
+
+/** Provision-Socket: höchstens so viel bis zum Zeilenende, so lange je Verbindung, so viele gleichzeitig. */
+const PROVISION_MAX_LINE = 1024;
+const PROVISION_TIMEOUT_MS = 15000;
+const PROVISION_CONNECTIONS = 32;
+/** Befehle über den Steuer-Socket. */
+const CONTROL_COMMANDS = ['pair', 'status', 'unpair', 'notify', 'reserve', 'tenants', 'tenant-delete', 'open'];
 
 function parse(argv) {
   const args = { _: [] };
@@ -170,61 +198,195 @@ function options(args, env = process.env) {
     control: path.resolve(opt(args, 'control', path.join(dataDir, 'control.sock'), env)),
     mediaMaxBytes: Math.max(64, Number(opt(args, 'media-max', 2048, env)) || 2048) * 1024 * 1024,
     mediaTtlMs: Math.max(1, Number(opt(args, 'media-ttl', 14, env)) || 14) * 24 * 3600 * 1000,
+    tenants: on(opt(args, 'tenants', 'on', env)),
+    tenantMediaMaxBytes: Math.max(16, Number(opt(args, 'tenant-media-max', 256, env)) || 256) * 1024 * 1024,
+    tenantName: String(opt(args, 'tenant-name', '{network}-Bridge', env) || '{network}-Bridge'),
+    provision: provisionPath(opt(args, 'provision', 'off', env)),
+    provisionGroup: (() => {
+      const g = opt(args, 'provision-group', null, env);
+      return g === true || g == null || String(g).trim() === '' ? null : String(g).trim();
+    })(),
   };
 }
 
+/** --provision: „off“ bzw. leer → null, sonst absoluter Pfad. */
+function provisionPath(v) {
+  if (v == null || v === true) return null;
+  const t = String(v).trim();
+  if (!t || ['off', 'aus', 'no', 'false', '0'].includes(t.toLowerCase())) return null;
+  return path.resolve(t);
+}
+
+/** Gruppe → GID (Zahl oder Name aus /etc/group); null, wenn unbekannt. */
+function groupId(group) {
+  if (/^\d+$/.test(group)) return Number(group);
+  try {
+    for (const line of fs.readFileSync('/etc/group', 'utf8').split('\n')) {
+      const [name, , gid] = line.split(':');
+      if (name === group && /^\d+$/.test(gid || '')) return Number(gid);
+    }
+  } catch {
+    // keine /etc/group
+  }
+  return null;
+}
+
+/** Eine Anfrage an den Steuer-Socket (siehe Kopf); liefert die Antwort. */
+async function controlAnswer(gw, tenants, req) {
+  switch (req.cmd) {
+    case 'pair':
+      return { ok: true, ...gw.startPairing({ ttlMs: req.ttlMs, replace: !!req.replace }) };
+    case 'status':
+      return { ok: true, status: { ...gw.status(), ...(tenants ? { tenants: tenants.summary() } : {}) } };
+    case 'notify':
+      if (!gw.owner.bound) throw new Error('Noch kein Besitzer');
+      return { ok: true, envelopes: gw.sendText(String(req.text || '').slice(0, 4000), { wake: true }).length };
+    case 'unpair':
+      gw.unpair('unpair');
+      return { ok: true };
+    default:
+      break;
+  }
+  if (!CONTROL_COMMANDS.includes(req.cmd)) return { ok: false, error: `unbekannter Befehl ${req.cmd}` };
+  if (!tenants) throw new Error('Mandanten aus (--tenants off)');
+  switch (req.cmd) {
+    case 'reserve': {
+      const bridge = typeof req.bridge === 'string' && req.bridge ? req.bridge.toLowerCase() : null;
+      if (bridge && !NAME.test(bridge)) throw new Error(`Ungültiger Bridge-Name „${req.bridge}“`);
+      return { ok: true, tenant: true, ...(await tenants.reserve(bridge, { ttlMs: req.ttlMs, operator: true })) };
+    }
+    case 'tenants':
+      return { ok: true, open: tenants.open, tenants: tenants.list() };
+    case 'tenant-delete': {
+      const id = String(req.id || '').toLowerCase();
+      if (!TENANT_ID.test(id)) throw new Error('tenant-delete <id> (16 Zeichen 0–9a–f, siehe meshup-gateway tenants)');
+      if (!tenants.tenants[id]) throw new Error(`Mandant ${id} unbekannt`);
+      return { ok: true, ...(await tenants.delete(id, { logout: !req.keepLogin, reason: 'Betreiber' })) };
+    }
+    case 'open':
+      return { ok: true, open: typeof req.on === 'boolean' ? tenants.setOpen(req.on) : tenants.open };
+    default:
+      return { ok: false, error: `unbekannter Befehl ${req.cmd}` };
+  }
+}
+
+/**
+ * Eine Zeile JSON von einem Unix-Socket lesen und mit answer(req) beantworten (eine Zeile zurück, dann Ende). Mehr als
+ * maxLine ohne Zeilenende schließt die Verbindung.
+ */
+function lineServer(answer, { maxLine = 4096, timeoutMs = 0, badJson = { ok: false, error: 'kein JSON' } } = {}) {
+  return net.createServer((socket) => {
+    let buf = '';
+    let done = false;
+    socket.setEncoding('utf8');
+    if (timeoutMs) socket.setTimeout(timeoutMs, () => socket.destroy());
+    socket.on('data', (d) => {
+      if (done) return;
+      buf += d;
+      const nl = buf.indexOf('\n');
+      if (nl < 0) {
+        if (buf.length > maxLine) {
+          done = true;
+          socket.destroy();
+        }
+        return;
+      }
+      done = true;
+      let req;
+      try {
+        req = JSON.parse(buf.slice(0, nl));
+      } catch {
+        socket.end(`${JSON.stringify(badJson)}\n`);
+        return;
+      }
+      Promise.resolve()
+        .then(() => answer(req && typeof req === 'object' && !Array.isArray(req) ? req : {}))
+        .catch((err) => ({ ok: false, error: err.message }))
+        .then((res) => {
+          if (!socket.destroyed) socket.end(`${JSON.stringify(res)}\n`);
+        });
+    });
+    socket.on('error', () => {});
+  });
+}
+
 /** Steuer-Socket: eine JSON-Zeile hin, eine zurück. Nur für den eigenen Benutzer (0600) bzw. root. */
-function serveControl(gw, file) {
+function serveControl(gw, file, tenants = null) {
   try {
     fs.unlinkSync(file);
   } catch {
     // war nicht da
   }
-  const server = net.createServer((socket) => {
-    let buf = '';
-    socket.setEncoding('utf8');
-    socket.on('data', (d) => {
-      buf += d;
-      const nl = buf.indexOf('\n');
-      if (nl < 0) {
-        if (buf.length > 4096) socket.destroy();
-        return;
-      }
-      let req;
-      try {
-        req = JSON.parse(buf.slice(0, nl));
-      } catch {
-        socket.end('{"ok":false,"error":"kein JSON"}\n');
-        return;
-      }
-      let res;
-      try {
-        if (req.cmd === 'pair') res = { ok: true, ...gw.startPairing({ ttlMs: req.ttlMs, replace: !!req.replace }) };
-        else if (req.cmd === 'status') res = { ok: true, status: gw.status() };
-        else if (req.cmd === 'notify') {
-          if (!gw.owner.bound) throw new Error('Noch kein Besitzer');
-          res = { ok: true, envelopes: gw.sendText(String(req.text || '').slice(0, 4000), { wake: true }).length };
-        }
-        else if (req.cmd === 'unpair') {
-          for (const d of gw.owner.devices()) gw.queue.clear(d);
-          gw.owner.unbind();
-          gw.compat.reset();
-          gw.peers.updateWatch();
-          res = { ok: true };
-        } else res = { ok: false, error: `unbekannter Befehl ${req.cmd}` };
-      } catch (err) {
-        res = { ok: false, error: err.message };
-      }
-      socket.end(`${JSON.stringify(res)}\n`);
-    });
-    socket.on('error', () => {});
-  });
+  const server = lineServer((req) => controlAnswer(gw, tenants, req));
   server.listen(file, () => {
     try {
       fs.chmodSync(file, 0o600);
     } catch {
       // egal
     }
+  });
+  return server;
+}
+
+/**
+ * Antwort des Provision-Sockets (nur für die Landingpage): capacity bzw. reserve – ohne IDs, Konten oder Token. Fehler von
+ * reserve genau full, closed, busy, unknown, rate; eine kaputte bzw. unbekannte Anfrage bad_request.
+ */
+async function provisionAnswer(tenants, req) {
+  if (req.cmd === 'capacity') {
+    if (!tenants) return { ok: true, open: false, bridges: [] };
+    const c = tenants.capacity();
+    return { ok: true, open: c.open, bridges: c.bridges.map((b) => ({ bridge: b.bridge, network: b.network, name: b.name, free: b.free, max: b.max })) };
+  }
+  if (req.cmd === 'reserve') {
+    if (!tenants) return { ok: false, error: 'closed' };
+    if (typeof req.bridge !== 'string' || !NAME.test(req.bridge)) return { ok: false, error: 'unknown' };
+    try {
+      const r = await tenants.reserve(req.bridge);
+      return { ok: true, link: r.link, expiresAt: r.expiresAt, name: r.name };
+    } catch (err) {
+      return { ok: false, error: TENANT_ERRORS.has(err.code) ? err.code : 'busy' };
+    }
+  }
+  return { ok: false, error: 'bad_request' };
+}
+
+/**
+ * Provision-Socket für die Landingpage (site/server.js): eine JSON-Zeile hin, eine zurück, nichts sonst. Modus 0660, mit
+ * group (--provision-group) dieser Gruppe – der Dienst der Seite ist ihr Mitglied (SupplementaryGroups), sonst niemand.
+ * Liegt der Socket in einem eigenen Ordner des Gateways (systemd: RuntimeDirectory=meshup-gateway-provision, darin nur der
+ * Socket), bekommt auch der Ordner diese Gruppe und 0750 – sonst käme die Seite nicht hinein (RuntimeDirectoryMode gilt für
+ * alle Laufzeitordner der Unit, und der von control.sock bleibt 0700). Einen geteilten Ordner fasst das Gateway nicht an.
+ */
+function serveProvision(tenants, file, { group = null, log = (m) => console.log(m) } = {}) {
+  try {
+    fs.unlinkSync(file);
+  } catch {
+    // war nicht da
+  }
+  const server = lineServer((req) => provisionAnswer(tenants, req), { maxLine: PROVISION_MAX_LINE, timeoutMs: PROVISION_TIMEOUT_MS, badJson: { ok: false, error: 'bad_request' } });
+  server.maxConnections = PROVISION_CONNECTIONS;
+  server.listen(file, () => {
+    try {
+      fs.chmodSync(file, 0o660);
+      if (group) {
+        const gid = groupId(group);
+        if (gid == null) log(`Provision-Socket: Gruppe „${group}“ unbekannt – nur für den eigenen Benutzer`);
+        else {
+          fs.chownSync(file, -1, gid);
+          const dir = path.dirname(file);
+          const own = fs.statSync(dir).uid === process.getuid?.();
+          const alone = fs.readdirSync(dir).every((n) => n === path.basename(file));
+          if (own && alone) {
+            fs.chownSync(dir, -1, gid);
+            fs.chmodSync(dir, 0o750);
+          } else log(`Provision-Socket: Ordner ${dir} ist kein eigener – bleibt, wie er ist (die Seite braucht dort x)`);
+        }
+      }
+    } catch (err) {
+      log(`Provision-Socket ${file}: ${err.message}`);
+    }
+    log(`Provision-Socket für die Seite: ${file}${group ? ` (Gruppe ${group})` : ''}`);
   });
   return server;
 }
@@ -251,16 +413,20 @@ function askControl(file, req) {
 
 function printPairing(r) {
   const until = new Date(r.expiresAt).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
-  const qr = terminalQr(r.bridge);
+  // reserve: der Kopplungslink steht unter link (pair: bridge).
+  const link = r.tenant ? r.link : r.bridge;
+  const qr = terminalQr(link);
   const out = [
+    ...(r.tenant ? [`Mandant ${r.id} an Bridge „${r.bridge}“ („${r.name}“) – löschen mit: meshup-gateway tenant-delete ${r.id}`] : []),
     `Kopplung bis ${until} Uhr, für genau ein Konto. Bridge-Schlüssel ${r.key.slice(0, 16)}…`,
     '',
     'App mit Bridge-Unterstützung: Einstellungen → Erweitert → Verbundene Netze → Bridge koppeln, diesen Link bzw. QR-Code:',
-    r.bridge,
+    link,
     ...(qr ? ['', qr] : ['(QR-Code im Terminal: Paket qrencode installieren)']),
-    'Ältere App (Übergang): den Kontakt hinzufügen und ihm danach diese Nachricht schicken:',
-    `  Kontakt: ${r.contact}`,
-    `  Nachricht: ${r.code}`,
+    // Mandanten ohne Kompatibilitätsmodus: ältere Apps können damit nichts anfangen.
+    ...(r.tenant
+      ? []
+      : ['Ältere App (Übergang): den Kontakt hinzufügen und ihm danach diese Nachricht schicken:', `  Kontakt: ${r.contact}`, `  Nachricht: ${r.code}`]),
   ];
   console.log(out.join('\n'));
 }
@@ -269,8 +435,18 @@ async function main(argv = process.argv.slice(2)) {
   const args = parse(argv);
   const cmd = args._[0] || 'run';
   const o = options(args);
-  if (cmd === 'pair' || cmd === 'status' || cmd === 'unpair' || cmd === 'notify') {
+  if (CONTROL_COMMANDS.includes(cmd)) {
     const req = { cmd, replace: !!args.replace, ttlMs: args.ttl ? Number(args.ttl) * 60000 : undefined, text: args._.slice(1).join(' ') };
+    if (cmd === 'reserve') req.bridge = args._[1] || null;
+    if (cmd === 'tenant-delete') {
+      req.id = args._[1] || '';
+      req.keepLogin = !!args['keep-login'];
+    }
+    if (cmd === 'open' && args._[1] !== undefined) {
+      const v = String(args._[1]).toLowerCase();
+      if (!['on', 'off', 'an', 'aus'].includes(v)) throw new Error('open on|off');
+      req.on = v === 'on' || v === 'an';
+    }
     let res;
     try {
       res = await askControl(o.control, req);
@@ -292,18 +468,35 @@ async function main(argv = process.argv.slice(2)) {
     }
     if (!res) throw new Error(`Gateway nicht erreichbar (${o.control})`);
     if (!res.ok) throw new Error(res.error);
-    if (cmd === 'pair') printPairing(res);
+    if (cmd === 'pair' || cmd === 'reserve') printPairing(res);
     else if (cmd === 'status') console.log(JSON.stringify(res.status, null, 2));
     else if (cmd === 'notify') console.log(`An ${res.envelopes} Gerät(e) unterwegs.`);
+    else if (cmd === 'tenants') console.log(JSON.stringify({ open: res.open, tenants: res.tenants }, null, 2));
+    else if (cmd === 'tenant-delete') console.log(res.pending ? 'Wird gelöscht – die Bridge bestätigt es noch nicht, das Gateway versucht es weiter.' : 'Mandant gelöscht.');
+    else if (cmd === 'open') console.log(`Neue Anbindungen über die Seite: ${res.open ? 'offen' : 'geschlossen'}`);
     else console.log('Kopplung aufgehoben.');
     return;
   }
-  if (cmd !== 'run') throw new Error(`Unbekannter Befehl ${cmd} (run, pair, status, unpair)`);
+  if (cmd !== 'run') throw new Error(`Unbekannter Befehl ${cmd} (run, ${CONTROL_COMMANDS.join(', ')})`);
   const gw = new Gateway(o);
+  const tenants = o.tenants
+    ? new TenantManager({
+        dataDir: o.dataDir,
+        owner: gw,
+        base: { nodes: o.nodes, advertise: o.advertise, wakeHosts: o.wakeHosts, wakeInsecure: o.wakeInsecure, netDevices: o.netDevices },
+        name: o.tenantName,
+        mediaMaxBytes: o.tenantMediaMaxBytes,
+      })
+    : null;
+  if (!tenants && fs.existsSync(path.join(o.dataDir, 'tenants.json'))) console.log('Mandanten aus (--tenants off): die Mandanten in tenants.json laufen nicht');
   await gw.start();
-  const control = serveControl(gw, o.control);
+  await tenants?.start();
+  const control = serveControl(gw, o.control, tenants);
+  const provision = o.provision ? serveProvision(tenants, o.provision, { group: o.provisionGroup }) : null;
   const stop = async () => {
     control.close();
+    provision?.close();
+    await tenants?.stop();
     await gw.stop();
     process.exit(0);
   };
@@ -311,4 +504,4 @@ async function main(argv = process.argv.slice(2)) {
   process.on('SIGINT', stop);
 }
 
-module.exports = { main, parse, options, bridgeOptions, callSocketOptions };
+module.exports = { main, parse, options, bridgeOptions, callSocketOptions, serveControl, serveProvision, askControl, controlAnswer, provisionAnswer, groupId };

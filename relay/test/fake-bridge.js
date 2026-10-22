@@ -6,7 +6,13 @@
  * Wiederholung ab lastSeq), Schnappschuss, net.send mit result, net.ack und Echo. Ein Client zugleich; ein neuer ersetzt
  * den alten (goodbye replaced). Standard ist WhatsApp; network, displayName, login und loginFlows machen daraus eine
  * Bridge für ein anderes Netz (mehrere Bridges, gateway-multi.test.js). replies[t](b) beantwortet beliebige Anfragen.
+ *
+ * Mandanten (Bridge-Link 1.18, tenant.v1; enableTenants): hello.tenants {max, used}, tenant.create/delete/list – je
+ * Mandant eine weitere FakeBridge als „Kindprozess“ an <dir>/<id>/link.sock mit eigenem Token (token: hello mit falschem
+ * Token wird abgewiesen).
  */
+const fs = require('node:fs');
+const path = require('node:path');
 const net = require('node:net');
 const crypto = require('node:crypto');
 const { EventEmitter } = require('node:events');
@@ -26,6 +32,7 @@ class FakeBridge extends EventEmitter {
     loginFlows = [{ id: 'phone', name: 'Pairing code' }],
     upstream = { 'go.mau.fi/mautrix-whatsapp': 'v0.2609.0' },
     version = 'v0.1.0-test',
+    token = null,
   }) {
     super();
     this.socketPath = socketPath;
@@ -37,6 +44,16 @@ class FakeBridge extends EventEmitter {
     this.loginFlows = loginFlows;
     this.upstream = upstream;
     this.version = version;
+    /** Erwartetes link.token (null = egal); ein hello mit anderem wird abgewiesen (rejected zählt mit). */
+    this.token = token;
+    this.rejected = 0;
+    /** Mandanten (tenant.v1): null = aus; sonst Höchstzahl. tenants: id → {id, createdAt, socket, token, child}. */
+    this.tenantMax = null;
+    this.tenantDir = null;
+    this.tenants = new Map();
+    this.tenantCreates = []; // IDs aus tenant.create
+    this.tenantDeletes = []; // {id, logout} aus tenant.delete
+    this.tenantDeleteDelayMs = 0;
     /** Antworten auf beliebige Anfragen: replies[t](b) → data bzw. {error}. */
     this.replies = {};
     this.seq = 0;
@@ -100,6 +117,51 @@ class FakeBridge extends EventEmitter {
   close() {
     this.client?.destroy();
     this.server?.close();
+    for (const t of this.tenants.values()) t.child.close();
+  }
+
+  /** Mandanten einschalten (tenant.v1): höchstens max, Sockets unter dir/<id>/link.sock. */
+  enableTenants({ max = 10, dir }) {
+    this.tenantMax = max;
+    this.tenantDir = dir;
+    if (!this.features.includes('tenant.v1')) this.features.push('tenant.v1');
+  }
+
+  /**
+   * Mandant anlegen wie der Supervisor der Bridge: Ordner, Token, „Kindprozess“ (eine FakeBridge mit eigenem Token, ohne
+   * tenant.v1) – der Socket entsteht gleich danach (asynchron). Auch direkt aus Tests (Mandant, den das Gateway nicht kennt).
+   */
+  addTenant(id) {
+    const dir = path.join(this.tenantDir, id);
+    fs.mkdirSync(dir, { recursive: true, mode: 0o750 });
+    const socket = path.join(dir, 'link.sock');
+    const token = crypto.randomBytes(32).toString('hex');
+    const child = new FakeBridge({
+      socketPath: socket,
+      token,
+      owner: `@a_${id}:${SERVER}`,
+      network: this.network,
+      displayName: this.displayName,
+      login: `${this.login}${parseInt(id.slice(0, 4), 16)}`,
+      loginFlows: this.loginFlows,
+      upstream: this.upstream,
+      version: this.version,
+    });
+    child.features = this.features.filter((f) => f !== 'tenant.v1');
+    child.caps = this.caps;
+    const t = { id, createdAt: Date.now(), socket, token, child };
+    this.tenants.set(id, t);
+    child.listen().catch(() => {});
+    return t;
+  }
+
+  /** Mandant entfernen (Kindprozess beenden, Ordner weg) – ohne das Gateway zu fragen (Tests: Bridge hat ihn verloren). */
+  dropTenant(id) {
+    const t = this.tenants.get(id);
+    if (!t) return;
+    t.child.close();
+    this.tenants.delete(id);
+    fs.rmSync(path.join(this.tenantDir, id), { recursive: true, force: true });
   }
 
   accept(socket) {
@@ -140,6 +202,11 @@ class FakeBridge extends EventEmitter {
     switch (msg.t) {
       case 'hello': {
         this.hellos.push(b);
+        if (this.token && b.token !== this.token) {
+          this.rejected++;
+          socket.destroy();
+          return;
+        }
         if (this.client && this.client !== socket) {
           this.write(this.client, { t: 'goodbye', b: { reason: 'replaced' } });
           this.client.destroy();
@@ -160,6 +227,8 @@ class FakeBridge extends EventEmitter {
             ...(resyncNeeded ? { resyncNeeded: true } : {}),
             // Wie die Bridge: calls nur, wenn das Gateway call.v2 nennt.
             ...(this.calls && (b.features || []).includes('call.v2') ? { calls: this.calls } : {}),
+            // Mandanten (1.18): nur wenn beide tenant.v1 nennen.
+            ...(this.tenantMax != null && (b.features || []).includes('tenant.v1') ? { tenants: { max: this.tenantMax, used: this.tenants.size } } : {}),
             bridge: {
               version: this.version,
               sourceUrl: 'https://example.invalid/meshup-bridge',
@@ -241,6 +310,32 @@ class FakeBridge extends EventEmitter {
         }, m.delayMs);
         return undefined;
       }
+      case 'tenant.create': {
+        if (this.tenantMax == null) return result(undefined, { code: 'unsupported', message: 'tenants disabled' });
+        if (typeof b.id !== 'string' || !/^[0-9a-f]{16}$/.test(b.id)) return result(undefined, { code: 'bad_request', message: 'bad tenant id' });
+        this.tenantCreates.push(b.id);
+        const have = this.tenants.get(b.id);
+        if (have) return result({ id: b.id, socket: have.socket, token: have.token });
+        if (this.tenants.size >= this.tenantMax) return result(undefined, { code: 'capacity', message: 'no free tenant slot' });
+        const t = this.addTenant(b.id);
+        this.emit('tenant-create', t);
+        return result({ id: b.id, socket: t.socket, token: t.token });
+      }
+      case 'tenant.delete': {
+        if (this.tenantMax == null) return result(undefined, { code: 'unsupported', message: 'tenants disabled' });
+        const done = () => {
+          this.dropTenant(b.id);
+          this.tenantDeletes.push({ id: b.id, logout: !!b.logout });
+          this.emit('tenant-delete', { id: b.id, logout: !!b.logout });
+          if (!socket.destroyed) result({});
+        };
+        if (this.tenantDeleteDelayMs) setTimeout(done, this.tenantDeleteDelayMs);
+        else done();
+        return undefined;
+      }
+      case 'tenant.list':
+        if (this.tenantMax == null) return result(undefined, { code: 'unsupported', message: 'tenants disabled' });
+        return result({ max: this.tenantMax, tenants: [...this.tenants.values()].map((t) => ({ id: t.id, createdAt: t.createdAt, running: true, restarts: 0 })) });
       case 'media.put': {
         const uploadId = crypto.randomBytes(12).toString('hex');
         this.uploads.set(uploadId, { name: b.name, mime: b.mime, size: b.size, parts: [], got: 0 });
