@@ -12,13 +12,16 @@ site/
   impressum.html, datenschutz.html   Rechtstexte (Website, App, Desktop, Mesh-Node – siehe unten)
   en/imprint.html, en/privacy.html   englische Fassung der Rechtstexte
   404.html                           eigene Fehlerseite (absolute Pfade)
+  bridge.html, en/bridge.html        nicht verlinkte Seite /bridge: Anbindung an eine MeshUp-Bridge holen (siehe unten)
   assets/css/site.css                ganzes Design, Farben wie in der App (ui/theme/Theme.kt)
   assets/js/site.js                  Hell/Dunkel-Schalter (defer)
+  assets/js/bridge.js                Seite /bridge: freie Plätze, Anbindung holen, QR-Code, Countdown
   assets/img/                        og-de.png/og-en.png (Teilen-Bild 1200×630), Manifest-Symbole
   assets/screens/                    Bildschirmfotos (liefert ein eigener Schritt, siehe unten)
   favicon.svg, favicon.ico, apple-touch-icon.png, manifest.webmanifest, robots.txt, sitemap.xml
   server.js                          statischer Server (Node-Bordmittel)
-  test/                              node --test site/test/  (Server, Meta-Daten/SEO)
+  provision.js                       API der Seite /bridge, spricht mit dem provision-Socket des Gateways
+  test/                              node --test site/test/  (Server, Seite /bridge, Meta-Daten/SEO)
   tools/                             build.mjs, check.mjs, render-og.cjs, shoot.cjs, precompress.cjs, icons/, og/
   deploy/                            meshup-site.service, meshup-site.caddy, install.sh
 ```
@@ -27,7 +30,8 @@ site/
 
 ```bash
 node site/server.js                 # http://127.0.0.1:8095
-node --test site/test/              # Server (Traversal, MIME, 304 mit ETag aus dem Inhalt, gzip/br auch vorkomprimiert, /web/-CSP) und Meta-Daten
+node --test site/test/              # Server (Traversal, MIME, 304 mit ETag aus dem Inhalt, gzip/br auch vorkomprimiert, /web/-CSP),
+                                    # Seite /bridge (API mit nachgebautem provision-Socket) und Meta-Daten
 node site/tools/precompress.cjs site/web   # .br/.gz neben die Text-Dateien (macht build:web bzw. install.sh selbst)
 node site/tools/check.mjs           # lokale Links, Anker, doppelte IDs, Alt-Texte, hreflang, Platzhalter
 node site/tools/check.mjs --external  # dazu die Download-Links abrufen
@@ -112,8 +116,8 @@ Die Web-Version des Desktop-Clients soll unter `https://meshup.3xd.eu/web/` lauf
 `server.js` – nur Node-Bordmittel, `HOST`/`PORT` aus der Umgebung (Standard 127.0.0.1:8095), Wurzel
 = Ordner der Datei bzw. `SITE_ROOT`.
 
-- GET/HEAD (sonst 405), Verzeichnis → `index.html` (ohne Schrägstrich 301 auf `/pfad/`), ohne Endung
-  → `.html`, eigene 404-Seite.
+- GET/HEAD (sonst 405; Ausnahme `/api/bridge/*` der Seite /bridge, siehe oben), Verzeichnis → `index.html` (ohne
+  Schrägstrich 301 auf `/pfad/`), ohne Endung → `.html`, eigene 404-Seite.
 - Kein Path-Traversal (Segmente `..`, kodierte Schrägstriche, NUL), keine versteckten Dateien (außer
   `.well-known`), nichts aus `server.js`, `deploy/`, `test/`, `tools/`, `README.md`; Symlinks dürfen die
   Wurzel nicht verlassen.
@@ -134,6 +138,50 @@ Die Web-Version des Desktop-Clients soll unter `https://meshup.3xd.eu/web/` lauf
   `/etc/meshup-site.env` (0600); ohne Token ist die Statistik aus. Weitere Variablen: `ANALYTICS_SITE_ID`,
   `ANALYTICS_URL`, `ANALYTICS_HOSTS`. Die Datenschutzerklärung beschreibt das in Abschnitt 3.4.
 
+## Seite /bridge (Anbindung an eine MeshUp-Bridge, Beta)
+
+Nicht verlinkte Seite `https://meshup.3xd.eu/bridge` (`bridge.html`, englisch `en/bridge.html`): Wer WhatsApp & Co.
+in MeshUp nutzen will, holt sich dort einen Platz an einer Bridge des Betreibers (Vertrag „Mandanten“, §3). Die Seite
+zeigt die Netze mit freien Plätzen, Hinweise mit Häkchen (Bridge entschlüsselt beim Betreiber, inoffiziell/Sperrrisiko,
+Beta ohne Gewähr, Aufräumfristen) und nach „Anbindung holen“ den Kopplungslink `meshup://bridge?…` als QR-Code, Knopf
+„In MeshUp öffnen“, „Link kopieren“ und einen Countdown bis zum Ablauf (30 Minuten). In der App: Link antippen (öffnet
+„Verbundene Netze“ und koppelt) bzw. am Computer den QR-Code mit dem Handy scannen (Einstellungen › Erweitert ›
+Verbundene Netze › Bridge koppeln). Eine App-Änderung braucht es nicht.
+
+- **Nicht verlinkt, nicht indexiert:** `noindex, nofollow` im Kopf und als `X-Robots-Tag`, nicht in `sitemap.xml`,
+  bewusst auch nicht in `robots.txt` (das verriete die Adresse); `Cache-Control: no-store`, CSP mit `connect-src 'self'`
+  (`PATH_RULES` in `server.js`). Ob und wo die Seite verlinkt wird, entscheidet der Betreiber.
+- **API** (`provision.js`, vor dem 405 in `server.js`):
+  `GET /api/bridge/capacity` → `{ok, open, bridges: [{bridge, network, name, free, max}]}` (5 s zwischengespeichert),
+  `POST /api/bridge/reserve` mit `{"bridge":"main","consent":true}` → `{ok, link, expiresAt, expiresIn, name}`; Fehler
+  als `{ok:false, error}`: `consent`/`bridge`/`json` 400, `origin` 403, `full` 409, `size` 413, `type` 415,
+  `limit`/`rate` 429 (mit `Retry-After`), `off`/`unavailable`/`closed`/`busy` 503, `timeout` 504, `error` 502.
+- **Gateway:** Der Server spricht mit dem provision-Socket des Gateways (`meshup-gateway --provision <pfad>
+  --provision-group meshup-provision`, Vertrag §2.4): eine JSON-Zeile hin (`{"cmd":"capacity"}` bzw.
+  `{"cmd":"reserve","bridge":"main"}`), eine zurück, Zeitlimit 10 s. Weitergereicht werden nur die bekannten Felder; der
+  Link muss mit `meshup://bridge?` beginnen. IDs, Konten oder Token kommen nie bei der Seite an.
+- **Umgebung:** `BRIDGE_PROVISION=<Pfad zum Socket>` (Unit bzw. `/etc/meshup-site.env`); leer oder `off` = aus →
+  503, die Seite sagt „zurzeit keine Plätze“. Die Unit hat dafür `SupplementaryGroups=meshup-provision` (legt
+  `install.sh` an, falls es sie noch nicht gibt) und `AF_UNIX` in `RestrictAddressFamilies`; das Verzeichnis des Sockets
+  muss für diese Gruppe durchsuchbar sein.
+- **Schutz:** nur von der eigenen Seite (`Sec-Fetch-Site: same-origin` bzw. passende `Origin`, für `reserve` Pflicht),
+  `Content-Type: application/json`, Rumpf ≤ 1 KiB, Einwilligung (`consent: true`) Pflicht. Je Anschluss (IPv4-Adresse
+  bzw. IPv6-/64) höchstens 2 Anbindungen je Stunde und 4 je Tag, dazu 10 Versuche je Stunde; insgesamt 30 je Stunde.
+  Gezählt wird mit einem HMAC aus Adresse und Tagessalz, das nur im Arbeitsspeicher liegt und mit dem Tageswechsel (UTC)
+  samt allen Zählern verschwindet. Die Adresse kommt wie bei der Statistik aus `X-Real-IP` nur vom Router
+  (`TRUST_PROXY`), sonst zählt die Gegenstelle. Fehlgeschlagene Anforderungen (voll, Gateway weg) zählen nur als Versuch.
+- **Protokoll:** wie sonst eine Zeile je Aufruf ohne IP-Adresse; dazu höchstens eine Warnung je Minute und Art, wenn das
+  Gateway fehlt, nicht antwortet oder Unerwartetes schickt – ebenfalls ohne Besucherdaten.
+- **QR-Code:** Bibliothek `qrcode` (MIT) aus MeshUp im Browser (`web/qrcode.js`, setzt `window.MeshQrCode`; ohne
+  `?v=`, damit ein neuer Web-Build gleich greift), gezeichnet von `bridge.js` als SVG, immer dunkel auf hell. Fehlt die
+  Datei, zeigt die Seite Link und Knöpfe ohne QR-Code.
+- **Datenschutz:** Abschnitte 3.8 (Anforderung über die Seite) und 4.18 (Bridges) in beiden Sprachen – Entwurf, vor dem
+  Einschalten juristisch prüfen lassen.
+
+Lokal ausprobieren: ein Gateway mit `--provision /tmp/provision.sock` (oder ein kleiner Nachbau wie in
+`test/bridge.test.js`), dann `BRIDGE_PROVISION=/tmp/provision.sock node site/server.js` und
+`http://127.0.0.1:8095/bridge` öffnen.
+
 ## Bereitstellung
 
 Nur vorbereitet – ausführen entscheidet der Betreiber. SSH-Hostnamen `messenger` und `router`
@@ -149,7 +197,8 @@ Nur vorbereitet – ausführen entscheidet der Betreiber. SSH-Hostnamen `messeng
   `README.md` und Entwicklungsreste (rsync, sonst tar über ssh mit atomarem Austausch) nach
   `/opt/meshup-site`, installiert `deploy/meshup-site.service`, `enable` + `restart` und fragt
   `http://10.0.0.8:8095/` ab. Der Dienst läuft mit `DynamicUser`, nur lesend auf `/opt/meshup-site`,
-  `ProtectSystem=strict`, Systemaufruf-Filter, nur IPv4/IPv6, `MemoryMax=256M`. Der Caddy des
+  `ProtectSystem=strict`, Systemaufruf-Filter, nur IPv4/IPv6 und Unix-Sockets (provision-Socket des Gateways für
+  `/bridge`; die Gruppe `meshup-provision` legt `install.sh` bei Bedarf an), `MemoryMax=256M`. Der Caddy des
   Matrix-Stacks auf messenger bleibt unberührt.
 - **router**: `deploy/meshup-site.caddy` nach
   `/etc/caddy/conf.d/services/messenger/meshup-site.caddy` (wird über den vorhandenen Import geladen):

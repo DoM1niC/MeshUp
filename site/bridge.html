@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="de" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WhatsApp &amp; Co. in MeshUp – Anbindung holen</title>
+<meta name="description" content="Hol dir einen Platz an einer MeshUp-Bridge und lies deine Chats aus WhatsApp und anderen Messengern in MeshUp (Beta).">
+<!-- Nicht verlinkt, nicht in sitemap.xml: Der Server schickt dazu X-Robots-Tag und Cache-Control: no-store (server.js). -->
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b141a" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="favicon.ico" sizes="32x32">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<script id="theme-init">try{var t=localStorage.getItem('meshup-theme');if(t==='dark'||t==='light')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
+<link rel="stylesheet" href="assets/css/site.css?v=9641aed565">
+<script src="assets/js/site.js?v=16a4086200" defer></script>
+<!-- QR-Code: Bibliothek „qrcode“ (MIT) aus MeshUp im Browser, ohne eigenen Build. -->
+<script src="web/qrcode.js" defer></script>
+<script src="assets/js/bridge.js?v=fe0b6726cb" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#inhalt">Zum Inhalt springen</a>
+<header class="site-header">
+  <div class="container header-inner">
+    <a class="brand" href="./" aria-label="MeshUp – zur Startseite">
+      <img src="favicon.svg" alt="" width="34" height="34">
+      <span>MeshUp</span>
+    </a>
+    <div class="header-tools">
+      <a class="lang-link" href="en/bridge.html" hreflang="en" lang="en" aria-label="This page in English">EN</a>
+      <button class="icon-btn" id="theme-toggle" type="button" hidden data-label-dark="Dunkles Design einschalten" data-label-light="Helles Design einschalten" aria-label="Design umschalten">
+        <svg class="i theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>
+        <svg class="i theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<main id="inhalt" class="container bridge">
+  <div class="bridge-head">
+    <span class="badge">Beta</span>
+    <h1>WhatsApp &amp; Co. in MeshUp</h1>
+    <p class="lead">Hol dir einen Platz an einer Bridge von MeshUp. Dann liest und beantwortest du deine Chats aus WhatsApp und anderen Messengern direkt in MeshUp – ohne eigenen Server.</p>
+  </div>
+
+  <ol class="bridge-steps">
+    <li><span class="step" aria-hidden="true">1</span><div><strong>Anbindung holen</strong><span>Netz wählen, Hinweise bestätigen.</span></div></li>
+    <li><span class="step" aria-hidden="true">2</span><div><strong>In MeshUp koppeln</strong><span>Link antippen oder QR-Code scannen.</span></div></li>
+    <li><span class="step" aria-hidden="true">3</span><div><strong>Beim Netz anmelden</strong><span>In MeshUp, innerhalb von 6&nbsp;Stunden.</span></div></li>
+  </ol>
+
+  <section class="card bridge-card" id="bridge-form" aria-labelledby="bridge-form-title">
+    <h2 id="bridge-form-title">Netz wählen</h2>
+    <p class="bridge-status" id="bridge-status" role="status" aria-live="polite">Freie Plätze werden geladen …</p>
+    <noscript><p class="bridge-status">Für die Anbindung braucht diese Seite JavaScript.</p></noscript>
+    <fieldset class="net-list" id="bridge-list" hidden>
+      <legend class="visually-hidden">Netz für die Anbindung</legend>
+    </fieldset>
+    <button class="btn btn-ghost" id="bridge-retry" type="button" hidden>Erneut prüfen</button>
+
+    <h3 id="hinweise">Bevor du loslegst</h3>
+    <ul class="bridge-notes">
+      <li><strong>Die Bridge kann mitlesen.</strong> MeshUp verschlüsselt Ende-zu-Ende nur bis zur Bridge. Sie läuft auf einem Server des Betreibers dieser Seite, entschlüsselt dort die Nachrichten des Netzes und verschlüsselt sie für MeshUp neu. Technisch könnte der Betreiber deshalb mitlesen; er tut es nicht, und Inhalte werden nicht protokolliert.</li>
+      <li><strong>Inoffiziell.</strong> Die Bridge meldet sich wie ein verknüpftes Gerät (etwa WhatsApp Web) bei deinem Konto an. Das ist vom Anbieter des Netzes nicht vorgesehen; er kann Konten deshalb sperren. Dieses Risiko trägst du.</li>
+      <li><strong>Beta ohne Gewähr.</strong> Der Dienst ist kostenlos, ein Test und kann sich jederzeit ändern oder enden. Es gibt keine Gewähr, dass Nachrichten ankommen – nicht für Notfälle nutzen.</li>
+      <li><strong>Plätze werden aufgeräumt.</strong> Eine Anbindung gilt 30&nbsp;Minuten. Meldest du dich nicht binnen 6&nbsp;Stunden beim Netz an, wird der Platz wieder frei; ebenso 7&nbsp;Tage nach einer Abmeldung und nach 30&nbsp;Tagen ohne Gerät in MeshUp. „Kopplung aufheben“ in MeshUp löscht den Platz sofort und meldet die Bridge beim Netz ab.</li>
+      <li><strong>Datenschutz.</strong> Gegen Missbrauch merkt sich diese Seite deine IP-Adresse nur als Prüfsumme mit täglich neuem Schlüssel, im Arbeitsspeicher und höchstens bis zum Tagesende. Mehr in der <a href="datenschutz.html#bridge">Datenschutzerklärung</a>.</li>
+    </ul>
+
+    <div class="consent">
+      <input type="checkbox" id="bridge-consent">
+      <label for="bridge-consent">Ich habe die Hinweise gelesen und bin einverstanden.</label>
+    </div>
+    <div class="bridge-actions">
+      <button class="btn btn-primary" id="bridge-reserve" type="button" disabled>Anbindung holen</button>
+    </div>
+    <p class="bridge-error" id="bridge-error" role="alert" hidden></p>
+  </section>
+
+  <section class="card bridge-result" id="bridge-result" aria-labelledby="bridge-result-title" hidden>
+    <h2 id="bridge-result-title" tabindex="-1">Deine Anbindung ist bereit</h2>
+    <p class="bridge-countdown" id="bridge-countdown" aria-live="off">Gültig noch <strong id="bridge-time">30:00</strong></p>
+    <div class="bridge-pair">
+      <div class="qr-tile" id="bridge-qr" role="img" aria-label="QR-Code der Anbindung zum Scannen mit MeshUp"></div>
+      <div class="bridge-pair-actions">
+        <a class="btn btn-primary" id="bridge-open" href="./">In MeshUp öffnen</a>
+        <button class="btn btn-secondary" id="bridge-copy" type="button">Link kopieren</button>
+        <p class="bridge-copied" id="bridge-copied" role="status" aria-live="polite"></p>
+      </div>
+    </div>
+    <h3>So geht es weiter</h3>
+    <ul class="bridge-howto">
+      <li><strong>Auf dem Handy:</strong> „In MeshUp öffnen“ antippen. MeshUp öffnet „Verbundene Netze“ und koppelt die Bridge.</li>
+      <li><strong>Am Computer:</strong> In MeshUp auf dem Handy <em>Einstellungen&nbsp;› Erweitert&nbsp;› Verbundene Netze&nbsp;› Bridge koppeln</em> öffnen und diesen QR-Code scannen.</li>
+      <li><strong>Danach:</strong> Unter „Verbundene Netze“ erscheint die Bridge. Dort meldest du dich beim Netz an – bei WhatsApp per QR-Code oder Kopplungscode, den du in WhatsApp unter „Verknüpfte Geräte“ scannst bzw. eingibst. Bitte innerhalb von 6&nbsp;Stunden.</li>
+    </ul>
+    <p class="muted">Der Link gilt für genau ein MeshUp-Konto. Gib ihn nicht weiter.</p>
+    <details class="bridge-link">
+      <summary>Link anzeigen</summary>
+      <label class="visually-hidden" for="bridge-link-text">Kopplungslink</label>
+      <input id="bridge-link-text" type="text" readonly spellcheck="false" autocomplete="off">
+    </details>
+  </section>
+
+  <section class="card bridge-expired" id="bridge-expired" aria-labelledby="bridge-expired-title" hidden>
+    <h2 id="bridge-expired-title" tabindex="-1">Anbindung abgelaufen</h2>
+    <p>Der Link galt 30&nbsp;Minuten. Hast du schon gekoppelt, ist alles gut – sonst hol dir eine neue Anbindung.</p>
+    <button class="btn btn-secondary" id="bridge-again" type="button">Neue Anbindung holen</button>
+  </section>
+
+  <p class="bridge-foot muted">Noch kein MeshUp? <a href="./#download">MeshUp für Android und den Computer herunterladen</a>. Fragen zur Anbindung: siehe <a href="impressum.html">Impressum</a>.</p>
+</main>
+
+<footer class="site-footer">
+  <div class="container footer-grid">
+    <a class="brand" href="./">
+      <img src="favicon.svg" alt="" width="34" height="34">
+      <span>MeshUp</span>
+    </a>
+    <nav aria-label="Fußzeile">
+      <ul class="footer-links">
+        <li><a href="./">Startseite</a></li>
+        <li><a href="impressum.html">Impressum</a></li>
+        <li><a href="datenschutz.html">Datenschutz</a></li>
+        <li><a href="en/bridge.html" hreflang="en" lang="en">English</a></li>
+      </ul>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>

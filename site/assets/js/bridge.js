@@ -1,0 +1,427 @@
+/*
+ * MeshUp – Seite /bridge (bridge.html, en/bridge.html): Anbindung an eine MeshUp-Bridge holen.
+ *
+ * Fragt GET /api/bridge/capacity (freie Plätze je Netz), schickt nach dem Häkchen POST /api/bridge/reserve
+ * {bridge, consent: true} und zeigt den Kopplungslink meshup://bridge?… als QR-Code, Knopf „In MeshUp öffnen“ und
+ * „Link kopieren“ samt Countdown bis zum Ablauf. Server: provision.js. Den QR-Code rechnet die Bibliothek „qrcode“
+ * (MIT) aus MeshUp im Browser (/web/qrcode.js, setzt window.MeshQrCode); gezeichnet wird hier als SVG ohne Inline-Stile
+ * (CSP). Es wird nichts im Browser gespeichert.
+ */
+(function () {
+  'use strict';
+
+  var TEXT = {
+    de: {
+      loading: 'Freie Plätze werden geladen …',
+      off: 'Zurzeit gibt es keine freien Plätze. Schau später wieder vorbei.',
+      none: 'Zurzeit gibt es keine freien Plätze. Schau später wieder vorbei.',
+      full: 'Alle Plätze sind belegt. Schau später wieder vorbei.',
+      closed: 'Zurzeit werden keine neuen Anbindungen vergeben. Schau später wieder vorbei.',
+      unavailable: 'Die Bridge ist gerade nicht erreichbar. Bitte versuch es gleich noch einmal.',
+      pick: 'Wähle das Netz, das du in MeshUp nutzen willst.',
+      slots: function (free, max) {
+        if (free <= 0) return 'Alle Plätze belegt';
+        return max > 0 ? 'Noch ' + free + ' von ' + max + (max === 1 ? ' Platz' : ' Plätzen') + ' frei' : 'Plätze frei';
+      },
+      chooseFirst: 'Bitte wähle zuerst ein Netz mit freien Plätzen.',
+      consentMissing: 'Bitte lies die Hinweise und bestätige sie mit dem Häkchen.',
+      busy: 'Anbindung wird angelegt …',
+      ready: function (name) {
+        return name ? 'Deine Anbindung an „' + name + '“ ist bereit' : 'Deine Anbindung ist bereit';
+      },
+      errors: {
+        full: 'Diese Bridge ist inzwischen voll. Die Liste ist neu geladen.',
+        unknown: 'Diese Bridge gibt es nicht mehr. Die Liste ist neu geladen.',
+        closed: 'Zurzeit werden keine neuen Anbindungen vergeben.',
+        off: 'Zurzeit werden keine neuen Anbindungen vergeben.',
+        busy: 'Gerade sind zu viele Anbindungen offen. Bitte versuch es in ein paar Minuten noch einmal.',
+        rate: 'Gerade wollen sehr viele eine Anbindung. Bitte versuch es später noch einmal.',
+        limit: 'Von deinem Anschluss wurden gerade schon Anbindungen geholt.',
+        consent: 'Bitte bestätige die Hinweise mit dem Häkchen.',
+        unavailable: 'Die Bridge ist gerade nicht erreichbar. Bitte versuch es später noch einmal.',
+        timeout: 'Die Bridge hat nicht rechtzeitig geantwortet. Bitte versuch es gleich noch einmal.',
+        other: 'Das hat nicht geklappt. Bitte lade die Seite neu und versuch es noch einmal.',
+      },
+      retryIn: function (s) {
+        if (s >= 7200) return ' Versuch es morgen wieder.';
+        var min = Math.max(1, Math.ceil(s / 60));
+        return min >= 90 ? ' Versuch es in etwa ' + Math.round(min / 60) + ' Stunden wieder.' : ' Versuch es in etwa ' + min + (min === 1 ? ' Minute' : ' Minuten') + ' wieder.';
+      },
+      copied: 'Link kopiert.',
+      copyManual: 'Kopieren ging nicht – der Link ist unten markiert.',
+      noQr: 'Der QR-Code ließ sich nicht erzeugen. Kopiere den Link oder öffne ihn auf dem Handy.',
+    },
+    en: {
+      loading: 'Loading free slots …',
+      off: 'There are no free slots right now. Please check back later.',
+      none: 'There are no free slots right now. Please check back later.',
+      full: 'All slots are taken. Please check back later.',
+      closed: 'No new connections are being handed out right now. Please check back later.',
+      unavailable: 'The bridge cannot be reached right now. Please try again in a moment.',
+      pick: 'Pick the network you want to use in MeshUp.',
+      slots: function (free, max) {
+        if (free <= 0) return 'No free slots';
+        return max > 0 ? free + ' of ' + max + (max === 1 ? ' slot' : ' slots') + ' free' : 'Slots free';
+      },
+      chooseFirst: 'Please pick a network with free slots first.',
+      consentMissing: 'Please read the notes and confirm them with the checkbox.',
+      busy: 'Setting up your connection …',
+      ready: function (name) {
+        return name ? 'Your connection to “' + name + '” is ready' : 'Your connection is ready';
+      },
+      errors: {
+        full: 'This bridge has just filled up. The list has been reloaded.',
+        unknown: 'This bridge no longer exists. The list has been reloaded.',
+        closed: 'No new connections are being handed out right now.',
+        off: 'No new connections are being handed out right now.',
+        busy: 'Too many connections are open right now. Please try again in a few minutes.',
+        rate: 'A lot of people want a connection right now. Please try again later.',
+        limit: 'Connections have already been requested from your network.',
+        consent: 'Please confirm the notes with the checkbox.',
+        unavailable: 'The bridge cannot be reached right now. Please try again later.',
+        timeout: 'The bridge did not answer in time. Please try again in a moment.',
+        other: 'That did not work. Please reload the page and try again.',
+      },
+      retryIn: function (s) {
+        if (s >= 7200) return ' Please try again tomorrow.';
+        var min = Math.max(1, Math.ceil(s / 60));
+        return min >= 90 ? ' Please try again in about ' + Math.round(min / 60) + ' hours.' : ' Please try again in about ' + min + (min === 1 ? ' minute.' : ' minutes.');
+      },
+      copied: 'Link copied.',
+      copyManual: 'Copying did not work – the link is selected below.',
+      noQr: 'The QR code could not be created. Copy the link or open it on your phone.',
+    },
+  };
+  var LINK_PREFIX = 'meshup://bridge?';
+  var SVG_NS = 'http://www.w3.org/2000/svg';
+
+  var t = TEXT[(document.documentElement.lang || 'de').slice(0, 2)] || TEXT.de;
+  var el = {};
+  var bridges = [];
+  var timer = null;
+  var current = null; // {link, deadline}
+
+  function $(id) {
+    return document.getElementById(id);
+  }
+
+  function setStatus(text) {
+    el.status.textContent = text;
+    el.status.hidden = !text;
+  }
+
+  function showError(text) {
+    el.error.textContent = text;
+    el.error.hidden = !text;
+  }
+
+  async function getJson(url, init) {
+    var res = null;
+    var data = null;
+    try {
+      res = await fetch(url, init);
+      data = await res.json();
+    } catch (e) {
+      data = null;
+    }
+    return { res: res, data: data && typeof data === 'object' ? data : null };
+  }
+
+  function selected() {
+    var input = el.list.querySelector('input[name="bridge"]:checked');
+    if (!input) return null;
+    for (var i = 0; i < bridges.length; i++) if (bridges[i].bridge === input.value) return bridges[i];
+    return null;
+  }
+
+  function updateButton() {
+    var b = selected();
+    el.reserve.disabled = !b || b.free <= 0;
+  }
+
+  function renderList() {
+    var legend = el.list.querySelector('legend');
+    el.list.textContent = '';
+    if (legend) el.list.appendChild(legend);
+    var names = {};
+    bridges.forEach(function (b) {
+      names[b.name] = (names[b.name] || 0) + 1;
+    });
+    var first = null;
+    bridges.forEach(function (b) {
+      var label = document.createElement('label');
+      label.className = 'net-option';
+      var input = document.createElement('input');
+      input.type = 'radio';
+      input.name = 'bridge';
+      input.value = b.bridge;
+      input.disabled = b.free <= 0;
+      if (!first && b.free > 0) first = input;
+      input.addEventListener('change', function () {
+        showError('');
+        updateButton();
+      });
+      var tile = document.createElement('span');
+      tile.className = 'net-tile';
+      tile.setAttribute('aria-hidden', 'true');
+      tile.textContent = (b.name || b.bridge).charAt(0).toUpperCase();
+      var textBox = document.createElement('span');
+      textBox.className = 'net-text';
+      var strong = document.createElement('strong');
+      strong.textContent = names[b.name] > 1 ? b.name + ' · ' + b.bridge : b.name;
+      var slots = document.createElement('span');
+      slots.className = 'net-slots';
+      slots.textContent = t.slots(b.free, b.max);
+      textBox.appendChild(strong);
+      textBox.appendChild(slots);
+      label.appendChild(input);
+      label.appendChild(tile);
+      label.appendChild(textBox);
+      if (b.free <= 0) label.classList.add('is-full');
+      el.list.appendChild(label);
+    });
+    if (first) first.checked = true;
+    el.list.hidden = false;
+    updateButton();
+  }
+
+  async function loadCapacity() {
+    setStatus(t.loading);
+    el.list.hidden = true;
+    el.retry.hidden = true;
+    el.reserve.disabled = true;
+    var r = await getJson('/api/bridge/capacity', { headers: { Accept: 'application/json' }, cache: 'no-store', credentials: 'same-origin' });
+    var data = r.data;
+    if (!data || data.ok !== true) {
+      var off = data && data.error === 'off';
+      setStatus(off ? t.off : t.unavailable);
+      el.retry.hidden = off;
+      return;
+    }
+    if (data.open === false) {
+      setStatus(t.closed);
+      el.retry.hidden = false;
+      return;
+    }
+    bridges = (Array.isArray(data.bridges) ? data.bridges : []).filter(function (b) {
+      return b && typeof b.bridge === 'string';
+    }).map(function (b) {
+      return {
+        bridge: b.bridge,
+        name: typeof b.name === 'string' && b.name ? b.name : b.bridge,
+        free: Number(b.free) || 0,
+        max: Number(b.max) || 0,
+      };
+    });
+    if (!bridges.length) {
+      setStatus(t.none);
+      el.retry.hidden = false;
+      return;
+    }
+    var anyFree = bridges.some(function (b) {
+      return b.free > 0;
+    });
+    setStatus(anyFree ? t.pick : t.full);
+    el.retry.hidden = anyFree;
+    renderList();
+  }
+
+  function errorText(code, retryAfter) {
+    var text = t.errors[code] || t.errors.other;
+    if ((code === 'limit' || code === 'rate') && retryAfter > 0) text += t.retryIn(retryAfter);
+    return text;
+  }
+
+  async function reserve() {
+    showError('');
+    var b = selected();
+    if (!b || b.free <= 0) {
+      showError(t.chooseFirst);
+      return;
+    }
+    if (!el.consent.checked) {
+      showError(t.consentMissing);
+      el.consent.focus();
+      return;
+    }
+    var label = el.reserve.textContent;
+    el.reserve.disabled = true;
+    el.reserve.setAttribute('aria-busy', 'true');
+    el.reserve.textContent = t.busy;
+    var r = await getJson('/api/bridge/reserve', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ bridge: b.bridge, consent: true }),
+      cache: 'no-store',
+      credentials: 'same-origin',
+    });
+    el.reserve.textContent = label;
+    el.reserve.removeAttribute('aria-busy');
+    updateButton();
+    var data = r.data;
+    if (data && data.ok === true && typeof data.link === 'string' && data.link.indexOf(LINK_PREFIX) === 0) {
+      showResult(data);
+      return;
+    }
+    var code = data && typeof data.error === 'string' ? data.error : r.res ? 'other' : 'unavailable';
+    var retryAfter = r.res ? Number(r.res.headers.get('Retry-After')) || 0 : 0;
+    showError(errorText(code, retryAfter));
+    if (code === 'full' || code === 'unknown' || code === 'closed' || code === 'off') loadCapacity();
+  }
+
+  /** QR-Code als SVG: dunkle Module als ein Pfad (zeilenweise zusammengefasst), 4 Module Ruhezone, immer hell. */
+  function renderQr(container, text) {
+    container.textContent = '';
+    var lib = window.MeshQrCode;
+    var qr = null;
+    try {
+      qr = lib && typeof lib.create === 'function' ? lib.create(text, { errorCorrectionLevel: 'M' }) : null;
+    } catch (e) {
+      qr = null;
+    }
+    if (!qr || !qr.modules) {
+      container.hidden = true;
+      return false;
+    }
+    var n = qr.modules.size;
+    var data = qr.modules.data;
+    var m = 4;
+    var dim = n + 2 * m;
+    var d = '';
+    for (var y = 0; y < n; y++) {
+      var x = 0;
+      while (x < n) {
+        if (!data[y * n + x]) {
+          x++;
+          continue;
+        }
+        var len = 1;
+        while (x + len < n && data[y * n + x + len]) len++;
+        d += 'M' + (x + m) + ' ' + (y + m) + 'h' + len + 'v1h-' + len + 'z';
+        x += len;
+      }
+    }
+    var svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 ' + dim + ' ' + dim);
+    svg.setAttribute('shape-rendering', 'crispEdges');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('focusable', 'false');
+    var bg = document.createElementNS(SVG_NS, 'rect');
+    bg.setAttribute('width', String(dim));
+    bg.setAttribute('height', String(dim));
+    bg.setAttribute('fill', '#ffffff');
+    var path = document.createElementNS(SVG_NS, 'path');
+    path.setAttribute('d', d);
+    path.setAttribute('fill', '#111b21');
+    svg.appendChild(bg);
+    svg.appendChild(path);
+    container.appendChild(svg);
+    container.hidden = false;
+    return true;
+  }
+
+  function pad(n) {
+    return n < 10 ? '0' + n : String(n);
+  }
+
+  function tick() {
+    if (!current) return;
+    var left = Math.max(0, Math.round((current.deadline - Date.now()) / 1000));
+    el.time.textContent = Math.floor(left / 60) + ':' + pad(left % 60);
+    if (left <= 0) expire();
+  }
+
+  function stopTimer() {
+    if (timer) clearInterval(timer);
+    timer = null;
+  }
+
+  function showResult(data) {
+    var expiresIn = Number(data.expiresIn);
+    if (!(expiresIn > 0)) expiresIn = Math.max(0, Number(data.expiresAt) - Date.now()) || 30 * 60 * 1000;
+    current = { link: data.link, deadline: Date.now() + expiresIn };
+    el.resultTitle.textContent = t.ready(typeof data.name === 'string' ? data.name : '');
+    el.open.setAttribute('href', data.link);
+    el.linkText.value = data.link;
+    el.copied.textContent = '';
+    if (!renderQr(el.qr, data.link)) el.copied.textContent = t.noQr;
+    el.form.hidden = true;
+    el.expired.hidden = true;
+    el.result.hidden = false;
+    stopTimer();
+    tick();
+    timer = setInterval(tick, 1000);
+    el.resultTitle.focus();
+  }
+
+  function expire() {
+    stopTimer();
+    current = null;
+    el.qr.textContent = '';
+    el.open.setAttribute('href', './');
+    el.linkText.value = '';
+    el.result.hidden = true;
+    el.expired.hidden = false;
+    el.expiredTitle.focus();
+  }
+
+  async function copy() {
+    if (!current) return;
+    try {
+      await navigator.clipboard.writeText(current.link);
+      el.copied.textContent = t.copied;
+    } catch (e) {
+      el.linkBox.open = true;
+      el.linkText.focus();
+      el.linkText.select();
+      el.copied.textContent = t.copyManual;
+    }
+  }
+
+  function again() {
+    el.expired.hidden = true;
+    el.form.hidden = false;
+    showError('');
+    loadCapacity();
+    el.formTitle.focus();
+  }
+
+  document.addEventListener('DOMContentLoaded', function () {
+    el = {
+      form: $('bridge-form'),
+      formTitle: $('bridge-form-title'),
+      status: $('bridge-status'),
+      list: $('bridge-list'),
+      retry: $('bridge-retry'),
+      consent: $('bridge-consent'),
+      reserve: $('bridge-reserve'),
+      error: $('bridge-error'),
+      result: $('bridge-result'),
+      resultTitle: $('bridge-result-title'),
+      time: $('bridge-time'),
+      qr: $('bridge-qr'),
+      open: $('bridge-open'),
+      copy: $('bridge-copy'),
+      copied: $('bridge-copied'),
+      linkBox: document.querySelector('.bridge-link'),
+      linkText: $('bridge-link-text'),
+      expired: $('bridge-expired'),
+      expiredTitle: $('bridge-expired-title'),
+      again: $('bridge-again'),
+    };
+    if (!el.form || !el.list) return;
+    el.formTitle.setAttribute('tabindex', '-1');
+    el.retry.addEventListener('click', loadCapacity);
+    el.reserve.addEventListener('click', reserve);
+    el.consent.addEventListener('change', function () {
+      if (el.consent.checked) showError('');
+    });
+    el.copy.addEventListener('click', copy);
+    el.again.addEventListener('click', again);
+    // Link im Feld antippen: alles markieren.
+    el.linkText.addEventListener('focus', function () {
+      el.linkText.select();
+    });
+    loadCapacity();
+  });
+})();

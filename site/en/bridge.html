@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WhatsApp &amp; co. in MeshUp – get a bridge connection</title>
+<meta name="description" content="Get a slot on a MeshUp bridge and read your chats from WhatsApp and other messengers in MeshUp (beta).">
+<!-- Not linked, not in sitemap.xml: the server adds X-Robots-Tag and Cache-Control: no-store (server.js). -->
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b141a" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="../favicon.ico" sizes="32x32">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<script id="theme-init">try{var t=localStorage.getItem('meshup-theme');if(t==='dark'||t==='light')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
+<link rel="stylesheet" href="../assets/css/site.css?v=9641aed565">
+<script src="../assets/js/site.js?v=16a4086200" defer></script>
+<!-- QR code: library "qrcode" (MIT) from MeshUp in the browser, no build of its own. -->
+<script src="../web/qrcode.js" defer></script>
+<script src="../assets/js/bridge.js?v=fe0b6726cb" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#content">Skip to content</a>
+<header class="site-header">
+  <div class="container header-inner">
+    <a class="brand" href="./" aria-label="MeshUp – home page">
+      <img src="../favicon.svg" alt="" width="34" height="34">
+      <span>MeshUp</span>
+    </a>
+    <div class="header-tools">
+      <a class="lang-link" href="../bridge.html" hreflang="de" lang="de" aria-label="Diese Seite auf Deutsch">DE</a>
+      <button class="icon-btn" id="theme-toggle" type="button" hidden data-label-dark="Switch to dark theme" data-label-light="Switch to light theme" aria-label="Toggle theme">
+        <svg class="i theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>
+        <svg class="i theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<main id="content" class="container bridge">
+  <div class="bridge-head">
+    <span class="badge">Beta</span>
+    <h1>WhatsApp &amp; co. in MeshUp</h1>
+    <p class="lead">Get a slot on a MeshUp bridge. Then you can read and answer your chats from WhatsApp and other messengers right in MeshUp – without a server of your own.</p>
+  </div>
+
+  <ol class="bridge-steps">
+    <li><span class="step" aria-hidden="true">1</span><div><strong>Get a connection</strong><span>Pick a network, confirm the notes.</span></div></li>
+    <li><span class="step" aria-hidden="true">2</span><div><strong>Pair in MeshUp</strong><span>Tap the link or scan the QR code.</span></div></li>
+    <li><span class="step" aria-hidden="true">3</span><div><strong>Sign in to the network</strong><span>In MeshUp, within 6&nbsp;hours.</span></div></li>
+  </ol>
+
+  <section class="card bridge-card" id="bridge-form" aria-labelledby="bridge-form-title">
+    <h2 id="bridge-form-title">Pick a network</h2>
+    <p class="bridge-status" id="bridge-status" role="status" aria-live="polite">Loading free slots …</p>
+    <noscript><p class="bridge-status">This page needs JavaScript to get a connection.</p></noscript>
+    <fieldset class="net-list" id="bridge-list" hidden>
+      <legend class="visually-hidden">Network for the connection</legend>
+    </fieldset>
+    <button class="btn btn-ghost" id="bridge-retry" type="button" hidden>Check again</button>
+
+    <h3 id="notes">Before you start</h3>
+    <ul class="bridge-notes">
+      <li><strong>The bridge can read along.</strong> MeshUp’s end-to-end encryption only reaches the bridge. It runs on a server of the operator of this site, decrypts the network’s messages there and re-encrypts them for MeshUp. Technically, the operator could therefore read them; he does not, and contents are not logged.</li>
+      <li><strong>Unofficial.</strong> The bridge signs in to your account like a linked device (WhatsApp Web, for example). The network’s provider does not intend this and may block accounts for it. You bear this risk.</li>
+      <li><strong>Beta, no guarantee.</strong> The service is free, an experiment and may change or end at any time. There is no guarantee that messages arrive – do not rely on it in emergencies.</li>
+      <li><strong>Slots are cleaned up.</strong> A connection link is valid for 30&nbsp;minutes. If you do not sign in to the network within 6&nbsp;hours, the slot is freed again; likewise 7&nbsp;days after signing out and after 30&nbsp;days without any device in MeshUp. “Unpair” in MeshUp deletes the slot at once and signs the bridge out of the network.</li>
+      <li><strong>Privacy.</strong> To prevent abuse, this page remembers your IP address only as a checksum with a key that changes daily, in memory and at most until the end of the day. More in the <a href="privacy.html#bridge">privacy policy</a>.</li>
+    </ul>
+
+    <div class="consent">
+      <input type="checkbox" id="bridge-consent">
+      <label for="bridge-consent">I have read the notes and agree.</label>
+    </div>
+    <div class="bridge-actions">
+      <button class="btn btn-primary" id="bridge-reserve" type="button" disabled>Get connection</button>
+    </div>
+    <p class="bridge-error" id="bridge-error" role="alert" hidden></p>
+  </section>
+
+  <section class="card bridge-result" id="bridge-result" aria-labelledby="bridge-result-title" hidden>
+    <h2 id="bridge-result-title" tabindex="-1">Your connection is ready</h2>
+    <p class="bridge-countdown" id="bridge-countdown" aria-live="off">Valid for <strong id="bridge-time">30:00</strong></p>
+    <div class="bridge-pair">
+      <div class="qr-tile" id="bridge-qr" role="img" aria-label="QR code of the connection, to scan with MeshUp"></div>
+      <div class="bridge-pair-actions">
+        <a class="btn btn-primary" id="bridge-open" href="./">Open in MeshUp</a>
+        <button class="btn btn-secondary" id="bridge-copy" type="button">Copy link</button>
+        <p class="bridge-copied" id="bridge-copied" role="status" aria-live="polite"></p>
+      </div>
+    </div>
+    <h3>What’s next</h3>
+    <ul class="bridge-howto">
+      <li><strong>On your phone:</strong> tap “Open in MeshUp”. MeshUp opens “Connected networks” and pairs the bridge.</li>
+      <li><strong>On a computer:</strong> in MeshUp on your phone, open <em>Settings&nbsp;› Advanced&nbsp;› Connected networks&nbsp;› Pair a bridge</em> and scan this QR code.</li>
+      <li><strong>Then:</strong> the bridge shows up under “Connected networks”. Sign in to the network there – for WhatsApp with a QR code or a pairing code that you scan or enter in WhatsApp under “Linked devices”. Please do so within 6&nbsp;hours.</li>
+    </ul>
+    <p class="muted">The link works for exactly one MeshUp account. Do not pass it on.</p>
+    <details class="bridge-link">
+      <summary>Show link</summary>
+      <label class="visually-hidden" for="bridge-link-text">Pairing link</label>
+      <input id="bridge-link-text" type="text" readonly spellcheck="false" autocomplete="off">
+    </details>
+  </section>
+
+  <section class="card bridge-expired" id="bridge-expired" aria-labelledby="bridge-expired-title" hidden>
+    <h2 id="bridge-expired-title" tabindex="-1">Connection link expired</h2>
+    <p>The link was valid for 30&nbsp;minutes. If you have already paired, all is well – otherwise get a new connection.</p>
+    <button class="btn btn-secondary" id="bridge-again" type="button">Get a new connection</button>
+  </section>
+
+  <p class="bridge-foot muted">No MeshUp yet? <a href="./#download">Download MeshUp for Android and the computer</a>. Questions about the bridge: see the <a href="imprint.html">legal notice</a>.</p>
+</main>
+
+<footer class="site-footer">
+  <div class="container footer-grid">
+    <a class="brand" href="./">
+      <img src="../favicon.svg" alt="" width="34" height="34">
+      <span>MeshUp</span>
+    </a>
+    <nav aria-label="Footer">
+      <ul class="footer-links">
+        <li><a href="./">Home</a></li>
+        <li><a href="imprint.html">Legal notice</a></li>
+        <li><a href="privacy.html">Privacy</a></li>
+        <li><a href="../bridge.html" hreflang="de" lang="de">Deutsch</a></li>
+      </ul>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>

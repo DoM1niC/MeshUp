@@ -19,13 +19,20 @@ Environment=TRUST_PROXY=10.0.254.254,2002:dc3::254
 # 3DNS Analytics, serverseitig (analytics.js): ANALYTICS_TOKEN=… (= ANALYTICS_SERVER_TOKEN von 3DNS Analytics),
 # Datei 0600 root. Ohne Datei bzw. Token ist die Statistik aus.
 EnvironmentFile=-/etc/meshup-site.env
+# Seite /bridge (nicht verlinkt, provision.js): Anbindung an eine MeshUp-Bridge über den provision-Socket des
+# Gateways (meshup-gateway --provision <pfad> --provision-group meshup-provision, Socket 0660). Leer bzw. „off“ = aus:
+# Die API antwortet 503, die Seite sagt „zurzeit keine Plätze“. Zum Einschalten hier oder in /etc/meshup-site.env z. B.
+#   BRIDGE_PROVISION=/run/meshup-gateway/provision.sock
+# (das Verzeichnis des Sockets muss für die Gruppe meshup-provision durchsuchbar sein).
+Environment=BRIDGE_PROVISION=
 # Kleiner Heap genügt; zusammen mit MemoryMax bleibt der Dienst schlank.
 Environment=NODE_OPTIONS=--max-old-space-size=96
 Restart=on-failure
 RestartSec=2
 
-# Flüchtiger Benutzer ohne Rechte
+# Flüchtiger Benutzer ohne Rechte; Gruppe meshup-provision nur für den provision-Socket des Gateways (legt install.sh an).
 DynamicUser=yes
+SupplementaryGroups=meshup-provision
 NoNewPrivileges=yes
 CapabilityBoundingSet=
 AmbientCapabilities=
@@ -58,8 +65,8 @@ SystemCallErrorNumber=EPERM
 DevicePolicy=closed
 KeyringMode=private
 
-# Netz: nur IPv4/IPv6
-RestrictAddressFamilies=AF_INET AF_INET6
+# Netz: IPv4/IPv6, dazu Unix-Sockets für den provision-Socket des Gateways (Seite /bridge)
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 # Optional nur den Router zulassen (Adresse anpassen):
 #IPAddressDeny=any
 #IPAddressAllow=10.0.0.1 localhost
