@@ -24,6 +24,10 @@
  *    gehört, und ist es nicht derselbe Chat (anderes Netz), bekommt ihr Chat im Gateway eine eigene, abgeleitete ID
  *    (aliases) – die bestehende behält ihre. Bestehende WhatsApp-Chats behalten damit in den Apps immer ihre ID.
  *  - **Fähigkeiten** je Bridge (requiredFeature): Was eine Bridge nicht im hello genannt hat, geht nicht an sie.
+ *  - **Schlafende Bridges** (nur Mandanten, tenants.js): {name, sleeping: true, hello} ohne Socket – noch kein Kindprozess
+ *    bei der Bridge. Ihr hello ist eine Vorlage aus dem hello der Besitzer-Bridge (die Geräte sehen ihre Netze), ihr Link
+ *    läuft nicht; für die Geräte erreichbar (reachable), solange der Besitzer-Link zu ihr steht. Anfragen an sie scheitern mit
+ *    not_logged_in – nur net.login.start weckt sie (Gateway.wakeBridge); danach ist sie eine Bridge wie jede andere.
  */
 const crypto = require('node:crypto');
 
@@ -70,8 +74,8 @@ function requiredFeature(t, body = {}) {
 }
 
 /**
- * Bridges aus den Gateway-Optionen: o.bridges ([{name, socketPath, token}]) bzw. – wie bisher – o.bridgeSocket und
- * o.bridgeToken (eine Bridge „main“). Wirft bei ungültigen oder doppelten Namen.
+ * Bridges aus den Gateway-Optionen: o.bridges ([{name, socketPath, token}] bzw. schlafend {name, sleeping: true, hello})
+ * bzw. – wie bisher – o.bridgeSocket und o.bridgeToken (eine Bridge „main“). Wirft bei ungültigen oder doppelten Namen.
  */
 function bridgeConfigs(o) {
   const list = Array.isArray(o.bridges) ? o.bridges : o.bridgeSocket ? [{ name: 'main', socketPath: o.bridgeSocket, token: o.bridgeToken || '' }] : [];
@@ -81,6 +85,7 @@ function bridgeConfigs(o) {
     if (!NAME.test(name) || RESERVED.has(name)) throw new Error(`Ungültiger Bridge-Name „${name}“ (a–z, 0–9, „-“, „_“, höchstens 32 Zeichen)`);
     if (seen.has(name)) throw new Error(`Bridge „${name}“ doppelt`);
     seen.add(name);
+    if (b.sleeping) return { name, socketPath: null, token: '', sleeping: true, hello: b.hello && typeof b.hello === 'object' ? b.hello : null };
     if (!b.socketPath) throw new Error(`Bridge „${name}“ ohne Socket`);
     return { name, socketPath: String(b.socketPath), token: b.token ? String(b.token) : '' };
   });
@@ -193,6 +198,18 @@ class BridgeConn {
     this.downAt = 0;
     this.downTimer = null;
     this.presenceError = null;
+    /** Schlafend (Mandanten): kein Kindprozess, kein Link – das hello ist die Vorlage aus dem der Besitzer-Bridge. */
+    this.sleeping = !!cfg.sleeping;
+    if (this.sleeping && cfg.hello) this.data.hello = cfg.hello;
+    /** Schlafend erreichbar? (vom Gateway gesetzt: Besitzer-Link verbunden, Haken reachable). */
+    this.reachableFn = null;
+    /** Laufendes Aufwecken (Gateway.wakeBridge) oder null. */
+    this.waking = null;
+  }
+
+  /** Für die Geräte erreichbar: verbunden – bzw. schlafend, solange der Besitzer-Link zu dieser Bridge steht. */
+  get reachable() {
+    return this.sleeping ? !!this.reachableFn?.() : this.connected;
   }
 
   /** hello der Bridge (NetHello samt features), zuletzt gesehen – auch, solange sie nicht verbunden ist. */
@@ -233,8 +250,9 @@ class BridgeConn {
     return Array.isArray(this.hello?.features) && this.hello.features.includes(feature);
   }
 
-  /** Verbunden und kann es – sonst ein Fehler {code, message, retryable}, der das Netz nennt. */
+  /** Verbunden und kann es – sonst ein Fehler {code, message, retryable}, der das Netz nennt (schlafend: nicht angemeldet). */
   check(feature) {
+    if (this.sleeping) return { code: 'not_logged_in', message: `Bei ${this.label} nicht angemeldet`, retryable: false };
     if (!this.connected) return { code: 'network_error', message: `${this.title} nicht verbunden`, retryable: true };
     if (feature && !this.has(feature)) return { code: 'unsupported', message: `Das kann die ${this.title} nicht (${feature})`, retryable: false };
     return null;

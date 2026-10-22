@@ -41,9 +41,11 @@
  *    das Anrufprotokoll der App; das Gateway reicht CALL_SIGNAL und CALL_AUDIO zwischen den Geräten (Hello-Bit 64) und dem
  *    Call-Link der Bridge des Chats durch, weckt dringend, lehnt ohne Bridge selbst ab und hält Massenverkehr zu einem
  *    telefonierenden Gerät zurück (Umschläge gedrosselt, große und FILE_REQUEST bis zum Ende, seltener speichern).
- *  - **Mandanten** (Bridge-Link 1.18, tenant.v1; tenants.js): Für jedes weitere MeshUp-Konto an einer Bridge-Instanz hält
- *    der TenantManager eine eigene Instanz dieser Klasse (eigener Schlüssel B_i, eigener Datenordner, ein Bridge-Link zum
- *    Kindprozess des Mandanten). Sie bekommt o.tenant und o.hooks; ohne Haken ist alles wie bisher.
+ *  - **Mandanten** (Bridge-Link 1.18, tenant.v1; tenants.js): Für jedes weitere MeshUp-Konto hält der TenantManager eine
+ *    eigene Instanz dieser Klasse (eigener Schlüssel B_i, eigener Datenordner) mit allen Bridges, die Mandanten können –
+ *    zunächst schlafend (bridges.js: hello als Vorlage, kein Link). net-login-start für ein Netz einer schlafenden Bridge
+ *    weckt sie (wakeBridge: Haken wake → tenant.create beim Besitzer-Link → Link zum Kindprozess). Sie bekommt o.tenant und
+ *    o.hooks; ohne Haken und ohne schlafende Bridges ist alles wie bisher.
  */
 const crypto = require('node:crypto');
 const path = require('node:path');
@@ -132,8 +134,10 @@ const PRESENCE_CACHE_MS = 10 * 60 * 1000;
 const MAX_PRESENCE_CACHE = 2000;
 /** Gründe der Haken (o.hooks.accountAllowed) als Text für die App – sie zeigt bei unbekanntem Fehlercode die Meldung. */
 const REFUSALS = {
-  taken: 'Dieses MeshUp-Konto hat an dieser Bridge schon eine Anbindung – je Konto und Netz geht nur eine.',
+  taken: 'Dieses MeshUp-Konto hat an diesem Bridge-Server schon eine Anbindung – je Konto geht nur eine.',
 };
+/** Geweckte Bridge (Mandanten): so lange höchstens auf die Verbindung zum Kindprozess warten, dann scheitert der Login-Start. */
+const WAKE_CONNECT_MS = 30 * 1000;
 /**
  * Mehrere Bridges: Ist eine so lange weg, während andere laufen, bekommen die Geräte ihre Logins als BRIDGE_UNREACHABLE
  * (die App zeigt „unterbrochen“) – NetHello.connected bleibt ja wahr. Mit nur einer Bridge sagt das NetHello.connected.
@@ -252,12 +256,16 @@ class Gateway {
    * @param {string[]} [o.wakeHosts] nur an diese Rechner wecken (leer = alle)
    * @param {Object<string, string>} [o.callSockets] Call-Link je Bridge (Name → „auto“, „off“ oder Pfad; --call-socket)
    * @param {string} [o.callSocket] dasselbe für alle Bridges ohne Eintrag (Standard „auto“: Pfad aus dem hello der Bridge)
-   * @param {{id: string, bridge: string}} [o.tenant] Instanz eines Mandanten (tenants.js) – nur für Protokoll und status
+   * @param {{id: string}} [o.tenant] Instanz eines Mandanten (tenants.js) – nur für Protokoll und status
    * @param {{accountAllowed?: (account: string) => true|string, onBound?: (account: string) => void,
-   *          onUnbound?: (reason: string) => void, onActivity?: () => void}} [o.hooks] Haken für den TenantManager:
-   *   accountAllowed nach gültigem Kopplungsgeheimnis (true oder ein Grund wie „taken“ – dann keine Kopplung, das Gerät
-   *   bekommt den Grund), onBound nach dem Binden, onUnbound beim Aufheben der Kopplung (net-unpair, unpair), onActivity
-   *   bei jedem Lebenszeichen eines Geräts des Besitzers. Ohne Haken alles wie bisher.
+   *          onUnbound?: (reason: string) => void, onActivity?: () => void,
+   *          wake?: (bridge: string) => Promise<{socket: string, token: string}>, reachable?: (bridge: string) => boolean}} [o.hooks]
+   *   Haken für den TenantManager: accountAllowed nach gültigem Kopplungsgeheimnis (true oder ein Grund wie „taken“ – dann
+   *   keine Kopplung, das Gerät bekommt den Grund), onBound nach dem Binden, onUnbound beim Aufheben der Kopplung
+   *   (net-unpair, unpair), onActivity bei jedem Lebenszeichen eines Geräts des Besitzers. Für schlafende Bridges
+   *   (o.bridges mit sleeping): wake legt den Mandanten bei der Bridge an (Socket und Token des Kindprozesses; wirft
+   *   LinkError, etwa capacity), reachable sagt, ob der Besitzer-Link zu ihr steht. Ohne Haken alles wie bisher.
+   * @param {number} [o.wakeConnectMs] geweckte Bridge: so lange auf die Verbindung warten (Standard WAKE_CONNECT_MS)
    */
   constructor(o) {
     this.o = o;
@@ -364,7 +372,11 @@ class Gateway {
       conn.link.on('connected', (hello) => this.onBridgeConnected(conn, hello));
       conn.link.on('disconnected', () => this.onBridgeDisconnected(conn));
       conn.link.on('volatile', (msg) => this.onBridgeVolatile(conn, msg));
+      // Schlafend (Mandanten): erreichbar, solange der Besitzer-Link zu dieser Bridge steht.
+      if (conn.sleeping) conn.reachableFn = () => !!this.o.hooks?.reachable?.(conn.name);
     }
+    /** connected im zuletzt gebauten NetHello (schlafende Bridges: Wechsel ohne eigenen Link, sleepersChanged). */
+    this.helloConnected = null;
     /** Vor der Kopplung empfangene Push-Adressen und Gerätelisten je Gerät (nur im Speicher, 15 min). */
     this.prePairing = new Map();
     /** Umschlag-IDs, die gerade verarbeitet werden (doppelt ankommend). */
@@ -449,7 +461,8 @@ class Gateway {
 
   async start() {
     await this.peers.start();
-    for (const conn of this.bridges.list) conn.link.start();
+    // Schlafende Bridges (Mandanten) verbinden erst, wenn sie geweckt sind.
+    for (const conn of this.bridges.list) if (!conn.sleeping) conn.link.start();
     this.sweeper = setInterval(() => this.sweep(), SWEEP_MS);
     this.sweeper.unref?.();
     this.mediaTicker = setInterval(() => this.media.tick(), 5000);
@@ -707,6 +720,9 @@ class Gateway {
    * connected = mindestens eine verbunden. Mit einer Bridge genau wie früher.
    */
   netHello() {
+    // Schlafende Bridges (Mandanten) zählen mit ihrer Vorlage – erreichbar, solange der Besitzer-Link zu ihnen steht.
+    const connected = this.bridges.list.some((c) => c.reachable);
+    this.helloConnected = connected;
     // tenant.v1 gilt nur zwischen Gateway und Bridge (LINK_ONLY) – die Geräte sehen es nicht.
     const ours = new Set(LINK_FEATURES.filter((f) => !LINK_ONLY.has(f)));
     const known = this.bridges.list.filter((c) => c.hello);
@@ -741,11 +757,11 @@ class Gateway {
       upstream: Object.assign({}, ...known.map((c) => c.hello.upstream || {})),
       networks,
       gateway: VERSION,
-      connected: this.bridges.list.some((c) => c.connected),
+      connected,
       features,
       owner: known.find((c) => c.hello.owner)?.hello.owner || '',
-      // Name des Gateways (--name bzw. Mandanten „{network}-Bridge“): Die App nimmt ihn für „Verbundene Netze“ – dort stand
-      // sonst für immer der Name aus dem Kopplungslink.
+      // Name des Gateways (--name bzw. bei Mandanten --tenant-name, „MeshUp-Bridge“): Die App nimmt ihn für „Verbundene
+      // Netze“ – dort stand sonst für immer der Name aus dem Kopplungslink.
       name: this.name,
     };
   }
@@ -1220,7 +1236,8 @@ class Gateway {
   /**
    * Anfrage an die zuständige Bridge (bridges.route: nach Chat, Login, Login-Vorgang, Ghost bzw. Netz); mit replyId
    * bekommt das Gerät das Ergebnis als NetResult. Einen unbekannten Login-Vorgang (etwa nach einem Neustart des Gateways)
-   * versucht es bei jeder verbundenen Bridge.
+   * versucht es bei jeder verbundenen Bridge. Schläft die Bridge (Mandanten), weckt nur net.login.start sie (wakeBridge);
+   * alles andere bekommt not_logged_in (requestVia → check).
    */
   bridgeRequest(t, body, device = null, replyId = null) {
     const reply = (ok, data, error) => {
@@ -1229,7 +1246,8 @@ class Gateway {
     };
     const conn = this.bridges.route(t, body);
     let run;
-    if (conn) run = this.requestVia(conn, t, body);
+    if (conn?.sleeping && t === 'net.login.start') run = this.wakeBridge(conn).then(() => this.requestVia(conn, t, body));
+    else if (conn) run = this.requestVia(conn, t, body);
     else if (body.process != null && this.bridges.multi) run = this.requestAny(t, body);
     else run = Promise.reject(new LinkError(this.bridges.noRoute(t, body)));
     return run.then(
@@ -1281,6 +1299,8 @@ class Gateway {
     const reply = (ok, data, error) =>
       this.deliver({ forNet: { $type: 'net-result', id: replyId, ok, data: data ? JSON.stringify(data) : null, error: translate.netError(error) }, forCompat: null, only: [device] });
     const conns = this.bridges.list.filter((c) => c.connected && c.has('cmd.v1'));
+    // Nur schlafende (Mandant noch nirgends angemeldet): keine Kontakte – leer statt eines Fehlers.
+    if (!conns.length && this.bridges.list.some((c) => c.sleeping)) return reply(true, { contacts: [] });
     if (!conns.length) {
       const err = this.bridges.primary?.check('cmd.v1') || { code: 'network_error', message: 'Keine Bridge verbunden', retryable: true };
       return reply(false, null, err);
@@ -1700,6 +1720,91 @@ class Gateway {
     const logins = this.bridges.loginsOf(conn);
     this.log(`${conn.title} („${conn.name}“) seit ${Math.round((this.o.bridgeDownMs ?? BRIDGE_DOWN_MS) / 1000)} s nicht erreichbar – ${logins.length} Login(s) als unterbrochen gemeldet`);
     for (const l of logins) this.deliver({ forNet: translate.netState(this.loginState(l)), forCompat: null, kind: 'net' });
+  }
+
+  // ---------------------------------------------------------------- Schlafende Bridges (Mandanten)
+
+  /**
+   * Schlafende Bridge wecken (net.login.start eines Geräts): Haken wake (TenantManager: tenant.create beim Besitzer-Link,
+   * Socket und Token des Kindprozesses) → Link starten → auf die Verbindung warten (höchstens WAKE_CONNECT_MS). Wirft
+   * LinkError – capacity mit der Meldung für das Gerät, network_error, wenn die Bridge nicht erreichbar ist bzw. der
+   * Kindprozess nicht rechtzeitig antwortet (der Link verbindet weiter; der nächste Versuch geht dann gleich durch).
+   */
+  wakeBridge(conn) {
+    if (conn.sleeping && !conn.waking) {
+      conn.waking = (async () => {
+        const wake = this.o.hooks?.wake;
+        if (!wake) throw new LinkError({ code: 'unsupported', message: `${conn.title} ist nicht eingerichtet`, retryable: false });
+        const link = await wake(conn.name);
+        if (this.stopped) throw new LinkError({ code: 'network_error', message: 'Gateway wird beendet', retryable: true });
+        this.awaken(conn, link);
+      })().finally(() => {
+        conn.waking = null;
+      });
+    }
+    return (conn.waking || Promise.resolve()).then(() => this.untilConnected(conn, this.o.wakeConnectMs ?? WAKE_CONNECT_MS));
+  }
+
+  /** Schlafende Bridge bekommt ihren Kindprozess (Socket, Token): ab jetzt eine Bridge wie jede andere – Link starten. */
+  awaken(conn, { socket, token }) {
+    if (!conn.sleeping) return;
+    conn.socketPath = socket;
+    conn.token = token;
+    conn.link.socketPath = socket;
+    conn.link.token = token;
+    conn.data.socket = socket;
+    conn.sleeping = false;
+    conn.reachableFn = null;
+    this.state.save('mirror');
+    this.log(`${conn.title} („${conn.name}“) geweckt – Link zum Kindprozess`);
+    if (!this.stopped) conn.link.start();
+  }
+
+  /** Warten, bis der Link der Bridge verbunden ist (höchstens ms); sonst LinkError network_error. */
+  untilConnected(conn, ms) {
+    if (conn.connected) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const done = (err) => {
+        clearTimeout(timer);
+        conn.link.off('connected', on);
+        if (err) reject(err);
+        else resolve();
+      };
+      const on = () => done(null);
+      const timer = setTimeout(() => done(new LinkError({ code: 'network_error', message: `${conn.title} startet noch – bitte gleich noch einmal`, retryable: true })), ms);
+      timer.unref?.();
+      conn.link.on('connected', on);
+    });
+  }
+
+  /**
+   * Neue Vorlage für eine schlafende Bridge (das hello der Besitzer-Bridge hat sich geändert, tenants.js): übernehmen und
+   * das NetHello an die Geräte. true = geändert.
+   */
+  updateSleeping(name, hello) {
+    const conn = this.bridges.get(name);
+    if (!conn?.sleeping || !hello || JSON.stringify(conn.data.hello) === JSON.stringify(hello)) return false;
+    conn.data.hello = hello;
+    this.state.save('mirror');
+    this.deliver({ forNet: this.netHello(), forCompat: null, kind: 'net' });
+    return true;
+  }
+
+  /**
+   * Ein Besitzer-Link kam bzw. ging (tenants.js): Ändert das, ob die Geräte das Gateway als verbunden sehen (schlafende
+   * Bridges haben keinen eigenen Link), ein neues NetHello. Seit dem Start noch keins gebaut: nur merken (die Geräte
+   * kennen den Stand von vorher – wie bei einem Link, der nach dem Start erst verbindet). true = geschickt.
+   */
+  sleepersChanged() {
+    if (!this.bridges.list.some((c) => c.sleeping)) return false;
+    const now = this.bridges.list.some((c) => c.reachable);
+    if (this.helloConnected === null) {
+      this.helloConnected = now;
+      return false;
+    }
+    if (now === this.helloConnected) return false;
+    this.deliver({ forNet: this.netHello(), forCompat: null, kind: 'net' });
+    return true;
   }
 
   /** Besitzer-ID der Bridge eines Chats (für gespiegelte Lesebestätigungen). */
@@ -2426,6 +2531,7 @@ class Gateway {
         chats: Object.values(st.origin.chats).filter((n) => n === c.name).length,
         aliases: Object.keys(st.aliases[c.name] || {}).length,
         unreachable: c.downNotified,
+        ...(c.sleeping ? { sleeping: true } : {}),
       })),
       logins: Object.values(st.logins).map((l) => ({ login: l.login, network: l.network, state: l.state, remoteName: l.remoteName, bridge: this.bridges.forLogin(l.login)?.name || null })),
       chats: Object.keys(st.chats).length,

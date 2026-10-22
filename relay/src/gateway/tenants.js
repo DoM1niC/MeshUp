@@ -1,37 +1,54 @@
 'use strict';
 
 /**
- * Mandanten (Bridge-Link 1.18, tenant.v1): weitere MeshUp-Konten an derselben Bridge-Instanz. Der Besitzer – das bisherige
- * eine Konto des Gateways – bleibt völlig unverändert. Für jeden Mandanten startet die Bridge einen Kindprozess mit eigener
- * Datenbank und eigenem Link-Socket (tenant.create/delete/list über den Link des Besitzers); das Gateway hält je Mandant
- * eine eigene Gateway-Instanz im selben Prozess (gateway.js): eigener Schlüssel B_i, eigener Datenordner, ein Bridge-Link
- * zum Kindprozess, kein Steuer-Socket.
+ * Mandanten (Bridge-Link 1.18, tenant.v1): weitere MeshUp-Konten an denselben Bridge-Instanzen. Der Besitzer – das
+ * bisherige eine Konto des Gateways – bleibt völlig unverändert. **Ein Mandant = ein MeshUp-Konto über alle Netze**: eine
+ * Kopplung, ein Schlüssel B_i, eine Bridge in der App – wie beim Besitzer zeigt die App unter „Verbundene Netze“ alle Netze,
+ * der Nutzer meldet sich bei denen an, die er will. Das Gateway hält je Mandant eine eigene Gateway-Instanz im selben
+ * Prozess (gateway.js): eigener Schlüssel, eigener Datenordner, kein Steuer-Socket, und darin je Bridge des Haupt-Gateways
+ * mit tenant.v1 eine Bridge – zunächst **schlafend** (bridges.js): kein Kindprozess, kein Link, das hello ist eine Vorlage
+ * aus dem der Besitzer-Bridge. Erst wenn sich der Mandant bei einem Netz anmeldet (net-login-start), legt die Bridge seinen
+ * Kindprozess an (tenant.create am Besitzer-Link) und die Instanz verbindet sich mit ihm. Netze, die er nie nutzt, kosten
+ * nichts. Die Bridge nimmt für alle ihre Instanzen dieselbe Mandanten-ID.
  *
- *   Seite /bridge ──provision.sock──┐                      ┌── Besitzer-Link: tenant.create/delete/list ──► Bridge
+ *   Seite /bridge ──provision.sock──┐                      ┌── Besitzer-Links: tenant.create/delete/list ──► Bridges
  *   meshup-gateway reserve ─control─┴► TenantManager ──────┤
- *                                       je Mandant Gateway └── Mandanten-Link (eigener Token) ◄── Kindprozess der Bridge
+ *                                       je Mandant Gateway └── Mandanten-Links (eigene Token) ◄── Kindprozesse (nur geweckte)
  *
- *  - **Registry** <data>/tenants.json (0600): {version: 1, open, tenants: {<id>: {bridge, state, name, network, createdAt,
- *    expiresAt, boundAt, account, lastActivity, link: {socket, token}, loginAt, loggedOutAt, …}}}; state ist reserved,
- *    bound oder deleting, account die SHA-256 des Kontos (Hex), nie das Konto selbst. Datenordner je Mandant
- *    <data>/tenants/<id>/ (0700) – darin dieselben Dateien wie beim Besitzer (store.js).
- *  - **Reservieren** (reserve; control.sock „reserve“, provision.sock der Landingpage): Bridge eingerichtet, verbunden und
- *    mit tenant.v1, Plätze frei (eigene Zählung < hello.tenants.max), für die Seite außerdem „open“, weniger als
- *    [LIMITS.reservedMax] offene Reservierungen und höchstens [LIMITS.perHour] in der Stunde. Dann: zufällige ID (16 Hex) →
- *    tenant.create → Gateway-Instanz starten → Kopplung (startPairing, Standard 30 min). Der Kopplungslink ist derselbe wie
- *    beim Besitzer (meshup://bridge?k=B_i&s=…&a=…&n=…&v=1) – die App braucht nichts Neues.
+ *  - **Registry** <data>/tenants.json (0600): {version: 2, open, tenants: {<id>: {state, createdAt, expiresAt, boundAt,
+ *    account, lastActivity, bridges: {<name>: {socket, token, createdAt}}, loginAt, loggedOutAt, …}}}; state ist reserved,
+ *    bound oder deleting, account die SHA-256 des Kontos (Hex), nie das Konto selbst; bridges die geweckten Bridges (je
+ *    Socket und Token des Kindprozesses). Version 1 (je Mandant eine Bridge: bridge, link) wird beim Laden umgeschrieben
+ *    (bridges = {[bridge]: link}). Datenordner je Mandant <data>/tenants/<id>/ (0700) – darin dieselben Dateien wie beim
+ *    Besitzer (store.js).
+ *  - **Plätze**: höchstens [max] Mandanten (Konten) je Gateway (--tenant-max, Standard 15; löschende zählen nicht mehr).
+ *    hello.tenants.max einer Bridge begrenzt nur, wie viele davon bei ihr gleichzeitig angemeldet sind (eigene Zählung der
+ *    Einträge mit dieser Bridge in bridges, geprüft beim Aufwecken; die Bridge hat mit „capacity“ das letzte Wort).
+ *  - **Reservieren** (reserve; control.sock „reserve“, provision.sock der Landingpage): mindestens eine Bridge mit
+ *    tenant.v1 verbunden, ein Platz frei, für die Seite außerdem „open“, weniger als [LIMITS.reservedMax] offene
+ *    Reservierungen und höchstens [LIMITS.perHour] in der Stunde. Dann: zufällige ID (16 Hex) → Gateway-Instanz mit allen
+ *    Bridges schlafend → Kopplung (startPairing, Standard 30 min). Der Kopplungslink ist derselbe wie beim Besitzer
+ *    (meshup://bridge?k=B_i&s=…&a=…&n=…&v=1) – die App braucht nichts Neues. Bei den Bridges entsteht noch nichts.
  *  - **Kopplung**: Nach gültigem Geheimnis fragt die Instanz accountAllowed: nicht der Besitzer des Haupt-Gateways, kein
- *    anderer gebundener Mandant derselben Bridge mit demselben Konto – sonst „taken“ (die Kopplung bleibt offen).
- *  - **Fristen** (sweep jede Minute, Uhr injizierbar): reserviert und abgelaufen → löschen (ohne Abmelden); gebunden, aber
- *    [LIMITS.noLoginMs] ohne Netz-Login, [LIMITS.loggedOutMs] abgemeldet bzw. [LIMITS.inactiveMs] ohne Lebenszeichen eines
- *    Geräts → Hinweis an die Geräte (weckt), nach Zustellung bzw. spätestens [LIMITS.noticeGraceMs] löschen (mit Abmelden).
- *    Vorwarnungen: abgemeldet einen Tag vorher, ohne Lebenszeichen an Tag 23. Hebt die App die Kopplung auf (net-unpair),
- *    wird sofort gelöscht (mit Abmelden).
- *  - **Löschen**: state deleting (gespeichert) → Instanz stoppen → tenant.delete (wiederholt, bis die Bridge es bestätigt;
- *    der Besitzer-Link kann gerade weg sein) → Datenordner weg → Eintrag weg.
- *  - **Abgleich** nach jedem Verbinden des Besitzer-Links mit tenant.v1: tenant.list → Mandanten der Bridge ohne Eintrag
- *    hier → tenant.delete {logout: true}; Einträge, die der Bridge fehlen (nicht deleting) → tenant.create erneut (leerer
- *    Kindprozess: Logins gelten als abgemeldet, der Nutzer bekommt einen Hinweis und meldet sich neu an).
+ *    anderer gebundener Mandant mit demselben Konto – sonst „taken“ (die Kopplung bleibt offen).
+ *  - **Aufwecken** (Haken wake, net-login-start für ein Netz einer schlafenden Bridge): Besitzer-Link verbunden mit
+ *    tenant.v1, Platz bei der Bridge → tenant.create {id} → {socket, token} in die Registry → die Instanz startet den Link
+ *    und reicht den Login-Start weiter. capacity → Meldung „Für <Netz> sind gerade alle Plätze belegt …“ an das Gerät.
+ *    Andere Anfragen an eine schlafende Bridge wecken sie nicht (not_logged_in bzw. leer). Nach einem Neustart laufen die
+ *    geweckten Bridges normal, die übrigen schlafen weiter.
+ *  - **Fristen** (sweep jede Minute, Uhr injizierbar) über alle Netze: reserviert und abgelaufen → löschen (ohne
+ *    Abmelden); gebunden, aber [LIMITS.noLoginMs] ohne jeden Netz-Login, [LIMITS.loggedOutMs] bei allen abgemeldet bzw.
+ *    [LIMITS.inactiveMs] ohne Lebenszeichen eines Geräts → Hinweis an die Geräte (weckt), nach Zustellung bzw. spätestens
+ *    [LIMITS.noticeGraceMs] löschen (mit Abmelden). Vorwarnungen: abgemeldet einen Tag vorher, ohne Lebenszeichen an Tag
+ *    23. Hebt die App die Kopplung auf (net-unpair), wird sofort gelöscht (mit Abmelden).
+ *  - **Löschen**: state deleting (gespeichert) → Instanz stoppen → tenant.delete an jede Bridge in bridges (jede, die es
+ *    bestätigt, fällt aus bridges; die übrigen wiederholt, bis sie es bestätigen – ein Besitzer-Link kann gerade weg sein)
+ *    → Datenordner weg → Eintrag weg.
+ *  - **Abgleich** nach jedem Verbinden eines Besitzer-Links mit tenant.v1: tenant.list → Mandanten der Bridge, die hier
+ *    unbekannt sind oder diese Bridge nicht in bridges haben → tenant.delete {logout: true}; Einträge mit dieser Bridge in
+ *    bridges, die ihr fehlen (nicht deleting) → tenant.create erneut (leerer Kindprozess: die Logins dieses Netzes gelten als
+ *    abgemeldet, der Nutzer bekommt einen Hinweis und meldet sich neu an). Dazu bekommen schlafende Bridges der Instanzen
+ *    die neue Vorlage; fehlt einer Instanz eine Bridge mit tenant.v1 (später eingeschaltet), startet sie neu.
  *
  * Grenzen der Mesh-Node: Alle Instanzen kommen von derselben Adresse (README, „Mandanten“) – relay.js zählt offene
  * Tunnel-Token je Adresse (pendingPerIp), das FCM-Gateway Weckrufe je Adresse (perIp); bei vielen Mandanten die Adresse
@@ -41,7 +58,8 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { JsonFile } = require('./store');
-const { TENANT_ID } = require('./bridgelink');
+const { TENANT_ID, LinkError } = require('./bridgelink');
+const { NAME } = require('./bridges');
 const translate = require('./translate');
 
 const MINUTE = 60 * 1000;
@@ -56,9 +74,9 @@ const LIMITS = {
   reservedMax: 10,
   /** Reservierungen über die Seite je Stunde, alle zusammen. */
   perHour: 30,
-  /** Gebunden, aber so lange kein Netz-Login. */
+  /** Gebunden, aber so lange bei keinem Netz angemeldet. */
   noLoginMs: 6 * HOUR,
-  /** So lange abgemeldet (Login weg bzw. ungültig); Vorwarnung so lange vorher. */
+  /** So lange bei allen Netzen abgemeldet (Login weg bzw. ungültig); Vorwarnung so lange vorher. */
   loggedOutMs: 7 * DAY,
   warnLoggedOutMs: DAY,
   /** So lange kein Lebenszeichen eines Geräts; Vorwarnung so lange vorher (Tag 23). */
@@ -72,6 +90,10 @@ const LIMITS = {
   sweepMs: MINUTE,
 };
 
+/** Mandanten (Konten) je Gateway, wenn nichts anderes gesagt ist (--tenant-max). */
+const DEFAULT_MAX = 15;
+/** Name der Mandanten-Bridge in der App, wenn nichts anderes gesagt ist (--tenant-name). */
+const DEFAULT_NAME = 'MeshUp-Bridge';
 /** „Zuletzt aktiv“ höchstens so oft eigens speichern (sonst mit dem nächsten Schreiben bzw. beim Beenden). */
 const ACTIVITY_SAVE_MS = 10 * MINUTE;
 /** Gescheitertes Löschen höchstens so oft je Mandant ins Protokoll. */
@@ -81,10 +103,15 @@ const LOGGED_OUT = new Set(['LOGGED_OUT', 'BAD_CREDENTIALS']);
 const STATES = new Set(['reserved', 'bound', 'deleting']);
 /** Fehler von reserve (provision.sock: genau diese Codes). */
 const ERRORS = new Set(['full', 'closed', 'busy', 'unknown', 'rate']);
+/** Nicht in der Vorlage einer schlafenden Bridge: Mandanten haben keine Anrufe, und tenant.v1 gilt nur am Besitzer-Link. */
+const TEMPLATE_DROP_FEATURES = new Set(['call.v2', 'tenant.v1']);
+/** … und diese Felder des hello gehören dem Besitzer (sein Matrix-Konto, seine Instanz und seq, sein Call-Link, die Plätze). */
+const TEMPLATE_DROP_FIELDS = ['owner', 'instance', 'oldestSeq', 'latestSeq', 'calls', 'tenants'];
 
 const sha256 = (hex) => crypto.createHash('sha256').update(Buffer.from(hex, 'hex')).digest('hex');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms).unref?.());
 const short = (id) => String(id).slice(0, 8);
+const creatingKey = (id, bridge) => `${id}/${bridge}`;
 
 class TenantError extends Error {
   /** code: full, closed, busy, unknown oder rate (ERRORS). */
@@ -94,9 +121,27 @@ class TenantError extends Error {
   }
 }
 
-/** Hat die Instanz einen Netz-Login, der nicht abgemeldet ist (aus ihrem Spiegel)? */
+/** Hat die Instanz einen Netz-Login (irgendeines Netzes), der nicht abgemeldet ist (aus ihrem Spiegel)? */
 function hasLogin(gw) {
   return Object.values(gw.state.data.logins || {}).some((l) => l && l.login && !LOGGED_OUT.has(String(l.state || '').toUpperCase()));
+}
+
+/**
+ * Vorlage einer schlafenden Bridge aus dem hello der Besitzer-Bridge (Netze, Login-Abläufe, caps, Features) – ohne
+ * call.v2/calls und tenant.v1/tenants, ohne Besitzer, Instanz und seq. null ohne hello.
+ */
+function template(hello) {
+  if (!hello || typeof hello !== 'object') return null;
+  const out = { ...hello };
+  for (const k of TEMPLATE_DROP_FIELDS) delete out[k];
+  out.features = (Array.isArray(hello.features) ? hello.features : []).filter((f) => !TEMPLATE_DROP_FEATURES.has(f));
+  return out;
+}
+
+/** Name der Mandanten-Bridge aus --tenant-name; {network} (v1) gibt es nicht mehr – aus „{network}-Bridge“ wird „MeshUp-Bridge“. */
+function tenantName(pattern) {
+  const n = String(pattern || '').replace(/\{network\}/g, 'MeshUp').trim().slice(0, 64);
+  return n || DEFAULT_NAME;
 }
 
 class TenantManager {
@@ -105,34 +150,39 @@ class TenantManager {
    * @param {string} o.dataDir Datenordner des Haupt-Gateways (Registry und tenants/<id>/ darin)
    * @param {import('./gateway').Gateway} o.owner Haupt-Gateway: seine Bridges (Besitzer-Links) und sein Besitzer
    * @param {object} [o.base] Basisoptionen der Mandanten-Gateways (nodes, advertise, wakeHosts, wakeInsecure, netDevices …)
-   * @param {string} [o.name] Name der Mandanten-Bridges in der App, {network} = Anzeigename des Netzes (--tenant-name)
+   * @param {string} [o.name] Name der Mandanten-Bridge in der App (--tenant-name, Standard „MeshUp-Bridge“)
+   * @param {number} [o.max] höchstens so viele Mandanten (--tenant-max, Standard 15)
    * @param {number} [o.mediaMaxBytes] Medien-Speicher je Mandant (--tenant-media-max)
    * @param {object} [o.limits] Grenzen und Fristen (LIMITS; Tests kürzer)
+   * @param {object} [o.gatewayOptions] weitere Optionen für jede Mandanten-Instanz (Tests: wakeConnectMs …)
    * @param {(o: object) => object} [o.createGateway] Gateway-Instanz bauen (Standard new Gateway)
    */
-  constructor({ dataDir, owner, base = {}, name = '{network}-Bridge', mediaMaxBytes = 256 * 1024 * 1024, limits = {}, now = () => Date.now(), log = (m) => console.log(m), createGateway = null }) {
+  constructor({ dataDir, owner, base = {}, name = DEFAULT_NAME, max = DEFAULT_MAX, mediaMaxBytes = 256 * 1024 * 1024, limits = {}, gatewayOptions = {}, now = () => Date.now(), log = (m) => console.log(m), createGateway = null }) {
     this.dataDir = dataDir;
     this.owner = owner;
     this.base = base;
-    this.namePattern = name || '{network}-Bridge';
+    this.name = tenantName(name);
+    this.max = Math.max(1, Math.floor(Number(max)) || DEFAULT_MAX);
     this.mediaMaxBytes = mediaMaxBytes;
     this.limits = { ...LIMITS, ...limits };
+    this.gatewayOptions = gatewayOptions;
     this.now = now;
     this.log = log;
     this.createGateway = createGateway || ((o) => new (require('./gateway').Gateway)(o));
-    this.reg = new JsonFile(path.join(dataDir, 'tenants.json'), { version: 1, open: true, tenants: {} });
+    this.reg = new JsonFile(path.join(dataDir, 'tenants.json'), { version: 2, open: true, tenants: {} });
     this.normalize();
     /** id → {gw, started: Promise<gw>} */
     this.instances = new Map();
     /** id → Promise des laufenden Löschens. */
     this.deleting = new Map();
-    /** IDs, für die reserve gerade tenant.create schickt (der Abgleich lässt sie in Ruhe). */
+    /** „<id>/<bridge>“, für die gerade tenant.create läuft (der Abgleich lässt sie in Ruhe). */
     this.creating = new Set();
     /** Zeitpunkte der Reservierungen über die Seite (letzte Stunde, nur im Speicher). */
     this.recent = [];
     this.timer = null;
     this.stopped = false;
-    this.onConnected = new Map();
+    /** Besitzer-Link → {on, off} (connected bzw. disconnected). */
+    this.listeners = new Map();
   }
 
   get tenants() {
@@ -151,24 +201,65 @@ class TenantManager {
     return this.open;
   }
 
-  /** Registry nach dem Laden prüfen: unbekannte Zustände und Reservierungen ohne Link (Absturz mitten in reserve) löschen. */
+  /**
+   * Registry nach dem Laden prüfen und auf Version 2 bringen: v1-Einträge (bridge, link) → bridges {[bridge]: link};
+   * Reservierungen ohne Link aus v1 (Absturz mitten in reserve) löschen – samt der einen Bridge, damit tenant.delete sie
+   * erreicht; unbekannte Zustände löschen; geweckte Bridges ohne Socket bzw. Token fallen weg (der Abgleich räumt bei der
+   * Bridge auf).
+   */
   normalize() {
     const d = this.reg.data;
-    if (!d || typeof d !== 'object' || typeof d.tenants !== 'object' || !d.tenants) this.reg.data = { version: 1, open: true, tenants: {} };
-    this.reg.data.version = 1;
-    let changed = false;
+    if (!d || typeof d !== 'object' || typeof d.tenants !== 'object' || !d.tenants) this.reg.data = { version: 2, open: true, tenants: {} };
+    const from = Number(this.reg.data.version) || 1;
+    let changed = from !== 2;
+    let migrated = 0;
     for (const [id, e] of Object.entries(this.tenants)) {
-      if (!TENANT_ID.test(id) || !e || typeof e !== 'object' || typeof e.bridge !== 'string') {
+      if (!TENANT_ID.test(id) || !e || typeof e !== 'object') {
         delete this.tenants[id];
         changed = true;
         continue;
       }
-      if (!STATES.has(e.state) || (e.state === 'reserved' && !e.link)) {
+      if ('bridge' in e || 'link' in e) {
+        // Version 1: ein Mandant je Bridge.
+        const bridge = typeof e.bridge === 'string' ? e.bridge.toLowerCase() : null;
+        const bridges = {};
+        if (bridge && NAME.test(bridge)) {
+          if (e.link?.socket && e.link?.token) bridges[bridge] = { socket: String(e.link.socket), token: String(e.link.token), createdAt: e.createdAt || 0 };
+          // Ohne Link: Absturz zwischen Eintragen und tenant.create – löschen, auch bei der Bridge (falls doch angelegt).
+          else bridges[bridge] = { socket: null, token: null, createdAt: e.createdAt || 0 };
+        }
+        if (!e.link && e.state === 'reserved') {
+          e.state = 'deleting';
+          e.logout ??= false;
+        }
+        delete e.bridge;
+        delete e.link;
+        delete e.network;
+        delete e.name;
+        e.bridges = bridges;
+        migrated++;
+        changed = true;
+      }
+      if (!e.bridges || typeof e.bridges !== 'object' || Array.isArray(e.bridges)) {
+        e.bridges = {};
+        changed = true;
+      }
+      if (!STATES.has(e.state)) {
         e.logout = e.logout ?? e.state === 'bound';
         e.state = 'deleting';
         changed = true;
       }
+      for (const [name, b] of Object.entries(e.bridges)) {
+        const ok = NAME.test(name) && b && typeof b === 'object' && (e.state === 'deleting' || (b.socket && b.token));
+        if (!ok) {
+          delete e.bridges[name];
+          changed = true;
+        }
+      }
     }
+    this.reg.data.version = 2;
+    this.reg.data.open ??= true;
+    if (migrated) this.log(`Mandanten: tenants.json von Version ${from} auf 2 umgestellt (${migrated} Einträge – je Mandant jetzt alle Netze)`);
     if (changed) this.reg.saveNow();
   }
 
@@ -181,21 +272,21 @@ class TenantManager {
   async start() {
     this.stopped = false;
     const ids = Object.keys(this.tenants);
-    if (ids.length) this.log(`Mandanten: ${ids.length} in tenants.json`);
-    // Besitzer-Links: nach jedem Verbinden mit tenant.v1 abgleichen (auch, wenn einer schon verbunden ist).
+    if (ids.length) this.log(`Mandanten: ${ids.length} in tenants.json (höchstens ${this.max})`);
+    // Besitzer-Links: nach jedem Verbinden abgleichen und die Vorlagen auffrischen (auch, wenn einer schon verbunden ist);
+    // Kommen und Gehen ändert, ob schlafende Bridges erreichbar sind.
     for (const conn of this.owner.bridges.list) {
-      const on = () => {
-        if (conn.link.tenants) this.reconcile(conn).catch((err) => this.log(`Mandanten: Abgleich mit „${conn.name}“ gescheitert: ${err.message}`));
-      };
-      this.onConnected.set(conn, on);
-      conn.link.on('connected', on);
+      const l = { on: () => this.onOwnerConnected(conn), off: () => this.onOwnerDisconnected(conn) };
+      this.listeners.set(conn, l);
+      conn.link.on('connected', l.on);
+      conn.link.on('disconnected', l.off);
     }
     await Promise.all(
       Object.entries(this.tenants)
-        .filter(([, e]) => e.state !== 'deleting' && e.link)
+        .filter(([, e]) => e.state !== 'deleting')
         .map(([id, e]) => this.instance(id, e).catch((err) => this.log(`Mandant ${short(id)}: Start gescheitert: ${err.message}`))),
     );
-    for (const conn of this.owner.bridges.list) if (conn.link.tenants) this.onConnected.get(conn)();
+    for (const conn of this.owner.bridges.list) if (conn.link.connected) this.listeners.get(conn).on();
     this.timer = setInterval(() => this.sweep().catch((err) => this.log(`Mandanten: Aufräumen gescheitert: ${err.stack || err}`)), this.limits.sweepMs);
     this.timer.unref?.();
   }
@@ -203,33 +294,59 @@ class TenantManager {
   async stop() {
     this.stopped = true;
     clearInterval(this.timer);
-    for (const [conn, on] of this.onConnected) conn.link.off('connected', on);
-    this.onConnected.clear();
+    for (const [conn, l] of this.listeners) {
+      conn.link.off('connected', l.on);
+      conn.link.off('disconnected', l.off);
+    }
+    this.listeners.clear();
     const all = [...this.instances.values()];
     this.instances.clear();
     await Promise.all(all.map(async (x) => (await x.started.catch(() => x.gw)).stop?.()));
     this.reg.flush();
   }
 
+  /** Bietet diese Bridge des Haupt-Gateways Mandanten an (tenant.v1 im letzten hello – auch, solange sie getrennt ist)? */
+  offers(conn) {
+    return !!conn?.knows('tenant.v1');
+  }
+
+  /**
+   * Bridges einer Mandanten-Instanz in der Reihenfolge des Haupt-Gateways (die erste bekommt Anfragen ohne Hinweis auf ein
+   * Netz): geweckte mit Socket und Token ihres Kindprozesses, alle übrigen mit tenant.v1 schlafend mit Vorlage.
+   */
+  bridgesFor(e) {
+    const out = [];
+    for (const conn of this.owner.bridges.list) {
+      const b = e.bridges?.[conn.name];
+      if (b?.socket && b?.token) out.push({ name: conn.name, socketPath: b.socket, token: b.token });
+      else if (this.offers(conn)) out.push({ name: conn.name, sleeping: true, hello: template(conn.hello) });
+    }
+    return out;
+  }
+
   /** Gateway-Instanz des Mandanten (gestartet); einmal je Mandant. */
   instance(id, e = this.tenants[id]) {
     const have = this.instances.get(id);
     if (have) return have.started;
-    if (!e?.link) return Promise.reject(new Error('ohne Link'));
+    if (this.stopped) return Promise.reject(new Error('Gateway wird beendet'));
+    if (!e || e.state === 'deleting') return Promise.reject(new Error('Mandant wird gelöscht'));
+    const bridges = this.bridgesFor(e);
+    if (!bridges.length) return Promise.reject(new Error('keine Bridge mit Mandanten (tenant.v1)'));
     let gw;
     try {
       gw = this.createGateway({
         ...this.base,
+        ...this.gatewayOptions,
         dataDir: this.dirOf(id),
-        bridges: [{ name: e.bridge, socketPath: e.link.socket, token: e.link.token }],
-        callSockets: { [e.bridge]: 'auto' },
-        name: e.name || this.nameFor(null),
+        bridges,
+        callSockets: Object.fromEntries(bridges.map((b) => [b.name, 'auto'])),
+        name: this.name,
         mediaMaxBytes: this.mediaMaxBytes,
         compat: false,
         listen: null,
         now: this.now,
         log: (m) => this.log(`Mandant ${short(id)}: ${m}`),
-        tenant: { id, bridge: e.bridge },
+        tenant: { id },
         hooks: this.hooksFor(id),
       });
     } catch (err) {
@@ -256,24 +373,79 @@ class TenantManager {
     return this.instances.get(id)?.gw || null;
   }
 
+  /** Instanz neu starten (eine Bridge mit tenant.v1 kam dazu): stoppen, mit den Bridges von jetzt neu bauen. */
+  async restart(id) {
+    const x = this.instances.get(id);
+    if (x) {
+      this.instances.delete(id);
+      await Promise.resolve((await x.started.catch(() => x.gw)).stop()).catch(() => {});
+    }
+    const e = this.tenants[id];
+    if (!this.stopped && e && e.state !== 'deleting') await this.instance(id, e);
+  }
+
   hooksFor(id) {
     return {
       accountAllowed: (account) => this.accountAllowed(id, account),
       onBound: (account) => this.onBound(id, account),
       onUnbound: (reason) => this.onUnbound(id, reason),
       onActivity: () => this.onActivity(id),
+      wake: (bridge) => this.wake(id, bridge),
+      reachable: (bridge) => !!this.owner.bridges.get(bridge)?.link?.tenants,
     };
+  }
+
+  // ---------------------------------------------------------------- Besitzer-Links
+
+  /** Ein Besitzer-Link ist (wieder) da: abgleichen (tenant.v1), Vorlagen und Erreichbarkeit in den Instanzen auffrischen. */
+  onOwnerConnected(conn) {
+    if (this.stopped) return;
+    if (conn.link.tenants) this.reconcile(conn).catch((err) => this.log(`Mandanten: Abgleich mit „${conn.name}“ gescheitert: ${err.message}`));
+    this.refresh(conn).catch((err) => this.log(`Mandanten: Auffrischen nach „${conn.name}“ gescheitert: ${err.message}`));
+  }
+
+  onOwnerDisconnected() {
+    if (this.stopped) return;
+    for (const x of this.instances.values()) x.started.then((gw) => gw.sleepersChanged()).catch(() => {});
+  }
+
+  /**
+   * Nach dem Verbinden eines Besitzer-Links: Schlafende Bridges bekommen die neue Vorlage, die Geräte ggf. ein neues
+   * NetHello; fehlt einer Instanz diese Bridge (tenant.v1 neu), startet sie neu; Mandanten ohne Instanz (Start scheiterte,
+   * etwa ohne jede Bridge mit tenant.v1) starten jetzt.
+   */
+  async refresh(conn) {
+    const offers = this.offers(conn);
+    const tpl = offers ? template(conn.hello) : null;
+    for (const [id, e] of Object.entries(this.tenants)) {
+      if (this.stopped) return;
+      if (e.state === 'deleting') continue;
+      const x = this.instances.get(id);
+      if (!x) {
+        if (offers) await this.instance(id, e).catch((err) => this.log(`Mandant ${short(id)}: Start gescheitert: ${err.message}`));
+        continue;
+      }
+      const gw = await x.started.catch(() => null);
+      if (!gw || this.instances.get(id) !== x) continue;
+      const c = gw.bridges.get(conn.name);
+      if (!c && offers) {
+        this.log(`Mandant ${short(id)}: Bridge „${conn.name}“ kann jetzt Mandanten – Instanz startet neu`);
+        await this.restart(id).catch((err) => this.log(`Mandant ${short(id)}: Neustart gescheitert: ${err.message}`));
+        continue;
+      }
+      if (c?.sleeping && tpl) gw.updateSleeping(conn.name, tpl);
+      gw.sleepersChanged();
+    }
   }
 
   // ---------------------------------------------------------------- Haken der Instanzen
 
-  /** Darf dieses Konto den Mandanten binden? true oder „taken“. */
+  /** Darf dieses Konto den Mandanten binden? true oder „taken“ (Besitzer bzw. schon ein anderer Mandant – egal welche Netze). */
   accountAllowed(id, account) {
     if (this.owner.owner.account && this.owner.owner.account === account) return 'taken';
-    const e = this.tenants[id];
     const h = sha256(account);
     for (const [other, x] of Object.entries(this.tenants)) {
-      if (other !== id && x.state === 'bound' && x.bridge === e?.bridge && x.account === h) return 'taken';
+      if (other !== id && x.state === 'bound' && x.account === h) return 'taken';
     }
     return true;
   }
@@ -288,10 +460,10 @@ class TenantManager {
     e.lastActivity = now;
     delete e.expiresAt;
     this.reg.saveNow();
-    this.log(`Mandant ${short(id)} gebunden (Bridge „${e.bridge}“)`);
+    this.log(`Mandant ${short(id)} gebunden`);
   }
 
-  /** Kopplung in der App aufgehoben (net-unpair): sofort löschen samt Abmelden im Netz – nach der Quittung. */
+  /** Kopplung in der App aufgehoben (net-unpair): sofort löschen samt Abmelden in allen Netzen – nach der Quittung. */
   onUnbound(id, reason) {
     this.delete(id, { logout: true, reason: reason || 'unpair', delayMs: this.limits.unpairDelayMs }).catch((err) => this.log(`Mandant ${short(id)}: Löschen gescheitert: ${err.message}`));
   }
@@ -306,18 +478,64 @@ class TenantManager {
     else this.reg.touch();
   }
 
-  // ---------------------------------------------------------------- Plätze und Reservierung
-
-  /** Besitzer-Link mit tenant.v1 (verbunden) zum Namen; ohne Namen der erste solche. */
-  bridgeFor(name) {
-    if (!name) return this.owner.bridges.list.find((c) => c.link?.tenants) || null;
-    const conn = this.owner.bridges.get(String(name).toLowerCase());
-    return conn?.link?.tenants ? conn : null;
+  /**
+   * Schlafende Bridge des Mandanten wecken (Haken wake, net-login-start): tenant.create am Besitzer-Link → {socket, token}
+   * in die Registry. Schon geweckt → dasselbe. Wirft LinkError: capacity (alle Plätze dieses Netzes belegt, Meldung für
+   * das Gerät), network_error (Besitzer-Link weg bzw. ohne tenant.v1, tenant.create gescheitert), not_allowed (Mandant
+   * wird gelöscht).
+   */
+  async wake(id, bridge) {
+    const e = this.tenants[id];
+    const gone = () => new LinkError({ code: 'not_allowed', message: 'Diese Anbindung wird gerade entfernt', retryable: false });
+    if (this.stopped) throw new LinkError({ code: 'network_error', message: 'Gateway wird beendet', retryable: true });
+    if (!e || e.state === 'deleting') throw gone();
+    const have = e.bridges[bridge];
+    if (have?.socket && have?.token) return { socket: have.socket, token: have.token };
+    const conn = this.owner.bridges.get(bridge);
+    const t = conn?.link?.tenants;
+    if (!t) throw new LinkError({ code: 'network_error', message: `${conn ? conn.title : `Bridge „${bridge}“`} nicht verbunden`, retryable: true });
+    const full = () => new LinkError({ code: 'capacity', message: `Für ${conn.label} sind gerade alle Plätze belegt – bitte später noch einmal`, retryable: true });
+    if (this.countFor(bridge) >= t.max) {
+      this.log(`Mandant ${short(id)}: „${conn.name}“ voll (${t.max} Plätze) – Login abgelehnt`);
+      throw full();
+    }
+    const key = creatingKey(id, bridge);
+    this.creating.add(key);
+    let link;
+    try {
+      link = await conn.link.tenantCreate(id);
+    } catch (err) {
+      if (err.code === 'capacity') {
+        this.log(`Mandant ${short(id)}: „${conn.name}“ meldet keinen Platz mehr – Login abgelehnt`);
+        throw full();
+      }
+      // Vielleicht doch angelegt (Zeitüberschreitung): nicht liegen lassen.
+      conn.link.tenantDelete(id, false).catch(() => {});
+      this.log(`Mandant ${short(id)}: tenant.create bei „${conn.name}“ gescheitert: ${err.message}`);
+      throw new LinkError({ code: 'network_error', message: `${conn.title}: Anbindung nicht angelegt (${err.detail || err.message})`, retryable: true });
+    } finally {
+      this.creating.delete(key);
+    }
+    if (this.tenants[id] !== e || e.state === 'deleting') {
+      conn.link.tenantDelete(id, false).catch(() => {});
+      throw gone();
+    }
+    e.bridges[bridge] = { socket: link.socket, token: link.token, createdAt: this.now() };
+    this.reg.saveNow();
+    this.log(`Mandant ${short(id)}: bei „${conn.name}“ (${conn.label}) angelegt (${this.countFor(bridge)}/${t.max})`);
+    return { socket: link.socket, token: link.token };
   }
 
-  /** Mandanten (alle Zustände) einer Bridge – die Bridge zählt sie, bis tenant.delete durch ist. */
+  // ---------------------------------------------------------------- Plätze und Reservierung
+
+  /** Einträge mit dieser Bridge in bridges (alle Zustände) – die Bridge zählt sie, bis tenant.delete durch ist. */
   countFor(bridge) {
-    return Object.values(this.tenants).filter((e) => e.bridge === bridge).length;
+    return Object.values(this.tenants).filter((e) => e.bridges?.[bridge]).length;
+  }
+
+  /** Mandanten, die einen Platz am Gateway belegen (alle außer löschenden). */
+  activeCount() {
+    return Object.values(this.tenants).filter((e) => e.state !== 'deleting').length;
   }
 
   openReservations() {
@@ -325,37 +543,32 @@ class TenantManager {
     return Object.values(this.tenants).filter((e) => e.state === 'reserved' && (e.expiresAt || 0) > now).length;
   }
 
-  /** Name einer Mandanten-Bridge in der App („WhatsApp-Bridge“). */
-  nameFor(conn) {
-    const n = conn?.networks?.[0];
-    const network = n?.displayName || n?.id || conn?.name || 'Netz';
-    return this.namePattern.replace(/\{network\}/g, network).slice(0, 64);
-  }
-
-  /** Plätze je Bridge (nur verbundene mit tenant.v1). */
+  /**
+   * Plätze: free/max am Gateway (Konten; free 0, solange keine Bridge mit tenant.v1 verbunden ist – reserve ginge dann
+   * nicht) und je Netz der verbundenen Bridges mit tenant.v1 die freien Plätze (hello.tenants.max minus eigene Zählung).
+   */
   capacity() {
-    const bridges = [];
+    const networks = [];
     for (const conn of this.owner.bridges.list) {
       const t = conn.link?.tenants;
       if (!t) continue;
-      const n = conn.networks[0] || {};
-      bridges.push({ bridge: conn.name, network: n.id || '', name: n.displayName || n.id || conn.name, free: Math.max(0, t.max - this.countFor(conn.name)), max: t.max });
+      const free = Math.max(0, t.max - this.countFor(conn.name));
+      for (const n of conn.networks) if (n?.id) networks.push({ network: n.id, name: n.displayName || n.id, free, max: t.max });
     }
-    return { open: this.open, bridges };
+    return { open: this.open, free: networks.length ? Math.max(0, this.max - this.activeCount()) : 0, max: this.max, networks };
   }
 
   /**
-   * Neuen Mandanten reservieren: tenant.create, Instanz starten, Kopplung. operator (control.sock): ohne „open“, ohne
-   * Grenzen für offene Reservierungen und je Stunde. Liefert {id, bridge, link, contact, code, key, expiresAt, name};
-   * wirft TenantError (full, closed, busy, unknown, rate).
+   * Neuen Mandanten reservieren: Instanz mit allen Bridges (schlafend) starten, Kopplung. Ein Bridge-Name (v1) wird
+   * ignoriert. operator (control.sock): ohne „open“, ohne Grenzen für offene Reservierungen und je Stunde (an --tenant-max
+   * gebunden). Liefert {id, link, contact, code, key, expiresAt, name, networks}; wirft TenantError (full, closed, busy,
+   * unknown, rate).
    */
-  async reserve(bridgeName, { ttlMs = null, operator = false } = {}) {
+  async reserve(_bridge = null, { ttlMs = null, operator = false } = {}) {
     if (this.stopped) throw new TenantError('busy', 'Gateway wird beendet');
     if (!operator && !this.open) throw new TenantError('closed', 'Anbindungen über die Seite sind geschlossen (open off)');
-    const conn = this.bridgeFor(bridgeName);
-    if (!conn) throw new TenantError('unknown', `Keine verbundene Bridge${bridgeName ? ` „${bridgeName}“` : ''} mit Mandanten (tenant.v1)`);
-    const { max } = conn.link.tenants;
-    if (this.countFor(conn.name) >= max) throw new TenantError('full', `Bridge „${conn.name}“: alle ${max} Plätze belegt`);
+    if (!this.owner.bridges.list.some((c) => c.link?.tenants)) throw new TenantError('unknown', 'Keine verbundene Bridge mit Mandanten (tenant.v1)');
+    if (this.activeCount() >= this.max) throw new TenantError('full', `Alle ${this.max} Plätze belegt (--tenant-max)`);
     const now = this.now();
     if (!operator) {
       if (this.openReservations() >= this.limits.reservedMax) throw new TenantError('busy', `Schon ${this.limits.reservedMax} offene Reservierungen`);
@@ -367,29 +580,8 @@ class TenantManager {
     let id;
     do id = crypto.randomBytes(8).toString('hex');
     while (this.tenants[id]);
-    const n = conn.networks[0] || {};
-    const e = { bridge: conn.name, state: 'reserved', name: this.nameFor(conn), network: n.displayName || n.id || '', createdAt: now, expiresAt: now + ttl };
-    // Erst eintragen (zählt sofort), dann bei der Bridge anlegen – ein Absturz dazwischen hinterlässt höchstens einen
-    // Eintrag ohne Link, den der nächste Start löscht.
+    const e = { state: 'reserved', createdAt: now, expiresAt: now + ttl, bridges: {} };
     this.tenants[id] = e;
-    this.reg.saveNow();
-    this.creating.add(id);
-    let link;
-    try {
-      link = await conn.link.tenantCreate(id);
-    } catch (err) {
-      delete this.tenants[id];
-      this.reg.saveNow();
-      if (err.code === 'capacity') throw new TenantError('full', `Bridge „${conn.name}“ hat keinen Platz mehr`);
-      // Vielleicht doch angelegt (Zeitüberschreitung): nicht liegen lassen.
-      conn.link.tenantDelete(id, false).catch(() => {});
-      this.log(`Mandanten: tenant.create bei „${conn.name}“ gescheitert: ${err.message}`);
-      throw new TenantError('busy', `Bridge „${conn.name}“: ${err.message}`);
-    } finally {
-      this.creating.delete(id);
-    }
-    if (this.tenants[id] !== e || e.state !== 'reserved') throw new TenantError('busy', 'Reservierung wurde inzwischen gelöscht');
-    e.link = { socket: link.socket, token: link.token };
     this.reg.saveNow();
     let gw;
     try {
@@ -399,24 +591,29 @@ class TenantManager {
       this.delete(id, { logout: false, reason: 'Start gescheitert' }).catch(() => {});
       throw new TenantError('busy', `Instanz startet nicht: ${err.message}`);
     }
+    if (this.tenants[id] !== e || e.state !== 'reserved') throw new TenantError('busy', 'Reservierung wurde inzwischen gelöscht');
     const p = gw.startPairing({ ttlMs: ttl });
     e.expiresAt = p.expiresAt;
     this.reg.saveNow();
-    this.log(`Mandant ${short(id)} reserviert an Bridge „${conn.name}“ (${this.countFor(conn.name)}/${max}${operator ? ', Betreiber' : ''}), Kopplung bis ${new Date(p.expiresAt).toISOString()}`);
-    return { id, bridge: conn.name, link: p.bridge, contact: p.contact, code: p.code, key: p.key, expiresAt: p.expiresAt, name: e.name };
+    const networks = [...new Set(gw.bridges.list.flatMap((c) => c.networks.map((n) => n?.id).filter(Boolean)))];
+    this.log(`Mandant ${short(id)} reserviert (${this.activeCount()}/${this.max}${operator ? ', Betreiber' : ''}; Netze ${networks.join(', ') || '–'}), Kopplung bis ${new Date(p.expiresAt).toISOString()}`);
+    return { id, link: p.bridge, contact: p.contact, code: p.code, key: p.key, expiresAt: p.expiresAt, name: this.name, networks };
   }
 
   // ---------------------------------------------------------------- Liste und Löschen
 
-  /** Mandanten für `meshup-gateway tenants` – ohne Konten und Token. */
+  /** Mandanten für `meshup-gateway tenants` – ohne Konten und Token; je Mandant die angelegten (geweckten) Netze. */
   list() {
     return Object.entries(this.tenants).map(([id, e]) => {
       const gw = this.gateway(id);
+      const bridges = Object.entries(e.bridges || {}).map(([name, b]) => {
+        const c = gw?.bridges.get(name) || this.owner.bridges.get(name);
+        return { bridge: name, networks: (c?.networks || []).map((n) => n?.id).filter(Boolean), connected: !!gw?.bridges.get(name)?.connected, createdAt: b.createdAt || 0 };
+      });
       return {
         id,
-        bridge: e.bridge,
         state: e.state,
-        name: e.name || null,
+        name: this.name,
         key: gw ? gw.myKey.slice(0, 16) : null,
         createdAt: e.createdAt || 0,
         ...(e.state === 'reserved' ? { expiresAt: e.expiresAt || 0 } : {}),
@@ -426,8 +623,10 @@ class TenantManager {
         loginAt: e.loginAt || null,
         loggedOutAt: e.loggedOutAt || null,
         ...(e.deleteAt ? { deleteAt: e.deleteAt, deleteReason: e.deleteReason } : {}),
+        networks: [...new Set(bridges.flatMap((b) => b.networks))],
+        bridges,
         devices: gw?.owner.bound ? gw.owner.devices().length : 0,
-        connected: gw ? gw.bridges.list.some((c) => c.connected) : false,
+        connected: bridges.some((b) => b.connected),
       };
     });
   }
@@ -436,14 +635,15 @@ class TenantManager {
   summary() {
     const by = { reserved: 0, bound: 0, deleting: 0 };
     for (const e of Object.values(this.tenants)) by[e.state] = (by[e.state] || 0) + 1;
-    return { open: this.open, count: Object.keys(this.tenants).length, ...by, bridges: this.capacity().bridges };
+    const c = this.capacity();
+    return { open: this.open, count: Object.keys(this.tenants).length, ...by, free: c.free, max: c.max, networks: c.networks };
   }
 
   /**
-   * Mandanten löschen: state deleting (gespeichert) → Instanz stoppen → tenant.delete {id, logout} → Datenordner und
-   * Eintrag weg. Ist der Besitzer-Link gerade weg, bleibt es bei deleting und sweep bzw. das nächste Verbinden versucht es
-   * erneut ({ok: true, pending: true}). Unbekannte ID: {ok: true, gone: true}. logout: Standard ja; beim Wiederholen (ohne
-   * Angabe) gilt, was beim ersten Mal gesagt wurde.
+   * Mandanten löschen: state deleting (gespeichert) → Instanz stoppen → tenant.delete {id, logout} an jede Bridge in bridges
+   * → Datenordner und Eintrag weg. Ist ein Besitzer-Link gerade weg bzw. scheitert es dort, bleibt es bei deleting (mit den
+   * übrigen Bridges) und sweep bzw. das nächste Verbinden versucht es erneut ({ok: true, pending: true}). Unbekannte ID:
+   * {ok: true, gone: true}. logout: Standard ja; beim Wiederholen (ohne Angabe) gilt, was beim ersten Mal gesagt wurde.
    */
   delete(id, { logout = null, reason = 'Betreiber', delayMs = 0 } = {}) {
     const running = this.deleting.get(id);
@@ -456,7 +656,8 @@ class TenantManager {
       e.deleteReason = reason;
       e.deletingSince = this.now();
       this.reg.saveNow();
-      this.log(`Mandant ${short(id)} wird gelöscht (${reason}${e.logout ? ', mit Abmelden im Netz' : ''})`);
+      const nets = Object.keys(e.bridges).join(', ');
+      this.log(`Mandant ${short(id)} wird gelöscht (${reason}${e.logout && nets ? ', mit Abmelden im Netz' : ''}${nets ? `; Bridges ${nets}` : ''})`);
     } else if (logout === true && !e.logout) {
       e.logout = true;
       this.reg.saveNow();
@@ -478,22 +679,39 @@ class TenantManager {
         this.log(`Mandant ${short(id)}: Stoppen gescheitert: ${err.message}`);
       }
     }
-    const conn = this.owner.bridges.get(e.bridge);
-    if (conn) {
-      // Besitzer-Link weg bzw. (noch) ohne tenant.v1: später erneut (sweep, nächstes Verbinden).
-      if (!conn.link?.tenants) return { ok: true, pending: true };
-      try {
-        await conn.link.tenantDelete(id, !!e.logout);
-      } catch (err) {
-        const now = this.now();
-        if (!e.deleteLoggedAt || now - e.deleteLoggedAt >= DELETE_LOG_MS) {
-          e.deleteLoggedAt = now;
-          this.log(`Mandant ${short(id)}: tenant.delete gescheitert (${err.message}) – neuer Versuch später`);
+    const errors = [];
+    let pending = false;
+    await Promise.all(
+      Object.keys(e.bridges).map(async (name) => {
+        const conn = this.owner.bridges.get(name);
+        if (!conn) {
+          this.log(`Mandant ${short(id)}: Bridge „${name}“ nicht mehr eingerichtet – dort nicht gelöscht`);
+          delete e.bridges[name];
+          return;
         }
-        return { ok: true, pending: true, error: err.message };
+        // Besitzer-Link weg bzw. (noch) ohne tenant.v1: später erneut (sweep, nächstes Verbinden).
+        if (!conn.link?.tenants) {
+          pending = true;
+          return;
+        }
+        try {
+          await conn.link.tenantDelete(id, !!e.logout);
+          delete e.bridges[name];
+          this.reg.saveNow();
+        } catch (err) {
+          pending = true;
+          errors.push(`${name}: ${err.message}`);
+        }
+      }),
+    );
+    if (pending) {
+      const now = this.now();
+      if (errors.length && (!e.deleteLoggedAt || now - e.deleteLoggedAt >= DELETE_LOG_MS)) {
+        e.deleteLoggedAt = now;
+        this.log(`Mandant ${short(id)}: tenant.delete gescheitert (${errors.join('; ')}) – neuer Versuch später`);
       }
-    } else {
-      this.log(`Mandant ${short(id)}: Bridge „${e.bridge}“ nicht mehr eingerichtet – nur hier gelöscht`);
+      this.reg.save();
+      return { ok: true, pending: true, ...(errors.length ? { error: errors.join('; ') } : {}) };
     }
     fs.rmSync(this.dirOf(id), { recursive: true, force: true });
     if (this.tenants[id] === e) delete this.tenants[id];
@@ -526,11 +744,11 @@ class TenantManager {
     await Promise.all(jobs);
   }
 
-  /** Fristen eines gebundenen Mandanten (siehe Kopf). */
+  /** Fristen eines gebundenen Mandanten (siehe Kopf) – über alle Netze: angemeldet = irgendein Login nicht abgemeldet. */
   async checkBound(id, e, gw, now) {
     const L = this.limits;
     let changed = false;
-    // Netz-Login aus dem Spiegel der Instanz (ohne laufende Instanz bleibt der letzte Stand).
+    // Netz-Logins aus dem Spiegel der Instanz (ohne laufende Instanz bleibt der letzte Stand).
     const loggedIn = gw ? hasLogin(gw) : !!e.loggedIn;
     if (loggedIn !== !!e.loggedIn) {
       e.loggedIn = loggedIn;
@@ -560,12 +778,12 @@ class TenantManager {
       if (e.loggedOutAt && now - e.loggedOutAt >= L.loggedOutMs - L.warnLoggedOutMs && e.warned.loggedout !== e.loggedOutAt) {
         e.warned.loggedout = e.loggedOutAt;
         changed = true;
-        this.notice(gw, id, 'warn-loggedout', e);
+        this.notice(gw, id, 'warn-loggedout');
       }
       if (now - active >= L.inactiveMs - L.warnInactiveMs && e.warned.inactive !== active) {
         e.warned.inactive = active;
         changed = true;
-        this.notice(gw, id, 'warn-inactive', e);
+        this.notice(gw, id, 'warn-inactive');
       }
       if (changed) this.reg.save();
       return;
@@ -575,7 +793,7 @@ class TenantManager {
       e.deleteReason = reason;
       this.reg.saveNow();
       this.log(`Mandant ${short(id)}: Frist abgelaufen (${reason}) – Hinweis an die Geräte, danach löschen`);
-      this.notice(gw, id, reason, e);
+      this.notice(gw, id, reason);
       return;
     }
     if (changed) this.reg.save();
@@ -584,20 +802,21 @@ class TenantManager {
     if (now >= e.deleteAt || delivered) await this.delete(id, { logout: true, reason: e.deleteReason || reason });
   }
 
-  /** Hinweis an alle Geräte des Mandanten (weckt). */
-  notice(gw, id, kind, e) {
+  /** Hinweis an alle Geräte des Mandanten (weckt); network: Netz für „reset“. */
+  notice(gw, id, kind, network = null) {
     if (!gw?.owner.bound) return;
     const L = this.limits;
-    const net = e.network || 'dem Netz';
     const days = (ms) => Math.round(ms / DAY);
     const where = 'Einstellungen → Erweitert → Verbundene Netze';
+    const name = this.name;
+    const net = network || 'dem Netz';
     const text = {
-      nologin: `Diese Anbindung („${e.name}“) wird jetzt entfernt: In den ${Math.round(L.noLoginMs / HOUR)} Stunden nach der Kopplung gab es keine Anmeldung bei ${net}. Eine neue Anbindung bekommst du dort, wo du diese bekommen hast.`,
-      loggedout: `Diese Anbindung („${e.name}“) wird jetzt entfernt: Du warst ${days(L.loggedOutMs)} Tage bei ${net} abgemeldet.`,
-      inactive: `Diese Anbindung („${e.name}“) wird jetzt entfernt: Seit ${days(L.inactiveMs)} Tagen hat sich keines deiner Geräte gemeldet.`,
-      'warn-loggedout': `Du bist bei ${net} abgemeldet. Melde dich unter ${where} wieder an – sonst wird diese Anbindung in ${days(L.warnLoggedOutMs) || 1} Tag(en) entfernt.`,
+      nologin: `Diese Anbindung („${name}“) wird jetzt entfernt: In den ${Math.round(L.noLoginMs / HOUR)} Stunden nach der Kopplung gab es bei keinem Netz eine Anmeldung. Eine neue Anbindung bekommst du dort, wo du diese bekommen hast.`,
+      loggedout: `Diese Anbindung („${name}“) wird jetzt entfernt: Du warst ${days(L.loggedOutMs)} Tage bei keinem Netz angemeldet.`,
+      inactive: `Diese Anbindung („${name}“) wird jetzt entfernt: Seit ${days(L.inactiveMs)} Tagen hat sich keines deiner Geräte gemeldet.`,
+      'warn-loggedout': `Du bist bei keinem Netz mehr angemeldet. Melde dich unter ${where} wieder an – sonst wird diese Anbindung in ${days(L.warnLoggedOutMs) || 1} Tag(en) entfernt.`,
       'warn-inactive': `Seit ${days(L.inactiveMs - L.warnInactiveMs)} Tagen hat sich keines deiner Geräte bei dieser Bridge gemeldet. Ohne Lebenszeichen (MeshUp öffnen genügt) wird die Anbindung in ${days(L.warnInactiveMs)} Tagen entfernt.`,
-      reset: `Diese Anbindung musste bei der Bridge neu angelegt werden. Bitte melde dich unter ${where} erneut bei ${net} an.`,
+      reset: `Die Anbindung an ${net} musste bei der Bridge neu angelegt werden. Bitte melde dich unter ${where} erneut bei ${net} an.`,
     }[kind];
     if (!text) return;
     try {
@@ -610,8 +829,9 @@ class TenantManager {
   // ---------------------------------------------------------------- Abgleich mit der Bridge
 
   /**
-   * Nach dem Verbinden des Besitzer-Links (tenant.v1): tenant.list mit der Registry abgleichen. Nur bei der Bridge → löschen
-   * (mit Abmelden); nur hier (nicht deleting) → neu anlegen; deleting → Löschen fortsetzen.
+   * Nach dem Verbinden eines Besitzer-Links (tenant.v1): tenant.list mit der Registry abgleichen. Bei der Bridge, aber hier
+   * unbekannt bzw. ohne diese Bridge in bridges → dort löschen (mit Abmelden); in bridges, aber der Bridge fehlend (nicht
+   * deleting) → neu anlegen; deleting → Löschen fortsetzen.
    */
   async reconcile(conn) {
     if (this.stopped || !conn.link?.tenants) return;
@@ -619,13 +839,14 @@ class TenantManager {
     const there = new Set(tenants.map((t) => t.id));
     const jobs = [];
     for (const t of tenants) {
-      if (this.tenants[t.id] || this.creating.has(t.id)) continue;
-      this.log(`Mandanten: ${short(t.id)} gibt es nur bei der Bridge „${conn.name}“ – wird dort gelöscht (mit Abmelden)`);
+      if (this.tenants[t.id]?.bridges?.[conn.name] || this.creating.has(creatingKey(t.id, conn.name))) continue;
+      const why = this.tenants[t.id] ? 'ist dort nicht angelegt' : 'gibt es nur bei der Bridge';
+      this.log(`Mandanten: ${short(t.id)} ${why} „${conn.name}“ – wird dort gelöscht (mit Abmelden)`);
       jobs.push(conn.link.tenantDelete(t.id, true).catch((err) => this.log(`Mandanten: Löschen von ${short(t.id)} bei „${conn.name}“ gescheitert: ${err.message}`)));
     }
     const now = this.now();
     for (const [id, e] of Object.entries(this.tenants)) {
-      if (e.bridge !== conn.name || this.creating.has(id)) continue;
+      if (!e.bridges?.[conn.name] || this.creating.has(creatingKey(id, conn.name))) continue;
       if (e.state === 'deleting') {
         if (!this.deleting.has(id)) jobs.push(this.delete(id));
         continue;
@@ -636,23 +857,27 @@ class TenantManager {
         continue;
       }
       this.log(`Mandanten: ${short(id)} fehlt bei der Bridge „${conn.name}“ – neu angelegt (leerer Kindprozess, neu anmelden)`);
+      const key = creatingKey(id, conn.name);
+      this.creating.add(key);
       jobs.push(
         conn.link
           .tenantCreate(id)
-          .then((link) => this.relink(id, e, link))
-          .catch((err) => this.log(`Mandanten: Neuanlegen von ${short(id)} bei „${conn.name}“ gescheitert: ${err.message}`)),
+          .then((link) => this.relink(id, e, conn, link))
+          .catch((err) => this.log(`Mandanten: Neuanlegen von ${short(id)} bei „${conn.name}“ gescheitert: ${err.message}`))
+          .finally(() => this.creating.delete(key)),
       );
     }
     await Promise.all(jobs);
   }
 
   /**
-   * Mandant bei der Bridge neu angelegt: neuer Socket bzw. Token für die Instanz (der Link verbindet neu), Logins im
-   * Spiegel gelten als abgemeldet, Hinweis an die Geräte.
+   * Mandant bei einer Bridge neu angelegt: neuer Socket bzw. Token für deren Link in der Instanz (er verbindet neu), die
+   * Logins dieser Bridge im Spiegel gelten als abgemeldet, Hinweis an die Geräte.
    */
-  async relink(id, e, link) {
+  async relink(id, e, ownerConn, link) {
+    const name = ownerConn.name;
     if (this.tenants[id] !== e || e.state === 'deleting') return;
-    e.link = { socket: link.socket, token: link.token };
+    e.bridges[name] = { socket: link.socket, token: link.token, createdAt: this.now() };
     this.reg.saveNow();
     const x = this.instances.get(id);
     if (!x) {
@@ -660,10 +885,16 @@ class TenantManager {
       return;
     }
     const gw = await x.started;
-    const conn = gw.bridges.list[0];
-    if (conn) {
+    const conn = gw.bridges.get(name);
+    if (!conn) {
+      await this.restart(id);
+      return;
+    }
+    if (conn.sleeping) gw.awaken(conn, link);
+    else {
       conn.socketPath = link.socket;
       conn.token = link.token;
+      conn.data.socket = link.socket;
       if (conn.link) {
         conn.link.socketPath = link.socket;
         conn.link.token = link.token;
@@ -672,7 +903,7 @@ class TenantManager {
     }
     const st = gw.state.data;
     let reset = false;
-    for (const l of Object.values(st.logins || {})) {
+    for (const l of gw.bridges.loginsOf(conn)) {
       if (!l?.login || LOGGED_OUT.has(String(l.state || '').toUpperCase())) continue;
       const next = { ...l, state: 'LOGGED_OUT', error: 'tenant-reset', message: 'Anbindung neu angelegt – bitte neu anmelden', at: this.now() };
       st.logins[l.login] = next;
@@ -680,8 +911,8 @@ class TenantManager {
       reset = true;
     }
     if (reset) gw.state.save('mirror');
-    if (e.state === 'bound') this.notice(gw, id, 'reset', e);
+    if (e.state === 'bound') this.notice(gw, id, 'reset', ownerConn.label);
   }
 }
 
-module.exports = { TenantManager, TenantError, LIMITS, hasLogin, ERRORS };
+module.exports = { TenantManager, TenantError, LIMITS, hasLogin, template, tenantName, ERRORS, DEFAULT_MAX, DEFAULT_NAME };

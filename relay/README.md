@@ -471,7 +471,7 @@ node src/index.js --gateway run --data ./data-gateway --node mesh-node1.3xd.eu:4
 node src/index.js --gateway pair [--replace]        # Kopplungslink und QR-Code (qrencode), 10 Minuten gültig
 node src/index.js --gateway status                  # Zustand als JSON (über den Steuer-Socket)
 node src/index.js --gateway notify "Wartung um 22 Uhr"   # Text an alle Geräte des Besitzers (weckt)
-node src/index.js --gateway reserve main            # Mandant: Link/QR für ein weiteres Konto (siehe „Mandanten“)
+node src/index.js --gateway reserve                 # Mandant: Link/QR für ein weiteres Konto (siehe „Mandanten“)
 node src/index.js --gateway tenants                 # Mandanten als JSON; tenant-delete <id>, open on|off
 ```
 
@@ -688,78 +688,107 @@ MESHUP_GATEWAY_BRIDGE_TOKEN_SNAPCHAT=…   # Token der Bridge „snapchat“ (Na
   schon bei Bridge …“); die Bridge bekommt in Anfragen weiter ihre eigene. Bestehende Chats behalten ihre ID.
 - `meshup-gateway status` zeigt unter `bridges` jede Bridge (verbunden, Netze, Features, Instanz, `lastSeq`, Logins,
   Chats, Aliase), `bridge` bleibt die erste. Der Kompatibilitätsmodus schreibt `[WA]` bzw. `[Snapchat]` vor die Zeilen.
-- Weitere MeshUp-Konten an einer Bridge-Instanz: siehe „Mandanten“ – je Mandant ein eigenes Gateway mit eigenem
-  Datenordner und einem Bridge-Link zu seinem Kindprozess der Bridge.
+- Weitere MeshUp-Konten: siehe „Mandanten“ – je Mandant ein eigenes Gateway mit eigenem Datenordner und allen Bridges,
+  die Mandanten können (je Netz ein Kindprozess der Bridge, sobald er sich dort anmeldet).
 
-### Mandanten (weitere MeshUp-Konten an einer Bridge-Instanz, Bridge-Link 1.18 `tenant.v1`)
+### Mandanten (weitere MeshUp-Konten, je Konto alle Netze – Bridge-Link 1.18 `tenant.v1`)
 
 Eine Bridge-Instanz mit `tenants.enabled: true` (Bridge-Repo, `docs/mandanten.md`) startet für jedes weitere MeshUp-Konto
-(„Mandant“) einen eigenen Kindprozess mit eigener Datenbank und eigenem Link-Socket. Das Gateway hält je Mandant eine
-**eigene Gateway-Instanz im selben Prozess** (`src/gateway/tenants.js`, `TenantManager`): eigener Schlüssel B_i, eigener
-Datenordner `<data>/tenants/<id>/`, ein Bridge-Link zum Kindprozess (Token aus `tenant.create`), kein Steuer-Socket. Der
-**Besitzer** – das bisherige eine Konto – bleibt völlig unverändert (kein neues Koppeln, gleiche Dateien). Die App braucht
-nichts Neues: Der Kopplungslink ist derselbe (`meshup://bridge?k=B_i&s=…&a=…&n=…&v=1`), jede Mandanten-Bridge ist für sie
-eine weitere Bridge.
+(„Mandant“) einen eigenen Kindprozess mit eigener Datenbank und eigenem Link-Socket. **Ein Mandant ist ein MeshUp-Konto über
+alle Netze** – wie beim Besitzer: eine Kopplung, ein Schlüssel B_i, eine Bridge in der App; unter „Verbundene Netze“ stehen
+alle Netze, der Nutzer meldet sich bei denen an, die er will. Das Gateway hält je Mandant eine **eigene Gateway-Instanz im
+selben Prozess** (`src/gateway/tenants.js`, `TenantManager`): eigener Schlüssel, eigener Datenordner `<data>/tenants/<id>/`,
+kein Steuer-Socket, und darin jede Bridge des Haupt-Gateways, die `tenant.v1` nennt – zunächst **schlafend**: kein
+Kindprozess, kein Link, ihr hello ist eine Vorlage aus dem der Besitzer-Bridge (Netze, Login-Abläufe, caps, Features ohne
+Anrufe). Den Kindprozess eines Netzes legt die Bridge erst an, wenn sich der Mandant dort anmeldet; Netze, die er nie nutzt,
+kosten nichts. Alle Bridges nehmen dieselbe Mandanten-ID. Der **Besitzer** – das bisherige eine Konto – bleibt völlig
+unverändert (kein neues Koppeln, gleiche Dateien). Die App braucht nichts Neues: Der Kopplungslink ist derselbe
+(`meshup://bridge?k=B_i&s=…&a=…&n=…&v=1`), die Mandanten-Bridge ist für sie eine weitere Bridge.
 
 ```
-Seite /bridge ──provision.sock──┐                       ┌─ Besitzer-Link: tenant.create/delete/list ──► Bridge (Besitzer)
+Seite /bridge ──provision.sock──┐                       ┌─ Besitzer-Links: tenant.create/delete/list ──► Bridges (Besitzer)
 meshup-gateway reserve ─control─┴─► TenantManager ──────┤
-                                    je Mandant Gateway  └─ Mandanten-Link (eigener Token) ◄── Kindprozess „-tenant <id>“
+                                    je Mandant Gateway  └─ Mandanten-Links (eigene Token) ◄── Kindprozesse „-tenant <id>“
+                                    (alle Netze, schlafend           (nur Netze, bei denen er sich angemeldet hat)
+                                     bis zum Login)
 ```
 
 - **Bridge-Link 1.18:** Das Gateway nennt `tenant.v1` immer; nennt es auch die Bridge, trägt ihr hello `tenants {max,
   used}`, und es gibt die Anfragen `tenant.create {id}` → `{id, socket, token}` (Fehler `capacity`), `tenant.delete {id,
   logout}` → `{}` (mit `logout` bis ~75 s, das Gateway wartet bis 90 s) und `tenant.list` → `{max, tenants: [{id,
   createdAt, running, restarts}]}`. `tenant.v1` gilt nur zwischen Gateway und Bridge; die Geräte sehen es nicht. Ohne
-  `tenant.v1` bei der Bridge ist alles wie bisher.
-- **Reservieren:** `meshup-gateway reserve [<bridge>] [--ttl <min>]` (Betreiber; druckt Link und Terminal-QR wie `pair`)
-  bzw. die Seite über `provision.sock`. Voraussetzung: Bridge eingerichtet, verbunden, mit `tenant.v1`, ein Platz frei
-  (eigene Zählung < `hello.tenants.max`; die Bridge prüft selbst noch einmal). Für die Seite zusätzlich `open` (Notschalter
-  `meshup-gateway open on|off`, gespeichert), höchstens 10 offene Reservierungen und 30 Reservierungen je Stunde – der
-  Betreiber ist daran nicht gebunden. Dann: ID (16 Hex) → `tenant.create` → Instanz starten → Kopplung (Standard 30 min).
-  Name in der App: `--tenant-name` (Standard `{network}-Bridge`, etwa „WhatsApp-Bridge“).
+  `tenant.v1` bei den Bridges ist alles wie bisher.
+- **Plätze:** `--tenant-max <n>` (Standard 15) begrenzt die Mandanten (Konten) am Gateway; löschende zählen nicht mehr.
+  `tenants.max` einer Bridge begrenzt nur, wie viele davon gleichzeitig bei ihrem Netz angemeldet sind (eigene Zählung der
+  Mandanten mit einem Kindprozess dort, geprüft beim Aufwecken; die Bridge hat mit `capacity` das letzte Wort).
+- **Reservieren:** `meshup-gateway reserve [--ttl <min>]` (Betreiber; druckt Link und Terminal-QR wie `pair`; ein
+  Bridge-Name dahinter wird ignoriert) bzw. die Seite über `provision.sock`. Voraussetzung: mindestens eine Bridge mit
+  `tenant.v1` verbunden, ein Platz unter `--tenant-max` frei. Für die Seite zusätzlich `open` (Notschalter `meshup-gateway
+  open on|off`, gespeichert), höchstens 10 offene Reservierungen und 30 Reservierungen je Stunde – der Betreiber ist daran
+  nicht gebunden. Dann: ID (16 Hex) → Instanz mit allen Bridges schlafend → Kopplung (Standard 30 min). Bei den Bridges
+  entsteht dabei noch nichts. Name in der App: `--tenant-name` (Standard „MeshUp-Bridge“; ein `{network}` aus v1 wird zu
+  „MeshUp“).
 - **Koppeln:** wie beim Besitzer. Nach gültigem Geheimnis fragt die Instanz den Haken `accountAllowed`: nicht der Besitzer
-  des Haupt-Gateways und kein anderer gebundener Mandant derselben Bridge mit demselben Konto – sonst `NetResult`
-  `net-pair` mit Fehlercode `taken` (die App zeigt die Meldung), die Kopplung bleibt für ein anderes Konto offen. In
-  `tenants.json` steht nur die SHA-256 des Kontos.
-- **Fristen** (jede Minute geprüft): Reservierung abgelaufen → löschen (ohne Abmelden). Gebunden, aber **6 h** kein
-  Netz-Login, **7 Tage** abgemeldet (`LOGGED_OUT`/`BAD_CREDENTIALS`; Vorwarnung einen Tag vorher) bzw. **30 Tage** kein
-  Lebenszeichen eines Geräts (Vorwarnung an Tag 23; jede Verbindung eines Geräts zählt) → Hinweis an die Geräte (weckt),
-  gelöscht wird nach der Zustellung bzw. spätestens 10 min danach – mit Abmelden im Netz (WhatsApp: das verknüpfte Gerät
-  verschwindet am Handy). Wird es in der Zeit wieder gut (Login, Lebenszeichen), entfällt das Löschen. „Kopplung
-  aufheben“ in der App (`net-unpair`) löscht sofort (nach der Quittung) samt Abmelden.
-- **Löschen:** `deleting` (gespeichert) → Instanz stoppen → `tenant.delete` (wiederholt, bis die Bridge es bestätigt – der
-  Besitzer-Link kann gerade weg sein) → Datenordner weg → Eintrag weg. Betreiber: `meshup-gateway tenant-delete <id>
-  [--keep-login]`.
-- **Abgleich** nach jedem Verbinden des Besitzer-Links: Mandanten, die nur die Bridge kennt, löscht das Gateway dort (mit
-  Abmelden); Einträge, die der Bridge fehlen, legt es neu an (leerer Kindprozess, neuer Token – die Instanz verbindet sich
-  neu, ihre Logins gelten als abgemeldet, der Nutzer bekommt einen Hinweis und meldet sich neu an; im Protokoll „fehlt bei
-  der Bridge“).
-- **`meshup-gateway tenants`:** JSON je Mandant (ID, Bridge, Zustand, Name, Schlüssel-Anfang, Zeiten, Login ja/nein, Zahl
-  der Geräte, Link verbunden) – ohne Konten und Token. `status` nennt unter `tenants` die Zahlen und freien Plätze.
+  des Haupt-Gateways und kein anderer gebundener Mandant mit demselben Konto – sonst `NetResult` `net-pair` mit Fehlercode
+  `taken` (die App zeigt die Meldung), die Kopplung bleibt für ein anderes Konto offen. In `tenants.json` steht nur die
+  SHA-256 des Kontos. Das NetHello nennt alle Netze; schlafende Bridges gelten als erreichbar, solange der Besitzer-Link zu
+  ihnen steht (`connected`).
+- **Aufwecken:** `net-login-start` für ein Netz einer schlafenden Bridge → `tenant.create {id}` am Besitzer-Link dieser
+  Bridge → Socket und Token in `tenants.json` → die Instanz startet den Link zum Kindprozess, wartet höchstens 30 s auf die
+  Verbindung und reicht den Login-Start weiter. Fehler gehen als `net-result` an das Gerät: alle Plätze des Netzes belegt →
+  Code `capacity`, „Für <Netz> sind gerade alle Plätze belegt – bitte später noch einmal“; Bridge nicht erreichbar →
+  `network_error` wie sonst. Andere Anfragen an eine schlafende Bridge wecken sie nicht: Befehle bekommen `not_logged_in`,
+  Kontakte eine leere Liste. Nach einem Neustart laufen geweckte Bridges normal, die übrigen schlafen weiter.
+- **Fristen** (jede Minute geprüft, über alle Netze): Reservierung abgelaufen → löschen (ohne Abmelden). Gebunden, aber
+  **6 h** bei keinem Netz angemeldet, **7 Tage** bei allen abgemeldet (`LOGGED_OUT`/`BAD_CREDENTIALS`; Vorwarnung einen Tag
+  vorher; ein einziger Login genügt) bzw. **30 Tage** kein Lebenszeichen eines Geräts (Vorwarnung an Tag 23; jede Verbindung
+  eines Geräts zählt) → Hinweis an die Geräte (weckt), gelöscht wird nach der Zustellung bzw. spätestens 10 min danach – mit
+  Abmelden in allen Netzen (WhatsApp: das verknüpfte Gerät verschwindet am Handy). Wird es in der Zeit wieder gut (Login,
+  Lebenszeichen), entfällt das Löschen. „Kopplung aufheben“ in der App (`net-unpair`) löscht sofort (nach der Quittung)
+  samt Abmelden.
+- **Löschen:** `deleting` (gespeichert) → Instanz stoppen → `tenant.delete` an jede geweckte Bridge (jede, die es bestätigt,
+  fällt aus `bridges`; die übrigen wiederholt, bis sie es bestätigen – ein Besitzer-Link kann gerade weg sein) → Datenordner
+  weg → Eintrag weg. Betreiber: `meshup-gateway tenant-delete <id> [--keep-login]`.
+- **Abgleich** nach jedem Verbinden eines Besitzer-Links: Mandanten, die nur die Bridge kennt bzw. die dort laut
+  `tenants.json` gar nicht angelegt sind (Absturz zwischen `tenant.create` und dem Speichern), löscht das Gateway dort (mit
+  Abmelden); Einträge, die der Bridge fehlen, legt es neu an (leerer Kindprozess, neuer Token – die Instanz verbindet sich neu,
+  die Logins dieses Netzes gelten als abgemeldet, der Nutzer bekommt einen Hinweis und meldet sich neu an; im Protokoll „fehlt
+  bei der Bridge“). Dazu bekommen schlafende Bridges die frische Vorlage (geänderte Netze bzw. Abläufe → neues NetHello);
+  nennt eine Bridge `tenant.v1` erst jetzt, starten laufende Instanzen mit ihr neu.
+- **`tenants.json` Version 2:** je Mandant `bridges: {<name>: {socket, token, createdAt}}` (die geweckten Bridges) statt
+  `bridge` und `link` aus Version 1. Einträge der Version 1 schreibt das Gateway beim Laden um (`bridges = {[bridge]:
+  link}`, Name und Netz fallen weg – alle Mandanten heißen nach `--tenant-name`); eine Reservierung ohne Link (Absturz in
+  v1) wird gelöscht, auch bei ihrer Bridge.
+- **`meshup-gateway tenants`:** JSON mit `free`/`max` und je Mandant ID, Zustand, Name, Schlüssel-Anfang, Zeiten, Login
+  ja/nein, die angelegten Netze (`networks`, `bridges` mit verbunden ja/nein), Zahl der Geräte – ohne Konten und Token.
+  `status` nennt unter `tenants` die Zahlen, `free`/`max` und die Netze mit ihren freien Plätzen; `status` einer Instanz
+  kennzeichnet schlafende Bridges mit `sleeping`.
 - **`provision.sock`** (`--provision <pfad>`, Standard aus; `--provision-group`, Modus 0660) – nur für den Server der
   Seite, eine JSON-Zeile hin, eine zurück:
-  `{"cmd":"capacity"}` → `{"ok":true,"open":true,"bridges":[{"bridge":"main","network":"whatsapp","name":"WhatsApp","free":7,"max":10}]}`
-  (nur verbundene Bridges mit `tenant.v1`); `{"cmd":"reserve","bridge":"main"}` →
-  `{"ok":true,"link":"meshup://bridge?…","expiresAt":<ms>,"name":"WhatsApp-Bridge"}` bzw. `{"ok":false,"error":"full"|"closed"|"busy"|"unknown"|"rate"}`;
-  eine unlesbare oder andere Anfrage → `{"ok":false,"error":"bad_request"}`. Keine IDs, Konten oder Token; mehr als 1 KiB
-  ohne Zeilenende schließt die Verbindung. Mit `--tenants off`: `capacity` ohne Bridges und `open: false`, `reserve` →
-  `closed`.
+  `{"cmd":"capacity"}` → `{"ok":true,"open":true,"free":12,"max":15,"networks":[{"network":"whatsapp","name":"WhatsApp","free":5,"max":5},…]}`
+  (`free`/`max`: Mandanten am Gateway, `free` 0, solange keine Bridge mit `tenant.v1` verbunden ist; `networks`: die Netze
+  der verbundenen Bridges mit `tenant.v1`, je Netz die freien Plätze laut `tenants.max` minus der dort angelegten);
+  `{"cmd":"reserve"}` (ein Feld `bridge` wird ignoriert) → `{"ok":true,"link":"meshup://bridge?…","expiresAt":<ms>,"name":"MeshUp-Bridge"}`
+  bzw. `{"ok":false,"error":"full"|"closed"|"busy"|"rate"|"unknown"}` (`unknown` = keine Bridge mit `tenant.v1`); eine
+  unlesbare oder andere Anfrage → `{"ok":false,"error":"bad_request"}`. Keine IDs, Konten oder Token; mehr als 1 KiB ohne
+  Zeilenende schließt die Verbindung. Mit `--tenants off`: `capacity` mit `open: false`, `free`/`max` 0 und ohne Netze,
+  `reserve` → `closed`.
 - **Schalter:** `--tenants on|off` (Standard on – tut nichts ohne `tenant.v1`; off: Instanzen starten nicht, `tenants.json`
-  bleibt), `--tenant-media-max <MiB>` (Medien je Mandant, Standard 256), `--tenant-name <Muster>`, `--provision`,
-  `--provision-group`.
+  bleibt), `--tenant-max <n>` (Standard 15), `--tenant-media-max <MiB>` (Medien je Mandant, Standard 256),
+  `--tenant-name <Name>`, `--provision`, `--provision-group`.
 - **Betrieb:** Drop-in [deploy/gateway/tenants.conf](deploy/gateway/tenants.conf) (`install.sh messenger tenants`):
-  Heap über `NODE_OPTIONS` (Faustregel 128 MiB + 16 MiB je Mandant, dort 384 MiB bis 16 Mandanten; MemoryHigh/Max
-  640M/896M), `SupplementaryGroups=meshup-provision`, ein zweiter Laufzeitordner `RuntimeDirectory=meshup-gateway-provision`
-  und `MESHUP_GATEWAY_PROVISION=/run/meshup-gateway-provision/provision.sock` samt `…_PROVISION_GROUP=meshup-provision`.
-  systemd legt den Ordner 0700 an (wie `/run/meshup-gateway` mit `control.sock`, der so bleibt); das Gateway gibt dem eigenen
-  Ordner des Sockets beim Start die Gruppe `meshup-provision` und 0750, dem Socket 0660 – einen geteilten Ordner fasst es
-  nicht an. Die Seite liest den Pfad aus `BRIDGE_PROVISION`. Die Gruppe
-  `meshup-provision` legt `install.sh` an; Mitglied ist nur der Dienst der Seite. Die Sockets der Kindprozesse liegen im
-  Socket-Ordner der Bridge (`/run/meshup-bridge/tenants/<id>/link.sock`, Gruppe meshup-link) – `ReadWritePaths` der Unit
-  deckt das ab.
+  Heap über `NODE_OPTIONS` (Faustregel 128 MiB + 16 MiB je angemeldetem Netz eines Mandanten, dort 704 MiB für bis zu 35;
+  MemoryHigh/Max 1152M/1600M), `SupplementaryGroups=meshup-provision`, ein zweiter Laufzeitordner
+  `RuntimeDirectory=meshup-gateway-provision` und `MESHUP_GATEWAY_PROVISION=/run/meshup-gateway-provision/provision.sock`
+  samt `…_PROVISION_GROUP=meshup-provision`. systemd legt den Ordner 0700 an (wie `/run/meshup-gateway` mit
+  `control.sock`, der so bleibt); das Gateway gibt dem eigenen Ordner des Sockets beim Start die Gruppe `meshup-provision`
+  und 0750, dem Socket 0660 – einen geteilten Ordner fasst es nicht an. Die Seite liest den Pfad aus `BRIDGE_PROVISION`. Die
+  Gruppe `meshup-provision` legt `install.sh` an; Mitglied ist nur der Dienst der Seite. Die Sockets der Kindprozesse liegen
+  im Socket-Ordner der jeweiligen Bridge (`/run/meshup-bridge/tenants/<id>/link.sock`, Gruppe meshup-link) –
+  `ReadWritePaths` der Unit deckt das ab.
 - **Rückweg:** `meshup-gateway open off`, Mandanten mit `tenant-delete` sauber abmelden, dann `--tenants off` bzw. Code
-  zurück – der Besitzer merkt davon nichts.
+  zurück – der Besitzer merkt davon nichts. Ein älteres Gateway (v1) versteht `tenants.json` Version 2 nicht – vorher alle
+  Mandanten löschen.
 
 **Grenzen der Mesh-Node** – alle Instanzen kommen von derselben Adresse (geprüft 2026-10-22):
 
@@ -809,8 +838,8 @@ Text nur mit einem Hinweis.
 | `queue/` | verschlüsselte Warteschlange je Gerät |
 | `media/` | Medien-Speicher: `media.json` (Angebote, Bitfelder, Zustände; „zuletzt benutzt“ nur alle zehn Minuten gesichert, Angebote ohne Blob 30 Tage nach der letzten Nutzung gelöscht), `blobs/<Datei-ID>.bin` (verschlüsselte Blöcke), Profilbilder. Uploads der Geräte gehen blockweise entschlüsselt direkt zur Bridge, ohne Klartext auf der Platte (ein altes `plain/` löscht der Start) |
 | `control.sock` | Steuer-Socket für `pair`, `status`, `notify`, `unpair`, `reserve`, `tenants`, `tenant-delete`, `open` (0600; systemd: `/run/meshup-gateway/`) |
-| `tenants.json` | Mandanten (nur mit `tenant.v1`): je ID Bridge, Zustand (`reserved`, `bound`, `deleting`), Zeiten und Fristen, SHA-256 des Kontos, Socket und Token des Kindprozesses; dazu `open` (Notschalter der Seite) |
-| `tenants/<id>/` | Datenordner eines Mandanten (0700) – darin dieselben Dateien wie hier, mit eigenem Schlüssel B_i |
+| `tenants.json` | Mandanten (nur mit `tenant.v1`, Version 2): je ID Zustand (`reserved`, `bound`, `deleting`), Zeiten und Fristen, SHA-256 des Kontos, je geweckter Bridge Socket und Token des Kindprozesses (`bridges`); dazu `open` (Notschalter der Seite) |
+| `tenants/<id>/` | Datenordner eines Mandanten (0700) – darin dieselben Dateien wie hier, mit eigenem Schlüssel B_i (in `state.json` auch die schlafenden Bridges mit ihrer Vorlage) |
 | `provision.sock` | nur mit `--provision` (systemd: `/run/meshup-gateway-provision/provision.sock`, Ordner 0750 und Socket 0660 mit Gruppe `meshup-provision`): `capacity` und `reserve` für die Seite |
 
 Inhalte protokolliert das Gateway nicht – nur Kurzkennungen, Typen und Zustände.
@@ -851,7 +880,10 @@ Profilbilder – die Geräte sprechen dort das Datei-Protokoll der App (`test/si
 Status in beide Richtungen (Text mit Farbe, Bild, Video auf Abruf, Restlaufzeit, Status wecken nicht, Löschen,
 Antwort, gesehen). `test/gateway-multi.test.js` spielt zwei Bridges (WhatsApp und Snapchat) durch: Konfiguration,
 NetHello, Routing, Features je Bridge, Ausfall, gleiche Chat-IDs, Umstellung eines Zustands mit einer Bridge und
-`cookielogin.v1`. `test/gateway-tenants.test.js` spielt Mandanten durch (die FakeBridge startet je Mandant eine weitere
-als „Kindprozess“ mit eigenem Token): Haken `taken`, Reservieren → Koppeln → NetHello → `net-unpair` → Löschen samt
-Abmelden, Kapazität, `closed`/`busy`/`rate`, Fristen mit Fake-Uhr, Abgleich mit `tenant.list` nach einem Neustart,
-`provision.sock`, `control.sock` und das unveränderte Verhalten ohne `tenant.v1`.
+`cookielogin.v1`. `test/gateway-tenants.test.js` spielt Mandanten mit zwei Bridges (WhatsApp, Signal) durch (die
+FakeBridge startet je Mandant eine weitere als „Kindprozess“ mit eigenem Token): Koppeln → NetHello mit allen Netzen
+(schlafend) → `net-login-start` weckt nur die Bridge des Netzes, der Login-Schritt kommt an; `capacity` beim Wecken;
+Anfragen, die nicht wecken; Erreichbarkeit schlafender Bridges; Neustart; später eingeschaltetes `tenant.v1`; Haken
+`taken`; `--tenant-max`, `closed`/`busy`/`rate`/`unknown`; Fristen über alle Netze mit Fake-Uhr; Löschen an allen geweckten
+Bridges; Abgleich mit `tenant.list`; Migration von `tenants.json` Version 1; `provision.sock`, `control.sock` und das
+unveränderte Verhalten ohne `tenant.v1`.

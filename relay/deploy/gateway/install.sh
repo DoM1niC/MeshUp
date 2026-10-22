@@ -11,7 +11,7 @@
 #    (etwa matrix.conf) nennt --max-old-space-size womöglich weiter selbst – die Kommandozeile geht vor.
 # Die Gruppe meshup-provision (Provision-Socket der Seite /bridge, Mandanten) legt das Skript immer an; mit „tenants“ kommt
 # zusätzlich das Drop-in tenants.conf (Speicher, Provision-Socket) nach /etc/systemd/system/meshup-gateway.service.d/.
-# Danach koppeln:  ssh <host> meshup-gateway pair   – Mandanten:  ssh <host> meshup-gateway reserve <bridge>
+# Danach koppeln:  ssh <host> meshup-gateway pair   – Mandanten:  ssh <host> meshup-gateway reserve
 set -eu
 HOST="${1:-messenger}"
 TENANTS="${2:-}"

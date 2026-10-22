@@ -10,12 +10,15 @@
  *   unpair           Kopplung aufheben
  *   notify <Text>    Nachricht an alle Geräte des Besitzers (weckt), etwa vor einer Wartung
  *
- * Mandanten (Bridge-Link 1.18, tenant.v1; tenants.js) – weitere MeshUp-Konten an einer Bridge-Instanz, je Konto eine eigene
- * Gateway-Instanz (eigener Schlüssel B_i, eigener Datenordner <data>/tenants/<id>/) im selben Prozess:
- *   reserve [<bridge>] [--ttl <min>]   neuen Mandanten anlegen und Kopplungslink/QR ausgeben wie pair (Standard 30 min;
- *                    ohne Bridge die erste mit tenant.v1). Der Betreiber ist nicht an „open“ und die Grenzen der Seite gebunden.
- *   tenants          Mandanten als JSON (Zustand, Fristen, Geräte – ohne Konten und Token)
- *   tenant-delete <id> [--keep-login]  Mandanten löschen; Standard mit Abmelden im Netz (WhatsApp: verknüpftes Gerät weg)
+ * Mandanten (Bridge-Link 1.18, tenant.v1; tenants.js) – weitere MeshUp-Konten, je Konto eine eigene Gateway-Instanz
+ * (eigener Schlüssel B_i, eigener Datenordner <data>/tenants/<id>/) im selben Prozess mit allen Netzen der Bridges, die
+ * tenant.v1 nennen: eine Kopplung, eine Bridge in der App; den Kindprozess eines Netzes legt die Bridge erst an, wenn sich
+ * der Mandant dort anmeldet:
+ *   reserve [--ttl <min>]   neuen Mandanten anlegen und Kopplungslink/QR ausgeben wie pair (Standard 30 min). Ein
+ *                    Bridge-Name dahinter (v1) wird ignoriert. Der Betreiber ist nicht an „open“ und die Grenzen der Seite
+ *                    gebunden, wohl aber an --tenant-max.
+ *   tenants          Mandanten als JSON (Zustand, Fristen, angelegte Netze, Geräte – ohne Konten und Token)
+ *   tenant-delete <id> [--keep-login]  Mandanten löschen; Standard mit Abmelden in allen Netzen (WhatsApp: verknüpftes Gerät weg)
  *   open [on|off]    Notschalter für die Landingpage (provision.sock): neue Anbindungen über die Seite erlaubt? (gespeichert)
  *
  * Schalter (oder Umgebung MESHUP_GATEWAY_<NAME>):
@@ -50,13 +53,14 @@
  *   --media-ttl <Tage>      ungenutzte Medien so lange behalten (Standard 14; danach erneut von der Bridge)
  *   --tenants on|off        Mandanten (Standard on – tut nichts, solange keine Bridge tenant.v1 nennt; off: keine
  *                           Mandanten-Instanzen, tenants.json bleibt, die Seite bekommt „closed“)
+ *   --tenant-max <n>        höchstens so viele Mandanten (Konten) an diesem Gateway (Standard 15); die max der Bridges
+ *                           (tenants.max) begrenzen nur, wie viele davon gleichzeitig bei ihrem Netz angemeldet sind
  *   --tenant-media-max <MiB>  Medien-Speicher je Mandant (Standard 256)
- *   --tenant-name <Muster>  Name der Mandanten-Bridge in der App, {network} = Anzeigename des Netzes (Standard
- *                           „{network}-Bridge“, etwa „WhatsApp-Bridge“)
+ *   --tenant-name <Name>    Name der Mandanten-Bridge in der App (Standard „MeshUp-Bridge“; {network} aus v1 wird zu „MeshUp“)
  *   --provision <pfad>|off  Socket für die Landingpage (Standard off; systemd: /run/meshup-gateway-provision/provision.sock,
  *                           eigener Laufzeitordner, siehe deploy/gateway/tenants.conf): eine
- *                           JSON-Zeile hin, eine zurück – nur {"cmd":"capacity"} und {"cmd":"reserve","bridge":"main"}, ohne
- *                           IDs, Konten oder Token in den Antworten
+ *                           JSON-Zeile hin, eine zurück – nur {"cmd":"capacity"} und {"cmd":"reserve"}, ohne IDs, Konten
+ *                           oder Token in den Antworten
  *   --provision-group <g>   Gruppe des Provision-Sockets (Modus 0660; Name oder Zahl, etwa meshup-provision); liegt er in
  *                           einem eigenen Ordner des Gateways, bekommt der dieselbe Gruppe und 0750
  */
@@ -67,7 +71,7 @@ const { Gateway } = require('./gateway');
 const { Pairing, links, terminalQr } = require('./pairing');
 const { loadIdentity } = require('./store');
 const { DEFAULT_SOCKET, NAME } = require('./bridges');
-const { TenantManager, ERRORS: TENANT_ERRORS } = require('./tenants');
+const { TenantManager, ERRORS: TENANT_ERRORS, DEFAULT_MAX: TENANT_MAX, DEFAULT_NAME: TENANT_NAME } = require('./tenants');
 const { TENANT_ID } = require('./bridgelink');
 
 /** Provision-Socket: höchstens so viel bis zum Zeilenende, so lange je Verbindung, so viele gleichzeitig. */
@@ -199,8 +203,9 @@ function options(args, env = process.env) {
     mediaMaxBytes: Math.max(64, Number(opt(args, 'media-max', 2048, env)) || 2048) * 1024 * 1024,
     mediaTtlMs: Math.max(1, Number(opt(args, 'media-ttl', 14, env)) || 14) * 24 * 3600 * 1000,
     tenants: on(opt(args, 'tenants', 'on', env)),
+    tenantMax: Math.min(1000, Math.max(1, Math.floor(Number(opt(args, 'tenant-max', TENANT_MAX, env))) || TENANT_MAX)),
     tenantMediaMaxBytes: Math.max(16, Number(opt(args, 'tenant-media-max', 256, env)) || 256) * 1024 * 1024,
-    tenantName: String(opt(args, 'tenant-name', '{network}-Bridge', env) || '{network}-Bridge'),
+    tenantName: String(opt(args, 'tenant-name', TENANT_NAME, env) || TENANT_NAME),
     provision: provisionPath(opt(args, 'provision', 'off', env)),
     provisionGroup: (() => {
       const g = opt(args, 'provision-group', null, env);
@@ -250,13 +255,13 @@ async function controlAnswer(gw, tenants, req) {
   if (!CONTROL_COMMANDS.includes(req.cmd)) return { ok: false, error: `unbekannter Befehl ${req.cmd}` };
   if (!tenants) throw new Error('Mandanten aus (--tenants off)');
   switch (req.cmd) {
-    case 'reserve': {
-      const bridge = typeof req.bridge === 'string' && req.bridge ? req.bridge.toLowerCase() : null;
-      if (bridge && !NAME.test(bridge)) throw new Error(`Ungültiger Bridge-Name „${req.bridge}“`);
-      return { ok: true, tenant: true, ...(await tenants.reserve(bridge, { ttlMs: req.ttlMs, operator: true })) };
+    case 'reserve':
+      // Ein Bridge-Name (v1) wird ignoriert: ein Mandant bekommt alle Netze.
+      return { ok: true, tenant: true, ...(await tenants.reserve(null, { ttlMs: req.ttlMs, operator: true })) };
+    case 'tenants': {
+      const c = tenants.capacity();
+      return { ok: true, open: tenants.open, free: c.free, max: c.max, tenants: tenants.list() };
     }
-    case 'tenants':
-      return { ok: true, open: tenants.open, tenants: tenants.list() };
     case 'tenant-delete': {
       const id = String(req.id || '').toLowerCase();
       if (!TENANT_ID.test(id)) throw new Error('tenant-delete <id> (16 Zeichen 0–9a–f, siehe meshup-gateway tenants)');
@@ -329,20 +334,21 @@ function serveControl(gw, file, tenants = null) {
 }
 
 /**
- * Antwort des Provision-Sockets (nur für die Landingpage): capacity bzw. reserve – ohne IDs, Konten oder Token. Fehler von
- * reserve genau full, closed, busy, unknown, rate; eine kaputte bzw. unbekannte Anfrage bad_request.
+ * Antwort des Provision-Sockets (nur für die Landingpage): capacity bzw. reserve – ohne IDs, Konten oder Token.
+ * capacity: Plätze am Gateway (free/max, Konten) und je Netz der verbundenen Bridges mit tenant.v1 (free/max laut
+ * tenants.max der Bridge). reserve: ein Feld bridge (v1) wird ignoriert; Fehler genau full, closed, busy, unknown (keine
+ * Bridge mit tenant.v1), rate. Eine kaputte bzw. unbekannte Anfrage bad_request.
  */
 async function provisionAnswer(tenants, req) {
   if (req.cmd === 'capacity') {
-    if (!tenants) return { ok: true, open: false, bridges: [] };
+    if (!tenants) return { ok: true, open: false, free: 0, max: 0, networks: [] };
     const c = tenants.capacity();
-    return { ok: true, open: c.open, bridges: c.bridges.map((b) => ({ bridge: b.bridge, network: b.network, name: b.name, free: b.free, max: b.max })) };
+    return { ok: true, open: c.open, free: c.free, max: c.max, networks: c.networks.map((n) => ({ network: n.network, name: n.name, free: n.free, max: n.max })) };
   }
   if (req.cmd === 'reserve') {
     if (!tenants) return { ok: false, error: 'closed' };
-    if (typeof req.bridge !== 'string' || !NAME.test(req.bridge)) return { ok: false, error: 'unknown' };
     try {
-      const r = await tenants.reserve(req.bridge);
+      const r = await tenants.reserve();
       return { ok: true, link: r.link, expiresAt: r.expiresAt, name: r.name };
     } catch (err) {
       return { ok: false, error: TENANT_ERRORS.has(err.code) ? err.code : 'busy' };
@@ -417,7 +423,9 @@ function printPairing(r) {
   const link = r.tenant ? r.link : r.bridge;
   const qr = terminalQr(link);
   const out = [
-    ...(r.tenant ? [`Mandant ${r.id} an Bridge „${r.bridge}“ („${r.name}“) – löschen mit: meshup-gateway tenant-delete ${r.id}`] : []),
+    ...(r.tenant
+      ? [`Mandant ${r.id} („${r.name}“, Netze: ${(r.networks || []).join(', ') || '–'}) – löschen mit: meshup-gateway tenant-delete ${r.id}`]
+      : []),
     `Kopplung bis ${until} Uhr, für genau ein Konto. Bridge-Schlüssel ${r.key.slice(0, 16)}…`,
     '',
     'App mit Bridge-Unterstützung: Einstellungen → Erweitert → Verbundene Netze → Bridge koppeln, diesen Link bzw. QR-Code:',
@@ -437,7 +445,6 @@ async function main(argv = process.argv.slice(2)) {
   const o = options(args);
   if (CONTROL_COMMANDS.includes(cmd)) {
     const req = { cmd, replace: !!args.replace, ttlMs: args.ttl ? Number(args.ttl) * 60000 : undefined, text: args._.slice(1).join(' ') };
-    if (cmd === 'reserve') req.bridge = args._[1] || null;
     if (cmd === 'tenant-delete') {
       req.id = args._[1] || '';
       req.keepLogin = !!args['keep-login'];
@@ -471,7 +478,7 @@ async function main(argv = process.argv.slice(2)) {
     if (cmd === 'pair' || cmd === 'reserve') printPairing(res);
     else if (cmd === 'status') console.log(JSON.stringify(res.status, null, 2));
     else if (cmd === 'notify') console.log(`An ${res.envelopes} Gerät(e) unterwegs.`);
-    else if (cmd === 'tenants') console.log(JSON.stringify({ open: res.open, tenants: res.tenants }, null, 2));
+    else if (cmd === 'tenants') console.log(JSON.stringify({ open: res.open, free: res.free, max: res.max, tenants: res.tenants }, null, 2));
     else if (cmd === 'tenant-delete') console.log(res.pending ? 'Wird gelöscht – die Bridge bestätigt es noch nicht, das Gateway versucht es weiter.' : 'Mandant gelöscht.');
     else if (cmd === 'open') console.log(`Neue Anbindungen über die Seite: ${res.open ? 'offen' : 'geschlossen'}`);
     else console.log('Kopplung aufgehoben.');
@@ -485,6 +492,7 @@ async function main(argv = process.argv.slice(2)) {
         owner: gw,
         base: { nodes: o.nodes, advertise: o.advertise, wakeHosts: o.wakeHosts, wakeInsecure: o.wakeInsecure, netDevices: o.netDevices },
         name: o.tenantName,
+        max: o.tenantMax,
         mediaMaxBytes: o.tenantMediaMaxBytes,
       })
     : null;
