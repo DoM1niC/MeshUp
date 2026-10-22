@@ -166,6 +166,11 @@ class Peers extends EventEmitter {
         backoff = Math.min(backoff * 2, 60000);
         continue;
       }
+      // Während des Verbindens beendet (etwa ein Mandant, der gleich nach dem Start gelöscht wird): nicht offen lassen.
+      if (this.stopped) {
+        client.close();
+        break;
+      }
       backoff = 2000;
       const r = { client, node, online: new Set(), refs: new Map(), asked: new Map(), nextRef: 1, lastMessage: Date.now(), watching: '' };
       this.relays.set(node, r);
