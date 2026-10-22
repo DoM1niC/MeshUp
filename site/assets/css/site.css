@@ -31,6 +31,9 @@
   --shadow-lg: 0 24px 48px -16px rgba(17, 27, 33, 0.28), 0 8px 16px -8px rgba(17, 27, 33, 0.12);
   --mesh-line: rgba(0, 120, 212, 0.22);
   --mesh-node: rgba(0, 120, 212, 0.5);
+  --scroll-track: #f3f7fb;
+  --scroll-thumb: rgba(0, 120, 212, 0.38);
+  --scroll-thumb-hover: rgba(0, 120, 212, 0.62);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -59,6 +62,9 @@
     --shadow-lg: 0 24px 48px -16px rgba(0, 0, 0, 0.7), 0 8px 16px -8px rgba(0, 0, 0, 0.5);
     --mesh-line: rgba(77, 166, 255, 0.2);
     --mesh-node: rgba(77, 166, 255, 0.55);
+  --scroll-track: #0f1a21;
+  --scroll-thumb: rgba(77, 166, 255, 0.34);
+  --scroll-thumb-hover: rgba(77, 166, 255, 0.58);
   }
 }
 
@@ -87,6 +93,9 @@
   --shadow-lg: 0 24px 48px -16px rgba(0, 0, 0, 0.7), 0 8px 16px -8px rgba(0, 0, 0, 0.5);
   --mesh-line: rgba(77, 166, 255, 0.2);
   --mesh-node: rgba(77, 166, 255, 0.55);
+  --scroll-track: #0f1a21;
+  --scroll-thumb: rgba(77, 166, 255, 0.34);
+  --scroll-thumb-hover: rgba(77, 166, 255, 0.58);
 }
 
 /* ---------- Grundlagen ---------- */
@@ -101,6 +110,36 @@ html {
   text-size-adjust: 100%;
   scroll-behavior: smooth;
   scroll-padding-top: 5rem;
+}
+
+/*
+ * Scrollleisten im Design der Seite: Firefox und Chromium ab 121 nehmen scrollbar-color (vererbt sich auf jede
+ * scrollbare Fläche, etwa die Galerie); Safari und ältere Chromium die ::-webkit-scrollbar-Regeln – Chromium übergeht
+ * sie, sobald scrollbar-color gesetzt ist.
+ */
+html {
+  scrollbar-color: var(--scroll-thumb) var(--scroll-track);
+}
+
+::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: var(--scroll-track);
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: var(--scroll-thumb);
+  background-clip: padding-box;
+  border: 3px solid transparent;
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scroll-thumb-hover);
 }
 
 body {

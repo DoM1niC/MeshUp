@@ -13,6 +13,7 @@ const net = require('node:net');
 const http = require('node:http');
 const { createServer, THEME_INIT } = require('../server.js');
 const { ipPrefix, provisionCall, cleanCapacity, sameOrigin } = require('../provision.js');
+const { createAnalytics } = require('../analytics.js');
 
 const SITE = path.resolve(__dirname, '..');
 const START = Date.UTC(2026, 9, 22, 8, 0, 0); // 08:00 UTC – Stunden davor und danach bleiben am selben Tag
@@ -559,4 +560,25 @@ test('sameOrigin: Host muss zur Origin passen', () => {
   assert.equal(sameOrigin(req({ host: 'meshup.3xd.eu', 'sec-fetch-site': 'same-origin' }), true), true);
   assert.equal(sameOrigin(req({ host: 'meshup.3xd.eu' }), true), false);
   assert.equal(sameOrigin(req({ host: 'meshup.3xd.eu' }), false), true);
+});
+
+test('Statistik: Anbindung geholt bzw. keine Plätze frei als Ereignis je Netz, mit den Regeln der Seitenaufrufe', async () => {
+  const sent = [];
+  const analytics = createAnalytics({ env: { ANALYTICS_TOKEN: 't'.repeat(40), ANALYTICS_HOSTS: 'meshup.3xd.eu', TRUST_PROXY: '127.0.0.1' }, send: (endpoint, params) => sent.push(params), log: () => {} });
+  await site.close();
+  site = await startSite({ socketPath: sockPath }, { analytics });
+  const headers = { Host: 'meshup.3xd.eu', Origin: 'https://meshup.3xd.eu', 'User-Agent': 'Mozilla/5.0 Test' };
+  await capacity(site, { ...headers, 'X-Real-IP': '203.0.113.9' });
+  assert.equal((await reserve(site, { headers })).status, 200);
+  gateway = (req) => (req.cmd === 'reserve' ? { ok: false, error: 'full' } : okGateway(req));
+  assert.equal((await reserve(site, { ip: '203.0.113.8', headers })).status, 409);
+  // Do Not Track: nichts melden; andere Fehler (Einwilligung) auch nicht.
+  await reserve(site, { ip: '203.0.113.10', headers: { ...headers, DNT: '1' } });
+  await reserve(site, { ip: '203.0.113.11', headers, body: { bridge: 'main' } });
+  const events = sent.filter((p) => p.get('e_c'));
+  assert.deepEqual(events.map((p) => [p.get('e_c'), p.get('e_a'), p.get('e_n'), p.get('url'), p.get('cip')]), [
+    ['Bridge', 'Anbindung geholt', 'WhatsApp', 'https://meshup.3xd.eu/bridge', '203.0.113.7'],
+    ['Bridge', 'Keine Plätze frei', 'WhatsApp', 'https://meshup.3xd.eu/bridge', '203.0.113.8'],
+  ]);
+  assert.ok(events.every((p) => !p.get('action_name')), 'Ereignisse sind keine Seitenaufrufe');
 });

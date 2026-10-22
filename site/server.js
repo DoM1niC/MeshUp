@@ -244,7 +244,11 @@ function createServer(options = {}) {
   // Serverseitige Reichweitenmessung (analytics.js): ohne ANALYTICS_TOKEN aus, im Browser ändert sich nichts.
   const analytics = options.analytics === false ? null : options.analytics || createAnalytics();
   // Seite /bridge: Anbindung an eine MeshUp-Bridge über provision.sock des Gateways; ohne BRIDGE_PROVISION aus (503).
-  const bridge = createBridgeApi({ ...(options.bridge || {}), headers: SECURITY_HEADERS });
+  const bridge = createBridgeApi({
+    onEvent: (req, e) => analytics?.event(req, { category: 'Bridge', page: '/bridge', ...e }),
+    ...(options.bridge || {}),
+    headers: SECURITY_HEADERS,
+  });
   const cache = new Map(); // abs|enc → { size, mtimeMs, buf } (älteste zuerst)
   const pending = new Map(); // abs|enc → Promise
   const hashes = new Map(); // abs → { size, mtimeMs, hash }

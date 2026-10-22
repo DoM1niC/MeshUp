@@ -163,6 +163,39 @@ function createAnalytics(options = {}) {
    * Meldet einen Seitenaufruf, falls zulässig. ctx vom Seiten-Server: status, path (roh, ohne Parameter), file
    * ({path, stat} der ausgelieferten Datei). Wirft nie.
    */
+  /**
+   * Gemeinsame Prüfung für Seiten und Ereignisse: Host, Do Not Track/GPC, Vorabladen, eigene Werkzeuge, vertrauter Proxy.
+   * Liefert {host, ua, ip} oder null (nicht melden).
+   */
+  function visitor(req) {
+    const host = header(req, 'host').toLowerCase().replace(/:\d+$/, '');
+    if (!cfg.hosts.includes(host)) return null;
+    if (header(req, 'dnt') === '1' || header(req, 'sec-gpc') === '1') return null;
+    if (PREFETCH.test(`${header(req, 'sec-purpose')} ${header(req, 'purpose')} ${header(req, 'x-purpose')} ${header(req, 'x-moz')}`)) return null;
+    const ua = header(req, 'user-agent');
+    if (!ua || OWN_TOOLS.test(ua)) return null;
+    const ip = clientIp(req, cfg.trustProxy);
+    if (!ip) {
+      warnOnce('proxy', `3DNS Analytics: Anfrage über nicht vertrauten Proxy (${normalizeIp(req.socket && req.socket.remoteAddress)}) – TRUST_PROXY setzen, bis dahin keine Meldungen.`);
+      return null;
+    }
+    return { host, ua, ip };
+  }
+
+  function baseParams(v, req, url) {
+    return new URLSearchParams({
+      idsite: cfg.siteId,
+      rec: '1',
+      apiv: '1',
+      send_image: '0',
+      url,
+      token_auth: cfg.token,
+      cip: v.ip,
+      ua: v.ua.slice(0, 1024),
+      lang: header(req, 'accept-language').slice(0, 200),
+    });
+  }
+
   function track(req, ctx) {
     try {
       if (!cfg || req.method !== 'GET') return;
@@ -172,33 +205,15 @@ function createAnalytics(options = {}) {
       if (!file || !/\.html$/i.test(file.path)) return;
       const rawPath = ctx.path || '/';
       if (rawPath === '/web' || rawPath.startsWith('/web/')) return; // MeshUp im Browser ist keine Seite der Landingpage
-      const host = header(req, 'host').toLowerCase().replace(/:\d+$/, '');
-      if (!cfg.hosts.includes(host)) return;
-      if (header(req, 'dnt') === '1' || header(req, 'sec-gpc') === '1') return;
-      if (PREFETCH.test(`${header(req, 'sec-purpose')} ${header(req, 'purpose')} ${header(req, 'x-purpose')} ${header(req, 'x-moz')}`)) return;
-      const ua = header(req, 'user-agent');
-      if (!ua || OWN_TOOLS.test(ua)) return;
-      const ip = clientIp(req, cfg.trustProxy);
-      if (!ip) {
-        warnOnce('proxy', `3DNS Analytics: Anfrage über nicht vertrauten Proxy (${normalizeIp(req.socket && req.socket.remoteAddress)}) – TRUST_PROXY setzen, bis dahin keine Meldungen.`);
-        return;
-      }
+      const v = visitor(req);
+      if (!v) return;
+      const { host } = v;
       const pageUrl = `https://${host}${req.url || '/'}`;
       const referrer = referrerWithoutQuery(header(req, 'referer'));
       // 404 wie bei Matomo gruppiert: "404/URL = …/From = …"
       const title = status === 404 ? `404/URL = ${encodeURIComponent(pageUrl)}/From = ${encodeURIComponent(referrer)}` : titleOf(file);
-      const params = new URLSearchParams({
-        idsite: cfg.siteId,
-        rec: '1',
-        apiv: '1',
-        send_image: '0',
-        url: pageUrl,
-        action_name: title.slice(0, 500),
-        token_auth: cfg.token,
-        cip: ip,
-        ua: ua.slice(0, 1024),
-        lang: header(req, 'accept-language').slice(0, 200),
-      });
+      const params = baseParams(v, req, pageUrl);
+      params.set('action_name', title.slice(0, 500));
       if (referrer) params.set('urlref', referrer);
       send(cfg.endpoint, params);
     } catch {
@@ -206,7 +221,26 @@ function createAnalytics(options = {}) {
     }
   }
 
-  return { track, enabled: !!cfg };
+  /**
+   * Meldet ein Ereignis (Matomo-Ereignis: Kategorie, Aktion, Name), etwa „Bridge / Anbindung geholt / WhatsApp“ aus der
+   * API der Seite /bridge – mit denselben Regeln wie Seitenaufrufe. page = Pfad der Seite, zu der es gehört. Wirft nie.
+   */
+  function event(req, { category, action, name = '', page = '/' }) {
+    try {
+      if (!cfg || !category || !action) return;
+      const v = visitor(req);
+      if (!v) return;
+      const params = baseParams(v, req, `https://${v.host}${page}`);
+      params.set('e_c', String(category).slice(0, 100));
+      params.set('e_a', String(action).slice(0, 100));
+      if (name) params.set('e_n', String(name).slice(0, 100));
+      send(cfg.endpoint, params);
+    } catch {
+      /* Statistik darf nie eine Antwort stören */
+    }
+  }
+
+  return { track, event, enabled: !!cfg };
 }
 
 module.exports = { createAnalytics, config, clientIp, referrerWithoutQuery, normalizeIp };

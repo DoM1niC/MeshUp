@@ -312,10 +312,13 @@ function createBridgeApi(options = {}) {
   const timeoutMs = options.timeoutMs || TIMEOUT_MS;
   const limits = { ...LIMITS, ...(options.limits || {}) };
   const call = options.call || ((request) => provisionCall(socketPath, request, timeoutMs));
+  // Statistik (analytics.js event): (req, {action, name}) – Anbindung geholt bzw. keine Plätze frei, je Netz.
+  const onEvent = options.onEvent || (() => {});
   const limiter = createLimiter(now, limits);
   const lastWarn = new Map();
   let capacityCache = null; // {at, status, body}
   let capacityPending = null;
+  const names = new Map(); // Bridge → Anzeigename des Netzes (für die Statistik; überlebt das Leeren des Zwischenspeichers)
 
   /** Warnung höchstens einmal je Minute und Art – nie mit Adressen von Besuchern. */
   function warn(kind, line) {
@@ -367,6 +370,11 @@ function createBridgeApi(options = {}) {
     return normalizeIp(req.socket && req.socket.remoteAddress) || 'unbekannt';
   }
 
+  /** Anzeigename des Netzes einer Bridge (aus der letzten Liste der freien Plätze), sonst ihr Name. */
+  function networkName(bridge) {
+    return names.get(bridge) || bridge;
+  }
+
   async function capacity() {
     const t = now();
     if (capacityCache && t - capacityCache.at < CAPACITY_CACHE_MS) return capacityCache;
@@ -375,7 +383,10 @@ function createBridgeApi(options = {}) {
       let result;
       try {
         const clean = cleanCapacity(await call({ cmd: 'capacity' }));
-        if (clean) result = { status: 200, body: clean };
+        if (clean) {
+          result = { status: 200, body: clean };
+          for (const b of clean.bridges) if (b.name) names.set(b.bridge, b.name);
+        }
         else {
           warn('reply', 'unerwartete Antwort auf capacity');
           result = { status: STATUS.error, body: { ok: false, error: 'error' } };
@@ -446,6 +457,7 @@ function createBridgeApi(options = {}) {
         const error = typeof reply.error === 'string' && STATUS[reply.error] && !['off', 'limit', 'unavailable', 'timeout'].includes(reply.error) ? reply.error : 'error';
         if (error === 'error') warn('reply', `unbekannter Fehler vom Gateway (${text(String(reply.error), 40)})`);
         // Voll bzw. unbekannt: die Liste der freien Plätze ist veraltet.
+        if (error === 'full') onEvent(req, { action: 'Keine Plätze frei', name: networkName(body.bridge) });
         capacityCache = null;
         fail(req, res, ctx, error, error === 'rate' ? { 'Retry-After': '600' } : undefined);
         return;
@@ -457,6 +469,7 @@ function createBridgeApi(options = {}) {
         return;
       }
       ok = true;
+      onEvent(req, { action: 'Anbindung geholt', name: networkName(body.bridge) });
       capacityCache = null;
       send(req, res, ctx, 200, clean);
     } finally {
