@@ -138,6 +138,8 @@ internal object DeviceSyncNotifications {
             .setSilent(true)
             .setOngoing(true)
             .setGroup(GROUP)
+            // Nur fürs Handy: nicht auf die Uhr (Wear OS) weiterreichen.
+            .setLocalOnly(true)
             .setContentTitle(title)
             .setContentIntent(open(context))
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)

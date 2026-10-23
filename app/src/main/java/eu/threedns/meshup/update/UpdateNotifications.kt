@@ -134,6 +134,8 @@ internal class UpdateNotifications(private val context: Context) {
         .setCategory(NotificationCompat.CATEGORY_STATUS)
         .setOnlyAlertOnce(true)
         .setSilent(true)
+        // Nur fürs Handy: nicht auf die Uhr (Wear OS) weiterreichen.
+        .setLocalOnly(true)
 
     // Bei jedem Posten neu anlegen: so folgt der Kanalname auch einem Sprachwechsel.
     private fun createChannel() {

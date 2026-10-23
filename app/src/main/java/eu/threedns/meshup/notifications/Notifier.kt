@@ -1450,6 +1450,8 @@ class Notifier(
             // Eigene Gruppe: sonst bündelt Android diese Dauer-Benachrichtigung mit der ersten Chat-Nachricht.
             .setGroup(GROUP_SERVICE)
             .setPriority(NotificationCompat.PRIORITY_MIN)
+            // Nur fürs Handy: Ab Android 13 ist sie wegwischbar und ginge sonst auf die Uhr (Wear OS).
+            .setLocalOnly(true)
             // Ruhig erst nach Android-üblichen 10 s – ein kurzer Weckruf zeigt dann gar nichts; sonst sofort.
             .setForegroundServiceBehavior(if (quiet) NotificationCompat.FOREGROUND_SERVICE_DEFERRED else NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setDeleteIntent(
@@ -1501,6 +1503,8 @@ class Notifier(
             // Eigene Gruppe: nicht mit Chats oder der Dienst-Benachrichtigung gebündelt.
             .setGroup(GROUP_BATTERY_HINT)
             .setPriority(NotificationCompat.PRIORITY_LOW)
+            // Nur fürs Handy: nicht auf die Uhr (Wear OS) weiterreichen.
+            .setLocalOnly(true)
             .build()
         post(ID_BATTERY_HINT, n)
     }

@@ -66,6 +66,8 @@ internal class PreparationNotifications(private val context: Context) {
         .setSilent(true)
         .setShowWhen(false)
         .setGroup(GROUP)
+        // Nur fürs Handy: nicht auf die Uhr (Wear OS) weiterreichen.
+        .setLocalOnly(true)
 
     fun post(notification: Notification) {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
@@ -94,6 +96,7 @@ internal class PreparationNotifications(private val context: Context) {
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
             .setTimeoutAfter(PLAIN_TIMEOUT_MS)
+            .setLocalOnly(true)
             .build()
         runCatching { manager.notify(SUMMARY_ID, summary) }
     }

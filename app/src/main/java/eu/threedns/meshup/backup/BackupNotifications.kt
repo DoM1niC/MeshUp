@@ -104,6 +104,8 @@ internal class BackupNotifications(private val context: Context) {
         .setSilent(true)
         // Eigene Gruppe, sonst bündelt Android sie mit Chats oder der Dienst-Benachrichtigung.
         .setGroup(GROUP)
+        // Nur fürs Handy: nicht auf die Uhr (Wear OS) weiterreichen.
+        .setLocalOnly(true)
 
     // Bei jedem Posten neu anlegen: so folgt der Kanalname auch einem Sprachwechsel.
     private fun createChannel() {
