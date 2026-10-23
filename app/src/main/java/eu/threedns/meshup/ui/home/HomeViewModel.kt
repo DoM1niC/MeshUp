@@ -8,10 +8,9 @@ import eu.threedns.meshup.data.db.ContactEntity
 import eu.threedns.meshup.data.db.RelayStats
 import eu.threedns.meshup.mesh.ConnectedPeer
 import eu.threedns.meshup.mesh.TransportState
-import eu.threedns.meshup.ui.stories.StoryLists
+import eu.threedns.meshup.ui.stories.observeStoryRings
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -40,27 +39,8 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
     val netPresence = c.networks.presence
     val unreadChats = stateOf(c.repository.unreadChats, 0)
 
-    /**
-     * Laufende Status je Kontakt (Schlüssel → gesehen?, zeitlich geordnet) – für den Ring um das Profilbild
-     * in der Chatliste. Wie im Status-Tab nur gespeicherte, nicht blockierte Kontakte, stummgeschaltete ohne
-     * Ring ([StoryLists.rings]); abgelaufene fallen spätestens nach einer Minute weg.
-     */
-    val storyRings: StateFlow<Map<String, List<Boolean>>> = stateOf(
-        kotlinx.coroutines.flow.combine(
-            c.stories.observeAll(),
-            c.db.contacts().observeSaved(),
-            c.settings.settings.map { it.storyMuted }.distinctUntilChanged(),
-            kotlinx.coroutines.flow.flow {
-                while (true) {
-                    emit(System.currentTimeMillis())
-                    kotlinx.coroutines.delay(60_000)
-                }
-            },
-        ) { stories, saved, muted, now ->
-            StoryLists.rings(stories, saved.filter { !it.blocked }.mapTo(HashSet()) { it.key }, muted, now)
-        },
-        emptyMap(),
-    )
+    /** Ring um das Profilbild in der Chatliste ([observeStoryRings]). */
+    val storyRings: StateFlow<Map<String, List<Boolean>>> = stateOf(observeStoryRings(c), emptyMap())
     val relayStats = stateOf(c.db.envelopes().observeRelayStats(), RelayStats(0, 0))
     /** Eigene Nachrichten, die noch nicht überall angekommen sind (Zeile „Mesh-Weiterleitung“ in „In der Nähe“). */
     val pendingMessages = stateOf(c.delivery.pending().map { eu.threedns.meshup.delivery.PendingReasons.messageCount(it) }, 0)

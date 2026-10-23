@@ -93,4 +93,7 @@
     <string name="story_background">Background colour</string>
     <string name="story_font">Font</string>
     <string name="story_send_to">Status (%1$s)</string>
+    <!-- Tapping a profile photo with a status ring in contact info: what to open -->
+    <string name="story_view_status">View status</string>
+    <string name="story_view_photo">View profile photo</string>
 </resources>

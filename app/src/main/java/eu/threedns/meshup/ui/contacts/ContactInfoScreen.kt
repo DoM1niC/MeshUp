@@ -120,6 +120,10 @@ import eu.threedns.meshup.ui.nav.LocalNavigator
 import eu.threedns.meshup.ui.nav.MediaGallery
 import androidx.compose.material.icons.outlined.StarOutline
 import eu.threedns.meshup.ui.nav.SelectMembers
+import eu.threedns.meshup.ui.nav.StoryViewer
+import eu.threedns.meshup.ui.stories.StoryOrPhotoMenu
+import eu.threedns.meshup.ui.stories.StoryRingAvatar
+import eu.threedns.meshup.ui.stories.rememberStoryRing
 import eu.threedns.meshup.ui.theme.MeshTheme
 import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.launch
@@ -166,6 +170,9 @@ fun ContactInfoScreen(key: String) {
     var menu by remember { mutableStateOf(false) }
     val name = contact?.displayName() ?: ChatRepository.fallbackName(key)
     val compact by remember { derivedStateOf { scroll.value > 520 } }
+    // Status-Ring wie in der Chatliste: Antippen öffnet den Status – gibt es auch ein Profilbild, fragt ein Menü, was.
+    val storyRing = rememberStoryRing(key)
+    var avatarMenu by remember { mutableStateOf(false) }
 
     fun call(video: Boolean = false) {
         val error = container.calls.startCall(key, video)
@@ -197,9 +204,25 @@ fun ContactInfoScreen(key: String) {
                         avatarPath = contact?.avatarPath,
                         name = name,
                         colorKey = key,
-                        onAvatarClick = { contact?.avatarPath?.let { nav.open(ImageViewer(it, name)) } },
+                        onAvatarClick = {
+                            val photo = contact?.avatarPath
+                            when {
+                                storyRing != null && photo != null -> avatarMenu = true
+                                storyRing != null -> nav.open(StoryViewer(key))
+                                photo != null -> nav.open(ImageViewer(photo, name))
+                            }
+                        },
                         onBannerClick = { contact?.bannerPath?.let { nav.open(ImageViewer(it, name)) } },
+                        avatarOverlay = {
+                            StoryOrPhotoMenu(
+                                expanded = avatarMenu,
+                                onDismiss = { avatarMenu = false },
+                                onStory = { nav.open(StoryViewer(key)) },
+                                onPhoto = { contact?.avatarPath?.let { nav.open(ImageViewer(it, name)) } },
+                            )
+                        },
                         avatarSize = size,
+                        storyRing = storyRing,
                     )
                 },
                 bar = { ProfileTopBar(title = name, avatarPath = contact?.avatarPath, colorKey = key, compact = false, onBack = { nav.back() }) { menuButton() } },
@@ -569,6 +592,8 @@ fun ProfileHeader(
     avatarOverlay: (@Composable () -> Unit)? = null,
     /** Größe des Bildes; null = gewohnt (136 dp mit Abstand oben). Im Querformat links größer und ohne Abstand. */
     avatarSize: Dp? = null,
+    /** Laufende Status (gesehen?, wie in der Chatliste): Ring um das Bild; null = keiner. */
+    storyRing: List<Boolean>? = null,
 ) {
     val banner = rememberLocalImage(bannerPath, 1200)
     val colors = MeshTheme.chat
@@ -601,7 +626,13 @@ fun ProfileHeader(
                         .padding(4.dp)
                         .clip(CircleShape)
                         .clickable(onClick = onAvatarClick),
-                ) { Avatar(avatarPath, size - 8.dp, group = group, name = name, colorKey = colorKey) }
+                ) {
+                    if (storyRing != null) {
+                        StoryRingAvatar(avatarPath, name, colorKey, storyRing, size - 8.dp, group = group)
+                    } else {
+                        Avatar(avatarPath, size - 8.dp, group = group, name = name, colorKey = colorKey)
+                    }
+                }
                 avatarOverlay?.invoke()
             }
             Spacer(Modifier.height(10.dp))

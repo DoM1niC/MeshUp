@@ -93,4 +93,7 @@
     <string name="story_background">Hintergrundfarbe</string>
     <string name="story_font">Schrift</string>
     <string name="story_send_to">Status (%1$s)</string>
+    <!-- Profilbild mit Status-Ring in der Kontaktinfo antippen: was aufgehen soll -->
+    <string name="story_view_status">Status ansehen</string>
+    <string name="story_view_photo">Profilbild ansehen</string>
 </resources>

@@ -313,13 +313,13 @@ private val STORY_GRADIENT = listOf(Color(0xFFFEDA75), Color(0xFFFA7E1E), Color(
 /**
  * Profilbild mit Status-Ring: ein Segment je Status, ungesehene im Instagram-Verlauf, gesehene grau.
  * [seen] in zeitlicher Reihenfolge; eigene Status ([own]) immer farbig. [onClick] = Bild antippbar
- * (z. B. in der Chatliste: Status öffnen).
+ * (z. B. in der Chatliste und im Chat-Kopf: Status öffnen). Große Bilder (Kontaktinfo) mit kräftigerem Ring.
  */
 @Composable
 fun StoryRingAvatar(
     path: String?,
     name: String?,
-    colorKey: String,
+    colorKey: String?,
     seen: List<Boolean>,
     size: Dp,
     own: Boolean = false,
@@ -330,9 +330,11 @@ fun StoryRingAvatar(
     val box = Modifier
         .size(size)
         .then(if (onClick != null) Modifier.clip(CircleShape).clickable(onClick = onClick) else Modifier)
+    val big = size >= 96.dp
+    val ringWidth = if (big) 3.5.dp else 2.5.dp
     Box(box, contentAlignment = Alignment.Center) {
         Canvas(Modifier.matchParentSize()) {
-            val stroke = 2.5.dp.toPx()
+            val stroke = ringWidth.toPx()
             val n = seen.size.coerceAtLeast(1)
             val gap = if (n > 1) 6f else 0f
             val sweep = 360f / n - gap
@@ -351,7 +353,7 @@ fun StoryRingAvatar(
                 )
             }
         }
-        Avatar(path, size - 8.dp, group = group, name = name, colorKey = colorKey)
+        Avatar(path, size - if (big) 12.dp else 8.dp, group = group, name = name, colorKey = colorKey)
     }
 }
 

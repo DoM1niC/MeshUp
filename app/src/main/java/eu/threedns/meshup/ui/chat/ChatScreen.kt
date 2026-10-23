@@ -158,6 +158,8 @@ import eu.threedns.meshup.ui.nav.StoryViewer
 import eu.threedns.meshup.ui.stories.StoryFromChat
 import eu.threedns.meshup.ui.stories.StoryQuoteTarget
 import eu.threedns.meshup.ui.stories.StoryQuotes
+import eu.threedns.meshup.ui.stories.StoryRingAvatar
+import eu.threedns.meshup.ui.stories.rememberStoryRing
 import androidx.compose.material.icons.automirrored.filled.Shortcut
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -469,6 +471,9 @@ fun ChatScreen(
     val isBroadcast = conversation?.type == ConversationType.BROADCAST
     // Netz-Chat über eine Bridge: Fähigkeiten laut Bridge, Anrufe nur über die Bridge (netCallable), kein Funkgerät.
     val isNetwork = conversation?.type == ConversationType.NETWORK
+    // Status-Ring um das Bild im Kopf wie in der Chatliste (nur Einzelchats, auch in Netzen): Antippen öffnet den Status.
+    val storyKey = conversation?.peerKey?.takeIf { !isGroup && !isBroadcast }
+    val storyRing = rememberStoryRing(storyKey)
     val netBackfill by vm.netBackfill.collectAsStateWithLifecycle()
     val netSync by vm.netSync.collectAsStateWithLifecycle()
     val mediaProblems by vm.mediaProblems.collectAsStateWithLifecycle()
@@ -1163,14 +1168,18 @@ fun ChatScreen(
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.chat_back))
                             Spacer(Modifier.width(2.dp))
                             Box {
-                                Avatar(
-                                    header.avatarPath,
-                                    38.dp,
-                                    group = header.isGroup,
-                                    name = header.title,
-                                    colorKey = conversationId,
-                                    icon = if (header.isBroadcast) Icons.Filled.Campaign else null,
-                                )
+                                if (storyRing != null && storyKey != null && !header.isGroup) {
+                                    StoryRingAvatar(header.avatarPath, header.title, conversationId, storyRing, 42.dp, onClick = { nav.open(StoryViewer(storyKey)) })
+                                } else {
+                                    Avatar(
+                                        header.avatarPath,
+                                        38.dp,
+                                        group = header.isGroup,
+                                        name = header.title,
+                                        colorKey = conversationId,
+                                        icon = if (header.isBroadcast) Icons.Filled.Campaign else null,
+                                    )
+                                }
                                 if ((conversation?.disappearingMs ?: 0) > 0) {
                                     Icon(
                                         Icons.Outlined.Timer,

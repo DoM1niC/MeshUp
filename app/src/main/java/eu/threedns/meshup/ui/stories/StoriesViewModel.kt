@@ -112,6 +112,24 @@ object StoryLists {
             .mapValues { (_, list) -> list.sortedBy { it.createdAt }.map { it.viewed } }
 }
 
+/**
+ * Laufende Status je Kontakt (Schlüssel → gesehen?, zeitlich geordnet) für den Ring um das Profilbild – in der Chatliste, im
+ * Chat-Kopf und in der Kontaktinfo. Regeln wie [StoryLists.rings]; abgelaufene fallen spätestens nach einer Minute weg.
+ */
+fun observeStoryRings(c: AppContainer): Flow<Map<String, List<Boolean>>> = combine(
+    c.stories.observeAll(),
+    c.db.contacts().observeSaved(),
+    c.settings.settings.map { it.storyMuted }.distinctUntilChanged(),
+    flow {
+        while (true) {
+            emit(System.currentTimeMillis())
+            delay(60_000)
+        }
+    },
+) { stories, saved, muted, now ->
+    StoryLists.rings(stories, saved.filter { !it.blocked }.mapTo(HashSet()) { it.key }, muted, now)
+}
+
 class StoriesViewModel(private val c: AppContainer) : ViewModel() {
     private val repo = c.stories
     val myKey: String = repo.myKey

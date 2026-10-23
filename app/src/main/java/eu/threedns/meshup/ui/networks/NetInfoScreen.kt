@@ -1,6 +1,7 @@
 package eu.threedns.meshup.ui.networks
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -72,6 +73,10 @@ import eu.threedns.meshup.ui.components.MemberSearchEmpty
 import eu.threedns.meshup.ui.components.MemberSearchField
 import eu.threedns.meshup.ui.nav.Chat
 import eu.threedns.meshup.ui.nav.ImageViewer
+import eu.threedns.meshup.ui.nav.StoryViewer
+import eu.threedns.meshup.ui.stories.StoryOrPhotoMenu
+import eu.threedns.meshup.ui.stories.StoryRingAvatar
+import eu.threedns.meshup.ui.stories.rememberStoryRing
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
 import eu.threedns.meshup.ui.nav.NetAddMembers
@@ -116,6 +121,10 @@ fun NetInfoScreen(id: String) {
     val network = conv?.network ?: contact?.network
     val networkName = rememberNetworkName(network)
     val group = conv != null && conv.peerKey == null
+    // Status des Kontakts (aus dem Netz, über die Bridge): Ring um das Bild wie in der Chatliste.
+    val storyKey = contactId?.takeIf { !group }
+    val storyRing = rememberStoryRing(storyKey)
+    var avatarMenu by remember { mutableStateOf(false) }
     val title = conv?.title?.takeIf { it.isNotBlank() } ?: contact?.name?.takeIf { it.isNotBlank() } ?: stringResource(R.string.net_unknown_contact)
     val identifiers = remember(contact) { contact?.let { networks.identifiersOf(it) }.orEmpty() }
     val bridges by remember { net.observeBridges() }.collectAsStateWithLifecycle(emptyList())
@@ -253,14 +262,34 @@ fun NetInfoScreen(id: String) {
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                     Spacer(Modifier.height(16.dp))
                     val avatarPath = if (group) conv.avatarPath else contact?.avatarPath
-                    Avatar(
-                        avatarPath,
-                        112.dp,
-                        group = group,
-                        name = title,
-                        colorKey = id,
-                        modifier = Modifier.clip(CircleShape).clickable(enabled = avatarPath != null) { avatarPath?.let { nav.open(ImageViewer(it, title)) } },
-                    )
+                    if (storyRing != null && storyKey != null) {
+                        // Status-Ring wie in der Chatliste: Antippen öffnet den Status – mit Profilbild fragt ein Menü, was.
+                        Box {
+                            StoryRingAvatar(
+                                avatarPath,
+                                title,
+                                id,
+                                storyRing,
+                                124.dp,
+                                onClick = { if (avatarPath != null) avatarMenu = true else nav.open(StoryViewer(storyKey)) },
+                            )
+                            StoryOrPhotoMenu(
+                                expanded = avatarMenu,
+                                onDismiss = { avatarMenu = false },
+                                onStory = { nav.open(StoryViewer(storyKey)) },
+                                onPhoto = { avatarPath?.let { nav.open(ImageViewer(it, title)) } },
+                            )
+                        }
+                    } else {
+                        Avatar(
+                            avatarPath,
+                            112.dp,
+                            group = group,
+                            name = title,
+                            colorKey = id,
+                            modifier = Modifier.clip(CircleShape).clickable(enabled = avatarPath != null) { avatarPath?.let { nav.open(ImageViewer(it, title)) } },
+                        )
+                    }
                     Spacer(Modifier.height(12.dp))
                     Text(title, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp))
                     Spacer(Modifier.height(6.dp))
