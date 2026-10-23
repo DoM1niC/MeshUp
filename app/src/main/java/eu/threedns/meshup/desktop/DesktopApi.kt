@@ -1171,6 +1171,9 @@ internal class DesktopApi(
             "groupCall" to (if (group && !network) calls.groupCallJson(c.id) else null),
             // Netz-Chats: kein MeshUp-Schlüssel dahinter (keine Anrufe, kein Kontakt, keine Sicherheitsnummer).
             "peerKey" to c.peerKey?.takeIf { !network },
+            // Verfasser-Schlüssel für den Status-Ring am Bild (Einzelchats, auch in Netzen – dort der Kontakt im Netz, x:…);
+            // ältere Computer überlesen es.
+            "storyKey" to c.peerKey?.takeIf { !group && !broadcast },
             "network" to c.network?.takeIf { network },
             "netLabel" to (if (network) repo.networks?.displayName(c.network) else null),
             "netKind" to c.netKind?.takeIf { network },
