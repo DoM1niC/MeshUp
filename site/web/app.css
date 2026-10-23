@@ -7333,6 +7333,18 @@ button.member-row:hover {
   position: relative;
   border: 0;
   padding: 4px;
+  box-sizing: border-box;
+}
+
+/* Großes Bild der Info (panels.js heroAvatar): mehr Abstand zum kräftigeren Ring – wie in der App. */
+.story-ring.seg.big {
+  padding: 6px;
+}
+
+/* Ring an Chatliste, Chat-Kopf und Info öffnet die Status (panels.js storyAvatar): mit der Tastatur sichtbar erreichbar. */
+.story-ring[role='button']:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .story-ring-arcs {
