@@ -168,6 +168,20 @@ class SystemCallTest {
     }
 
     @Test
+    fun androidMutesAndUnmutes() = simCalls { sim ->
+        val (_, ben) = connected(sim)
+        // Stummgeschaltet im Auto bzw. an der Uhr – und wieder an.
+        ben.platform.systemMute(true)
+        assertTrue(ben.state!!.muted)
+        ben.platform.systemMute(false)
+        assertFalse(ben.state!!.muted)
+        // In MeshUp stummgeschaltet: bleibt es, bis Android etwas anderes meldet.
+        ben.calls.setMuted(true)
+        ben.platform.systemMute(true)
+        assertTrue(ben.state!!.muted)
+    }
+
+    @Test
     fun staleEventsOfAnEarlierCallAreIgnored() = simCalls { sim ->
         val (carl, ben) = connected(sim)
         val old = ben.platform.systemCallId!!
@@ -179,9 +193,11 @@ class SystemCallTest {
         ben.calls.accept()
         runCurrent()
         ben.platform.systemEvents!!.onSystemHold(old, true)
+        ben.platform.systemEvents!!.onSystemMute(old, true)
         ben.platform.systemEvents!!.onSystemDisconnect(old)
         runCurrent()
         assertFalse(ben.state!!.held)
+        assertFalse(ben.state!!.muted)
         assertEquals(CallPhase.CONNECTED, ben.phase)
     }
 

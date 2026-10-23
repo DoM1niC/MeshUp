@@ -27,8 +27,8 @@ import kotlinx.coroutines.launch
  * Anrufe bei Android anmelden (Jetpack Core-Telecom, ohne Google-Dienste): Dann weiß das System, dass in MeshUp telefoniert
  * wird. Ein Anruf über das Telefon oder eine andere angemeldete App (WhatsApp, Signal …) klingelt nicht mehr laut dazwischen,
  * sondern klopft an; Android bietet „halten und annehmen“ an und hält dann diesen Anruf ([SystemCallEvents.onSystemHold]).
- * Annehmen und Auflegen gehen auch über Headset, Auto und Uhr. Den Tonweg führt Android, solange der Anruf angemeldet ist
- * ([ready]) – sonst wie bisher der AudioRouter.
+ * Annehmen, Auflegen und Stummschalten gehen auch über Headset, Auto und Uhr. Den Tonweg führt Android, solange der Anruf
+ * angemeldet ist ([ready]) – sonst wie bisher der AudioRouter.
  *
  * Alles hier ist eine Zugabe: Gibt es Telecom nicht (Gerät ohne, Test-Instanzen), scheitert die Anmeldung oder lässt sich ein
  * Anruf nicht aktiv setzen, läuft er unangemeldet weiter wie bisher. Nur im Hauptthread.
@@ -141,6 +141,16 @@ class SystemCalls(private val context: Context, private val enabled: Boolean) {
                     // Die Flüsse von Core-Telecom vertragen nur einen Sammler – hier einmal, dann als StateFlow weiter.
                     launch { currentCallEndpoint.collect { s.onEndpoint(it) } }
                     launch { availableEndpoints.collect { s.onEndpoints(it) } }
+                    // Stummschalten im Auto, an der Uhr oder am Headset gilt auch in MeshUp. Nur Wechsel: Android beginnt jeden
+                    // Anruf mit „an“ – meldet es das, bliebe ein schon in MeshUp stummgeschalteter Anruf sonst nicht stumm.
+                    launch {
+                        var last = false
+                        isMuted.collect { muted ->
+                            if (muted == last) return@collect
+                            last = muted
+                            events.onSystemMute(call.callId, muted)
+                        }
+                    }
                     launch { onRegistered(s) }
                 }
             } catch (e: CancellationException) {

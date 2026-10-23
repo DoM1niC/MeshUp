@@ -195,4 +195,7 @@ interface SystemCallEvents {
 
     /** Android hält den Anruf an ([held], ein anderes Gespräch läuft) bzw. setzt ihn fort. */
     fun onSystemHold(callId: String, held: Boolean)
+
+    /** Stummgeschaltet bzw. wieder an über das System (Auto, Uhr, Headset). */
+    fun onSystemMute(callId: String, muted: Boolean)
 }

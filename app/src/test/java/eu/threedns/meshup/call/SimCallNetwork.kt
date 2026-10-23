@@ -399,6 +399,9 @@ class FakeCallPlatform : CallPlatform {
     /** Android hält den angemeldeten Anruf an bzw. setzt ihn fort. */
     fun systemHold(held: Boolean) = systemEvents!!.onSystemHold(systemCallId!!, held)
 
+    /** Stummgeschaltet bzw. wieder an über Android (Auto, Uhr, Headset). */
+    fun systemMute(muted: Boolean) = systemEvents!!.onSystemMute(systemCallId!!, muted)
+
     override fun newAudio(send: (ByteArray) -> Unit): CallAudio? = null
     override fun newVideoSender(sendFrame: (List<ByteArray>) -> Boolean, onFailure: () -> Unit, onScreenEnded: () -> Unit): VideoSender? = null
     override fun newVideoReceiver(sendSignal: (Int) -> Unit, onFailure: () -> Unit): VideoReceiver? = null

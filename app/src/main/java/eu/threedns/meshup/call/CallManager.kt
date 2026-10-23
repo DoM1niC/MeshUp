@@ -884,6 +884,10 @@ class CallManager(
         if (callId == systemCall) setHeld(held)
     }
 
+    override fun onSystemMute(callId: String, muted: Boolean) {
+        if (callId == systemCall) setMuted(muted)
+    }
+
     /**
      * Anmeldung bei Android folgt dem Zustand: angemeldet, sobald der Anruf einen Namen hat (Android zeigt ihn beim
      * Anklopfen; ausgehend kommt er gleich aus den Kontakten), laufend, sobald verbunden, abgemeldet mit dem Ende.
