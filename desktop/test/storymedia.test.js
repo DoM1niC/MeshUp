@@ -170,6 +170,27 @@ test('Status-Übersicht wie in der App: ein Bogen je Status, ungesehene farbig, 
   assert.match(M.arcPath(27, 25, -90, 90), /^M 27 2 A 25 25 0 0 1 52 27$/);
 });
 
+test('Ring in Chatliste, Chat-Kopf und Info wie in der App: laufende Status, nicht eigene, nicht stummgeschaltete', () => {
+  const now = 1000;
+  const authors = [
+    { key: 'me', mine: true, stories: [{ viewed: true, expires: 5000 }] },
+    { key: 'lena', stories: [{ viewed: true, expires: 5000 }, { viewed: false, expires: 6000 }] },
+    { key: 'x:wa:anna', network: 'whatsapp', stories: [{ viewed: false, expires: 3000 }] },
+    { key: 'paul', muted: true, stories: [{ viewed: false, expires: 5000 }] },
+    { key: 'alt', stories: [{ viewed: false, expires: 900 }] },
+  ];
+  assert.deepEqual(M.ringOf(authors, 'lena', now), [true, false], 'gesehen? in zeitlicher Reihenfolge');
+  assert.deepEqual(M.ringOf(authors, 'x:wa:anna', now), [false], 'auch Kontakte in Netzen');
+  assert.equal(M.ringOf(authors, 'me', now), null, 'eigene: kein Ring an einem Chat');
+  assert.equal(M.ringOf(authors, 'paul', now), null, 'stummgeschaltet: kein Ring, auch kein grauer');
+  assert.equal(M.ringOf(authors, 'alt', now), null, 'abgelaufen');
+  assert.equal(M.ringOf(authors, 'mehmet', now), null, 'ohne Status');
+  assert.equal(M.ringOf(null, 'lena', now), null, 'Status noch nicht geladen');
+  assert.equal(M.ringOf(authors, null, now), null, 'Gruppe (kein Verfasser)');
+  assert.equal(M.nextExpiry(authors, now), 3000, 'danach ist Annas Ring weg');
+  assert.equal(M.nextExpiry(authors, 7000), null);
+});
+
 test('Filter der Übersicht wie in der App: Alle, MeshUp, je Netz', () => {
   const authors = [
     { key: 'me', mine: true, network: null },

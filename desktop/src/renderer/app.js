@@ -9,7 +9,7 @@
    MeshMediaLoad, MeshLocalCap, MeshSessionPush, MeshPartial, MeshDelivery, isSticker, stickerEl, stickerPreview, stickersChanged, stickerPackEl,
    MeshThreads, threadActionFor, threadParams, threadRootNow, threadHeadEl, updateThreadHead, threadSummaryRow, threadSepEl, threadReplyCount,
    leaveThread, closeThread, loadThread, loadMoreThread, openThread, onThreadMessagesEvent, onMainMessagesInThread, markThreadRead,
-   scheduleThreadList, refreshThreadBadge, threadListNow, threadsSupported */
+   scheduleThreadList, refreshThreadBadge, threadListNow, threadsSupported, storyRingOf, storyKeyOf, storyAvatar, refreshStoryRings, loadStories */
 
 /*
  * Oberfläche von MeshUp am Computer. Alle Daten kommen per RPC vom Handy (window.meshup.rpc);
@@ -1192,7 +1192,9 @@ function chatRowEl(c) {
   const preview = c.typing
     ? h('span', { class: 'typing' }, c.recording ? t('recording_audio') : t('typing'))
     : [c.lastOutgoing && c.lastKind !== KIND.SYSTEM ? tickIcon(c.lastStatus) : null, h('span', {}, previewNodes(c.lastText, c.lastKind))];
-  const av = h('div', { class: 'avatar-wrap' }, avatar(c.avatarId, 49, c.title, c.id, avatarKind(c)), c.online ? h('span', { class: 'online-dot', title: t('online') }) : null);
+  // Laufende Status: Ring um das Bild wie in der App – ein Klick darauf öffnet sie (panels.js storyAvatar).
+  const ring = storyRingOf(storyKeyOf(c));
+  const av = h('div', { class: 'avatar-wrap' }, storyAvatar(storyKeyOf(c), c.avatarId, 49, c.title, c.id, avatarKind(c)), c.online ? h('span', { class: 'online-dot', title: t('online') }) : null);
   const row = h(
     'div',
     {
@@ -1230,13 +1232,13 @@ function chatRowEl(c) {
       ),
     ),
   );
-  row._av = JSON.stringify([c.avatarId ?? null, c.title, c.id, avatarKind(c), !!c.online, isDark()]);
+  row._av = JSON.stringify([c.avatarId ?? null, c.title, c.id, avatarKind(c), !!c.online, isDark(), ring]);
   return row;
 }
 
 /** Stand einer Zeile – ändert er sich, wird sie neu gezeichnet (auch die Uhrzeit „Gestern“ zählt). */
 function chatRowSig(c) {
-  return JSON.stringify([c, c.id === S.open, isDark(), chatTime(c.lastTime)]);
+  return JSON.stringify([c, c.id === S.open, isDark(), chatTime(c.lastTime), storyRingOf(storyKeyOf(c))]);
 }
 
 /** Zeile auf den neuen Stand bringen, ohne sie zu ersetzen (Hover, Position für FLIP bleiben); Plakette ein- bzw. aus. */
@@ -1379,6 +1381,11 @@ function avatarKind(c) {
   return c?.broadcast ? 'broadcast' : !!c?.group;
 }
 
+/** Bild im Chat-Kopf – mit Status-Ring wie in der App (ein Klick darauf öffnet die Status, sonst die Info). */
+function convAvatar(chat) {
+  return storyAvatar(storyKeyOf(chat), chat?.avatarId, 40, chat?.title, chat?.id, avatarKind(chat), 44);
+}
+
 /** Überschrift der Info-Leiste zum Chat. */
 function infoTitle(c) {
   if (c?.network) return t('network_info');
@@ -1427,7 +1434,7 @@ function renderConversation() {
     'div',
     { class: 'conv-head' },
     h('button', { class: 'icon-btn conv-back', title: t('back_to_chats'), 'aria-label': t('back_to_chats'), onclick: () => closeChat() }, icon('back')),
-    h('div', { class: 'conv-who', title: infoTitle(chat), onclick: () => (S.panel === 'info' ? closePanel() : openPanel('info')) }, avatar(chat?.avatarId, 40, chat?.title, chat?.id, avatarKind(chat)), h('div', { class: 'who' }, convWhoNodes(chat))),
+    h('div', { class: 'conv-who', title: infoTitle(chat), onclick: () => (S.panel === 'info' ? closePanel() : openPanel('info')) }, convAvatar(chat), h('div', { class: 'who' }, convWhoNodes(chat))),
     h('div', { class: 'call-btns', id: 'call-btns' }, callButtons(chat)),
     h('button', { class: 'icon-btn', id: 'conv-search', title: lockTitle('search', t('search_in_chat')), disabled: !S.app.connected || !canUse('search'), onclick: () => openPanel('search') }, icon('search')),
     h('button', { class: 'icon-btn', id: 'conv-menu', title: lockTitle('manage', t('menu')), disabled: !S.app.connected || !canUse('manage'), onclick: (e) => { e.stopPropagation(); openChatMenu(e.currentTarget); } }, icon('more')),
@@ -3834,6 +3841,8 @@ async function loadAll() {
   MeshSessionPush.need('chats', since, () => loadChats());
   // Anrufliste (Stufe 16) im Hintergrund – für den Zähler verpasster Anrufe an der Leiste.
   MeshSessionPush.need('calls', since, () => loadCalls(true));
+  // Status gleich beim Verbinden: Ringe an Chatliste und Chat-Kopf wie in der App (das Handy schickt sie erst bei Änderungen).
+  if (canUse('status')) loadStories({ quiet: true });
   try {
     S.profile = await api.rpc('profile');
     preloadOwnAvatar();
@@ -3868,7 +3877,12 @@ function onEvent(m) {
   if (m.e === 'progress') onSendProgress(m);
   else if (m.e === 'stories') {
     S.stories = m.authors;
-    whenShown('stories', () => (S.sideMode === 'status' ? renderSidebar() : refreshRail()));
+    whenShown('stories', () => {
+      if (S.sideMode === 'status') renderSidebar();
+      else refreshRail();
+      // Ringe an Chatliste, Chat-Kopf und Info (panels.js).
+      refreshStoryRings();
+    });
   } else if (m.e === 'calls') {
     onCallsEvent(m.calls || []);
   } else if (m.e === 'storyUpload') {

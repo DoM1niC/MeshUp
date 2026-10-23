@@ -3,7 +3,8 @@
    renderMessages, renderMain, fmtTime, chatTime, overlayRoot, loadAvatar, pickAndSend, KIND, b64ToBlob, loadMedia, scrollToMessage, duration,
    renderStarredPanel, renderScheduledPanel, pauseVideos, renderMessageInfoPanel, infoTitle, MeshTextFormat, attachEmojiSuggest,
    MeshStoryMedia, MeshEmoticons, fromFileList, MeshMemberSearch, canUse, storyTargetsDialog, mediaBytes, stamp, startCall, callsAvailable, callBusy,
-   sendContactRequest, openThread, closeThread, threadsMenuEntry, renderThreadsPanel, findInThreads, msgById, MeshThreads, leaveThread */
+   sendContactRequest, openThread, closeThread, threadsMenuEntry, renderThreadsPanel, findInThreads, msgById, MeshThreads, leaveThread,
+   renderChatList, convAvatar, refreshRail */
 
 /*
  * Alles rund um die Chats: Menü im Chatkopf, Info-Leiste rechts (Kontakt, Gruppe mit Mitgliedern
@@ -259,9 +260,33 @@ function panelHead(title) {
   return h('div', { class: 'panel-head' }, h('button', { class: 'icon-btn', title: t('close'), onclick: closePanel }, icon('close')), h('h3', {}, title));
 }
 
-/** Großes Profilbild der Info: anklickbar, wenn es eins gibt – öffnet es groß (openAvatarViewer, media.js). */
-function heroAvatar(avatarId, name, colorKey, group) {
+/**
+ * Großes Profilbild der Info: anklickbar, wenn es eins gibt – öffnet es groß (openAvatarViewer, media.js). Hat der Kontakt
+ * ([storyKey]) laufende Status, steht der Ring darum wie in der App; ein Klick fragt dann „Status ansehen“ oder „Profilbild
+ * ansehen“ (ohne Bild öffnet er gleich den Status).
+ */
+function heroAvatar(avatarId, name, colorKey, group, storyKey = null) {
+  const seen = group ? null : storyRingOf(storyKey);
+  if (seen) {
+    const size = 200 + 2 * storyRingInset(STORY_RING_BIG);
+    const ring = storyRing(seen, avatar(avatarId ?? null, 200, name, colorKey, group), { size });
+    const viewStory = () => openStoryViewer(storyKey);
+    pressable(ring, t('view_status'), (e) => {
+      if (!avatarId) return viewStory();
+      closeFloating();
+      const item = (label, fn) => h('button', { onclick: () => { closeFloating(); fn(); } }, label);
+      placeNear(h('div', { class: 'menu' }, item(t('view_status'), viewStory), item(t('view_photo'), () => openAvatarViewer(avatarId, name))), e.currentTarget, false);
+    });
+    ring.dataset.storyHero = storyKey;
+    ring._remake = () => heroAvatar(avatarId, name, colorKey, group, storyKey);
+    return ring;
+  }
   const el = avatar(avatarId ?? null, 200, name, colorKey, group);
+  // Status kommen später bzw. neu: refreshStoryRings setzt dann den Ring (gleiche Stelle).
+  if (storyKey && !group) {
+    el.dataset.storyHero = storyKey;
+    el._remake = () => heroAvatar(avatarId, name, colorKey, group, storyKey);
+  }
   if (!avatarId) return el;
   const open = () => openAvatarViewer(avatarId, name);
   el.style.cursor = 'pointer';
@@ -296,7 +321,7 @@ function networkInfoEl(info) {
     h(
       'div',
       { class: 'info-hero' },
-      heroAvatar(info.avatarId, info.title, c?.id, !!info.group),
+      heroAvatar(info.avatarId, info.title, c?.id, !!info.group, storyKeyOf(c)),
       h('h2', {}, info.title),
       h('div', { class: 'info-badges' }, h('span', { class: 'chip' }, icon('bridge'), t('via_network', { name: label }))),
       // Telefonnummer lesbar (ab Stufe 11 „phones“), sonst die Kennungen wie bisher.
@@ -776,7 +801,7 @@ function memberInfoEl(m, info) {
     ? h(
         'div',
         { class: 'info-hero' },
-        heroAvatar(info.avatarId, name, m.key),
+        heroAvatar(info.avatarId, name, m.key, false, m.key),
         h('h2', {}, name),
         h('div', { class: 'info-badges' }, h('span', { class: 'chip' }, icon('bridge'), t('via_network', { name: info.netLabel || info.network }))),
         shown?.length ? h('div', { class: 'info-sub' }, shown.join(' · ')) : null,
@@ -791,7 +816,7 @@ function memberInfoEl(m, info) {
     : h(
         'div',
         { class: 'info-hero' },
-        heroAvatar(info.avatarId, name, m.key),
+        heroAvatar(info.avatarId, name, m.key, false, m.key),
         h('h2', {}, name),
         info.alias && info.name && info.alias !== info.name ? h('div', { class: 'info-sub' }, `~${info.name}`) : null,
         h('div', { class: 'info-id' }, shortIdText(info.shortId)),
@@ -855,7 +880,7 @@ function contactInfoEl(info) {
     h(
       'div',
       { class: 'info-hero' },
-      heroAvatar(info.avatarId, name, info.key),
+      heroAvatar(info.avatarId, name, info.key, false, info.key),
       h('h2', {}, name),
       info.alias && info.name && info.alias !== info.name ? h('div', { class: 'info-sub' }, `~${info.name}`) : null,
       h('div', { class: 'info-id' }, shortIdText(info.shortId)),
@@ -1676,17 +1701,20 @@ async function showStatus() {
   await loadStories();
 }
 
-async function loadStories() {
+/** quiet: ohne Meldung, wenn es nicht geht (beim Verbinden – für die Ringe an der Chatliste). */
+async function loadStories({ quiet = false } = {}) {
   try {
     const r = await api.rpc('stories');
     S.stories = r.authors;
     // Stufe 12: Können eigene Status auch ins Netz einer Bridge (Name des Netzes, Schalter vorbelegt)?
     S.storiesNet = (canUse('netStatus') && r.netStatus) || null;
   } catch (e) {
-    toast(errorText(e));
+    if (!quiet) toast(errorText(e));
     S.stories = S.stories || [];
   }
   if (S.sideMode === 'status') renderSidebar();
+  else refreshRail();
+  refreshStoryRings();
 }
 
 /**
@@ -1707,17 +1735,30 @@ async function openQuotedStory(storyId) {
 const STORY_GRADIENT = ['#FEDA75', '#FA7E1E', '#D62976', '#962FBF', '#4F5BD5'];
 /** Größe des Rings um ein Profilbild in der Status-Übersicht (das Bild 8 px kleiner, wie 56/48 dp in der App). */
 const STORY_RING = 54;
+/** Ab dieser Größe (großes Bild der Info) ist der Ring kräftiger und steht weiter vom Bild ab – wie in der App. */
+const STORY_RING_BIG = 96;
 
-/** Der Verlauf als SVG-Vorlage, einmal im Dokument – jeder Ring zeichnet seine Bögen damit (gleiche Koordinaten). */
-function storyGradient() {
-  if (document.getElementById('mu-story-gradient')) return;
+/** Abstand des Bildes zum Rand des Rings (CSS .story-ring.seg bzw. .big): Das Bild ist um das Doppelte kleiner. */
+function storyRingInset(size) {
+  return size >= STORY_RING_BIG ? 6 : 4;
+}
+
+/** Id des Verlaufs für Ringe dieser Größe (er läuft über das ganze Bild – je Größe eine Vorlage). */
+function storyGradientId(size) {
+  return size === STORY_RING ? 'mu-story-gradient' : `mu-story-gradient-${size}`;
+}
+
+/** Der Verlauf als SVG-Vorlage, einmal im Dokument je Größe – jeder Ring zeichnet seine Bögen damit (gleiche Koordinaten). */
+function storyGradient(size = STORY_RING) {
+  const id = storyGradientId(size);
+  if (document.getElementById(id)) return;
   const ns = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(ns, 'svg');
   svg.setAttribute('class', 'story-gradient-defs');
   svg.setAttribute('aria-hidden', 'true');
   const grad = document.createElementNS(ns, 'linearGradient');
-  grad.id = 'mu-story-gradient';
-  for (const [k, v] of Object.entries({ gradientUnits: 'userSpaceOnUse', x1: '0', y1: String(STORY_RING), x2: String(STORY_RING), y2: '0' })) grad.setAttribute(k, v);
+  grad.id = id;
+  for (const [k, v] of Object.entries({ gradientUnits: 'userSpaceOnUse', x1: '0', y1: String(size), x2: String(size), y2: '0' })) grad.setAttribute(k, v);
   STORY_GRADIENT.forEach((c, i) => {
     const stop = document.createElementNS(ns, 'stop');
     stop.setAttribute('offset', String(i / (STORY_GRADIENT.length - 1)));
@@ -1732,24 +1773,91 @@ function storyGradient() {
 
 /**
  * Profilbild mit Status-Ring wie StoryRingAvatar in der App: ein Bogen je Status (seen in zeitlicher Reihenfolge), ungesehene
- * im Verlauf, gesehene grau; eigene (own) immer farbig (MeshStoryMedia.ringSegments).
+ * im Verlauf, gesehene grau; eigene (own) immer farbig (MeshStoryMedia.ringSegments). size = Ring samt Bild in px (das Bild
+ * face ist um 2 × storyRingInset kleiner); ab STORY_RING_BIG kräftiger.
  */
-function storyRing(seen, face, { own = false } = {}) {
-  storyGradient();
+function storyRing(seen, face, { own = false, size = STORY_RING } = {}) {
+  storyGradient(size);
   const ns = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(ns, 'svg');
-  svg.setAttribute('viewBox', `0 0 ${STORY_RING} ${STORY_RING}`);
+  svg.setAttribute('viewBox', `0 0 ${size} ${size}`);
   svg.setAttribute('class', 'story-ring-arcs');
   svg.setAttribute('aria-hidden', 'true');
-  const stroke = 2.5;
+  const big = size >= STORY_RING_BIG;
+  const stroke = big ? 3.5 : 2.5;
   for (const seg of MeshStoryMedia.ringSegments(seen, own)) {
     const path = document.createElementNS(ns, 'path');
-    path.setAttribute('d', MeshStoryMedia.arcPath(STORY_RING / 2, (STORY_RING - stroke) / 2, seg.start, seg.sweep));
+    path.setAttribute('d', MeshStoryMedia.arcPath(size / 2, (size - stroke) / 2, seg.start, seg.sweep));
     path.setAttribute('class', seg.color ? 'on' : 'off');
+    if (seg.color && size !== STORY_RING) path.style.stroke = `url(#${storyGradientId(size)})`;
+    if (big) path.style.strokeWidth = String(stroke);
     svg.append(path);
   }
   const unseen = seen.some((x) => !x);
-  return h('div', { class: `story-ring seg${unseen ? ' unseen' : ''}${own ? ' own' : ''}` }, svg, face);
+  const el = h('div', { class: `story-ring seg${big ? ' big' : ''}${unseen ? ' unseen' : ''}${own ? ' own' : ''}` }, svg, face);
+  if (size !== STORY_RING) el.style.width = el.style.height = `${size}px`;
+  return el;
+}
+
+/** Laufende Status des Kontakts [key] für den Ring an Chatliste, Chat-Kopf und Info (MeshStoryMedia.ringOf); null = keiner. */
+function storyRingOf(key) {
+  return canUse('status') ? MeshStoryMedia.ringOf(S.stories, key, Date.now()) : null;
+}
+
+/** Verfasser der Status eines Chats: Einzelchats, auch in Netzen (storyKey; ältere Handys schicken nur peerKey). */
+function storyKeyOf(chat) {
+  if (!chat || chat.group || chat.broadcast) return null;
+  return chat.storyKey ?? chat.peerKey ?? null;
+}
+
+/** Ring bzw. Bild per Klick und Enter/Leertaste bedienbar – ohne dass der Klick zur Zeile bzw. zum Kopf dahinter durchgeht. */
+function pressable(el, title, onPress) {
+  el.tabIndex = 0;
+  el.title = title;
+  el.setAttribute('role', 'button');
+  el.style.cursor = 'pointer';
+  el.addEventListener('click', (e) => {
+    e.stopPropagation();
+    onPress(e);
+  });
+  el.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault();
+    e.stopPropagation();
+    onPress(e);
+  });
+  return el;
+}
+
+/**
+ * Profilbild (size px) eines Chats bzw. Kontakts – mit Status-Ring, wenn [key] laufende Status hat (Chatliste, Chat-Kopf); ein
+ * Klick darauf öffnet sie wie in der App statt des Chats bzw. der Info. ringSize = Größe samt Ring (Standard: gleich groß,
+ * das Bild wird kleiner). Ohne Status das Bild wie bisher.
+ */
+function storyAvatar(key, avatarId, size, name, colorKey, kind, ringSize = size) {
+  const seen = storyRingOf(key);
+  if (!seen) return avatar(avatarId, size, name, colorKey, kind);
+  const face = avatar(avatarId, ringSize - 2 * storyRingInset(ringSize), name, colorKey, kind);
+  return pressable(storyRing(seen, face, { size: ringSize }), t('view_status'), () => openStoryViewer(key));
+}
+
+/** Status kamen neu, wurden gesehen oder liefen ab: Ringe an Chatliste, Chat-Kopf und großem Bild der Info nachziehen. */
+function refreshStoryRings() {
+  if (S.sideMode === 'chats') renderChatList();
+  const who = document.querySelector('#conversation .conv-who');
+  const chat = currentChat();
+  if (who?.firstElementChild && chat && !S.thread) who.firstElementChild.replaceWith(convAvatar(chat));
+  for (const el of document.querySelectorAll('.info-hero [data-story-hero]')) el.replaceWith(el._remake());
+  scheduleStoryExpiry();
+}
+
+/** Läuft ein Status ab, verschwindet sein Bogen bzw. der Ring – auch ohne neue Daten vom Handy (wie die Uhr der App). */
+function scheduleStoryExpiry() {
+  clearTimeout(scheduleStoryExpiry.timer);
+  const next = MeshStoryMedia.nextExpiry(S.stories, Date.now());
+  if (next == null) return;
+  // setTimeout verträgt höchstens ~24 Tage; Status laufen nach 24 Stunden ab.
+  scheduleStoryExpiry.timer = setTimeout(refreshStoryRings, Math.min(next - Date.now() + 500, 2 ** 31 - 1));
 }
 
 /** Chips über der Liste wie in der App, sobald Status aus einem anderen Netz da sind: Alle, MeshUp, je Netz. */

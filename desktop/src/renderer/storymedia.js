@@ -267,6 +267,26 @@
     return `M ${at(start)} A ${r} ${r} 0 ${sweep > 180 ? 1 : 0} 1 ${at(start + sweep)}`;
   }
 
+  /**
+   * Ring um das Profilbild eines Kontakts in Chatliste, Chat-Kopf und Info wie in der App (observeStoryRings): seine laufenden
+   * Status, gesehen? in zeitlicher Reihenfolge. null = kein Ring – kein Kontakt mit Status, eigene, stummgeschaltete oder alle
+   * abgelaufen (now in ms). authors wie vom Handy („stories“: nur gespeicherte, nicht blockierte und Kontakte in Netzen).
+   */
+  function ringOf(authors, key, now) {
+    if (!key) return null;
+    const a = (authors || []).find((x) => x.key === key);
+    if (!a || a.mine || a.muted) return null;
+    const seen = (a.stories || []).filter((s) => !s.expires || s.expires > now).map((s) => !!s.viewed);
+    return seen.length ? seen : null;
+  }
+
+  /** Nächstes Ablaufen eines Status (ms) – dann verschwindet sein Bogen bzw. der Ring; null = keiner. */
+  function nextExpiry(authors, now) {
+    let next = null;
+    for (const a of authors || []) for (const s of a.stories || []) if (s.expires > now && (next == null || s.expires < next)) next = s.expires;
+    return next;
+  }
+
   /** Filter der Übersicht wie in der App (StoryLists): null = alle, 'meshup' = nur MeshUp, sonst das Netz (network). */
   const MESHUP = 'meshup';
 
@@ -290,6 +310,7 @@
 
   return {
     SOUND_KEY, TEXT_IMAGE, KIND, LIGHT_LUMINANCE, MESHUP, parseSound, loadSound, saveSound, startMuted, luminance, isLightBackground, linkHost,
-    wideLinkImage, chatWay, fromMessage, fileName, lineRuns, textStoryPng, ringSegments, arcPath, storyNetworks, filterAuthors,
+    wideLinkImage, chatWay, fromMessage, fileName, lineRuns, textStoryPng, ringSegments, arcPath, ringOf, nextExpiry, storyNetworks,
+    filterAuthors,
   };
 });
