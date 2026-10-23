@@ -51,6 +51,7 @@ import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.GifBox
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.HealthAndSafety
+import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.Diversity3
 import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Inbox
@@ -130,6 +131,7 @@ import eu.threedns.meshup.mesh.MeshService
 import eu.threedns.meshup.mesh.SleepPolicy
 import eu.threedns.meshup.mesh.TransportState
 import eu.threedns.meshup.mesh.transport.RelayTransport
+import eu.threedns.meshup.notifications.AndroidAuto
 import eu.threedns.meshup.notifications.ChannelGroups
 import eu.threedns.meshup.notifications.Notifier
 import eu.threedns.meshup.push.PushManager
@@ -570,6 +572,7 @@ private fun NotificationsPage() {
             for (c in list) ChannelRow(context, c, tones, icons[c.id] ?: Icons.Outlined.NotificationsNone, ringtone = c.id == Notifier.CHANNEL_CALLS)
         }
     }
+    AndroidAutoGroup(refresh, settings.hideNotificationContent)
     SettingsGroup {
         SettingsRow(
             stringResource(R.string.settings_notification_channels),
@@ -579,6 +582,42 @@ private fun NotificationsPage() {
                 runCatching {
                     context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
                 }
+            },
+        )
+    }
+}
+
+/** Zuletzt gesehener Stand von Android Auto – als Startwert, bis die Abfrage im Hintergrund fertig ist (die Seite springt nicht). */
+private object AndroidAutoCache {
+    @Volatile var status: AndroidAuto.Status? = null
+}
+
+/**
+ * Android Auto: nur, wenn es auf dem Gerät ist – mit dem, was noch fehlt. Ohne Google-Play-Dienste gibt es kein Android Auto
+ * (MeshUp läuft ohne sie weiter wie gewohnt); stammt MeshUp nicht aus Google Play, muss man dort „Unbekannte Quellen“ erlauben.
+ * [hidden] = App-Sperre ohne Inhalt in Benachrichtigungen: Dann hat das Auto nichts vorzulesen. Neu geprüft bei [refresh].
+ */
+@Composable
+private fun AndroidAutoGroup(refresh: Int, hidden: Boolean) {
+    val context = LocalContext.current
+    val status by produceState(AndroidAutoCache.status, refresh) {
+        value = withContext(Dispatchers.IO) { AndroidAuto.status(context) }.also { AndroidAutoCache.status = it }
+    }
+    val s = status ?: return
+    if (s == AndroidAuto.Status.ABSENT) return
+    val text = when (s) {
+        AndroidAuto.Status.NO_PLAY_SERVICES -> stringResource(R.string.settings_android_auto_no_play)
+        AndroidAuto.Status.UNKNOWN_SOURCES -> stringResource(R.string.settings_android_auto_unknown_sources)
+        else -> stringResource(R.string.settings_android_auto_ready)
+    }
+    val note = if (hidden && s != AndroidAuto.Status.NO_PLAY_SERVICES) "\n" + stringResource(R.string.settings_android_auto_hidden) else ""
+    SettingsGroup {
+        SettingsRow(
+            stringResource(R.string.settings_android_auto),
+            text + note,
+            Icons.Outlined.DirectionsCar,
+            onClick = if (s == AndroidAuto.Status.NO_PLAY_SERVICES) null else {
+                { runCatching { context.startActivity(AndroidAuto.settingsIntent(context)) } }
             },
         )
     }

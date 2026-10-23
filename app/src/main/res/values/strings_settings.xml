@@ -115,6 +115,13 @@
     <string name="settings_reaction_notifications_summary">Show notifications for reactions to messages you send</string>
     <string name="settings_notification_channels">All channels in Android</string>
     <string name="settings_notification_channels_summary">More app notification settings</string>
+
+    <!-- Android Auto (only when it is on the device; notifications.AndroidAuto) -->
+    <string name="settings_android_auto">Android Auto</string>
+    <string name="settings_android_auto_ready">Your car reads new messages aloud – reply by voice</string>
+    <string name="settings_android_auto_unknown_sources">MeshUp isn\'t from Google Play: allow “Unknown sources” once in Android Auto – tap “Version” ten times there, then ⋮ → Developer settings. Tap to open Android Auto.</string>
+    <string name="settings_android_auto_no_play">Android Auto needs Google Play services, which this device doesn\'t have. MeshUp works as usual without them.</string>
+    <string name="settings_android_auto_hidden">With app lock hiding notification content, your car shows no messages.</string>
     <string name="settings_notification_tone">Notification tone</string>
     <string name="settings_ringtone">Ringtone</string>
     <!-- %1$s = Name des Tons -->

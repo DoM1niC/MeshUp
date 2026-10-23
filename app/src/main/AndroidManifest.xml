@@ -95,10 +95,12 @@
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
     <uses-feature android:name="android.hardware.sensor.proximity" android:required="false" />
 
-    <!-- FCM: nur nachsehen, ob Google-Play-Dienste (oder microG) installiert sind. MeshUp setzt sie nicht
-         voraus (kein uses-library) und läuft ohne sie wie bisher mit ntfy bzw. Vordergrunddienst. -->
+    <!-- FCM (und der Hinweis zu Android Auto): nur nachsehen, ob Google-Play-Dienste (oder microG) installiert sind. MeshUp
+         setzt sie nicht voraus (kein uses-library) und läuft ohne sie wie bisher mit ntfy bzw. Vordergrunddienst. -->
     <queries>
         <package android:name="com.google.android.gms" />
+        <!-- Android Auto: installiert? Dann zeigen die Einstellungen, was dafür noch fehlt (notifications.AndroidAuto). -->
+        <package android:name="com.google.android.projection.gearhead" />
     </queries>
 
     <application
@@ -114,6 +116,13 @@
         android:enableOnBackInvokedCallback="true"
         android:theme="@style/Theme.MeshUp"
         tools:targetApi="34">
+
+        <!-- Android Auto: Nachrichten vorlesen, per Sprache beantworten, als gelesen markieren – über die Benachrichtigungen
+             (MessagingStyle mit „Antworten“ und „Gelesen“, Notifier). Nur ein Eintrag, keine Bibliothek: Ohne Google-Dienste
+             (und damit ohne Android Auto) bleibt er wirkungslos. -->
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
 
         <!-- Dreht frei mit (wie WhatsApp): Hoch- und Querformat überall; nur Anruf- und
              Notruf-Bildschirm (eigene Activities unten) bleiben im Hochformat. Drehungen erledigt

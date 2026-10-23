@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android Auto: MeshUp als Nachrichten-App (notifications.AndroidAuto) – das Auto liest neue Nachrichten aus den
+     Benachrichtigungen vor, antwortet per Sprache und markiert als gelesen. Keine eigene Oberfläche im Auto. -->
+<automotiveApp>
+    <uses name="notification" />
+</automotiveApp>

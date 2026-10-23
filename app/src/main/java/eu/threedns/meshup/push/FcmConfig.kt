@@ -33,8 +33,8 @@ object FcmConfig {
         .build()
 
     /**
-     * Google-Play-Dienste (oder microG) installiert und eingeschaltet? Ohne sie gibt es kein FCM; MeshUp
-     * selbst braucht sie sonst nirgends. Ob FCM damit wirklich geht, zeigt erst der Token-Abruf.
+     * Google-Play-Dienste (oder microG) installiert und eingeschaltet? Ohne sie gibt es kein FCM und kein Android Auto
+     * (notifications.AndroidAuto); MeshUp selbst braucht sie sonst nirgends. Ob FCM damit wirklich geht, zeigt erst der Token-Abruf.
      */
     fun playServicesInstalled(context: Context): Boolean = runCatching {
         context.packageManager.getApplicationInfo(PLAY_SERVICES, 0).enabled

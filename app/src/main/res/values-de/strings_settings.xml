@@ -115,6 +115,13 @@
     <string name="settings_reaction_notifications_summary">Benachrichtigungen bei Reaktionen auf von dir gesendete Nachrichten anzeigen</string>
     <string name="settings_notification_channels">Alle Kanäle in Android</string>
     <string name="settings_notification_channels_summary">Weitere Einstellungen der App-Benachrichtigungen</string>
+
+    <!-- Android Auto (nur, wenn es auf dem Gerät ist; notifications.AndroidAuto) -->
+    <string name="settings_android_auto">Android Auto</string>
+    <string name="settings_android_auto_ready">Das Auto liest neue Nachrichten vor – antworten kannst du per Sprache</string>
+    <string name="settings_android_auto_unknown_sources">MeshUp stammt nicht aus Google Play: In Android Auto einmal „Unbekannte Quellen“ erlauben – dort zehnmal auf „Version“ tippen, dann ⋮ → Entwicklereinstellungen. Antippen öffnet Android Auto.</string>
+    <string name="settings_android_auto_no_play">Android Auto braucht die Google-Play-Dienste – auf diesem Gerät fehlen sie. MeshUp läuft ohne sie wie gewohnt.</string>
+    <string name="settings_android_auto_hidden">Mit der App-Sperre ohne Inhalt in Benachrichtigungen zeigt das Auto keine Nachrichten.</string>
     <string name="settings_notification_tone">Benachrichtigungston</string>
     <string name="settings_ringtone">Klingelton</string>
     <!-- %1$s = Name des Tons -->
