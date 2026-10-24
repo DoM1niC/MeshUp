@@ -2283,7 +2283,8 @@ class Gateway {
     const previewImage = f.preview ? await f.preview : null;
     let emojiImages = f.emoji ? await f.emoji : null;
     let p = this.netEventPayload(ev, prepared, previewImage, conn, emojiImages);
-    if (prepared && envelope.sealedSize(p.inner.length + 1024) > envelope.MAX_SIZE) {
+    // p.inner fehlt, wenn sich das vorbereitete Medium nicht abbilden ließ (etwa ein Status mit Sprachnachricht: Hinweis).
+    if (prepared && p.inner && envelope.sealedSize(p.inner.length + 1024) > envelope.MAX_SIZE) {
       // Zu groß für einen Umschlag (Bild am Rand der Grenze): als Datei-Angebot.
       try {
         prepared = await this.prepareMedia(conn, ev, { backfill: true, fetched: f });

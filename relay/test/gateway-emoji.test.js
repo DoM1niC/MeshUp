@@ -4,7 +4,8 @@
  * Eigene Emoji der Netze (Bridge-Link 1.19, emoji.v1): NetContent.emojiSpans → Payload.Message.emojis bzw. Payload.Edit.emojis
  * (CustomEmoji mit Bild), NetContent.emojiUri → Payload.Reaction.emojiImage. Kodierung (leere Liste fehlt), Übersetzung, die
  * Vektoren der Bridge und der Weg durch das Gateway mit simulierter Bridge (fake-bridge.js) und App (sim-device.js): Bilder
- * per media.get geholt und je URI nur einmal, ohne Bild bleibt der Kurzname Text.
+ * per media.get geholt und je URI nur einmal, ohne Bild bleibt der Kurzname Text. Dazu ein Regressionstest für Ereignisse,
+ * deren vorbereitetes Medium kein Payload ergibt (Status mit Sprachnachricht – vorher eine Endlosschleife der Verbindung).
  */
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -199,4 +200,22 @@ test('Durch das Gateway: Emoticons im Text und als Reaktion mit Bild, je URI ein
   const old = payload.decodePayload(bf.payload.events.find((e) => e.eventId === bfId).inner);
   assert.deepEqual(plain(old.emojis.map((e) => [e.start, e.name])), [[4, ':steamsad:']]);
   assert.ok(Buffer.from(old.emojis[0].image).equals(PNG2));
+});
+
+test('Status mit Sprachnachricht (Medium inline vorbereitet, aber kein Status-Payload): Hinweis statt Endlosschleife', async (t) => {
+  // Vorher: prepareMedia lieferte {audio}, storyPayload kein inner – p.inner.length warf, die Verbindung zur Bridge begann
+  // bei derselben Nachricht immer wieder von vorn.
+  const ctx = await setup(t);
+  const ogg = Buffer.concat([Buffer.from('OggS'), crypto.randomBytes(300)]);
+  const uri = ctx.bridge.addMedia(ogg, 'audio/ogg');
+  const eventId = newId();
+  ctx.bridge.emitDurable('net.event', { network: 'whatsapp', chatId: ctx.chatId, eventId, sender: ANNA, at: Date.now(),
+    inner: { type: 'story', media: { uri, kind: 'audio', mime: 'audio/ogg; codecs=opus', size: ogg.length, voice: true, durationMs: 3000 } } });
+  const got = await ctx.a.waitFor((p) => p.$type === 'net-ev' && p.eventId === eventId, 6000, 'Hinweis zum Status');
+  assert.equal(got.payload.inner, null);
+  assert.equal(got.payload.notice.kind, 'story');
+  // Danach geht es weiter (keine Schleife bei derselben Nachricht).
+  const next = newId();
+  ctx.bridge.emitDurable('net.event', { network: 'steam', chatId: ctx.chatId, eventId: next, sender: ANNA, at: Date.now(), inner: { type: 'msg', text: 'weiter' } });
+  await ctx.a.waitFor((p) => p.$type === 'net-ev' && p.eventId === next, 6000, 'nächste Nachricht');
 });
