@@ -11,7 +11,7 @@ const os = require('node:os');
 const path = require('node:path');
 const net = require('node:net');
 const http = require('node:http');
-const { createServer, THEME_INIT } = require('../server.js');
+const { createServer } = require('../server.js');
 const { ipPrefix, provisionCall, cleanCapacity, sameOrigin } = require('../provision.js');
 const { createAnalytics } = require('../analytics.js');
 
@@ -545,7 +545,7 @@ test('Seite /bridge: no-store, X-Robots-Tag, CSP mit connect-src \'self\' (de un
     assert.equal(r.headers['x-robots-tag'], 'noindex, nofollow', p);
     const csp = r.headers['content-security-policy'];
     assert.match(csp, /connect-src 'self'(;|$)/, p);
-    assert.match(csp, /script-src 'self' 'sha256-/, p);
+    assert.match(csp, /script-src 'self';/, p);
     assert.doesNotMatch(csp, /wss:|blob:|unsafe/, p);
   }
   const home = await request(site.port, 'GET', '/');
@@ -560,7 +560,7 @@ test('Seite /bridge: noindex, nicht in der Sitemap, nicht von den Startseiten ve
   for (const rel of ['bridge.html', 'en/bridge.html']) {
     const html = read(rel);
     assert.match(html, /<meta name="robots" content="noindex, nofollow">/, rel);
-    assert.ok(html.includes(`<script id="theme-init">${THEME_INIT}</script>`), `${rel}: Inline-Skript wie THEME_INIT`);
+    assert.doesNotMatch(html, /<script id="theme-init"|id="theme-toggle"/, `${rel}: kein Design-Schalter`);
     assert.match(html, /<script src="(\.\.\/)?web\/qrcode\.js" defer><\/script>/, rel);
     assert.match(html, /<script src="(\.\.\/)?assets\/js\/bridge\.js\?v=[0-9a-f]+" defer><\/script>/, rel);
     assert.doesNotMatch(html, /<link rel="canonical"/, rel);

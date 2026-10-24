@@ -8,7 +8,7 @@
 //
 // Je Sprache (de, en), Breite (1440, 390) und Design (hell, dunkel): oberer Bildschirm und ganze
 // Seite (beides über das DevTools-Protokoll). Dazu Rechtstexte und 404. Prüft nebenbei: waagrechtes
-// Überlaufen, Konsolenfehler (z. B. CSP-Verstöße), fehlgeschlagene Anfragen, den Design-Schalter.
+// Überlaufen, Konsolenfehler (z. B. CSP-Verstöße), fehlgeschlagene Anfragen und dass Hell/Dunkel dem System folgt.
 // Exit 1, wenn eine Prüfung anschlägt.
 
 const path = require('node:path');
@@ -143,32 +143,28 @@ app.whenReady().then(async () => {
       console.log(`${name}: ok`);
     }
 
-    // Design-Schalter: im hellen System auf dunkel schalten, Bilder folgen, Wahl wird gemerkt.
-    await dbg.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
+    // Hell/Dunkel folgt allein dem System: ein alter Eintrag „meshup-theme“ (früherer Schalter) zählt nicht und wird
+    // gelöscht; wechselt das System, wechseln Seite und Bildschirmfotos ohne Neuladen mit.
     await dbg.sendCommand('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    await dbg.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
     await win.loadURL(`${BASE}/`);
-    const toggle = await win.webContents.executeJavaScript(`(async () => {
-      const btn = document.getElementById('theme-toggle');
-      const before = { hidden: btn.hidden, label: btn.getAttribute('aria-label'), bg: getComputedStyle(document.body).backgroundColor };
-      btn.click();
-      await new Promise((r) => setTimeout(r, 300));
-      const src = document.querySelector('source[data-scheme="dark"]');
-      const after = { theme: document.documentElement.dataset.theme, media: src && src.media, img: src && src.parentElement.querySelector('img').currentSrc, label: btn.getAttribute('aria-label'), bg: getComputedStyle(document.body).backgroundColor, stored: localStorage.getItem('meshup-theme') };
-      btn.click();
-      await new Promise((r) => setTimeout(r, 300));
-      const back = { theme: document.documentElement.dataset.theme || null, media: src && src.media, stored: localStorage.getItem('meshup-theme') };
-      return { before, after, back };
+    await win.webContents.executeJavaScript("localStorage.setItem('meshup-theme', 'light')");
+    await win.loadURL(`${BASE}/`);
+    await sleep(600);
+    const state = () => win.webContents.executeJavaScript(`(() => {
+      const img = document.querySelector('picture img[fetchpriority="high"]');
+      return { toggle: !!document.getElementById('theme-toggle'), theme: document.documentElement.dataset.theme || null,
+        bg: getComputedStyle(document.body).backgroundColor, img: img && img.currentSrc, stored: localStorage.getItem('meshup-theme') };
     })()`);
-    console.log('Design-Schalter:', JSON.stringify(toggle));
-    if (toggle.before.hidden) problems.push('Design-Schalter bleibt mit JS versteckt');
-    if (toggle.after.theme !== 'dark' || toggle.after.media !== 'all' || toggle.after.stored !== 'dark') problems.push('Design-Schalter: dunkel greift nicht');
-    if (toggle.after.img && !toggle.after.img.includes('-dark-')) problems.push(`Design-Schalter: Bild bleibt hell (${toggle.after.img})`);
-    if (toggle.back.theme !== null || toggle.back.stored !== null) problems.push('Design-Schalter: zurück auf System klappt nicht');
-    // Zustand nach erneutem Umschalten auf dunkel festhalten
-    await win.webContents.executeJavaScript("document.getElementById('theme-toggle').click()");
+    const dark = await state();
+    await dbg.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
     await sleep(800);
-    fs.writeFileSync(path.join(OUT, 'de-1440-hell-schalter-dunkel-top.png'), await capture(dbg, 1440, 900));
-    await win.webContents.executeJavaScript("localStorage.clear()");
+    const light = await state();
+    console.log('Systemdesign:', JSON.stringify({ dark, light }));
+    if (dark.toggle || light.toggle) problems.push('Systemdesign: eigener Design-Schalter ist noch da');
+    if (dark.theme || dark.stored !== null) problems.push('Systemdesign: alter Eintrag meshup-theme wirkt noch bzw. bleibt liegen');
+    if (dark.bg !== 'rgb(11, 20, 26)' || !String(dark.img).includes('-dark-')) problems.push(`Systemdesign: dunkles System, aber Seite/Bild nicht dunkel (${dark.bg}, ${dark.img})`);
+    if (light.bg !== 'rgb(255, 255, 255)' || !String(light.img).includes('-light-')) problems.push(`Systemdesign: helles System, aber Seite/Bild nicht hell (${light.bg}, ${light.img})`);
   } catch (e) {
     problems.push(`Abbruch: ${e.stack || e.message}`);
   }
@@ -185,7 +181,7 @@ app.whenReady().then(async () => {
     for (const p of problems) console.log(`  - ${p}`);
     process.exitCode = 1;
   } else {
-    console.log('Keine Auffälligkeiten (Überlauf, Konsole, Anfragen, Design-Schalter).');
+    console.log('Keine Auffälligkeiten (Überlauf, Konsole, Anfragen, Systemdesign).');
   }
   win.destroy();
   app.quit();

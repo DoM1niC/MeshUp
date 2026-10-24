@@ -73,18 +73,11 @@ const FAST_COMPRESS_FROM = 256 * 1024;
 const MAX_HASH_FILE = 32 * 1024 * 1024;
 const MAX_URL = 4096;
 
-/**
- * Einziges Inline-Skript der Seiten: setzt vor dem ersten Zeichnen das gewählte Design. Erlaubt über
- * seinen Hash in der CSP; tools/build.mjs schreibt genau diesen Text in <script id="theme-init">.
- */
-const THEME_INIT =
-  "try{var t=localStorage.getItem('meshup-theme');if(t==='dark'||t==='light')document.documentElement.setAttribute('data-theme',t)}catch(e){}";
-const THEME_INIT_HASH = `'sha256-${crypto.createHash('sha256').update(THEME_INIT).digest('base64')}'`;
-
 function csp(extra = {}) {
   const directives = {
     'default-src': "'none'",
-    'script-src': `'self' ${THEME_INIT_HASH}`,
+    // Keine Inline-Skripte: Hell/Dunkel folgt allein prefers-color-scheme.
+    'script-src': "'self'",
     'style-src': "'self'",
     'img-src': "'self'",
     'font-src': "'self'",
@@ -501,7 +494,7 @@ function createServer(options = {}) {
   return server;
 }
 
-module.exports = { createServer, chooseEncoding, resolveRequestPath, CSP, THEME_INIT, PATH_RULES };
+module.exports = { createServer, chooseEncoding, resolveRequestPath, CSP, PATH_RULES };
 
 if (require.main === module) {
   const host = process.env.HOST || '127.0.0.1';

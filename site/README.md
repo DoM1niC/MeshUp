@@ -1,7 +1,7 @@
 # Landingpage meshup.3xd.eu
 
 Statische, zweisprachige Seite (Deutsch unter `/`, Englisch unter `/en/`) für MeshUp: reines
-HTML/CSS, ein kleines Skript für den Hell/Dunkel-Schalter. Keine externen Ressourcen, keine
+HTML/CSS, ein kleines Skript für Menü und Bildbetrachter; Hell/Dunkel folgt allein dem System. Keine externen Ressourcen, keine
 Cookies, keine Tracker – Schrift ist die des Geräts. Ausgeliefert von einem kleinen Node-Server
 ohne Abhängigkeiten auf dem Host `messenger`, TLS macht Caddy auf dem Router.
 
@@ -15,7 +15,7 @@ site/
   404.html                           eigene Fehlerseite (absolute Pfade)
   bridge.html, en/bridge.html        nicht verlinkte Seite /bridge: Anbindung an eine MeshUp-Bridge holen (siehe unten)
   assets/css/site.css                ganzes Design, Farben wie in der App (ui/theme/Theme.kt)
-  assets/js/site.js                  Hell/Dunkel-Schalter (defer)
+  assets/js/site.js                  Menü und Bildbetrachter (defer), räumt den alten Eintrag meshup-theme weg
   assets/js/bridge.js                Seite /bridge: freie Plätze, Anbindung holen, QR-Code, Countdown
   assets/img/                        og-de.png/og-en.png (Teilen-Bild 1200×630), Manifest-Symbole
   assets/screens/                    Bildschirmfotos (liefert ein eigener Schritt, siehe unten)
@@ -49,7 +49,7 @@ env -u ELECTRON_RUN_AS_NODE desktop/node_modules/.bin/electron site/tools/shoot.
 
 Je Sprache, 1440 und 390 px Breite, hell und dunkel: oberer Bildschirm und ganze Seite, dazu
 Rechtstexte und 404. Das Skript meldet waagrechtes Überlaufen, Konsolenfehler (CSP), fehlgeschlagene
-Anfragen und prüft den Design-Schalter.
+Anfragen und prüft, dass Hell/Dunkel dem System folgt (ohne Neuladen, alter Eintrag `meshup-theme` wirkungslos).
 
 ## Bildschirmfotos
 
@@ -68,15 +68,14 @@ env -u ELECTRON_RUN_AS_NODE desktop/node_modules/.bin/electron site/tools/render
 ```
 
 `build.mjs` schreibt je Platz ein `<picture>` (hell als `<img>`, dunkel als `<source>` mit
-`prefers-color-scheme`; der Schalter setzt deren `media`), mit Breite/Höhe aus screens.json oder dem
+`prefers-color-scheme`), mit Breite/Höhe aus screens.json oder dem
 WebP-Kopf. Die englische Seite nimmt `-en`, wenn vorhanden, sonst `-de`. Plätze (`SLOTS` in `build.mjs`): Hero
 `hero-front` (chats) und `hero-back` (chat), je Abschnitt ein Handy – `offline`, `call`, `group`, `status`,
 `security`, `location`, `devices` – sowie `desktop` (chat) und dahinter `desktop-back` (group). Fehlt eine Szene,
 springt im Hero die nächste ein; in den Abschnitten bleibt die Bühne dann ohne Handy. Eine Galerie für übrige Szenen
 (`<!-- screen:gallery -->`) ist optional, die Startseiten haben keine mehr.
 Ohne jedes Bild geht das Skript von den Pflichtbildern aus. Außerdem setzt es `?v=<Prüfsumme>` an CSS,
-JS und Bilder (der Server liefert solche Adressen ein Jahr unveränderlich aus), das Inline-Skript fürs
-Design (`THEME_INIT` in `server.js`, sein Hash steht in der CSP), die Bildschirmfotos im JSON-LD und
+JS und Bilder (der Server liefert solche Adressen ein Jahr unveränderlich aus), die Bildschirmfotos im JSON-LD und
 das FAQPage-JSON-LD aus der sichtbaren FAQ. Nach Änderungen an CSS, JS oder FAQ also ebenfalls einmal
 `build.mjs` ausführen und das Ergebnis committen; `install.sh` macht es vor dem Hochladen sowieso.
 
@@ -138,7 +137,7 @@ Die Web-Version des Desktop-Clients soll unter `https://meshup.3xd.eu/web/` lauf
 - Cache: HTML, Manifest, XML, TXT `no-cache` mit ETag/Last-Modified (304); Adressen mit `?v=` ein Jahr
   `immutable`; sonst ein Tag.
 - brotli/gzip nach Accept-Encoding für Text, im Speicher zwischengespeichert (höchstens 64 MB).
-- Sicherheits-Header: CSP ohne fremde Quellen (Skripte nur von hier plus Hash des Inline-Skripts),
+- Sicherheits-Header: CSP ohne fremde Quellen (Skripte nur von hier, keine Inline-Skripte),
   `nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, COOP/CORP, Permissions-Policy.
   HSTS setzt der Router.
 - Protokoll: eine Zeile je Aufruf nach stdout (journald) – Methode, Pfad ohne Parameter, Status,

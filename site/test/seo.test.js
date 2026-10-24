@@ -10,8 +10,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const crypto = require('node:crypto');
-const { CSP, THEME_INIT } = require('../server.js');
+const { CSP } = require('../server.js');
 
 const ROOT = path.resolve(__dirname, '..');
 const SITE = 'https://meshup.3xd.eu';
@@ -77,20 +76,18 @@ for (const [rel, cfg] of Object.entries(PAGES)) {
     report.push(`${rel}: Titel ${title.length} Zeichen${desc ? `, Beschreibung ${desc.length} Zeichen` : ''}`);
     if (!cfg.notFound) assert.ok(desc, 'Beschreibung fehlt');
 
-    // Kopf: nur ein Stylesheet, Skripte nur inline (Design) oder mit defer/async
+    // Kopf: nur ein Stylesheet, Skripte nur mit src und defer/async (keine Inline-Skripte, die CSP erlaubt keine)
     assert.equal((head.match(/<link rel="stylesheet"/g) || []).length, 1, 'genau ein Stylesheet');
     for (const m of head.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)) {
       const attrs = m[1];
       if (/type="application\/ld\+json"/.test(attrs)) continue;
-      if (/\bid="theme-init"/.test(attrs)) {
-        assert.equal(m[2], THEME_INIT, 'Inline-Skript weicht von THEME_INIT ab');
-        continue;
-      }
       assert.match(attrs, /\b(defer|async)\b/, `blockierendes Skript: <script${attrs}>`);
-      assert.match(attrs, /\bsrc="/, 'weiteres Inline-Skript (CSP)');
+      assert.match(attrs, /\bsrc="/, 'Inline-Skript (CSP)');
     }
-    const hash = `'sha256-${crypto.createHash('sha256').update(THEME_INIT).digest('base64')}'`;
-    assert.ok(CSP.includes(hash), 'CSP enthält den Hash des Inline-Skripts nicht');
+    assert.match(CSP, /script-src 'self';/, 'CSP: Skripte nur von hier, ohne Hash');
+    // Hell/Dunkel folgt allein dem System: kein Schalter, nichts im Browser gespeichert
+    assert.doesNotMatch(html, /id="theme-toggle"|data-theme|<script id="theme-init"/, 'kein eigener Design-Schalter');
+    assert.match(head, /<meta name="color-scheme" content="light dark">/, 'color-scheme light dark');
 
     if (cfg.notFound) {
       assert.match(head, /<meta name="robots" content="noindex/);

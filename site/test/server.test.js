@@ -324,5 +324,5 @@ test('/web/: eigene CSP (WebSocket zum Mesh-Node, blob: für Worker und Medien),
   assert.doesNotMatch(csp, /'unsafe-eval'|'unsafe-inline'/);
   const home = await request('GET', '/');
   assert.doesNotMatch(home.headers['content-security-policy'], /connect-src|wss:|blob:|wasm-unsafe-eval/);
-  assert.match(home.headers['content-security-policy'], /script-src 'self' 'sha256-[A-Za-z0-9+/=]+'/);
+  assert.match(home.headers['content-security-policy'], /script-src 'self';/);
 });

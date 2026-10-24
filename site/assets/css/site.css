@@ -2,7 +2,7 @@
  * MeshUp – Landingpage
  * Reines CSS, keine externen Ressourcen. Farben wie in der App (ui/theme/Theme.kt):
  * 3DNS-Blau #0078D4 (hell) bzw. #4DA6FF (dunkel), Hintergrund dunkel #0B141A, Sprechblasen wie im Chat.
- * Hell/Dunkel folgt prefers-color-scheme; der Schalter setzt data-theme auf <html>.
+ * Hell/Dunkel folgt allein prefers-color-scheme (kein eigener Schalter).
  *
  * Aufbau der Startseite nach dem Vorbild großer Messenger-Seiten: große Überschriften, abwechselnde
  * Abschnitte mit einer „Bühne“ (Handy plus schwebende Ausschnitte aus der Oberfläche, .ui-*), ein
@@ -56,7 +56,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
+  :root {
     color-scheme: dark;
     --bg: #0b141a;
     --bg-soft: #0f1a21;
@@ -97,48 +97,6 @@
     --ui-surface-2: #2a3236;
     --sticker-shadow: 0 18px 36px -14px rgba(0, 0, 0, 0.8), 0 2px 6px rgba(0, 0, 0, 0.45);
   }
-}
-
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --bg: #0b141a;
-  --bg-soft: #0f1a21;
-  --surface: #111b21;
-  --surface-2: #1a2125;
-  --text: #e9edef;
-  --muted: #a3b0b8;
-  --border: #25313a;
-  --accent: #4da6ff;
-  --accent-text: #80bfff;
-  --accent-soft: #0e2a44;
-  --accent-ring: rgba(77, 166, 255, 0.45);
-  --on-accent: #002640;
-  --warn-bg: #3a3418;
-  --warn-text: #ffe08a;
-  --todo-bg: #4a1622;
-  --todo-text: #ffc2cc;
-  --bezel: #05080a;
-  --bezel-edge: #2c353b;
-  --glow: rgba(77, 166, 255, 0.16);
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
-  --shadow-lg: 0 24px 48px -16px rgba(0, 0, 0, 0.7), 0 8px 16px -8px rgba(0, 0, 0, 0.5);
-  --mesh-line: rgba(77, 166, 255, 0.2);
-  --mesh-node: rgba(77, 166, 255, 0.55);
-  --scroll-track: #0f1a21;
-  --scroll-thumb: rgba(77, 166, 255, 0.34);
-  --scroll-thumb-hover: rgba(77, 166, 255, 0.58);
-  --stage-a: #0e2a44;
-  --stage-b: #0f1a21;
-  --stage-c: #0b1d2c;
-  --b-in: #23282b;
-  --b-out: #0e3a60;
-  --b-text: #e9edef;
-  --b-meta: rgba(233, 237, 239, 0.6);
-  --b-quote: #0a2c4a;
-  --tick: #4da6ff;
-  --ui-surface: #1f2629;
-  --ui-surface-2: #2a3236;
-  --sticker-shadow: 0 18px 36px -14px rgba(0, 0, 0, 0.8), 0 2px 6px rgba(0, 0, 0, 0.45);
 }
 
 /* ---------- Grundlagen ---------- */
@@ -465,28 +423,6 @@ code {
 
 .header-web:hover {
   background: var(--surface-2);
-}
-
-/* Sonne im Dunkeln, Mond im Hellen */
-.theme-icon-sun {
-  display: none;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .theme-icon-sun {
-    display: block;
-  }
-  :root:not([data-theme="light"]) .theme-icon-moon {
-    display: none;
-  }
-}
-
-:root[data-theme="dark"] .theme-icon-sun {
-  display: block;
-}
-
-:root[data-theme="dark"] .theme-icon-moon {
-  display: none;
 }
 
 .menu {
@@ -1032,26 +968,14 @@ code {
   color: #00a884;
 }
 
-:root[data-theme="dark"] .ui-bubble .who {
-  color: #ff72a1;
-}
-
-:root[data-theme="dark"] .ui-bubble .who.c2 {
-  color: #53bdeb;
-}
-
-:root[data-theme="dark"] .ui-bubble .who.c3 {
-  color: #7fd99b;
-}
-
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .ui-bubble .who {
+  .ui-bubble .who {
     color: #ff72a1;
   }
-  :root:not([data-theme="light"]) .ui-bubble .who.c2 {
+  .ui-bubble .who.c2 {
     color: #53bdeb;
   }
-  :root:not([data-theme="light"]) .ui-bubble .who.c3 {
+  .ui-bubble .who.c3 {
     color: #7fd99b;
   }
 }

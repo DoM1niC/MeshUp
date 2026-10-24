@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 // Bringt die Seiten auf Stand: Bildschirmfotos einbauen, ?v=<Prüfsumme> an CSS, JS und Bilder,
-// das kleine Inline-Skript fürs Design (dessen Hash in der CSP von server.js steht), Bildschirmfotos
-// im JSON-LD und das FAQPage-JSON-LD aus der sichtbaren FAQ.
+// Bildschirmfotos im JSON-LD und das FAQPage-JSON-LD aus der sichtbaren FAQ.
 //
 //   node site/tools/build.mjs                   # Seiten aktualisieren
 //   node site/tools/build.mjs --check           # nur prüfen (Exit 1, wenn etwas veraltet ist)
@@ -23,12 +22,9 @@
 
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, writeFileSync, openSync, readSync, closeSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// Inline-Skript fürs Design: eine Quelle (server.js), dort steht auch sein Hash in der CSP.
-const { THEME_INIT } = createRequire(import.meta.url)('../server.js');
 const SITE_URL = 'https://meshup.3xd.eu';
 
 const args = process.argv.slice(2);
@@ -266,7 +262,7 @@ function pictureHtml(v, alt, prefix, { eager = false, priority = false } = {}, i
   if (v.light && v.dark) {
     return [
       `${indent}<picture>`,
-      `${indent}  <source media="(prefers-color-scheme: dark)" srcset="${src(prefix, v.dark)}" data-scheme="dark"${dims(v.dark)}>`,
+      `${indent}  <source media="(prefers-color-scheme: dark)" srcset="${src(prefix, v.dark)}"${dims(v.dark)}>`,
       `${indent}  ${img}`,
       `${indent}</picture>`,
     ].join('\n');
@@ -435,13 +431,8 @@ function setFaqJsonLd(html, label) {
   return html.replace(re, (_, a, b) => `${a}\n${json}\n${b}`);
 }
 
-/** Inline-Skript fürs Design setzen (Inhalt muss genau zum CSP-Hash in server.js passen). */
-function setThemeInit(html) {
-  return html.replace(/(<script id="theme-init">)[\s\S]*?(<\/script>)/g, (_, a, b) => `${a}${THEME_INIT}${b}`);
-}
-
 function finish(html) {
-  return stampAssets(setThemeInit(html));
+  return stampAssets(html);
 }
 
 function main() {
