@@ -35,7 +35,7 @@
 <meta name="twitter:image" content="https://meshup.3xd.eu/assets/img/og-en.png">
 <meta name="twitter:image:alt" content="MeshUp logo with the line “Messaging without servers. Even without internet.”">
 <script id="theme-init">try{var t=localStorage.getItem('meshup-theme');if(t==='dark'||t==='light')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
-<link rel="stylesheet" href="../assets/css/site.css?v=686528f23a">
+<link rel="stylesheet" href="../assets/css/site.css?v=989be9782d">
 <script src="../assets/js/site.js?v=16a4086200" defer></script>
 <!-- JSON-LD. LICENCE: AGPL-3.0-or-later (SPDX), "license" on "#app" and "#source" – open source. WEB-CLIENT: when the web version is
      switched on, add ", Web" to "operatingSystem". tools/build.mjs writes "screenshot" and the
@@ -74,7 +74,7 @@
       "offers": { "@type": "Offer", "price": "0", "priceCurrency": "EUR" },
       "downloadUrl": ["https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-nightly.apk", "https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-x86_64.AppImage", "https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-setup.exe", "https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-mac-arm64.dmg", "https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-mac-x64.dmg"],
       "image": "https://meshup.3xd.eu/assets/img/og-en.png",
-      "screenshot": ["https://meshup.3xd.eu/assets/screens/android-chats-light-en.webp","https://meshup.3xd.eu/assets/screens/android-chat-light-en.webp","https://meshup.3xd.eu/assets/screens/desktop-chat-light-en.webp","https://meshup.3xd.eu/assets/screens/android-group-light-en.webp","https://meshup.3xd.eu/assets/screens/android-status-dark-en.webp","https://meshup.3xd.eu/assets/screens/android-call-dark-en.webp","https://meshup.3xd.eu/assets/screens/android-offline-dark-en.webp","https://meshup.3xd.eu/assets/screens/android-location-dark-en.webp","https://meshup.3xd.eu/assets/screens/android-security-dark-en.webp","https://meshup.3xd.eu/assets/screens/android-devices-dark-en.webp","https://meshup.3xd.eu/assets/screens/desktop-group-light-en.webp"],
+      "screenshot": ["https://meshup.3xd.eu/assets/screens/android-chats-light-en.webp","https://meshup.3xd.eu/assets/screens/android-chat-light-en.webp","https://meshup.3xd.eu/assets/screens/android-offline-dark-en.webp","https://meshup.3xd.eu/assets/screens/android-call-dark-en.webp","https://meshup.3xd.eu/assets/screens/android-group-light-en.webp","https://meshup.3xd.eu/assets/screens/android-status-dark-en.webp","https://meshup.3xd.eu/assets/screens/android-security-dark-en.webp","https://meshup.3xd.eu/assets/screens/android-location-dark-en.webp","https://meshup.3xd.eu/assets/screens/desktop-chat-light-en.webp","https://meshup.3xd.eu/assets/screens/desktop-group-light-en.webp","https://meshup.3xd.eu/assets/screens/android-devices-dark-en.webp"],
       "inLanguage": ["de", "en"],
       "publisher": { "@id": "https://meshup.3xd.eu/#organization" }
     },
@@ -145,6 +145,14 @@
     },
     {
       "@type": "Question",
+      "name": "What happens if my phone rings during a MeshUp call?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "MeshUp registers its calls with Android – just like a regular phone call. So an incoming call doesn’t simply ring over yours; you hear a call-waiting tone instead. If you answer, MeshUp puts your call on hold, and the other side sees that they’re on hold. Once the phone call is over, tap “Resume” in MeshUp. This works without Google services."
+      }
+    },
+    {
+      "@type": "Question",
       "name": "Is there MeshUp for iPhone or Mac?",
       "acceptedAnswer": {
         "@type": "Answer",
@@ -190,6 +198,27 @@
 <body>
 <a class="skip-link" href="#content">Skip to content</a>
 
+<!-- Mesh behind the stages: defined once, placed in every stage with <use>. -->
+<svg class="visually-hidden" aria-hidden="true" focusable="false">
+  <symbol id="mesh" viewBox="0 0 600 600">
+    <g class="mesh-l">
+      <line x1="60" y1="80" x2="190" y2="40"/><line x1="190" y1="40" x2="330" y2="110"/><line x1="330" y1="110" x2="470" y2="50"/>
+      <line x1="470" y1="50" x2="560" y2="170"/><line x1="560" y1="170" x2="520" y2="330"/><line x1="520" y1="330" x2="580" y2="470"/>
+      <line x1="580" y1="470" x2="430" y2="560"/><line x1="430" y1="560" x2="260" y2="520"/><line x1="260" y1="520" x2="110" y2="560"/>
+      <line x1="110" y1="560" x2="40" y2="390"/><line x1="40" y1="390" x2="120" y2="250"/><line x1="120" y1="250" x2="60" y2="80"/>
+      <line x1="120" y1="250" x2="330" y2="110"/><line x1="330" y1="110" x2="520" y2="330"/><line x1="520" y1="330" x2="430" y2="560"/>
+      <line x1="120" y1="250" x2="260" y2="520"/>
+    </g>
+    <g class="mesh-n">
+      <circle cx="60" cy="80" r="4"/><circle cx="190" cy="40" r="4"/><circle cx="330" cy="110" r="5"/><circle cx="470" cy="50" r="4"/>
+      <circle cx="560" cy="170" r="4"/><circle cx="520" cy="330" r="5"/><circle cx="580" cy="470" r="4"/><circle cx="430" cy="560" r="4"/>
+      <circle cx="260" cy="520" r="4"/><circle cx="110" cy="560" r="4"/><circle cx="40" cy="390" r="4"/><circle cx="120" cy="250" r="5"/>
+    </g>
+    <circle class="mesh-p" cx="330" cy="110" r="9"/><circle class="mesh-p mesh-p2" cx="520" cy="330" r="9"/><circle class="mesh-p mesh-p3" cx="120" cy="250" r="9"/>
+    <path class="mesh-f" d="M120 250L330 110L520 330"/>
+  </symbol>
+</svg>
+
 <header class="site-header">
   <div class="container header-inner">
     <a class="brand" href="./" aria-label="MeshUp – home">
@@ -198,9 +227,8 @@
     </a>
     <nav class="nav" aria-label="Main navigation">
       <a href="#features">Features</a>
-      <a href="#how-it-works">How it works</a>
       <a href="#privacy">Privacy</a>
-      <a href="#download">Download</a>
+      <a href="#how-it-works">How it works</a>
       <a href="#faq">FAQ</a>
     </nav>
     <div class="header-tools">
@@ -209,14 +237,26 @@
         <svg class="i theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>
         <svg class="i theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg>
       </button>
+      <!-- WEB-CLIENT -->
+      <a class="header-web" href="/web/" data-web-client>Open in browser</a>
+      <!-- /WEB-CLIENT -->
+      <a class="header-cta" href="#download">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19.5h14"/></svg>
+        <span>Download</span>
+      </a>
       <details class="menu">
         <summary class="icon-btn" aria-label="Menu">
           <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
         </summary>
         <nav class="menu-panel" aria-label="Menu">
-          <a href="#features">Features</a>
-          <a href="#how-it-works">How it works</a>
+          <a href="#offline">No internet needed</a>
+          <a href="#calls">Calls</a>
+          <a href="#groups">Groups</a>
+          <a href="#status">Status &amp; stickers</a>
           <a href="#privacy">Privacy</a>
+          <a href="#desktop">On your computer</a>
+          <a href="#features">All features</a>
+          <a href="#how-it-works">How it works</a>
           <a href="#download">Download</a>
           <a href="#faq">FAQ</a>
         </nav>
@@ -228,50 +268,34 @@
 <main id="content">
 
 <section class="hero" aria-labelledby="hero-title">
-  <svg class="hero-mesh" viewBox="0 0 1200 720" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
-    <line x1="90" y1="120" x2="260" y2="60"/><line x1="260" y1="60" x2="420" y2="170"/><line x1="90" y1="120" x2="180" y2="300"/>
-    <line x1="420" y1="170" x2="180" y2="300"/><line x1="420" y1="170" x2="620" y2="90"/><line x1="620" y1="90" x2="820" y2="200"/>
-    <line x1="820" y1="200" x2="1000" y2="90"/><line x1="1000" y1="90" x2="1120" y2="260"/><line x1="820" y1="200" x2="940" y2="380"/>
-    <line x1="1120" y1="260" x2="940" y2="380"/><line x1="940" y1="380" x2="720" y2="420"/><line x1="940" y1="380" x2="1080" y2="560"/>
-    <line x1="1080" y1="560" x2="860" y2="620"/><line x1="720" y1="420" x2="860" y2="620"/><line x1="720" y1="420" x2="560" y2="600"/>
-    <line x1="560" y1="600" x2="300" y2="560"/><line x1="300" y1="560" x2="80" y2="460"/><line x1="180" y1="300" x2="80" y2="460"/>
-    <line x1="420" y1="170" x2="720" y2="420"/>
-    <circle cx="90" cy="120" r="3.5"/><circle cx="260" cy="60" r="3.5"/><circle cx="420" cy="170" r="4"/><circle cx="180" cy="300" r="3.5"/>
-    <circle cx="620" cy="90" r="3.5"/><circle cx="820" cy="200" r="4"/><circle cx="1000" cy="90" r="3.5"/><circle cx="1120" cy="260" r="3.5"/>
-    <circle cx="940" cy="380" r="4"/><circle cx="720" cy="420" r="3.5"/><circle cx="1080" cy="560" r="3.5"/><circle cx="860" cy="620" r="3.5"/>
-    <circle cx="560" cy="600" r="3.5"/><circle cx="300" cy="560" r="3.5"/><circle cx="80" cy="460" r="3.5"/>
-    <circle class="pulse" cx="820" cy="200" r="7"/><circle class="pulse" cx="940" cy="380" r="7"/><circle class="pulse" cx="420" cy="170" r="7"/>
-  </svg>
   <div class="container hero-grid">
     <div class="hero-copy">
-      <span class="eyebrow">Peer-to-peer messenger for Android and desktop</span>
+      <span class="eyebrow">The messenger without servers</span>
       <h1 id="hero-title">Messaging without servers. <span class="accent">Even without internet.</span></h1>
-      <p class="lead">MeshUp connects phones directly – over Wi-Fi, Bluetooth or, when needed, through a mesh node on the internet. End-to-end encrypted, with no account, no phone number and no Google services.</p>
+      <p class="lead">Chat, call and share – straight from phone to phone, over Wi-Fi, Bluetooth or the internet. End-to-end encrypted, with no account, no phone number and no Google services.</p>
       <div class="hero-actions">
         <a class="btn btn-primary" href="https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-nightly.apk">
           <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19.5h14"/></svg>
-          <span>Get it for Android <small>APK · nightly</small></span>
+          <span>Get it for Android <small>APK · nightly · free</small></span>
         </a>
-        <a class="btn btn-secondary" href="#download">
-          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M8.5 20.5h7M12 16.5v4"/></svg>
-          <span>Linux, Windows &amp; macOS</span>
-        </a>
-        <!-- WEB-CLIENT: “Open in browser” button – remove the hidden attribute to switch it on (web version at /web/). -->
-        <a class="btn btn-secondary" href="/web/" data-web-client>
+        <!-- WEB-CLIENT: “Open in browser” button (web version at /web/). -->
+        <a class="btn btn-outline" href="/web/" data-web-client>
           <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.6 3.6 5.4 3.6 8.5s-1.2 5.9-3.6 8.5c-2.4-2.6-3.6-5.4-3.6-8.5S9.6 6.1 12 3.5z"/></svg>
           <span>Open in browser</span>
         </a>
         <!-- /WEB-CLIENT -->
-        <a class="btn btn-ghost" href="https://git.3dns.eu/dom1nic/meshup">View the source code</a>
+        <a class="btn btn-ghost" href="#download">Linux, Windows &amp; macOS</a>
       </div>
       <ul class="hero-facts">
-        <li><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Free</li>
-        <li><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Android 10 and later</li>
+        <li><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Free, no ads</li>
+        <li><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Android 10 and up</li>
         <li><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>No account needed</li>
-        <li><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>English &amp; German</li>
+        <li><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Open source</li>
       </ul>
     </div>
-    <div class="hero-visual">
+    <div class="stage stage--hero">
+      <div class="stage-clip"><svg class="stage-mesh" viewBox="0 0 600 600" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false"><use href="#mesh"/></svg></div>
+      <div class="stage-phones">
 <!-- screen:hero-back -->
 <figure class="device device--phone device--back">
   <picture>
@@ -288,162 +312,377 @@
   </picture>
 </figure>
 <!-- /screen:hero-front -->
+      </div>
+      <div class="ui ui-bubble in p1" aria-hidden="true"><span class="who">Emma</span>At the lake – zero signal here 😅<span class="meta">09:36</span></div>
+      <div class="ui ui-bubble out p2" aria-hidden="true">No worries, it still gets through 😄<span class="meta">09:38<svg class="i" viewBox="0 0 24 24"><path d="M2.5 12.5l4 4L15 8M10 16l.5.5L19 8"/></svg></span></div>
+      <div class="ui ui-pill p3" aria-hidden="true"><span class="ic"><svg class="i" viewBox="0 0 24 24"><path d="M7 7l10 10-5 4V3l5 4L7 17"/></svg></span><span>Delivered via Bluetooth<small>no internet, no server</small></span></div>
+      <div class="ui ui-react p4 opt-hide" aria-hidden="true"><span>❤️</span><span class="on">👍</span><span>😂</span><span>😮</span><span>🙏</span><span class="plus">+</span></div>
+      <div class="ui ui-pill p5" aria-hidden="true"><span class="ic"><svg class="i" viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="10" rx="2.2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg></span><span>End-to-end encrypted</span></div>
     </div>
   </div>
 </section>
 
-<section class="section section-soft" id="benefits" aria-labelledby="benefits-title">
+<section class="promises" id="benefits" aria-label="The promise">
   <div class="container">
-    <div class="section-head center">
-      <span class="eyebrow">The promise</span>
-      <h2 id="benefits-title">A messenger that belongs to no one but you</h2>
-      <p class="lead">No company in the middle that reads along, collects phone numbers or can pull the plug. MeshUp runs on the devices of the people who use it.</p>
-    </div>
-    <div class="promise-grid">
-      <article class="card">
+    <ul class="promise-row">
+      <li>
         <span class="icon-tile"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4" width="17" height="6.5" rx="1.8"/><rect x="3.5" y="13.5" width="17" height="6.5" rx="1.8"/><path d="M7 7.25h.01M7 16.75h.01M2.5 2.5l19 19"/></svg></span>
         <h3>No server in between</h3>
-        <p>Messages travel from device to device. There is no account and no cloud holding your chats. Even a mesh node only relays encrypted tunnels – and at most holds a message, encrypted, until the recipient’s phone picks it up.</p>
-      </article>
-      <article class="card">
+        <p>Messages travel from device to device. No account and no cloud holding your chats.</p>
+      </li>
+      <li>
         <span class="icon-tile"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2"/><path d="M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8"/></svg></span>
-        <h3>Works without internet</h3>
-        <p>Nearby devices find each other over Wi-Fi and Bluetooth LE. Other MeshUp devices carry encrypted messages along and pass them on until they arrive.</p>
-      </article>
-      <article class="card">
+        <h3>Works offline</h3>
+        <p>Nearby phones find each other over Wi-Fi and Bluetooth and pass messages along.</p>
+      </li>
+      <li>
         <span class="icon-tile"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="10.5" width="15" height="10" rx="2.2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3M12 14.5v2.5"/></svg></span>
         <h3>End-to-end encrypted</h3>
-        <p>Every connection uses the Noise protocol. Devices that pass messages on only ever see a sealed envelope. Safety numbers and QR codes show that you’re talking to the right person.</p>
-      </article>
-      <article class="card">
+        <p>Every connection uses the Noise protocol. Devices passing messages on only see a sealed envelope.</p>
+      </li>
+      <li>
         <span class="icon-tile"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18.5h10.2a3.8 3.8 0 0 0 .9-7.5 6 6 0 0 0-10.9-2A4.8 4.8 0 0 0 7 18.5zM3 3l18 18"/></svg></span>
         <h3>No Google services</h3>
-        <p>MeshUp doesn’t need Google Play services. Location comes straight from Android, maps from OpenStreetMap, and push – if you want it – via UnifiedPush such as ntfy. Firebase is only an optional alternative.</p>
-      </article>
-      <article class="card">
+        <p>Location from Android, maps from OpenStreetMap, push via UnifiedPush such as ntfy.</p>
+      </li>
+      <li>
         <span class="icon-tile"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 7.5L4 12l4.5 4.5M15.5 7.5L20 12l-4.5 4.5M13.5 5l-3 14"/></svg></span>
         <h3>Open source</h3>
-        <p>The app, the desktop client and the mesh node are open source under the <a href="https://www.gnu.org/licenses/agpl-3.0.html">AGPL-3.0</a>. Anyone can read how MeshUp works, change the code, build it themselves or run their own mesh node – and changes stay open for everyone.</p>
-      </article>
-    </div>
-  </div>
-</section>
-
-<section class="section" id="features" aria-labelledby="features-title">
-  <div class="container">
-    <div class="section-head">
-      <span class="eyebrow">Features</span>
-      <h2 id="features-title">Everything you expect from a messenger</h2>
-      <p class="lead">MeshUp feels familiar – chats, groups, status and calls. Except that everything happens directly between your devices.</p>
-    </div>
-    <div class="feature-grid">
-      <article class="card">
-        <span class="icon-tile"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 11.5c0 4.1-3.8 7.5-8.5 7.5-1.2 0-2.3-.2-3.3-.6L4 20l1.2-3.6c-1.1-1.3-1.7-3-1.7-4.9C3.5 7.4 7.3 4 12 4s8.5 3.4 8.5 7.5z"/></svg></span>
-        <h3>Chats</h3>
-        <p>Replies, reactions, editing and delete for everyone, voice messages with a real waveform, photos and albums, link previews, scheduled and disappearing messages, view once.</p>
-      </article>
-      <article class="card">
-        <span class="icon-tile"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19.5c.6-3 2.8-4.8 5.5-4.8s4.9 1.8 5.5 4.8"/><circle cx="16.8" cy="9.5" r="2.6"/><path d="M15.6 14.9c2.4-.3 4.4 1.2 4.9 4.1"/></svg></span>
-        <h3>Groups &amp; broadcasts</h3>
-        <p>Groups with admins, invite links, QR codes and moderation. Join anonymously with a pseudonym used for that one group only. Plus broadcast lists for up to 256&nbsp;contacts.</p>
-      </article>
-      <article class="card">
-        <span class="icon-tile"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" stroke-dasharray="4.2 2.4"/><circle cx="12" cy="12" r="4.2"/></svg></span>
-        <h3>Status</h3>
-        <p>Photos, videos and text for 24&nbsp;hours, with an editor for drawing and captions, likes and views. You decide who gets to see your status.</p>
-      </article>
-      <article class="card">
-        <span class="icon-tile"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6.5" width="12.5" height="11" rx="2.5"/><path d="M15.5 10.5l5-3v9l-5-3z"/></svg></span>
-        <h3>Calls &amp; video</h3>
-        <p>Voice and video calls straight over the encrypted connection, group calls with up to 8&nbsp;people (video: 4) and screen sharing. Every device mixes the audio itself – no server in between.</p>
-      </article>
-      <article class="card">
-        <span class="icon-tile"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="11" height="4" rx="2"/><rect x="3.5" y="10" width="17" height="4" rx="2"/><rect x="3.5" y="15.5" width="7" height="4" rx="2"/></svg></span>
-        <h3>Polls</h3>
-        <p>Single or multiple choice, reorderable options and an end date. When a poll closes, the creator’s device sends out the final tally – binding for everyone.</p>
-      </article>
-      <article class="card">
-        <span class="icon-tile"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/></svg></span>
-        <h3>Live location</h3>
-        <p>Share your location or live location for 15&nbsp;minutes, 1 or 8&nbsp;hours, and ask others for theirs. The live map shows everyone currently sharing with you – on OpenStreetMap.</p>
-      </article>
-      <article class="card">
-        <span class="icon-tile"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.5"/><path d="M6 6l3.5 3.5M14.5 14.5L18 18M18 6l-3.5 3.5M9.5 14.5L6 18"/></svg></span>
-        <h3>Emergency alert (SOS)</h3>
-        <p>Once you switch it on: hold for three seconds and your location goes to your emergency contacts – and, only if you explicitly agree, to every MeshUp device nearby. Not a replacement for calling emergency services.</p>
-      </article>
-      <article class="card">
-        <span class="icon-tile"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="7" width="11" height="14" rx="2.5"/><path d="M9.5 7V3M9.5 11h5M9.5 14h5"/><circle class="dot" cx="12" cy="17.5" r="0.9"/></svg></span>
-        <h3>Walkie-talkie</h3>
-        <p>Push-to-talk, if you turn it on: hold the button and speak – everyone reachable in the chat hears you instantly, even without internet. Afterwards the message also arrives as a voice note.</p>
-      </article>
-      <article class="card">
-        <span class="icon-tile"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3.5H7.5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V8zM14 3.5V8h4.5M12 11v6M9.5 14.5L12 17l2.5-2.5"/></svg></span>
-        <h3>Large files</h3>
-        <p>Documents and videos up to 2&nbsp;GB, sent device to device in encrypted chunks. Every device that has chunks helps out, and videos start playing while they’re still loading.</p>
-      </article>
-      <article class="card">
-        <span class="icon-tile"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M8.5 20.5h7M12 16.5v4"/></svg></span>
-        <h3>On your computer</h3>
-        <p>MeshUp Desktop for Linux, Windows and macOS: pair it with your phone once via QR code, then chat, call and send files. Your chats stay on the phone.</p>
-      </article>
-      <article class="card">
-        <span class="icon-tile"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15zM10 21h4"/></svg></span>
-        <h3>Push without Google</h3>
-        <p>In the background MeshUp sleeps and is woken via UnifiedPush, for example with ntfy – the wake-up carries neither content nor sender. Firebase Cloud Messaging is optional; without push, a service keeps the connection alive.</p>
-      </article>
-      <article class="card">
-        <span class="icon-tile"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.8"/><circle cx="4.5" cy="6" r="1.8"/><circle cx="19.5" cy="6" r="1.8"/><circle cx="4.5" cy="18" r="1.8"/><circle cx="19.5" cy="18" r="1.8"/><path d="M6 7.2l3.7 3M18 7.2l-3.7 3M6 16.8l3.7-3M18 16.8l-3.7-3"/></svg></span>
-        <h3>Mesh node</h3>
-        <p>When Wi-Fi and Bluetooth aren’t enough, a mesh node connects contacts over the internet. It only relays tunnels and sees no content – and you can run your own.</p>
-      </article>
-      <article class="card">
-        <span class="icon-tile"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4" width="17" height="5" rx="1.5"/><path d="M5 9v9.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V9M10 13h4"/></svg></span>
-        <h3>Encrypted backup</h3>
-        <p>Since no server keeps anything for you, MeshUp backs up your account, chats and media into an encrypted file – manually or automatically to a folder of your choice.</p>
-      </article>
-      <article class="card">
-        <span class="icon-tile"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="14" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="3.5" y="14" width="6.5" height="6.5" rx="1"/><path d="M14 14h2.5v2.5H14zM18 18h2.5v2.5H18zM14 19.5h1.5M19.5 14v1.5"/></svg></span>
-        <h3>Adding contacts</h3>
-        <p>By QR code, NFC or invite link. If you like, link your phone number or email address so friends can find you – the mesh node only ever gets hashes.</p>
-      </article>
-      <article class="card">
-        <span class="icon-tile"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="9" height="15" rx="2"/><rect x="13.5" y="3" width="7" height="12" rx="1.8"/><path d="M7 17h2M16 12.5h1"/></svg></span>
-        <h3>Multiple devices</h3>
-        <p>One account on several phones and tablets – messages, read status and calls on every device, each with its own key. Link the new phone by QR code under Settings → Linked devices.</p>
-      </article>
-    </div>
-    <p class="chips-title">And there’s more:</p>
-    <ul class="chips" aria-label="More features">
-      <li>Pinned &amp; starred messages</li>
-      <li>Share contacts &amp; events</li>
-      <li>Play music in chats</li>
-      <li>Widgets &amp; Direct Share</li>
-      <li>App lock with fingerprint</li>
-      <li>Search across all chats</li>
-      <li>Message info with delivery route</li>
-      <li>Fixed addresses for VPNs</li>
-      <li>In-app updates</li>
-      <li>English &amp; German</li>
+        <p>App, desktop client and mesh node are licensed under the <a href="https://www.gnu.org/licenses/agpl-3.0.html">AGPL-3.0</a> – anyone can read how MeshUp works.</p>
+      </li>
     </ul>
   </div>
 </section>
 
-<section class="section section-soft" id="desktop" aria-labelledby="desktop-title">
-  <div class="container split">
-    <div>
-      <span class="eyebrow">MeshUp Desktop</span>
-      <h2 id="desktop-title">On your computer, too – still no server</h2>
-      <p class="lead">The desktop client for Linux, Windows and macOS pairs with your phone via QR code. From then on, the phone connects to the computer on the same network, encrypted with Noise.</p>
-      <ul class="check-list">
-        <li>Write, reply, react, edit and forward</li>
-        <li>Send photos, videos and files by dragging them in or with Ctrl+V</li>
-        <li>Voice and video calls, group calls, screen sharing</li>
-        <li>Status, polls, emergency alerts and message info</li>
-        <li>Updates itself; your chats stay on the phone</li>
+<section class="ticker" aria-labelledby="ticker-title">
+  <p class="ticker-title" id="ticker-title">Everything you expect from a messenger – and then some.</p>
+  <ul class="ticker-row" aria-label="Features, part 1">
+    <li><span aria-hidden="true">🎙️</span>Voice messages</li>
+    <li><span aria-hidden="true">📹</span>Video calls</li>
+    <li><span aria-hidden="true">👥</span>Group calls with up to 8 people</li>
+    <li><span aria-hidden="true">🖥️</span>Screen sharing</li>
+    <li><span aria-hidden="true">📊</span>Polls</li>
+    <li><span aria-hidden="true">🧵</span>Threads</li>
+    <li><span aria-hidden="true">😄</span>Reactions</li>
+    <li><span aria-hidden="true">✏️</span>Edit &amp; delete for everyone</li>
+    <li><span aria-hidden="true">📌</span>Pinned messages</li>
+    <li><span aria-hidden="true">⏰</span>Scheduled messages</li>
+    <li><span aria-hidden="true">💨</span>Disappearing messages</li>
+    <li><span aria-hidden="true">1️⃣</span>View once</li>
+    <li><span aria-hidden="true">📅</span>Share contacts &amp; events</li>
+    <li><span aria-hidden="true">🔎</span>Search across all chats</li>
+    <li aria-hidden="true"><span>🎙️</span>Voice messages</li>
+    <li aria-hidden="true"><span>📹</span>Video calls</li>
+    <li aria-hidden="true"><span>👥</span>Group calls with up to 8 people</li>
+    <li aria-hidden="true"><span>🖥️</span>Screen sharing</li>
+    <li aria-hidden="true"><span>📊</span>Polls</li>
+    <li aria-hidden="true"><span>🧵</span>Threads</li>
+    <li aria-hidden="true"><span>😄</span>Reactions</li>
+    <li aria-hidden="true"><span>✏️</span>Edit &amp; delete for everyone</li>
+    <li aria-hidden="true"><span>📌</span>Pinned messages</li>
+    <li aria-hidden="true"><span>⏰</span>Scheduled messages</li>
+    <li aria-hidden="true"><span>💨</span>Disappearing messages</li>
+    <li aria-hidden="true"><span>1️⃣</span>View once</li>
+    <li aria-hidden="true"><span>📅</span>Share contacts &amp; events</li>
+    <li aria-hidden="true"><span>🔎</span>Search across all chats</li>
+  </ul>
+  <ul class="ticker-row rev" aria-label="Features, part 2">
+    <li><span aria-hidden="true">🌄</span>Status for 24 hours</li>
+    <li><span aria-hidden="true">🦊</span>Your own stickers</li>
+    <li><span aria-hidden="true">⭕</span>Video notes</li>
+    <li><span aria-hidden="true">🖼️</span>Albums with up to 30 photos</li>
+    <li><span aria-hidden="true">📁</span>Files up to 2 GB</li>
+    <li><span aria-hidden="true">🎵</span>Music in chats</li>
+    <li><span aria-hidden="true">📍</span>Live location</li>
+    <li><span aria-hidden="true">📻</span>Walkie-talkie</li>
+    <li><span aria-hidden="true">🆘</span>Emergency alert (SOS)</li>
+    <li><span aria-hidden="true">🔒</span>Chat lock</li>
+    <li><span aria-hidden="true">🔑</span>Safety numbers</li>
+    <li><span aria-hidden="true">💾</span>Encrypted backup</li>
+    <li><span aria-hidden="true">📱</span>One account, several phones</li>
+    <li><span aria-hidden="true">💻</span>On your computer &amp; in the browser</li>
+    <li aria-hidden="true"><span>🌄</span>Status for 24 hours</li>
+    <li aria-hidden="true"><span>🦊</span>Your own stickers</li>
+    <li aria-hidden="true"><span>⭕</span>Video notes</li>
+    <li aria-hidden="true"><span>🖼️</span>Albums with up to 30 photos</li>
+    <li aria-hidden="true"><span>📁</span>Files up to 2 GB</li>
+    <li aria-hidden="true"><span>🎵</span>Music in chats</li>
+    <li aria-hidden="true"><span>📍</span>Live location</li>
+    <li aria-hidden="true"><span>📻</span>Walkie-talkie</li>
+    <li aria-hidden="true"><span>🆘</span>Emergency alert (SOS)</li>
+    <li aria-hidden="true"><span>🔒</span>Chat lock</li>
+    <li aria-hidden="true"><span>🔑</span>Safety numbers</li>
+    <li aria-hidden="true"><span>💾</span>Encrypted backup</li>
+    <li aria-hidden="true"><span>📱</span>One account, several phones</li>
+    <li aria-hidden="true"><span>💻</span>On your computer &amp; in the browser</li>
+  </ul>
+</section>
+
+<section class="feature" id="offline" aria-labelledby="offline-title">
+  <div class="container feature-grid">
+    <div class="feature-copy">
+      <span class="eyebrow">Works offline</span>
+      <h2 id="offline-title">No signal? <span class="accent-text">It still gets through.</span></h2>
+      <p class="lead">In a dead zone, at a festival or up in the mountains: MeshUp phones find each other over Wi-Fi and Bluetooth and pass sealed messages along until they arrive. When there is internet, a mesh node bridges long distances too.</p>
+      <ul class="tick-list">
+        <li>Straight from phone to phone – on the same Wi-Fi, even one without internet access, or over Bluetooth</li>
+        <li>Other MeshUp devices carry your message along – but they can’t read it</li>
+        <li>Message info shows for every recipient which way the message took</li>
       </ul>
-      <a class="btn btn-secondary" href="#download">Get the desktop app</a>
+      <a class="more" href="#how-it-works">How a message gets through <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
     </div>
+    <div class="stage stage--offline">
+      <div class="stage-clip"><svg class="stage-mesh" viewBox="0 0 600 600" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false"><use href="#mesh"/></svg></div>
+      <div class="stage-phones">
+<!-- screen:offline -->
+<figure class="device device--phone">
+  <img src="../assets/screens/android-offline-dark-en.webp?v=122fd90b96" alt="MeshUp on Android: message info shows how it reached each recipient – via Bluetooth, Wi-Fi or relayed by other devices, without any server (dark theme)" width="1080" height="2340" decoding="async" loading="lazy">
+</figure>
+<!-- /screen:offline -->
+      </div>
+      <div class="ui ui-pill p1" aria-hidden="true"><span class="ic"><svg class="i" viewBox="0 0 24 24"><path d="M7 18.5h10.2a3.8 3.8 0 0 0 .9-7.5 6 6 0 0 0-10.9-2A4.8 4.8 0 0 0 7 18.5zM3 3l18 18"/></svg></span><span>No internet<small>Wi-Fi and Bluetooth are enough</small></span></div>
+      <div class="ui ui-pill p2" aria-hidden="true"><span class="ic"><svg class="i" viewBox="0 0 24 24"><rect x="2.5" y="6" width="6" height="12" rx="1.5"/><rect x="15.5" y="6" width="6" height="12" rx="1.5"/><path d="M10.5 12h3.5M12.5 10l2 2-2 2"/></svg></span><span>Passed along<small>via 2 devices, last hop over Wi-Fi</small></span></div>
+      <div class="ui ui-pill accent p3" aria-hidden="true"><span class="ic"><svg class="i" viewBox="0 0 24 24"><path d="M7 7l10 10-5 4V3l5 4L7 17"/></svg></span><span>Via Bluetooth</span></div>
+      <div class="ui ui-bubble out p4 opt-hide" aria-hidden="true">Count me in! I’ll bring snacks 🥨<span class="meta">09:16<svg class="i" viewBox="0 0 24 24"><path d="M2.5 12.5l4 4L15 8M10 16l.5.5L19 8"/></svg></span></div>
+    </div>
+  </div>
+</section>
+
+<section class="feature feature--flip" id="calls" aria-labelledby="calls-title">
+  <div class="container feature-grid">
+    <div class="feature-copy">
+      <span class="eyebrow">Calls</span>
+      <h2 id="calls-title">Call – straight from device to device.</h2>
+      <p class="lead">Voice and video calls run over the same encrypted connection as your chats. No server mixes in: every device mixes the audio itself.</p>
+      <ul class="tick-list">
+        <li>Group calls with up to 8 people, up to 4 with video</li>
+        <li>Share your screen and switch to video mid-call</li>
+        <li>If a phone call comes in, you hear a call-waiting tone – answer it and MeshUp puts your call on hold until you resume</li>
+        <li>Survives network changes and brief dead spots</li>
+      </ul>
+    </div>
+    <div class="stage stage--call">
+      <div class="stage-clip"><svg class="stage-mesh" viewBox="0 0 600 600" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false"><use href="#mesh"/></svg></div>
+      <div class="stage-phones">
+<!-- screen:call -->
+<figure class="device device--phone">
+  <img src="../assets/screens/android-call-dark-en.webp?v=550a254315" alt="MeshUp on Android: end-to-end encrypted video call directly between devices (dark theme)" width="1080" height="2340" decoding="async" loading="lazy">
+</figure>
+<!-- /screen:call -->
+      </div>
+      <div class="ui ui-call p1" aria-hidden="true">
+        <span class="av a2">NT</span>
+        <span><strong>Noah Turner</strong><small><svg class="i" viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="10" rx="2.2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>MeshUp video call</small></span>
+        <span class="actions"><span class="no"><svg class="i" viewBox="0 0 24 24"><path transform="rotate(135 12 12)" d="M6.6 3.5h2.6l1.4 4-2 1.3a10.5 10.5 0 0 0 6.6 6.6l1.3-2 4 1.4v2.6a2 2 0 0 1-2.2 2A16.5 16.5 0 0 1 4.6 5.7a2 2 0 0 1 2-2.2z"/></svg>Decline</span><span class="yes"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="6.5" width="12.5" height="11" rx="2.5"/><path d="M15.5 10.5l5-3v9l-5-3z"/></svg>Answer</span></span>
+      </div>
+      <div class="ui ui-stack p2" aria-hidden="true"><span class="avs"><span class="av">EC</span><span class="av a3">OB</span><span class="av a4">GM</span><span class="av a5">LP</span></span><span>Group call<small>4 people · encrypted</small></span></div>
+      <div class="ui ui-pill p3" aria-hidden="true"><span class="ic"><svg class="i" viewBox="0 0 24 24"><path d="M9 6.5v11M15 6.5v11"/></svg></span><span>On hold<small>while you’re on the phone</small></span></div>
+      <div class="ui ui-pill p4 opt-hide" aria-hidden="true"><span class="ic"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M12 13.5v-6M9.5 10l2.5-2.5 2.5 2.5M8.5 20.5h7"/></svg></span><span>Share screen</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="feature" id="groups" aria-labelledby="groups-title">
+  <div class="container feature-grid">
+    <div class="feature-copy">
+      <span class="eyebrow">Groups</span>
+      <h2 id="groups-title">Keep in touch with your people.</h2>
+      <p class="lead">Hiking crew, band or family: plan together, vote and keep track – with mentions, threads and admins who can tidy up.</p>
+      <ul class="tick-list">
+        <li>Invite by link or QR code – or join anonymously with a pseudonym used for that one group only</li>
+        <li>Polls, @mentions and threads for single messages</li>
+        <li>Broadcast lists for up to 256 contacts</li>
+      </ul>
+    </div>
+    <div class="stage stage--group">
+      <div class="stage-clip"><svg class="stage-mesh" viewBox="0 0 600 600" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false"><use href="#mesh"/></svg></div>
+      <div class="stage-phones">
+<!-- screen:group -->
+<figure class="device device--phone">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../assets/screens/android-group-dark-en.webp?v=9914d67653" data-scheme="dark" width="1080" height="2340">
+    <img src="../assets/screens/android-group-light-en.webp?v=7abcbacfe9" alt="MeshUp on Android: group chat with a poll, a shared contact card and reactions (light theme)" width="1080" height="2340" decoding="async" loading="lazy">
+  </picture>
+</figure>
+<!-- /screen:group -->
+      </div>
+      <div class="ui ui-poll p1" aria-hidden="true">
+        <strong>Where are we heading on Saturday?</strong><span class="hint">Select one</span>
+        <span class="opt"><span class="box on"></span><span>Eagle Ridge trail</span><span class="n">4</span><span class="bar"><i class="w80"></i></span></span>
+        <span class="opt"><span class="box"></span><span>Loop around Crystal Lake</span><span class="n">1</span><span class="bar"><i class="w20"></i></span></span>
+        <span class="opt"><span class="box"></span><span>Granite Spire via ferrata</span><span class="n">0</span><span class="bar"><i class="w0"></i></span></span>
+      </div>
+      <div class="ui ui-bubble in p2" aria-hidden="true"><span class="who c2">Liam</span><span class="mention">@Emma</span> can you give Grace a lift?<span class="meta">09:39</span></div>
+      <div class="ui ui-pill p3" aria-hidden="true"><span class="ic"><svg class="i" viewBox="0 0 24 24"><path d="M20.5 11.5c0 4.1-3.8 7.5-8.5 7.5-1.2 0-2.3-.2-3.3-.6L4 20l1.2-3.6c-1.1-1.3-1.7-3-1.7-4.9C3.5 7.4 7.3 4 12 4s8.5 3.4 8.5 7.5z"/><path d="M8.5 10h7M8.5 13.5h4.5"/></svg></span><span>3 replies<small>in the “Meeting point” thread</small></span></div>
+      <div class="ui ui-pill p4 opt-hide" aria-hidden="true"><span class="ic"><svg class="i" viewBox="0 0 24 24"><path d="M3 10.5h18M6 10.5l1.5-5h9l1.5 5"/><circle cx="8" cy="15.5" r="2.5"/><circle cx="16" cy="15.5" r="2.5"/><path d="M10.5 15.5h3"/></svg></span><span>Joined anonymously</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="feature feature--flip" id="status" aria-labelledby="status-title">
+  <div class="container feature-grid">
+    <div class="feature-copy">
+      <span class="eyebrow">Status, stickers &amp; voice</span>
+      <h2 id="status-title">Say what you feel.</h2>
+      <p class="lead">Voice messages with a real waveform, video notes, stickers made from your own photos and reactions to everything. And for what only matters today: status updates for 24 hours.</p>
+      <ul class="tick-list">
+        <li>Make your own stickers – MeshUp cuts out the subject right on your phone</li>
+        <li>Status with photos, videos and text, with an editor for drawing and captions, and as a collage</li>
+        <li>You decide who sees your status</li>
+      </ul>
+    </div>
+    <div class="stage stage--status">
+      <div class="stage-clip"><svg class="stage-mesh" viewBox="0 0 600 600" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false"><use href="#mesh"/></svg></div>
+      <div class="stage-phones">
+<!-- screen:status -->
+<figure class="device device--phone">
+  <img src="../assets/screens/android-status-dark-en.webp?v=1baab5161f" alt="MeshUp on Android: a contact's status update with photo and caption (dark theme)" width="1080" height="2340" decoding="async" loading="lazy">
+</figure>
+<!-- /screen:status -->
+      </div>
+      <div class="ui ui-voice p1" aria-hidden="true">
+        <span class="play"><svg class="i" viewBox="0 0 24 24"><path class="solid" d="M8 5.5v13l10.5-6.5z"/></svg></span>
+        <svg class="wave" viewBox="0 0 120 24" preserveAspectRatio="none"><rect class="p" x="0" y="9" width="3" height="6" rx="1.5"/><rect class="p" x="5" y="6" width="3" height="12" rx="1.5"/><rect class="p" x="10" y="3" width="3" height="18" rx="1.5"/><rect class="p" x="15" y="7" width="3" height="10" rx="1.5"/><rect class="p" x="20" y="1" width="3" height="22" rx="1.5"/><rect class="p" x="25" y="5" width="3" height="14" rx="1.5"/><rect class="p" x="30" y="8" width="3" height="8" rx="1.5"/><rect class="p" x="35" y="4" width="3" height="16" rx="1.5"/><rect class="p" x="40" y="9" width="3" height="6" rx="1.5"/><rect x="45" y="6" width="3" height="12" rx="1.5"/><rect x="50" y="2" width="3" height="20" rx="1.5"/><rect x="55" y="7" width="3" height="10" rx="1.5"/><rect x="60" y="10" width="3" height="4" rx="1.5"/><rect x="65" y="5" width="3" height="14" rx="1.5"/><rect x="70" y="3" width="3" height="18" rx="1.5"/><rect x="75" y="8" width="3" height="8" rx="1.5"/><rect x="80" y="6" width="3" height="12" rx="1.5"/><rect x="85" y="9" width="3" height="6" rx="1.5"/><rect x="90" y="4" width="3" height="16" rx="1.5"/><rect x="95" y="7" width="3" height="10" rx="1.5"/><rect x="100" y="10" width="3" height="4" rx="1.5"/><rect x="105" y="6" width="3" height="12" rx="1.5"/><rect x="110" y="9" width="3" height="6" rx="1.5"/><rect x="115" y="10" width="3" height="4" rx="1.5"/></svg>
+        <span class="dur">0:23</span>
+      </div>
+      <div class="ui ui-sticker p2" aria-hidden="true">🥨</div>
+      <div class="ui ui-rings p3 opt-hide" aria-hidden="true"><span class="ring"><span class="av">EC</span></span><span class="ring"><span class="av a3">OB</span></span><span class="ring seen"><span class="av a2">NT</span></span></div>
+      <div class="ui ui-pill p4" aria-hidden="true"><span class="ic"><svg class="i" viewBox="0 0 24 24"><path class="solid" d="M12 20s-7.5-4.6-7.5-10A4.3 4.3 0 0 1 12 7.4 4.3 4.3 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10z"/></svg></span><span>Emma liked your status</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="privacy" aria-labelledby="privacy-title">
+  <div class="container">
+    <div class="band-top">
+      <div>
+        <span class="eyebrow">Privacy</span>
+        <h2 id="privacy-title">Speak freely. <span class="accent">What isn’t collected can’t be lost.</span></h2>
+        <p class="lead">MeshUp is built so that as little as possible is known about you – and so that you control the little that is. Verify new contacts with their safety number or in person by QR code.</p>
+        <a class="more" href="privacy.html#app">Privacy policy for the app and mesh node <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+      </div>
+      <div class="stage stage--privacy">
+        <div class="stage-clip"><svg class="stage-mesh" viewBox="0 0 600 600" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false"><use href="#mesh"/></svg></div>
+        <div class="stage-phones">
+<!-- screen:security -->
+<figure class="device device--phone">
+  <img src="../assets/screens/android-security-dark-en.webp?v=f0f76d6633" alt="MeshUp on Android: safety number for verifying end-to-end encryption (dark theme)" width="1080" height="2340" decoding="async" loading="lazy">
+</figure>
+<!-- /screen:security -->
+        </div>
+        <div class="ui ui-safety p1" aria-hidden="true"><strong>Safety number</strong><span class="digits"><span>88354</span><span>29625</span><span>18001</span><span>24661</span><span>21517</span><span>71963</span><span>05667</span><span>78427</span></span><span class="ok"><svg class="i" viewBox="0 0 24 24"><path d="M12 3l7.5 3v5.5c0 4.6-3.2 8.3-7.5 9.5-4.3-1.2-7.5-4.9-7.5-9.5V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>Verified</span></div>
+        <div class="ui ui-pill p2" aria-hidden="true"><span class="ic"><svg class="i" viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="10" rx="2.2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg></span><span>Chat locked<small>opens with your fingerprint only</small></span></div>
+        <div class="ui ui-pill p3 opt-hide" aria-hidden="true"><span class="ic"><svg class="i" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/><path d="M3 3l18 18"/></svg></span><span>Last seen: Nobody</span></div>
+      </div>
+    </div>
+    <div class="privacy-cards">
+      <article class="card">
+        <span class="icon-tile"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/></svg></span>
+        <h3>No account, no number</h3>
+        <p>Your identity is a key pair on your phone. Contacts are added by QR code, NFC or invite link. You only link a phone number or email if you want to be found – the mesh node gets nothing but hashes, and your address book never leaves the device.</p>
+      </article>
+      <article class="card">
+        <span class="icon-tile"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg></span>
+        <h3>Chats only on your devices</h3>
+        <p>There’s no cloud with your history. Devices passing messages on keep only sealed envelopes and delete them as soon as they have arrived or expired.</p>
+      </article>
+      <article class="card">
+        <span class="icon-tile"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/></svg></span>
+        <h3>Link previews from the sender</h3>
+        <p>The sender fetches a page’s title and image and sends them along. Recipients never load the page themselves.</p>
+      </article>
+      <article class="card">
+        <span class="icon-tile"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="M20.5 15.5l-5-5-8 8.5"/></svg></span>
+        <h3>Photos without location</h3>
+        <p>Compressed photos only carry harmless camera data – never where they were taken, never serial numbers.</p>
+      </article>
+      <article class="card">
+        <span class="icon-tile"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></span>
+        <h3>You decide</h3>
+        <p>Online status, read receipts, typing indicator, who sees your profile photo and info, link previews and map tiles: all adjustable. Lock single chats with fingerprint or PIN; blocked contacts see nothing of you anymore.</p>
+      </article>
+      <article class="card">
+        <span class="icon-tile"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M6 6l12 12"/></svg></span>
+        <h3>No ads, no trackers</h3>
+        <p>MeshUp contains no ads and no analytics libraries. Update checks go to a fixed address without sending any identifiers.</p>
+      </article>
+    </div>
+    <aside class="honest" aria-labelledby="honest-title">
+      <h3 id="honest-title">To be honest</h3>
+      <p>MeshUp has limits too, and you should know them:</p>
+      <ul>
+        <li>A mesh node can see which keys are connected and who is watching whom. Push services see that a device is being woken – with Firebase, that includes Google. None of them see any content, and all of it can be switched off.</li>
+        <li>Map tiles come from OpenStreetMap; their servers see which area is being displayed.</li>
+        <li>Every message gets a fresh key, but there is no Double Ratchet: if a private key is stolen, recorded messages sent to it can be read.</li>
+        <li>Devices within direct radio range see your profile name while connecting.</li>
+      </ul>
+      <p><a href="https://git.3dns.eu/dom1nic/meshup/src/branch/main/docs/grenzen.md" hreflang="de">All limitations in the documentation (in German)</a> · <a href="privacy.html#app">Privacy policy for the app and mesh node</a></p>
+    </aside>
+  </div>
+</section>
+
+<section class="feature" id="on-the-go" aria-labelledby="on-the-go-title">
+  <div class="container feature-grid">
+    <div class="feature-copy">
+      <span class="eyebrow">On the go &amp; in an emergency</span>
+      <h2 id="on-the-go-title">Know where everyone is.</h2>
+      <p class="lead">Share your location or live location for 15 minutes, 1 or 8 hours. The live map shows everyone currently sharing with you – on OpenStreetMap, without Google.</p>
+      <ul class="tick-list">
+        <li><strong>Walkie-talkie:</strong> hold the button and speak – everyone reachable in the chat hears you instantly, even without internet</li>
+        <li><strong>Emergency alert (SOS):</strong> hold for three seconds and your location goes to your emergency contacts. Not a replacement for calling emergency services.</li>
+        <li>Walkie-talkie and SOS stay off until you switch them on</li>
+      </ul>
+    </div>
+    <div class="stage stage--safety">
+      <div class="stage-clip"><svg class="stage-mesh" viewBox="0 0 600 600" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false"><use href="#mesh"/></svg></div>
+      <div class="stage-phones">
+<!-- screen:location -->
+<figure class="device device--phone">
+  <img src="../assets/screens/android-location-dark-en.webp?v=a5377ff1b1" alt="MeshUp on Android: a contact's live location on an OpenStreetMap map (dark theme)" width="1080" height="2340" decoding="async" loading="lazy">
+</figure>
+<!-- /screen:location -->
+      </div>
+      <div class="ui ui-ptt p1" aria-hidden="true"><span class="btnr"><svg class="i" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg></span><span>Hold to talk<small>Walkie-talkie · Hiking Crew</small></span></div>
+      <div class="ui ui-pill sos p2" aria-hidden="true"><span class="ic"><svg class="i" viewBox="0 0 24 24"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/></svg></span><span>Emergency alert sent<small>location to 3 emergency contacts</small></span></div>
+      <div class="ui ui-pill p3 opt-hide" aria-hidden="true"><span class="ic"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8"/></svg></span><span>Live location<small>47 minutes left</small></span></div>
+    </div>
+  </div>
+</section>
+
+<section class="feature feature--wide" id="desktop" aria-labelledby="desktop-title">
+  <div class="container feature-grid">
+    <div class="feature-copy">
+      <span class="eyebrow">On your computer &amp; in the browser</span>
+      <h2 id="desktop-title">On the big screen, too.</h2>
+      <p class="lead">MeshUp Desktop for Linux, Windows and macOS – or right in your browser without installing anything. Pair it with your phone once via QR code, then chat, call and send files. Your chats stay on the phone.</p>
+      <ul class="tick-list">
+        <li>Write, reply, react, edit and forward</li>
+        <li>Send photos, videos and files by dragging or Ctrl+V</li>
+        <li>Voice and video calls, group calls, screen sharing</li>
+        <li>One account on several phones and tablets, too – each with its own key</li>
+      </ul>
+      <div class="feature-actions">
+        <!-- WEB-CLIENT -->
+        <a class="btn btn-primary" href="/web/" data-web-client>
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.6 3.6 5.4 3.6 8.5s-1.2 5.9-3.6 8.5c-2.4-2.6-3.6-5.4-3.6-8.5S9.6 6.1 12 3.5z"/></svg>
+          Open in browser
+        </a>
+        <!-- /WEB-CLIENT -->
+        <a class="btn btn-secondary" href="#download">Get the desktop app</a>
+      </div>
+    </div>
+    <div class="stage stage--desktop">
+      <div class="stage-clip"><svg class="stage-mesh" viewBox="0 0 600 600" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false"><use href="#mesh"/></svg></div>
+      <div class="stage-phones">
+<!-- screen:desktop-back -->
+<figure class="device device--desktop device--behind">
+  <div class="window-bar" aria-hidden="true"><img src="../favicon.svg" alt="" width="18" height="18"><span>MeshUp</span><span class="window-controls"><span></span><span></span><span></span></span></div>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../assets/screens/desktop-group-dark-en.webp?v=06843cf219" data-scheme="dark" width="2400" height="1500">
+    <img src="../assets/screens/desktop-group-light-en.webp?v=a2ef7e9825" alt="MeshUp on the computer: group chat with a poll and a contact card, next to the group info with its members (light theme)" width="2400" height="1500" decoding="async" loading="lazy">
+  </picture>
+</figure>
+<!-- /screen:desktop-back -->
 <!-- screen:desktop -->
 <figure class="device device--desktop">
   <div class="window-bar" aria-hidden="true"><img src="../favicon.svg" alt="" width="18" height="18"><span>MeshUp</span><span class="window-controls"><span></span><span></span><span></span></span></div>
@@ -453,102 +692,117 @@
   </picture>
 </figure>
 <!-- /screen:desktop -->
+<!-- screen:devices -->
+<figure class="device device--phone">
+  <img src="../assets/screens/android-devices-dark-en.webp?v=1f3efdb777" alt="MeshUp on Android: linked devices – MeshUp on the computer is connected directly to the phone (dark theme)" width="1080" height="2340" decoding="async" loading="lazy">
+</figure>
+<!-- /screen:devices -->
+      </div>
+      <div class="ui ui-pill p1" aria-hidden="true"><span class="ic"><svg class="i" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="14" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="3.5" y="14" width="6.5" height="6.5" rx="1"/><path d="M14 14h2.5v2.5H14zM18 18h2.5v2.5H18zM14 19.5h1.5M19.5 14v1.5"/></svg></span><span>Paired via QR code<small>connected straight to your phone</small></span></div>
+      <div class="ui ui-pill p2" aria-hidden="true"><span class="ic"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.6 3.6 5.4 3.6 8.5s-1.2 5.9-3.6 8.5c-2.4-2.6-3.6-5.4-3.6-8.5S9.6 6.1 12 3.5z"/></svg></span><span>In the browser, too<small>meshup.3xd.eu/web – nothing to install</small></span></div>
+    </div>
   </div>
 </section>
 
-<!-- screen:gallery -->
-<section class="section" id="screens" aria-labelledby="screens-title">
+<section class="section section-soft" id="features" aria-labelledby="features-title">
   <div class="container">
-    <div class="section-head">
-      <span class="eyebrow">A closer look</span>
-      <h2 id="screens-title">What MeshUp looks like</h2>
-      <p class="lead">A few screens from the app – swipe or scroll for more.</p>
+    <div class="section-head center">
+      <span class="eyebrow">All features</span>
+      <h2 id="features-title">Everything included. At a glance.</h2>
+      <p class="lead">MeshUp feels familiar – except that everything happens directly between your devices.</p>
     </div>
-    <section class="gallery-scroll" aria-label="Screenshots" tabindex="0">
-      <ul class="gallery">
-        <li>
-          <figure>
-            <figure class="device device--phone">
-              <picture>
-                <source media="(prefers-color-scheme: dark)" srcset="../assets/screens/android-group-dark-en.webp?v=9914d67653" data-scheme="dark" width="1080" height="2340">
-                <img src="../assets/screens/android-group-light-en.webp?v=7abcbacfe9" alt="MeshUp on Android: group chat with a poll, a shared contact card and reactions (light theme)" width="1080" height="2340" decoding="async" loading="lazy">
-              </picture>
-            </figure>
-            <figcaption><strong>Groups</strong>With admins, invite links and anonymous joining.</figcaption>
-          </figure>
-        </li>
-        <li>
-          <figure>
-            <figure class="device device--phone">
-              <img src="../assets/screens/android-status-dark-en.webp?v=1baab5161f" alt="MeshUp on Android: a contact's status update with photo and caption (dark theme)" width="1080" height="2340" decoding="async" loading="lazy">
-            </figure>
-            <figcaption><strong>Status</strong>Photos, videos and text for 24 hours.</figcaption>
-          </figure>
-        </li>
-        <li>
-          <figure>
-            <figure class="device device--phone">
-              <img src="../assets/screens/android-call-dark-en.webp?v=550a254315" alt="MeshUp on Android: end-to-end encrypted video call directly between devices (dark theme)" width="1080" height="2340" decoding="async" loading="lazy">
-            </figure>
-            <figcaption><strong>Calls</strong>Voice and video straight between devices.</figcaption>
-          </figure>
-        </li>
-        <li>
-          <figure>
-            <figure class="device device--phone">
-              <img src="../assets/screens/android-offline-dark-en.webp?v=122fd90b96" alt="MeshUp on Android: message info shows how it reached each recipient – via Bluetooth, Wi-Fi or relayed by other devices, without any server (dark theme)" width="1080" height="2340" decoding="async" loading="lazy">
-            </figure>
-            <figcaption><strong>No internet needed</strong>Nearby devices over Wi-Fi and Bluetooth.</figcaption>
-          </figure>
-        </li>
-        <li>
-          <figure>
-            <figure class="device device--phone">
-              <img src="../assets/screens/android-location-dark-en.webp?v=a5377ff1b1" alt="MeshUp on Android: a contact's live location on an OpenStreetMap map (dark theme)" width="1080" height="2340" decoding="async" loading="lazy">
-            </figure>
-            <figcaption><strong>Live location</strong>Everyone sharing with you on one map.</figcaption>
-          </figure>
-        </li>
-        <li>
-          <figure>
-            <figure class="device device--phone">
-              <img src="../assets/screens/android-security-dark-en.webp?v=f0f76d6633" alt="MeshUp on Android: safety number for verifying end-to-end encryption (dark theme)" width="1080" height="2340" decoding="async" loading="lazy">
-            </figure>
-            <figcaption><strong>Safety number</strong>Verify contacts by QR code or number.</figcaption>
-          </figure>
-        </li>
-        <li>
-          <figure>
-            <figure class="device device--phone">
-              <img src="../assets/screens/android-devices-dark-en.webp?v=1f3efdb777" alt="MeshUp on Android: linked devices – MeshUp on the computer is connected directly to the phone (dark theme)" width="1080" height="2340" decoding="async" loading="lazy">
-            </figure>
-            <figcaption><strong>Multiple devices</strong>One account on several phones.</figcaption>
-          </figure>
-        </li>
-        <li class="wide">
-          <figure>
-            <figure class="device device--desktop">
-              <div class="window-bar" aria-hidden="true"><img src="../favicon.svg" alt="" width="18" height="18"><span>MeshUp</span><span class="window-controls"><span></span><span></span><span></span></span></div>
-              <picture>
-                <source media="(prefers-color-scheme: dark)" srcset="../assets/screens/desktop-group-dark-en.webp?v=06843cf219" data-scheme="dark" width="2400" height="1500">
-                <img src="../assets/screens/desktop-group-light-en.webp?v=a2ef7e9825" alt="MeshUp on the computer: group chat with a poll and a contact card, next to the group info with its members (light theme)" width="2400" height="1500" decoding="async" loading="lazy">
-              </picture>
-            </figure>
-            <figcaption><strong>Groups on the desktop</strong>A group chat in the desktop client.</figcaption>
-          </figure>
-        </li>
-      </ul>
-    </section>
+    <div class="all-grid">
+      <article class="card">
+        <div class="card-head"><span class="icon-tile"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 11.5c0 4.1-3.8 7.5-8.5 7.5-1.2 0-2.3-.2-3.3-.6L4 20l1.2-3.6c-1.1-1.3-1.7-3-1.7-4.9C3.5 7.4 7.3 4 12 4s8.5 3.4 8.5 7.5z"/></svg></span><h3>Chatting</h3></div>
+        <ul>
+          <li>Replies, reactions, edit and delete for everyone</li>
+          <li>Mentions, text formatting and threads</li>
+          <li>Pinned and starred messages</li>
+          <li>Scheduled and disappearing messages</li>
+          <li>Link previews, share contacts and events</li>
+          <li>Search across all chats, wallpaper per chat, chat export</li>
+        </ul>
+      </article>
+      <article class="card">
+        <div class="card-head"><span class="icon-tile"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="M20.5 15.5l-5-5-8 8.5"/></svg></span><h3>Photos, videos &amp; voice</h3></div>
+        <ul>
+          <li>Voice messages with a real waveform, and video notes</li>
+          <li>Albums with up to 30 photos and videos, view once</li>
+          <li>Crop and rotate photos, trim videos</li>
+          <li>Your own stickers – subject cut out on your phone – and sticker packs</li>
+          <li>Play music in chats</li>
+          <li>Documents and videos up to 2&nbsp;GB, videos play while loading</li>
+        </ul>
+      </article>
+      <article class="card">
+        <div class="card-head"><span class="icon-tile"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6.5" width="12.5" height="11" rx="2.5"/><path d="M15.5 10.5l5-3v9l-5-3z"/></svg></span><h3>Calls</h3></div>
+        <ul>
+          <li>Voice and video calls, encrypted from device to device</li>
+          <li>Group calls with up to 8 people, up to 4 with video</li>
+          <li>Screen sharing, switch to video mid-call</li>
+          <li>Call waiting and hold, just like phone calls</li>
+          <li>Walkie-talkie: push-to-talk for the whole chat</li>
+        </ul>
+      </article>
+      <article class="card">
+        <div class="card-head"><span class="icon-tile"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19.5c.6-3 2.8-4.8 5.5-4.8s4.9 1.8 5.5 4.8"/><circle cx="16.8" cy="9.5" r="2.6"/><path d="M15.6 14.9c2.4-.3 4.4 1.2 4.9 4.1"/></svg></span><h3>Groups</h3></div>
+        <ul>
+          <li>Admins, moderation, group photo and banner</li>
+          <li>Invite links and QR codes</li>
+          <li>Join anonymously with a pseudonym for that group only</li>
+          <li>Polls with one or several answers</li>
+          <li>Broadcast lists for up to 256&nbsp;contacts</li>
+        </ul>
+      </article>
+      <article class="card">
+        <div class="card-head"><span class="icon-tile"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" stroke-dasharray="4.2 2.4"/><circle cx="12" cy="12" r="4.2"/></svg></span><h3>Status</h3></div>
+        <ul>
+          <li>Photos, videos and text for 24&nbsp;hours</li>
+          <li>Editor for drawing and captions, stickers, collages</li>
+          <li>Likes, views and replies</li>
+          <li>You decide who sees your status</li>
+        </ul>
+      </article>
+      <article class="card">
+        <div class="card-head"><span class="icon-tile"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/></svg></span><h3>On the go &amp; emergencies</h3></div>
+        <ul>
+          <li>Location and live location, also on request</li>
+          <li>Live map with everyone currently sharing (OpenStreetMap)</li>
+          <li>Emergency alert (SOS) to your emergency contacts – optionally to nearby devices too</li>
+          <li>No internet needed over Wi-Fi and Bluetooth</li>
+        </ul>
+      </article>
+      <article class="card">
+        <div class="card-head"><span class="icon-tile"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7.5 3v5.5c0 4.6-3.2 8.3-7.5 9.5-4.3-1.2-7.5-4.9-7.5-9.5V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg></span><h3>Security &amp; privacy</h3></div>
+        <ul>
+          <li>End-to-end encryption with the Noise protocol</li>
+          <li>Safety numbers and QR codes for verification</li>
+          <li>Chat lock, optionally hidden behind a secret code</li>
+          <li>App lock with fingerprint or PIN</li>
+          <li>Blocking, adjustable online status and read receipts</li>
+        </ul>
+      </article>
+      <article class="card">
+        <div class="card-head"><span class="icon-tile"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="9" height="15" rx="2"/><rect x="13.5" y="3" width="7" height="12" rx="1.8"/><path d="M7 17h2M16 12.5h1"/></svg></span><h3>Devices &amp; everyday use</h3></div>
+        <ul>
+          <li>One account on several phones and tablets</li>
+          <li>Desktop for Linux, Windows and macOS, web version in the browser</li>
+          <li>Encrypted backup, manual or automatic</li>
+          <li>Storage management, widgets, Direct Share and app shortcuts</li>
+          <li>Push without Google via UnifiedPush, in-app updates</li>
+          <li>Portrait and landscape, English and German</li>
+        </ul>
+      </article>
+    </div>
   </div>
 </section>
-<!-- /screen:gallery -->
 
 <section class="section" id="how-it-works" aria-labelledby="how-title">
   <div class="container">
     <div class="section-head center">
       <span class="eyebrow">How it works</span>
-      <h2 id="how-title">Three ways a message gets through</h2>
-      <p class="lead">MeshUp automatically takes whichever route is available. On every one of them, the message stays end-to-end encrypted.</p>
+      <h2 id="how-title">Three ways a message gets through.</h2>
+      <p class="lead">MeshUp automatically takes whichever route is available. On every one of them the message stays end-to-end encrypted.</p>
     </div>
     <div class="how-grid">
       <figure class="how-card card">
@@ -631,12 +885,14 @@
         </figcaption>
       </figure>
     </div>
-
     <div class="note">
       <span class="icon-tile"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15zM10 21h4"/></svg></span>
-      <p><strong>What about the battery?</strong> In the background MeshUp sleeps. Anyone writing to a sleeping contact sends a wake-up call to their push address – with no content and no sender. The device connects briefly and fetches everything directly. Without push, a foreground service keeps the connection open.</p>
+      <p><strong>What about the battery?</strong> In the background MeshUp sleeps. Anyone writing to a sleeping contact sends a wake-up call to their push address – with no content and no sender – via UnifiedPush, for example with ntfy, or optionally via Firebase. The device connects briefly and fetches everything directly. Without push, a foreground service keeps the connection open.</p>
     </div>
-
+    <div class="note">
+      <span class="icon-tile"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.8"/><circle cx="4.5" cy="6" r="1.8"/><circle cx="19.5" cy="6" r="1.8"/><circle cx="4.5" cy="18" r="1.8"/><circle cx="19.5" cy="18" r="1.8"/><path d="M6 7.2l3.7 3M18 7.2l-3.7 3M6 16.8l3.7-3M18 16.8l-3.7-3"/></svg></span>
+      <p><strong>Your own mesh node?</strong> The app comes set up with <code>mesh-node1.3xd.eu</code>. If you like, run your own (Node.js, no dependencies) and add it in the app – or use fixed addresses over VPN, Tailscale or WireGuard.</p>
+    </div>
     <details class="details-box">
       <summary>Under the hood</summary>
       <dl class="spec">
@@ -650,55 +906,6 @@
         <dt>Tested</dt><dd>The Noise implementation is checked against the official cacophony test vectors</dd>
       </dl>
     </details>
-  </div>
-</section>
-
-<section class="section section-soft" id="privacy" aria-labelledby="privacy-title">
-  <div class="container">
-    <div class="section-head">
-      <span class="eyebrow">Privacy</span>
-      <h2 id="privacy-title">What isn’t collected can’t be lost</h2>
-      <p class="lead">MeshUp is built so that as little as possible is known about you – and so that you control the little that is.</p>
-    </div>
-    <div class="privacy-grid">
-      <div class="privacy-list">
-        <article class="card">
-          <h3>No account, no number</h3>
-          <p>Your identity is a key pair on your phone. You only link a phone number or email if you want to be found – the mesh node gets nothing but hashes, and your address book never leaves the device.</p>
-        </article>
-        <article class="card">
-          <h3>Chats only on your devices</h3>
-          <p>There’s no cloud with your history. Devices passing messages on keep only sealed envelopes and delete them as soon as they have arrived or expired.</p>
-        </article>
-        <article class="card">
-          <h3>Link previews from the sender</h3>
-          <p>The sender fetches a page’s title and image and sends them along. Recipients never load the page themselves.</p>
-        </article>
-        <article class="card">
-          <h3>Photos without location</h3>
-          <p>Compressed photos only carry harmless camera data – never where they were taken, never serial numbers.</p>
-        </article>
-        <article class="card">
-          <h3>You decide</h3>
-          <p>Online status, read receipts, typing indicator, who sees your profile photo and info, link previews and map tiles: all adjustable. Plus an app lock with fingerprint or PIN.</p>
-        </article>
-        <article class="card">
-          <h3>No ads, no trackers</h3>
-          <p>MeshUp contains no ads and no analytics libraries. Update checks go to a fixed address without sending any identifiers.</p>
-        </article>
-      </div>
-      <aside class="honest" aria-labelledby="honest-title">
-        <h3 id="honest-title">To be honest</h3>
-        <p>MeshUp has limits too, and you should know them:</p>
-        <ul>
-          <li>A mesh node can see which keys are connected and who is watching whom. Push services see that a device is being woken – with Firebase, that includes Google. None of them see any content, and all of it can be switched off.</li>
-          <li>Map tiles come from OpenStreetMap; their servers see which area is being displayed.</li>
-          <li>Every message gets a fresh key, but there is no Double Ratchet: if a private key is stolen, recorded messages sent to it can be read.</li>
-          <li>Devices within direct radio range see your profile name while connecting.</li>
-        </ul>
-        <p><a href="https://git.3dns.eu/dom1nic/meshup/src/branch/main/docs/grenzen.md" hreflang="de">All limitations in the documentation (in German)</a> · <a href="privacy.html#app">Privacy policy for the app and mesh node</a></p>
-      </aside>
-    </div>
   </div>
 </section>
 
@@ -834,6 +1041,13 @@
         </div>
       </details>
       <details>
+        <summary>What happens if my phone rings during a MeshUp call?</summary>
+        <div>
+          <p>MeshUp registers its calls with Android – just like a regular phone call. So an incoming call doesn’t simply ring over yours; you hear a call-waiting tone instead. If you answer, MeshUp puts your call on hold, and the other side sees that they’re on hold.</p>
+          <p>Once the phone call is over, tap “Resume” in MeshUp. This works without Google services.</p>
+        </div>
+      </details>
+      <details>
         <summary>Is there MeshUp for iPhone or Mac?</summary>
         <div>
           <p>Not for iPhone. MeshUp is available for Android 10 and later, and as a desktop client for Linux, Windows and macOS (Apple Silicon and Intel) – on a Mac it pairs with your Android phone like on any computer.</p>
@@ -870,26 +1084,80 @@
 
 </main>
 
-<footer class="site-footer">
-  <div class="container footer-grid">
-    <div>
-      <a class="brand" href="./">
-        <img src="../favicon.svg" alt="" width="34" height="34">
-        <span>MeshUp</span>
-      </a>
-      <p>Server-free peer-to-peer messenger for Android, Linux, Windows and macOS. This site sets no cookies and loads nothing from third-party servers.</p>
-      <p>Open source under the <a href="https://www.gnu.org/licenses/agpl-3.0.html">GNU Affero General Public License 3.0</a>.</p>
+<footer class="site-footer site-footer--big">
+  <div class="container">
+    <div class="footer-cta">
+      <div>
+        <h2>Ready? <span class="accent">Give MeshUp a try.</span></h2>
+        <p>Free, no account and set up in a few steps: enter a name, allow “Nearby devices” – and off you go.</p>
+      </div>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-nightly.apk">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19.5h14"/></svg>
+          Get it for Android
+        </a>
+        <!-- WEB-CLIENT -->
+        <a class="btn btn-outline" href="/web/" data-web-client>Open in browser</a>
+        <!-- /WEB-CLIENT -->
+      </div>
     </div>
-    <nav aria-label="Footer">
-      <ul class="footer-links">
-        <li><a href="imprint.html">Legal notice</a></li>
-        <li><a href="privacy.html">Privacy policy</a></li>
-        <li><a href="https://git.3dns.eu/dom1nic/meshup">Source code</a></li>
-        <li><a href="https://git.3dns.eu/dom1nic/meshup/releases">Releases</a></li>
-        <li><a href="https://mesh-node1.3xd.eu/stats?lang=en">Mesh node statistics</a></li>
-        <li><a href="../" hreflang="de" lang="de">Deutsch</a></li>
-      </ul>
-    </nav>
+    <div class="footer-cols">
+      <div class="footer-about">
+        <a class="brand" href="./">
+          <img src="../favicon.svg" alt="" width="34" height="34">
+          <span>MeshUp</span>
+        </a>
+        <p>Server-free peer-to-peer messenger for Android, Linux, Windows, macOS and the browser. This site sets no cookies and loads nothing from third-party servers.</p>
+        <p>Open source under the <a href="https://www.gnu.org/licenses/agpl-3.0.html">GNU Affero General Public License 3.0</a>.</p>
+      </div>
+      <nav aria-labelledby="fc-1">
+        <h3 id="fc-1">What MeshUp does</h3>
+        <ul>
+          <li><a href="#offline">No internet needed</a></li>
+          <li><a href="#calls">Calls</a></li>
+          <li><a href="#groups">Groups</a></li>
+          <li><a href="#status">Status &amp; stickers</a></li>
+          <li><a href="#on-the-go">Location &amp; SOS</a></li>
+          <li><a href="#features">All features</a></li>
+        </ul>
+      </nav>
+      <nav aria-labelledby="fc-2">
+        <h3 id="fc-2">Download</h3>
+        <ul>
+          <li><a href="https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-nightly.apk">Android</a></li>
+          <li><a href="https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-x86_64.AppImage">Linux</a></li>
+          <li><a href="https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-setup.exe">Windows</a></li>
+          <li><a href="#download">macOS</a></li>
+          <!-- WEB-CLIENT -->
+          <li data-web-client><a href="/web/">In the browser</a></li>
+          <!-- /WEB-CLIENT -->
+        </ul>
+      </nav>
+      <nav aria-labelledby="fc-3">
+        <h3 id="fc-3">Learn more</h3>
+        <ul>
+          <li><a href="#how-it-works">How it works</a></li>
+          <li><a href="#privacy">Privacy</a></li>
+          <li><a href="#faq">FAQ</a></li>
+          <li><a href="https://git.3dns.eu/dom1nic/meshup/src/branch/main/docs/funktionen.md" hreflang="de">Documentation (German)</a></li>
+          <li><a href="https://mesh-node1.3xd.eu/stats?lang=en">Mesh node statistics</a></li>
+        </ul>
+      </nav>
+      <nav aria-labelledby="fc-4">
+        <h3 id="fc-4">Project</h3>
+        <ul>
+          <li><a href="https://git.3dns.eu/dom1nic/meshup">Source code</a></li>
+          <li><a href="https://git.3dns.eu/dom1nic/meshup/releases">Releases</a></li>
+          <li><a href="imprint.html">Legal notice</a></li>
+          <li><a href="privacy.html">Privacy policy</a></li>
+          <li><a href="../" hreflang="de" lang="de">Deutsch</a></li>
+        </ul>
+      </nav>
+    </div>
+    <div class="footer-bottom">
+      <span>MeshUp · open source (AGPL-3.0)</span>
+      <span><a href="imprint.html">Legal notice</a> · <a href="privacy.html">Privacy policy</a></span>
+    </div>
   </div>
 </footer>
 </body>

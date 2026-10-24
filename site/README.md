@@ -7,8 +7,9 @@ ohne Abhängigkeiten auf dem Host `messenger`, TLS macht Caddy auf dem Router.
 
 ```
 site/
-  index.html, en/index.html          Startseiten (Hero, Versprechen, Funktionen, Desktop, Einblicke,
-                                     So funktioniert's, Datenschutz, Download, FAQ)
+  index.html, en/index.html          Startseiten (Hero, Versprechen, Laufband, Ohne Internet, Anrufe, Gruppen,
+                                     Status, Datenschutz-Band, Unterwegs, Computer, Alle Funktionen,
+                                     So funktioniert's, Download, FAQ, große Fußzeile)
   impressum.html, datenschutz.html   Rechtstexte (Website, App, Desktop, Mesh-Node – siehe unten)
   en/imprint.html, en/privacy.html   englische Fassung der Rechtstexte
   404.html                           eigene Fehlerseite (absolute Pfade)
@@ -68,13 +69,26 @@ env -u ELECTRON_RUN_AS_NODE desktop/node_modules/.bin/electron site/tools/render
 
 `build.mjs` schreibt je Platz ein `<picture>` (hell als `<img>`, dunkel als `<source>` mit
 `prefers-color-scheme`; der Schalter setzt deren `media`), mit Breite/Höhe aus screens.json oder dem
-WebP-Kopf. Die englische Seite nimmt `-en`, wenn vorhanden, sonst `-de`. Fehlt eine Szene, springt die
-nächste ein; die Galerie „Einblicke“ zeigt die optionalen Szenen und verschwindet, wenn keine da ist.
+WebP-Kopf. Die englische Seite nimmt `-en`, wenn vorhanden, sonst `-de`. Plätze (`SLOTS` in `build.mjs`): Hero
+`hero-front` (chats) und `hero-back` (chat), je Abschnitt ein Handy – `offline`, `call`, `group`, `status`,
+`security`, `location`, `devices` – sowie `desktop` (chat) und dahinter `desktop-back` (group). Fehlt eine Szene,
+springt im Hero die nächste ein; in den Abschnitten bleibt die Bühne dann ohne Handy. Eine Galerie für übrige Szenen
+(`<!-- screen:gallery -->`) ist optional, die Startseiten haben keine mehr.
 Ohne jedes Bild geht das Skript von den Pflichtbildern aus. Außerdem setzt es `?v=<Prüfsumme>` an CSS,
 JS und Bilder (der Server liefert solche Adressen ein Jahr unveränderlich aus), das Inline-Skript fürs
 Design (`THEME_INIT` in `server.js`, sein Hash steht in der CSP), die Bildschirmfotos im JSON-LD und
 das FAQPage-JSON-LD aus der sichtbaren FAQ. Nach Änderungen an CSS, JS oder FAQ also ebenfalls einmal
 `build.mjs` ausführen und das Ergebnis committen; `install.sh` macht es vor dem Hochladen sowieso.
+
+**Aufbau der Startseite** (Vorbild: die Gliederung großer Messenger-Seiten, Farben und Formen wie in der App): große
+Überschriften, abwechselnde Abschnitte mit einer „Bühne“ (`.stage`: Fläche mit Netz-Grafik aus `<symbol id="mesh">`,
+darin das Handy aus dem Platz) und schwebenden Ausschnitten der Oberfläche (`.ui-*`: Sprechblasen, Reaktionen,
+eingehender Anruf, Umfrage, Sprachnachricht, Sicherheitsnummer, Funkgerät …). Die Ausschnitte sind reines HTML/CSS mit
+den Farben der App, folgen hell/dunkel, sind `aria-hidden` (Schmuck zum Bild daneben) und nennen die Demo-Personen der
+Bildschirmfotos (de: Lena, Jonas …, en: Emma, Noah …). Schmal rücken sie nach innen, `.opt-hide` entfällt unter 560 px.
+Das Laufband wiederholt seine Einträge für die Endlosschleife (`aria-hidden`); bei „Bewegung reduzieren“ steht es und
+bricht um. Datenschutz-Band und Fußzeile sind in beiden Designs dunkel. Funktionen, die bewusst nicht beworben werden
+(Bridges/andere Netze), stehen nicht auf der Startseite.
 
 `render-og.cjs` zeigt die Bildschirmfotos `android-chats`/`android-chat` (dark) im Handyrahmen des
 Teilen-Bilds, ohne sie gezeichnete Beispiel-Chats; das Bild bleibt unter 300 KB (sonst ImageMagick).

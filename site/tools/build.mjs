@@ -15,7 +15,8 @@
 // In den Seiten stehen Platzhalter <!-- screen:NAME --> … <!-- /screen:NAME -->; dazwischen
 // schreibt das Skript das passende <picture> (hell als <img>, dunkel als <source> mit
 // prefers-color-scheme). Die englische Seite nimmt -en, wenn vorhanden, sonst -de. Fehlt eine Szene,
-// springt die nächste aus der Liste ein, sonst bleibt der Platz leer (die Galerie verschwindet ganz).
+// springt die nächste aus der Liste ein, sonst bleibt der Platz leer. Eine Galerie für übrige Szenen
+// (<!-- screen:gallery -->) ist optional; ohne Platzhalter entfällt sie.
 // Ohne irgendein Bild unter assets/screens/ geht das Skript von den Pflichtbildern aus
 // (android chats/chat und desktop chat, hell+dunkel, de) – so bleibt die Seite auch vor dem
 // Zusammenführen mit den echten Bildern vollständig.
@@ -48,10 +49,20 @@ const OTHER_PAGES = ['impressum.html', 'datenschutz.html', 'en/imprint.html', 'e
 const NAME_RE = /^(android|desktop)-([a-z0-9]+)-(dark|light)-(de|en)\.webp$/;
 
 // Plätze in der Reihenfolge, in der sie Szenen bekommen (bereits vergebene Szenen springen nicht doppelt ein).
+// Die Startseite hat je Abschnitt eine „Bühne“ mit einem Platz; fehlt dessen Szene, bleibt die Bühne ohne Handy
+// (die schwebenden Oberflächen-Ausschnitte stehen dann allein). desktop-back liegt halb verdeckt hinter desktop.
 const SLOTS = [
   { name: 'hero-front', device: 'android', scenes: ['chats', 'chat'], cls: 'device--front', eager: true, priority: true },
-  { name: 'hero-back', device: 'android', scenes: ['chat', 'group', 'status', 'call'], cls: 'device--back', eager: true },
+  { name: 'hero-back', device: 'android', scenes: ['chat', 'group'], cls: 'device--back', eager: true },
+  { name: 'offline', device: 'android', scenes: ['offline'] },
+  { name: 'call', device: 'android', scenes: ['call'] },
+  { name: 'group', device: 'android', scenes: ['group'] },
+  { name: 'status', device: 'android', scenes: ['status'] },
+  { name: 'security', device: 'android', scenes: ['security'] },
+  { name: 'location', device: 'android', scenes: ['location'] },
   { name: 'desktop', device: 'desktop', scenes: ['chat', 'group'] },
+  { name: 'desktop-back', device: 'desktop', scenes: ['group'], cls: 'device--behind' },
+  { name: 'devices', device: 'android', scenes: ['devices'] },
 ];
 
 // Galerie: optionale Szenen mit Bildunterschrift (von Hand formuliert) und Ersatz-Alt-Text.
@@ -365,8 +376,14 @@ function buildPage(page, screens) {
     const v = variants(screens, device, scene, page.lang);
     if (v) items.push({ device, scene, v, text });
   }
-  report.push(`Galerie=${items.length ? items.map((i) => `${i.device}-${i.scene}`).join(',') : '–'}`);
-  html = replaceSlot(html, 'gallery', galleryHtml(items, page.lang, page.prefix), page.file);
+  // Galerie für übrige Szenen nur, wenn die Seite einen Platz dafür hat (die Startseite zeigt alle in Abschnitten).
+  if (html.includes('<!-- screen:gallery -->')) {
+    report.push(`Galerie=${items.length ? items.map((i) => `${i.device}-${i.scene}`).join(',') : '–'}`);
+    html = replaceSlot(html, 'gallery', galleryHtml(items, page.lang, page.prefix), page.file);
+  } else {
+    if (items.length) report.push(`ungenutzt=${items.map((i) => `${i.device}-${i.scene}`).join(',')}`);
+    items.length = 0;
+  }
 
   // Bildschirmfotos im JSON-LD: die verwendeten, je Szene das helle (sonst das dunkle).
   const shots = [];
