@@ -649,10 +649,10 @@ class MediaCache {
  * Sticker (Stufe 35): „media“ mit sticker: true (das Medium einer Nachricht) und „stickerMedia“ mit der SHA-256 des Stickers
  * (sticker), auch als Standbild (still).
  */
-const CACHEABLE = new Set(['media', 'avatar', 'storyMedia', 'stickerMedia']);
+const CACHEABLE = new Set(['media', 'avatar', 'storyMedia', 'stickerMedia', 'customEmoji']);
 /** Nur diese Angaben (keine Kartenausschnitte: die hängen an Position und Einstellungen des Handys). */
-const CACHEABLE_PARAMS = new Set(['message', 'thumb', 'link', 'cover', 'preview', 'avatarId', 'story', 'sticker', 'still']);
-/** Kennung eines Stickers auf dem Handy: SHA-256 seines Inhalts – nie für einen anderen. */
+const CACHEABLE_PARAMS = new Set(['message', 'thumb', 'link', 'cover', 'preview', 'avatarId', 'story', 'sticker', 'still', 'emoji']);
+/** Kennung eines Stickers bzw. eines eigenen Emojis eines Netzes (Stufe 41) auf dem Handy: SHA-256 seines Inhalts – nie für einen anderen. */
 const STICKER_ID = /^[0-9a-f]{64}$/i;
 /**
  * Profilbilder nur, wenn ihre Kennung (Dateiname auf dem Handy) nie für einen anderen Inhalt stehen kann: mit Prüfsumme
@@ -693,6 +693,7 @@ class CachedRequests {
     if (!Object.keys(clean).length) return null;
     if (t === 'avatar' && !STABLE_AVATAR.test(String(clean.avatarId || ''))) return null;
     if (t === 'stickerMedia' && !STICKER_ID.test(String(clean.sticker || ''))) return null;
+    if (t === 'customEmoji' && !STICKER_ID.test(String(clean.emoji || ''))) return null;
     return { cached: t, scope: String(this.scope() || ''), ...clean };
   }
 

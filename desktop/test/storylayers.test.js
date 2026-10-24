@@ -12,7 +12,7 @@ const C = require('../src/renderer/phonecompat');
 const mono = (s, px = 20) => L.graphemes(s).length * px * 0.5;
 
 test('Stufe 40: Status-Editor erst ab dieser Stufe des Handys', () => {
-  assert.equal(C.API_LEVEL, 40);
+  assert.ok(C.API_LEVEL >= 40);
   assert.equal(C.FEATURE_LEVEL.storyEditor, 40);
   assert.ok(!C.supports(39, 'storyEditor'), 'ältere Handys überlesen overlays – Werkzeuge gesperrt');
   assert.ok(C.supports(40, 'storyEditor'));

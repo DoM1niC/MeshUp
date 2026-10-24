@@ -6,7 +6,7 @@
    MeshNotify, MeshMotion, pollEnded, pollStatus, schedulePollRender, locreqState, locreqUntil, scheduleLocreqRender, locreqConfirm,
    MeshEmoticons, chatRowMenuButton, onChatRowContextMenu, onChatRowMenuKey, MeshImageFile, callDuration, MeshNetCaps,
    videoNoteEl, sweepVideoNotes, MeshVideoNoteState, MeshMentions, attachMentionSuggest, setFieldMentions, fieldMentions, openMention, openSenderInfo, MeshAudioDevices,
-   MeshMediaLoad, MeshLocalCap, MeshSessionPush, MeshPartial, MeshDelivery, isSticker, stickerEl, stickerPreview, stickersChanged, stickerPackEl,
+   MeshMediaLoad, MeshLocalCap, MeshSessionPush, MeshPartial, MeshDelivery, MeshCustomEmoji, isSticker, stickerEl, stickerPreview, stickersChanged, stickerPackEl,
    MeshThreads, threadActionFor, threadParams, threadRootNow, threadHeadEl, updateThreadHead, threadSummaryRow, threadSepEl, threadReplyCount,
    leaveThread, closeThread, loadThread, loadMoreThread, openThread, onThreadMessagesEvent, onMainMessagesInThread, markThreadRead,
    scheduleThreadList, refreshThreadBadge, threadListNow, threadsSupported, storyRingOf, storyKeyOf, storyAvatar, refreshStoryRings, loadStories */
@@ -1766,15 +1766,64 @@ function textWithLinks(text) {
 
 /**
  * Text einer Nachricht in der Blase samt Erwähnungen (Stufe 21, mentions.js): mit dem Namen, unter dem man die Person
- * kennt (name vom Handy), hervorgehoben – meine bzw. „@alle“ stärker –, antippbar, wenn das Handy es erlaubt (open).
+ * kennt (name vom Handy), hervorgehoben – meine bzw. „@alle“ stärker –, antippbar, wenn das Handy es erlaubt (open). Dazu
+ * eigene Emoji der Netze als Bild in Zeilenhöhe (Stufe 41, customemoji.js).
  */
 function messageTextNodes(m, text) {
   const raw = text || '';
-  if (!m?.mentions?.length || raw !== (m.text || '')) return textWithLinks(raw);
+  const own = raw === (m?.text || '');
+  const emojis = own ? MeshCustomEmoji.clean(m?.emojis, raw) : [];
+  if (!m?.mentions?.length || !own) {
+    return emojis.length ? MeshTextFormat.render(raw, { links: MeshLinks.findLinks, emojis, emojiImage: fillCustomEmoji }) : textWithLinks(raw);
+  }
   const byStart = new Map(m.mentions.map((x) => [x.start, x]));
   const spans = MeshMentions.clean(m.mentions, raw).map((x) => ({ ...byStart.get(x.start), ...x }));
   const shown = MeshMentions.display(raw, spans, (id) => spans.find((x) => x.id === id)?.name ?? null);
-  return MeshTextFormat.render(shown.text, { links: MeshLinks.findLinks, mentions: shown.mentions });
+  const moved = MeshCustomEmoji.clean(MeshCustomEmoji.shift(emojis, spans, shown.mentions), shown.text);
+  return MeshTextFormat.render(shown.text, { links: MeshLinks.findLinks, mentions: shown.mentions, emojis: moved, emojiImage: fillCustomEmoji });
+}
+
+/** Eigene Emoji, deren Bild zuletzt nicht kam: id → Zeitpunkt (erst nach CUSTOM_EMOJI_RETRY_MS wieder fragen). */
+const customEmojiFailed = new Map();
+const CUSTOM_EMOJI_RETRY_MS = 30000;
+
+/**
+ * Bild eines eigenen Emojis (Stufe 41) in img (aus textformat.js bzw. customEmojiEl): Platz in Zeilenhöhe gleich, das Bild aus
+ * dem Speicher sofort, sonst sobald es zu sehen ist – am Computer nach Inhalt auf der Platte gemerkt (main/files.js). Kommt
+ * es nicht, steht wieder der Kurzname da.
+ */
+function fillCustomEmoji(img, e) {
+  if (e.w > 0 && e.h > 0) img.style.width = `${MeshCustomEmoji.widthEm(e)}em`;
+  const key = `ce:${e.id}`;
+  const fail = () => {
+    customEmojiFailed.set(e.id, Date.now());
+    img.replaceWith(document.createTextNode(img.alt));
+  };
+  const ready = cachedUrl(key);
+  if (ready) {
+    setImageSource(img, ready);
+    return;
+  }
+  if (Date.now() - (customEmojiFailed.get(e.id) || 0) < CUSTOM_EMOJI_RETRY_MS) {
+    // Gerade erst gescheitert: gleich den Kurznamen (sobald das Bild im Text steht).
+    queueMicrotask(fail);
+    return;
+  }
+  MeshMediaLoad.whenVisible(img, () => {
+    cachedMedia(key, () => fetchMedia(MeshCustomEmoji.REQUEST, { emoji: e.id }), { urgent: false }).then((url) => setImageSource(img, url), fail);
+  });
+}
+
+/** Eigenes Emoji als Bild für sich (Reaktionen): alt und title = Kurzname. */
+function customEmojiEl(name, id) {
+  const img = h('img', { class: 'custom-emoji', alt: name, title: name, 'data-emoji': id });
+  fillCustomEmoji(img, { id, name });
+  return img;
+}
+
+/** Eine Reaktion: eigenes Emoji eines Netzes als Bild (image, Stufe 41), sonst das Emoji. */
+function reactionGlyph(r) {
+  return MeshCustomEmoji.isId(r?.image) ? customEmojiEl(r.emoji, r.image) : r?.emoji || '';
 }
 
 /** Formatiert wird wie in der App nur Text und Bildunterschriften – keine Dateinamen, Systemtexte o. Ä. */
@@ -2473,7 +2522,9 @@ function reactionsEl(m) {
   if (!m.reactions?.length) return null;
   const total = m.reactions.reduce((n, r) => n + r.count, 0);
   const top = [...m.reactions].sort((a, b) => b.count - a.count).slice(0, 3);
-  const el = h('div', { class: 'reactions', title: t('reactions') }, top.map((r) => r.emoji).join(''), total > 1 ? h('span', { class: 'count' }, String(total)) : null);
+  // Eigene Emoji der Netze (Stufe 41) als Bild, sonst wie bisher als Text.
+  const glyphs = top.some((r) => MeshCustomEmoji.isId(r.image)) ? top.map(reactionGlyph) : top.map((r) => r.emoji).join('');
+  const el = h('div', { class: 'reactions', title: t('reactions') }, glyphs, total > 1 ? h('span', { class: 'count' }, String(total)) : null);
   el.onclick = (e) => {
     e.stopPropagation();
     openReactions(m, el);
@@ -2706,10 +2757,18 @@ function callEl(m) {
   return h('div', { class: c?.missed ? 'call missed' : 'call' }, icon('call'), text);
 }
 
+/** Inhalt der großen Anzeige: der Text ohne Leerraum außen, eigene Emoji der Netze (Stufe 41) als Bild. */
+function bigEmojiNodes(m) {
+  const emojis = MeshCustomEmoji.clean(m.emojis, m.text);
+  if (!emojis.length) return m.text.trim();
+  const lead = m.text.length - m.text.trimStart().length;
+  return MeshTextFormat.render(m.text.trim(), { emojis: emojis.map((e) => ({ ...e, start: e.start - lead })), emojiImage: fillCustomEmoji });
+}
+
 function bigEmojiEl(m, count, showSender) {
   const col = h('div', { class: 'emoji-col', style: { position: 'relative' } });
   if (showSender) col.append(senderEl(m));
-  col.append(h('div', { class: `big-emoji n${count}` }, m.text.trim()));
+  col.append(h('div', { class: `big-emoji n${count}` }, bigEmojiNodes(m)));
   col.append(h('span', { class: 'emoji-meta' }, m.starred ? h('span', { class: 'star', title: t('starred') }, icon('star')) : null, broadcastMark(m), fmtTime.format(m.time), m.outgoing ? statusTick(m) : null));
   const reactions = reactionsEl(m);
   if (reactions) col.append(reactions);
@@ -2790,7 +2849,8 @@ function messageRow(m, album, first, showSender, group, directAvatars) {
   if (group && !m.outgoing) {
     row.append(h('div', { class: 'gutter' }, first ? senderPicEl(m, directAvatars) : null));
   }
-  const count = plainText(m) ? emojiCount(m.text) : 0;
+  // Nur Emoji – auch eigene der Netze (Stufe 41): groß wie in der App.
+  const count = plainText(m) ? MeshCustomEmoji.count(m.text, MeshCustomEmoji.clean(m.emojis, m.text), emojiCount) : 0;
   // Videonotiz: runder Kreis ohne Blase (videonote.js); ältere Handys schicken file.videoNote nicht – dann ein Video.
   const content = album
     ? albumBubble(album, showSender)

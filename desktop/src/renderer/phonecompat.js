@@ -172,6 +172,10 @@
  *      highlight: {kind, color, alpha, weight}}] und strokes [{color, width, points: [[x, y], …]}] (relativ zum fertigen
  *      Bild); das Handy brennt sie wie sein Editor ein (Foto) bzw. legt sie beim Umwandeln übers Video. Sticker sind IDs aus
  *      „stickers“. Ältere Handys überlesen die Felder – Text, Emojis, Sticker und Zeichnen gibt es erst ab dieser Stufe
+ *  41  Eigene Emoji der Netze (Steam-Emoticons, Discord-/Matrix-Emoji; customemoji.js): Nachrichten tragen emojis [{start,
+ *      length, name, id, animated, w, h}] (Bereiche im Rohtext wie mentions, dort steht der Kurzname „:name:“), Reaktionen
+ *      und „reactors“ image (= id, emoji ist dann der Kurzname); „customEmoji“ {emoji: id} → {mime, data} liefert das Bild.
+ *      Ältere Handys schicken nichts davon – dann bleibt der Kurzname als Text
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -181,7 +185,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 40;
+  const API_LEVEL = 41;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -215,6 +219,7 @@
   const LEVEL_36 = 'thread threadClose threadMore threads';
   const LEVEL_37 = 'callsDelete';
   const LEVEL_39 = 'stickerPackAdd';
+  const LEVEL_41 = 'customEmoji';
 
   /** Anfrage → nötige Stufe; was hier fehlt, gibt es seit Stufe 1. */
   const REQUEST_LEVEL = Object.freeze(
@@ -244,6 +249,7 @@
       ...LEVEL_36.split(' ').map((t) => [t, 36]),
       ...LEVEL_37.split(' ').map((t) => [t, 37]),
       ...LEVEL_39.split(' ').map((t) => [t, 39]),
+      ...LEVEL_41.split(' ').map((t) => [t, 41]),
     ]),
   );
 
@@ -322,6 +328,8 @@
     stickerPacks: 39,
     // Status-Editor wie in der App: Text, Emojis, Sticker und Zeichnen auf Foto und Video (overlays/strokes an „storyPost“).
     storyEditor: 40,
+    // Eigene Emoji der Netze als Bild im Text und in Reaktionen („customEmoji“) – sonst der Kurzname „:name:“.
+    customEmoji: 41,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

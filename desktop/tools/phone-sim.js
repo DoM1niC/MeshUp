@@ -1069,6 +1069,13 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
     }
   };
   const stickerMessageOf = (id) => Object.values(messages).flat().find((m) => m.id === id && m.sticker) || null;
+  // Stufe 41: Bilder eigener Emoji der Netze – SHA-256 → {mime, bytes} (wie filesDir/emoji am Handy).
+  const customEmojis = new Map();
+  const putCustomEmoji = (bytes, mime = 'image/png') => {
+    const id = crypto.createHash('sha256').update(bytes).digest('hex');
+    customEmojis.set(id, { mime, bytes });
+    return id;
+  };
   // Stufe 39: geteilte Sticker-Pakete – Nachricht → {local, name, publisher, ids} (local = Paket-ID beim Hinzufügen).
   const sharedPacks = new Map();
   const packMessageOf = (id) => Object.values(messages).flat().find((m) => m.id === id && m.stickerPack) || null;
@@ -1354,6 +1361,14 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
         // still: Standbild (animierte, Lottie) – hier das Vorschaubild.
         if (req.still && s.thumb) return { mime: 'image/png', data: s.thumb.toString('base64') };
         return { mime: s.mime, data: s.bytes.toString('base64') };
+      }
+      case 'customEmoji': {
+        // Stufe 41: Bild eines eigenen Emojis (DesktopApi.customEmojiMedia) – nur gültige Kennungen.
+        const id = typeof req.emoji === 'string' ? req.emoji.toLowerCase() : '';
+        if (!/^[0-9a-f]{64}$/.test(id)) throw coded('Ungültige Anfrage', 'BAD_REQUEST');
+        const e = customEmojis.get(id);
+        if (!e) throw coded('Datei fehlt', 'FILE_MISSING');
+        return { mime: e.mime, data: e.bytes.toString('base64') };
       }
       case 'stickerSend': {
         if (!chats.some((c) => c.id === req.chat)) throw coded('Chat nicht gefunden', 'CHAT_NOT_FOUND');
@@ -1716,6 +1731,31 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
     );
     return { laugh, heart, dog, cat, big, ball };
   };
+  /**
+   * Stufe 41 (--emoji): eigene Emoji der Netze wie aus Steam – in „Schweden 2026“ schreibt Tom mit zwei Emoticons und einer
+   * Erwähnung, schickt nur Emoticons (groß) und reagiert mit einem; die Bilder liefert „customEmoji“.
+   */
+  handler.addCustomEmojiDemo = () => {
+    const happy = putCustomEmoji(demoStickerPng(54, [250, 190, 40]));
+    const sad = putCustomEmoji(demoStickerPng(54, [70, 130, 220]));
+    const e = (id, name, start, o = {}) => ({ start, length: name.length, name, id, animated: false, w: 54, h: 54, ...o });
+    const tom = { sender: 'Tom Kälkert', senderKey: 'dd44' };
+    const text = '*Gewonnen* :steamhappy: @Anna schau :steamsad:';
+    const time = Date.now() - 900;
+    messages.g1.push(
+      msg('ce1', {
+        ...tom,
+        text,
+        time,
+        mentions: mentionsJson([{ id: me, start: 24, length: 5 }], me),
+        emojis: [e(happy, ':steamhappy:', 11), e(sad, ':steamsad:', 36)],
+        reactions: [{ emoji: ':steamhappy:', count: 2, mine: false, image: happy }, { emoji: '👍', count: 1, mine: true }],
+      }),
+      msg('ce2', { ...tom, text: ':steamhappy: :steamhappy:', time: time + 100, emojis: [e(happy, ':steamhappy:', 0), e(happy, ':steamhappy:', 13)] }),
+    );
+    return { happy, sad };
+  };
+  handler.customEmojis = customEmojis;
   /** Jana Weber (kein Kontakt) in „Schweden 2026“: Tom erwähnt sie, sie schreibt selbst (Name und Bild am Absender). */
   handler.addStrangerDemo = () => {
     if (!strangers.includes(STRANGER)) strangers.push(STRANGER);
@@ -1819,6 +1859,7 @@ if (require.main === module) {
     if (process.argv.includes('--mentions')) handler.addMentionDemo();
     if (process.argv.includes('--strangers')) handler.addStrangerDemo();
     if (process.argv.includes('--stickers')) handler.addStickerDemo();
+    if (process.argv.includes('--emoji')) handler.addCustomEmojiDemo();
     phone = await connectPhone({
       address: pairing.addresses.find((a) => a.startsWith('127.')) || pairing.addresses[0],
       desktopKey: pairing.key,

@@ -1619,6 +1619,21 @@ body.has-titlebar :is(.boot, .call-layer, .overlay, .send-dialog, .sos-overlay, 
   padding: 0 2px;
 }
 
+/* Eigene Emoji der Netze (Stufe 41, customemoji.js): in Zeilenhöhe im Text, groß wie Emoji-only, in Reaktionen. Die Breite
+   setzt fillCustomEmoji nach dem Seitenverhältnis; bis das Bild da ist, bleibt der Platz leer (kein Ersatztext). */
+img.custom-emoji {
+  display: inline-block;
+  height: 1.25em;
+  width: 1.25em;
+  max-width: 3.75em;
+  vertical-align: -0.3em;
+  object-fit: contain;
+}
+
+img.custom-emoji:not([src]) {
+  visibility: hidden;
+}
+
 .mention[role='link'] {
   cursor: pointer;
 }

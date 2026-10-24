@@ -34,6 +34,9 @@ Was geht:
   „Freistellen“ automatisch bzw. ein Klick aufs Motiv (rechnet im Fenster selbst, nichts geht an einen Server),
   zuschneiden, radieren, weißer Rand (siehe [Sticker](#sticker)). **Geteilte Sticker-Pakete** (Handy ab Stufe 39) als Karte
   mit den ersten Stickern und „Hinzufügen“
+- **Eigene Emoji der Netze** (Handy ab Stufe 41): Steam-Emoticons (später Discord-/Matrix-Emoji) erscheinen als kleines Bild
+  in Zeilenhöhe im Text, groß, wenn die Nachricht nur aus Emoji besteht, und in den Reaktionen – statt „:name:“ (der steht
+  im Tooltip und beim Kopieren)
 - **Threads** wie bei Element bzw. Matrix `m.thread` (Handy ab Stufe 36): „Im Thread antworten“ im Nachrichtenmenü
   (⌄/Rechtsklick) und als Symbol beim Überfahren; unter der Wurzel eine Zusammenfassung („3 Antworten“, letzte Antwort,
   Ungelesen-Punkt). Der Thread ersetzt die Timeline (Kopf „← Thread · Chatname“, oben die Wurzel) – mit derselben
@@ -1017,6 +1020,16 @@ Gleich wie in der Android-App (`desktop/DesktopLink.kt`, `DesktopBridge.kt`):
     Auflösung (höchstens 2048 px, auf Weiß) bzw. als Overlay ins Video im Seitenverhältnis des Videos; der Zuschnitt der
     Stufe 19 bleibt, Sticker, die es auf dem Handy nicht (mehr) gibt, fallen weg. Ältere Handys überlesen die Felder –
     darum die Funktion `storyEditor` in `phonecompat.js`; die Werkzeuge erst ab dieser Stufe
+  - Stufe 41 – eigene Emoji der Netze (Steam-Emoticons, Discord-/Matrix-Emoji; Handy: `desktop/DesktopCustomEmojis.kt`,
+    `data/CustomEmojis.kt`, Computer: `renderer/customemoji.js`, gezeichnet in `renderer/textformat.js`): Nachrichten tragen
+    `emojis` = `[{start, length, name, id, animated, w, h}]` (Bereiche im Rohtext wie `mentions`, dort steht der Kurzname
+    „:name:“; `id` = SHA-256 des Bildes, `w`/`h` seine Maße), Reaktionen und `reactors` `image` (= `id`, `emoji` ist dann der
+    Kurzname); `{t: "customEmoji", emoji: id}` → `{mime, data}` liefert das Bild (PNG, GIF, WebP bzw. JPEG – am Computer
+    nach Inhalt auf der Platte gemerkt wie Sticker, `main/files.js`). Der Computer zeigt es als
+    `<img class="custom-emoji" alt=":name:" title=":name:">` in Zeilenhöhe im Text (Formatierung, Links und Erwähnungen
+    bleiben; mit anders angezeigten Namen rücken die Bereiche mit), groß wie Emoji-only und in Reaktionen; fehlt das Bild,
+    steht wieder der Kurzname da. Ältere Handys schicken nichts davon, ältere Computer überlesen die Felder (Funktion
+    `customEmoji` in `phonecompat.js`)
   - Was das Handy nach dem Verbinden selbst schickt (`chats`, `calls`, `liveMap`, `sos`, `netLogins`), fragt der Computer
     nicht noch einmal an – nur, wenn es binnen 2,5 s ausbleibt bzw. die Oberfläche mitten in der Sitzung geladen wurde
     (`renderer/sessionpush.js`)

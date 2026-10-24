@@ -361,8 +361,10 @@
    * Formatierten Text als DOM-Knoten (nur createElement/createTextNode – nie innerHTML mit Nutzertext).
    * options: links (Funktion text → [{start, end, url}], sonst keine Links), compact (eine Zeile: keine
    * Zitat-/Listenblöcke), doc (Dokument, Standard document), mentions (Erwähnungen [{id, start, length, me, open}] im
-   * Rohtext, mentions.js – als <span class="mention"> mit data-mention, meine mit „me“, antippbar mit open). Zurück:
-   * Liste von Knoten.
+   * Rohtext, mentions.js – als <span class="mention"> mit data-mention, meine mit „me“, antippbar mit open), emojis (eigene
+   * Emoji der Netze [{start, length, name, id}] im Rohtext, customemoji.js – als <img class="custom-emoji"> mit alt und title
+   * = Kurzname und data-emoji = id; nur, wo der Kurzname am Stück angezeigt wird), emojiImage (img, emoji) → setzt das Bild.
+   * Zurück: Liste von Knoten.
    */
   function render(text, options = {}) {
     const doc = options.doc || globalThis.document;
@@ -376,9 +378,27 @@
       if (m.start >= 0 && re <= value.length) items.push({ start: parsed.toDisplay(m.start), end: parsed.toDisplay(re), rs: m.start, re, kind: 'mention', mention: m, prio: 1.5 });
     }
     for (const l of links) items.push({ start: parsed.toDisplay(l.start), end: parsed.toDisplay(l.end), rs: l.start, re: l.end, kind: 'link', url: l.url, prio: 2 });
+    for (const e of options.emojis || []) {
+      const re = e.start + e.length;
+      if (!(e.start >= 0 && re <= value.length && e.length > 0)) continue;
+      const start = parsed.toDisplay(e.start);
+      const stop = parsed.toDisplay(re);
+      // Nur am Stück: Liest die Formatierung darin eine Markierung („_“ in „:a_b_c:“), bleibt der Text stehen.
+      if (stop - start !== e.length || shown.slice(start, stop) !== value.slice(e.start, re)) continue;
+      items.push({ start, end: stop, rs: e.start, re, kind: 'emoji', emoji: e, prio: 3 });
+    }
     items.sort((x, y) => x.rs - y.rs || y.re - x.re || x.prio - y.prio);
 
     const element = (item) => {
+      if (item.kind === 'emoji') {
+        const img = doc.createElement('img');
+        img.className = 'custom-emoji';
+        img.setAttribute('alt', item.emoji.name);
+        img.setAttribute('title', item.emoji.name);
+        img.setAttribute('data-emoji', item.emoji.id);
+        options.emojiImage?.(img, item.emoji);
+        return img;
+      }
       if (item.kind === 'mention') {
         const span = doc.createElement('span');
         span.className = item.mention.me ? 'mention me' : 'mention';
@@ -412,9 +432,11 @@
       };
       const closeTop = () => {
         const top = stack[stack.length - 1];
-        flush(top.end);
+        // Bild (eigenes Emoji): Der Kurzname steht nur im alt, nicht noch einmal als Text.
+        if (top.image) pos = Math.max(pos, top.end);
+        else flush(top.end);
         stack.pop();
-        top.el.append(...top.kids);
+        if (!top.image) top.el.append(...top.kids);
         stack[stack.length - 1].kids.push(top.el);
       };
       for (const item of items) {
@@ -423,7 +445,7 @@
         if (s >= e) continue;
         while (stack.length > 1 && stack[stack.length - 1].end <= s) closeTop();
         flush(s);
-        stack.push({ el: element(item), kids: [], end: Math.min(e, stack[stack.length - 1].end) });
+        stack.push({ el: element(item), kids: [], end: Math.min(e, stack[stack.length - 1].end), image: item.kind === 'emoji' });
       }
       while (stack.length > 1) closeTop();
       flush(to);

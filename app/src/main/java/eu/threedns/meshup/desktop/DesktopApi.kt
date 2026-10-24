@@ -17,6 +17,7 @@ import eu.threedns.meshup.crypto.hexToBytes
 import eu.threedns.meshup.data.AppTexts
 import eu.threedns.meshup.data.Broadcasts
 import eu.threedns.meshup.data.ChatRepository
+import eu.threedns.meshup.data.CustomEmojis
 import eu.threedns.meshup.data.ContactRequests
 import eu.threedns.meshup.data.SharedStories
 import eu.threedns.meshup.data.Stickers
@@ -324,6 +325,8 @@ internal class DesktopApi(
             obj()
         }
         "media" -> messageMedia(request)
+        // Stufe 41: Bild eines eigenen Emojis eines Netzes (DesktopCustomEmojis).
+        DesktopCustomEmojis.MEDIA -> customEmojiMedia(request)
         "upload" -> upload(request)
         "sendMedia" -> sendMedia(request)
         "sendVoice" -> sendVoice(request)
@@ -1612,6 +1615,8 @@ internal class DesktopApi(
             "card" to card,
             // Stufe 21: Erwähnungen „@Name“ im Text (ältere Computer zeigen ihn einfach).
             "mentions" to mentions.takeIf { cardText == null },
+            // Stufe 41: eigene Emoji der Netze im Text (ältere Computer zeigen den Kurznamen „:name:“).
+            "emojis" to if (cardText == null) DesktopCustomEmojis.json(m.emojis, m.text) else null,
             "time" to m.timestamp,
             "status" to m.status,
             "deleted" to m.deleted,
@@ -1731,7 +1736,13 @@ internal class DesktopApi(
             "forwardable" to ChatRepository.isForwardable(m),
             "reactions" to JsonArray(
                 reactions.groupBy { it.emoji }.map { (emoji, list) ->
-                    obj("emoji" to emoji, "count" to list.size, "mine" to list.any { repo.identities.isMine(it.reactorKey) })
+                    obj(
+                        "emoji" to emoji,
+                        "count" to list.size,
+                        "mine" to list.any { repo.identities.isMine(it.reactorKey) },
+                        // Stufe 41: eigenes Emoji eines Netzes – Bild statt Kurzname (ältere Computer zeigen ihn).
+                        "image" to list.firstNotNullOfOrNull { DesktopCustomEmojis.reactionImage(it.emojiImage) },
+                    )
                 },
             ),
         )
@@ -2073,6 +2084,18 @@ internal class DesktopApi(
             ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray()
         }
         return obj("mime" to "image/jpeg", "data" to b64(bytes))
+    }
+
+    /**
+     * Stufe 41: Bild eines eigenen Emojis eines Netzes (`{emoji: id}`, [DesktopCustomEmojis]) – nur aus filesDir/emoji, nach
+     * Inhalt benannt; wie es ist (durchsichtig, ggf. animiert).
+     */
+    private suspend fun customEmojiMedia(request: JsonObject): JsonObject {
+        val id = DesktopCustomEmojis.idOf(request) ?: fail(R.string.desktop_error_bad_request)
+        val dir = File(context.filesDir, CustomEmojis.DIR)
+        val file = withContext(Dispatchers.IO) { DesktopCustomEmojis.candidates(id).map { File(dir, it) }.firstOrNull { it.isFile } }
+            ?: fail(R.string.desktop_error_file_missing)
+        return media(file.path, CustomEmojis.mimeOf(file.name) ?: fail(R.string.desktop_error_file_missing))
     }
 
     private suspend fun media(path: String?, mime: String): JsonObject = withContext(Dispatchers.IO) {
@@ -2498,7 +2521,13 @@ internal class DesktopApi(
     private suspend fun reactors(messageId: String): JsonObject {
         val m = repo.getMessage(messageId) ?: fail(R.string.desktop_error_message_not_found)
         val list = repo.reactions(m.conversationId).first().filter { it.messageId == messageId }.sortedBy { it.at }.map { r ->
-            obj("key" to r.reactorKey, "name" to repo.displayName(r.reactorKey), "emoji" to r.emoji, "mine" to repo.identities.isMine(r.reactorKey))
+            obj(
+                "key" to r.reactorKey,
+                "name" to repo.displayName(r.reactorKey),
+                "emoji" to r.emoji,
+                "mine" to repo.identities.isMine(r.reactorKey),
+                "image" to DesktopCustomEmojis.reactionImage(r.emojiImage),
+            )
         }
         return obj("reactions" to JsonArray(list))
     }
