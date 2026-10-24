@@ -96,6 +96,12 @@ sealed class Payload {
          * nur ihn; das Paket selbst steckt nie in [image] bzw. [file].
          */
         val stickerPack: StickerPackShare? = null,
+        /**
+         * Eigene Emoji eines Netzes in [text] (Steam-Emoticons, Discord-/Matrix-Emoji, siehe [CustomEmoji], data.CustomEmojis): Der
+         * Kurzname („:steamhappy:“) steht immer im Text – ältere Versionen überlesen das Feld und zeigen ihn. Nur vom Gateway (aus
+         * Netz-Chats); die App schickt es nie. Leer = keine, wird dann nicht kodiert (dieselben Bytes wie bisher).
+         */
+        val emojis: List<CustomEmoji> = emptyList(),
     ) : Payload()
 
     /** Lesebestätigung. Zustellbestätigungen laufen über die Umschlag-Quittung (DONE). */
@@ -253,11 +259,18 @@ sealed class Payload {
 
     /**
      * Eigene Nachricht nachträglich geändert („Bearbeitet“). [editedAt] in der Uhr des Absenders. [mentions] wie bei
-     * [Message.mentions], bezogen auf den neuen [text]; die bisherigen gelten nicht mehr.
+     * [Message.mentions], bezogen auf den neuen [text]; die bisherigen gelten nicht mehr. [emojis] ebenso wie
+     * [Message.emojis] (nur vom Gateway): Eine Bearbeitung ersetzt die eigenen Emoji der Nachricht, leer = keine mehr.
      */
     @Serializable
     @SerialName("edit")
-    data class Edit(val id: String, val text: String, val editedAt: Long, val mentions: List<Mention> = emptyList()) : Payload()
+    data class Edit(
+        val id: String,
+        val text: String,
+        val editedAt: Long,
+        val mentions: List<Mention> = emptyList(),
+        val emojis: List<CustomEmoji> = emptyList(),
+    ) : Payload()
 
     /**
      * Linkvorschau, die erst nach dem Senden fertig wurde, für die eigene Textnachricht [id] – gilt nur,
@@ -282,10 +295,21 @@ sealed class Payload {
         val liveUntil: Long,
     ) : Payload()
 
-    /** Reaktion auf eine Nachricht; leeres [emoji] = zurückgenommen. [at] ordnet Änderungen. */
+    /**
+     * Reaktion auf eine Nachricht; leeres [emoji] = zurückgenommen. [at] ordnet Änderungen. [emojiImage] (nur vom Gateway, aus
+     * Netz-Chats): Die Reaktion ist ein eigenes Emoji des Netzes (siehe [CustomEmoji]) – [emoji] ist dann sein Kurzname
+     * („:steamhappy:“) und bleibt die Kennung der Reaktion (Zählen, Zusammenfassen, Zurücknehmen); gezeigt wird das Bild (PNG,
+     * GIF, WebP, APNG; höchstens 256 KiB). Ältere Versionen überlesen es und zeigen den Kurznamen.
+     */
     @Serializable
     @SerialName("react")
-    data class Reaction(val messageId: String, val emoji: String, val groupId: String? = null, val at: Long) : Payload()
+    data class Reaction(
+        val messageId: String,
+        val emoji: String,
+        val groupId: String? = null,
+        val at: Long,
+        @ByteString @Serializable(with = MediaBytesSerializer::class) val emojiImage: ByteArray? = null,
+    ) : Payload()
 
     /** Stimme in einer Umfrage: die vollständige Auswahl ([choices] leer = zurückgezogen). [at] ordnet Änderungen. */
     @Serializable
@@ -1375,6 +1399,21 @@ data class StickerInfo(
     val publisher: String? = null,
     /** Beschreibung für Screenreader bzw. als Ersatztext (WhatsApp „accessibilityLabel“, Name eines Discord-Stickers); null = keine. */
     val label: String? = null,
+)
+
+/**
+ * Eigenes Emoji eines Netzes (Steam-Emoticon, Discord-/Matrix-Emoji) im Text: steht für [start, start + length) in
+ * UTF-16-Einheiten des Texts; dort steht [name] (etwa „:steamhappy:“) als Rückfall für ältere Versionen. [image] ist das
+ * Bild (PNG, GIF, WebP, APNG; klein, höchstens 256 KiB). Fehlt [image], gilt das Bild des ersten früheren Eintrags derselben
+ * Nachricht mit demselben [name] (das Gateway schickt jedes Bild je Nachricht nur einmal). [animated]: das Bild ist animiert.
+ */
+@Serializable
+data class CustomEmoji(
+    val start: Int,
+    val length: Int,
+    val name: String,
+    @ByteString @Serializable(with = MediaBytesSerializer::class) val image: ByteArray? = null,
+    val animated: Boolean = false,
 )
 
 @Serializable

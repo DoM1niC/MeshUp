@@ -78,8 +78,11 @@ object PairingArchive {
     private const val PREVIEW_SIDE = 480
     private const val PREVIEW_QUALITY = 70
 
-    /** Verzeichnisse, die ganz mitkommen – auch die eigenen Sticker (Favoriten, Pakete; data.StickerStore). */
-    private val IMAGE_DIRS = listOf("avatars", "banners", "stickers")
+    /**
+     * Verzeichnisse, die ganz mitkommen – auch die eigenen Sticker (Favoriten, Pakete; data.StickerStore) und die Bilder eigener
+     * Emoji der Netze (data.CustomEmojis: klein, nach Inhalt benannt; ohne sie stünde in den Netz-Chats nur „:name:“).
+     */
+    private val IMAGE_DIRS = listOf("avatars", "banners", "stickers", "emoji")
 
     /** Art „Sticker“ für [mediaCopy]: klein und durchsichtig – wie er ist, nie als JPEG-Vorschau (Hintergrund würde schwarz). */
     const val STICKER_KIND = -1

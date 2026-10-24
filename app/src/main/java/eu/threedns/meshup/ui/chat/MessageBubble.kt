@@ -8,6 +8,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -112,7 +113,9 @@ import androidx.compose.ui.unit.sp
 import eu.threedns.meshup.audio.PlaybackState
 import eu.threedns.meshup.data.Broadcasts
 import eu.threedns.meshup.data.ChatRepository
+import eu.threedns.meshup.data.CustomEmojis
 import eu.threedns.meshup.data.db.FileStatus
+import eu.threedns.meshup.data.db.MessageEntity
 import eu.threedns.meshup.data.db.MessageKind
 import eu.threedns.meshup.files.TransferInfo
 import eu.threedns.meshup.data.db.MessageRow
@@ -195,15 +198,41 @@ fun senderColor(key: String, palette: List<Color>): Color = palette[(key.hashCod
  * Nachrichtentext in der Blase: wie bei WhatsApp formatiert (siehe [formatted]), Links anklickbar – auch „3dns.eu“
  * oder „www.…“ ohne Schema (siehe [LinkFinder]).
  */
-fun bubbleText(text: String, linkColor: Color, onBubble: Color, mentions: List<MentionMark> = emptyList()): AnnotatedString =
-    formatted(text, linkColor, onBubble.copy(alpha = 0.08f), mentions = mentions)
+fun bubbleText(
+    text: String,
+    linkColor: Color,
+    onBubble: Color,
+    mentions: List<MentionMark> = emptyList(),
+    emojis: List<EmojiMark> = emptyList(),
+): AnnotatedString = formatted(text, linkColor, onBubble.copy(alpha = 0.08f), mentions = mentions, emojis = emojis)
+
+/** Schriftgröße des Texts in der Blase ([TextWithMeta]) – auch für die eigenen Emoji darin. */
+internal val BubbleFontSize = 16.sp
+
+/**
+ * Eigene Emoji der Netze im angezeigten Text der Nachricht (data.CustomEmojis): aus messages.emojis, mitgerückt, wenn
+ * Erwähnungen anders angezeigt werden ([mentioned]), ohne die, deren Bild sich nicht laden ließ (dort steht der Kurzname).
+ */
+internal fun customEmojiSpans(m: MessageEntity, mentioned: MentionText?): List<CustomEmojis.Span> {
+    if (m.emojis == null || m.deleted) return emptyList()
+    val raw = CustomEmojis.shown(m.emojis, m.text)
+    if (mentioned == null) return raw
+    return CustomEmojis.clean(CustomEmojis.shift(raw, mentioned.from, mentioned.to), mentioned.text)
+}
 
 /**
  * Text und Zeit/Häkchen wie bei WhatsApp: passt die Zeit noch in die letzte
  * Zeile, steht sie dort rechts; sonst rutscht sie in eine eigene Zeile.
  */
 @Composable
-fun TextWithMeta(text: AnnotatedString, color: Color, meta: @Composable () -> Unit, modifier: Modifier = Modifier) {
+fun TextWithMeta(
+    text: AnnotatedString,
+    color: Color,
+    meta: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    /** Bilder im Text (eigene Emoji der Netze, [rememberCustomEmojiContent]). */
+    inlineContent: Map<String, InlineTextContent> = emptyMap(),
+) {
     val layoutRef = remember { arrayOfNulls<TextLayoutResult>(1) }
     val density = LocalDensity.current
     val gap = with(density) { 8.dp.roundToPx() }
@@ -214,8 +243,9 @@ fun TextWithMeta(text: AnnotatedString, color: Color, meta: @Composable () -> Un
             Text(
                 text,
                 color = color,
-                fontSize = 16.sp,
+                fontSize = BubbleFontSize,
                 lineHeight = 21.sp,
+                inlineContent = inlineContent,
                 onTextLayout = { layoutRef[0] = it },
                 // Zitatzeilen („> …“) mit senkrechtem Strich davor.
                 modifier = Modifier.drawBehind { drawQuoteBars(text, layoutRef[0], color.copy(alpha = 0.35f)) },
@@ -483,6 +513,8 @@ fun MessageItem(
     val m = row.message
     // Erwähnungen: Text mit den Namen, unter denen ich die Personen kenne, samt Bereichen; null = wie gesendet.
     val mentioned = remember(m.text, m.mentions, m.outgoing, mentions) { mentions?.shown(m.text, m.mentions, m.outgoing) }
+    // Eigene Emoji der Netze (Steam-Emoticons …): Bereiche im angezeigten Text; ohne die, deren Bild fehlt (dann der Kurzname).
+    val emojiSpans = CustomEmojiFailures.usable(remember(m.emojis, m.text, m.deleted, mentioned) { customEmojiSpans(m, mentioned) })
     val colors = MeshTheme.chat
     val flashColor by animateColorAsState(if (flash) colors.selection else Color.Transparent, tween(if (flash) 200 else 900), label = "flash")
     val haptics = LocalHapticFeedback.current
@@ -622,7 +654,9 @@ fun MessageItem(
             // Nicht gesendet: erst „Erneut senden“, Weiterleiten erst danach (wie bei WhatsApp).
             val forward = actions.onForward?.takeIf { forwardShortcut(row, file) && !failed }
             if (forward != null && m.outgoing) ForwardShortcut(forward, Modifier.align(Alignment.CenterVertically))
-            val emojis = if (bigEmojiAllowed(row)) EmojiOnly.count(m.text) else 0
+            // Nur Emoji – auch eigene der Netze (im Rohtext; Erwähnungen gibt es darin nicht).
+            val bigSpans = if (bigEmojiAllowed(row) && mentioned == null) emojiSpans else emptyList()
+            val emojis = if (bigEmojiAllowed(row)) EmojiOnly.count(m.text, bigSpans) else 0
             Column(
                 horizontalAlignment = if (m.outgoing) Alignment.End else Alignment.Start,
                 modifier = if (onBounds != null) {
@@ -633,7 +667,7 @@ fun MessageItem(
             ) {
                 CompositionLocalProvider(LocalPendingTap provides actions.onPending) {
                     if (emojis > 0) {
-                        BigEmoji(row, emojis, showSender)
+                        BigEmoji(row, emojis, showSender, bigSpans)
                     } else if (isSticker(m)) {
                         // Sticker: ohne Blase, durchsichtig auf dem Hintergrund (StickerViews).
                         StickerBubble(row, showSender, myKey, actions, file)
@@ -644,7 +678,7 @@ fun MessageItem(
                         // Mit Weiterleiten-Knopf etwas schmaler, damit er neben großen Fotos Platz hat.
                         val maxWidth = (LocalConfiguration.current.screenWidthDp * 0.82f).dp.coerceAtMost(440.dp) -
                             (if (forward != null) 50.dp else 0.dp)
-                        Bubble(row, tail, showSender, myKey, myAvatar, myName, senderAvatar, playback, actions, file, transfer, highlight, maxWidth, extras, mentioned)
+                        Bubble(row, tail, showSender, myKey, myAvatar, myName, senderAvatar, playback, actions, file, transfer, highlight, maxWidth, extras, mentioned, emojiSpans)
                     }
                 }
                 if (netProblem != null && file?.complete != true) NetMediaProblem(netProblem, onNetRequest)
@@ -740,9 +774,12 @@ private fun ForwardShortcut(onClick: () -> Unit, modifier: Modifier = Modifier) 
     )
 }
 
-/** Nur ein bis drei Emojis: groß und ohne Blase, Absender und Uhrzeit in kleinen Kapseln (wie bei WhatsApp). */
+/**
+ * Nur ein bis drei Emojis: groß und ohne Blase, Absender und Uhrzeit in kleinen Kapseln (wie bei WhatsApp). [spans]: eigene
+ * Emoji der Netze darin (im Rohtext), ebenso groß als Bild.
+ */
 @Composable
-private fun BigEmoji(row: MessageRow, count: Int, showSender: Boolean) {
+private fun BigEmoji(row: MessageRow, count: Int, showSender: Boolean, spans: List<CustomEmojis.Span> = emptyList()) {
     val m = row.message
     val colors = MeshTheme.chat
     val size = when (count) {
@@ -769,13 +806,25 @@ private fun BigEmoji(row: MessageRow, count: Int, showSender: Boolean) {
                     .padding(horizontal = 8.dp, vertical = 3.dp),
             )
         }
-        Text(
-            m.text.orEmpty().trim(),
-            fontSize = size,
-            lineHeight = size * 1.18f,
-            color = colors.onBubble,
-            modifier = Modifier.padding(horizontal = 2.dp),
-        )
+        if (spans.isEmpty()) {
+            Text(
+                m.text.orEmpty().trim(),
+                fontSize = size,
+                lineHeight = size * 1.18f,
+                color = colors.onBubble,
+                modifier = Modifier.padding(horizontal = 2.dp),
+            )
+        } else {
+            val text = m.text.orEmpty()
+            Text(
+                remember(text, spans) { emojiOnlyText(text, spans) },
+                fontSize = size,
+                lineHeight = size * 1.3f,
+                color = colors.onBubble,
+                inlineContent = rememberCustomEmojiContent(spans, size),
+                modifier = Modifier.padding(horizontal = 2.dp),
+            )
+        }
         Box(
             Modifier
                 .padding(top = 1.dp)
@@ -818,11 +867,15 @@ private fun Bubble(
     extras: BubbleExtras,
     /** Text mit hervorgehobenen Erwähnungen ([MentionLookup.shown]); null = wie gesendet. */
     mentioned: MentionText? = null,
+    /** Eigene Emoji der Netze im angezeigten Text ([customEmojiSpans]). */
+    emojis: List<CustomEmojis.Span> = emptyList(),
 ) {
     val m = row.message
     val colors = MeshTheme.chat
     val outgoing = m.outgoing
     val bodyText = mentioned?.text ?: m.text
+    val emojiMarks = remember(emojis) { emojis.emojiMarks() }
+    val emojiContent = rememberCustomEmojiContent(emojis, BubbleFontSize)
     val mark = colors.unreadBadge.copy(alpha = 0.35f)
     val background = if (outgoing) colors.bubbleOut else colors.bubbleIn
     val isImageOnly = m.kind == MessageKind.IMAGE && m.text.isNullOrBlank() && !m.deleted
@@ -878,10 +931,11 @@ private fun Bubble(
                         ImageContent(row, isImageOnly, maxWidth, actions.onImage)
                         if (!isImageOnly) {
                             TextWithMeta(
-                                bubbleText(bodyText ?: "", colors.tickRead, colors.onBubble, mentioned?.marks.orEmpty()).highlighted(highlight, mark),
+                                bubbleText(bodyText ?: "", colors.tickRead, colors.onBubble, mentioned?.marks.orEmpty(), emojiMarks).highlighted(highlight, mark),
                                 colors.onBubble,
                                 meta = { MessageMeta(row) },
                                 modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 2.dp),
+                                inlineContent = emojiContent,
                             )
                         }
                     }
@@ -903,10 +957,11 @@ private fun Bubble(
                         if (!fileCard(row, file, actions, maxWidth)) FileContent(row, file, transfer, actions, maxWidth)
                         if (!m.text.isNullOrBlank()) {
                             TextWithMeta(
-                                bubbleText(bodyText ?: m.text, colors.tickRead, colors.onBubble, mentioned?.marks.orEmpty()).highlighted(highlight, mark),
+                                bubbleText(bodyText ?: m.text, colors.tickRead, colors.onBubble, mentioned?.marks.orEmpty(), emojiMarks).highlighted(highlight, mark),
                                 colors.onBubble,
                                 meta = { MessageMeta(row) },
                                 modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 2.dp),
+                                inlineContent = emojiContent,
                             )
                         }
                     }
@@ -934,10 +989,11 @@ private fun Bubble(
                         // Volle Breite der Blase: Ist sie wegen eines Zitats oder einer Linkvorschau breiter als der Text,
                         // steht die Uhrzeit trotzdem rechts unten (metaLayout mit minWidth) – nicht direkt am Textende.
                         TextWithMeta(
-                            bubbleText(bodyText ?: "", colors.tickRead, colors.onBubble, mentioned?.marks.orEmpty()).highlighted(highlight, mark),
+                            bubbleText(bodyText ?: "", colors.tickRead, colors.onBubble, mentioned?.marks.orEmpty(), emojiMarks).highlighted(highlight, mark),
                             colors.onBubble,
                             meta = { MessageMeta(row) },
                             modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 3.dp, bottom = 2.dp),
+                            inlineContent = emojiContent,
                         )
                     }
                 }
@@ -950,7 +1006,6 @@ private fun Bubble(
 @Composable
 private fun ReactionChip(reactions: List<ReactionEntity>, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = MeshTheme.chat
-    val top = reactions.groupingBy { it.emoji }.eachCount().entries.sortedByDescending { it.value }.take(3).map { it.key }
     Row(
         modifier
             .clip(RoundedCornerShape(50))
@@ -962,7 +1017,8 @@ private fun ReactionChip(reactions: List<ReactionEntity>, onClick: () -> Unit, m
             .padding(horizontal = 6.dp, vertical = 1.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(top.joinToString(""), fontSize = 14.sp)
+        // Eigene Emoji der Netze als Bild (CustomEmojiViews), sonst wie bisher als Text.
+        ReactionGlyphs(reactions, 14.sp)
         if (reactions.size > 1) {
             Spacer(Modifier.width(3.dp))
             Text("${reactions.size}", fontSize = 12.sp, color = colors.metaIn)
@@ -1773,7 +1829,9 @@ fun MessagePreview(
 ) {
     val m = row.message
     val extras = remember(poll, pollVotes, pollPerson, voiceHeard) { BubbleExtras(poll, pollVotes, pollPerson, null, null, voiceHeard = voiceHeard) }
-    val emojis = if (bigEmojiAllowed(row)) EmojiOnly.count(m.text) else 0
+    val emojiSpans = CustomEmojiFailures.usable(remember(m.emojis, m.text, m.deleted) { customEmojiSpans(m, null) })
+    val bigSpans = if (bigEmojiAllowed(row)) emojiSpans else emptyList()
+    val emojis = if (bigEmojiAllowed(row)) EmojiOnly.count(m.text, bigSpans) else 0
     Row(
         Modifier
             .fillMaxWidth()
@@ -1781,12 +1839,12 @@ fun MessagePreview(
         horizontalArrangement = if (m.outgoing) Arrangement.End else Arrangement.Start,
     ) {
         if (emojis > 0) {
-            BigEmoji(row, emojis, showSender = false)
+            BigEmoji(row, emojis, showSender = false, bigSpans)
         } else if (isVideoNote(row)) {
             VideoNoteBubble(row, showSender = false, myKey, actions, file, transfer = null, playback = null)
         } else {
             val maxWidth = (LocalConfiguration.current.screenWidthDp * 0.82f).dp.coerceAtMost(440.dp)
-            Bubble(row, tail = true, showSender = false, myKey, myAvatar, myName, senderAvatar = null, playback, actions, file, transfer = null, highlight = null, maxWidth, extras)
+            Bubble(row, tail = true, showSender = false, myKey, myAvatar, myName, senderAvatar = null, playback, actions, file, transfer = null, highlight = null, maxWidth, extras, emojis = emojiSpans)
         }
     }
 }

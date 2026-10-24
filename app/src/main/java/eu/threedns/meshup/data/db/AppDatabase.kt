@@ -10,7 +10,7 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 
 /** Aktuelle Schemaversion – auch für die Kontoübertragung (neuere Backups ablehnen). */
-const val DB_VERSION = 43
+const val DB_VERSION = 44
 
 /**
  * 11 → 12: Likes für Status (story_views.liked und likedAt). Von Hand statt als AutoMigration: nur zwei
@@ -468,6 +468,16 @@ val MIGRATION_CALL_DELETIONS = Migration(42, 43) { connection ->
     connection.execSQL("CREATE TABLE IF NOT EXISTS `call_deletions` (`id` TEXT NOT NULL, `at` INTEGER NOT NULL, PRIMARY KEY(`id`))")
 }
 
+/**
+ * 43 → 44: eigene Emoji der Netze (data.CustomEmojis) – an der Nachricht die Bereiche samt Bild (messages.emojis, JSON), an der
+ * Reaktion das Bild (reactions.emojiImage). Nur zwei neue Spalten ohne Wert; in sich geschlossen, damit sie sich beim
+ * Zusammenführen umnummerieren lässt (CustomEmojiMigrationTest vergleicht mit den Schema-Dateien).
+ */
+val MIGRATION_CUSTOM_EMOJI = Migration(43, 44) { connection ->
+    connection.execSQL("ALTER TABLE `messages` ADD COLUMN `emojis` TEXT")
+    connection.execSQL("ALTER TABLE `reactions` ADD COLUMN `emojiImage` TEXT")
+}
+
 @Database(
     entities = [
         ContactEntity::class,
@@ -562,6 +572,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_STICKERS,
                     MIGRATION_THREADS,
                     MIGRATION_CALL_DELETIONS,
+                    MIGRATION_CUSTOM_EMOJI,
                 )
                 .build()
     }

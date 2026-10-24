@@ -254,7 +254,8 @@ fun ReactionsSheet(
                         Text(name, fontWeight = FontWeight.Medium)
                         if (mine) Text(stringResource(R.string.chat_tap_to_remove), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Text(r.emoji, fontSize = 24.sp)
+                    // Eigenes Emoji eines Netzes als Bild (CustomEmojiViews), sonst das Emoji.
+                    ReactionGlyph(r.emoji, r.emojiImage, 24.sp)
                 }
             }
         }

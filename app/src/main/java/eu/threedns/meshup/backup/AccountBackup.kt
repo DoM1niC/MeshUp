@@ -70,10 +70,11 @@ object AccountBackup {
     internal const val IO_BUFFER = 1024 * 1024
 
     /**
-     * Immer dabei (klein): Profilbilder, Banner, Chat-Hintergrund, geteilte Kontakte und Termine (Karten) und die eigenen Sticker
-     * (Favoriten, Pakete, zuletzt benutzt – data.StickerStore; je Sticker höchstens 100 KiB, animiert 500 KiB).
+     * Immer dabei (klein): Profilbilder, Banner, Chat-Hintergrund, geteilte Kontakte und Termine (Karten), die eigenen Sticker
+     * (Favoriten, Pakete, zuletzt benutzt – data.StickerStore; je Sticker höchstens 100 KiB, animiert 500 KiB) und die Bilder
+     * eigener Emoji der Netze (data.CustomEmojis, je Bild höchstens 256 KiB, nach Inhalt nur einmal).
      */
-    private val PROFILE_DIRS = listOf("avatars", "banners", "wallpaper", "cards", "stickers")
+    private val PROFILE_DIRS = listOf("avatars", "banners", "wallpaper", "cards", "stickers", "emoji")
 
     /**
      * Mit Medien: Fotos, Sprachnachrichten, große Dateien und Videos – und die Kopien geplanter Fotos, Videos und Dateien
@@ -348,7 +349,7 @@ object AccountBackup {
      * Beim Koppeln ersetzt: Profil- und Gruppenbilder, Vorschaubilder der Nachrichten, geteilte Kontakte und Termine
      * und – mit Fotos und Sprachnachrichten in voller Größe (Phase 5a) – diese samt als Original gesendeter Fotos.
      */
-    private val PAIR_DIRS = listOf("avatars", "banners", "media", "cards", "voice", "files", "stickers")
+    private val PAIR_DIRS = listOf("avatars", "banners", "media", "cards", "voice", "files", "stickers", "emoji")
 
     /** Zweitgerät, bis zum ersten Start nach dem Koppeln: die neue Liste mit diesem Gerät (siehe devices.PairingArchive). */
     const val PAIR_LIST_FILE = "device_list.pending"

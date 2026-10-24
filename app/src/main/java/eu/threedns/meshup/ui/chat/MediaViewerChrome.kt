@@ -174,7 +174,6 @@ fun MediaReplyBar(viewer: ViewerMessage, onReplied: () -> Unit, modifier: Modifi
             .padding(horizontal = 10.dp, vertical = 8.dp),
     ) {
         if (viewer.reactions.isNotEmpty()) {
-            val top = viewer.reactions.groupingBy { it.emoji }.eachCount().entries.sortedByDescending { it.value }.take(3)
             Row(
                 Modifier
                     .align(Alignment.End)
@@ -184,7 +183,7 @@ fun MediaReplyBar(viewer: ViewerMessage, onReplied: () -> Unit, modifier: Modifi
                     .padding(horizontal = 10.dp, vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(top.joinToString("") { it.key }, fontSize = 15.sp)
+                ReactionGlyphs(viewer.reactions, 15.sp)
                 if (viewer.reactions.size > 1) {
                     Spacer(Modifier.width(4.dp))
                     Text("${viewer.reactions.size}", color = Color(0xFFD1D7DB), fontSize = 13.sp)

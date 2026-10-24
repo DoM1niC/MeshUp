@@ -91,7 +91,9 @@ private val findLinks = { text: String -> LinkFinder.findAll(text).map { TextFor
  * nummerierte Zeilen – ohne die Markierungen. Links (auch „3dns.eu“ ohne Schema, siehe LinkFinder) bleiben anklickbar,
  * auch in formatierten Stellen. [compact] für einzeilige Vorschauen: ohne Einzüge und Zitatstriche. [onLink]: Ein Tipp auf
  * einen Link geht hierhin statt an den UriHandler (Status-Betrachter: Meldung, wenn kein Browser da ist). [mentions]:
- * Erwähnungen ([MentionMark]) in [linkColor], auch in formatierten Stellen.
+ * Erwähnungen ([MentionMark]) in [linkColor], auch in formatierten Stellen. [emojis]: eigene Emoji der Netze ([EmojiMark]) –
+ * ihr Kurzname bekommt einen Inline-Inhalt (Text mit inlineContent aus [rememberCustomEmojiContent] zeigen); nur, wo er am
+ * Stück angezeigt wird (keine Markierung darin).
  */
 fun formatted(
     text: String,
@@ -101,9 +103,10 @@ fun formatted(
     compact: Boolean = false,
     onLink: ((String) -> Unit)? = null,
     mentions: List<MentionMark> = emptyList(),
+    emojis: List<EmojiMark> = emptyList(),
 ): AnnotatedString {
     val (parsed, found) = if (links) TextFormat.withLinks(text, findLinks) else TextFormat.parse(text) to emptyList()
-    if (parsed.markers.isEmpty() && parsed.lines.isEmpty() && found.isEmpty() && mentions.isEmpty()) return AnnotatedString(text)
+    if (parsed.markers.isEmpty() && parsed.lines.isEmpty() && found.isEmpty() && mentions.isEmpty() && emojis.isEmpty()) return AnnotatedString(text)
     val shown = parsed.display
     // Compose beginnt jeden Absatz (ParagraphStyle) ohnehin auf einer neuen Zeile – der Zeilenumbruch vor und nach einer
     // Zitat- bzw. Listenzeile ergäbe sonst je eine Leerzeile. Er wird zum Leerzeichen am Ende des Absatzes davor bzw. der
@@ -161,6 +164,14 @@ fun formatted(
             val style = mentionStyle(linkColor, m.me)
             val click = m.onClick
             if (click != null) addLink(LinkAnnotation.Clickable(MENTION_TAG, TextLinkStyles(style = style)) { click() }, start, end) else addStyle(style, start, end)
+        }
+        for (e in emojis) {
+            if (e.start < 0 || e.end > text.length || e.end <= e.start) continue
+            val start = parsed.toDisplay(e.start)
+            val end = parsed.toDisplay(e.end)
+            // Nur am Stück: Liest die Formatierung darin eine Markierung („_“ in „:a_b_c:“), bleibt der Text stehen.
+            if (end - start != e.end - e.start || !shown.regionMatches(start, text, e.start, end - start)) continue
+            addStringAnnotation(INLINE_CONTENT_TAG, e.id, start, end)
         }
     }
 }

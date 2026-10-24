@@ -60,7 +60,8 @@ object StorageRules {
 
 /**
  * Räumt verwaiste Dateien auf – sehr vorsichtig, einmal am Tag im Hintergrund (AppContainer): Fotos, Sprachnachrichten,
- * Vorschau-, Link- und Kartenbilder unter filesDir, auf die keine Nachricht und kein Status mehr zeigt, Blockdateien ohne
+ * Vorschau-, Link- und Kartenbilder unter filesDir, auf die keine Nachricht und kein Status mehr zeigt, Bilder eigener Emoji der
+ * Netze (filesDir/emoji, data.CustomEmojis), auf die keine Nachricht und keine Reaktion mehr zeigt, Blockdateien ohne
  * Eintrag und entschlüsselte Kopien im Cache, die einen Tag nicht benutzt wurden. Nur Dateien, die älter als eine Woche sind
  * ([StorageRules.ORPHAN_MIN_AGE_MS]); was gerade übertragen wird, bleibt ohnehin (FileTransfers.orphanBlockFiles). Profilbilder,
  * Banner und Hintergründe fasst er nicht an (deren Pfade stehen auch außerhalb der Datenbank).
@@ -84,6 +85,15 @@ class StorageJanitor(
                 }
             }
         }
+        // Bilder eigener Emoji der Netze: nach Inhalt benannt, mehrere Nachrichten und Reaktionen teilen sich eins.
+        val emojiDir = File(context.filesDir, CustomEmojis.DIR)
+        val emojis = candidatesIn(emojiDir, referencedEmojis(), now)
+        if (emojis.isNotEmpty()) {
+            val again = referencedEmojis()
+            for (name in emojis.filter { it !in again }.take((StorageRules.MAX_DELETES - deleted).coerceAtLeast(0))) {
+                if (File(emojiDir, name).delete()) deleted++
+            }
+        }
         // Blockdateien ohne Eintrag (abgebrochene Vorbereitungen, Reste gelöschter Dateien).
         val known = db.files().allIds().toHashSet()
         transfers().orphanBlockFiles(known, now, StorageRules.ORPHAN_MIN_AGE_MS).take(StorageRules.MAX_DELETES).forEach { if (it.delete()) deleted++ }
@@ -93,6 +103,8 @@ class StorageJanitor(
     }
 
     private suspend fun referencedNames(): Set<String> = db.messages().referencedMediaPaths().mapTo(HashSet()) { File(it).name }
+
+    private suspend fun referencedEmojis(): Set<String> = CustomEmojis.referencedFiles(db.messages().referencedCustomEmojis())
 
     private fun candidatesIn(dir: File, referenced: Set<String>, now: Long): List<String> {
         val entries = dir.listFiles()?.filter { it.isFile }?.map { StorageRules.Entry(it.name, it.lastModified()) }.orEmpty()

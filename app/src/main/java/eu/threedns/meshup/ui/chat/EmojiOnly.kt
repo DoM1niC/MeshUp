@@ -1,5 +1,7 @@
 package eu.threedns.meshup.ui.chat
 
+import eu.threedns.meshup.data.CustomEmojis
+
 /**
  * Erkennt Nachrichten, die nur aus wenigen Emojis bestehen — die zeigt der Chat wie WhatsApp
  * groß und ohne Blase. Reines Kotlin ohne ICU, damit es sich im JVM-Test prüfen lässt.
@@ -9,6 +11,13 @@ package eu.threedns.meshup.ui.chat
  * eine Tastenkappe wie „1️⃣“.
  */
 object EmojiOnly {
+    /**
+     * Wie [count], dazu eigene Emoji der Netze ([custom], data.CustomEmojis – geprüft, im Rohtext): Jedes zählt wie ein Emoji.
+     * So steht auch „:steamhappy: :steamsad:“ groß da.
+     */
+    fun count(text: String?, custom: List<CustomEmojis.Span>, max: Int = 3): Int =
+        if (custom.isEmpty() || text == null) count(text, max) else count(CustomEmojis.replaced(text, custom, PLACEHOLDER), max)
+
     /** Anzahl der Emojis, wenn [text] nur aus 1 bis [max] Emojis (und Leerzeichen) besteht, sonst 0. */
     fun count(text: String?, max: Int = 3): Int {
         if (text.isNullOrBlank() || text.length > 80) return 0
@@ -77,6 +86,9 @@ object EmojiOnly {
         }
         return false
     }
+
+    /** Steht beim Zählen für ein eigenes Emoji. */
+    private const val PLACEHOLDER = "\uD83D\uDE00"
 
     private const val ZWJ = 0x200D
     private const val VS15 = 0xFE0E

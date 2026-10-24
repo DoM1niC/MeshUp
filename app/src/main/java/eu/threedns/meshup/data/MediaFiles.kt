@@ -2,6 +2,7 @@ package eu.threedns.meshup.data
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.net.Uri
 import androidx.core.content.FileProvider
@@ -30,6 +31,9 @@ class MediaFiles(private val context: Context) {
 
     /** Geteilte Kontakte und Termine (vCard bzw. iCalendar) – klein, gehen deshalb in jedes Backup mit. */
     private val cardDir = File(context.filesDir, "cards").apply { mkdirs() }
+
+    /** Bilder eigener Emoji der Netze ([CustomEmojis]) – klein, nach Inhalt benannt, gehen in jedes Backup mit. */
+    private val emojiDir = File(context.filesDir, CustomEmojis.DIR).apply { mkdirs() }
 
     // Eindeutige Namen: eine fremde Nachricht mit gleicher ID kann so keine Datei überschreiben.
     private fun unique(messageId: String) = "${safe(messageId)}-${Crypto.randomBytes(6).toHex()}"
@@ -129,6 +133,42 @@ class MediaFiles(private val context: Context) {
         file.writeBytes(bytes)
         return file.absolutePath
     }
+
+    /**
+     * Bild eines eigenen Emojis eines Netzes ([CustomEmojis]): einmal je Inhalt in filesDir/emoji („<SHA-256>.<endung>“).
+     * Vorher geprüft, dass es sich dekodieren lässt (Maße höchstens [CustomEmojis.MAX_SIDE], ein kleines Probebild); liefert
+     * Dateiname und Maße, null = unbrauchbar. Liegt es schon da, bekommt die Datei eine frische Zeit – der Aufräumer
+     * (StorageJanitor) lässt so nichts liegen, worauf gerade ein neuer Verweis entsteht.
+     */
+    fun saveCustomEmoji(bytes: ByteArray, mime: String): CustomEmojis.Stored? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val w = bounds.outWidth
+        val h = bounds.outHeight
+        if (w <= 0 || h <= 0 || maxOf(w, h) > CustomEmojis.MAX_SIDE) return null
+        // Probe in klein: Nur der Kopf ließe sich auch bei kaputtem Inhalt lesen.
+        var sample = 1
+        while (maxOf(w, h) / (sample * 2) >= 32) sample *= 2
+        val probe = runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample }) }.getOrNull() ?: return null
+        probe.recycle()
+        val name = CustomEmojis.fileName(bytes, mime)
+        val file = File(emojiDir, name)
+        if (file.isFile && file.length() == bytes.size.toLong()) {
+            file.setLastModified(System.currentTimeMillis())
+        } else {
+            // Erst schreiben, dann umbenennen: Wer gerade dekodiert, sieht nie eine halbe Datei.
+            val tmp = File(emojiDir, "$name.tmp")
+            tmp.writeBytes(bytes)
+            if (!tmp.renameTo(file)) {
+                tmp.delete()
+                return null
+            }
+        }
+        return CustomEmojis.Stored(name, w, h)
+    }
+
+    /** Datei eines gespeicherten Emoji-Bildes ([CustomEmojis.isFile]); null = kein gültiger Name bzw. nicht (mehr) da. */
+    fun customEmojiFile(name: String?): File? = name?.takeIf { CustomEmojis.isFile(it) }?.let { File(emojiDir, it) }?.takeIf { it.isFile }
 
     /** Kleine Merkdatei im App-Speicher, etwa die vorgezogenen Endstände von Umfragen ([PendingPollCloses]). */
     fun stateFile(name: String): File = File(context.filesDir, name)

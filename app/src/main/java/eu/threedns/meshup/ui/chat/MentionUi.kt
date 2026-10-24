@@ -71,13 +71,17 @@ class MentionLookup(
             val open = people[m.id]?.takeIf { it.openable && !me }?.let { { onOpen(m.id) } }
             MentionMark(m.start, m.end, me, open)
         }
-        return MentionText(shown.text, marks)
+        return MentionText(shown.text, marks, known, shown.mentions)
     }
 }
 
-/** Anzuzeigender Text mit seinen Erwähnungen ([MentionMark] im Rohtext samt Markierungen). */
+/**
+ * Anzuzeigender Text mit seinen Erwähnungen ([MentionMark] im Rohtext samt Markierungen). [from] und [to] = dieselben
+ * Erwähnungen im gesendeten bzw. angezeigten Text – damit rücken andere Bereiche (eigene Emoji der Netze, data.CustomEmojis.shift)
+ * mit.
+ */
 @Immutable
-data class MentionText(val text: String, val marks: List<MentionMark>)
+data class MentionText(val text: String, val marks: List<MentionMark>, val from: List<Mention> = emptyList(), val to: List<Mention> = emptyList())
 
 /**
  * Vorschläge zur angefangenen Erwähnung im Feld [typing] ([MentionSuggestions]) aus [people] – für Felder neben dem

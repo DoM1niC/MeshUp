@@ -122,6 +122,9 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   Handys senden dort nur den Text)
 - **Reaktionen** (👍 ❤️ 😂 😮 😢 🙏 und mehr) per langem Druck – die Leiste schwebt wie bei WhatsApp
   direkt über der Nachricht bzw. dem Album –, mit Übersicht, wer wie reagiert hat
+- **Eigene Emoji der Netze** (Steam-Emoticons, später Discord-/Matrix-Emoji; Bridge-Link 1.19): als kleines Bild in
+  Zeilenhöhe im Text, groß, wenn die Nachricht nur aus Emoji besteht, und in den Reaktionen – statt „:name:“; auch am
+  Computer (Stufe 41). Einzelheiten unter [Netze](netze.md#eigene-emoji-custom-emoji)
 - **Umfragen** wie bei WhatsApp: „Abstimmung erstellen" mit 2–12 Optionen (per Ziehgriff
   umsortieren), eine oder mehrere wählbar; in der Blase Auswahlkreise, Profilbilder der Wählenden
   und dicke Balken (eigene Wahl in der Akzentfarbe); „Stimmen ansehen" öffnet die

@@ -7,6 +7,7 @@ import eu.threedns.meshup.audio.VoiceLimits
 import eu.threedns.meshup.cards.CardPhotos
 import eu.threedns.meshup.cards.Cards
 import eu.threedns.meshup.data.ChatRepository
+import eu.threedns.meshup.data.CustomEmojis
 import eu.threedns.meshup.data.IncomingHandler
 import eu.threedns.meshup.data.LiveRead
 import eu.threedns.meshup.data.Threads
@@ -201,6 +202,8 @@ class Networks(
         val previous: String?,
         /** Bearbeiten: Erwähnungen der vorigen Fassung (util.Mentions.encode) – kommen beim Zurücknehmen wieder. */
         val previousMentions: String? = null,
+        /** Bearbeiten: eigene Emoji des Netzes der vorigen Fassung (data.CustomEmojis.encode) – ebenso. */
+        val previousEmojis: String? = null,
     )
 
     private val pending = ConcurrentHashMap<String, PendingOp>()
@@ -1002,6 +1005,9 @@ class Networks(
         val timestamp = albumTimestamp(album?.let { messages.albumMember(conv.id, it.id, sender) }, album?.index ?: 0, timeOf(ev.at, now))
         // Erwähnungen nur in Netz-Gruppen und nur am Text der Nachricht (nicht an Standort, Umfrage, Karte).
         val spans = if (conv.peerKey == null && card == null && pollOptions == null && location == null && m.poll == null && sticker == null) Mentions.clean(mentions, text) else emptyList()
+        // Eigene Emoji des Netzes (Steam-Emoticons, Discord-/Matrix-Emoji): ebenso nur am Text bzw. an der Bildunterschrift, wie er
+        // kam – nur hier, aus Netz-Chats; von MeshUp-Kontakten überliest die App sie (IncomingHandler).
+        val emojis = if (card == null && pollOptions == null && location == null && m.poll == null && sticker == null) customEmojis(m.emojis, text) else null
         val entity = MessageEntity(
             id = ev.eventId,
             conversationId = conv.id,
@@ -1063,6 +1069,7 @@ class Networks(
             sticker = sticker?.let(eu.threedns.meshup.data.Stickers::encode),
             threadRootId = thread,
             replyFallback = Threads.fallback(m.replyFallback, reply, thread),
+            emojis = emojis,
         )
         var inserted = false
         db.withWriteTransaction {
@@ -1098,9 +1105,35 @@ class Networks(
         if (m.senderKey != sender) return
         val editedAt = e.editedAt.takeIf { it > 0 } ?: ev.at
         if (editedAt <= m.editedAt) return
-        repo.applyEdit(m, e.text.take(ChatRepository.MAX_TEXT), editedAt, mentions)
+        val text = e.text.take(ChatRepository.MAX_TEXT)
+        // Eigene Emoji des Netzes: Die Bearbeitung ersetzt sie (an Karten, Umfragen und Standorten gibt es keine).
+        val emojis = if (m.kind == MessageKind.TEXT || m.kind == MessageKind.IMAGE || m.kind == MessageKind.FILE) customEmojis(e.emojis, text) else null
+        repo.applyEdit(m, text, editedAt, mentions, emojis)
         if (!m.outgoing) notifier.onMessagesEdited(conv.id, listOf(m.id))
     }
+
+    /**
+     * Eigene Emoji des Netzes an einem Text (Payload.Message.emojis bzw. Edit.emojis, nur vom Gateway): geprüft und die Bilder
+     * gespeichert ([CustomEmojis]) – als JSON für messages.emojis, null = keine. Was sich nicht prüfen oder dekodieren lässt,
+     * fällt weg; der Text mit „:name:“ bleibt.
+     */
+    private fun customEmojis(list: List<eu.threedns.meshup.mesh.protocol.CustomEmoji>, text: String?): String? {
+        if (list.isEmpty()) return null
+        return CustomEmojis.encode(CustomEmojis.store(CustomEmojis.accept(list, text), media::saveCustomEmoji))
+    }
+
+    /** Bild einer Reaktion mit eigenem Emoji des Netzes (Payload.Reaction.emojiImage) gespeichert; null = keins bzw. unbrauchbar. */
+    private fun reactionImage(image: ByteArray?): String? {
+        val mime = CustomEmojis.imageMime(image) ?: return null
+        return runCatching { media.saveCustomEmoji(image!!, mime) }.getOrNull()?.file
+    }
+
+    /**
+     * Bild eines eigenen Emojis, mit dem schon jemand auf [messageId] reagiert hat ([emoji] = Kurzname) – für die eigene Reaktion
+     * mit demselben Kurznamen (mitgemacht); null = keins.
+     */
+    private suspend fun knownReactionImage(messageId: String, emoji: String): String? =
+        if (emoji.isEmpty()) null else db.reactions().forMessage(messageId).firstOrNull { it.emoji == emoji && it.emojiImage != null }?.emojiImage
 
     private suspend fun onDelete(conv: ConversationEntity, ev: Payload.NetEvent, d: Payload.Delete, sender: String) {
         val list = d.ids.take(MAX_IDS).mapNotNull { find(it) }.filter { it.conversationId == conv.id && !it.deleted }
@@ -1128,8 +1161,10 @@ class Networks(
             db.reactions().delete(m.id, sender)
             return
         }
-        val emoji = r.emoji.take(16)
-        db.reactions().upsert(ReactionEntity(m.id, sender, emoji, at))
+        // Eigenes Emoji des Netzes (Gateway): Der Kurzname bleibt die Kennung – länger als ein gewöhnliches Emoji.
+        val image = r.emojiImage?.let(::reactionImage)
+        val emoji = r.emoji.take(if (r.emojiImage != null) CustomEmojis.MAX_NAME else 16)
+        db.reactions().upsert(ReactionEntity(m.id, sender, emoji, at, image ?: r.emojiImage?.let { knownReactionImage(m.id, emoji) }))
         if (m.outgoing && sender != myKey && existing?.emoji != emoji && !quiet && liveRead.arrival(conv.id) == LiveRead.Arrival.NOTIFY) {
             notifier.notifyReaction(conv.id, sender, emoji, eu.threedns.meshup.notifications.reactionPreview(m), m.id)
         }
@@ -1589,7 +1624,8 @@ class Networks(
         val existing = db.reactions().get(m.id, myKey)
         val now = eu.threedns.meshup.devices.LogicalClock.next(System.currentTimeMillis(), existing?.at)
         val value = emoji?.takeIf { it != existing?.emoji } ?: ""
-        if (value.isEmpty()) db.reactions().delete(m.id, myKey) else db.reactions().upsert(ReactionEntity(m.id, myKey, value, now))
+        // Mit dem Kurznamen eines eigenen Emojis des Netzes, mit dem schon jemand reagiert hat: dasselbe Bild.
+        if (value.isEmpty()) db.reactions().delete(m.id, myKey) else db.reactions().upsert(ReactionEntity(m.id, myKey, value, now, knownReactionImage(m.id, value)))
         val txn = UUID.randomUUID().toString()
         pending[txn] = PendingOp(OP_REACT, conv.id, m.id, existing?.emoji)
         sendNet(bridge, chat, txn, Payload.Reaction(m.id, value, at = now))
@@ -1603,7 +1639,7 @@ class Networks(
         val chat = conv.remoteChatId ?: return false
         val editedAt = eu.threedns.meshup.devices.LogicalClock.next(System.currentTimeMillis(), m.editedAt.takeIf { it > 0 })
         val txn = UUID.randomUUID().toString()
-        pending[txn] = PendingOp(OP_EDIT, conv.id, m.id, m.text, m.mentions)
+        pending[txn] = PendingOp(OP_EDIT, conv.id, m.id, m.text, m.mentions, m.emojis)
         repo.applyEdit(m, text, editedAt, mentions)
         return sendNet(bridge, chat, txn, Payload.Edit(m.id, text, editedAt, toNet(conv, mentions)))
     }
@@ -2505,11 +2541,11 @@ class Networks(
         val reason = errorText(error)
         val m = messages.get(op.messageId)
         when (op.kind) {
-            OP_EDIT -> if (m != null && op.previous != null) repo.applyEdit(m, op.previous, m.editedAt + 1, Mentions.decode(op.previousMentions))
+            OP_EDIT -> if (m != null && op.previous != null) repo.applyEdit(m, op.previous, m.editedAt + 1, Mentions.decode(op.previousMentions), op.previousEmojis)
             OP_REACT -> if (op.previous.isNullOrEmpty()) {
                 db.reactions().delete(op.messageId, myKey)
             } else {
-                db.reactions().upsert(ReactionEntity(op.messageId, myKey, op.previous, System.currentTimeMillis()))
+                db.reactions().upsert(ReactionEntity(op.messageId, myKey, op.previous, System.currentTimeMillis(), knownReactionImage(op.messageId, op.previous)))
             }
         }
         val text = when (op.kind) {

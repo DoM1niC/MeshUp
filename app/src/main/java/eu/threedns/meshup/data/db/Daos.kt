@@ -787,7 +787,7 @@ interface MessageDao {
         """
         UPDATE messages SET deleted = 1, text = NULL, mediaPath = NULL, waveform = NULL, fileId = NULL, starredAt = 0,
           linkUrl = NULL, linkTitle = NULL, linkDescription = NULL, linkImagePath = NULL, latitude = NULL, longitude = NULL,
-          mentions = NULL, mentionsMe = 0
+          mentions = NULL, mentionsMe = 0, emojis = NULL
         WHERE id IN (:ids)
         """,
     )
@@ -822,8 +822,12 @@ interface MessageDao {
     @Query("SELECT COUNT(*) FROM messages WHERE conversationId = :conversationId AND starredAt > 0 AND deleted = 0")
     fun observeStarredCount(conversationId: String): Flow<Int>
 
-    @Query("UPDATE messages SET text = :text, editedAt = :editedAt, mentions = :mentions, mentionsMe = :mentionsMe WHERE id = :id AND deleted = 0")
-    suspend fun editText(id: String, text: String, editedAt: Long, mentions: String? = null, mentionsMe: Boolean = false)
+    /** Neuer Text samt Erwähnungen und eigenen Emoji eines Netzes (data.CustomEmojis) – die bisherigen gelten nicht mehr. */
+    @Query(
+        "UPDATE messages SET text = :text, editedAt = :editedAt, mentions = :mentions, mentionsMe = :mentionsMe, emojis = :emojis " +
+            "WHERE id = :id AND deleted = 0",
+    )
+    suspend fun editText(id: String, text: String, editedAt: Long, mentions: String? = null, mentionsMe: Boolean = false, emojis: String? = null)
 
     @Query("UPDATE messages SET linkUrl = NULL, linkTitle = NULL, linkDescription = NULL, linkImagePath = NULL WHERE id = :id")
     suspend fun clearLink(id: String)
@@ -1013,6 +1017,13 @@ interface MessageDao {
         """,
     )
     suspend fun referencedMediaPaths(): List<String>
+
+    /**
+     * Eigene Emoji der Netze, auf die Nachrichten und Reaktionen zeigen (messages.emojis als JSON, reactions.emojiImage) – für den
+     * Aufräumer (data.StorageJanitor, Ordner emoji); die Dateinamen liest data.CustomEmojis aus dem JSON.
+     */
+    @Query("SELECT emojis FROM messages WHERE emojis IS NOT NULL UNION SELECT emojiImage FROM reactions WHERE emojiImage IS NOT NULL")
+    suspend fun referencedCustomEmojis(): List<String>
 
     /** „Einmal ansehen“ geöffnet (eingehend: von mir, ausgehend: von allen); nur beim ersten Mal. */
     @Query("UPDATE messages SET viewedAt = :at WHERE id = :id AND viewOnce = 1 AND viewedAt = 0")

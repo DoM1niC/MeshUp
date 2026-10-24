@@ -245,6 +245,34 @@ eine Nachricht mit `Message.sticker` (`StickerInfo`: `id` = SHA-256 des Mediums 
   ist, geht als Foto. Die anderen eigenen Geräte bekommen im Echo den Sticker, wie das Gerät ihn schickte (dieselbe Datei,
   dieselbe `id`) – auch wenn das Netz ein Bild bekam.
 
+## Eigene Emoji (Custom Emoji)
+
+Bridge-Link 1.19, Feature `emoji.v1` (Stand 2026-10-24): Steam-Emoticons – später auch Discord- und Matrix-Emoji – zeigt
+MeshUp als kleines Bild statt als „:name:“. Der Kurzname steht immer im Text (Rückfall für ältere Versionen, Kopieren,
+Zitat, Chatliste, Benachrichtigung und Suche nehmen ihn so); dazu schickt das Gateway je Stelle einen Bereich mit Bild:
+
+- **Protokoll:** `Message.emojis` bzw. `Edit.emojis` = Liste von `CustomEmoji {start, length, name, image?, animated}` –
+  Bereich in UTF-16-Einheiten des Texts (wie Erwähnungen), dort steht genau `name`; `image` (PNG, GIF, WebP, APNG, höchstens
+  256 KiB) nur am ersten Eintrag eines Namens je Nachricht, spätere nehmen das Bild des ersten früheren mit demselben Namen.
+  Eine Bearbeitung ersetzt die Emoji der Nachricht (leer = keine mehr). `Reaction.emojiImage`: Die Reaktion ist ein eigenes
+  Emoji – `emoji` ist dann sein Kurzname und bleibt die Kennung (Zählen, Zusammenfassen, Zurücknehmen mit leerem `emoji`).
+  Alle Felder sind optional und stehen am Ende der Klassen; ältere Apps überlesen sie.
+- **Empfang** (`data/CustomEmojis.kt`, `networks/Networks.kt`): nur aus Netz-Chats, von MeshUp-Kontakten überliest die App die
+  Felder. Bereiche außerhalb des Texts, überlappend, leer oder mit anderem Text an der Stelle fallen weg, höchstens 100 je
+  Nachricht; ein Bild, das sich nicht dekodieren lässt (Maße höchstens 2048 px), ebenfalls – der Text bleibt. Die App schickt
+  selbst nie welche; reagiert man mit demselben Kurznamen, geht er wie jede Reaktion als `emoji` hinaus.
+- **Ablage:** jedes Bild einmal, nach Inhalt benannt (`filesDir/emoji/<SHA-256>.<png|gif|webp|jpg>`); an der Nachricht die
+  Bereiche als JSON (`messages.emojis`: `start`, `length`, `name`, `file`, `w`, `h`, `animated`), an der Reaktion der Dateiname
+  (`reactions.emojiImage`), DB 44 (`MIGRATION_CUSTOM_EMOJI`). Verwaiste Bilder räumt der StorageJanitor auf; der Ordner geht
+  in jedes Backup und beim Koppeln mit (klein). Netz-Chats gleichen sich nicht über die eigenen Geräte ab – jedes Gerät
+  bekommt die Emoji vom Gateway selbst.
+- **Anzeige:** im Text als Bild in Zeilenhöhe (1,25 × Schrift, Seitenverhältnis wie das Bild), auch in formatierten Stellen
+  und neben Links und Erwähnungen (mit anders angezeigten Namen rücken die Bereiche mit); besteht die Nachricht nur aus bis
+  zu drei Emoji (auch gemischt mit gewöhnlichen), groß wie Emoji-only. GIF und animiertes WebP laufen wie GIFs im Chat (mit
+  „GIFs automatisch abspielen“), APNG bleibt ein Standbild. In Reaktionen (Leiste unter der Blase, „Wer hat reagiert“,
+  Vollbild) das Bild, TalkBack liest den Kurznamen. Fehlt ein Bild (etwa nach dem Koppeln ohne), steht wieder „:name:“ da.
+- **Computer** (Stufe 41): siehe [Computer](#computer).
+
 ## Standort, Karten, Umfragen
 
 Bridge-Link 1.3 (Feature `rich.v1`, P7). Was die App aus einem Netz bekommt, sieht aus wie in MeshUp-Chats.
@@ -389,7 +417,8 @@ dem Netz immer, bei eigenen, die auch dorthin gingen; lokale ID eines Status aus
 Ereignis-ID (`networks/NetStories.kt`). DB 27 (`MIGRATION_STORY_NET_LINKS`): `story_net_links` – je eigenem
 MeshUp-Status und Status-Chat (eigener Nummer) die Kennung der Sendung und die Ereignis-ID; bisherige Verknüpfungen kommen
 mit. DB 28 (`MIGRATION_STORY_LINKS`): `stories.linkUrl`, `linkTitle`, `linkDescription`, `linkImagePath` – die
-Linkvorschau eines Status (aus MeshUp wie aus dem Netz). Chat-IDs
+Linkvorschau eines Status (aus MeshUp wie aus dem Netz). DB 44 (`MIGRATION_CUSTOM_EMOJI`): `messages.emojis` und
+`reactions.emojiImage` – eigene Emoji der Netze (siehe [Eigene Emoji](#eigene-emoji-custom-emoji)). Chat-IDs
 `x:<b8>:<raum>`, Kontakte `x:<b8>:<netz>:<id>` (`networks/NetIds.kt`), Teilnehmer in
 `group_members` mit `x:`-IDs bzw. dem eigenen Konto.
 
@@ -431,6 +460,10 @@ Stufe 38: „Weiterleiten an …“ am Computer wie die App heute – `forwardTa
 (Abschnitte mit `searchOnly: true`), ohne Suche sagt `searchHint`, dass es sie gibt – der Computer zeigt dann den Hinweis
 „Kontakte ohne Chat – in MeshUp und in deinen Netzen – findest du über die Suche“. Ohne `layout` (ältere Computer,
 „Neuer Chat“) bleibt die Antwort wie in Stufe 15.
+Stufe 41: eigene Emoji der Netze – Nachrichten tragen `emojis` (`[{start, length, name, id, animated, w, h}]`, `id` = SHA-256
+des Bildes), Reaktionen und `reactors` `image`; das Bild holt der Computer mit `{t: "customEmoji", emoji: id}` (am Computer
+nach Inhalt auf der Platte gemerkt) und zeigt es als `<img class="custom-emoji" alt=":name:" title=":name:">` im Text, groß
+wie Emoji-only und in Reaktionen. Ältere Computer zeigen den Kurznamen.
 
 ## Was noch fehlt
 

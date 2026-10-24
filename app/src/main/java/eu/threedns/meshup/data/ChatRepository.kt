@@ -2794,10 +2794,11 @@ class ChatRepository(
      * Text (die bisherigen gelten nicht mehr); bin ich in einer eingegangenen jetzt gemeint, zählt das wie beim Empfang –
      * ohne neue Benachrichtigung.
      */
-    suspend fun applyEdit(m: MessageEntity, text: String, editedAt: Long, mentions: List<Mention> = emptyList()) {
+    suspend fun applyEdit(m: MessageEntity, text: String, editedAt: Long, mentions: List<Mention> = emptyList(), emojis: String? = null) {
         val conv = conversations.get(m.conversationId)
         val clean = conv?.let { mentionsFor(it, text, mentions) }.orEmpty()
-        messages.editText(m.id, text, editedAt, Mentions.encode(clean), !m.outgoing && conv != null && mentionsMe(conv, clean))
+        // Eigene Emoji eines Netzes (data.CustomEmojis, nur Netz-Chats): die neuen ersetzen die bisherigen – ohne gibt es keine mehr.
+        messages.editText(m.id, text, editedAt, Mentions.encode(clean), !m.outgoing && conv != null && mentionsMe(conv, clean), emojis)
         if (m.linkUrl != null && firstUrl(text) != m.linkUrl) {
             messages.clearLink(m.id)
             deleteUnreferencedMedia(listOf(m.linkImagePath), listOfNotNull(m.broadcastId))

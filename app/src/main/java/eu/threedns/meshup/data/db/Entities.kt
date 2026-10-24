@@ -376,6 +376,11 @@ data class MessageEntity(
      * bzw. die Wurzel – kein Zitat zeigen ([quoteId]). false = echte Antwort (bzw. keine).
      */
     @ColumnInfo(defaultValue = "0") val replyFallback: Boolean = false,
+    /**
+     * Eigene Emoji eines Netzes in [text] (Payload.Message.emojis, data.CustomEmojis als JSON: Bereich, Name, Datei in
+     * filesDir/emoji, Maße, animiert) – nur in Netz-Chats. null = keine.
+     */
+    val emojis: String? = null,
 ) {
     // Von Hand statt vom data class: [waveform] ist ein Array und zählt nach Inhalt, nicht als Objekt. Sonst wäre jede neue
     // Liste aus Room „anders“, und der Chat baute bei jedem fremden Schreibvorgang den ganzen Verlauf neu. Eine neue Spalte
@@ -399,7 +404,7 @@ data class MessageEntity(
             requestUntil == other.requestUntil && liveDevice == other.liveDevice && netTxn == other.netTxn &&
             netError == other.netError && videoNote == other.videoNote && gif == other.gif && mentions == other.mentions &&
             mentionsMe == other.mentionsMe && sticker == other.sticker && threadRootId == other.threadRootId &&
-            replyFallback == other.replyFallback
+            replyFallback == other.replyFallback && emojis == other.emojis
     }
 
     override fun hashCode(): Int {
@@ -454,6 +459,7 @@ data class MessageEntity(
         h = 31 * h + (sticker?.hashCode() ?: 0)
         h = 31 * h + (threadRootId?.hashCode() ?: 0)
         h = 31 * h + replyFallback.hashCode()
+        h = 31 * h + (emojis?.hashCode() ?: 0)
         return h
     }
 }
@@ -513,6 +519,11 @@ data class ReactionEntity(
     val reactorKey: String,
     val emoji: String,
     val at: Long,
+    /**
+     * Eigenes Emoji eines Netzes (Payload.Reaction.emojiImage, data.CustomEmojis): Datei des Bildes in filesDir/emoji – [emoji]
+     * ist dann sein Kurzname („:steamhappy:“) und bleibt die Kennung. null = gewöhnliches Emoji.
+     */
+    val emojiImage: String? = null,
 )
 
 /** Zustellstand einer ausgehenden Nachricht je Empfänger. */
