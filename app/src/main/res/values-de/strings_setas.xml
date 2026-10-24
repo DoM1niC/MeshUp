@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Bildbetrachter: „Festlegen als …“ wie bei WhatsApp – Profilbild, Banner, Gruppenbild, Hintergrund, jeweils erst zugeschnitten (ui.chat.SetImageAs) -->
+    <string name="setas_menu">Festlegen als …</string>
+    <string name="setas_title">Festlegen als</string>
+    <string name="setas_profile">Dein Profil</string>
+    <string name="setas_profile_photo">Profilbild</string>
+    <string name="setas_profile_banner">Profilbanner</string>
+    <string name="setas_group">Gruppe</string>
+    <string name="setas_group_photo">Gruppenbild</string>
+    <string name="setas_group_banner">Gruppenbanner</string>
+    <string name="setas_group_note">Sehen alle Mitglieder</string>
+    <string name="setas_wallpaper">Hintergrund</string>
+    <string name="setas_chat_wallpaper">Dieser Chat</string>
+    <string name="setas_all_wallpaper">Alle Chats</string>
+    <string name="setas_all_wallpaper_note">Standard in Einstellungen → Darstellung</string>
+    <string name="setas_wallpaper_footer">Hintergründe gelten nur auf diesem Gerät.</string>
+    <string name="crop_title_group_photo">Gruppenbild zuschneiden</string>
+    <string name="crop_title_group_banner">Gruppenbanner zuschneiden</string>
+    <string name="setas_done_profile_photo">Profilbild geändert</string>
+    <string name="setas_done_profile_banner">Profilbanner geändert</string>
+    <string name="setas_done_group_photo">Gruppenbild geändert</string>
+    <string name="setas_done_group_banner">Gruppenbanner geändert</string>
+    <string name="setas_done_wallpaper">Hintergrund festgelegt</string>
+    <string name="setas_failed">Das Foto lässt sich nicht öffnen</string>
+    <string name="setas_save_failed">Festlegen hat nicht geklappt</string>
+</resources>

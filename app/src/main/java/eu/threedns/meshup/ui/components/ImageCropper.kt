@@ -76,7 +76,8 @@ enum class CropShape(val aspect: Float, val circle: Boolean, @StringRes val titl
  *
  * Mit [free] (Sticker) lässt sich der Rahmen an seinen Ecken frei aufziehen; ein Schalter stellt auf quadratisch zurück.
  * [onRegion] bekommt statt des fertigen Bilds die Zahl der Vierteldrehungen im Uhrzeigersinn und den Ausschnitt im gedrehten
- * Bild – so lässt sich derselbe Schnitt auf weitere Ebenen anwenden (etwa die Maske eines Stickers).
+ * Bild – so lässt sich derselbe Schnitt auf weitere Ebenen anwenden (etwa die Maske eines Stickers). [title] ersetzt die
+ * Überschrift der Form (etwa „Gruppenbild zuschneiden“ statt „Profilbild zuschneiden“).
  */
 @Composable
 fun ImageCropper(
@@ -86,6 +87,7 @@ fun ImageCropper(
     onDone: (Bitmap) -> Unit,
     free: Boolean = false,
     onRegion: ((turns: Int, region: android.graphics.Rect) -> Unit)? = null,
+    title: String? = null,
 ) {
     var bitmap by remember(source) { mutableStateOf(source) }
     var turns by remember(source) { mutableIntStateOf(0) }
@@ -115,7 +117,7 @@ fun ImageCropper(
             .windowInsetsPadding(WindowInsets.safeBars),
     ) {
         Text(
-            stringResource(shape.title),
+            title ?: stringResource(shape.title),
             color = Color.White,
             fontSize = 18.sp,
             modifier = Modifier.padding(16.dp),

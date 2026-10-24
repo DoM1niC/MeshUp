@@ -91,6 +91,7 @@ fun ImageViewerContent(path: String, title: String, messageId: String?) {
     var zoom by remember { mutableStateOf(PinchZoom.NONE) }
     var chrome by remember { mutableStateOf(true) }
     var details by remember { mutableStateOf(false) }
+    var setAs by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val viewer = rememberViewerMessage(messageId)
@@ -99,6 +100,13 @@ fun ImageViewerContent(path: String, title: String, messageId: String?) {
         viewer?.message?.fileId?.let { container.db.files().observeStatus(it) } ?: kotlinx.coroutines.flow.flowOf(null)
     }.collectAsStateWithLifecycle(null)
     val shareable = viewer != null && eu.threedns.meshup.share.canShare(viewer.message, fileStatus)
+    val canSetAs = SetAsRules.offered(
+        animated = gif != null,
+        viewOnce = viewer != null && eu.threedns.meshup.data.ChatRepository.isViewOnce(viewer.message),
+        sticker = viewer?.message?.sticker != null,
+        deleted = viewer?.message?.deleted == true,
+        fileReady = viewer?.message?.fileId == null || fileStatus?.let { it.complete || it.own } == true,
+    )
     val shareFailed = stringResource(R.string.share_out_failed)
     // Größe der Bildfläche: Mitte für den Zoom (graphicsLayer skaliert um sie) und Grenze fürs Verschieben.
     var area by remember { mutableStateOf(IntSize.Zero) }
@@ -163,6 +171,8 @@ fun ImageViewerContent(path: String, title: String, messageId: String?) {
                             },
                         )
                     }
+                    // Wie bei WhatsApp: als Profilbild, Banner, Gruppenbild oder Hintergrund – erst zuschneiden (SetImageAs).
+                    if (canSetAs) add(stringResource(R.string.setas_menu) to { setAs = true })
                     add(stringResource(R.string.chat_details) to { details = true })
                 },
                 modifier = Modifier.align(Alignment.TopCenter),
@@ -193,6 +203,14 @@ fun ImageViewerContent(path: String, title: String, messageId: String?) {
         SnackbarHost(snackbar, Modifier.align(Alignment.Center))
     }
     if (details) DetailsSheet(path) { details = false }
+    if (setAs) {
+        SetImageAsFlow(
+            path = path,
+            conversationId = viewer?.message?.conversationId,
+            onClose = { setAs = false },
+            onMessage = { text -> scope.launch { snackbar.showSnackbar(text) } },
+        )
+    }
 }
 
 /** Kameradaten (EXIF), Auflösung, Größe und — falls im Bild — der Aufnahmeort. */

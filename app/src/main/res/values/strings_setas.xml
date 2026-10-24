@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Photo viewer: "Set as…" like WhatsApp – profile photo, banner, group photo, wallpaper, each cropped first (ui.chat.SetImageAs) -->
+    <string name="setas_menu">Set as…</string>
+    <string name="setas_title">Set as</string>
+    <string name="setas_profile">Your profile</string>
+    <string name="setas_profile_photo">Profile photo</string>
+    <string name="setas_profile_banner">Profile banner</string>
+    <string name="setas_group">Group</string>
+    <string name="setas_group_photo">Group photo</string>
+    <string name="setas_group_banner">Group banner</string>
+    <string name="setas_group_note">Everyone in the group sees it</string>
+    <string name="setas_wallpaper">Wallpaper</string>
+    <string name="setas_chat_wallpaper">This chat</string>
+    <string name="setas_all_wallpaper">All chats</string>
+    <string name="setas_all_wallpaper_note">Default in Settings → Appearance</string>
+    <string name="setas_wallpaper_footer">Wallpapers only apply on this device.</string>
+    <string name="crop_title_group_photo">Crop group photo</string>
+    <string name="crop_title_group_banner">Crop group banner</string>
+    <string name="setas_done_profile_photo">Profile photo updated</string>
+    <string name="setas_done_profile_banner">Profile banner updated</string>
+    <string name="setas_done_group_photo">Group photo updated</string>
+    <string name="setas_done_group_banner">Group banner updated</string>
+    <string name="setas_done_wallpaper">Wallpaper set</string>
+    <string name="setas_failed">Couldn\'t open the photo</string>
+    <string name="setas_save_failed">Couldn\'t set the photo</string>
+</resources>
