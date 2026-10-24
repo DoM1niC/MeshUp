@@ -95,6 +95,14 @@ const INLINE_FETCH_MS = 25000;
 const THUMB_FETCH_MS = 10000;
 /** Vorschaubilder im Verlauf (net.backfill): so viele gleichzeitig bei der Bridge holen. */
 const BACKFILL_THUMBS = 4;
+/**
+ * Eigene Emoji der Netze (emoji.v1): ein Bild höchstens so groß, so viele verschiedene je Ereignis, so viele merkt sich das
+ * Gateway (je Bridge und URI – Direct-Media-URIs sind je Emoji fest), ein misslungener Abruf gilt so lange.
+ */
+const EMOJI_IMAGE_MAX = 256 * 1024;
+const EMOJI_PER_EVENT = 50;
+const EMOJI_CACHE = 512;
+const EMOJI_FAIL_TTL_MS = 10 * 60 * 1000;
 /** Medium ohne Größe: so lange je Block bzw. insgesamt. */
 const UNKNOWN_FETCH_IDLE_MS = 120000;
 const UNKNOWN_FETCH_TOTAL_MS = 10 * 60 * 1000;
@@ -393,6 +401,8 @@ class Gateway {
     this.watching = new Map();
     /** Anrufe im Netz (call.v1), deren erstes Ereignis schon draußen ist (Chat + Anruf-ID); nur im Speicher. */
     this.callsSeen = new Set();
+    /** Bilder eigener Emoji (emoji.v1): „Bridge\0URI“ → {bytes} bzw. {failedAt}; nur im Speicher, höchstens EMOJI_CACHE. */
+    this.emojiCache = new Map();
     this.watchTimer = null;
     /** Ghost → zuletzt gemeldeter Online-Status (für Geräte, die einen schon beobachteten Chat öffnen); nur im Speicher. */
     this.presence = new Map();
@@ -1947,14 +1957,15 @@ class Gateway {
   /**
    * NetEvent für die Geräte; prepared = vorbereitete Medienfelder (prepareMedia) oder null, previewImage = Bytes des
    * Vorschaubilds einer Linkvorschau (previewImage) oder null, conn = die Bridge, von der es kommt (Threads nur mit
-   * thread.v1 – sonst ist replyTo die Antwort wie bisher und thread nur ein Hinweis der Bridge).
+   * thread.v1 – sonst ist replyTo die Antwort wie bisher und thread nur ein Hinweis der Bridge), emojiImages = Bilder eigener
+   * Emoji (emoji.v1, Map URI → Bytes) oder null.
    */
-  netEventPayload(ev, prepared = null, previewImage = null, conn = null) {
+  netEventPayload(ev, prepared = null, previewImage = null, conn = null, emojiImages = null) {
     if (ev.inner?.type === 'msg' && ev.inner.poll) {
       this.rememberPoll(ev.eventId, ev.inner.poll);
       if (ev.txn) this.rememberPoll(ev.txn, ev.inner.poll);
     }
-    const { inner, notice, call } = translate.contentToPayload(ev, prepared, { pollIds: (id) => this.pollIds(id), previewImage, thread: !!conn?.knows('thread.v1') });
+    const { inner, notice, call } = translate.contentToPayload(ev, prepared, { pollIds: (id) => this.pollIds(id), previewImage, thread: !!conn?.knows('thread.v1'), emojiImages });
     return {
       $type: 'net-ev',
       chatId: ev.chatId,
@@ -2062,6 +2073,8 @@ class Gateway {
       if (plan.m.thumb) f.thumb = notInline.then((err) => (err === null ? SKIPPED : this.thumbnail(conn, plan.m)));
     }
     if (this.previewSource(ev)) f.preview = this.previewImage(conn, ev);
+    const emoji = translate.emojiUris(ev.inner);
+    if (emoji.length) f.emoji = this.emojiImages(conn, emoji);
     const all = Object.values(f);
     return all.length ? Promise.all(all).then(() => f) : null;
   }
@@ -2075,13 +2088,54 @@ class Gateway {
     const limit = limiter(BACKFILL_THUMBS);
     const out = events.map((ev) => {
       if (!ev || typeof ev !== 'object') return null;
+      const f = {};
       // Im Verlauf wird alles ein Angebot auf Abruf (ohne Größe: Beschreibung) – nur dessen Vorschaubild jetzt holen.
       const plan = this.mediaPlan(conn, ev, { backfill: true });
-      if (!plan || 'sent' in plan || !plan.meta.size || !plan.m.thumb) return null;
-      return { thumb: limit(() => this.thumbnail(conn, plan.m)) };
+      if (plan && !('sent' in plan) && plan.meta.size && plan.m.thumb) f.thumb = limit(() => this.thumbnail(conn, plan.m));
+      // Bilder eigener Emoji (emoji.v1): klein und je URI zwischengespeichert – auch im Verlauf.
+      const emoji = translate.emojiUris(ev.inner);
+      if (emoji.length) f.emoji = limit(() => this.emojiImages(conn, emoji));
+      return Object.keys(f).length ? f : null;
     });
-    const all = out.filter(Boolean).map((f) => f.thumb);
+    const all = out.filter(Boolean).flatMap((f) => Object.values(f));
     return all.length ? Promise.all(all).then(() => out) : null;
+  }
+
+  /**
+   * Bilder eigener Emoji (emoji.v1) bei der Bridge conn holen: Map URI → Bytes für die, die gingen (PNG/APNG, GIF, WebP, JPEG
+   * bis EMOJI_IMAGE_MAX), höchstens EMOJI_PER_EVENT verschiedene. Zwischengespeichert je Bridge und URI; was scheiterte, wird
+   * EMOJI_FAIL_TTL_MS nicht erneut versucht. Scheitert nie.
+   */
+  async emojiImages(conn, uris) {
+    const out = new Map();
+    const bridge = conn?.name || null;
+    await Promise.all(uris.slice(0, EMOJI_PER_EVENT).map(async (uri) => {
+      const key = `${bridge}\u0000${uri}`;
+      const hit = this.emojiCache.get(key);
+      if (hit?.bytes) {
+        out.set(uri, hit.bytes);
+        return;
+      }
+      if (hit && this.now() - hit.failedAt < EMOJI_FAIL_TTL_MS) return;
+      let entry;
+      try {
+        const { bytes } = await this.media.fetchBytes(uri, { max: EMOJI_IMAGE_MAX, timeoutMs: THUMB_FETCH_MS, totalMs: THUMB_FETCH_MS, bridge });
+        const b = Buffer.from(bytes || []);
+        const mime = sniffImage(b);
+        // sniffImage kennt JPEG nur als Rückfall – das prüfen hier die ersten Bytes.
+        const ok = b.length && (mime !== 'image/jpeg' || (b[0] === 0xff && b[1] === 0xd8));
+        entry = ok ? { bytes: b } : { failedAt: this.now() };
+        if (!ok) this.log(`Emoji-Bild ${uri.slice(-12)} ist kein Bild`);
+      } catch (err) {
+        this.log(`Emoji-Bild ${uri.slice(-12)} nicht geholt: ${err.message}`);
+        entry = { failedAt: this.now() };
+      }
+      this.emojiCache.delete(key);
+      this.emojiCache.set(key, entry);
+      if (this.emojiCache.size > EMOJI_CACHE) this.emojiCache.delete(this.emojiCache.keys().next().value);
+      if (entry.bytes) out.set(uri, entry.bytes);
+    }));
+    return out;
   }
 
   /** Restlaufzeit eines Status (24 h ab der Zeit des Netzes). */
@@ -2227,7 +2281,8 @@ class Gateway {
       this.log(`Medium von ${String(ev.eventId).slice(0, 10)}: ${err.message} – als Beschreibung`);
     }
     const previewImage = f.preview ? await f.preview : null;
-    let p = this.netEventPayload(ev, prepared, previewImage, conn);
+    let emojiImages = f.emoji ? await f.emoji : null;
+    let p = this.netEventPayload(ev, prepared, previewImage, conn, emojiImages);
     if (prepared && envelope.sealedSize(p.inner.length + 1024) > envelope.MAX_SIZE) {
       // Zu groß für einen Umschlag (Bild am Rand der Grenze): als Datei-Angebot.
       try {
@@ -2235,10 +2290,14 @@ class Gateway {
       } catch {
         prepared = null;
       }
-      p = this.netEventPayload(ev, prepared, previewImage, conn);
+      p = this.netEventPayload(ev, prepared, previewImage, conn, emojiImages);
     }
-    // Die Linkvorschau notfalls ohne Bild.
-    if (previewImage && p.inner && envelope.sealedSize(p.inner.length + 1024) > envelope.MAX_SIZE) p = this.netEventPayload(ev, prepared, null, conn);
+    // Die Linkvorschau notfalls ohne Bild, dann die eigenen Emoji ohne Bilder (der Kurzname steht im Text).
+    if (previewImage && p.inner && envelope.sealedSize(p.inner.length + 1024) > envelope.MAX_SIZE) p = this.netEventPayload(ev, prepared, null, conn, emojiImages);
+    if (emojiImages && p.inner && envelope.sealedSize(p.inner.length + 1024) > envelope.MAX_SIZE) {
+      emojiImages = null;
+      p = this.netEventPayload(ev, prepared, null, conn);
+    }
     // Im Status-Chat ist alles still – auch wenn die Bridge es nicht eigens sagt.
     if (silent) p.silent = true;
     if (p.call && !this.firstCallEvent(p.chatId, p.call.id)) p.notice = null;
@@ -2269,7 +2328,11 @@ class Gateway {
       } catch {
         prepared = null;
       }
-      events.push(this.netEventPayload(ev, prepared, null, conn));
+      // Bilder eigener Emoji (emoji.v1) aus der Vorarbeit bzw. jetzt (klein, zwischengespeichert).
+      let emojiImages = null;
+      if (thumbs?.[i]?.emoji) emojiImages = await thumbs[i].emoji;
+      else if (!thumbs && translate.emojiUris(ev?.inner).length) emojiImages = await this.emojiImages(conn, translate.emojiUris(ev.inner));
+      events.push(this.netEventPayload(ev, prepared, null, conn, emojiImages));
     }
     if (b.forward) this.noteSync(b.chatId, events.length, !b.more, conn?.name);
     // In Stücke teilen, damit ein Umschlag nicht zu groß wird; der Verlauf weckt nie.

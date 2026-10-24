@@ -84,6 +84,10 @@ const CLASSES = {
   // Erwähnung „@Name“ in text (Payload.kt Mention): id = Kontoschlüssel bzw. in Netz-Chats Ghost-/Besitzer-ID, „*“ = alle;
   // start/length in UTF-16-Einheiten von text, samt „@“. Netz-Chats: NetContent.mentionSpans (mentions.v1).
   Mention: [f('id', 'string'), f('start', 'int'), f('length', 'int')],
+  // Eigenes Emoji eines Netzes im Text (Payload.kt CustomEmoji, Bridge-Link 1.19, emoji.v1): [start, start + length) in
+  // UTF-16-Einheiten von text, dort steht name (etwa „:steamhappy:“); image = das Bild (fehlt: das des ersten früheren
+  // Eintrags derselben Nachricht mit demselben name).
+  CustomEmoji: [f('start', 'int'), f('length', 'int'), f('name', 'string'), f('image', 'media', null), f('animated', 'bool', false)],
   // Netze über eine Bridge
   NetNetwork: [f('id', 'string'), f('displayName', 'string'), f('loginFlows', 'list:NetLoginFlow', []), f('caps', 'string', null)],
   NetLoginFlow: [f('id', 'string'), f('name', 'string'), f('description', 'string', '')],
@@ -217,6 +221,8 @@ const PAYLOADS = {
     f('sticker', 'StickerInfo', null),
     f('thread', 'string', null),
     f('replyFallback', 'bool', false),
+    // Eigene Emoji eines Netzes als Bild im Text (emoji.v1); ältere Apps überlesen das Feld und zeigen „:name:“.
+    f('emojis', 'list:CustomEmoji', []),
   ],
   read: [f('ids', 'list:string'), f('at', 'long')],
   profile: [
@@ -230,8 +236,9 @@ const PAYLOADS = {
     f('viaDirectory', 'bool', false),
   ],
   delete: [f('ids', 'list:string')],
-  edit: [f('id', 'string'), f('text', 'string'), f('editedAt', 'long'), f('mentions', 'list:Mention', [])],
-  react: [f('messageId', 'string'), f('emoji', 'string'), f('groupId', 'string', null), f('at', 'long')],
+  edit: [f('id', 'string'), f('text', 'string'), f('editedAt', 'long'), f('mentions', 'list:Mention', []), f('emojis', 'list:CustomEmoji', [])],
+  // emojiImage (emoji.v1): Die Reaktion ist ein eigenes Emoji eines Netzes – emoji ist sein Kurzname, das das Bild.
+  react: [f('messageId', 'string'), f('emoji', 'string'), f('groupId', 'string', null), f('at', 'long'), f('emojiImage', 'media', null)],
   vote: [f('pollId', 'string'), f('choices', 'list:int'), f('groupId', 'string', null), f('at', 'long')],
   timer: [f('groupId', 'string', null), f('disappearingMs', 'long'), f('at', 'long', 0)],
   pin: [f('messageId', 'string'), f('durationMs', 'long'), f('groupId', 'string', null), f('at', 'long')],

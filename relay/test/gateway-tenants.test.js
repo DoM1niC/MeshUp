@@ -209,11 +209,11 @@ test('Vorlage einer schlafenden Bridge: Netze, Abläufe, caps, Features – ohne
   assert.equal(template(null), null);
 });
 
-test('Ohne tenant.v1 bei den Bridges: alles wie bisher – keine tenant.*-Anfragen, keine Plätze, hello mit 1.18', async (t) => {
+test('Ohne tenant.v1 bei den Bridges: alles wie bisher – keine tenant.*-Anfragen, keine Plätze, hello mit 1.19', async (t) => {
   const ctx = await setup(t, { tenants: null, signal: null });
   const { wa, sig, gw, tm } = ctx;
   const hello = wa.hellos.at(-1);
-  assert.equal(hello.minor, 18);
+  assert.equal(hello.minor, 19);
   assert.ok(hello.features.includes('tenant.v1'), 'das Gateway nennt es immer');
   assert.equal(gw.bridges.get('main').link.tenants, null);
   assert.deepEqual(tm.capacity(), { open: true, free: 0, max: 15, networks: [] });

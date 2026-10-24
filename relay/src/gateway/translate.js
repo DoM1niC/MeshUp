@@ -51,6 +51,12 @@
  * stickerMeta. Ob das Netz bzw. der Chat Sticker nimmt, weiß die Bridge (caps.stickerSend, sonst schickt sie ein Bild);
  * Lottie aus MeshUp geht nicht.
  *
+ * Eigene Emoji (Bridge-Link 1.19, emoji.v1): NetContent.emojiSpans [{start, length, name, uri, animated}] an msg und edit →
+ * Payload.Message.emojis bzw. Payload.Edit.emojis (CustomEmoji {start, length, name, image, animated}); NetContent.emojiUri an
+ * react → Payload.Reaction.emojiImage (emoji bleibt der Kurzname). Die Bilder holt gateway.js (opts.emojiImages: URI →
+ * Bytes); ein Span ohne Bild fällt weg, der Kurzname steht ohnehin im Text. Dasselbe Bild je Nachricht nur einmal (am ersten
+ * Eintrag eines name). Nur Richtung Geräte.
+ *
  * Status (P6): NetContent „story“ ⇄ Payload.Story – Text mit Hintergrund (ARGB) und Schrift (netzneutral wie in MeshUp:
  * 0 normal, 1 Serifen, 2 Schreibschrift), Bild inline bzw. als Datei-Angebot, Video als Datei-Angebot. Die Laufzeit gilt
  * ab NetEvent.at (Zeit des Netzes); expiresInMs ist immer die volle Laufzeit eines Status.
@@ -124,6 +130,53 @@ function mentionContent(list, text) {
   if (!spans.length) return {};
   const ids = [...new Set(spans.map((m) => m.id).filter((id) => id !== '*'))];
   return { mentionSpans: spans, ...(ids.length ? { mentions: ids } : {}) };
+}
+
+/** Höchstens so viele eigene Emoji je Nachricht (emoji.v1) und so lang ihr Kurzname. */
+const EMOJI_MAX = 100;
+const EMOJI_NAME_MAX = 100;
+
+/**
+ * Eigene Emoji (emoji.v1) → CustomEmoji der App: nur Spans mit Bild (images: URI → Bytes), ganz in text, dort steht name,
+ * nicht überlappend, nach Lage sortiert, höchstens EMOJI_MAX; offset verschiebt sie (Beschreibung vor dem Text). Das Bild
+ * steht nur am ersten Eintrag eines name. [] = keine.
+ */
+function customEmojis(list, text, images, offset = 0) {
+  if (!Array.isArray(list) || !list.length || typeof text !== 'string' || !text || !images || !images.size) return [];
+  const spans = list
+    .filter((s) => s && typeof s.uri === 'string' && typeof s.name === 'string' && s.name && s.name.length <= EMOJI_NAME_MAX &&
+      Number.isInteger(s.start) && Number.isInteger(s.length) && s.length > 0)
+    .map((s) => ({ ...s, start: s.start + offset }))
+    .filter((s) => s.start >= 0 && s.start + s.length <= text.length && text.slice(s.start, s.start + s.length) === s.name)
+    .sort((a, b) => a.start - b.start);
+  const out = [];
+  const shown = new Set();
+  let end = 0;
+  for (const s of spans) {
+    const image = images.get(s.uri);
+    if (s.start < end || !image) continue;
+    const e = { start: s.start, length: s.length, name: s.name };
+    if (!shown.has(s.name)) {
+      e.image = image;
+      shown.add(s.name);
+    }
+    if (s.animated) e.animated = true;
+    out.push(e);
+    end = s.start + s.length;
+    if (out.length >= EMOJI_MAX) break;
+  }
+  return out;
+}
+
+/** URIs der Bilder eigener Emoji eines Ereignisses (emoji.v1), ohne Doppelte. */
+function emojiUris(c) {
+  if (!c) return [];
+  const uris = new Set();
+  if ((c.type === 'msg' || c.type === 'edit') && Array.isArray(c.emojiSpans)) {
+    for (const s of c.emojiSpans) if (typeof s?.uri === 'string' && s.uri) uris.add(s.uri);
+  }
+  if (c.type === 'react' && c.emoji && typeof c.emojiUri === 'string' && c.emojiUri) uris.add(c.emojiUri);
+  return [...uris];
 }
 
 /** Lottie-Sticker (sticker.v1): entpacktes Lottie-JSON, als Datei-Angebot „sticker.json“ bis LOTTIE_MAX, darüber Beschreibung. */
@@ -602,7 +655,8 @@ function locationInfo(l) {
  * vorbereiteten Medienfelder der Nachricht (image/imageWidth/imageHeight, audio/audioDurationMs/waveform bzw. file) oder
  * null – dann steht das Medium als Beschreibung im Text. opts.pollIds(pollId) liefert die Options-IDs einer bekannten
  * Umfrage (für Stimmen: ID des Netzes → Index der Antwort); opts.previewImage die Bytes des Vorschaubilds einer
- * Linkvorschau (preview.v1) oder null. Anrufe (call.v1) liefern zusätzlich call (NetCall der App) und als Rückfall für
+ * Linkvorschau (preview.v1) oder null; opts.emojiImages die Bilder eigener Emoji (emoji.v1, Map URI → Bytes) oder null.
+ * Anrufe (call.v1) liefern zusätzlich call (NetCall der App) und als Rückfall für
  * ältere Apps einen Hinweis. opts.thread = die Bridge kann thread.v1: dann tragen Nachrichten im Thread thread (Wurzel) und
  * replyFallback (replyTo ist nur der Rückfall) – siehe threadFields.
  * @returns {{inner: object|null, notice: {kind: string, text: string}|null, call?: object}}
@@ -657,6 +711,11 @@ function contentToPayload(ev, prepared = null, opts = {}) {
         const mentions = mentionSpans(c.mentionSpans, msg.text, msg.text.length - c.text.length);
         if (mentions.length) msg.mentions = mentions;
       }
+      // Eigene Emoji (emoji.v1) als Bild im Text bzw. in der Bildunterschrift – mit der Beschreibung davor rücken sie mit.
+      if (c.emojiSpans && c.text && !own && !sticker && msg.text?.endsWith(c.text)) {
+        const emojis = customEmojis(c.emojiSpans, msg.text, opts.emojiImages, msg.text.length - c.text.length);
+        if (emojis.length) msg.emojis = emojis;
+      }
       return { inner: msg, notice: null };
     }
     case 'vote': {
@@ -670,6 +729,8 @@ function contentToPayload(ev, prepared = null, opts = {}) {
       const edit = { $type: 'edit', id: c.id, text: c.text ?? '', editedAt: c.editedAt || ev.at };
       const mentions = mentionSpans(c.mentionSpans, edit.text);
       if (mentions.length) edit.mentions = mentions;
+      const emojis = customEmojis(c.emojiSpans, edit.text, opts.emojiImages);
+      if (emojis.length) edit.emojis = emojis;
       return { inner: edit, notice: null };
     }
     case 'delete':
@@ -677,7 +738,13 @@ function contentToPayload(ev, prepared = null, opts = {}) {
     case 'react':
       // Ohne Ziel (ältere Bridge bei einer zurückgenommenen Reaktion): nichts – die App könnte sie keiner Nachricht zuordnen.
       if (!c.messageId) return { inner: null, notice: null };
-      return { inner: { $type: 'react', messageId: c.messageId, emoji: c.emoji || '', at: c.at || ev.at }, notice: null };
+      {
+        const react = { $type: 'react', messageId: c.messageId, emoji: c.emoji || '', at: c.at || ev.at };
+        // Eigenes Emoji (emoji.v1): emoji ist der Kurzname, dazu das Bild.
+        const image = react.emoji && c.emojiUri ? opts.emojiImages?.get(c.emojiUri) : null;
+        if (image) react.emojiImage = image;
+        return { inner: react, notice: null };
+      }
     case 'timer':
       return { inner: { $type: 'timer', disappearingMs: c.disappearingMs || 0, at: ev.at }, notice: null };
     case 'notice':
@@ -1111,6 +1178,8 @@ module.exports = {
   albumInfo,
   ALBUM_MAX,
   mentionSpans,
+  customEmojis,
+  emojiUris,
   MENTION_MAX,
   callInfo,
   callText,

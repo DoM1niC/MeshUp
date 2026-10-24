@@ -35,7 +35,7 @@ const { ByteQueue } = require('./bytequeue');
 
 const MAGIC = Buffer.from([0x4d, 0x53, 0x48, 0x42, 0x01]); // „MSHB“ 1
 const PROTO = 1;
-const MINOR = 18;
+const MINOR = 19;
 /**
  * media.request, ghost.info, cmd.chat seit 1.1 (P5: Medien nachfordern, Kontakt-Info, Chat-Befehle); story.style und
  * status.v1 seit 1.2 (P6: Status in beide Richtungen, Gestaltung von Text-Status); rich.v1 seit 1.3 (P7: Standort,
@@ -56,12 +56,14 @@ const MINOR = 18;
  * für Geräte ohne Threads – in beide Richtungen; in den Chat-Fähigkeiten caps.thread); tenant.v1 seit 1.18 (Mandanten:
  * weitere MeshUp-Konten an derselben Bridge-Instanz, je Konto ein Kindprozess mit eigenem Link – nur auf dem Link des
  * Besitzers: hello.tenants {max, used}, Anfragen tenant.create/delete/list; tenants.js). tenant.v1 gilt nur zwischen Gateway
- * und Bridge, die Geräte sehen es nicht (LINK_ONLY).
+ * und Bridge, die Geräte sehen es nicht (LINK_ONLY). emoji.v1 seit 1.19 (eigene Emoji der Netze als Bild:
+ * NetContent.emojiSpans an msg und edit, emojiUri an react – nur Richtung Gateway; gateway.js holt die Bilder, translate.js
+ * setzt sie in Payload.Message.emojis bzw. Payload.Reaction.emojiImage).
  */
 const FEATURES = [
   'media.v1', 'backfill.v1', 'login.v1', 'cmd.v1', 'story.style', 'media.request', 'ghost.info', 'cmd.chat', 'status.v1', 'rich.v1', 'presence.v1',
   'status.own', 'favorites.v1', 'preview.v1', 'album.v1', 'call.v1', 'statuspreview.v1', 'cookielogin.v1', 'videonote.v1',
-  'mentions.v1', 'member.v1', 'call.v2', 'sticker.v1', 'thread.v1', 'tenant.v1',
+  'mentions.v1', 'member.v1', 'call.v2', 'sticker.v1', 'thread.v1', 'tenant.v1', 'emoji.v1',
 ];
 /** Features nur zwischen Gateway und Bridge – nicht im NetHello an die Geräte. */
 const LINK_ONLY = new Set(['tenant.v1']);
