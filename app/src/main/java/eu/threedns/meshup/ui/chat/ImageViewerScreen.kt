@@ -41,7 +41,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -49,7 +48,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -59,10 +57,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.threedns.meshup.files.MediaExport
+import eu.threedns.meshup.ui.components.PinchZoom
 import eu.threedns.meshup.ui.components.rememberLocalImage
 import eu.threedns.meshup.ui.location.coordinatesText
 import eu.threedns.meshup.ui.nav.Forward
@@ -88,8 +88,7 @@ fun ImageViewerContent(path: String, title: String, messageId: String?) {
     val image = rememberLocalImage(path, 2048)
     // GIF bzw. animiertes WebP: als Animation (zoomen und verschieben wie beim Foto).
     val gif = rememberAnimatedImage(remember(path) { java.io.File(path) })
-    var scale by remember { mutableFloatStateOf(1f) }
-    var offset by remember { mutableStateOf(Offset.Zero) }
+    var zoom by remember { mutableStateOf(PinchZoom.NONE) }
     var chrome by remember { mutableStateOf(true) }
     var details by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
@@ -103,22 +102,8 @@ fun ImageViewerContent(path: String, title: String, messageId: String?) {
     val shareFailed = stringResource(R.string.share_out_failed)
     // Größe der Bildfläche: Mitte für den Zoom (graphicsLayer skaliert um sie) und Grenze fürs Verschieben.
     var area by remember { mutableStateOf(IntSize.Zero) }
-    val state = rememberTransformableState { centroid, zoom, pan, _ ->
-        val before = scale
-        scale = (scale * zoom).coerceIn(1f, 6f)
-        offset = if (scale == 1f) {
-            Offset.Zero
-        } else {
-            // Um den Punkt zwischen den Fingern zoomen: Was dort liegt, bleibt unter ihnen. Verschieben höchstens so
-            // weit, dass die Fläche den Rand noch erreicht – beim Herauszoomen gleitet das Bild so in die Mitte zurück.
-            val change = scale / before
-            val center = Offset(area.width / 2f, area.height / 2f)
-            val moved = (centroid - center) * (1 - change) + offset * change + pan
-            val maxX = (scale - 1) * area.width / 2
-            val maxY = (scale - 1) * area.height / 2
-            Offset(moved.x.coerceIn(-maxX, maxX), moved.y.coerceIn(-maxY, maxY))
-        }
-    }
+    // Um den Punkt zwischen den Fingern zoomen, verschieben nur bis zum Rand (PinchZoom).
+    val state = rememberTransformableState { centroid, factor, pan, _ -> zoom = zoom.step(centroid, factor, pan, area.toSize()) }
     Box(
         Modifier
             .fillMaxSize()
@@ -128,24 +113,19 @@ fun ImageViewerContent(path: String, title: String, messageId: String?) {
                 detectTapGestures(
                     onTap = { chrome = !chrome },
                     onDoubleTap = {
-                        if (scale > 1f) {
-                            scale = 1f
-                            offset = Offset.Zero
-                        } else {
-                            scale = 2.5f
-                        }
+                        zoom = if (zoom.zoomed) PinchZoom.NONE else PinchZoom(2.5f)
                     },
                 )
             },
     ) {
         val zoomed = Modifier
             .fillMaxSize()
-            .transformable(state, canPan = { scale > 1f })
+            .transformable(state, canPan = { zoom.zoomed })
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-                translationX = offset.x
-                translationY = offset.y
+                scaleX = zoom.scale
+                scaleY = zoom.scale
+                translationX = zoom.offset.x
+                translationY = zoom.offset.y
             }
         if (gif != null) {
             GifImage(gif, playing = true, modifier = zoomed, contentScale = ContentScale.Fit)

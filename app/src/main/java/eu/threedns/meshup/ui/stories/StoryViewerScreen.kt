@@ -16,6 +16,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -24,6 +26,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -93,6 +98,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
@@ -123,6 +131,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -150,6 +159,7 @@ import eu.threedns.meshup.files.P2PDataSource
 import eu.threedns.meshup.ui.components.Avatar
 import eu.threedns.meshup.ui.components.rememberEmoticonTyping
 import eu.threedns.meshup.ui.components.Format
+import eu.threedns.meshup.ui.components.PinchZoom
 import eu.threedns.meshup.ui.components.rememberLocalImage
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
@@ -158,6 +168,7 @@ import eu.threedns.meshup.ui.nav.StoryShare
 import eu.threedns.meshup.ui.networks.NetBadge
 import eu.threedns.meshup.ui.theme.DarkSystemBarIcons
 import eu.threedns.meshup.ui.theme.LightSystemBarIcons
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -167,7 +178,8 @@ import kotlinx.coroutines.withContext
 
 /**
  * Status ansehen wie bei WhatsApp: Balken oben je Status, rechts tippen = weiter, links = zurück,
- * halten = anhalten, nach unten wischen = schließen. Bei fremden Status unten „Antworten" und das
+ * halten = anhalten, nach unten wischen = schließen; Fotos mit zwei Fingern zoomen (federt beim Loslassen zurück, so lange
+ * hält der Status an). Bei fremden Status unten „Antworten" und das
  * Herz zum Liken, bei eigenen die Aufrufe samt Likes. Danach geht es mit dem nächsten Kontakt aus
  * [queue] weiter. Aus dem Status-Zitat einer Antwort geöffnet, beginnt er bei [storyId] (ohne [queue]:
  * nach dem letzten Status dieses Kontakts zurück in den Chat).
@@ -243,7 +255,12 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
     // Link geöffnet (oder sonst etwas davor): anhalten, bis die App wieder vorn ist.
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val away = !lifecycle.isAtLeast(Lifecycle.State.RESUMED)
-    val paused = holding || typing || showViews || confirmDelete || menu || confirmMute || saving || openingChat || away
+    // Zwei Finger auf einem Foto: gezoomt, solange sie liegen – danach federt es zurück ([pinchToZoom]). So lange angehalten.
+    var zoom by remember { mutableStateOf(PinchZoom.NONE) }
+    var pinching by remember { mutableStateOf(false) }
+    var settling by remember { mutableStateOf<Job?>(null) }
+    val zooming = pinching || zoom.zoomed
+    val paused = holding || typing || showViews || confirmDelete || menu || confirmMute || saving || openingChat || away || zooming
     val sound = rememberStorySound()
     val haptics = LocalHapticFeedback.current
     val authorName = people[author]?.name ?: ("~" + author.take(8))
@@ -253,6 +270,8 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
     // Lesbar auf jedem Hintergrund: über Fotos und Videos weiß mit Verlauf und Schatten, auf hellem Textstatus dunkel –
     // dann auch die Symbole der Systemleisten (beim Antworten ist der Status abgedunkelt, dann wieder hell).
     val chrome = StoryChrome.of(current.kind, current.background, dimmed = typing)
+    // Beim Zoomen gehört der Bildschirm dem Foto: Balken, Kopf und Antwortfeld blenden aus und danach wieder ein.
+    val chromeAlpha = animateFloatAsState(if (zooming) 0f else 1f, label = "storyChrome")
     if (chrome.light) DarkSystemBarIcons()
     val shadow = chrome.textShadow()
 
@@ -269,6 +288,21 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
 
     fun previous() {
         if (index > 0) index-- else scope.launch { progress.snapTo(0f) }
+    }
+
+    // Finger gehoben: das Foto federt in die ganze Ansicht zurück, danach läuft der Status weiter.
+    fun settleZoom() {
+        val from = zoom
+        settling = scope.launch {
+            animate(0f, 1f, animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) { fraction, _ -> zoom = from.toward(fraction) }
+            zoom = PinchZoom.NONE
+        }
+    }
+    // Ein anderer Status (etwa weil der gezeigte gelöscht wurde): wieder ungezoomt.
+    LaunchedEffect(current.id) {
+        settling?.cancel()
+        pinching = false
+        zoom = PinchZoom.NONE
     }
 
     // Links im Text und die Linkvorschau: im Browser öffnen wie im Chat.
@@ -407,7 +441,30 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
             StoryKind.IMAGE -> {
                 val image = rememberLocalImage(current.mediaPath, 2048)
                 if (image != null) {
-                    Image(image, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                    Image(
+                        image,
+                        null,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .pinchToZoom(
+                                onStart = {
+                                    settling?.cancel()
+                                    pinching = true
+                                },
+                                onStep = { centroid, factor, pan, area -> zoom = zoom.step(centroid, factor, pan, area) },
+                                onEnd = {
+                                    pinching = false
+                                    settleZoom()
+                                },
+                            )
+                            .graphicsLayer {
+                                scaleX = zoom.scale
+                                scaleY = zoom.scale
+                                translationX = zoom.offset.x
+                                translationY = zoom.offset.y
+                            },
+                    )
                 }
             }
             StoryKind.VIDEO -> StoryVideo(current, paused, sound.muted, onProgress = { scope.launch { progress.snapTo(it) } }, onEnd = { onNext() })
@@ -458,6 +515,7 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
         // Oben: Balken, Verfasser, Zeit – auf einem weichen Verlauf, der unter ihnen hinaus ausläuft.
         Column(
             Modifier
+                .graphicsLayer { alpha = chromeAlpha.value }
                 .fillMaxWidth()
                 .storyTopScrim(chrome.scrim)
                 // Auch seitlich: im Querformat liegen Navigationsleiste und Kamera-Aussparung links/rechts.
@@ -610,6 +668,7 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
         Column(
             Modifier
                 .align(Alignment.BottomCenter)
+                .graphicsLayer { alpha = chromeAlpha.value }
                 .fillMaxWidth()
                 .storyBottomScrim(chrome.scrim)
                 .windowInsetsPadding(WindowInsets.safeBottom)
@@ -796,6 +855,36 @@ private fun Modifier.pointerInputs(
             )
         },
     )
+
+/**
+ * Zwei Finger auf einem Foto-Status: zoomen und verschieben ([PinchZoom]) – wie bei WhatsApp und Instagram nur, solange die
+ * Finger liegen ([onEnd] beim Heben des letzten). Ab dem zweiten Finger gehört die Geste dem Zoom: Ihre Bewegungen gelten
+ * als verbraucht, Loslassen blättert also nicht und Ziehen schließt nicht ([pointerInputs] liegt außen und sieht sie erst
+ * danach). Ein Finger allein bleibt Tippen, Halten und Ziehen.
+ */
+private fun Modifier.pinchToZoom(
+    onStart: () -> Unit,
+    onStep: (centroid: Offset, zoom: Float, pan: Offset, area: Size) -> Unit,
+    onEnd: () -> Unit,
+): Modifier = pointerInput(Unit) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false)
+        var pinching = false
+        do {
+            val event = awaitPointerEvent()
+            if (!pinching && event.changes.count { it.pressed } >= 2) {
+                pinching = true
+                onStart()
+            }
+            if (pinching) {
+                val centroid = event.calculateCentroid()
+                if (centroid.isSpecified) onStep(centroid, event.calculateZoom(), event.calculatePan(), size.toSize())
+                event.changes.forEach { it.consume() }
+            }
+        } while (event.changes.any { it.pressed })
+        if (pinching) onEnd()
+    }
+}
 
 /**
  * Antwortfeld fremder Status; rechts daneben wie bei WhatsApp das Herz ([canLike]), beim Schreiben „Senden“. Mit
