@@ -4915,6 +4915,98 @@
                     "startedAt": 1791200600000
                 }
             }
+        },
+        {
+            "name": "msg-net-emojis",
+            "hex": "9f636d7367bf626964781a24656d6f3a6272696467652e6d65736875702e696e76616c69646673656e7441741b000001a1054b8dcf647465787478216767203a737465616d68617070793a20f09f9880203a737465616d68617070793a66656d6f6a69739fbf65737461727403666c656e6774680c646e616d656c3a737465616d68617070793a65696d6167659f38761850184e18470d0a181a0a0000000dff68616e696d61746564f5ffbf65737461727413666c656e6774680c646e616d656c3a737465616d68617070793affffffff",
+            "json": {
+                "#type": "msg",
+                "id": "$emo:bridge.meshup.invalid",
+                "sentAt": 1791090200015,
+                "text": "gg :steamhappy: 😀 :steamhappy:",
+                "emojis": [
+                    {
+                        "start": 3,
+                        "length": 12,
+                        "name": ":steamhappy:",
+                        "image": [
+                            -119,
+                            80,
+                            78,
+                            71,
+                            13,
+                            10,
+                            26,
+                            10,
+                            0,
+                            0,
+                            0,
+                            13
+                        ],
+                        "animated": true
+                    },
+                    {
+                        "start": 19,
+                        "length": 12,
+                        "name": ":steamhappy:"
+                    }
+                ]
+            }
+        },
+        {
+            "name": "edit-net-emojis",
+            "hex": "9f6465646974bf626964781a24656d6f3a6272696467652e6d65736875702e696e76616c69646474657874713a737465616d7361643a207363686164656865646974656441741b000001a1054c7ff066656d6f6a69739fbf65737461727400666c656e6774680a646e616d656a3a737465616d7361643a65696d6167659f38761850184e18470d0a181a0a0000000dffffffffff",
+            "json": {
+                "#type": "edit",
+                "id": "$emo:bridge.meshup.invalid",
+                "text": ":steamsad: schade",
+                "editedAt": 1791090262000,
+                "emojis": [
+                    {
+                        "start": 0,
+                        "length": 10,
+                        "name": ":steamsad:",
+                        "image": [
+                            -119,
+                            80,
+                            78,
+                            71,
+                            13,
+                            10,
+                            26,
+                            10,
+                            0,
+                            0,
+                            0,
+                            13
+                        ]
+                    }
+                ]
+            }
+        },
+        {
+            "name": "react-net-emoji",
+            "hex": "9f657265616374bf696d6573736167654964781a24656d6f3a6272696467652e6d65736875702e696e76616c696465656d6f6a696c3a737465616d68617070793a6261741b000001a1054b8dc46a656d6f6a69496d6167659f38761850184e18470d0a181a0a0000000dffffff",
+            "json": {
+                "#type": "react",
+                "messageId": "$emo:bridge.meshup.invalid",
+                "emoji": ":steamhappy:",
+                "at": 1791090200004,
+                "emojiImage": [
+                    -119,
+                    80,
+                    78,
+                    71,
+                    13,
+                    10,
+                    26,
+                    10,
+                    0,
+                    0,
+                    0,
+                    13
+                ]
+            }
         }
     ],
     "hellos": [

@@ -11,6 +11,7 @@ import eu.threedns.meshup.devices.DeviceListRules
 import eu.threedns.meshup.mesh.link.FrameType
 import eu.threedns.meshup.mesh.protocol.AlbumInfo
 import eu.threedns.meshup.mesh.protocol.Codec
+import eu.threedns.meshup.mesh.protocol.CustomEmoji
 import eu.threedns.meshup.mesh.protocol.DeviceEntry
 import eu.threedns.meshup.mesh.protocol.DeviceKind
 import eu.threedns.meshup.mesh.protocol.DeviceListBody
@@ -515,6 +516,22 @@ class GatewayVectorsTest {
                 ),
             ),
         )
+        // Bridge-Link 1.19 (emoji.v1): eigene Emoji der Netze (Steam-Emoticons …) – im Text mit Bild, je Name nur einmal (UTF-16-
+        // Bereiche, „😀“ dazwischen), in einer Bearbeitung und als Reaktion mit Bild (emoji = Kurzname).
+        val emojiPng = byteArrayOf(-119, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13)
+        add(
+            payload(
+                "msg-net-emojis",
+                Payload.Message(
+                    "\$emo:bridge.meshup.invalid",
+                    t0 + 15,
+                    text = "gg :steamhappy: 😀 :steamhappy:",
+                    emojis = listOf(CustomEmoji(3, 12, ":steamhappy:", emojiPng, animated = true), CustomEmoji(19, 12, ":steamhappy:")),
+                ),
+            ),
+        )
+        add(payload("edit-net-emojis", Payload.Edit("\$emo:bridge.meshup.invalid", ":steamsad: schade", t0 + 62_000, emojis = listOf(CustomEmoji(0, 10, ":steamsad:", emojiPng)))))
+        add(payload("react-net-emoji", Payload.Reaction("\$emo:bridge.meshup.invalid", ":steamhappy:", at = t0 + 4, emojiImage = emojiPng)))
     }
 
     private fun hellos(): JsonArray = buildJsonArray {
