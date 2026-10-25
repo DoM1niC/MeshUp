@@ -2,6 +2,8 @@ package eu.threedns.meshup.ui.chat
 
 import android.widget.Toast
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -142,7 +144,8 @@ internal fun ForwardPicker(
             }
         },
     ) { padding ->
-        LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
+        // Ohne Leiste reicht die Liste sonst unter die Tastatur – die letzten Treffer wären beim Suchen nicht erreichbar.
+        LazyColumn(Modifier.padding(padding).consumeWindowInsets(padding).imePadding().fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
             if (note != null) {
                 item(key = "note") {
                     Text(

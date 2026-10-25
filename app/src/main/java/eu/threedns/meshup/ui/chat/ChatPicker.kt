@@ -3,6 +3,8 @@ package eu.threedns.meshup.ui.chat
 import eu.threedns.meshup.ui.components.safeBottom
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -128,7 +130,10 @@ fun ChatPickerTopBar(
     )
 }
 
-/** Untere Leiste mit den gewählten Namen und dem runden Senden-Knopf. */
+/**
+ * Untere Leiste mit den gewählten Namen und dem runden Senden-Knopf. Steht über der Tastatur (etwa beim Suchen) – sonst
+ * verschwand sie dahinter und man musste die Tastatur erst schließen, um zu senden.
+ */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ChatPickerSendBar(names: String, sending: Boolean, onSend: () -> Unit, enabled: Boolean = true) {
@@ -137,7 +142,7 @@ fun ChatPickerSendBar(names: String, sending: Boolean, onSend: () -> Unit, enabl
         Row(
             Modifier
                 .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.safeBottom)
+                .windowInsetsPadding(WindowInsets.safeBottom.union(WindowInsets.ime))
                 .padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
