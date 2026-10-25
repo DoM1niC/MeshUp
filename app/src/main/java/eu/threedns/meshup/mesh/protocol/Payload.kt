@@ -983,7 +983,10 @@ sealed class Payload {
         val call: NetCall? = null,
     ) : Payload()
 
-    /** Bridge → Geräte: [reader] hat bis [upTo] gelesen bzw. es wurde zugestellt ([delivered]). */
+    /**
+     * Bridge → Geräte: [reader] hat bis [upTo] gelesen bzw. es wurde zugestellt ([delivered]). [played] (Bridge-Link 1.20,
+     * played.v1): genau die Sprachnachricht [upTo] wurde abgespielt – nicht alle davor; ältere Apps nehmen es als „gelesen“.
+     */
     @Serializable
     @SerialName("net-rr")
     data class NetReceipt(
@@ -992,6 +995,7 @@ sealed class Payload {
         val upTo: String,
         val at: Long = 0,
         val delivered: Boolean = false,
+        val played: Boolean = false,
     ) : Payload()
 
     /**
@@ -1035,11 +1039,12 @@ sealed class Payload {
 
     /**
      * Gerät → Bridge: gelesen bis [eventId]; das Gateway spiegelt es als [NetReceipt] an die anderen Geräte. [mirrorOnly]
-     * (nur mit dem Merkmal `readmirror.v1` des Gateways): ohne Lesebestätigung ins Netz, nur an die eigenen Geräte.
+     * (nur mit dem Merkmal `readmirror.v1` des Gateways): ohne Lesebestätigung ins Netz, nur an die eigenen Geräte. [played]
+     * (nur mit played.v1): genau die Sprachnachricht [eventId] wurde abgespielt.
      */
     @Serializable
     @SerialName("net-read")
-    data class NetRead(val chatId: String, val eventId: String, val at: Long = 0, val mirrorOnly: Boolean = false) : Payload()
+    data class NetRead(val chatId: String, val eventId: String, val at: Long = 0, val mirrorOnly: Boolean = false, val played: Boolean = false) : Payload()
 
     /**
      * Gerät → Bridge: Verwaltungsbefehl ([cmd] etwa contacts, resolve_identifier, create_dm, create_group, leave), [args]

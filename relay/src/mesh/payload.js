@@ -354,7 +354,7 @@ const PAYLOADS = {
     f('infoAt', 'long', 0),
   ],
   'net-ev': null, // = CLASSES.NetEvent, unten
-  'net-rr': [f('chatId', 'string'), f('reader', 'string'), f('upTo', 'string'), f('at', 'long', 0), f('delivered', 'bool', false)],
+  'net-rr': [f('chatId', 'string'), f('reader', 'string'), f('upTo', 'string'), f('at', 'long', 0), f('delivered', 'bool', false), f('played', 'bool', false)],
   'net-ack': [
     f('chatId', 'string'),
     f('ok', 'bool'),
@@ -367,7 +367,7 @@ const PAYLOADS = {
   'net-bf': [f('chatId', 'string'), f('events', 'list:NetEvent', []), f('forward', 'bool', false), f('more', 'bool', false)],
   'net-send': [f('chatId', 'string'), f('txn', 'string'), f('inner', 'bytes'), f('login', 'string', null)],
   // mirrorOnly (Merkmal readmirror.v1 des Gateways): nur an die anderen eigenen Geräte, keine Lesebestätigung ins Netz.
-  'net-read': [f('chatId', 'string'), f('eventId', 'string'), f('at', 'long', 0), f('mirrorOnly', 'bool', false)],
+  'net-read': [f('chatId', 'string'), f('eventId', 'string'), f('at', 'long', 0), f('mirrorOnly', 'bool', false), f('played', 'bool', false)],
   'net-cmd': [f('id', 'string'), f('cmd', 'string'), f('args', 'string', null)],
   'net-result': [f('id', 'string'), f('ok', 'bool'), f('error', 'NetError', null), f('data', 'string', null)],
   'net-sync': [f('active', 'bool'), f('chats', 'int', 0), f('chatsDone', 'int', 0), f('messages', 'long', 0), f('at', 'long', 0)],

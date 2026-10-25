@@ -13,7 +13,8 @@ import eu.threedns.meshup.data.db.ReceiptEntity
  *  - **zugestellt** nur im Einzelchat, je Nachricht als net.ack mit deliveredTo – ohne Zeit (es gilt, wann das Gateway die
  *    Meldung bekam, [Payload.NetAck.at][eu.threedns.meshup.mesh.protocol.Payload.NetAck.at]); in Gruppen übergeht bridgev2
  *    Zustellungen;
- *  - **abgespielt** (Sprachnachrichten) gar nicht – mautrix-whatsapp übergeht diese Quittung.
+ *  - **abgespielt** (Sprachnachrichten) seit Bridge-Link 1.20 (played.v1) als net.receipt mit played je Hörer und genau
+ *    dieser Nachricht – mautrix-whatsapp übergeht die Quittung, die eigene Bridge liest sie aus den Rohdaten (Networks.onPlayed).
  *
  * Gespeichert wird wie bei MeshUp-Nachrichten in receipts: Empfänger = x:-ID des Ghosts, ohne Umschlag, nur was gemeldet
  * wurde. Was das Netz nicht meldet, zeigt die Info nicht, sondern sagt es ([Hint]).
@@ -111,7 +112,7 @@ object NetReceipts {
         /** Gruppe: Das Netz meldet nur, wer gelesen hat – nicht, an wen zugestellt wurde. */
         NO_GROUP_DELIVERY("noGroupDelivery"),
 
-        /** Sprachnachricht: Ob und wann sie abgespielt wurde, meldet das Netz über die Bridge nicht. */
+        /** Sprachnachricht: Ob und wann sie abgespielt wurde, meldet das Netz über die Bridge nicht (ohne played.v1). */
         NO_PLAYED("noPlayed"),
 
         /** Eigene Lesebestätigungen aus – dann wie bei MeshUp auch keine fremden. */
@@ -148,9 +149,19 @@ object NetReceipts {
 
     /**
      * Info zu einer eigenen Nachricht mit [status] und Zeit [timestamp] in einem Netz-Chat ([group] bzw. Einzelchat mit
-     * [peerKey]) aus den gespeicherten [receipts]. [voice] = Sprachnachricht, [readReceipts] = eigene Lesebestätigungen an.
+     * [peerKey]) aus den gespeicherten [receipts]. [voice] = Sprachnachricht, [readReceipts] = eigene Lesebestätigungen an,
+     * [playedReported] = das Netz meldet „abgespielt“ (Bridge-Link 1.20) – dann kein Hinweis, solange es noch niemand hörte.
      */
-    fun info(status: Int, timestamp: Long, voice: Boolean, group: Boolean, peerKey: String?, receipts: List<ReceiptEntity>, readReceipts: Boolean): Info {
+    fun info(
+        status: Int,
+        timestamp: Long,
+        voice: Boolean,
+        group: Boolean,
+        peerKey: String?,
+        receipts: List<ReceiptEntity>,
+        readReceipts: Boolean,
+        playedReported: Boolean = false,
+    ): Info {
         val state = when (status) {
             MessageStatus.PENDING -> State.SENDING
             MessageStatus.FAILED -> State.FAILED
@@ -174,7 +185,7 @@ object NetReceipts {
             if (sent) {
                 if (playedBy.isEmpty() && readBy.isEmpty() && !readByUnknown) hints += Hint.NOBODY_READ
                 if (deliveredTo.isEmpty()) hints += Hint.NO_GROUP_DELIVERY
-                if (voice && playedBy.isEmpty()) hints += Hint.NO_PLAYED
+                if (voice && playedBy.isEmpty() && !playedReported) hints += Hint.NO_PLAYED
             }
             if (!readReceipts) hints += Hint.READ_RECEIPTS_OFF
             return Info(
@@ -196,7 +207,7 @@ object NetReceipts {
         val deliveredTimeUnknown = sent && deliveredAt == null && status >= MessageStatus.DELIVERED
         if (sent) {
             if (readAt == null && deliveredAt == null && !readTimeUnknown && !deliveredTimeUnknown) hints += Hint.NOTHING_YET
-            if (voice && playedAt == null) hints += Hint.NO_PLAYED
+            if (voice && playedAt == null && !playedReported) hints += Hint.NO_PLAYED
         }
         if (!readReceipts) hints += Hint.READ_RECEIPTS_OFF
         return Info(

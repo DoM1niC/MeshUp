@@ -1534,6 +1534,15 @@ interface ReceiptDao {
     )
     fun observeHeardVoice(conversationId: String, since: Long = Long.MIN_VALUE): Flow<List<String>>
 
+    /**
+     * Wie [observeHeardVoice] in einer Netz-Gruppe (Bridge-Link 1.20, played.v1): Bestätigungen gibt es dort nur von denen,
+     * die etwas gemeldet haben. Gehört haben müssen alle Mitglieder, die beim Senden schon dabei waren, ohne [excluded] (man
+     * selbst, eigene weitere Nummern) – wie beim Blau der Haken ([netGroupUnread]). Kennt die App keine Mitglieder: sobald
+     * einer sie abgespielt hat.
+     */
+    @Query(NET_HEARD_VOICE)
+    fun observeNetHeardVoice(conversationId: String, since: Long, excluded: List<String>): Flow<List<String>>
+
     @Query("SELECT * FROM receipts WHERE envelopeId = :envelopeId")
     suspend fun forEnvelope(envelopeId: String): ReceiptEntity?
 
@@ -2535,3 +2544,15 @@ interface NetDao {
     @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND kind != 2 ORDER BY timestamp ASC LIMIT 1")
     suspend fun oldest(conversationId: String): MessageEntity?
 }
+
+/** Eigene Sprachnachrichten einer Netz-Gruppe, die alle gehört haben ([ReceiptDao.observeNetHeardVoice]). */
+internal const val NET_HEARD_VOICE = """
+    SELECT m.id FROM messages m
+    WHERE m.conversationId = :conversationId AND m.timestamp >= :since AND m.outgoing = 1 AND m.kind = 3
+      AND EXISTS (SELECT 1 FROM receipts r WHERE r.messageId = m.id AND r.openedAt IS NOT NULL)
+      AND NOT EXISTS (
+        SELECT 1 FROM group_members g
+        WHERE g.groupId = :conversationId AND g.joinedAt < m.timestamp AND g.memberKey NOT IN (:excluded)
+          AND NOT EXISTS (SELECT 1 FROM receipts r WHERE r.messageId = m.id AND r.recipientKey = g.memberKey AND r.openedAt IS NOT NULL)
+      )
+"""

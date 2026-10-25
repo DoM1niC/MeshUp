@@ -207,6 +207,10 @@ fun MessageInfoScreen(conversationId: String, messageId: String) {
     val group = conversation?.type == ConversationType.GROUP || conversation?.type == ConversationType.BROADCAST
     // Netz-Chat über eine Bridge: Stände laut Netz (NetReceipts); Leser sind Kontakte im Netz – Name und Bild wie im Chat.
     val network = conversation?.type == ConversationType.NETWORK
+    // Meldet das Netz „abgespielt“ (Bridge-Link 1.20)? Dann kein Hinweis, dass es fehlt.
+    val playedReported by produceState(false, conversation?.bridgeKey, conversation?.network) {
+        value = conversation?.takeIf { network }?.let { container.networks.reportsPlayed(it) } == true
+    }
     val netIds = remember(keys, network, conversation?.peerKey) {
         if (network) (keys + listOfNotNull(conversation?.peerKey)).filter { NetIds.isExternal(it) }.distinct() else emptyList()
     }
@@ -322,6 +326,7 @@ fun MessageInfoScreen(conversationId: String, messageId: String) {
                         peerKey = conv?.peerKey,
                         receipts = receipts,
                         readReceipts = settings.readReceipts,
+                        playedReported = playedReported,
                     )
                     netInfoItems(
                         info = info,

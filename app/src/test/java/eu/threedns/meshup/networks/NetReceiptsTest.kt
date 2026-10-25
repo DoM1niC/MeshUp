@@ -98,6 +98,16 @@ class NetReceiptsTest {
     }
 
     @Test
+    fun voiceMessageWithoutHintWhenTheNetworkReportsPlayed() {
+        // Bridge-Link 1.20 (played.v1, WhatsApp): noch nicht abgespielt heißt nur „noch nicht“ – kein Hinweis, dass es fehlt.
+        val dm = NetReceipts.info(MessageStatus.READ, t0, voice = true, group = false, peerKey = anna, receipts = listOf(r(anna, read = t0 + 5_000)), readReceipts = true, playedReported = true)
+        assertNull(dm.playedAt)
+        assertEquals(emptyList<NetReceipts.Hint>(), dm.hints)
+        val group = NetReceipts.info(MessageStatus.READ, t0, voice = true, group = true, peerKey = null, receipts = listOf(r(anna, read = t0 + 5_000)), readReceipts = true, playedReported = true)
+        assertEquals(listOf(NetReceipts.Hint.NO_GROUP_DELIVERY), group.hints)
+    }
+
+    @Test
     fun sendingAndFailedShowNoTimes() {
         val sending = NetReceipts.info(MessageStatus.PENDING, t0, voice = false, group = false, peerKey = anna, receipts = emptyList(), readReceipts = true)
         assertEquals(NetReceipts.State.SENDING, sending.state)

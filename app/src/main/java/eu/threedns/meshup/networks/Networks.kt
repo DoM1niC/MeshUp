@@ -1294,6 +1294,10 @@ class Networks(
             return
         }
         val m = find(r.upTo)?.takeIf { it.conversationId == conv.id } ?: return
+        if (r.played && !r.delivered) {
+            onPlayed(b, conv, r, m)
+            return
+        }
         if (NetIds.isOwner(r.reader, b.remoteOwner) || r.reader == "self") {
             // Auf einem anderen eigenen Gerät (bzw. im Netz) gelesen – bis zu dieser Nachricht in ihrer Timeline (data.Threads).
             markIncomingRead(conv, m.timestamp, m.threadRootId)
@@ -1307,6 +1311,49 @@ class Networks(
             if (conv.peerKey == null) groupReadUpTo(b, conv, m.timestamp) else net.readUpTo(conv.id, m.timestamp)
         }
     }
+
+    /**
+     * „Abgespielt“ (Bridge-Link 1.20, played.v1) – genau die Nachricht [m]. Selbst (auf dem Handy bzw. einem anderen eigenen
+     * Gerät) abgespielt: hier ebenso, das grüne Mikrofon wird blau. Ein Kontakt hat eine eigene abgespielt: wie bei MeshUp nur
+     * mit eigenen Lesebestätigungen – festgehalten als „geöffnet“ (receipts.openedAt, damit auch gelesen); das Mikrofon wird
+     * blau, wenn alle sie gehört haben (ChatRepository.heardVoice), die Nachrichteninfo zeigt „Abgespielt“.
+     */
+    private suspend fun onPlayed(b: BridgeEntity, conv: ConversationEntity, r: Payload.NetReceipt, m: MessageEntity) {
+        if (NetIds.isOwner(r.reader, b.remoteOwner) || r.reader == "self") {
+            if (!m.outgoing && !m.played) messages.markPlayed(m.id)
+            return
+        }
+        if (!m.outgoing || m.deleted || !settings.settings.value.readReceipts || !NetIds.isGhostId(r.reader)) return
+        val reader = NetIds.ghost(b.key, conv.network ?: NETWORK_FALLBACK, r.reader)
+        val at = NetReceipts.timeOf(r.at, System.currentTimeMillis())
+        db.withWriteTransaction {
+            receipts.insertAll(listOf(ReceiptEntity(m.id, reader, envelopeId = null)))
+            receipts.markOpened(m.id, reader, at)
+        }
+    }
+
+    /**
+     * Sprachnachricht [m] in MeshUp abgespielt (Bridge-Link 1.20, played.v1): Das Netz erfährt es wie bei WhatsApp (beim
+     * Absender wird das Mikrofon blau) – nur mit Lesebestätigungen; die eigenen anderen Geräte immer (mirrorOnly, gespiegelt
+     * vom Gateway). Nur, wenn das Netz „abgespielt“ kennt ([reportsPlayed]) – ein älteres Gateway nähme es als „gelesen“.
+     */
+    suspend fun markPlayed(conv: ConversationEntity, m: MessageEntity) {
+        if (m.outgoing || conv.netKind == NetStories.KIND_STATUS || !reportsPlayed(conv)) return
+        val bridge = conv.bridgeKey ?: return
+        val chat = conv.remoteChatId ?: return
+        val mirrorOnly = !settings.settings.value.readReceipts
+        if (mirrorOnly && net.bridge(bridge)?.let { READ_MIRROR in featuresOf(it) } != true) return
+        send(bridge, Payload.NetRead(chat, m.id, System.currentTimeMillis(), mirrorOnly = mirrorOnly, played = true))
+    }
+
+    /** Meldet das Netz des Netz-Chats [conv] „abgespielt“ und nimmt es an (Bridge-Link 1.20 und caps „played“ des Netzes)? */
+    suspend fun reportsPlayed(conv: ConversationEntity): Boolean {
+        val b = conv.bridgeKey?.let { net.bridge(it) } ?: return false
+        return PLAYED in featuresOf(b) && NetCaps.played(networkCaps(b, conv.network))
+    }
+
+    /** Man selbst in Netz-Chat [conv]: das eigene Konto und eigene weitere Nummern bei seiner Bridge (für „alle haben …“). */
+    suspend fun ownKeysOf(conv: ConversationEntity): List<String> = conv.bridgeKey?.let { net.bridge(it) }?.let { ownKeys(it) } ?: listOf(myKey)
 
     /**
      * Netz-Gruppe nach einer Lesebestätigung (bis [upTo]): eigene Nachrichten blau, soweit alle gelesen haben, die beim
@@ -2686,6 +2733,9 @@ class Networks(
 
         /** Feature des Bridge-Links für den Online-Status (1.4): NET_WATCH und NET_PRESENCE. */
         const val PRESENCE = "presence.v1"
+
+        /** Feature des Bridge-Links für „abgespielt“ bei Sprachnachrichten (1.20): NetReceipt.played, NetRead.played. */
+        const val PLAYED = "played.v1"
 
         /** Anrufe über die Bridge (Bridge-Link 1.15, Stufe 3): Die Bridge ist die Gegenstelle im Anruf (CallSignal.net). */
         const val CALL_MEDIA = "call.v2"

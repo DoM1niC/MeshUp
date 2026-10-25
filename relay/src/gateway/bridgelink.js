@@ -58,12 +58,14 @@ const MINOR = 19;
  * Besitzers: hello.tenants {max, used}, Anfragen tenant.create/delete/list; tenants.js). tenant.v1 gilt nur zwischen Gateway
  * und Bridge, die Geräte sehen es nicht (LINK_ONLY). emoji.v1 seit 1.19 (eigene Emoji der Netze als Bild:
  * NetContent.emojiSpans an msg und edit, emojiUri an react – nur Richtung Gateway; gateway.js holt die Bilder, translate.js
- * setzt sie in Payload.Message.emojis bzw. Payload.Reaction.emojiImage).
+ * setzt sie in Payload.Message.emojis bzw. Payload.Reaction.emojiImage). played.v1 seit 1.20 („abgespielt“ bei Sprachnachrichten
+ * wie das blaue Mikrofon bei WhatsApp: net.receipt mit played und upTo = genau diese Nachricht; net.read mit played aus
+ * MeshUp – nur an eine Bridge, die es nennt; gateway.js).
  */
 const FEATURES = [
   'media.v1', 'backfill.v1', 'login.v1', 'cmd.v1', 'story.style', 'media.request', 'ghost.info', 'cmd.chat', 'status.v1', 'rich.v1', 'presence.v1',
   'status.own', 'favorites.v1', 'preview.v1', 'album.v1', 'call.v1', 'statuspreview.v1', 'cookielogin.v1', 'videonote.v1',
-  'mentions.v1', 'member.v1', 'call.v2', 'sticker.v1', 'thread.v1', 'tenant.v1', 'emoji.v1',
+  'mentions.v1', 'member.v1', 'call.v2', 'sticker.v1', 'thread.v1', 'tenant.v1', 'emoji.v1', 'played.v1',
 ];
 /** Features nur zwischen Gateway und Bridge – nicht im NetHello an die Geräte. */
 const LINK_ONLY = new Set(['tenant.v1']);

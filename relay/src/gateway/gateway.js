@@ -1206,11 +1206,17 @@ class Gateway {
       case 'net-send':
         await this.netSend(sender, p, ctx);
         return 'ack';
-      case 'net-read':
+      case 'net-read': {
+        const at = p.at || this.now();
         // Ohne Lesebestätigungen (mirrorOnly, readmirror.v1): nur die anderen eigenen Geräte erfahren es, das Netz nicht.
-        if (!p.mirrorOnly) this.bridgeRequest('net.read', { chatId: p.chatId, eventId: p.eventId, at: p.at || this.now() });
-        this.mirrorRead(sender, p.chatId, p.eventId, p.at || this.now());
+        // played (played.v1): genau diese Sprachnachricht abgespielt – nur an eine Bridge, die es nennt (eine ältere nähme es
+        // als „gelesen bis …“; Netze ohne „abgespielt“ erfahren es gar nicht).
+        if (!p.mirrorOnly && (!p.played || this.bridges.forChat(p.chatId)?.has('played.v1'))) {
+          this.bridgeRequest('net.read', { chatId: p.chatId, eventId: p.eventId, at, ...(p.played ? { played: true } : {}) });
+        }
+        this.mirrorRead(sender, p.chatId, p.eventId, at, !!p.played);
         return 'ack';
+      }
       case 'net-login-start':
         this.bridgeRequest('net.login.start', { flow: p.flow, network: p.network ?? undefined, override: p.override ?? undefined }, sender, 'net-login-start');
         return 'ack';
@@ -1652,11 +1658,12 @@ class Gateway {
    * Besitzer; der kann je Bridge anders heißen). Weckt, wenn in dem Chat seit dem letzten Spiegeln ein Ereignis geweckt hat:
    * Sonst bliebe die Benachrichtigung auf einem schlafenden Handy stehen, bis die nächste Nachricht es weckt.
    */
-  mirrorRead(sender, chatId, eventId, at) {
+  mirrorRead(sender, chatId, eventId, at, played = false) {
     const others = this.owner.devices().filter((d) => d !== sender);
     if (!others.length) return;
-    const wake = this.wokeChats.delete(chatId);
-    this.deliver({ forNet: { $type: 'net-rr', chatId, reader: 'self', upTo: eventId, at }, forCompat: null, only: others, wake, kind: 'net' });
+    // Abgespielt (played.v1) räumt keine Benachrichtigung weg – dafür kam vorher schon das „gelesen“.
+    const wake = !played && this.wokeChats.delete(chatId);
+    this.deliver({ forNet: { $type: 'net-rr', chatId, reader: 'self', upTo: eventId, at, ...(played ? { played: true } : {}) }, forCompat: null, only: others, wake, kind: 'net' });
   }
 
   // ---------------------------------------------------------------- Bridge-Link
@@ -1885,11 +1892,18 @@ class Gateway {
       case 'net.receipt': {
         // Ohne Zeit der Bridge gilt, wann sie sich meldete – die Geräte bekommen es vielleicht erst viel später. Im Netz selbst
         // gelesen (der Besitzer, etwa am WhatsApp-Handy): als „self“ und weckend wie ein gespiegeltes „gelesen“ ([mirrorRead]).
+        // played (played.v1): genau diese Sprachnachricht abgespielt – weckt nicht; ältere Apps nehmen es als „gelesen bis …“.
+        const played = !!b.played && !b.delivered;
         const own = !b.delivered && b.reader === this.ownerIdFor(b.chatId);
-        const wake = own && this.wokeChats.delete(b.chatId);
+        const wake = own && !played && this.wokeChats.delete(b.chatId);
         const reader = own ? 'self' : b.reader;
-        this.deliver({ forNet: { $type: 'net-rr', chatId: b.chatId, reader, upTo: b.upTo, at: b.at || Date.now(), delivered: !!b.delivered }, forCompat: null, wake, kind: 'net' });
-        this.compat.onReceipt(b);
+        this.deliver({
+          forNet: { $type: 'net-rr', chatId: b.chatId, reader, upTo: b.upTo, at: b.at || Date.now(), delivered: !!b.delivered, ...(played ? { played: true } : {}) },
+          forCompat: null,
+          wake,
+          kind: 'net',
+        });
+        if (!played) this.compat.onReceipt(b);
         break;
       }
       case 'net.ack': {

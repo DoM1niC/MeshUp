@@ -2426,7 +2426,8 @@ internal class DesktopApi(
         val ids = (rows.map { it.recipientKey } + listOfNotNull(conv.peerKey)).filter { NetIds.isExternal(it) }.distinct()
         val ext = if (ids.isEmpty()) emptyMap() else db.net().extContacts(ids).associateBy { it.id }
         val members = if (group) repo.members(conv.id).associateBy { it.memberKey } else emptyMap()
-        val info = NetReceipts.info(m.status, m.timestamp, m.kind == MessageKind.VOICE, group, conv.peerKey, rows, settings.settings.value.readReceipts)
+        val played = repo.networks?.reportsPlayed(conv) == true
+        val info = NetReceipts.info(m.status, m.timestamp, m.kind == MessageKind.VOICE, group, conv.peerKey, rows, settings.settings.value.readReceipts, played)
         val label = repo.networks?.displayName(conv.network) ?: conv.network ?: Strings.get(R.string.net_generic)
         val receipts = rows.map { r ->
             val x = ext[r.recipientKey]

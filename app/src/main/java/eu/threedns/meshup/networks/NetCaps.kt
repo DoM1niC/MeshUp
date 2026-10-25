@@ -219,6 +219,12 @@ data class NetCaps(
          */
         fun cards(rich: Boolean, networkCaps: String?, chat: NetCaps): Boolean = rich && cardsSend(networkCaps) && chat.anyFile
 
+        /**
+         * Meldet das Netz „abgespielt“ bei Sprachnachrichten und nimmt es an (NetNetwork.caps „played“, Bridge-Link 1.20 –
+         * WhatsApp)? Ohne Angabe nicht.
+         */
+        fun played(networkCaps: String?): Boolean = flag(networkCaps, "played") ?: false
+
         /** Tauscht das Netz den Online-Status aus (NetNetwork.caps „presence“)? Ohne Angabe gilt presence.v1 der Bridge. */
         fun presence(networkCaps: String?): Boolean = flag(networkCaps, "presence") ?: true
 

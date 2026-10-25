@@ -69,6 +69,8 @@ import eu.threedns.meshup.util.Mentions
 import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
@@ -286,8 +288,18 @@ class ChatRepository(
     fun receipts(messageId: String): Flow<List<ReceiptEntity>> = receipts.observeForMessageOrCopies(messageId)
 
     /** Eigene Sprachnachrichten des Chats, die alle Empfänger abgespielt haben (blaues Mikrofon wie bei WhatsApp); ab [since] wie [reactions]. */
-    fun heardVoice(conversationId: String, since: Long = Long.MIN_VALUE): Flow<Set<String>> =
-        receipts.observeHeardVoice(conversationId, since).map { it.toSet() }.distinctUntilChanged()
+    fun heardVoice(conversationId: String, since: Long = Long.MIN_VALUE): Flow<Set<String>> = flow {
+        // Netz-Gruppe (Bridge-Link 1.20): Bestätigungen gibt es nur von denen, die etwas gemeldet haben – gehört haben müssen
+        // alle Mitglieder, die beim Senden dabei waren (ohne einen selbst und eigene weitere Nummern), wie beim Blau der Haken.
+        val conv = conversations.get(conversationId)
+        val net = networks
+        val rows = if (conv?.type == ConversationType.NETWORK && conv.peerKey == null && net != null) {
+            receipts.observeNetHeardVoice(conversationId, since, net.ownKeysOf(conv))
+        } else {
+            receipts.observeHeardVoice(conversationId, since)
+        }
+        emitAll(rows.map { it.toSet() }.distinctUntilChanged())
+    }
 
     /** Zahl neben „Medien, Links und Doks“ (Kontaktinfo) – gezählt, nicht geladen. */
     fun mediaCount(conversationId: String): Flow<Int> = messages.observeGalleryTotal(conversationId)
@@ -2505,13 +2517,20 @@ class ChatRepository(
     /**
      * Sprachnachricht abgespielt. Beim ersten Mal erfährt es der Absender: In seiner Nachrichteninfo
      * steht dann „Abgespielt“ (wie bei WhatsApp, nur mit Lesebestätigungen). „Einmal anhören“ meldet
-     * das schon beim Öffnen ([openViewOnce]).
+     * das schon beim Öffnen ([openViewOnce]). In einem Netz-Chat geht es über die Bridge ins Netz, soweit
+     * das Netz „abgespielt“ kennt (Networks.markPlayed, Bridge-Link 1.20) – bei WhatsApp wird das Mikrofon
+     * beim Absender blau.
      */
     suspend fun markPlayed(messageId: String) {
         val m = messages.get(messageId) ?: return
         if (m.played) return
         messages.markPlayed(messageId)
         if (m.kind == MessageKind.VOICE && !m.outgoing && !m.deleted && !isViewOnce(m)) {
+            val conv = conversations.get(m.conversationId)
+            if (conv?.type == ConversationType.NETWORK) {
+                networks?.markPlayed(conv, m)
+                return
+            }
             sendOpened(m, System.currentTimeMillis())
             // Mehrgeräte: auch auf den anderen eigenen Geräten abgespielt.
             ownState?.openedHere(m)
