@@ -77,6 +77,7 @@ fun LockedChatsScreen() {
     val locked = remember(chats) { chats.filter { it.conversation.locked } }
     val lockState by container.chatLocks.state.collectAsStateWithLifecycle()
     val networkNames by container.networks.networkNames.collectAsStateWithLifecycle()
+    val voiceHeard by remember { container.repository.lastVoiceHeard() }.collectAsStateWithLifecycle(emptySet())
     val actions = rememberChatLockActions()
     val today = eu.threedns.meshup.ui.components.rememberToday()
     var selection by remember { mutableStateOf(setOf<String>()) }
@@ -161,6 +162,7 @@ fun LockedChatsScreen() {
                     typing = null,
                     network = row.conversation.network?.takeIf { row.conversation.type == ConversationType.NETWORK }
                         ?.let { n -> networkNames[n] ?: n.replaceFirstChar { it.titlecase() } },
+                    voiceHeard = row.conversation.lastMessageId in voiceHeard,
                     selected = id in shown,
                     today = today,
                     onClick = {

@@ -1543,6 +1543,14 @@ interface ReceiptDao {
     @Query(NET_HEARD_VOICE)
     fun observeNetHeardVoice(conversationId: String, since: Long, excluded: List<String>): Flow<List<String>>
 
+    /**
+     * Chatliste: letzte Nachrichten der Chats, die eigene Sprachnachrichten sind und die alle abgespielt haben – dann ist das
+     * Mikrofon in der Vorschau blau wie an der Blase. Dieselben Regeln wie [observeHeardVoice] bzw. in Netz-Gruppen
+     * [observeNetHeardVoice]; [excluded] = man selbst und eigene weitere Nummern bei allen Bridges.
+     */
+    @Query(LAST_HEARD_VOICE)
+    fun observeLastHeardVoice(excluded: List<String>): Flow<List<String>>
+
     @Query("SELECT * FROM receipts WHERE envelopeId = :envelopeId")
     suspend fun forEnvelope(envelopeId: String): ReceiptEntity?
 
@@ -2555,4 +2563,28 @@ internal const val NET_HEARD_VOICE = """
         WHERE g.groupId = :conversationId AND g.joinedAt < m.timestamp AND g.memberKey NOT IN (:excluded)
           AND NOT EXISTS (SELECT 1 FROM receipts r WHERE r.messageId = m.id AND r.recipientKey = g.memberKey AND r.openedAt IS NOT NULL)
       )
+"""
+
+/**
+ * Letzte Nachrichten der Chats, die eigene Sprachnachrichten sind und die alle gehört haben ([ReceiptDao.observeLastHeardVoice]):
+ * Netz-Gruppen wie [NET_HEARD_VOICE], sonst wie [ReceiptDao.observeHeardVoice] – mindestens eine Bestätigung (Rundnachrichten
+ * über die Kopien), alle abgespielt.
+ */
+internal const val LAST_HEARD_VOICE = """
+    SELECT m.id FROM conversations c
+    INNER JOIN messages m ON m.id = c.lastMessageId
+    WHERE m.outgoing = 1 AND m.kind = 3 AND CASE WHEN c.type = 3 AND c.peerKey IS NULL THEN
+        EXISTS (SELECT 1 FROM receipts r WHERE r.messageId = m.id AND r.openedAt IS NOT NULL)
+        AND NOT EXISTS (
+          SELECT 1 FROM group_members g
+          WHERE g.groupId = c.id AND g.joinedAt < m.timestamp AND g.memberKey NOT IN (:excluded)
+            AND NOT EXISTS (SELECT 1 FROM receipts r WHERE r.messageId = m.id AND r.recipientKey = g.memberKey AND r.openedAt IS NOT NULL)
+        )
+      ELSE
+        EXISTS (SELECT 1 FROM receipts r WHERE r.messageId IN (SELECT b.id FROM messages b WHERE b.id = m.id OR b.broadcastId = m.id))
+        AND NOT EXISTS (
+          SELECT 1 FROM receipts r
+          WHERE r.messageId IN (SELECT b.id FROM messages b WHERE b.id = m.id OR b.broadcastId = m.id) AND r.openedAt IS NULL
+        )
+      END
 """

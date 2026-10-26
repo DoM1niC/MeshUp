@@ -1355,6 +1355,9 @@ class Networks(
     /** Man selbst in Netz-Chat [conv]: das eigene Konto und eigene weitere Nummern bei seiner Bridge (für „alle haben …“). */
     suspend fun ownKeysOf(conv: ConversationEntity): List<String> = conv.bridgeKey?.let { net.bridge(it) }?.let { ownKeys(it) } ?: listOf(myKey)
 
+    /** Wie [ownKeysOf] für alle Bridges zusammen (Chatliste: die x:-IDs tragen die Bridge, mischen sich also nicht). */
+    suspend fun ownKeysAll(): List<String> = (listOf(myKey) + net.bridges().flatMap { ownKeys(it) }).distinct()
+
     /**
      * Netz-Gruppe nach einer Lesebestätigung (bis [upTo]): eigene Nachrichten blau, soweit alle gelesen haben, die beim
      * Senden schon dabei waren – ohne einen selbst und eigene weitere Nummern ([NetReceipts.newestReadByAll]). Kennt die

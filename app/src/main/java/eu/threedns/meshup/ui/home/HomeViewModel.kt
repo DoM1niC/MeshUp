@@ -41,6 +41,9 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
 
     /** Ring um das Profilbild in der Chatliste ([observeStoryRings]). */
     val storyRings: StateFlow<Map<String, List<Boolean>>> = stateOf(observeStoryRings(c), emptyMap())
+
+    /** Letzte Nachrichten, die eigene, von allen abgespielte Sprachnachrichten sind – blaues Mikrofon in der Vorschau. */
+    val voiceHeard: StateFlow<Set<String>> = stateOf(c.repository.lastVoiceHeard(), emptySet())
     val relayStats = stateOf(c.db.envelopes().observeRelayStats(), RelayStats(0, 0))
     /** Eigene Nachrichten, die noch nicht überall angekommen sind (Zeile „Mesh-Weiterleitung“ in „In der Nähe“). */
     val pendingMessages = stateOf(c.delivery.pending().map { eu.threedns.meshup.delivery.PendingReasons.messageCount(it) }, 0)

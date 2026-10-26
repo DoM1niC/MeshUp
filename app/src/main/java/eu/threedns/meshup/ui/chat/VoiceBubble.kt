@@ -120,7 +120,7 @@ internal fun VoiceContent(
     val playing = mine?.playing == true
     val dark = colors.onBubble.luminance() > 0.5f
     val fresh = !m.outgoing && !m.played
-    val heardColor = remember(colors.tickRead) { if (isGreenish(colors.tickRead)) VoiceHeardFallback else colors.tickRead }
+    val heardColor = voiceHeardColor()
     val badge = when {
         fresh -> if (dark) VoiceNewDark else VoiceNewLight
         // Grau wie die Haken, etwas kräftiger: klein neben der Dauer sonst zu blass.
@@ -294,6 +294,13 @@ private fun speedLabel(speed: Float) = when (speed) {
     1.5f -> "%.1f×".format(Locale.getDefault(), speed)
     2f -> "2×"
     else -> "1×"
+}
+
+/** Mikrofon „abgespielt“: blau wie die gelesenen Haken – an der Blase und in der Chatliste. */
+@Composable
+internal fun voiceHeardColor(): Color {
+    val read = MeshTheme.chat.tickRead
+    return remember(read) { if (isGreenish(read)) VoiceHeardFallback else read }
 }
 
 /** Grünliche Akzentfarbe? Dann taugt sie nicht für „abgespielt“ neben dem Grün für „neu“. */

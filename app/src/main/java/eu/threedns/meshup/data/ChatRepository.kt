@@ -301,6 +301,12 @@ class ChatRepository(
         emitAll(rows.map { it.toSet() }.distinctUntilChanged())
     }
 
+    /** Chatliste: letzte Nachrichten, die eigene Sprachnachrichten sind und die alle abgespielt haben (blaues Mikrofon wie [heardVoice]). */
+    fun lastVoiceHeard(): Flow<Set<String>> = flow {
+        val excluded = networks?.ownKeysAll() ?: listOf(myKey)
+        emitAll(receipts.observeLastHeardVoice(excluded).map { it.toSet() }.distinctUntilChanged())
+    }
+
     /** Zahl neben „Medien, Links und Doks“ (Kontaktinfo) – gezählt, nicht geladen. */
     fun mediaCount(conversationId: String): Flow<Int> = messages.observeGalleryTotal(conversationId)
 

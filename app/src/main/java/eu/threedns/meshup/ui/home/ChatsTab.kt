@@ -130,6 +130,7 @@ fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String)
     val presence by vm.presence.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val storyRings by vm.storyRings.collectAsStateWithLifecycle()
+    val voiceHeard by vm.voiceHeard.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
     val context = androidx.compose.ui.platform.LocalContext.current
     val filterPrefs = remember { ChatFilterPrefs(context) }
@@ -279,6 +280,7 @@ fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String)
                     eu.threedns.meshup.networks.NetPresenceRules.isOnline(row.conversation.peerKey?.let { netPresence[it] }, settings),
                 typing = typingText(row, typing, netTyping)?.let { stringResource(it) },
                 network = row.conversation.network?.takeIf { row.conversation.type == ConversationType.NETWORK }?.let { n -> networkNames[n] ?: n.replaceFirstChar { it.titlecase() } },
+                voiceHeard = row.conversation.lastMessageId in voiceHeard,
                 selected = id in selection,
                 today = today,
                 onClick = { if (selection.isNotEmpty()) onToggleSelect(id) else nav.open(Chat(id)) },
@@ -404,6 +406,8 @@ internal fun ChatRow(
     typing: String?,
     /** Netz-Chat über eine Bridge: Name des Netzes für die Plakette „über …“; sonst null. */
     network: String? = null,
+    /** Letzte Nachricht ist eine eigene Sprachnachricht, die alle abgespielt haben – das Mikrofon davor blau. */
+    voiceHeard: Boolean = false,
     selected: Boolean,
     /** Heutiger Tag (rememberToday) – die Zeit rechts formatiert sich nur neu, wenn er oder sie sich ändert. */
     today: Long,
@@ -479,7 +483,7 @@ internal fun ChatRow(
                     if (typing != null) {
                         Text(typing, color = colors.unreadBadge, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
                     } else {
-                        Preview(row)
+                        Preview(row, voiceHeard)
                     }
                 }
                 if (c.muted) Icon(Icons.AutoMirrored.Filled.VolumeOff, stringResource(R.string.home_muted), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -522,7 +526,7 @@ internal fun ChatRow(
 }
 
 @Composable
-private fun Preview(row: ChatListRow) {
+private fun Preview(row: ChatListRow, voiceHeard: Boolean) {
     val variant = MaterialTheme.colorScheme.onSurfaceVariant
     val style = MaterialTheme.typography.bodyMedium
     if (row.lastKind == null) {
@@ -583,7 +587,9 @@ private fun Preview(row: ChatListRow) {
         else -> null
     }
     if (icon != null) {
-        Icon(icon, null, Modifier.size(17.dp), tint = variant)
+        // Eigene Sprachnachricht: grau, bis alle sie abgespielt haben, dann blau wie an der Blase.
+        val heard = voiceHeard && row.lastKind == MessageKind.VOICE && row.lastDeleted != true
+        Icon(icon, null, Modifier.size(17.dp), tint = if (heard) eu.threedns.meshup.ui.chat.voiceHeardColor() else variant)
         Spacer(Modifier.width(3.dp))
     }
     val text = when {
