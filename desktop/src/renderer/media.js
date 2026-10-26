@@ -495,7 +495,9 @@ function openAvatarViewer(avatarId, title) {
 
 // ------------------------------------------------------------------ Sprachnachrichten aufnehmen
 
-/** So viele Live-Pegel hält die Anzeige vor (8 s; mehr passt nicht in die Leiste). */
+/** Live-Balken: 3 px breit, alle 5 px. Vorgehalten wird, was in die Leiste passt – mindestens 160 Pegel (8 s). */
+const LIVE_BAR = 3;
+const LIVE_SLOT = LIVE_BAR + 2;
 const LIVE_LEVELS = 160;
 
 /**
@@ -577,7 +579,9 @@ async function startRecording() {
     for (let i = samples.length - perFrame; i < samples.length; i++) peak = Math.max(peak, Math.abs(samples[i]));
     rec.frames.push(peak);
     rec.live.push(MeshVoiceWave.liveLevel(peak));
-    if (rec.live.length > LIVE_LEVELS) rec.live.shift();
+    // Breite Fenster brauchen mehr als 160 Pegel, sonst bleibt links neben der Zeit eine Lücke.
+    const keep = Math.max(LIVE_LEVELS, Math.ceil((document.getElementById('rec-wave')?.clientWidth || 0) / LIVE_SLOT) + 2);
+    if (rec.live.length > keep) rec.live.splice(0, rec.live.length - keep);
     rec.liveAt = performance.now();
     const elapsed = performance.now() - started;
     const el = document.getElementById('rec-time');
@@ -621,8 +625,8 @@ function drawLiveWave(rec) {
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.clearRect(0, 0, width, height);
   const color = getComputedStyle(canvas).color;
-  const bar = 3;
-  const slot = bar + 2;
+  const bar = LIVE_BAR;
+  const slot = LIVE_SLOT;
   const shift = Math.min(1, (performance.now() - rec.liveAt) / MeshVoiceWave.FRAME_MS);
   const fade = width * 0.22;
   g.fillStyle = color;
