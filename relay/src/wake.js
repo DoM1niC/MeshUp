@@ -28,6 +28,8 @@ const COALESCE_MS = 3000;
 const TIMEOUT_MS = 5000;
 const MAX_URL = 512;
 const FCM_PATH = /^\/fcm\/([A-Za-z0-9_:.-]{20,1024})$/;
+/** APNs-Adressen dieses Nodes (apns.js): https://<--apns-hosts>/apns/<Geräte-Token in Hex>. */
+const APNS_PATH = /^\/apns\/([0-9a-fA-F]{64,200})$/;
 const WAKE_BODY = Buffer.from('wake');
 
 const DEFAULT_LIMITS = {
@@ -48,10 +50,13 @@ class WakeProxy {
    *   hosts: Rechner, an deren Push-Adressen geweckt werden darf; fcmHosts: Namen, unter denen dieser Node seine
    *   FCM-Adressen ausgibt (fcm: das FCM-Gateway); insecure: auch http:// (nur Tests).
    */
-  constructor({ hosts = [], fcmHosts = [], fcm = null, fetch = globalThis.fetch, now = () => Date.now(), limits = {}, timeoutMs = TIMEOUT_MS, insecure = false } = {}) {
+  constructor({ hosts = [], fcmHosts = [], fcm = null, apnsHosts = [], apns = null, fetch = globalThis.fetch, now = () => Date.now(), limits = {}, timeoutMs = TIMEOUT_MS, insecure = false } = {}) {
     this.hosts = hostList(hosts);
     this.fcmHosts = fcm ? hostList(fcmHosts) : [];
     this.fcm = fcm;
+    // APNs (iPhone): Adressen unter diesen Namen gehen direkt an das APNs-Gateway im selben Prozess.
+    this.apnsHosts = apns ? hostList(apnsHosts) : [];
+    this.apns = apns;
     this.fetch = fetch;
     this.now = now;
     this.timeoutMs = timeoutMs;
@@ -69,12 +74,16 @@ class WakeProxy {
 
   /** Kann dieser Node überhaupt wecken? */
   get enabled() {
-    return this.hosts.length > 0 || this.fcmHosts.length > 0;
+    return this.hosts.length > 0 || this.fcmHosts.length > 0 || this.apnsHosts.length > 0;
   }
 
   /** Für die Handshake-Nachricht 2: an welche Rechner geweckt werden darf. */
   info() {
-    return { hosts: [...new Set([...this.hosts, ...this.fcmHosts])] };
+    // apns: unter welchem Namen die iOS-App ihre Push-Adresse bildet (https://<name>/apns/<Token>); ältere Apps überlesen es.
+    return {
+      hosts: [...new Set([...this.hosts, ...this.fcmHosts, ...this.apnsHosts])],
+      ...(this.apnsHosts.length ? { apns: this.apnsHosts } : {}),
+    };
   }
 
   stats() {
@@ -93,6 +102,8 @@ class WakeProxy {
     const scheme = u.protocol === 'https:' || (this.insecure && u.protocol === 'http:');
     if (!scheme || u.username || u.password || u.hash) return { status: 'invalid' };
     const host = u.port ? `${u.hostname.toLowerCase()}:${u.port}` : u.hostname.toLowerCase();
+    const apns = this.apnsHosts.includes(host) ? APNS_PATH.exec(u.pathname) : null;
+    if (apns && !u.search) return { url: u.toString(), host, fcmToken: null, apnsToken: apns[1].toLowerCase() };
     const fcm = this.fcmHosts.includes(host) ? FCM_PATH.exec(u.pathname) : null;
     if (fcm && !u.search) {
       let token;
@@ -126,11 +137,16 @@ class WakeProxy {
     this.perClient.consume(client, 1);
     this.perUrl.consume(target.url, 1);
     this.total.consume('*', 1);
-    const promise = (target.fcmToken ? this.viaFcm(target.fcmToken, address) : this.viaHttp(target.url)).then(
+    const via = target.apnsToken
+      ? this.viaGateway(this.apns, target.apnsToken, address)
+      : target.fcmToken
+        ? this.viaGateway(this.fcm, target.fcmToken, address)
+        : this.viaHttp(target.url);
+    const promise = via.then(
       (r) => {
         if (r.status === 'sent' || r.status === 'pending') {
           this.counts.sent += 1;
-          if (!target.fcmToken) this.httpSent += 1;
+          if (!target.fcmToken && !target.apnsToken) this.httpSent += 1;
         } else this.counts.failed += 1;
         return r;
       },
@@ -144,13 +160,15 @@ class WakeProxy {
     return promise;
   }
 
-  async viaFcm(token, address) {
+  /** Über ein Gateway im selben Prozess (FCM bzw. APNs) – beide antworten mit HTTP-Status wie ihr Listener. */
+  async viaGateway(gateway, token, address) {
     let timer;
     const late = new Promise((resolve) => {
       timer = setTimeout(() => resolve({ status: 202 }), this.timeoutMs);
       timer.unref?.();
     });
-    const r = await Promise.race([this.fcm.wake(token, { ttl: 60, priority: 'HIGH', client: address }), late]).finally(() => clearTimeout(timer));
+    const options = gateway === this.apns ? { ttl: 60, priority: '10', client: address } : { ttl: 60, priority: 'HIGH', client: address };
+    const r = await Promise.race([gateway.wake(token, options), late]).finally(() => clearTimeout(timer));
     return mapStatus(r.status, r.retryAfter);
   }
 

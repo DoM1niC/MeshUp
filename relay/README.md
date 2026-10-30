@@ -33,6 +33,8 @@ node src/index.js … --ws-port 47483 --fcm-hosts mesh-node1.3xd.eu --wake-hosts
                                       # WebSocket für den Browser auf 127.0.0.1:47483, Weckrufe für ihn
 node src/index.js … --stats-port 47484 # öffentliche Statistik auf 127.0.0.1:47484 (/stats, /stats.json)
 node src/index.js … --mailbox on      # Postfach (data/mailbox), Grenzen siehe „Postfach“
+node src/index.js … --apns-port 47485 --apns-hosts mesh-node1.3xd.eu --apns-team … --apns-key-id …
+                                      # APNs-Weckrufe fürs iPhone (siehe „APNs-Weckrufe“), Schlüssel als .p8
 node src/index.js … --exempt-addresses 127.0.0.1,10.0.0.8   # ohne Grenzen je Adresse (Tunnel-Token, FCM) für diese
                                       # Absender – ein Gateway mit Mandanten, siehe „Mandanten“ unten; Standard keine
 ./deploy/install.sh messenger         # nach /opt/meshup_relay (Daten: /opt/meshup_relay/data), Dienst meshup-relay
@@ -445,6 +447,47 @@ eine nachträglich abgelegte Datei nutzt er spätestens nach einer Minute (mit s
    `curl -si -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' -H 'Origin: https://evil.example' https://mesh-node1.3xd.eu/ws`
    → 403, mit `Origin: https://meshup.3xd.eu` → 101. Eine Firewall-Regel braucht es nicht (nur localhost).
 
+
+## APNs-Weckrufe (iPhone)
+
+MeshUp für iOS ([ios/README.md](../ios/README.md)) läuft im Hintergrund nicht dauerhaft; wecken kann es nur Apples Push-Dienst
+(APNs), und dorthin darf nur, wer einen Schlüssel des Apple-Entwicklerkontos hat. Wie bei FCM übernimmt das der Node
+(`src/apns.js`): Die App meldet als Push-Adresse
+
+```
+https://mesh-node1.3xd.eu/apns/<Geräte-Token in Hex>
+```
+
+– nur im verschlüsselten Profil an Kontakte und beim Einrichten des [Postfachs](#postfach). Wer weckt, POSTet wie bei UnifiedPush
+an die Adresse (Inhalt egal, `TTL`, `Urgency`); Caddy reicht `/apns/*` an den Node weiter (HTTP nur auf `127.0.0.1`,
+`--apns-port`), Weckrufe des Postfachs gehen im selben Prozess direkt ans Gateway (`--apns-hosts`). Der Node schickt über
+HTTP/2 an APNs eine sichtbare Benachrichtigung **ohne Inhalt und ohne Absender** (`apns-push-type: alert`, Titel und Text als
+`loc-key` aus der App, `mutable-content`, `apns-collapse-id: wake`), Priorität 10 bei `Urgency: high` bzw. ohne Angabe, sonst 5,
+Ablauf nach `TTL` (höchstens 1 h). Apple sieht das Token und dass geweckt wird, keine Inhalte. Gespeichert wird nichts.
+
+Anmeldung bei Apple mit einem Token (JWT, ES256, `node:crypto`) aus dem `.p8`-Schlüssel, der Key-ID und der Team-ID; das Token
+wird 50 Minuten wiederverwendet. Antworten an den Absender wie beim FCM-Gateway: 200 übergeben, 202 Apple antwortet noch,
+404 Token ungültig (`BadDeviceToken`, `DeviceTokenNotForTopic`), 410 abgemeldet (`Unregistered`) – beides merkt sich der Node
+eine Stunde –, 429 zu viele (je Token 30, je Adresse 120, insgesamt 1200 je Minute), 502 sonstiger Fehler, 503 kein Schlüssel.
+Die Handshake-Nachricht 2 nennt die Namen unter `wake.apns`, daraus bildet die App ihre Adresse.
+
+```bash
+node src/index.js … --apns-port 47485 --apns-hosts mesh-node1.3xd.eu \
+  --apns-key /etc/credstore/meshup-apns.p8 --apns-team ABCDE12345 --apns-key-id KEY1234567 \
+  [--apns-topic eu.threedns.meshup.ios] [--apns-sandbox on]
+```
+
+Ebenso über die Umgebung (`MESHUP_APNS_KEY`, `MESHUP_APNS_TEAM_ID`, `MESHUP_APNS_KEY_ID`, `MESHUP_APNS_TOPIC`,
+`MESHUP_APNS_SANDBOX`); ohne `--apns-key` sucht der Node den Schlüssel als systemd-Zugangsdatum `meshup-apns.p8` bzw. als
+`<data>/apns-key.p8` (wird er später abgelegt, findet ihn der Node binnen einer Minute). `--apns-sandbox on` für Builds aus Xcode
+(Entwicklungs-Token), ohne für TestFlight und App Store – ein Node bedient eine der beiden Umgebungen.
+
+**Einrichten (Betreiber):** Im Apple-Entwicklerkonto unter „Certificates, Identifiers & Profiles → Keys“ einen Schlüssel mit
+„Apple Push Notifications service (APNs)“ anlegen, die `.p8`-Datei laden (gibt es nur einmal), Key-ID und Team-ID notieren; die
+App-ID `eu.threedns.meshup.ios` braucht die Fähigkeit „Push Notifications“. Datei nach `/etc/credstore/meshup-apns.p8`
+(0600), Unit um `--apns-port 47485 --apns-hosts mesh-node1.3xd.eu --apns-team … --apns-key-id …` und
+`ImportCredential=meshup-apns.p8` ergänzen, in Caddy `/apns/*` wie `/fcm/*` an `127.0.0.1:47485` weiterreichen. Tests:
+`node --test test/apns.test.js` (HTTP/2-Ersatz für Apple, frischer P-256-Schlüssel).
 
 ## Gateway (optional)
 

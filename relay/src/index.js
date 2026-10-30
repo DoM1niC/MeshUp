@@ -12,6 +12,8 @@
  *                     [--exempt-addresses 127.0.0.1,10.0.0.8]
  *                     [--mailbox off|on] [--mailbox-days 7] [--mailbox-mb 200] [--mailbox-box-mb 20] [--mailbox-box-items 300]
  *                     [--mailbox-sender-mb 8] [--mailbox-sender-items 100] [--mailbox-envelope-kb 768] [--mailbox-boxes 10000]
+ *                     [--apns-port 47485] [--apns-host 127.0.0.1] [--apns-hosts mesh-node1.3xd.eu] [--apns-key <p8>]
+ *                     [--apns-team <Team-ID>] [--apns-key-id <Key-ID>] [--apns-topic eu.threedns.meshup.ios] [--apns-sandbox on]
  *   node src/index.js --gateway [run|pair|status|unpair] …   Bridge-Gateway statt Node (src/gateway/main.js)
  *
  * Gespeichert werden der eigene Schlüssel des Nodes (data/identity.json) und – solange das
@@ -54,6 +56,7 @@ const path = require('node:path');
 const { KeyPair } = require('./noise');
 const { Relay } = require('./relay');
 const { FcmGateway } = require('./fcm');
+const { ApnsGateway, DEFAULT_TOPIC: APNS_TOPIC } = require('./apns');
 const { WakeProxy } = require('./wake');
 const { DEFAULT_ORIGINS } = require('./ws');
 const { NodeStats, StatsServer } = require('./stats');
@@ -62,6 +65,15 @@ function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
   if (i >= 0 && process.argv[i + 1]) return process.argv[i + 1];
   return process.env[`MESHUP_RELAY_${name.toUpperCase().replace(/-/g, '_')}`] ?? fallback;
+}
+
+/** APNs-Schlüssel (.p8): ausdrücklich angegeben (--apns-key bzw. MESHUP_APNS_KEY), von systemd übergeben oder im Datenordner. */
+function apnsKeyFile(dataDir) {
+  const explicit = arg('apns-key', process.env.MESHUP_APNS_KEY || null);
+  if (explicit) return explicit;
+  const fromSystemd = process.env.CREDENTIALS_DIRECTORY && path.join(process.env.CREDENTIALS_DIRECTORY, 'meshup-apns.p8');
+  if (fromSystemd && fs.existsSync(fromSystemd)) return fromSystemd;
+  return path.join(dataDir, 'apns-key.p8');
 }
 
 /** Dienstkonto für FCM: ausdrücklich angegeben, von systemd übergeben oder im Datenordner. */
@@ -142,7 +154,21 @@ if (process.argv.includes('--gateway')) {
   // Bridge-Gateway mit Mandanten (alle Instanzen von einer Adresse): ohne Grenzen je Adresse.
   const exemptAddresses = list('exempt-addresses');
   const fcm = fcmPort ? new FcmGateway({ credentialsFile: fcmCredentials(dataDir), log: (m) => console.log(m), trustedProxies, exemptAddresses }) : null;
-  const waker = new WakeProxy({ hosts: list('wake-hosts'), fcmHosts: list('fcm-hosts'), fcm });
+  // APNs für MeshUp auf dem iPhone: .p8-Schlüssel, Team-ID und Key-ID aus dem Apple-Entwicklerkonto (Kommandozeile bzw. Umgebung).
+  const apnsPort = Number(arg('apns-port', 0));
+  const apns = apnsPort
+    ? new ApnsGateway({
+        keyFile: apnsKeyFile(dataDir),
+        teamId: arg('apns-team', process.env.MESHUP_APNS_TEAM_ID || null),
+        keyId: arg('apns-key-id', process.env.MESHUP_APNS_KEY_ID || null),
+        topic: arg('apns-topic', process.env.MESHUP_APNS_TOPIC || APNS_TOPIC),
+        sandbox: flag('apns-sandbox', ['1', 'true', 'on'].includes(String(process.env.MESHUP_APNS_SANDBOX || '').toLowerCase())),
+        log: (m) => console.log(m),
+        trustedProxies,
+        exemptAddresses,
+      })
+    : null;
+  const waker = new WakeProxy({ hosts: list('wake-hosts'), fcmHosts: list('fcm-hosts'), fcm, apnsHosts: list('apns-hosts'), apns });
 
   // Statistik: Ereignisse vom Relay, Zahlen über usage() – erst abgefragt, wenn der Relay steht (meter.start()).
   const statsPort = Number(arg('stats-port', 0));
@@ -155,12 +181,13 @@ if (process.argv.includes('--gateway')) {
           ...(Number(arg('ws-port', 0)) ? ['browser'] : []),
           ...(waker.enabled ? ['wake'] : []),
           ...(fcm ? ['fcm'] : []),
+          ...(apns ? ['apns'] : []),
           ...(mailbox ? ['mailbox'] : []),
         ],
         log: (m) => console.log(m),
         source: () => relay.usage(),
         keys: () => relay.clients.keys(),
-        wakes: () => (fcm?.counts.sent ?? 0) + waker.httpSent,
+        wakes: () => (fcm?.counts.sent ?? 0) + (apns?.counts.sent ?? 0) + waker.httpSent,
       })
     : null;
   meter?.load();
@@ -195,6 +222,12 @@ if (process.argv.includes('--gateway')) {
     console.log('Postfach aus');
   }
 
+  if (apns) {
+    const apnsHost = arg('apns-host', '127.0.0.1');
+    await apns.listen(apnsPort, apnsHost);
+    console.log(`APNs-Weckrufe auf ${apnsHost}:${apnsPort} (POST /apns/<token>, Thema ${apns.topic})${apns.ready ? '' : ' – ohne Schlüssel, Team-ID bzw. Key-ID: 503'}`);
+  }
+
   if (fcm) {
     const fcmHost = arg('fcm-host', '127.0.0.1');
     await fcm.listen(fcmPort, fcmHost);
@@ -223,7 +256,7 @@ if (process.argv.includes('--gateway')) {
     http
       .createServer((_req, res) => {
         res.setHeader('content-type', 'application/json');
-        res.end(JSON.stringify({ name, ...relay.stats(), ...(fcm ? { fcm: fcm.stats() } : {}) }));
+        res.end(JSON.stringify({ name, ...relay.stats(), ...(fcm ? { fcm: fcm.stats() } : {}), ...(apns ? { apns: apns.stats() } : {}) }));
       })
       .listen(statusPort, '127.0.0.1');
   }
@@ -232,6 +265,7 @@ if (process.argv.includes('--gateway')) {
     statsServer?.close();
     meter?.close();
     fcm?.close();
+    apns?.close();
     process.exit(0);
   };
   process.on('SIGTERM', stop);
