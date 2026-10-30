@@ -1423,8 +1423,8 @@ function renderConversation() {
     renderPanel();
     return;
   }
-  // Derselbe Chat neu aufgebaut (Verbindung, Design …): Der Verlauf bleibt, wo er war. Ein anderer Chat steht an der
-  // gemerkten Stelle (S.restoreScroll) bzw. unten und blendet kurz ein. Ein Thread (threadview.js) zählt als eigene Ansicht.
+  // Derselbe Chat neu aufgebaut (Verbindung, Design …): Der Verlauf bleibt, wo er war. Ein anderer Chat steht unten und
+  // blendet kurz ein; zurück aus einem Thread (threadview.js, eigene Ansicht) an der gemerkten Stelle (S.restoreScroll).
   const same = conv.dataset.chat === viewKey();
   const oldList = document.getElementById('messages');
   const anchor = same ? scrollAnchor(oldList) : S.restoreScroll;
@@ -3147,10 +3147,10 @@ const MSG_CACHE_CHATS = 30;
 const MSG_CACHE_MESSAGES = 200;
 
 /**
- * Stand des offenen Chats merken, bevor er verlassen wird: Nachrichten, Leisten und die Stelle im Verlauf. scroll: die Stelle,
- * wenn der Verlauf gerade nicht zu sehen ist (war ein Thread offen, die gemerkte der Haupt-Timeline).
+ * Stand des offenen Chats merken, bevor er verlassen wird: Nachrichten und Leisten. Die Stelle im Verlauf nicht – wer
+ * wieder hineinwechselt, steht bei der neuesten Nachricht.
  */
-function rememberChat(scroll = undefined) {
+function rememberChat() {
   const id = S.open;
   if (!id) return;
   S.msgCache.delete(id);
@@ -3161,7 +3161,7 @@ function rememberChat(scroll = undefined) {
     msgs = msgs.slice(-MSG_CACHE_MESSAGES);
     hasMore = true;
   }
-  S.msgCache.set(id, { msgs, hasMore, pins: S.pins, canPin: S.canPin, scheduled: S.scheduled, scroll: scroll !== undefined ? scroll : scrollAnchor(document.getElementById('messages')) });
+  S.msgCache.set(id, { msgs, hasMore, pins: S.pins, canPin: S.canPin, scheduled: S.scheduled });
   while (S.msgCache.size > MSG_CACHE_CHATS) S.msgCache.delete(S.msgCache.keys().next().value);
 }
 
@@ -3220,8 +3220,8 @@ function reopenChat() {
 }
 
 /**
- * Chat öffnen. Schon einmal offen gewesen: steht sofort da, an der gemerkten Stelle (wie bei WhatsApp Web), und wird mit
- * der Antwort des Handys nur noch auf den neuen Stand gebracht. Zum ersten Mal: Platzhalter, bis der Verlauf da ist.
+ * Chat öffnen. Schon einmal offen gewesen: steht sofort da, bei der neuesten Nachricht, und wird mit der Antwort des
+ * Handys nur noch auf den neuen Stand gebracht. Zum ersten Mal: Platzhalter, bis der Verlauf da ist.
  * reopen: derselbe Chat noch einmal vom Handy (reopenChat) – nicht vom Nutzer geöffnet, seine Benachrichtigung bleibt.
  */
 async function openChat(id, { reopen = false } = {}) {
@@ -3239,16 +3239,16 @@ async function openChat(id, { reopen = false } = {}) {
     if (S.open && input && !S.editing) saveDraftOf(draftKey(), input);
     stopTyping();
     stopRecording(true);
-    // Ein offener Thread (threadview.js) geht zu; gemerkt wird die Haupt-Timeline samt ihrer Stelle.
-    const th = leaveThread();
-    rememberChat(th ? th.main.anchor : undefined);
+    // Ein offener Thread (threadview.js) geht zu; gemerkt wird die Haupt-Timeline.
+    leaveThread();
+    rememberChat();
     S.threadList = null;
     const cached = S.msgCache.get(id);
     S.open = id;
     S.msgs = cached?.msgs || [];
     S.hasMore = cached?.hasMore || false;
     S.loading = cached ? null : id;
-    S.restoreScroll = cached?.scroll || null;
+    S.restoreScroll = null;
     S.replyTo = null;
     S.editing = null;
     S.chatSearch = { query: '', hits: [] };
@@ -3316,8 +3316,8 @@ function closeChat() {
   if (input && !S.editing) saveDraftOf(draftKey(), input);
   stopTyping();
   stopRecording(true);
-  const th = leaveThread();
-  rememberChat(th ? th.main.anchor : undefined);
+  leaveThread();
+  rememberChat();
   S.threadList = null;
   S.editing = null;
   S.panel = null;

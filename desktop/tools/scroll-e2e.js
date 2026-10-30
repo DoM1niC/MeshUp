@@ -13,8 +13,8 @@
  *  - Link-Karten haben ihren Bildplatz von Anfang an (die Blase wird nicht höher, wenn das Bild kommt),
  *  - wächst unten nachträglich etwas (Inhalt einer Blase, andere Schrift), bleibt das Ende im Bild,
  *  - Gegenproben: Wer ein Stück oder weit hochgescrollt hat, bleibt stehen, wenn unten etwas wächst oder Neues kommt;
- *    „Ältere laden“ hält die Stelle; neue Nachrichten unten gleiten herein; ein Chatwechsel zeigt das Ende, zurück steht
- *    die gemerkte Stelle,
+ *    „Ältere laden“ hält die Stelle; neue Nachrichten unten gleiten herein; ein Chatwechsel zeigt das Ende – auch zurück
+ *    in einen Chat, der hochgescrollt verlassen wurde (keine gemerkte Stelle),
  *  - keine Fehler (auch keine Schleife des ResizeObservers).
  *
  * Mit --app läuft er gegen einen anderen desktop-Ordner, etwa den Stand vor der Korrektur.
@@ -477,15 +477,11 @@ async function main() {
 
     // ------------------------------------------------------------ Chatwechsel
     await wheel(-700);
-    const left = await page.eval(TOP_ROW);
     delay.link = (id) => 200 + (Number(id.split('-')[1]) % 4) * 250;
     s = await open('cc33');
     check('Chatwechsel aus der Mitte eines Verlaufs in einen neuen Chat: Ende im Bild', atEnd(s), show(s));
-    await page.eval("openChat('aa11')");
-    await page.eval(FRAMES);
-    offset = await page.eval(rowOffset(left.id));
-    s = await state();
-    check('Zurück: die gemerkte Stelle steht wieder da', Math.abs(offset - left.offset) <= 2 && !s.atBottom, `${left.id}: ${left.offset} → ${offset}`);
+    s = await open('aa11');
+    check('Zurück in den hochgescrollt verlassenen Chat: Ende im Bild', atEnd(s), show(s));
     s = await open('bb22');
     check('Wechsel in einen Chat, der unten verlassen wurde: Ende im Bild', atEnd(s), show(s));
     await page.capture(shots, 'scroll-chatwechsel');
