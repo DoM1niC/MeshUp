@@ -715,7 +715,6 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
                     liked = likedNow,
                     chrome = chrome,
                     emoticons = settings.emoticons,
-                    enterToSend = settings.enterToSend,
                     // Status aus einem anderen Netz: kein Herz – das Netz kennt keine Reaktionen auf Status.
                     canLike = current.network == null,
                     onLike = { vm.setLiked(current.id, !likedNow) },
@@ -887,9 +886,9 @@ private fun Modifier.pinchToZoom(
 }
 
 /**
- * Antwortfeld fremder Status; rechts daneben wie bei WhatsApp das Herz ([canLike]), beim Schreiben „Senden“. Mit
- * [enterToSend] („Enter zum Senden“) sendet Enter wie im Chat – die Senden-Taste der Bildschirmtastatur und Enter einer
- * Hardware-Tastatur (Umschalt+Enter bricht um, Strg+Enter sendet immer). Feld und Herz halbdurchsichtig
+ * Antwortfeld fremder Status; rechts daneben wie bei WhatsApp das Herz ([canLike]), beim Schreiben „Senden“. Enter sendet
+ * hier immer, unabhängig von „Enter zum Senden“ (Antworten sind kurz, im Web-Client ebenso) – die Senden-Taste der
+ * Bildschirmtastatur und Enter einer Hardware-Tastatur (Umschalt+Enter bricht um). Feld und Herz halbdurchsichtig
  * mit Rand in den Farben von [chrome] – auf hellem wie dunklem Grund zu sehen.
  */
 @Composable
@@ -897,7 +896,6 @@ private fun ReplyBar(
     liked: Boolean,
     chrome: StoryChrome,
     emoticons: Boolean,
-    enterToSend: Boolean,
     canLike: Boolean,
     onLike: () -> Unit,
     onFocus: (Boolean) -> Unit,
@@ -914,7 +912,7 @@ private fun ReplyBar(
         onSend(typing.finish())
         typing.set("")
     }
-    val enterKeys = eu.threedns.meshup.ui.chat.rememberEnterKeyHandler(typing, enterToSend) { send() }
+    val enterKeys = eu.threedns.meshup.ui.chat.rememberEnterKeyHandler(typing, enterToSend = true) { send() }
     Row(
         Modifier
             .fillMaxWidth()
@@ -937,9 +935,9 @@ private fun ReplyBar(
                 cursorBrush = SolidColor(chrome.content),
                 keyboardOptions = KeyboardOptions(
                     capitalization = KeyboardCapitalization.Sentences,
-                    imeAction = if (enterToSend) ImeAction.Send else ImeAction.Default,
+                    imeAction = ImeAction.Send,
                 ),
-                onKeyboardAction = if (enterToSend) KeyboardActionHandler { send() } else null,
+                onKeyboardAction = KeyboardActionHandler { send() },
                 lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 4),
                 modifier = Modifier
                     .fillMaxWidth()
