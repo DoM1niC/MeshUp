@@ -36,6 +36,7 @@ app/src/main/java/eu/threedns/meshup/
   util/        kleine Hilfen für Texte
 desktop/       MeshUp Desktop (Electron) – src/web: dieselbe Oberfläche im Browser, src/shared: Protokoll für beide
 docs/          Ausführliche Dokumentation (diese Dateien)
+ios/           MeshUp für iOS (Swift/SwiftUI): MeshUpCore (Protokoll, Mesh-Node, Postfach, Speicher) und die App, siehe ios/README.md
 relay/         Mesh-Node-Server (Node.js, ohne Abhängigkeiten), mit WebSocket-Zugang für den Browser
 site/          Landingpage meshup.3xd.eu (statische Seiten, Server, Bildschirmfotos)
 site/web/      MeshUp im Browser, gebaut (npm run build:web), für https://meshup.3xd.eu/web/

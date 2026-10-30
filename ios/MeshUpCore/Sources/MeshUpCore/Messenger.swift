@@ -1,0 +1,911 @@
+import Foundation
+import os
+
+/// Einstellungen des Kerns. [nodes] = eigene Mesh-Nodes („host:port“); [allowLocalNodes] nur für Tests mit einem Node auf
+/// diesem Rechner (sonst nennt die App solche Adressen niemandem, wie NodeHints in der App).
+public struct MessengerConfiguration: Sendable {
+    public var databasePath: String?
+    public var nodes: [String]
+    public var allowLocalNodes: Bool
+    public var mailbox: MailboxPolicy
+    /// WLAN (Bonjour, TCP 47474) – braucht auf iOS die Freigabe für das lokale Netz.
+    public var lanEnabled: Bool
+    /// Port im WLAN (0 = ein freier) und ob per Bonjour angemeldet und gesucht wird (aus: nur für Tests).
+    public var lanPort: UInt16 = 47474
+    public var lanBonjour = true
+    /// Nur Tests und Debug: Node-Name → Adresse zum Wählen, wie ein Eintrag in /etc/hosts. Der Name (etwa „10.0.2.2:47610“,
+    /// wie ihn der Android-Emulator nennt) steht in Profil und Postfach-Hinweisen, gewählt wird die Adresse (etwa 127.0.0.1).
+    public var nodeAliases: [String: String] = [:]
+
+    public static let defaultNode = "mesh-node1.3xd.eu:47480"
+
+    public init(databasePath: String?, nodes: [String] = [defaultNode], allowLocalNodes: Bool = false, mailbox: MailboxPolicy = MailboxPolicy(), lanEnabled: Bool = false) {
+        self.databasePath = databasePath
+        self.nodes = nodes
+        self.allowLocalNodes = allowLocalNodes
+        self.mailbox = mailbox
+        self.lanEnabled = lanEnabled
+    }
+}
+
+/// Was sich geändert hat – die Oberfläche lädt daraufhin neu.
+public enum MessengerEvent: Sendable, Equatable {
+    /// Chatliste bzw. ein Chat (Schlüssel des Gegenübers; nil = mehrere bzw. unbekannt).
+    case changed(chat: String?)
+    /// Verbindungen: verbundene Nodes und direkt verbundene Kontakte.
+    case connectivity(ConnectionStatus)
+    /// Neue Nachricht von [chat] – für Benachrichtigungen (nicht, wenn der Chat gerade offen ist).
+    case incoming(chat: String, messageId: String, sender: String, preview: String)
+    case typing(chat: String, typing: Bool)
+}
+
+public struct ConnectionStatus: Sendable, Equatable {
+    public var nodes: [String] = []
+    public var linked: Set<String> = []
+    public var mailboxNodes: [String] = []
+
+    public init(nodes: [String] = [], linked: Set<String> = [], mailboxNodes: [String] = []) {
+        self.nodes = nodes
+        self.linked = linked
+        self.mailboxNodes = mailboxNodes
+    }
+}
+
+/// Die Logik eines Einzelchats mit Text (ChatRepository, IncomingHandler und Outbox der App, im Umfang des MVP): Kontakte aus
+/// Kontaktkarten und Vorstellungen, Nachrichten senden und empfangen, Zustell- und Lesestand, Profil mit Nodes und
+/// Postfach-Hinweisen, Zustellweg-Meldungen für Abgeholtes. Darunter laufen [MeshEngine], [RelayTransport] und [Mailbox].
+public actor Messenger: MeshEngineDelegate {
+    public nonisolated let myKey: String
+    public nonisolated let store: Store
+    public nonisolated let events: AsyncStream<MessengerEvent>
+    private let eventSink: AsyncStream<MessengerEvent>.Continuation
+    private let identity: KeyPair
+    private var configuration: MessengerConfiguration
+    private let engine: MeshEngine
+    private let relay: RelayTransport
+    private let mailbox: Mailbox
+    private var lan: LanTransport?
+    private let log = Logger(subsystem: "eu.threedns.meshup.ios", category: "Messenger")
+
+    private var running = false
+    private var foreground = true
+    private var openChat: String?
+    private var presence = [String: PresenceSignal]()
+    private var pendingRoutes = [String: [RouteInfo]]()
+    private var housekeeping: Task<Void, Never>?
+    private var typingUntil = [String: Date]()
+
+    /// Länger nimmt der MVP Namen und Texte nicht an (wie ChatRepository.MAX_NAME/MAX_TEXT).
+    static let maxName = 64
+    static let maxText = 65_536
+    private static let messageId = #"^[A-Za-z0-9-]{1,64}$"#
+    private static let routeTtlMs: Int64 = 3 * 24 * 3600 * 1000
+
+    public init(identity: KeyPair, mailboxSecret: Data, configuration: MessengerConfiguration) throws {
+        self.identity = identity
+        self.configuration = configuration
+        myKey = identity.publicKey.hex
+        store = try Store(path: configuration.databasePath)
+        (events, eventSink) = AsyncStream.makeStream(of: MessengerEvent.self, bufferingPolicy: .bufferingNewest(256))
+        engine = MeshEngine(identity: identity, store: store)
+        relay = RelayTransport(identity: identity, engine: engine, allowLocalNodes: configuration.allowLocalNodes, aliases: configuration.nodeAliases)
+        mailbox = Mailbox(master: mailboxSecret, relay: relay, engine: engine, store: store, policy: configuration.mailbox,
+                          allowLocalNodes: configuration.allowLocalNodes)
+    }
+
+    /// Kern mit Identität aus [secrets] – nil, wenn es noch keine gibt (Einrichtung).
+    public static func open(secrets: SecretStore, configuration: MessengerConfiguration) throws -> Messenger? {
+        let identities = IdentityStore(secrets: secrets)
+        guard let keys = try identities.load() else { return nil }
+        return try Messenger(identity: keys, mailboxSecret: try identities.mailboxSecret(), configuration: configuration)
+    }
+
+    // ---------------------------------------------------------------- Ablauf
+
+    public func start() async {
+        guard !running else { return }
+        running = true
+        await engine.setDelegate(self)
+        await engine.start()
+        let blocked = blockedKeys()
+        await engine.setRefused(blocked)
+        await relay.setRefused(blocked)
+        await mailbox.setBlocked(blocked)
+        await relay.setCallbacks(
+            nodesChanged: { [weak self] nodes in await self?.nodesChanged(nodes) },
+            mailboxNews: { [weak self] node in await self?.mailboxNews(node) }
+        )
+        await mailbox.setCallbacks(
+            deposited: { [weak self] id in await self?.envelopeDeposited(id) },
+            hintsChanged: { [weak self] in await self?.announceMailboxes() }
+        )
+        await relay.setWatch(watchKeys())
+        await relay.start(nodes: configuration.nodes)
+        await mailbox.start()
+        if configuration.lanEnabled {
+            let lan = LanTransport(myShortId: shortIdOf(identity.publicKey), engine: engine, port: configuration.lanPort, advertise: configuration.lanBonjour)
+            self.lan = lan
+            await lan.start()
+        }
+        await refreshWanted()
+        housekeeping = Task { [weak self] in
+            var ticks = 0
+            while !Task.isCancelled {
+                await self?.sendDueScheduled()
+                if ticks % 6 == 0 { await self?.cleanup() }
+                ticks += 1
+                try? await Task.sleep(nanoseconds: 10_000_000_000)
+            }
+        }
+    }
+
+    public func stop() async {
+        running = false
+        housekeeping?.cancel()
+        await mailbox.stop()
+        await relay.stop()
+        await lan?.stop()
+        lan = nil
+        await engine.stop()
+    }
+
+    /// Die App geht in den Hintergrund: alles Wartende ins Postfach, dann ruhen (iOS hält Verbindungen nicht offen).
+    public func willSleep() async -> Int {
+        foreground = false
+        await engine.broadcastPresence()
+        return await mailbox.deposit(beforeSleep: true)
+    }
+
+    public func didWake() async {
+        foreground = true
+        // Nach dem Ruhen sind Verbindungen oft tot, ohne dass es jemand merkte: still gewordene gleich neu aufbauen.
+        await relay.reconnectQuiet()
+        await engine.broadcastPresence()
+        await refreshWanted()
+    }
+
+    /// Eigene Push-Adresse aus dem APNs-Geräte-Token: https://<APNs-Name des eigenen Nodes>/apns/<Token>. Ohne Node mit APNs
+    /// keine. Neue Adresse: ins Postfach (der Node weckt) und ins Profil (Kontakte wecken selbst) – neue Profilversion.
+    public func setPushToken(_ token: Data?) async {
+        let nodes = await relay.connectedNodes
+        let host = nodes.values.lazy.compactMap(\.apnsHosts.first).first
+        let endpoint = token.flatMap { t in host.map { "https://\($0)/apns/\(t.hex)" } }
+        store.setSetting("apns.token", token?.hex)
+        guard endpoint != store.setting("push.endpoint") else { return }
+        store.setSetting("push.endpoint", endpoint)
+        store.setSetting("profile.version", String(max(Store.now(), profileVersion + 1)))
+        await mailbox.setPush(endpoint)
+        // Kontakte erfahren die Adresse mit dem nächsten Profil (profileIfNeeded) – gespeicherte gleich.
+        var ids = [String]()
+        for c in store.contacts() where c.saved && !c.blocked {
+            if let more = try? await profileIfNeeded(c.key) { ids += more }
+        }
+        await engine.announce(ids)
+    }
+
+    public var pushEndpoint: String? { store.setting("push.endpoint") }
+
+    public func setNodes(_ nodes: [String]) async {
+        configuration.nodes = nodes
+        await relay.setNodes(nodes)
+        await announceMailboxes()
+    }
+
+    public var nodes: [String] { configuration.nodes }
+
+    /// Port, auf dem im WLAN gelauscht wird – nil, solange (noch) nicht.
+    public func lanPort() async -> UInt16? { await lan?.listeningPort }
+
+    // ---------------------------------------------------------------- Profil
+
+    public var profileName: String { store.setting("profile.name") ?? "" }
+
+    private var profileVersion: Int64 { Int64(store.setting("profile.version") ?? "") ?? 0 }
+
+    public func setProfileName(_ name: String) {
+        let clean = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Messenger.maxName))
+        guard clean != profileName else { return }
+        store.setSetting("profile.name", clean)
+        // Wie SettingsRepository der App: neue Version = max(jetzt, alte + 1) – Empfänger übernehmen nur größere.
+        store.setSetting("profile.version", String(max(Store.now(), profileVersion + 1)))
+    }
+
+    /// Eigene Kontaktkarte (QR-Code, Einladungslink).
+    public func contactCard() -> ContactCard {
+        ContactCard(key: myKey, name: profileName, nodes: advertisedNodes())
+    }
+
+    /// Eigene Nodes, die die App anderen nennt (NodeHints.advertised).
+    private func advertisedNodes() -> [String] {
+        NodeAddress.clean(configuration.nodes.sorted(), allowLocal: configuration.allowLocalNodes)
+    }
+
+    private func profilePayload(for recipient: String, intro: Bool) async -> ProfilePayload {
+        var p = ProfilePayload(name: profileName, version: profileVersion, intro: intro, nodes: advertisedNodes(), mailboxes: await mailbox.hints(for: recipient))
+        p.pushEndpoint = store.contact(recipient)?.blocked == true ? nil : pushEndpoint
+        return p
+    }
+
+    // ---------------------------------------------------------------- Kontakte
+
+    public func contacts() -> [Contact] { store.contacts() }
+
+    public func contact(_ key: String) -> Contact? { store.contact(key) }
+
+    /// Kontakt aus einer Karte speichern und sich vorstellen (Profil mit „hinzugefügt“). Liefert den Schlüssel (= Chat).
+    @discardableResult
+    public func addContact(_ card: ContactCard) async throws -> String {
+        guard card.key.isMeshKey, card.key != myKey else { throw ProtocolError("Ungültiger Schlüssel") }
+        var c = store.contact(card.key) ?? Contact(key: card.key, name: String(card.name.prefix(Messenger.maxName)), saved: true, createdAt: Store.now())
+        let wasSaved = c.saved && store.contact(card.key) != nil
+        c.saved = true
+        c.blocked = false
+        if c.name.isEmpty { c.name = String(card.name.prefix(Messenger.maxName)) }
+        if !card.nodes.isEmpty && c.nodes.isEmpty { c.nodes = card.nodes }
+        store.upsert(c)
+        if !wasSaved { try await introduce(c.key) }
+        await contactsChanged()
+        emit(.changed(chat: c.key))
+        return c.key
+    }
+
+    /// Kontaktanfrage annehmen: speichern und vorstellen.
+    public func acceptRequest(_ key: String) async throws {
+        guard var c = store.contact(key) else { return }
+        c.saved = true
+        c.blocked = false
+        store.upsert(c)
+        try await introduce(key)
+        await contactsChanged()
+        emit(.changed(chat: key))
+    }
+
+    public func setBlocked(_ key: String, _ blocked: Bool) async {
+        guard var c = store.contact(key) else { return }
+        c.blocked = blocked
+        if blocked { c.saved = false }
+        store.upsert(c)
+        await contactsChanged()
+        if blocked { await engine.disconnect(key) }
+        emit(.changed(chat: nil))
+    }
+
+    public func rename(_ key: String, alias: String?) {
+        guard var c = store.contact(key) else { return }
+        c.alias = alias?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+        store.upsert(c)
+        emit(.changed(chat: key))
+    }
+
+    public func markVerified(_ key: String) {
+        guard var c = store.contact(key) else { return }
+        c.verified = true
+        store.upsert(c)
+        emit(.changed(chat: key))
+    }
+
+    /// Sicherheitsnummer mit [key] (12 Fünfergruppen).
+    public func safetyNumber(with key: String) throws -> [String] { try SafetyNumber.of(myKey, key) }
+
+    private func blockedKeys() -> Set<String> { Set(store.contacts().filter(\.blocked).map(\.key)) }
+
+    /// Beobachtet werden alle nicht blockierten Kontakte (der Node meldet sie nur, wenn sie uns auch beobachten).
+    private func watchKeys() -> [String] { store.contacts().filter { !$0.blocked }.map(\.key) }
+
+    private func contactsChanged() async {
+        let blocked = blockedKeys()
+        await engine.setRefused(blocked)
+        await relay.setRefused(blocked)
+        await relay.setWatch(watchKeys())
+        await mailbox.setBlocked(blocked)
+    }
+
+    @discardableResult
+    private func ensureContact(_ key: String, name: String = "") -> Contact {
+        if let c = store.contact(key) { return c }
+        let c = Contact(key: key, name: String(name.prefix(Messenger.maxName)), saved: false, createdAt: Store.now())
+        store.upsert(c)
+        return c
+    }
+
+    // ---------------------------------------------------------------- Chats
+
+    public func chats() -> [ChatSummary] { store.chatSummaries() }
+
+    public func messages(chat: String) -> [ChatMessage] { store.messages(chat: chat) }
+
+    public func connectionStatus() async -> ConnectionStatus {
+        let nodes = await relay.connectedNodes
+        return ConnectionStatus(nodes: nodes.keys.sorted(), linked: await engine.linkedKeys, mailboxNodes: nodes.filter { $0.value.hasMailbox }.keys.sorted())
+    }
+
+    public func isOnline(_ key: String) async -> Bool {
+        guard await engine.hasLink(key) else { return false }
+        return presence[key]?.active ?? true
+    }
+
+    /// Chat [chat] ist offen (bzw. keiner): Eingehendes darin gilt sofort als gelesen.
+    public func setOpenChat(_ chat: String?) async {
+        openChat = chat
+        if let chat { await markRead(chat: chat) }
+    }
+
+    /// Textnachricht senden; liefert die Nachrichten-ID.
+    @discardableResult
+    public func sendText(_ text: String, to chat: String, replyTo: String? = nil) async throws -> String {
+        try await send(OutgoingMessage(text: text, replyTo: replyTo), to: chat)
+    }
+
+    /// Nachricht mit allem, was Phase 1 kann: Antwort, Thread, Weitergeleitet, Linkvorschau, Umfrage. Selbstlöschend nach dem
+    /// Timer des Chats. Liefert die ID.
+    @discardableResult
+    public func send(_ draft: OutgoingMessage, to chat: String) async throws -> String {
+        let trimmed = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty || draft.image != nil, chat.isMeshKey else { throw ProtocolError("Leere Nachricht") }
+        let body = String(draft.text.prefix(Messenger.maxText))
+        let id = UUID().uuidString.lowercased()
+        let now = Store.now()
+        let ttl = store.chatSettings(chat).disappearingMs
+        ensureContact(chat)
+        store.insert(ChatMessage(id: id, chat: chat, outgoing: true, kind: .text, text: body, sentAt: now, receivedAt: now, status: .pending,
+                                 read: true, replyTo: draft.replyTo, expiresAt: ttl > 0 ? now + ttl : 0, edited: false, deleted: false))
+        store.setExtras(chat: chat, id: id, poll: draft.poll, link: draft.link, thread: draft.thread, forwarded: draft.forwarded)
+        store.updateChatSettings(chat) { $0.draft = "" }
+        emit(.changed(chat: chat))
+        if let image = draft.image { store.setImage(chat: chat, id: id, data: image, width: draft.imageWidth, height: draft.imageHeight) }
+        var payload = MessagePayload(id: id, sentAt: now, text: draft.image != nil && body.isEmpty ? nil : body, replyTo: draft.replyTo, expiresInMs: ttl)
+        payload.image = draft.image
+        payload.imageWidth = draft.imageWidth
+        payload.imageHeight = draft.imageHeight
+        payload.forwarded = draft.forwarded
+        payload.link = draft.link
+        payload.poll = draft.poll
+        payload.thread = draft.thread
+        payload.replyFallback = draft.thread != nil && draft.replyTo == draft.thread
+        var ids = try await profileIfNeeded(chat)
+        ids.append(try seal(.message(payload), to: chat, messageId: id))
+        await engine.announce(ids)
+        await refreshWanted()
+        return id
+    }
+
+    /// Reagieren (leer = zurücknehmen).
+    public func react(_ emoji: String, to messageId: String, in chat: String) async throws {
+        let now = Store.now()
+        store.setReaction(chat: chat, messageId: messageId, from: myKey, emoji: emoji, at: now)
+        emit(.changed(chat: chat))
+        try await sendControl(.reaction(messageId: messageId, emoji: emoji, at: now), to: chat)
+    }
+
+    /// Eigene Textnachricht bearbeiten.
+    public func edit(_ messageId: String, in chat: String, text: String) async throws {
+        guard let m = store.message(messageId, chat: chat), m.outgoing, !m.deleted, m.poll == nil else { return }
+        let body = String(text.prefix(Messenger.maxText))
+        guard !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, body != m.text else { return }
+        store.editOwn(chat: chat, id: messageId, text: body)
+        emit(.changed(chat: chat))
+        try await sendControl(.edit(id: messageId, text: body, editedAt: Store.now()), to: chat)
+    }
+
+    /// Eigene Nachrichten für alle löschen.
+    public func deleteForAll(_ ids: [String], in chat: String) async throws {
+        let own = ids.filter { store.message($0, chat: chat)?.outgoing == true }
+        guard !own.isEmpty else { return }
+        store.deleteOwn(chat: chat, ids: own)
+        emit(.changed(chat: chat))
+        try await sendControl(.delete(ids: own), to: chat)
+    }
+
+    /// Nur auf diesem Gerät löschen.
+    public func deleteForMe(_ ids: [String], in chat: String) {
+        store.removeMessages(chat: chat, ids: ids)
+        emit(.changed(chat: chat))
+    }
+
+    /// Weiterleiten: als neue Nachricht mit „Weitergeleitet“ in die Ziel-Chats.
+    public func forward(_ messageId: String, from chat: String, to targets: [String]) async throws {
+        guard let m = store.message(messageId, chat: chat), !m.deleted, !m.text.isEmpty else { return }
+        for target in targets {
+            var d = OutgoingMessage(text: m.text)
+            d.forwarded = true
+            d.link = m.link
+            try await send(d, to: target)
+        }
+    }
+
+    /// In der Umfrage [pollId] abstimmen (vollständige Auswahl, leer = zurückziehen).
+    public func vote(_ choices: [Int], poll pollId: String, in chat: String) async throws {
+        let now = Store.now()
+        guard store.setVote(chat: chat, pollId: pollId, voter: myKey, choices: choices, at: now) else { return }
+        emit(.changed(chat: chat))
+        let stored = store.message(pollId, chat: chat)?.votes[myKey]?.choices ?? []
+        try await sendControl(.vote(pollId: pollId, choices: stored, at: now), to: chat)
+    }
+
+    /// Eigene Umfrage beenden – mit dem Endstand, den alle übernehmen.
+    public func closePoll(_ pollId: String, in chat: String) async throws {
+        guard let m = store.message(pollId, chat: chat), m.outgoing, m.poll != nil, !m.pollClosed else { return }
+        store.closePoll(chat: chat, pollId: pollId, votes: m.votes)
+        emit(.changed(chat: chat))
+        let votes = m.votes.compactMap { key, v in Data(hex: key).map { PollVote(voter: $0, choices: v.choices, at: v.at) } }.sorted { $0.voter.hex < $1.voter.hex }
+        try await sendControl(.pollClose(pollId: pollId, closedAt: Store.now(), votes: votes), to: chat)
+    }
+
+    /// Nachricht für beide anpinnen ([durationMs] > 0) bzw. lösen (0).
+    public func pin(_ messageId: String, in chat: String, durationMs: Int64) async throws {
+        store.setPinned(chat: chat, id: messageId, until: durationMs > 0 ? Store.now() + durationMs : 0)
+        emit(.changed(chat: chat))
+        try await sendControl(.pin(messageId: messageId, durationMs: durationMs, at: Store.now()), to: chat)
+    }
+
+    /// Selbstlöschende Nachrichten im Chat an (Dauer in ms) bzw. aus (0) – gilt für beide Seiten.
+    public func setTimer(_ ms: Int64, in chat: String) async throws {
+        let now = Store.now()
+        applyTimer(chat: chat, ms: ms, at: now, byMe: true)
+        try await sendControl(.timer(disappearingMs: ms, at: now), to: chat)
+    }
+
+    private func applyTimer(chat: String, ms: Int64, at: Int64, byMe: Bool) {
+        let current = store.chatSettings(chat)
+        guard at == 0 || at >= current.timerAt, current.disappearingMs != ms else { return }
+        store.updateChatSettings(chat) {
+            $0.disappearingMs = max(0, ms)
+            $0.timerAt = at
+        }
+        let now = Store.now()
+        store.insert(ChatMessage(id: "timer-\(now)", chat: chat, outgoing: byMe, kind: .system, text: "timer:\(max(0, ms))", sentAt: now,
+                                 receivedAt: now, status: .read, read: true, replyTo: nil, expiresAt: 0, edited: false, deleted: false))
+        emit(.changed(chat: chat))
+    }
+
+    /// Steuerinhalt (Reaktion, Bearbeitung, Löschen …) an den Chat – wie die App als gewöhnlicher Umschlag.
+    private func sendControl(_ payload: Payload, to chat: String) async throws {
+        guard let c = store.contact(chat), !c.blocked else { return }
+        let id = try seal(payload, to: chat, messageId: nil)
+        await engine.announce([id])
+        await refreshWanted()
+    }
+
+    // ---------------------------------------------------------------- Chat-Einstellungen, Entwürfe, Suche, Geplantes
+
+    public func chatSettings(_ chat: String) -> ChatSettings { store.chatSettings(chat) }
+
+    public func updateChat(_ chat: String, _ change: @Sendable (inout ChatSettings) -> Void) {
+        store.updateChatSettings(chat, change)
+        emit(.changed(chat: chat))
+    }
+
+    public func saveDraft(_ text: String, chat: String) {
+        guard store.chatSettings(chat).draft != text else { return }
+        store.updateChatSettings(chat) { $0.draft = text }
+        emit(.changed(chat: nil))
+    }
+
+    public func search(_ query: String, chat: String? = nil) -> [ChatMessage] { store.search(query, chat: chat) }
+
+    public func image(of message: ChatMessage) -> Data? { store.image(chat: message.chat, id: message.id) }
+
+    public func scheduled(chat: String? = nil) -> [ScheduledMessage] { store.scheduled(chat: chat) }
+
+    /// Nachricht für später planen; sie geht um [at] hinaus (die App muss dann laufen, sonst beim nächsten Start).
+    public func schedule(_ text: String, to chat: String, at: Int64) {
+        store.schedule(ScheduledMessage(id: UUID().uuidString.lowercased(), chat: chat, text: text, sendAt: at))
+        store.updateChatSettings(chat) { $0.draft = "" }
+        emit(.changed(chat: chat))
+    }
+
+    public func cancelScheduled(_ id: String) {
+        store.unschedule(id)
+        emit(.changed(chat: nil))
+    }
+
+    /// Fällige geplante Nachrichten jetzt senden.
+    public func sendDueScheduled() async {
+        let now = Store.now()
+        for s in store.scheduled() where s.sendAt <= now {
+            store.unschedule(s.id)
+            _ = try? await send(OutgoingMessage(text: s.text), to: s.chat)
+        }
+    }
+
+    /// Ungelesenes im Chat als gelesen markieren und dem Absender bestätigen (Lesebestätigung). Annahme: Der MVP hat keinen
+    /// Schalter für Lesebestätigungen und schickt sie immer; die App zeigt sie nur, wenn sie selbst welche sendet.
+    public func markRead(chat: String) async {
+        let ids = store.markRead(chat: chat)
+        guard !ids.isEmpty else { return }
+        emit(.changed(chat: chat))
+        guard let c = store.contact(chat), !c.blocked else { return }
+        if let id = try? seal(.readReceipt(ids: ids, at: Store.now()), to: chat, messageId: receiptTag) {
+            await engine.announce([id])
+            await refreshWanted()
+        }
+    }
+
+    public func sendTyping(to chat: String, typing: Bool) async {
+        await engine.sendTyping(to: chat, typing: typing)
+    }
+
+    // ---------------------------------------------------------------- Versiegeln
+
+    /// Inhalt an [recipient] versiegeln und als eigenen Umschlag ablegen (verschickt wird mit [MeshEngine.announce]).
+    private func seal(_ payload: Payload, to recipient: String, messageId: String?, ttlMs: Int64 = Envelope.ttlMs) throws -> String {
+        guard let key = Data(hex: recipient), key.count == 32 else { throw ProtocolError("Kein MeshUp-Schlüssel") }
+        let now = Store.now()
+        let sealed = try EnvelopeCrypto.seal(sender: identity, recipientKey: key, payload: try payload.encode(), createdAt: now, ttlMs: ttlMs)
+        // Zufälliger Start-Hop: ein Umschlag mit 0 Hops verriete sonst, wer ihn geschrieben hat (Outbox.INITIAL_HOPS).
+        let e = sealed.envelope.withHops(Int.random(in: 0..<4))
+        try store.insert(StoredEnvelope(
+            id: e.idHex, tag: e.tag.hex, ackHash: e.ackHash.hex, createdAt: e.createdAt, expiresAt: e.expiresAt, hops: e.hops,
+            data: e.encode(), recipient: recipient, messageId: messageId, storedAt: now, transmitted: false, mailbox: MailboxState.open
+        ))
+        return e.idHex
+    }
+
+    /// Eigenes Profil, falls [recipient] es in dieser Version noch nicht hat (Outbox.profileIfNeeded).
+    private func profileIfNeeded(_ recipient: String) async throws -> [String] {
+        guard var c = store.contact(recipient), c.profileSentVersion < profileVersion else { return [] }
+        let id = try seal(.profile(await profilePayload(for: recipient, intro: false)), to: recipient, messageId: nil)
+        c.profileSentVersion = profileVersion
+        store.upsert(c)
+        return [id]
+    }
+
+    /// Vorstellung nach dem Hinzufügen – immer, auch wenn das Profil schon bekannt ist (Outbox.introduce).
+    private func introduce(_ recipient: String) async throws {
+        let id = try seal(.profile(await profilePayload(for: recipient, intro: true)), to: recipient, messageId: nil)
+        if var c = store.contact(recipient) {
+            c.profileSentVersion = profileVersion
+            store.upsert(c)
+        }
+        await engine.announce([id])
+        await refreshWanted()
+    }
+
+    /// Eigene Postfächer haben sich geändert (eingerichtet, anderer Node): den Kontakten ein kleiner Hinweis (Payload.Nodes).
+    private func announceMailboxes() async {
+        let version = Store.now()
+        var ids = [String]()
+        for c in store.contacts() where !c.blocked && c.profileSentVersion > 0 {
+            let hint = NodesPayload(nodes: advertisedNodes(), version: version, mailboxes: await mailbox.hints(for: c.key))
+            if let id = try? seal(.nodes(hint), to: c.key, messageId: receiptTag) { ids.append(id) }
+        }
+        await engine.announce(ids)
+    }
+
+    /// Wer etwas Wartendes hat und nicht verbunden ist: zu ihm fragt der Node einen Tunnel an.
+    private func refreshWanted() async {
+        let linked = await engine.linkedKeys
+        await relay.setWanted(store.pendingRecipients(now: Store.now()).subtracting(linked))
+    }
+
+    // ---------------------------------------------------------------- MeshEngineDelegate
+
+    func currentHello() async -> Hello {
+        // Annahme: Der iOS-Client nennt keine Fähigkeiten (features: 0) und reicht nichts für andere weiter (relay: false).
+        // Die App behandelt ihn damit wie eine ältere Version: genau ein Umschlag an seinen Schlüssel, ohne Mehrgeräte-Hülle
+        // (DeviceEnvelopes.plan), keine Net*-Inhalte, keine signierten Gruppenstände – für Einzelchats mit Text reicht das, und
+        // nichts davon setzt ein Merkmal voraus (aus MeshEngine, IncomingHandler und Outbox gelesen, nicht an einem Gerät geprüft).
+        Hello(name: profileName, relay: false)
+    }
+
+    func peerConnected(_ key: String, hello: Hello) async -> Bool {
+        guard let c = store.contact(key) else { return true }
+        if c.blocked { return false }
+        let name = String(hello.name.prefix(Messenger.maxName))
+        if !name.isEmpty && name != c.name {
+            var u = c
+            u.name = name
+            store.upsert(u)
+            emit(.changed(chat: key))
+        }
+        return true
+    }
+
+    func peersChanged(_ keys: Set<String>) async {
+        presence = presence.filter { keys.contains($0.key) }
+        await refreshWanted()
+        emit(.connectivity(await connectionStatus()))
+    }
+
+    func envelopeSent(_ id: String) async {
+        guard let e = store.envelope(id), let messageId = e.messageId, messageId != receiptTag else { return }
+        store.raiseStatus(chat: e.recipient, ids: [messageId], to: .sent)
+        emit(.changed(chat: e.recipient))
+    }
+
+    func envelopeDelivered(_ e: StoredEnvelope) async {
+        if let messageId = e.messageId, messageId != receiptTag {
+            store.raiseStatus(chat: e.recipient, ids: [messageId], to: .delivered)
+            emit(.changed(chat: e.recipient))
+        }
+        await refreshWanted()
+    }
+
+    /// Im Postfach abgelegt = ✓ wie „an ein Gerät übergeben“.
+    private func envelopeDeposited(_ id: String) async {
+        await envelopeSent(id)
+    }
+
+    func presence(for key: String) async -> PresenceSignal? {
+        // Annahme: „Zuletzt online“ teilt der MVP nicht (lastActiveAgoMs fehlt = verborgen, wie in PresenceSignal beschrieben) –
+        // nur, ob die App gerade offen ist.
+        PresenceSignal(active: foreground)
+    }
+
+    func peerPresence(_ key: String, _ signal: PresenceSignal) async {
+        presence[key] = signal
+        if !signal.active, let ago = signal.lastActiveAgoMs, var c = store.contact(key) {
+            c.lastSeen = max(c.lastSeen, Store.now() - max(0, ago))
+            store.upsert(c)
+        }
+        emit(.changed(chat: key))
+    }
+
+    func peerTyping(_ key: String, _ signal: TypingSignal) async {
+        guard signal.groupId == nil else { return }
+        typingUntil[key] = signal.typing ? Date().addingTimeInterval(6) : nil
+        emit(.typing(chat: key, typing: signal.typing))
+    }
+
+    public func isTyping(_ key: String) -> Bool { (typingUntil[key] ?? .distantPast) > Date() }
+
+    func peerProfile(_ key: String, _ profile: LinkProfile) async {
+        guard var c = store.contact(key), !profile.name.isEmpty else { return }
+        c.name = String(profile.name.prefix(Messenger.maxName))
+        store.upsert(c)
+        emit(.changed(chat: key))
+    }
+
+    func linkProfile(for key: String) async -> LinkProfile {
+        LinkProfile(name: profileName)
+    }
+
+    func envelopeOpened(sender: String, payload: Data, arrival: EnvelopeArrival) async throws {
+        var content: Payload
+        do {
+            content = try Payload.decode(payload)
+        } catch {
+            log.warning("Unlesbarer Inhalt von \(String(sender.prefix(8)), privacy: .public): \(String(describing: error), privacy: .public)")
+            return
+        }
+        // Mehrgeräte-Hülle: der Inhalt steckt darin (verschachtelt nie).
+        if case .multiDevice(_, let inner, _) = content {
+            guard let unwrapped = try? Payload.decode(inner) else { return }
+            if case .multiDevice = unwrapped { return }
+            content = unwrapped
+        }
+        if sender == myKey { return }
+        if let c = store.contact(sender), c.blocked {
+            // Einzelnachricht: nicht quittieren – bei ihm bleibt es bei einem Haken. Alles andere still verwerfen.
+            if case .message(let m) = content, m.groupId == nil { throw EnvelopeRefused() }
+            return
+        }
+        switch content {
+        case .message(let m): await onMessage(sender, m, arrival: arrival)
+        case .readReceipt(let ids, _):
+            if store.markReadByPeer(chat: sender, ids: Array(ids.prefix(500))) { emit(.changed(chat: sender)) }
+        case .profile(let p): onProfile(sender, p)
+        case .nodes(let n): onNodes(sender, n)
+        case .lastSeen(let at):
+            if var c = store.contact(sender), at > c.lastSeen {
+                c.lastSeen = min(at, Store.now())
+                store.upsert(c)
+                emit(.changed(chat: sender))
+            }
+        case .route(let entries): await onRoute(sender, entries)
+        case .delete(let ids):
+            store.deleteMessages(chat: sender, ids: ids)
+            emit(.changed(chat: sender))
+        case .edit(let id, let text, _, _):
+            store.editMessage(chat: sender, id: id, text: String(text.prefix(Messenger.maxText)))
+            emit(.changed(chat: sender))
+        case .reaction(let messageId, let emoji, let groupId, let at):
+            guard groupId == nil else { return }
+            if store.setReaction(chat: sender, messageId: messageId, from: sender, emoji: String(emoji.prefix(32)), at: at) { emit(.changed(chat: sender)) }
+        case .vote(let pollId, let choices, let groupId, let at):
+            guard groupId == nil else { return }
+            if store.setVote(chat: sender, pollId: pollId, voter: sender, choices: choices, at: at) { emit(.changed(chat: sender)) }
+        case .pollClose(let pollId, let groupId, _, let votes):
+            // Nur der Ersteller beendet: im Einzelchat eine Umfrage des Absenders.
+            guard groupId == nil, let poll = store.message(pollId, chat: sender), !poll.outgoing, poll.poll != nil else { return }
+            var final = [String: ChatMessage.Vote]()
+            for v in votes where v.voter.count == 32 { final[v.voter.hex] = .init(choices: v.choices, at: v.at) }
+            store.closePoll(chat: sender, pollId: pollId, votes: final)
+            emit(.changed(chat: sender))
+        case .timer(let groupId, let disappearingMs, let at):
+            guard groupId == nil else { return }
+            applyTimer(chat: sender, ms: disappearingMs, at: at, byMe: false)
+        case .pin(let messageId, let durationMs, let groupId, _):
+            guard groupId == nil else { return }
+            store.setPinned(chat: sender, id: messageId, until: durationMs > 0 ? Store.now() + durationMs : 0)
+            emit(.changed(chat: sender))
+        case .addLinkPreview(let id, let link):
+            guard link.url.hasPrefix("https://") || link.url.hasPrefix("http://") else { return }
+            store.addLinkPreview(chat: sender, id: id, link: link)
+            emit(.changed(chat: sender))
+        case .multiDevice, .unknown:
+            // Wie ältere Versionen der App: unbekannte Inhalte still verwerfen – der Umschlag wird trotzdem quittiert.
+            break
+        }
+    }
+
+    private func onMessage(_ sender: String, _ m: MessagePayload, arrival: EnvelopeArrival) async {
+        guard m.id.range(of: Messenger.messageId, options: .regularExpression) != nil else { return }
+        // Gruppen kennt der MVP nicht. Annahme: Gruppennachrichten kommen nur, wenn man Mitglied ist – das geht hier nicht;
+        // käme doch eine, wird sie verworfen und (wie unbekannte Inhalte in der App) trotzdem quittiert.
+        guard m.groupId == nil else { return }
+        let contact = ensureContact(sender)
+        let now = Store.now()
+        let kind: MessageKind
+        // Foto, Sprachnachricht & Co. zeigt der MVP als Hinweis – eine Bildunterschrift bleibt als Text dabei.
+        let text = String((m.text ?? "").prefix(Messenger.maxText))
+        kind = m.unsupported.isEmpty ? .text : .unsupported
+        let read = openChat == sender && foreground
+        let inserted = store.insert(ChatMessage(
+            id: m.id, chat: sender, outgoing: false, kind: kind, text: text, sentAt: m.sentAt, receivedAt: now, status: .delivered,
+            read: read, replyTo: m.replyTo, expiresAt: m.expiresInMs > 0 ? now + m.expiresInMs : 0, edited: false, deleted: false
+        ))
+        guard inserted else { return }
+        let link = m.link.flatMap { $0.url.hasPrefix("https://") || $0.url.hasPrefix("http://") ? $0 : nil }
+        let poll = m.poll.flatMap { p in (m.text ?? "").isEmpty || p.options.count < 2 ? nil : PollInfo(options: Array(p.options.prefix(12)), multiple: p.multiple, endsAt: p.endsAt) }
+        if poll != nil || link != nil || m.thread != nil || m.forwarded {
+            store.setExtras(chat: sender, id: m.id, poll: poll, link: link, thread: m.thread, forwarded: m.forwarded)
+        }
+        // Foto: höchstens so groß wie ein Umschlag es zulässt (die App schickt bis 400 KiB).
+        if let image = m.image, image.count <= Envelope.maxSize {
+            store.setImage(chat: sender, id: m.id, data: image, width: m.imageWidth, height: m.imageHeight)
+        }
+        emit(.changed(chat: sender))
+        if !read && !store.chatSettings(sender).muted {
+            let preview = m.poll != nil ? "📊 " + text : (m.image != nil ? "📷 " + text : text)
+            emit(.incoming(chat: sender, messageId: m.id, sender: contact.displayName, preview: preview))
+        }
+        // Weitergereicht bzw. aus dem Postfach angekommen: dem Absender den Weg melden (mit Quittung, wenn aus dem Postfach).
+        if contact.saved && (!arrival.fromSender || arrival.mailbox) { reportRoute(sender, arrival) }
+        if read, let id = try? seal(.readReceipt(ids: [m.id], at: now), to: sender, messageId: receiptTag) {
+            await engine.announce([id])
+        }
+    }
+
+    private func onProfile(_ sender: String, _ p: ProfilePayload) {
+        let existed = store.contact(sender) != nil
+        var c = ensureContact(sender, name: p.name)
+        if p.version > c.profileVersion || c.name.isEmpty {
+            c.name = String(p.name.prefix(Messenger.maxName))
+            c.profileVersion = p.version
+        }
+        if let nodes = p.nodes { c.nodes = NodeAddress.clean(nodes, allowLocal: configuration.allowLocalNodes) }
+        if let hints = p.mailboxes { c.mailboxes = cleanHints(hints) }
+        store.upsert(c)
+        if p.intro && !c.saved && (!existed || store.messages(chat: sender, limit: 1).isEmpty) {
+            // Kontaktanfrage: Chat mit Hinweis anlegen (mit „Hinzufügen/Blockieren“).
+            let now = Store.now()
+            store.insert(ChatMessage(id: "intro-\(now)", chat: sender, outgoing: false, kind: .system, text: "intro", sentAt: now, receivedAt: now,
+                                     status: .delivered, read: false, replyTo: nil, expiresAt: 0, edited: false, deleted: false))
+        }
+        emit(.changed(chat: sender))
+        Task { await self.contactsChanged() }
+    }
+
+    private func onNodes(_ sender: String, _ n: NodesPayload) {
+        guard var c = store.contact(sender) else { return }
+        c.nodes = NodeAddress.clean(n.nodes, allowLocal: configuration.allowLocalNodes)
+        if let hints = n.mailboxes { c.mailboxes = cleanHints(hints) }
+        store.upsert(c)
+    }
+
+    /// Gültige Postfach-Hinweise: Node vereinheitlicht, Kennung, Label und Token je 16 Byte; je Node einer, höchstens drei.
+    private func cleanHints(_ hints: [MailboxHint]) -> [MailboxHint] {
+        var out = [MailboxHint]()
+        for h in hints where h.id.count == 16 && h.label.count == 16 && h.token.count == 16 {
+            guard let node = NodeAddress.normalize(h.node, allowLocal: configuration.allowLocalNodes), !out.contains(where: { $0.node == node }) else { continue }
+            out.append(MailboxHint(node: node, id: h.id, label: h.label, token: h.token))
+            if out.count == NodeAddress.maxPerPeer { break }
+        }
+        return out
+    }
+
+    /// Zustellweg vom Empfänger: Aus dem Postfach Abgeholtes bringt sein Quittungsgeheimnis mit – an die Engine wie DONE.
+    private func onRoute(_ sender: String, _ entries: [RouteInfo]) async {
+        var acks = [(String, Data)]()
+        for e in entries.prefix(200) where e.via == RouteInfo.Via.mailbox && e.envelope.count == 16 {
+            guard let ack = e.ack, ack.count == 32, let stored = store.envelope(e.envelope.hex), stored.recipient == sender else { continue }
+            acks.append((e.envelope.hex, ack))
+        }
+        if !acks.isEmpty { await engine.confirmAcks(acks) }
+    }
+
+    /// Zustellweg-Meldungen an Absender, gesammelt je Absender (RouteReports): Bringt der Node mehrere auf einmal, geht nur
+    /// eine Meldung zurück.
+    private func reportRoute(_ sender: String, _ arrival: EnvelopeArrival) {
+        guard let id = Data(hex: arrival.envelopeId) else { return }
+        let info = arrival.mailbox
+            ? RouteInfo(envelope: id, via: RouteInfo.Via.mailbox, hops: arrival.hops, ack: arrival.ack)
+            : RouteInfo(envelope: id, via: arrival.via.deliveryPath, hops: arrival.hops)
+        let first = pendingRoutes[sender] == nil
+        pendingRoutes[sender, default: []].append(info)
+        guard first else { return }
+        Task {
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            await self.flushRoutes(sender)
+        }
+    }
+
+    private func flushRoutes(_ sender: String) async {
+        guard let entries = pendingRoutes.removeValue(forKey: sender), !entries.isEmpty else { return }
+        if let id = try? seal(.route(Array(entries.prefix(200))), to: sender, messageId: receiptTag, ttlMs: Messenger.routeTtlMs) {
+            await engine.announce([id])
+            await refreshWanted()
+        }
+    }
+
+    // ---------------------------------------------------------------- Postfach und Aufräumen
+
+    private func nodesChanged(_ nodes: [String: NodeInfo]) async {
+        // Eine Push-Adresse gibt es erst mit einem Node, der APNs anbietet – nachholen, sobald er verbunden ist.
+        if let token = store.setting("apns.token").flatMap({ Data(hex: $0) }), pushEndpoint == nil, nodes.values.contains(where: { !$0.apnsHosts.isEmpty }) {
+            await setPushToken(token)
+        }
+        await mailbox.setPush(pushEndpoint)
+        await mailbox.nodesChanged(nodes)
+        await refreshWanted()
+        emit(.connectivity(await connectionStatus()))
+    }
+
+    private func mailboxNews(_ node: String) async {
+        await mailbox.fetch(node)
+    }
+
+    /// Nach einem Weckruf bzw. beim Öffnen: eigenes Postfach auf allen verbundenen Nodes leeren.
+    public func fetchMailboxes() async {
+        for (node, info) in await relay.connectedNodes where info.hasMailbox { await mailbox.fetch(node) }
+    }
+
+    /// Nodes, auf denen das eigene Postfach eingerichtet ist (Kontakte bekommen dafür Hinweise).
+    public func ownMailboxes() async -> [String] { await mailbox.openedNodes }
+
+    /// Jetzt ablegen, was wartet (sonst alle paar Sekunden von selbst).
+    @discardableResult
+    public func depositNow(beforeSleep: Bool = false) async -> Int {
+        await mailbox.deposit(beforeSleep: beforeSleep)
+    }
+
+    private func cleanup() async {
+        let now = Store.now()
+        for e in store.removeExpiredEnvelopes(now: now) {
+            if let m = e.messageId, m != receiptTag { store.raiseStatus(chat: e.recipient, ids: [m], to: .failed) }
+        }
+        store.deleteExpiredMessages(now: now)
+        typingUntil = typingUntil.filter { $0.value > Date() }
+    }
+
+    private func emit(_ e: MessengerEvent) {
+        eventSink.yield(e)
+    }
+}
+
+extension String {
+    var nilIfEmpty: String? { isEmpty ? nil : self }
+}
+
+/// Was der Nutzer abschickt (Phase 1): Text samt Antwort, Thread, Weitergeleitet, Linkvorschau oder Umfrage.
+public struct OutgoingMessage: Sendable {
+    public var text: String
+    public var replyTo: String?
+    public var thread: String?
+    public var forwarded = false
+    public var link: LinkPreview?
+    public var poll: PollInfo?
+    /// Foto als JPEG (die App: längste Seite höchstens 1600 px, höchstens 350 KiB) mit seinen Maßen.
+    public var image: Data?
+    public var imageWidth = 0
+    public var imageHeight = 0
+
+    public init(text: String, replyTo: String? = nil, thread: String? = nil, link: LinkPreview? = nil, poll: PollInfo? = nil) {
+        self.text = text
+        self.replyTo = replyTo
+        self.thread = thread
+        self.link = link
+        self.poll = poll
+    }
+}

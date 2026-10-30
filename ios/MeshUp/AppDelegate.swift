@@ -1,0 +1,72 @@
+import BackgroundTasks
+import MeshUpCore
+import UIKit
+import UserNotifications
+
+/// Push (APNs-Token → Push-Adresse über den Mesh-Node), Benachrichtigungen mit Direktantwort und der Hintergrundabruf des
+/// Postfachs (BGAppRefreshTask). iOS weckt die App nicht dauerhaft: Neues holt sie beim Öffnen, wenn das System den
+/// Hintergrundabruf erlaubt, und – mit APNs am eigenen Node – nach einem Weckruf, sobald man die Benachrichtigung antippt.
+final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    nonisolated static let refreshTask = "eu.threedns.meshup.ios.refresh"
+    nonisolated static let messageCategory = "message"
+    nonisolated static let replyAction = "reply"
+
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        let center = UNUserNotificationCenter.current()
+        center.delegate = self
+        let reply = UNTextInputNotificationAction(identifier: AppDelegate.replyAction, title: String(localized: "Antworten"), options: [],
+                                                  textInputButtonTitle: String(localized: "Senden"), textInputPlaceholder: String(localized: "Nachricht"))
+        center.setNotificationCategories([UNNotificationCategory(identifier: AppDelegate.messageCategory, actions: [reply], intentIdentifiers: [], options: [])])
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: AppDelegate.refreshTask, using: nil) { task in
+            AppDelegate.schedule()
+            let work = Task { @MainActor in
+                await AppModel.shared.backgroundRefresh()
+                task.setTaskCompleted(success: true)
+            }
+            task.expirationHandler = { work.cancel() }
+        }
+        return true
+    }
+
+    /// Nächsten Hintergrundabruf anmelden (frühestens in 15 Minuten – wann genau, entscheidet iOS).
+    static func schedule() {
+        let request = BGAppRefreshTaskRequest(identifier: refreshTask)
+        request.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
+        try? BGTaskScheduler.shared.submit(request)
+    }
+
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        Task { @MainActor in await AppModel.shared.setPushToken(deviceToken) }
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        // Ohne Apple-Team bzw. im Simulator ohne Push: kein Token – die App holt dann beim Öffnen ab.
+        Task { @MainActor in await AppModel.shared.setPushToken(nil) }
+    }
+
+    /// Im Vordergrund: Weckrufe des Nodes nicht zeigen (die App ist ja verbunden), Nachrichten aus anderen Chats als Banner.
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                            withCompletionHandler completionHandler: @escaping @Sendable (UNNotificationPresentationOptions) -> Void) {
+        if notification.request.content.userInfo["t"] as? String == "wake" {
+            Task { @MainActor in await AppModel.shared.fetchNow() }
+            completionHandler([])
+        } else {
+            completionHandler([.banner, .sound, .list])
+        }
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                            withCompletionHandler completionHandler: @escaping @Sendable () -> Void) {
+        let chat = response.notification.request.content.userInfo["chat"] as? String
+        let reply = response.actionIdentifier == AppDelegate.replyAction ? (response as? UNTextInputNotificationResponse)?.userText : nil
+        Task { @MainActor in
+            if let chat, let reply {
+                await AppModel.shared.reply(reply, to: chat)
+            } else {
+                await AppModel.shared.fetchNow()
+                if let chat { AppModel.shared.pendingChat = chat }
+            }
+            completionHandler()
+        }
+    }
+}

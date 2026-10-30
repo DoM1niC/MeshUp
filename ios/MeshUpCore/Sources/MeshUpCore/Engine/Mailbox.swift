@@ -1,0 +1,260 @@
+import Foundation
+import os
+
+/// Zeiten des Postfachs (MailboxRules in der App); in Tests kürzer.
+public struct MailboxPolicy: Sendable {
+    /// Inhalte erst ablegen, wenn der Empfänger so lange nicht verbunden war (ein geweckter meldet sich meist binnen Sekunden).
+    public var contentDelay: TimeInterval = 60
+    /// Bestätigungen und Hinweise erst nach so langer Zeit.
+    public var receiptDelay: TimeInterval = 180
+    /// So oft nachsehen, was abzulegen ist.
+    public var courierInterval: TimeInterval = 15
+
+    public init(contentDelay: TimeInterval = 60, receiptDelay: TimeInterval = 180, courierInterval: TimeInterval = 15) {
+        self.contentDelay = contentDelay
+        self.receiptDelay = receiptDelay
+        self.courierInterval = courierInterval
+    }
+}
+
+/// Postfach auf dem Mesh-Node (mesh/Mailbox.kt, relay/src/mailbox.js): Was der Absender nicht zustellen kann, legt er im
+/// Postfach des Nodes ab, an dem der Empfänger hängt; der Empfänger holt beim nächsten Verbinden ab, bestätigt, und der Node
+/// löscht sofort. Danach laufen Quittung (über den Zustellweg) und Lesebestätigungen wie gewohnt.
+///
+/// Eigenes Postfach: auf jedem eigenen Node, der es anbietet („mbox“), bei jedem Verbinden eingerichtet (mbox-open) – mit
+/// Kennung und Schlüssel aus einem Geheimnis dieses Geräts ([MailboxKeys]) und den Labels blockierter Kontakte, ohne Push-Adresse
+/// (iOS hat keine, die der Node wecken könnte). Kontakte bekommen Kennung, Label und Ablage-Token nur für sie im Profil bzw. im
+/// Node-Hinweis ([hints]).
+actor Mailbox {
+    struct Opened: Codable, Equatable {
+        var nodeKey: String
+        var id: String
+    }
+
+    private let master: Data
+    private let relay: RelayTransport
+    private let engine: MeshEngine
+    private let store: Store
+    private let policy: MailboxPolicy
+    private let allowLocalNodes: Bool
+    private let log = Logger(subsystem: "eu.threedns.meshup.ios", category: "Mailbox")
+
+    /// Eingerichtete eigene Postfächer je Node (Schreibweise wie in den Hinweisen) – auch ohne Verbindung (für Profile).
+    private var opened: [String: Opened]
+    /// Je Node: womit er in dieser Verbindung schon eingerichtet ist (Kennung, Sperren) – nicht doppelt.
+    private var openedWith = [String: String]()
+    private var fetching = Set<String>()
+    private var retryAt = [String: Date]()
+    private var pausedUntil = [String: Date]()
+    private var courier: Task<Void, Never>?
+
+    /// Umschlag liegt im Postfach (✓).
+    private var onDeposited: (@Sendable (String) async -> Void)?
+    /// Eigene Postfächer haben sich geändert – Kontakte bekommen einen neuen Hinweis.
+    private var onHintsChanged: (@Sendable () async -> Void)?
+    /// Konten blockierter Kontakte (ihre Labels gehen beim Einrichten als gesperrt mit).
+    private var blocked = Set<String>()
+    /// Eigene Push-Adresse (APNs über den Node) – nur an Nodes, die dorthin wecken dürfen.
+    private var push: String?
+
+    func setPush(_ endpoint: String?) async {
+        guard endpoint != push else { return }
+        push = endpoint
+        openedWith.removeAll()
+        await nodesChanged(await relay.connectedNodes)
+    }
+
+    private static let openedSetting = "mailbox.opened"
+
+    init(master: Data, relay: RelayTransport, engine: MeshEngine, store: Store, policy: MailboxPolicy, allowLocalNodes: Bool) {
+        self.master = master
+        self.relay = relay
+        self.engine = engine
+        self.store = store
+        self.policy = policy
+        self.allowLocalNodes = allowLocalNodes
+        opened = store.setting(Mailbox.openedSetting).flatMap { try? JSONDecoder().decode([String: Opened].self, from: Data($0.utf8)) } ?? [:]
+    }
+
+    func setCallbacks(deposited: @escaping @Sendable (String) async -> Void, hintsChanged: @escaping @Sendable () async -> Void) {
+        onDeposited = deposited
+        onHintsChanged = hintsChanged
+    }
+
+    func start() {
+        courier?.cancel()
+        let interval = policy.courierInterval
+        courier = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
+                _ = await self?.deposit(beforeSleep: false)
+            }
+        }
+    }
+
+    func stop() {
+        courier?.cancel()
+        courier = nil
+        openedWith.removeAll()
+    }
+
+    /// Nodes, auf denen das eigene Postfach eingerichtet ist.
+    var openedNodes: [String] { opened.keys.sorted() }
+
+    func setBlocked(_ keys: Set<String>) async {
+        guard keys != blocked else { return }
+        blocked = keys
+        // Mit den neuen Sperren neu einrichten.
+        openedWith.removeAll()
+        await nodesChanged(await relay.connectedNodes)
+    }
+
+    // ---------------------------------------------------------------- eigenes Postfach
+
+    /// Verbundene eigene Nodes haben sich geändert: dort einrichten bzw. erneuern und Wartendes abholen.
+    func nodesChanged(_ nodes: [String: NodeInfo]) async {
+        for node in openedWith.keys where nodes[node] == nil { openedWith[node] = nil }
+        for (node, info) in nodes where info.hasMailbox && info.nodeKey.count == 32 {
+            let id = MailboxKeys.boxId(master: master, nodeKey: info.nodeKey)
+            let key = MailboxKeys.boxKey(master: master, nodeKey: info.nodeKey)
+            let revoked = blocked.compactMap { Data(hex: $0) }.map { MailboxKeys.label(master: master, nodeKey: info.nodeKey, contact: $0).hex }.sorted()
+            let wakePush = push.flatMap { p in Mailbox.pushAllowed(p, hosts: info.wakeHosts) ? p : nil }
+            let signature = id.hex + revoked.joined() + (wakePush ?? "")
+            if openedWith[node] == signature { continue }
+            // Mit Push-Adresse (APNs über den Node, relay/src/apns.js) weckt der Node uns nach einer Ablage; ohne – kein APNs am
+            // Node – antwortet er Absendern wake: false, und abgeholt wird beim nächsten Öffnen der App.
+            var open: [String: Any] = ["t": "mbox-open", "id": id.hex, "key": key.hex, "revoked": revoked]
+            if let wakePush { open["push"] = wakePush }
+            guard let reply = await relay.mailboxCall(node, RelayMessage(open), last: "mbox-opened")?.last else { continue }
+            openedWith[node] = signature
+            guard reply.bool("ok") == true else {
+                log.warning("Postfach auf \(node, privacy: .public) nicht eingerichtet: \(reply.string("error") ?? "?", privacy: .public)")
+                if opened[node] != nil { save(opened.filter { $0.key != node }) }
+                continue
+            }
+            let box = Opened(nodeKey: info.nodeKey.hex, id: id.hex)
+            if opened[node] != box {
+                log.info("Postfach auf \(node, privacy: .public) eingerichtet")
+                var next = opened
+                next[node] = box
+                save(next)
+                await onHintsChanged?()
+            }
+            if (reply.int("count") ?? 0) > 0 { await fetch(node) }
+        }
+    }
+
+    /// Darf der Node an diese Push-Adresse wecken? (MailboxRules.pushAllowed in der App)
+    static func pushAllowed(_ push: String, hosts: Set<String>) -> Bool {
+        guard !hosts.isEmpty, let url = URL(string: push), url.scheme == "https", var host = url.host?.lowercased() else { return false }
+        while host.hasSuffix(".") { host.removeLast() }
+        return hosts.contains(url.port.map { "\(host):\($0)" } ?? host)
+    }
+
+    private func save(_ boxes: [String: Opened]) {
+        opened = boxes
+        store.setSetting(Mailbox.openedSetting, (try? JSONEncoder().encode(boxes)).map { String(decoding: $0, as: UTF8.self) })
+    }
+
+    /// Eigenes Postfach auf [node] leeren: abholen, an die Engine geben und bestätigen – was gerade nicht angenommen wird,
+    /// bleibt liegen. In Runden (der Node liefert höchstens einige Umschläge je Runde), weiter ab dem letzten.
+    func fetch(_ node: String) async {
+        guard !fetching.contains(node) else { return }
+        fetching.insert(node)
+        defer { fetching.remove(node) }
+        var after: (String, Int64)?
+        var total = 0
+        for _ in 0..<50 {
+            var message: [String: Any] = ["t": "mbox-fetch"]
+            if let (id, at) = after {
+                message["after"] = id
+                message["afterAt"] = at
+            }
+            guard let replies = await relay.mailboxCall(node, RelayMessage(message), last: "mbox-fetched"), let done = replies.last else { break }
+            let items = replies.filter { $0.type == "mbox-item" }
+            var ack = [String]()
+            for item in items {
+                guard let id = item.string("id"), let env = item.string("env").flatMap({ Data(base64Encoded: $0) }) else { continue }
+                if await engine.receiveFromMailbox(env) != .held { ack.append(id) }
+            }
+            if !ack.isEmpty {
+                _ = await relay.mailboxCall(node, RelayMessage(["t": "mbox-ack", "ids": ack]), last: "mbox-acked")
+                total += ack.count
+            }
+            if done.bool("busy") == true {
+                try? await Task.sleep(nanoseconds: UInt64(min(max(done.int("retryAfter") ?? 2, 1), 30)) * 1_000_000_000)
+                continue
+            }
+            guard done.bool("more") == true, let last = items.last, let id = last.string("id") else { break }
+            after = (id, last.int64("at") ?? 0)
+        }
+        if total > 0 { log.info("\(total) Umschläge aus dem Postfach auf \(node, privacy: .public) abgeholt") }
+    }
+
+    /// Hinweise auf die eigenen Postfächer für Kontakt [contact]: Kennung und ein Ablage-Token nur für ihn. Nie an Blockierte.
+    func hints(for contact: String) -> [MailboxHint] {
+        guard let key = Data(hex: contact), key.count == 32, !blocked.contains(contact) else { return [] }
+        return opened.sorted { $0.key < $1.key }.compactMap { node, box in
+            guard let nodeKey = Data(hex: box.nodeKey), NodeAddress.normalize(node, allowLocal: allowLocalNodes) != nil else { return nil }
+            return MailboxKeys.hint(master: master, node: node, nodeKey: nodeKey, contact: key)
+        }
+    }
+
+    // ---------------------------------------------------------------- bei anderen ablegen
+
+    /// Eigene Umschläge an Kontakte, die eine Weile nicht verbunden waren, in deren Postfach an einem verbundenen Node ablegen
+    /// ([beforeSleep]: alles, was wartet – die App geht gleich in den Hintergrund). Jeder Umschlag höchstens einmal; liefert
+    /// die Anzahl.
+    @discardableResult
+    func deposit(beforeSleep: Bool) async -> Int {
+        let nodes = await relay.connectedNodes.filter { $0.value.hasMailbox }
+        guard !nodes.isEmpty else { return 0 }
+        let now = Date()
+        let linked = await engine.linkedKeys
+        var stored = 0
+        for recipient in store.pendingRecipients(now: Store.now()) where !linked.contains(recipient) {
+            guard let contact = store.contact(recipient), !contact.blocked else { continue }
+            let usable = Set(nodes.keys.filter { (pausedUntil[$0] ?? .distantPast) <= now })
+            guard let hint = contact.mailboxes.first(where: { usable.contains($0.node) }), let info = nodes[hint.node] else { continue }
+            for e in store.mailboxCandidates(recipient: recipient, now: Store.now()) {
+                if (retryAt[e.id] ?? .distantPast) > now { continue }
+                let delay = e.messageId == receiptTag ? policy.receiptDelay : policy.contentDelay
+                let age = now.timeIntervalSince1970 - Double(e.storedAt) / 1000
+                guard beforeSleep || age >= delay else { continue }
+                if await engine.hasLink(recipient) { break }
+                if info.mailboxMax > 0 && e.data.count > info.mailboxMax {
+                    retryAt[e.id] = .distantFuture
+                    continue
+                }
+                let message = RelayMessage([
+                    "t": "mbox-put", "id": hint.id.hex, "label": hint.label.hex, "token": hint.token.hex,
+                    "env": e.data.base64EncodedString(), "wake": e.messageId != receiptTag,
+                ])
+                let reply = await relay.mailboxCall(hint.node, message, last: "mbox-stored")?.last
+                switch reply?.string("status") {
+                case "stored", "duplicate":
+                    store.setMailbox(e.id, reply?.bool("wake") == true ? MailboxState.deposited : MailboxState.depositedSelfWake)
+                    retryAt[e.id] = nil
+                    stored += 1
+                    await onDeposited?(e.id)
+                case "gone", "denied":
+                    // Dieses Postfach gilt nicht mehr – vergessen, bis das Gegenüber ein neues nennt.
+                    log.info("Ein Postfach auf \(hint.node, privacy: .public) gilt nicht mehr")
+                    var c = contact
+                    c.mailboxes.removeAll { $0.node == hint.node }
+                    store.upsert(c)
+                case "too-large", "invalid":
+                    retryAt[e.id] = .distantFuture
+                case "limited":
+                    pausedUntil[hint.node] = now.addingTimeInterval(TimeInterval(min(max(reply?.int("retryAfter") ?? 60, 1), 3600)))
+                case nil:
+                    pausedUntil[hint.node] = now.addingTimeInterval(60)
+                default:
+                    retryAt[e.id] = now.addingTimeInterval(30 * 60)
+                }
+            }
+        }
+        if stored > 0 { log.info("\(stored) Umschläge im Postfach abgelegt\(beforeSleep ? " (vor dem Einschlafen)" : "", privacy: .public)") }
+        return stored
+    }
+}

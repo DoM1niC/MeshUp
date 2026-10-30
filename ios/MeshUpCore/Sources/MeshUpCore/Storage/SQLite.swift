@@ -1,0 +1,136 @@
+import Foundation
+import SQLite3
+
+/// Schlanker Zugriff auf SQLite (im System enthalten) – genug für Kontakte, Nachrichten und Umschläge. Thread-sicher über eine
+/// Sperre; Anweisungen werden je Aufruf vorbereitet (die Mengen im MVP sind klein).
+final class SQLiteDatabase: @unchecked Sendable {
+    enum Value: Equatable {
+        case int(Int64)
+        case text(String)
+        case blob(Data)
+        case null
+    }
+
+    struct Row {
+        fileprivate let values: [String: Value]
+
+        func int(_ name: String) -> Int64 {
+            if case .int(let v) = values[name] { return v }
+            return 0
+        }
+
+        func bool(_ name: String) -> Bool { int(name) != 0 }
+
+        func text(_ name: String) -> String? {
+            if case .text(let v) = values[name] { return v }
+            return nil
+        }
+
+        func blob(_ name: String) -> Data? {
+            switch values[name] {
+            case .blob(let v): return v
+            case .text(let v): return Data(v.utf8)
+            default: return nil
+            }
+        }
+    }
+
+    struct SQLiteError: Error, CustomStringConvertible {
+        let description: String
+    }
+
+    private var db: OpaquePointer?
+    private let lock = NSRecursiveLock()
+    private static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+
+    /// [path] = nil: nur im Speicher (Tests).
+    init(path: String?) throws {
+        let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX
+        guard sqlite3_open_v2(path ?? ":memory:", &db, flags, nil) == SQLITE_OK else {
+            let message = db.map { String(cString: sqlite3_errmsg($0)) } ?? "unbekannt"
+            sqlite3_close(db)
+            throw SQLiteError(description: "Datenbank lässt sich nicht öffnen: \(message)")
+        }
+        try execute("PRAGMA journal_mode = WAL")
+        try execute("PRAGMA foreign_keys = ON")
+    }
+
+    deinit {
+        sqlite3_close(db)
+    }
+
+    func execute(_ sql: String, _ params: [Value] = []) throws {
+        _ = try run(sql, params)
+    }
+
+    func query(_ sql: String, _ params: [Value] = []) throws -> [Row] {
+        try run(sql, params)
+    }
+
+    /// Anzahl der zuletzt geänderten Zeilen (nach INSERT OR IGNORE: 0 = gab es schon).
+    var changes: Int {
+        lock.withLock { Int(sqlite3_changes(db)) }
+    }
+
+    /// Mehrere Anweisungen in einer Transaktion.
+    func transaction<T>(_ body: () throws -> T) throws -> T {
+        try lock.withLock {
+            try execute("BEGIN IMMEDIATE")
+            do {
+                let result = try body()
+                try execute("COMMIT")
+                return result
+            } catch {
+                try? execute("ROLLBACK")
+                throw error
+            }
+        }
+    }
+
+    private func run(_ sql: String, _ params: [Value]) throws -> [Row] {
+        try lock.withLock {
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw error(sql) }
+            defer { sqlite3_finalize(stmt) }
+            for (i, p) in params.enumerated() {
+                let index = Int32(i + 1)
+                switch p {
+                case .int(let v): sqlite3_bind_int64(stmt, index, v)
+                case .text(let v): sqlite3_bind_text(stmt, index, v, -1, SQLiteDatabase.transient)
+                case .blob(let v):
+                    _ = v.withUnsafeBytes { sqlite3_bind_blob(stmt, index, $0.baseAddress, Int32(v.count), SQLiteDatabase.transient) }
+                case .null: sqlite3_bind_null(stmt, index)
+                }
+            }
+            var rows = [Row]()
+            while true {
+                let rc = sqlite3_step(stmt)
+                if rc == SQLITE_DONE { break }
+                guard rc == SQLITE_ROW else { throw error(sql) }
+                var values = [String: Value]()
+                for c in 0..<sqlite3_column_count(stmt) {
+                    let name = String(cString: sqlite3_column_name(stmt, c))
+                    switch sqlite3_column_type(stmt, c) {
+                    case SQLITE_INTEGER: values[name] = .int(sqlite3_column_int64(stmt, c))
+                    case SQLITE_TEXT: values[name] = .text(String(cString: sqlite3_column_text(stmt, c)))
+                    case SQLITE_BLOB:
+                        let n = Int(sqlite3_column_bytes(stmt, c))
+                        values[name] = .blob(n == 0 ? Data() : Data(bytes: sqlite3_column_blob(stmt, c), count: n))
+                    default: values[name] = .null
+                    }
+                }
+                rows.append(Row(values: values))
+            }
+            return rows
+        }
+    }
+
+    private func error(_ sql: String) -> SQLiteError {
+        SQLiteError(description: "\(String(cString: sqlite3_errmsg(db))) – \(sql.prefix(80))")
+    }
+}
+
+extension SQLiteDatabase.Value {
+    static func bool(_ v: Bool) -> Self { .int(v ? 1 : 0) }
+    static func optionalText(_ v: String?) -> Self { v.map { .text($0) } ?? .null }
+}

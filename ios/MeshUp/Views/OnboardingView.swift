@@ -1,0 +1,62 @@
+import SwiftUI
+
+/// Erster Start: Profilname wählen – daraus entsteht die eigene Identität (X25519, im Schlüsselbund).
+struct OnboardingView: View {
+    @Environment(AppModel.self) private var model
+    @State private var name = ""
+    @State private var busy = false
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(spacing: 24) {
+            Spacer()
+            Image(systemName: "bubble.left.and.text.bubble.right.fill")
+                .font(.system(size: 64))
+                .foregroundStyle(.tint)
+            VStack(spacing: 8) {
+                Text("Willkommen bei MeshUp")
+                    .font(.largeTitle.bold())
+                    .multilineTextAlignment(.center)
+                Text("Direkt von Gerät zu Gerät, Ende-zu-Ende-verschlüsselt, ganz ohne Server und ohne Telefonnummer.")
+                    .font(.body)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Wie sollen dich deine Kontakte sehen?")
+                    .font(.headline)
+                TextField("Dein Name", text: $name)
+                    .textContentType(.name)
+                    .submitLabel(.done)
+                    .focused($focused)
+                    .accessibilityIdentifier("onboarding.name")
+                    .padding(12)
+                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
+                    .onSubmit(start)
+                Text("Der Name steht in deiner Kontaktkarte. Deine Identität ist ein Schlüssel, der nur auf diesem Gerät liegt.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button(action: start) {
+                Group {
+                    if busy { ProgressView() } else { Text("Los geht's") }
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 6)
+            }
+            .buttonStyle(.borderedProminent)
+            .accessibilityIdentifier("onboarding.start")
+            .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || busy)
+        }
+        .padding(24)
+        .onAppear { focused = true }
+    }
+
+    private func start() {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !busy else { return }
+        busy = true
+        Task { await model.createIdentity(name: trimmed) }
+    }
+}

@@ -1,0 +1,76 @@
+import MeshUpCore
+import SwiftUI
+
+/// Einstellungen: Profilname, eigene Mesh-Nodes, Verbindungsstand und der eigene Schlüssel.
+struct SettingsView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var nodesText = ""
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Profil") {
+                    TextField("Dein Name", text: $name)
+                        .onSubmit { Task { await model.rename(name) } }
+                }
+                Section {
+                    TextField("host:port", text: $nodesText, axis: .vertical)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .font(.system(.body, design: .monospaced))
+                    Button("Übernehmen") {
+                        let list = nodesText.split(whereSeparator: { $0 == "," || $0.isNewline }).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+                        Task { await model.setNodes(list) }
+                    }
+                } header: {
+                    Text("Mesh-Nodes")
+                } footer: {
+                    Text("Über den Mesh-Node erreichst du Kontakte unterwegs; er vermittelt nur verschlüsselte Tunnel und bewahrt Nachrichten an gerade nicht erreichbare Geräte im Postfach auf. Ein Eintrag je Zeile.")
+                }
+                Section {
+                    Toggle("App-Sperre", isOn: Binding(get: { model.lockSetting }, set: { model.appLock = $0 }))
+                } footer: {
+                    Text("Beim Öffnen Face ID, Touch ID bzw. den Gerätecode verlangen.")
+                }
+                Section("Verbindung") {
+                    LabeledContent("Mesh-Node", value: model.status.nodes.isEmpty ? String(localized: "nicht verbunden") : model.status.nodes.joined(separator: ", "))
+                    LabeledContent("Postfach", value: model.status.mailboxNodes.isEmpty ? String(localized: "nicht eingerichtet") : String(localized: "eingerichtet"))
+                    LabeledContent("Direkt verbunden", value: "\(model.status.linked.count)")
+                }
+                Section {
+                    Text(model.myKey.chunked(8).joined(separator: " "))
+                        .font(.system(.footnote, design: .monospaced))
+                        .textSelection(.enabled)
+                        .accessibilityIdentifier("settings.key")
+                } header: {
+                    Text("Dein Schlüssel")
+                } footer: {
+                    Text("Deine Identität. Der private Teil bleibt im Schlüsselbund dieses Geräts.")
+                }
+                Section {
+                    LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "–")
+                } footer: {
+                    Text("MeshUp für iOS – erste Fassung: Einzelchats mit Text. Gruppen, Anrufe, Medien und Push folgen.")
+                }
+            }
+            .navigationTitle("Einstellungen")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Fertig") {
+                        Task {
+                            if name != model.myName { await model.rename(name) }
+                            dismiss()
+                        }
+                    }
+                }
+            }
+            .onAppear {
+                name = model.myName
+                nodesText = model.nodes.joined(separator: "\n")
+            }
+        }
+    }
+}

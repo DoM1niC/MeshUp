@@ -1,0 +1,434 @@
+import Foundation
+import LinkPresentation
+import LocalAuthentication
+import MeshUpCore
+import Observation
+import UIKit
+import UserNotifications
+
+/// Zustand der Oberfläche: Einrichtung, Chatliste, offener Chat, Verbindungen. Hält den [Messenger] (Kern) und lädt neu, wenn
+/// er etwas meldet. Alles auf dem Main Actor; der Kern arbeitet in seinen eigenen Actors.
+@MainActor
+@Observable
+final class AppModel {
+    /// Eine Instanz für App, AppDelegate und Hintergrundabruf.
+    static let shared = AppModel()
+
+    enum Phase: Equatable {
+        case loading
+        case onboarding
+        case ready
+        case failed(String)
+    }
+
+    private(set) var phase: Phase = .loading
+    private(set) var myKey = ""
+    private(set) var myName = ""
+    private(set) var card: ContactCard?
+    private(set) var chats: [ChatSummary] = []
+    private(set) var status = ConnectionStatus()
+    private(set) var nodes: [String] = []
+    private(set) var typing = Set<String>()
+
+    /// Offener Chat und sein Verlauf.
+    private(set) var openChat: String?
+    private(set) var messages: [ChatMessage] = []
+    private(set) var openContact: Contact?
+    private(set) var openSettings = ChatSettings()
+    private(set) var openScheduled: [ScheduledMessage] = []
+
+    /// Kontaktkarte aus einem Link (meshup://add?…) – wartet auf Bestätigung.
+    var incomingCard: ContactCard?
+    /// Chat aus einer angetippten Benachrichtigung – die Chatliste öffnet ihn.
+    var pendingChat: String?
+    /// App-Sperre (Face ID, Touch ID bzw. Gerätecode) – wie die App-Sperre der Android-App (lock/).
+    var appLock: Bool {
+        get { defaults.bool(forKey: "appLock") }
+        set {
+            defaults.set(newValue, forKey: "appLock")
+            lockSetting = newValue
+        }
+    }
+    private(set) var lockSetting = UserDefaults.standard.bool(forKey: "appLock")
+    private(set) var locked = UserDefaults.standard.bool(forKey: "appLock")
+    private(set) var pushEndpoint: String?
+
+    private var messenger: Messenger?
+    private var eventTask: Task<Void, Never>?
+    private let secrets = KeychainSecretStore()
+    private let defaults = UserDefaults.standard
+
+    /// Eigene Mesh-Nodes; in Debug-Builds hat das Startargument `-MeshUpNode host:port` Vorrang (lokaler Node zum Testen).
+    private var configuredNodes: [String] {
+        #if DEBUG
+        if let override = defaults.string(forKey: "MeshUpNode"), !override.isEmpty { return [override] }
+        #endif
+        return defaults.stringArray(forKey: "nodes") ?? [MessengerConfiguration.defaultNode]
+    }
+
+    /// Nur Debug-Builds: Adressen auf diesem Rechner zulassen (`-MeshUpAllowLocalNodes YES`, Node aus ios/tools/demo-peer.js).
+    private var allowLocalNodes: Bool {
+        #if DEBUG
+        return defaults.bool(forKey: "MeshUpAllowLocalNodes")
+        #else
+        return false
+        #endif
+    }
+
+    private var databaseURL: URL {
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("MeshUp", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("meshup.sqlite")
+    }
+
+    private var configuration: MessengerConfiguration {
+        var config = MessengerConfiguration(
+            databasePath: databaseURL.path,
+            nodes: configuredNodes,
+            allowLocalNodes: allowLocalNodes,
+            lanEnabled: defaults.object(forKey: "lanEnabled") as? Bool ?? true
+        )
+        #if DEBUG
+        // Tests mit dem Android-Emulator: `-MeshUpNodeAlias 10.0.2.2:47620=127.0.0.1:47620` – der Node heißt wie im Emulator,
+        // gewählt wird der Rechner selbst.
+        if let alias = defaults.string(forKey: "MeshUpNodeAlias"), let eq = alias.firstIndex(of: "=") {
+            config.nodeAliases = [String(alias[..<eq]): String(alias[alias.index(after: eq)...])]
+        }
+        #endif
+        return config
+    }
+
+    // ---------------------------------------------------------------- Start
+
+    func load() async {
+        guard phase == .loading else { return }
+        #if DEBUG
+        // UI-Tests: frisch beginnen (der Schlüsselbund überlebt im Simulator sogar das Löschen der App).
+        if defaults.bool(forKey: "MeshUpResetForTesting") {
+            try? IdentityStore(secrets: secrets).reset()
+            for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: databaseURL.path + suffix) }
+        }
+        #endif
+        do {
+            // Ohne Profilnamen (etwa nach dem Neuinstallieren – der Schlüssel bleibt im Schlüsselbund) erst die Einrichtung.
+            if let m = try Messenger.open(secrets: secrets, configuration: configuration), await !m.profileName.isEmpty {
+                await attach(m)
+            } else {
+                phase = .onboarding
+            }
+        } catch {
+            phase = .failed(String(describing: error))
+        }
+    }
+
+    /// Einrichtung: Identität anlegen (Schlüsselbund), Profilnamen setzen, starten.
+    func createIdentity(name: String) async {
+        do {
+            let identities = IdentityStore(secrets: secrets)
+            let keys = try identities.create()
+            let m = try Messenger(identity: keys, mailboxSecret: try identities.mailboxSecret(), configuration: configuration)
+            await m.setProfileName(name)
+            await attach(m)
+        } catch {
+            phase = .failed(String(describing: error))
+        }
+    }
+
+    private func attach(_ m: Messenger) async {
+        messenger = m
+        myKey = m.myKey
+        nodes = await m.nodes
+        await m.start()
+        phase = .ready
+        await requestNotifications()
+        eventTask = Task { [weak self] in
+            for await event in m.events {
+                await self?.handle(event)
+            }
+        }
+        await refresh()
+    }
+
+    private func handle(_ event: MessengerEvent) async {
+        switch event {
+        case .changed(let chat):
+            await refreshChats()
+            if chat == nil || chat == openChat { await refreshOpenChat() }
+        case .connectivity(let s):
+            status = s
+        case .incoming(let chat, let messageId, let sender, let preview):
+            await notify(chat: chat, messageId: messageId, sender: sender, preview: preview)
+        case .typing(let chat, let isTyping):
+            if isTyping { typing.insert(chat) } else { typing.remove(chat) }
+            if isTyping {
+                Task {
+                    try? await Task.sleep(nanoseconds: 6_000_000_000)
+                    if let m = messenger, await !m.isTyping(chat) { typing.remove(chat) }
+                }
+            }
+        }
+    }
+
+    func refresh() async {
+        guard let m = messenger else { return }
+        myName = await m.profileName
+        card = await m.contactCard()
+        status = await m.connectionStatus()
+        await refreshChats()
+        await refreshOpenChat()
+    }
+
+    private func refreshChats() async {
+        guard let m = messenger else { return }
+        chats = await m.chats()
+    }
+
+    private func refreshOpenChat() async {
+        guard let m = messenger, let chat = openChat else { return }
+        messages = await m.messages(chat: chat)
+        openContact = await m.contact(chat)
+        openSettings = await m.chatSettings(chat)
+        openScheduled = await m.scheduled(chat: chat)
+    }
+
+    // ---------------------------------------------------------------- Benachrichtigungen und Push
+
+    /// Erlaubnis für Benachrichtigungen, dann beim System um ein APNs-Token bitten (ohne Apple-Team bzw. im Simulator kommt
+    /// keins – dann eben ohne Push).
+    private func requestNotifications() async {
+        let granted = (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) ?? false
+        if granted { UIApplication.shared.registerForRemoteNotifications() }
+    }
+
+    func setPushToken(_ token: Data?) async {
+        await messenger?.setPushToken(token)
+        pushEndpoint = await messenger?.pushEndpoint
+    }
+
+    /// Lokale Benachrichtigung für eine neue Nachricht (Chat nicht offen oder App im Hintergrund), mit „Antworten“.
+    private func notify(chat: String, messageId: String, sender: String, preview: String) async {
+        let active = UIApplication.shared.applicationState == .active
+        if active && openChat == chat { return }
+        let content = UNMutableNotificationContent()
+        content.title = sender
+        content.body = preview.isEmpty ? String(localized: "Neue Nachricht") : preview
+        content.sound = .default
+        content.threadIdentifier = chat
+        content.categoryIdentifier = AppDelegate.messageCategory
+        content.userInfo = ["chat": chat]
+        try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "\(chat)-\(messageId)", content: content, trigger: nil))
+    }
+
+    /// Direktantwort aus der Benachrichtigung.
+    func reply(_ text: String, to chat: String) async {
+        if messenger == nil { await load() }
+        _ = try? await messenger?.sendText(text, to: chat)
+        await messenger?.markRead(chat: chat)
+        _ = await messenger?.depositNow(beforeSleep: UIApplication.shared.applicationState != .active)
+    }
+
+    func fetchNow() async {
+        await messenger?.fetchMailboxes()
+    }
+
+    /// Hintergrundabruf (BGAppRefreshTask): verbinden, Postfach abholen, kurz auf Tunnel warten, Wartendes ablegen.
+    func backgroundRefresh() async {
+        if phase == .loading { await load() }
+        guard let m = messenger else { return }
+        await m.didWake()
+        try? await Task.sleep(nanoseconds: 3_000_000_000)
+        await m.fetchMailboxes()
+        await m.sendDueScheduled()
+        try? await Task.sleep(nanoseconds: 10_000_000_000)
+        _ = await m.willSleep()
+    }
+
+    // ---------------------------------------------------------------- Lebenszyklus
+
+    /// Vordergrund: Verbindungen und Postfach; Hintergrund: Wartendes ins Postfach, solange iOS die App noch lässt.
+    func scenePhaseChanged(active: Bool) async {
+        if !active && appLock { locked = true }
+        if active && locked { await unlock() }
+        guard let m = messenger else { return }
+        if active {
+            await m.didWake()
+            await m.fetchMailboxes()
+            await refresh()
+        } else {
+            let task = BackgroundTask(name: "Postfach")
+            _ = await m.willSleep()
+            task.end()
+        }
+    }
+
+    // ---------------------------------------------------------------- App-Sperre
+
+    /// Entsperren mit Face ID/Touch ID bzw. Gerätecode; ohne eingerichtete Sperre am Gerät bleibt die App offen.
+    func unlock() async {
+        let context = LAContext()
+        var error: NSError?
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
+            locked = false
+            return
+        }
+        let ok = (try? await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: String(localized: "MeshUp entsperren"))) ?? false
+        if ok { locked = false }
+    }
+
+    // ---------------------------------------------------------------- Chats
+
+    func open(chat: String?) async {
+        openChat = chat
+        messages = []
+        openContact = nil
+        await messenger?.setOpenChat(chat)
+        await refreshOpenChat()
+    }
+
+    /// Senden mit Antwort bzw. Thread; enthält der Text einen Link, holt die App vorher eine Vorschau (wie die Android-App: vom
+    /// Absender erzeugt, höchstens ein paar Sekunden).
+    func send(_ text: String, replyTo: String? = nil, thread: String? = nil) async {
+        guard let m = messenger, let chat = openChat else { return }
+        var draft = OutgoingMessage(text: text, replyTo: replyTo, thread: thread)
+        draft.link = await LinkPreviews.fetch(for: text)
+        _ = try? await m.send(draft, to: chat)
+    }
+
+    /// Foto senden wie die App: längste Seite höchstens 1600 px, JPEG, höchstens 350 KiB (MediaFiles.MAX_IMAGE_BYTES).
+    func sendPhoto(_ data: Data, caption: String) async {
+        guard let m = messenger, let chat = openChat, let encoded = await Task.detached(operation: { PhotoEncoder.encode(data) }).value else { return }
+        var draft = OutgoingMessage(text: caption)
+        draft.image = encoded.jpeg
+        draft.imageWidth = encoded.width
+        draft.imageHeight = encoded.height
+        _ = try? await m.send(draft, to: chat)
+    }
+
+    func imageData(_ message: ChatMessage) async -> Data? { await messenger?.image(of: message) }
+
+    func sendPoll(question: String, options: [String], multiple: Bool) async {
+        guard let m = messenger, let chat = openChat else { return }
+        _ = try? await m.send(OutgoingMessage(text: question, poll: PollInfo(options: options, multiple: multiple)), to: chat)
+    }
+
+    func react(_ emoji: String, to message: ChatMessage) async {
+        let mine = message.reactions[myKey]?.emoji
+        try? await messenger?.react(mine == emoji ? "" : emoji, to: message.id, in: message.chat)
+    }
+
+    func edit(_ message: ChatMessage, text: String) async { try? await messenger?.edit(message.id, in: message.chat, text: text) }
+    func deleteForAll(_ message: ChatMessage) async { try? await messenger?.deleteForAll([message.id], in: message.chat) }
+    func deleteForMe(_ message: ChatMessage) async { await messenger?.deleteForMe([message.id], in: message.chat) }
+    func forward(_ message: ChatMessage, to chats: [String]) async { try? await messenger?.forward(message.id, from: message.chat, to: chats) }
+    func vote(_ message: ChatMessage, choices: [Int]) async { try? await messenger?.vote(choices, poll: message.id, in: message.chat) }
+    func closePoll(_ message: ChatMessage) async { try? await messenger?.closePoll(message.id, in: message.chat) }
+
+    func pin(_ message: ChatMessage, on: Bool) async {
+        try? await messenger?.pin(message.id, in: message.chat, durationMs: on ? 7 * 86_400_000 : 0)
+    }
+
+    func setTimer(_ ms: Int64) async {
+        guard let chat = openChat else { return }
+        try? await messenger?.setTimer(ms, in: chat)
+    }
+
+    func updateChat(_ chat: String, _ change: @escaping @Sendable (inout ChatSettings) -> Void) async {
+        await messenger?.updateChat(chat, change)
+        await refresh()
+    }
+
+    func saveDraft(_ text: String, chat: String) async { await messenger?.saveDraft(text, chat: chat) }
+
+    func schedule(_ text: String, at date: Date) async {
+        guard let chat = openChat else { return }
+        await messenger?.schedule(text, to: chat, at: Int64(date.timeIntervalSince1970 * 1000))
+        await refreshOpenChat()
+    }
+
+    func cancelScheduled(_ id: String) async {
+        await messenger?.cancelScheduled(id)
+        await refreshOpenChat()
+    }
+
+    func search(_ query: String) async -> [ChatMessage] { await messenger?.search(query) ?? [] }
+
+    func name(of key: String) -> String {
+        if key == myKey { return String(localized: "Du") }
+        return chats.first { $0.contact.key == key }?.contact.displayName ?? String(key.prefix(8))
+    }
+
+    func isOnline(_ key: String) -> Bool { status.linked.contains(key) }
+
+    // ---------------------------------------------------------------- Kontakte
+
+    /// Text aus QR-Code, Link oder Zwischenablage; nil = keine Kontaktkarte darin.
+    func card(from text: String) -> ContactCard? {
+        ContactCard.find(text, allowLocalNodes: allowLocalNodes)
+    }
+
+    /// Speichert den Kontakt und liefert seinen Chat.
+    func add(_ card: ContactCard) async throws -> String {
+        guard let m = messenger else { throw CancellationError() }
+        guard card.key != myKey else { throw AddContactError.ownCard }
+        let chat = try await m.addContact(card)
+        await refresh()
+        return chat
+    }
+
+    enum AddContactError: LocalizedError {
+        case ownCard
+        var errorDescription: String? { String(localized: "Das ist deine eigene Kontaktkarte.") }
+    }
+
+    func accept(_ key: String) async {
+        try? await messenger?.acceptRequest(key)
+        await refresh()
+    }
+
+    func block(_ key: String) async {
+        await messenger?.setBlocked(key, true)
+        await refresh()
+    }
+
+    func markVerified(_ key: String) async {
+        await messenger?.markVerified(key)
+        await refresh()
+    }
+
+    func safetyNumber(with key: String) async -> [String] {
+        (try? await messenger?.safetyNumber(with: key)) ?? []
+    }
+
+    // ---------------------------------------------------------------- Einstellungen
+
+    func rename(_ name: String) async {
+        await messenger?.setProfileName(name)
+        await refresh()
+    }
+
+    func setNodes(_ list: [String]) async {
+        let clean = list.compactMap { NodeAddress.normalizeOwn($0) }
+        defaults.set(clean, forKey: "nodes")
+        await messenger?.setNodes(clean)
+        nodes = clean
+        await refresh()
+    }
+}
+
+/// Etwas Zeit im Hintergrund (iOS gibt meist ~30 s): endet von selbst, wenn die Zeit abläuft.
+@MainActor
+final class BackgroundTask {
+    private var id = UIBackgroundTaskIdentifier.invalid
+
+    init(name: String) {
+        id = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
+            MainActor.assumeIsolated { self?.end() }
+        }
+    }
+
+    func end() {
+        guard id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
+    }
+}

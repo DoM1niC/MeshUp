@@ -1,0 +1,177 @@
+# MeshUp für iOS
+
+Eigenständiger iOS-Client in Swift und SwiftUI – mit eigener Identität, ohne WebView und ohne Umweg über das Handy. Er
+spricht das MeshUp-Protokoll der Android-App (Noise, Umschläge, CBOR wie kotlinx, Mesh-Node, Postfach) und chattet mit ihr
+Ende-zu-Ende-verschlüsselt. Stand: Einzelchats mit Text, Fotos und allem rund um Nachrichten, Benachrichtigungen und Push. Zurück zur [README](../README.md); wie das Protokoll
+funktioniert, steht unter [So funktioniert es](../docs/so-funktioniert-es.md) und in [relay/README.md](../relay/README.md).
+
+**Inhalt:** [Stand](#stand) · [Grenzen von iOS](#grenzen-von-ios) ·
+[Zusammenspiel mit Android](#zusammenspiel-mit-android) · [Aufbau](#aufbau) · [Bauen und starten](#bauen-und-starten) ·
+[Ausprobieren ohne zweites Gerät](#ausprobieren-ohne-zweites-gerät) · [Tests](#tests) · [Annahmen](#annahmen)
+
+## Stand
+
+Maßstab ist [Funktionen](../docs/funktionen.md). „Android“ = gegen die echte Android-App im Emulator geprüft
+(`AndroidInteropTests`, `tools/android-ui-interop.js`), „JS“ = gegen die Gegenstelle aus `relay/src/mesh` bzw. im Simulator.
+
+| Bereich | Stand | Geprüft |
+|---|---|---|
+| Einrichtung, Identität im Schlüsselbund, Kontaktkarte als QR und Link (`meshup://add?…`), Kontaktanfragen, Blockieren | fertig | Android |
+| Einzelchat mit Text, Haken bis „gelesen“, Postfach in beide Richtungen, Zustellweg mit Quittung | fertig | Android |
+| Antworten, Reaktionen, Bearbeiten, Löschen für alle/für mich, Weiterleiten, Umfragen (samt Ende), Anpinnen, selbstlöschende Nachrichten | fertig | Android (iOS → App, Bildschirmfoto); App → iOS nur Text steuerbar |
+| Linkvorschau (vom Absender, LinkPresentation), Threads (anzeigen, im Thread antworten), Erwähnungen (Format) | fertig | Vektoren, JS |
+| Suche, Anheften/Archiv/Stumm, Entwürfe, Senden planen | fertig (nur auf dem Gerät) | Simulator, Speichertests |
+| Fotos senden und empfangen (JPEG ≤ 1600 px, ≤ 350 KiB wie die App) | fertig | Vektoren |
+| Videos, Alben, Sprachnachrichten, Dateien/P2P, Musik, Sticker | offen | – |
+| Gruppen, Broadcast-Listen | offen | – |
+| Benachrichtigungen mit Direktantwort, Hintergrundabruf (`BGAppRefreshTask`) | fertig | Simulator (Bau), Ereignisse im Kern |
+| APNs-Push über den Mesh-Node (`relay/src/apns.js`) | fertig, wartet auf Apple-Schlüssel | Node-Tests, Ende-zu-Ende mit Apple-Ersatz |
+| Notification Service Extension, Share Extension | offen (brauchen App Group, also ein Apple-Team) | – |
+| Status, Anrufe, Funkgerät, Notruf, Standort | offen | – |
+| App-Sperre (Face ID/Code) | fertig | Simulator (Bau) |
+| Kontakte finden (Argon2id), Sichtbarkeit, Chat-Sperre, NFC | offen | – |
+| Mehrere Geräte, Bluetooth, Netze/Bridges, Backup, Export, Speicher, Widgets, Desktop-Kopplung | offen | – |
+| WLAN (Bonjour `_meshup._tcp`, TCP 47474) | fertig | Listener gegen JS, Bonjour nur gebaut |
+
+Inhalte, die iOS noch nicht kennt (Sprachnachricht, Datei, Standort, Gruppen …), zeigt es als Hinweis „in dieser Version noch
+nicht unterstützt“ bzw. verwirft sie still wie ältere App-Versionen – der Umschlag wird trotzdem quittiert.
+
+## Grenzen von iOS
+
+- **Kein Dauer-Hintergrund.** iOS hält Verbindungen nicht offen, wenn die App nicht vorn ist. Beim Wechsel in den Hintergrund
+  legt die App alles Wartende im Postfach der Empfänger ab (iOS gibt dafür rund 30 s), der Hintergrundabruf
+  (`BGAppRefreshTask`, wann genau entscheidet iOS) holt das eigene Postfach und schickt Geplantes.
+- **Wecken nur über APNs.** Mit APNs am eigenen Node (`relay/src/apns.js`) nennt die App ihre Push-Adresse beim Einrichten
+  des Postfachs und im Profil; der Node bzw. die Kontakte wecken darüber. iOS zeigt dann eine Benachrichtigung „Neue
+  Nachricht“ ohne Inhalt (der Node kennt keinen); antippen öffnet die App, die abholt. Eine Notification Service Extension, die
+  schon vorher abholt und den Text zeigt, bräuchte eine App Group (Schlüsselbund und Datenbank teilen) – also ein Apple-Team.
+- **Bluetooth nur eingeschränkt.** Core Bluetooth erlaubt L2CAP-Kanäle, im Hintergrund aber nur stark gedrosselt und ohne
+  freies Advertising – ein Mesh wie auf Android geht damit nicht.
+- **WLAN** braucht die Freigabe für das lokale Netz (`NSLocalNetworkUsageDescription`, `NSBonjourServices`) und läuft nur im
+  Vordergrund.
+- **Schlüsselbund:** Die Identität überlebt das Löschen der App (so verhält sich iOS). Nach dem Neuinstallieren gilt derselbe
+  Schlüssel – Chats und Kontakte sind weg, die App fragt erneut nach dem Namen.
+
+### Was für Push nötig ist (Apple-Konto)
+
+1. Im Apple-Entwicklerkonto die App-ID `eu.threedns.meshup.ios` mit „Push Notifications“ anlegen und unter „Keys“ einen
+   APNs-Schlüssel (`.p8`) erzeugen; Key-ID und Team-ID notieren.
+2. In Xcode unter „Signing & Capabilities“ das Team wählen (`DEVELOPMENT_TEAM` in `project.yml`, dann `xcodegen generate`);
+   `MeshUp/MeshUp.entitlements` enthält schon `aps-environment` (development – für TestFlight/App Store setzt Xcode beim Export
+   production).
+3. Am Mesh-Node `--apns-port`, `--apns-hosts`, `--apns-key`, `--apns-team`, `--apns-key-id` setzen (Xcode-Builds:
+   `--apns-sandbox on`) und in Caddy `/apns/*` weiterreichen – siehe [relay/README.md](../relay/README.md#apns-weckrufe-iphone).
+   Ohne diese Angaben läuft alles wie bisher, nur ohne Wecken.
+
+## Zusammenspiel mit Android
+
+| Schicht | Was der iOS-Client tut |
+|---|---|
+| Verbindung | `MSHU` 0x01, Noise_XX mit Prolog `MeshUp-link/1`, Hello `{name, relay: false}` ohne Merkmale (`features` 0) – die App behandelt ihn wie eine ältere Version und schickt nur, was jede versteht |
+| Frames | PING/PONG, ENVELOPE, INVENTORY → WANT (nur eigene), DONE, PROFILE_REQUEST/PROFILE, PRESENCE, TYPING; ABOUT als Antwortender (verborgen). Unbekannte Frames ignoriert er, ohne zu trennen |
+| Umschläge | Noise_X an den Empfängerschlüssel, Kopf als Prolog, Auffüllen auf 128 Byte, ID aus dem Inhalt, Quittungsgeheimnis; zufälliger Start-Hop 0–3; 14 Tage gültig |
+| Inhalte | `msg` (Text, Foto, Antwort, Thread, Weitergeleitet, Linkvorschau, Umfrage, Erwähnungen, selbstlöschend), `read`, `profile` (mit `nodes`, `mailboxes`, `pushEndpoint`), `nodes`, `route`, `seen`, `delete`, `edit`, `react`, `vote`, `poll-close`, `timer`, `pin`, `link`, `md` (nur auspacken); CBOR genau wie kotlinx (Maps unbestimmter Länge, Standardwerte fehlen, Medien als Zahlenliste). Unbekannte Inhalte: still verwerfen, quittieren |
+| Mesh-Node | `MSHR` 0x01/0x02, Prolog `MeshUp-relay/1`, `gate`, `watch`, `connect`/`ready`/`incoming`/`decline`, `ping`; Postfach `mbox-open/fetch/ack/put` |
+| Postfach | Kennung, Schlüssel, Label und Token per HMAC-SHA256 wie `MailboxKeys` (gemeinsamer Vektor mit App und Node) |
+
+## Aufbau
+
+```
+ios/
+  project.yml                 XcodeGen-Beschreibung; MeshUp.xcodeproj ist daraus erzeugt und liegt mit im Repo
+  MeshUp.xcodeproj/           App und UI-Tests, hängt lokal von MeshUpCore ab
+  MeshUp/                     App (SwiftUI): AppModel, Views (Einrichtung, Chatliste, Chat, Kontakt hinzufügen mit QR,
+                              Sicherheitsnummer, Einstellungen), Resources (Symbol, Farben, String Catalogs de/en), Info.plist
+  MeshUpUITests/              UI-Tests im Simulator (Einrichtung, Kontaktkarte, Chat mit der Demo-Gegenstelle)
+  MeshUpCore/                 Swift Package – der Kern, auf dem Mac mit `swift test` prüfbar
+    Sources/MeshUpCore/
+      Crypto/                 CryptoKit-Bausteine, Noise (XX, X), Ed25519-Rechnung und XEdDSA, Sicherheitsnummer
+      Protocol/               CBOR wie kotlinx, Payload, Hello und Signale, Umschlag, Kontaktkarte, Node-Adressen, Postfach-Schlüssel
+      Link/                   Bytestrom (Network.framework), SecureLink
+      Transport/              Steuerverbindung und Tunnel zum Mesh-Node, WLAN (Bonjour)
+      Engine/                 MeshEngine (Verbindungen, Umschläge, Quittungen), Mailbox (Postfach)
+      Storage/                SQLite (Kontakte, Nachrichten, Umschläge, Grabsteine), Schlüsselbund, Identität
+      Messenger.swift         Logik der Einzelchats (wie ChatRepository, IncomingHandler, Outbox der App)
+    Tests/MeshUpCoreTests/    Vektor-, Speicher- und Ende-zu-Ende-Tests; Vectors/kotlin-extra.json
+    Tests/Interop/peer.js     Gegenstelle für die Ende-zu-Ende-Tests: lokaler Mesh-Node + Gerät mit relay/src/mesh
+  tools/demo-peer.js          lokaler Mesh-Node mit einer Gegenstelle zum Ausprobieren im Simulator
+  tools/android-ui-interop.js iOS-Simulator ↔ Android-Emulator über die Oberflächen beider Apps, mit Bildschirmfotos
+  tools/vectors/              Gen.java und gen.sh: zusätzliche Vektoren aus den Klassen der Android-App
+```
+
+Keine Fremdabhängigkeiten: CryptoKit (X25519, ChaCha20-Poly1305, SHA-2, HMAC, Ed25519-Prüfung), Network.framework und SQLite
+bringt das System mit. Nur das Signieren mit XEdDSA rechnet der Kern selbst (CryptoKit kann nicht mit einem gegebenen
+Skalar signieren) – nach TweetNaCl, gemeinfrei, gegen die Vektoren der App geprüft. Im MVP wird damit noch nichts signiert.
+
+## Bauen und starten
+
+Voraussetzungen: Xcode 26 oder neuer (gebaut mit Xcode 27.1), iOS 17 auf dem Gerät; für die Ende-zu-Ende-Tests Node.js ≥ 22.
+
+```bash
+cd ios/MeshUpCore && swift test                    # Kern: Vektoren, Speicher, Ende-zu-Ende gegen lokalen Mesh-Node
+cd ios && xcodebuild -project MeshUp.xcodeproj -scheme MeshUp \
+  -destination 'platform=iOS Simulator,name=iPhone 17' build   # App für den Simulator
+cd ios && xcodegen generate                        # Projekt neu erzeugen (nur nach Änderungen an project.yml oder Dateien)
+```
+
+Oder `ios/MeshUp.xcodeproj` in Xcode öffnen und starten. Für ein echtes Gerät in Xcode unter „Signing & Capabilities“ ein
+Team wählen; die Bundle-ID ist `eu.threedns.meshup.ios`. Der Standard-Node ist `mesh-node1.3xd.eu:47480` (in den
+Einstellungen änderbar).
+
+## Ausprobieren ohne zweites Gerät
+
+`tools/demo-peer.js` startet einen Mesh-Node mit Postfach auf `127.0.0.1` und eine Gegenstelle „Anna“, die wie die App spricht
+(Protokoll aus `relay/src/mesh`): Sie nimmt Tunnel an, begrüßt jeden neuen Kontakt, bestätigt das Lesen und antwortet.
+
+```bash
+node ios/tools/demo-peer.js --port 47499          # gibt den Einladungslink aus
+xcrun simctl launch booted eu.threedns.meshup.ios -MeshUpNode 127.0.0.1:47499 -MeshUpAllowLocalNodes YES
+```
+
+Dann in der App „Kontakt hinzufügen“ → „Scannen“ → Link einfügen. `-MeshUpNode` und `-MeshUpAllowLocalNodes` wertet nur der
+Debug-Build aus; ohne sie verbindet sich die App mit dem eingestellten Node. `-MeshUpResetForTesting YES` (ebenfalls nur
+Debug) löscht beim Start Identität und Datenbank – für die UI-Tests.
+
+## Tests
+
+- **Vektoren** (`CryptoVectorTests`, `ProtocolVectorTests`): gegen `relay/test/vectors/kotlin.json` (erzeugt von
+  `GatewayVectorsTest.kt` der App), `relay/test/noise_xx_vector.json` (cacophony) und `Vectors/kotlin-extra.json` – Noise XX
+  und X, XEdDSA (Signieren und Prüfen), Umschläge, Inhalte und Hello Byte für Byte, SecureLink samt Drahtformat,
+  Sicherheitsnummer, Kontaktkarten, Postfach-Schlüssel. `kotlin-extra.json` erzeugt `tools/vectors/gen.sh` aus den
+  kompilierten Klassen der App (echtes kotlinx-serialization-cbor): Profil mit Nodes und Postfach, Node-Hinweis, Zustellweg,
+  „zuletzt online“, Info, das Hello dieses Clients, Sicherheitsnummern und Kontaktkarten.
+- **Ende-zu-Ende** (`RelayInteropTests`): startet per Node.js einen Mesh-Node aus `relay/src` mit Postfach auf einem freien
+  lokalen Port und eine Gegenstelle mit dem JavaScript-Protokoll (`Tests/Interop/peer.js`). Geprüft: Kontakt per Karte mit
+  Vorstellung durch den Tunnel, Nachrichten in beide Richtungen mit DONE, ✓✓ und gelesen, Postfach der Gegenstelle (Swift
+  legt ab, sie holt ab und meldet den Zustellweg über Swifts Postfach zurück), Swifts Postfach (abholen bei `mbox-new`,
+  Zustellweg ins Postfach der Gegenstelle), zwei Swift-Clients samt Neustart des Empfängers, der WLAN-Listener (direkte
+  TCP-Verbindung ohne Bonjour). Ohne Node.js werden diese Tests übersprungen. Nie gegen einen öffentlichen Node.
+- **Gegen die Android-App** (`AndroidInteropTests`, nur mit `MESHUP_ANDROID_SERIAL=emulator-…`): Debug-APK im Emulator,
+  gesteuert über ihren Test-Empfänger (`GroupTestReceiver`, `adb shell am broadcast`), Mesh-Node aus `relay/` auf diesem
+  Rechner. Kontakt in beide Richtungen, Text hin und zurück, ✓✓ und „gelesen“ beidseitig, Postfach in beide Richtungen bei
+  gestoppter Gegenseite; Antwort, Reaktion, Bearbeiten, Löschen für alle, Umfrage mit Stimme, Anpinnen, Timer.
+  Der Node lauscht auf 127.0.0.1, der Emulator erreicht ihn als `10.0.2.2`; unter diesem Namen kennen ihn beide Apps (Loopback
+  nähmen sie in Postfach-Hinweisen nicht an), der iOS-Kern wählt ihn über 127.0.0.1 (`nodeAliases`, in der App
+  `-MeshUpNodeAlias 10.0.2.2:47620=127.0.0.1:47620`, nur Debug). Mit der Oberfläche beider Apps und Bildschirmfotos:
+  `SERIAL=emulator-5580 node ios/tools/android-ui-interop.js <ordner>`.
+- **Push** (`testMailboxWakesViaApns`): Node mit APNs-Gateway, Apple durch einen HTTP/2-Server ersetzt – Push-Adresse aus
+  `wake.apns`, im Profil und beim Einrichten des Postfachs; Ablage bei abwesendem iOS weckt über APNs.
+- **Speicher** (`StoreTests`): Chatliste, Gelesen, Haken nur nach vorn, Umschläge, Grabsteine, Neustart, Schlüsselbund.
+- **UI** (`MeshUpUITests`): Einrichtung und eigene Kontaktkarte; mit Demo-Node zusätzlich der ganze Chat:
+
+```bash
+node ios/tools/demo-peer.js --port 47499 --link-file /tmp/meshup-link.txt &
+cd ios && TEST_RUNNER_MESHUP_DEMO_NODE=127.0.0.1:47499 TEST_RUNNER_MESHUP_DEMO_LINK="$(cat /tmp/meshup-link.txt)" \
+  xcodebuild -project MeshUp.xcodeproj -scheme MeshUp -destination 'platform=iOS Simulator,name=iPhone 17' test
+```
+
+## Annahmen
+
+Was sich aus Code und Doku nicht eindeutig ergab und deshalb angenommen ist (im Code mit „Annahme“ markiert):
+
+- Ein Gerät ohne Merkmale im Hello (`features` 0) bekommt von der App alles, was ein Einzelchat braucht, ohne
+  Mehrgeräte-Hülle – inzwischen an der echten App im Emulator bestätigt.
+- Ohne APNs am Node richtet die App ihr Postfach ohne Push-Adresse ein; der Node meldet Absendern dann `wake: false` – geweckt
+  wird niemand, abgeholt beim nächsten Öffnen bzw. Hintergrundabruf.
+- „Zuletzt online“ teilt der Client nicht (Presence ohne `lastActiveAgoMs`), Lesebestätigungen schickt er immer.
+- Gruppennachrichten (die ohne Mitgliedschaft nicht kommen sollten) werden verworfen und quittiert.

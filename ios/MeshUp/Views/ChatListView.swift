@@ -1,0 +1,266 @@
+import MeshUpCore
+import SwiftUI
+
+/// Chatliste: neueste zuerst, mit letzter Nachricht, Haken und Ungelesen-Zähler. Oben: Kontakt hinzufügen, Einstellungen.
+struct ChatListView: View {
+    @Environment(AppModel.self) private var model
+    @State private var path: [String] = []
+    @State private var showAdd = false
+    @State private var showSettings = false
+    @State private var showArchive = false
+    @State private var query = ""
+    @State private var hits: [ChatMessage] = []
+
+    var body: some View {
+        @Bindable var model = model
+        NavigationStack(path: $path) {
+            List {
+                if !query.isEmpty {
+                    ForEach(hits) { m in
+                        NavigationLink(value: m.chat) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(model.name(of: m.chat)).font(.headline)
+                                Text(m.text).lineLimit(2).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                } else if model.chats.isEmpty {
+                    emptyState
+                } else {
+                    let archived = model.chats.filter(\.settings.archived)
+                    if !archived.isEmpty {
+                        Button { showArchive.toggle() } label: {
+                            Label(showArchive ? "Archiv ausblenden" : "Archiviert (\(archived.count))", systemImage: "archivebox")
+                        }
+                    }
+                    ForEach(model.chats.filter { $0.settings.archived == showArchive }) { chat in
+                        NavigationLink(value: chat.contact.key) {
+                            ChatRow(chat: chat, online: model.isOnline(chat.contact.key), typing: model.typing.contains(chat.contact.key))
+                                .accessibilityIdentifier("chats.row")
+                        }
+                        .swipeActions(edge: .leading) {
+                            Button { Task { await model.updateChat(chat.contact.key) { $0.pinned.toggle() } } } label: {
+                                Label(chat.settings.pinned ? "Lösen" : "Anheften", systemImage: "pin")
+                            }
+                            .tint(.orange)
+                        }
+                        .swipeActions(edge: .trailing) {
+                            Button { Task { await model.updateChat(chat.contact.key) { $0.archived.toggle() } } } label: {
+                                Label(chat.settings.archived ? "Zurückholen" : "Archivieren", systemImage: "archivebox")
+                            }
+                            .tint(.gray)
+                            Button { Task { await model.updateChat(chat.contact.key) { $0.mutedUntil = $0.muted ? 0 : Int64.max / 2 } } } label: {
+                                Label(chat.settings.muted ? "Stumm aus" : "Stumm", systemImage: "bell.slash")
+                            }
+                            .tint(.indigo)
+                        }
+                    }
+                }
+            }
+            .listStyle(.plain)
+            .searchable(text: $query, prompt: "Nachrichten suchen")
+            .onChange(of: query) { _, q in Task { hits = await model.search(q) } }
+            .navigationTitle("Chats")
+            .navigationDestination(for: String.self) { key in
+                ChatView(chat: key)
+            }
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { showSettings = true } label: {
+                        Image(systemName: "gearshape")
+                    }
+                    .accessibilityLabel("Einstellungen")
+                    .accessibilityIdentifier("chats.settings")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showAdd = true } label: {
+                        Image(systemName: "person.badge.plus")
+                    }
+                    .accessibilityLabel("Kontakt hinzufügen")
+                    .accessibilityIdentifier("chats.add")
+                }
+                ToolbarItem(placement: .bottomBar) {
+                    ConnectionBadge(status: model.status)
+                }
+            }
+            .sheet(isPresented: $showAdd) {
+                AddContactView { chat in
+                    showAdd = false
+                    path = [chat]
+                }
+            }
+            .sheet(isPresented: $showSettings) {
+                SettingsView()
+            }
+            .onChange(of: model.pendingChat) { _, chat in
+                if let chat {
+                    path = [chat]
+                    model.pendingChat = nil
+                }
+            }
+            .sheet(item: $model.incomingCard) { card in
+                ConfirmContactView(card: card) { chat in
+                    model.incomingCard = nil
+                    if let chat { path = [chat] }
+                }
+            }
+        }
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "qrcode")
+                .font(.system(size: 44))
+                .foregroundStyle(.secondary)
+            Text("Noch keine Chats")
+                .font(.headline)
+            Text("Zeig deinen QR-Code oder scanne den eines Kontakts – über „Kontakt hinzufügen“ oben rechts.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            Button("Kontakt hinzufügen") { showAdd = true }
+                .buttonStyle(.borderedProminent)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 60)
+        .listRowSeparator(.hidden)
+    }
+}
+
+struct ChatRow: View {
+    let chat: ChatSummary
+    let online: Bool
+    let typing: Bool
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Avatar(name: chat.contact.displayName, key: chat.contact.key, online: online)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack {
+                    Text(chat.contact.displayName)
+                        .font(.headline)
+                        .lineLimit(1)
+                    if chat.settings.pinned { Image(systemName: "pin.fill").font(.caption).foregroundStyle(.secondary) }
+                    if chat.settings.muted { Image(systemName: "bell.slash.fill").font(.caption).foregroundStyle(.secondary) }
+                    if chat.contact.verified {
+                        Image(systemName: "checkmark.seal.fill")
+                            .font(.caption)
+                            .foregroundStyle(.tint)
+                    }
+                    Spacer()
+                    if let last = chat.last {
+                        Text(MessageText.time(last.receivedAt))
+                            .font(.caption)
+                            .foregroundStyle(chat.unread > 0 ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                    }
+                }
+                HStack(spacing: 4) {
+                    if typing {
+                        Text("schreibt …")
+                            .foregroundStyle(.tint)
+                    } else if !chat.settings.draft.isEmpty {
+                        Text("Entwurf: \(chat.settings.draft)").foregroundStyle(.red).lineLimit(1)
+                    } else if let last = chat.last {
+                        if last.outgoing { StatusTicks(status: last.status) }
+                        Text(MessageText.preview(last))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    } else if !chat.contact.saved {
+                        Text("Kontaktanfrage")
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if chat.unread > 0 {
+                        Text("\(chat.unread)")
+                            .font(.caption.bold())
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(.tint))
+                    }
+                }
+                .font(.subheadline)
+            }
+        }
+        .padding(.vertical, 4)
+    }
+}
+
+/// Runder Platzhalter mit Initialen; die Farbe hängt am Schlüssel. Grüner Punkt = gerade verbunden.
+struct Avatar: View {
+    let name: String
+    let key: String
+    var online = false
+    var size: CGFloat = 48
+
+    var body: some View {
+        let hue = Double(key.utf8.reduce(0) { ($0 &* 31 &+ Int($1)) & 0xffff } % 360) / 360
+        Circle()
+            .fill(Color(hue: hue, saturation: 0.45, brightness: 0.8))
+            .frame(width: size, height: size)
+            .overlay(
+                Text(initials)
+                    .font(.system(size: size * 0.38, weight: .semibold))
+                    .foregroundStyle(.white)
+            )
+            .overlay(alignment: .bottomTrailing) {
+                if online {
+                    Circle()
+                        .fill(.green)
+                        .frame(width: size * 0.26, height: size * 0.26)
+                        .overlay(Circle().stroke(Color(.systemBackground), lineWidth: 2))
+                }
+            }
+            .accessibilityHidden(true)
+    }
+
+    private var initials: String {
+        let parts = name.split(separator: " ").prefix(2)
+        let letters = parts.compactMap(\.first).map { String($0) }.joined()
+        return letters.isEmpty ? "?" : letters.uppercased()
+    }
+}
+
+/// Verbindungsstand unten in der Liste: Mesh-Node verbunden (mit Postfach) oder nicht.
+struct ConnectionBadge: View {
+    let status: ConnectionStatus
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(status.nodes.isEmpty ? Color.orange : Color.green)
+                .frame(width: 8, height: 8)
+            if status.nodes.isEmpty {
+                Text("Kein Mesh-Node verbunden")
+            } else if status.mailboxNodes.isEmpty {
+                Text("Mesh-Node verbunden")
+            } else {
+                Text("Mesh-Node verbunden · Postfach aktiv")
+            }
+        }
+        .font(.footnote)
+        .foregroundStyle(.secondary)
+    }
+}
+
+enum MessageText {
+    /// Zeit in der Chatliste: heute die Uhrzeit, gestern „Gestern“, sonst das Datum.
+    static func time(_ ms: Int64) -> String {
+        let date = Date(timeIntervalSince1970: Double(ms) / 1000)
+        let calendar = Calendar.current
+        if calendar.isDateInToday(date) { return date.formatted(date: .omitted, time: .shortened) }
+        if calendar.isDateInYesterday(date) { return String(localized: "Gestern") }
+        return date.formatted(date: .numeric, time: .omitted)
+    }
+
+    static func preview(_ m: ChatMessage) -> String {
+        if m.deleted { return String(localized: "Diese Nachricht wurde gelöscht.") }
+        if m.poll != nil { return "📊 " + m.text }
+        if m.hasImage { return "📷 " + (m.text.isEmpty ? String(localized: "Foto") : m.text) }
+        switch m.kind {
+        case .system: return m.text.hasPrefix("timer:") ? TimerChoice.text(Int64(m.text.dropFirst(6)) ?? 0) : String(localized: "hat dich als Kontakt hinzugefügt")
+        case .unsupported: return m.text.isEmpty ? String(localized: "Medien – in dieser Version noch nicht unterstützt") : m.text
+        case .text: return m.text
+        }
+    }
+}

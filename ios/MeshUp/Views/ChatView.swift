@@ -1,0 +1,658 @@
+import MeshUpCore
+import PhotosUI
+import SwiftUI
+
+/// Ein Einzelchat: Verlauf mit Blasen, Haken, Zitaten, Reaktionen, Umfragen und Linkvorschauen; Eingabe mit Antworten,
+/// Bearbeiten, Planen. Oben angepinnte Nachrichten, bei einer Kontaktanfrage „Hinzufügen/Blockieren“.
+struct ChatView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let chat: String
+    @State private var draft = ""
+    @State private var replyTo: ChatMessage?
+    @State private var thread: String?
+    @State private var editing: ChatMessage?
+    @State private var forwarding: ChatMessage?
+    @State private var showSafety = false
+    @State private var showPoll = false
+    @State private var showSchedule = false
+    @State private var confirmBlock = false
+    @State private var photoItem: PhotosPickerItem?
+    @FocusState private var inputFocused: Bool
+
+    private var contact: Contact? { model.openContact }
+    private var title: String { contact?.displayName ?? String(chat.prefix(8)) }
+    private var pinned: ChatMessage? { model.messages.last { $0.pinnedUntil > Store.now() && !$0.deleted } }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let c = contact, !c.saved { requestBanner(c) }
+            if let p = pinned { pinnedBanner(p) }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(spacing: 4) {
+                        ForEach(model.messages) { m in
+                            MessageRow(message: m, quoted: m.replyTo.flatMap { id in model.messages.first { $0.id == id } }, myKey: model.myKey) { choices in
+                                Task { await model.vote(m, choices: choices) }
+                            }
+                            .id(m.id)
+                            .contextMenu { menu(for: m) }
+                        }
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                }
+                .defaultScrollAnchor(.bottom)
+                .scrollDismissesKeyboard(.interactively)
+                .onChange(of: model.messages.last?.id) { _, id in
+                    if let id { withAnimation { proxy.scrollTo(id, anchor: .bottom) } }
+                }
+            }
+            ForEach(model.openScheduled) { s in scheduledRow(s) }
+            composerContext
+            inputBar
+        }
+        .background(Color(.systemGroupedBackground))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                VStack(spacing: 0) {
+                    Text(title).font(.headline).lineLimit(1)
+                    if model.typing.contains(chat) {
+                        Text("schreibt …").font(.caption).foregroundStyle(.tint)
+                    } else if model.isOnline(chat) {
+                        Text("verbunden").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) { chatMenu }
+        }
+        .sheet(isPresented: $showSafety) { SafetyNumberView(key: chat, name: title) }
+        .sheet(isPresented: $showPoll) { PollComposer() }
+        .sheet(isPresented: $showSchedule) { ScheduleSheet(text: draft) { date in
+            let text = draft
+            draft = ""
+            Task { await model.schedule(text, at: date) }
+        } }
+        .sheet(item: $forwarding) { m in ForwardSheet(message: m) }
+        .confirmationDialog("Kontakt blockieren?", isPresented: $confirmBlock, titleVisibility: .visible) {
+            Button("Blockieren", role: .destructive) {
+                Task {
+                    await model.block(chat)
+                    dismiss()
+                }
+            }
+        } message: {
+            Text("Blockierte erreichen dich nicht mehr – weder direkt noch über dein Postfach.")
+        }
+        .task {
+            await model.open(chat: chat)
+            draft = model.openSettings.draft
+        }
+        .onDisappear {
+            let text = draft
+            Task {
+                await model.saveDraft(text, chat: chat)
+                await model.open(chat: nil)
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- Menüs
+
+    @ViewBuilder
+    private func menu(for m: ChatMessage) -> some View {
+        if m.kind != .system && !m.deleted {
+            Section {
+                ForEach(["👍", "❤️", "😂", "😮", "😢", "🙏"], id: \.self) { e in
+                    Button(e) { Task { await model.react(e, to: m) } }
+                }
+            }
+            Button { startReply(m) } label: { Label("Antworten", systemImage: "arrowshape.turn.up.left") }
+            Button {
+                thread = m.thread ?? m.id
+                startReply(m)
+            } label: { Label("Im Thread antworten", systemImage: "bubble.left.and.text.bubble.right") }
+            Button { UIPasteboard.general.string = m.text } label: { Label("Kopieren", systemImage: "doc.on.doc") }
+            Button { forwarding = m } label: { Label("Weiterleiten", systemImage: "arrowshape.turn.up.right") }
+            Button { Task { await model.pin(m, on: m.pinnedUntil <= Store.now()) } } label: {
+                Label(m.pinnedUntil > Store.now() ? "Lösen" : "Anpinnen", systemImage: "pin")
+            }
+            if m.outgoing && m.poll == nil && m.kind == .text {
+                Button {
+                    editing = m
+                    replyTo = nil
+                    draft = m.text
+                    inputFocused = true
+                } label: { Label("Bearbeiten", systemImage: "pencil") }
+            }
+            if m.outgoing && m.poll != nil && !m.pollClosed {
+                Button { Task { await model.closePoll(m) } } label: { Label("Umfrage beenden", systemImage: "checkmark.circle") }
+            }
+            if m.outgoing {
+                Button(role: .destructive) { Task { await model.deleteForAll(m) } } label: { Label("Für alle löschen", systemImage: "trash") }
+            }
+        }
+        Button(role: .destructive) { Task { await model.deleteForMe(m) } } label: { Label("Für mich löschen", systemImage: "trash.slash") }
+    }
+
+    private var chatMenu: some View {
+        Menu {
+            Button { showPoll = true } label: { Label("Umfrage", systemImage: "chart.bar") }
+            Menu {
+                ForEach(TimerChoice.all, id: \.ms) { choice in
+                    Button {
+                        Task { await model.setTimer(choice.ms) }
+                    } label: {
+                        if model.openSettings.disappearingMs == choice.ms { Label(choice.title, systemImage: "checkmark") } else { Text(choice.title) }
+                    }
+                }
+            } label: { Label("Selbstlöschende Nachrichten", systemImage: "timer") }
+            Button { Task { await model.updateChat(chat) { $0.mutedUntil = $0.muted ? 0 : Int64.max / 2 } } } label: {
+                Label(model.openSettings.muted ? "Stumm aus" : "Stummschalten", systemImage: "bell.slash")
+            }
+            Button { showSafety = true } label: { Label("Sicherheitsnummer", systemImage: "lock.shield") }
+            Button(role: .destructive) { confirmBlock = true } label: { Label("Blockieren", systemImage: "hand.raised") }
+        } label: {
+            Image(systemName: "ellipsis.circle")
+        }
+        .accessibilityLabel("Mehr")
+    }
+
+    private func startReply(_ m: ChatMessage) {
+        editing = nil
+        replyTo = m
+        inputFocused = true
+    }
+
+    // ---------------------------------------------------------------- Kopf und Eingabe
+
+    private func requestBanner(_ c: Contact) -> some View {
+        VStack(spacing: 8) {
+            Text("\(c.displayName) ist noch nicht in deinen Kontakten.")
+                .font(.subheadline)
+                .multilineTextAlignment(.center)
+            HStack {
+                Button("Blockieren", role: .destructive) { confirmBlock = true }
+                    .buttonStyle(.bordered)
+                Button("Hinzufügen") { Task { await model.accept(chat) } }
+                    .buttonStyle(.borderedProminent)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(12)
+        .background(.bar)
+    }
+
+    private func pinnedBanner(_ m: ChatMessage) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "pin.fill").foregroundStyle(.tint)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Angepinnte Nachricht").font(.caption.bold()).foregroundStyle(.tint)
+                Text(m.text).font(.subheadline).lineLimit(1)
+            }
+            Spacer()
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(.bar)
+    }
+
+    private func scheduledRow(_ s: ScheduledMessage) -> some View {
+        HStack {
+            Image(systemName: "clock.badge")
+            Text(s.text).lineLimit(1)
+            Spacer()
+            Text(Date(timeIntervalSince1970: Double(s.sendAt) / 1000), format: .dateTime.day().month().hour().minute())
+                .font(.caption).foregroundStyle(.secondary)
+            Button { Task { await model.cancelScheduled(s.id) } } label: { Image(systemName: "xmark.circle.fill") }
+                .accessibilityLabel("Geplante Nachricht verwerfen")
+        }
+        .font(.footnote)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
+        .background(.bar)
+    }
+
+    @ViewBuilder
+    private var composerContext: some View {
+        if let m = editing ?? replyTo {
+            HStack {
+                Rectangle().fill(.tint).frame(width: 3)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(editing != nil ? "Bearbeiten" : (thread != nil ? "Im Thread antworten" : "Antwort an \(model.name(of: m.outgoing ? model.myKey : m.chat))"))
+                        .font(.caption.bold()).foregroundStyle(.tint)
+                    Text(m.text).font(.caption).lineLimit(1).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button {
+                    if editing != nil { draft = "" }
+                    editing = nil
+                    replyTo = nil
+                    thread = nil
+                } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                .accessibilityLabel("Abbrechen")
+            }
+            .frame(height: 40)
+            .padding(.horizontal, 12)
+            .background(.bar)
+        }
+    }
+
+    private var inputBar: some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            PhotosPicker(selection: $photoItem, matching: .images) {
+                Image(systemName: "photo.on.rectangle").font(.system(size: 22)).padding(.bottom, 6)
+            }
+            .accessibilityLabel("Foto senden")
+            .onChange(of: photoItem) { _, item in
+                guard let item else { return }
+                photoItem = nil
+                let caption = draft
+                draft = ""
+                Task {
+                    if let data = try? await item.loadTransferable(type: Data.self) { await model.sendPhoto(data, caption: caption) }
+                }
+            }
+            TextField("Nachricht", text: $draft, axis: .vertical)
+                .lineLimit(1...6)
+                .focused($inputFocused)
+                .accessibilityIdentifier("chat.input")
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
+            Button(action: send) {
+                Image(systemName: editing != nil ? "checkmark.circle.fill" : "arrow.up.circle.fill")
+                    .font(.system(size: 34))
+            }
+            .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .contextMenu {
+                Button { showSchedule = true } label: { Label("Senden planen", systemImage: "clock") }
+            }
+            .accessibilityLabel("Senden")
+            .accessibilityIdentifier("chat.send")
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(.bar)
+    }
+
+    private func send() {
+        let text = draft
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        draft = ""
+        let reply = replyTo?.id
+        let root = thread
+        if let m = editing {
+            editing = nil
+            Task { await model.edit(m, text: text) }
+            return
+        }
+        replyTo = nil
+        thread = nil
+        Task { await model.send(text, replyTo: reply, thread: root) }
+    }
+}
+
+/// Dauern für selbstlöschende Nachrichten (wie in der App).
+struct TimerChoice: Sendable {
+    let ms: Int64
+    nonisolated(unsafe) let title: LocalizedStringKey
+
+    static let all = [
+        TimerChoice(ms: 0, title: "Aus"),
+        TimerChoice(ms: 86_400_000, title: "24 Stunden"),
+        TimerChoice(ms: 7 * 86_400_000, title: "7 Tage"),
+        TimerChoice(ms: 90 * 86_400_000, title: "90 Tage"),
+    ]
+
+    static func text(_ ms: Int64) -> String {
+        switch ms {
+        case 0: return String(localized: "Selbstlöschende Nachrichten aus")
+        case 86_400_000: return String(localized: "Selbstlöschende Nachrichten: 24 Stunden")
+        case 7 * 86_400_000: return String(localized: "Selbstlöschende Nachrichten: 7 Tage")
+        case 90 * 86_400_000: return String(localized: "Selbstlöschende Nachrichten: 90 Tage")
+        default: return String(localized: "Selbstlöschende Nachrichten an")
+        }
+    }
+}
+
+struct MessageRow: View {
+    let message: ChatMessage
+    let quoted: ChatMessage?
+    let myKey: String
+    let vote: ([Int]) -> Void
+
+    var body: some View {
+        if message.kind == .system {
+            Text(systemText)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(Capsule().fill(Color(.tertiarySystemFill)))
+                .padding(.vertical, 6)
+        } else {
+            HStack {
+                if message.outgoing { Spacer(minLength: 48) }
+                VStack(alignment: message.outgoing ? .trailing : .leading, spacing: -6) {
+                    bubble
+                    if !message.reactions.isEmpty { reactions }
+                }
+                if !message.outgoing { Spacer(minLength: 48) }
+            }
+        }
+    }
+
+    private var systemText: String {
+        if message.text.hasPrefix("timer:") { return TimerChoice.text(Int64(message.text.dropFirst(6)) ?? 0) }
+        return String(localized: "hat dich als Kontakt hinzugefügt")
+    }
+
+    private var reactions: some View {
+        let grouped = Dictionary(grouping: message.reactions.values.map(\.emoji), by: { $0 })
+        return HStack(spacing: 2) {
+            ForEach(grouped.keys.sorted(), id: \.self) { e in
+                Text(grouped[e]!.count > 1 ? "\(e)\(grouped[e]!.count)" : e).font(.footnote)
+            }
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 2)
+        .background(Capsule().fill(Color(.systemBackground)).shadow(radius: 1))
+        .padding(.horizontal, 10)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Reaktionen")
+        .accessibilityValue(message.reactions.values.map(\.emoji).joined())
+        .accessibilityIdentifier("message.reactions")
+    }
+
+    private var bubble: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if message.forwarded {
+                Label("Weitergeleitet", systemImage: "arrowshape.turn.up.right").font(.caption).foregroundStyle(.secondary)
+            }
+            if message.thread != nil && message.thread != message.id {
+                Label("Im Thread", systemImage: "bubble.left.and.text.bubble.right").font(.caption).foregroundStyle(.secondary)
+            }
+            if let q = quoted, message.thread == nil || q.id != message.thread {
+                HStack(spacing: 6) {
+                    Rectangle().fill(.tint).frame(width: 3)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(q.outgoing ? String(localized: "Du") : String(localized: "Antwort")).font(.caption.bold()).foregroundStyle(.tint)
+                        Text(q.deleted ? String(localized: "Diese Nachricht wurde gelöscht.") : q.text).font(.caption).lineLimit(2).foregroundStyle(.secondary)
+                    }
+                }
+                .padding(6)
+                .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 8))
+            }
+            content
+            HStack(spacing: 3) {
+                Spacer(minLength: 0)
+                if message.expiresAt > 0 { Image(systemName: "timer") }
+                if message.edited { Text("bearbeitet") }
+                Text(Date(timeIntervalSince1970: Double(message.sentAt) / 1000), format: .dateTime.hour().minute())
+                if message.outgoing { StatusTicks(status: message.status) }
+            }
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(message.outgoing ? Color.accentColor.opacity(0.18) : Color(.secondarySystemGroupedBackground))
+        )
+        .frame(maxWidth: 520, alignment: message.outgoing ? .trailing : .leading)
+        // Kein .textSelection: Sein Langdruck nähme dem Kontextmenü (Antworten, Reagieren, Kopieren …) die Geste weg.
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if message.deleted {
+            Label("Diese Nachricht wurde gelöscht.", systemImage: "nosign").italic().foregroundStyle(.secondary)
+        } else if let poll = message.poll {
+            PollView(question: message.text, poll: poll, counts: message.voteCounts(), mine: message.votes[myKey]?.choices ?? [], closed: message.pollClosed, vote: vote)
+        } else {
+            if message.hasImage { MessageImage(message: message) }
+            if message.kind == .unsupported {
+                Label("Medien – in dieser Version noch nicht unterstützt", systemImage: "photo.badge.exclamationmark")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            if let link = message.link { LinkCard(link: link) }
+            if !message.text.isEmpty { Text(message.text) }
+        }
+    }
+}
+
+/// Foto in der Blase; antippen zeigt es groß.
+struct MessageImage: View {
+    @Environment(AppModel.self) private var model
+    let message: ChatMessage
+    @State private var image: UIImage?
+    @State private var full = false
+
+    var body: some View {
+        let ratio = message.imageWidth > 0 && message.imageHeight > 0 ? CGFloat(message.imageWidth) / CGFloat(message.imageHeight) : 4 / 3
+        Group {
+            if let image {
+                Image(uiImage: image).resizable().scaledToFit()
+            } else {
+                Rectangle().fill(Color(.tertiarySystemFill)).overlay(ProgressView())
+            }
+        }
+        .aspectRatio(ratio, contentMode: .fit)
+        .frame(maxWidth: 260)
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .onTapGesture { if image != nil { full = true } }
+        .accessibilityLabel("Foto")
+        .task(id: message.id) {
+            if let data = await model.imageData(message) { image = UIImage(data: data) }
+        }
+        .fullScreenCover(isPresented: $full) {
+            ZStack(alignment: .topTrailing) {
+                Color.black.ignoresSafeArea()
+                if let image { Image(uiImage: image).resizable().scaledToFit() }
+                Button { full = false } label: { Image(systemName: "xmark.circle.fill").font(.largeTitle).foregroundStyle(.white) }
+                    .padding()
+                    .accessibilityLabel("Schließen")
+            }
+        }
+    }
+}
+
+struct LinkCard: View {
+    let link: LinkPreview
+
+    var body: some View {
+        Link(destination: URL(string: link.url) ?? URL(string: "about:blank")!) {
+            VStack(alignment: .leading, spacing: 4) {
+                if let data = link.image, let image = UIImage(data: data) {
+                    Image(uiImage: image).resizable().scaledToFill().frame(maxHeight: 140).clipped()
+                }
+                if let title = link.title { Text(title).font(.subheadline.bold()).lineLimit(2) }
+                Text(URL(string: link.url)?.host ?? link.url).font(.caption).foregroundStyle(.secondary)
+            }
+            .padding(8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+struct PollView: View {
+    let question: String
+    let poll: PollInfo
+    let counts: [Int]
+    let mine: [Int]
+    let closed: Bool
+    let vote: ([Int]) -> Void
+
+    var body: some View {
+        let total = max(1, counts.reduce(0, +))
+        VStack(alignment: .leading, spacing: 8) {
+            Text(question).font(.headline)
+            Text(closed ? "Umfrage beendet" : (poll.multiple ? "Mehrere Antworten möglich" : "Eine Antwort"))
+                .font(.caption).foregroundStyle(.secondary)
+            ForEach(Array(poll.options.enumerated()), id: \.offset) { i, option in
+                Button {
+                    guard !closed else { return }
+                    if poll.multiple {
+                        vote(mine.contains(i) ? mine.filter { $0 != i } : mine + [i])
+                    } else {
+                        vote(mine == [i] ? [] : [i])
+                    }
+                } label: {
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack {
+                            Image(systemName: mine.contains(i) ? "checkmark.circle.fill" : "circle")
+                            Text(option)
+                            Spacer()
+                            Text("\(counts.indices.contains(i) ? counts[i] : 0)").foregroundStyle(.secondary)
+                        }
+                        ProgressView(value: Double(counts.indices.contains(i) ? counts[i] : 0), total: Double(total))
+                    }
+                }
+                .buttonStyle(.plain)
+                .disabled(closed)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(option)
+                .accessibilityValue("\(counts.indices.contains(i) ? counts[i] : 0)")
+                .accessibilityAddTraits(mine.contains(i) ? [.isButton, .isSelected] : .isButton)
+                .accessibilityIdentifier("poll.option.\(i)")
+            }
+        }
+        .frame(minWidth: 220)
+    }
+}
+
+/// Neue Umfrage: Frage, 2–12 Antworten, eine oder mehrere wählbar.
+struct PollComposer: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var question = ""
+    @State private var options = ["", ""]
+    @State private var multiple = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Frage") { TextField("Frage", text: $question) }
+                Section("Antworten") {
+                    ForEach(options.indices, id: \.self) { i in TextField("Antwort \(i + 1)", text: $options[i]) }
+                    if options.count < 12 { Button("Antwort hinzufügen") { options.append("") } }
+                }
+                Toggle("Mehrere Antworten erlauben", isOn: $multiple)
+            }
+            .navigationTitle("Umfrage")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Senden") {
+                        let clean = options.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+                        Task {
+                            await model.sendPoll(question: question, options: clean, multiple: multiple)
+                            dismiss()
+                        }
+                    }
+                    .disabled(question.trimmingCharacters(in: .whitespaces).isEmpty || options.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.count < 2)
+                }
+            }
+        }
+    }
+}
+
+/// Senden planen: Zeitpunkt wählen (geht hinaus, solange die App läuft, sonst beim nächsten Öffnen).
+struct ScheduleSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let text: String
+    let schedule: (Date) -> Void
+    @State private var date = Date().addingTimeInterval(3600)
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Text(text).lineLimit(3)
+                DatePicker("Senden am", selection: $date, in: Date()...)
+            }
+            .navigationTitle("Senden planen")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Planen") {
+                        schedule(date)
+                        dismiss()
+                    }
+                    .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+        }
+        .presentationDetents([.medium])
+    }
+}
+
+/// Weiterleiten an einen oder mehrere Chats.
+struct ForwardSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let message: ChatMessage
+    @State private var selected = Set<String>()
+
+    var body: some View {
+        NavigationStack {
+            List(model.chats, selection: $selected) { chat in
+                Text(chat.contact.displayName).tag(chat.contact.key)
+            }
+            .environment(\.editMode, .constant(.active))
+            .navigationTitle("Weiterleiten")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Senden") {
+                        let targets = Array(selected)
+                        Task {
+                            await model.forward(message, to: targets)
+                            dismiss()
+                        }
+                    }
+                    .disabled(selected.isEmpty)
+                }
+            }
+        }
+    }
+}
+
+/// Haken wie in der App: Uhr = wartet, ✓ = übergeben bzw. im Postfach, ✓✓ = zugestellt, blau = gelesen, ! = abgelaufen.
+struct StatusTicks: View {
+    let status: MessageStatus
+
+    var body: some View {
+        switch status {
+        case .pending:
+            Image(systemName: "clock").accessibilityLabel("wartet")
+        case .sent:
+            Image(systemName: "checkmark").accessibilityLabel("gesendet")
+        case .delivered:
+            DoubleCheck().accessibilityLabel("zugestellt")
+        case .read:
+            DoubleCheck().foregroundStyle(.tint).accessibilityLabel("gelesen")
+        case .failed:
+            Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.red).accessibilityLabel("nicht zugestellt")
+        }
+    }
+}
+
+private struct DoubleCheck: View {
+    var body: some View {
+        ZStack(alignment: .leading) {
+            Image(systemName: "checkmark")
+            Image(systemName: "checkmark").offset(x: 5)
+        }
+        .padding(.trailing, 5)
+    }
+}

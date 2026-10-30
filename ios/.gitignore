@@ -1,0 +1,10 @@
+# Build-Ergebnisse von SwiftPM und Xcode
+.build/
+.swiftpm/
+DerivedData/
+build/
+*.xcresult
+
+# Persönliche Xcode-Einstellungen
+xcuserdata/
+*.xcuserstate
