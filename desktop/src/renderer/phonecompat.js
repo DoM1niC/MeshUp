@@ -183,6 +183,11 @@
  *      error?}]} – je Netz mit Suche die Treffer als Ziele wie bei „forwardTargets“ (dazu bot), startbar mit „startTarget“;
  *      unter 2 Zeichen ohne Treffer (nur, wo sich suchen lässt), loading = gleich noch einmal fragen. Ältere Handys: kein
  *      Blockieren im Netz, in „Neuer Chat“ nur die Kontaktliste
+ *  43  Umfrageergebnisse über die Bridge (Bridge-Link 1.21 pollresults.v1 – Telegram; netpolls.js): Umfragen tragen netResults
+ *      und results {closed, totalVoters, answers: [{index, voters, chosen}]} (Zahlen, mine und voters schon daraus, recent
+ *      leer – anonym), „votes“ je Antwort count; „pollResults“ {message, force?} → {results} fragt beim Anzeigen nach (höchstens
+ *      alle 30 s je Umfrage). Einmal-Ansicht aus Signal und Telegram ohne Neues (viewOnce wie bisher, nur am Handy). Ältere
+ *      Handys schicken kein netResults – dann die Stimmen wie bisher
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -192,7 +197,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 42;
+  const API_LEVEL = 43;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -228,6 +233,7 @@
   const LEVEL_39 = 'stickerPackAdd';
   const LEVEL_41 = 'customEmoji';
   const LEVEL_42 = 'netBlock netSearch';
+  const LEVEL_43 = 'pollResults';
 
   /** Anfrage → nötige Stufe; was hier fehlt, gibt es seit Stufe 1. */
   const REQUEST_LEVEL = Object.freeze(
@@ -259,6 +265,7 @@
       ...LEVEL_39.split(' ').map((t) => [t, 39]),
       ...LEVEL_41.split(' ').map((t) => [t, 41]),
       ...LEVEL_42.split(' ').map((t) => [t, 42]),
+      ...LEVEL_43.split(' ').map((t) => [t, 43]),
     ]),
   );
 
@@ -343,6 +350,8 @@
     netBlock: 42,
     // Nutzer im Netz suchen in „Neuer Chat“ („netSearch“, Treffer startbar mit „startTarget“) – Bridge-Link 1.21.
     netSearch: 42,
+    // Umfrageergebnisse über die Bridge (Telegram): Zahlen ohne Wählende, „pollResults“ beim Anzeigen.
+    netPollResults: 43,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

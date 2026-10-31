@@ -237,6 +237,16 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String, val
     val pollVotes: StateFlow<Map<String, List<eu.threedns.meshup.data.db.PollVoteEntity>>> =
         windowed { since -> repo.pollVotes(conversationId, since) }.map { list -> list.groupBy { it.messageId } }.state(emptyMap())
 
+    /**
+     * Netz-Chat, dessen Umfrageergebnisse über die Bridge kommen (Bridge-Link 1.21, pollresults.v1 – Telegram): je Umfrage das
+     * zuletzt geholte Ergebnis (nur im Speicher); null = in diesem Chat nicht (dann zählen die einzelnen Stimmen).
+     */
+    val netPollResults: StateFlow<Map<String, eu.threedns.meshup.networks.NetPollResult>?> =
+        combine(conversation, c.networks.pollResults) { conv, results -> results.takeIf { c.networks.hasPollResults(conv) } }.state(null)
+
+    /** Ergebnis einer solchen Umfrage nachfragen – höchstens alle 30 s je Umfrage, mit [force] sofort („Stimmen ansehen“). */
+    fun refreshPollResults(messageId: String, force: Boolean = false) = c.networks.refreshPollResults(conversationId, messageId, force)
+
     /** Eigene Sprachnachrichten, die alle Empfänger abgespielt haben – das Mikrofon an der Blase wird blau. */
     val heardVoice: StateFlow<Set<String>> = windowed { since -> repo.heardVoice(conversationId, since) }.state(emptySet())
 

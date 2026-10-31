@@ -263,6 +263,9 @@ fun ChatScreen(
     val readMarks by vm.readMarks.collectAsStateWithLifecycle()
     val polls by vm.polls.collectAsStateWithLifecycle()
     val pollVotes by vm.pollVotes.collectAsStateWithLifecycle()
+    // Netz-Umfragen mit Ergebnissen über die Bridge (pollresults.v1): für die Blasen über LocalNetPolls (Polls.kt).
+    val netPollResults by vm.netPollResults.collectAsStateWithLifecycle()
+    val netPolls = remember(netPollResults) { netPollResults?.let { NetPollSource(it) { id, force -> vm.refreshPollResults(id, force) } } }
     val heardVoice by vm.heardVoice.collectAsStateWithLifecycle()
     val stories by vm.stories.collectAsStateWithLifecycle()
     val contactsByKey by vm.contactsByKey.collectAsStateWithLifecycle()
@@ -1444,6 +1447,7 @@ fun ChatScreen(
                     androidx.compose.runtime.CompositionLocalProvider(
                         LocalGifAutoplay provides settings.gifAutoplay,
                         LocalGifPlayers provides gifPlayers,
+                        LocalNetPolls provides netPolls,
                     ) {
                         LazyColumn(
                             state = listState,
@@ -2249,6 +2253,10 @@ fun ChatScreen(
             pollDetailsFor = null
         } else {
             val own = messages.firstOrNull { it.message.id == id }?.message
+            // Netz-Umfrage mit Ergebnissen über die Bridge: beim Öffnen sofort nachfragen, Zahlen aus dem Ergebnis.
+            if (netPollResults != null) LaunchedEffect(id) { vm.refreshPollResults(id, force = true) }
+            val myVote = pollVotes[id].orEmpty().firstOrNull { it.voterKey == vm.selfKey }
+            val netView = netPollResults?.get(id)?.let { eu.threedns.meshup.networks.NetPollResults.view(it, myVote?.let { v -> eu.threedns.meshup.data.Polls.decodeChoices(v.choices) }, myVote?.at ?: 0L) }
             PollDetailsSheet(
                 question,
                 poll,
@@ -2256,6 +2264,7 @@ fun ChatScreen(
                 pollPerson,
                 onDismiss = { pollDetailsFor = null },
                 onClose = { closePollFor = id }.takeIf { !isNetwork && own != null && eu.threedns.meshup.data.Polls.canClose(own.outgoing, own.deleted, poll.closedAt) },
+                net = netView,
             )
         }
     }

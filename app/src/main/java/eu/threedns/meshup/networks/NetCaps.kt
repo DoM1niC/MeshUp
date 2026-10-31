@@ -246,6 +246,12 @@ data class NetCaps(
          */
         fun search(networkCaps: String?): Boolean = flag(networkCaps, "search") ?: false
 
+        /**
+         * Holt die App die Ergebnisse von Netz-Umfragen über die Bridge (NetNetwork.caps „pollResults“, Bridge-Link 1.21 –
+         * Telegram, wo Stimmen nicht einzeln kommen)? Ohne Angabe nicht.
+         */
+        fun pollResults(networkCaps: String?): Boolean = flag(networkCaps, "pollResults") ?: false
+
         /** Tauscht das Netz den Online-Status aus (NetNetwork.caps „presence“)? Ohne Angabe gilt presence.v1 der Bridge. */
         fun presence(networkCaps: String?): Boolean = flag(networkCaps, "presence") ?: true
 

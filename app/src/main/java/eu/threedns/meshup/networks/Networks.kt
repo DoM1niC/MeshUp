@@ -848,7 +848,11 @@ class Networks(
         // Erwähnungen (Bridge-Link 1.13, mentions.v1): IDs der Bridge → wie in der App (x:-ID bzw. das eigene Konto).
         val network = ev.network.ifBlank { conv.network ?: NETWORK_FALLBACK }
         when (inner) {
-            is Payload.Message -> onMessage(conv, ev, inner, sender, quiet, backfill, fromNet(b, network, inner.mentions))
+            // Einmal-Ansicht (Bridge-Link 1.21, viewonce.v1): Medium aus viewOnce wie bei MeshUp-Kontakten (ViewOnce.unwrap);
+            // steckt nicht genau eins drin, bleibt der Hinweis für ältere Versionen als Text.
+            is Payload.Message -> eu.threedns.meshup.data.ViewOnce.unwrap(inner).let { plain ->
+                onMessage(conv, ev, plain ?: inner, sender, quiet, backfill, fromNet(b, network, inner.mentions), once = inner.viewOnce.takeIf { plain != null })
+            }
             is Payload.Edit -> onEdit(conv, ev, inner, sender, fromNet(b, network, inner.mentions))
             is Payload.Delete -> onDelete(conv, ev, inner, sender)
             is Payload.Reaction -> onReaction(conv, ev, inner, sender, quiet)
@@ -943,8 +947,11 @@ class Networks(
         quiet: Boolean,
         backfill: Boolean,
         mentions: List<Mention> = emptyList(),
+        /** Einmal-Ansicht (NetViewOnce): das Medium steckt schon in [m], hier nur die Angaben dazu. */
+        once: eu.threedns.meshup.mesh.protocol.ViewOnceMedia? = null,
     ) {
         val now = System.currentTimeMillis()
+        val viewOnce = once != null
         // Echo einer eigenen Sendung (von hier oder einem anderen eigenen Gerät): Ereignis-ID übernehmen, „gesendet“.
         if (ev.fromMe && ev.txn != null) {
             net.byTxn(ev.txn)?.let { mine ->
@@ -973,7 +980,8 @@ class Networks(
         // Medien (P5): Bild bzw. Sprachnachricht in der Nachricht, größere als Datei-Angebot des Gateways (oft ohne
         // Prüfsummen – die Bridge holt es erst auf Abruf). Der Verlauf lädt nie von selbst.
         val fileId = m.file?.let { offer ->
-            val auto = !backfill && settings.settings.value.netMediaAuto && offer.size <= IncomingHandler.AUTO_DOWNLOAD_BYTES
+            // Eigene Einmal-Ansicht (vom Handy im Netz): lässt sich hier nicht öffnen – nicht von selbst laden.
+            val auto = !backfill && settings.settings.value.netMediaAuto && offer.size <= IncomingHandler.AUTO_DOWNLOAD_BYTES && !(viewOnce && sender == myKey)
             transfers().registerIncoming(offer, ev.eventId, auto, verifyByKey = offer.hashes.isEmpty())
         }
         val voice = m.audio != null && m.audio.size <= MediaFiles.MAX_VOICE_BYTES
@@ -987,7 +995,7 @@ class Networks(
         }
         if (text.isNullOrBlank() && location == null && mediaPath == null && fileId == null) return
         // Sticker aus dem Netz (Gateway, sticker.v1): nur mit Bild bzw. Datei-Angebot – sonst bleibt es ein Bild bzw. Text.
-        val sticker = if (!voice && !voiceFile && card == null) eu.threedns.meshup.data.Stickers.accept(m.sticker, m.image, m.file?.takeIf { fileId != null }) else null
+        val sticker = if (!viewOnce && !voice && !voiceFile && card == null) eu.threedns.meshup.data.Stickers.accept(m.sticker, m.image, m.file?.takeIf { fileId != null }) else null
         // Linkvorschau aus dem Netz (Bridge-Link 1.7, preview.v1): nur an reinem Text, wie in MeshUp-Chats. Das Vorschaubild
         // von WhatsApp kann größer sein als die eigenen – dann hier verkleinern.
         val link = m.link?.takeIf {
@@ -1009,7 +1017,7 @@ class Networks(
         val read = fromMe || backfill
         // Album aus dem Netz (Bridge-Link 1.8, album.v1): nur Fotos und Videos; spätere Teile reihen sich neben die
         // schon empfangenen desselben Absenders ein.
-        val album = m.album?.takeIf { albumOk(it) && (mediaPath != null || fileId != null) && !voice && !voiceFile && card == null && sticker == null }
+        val album = m.album?.takeIf { albumOk(it) && !viewOnce && (mediaPath != null || fileId != null) && !voice && !voiceFile && card == null && sticker == null }
         val timestamp = albumTimestamp(album?.let { messages.albumMember(conv.id, it.id, sender) }, album?.index ?: 0, timeOf(ev.at, now))
         // Erwähnungen nur in Netz-Gruppen und nur am Text der Nachricht (nicht an Standort, Umfrage, Karte).
         val spans = if (conv.peerKey == null && card == null && pollOptions == null && location == null && m.poll == null && sticker == null) Mentions.clean(mentions, text) else emptyList()
@@ -1022,6 +1030,8 @@ class Networks(
             senderKey = sender,
             outgoing = fromMe,
             kind = when {
+                // Einmal-Ansicht: ein großes Foto (Angebot mit image/…) bleibt ein Foto.
+                once != null -> NetViewOnce.kind(once, voice || voiceFile)
                 voiceFile -> MessageKind.VOICE
                 fileId != null -> MessageKind.FILE
                 voice -> MessageKind.VOICE
@@ -1069,8 +1079,9 @@ class Networks(
             albumId = album?.id,
             albumIndex = album?.index ?: 0,
             // Videonotiz aus dem Netz (WhatsApp „PTV“), sobald das Gateway das Kennzeichen am Datei-Angebot mitschickt.
-            videoNote = fileId != null && eu.threedns.meshup.files.VideoNote.accepts(m.file, voiceFile),
-            gif = fileId != null && eu.threedns.meshup.files.GifMedia.acceptsVideo(m.file, voiceFile),
+            videoNote = fileId != null && eu.threedns.meshup.files.VideoNote.accepts(m.file, voiceFile, viewOnce),
+            gif = fileId != null && eu.threedns.meshup.files.GifMedia.acceptsVideo(m.file, voiceFile, viewOnce),
+            viewOnce = viewOnce,
             mentions = Mentions.encode(spans),
             // Ich bin gemeint (mein Konto bzw. „@alle“) – auf jedem eigenen Gerät gleich, die Bridge nennt sie alle gleich.
             mentionsMe = !fromMe && repo.mentionsMe(conv, spans),
@@ -1094,8 +1105,10 @@ class Networks(
             media.delete(linkImagePath)
             return
         }
+        // Einmal-Ansicht: Grenze laut Netz für die Anzeige merken (nur im Speicher).
+        once?.let { viewLimits.put(entity.id, it) }
         // Ohne brauchbare Wellenform: aus der Tondatei nachrechnen; lange Sprachnachricht schon da → gleich abspielbar.
-        if (voice || voiceFile) repo.voiceWaves.request(entity)
+        if ((voice || voiceFile) && !viewOnce) repo.voiceWaves.request(entity)
         if (voiceFile) repo.materializeVoices(fileId)
         if (fromMe) return
         when {
@@ -1302,6 +1315,10 @@ class Networks(
             return
         }
         val m = find(r.upTo)?.takeIf { it.conversationId == conv.id } ?: return
+        if (r.opened && !r.delivered) {
+            onOpened(b, conv, r, m)
+            return
+        }
         if (r.played && !r.delivered) {
             onPlayed(b, conv, r, m)
             return
@@ -1375,6 +1392,92 @@ class Networks(
 
     /** Man selbst in Netz-Chat [conv]: das eigene Konto und eigene weitere Nummern bei seiner Bridge (für „alle haben …“). */
     suspend fun ownKeysOf(conv: ConversationEntity): List<String> = conv.bridgeKey?.let { net.bridge(it) }?.let { ownKeys(it) } ?: listOf(myKey)
+
+    // ---------------------------------------------------------------- Bridge-Link 1.21: Einmal-Ansicht, Umfrageergebnisse
+
+    /** Grenzen der Einmal-Ansichten laut Netz (viewLimit, nur zur Anzeige, nur im Speicher – NetViewOnce). */
+    private val viewLimits = NetViewOnce.Limits()
+
+    /** Grenze laut Netz für die Einmal-Ansicht [messageId] (wie oft bzw. wie lange nach dem Öffnen); null = keine bekannt. */
+    fun viewLimitOf(messageId: String): NetViewOnce.Limits.Limit? = viewLimits.get(messageId)
+
+    /**
+     * „Geöffnet“ einer Einmal-Ansicht (Bridge-Link 1.21, viewonce.v1) – genau die Nachricht [m]. Eine eingegangene: selbst
+     * geöffnet (am Handy im Netz bzw. auf einem anderen eigenen Gerät) oder im Netz abgelaufen – die Bridge schickt dann statt
+     * einer Löschung nur diese Quittung (vom Besitzer; Telegram mit Zeitgrenze erst nach Ablauf, auch wenn hier geöffnet
+     * wurde): hier ebenso geöffnet, das Medium ist weg. Ein Kontakt hat eine eigene geöffnet: wie „abgespielt“ nur mit eigenen
+     * Lesebestätigungen als „geöffnet“ festgehalten; im Einzelchat steht dann „Geöffnet“ an der Blase.
+     */
+    private suspend fun onOpened(b: BridgeEntity, conv: ConversationEntity, r: Payload.NetReceipt, m: MessageEntity) {
+        val at = NetReceipts.timeOf(r.at, System.currentTimeMillis()).coerceAtLeast(1)
+        if (!m.outgoing) {
+            if (m.viewOnce && m.viewedAt == 0L && messages.markViewed(m.id, at) > 0) repo.purgeViewOnce(m.id)
+            return
+        }
+        if (!m.outgoing || m.deleted || !settings.settings.value.readReceipts || !NetIds.isGhostId(r.reader)) return
+        val reader = NetIds.ghost(b.key, conv.network ?: NETWORK_FALLBACK, r.reader)
+        db.withWriteTransaction {
+            receipts.insertAll(listOf(ReceiptEntity(m.id, reader, envelopeId = null)))
+            receipts.markOpened(m.id, reader, at)
+        }
+        if (m.viewOnce && conv.peerKey != null) messages.markViewed(m.id, at)
+    }
+
+    /**
+     * Einmal-Ansicht [m] in MeshUp geöffnet (Bridge-Link 1.21, viewonce.v1): Das Netz erfährt es (Signal und Telegram
+     * verbrauchen das Medium auch dort, WhatsApp zeigt „Geöffnet“ beim Absender) – wie „abgespielt“ nur mit
+     * Lesebestätigungen; die eigenen anderen Geräte immer (mirrorOnly, gespiegelt vom Gateway), dort ist das Medium dann auch
+     * weg. Solche Nachrichten macht nur ein Gateway, das `opened` kennt – es schickt es nur an eine Bridge mit viewonce.v1.
+     */
+    suspend fun markOpened(conv: ConversationEntity, m: MessageEntity) {
+        if (m.outgoing || !m.viewOnce || conv.type != ConversationType.NETWORK) return
+        val bridge = conv.bridgeKey ?: return
+        val chat = conv.remoteChatId ?: return
+        val mirrorOnly = !settings.settings.value.readReceipts
+        if (mirrorOnly && net.bridge(bridge)?.let { READ_MIRROR in featuresOf(it) } != true) return
+        send(bridge, Payload.NetRead(chat, m.id, System.currentTimeMillis(), mirrorOnly = mirrorOnly, opened = true))
+    }
+
+    /** Ergebnisse der Netz-Umfragen über die Bridge (pollresults.v1) je Nachrichten-ID – nur im Speicher (NetPollResults). */
+    private val pollCache = NetPollResultCache()
+    val pollResults: StateFlow<Map<String, NetPollResult>> = pollCache.results
+
+    /**
+     * Kommen die Ergebnisse der Umfragen in [conv] über die Bridge (Bridge-Link 1.21: pollresults.v1 und caps „pollResults“
+     * des Netzes – Telegram, wo Stimmen nicht einzeln kommen)?
+     */
+    suspend fun hasPollResults(conv: ConversationEntity?): Boolean {
+        if (conv?.type != ConversationType.NETWORK) return false
+        val b = conv.bridgeKey?.let { net.bridge(it) } ?: return false
+        return POLL_RESULTS in featuresOf(b) && NetCaps.pollResults(networkCaps(b, conv.network))
+    }
+
+    /**
+     * Ergebnis der Umfrage [messageId] in [conv] bei der Bridge nachfragen (`net.cmd poll_results`) – höchstens alle 30 s je
+     * Umfrage, mit [force] sofort („Stimmen ansehen“, nach einer eigenen Stimme). Liefert das neue bzw. das zuletzt bekannte
+     * Ergebnis (null = keins).
+     */
+    suspend fun fetchPollResults(conv: ConversationEntity, messageId: String, force: Boolean = false): NetPollResult? {
+        val known = pollCache.results.value[messageId]
+        if (!hasPollResults(conv)) return known
+        val bridge = conv.bridgeKey ?: return known
+        val chat = conv.remoteChatId ?: return known
+        val poll = db.polls().get(messageId) ?: return known
+        if (!pollCache.claim(messageId, System.currentTimeMillis(), force)) return known
+        val r = command(bridge, NetPollResults.CMD, NetPollResults.args(chat, messageId), POLL_RESULTS_TIMEOUT_MS)
+        if (r?.ok != true) {
+            Log.i(TAG, "Umfrageergebnis ${messageId.take(10)}: ${r?.error?.code ?: "keine Antwort"}")
+            return known
+        }
+        val result = NetPollResults.parse(dataOf(r), poll.optionList().size, System.currentTimeMillis()) ?: return known
+        pollCache.put(messageId, result)
+        return pollCache.results.value[messageId]
+    }
+
+    /** Wie [fetchPollResults], ohne zu warten – beim Anzeigen im Chat bzw. am Computer. */
+    fun refreshPollResults(conversationId: String, messageId: String, force: Boolean = false) {
+        scope.launch { conversations.get(conversationId)?.let { fetchPollResults(it, messageId, force) } }
+    }
 
     /** Wie [ownKeysOf] für alle Bridges zusammen (Chatliste: die x:-IDs tragen die Bridge, mischen sich also nicht). */
     suspend fun ownKeysAll(): List<String> = (listOf(myKey) + net.bridges().flatMap { ownKeys(it) }).distinct()
@@ -1670,7 +1773,15 @@ class Networks(
         val chat = conv.remoteChatId ?: return false
         val txn = UUID.randomUUID().toString()
         pending[txn] = PendingOp(OP_VOTE, conv.id, m.id, null)
-        return sendNet(bridge, chat, txn, Payload.Vote(m.id, choices, at = at))
+        val sent = sendNet(bridge, chat, txn, Payload.Vote(m.id, choices, at = at))
+        // Ergebnisse über die Bridge (pollresults.v1): kurz danach neu fragen – die Stimme muss erst im Netz ankommen.
+        if (sent && hasPollResults(conv)) {
+            scope.launch {
+                delay(NetPollResults.AFTER_VOTE_MS)
+                fetchPollResults(conv, m.id, force = true)
+            }
+        }
+        return sent
     }
 
     /** Kann die Bridge dieses Chats Kontakte und Termine senden (Bridge-Link 1.3, rich.v1) – und das Netz laut Fähigkeiten? */
@@ -2260,7 +2371,7 @@ class Networks(
         // Foto eines Status aus dem Netz (Angebot): ersetzt die Vorschau im Betrachter.
         runCatching { stories.onFileComplete(fileId) }.onFailure { Log.w(TAG, "Status-Foto aus dem Netz", it) }
         val f = db.files().get(fileId)?.takeIf { it.mime.startsWith("image/") } ?: return
-        val m = messages.get(f.messageId ?: return)?.takeIf { it.kind == MessageKind.FILE && it.mediaPath == null && !it.deleted } ?: return
+        val m = messages.get(f.messageId ?: return)?.takeIf { it.kind == MessageKind.FILE && it.mediaPath == null && !it.deleted && !it.viewOnce } ?: return
         if (conversations.get(m.conversationId)?.type != ConversationType.NETWORK) return
         // Entschlüsselt nur für die Dauer der Vorschau – keine dauerhafte Klartextkopie im Cache.
         val bytes = transfers().withDecrypted(fileId) { file ->
@@ -2873,6 +2984,15 @@ class Networks(
 
         /** Feature des Bridge-Links für „abgespielt“ bei Sprachnachrichten (1.20): NetReceipt.played, NetRead.played. */
         const val PLAYED = "played.v1"
+
+        /** Feature des Bridge-Links für Umfrageergebnisse über die Bridge (1.21): NetCommand „poll_results“ (NetPollResults). */
+        const val POLL_RESULTS = "pollresults.v1"
+
+        /** Feature des Bridge-Links für die Einmal-Ansicht auch bei Signal und Telegram (1.21): NetRead.opened, NetReceipt.opened. */
+        const val VIEW_ONCE = "viewonce.v1"
+
+        /** So lange wartet die App auf ein Umfrageergebnis (die Bridge darf es bis zu 60 s verzögert schicken). */
+        private const val POLL_RESULTS_TIMEOUT_MS = 60_000L
 
         /** Anrufe über die Bridge (Bridge-Link 1.15, Stufe 3): Die Bridge ist die Gegenstelle im Anruf (CallSignal.net). */
         const val CALL_MEDIA = "call.v2"

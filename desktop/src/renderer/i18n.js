@@ -543,6 +543,9 @@
     voice_near_limit: '{seconds} s left – voice messages here can be up to {max} long',
     voice_too_short: 'Too short – record for at least a second',
     votes_n: { one: '{count} vote', other: '{count} votes' },
+    // Netz-Umfragen mit Ergebnissen über die Bridge (Stufe 43, netpolls.js – Telegram): ohne Namen der Wählenden.
+    netpoll_anonymous_votes: 'Anonymous · {votes}',
+    netpoll_anonymous_note: 'The network only shares how many people voted, not who voted for what.',
     waiting: 'Waiting',
     yesterday_at: 'Yesterday, {time}',
 
@@ -1624,6 +1627,8 @@
     voice_near_limit: 'Noch {seconds} s – Sprachnachrichten sind hier höchstens {max} lang',
     voice_too_short: 'Zu kurz – mindestens eine Sekunde aufnehmen',
     votes_n: { one: '{count} Stimme', other: '{count} Stimmen' },
+    netpoll_anonymous_votes: 'Anonym · {votes}',
+    netpoll_anonymous_note: 'Das Netz nennt nur, wie viele abgestimmt haben – nicht, wer was gewählt hat.',
     waiting: 'Wartet',
     yesterday_at: 'Gestern, {time}',
 

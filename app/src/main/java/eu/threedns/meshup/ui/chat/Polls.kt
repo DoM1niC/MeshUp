@@ -64,6 +64,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -75,6 +76,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -121,6 +123,9 @@ import eu.threedns.meshup.data.db.MessageRow
 import eu.threedns.meshup.data.db.PollEntity
 import eu.threedns.meshup.data.db.PollVoteEntity
 import eu.threedns.meshup.data.optionList
+import eu.threedns.meshup.networks.NetPollResult
+import eu.threedns.meshup.networks.NetPollResults
+import eu.threedns.meshup.networks.NetPollView
 import eu.threedns.meshup.ui.components.Avatar
 import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.ui.theme.MeshTheme
@@ -131,6 +136,37 @@ import java.time.ZoneId
 
 /** Wer abgestimmt hat – Name, Profilbild, Farbschlüssel und Name für die Initialen (bei „Du" der eigene). */
 data class PollPerson(val name: String, val avatarPath: String?, val colorKey: String, val avatarName: String = name)
+
+// ------------------------------------------------------------------ Netz-Umfragen mit Ergebnissen über die Bridge
+
+/**
+ * Netz-Chat, dessen Umfrageergebnisse über die Bridge kommen (Bridge-Link 1.21, pollresults.v1 – Telegram, wo Stimmen nicht
+ * einzeln kommen): je Umfrage das zuletzt geholte Ergebnis ([results], nur im Speicher) und [refresh] (Nachrichten-ID,
+ * sofort?) zum Nachfragen. Der Chat stellt es über [LocalNetPolls] bereit; null = Chat ohne (dann zählen die Stimmen).
+ */
+class NetPollSource(val results: Map<String, NetPollResult>, val refresh: (String, Boolean) -> Unit)
+
+val LocalNetPolls = compositionLocalOf<NetPollSource?> { null }
+
+/**
+ * Anzeige einer Netz-Umfrage aus dem Ergebnis der Bridge ([NetPollResults.view] mit der eigenen Stimme aus MeshUp) – null
+ * ohne Ergebnis bzw. in Chats ohne. Fragt nach, solange die Umfrage zu sehen ist: gleich beim Anzeigen, dann alle 30 s
+ * (Networks drosselt je Umfrage zusätzlich).
+ */
+@Composable
+private fun rememberNetPollView(messageId: String, votes: List<PollVoteEntity>, selfKey: String): NetPollView? {
+    val source = LocalNetPolls.current ?: return null
+    val refresh by rememberUpdatedState(source.refresh)
+    LaunchedEffect(messageId) {
+        while (true) {
+            refresh(messageId, false)
+            delay(NetPollResults.REFRESH_MS)
+        }
+    }
+    val result = source.results[messageId] ?: return null
+    val own = votes.firstOrNull { it.voterKey == selfKey }
+    return remember(result, own) { NetPollResults.view(result, own?.choiceSet(), own?.at ?: 0L) }
+}
 
 // ------------------------------------------------------------------ Blase
 
@@ -160,13 +196,17 @@ fun PollContent(
     val options = remember(poll) { poll?.optionList().orEmpty() }
     val multiple = poll?.multiple ?: true
     val tally = remember(options, votes) { Polls.tally(options.size, votes) }
-    val voters = remember(votes) { votes.count { it.choiceSet().isNotEmpty() } }
-    val mine = remember(votes, selfKey) { votes.firstOrNull { it.voterKey == selfKey }?.choiceSet().orEmpty() }
+    // Netz-Umfrage mit Ergebnissen über die Bridge (pollresults.v1): Zahlen, eigene Wahl und „Beendet“ aus dem Ergebnis.
+    val net = rememberNetPollView(m.id, votes, selfKey)
+    val voters = remember(votes, net) { net?.total ?: votes.count { it.choiceSet().isNotEmpty() } }
+    val mine = remember(votes, selfKey, net) { net?.mine ?: votes.firstOrNull { it.voterKey == selfKey }?.choiceSet().orEmpty() }
+    val counts = remember(tally, net) { net?.counts ?: tally.map { it.size } }
     val endsAt = poll?.endsAt ?: 0L
     val closedAt = poll?.closedAt ?: 0L
     val now = rememberPollClock(endsAt, closedAt)
-    val ended = Polls.isEnded(endsAt, closedAt, now)
-    val leading = remember(tally, ended) { if (ended) Polls.leading(tally.map { it.size }) else emptySet() }
+    val netClosed = net?.closed == true && !Polls.isEnded(endsAt, closedAt, now)
+    val ended = Polls.isEnded(endsAt, closedAt, now) || netClosed
+    val leading = remember(counts, ended) { if (ended) Polls.leading(counts) else emptySet() }
     Column(Modifier.width(width)) {
         Column(Modifier.padding(start = 8.dp, end = 8.dp, top = 5.dp)) {
             Text(m.text.orEmpty(), color = colors.onBubble, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold)
@@ -174,7 +214,11 @@ fun PollContent(
                 Icon(if (ended) Icons.Filled.Lock else Icons.Filled.DoneAll, null, tint = meta, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
                 Text(
-                    if (ended) pollStatus(endsAt, closedAt, now) else stringResource(if (multiple) R.string.poll_select_multiple else R.string.poll_select_one),
+                    when {
+                        netClosed -> stringResource(R.string.poll_ended)
+                        ended -> pollStatus(endsAt, closedAt, now)
+                        else -> stringResource(if (multiple) R.string.poll_select_multiple else R.string.poll_select_one)
+                    },
                     color = meta,
                     fontSize = 13.sp,
                 )
@@ -188,13 +232,15 @@ fun PollContent(
             }
             options.forEachIndexed { index, option ->
                 val chosenBy = tally.getOrNull(index).orEmpty()
+                val count = counts.getOrElse(index) { 0 }
                 PollOptionRow(
                     text = option,
                     selected = index in mine,
                     multiple = multiple,
-                    count = chosenBy.size,
-                    fraction = if (voters == 0) 0f else chosenBy.size / voters.toFloat(),
-                    voters = chosenBy.take(3).map { person(it.voterKey) },
+                    count = count,
+                    fraction = if (voters == 0) 0f else (count / voters.toFloat()).coerceIn(0f, 1f),
+                    // Über die Bridge kommen keine einzelnen Stimmen: ohne Profilbilder („anonym“).
+                    voters = if (net != null) emptyList() else chosenBy.take(3).map { person(it.voterKey) },
                     bubble = bubble,
                     meta = meta,
                     enabled = !ended,
@@ -203,6 +249,16 @@ fun PollContent(
                 )
             }
             Box(Modifier.fillMaxWidth().padding(top = 1.dp, bottom = 5.dp), contentAlignment = Alignment.CenterEnd) {
+                if (net != null) {
+                    Text(
+                        stringResource(R.string.netpoll_anonymous_votes, pluralStringResource(R.plurals.poll_votes, voters, voters)),
+                        color = meta,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.align(Alignment.CenterStart).padding(end = 72.dp),
+                    )
+                }
                 MessageMeta(row)
             }
         }
@@ -353,10 +409,13 @@ fun PollDetailsSheet(
     person: (String) -> PollPerson,
     onDismiss: () -> Unit,
     onClose: (() -> Unit)? = null,
+    /** Netz-Umfrage mit Ergebnis über die Bridge (pollresults.v1): Zahlen daraus, Wählende ohne Namen („anonym“). */
+    net: NetPollView? = null,
 ) {
     val options = remember(poll) { poll.optionList() }
-    val tally = remember(options, votes) { Polls.tally(options.size, votes) }
-    val leading = remember(tally) { Polls.leading(tally.map { it.size }) }
+    val tally = remember(options, votes, net) { if (net != null) List(options.size) { emptyList<PollVoteEntity>() } else Polls.tally(options.size, votes) }
+    val counts = remember(tally, net) { net?.counts ?: tally.map { it.size } }
+    val leading = remember(counts) { Polls.leading(counts) }
     // „gerade eben" und „vor N Min." laufen weiter, solange die Details offen sind.
     val now by produceState(System.currentTimeMillis()) {
         while (true) {
@@ -378,7 +437,7 @@ fun PollDetailsSheet(
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                 )
-                pollEndLine(poll.endsAt, poll.closedAt, now)?.let {
+                (pollEndLine(poll.endsAt, poll.closedAt, now) ?: if (net?.closed == true) stringResource(R.string.poll_ended) else null)?.let {
                     Text(
                         it,
                         style = MaterialTheme.typography.bodyMedium,
@@ -386,9 +445,18 @@ fun PollDetailsSheet(
                         modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp),
                     )
                 }
+                if (net != null) {
+                    Text(
+                        stringResource(R.string.netpoll_anonymous_votes, pluralStringResource(R.plurals.poll_votes, net.total, net.total)) + "\n" +
+                            stringResource(R.string.netpoll_anonymous_note),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp),
+                    )
+                }
             }
             itemsIndexed(options) { index, option ->
-                OptionVotes(option, tally.getOrNull(index).orEmpty(), index in leading, now, person)
+                OptionVotes(option, tally.getOrNull(index).orEmpty(), index in leading, now, person, count = counts.getOrElse(index) { 0 })
             }
             if (onClose != null && poll.closedAt == 0L) {
                 item {
@@ -494,7 +562,7 @@ internal object PollStatus {
 }
 
 @Composable
-private fun OptionVotes(option: String, votes: List<PollVoteEntity>, leading: Boolean, now: Long, person: (String) -> PollPerson) {
+private fun OptionVotes(option: String, votes: List<PollVoteEntity>, leading: Boolean, now: Long, person: (String) -> PollPerson, count: Int = votes.size) {
     val scheme = MaterialTheme.colorScheme
     Column(
         Modifier
@@ -515,7 +583,7 @@ private fun OptionVotes(option: String, votes: List<PollVoteEntity>, leading: Bo
                 )
             }
             Text(
-                pluralStringResource(R.plurals.poll_votes, votes.size, votes.size),
+                pluralStringResource(R.plurals.poll_votes, count, count),
                 style = MaterialTheme.typography.bodyMedium,
                 color = scheme.onSurfaceVariant,
             )

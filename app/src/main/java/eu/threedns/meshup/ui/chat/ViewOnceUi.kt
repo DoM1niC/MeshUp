@@ -80,6 +80,7 @@ import eu.threedns.meshup.data.db.MessageRow
 import eu.threedns.meshup.files.OrientedImages
 import eu.threedns.meshup.files.P2PDataSource
 import eu.threedns.meshup.files.TransferInfo
+import eu.threedns.meshup.networks.NetViewOnce
 import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.ui.components.keepScreenOnWhile
 import eu.threedns.meshup.ui.components.rememberPlayerRunning
@@ -140,8 +141,10 @@ fun ViewOnceContent(row: MessageRow, file: FileStatus?, transfer: TransferInfo?,
     val available = m.mediaPath != null || m.fileId != null
     // Lange Sprachnachricht (als Datei, VoiceLimits): erst laden, angehört wird aus der Tondatei.
     val voicePending = kind == ViewOnce.Kind.VOICE && m.mediaPath == null
-    val canOpen = incoming && !opened && available && !voicePending
-    val incomplete = (kind == ViewOnce.Kind.VIDEO || voicePending) && file != null && !file.complete && !file.own
+    // Großes Foto aus einem Netz (Datei-Angebot, networks.NetViewOnce): erst ganz laden, gezeigt wird aus der Datei.
+    val photoFile = kind == ViewOnce.Kind.PHOTO && m.mediaPath == null && m.fileId != null
+    val canOpen = incoming && !opened && available && !voicePending && !(photoFile && file?.complete != true)
+    val incomplete = (kind == ViewOnce.Kind.VIDEO || voicePending || photoFile) && file != null && !file.complete && !file.own
     val downloading = incomplete && file.wanted
     val fraction = if (file != null) file.haveCount.toFloat() / file.chunkCount.coerceAtLeast(1) else 0f
     val accent = if (canOpen) colors.unreadBadge else colors.metaIn
@@ -154,6 +157,10 @@ fun ViewOnceContent(row: MessageRow, file: FileStatus?, transfer: TransferInfo?,
         incomplete -> stringResource(R.string.vo_tap_to_load, Format.bytes(file.size))
         kind == ViewOnce.Kind.VOICE -> stringResource(R.string.vo_tap_to_listen)
         else -> stringResource(R.string.vo_tap_to_view)
+    }.let { text ->
+        // Netz-Chat: wie lange das Netz es nach dem Öffnen zeigt (viewLimit, nur zur Anzeige, NetViewOnce).
+        val seconds = LocalContainer.current.networks.viewLimitOf(m.id)?.let { NetViewOnce.limitSeconds(it.ms) }
+        if (seconds != null && canOpen) text + " · " + stringResource(R.string.netvo_limit_seconds, seconds) else text
     }
     val description = stringResource(R.string.vo_label) + ": " + label + ", " + sub
     Row(
@@ -204,7 +211,7 @@ fun ViewOnceViewer(message: MessageEntity, title: String, file: FileStatus?, onC
                 .background(Color.Black),
         ) {
             when (kind) {
-                ViewOnce.Kind.PHOTO -> ViewOncePhoto(message.mediaPath)
+                ViewOnce.Kind.PHOTO -> if (message.mediaPath == null && message.fileId != null) ViewOnceFilePhoto(message.fileId) else ViewOncePhoto(message.mediaPath)
                 ViewOnce.Kind.VIDEO -> ViewOnceVideo(message.fileId, file?.mime ?: "video/mp4")
                 ViewOnce.Kind.VOICE -> ViewOnceVoice(message.mediaPath, message.mediaDuration)
             }
@@ -251,6 +258,27 @@ fun ViewOnceViewer(message: MessageEntity, title: String, file: FileStatus?, onC
 private fun ViewOncePhoto(path: String?) {
     val image by produceState<ImageBitmap?>(null, path) {
         value = path?.let { p -> withContext(Dispatchers.IO) { runCatching { OrientedImages.decode(File(p))?.asImageBitmap() }.getOrNull() } }
+    }
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        val bitmap = image
+        if (bitmap != null) {
+            Image(bitmap, stringResource(R.string.vo_photo), contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+        } else {
+            LoadingIndicator(Modifier.size(56.dp), color = MeshTheme.accent.a300)
+        }
+    }
+}
+
+/**
+ * Großes Foto aus einem Netz (Datei-Angebot, networks.NetViewOnce): nur für die Anzeige entschlüsselt – ohne bleibende
+ * Klartextkopie (FileTransfers.withDecrypted), wie [ViewOncePhoto] nicht über den Bildzwischenspeicher.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ViewOnceFilePhoto(fileId: String) {
+    val transfers = LocalContainer.current.transfers
+    val image by produceState<ImageBitmap?>(null, fileId) {
+        value = runCatching { transfers.withDecrypted(fileId) { f -> OrientedImages.decode(f)?.asImageBitmap() } }.getOrNull()
     }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         val bitmap = image

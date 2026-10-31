@@ -23,7 +23,9 @@
  *   Thread thread mitschickt), threads (Liste „Threads“ rechts, Alle und Meine, mit offenem Thread), readmarks (Lesestand wie in
  *   Matrix-Gruppen: Bilder unter der Nachricht mit „+N“, beim Klick „Gelesen von N Personen“), netblock (Stufe 42: Netz-
  *   Einzelchat im Netz blockieren – Menü, Rückfrage mit „Auch melden“, Hinweis statt der Eingabe, Info), netsearch (Stufe 42:
- *   „Neuer Chat“ mit „Weitere Treffer in Telegram“ aus der Suche der Bridge).
+ *   „Neuer Chat“ mit „Weitere Treffer in Telegram“ aus der Suche der Bridge), netpoll (Stufe 43: Telegram-Gruppe
+ *   mit Umfragen, deren Zahlen über die Bridge kommen – „Anonym · N Stimmen“, eine beendete, Abstimmungsdetails ohne Namen –
+ *   und einer Einmal-Ansicht aus Telegram; prüft dabei, dass der Computer mit „pollResults“ nachfragt).
  * Infoseiten, die nicht ins Fenster passen, gibt es zusätzlich ganz nach unten gescrollt (…-end-…).
  *
  * Für die Szene „devices“ der App (tools/screens-android.sh) dient derselbe Aufruf mit --serve-link: MeshUp läuft dann
@@ -46,7 +48,7 @@ const { API_LEVEL } = require('../src/renderer/phonecompat');
 
 const ROOT = path.join(__dirname, '..');
 /** Szenen, für die das Handy die aktuelle Stufe meldet und die Liste weitere Chats bekommt (siehe Kopf). */
-const EXTRA_SCENES = ['contact', 'members', 'member', 'netinfo', 'netgroup', 'netadd', 'broadcastinfo', 'msginfo', 'newchat', 'newgroup', 'newbroadcast', 'storyprivacy', 'netlogin', 'thread', 'threads', 'readmarks', 'netblock', 'netsearch'];
+const EXTRA_SCENES = ['contact', 'members', 'member', 'netinfo', 'netgroup', 'netadd', 'broadcastinfo', 'msginfo', 'newchat', 'newgroup', 'newbroadcast', 'storyprivacy', 'netlogin', 'thread', 'threads', 'readmarks', 'netblock', 'netsearch', 'netpoll'];
 const arg = (name, fallback) => {
   const i = process.argv.indexOf(`--${name}`);
   return i >= 0 ? process.argv[i + 1] : fallback;
@@ -198,7 +200,7 @@ function waveform(seconds, seed) {
  * Chats, Nachrichten und Bilder für [lang] – Inhalt wie DemoData.kt in der App. Liefert den Handler für das simulierte
  * Handy (Anfragen wie DesktopApi.kt) und die Malaufträge für Profilbilder und Fotos.
  */
-function demo(lang, { extras = false, readMarks = false } = {}) {
+function demo(lang, { extras = false, readMarks = false, netPoll = false } = {}) {
   const de = lang === 'de';
   const tr = (g, e) => (de ? g : e);
   const R = reference();
@@ -631,6 +633,28 @@ function demo(lang, { extras = false, readMarks = false } = {}) {
       { ...group(bl, chatInfo[bl].title, { lastText: tr('Samstag ab 17 Uhr bei uns im Garten 🔥', 'Saturday from 5 pm in our garden 🔥'), lastOutgoing: true, lastTime: at(2, 19, 4) }), group: false, broadcast: true, avatarId: null },
     );
   }
+  // Telegram-Gruppe (Szene „netpoll“, Stufe 43): Umfragen, deren Zahlen über die Bridge kommen (pollresults.v1 – anonym, wie
+  // DesktopNetPolls.bubble), eine im Netz beendet, dazu eine Einmal-Ansicht aus Telegram (nur am Handy zu öffnen).
+  const tgGroup = 'net-tg-dev';
+  const netPolls = {};
+  const pollAsks = [];
+  if (netPoll) {
+    const tgAvatar = avatarOfGroup('tgdev', 'planet', 0xff4fc3f7, 0xff0d47a1);
+    const tgSecurity = tr('Nachrichten in Telegram-Chats sind nur auf dem Weg zwischen MeshUp und deiner Bridge verschlüsselt.', 'Messages in Telegram chats are only encrypted between MeshUp and your bridge.');
+    chatInfo[tgGroup] = { group: true, network: 'telegram', netLabel: 'Telegram', netKind: 'group', title: tr('Kotlin-Stammtisch 💬', 'Kotlin Meetup 💬'), avatarId: tgAvatar, phones: [], identifiers: [], about: '', security: tgSecurity, active: true, disappearing: 0, members: [] };
+    const answer = (texts, counts, chosen) => texts.map((text, i) => ({ text, count: counts[i], mine: chosen.includes(i), recent: [] }));
+    const results = (counts, total, chosen, closed) => ({ closed, totalVoters: total, answers: counts.map((voters, i) => ({ index: i, voters, chosen: chosen.includes(i) })) });
+    const tgPoll = (id, question, texts, counts, total, chosen, { multiple = false, closed = false } = {}) => {
+      netPolls[id] = { question, multiple, netResults: true, voters: total, endsAt: null, closedAt: null, canClose: false, options: answer(texts, counts, chosen), results: results(counts, total, chosen, closed) };
+    };
+    tgPoll('tg2', tr('Welches Thema beim nächsten Treffen?', 'Topic for the next meetup?'), de ? ['Coroutines im Detail', 'Compose Multiplatform', 'Kotlin 2.4 – was ist neu?'] : ['Coroutines deep dive', 'Compose Multiplatform', 'Kotlin 2.4 – what’s new?'], [9, 17, 12], 31, [1], { multiple: true });
+    tgPoll('tg4', tr('Pizza oder Burger danach?', 'Pizza or burgers afterwards?'), ['Pizza 🍕', 'Burger 🍔'], [14, 9], 23, [0], { closed: true });
+    msg(tgGroup, 'tg1', from('paul', { text: tr('Moin zusammen! Stimmt mal ab, worüber wir reden 👇', 'Hi all! Vote on what we should talk about 👇'), time: at(0, 8, 30) }));
+    msg(tgGroup, 'tg2', from('paul', { kind: 7, text: netPolls.tg2.question, time: at(0, 8, 31) }));
+    msg(tgGroup, 'tg3', from('nina', { kind: 1, viewOnce: { kind: 'photo', opened: false, ms: 0 }, time: at(0, 9, 2), forwardable: false, canStar: false }));
+    msg(tgGroup, 'tg4', from('ben', { kind: 7, text: netPolls.tg4.question, time: at(0, 9, 20) }));
+    chats.push({ ...group(tgGroup, chatInfo[tgGroup].title, { lastText: `${name('ben')}: 📊 ${netPolls.tg4.question}`, lastTime: at(0, 9, 20) }), avatarId: tgAvatar, network: 'telegram', netLabel: 'Telegram', netKind: 'group' });
+  }
   // Nachrichteninfo: in der Gruppe nach Stand, im Einzelchat mit Weg (wie DesktopApi.info).
   const receipt = (slot, sent, o) => ({ key: key(slot), name: name(slot), avatarId: P[slot].avatarId, sent, delivered: null, read: null, opened: null, ...o });
   const infos = {
@@ -713,7 +737,11 @@ function demo(lang, { extras = false, readMarks = false } = {}) {
         return { chat: req.chat, items: page, more: items.length > page.length, ...(counts ? { counts } : {}) };
       }
       case 'open':
-        return { chat: req.chat, messages: (messages[req.chat] || []).map((m) => (polls[m.id] ? { ...m, poll: pollJson(polls[m.id]) } : m)) };
+        return { chat: req.chat, messages: (messages[req.chat] || []).map((m) => (polls[m.id] ? { ...m, poll: pollJson(polls[m.id]) } : netPolls[m.id] ? { ...m, poll: netPolls[m.id] } : m)) };
+      // Stufe 43: Ergebnis einer Netz-Umfrage nachfragen (DesktopNetPolls) – hier steht es schon fest.
+      case 'pollResults':
+        pollAsks.push(req);
+        return { results: netPolls[req.message]?.results ?? null };
       // Threads (Stufe 36): Antworten des Threads, die Liste aller Threads eines Chats.
       case 'thread':
         return { chat: req.chat, root: req.root, rootMessage: (messages[req.chat] || []).find((m) => m.id === req.root) || null, messages: threadReplies[req.root] || [] };
@@ -818,6 +846,9 @@ function demo(lang, { extras = false, readMarks = false } = {}) {
         setTimeout(() => events.send({ t: 'event', e: 'netLogins', ...netLogins }), 50);
         return {};
       case 'votes': {
+        // Netz-Umfrage mit Zahlen über die Bridge (Stufe 43, DesktopNetPolls.details): count je Antwort, keine Wählenden.
+        const np = netPolls[req.message];
+        if (np) return { question: np.question, multiple: np.multiple, options: np.options.map((o) => ({ text: o.text, count: o.count, voters: [] })), endsAt: null, closedAt: null, canClose: false, netResults: true, results: np.results };
         const p = polls[req.message];
         return { question: p.question, multiple: p.multiple, options: p.options.map((text, i) => ({ text, voters: voted(p).filter(([, v]) => v.choices.includes(i)).map(([k, v]) => ({ ...people.get(k), at: v.at })) })), endsAt: null, closedAt: null, canClose: false };
       }
@@ -832,7 +863,7 @@ function demo(lang, { extras = false, readMarks = false } = {}) {
     }
   };
   const locations = Object.values(messages).flat().filter((m) => m.location).map((m) => ({ id: m.id, ...m.location }));
-  return { paint, handler, maps, locations, events, sent, chats: { lena, hiking, neighbors: 'neighbors', waTom, waGroup, bl, tgEva }, people: { nina: { key: key('nina'), name: name('nina'), avatarId: P.nina.avatarId } } };
+  return { paint, handler, maps, locations, events, sent, pollAsks, chats: { lena, hiking, neighbors: 'neighbors', waTom, waGroup, bl, tgEva, tgGroup }, people: { nina: { key: key('nina'), name: name('nina'), avatarId: P.nina.avatarId } } };
 }
 
 // ------------------------------------------------------------------ Karten
@@ -878,7 +909,7 @@ async function shoot(lang, { out, dir, themes, scenes, width, height, scale, por
     page = await Page.open(debugPort);
     await page.eval(PAINT_SOURCE);
     const extras = scenes.some((x) => EXTRA_SCENES.includes(x));
-    const data = demo(lang, { extras, readMarks: scenes.includes('readmarks') });
+    const data = demo(lang, { extras, readMarks: scenes.includes('readmarks'), netPoll: scenes.includes('netpoll') });
     const images = new Map();
     for (const job of data.paint) {
       const fn = job.kind === 'avatar' ? 'avatar' : 'scene';
@@ -1075,6 +1106,23 @@ async function shoot(lang, { out, dir, themes, scenes, width, height, scale, por
         await sleep(300);
         await capture(name.replace('-readmarks-', '-readmarks-pop-'));
         await page.eval('closeFloating()');
+      });
+      await shot('netpoll', theme, async (name) => {
+        // Stufe 43: Telegram-Umfragen mit Zahlen über die Bridge – „Anonym · N Stimmen“, „Beendet“, keine Profilbilder.
+        await page.eval(`closeFloating(); showSection('chats'); openChat(${JSON.stringify(data.chats.tgGroup)})`);
+        await waitFor('Umfragen', () => page.eval("document.querySelectorAll('.poll .poll-anon').length === 2 && !!document.querySelector('.view-once')"), 8000);
+        await waitFor('pollResults', () => ['tg2', 'tg4'].every((id) => data.pollAsks.some((r) => r.message === id)), 5000);
+        await page.eval('scrollToBottom()');
+        await settle();
+        await capture(name);
+        const shown = await page.eval("[...document.querySelectorAll('.poll')].map((p) => [p.querySelector('.poll-anon').textContent, [...p.querySelectorAll('.poll-count')].map((c) => c.textContent).join('/'), p.querySelectorAll('.poll-voters').length, p.querySelector('.poll-hint').textContent])");
+        if (shown.length !== 2 || shown[0][1] !== '9/17/12' || shown[1][1] !== '14/9' || shown.some((x) => x[2] !== 0)) throw new Error(`Umfragen: ${JSON.stringify(shown)}`);
+        await page.eval("document.querySelector('.poll .poll-votes').click()");
+        await waitFor('Abstimmungsdetails', () => page.eval("!!document.querySelector('.votes-dialog .votes-anon:not([hidden])') && document.querySelectorAll('.votes-dialog .votes-card').length === 3"), 5000);
+        await sleep(300);
+        await capture(name.replace('-netpoll-', '-netpoll-votes-'));
+        const counts = await page.eval("[...document.querySelectorAll('.votes-dialog .votes-count')].map((c) => c.textContent)");
+        if (!counts[1].startsWith('17')) throw new Error(`Details: ${JSON.stringify(counts)}`);
       });
       await shot('threads', theme, async (name) => {
         await page.eval(`closeFloating(); showSection('chats'); openChat(${JSON.stringify(data.chats.hiking)})`);

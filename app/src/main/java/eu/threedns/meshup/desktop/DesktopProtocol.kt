@@ -292,13 +292,25 @@ import kotlinx.serialization.json.JsonPrimitive
  *     15 s). Unter 2 Zeichen fragt das Handy die Bridge nicht (`targets` leer – so erfährt der Computer, wo sich suchen
  *     lässt); `loading: true` = die Bridge antwortet noch, gleich noch einmal fragen. Ältere Handys kennen die Anfragen nicht –
  *     der Computer bietet beides erst ab dieser Stufe an (phonecompat.js, Funktionen `netBlock` und `netSearch`).
+ * 43. Umfrageergebnisse über die Bridge ([DesktopNetPolls], Bridge-Link 1.21 pollresults.v1 – Telegram, wo Stimmen nicht einzeln
+ *     kommen; networks.NetPollResults): In Netz-Chats, deren Netz `pollResults` meldet, trägt das Umfrage-JSON `netResults: true`
+ *     (Zahlen über die Bridge, Wählende ohne Namen) und mit Ergebnis `results` = `{closed, totalVoters, answers: [{index, voters,
+ *     chosen}]}` (`index` = Stelle in `options`, ohne Zeitpunkt – gleiche Zahlen ändern die Nachricht nicht); `voters`, je Antwort `count` und `mine`
+ *     kommen schon aus dem Ergebnis, `recent` ist leer – ältere Computer zeigen so die richtigen Zahlen. „votes“ liefert für
+ *     solche Umfragen je Antwort `count` (neu) und leere `voters`, dazu `netResults` und `results` (das Handy fragt vorher sofort
+ *     nach, höchstens 4 s). `{t: "pollResults", message, force?}` → `{results}` (bzw. `results: null`): beim Anzeigen
+ *     nachfragen – das Handy fragt die Bridge höchstens alle 30 s je Umfrage (mit `force` sofort, etwa nach einer Stimme), neue
+ *     Zahlen kommen dann auch mit „messages“. Das Handy fragt selbst nach, wenn es die Nachrichtenliste schickt, und ~2 s nach
+ *     einer eigenen Stimme. Ältere Handys schicken kein `netResults` (phonecompat.js, Funktion `netPollResults`).
+ *     Einmal-Ansicht aus Signal und Telegram (viewonce.v1): ohne neue Felder – solche Nachrichten tragen wie bei MeshUp-Kontakten
+ *     `viewOnce` {kind, opened, ms}, geöffnet wird nur am Handy (ein großes Foto als Datei-Angebot hat `kind: "photo"`).
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 42
+    const val API_LEVEL = 43
     const val VERSION = 1
     const val CALLS = 1
 

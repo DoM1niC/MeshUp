@@ -223,7 +223,20 @@ einem Tablet oder am Computer zeigen. Verlassen der Seite bricht den Vorgang ab
   Blase „Nicht mehr auf dem Server des Netzes“ mit „Beim Handy nachfordern“ (`NetCommand media_request`).
 - **Senden:** wie in MeshUp-Chats vorbereitet (Qualität aus dem Sendedialog, Videos umkodiert, lange
   Sprachnachrichten als Datei) und als `NetSend` mit dem gewohnten `Message`-Payload; Datei-Angebote holt sich das
-  Gateway mit dem Datei-Protokoll von diesem Gerät. „Einmal ansehen“ gibt es in Netz-Chats nicht.
+  Gateway mit dem Datei-Protokoll von diesem Gerät. „Einmal ansehen“ lässt sich in Netz-Chats nicht senden.
+- **Einmal ansehen empfangen** (Bridge-Link 1.21, `viewonce.v1` – Signal und Telegram, WhatsApp schon vorher mit
+  `NetContent.viewOnce`): Das Gateway legt das vorbereitete Medium wie bei MeshUp-Kontakten in `Message.viewOnce`
+  (`ViewOnceMedia`, ohne Vorschaubild und Bildunterschrift; im Text nur der Hinweis für ältere Apps, die das Medium so nie zu
+  sehen bekommen). Die App zeigt die gewohnte Einmal-Ansicht (`networks/NetViewOnce.kt`, `ui/chat/ViewOnceUi.kt`); ein großes
+  Foto kommt als Datei-Angebot mit `image/…`, bleibt ein Foto und wird nur zum Ansehen entschlüsselt. `viewLimit {count?,
+  timeMs?}` des Netzes geht als `ViewOnceMedia.limitCount`/`limitMs` mit – nur zur Anzeige („10 s sichtbar“) und nur im
+  Speicher (keine Spalte). Öffnen: `NetRead` mit `opened` (genau diese Nachricht, wie `played`; ohne Lesebestätigungen nur
+  `mirrorOnly`), das Gateway schickt `net.read` mit `opened` nur an eine Bridge mit `viewonce.v1` und spiegelt es an die
+  anderen eigenen Geräte – dort ist das Medium dann auch weg. Am Handy im Netz geöffnet bzw. im Netz abgelaufen: statt einer
+  Löschung nur `net.receipt` mit `opened` vom Besitzer (Telegram mit Zeitgrenze erst nach Ablauf – auch wenn MeshUp schon
+  geöffnet hat; darauf verlässt sich die App beim eigenen Öffnen nicht) → `NetReceipt.opened` → hier geöffnet, das Medium
+  weg. WhatsApp bekommt `opened` als „abgespielt“-Quittung. Öffnet ein Kontakt eine eigene, steht im Einzelchat „Geöffnet“.
+  Weckt nie; ältere Apps im Kompatibilitätsmodus sehen es nicht als „gelesen“.
 
 ## Sticker
 
@@ -313,6 +326,15 @@ Bridge-Link 1.3 (Feature `rich.v1`, P7). Was die App aus einem Netz bekommt, sie
   die Bridge (höchstens 12 Antworten à 100 Zeichen). Laufzeit und Beenden kennt WhatsApp nicht – in Netz-Chats
   ausgeblendet. Stimmen tragen im Netz die IDs der Antworten (bei WhatsApp der SHA-256 des Textes); das Gateway
   merkt sich die IDs je Umfrage und übersetzt in den Index der Antwort (`Payload.Vote`) und zurück.
+- **Umfrageergebnisse über die Bridge** (Bridge-Link 1.21, `pollresults.v1`, Netz-Fähigkeit `pollResults` – Telegram, wo
+  Stimmen nicht einzeln kommen): Die App fragt mit `NetCommand poll_results` `{chatId, eventId}` nach – beim Anzeigen einer
+  solchen Umfrage im offenen Chat höchstens alle 30 s je Umfrage, beim Öffnen von „Stimmen ansehen“ und ~2 s nach einer
+  eigenen Stimme sofort. Die Bridge antwortet `{closed, totalVoters, answers [{id, voters, chosen}]}`, das Gateway ergänzt je
+  Antwort `index` (Stelle der Option, über die gemerkten Options-IDs; unbekannt -1 – dann nach der Reihenfolge, wenn die Zahl
+  passt). Das Ergebnis hält die App nur im Speicher (`networks/NetPollResults.kt`, kein DB-Schema): Balken und Zahlen daraus,
+  „Anonym · N Stimmen“ aus `totalVoters`, eigene Wahl aus `chosen` (eine neuere eigene Stimme aus MeshUp zählt gleich mit),
+  „Beendet“ bei `closed`; Wählende ohne Namen und Bilder, die Details zeigen nur die Zahlen. Ohne `pollresults.v1` beim
+  Gateway oder ohne die Fähigkeit des Netzes bleibt alles wie bisher (einzelne Stimmen).
 - Kontakte und Termine bietet das Anhänge-Blatt nur an, wenn die Bridge `rich.v1` meldet (`NetHello.features`);
   Standort und Umfragen nach den Fähigkeiten des Chats (`location_message`, `poll`). Sticker: siehe [Sticker](#sticker).
 
@@ -488,6 +510,12 @@ reportSpam?}` → `{blocked}` bzw. `{pending: true}`. Menü der Chatliste, ⋮ i
 „Nicht mehr blockieren“ an, blockiert steht statt der Eingabe der Hinweis. „Neuer Chat“: `{t: "netSearch", query,
 network?}` → `{query, networks: [{network, label, targets, loading?, error?}]}` – Treffer im Format von „forwardTargets“,
 gestartet mit `startTarget`; mit leerer Suche erfährt der Computer, wo sich suchen lässt (Chip auch ohne Kontakte).
+
+Stufe 43: Umfrageergebnisse über die Bridge (Telegram) – Umfragen tragen `netResults` und `results` (`{closed, totalVoters,
+answers: [{index, voters, chosen}]}`), `voters`, `count` und `mine` kommen schon daraus, `recent` ist leer; „votes“ liefert
+je Antwort `count` ohne Wählende. Der Computer fragt beim Anzeigen mit `{t: "pollResults", message}` nach (höchstens alle 30 s
+je Umfrage, `desktop/src/renderer/netpolls.js`) und zeigt „Anonym · N Stimmen“ und „Beendet“. Einmal-Ansichten aus Signal und
+Telegram brauchen am Computer nichts Neues (`viewOnce` wie bisher, geöffnet wird am Handy).
 
 ## Was noch fehlt
 

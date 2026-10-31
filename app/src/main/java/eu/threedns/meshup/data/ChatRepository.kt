@@ -2404,6 +2404,13 @@ class ChatRepository(
         if (m.kind == MessageKind.VOICE && m.mediaPath == null) return false
         val now = System.currentTimeMillis()
         if (messages.markViewed(m.id, now) == 0) return false
+        // Netz-Chat (Bridge-Link 1.21, viewonce.v1): „geöffnet“ über die Bridge ins Netz – die eigenen anderen Geräte erfahren
+        // es vom Gateway (Networks.markOpened).
+        val conv = conversations.get(m.conversationId)
+        if (conv?.type == ConversationType.NETWORK) {
+            networks?.markOpened(conv, m)
+            return true
+        }
         sendOpened(m, now)
         // Mehrgeräte: Auf den anderen eigenen Geräten ist es damit auch geöffnet – dort verschwindet das Medium ebenso.
         ownState?.openedHere(m)

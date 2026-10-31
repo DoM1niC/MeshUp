@@ -37,6 +37,7 @@ import eu.threedns.meshup.data.SettingsRepository
 import eu.threedns.meshup.data.ViewOnce
 import eu.threedns.meshup.data.StoryRepository
 import eu.threedns.meshup.data.choiceSet
+import eu.threedns.meshup.networks.NetPollResults
 import eu.threedns.meshup.data.displayName
 import eu.threedns.meshup.data.db.AppDatabase
 import eu.threedns.meshup.data.db.CallRow
@@ -418,6 +419,8 @@ internal class DesktopApi(
         }
         "info" -> messageInfo(session, messageOf(request))
         "votes" -> pollVoters(session, messageOf(request))
+        // Stufe 43: Ergebnis einer Netz-Umfrage bei der Bridge nachfragen (DesktopNetPolls).
+        DesktopNetPolls.REQUEST -> netPollResults(messageOf(request), request.bool("force") == true)
         "reactors" -> reactors(messageOf(request))
         "typing" -> typing(chatOf(request), request.bool("typing") == true, request.bool("recording") == true)
         // Stufe 13: Der Computer schaut in einen Netz-Chat (Fenster fokussiert) bzw. nicht mehr – Online-Status im Netz.
@@ -1333,6 +1336,8 @@ internal class DesktopApi(
                     db.files().observeForConversation(conv.id),
                     repo.polls(conv.id),
                     repo.pollVotes(conv.id),
+                    // Stufe 43: neues Umfrageergebnis über die Bridge (pollresults.v1).
+                    repo.networks?.pollResults ?: flowOf(Unit),
                     repo.pinned(conv.id),
                     repo.conversation(conv.id),
                     // Matrix-Gruppen: jemand hat weitergelesen (die Profilbilder wandern zur neuen Nachricht).
@@ -1461,6 +1466,7 @@ internal class DesktopApi(
                     db.files().observeForConversation(conv.id),
                     repo.polls(conv.id),
                     repo.pollVotes(conv.id),
+                    repo.networks?.pollResults ?: flowOf(Unit),
                     repo.pinned(conv.id),
                     repo.heardVoice(conv.id),
                     videoAudio.changes,
@@ -1604,6 +1610,12 @@ internal class DesktopApi(
         }
         // Matrix-Gruppen: wer bis zu welcher Nachricht gelesen hat (ohne neue Stufe, ältere Computer überlesen `readers`).
         val readers = if (group) readersOf(session, chat, rows) else emptyMap()
+        // Stufe 43: Netz-Umfragen mit Ergebnissen über die Bridge (pollresults.v1, DesktopNetPolls) – beim Anzeigen nachfragen
+        // (höchstens alle 30 s je Umfrage), Zahlen aus dem zuletzt geholten Ergebnis.
+        val netPolls = repo.networks?.takeIf { it.hasPollResults(conv) }?.let { net ->
+            rows.filter { it.message.kind == MessageKind.POLL && !it.message.deleted }.forEach { net.refreshPollResults(chat, it.message.id) }
+            net.pollResults.value
+        }
         // Kontakte und Termine (Karten-Nachrichten, .vcf-/.ics-Dateien): fertig gelesen für den Computer.
         val cards = HashMap<String, JsonObject>()
         val cardTexts = HashMap<String, String>()
@@ -1632,7 +1644,13 @@ internal class DesktopApi(
                 // Stufe 39: Karte eines geteilten Sticker-Pakets (ältere Computer zeigen den Text).
                 val packFields = packCards[m.id]?.let { mapOf("stickerPack" to it) }.orEmpty()
                 val readerFields = readers[m.id]?.let { mapOf("readers" to it) }.orEmpty()
-                if (threadFields.isEmpty() && packFields.isEmpty() && readerFields.isEmpty()) json else JsonObject(json + threadFields + packFields + readerFields)
+                // Stufe 43: Umfrage mit Ergebnis über die Bridge (ältere Computer sehen die Zahlen in den bekannten Feldern).
+                val pollFields = (json["poll"] as? JsonObject)?.takeIf { netPolls != null }?.let { p ->
+                    val result = netPolls?.get(m.id)
+                    val own = votes[m.id].orEmpty().firstOrNull { v -> v.voterKey == me }
+                    mapOf("poll" to DesktopNetPolls.bubble(p, result, result?.let { r -> NetPollResults.view(r, own?.choiceSet(), own?.at ?: 0L) }))
+                }.orEmpty()
+                if (threadFields.isEmpty() && packFields.isEmpty() && readerFields.isEmpty() && pollFields.isEmpty()) json else JsonObject(json + threadFields + packFields + readerFields + pollFields)
             },
         )
     }
@@ -2585,7 +2603,7 @@ internal class DesktopApi(
             val voters = tally[i].map { v -> JsonObject(people.getValue(v.voterKey) + ("at" to JsonPrimitive(v.at))) }
             obj("text" to text, "voters" to JsonArray(voters))
         }
-        return obj(
+        val json = obj(
             "question" to m.text,
             "multiple" to poll.multiple,
             "options" to JsonArray(list),
@@ -2594,6 +2612,22 @@ internal class DesktopApi(
             // Netz-Chats: Umfragen lassen sich dort nicht beenden.
             "canClose" to (Polls.canClose(m.outgoing, m.deleted, poll.closedAt) && !eu.threedns.meshup.networks.NetIds.isExternal(m.conversationId)),
         )
+        // Stufe 43: Netz-Umfrage mit Ergebnis über die Bridge – erst sofort nachfragen (kurz), dann Zahlen ohne Wählende.
+        val net = repo.networks ?: return json
+        val conv = repo.getConversation(m.conversationId)
+        if (conv == null || !net.hasPollResults(conv)) return json
+        val result = withTimeoutOrNull(DesktopNetPolls.DETAILS_WAIT_MS) { net.fetchPollResults(conv, m.id, force = true) } ?: net.pollResults.value[m.id]
+        val own = votes.firstOrNull { it.voterKey == repo.selfOf(conv) }
+        return DesktopNetPolls.details(json, result, result?.let { NetPollResults.view(it, own?.choiceSet(), own?.at ?: 0L) })
+    }
+
+    /** Stufe 43: Ergebnis einer Netz-Umfrage bei der Bridge nachfragen (höchstens alle 30 s, mit [force] sofort) → `{results}`. */
+    private suspend fun netPollResults(messageId: String, force: Boolean): JsonObject {
+        val m = repo.getMessage(messageId) ?: fail(R.string.desktop_error_message_not_found)
+        val conv = repo.getConversation(m.conversationId) ?: fail(R.string.desktop_error_message_not_found)
+        val net = repo.networks
+        val result = if (net != null && net.hasPollResults(conv)) net.fetchPollResults(conv, m.id, force) else null
+        return obj("results" to result?.let { DesktopNetPolls.results(it) })
     }
 
     private suspend fun reactors(messageId: String): JsonObject {

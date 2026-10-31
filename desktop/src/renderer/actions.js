@@ -4,7 +4,7 @@
    lockTitle, openPanel, closePanel, panelHead, sameDay, isYesterday, fmtDayMonth, fmtFull, plainText, emojiCount, bigEmojiEl, bubbleEl, tickIcon,
    fmtShort, metaEl, currentChat, avatarKind, MeshDelivery, cardEl, openCard, saveCard, netBadge, MeshNetCaps, MeshMentions, setFieldMentions, editMentionsOf,
    MeshStoryMedia, messageStatus, isSticker, canCutOut, cutOutPhoto, stickerEl, MeshLazy, MeshStickerPanel, msgById, threadActionFor,
-   threadParams, threadRootNow, MeshForwardPick, reactionGlyph */
+   threadParams, threadRootNow, MeshForwardPick, reactionGlyph, MeshNetPolls */
 
 /*
  * Was man mit einer Nachricht tun kann (Menü per Rechtsklick oder ⌄): antworten, reagieren,
@@ -699,6 +699,28 @@ function schedulePollRender(p, now = Date.now()) {
   }, Math.max(500, at - now + 50));
 }
 
+/**
+ * Netz-Umfragen mit Ergebnissen über die Bridge (Stufe 43, netpolls.js – Telegram): beim Anzeigen nachfragen, höchstens alle
+ * 30 s je Umfrage; solange welche im offenen Chat stehen, alle 30 s erneut. Neue Zahlen kommen mit „messages“.
+ */
+let askNetPoll = null;
+let netPollTimer = null;
+function refreshNetPoll(id, force = false) {
+  if (!canUse('netPollResults')) return;
+  askNetPoll ||= MeshNetPolls.createAsker((mid, f) => api.rpc(MeshNetPolls.REQUEST, { message: mid, ...(f ? { force: true } : {}) }).catch(() => {}));
+  askNetPoll(id, force);
+  if (netPollTimer) return;
+  netPollTimer = setInterval(() => {
+    const shown = (S.msgs || []).filter((x) => MeshNetPolls.isNet(x.poll) && !x.deleted);
+    if (!shown.length) {
+      clearInterval(netPollTimer);
+      netPollTimer = null;
+      return;
+    }
+    if (!document.hidden) shown.forEach((x) => askNetPoll(x.id));
+  }, MeshNetPolls.REFRESH_MS);
+}
+
 /** „Umfrage beenden?“ – danach kann niemand mehr abstimmen; das Handy schickt den Endstand an alle im Chat. */
 function closePollDialog(m) {
   dialog({
@@ -719,13 +741,17 @@ function closePollDialog(m) {
 function pollEl(m) {
   const p = m.poll;
   const now = Date.now();
-  const ended = pollEnded(p, now);
+  // Stufe 43: Zahlen über die Bridge (Wählende ohne Namen), „Beendet“ laut Netz.
+  const net = MeshNetPolls.isNet(p);
+  if (net && !m.deleted) refreshNetPoll(m.id);
+  const netClosed = MeshNetPolls.closed(p) && !pollEnded(p, now);
+  const ended = pollEnded(p, now) || netClosed;
   schedulePollRender(p, now);
   const most = ended ? Math.max(0, ...p.options.map((o) => o.count)) : 0;
   const vote = (index) => {
     // Die Blase kann von einer früheren, gleich gebliebenen Liste stammen: am aktuellen Stand abstimmen.
     const p = (msgById(m.id) || m).poll;
-    if (pollEnded(p)) return;
+    if (pollEnded(p) || MeshNetPolls.closed(p)) return;
     const mine = new Set(p.options.map((o, i) => (o.mine ? i : -1)).filter((i) => i >= 0));
     const had = mine.size > 0;
     if (mine.has(index)) mine.delete(index);
@@ -751,7 +777,7 @@ function pollEl(m) {
     'div',
     { class: 'poll' },
     h('div', { class: 'poll-q' }, m.text || ''),
-    h('div', { class: 'poll-hint' }, icon(ended ? 'lock' : 'checks'), ended ? pollStatus(p, now) : p.multiple ? t('poll_multiple') : t('poll_single')),
+    h('div', { class: 'poll-hint' }, icon(ended ? 'lock' : 'checks'), netClosed ? t('poll_ended') : ended ? pollStatus(p, now) : p.multiple ? t('poll_multiple') : t('poll_single')),
     !ended && p.endsAt ? h('div', { class: 'poll-hint poll-ends-line' }, icon('schedule'), pollStatus(p, now)) : null,
     p.options.map((o, i) =>
       h(
@@ -773,7 +799,12 @@ function pollEl(m) {
         ),
       ),
     ),
-    h('div', { class: 'poll-foot' }, metaEl(m)),
+    h(
+      'div',
+      { class: 'poll-foot' },
+      net ? h('span', { class: 'poll-anon' }, t('netpoll_anonymous_votes', { votes: t('votes_n', { count: MeshNetPolls.total(p) }) })) : null,
+      metaEl(m),
+    ),
     h('button', { class: 'poll-votes', onclick: () => votersDialog(m) }, t('view_votes')),
   );
 }
@@ -809,6 +840,8 @@ async function votersDialog(m) {
   }
   const question = h('div', { class: 'votes-question' });
   const endLine = h('div', { class: 'votes-end' });
+  // Stufe 43: Netz-Umfrage mit Zahlen über die Bridge – wer abgestimmt hat, sagt das Netz nicht.
+  const netNote = h('div', { class: 'votes-end votes-anon' });
   // Eigene, offene Umfrage: unten „Umfrage beenden“ (ab Stufe 6 auf dem Handy).
   const closeRow = h('div', { class: 'votes-close-row' }, h('button', { class: 'votes-close', onclick: () => closePollDialog(m) }, t('poll_close')));
   const overlay = simpleDialog(t('poll_details'), [question]);
@@ -822,17 +855,19 @@ async function votersDialog(m) {
     if (json !== shown) {
       shown = json;
       question.textContent = r.question || m.text || '';
-      const most = Math.max(0, ...r.options.map((o) => o.voters.length));
+      const most = Math.max(0, ...r.options.map((o) => MeshNetPolls.optionCount(o)));
       const top = scroll.scrollTop;
       // Je Antwort eine Karte; unveränderte bleiben stehen (kein Flackern der Profilbilder).
       cards = r.options.map((o, i) => {
-        const key = JSON.stringify([o, most > 0 && o.voters.length === most]);
+        const key = JSON.stringify([o, most > 0 && MeshNetPolls.optionCount(o) === most]);
         return cards[i]?.key === key ? cards[i] : { key, el: votesCard(o, most) };
       });
-      scroll.replaceChildren(question, endLine, ...cards.map((c) => c.el), closeRow);
+      netNote.replaceChildren(...(r.netResults ? [h('div', {}, t('netpoll_anonymous_votes', { votes: t('votes_n', { count: MeshNetPolls.total(r) }) })), h('div', {}, t('netpoll_anonymous_note'))] : []));
+      netNote.hidden = !r.netResults;
+      scroll.replaceChildren(question, endLine, netNote, ...cards.map((c) => c.el), closeRow);
       scroll.scrollTop = top;
     }
-    endLine.textContent = pollEndLine(r, now);
+    endLine.textContent = pollEndLine(r, now) || (MeshNetPolls.closed(r) ? t('poll_ended') : '');
     endLine.hidden = !endLine.textContent;
     closeRow.hidden = !(r.canClose && canUse('pollEnd'));
     scroll.querySelectorAll('.votes-row').forEach((row) => {
@@ -867,6 +902,7 @@ async function votersDialog(m) {
 }
 
 function votesCard(o, most) {
+  const count = MeshNetPolls.optionCount(o);
   return h(
     'div',
     { class: 'votes-card' },
@@ -874,8 +910,8 @@ function votesCard(o, most) {
       'div',
       { class: 'votes-head' },
       h('b', {}, o.text),
-      most > 0 && o.voters.length === most ? h('span', { class: 'votes-star', title: t('poll_leading') }, icon('star')) : null,
-      h('span', { class: 'votes-count' }, t('votes_n', { count: o.voters.length })),
+      most > 0 && count === most ? h('span', { class: 'votes-star', title: t('poll_leading') }, icon('star')) : null,
+      h('span', { class: 'votes-count' }, t('votes_n', { count })),
     ),
     o.voters.map((v) =>
       h(

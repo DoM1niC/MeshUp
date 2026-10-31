@@ -988,6 +988,8 @@ sealed class Payload {
     /**
      * Bridge → Geräte: [reader] hat bis [upTo] gelesen bzw. es wurde zugestellt ([delivered]). [played] (Bridge-Link 1.20,
      * played.v1): genau die Sprachnachricht [upTo] wurde abgespielt – nicht alle davor; ältere Apps nehmen es als „gelesen“.
+     * [opened] (Bridge-Link 1.21, viewonce.v1): genau die Einmal-Ansicht [upTo] wurde geöffnet (vom Besitzer: am Handy im Netz
+     * bzw. auf einem anderen eigenen Gerät).
      */
     @Serializable
     @SerialName("net-rr")
@@ -998,6 +1000,7 @@ sealed class Payload {
         val at: Long = 0,
         val delivered: Boolean = false,
         val played: Boolean = false,
+        val opened: Boolean = false,
     ) : Payload()
 
     /**
@@ -1042,11 +1045,12 @@ sealed class Payload {
     /**
      * Gerät → Bridge: gelesen bis [eventId]; das Gateway spiegelt es als [NetReceipt] an die anderen Geräte. [mirrorOnly]
      * (nur mit dem Merkmal `readmirror.v1` des Gateways): ohne Lesebestätigung ins Netz, nur an die eigenen Geräte. [played]
-     * (nur mit played.v1): genau die Sprachnachricht [eventId] wurde abgespielt.
+     * (nur mit played.v1): genau die Sprachnachricht [eventId] wurde abgespielt. [opened] (nur mit viewonce.v1): genau die
+     * Einmal-Ansicht [eventId] wurde geöffnet.
      */
     @Serializable
     @SerialName("net-read")
-    data class NetRead(val chatId: String, val eventId: String, val at: Long = 0, val mirrorOnly: Boolean = false, val played: Boolean = false) : Payload()
+    data class NetRead(val chatId: String, val eventId: String, val at: Long = 0, val mirrorOnly: Boolean = false, val played: Boolean = false, val opened: Boolean = false) : Payload()
 
     /**
      * Gerät → Bridge: Verwaltungsbefehl ([cmd] etwa contacts, resolve_identifier, create_dm, create_group, leave), [args]
@@ -1384,6 +1388,12 @@ data class ViewOnceMedia(
     val audioDurationMs: Int = 0,
     /** Video: nur das Manifest, die Blöcke kommen P2P. */
     val file: FileOffer? = null,
+    /**
+     * Netz-Chats (Bridge-Link 1.21, viewonce.v1, NetContent.viewLimit): wie oft bzw. wie lange nach dem Öffnen das Netz es
+     * zeigt (0 = keine Angabe) – nur zur Anzeige; geöffnet wird in MeshUp immer genau einmal.
+     */
+    val limitCount: Int = 0,
+    val limitMs: Long = 0,
 )
 
 /**
