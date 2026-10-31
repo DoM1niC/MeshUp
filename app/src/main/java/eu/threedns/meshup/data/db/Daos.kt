@@ -2551,7 +2551,42 @@ interface NetDao {
     /** Älteste Nachricht eines Chats (für „ältere nachladen“ beim Hochscrollen). */
     @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND kind != 2 ORDER BY timestamp ASC LIMIT 1")
     suspend fun oldest(conversationId: String): MessageEntity?
+
+    /** Lesestand von [readerKey] in der Netz-Gruppe [conversationId] (networks.NetReadMarks); null = noch keiner. */
+    @Query("SELECT * FROM net_read_marks WHERE conversationId = :conversationId AND readerKey = :readerKey")
+    suspend fun readMark(conversationId: String, readerKey: String): NetReadMarkEntity?
+
+    @Upsert
+    suspend fun upsertReadMark(mark: NetReadMarkEntity)
+
+    /**
+     * Lesestände einer Netz-Gruppe mit dem Namen des Lesers wie am Absender ([NetReadMarkRow]), zuletzt gelesen zuerst – nur an
+     * Nachrichten, die hier im Chat liegen (geleert bzw. gelöscht: keine Bilder mehr).
+     */
+    @Query(
+        """
+        SELECT k.messageId, k.readerKey, k.readAt, COALESCE(NULLIF(gm.name, ''), xc.name) AS name
+        FROM net_read_marks k
+        JOIN messages m ON m.id = k.messageId AND m.conversationId = k.conversationId
+        LEFT JOIN group_members gm ON gm.groupId = k.conversationId AND gm.memberKey = k.readerKey
+        LEFT JOIN ext_contacts xc ON xc.id = k.readerKey
+        WHERE k.conversationId = :conversationId
+        ORDER BY k.readAt DESC
+        """,
+    )
+    fun observeReadMarks(conversationId: String): Flow<List<NetReadMarkRow>>
+
+    @Query("DELETE FROM net_read_marks WHERE conversationId = :conversationId")
+    suspend fun deleteReadMarks(conversationId: String)
 }
+
+/** Lesestand eines Mitglieds an einer Nachricht ([NetDao.observeReadMarks]); [name] wie am Absender, null = unbekannt. */
+data class NetReadMarkRow(
+    val messageId: String,
+    val readerKey: String,
+    val readAt: Long,
+    val name: String?,
+)
 
 /** Eigene Sprachnachrichten einer Netz-Gruppe, die alle gehört haben ([ReceiptDao.observeNetHeardVoice]). */
 internal const val NET_HEARD_VOICE = """

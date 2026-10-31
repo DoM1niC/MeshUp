@@ -23,6 +23,7 @@ import eu.threedns.meshup.data.db.ExtContactEntity
 import eu.threedns.meshup.data.db.GroupMemberEntity
 import eu.threedns.meshup.data.db.MessageKind
 import eu.threedns.meshup.data.db.MessageRow
+import eu.threedns.meshup.data.db.NetReadMarkRow
 import eu.threedns.meshup.data.db.ReactionEntity
 import eu.threedns.meshup.data.displayName
 import eu.threedns.meshup.mesh.TransportKind
@@ -157,6 +158,16 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String, val
     /** Netz-Gruppe (Chat über eine Bridge ohne Gegenüber): Der Verlauf zeigt wie in Gruppen das Bild jedes Absenders. */
     private val netGroup: Flow<Boolean> = conversation.map { NetAvatars.isNetGroup(it?.type, it?.peerKey) }.distinctUntilChanged()
 
+    /**
+     * Matrix-Gruppe (networks.NetReadMarks): wer bis zu welcher Nachricht gelesen hat, je Nachricht, zuletzt gelesen zuerst –
+     * die Profilbilder unter der Nachricht wie bei Element. Leer in anderen Chats und mit eigenen Lesebestätigungen aus.
+     */
+    val readMarks: StateFlow<Map<String, List<NetReadMarkRow>>> =
+        repo.readMarks(conversationId).map { list -> list.groupBy { it.messageId } }.flowOn(Dispatchers.Default).state(emptyMap())
+
+    /** Leser mit Lesestand (x:-IDs) – auch ihre Bilder zeigt der Verlauf. */
+    private val readers: Flow<List<String>> = readMarks.map { marks -> marks.values.flatten().map { it.readerKey }.distinct().sorted() }.distinctUntilChanged()
+
     /** Absender der geladenen Nachrichten einer Netz-Gruppe (x:-IDs) – ihre Bilder zeigt der Verlauf gerade. */
     private val netSenders: Flow<List<String>> = combine(netGroup, messages) { group, rows ->
         if (!group) emptyList() else NetAvatars.netIds(rows.filter { !it.message.outgoing }.map { it.message.senderKey })
@@ -166,8 +177,8 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String, val
      * Kontakte im Netz der Mitglieder und Absender einer Netz-Gruppe: Ihre Bilder liegen in ext_contacts, nicht bei den
      * MeshUp-Kontakten (Fehlerbericht: in WhatsApp-Gruppen nur Initialen).
      */
-    private val netPeople: Flow<Map<String, ExtContactEntity>> = combine(netGroup, members, netSenders) { group, list, senders ->
-        if (!group) emptyList() else NetAvatars.netIds(list.map { it.memberKey } + senders)
+    private val netPeople: Flow<Map<String, ExtContactEntity>> = combine(netGroup, members, netSenders, readers) { group, list, senders, readers ->
+        if (!group) emptyList() else NetAvatars.netIds(list.map { it.memberKey } + senders + readers)
     }.distinctUntilChanged()
         .flatMapLatest { ids -> NetAvatars.observe(ids, c.db.net()::observeExtContactsIn) }
         .map { list -> list.associateBy { it.id } }
@@ -187,10 +198,10 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String, val
     fun isMe(id: String): Boolean = Mentions.isMe(id, selfKey, myKey, c.identities.local::isOwnKey)
 
     /** Profilbilder der Gruppenmitglieder (soweit sie sie mit uns teilen) – in Netz-Gruppen die der Kontakte im Netz. */
-    val memberAvatars: StateFlow<Map<String, String?>> = combine(memberContacts, netPeople, netSenders) { contacts, ext, senders ->
-        // Geholt wird erst, was zu sehen ist: die Bilder der Absender im geladenen Verlauf. Networks.ensureAvatar holt nur
-        // fehlende, jedes nur einmal gleichzeitig und nach einem Fehlschlag erst nach einer Pause wieder.
-        for (key in senders) ext[key]?.let { c.networks.ensureAvatar(it) }
+    val memberAvatars: StateFlow<Map<String, String?>> = combine(memberContacts, netPeople, netSenders, readers) { contacts, ext, senders, readers ->
+        // Geholt wird erst, was zu sehen ist: die Bilder der Absender im geladenen Verlauf und der Leser darunter.
+        // Networks.ensureAvatar holt nur fehlende, jedes nur einmal gleichzeitig und nach einem Fehlschlag erst nach einer Pause wieder.
+        for (key in senders + readers) ext[key]?.let { c.networks.ensureAvatar(it) }
         NetAvatars.merge(contacts.mapValues { it.value.avatarPath }, ext)
     }
         // Nicht im Hauptthread: ensureAvatar schaut nach den Dateien, und ext_contacts ändert sich oft (Online-Status).

@@ -20,7 +20,8 @@
  *   (WhatsApp-Chat), netgroup (WhatsApp-Gruppe mit „… und n weitere“), netadd (Mitglieder hinzufügen), broadcastinfo,
  *   msginfo (Nachrichteninfo in Gruppe und Einzelchat), newchat, newgroup, newbroadcast, storyprivacy, netlogin, thread
  *   (Stufe 36: Zusammenfassung unter der Wurzel, Menü mit „Im Thread antworten“, Thread-Ansicht – prüft dabei, dass Senden im
- *   Thread thread mitschickt), threads (Liste „Threads“ rechts, Alle und Meine, mit offenem Thread).
+ *   Thread thread mitschickt), threads (Liste „Threads“ rechts, Alle und Meine, mit offenem Thread), readmarks (Lesestand wie in
+ *   Matrix-Gruppen: Bilder unter der Nachricht mit „+N“, beim Klick „Gelesen von N Personen“).
  * Infoseiten, die nicht ins Fenster passen, gibt es zusätzlich ganz nach unten gescrollt (…-end-…).
  *
  * Für die Szene „devices“ der App (tools/screens-android.sh) dient derselbe Aufruf mit --serve-link: MeshUp läuft dann
@@ -43,7 +44,7 @@ const { API_LEVEL } = require('../src/renderer/phonecompat');
 
 const ROOT = path.join(__dirname, '..');
 /** Szenen, für die das Handy die aktuelle Stufe meldet und die Liste weitere Chats bekommt (siehe Kopf). */
-const EXTRA_SCENES = ['contact', 'members', 'member', 'netinfo', 'netgroup', 'netadd', 'broadcastinfo', 'msginfo', 'newchat', 'newgroup', 'newbroadcast', 'storyprivacy', 'netlogin', 'thread', 'threads'];
+const EXTRA_SCENES = ['contact', 'members', 'member', 'netinfo', 'netgroup', 'netadd', 'broadcastinfo', 'msginfo', 'newchat', 'newgroup', 'newbroadcast', 'storyprivacy', 'netlogin', 'thread', 'threads', 'readmarks'];
 const arg = (name, fallback) => {
   const i = process.argv.indexOf(`--${name}`);
   return i >= 0 ? process.argv[i + 1] : fallback;
@@ -195,7 +196,7 @@ function waveform(seconds, seed) {
  * Chats, Nachrichten und Bilder für [lang] – Inhalt wie DemoData.kt in der App. Liefert den Handler für das simulierte
  * Handy (Anfragen wie DesktopApi.kt) und die Malaufträge für Profilbilder und Fotos.
  */
-function demo(lang, { extras = false } = {}) {
+function demo(lang, { extras = false, readMarks = false } = {}) {
   const de = lang === 'de';
   const tr = (g, e) => (de ? g : e);
   const R = reference();
@@ -334,6 +335,14 @@ function demo(lang, { extras = false } = {}) {
   msg(hiking, 'h9', { outgoing: true, text: tr('Ich bin dabei! Bringe Brotzeit mit 🥨', "Count me in! I'll bring snacks 🥨"), time: at(0, 9, 16), reactions: [{ emoji: '👍', count: 1, mine: false }, { emoji: '❤️', count: 1, mine: false }] });
   msg(hiking, 'h10', from('sophie', { text: tr('Super, dann 7:30 am Parkplatz! 🚗', 'Great, 7:30 at the car park then! 🚗'), time: at(0, 9, 35) }));
   msg(hiking, 'h11', from('clara', { text: tr('Ich bin auch dabei 🙋‍♀️', "I'm in too 🙋‍♀️"), time: at(0, 9, 37) }));
+
+  // Lesestand wie in Matrix-Gruppen (Szene „readmarks“, readmarks.js): Wer bis wohin gelesen hat, zuletzt gelesen zuerst.
+  if (readMarks) {
+    const reader = (slot, time) => ({ key: key(slot), name: name(slot), avatarId: P[slot].avatarId, at: time });
+    const extra = ['papa', 'tom', 'nina', 'lena', 'mehmet', 'jonas'].filter((slot) => P[slot]);
+    messages[hiking].find((m) => m.id === 'h11').readers = [reader('sophie', at(0, 9, 39)), ...extra.map((slot, i) => reader(slot, at(0, 9, 38 - i)))];
+    messages[hiking].find((m) => m.id === 'h9').readers = [reader('clara', at(0, 9, 20))];
+  }
 
   // Threads (Stufe 36, wie Element): Antworten stehen nicht in der Haupt-Timeline, die Wurzel trägt threadInfo. replyTo ist
   // entweder eine echte Antwort im Thread (Zitat) oder mit replyFallback nur der Rückfall für Geräte ohne Threads.
@@ -814,7 +823,7 @@ async function shoot(lang, { out, dir, themes, scenes, width, height, scale, por
     page = await Page.open(debugPort);
     await page.eval(PAINT_SOURCE);
     const extras = scenes.some((x) => EXTRA_SCENES.includes(x));
-    const data = demo(lang, { extras });
+    const data = demo(lang, { extras, readMarks: scenes.includes('readmarks') });
     const images = new Map();
     for (const job of data.paint) {
       const fn = job.kind === 'avatar' ? 'avatar' : 'scene';
@@ -996,6 +1005,21 @@ async function shoot(lang, { out, dir, themes, scenes, width, height, scale, por
         // Zurück in den Chat.
         await page.eval('closeThread()');
         await waitFor('Haupt-Timeline', () => page.eval("!document.querySelector('.conversation.in-thread') && !!document.querySelector('.thread-summary')"), 5000);
+      });
+      await shot('readmarks', theme, async (name) => {
+        // Lesestand (Matrix-Gruppen): Bilder rechts unter der Nachricht, „+N“, ein Klick zeigt „Gelesen von N Personen“.
+        await page.eval(`closeFloating(); showSection('chats'); openChat(${JSON.stringify(data.chats.hiking)})`);
+        await waitFor('Lesestand', () => page.eval("document.querySelectorAll('.read-marks-row .read-marks').length === 2"), 8000);
+        await page.eval('scrollToBottom()');
+        await settle();
+        await capture(name);
+        const faces = await page.eval("[...document.querySelectorAll('.read-marks-row')].map((r) => [r.querySelectorAll('.avatar').length, r.querySelector('.rm-more')?.textContent || ''])");
+        if (JSON.stringify(faces) !== JSON.stringify([[1, ''], [4, '+3']])) throw new Error(`Lesestand: ${JSON.stringify(faces)}`);
+        await page.eval("[...document.querySelectorAll('.read-marks-row .read-marks')].pop().click()");
+        await waitFor('Gelesen von', () => page.eval("document.querySelectorAll('.read-marks-pop .rm-item').length === 7"), 3000);
+        await sleep(300);
+        await capture(name.replace('-readmarks-', '-readmarks-pop-'));
+        await page.eval('closeFloating()');
       });
       await shot('threads', theme, async (name) => {
         await page.eval(`closeFloating(); showSection('chats'); openChat(${JSON.stringify(data.chats.hiking)})`);

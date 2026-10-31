@@ -260,6 +260,7 @@ fun ChatScreen(
     val preparing by vm.preparing.collectAsStateWithLifecycle()
     val linkPreview by vm.linkPreview.collectAsStateWithLifecycle()
     val reactions by vm.reactions.collectAsStateWithLifecycle()
+    val readMarks by vm.readMarks.collectAsStateWithLifecycle()
     val polls by vm.polls.collectAsStateWithLifecycle()
     val pollVotes by vm.pollVotes.collectAsStateWithLifecycle()
     val heardVoice by vm.heardVoice.collectAsStateWithLifecycle()
@@ -364,6 +365,8 @@ fun ChatScreen(
     val chatExport = rememberChatExport(conversationId, anonymous = vm.isAnonymous)
     var emojiPickerFor by remember { mutableStateOf<String?>(null) }
     var reactionsFor by remember { mutableStateOf<String?>(null) }
+    // „Gelesen von N Personen“ (Matrix-Gruppen): die Nachricht(en) des angetippten Eintrags, beim Album alle Teile.
+    var readMarksFor by remember { mutableStateOf<List<String>?>(null) }
     // Reaktionsleiste an der lange gedrückten Nachricht: Lage der Blase (mit Schlüssel des Eintrags),
     // der Liste und des Chats im Fenster. Wischt man durch die Liste, geht sie zu wie bei WhatsApp.
     var barBubble by remember { mutableStateOf<Pair<String, Rect>?>(null) }
@@ -685,6 +688,14 @@ fun ChatScreen(
                 isNetwork -> PollPerson(header.title, header.avatarPath, key)
                 else -> PollPerson(peer?.displayName() ?: ("~" + key.take(8)), peer?.avatarPath, key)
             }
+        }
+    }
+
+    // Leser je Eintrag (Matrix-Gruppen, networks.NetReadMarks): beim Album die aller Teile, jeder nur einmal, zuletzt gelesen zuerst.
+    val readFaces: (List<String>) -> List<ReadMarkFace> = remember(readMarks, senderAvatars) {
+        { ids ->
+            val rows = if (ids.size == 1) readMarks[ids[0]].orEmpty() else ids.flatMap { readMarks[it].orEmpty() }.sortedByDescending { it.readAt }.distinctBy { it.readerKey }
+            rows.map { ReadMarkFace(it.readerKey, it.name?.ifBlank { null } ?: eu.threedns.meshup.data.ChatRepository.fallbackName(it.readerKey), senderAvatars[it.readerKey], it.readAt) }
         }
     }
 
@@ -1443,14 +1454,20 @@ fun ChatScreen(
                                         fun toggle() {
                                             selection = if (ids.any { it in selection }) selection - ids.toSet() else selection + ids
                                         }
+                                        val faces = remember(ids, readFaces) { readFaces(ids) }
                                         if (m.kind == MessageKind.SYSTEM) {
                                             // „… hat eine Nachricht angepinnt“: Antippen springt zur Nachricht.
                                             val target = m.replyToId
-                                            CenterChip(
-                                                m.text ?: "",
-                                                system = true,
-                                                onClick = target?.let { id -> { scope.launch { scrollTo(id, flash = true) } } },
-                                            )
+                                            Column(Modifier.fillMaxWidth()) {
+                                                CenterChip(
+                                                    m.text ?: "",
+                                                    system = true,
+                                                    onClick = target?.let { id -> { scope.launch { scrollTo(id, flash = true) } } },
+                                                )
+                                                if (faces.isNotEmpty()) {
+                                                    ReadMarksRow(faces, onClick = { readMarksFor = ids }, modifier = Modifier.align(Alignment.End).padding(end = 8.dp))
+                                                }
+                                            }
                                         } else {
                                             MessageItem(
                                                 row = row,
@@ -1500,6 +1517,7 @@ fun ChatScreen(
                                                 // Wurzel eines Threads (data.Threads): Zusammenfassung darunter wie bei Element.
                                                 thread = item.thread,
                                                 threadSender = item.thread?.let { t -> if (t.lastOutgoing) you else t.lastSenderName ?: header.title },
+                                                readMarks = faces,
                                                 threadAvatar = item.thread?.let { t ->
                                                     when {
                                                         t.lastOutgoing -> if (anonymousName != null) null else myAvatar
@@ -1609,6 +1627,7 @@ fun ChatScreen(
                                                     },
                                                     onStopLive = { vm.stopLive(m.id) },
                                                     onReactions = { reactionsFor = ids.firstOrNull { reactions[it].orEmpty().isNotEmpty() } ?: m.id },
+                                                    onReadMarks = { readMarksFor = ids },
                                                     onForward = if (selection.isEmpty() && eu.threedns.meshup.data.ChatRepository.isForwardable(m)) {
                                                         { nav.open(Forward(ids, conversationId)) }
                                                     } else {
@@ -2273,6 +2292,10 @@ fun ChatScreen(
             },
             onDismiss = { emojiPickerFor = null },
         )
+    }
+    readMarksFor?.let { ids ->
+        val faces = remember(ids, readFaces) { readFaces(ids) }
+        if (faces.isNotEmpty()) ReadMarksSheet(faces, onDismiss = { readMarksFor = null })
     }
     reactionsFor?.let { id ->
         val list = reactions[id].orEmpty()

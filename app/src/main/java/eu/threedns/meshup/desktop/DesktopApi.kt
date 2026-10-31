@@ -1263,6 +1263,8 @@ internal class DesktopApi(
                     repo.pollVotes(conv.id),
                     repo.pinned(conv.id),
                     repo.conversation(conv.id),
+                    // Matrix-Gruppen: jemand hat weitergelesen (die Profilbilder wandern zur neuen Nachricht).
+                    repo.readMarks(conv.id),
                     // Eine eigene Sprachnachricht wurde abgespielt (nur die Quittung ändert sich).
                     repo.heardVoice(conv.id),
                     scheduler.observe(conv.id),
@@ -1528,6 +1530,8 @@ internal class DesktopApi(
                 packCards[m.id] = DesktopStickers.packJson(card.name, card.count, card.publisher, card.previews.size, store.hasPack(card.id), ready)
             }
         }
+        // Matrix-Gruppen: wer bis zu welcher Nachricht gelesen hat (ohne neue Stufe, ältere Computer überlesen `readers`).
+        val readers = if (group) readersOf(session, chat, rows) else emptyMap()
         // Kontakte und Termine (Karten-Nachrichten, .vcf-/.ics-Dateien): fertig gelesen für den Computer.
         val cards = HashMap<String, JsonObject>()
         val cardTexts = HashMap<String, String>()
@@ -1555,7 +1559,8 @@ internal class DesktopApi(
                 val threadFields = DesktopThreads.messageFields(m.threadRootId, m.replyFallback, threadInfo[m.id])
                 // Stufe 39: Karte eines geteilten Sticker-Pakets (ältere Computer zeigen den Text).
                 val packFields = packCards[m.id]?.let { mapOf("stickerPack" to it) }.orEmpty()
-                if (threadFields.isEmpty() && packFields.isEmpty()) json else JsonObject(json + threadFields + packFields)
+                val readerFields = readers[m.id]?.let { mapOf("readers" to it) }.orEmpty()
+                if (threadFields.isEmpty() && packFields.isEmpty() && readerFields.isEmpty()) json else JsonObject(json + threadFields + packFields + readerFields)
             },
         )
     }
@@ -2774,6 +2779,33 @@ internal class DesktopApi(
      * Bilder der Absender eingegangener Nachrichten in einer Gruppe bzw. Netz-Gruppe (Schlüssel → Pfad): MeshUp-Kontakte und
      * Kontakte im Netz. Fehlt einem Kontakt im Netz das Bild, holt das Handy es (die Liste kommt dann neu).
      */
+    /**
+     * Leser je gezeigter Nachricht einer Matrix-Gruppe (networks.NetReadMarks) als `readers` = `[{key, name, avatarId, at}]`,
+     * zuletzt gelesen zuerst; leer in anderen Chats und mit eigenen Lesebestätigungen aus. Fehlt ein Bild, holt das Handy es
+     * wie bei den Absendern – die Liste kommt dann neu.
+     */
+    private suspend fun readersOf(session: Session, chat: String, rows: List<MessageRow>): Map<String, JsonArray> {
+        val shown = rows.mapTo(HashSet()) { it.message.id }
+        val marks = repo.readMarks(chat).first().filter { it.messageId in shown }
+        if (marks.isEmpty()) return emptyMap()
+        val keys = marks.map { it.readerKey }.distinct()
+        val ext = keys.chunked(NetAvatars.QUERY_CHUNK).flatMap { db.net().extContacts(it) }.associateBy { it.id }
+        repo.networks?.let { networks -> ext.values.forEach { networks.ensureAvatar(it) } }
+        val pictures = NetAvatars.senderPictures(keys, emptyMap(), ext)
+        return marks.groupBy { it.messageId }.mapValues { (_, list) ->
+            JsonArray(
+                list.map { r ->
+                    obj(
+                        "key" to r.readerKey,
+                        "name" to (r.name?.ifBlank { null } ?: ChatRepository.fallbackName(r.readerKey)),
+                        "avatarId" to pictures[r.readerKey]?.let(session::register),
+                        "at" to r.readAt,
+                    )
+                },
+            )
+        }
+    }
+
     private suspend fun senderAvatarsOf(rows: List<MessageRow>): Map<String, String> {
         val keys = rows.filter { !it.message.outgoing }.map { it.message.senderKey }.distinct()
         if (keys.isEmpty()) return emptyMap()

@@ -72,6 +72,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -286,6 +288,22 @@ class ChatRepository(
     fun groupMembers(groupId: String): Flow<List<GroupMemberEntity>> = groups.observeMembers(groupId)
     /** Zustellstand je Empfänger – bei einer Rundnachricht der ihrer Kopien in den Einzelchats. */
     fun receipts(messageId: String): Flow<List<ReceiptEntity>> = receipts.observeForMessageOrCopies(messageId)
+
+    /**
+     * Lesestände der Mitglieder einer Matrix-Gruppe (networks.NetReadMarks), zuletzt gelesen zuerst. Leer, wo das Netz sie nicht
+     * allen zeigt, und wie bei MeshUp, solange die eigenen Lesebestätigungen aus sind: Wer selbst keine sendet, sieht keine.
+     */
+    fun readMarks(conversationId: String): Flow<List<eu.threedns.meshup.data.db.NetReadMarkRow>> = flow {
+        if (!eu.threedns.meshup.networks.NetReadMarks.shown(conversations.get(conversationId))) {
+            emit(emptyList())
+            return@flow
+        }
+        emitAll(
+            settings.settings.map { it.readReceipts }.distinctUntilChanged().flatMapLatest { on ->
+                if (on) db.net().observeReadMarks(conversationId) else flowOf(emptyList())
+            },
+        )
+    }
 
     /** Eigene Sprachnachrichten des Chats, die alle Empfänger abgespielt haben (blaues Mikrofon wie bei WhatsApp); ab [since] wie [reactions]. */
     fun heardVoice(conversationId: String, since: Long = Long.MIN_VALUE): Flow<Set<String>> = flow {
@@ -2913,8 +2931,11 @@ class ChatRepository(
         // Broadcast-Listen: nur die Liste – die Kopien in den Einzelchats bleiben.
         if (conv.type == ConversationType.GROUP || conv.type == ConversationType.BROADCAST) groups.deleteAll(conversationId)
         if (conv.type == ConversationType.GROUP) groups.deleteTrust(conversationId)
-        // Netz-Gruppe: die Gebannten laut Netz (kommen mit dem nächsten NetChat wieder, falls es den Chat noch gibt).
-        if (conv.type == ConversationType.NETWORK) groups.deleteBans(conversationId)
+        // Netz-Gruppe: die Gebannten laut Netz (kommen mit dem nächsten NetChat wieder, falls es den Chat noch gibt), die Lesestände.
+        if (conv.type == ConversationType.NETWORK) {
+            groups.deleteBans(conversationId)
+            db.net().deleteReadMarks(conversationId)
+        }
         conversations.delete(conversationId)
         // Gruppenbild und Banner (bzw. das Bild einer Netz-Gruppe) gehören nur diesem Chat.
         media.delete(conv.avatarPath)

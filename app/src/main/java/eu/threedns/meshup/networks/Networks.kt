@@ -31,6 +31,7 @@ import eu.threedns.meshup.data.db.MessageEntity
 import eu.threedns.meshup.data.db.MessageKind
 import eu.threedns.meshup.data.db.MessageStatus
 import eu.threedns.meshup.data.db.NetLoginEntity
+import eu.threedns.meshup.data.db.NetReadMarkEntity
 import eu.threedns.meshup.data.db.PollEntity
 import eu.threedns.meshup.data.db.PollVoteEntity
 import eu.threedns.meshup.data.db.ReactionEntity
@@ -1307,9 +1308,22 @@ class Networks(
         } else if (settings.settings.value.readReceipts) {
             // Wie bei MeshUp: Wer selbst keine Lesebestätigungen sendet, sieht auch keine.
             recordReceipt(b, conv, r, m, delivered = false)
+            moveReadMark(b, conv, r, m)
             // Einzelchat: blau, sobald das Gegenüber gelesen hat; Gruppe: erst, wenn alle gelesen haben.
             if (conv.peerKey == null) groupReadUpTo(b, conv, m.timestamp) else net.readUpTo(conv.id, m.timestamp)
         }
+    }
+
+    /**
+     * Matrix-Gruppe ([NetReadMarks.shown]): Lesestand des Lesers auf [m] vorrücken – für die Profilbilder an der Nachricht wie
+     * bei Element, an jeder Nachricht, nicht nur an eigenen. Nur in der Haupt-Timeline und nur nach vorn; eigene weitere
+     * Konten zählen nicht.
+     */
+    private suspend fun moveReadMark(b: BridgeEntity, conv: ConversationEntity, r: Payload.NetReceipt, m: MessageEntity) {
+        if (!NetReadMarks.shown(conv) || m.threadRootId != null || !NetIds.isGhostId(r.reader)) return
+        val reader = NetIds.ghost(b.key, conv.network ?: NETWORK_FALLBACK, r.reader)
+        if (!NetReadMarks.advances(net.readMark(conv.id, reader)?.messageTime, m.timestamp) || reader in ownKeys(b)) return
+        net.upsertReadMark(NetReadMarkEntity(conv.id, reader, m.id, m.timestamp, NetReceipts.timeOf(r.at, System.currentTimeMillis())))
     }
 
     /**

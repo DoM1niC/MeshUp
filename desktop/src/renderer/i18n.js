@@ -1065,6 +1065,8 @@
     thread_reply: 'Reply in thread',
     thread_open: 'Open thread',
     thread_replies: { one: '{count} reply', other: '{count} replies' },
+    // Matrix-Gruppen: Profilbilder der Leser unter der Nachricht (readmarks.js).
+    read_by_n: { one: 'Read by {count} person', other: 'Read by {count} people' },
     thread_no_replies: 'No replies yet',
     thread_unread: { one: '{count} unread reply', other: '{count} unread replies' },
     thread_root_unavailable: 'Original message not available',
@@ -2126,6 +2128,7 @@
     thread_reply: 'Im Thread antworten',
     thread_open: 'Thread öffnen',
     thread_replies: { one: '{count} Antwort', other: '{count} Antworten' },
+    read_by_n: { one: 'Gelesen von {count} Person', other: 'Gelesen von {count} Personen' },
     thread_no_replies: 'Noch keine Antworten',
     thread_unread: { one: '{count} ungelesene Antwort', other: '{count} ungelesene Antworten' },
     thread_root_unavailable: 'Ursprüngliche Nachricht nicht verfügbar',

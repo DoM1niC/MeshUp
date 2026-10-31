@@ -424,6 +424,8 @@ data class BubbleActions(
     val onStopLive: () -> Unit = {},
     /** Reaktionen unter der Blase antippen: wer hat wie reagiert. */
     val onReactions: () -> Unit = {},
+    /** Profilbilder der Leser unter der Nachricht antippen: alle zeigen (networks.NetReadMarks). */
+    val onReadMarks: () -> Unit = {},
     /** Schnell-Weiterleiten neben Fotos und Videos; null = kein Knopf (z. B. während der Auswahl). */
     val onForward: (() -> Unit)? = null,
     /** Profilbild neben Gruppennachrichten antippen. */
@@ -509,6 +511,8 @@ fun MessageItem(
     thread: eu.threedns.meshup.data.db.ThreadSummaryRow? = null,
     threadAvatar: String? = null,
     threadSender: String? = null,
+    /** Matrix-Gruppe: wer bis zu dieser Nachricht gelesen hat, zuletzt gelesen zuerst – rechts darunter wie bei Element. */
+    readMarks: List<ReadMarkFace> = emptyList(),
 ) {
     val m = row.message
     // Erwähnungen: Text mit den Namen, unter denen ich die Personen kenne, samt Bereichen; null = wie gesendet.
@@ -531,7 +535,7 @@ fun MessageItem(
     val trigger = with(density) { 64.dp.toPx() }
     val maxSwipe = with(density) { 90.dp.toPx() }
 
-    Box(
+    Column(
         Modifier
             .fillMaxWidth()
             .background(if (selected) colors.selection else flashColor)
@@ -585,124 +589,136 @@ fun MessageItem(
             }
             .padding(horizontal = 6.dp, vertical = if (tail) 3.dp else 1.dp),
     ) {
-        // Antwort-Symbol erscheint beim Wischen nach rechts links, der Stift beim Wischen nach links rechts.
-        Icon(
-            Icons.AutoMirrored.Filled.Reply,
-            null,
-            tint = colors.onDateChip,
-            modifier = Modifier
-                .align(Alignment.CenterStart)
-                .padding(start = 8.dp)
-                .alpha((swipe.value / trigger).coerceIn(0f, 1f))
-                .background(colors.dateChip, CircleShape)
-                .padding(6.dp)
-                .size(18.dp),
-        )
-        if (actions.onEdit != null) {
+        Box(Modifier.fillMaxWidth()) {
+            // Antwort-Symbol erscheint beim Wischen nach rechts links, der Stift beim Wischen nach links rechts.
             Icon(
-                Icons.Filled.Edit,
+                Icons.AutoMirrored.Filled.Reply,
                 null,
                 tint = colors.onDateChip,
                 modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .padding(end = 8.dp)
-                    .alpha((-swipe.value / trigger).coerceIn(0f, 1f))
+                    .align(Alignment.CenterStart)
+                    .padding(start = 8.dp)
+                    .alpha((swipe.value / trigger).coerceIn(0f, 1f))
                     .background(colors.dateChip, CircleShape)
                     .padding(6.dp)
                     .size(18.dp),
             )
-        }
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .offset { IntOffset(swipe.value.roundToInt(), 0) },
-            horizontalArrangement = if (m.outgoing) Arrangement.End else Arrangement.Start,
-        ) {
-            // Wie bei WhatsApp: rotes Ausrufezeichen neben der Blase, Antippen fragt „Erneut senden“ oder „Löschen“.
-            // Beim Album zählt jeder fehlgeschlagene Teil.
-            val failed = ChatRepository.isFailed(m) || album?.any { ChatRepository.isFailed(it.message) } == true
-            if (failed) {
+            if (actions.onEdit != null) {
                 Icon(
-                    Icons.Filled.Error,
-                    stringResource(R.string.resend_not_sent),
-                    tint = colors.missed,
+                    Icons.Filled.Edit,
+                    null,
+                    tint = colors.onDateChip,
                     modifier = Modifier
-                        .align(Alignment.CenterVertically)
-                        .padding(end = 2.dp)
-                        .clip(CircleShape)
-                        .clickable(onClick = actions.onFailed)
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 8.dp)
+                        .alpha((-swipe.value / trigger).coerceIn(0f, 1f))
+                        .background(colors.dateChip, CircleShape)
                         .padding(6.dp)
-                        .size(24.dp),
+                        .size(18.dp),
                 )
             }
-            if (!m.outgoing && avatarGutter) {
-                Box(Modifier.width(AvatarGutter)) {
-                    if (tail) {
-                        Avatar(
-                            senderAvatar,
-                            30.dp,
-                            name = row.senderName ?: "~",
-                            colorKey = m.senderKey,
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .offset { IntOffset(swipe.value.roundToInt(), 0) },
+                horizontalArrangement = if (m.outgoing) Arrangement.End else Arrangement.Start,
+            ) {
+                // Wie bei WhatsApp: rotes Ausrufezeichen neben der Blase, Antippen fragt „Erneut senden“ oder „Löschen“.
+                // Beim Album zählt jeder fehlgeschlagene Teil.
+                val failed = ChatRepository.isFailed(m) || album?.any { ChatRepository.isFailed(it.message) } == true
+                if (failed) {
+                    Icon(
+                        Icons.Filled.Error,
+                        stringResource(R.string.resend_not_sent),
+                        tint = colors.missed,
+                        modifier = Modifier
+                            .align(Alignment.CenterVertically)
+                            .padding(end = 2.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = actions.onFailed)
+                            .padding(6.dp)
+                            .size(24.dp),
+                    )
+                }
+                if (!m.outgoing && avatarGutter) {
+                    Box(Modifier.width(AvatarGutter)) {
+                        if (tail) {
+                            Avatar(
+                                senderAvatar,
+                                30.dp,
+                                name = row.senderName ?: "~",
+                                colorKey = m.senderKey,
+                                modifier = Modifier
+                                    .padding(top = 1.dp)
+                                    .clip(CircleShape)
+                                    .clickable(enabled = actions.onAvatar != null) { actions.onAvatar?.invoke() },
+                            )
+                        }
+                    }
+                }
+                // Nicht gesendet: erst „Erneut senden“, Weiterleiten erst danach (wie bei WhatsApp).
+                val forward = actions.onForward?.takeIf { forwardShortcut(row, file) && !failed }
+                if (forward != null && m.outgoing) ForwardShortcut(forward, Modifier.align(Alignment.CenterVertically))
+                // Nur Emoji – auch eigene der Netze (im Rohtext; Erwähnungen gibt es darin nicht).
+                val bigSpans = if (bigEmojiAllowed(row) && mentioned == null) emojiSpans else emptyList()
+                val emojis = if (bigEmojiAllowed(row)) EmojiOnly.count(m.text, bigSpans) else 0
+                Column(
+                    horizontalAlignment = if (m.outgoing) Alignment.End else Alignment.Start,
+                    modifier = if (onBounds != null) {
+                        Modifier.onGloballyPositioned { onBounds(Rect(it.positionInRoot(), it.size.toSize())) }
+                    } else {
+                        Modifier
+                    },
+                ) {
+                    CompositionLocalProvider(LocalPendingTap provides actions.onPending) {
+                        if (emojis > 0) {
+                            BigEmoji(row, emojis, showSender, bigSpans)
+                        } else if (isSticker(m)) {
+                            // Sticker: ohne Blase, durchsichtig auf dem Hintergrund (StickerViews).
+                            StickerBubble(row, showSender, myKey, actions, file)
+                        } else if (isVideoNote(row)) {
+                            // Videonotiz: runder Kreis ohne Blase (VideoNoteBubble).
+                            VideoNoteBubble(row, showSender, myKey, actions, file, transfer, videoNotes)
+                        } else {
+                            // Mit Weiterleiten-Knopf etwas schmaler, damit er neben großen Fotos Platz hat.
+                            val maxWidth = (LocalConfiguration.current.screenWidthDp * 0.82f).dp.coerceAtMost(440.dp) -
+                                (if (forward != null) 50.dp else 0.dp)
+                            Bubble(row, tail, showSender, myKey, myAvatar, myName, senderAvatar, playback, actions, file, transfer, highlight, maxWidth, extras, mentioned, emojiSpans)
+                        }
+                    }
+                    if (netProblem != null && file?.complete != true) NetMediaProblem(netProblem, onNetRequest)
+                    if (reactions.isNotEmpty()) {
+                        ReactionChip(
+                            reactions,
+                            onClick = actions.onReactions,
                             modifier = Modifier
-                                .padding(top = 1.dp)
-                                .clip(CircleShape)
-                                .clickable(enabled = actions.onAvatar != null) { actions.onAvatar?.invoke() },
+                                .offset(y = (-4).dp)
+                                .padding(horizontal = 14.dp),
+                        )
+                    }
+                    if (thread != null) {
+                        ThreadSummaryChip(
+                            thread,
+                            sender = threadSender.orEmpty(),
+                            avatarPath = threadAvatar,
+                            outgoing = m.outgoing,
+                            onClick = if (actions.selecting) actions.onClick else actions.onThread,
+                            modifier = Modifier.padding(start = if (m.outgoing) 0.dp else TailSize, end = if (m.outgoing) TailSize else 0.dp, bottom = 2.dp),
                         )
                     }
                 }
+                if (forward != null && !m.outgoing) ForwardShortcut(forward, Modifier.align(Alignment.CenterVertically))
             }
-            // Nicht gesendet: erst „Erneut senden“, Weiterleiten erst danach (wie bei WhatsApp).
-            val forward = actions.onForward?.takeIf { forwardShortcut(row, file) && !failed }
-            if (forward != null && m.outgoing) ForwardShortcut(forward, Modifier.align(Alignment.CenterVertically))
-            // Nur Emoji – auch eigene der Netze (im Rohtext; Erwähnungen gibt es darin nicht).
-            val bigSpans = if (bigEmojiAllowed(row) && mentioned == null) emojiSpans else emptyList()
-            val emojis = if (bigEmojiAllowed(row)) EmojiOnly.count(m.text, bigSpans) else 0
-            Column(
-                horizontalAlignment = if (m.outgoing) Alignment.End else Alignment.Start,
-                modifier = if (onBounds != null) {
-                    Modifier.onGloballyPositioned { onBounds(Rect(it.positionInRoot(), it.size.toSize())) }
-                } else {
-                    Modifier
-                },
-            ) {
-                CompositionLocalProvider(LocalPendingTap provides actions.onPending) {
-                    if (emojis > 0) {
-                        BigEmoji(row, emojis, showSender, bigSpans)
-                    } else if (isSticker(m)) {
-                        // Sticker: ohne Blase, durchsichtig auf dem Hintergrund (StickerViews).
-                        StickerBubble(row, showSender, myKey, actions, file)
-                    } else if (isVideoNote(row)) {
-                        // Videonotiz: runder Kreis ohne Blase (VideoNoteBubble).
-                        VideoNoteBubble(row, showSender, myKey, actions, file, transfer, videoNotes)
-                    } else {
-                        // Mit Weiterleiten-Knopf etwas schmaler, damit er neben großen Fotos Platz hat.
-                        val maxWidth = (LocalConfiguration.current.screenWidthDp * 0.82f).dp.coerceAtMost(440.dp) -
-                            (if (forward != null) 50.dp else 0.dp)
-                        Bubble(row, tail, showSender, myKey, myAvatar, myName, senderAvatar, playback, actions, file, transfer, highlight, maxWidth, extras, mentioned, emojiSpans)
-                    }
-                }
-                if (netProblem != null && file?.complete != true) NetMediaProblem(netProblem, onNetRequest)
-                if (reactions.isNotEmpty()) {
-                    ReactionChip(
-                        reactions,
-                        onClick = actions.onReactions,
-                        modifier = Modifier
-                            .offset(y = (-4).dp)
-                            .padding(horizontal = 14.dp),
-                    )
-                }
-                if (thread != null) {
-                    ThreadSummaryChip(
-                        thread,
-                        sender = threadSender.orEmpty(),
-                        avatarPath = threadAvatar,
-                        outgoing = m.outgoing,
-                        onClick = if (actions.selecting) actions.onClick else actions.onThread,
-                        modifier = Modifier.padding(start = if (m.outgoing) 0.dp else TailSize, end = if (m.outgoing) TailSize else 0.dp, bottom = 2.dp),
-                    )
-                }
-            }
-            if (forward != null && !m.outgoing) ForwardShortcut(forward, Modifier.align(Alignment.CenterVertically))
+        }
+        // Wie bei Element immer am rechten Rand, auch unter eingehenden Nachrichten.
+        if (readMarks.isNotEmpty()) {
+            ReadMarksRow(
+                readMarks,
+                onClick = if (actions.selecting) actions.onClick else actions.onReadMarks,
+                modifier = Modifier
+                    .align(Alignment.End)
+                    .padding(end = 2.dp, bottom = 1.dp),
+            )
         }
     }
 }

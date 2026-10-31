@@ -126,7 +126,7 @@ internal fun infoTimeOf(time: Long, now: Long): InfoTime {
 private fun yearOf(time: Long) = Calendar.getInstance().apply { timeInMillis = time }.get(Calendar.YEAR)
 
 @Composable
-private fun infoTimeText(time: Long?, now: Long): String {
+internal fun infoTimeText(time: Long?, now: Long): String {
     if (time == null || time <= 0) return stringResource(R.string.msginfo_none)
     return when (val t = infoTimeOf(time, now)) {
         InfoTime.JustNow -> stringResource(R.string.msginfo_just_now)

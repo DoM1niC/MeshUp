@@ -10,7 +10,7 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 
 /** Aktuelle Schemaversion – auch für die Kontoübertragung (neuere Backups ablehnen). */
-const val DB_VERSION = 44
+const val DB_VERSION = 45
 
 /**
  * 11 → 12: Likes für Status (story_views.liked und likedAt). Von Hand statt als AutoMigration: nur zwei
@@ -478,6 +478,18 @@ val MIGRATION_CUSTOM_EMOJI = Migration(43, 44) { connection ->
     connection.execSQL("ALTER TABLE `reactions` ADD COLUMN `emojiImage` TEXT")
 }
 
+/**
+ * 44 → 45: Lesestand je Mitglied in Matrix-Gruppen (net_read_marks, NetReadMarkEntity) für die Profilbilder an der Nachricht
+ * wie bei Element. Nur eine neue Tabelle; in sich geschlossen, damit sie sich beim Zusammenführen umnummerieren lässt
+ * (NetReadMarksMigrationTest vergleicht mit den Schema-Dateien).
+ */
+val MIGRATION_NET_READ_MARKS = Migration(44, 45) { connection ->
+    connection.execSQL(
+        "CREATE TABLE IF NOT EXISTS `net_read_marks` (`conversationId` TEXT NOT NULL, `readerKey` TEXT NOT NULL, `messageId` TEXT NOT NULL, " +
+            "`messageTime` INTEGER NOT NULL, `readAt` INTEGER NOT NULL, PRIMARY KEY(`conversationId`, `readerKey`))",
+    )
+}
+
 @Database(
     entities = [
         ContactEntity::class,
@@ -521,6 +533,7 @@ val MIGRATION_CUSTOM_EMOJI = Migration(43, 44) { connection ->
         StickerPackEntity::class,
         StickerPackItemEntity::class,
         CallDeletionEntity::class,
+        NetReadMarkEntity::class,
     ],
     version = DB_VERSION,
     exportSchema = true,
@@ -573,6 +586,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_THREADS,
                     MIGRATION_CALL_DELETIONS,
                     MIGRATION_CUSTOM_EMOJI,
+                    MIGRATION_NET_READ_MARKS,
                 )
                 .build()
     }

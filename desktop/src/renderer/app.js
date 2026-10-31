@@ -9,7 +9,8 @@
    MeshMediaLoad, MeshLocalCap, MeshSessionPush, MeshPartial, MeshDelivery, MeshCustomEmoji, isSticker, stickerEl, stickerPreview, stickersChanged, stickerPackEl,
    MeshThreads, threadActionFor, threadParams, threadRootNow, threadHeadEl, updateThreadHead, threadSummaryRow, threadSepEl, threadReplyCount,
    leaveThread, closeThread, loadThread, loadMoreThread, openThread, onThreadMessagesEvent, onMainMessagesInThread, markThreadRead,
-   scheduleThreadList, refreshThreadBadge, threadListNow, threadsSupported, storyRingOf, storyKeyOf, storyAvatar, refreshStoryRings, loadStories */
+   scheduleThreadList, refreshThreadBadge, threadListNow, threadsSupported, storyRingOf, storyKeyOf, storyAvatar, refreshStoryRings, loadStories,
+   MeshReadMarks, infoTime */
 
 /*
  * Oberfläche von MeshUp am Computer. Alle Daten kommen per RPC vom Handy (window.meshup.rpc);
@@ -2996,9 +2997,59 @@ function messageItems() {
     // Wurzel eines Threads in der Haupt-Timeline: die Zusammenfassung darunter (Stufe 36, threadview.js).
     const root = th ? null : list.find((x) => MeshThreads.info(x));
     if (root) items.push({ key: `ts:${root.id}`, sig: JSON.stringify([ctx, root.threadInfo, root.outgoing, group]), build: () => threadSummaryRow(root, group) });
+    // Matrix-Gruppen: wer bis hier gelesen hat, darunter rechts wie bei Element (readmarks.js).
+    const readers = MeshReadMarks.of(list);
+    if (readers.length) items.push({ key: `rm:${m.id}`, sig: JSON.stringify([ctx, readers]), build: () => readMarksRow(readers, last) });
     prev = last;
   }
   return items;
+}
+
+/**
+ * Leser unter der Nachricht m (Matrix-Gruppen, readmarks.js): rechts die Profilbilder – der zuletzt Lesende rechts obenauf –,
+ * dahinter „+N“; ein Klick zeigt alle mit Zeitpunkt ([openReadMarks]).
+ */
+function readMarksRow(readers, m) {
+  const title = t('read_by_n', { count: readers.length });
+  const more = MeshReadMarks.overflow(readers.length);
+  const faces = readers.slice(0, MeshReadMarks.MAX_FACES).reverse();
+  const button = h(
+    'button',
+    {
+      class: 'read-marks',
+      type: 'button',
+      title,
+      'aria-label': title,
+      onclick: (e) => {
+        e.stopPropagation();
+        openReadMarks(readers, button);
+      },
+    },
+    faces.map((r) => avatar(r.avatarId, 18, r.name, r.key)),
+    more ? h('span', { class: 'rm-more' }, `+${more}`) : null,
+  );
+  return h('div', { class: 'read-marks-row', 'data-time': m.time }, button);
+}
+
+/** „Gelesen von N Personen“: alle Leser mit Bild, Name und Zeitpunkt, zuletzt gelesen zuerst – über den Bildern. */
+function openReadMarks(readers, anchor) {
+  // Noch einmal auf dieselben Bilder: nur schließen (wie die Menüs, toggledShut).
+  const open = document.querySelector('.read-marks-pop:not(.leaving)');
+  closeFloating();
+  if (open && open.anchor === anchor) return;
+  const title = t('read_by_n', { count: readers.length });
+  const pop = h(
+    'div',
+    { class: 'popover read-marks-pop', role: 'dialog', 'aria-label': title },
+    h('div', { class: 'rm-head' }, title),
+    h(
+      'div',
+      { class: 'rm-list' },
+      readers.map((r) => h('div', { class: 'rm-item' }, avatar(r.avatarId, 32, r.name, r.key), h('div', { class: 'rm-body' }, h('div', { class: 'rm-name' }, r.name), h('div', { class: 'rm-time' }, infoTime(r.at))))),
+    ),
+  );
+  pop.anchor = anchor;
+  placeNear(pop, anchor, true);
 }
 
 /** Nur der Haken hat sich geändert: ihn tauschen – die Blase bleibt (Hover, Textauswahl, laufende Wiedergabe). */

@@ -653,6 +653,21 @@ data class CallDeletionEntity(
 }
 
 /**
+ * Lesestand eines Mitglieds in einer Netz-Gruppe, deren Netz Lesebestätigungen allen zeigt (Matrix, networks.NetReadMarks):
+ * [readerKey] (x:-ID) hat bis zur Nachricht [messageId] gelesen, und zwar zum Zeitpunkt [readAt]. Daraus entstehen die
+ * Profilbilder an der Nachricht wie bei Element. [messageTime] ist die Zeit der Nachricht: Ein späteres „gelesen bis …“ zu
+ * einer älteren Nachricht setzt den Stand nicht zurück.
+ */
+@Entity(tableName = "net_read_marks", primaryKeys = ["conversationId", "readerKey"])
+data class NetReadMarkEntity(
+    val conversationId: String,
+    val readerKey: String,
+    val messageId: String,
+    val messageTime: Long,
+    val readAt: Long,
+)
+
+/**
  * Eine große Datei, die in verschlüsselten Blöcken von Gerät zu Gerät geht.
  * Auf der Platte liegen die Blöcke verschlüsselt (Block i bei i * (chunkSize + 16));
  * so kann jedes Gerät, das Blöcke hat, sie weitergeben, ohne den Inhalt zu kennen.

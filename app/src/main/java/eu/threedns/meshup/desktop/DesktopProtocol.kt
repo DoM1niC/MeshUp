@@ -274,6 +274,10 @@ import kotlinx.serialization.json.JsonPrimitive
  *     „:name:“; `id` = SHA-256 des Bildes), Reaktionen der Nachricht und „reactors“ `image` (= `id`; `emoji` ist dann der
  *     Kurzname); `{t: "customEmoji", emoji: id}` → `{mime, data}` liefert das Bild (PNG, GIF, WebP bzw. JPEG). Ältere Computer
  *     überlesen die Felder und zeigen den Kurznamen; ältere Handys schicken keine (phonecompat.js, Funktion `customEmoji`).
+ *     Ohne neue Stufe (nur ein Feld): In Matrix-Gruppen (networks.NetReadMarks) trägt jede Nachricht, bis zu der jemand
+ *     gelesen hat, `readers` = `[{key, name, avatarId, at}]` (zuletzt gelesen zuerst, Bild per „avatar“) – der Computer zeigt
+ *     die Profilbilder darunter wie Element und „Gelesen von N Personen“ beim Klick. Ändert sich ein Lesestand, kommen die
+ *     betroffenen Nachrichten neu („messages“). Ältere Computer überlesen es, ältere Handys schicken keins.
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
