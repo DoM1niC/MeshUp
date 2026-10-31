@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+ba2d49cd – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+82ad32dc – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -5945,7 +5945,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+ba2d49cd" : "dev";
+  var VERSION = true ? "0.1.0+82ad32dc" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -7140,6 +7140,8 @@
     thread_reply: 'Reply in thread',
     thread_open: 'Open thread',
     thread_replies: { one: '{count} reply', other: '{count} replies' },
+    // Matrix-Gruppen: Profilbilder der Leser unter der Nachricht (readmarks.js).
+    read_by_n: { one: 'Read by {count} person', other: 'Read by {count} people' },
     thread_no_replies: 'No replies yet',
     thread_unread: { one: '{count} unread reply', other: '{count} unread replies' },
     thread_root_unavailable: 'Original message not available',
@@ -8201,6 +8203,7 @@
     thread_reply: 'Im Thread antworten',
     thread_open: 'Thread öffnen',
     thread_replies: { one: '{count} Antwort', other: '{count} Antworten' },
+    read_by_n: { one: 'Gelesen von {count} Person', other: 'Gelesen von {count} Personen' },
     thread_no_replies: 'Noch keine Antworten',
     thread_unread: { one: '{count} ungelesene Antwort', other: '{count} ungelesene Antworten' },
     thread_root_unavailable: 'Ursprüngliche Nachricht nicht verfügbar',
@@ -26253,6 +26256,47 @@ async function findInThreads(chat, messageId, time = 0) {
 }
 
 
+// ---- src/renderer/readmarks.js ----
+'use strict';
+
+/*
+ * Wer in einer Matrix-Gruppe bis wohin gelesen hat – wie bei Element und ReadMarks.kt in der App: unter der Nachricht, bis zu
+ * der jemand gelesen hat, rechts die kleinen Profilbilder, dahinter „+N“; ein Klick zeigt „Gelesen von N Personen“. Das Handy
+ * schickt die Leser als `readers` = [{key, name, avatarId, at}] an der Nachricht (networks.NetReadMarks, ohne neue Stufe).
+ * Hier die reine Regel – welche Leser an einem Eintrag stehen und wie viele Bilder –, die Zeile baut app.js.
+ *
+ * Läuft in der Oberfläche (window.MeshReadMarks) und unter Node (Tests).
+ */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.MeshReadMarks = api;
+})(globalThis, () => {
+  /** Höchstens so viele Profilbilder an einer Nachricht, dahinter „+N“ (NetReadMarks.MAX_FACES). */
+  const MAX_FACES = 4;
+
+  /** Leser eines Eintrags – beim Album die aller Teile: jeder nur einmal (sein neuester Stand), zuletzt gelesen zuerst. */
+  function of(messages) {
+    const byKey = new Map();
+    for (const m of messages) {
+      for (const r of m?.readers || []) {
+        if (!r?.key) continue;
+        const known = byKey.get(r.key);
+        if (!known || (r.at || 0) > (known.at || 0)) byKey.set(r.key, r);
+      }
+    }
+    return [...byKey.values()].sort((a, b) => (b.at || 0) - (a.at || 0));
+  }
+
+  /** Wie viele Leser hinter den Profilbildern als „+N“ stehen (0 = keiner). */
+  function overflow(count) {
+    return Math.max(0, count - MAX_FACES);
+  }
+
+  return { MAX_FACES, of, overflow };
+});
+
+
 // ---- src/renderer/locreq.js ----
 'use strict';
 /* global api, S, h, icon, t, toast, errorText, canUse, lockTitle, fmtTime, renderMessages, currentChat, overlayRoot */
@@ -28279,7 +28323,8 @@ callMediaReady();
    MeshMediaLoad, MeshLocalCap, MeshSessionPush, MeshPartial, MeshDelivery, MeshCustomEmoji, isSticker, stickerEl, stickerPreview, stickersChanged, stickerPackEl,
    MeshThreads, threadActionFor, threadParams, threadRootNow, threadHeadEl, updateThreadHead, threadSummaryRow, threadSepEl, threadReplyCount,
    leaveThread, closeThread, loadThread, loadMoreThread, openThread, onThreadMessagesEvent, onMainMessagesInThread, markThreadRead,
-   scheduleThreadList, refreshThreadBadge, threadListNow, threadsSupported, storyRingOf, storyKeyOf, storyAvatar, refreshStoryRings, loadStories */
+   scheduleThreadList, refreshThreadBadge, threadListNow, threadsSupported, storyRingOf, storyKeyOf, storyAvatar, refreshStoryRings, loadStories,
+   MeshReadMarks, infoTime */
 
 /*
  * Oberfläche von MeshUp am Computer. Alle Daten kommen per RPC vom Handy (window.meshup.rpc);
@@ -31266,9 +31311,59 @@ function messageItems() {
     // Wurzel eines Threads in der Haupt-Timeline: die Zusammenfassung darunter (Stufe 36, threadview.js).
     const root = th ? null : list.find((x) => MeshThreads.info(x));
     if (root) items.push({ key: `ts:${root.id}`, sig: JSON.stringify([ctx, root.threadInfo, root.outgoing, group]), build: () => threadSummaryRow(root, group) });
+    // Matrix-Gruppen: wer bis hier gelesen hat, darunter rechts wie bei Element (readmarks.js).
+    const readers = MeshReadMarks.of(list);
+    if (readers.length) items.push({ key: `rm:${m.id}`, sig: JSON.stringify([ctx, readers]), build: () => readMarksRow(readers, last) });
     prev = last;
   }
   return items;
+}
+
+/**
+ * Leser unter der Nachricht m (Matrix-Gruppen, readmarks.js): rechts die Profilbilder – der zuletzt Lesende rechts obenauf –,
+ * dahinter „+N“; ein Klick zeigt alle mit Zeitpunkt ([openReadMarks]).
+ */
+function readMarksRow(readers, m) {
+  const title = t('read_by_n', { count: readers.length });
+  const more = MeshReadMarks.overflow(readers.length);
+  const faces = readers.slice(0, MeshReadMarks.MAX_FACES).reverse();
+  const button = h(
+    'button',
+    {
+      class: 'read-marks',
+      type: 'button',
+      title,
+      'aria-label': title,
+      onclick: (e) => {
+        e.stopPropagation();
+        openReadMarks(readers, button);
+      },
+    },
+    faces.map((r) => avatar(r.avatarId, 18, r.name, r.key)),
+    more ? h('span', { class: 'rm-more' }, `+${more}`) : null,
+  );
+  return h('div', { class: 'read-marks-row', 'data-time': m.time }, button);
+}
+
+/** „Gelesen von N Personen“: alle Leser mit Bild, Name und Zeitpunkt, zuletzt gelesen zuerst – über den Bildern. */
+function openReadMarks(readers, anchor) {
+  // Noch einmal auf dieselben Bilder: nur schließen (wie die Menüs, toggledShut).
+  const open = document.querySelector('.read-marks-pop:not(.leaving)');
+  closeFloating();
+  if (open && open.anchor === anchor) return;
+  const title = t('read_by_n', { count: readers.length });
+  const pop = h(
+    'div',
+    { class: 'popover read-marks-pop', role: 'dialog', 'aria-label': title },
+    h('div', { class: 'rm-head' }, title),
+    h(
+      'div',
+      { class: 'rm-list' },
+      readers.map((r) => h('div', { class: 'rm-item' }, avatar(r.avatarId, 32, r.name, r.key), h('div', { class: 'rm-body' }, h('div', { class: 'rm-name' }, r.name), h('div', { class: 'rm-time' }, infoTime(r.at))))),
+    ),
+  );
+  pop.anchor = anchor;
+  placeNear(pop, anchor, true);
 }
 
 /** Nur der Haken hat sich geändert: ihn tauschen – die Blase bleibt (Hover, Textauswahl, laufende Wiedergabe). */
