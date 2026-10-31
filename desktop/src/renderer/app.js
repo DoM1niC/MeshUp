@@ -750,7 +750,7 @@ function placeNear(el, anchor, above = true) {
 }
 
 /** Rückfrage mit Abbrechen und [confirm]; ohne [text] nur die Überschrift. [onCancel] auch bei Klick daneben. */
-function dialog({ title, text, confirm, danger, onConfirm, onCancel }) {
+function dialog({ title, text, confirm, danger, onConfirm, onCancel, extra = null }) {
   const cancel = () => {
     overlay.remove();
     onCancel?.();
@@ -763,6 +763,8 @@ function dialog({ title, text, confirm, danger, onConfirm, onCancel }) {
       { class: 'dialog', role: 'dialog' },
       h('h3', {}, title),
       text ? h('p', {}, text) : null,
+      // Zusätzliches unter dem Text, etwa „Auch melden“ beim Blockieren im Netz (netblock.js).
+      extra,
       h(
         'div',
         { class: 'buttons' },
@@ -3574,6 +3576,16 @@ function renderComposer() {
   // Netz-Chats: Medien und Sprachnachrichten erst mit Stufe 11 auf dem Handy (vorher nur Text über die Bridge) – und nur,
   // soweit das Netz sie annimmt (netcaps.js; etwa Snapchat: nur Text, dann weder Büroklammer noch Mikrofon).
   const chat = currentChat();
+  // Stufe 42: Kontakt im Netz blockiert – statt der Eingabe der Hinweis (netblock.js); ein angefangener Entwurf bleibt.
+  if (chat && !recording && MeshNetBlock.options(chat).notice) {
+    const old = document.getElementById('input');
+    if (old && !S.editing) saveDraftOf(draftKey(), old);
+    box._row = null;
+    box._top = null;
+    hideEmojiSuggest();
+    box.replaceChildren(netBlockedBar(chat));
+    return;
+  }
   const mediaFeature = chat?.network ? 'netMedia' : 'media';
   const voiceFeature = chat?.network ? 'netMedia' : 'voice';
   // Was die Eingabezeile bestimmt. Bleibt es gleich (neuer Stand vom Handy, Antworten, Abbrechen …), bleibt das Feld
@@ -3928,6 +3940,11 @@ function onChats(chats, lockedHint) {
   // stand dort „spielt …“ von gestern, bis man die Info neu öffnet).
   const openNow = currentChat();
   if (S.panel === 'info' && openNow?.network && !openNow.group && openBefore && openBefore.status !== openNow.status) reloadInfo(S.open);
+  // Stufe 42: im Netz blockiert bzw. freigegeben (auch am Handy des Netzes) – Eingabe bzw. Hinweis und offene Info nachziehen.
+  if (openBefore && openNow && MeshNetBlock.signature(openBefore) !== MeshNetBlock.signature(openNow)) {
+    renderComposer();
+    if (S.panel === 'info') reloadInfo(S.open);
+  }
   // Stufe 34: Der offene Chat ist nicht mehr in der Liste (am Handy gesperrt bzw. gelöscht) – zu.
   if (S.open && canUse('lockedChats') && !chats.some((c) => c.id === S.open)) closeChat();
   // Gezeichnet wird erst, wenn man hinsieht (whenShown); Benachrichtigungen und Zähler gelten sofort.

@@ -168,6 +168,22 @@ einem Tablet oder am Computer zeigen. Verlassen der Seite bricht den Vorgang ab
   Mitglieder. `NetChat.memberCount` ist die Zahl aller Mitglieder (`conversations.netMemberCount`, DB 31), wenn die
   Liste gekürzt ist (höchstens 1000, Admins und Aktive zuerst). Fällt eine Matrix-Gruppe auf zwei Personen, wird sie
   zum Einzelchat (`kind: dm`) – das Gruppenbild geht dann. Code: `networks/NetMembers.kt`, `ui/networks/NetMembersUi.kt`.
+- **Blockieren** (Bridge-Link 1.21, `block.v1`): In Netz-Einzelchats (WhatsApp, Signal, Telegram, LinkedIn – wo das Netz
+  `networks[].caps.block` meldet) bieten Menü ⋮ und Netz-Info „Blockieren“ bzw. „Freigeben“ an – wie bei MeshUp-Kontakten
+  mit Rückfrage, in Netzen mit `caps.blockSpam` (nicht WhatsApp) dazu „Auch melden“. `NetCommand block` mit `args {chatId,
+  block, reportSpam?}` → `{chatId, blocked}` (bis 60 s); der Stand steht danach in `conversations.netBlocked` (DB 46) und
+  kommt mit jedem `NetChat.blocked` neu – auch, wenn im Netz selbst (etwa am WhatsApp-Handy) blockiert wurde. Blockiert
+  steht statt der Eingabe „Du hast … blockiert. Tippe zum Freigeben.“; meldet der Chat `no_unblock`, gibt es kein Freigeben
+  (der Hinweis sagt, dass es nur im Netz geht). Fehler zeigt die App mit der Meldung der Bridge (`unsupported` – etwa
+  Melden bei WhatsApp, dann ist nicht blockiert worden –, `not_found`, `not_allowed`). Code: `networks/NetBlock.kt`,
+  `ui/networks/NetBlockUi.kt`.
+- **Nutzersuche** (Bridge-Link 1.21, `search.v1`): In Netzen, deren Suche mehr findet als die Kontaktliste
+  (`networks[].caps.search` – Telegram, LinkedIn, Discord; WhatsApp nicht), stehen in „Neuer Chat“ nach mindestens 2
+  Zeichen (entprellt 400 ms) unter den Kontakten des Netzes die Treffer der Bridge als „Weitere Treffer in …“ – ohne die,
+  die schon darüber stehen. `NetCommand search_users` mit `args {network, query}` → `{results[]}` (höchstens 50, Einträge
+  wie bei `contacts`, `chatId` nur bei schon bestehendem Einzelchat). Antippen öffnet den bestehenden Chat bzw. beginnt ihn
+  über `create_dm` mit der Ghost-ID. Netze ohne Kontaktliste (Discord, LinkedIn) stehen mit Suche jetzt auch in „Neuer
+  Chat“. Code: `networks/NetSearch.kt`, `ui/networks/NetNewChat.kt`.
 - **Anrufe** (Bridge-Link 1.9, `call.v1`, Stufe 2 „sichtbar“): Statt des englischen Hinweises („Incoming call. Use the
   WhatsApp app to answer.“) kommen Anrufe wie eigene: in der **Anrufliste** mit Plakette „über WhatsApp“ (Videoanrufe mit
   Kamerasymbol) und im **Chat** als Anrufeintrag in der App-Sprache – „Eingehender Sprachanruf“ (klingelt am Handy),
@@ -418,7 +434,9 @@ Ereignis-ID (`networks/NetStories.kt`). DB 27 (`MIGRATION_STORY_NET_LINKS`): `st
 MeshUp-Status und Status-Chat (eigener Nummer) die Kennung der Sendung und die Ereignis-ID; bisherige Verknüpfungen kommen
 mit. DB 28 (`MIGRATION_STORY_LINKS`): `stories.linkUrl`, `linkTitle`, `linkDescription`, `linkImagePath` – die
 Linkvorschau eines Status (aus MeshUp wie aus dem Netz). DB 44 (`MIGRATION_CUSTOM_EMOJI`): `messages.emojis` und
-`reactions.emojiImage` – eigene Emoji der Netze (siehe [Eigene Emoji](#eigene-emoji-custom-emoji)). Chat-IDs
+`reactions.emojiImage` – eigene Emoji der Netze (siehe [Eigene Emoji](#eigene-emoji-custom-emoji)). DB 46
+(`MIGRATION_NET_BLOCKED`): `conversations.netBlocked` – Kontakt eines Netz-Einzelchats im Netz blockiert (Bridge-Link 1.21).
+Chat-IDs
 `x:<b8>:<raum>`, Kontakte `x:<b8>:<netz>:<id>` (`networks/NetIds.kt`), Teilnehmer in
 `group_members` mit `x:`-IDs bzw. dem eigenen Konto.
 
@@ -427,8 +445,8 @@ Linkvorschau eines Status (aus MeshUp wie aus dem Netz). DB 44 (`MIGRATION_CUSTO
 `NetIds.isExternal()` bzw. `isKey()` trennen: Ein `x:`-ID wird nie in Bytes umgewandelt, nie als
 Empfänger eines Umschlags benutzt (Outbox), nie dem Mesh-Node gemeldet (Beobachten, Tunnel), nie
 angerufen, nie in eine Geräteliste, ein Profil, eine Sicherheitsnummer oder den Abgleich der eigenen
-Geräte (`Payload.Own`, OwnState) gesteckt; Blockieren und Bestätigen gibt es für sie nicht, die
-Kontaktinfo zeigt die Netz-Info. Netz-Chats gleichen sich über die Bridge ab, nicht über den Abgleich.
+Geräte (`Payload.Own`, OwnState) gesteckt; Blockieren (in MeshUp) und Bestätigen gibt es für sie nicht – blockiert wird
+im Netz über die Bridge (`block.v1`, siehe oben) –, die Kontaktinfo zeigt die Netz-Info. Netz-Chats gleichen sich über die Bridge ab, nicht über den Abgleich.
 
 ## Computer
 
@@ -464,6 +482,12 @@ Stufe 41: eigene Emoji der Netze – Nachrichten tragen `emojis` (`[{start, leng
 des Bildes), Reaktionen und `reactors` `image`; das Bild holt der Computer mit `{t: "customEmoji", emoji: id}` (am Computer
 nach Inhalt auf der Platte gemerkt) und zeigt es als `<img class="custom-emoji" alt=":name:" title=":name:">` im Text, groß
 wie Emoji-only und in Reaktionen. Ältere Computer zeigen den Kurznamen.
+Stufe 42: Blockieren und Nutzersuche im Netz (Bridge-Link 1.21, `desktop/DesktopNetBlock.kt`, `renderer/netblock.js`) –
+Netz-Einzelchats tragen `netBlocked` und in `netCaps` `block`, `blockSpam`, `noUnblock`; `{t: "netBlock", chat, block,
+reportSpam?}` → `{blocked}` bzw. `{pending: true}`. Menü der Chatliste, ⋮ im Chat und Netz-Info bieten „Blockieren“ bzw.
+„Nicht mehr blockieren“ an, blockiert steht statt der Eingabe der Hinweis. „Neuer Chat“: `{t: "netSearch", query,
+network?}` → `{query, networks: [{network, label, targets, loading?, error?}]}` – Treffer im Format von „forwardTargets“,
+gestartet mit `startTarget`; mit leerer Suche erfährt der Computer, wo sich suchen lässt (Chip auch ohne Kontakte).
 
 ## Was noch fehlt
 

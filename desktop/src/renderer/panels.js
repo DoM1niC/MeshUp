@@ -75,9 +75,12 @@ function openChatMenu(anchor) {
   if (!c.group || (c.active && c.admin)) items.push(item(t('disappearing'), 'timer', () => timerDialog(c)));
   items.push(sep());
   items.push(item(t('clear_chat'), 'clear', () => dialog({ title: t('clear_chat_title'), text: t('clear_chat_text'), confirm: t('clear_chat'), danger: true, onConfirm: () => api.rpc('clearChat', { chat: c.id }).catch((e) => toast(errorText(e))) }), true));
-  // Netz-Chats: Blockieren und Verlassen kann die App dort nicht (wie im Menü der Chatliste, chatmenu.js).
+  // Netz-Chats: Verlassen kann die App dort nicht; blockieren nur Netz-Einzelchats, wo die Bridge es kann (Stufe 42, netblock.js).
+  const netBlock = MeshNetBlock.options(c);
   if (!c.group && c.peerKey && !c.network) {
     items.push(item(c.blocked ? t('unblock') : t('block'), 'block', () => blockDialog(c), !c.blocked));
+  } else if (c.network && !c.group && MeshNetBlock.action(netBlock) && canUse('netBlock')) {
+    items.push(item(netBlock.blocked ? t('unblock') : t('block'), 'block', () => netBlockDialog(c), !netBlock.blocked));
   } else if (c.group && c.active && !c.network) {
     items.push(item(t('leave_group'), 'exit', () => dialog({ title: t('leave_group_title', { name: c.title }), text: t('leave_group_text'), confirm: t('leave_group'), danger: true, onConfirm: () => api.rpc('group', { chat: c.id, action: 'leave' }).catch((e) => toast(errorText(e))) }), true));
   }
@@ -342,7 +345,17 @@ function networkInfoEl(info) {
     info.group && (members.length || actions.includes('invite')) ? netMembersCard(c, info, members, total, actions) : null,
     info.group && info.invited?.length ? netInvitedCard(c, info, actions) : null,
     info.group && info.banned?.length ? netBannedCard(c, info, actions) : null,
+    // Stufe 42: Kontakt im Netz blockieren bzw. nicht mehr blockieren (netblock.js) – Stand aus der Info, sonst der Chatliste.
+    netBlockInfoCard(c, info),
   );
+}
+
+/** „… blockieren“ in der Netz-Info eines Einzelchats (Stufe 42); null, wenn das Netz bzw. die Bridge es nicht kann. */
+function netBlockInfoCard(c, info) {
+  if (info.group || !c) return null;
+  const chat = { ...c, title: info.title || c.title, network: info.network || c.network, netLabel: info.netLabel || c.netLabel, group: false, netBlocked: info.netBlocked ?? c.netBlocked, netCaps: info.netCaps ?? c.netCaps };
+  const row = netBlockInfoAction(chat, () => reloadInfo(c.id));
+  return row ? infoGroup(null, row) : null;
 }
 
 /** Unter dem Info-Text: „Info“, im Netz mit dem Datum, seit dem er gilt. */
@@ -1355,6 +1368,9 @@ async function showContacts() {
   S.netNetworks = [];
   renderSidebar();
   loadNetTargets();
+  // Stufe 42: In welchen Netzen sich suchen lässt (netblock.js) – auch ohne Kontakte (Discord, LinkedIn) ein Chip.
+  resetNetSearch();
+  scheduleNetSearch(true);
   try {
     S.contacts = (await api.rpc('contacts')).contacts;
   } catch (e) {
@@ -1409,6 +1425,8 @@ function contactsSidebar() {
           // Im Netz sucht das Handy – kurz nach dem letzten Tastendruck.
           clearTimeout(NT.typing);
           NT.typing = setTimeout(loadNetTargets, 200);
+          // Stufe 42: dazu die Suche der Bridge im Netz (entprellt, netblock.js).
+          scheduleNetSearch();
         },
       }),
     ),
@@ -1541,17 +1559,28 @@ function netTargetRows(only = null, searching = false) {
   const nt = S.netTargets;
   if (!nt) return only ? [h('div', { class: 'pick-loading' }, h('div', { class: 'spinner small' }), h('span', {}, t('forward_contacts_loading')))] : [];
   const rows = [];
+  const rowOf = (tg) => netTargetRow(tg);
   for (const sec of nt.sections) {
     if (only && sec.network !== only) continue;
     if (!sec.targets?.length) continue;
-    const rowOf = (tg) => netTargetRow(tg);
     if (only) {
       rows.push(...letterRows(sec.targets, (tg) => tg.title, rowOf, searching));
       continue;
     }
     rows.push(h('div', { class: 'list-label' }, t('forward_via', { name: sec.network || t('forward_contacts') })));
     rows.push(...sec.targets.map(rowOf));
+    // Stufe 42: „Weitere Treffer in …“ unter den Kontakten des Netzes (netblock.js).
+    rows.push(...netSearchRows(sec.network, sec.targets, rowOf));
   }
+  // Netz mit Suche: Treffer auch ohne eigene Kontakte darin (Discord, LinkedIn) bzw. unter denen des gewählten Netzes.
+  for (const label of NS.labels) {
+    if (only && label !== only) continue;
+    const sec = nt.sections.find((x) => x.network === label);
+    if (!only && sec?.targets?.length) continue;
+    rows.push(...netSearchRows(label, sec?.targets || [], rowOf));
+  }
+  // Ohne Suche in einem Netz ohne Kontakte, aber mit Suche: wie man jemanden findet.
+  if (only && !searching && !rows.length && netSearchable(only)) rows.push(h('div', { class: 'empty-list' }, t('net_search_hint', { name: only })));
   if (nt.loading && (!only || nt.loading === only)) {
     const last = nt.sections.at(-1);
     if (!only && !(last?.network === nt.loading && last.targets?.length)) rows.push(h('div', { class: 'list-label' }, t('forward_via', { name: nt.loading })));
@@ -1570,7 +1599,7 @@ function netTargetRow(tg) {
     `chat-row${locked ? ' locked' : ''}${busy ? ' busy' : ''}`,
     () => !locked && !S.startingTarget && startNetChat(tg),
     avatar(tg.avatarId ?? null, 49, tg.title, tg.id, !!tg.group),
-    h('div', { class: 'body' }, h('div', { class: 'line' }, h('span', { class: 'title' }, tg.title)), tg.subtitle ? h('div', { class: 'line' }, h('span', { class: 'preview' }, tg.subtitle)) : null),
+    h('div', { class: 'body' }, h('div', { class: 'line' }, h('span', { class: 'title' }, tg.title)), netTargetSub(tg) ? h('div', { class: 'line' }, h('span', { class: 'preview' }, netTargetSub(tg))) : null),
     busy ? h('div', { class: 'spinner small' }) : null,
   );
   if (locked) {
@@ -1578,6 +1607,11 @@ function netTargetRow(tg) {
     row.setAttribute('aria-disabled', 'true');
   }
   return row;
+}
+
+/** Zeile unter dem Namen: Nummer bzw. Kennung, bei Treffern der Suche (Stufe 42) mit „Bot“. */
+function netTargetSub(tg) {
+  return [tg.subtitle, tg.bot ? t('net_search_bot') : null].filter(Boolean).join(' · ');
 }
 
 async function startNetChat(tg) {

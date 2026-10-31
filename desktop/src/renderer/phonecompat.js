@@ -176,6 +176,13 @@
  *      length, name, id, animated, w, h}] (Bereiche im Rohtext wie mentions, dort steht der Kurzname „:name:“), Reaktionen
  *      und „reactors“ image (= id, emoji ist dann der Kurzname); „customEmoji“ {emoji: id} → {mime, data} liefert das Bild.
  *      Ältere Handys schicken nichts davon – dann bleibt der Kurzname als Text
+ *  42  Kontakte im Netz blockieren und Nutzer im Netz suchen (netblock.js, Bridge-Link 1.21): Netz-Einzelchats tragen in „chats“
+ *      und „chatInfo“ netBlocked, netCaps dazu block, blockSpam und noUnblock; „netBlock“ {chat, block, reportSpam?} →
+ *      {blocked} bzw. {pending} (die Bridge braucht länger, der Stand kommt mit „chats“; Fehler NOT_ALLOWED, NET_SETTING mit
+ *      der Meldung der Bridge); „netSearch“ {query, network?} → {query, networks: [{network, label, targets, loading?,
+ *      error?}]} – je Netz mit Suche die Treffer als Ziele wie bei „forwardTargets“ (dazu bot), startbar mit „startTarget“;
+ *      unter 2 Zeichen ohne Treffer (nur, wo sich suchen lässt), loading = gleich noch einmal fragen. Ältere Handys: kein
+ *      Blockieren im Netz, in „Neuer Chat“ nur die Kontaktliste
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -185,7 +192,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 41;
+  const API_LEVEL = 42;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -220,6 +227,7 @@
   const LEVEL_37 = 'callsDelete';
   const LEVEL_39 = 'stickerPackAdd';
   const LEVEL_41 = 'customEmoji';
+  const LEVEL_42 = 'netBlock netSearch';
 
   /** Anfrage → nötige Stufe; was hier fehlt, gibt es seit Stufe 1. */
   const REQUEST_LEVEL = Object.freeze(
@@ -250,6 +258,7 @@
       ...LEVEL_37.split(' ').map((t) => [t, 37]),
       ...LEVEL_39.split(' ').map((t) => [t, 39]),
       ...LEVEL_41.split(' ').map((t) => [t, 41]),
+      ...LEVEL_42.split(' ').map((t) => [t, 42]),
     ]),
   );
 
@@ -330,6 +339,10 @@
     storyEditor: 40,
     // Eigene Emoji der Netze als Bild im Text und in Reaktionen („customEmoji“) – sonst der Kurzname „:name:“.
     customEmoji: 41,
+    // Kontakte im Netz blockieren bzw. freigeben („netBlock“, netBlocked an Netz-Einzelchats) – Bridge-Link 1.21.
+    netBlock: 42,
+    // Nutzer im Netz suchen in „Neuer Chat“ („netSearch“, Treffer startbar mit „startTarget“) – Bridge-Link 1.21.
+    netSearch: 42,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

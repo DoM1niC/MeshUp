@@ -860,6 +860,10 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   bei ihm bei einem Haken, Anrufe von ihm klingeln bei ihm einfach weiter. In gemeinsamen Gruppen sieht er weiter
   Namen und Nachrichten. Baut sein Handy in der Nähe selbst eine Verbindung auf (WLAN, Bluetooth), sieht er vor dem
   Trennen nur den Namen – die Info geht erst nach dem Erkennen hinaus und nur an wen sie sehen darf
+- **Blockieren in anderen Netzen** (WhatsApp, Signal, Telegram, LinkedIn über die eigene Bridge, Bridge-Link 1.21): im
+  Netz-Einzelchat über Menü bzw. Netz-Info, bei Telegram & Co. mit „Auch melden“; blockiert steht statt der Eingabe „Du hast
+  … blockiert“. Der Stand gleicht sich mit dem Netz ab (auch am Handy dort blockiert). Am Computer ab Funktionsstufe 42.
+  Dazu in „Neuer Chat“ die **Suche im Netz** (Telegram, LinkedIn, Discord): „Weitere Treffer in …“ unter den Kontakten
 - Linkvorschauen und Kartenausschnitte (OpenStreetMap) einzeln abschaltbar
 - Telefonnummer und E-Mail nur auf Wunsch: Sie bleiben auf dem Handy, der Mesh-Node bekommt nur
   langsame Prüfsummen (Argon2id); das Adressbuch wird nur gelesen, wenn man den Abgleich

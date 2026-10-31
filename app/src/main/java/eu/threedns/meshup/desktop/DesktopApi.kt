@@ -179,6 +179,9 @@ internal class DesktopApi(
     /** Länge von Videos vom Computer – für den Zuschnitt (Stufe 19, [DesktopVideoTrim]). */
     private val compressor by lazy { MediaCompressor(context) }
     private val calls = DesktopCalls(context, callManager, repo, scope)
+
+    /** Stufe 42: Suchen im Netz (laufende und gemerkte Suchen, startbare Treffer – [DesktopNetSearch]). */
+    private val netSearches = DesktopNetSearch(scope)
     private val ongoingGroupCalls = callManager.ongoingGroupCalls
     private val staticMap by lazy { StaticMap(context) }
     private val videoAudio = VideoAudio(transfers, scope)
@@ -523,6 +526,9 @@ internal class DesktopApi(
         // Stufe 22: Mitglieder einer Netz-Gruppe verwalten (DesktopNetMembers).
         DesktopNetMembers.MEMBER -> netMember(request)
         DesktopNetMembers.CANDIDATES -> netMemberCandidates(session, request)
+        // Stufe 42: Kontakte im Netz blockieren, Nutzer im Netz suchen (DesktopNetBlock, Bridge-Link 1.21).
+        DesktopNetBlock.BLOCK -> netBlock(request)
+        DesktopNetBlock.SEARCH -> netSearch(session, request)
         "callStart", "callAccept", "callDecline", "callHangUp", "callJoin", "callTake", "callTransfer", "callMute", "callCamera", "callSignal",
         "callVideoRequest", "callVideoAnswer" ->
             calls.handle(session, request)
@@ -667,11 +673,72 @@ internal class DesktopApi(
         val id = request.str("target")?.takeIf { it.isNotBlank() } ?: fail(R.string.desktop_error_bad_request)
         val picker = forwardPicker("")
         val ids = DesktopProtocol.forwardIds(listOf(id), picker.all.map { it.id })
+        // Stufe 42: ein Treffer der Suche im Netz, den das Handy genannt hat („netSearch“) – bestehender Chat bzw. create_dm.
+        if (ids.isEmpty()) netSearches.offered(id)?.let { return startSearchHit(it) }
         if (ids.isEmpty()) fail(R.string.desktop_error_chat_not_found)
         val resolved = PickerSources.resolve(repo, db, ids, picker.all)
         resolved.conversations.firstOrNull()?.let { return obj("chat" to it) }
         val reason = resolved.failed.firstOrNull()?.reason?.takeIf { it.isNotBlank() }
         throw DesktopError(ERROR_CODES.getValue(R.string.desktop_error_start_failed), reason ?: Strings.get(R.string.desktop_error_start_failed))
+    }
+
+    /** Stufe 42: Chat mit einem Treffer der Suche im Netz (Networks.startChatWithHit, höchstens 15 s wie beim Weiterleiten). */
+    private suspend fun startSearchHit(o: DesktopNetSearch.Offered): JsonObject {
+        val networks = repo.networks ?: fail(R.string.desktop_error_start_failed)
+        val chat = networks.startChatWithHit(o.bridgeKey, o.network, o.hit, timeoutMs = eu.threedns.meshup.networks.Networks.PICKER_START_TIMEOUT_MS).getOrElse {
+            throw DesktopError(ERROR_CODES.getValue(R.string.desktop_error_start_failed), it.message?.takeIf { m -> m.isNotBlank() } ?: Strings.get(R.string.desktop_error_start_failed))
+        }
+        return obj("chat" to chat)
+    }
+
+    /**
+     * Stufe 42 ([DesktopNetBlock.BLOCK]): Kontakt eines Netz-Einzelchats im Netz blockieren bzw. freigeben – derselbe Weg wie in
+     * der App (Networks.setNetBlocked). Nur, was die App dort auch anbietet (NOT_ALLOWED); dauert es länger als
+     * [DesktopNetBlock.WAIT_MS], läuft es weiter und die Antwort sagt `pending`.
+     */
+    private suspend fun netBlock(request: JsonObject): JsonObject {
+        val conv = repo.getConversation(chatOf(request))?.takeIf { it.type == ConversationType.NETWORK } ?: fail(R.string.desktop_error_chat_not_found)
+        val networks = repo.networks ?: fail(R.string.desktop_error_chat_not_allowed)
+        val wish = DesktopNetBlock.request(request) ?: fail(R.string.desktop_error_bad_request)
+        if (!DesktopNetBlock.allowed(networks.blockOptions(conv), wish)) fail(R.string.desktop_error_not_allowed)
+        val result = withTimeoutOrNull(DesktopNetBlock.WAIT_MS) { networks.setNetBlocked(conv, wish.block, wish.reportSpam) } ?: return obj("pending" to true)
+        val blocked = result.getOrElse {
+            throw DesktopError(ERROR_CODES.getValue(R.string.desktop_error_net_setting), it.message?.takeIf { m -> m.isNotBlank() } ?: Strings.get(R.string.desktop_error_net_setting))
+        }
+        return obj("blocked" to blocked)
+    }
+
+    /**
+     * Stufe 42 ([DesktopNetBlock.SEARCH]): Nutzer im Netz suchen wie in „Neuer Chat“ der App – je Netz mit Suche (verbundener
+     * Login einer gekoppelten Bridge mit search.v1, Netz mit caps.search) die Treffer als Ziele wie in „forwardTargets“.
+     */
+    private suspend fun netSearch(session: Session, request: JsonObject): JsonObject {
+        val networks = repo.networks ?: return obj("query" to "", "networks" to JsonArray(emptyList()))
+        val query = eu.threedns.meshup.networks.NetSearch.clean(request.str("query"))
+        val bridges = db.net().observeBridges().first().filter { it.pairedAt > 0 }.associateBy { it.key }
+        val logins = db.net().observeLogins().first().filter { it.bridgeKey in bridges && it.state == "CONNECTED" }.distinctBy { it.bridgeKey to it.network }
+        val entries = logins.mapNotNull { l ->
+            val bridge = bridges.getValue(l.bridgeKey)
+            val label = networks.displayName(l.network)
+            if (!networks.searchable(bridge, l.network) || !DesktopNetBlock.wanted(request, l.network, label)) return@mapNotNull null
+            if (query == null) return@mapNotNull netSearchEntry(l.network, label, emptyList(), loading = false, error = null)
+            val result = netSearches.search(l.bridgeKey, l.network, query, DesktopNetBlock.SEARCH_WAIT_MS) { networks.searchUsers(l.bridgeKey, l.network, query) }
+                ?: return@mapNotNull netSearchEntry(l.network, label, emptyList(), loading = true, error = null)
+            val hits = result.getOrElse { return@mapNotNull netSearchEntry(l.network, label, emptyList(), loading = false, error = it.message?.takeIf { m -> m.isNotBlank() } ?: Strings.get(R.string.net_error_unknown)) }
+            val people = db.net().extContacts(hits.map { networks.searchHitId(l.bridgeKey, l.network, it) }).associateBy { it.id }
+            val targets = hits.map { h ->
+                val person = networks.searchHitId(l.bridgeKey, l.network, h)
+                // Bestehender Einzelchat: dessen ID (wie in „forwardTargets“), sonst der Kontakt – „startTarget“ legt ihn an.
+                val chat = h.chatId?.let { eu.threedns.meshup.networks.NetIds.chat(l.bridgeKey, it) }?.takeIf { repo.getConversation(it) != null }
+                    ?: db.net().chatWith(person)?.id
+                val id = chat ?: person
+                netSearches.offer(id, l.bridgeKey, l.network, h)
+                people[person]?.let { networks.ensureShownAvatar(it) }
+                DesktopNetBlock.target(id, h, label, people[person]?.avatarPath?.let(session::register), hasChat = chat != null)
+            }
+            netSearchEntry(l.network, label, targets, loading = false, error = null)
+        }
+        return obj("query" to query.orEmpty(), "networks" to JsonArray(entries))
     }
 
     /**
@@ -1073,9 +1140,12 @@ internal class DesktopApi(
         val bridges = db.net().bridges().associateBy { it.key }
         return meshUp + net.associate { c ->
             val cards = c.bridgeKey?.let { bridges[it] }?.let { networks.cardsAllowed(it, c) } == true
-            val flags = eu.threedns.meshup.networks.NetCaps.parse(c.capabilities, c.network).flags(cards).toMutableMap()
+            val chatCaps = eu.threedns.meshup.networks.NetCaps.parse(c.capabilities, c.network)
+            val flags = chatCaps.flags(cards).toMutableMap()
             // Wie in der App (ChatRepository.threadsAllowed): Kanäle nie.
             flags["thread"] = repo.threadsAllowed(c)
+            // Stufe 42: Blockieren im Netz (block, blockSpam, noUnblock – DesktopNetBlock.capsFields).
+            flags += DesktopNetBlock.capsFields(networks.blockOptions(c, c.bridgeKey?.let { bridges[it] }), chatCaps)
             c.id to JsonObject(flags.mapValues { JsonPrimitive(it.value) })
         }
     }
@@ -1182,6 +1252,8 @@ internal class DesktopApi(
             "netKind" to c.netKind?.takeIf { network },
             // Stufe 14: im Netz archiviert (Menü der Chatliste); MeshUp zeigt den Chat trotzdem.
             "netArchived" to (if (network) c.netArchived else null),
+            // Stufe 42: Kontakt des Netz-Einzelchats im Netz blockiert (DesktopNetBlock); an anderen Chats null.
+            "netBlocked" to (if (network && !group) c.netBlocked else null),
             // Ohne neue Stufe: was das Netz kann (Antworten, Reaktionen, Medien, Umfragen …; desktop/src/renderer/netcaps.js).
             "netCaps" to netCaps,
             // Stufe 25: aus MeshUp anrufbar (WhatsApp-Einzelchat über eine Bridge mit Anrufen, nur Sprache).
@@ -2734,6 +2806,9 @@ internal class DesktopApi(
             "active" to conv.active,
             "disappearing" to conv.disappearingMs,
             "security" to Strings.get(eu.threedns.meshup.networks.Networks.securityTextRes(conv.network), label, operator),
+            // Stufe 42: blockiert im Netz und was dazu geht (wie an der Chatliste, DesktopNetBlock).
+            "netBlocked" to (if (group) null else conv.netBlocked),
+            "netCaps" to netCapsJson(listOf(conv))[conv.id],
             *memberFields,
             "members" to JsonArray(
                 members.map { mm ->

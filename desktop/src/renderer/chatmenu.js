@@ -1,6 +1,7 @@
 'use strict';
 /* global floatTop, api, S, CL, ICONS, h, icon, t, toast, errorText, closeFloating, placeNear, canUse, lockTitle, dialog, openChat, closeChat,
-   openPanel, blockDialog, renderChatList, renderMessages, updateConversationHead, MeshPhoneCompat, MeshChatMenu, MeshThreads, closeThread */
+   openPanel, blockDialog, renderChatList, renderMessages, updateConversationHead, MeshPhoneCompat, MeshChatMenu, MeshThreads, closeThread,
+   netBlockDialog */
 
 /*
  * Menü zu einem Chat in der Chatliste – wie bei WhatsApp am Computer: Rechtsklick auf die Zeile (an der Maus), der Pfeil
@@ -12,8 +13,9 @@
  *    auch stumm und als gelesen bzw. ungelesen markieren,
  *  - Einzelchats: Kontakt blockieren; aktive Gruppen: verlassen – Löschen verlässt sie wie in der App mit,
  *  - Netz-Chats (Plakette „über …“): nur, was über die Bridge geht – stumm, anheften, ungelesen und archivieren gehen ins
- *    Netz (archiviert ist der Chat nur dort, MeshUp zeigt ihn weiter), leeren und löschen nur in MeshUp; Blockieren und
- *    Verlassen kann die App dort nicht.
+ *    Netz (archiviert ist der Chat nur dort, MeshUp zeigt ihn weiter), leeren und löschen nur in MeshUp; Verlassen kann die
+ *    App dort nicht. Netz-Einzelchats lassen sich ab Stufe 42 im Netz blockieren bzw. freigeben, wo die Bridge es anbietet
+ *    (netCaps.block; Freigeben nicht mit netCaps.noUnblock – netblock.js).
  *
  * Was eine neuere App auf dem Handy braucht (Stufe 14: ungelesen, archivieren), steht ausgegraut mit Hinweis da; „Als
  * gelesen markieren“ geht auf älteren Handys über „read“. Nach einer Aktion wird nur die Zeile auf den neuen Stand
@@ -58,6 +60,11 @@
     const first = out.length;
     const danger = { danger: true, confirm: true };
     if (kind === 'direct' && c.peerKey) add(c.blocked ? 'unblock' : 'block', c.blocked ? 'cm_unblock' : 'cm_block', 'block', 'contacts', { confirm: true, danger: !c.blocked });
+    // Netz-Einzelchat (Stufe 42): im Netz blockieren bzw. freigeben – nur, wo die Bridge es anbietet.
+    const caps = c.netCaps && typeof c.netCaps === 'object' ? c.netCaps : {};
+    if (kind === 'netDirect' && caps.block === true && (!c.netBlocked || caps.noUnblock !== true)) {
+      add(c.netBlocked ? 'netUnblock' : 'netBlock', c.netBlocked ? 'cm_unblock' : 'cm_block', 'block', 'netBlock', { confirm: true, danger: !c.netBlocked });
+    }
     if (kind === 'group' && c.active) add('leave', 'leave_group', 'exit', 'groups', danger);
     add('clear', 'clear_chat', 'clear', 'manage', danger);
     let del = 'delete_chat';
@@ -319,6 +326,10 @@ function runChatAction(id, en) {
     case 'block':
     case 'unblock':
       return blockDialog(c, () => patchChat(id, { blocked: en.id === 'block' }));
+    case 'netBlock':
+    case 'netUnblock':
+      // Stufe 42 (netblock.js): mit Rückfrage, in Netzen mit blockSpam „Auch melden“; den Stand trägt es selbst nach.
+      return netBlockDialog(c);
     case 'leave':
       return confirm(t('leave_group_title', { name: c.title }), t('leave_group_text'), t('leave_group'), () => rpc('group', { action: 'leave' }, () => patchChat(id, { active: false })));
     case 'clear':

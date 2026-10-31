@@ -278,13 +278,27 @@ import kotlinx.serialization.json.JsonPrimitive
  *     gelesen hat, `readers` = `[{key, name, avatarId, at}]` (zuletzt gelesen zuerst, Bild per „avatar“) – der Computer zeigt
  *     die Profilbilder darunter wie Element und „Gelesen von N Personen“ beim Klick. Ändert sich ein Lesestand, kommen die
  *     betroffenen Nachrichten neu („messages“). Ältere Computer überlesen es, ältere Handys schicken keins.
+ * 42. Kontakte im Netz blockieren und Nutzer im Netz suchen ([DesktopNetBlock], Bridge-Link 1.21 block.v1 und search.v1):
+ *     Netz-Einzelchats tragen in „chats“ und „chatInfo“ `netBlocked` (Kontakt im Netz blockiert; an anderen Chats null),
+ *     `netCaps` dazu `block` (Blockieren anbieten), `blockSpam` („Auch melden“) und `noUnblock` (Freigeben nicht anbieten);
+ *     „chatInfo“ eines Netz-Chats trägt dazu `netCaps` wie die Chatliste. `{t: "netBlock", chat, block, reportSpam?}` →
+ *     `{blocked}` bzw. `{pending: true}` (die Bridge braucht länger als 15 s – es läuft weiter, der Stand kommt mit „chats“);
+ *     Fehler BAD_REQUEST, CHAT_NOT_FOUND, NOT_ALLOWED (nicht angeboten: kein Netz-Einzelchat, ohne `block`, Freigeben mit
+ *     `noUnblock`, Melden ohne `blockSpam`), NET_SETTING (mit der Meldung der Bridge). `{t: "netSearch", query, network?}` →
+ *     `{query, networks: [{network, label, targets, loading?, error?}]}` – je Netz mit Suche (verbundener Login, Bridge mit
+ *     search.v1, caps.search; `network` = ID bzw. Name schränkt ein) die Treffer der Bridge als Ziele wie in „forwardTargets“
+ *     (`{id, title, subtitle, avatarId, group, broadcast, netLabel, favorite, newChat, bot}`; `id` = Chat-ID, wenn es den
+ *     Einzelchat gibt, sonst die x:-ID des Kontakts). „startTarget“ nimmt diese IDs an (create_dm mit der Ghost-ID, höchstens
+ *     15 s). Unter 2 Zeichen fragt das Handy die Bridge nicht (`targets` leer – so erfährt der Computer, wo sich suchen
+ *     lässt); `loading: true` = die Bridge antwortet noch, gleich noch einmal fragen. Ältere Handys kennen die Anfragen nicht –
+ *     der Computer bietet beides erst ab dieser Stufe an (phonecompat.js, Funktionen `netBlock` und `netSearch`).
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 41
+    const val API_LEVEL = 42
     const val VERSION = 1
     const val CALLS = 1
 

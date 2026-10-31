@@ -21,7 +21,9 @@
  *   msginfo (Nachrichteninfo in Gruppe und Einzelchat), newchat, newgroup, newbroadcast, storyprivacy, netlogin, thread
  *   (Stufe 36: Zusammenfassung unter der Wurzel, Menü mit „Im Thread antworten“, Thread-Ansicht – prüft dabei, dass Senden im
  *   Thread thread mitschickt), threads (Liste „Threads“ rechts, Alle und Meine, mit offenem Thread), readmarks (Lesestand wie in
- *   Matrix-Gruppen: Bilder unter der Nachricht mit „+N“, beim Klick „Gelesen von N Personen“).
+ *   Matrix-Gruppen: Bilder unter der Nachricht mit „+N“, beim Klick „Gelesen von N Personen“), netblock (Stufe 42: Netz-
+ *   Einzelchat im Netz blockieren – Menü, Rückfrage mit „Auch melden“, Hinweis statt der Eingabe, Info), netsearch (Stufe 42:
+ *   „Neuer Chat“ mit „Weitere Treffer in Telegram“ aus der Suche der Bridge).
  * Infoseiten, die nicht ins Fenster passen, gibt es zusätzlich ganz nach unten gescrollt (…-end-…).
  *
  * Für die Szene „devices“ der App (tools/screens-android.sh) dient derselbe Aufruf mit --serve-link: MeshUp läuft dann
@@ -44,7 +46,7 @@ const { API_LEVEL } = require('../src/renderer/phonecompat');
 
 const ROOT = path.join(__dirname, '..');
 /** Szenen, für die das Handy die aktuelle Stufe meldet und die Liste weitere Chats bekommt (siehe Kopf). */
-const EXTRA_SCENES = ['contact', 'members', 'member', 'netinfo', 'netgroup', 'netadd', 'broadcastinfo', 'msginfo', 'newchat', 'newgroup', 'newbroadcast', 'storyprivacy', 'netlogin', 'thread', 'threads', 'readmarks'];
+const EXTRA_SCENES = ['contact', 'members', 'member', 'netinfo', 'netgroup', 'netadd', 'broadcastinfo', 'msginfo', 'newchat', 'newgroup', 'newbroadcast', 'storyprivacy', 'netlogin', 'thread', 'threads', 'readmarks', 'netblock', 'netsearch'];
 const arg = (name, fallback) => {
   const i = process.argv.indexOf(`--${name}`);
   return i >= 0 ? process.argv[i + 1] : fallback;
@@ -556,6 +558,31 @@ function demo(lang, { extras = false, readMarks = false } = {}) {
     active: true,
     disappearing: 0,
   };
+  // Telegram (Stufe 42): ein Einzelchat, dessen Netz blockieren und melden kann; WhatsApp blockiert ohne Melden.
+  const tgEva = 'net-tg-eva';
+  const evaAvatar = avatarId('eva', 'heart', 0xff80deea, 0xff00838f, 47);
+  const tgSecurity = tr(
+    'Nachrichten in Telegram-Chats sind nur auf dem Weg zwischen MeshUp und deiner Bridge verschlüsselt.',
+    'Messages in Telegram chats are only encrypted between MeshUp and your bridge.',
+  );
+  chatInfo[tgEva] = {
+    group: false,
+    network: 'telegram',
+    netLabel: 'Telegram',
+    netKind: 'dm',
+    title: 'Eva Lindner',
+    avatarId: evaAvatar,
+    phones: [],
+    identifiers: ['@evalindner'],
+    security: tgSecurity,
+    members: [],
+    active: true,
+    disappearing: 0,
+    netBlocked: false,
+    netCaps: { block: true, blockSpam: true, noUnblock: false },
+  };
+  chatInfo[waTom].netBlocked = false;
+  chatInfo[waTom].netCaps = { block: true, blockSpam: false, noUnblock: false };
   const clubNames = de
     ? ['Trainer Bernd', 'Kathrin Ott', 'Markus Jäger', 'Selin Aydın', 'Tobias Brenner', 'Vanessa Kühn', 'Oliver Seidel', 'Ramona Beck', 'Dennis Graf', 'Yvonne Hahn', 'Marco Pohl', 'Steffi Kraus', 'Timo Wendt', 'Carina Albrecht', 'Ralf Schuster', 'Bianca Thiel', 'Sven Busch', 'Nadine Pfeiffer', 'Erik Sommer']
     : ['Coach Bernie', 'Kathy Otis', 'Mark Hunter', 'Selina Ayers', 'Toby Brenner', 'Vanessa Kuhn', 'Oliver Sutton', 'Ramona Beck', 'Dennis Grant', 'Yvonne Hart', 'Marco Pope', 'Steph Kraus', 'Tim Wendt', 'Carina Albright', 'Ralph Shuster', 'Bianca Teal', 'Sven Bush', 'Nadine Piper', 'Eric Summers'];
@@ -594,10 +621,12 @@ function demo(lang, { extras = false, readMarks = false } = {}) {
   };
   msg(bl, 'bl1', { outgoing: true, broadcast: true, text: tr('Samstag ab 17 Uhr bei uns im Garten 🔥', 'Saturday from 5 pm in our garden 🔥'), time: at(2, 19, 4) });
   msg(waTom, 'w1', from('tom', { text: tr('Bin in 10 Minuten da!', "I'll be there in 10 minutes!"), time: at(0, 8, 2) }));
+  msg(tgEva, 't1', { sender: 'Eva Lindner', senderKey: 'x:telegram:eva', text: tr('Hi! Wir kennen uns vom Lauftreff, oder? 😊', 'Hi! We know each other from the running club, right? 😊'), time: at(0, 9, 12) });
   msg(waGroup, 'w2', from('ben', { text: tr('Heute Intervalle – 6 × 800 m 💪', 'Intervals today – 6 × 800 m 💪'), time: at(0, 7, 45) }));
   if (extras) {
     chats.push(
-      { ...direct('tom', { lastText: tr('Bin in 10 Minuten da!', "I'll be there in 10 minutes!"), lastTime: at(0, 8, 2) }), id: waTom, avatarId: tomAvatar, peerKey: ghost('tom'), network: 'whatsapp', netLabel: 'WhatsApp', netKind: 'dm', saved: false },
+      { ...direct('tom', { lastText: tr('Bin in 10 Minuten da!', "I'll be there in 10 minutes!"), lastTime: at(0, 8, 2) }), id: waTom, avatarId: tomAvatar, peerKey: ghost('tom'), network: 'whatsapp', netLabel: 'WhatsApp', netKind: 'dm', saved: false, netBlocked: false, netCaps: { block: true, blockSpam: false, noUnblock: false } },
+      { ...direct('tom', { lastText: tr('Hi! Wir kennen uns vom Lauftreff, oder? 😊', 'Hi! We know each other from the running club, right? 😊'), lastTime: at(0, 9, 12) }), id: tgEva, title: 'Eva Lindner', avatarId: evaAvatar, peerKey: 'x:telegram:eva', network: 'telegram', netLabel: 'Telegram', netKind: 'dm', saved: false, netBlocked: false, netCaps: { block: true, blockSpam: true, noUnblock: false } },
       { ...group(waGroup, chatInfo[waGroup].title, { lastText: `${name('ben')}: ${tr('Heute Intervalle – 6 × 800 m 💪', 'Intervals today – 6 × 800 m 💪')}`, lastTime: at(0, 7, 45) }), avatarId: clubAvatar, network: 'whatsapp', netLabel: 'WhatsApp', netKind: 'group' },
       { ...group(bl, chatInfo[bl].title, { lastText: tr('Samstag ab 17 Uhr bei uns im Garten 🔥', 'Saturday from 5 pm in our garden 🔥'), lastOutgoing: true, lastTime: at(2, 19, 4) }), group: false, broadcast: true, avatarId: null },
     );
@@ -641,6 +670,14 @@ function demo(lang, { extras = false, readMarks = false } = {}) {
     'Lena Brandt', 'Malte Jung', 'Nora Fischer', 'Ole Schmitt', 'Paula Graf', 'Quentin Herz', 'Rosa Maier', 'Sami Yilmaz',
     'Tara König', 'Uwe Seidel', 'Vera Klein', 'Wanda Frank', 'Yusuf Demir', 'Zoe Albrecht',
   ].map((title, i) => ({ id: `mx-${i}`, title, subtitle: `@${title.split(' ')[0].toLowerCase()}:matrix.org`, avatarId: null, group: false }));
+  // Telegram (Stufe 42): die eigene Kontaktliste ist kurz, die Suche der Bridge findet mehr („Weitere Treffer in Telegram“).
+  const tgTargets = [{ id: tgEva, title: 'Eva Lindner', subtitle: '@evalindner', avatarId: evaAvatar, group: false, newChat: false }];
+  const tgHits = [
+    { id: tgEva, title: 'Eva Lindner', subtitle: 'evalindner', avatarId: evaAvatar, newChat: false },
+    { id: 'x:telegram:4711', title: 'Evelyn Brooks', subtitle: 'evelynb', avatarId: null, newChat: true },
+    { id: 'x:telegram:4712', title: tr('Kevin Hartmann', 'Kevin Hart'), subtitle: 'kev_h', avatarId: null, newChat: true },
+    { id: 'x:telegram:4713', title: 'Evento', subtitle: 'eventobot', avatarId: null, newChat: true, bot: true },
+  ].map((x) => ({ group: false, broadcast: false, netLabel: 'Telegram', favorite: false, bot: false, ...x }));
   const privacy = { mode: 'except', except: [key('papa'), key('mehmet')], only: [], allowSave: true };
   // Verbundene Netze (Stufe 27): WhatsApp angemeldet, Signal und Telegram noch nicht.
   const bridge = 'bb'.repeat(32);
@@ -728,9 +765,27 @@ function demo(lang, { extras = false, readMarks = false } = {}) {
           sections: [
             { section: 'network', network: 'WhatsApp', targets: netTargets.filter(hit) },
             { section: 'network', network: 'Matrix', targets: matrixTargets.filter(hit) },
+            { section: 'network', network: 'Telegram', targets: tgTargets.filter(hit) },
           ],
           loading: null,
         };
+      }
+      // Stufe 42: im Netz blockieren (wie DesktopApi.netBlock) – der neue Stand kommt wie vom Handy mit „chats“.
+      case 'netBlock': {
+        const c = chats.find((x) => x.id === req.chat);
+        if (!c?.netCaps?.block) throw new Error('Nicht erlaubt');
+        c.netBlocked = !!req.block;
+        if (chatInfo[req.chat]) chatInfo[req.chat].netBlocked = !!req.block;
+        sent.push(req);
+        setTimeout(() => events.send({ t: 'event', e: 'chats', chats }), 50);
+        return { blocked: !!req.block };
+      }
+      // Stufe 42: Suche im Netz (wie DesktopApi.netSearch) – ohne Text nur, wo sich suchen lässt.
+      case 'netSearch': {
+        const q = String(req.query || '').trim().toLowerCase();
+        sent.push(req);
+        const targets = q.length >= 2 ? tgHits.filter((x) => x.title.toLowerCase().includes(q) || x.subtitle.includes(q)) : [];
+        return { query: q.length >= 2 ? q : '', networks: [{ network: 'telegram', label: 'Telegram', targets }] };
       }
       case 'netMemberCandidates':
         return { contacts: netTargets.filter((x) => !x.group).map((x) => ({ key: ghost(x.id), name: x.title, about: x.subtitle, avatarId: x.avatarId })), phone: true, byId: false };
@@ -777,7 +832,7 @@ function demo(lang, { extras = false, readMarks = false } = {}) {
     }
   };
   const locations = Object.values(messages).flat().filter((m) => m.location).map((m) => ({ id: m.id, ...m.location }));
-  return { paint, handler, maps, locations, events, sent, chats: { lena, hiking, neighbors: 'neighbors', waTom, waGroup, bl }, people: { nina: { key: key('nina'), name: name('nina'), avatarId: P.nina.avatarId } } };
+  return { paint, handler, maps, locations, events, sent, chats: { lena, hiking, neighbors: 'neighbors', waTom, waGroup, bl, tgEva }, people: { nina: { key: key('nina'), name: name('nina'), avatarId: P.nina.avatarId } } };
 }
 
 // ------------------------------------------------------------------ Karten
@@ -1045,6 +1100,54 @@ async function shoot(lang, { out, dir, themes, scenes, width, height, scale, por
         await settle();
         await capture(name.replace('-threads-', '-threads-open-'));
         await page.eval('closeThread()');
+      });
+      await shot('netblock', theme, async (name) => {
+        // Menü ⋮ im Netz-Einzelchat: „Blockieren“ (WhatsApp – ohne Melden).
+        await page.eval(`closeFloating(); showSection('chats'); openChat(${JSON.stringify(data.chats.waTom)})`);
+        await waitFor('Chat offen', () => page.eval(`S.open === ${JSON.stringify(data.chats.waTom)} && !!document.getElementById('input')`), 8000);
+        await page.eval("document.getElementById('conv-menu').click()");
+        await waitFor('Menü', () => page.eval("[...document.querySelectorAll('.menu.chat-menu button')].some((b) => b.classList.contains('danger') && /blockieren|block/i.test(b.textContent))"), 3000);
+        await settle();
+        await capture(name.replace('-netblock-', '-netblock-menu-'));
+        await page.eval('closeFloating()');
+        // Telegram: Rückfrage mit „Auch melden“.
+        await page.eval(`closeFloating(); openChat(${JSON.stringify(data.chats.tgEva)})`);
+        await waitFor('Chat offen', () => page.eval(`S.open === ${JSON.stringify(data.chats.tgEva)} && !!document.getElementById('input')`), 8000);
+        await page.eval('netBlockDialog(currentChat())');
+        await waitFor('Rückfrage', () => page.eval("!!document.querySelector('.dialog .net-block-report input')"), 3000);
+        await page.eval("document.querySelector('.dialog .net-block-report input').click()");
+        await settle();
+        await capture(name.replace('-netblock-', '-netblock-dialog-'));
+        await page.eval("document.querySelector('.overlay .dialog .buttons button.danger').click()");
+        await waitFor('netBlock gesendet', () => data.sent.some((r) => r.t === 'netBlock' && r.chat === data.chats.tgEva && r.block === true && r.reportSpam === true), 5000);
+        // Blockiert: statt der Eingabe der Hinweis.
+        await waitFor('Hinweis statt Eingabe', () => page.eval("!!document.querySelector('#composer .net-blocked-bar') && !document.getElementById('input')"), 5000);
+        await settle();
+        await capture(name);
+        // Info: „… nicht mehr blockieren“.
+        await page.eval("openPanel('info')");
+        await waitFor('Info', () => page.eval("[...document.querySelectorAll('#panel .info-action.danger')].some((b) => /Eva/.test(b.textContent))"), 8000);
+        await settle();
+        await capture(name.replace('-netblock-', '-netblock-info-'));
+        // Freigeben über den Hinweis: wieder die Eingabe.
+        await page.eval("document.querySelector('#composer .net-blocked-bar').click()");
+        await waitFor('Rückfrage freigeben', () => page.eval("!!document.querySelector('.overlay .dialog')"), 3000);
+        await page.eval("[...document.querySelectorAll('.overlay .dialog .buttons button')].at(-1).click()");
+        await waitFor('netBlock freigeben', () => data.sent.some((r) => r.t === 'netBlock' && r.chat === data.chats.tgEva && r.block === false), 5000);
+        await waitFor('Eingabe wieder da', () => page.eval("!!document.getElementById('input') && !document.querySelector('#composer .net-blocked-bar')"), 5000);
+      });
+      await shot('netsearch', theme, async (name) => {
+        await page.eval('showContacts()');
+        await waitFor('Netze mit Suche', () => page.eval("[...document.querySelectorAll('#net-filter .net-chip')].some((b) => b.textContent === 'Telegram')"), 8000);
+        await page.eval("[...document.querySelectorAll('#net-filter .net-chip')].find((b) => b.textContent === 'Telegram').click()");
+        await page.eval("(() => { const i = document.querySelector('.side-head + .search input, label.search input'); i.value = 'ev'; i.dispatchEvent(new Event('input')); })()");
+        await waitFor('Treffer der Suche', () => page.eval("document.querySelectorAll('#contact-list .chat-row').length >= 4 && [...document.querySelectorAll('#contact-list .list-label')].some((l) => /Telegram/.test(l.textContent))"), 8000);
+        await waitFor('netSearch gesendet', () => data.sent.some((r) => r.t === 'netSearch' && r.query === 'ev'), 3000);
+        // Eva steht schon als Kontakt darüber – unter „Weitere Treffer“ nicht noch einmal.
+        const titles = await page.eval("[...document.querySelectorAll('#contact-list .chat-row .title')].map((x) => x.textContent)");
+        if (titles.filter((x) => x === 'Eva Lindner').length !== 1) throw new Error(`Dubletten: ${JSON.stringify(titles)}`);
+        await settle();
+        await capture(name);
       });
       await shot('netlogin', theme, async (name) => {
         await page.eval("showSection('settings'); openSettingsPage('networks')");
