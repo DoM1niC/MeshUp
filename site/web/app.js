@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+a9627c49 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+f2440ede – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -3218,7 +3218,7 @@
         if (typeof module === "object" && module.exports) module.exports = api;
         else root.MeshPhoneCompat = api;
       })(globalThis, () => {
-        const API_LEVEL = 41;
+        const API_LEVEL = 43;
         const NEEDED = 3;
         const UPDATE_URL = "https://git.3dns.eu/dom1nic/meshup/releases/tag/nightly";
         const LEVEL_2 = "around upload sendMedia sendVoice poll vote edit delete forward retry info votes reactors typing chatSet clearChat deleteChat chatInfo contacts startChat block createGroup group fileInfo fileChunk download search stories storyMedia storySeen storyReply storyPost storyDelete storyViews";
@@ -3247,6 +3247,8 @@
         const LEVEL_37 = "callsDelete";
         const LEVEL_39 = "stickerPackAdd";
         const LEVEL_41 = "customEmoji";
+        const LEVEL_42 = "netBlock netSearch";
+        const LEVEL_43 = "pollResults";
         const REQUEST_LEVEL = Object.freeze(
           Object.fromEntries([
             ...LEVEL_2.split(" ").map((t2) => [t2, 2]),
@@ -3274,7 +3276,9 @@
             ...LEVEL_36.split(" ").map((t2) => [t2, 36]),
             ...LEVEL_37.split(" ").map((t2) => [t2, 37]),
             ...LEVEL_39.split(" ").map((t2) => [t2, 39]),
-            ...LEVEL_41.split(" ").map((t2) => [t2, 41])
+            ...LEVEL_41.split(" ").map((t2) => [t2, 41]),
+            ...LEVEL_42.split(" ").map((t2) => [t2, 42]),
+            ...LEVEL_43.split(" ").map((t2) => [t2, 43])
           ])
         );
         const FEATURE_LEVEL = Object.freeze({
@@ -3352,7 +3356,13 @@
           // Status-Editor wie in der App: Text, Emojis, Sticker und Zeichnen auf Foto und Video (overlays/strokes an „storyPost“).
           storyEditor: 40,
           // Eigene Emoji der Netze als Bild im Text und in Reaktionen („customEmoji“) – sonst der Kurzname „:name:“.
-          customEmoji: 41
+          customEmoji: 41,
+          // Kontakte im Netz blockieren bzw. freigeben („netBlock“, netBlocked an Netz-Einzelchats) – Bridge-Link 1.21.
+          netBlock: 42,
+          // Nutzer im Netz suchen in „Neuer Chat“ („netSearch“, Treffer startbar mit „startTarget“) – Bridge-Link 1.21.
+          netSearch: 42,
+          // Umfrageergebnisse über die Bridge (Telegram): Zahlen ohne Wählende, „pollResults“ beim Anzeigen.
+          netPollResults: 43
         });
         function levelOf(hello) {
           const api = Number(hello?.api);
@@ -5945,7 +5955,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+a9627c49" : "dev";
+  var VERSION = true ? "0.1.0+f2440ede" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -6449,6 +6459,24 @@
     forward_no_results: 'No results for “{query}”.',
     net_filter: 'Choose network',
     net_filter_none: 'No contacts on {name}',
+    // Stufe 42: Kontakte im Netz blockieren, Nutzer im Netz suchen (netblock.js)
+    net_block_text: 'Blocked contacts can no longer call you or send you messages on {name}. This also applies in the {name} app.',
+    net_block_report: 'Also report',
+    net_block_report_hint: 'Reports the contact to {name}',
+    net_block_pending: 'Still in progress on your phone …',
+    net_block_failed: 'Couldn’t block {name}: {reason}',
+    net_unblock_failed: 'Couldn’t unblock {name}: {reason}',
+    net_unblocking: 'Unblocking {name} …',
+    net_blocked_notice: 'You blocked {name}. Click to unblock.',
+    net_blocked_fixed: 'You blocked {name}. You can only unblock in {net}.',
+    net_block_name: 'Block {name}',
+    net_unblock_name: 'Unblock {name}',
+    net_search_more: 'More results on {name}',
+    net_search_loading: 'Searching {name} …',
+    net_search_none: 'No more results on {name}',
+    net_search_short: 'Enter at least 2 characters to search {name}.',
+    net_search_hint: 'Search for a name to find people on {name}.',
+    net_search_bot: 'Bot',
     forward_no_chat: 'Couldn’t start a chat with {names}: {reason}',
     forward_to: 'Forward to …',
     forwarded_to: { one: 'Forwarded to {count} chat', other: 'Forwarded to {count} chats' },
@@ -6600,6 +6628,9 @@
     voice_near_limit: '{seconds} s left – voice messages here can be up to {max} long',
     voice_too_short: 'Too short – record for at least a second',
     votes_n: { one: '{count} vote', other: '{count} votes' },
+    // Netz-Umfragen mit Ergebnissen über die Bridge (Stufe 43, netpolls.js – Telegram): ohne Namen der Wählenden.
+    netpoll_anonymous_votes: 'Anonymous · {votes}',
+    netpoll_anonymous_note: 'The network only shares how many people voted, not who voted for what.',
     waiting: 'Waiting',
     yesterday_at: 'Yesterday, {time}',
 
@@ -7514,6 +7545,24 @@
     forward_no_results: 'Keine Treffer für „{query}“.',
     net_filter: 'Netz wählen',
     net_filter_none: 'Keine Kontakte über {name}',
+    // Stufe 42: Kontakte im Netz blockieren, Nutzer im Netz suchen (netblock.js)
+    net_block_text: 'Blockierte Kontakte können dich bei {name} nicht mehr anrufen und dir keine Nachrichten mehr schicken. Das gilt auch in der App von {name}.',
+    net_block_report: 'Auch melden',
+    net_block_report_hint: 'Meldet den Kontakt an {name}',
+    net_block_pending: 'Läuft noch auf dem Handy …',
+    net_block_failed: '{name} konnte nicht blockiert werden: {reason}',
+    net_unblock_failed: '{name} konnte nicht freigegeben werden: {reason}',
+    net_unblocking: '{name} wird freigegeben …',
+    net_blocked_notice: 'Du hast {name} blockiert. Zum Freigeben klicken.',
+    net_blocked_fixed: 'Du hast {name} blockiert. Freigeben geht nur in {net}.',
+    net_block_name: '{name} blockieren',
+    net_unblock_name: '{name} nicht mehr blockieren',
+    net_search_more: 'Weitere Treffer in {name}',
+    net_search_loading: 'Suche in {name} …',
+    net_search_none: 'Keine weiteren Treffer in {name}',
+    net_search_short: 'Für die Suche in {name} mindestens 2 Zeichen eingeben.',
+    net_search_hint: 'Suche nach einem Namen, um Personen in {name} zu finden.',
+    net_search_bot: 'Bot',
     forward_no_chat: 'Chat mit {names} nicht möglich: {reason}',
     forward_to: 'Weiterleiten an …',
     forwarded_to: { one: 'An {count} Chat weitergeleitet', other: 'An {count} Chats weitergeleitet' },
@@ -7663,6 +7712,8 @@
     voice_near_limit: 'Noch {seconds} s – Sprachnachrichten sind hier höchstens {max} lang',
     voice_too_short: 'Zu kurz – mindestens eine Sekunde aufnehmen',
     votes_n: { one: '{count} Stimme', other: '{count} Stimmen' },
+    netpoll_anonymous_votes: 'Anonym · {votes}',
+    netpoll_anonymous_note: 'Das Netz nennt nur, wie viele abgestimmt haben – nicht, wer was gewählt hat.',
     waiting: 'Wartet',
     yesterday_at: 'Gestern, {time}',
 
@@ -8890,6 +8941,18 @@
  *      length, name, id, animated, w, h}] (Bereiche im Rohtext wie mentions, dort steht der Kurzname „:name:“), Reaktionen
  *      und „reactors“ image (= id, emoji ist dann der Kurzname); „customEmoji“ {emoji: id} → {mime, data} liefert das Bild.
  *      Ältere Handys schicken nichts davon – dann bleibt der Kurzname als Text
+ *  42  Kontakte im Netz blockieren und Nutzer im Netz suchen (netblock.js, Bridge-Link 1.21): Netz-Einzelchats tragen in „chats“
+ *      und „chatInfo“ netBlocked, netCaps dazu block, blockSpam und noUnblock; „netBlock“ {chat, block, reportSpam?} →
+ *      {blocked} bzw. {pending} (die Bridge braucht länger, der Stand kommt mit „chats“; Fehler NOT_ALLOWED, NET_SETTING mit
+ *      der Meldung der Bridge); „netSearch“ {query, network?} → {query, networks: [{network, label, targets, loading?,
+ *      error?}]} – je Netz mit Suche die Treffer als Ziele wie bei „forwardTargets“ (dazu bot), startbar mit „startTarget“;
+ *      unter 2 Zeichen ohne Treffer (nur, wo sich suchen lässt), loading = gleich noch einmal fragen. Ältere Handys: kein
+ *      Blockieren im Netz, in „Neuer Chat“ nur die Kontaktliste
+ *  43  Umfrageergebnisse über die Bridge (Bridge-Link 1.21 pollresults.v1 – Telegram; netpolls.js): Umfragen tragen netResults
+ *      und results {closed, totalVoters, answers: [{index, voters, chosen}]} (Zahlen, mine und voters schon daraus, recent
+ *      leer – anonym), „votes“ je Antwort count; „pollResults“ {message, force?} → {results} fragt beim Anzeigen nach (höchstens
+ *      alle 30 s je Umfrage). Einmal-Ansicht aus Signal und Telegram ohne Neues (viewOnce wie bisher, nur am Handy). Ältere
+ *      Handys schicken kein netResults – dann die Stimmen wie bisher
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -8899,7 +8962,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 41;
+  const API_LEVEL = 43;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -8934,6 +8997,8 @@
   const LEVEL_37 = 'callsDelete';
   const LEVEL_39 = 'stickerPackAdd';
   const LEVEL_41 = 'customEmoji';
+  const LEVEL_42 = 'netBlock netSearch';
+  const LEVEL_43 = 'pollResults';
 
   /** Anfrage → nötige Stufe; was hier fehlt, gibt es seit Stufe 1. */
   const REQUEST_LEVEL = Object.freeze(
@@ -8964,6 +9029,8 @@
       ...LEVEL_37.split(' ').map((t) => [t, 37]),
       ...LEVEL_39.split(' ').map((t) => [t, 39]),
       ...LEVEL_41.split(' ').map((t) => [t, 41]),
+      ...LEVEL_42.split(' ').map((t) => [t, 42]),
+      ...LEVEL_43.split(' ').map((t) => [t, 43]),
     ]),
   );
 
@@ -9044,6 +9111,12 @@
     storyEditor: 40,
     // Eigene Emoji der Netze als Bild im Text und in Reaktionen („customEmoji“) – sonst der Kurzname „:name:“.
     customEmoji: 41,
+    // Kontakte im Netz blockieren bzw. freigeben („netBlock“, netBlocked an Netz-Einzelchats) – Bridge-Link 1.21.
+    netBlock: 42,
+    // Nutzer im Netz suchen in „Neuer Chat“ („netSearch“, Treffer startbar mit „startTarget“) – Bridge-Link 1.21.
+    netSearch: 42,
+    // Umfrageergebnisse über die Bridge (Telegram): Zahlen ohne Wählende, „pollResults“ beim Anzeigen.
+    netPollResults: 43,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */
@@ -9318,6 +9391,238 @@ const MeshLazy = (() => {
 
   return Object.freeze({ KEYS, allows, media, anyFile, attach, file, thread, signature });
 });
+
+
+// ---- src/renderer/netblock.js ----
+'use strict';
+/* global S, api, h, t, icon, toast, errorText, dialog, canUse, lockTitle, patchChat, renderComposer, reloadInfo, renderContactRows, MeshNetBlock */
+
+/*
+ * Kontakte im Netz blockieren und Nutzer im Netz suchen (Funktionsstufe 42 des Handys, Bridge-Link 1.21 block.v1 und search.v1;
+ * DesktopNetBlock.kt) – wie in der App (networks.NetBlock, networks.NetSearch):
+ *
+ *  - Netz-Einzelchats tragen netBlocked (blockiert) und in netCaps block (Blockieren anbieten), blockSpam („Auch melden“) und
+ *    noUnblock (Freigeben nicht anbieten). Menü der Chatliste (chatmenu.js), ⋮ im Chat und die Netz-Info (panels.js) bieten
+ *    „Blockieren“ bzw. „Nicht mehr blockieren“ mit Rückfrage an; blockiert steht statt der Eingabe „Du hast … blockiert.
+ *    Zum Freigeben klicken.“ (app.js renderComposer). Anfrage „netBlock“ {chat, block, reportSpam?} → {blocked} bzw. {pending}.
+ *  - „Neuer Chat“ (panels.js): In Netzen mit Suche stehen ab MIN_QUERY Zeichen (entprellt DEBOUNCE_MS) unter den Kontakten
+ *    des Netzes die Treffer der Bridge als „Weitere Treffer in …“ – ohne Ziele, die schon darüber stehen. Anfrage „netSearch“
+ *    {query} → {query, networks: [{network, label, targets, loading?, error?}]}; Ziele wie bei „forwardTargets“, gestartet wie
+ *    diese über „startTarget“. Mit leerer Suche erfährt der Computer, in welchen Netzen sich suchen lässt.
+ *
+ * Ältere Handys: nichts davon (phonecompat.js, Funktionen netBlock und netSearch). Die Regeln sind reine Logik
+ * (window.MeshNetBlock, unter Node getestet: test/netblock.test.js), die Oberfläche steht darunter.
+ */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.MeshNetBlock = api;
+})(globalThis, () => {
+  /** Ab so vielen Zeichen fragt der Computer die Bridge; so lange nach dem letzten Tastendruck (ms). */
+  const MIN_QUERY = 2;
+  const DEBOUNCE_MS = 400;
+  /** Antwortet die Bridge noch (loading), so bald noch einmal fragen (ms). */
+  const RETRY_MS = 1500;
+
+  const NONE = Object.freeze({ block: false, unblock: false, spam: false, blocked: false, notice: false });
+
+  /**
+   * Was der Netz-Chat c anbietet: block (Blockieren), unblock (Freigeben), spam („Auch melden“), blocked (gerade blockiert),
+   * notice (statt der Eingabe der Hinweis). Nur Netz-Einzelchats; ohne netCaps.block nichts – blockiert bleibt der Hinweis.
+   */
+  function options(c) {
+    if (!c || !c.network || c.group || c.broadcast) return NONE;
+    const caps = c.netCaps && typeof c.netCaps === 'object' ? c.netCaps : {};
+    const blocked = c.netBlocked === true;
+    if (caps.block !== true) return { ...NONE, blocked, notice: blocked };
+    return { block: true, unblock: caps.noUnblock !== true, spam: caps.blockSpam === true, blocked, notice: blocked };
+  }
+
+  /** Eintrag im Menü bzw. in der Info: blockiert „Nicht mehr blockieren“ (sofern möglich), sonst „Blockieren“. */
+  function action(o) {
+    return o.blocked ? o.unblock : o.block;
+  }
+
+  /** Kennung des Stands – ändert er sich, zeichnen Eingabe und Info neu. */
+  function signature(c) {
+    const o = options(c);
+    return o === NONE ? '' : [o.block, o.unblock, o.spam, o.blocked].map((x) => (x ? '1' : '0')).join('');
+  }
+
+  /** Suche, wie sie ans Handy geht; null = zu kurz (nicht fragen). */
+  function query(text) {
+    const q = String(text ?? '').trim();
+    return q.length >= MIN_QUERY ? q : null;
+  }
+
+  /** Treffer ohne die Ziele, die schon in der Liste stehen (gleiche ID: Chat bzw. Kontakt). */
+  function withoutKnown(targets, known) {
+    const ids = new Set((known || []).map((x) => x.id));
+    return (targets || []).filter((x) => x && !ids.has(x.id));
+  }
+
+  /** Antwort auf „netSearch“ → Name des Netzes → {targets, loading, error}; dazu labels = Netze mit Suche. */
+  function results(r) {
+    const byLabel = new Map();
+    for (const n of Array.isArray(r?.networks) ? r.networks : []) {
+      const label = n?.label || n?.network;
+      if (!label) continue;
+      byLabel.set(label, { network: n.network, targets: Array.isArray(n.targets) ? n.targets : [], loading: !!n.loading, error: typeof n.error === 'string' && n.error ? n.error : null });
+    }
+    return { labels: [...byLabel.keys()], byLabel, loading: [...byLabel.values()].some((x) => x.loading) };
+  }
+
+  return Object.freeze({ MIN_QUERY, DEBOUNCE_MS, RETRY_MS, NONE, options, action, signature, query, withoutKnown, results });
+});
+
+// ------------------------------------------------------------------ Oberfläche (nur im Fenster)
+
+/** Chats, in denen Blockieren bzw. Freigeben gerade läuft (die Bridge hat bis 60 s). */
+const NB = { busy: new Set() };
+
+/**
+ * Blockieren bzw. nicht mehr blockieren – mit Rückfrage wie bei MeshUp-Kontakten (blockDialog, panels.js); in Netzen mit
+ * blockSpam dazu „Auch melden“. onDone(blocked) nach Erfolg.
+ */
+function netBlockDialog(c, onDone = null) {
+  const o = MeshNetBlock.options(c);
+  if (!MeshNetBlock.action(o) || NB.busy.has(c.id)) return;
+  if (!canUse('netBlock')) {
+    toast(lockTitle('netBlock', t('block')));
+    return;
+  }
+  const label = c.netLabel || c.network;
+  let report = null;
+  const extra =
+    !o.blocked && o.spam
+      ? h(
+          'label',
+          { class: 'radio-row net-block-report' },
+          (report = h('input', { type: 'checkbox' })),
+          h('span', { class: 'net-block-report-text' }, h('span', {}, t('net_block_report')), h('small', {}, t('net_block_report_hint', { name: label }))),
+        )
+      : null;
+  dialog({
+    title: o.blocked ? t('unblock_title', { name: c.title }) : t('block_title', { name: c.title }),
+    text: o.blocked ? t('unblock_text') : t('net_block_text', { name: label }),
+    confirm: o.blocked ? t('unblock') : t('block'),
+    danger: !o.blocked,
+    extra,
+    onConfirm: () => runNetBlock(c, !o.blocked, !!report?.checked, onDone),
+  });
+}
+
+async function runNetBlock(c, block, reportSpam, onDone) {
+  NB.busy.add(c.id);
+  if (S.open === c.id) renderComposer();
+  try {
+    const r = await api.rpc('netBlock', { chat: c.id, block, ...(reportSpam ? { reportSpam: true } : {}) });
+    // Läuft noch auf dem Handy (die Bridge braucht länger): Der Stand kommt mit der Chatliste.
+    if (r?.pending) toast(t('net_block_pending'));
+    else {
+      patchChat(c.id, { netBlocked: !!r?.blocked });
+      onDone?.(!!r?.blocked);
+    }
+  } catch (e) {
+    toast(t(block ? 'net_block_failed' : 'net_unblock_failed', { name: c.title, reason: errorText(e) }));
+  } finally {
+    NB.busy.delete(c.id);
+    if (S.open === c.id) {
+      renderComposer();
+      if (S.panel === 'info') reloadInfo(c.id);
+    }
+  }
+}
+
+/** Statt der Eingabe: „Du hast … blockiert. Zum Freigeben klicken.“ (ohne Freigeben, wenn das Netz es nicht zulässt). */
+function netBlockedBar(c) {
+  const o = MeshNetBlock.options(c);
+  const busy = NB.busy.has(c.id);
+  const can = o.unblock && !busy && canUse('netBlock');
+  const text = busy ? t('net_unblocking', { name: c.title }) : o.unblock ? t('net_blocked_notice', { name: c.title }) : t('net_blocked_fixed', { name: c.title, net: c.netLabel || c.network });
+  return h(
+    'button',
+    { class: `net-blocked-bar${can ? '' : ' static'}`, type: 'button', disabled: !can, onclick: () => can && netBlockDialog(c) },
+    text,
+  );
+}
+
+/** Zeile „Blockieren“ bzw. „Nicht mehr blockieren“ in der Netz-Info (panels.js); null, wenn es nichts anzubieten gibt. */
+function netBlockInfoAction(c, onDone = null) {
+  const o = MeshNetBlock.options(c);
+  if (!MeshNetBlock.action(o) || !canUse('netBlock')) return null;
+  return h(
+    'button',
+    { class: 'info-action danger', disabled: NB.busy.has(c.id), onclick: () => netBlockDialog(c, onDone) },
+    icon('block'),
+    h('span', {}, o.blocked ? t('net_unblock_name', { name: c.title }) : t('net_block_name', { name: c.title })),
+  );
+}
+
+// ------------------------------------------------------------------ Suche im Netz („Neuer Chat“, panels.js)
+
+/** Stand der Suche: Netze mit Suche (labels), Treffer je Netz (byLabel) zur Suche query. */
+const NS = { asked: 0, timer: 0, retry: 0, labels: [], query: null, byLabel: new Map() };
+
+/** Netze mit Suche erfragen (leere Suche) bzw. suchen – entprellt; danach zeichnet „Neuer Chat“ neu. */
+function scheduleNetSearch(immediate = false) {
+  clearTimeout(NS.timer);
+  if (!canUse('netSearch')) return;
+  NS.timer = setTimeout(loadNetSearch, immediate ? 0 : MeshNetBlock.DEBOUNCE_MS);
+}
+
+async function loadNetSearch() {
+  clearTimeout(NS.retry);
+  if (S.sideMode !== 'contacts') return;
+  const q = MeshNetBlock.query(S.contactQuery);
+  const mine = ++NS.asked;
+  // Schon eine Antwort zu dieser Suche, die noch lädt: stehen lassen, bis die neue kommt.
+  if (q !== NS.query) NS.byLabel = new Map();
+  NS.query = q;
+  try {
+    const r = MeshNetBlock.results(await api.rpc('netSearch', { query: q ?? '' }));
+    if (mine !== NS.asked || S.sideMode !== 'contacts') return;
+    for (const label of r.labels) if (!NS.labels.includes(label)) NS.labels.push(label);
+    NS.byLabel = q ? r.byLabel : new Map();
+    if (q && r.loading) NS.retry = setTimeout(loadNetSearch, MeshNetBlock.RETRY_MS);
+  } catch (e) {
+    if (mine !== NS.asked) return;
+    NS.byLabel = new Map(NS.labels.map((label) => [label, { targets: [], loading: false, error: errorText(e) }]));
+  }
+  // Netze mit Suche gehören in die Leiste – auch ohne Kontakte (Discord, LinkedIn).
+  for (const label of NS.labels) if (!S.netNetworks.includes(label)) S.netNetworks.push(label);
+  if (S.sideMode === 'contacts') renderContactRows();
+}
+
+/** Beim Öffnen von „Neuer Chat“: alter Stand weg. */
+function resetNetSearch() {
+  clearTimeout(NS.timer);
+  clearTimeout(NS.retry);
+  NS.asked++;
+  NS.labels = [];
+  NS.query = null;
+  NS.byLabel = new Map();
+}
+
+/** Lässt sich im Netz label suchen? */
+function netSearchable(label) {
+  return canUse('netSearch') && NS.labels.includes(label);
+}
+
+/**
+ * „Weitere Treffer in …“ für das Netz label unter den Zielen known (schon gezeigt); rowOf zeichnet ein Ziel. Ohne Suche
+ * bzw. ohne Suche in diesem Netz: nichts.
+ */
+function netSearchRows(label, known, rowOf) {
+  if (!netSearchable(label) || !(S.contactQuery || '').trim()) return [];
+  const rows = [h('div', { class: 'list-label' }, t('net_search_more', { name: label }))];
+  if (!NS.query) return [...rows, h('div', { class: 'empty-list small' }, t('net_search_short', { name: label }))];
+  const res = NS.byLabel.get(label);
+  const targets = MeshNetBlock.withoutKnown(res?.targets, known);
+  if (targets.length) return [...rows, ...targets.map(rowOf)];
+  if (!res || res.loading) return [...rows, h('div', { class: 'pick-loading' }, h('div', { class: 'spinner small' }), h('span', {}, t('net_search_loading', { name: label })))];
+  return [...rows, h('div', { class: 'empty-list small' }, res.error || t('net_search_none', { name: label }))];
+}
 
 
 // ---- src/renderer/links.js ----
@@ -16488,6 +16793,76 @@ function startMusicLoop() {
 });
 
 
+// ---- src/renderer/netpolls.js ----
+'use strict';
+
+/*
+ * Umfrageergebnisse über die Bridge (Funktionsstufe 43, Bridge-Link 1.21 pollresults.v1 – Telegram, wo Stimmen nicht einzeln
+ * kommen; DesktopNetPolls.kt am Handy). Das Handy schickt solche Umfragen mit `netResults: true` und, sobald es eins hat, mit
+ * `results` = {closed, totalVoters, answers: [{index, voters, chosen}]}; Zahlen, eigene Wahl und `voters` stehen schon in
+ * den bekannten Feldern, `recent` ist leer (anonym). Der Computer fragt beim Anzeigen mit {t: "pollResults", message} nach –
+ * hier höchstens alle 30 s je Umfrage, das Handy drosselt zusätzlich. Neue Zahlen kommen mit dem Ereignis „messages“.
+ * Hier die reine Regel, die Blase baut actions.js (pollEl).
+ *
+ * Läuft in der Oberfläche (window.MeshNetPolls) und unter Node (Tests).
+ */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.MeshNetPolls = api;
+})(globalThis, () => {
+  /** Anfrage ans Handy (ab Stufe 43, phonecompat.js Funktion `netPollResults`). */
+  const REQUEST = 'pollResults';
+  /** Beim Anzeigen höchstens so oft je Umfrage (NetPollResults.REFRESH_MS). */
+  const REFRESH_MS = 30000;
+  /** So viele Umfragen merkt sich der Computer (wann zuletzt gefragt). */
+  const MAX_KEPT = 200;
+
+  /** Kommen die Zahlen dieser Umfrage über die Bridge (Wählende ohne Namen)? */
+  function isNet(p) {
+    return !!p?.netResults;
+  }
+
+  /** Im Netz beendet (laut Ergebnis der Bridge)? */
+  function closed(p) {
+    return !!p?.results?.closed;
+  }
+
+  /** Alle, die abgestimmt haben – aus dem Ergebnis, sonst wie bisher `voters`. */
+  function total(p) {
+    const n = Number(p?.results?.totalVoters ?? p?.voters);
+    return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+  }
+
+  /** Stimmen einer Antwort in den Abstimmungsdetails: `count` (Stufe 43), sonst die Zahl der Wählenden. */
+  function optionCount(o) {
+    const n = Number(o?.count);
+    return Number.isFinite(n) && n >= 0 ? Math.floor(n) : (o?.voters || []).length;
+  }
+
+  /**
+   * Nachfragen beim Anzeigen: ask(id) ruft send(id) höchstens alle REFRESH_MS je Umfrage (force: sofort). now() für Tests.
+   * Liefert true, wenn gefragt wurde.
+   */
+  function createAsker(send, now = () => Date.now()) {
+    const asked = new Map();
+    return function ask(id, force = false) {
+      if (!id) return false;
+      const t = now();
+      const last = asked.get(id);
+      if (!force && last != null && t - last < REFRESH_MS && t >= last) return false;
+      asked.delete(id);
+      asked.set(id, t);
+      if (asked.size > MAX_KEPT) asked.delete(asked.keys().next().value);
+      send(id, force);
+      return true;
+    };
+  }
+
+  return { REQUEST, REFRESH_MS, MAX_KEPT, isNet, closed, total, optionCount, createAsker };
+});
+
+
 // ---- src/renderer/actions.js ----
 'use strict';
 /* global floatTop, api, S, h, icon, t, toast, errorText, closeFloating, placeNear, dialog, KIND, STATUS, fmtTime, avatar, renderComposer, renderMessages,
@@ -16495,7 +16870,7 @@ function startMusicLoop() {
    lockTitle, openPanel, closePanel, panelHead, sameDay, isYesterday, fmtDayMonth, fmtFull, plainText, emojiCount, bigEmojiEl, bubbleEl, tickIcon,
    fmtShort, metaEl, currentChat, avatarKind, MeshDelivery, cardEl, openCard, saveCard, netBadge, MeshNetCaps, MeshMentions, setFieldMentions, editMentionsOf,
    MeshStoryMedia, messageStatus, isSticker, canCutOut, cutOutPhoto, stickerEl, MeshLazy, MeshStickerPanel, msgById, threadActionFor,
-   threadParams, threadRootNow, MeshForwardPick, reactionGlyph */
+   threadParams, threadRootNow, MeshForwardPick, reactionGlyph, MeshNetPolls */
 
 /*
  * Was man mit einer Nachricht tun kann (Menü per Rechtsklick oder ⌄): antworten, reagieren,
@@ -17190,6 +17565,28 @@ function schedulePollRender(p, now = Date.now()) {
   }, Math.max(500, at - now + 50));
 }
 
+/**
+ * Netz-Umfragen mit Ergebnissen über die Bridge (Stufe 43, netpolls.js – Telegram): beim Anzeigen nachfragen, höchstens alle
+ * 30 s je Umfrage; solange welche im offenen Chat stehen, alle 30 s erneut. Neue Zahlen kommen mit „messages“.
+ */
+let askNetPoll = null;
+let netPollTimer = null;
+function refreshNetPoll(id, force = false) {
+  if (!canUse('netPollResults')) return;
+  askNetPoll ||= MeshNetPolls.createAsker((mid, f) => api.rpc(MeshNetPolls.REQUEST, { message: mid, ...(f ? { force: true } : {}) }).catch(() => {}));
+  askNetPoll(id, force);
+  if (netPollTimer) return;
+  netPollTimer = setInterval(() => {
+    const shown = (S.msgs || []).filter((x) => MeshNetPolls.isNet(x.poll) && !x.deleted);
+    if (!shown.length) {
+      clearInterval(netPollTimer);
+      netPollTimer = null;
+      return;
+    }
+    if (!document.hidden) shown.forEach((x) => askNetPoll(x.id));
+  }, MeshNetPolls.REFRESH_MS);
+}
+
 /** „Umfrage beenden?“ – danach kann niemand mehr abstimmen; das Handy schickt den Endstand an alle im Chat. */
 function closePollDialog(m) {
   dialog({
@@ -17210,13 +17607,17 @@ function closePollDialog(m) {
 function pollEl(m) {
   const p = m.poll;
   const now = Date.now();
-  const ended = pollEnded(p, now);
+  // Stufe 43: Zahlen über die Bridge (Wählende ohne Namen), „Beendet“ laut Netz.
+  const net = MeshNetPolls.isNet(p);
+  if (net && !m.deleted) refreshNetPoll(m.id);
+  const netClosed = MeshNetPolls.closed(p) && !pollEnded(p, now);
+  const ended = pollEnded(p, now) || netClosed;
   schedulePollRender(p, now);
   const most = ended ? Math.max(0, ...p.options.map((o) => o.count)) : 0;
   const vote = (index) => {
     // Die Blase kann von einer früheren, gleich gebliebenen Liste stammen: am aktuellen Stand abstimmen.
     const p = (msgById(m.id) || m).poll;
-    if (pollEnded(p)) return;
+    if (pollEnded(p) || MeshNetPolls.closed(p)) return;
     const mine = new Set(p.options.map((o, i) => (o.mine ? i : -1)).filter((i) => i >= 0));
     const had = mine.size > 0;
     if (mine.has(index)) mine.delete(index);
@@ -17242,7 +17643,7 @@ function pollEl(m) {
     'div',
     { class: 'poll' },
     h('div', { class: 'poll-q' }, m.text || ''),
-    h('div', { class: 'poll-hint' }, icon(ended ? 'lock' : 'checks'), ended ? pollStatus(p, now) : p.multiple ? t('poll_multiple') : t('poll_single')),
+    h('div', { class: 'poll-hint' }, icon(ended ? 'lock' : 'checks'), netClosed ? t('poll_ended') : ended ? pollStatus(p, now) : p.multiple ? t('poll_multiple') : t('poll_single')),
     !ended && p.endsAt ? h('div', { class: 'poll-hint poll-ends-line' }, icon('schedule'), pollStatus(p, now)) : null,
     p.options.map((o, i) =>
       h(
@@ -17264,7 +17665,12 @@ function pollEl(m) {
         ),
       ),
     ),
-    h('div', { class: 'poll-foot' }, metaEl(m)),
+    h(
+      'div',
+      { class: 'poll-foot' },
+      net ? h('span', { class: 'poll-anon' }, t('netpoll_anonymous_votes', { votes: t('votes_n', { count: MeshNetPolls.total(p) }) })) : null,
+      metaEl(m),
+    ),
     h('button', { class: 'poll-votes', onclick: () => votersDialog(m) }, t('view_votes')),
   );
 }
@@ -17300,6 +17706,8 @@ async function votersDialog(m) {
   }
   const question = h('div', { class: 'votes-question' });
   const endLine = h('div', { class: 'votes-end' });
+  // Stufe 43: Netz-Umfrage mit Zahlen über die Bridge – wer abgestimmt hat, sagt das Netz nicht.
+  const netNote = h('div', { class: 'votes-end votes-anon' });
   // Eigene, offene Umfrage: unten „Umfrage beenden“ (ab Stufe 6 auf dem Handy).
   const closeRow = h('div', { class: 'votes-close-row' }, h('button', { class: 'votes-close', onclick: () => closePollDialog(m) }, t('poll_close')));
   const overlay = simpleDialog(t('poll_details'), [question]);
@@ -17313,17 +17721,19 @@ async function votersDialog(m) {
     if (json !== shown) {
       shown = json;
       question.textContent = r.question || m.text || '';
-      const most = Math.max(0, ...r.options.map((o) => o.voters.length));
+      const most = Math.max(0, ...r.options.map((o) => MeshNetPolls.optionCount(o)));
       const top = scroll.scrollTop;
       // Je Antwort eine Karte; unveränderte bleiben stehen (kein Flackern der Profilbilder).
       cards = r.options.map((o, i) => {
-        const key = JSON.stringify([o, most > 0 && o.voters.length === most]);
+        const key = JSON.stringify([o, most > 0 && MeshNetPolls.optionCount(o) === most]);
         return cards[i]?.key === key ? cards[i] : { key, el: votesCard(o, most) };
       });
-      scroll.replaceChildren(question, endLine, ...cards.map((c) => c.el), closeRow);
+      netNote.replaceChildren(...(r.netResults ? [h('div', {}, t('netpoll_anonymous_votes', { votes: t('votes_n', { count: MeshNetPolls.total(r) }) })), h('div', {}, t('netpoll_anonymous_note'))] : []));
+      netNote.hidden = !r.netResults;
+      scroll.replaceChildren(question, endLine, netNote, ...cards.map((c) => c.el), closeRow);
       scroll.scrollTop = top;
     }
-    endLine.textContent = pollEndLine(r, now);
+    endLine.textContent = pollEndLine(r, now) || (MeshNetPolls.closed(r) ? t('poll_ended') : '');
     endLine.hidden = !endLine.textContent;
     closeRow.hidden = !(r.canClose && canUse('pollEnd'));
     scroll.querySelectorAll('.votes-row').forEach((row) => {
@@ -17358,6 +17768,7 @@ async function votersDialog(m) {
 }
 
 function votesCard(o, most) {
+  const count = MeshNetPolls.optionCount(o);
   return h(
     'div',
     { class: 'votes-card' },
@@ -17365,8 +17776,8 @@ function votesCard(o, most) {
       'div',
       { class: 'votes-head' },
       h('b', {}, o.text),
-      most > 0 && o.voters.length === most ? h('span', { class: 'votes-star', title: t('poll_leading') }, icon('star')) : null,
-      h('span', { class: 'votes-count' }, t('votes_n', { count: o.voters.length })),
+      most > 0 && count === most ? h('span', { class: 'votes-star', title: t('poll_leading') }, icon('star')) : null,
+      h('span', { class: 'votes-count' }, t('votes_n', { count })),
     ),
     o.voters.map((v) =>
       h(
@@ -17695,9 +18106,12 @@ function openChatMenu(anchor) {
   if (!c.group || (c.active && c.admin)) items.push(item(t('disappearing'), 'timer', () => timerDialog(c)));
   items.push(sep());
   items.push(item(t('clear_chat'), 'clear', () => dialog({ title: t('clear_chat_title'), text: t('clear_chat_text'), confirm: t('clear_chat'), danger: true, onConfirm: () => api.rpc('clearChat', { chat: c.id }).catch((e) => toast(errorText(e))) }), true));
-  // Netz-Chats: Blockieren und Verlassen kann die App dort nicht (wie im Menü der Chatliste, chatmenu.js).
+  // Netz-Chats: Verlassen kann die App dort nicht; blockieren nur Netz-Einzelchats, wo die Bridge es kann (Stufe 42, netblock.js).
+  const netBlock = MeshNetBlock.options(c);
   if (!c.group && c.peerKey && !c.network) {
     items.push(item(c.blocked ? t('unblock') : t('block'), 'block', () => blockDialog(c), !c.blocked));
+  } else if (c.network && !c.group && MeshNetBlock.action(netBlock) && canUse('netBlock')) {
+    items.push(item(netBlock.blocked ? t('unblock') : t('block'), 'block', () => netBlockDialog(c), !netBlock.blocked));
   } else if (c.group && c.active && !c.network) {
     items.push(item(t('leave_group'), 'exit', () => dialog({ title: t('leave_group_title', { name: c.title }), text: t('leave_group_text'), confirm: t('leave_group'), danger: true, onConfirm: () => api.rpc('group', { chat: c.id, action: 'leave' }).catch((e) => toast(errorText(e))) }), true));
   }
@@ -17962,7 +18376,17 @@ function networkInfoEl(info) {
     info.group && (members.length || actions.includes('invite')) ? netMembersCard(c, info, members, total, actions) : null,
     info.group && info.invited?.length ? netInvitedCard(c, info, actions) : null,
     info.group && info.banned?.length ? netBannedCard(c, info, actions) : null,
+    // Stufe 42: Kontakt im Netz blockieren bzw. nicht mehr blockieren (netblock.js) – Stand aus der Info, sonst der Chatliste.
+    netBlockInfoCard(c, info),
   );
+}
+
+/** „… blockieren“ in der Netz-Info eines Einzelchats (Stufe 42); null, wenn das Netz bzw. die Bridge es nicht kann. */
+function netBlockInfoCard(c, info) {
+  if (info.group || !c) return null;
+  const chat = { ...c, title: info.title || c.title, network: info.network || c.network, netLabel: info.netLabel || c.netLabel, group: false, netBlocked: info.netBlocked ?? c.netBlocked, netCaps: info.netCaps ?? c.netCaps };
+  const row = netBlockInfoAction(chat, () => reloadInfo(c.id));
+  return row ? infoGroup(null, row) : null;
 }
 
 /** Unter dem Info-Text: „Info“, im Netz mit dem Datum, seit dem er gilt. */
@@ -18975,6 +19399,9 @@ async function showContacts() {
   S.netNetworks = [];
   renderSidebar();
   loadNetTargets();
+  // Stufe 42: In welchen Netzen sich suchen lässt (netblock.js) – auch ohne Kontakte (Discord, LinkedIn) ein Chip.
+  resetNetSearch();
+  scheduleNetSearch(true);
   try {
     S.contacts = (await api.rpc('contacts')).contacts;
   } catch (e) {
@@ -19029,6 +19456,8 @@ function contactsSidebar() {
           // Im Netz sucht das Handy – kurz nach dem letzten Tastendruck.
           clearTimeout(NT.typing);
           NT.typing = setTimeout(loadNetTargets, 200);
+          // Stufe 42: dazu die Suche der Bridge im Netz (entprellt, netblock.js).
+          scheduleNetSearch();
         },
       }),
     ),
@@ -19161,17 +19590,28 @@ function netTargetRows(only = null, searching = false) {
   const nt = S.netTargets;
   if (!nt) return only ? [h('div', { class: 'pick-loading' }, h('div', { class: 'spinner small' }), h('span', {}, t('forward_contacts_loading')))] : [];
   const rows = [];
+  const rowOf = (tg) => netTargetRow(tg);
   for (const sec of nt.sections) {
     if (only && sec.network !== only) continue;
     if (!sec.targets?.length) continue;
-    const rowOf = (tg) => netTargetRow(tg);
     if (only) {
       rows.push(...letterRows(sec.targets, (tg) => tg.title, rowOf, searching));
       continue;
     }
     rows.push(h('div', { class: 'list-label' }, t('forward_via', { name: sec.network || t('forward_contacts') })));
     rows.push(...sec.targets.map(rowOf));
+    // Stufe 42: „Weitere Treffer in …“ unter den Kontakten des Netzes (netblock.js).
+    rows.push(...netSearchRows(sec.network, sec.targets, rowOf));
   }
+  // Netz mit Suche: Treffer auch ohne eigene Kontakte darin (Discord, LinkedIn) bzw. unter denen des gewählten Netzes.
+  for (const label of NS.labels) {
+    if (only && label !== only) continue;
+    const sec = nt.sections.find((x) => x.network === label);
+    if (!only && sec?.targets?.length) continue;
+    rows.push(...netSearchRows(label, sec?.targets || [], rowOf));
+  }
+  // Ohne Suche in einem Netz ohne Kontakte, aber mit Suche: wie man jemanden findet.
+  if (only && !searching && !rows.length && netSearchable(only)) rows.push(h('div', { class: 'empty-list' }, t('net_search_hint', { name: only })));
   if (nt.loading && (!only || nt.loading === only)) {
     const last = nt.sections.at(-1);
     if (!only && !(last?.network === nt.loading && last.targets?.length)) rows.push(h('div', { class: 'list-label' }, t('forward_via', { name: nt.loading })));
@@ -19190,7 +19630,7 @@ function netTargetRow(tg) {
     `chat-row${locked ? ' locked' : ''}${busy ? ' busy' : ''}`,
     () => !locked && !S.startingTarget && startNetChat(tg),
     avatar(tg.avatarId ?? null, 49, tg.title, tg.id, !!tg.group),
-    h('div', { class: 'body' }, h('div', { class: 'line' }, h('span', { class: 'title' }, tg.title)), tg.subtitle ? h('div', { class: 'line' }, h('span', { class: 'preview' }, tg.subtitle)) : null),
+    h('div', { class: 'body' }, h('div', { class: 'line' }, h('span', { class: 'title' }, tg.title)), netTargetSub(tg) ? h('div', { class: 'line' }, h('span', { class: 'preview' }, netTargetSub(tg))) : null),
     busy ? h('div', { class: 'spinner small' }) : null,
   );
   if (locked) {
@@ -19198,6 +19638,11 @@ function netTargetRow(tg) {
     row.setAttribute('aria-disabled', 'true');
   }
   return row;
+}
+
+/** Zeile unter dem Namen: Nummer bzw. Kennung, bei Treffern der Suche (Stufe 42) mit „Bot“. */
+function netTargetSub(tg) {
+  return [tg.subtitle, tg.bot ? t('net_search_bot') : null].filter(Boolean).join(' · ');
 }
 
 async function startNetChat(tg) {
@@ -24758,7 +25203,8 @@ async function storyPrivacyDialog(onChange = () => {}) {
 // ---- src/renderer/chatmenu.js ----
 'use strict';
 /* global floatTop, api, S, CL, ICONS, h, icon, t, toast, errorText, closeFloating, placeNear, canUse, lockTitle, dialog, openChat, closeChat,
-   openPanel, blockDialog, renderChatList, renderMessages, updateConversationHead, MeshPhoneCompat, MeshChatMenu, MeshThreads, closeThread */
+   openPanel, blockDialog, renderChatList, renderMessages, updateConversationHead, MeshPhoneCompat, MeshChatMenu, MeshThreads, closeThread,
+   netBlockDialog */
 
 /*
  * Menü zu einem Chat in der Chatliste – wie bei WhatsApp am Computer: Rechtsklick auf die Zeile (an der Maus), der Pfeil
@@ -24770,8 +25216,9 @@ async function storyPrivacyDialog(onChange = () => {}) {
  *    auch stumm und als gelesen bzw. ungelesen markieren,
  *  - Einzelchats: Kontakt blockieren; aktive Gruppen: verlassen – Löschen verlässt sie wie in der App mit,
  *  - Netz-Chats (Plakette „über …“): nur, was über die Bridge geht – stumm, anheften, ungelesen und archivieren gehen ins
- *    Netz (archiviert ist der Chat nur dort, MeshUp zeigt ihn weiter), leeren und löschen nur in MeshUp; Blockieren und
- *    Verlassen kann die App dort nicht.
+ *    Netz (archiviert ist der Chat nur dort, MeshUp zeigt ihn weiter), leeren und löschen nur in MeshUp; Verlassen kann die
+ *    App dort nicht. Netz-Einzelchats lassen sich ab Stufe 42 im Netz blockieren bzw. freigeben, wo die Bridge es anbietet
+ *    (netCaps.block; Freigeben nicht mit netCaps.noUnblock – netblock.js).
  *
  * Was eine neuere App auf dem Handy braucht (Stufe 14: ungelesen, archivieren), steht ausgegraut mit Hinweis da; „Als
  * gelesen markieren“ geht auf älteren Handys über „read“. Nach einer Aktion wird nur die Zeile auf den neuen Stand
@@ -24816,6 +25263,11 @@ async function storyPrivacyDialog(onChange = () => {}) {
     const first = out.length;
     const danger = { danger: true, confirm: true };
     if (kind === 'direct' && c.peerKey) add(c.blocked ? 'unblock' : 'block', c.blocked ? 'cm_unblock' : 'cm_block', 'block', 'contacts', { confirm: true, danger: !c.blocked });
+    // Netz-Einzelchat (Stufe 42): im Netz blockieren bzw. freigeben – nur, wo die Bridge es anbietet.
+    const caps = c.netCaps && typeof c.netCaps === 'object' ? c.netCaps : {};
+    if (kind === 'netDirect' && caps.block === true && (!c.netBlocked || caps.noUnblock !== true)) {
+      add(c.netBlocked ? 'netUnblock' : 'netBlock', c.netBlocked ? 'cm_unblock' : 'cm_block', 'block', 'netBlock', { confirm: true, danger: !c.netBlocked });
+    }
     if (kind === 'group' && c.active) add('leave', 'leave_group', 'exit', 'groups', danger);
     add('clear', 'clear_chat', 'clear', 'manage', danger);
     let del = 'delete_chat';
@@ -25077,6 +25529,10 @@ function runChatAction(id, en) {
     case 'block':
     case 'unblock':
       return blockDialog(c, () => patchChat(id, { blocked: en.id === 'block' }));
+    case 'netBlock':
+    case 'netUnblock':
+      // Stufe 42 (netblock.js): mit Rückfrage, in Netzen mit blockSpam „Auch melden“; den Stand trägt es selbst nach.
+      return netBlockDialog(c);
     case 'leave':
       return confirm(t('leave_group_title', { name: c.title }), t('leave_group_text'), t('leave_group'), () => rpc('group', { action: 'leave' }, () => patchChat(id, { active: false })));
     case 'clear':
@@ -29064,7 +29520,7 @@ function placeNear(el, anchor, above = true) {
 }
 
 /** Rückfrage mit Abbrechen und [confirm]; ohne [text] nur die Überschrift. [onCancel] auch bei Klick daneben. */
-function dialog({ title, text, confirm, danger, onConfirm, onCancel }) {
+function dialog({ title, text, confirm, danger, onConfirm, onCancel, extra = null }) {
   const cancel = () => {
     overlay.remove();
     onCancel?.();
@@ -29077,6 +29533,8 @@ function dialog({ title, text, confirm, danger, onConfirm, onCancel }) {
       { class: 'dialog', role: 'dialog' },
       h('h3', {}, title),
       text ? h('p', {}, text) : null,
+      // Zusätzliches unter dem Text, etwa „Auch melden“ beim Blockieren im Netz (netblock.js).
+      extra,
       h(
         'div',
         { class: 'buttons' },
@@ -31888,6 +32346,16 @@ function renderComposer() {
   // Netz-Chats: Medien und Sprachnachrichten erst mit Stufe 11 auf dem Handy (vorher nur Text über die Bridge) – und nur,
   // soweit das Netz sie annimmt (netcaps.js; etwa Snapchat: nur Text, dann weder Büroklammer noch Mikrofon).
   const chat = currentChat();
+  // Stufe 42: Kontakt im Netz blockiert – statt der Eingabe der Hinweis (netblock.js); ein angefangener Entwurf bleibt.
+  if (chat && !recording && MeshNetBlock.options(chat).notice) {
+    const old = document.getElementById('input');
+    if (old && !S.editing) saveDraftOf(draftKey(), old);
+    box._row = null;
+    box._top = null;
+    hideEmojiSuggest();
+    box.replaceChildren(netBlockedBar(chat));
+    return;
+  }
   const mediaFeature = chat?.network ? 'netMedia' : 'media';
   const voiceFeature = chat?.network ? 'netMedia' : 'voice';
   // Was die Eingabezeile bestimmt. Bleibt es gleich (neuer Stand vom Handy, Antworten, Abbrechen …), bleibt das Feld
@@ -32242,6 +32710,11 @@ function onChats(chats, lockedHint) {
   // stand dort „spielt …“ von gestern, bis man die Info neu öffnet).
   const openNow = currentChat();
   if (S.panel === 'info' && openNow?.network && !openNow.group && openBefore && openBefore.status !== openNow.status) reloadInfo(S.open);
+  // Stufe 42: im Netz blockiert bzw. freigegeben (auch am Handy des Netzes) – Eingabe bzw. Hinweis und offene Info nachziehen.
+  if (openBefore && openNow && MeshNetBlock.signature(openBefore) !== MeshNetBlock.signature(openNow)) {
+    renderComposer();
+    if (S.panel === 'info') reloadInfo(S.open);
+  }
   // Stufe 34: Der offene Chat ist nicht mehr in der Liste (am Handy gesperrt bzw. gelöscht) – zu.
   if (S.open && canUse('lockedChats') && !chats.some((c) => c.id === S.open)) closeChat();
   // Gezeichnet wird erst, wenn man hinsieht (whenShown); Benachrichtigungen und Zähler gelten sofort.

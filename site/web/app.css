@@ -6256,6 +6256,18 @@ body:has(.compose-row.recording) .toast {
   position: static;
 }
 
+/* Netz-Umfrage mit Zahlen über die Bridge (Stufe 43): „Anonym · 5 Stimmen“ links neben der Uhrzeit. */
+.poll-anon {
+  margin-right: auto;
+  align-self: center;
+  padding-right: 8px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .poll-votes {
   margin: 0 -8px -7px -9px;
   padding: 9px 0 9px;
@@ -12840,6 +12852,51 @@ label.set-row {
   .seg-buttons button {
     transition: none;
   }
+}
+
+/* ------------------------------------------------------------ Blockieren und Suche im Netz (Stufe 42, netblock.js) */
+
+/* Statt der Eingabe: „Du hast … blockiert. Zum Freigeben klicken.“ – wie der Hinweis unten im Chat der App. */
+.net-blocked-bar {
+  width: 100%;
+  min-height: 48px;
+  padding: 12px 16px;
+  border: 0;
+  border-radius: 24px;
+  background: var(--input);
+  color: var(--text-2);
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+}
+
+.net-blocked-bar:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.net-blocked-bar:disabled {
+  cursor: default;
+}
+
+.net-block-report {
+  margin-top: 4px;
+}
+
+.net-block-report-text {
+  display: flex;
+  flex-direction: column;
+}
+
+.net-block-report-text small {
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+/* „Keine weiteren Treffer“ u. Ä. unter „Weitere Treffer in …“ – kleiner als die leere Liste. */
+.empty-list.small {
+  padding: 12px 24px;
+  font-size: 13px;
 }
 
 
