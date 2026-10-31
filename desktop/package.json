@@ -30,16 +30,16 @@
     "@noble/curves": "2.4.0",
     "@noble/hashes": "2.4.0",
     "bonjour-service": "1.4.4",
-    "electron-updater": "6.8.10",
+    "electron-updater": "6.8.11",
     "qrcode": "1.5.4"
   },
   "devDependencies": {
-    "electron": "44.7.2",
-    "electron-builder": "26.17.0",
-    "emojibase-data": "17.0.0",
+    "electron": "45.2.1",
+    "electron-builder": "26.18.0",
+    "emojibase-data": "18.0.0",
     "esbuild": "0.28.2",
     "lottie-web": "5.13.0",
-    "onnxruntime-web": "1.30.0"
+    "onnxruntime-web": "1.31.1"
   },
   "build": {
     "appId": "eu.threedns.meshup.desktop",
