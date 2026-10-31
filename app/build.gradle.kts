@@ -102,7 +102,8 @@ val baseApplicationId = "eu.threedns.meshup"
 
 android {
     namespace = "eu.threedns.meshup"
-    compileSdk = 37
+    // Neueste stabile Plattform: API 37 mit Minor-Release 2 (Paket „platforms;android-37.2“); targetSdk bleibt 37.
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
     // Die Test-Instanzen peer/peer2 bekommen dieselben Debug-Werkzeuge wie debug (Demodaten, FCM-Nachstellung,
     // Gruppen-Abläufe per adb) – initWith übernimmt nur die Einstellungen, nicht den Quellordner src/debug.
     sourceSets {

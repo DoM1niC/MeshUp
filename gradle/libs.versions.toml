@@ -1,10 +1,10 @@
-# Stand 2026-10-14: jeweils die neueste STABILE Version (keine alpha/beta/rc).
+# Stand 2026-10-31: jeweils die neueste STABILE Version (keine alpha/beta/rc).
 [versions]
-agp                  = "9.4.1"
+agp                  = "9.5.0"
 kotlin               = "2.4.21"
-ksp                  = "2.3.12"
+ksp                  = "2.3.13"
 coreKtx              = "1.19.1"
-# Anrufe bei Android anmelden (Telecom: anklopfen, halten, Headset-Tasten) – Stand 2026-10-14 neueste stabile (1.1.0 nur rc).
+# Anrufe bei Android anmelden (Telecom: anklopfen, halten, Headset-Tasten) – Stand 2026-10-31 neueste stabile (1.1.0 nur rc).
 coreTelecom          = "1.0.1"
 lifecycle            = "2.11.0"
 activityCompose      = "1.13.0"
@@ -12,39 +12,39 @@ composeBom           = "2026.09.00"
 # Ausnahme: Material 3 als Beta über der BOM (dort 1.4.0) – für die
 # M3-Expressive-Komponenten (wellige Fortschrittsanzeigen, LoadingIndicator,
 # verbundene Schaltflächen). Seit der Beta auf dem stabilen Compose 1.12 (die Alphas zogen 1.13.0-alpha mit).
-material3            = "1.5.0-beta01"
+material3            = "1.5.0-beta02"
 navigation3          = "1.2.0"
 room3                = "3.0.3"
 sqlite               = "2.7.1"
-datastore            = "1.2.1"
-# CameraX (camera2, lifecycle, view, video) – Stand 2026-10-06 neueste stabile (1.7.0 nur alpha).
+datastore            = "1.3.0"
+# CameraX (camera2, lifecycle, view, video) – Stand 2026-10-31 neueste stabile (1.7.0 nur rc).
 camerax              = "1.6.2"
 exifinterface        = "1.4.2"
 media3               = "1.11.1"
-serialization        = "1.11.0"
+serialization        = "1.12.0"
 coroutines           = "1.11.0"
 bouncycastle         = "1.86"
 zxing                = "3.5.4"
 osmdroid             = "6.1.20"
 unifiedpush          = "3.3.5"
-# FCM als Ausweg zum Wecken ohne ntfy (Stand 2026-10-14; BoM 35 = Messaging 26, minSdk 24): nur firebase-messaging aus der BoM,
+# FCM als Ausweg zum Wecken ohne ntfy (Stand 2026-10-31; BoM 35.1 = Messaging 26.0.1, minSdk 24): nur firebase-messaging aus der BoM,
 # keine Analytics, kein Google-Services-Plugin (siehe app/build.gradle.kts).
-firebaseBom          = "35.0.0"
+firebaseBom          = "35.1.0"
 # play-services-base (über firebase-messaging) zieht Fragment 1.1.0 – per Constraint auf den aktuellen Stand.
 fragment             = "1.9.1"
-# Startbildschirm-Widgets (Stand 2026-10-03). Glance bringt WorkManager 2.7 mit – per
+# Startbildschirm-Widgets (Stand 2026-10-31). Glance bringt WorkManager 2.7 mit – per
 # Constraint auf den aktuellen Stand gehoben, keine eigene Abhängigkeit.
 glance               = "1.2.0"
 work                 = "2.12.0"
-# Sticker (Stand 2026-10-11): Motiv freistellen auf dem Gerät mit LiteRT (TensorFlow Lite, Apache-2.0, eigenständig – nicht
+# Sticker (Stand 2026-10-31): Motiv freistellen auf dem Gerät mit LiteRT (TensorFlow Lite, Apache-2.0, eigenständig – nicht
 # die Play-Services-Variante). Bewusst die 1.x-Linie (neueste 1.4.2): Ab 2.0 zieht litert-api Play „ai-delivery“ (Alpha) und
 # Guava mit; das Interpreter-API ist dasselbe. Lottie-Sticker aus Netzen mit lottie-android (Apache-2.0; AppCompat und Okio
 # hat die App ohnehin).
 litert               = "1.4.2"
 lottie               = "6.7.1"
 junit                = "4.13.2"
-# Echtes SQLite für Unit-Tests der Abfragen (Suche, Abfragepläne) – Stand 2026-10-11.
-sqliteJdbc           = "3.53.4.0"
+# Echtes SQLite für Unit-Tests der Abfragen (Suche, Abfragepläne) – Stand 2026-10-31.
+sqliteJdbc           = "3.54.1.0"
 
 [libraries]
 androidx-core-ktx                    = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
