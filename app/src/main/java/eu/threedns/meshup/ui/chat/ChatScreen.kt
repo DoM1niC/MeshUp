@@ -474,6 +474,8 @@ fun ChatScreen(
     val isBroadcast = conversation?.type == ConversationType.BROADCAST
     // Netz-Chat über eine Bridge: Fähigkeiten laut Bridge, Anrufe nur über die Bridge (netCallable), kein Funkgerät.
     val isNetwork = conversation?.type == ConversationType.NETWORK
+    // Netz-Einzelchat: Kontakt im Netz blockieren bzw. freigeben (Bridge-Link 1.21, block.v1; ui.networks.NetBlockUi).
+    val netBlock = eu.threedns.meshup.ui.networks.rememberNetBlock(conversation?.takeIf { isNetwork }, header.title) { msg -> scope.launch { snackbar.showSnackbar(msg) } }
     // Status-Ring um das Bild im Kopf wie in der Chatliste (nur Einzelchats, auch in Netzen): Antippen öffnet den Status.
     val storyKey = conversation?.peerKey?.takeIf { !isGroup && !isBroadcast }
     val storyRing = rememberStoryRing(storyKey)
@@ -1359,6 +1361,14 @@ fun ChatScreen(
                                         onClick = { menu = false; if (peer?.blocked == true) vm.setBlocked(false) else confirmBlock = true },
                                     )
                                 }
+                                // Netz-Einzelchat: im Netz blockieren bzw. freigeben (Bridge-Link 1.21).
+                                if (isNetwork && netBlock.options.action) {
+                                    DropdownMenuItem(
+                                        text = { Text(eu.threedns.meshup.ui.networks.netBlockLabel(netBlock, withName = false)) },
+                                        enabled = !netBlock.busy,
+                                        onClick = { menu = false; netBlock.toggle() },
+                                    )
+                                }
                             }
                         }
                     },
@@ -1754,6 +1764,8 @@ fun ChatScreen(
                 if (!inThread && radioOpen && radioAvailable(conversation, peer?.blocked == true)) RadioPanel(conversationId) { radioOpen = false }
                 when {
                     !isGroup && peer?.blocked == true -> BottomNotice(stringResource(R.string.chat_blocked_notice)) { vm.setBlocked(false) }
+                    // Kontakt im Netz blockiert (Bridge-Link 1.21): wie oben, Freigeben nur, wo die Bridge es kann.
+                    isNetwork && netBlock.options.notice -> BottomNotice(eu.threedns.meshup.ui.networks.netBlockedNotice(netBlock)) { netBlock.noticeClick() }
                     broadcastNotice != null -> BottomNotice(stringResource(broadcastNotice!!)) { nav.open(NewBroadcast(editId = conversationId)) }
                     isGroup && conversation?.active == false && conversation?.groupVersion == -1L ->
                         BottomNotice(stringResource(R.string.chat_join_rejected_notice)) {}

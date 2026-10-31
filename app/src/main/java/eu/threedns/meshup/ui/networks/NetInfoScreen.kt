@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.outlined.Archive
+import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.IosShare
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.Favorite
@@ -191,6 +192,8 @@ fun NetInfoScreen(id: String) {
     var confirm by remember { mutableStateOf<NetMemberConfirm?>(null) }
     val snackbar = remember { SnackbarHostState() }
     var memberQuery by rememberSaveable { mutableStateOf("") }
+    // Kontakt im Netz blockieren bzw. freigeben (Bridge-Link 1.21) – im Einzelchat bzw. aus der Info eines Kontakts mit Einzelchat.
+    val netBlock = rememberNetBlock((conv ?: dm)?.takeIf { !group }, title) { msg -> scope.launch { snackbar.showSnackbar(msg) } }
 
     fun memberName(m: GroupMemberEntity): String =
         m.name.ifBlank { personByKey[m.memberKey]?.name?.takeIf { it.isNotBlank() } ?: Strings.get(R.string.net_unknown_contact) }
@@ -390,6 +393,20 @@ fun NetInfoScreen(id: String) {
                                 onClick = { scope.launch { repo.setFavorite(fav.id, !fav.favorite) } },
                             )
                         }
+                    }
+                }
+            }
+            if (netBlock.options.action) {
+                item(key = "block") {
+                    SettingsGroup {
+                        SettingsRow(
+                            netBlockLabel(netBlock, withName = true),
+                            icon = Icons.Outlined.Block,
+                            iconTint = MaterialTheme.colorScheme.error,
+                            titleColor = MaterialTheme.colorScheme.error,
+                            enabled = !netBlock.busy,
+                            onClick = { netBlock.toggle() },
+                        )
                     }
                 }
             }

@@ -169,7 +169,7 @@ fun NewChatScreen(forCall: Boolean) {
     }
     val tabs = buildList {
         add(ContactTab.Mesh(stringResource(R.string.contacts_tab_meshup)))
-        // Nur Netze, in denen sich ein Chat beginnen lässt (Kontaktliste, Nummer oder Kennung) – Discord und LinkedIn nicht.
+        // Nur Netze, in denen sich ein Chat beginnen lässt (Kontaktliste, Nummer, Kennung oder Suche im Netz, Bridge-Link 1.21).
         netChats.forEach { ui -> ui.target?.takeIf { it.newChat && ui.offers }?.let { add(ContactTab.Net(ui, it.name)) } }
         netCalls.groupBy { it.network.orEmpty() }.forEach { (network, targets) ->
             add(ContactTab.NetCall(network, targets, container.networks.displayName(network)))

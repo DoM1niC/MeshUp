@@ -62,6 +62,11 @@ data class NetCaps(
      * trotzdem Nachrichten mit Thread herein, zeigt die App sie als Thread (die Daten gewinnen).
      */
     val thread: Boolean = false,
+    /**
+     * Entsperren geht nicht über die Bridge („no_unblock“ der RoomFeatures, Bridge-Link 1.21 block.v1): Die App bietet in
+     * diesem Einzelchat kein „Entsperren“ an. Ohne Angabe geht es.
+     */
+    val noUnblock: Boolean = false,
 ) {
     fun canEdit(sentAt: Long, now: Long = System.currentTimeMillis()): Boolean = editBlock(sentAt, now) == null
 
@@ -172,6 +177,7 @@ data class NetCaps(
                 files = fileTypes(o["file"] as? JsonObject),
                 memberActions = memberActions(o["member_actions"] as? JsonObject),
                 thread = o.level("thread") ?: false,
+                noUnblock = o.bool("no_unblock") ?: o.level("no_unblock") ?: false,
             )
         }
 
@@ -224,6 +230,21 @@ data class NetCaps(
          * WhatsApp)? Ohne Angabe nicht.
          */
         fun played(networkCaps: String?): Boolean = flag(networkCaps, "played") ?: false
+
+        /**
+         * Lassen sich Kontakte im Netz blockieren (NetNetwork.caps „block“, Bridge-Link 1.21 block.v1 – WhatsApp, Signal,
+         * Telegram, LinkedIn)? Ohne Angabe nicht.
+         */
+        fun block(networkCaps: String?): Boolean = flag(networkCaps, "block") ?: false
+
+        /** Beim Blockieren auch als Spam melden (NetNetwork.caps „blockSpam“; WhatsApp nicht)? Ohne Angabe nicht. */
+        fun blockSpam(networkCaps: String?): Boolean = flag(networkCaps, "blockSpam") ?: false
+
+        /**
+         * Findet die Nutzersuche der Bridge mehr als die Kontaktliste (NetNetwork.caps „search“, Bridge-Link 1.21 search.v1 –
+         * Telegram, LinkedIn, Discord)? Ohne Angabe nicht.
+         */
+        fun search(networkCaps: String?): Boolean = flag(networkCaps, "search") ?: false
 
         /** Tauscht das Netz den Online-Status aus (NetNetwork.caps „presence“)? Ohne Angabe gilt presence.v1 der Bridge. */
         fun presence(networkCaps: String?): Boolean = flag(networkCaps, "presence") ?: true

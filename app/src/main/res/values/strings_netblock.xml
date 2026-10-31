@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Blocking a contact in another network (bridge link 1.21, block.v1) -->
+    <string name="net_block_text">Blocked contacts can no longer call you or send you messages on %1$s. This also applies in the %1$s app.</string>
+    <string name="net_block_report">Also report</string>
+    <string name="net_block_report_hint">Reports the contact to %1$s</string>
+    <string name="net_blocked_notice">You blocked %1$s. Tap to unblock.</string>
+    <string name="net_blocked_notice_fixed">You blocked %1$s. You can only unblock in %2$s.</string>
+    <string name="net_blocked_notice_busy">Unblocking %1$s …</string>
+    <string name="net_block_busy">Already in progress …</string>
+    <string name="net_block_failed">Couldn’t block %1$s: %2$s</string>
+    <string name="net_unblock_failed">Couldn’t unblock %1$s: %2$s</string>
+    <string name="net_block_error_unsupported">%1$s can’t do this in this chat</string>
+    <string name="net_block_error_not_allowed">%1$s doesn’t allow this</string>
+    <string name="net_block_error_not_found">This chat no longer exists on %1$s</string>
+    <!-- Searching people in another network (bridge link 1.21, search.v1) -->
+    <string name="net_search_more">More results on %1$s</string>
+    <string name="net_search_loading">Searching %1$s …</string>
+    <string name="net_search_none">No more results on %1$s</string>
+    <string name="net_search_hint">Search for a name to find people on %1$s.</string>
+    <string name="net_search_short">Enter at least 2 characters to search %1$s.</string>
+    <string name="net_search_bot">Bot</string>
+</resources>

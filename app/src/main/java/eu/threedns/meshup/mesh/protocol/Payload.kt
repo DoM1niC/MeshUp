@@ -909,7 +909,8 @@ sealed class Payload {
      * Bridge → Geräte: vollständiger Stand eines Chats ([kind]: dm, group, status, channel, space). [caps] = Fähigkeiten des
      * Chats (Auszug aus den RoomFeatures der Bridge) als JSON-Text, [disappearingMs] = Timer (0 = aus). [memberCount] = Zahl
      * aller Mitglieder (Bridge-Link 1.14), wenn [members] gekürzt ist (große Gruppen: höchstens 1000, Admins und Aktive
-     * zuerst); 0 = keine Angabe, dann zählt die Liste. Ältere Versionen überlesen das Feld.
+     * zuerst); 0 = keine Angabe, dann zählt die Liste. Ältere Versionen überlesen das Feld. [blocked] (Bridge-Link 1.21,
+     * block.v1): Der Kontakt dieses Einzelchats ist im Netz blockiert (false = nicht bzw. unbekannt).
      */
     @Serializable
     @SerialName("net-chat")
@@ -929,6 +930,7 @@ sealed class Payload {
         val disappearingMs: Long = 0,
         val userLocal: NetUserLocal? = null,
         val memberCount: Int = 0,
+        val blocked: Boolean = false,
     ) : Payload()
 
     /** Bridge → Geräte: Chat entfernt. */

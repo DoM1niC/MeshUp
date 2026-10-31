@@ -2525,6 +2525,10 @@ interface NetDao {
     @Query("UPDATE conversations SET avatarPath = :path WHERE id = :id AND type = 3")
     suspend fun setChatAvatarPath(id: String, path: String?)
 
+    /** Netz-Einzelchat: Kontakt im Netz blockiert bzw. freigegeben (Antwort auf „block“, Bridge-Link 1.21). */
+    @Query("UPDATE conversations SET netBlocked = :blocked WHERE id = :id AND type = 3")
+    suspend fun setChatNetBlocked(id: String, blocked: Boolean)
+
     /** Vorschau eines Bildes, das ohne Vorschaubild kam und jetzt ganz da ist (Datei-Angebot aus einem Netz-Chat). */
     @Query("UPDATE messages SET mediaPath = :path WHERE id = :id AND mediaPath IS NULL AND deleted = 0")
     suspend fun setPreviewPath(id: String, path: String): Int

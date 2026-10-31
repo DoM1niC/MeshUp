@@ -2050,6 +2050,21 @@
             }
         },
         {
+            "name": "net-chat-blocked",
+            "hex": "9f686e65742d63686174bf66636861744964781b217467646d3a6272696467652e6d65736875702e696e76616c6964676e6574776f726b6874656c656772616d646b696e6462646d656c6f67696e6a74672d6c6f67696e2d31646e616d656345766166646d5769746878244074656c656772616d5f343731313a6272696467652e6d65736875702e696e76616c69646463617073781d7b226e6f5f756e626c6f636b223a747275652c227265706c79223a327d67626c6f636b6564f5ffff",
+            "json": {
+                "#type": "net-chat",
+                "chatId": "!tgdm:bridge.meshup.invalid",
+                "network": "telegram",
+                "kind": "dm",
+                "login": "tg-login-1",
+                "name": "Eva",
+                "dmWith": "@telegram_4711:bridge.meshup.invalid",
+                "caps": "{\"no_unblock\":true,\"reply\":2}",
+                "blocked": true
+            }
+        },
+        {
             "name": "net-chat-gone",
             "hex": "9f6d6e65742d636861742d676f6e65bf66636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c696466726561736f6e6764656c65746564ffff",
             "json": {

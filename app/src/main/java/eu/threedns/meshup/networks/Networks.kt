@@ -257,6 +257,11 @@ class Networks(
      */
     val memberOps: StateFlow<Map<String, Map<String, String>>> = _memberOps.asStateFlow()
 
+    private val _blockOps = MutableStateFlow<Set<String>>(emptySet())
+
+    /** Netz-Einzelchats (App-ID), in denen Blockieren bzw. Freigeben gerade läuft ([setNetBlocked], Bridge-Link 1.21). */
+    val blockOps: StateFlow<Set<String>> = _blockOps.asStateFlow()
+
     /** Ein eingeladenes, noch nicht beigetretenes Mitglied einer Netz-Gruppe (Matrix): x:-ID und Name. */
     data class Invited(val key: String, val name: String)
 
@@ -689,6 +694,8 @@ class Networks(
             favorite = NetChatState.favorite(existing?.favorite ?: false, existing?.netFavorite ?: false, netFavorite),
             // Seit Bridge-Link 1.14: alle Mitglieder, auch wenn die Liste gekürzt ist (0 = keine Angabe).
             netMemberCount = c.memberCount.coerceAtLeast(0),
+            // Seit Bridge-Link 1.21 (block.v1): Kontakt im Netz blockiert – nur in Einzelchats.
+            netBlocked = dm && c.blocked,
         )
         val members = c.members.filter { it.membership == "join" }.take(MAX_MEMBERS).map { m ->
             val key = if (NetIds.isOwner(m.id, b.remoteOwner)) myKey else NetIds.ghost(b.key, c.network, m.id)
@@ -2585,6 +2592,118 @@ class Networks(
     fun memberFailedText(action: String, name: String, reason: String?): String =
         Strings.get(NetMembers.failedRes(action), name, reason?.takeIf { it.isNotBlank() } ?: Strings.get(R.string.net_error_unknown))
 
+    // ---------------------------------------------------------------- Blockieren (Bridge-Link 1.21, block.v1)
+
+    /** Kann die Bridge Kontakte im Netz blockieren ([NetBlock.FEATURE])? */
+    fun supportsBlock(b: BridgeEntity?): Boolean = b != null && NetBlock.FEATURE in featuresOf(b)
+
+    /** Was ich im Netz-Einzelchat [conv] anbieten kann: Feature der Bridge [bridge], Fähigkeit des Netzes, Stand des Chats. */
+    fun blockOptions(conv: ConversationEntity?, bridge: BridgeEntity?): NetBlock.Options {
+        if (conv == null || conv.type != ConversationType.NETWORK) return NetBlock.Options.NONE
+        return NetBlock.options(
+            supported = supportsBlock(bridge),
+            networkCaps = bridge?.let { networkCaps(it, conv.network) },
+            dm = NetBlock.isDm(conv.netKind, conv.peerKey),
+            blocked = conv.netBlocked,
+            chat = NetCaps.parse(conv.capabilities, conv.network),
+        )
+    }
+
+    /** [blockOptions] mit dem gespeicherten Stand (für den Computer). */
+    suspend fun blockOptions(conv: ConversationEntity): NetBlock.Options = blockOptions(conv, conv.bridgeKey?.let { net.bridge(it) })
+
+    /**
+     * Kontakt des Netz-Einzelchats [conv] im Netz blockieren ([block]) bzw. freigeben – mit [reportSpam] beim Blockieren auch
+     * melden (nur wo das Netz es annimmt, NetBlock.Options.spam). Liefert erst, wenn die Bridge geantwortet hat (bis 60 s); der
+     * Stand laut Antwort steht dann schon in conversations.netBlocked, der NetChat danach bestätigt ihn. Läuft im Hintergrund
+     * weiter, wenn der Aufrufer geht; solange steht der Chat in [blockOps]. Erfolg: der neue Stand; Fehler: Text für die
+     * Snackbar (Meldung der Bridge bzw. „WhatsApp-Bridge antwortet nicht“).
+     */
+    suspend fun setNetBlocked(conv: ConversationEntity, block: Boolean, reportSpam: Boolean = false): Result<Boolean> {
+        val bridge = conv.bridgeKey
+        val chat = conv.remoteChatId
+        if (bridge == null || chat == null || !NetBlock.isDm(conv.netKind, conv.peerKey)) return Result.failure(IllegalStateException(errorText(null)))
+        var started = false
+        _blockOps.update { ops ->
+            started = conv.id !in ops
+            if (started) ops + conv.id else ops
+        }
+        if (!started) return Result.failure(IllegalStateException(Strings.get(R.string.net_block_busy)))
+        return scope.async {
+            try {
+                val r = command(bridge, NetBlock.CMD, NetBlock.args(chat, block, reportSpam), timeoutMs = BLOCK_TIMEOUT_MS)
+                if (r?.ok != true) {
+                    Log.w(TAG, "Blockieren ($block) in ${conv.id.take(16)} gescheitert: ${r?.error?.code ?: "keine Antwort"}")
+                    return@async Result.failure(IllegalStateException(blockErrorText(r, conv.network)))
+                }
+                val blocked = NetBlock.resultBlocked(dataOf(r)) ?: block
+                net.setChatNetBlocked(conv.id, blocked)
+                Result.success(blocked)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Blockieren in ${conv.id.take(16)}", e)
+                Result.failure(IllegalStateException(errorText(null)))
+            } finally {
+                _blockOps.update { it - conv.id }
+            }
+        }.await()
+    }
+
+    /** Grund eines gescheiterten Befehls „block“ (bzw. „Bridge antwortet nicht“, wenn keine Antwort kam). */
+    fun blockErrorText(r: Payload.NetResult?, network: String?): String {
+        if (r == null) return Strings.get(R.string.net_error_bridge_silent, displayName(network))
+        val e = NetBlock.errorText(r.error?.code, r.error?.message) ?: return errorText(r.error)
+        return e.bridgeMessage ?: Strings.get(e.res, displayName(network))
+    }
+
+    // ---------------------------------------------------------------- Nutzersuche (Bridge-Link 1.21, search.v1)
+
+    /** Findet die Suche der Bridge [b] im Netz [network] mehr als die Kontaktliste ([NetSearch.available])? */
+    fun searchable(b: BridgeEntity?, network: String?): Boolean = b != null && network != null && NetSearch.available(featuresOf(b), networkCaps(b, network))
+
+    /**
+     * Nutzer im Netz [network] der Bridge [bridgeKey] suchen (NetCommand „search_users“, bis 60 s). Zu kurze Suche
+     * ([NetSearch.clean]): leer, ohne zu fragen. Fehlschlag als [CommandFailed] mit dem Text für die Anzeige. Namen, Kennungen
+     * und Bilder neuer Treffer landen in ext_contacts (vorhandene bleiben), damit ihre Bilder wie bei der Kontaktliste kommen.
+     */
+    suspend fun searchUsers(bridgeKey: String, network: String, query: String): Result<List<NetSearch.Hit>> {
+        val q = NetSearch.clean(query) ?: return Result.success(emptyList())
+        val r = command(bridgeKey, NetSearch.CMD, NetSearch.args(network, q), timeoutMs = SEARCH_TIMEOUT_MS)
+        if (r == null) return Result.failure(CommandFailed(null, Strings.get(R.string.net_error_bridge_silent, displayName(network))))
+        if (!r.ok) return Result.failure(CommandFailed(r.error?.code, resultError(r)))
+        val hits = NetSearch.parse(dataOf(r), network)
+        val now = System.currentTimeMillis()
+        val ext = hits.map { h ->
+            ExtContactEntity(
+                searchHitId(bridgeKey, network, h),
+                bridgeKey,
+                network,
+                h.ghostId,
+                name = h.name,
+                avatar = h.avatar,
+                identifiers = json.encodeToString(ListSerializer(String.serializer()), h.identifiers),
+                isBot = h.isBot,
+                updatedAt = now,
+            )
+        }
+        if (ext.isNotEmpty()) db.withWriteTransaction { net.insertExtContactsIgnore(ext) }
+        return Result.success(hits)
+    }
+
+    /** App-ID des Kontakts zu einem Treffer der Suche (x:-ID). */
+    fun searchHitId(bridgeKey: String, network: String, hit: NetSearch.Hit): String = NetIds.ghost(bridgeKey, network, hit.ghostId)
+
+    /**
+     * Chat mit einem Treffer der Suche: der schon bestehende Einzelchat (laut Bridge bzw. hier bekannt), sonst über create_dm
+     * mit der Ghost-ID (Bridge-Link 1.2). Liefert die Chat-ID der App.
+     */
+    suspend fun startChatWithHit(bridgeKey: String, network: String, hit: NetSearch.Hit, timeoutMs: Long = CONTACTS_TIMEOUT_MS): Result<String> {
+        hit.chatId?.let { NetIds.chat(bridgeKey, it) }?.takeIf { conversations.get(it) != null }?.let { return Result.success(it) }
+        net.chatWith(searchHitId(bridgeKey, network, hit))?.let { return Result.success(it.id) }
+        return startChat(bridgeKey, network, hit.ghostId, hit.name, timeoutMs)
+    }
+
     // ---------------------------------------------------------------- Hilfen
 
     private suspend fun sendNet(bridge: String, chatId: String, txn: String, inner: Payload): Boolean =
@@ -2668,11 +2787,12 @@ class Networks(
     fun contactList(b: BridgeEntity, network: String): Boolean = NetCaps.contacts(networkCaps(b, network))
 
     /**
-     * Lässt sich im Netz [network] der Bridge [b] ein neuer Chat beginnen – über die Kontaktliste, per Telefonnummer oder per
-     * Kennung? Discord und LinkedIn können nichts davon; „Neuer Chat“ zeigt sie dann nicht.
+     * Lässt sich im Netz [network] der Bridge [b] ein neuer Chat beginnen – über die Kontaktliste, per Telefonnummer, per
+     * Kennung oder über die Suche im Netz (Bridge-Link 1.21, [searchable])? Discord und LinkedIn können ohne Suche nichts davon;
+     * „Neuer Chat“ zeigt sie dann nicht.
      */
     fun newChatPossible(b: BridgeEntity, network: String): Boolean =
-        contactList(b, network) || idLookup(b, network) || phoneLookup(b, network, emptyList())
+        contactList(b, network) || idLookup(b, network) || phoneLookup(b, network, emptyList()) || searchable(b, network)
 
     /** Beispiel für diese Kennung („idHint“ der Bridge), null = keins. */
     fun idHint(b: BridgeEntity, network: String): String? = NetCaps.idHint(networkCaps(b, network))
@@ -2797,6 +2917,10 @@ class Networks(
 
         /** So lange wartet [memberAction] auf die Antwort (die Bridge bis 25 s, das Gateway bis 30 s, dazu der Weg). */
         const val MEMBER_TIMEOUT_MS = 45_000L
+
+        /** Blockieren bzw. Nutzersuche (Bridge-Link 1.21): Die Bridge hat bis 60 s, das Gateway wartet so lange – die App etwas länger. */
+        const val BLOCK_TIMEOUT_MS = 70_000L
+        const val SEARCH_TIMEOUT_MS = 70_000L
         private const val CONTACTS_TIMEOUT_MS = 45_000L
 
         /**

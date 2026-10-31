@@ -10,7 +10,7 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 
 /** Aktuelle Schemaversion – auch für die Kontoübertragung (neuere Backups ablehnen). */
-const val DB_VERSION = 45
+const val DB_VERSION = 46
 
 /**
  * 11 → 12: Likes für Status (story_views.liked und likedAt). Von Hand statt als AutoMigration: nur zwei
@@ -490,6 +490,15 @@ val MIGRATION_NET_READ_MARKS = Migration(44, 45) { connection ->
     )
 }
 
+/**
+ * 45 → 46: Netz-Einzelchats – Kontakt im Netz blockiert (conversations.netBlocked, NetChat.blocked seit Bridge-Link 1.21
+ * block.v1). Nur eine neue Spalte; in sich geschlossen, damit sie sich beim Zusammenführen umnummerieren lässt
+ * (NetBlockedMigrationTest vergleicht mit den Schema-Dateien).
+ */
+val MIGRATION_NET_BLOCKED = Migration(45, 46) { connection ->
+    connection.execSQL("ALTER TABLE `conversations` ADD COLUMN `netBlocked` INTEGER NOT NULL DEFAULT 0")
+}
+
 @Database(
     entities = [
         ContactEntity::class,
@@ -587,6 +596,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_CALL_DELETIONS,
                     MIGRATION_CUSTOM_EMOJI,
                     MIGRATION_NET_READ_MARKS,
+                    MIGRATION_NET_BLOCKED,
                 )
                 .build()
     }

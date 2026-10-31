@@ -380,6 +380,22 @@ class GatewayVectorsTest {
                 ),
             ),
         )
+        // Bridge-Link 1.21: Kontakt des Einzelchats im Netz blockiert (block.v1), Entsperren geht dort nicht (no_unblock).
+        add(
+            payload(
+                "net-chat-blocked",
+                Payload.NetChat(
+                    chatId = "!tgdm:bridge.meshup.invalid",
+                    network = "telegram",
+                    kind = "dm",
+                    login = "tg-login-1",
+                    name = "Eva",
+                    dmWith = "@telegram_4711:bridge.meshup.invalid",
+                    caps = """{"no_unblock":true,"reply":2}""",
+                    blocked = true,
+                ),
+            ),
+        )
         add(payload("net-chat-gone", Payload.NetChatGone("!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid", "deleted")))
         add(payload("net-ghost", Payload.NetGhost("@whatsapp_lid-227100908883975:bridge.meshup.invalid", "whatsapp", "Dominic", identifiers = listOf("tel:+491701234567"))))
         val event = Payload.NetEvent(

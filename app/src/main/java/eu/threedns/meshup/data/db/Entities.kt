@@ -124,6 +124,11 @@ data class ConversationEntity(
      * (Payload.OwnChat.locked); verknüpfte Computer sehen solche Chats gar nicht.
      */
     @ColumnInfo(defaultValue = "0") val locked: Boolean = false,
+    /**
+     * Netz-Einzelchat: Kontakt im Netz blockiert (NetChat.blocked, Bridge-Link 1.21 block.v1) – statt der Eingabe steht dann
+     * „Du hast … blockiert“ (networks.NetBlock). Kommt mit jedem NetChat neu; die Antwort auf „block“ setzt es gleich.
+     */
+    @ColumnInfo(defaultValue = "0") val netBlocked: Boolean = false,
 )
 
 /**

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Kontakte in einem anderen Netz blockieren (Bridge-Link 1.21, block.v1) -->
+    <string name="net_block_text">Blockierte Kontakte können dich bei %1$s nicht mehr anrufen oder dir Nachrichten senden. Das gilt auch in der App von %1$s.</string>
+    <string name="net_block_report">Auch melden</string>
+    <string name="net_block_report_hint">Meldet den Kontakt an %1$s</string>
+    <string name="net_blocked_notice">Du hast %1$s blockiert. Tippe zum Freigeben.</string>
+    <string name="net_blocked_notice_fixed">Du hast %1$s blockiert. Freigeben geht nur in %2$s.</string>
+    <string name="net_blocked_notice_busy">%1$s wird freigegeben …</string>
+    <string name="net_block_busy">Läuft schon …</string>
+    <string name="net_block_failed">%1$s konnte nicht blockiert werden: %2$s</string>
+    <string name="net_unblock_failed">%1$s konnte nicht freigegeben werden: %2$s</string>
+    <string name="net_block_error_unsupported">Das geht bei %1$s in diesem Chat nicht</string>
+    <string name="net_block_error_not_allowed">Das erlaubt %1$s nicht</string>
+    <string name="net_block_error_not_found">Diesen Chat gibt es bei %1$s nicht mehr</string>
+    <!-- Personen in einem anderen Netz suchen (Bridge-Link 1.21, search.v1) -->
+    <string name="net_search_more">Weitere Treffer in %1$s</string>
+    <string name="net_search_loading">Suche in %1$s …</string>
+    <string name="net_search_none">Keine weiteren Treffer in %1$s</string>
+    <string name="net_search_hint">Suche nach einem Namen, um Personen in %1$s zu finden.</string>
+    <string name="net_search_short">Für die Suche in %1$s mindestens 2 Zeichen eingeben.</string>
+    <string name="net_search_bot">Bot</string>
+</resources>
