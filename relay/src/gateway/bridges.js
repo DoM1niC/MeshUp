@@ -69,15 +69,18 @@ const COMMAND_FEATURES = {
   block: 'block.v1',
   // Seit Bridge-Link 1.21: Nutzer im Netz suchen ({network, login?, query} → {results[]}).
   search_users: 'search.v1',
+  // Seit Bridge-Link 1.21: Ergebnis einer Umfrage, deren Stimmen das Netz nicht einzeln liefert ({chatId, eventId}).
+  poll_results: 'pollresults.v1',
 };
 
 /**
  * Befehle, deren Antwort länger dauern darf als REQUEST_TIMEOUT_MS (30 s): Die Bridge wartet dafür auf das Netz und
- * antwortet verzögert (Zuordnung über re), höchstens nach 60 s (Bridge-Link 1.21, block.v1 und search.v1).
+ * antwortet verzögert (Zuordnung über re), höchstens nach 60 s (Bridge-Link 1.21, block.v1, search.v1 und pollresults.v1).
  */
 const COMMAND_TIMEOUTS = {
   block: 60000,
   search_users: 60000,
+  poll_results: 60000,
 };
 
 /** Feature, das die Bridge für diese Anfrage angekündigt haben muss (null = keins). */

@@ -65,6 +65,10 @@ const MINOR = 21;
  * net.chat blocked an Einzelchats; ob ein Netz es kann, sagen networks[].caps.block bzw. blockSpam) und search.v1 seit 1.21
  * (Nutzer im Netz suchen: net.cmd search_users {network, login?, query} → {results[]} wie bei contacts; Netze mit
  * networks[].caps.search). Beide Befehle dürfen bis 60 s dauern (bridges.js, COMMAND_TIMEOUTS).
+ * Bridge-Link 1.21: pollresults.v1 (Ergebnisse von Umfragen, deren Stimmen das Netz nicht einzeln liefert – Telegram:
+ * net.cmd poll_results, das Gateway ergänzt je Antwort den Index der Option; gateway.js, translate.pollResults) und
+ * viewonce.v1 (Einmal-Ansicht auch bei Signal und Telegram: NetContent.viewOnce samt viewLimit → Payload.Message.viewOnce,
+ * net.read mit opened aus MeshUp nur an eine Bridge, die es nennt, net.receipt mit opened als net-rr; gateway.js, translate.js).
  */
 const FEATURES = [
   'media.v1', 'backfill.v1', 'login.v1', 'cmd.v1', 'story.style', 'media.request', 'ghost.info', 'cmd.chat', 'status.v1', 'rich.v1', 'presence.v1',
@@ -72,6 +76,8 @@ const FEATURES = [
   'mentions.v1', 'member.v1', 'call.v2', 'sticker.v1', 'thread.v1', 'tenant.v1', 'emoji.v1', 'played.v1',
   // Bridge-Link 1.21: Blockieren und Nutzersuche im Netz.
   'block.v1', 'search.v1',
+  // Bridge-Link 1.21: Umfrageergebnisse und Einmal-Ansicht.
+  'pollresults.v1', 'viewonce.v1',
 ];
 /** Features nur zwischen Gateway und Bridge – nicht im NetHello an die Geräte. */
 const LINK_ONLY = new Set(['tenant.v1']);

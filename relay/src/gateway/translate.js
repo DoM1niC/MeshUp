@@ -665,6 +665,9 @@ function contentToPayload(ev, prepared = null, opts = {}) {
   const c = ev.inner || { type: 'unsupported' };
   switch (c.type) {
     case 'msg': {
+      // Einmal-Ansicht (viewonce.v1): das Medium in viewOnce wie in MeshUp-Chats – siehe viewOncePayload.
+      const once = c.viewOnce ? viewOncePayload(ev, c, prepared, opts) : null;
+      if (once) return { inner: once, notice: null };
       // Standort, Umfrage und Karten tragen ihre Daten in eigenen Feldern; der Text bleibt dann, was er ist (bei Karten
       // die lesbare Fassung für Apps ohne Karten). Sonst stünde der Standort als Text da, und die App zeigte eine Textblase.
       const own = !!(c.location || c.poll || c.vcard || c.ics);
@@ -1148,6 +1151,92 @@ function netLoginStep(l) {
   };
 }
 
+// ------------------------------------------------------------------ Bridge-Link 1.21: Einmal-Ansicht und Umfrageergebnisse
+
+/**
+ * Hinweis für ältere Apps, die „Einmal ansehen“ in Netz-Chats nicht kennen (steht dort als Text, wie vo_fallback_* der App
+ * bei MeshUp-Kontakten) – sie bekommen das Medium nie zu sehen.
+ */
+const VIEW_ONCE_FALLBACK = {
+  photo: '📷 Foto zum einmaligen Ansehen – zum Öffnen MeshUp aktualisieren.',
+  video: '🎬 Video zum einmaligen Ansehen – zum Öffnen MeshUp aktualisieren.',
+  voice: '🎤 Sprachnachricht zum einmaligen Anhören – zum Öffnen MeshUp aktualisieren.',
+};
+/** viewLimit: höchstens so oft bzw. so lange (sonst unbrauchbar und weggelassen). */
+const VIEW_LIMIT_MAX_COUNT = 1000;
+const VIEW_LIMIT_MAX_MS = 7 * 24 * 3600 * 1000;
+
+/** NetContent.viewLimit {count?, timeMs?} → Felder von ViewOnceMedia (limitCount, limitMs); Unbrauchbares fällt weg. */
+function viewLimitInfo(l) {
+  if (!l || typeof l !== 'object') return {};
+  const out = {};
+  const count = Number(l.count);
+  if (Number.isInteger(count) && count >= 1 && count <= VIEW_LIMIT_MAX_COUNT) out.limitCount = count;
+  const ms = Number(l.timeMs);
+  if (Number.isInteger(ms) && ms >= 1 && ms <= VIEW_LIMIT_MAX_MS) out.limitMs = ms;
+  return out;
+}
+
+/**
+ * Einmal-Ansicht aus dem Netz (NetContent.viewOnce – WhatsApp, seit Bridge-Link 1.21 viewonce.v1 auch Signal und Telegram)
+ * → Payload.Message mit dem vorbereiteten Medium in viewOnce (ViewOnceMedia), wie die App sie von MeshUp-Kontakten kennt:
+ * im Text nur der Hinweis für ältere Apps, ohne Bildunterschrift (die Bridge schickt keinen englischen Hinweistext mehr),
+ * Vorschaubild, Linkvorschau, Album, Sticker und Erwähnungen. Ein großes Foto kommt als Datei-Angebot mit image/…; Videos
+ * immer so; Sprachnachrichten inline bzw. als Angebot mit audioDurationMs. viewLimit (wie oft bzw. wie lange nach dem
+ * Öffnen) geht als limitCount/limitMs mit – nur zur Anzeige. null, wenn kein Medium vorbereitet ist (dann bleibt die
+ * Beschreibung „📷 Bild (einmal ansehen)“) oder es ein Sticker ist.
+ */
+function viewOncePayload(ev, c, prepared, opts = {}) {
+  if (!prepared || isSticker(c) || c.poll || c.location) return null;
+  const { image, imageWidth, imageHeight, audio, audioDurationMs, file } = prepared;
+  let media;
+  let kind;
+  if (image) {
+    media = { image, width: imageWidth || 0, height: imageHeight || 0 };
+    kind = 'photo';
+  } else if (audio) {
+    media = { audio, audioDurationMs: audioDurationMs || 0 };
+    kind = 'voice';
+  } else if (file) {
+    // Kein Vorschaubild: Es bliebe bei den Geräten als dauerhafte Vorschau stehen.
+    media = { file: { ...file, thumbnail: null }, ...(audioDurationMs ? { audioDurationMs } : {}) };
+    kind = /^image\//i.test(String(file.mime || '')) ? 'photo' : c.media?.kind === 'audio' ? 'voice' : 'video';
+  } else {
+    return null;
+  }
+  const msg = { $type: 'msg', id: ev.eventId, sentAt: ev.at, text: VIEW_ONCE_FALLBACK[kind], viewOnce: { ...media, ...viewLimitInfo(c.viewLimit) } };
+  if (c.replyTo) msg.replyTo = c.replyTo;
+  if (opts.thread) threadFields(msg, c);
+  if (c.expiresInMs) msg.expiresInMs = c.expiresInMs;
+  return msg;
+}
+
+/** Antworten eines Umfrageergebnisses höchstens (Telegram: 12). */
+const POLL_RESULTS_MAX = 32;
+
+const voterCount = (n) => {
+  const v = Number(n);
+  return Number.isFinite(v) && v > 0 ? Math.min(Math.floor(v), Number.MAX_SAFE_INTEGER) : 0;
+};
+
+/**
+ * Ergebnis von net.cmd poll_results (pollresults.v1) für die Geräte: {closed, totalVoters, answers [{id, index, voters,
+ * chosen}]}. id ist die Options-ID des Netzes (wie NetContent.poll.options[].id), index die Stelle der Antwort in
+ * Payload.Message.poll.options – über die gemerkten Options-IDs der Umfrage (ids, Gateway.pollIds); unbekannt -1, dann ordnet
+ * die App nach der Reihenfolge. Unbrauchbare Einträge fallen weg, Zahlen sind ganz und nie negativ.
+ */
+function pollResults(data, ids = null) {
+  const src = data && typeof data === 'object' ? data : {};
+  const answers = (Array.isArray(src.answers) ? src.answers : [])
+    .filter((a) => a && typeof a === 'object' && (typeof a.id === 'string' || typeof a.id === 'number'))
+    .slice(0, POLL_RESULTS_MAX)
+    .map((a) => {
+      const id = String(a.id);
+      return { id, index: Array.isArray(ids) ? ids.indexOf(id) : -1, voters: voterCount(a.voters), chosen: a.chosen === true };
+    });
+  return { closed: src.closed === true, totalVoters: voterCount(src.totalVoters), answers };
+}
+
 module.exports = {
   netPresence,
   isSticker,
@@ -1171,6 +1260,9 @@ module.exports = {
   describeContent,
   describeMedia,
   messageText,
+  viewOncePayload,
+  viewLimitInfo,
+  VIEW_ONCE_FALLBACK,
   cardText,
   vcardNames,
   icsSummary,
@@ -1187,6 +1279,7 @@ module.exports = {
   callText,
   POLL_MAX_OPTIONS,
   POLL_MAX_OPTION,
+  pollResults,
   contentToPayload,
   payloadToContent,
   hasMedia,

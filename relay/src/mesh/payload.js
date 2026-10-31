@@ -65,6 +65,9 @@ const CLASSES = {
     f('audio', 'media', null),
     f('audioDurationMs', 'int', 0),
     f('file', 'FileOffer', null),
+    // Netz-Chats (viewonce.v1): wie oft bzw. wie lange nach dem Öffnen laut Netz (NetContent.viewLimit) – nur zur Anzeige.
+    f('limitCount', 'int', 0),
+    f('limitMs', 'long', 0),
   ],
   LocationRequestInfo: [f('until', 'long')],
   // Sticker (Payload.Message.sticker, StickerInfo in Payload.kt): das Medium reist wie ein Foto (image) bzw. als
@@ -356,7 +359,8 @@ const PAYLOADS = {
     f('infoAt', 'long', 0),
   ],
   'net-ev': null, // = CLASSES.NetEvent, unten
-  'net-rr': [f('chatId', 'string'), f('reader', 'string'), f('upTo', 'string'), f('at', 'long', 0), f('delivered', 'bool', false), f('played', 'bool', false)],
+  // opened (viewonce.v1, Bridge-Link 1.21): genau die Einmal-Ansicht upTo wurde geöffnet.
+  'net-rr': [f('chatId', 'string'), f('reader', 'string'), f('upTo', 'string'), f('at', 'long', 0), f('delivered', 'bool', false), f('played', 'bool', false), f('opened', 'bool', false)],
   'net-ack': [
     f('chatId', 'string'),
     f('ok', 'bool'),
@@ -369,7 +373,8 @@ const PAYLOADS = {
   'net-bf': [f('chatId', 'string'), f('events', 'list:NetEvent', []), f('forward', 'bool', false), f('more', 'bool', false)],
   'net-send': [f('chatId', 'string'), f('txn', 'string'), f('inner', 'bytes'), f('login', 'string', null)],
   // mirrorOnly (Merkmal readmirror.v1 des Gateways): nur an die anderen eigenen Geräte, keine Lesebestätigung ins Netz.
-  'net-read': [f('chatId', 'string'), f('eventId', 'string'), f('at', 'long', 0), f('mirrorOnly', 'bool', false), f('played', 'bool', false)],
+  // opened (viewonce.v1): genau die Einmal-Ansicht eventId wurde geöffnet.
+  'net-read': [f('chatId', 'string'), f('eventId', 'string'), f('at', 'long', 0), f('mirrorOnly', 'bool', false), f('played', 'bool', false), f('opened', 'bool', false)],
   'net-cmd': [f('id', 'string'), f('cmd', 'string'), f('args', 'string', null)],
   'net-result': [f('id', 'string'), f('ok', 'bool'), f('error', 'NetError', null), f('data', 'string', null)],
   'net-sync': [f('active', 'bool'), f('chats', 'int', 0), f('chatsDone', 'int', 0), f('messages', 'long', 0), f('at', 'long', 0)],

@@ -1210,11 +1210,13 @@ class Gateway {
         const at = p.at || this.now();
         // Ohne Lesebestätigungen (mirrorOnly, readmirror.v1): nur die anderen eigenen Geräte erfahren es, das Netz nicht.
         // played (played.v1): genau diese Sprachnachricht abgespielt – nur an eine Bridge, die es nennt (eine ältere nähme es
-        // als „gelesen bis …“; Netze ohne „abgespielt“ erfahren es gar nicht).
-        if (!p.mirrorOnly && (!p.played || this.bridges.forChat(p.chatId)?.has('played.v1'))) {
-          this.bridgeRequest('net.read', { chatId: p.chatId, eventId: p.eventId, at, ...(p.played ? { played: true } : {}) });
+        // als „gelesen bis …“; Netze ohne „abgespielt“ erfahren es gar nicht). opened (viewonce.v1, Bridge-Link 1.21): genau
+        // diese Einmal-Ansicht geöffnet – ebenso nur an eine Bridge, die viewonce.v1 nennt.
+        const exact = p.opened ? 'viewonce.v1' : p.played ? 'played.v1' : null;
+        if (!p.mirrorOnly && (!exact || this.bridges.forChat(p.chatId)?.has(exact))) {
+          this.bridgeRequest('net.read', { chatId: p.chatId, eventId: p.eventId, at, ...(p.played ? { played: true } : {}), ...(p.opened ? { opened: true } : {}) });
         }
-        this.mirrorRead(sender, p.chatId, p.eventId, at, !!p.played);
+        this.mirrorRead(sender, p.chatId, p.eventId, at, !!p.played, !!p.opened);
         return 'ack';
       }
       case 'net-login-start':
@@ -1241,6 +1243,8 @@ class Gateway {
         if (p.cmd === 'avatar') this.cmdAvatar(sender, p.id, args);
         else if (p.cmd === 'media_request') this.cmdMediaRequest(sender, p.id, args);
         else if (p.cmd === 'contacts' && this.bridges.multi && !args.network && !args.login) this.cmdContacts(sender, p.id, args);
+        // Umfrageergebnisse (pollresults.v1): je Antwort dazu der Index der Option, wie die App sie kennt (gemerkte IDs).
+        else if (p.cmd === 'poll_results') this.bridgeRequest('net.cmd', { cmd: p.cmd, args }, sender, p.id, (data) => translate.pollResults(data, this.pollIds(args.eventId)));
         else this.bridgeRequest('net.cmd', { cmd: p.cmd, args }, sender, p.id);
         return 'ack';
       }
@@ -1253,9 +1257,9 @@ class Gateway {
    * Anfrage an die zuständige Bridge (bridges.route: nach Chat, Login, Login-Vorgang, Ghost bzw. Netz); mit replyId
    * bekommt das Gerät das Ergebnis als NetResult. Einen unbekannten Login-Vorgang (etwa nach einem Neustart des Gateways)
    * versucht es bei jeder verbundenen Bridge. Schläft die Bridge (Mandanten), weckt nur net.login.start sie (wakeBridge);
-   * alles andere bekommt not_logged_in (requestVia → check).
+   * alles andere bekommt not_logged_in (requestVia → check). shape: formt result.data für das Gerät um (etwa poll_results).
    */
-  bridgeRequest(t, body, device = null, replyId = null) {
+  bridgeRequest(t, body, device = null, replyId = null, shape = null) {
     const reply = (ok, data, error) => {
       if (!device || !replyId) return;
       this.deliver({ forNet: { $type: 'net-result', id: replyId, ok, data: data == null ? null : JSON.stringify(data), error: translate.netError(error) }, forCompat: null, only: [device] });
@@ -1268,7 +1272,7 @@ class Gateway {
     else run = Promise.reject(new LinkError(this.bridges.noRoute(t, body)));
     return run.then(
       (data) => {
-        reply(true, data, null);
+        reply(true, shape ? shape(data) : data, null);
         return data;
       },
       (err) => {
@@ -1287,7 +1291,7 @@ class Gateway {
   async requestVia(conn, t, body = {}, opts = undefined) {
     const problem = conn.check(requiredFeature(t, body));
     if (problem) throw new LinkError(problem);
-    // Befehle, auf die die Bridge länger warten darf (block, search_users: 60 s, bridges.js).
+    // Befehle, auf die die Bridge länger warten darf (block, search_users, poll_results: 60 s, bridges.js).
     const timeoutMs = opts ? null : requestTimeout(t, body);
     const data = await conn.link.request(t, stripUndefined(this.bridges.mapOut(conn, body)), timeoutMs ? { timeoutMs } : opts);
     return this.bridges.mapResult(conn, t, data);
@@ -1660,12 +1664,13 @@ class Gateway {
    * Besitzer; der kann je Bridge anders heißen). Weckt, wenn in dem Chat seit dem letzten Spiegeln ein Ereignis geweckt hat:
    * Sonst bliebe die Benachrichtigung auf einem schlafenden Handy stehen, bis die nächste Nachricht es weckt.
    */
-  mirrorRead(sender, chatId, eventId, at, played = false) {
+  mirrorRead(sender, chatId, eventId, at, played = false, opened = false) {
     const others = this.owner.devices().filter((d) => d !== sender);
     if (!others.length) return;
-    // Abgespielt (played.v1) räumt keine Benachrichtigung weg – dafür kam vorher schon das „gelesen“.
-    const wake = !played && this.wokeChats.delete(chatId);
-    this.deliver({ forNet: { $type: 'net-rr', chatId, reader: 'self', upTo: eventId, at, ...(played ? { played: true } : {}) }, forCompat: null, only: others, wake, kind: 'net' });
+    // Abgespielt (played.v1) bzw. geöffnet (viewonce.v1) räumt keine Benachrichtigung weg – dafür kam vorher schon das „gelesen“.
+    const wake = !played && !opened && this.wokeChats.delete(chatId);
+    const exact = { ...(played ? { played: true } : {}), ...(opened ? { opened: true } : {}) };
+    this.deliver({ forNet: { $type: 'net-rr', chatId, reader: 'self', upTo: eventId, at, ...exact }, forCompat: null, only: others, wake, kind: 'net' });
   }
 
   // ---------------------------------------------------------------- Bridge-Link
@@ -1895,17 +1900,20 @@ class Gateway {
         // Ohne Zeit der Bridge gilt, wann sie sich meldete – die Geräte bekommen es vielleicht erst viel später. Im Netz selbst
         // gelesen (der Besitzer, etwa am WhatsApp-Handy): als „self“ und weckend wie ein gespiegeltes „gelesen“ ([mirrorRead]).
         // played (played.v1): genau diese Sprachnachricht abgespielt – weckt nicht; ältere Apps nehmen es als „gelesen bis …“.
+        // opened (viewonce.v1, Bridge-Link 1.21): genau diese Einmal-Ansicht geöffnet (vom Besitzer: am Handy im Netz) – ebenso.
         const played = !!b.played && !b.delivered;
+        const opened = !!b.opened && !b.delivered;
         const own = !b.delivered && b.reader === this.ownerIdFor(b.chatId);
-        const wake = own && !played && this.wokeChats.delete(b.chatId);
+        const wake = own && !played && !opened && this.wokeChats.delete(b.chatId);
         const reader = own ? 'self' : b.reader;
+        const exact = { ...(played ? { played: true } : {}), ...(opened ? { opened: true } : {}) };
         this.deliver({
-          forNet: { $type: 'net-rr', chatId: b.chatId, reader, upTo: b.upTo, at: b.at || Date.now(), delivered: !!b.delivered, ...(played ? { played: true } : {}) },
+          forNet: { $type: 'net-rr', chatId: b.chatId, reader, upTo: b.upTo, at: b.at || Date.now(), delivered: !!b.delivered, ...exact },
           forCompat: null,
           wake,
           kind: 'net',
         });
-        if (!played) this.compat.onReceipt(b);
+        if (!played && !opened) this.compat.onReceipt(b);
         break;
       }
       case 'net.ack': {
@@ -1917,6 +1925,9 @@ class Gateway {
         });
         this.trace.acked(b.txn, ids);
         this.compat.onAck(b);
+        // Eigene Umfrage: Options-IDs („1“…„n“) auch unter der Ereignis-ID – für Stimmen und poll_results (pollresults.v1),
+        // falls das Echo die Umfrage nicht mitbringt.
+        if (b.ok && b.txn && b.eventId && !this.pollIds(b.eventId) && this.pollIds(b.txn)) this.rememberPoll(b.eventId, { options: this.pollIds(b.txn).map((id) => ({ id })) });
         break;
       }
       case 'net.backfill':
