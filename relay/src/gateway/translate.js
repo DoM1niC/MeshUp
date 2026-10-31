@@ -1016,6 +1016,8 @@ function netChat(c) {
       : null,
     // Seit Bridge-Link 1.14: Zahl aller Mitglieder (große Gruppen kommen mit gekürzter Liste); 0 = keine Angabe.
     memberCount: memberCount(c.memberCount),
+    // Seit Bridge-Link 1.21 (block.v1): Kontakt des Einzelchats im Netz blockiert; fehlt = nicht blockiert bzw. unbekannt.
+    blocked: c.blocked === true,
   };
 }
 

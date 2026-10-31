@@ -338,6 +338,8 @@ const PAYLOADS = {
     f('userLocal', 'NetUserLocal', null),
     // Seit Bridge-Link 1.14: Zahl aller Mitglieder, wenn members gekürzt ist (0 = keine Angabe).
     f('memberCount', 'int', 0),
+    // Seit Bridge-Link 1.21 (block.v1): Kontakt des Einzelchats im Netz blockiert.
+    f('blocked', 'bool', false),
   ],
   'net-chat-gone': [f('chatId', 'string'), f('reason', 'string', null)],
   'net-ghost': [

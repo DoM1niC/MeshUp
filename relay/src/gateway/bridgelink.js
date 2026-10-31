@@ -35,7 +35,7 @@ const { ByteQueue } = require('./bytequeue');
 
 const MAGIC = Buffer.from([0x4d, 0x53, 0x48, 0x42, 0x01]); // „MSHB“ 1
 const PROTO = 1;
-const MINOR = 19;
+const MINOR = 21;
 /**
  * media.request, ghost.info, cmd.chat seit 1.1 (P5: Medien nachfordern, Kontakt-Info, Chat-Befehle); story.style und
  * status.v1 seit 1.2 (P6: Status in beide Richtungen, Gestaltung von Text-Status); rich.v1 seit 1.3 (P7: Standort,
@@ -61,11 +61,17 @@ const MINOR = 19;
  * setzt sie in Payload.Message.emojis bzw. Payload.Reaction.emojiImage). played.v1 seit 1.20 („abgespielt“ bei Sprachnachrichten
  * wie das blaue Mikrofon bei WhatsApp: net.receipt mit played und upTo = genau diese Nachricht; net.read mit played aus
  * MeshUp – nur an eine Bridge, die es nennt; gateway.js).
+ * block.v1 seit 1.21 (Kontakte im Netz blockieren: net.cmd block {chatId, block, reportSpam?} → {chatId, blocked}, Stand als
+ * net.chat blocked an Einzelchats; ob ein Netz es kann, sagen networks[].caps.block bzw. blockSpam) und search.v1 seit 1.21
+ * (Nutzer im Netz suchen: net.cmd search_users {network, login?, query} → {results[]} wie bei contacts; Netze mit
+ * networks[].caps.search). Beide Befehle dürfen bis 60 s dauern (bridges.js, COMMAND_TIMEOUTS).
  */
 const FEATURES = [
   'media.v1', 'backfill.v1', 'login.v1', 'cmd.v1', 'story.style', 'media.request', 'ghost.info', 'cmd.chat', 'status.v1', 'rich.v1', 'presence.v1',
   'status.own', 'favorites.v1', 'preview.v1', 'album.v1', 'call.v1', 'statuspreview.v1', 'cookielogin.v1', 'videonote.v1',
   'mentions.v1', 'member.v1', 'call.v2', 'sticker.v1', 'thread.v1', 'tenant.v1', 'emoji.v1', 'played.v1',
+  // Bridge-Link 1.21: Blockieren und Nutzersuche im Netz.
+  'block.v1', 'search.v1',
 ];
 /** Features nur zwischen Gateway und Bridge – nicht im NetHello an die Geräte. */
 const LINK_ONLY = new Set(['tenant.v1']);

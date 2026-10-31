@@ -621,8 +621,8 @@ Weitere Schalter im Kopf von `src/gateway/main.js` (auch als `MESHUP_GATEWAY_<NA
   `status.calls`. `NetCall.here` (in MeshUp geführt) reicht es durch. Schalter `--call-socket auto|off|<pfad>` je Bridge
   (Standard `auto`: Pfad aus dem hello).
 - **Befehle** (`NetCommand`, an die Bridge durchgereicht): `contacts`, `resolve_identifier`, `create_dm`,
-  `backfill`, `ghost_info`, `mute`, `pin`, `archive`, `mark_unread`, `status_chat`; selbst beantwortet: `avatar`,
-  `media_request`.
+  `backfill`, `ghost_info`, `mute`, `pin`, `archive`, `mark_unread`, `status_chat`, `block`, `search_users`; selbst
+  beantwortet: `avatar`, `media_request`.
 - Schalter: `--media-max <MiB>` (Standard 2048), `--media-ttl <Tage>` (Standard 14; danach wird ein Medium bei
   Bedarf erneut von der Bridge geholt).
 - **Cookie-Login (Bridge-Link 1.11, `cookielogin.v1`):** Das Gateway nennt `cookielogin.v1` im hello und reicht die
@@ -635,6 +635,15 @@ Weitere Schalter im Kopf von `src/gateway/main.js` (auch als `MESHUP_GATEWAY_<NA
   unverändert an die Bridge des Chats; die Antwort ist `{chatId}`, der neue Stand kommt als `NetChat` (Gebannte mit
   `membership: ban`). Was das Netz erlaubt, steht in `caps.member_actions`. Eine Bridge ohne `member.v1` bekommt den
   Befehl nicht – das Gateway antwortet selbst mit `unsupported`.
+- **Blockieren (Bridge-Link 1.21, `block.v1`):** `NetCommand block` mit `args {chatId, block, reportSpam?}` (`chatId` =
+  Einzelchat) geht unverändert an die Bridge des Chats, die Antwort `{chatId, blocked}` zurück; der neue Stand kommt als
+  `NetChat.blocked` (aus `net.chat` `blocked: true`, fehlt = false – ohne das Feld sind die Bytes wie vorher). Ob ein Netz es
+  kann, steht in `networks[].caps.block` bzw. `blockSpam` („Auch melden“), `no_unblock` in den Chat-Fähigkeiten. Frist 60 s.
+- **Nutzersuche (Bridge-Link 1.21, `search.v1`):** `NetCommand search_users` mit `args {network, login?, query}` geht an die
+  Bridge des Netzes, die Antwort `{results: [{ghostId, remoteId, name, identifiers, avatar?, isBot?, chatId?}]}` (höchstens
+  50, wie `contacts`) zurück; `chatId` eines schon bestehenden Einzelchats übersetzt das Gateway wie jede Chat-ID. Netze mit
+  `networks[].caps.search`. Frist 60 s. Ohne `block.v1` bzw. `search.v1` bei der Bridge antwortet das Gateway selbst mit
+  `unsupported`.
 - Die App-Seite (Verbundene Netze, Login-Renderer, Netz-Chats, Weiche für `x:`-IDs) beschreibt
   [docs/netze.md](../docs/netze.md).
 

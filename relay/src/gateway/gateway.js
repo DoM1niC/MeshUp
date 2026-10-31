@@ -59,7 +59,7 @@ const { Owner, FEATURE_DEVICE_LISTS, FEATURE_MULTI_DEVICE, FEATURE_DEVICE_SYNC }
 const { Pairing, secretFromText, links } = require('./pairing');
 const { BridgeLink, LinkError, FEATURES: LINK_FEATURES, LINK_ONLY } = require('./bridgelink');
 const { NetCallSwitch } = require('./calls');
-const { Bridges, bridgeConfigs, requiredFeature } = require('./bridges');
+const { Bridges, bridgeConfigs, requiredFeature, requestTimeout } = require('./bridges');
 const { Peers } = require('./peers');
 const { Waker } = require('./waker');
 const { GatewayState, SeenStore, SentMediaStore, loadIdentity, ensureDir } = require('./store');
@@ -1287,7 +1287,9 @@ class Gateway {
   async requestVia(conn, t, body = {}, opts = undefined) {
     const problem = conn.check(requiredFeature(t, body));
     if (problem) throw new LinkError(problem);
-    const data = await conn.link.request(t, stripUndefined(this.bridges.mapOut(conn, body)), opts);
+    // Befehle, auf die die Bridge länger warten darf (block, search_users: 60 s, bridges.js).
+    const timeoutMs = opts ? null : requestTimeout(t, body);
+    const data = await conn.link.request(t, stripUndefined(this.bridges.mapOut(conn, body)), timeoutMs ? { timeoutMs } : opts);
     return this.bridges.mapResult(conn, t, data);
   }
 

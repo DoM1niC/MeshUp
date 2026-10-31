@@ -65,12 +65,30 @@ const COMMAND_FEATURES = {
   favorite: 'favorites.v1',
   // Seit Bridge-Link 1.14: Mitglieder entfernen, bannen, entbannen, einladen ({chatId, member, action, reason?}).
   member: 'member.v1',
+  // Seit Bridge-Link 1.21: Kontakt eines Einzelchats blockieren bzw. entsperren ({chatId, block, reportSpam?}).
+  block: 'block.v1',
+  // Seit Bridge-Link 1.21: Nutzer im Netz suchen ({network, login?, query} → {results[]}).
+  search_users: 'search.v1',
+};
+
+/**
+ * Befehle, deren Antwort länger dauern darf als REQUEST_TIMEOUT_MS (30 s): Die Bridge wartet dafür auf das Netz und
+ * antwortet verzögert (Zuordnung über re), höchstens nach 60 s (Bridge-Link 1.21, block.v1 und search.v1).
+ */
+const COMMAND_TIMEOUTS = {
+  block: 60000,
+  search_users: 60000,
 };
 
 /** Feature, das die Bridge für diese Anfrage angekündigt haben muss (null = keins). */
 function requiredFeature(t, body = {}) {
   if (t === 'net.cmd') return COMMAND_FEATURES[body?.cmd] || null;
   return REQUEST_FEATURES[t] || null;
+}
+
+/** Frist für diese Anfrage in ms, wenn sie von der üblichen abweicht (COMMAND_TIMEOUTS); sonst null. */
+function requestTimeout(t, body = {}) {
+  return (t === 'net.cmd' && COMMAND_TIMEOUTS[body?.cmd]) || null;
 }
 
 /**
@@ -510,10 +528,16 @@ class Bridges {
     return out;
   }
 
-  /** Ergebnis einer Anfrage: Chat-ID auf die des Gateways, Login-Vorgang merken. */
+  /**
+   * Ergebnis einer Anfrage: Chat-ID auf die des Gateways, Login-Vorgang merken. Treffer der Nutzersuche (search.v1,
+   * results[].chatId = schon bestehender Einzelchat) ebenso.
+   */
   mapResult(conn, t, data) {
     if (!data || typeof data !== 'object') return data;
     if (typeof data.chatId === 'string') data.chatId = this.inChat(conn, data.chatId);
+    if (Array.isArray(data.results)) {
+      for (const r of data.results) if (r && typeof r === 'object' && typeof r.chatId === 'string') r.chatId = this.inChat(conn, r.chatId);
+    }
     if (t === 'net.login.start' && data.process != null) this.noteProcess(conn, data.process);
     return data;
   }
@@ -531,4 +555,4 @@ class Bridges {
   }
 }
 
-module.exports = { Bridges, BridgeConn, bridgeConfigs, migrate, legacyTarget, aliasId, requiredFeature, DEFAULT_SOCKET, NAME };
+module.exports = { Bridges, BridgeConn, bridgeConfigs, migrate, legacyTarget, aliasId, requiredFeature, requestTimeout, DEFAULT_SOCKET, NAME };
