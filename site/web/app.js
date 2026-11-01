@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+f2440ede – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+2fb0b71a – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -5955,7 +5955,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+f2440ede" : "dev";
+  var VERSION = true ? "0.1.0+2fb0b71a" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -12167,9 +12167,10 @@ async function openMention(id, name = '', anchor = null) {
  * (das Handy entscheidet); ab Stufe 31 wartet eine MeshUp-Gruppe auf sie, weil ein Mitglied ohne gespeicherten Kontakt
  * erst die Karte mit „Kontaktanfrage senden“ bekommt. Ist die Liste da (Vorschläge nach „@“), bleiben ich und anonyme
  * Mitglieder gleich ohne; Ausgetretene einer MeshUp-Gruppe auch. In Netz-Gruppen fehlen Absender oft in der gekürzten Liste
- * großer Gruppen – dort öffnet der Klick trotzdem.
+ * großer Gruppen – dort öffnet der Klick trotzdem. known = {name, avatarId}, wenn die Person nicht der Absender von messageId
+ * ist (Leser unter einer Nachricht, readmarks.js).
  */
-async function openSenderInfo(key, messageId, anchor = null) {
+async function openSenderInfo(key, messageId, anchor = null, known = null) {
   const chat = S.open;
   if (!chat || !key) return;
   const people = waitsForRequest(chat) ? await loadMentionPeople(chat) : mentionPeopleNow(chat);
@@ -12180,7 +12181,7 @@ async function openSenderInfo(key, messageId, anchor = null) {
   if (!people) loadMentionPeople(chat);
   if (p?.request && canUse('contactRequest')) return contactRequestCard(chat, p, anchor);
   const m = msgById(messageId);
-  openMemberInfo(chat, { key, name: p?.name || m?.sender || '', avatarId: p?.avatarId ?? m?.senderAvatarId ?? null });
+  openMemberInfo(chat, { key, name: p?.name || known?.name || m?.sender || '', avatarId: p?.avatarId ?? known?.avatarId ?? m?.senderAvatarId ?? null });
 }
 
 /**
@@ -31803,7 +31804,7 @@ function readMarksRow(readers, m) {
   return h('div', { class: 'read-marks-row', 'data-time': m.time }, button);
 }
 
-/** „Gelesen von N Personen“: alle Leser mit Bild, Name und Zeitpunkt, zuletzt gelesen zuerst – über den Bildern. */
+/** „Gelesen von N Personen“: alle Leser mit Bild, Name und Zeitpunkt, zuletzt gelesen zuerst – über den Bildern; Klick = Info. */
 function openReadMarks(readers, anchor) {
   // Noch einmal auf dieselben Bilder: nur schließen (wie die Menüs, toggledShut).
   const open = document.querySelector('.read-marks-pop:not(.leaving)');
@@ -31817,7 +31818,22 @@ function openReadMarks(readers, anchor) {
     h(
       'div',
       { class: 'rm-list' },
-      readers.map((r) => h('div', { class: 'rm-item' }, avatar(r.avatarId, 32, r.name, r.key), h('div', { class: 'rm-body' }, h('div', { class: 'rm-name' }, r.name), h('div', { class: 'rm-time' }, infoTime(r.at))))),
+      // Ein Klick auf einen Leser öffnet seine Info – wie das Bild am Absender (openSenderInfo).
+      readers.map((r) =>
+        h(
+          'button',
+          {
+            class: 'rm-item',
+            type: 'button',
+            onclick: () => {
+              closeFloating();
+              openSenderInfo(r.key, null, null, { name: r.name, avatarId: r.avatarId });
+            },
+          },
+          avatar(r.avatarId, 32, r.name, r.key),
+          h('div', { class: 'rm-body' }, h('div', { class: 'rm-name' }, r.name), h('div', { class: 'rm-time' }, infoTime(r.at))),
+        ),
+      ),
     ),
   );
   pop.anchor = anchor;
