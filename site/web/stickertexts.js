@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+2fb0b71a – nachgeladen */
+/*! MeshUp im Browser 0.1.0+b6813701 – nachgeladen */
 
 // ---- src/renderer/stickertexts.js ----
 'use strict';
