@@ -6,4 +6,5 @@
         <item quantity="other">Gelesen von %d Personen</item>
     </plurals>
     <string name="read_marks_show">Leser anzeigen</string>
+    <string name="read_marks_open_info">Info anzeigen</string>
 </resources>

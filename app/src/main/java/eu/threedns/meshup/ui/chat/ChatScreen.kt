@@ -2316,7 +2316,17 @@ fun ChatScreen(
     }
     readMarksFor?.let { ids ->
         val faces = remember(ids, readFaces) { readFaces(ids) }
-        if (faces.isNotEmpty()) ReadMarksSheet(faces, onDismiss = { readMarksFor = null })
+        if (faces.isNotEmpty()) {
+            ReadMarksSheet(
+                faces,
+                // Leser angetippt: seine Info wie beim Bild am Absender.
+                onOpen = { key ->
+                    readMarksFor = null
+                    openMember(key)
+                },
+                onDismiss = { readMarksFor = null },
+            )
+        }
     }
     reactionsFor?.let { id ->
         val list = reactions[id].orEmpty()

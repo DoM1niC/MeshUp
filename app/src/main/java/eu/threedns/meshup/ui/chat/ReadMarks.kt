@@ -88,9 +88,9 @@ fun ReadMarksRow(faces: List<ReadMarkFace>, onClick: () -> Unit, modifier: Modif
     }
 }
 
-/** „Gelesen von N Personen“: alle Leser mit Bild und Zeitpunkt, zuletzt gelesen zuerst. */
+/** „Gelesen von N Personen“: alle Leser mit Bild und Zeitpunkt, zuletzt gelesen zuerst; Antippen öffnet die Info ([onOpen]). */
 @Composable
-fun ReadMarksSheet(faces: List<ReadMarkFace>, onDismiss: () -> Unit) {
+fun ReadMarksSheet(faces: List<ReadMarkFace>, onOpen: (String) -> Unit, onDismiss: () -> Unit) {
     val now = remember(faces) { System.currentTimeMillis() }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberSheetState()) {
         // Scrollbar: In großen Räumen sind es viele, im Querformat passen nur wenige Zeilen auf den Bildschirm.
@@ -104,6 +104,7 @@ fun ReadMarksSheet(faces: List<ReadMarkFace>, onDismiss: () -> Unit) {
                 Row(
                     Modifier
                         .fillMaxWidth()
+                        .clickable(onClickLabel = stringResource(R.string.read_marks_open_info)) { onOpen(f.key) }
                         .padding(horizontal = 20.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

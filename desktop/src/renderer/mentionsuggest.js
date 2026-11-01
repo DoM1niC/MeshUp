@@ -279,9 +279,10 @@ async function openMention(id, name = '', anchor = null) {
  * (das Handy entscheidet); ab Stufe 31 wartet eine MeshUp-Gruppe auf sie, weil ein Mitglied ohne gespeicherten Kontakt
  * erst die Karte mit „Kontaktanfrage senden“ bekommt. Ist die Liste da (Vorschläge nach „@“), bleiben ich und anonyme
  * Mitglieder gleich ohne; Ausgetretene einer MeshUp-Gruppe auch. In Netz-Gruppen fehlen Absender oft in der gekürzten Liste
- * großer Gruppen – dort öffnet der Klick trotzdem.
+ * großer Gruppen – dort öffnet der Klick trotzdem. known = {name, avatarId}, wenn die Person nicht der Absender von messageId
+ * ist (Leser unter einer Nachricht, readmarks.js).
  */
-async function openSenderInfo(key, messageId, anchor = null) {
+async function openSenderInfo(key, messageId, anchor = null, known = null) {
   const chat = S.open;
   if (!chat || !key) return;
   const people = waitsForRequest(chat) ? await loadMentionPeople(chat) : mentionPeopleNow(chat);
@@ -292,7 +293,7 @@ async function openSenderInfo(key, messageId, anchor = null) {
   if (!people) loadMentionPeople(chat);
   if (p?.request && canUse('contactRequest')) return contactRequestCard(chat, p, anchor);
   const m = msgById(messageId);
-  openMemberInfo(chat, { key, name: p?.name || m?.sender || '', avatarId: p?.avatarId ?? m?.senderAvatarId ?? null });
+  openMemberInfo(chat, { key, name: p?.name || known?.name || m?.sender || '', avatarId: p?.avatarId ?? known?.avatarId ?? m?.senderAvatarId ?? null });
 }
 
 /**

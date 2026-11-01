@@ -1105,6 +1105,12 @@ async function shoot(lang, { out, dir, themes, scenes, width, height, scale, por
         await waitFor('Gelesen von', () => page.eval("document.querySelectorAll('.read-marks-pop .rm-item').length === 7"), 3000);
         await sleep(300);
         await capture(name.replace('-readmarks-', '-readmarks-pop-'));
+        // Klick auf einen Leser: seine Info rechts (wie das Bild am Absender).
+        const first = await page.eval("document.querySelector('.read-marks-pop .rm-item .rm-name').textContent");
+        await page.eval("document.querySelector('.read-marks-pop .rm-item').click()");
+        await waitFor('Info zum Leser', () => page.eval(`S.panel === 'member' && S.member?.name === ${JSON.stringify(first)} && !document.querySelector('.read-marks-pop:not(.leaving)')`), 5000);
+        await settle();
+        await capture(name.replace('-readmarks-', '-readmarks-info-'));
         await page.eval('closeFloating()');
       });
       await shot('netpoll', theme, async (name) => {

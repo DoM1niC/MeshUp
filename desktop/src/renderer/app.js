@@ -3033,7 +3033,7 @@ function readMarksRow(readers, m) {
   return h('div', { class: 'read-marks-row', 'data-time': m.time }, button);
 }
 
-/** „Gelesen von N Personen“: alle Leser mit Bild, Name und Zeitpunkt, zuletzt gelesen zuerst – über den Bildern. */
+/** „Gelesen von N Personen“: alle Leser mit Bild, Name und Zeitpunkt, zuletzt gelesen zuerst – über den Bildern; Klick = Info. */
 function openReadMarks(readers, anchor) {
   // Noch einmal auf dieselben Bilder: nur schließen (wie die Menüs, toggledShut).
   const open = document.querySelector('.read-marks-pop:not(.leaving)');
@@ -3047,7 +3047,22 @@ function openReadMarks(readers, anchor) {
     h(
       'div',
       { class: 'rm-list' },
-      readers.map((r) => h('div', { class: 'rm-item' }, avatar(r.avatarId, 32, r.name, r.key), h('div', { class: 'rm-body' }, h('div', { class: 'rm-name' }, r.name), h('div', { class: 'rm-time' }, infoTime(r.at))))),
+      // Ein Klick auf einen Leser öffnet seine Info – wie das Bild am Absender (openSenderInfo).
+      readers.map((r) =>
+        h(
+          'button',
+          {
+            class: 'rm-item',
+            type: 'button',
+            onclick: () => {
+              closeFloating();
+              openSenderInfo(r.key, null, null, { name: r.name, avatarId: r.avatarId });
+            },
+          },
+          avatar(r.avatarId, 32, r.name, r.key),
+          h('div', { class: 'rm-body' }, h('div', { class: 'rm-name' }, r.name), h('div', { class: 'rm-time' }, infoTime(r.at))),
+        ),
+      ),
     ),
   );
   pop.anchor = anchor;

@@ -12513,7 +12513,22 @@ label.set-row {
   display: flex;
   align-items: center;
   gap: 12px;
+  width: 100%;
+  height: auto;
   padding: 6px 16px;
+  border-radius: 0;
+  font-size: inherit;
+  line-height: normal;
+  text-align: left;
+}
+
+.read-marks-pop .rm-item:hover {
+  background: var(--hover);
+}
+
+.read-marks-pop .rm-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 .read-marks-pop .rm-body {
