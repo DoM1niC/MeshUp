@@ -246,6 +246,21 @@ async function main() {
       return { ok: false, overlay: o ? o.className + ' ' + o.textContent.slice(0, 80) : null, imgs: [...document.querySelectorAll('img')].slice(-3).map((x) => x.src.slice(0, 30) + ' ' + x.naturalWidth) };
     })()`);
     check('Bild aus der Zwischenablage: Vorschau im Sendedialog', pasted.ok, JSON.stringify(pasted));
+    // Im offenen Sendedialog noch einmal Strg+V: weiteres Bild als zweiter Teil (wie „+“); Text landet in der Bildunterschrift.
+    const pastedMore = await page.eval(`(async () => {
+      const c = document.createElement('canvas'); c.width = 40; c.height = 40;
+      const g = c.getContext('2d'); g.fillStyle = '#3a3'; g.fillRect(0, 0, 40, 40);
+      const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+      const dt = new DataTransfer(); dt.items.add(new File([blob], 'image.png', { type: 'image/png' }));
+      const cap = document.querySelector('.send-dialog .sd-caption'); cap.focus();
+      cap.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+      for (let n = 0; n < 40 && document.querySelectorAll('.send-dialog .sd-thumb').length < 2; n++) await new Promise((r) => setTimeout(r, 100));
+      const thumbs = [...document.querySelectorAll('.send-dialog .sd-thumb')];
+      const text = new DataTransfer(); text.setData('text/plain', 'Hallo');
+      const notHandled = document.querySelector('.send-dialog .sd-caption').dispatchEvent(new ClipboardEvent('paste', { clipboardData: text, bubbles: true, cancelable: true }));
+      return { thumbs: thumbs.length, second: thumbs[1]?.classList.contains('on') || false, textPasteFree: notHandled, after: document.querySelectorAll('.send-dialog .sd-thumb').length };
+    })()`);
+    check('Sendedialog: Strg+V hängt ein weiteres Bild an (2 Teile, das neue gewählt), Text bleibt Text', pastedMore.thumbs === 2 && pastedMore.second && pastedMore.textPasteFree && pastedMore.after === 2, JSON.stringify(pastedMore));
     await page.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
     await waitFor('Sendedialog zu', () => page.eval(`!document.querySelector('.overlay:not(.leaving)')`), 3000);
     // Im Dateimanager kopierte Datei: nur file://-Adresse in der Zwischenablage – Hinweis statt still nichts.

@@ -3,7 +3,7 @@
    setSending, previewEl, attachment, MeshEmoticons, MeshImageFile, openEmojiPanel, insertIntoField, loadStories,
    storyPrivacyDialog, storyPrivacyLabel, QUALITIES, MAX_ATTACH, setToggle, MeshMentions, attachMentionSuggest,
    setFieldMentions, fieldMentions, mentionChatOf, placeNear, scheduleDialog, scheduledLabel, scheduledMediaLabel, threadParams, threadRootNow,
-   MeshStoryEditor */
+   MeshStoryEditor, fromFileList, copiedFilePaths */
 
 /*
  * Fotos, Videos und Dateien vor dem Senden – bzw. Fotos und Videos für einen Status – wie bei WhatsApp Web: oben die
@@ -136,6 +136,8 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
         render();
       });
     });
+  } else {
+    overlay.addEventListener('paste', (e) => pasteMore(e));
   }
 
   /** Bildunterschrift des gezeigten Teils abschließen (Emoticons am Ende ersetzen), bevor ein anderer Teil kommt. */
@@ -357,18 +359,59 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
     render();
   }
 
+  /** Status: nur Fotos und Videos; im Chat Dokumente nur zu Dokumenten (sind alle Teile Dokumente, kommen weitere so dazu). */
+  function docsOnly() {
+    return !status && items.every((it) => it.as === 'file');
+  }
+
+  /** Dateien als weitere Teile anhängen (höchstens MAX_ATTACH) und die letzte zeigen. */
+  function addFiles(files) {
+    const docs = docsOnly();
+    let added = 0;
+    for (const f of files.filter((x) => !status || /^(image|video)\//.test(x.mime))) {
+      if (items.length >= MAX_ATTACH) break;
+      items.push(attachment(f, docs));
+      added++;
+    }
+    if (!added) return;
+    index = items.length - 1;
+    render();
+  }
+
   async function addMore() {
     leave();
     try {
-      // Status: nur Fotos und Videos; im Chat Dokumente nur zu Dokumenten.
-      const docs = !status && items.every((it) => it.as === 'file');
-      const files = (await api.pickFiles({ media: !docs })).filter((f) => !status || /^(image|video)\//.test(f.mime));
-      for (const f of files) if (items.length < MAX_ATTACH) items.push(attachment(f, docs));
-      index = items.length - 1;
-      render();
+      addFiles(await api.pickFiles({ media: !docsOnly() }));
     } catch (err) {
       toast(errorText(err));
     }
+  }
+
+  /**
+   * Chat: Strg+V hängt Dateien bzw. ein Bild aus der Zwischenablage als weitere Teile an – wie „+“ und wie im Eingabefeld
+   * (media.js onPaste): Dateien aus dem Ereignis, sonst die Zwischenablage der Desktop-App (im Dateimanager kopiert,
+   * Bildschirmfoto). Text bleibt Text und landet in der Bildunterschrift. Während des Zuschneidens nicht.
+   */
+  function pasteMore(e) {
+    if (crop) return;
+    const list = e.clipboardData?.files;
+    const text = e.clipboardData?.getData('text/plain') || '';
+    const copied = copiedFilePaths(e.clipboardData?.getData('text/uri-list') || '', text);
+    if (!list?.length && text && !copied) return;
+    e.preventDefault();
+    e.stopPropagation();
+    leave();
+    (async () => {
+      if (list?.length) return addFiles(await fromFileList(list));
+      const clip = (await api.clipboardFiles?.()) || {};
+      if (clip.files?.length) return addFiles(clip.files);
+      if (clip.image) {
+        const data = new Uint8Array(clip.image);
+        const url = URL.createObjectURL(new Blob([data], { type: 'image/png' }));
+        return addFiles([{ bytes: data, name: `${t('pasted_image')}.png`, size: data.length, mime: 'image/png', url }]);
+      }
+      if (copied) toast(t(S.app?.web ? 'paste_files_browser' : 'paste_files_failed'));
+    })().catch((err) => toast(errorText(err)));
   }
 
   // ---------------------------------------------------------------- Zuschneiden
