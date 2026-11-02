@@ -708,11 +708,12 @@ class CachedRequests {
     const ref = this.ref(t, params);
     if (!ref) throw Object.assign(new Error('Nicht zwischenspeicherbar'), { code: 'BAD_REQUEST' });
     const dir = path.dirname(this.cache.file(ref, 'media'));
-    const hit = await this.find(dir);
-    if (hit) return hit;
+    // Die Suche gehört zur Anfrage: Mit ihrem veralteten „nichts da“ fragte eine gleiche Anfrage sonst noch einmal das Handy.
     let job = this.running.get(dir);
     if (!job) {
       job = (async () => {
+        const hit = await this.find(dir);
+        if (hit) return hit;
         const r = await this.request(t, params);
         const data = Buffer.from(String(r?.data || ''), 'base64');
         const file = path.join(dir, `media.${extOf(r?.mime)}`);

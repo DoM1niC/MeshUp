@@ -147,6 +147,29 @@ test('Computer: Bilder vom Handy auf der Platte – je Anfrage einmal, danach oh
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('Computer: gleiche Anfragen zugleich nur einmal – auch wenn die Platte unterschiedlich schnell antwortet', async () => {
+  const dir = tempDir();
+  const asked = [];
+  const images = new CachedRequests(new MediaCache(dir), {
+    request: async (t, params) => {
+      asked.push(JSON.stringify(params));
+      return { mime: 'image/jpeg', data: '' };
+    },
+  });
+  // Eine Suche kommt erst zurück, wenn die Datei längst da sein könnte – ihr Ergebnis „nichts da“ ist dann veraltet.
+  const find = images.find.bind(images);
+  let searches = 0;
+  images.find = async (d) => {
+    const hit = await find(d);
+    if (++searches === 1) await new Promise((resolve) => setTimeout(resolve, 50));
+    return hit;
+  };
+  const [a, b] = await Promise.all([images.file('media', { message: 'm1', preview: 640 }), images.file('media', { preview: 640, message: 'm1' })]);
+  assert.equal(a, b);
+  assert.deepEqual(asked, ['{"message":"m1","preview":640}'], 'nur einmal gefragt – mit den Angaben der ersten Anfrage');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test('Computer: Kartenausschnitte, Karten und Unbekanntes nicht auf die Platte', async () => {
   const images = new CachedRequests(new MediaCache(tempDir()), { request: async () => ({ mime: 'image/jpeg', data: '' }) });
   assert.equal(images.ref('media', { message: 'm1', map: true, w: 640, h: 300 }), null);
