@@ -1295,6 +1295,12 @@ async function shoot(lang, { out, dir, themes, scenes, width, height, scale, por
         await settle();
         await capture(name.replace('-chatlist-', '-chatlist-net-'));
         await page.eval("setChatFilter('all')");
+        // „+“ neben dem Eingabefeld: Anhang-Menü wie die Leiste der App (runde farbige Knöpfe).
+        await page.eval(`openChat(${JSON.stringify(data.chats.lena)}); openAttachMenu(document.querySelector('.compose-plus'))`);
+        await waitFor('Anhang-Menü', () => page.eval("document.querySelectorAll('.menu.attach-menu .attach-dot').length >= 3"), 3000);
+        await sleep(400);
+        await capture(name.replace('-chatlist-', '-chatlist-attach-'));
+        await page.eval('closeFloating()');
       });
       await shot('netlogin', theme, async (name) => {
         await page.eval("showSection('settings'); openSettingsPage('networks')");

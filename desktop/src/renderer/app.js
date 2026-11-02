@@ -4466,15 +4466,27 @@ function composerChanged() {
   document.getElementById('send-btn').inert = !ready;
 }
 
+/** Farben der Anhang-Knöpfe wie in der App (AttachColors, wie bei WhatsApp). */
+const ATTACH_COLORS = Object.freeze({ image: '#007BFC', doc: '#7F66FF', poll: '#FFB300', place: '#1DAA61' });
+
+/**
+ * „+“ neben dem Eingabefeld wie die Anhang-Leiste der App: runde farbige Knöpfe mit weißem Symbol, darunter die
+ * Beschriftung; die Fläche fährt von unten links auf, unter dem Zeiger wird der Kreis zum abgerundeten Quadrat.
+ */
 function openAttachMenu(anchor) {
   if (toggledShut('.menu.attach-menu')) return;
   const chat = currentChat();
-  const item = (name, label, fn) => h('button', { onclick: () => { closeFloating(); fn(); } }, icon(name), h('span', {}, label));
+  const content = (name, label) => {
+    const dot = h('span', { class: 'attach-dot' }, icon(name));
+    dot.style.setProperty('--dot', ATTACH_COLORS[name] || 'var(--accent)');
+    return [dot, h('span', { class: 'attach-label' }, label)];
+  };
+  const item = (name, label, fn) => h('button', { onclick: () => { closeFloating(); fn(); } }, ...content(name, label));
   const lockedItem = (name, label, feature, fn) =>
-    h('button', { disabled: !canUse(feature), title: canUse(feature) ? null : lockTitle(feature, label), onclick: () => { closeFloating(); fn(); } }, icon(name), h('span', {}, label));
+    h('button', { disabled: !canUse(feature), title: canUse(feature) ? null : lockTitle(feature, label), onclick: () => { closeFloating(); fn(); } }, ...content(name, label));
   const menu = h(
     'div',
-    { class: 'menu with-icons attach-menu' },
+    { class: 'menu attach-menu' },
     // Netz-Chats: nur, was das Netz laut Fähigkeiten annimmt (netcaps.js).
     MeshNetCaps.media(chat) ? item('image', t('photos_videos'), () => pickAndSend(false)) : null,
     MeshNetCaps.allows(chat, 'files') ? item('doc', t('document'), () => pickAndSend(true)) : null,
@@ -4485,6 +4497,12 @@ function openAttachMenu(anchor) {
     canRequestLiveLocation() && !currentChat()?.network && !S.thread ? lockedItem('place', t('locreq_request'), 'locationRequest', () => requestLiveLocation()) : null,
   );
   placeNear(menu, anchor, true);
+  // Linksbündig am „+“ (die Fläche ist breiter als der Knopf) – sie geht nach rechts über das Gespräch auf, nicht über die
+  // Chatliste; wächst von unten links.
+  const a = anchor.getBoundingClientRect();
+  const left = Math.max(8, Math.min(a.left - 6, window.innerWidth - menu.offsetWidth - 8));
+  menu.style.left = `${left}px`;
+  menu.style.transformOrigin = `${Math.round(Math.max(0, a.left + a.width / 2 - left))}px 100%`;
 }
 
 /** Tipp-Signal wie in der App: höchstens alle 3 s „tippt“, beim Leeren „fertig“. */

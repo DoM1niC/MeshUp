@@ -3826,8 +3826,86 @@ body:has(.compose-row.recording) .toast {
   color: var(--accent);
 }
 
-.attach-menu .icon {
-  color: var(--accent) !important;
+/*
+ * Anhang-Menü wie die Leiste der App (AttachmentSheet): runde farbige Knöpfe (52 px, weißes Symbol), darunter die
+ * Beschriftung; fährt von unten links auf. Unter dem Zeiger wird der Kreis zum abgerundeten Quadrat (M3 Expressive).
+ */
+.menu.attach-menu {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  min-width: 0;
+  max-width: 440px;
+  padding: 14px 10px 10px;
+  border-radius: 28px;
+  transform-origin: bottom left;
+  animation: attach-in var(--motion-slow) var(--ease);
+}
+
+@keyframes attach-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.92);
+  }
+}
+
+.menu.attach-menu > button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 100px;
+  padding: 6px 2px 8px;
+  border-radius: 16px;
+  text-align: center;
+}
+
+.attach-menu .attach-dot {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 26px;
+  color: #fff;
+  background: var(--dot);
+  transition: border-radius var(--motion-fast) var(--ease), transform var(--motion-fast) var(--ease);
+}
+
+.attach-menu .attach-dot .icon {
+  width: 26px;
+  height: 26px;
+  color: #fff;
+}
+
+.attach-menu > button:hover:not(:disabled) .attach-dot {
+  border-radius: 16px;
+}
+
+.attach-menu > button:active:not(:disabled) .attach-dot {
+  transform: scale(0.92);
+}
+
+/* Höchstens zwei Zeilen („Live-Standort anfragen“), danach Auslassungspunkte. */
+.attach-menu .attach-label {
+  display: -webkit-box;
+  max-width: 100%;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 12px;
+  line-height: 15px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.attach-menu > button:disabled {
+  opacity: 0.38;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .menu.attach-menu {
+    animation: none;
+  }
 }
 
 /* Kopf im Gespräch: Bild und Name öffnen die Info */
