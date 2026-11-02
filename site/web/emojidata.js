@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+b6813701 – nachgeladen */
+/*! MeshUp im Browser 0.1.0+833c0f80 – nachgeladen */
 
 // ---- src/renderer/emojidata.js ----
 /*! Erzeugt von tools/build-emoji.js aus emojibase-data 18.0.0 (https://emojibase.dev) mit Namen und
