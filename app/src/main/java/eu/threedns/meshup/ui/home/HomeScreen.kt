@@ -62,7 +62,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.material3.MediumFlexibleTopAppBar
 import androidx.compose.material3.FloatingActionButtonMenuItem
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInVertically
@@ -83,6 +82,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import eu.threedns.meshup.R
@@ -152,8 +152,8 @@ fun HomeScreen() {
     val scope = rememberCoroutineScope()
     val colors = MeshTheme.chat
 
-    // Große Titelleiste (M3 Expressive), die beim Scrollen der Liste einklappt; das FAB-Menü der Chatliste.
-    val barScroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    // Titel in einer Zeile mit den Symbolen; beim Scrollen der Liste färbt sich die Leiste leicht ein. Das FAB-Menü der Chatliste.
+    val barScroll = TopAppBarDefaults.pinnedScrollBehavior()
     var fabMenu by rememberSaveable { mutableStateOf(false) }
     // Archivieren bzw. zurückholen mit „Rückgängig“ (Chatliste: Wischen und Auswahl-Leiste).
     fun archive(ids: Set<String>, archived: Boolean) {
@@ -178,9 +178,9 @@ fun HomeScreen() {
         modifier = Modifier.nestedScroll(barScroll.nestedScrollConnection),
         topBar = {
             if (selection.isNotEmpty()) {
-                // Auswahl: oben nur Zahl und Schließen, die Aktionen schweben unten (ChatSelectionToolbar). Dieselbe große Leiste wie
-                // sonst – die Liste springt beim Auswählen nicht.
-                MediumFlexibleTopAppBar(
+                // Auswahl: oben nur Zahl und Schließen, die Aktionen schweben unten (ChatSelectionToolbar). Gleich hoch wie sonst –
+                // die Liste springt beim Auswählen nicht.
+                TopAppBar(
                     title = { Text("${selection.size}") },
                     navigationIcon = {
                         IconButton(onClick = { selection = emptySet() }) {
@@ -213,12 +213,13 @@ fun HomeScreen() {
                 )
             } else {
                 var menu by remember { mutableStateOf(false) }
-                // M3 Expressive: großer Titel, der beim Scrollen zur normalen Leiste einklappt.
-                MediumFlexibleTopAppBar(
+                // Titel in einer Zeile mit den Symbolen (wie bisher), die Leiste färbt sich beim Scrollen ein.
+                TopAppBar(
                     title = {
                         Text(
                             if (tab == Tab.CHATS) "MeshUp" else stringResource(tab.label),
                             fontWeight = if (tab == Tab.CHATS) FontWeight.Bold else FontWeight.Normal,
+                            fontSize = 26.sp,
                             color = if (tab == Tab.CHATS) colors.title else MaterialTheme.colorScheme.onSurface,
                         )
                     },
