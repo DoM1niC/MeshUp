@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Chatliste im M3-Expressive-Stil: Archiv, Wisch-Aktionen, FAB-Menü, Vorschau. -->
+<resources>
+    <string name="home_archived">Archiviert</string>
+    <string name="home_archive">Archivieren</string>
+    <string name="home_unarchive">Aus dem Archiv holen</string>
+    <string name="home_archived_empty">Keine archivierten Chats</string>
+    <string name="home_archived_hint">Archivierte Chats bleiben archiviert, auch wenn neue Nachrichten kommen.</string>
+    <plurals name="home_archived_done">
+        <item quantity="one">Chat archiviert</item>
+        <item quantity="other">%d Chats archiviert</item>
+    </plurals>
+    <plurals name="home_unarchived_done">
+        <item quantity="one">Chat aus dem Archiv geholt</item>
+        <item quantity="other">%d Chats aus dem Archiv geholt</item>
+    </plurals>
+    <string name="home_undo">Rückgängig</string>
+    <string name="home_read">Gelesen</string>
+    <string name="home_unread">Ungelesen</string>
+    <string name="home_fab_menu">Neu</string>
+    <string name="home_fab_close">Schließen</string>
+    <string name="home_peek_open">Chat öffnen</string>
+    <string name="home_peek_hint">Nur Vorschau – gilt nicht als gelesen</string>
+    <string name="home_peek_empty">Noch keine Nachrichten</string>
+    <string name="home_peek_description">Vorschau von %1$s</string>
+</resources>

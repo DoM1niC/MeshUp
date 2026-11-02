@@ -374,10 +374,10 @@ interface ConversationDao {
     suspend fun unreadTotal(): Int
 
     /**
-     * Ungelesene, nicht gesperrte Chats (Zahl am Reiter „Chats“) – gesperrte zählen nur am Eintrag
-     * „Gesperrte Chats“, der nichts verrät, solange sie ausgeblendet sind.
+     * Ungelesene, nicht gesperrte und nicht archivierte Chats (Zahl am Reiter „Chats“) – gesperrte zählen nur am Eintrag
+     * „Gesperrte Chats“, der nichts verrät, solange sie ausgeblendet sind; archivierte am Eintrag „Archiviert“.
      */
-    @Query("SELECT COUNT(*) FROM conversations WHERE unreadCount > 0 AND locked = 0")
+    @Query("SELECT COUNT(*) FROM conversations WHERE unreadCount > 0 AND locked = 0 AND archived = 0")
     fun observeUnreadChats(): Flow<Int>
 
     /**
@@ -434,6 +434,9 @@ interface ConversationDao {
 
     @Query("UPDATE conversations SET locked = :locked WHERE id = :id")
     suspend fun setLocked(id: String, locked: Boolean)
+
+    @Query("UPDATE conversations SET archived = :archived WHERE id = :id")
+    suspend fun setArchived(id: String, archived: Boolean)
 
     /**
      * Ist dieser Chat gesperrt? null = es gibt ihn (noch) nicht. Wer einen Chat zeigt oder aus der App hinausgibt (Export,

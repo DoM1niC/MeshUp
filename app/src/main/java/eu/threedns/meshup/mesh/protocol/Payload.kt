@@ -721,6 +721,8 @@ sealed class Payload {
         val upTo: String? = null,
         val deleted: Boolean = false,
         val locked: Boolean? = null,
+        /** Archiviert (seit DB 47); ältere Versionen kennen das Feld nicht und lassen es aus. */
+        val archived: Boolean? = null,
     ) : Payload()
 
     /** Mehrgeräte Phase 4, nur in [Own]: geänderte Konto-Einstellungen (data.AccountSync), je Eintrag mit eigener Uhr. */

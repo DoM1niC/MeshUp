@@ -487,6 +487,7 @@ class OwnGapStore(
             OwnStateRules.MUTED -> conv?.let { chat to Payload.OwnChat(chat, at, muted = it.muted) }
             OwnStateRules.FAVORITE -> conv?.let { chat to Payload.OwnChat(chat, at, favorite = it.favorite) }
             OwnStateRules.LOCKED -> conv?.let { chat to Payload.OwnChat(chat, at, locked = it.locked) }
+            OwnStateRules.ARCHIVED -> conv?.let { chat to Payload.OwnChat(chat, at, archived = it.archived) }
             OwnStateRules.CLEARED -> chat to Payload.OwnChat(chat, at, cleared = at, deleted = conv == null)
             OwnStateRules.TIMER -> conv?.let { chat to Payload.ChatTimer(groupId = chat.takeIf { _ -> it.type == ConversationType.GROUP }, disappearingMs = it.disappearingMs, at = at) }
             else -> null

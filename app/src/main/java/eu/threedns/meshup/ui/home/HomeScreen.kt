@@ -17,20 +17,19 @@ import androidx.compose.material.icons.filled.DonutLarge
 import androidx.compose.material.icons.outlined.DonutLarge
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Chat
-import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.filled.AddIcCall
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Sos
 import androidx.compose.material.icons.outlined.AddComment
@@ -62,6 +61,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.material3.MediumFlexibleTopAppBar
+import androidx.compose.material3.FloatingActionButtonMenuItem
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.material.icons.outlined.GroupAdd
+import androidx.compose.material.icons.filled.Campaign
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.annotation.StringRes
@@ -70,7 +83,6 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import eu.threedns.meshup.R
@@ -140,75 +152,46 @@ fun HomeScreen() {
     val scope = rememberCoroutineScope()
     val colors = MeshTheme.chat
 
+    // Große Titelleiste (M3 Expressive), die beim Scrollen der Liste einklappt; das FAB-Menü der Chatliste.
+    val barScroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    var fabMenu by rememberSaveable { mutableStateOf(false) }
+    // Archivieren bzw. zurückholen mit „Rückgängig“ (Chatliste: Wischen und Auswahl-Leiste).
+    fun archive(ids: Set<String>, archived: Boolean) {
+        vm.setArchived(ids, archived)
+        scope.launch {
+            val result = snackbar.showSnackbar(
+                eu.threedns.meshup.util.Strings.plural(if (archived) R.plurals.home_archived_done else R.plurals.home_unarchived_done, ids.size, ids.size),
+                actionLabel = eu.threedns.meshup.util.Strings.get(R.string.home_undo),
+                // Mit Aktion bliebe sie sonst stehen, bis man sie wegtippt – und deckte die Auswahl-Leiste zu.
+                duration = androidx.compose.material3.SnackbarDuration.Short,
+            )
+            if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) vm.setArchived(ids, !archived)
+        }
+    }
+
+    BackHandler(enabled = fabMenu) { fabMenu = false }
     BackHandler(enabled = selection.isNotEmpty()) { selection = emptySet() }
     BackHandler(enabled = callSelection.isNotEmpty()) { callSelection = emptySet() }
     BackHandler(enabled = selection.isEmpty() && callSelection.isEmpty() && tab != Tab.CHATS) { tab = Tab.CHATS }
 
     Scaffold(
+        modifier = Modifier.nestedScroll(barScroll.nestedScrollConnection),
         topBar = {
             if (selection.isNotEmpty()) {
-                val selected = chats.filter { it.conversation.id in selection }
-                val allPinned = selected.all { it.conversation.pinned }
-                val allMuted = selected.all { it.conversation.muted }
-                // Wie bei WhatsApp: „Entfernen“ erst, wenn alle gewählten schon Favoriten sind.
-                val allFavorite = selected.isNotEmpty() && selected.all { it.conversation.favorite }
-                var more by remember { mutableStateOf(false) }
-                TopAppBar(
+                // Auswahl: oben nur Zahl und Schließen, die Aktionen schweben unten (ChatSelectionToolbar). Dieselbe große Leiste wie
+                // sonst – die Liste springt beim Auswählen nicht.
+                MediumFlexibleTopAppBar(
                     title = { Text("${selection.size}") },
                     navigationIcon = {
                         IconButton(onClick = { selection = emptySet() }) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.home_cancel))
+                            Icon(Icons.Filled.Close, stringResource(R.string.home_cancel))
                         }
                     },
-                    actions = {
-                        IconButton(onClick = { vm.setPinned(selection, !allPinned); selection = emptySet() }) {
-                            Icon(Icons.Filled.PushPin, stringResource(if (allPinned) R.string.home_unpin else R.string.home_pin))
-                        }
-                        IconButton(onClick = { vm.setMuted(selection, !allMuted); selection = emptySet() }) {
-                            Icon(Icons.AutoMirrored.Filled.VolumeOff, stringResource(if (allMuted) R.string.home_unmute else R.string.home_mute))
-                        }
-                        IconButton(onClick = { vm.markRead(selection); selection = emptySet() }) {
-                            Icon(Icons.Filled.DoneAll, stringResource(R.string.home_mark_read))
-                        }
-                        IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Filled.Delete, stringResource(R.string.home_delete)) }
-                        Box {
-                            IconButton(onClick = { more = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.home_menu)) }
-                            MeshDropdownMenu(expanded = more, onDismissRequest = { more = false }) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(if (allFavorite) R.string.home_remove_from_favorites else R.string.home_add_to_favorites)) },
-                                    onClick = {
-                                        more = false
-                                        vm.setFavorite(selection, !allFavorite)
-                                        selection = emptySet()
-                                    },
-                                )
-                                // Wie bei WhatsApp: „Chat sperren“ – erst nach Fingerabdruck bzw. PIN (data.ChatLocks).
-                                DropdownMenuItem(
-                                    text = { Text(pluralStringResource(R.plurals.chatlock_lock_chats, selection.size)) },
-                                    onClick = {
-                                        more = false
-                                        val ids = selection
-                                        lockActions.lock(ids) {
-                                            selection = emptySet()
-                                            scope.launch { snackbar.showSnackbar(eu.threedns.meshup.util.Strings.plural(R.plurals.chatlock_locked_done, ids.size, ids.size)) }
-                                        }
-                                    },
-                                )
-                                // Wie bei WhatsApp (und im Menü der Chatliste am Computer): nur, wenn keiner der gewählten
-                                // Chats schon Ungelesenes hat; Broadcast-Listen nie (dort kommt nichts herein).
-                                if (selected.isNotEmpty() && selected.none { it.conversation.unreadCount > 0 || it.conversation.type == eu.threedns.meshup.data.db.ConversationType.BROADCAST }) {
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.home_mark_unread)) },
-                                        onClick = {
-                                            more = false
-                                            vm.markUnread(selection)
-                                            selection = emptySet()
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                    },
+                    scrollBehavior = barScroll,
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    ),
                 )
             } else if (callSelection.isNotEmpty()) {
                 TopAppBar(
@@ -230,15 +213,16 @@ fun HomeScreen() {
                 )
             } else {
                 var menu by remember { mutableStateOf(false) }
-                TopAppBar(
+                // M3 Expressive: großer Titel, der beim Scrollen zur normalen Leiste einklappt.
+                MediumFlexibleTopAppBar(
                     title = {
                         Text(
                             if (tab == Tab.CHATS) "MeshUp" else stringResource(tab.label),
                             fontWeight = if (tab == Tab.CHATS) FontWeight.Bold else FontWeight.Normal,
-                            fontSize = 26.sp,
                             color = if (tab == Tab.CHATS) colors.title else MaterialTheme.colorScheme.onSurface,
                         )
                     },
+                    scrollBehavior = barScroll,
                     actions = {
                         // Notruf griffbereit, wenn eingeschaltet: öffnet den Auslöser (dort 3 Sekunden halten).
                         if (sosEnabled) {
@@ -286,7 +270,10 @@ fun HomeScreen() {
                             }
                         }
                     },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    ),
                 )
             }
         },
@@ -331,6 +318,16 @@ fun HomeScreen() {
                         Icon(Icons.Filled.CameraAlt, stringResource(R.string.story_new_media))
                     }
                 }
+            } else if (selection.isEmpty() && tab == Tab.CHATS) {
+                // M3 Expressive: „+“ klappt zu einem Menü auf (Neuer Chat, Gruppe, Broadcast, Kontakt per QR).
+                ChatsFabMenu(
+                    expanded = fabMenu,
+                    onExpanded = { fabMenu = it },
+                    onNewChat = { fabMenu = false; nav.open(NewChat()) },
+                    onNewGroup = { fabMenu = false; nav.open(SelectMembers()) },
+                    onNewBroadcast = { fabMenu = false; nav.open(eu.threedns.meshup.ui.nav.NewBroadcast()) },
+                    onAddContact = { fabMenu = false; nav.open(AddContact(scan = true)) },
+                )
             } else if (selection.isEmpty() && callSelection.isEmpty()) {
                 FloatingActionButton(
                     onClick = {
@@ -377,6 +374,7 @@ fun HomeScreen() {
                             vm = vm,
                             selection = selection,
                             onToggleSelect = { id -> selection = if (id in selection) selection - id else selection + id },
+                            onArchive = ::archive,
                         )
                         Tab.UPDATES -> UpdatesTab(vm = storiesVm, onAdd = { storySheet = true })
                         Tab.NEARBY -> NearbyTab(vm = vm, onMessage = { scope.launch { snackbar.showSnackbar(it) } }, onRelayInfo = { relaySheet = true })
@@ -387,6 +385,70 @@ fun HomeScreen() {
                             onToggleSelect = { id -> callSelection = if (id in callSelection) callSelection - id else callSelection + id },
                         )
                     }
+                }
+                // FAB-Menü offen: Schleier über der Liste, Antippen schließt es.
+                androidx.compose.animation.AnimatedVisibility(visible = fabMenu, enter = fadeIn(), exit = fadeOut()) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.82f))
+                            .clickable(interactionSource = null, indication = null) { fabMenu = false },
+                    )
+                }
+                // Auswahl in der Chatliste: Aktionen als schwebende Leiste unten (M3 Expressive, wie im Chat).
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = selection.isNotEmpty(),
+                    enter = slideInVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it } + fadeIn(),
+                    exit = slideOutVertically { it } + fadeOut(),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 16.dp),
+                ) {
+                    val selected = chats.filter { it.conversation.id in selection }
+                    val allPinned = selected.isNotEmpty() && selected.all { it.conversation.pinned }
+                    val allMuted = selected.isNotEmpty() && selected.all { it.conversation.muted }
+                    // Wie bei WhatsApp: „Entfernen“ erst, wenn alle gewählten schon Favoriten sind.
+                    val allFavorite = selected.isNotEmpty() && selected.all { it.conversation.favorite }
+                    val allArchived = selected.isNotEmpty() && selected.all { it.conversation.archived }
+                    ChatSelectionToolbar(
+                        allPinned = allPinned,
+                        allMuted = allMuted,
+                        archived = allArchived,
+                        onPin = { vm.setPinned(selection, !allPinned); selection = emptySet() },
+                        onMute = { vm.setMuted(selection, !allMuted); selection = emptySet() },
+                        onArchive = {
+                            val ids = selection
+                            selection = emptySet()
+                            archive(ids, !allArchived)
+                        },
+                        onRead = { vm.markRead(selection); selection = emptySet() },
+                        onDelete = { confirmDelete = true },
+                        menu = { close ->
+                            SelectionMenuItem(stringResource(if (allFavorite) R.string.home_remove_from_favorites else R.string.home_add_to_favorites)) {
+                                close()
+                                vm.setFavorite(selection, !allFavorite)
+                                selection = emptySet()
+                            }
+                            // Wie bei WhatsApp: „Chat sperren“ – erst nach Fingerabdruck bzw. PIN (data.ChatLocks).
+                            SelectionMenuItem(pluralStringResource(R.plurals.chatlock_lock_chats, selection.size)) {
+                                close()
+                                val ids = selection
+                                lockActions.lock(ids) {
+                                    selection = emptySet()
+                                    scope.launch { snackbar.showSnackbar(eu.threedns.meshup.util.Strings.plural(R.plurals.chatlock_locked_done, ids.size, ids.size)) }
+                                }
+                            }
+                            // Wie bei WhatsApp (und im Menü der Chatliste am Computer): nur, wenn keiner der gewählten Chats schon
+                            // Ungelesenes hat; Broadcast-Listen nie (dort kommt nichts herein).
+                            if (selected.isNotEmpty() && selected.none { it.conversation.unreadCount > 0 || it.conversation.type == eu.threedns.meshup.data.db.ConversationType.BROADCAST }) {
+                                SelectionMenuItem(stringResource(R.string.home_mark_unread)) {
+                                    close()
+                                    vm.markUnread(selection)
+                                    selection = emptySet()
+                                }
+                            }
+                        },
+                    )
                 }
             }
         }
@@ -432,3 +494,44 @@ fun HomeScreen() {
 
 /** Stufe, in der das eigene Profilbild vorab geladen wird (deckt die Größen im Status und in Listen ab, AvatarImages.bucket). */
 private const val OWN_AVATAR_PX = 192
+
+/** „+“ der Chatliste als M3-Expressive-Menü: klappt zu Neuer Chat, Neue Gruppe, Broadcast und Kontakt per QR auf. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ChatsFabMenu(
+    expanded: Boolean,
+    onExpanded: (Boolean) -> Unit,
+    onNewChat: () -> Unit,
+    onNewGroup: () -> Unit,
+    onNewBroadcast: () -> Unit,
+    onAddContact: () -> Unit,
+) {
+    val colors = MeshTheme.chat
+    val open = MaterialTheme.colorScheme.primaryContainer
+    val onOpen = MaterialTheme.colorScheme.onPrimaryContainer
+    val menuLabel = stringResource(if (expanded) R.string.home_fab_close else R.string.home_fab_menu)
+    androidx.compose.material3.FloatingActionButtonMenu(
+        expanded = expanded,
+        button = {
+            androidx.compose.material3.ToggleFloatingActionButton(
+                checked = expanded,
+                onCheckedChange = onExpanded,
+                containerColor = { p -> androidx.compose.ui.graphics.lerp(colors.fab, open, p) },
+                modifier = Modifier.semantics { contentDescription = menuLabel },
+            ) {
+                val p = checkedProgress
+                Icon(
+                    if (p > 0.5f) Icons.Filled.Close else Icons.Outlined.AddComment,
+                    null,
+                    tint = androidx.compose.ui.graphics.lerp(colors.onFab, onOpen, p),
+                    modifier = Modifier.graphicsLayer { rotationZ = p * 90f },
+                )
+            }
+        },
+    ) {
+        FloatingActionButtonMenuItem(onClick = onNewChat, text = { Text(stringResource(R.string.home_new_chat)) }, icon = { Icon(Icons.Outlined.AddComment, null) })
+        FloatingActionButtonMenuItem(onClick = onNewGroup, text = { Text(stringResource(R.string.home_new_group)) }, icon = { Icon(Icons.Outlined.GroupAdd, null) })
+        FloatingActionButtonMenuItem(onClick = onNewBroadcast, text = { Text(stringResource(R.string.bc_new)) }, icon = { Icon(Icons.Filled.Campaign, null) })
+        FloatingActionButtonMenuItem(onClick = onAddContact, text = { Text(stringResource(R.string.home_add_contact)) }, icon = { Icon(Icons.Filled.QrCodeScanner, null) })
+    }
+}

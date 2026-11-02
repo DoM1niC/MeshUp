@@ -1180,7 +1180,7 @@ internal class DesktopApi(
         val status = ext?.takeIf { allowed }?.let { eu.threedns.meshup.ui.chat.netPresenceLine(p, it, s, networks?.livePresence(it.bridgeKey, it.network) == true) }
         return arrayOf(
             "about" to about,
-            "aboutAt" to (if (about != null) ext?.aboutAt ?: 0L else 0L),
+            "aboutAt" to (if (about != null) ext.aboutAt else 0L),
             "lastSeen" to (if (allowed) 0L else ext?.lastSeen ?: 0L),
             "status" to status?.takeIf { it.isNotEmpty() },
         )
@@ -1236,6 +1236,8 @@ internal class DesktopApi(
             "muted" to c.muted,
             "pinned" to c.pinned,
             "favorite" to c.favorite,
+            // Stufe 44: archiviert (steht am Computer unter „Archiviert“ statt in der Liste).
+            "archived" to c.archived,
             "online" to (!group && c.peerKey in online),
             "status" to when {
                 group -> null
@@ -2670,6 +2672,7 @@ internal class DesktopApi(
         request.bool("pinned")?.let { repo.setPinned(chat, it) }
         request.bool("muted")?.let { repo.setMuted(chat, it) }
         request.bool("favorite")?.let { repo.setFavorite(chat, it) }
+        request.bool("archived")?.let { repo.setArchived(chat, it) }
         request.long("disappearing")?.let {
             if (it !in ChatRepository.TIMER_OPTIONS) fail(R.string.desktop_error_not_allowed)
             repo.setDisappearing(chat, it)

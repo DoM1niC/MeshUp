@@ -64,6 +64,10 @@ data class SelectMembers(val addToGroup: String? = null, val preselected: List<S
 @Serializable
 data object LockedChats : NavKey
 
+/** „Archiviert“ (ui.home.ArchivedChatsScreen) – archivierte Chats, wie bei WhatsApp. */
+@Serializable
+data object ArchivedChats : NavKey
+
 /** „Hintergrund“ eines Chats (ui.chat.ChatWallpaperScreen) – eigener Hintergrund nur für [conversationId]. */
 @Serializable
 data class ChatWallpaper(val conversationId: String, val title: String) : NavKey

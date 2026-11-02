@@ -56,6 +56,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -123,7 +125,13 @@ private class ChatFilterPrefs(context: android.content.Context) {
 }
 
 @Composable
-fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String) -> Unit) {
+fun ChatsTab(
+    vm: HomeViewModel,
+    selection: Set<String>,
+    onToggleSelect: (String) -> Unit,
+    /** Archivieren bzw. zurückholen – mit „Rückgängig“ in der Snackbar des Startbildschirms. */
+    onArchive: (Set<String>, Boolean) -> Unit,
+) {
     val nav = LocalNavigator.current
     val chats by vm.chats.collectAsStateWithLifecycle()
     val typing by vm.typing.collectAsStateWithLifecycle()
@@ -168,6 +176,15 @@ fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String)
     val lockState by container.chatLocks.state.collectAsStateWithLifecycle()
     val lockActions = eu.threedns.meshup.ui.chatlock.rememberChatLockActions()
     val lockedRows = remember(chats) { chats.filter { it.conversation.locked } }
+    // Archivierte (wie bei WhatsApp): nicht in der Liste, sondern unter „Archiviert“ – die Suche findet sie trotzdem.
+    val archivedRows = remember(chats) { chats.filter { it.conversation.archived && !it.conversation.locked } }
+    // Zahlen an den Filter-Chips: ungelesene Chats insgesamt und je Netz (ohne gesperrte und archivierte).
+    val unreadCounts = remember(chats) {
+        val open = chats.filter { it.conversation.unreadCount > 0 && !it.conversation.locked && !it.conversation.archived }
+        open.size to open.filter { it.conversation.type == ConversationType.NETWORK }.groupingBy { it.conversation.network.orEmpty() }.eachCount()
+    }
+    // Vorschau eines Chats (langes Drücken aufs Profilbild).
+    var peek by remember { mutableStateOf<ChatListRow?>(null) }
     val codeHit = eu.threedns.meshup.ui.chatlock.rememberSecretCodeHit(query, lockState.hidden)
     // Zurück (auch die Wischgeste) beendet die Suche, statt die App zu verlassen: Text weg, Feld ohne Fokus, Tastatur zu.
     var searchFocused by remember { mutableStateOf(false) }
@@ -189,6 +206,7 @@ fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String)
         } else {
             chats.filter { row ->
                 if (row.conversation.locked) return@filter false
+                if (row.conversation.archived && q.isEmpty()) return@filter false
                 val matchesFilter = activeNet?.let { n -> row.conversation.type == ConversationType.NETWORK && row.conversation.network == n } ?: when (filter) {
                     ChatFilter.ALL -> true
                     ChatFilter.UNREAD -> row.conversation.unreadCount > 0
@@ -211,10 +229,18 @@ fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String)
                 modifier = Modifier.padding(bottom = 4.dp),
             ) {
                 items(ChatFilter.entries) { f ->
+                    val on = filter == f && activeNet == null
+                    // M3 Expressive: gewählt mit Haken, „Ungelesen“ mit der Zahl.
+                    val count = if (f == ChatFilter.UNREAD) unreadCounts.first else 0
                     FilterChip(
-                        selected = filter == f && activeNet == null,
+                        selected = on,
                         onClick = { choose(f, null) },
-                        label = { Text(stringResource(f.label)) },
+                        label = { Text(if (count > 0) stringResource(f.label) + " " + count else stringResource(f.label)) },
+                        leadingIcon = if (on) {
+                            { Icon(Icons.Filled.Check, null, Modifier.size(16.dp)) }
+                        } else {
+                            null
+                        },
                         shape = RoundedCornerShape(50),
                         border = null,
                         colors = FilterChipDefaults.filterChipColors(
@@ -225,11 +251,13 @@ fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String)
                     )
                 }
                 items(chatNetworks) { n ->
+                    val count = unreadCounts.second[n] ?: 0
+                    val name = networkNames[n] ?: n.replaceFirstChar { it.titlecase() }
                     FilterChip(
                         selected = activeNet == n,
                         onClick = { choose(filter, if (activeNet == n) null else n) },
-                        label = { Text(networkNames[n] ?: n.replaceFirstChar { it.titlecase() }) },
-                        leadingIcon = { Icon(Icons.Outlined.Hub, null, Modifier.size(16.dp)) },
+                        label = { Text(if (count > 0) "$name $count" else name) },
+                        leadingIcon = { Icon(if (activeNet == n) Icons.Filled.Check else Icons.Outlined.Hub, null, Modifier.size(16.dp)) },
                         shape = RoundedCornerShape(50),
                         border = null,
                         colors = FilterChipDefaults.filterChipColors(
@@ -264,28 +292,48 @@ fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String)
                 }
             }
         }
+        if (query.isBlank() && archivedRows.isNotEmpty() && activeNet == null && filter == ChatFilter.ALL) {
+            item(key = "archived") {
+                ArchivedEntry(archivedRows.size, archivedRows.count { it.conversation.unreadCount > 0 }) {
+                    nav.open(eu.threedns.meshup.ui.nav.ArchivedChats)
+                }
+            }
+        }
         if (chats.size == lockedRows.size) {
             item(key = "empty") { EmptyChats { nav.open(AddContact(scan = true)) } }
         }
         items(visible, key = { it.conversation.id }) { row ->
             val id = row.conversation.id
-            ChatRow(
-                row = row,
-                // Ring wie bei Instagram, solange der Kontakt Status hat; Tippen aufs Bild öffnet sie.
-                storyRing = row.conversation.peerKey?.let { storyRings[it] },
-                onStory = { row.conversation.peerKey?.let { nav.open(StoryViewer(it)) } },
-                // Grüner Punkt = App gerade geöffnet (sofern geteilt), nicht bloß „in Reichweite“; bei Netz-Einzelchats der
-                // Online-Status laut Bridge, mit denselben Regeln wie im Chat (NetPresenceRules).
-                online = eu.threedns.meshup.ui.components.PresenceText.isOnline(row.conversation.peerKey, presence, settings) ||
-                    eu.threedns.meshup.networks.NetPresenceRules.isOnline(row.conversation.peerKey?.let { netPresence[it] }, settings),
-                typing = typingText(row, typing, netTyping)?.let { stringResource(it) },
-                network = row.conversation.network?.takeIf { row.conversation.type == ConversationType.NETWORK }?.let { n -> networkNames[n] ?: n.replaceFirstChar { it.titlecase() } },
-                voiceHeard = row.conversation.lastMessageId in voiceHeard,
-                selected = id in selection,
-                today = today,
-                onClick = { if (selection.isNotEmpty()) onToggleSelect(id) else nav.open(Chat(id)) },
-                onLongClick = { onToggleSelect(id) },
-            )
+            val unread = row.conversation.unreadCount > 0
+            // Wischen: nach rechts gelesen/ungelesen (Broadcast-Listen nur gelesen), nach links archivieren bzw. zurückholen.
+            SwipeChatRow(
+                unread = unread,
+                archived = row.conversation.archived,
+                enabled = selection.isEmpty(),
+                canToggleRead = unread || row.conversation.type != ConversationType.BROADCAST,
+                onToggleRead = { if (unread) vm.markRead(setOf(id)) else vm.markUnread(setOf(id)) },
+                onArchive = { onArchive(setOf(id), !row.conversation.archived) },
+            ) {
+                ChatRow(
+                    row = row,
+                    // Ring wie bei Instagram, solange der Kontakt Status hat; Tippen aufs Bild öffnet sie.
+                    storyRing = row.conversation.peerKey?.let { storyRings[it] },
+                    onStory = { row.conversation.peerKey?.let { nav.open(StoryViewer(it)) } },
+                    // Grüner Punkt = App gerade geöffnet (sofern geteilt), nicht bloß „in Reichweite“; bei Netz-Einzelchats der
+                    // Online-Status laut Bridge, mit denselben Regeln wie im Chat (NetPresenceRules).
+                    online = eu.threedns.meshup.ui.components.PresenceText.isOnline(row.conversation.peerKey, presence, settings) ||
+                        eu.threedns.meshup.networks.NetPresenceRules.isOnline(row.conversation.peerKey?.let { netPresence[it] }, settings),
+                    typing = typingText(row, typing, netTyping)?.let { stringResource(it) },
+                    network = row.conversation.network?.takeIf { row.conversation.type == ConversationType.NETWORK }?.let { n -> networkNames[n] ?: n.replaceFirstChar { it.titlecase() } },
+                    voiceHeard = row.conversation.lastMessageId in voiceHeard,
+                    selected = id in selection,
+                    selecting = selection.isNotEmpty(),
+                    today = today,
+                    onClick = { if (selection.isNotEmpty()) onToggleSelect(id) else nav.open(Chat(id)) },
+                    onLongClick = { onToggleSelect(id) },
+                    onPeek = { peek = row },
+                )
+            }
         }
         if (query.isNotBlank() && hits.isNotEmpty()) {
             item(key = "hits-title") {
@@ -318,6 +366,9 @@ fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String)
                 }
             }
         }
+    }
+    peek?.let { row ->
+        ChatPeekDialog(row, onOpen = { peek = null; nav.open(Chat(row.conversation.id)) }, onDismiss = { peek = null })
     }
 }
 
@@ -413,6 +464,10 @@ internal fun ChatRow(
     today: Long,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    /** Auswahl läuft: Antippen des Profilbilds wählt aus wie die Zeile. */
+    selecting: Boolean = false,
+    /** Langes Drücken aufs Profilbild: Vorschau des Chats (ChatPeekDialog); null = keine. */
+    onPeek: (() -> Unit)? = null,
 ) {
     val c = row.conversation
     val colors = MeshTheme.chat
@@ -425,14 +480,27 @@ internal fun ChatRow(
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val group = c.type == ConversationType.GROUP || (network != null && c.peerKey == null)
+        val ringed = storyRing != null && !group && c.type != ConversationType.BROADCAST
         Box {
-            val group = c.type == ConversationType.GROUP || (network != null && c.peerKey == null)
-            if (c.type == ConversationType.BROADCAST) {
-                Avatar(null, AvatarList, icon = Icons.Filled.Campaign)
-            } else if (storyRing != null && !group) {
-                StoryRingAvatar(row.peerAvatar, row.title(), c.id, storyRing, AvatarList, onClick = onStory.takeIf { !selected })
-            } else {
-                Avatar(if (group) c.avatarPath else row.peerAvatar, AvatarList, group = group, name = row.title(), colorKey = c.id)
+            // Profilbild: Antippen öffnet den Status (mit Ring) bzw. den Chat, langes Drücken die Vorschau. Nur das Bild ist rund
+            // zugeschnitten – die Plaketten an seinen Ecken (Haken, Online-Punkt, Netz) bleiben ganz.
+            Box(
+                if (onPeek != null) {
+                    Modifier
+                        .clip(CircleShape)
+                        .combinedClickable(onClick = { if (ringed && !selecting) onStory() else onClick() }, onLongClick = onPeek)
+                } else {
+                    Modifier
+                },
+            ) {
+                if (c.type == ConversationType.BROADCAST) {
+                    Avatar(null, AvatarList, icon = Icons.Filled.Campaign)
+                } else if (ringed) {
+                    StoryRingAvatar(row.peerAvatar, row.title(), c.id, storyRing.orEmpty(), AvatarList, onClick = onStory.takeIf { !selected && onPeek == null })
+                } else {
+                    Avatar(if (group) c.avatarPath else row.peerAvatar, AvatarList, group = group, name = row.title(), colorKey = c.id)
+                }
             }
             if (selected) {
                 Icon(
@@ -453,6 +521,8 @@ internal fun ChatRow(
                         .background(colors.online, CircleShape),
                 )
             }
+            // Netz-Chat: kleines Netz-Symbol statt der Plakette „über …“ neben dem Namen.
+            if (network != null) NetAvatarBadge(network, Modifier.align(Alignment.BottomStart))
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
@@ -466,8 +536,6 @@ internal fun ChatRow(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
-                    // Plakette „über WhatsApp“ mit neutralem Symbol (kein Logo des Netzes).
-                    if (network != null) eu.threedns.meshup.ui.networks.NetBadge(network, Modifier.padding(start = 6.dp, end = 4.dp))
                 }
                 val time = c.lastActivity.takeIf { row.lastKind != null } ?: 0
                 Text(
@@ -481,6 +549,7 @@ internal fun ChatRow(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                     if (typing != null) {
+                        TypingDots(colors.unreadBadge)
                         Text(typing, color = colors.unreadBadge, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
                     } else {
                         Preview(row, voiceHeard)

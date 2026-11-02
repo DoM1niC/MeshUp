@@ -30,6 +30,9 @@ object OwnStateRules {
 
     /** Chat gesperrt (data.ChatLocks). */
     const val LOCKED = "locked"
+
+    /** Chat archiviert. */
+    const val ARCHIVED = "archived"
     const val CLEARED = "cleared"
     const val TIMER = "timer"
 
@@ -76,6 +79,8 @@ object OwnStateRules {
         val items: Set<String>,
         /** Gesperrt bzw. entsperrt; null = bleibt. */
         val locked: Boolean? = null,
+        /** Archiviert bzw. zurückgeholt; null = bleibt. */
+        val archived: Boolean? = null,
     )
 
     /** Chat-Abgleich [e]: was davon gilt. null = nichts (schon bekannt oder überholt). */
@@ -85,14 +90,16 @@ object OwnStateRules {
         val muted = wins(MUTED, e.muted != null)
         val favorite = wins(FAVORITE, e.favorite != null)
         val locked = wins(LOCKED, e.locked != null)
+        val archived = wins(ARCHIVED, e.archived != null)
         // Leeren ist eine Handlung, kein Wert: dasselbe (oder ein älteres) Leeren noch einmal bleibt ohne Wirkung.
         val clear = wins(CLEARED, e.cleared > 0)
-        if (!pinned && !muted && !favorite && !locked && !clear) return null
+        if (!pinned && !muted && !favorite && !locked && !archived && !clear) return null
         val items = buildSet {
             if (pinned) add(chatItem(e.chat, PINNED))
             if (muted) add(chatItem(e.chat, MUTED))
             if (favorite) add(chatItem(e.chat, FAVORITE))
             if (locked) add(chatItem(e.chat, LOCKED))
+            if (archived) add(chatItem(e.chat, ARCHIVED))
             if (clear) add(chatItem(e.chat, CLEARED))
         }
         return ChatUpdate(
@@ -103,6 +110,7 @@ object OwnStateRules {
             delete = clear && e.deleted,
             items = items,
             locked = e.locked.takeIf { locked },
+            archived = e.archived.takeIf { archived },
         )
     }
 
@@ -151,6 +159,7 @@ class OwnEvents(
         muted: Boolean? = null,
         favorite: Boolean? = null,
         locked: Boolean? = null,
+        archived: Boolean? = null,
     ): Payload.OwnChat? {
         if (!hasOthers()) return null
         val fields = buildList {
@@ -158,10 +167,11 @@ class OwnEvents(
             if (muted != null) add(OwnStateRules.MUTED)
             if (favorite != null) add(OwnStateRules.FAVORITE)
             if (locked != null) add(OwnStateRules.LOCKED)
+            if (archived != null) add(OwnStateRules.ARCHIVED)
         }
         if (fields.isEmpty()) return null
         val at = stamp(fields.map { OwnStateRules.chatItem(chat, it) })
-        return Payload.OwnChat(chat, at, pinned = pinned, muted = muted, favorite = favorite, locked = locked)
+        return Payload.OwnChat(chat, at, pinned = pinned, muted = muted, favorite = favorite, locked = locked, archived = archived)
     }
 
     /** Chat hier geleert bzw. gelöscht ([deleted]); [upTo] = neueste Nachricht, die auch die anderen Geräte haben. */

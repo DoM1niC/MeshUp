@@ -2959,6 +2959,15 @@ class ChatRepository(
         if (sync) ownState?.chatCleared(conv, upTo, deleted = true)
     }
 
+    /**
+     * Archivieren bzw. zurückholen (wie bei WhatsApp): Der Chat verschwindet aus der Liste nach „Archiviert“ und bleibt dort,
+     * auch wenn Neues kommt. Nur MeshUp-Einstellung (auch bei Netz-Chats), gleicht sich mit den eigenen Geräten ab.
+     */
+    suspend fun setArchived(conversationId: String, archived: Boolean) {
+        conversations.setArchived(conversationId, archived)
+        ownState?.chatChanged(conversationId, archived = archived)
+    }
+
     suspend fun setPinned(conversationId: String, pinned: Boolean) {
         conversations.setPinned(conversationId, pinned)
         ownState?.chatChanged(conversationId, pinned = pinned)

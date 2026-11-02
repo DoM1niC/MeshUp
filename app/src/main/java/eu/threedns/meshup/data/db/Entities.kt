@@ -129,6 +129,11 @@ data class ConversationEntity(
      * „Du hast … blockiert“ (networks.NetBlock). Kommt mit jedem NetChat neu; die Antwort auf „block“ setzt es gleich.
      */
     @ColumnInfo(defaultValue = "0") val netBlocked: Boolean = false,
+    /**
+     * Archiviert (wie bei WhatsApp): steht nicht in der Chatliste, sondern unter „Archiviert“ oben; bleibt archiviert, auch
+     * wenn Neues kommt. Gleicht sich mit den eigenen Geräten ab (Payload.OwnChat.archived).
+     */
+    @ColumnInfo(defaultValue = "0") val archived: Boolean = false,
 )
 
 /**

@@ -81,6 +81,11 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
         ids.forEach { c.repository.setFavorite(it, favorite) }
     }
 
+    /** Archivieren bzw. zurückholen (ChatRepository.setArchived). */
+    fun setArchived(ids: Collection<String>, archived: Boolean) = viewModelScope.launch {
+        ids.forEach { c.repository.setArchived(it, archived) }
+    }
+
     fun delete(ids: Collection<String>) = viewModelScope.launch {
         ids.forEach { c.repository.deleteChat(it) }
     }
