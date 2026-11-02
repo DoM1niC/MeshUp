@@ -10,7 +10,8 @@
  * Chat, Netz-Info):
  *
  *  - überall: Info, anheften, Favorit, Chat leeren und löschen; außer bei Broadcast-Listen (dort kommt nichts herein)
- *    auch stumm und als gelesen bzw. ungelesen markieren,
+ *    auch stumm und als gelesen bzw. ungelesen markieren; ab Stufe 44 archivieren bzw. aus dem Archiv holen (in MeshUp, wie
+ *    in der App – danach „Chat archiviert“ mit „Rückgängig“),
  *  - Einzelchats: Kontakt blockieren; aktive Gruppen: verlassen – Löschen verlässt sie wie in der App mit,
  *  - Netz-Chats (Plakette „über …“): nur, was über die Bridge geht – stumm, anheften, ungelesen und archivieren gehen ins
  *    Netz (archiviert ist der Chat nur dort, MeshUp zeigt ihn weiter), leeren und löschen nur in MeshUp; Verlassen kann die
@@ -39,14 +40,16 @@
   /**
    * Einträge für Chat c (wie aus der Chatliste vom Handy), in dieser Reihenfolge – je {id, label (Schlüssel in i18n.js),
    * params, icon, feature (nötige Funktion der App auf dem Handy, phonecompat.js; null = jede), danger, confirm (mit
-   * Rückfrage), sep (Trennlinie davor)}.
+   * Rückfrage), sep (Trennlinie davor)}. archive: Das Handy kann Chats archivieren (Stufe 44) – sonst fehlt der Eintrag.
    */
-  function entries(c) {
+  function entries(c, { archive = false } = {}) {
     const kind = kindOf(c);
     const net = kind === 'netDirect' || kind === 'netGroup';
     const out = [];
     const add = (id, label, iconName, feature, extra = {}) => out.push({ id, label, params: null, icon: iconName, feature, danger: false, confirm: false, sep: false, ...extra });
     add('info', INFO[kind], 'info', 'manage');
+    // Stufe 44: in MeshUp archivieren wie in der App (auch Netz-Chats – unabhängig vom Archiv im Netz darunter).
+    if (archive) add(c.archived ? 'unarchiveChat' : 'archiveChat', c.archived ? 'cm_unarchive' : 'cm_archive', c.archived ? 'unarchive' : 'archive', 'archive');
     // Archiv gibt es nur im anderen Netz (MeshUp zeigt den Chat trotzdem in der Liste).
     if (net) add(c.netArchived ? 'unarchive' : 'archive', c.netArchived ? 'cm_net_unarchive' : 'cm_net_archive', c.netArchived ? 'unarchive' : 'archive', 'netArchive', { params: { name: c.netLabel || c.network } });
     if (kind !== 'broadcast') add(c.muted ? 'unmute' : 'mute', c.muted ? 'cm_unmute' : 'cm_mute', c.muted ? 'volume' : 'muted', 'manage');
@@ -169,7 +172,7 @@ function openChatListMenu(id, { anchor = null, point = null, keyboard = false, t
   addChatMenuIcons();
   const connected = !!S.app?.connected;
   const items = [];
-  for (const en of MeshChatMenu.entries(c)) {
+  for (const en of MeshChatMenu.entries(c, { archive: canUse('archive') && (S.app?.phoneApi ?? 0) >= MeshPhoneCompat.FEATURE_LEVEL.archive })) {
     if (en.sep) items.push(h('div', { class: 'menu-sep', role: 'separator' }));
     items.push(chatMenuItem(c, en, connected));
   }
@@ -264,6 +267,21 @@ function patchChat(id, fields, { resort = false } = {}) {
   if (S.open === id) updateConversationHead();
 }
 
+/**
+ * Archivieren bzw. aus dem Archiv holen (Stufe 44, „chatSet“ mit archived) – danach wie die Snackbar der App „Chat archiviert“
+ * mit „Rückgängig“ (undo: false beim Rückgängigmachen selbst). Die Zeile wandert gleich (patchChat), der Stand vom Handy folgt.
+ */
+function setChatArchived(id, archived, { undo = true } = {}) {
+  return api.rpc('chatSet', { chat: id, archived }).then(
+    () => {
+      patchChat(id, { archived });
+      if (!undo) return;
+      toast(t(archived ? 'archived_done' : 'unarchived_done'), { action: { label: t('undo'), run: () => setChatArchived(id, !archived, { undo: false }) } });
+    },
+    (e) => toast(errorText(e)),
+  );
+}
+
 /** Chat weg (gelöscht): Ist er offen, schließt das Gespräch und die leere Ansicht erscheint; die Zeile geht. */
 function chatRemoved(id) {
   if (S.open === id) closeChat();
@@ -311,6 +329,9 @@ function runChatAction(id, en) {
       const archived = en.id === 'archive';
       return rpc('netArchive', { archived }, () => patchChat(id, { netArchived: archived }));
     }
+    case 'archiveChat':
+    case 'unarchiveChat':
+      return setChatArchived(id, en.id === 'archiveChat');
     case 'read':
       // Die Benachrichtigung zum Chat ist damit erledigt.
       S.notifier.opened(id);

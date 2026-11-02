@@ -13,8 +13,8 @@
  * Bild, Datei und Sprachnachricht (Menü „Speichern unter …“, Ogg/Opus aus ffmpeg) herunterladen, eingefügte PNG senden
  * (eigene Blase zeigt das Bild – auch in „Original“, wo das Handy eine Datei mit Vorschaubild anlegt; der Sendedialog
  * öffnet jedes Mal mit der Vorauswahl aus dem Profil des Handys), „Bild kopieren“ im Vollbild bei einem Foto als Datei
- * (die Datei bzw. das Vorschaubild – die Zwischenablage ist in der Seite ersetzt), Zeit auf hellem Foto auf dunkler Pille,
- * Foto füllt die Blase bis auf 3 px, Zuschneiden vor dem Senden (1:1 → 48 × 48 hochgeladen), Benachrichtigung, Weckruf über den Node, Neuladen → Verbindung wieder da
+ * (die Datei bzw. das Vorschaubild – die Zwischenablage ist in der Seite ersetzt), Zeit auf hellem Foto auf dunkler Pille
+ * (Nachrichteninfo; im Verlauf darunter), Foto ohne Text randlos in der Blase, Zuschneiden vor dem Senden (1:1 → 48 × 48 hochgeladen), Benachrichtigung, Weckruf über den Node, Neuladen → Verbindung wieder da
  * (ohne Geheimnis), zweiter Tab („hier verwenden“), Abmelden (Handy erfährt es, alles gelöscht, neuer Schlüssel). Immer
  * im hellen Schema, auch wenn das System dunkel ist (Bildschirmfotos vergleichbar).
  */
@@ -209,23 +209,33 @@ async function main() {
     conn.send({ t: 'event', e: 'messages', chat: 'web1', messages: webMessages });
     await waitFor('Empfangene Nachricht', () => page.eval(`document.querySelector('#messages')?.textContent.includes('Antwort vom Handy 📱') || [...document.querySelectorAll('.msg')].some((m) => m.textContent.includes('Antwort vom Handy 📱'))`));
     check('Empfangen: Nachricht vom Handy erscheint', true);
+    // Im Verlauf stehen Zeit und Häkchen wie in der App unter der Gruppe; auf dem Foto nur noch in der Nachrichteninfo
+    // (MessagePreview) – dort weiß auf dunkler Pille, lesbar auch auf einem weißen Foto.
     const onWhite = await waitFor('weißes Foto geladen', () => page.eval(`(() => {
       const row = document.querySelector('.msg[data-id="white1"]');
       const img = row?.querySelector('.image img');
-      const meta = row?.querySelector('.meta.on-image');
-      if (!img?.naturalWidth || !meta) return null;
-      const st = getComputedStyle(meta);
-      return { bg: st.backgroundColor, color: st.color, tick: getComputedStyle(meta.querySelector('.tick')).color, radius: st.borderRadius };
+      if (!img?.naturalWidth) return null;
+      const preview = document.body.appendChild(infoPreviewEl(msgById('white1')));
+      const meta = preview.querySelector('.meta.on-image');
+      const st = meta && getComputedStyle(meta);
+      const out = meta ? { bg: st.backgroundColor, color: st.color, tick: getComputedStyle(meta.querySelector('.tick')).color, below: row.querySelector('.meta-below .meta')?.textContent || null, onImage: !!row.querySelector('.meta.on-image') } : null;
+      preview.remove();
+      return out;
     })()`), 10000).catch(() => null);
-    check('Zeit auf weißem Foto: weiß auf dunkler Pille (0,55), gelesen hellblau', onWhite?.bg === 'rgba(0, 0, 0, 0.55)' && onWhite.color === 'rgb(255, 255, 255)' && onWhite.tick === 'rgb(128, 191, 255)', JSON.stringify(onWhite));
-    // Das Foto füllt die Blase bis auf 3 px ringsum wie in der App (vorher blieben rechts 14 und unten 10 px leere Blase).
+    check(
+      'Zeit auf weißem Foto (Nachrichteninfo): weiß auf dunkler Pille (0,55), gelesen hellblau – im Verlauf unter der Blase',
+      onWhite?.bg === 'rgba(0, 0, 0, 0.55)' && onWhite.color === 'rgb(255, 255, 255)' && onWhite.tick === 'rgb(128, 191, 255)' && !onWhite.onImage && /\d:\d\d/.test(onWhite.below || ''),
+      JSON.stringify(onWhite),
+    );
+    // Foto ohne Text randlos wie in der App: Die Blase schneidet es in ihre Form (vorher 3 px Rand ringsum).
     const inset = await page.eval(`(() => {
       const row = document.querySelector('.msg[data-id="white1"]');
-      const b = row.querySelector('.bubble').getBoundingClientRect();
+      const bubble = row.querySelector('.bubble');
+      const b = bubble.getBoundingClientRect();
       const i = row.querySelector('.image').getBoundingClientRect();
-      return [i.left - b.left, b.right - i.right, i.top - b.top, b.bottom - i.bottom].map((v) => Math.round(v * 10) / 10);
+      return { edges: [i.left - b.left, b.right - i.right, i.top - b.top, b.bottom - i.bottom].map((v) => Math.round(v * 10) / 10), edge: bubble.classList.contains('edge'), clip: getComputedStyle(bubble).overflow, radius: getComputedStyle(bubble).borderTopLeftRadius };
     })()`);
-    check('Foto füllt die Blase: ringsum 3 px', inset.every((v) => v === 3), JSON.stringify(inset));
+    check('Foto ohne Text: randlos in der Form der Blase', inset.edges.every((v) => v === 0) && inset.edge && inset.clip === 'hidden' && inset.radius === '20px', JSON.stringify(inset));
     await page.eval(`document.querySelector('.msg[data-id="white1"]')?.scrollIntoView({ block: 'center' })`);
     await page.shot(shots && path.join(shots, 'web-3-chat.png'));
 

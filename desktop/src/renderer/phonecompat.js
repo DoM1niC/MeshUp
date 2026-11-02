@@ -188,6 +188,10 @@
  *      leer – anonym), „votes“ je Antwort count; „pollResults“ {message, force?} → {results} fragt beim Anzeigen nach (höchstens
  *      alle 30 s je Umfrage). Einmal-Ansicht aus Signal und Telegram ohne Neues (viewOnce wie bisher, nur am Handy). Ältere
  *      Handys schicken kein netResults – dann die Stimmen wie bisher
+ *  44  Chats archivieren wie in der App (conversations.archived; chatlist.js): Chats in „chats“ tragen archived, „chatSet“ nimmt
+ *      archived (true/false) wie pinned, muted und favorite – keine neue Anfrage. Archivierte stehen nicht in der Liste, sondern
+ *      unter „Archiviert“ oben, bleiben archiviert, wenn Neues kommt, und zählen nicht zu den Ungelesenen am Chats-Symbol.
+ *      Ältere Handys schicken kein archived und überlesen es an „chatSet“ – „Archivieren“ im Menü erst ab dieser Stufe
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -197,7 +201,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 43;
+  const API_LEVEL = 44;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -352,6 +356,8 @@
     netSearch: 42,
     // Umfrageergebnisse über die Bridge (Telegram): Zahlen ohne Wählende, „pollResults“ beim Anzeigen.
     netPollResults: 43,
+    // Chats archivieren: archived an „chats“ und „chatSet“ (nur ein Feld) – „Archiviert“ oben in der Liste, Menü „Archivieren“.
+    archive: 44,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

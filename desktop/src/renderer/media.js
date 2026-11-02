@@ -650,12 +650,22 @@ function stopRecording(cancel) {
   if (rec.recorder.state !== 'inactive') rec.recorder.stop();
 }
 
+/**
+ * Aufnahmeleiste wie in der App: im Feld der Papierkorb, direkt dahinter (ohne Einzug) der blinkende rote Punkt mit der
+ * Dauer und die mitlaufende Wellenform; rechts Senden im Kreis.
+ */
 function recordingBar() {
   return h(
     'div',
     { class: 'compose-row recording' },
-    h('button', { class: 'icon-btn', title: t('cancel'), onclick: () => stopRecording(true) }, icon('delete')),
-    h('div', { class: 'rec-box' }, h('span', { class: 'rec-dot' }), h('span', { id: 'rec-time' }, '0:00'), h('canvas', { id: 'rec-wave', class: 'rec-wave' })),
-    h('button', { class: 'send', title: t('send'), onclick: () => stopRecording(false) }, icon('send')),
+    h(
+      'div',
+      { class: 'rec-box' },
+      h('button', { class: 'icon-btn', title: t('cancel'), 'aria-label': t('cancel'), onclick: () => stopRecording(true) }, icon('delete')),
+      h('span', { class: 'rec-dot', 'aria-hidden': 'true' }),
+      h('span', { id: 'rec-time' }, '0:00'),
+      h('canvas', { id: 'rec-wave', class: 'rec-wave' }),
+    ),
+    h('button', { class: 'send', title: t('send'), 'aria-label': t('send'), onclick: () => stopRecording(false) }, icon('send')),
   );
 }

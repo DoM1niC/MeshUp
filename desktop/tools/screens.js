@@ -25,7 +25,13 @@
  *   Einzelchat im Netz blockieren – Menü, Rückfrage mit „Auch melden“, Hinweis statt der Eingabe, Info), netsearch (Stufe 42:
  *   „Neuer Chat“ mit „Weitere Treffer in Telegram“ aus der Suche der Bridge), netpoll (Stufe 43: Telegram-Gruppe
  *   mit Umfragen, deren Zahlen über die Bridge kommen – „Anonym · N Stimmen“, eine beendete, Abstimmungsdetails ohne Namen –
- *   und einer Einmal-Ansicht aus Telegram; prüft dabei, dass der Computer mit „pollResults“ nachfragt).
+ *   und einer Einmal-Ansicht aus Telegram; prüft dabei, dass der Computer mit „pollResults“ nachfragt), design (Chat im Stil
+ *   der App, M3 Expressive: Gruppen eng gestapelter Blasen mit der Zeit darunter, randloses Foto und Album, Dokument, Link,
+ *   verpasster Anruf, Zitate mit Symbol, Reaktions-Chips, Tipp-Anzeige; dazu die Antwort-Leiste im Feld samt per Klick
+ *   gezeigter Zeit und der Knopf „Nach unten“ mit der Zahl neuer Nachrichten), chatlist (Stufe 44: Chatliste wie in der App –
+ *   „Archiviert“ oben, Filter-Chips mit Haken und Zahlen samt Netz-Chips, Netz-Symbol am Profilbild, „schreibt …“ mit Punkten;
+ *   Menü mit „Archivieren“ und Hinweis mit „Rückgängig“ (prüft „chatSet“ mit archived), Archiv-Ansicht, Menü „Neu“ am „+“ und
+ *   die Vorschau eines Chats über „more“).
  * Infoseiten, die nicht ins Fenster passen, gibt es zusätzlich ganz nach unten gescrollt (…-end-…).
  *
  * Für die Szene „devices“ der App (tools/screens-android.sh) dient derselbe Aufruf mit --serve-link: MeshUp läuft dann
@@ -48,7 +54,7 @@ const { API_LEVEL } = require('../src/renderer/phonecompat');
 
 const ROOT = path.join(__dirname, '..');
 /** Szenen, für die das Handy die aktuelle Stufe meldet und die Liste weitere Chats bekommt (siehe Kopf). */
-const EXTRA_SCENES = ['contact', 'members', 'member', 'netinfo', 'netgroup', 'netadd', 'broadcastinfo', 'msginfo', 'newchat', 'newgroup', 'newbroadcast', 'storyprivacy', 'netlogin', 'thread', 'threads', 'readmarks', 'netblock', 'netsearch', 'netpoll'];
+const EXTRA_SCENES = ['contact', 'members', 'member', 'netinfo', 'netgroup', 'netadd', 'broadcastinfo', 'msginfo', 'newchat', 'newgroup', 'newbroadcast', 'storyprivacy', 'netlogin', 'thread', 'threads', 'readmarks', 'netblock', 'netsearch', 'netpoll', 'chatlist'];
 const arg = (name, fallback) => {
   const i = process.argv.indexOf(`--${name}`);
   return i >= 0 ? process.argv[i + 1] : fallback;
@@ -200,7 +206,7 @@ function waveform(seconds, seed) {
  * Chats, Nachrichten und Bilder für [lang] – Inhalt wie DemoData.kt in der App. Liefert den Handler für das simulierte
  * Handy (Anfragen wie DesktopApi.kt) und die Malaufträge für Profilbilder und Fotos.
  */
-function demo(lang, { extras = false, readMarks = false, netPoll = false } = {}) {
+function demo(lang, { extras = false, readMarks = false, netPoll = false, design = false, chatList = false } = {}) {
   const de = lang === 'de';
   const tr = (g, e) => (de ? g : e);
   const R = reference();
@@ -394,6 +400,27 @@ function demo(lang, { extras = false, readMarks = false, netPoll = false } = {})
   const family = 'family';
   msg(family, 'f1', from('mama', { kind: 1, text: tr('Morgenspaziergang 🌲', 'Morning walk 🌲'), image: photo('f1', 'forest', 1600, 1200, 21), time: at(0, 8, 15) }));
 
+  // Chat-Design wie in der App (Szene „design“): Gruppen eng gestapelter Blasen, randloses Foto und Album, Dokument,
+  // Linkvorschau, verpasster Anruf, Zitate mit Symbol, bearbeitet, Sprachnachricht, Reaktionen als Chips, Ben tippt gerade.
+  const ben = key('ben');
+  if (design) {
+    msg(ben, 'd1', from('ben', { text: tr('Hey! Hier die Fotos vom Lauf heute früh 🏃', 'Hey! Here are the photos from this morning’s run 🏃'), time: at(0, 8, 10) }));
+    msg(ben, 'd2', from('ben', { kind: 1, image: photo('d2', 'forest', 1600, 1100, 31), time: at(0, 8, 10) + 20000 }));
+    ['d3', 'd4', 'd5'].forEach((id, i) => msg(ben, id, from('ben', { kind: 1, image: photo(id, i % 2 ? 'forest' : 'lake', 1200, 900, 40 + i), album: { id: 'alb1', index: i }, time: at(0, 8, 11) })));
+    msg(ben, 'd6', { outgoing: true, text: tr('Wow, die sind richtig gut geworden!', 'Wow, these turned out great!'), time: at(0, 8, 15) });
+    msg(ben, 'd7', { outgoing: true, text: tr('Schickst du mir noch den Trainingsplan?', 'Could you send me the training plan?'), time: at(0, 8, 15) + 30000 });
+    msg(ben, 'd8', from('ben', { kind: 5, file: { name: tr('Trainingsplan_Herbst.pdf', 'Training_plan_autumn.pdf'), size: 245760, mime: 'application/pdf', complete: true, chunks: 1, have: 1 }, time: at(0, 8, 20) }));
+    msg(ben, 'd9', from('ben', {
+      text: tr('Und hier die Infos zum Lauftreff: https://lauftreff.example.org', 'And here’s the running club info: https://runclub.example.org'),
+      link: { url: tr('https://lauftreff.example.org', 'https://runclub.example.org'), title: tr('Lauftreff Lindenstraße', 'Maple Street Run Club'), description: tr('Jeden Dienstag und Donnerstag um 18:30 am Sportplatz.', 'Every Tuesday and Thursday at 6:30 pm at the track.'), hasImage: false },
+      time: at(0, 8, 21),
+    }));
+    msg(ben, 'd10', from('ben', { kind: 4, text: tr('Verpasster Sprachanruf', 'Missed voice call'), call: { missed: true, sec: 0 }, time: at(0, 8, 40) }));
+    msg(ben, 'd11', { outgoing: true, edited: true, text: tr('Danke! Ich les ihn mir heute Abend durch.', 'Thanks! I’ll read it tonight.'), reply: { id: 'd8', kind: 5, text: tr('📎 Trainingsplan_Herbst.pdf', '📎 Training_plan_autumn.pdf'), sender: name('ben') }, time: at(0, 8, 42) });
+    msg(ben, 'd12', { outgoing: true, kind: 3, voice: { ms: 8000, waveform: waveform(8, 3), played: true, heard: true, radio: false, ready: true }, time: at(0, 8, 43) });
+    msg(ben, 'd13', from('ben', { text: tr('Klingt gut, bis Dienstag! 👍', 'Sounds good, see you Tuesday! 👍'), reply: { id: 'd12', kind: 3, text: tr('Sprachnachricht', 'Voice message'), sender: tr('Du', 'You') }, reactions: [{ emoji: '👍', count: 1, mine: true }, { emoji: '🔥', count: 2, mine: false }], time: at(0, 9, 5) }));
+  }
+
   const avatarOfGroup = (id, motif, a, b) => avatarId(id, motif, a, b, id.length * 7);
   const groupAvatar = {
     [hiking]: avatarOfGroup('hiking', 'peak', 0xff81c784, 0xff1b5e20),
@@ -442,6 +469,7 @@ function demo(lang, { extras = false, readMarks = false, netPoll = false } = {})
     direct('clara', { lastText: `📷 ${tr('Unvergesslich! 🎶', 'Unforgettable! 🎶')}`, lastKind: 1, lastOutgoing: true, lastTime: at(1, 12, 48), favorite: true }),
     direct('lukas', { lastText: tr('Verpasster Sprachanruf', 'Missed voice call'), lastKind: 4, lastTime: at(1, 11, 15) }),
     direct('paul', { lastText: tr('Klingt gut 👍', 'Sounds good 👍'), lastTime: at(2, 18, 30) }),
+    ...(design ? [direct('ben', { lastText: tr('Klingt gut, bis Dienstag! 👍', 'Sounds good, see you Tuesday! 👍'), lastTime: at(0, 9, 5), typing: true, status: tr('online', 'online'), online: true })] : []),
     direct('mia', { lastText: tr('Ja, bring ich dir mit!', "Yes, I'll bring it!"), lastOutgoing: true, lastTime: at(3, 14, 20) }),
     group('neighbors', tr('Nachbarn Lindenstraße 🏡', 'Maple Street Neighbors 🏡'), { lastText: `${name('nina')}: ${tr('Flohmarkt am Sonntag – wer macht mit? 🧺', "Yard sale on Sunday – who's joining? 🧺")}`, lastTime: at(4, 19, 12), admin: false }),
   ];
@@ -629,9 +657,17 @@ function demo(lang, { extras = false, readMarks = false, netPoll = false } = {})
     chats.push(
       { ...direct('tom', { lastText: tr('Bin in 10 Minuten da!', "I'll be there in 10 minutes!"), lastTime: at(0, 8, 2) }), id: waTom, avatarId: tomAvatar, peerKey: ghost('tom'), network: 'whatsapp', netLabel: 'WhatsApp', netKind: 'dm', saved: false, netBlocked: false, netCaps: { block: true, blockSpam: false, noUnblock: false } },
       { ...direct('tom', { lastText: tr('Hi! Wir kennen uns vom Lauftreff, oder? 😊', 'Hi! We know each other from the running club, right? 😊'), lastTime: at(0, 9, 12) }), id: tgEva, title: 'Eva Lindner', avatarId: evaAvatar, peerKey: 'x:telegram:eva', network: 'telegram', netLabel: 'Telegram', netKind: 'dm', saved: false, netBlocked: false, netCaps: { block: true, blockSpam: true, noUnblock: false } },
-      { ...group(waGroup, chatInfo[waGroup].title, { lastText: `${name('ben')}: ${tr('Heute Intervalle – 6 × 800 m 💪', 'Intervals today – 6 × 800 m 💪')}`, lastTime: at(0, 7, 45) }), avatarId: clubAvatar, network: 'whatsapp', netLabel: 'WhatsApp', netKind: 'group' },
+      { ...group(waGroup, chatInfo[waGroup].title, { lastText: `${name('ben')}: ${tr('Heute Intervalle – 6 × 800 m 💪', 'Intervals today – 6 × 800 m 💪')}`, lastTime: at(0, 7, 45), unread: chatList ? 5 : 0 }), avatarId: clubAvatar, network: 'whatsapp', netLabel: 'WhatsApp', netKind: 'group' },
       { ...group(bl, chatInfo[bl].title, { lastText: tr('Samstag ab 17 Uhr bei uns im Garten 🔥', 'Saturday from 5 pm in our garden 🔥'), lastOutgoing: true, lastTime: at(2, 19, 4) }), group: false, broadcast: true, avatarId: null },
     );
+  }
+  // Chatliste wie in der App (Szene „chatlist“, Stufe 44): drei archivierte (einer ungelesen), Jonas tippt gerade.
+  if (chatList) {
+    for (const c of chats) {
+      if (c.id === key('paul') || c.id === key('mia')) c.archived = true;
+      if (c.id === 'neighbors') Object.assign(c, { archived: true, unread: 2 });
+      if (c.id === key('jonas')) c.typing = true;
+    }
   }
   // Telegram-Gruppe (Szene „netpoll“, Stufe 43): Umfragen, deren Zahlen über die Bridge kommen (pollresults.v1 – anonym, wie
   // DesktopNetPolls.bubble), eine im Netz beendet, dazu eine Einmal-Ansicht aus Telegram (nur am Handy zu öffnen).
@@ -757,8 +793,18 @@ function demo(lang, { extras = false, readMarks = false, netPoll = false } = {})
       case 'send':
         sent.push(req);
         return {};
+      // Ältere Nachrichten vor before (die neuesten limit davon) – auch für die Vorschau in der Chatliste (before in der Zukunft).
       case 'more':
-        return { chat: req.chat, messages: [] };
+        return { chat: req.chat, messages: (messages[req.chat] || []).filter((m) => m.time < (req.before ?? Infinity)).slice(-(req.limit || 80)) };
+      // Chat anheften, stumm, Favorit, archivieren (Stufe 44): Stand übernehmen und die Liste schicken wie das Handy.
+      case 'chatSet': {
+        const c = chats.find((x) => x.id === req.chat);
+        if (!c) throw new Error('Chat nicht gefunden');
+        for (const k of ['pinned', 'muted', 'favorite', 'archived']) if (typeof req[k] === 'boolean') c[k] = req[k];
+        sent.push(req);
+        setTimeout(() => events.send({ t: 'event', e: 'chats', chats }), 50);
+        return {};
+      }
       case 'avatar': {
         const data = images.get(req.avatarId);
         if (!data) throw new Error('Kein Bild');
@@ -863,7 +909,7 @@ function demo(lang, { extras = false, readMarks = false, netPoll = false } = {})
     }
   };
   const locations = Object.values(messages).flat().filter((m) => m.location).map((m) => ({ id: m.id, ...m.location }));
-  return { paint, handler, maps, locations, events, sent, pollAsks, chats: { lena, hiking, neighbors: 'neighbors', waTom, waGroup, bl, tgEva, tgGroup }, people: { nina: { key: key('nina'), name: name('nina'), avatarId: P.nina.avatarId } } };
+  return { paint, handler, maps, locations, events, sent, pollAsks, messages, chats: { lena, hiking, neighbors: 'neighbors', waTom, waGroup, bl, tgEva, tgGroup, ben, mehmet: key('mehmet') }, people: { nina: { key: key('nina'), name: name('nina'), avatarId: P.nina.avatarId } } };
 }
 
 // ------------------------------------------------------------------ Karten
@@ -909,7 +955,7 @@ async function shoot(lang, { out, dir, themes, scenes, width, height, scale, por
     page = await Page.open(debugPort);
     await page.eval(PAINT_SOURCE);
     const extras = scenes.some((x) => EXTRA_SCENES.includes(x));
-    const data = demo(lang, { extras, readMarks: scenes.includes('readmarks'), netPoll: scenes.includes('netpoll') });
+    const data = demo(lang, { extras, readMarks: scenes.includes('readmarks'), netPoll: scenes.includes('netpoll'), design: scenes.includes('design'), chatList: scenes.includes('chatlist') });
     const images = new Map();
     for (const job of data.paint) {
       const fn = job.kind === 'avatar' ? 'avatar' : 'scene';
@@ -1203,6 +1249,53 @@ async function shoot(lang, { out, dir, themes, scenes, width, height, scale, por
         await settle();
         await capture(name);
       });
+      await shot('chatlist', theme, async (name) => {
+        // Chatliste wie in der App (Stufe 44): „Archiviert“ oben, Chips mit Haken und Zahlen, Netz-Symbol am Bild, „schreibt …“.
+        await page.eval(`closeFloating(); showSection('chats'); setChatFilter('all'); openChat(${JSON.stringify(data.chats.lena)})`);
+        await waitFor('Liste mit Archiv', () => page.eval("!!document.querySelector('#chat-list .archived-entry') && !!document.querySelector('.chat-row .typing-dots') && document.querySelectorAll('.msg').length > 3"), 8000);
+        await settle();
+        await capture(name);
+        // Menü zum Chat mit „Archivieren“, danach der Hinweis mit „Rückgängig“.
+        const mehmet = JSON.stringify(data.chats.mehmet);
+        await page.eval(`openChatListMenu(${mehmet}, { anchor: CL.rows.get(${mehmet}).querySelector('.row-menu') })`);
+        await waitFor('Menü', () => page.eval("!!document.querySelector('.chat-list-menu [data-action=\"archiveChat\"]')"), 3000);
+        await sleep(300);
+        await capture(name.replace('-chatlist-', '-chatlist-menu-'));
+        await page.eval("document.querySelector('.chat-list-menu [data-action=\"archiveChat\"]').click()");
+        await waitFor('archiviert', () => data.sent.some((r) => r.t === 'chatSet' && r.chat === data.chats.mehmet && r.archived === true), 3000);
+        await waitFor('Rückgängig', () => page.eval("!!document.querySelector('#toast:not([hidden]) .toast-action') && !CL.rows.get(" + mehmet + ")?.isConnected"), 3000);
+        await sleep(400);
+        await capture(name.replace('-chatlist-', '-chatlist-undo-'));
+        await page.eval("document.querySelector('#toast .toast-action').click()");
+        await waitFor('zurück', () => data.sent.some((r) => r.t === 'chatSet' && r.chat === data.chats.mehmet && r.archived === false), 3000);
+        // Archiv-Ansicht.
+        await page.eval('openArchive()');
+        await waitFor('Archiv', () => page.eval("S.sideMode === 'archived' && document.querySelectorAll('#chat-list .chat-row').length >= 3"), 3000);
+        await settle();
+        await capture(name.replace('-chatlist-', '-chatlist-archive-'));
+        await page.eval('leaveArchive()');
+        // „+“ als Menü (Neuer Chat, Neue Gruppe, Neuer Broadcast).
+        await page.eval("document.querySelector('.side-head .fab-btn').click()");
+        await waitFor('Menü Neu', () => page.eval("!!document.querySelector('.menu.fab-menu')"), 3000);
+        await sleep(300);
+        await capture(name.replace('-chatlist-', '-chatlist-new-'));
+        await page.eval('closeFloating()');
+        // Vorschau am Profilbild (ohne Lesebestätigung, über „more“).
+        await page.eval(`openPeek(${JSON.stringify(data.chats.hiking)}, CL.rows.get(${JSON.stringify(data.chats.hiking)}).querySelector('.avatar-wrap'))`);
+        await waitFor('Vorschau', () => page.eval("document.querySelectorAll('.chat-peek .peek-msg').length > 3"), 5000);
+        await settle();
+        await capture(name.replace('-chatlist-', '-chatlist-peek-'));
+        await page.eval('closeFloating()');
+        // Filter „Ungelesen“ mit Haken und Zahl.
+        await page.eval("setChatFilter('unread')");
+        await settle();
+        await capture(name.replace('-chatlist-', '-chatlist-unread-'));
+        // Netz-Chip „WhatsApp“ mit seiner Zahl (gilt statt des Filters).
+        await page.eval("setChatFilter('all', 'whatsapp')");
+        await settle();
+        await capture(name.replace('-chatlist-', '-chatlist-net-'));
+        await page.eval("setChatFilter('all')");
+      });
       await shot('netlogin', theme, async (name) => {
         await page.eval("showSection('settings'); openSettingsPage('networks')");
         await waitFor('Verbundene Netze', () => page.eval("!!document.querySelector('.settings-list[data-page=\"networks\"] .set-heading')"), 8000);
@@ -1238,6 +1331,32 @@ async function shoot(lang, { out, dir, themes, scenes, width, height, scale, por
         await sleep(400);
         await capture(`desktop-group-${theme}-${lang}`);
         if (extras) await panelEnd(`desktop-group-end-${theme}-${lang}`);
+      }
+      if (scenes.includes('design')) {
+        // Chat-Design wie in der App: Gruppen, randlose Medien, Karten, Zitate mit Symbol, Reaktions-Chips, Tipp-Anzeige.
+        await page.eval(`closeFloating(); S.panel = null; showSection('chats'); openChat(${JSON.stringify(data.chats.ben)})`);
+        await waitFor('Chat offen', () => page.eval("!!document.querySelector('.msg[data-id=\"d13\"]') && !!document.querySelector('.typing-row')"), 8000);
+        await settle();
+        await page.eval('scrollToBottom()');
+        await sleep(300);
+        await capture(`desktop-design-${theme}-${lang}`);
+        // Antworten auf die Sprachnachricht (Leiste im Feld) und Zeit einer Blase mitten in der Gruppe per Klick.
+        await page.eval("startReply(S.msgs.find((m) => m.id === 'd12')); document.querySelector('.msg[data-id=\"d6\"] .bubble .text').click()");
+        await waitFor('Zeit gezeigt', () => page.eval("document.querySelector('.msg[data-id=\"d6\"]').classList.contains('reveal') && !!document.querySelector('#composer .reply-bar')"), 3000);
+        await page.eval("document.querySelector('.msg[data-id=\"d6\"]').scrollIntoView({ block: 'center' })");
+        await sleep(400);
+        await capture(`desktop-design-reply-${theme}-${lang}`);
+        await page.eval('S.replyTo = null; renderComposer()');
+        // Weiter oben lesen, unten kommt Neues: Zahl am Knopf „Nach unten“.
+        await page.eval("document.getElementById('messages').scrollTop = 0");
+        await sleep(400);
+        const list = data.messages[data.chats.ben];
+        list.push({ ...list.find((m) => m.id === 'd13'), id: 'd14', text: lang === 'de' ? 'Ach, und bring Wasser mit 💧' : 'Oh, and bring water 💧', reply: null, reactions: [], time: Date.now() });
+        data.events.send({ t: 'event', e: 'messages', chat: data.chats.ben, messages: list });
+        await waitFor('Zahl am Knopf', () => page.eval("!document.querySelector('#to-bottom .tb-badge').hidden"), 5000);
+        await sleep(400);
+        await capture(`desktop-design-new-${theme}-${lang}`);
+        list.pop();
       }
       await page.eval('closeChat()');
       await extraScenes(theme);

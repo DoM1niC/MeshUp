@@ -410,7 +410,9 @@ async function main() {
         const r = document.querySelector('.voice[data-voice-id="' + id + '"] ' + sel).getBoundingClientRect();
         return { x: r.x, r: r.right, y: r.y, b: r.bottom };
       };
-      const parts = (id) => ({ play: box(id, '.play'), wave: box(id, '.wave'), mic: box(id, '.v-mic'), dur: box(id, '.dur'), meta: box(id, '.v-foot .meta') });
+      const parts = (id) => ({ play: box(id, '.play'), wave: box(id, '.wave'), mic: box(id, '.v-mic'), dur: box(id, '.dur') });
+      // Zeit und Häkchen stehen wie in der App unter der Blase (bzw. der Gruppe), nicht mehr in der Sprachnachricht.
+      const metaBelow = (id) => !!document.querySelector('.msg[data-id="' + id + '"] .meta-below .meta') && !document.querySelector('.voice[data-voice-id="' + id + '"] .meta');
       return {
         widths: ['v-new', 'v-old', 'v-out'].map((id) => document.querySelector('.msg[data-id="' + id + '"] .bubble').getBoundingClientRect().width),
         out: parts('v-out'),
@@ -418,7 +420,10 @@ async function main() {
         photos: document.querySelectorAll('.voice .avatar').length,
         voices: document.querySelectorAll('.voice').length,
         knob: !!document.querySelector('.voice .knob'),
-        button: getComputedStyle(document.querySelector('.voice[data-voice-id="v-old"] .play')).backgroundColor,
+        button: getComputedStyle(document.querySelector('.voice[data-voice-id="v-old"] .play')).color,
+        buttonBg: getComputedStyle(document.querySelector('.voice[data-voice-id="v-old"] .play')).backgroundColor,
+        buttonRadius: getComputedStyle(document.querySelector('.voice[data-voice-id="v-old"] .play')).borderTopLeftRadius,
+        below: ['v-new', 'v-out'].every(metaBelow),
         speed: getComputedStyle(document.querySelector('.voice[data-voice-id="v-old"] .speed')).display,
         state: [document.querySelector('.voice[data-voice-id="v-new"] .v-mic').getAttribute('aria-label'), document.querySelector('.voice[data-voice-id="v-out"] .v-mic').getAttribute('aria-label')],
       };
@@ -426,9 +431,17 @@ async function main() {
     check('Blase kompakt (260–310 px)', layout.widths.every((w) => w >= 260 && w <= 310), layout.widths.map((w) => w.toFixed(0)).join(', '));
     const { out, inc } = layout;
     check('Eigene wie fremde: Abspielknopf, daneben die Wellenform', out.play.r <= out.wave.x + 1 && inc.play.r <= inc.wave.x + 1);
-    check('Darunter Mikrofon und Dauer links (unter der Wellenform), Uhrzeit und Haken rechts', out.mic.y >= out.wave.b - 2 && Math.abs(out.mic.x - out.wave.x) < 2 && out.dur.x >= out.mic.r && out.meta.r > out.dur.r && Math.abs(out.meta.r - out.wave.r) < 3);
+    check(
+      'Rechts neben der Wellenform Mikrofon und Dauer, Uhrzeit und Haken unter der Blase',
+      [out, inc].every((p) => p.mic.x >= p.wave.r - 1 && p.mic.y < p.wave.b && p.mic.b > p.wave.y && p.dur.x >= p.mic.r) && layout.below,
+      JSON.stringify({ wave: out.wave, mic: out.mic, dur: out.dur, below: layout.below }),
+    );
     check('Kein Profilbild an Sprachnachrichten', layout.photos === 0, `${layout.photos} bei ${layout.voices}`);
-    check('Gefüllter Abspielknopf, kein Punkt auf der Wellenform, Tempo-Pille erst beim Abspielen', layout.button === 'rgb(0, 120, 212)' && !layout.knob && layout.speed === 'none', layout.button);
+    check(
+      'Tonaler runder Abspielknopf, kein Punkt auf der Wellenform, Tempo-Pille erst beim Abspielen',
+      layout.button === 'rgb(0, 120, 212)' && layout.buttonBg !== layout.button && layout.buttonRadius === '20px' && !layout.knob && layout.speed === 'none',
+      `${layout.button} auf ${layout.buttonBg}, ${layout.buttonRadius}`,
+    );
     const mics = { neu: await micColor('v-new'), gehört: await micColor('v-old'), abgespielt: await micColor('v-out'), offen: await micColor('v-fail') };
     check(
       'Mikrofon: grün ungehört, blau abgespielt (auch eigene), grau bei eigenen ohne Abspielen',
@@ -454,6 +467,9 @@ async function main() {
       return [getComputedStyle(el.querySelector('.speed')).display, r.x >= wave.right && r.y < wave.bottom && r.bottom > wave.y];
     })()`);
     check('Tempo-Pille beim Abspielen rechts neben der Wellenform', pill[0] !== 'none' && pill[1], JSON.stringify(pill));
+    await sleep(300);
+    const shape = await page.eval(`getComputedStyle(document.querySelector('.voice[data-voice-id="v-new"] .play')).borderTopLeftRadius`);
+    check('… der Abspielknopf wird beim Abspielen zum abgerundeten Quadrat', shape === '12px', shape);
     await sleep(800);
     const frames = await page.eval(`new Promise((resolve) => {
       const el = document.querySelector('.voice[data-voice-id="v-new"]');

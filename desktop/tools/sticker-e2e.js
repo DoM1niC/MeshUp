@@ -210,14 +210,15 @@ async function appChecks(page, { shots, handler, requests, ids }) {
       const img = row?.querySelector('.sticker img');
       if (!img?.naturalWidth) return null;
       const box = row.querySelector('.sticker').getBoundingClientRect();
-      return { bubble: !!row.querySelector('.bubble'), w: Math.round(box.width), h: Math.round(box.height), src: img.getAttribute('src'), alt: img.alt, pill: !!row.querySelector('.note-meta-row .emoji-meta'), bg: getComputedStyle(row.querySelector('.sticker')).backgroundColor };
+      return { bubble: !!row.querySelector('.bubble'), w: Math.round(box.width), h: Math.round(box.height), src: img.getAttribute('src'), alt: img.alt, pill: !!row.querySelector('.note-meta-row .emoji-meta'), below: !!row.querySelector('.meta-below .meta'), bg: getComputedStyle(row.querySelector('.sticker')).backgroundColor };
     })()`),
     15000,
   );
-  check('Sticker ohne Blase, 160 px, durchsichtig, Uhrzeit als Pille', !sk1.bubble && sk1.w === 160 && sk1.h === 160 && sk1.pill && /rgba\(0, 0, 0, 0\)|transparent/.test(sk1.bg), JSON.stringify(sk1));
+  // Wie in der App steht die Uhrzeit im Verlauf unter der Gruppe, nicht mehr als Pille am Sticker.
+  check('Sticker ohne Blase, 160 px, durchsichtig, Uhrzeit darunter', !sk1.bubble && sk1.w === 160 && sk1.h === 160 && !sk1.pill && sk1.below && /rgba\(0, 0, 0, 0\)|transparent/.test(sk1.bg), JSON.stringify(sk1));
   check('Foto-Sticker: Medium über „media“ mit sticker, am Computer von der Platte (meshup-media:)', sk1.src.startsWith('meshup-media:') && asked('media', (r) => r.message === 'sk1' && r.sticker === true).length === 1, sk1.src);
   check('Ersatztext aus label des Netzes', sk1.alt === 'Lachender Smiley', sk1.alt);
-  const own = await page.eval(`(() => { const row = document.querySelector('#messages .msg[data-id="sk2"]'); return { out: row.classList.contains('out'), tick: !!row.querySelector('.emoji-meta .tick') }; })()`);
+  const own = await page.eval(`(() => { const row = document.querySelector('#messages .msg[data-id="sk2"]'); return { out: row.classList.contains('out'), tick: !!row.querySelector('.meta-below .meta .tick') }; })()`);
   check('Eigener Sticker rechts mit Haken', own.out && own.tick, JSON.stringify(own));
 
   // Großer Sticker, der erst aufs Handy muss: Standbild, Anfrage startet das Laden, danach das Medium.

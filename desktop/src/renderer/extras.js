@@ -1,7 +1,7 @@
 'use strict';
 /* global api, S, h, icon, t, toast, errorText, closeFloating, renderSidebar, jumpTo, chatTime, fmtTime, panelHead, overlayRoot, fmtFull, duration,
    placeNear, openPanel, renderPanel, renderComposer, stopTyping, fmtShort, previewNodes, formattedNodes, MeshEmoticons, MeshMentions, fieldMentions,
-   setFieldMentions, loadAvatar, threadParams, threadRootNow, draftKey */
+   setFieldMentions, loadAvatar, threadParams, threadRootNow, draftKey, metaSpace */
 
 /*
  * Chat-Extras am Computer: markierte Nachrichten (Stern), angepinnte Nachrichten, „Einmal ansehen“
@@ -95,7 +95,8 @@ function viewOnceEl(m) {
     { class: `view-once${vo.opened ? ' opened' : ''}${fresh ? ' fresh' : ''}`, title: fresh ? t('vo_open_on_phone') : t('view_once') },
     h('span', { class: 'vo-icon' }, '1'),
     h('div', { class: 'vo-main' }, h('div', { class: 'vo-label' }, vo.kind === 'voice' && vo.ms ? `${label} · ${duration(vo.ms)}` : label), h('div', { class: 'vo-sub' }, sub)),
-    h('span', { class: 'meta-space' }),
+    // Platz für Zeit und Häkchen nur, wenn sie in der Blase stehen (im Verlauf darunter, app.js metaSpace).
+    metaSpace(),
   );
 }
 

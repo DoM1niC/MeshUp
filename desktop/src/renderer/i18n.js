@@ -125,6 +125,7 @@
     // Unterhaltung
     group: 'Group',
     scroll_down: 'Scroll to bottom',
+    new_messages_n: { one: '{count} new message', other: '{count} new messages' },
     back_to_chats: 'Back to chats',
     loading: 'Loading…',
     // Animationen (motion.js): Schalter im Menü ⋮
@@ -204,6 +205,8 @@
     reactions: 'Reactions',
     react: 'React',
     remove_reaction: 'Remove reaction',
+    react_add: 'Add reaction',
+    react_with: 'React with {emoji}',
     reply: 'Reply',
 
     // Eingabe
@@ -312,6 +315,23 @@
     cm_mark_unread: 'Mark as unread',
     cm_net_archive: 'Archive in {name}',
     cm_net_unarchive: 'Unarchive in {name}',
+    // Chatliste wie in der App (Stufe 44, chatlist.js): Archiv, Filter mit Zahlen, Menü „Neu“, Vorschau
+    cm_archive: 'Archive',
+    cm_unarchive: 'Unarchive',
+    archived: 'Archived',
+    archived_hint: 'Archived chats stay archived when new messages arrive.',
+    archived_empty: 'No archived chats',
+    archived_count: { one: '{count} chat', other: '{count} chats' },
+    archived_unread: { one: '{count} unread chat', other: '{count} unread chats' },
+    archived_done: 'Chat archived',
+    unarchived_done: 'Chat unarchived',
+    undo: 'Undo',
+    filter_label: 'Filter chats',
+    new_menu: 'New',
+    peek_title: 'Preview of {name}',
+    peek_hint: 'Preview only – not marked as read',
+    peek_open: 'Open chat',
+    peek_empty: 'No messages yet',
     cm_block: 'Block contact',
     cm_unblock: 'Unblock contact',
     cm_delete_group: 'Delete group',
@@ -1214,6 +1234,7 @@
     // Unterhaltung
     group: 'Gruppe',
     scroll_down: 'Nach unten',
+    new_messages_n: { one: '{count} neue Nachricht', other: '{count} neue Nachrichten' },
     back_to_chats: 'Zurück zu den Chats',
     loading: 'Wird geladen …',
     // Animationen (motion.js): Schalter im Menü ⋮
@@ -1293,6 +1314,8 @@
     reactions: 'Reaktionen',
     react: 'Reagieren',
     remove_reaction: 'Reaktion entfernen',
+    react_add: 'Reaktion hinzufügen',
+    react_with: 'Mit {emoji} reagieren',
     reply: 'Antworten',
 
     // Eingabe
@@ -1398,6 +1421,23 @@
     cm_mark_unread: 'Als ungelesen markieren',
     cm_net_archive: 'In {name} archivieren',
     cm_net_unarchive: 'Aus dem {name}-Archiv holen',
+    // Chatliste wie in der App (Stufe 44, chatlist.js): Archiv, Filter mit Zahlen, Menü „Neu“, Vorschau
+    cm_archive: 'Archivieren',
+    cm_unarchive: 'Aus dem Archiv holen',
+    archived: 'Archiviert',
+    archived_hint: 'Archivierte Chats bleiben archiviert, auch wenn neue Nachrichten kommen.',
+    archived_empty: 'Keine archivierten Chats',
+    archived_count: { one: '{count} Chat', other: '{count} Chats' },
+    archived_unread: { one: '{count} ungelesener Chat', other: '{count} ungelesene Chats' },
+    archived_done: 'Chat archiviert',
+    unarchived_done: 'Chat aus dem Archiv geholt',
+    undo: 'Rückgängig',
+    filter_label: 'Chats filtern',
+    new_menu: 'Neu',
+    peek_title: 'Vorschau von {name}',
+    peek_hint: 'Nur Vorschau – gilt nicht als gelesen',
+    peek_open: 'Chat öffnen',
+    peek_empty: 'Noch keine Nachrichten',
     cm_block: 'Kontakt blockieren',
     cm_unblock: 'Blockierung aufheben',
     cm_delete_group: 'Gruppe löschen',

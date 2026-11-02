@@ -1,0 +1,88 @@
+'use strict';
+
+/*
+ * Regeln der Chatliste wie in der App (ui/home/ChatsTab.kt, M3 Expressive) – reine Logik, auch unter Node getestet
+ * (test/chatlist.test.js); gezeichnet wird in app.js (renderChatList, chatRowEl).
+ *
+ *  - Archiv (Stufe 44, phonecompat.js „archive“): Archivierte (archived vom Handy) stehen nicht in der Liste, sondern unter
+ *    „Archiviert“ oben – mit der Zahl der Chats darin bzw. der ungelesenen; die Suche findet sie trotzdem. Sie zählen nicht
+ *    zu den Ungelesenen am Chats-Symbol der Leiste links und nicht in den Zahlen an den Filtern.
+ *  - Filter: Alle, Ungelesen (mit der Zahl ungelesener Chats), Favoriten, Gruppen und je Netz mit Chats ein Chip (mit seiner
+ *    Ungelesen-Zahl). Ein gewählter Netz-Chip gilt statt des Filters; ein zweiter Klick nimmt ihn zurück.
+ */
+(function (root, factory) {
+  const rules = factory();
+  if (typeof module === 'object' && module.exports) module.exports = rules;
+  else root.MeshChatList = rules;
+})(globalThis, () => {
+  /** Filter über der Liste (gemerkt im localStorage). */
+  const FILTERS = Object.freeze(['all', 'unread', 'favorites', 'groups']);
+
+  const unreadOf = (c) => Number(c?.unread) > 0;
+
+  /**
+   * Was die Liste zeigt: im Archiv (archive) die archivierten Chats; sonst die übrigen, gefiltert – mit Suchtext (query)
+   * auch archivierte. matches(c, q) prüft den Suchtext (Name, Vorschau); net = gewählter Netz-Chip (oder null).
+   */
+  function visible(chats, { query = '', filter = 'all', net = null, archive = false, matches = () => true } = {}) {
+    const q = String(query || '')
+      .trim()
+      .toLowerCase();
+    return (Array.isArray(chats) ? chats : []).filter((c) => {
+      if (!c) return false;
+      if (archive) return !!c.archived && (!q || matches(c, q));
+      if (q && !matches(c, q)) return false;
+      if (c.archived && !q) return false;
+      if (net) return c.network === net;
+      if (filter === 'unread') return unreadOf(c);
+      if (filter === 'favorites') return !!c.favorite;
+      if (filter === 'groups') return !!c.group;
+      return true;
+    });
+  }
+
+  /** Eintrag „Archiviert“: Zahl der archivierten Chats und der ungelesenen darunter (null = keiner archiviert). */
+  function archiveSummary(chats) {
+    const archived = (Array.isArray(chats) ? chats : []).filter((c) => c?.archived);
+    if (!archived.length) return null;
+    return { total: archived.length, unread: archived.filter(unreadOf).length };
+  }
+
+  /** Zahl rechts am Eintrag „Archiviert“: die ungelesenen (in der Akzentfarbe), sonst alle. */
+  function archiveCount(summary) {
+    if (!summary) return null;
+    return summary.unread > 0 ? { count: summary.unread, unread: true } : { count: summary.total, unread: false };
+  }
+
+  /** Chats mit Ungelesenem für den Chip „Ungelesen“ – ohne archivierte (die stehen nicht in der Liste). */
+  function unreadCount(chats) {
+    return (Array.isArray(chats) ? chats : []).filter((c) => c && !c.archived && unreadOf(c)).length;
+  }
+
+  /** Zähler am Chats-Symbol der Leiste links wie am Reiter „Chats“ der App: ohne stumme und archivierte. */
+  function railUnread(chats) {
+    return (Array.isArray(chats) ? chats : []).filter((c) => c && !c.muted && !c.archived && unreadOf(c)).length;
+  }
+
+  /**
+   * Chips der Netze, in denen es Chats gibt (Reihenfolge wie in der Liste): {network, label, unread} – unread = ungelesene,
+   * nicht archivierte Chats in diesem Netz.
+   */
+  function networks(chats) {
+    const out = new Map();
+    for (const c of Array.isArray(chats) ? chats : []) {
+      if (!c?.network) continue;
+      const n = out.get(c.network) || { network: c.network, label: c.netLabel || c.network, unread: 0 };
+      if (!c.archived && unreadOf(c)) n.unread++;
+      out.set(c.network, n);
+    }
+    return [...out.values()];
+  }
+
+  /** Gemerkter Netz-Filter gilt nur, solange das Netz Chats hat (sonst wieder der Filter darunter). */
+  function activeNet(chats, net) {
+    return net && networks(chats).some((n) => n.network === net) ? net : null;
+  }
+
+  return Object.freeze({ FILTERS, visible, archiveSummary, archiveCount, unreadCount, railUnread, networks, activeNet });
+});

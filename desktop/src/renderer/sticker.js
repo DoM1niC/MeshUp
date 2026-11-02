@@ -1,5 +1,5 @@
 'use strict';
-/* global h, icon, t, KIND, canUse, MeshLazy, MeshMediaLoad, senderEl, noteHeadEl, reactionsEl, broadcastMark, statusTick, fmtTime, MeshImageFile, MeshStickerView, MeshStickerPanel, MeshStickerEditor, api, toast, errorText, lazyImage, loadMedia */
+/* global h, icon, t, KIND, canUse, MeshLazy, MeshMediaLoad, senderEl, noteHeadEl, pillMetaEl, MeshImageFile, MeshStickerView, MeshStickerPanel, MeshStickerEditor, api, toast, errorText, lazyImage, loadMedia */
 
 // Sticker (Stufe 35): nur der Rahmen ohne Blase; Bild, Ansicht, Menü, Auswahl, Editor und Vertrag kommen nach (sticker*.js).
 const isSticker = (m) => !!m?.sticker && canUse('stickers');
@@ -15,9 +15,8 @@ function stickerEl(m, showSender) {
   // Das Bild setzt stickerview.js – beim ersten Sticker erst, wenn er zu sehen ist (dann nachgeladen).
   if (MeshLazy.ready('stickerView')) MeshStickerView.fill(box, m);
   else MeshMediaLoad.whenVisible(box, () => MeshLazy.run('stickerView', () => MeshStickerView.fill(box, m, true)));
-  const star = m.starred && h('span', { class: 'star', title: t('starred') }, icon('star'));
-  const meta = h('span', { class: 'emoji-meta' }, star, broadcastMark(m), fmtTime.format(m.time), m.outgoing && statusTick(m));
-  return h('div', { class: 'note-col' }, showSender && senderEl(m), noteHeadEl(m), box, h('div', { class: 'note-meta-row' }, meta), reactionsEl(m));
+  // Zeit und Häkchen als Pille darunter (im Verlauf stattdessen unter der Gruppe, app.js pillMetaEl); Reaktionen hängt messageRow an.
+  return h('div', { class: 'note-col' }, showSender && senderEl(m), noteHeadEl(m), box, pillMetaEl(m));
 }
 
 const stickersChanged = () => typeof MeshStickerPanel !== 'undefined' && MeshStickerPanel.refresh();

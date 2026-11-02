@@ -12,7 +12,7 @@
  * Nachrichten), je Nachricht genau eine Benachrichtigung, je Chat eine (die nächste ersetzt sie),
  * doppelte Ereignisse ohne zweite, am Handy gelesen schließt sie und setzt den Zähler zurück, keine
  * zum offenen Chat bei Fenster vorn. Dazu der Lese-Stand eigener Nachrichten: Eine eigene Bildnachricht
- * wird am Handy gelesen – der Haken auf dem Bild und in der Chatliste wird blau.
+ * wird am Handy gelesen – der Haken unter dem Bild und in der Chatliste wird blau.
  *
  *   node tools/notify-e2e.js [--dir <Datenordner>] [--port 47525] [--debug-port 9383] [--keep] [--shots <Ordner>]
  *
@@ -345,7 +345,7 @@ async function main() {
     // ------------------------------------------------------------ Lese-Stand eigener Nachrichten
     const tick = () =>
       page.eval(`(() => {
-        const t = document.querySelector('.msg[data-id="img1"] .meta.on-image .tick');
+        const t = document.querySelector('.msg[data-id="img1"] .meta-below .meta .tick');
         const row = [...document.querySelectorAll('.chat-row')].find((r) => r.textContent.includes('Ben'));
         const lt = row?.querySelector('.preview .tick');
         const info = (el) => (el ? { read: el.classList.contains('read'), color: getComputedStyle(el).color, w: el.getBoundingClientRect().width } : null);
@@ -356,7 +356,7 @@ async function main() {
       return !!m && Number(m[3]) > 150 && Number(m[3]) > Number(m[1]) + 60;
     };
     const before = await tick();
-    check('Eigenes Bild zugestellt: Haken auf dem Bild noch nicht blau', before && !before.read && !blue(before.color), JSON.stringify(before));
+    check('Eigenes Bild zugestellt: Haken unter dem Bild noch nicht blau', before && !before.read && !blue(before.color), JSON.stringify(before));
     // Ben sieht das Bild: Das Handy schickt den neuen Stand (Ereignis „messages“ des offenen Chats und die Chatliste).
     benMessages = benMessages.map((m) => (m.id === 'img1' ? { ...m, status: 3 } : m));
     phone.send({ t: 'event', e: 'messages', chat: 'bb22', messages: benMessages, pins: [], canPin: false, scheduled: [], exactAlarms: true });
@@ -366,7 +366,7 @@ async function main() {
       const r = await tick();
       return r?.read && r.list?.read ? r : null;
     });
-    check('Am Handy gelesen: Haken auf dem Bild blau', after.read && blue(after.color), JSON.stringify(after));
+    check('Am Handy gelesen: Haken unter dem Bild blau', after.read && blue(after.color), JSON.stringify(after));
     check('Chatliste: Haken der eigenen letzten Nachricht blau', after.list?.read && blue(after.list.color) && after.list.w <= 20, JSON.stringify(after.list));
     if (shots) {
       const shot = await page.send('Page.captureScreenshot', { format: 'png' });

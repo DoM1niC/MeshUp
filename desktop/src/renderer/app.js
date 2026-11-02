@@ -10,7 +10,7 @@
    MeshThreads, threadActionFor, threadParams, threadRootNow, threadHeadEl, updateThreadHead, threadSummaryRow, threadSepEl, threadReplyCount,
    leaveThread, closeThread, loadThread, loadMoreThread, openThread, onThreadMessagesEvent, onMainMessagesInThread, markThreadRead,
    scheduleThreadList, refreshThreadBadge, threadListNow, threadsSupported, storyRingOf, storyKeyOf, storyAvatar, refreshStoryRings, loadStories,
-   MeshReadMarks, infoTime */
+   MeshReadMarks, infoTime, MeshChatList, openChatListMenu, newGroup, newBroadcast */
 
 /*
  * Oberfläche von MeshUp am Computer. Alle Daten kommen per RPC vom Handy (window.meshup.rpc);
@@ -184,6 +184,13 @@ const ICONS = {
   devices: 'M4 6h18V4H4c-1.1 0-2 .9-2 2v11H0v3h14v-3H4V6zm19 2h-6c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h6c.55 0 1-.45 1-1V9c0-.55-.45-1-1-1zm-1 9h-4v-7h4v7z',
   // Threads (threadview.js): zwei Sprechblasen wie Material „forum“.
   thread: 'M21 6h-2v9H6v2c0 .55.45 1 1 1h11l4 4V7c0-.55-.45-1-1-1zm-4 6V3c0-.55-.45-1-1-1H3c-.55 0-1 .45-1 1v14l4-4h10c.55 0 1-.45 1-1z',
+  // Chat im Stil der App (M3 Expressive): „Reaktion hinzufügen“ an den Reaktionen, Pokal an der Umfrage.
+  addReaction:
+    'M18 9V7h-2V2.84C14.77 2.3 13.42 2 11.99 2 6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12c0-1.05-.17-2.05-.47-3H18zm-2.5-1c.83 0 1.5.67 1.5 1.5s-.67 1.5-1.5 1.5S14 10.33 14 9.5 14.67 8 15.5 8zm-7 0c.83 0 1.5.67 1.5 1.5S9.33 11 8.5 11 7 10.33 7 9.5 7.67 8 8.5 8zm3.5 9.5c-2.33 0-4.31-1.46-5.11-3.5h10.22c-.8 2.04-2.78 3.5-5.11 3.5zM22 3h2v2h-2v2h-2V5h-2V3h2V1h2v2z',
+  // Archiv der Chatliste (Stufe 44): wie in der App Material „archive“ bzw. „unarchive“.
+  archive: 'M20.54 5.23l-1.39-1.68C18.88 3.21 18.47 3 18 3H6c-.47 0-.88.21-1.16.55L3.46 5.23C3.17 5.57 3 6.02 3 6.5V19c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V6.5c0-.48-.17-.93-.46-1.27zM12 17.5 6.5 12H10v-2h4v2h3.5L12 17.5zM5.12 5l.81-1h12l.94 1H5.12z',
+  unarchive: 'M20.55 5.22l-1.39-1.68C18.88 3.21 18.47 3 18 3H6c-.47 0-.88.21-1.15.55L3.46 5.22C3.17 5.57 3 6.01 3 6.5V19c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V6.5c0-.49-.17-.93-.45-1.28zM12 9.5l5.5 5.5H14v2h-4v-2H6.5L12 9.5zM5.12 5l.82-1h12l.93 1H5.12z',
+  trophy: 'M19 5h-2V3H7v2H5c-1.1 0-2 .9-2 2v1c0 2.55 1.92 4.63 4.39 4.94.63 1.5 1.98 2.63 3.61 2.96V19H7v2h10v-2h-4v-3.1c1.63-.33 2.98-1.46 3.61-2.96C19.08 12.63 21 10.55 21 8V7c0-1.1-.9-2-2-2zM5 8V7h2v3.82C5.84 10.4 5 9.3 5 8zm14 0c0 1.3-.84 2.4-2 2.82V7h2v1z',
 };
 
 const LOGO =
@@ -205,11 +212,20 @@ function storedVoiceSpeed() {
   }
 }
 
+/** Zuletzt gewählter Netz-Chip der Chatliste (chatlist.js) oder null – gilt nur, solange das Netz Chats hat. */
+function storedNetFilter() {
+  try {
+    return localStorage.getItem('chatNetFilter') || null;
+  } catch {
+    return null;
+  }
+}
+
 /** Zuletzt gewählter Filter der Chatliste – übersteht einen Neustart (wie bei WhatsApp). */
 function storedChatFilter() {
   try {
     const v = localStorage.getItem('chatFilter');
-    return ['all', 'unread', 'favorites', 'groups'].includes(v) ? v : 'all';
+    return MeshChatList.FILTERS.includes(v) ? v : 'all';
   } catch {
     return 'all';
   }
@@ -221,6 +237,8 @@ const S = {
   profile: null,
   chats: [],
   filter: storedChatFilter(),
+  /** Gewählter Netz-Chip über der Chatliste (Netz-ID, chatlist.js) – gilt statt des Filters; null = keiner. */
+  netFilter: storedNetFilter(),
   query: '',
   open: null,
   msgs: [],
@@ -255,6 +273,8 @@ const S = {
   editing: null,
   sending: new Map(),
   downloads: new Map(),
+  /** Neue Nachrichten unter der sichtbaren Stelle (Zahl am Knopf „Nach unten“). */
+  newBelow: 0,
   panel: null,
   /** Nachricht der Nachrichteninfo (Leiste rechts, actions.js). */
   infoMessage: null,
@@ -696,18 +716,38 @@ function scrollToMessage(id) {
   el.classList.add('flash');
 }
 
-function toast(text) {
+/**
+ * Hinweis unten in der Mitte. action {label, run}: mit Knopf wie die Snackbar der App („Rückgängig“) – dann etwas länger da
+ * und anklickbar; ein Klick führt run aus und blendet den Hinweis aus.
+ */
+function toast(text, { action = null } = {}) {
   const el = document.getElementById('toast');
-  el.textContent = text;
+  el.classList.toggle('with-action', !!action);
+  if (action) {
+    const btn = h('button', { class: 'toast-action', type: 'button' }, action.label);
+    btn.onclick = () => {
+      clearTimeout(toast.timer);
+      MeshMotion.hide(el);
+      action.run();
+    };
+    el.replaceChildren(h('span', {}, text), btn);
+  } else {
+    el.textContent = text;
+  }
   // Blendet unten ein; ein neuer Hinweis, während der alte noch ausblendet, holt ihn zurück (motion.js).
   MeshMotion.show(el);
   clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => MeshMotion.hide(el), 3500);
+  toast.timer = setTimeout(() => MeshMotion.hide(el), action ? 6000 : 3500);
 }
 
 /** Offene Menüs, Reaktionen und die Emoji-Auswahl schließen – sie blenden kurz aus (motion.js). */
 function closeFloating() {
   document.querySelectorAll('.popover:not(.leaving), .menu:not(.leaving), .emoji-panel:not(.leaving)').forEach((el) => el.remove());
+  // „+“ der Chatliste wird wieder zum „+“ (sein Menü ist zu).
+  document.querySelectorAll('.fab-btn.open').forEach((b) => {
+    b.classList.remove('open');
+    b.setAttribute('aria-expanded', 'false');
+  });
   document.querySelectorAll('.msg.menu-open, .chat-row.menu-open').forEach((el) => el.classList.remove('menu-open'));
 }
 
@@ -884,6 +924,7 @@ function renderSidebar() {
   if (S.sideMode === 'contacts') return side.replaceChildren(...contactsSidebar());
   if (S.sideMode === 'status') return side.replaceChildren(...statusSidebar());
   if (S.sideMode === 'starred') return side.replaceChildren(...starredSidebar());
+  if (S.sideMode === 'archived') return renderArchivedSidebar(side);
   const st = S.app;
   // Wer gerade im Suchfeld tippt, tippt nach dem Neuzeichnen (neuer Stand vom Handy) dort weiter.
   const typing = document.activeElement?.id === 'search' ? document.activeElement : null;
@@ -893,7 +934,7 @@ function renderSidebar() {
     'div',
     { class: 'side-head' },
     h('h2', { class: 'brand' }, 'MeshUp'),
-    h('button', { class: 'icon-btn fab-btn', title: lockTitle('contacts', t('new_chat')), 'aria-label': t('new_chat'), disabled: !st.connected || !canUse('contacts'), onclick: () => showContacts() }, icon('chatAdd')),
+    newChatButton(st),
     h('button', { class: 'icon-btn', title: t('menu'), onclick: (e) => { e.stopPropagation(); openMainMenu(e.currentTarget); } }, icon('more')),
   );
   const banner = linkBanner(st);
@@ -913,12 +954,17 @@ function renderSidebar() {
       },
     }),
   );
-  const filters = h(
-    'div',
-    { class: 'filters' },
-    [['all', t('filter_all')], ['unread', t('filter_unread')], ['favorites', t('filter_favorites')], ['groups', t('filter_groups')]].map(([key, label]) =>
-      h('button', { class: S.filter === key ? 'on' : '', 'aria-pressed': String(S.filter === key), onclick: () => setChatFilter(key) }, label),
-    ),
+  // Die Chips setzt renderChatList (refreshFilterChips) – sie hängen an den Zahlen der Liste. Passen sie nicht in die Breite,
+  // scrollen sie seitlich (auch mit dem Mausrad), rechts blendet die Reihe dann aus.
+  const filters = h('div', { class: 'filters', id: 'chat-filters', role: 'toolbar', 'aria-label': t('filter_label'), onscroll: () => markChipOverflow(filters) });
+  filters.addEventListener(
+    'wheel',
+    (e) => {
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX) || filters.scrollWidth <= filters.clientWidth) return;
+      e.preventDefault();
+      filters.scrollLeft += e.deltaY;
+    },
+    { passive: false },
   );
   // Die Liste selbst bleibt stehen (renderChatList aktualisiert nur, was sich geändert hat).
   const list = document.getElementById('chat-list') || h('div', { class: 'chat-list', id: 'chat-list' });
@@ -930,6 +976,163 @@ function renderSidebar() {
   }
   renderChatList();
   return undefined;
+}
+
+/**
+ * Filter-Chips über der Chatliste wie in der App (M3 Expressive, chatlist.js): der gewählte mit Haken, „Ungelesen“ mit der
+ * Zahl ungelesener Chats, danach je Netz mit Chats ein Chip mit seiner Ungelesen-Zahl (gewählt statt des Filters).
+ */
+function filterChips() {
+  const net = MeshChatList.activeNet(S.chats, S.netFilter);
+  const unread = MeshChatList.unreadCount(S.chats);
+  const chip = (on, label, count, onclick, iconName = null) =>
+    h(
+      'button',
+      { class: `chip${on ? ' on' : ''}`, 'aria-pressed': String(on), onclick },
+      on ? icon('check', 'chip-icon') : iconName ? icon(iconName, 'chip-icon') : null,
+      h('span', {}, label),
+      count > 0 ? h('span', { class: 'chip-count' }, count > 99 ? '99+' : String(count)) : null,
+    );
+  return [
+    ...[['all', t('filter_all')], ['unread', t('filter_unread')], ['favorites', t('filter_favorites')], ['groups', t('filter_groups')]].map(([key, label]) =>
+      chip(S.filter === key && !net, label, key === 'unread' ? unread : 0, () => setChatFilter(key)),
+    ),
+    ...MeshChatList.networks(S.chats).map((n) => chip(net === n.network, n.label, n.unread, () => setChatFilter(S.filter, net === n.network ? null : n.network), 'bridge')),
+  ];
+}
+
+/** Chips nur neu bauen, wenn sich ihr Stand ändert (Zahlen, Netze) – die Chatliste kommt bei jedem Ereignis. */
+function refreshFilterChips() {
+  const box = document.getElementById('chat-filters');
+  if (!box) return;
+  const sig = JSON.stringify([S.filter, MeshChatList.activeNet(S.chats, S.netFilter), MeshChatList.unreadCount(S.chats), MeshChatList.networks(S.chats)]);
+  if (box._sig === sig) return;
+  box._sig = sig;
+  setChildren(box, filterChips());
+  // Der gewählte Chip (etwa ein Netz rechts) bleibt im Bild.
+  const on = box.querySelector('.chip.on');
+  if (on && (on.offsetLeft < box.scrollLeft || on.offsetLeft + on.offsetWidth > box.scrollLeft + box.clientWidth)) box.scrollLeft = on.offsetLeft - 12;
+  markChipOverflow(box);
+}
+
+/** Reihe der Chips rechts ausblenden, solange dort noch welche verborgen sind. */
+function markChipOverflow(box) {
+  box.classList.toggle('more', box.scrollLeft + box.clientWidth < box.scrollWidth - 1);
+}
+
+/**
+ * „+“ oben in der Chatliste wie das FAB-Menü der App (M3 Expressive): klappt zu Neuer Chat, Neue Gruppe und Neuer Broadcast
+ * auf (Kontakt per QR-Code hinzufügen gibt es nur am Handy); das „+“ wird solange zum ✕.
+ */
+function newChatButton(st) {
+  const btn = h(
+    'button',
+    { class: 'icon-btn fab-btn', title: t('new_menu'), 'aria-label': t('new_menu'), 'aria-haspopup': 'menu', 'aria-expanded': 'false', disabled: !st.connected || !canUse('contacts') },
+    h('span', { class: 'fab-ic fab-add' }, icon('chatAdd')),
+    h('span', { class: 'fab-ic fab-close' }, icon('close')),
+  );
+  btn.onclick = (e) => {
+    e.stopPropagation();
+    openNewMenu(btn);
+  };
+  return btn;
+}
+
+function openNewMenu(anchor) {
+  if (toggledShut('.menu.fab-menu')) return;
+  const item = (iconName, label, feature, run) =>
+    h(
+      'button',
+      {
+        role: 'menuitem',
+        disabled: !canUse(feature),
+        title: canUse(feature) ? null : lockTitle(feature, label),
+        onclick: () => {
+          closeFloating();
+          run();
+        },
+      },
+      icon(iconName),
+      h('span', {}, label),
+    );
+  const menu = h(
+    'div',
+    { class: 'menu fab-menu', role: 'menu', 'aria-label': t('new_menu') },
+    item('chatAdd', t('new_chat'), 'contacts', () => showContacts()),
+    item('group', t('new_group'), 'groups', () => newGroup()),
+    canUse('broadcast') ? item('broadcast', t('new_broadcast'), 'broadcast', () => newBroadcast()) : null,
+  );
+  anchor.classList.add('open');
+  anchor.setAttribute('aria-expanded', 'true');
+  placeNear(menu, anchor, false);
+  menu.querySelector('button:not([disabled])')?.focus({ preventScroll: true });
+}
+
+/**
+ * Archiv wie in der App (ArchivedChatsScreen, Stufe 44): Zurück-Pfeil und „Archiviert“, darunter der Hinweis, dass sie
+ * archiviert bleiben, und die archivierten Chats (dieselben Zeilen und dasselbe Menü wie in der Liste).
+ */
+function renderArchivedSidebar(side) {
+  const head = h(
+    'div',
+    { class: 'side-head sub' },
+    h('button', { class: 'icon-btn', title: t('back'), 'aria-label': t('back'), onclick: () => leaveArchive() }, icon('back')),
+    h('h2', {}, t('archived')),
+  );
+  const hint = h('div', { class: 'archive-hint', id: 'archive-hint' }, archiveHintText());
+  const list = document.getElementById('chat-list') || h('div', { class: 'chat-list', id: 'chat-list' });
+  side.replaceChildren(head, hint, list);
+  renderChatList();
+}
+
+function archiveHintText() {
+  return MeshChatList.archiveSummary(S.chats) ? t('archived_hint') : t('archived_empty');
+}
+
+function openArchive() {
+  closeFloating();
+  S.sideMode = 'archived';
+  renderSidebar();
+}
+
+function leaveArchive() {
+  S.sideMode = 'chats';
+  renderSidebar();
+}
+
+/**
+ * „Archiviert“ oben in der Chatliste (wie in der App ArchivedEntry): Archiv-Symbol auf tonaler Fläche, rechts die Zahl – die
+ * ungelesenen in der Akzentfarbe, sonst alle. Nur ohne Suche und Filter und wenn es Archiviertes gibt.
+ */
+function archivedEntryEl() {
+  if (S.query.trim() || S.filter !== 'all' || MeshChatList.activeNet(S.chats, S.netFilter)) return null;
+  const n = MeshChatList.archiveCount(MeshChatList.archiveSummary(S.chats));
+  if (!n) return null;
+  const label = n.unread ? t('archived_unread', { count: n.count }) : t('archived_count', { count: n.count });
+  const sig = JSON.stringify([n, isDark()]);
+  if (CL.archived?._sig === sig) return CL.archived;
+  const open = () => openArchive();
+  const el = h(
+    'div',
+    {
+      class: 'chat-row archived-entry',
+      role: 'button',
+      tabindex: '0',
+      'aria-label': `${t('archived')}, ${label}`,
+      onclick: open,
+      onkeydown: (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          open();
+        }
+      },
+    },
+    h('span', { class: 'archive-ic' }, icon('archive')),
+    h('div', { class: 'body' }, h('div', { class: 'line' }, h('span', { class: 'title' }, t('archived')), h('span', { class: `archive-count${n.unread ? ' unread' : ''}`, title: label }, String(n.count)))),
+  );
+  el._sig = sig;
+  CL.archived = el;
+  return el;
 }
 
 /**
@@ -1145,11 +1348,16 @@ function confirmUnlink() {
 }
 
 /** Filter der Chatliste wählen und für den nächsten Start merken. */
-function setChatFilter(key) {
-  if (S.filter === key) return;
+/** Filter über der Chatliste wählen; ein gewählter Netz-Chip geht dabei weg (wie in der App). net: Netz-Chip statt Filter. */
+function setChatFilter(key, net = null) {
+  const active = MeshChatList.activeNet(S.chats, S.netFilter);
+  if (S.filter === key && active === net) return;
   S.filter = key;
+  S.netFilter = net;
   try {
     localStorage.setItem('chatFilter', key);
+    if (net) localStorage.setItem('chatNetFilter', net);
+    else localStorage.removeItem('chatNetFilter');
   } catch {
     // nur für diese Sitzung
   }
@@ -1157,15 +1365,15 @@ function setChatFilter(key) {
   MeshMotion.enter(document.getElementById('chat-list'), [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }]);
 }
 
+/** Zeilen der Liste (chatlist.js): im Archiv die archivierten, sonst die übrigen gefiltert – mit Suchtext auch archivierte. */
 function visibleChats() {
-  const q = S.query.trim().toLowerCase();
-  return S.chats.filter((c) => {
+  return MeshChatList.visible(S.chats, {
+    query: S.sideMode === 'archived' ? '' : S.query,
+    filter: S.filter,
+    net: MeshChatList.activeNet(S.chats, S.netFilter),
+    archive: S.sideMode === 'archived',
     // Die Vorschau zählt auch ohne Markierungen („fett“ findet „*fett*“).
-    if (q && !c.title.toLowerCase().includes(q) && !MeshTextFormat.matches(c.lastText || '', q)) return false;
-    if (S.filter === 'unread') return c.unread > 0;
-    if (S.filter === 'favorites') return c.favorite;
-    if (S.filter === 'groups') return c.group;
-    return true;
+    matches: (c, q) => c.title.toLowerCase().includes(q) || MeshTextFormat.matches(c.lastText || '', q),
   });
 }
 
@@ -1192,12 +1400,23 @@ const CL = { rows: new Map() };
 
 /** Eine Zeile der Chatliste; _av beschreibt das Profilbild (gleich → das alte Element bleibt, nichts blitzt). */
 function chatRowEl(c) {
+  // „schreibt …“ mit drei hüpfenden Punkten davor wie die Tipp-Blase im Chat (style.css .typing-dots).
   const preview = c.typing
-    ? h('span', { class: 'typing' }, c.recording ? t('recording_audio') : t('typing'))
+    ? h('span', { class: 'typing' }, h('span', { class: 'typing-dots small', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')), c.recording ? t('recording_audio') : t('typing'))
     : [c.lastOutgoing && c.lastKind !== KIND.SYSTEM ? tickIcon(c.lastStatus) : null, h('span', {}, previewNodes(c.lastText, c.lastKind))];
   // Laufende Status: Ring um das Bild wie in der App – ein Klick darauf öffnet sie (panels.js storyAvatar).
   const ring = storyRingOf(storyKeyOf(c));
-  const av = h('div', { class: 'avatar-wrap' }, storyAvatar(storyKeyOf(c), c.avatarId, 49, c.title, c.id, avatarKind(c)), c.online ? h('span', { class: 'online-dot', title: t('online') }) : null);
+  // Netz-Chat: kleines Netz-Symbol unten links am Bild statt der Plakette „über …“ neben dem Namen (Name nur für Tooltip und
+  // Bildschirmleser, wie NetAvatarBadge in der App).
+  const netName = c.network ? c.netLabel || c.network : null;
+  const av = h(
+    'div',
+    { class: 'avatar-wrap' },
+    storyAvatar(storyKeyOf(c), c.avatarId, 49, c.title, c.id, avatarKind(c)),
+    c.online ? h('span', { class: 'online-dot', title: t('online') }) : null,
+    netName ? h('span', { class: 'net-av-badge', role: 'img', title: t('net_badge_title', { name: netName }), 'aria-label': t('via_network', { name: netName }) }, icon('bridge')) : null,
+  );
+  wirePeek(av, c.id);
   const row = h(
     'div',
     {
@@ -1220,7 +1439,7 @@ function chatRowEl(c) {
     h(
       'div',
       { class: 'body' },
-      h('div', { class: 'line' }, h('span', { class: 'title', title: c.title }, c.title), netBadge(c), h('span', { class: 'time' }, chatTime(c.lastTime))),
+      h('div', { class: 'line' }, h('span', { class: 'title', title: c.title }, c.title), h('span', { class: 'time' }, chatTime(c.lastTime))),
       h(
         'div',
         { class: 'line' },
@@ -1235,8 +1454,110 @@ function chatRowEl(c) {
       ),
     ),
   );
-  row._av = JSON.stringify([c.avatarId ?? null, c.title, c.id, avatarKind(c), !!c.online, isDark(), ring]);
+  row._av = JSON.stringify([c.avatarId ?? null, c.title, c.id, avatarKind(c), !!c.online, isDark(), ring, netName]);
   return row;
+}
+
+/**
+ * Vorschau eines Chats wie in der App (ChatPeekDialog): Mit der Maus kurz auf dem Profilbild verweilen (am Touchscreen lange
+ * drücken) zeigt die letzten Nachrichten als kleine Blasen, ohne den Chat zu öffnen – „more“ liest nur, markiert nichts als
+ * gelesen und lässt den offenen Chat am Handy, wie er ist. Darunter „Chat öffnen“.
+ */
+const PEEK = { timer: 0, close: 0 };
+const PEEK_DWELL_MS = 700;
+const PEEK_MESSAGES = 12;
+
+function wirePeek(av, id) {
+  av.addEventListener('pointerenter', (e) => {
+    if (e.pointerType !== 'mouse') return;
+    clearTimeout(PEEK.timer);
+    clearTimeout(PEEK.close);
+    if (document.querySelector(`.chat-peek[data-chat="${CSS.escape(id)}"]:not(.leaving)`)) return;
+    // Nicht über ein offenes Menü, einen Dialog oder eine andere Auswahl hinweg (die schlösse sonst einfach).
+    PEEK.timer = setTimeout(() => {
+      if (!document.querySelector('.menu:not(.leaving), .popover:not(.chat-peek):not(.leaving), .emoji-panel:not(.leaving), .overlay')) openPeek(id, av);
+    }, PEEK_DWELL_MS);
+  });
+  av.addEventListener('pointerleave', () => {
+    clearTimeout(PEEK.timer);
+    closePeekSoon();
+  });
+  // Langes Drücken am Touchscreen (kein Rechtsklick – der öffnet weiter das Menü zum Chat).
+  av.addEventListener('contextmenu', (e) => {
+    if (e.button === 2) return;
+    e.preventDefault();
+    e.stopPropagation();
+    openPeek(id, av);
+  });
+}
+
+function closePeekSoon() {
+  clearTimeout(PEEK.close);
+  PEEK.close = setTimeout(() => document.querySelector('.chat-peek:not(.leaving)')?.remove(), 300);
+}
+
+async function openPeek(id, anchor) {
+  const c = S.chats.find((x) => x.id === id);
+  if (!c || !S.app?.connected || !anchor.isConnected) return;
+  closeFloating();
+  const body = h('div', { class: 'peek-msgs' }, h('div', { class: 'spinner small' }));
+  const pop = h(
+    'div',
+    { class: 'popover chat-peek', role: 'dialog', 'aria-label': t('peek_title', { name: c.title }), 'data-chat': id },
+    h('div', { class: 'peek-head' }, avatar(c.avatarId, 40, c.title, c.id, avatarKind(c)), h('div', { class: 'peek-name' }, c.title)),
+    body,
+    h('div', { class: 'peek-hint' }, t('peek_hint')),
+    h(
+      'button',
+      {
+        class: 'peek-open',
+        type: 'button',
+        onclick: () => {
+          closeFloating();
+          openChat(id);
+        },
+      },
+      t('peek_open'),
+    ),
+  );
+  pop.addEventListener('pointerenter', () => clearTimeout(PEEK.close));
+  pop.addEventListener('pointerleave', closePeekSoon);
+  placeBeside(pop, anchor);
+  try {
+    // Die neuesten Nachrichten (before in der Zukunft) – ohne „open“, also ohne Lesebestätigung.
+    const r = await api.rpc('more', { chat: id, before: Date.now() + 86400000, limit: PEEK_MESSAGES });
+    if (!pop.isConnected) return;
+    const list = (r.messages || []).filter((m) => !m.system).sort((a, b) => a.time - b.time);
+    setChildren(body, list.length ? list.map((m) => peekBubble(m, !!c.group)) : h('div', { class: 'peek-empty' }, t('peek_empty')));
+    body.scrollTop = body.scrollHeight;
+  } catch (e) {
+    if (pop.isConnected) setChildren(body, h('div', { class: 'peek-empty' }, errorText(e)));
+  }
+}
+
+/** Eine Nachricht in der Vorschau: Text bzw. Symbol und Art wie im Zitat, eigene rechts, in Gruppen der Name über fremden. */
+function peekBubble(m, group) {
+  const info = quoteInfo(m, false);
+  return h(
+    'div',
+    { class: `peek-msg ${m.outgoing ? 'out' : 'in'}` },
+    group && !m.outgoing && m.sender ? h('div', { class: 'peek-sender', style: { color: senderColor(m.senderKey) } }, m.sender) : null,
+    h('div', { class: `peek-bubble${info.italic ? ' italic' : ''}` }, info.icon ? icon(info.icon, 'q-icon') : null, h('span', {}, previewNodes(info.text, m.kind))),
+  );
+}
+
+/** Popover rechts neben anchor (oben bündig), passt es nicht, links davon; immer ganz im Fenster. */
+function placeBeside(el, anchor) {
+  document.body.append(el);
+  const a = anchor.getBoundingClientRect();
+  const w = el.offsetWidth;
+  const hgt = el.offsetHeight;
+  let left = a.right + 10;
+  if (left + w > window.innerWidth - 8) left = Math.max(8, a.left - w - 10);
+  const top = Math.max(floatTop(), Math.min(a.top - 8, window.innerHeight - hgt - 8));
+  el.style.left = `${left}px`;
+  el.style.top = `${top}px`;
+  el.style.transformOrigin = `0 ${Math.round(Math.min(hgt, a.top - top + a.height / 2))}px`;
 }
 
 /** Stand einer Zeile – ändert er sich, wird sie neu gezeichnet (auch die Uhrzeit „Gestern“ zählt). */
@@ -1283,16 +1604,25 @@ function lockedHintEl() {
 function renderChatList() {
   const list = document.getElementById('chat-list');
   if (!list) return;
+  const archive = S.sideMode === 'archived';
   const chats = visibleChats();
-  const hits = searchHitsEl();
-  const lockedHint = lockedHintEl();
+  const hits = archive ? null : searchHitsEl();
+  const lockedHint = archive ? null : lockedHintEl();
+  // Oben „Archiviert“ (Stufe 44); im Archiv selbst der Hinweis darüber (keine archivierten mehr → „Keine archivierten Chats“).
+  const archivedEntry = archive ? null : archivedEntryEl();
+  if (archive) {
+    const hint = document.getElementById('archive-hint');
+    if (hint && hint.textContent !== archiveHintText()) hint.textContent = archiveHintText();
+  } else {
+    refreshFilterChips();
+  }
   if (!chats.length) {
     if ((S.app.connected || startGrace(S.app)) && !S.chatsLoaded && !S.chats.length) {
       if (!list.querySelector('.skeleton-list')) list.replaceChildren(chatSkeleton());
       return;
     }
     const text = S.chats.length ? t('no_chats_found') : S.app.connected ? t('no_chats_yet') : t('chats_when_connected');
-    list.replaceChildren(...[lockedHint, hits ? null : h('div', { class: 'empty-list' }, text), hits].filter(Boolean));
+    list.replaceChildren(...[archivedEntry, lockedHint, hits || archive ? null : h('div', { class: 'empty-list' }, text), hits].filter(Boolean));
     return;
   }
   // Wo standen die Zeilen bisher? Rückt ein Chat nach oben, gleiten die anderen an ihren neuen Platz (FLIP). Gemessen
@@ -1305,7 +1635,7 @@ function renderChatList() {
     const reorder = shown.length !== chats.length || chats.some((c, i) => c.id !== shown[i]);
     if (reorder) for (const el of list.children) if (el._chat) before.set(el, el.getBoundingClientRect().top);
   }
-  const out = lockedHint ? [lockedHint] : [];
+  const out = [archivedEntry, lockedHint].filter(Boolean);
   const keep = new Set();
   for (const c of chats) {
     let row = CL.rows.get(c.id);
@@ -1433,6 +1763,8 @@ function renderConversation() {
   const anchor = same ? scrollAnchor(oldList) : S.restoreScroll;
   S.restoreScroll = null;
   conv.dataset.chat = viewKey();
+  // Per Klick gezeigte Zeiten gelten nur, solange man im Chat bleibt (wie remember in der App).
+  if (!same) REVEALED.clear();
   const head = S.thread ? threadHeadEl(chat) : h(
     'div',
     { class: 'conv-head' },
@@ -1455,7 +1787,13 @@ function renderConversation() {
     onmouseover: onMessagesHover,
   });
   wireDayFloat(messages);
-  const toBottom = h('button', { class: 'to-bottom', id: 'to-bottom', hidden: true, title: t('scroll_down'), onclick: () => scrollToBottom(true) }, icon('down'));
+  // Mit der Zahl der Nachrichten, die unten neu ankamen, während man weiter oben las (updateToBottomBadge).
+  const toBottom = h(
+    'button',
+    { class: 'to-bottom', id: 'to-bottom', hidden: true, title: t('scroll_down'), 'aria-label': t('scroll_down'), onclick: () => scrollToBottom(true) },
+    icon('down'),
+    h('span', { class: 'tb-badge', hidden: true, 'aria-hidden': 'true' }),
+  );
   // Schwebendes Datum beim Scrollen: oben über der Liste, nimmt keine Klicks an; der Bildschirmleser liest
   // stattdessen die Trenner im Verlauf.
   // Mit Leerzeichen hat die Pille schon vor dem ersten Datum ihre Höhe (Streifen in updateDayFloat).
@@ -1609,7 +1947,26 @@ function onMessagesScroll(e) {
     if (away) MeshMotion.show(btn);
     else MeshMotion.hide(btn);
   }
+  if (S.atBottom && S.newBelow) {
+    S.newBelow = 0;
+    updateToBottomBadge();
+  }
   dayFloatScrolled(box);
+}
+
+/** Zahl der neuen Nachrichten unter der sichtbaren Stelle am Knopf „Nach unten“ (S.newBelow; 0 = ohne Zahl). */
+function updateToBottomBadge() {
+  const btn = document.getElementById('to-bottom');
+  const badge = btn?.querySelector('.tb-badge');
+  if (!badge) return;
+  const n = S.newBelow || 0;
+  const text = n > 99 ? '99+' : String(n);
+  if (badge.hidden === !n && badge.textContent === text) return;
+  badge.hidden = !n;
+  badge.textContent = text;
+  const label = n ? `${t('scroll_down')} – ${t('new_messages_n', { count: n })}` : t('scroll_down');
+  btn.title = label;
+  btn.setAttribute('aria-label', label);
 }
 
 // ------------------------------------------------------------------ Schwebendes Datum (dayfloat.js)
@@ -1738,8 +2095,17 @@ function onMessagesClick(e) {
   if (m) {
     e.stopPropagation();
     openMessageInfo(m);
+    return;
   }
+  // Klick auf die Blase selbst (nicht auf Bild, Link, Knopf, Wellenform …): ihre Zeit zeigen bzw. verbergen wie in der App.
+  const body = e.target.closest('.msg-body');
+  if (!body || e.target.closest(REVEAL_SKIP) || String(window.getSelection() || '').trim()) return;
+  const row = body.closest('.msg');
+  if (row && !row.classList.contains('last')) toggleRevealed(row);
 }
+
+/** Was in einer Blase selbst etwas tut – ein Klick darauf zeigt nicht die Zeit. */
+const REVEAL_SKIP = 'a, button, input, textarea, select, [role="button"], [role="slider"], [role="link"], [tabindex], .image, .tile, .clickable, .link-card, .map, .sticker, .vnote-wrap, .poll-opt, .card-head, [data-member]';
 
 /**
  * Ans Ende des Verlaufs. smooth: weich wie bei WhatsApp Web – liegt das Ende weit weg, erst ohne Bewegung bis kurz
@@ -1854,10 +2220,55 @@ function broadcastMark(m) {
   return m.broadcast && !m.deleted ? h('span', { class: 'star', title: t('sent_via_broadcast') }, icon('broadcast')) : null;
 }
 
-function metaEl(m, onImage = false) {
+/**
+ * Zeit und Häkchen in der Blase? Im Verlauf stehen sie wie in der App (LocalMetaInside) unter der untersten Blase einer
+ * Gruppe (metaBelowEl) – solange messageRow eine Zeile baut, ist inside aus. Anderswo (Nachrichteninfo) bleiben sie in der
+ * Blase. Wer metaEl, metaSpace oder pillMetaEl einbaut, muss mit null rechnen (h() überspringt es, append nicht).
+ */
+const META = { inside: true };
+
+/** fn mit Zeit und Häkchen unter der Gruppe statt in der Blase (Zeilen im Verlauf). */
+function withMetaBelow(fn) {
+  const was = META.inside;
+  META.inside = false;
+  try {
+    return fn();
+  } finally {
+    META.inside = was;
+  }
+}
+
+/** Stern, Megafon, „bearbeitet“, Uhrzeit und Häkchen – in der Blase, darunter oder auf der Pille. */
+function metaParts(m) {
   const edited = m.edited && !m.deleted ? `${t('edited')} ` : '';
   const star = m.starred && !m.deleted ? h('span', { class: 'star', title: t('starred') }, icon('star')) : null;
-  return h('span', { class: `meta${onImage ? ' on-image' : ''}` }, star, broadcastMark(m), edited + fmtTime.format(m.time), m.outgoing && !m.deleted ? statusTick(m) : null);
+  return [star, broadcastMark(m), edited + fmtTime.format(m.time), m.outgoing && !m.deleted ? statusTick(m) : null];
+}
+
+function metaEl(m, onImage = false) {
+  if (!META.inside) return null;
+  return h('span', { class: `meta${onImage ? ' on-image' : ''}` }, metaParts(m));
+}
+
+/** Platzhalter für Zeit und Häkchen in der letzten Textzeile – nur, wenn sie in der Blase stehen. */
+function metaSpace() {
+  return META.inside ? h('span', { class: 'meta-space' }) : null;
+}
+
+/** Zeit und Häkchen als Pille unter Sticker, Videonotiz und großen Emoji (nur in der Blase, sonst null). */
+function pillMetaEl(m) {
+  if (!META.inside) return null;
+  const star = m.starred ? h('span', { class: 'star', title: t('starred') }, icon('star')) : null;
+  return h('div', { class: 'note-meta-row' }, h('span', { class: 'emoji-meta' }, star, broadcastMark(m), fmtTime.format(m.time), m.outgoing ? statusTick(m) : null));
+}
+
+/**
+ * Zeit und Häkchen unter der Blase wie in der App (MetaBelow): sichtbar unter der untersten Blase einer Gruppe, bei
+ * bearbeiteten und markierten immer, sonst nach einem Klick auf die Blase (style.css, .reveal). Versteckt bleibt sie für
+ * den Bildschirmleser lesbar.
+ */
+function metaBelowEl(m) {
+  return h('div', { class: 'meta-below' }, h('span', { class: 'meta below' }, metaParts(m)));
 }
 
 /** Häkchen bzw. Uhr; noch nicht zugestellt (Uhr oder ein Häkchen) erklärt ein Klick, warum (Nachrichteninfo). */
@@ -1866,12 +2277,62 @@ function statusTick(m) {
   return h('span', { class: 'tick-hint', 'data-pending': '1', title: t('pending_hint') }, tickIcon(m.status));
 }
 
-/** Zitat; thumb (quoteThumb) zeigt rechts ein kleines Vorschaubild wie in der App. */
+/**
+ * Zitat wie in der App (ReplyBox, Stil von Element X): eingelassene Fläche in der Farbe des Chat-Hintergrunds ohne
+ * Farbstreifen, links das Vorschaubild (thumb, quoteThumb), daneben der Name und bis zu zwei Zeilen Text – bei Medien,
+ * Standort und Umfragen mit Symbol (reply.icon) statt Emoji davor. Auch über dem Eingabefeld beim Antworten.
+ */
 function quoteEl(reply, thumb = null) {
   // Text und Bildunterschriften formatiert wie in der Blase (reply.kind vom Handy bzw. der zitierten Nachricht).
-  const main = [h('div', { class: 'q-name' }, reply.sender || ''), h('div', { class: 'q-text' }, previewNodes(reply.text, reply.kind))];
-  if (!thumb) return h('div', { class: 'quote' }, main);
-  return h('div', { class: 'quote with-thumb' }, h('div', { class: 'q-main' }, main), thumb);
+  const text = h('div', { class: `q-text${reply.italic ? ' italic' : ''}` }, reply.icon ? icon(reply.icon, 'q-icon') : null, previewNodes(reply.text, reply.kind));
+  return h('div', { class: `quote${thumb ? ' with-thumb' : ''}` }, thumb, h('div', { class: 'q-main' }, h('div', { class: 'q-name' }, reply.sender || ''), text));
+}
+
+/**
+ * Emoji vor einer Vorschau vom Handy (DesktopApi: „📎 Name“, „🎬 Name“, „🎵 Titel“ …) und das Symbol, das im Zitat an
+ * seiner Stelle steht (wie replyIcon in der App).
+ */
+const QUOTE_PREFIX_ICONS = { '📷': 'image', '🎤': 'mic', '📻': 'antenna', '📍': 'place', '📊': 'poll', '📹': 'video', '🎥': 'video', '🎬': 'video', '🎵': 'music', '📎': 'doc' };
+
+/** Symbol aus dem Emoji vor dem Text und der Text ohne es; ohne bekanntes Emoji davor bleibt der Text, wie er ist. */
+function splitQuotePrefix(text) {
+  const s = String(text || '');
+  for (const [emoji, name] of Object.entries(QUOTE_PREFIX_ICONS)) if (s.startsWith(`${emoji} `)) return { icon: name, text: s.slice(emoji.length + 1) };
+  return { icon: null, text: s };
+}
+
+/** Symbol zur Art einer zitierten Nachricht, die das Handy ohne Emoji schickt (Foto, Sprachnachricht, Standort, Umfrage). */
+const QUOTE_KIND_ICONS = { [KIND.IMAGE]: 'image', [KIND.VOICE]: 'mic', [KIND.LOCATION]: 'place', [KIND.POLL]: 'poll' };
+
+/**
+ * Was ein Zitat von der Nachricht m zeigt: {text, icon, italic} – Text ohne Emoji davor, das Symbol der Art (bei einem
+ * Vorschaubild, hasThumb, keins; wie in der App). Sticker, Kontakte und Termine behalten wie dort ihr Emoji („😂 Sticker“,
+ * „👤 Name“, „📅 Titel“).
+ */
+function quoteInfo(m, hasThumb = false) {
+  if (m.deleted) return { icon: 'block', text: m.outgoing ? t('deleted_mine') : t('deleted'), italic: true };
+  if (isSticker(m)) return { icon: null, text: stickerPreview(m) };
+  const card = cardPreview(m);
+  if (card) return { icon: null, text: card };
+  if (m.kind === KIND.IMAGE) return { icon: hasThumb ? null : 'image', text: m.text || t('photo') };
+  if (m.kind === KIND.VOICE && m.voice?.radio) return { icon: 'antenna', text: t('radio_message') };
+  if (m.kind === KIND.VOICE) return { icon: 'mic', text: t('voice_message', { duration: duration(m.voice?.ms) }) };
+  if (m.kind === KIND.LOCATION) return { icon: 'place', text: t('location') };
+  if (m.kind === KIND.POLL) return { icon: 'poll', text: m.text || '' };
+  if (m.kind === KIND.LOCATION_REQUEST && m.locationRequest) return { icon: null, text: m.outgoing ? t('locreq_preview_out') : t('locreq_preview_in') };
+  if (MeshVideoNoteState.isVideoNote(m)) return { icon: hasThumb ? null : 'video', text: t('video_note') };
+  if (m.kind === KIND.FILE && isVideoFile(m)) return { icon: hasThumb ? null : 'video', text: m.text || t('video') };
+  if (m.kind === KIND.FILE && MeshImageFile.showsAsImage(m)) return { icon: hasThumb ? null : 'image', text: m.text || m.file?.name || t('photo') };
+  if (m.kind === KIND.FILE && isAudioFile(m)) return splitQuotePrefix(m.text ? `🎵 ${m.text}` : musicPreview(m));
+  if (m.kind === KIND.FILE) return { icon: 'doc', text: m.file?.name || t('file') };
+  if (m.kind === KIND.CALL) return { icon: 'call', text: m.text || t('voice_call') };
+  return { icon: null, text: m.text || '' };
+}
+
+/** Wie quoteInfo, aber aus dem, was das Handy an der Antwort mitschickt (reply), wenn die zitierte Nachricht nicht geladen ist. */
+function quoteInfoOfReply(reply) {
+  const split = splitQuotePrefix(reply.text);
+  return { icon: split.icon || QUOTE_KIND_ICONS[reply.kind] || null, text: split.text };
 }
 
 /** Vorschaubild für ein Zitat, wenn die zitierte Nachricht ein Foto oder Video ist (sonst null). */
@@ -1938,7 +2399,7 @@ function gifFile(m, urgent = true) {
  * Handys schicken es nicht – dann bleibt das Zitat, wie es war); ist er weg, steht „nicht mehr verfügbar“ da.
  */
 function storyQuoteEl(m) {
-  const q = quoteEl({ sender: t('status'), text: m.storyGone ? t('status_unavailable') : t('status_reply') });
+  const q = quoteEl({ sender: t('status'), text: m.storyGone ? t('status_unavailable') : t('status_reply'), icon: m.storyGone ? null : 'status', italic: !!m.storyGone });
   if (m.storyGone) q.classList.add('gone');
   if (m.storyId) {
     q.classList.add('clickable');
@@ -1952,7 +2413,7 @@ function storyQuoteEl(m) {
 }
 
 function senderEl(m) {
-  // Klick öffnet die Info zum Mitglied (onMessagesClick, wie in der App).
+  // Klick öffnet die Info zum Mitglied (onMessagesClick, wie in der App). Im Verlauf steht er über der Gruppe (messageRow).
   return h('div', { class: 'sender', 'data-member': m.senderKey || null, style: { color: senderColor(m.senderKey) } }, m.sender);
 }
 
@@ -2134,11 +2595,12 @@ function waveBarEls(levels) {
 const speedLabel = (speed) => `${fmtSpeed.format(speed)}×`;
 
 /**
- * Sprachnachricht wie in der App, schlicht und einfarbig: runder gefüllter Abspielknopf in der Akzentfarbe, Wellenform
- * in derselben Farbe über die übrige Breite (gespielt deckend, fließend je Bild, der Rest durchscheinend, ohne Punkt an
- * der Position) – beim Abspielen rechts daneben die Tempo-Pille –, darunter links Mikrofon und Dauer bzw. Position, rechts
- * Uhrzeit und Haken; kein Profilbild. Klicken oder Ziehen spult. Das Mikrofon ist grün, solange eine eingehende ungehört ist, an
- * eigenen grau, bis alle Empfänger sie abgespielt haben (voice.heard), sonst blau.
+ * Sprachnachricht wie in der App (M3 Expressive): tonaler Abspielknopf – rund, beim Abspielen ein abgerundetes Quadrat –,
+ * daneben die Wellenform über die übrige Breite (gespielt in der Akzentfarbe, fließend je Bild, der Rest neutral
+ * durchscheinend), rechts Mikrofon und Dauer bzw. Position, beim Abspielen davor die Tempo-Pille; kein Profilbild. Darunter
+ * nur, was es sonst noch zu sagen gibt (Funkspruch, lädt auf dem Handy; in der Nachrichteninfo Zeit und Häkchen). Klicken
+ * oder Ziehen spult. Das Mikrofon ist grün, solange eine eingehende ungehört ist, an eigenen grau, bis alle Empfänger sie
+ * abgespielt haben (voice.heard), sonst blau.
  */
 function voiceEl(m) {
   const levels = VW.forDisplay(voiceWaveform(m));
@@ -2159,13 +2621,15 @@ function voiceEl(m) {
   // Eigene ohne (alle) Quittungen: ob abgespielt, ist unbekannt – dann ohne Angabe.
   const state = unplayed ? t('voice_not_played') : heard ? t('voice_played') : null;
   const mic = h('span', { class: 'v-mic', role: state ? 'img' : null, title: state, 'aria-label': state }, icon(m.voice?.radio ? 'antenna' : 'mic'));
+  const meta = metaEl(m);
+  const foot = radio || loading || meta ? h('div', { class: 'v-foot' }, radio, loading ? h('span', { class: 'v-loading' }, t('voice_loading_phone')) : null, meta) : null;
   const el = h(
     'div',
     { class: `voice${unplayed ? ' unplayed' : ''}${m.outgoing && heard ? ' heard' : ''}`, 'data-voice-id': m.id, 'data-ms': String(m.voice?.ms || 0) },
     btn,
     wave,
-    speed,
-    h('div', { class: 'v-foot' }, mic, h('span', { class: 'dur' }, duration(m.voice?.ms) + (loading ? ` · ${t('voice_loading_phone')}` : '')), radio, metaEl(m)),
+    h('div', { class: 'v-side' }, speed, mic, h('span', { class: 'dur' }, duration(m.voice?.ms))),
+    foot,
   );
   btn.onclick = () => toggleVoice(m);
   speed.onclick = (e) => {
@@ -2418,6 +2882,7 @@ function phoneProgress(f) {
   return f.chunks ? Math.min(1, (f.have || 0) / f.chunks) : 0;
 }
 
+/** Dokument wie in der App: eingelassene Kachel mit tonalem Symbol (Dateiendung darauf), Name, Größe und Stand, Knöpfe rechts. */
 function fileEl(m) {
   const f = m.file || {};
   const ext = (f.name || '').split('.').pop().slice(0, 4).toUpperCase() || t('file').toUpperCase();
@@ -2432,7 +2897,7 @@ function fileEl(m) {
   return h(
     'div',
     { class: 'attachment', ondblclick: () => f.complete && openMessageFile(m) },
-    h('div', { class: 'file-icon' }, ext),
+    h('div', { class: 'file-icon' }, icon('doc'), h('span', { class: 'file-ext' }, ext)),
     h(
       'div',
       { class: 'a-main' },
@@ -2521,18 +2986,60 @@ function linkCardEl(m) {
   return card;
 }
 
+/** Darf man auf m reagieren? Nicht in Broadcast-Listen, in Netz-Chats nur, wo das Netz es kann; nicht auf Gelöschtes. */
+function canReact(m) {
+  const chat = currentChat();
+  return !!m && !m.deleted && !m.id.startsWith('pending-') && m.kind !== KIND.CALL && !chat?.broadcast && MeshNetCaps.allows(chat, 'react');
+}
+
+/** Eigene Reaktion setzen (emoji) bzw. zurücknehmen (null). */
+function sendReaction(m, emoji) {
+  if (emoji) emojiUsed(emoji);
+  api.rpc('react', { message: m.id, emoji }).catch((e) => toast(errorText(e)));
+}
+
+/**
+ * Reaktionen unter der Blase wie in der App (M3 Expressive): je Emoji ein tonaler Chip mit Zahl, die eigene hervorgehoben;
+ * ein Klick nimmt die eigene zurück bzw. reagiert ebenso. Dahinter ein kleiner Knopf „Reaktion hinzufügen“ (schnelle
+ * Auswahl, „+“ für alle Emoji). Eigene Emoji der Netze (Stufe 41) als Bild – mit denen kann man hier nicht reagieren.
+ */
 function reactionsEl(m) {
   if (!m.reactions?.length) return null;
-  const total = m.reactions.reduce((n, r) => n + r.count, 0);
-  const top = [...m.reactions].sort((a, b) => b.count - a.count).slice(0, 3);
-  // Eigene Emoji der Netze (Stufe 41) als Bild, sonst wie bisher als Text.
-  const glyphs = top.some((r) => MeshCustomEmoji.isId(r.image)) ? top.map(reactionGlyph) : top.map((r) => r.emoji).join('');
-  const el = h('div', { class: 'reactions', title: t('reactions') }, glyphs, total > 1 ? h('span', { class: 'count' }, String(total)) : null);
-  el.onclick = (e) => {
-    e.stopPropagation();
-    openReactions(m, el);
-  };
-  return el;
+  const can = canReact(m);
+  const chips = [...m.reactions]
+    .sort((a, b) => b.count - a.count)
+    .map((r) => {
+      const custom = MeshCustomEmoji.isId(r.image);
+      const active = can && (r.mine || !custom);
+      const title = r.mine ? t('remove_reaction') : t('react_with', { emoji: r.emoji || '' });
+      const chip = h(
+        active ? 'button' : 'span',
+        {
+          class: `reaction${r.mine ? ' mine' : ''}`,
+          type: active ? 'button' : null,
+          title: active ? title : null,
+          'aria-label': `${r.emoji || ''} ${r.count}`,
+          'aria-pressed': active ? String(!!r.mine) : null,
+        },
+        h('span', { class: 'r-emoji' }, reactionGlyph(r)),
+        h('span', { class: 'r-count' }, String(r.count)),
+      );
+      if (active) {
+        chip.onclick = (e) => {
+          e.stopPropagation();
+          sendReaction(m, r.mine ? null : r.emoji);
+        };
+      }
+      return chip;
+    });
+  const add = can ? h('button', { class: 'reaction-add', type: 'button', title: t('react_add'), 'aria-label': t('react_add') }, icon('addReaction')) : null;
+  if (add) {
+    add.onclick = (e) => {
+      e.stopPropagation();
+      openReactions(m, add);
+    };
+  }
+  return h('div', { class: 'reactions', role: 'group', 'aria-label': t('reactions') }, chips, add);
 }
 
 function openReactions(m, anchor) {
@@ -2549,8 +3056,7 @@ function openReactions(m, anchor) {
           title: emoji === mine ? t('remove_reaction') : t('react'),
           onclick: () => {
             closeFloating();
-            if (emoji !== mine) emojiUsed(emoji);
-            api.rpc('react', { message: m.id, emoji: emoji === mine ? null : emoji }).catch((e) => toast(errorText(e)));
+            sendReaction(m, emoji === mine ? null : emoji);
           },
         },
         emoji,
@@ -2645,10 +3151,11 @@ function actionButtons(m) {
 function replyQuoteEl(m) {
   // replyFallback (Stufe 36): replyTo ist nur der Rückfall für Geräte ohne Threads – kein Zitat (threads.js).
   if (!MeshThreads.showsQuote(m) || m.deleted) return null;
-  // Zitiertes Foto oder Video (wenn geladen): mit Vorschaubild und „🎥 Video“ statt „Datei“.
+  // Zitierte Nachricht geladen: Vorschaubild (Foto, Video) und Text samt Symbol wie in der App – sonst, was das Handy schickt.
   const target = m.reply.id ? msgById(m.reply.id) : null;
   const thumb = quoteThumb(target);
-  const q = quoteEl(thumb ? { sender: m.reply.sender, text: replyText(target), kind: target.kind } : m.reply, thumb);
+  const info = target ? quoteInfo(target, !!thumb) : quoteInfoOfReply(m.reply);
+  const q = quoteEl({ sender: m.reply.sender, kind: target ? target.kind : m.reply.kind, ...info }, thumb);
   if (m.reply.id) {
     q.classList.add('clickable');
     q.title = t('jump_to_message');
@@ -2667,74 +3174,87 @@ function noteHeadEl(m) {
   return h('div', { class: 'note-head' }, m.forwarded ? h('div', { class: 'forwarded' }, icon('forward'), t('forwarded')) : null, quote);
 }
 
+/**
+ * Blase einer Nachricht wie in der App (M3 Expressive): ohne Spitze, Ecken je nach Lage in der Gruppe (style.css). Ein Foto,
+ * Video bzw. Foto als Datei ohne Bildunterschrift, Zitat und „Weitergeleitet“ füllt sie randlos (.edge). Zeit und Häkchen
+ * stehen im Verlauf darunter (metaBelowEl), sonst wie bisher darin; die Reaktionen hängt messageRow darunter.
+ */
 function bubbleEl(m, showSender) {
   const bubble = h('div', { class: 'bubble' });
-  if (showSender) bubble.append(senderEl(m));
-  if (m.forwarded && !m.deleted) bubble.append(h('div', { class: 'forwarded' }, icon('forward'), t('forwarded')));
-  if (m.story && !m.deleted) bubble.append(storyQuoteEl(m));
+  // append macht aus null den Text „null“ – metaEl & Co. sind im Verlauf null.
+  const add = (...parts) => bubble.append(...childNodes(parts));
+  // Ohne Zeile für Zeit und Häkchen: Platz darunter, solange sie in der Blase stehen (Nachrichteninfo).
+  const metaPad = () => META.inside && bubble.classList.add('meta-pad');
+  if (showSender) add(senderEl(m));
+  if (m.forwarded && !m.deleted) add(h('div', { class: 'forwarded' }, icon('forward'), t('forwarded')));
+  if (m.story && !m.deleted) add(storyQuoteEl(m));
   const quote = replyQuoteEl(m);
-  if (quote) bubble.append(quote);
-  const caption = (text) => h('div', { class: 'text' }, messageTextNodes(m, text), h('span', { class: 'meta-space' }));
+  if (quote) add(quote);
+  const caption = (text) => h('div', { class: 'text' }, messageTextNodes(m, text), metaSpace());
+  // Foto bzw. Video: randlos, wenn nichts anderes in der Blase steht – Zeit und Häkchen dann auf dem Bild.
+  const media = (el) => {
+    bubble.classList.add('media');
+    const bare = !m.text && !quote && !m.forwarded && !m.story;
+    if (bare) bubble.classList.add('edge');
+    add(el, m.text ? caption(m.text) : null, metaEl(m, bare || !m.text));
+  };
   if (m.deleted) {
-    bubble.append(h('div', { class: 'text deleted' }, m.outgoing ? t('deleted_mine') : t('deleted'), h('span', { class: 'meta-space' })), metaEl(m));
+    add(h('div', { class: 'text deleted' }, m.outgoing ? t('deleted_mine') : t('deleted'), metaSpace()), metaEl(m));
   } else if (m.viewOnce) {
     // „Einmal ansehen“ (extras.js): nur ein Platzhalter, geöffnet wird auf dem Handy.
-    bubble.append(viewOnceEl(m), metaEl(m));
+    add(viewOnceEl(m), metaEl(m));
   } else if (m.card && cardEl(m)) {
     // Kontakte bzw. Termin (cards.js) – als Karten-Nachricht oder .vcf-/.ics-Datei.
     bubble.classList.add('card-bubble');
-    bubble.append(cardEl(m));
-    if (m.kind === KIND.FILE && m.text) bubble.append(caption(m.text));
-    bubble.append(metaEl(m));
+    add(cardEl(m));
+    if (m.kind === KIND.FILE && m.text) add(caption(m.text));
+    else metaPad();
+    add(metaEl(m));
   } else if (m.kind === KIND.IMAGE) {
-    bubble.classList.add('media');
-    bubble.append(imageEl(m));
-    if (m.text) bubble.append(caption(m.text), metaEl(m));
-    else bubble.append(metaEl(m, true));
+    media(imageEl(m));
   } else if (m.kind === KIND.VOICE) {
-    // Uhrzeit und Haken stehen in der Sprachnachricht unten rechts, neben der Dauer.
-    bubble.append(voiceEl(m));
+    // In der Nachrichteninfo stehen Uhrzeit und Haken in der Sprachnachricht unten rechts.
+    add(voiceEl(m));
   } else if (MeshImageFile.showsAsImage(m)) {
-    bubble.classList.add('media');
-    bubble.append(fileImageEl(m));
-    if (m.text) bubble.append(caption(m.text), metaEl(m));
-    else bubble.append(metaEl(m, true));
+    media(fileImageEl(m));
   } else if (m.kind === KIND.FILE && isVideoFile(m)) {
-    bubble.classList.add('media');
     // Auch GIFs als Video (file.gif, etwa aus WhatsApp): video.js lässt sie stumm in Schleife laufen, sobald sie zu sehen sind.
-    bubble.append(videoEl(m));
-    if (m.text) bubble.append(caption(m.text), metaEl(m));
-    else bubble.append(metaEl(m, true));
+    media(videoEl(m));
   } else if (m.kind === KIND.FILE && isAudioFile(m)) {
     // Musik und andere Tondateien: eigene Blase mit Spieler (music.js).
-    bubble.append(musicEl(m));
-    if (m.text) bubble.append(caption(m.text));
-    bubble.append(metaEl(m));
+    add(musicEl(m));
+    if (m.text) add(caption(m.text));
+    else metaPad();
+    add(metaEl(m));
   } else if (m.kind === KIND.FILE) {
-    bubble.append(fileEl(m));
-    if (m.text) bubble.append(caption(m.text));
-    bubble.append(metaEl(m));
+    bubble.classList.add('file-bubble');
+    add(fileEl(m));
+    if (m.text) add(caption(m.text));
+    else metaPad();
+    add(metaEl(m));
   } else if (m.kind === KIND.POLL && m.poll) {
-    // Uhrzeit und Haken stehen in der Umfrage über „Stimmen ansehen“.
+    // In der Nachrichteninfo stehen Uhrzeit und Haken in der Umfrage neben „Stimmen ansehen“.
     bubble.classList.add('wide');
-    bubble.append(pollEl(m));
+    add(pollEl(m));
   } else if (m.kind === KIND.LOCATION && m.location) {
-    bubble.append(locationEl(m), metaEl(m));
+    metaPad();
+    add(locationEl(m), metaEl(m));
   } else if (m.kind === KIND.LOCATION_REQUEST && m.locationRequest) {
     // Bitte um den Live-Standort (locreq.js); ältere Handys schicken kein locationRequest – dann bleibt es der Text.
-    bubble.append(locationRequestEl(m), metaEl(m));
+    metaPad();
+    add(locationRequestEl(m), metaEl(m));
   } else if (m.kind === KIND.CALL) {
-    bubble.append(callEl(m), metaEl(m));
+    metaPad();
+    add(callEl(m), metaEl(m));
   } else if (m.stickerPack) {
     // Geteiltes Sticker-Paket (Stufe 39, sticker.js); ältere Handys schicken nur den Text.
     bubble.classList.add('card-bubble');
-    bubble.append(stickerPackEl(m), metaEl(m));
+    metaPad();
+    add(stickerPackEl(m), metaEl(m));
   } else {
-    if (m.link) bubble.append(linkCardEl(m));
-    bubble.append(caption(m.text || ''), metaEl(m));
+    if (m.link) add(linkCardEl(m));
+    add(caption(m.text || ''), metaEl(m));
   }
-  const reactions = reactionsEl(m);
-  if (reactions) bubble.append(reactions);
   return bubble;
 }
 
@@ -2753,11 +3273,12 @@ function callEl(m) {
     return h(
       'div',
       { class: `${c?.missed ? 'call missed' : 'call'} call-back`, role: 'button', tabindex: '0', title: label, onclick: () => !callBusy() && startCall(chat, false) },
-      icon('call'),
+      h('span', { class: 'call-ic' }, icon('call')),
       text,
     );
   }
-  return h('div', { class: c?.missed ? 'call missed' : 'call' }, icon('call'), text);
+  // Wie in der App eine eingelassene Kachel mit tonalem Symbol (style.css).
+  return h('div', { class: c?.missed ? 'call missed' : 'call' }, h('span', { class: 'call-ic' }, icon('call')), text);
 }
 
 /** Inhalt der großen Anzeige: der Text ohne Leerraum außen, eigene Emoji der Netze (Stufe 41) als Bild. */
@@ -2768,14 +3289,10 @@ function bigEmojiNodes(m) {
   return MeshTextFormat.render(m.text.trim(), { emojis: emojis.map((e) => ({ ...e, start: e.start - lead })), emojiImage: fillCustomEmoji });
 }
 
+/** Nur Emoji: groß ohne Blase; Zeit und Häkchen als Pille darunter nur außerhalb des Verlaufs (dort unter der Gruppe). */
 function bigEmojiEl(m, count, showSender) {
-  const col = h('div', { class: 'emoji-col', style: { position: 'relative' } });
-  if (showSender) col.append(senderEl(m));
-  col.append(h('div', { class: `big-emoji n${count}` }, bigEmojiNodes(m)));
-  col.append(h('span', { class: 'emoji-meta' }, m.starred ? h('span', { class: 'star', title: t('starred') }, icon('star')) : null, broadcastMark(m), fmtTime.format(m.time), m.outgoing ? statusTick(m) : null));
-  const reactions = reactionsEl(m);
-  if (reactions) col.append(reactions);
-  return col;
+  const meta = META.inside ? h('span', { class: 'emoji-meta' }, m.starred ? h('span', { class: 'star', title: t('starred') }, icon('star')) : null, broadcastMark(m), fmtTime.format(m.time), m.outgoing ? statusTick(m) : null) : null;
+  return h('div', { class: 'emoji-col', style: { position: 'relative' } }, showSender ? senderEl(m) : null, h('div', { class: `big-emoji n${count}` }, bigEmojiNodes(m)), meta);
 }
 
 function plainText(m) {
@@ -2805,22 +3322,26 @@ function albumTile(m, more) {
   return tile;
 }
 
-/** Mehrere Fotos/Videos zusammen gesendet: Raster wie in der App (ab vier 2×2 mit „+N“). */
+/**
+ * Mehrere Fotos/Videos zusammen gesendet: Raster wie in der App (ab vier 2×2 mit „+N“) – ohne Bildunterschrift und
+ * „Weitergeleitet“ randlos in der Form der Blase.
+ */
 function albumBubble(list, showSender) {
   const first = list[0];
   const last = list[list.length - 1];
-  const bubble = h('div', { class: 'bubble album' });
-  if (showSender) bubble.append(senderEl(first));
-  if (first.forwarded) bubble.append(h('div', { class: 'forwarded' }, icon('forward'), t('forwarded')));
+  const captioned = list.find((m) => m.text);
+  const bare = !captioned && !first.forwarded;
   const shown = list.slice(0, 4);
   const extra = list.length - shown.length;
-  bubble.append(h('div', { class: `album-grid n${Math.min(4, list.length)}` }, shown.map((m, i) => albumTile(m, i === 3 && extra > 0 ? extra : 0))));
-  const captioned = list.find((m) => m.text);
-  if (captioned) bubble.append(h('div', { class: 'text' }, messageTextNodes(captioned, captioned.text), h('span', { class: 'meta-space' })), metaEl(last));
-  else bubble.append(metaEl(last, true));
-  const reactions = reactionsEl(first);
-  if (reactions) bubble.append(reactions);
-  return bubble;
+  return h(
+    'div',
+    { class: `bubble album${bare ? ' edge' : ''}` },
+    showSender ? senderEl(first) : null,
+    first.forwarded ? h('div', { class: 'forwarded' }, icon('forward'), t('forwarded')) : null,
+    h('div', { class: `album-grid n${Math.min(4, list.length)}` }, shown.map((m, i) => albumTile(m, i === 3 && extra > 0 ? extra : 0))),
+    captioned ? h('div', { class: 'text' }, messageTextNodes(captioned, captioned.text), metaSpace()) : null,
+    metaEl(last, !captioned),
+  );
 }
 
 /**
@@ -2831,9 +3352,9 @@ function gutterAvatarId(m, directAvatars) {
   return m.senderAvatarId ?? directAvatars.get(m.senderKey) ?? null;
 }
 
-/** Bild am Absender links neben der Blase; ein Klick öffnet die Info zum Mitglied (onMessagesClick). */
+/** Bild am Absender links unten neben der letzten Blase einer Gruppe; ein Klick öffnet die Info zum Mitglied (onMessagesClick). */
 function senderPicEl(m, directAvatars) {
-  const el = avatar(gutterAvatarId(m, directAvatars), 28, m.sender, m.senderKey);
+  const el = avatar(gutterAvatarId(m, directAvatars), 30, m.sender, m.senderKey);
   if (m.senderKey) {
     el.dataset.member = m.senderKey;
     el.title = m.sender;
@@ -2841,33 +3362,84 @@ function senderPicEl(m, directAvatars) {
   return el;
 }
 
-/** Eine Nachricht (bzw. ein Album) als Zeile im Verlauf: Profilbild in Gruppen, Blase, Aktionen beim Überfahren. */
-function messageRow(m, album, first, showSender, group, directAvatars) {
+/**
+ * Höchstens so weit auseinander bilden Nachrichten desselben Absenders eine Gruppe (eng gestapelte Blasen, Zeit nur unter
+ * der letzten) – wie CLUSTER_GAP_MS in der App; sonst stünde unter der Gruppe eine Zeit, die für die oberen nicht stimmt.
+ */
+const CLUSTER_GAP_MS = 3 * 60000;
+
+/** Nachrichten, deren Zeit ein Klick auf die Blase zeigt (mitten in einer Gruppe) – bis ein anderer Chat aufgeht. */
+const REVEALED = new Set();
+
+/**
+ * Eine Nachricht (bzw. ein Album) als Zeile im Verlauf wie in der App (M3 Expressive): in Gruppen der Name farbig über der
+ * Gruppe (außerhalb der Blase) und das Profilbild unten neben ihrer letzten Blase; darunter die Reaktionen und Zeit und
+ * Häkchen (metaBelowEl, sichtbar unter der letzten). first/last: oberste bzw. unterste Blase der Gruppe (messageItems).
+ */
+function messageRow(m, album, first, last, showSender, group, directAvatars) {
+  const list = album || [m];
+  const end = list[list.length - 1];
+  const reactions = reactionsEl(m);
   const row = h('div', {
-    class: `msg ${m.outgoing ? 'out' : 'in'}${first ? ' first' : ''}${m.reactions?.length ? ' has-reactions' : ''}${m.edited ? ' edited' : ''}${(album || [m]).some((x) => x.starred) ? ' starred' : ''}`,
+    class: `msg ${m.outgoing ? 'out' : 'in'}${first ? ' first' : ''}${last ? ' last' : ''}${reactions ? ' has-reactions' : ''}${list.some((x) => x.edited && !x.deleted) ? ' edited' : ''}${list.some((x) => x.starred) ? ' starred' : ''}${REVEALED.has(m.id) ? ' reveal' : ''}`,
     'data-id': m.id,
     'data-ids': album ? album.map((x) => x.id).join(' ') : null,
     'data-time': m.time,
   });
-  if (group && !m.outgoing) {
-    row.append(h('div', { class: 'gutter' }, first ? senderPicEl(m, directAvatars) : null));
-  }
+  // Platz fürs Bild links; das Bild selbst hängt unten an der Blase (style.css, .msg-av).
+  if (group && !m.outgoing) row.append(h('div', { class: 'gutter' }));
   // Nur Emoji – auch eigene der Netze (Stufe 41): groß wie in der App.
   const count = plainText(m) ? MeshCustomEmoji.count(m.text, MeshCustomEmoji.clean(m.emojis, m.text), emojiCount) : 0;
   // Videonotiz: runder Kreis ohne Blase (videonote.js); ältere Handys schicken file.videoNote nicht – dann ein Video.
-  const content = album
-    ? albumBubble(album, showSender)
-    : count
-      ? bigEmojiEl(m, count, showSender)
-      : isSticker(m)
-        ? stickerEl(m, showSender)
-        : MeshVideoNoteState.isVideoNote(m)
-          ? videoNoteEl(m, showSender)
-          : bubbleEl(m, showSender);
+  const content = withMetaBelow(() =>
+    album
+      ? albumBubble(album, false)
+      : count
+        ? bigEmojiEl(m, count, false)
+        : isSticker(m)
+          ? stickerEl(m, false)
+          : MeshVideoNoteState.isVideoNote(m)
+            ? videoNoteEl(m, false)
+            : bubbleEl(m, false),
+  );
+  // Profilbild der Gruppe (wie bisher in einer .gutter – Info zum Mitglied per Klick, onMessagesClick).
+  const pic = group && !m.outgoing && last ? h('div', { class: 'gutter msg-av' }, senderPicEl(m, directAvatars)) : null;
+  const col = h(
+    'div',
+    { class: 'msg-col' },
+    showSender ? senderEl(m) : null,
+    h('div', { class: 'msg-body' }, pic, content),
+    reactions,
+    metaBelowEl(end),
+  );
   const actions = actionsEl();
-  if (m.outgoing) row.append(...[actions, failedEl(album || [m]), content].filter(Boolean));
-  else row.append(content, actions);
+  if (m.outgoing) row.append(...[actions, failedEl(list), col].filter(Boolean));
+  else row.append(col, actions);
   return row;
+}
+
+/** Klick auf eine Blase mitten in einer Gruppe: ihre Zeit zeigen bzw. wieder verbergen (wie in der App). */
+function toggleRevealed(row) {
+  const id = row.dataset.id;
+  const on = !REVEALED.has(id);
+  if (on) REVEALED.add(id);
+  else REVEALED.delete(id);
+  row.classList.toggle('reveal', on);
+  const meta = row.querySelector('.meta-below');
+  if (on && meta && !row.classList.contains('last')) MeshMotion.enter(meta, [{ opacity: 0, transform: 'translateY(-4px)' }, { opacity: 1, transform: 'none' }], MeshMotion.DUR.fast);
+}
+
+/**
+ * Unten im Verlauf, solange das Gegenüber tippt bzw. aufnimmt (chat.typing vom Handy): eine kleine Blase mit drei
+ * springenden Punkten wie in der App – nicht im Thread (wer dort tippt, weiß der Computer nicht).
+ */
+function typingRow(chat) {
+  const label = chat.recording ? t('recording_audio') : t('typing');
+  return h(
+    'div',
+    { class: `typing-row${chat.group ? ' grouped' : ''}`, role: 'status', 'aria-label': label, title: label },
+    h('div', { class: 'typing-bubble' }, chat.recording ? icon('mic', 'typing-mic') : null, h('span', { class: 'typing-dots', 'aria-hidden': 'true' }, h('i'), h('i'), h('i'))),
+  );
 }
 
 /** Was eine Zeile außer der Nachricht selbst zeigt (Chat, eigenes Profil, Design, Stufe des Handys) – ändert es sich, wird jede neu gezeichnet. */
@@ -2945,7 +3517,7 @@ function messageItems() {
       items.push(dayItem(r.time));
       const base = JSON.stringify([ctx, 'root', statusless(r), volatileSig(r, now)]);
       const build = () => {
-        const row = messageRow(r, null, true, group && !r.outgoing, group, directAvatars);
+        const row = messageRow(r, null, true, true, group && !r.outgoing, group, directAvatars);
         row.classList.add('thread-root');
         return row;
       };
@@ -2966,44 +3538,57 @@ function messageItems() {
     });
   }
   if (!S.msgs.length && (th ? th.loading : S.loading === S.open)) items.push({ key: 'skeleton', sig: '', build: messageSkeleton });
-  let prev = null;
   // Tag der Nachricht davor: im Thread die Wurzel (ihr Trenner steht schon oben).
   const rootDay = th?.rootMessage ? th.rootMessage.time : null;
   const visualAlbum = (m) => m.album && !m.deleted && !isSticker(m) && (m.kind === KIND.IMAGE || (m.kind === KIND.FILE && isVideoFile(m)) || MeshImageFile.showsAsImage(m));
+  // Erst die Einträge (Teile eines Albums zusammengefasst), dann die Gruppen – ob eine Blase die unterste ist, hängt an der nächsten.
+  const entries = [];
   for (let i = 0; i < S.msgs.length; i++) {
     const m = S.msgs[i];
-    const newDay = prev ? !sameDay(prev.time, m.time) : rootDay == null || !sameDay(rootDay, m.time);
-    // Trenner als Überschrift: Mit dem Bildschirmleser springt man von Tag zu Tag (statt der schwebenden Pille).
-    if (newDay) items.push(dayItem(m.time));
-    if (m.system) {
-      items.push({ key: m.id, sig: JSON.stringify([m.text || '', m.time]), build: () => h('div', { class: 'system', 'data-time': m.time }, h('span', {}, m.text || '')) });
-      prev = m;
-      continue;
-    }
-    // Teile eines Albums hintereinander zusammenfassen.
     let album = null;
-    if (visualAlbum(m)) {
+    if (!m.system && visualAlbum(m)) {
       album = [m];
       while (i + 1 < S.msgs.length && visualAlbum(S.msgs[i + 1]) && S.msgs[i + 1].album.id === m.album.id && S.msgs[i + 1].senderKey === m.senderKey) album.push(S.msgs[++i]);
       if (album.length < 2) album = null;
     }
-    const first = newDay || !groupable(prev) || !groupable(m) || prev.senderKey !== m.senderKey || prev.outgoing !== m.outgoing;
     const list = album || [m];
-    const last = list[list.length - 1];
+    // Wurzel eines Threads in der Haupt-Timeline (Zusammenfassung darunter) und Leser in Matrix-Gruppen: Dort endet die Gruppe.
+    const root = th || m.system ? null : list.find((x) => MeshThreads.info(x));
+    const readers = m.system ? [] : MeshReadMarks.of(list);
+    entries.push({ m, album, list, last: list[list.length - 1], root, readers });
+  }
+  // Gleicher Absender (eigene zählen alle als einer – auch die eben geschriebene ohne Schlüssel), gleicher Tag, höchstens
+  // CLUSTER_GAP_MS auseinander, dazwischen weder Zusammenfassung eines Threads noch Leser.
+  const joins = (a, b) =>
+    !!a && !!b && groupable(a.last) && groupable(b.m) && a.last.outgoing === b.m.outgoing && (b.m.outgoing || a.last.senderKey === b.m.senderKey) &&
+    sameDay(a.last.time, b.m.time) && b.m.time - a.last.time <= CLUSTER_GAP_MS && !a.root && !a.readers.length;
+  let prev = null;
+  entries.forEach((e, i) => {
+    const { m, album, list, last, root, readers } = e;
+    const older = entries[i - 1];
+    const newDay = prev ? !sameDay(prev.time, m.time) : rootDay == null || !sameDay(rootDay, m.time);
+    // Trenner als Überschrift: Mit dem Bildschirmleser springt man von Tag zu Tag (statt der schwebenden Pille).
+    if (newDay) items.push(dayItem(m.time));
+    prev = last;
+    if (m.system) {
+      items.push({ key: m.id, sig: JSON.stringify([m.text || '', m.time]), build: () => h('div', { class: 'system', 'data-time': m.time }, h('span', {}, m.text || '')) });
+      return;
+    }
+    const first = !joins(older, e);
+    const lastInGroup = !joins(e, entries[i + 1]);
     const showSender = group && first && !m.outgoing;
-    const gutter = group && !m.outgoing ? (first ? gutterAvatarId(m, directAvatars) : false) : 0;
+    const gutter = group && !m.outgoing ? (lastInGroup ? gutterAvatarId(m, directAvatars) : false) : 0;
     // Zitat mit Vorschaubild: hängt an der zitierten Nachricht, sofern geladen.
     const target = m.reply?.id ? msgById(m.reply.id) : null;
-    const base = JSON.stringify([ctx, first, gutter, list.map(statusless), target && statusless(target), volatileSig(m, now)]);
-    items.push({ key: m.id, base, sig: `${base}|${last.status}`, msg: last, out: !!m.outgoing, text: m.text || '', time: m.time, build: () => messageRow(m, album, first, showSender, group, directAvatars) });
+    const base = JSON.stringify([ctx, first, lastInGroup, showSender, gutter, list.map(statusless), target && statusless(target), volatileSig(m, now)]);
+    items.push({ key: m.id, base, sig: `${base}|${last.status}`, msg: last, out: !!m.outgoing, text: m.text || '', time: m.time, build: () => messageRow(m, album, first, lastInGroup, showSender, group, directAvatars) });
     // Wurzel eines Threads in der Haupt-Timeline: die Zusammenfassung darunter (Stufe 36, threadview.js).
-    const root = th ? null : list.find((x) => MeshThreads.info(x));
     if (root) items.push({ key: `ts:${root.id}`, sig: JSON.stringify([ctx, root.threadInfo, root.outgoing, group]), build: () => threadSummaryRow(root, group) });
     // Matrix-Gruppen: wer bis hier gelesen hat, darunter rechts wie bei Element (readmarks.js).
-    const readers = MeshReadMarks.of(list);
     if (readers.length) items.push({ key: `rm:${m.id}`, sig: JSON.stringify([ctx, readers]), build: () => readMarksRow(readers, last) });
-    prev = last;
-  }
+  });
+  // Das Gegenüber tippt bzw. nimmt auf: kleine Blase mit Punkten ganz unten (nicht im Thread).
+  if (!th && chat?.typing && S.msgs.length) items.push({ key: 'typing', sig: JSON.stringify([ctx, !!chat.recording]), build: () => typingRow(chat) });
   return items;
 }
 
@@ -3105,7 +3690,12 @@ function renderMessages(toBottom = false, { animate = false, restore = null, tri
   if (MR.chat !== viewKey()) {
     MR.chat = viewKey();
     MR.rows = new Map();
+    REVEALED.clear();
+    S.newBelow = 0;
   }
+  // Stand der Tipp-Anzeige, mit dem gezeichnet wird (onChats zeichnet neu, wenn er sich ändert).
+  const typingNow = !S.thread && currentChat()?.typing ? (currentChat().recording ? 'rec' : 'typing') : null;
+  box._typing = typingNow;
   // Leere Liste (gerade aufgebaut): nichts zu messen – das erspart ein Layout des ganzen Gesprächs.
   const empty = !box.firstChild;
   // Folgt der Verlauf dem Ende, bleibt er dort – auch wenn darunter gerade etwas gewachsen ist (followsEnd).
@@ -3158,7 +3748,8 @@ function renderMessages(toBottom = false, { animate = false, restore = null, tri
     el._base = it.base;
     el._text = it.text;
     el._time = it.time;
-    if (!fresh.has(el) && el.parentNode === box) lastKept = out.length;
+    // Die Tipp-Anzeige steht immer unten – was darüber neu dazukommt, ist trotzdem „unten angekommen“.
+    if (!fresh.has(el) && el.parentNode === box && it.key !== 'typing') lastKept = out.length;
     out.push(el);
   }
   const keep = new Set(out);
@@ -3188,6 +3779,11 @@ function renderMessages(toBottom = false, { animate = false, restore = null, tri
   // Am Ende folgt der Verlauf ihm, auch wenn darunter noch etwas wächst (Bilder, Karten, Schrift); sonst nur ganz unten.
   S.atBottom = end || endGap(box) < 2;
   box._top = box.scrollTop;
+  // Weiter oben gelesen, während unten Neues ankam: Zahl am Knopf „Nach unten“ (wie in der App); unten ist sie weg.
+  const below = end ? 0 : arrived.filter((el) => el.classList.contains('msg') && el.classList.contains('in')).length;
+  if (below && hadRows) S.newBelow = (S.newBelow || 0) + below;
+  if (S.atBottom) S.newBelow = 0;
+  updateToBottomBadge();
   // Neu unten angekommen, solange man unten ist: gleitet kurz herein. Ein ganzer Schwung (nach dem Verbinden) kommt
   // ohne – das wäre nur Unruhe.
   if (animate && hadRows && S.atBottom && arrived.length <= 6) {
@@ -3546,15 +4142,18 @@ function composerTop() {
     return h(
       'div',
       { class: 'reply-bar edit' },
-      h('div', { class: 'quote' }, h('div', { class: 'q-name' }, icon('edit'), t('editing')), h('div', { class: 'q-text' }, previewNodes(S.editing.text, KIND.TEXT))),
+      h('div', { class: 'quote' }, h('div', { class: 'q-main' }, h('div', { class: 'q-name' }, icon('edit'), t('editing')), h('div', { class: 'q-text' }, previewNodes(S.editing.text, KIND.TEXT)))),
       h('button', { class: 'icon-btn', title: t('cancel_edit'), onclick: () => { S.editing = null; renderComposer(); } }, icon('close')),
     );
   }
   if (S.replyTo) {
+    // Wie das Zitat in der Blase (Stil von Element X): Vorschaubild links, Symbol statt Emoji, ✕ rechts in derselben Fläche.
+    const thumb = quoteThumb(S.replyTo);
+    const info = quoteInfo(S.replyTo, !!thumb);
     return h(
       'div',
       { class: 'reply-bar' },
-      quoteEl({ sender: S.replyTo.outgoing ? t('you') : S.replyTo.sender, text: replyText(S.replyTo), kind: S.replyTo.kind }, quoteThumb(S.replyTo)),
+      quoteEl({ sender: S.replyTo.outgoing ? t('you') : S.replyTo.sender, kind: S.replyTo.kind, ...info }, thumb),
       h('button', { class: 'icon-btn', title: t('cancel_reply'), onclick: () => { S.replyTo = null; renderComposer(); } }, icon('close')),
     );
   }
@@ -3568,6 +4167,8 @@ const BAR_IN = [{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, tran
  * eine unveränderte bleibt stehen. old: die bisherige (falls da), keepOld: sie gilt weiter.
  */
 function placeComposerTop(box, old, keepOld) {
+  // Die Leiste steht wie in der App oben im Feld (.compose-field); ohne Feld (Aufnahme) bleibt nichts zu tun.
+  if (!box) return;
   if (keepOld && old) {
     if (old.parentNode !== box || box.firstChild !== old) box.prepend(old);
     return;
@@ -3607,12 +4208,12 @@ function renderComposer() {
   // stehen – mit Fokus, Cursor, Rückgängig und angefangener Eingabe (IME); nur die Leiste darüber wechselt.
   const rowSig = JSON.stringify([S.open, threadRootNow(), connected, recording, S.editing?.id ?? null, canUse(mediaFeature), lockTitle(mediaFeature, ''), canUse(voiceFeature), lockTitle(voiceFeature, ''), MeshNetCaps.signature(chat)]);
   const topSig = recording ? null : JSON.stringify(S.editing ? ['edit', S.editing.id, S.editing.text] : S.replyTo ? ['reply', S.replyTo.id, S.replyTo.outgoing, S.replyTo.sender, replyText(S.replyTo), S.replyTo.kind] : null);
-  const oldTop = box.querySelector(':scope > .reply-bar:not(.leaving)');
+  const oldTop = box.querySelector('.compose-field > .reply-bar:not(.leaving)');
   if (box._row === rowSig && box.querySelector(recording ? '.compose-row.recording' : '#input')) {
     // Fokus im Eingabebereich (Senden geklickt, ✕ an der Leiste …): danach weiter im Feld – wie bisher nach dem Neuzeichnen.
     const active = document.activeElement;
     const refocus = active && active.id !== 'input' && active !== document.body && box.contains(active);
-    if (box._top !== topSig) placeComposerTop(box, oldTop, false);
+    if (box._top !== topSig) placeComposerTop(box.querySelector('.compose-field'), oldTop, false);
     box._top = topSig;
     composerChanged();
     const input = document.getElementById('input');
@@ -3683,17 +4284,19 @@ function renderComposer() {
     e.stopPropagation();
     toggleEmojiPanel(input);
   };
-  const attachBtn = MeshNetCaps.attach(chat) ? h('button', { class: 'icon-btn', title: lockTitle(mediaFeature, t('attach')), disabled: !connected || !!S.editing || !canUse(mediaFeature) }, icon('attach')) : null;
+  // Anhänge wie in der App (M3 Expressive): runder tonaler „+“-Knopf links neben dem Feld, nicht beim Bearbeiten.
+  const attachTitle = lockTitle(mediaFeature, t('attach'));
+  const attachBtn = MeshNetCaps.attach(chat) && !S.editing ? h('button', { class: 'compose-plus', title: attachTitle, 'aria-label': attachTitle, disabled: !connected || !canUse(mediaFeature) }, icon('add')) : null;
   if (attachBtn) {
     attachBtn.onclick = (e) => {
       e.stopPropagation();
       openAttachMenu(attachBtn);
     };
   }
-  // Rechts wie bei Element X: leer ein schlichtes Mikrofon, mit Text (oder beim Bearbeiten) der runde
-  // Senden-Knopf – beide am selben Platz, composerChanged() schaltet um.
+  // Rechts wie in der App: leer das Mikrofon in einem abgerundeten Quadrat, mit Text (oder beim Bearbeiten) Senden im
+  // Kreis – beide am selben Platz auf einer Fläche, die ihre Form wechselt; composerChanged() schaltet um.
   const voiceTitle = lockTitle(voiceFeature, t('record_voice'));
-  const mic = h('button', { class: 'icon-btn mic-btn', id: 'mic-btn', title: voiceTitle, 'aria-label': voiceTitle, disabled: !connected || !canUse(voiceFeature), onclick: () => startRecording() }, icon('mic'));
+  const mic = h('button', { class: 'mic-btn', id: 'mic-btn', title: voiceTitle, 'aria-label': voiceTitle, disabled: !connected || !canUse(voiceFeature), onclick: () => startRecording() }, icon('mic'));
   const sendTitle = S.editing ? t('save') : t('send');
   const sendBtn = h(
     'button',
@@ -3710,9 +4313,11 @@ function renderComposer() {
   const active = document.activeElement;
   const keepFocus = active !== document.body && box.contains(active);
   const caret = active?.id === 'input' && active.value === input.value ? [active.selectionStart, active.selectionEnd] : [input.value.length, input.value.length];
-  const row = h('div', { class: 'compose-row' }, formatBar(input), h('div', { class: 'compose-box' }, emojiBtn, attachBtn, input), action);
+  // Das Feld als hohe Pille; die Antwort- bzw. Bearbeiten-Leiste steht oben darin (placeComposerTop).
+  const field = h('div', { class: 'compose-field' }, h('div', { class: 'compose-box' }, emojiBtn, input));
+  const row = h('div', { class: 'compose-row' }, formatBar(input), attachBtn, field, action);
   box.replaceChildren(row);
-  placeComposerTop(box, oldTop, box._top === topSig);
+  placeComposerTop(field, oldTop, box._top === topSig);
   box._top = topSig;
   if (wasReady) {
     action.classList.add('ready');
@@ -3967,6 +4572,10 @@ function onChats(chats, lockedHint) {
     renderChatList();
     refreshRail();
     updateConversationHead();
+    // Tippt bzw. nimmt das Gegenüber jetzt auf (oder nicht mehr): die Blase mit den Punkten unten im Verlauf.
+    const now = currentChat();
+    const typing = now?.typing ? (now.recording ? 'rec' : 'typing') : null;
+    if (S.open && !S.thread && document.getElementById('messages')?._typing !== typing) renderMessages();
   });
   MeshBoot.done();
   syncNetWatch();
@@ -4213,7 +4822,7 @@ document.addEventListener('keydown', (e) => {
     } else if (S.sideMode === 'settings' && S.settingsPage) {
       S.settingsPage = null;
       renderSidebar();
-    } else if (S.sideMode === 'contacts' || S.sideMode === 'starred') {
+    } else if (S.sideMode === 'contacts' || S.sideMode === 'starred' || S.sideMode === 'archived') {
       // Unteransichten der Chats; Bereiche der Leiste (Status, Anrufe …) bleiben offen.
       S.sideMode = 'chats';
       renderSidebar();

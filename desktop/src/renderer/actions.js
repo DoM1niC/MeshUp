@@ -4,7 +4,7 @@
    lockTitle, openPanel, closePanel, panelHead, sameDay, isYesterday, fmtDayMonth, fmtFull, plainText, emojiCount, bigEmojiEl, bubbleEl, tickIcon,
    fmtShort, metaEl, currentChat, avatarKind, MeshDelivery, cardEl, openCard, saveCard, netBadge, MeshNetCaps, MeshMentions, setFieldMentions, editMentionsOf,
    MeshStoryMedia, messageStatus, isSticker, canCutOut, cutOutPhoto, stickerEl, MeshLazy, MeshStickerPanel, msgById, threadActionFor,
-   threadParams, threadRootNow, MeshForwardPick, reactionGlyph, MeshNetPolls */
+   threadParams, threadRootNow, MeshForwardPick, reactionGlyph, MeshNetPolls, reactionsEl */
 
 /*
  * Was man mit einer Nachricht tun kann (Menü per Rechtsklick oder ⌄): antworten, reagieren,
@@ -439,11 +439,11 @@ function infoExplain() {
   return h('div', { class: 'info-sub info-explain' }, t('delivery_explain'));
 }
 
-/** Die Nachricht als Blase wie im Chat, auf dem Chat-Hintergrund. */
+/** Die Nachricht als Blase wie im Chat, auf dem Chat-Hintergrund – Zeit und Häkchen darin (wie MessagePreview der App). */
 function infoPreviewEl(m) {
   const count = plainText(m) ? emojiCount(m.text) : 0;
   const content = count ? bigEmojiEl(m, count, false) : isSticker(m) ? stickerEl(m, false) : bubbleEl(m, false);
-  return h('div', { class: 'msginfo-preview' }, h('div', { class: `msg ${m.outgoing ? 'out' : 'in'} first` }, content));
+  return h('div', { class: 'msginfo-preview' }, h('div', { class: `msg ${m.outgoing ? 'out' : 'in'} first last` }, h('div', { class: 'msg-col' }, content, reactionsEl(m))));
 }
 
 /** Symbol zum Stand: blaues Mikrofon (abgespielt), Eins (geöffnet), Häkchen, Uhr. */
@@ -732,11 +732,15 @@ function closePollDialog(m) {
   });
 }
 
+/** Zuletzt gezeigter Anteil je Antwort (Nachricht → Anteile 0…1): Der Balken wächst von dort zum neuen Stand. */
+const POLL_SHOWN = new Map();
+
 /**
- * Umfrage in der Blase wie in der App: Frage, Hinweis zur Auswahl, je Antwort Auswahlkreis, Profilbilder
- * und Anzahl, darunter ein dicker Balken (Anteil an allen Stimmen, eigene Wahl in der Akzentfarbe).
- * Unten Uhrzeit und Haken, nach einer Trennlinie „Stimmen ansehen“. Klick stimmt ab bzw. ändert die Stimme.
- * Mit Laufzeit „Endet heute um 18:00“ usw.; zu Ende „Beendet“ bzw. „Endergebnis“, gesperrt, die meisten mit Stern.
+ * Umfrage in der Blase wie in der App (M3 Expressive): oben Symbol und Art in der Akzentfarbe („Wähle eine Option aus.“),
+ * mit Laufzeit „Endet heute um 18:00“ usw., darunter die Frage groß; je Antwort eine eingelassene Kachel, die der Anteil
+ * der Stimmen von links füllt (wächst beim Ändern mit, die eigene Wahl kräftiger und fett), rechts die Profilbilder der
+ * Wählenden und die Anzahl. Unten die Zahl der Stimmen und „Stimmen ansehen“ als tonale Pille. Klick stimmt ab bzw.
+ * ändert die Stimme; zu Ende „Beendet“ bzw. „Endergebnis“, gesperrt, die meisten mit Pokal.
  */
 function pollEl(m) {
   const p = m.poll;
@@ -773,39 +777,54 @@ function pollEl(m) {
     renderMessages();
     api.rpc('vote', { message: m.id, choices: [...mine] }).catch((e) => toast(errorText(e)));
   };
+  // Anteil an allen, die abgestimmt haben; beim ersten Zeichnen steht er gleich da (wie animateFloatAsState in der App).
+  const shares = p.options.map((o) => (p.voters ? Math.min(1, o.count / p.voters) : 0));
+  const before = POLL_SHOWN.get(m.id) || shares;
+  POLL_SHOWN.set(m.id, shares);
+  const pct = (x) => `${Math.round(x * 1000) / 10}%`;
+  const total = net ? MeshNetPolls.total(p) : p.voters || 0;
   return h(
     'div',
     { class: 'poll' },
-    h('div', { class: 'poll-q' }, m.text || ''),
-    h('div', { class: 'poll-hint' }, icon(ended ? 'lock' : 'checks'), netClosed ? t('poll_ended') : ended ? pollStatus(p, now) : p.multiple ? t('poll_multiple') : t('poll_single')),
-    !ended && p.endsAt ? h('div', { class: 'poll-hint poll-ends-line' }, icon('schedule'), pollStatus(p, now)) : null,
-    p.options.map((o, i) =>
-      h(
-        'button',
-        { class: `poll-opt${o.mine ? ' mine' : ''}`, role: p.multiple ? 'checkbox' : 'radio', 'aria-checked': o.mine ? 'true' : 'false', disabled: m.deleted || ended, onclick: () => vote(i) },
-        h('span', { class: 'poll-mark' }, o.mine ? icon('check') : null),
-        h(
-          'span',
-          { class: 'poll-body' },
-          h(
-            'span',
-            { class: 'poll-line' },
-            h('span', { class: 'poll-text' }, o.text),
-            voterStack(o.recent),
-            most > 0 && o.count === most ? h('span', { class: 'poll-star', title: t('poll_leading') }, icon('star')) : null,
-            h('span', { class: 'poll-count' }, String(o.count)),
-          ),
-          h('span', { class: 'poll-bar' }, h('i', { style: { width: `${p.voters ? Math.min(100, (o.count / p.voters) * 100) : 0}%` } })),
-        ),
-      ),
+    h(
+      'div',
+      { class: 'poll-head' },
+      h('div', { class: 'poll-hint' }, icon(ended ? 'lock' : 'poll'), netClosed ? t('poll_ended') : ended ? pollStatus(p, now) : p.multiple ? t('poll_multiple') : t('poll_single')),
+      !ended && p.endsAt ? h('div', { class: 'poll-hint poll-ends-line' }, icon('schedule'), pollStatus(p, now)) : null,
+      h('div', { class: 'poll-q' }, m.text || ''),
+    ),
+    h(
+      'div',
+      { class: 'poll-opts' },
+      p.options.map((o, i) => {
+        const opt = h(
+          'button',
+          {
+            class: `poll-opt${o.mine ? ' mine' : ''}`,
+            role: p.multiple ? 'checkbox' : 'radio',
+            'aria-checked': o.mine ? 'true' : 'false',
+            disabled: m.deleted || ended,
+            onclick: () => vote(i),
+          },
+          h('span', { class: 'poll-mark' }, o.mine ? icon('check') : null),
+          h('span', { class: 'poll-text' }, o.text),
+          voterStack(o.recent),
+          most > 0 && o.count === most ? h('span', { class: 'poll-star', title: t('poll_leading'), role: 'img', 'aria-label': t('poll_leading') }, icon('trophy')) : null,
+          h('span', { class: 'poll-count' }, String(o.count)),
+        );
+        // Füllung von links (style.css): von --from (zuletzt gezeigt) auf --share.
+        opt.style.setProperty('--share', pct(shares[i]));
+        opt.style.setProperty('--from', pct(before[i] ?? shares[i]));
+        return opt;
+      }),
     ),
     h(
       'div',
       { class: 'poll-foot' },
-      net ? h('span', { class: 'poll-anon' }, t('netpoll_anonymous_votes', { votes: t('votes_n', { count: MeshNetPolls.total(p) }) })) : null,
+      net ? h('span', { class: 'poll-anon' }, t('netpoll_anonymous_votes', { votes: t('votes_n', { count: total }) })) : h('span', { class: 'poll-total' }, t('votes_n', { count: total })),
       metaEl(m),
+      h('button', { class: 'poll-votes', onclick: () => votersDialog(m) }, t('view_votes')),
     ),
-    h('button', { class: 'poll-votes', onclick: () => votersDialog(m) }, t('view_votes')),
   );
 }
 

@@ -26,16 +26,20 @@
   --on-nav-pill: #003966;
   --fab: #0078d4;
   --on-fab: #ffffff;
-  --wallpaper: #efeae2;
-  --doodle: rgba(156, 142, 122, 0.1);
-  --bubble-in: #ffffff;
-  --bubble-out: #d9ebff;
-  --quote-in: #f5f6f6;
-  --quote-out: #c6def8;
-  --chip: #ffffff;
+  /* Chat wie die App (M3 Expressive, lightChatColors): fast weißer Grund mit einem Hauch Akzent, eingehende Blasen tonal
+     grau, eigene im Akzent-Container, Karten darin heller als die Blase, Zitate und Umfrage-Kacheln im Grund eingelassen. */
+  --wallpaper: #f6faff;
+  --doodle: rgba(0, 120, 212, 0.06);
+  --bubble-in: #e7edf3;
+  --bubble-out: #d3e4ff;
+  --quote-in: #f5f8fa;
+  --quote-out: #e9f2ff;
+  --chip: #e7edf3;
   --chip-text: #54656f;
-  --system: #ffeecd;
-  --system-text: #54656f;
+  --system: #e1f0ff;
+  --system-text: #003966;
+  /* Zeit und Häkchen unter den Blasen (metaIn). */
+  --meta: #667781;
   --tick: #8696a0;
   --tick-read: #0078d4;
   /* Unterlage für Schrift auf Fotos und Videos (Zeit, Häkchen, Dauer) – in beiden Designs gleich. */
@@ -44,7 +48,7 @@
   --selected: #f0f2f5;
   --badge: #0078d4;
   --on-badge: #ffffff;
-  --input: #ffffff;
+  --input: #e7edf3;
   --composer: transparent;
   --danger: #ea0038;
   /* Mikrofon einer ungehörten Sprachnachricht. */
@@ -75,23 +79,24 @@
     --on-nav-pill: #e6f2ff;
     --fab: #f0f2f5;
     --on-fab: #0b141a;
-    --wallpaper: #0b141a;
-    --doodle: rgba(255, 255, 255, 0.035);
-    --bubble-in: #23282b;
-    --bubble-out: #0e3a60;
-    --quote-in: #1b2023;
-    --quote-out: #0a2c4a;
-    --chip: #1c2226;
-    --chip-text: #8696a0;
-    --system: #1c2226;
-    --system-text: #ffd279;
+    --wallpaper: #0d161f;
+    --doodle: rgba(128, 191, 255, 0.04);
+    --bubble-in: #202932;
+    --bubble-out: #123b61;
+    --quote-in: #12181f;
+    --quote-out: #08253f;
+    --chip: #202932;
+    --chip-text: #a9b4bc;
+    --system: #0f2942;
+    --system-text: #b3d9ff;
+    --meta: #93a1aa;
     --tick: rgba(233, 237, 239, 0.6);
     --tick-read: #4da6ff;
     --hover: #1f2629;
     --selected: #2a3135;
     --badge: #4da6ff;
     --on-badge: #0b141a;
-    --input: #1f2629;
+    --input: #202932;
     --danger: #f15c6d;
     --shadow: 0 1px 0.5px rgba(0, 0, 0, 0.3);
     --menu-shadow: 0 2px 5px rgba(0, 0, 0, 0.4), 0 2px 10px rgba(0, 0, 0, 0.3);
@@ -121,23 +126,24 @@
   --on-nav-pill: #e6f2ff;
   --fab: #f0f2f5;
   --on-fab: #0b141a;
-  --wallpaper: #0b141a;
-  --doodle: rgba(255, 255, 255, 0.035);
-  --bubble-in: #23282b;
-  --bubble-out: #0e3a60;
-  --quote-in: #1b2023;
-  --quote-out: #0a2c4a;
-  --chip: #1c2226;
-  --chip-text: #8696a0;
-  --system: #1c2226;
-  --system-text: #ffd279;
+  --wallpaper: #0d161f;
+  --doodle: rgba(128, 191, 255, 0.04);
+  --bubble-in: #202932;
+  --bubble-out: #123b61;
+  --quote-in: #12181f;
+  --quote-out: #08253f;
+  --chip: #202932;
+  --chip-text: #a9b4bc;
+  --system: #0f2942;
+  --system-text: #b3d9ff;
+  --meta: #93a1aa;
   --tick: rgba(233, 237, 239, 0.6);
   --tick-read: #4da6ff;
   --hover: #1f2629;
   --selected: #2a3135;
   --badge: #4da6ff;
   --on-badge: #0b141a;
-  --input: #1f2629;
+  --input: #202932;
   --danger: #f15c6d;
   --shadow: 0 1px 0.5px rgba(0, 0, 0, 0.3);
   --menu-shadow: 0 2px 5px rgba(0, 0, 0, 0.4), 0 2px 10px rgba(0, 0, 0, 0.3);
@@ -1385,6 +1391,7 @@ body.has-titlebar :is(.boot, .call-layer, .overlay, .send-dialog, .sos-overlay, 
   height: 14px;
 }
 
+/* Kopfzeile in der Farbe des Chats wie in der App (M3 Expressive): eine durchgehende Fläche mit dem Verlauf. */
 .conv-head {
   height: 64px;
   flex: none;
@@ -1392,7 +1399,7 @@ body.has-titlebar :is(.boot, .call-layer, .overlay, .send-dialog, .sos-overlay, 
   align-items: center;
   gap: 14px;
   padding: 0 16px;
-  background: var(--panel-head);
+  background: var(--wallpaper);
 }
 
 .conv-head .who {
@@ -1401,7 +1408,8 @@ body.has-titlebar :is(.boot, .call-layer, .overlay, .send-dialog, .sos-overlay, 
 }
 
 .conv-head .name {
-  font-size: 16px;
+  font-size: 18px;
+  line-height: 1.3;
   font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
@@ -1487,14 +1495,19 @@ body.has-titlebar :is(.boot, .call-layer, .overlay, .send-dialog, .sos-overlay, 
   transition-duration: 0.12s;
 }
 
+/* Datum und Hinweise als Pillen wie in der App (CenterChip): tonal, ohne Schatten – nur das schwebende Datum hebt sich ab. */
 .day span,
 .day-float span,
 .system span {
   background: var(--chip);
   color: var(--chip-text);
-  padding: 5px 12px;
-  border-radius: 8px;
+  padding: 6px 14px;
+  border-radius: 16px;
   font-size: 12.5px;
+  font-weight: 500;
+}
+
+.day-float span {
   box-shadow: var(--shadow);
 }
 
@@ -1511,9 +1524,22 @@ body.has-titlebar :is(.boot, .call-layer, .overlay, .send-dialog, .sos-overlay, 
   max-width: 80%;
 }
 
+/*
+ * Blasen wie in der App (M3 Expressive, MessageBubble.kt): ohne Spitze, rundum 20 px, in einer Gruppe (gleicher Absender,
+ * höchstens 3 Minuten, app.js messageItems) an der Seite des Absenders eng (6 px) und dicht (2 px) gestapelt, zwischen
+ * Gruppen mehr Luft. Innen 4 px Rand – Fotos, Zitate und Karten runden sich darin mit 16 bzw. 14 px konzentrisch.
+ */
+:root {
+  --bubble-radius: 20px;
+  --bubble-join: 6px;
+  --bubble-pad: 4px;
+  --bubble-inner: 16px;
+  --inset-radius: 14px;
+}
+
 .msg {
   display: flex;
-  margin: 1px 0;
+  margin: 2px 0 0;
   position: relative;
 }
 
@@ -1525,18 +1551,47 @@ body.has-titlebar :is(.boot, .call-layer, .overlay, .send-dialog, .sos-overlay, 
   justify-content: flex-end;
 }
 
+/* Platz fürs Profilbild in Gruppen; das Bild selbst hängt unten an der letzten Blase (.msg-av). */
 .msg .gutter {
-  width: 36px;
+  width: 40px;
   flex: none;
+}
+
+/* Name darüber, Blase, Reaktionen und Zeit darunter – auf der Seite des Absenders ausgerichtet. */
+.msg-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  max-width: min(65%, 560px);
+}
+
+.msg.out .msg-col {
+  align-items: flex-end;
+}
+
+.msg-body {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.msg .msg-av {
+  position: absolute;
+  left: -40px;
+  bottom: 0;
+  display: flex;
+  padding-left: 2px;
 }
 
 .bubble {
   position: relative;
-  max-width: min(65%, 560px);
-  padding: 6px 8px 7px 9px;
-  border-radius: 8px;
+  min-width: 0;
+  max-width: 100%;
+  padding: var(--bubble-pad);
+  border-radius: var(--bubble-radius);
   background: var(--bubble-in);
-  box-shadow: var(--shadow);
   user-select: text;
   overflow-wrap: anywhere;
 }
@@ -1545,40 +1600,36 @@ body.has-titlebar :is(.boot, .call-layer, .overlay, .send-dialog, .sos-overlay, 
   background: var(--bubble-out);
 }
 
-.msg.first.in .bubble {
-  border-top-left-radius: 0;
+.msg.in:not(.first) .bubble {
+  border-top-left-radius: var(--bubble-join);
 }
 
-.msg.first.out .bubble {
-  border-top-right-radius: 0;
+.msg.in:not(.last) .bubble {
+  border-bottom-left-radius: var(--bubble-join);
 }
 
-/* Der Zipfel ragt 1px in die Blase hinein: Stießen beide genau an einer Kante zusammen, glättete der Browser bei
-   krummer Skalierung (125 %, Zoom) beide Kanten getrennt – dazwischen schien der Hintergrund als dunkler Strich durch. */
-.msg.first.in .bubble::before,
-.msg.first.out .bubble::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  width: 9px;
-  height: 13px;
-  background: inherit;
+.msg.out:not(.first) .bubble {
+  border-top-right-radius: var(--bubble-join);
 }
 
-.msg.first.in .bubble::before {
-  left: -8px;
-  clip-path: polygon(0 0, 100% 0, 100% 100%, calc(100% - 1px) 100%);
+.msg.out:not(.last) .bubble {
+  border-bottom-right-radius: var(--bubble-join);
 }
 
-.msg.first.out .bubble::before {
-  right: -8px;
-  clip-path: polygon(0 0, 100% 0, 1px 100%, 0 100%);
-}
-
+/* Name über der Gruppe, außerhalb der Blase (in Gruppen). */
 .sender {
-  font-size: 12.8px;
-  font-weight: 600;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 16px;
   margin-bottom: 2px;
+}
+
+.msg-col > .sender {
+  max-width: 100%;
+  padding: 0 12px 1px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .forwarded {
@@ -1589,6 +1640,49 @@ body.has-titlebar :is(.boot, .call-layer, .overlay, .send-dialog, .sos-overlay, 
   gap: 4px;
   align-items: center;
   margin-bottom: 2px;
+}
+
+.bubble > .forwarded {
+  padding: 3px 10px 0;
+}
+
+/* Text in der Blase: zusammen mit ihrem Rand 14 px seitlich, oben 10, unten 9 (wie bubbleText in der App). */
+.bubble > .text {
+  padding: 6px 10px 5px;
+}
+
+/* Bildunterschrift, Text unter Karte, Datei oder Zitat: etwas näher an das, worunter er steht. */
+.bubble > .quote + .text,
+.bubble > .link-card + .text,
+.bubble > .story-quote + .text {
+  padding-top: 5px;
+}
+
+/* Zeit und Häkchen unter der Blase (app.js metaBelowEl): unter der untersten einer Gruppe, bei bearbeiteten und markierten
+   immer, sonst nach einem Klick auf die Blase. Versteckt bleibt sie für den Bildschirmleser lesbar. */
+.meta-below {
+  display: flex;
+  max-width: 100%;
+  padding: 2px 12px 0;
+  min-height: 18px;
+}
+
+.msg:not(.last):not(.reveal):not(.edited):not(.starred) .meta-below {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.msg-col > .meta-below .meta.below {
+  position: static;
+  color: var(--meta);
+  font-size: 11.5px;
+  line-height: 16px;
 }
 
 .forwarded .icon {
@@ -1694,8 +1788,8 @@ img.custom-emoji:not([src]) {
 
 .meta {
   position: absolute;
-  right: 8px;
-  bottom: 4px;
+  right: 12px;
+  bottom: 8px;
   display: flex;
   align-items: center;
   gap: 3px;
@@ -1731,7 +1825,12 @@ img.custom-emoji:not([src]) {
   padding: 2px 6px;
   border-radius: 10px;
   background: var(--on-media);
-  right: 9px;
+  right: 10px;
+  bottom: 10px;
+}
+
+.bubble.edge > .meta.on-image {
+  right: 8px;
   bottom: 8px;
 }
 
@@ -1748,32 +1847,59 @@ img.custom-emoji:not([src]) {
   color: #ff8a80;
 }
 
+/*
+ * Zitat wie in der App (ReplyBox, Stil von Element X): eingelassene Fläche in der Farbe des Chat-Hintergrunds, ohne
+ * Farbstreifen; links ein Vorschaubild, daneben der Name neutral und fett, darunter bis zu zwei Zeilen grauer Text, bei
+ * Medien, Standort und Umfragen mit Symbol davor. Es gibt die Breite der Blase nicht vor (höchstens 340 px Text).
+ */
 .quote {
-  border-radius: 6px;
-  background: var(--quote-in);
-  border-left: 4px solid var(--accent);
-  padding: 5px 8px;
-  margin: 0 0 4px;
-  font-size: 13px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: var(--inset-radius);
+  background: var(--wallpaper);
+  padding: 4px;
+  font-size: 13.5px;
+  line-height: 1.35;
   cursor: default;
+  min-width: 0;
 }
 
-.msg.out .quote {
-  background: var(--quote-out);
+.quote .q-main {
+  flex: 1;
+  min-width: 0;
+  max-width: 340px;
+  padding: 2px 8px 3px;
 }
 
 .quote .q-name {
   font-weight: 600;
-  color: var(--accent);
-  font-size: 12.8px;
+  color: var(--text);
+  font-size: 13.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .quote .q-text {
   color: var(--text-2);
-  white-space: nowrap;
+  font-size: 14px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 420px;
+  overflow-wrap: anywhere;
+}
+
+.quote .q-text.italic {
+  font-style: italic;
+}
+
+.quote .q-icon {
+  width: 15px;
+  height: 15px;
+  margin-right: 4px;
+  vertical-align: -2px;
 }
 
 /* Über einer Sprachnachricht gibt der Spieler die Breite vor: Das Zitat zählt dafür nicht mit und kürzt in dieser Breite. */
@@ -1786,8 +1912,7 @@ img.custom-emoji:not([src]) {
  * ringsum wie in der App; die Breite gibt die Blase vor (.bubble.media).
  */
 .image {
-  margin: -3px -5px 3px -6px;
-  border-radius: 6px;
+  border-radius: var(--bubble-inner);
   overflow: hidden;
   background: rgba(0, 0, 0, 0.08);
   position: relative;
@@ -1808,21 +1933,31 @@ img.custom-emoji:not([src]) {
  */
 .bubble.media {
   width: 340px;
-  padding-bottom: 0;
 }
 
-/* Ohne Bildunterschrift endet die Blase 3 px unter dem Bild; mit ihr bleibt unten der übliche Abstand. */
-.bubble.media > .text {
-  padding-bottom: 7px;
+/* Foto, Video bzw. Album ohne Text, Zitat und „Weitergeleitet“: randlos, die Blase schneidet es in ihre Form. */
+.bubble.edge {
+  padding: 0;
+  overflow: hidden;
 }
 
+.bubble.edge .image,
+.bubble.edge .album-grid {
+  border-radius: 0;
+}
+
+.bubble > .image + .text {
+  padding-top: 7px;
+}
+
+/* Linkvorschau als eingelassene Karte wie in der App (konzentrisch in der Blase). */
 .link-card {
   display: flex;
   gap: 0;
-  border-radius: 6px;
+  border-radius: var(--inset-radius);
   overflow: hidden;
   background: var(--quote-in);
-  margin: -2px -4px 6px -5px;
+  margin: 0;
   cursor: pointer;
   text-decoration: none;
   color: inherit;
@@ -1875,25 +2010,44 @@ img.custom-emoji:not([src]) {
   color: var(--text-2);
 }
 
+/* Dokument als eingelassene Kachel mit tonalem Symbol wie in der App. */
 .attachment {
   display: flex;
   align-items: center;
   gap: 12px;
-  min-width: 240px;
-  padding: 6px 4px 18px;
+  min-width: 260px;
+  padding: 10px;
+  border-radius: var(--inset-radius);
+  background: var(--quote-in);
+}
+
+.msg.out .attachment {
+  background: var(--quote-out);
 }
 
 .attachment .file-icon {
-  width: 40px;
-  height: 46px;
-  border-radius: 6px;
+  width: 44px;
+  height: 48px;
+  border-radius: 12px;
   display: grid;
   place-items: center;
-  color: #fff;
-  font-size: 10px;
-  font-weight: 700;
-  background: var(--accent);
+  align-content: center;
+  gap: 1px;
+  color: var(--on-nav-pill);
+  background: var(--nav-pill);
   flex: none;
+}
+
+.attachment .file-icon .icon {
+  width: 22px;
+  height: 22px;
+}
+
+.attachment .file-ext {
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.3px;
 }
 
 .attachment .a-name {
@@ -1921,13 +2075,21 @@ img.custom-emoji:not([src]) {
   display: grid;
   gap: 4px;
   min-width: 240px;
-  padding-bottom: 16px;
+  padding-bottom: 5px;
+}
+
+.location > :not(.map) {
+  padding: 0 10px;
+}
+
+.location > .map + * {
+  padding-top: 4px;
 }
 
 .location .map {
   height: 120px;
-  border-radius: 6px;
-  margin: -2px -4px 0 -5px;
+  border-radius: var(--bubble-inner);
+  margin: 0;
   display: grid;
   place-items: center;
   background: linear-gradient(135deg, var(--accent-soft), var(--quote-in));
@@ -1952,7 +2114,7 @@ img.custom-emoji:not([src]) {
   gap: 10px;
   width: 280px;
   max-width: 100%;
-  padding: 4px 2px 18px;
+  padding: 6px 10px;
 }
 
 .locreq-head {
@@ -2061,26 +2223,45 @@ img.custom-emoji:not([src]) {
   height: 20px;
 }
 
+/* Anruf als eingelassene Kachel mit tonalem Symbol wie in der App; verpasst bzw. abgelehnt rot. */
 .call {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 4px 2px 16px;
-  min-width: 200px;
+  gap: 12px;
+  padding: 10px 14px 10px 10px;
+  min-width: 220px;
+  border-radius: var(--inset-radius);
+  background: var(--quote-in);
 }
 
-.call .icon {
-  color: var(--accent);
+.msg.out .call {
+  background: var(--quote-out);
 }
 
-.call.missed .icon {
+.call .call-ic {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--on-nav-pill);
+  background: var(--nav-pill);
+}
+
+.call .call-ic .icon {
+  width: 20px;
+  height: 20px;
+}
+
+.call.missed .call-ic {
   color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
 }
 
 /* Anruf in einem Netz-Einzelchat, den man über die Bridge zurückrufen kann (Stufe 25). */
 .call.call-back {
   cursor: pointer;
-  border-radius: 8px;
 }
 
 .call.call-back:hover .call-text > span {
@@ -2120,9 +2301,8 @@ img.custom-emoji:not([src]) {
   font-size: 11px;
   color: var(--text-2);
   background: var(--bubble-in);
-  padding: 2px 6px;
-  border-radius: 8px;
-  box-shadow: var(--shadow);
+  padding: 2px 8px;
+  border-radius: 10px;
 }
 
 .msg.out .emoji-meta {
@@ -2144,7 +2324,7 @@ img.custom-emoji:not([src]) {
   flex-direction: column;
   align-items: flex-start;
   gap: 2px;
-  max-width: 65%;
+  max-width: 100%;
 }
 
 .msg.out .emoji-col {
@@ -2154,8 +2334,7 @@ img.custom-emoji:not([src]) {
 .emoji-col .sender {
   background: var(--bubble-in);
   padding: 3px 8px;
-  border-radius: 8px;
-  box-shadow: var(--shadow);
+  border-radius: 10px;
 }
 
 /* Videonotiz (videonote.js): runder Kreis ohne Blase, Rand in der Blasenfarbe, Ring beim Abspielen mit Ton. */
@@ -2175,8 +2354,7 @@ img.custom-emoji:not([src]) {
 .note-head {
   background: var(--bubble-in);
   padding: 3px 8px;
-  border-radius: 8px;
-  box-shadow: var(--shadow);
+  border-radius: var(--bubble-radius);
 }
 
 .msg.out .note-head {
@@ -2220,7 +2398,6 @@ img.custom-emoji:not([src]) {
   overflow: hidden;
   background: #000;
   border: 3px solid var(--bubble-in);
-  box-shadow: var(--shadow);
 }
 
 .msg.out .vnote {
@@ -2369,30 +2546,163 @@ img.custom-emoji:not([src]) {
   }
 }
 
+/*
+ * Reaktionen unter der Blase wie in der App (M3 Expressive): je Emoji ein tonaler Chip mit Zahl, die eigene in der
+ * Akzentfarbe hervorgehoben; dahinter ein kleiner Knopf „Reaktion hinzufügen“.
+ */
 .reactions {
-  position: absolute;
-  bottom: -14px;
-  left: 10px;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 2px;
-  background: var(--bubble-in);
-  border: 2px solid var(--wallpaper);
-  border-radius: 14px;
-  padding: 1px 6px;
+  gap: 4px;
+  margin-top: 3px;
+  max-width: 100%;
+}
+
+.msg.out .reactions {
+  justify-content: flex-end;
+}
+
+.reaction {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 9px 0 7px;
+  border-radius: 13px;
+  background: var(--chip);
+  color: var(--text);
   font-size: 13px;
-  cursor: pointer;
-  z-index: 1;
+  line-height: 1;
+  box-shadow: inset 0 0 0 1px transparent;
 }
 
-.reactions .count {
+.reaction .r-emoji {
+  font-size: 15px;
+  line-height: 1;
+}
+
+.reaction .r-emoji img.custom-emoji {
+  height: 16px;
+  width: 16px;
+  vertical-align: middle;
+}
+
+.reaction .r-count {
+  font-size: 12px;
+  font-weight: 500;
   color: var(--text-2);
-  font-size: 11.5px;
-  margin-left: 2px;
+  font-variant-numeric: tabular-nums;
 }
 
-.msg.has-reactions {
-  margin-bottom: 16px;
+.reaction.mine {
+  background: color-mix(in srgb, var(--accent) 18%, var(--wallpaper));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
+.reaction.mine .r-count {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+button.reaction:hover {
+  background: color-mix(in srgb, var(--text) 8%, var(--chip));
+}
+
+button.reaction.mine:hover {
+  background: color-mix(in srgb, var(--accent) 26%, var(--wallpaper));
+}
+
+.reaction-add {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 13px;
+  color: var(--text-2);
+  background: var(--chip);
+}
+
+.reaction-add:hover {
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 8%, var(--chip));
+}
+
+.reaction-add .icon {
+  width: 16px;
+  height: 16px;
+}
+
+/* Das Gegenüber tippt (app.js typingRow): kleine Blase mit drei springenden Punkten unten im Verlauf wie in der App. */
+.typing-row {
+  display: flex;
+  margin: 8px 0 2px;
+}
+
+.typing-row.grouped {
+  padding-left: 40px;
+}
+
+.typing-bubble {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 16px;
+  border-radius: var(--bubble-radius);
+  background: var(--bubble-in);
+  color: var(--meta);
+}
+
+.typing-bubble .typing-mic {
+  width: 16px;
+  height: 16px;
+  color: var(--danger);
+}
+
+.typing-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.typing-dots i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.45;
+}
+
+:root:not(.no-motion) .typing-dots i {
+  animation: typing-dot 1.2s ease-in-out infinite;
+}
+
+:root:not(.no-motion) .typing-dots i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+:root:not(.no-motion) .typing-dots i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@keyframes typing-dot {
+  0%,
+  60%,
+  100% {
+    transform: none;
+    opacity: 0.45;
+  }
+  30% {
+    transform: translateY(-4px);
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .typing-dots i {
+    animation: none !important;
+  }
 }
 
 /* Nicht gesendet: rotes Ausrufezeichen links neben der eigenen Blase (Klick: erneut senden, löschen) */
@@ -2439,7 +2749,6 @@ img.custom-emoji:not([src]) {
   place-items: center;
   color: var(--text-2);
   background: var(--chip);
-  box-shadow: var(--shadow);
 }
 
 .actions button:hover {
@@ -2794,19 +3103,38 @@ img.custom-emoji:not([src]) {
   text-overflow: ellipsis;
 }
 
+/* „Nach unten“ wie in der App: tonaler Knopf, oben rechts die Zahl der neuen Nachrichten darunter (app.js updateToBottomBadge). */
 .to-bottom {
   position: absolute;
   right: 22px;
   bottom: 14px;
-  width: 42px;
-  height: 42px;
-  border-radius: 50%;
-  background: var(--raised);
-  box-shadow: var(--menu-shadow);
+  width: 44px;
+  height: 44px;
+  border-radius: 16px;
+  background: var(--chip);
+  box-shadow: var(--shadow);
   display: grid;
   place-items: center;
-  color: var(--text-2);
+  color: var(--text);
   z-index: 5;
+}
+
+.to-bottom .tb-badge {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  background: var(--badge);
+  color: var(--on-badge);
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 0 0 2px var(--wallpaper);
 }
 
 /* Eingabe wie in der App: Feld als Pille über dem Hintergrund des Chats, keine eigene Leiste. */
@@ -2819,20 +3147,30 @@ img.custom-emoji:not([src]) {
   gap: 6px;
 }
 
+/* Antwort- bzw. Bearbeiten-Leiste oben im Feld wie in der App (ReplyPreview): eingelassen wie das Zitat, ✕ in der Fläche. */
 .reply-bar {
   display: flex;
   align-items: center;
-  gap: 8px;
-  background: var(--input);
-  border-radius: 14px;
-  padding: 6px 6px 6px 10px;
-  box-shadow: var(--shadow);
+  gap: 2px;
+  margin: 6px 6px 0;
+  padding-right: 2px;
+  background: var(--wallpaper);
+  border-radius: 20px;
 }
 
 .reply-bar .quote {
   flex: 1;
   margin: 0;
   min-width: 0;
+  background: none;
+}
+
+.reply-bar .quote .q-main {
+  max-width: none;
+}
+
+.reply-bar.edit .q-name {
+  color: var(--accent);
 }
 
 .compose-row {
@@ -2840,6 +3178,42 @@ img.custom-emoji:not([src]) {
   align-items: flex-end;
   gap: 8px;
   position: relative;
+}
+
+/* Anhänge: runder tonaler „+“-Knopf links neben dem Feld (M3 Expressive). */
+.compose-plus {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin-bottom: 4px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--nav-pill);
+  color: var(--on-nav-pill);
+  transition:
+    border-radius var(--motion) var(--ease),
+    filter var(--motion-fast) linear;
+}
+
+.compose-plus:hover:not(:disabled) {
+  filter: brightness(0.96);
+  border-radius: 16px;
+}
+
+.compose-plus:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* Das Feld als hohe Pille (26 px Rundung); darin oben die Antwort-Leiste, darunter Emoji und Text. */
+.compose-field {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--input);
+  border-radius: 26px;
 }
 
 /* Formatleiste über dem Feld, solange Text markiert ist (Strg+B/I, Strg+Umschalt+X/M). */
@@ -2895,17 +3269,16 @@ img.custom-emoji:not([src]) {
 }
 
 .compose-box {
-  flex: 1;
   /* Darf schmaler werden als das Textfeld von sich aus wäre – der Senden-Knopf bleibt im schmalen Gespräch sichtbar. */
   min-width: 0;
   display: flex;
   align-items: flex-end;
   gap: 4px;
+  padding: 6px;
+  min-height: 52px;
+  /* In der Farbe des Felds (Vorschläge zu „@“ und „:“ nehmen sie von hier, mentionsuggest.js). */
   background: var(--input);
-  border-radius: 24px;
-  padding: 4px 6px;
-  min-height: 48px;
-  box-shadow: var(--shadow);
+  border-radius: 26px;
 }
 
 .compose-box textarea {
@@ -2924,8 +3297,8 @@ img.custom-emoji:not([src]) {
 }
 
 .send {
-  width: 48px;
-  height: 48px;
+  width: 52px;
+  height: 52px;
   border-radius: 50%;
   background: var(--accent);
   color: var(--on-accent);
@@ -2945,24 +3318,74 @@ img.custom-emoji:not([src]) {
 }
 
 /*
- * Rechts neben dem Eingabefeld wie bei Element X: leer ein schlichtes Mikrofon, sobald Text da ist (oder
- * beim Bearbeiten, .ready) der runde Senden-Knopf, der kurz aufploppt. Beide liegen übereinander in einem
- * festen Platz – nichts verschiebt sich. Ausgeblendet erst am Ende unsichtbar, damit man das Ausblenden sieht.
+ * Rechts neben dem Feld wie in der App (M3 Expressive): ein 52-px-Knopf in der Akzentfarbe – leer das Mikrofon in einem
+ * abgerundeten Quadrat (16 px), sobald Text da ist (oder beim Bearbeiten, .ready) Senden im Kreis; die Fläche wechselt
+ * ihre Form, die Symbole blenden über. Beide Knöpfe liegen übereinander in einem festen Platz – nichts verschiebt sich.
  */
 .compose-action {
   flex: none;
-  width: 48px;
-  height: 48px;
+  position: relative;
+  width: 52px;
+  height: 52px;
   display: grid;
   place-items: center;
 }
 
+.compose-action::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 16px;
+  background: var(--accent);
+  transition:
+    border-radius var(--motion-slow) var(--ease),
+    opacity var(--motion-fast) linear,
+    filter var(--motion-fast) linear;
+}
+
+.compose-action.ready::before {
+  border-radius: 26px;
+}
+
+.compose-action:hover::before {
+  filter: brightness(1.08);
+}
+
+/* Ohne Verbindung bzw. gesperrt: die Fläche blass wie der Knopf. */
+.compose-action:not(.ready):has(> .mic-btn:disabled)::before,
+.compose-action.ready:has(> .send:disabled)::before {
+  opacity: 0.5;
+  filter: none;
+}
+
 .compose-action > button {
   grid-area: 1 / 1;
+  position: relative;
+  width: 52px;
+  height: 52px;
+  border-radius: 16px;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  color: var(--on-accent);
   transition:
     transform 0.2s cubic-bezier(0.2, 0, 0, 1),
     opacity 0.15s linear,
     visibility 0s;
+}
+
+.compose-action > .send {
+  border-radius: 50%;
+}
+
+.compose-action > .mic-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.compose-action > button .icon {
+  width: 24px;
+  height: 24px;
 }
 
 .compose-action:not(.ready) .send,
@@ -5037,21 +5460,33 @@ body:has(.compose-row.recording) .toast {
   align-items: center;
 }
 
+/* Wie in der App kompakt: im Feld der Papierkorb, direkt dahinter (ohne Einzug) der blinkende rote Punkt, Dauer, Wellenform. */
 .rec-box {
   flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   background: var(--input);
-  border-radius: 24px;
-  padding: 0 18px;
-  height: 48px;
+  border-radius: 26px;
+  padding: 0 18px 0 6px;
+  height: 52px;
   font-variant-numeric: tabular-nums;
 }
 
+.rec-box > .icon-btn {
+  margin-right: -2px;
+}
+
+#rec-time {
+  font-size: 15px;
+  color: var(--text);
+}
+
 .rec-dot {
-  width: 12px;
-  height: 12px;
+  flex: none;
+  width: 10px;
+  height: 10px;
   border-radius: 50%;
   background: var(--danger);
   animation: blink 1s ease-in-out infinite;
@@ -5080,20 +5515,20 @@ body:has(.compose-row.recording) .toast {
 .voice {
   --p: 0;
   --voice-bubble: var(--bubble-in);
-  --wave-played: var(--badge);
-  --wave-rest: color-mix(in srgb, var(--badge) 32%, transparent);
+  --wave-played: var(--accent);
+  --wave-rest: color-mix(in srgb, var(--text) 30%, transparent);
   --voice-mic: var(--tick-read);
   display: grid;
-  grid-template-columns: 38px minmax(0, 1fr) auto;
-  grid-template-rows: 38px auto;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  grid-template-rows: 40px auto;
   grid-template-areas:
-    "play wave speed"
-    ". foot foot";
+    "play wave side"
+    "foot foot foot";
   align-items: center;
-  width: 270px;
+  width: 290px;
   max-width: 100%;
-  min-width: 220px;
-  padding: 3px 2px 0 1px;
+  min-width: 230px;
+  padding: 6px 10px 6px 6px;
 }
 
 .msg.out .voice {
@@ -5121,16 +5556,24 @@ body:has(.compose-row.recording) .toast {
   height: 14px;
 }
 
+/* Tonaler Abspielknopf wie in der App: rund, beim Abspielen ein abgerundetes Quadrat. */
 .voice .play {
   grid-area: play;
-  width: 38px;
-  height: 38px;
-  border-radius: 50%;
+  width: 40px;
+  height: 40px;
+  border-radius: 20px;
   display: grid;
   place-items: center;
-  color: var(--on-badge);
-  background: var(--badge);
-  transition: filter 0.15s, transform 0.15s;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  transition:
+    border-radius var(--motion-slow) var(--ease),
+    filter 0.15s,
+    transform 0.15s;
+}
+
+.voice.playing .play {
+  border-radius: 12px;
 }
 
 .voice .play:hover {
@@ -5153,7 +5596,15 @@ body:has(.compose-row.recording) .toast {
 
 .voice .wave {
   grid-area: wave;
-  /* Abspielknopf: links zum Rand der Blase (9 px Innenabstand + 1 px) so weit wie rechts zur Wellenform. */
+  margin-left: 10px;
+}
+
+/* Rechts neben der Wellenform: beim Abspielen die Tempo-Pille, dann Mikrofon und Dauer bzw. Position. */
+.voice .v-side {
+  grid-area: side;
+  display: flex;
+  align-items: center;
+  gap: 4px;
   margin-left: 10px;
 }
 
@@ -5199,25 +5650,29 @@ body:has(.compose-row.recording) .toast {
   background: var(--wave-played);
 }
 
+/* Darunter nur, was es sonst noch gibt: Funkspruch, lädt auf dem Handy, in der Nachrichteninfo Zeit und Häkchen. */
 .voice .v-foot {
   grid-area: foot;
-  margin-left: 10px;
+  margin-left: 50px;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   min-height: 16px;
-  margin-top: -1px;
+  margin-top: 2px;
+}
+
+.voice .v-loading {
+  font-size: 11.5px;
+  color: var(--text-2);
 }
 
 .voice .dur {
-  flex: 0 1 auto;
-  min-width: 0;
-  font-size: 11.5px;
+  flex: none;
+  min-width: 2.6em;
+  font-size: 12.5px;
   color: var(--text-2);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .voice .v-foot .meta {
@@ -5225,19 +5680,18 @@ body:has(.compose-row.recording) .toast {
   margin-left: auto;
 }
 
-/* Tempo-Pille rechts neben der Wellenform, solange sie spielt (die Striche rücken dafür zusammen). */
+/* Tempo-Pille vor der Dauer, solange sie spielt (die Striche rücken dafür zusammen). */
 .voice .speed {
-  grid-area: speed;
   display: none;
   min-width: 40px;
-  margin-left: 8px;
+  margin-right: 4px;
   padding: 0 8px;
   border-radius: 99px;
   font-size: 13px;
   font-weight: 700;
-  line-height: 26px;
-  color: var(--badge);
-  background: color-mix(in srgb, var(--badge) 16%, transparent);
+  line-height: 24px;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
 }
 
 .voice.playing .speed {
@@ -5259,7 +5713,7 @@ body:has(.compose-row.recording) .toast {
   gap: 6px;
   min-width: 300px;
   max-width: 360px;
-  padding: 4px 2px 18px;
+  padding: 8px 10px 6px;
 }
 
 .msg.out .music {
@@ -5960,25 +6414,13 @@ body:has(.compose-row.recording) .toast {
   background: var(--on-media);
 }
 
-/* Zitat mit Foto oder Video: kleines Vorschaubild rechts wie in der App */
-.quote.with-thumb {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.quote .q-main {
-  flex: 1;
-  min-width: 0;
-}
-
+/* Zitat mit Foto oder Video: kleines Vorschaubild links wie in der App (ReplyThumb, Stil von Element X). */
 .q-thumb {
   position: relative;
   flex: none;
-  width: 42px;
-  height: 42px;
-  margin: -2px -4px -2px 0;
-  border-radius: 4px;
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
   overflow: hidden;
   background: rgba(0, 0, 0, 0.12);
 }
@@ -6091,30 +6533,39 @@ body:has(.compose-row.recording) .toast {
   white-space: pre-line;
 }
 
-/* Umfragen – wie in der App: Auswahlkreis, Profilbilder der Wählenden, dicker Balken (eigene Wahl in der
-   Akzentfarbe), Uhrzeit über der Trennlinie, darunter „Stimmen ansehen“. */
+/*
+ * Umfragen wie in der App (M3 Expressive, Polls.kt): oben Symbol und Art in der Akzentfarbe, die Frage groß; je Antwort eine
+ * eingelassene Kachel, die der Anteil der Stimmen von links füllt (wächst von --from auf --share, die eigene Wahl kräftiger
+ * und fett), rechts Profilbilder und Anzahl, zu Ende bei den meisten ein Pokal. Unten die Zahl der Stimmen und „Stimmen
+ * ansehen“ als tonale Pille.
+ */
 .bubble.wide {
-  width: min(400px, 65%);
+  width: 400px;
 }
 
 .poll {
   display: grid;
 }
 
+.poll-head {
+  padding: 6px 10px 8px;
+}
+
 .poll-q {
-  font-weight: 700;
-  font-size: 15.5px;
-  line-height: 1.35;
+  font-weight: 600;
+  font-size: 17px;
+  line-height: 22px;
+  margin-top: 6px;
   white-space: pre-wrap;
 }
 
 .poll-hint {
   display: flex;
   align-items: center;
-  gap: 4px;
-  font-size: 12.8px;
-  color: var(--text-2);
-  margin: 2px 0 6px;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--tick-read);
 }
 
 .poll-hint .icon {
@@ -6122,25 +6573,67 @@ body:has(.compose-row.recording) .toast {
   height: 16px;
 }
 
+.poll-opts {
+  display: grid;
+  gap: 6px;
+}
+
 .poll-opt {
+  --share: 0%;
+  --from: var(--share);
+  position: relative;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 12px;
   width: 100%;
+  min-height: 48px;
   text-align: left;
-  padding: 6px 2px 9px;
-  border-radius: 8px;
+  padding: 10px 12px;
+  border-radius: var(--inset-radius);
+  background: var(--wallpaper);
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.poll-opt::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: -1;
+  width: var(--share);
+  background: color-mix(in srgb, var(--badge) 16%, transparent);
+  animation: poll-fill 0.6s cubic-bezier(0.34, 1.3, 0.64, 1);
+}
+
+.poll-opt.mine::before {
+  background: color-mix(in srgb, var(--badge) 34%, transparent);
+}
+
+@keyframes poll-fill {
+  from {
+    width: var(--from);
+  }
+}
+
+:root.no-motion .poll-opt::before {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .poll-opt::before {
+    animation: none;
+  }
 }
 
 .poll-opt:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--text) 5%, transparent);
+  background: color-mix(in srgb, var(--text) 5%, var(--wallpaper));
 }
 
 .poll-mark {
   width: 22px;
   height: 22px;
   border-radius: 50%;
-  border: 2px solid var(--text-2);
+  border: 2px solid var(--meta);
   display: grid;
   place-items: center;
   flex: none;
@@ -6157,28 +6650,21 @@ body:has(.compose-row.recording) .toast {
   height: 16px;
 }
 
-.poll-body {
-  flex: 1;
-  display: grid;
-  gap: 7px;
-  min-width: 0;
-}
-
-.poll-line {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  line-height: 21px;
-}
-
 .poll-text {
   flex: 1;
   min-width: 0;
   font-size: 14.6px;
+  line-height: 20px;
+}
+
+.poll-opt.mine .poll-text {
+  font-weight: 600;
 }
 
 .poll-count {
   font-size: 14.6px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Zu Ende: gesperrt, die meisten Stimmen mit Stern wie in den Details. */
@@ -6187,113 +6673,90 @@ body:has(.compose-row.recording) .toast {
 }
 
 .poll-ends-line {
-  margin-top: -4px;
+  margin-top: 2px;
+  color: var(--meta);
+}
+
+.poll-ends-line .icon {
+  width: 14px;
+  height: 14px;
+}
+
+/* Zu Ende: die meisten Stimmen mit Pokal (wie in der App). */
+.poll-star {
+  display: grid;
+  margin-right: -6px;
 }
 
 .poll-star .icon {
   width: 16px;
   height: 16px;
-  color: var(--accent);
-  margin-top: 2px;
+  color: var(--tick-read);
 }
 
-/* Profilbilder leicht übereinander; der Ring ist etwas dunkler bzw. heller als die Blase – er trennt die
-   Bilder und lässt auch Initialen in der Farbe der Blase erkennen (wie in der App). */
+/* Profilbilder leicht übereinander; der Ring in der Farbe der Kachel trennt die Bilder. */
 .poll-voters {
   display: inline-flex;
   flex-direction: row-reverse;
   flex: none;
-  margin-top: 0.5px;
 }
 
 .poll-voters .avatar {
-  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--text) 18%, var(--bubble-in));
-}
-
-.msg.out .poll-voters .avatar {
-  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--text) 18%, var(--bubble-out));
+  box-shadow: 0 0 0 1.5px var(--wallpaper);
 }
 
 .poll-voters .avatar + .avatar {
   margin-right: -8px;
 }
 
-/* Spur und fremde Stimmen deckend zwischen Blase und Schrift, die eigene Wahl in der Akzentfarbe. */
-.poll-bar {
-  height: 8px;
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--text) 10%, var(--bubble-in));
-  overflow: hidden;
-}
-
-.msg.out .poll-bar {
-  background: color-mix(in srgb, var(--text) 10%, var(--bubble-out));
-}
-
-.poll-bar i {
-  display: block;
-  height: 100%;
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--text) 38%, var(--bubble-in));
-  transition: width 0.3s;
-}
-
-.msg.out .poll-bar i {
-  background: color-mix(in srgb, var(--text) 38%, var(--bubble-out));
-}
-
-.poll-opt.mine .poll-bar i {
-  background: var(--badge);
-}
-
+/* Fuß: links die Zahl der Stimmen (Netz: „Anonym · 5 Stimmen“), rechts „Stimmen ansehen“ als tonale Pille. */
 .poll-foot {
   display: flex;
-  justify-content: flex-end;
-  margin: -1px -1px 5px 0;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0 0 10px;
 }
 
 .poll-foot .meta {
   position: static;
 }
 
-/* Netz-Umfrage mit Zahlen über die Bridge (Stufe 43): „Anonym · 5 Stimmen“ links neben der Uhrzeit. */
+.poll-total,
 .poll-anon {
-  margin-right: auto;
-  align-self: center;
-  padding-right: 8px;
-  color: var(--text-2);
-  font-size: 12.5px;
+  flex: 1;
+  min-width: 0;
+  color: var(--meta);
+  font-size: 13px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .poll-votes {
-  margin: 0 -8px -7px -9px;
-  padding: 9px 0 9px;
-  color: var(--accent);
+  flex: none;
+  padding: 0 14px;
+  height: 36px;
+  border-radius: 18px;
+  color: var(--tick-read);
+  background: color-mix(in srgb, var(--tick-read) 14%, transparent);
   font-weight: 600;
   font-size: 14px;
-  border-top: 1px solid color-mix(in srgb, var(--text-2) 30%, transparent);
-  border-radius: 0 0 8px 8px;
 }
 
 .poll-votes:hover {
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  background: color-mix(in srgb, var(--tick-read) 22%, transparent);
 }
 
-/* Alben */
+/* Alben: Raster konzentrisch in der Blase, ohne Bildunterschrift randlos (.edge). */
 .bubble.album {
-  padding: 3px;
   width: 340px;
-  max-width: 65%;
 }
 
 .album-grid {
   display: grid;
   gap: 3px;
   grid-template-columns: 1fr 1fr;
-  border-radius: 6px;
+  border-radius: var(--bubble-inner);
   overflow: hidden;
 }
 
@@ -6337,8 +6800,8 @@ body:has(.compose-row.recording) .toast {
   place-items: center;
 }
 
-.bubble.album .text {
-  padding: 4px 5px 2px;
+.bubble.album .album-grid + .text {
+  padding-top: 7px;
 }
 
 .quote.clickable {
@@ -6368,7 +6831,7 @@ body:has(.compose-row.recording) .toast {
     box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 55%, transparent);
   }
   100% {
-    box-shadow: var(--shadow);
+    box-shadow: 0 0 0 4px transparent;
   }
 }
 
@@ -8630,10 +9093,25 @@ button.sv-author[aria-busy='true'] {
 
 /* ------------------------------------------------------------ Anrufe (call.js) */
 
-/* Anrufknöpfe im Chatkopf */
+/* Anrufknöpfe im Chatkopf: zusammen in einer tonalen Pille wie in der App (CallPill). */
 .call-btns {
   display: flex;
-  gap: 2px;
+  gap: 0;
+  padding: 0 2px;
+  border-radius: 22px;
+  background: var(--chip);
+}
+
+.call-btns .icon-btn {
+  color: var(--text);
+}
+
+.call-btns .icon-btn:disabled {
+  color: var(--text-2);
+}
+
+.call-btns .icon-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
 }
 
 .call-btns:empty {
@@ -10111,7 +10589,7 @@ body.has-call-bar #root {
   align-items: center;
   gap: 10px;
   min-width: 220px;
-  padding: 4px 4px 2px 2px;
+  padding: 6px 10px;
 }
 
 .view-once .vo-icon {
@@ -10358,8 +10836,7 @@ body.has-call-bar #root {
   margin: 0;
 }
 
-.msginfo-preview .bubble,
-.msginfo-preview .emoji-col {
+.msginfo-preview .msg-col {
   max-width: calc(100% - 10px);
 }
 
@@ -10476,15 +10953,19 @@ body.has-call-bar #root {
   padding: 2px 0 4px;
 }
 
-/* Kontakte und Termine (cards.js): Karte in der Blase wie in der App, Uhrzeit darunter. */
+/* Kontakte und Termine (cards.js): Karte in der Blase wie in der App (Zeit darunter bzw. in der Nachrichteninfo darin). */
 .bubble.card-bubble {
   min-width: 300px;
-  padding-bottom: 22px;
+}
+
+/* Ohne Textzeile: Platz für Zeit und Häkchen unten in der Blase (nur außerhalb des Verlaufs, app.js bubbleEl). */
+.bubble.meta-pad {
+  padding-bottom: 24px;
 }
 
 .card {
   display: grid;
-  margin: -2px -4px 0 -5px;
+  margin: 0;
 }
 
 .card-head {
@@ -10492,8 +10973,8 @@ body.has-call-bar #root {
   gap: 12px;
   align-items: flex-start;
   width: 100%;
-  padding: 8px 6px 6px;
-  border-radius: 6px;
+  padding: 8px 10px 6px;
+  border-radius: var(--inset-radius);
   text-align: start;
   user-select: text;
 }
@@ -10865,9 +11346,8 @@ body.has-call-bar #root {
   height: 36px;
   width: 200px;
   max-width: 65%;
-  border-radius: 8px;
+  border-radius: 20px;
   background: color-mix(in srgb, var(--text) 7%, var(--bubble-in));
-  box-shadow: var(--shadow);
 }
 
 .sk-bubble.out {
@@ -12110,14 +12590,8 @@ label.set-row {
     padding: 8px 10px 6px;
   }
 
-  .bubble,
-  .emoji-col,
-  .bubble.album {
+  .msg-col {
     max-width: 85%;
-  }
-
-  .bubble.wide {
-    width: min(400px, 85%);
   }
 
   .voice,
@@ -12332,7 +12806,7 @@ label.set-row {
 /* Zusammenfassung unter der Wurzel: Symbol, „3 Antworten“, Bild, Name und Vorschau der letzten Antwort, Zeit. */
 .thread-summary-row {
   display: flex;
-  margin: 4px 0 8px;
+  margin: 3px 0 8px;
 }
 
 .thread-summary-row.out {
@@ -12341,11 +12815,7 @@ label.set-row {
 
 /* In Gruppen unter der Blase, nicht unter dem Bild am Absender. */
 .thread-summary-row.gutter {
-  padding-left: 36px;
-}
-
-.msg.has-reactions + .thread-summary-row {
-  margin-top: -6px;
+  padding-left: 40px;
 }
 
 .thread-summary {
@@ -12354,10 +12824,10 @@ label.set-row {
   gap: 8px;
   min-width: 0;
   max-width: min(65%, 560px);
-  padding: 6px 12px 6px 10px;
-  border: 1px solid var(--outline);
-  border-radius: 12px;
-  background: var(--raised);
+  padding: 7px 12px 7px 10px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--chip);
   color: var(--text);
   font-size: 13px;
   text-align: left;
@@ -12368,8 +12838,7 @@ label.set-row {
 }
 
 .thread-summary:hover {
-  background: var(--hover);
-  border-color: var(--accent);
+  background: color-mix(in srgb, var(--text) 8%, var(--chip));
 }
 
 .thread-summary:focus-visible {
@@ -12439,10 +12908,6 @@ label.set-row {
   display: flex;
   justify-content: flex-end;
   margin: 1px 0 2px;
-}
-
-.msg.has-reactions + .read-marks-row {
-  margin-top: -4px;
 }
 
 .read-marks {
@@ -12912,4 +13377,338 @@ label.set-row {
 .empty-list.small {
   padding: 12px 24px;
   font-size: 13px;
+}
+
+/* ------------------------------------------------------------ Chatliste wie in der App (M3 Expressive, chatlist.js, Stufe 44) */
+
+/* Filter-Chips: der gewählte mit Haken, „Ungelesen“ und die Netze mit ihrer Ungelesen-Zahl; zu viele scrollen seitlich. */
+.filters {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.filters.more {
+  mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent);
+}
+
+.filters::-webkit-scrollbar {
+  display: none;
+}
+
+.filters button.chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 16px;
+  white-space: nowrap;
+}
+
+.filters button.chip:has(.chip-icon) {
+  padding-left: 9px;
+}
+
+.filters .chip-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.filters .chip-count {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+}
+
+.filters button.chip.on .chip-count {
+  color: inherit;
+}
+
+/* „Archiviert“ oben in der Liste: Archiv-Symbol auf tonaler Fläche, rechts die Zahl (ungelesene in der Akzentfarbe). */
+.archived-entry .archive-ic {
+  flex: none;
+  width: 49px;
+  height: 49px;
+  border-radius: 18px;
+  display: grid;
+  place-items: center;
+  background: var(--nav-pill);
+  color: var(--on-nav-pill);
+}
+
+.archived-entry .title {
+  font-weight: 600;
+}
+
+.archived-entry .archive-count {
+  flex: none;
+  font-size: 13.5px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.archived-entry .archive-count.unread {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+/* Im Archiv: Hinweis über den archivierten Chats. */
+.archive-hint {
+  padding: 4px 22px 10px;
+  color: var(--text-2);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+/* Netz-Chat: kleines Netz-Symbol unten links am Profilbild statt der Plakette „über …“. */
+.avatar-wrap .net-av-badge {
+  position: absolute;
+  left: -2px;
+  bottom: -1px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--nav-pill);
+  color: var(--on-nav-pill);
+  box-shadow: 0 0 0 2px var(--panel);
+}
+
+.avatar-wrap .net-av-badge .icon {
+  width: 12px;
+  height: 12px;
+}
+
+.chat-row:hover .net-av-badge {
+  box-shadow: 0 0 0 2px var(--hover);
+}
+
+.chat-row.active .net-av-badge {
+  box-shadow: 0 0 0 2px var(--selected);
+}
+
+/* „schreibt …“ mit drei hüpfenden Punkten davor (wie die Tipp-Blase im Chat). */
+.chat-row .preview .typing {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.typing-dots.small {
+  gap: 3px;
+}
+
+.typing-dots.small i {
+  width: 5px;
+  height: 5px;
+}
+
+/* „+“ oben: klappt zum Menü auf (M3 Expressive FAB-Menü) – wird dabei zum ✕ und vom Quadrat zum Kreis. */
+.icon-btn.fab-btn {
+  position: relative;
+  border-radius: 14px;
+  transition:
+    border-radius var(--motion) var(--ease),
+    background-color var(--motion-fast) linear;
+}
+
+.icon-btn.fab-btn.open {
+  border-radius: 50%;
+}
+
+.fab-btn .fab-ic {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  transition:
+    opacity var(--motion-fast) linear,
+    transform var(--motion) var(--ease);
+}
+
+.fab-btn .fab-close,
+.fab-btn.open .fab-add {
+  opacity: 0;
+  transform: rotate(-90deg) scale(0.6);
+}
+
+.fab-btn.open .fab-close {
+  opacity: 1;
+  transform: none;
+}
+
+.menu.fab-menu {
+  min-width: 0;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  display: grid;
+  justify-items: end;
+  gap: 6px;
+}
+
+.menu.fab-menu button {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  width: auto;
+  height: 52px;
+  padding: 0 22px 0 18px;
+  border-radius: 26px;
+  background: var(--nav-pill);
+  color: var(--on-nav-pill);
+  font-size: 15px;
+  font-weight: 500;
+  box-shadow: var(--menu-shadow);
+}
+
+.menu.fab-menu button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--on-nav-pill) 10%, var(--nav-pill));
+}
+
+.menu.fab-menu button:disabled {
+  opacity: 0.55;
+}
+
+.menu.fab-menu .icon {
+  width: 22px;
+  height: 22px;
+  color: inherit;
+}
+
+/* Vorschau eines Chats (Profilbild: verweilen bzw. lange drücken): die letzten Nachrichten als kleine Blasen. */
+.popover.chat-peek {
+  display: block;
+  width: 330px;
+  padding: 16px;
+  border-radius: 28px;
+  background: var(--raised);
+}
+
+.chat-peek .peek-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.chat-peek .peek-name {
+  font-size: 18px;
+  font-weight: 500;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-peek .peek-msgs {
+  height: 280px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px;
+  border-radius: 20px;
+  background-color: var(--wallpaper);
+}
+
+.chat-peek .peek-msgs > .spinner {
+  margin: auto;
+}
+
+.chat-peek .peek-msg {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.chat-peek .peek-msg.out {
+  align-items: flex-end;
+}
+
+.chat-peek .peek-sender {
+  font-size: 12px;
+  font-weight: 500;
+  padding: 0 10px 1px;
+}
+
+.chat-peek .peek-bubble {
+  max-width: 240px;
+  padding: 7px 12px;
+  border-radius: 16px;
+  background: var(--bubble-in);
+  font-size: 14px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.chat-peek .peek-msg.out .peek-bubble {
+  background: var(--bubble-out);
+}
+
+.chat-peek .peek-bubble.italic {
+  font-style: italic;
+  color: var(--text-2);
+}
+
+.chat-peek .peek-bubble .q-icon {
+  width: 15px;
+  height: 15px;
+  margin-right: 4px;
+  vertical-align: -2px;
+  color: var(--meta);
+}
+
+.chat-peek .peek-empty {
+  margin: auto;
+  color: var(--meta);
+  font-size: 13.5px;
+}
+
+.chat-peek .peek-hint {
+  margin: 8px 2px 12px;
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+
+.chat-peek button.peek-open {
+  width: 100%;
+  height: 40px;
+  border-radius: 20px;
+  font-size: 14.5px;
+  font-weight: 600;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.chat-peek button.peek-open:hover {
+  background: color-mix(in srgb, var(--accent) 88%, var(--text));
+}
+
+/* Hinweis mit Knopf wie die Snackbar der App („Chat archiviert · Rückgängig“): anklickbar, Knopf rechts. */
+.toast:has(> .toast-action) {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 6px 8px 6px 20px;
+  pointer-events: auto;
+  text-align: left;
+}
+
+.toast .toast-action {
+  flex: none;
+  padding: 8px 12px;
+  border-radius: 18px;
+  color: #80bfff;
+  font-weight: 600;
+}
+
+.toast .toast-action:hover {
+  background: rgba(255, 255, 255, 0.1);
 }

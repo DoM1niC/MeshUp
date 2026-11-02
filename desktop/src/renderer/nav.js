@@ -1,7 +1,7 @@
 'use strict';
 /* global S, h, icon, t, api, avatar, toast, errorText, canUse, lockTitle, isDark, closeFloating, renderSidebar, renderConversation, openChat,
    chatTime, shortIdText, placeNear, menuButton, openAvatarViewer, openRelinkDialog, confirmUnlink, themeChoice, setTheme, netBadge,
-   startCall, groupCallDialog, callBusy, callsAvailable, toggledShut, dialog, MeshEmoticons, MeshAudioDevices */
+   startCall, groupCallDialog, callBusy, callsAvailable, toggledShut, dialog, MeshEmoticons, MeshAudioDevices, MeshChatList */
 
 /*
  * Leiste links wie die Navigationsleiste der App bzw. von WhatsApp Web: Chats, Status und Anrufe, unten Einstellungen
@@ -18,7 +18,7 @@
  */
 
 /** Zu welchem Bereich der Leiste eine Ansicht der Seitenleiste gehört. */
-const SECTION_OF = { chats: 'chats', contacts: 'chats', starred: 'chats', status: 'status', calls: 'calls', settings: 'settings', profile: 'profile' };
+const SECTION_OF = { chats: 'chats', contacts: 'chats', starred: 'chats', archived: 'chats', status: 'status', calls: 'calls', settings: 'settings', profile: 'profile' };
 
 function currentSection() {
   return SECTION_OF[S.sideMode] || 'chats';
@@ -34,7 +34,7 @@ function refreshRail() {
   const me = S.profile;
   const sig = JSON.stringify([
     currentSection(),
-    S.chats.filter((c) => c.unread > 0 && !c.muted).length,
+    MeshChatList.railUnread(S.chats),
     (S.stories || []).some((a) => !a.mine && a.unseen && !a.muted),
     !!st.connected,
     lockTitle('status', t('status')),
@@ -56,8 +56,8 @@ function refreshRail() {
 function railItems() {
   const st = S.app || {};
   const section = currentSection();
-  // Wie der Zähler am Tab „Chats“ der App: Chats mit Ungelesenem (stumme zählen nicht).
-  const unread = S.chats.filter((c) => c.unread > 0 && !c.muted).length;
+  // Wie der Zähler am Tab „Chats“ der App: Chats mit Ungelesenem (stumme und archivierte zählen nicht, chatlist.js).
+  const unread = MeshChatList.railUnread(S.chats);
   const newStatus = (S.stories || []).some((a) => !a.mine && a.unseen && !a.muted);
   const btn = (key, iconName, label, { badge = 0, dot = false, disabled = false, title = label, face = null } = {}) =>
     h(

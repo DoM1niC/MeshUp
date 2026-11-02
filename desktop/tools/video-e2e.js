@@ -386,12 +386,13 @@ async function run(page, { shots, files, chunkLog, pushMessages, dataDir, messag
   check('Vorschaubild mit Play-Knopf, Dauer und Größe', idle.badge && /0:08/.test(idle.meta) && /(KB|MB)/.test(idle.meta) && idle.thumb > 0, `„${idle.meta}“, Vorschaubild ${idle.thumb} px breit`);
   const quote = await page.eval(`(() => {
     const q = document.querySelector('#messages .msg[data-id="r1"] .quote');
-    return { thumb: q.classList.contains('with-thumb'), text: q.querySelector('.q-text').textContent, img: !!q.querySelector('.q-thumb img')?.getAttribute('src') };
+    return { thumb: q.classList.contains('with-thumb'), left: q.firstElementChild?.classList.contains('q-thumb'), text: q.querySelector('.q-text').textContent, img: !!q.querySelector('.q-thumb img')?.getAttribute('src') };
   })()`);
-  check('Antwort mit Video-Zitat: „🎥 Video“ und Vorschaubild', quote.thumb && quote.text.startsWith('🎥') && quote.img, `„${quote.text}“`);
+  // Wie in der App (Stil von Element X): Vorschaubild links, kein Emoji vor dem Text.
+  check('Antwort mit Video-Zitat: „Video“ und Vorschaubild links', quote.thumb && quote.left && quote.text === 'Video' && quote.img, `„${quote.text}“`);
   await page.eval(`startReply(S.msgs.find((m) => m.id === 'v2'))`);
   const bar = await page.eval(`(() => { const q = document.querySelector('.reply-bar .quote'); return { text: q.querySelector('.q-text').textContent, thumb: !!q.querySelector('.q-thumb') }; })()`);
-  check('Antworten auf ein Video: Leiste über der Eingabe mit Vorschaubild', bar.thumb && bar.text === '🎥 Hier der Clip von gestern', `„${bar.text}“`);
+  check('Antworten auf ein Video: Leiste über der Eingabe mit Vorschaubild', bar.thumb && bar.text === 'Hier der Clip von gestern', `„${bar.text}“`);
   await page.shot(shots, 'video-antworten');
   await page.eval(`S.replyTo = null; renderComposer()`);
   await page.shot(shots, 'video-chat');
@@ -404,8 +405,9 @@ async function run(page, { shots, files, chunkLog, pushMessages, dataDir, messag
   const later = await videoState(page, 'v1');
   check('Spielt in der Blase (currentTime steigt)', later.player && later.time > first.time + 0.4, `${first.time.toFixed(2)} s → ${later.time.toFixed(2)} s`);
   check('Größe der Blase bleibt (Seitenverhältnis)', Math.abs(later.w - before.w) < 1 && Math.abs(later.h - before.h) < 1, `${before.w}×${before.h} → ${later.w}×${later.h}`);
-  const meta = await page.eval(`getComputedStyle(document.querySelector('#messages .msg[data-id="v1"] .meta.on-image')).opacity`);
-  check('Zeit und Häkchen weichen der Leiste', meta === '0');
+  // Zeit und Häkchen stehen im Verlauf unter der Blase (wie in der App) – nichts auf dem Video, das der Leiste weichen müsste.
+  const meta = await page.eval(`[!!document.querySelector('#messages .msg[data-id="v1"] .meta.on-image'), !!document.querySelector('#messages .msg[data-id="v1"] .meta-below .meta')]`);
+  check('Zeit und Häkchen unter der Blase, nicht auf dem Video', !meta[0] && meta[1], JSON.stringify(meta));
   const rendered = await page.eval(`(() => { const v = document.querySelector('#messages [data-vid="v1"] video'); return { w: v.videoWidth, h: v.videoHeight, frame: document.querySelector('#messages [data-vid="v1"]').classList.contains('has-frame') }; })()`);
   check('Bild ist da (H.264 dekodiert)', rendered.w === 640 && rendered.h === 360 && rendered.frame, `${rendered.w}×${rendered.h}`);
   await hover(page, '#messages [data-vid="v1"]');
