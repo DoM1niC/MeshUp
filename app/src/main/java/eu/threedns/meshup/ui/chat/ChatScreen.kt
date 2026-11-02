@@ -1006,8 +1006,9 @@ fun ChatScreen(
         val info = selected.size == 1 && selected[0].message.outgoing && !selected[0].message.deleted &&
             selected[0].message.kind != MessageKind.CALL && selected[0].message.kind != MessageKind.SYSTEM
         val pinnable = selected.size == 1 && vm.canPin && eu.threedns.meshup.data.Pins.canPin(selected[0].message)
-        // Eigene, noch offene Umfrage: „Umfrage beenden“.
-        val closable = selected.size == 1 && selected[0].message.kind == MessageKind.POLL &&
+        // Eigene, noch offene Umfrage: „Umfrage beenden“ – nicht in Netz-Chats: Bridge-Link kennt das Beenden nicht (wie in den
+        // Abstimmungsdetails und am Computer, dort meldet das Handy canClose nur für MeshUp-Chats).
+        val closable = !isNetwork && selected.size == 1 && selected[0].message.kind == MessageKind.POLL &&
             polls[selected[0].message.id]?.let { eu.threedns.meshup.data.Polls.canClose(selected[0].message.outgoing, selected[0].message.deleted, it.closedAt) } == true
         // Teilen nach außen (Android-Teilen-Menü) – nur, wenn alles Ausgewählte teilbar ist.
         val shareable = selected.isNotEmpty() &&

@@ -2,6 +2,7 @@ package eu.threedns.meshup.ui.chat
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -56,7 +57,10 @@ fun AlbumContent(items: List<MessageRow>, metaRow: MessageRow, fileMime: (String
     Box(
         Modifier
             .width(AlbumWidth)
-            .clip(mediaShape()),
+            .clip(mediaShape())
+            // Die Lücken zwischen den Kacheln: dunkel schwarz, hell in der Farbe des Chats – nicht in der (blauen) Blasenfarbe,
+            // die sonst als Linien durchschiene.
+            .background(if (MeshTheme.chat.onBubble.luminance() > 0.5f) Color.Black else MeshTheme.chat.wallpaper),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(gap)) {
             when (shown.size) {
