@@ -2584,12 +2584,50 @@ async function analyzeVoice(id) {
   }
   for (const el of document.querySelectorAll(`.voice[data-voice-id="${CSS.escape(id)}"]`)) {
     const levels = VW.forDisplay(wave);
-    for (const bars of el.querySelectorAll('.wave-bars')) bars.replaceChildren(...waveBarEls(levels));
+    for (const w of el.querySelectorAll('.wave')) {
+      waveLevels.set(w, levels);
+      delete w.dataset.bars;
+      fitWaveBars(w, w.clientWidth || 1000);
+    }
   }
 }
 
-function waveBarEls(levels) {
-  return Array.from(VW.resample(levels, VOICE_BARS_SHOWN), (v) => h('i', { style: { height: `${Math.round(v * 1000) / 10}%` } }));
+function waveBarEls(levels, count = VOICE_BARS_SHOWN) {
+  return Array.from(VW.resample(levels, count), (v) => h('i', { style: { height: `${Math.round(v * 1000) / 10}%` } }));
+}
+
+/**
+ * So viele Striche passen in [width] Pixel, ohne schmaler als 1,5 px zu werden (2 px Abstand) – höchstens VOICE_BARS_SHOWN
+ * (so viele stehen in der Blase in Ruhe), mindestens 12.
+ */
+function waveBarCount(width) {
+  return Math.max(12, Math.min(VOICE_BARS_SHOWN, Math.floor((width + 2) / 3.5)));
+}
+
+/** Pegel je Wellenform-Element – für das Nachzählen der Striche, wenn sich die Breite ändert. */
+const waveLevels = new WeakMap();
+
+/**
+ * Striche passend zur Breite: Rückt beim Abspielen die Tempo-Pille herein (oder ist das Gespräch schmal), werden es weniger,
+ * statt dass sie über die Wellenform hinaus unter die Pille ragen. Weggenommene Elemente melden sich ab.
+ */
+const waveFit =
+  typeof ResizeObserver === 'function'
+    ? new ResizeObserver((entries) => {
+        for (const e of entries) {
+          if (!e.target.isConnected) waveFit.unobserve(e.target);
+          else fitWaveBars(e.target, e.contentRect.width);
+        }
+      })
+    : null;
+
+function fitWaveBars(wave, width) {
+  const levels = waveLevels.get(wave);
+  if (!levels || !(width > 0)) return;
+  const count = waveBarCount(width);
+  if (Number(wave.dataset.bars) === count) return;
+  wave.dataset.bars = String(count);
+  for (const bars of wave.querySelectorAll('.wave-bars')) bars.replaceChildren(...waveBarEls(levels, count));
 }
 
 const speedLabel = (speed) => `${fmtSpeed.format(speed)}×`;
@@ -2610,6 +2648,9 @@ function voiceEl(m) {
     h('div', { class: 'wave-bars' }, waveBarEls(levels)),
     h('div', { class: 'wave-bars fill' }, waveBarEls(levels)),
   );
+  wave.dataset.bars = String(VOICE_BARS_SHOWN);
+  waveLevels.set(wave, levels);
+  waveFit?.observe(wave);
   // Funkspruch (Funkgerät am Handy): wie eine Sprachnachricht, mit Kennzeichen und Antenne statt Mikrofon.
   const radio = m.voice?.radio ? h('span', { class: 'radio-badge' }, t('radio_message')) : null;
   // Lange Sprachnachricht (als Datei), die das Handy noch lädt: Antippen stößt das Laden dort an.

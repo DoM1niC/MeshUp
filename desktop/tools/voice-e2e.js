@@ -424,7 +424,7 @@ async function main() {
         buttonBg: getComputedStyle(document.querySelector('.voice[data-voice-id="v-old"] .play')).backgroundColor,
         buttonRadius: getComputedStyle(document.querySelector('.voice[data-voice-id="v-old"] .play')).borderTopLeftRadius,
         below: ['v-new', 'v-out'].every(metaBelow),
-        speed: getComputedStyle(document.querySelector('.voice[data-voice-id="v-old"] .speed')).display,
+        speed: getComputedStyle(document.querySelector('.voice[data-voice-id="v-old"] .speed')).visibility,
         state: [document.querySelector('.voice[data-voice-id="v-new"] .v-mic').getAttribute('aria-label'), document.querySelector('.voice[data-voice-id="v-out"] .v-mic').getAttribute('aria-label')],
       };
     })()`);
@@ -439,7 +439,7 @@ async function main() {
     check('Kein Profilbild an Sprachnachrichten', layout.photos === 0, `${layout.photos} bei ${layout.voices}`);
     check(
       'Tonaler runder Abspielknopf, kein Punkt auf der Wellenform, Tempo-Pille erst beim Abspielen',
-      layout.button === 'rgb(0, 120, 212)' && layout.buttonBg !== layout.button && layout.buttonRadius === '20px' && !layout.knob && layout.speed === 'none',
+      layout.button === 'rgb(0, 120, 212)' && layout.buttonBg !== layout.button && layout.buttonRadius === '20px' && !layout.knob && layout.speed === 'hidden',
       `${layout.button} auf ${layout.buttonBg}, ${layout.buttonRadius}`,
     );
     const mics = { neu: await micColor('v-new'), gehört: await micColor('v-old'), abgespielt: await micColor('v-out'), offen: await micColor('v-fail') };
@@ -464,9 +464,21 @@ async function main() {
       const el = document.querySelector('.voice[data-voice-id="v-new"]');
       const r = el.querySelector('.speed').getBoundingClientRect();
       const wave = el.querySelector('.wave').getBoundingClientRect();
-      return [getComputedStyle(el.querySelector('.speed')).display, r.x >= wave.right && r.y < wave.bottom && r.bottom > wave.y];
+      return [getComputedStyle(el.querySelector('.speed')).visibility, r.x >= wave.right && r.y < wave.bottom && r.bottom > wave.y];
     })()`);
-    check('Tempo-Pille beim Abspielen rechts neben der Wellenform', pill[0] !== 'none' && pill[1], JSON.stringify(pill));
+    check('Tempo-Pille beim Abspielen rechts neben der Wellenform', pill[0] === 'visible' && pill[1], JSON.stringify(pill));
+    // Die Pille fährt auf, die Wellenform rückt zusammen – mit weniger Strichen, keiner ragt unter die Pille.
+    await sleep(400);
+    const fit = await page.eval(`(() => {
+      const el = document.querySelector('.voice[data-voice-id="v-new"]');
+      const wave = el.querySelector('.wave').getBoundingClientRect();
+      const bars = [...el.querySelectorAll('.wave-bars:not(.fill) i')];
+      const pill = el.querySelector('.speed').getBoundingClientRect();
+      return { count: bars.length, right: Math.max(...bars.map((b) => b.getBoundingClientRect().right)), wave: wave.right, pill: pill.left, width: pill.width };
+    })()`);
+    check('… Striche bleiben in der Wellenform (weniger, nicht unter der Pille)', fit.right <= fit.wave + 0.5 && fit.right <= fit.pill && fit.width > 30, JSON.stringify(fit));
+    await page.shot(shots, 'abspielen');
+    await page.shot(shots, 'abspielen', true);
     await sleep(300);
     const shape = await page.eval(`getComputedStyle(document.querySelector('.voice[data-voice-id="v-new"] .play')).borderTopLeftRadius`);
     check('… der Abspielknopf wird beim Abspielen zum abgerundeten Quadrat', shape === '12px', shape);
@@ -524,7 +536,7 @@ async function main() {
     check('„played“ nur einmal und nur für die ungehörte', JSON.stringify(played) === '["v-new"]' && !(await unplayed('v-new')), JSON.stringify(played));
     check(
       '… angehalten ohne Tempo-Pille',
-      await page.eval(`getComputedStyle(document.querySelector('.voice[data-voice-id="v-new"] .speed')).display === 'none'`),
+      await page.eval(`getComputedStyle(document.querySelector('.voice[data-voice-id="v-new"] .speed')).visibility === 'hidden'`),
     );
 
     // ---------------------------------------------------------------- Gruppe
