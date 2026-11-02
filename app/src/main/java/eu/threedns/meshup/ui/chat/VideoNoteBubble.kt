@@ -50,8 +50,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -347,7 +345,6 @@ fun rememberVideoNotePlayback(): VideoNotePlayback {
 @Composable
 internal fun VideoNoteBubble(
     row: MessageRow,
-    showSender: Boolean,
     myKey: String,
     actions: BubbleActions,
     file: FileStatus?,
@@ -376,23 +373,7 @@ internal fun VideoNoteBubble(
 
     Column(
         horizontalAlignment = if (m.outgoing) Alignment.End else Alignment.Start,
-        modifier = Modifier.padding(start = if (m.outgoing) 0.dp else TailSize, end = if (m.outgoing) TailSize else 0.dp),
     ) {
-        if (showSender && !m.outgoing) {
-            Text(
-                row.senderName ?: ("~" + m.senderKey.take(8)),
-                color = senderColor(m.senderKey, colors.senderNames),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .padding(bottom = 2.dp)
-                    .background(chip, RoundedCornerShape(BubbleRadius))
-                    .padding(horizontal = 8.dp, vertical = 3.dp),
-            )
-        }
-        // Weitergeleitet bzw. Antwort: wie in der Blase, nur klein über dem Kreis.
         if (m.forwarded || m.quoteId != null) {
             Column(
                 Modifier
@@ -402,7 +383,7 @@ internal fun VideoNoteBubble(
                     .padding(3.dp),
             ) {
                 if (m.forwarded) ForwardedLabel()
-                if (m.quoteId != null) Quote(row, myKey, m.outgoing, actions.onQuote)
+                if (m.quoteId != null) Quote(row, myKey, actions.onQuote)
             }
         }
         Box(Modifier.size(diameter + RingSpace * 2), contentAlignment = Alignment.Center) {
@@ -480,8 +461,8 @@ internal fun VideoNoteBubble(
                 }
             }
         }
-        // Uhrzeit und Haken als Pille unter dem Kreis rechts – bei eigenen wie bei fremden (wie bei WhatsApp).
-        Box(Modifier.width(diameter + RingSpace * 2), contentAlignment = Alignment.CenterEnd) {
+        // Uhrzeit und Haken als Pille unter dem Kreis rechts – bei eigenen wie bei fremden (wie bei WhatsApp); im Chat unter der Gruppe.
+        if (LocalMetaInside.current) Box(Modifier.width(diameter + RingSpace * 2), contentAlignment = Alignment.CenterEnd) {
             Box(
                 Modifier
                     .padding(end = 4.dp)

@@ -63,7 +63,7 @@ private val TextShadow = Shadow(Color.Black.copy(alpha = 0.6f), Offset(0f, 1f), 
 internal fun SharedStoryContent(row: MessageRow, story: StoryEntity?, author: PollPerson?, onClick: () -> Unit) {
     Column(Modifier.width(PreviewWidth).padding(start = 1.dp, end = 1.dp, top = 1.dp)) {
         if (story != null && author != null) StoryPreview(story, author, onClick) else UnavailableStory(row.message.outgoing, onClick)
-        Box(Modifier.fillMaxWidth().padding(top = 3.dp, end = 4.dp, bottom = 1.dp), contentAlignment = Alignment.CenterEnd) { MessageMeta(row) }
+        if (LocalMetaInside.current) Box(Modifier.fillMaxWidth().padding(top = 3.dp, end = 4.dp, bottom = 1.dp), contentAlignment = Alignment.CenterEnd) { MessageMeta(row) }
     }
 }
 

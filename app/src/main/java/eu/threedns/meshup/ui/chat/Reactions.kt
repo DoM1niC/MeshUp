@@ -34,6 +34,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.graphics.graphicsLayer
+import eu.threedns.meshup.ui.theme.MeshTheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -167,14 +171,18 @@ fun ReactionBar(current: String?, onPick: (String) -> Unit, onMore: () -> Unit, 
     ) {
         Row(Modifier.padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             QUICK_REACTIONS.forEach { emoji ->
+                // M3 Expressive: Das Emoji wächst unter dem Finger federnd; das eigene ist wie der Chip unter der Blase hinterlegt.
+                val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                val pressed by press.collectIsPressedAsState()
+                val scale by animateFloatAsState(if (pressed) 1.3f else 1f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "reactionPress")
                 Box(
                     Modifier
                         .size(44.dp)
                         .clip(CircleShape)
-                        .background(if (emoji == current) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .clickable { onPick(emoji) },
+                        .background(if (emoji == current) MeshTheme.chat.unreadBadge.copy(alpha = 0.22f) else MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .clickable(interactionSource = press, indication = null) { onPick(emoji) },
                     contentAlignment = Alignment.Center,
-                ) { Text(emoji, fontSize = 26.sp) }
+                ) { Text(emoji, fontSize = 26.sp, modifier = Modifier.graphicsLayer { scaleX = scale; scaleY = scale }) }
             }
             Box(
                 Modifier

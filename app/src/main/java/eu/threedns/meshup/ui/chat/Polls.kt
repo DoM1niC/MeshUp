@@ -40,13 +40,15 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.Poll
+import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -90,7 +92,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -171,12 +172,11 @@ private fun rememberNetPollView(messageId: String, votes: List<PollVoteEntity>, 
 // ------------------------------------------------------------------ Blase
 
 /**
- * Umfrage in der Blase wie bei WhatsApp: Frage fett, darunter der Hinweis zur Auswahl; je Antwort
- * ein runder Auswahlkreis, die Profilbilder der Wählenden mit Anzahl und ein dicker Balken (eigene
- * Wahl in der Akzentfarbe). Unten Uhrzeit und Haken, nach einer Trennlinie „Stimmen ansehen".
- * [width] = Breite der Blase; die Umfrage nutzt sie ganz. Mit Laufzeit steht darunter „Endet heute um 18:00“
- * bzw. „Endet in 2 Tagen“; zu Ende „Beendet“ (nach der Uhr dieses Geräts) oder „Endergebnis“ (Endstand des
- * Erstellers) – dann sind die Auswahlkreise gesperrt und die führenden Antworten mit Stern markiert.
+ * Umfrage in der Blase (M3 Expressive): oben Symbol und Art in der Akzentfarbe („Wähle eine Option aus.“), darunter die Frage
+ * groß; je Antwort eine eingelassene Kachel, die der Anteil der Stimmen füllt ([PollOptionRow]). Unten die Zahl der Stimmen
+ * und „Stimmen ansehen“ als tonale Pille. [width] = Breite der Blase; die Umfrage nutzt sie ganz. Mit Laufzeit steht unter
+ * der Art „Endet heute um 18:00“ bzw. „Endet in 2 Tagen“; zu Ende „Beendet“ (nach der Uhr dieses Geräts) oder „Endergebnis“
+ * (Endstand des Erstellers) – dann sind die Kacheln gesperrt und die führenden Antworten mit Pokal markiert.
  */
 @Composable
 fun PollContent(
@@ -192,7 +192,6 @@ fun PollContent(
     val m = row.message
     val colors = MeshTheme.chat
     val meta = if (m.outgoing) colors.metaOut else colors.metaIn
-    val bubble = if (m.outgoing) colors.bubbleOut else colors.bubbleIn
     val options = remember(poll) { poll?.optionList().orEmpty() }
     val multiple = poll?.multiple ?: true
     val tally = remember(options, votes) { Polls.tally(options.size, votes) }
@@ -208,28 +207,40 @@ fun PollContent(
     val ended = Polls.isEnded(endsAt, closedAt, now) || netClosed
     val leading = remember(counts, ended) { if (ended) Polls.leading(counts) else emptySet() }
     Column(Modifier.width(width)) {
-        Column(Modifier.padding(start = 8.dp, end = 8.dp, top = 5.dp)) {
-            Text(m.text.orEmpty(), color = colors.onBubble, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold)
-            Row(Modifier.padding(top = 3.dp, bottom = if (ended || endsAt == 0L) 6.dp else 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(if (ended) Icons.Filled.Lock else Icons.Filled.DoneAll, null, tint = meta, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
+        // Kopf (M3 Expressive): Symbol und Art bzw. Stand in der Akzentfarbe, darunter die Frage groß.
+        Column(Modifier.padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(if (ended) Icons.Filled.Lock else Icons.Outlined.Poll, null, tint = colors.tickRead, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
                 Text(
                     when {
                         netClosed -> stringResource(R.string.poll_ended)
                         ended -> pollStatus(endsAt, closedAt, now)
                         else -> stringResource(if (multiple) R.string.poll_select_multiple else R.string.poll_select_one)
                     },
-                    color = meta,
-                    fontSize = 13.sp,
+                    color = colors.tickRead,
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             if (!ended && endsAt > 0) {
-                Row(Modifier.padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.Schedule, null, tint = meta, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(pollStatus(endsAt, closedAt, now), color = meta, fontSize = 13.sp)
+                Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Schedule, null, tint = meta, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(pollStatus(endsAt, closedAt, now), color = meta, style = MaterialTheme.typography.labelMedium)
                 }
             }
+            Text(
+                m.text.orEmpty(),
+                color = colors.onBubble,
+                fontSize = 17.sp,
+                lineHeight = 22.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             options.forEachIndexed { index, option ->
                 val chosenBy = tally.getOrNull(index).orEmpty()
                 val count = counts.getOrElse(index) { 0 }
@@ -241,43 +252,55 @@ fun PollContent(
                     fraction = if (voters == 0) 0f else (count / voters.toFloat()).coerceIn(0f, 1f),
                     // Über die Bridge kommen keine einzelnen Stimmen: ohne Profilbilder („anonym“).
                     voters = if (net != null) emptyList() else chosenBy.take(3).map { person(it.voterKey) },
-                    bubble = bubble,
                     meta = meta,
                     enabled = !ended,
                     leading = index in leading,
                     onClick = { onVote(Polls.toggle(mine, index, multiple)) },
                 )
             }
-            Box(Modifier.fillMaxWidth().padding(top = 1.dp, bottom = 5.dp), contentAlignment = Alignment.CenterEnd) {
-                if (net != null) {
-                    Text(
-                        stringResource(R.string.netpoll_anonymous_votes, pluralStringResource(R.plurals.poll_votes, voters, voters)),
-                        color = meta,
-                        fontSize = 13.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.align(Alignment.CenterStart).padding(end = 72.dp),
-                    )
-                }
-                MessageMeta(row)
-            }
         }
-        HorizontalDivider(thickness = 0.8.dp, color = meta.copy(alpha = 0.3f))
-        Text(
-            stringResource(R.string.poll_view_votes),
-            color = colors.tickRead,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.SemiBold,
-            textAlign = TextAlign.Center,
-            modifier = Modifier
+        // Fuß: Zahl der Stimmen (Netz: „anonym“) und „Stimmen ansehen“ als tonale Pille statt Trennlinie und Textzeile.
+        Row(
+            Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(bottomStart = 6.dp, bottomEnd = 6.dp))
-                .clickable(role = Role.Button, onClick = onDetails)
-                .padding(top = 10.dp, bottom = 8.dp),
-        )
+                .padding(start = 10.dp, top = 8.dp, bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                if (net != null) {
+                    stringResource(R.string.netpoll_anonymous_votes, pluralStringResource(R.plurals.poll_votes, voters, voters))
+                } else {
+                    pluralStringResource(R.plurals.poll_votes, voters, voters)
+                },
+                color = meta,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            MessageMeta(row)
+            Spacer(Modifier.width(8.dp))
+            Text(
+                stringResource(R.string.poll_view_votes),
+                color = colors.tickRead,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(colors.tickRead.copy(alpha = 0.14f))
+                    .clickable(role = Role.Button, onClick = onDetails)
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+            )
+        }
     }
 }
 
+/**
+ * Eine Antwort als eingelassene Kachel (wie das Zitat, [ReplyRadius]): Der Anteil der Stimmen füllt die Kachel von links und
+ * wächst federnd mit (M3 Expressive); die eigene Wahl kräftiger, mit gefülltem Auswahlkreis und fett. Rechts die Profilbilder
+ * der Wählenden und die Anzahl, zu Ende bei den meisten ein Stern.
+ */
 @Composable
 private fun PollOptionRow(
     text: String,
@@ -286,49 +309,46 @@ private fun PollOptionRow(
     count: Int,
     fraction: Float,
     voters: List<PollPerson>,
-    bubble: Color,
     meta: Color,
     enabled: Boolean,
     leading: Boolean,
     onClick: () -> Unit,
 ) {
     val colors = MeshTheme.chat
-    val animated by animateFloatAsState(fraction.coerceIn(0f, 1f), label = "poll")
+    val animated by animateFloatAsState(fraction.coerceIn(0f, 1f), MaterialTheme.motionScheme.defaultSpatialSpec(), label = "poll")
+    val fill = colors.unreadBadge.copy(alpha = if (selected) 0.34f else 0.16f)
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(ReplyRadius))
+            .background(colors.wallpaper)
+            .drawBehind { if (animated > 0f) drawRect(fill, size = size.copy(width = size.width * animated)) }
             .toggleable(value = selected, enabled = enabled, role = if (multiple) Role.Checkbox else Role.RadioButton, onValueChange = { onClick() })
-            .padding(top = 5.dp, bottom = 7.dp),
-        verticalAlignment = Alignment.Top,
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         ChoiceCircle(selected, idle = meta)
         Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.Top) {
-                Text(
-                    text,
-                    color = colors.onBubble,
-                    fontSize = 15.sp,
-                    lineHeight = 20.sp,
-                    modifier = Modifier.weight(1f).padding(top = 1.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-                if (voters.isNotEmpty()) {
-                    // Ring etwas dunkler bzw. heller als die Blase: Er trennt die Bilder und lässt auch
-                    // Initialen in der Farbe der Blase erkennen.
-                    VoterStack(voters, ring = lerp(bubble, colors.onBubble, 0.18f), modifier = Modifier.padding(top = 1.dp))
-                    Spacer(Modifier.width(6.dp))
-                }
-                // Zu Ende: die meisten Stimmen mit Stern wie in den Details.
-                if (leading) {
-                    Icon(Icons.Filled.Star, stringResource(R.string.poll_leading), tint = colors.tickRead, modifier = Modifier.padding(top = 2.dp, end = 2.dp).size(16.dp))
-                }
-                Text(count.toString(), color = colors.onBubble, fontSize = 15.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 1.dp))
-            }
-            Spacer(Modifier.height(7.dp))
-            PollBar(animated, mine = selected, bubble = bubble)
+        Text(
+            text,
+            color = colors.onBubble,
+            fontSize = 15.sp,
+            lineHeight = 20.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(8.dp))
+        if (voters.isNotEmpty()) {
+            // Ring in der Farbe der Kachel: trennt die Bilder voneinander.
+            VoterStack(voters, ring = colors.wallpaper)
+            Spacer(Modifier.width(6.dp))
         }
+        // Zu Ende: die meisten Stimmen mit Pokal (wie bei Element X).
+        if (leading) {
+            Icon(Icons.Filled.EmojiEvents, stringResource(R.string.poll_leading), tint = colors.tickRead, modifier = Modifier.padding(end = 4.dp).size(16.dp))
+        }
+        Text(count.toString(), color = colors.onBubble, fontSize = 15.sp, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -344,32 +364,6 @@ private fun ChoiceCircle(selected: Boolean, idle: Color) {
         contentAlignment = Alignment.Center,
     ) {
         if (selected) Icon(Icons.Filled.Check, null, tint = colors.onUnreadBadge, modifier = Modifier.size(16.dp))
-    }
-}
-
-/**
- * Dicker, abgerundeter Balken: gefüllt ist der Anteil an allen, die abgestimmt haben. Die eigene Wahl
- * in der Akzentfarbe, sonst deckend zwischen Blase und Schrift – passt hell wie dunkel, eigene wie fremde Blase.
- */
-@Composable
-private fun PollBar(fraction: Float, mine: Boolean, bubble: Color) {
-    val colors = MeshTheme.chat
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .height(8.dp)
-            .clip(RoundedCornerShape(50))
-            .background(lerp(bubble, colors.onBubble, 0.1f)),
-    ) {
-        if (fraction > 0f) {
-            Box(
-                Modifier
-                    .fillMaxHeight()
-                    .fillMaxWidth(fraction)
-                    .clip(RoundedCornerShape(50))
-                    .background(if (mine) colors.unreadBadge else lerp(bubble, colors.onBubble, 0.38f)),
-            )
-        }
     }
 }
 

@@ -1,9 +1,32 @@
 package eu.threedns.meshup.ui.chat
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.keyframes
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.material.icons.outlined.LocationOff
+import androidx.compose.material.icons.outlined.Image as ImageIcon
+import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Poll
+import androidx.compose.material.icons.outlined.AddReaction
+import androidx.compose.material.icons.outlined.Call
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.border
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -150,47 +173,42 @@ import androidx.compose.ui.res.stringResource
 import eu.threedns.meshup.R
 import eu.threedns.meshup.data.db.quoteId
 
-internal val TailSize = 8.dp
-internal val BubbleRadius = 8.dp
+/** Ecken einer Blase (M3 Expressive): rundum groß, innerhalb einer Gruppe an der Absenderseite eng ([BubbleJoin]). */
+internal val BubbleRadius = 20.dp
+internal val BubbleJoin = 6.dp
 
-/** Sprechblase mit „Ecke" oben an der Absenderseite, wie bei WhatsApp. */
-class BubbleShape(private val outgoing: Boolean, private val tail: Boolean) : Shape {
-    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
-        val r = with(density) { BubbleRadius.toPx() }
-        val t = with(density) { TailSize.toPx() }
-        val w = size.width
-        val h = size.height
-        val left = if (outgoing) 0f else t
-        val right = if (outgoing) w - t else w
-        if (!tail) return Outline.Rounded(RoundRect(left, 0f, right, h, CornerRadius(r)))
-        val path = Path()
-        if (outgoing) {
-            path.moveTo(left + r, 0f)
-            path.lineTo(w - 2f, 0f)
-            path.quadraticTo(w, 0f, w - 1.5f, 2f)
-            path.lineTo(right, t * 1.4f)
-            path.lineTo(right, h - r)
-            path.quadraticTo(right, h, right - r, h)
-            path.lineTo(left + r, h)
-            path.quadraticTo(left, h, left, h - r)
-            path.lineTo(left, r)
-            path.quadraticTo(left, 0f, left + r, 0f)
-        } else {
-            path.moveTo(2f, 0f)
-            path.lineTo(right - r, 0f)
-            path.quadraticTo(right, 0f, right, r)
-            path.lineTo(right, h - r)
-            path.quadraticTo(right, h, right - r, h)
-            path.lineTo(left + r, h)
-            path.quadraticTo(left, h, left, h - r)
-            path.lineTo(left, t * 1.4f)
-            path.lineTo(1.5f, 2f)
-            path.quadraticTo(0f, 0f, 2f, 0f)
-        }
-        path.close()
-        return Outline.Generic(path)
+/** Innenabstand der Blase; Fotos, Zitate & Co. darin runden sich konzentrisch zur Blase ([BubbleInner]). */
+internal val BubblePad = 4.dp
+internal val BubbleInner = BubbleRadius - BubblePad
+
+/** Form der Blase, ohne Spitze: [first]/[last] = oberste bzw. unterste Blase einer Gruppe (siehe ChatItem.Msg). */
+internal fun bubbleShape(outgoing: Boolean, first: Boolean, last: Boolean): Shape =
+    BubbleShapes[(if (outgoing) 4 else 0) + (if (first) 2 else 0) + (if (last) 1 else 0)]
+
+private val BubbleShapes = List(8) { i ->
+    val top = if ((i and 2) != 0) BubbleRadius else BubbleJoin
+    val bottom = if ((i and 1) != 0) BubbleRadius else BubbleJoin
+    if ((i and 4) != 0) {
+        RoundedCornerShape(topStart = BubbleRadius, topEnd = top, bottomEnd = bottom, bottomStart = BubbleRadius)
+    } else {
+        RoundedCornerShape(topStart = top, topEnd = BubbleRadius, bottomEnd = BubbleRadius, bottomStart = bottom)
     }
 }
+
+/** Ecken von Fotos und Videos in der Blase: 0 = randlos (die Blase schneidet sie selbst zu), sonst konzentrisch. */
+internal val LocalMediaCorner = staticCompositionLocalOf { BubbleInner }
+
+/** Zeit und Häkchen in der Blase? Im Chat stehen sie stattdessen unter der untersten Blase einer Gruppe ([MessageItem]). */
+internal val LocalMetaInside = staticCompositionLocalOf { true }
+
+/** Der Chat hat ein Bild als Hintergrund: Die Zeit unter den Blasen bekommt eine Pille, damit sie lesbar bleibt. */
+val LocalBusyBackdrop = staticCompositionLocalOf { false }
+
+/** Abstand des Texts zum Rand der Blase (zusätzlich zu [BubblePad]). */
+private val TextPadH = 10.dp
+
+/** Text in der Blase: volle Breite, gleiche Ränder für alle Arten. */
+private fun Modifier.bubbleText(top: Dp = 5.dp): Modifier = fillMaxWidth().padding(start = TextPadH, end = TextPadH, top = top, bottom = 5.dp)
 
 fun senderColor(key: String, palette: List<Color>): Color = palette[(key.hashCode() and 0x7fffffff) % palette.size]
 
@@ -256,23 +274,30 @@ fun TextWithMeta(
             object : MeasurePolicy {
                 override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints): MeasureResult {
                     val textPlaceable = measurables[0].measure(constraints.copy(minWidth = 0))
-                    val metaPlaceable = measurables[1].measure(Constraints())
+                    // Zeit unter der Blase statt darin (LocalMetaInside): dann gibt es hier nichts zu messen.
+                    val metaPlaceable = measurables.getOrNull(1)?.measure(Constraints())
+                    val metaWidth = metaPlaceable?.width ?: 0
                     val layout = layoutRef[0]
                     val lastLineWidth = layout?.let {
                         val line = it.lineCount - 1
                         (it.getLineRight(line) - it.getLineLeft(line)).roundToInt()
                     } ?: textPlaceable.width
-                    val m = metaLayout(textPlaceable.width, textPlaceable.height, lastLineWidth, metaPlaceable.width, metaPlaceable.height, gap, constraints.minWidth, constraints.maxWidth)
+                    val m = metaLayout(
+                        textPlaceable.width, textPlaceable.height, lastLineWidth, metaWidth, metaPlaceable?.height ?: 0,
+                        if (metaWidth == 0) 0 else gap, constraints.minWidth, constraints.maxWidth,
+                    )
                     return layout(m.width, m.height) {
                         textPlaceable.place(0, 0)
-                        metaPlaceable.place(m.metaX, m.metaY)
+                        metaPlaceable?.place(m.metaX, m.metaY)
                     }
                 }
 
                 // Die Blase misst ihre Breite vorab (IntrinsicSize.Max). Ohne Grenze passte die Zeit dabei stets in die
                 // letzte Zeile – knapp zu breit wurde die Blase dann voll breit, obwohl die Zeit darunter stand.
-                override fun IntrinsicMeasureScope.maxIntrinsicWidth(measurables: List<IntrinsicMeasurable>, height: Int): Int =
-                    metaIntrinsicWidth(measurables[0].maxIntrinsicWidth(height), measurables[1].maxIntrinsicWidth(height), gap, maxPx)
+                override fun IntrinsicMeasureScope.maxIntrinsicWidth(measurables: List<IntrinsicMeasurable>, height: Int): Int {
+                    val metaWidth = measurables.getOrNull(1)?.maxIntrinsicWidth(height) ?: 0
+                    return metaIntrinsicWidth(measurables[0].maxIntrinsicWidth(height), metaWidth, if (metaWidth == 0) 0 else gap, maxPx)
+                }
             }
         },
     )
@@ -318,11 +343,14 @@ internal fun metaLayout(textWidth: Int, textHeight: Int, lastLineWidth: Int, met
 internal val LocalPendingTap = compositionLocalOf<(() -> Unit)?> { null }
 
 @Composable
-fun MessageMeta(row: MessageRow, onImage: Boolean = false) {
+fun MessageMeta(row: MessageRow, onImage: Boolean = false, below: Boolean = false) {
+    // Im Chat steht die Zeit unter der Gruppe ([MetaBelow]), nicht in jeder Blase.
+    if (!below && !LocalMetaInside.current) return
     val m = row.message
     val colors = MeshTheme.chat
     val tint = when {
         onImage -> Color.White
+        below -> colors.metaIn
         m.outgoing -> colors.metaOut
         else -> colors.metaIn
     }
@@ -388,7 +416,19 @@ internal fun MediaPill(modifier: Modifier = Modifier, content: @Composable RowSc
 /** Zeit und Häkchen auf einem Foto, Video bzw. Album ohne Bildunterschrift – weiß auf der [MediaPill]. */
 @Composable
 internal fun MetaOnMedia(row: MessageRow, modifier: Modifier = Modifier) {
-    MediaPill(modifier) { MessageMeta(row, onImage = true) }
+    if (LocalMetaInside.current) MediaPill(modifier) { MessageMeta(row, onImage = true) }
+}
+
+/** Zeit und Häkchen unter der Blase (unterste einer Gruppe bzw. angetippt); auf einem Bild als Hintergrund in einer Pille. */
+@Composable
+private fun MetaBelow(row: MessageRow, modifier: Modifier = Modifier) {
+    val busy = LocalBusyBackdrop.current
+    val colors = MeshTheme.chat
+    Box(
+        modifier
+            .then(if (busy) Modifier.background(colors.dateChip.copy(alpha = 0.85f), CircleShape) else Modifier)
+            .padding(horizontal = if (busy) 8.dp else 4.dp, vertical = 1.dp),
+    ) { MessageMeta(row, below = true) }
 }
 
 data class BubbleActions(
@@ -422,8 +462,12 @@ data class BubbleActions(
     val onLocation: () -> Unit = {},
     /** Eigenen Live-Standort beenden. */
     val onStopLive: () -> Unit = {},
-    /** Reaktionen unter der Blase antippen: wer hat wie reagiert. */
+    /** Reaktionen unter der Blase lange drücken: wer hat wie reagiert. */
     val onReactions: () -> Unit = {},
+    /** Reaktions-Chip antippen: diese Reaktion setzen bzw. (die eigene) wieder nehmen; null = hier nicht möglich. */
+    val onReact: ((String) -> Unit)? = null,
+    /** „Reaktion hinzufügen“ neben den Chips: Emoji-Auswahl öffnen; null = kein Knopf. */
+    val onAddReaction: (() -> Unit)? = null,
     /** Profilbilder der Leser unter der Nachricht antippen: alle zeigen (networks.NetReadMarks). */
     val onReadMarks: () -> Unit = {},
     /** Schnell-Weiterleiten neben Fotos und Videos; null = kein Knopf (z. B. während der Auswahl). */
@@ -456,7 +500,8 @@ data class BubbleActions(
 @Composable
 fun MessageItem(
     row: MessageRow,
-    tail: Boolean,
+    /** Oberste bzw. unterste Blase einer Gruppe (ChatItem.Msg): Ecken, Abstand, Zeit und Profilbild. */
+    first: Boolean,
     showSender: Boolean,
     selected: Boolean,
     myKey: String,
@@ -513,6 +558,7 @@ fun MessageItem(
     threadSender: String? = null,
     /** Matrix-Gruppe: wer bis zu dieser Nachricht gelesen hat, zuletzt gelesen zuerst – rechts darunter wie bei Element. */
     readMarks: List<ReadMarkFace> = emptyList(),
+    last: Boolean = true,
 ) {
     val m = row.message
     // Erwähnungen: Text mit den Namen, unter denen ich die Personen kenne, samt Bereichen; null = wie gesendet.
@@ -534,6 +580,9 @@ fun MessageItem(
     val density = LocalDensity.current
     val trigger = with(density) { 64.dp.toPx() }
     val maxSwipe = with(density) { 90.dp.toPx() }
+    // Zeit einer Blase mitten in der Gruppe: Antippen zeigt sie (wie bei Google Messages), erneutes Antippen blendet sie aus.
+    var revealed by remember(m.id) { mutableStateOf(false) }
+    val showMeta = last || revealed || (!m.deleted && (m.editedAt > 0 || m.starredAt > 0))
 
     Column(
         Modifier
@@ -562,7 +611,10 @@ fun MessageItem(
                     }
                 }
             }
-            .clickable(onClick = actions.onClick, indication = null, interactionSource = null)
+            .clickable(indication = null, interactionSource = null) {
+                currentActions.onClick()
+                if (!currentActions.selecting) revealed = !revealed
+            }
             .pointerInput(m.id) {
                 // Nach rechts: antworten; nach links (nur bearbeitbare eigene Nachrichten): bearbeiten.
                 var fired = false
@@ -587,7 +639,7 @@ fun MessageItem(
                     }
                 }
             }
-            .padding(horizontal = 6.dp, vertical = if (tail) 3.dp else 1.dp),
+            .padding(start = 10.dp, end = 10.dp, top = if (first) 6.dp else 1.dp, bottom = 1.dp),
     ) {
         Box(Modifier.fillMaxWidth()) {
             // Antwort-Symbol erscheint beim Wischen nach rechts links, der Stift beim Wischen nach links rechts.
@@ -641,15 +693,16 @@ fun MessageItem(
                     )
                 }
                 if (!m.outgoing && avatarGutter) {
-                    Box(Modifier.width(AvatarGutter)) {
-                        if (tail) {
+                    // Profilbild unten an der Gruppe, neben ihrer letzten Blase (M3 Expressive).
+                    Box(Modifier.width(AvatarGutter).align(Alignment.Bottom)) {
+                        if (last) {
                             Avatar(
                                 senderAvatar,
-                                30.dp,
+                                32.dp,
                                 name = row.senderName ?: "~",
                                 colorKey = m.senderKey,
                                 modifier = Modifier
-                                    .padding(top = 1.dp)
+                                    .padding(bottom = 1.dp)
                                     .clip(CircleShape)
                                     .clickable(enabled = actions.onAvatar != null) { actions.onAvatar?.invoke() },
                             )
@@ -670,30 +723,45 @@ fun MessageItem(
                         Modifier
                     },
                 ) {
-                    CompositionLocalProvider(LocalPendingTap provides actions.onPending) {
+                    // Name über der Gruppe, außerhalb der Blase (M3 Expressive).
+                    if (showSender && !m.outgoing) {
+                        Text(
+                            row.senderName ?: ("~" + m.senderKey.take(8)),
+                            color = senderColor(m.senderKey, colors.senderNames),
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 3.dp),
+                        )
+                    }
+                    CompositionLocalProvider(LocalPendingTap provides actions.onPending, LocalMetaInside provides false) {
                         if (emojis > 0) {
-                            BigEmoji(row, emojis, showSender, bigSpans)
+                            BigEmoji(row, emojis, bigSpans)
                         } else if (isSticker(m)) {
                             // Sticker: ohne Blase, durchsichtig auf dem Hintergrund (StickerViews).
-                            StickerBubble(row, showSender, myKey, actions, file)
+                            StickerBubble(row, myKey, actions, file)
                         } else if (isVideoNote(row)) {
                             // Videonotiz: runder Kreis ohne Blase (VideoNoteBubble).
-                            VideoNoteBubble(row, showSender, myKey, actions, file, transfer, videoNotes)
+                            VideoNoteBubble(row, myKey, actions, file, transfer, videoNotes)
                         } else {
                             // Mit Weiterleiten-Knopf etwas schmaler, damit er neben großen Fotos Platz hat.
-                            val maxWidth = (LocalConfiguration.current.screenWidthDp * 0.82f).dp.coerceAtMost(440.dp) -
+                            val maxWidth = (LocalConfiguration.current.screenWidthDp * 0.8f).dp.coerceAtMost(440.dp) -
                                 (if (forward != null) 50.dp else 0.dp)
-                            Bubble(row, tail, showSender, myKey, myAvatar, myName, senderAvatar, playback, actions, file, transfer, highlight, maxWidth, extras, mentioned, emojiSpans)
+                            Bubble(row, first, last, myKey, myAvatar, myName, senderAvatar, playback, actions, file, transfer, highlight, maxWidth, extras, mentioned, emojiSpans)
                         }
                     }
                     if (netProblem != null && file?.complete != true) NetMediaProblem(netProblem, onNetRequest)
                     if (reactions.isNotEmpty()) {
-                        ReactionChip(
+                        ReactionChips(
                             reactions,
-                            onClick = actions.onReactions,
+                            myKey = myKey,
+                            outgoing = m.outgoing,
+                            onReact = if (actions.selecting) ({ _ -> actions.onClick() }) else actions.onReact,
+                            onDetails = actions.onReactions,
+                            onAdd = actions.onAddReaction.takeIf { !actions.selecting },
                             modifier = Modifier
-                                .offset(y = (-4).dp)
-                                .padding(horizontal = 14.dp),
+                                .offset(y = (-6).dp)
+                                .padding(horizontal = 8.dp),
                         )
                     }
                     if (thread != null) {
@@ -701,14 +769,32 @@ fun MessageItem(
                             thread,
                             sender = threadSender.orEmpty(),
                             avatarPath = threadAvatar,
-                            outgoing = m.outgoing,
                             onClick = if (actions.selecting) actions.onClick else actions.onThread,
-                            modifier = Modifier.padding(start = if (m.outgoing) 0.dp else TailSize, end = if (m.outgoing) TailSize else 0.dp, bottom = 2.dp),
+                            modifier = Modifier.padding(top = 3.dp, bottom = 2.dp),
                         )
                     }
                 }
                 if (forward != null && !m.outgoing) ForwardShortcut(forward, Modifier.align(Alignment.CenterVertically))
             }
+        }
+        // Zeit und Häkchen unter der untersten Blase der Gruppe; wandert mit, wenn eine neue Nachricht die Gruppe verlängert.
+        AnimatedVisibility(
+            visible = showMeta,
+            enter = expandVertically(MaterialTheme.motionScheme.fastSpatialSpec()) + fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()),
+            exit = shrinkVertically(MaterialTheme.motionScheme.fastSpatialSpec()) + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
+            modifier = Modifier
+                .align(if (m.outgoing) Alignment.End else Alignment.Start)
+                .offset { IntOffset(swipe.value.roundToInt(), 0) },
+        ) {
+            MetaBelow(
+                row,
+                Modifier.padding(
+                    start = if (m.outgoing) 0.dp else (if (avatarGutter) AvatarGutter else 0.dp) + 8.dp,
+                    end = if (m.outgoing) 8.dp else 0.dp,
+                    top = 2.dp,
+                    bottom = 2.dp,
+                ),
+            )
         }
         // Wie bei Element immer am rechten Rand, auch unter eingehenden Nachrichten.
         if (readMarks.isNotEmpty()) {
@@ -723,7 +809,7 @@ fun MessageItem(
     }
 }
 
-private val AvatarGutter = 36.dp
+private val AvatarGutter = 40.dp
 
 /** Netz-Chat: Medium beim Gateway nicht zu holen – Hinweis unter der Blase, ggf. „Beim Handy nachfordern“. */
 @Composable
@@ -795,7 +881,7 @@ private fun ForwardShortcut(onClick: () -> Unit, modifier: Modifier = Modifier) 
  * Emoji der Netze darin (im Rohtext), ebenso groß als Bild.
  */
 @Composable
-private fun BigEmoji(row: MessageRow, count: Int, showSender: Boolean, spans: List<CustomEmojis.Span> = emptyList()) {
+private fun BigEmoji(row: MessageRow, count: Int, spans: List<CustomEmojis.Span> = emptyList()) {
     val m = row.message
     val colors = MeshTheme.chat
     val size = when (count) {
@@ -806,22 +892,7 @@ private fun BigEmoji(row: MessageRow, count: Int, showSender: Boolean, spans: Li
     val chip = if (m.outgoing) colors.bubbleOut else colors.bubbleIn
     Column(
         horizontalAlignment = if (m.outgoing) Alignment.End else Alignment.Start,
-        modifier = Modifier.padding(start = if (m.outgoing) 0.dp else TailSize, end = if (m.outgoing) TailSize else 0.dp),
     ) {
-        if (showSender && !m.outgoing) {
-            Text(
-                row.senderName ?: ("~" + m.senderKey.take(8)),
-                color = senderColor(m.senderKey, colors.senderNames),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .padding(bottom = 2.dp)
-                    .background(chip, RoundedCornerShape(BubbleRadius))
-                    .padding(horizontal = 8.dp, vertical = 3.dp),
-            )
-        }
         if (spans.isEmpty()) {
             Text(
                 m.text.orEmpty().trim(),
@@ -841,12 +912,14 @@ private fun BigEmoji(row: MessageRow, count: Int, showSender: Boolean, spans: Li
                 modifier = Modifier.padding(horizontal = 2.dp),
             )
         }
-        Box(
-            Modifier
-                .padding(top = 1.dp)
-                .background(chip, RoundedCornerShape(BubbleRadius))
-                .padding(horizontal = 6.dp, vertical = 2.dp),
-        ) { MessageMeta(row) }
+        if (LocalMetaInside.current) {
+            Box(
+                Modifier
+                    .padding(top = 1.dp)
+                    .background(chip, RoundedCornerShape(BubbleRadius))
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            ) { MessageMeta(row) }
+        }
     }
 }
 
@@ -868,8 +941,8 @@ private class BubbleExtras(
 @Composable
 private fun Bubble(
     row: MessageRow,
-    tail: Boolean,
-    showSender: Boolean,
+    first: Boolean,
+    last: Boolean,
     myKey: String,
     myAvatar: String?,
     myName: String?,
@@ -895,34 +968,28 @@ private fun Bubble(
     val mark = colors.unreadBadge.copy(alpha = 0.35f)
     val background = if (outgoing) colors.bubbleOut else colors.bubbleIn
     val isImageOnly = m.kind == MessageKind.IMAGE && m.text.isNullOrBlank() && !m.deleted
+    // Nur ein Foto, Video bzw. Album ohne Text, Zitat und Absender: randlos, die Blase schneidet es in ihre Form.
+    val visualFile = m.kind == MessageKind.FILE && m.mediaPath != null && !m.videoNote &&
+        (file?.mime?.let { it.startsWith("video/") || it.startsWith("image/") } ?: ChatRepository.isUnsent(m))
+    val edge = (isImageOnly || extras.album != null || visualFile) && m.text.isNullOrBlank() && !m.deleted &&
+        m.quoteId == null && !m.forwarded && m.storyId == null && !ChatRepository.isViewOnce(m)
+    val shape = bubbleShape(outgoing, first, last)
     Box(
         Modifier
             .widthIn(max = maxWidth)
-            .background(background, BubbleShape(outgoing, tail))
-            .padding(
-                start = if (outgoing) 3.dp else TailSize + 3.dp,
-                end = if (outgoing) TailSize + 3.dp else 3.dp,
-                top = 3.dp,
-                bottom = 3.dp,
-            ),
+            .clip(shape)
+            .background(background)
+            .padding(if (edge) 0.dp else BubblePad),
     ) {
-        // Text in der Blase hat links und rechts je 6 dp Abstand (siehe die Aufrufe von TextWithMeta).
-        CompositionLocalProvider(LocalBubbleTextMax provides maxWidth - TailSize - 6.dp - 12.dp) {
+        // Text in der Blase hat links und rechts je TextPadH Abstand (siehe Modifier.bubbleText).
+        CompositionLocalProvider(
+            LocalBubbleTextMax provides maxWidth - BubblePad * 2 - TextPadH * 2,
+            LocalMediaCorner provides if (edge) 0.dp else BubbleInner,
+        ) {
             Column(Modifier.width(IntrinsicSize.Max)) {
-                if (showSender && !outgoing) {
-                    Text(
-                        row.senderName ?: ("~" + m.senderKey.take(8)),
-                        color = senderColor(m.senderKey, colors.senderNames),
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 2.dp),
-                    )
-                }
                 if (m.forwarded && !m.deleted) ForwardedLabel()
                 if (m.quoteId != null && !m.deleted) {
-                    Quote(row, myKey, outgoing, actions.onQuote)
+                    Quote(row, myKey, actions.onQuote)
                 }
                 if (m.storyId != null && !m.deleted && m.kind != MessageKind.STORY) {
                     // Eingehende Antwort = auf meinen Status; eigene Antwort = auf den des Gegenübers (Einzelchat:
@@ -931,7 +998,7 @@ private fun Bubble(
                     StoryQuote(extras.story, outgoing, if (outgoing && author != null) extras.person(author).name else null, actions.onStoryQuote)
                 }
                 when {
-                    m.deleted -> Row(Modifier.padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    m.deleted -> Row(Modifier.padding(horizontal = TextPadH, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Filled.Block, null, Modifier.size(16.dp), tint = colors.metaIn)
                         Spacer(Modifier.width(6.dp))
                         TextWithMeta(
@@ -950,7 +1017,7 @@ private fun Bubble(
                                 bubbleText(bodyText ?: "", colors.tickRead, colors.onBubble, mentioned?.marks.orEmpty(), emojiMarks).highlighted(highlight, mark),
                                 colors.onBubble,
                                 meta = { MessageMeta(row) },
-                                modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 2.dp),
+                                modifier = Modifier.bubbleText(top = 6.dp),
                                 inlineContent = emojiContent,
                             )
                         }
@@ -960,8 +1027,8 @@ private fun Bubble(
                         playback = playback,
                         actions = actions,
                         heard = extras.voiceHeard,
-                        // Ohne Zipfel und Innenabstand der Blase (siehe oben).
-                        maxWidth = maxWidth - TailSize - 6.dp,
+                        // Ohne Innenabstand der Blase (siehe oben).
+                        maxWidth = maxWidth - BubblePad * 2,
                         file = file,
                         transfer = transfer,
                     )
@@ -976,7 +1043,7 @@ private fun Bubble(
                                 bubbleText(bodyText ?: m.text, colors.tickRead, colors.onBubble, mentioned?.marks.orEmpty(), emojiMarks).highlighted(highlight, mark),
                                 colors.onBubble,
                                 meta = { MessageMeta(row) },
-                                modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 2.dp),
+                                modifier = Modifier.bubbleText(top = 6.dp),
                                 inlineContent = emojiContent,
                             )
                         }
@@ -1008,7 +1075,7 @@ private fun Bubble(
                             bubbleText(bodyText ?: "", colors.tickRead, colors.onBubble, mentioned?.marks.orEmpty(), emojiMarks).highlighted(highlight, mark),
                             colors.onBubble,
                             meta = { MessageMeta(row) },
-                            modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 3.dp, bottom = 2.dp),
+                            modifier = Modifier.bubbleText(),
                             inlineContent = emojiContent,
                         )
                     }
@@ -1018,26 +1085,74 @@ private fun Bubble(
     }
 }
 
-/** Reaktionen unter der Blase: bis zu drei Emojis, dazu die Anzahl. */
+/**
+ * Reaktionen unter der Blase wie bei Element X: je Emoji ein tonaler Chip, ab zwei mit Anzahl, die eigene Reaktion in der
+ * Akzentfarbe umrandet. Antippen setzt diese Reaktion bzw. nimmt die eigene wieder ([onReact]; null = nur Details), langes
+ * Drücken zeigt, wer wie reagiert hat ([onDetails]); dahinter „Reaktion hinzufügen“ ([onAdd]). Ein Ring in der Farbe des
+ * Hintergrunds trennt die Chips von der Blase, die sie leicht überlappen.
+ */
 @Composable
-private fun ReactionChip(reactions: List<ReactionEntity>, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun ReactionChips(
+    reactions: List<ReactionEntity>,
+    myKey: String,
+    outgoing: Boolean,
+    onReact: ((String) -> Unit)?,
+    onDetails: () -> Unit,
+    onAdd: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
     val colors = MeshTheme.chat
-    Row(
-        modifier
-            .clip(RoundedCornerShape(50))
-            .background(colors.wallpaper)
-            .padding(2.dp)
-            .clip(RoundedCornerShape(50))
-            .background(colors.bubbleIn)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 1.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    // Häufigste zuerst, bei Gleichstand die frühere; eigene Emoji der Netze mit ihrem Bild.
+    val groups = remember(reactions) {
+        reactions.groupBy { it.emoji }.entries
+            .sortedWith(compareByDescending<Map.Entry<String, List<ReactionEntity>>> { it.value.size }.thenBy { e -> e.value.minOf { it.at } })
+            .map { (emoji, list) -> Triple(emoji, list, list.firstNotNullOfOrNull { r -> r.emojiImage?.takeIf { CustomEmojis.isFile(it) } }) }
+    }
+    val haptics = LocalHapticFeedback.current
+    FlowRow(
+        modifier,
+        horizontalArrangement = Arrangement.spacedBy(4.dp, if (outgoing) Alignment.End else Alignment.Start),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        // Eigene Emoji der Netze als Bild (CustomEmojiViews), sonst wie bisher als Text.
-        ReactionGlyphs(reactions, 14.sp)
-        if (reactions.size > 1) {
-            Spacer(Modifier.width(3.dp))
-            Text("${reactions.size}", fontSize = 12.sp, color = colors.metaIn)
+        for ((emoji, list, image) in groups) {
+            val mine = list.any { it.reactorKey == myKey }
+            Row(
+                Modifier
+                    .border(2.dp, colors.wallpaper, CircleShape)
+                    .padding(2.dp)
+                    .clip(CircleShape)
+                    .background(if (mine) colors.unreadBadge.copy(alpha = 0.22f) else colors.dateChip)
+                    .then(if (mine) Modifier.border(1.dp, colors.unreadBadge, CircleShape) else Modifier)
+                    .combinedClickable(
+                        onClick = { if (onReact != null) onReact(emoji) else onDetails() },
+                        onLongClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onDetails()
+                        },
+                    )
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ReactionGlyph(emoji, image, 15.sp)
+                if (list.size > 1) {
+                    Spacer(Modifier.width(4.dp))
+                    Text("${list.size}", fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = if (mine) colors.tickRead else colors.onBubble)
+                }
+            }
+        }
+        if (onAdd != null) {
+            Box(
+                Modifier
+                    .border(2.dp, colors.wallpaper, CircleShape)
+                    .padding(2.dp)
+                    .clip(CircleShape)
+                    .background(colors.dateChip)
+                    .clickable(onClick = onAdd)
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Outlined.AddReaction, stringResource(R.string.chat_more_reactions), tint = colors.metaIn, modifier = Modifier.size(18.dp))
+            }
         }
     }
 }
@@ -1065,7 +1180,7 @@ private fun AnnotatedString.highlighted(query: String?, color: Color): Annotated
 @Composable
 internal fun ForwardedLabel() {
     val colors = MeshTheme.chat
-    Row(Modifier.padding(start = 6.dp, end = 6.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.padding(start = TextPadH, end = TextPadH, top = 3.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.AutoMirrored.Filled.Shortcut, null, Modifier.size(14.dp), tint = colors.metaIn)
         Spacer(Modifier.width(3.dp))
         Text(stringResource(R.string.chat_forwarded), color = colors.metaIn, fontSize = 12.5.sp, fontStyle = FontStyle.Italic)
@@ -1089,14 +1204,18 @@ private fun LinkCard(row: MessageRow, onOpen: (String) -> Unit) {
         m.linkDescription?.let {
             Text(it, color = colors.metaIn, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        Text(host, color = colors.metaIn, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Link, null, tint = colors.tickRead, modifier = Modifier.size(14.dp))
+            Spacer(Modifier.width(4.dp))
+            Text(host, color = colors.tickRead, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
+    // Eingelassene Karte in der Farbe des Hintergrunds (wie Zitat und Umfrage).
     Column(
         Modifier
-            .padding(start = 3.dp, end = 3.dp, top = 3.dp)
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (m.outgoing) colors.quoteOut else colors.quoteIn)
+            .clip(RoundedCornerShape(ReplyRadius))
+            .background(colors.wallpaper)
             .clickable { onOpen(url) },
     ) {
         if (wide) {
@@ -1108,13 +1227,13 @@ private fun LinkCard(row: MessageRow, onOpen: (String) -> Unit) {
                     .fillMaxWidth()
                     .aspectRatio((image.width.toFloat() / image.height).coerceAtMost(2.4f)),
             )
-            Column(Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) { texts() }
+            Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) { texts() }
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (image != null) {
                     Image(image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(76.dp))
                 }
-                Column(Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 7.dp)) { texts() }
+                Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 8.dp)) { texts() }
             }
         }
     }
@@ -1153,7 +1272,7 @@ private fun LocationContent(row: MessageRow, actions: BubbleActions, avatar: Str
             Modifier
                 .fillMaxWidth()
                 .height(150.dp)
-                .clip(RoundedCornerShape(6.dp))
+                .clip(RoundedCornerShape(BubbleInner))
                 .clickable(onClick = actions.onLocation),
         ) {
             LocationMapPreview(
@@ -1170,7 +1289,7 @@ private fun LocationContent(row: MessageRow, actions: BubbleActions, avatar: Str
             )
             if (running) LiveBadge(Modifier.align(Alignment.TopStart).padding(8.dp))
         }
-        Column(Modifier.padding(start = 6.dp, end = 6.dp, top = 6.dp)) {
+        Column(Modifier.padding(start = TextPadH, end = TextPadH, top = 6.dp, bottom = 2.dp)) {
             Text(
                 when {
                     inNetwork -> stringResource(R.string.net_live_location_title, network ?: stringResource(R.string.net_fallback_name))
@@ -1272,16 +1391,25 @@ private fun LiveBadge(modifier: Modifier = Modifier) {
 private val LiveRed = Color(0xFFE53935)
 
 @Composable
-internal fun Quote(row: MessageRow, myKey: String, outgoing: Boolean, onClick: () -> Unit) {
-    val colors = MeshTheme.chat
+internal fun Quote(row: MessageRow, myKey: String, onClick: () -> Unit) {
     val replyFromMe = row.replyOutgoing == true || row.replySenderKey == myKey
-    val accent = if (replyFromMe) colors.unreadBadge else row.replySenderKey?.let { senderColor(it, colors.senderNames) } ?: colors.metaIn
     val name = if (replyFromMe) stringResource(R.string.chat_you) else row.replySenderName ?: row.replySenderKey?.let { "~" + it.take(8) } ?: ""
     val replyViewOnce = row.replyViewOnce == true
     val texts = rememberTexts()
+    val unavailable = row.replyKind == null
+    val deleted = row.replyDeleted == true
+    // Vorschaubild links wie bei Element X: Foto, Video, Videonotiz (rund), Sticker (ganz, durchsichtig) – nie bei „Einmal ansehen“.
+    val thumbPath = row.replyMediaPath?.takeIf {
+        !replyViewOnce && !deleted && (row.replyKind == MessageKind.IMAGE || row.replyKind == MessageKind.FILE || row.replySticker != null)
+    }
+    val file = if (row.replyKind == MessageKind.FILE && !deleted && !replyViewOnce) {
+        rememberFilePreview(row.replyText, rememberFileStatus(row.replyFileId), row.replyVideoNote == true)
+    } else {
+        null
+    }
     val preview = when {
-        row.replyKind == null -> stringResource(R.string.chat_quote_unavailable)
-        row.replyDeleted == true -> stringResource(R.string.chat_quote_deleted)
+        unavailable -> stringResource(R.string.chat_quote_unavailable)
+        deleted -> stringResource(R.string.chat_quote_deleted)
         // „Einmal ansehen“: nur die Art, nie ein Vorschaubild.
         replyViewOnce -> viewOncePreview(
             when (row.replyKind) {
@@ -1292,133 +1420,149 @@ internal fun Quote(row: MessageRow, myKey: String, outgoing: Boolean, onClick: (
         )
         // Sticker: „😀 Sticker“ statt „Foto“.
         row.replySticker != null -> eu.threedns.meshup.data.Stickers.label(eu.threedns.meshup.data.Stickers.decode(row.replySticker), stringResource(R.string.sticker_label))
-        row.replyKind == MessageKind.IMAGE -> "📷 " + (row.replyText ?: stringResource(R.string.chat_photo))
-        row.replyKind == MessageKind.VOICE -> "🎤 " + stringResource(R.string.chat_voice_message)
-        row.replyKind == MessageKind.LOCATION -> "📍 " + stringResource(R.string.chat_location)
-        row.replyKind == MessageKind.POLL -> stringResource(R.string.poll_preview, row.replyText ?: "")
+        row.replyKind == MessageKind.IMAGE -> row.replyText ?: stringResource(R.string.chat_photo)
+        row.replyKind == MessageKind.VOICE -> stringResource(R.string.chat_voice_message)
+        row.replyKind == MessageKind.LOCATION -> stringResource(R.string.chat_location)
+        row.replyKind == MessageKind.POLL -> row.replyText.orEmpty()
         row.replyKind == MessageKind.LOCATION_REQUEST -> stringResource(if (replyFromMe) R.string.locreq_preview_out else R.string.locreq_preview_in)
-        // Dateien: „🎵 Titel – Interpret“, „🎬 Name“ bzw. „📎 Name“.
-        row.replyKind == MessageKind.FILE -> rememberFilePreview(row.replyText, rememberFileStatus(row.replyFileId), row.replyVideoNote == true).line
+        file != null -> file.text
         // Kontakte und Termine: „👤 Name“ bzw. „📅 Titel“.
         else -> eu.threedns.meshup.cards.Cards.preview(row.replyKind, row.replyText, texts) ?: row.replyText ?: ""
     }
-    Row(
-        Modifier
-            .padding(2.dp)
-            .fillMaxWidth()
-            .height(IntrinsicSize.Min)
-            .clip(RoundedCornerShape(6.dp))
-            .background(if (outgoing) colors.quoteOut else colors.quoteIn)
-            .clickable(onClick = onClick),
-    ) {
-        Box(
-            Modifier
-                .width(4.dp)
-                .fillMaxHeight()
-                .background(accent),
-        )
-        Column(
-            Modifier
-                .weight(1f)
-                .padding(horizontal = 8.dp, vertical = 5.dp),
-        ) {
-            Text(name, color = accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-            // Text und Bildunterschriften formatiert wie in der Blase (ohne Markierungen).
-            val format = formatsText(row.replyKind) && row.replyDeleted != true && !replyViewOnce
-            Text(previewText(preview, format), color = colors.metaIn, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-        if (row.replySticker != null && row.replyMediaPath != null && row.replyDeleted != true) {
-            // Sticker im Zitat: ganz und durchsichtig, nicht beschnitten.
-            val thumb = rememberLocalImage(row.replyMediaPath, 160)
-            if (thumb != null) {
-                Image(thumb, null, contentScale = ContentScale.Fit, modifier = Modifier.align(Alignment.CenterVertically).padding(2.dp).size(48.dp))
-            }
-        } else if (row.replyKind == MessageKind.IMAGE && row.replyMediaPath != null && !replyViewOnce) {
-            val thumb = rememberLocalImage(row.replyMediaPath, 160, exact = true)
-            if (thumb != null) {
-                Image(thumb, null, contentScale = ContentScale.Crop, modifier = Modifier.size(52.dp))
-            }
-        } else if (row.replyKind == MessageKind.FILE && row.replyVideoNote == true && row.replyMediaPath != null && !replyViewOnce) {
-            // Zitierte Videonotiz: ihr Vorschaubild rund.
-            val thumb = rememberLocalImage(row.replyMediaPath, 160, exact = true)
-            if (thumb != null) {
-                Image(
-                    thumb,
-                    null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .align(Alignment.CenterVertically)
-                        .padding(4.dp)
-                        .size(44.dp)
-                        .clip(CircleShape),
-                )
-            }
-        }
+    val icon = when {
+        unavailable || replyViewOnce || row.replySticker != null -> null
+        deleted -> Icons.Filled.Block
+        else -> replyIcon(row.replyKind, file?.type, thumbPath != null)
     }
+    // Text und Bildunterschriften formatiert wie in der Blase (ohne Markierungen).
+    val format = formatsText(row.replyKind) && !deleted && !replyViewOnce
+    ReplyBox(
+        name = name,
+        text = previewText(preview, format),
+        icon = icon,
+        italic = unavailable || deleted,
+        thumb = thumbPath?.let { path ->
+            { ReplyThumb(path, circle = row.replyVideoNote == true, fit = row.replySticker != null) }
+        },
+        modifier = Modifier.clickable(onClick = onClick),
+    )
 }
 
-/** Zitat eines Status über einer Antwort: „Du · Status" bzw. „Name · Status" mit Vorschau. */
+/** Ecken des Zitats: konzentrisch in der Blase (etwas Luft zum Rand). */
+internal val ReplyRadius = BubbleInner - 2.dp
+
+/**
+ * Zitat im Stil von Element X: eine eingelassene Fläche in der Farbe des Chat-Hintergrunds, ohne Farbstreifen. Links ein
+ * Vorschaubild ([thumb]), daneben der Name und bis zu zwei Zeilen Text, bei Medien und Umfragen mit Symbol ([icon]) statt
+ * Emoji. Auch über dem Eingabefeld beim Antworten ([trailing] = Schließen).
+ */
 @Composable
-private fun StoryQuote(story: eu.threedns.meshup.data.db.StoryEntity?, outgoing: Boolean, authorName: String?, onClick: () -> Unit) {
+internal fun ReplyBox(
+    name: String,
+    text: AnnotatedString,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    italic: Boolean = false,
+    thumb: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
     val colors = MeshTheme.chat
-    val accent = colors.unreadBadge
-    val label = stringResource(R.string.story_label)
-    val title = if (!outgoing) stringResource(R.string.chat_you) + " · " + label else authorName?.let { "$it · $label" } ?: label
-    // Ohne Status (abgelaufen, gelöscht, nicht zu sehen) wie bei WhatsApp: „nicht mehr verfügbar“.
-    val preview = when {
-        story == null -> stringResource(R.string.story_unavailable)
-        !story.text.isNullOrBlank() && story.kind != eu.threedns.meshup.data.db.StoryKind.TEXT -> story.text
-        story.kind == eu.threedns.meshup.data.db.StoryKind.TEXT -> story.text
-        story.kind == eu.threedns.meshup.data.db.StoryKind.VIDEO -> "🎬 " + label
-        else -> "📷 " + stringResource(R.string.chat_photo)
-    }
     Row(
         Modifier
-            .padding(2.dp)
             .fillMaxWidth()
-            .height(IntrinsicSize.Min)
-            .clip(RoundedCornerShape(6.dp))
-            .background(if (outgoing) colors.quoteOut else colors.quoteIn)
-            .clickable(onClick = onClick),
+            .clip(RoundedCornerShape(ReplyRadius))
+            .background(colors.wallpaper)
+            .then(modifier)
+            .padding(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            Modifier
-                .width(4.dp)
-                .fillMaxHeight()
-                .background(accent),
-        )
+        thumb?.invoke()
         Column(
             Modifier
                 .weight(1f)
-                .padding(horizontal = 8.dp, vertical = 5.dp),
+                .padding(horizontal = 8.dp, vertical = 3.dp),
         ) {
-            Text(title, color = accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (preview != null) {
+            Text(name, color = colors.onBubble, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row {
+                if (icon != null) {
+                    Icon(icon, null, tint = colors.metaIn, modifier = Modifier.padding(top = 2.dp, end = 4.dp).size(15.dp))
+                }
                 Text(
-                    // Status-Text formatiert wie bei WhatsApp.
-                    previewText(preview, format = story?.text?.isNotBlank() == true),
+                    text,
                     color = colors.metaIn,
-                    fontSize = 13.sp,
-                    fontStyle = if (story == null) FontStyle.Italic else FontStyle.Normal,
+                    fontSize = 14.sp,
+                    lineHeight = 19.sp,
+                    fontStyle = if (italic) FontStyle.Italic else FontStyle.Normal,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
         }
-        when {
-            story == null -> Unit
-            story.kind == eu.threedns.meshup.data.db.StoryKind.TEXT -> Box(
-                Modifier
-                    .size(52.dp)
-                    .background(Color(story.background)),
-                contentAlignment = Alignment.Center,
-            ) { Text(story.text.orEmpty().take(12), color = Color.White, fontSize = 9.sp, maxLines = 3, textAlign = TextAlign.Center) }
-            story.mediaPath != null -> {
-                val thumb = rememberLocalImage(story.mediaPath, 160, exact = true)
-                if (thumb != null) Image(thumb, null, contentScale = ContentScale.Crop, modifier = Modifier.size(52.dp))
+        trailing?.invoke()
+    }
+}
+
+/** Vorschaubild im Zitat: Foto/Video mit runden Ecken, Videonotiz rund, Sticker ganz und durchsichtig. */
+@Composable
+internal fun ReplyThumb(path: String, circle: Boolean = false, fit: Boolean = false) {
+    val thumb = rememberLocalImage(path, 160, exact = !fit) ?: return
+    Image(
+        thumb,
+        null,
+        contentScale = if (fit) ContentScale.Fit else ContentScale.Crop,
+        modifier = Modifier
+            .size(44.dp)
+            .clip(if (circle) CircleShape else RoundedCornerShape(ReplyRadius - 4.dp)),
+    )
+}
+
+/** Symbol zur Art der zitierten Nachricht (statt eines Emoji); null = keins (etwa wenn ein Vorschaubild sie zeigt). */
+internal fun replyIcon(kind: Int?, fileType: eu.threedns.meshup.data.FilePreview.Type?, hasThumb: Boolean): ImageVector? = when (kind) {
+    MessageKind.IMAGE -> if (hasThumb) null else Icons.Outlined.ImageIcon
+    MessageKind.VOICE -> Icons.Outlined.Mic
+    MessageKind.LOCATION -> Icons.Outlined.LocationOn
+    MessageKind.POLL -> Icons.Outlined.Poll
+    MessageKind.FILE -> if (hasThumb) null else fileType?.icon
+    else -> null
+}
+
+/** Zitat eines Status über einer Antwort: „Du · Status" bzw. „Name · Status" mit Vorschau – im selben Stil wie [Quote]. */
+@Composable
+private fun StoryQuote(story: eu.threedns.meshup.data.db.StoryEntity?, outgoing: Boolean, authorName: String?, onClick: () -> Unit) {
+    val label = stringResource(R.string.story_label)
+    val title = if (!outgoing) stringResource(R.string.chat_you) + " · " + label else authorName?.let { "$it · $label" } ?: label
+    // Ohne Status (abgelaufen, gelöscht, nicht zu sehen) wie bei WhatsApp: „nicht mehr verfügbar“.
+    val preview = when {
+        story == null -> stringResource(R.string.story_unavailable)
+        !story.text.isNullOrBlank() -> story.text
+        story.kind == eu.threedns.meshup.data.db.StoryKind.VIDEO -> label
+        else -> stringResource(R.string.chat_photo)
+    }
+    val thumb: (@Composable () -> Unit)? = when {
+        story == null -> null
+        story.kind == eu.threedns.meshup.data.db.StoryKind.TEXT -> {
+            {
+                Box(
+                    Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(ReplyRadius - 4.dp))
+                        .background(Color(story.background)),
+                    contentAlignment = Alignment.Center,
+                ) { Text(story.text.orEmpty().take(12), color = Color.White, fontSize = 8.sp, lineHeight = 9.sp, maxLines = 3, textAlign = TextAlign.Center) }
             }
         }
+        story.mediaPath != null -> { { ReplyThumb(story.mediaPath) } }
+        else -> null
     }
+    ReplyBox(
+        name = title,
+        // Status-Text formatiert wie bei WhatsApp.
+        text = previewText(preview, format = story?.text?.isNotBlank() == true),
+        italic = story == null,
+        icon = if (story != null && story.text.isNullOrBlank() && story.mediaPath == null) Icons.Outlined.ImageIcon else null,
+        thumb = thumb,
+        modifier = Modifier.clickable(onClick = onClick),
+    )
 }
 
 /**
@@ -1428,7 +1572,7 @@ private fun StoryQuote(story: eu.threedns.meshup.data.db.StoryEntity?, outgoing:
  */
 private val MediaWidth = 300.dp
 
-private fun mediaWidth(maxWidth: Dp): Dp = MediaWidth.coerceAtMost(maxWidth - TailSize - 6.dp)
+private fun mediaWidth(maxWidth: Dp): Dp = MediaWidth.coerceAtMost(maxWidth - BubblePad * 2)
 
 /** So schmal bzw. so breit wird eine Foto- oder Videoblase höchstens (Breite : Höhe). */
 private const val MIN_MEDIA_RATIO = 0.6f
@@ -1472,7 +1616,7 @@ private fun ImageContent(row: MessageRow, overlayMeta: Boolean, maxWidth: Dp, on
         Modifier
             .width(mediaWidth(maxWidth))
             .aspectRatio(ratio)
-            .clip(RoundedCornerShape(6.dp))
+            .clip(mediaShape())
             .background(Color.Black.copy(alpha = 0.08f))
             .clickable { if (animated != null && !playing) tapped = true else onClick() },
     ) {
@@ -1504,6 +1648,10 @@ private fun ImageContent(row: MessageRow, overlayMeta: Boolean, maxWidth: Dp, on
         }
     }
 }
+
+/** Ecken eines Fotos bzw. Videos in der Blase ([LocalMediaCorner]). */
+@Composable
+internal fun mediaShape(): Shape = LocalMediaCorner.current.let { if (it == 0.dp) RectangleShape else RoundedCornerShape(it) }
 
 /** Fortschrittstext: „34 % · 2,1 MB/s" oder Wartehinweis. */
 @Composable
@@ -1549,7 +1697,7 @@ private fun FileContent(row: MessageRow, file: FileStatus?, transfer: TransferIn
             Modifier
                 .width(mediaWidth(maxWidth))
                 .aspectRatio(ratio)
-                .clip(RoundedCornerShape(6.dp))
+                .clip(mediaShape())
                 .background(Color.Black.copy(alpha = 0.6f))
                 .clickable { if (gif && ready && !playing) tapped = true else actions.onFileOpen() },
             contentAlignment = Alignment.Center,
@@ -1624,28 +1772,28 @@ private fun FileContent(row: MessageRow, file: FileStatus?, transfer: TransferIn
         return
     }
 
-    // Dokument
-    Column(Modifier.padding(4.dp)) {
+    // Dokument: eingelassene Kachel (wie Zitat und Umfrage) mit tonalem Feld in der Farbe der Dateiart.
+    Column {
         Row(
             Modifier
                 .widthIn(min = 240.dp)
-                .clip(RoundedCornerShape(6.dp))
-                .background(if (m.outgoing) colors.quoteOut else colors.quoteIn)
+                .clip(RoundedCornerShape(ReplyRadius))
+                .background(colors.wallpaper)
                 .clickable(onClick = actions.onFileOpen)
-                .padding(10.dp),
+                .padding(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
                 Modifier
-                    .size(40.dp)
-                    .background(fileColor(mime), RoundedCornerShape(6.dp)),
+                    .size(44.dp)
+                    .background(fileColor(mime).copy(alpha = 0.18f), RoundedCornerShape(ReplyRadius - 4.dp)),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(fileLabel(file?.name ?: "", mime), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Text(fileLabel(file?.name ?: "", mime), color = lerp(fileColor(mime), colors.onBubble, 0.15f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text(file?.name ?: stringResource(R.string.chat_file), color = colors.onBubble, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(file?.name ?: stringResource(R.string.chat_file), color = colors.onBubble, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(
                     when {
                         unsent -> stringResource(R.string.resend_not_sent)
@@ -1663,7 +1811,7 @@ private fun FileContent(row: MessageRow, file: FileStatus?, transfer: TransferIn
                 ProgressButton(downloading, fraction, onClick = actions.onFileToggle, dark = false)
             }
         }
-        if (m.text.isNullOrBlank()) {
+        if (m.text.isNullOrBlank() && LocalMetaInside.current) {
             Box(Modifier.fillMaxWidth().padding(top = 2.dp, end = 4.dp), contentAlignment = Alignment.CenterEnd) { MessageMeta(row) }
         }
     }
@@ -1723,16 +1871,21 @@ private fun CallContent(row: MessageRow, onCallBack: () -> Unit, network: String
     val m = row.message
     val colors = MeshTheme.chat
     val missed = ChatRepository.isMissedCall(m)
+    val tone = if (missed) colors.missed else colors.tickRead
+    // Eingelassene Kachel (wie Zitat und Umfrage): tonaler Kreis mit der Richtung, rechts – wo es geht – der Hörer zum Zurückrufen.
     Row(
         Modifier
-            .padding(horizontal = 6.dp, vertical = 6.dp)
-            .clickable(onClick = onCallBack),
+            .widthIn(min = 220.dp)
+            .clip(RoundedCornerShape(ReplyRadius))
+            .background(colors.wallpaper)
+            .clickable(onClick = onCallBack)
+            .padding(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             Modifier
-                .size(40.dp)
-                .background(colors.metaIn.copy(alpha = 0.15f), CircleShape),
+                .size(44.dp)
+                .background(tone.copy(alpha = 0.16f), CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -1742,26 +1895,30 @@ private fun CallContent(row: MessageRow, onCallBack: () -> Unit, network: String
                     else -> Icons.AutoMirrored.Filled.CallReceived
                 },
                 null,
-                tint = if (missed) colors.missed else colors.onBubble,
+                tint = tone,
             )
         }
         Spacer(Modifier.width(10.dp))
-        Column(Modifier.widthIn(min = 120.dp)) {
+        Column(Modifier.weight(1f)) {
             Text(m.text ?: stringResource(R.string.chat_voice_call), color = colors.onBubble, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    when {
-                        m.mediaDuration > 0 -> Format.callDuration(m.mediaDuration)
-                        network != null -> stringResource(R.string.net_badge_via, network)
-                        else -> stringResource(R.string.chat_call_back_hint)
-                    },
-                    color = colors.metaIn,
-                    fontSize = 12.sp,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                Spacer(Modifier.width(12.dp))
-                Text(Format.time(m.timestamp), fontSize = 11.sp, color = colors.metaIn)
-            }
+            Text(
+                when {
+                    m.mediaDuration > 0 -> Format.callDuration(m.mediaDuration)
+                    network != null -> stringResource(R.string.net_badge_via, network)
+                    else -> stringResource(R.string.chat_call_back_hint)
+                },
+                color = colors.metaIn,
+                fontSize = 12.5.sp,
+            )
+        }
+        // Im Chat steht die Zeit unter der Blase; in der Nachrichteninfo hier.
+        if (LocalMetaInside.current) {
+            Spacer(Modifier.width(8.dp))
+            Text(Format.time(m.timestamp), fontSize = 11.sp, color = colors.metaIn)
+        }
+        if (network == null) {
+            Spacer(Modifier.width(8.dp))
+            Icon(Icons.Outlined.Call, null, tint = colors.tickRead, modifier = Modifier.padding(end = 4.dp).size(22.dp))
         }
     }
 }
@@ -1788,11 +1945,53 @@ fun CenterChip(text: String, system: Boolean = false, onClick: (() -> Unit)? = n
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             modifier = Modifier
                 .widthIn(max = 320.dp)
-                .clip(RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(16.dp))
                 .background(if (system) colors.systemChip else colors.dateChip)
                 .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-                .padding(horizontal = 10.dp, vertical = 5.dp),
+                .padding(horizontal = 14.dp, vertical = 6.dp),
         )
+    }
+}
+
+/** „Tippt gerade“: eingehende Blase mit drei Punkten, die nacheinander auf und ab hüpfen. */
+@Composable
+fun TypingBubble() {
+    val colors = MeshTheme.chat
+    val transition = rememberInfiniteTransition(label = "typing")
+    val label = stringResource(R.string.chat_header_typing)
+    Row(
+        Modifier
+            .clip(bubbleShape(outgoing = false, first = true, last = true))
+            .background(colors.bubbleIn)
+            .semantics { contentDescription = label }
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        repeat(3) { i ->
+            val lift by transition.animateFloat(
+                initialValue = 0f,
+                targetValue = 0f,
+                animationSpec = infiniteRepeatable(
+                    keyframes {
+                        durationMillis = 1200
+                        0f at 0 + i * 150
+                        1f at 200 + i * 150
+                        0f at 400 + i * 150
+                    },
+                ),
+                label = "dot$i",
+            )
+            Box(
+                Modifier
+                    .graphicsLayer {
+                        translationY = -lift * 4.dp.toPx()
+                        alpha = 0.45f + 0.55f * lift
+                    }
+                    .size(7.dp)
+                    .background(colors.metaIn, CircleShape),
+            )
+        }
     }
 }
 
@@ -1855,12 +2054,12 @@ fun MessagePreview(
         horizontalArrangement = if (m.outgoing) Arrangement.End else Arrangement.Start,
     ) {
         if (emojis > 0) {
-            BigEmoji(row, emojis, showSender = false, bigSpans)
+            BigEmoji(row, emojis, bigSpans)
         } else if (isVideoNote(row)) {
-            VideoNoteBubble(row, showSender = false, myKey, actions, file, transfer = null, playback = null)
+            VideoNoteBubble(row, myKey, actions, file, transfer = null, playback = null)
         } else {
             val maxWidth = (LocalConfiguration.current.screenWidthDp * 0.82f).dp.coerceAtMost(440.dp)
-            Bubble(row, tail = true, showSender = false, myKey, myAvatar, myName, senderAvatar = null, playback, actions, file, transfer = null, highlight = null, maxWidth, extras, emojis = emojiSpans)
+            Bubble(row, first = true, last = true, myKey, myAvatar, myName, senderAvatar = null, playback, actions, file, transfer = null, highlight = null, maxWidth, extras, emojis = emojiSpans)
         }
     }
 }

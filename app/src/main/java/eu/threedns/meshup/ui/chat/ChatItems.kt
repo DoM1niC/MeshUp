@@ -17,13 +17,17 @@ internal sealed interface ChatItem {
     /**
      * Eine Nachricht – oder ein Album ([album] = alle Teile, zeitlich; [row] trägt Zeit und Status). [thread] = Zusammenfassung des
      * Threads, dessen Wurzel sie ist (data.Threads) – steht wie bei Element unter der Blase; null = keiner.
+     *
+     * Gruppe ([ChatItems.CLUSTER_GAP_MS]): [first] = oberste Blase (darüber mehr Abstand, außen runde Ecken), [last] = unterste
+     * (Zeit und Häkchen darunter, in Gruppen das Profilbild daneben). [showSender] = Name darüber (nur bei neuem Absender).
      */
     data class Msg(
         val row: MessageRow,
-        val tail: Boolean,
+        val first: Boolean,
         val showSender: Boolean,
         val album: List<MessageRow>? = null,
         val thread: ThreadSummaryRow? = null,
+        val last: Boolean = true,
     ) : ChatItem {
         override val key get() = row.message.id
 
@@ -74,6 +78,12 @@ internal object ChatItems {
     const val TYPE_ENCRYPTION = -3
     const val TYPE_THREAD_HEADER = -4
     const val TYPE_THREAD_ROOT = -5
+
+    /**
+     * Höchstens so weit auseinander bilden Nachrichten desselben Absenders eine Gruppe (eng gestapelte Blasen, Zeit nur unter
+     * der letzten) – sonst stünde unter der Gruppe eine Zeit, die für die oberen Nachrichten nicht stimmt.
+     */
+    const val CLUSTER_GAP_MS = 3 * 60_000L
 
     /** Ab so vielen Nachrichten wird die Liste im Hintergrund gebaut (Dispatchers.Default) statt in der Zusammensetzung. */
     const val BACKGROUND_FROM = 600
@@ -140,19 +150,31 @@ internal object ChatItems {
             val sameSenderAsOlder = !newDay && groupable(older) && groupable(m) && older.senderKey == m.senderKey && older.outgoing == m.outgoing &&
                 older.id != threadRoot
             val row = if (album != null) albumMetaRow(album) else rows[i]
-            val tail = !sameSenderAsOlder
+            // Über der ältesten ungelesenen Nachricht steht der Trenner – dort endet die Gruppe ebenso.
+            val unreadHere = (i..j).any { rows[it].message.id == firstUnreadId }
+            val first = !sameSenderAsOlder || m.timestamp - older.timestamp > CLUSTER_GAP_MS || unreadHere
+            // Die neuere Nachricht (Liste von neu nach alt) setzt die Gruppe fort? Beim Album zählt sein neuester Teil.
+            val newest = rows[i].message
+            val newer = rows.getOrNull(i - 1)?.message
+            val last = !(
+                newer != null && days[i - 1] == days[i] && groupable(newer) && groupable(newest) &&
+                    newer.senderKey == newest.senderKey && newer.outgoing == newest.outgoing && newest.id != threadRoot &&
+                    newer.timestamp - newest.timestamp <= CLUSTER_GAP_MS && newer.id != firstUnreadId
+                )
             val showSender = isGroup && !m.outgoing && !sameSenderAsOlder
             // Zusammenfassung (nur in der Haupt-Timeline): beim Album die des Teils, der Wurzel ist.
             val thread = if (threadRoot != null || threads.isEmpty()) null else (album?.firstNotNullOfOrNull { threads[it.message.id] } ?: threads[row.message.id])
             val before = reuse[row.message.id]
             // Noch ohne Antworten (gerade „Im Thread antworten“): kein „0 Antworten“.
             if (row.message.id == threadRoot && rows.size > 1) out += ChatItem.ThreadHeader(rows.size - 1)
-            out += if (before != null && before.tail == tail && before.showSender == showSender && before.row == row && before.album == album && before.thread == thread) {
+            out += if (before != null && before.first == first && before.last == last && before.showSender == showSender && before.row == row &&
+                before.album == album && before.thread == thread
+            ) {
                 before
             } else {
-                ChatItem.Msg(row, tail = tail, showSender = showSender, album = album, thread = thread)
+                ChatItem.Msg(row, first = first, showSender = showSender, album = album, thread = thread, last = last)
             }
-            if ((i..j).any { rows[it].message.id == firstUnreadId }) out += ChatItem.Unread(unreadAtOpen)
+            if (unreadHere) out += ChatItem.Unread(unreadAtOpen)
             if (newDay && (older != null || complete)) out += ChatItem.Day(m.timestamp)
             i = j + 1
         }

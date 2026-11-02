@@ -56,7 +56,7 @@ fun AlbumContent(items: List<MessageRow>, metaRow: MessageRow, fileMime: (String
     Box(
         Modifier
             .width(AlbumWidth)
-            .clip(RoundedCornerShape(6.dp)),
+            .clip(mediaShape()),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(gap)) {
             when (shown.size) {

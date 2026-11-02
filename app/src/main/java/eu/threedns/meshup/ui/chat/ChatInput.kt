@@ -1,6 +1,10 @@
 package eu.threedns.meshup.ui.chat
 
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -50,7 +54,6 @@ import eu.threedns.meshup.ui.components.EmoticonTyping
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.EmojiEmotions
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -189,19 +192,30 @@ fun ChatInputBar(
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 6.dp, vertical = 6.dp),
+            .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
+        // Anhänge: eigener runder Knopf links neben dem Feld (M3 Expressive), nicht beim Bearbeiten und Aufnehmen.
+        if (!editing && allowAttach && recordMode == RecordMode.IDLE) {
+            FilledTonalIconButton(
+                onClick = onAttach,
+                shapes = IconButtonDefaults.shapes(),
+                modifier = Modifier
+                    .padding(bottom = 4.dp)
+                    .size(44.dp),
+            ) { Icon(Icons.Filled.Add, stringResource(R.string.chat_attach)) }
+            Spacer(Modifier.width(6.dp))
+        }
         Column(
             Modifier
                 .weight(1f)
-                .clip(RoundedCornerShape(24.dp))
+                .clip(RoundedCornerShape(26.dp))
                 .background(colors.inputBar),
         ) {
             if (reply != null && recordMode == RecordMode.IDLE) reply()
             if (preview != null && recordMode == RecordMode.IDLE) preview()
             Row(
-                Modifier.heightIn(min = 48.dp),
+                Modifier.heightIn(min = 52.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 when (recordMode) {
@@ -243,11 +257,6 @@ fun ChatInputBar(
                                     .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier),
                             )
                         }
-                        if (!editing && allowAttach) {
-                            IconButton(onClick = onAttach) {
-                                Icon(Icons.Outlined.AttachFile, stringResource(R.string.chat_attach), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
                         if (text.isEmpty() && !editing && allowCamera) {
                             IconButton(onClick = onCamera) {
                                 Icon(Icons.Outlined.CameraAlt, stringResource(R.string.chat_camera), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -255,7 +264,7 @@ fun ChatInputBar(
                         }
                     }
                     RecordMode.HOLDING -> {
-                        RecordingIndicator(recordElapsed)
+                        RecordingIndicator(recordElapsed, leading = 18.dp)
                         Spacer(Modifier.weight(1f))
                         Text(
                             "‹  " + stringResource(R.string.chat_slide_to_cancel),
@@ -271,8 +280,9 @@ fun ChatInputBar(
                         IconButton(onClick = record.onCancel) {
                             Icon(Icons.Filled.Delete, stringResource(R.string.chat_record_discard), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        RecordingIndicator(recordElapsed)
-                        Spacer(Modifier.width(12.dp))
+                        // Direkt hinter dem Papierkorb: kein Einzug, damit die Wellenform den Platz bekommt.
+                        RecordingIndicator(recordElapsed, leading = 0.dp)
+                        Spacer(Modifier.width(10.dp))
                         LiveVoiceWaveform(
                             recordLevels,
                             color = colors.unreadBadge,
@@ -330,6 +340,8 @@ fun ChatInputBar(
             }
 
             val showSend = text.isNotBlank() || recordMode == RecordMode.LOCKED || editing || !allowVoice
+            // Mikrofon als abgerundetes Quadrat, Senden als Kreis – die Form wechselt beim Tippen (M3 Expressive).
+            val corner by animateDpAsState(if (showSend) 26.dp else 16.dp, MaterialTheme.motionScheme.fastSpatialSpec(), label = "sendShape")
             // Planen nur für Text aus dem Eingabefeld – nicht beim Bearbeiten und nicht für Aufnahmen.
             val canSchedule = onSchedule != null && text.isNotBlank() && !editing && recordMode == RecordMode.IDLE
             var sendMenu by remember { mutableStateOf(false) }
@@ -351,7 +363,7 @@ fun ChatInputBar(
             // im Rahmen gemessen sähe das wie ein Zug nach oben aus und rastete die Aufnahme ein.
             Box(
                 Modifier
-                    .size(48.dp)
+                    .size(52.dp)
                     .onGloballyPositioned { recordFrame.coords = it }
                     .then(
                         if (showSend) {
@@ -398,7 +410,7 @@ fun ChatInputBar(
                         .offset { if (recordMode == RecordMode.HOLDING) IntOffset(drag.x.roundToInt().coerceAtMost(0), drag.y.roundToInt().coerceAtMost(0)) else IntOffset.Zero }
                         .scale(if (recordMode == RecordMode.HOLDING) 1.2f else 1f)
                         .matchParentSize()
-                        .clip(CircleShape)
+                        .clip(RoundedCornerShape(corner))
                         .background(colors.sendButton)
                         .then(
                             if (showSend) {
@@ -454,47 +466,49 @@ private class WindowFrame {
     fun toWindow(local: Offset): Offset = coords?.takeIf { it.isAttached }?.localToWindow(local) ?: local
 }
 
+/** Blinkender roter Punkt und Dauer der Aufnahme (wie bei Element X); [leading] = Einzug davor. */
 @Composable
-private fun RecordingIndicator(elapsed: () -> Long) {
+private fun RecordingIndicator(elapsed: () -> Long, leading: androidx.compose.ui.unit.Dp) {
     val blink = rememberInfiniteTransition(label = "blink")
     val alpha by blink.animateFloat(1f, 0.2f, infiniteRepeatable(tween(600), RepeatMode.Reverse), label = "alpha")
     // Nur bei jeder vollen Sekunde neu zusammensetzen, nicht bei jeder Messung.
     val currentElapsed by rememberUpdatedState(elapsed)
     val seconds by remember { derivedStateOf { (currentElapsed() / 1000).toInt() } }
-    Spacer(Modifier.width(16.dp))
+    Spacer(Modifier.width(leading))
     // Blinken erst beim Zeichnen gelesen, ohne Neuzusammensetzen je Bild.
-    Icon(Icons.Filled.Mic, null, tint = Color(0xFFEA0038), modifier = Modifier.graphicsLayer { this.alpha = alpha })
+    Box(
+        Modifier
+            .graphicsLayer { this.alpha = alpha }
+            .size(10.dp)
+            .background(Color(0xFFEA0038), CircleShape),
+    )
     Spacer(Modifier.width(8.dp))
     Text(Format.duration(seconds * 1000), fontSize = 17.sp, color = MaterialTheme.colorScheme.onSurface)
 }
 
-/** Zitat über dem Eingabefeld beim Antworten; [format]: Text bzw. Bildunterschrift wie in der Blase formatiert. */
+/**
+ * Zitat über dem Eingabefeld beim Antworten – wie in der Blase ([ReplyBox], Stil von Element X); [format]: Text bzw.
+ * Bildunterschrift wie in der Blase formatiert, [icon] zur Art, [thumbPath] Vorschaubild (Videonotiz rund, Sticker ganz).
+ */
 @Composable
-fun ReplyPreview(name: String, text: String, accent: Color, onClose: () -> Unit, format: Boolean = false) {
-    Row(
-        Modifier
-            .padding(start = 6.dp, end = 6.dp, top = 6.dp)
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            Modifier
-                .width(4.dp)
-                .heightIn(min = 52.dp)
-                .background(accent),
-        )
-        Column(
-            Modifier
-                .weight(1f)
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-        ) {
-            Text(name, color = accent, fontSize = 13.sp, maxLines = 1)
-            Text(previewText(text, format), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-        IconButton(onClick = onClose) { Icon(Icons.Filled.Close, stringResource(R.string.chat_reply_cancel), Modifier.size(18.dp)) }
-    }
+fun ReplyPreview(
+    name: String,
+    text: String,
+    onClose: () -> Unit,
+    format: Boolean = false,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    thumbPath: String? = null,
+    thumbCircle: Boolean = false,
+    thumbFit: Boolean = false,
+) {
+    ReplyBox(
+        name = name,
+        text = previewText(text, format),
+        icon = icon,
+        thumb = thumbPath?.let { path -> { ReplyThumb(path, circle = thumbCircle, fit = thumbFit) } },
+        trailing = { IconButton(onClick = onClose) { Icon(Icons.Filled.Close, stringResource(R.string.chat_reply_cancel), Modifier.size(18.dp)) } },
+        modifier = Modifier,
+    )
 }
 
 /** Über dem Eingabefeld, solange eine eigene Nachricht bearbeitet wird. */
@@ -504,7 +518,7 @@ fun EditPreview(original: String, accent: Color, onClose: () -> Unit) {
         Modifier
             .padding(start = 6.dp, end = 6.dp, top = 6.dp)
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(20.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -541,7 +555,7 @@ fun DraftLinkPreview(state: ChatViewModel.DraftPreview, onClose: () -> Unit) {
         Modifier
             .padding(start = 6.dp, end = 6.dp, top = 6.dp)
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(20.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant),
         verticalAlignment = Alignment.CenterVertically,
     ) {
