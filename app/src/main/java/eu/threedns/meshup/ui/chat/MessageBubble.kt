@@ -6,11 +6,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.keyframes
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.animation.core.Animatable
@@ -1950,48 +1945,6 @@ fun CenterChip(text: String, system: Boolean = false, onClick: (() -> Unit)? = n
                 .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
                 .padding(horizontal = 14.dp, vertical = 6.dp),
         )
-    }
-}
-
-/** „Tippt gerade“: eingehende Blase mit drei Punkten, die nacheinander auf und ab hüpfen. */
-@Composable
-fun TypingBubble() {
-    val colors = MeshTheme.chat
-    val transition = rememberInfiniteTransition(label = "typing")
-    val label = stringResource(R.string.chat_header_typing)
-    Row(
-        Modifier
-            .clip(bubbleShape(outgoing = false, first = true, last = true))
-            .background(colors.bubbleIn)
-            .semantics { contentDescription = label }
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        repeat(3) { i ->
-            val lift by transition.animateFloat(
-                initialValue = 0f,
-                targetValue = 0f,
-                animationSpec = infiniteRepeatable(
-                    keyframes {
-                        durationMillis = 1200
-                        0f at 0 + i * 150
-                        1f at 200 + i * 150
-                        0f at 400 + i * 150
-                    },
-                ),
-                label = "dot$i",
-            )
-            Box(
-                Modifier
-                    .graphicsLayer {
-                        translationY = -lift * 4.dp.toPx()
-                        alpha = 0.45f + 0.55f * lift
-                    }
-                    .size(7.dp)
-                    .background(colors.metaIn, CircleShape),
-            )
-        }
     }
 }
 

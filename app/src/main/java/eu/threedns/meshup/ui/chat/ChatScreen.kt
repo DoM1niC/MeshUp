@@ -957,8 +957,6 @@ fun ChatScreen(
     BackHandler(enabled = selection.isEmpty() && searchQuery != null) { vm.searchQuery.value = null }
 
     // Aktionen der Auswahl (Antworten, Bearbeiten, Stern, Kopieren, Weiterleiten, Löschen, ⋮) – in der schwebenden Leiste unten.
-    val typingShown = header.typing && !inThread
-    val typingSpace by androidx.compose.animation.core.animateDpAsState(if (typingShown) 48.dp else 0.dp, label = "typingSpace")
     val selectionActions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
         val selected = messages.filter { it.message.id in selection }
         if (selected.size == 1 && !selected[0].message.deleted && selected[0].message.kind != MessageKind.SYSTEM && canReply) {
@@ -1479,8 +1477,7 @@ fun ChatScreen(
                             reverseLayout = true,
                             // Kurze Chats wie bei WhatsApp von oben: Verschlüsselungshinweis oben, Nachrichten darunter.
                             verticalArrangement = Arrangement.Top,
-                            // Tippt jemand, rückt der Verlauf für die Punkte-Blase (TypingBubble) nach oben.
-                            contentPadding = PaddingValues(top = 8.dp, bottom = 8.dp + typingSpace),
+                            contentPadding = PaddingValues(vertical = 8.dp),
                             modifier = Modifier
                                 .fillMaxSize()
                                 .onGloballyPositioned { listArea = Rect(it.positionInRoot(), it.size.toSize()) },
@@ -1775,16 +1772,6 @@ fun ChatScreen(
                         today = today,
                         modifier = Modifier.align(Alignment.TopCenter),
                     )
-                    // Tippt gerade: kleine Blase mit drei Punkten unten im Verlauf (zusätzlich zu „schreibt …“ oben).
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = typingShown,
-                        enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) +
-                            scaleIn(MaterialTheme.motionScheme.fastSpatialSpec(), transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 1f)),
-                        exit = fadeOut() + scaleOut(transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 1f)),
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(start = 10.dp + (if (isGroup || netGroup) 40.dp else 0.dp), bottom = 8.dp),
-                    ) { TypingBubble() }
                     // „@“ in Gruppen: Vorschläge direkt über dem Eingabefeld, so breit wie das Feld (ohne den Senden-Knopf).
                     if (mentionItems.isNotEmpty()) {
                         MentionSuggestions(
