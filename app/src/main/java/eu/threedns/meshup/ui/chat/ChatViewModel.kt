@@ -69,6 +69,8 @@ data class ChatHeader(
     val transport: TransportKind?,
     /** Jemand schreibt gerade — der Untertitel erscheint dann in der Akzentfarbe. */
     val typing: Boolean = false,
+    /** Dabei wird eine Sprachnachricht aufgenommen – die Tipp-Blase zeigt dann das Mikro. */
+    val recording: Boolean = false,
     /** Broadcast-Liste: Megafon statt Profilbild, Untertitel = Empfänger. */
     val isBroadcast: Boolean = false,
 )
@@ -450,7 +452,10 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String, val
                 else -> (names + Strings.get(R.string.chat_you)).joinToString()
             }
             val someoneTyping = conv.active && active.isNotEmpty()
-            ChatHeader(conv.title ?: Strings.get(R.string.chat_group), subtitle, conv.avatarPath, true, false, null, typing = someoneTyping)
+            ChatHeader(
+                conv.title ?: Strings.get(R.string.chat_group), subtitle, conv.avatarPath, true, false, null,
+                typing = someoneTyping, recording = someoneTyping && recorders.isNotEmpty(),
+            )
         } else {
             val key = conv?.peerKey
             // Mehrgeräte: verbunden mit irgendeinem Gerät des Kontos (das beste zuerst).
@@ -469,6 +474,7 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String, val
                 online = link != null,
                 transport = link?.transport,
                 typing = peerTyping,
+                recording = peerTyping && typing[key]?.recording == true,
             )
         }
     }
@@ -527,7 +533,7 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String, val
             c.networks.presenceAllowed(live.settings) -> netPresenceLine(live.presence[conv.peerKey], live.peer, live.settings, live.live).ifEmpty { via }
             else -> via
         }
-        h.copy(subtitle = subtitle, typing = t != null, avatarPath = avatar)
+        h.copy(subtitle = subtitle, typing = t != null, recording = t?.recording == true, avatarPath = avatar)
     }.state(ChatHeader("", "", null, false, false, null))
 
     /** Netz-Chat: ältere Nachrichten werden geladen bzw. es gibt keine älteren (beim Hochscrollen, Networks.requestBackfill). */

@@ -37,10 +37,10 @@
     <string name="home_filter_groups">Gruppen</string>
     <string name="home_search_messages">Nachrichten</string>
     <string name="home_footer_encrypted">Deine Nachrichten sind Ende-zu-Ende-verschlüsselt und laufen ohne Server</string>
-    <string name="home_typing">schreibt …</string>
-    <string name="home_someone_typing">jemand schreibt …</string>
-    <string name="home_recording">nimmt Sprachnachricht auf …</string>
-    <string name="home_someone_recording">jemand nimmt eine Sprachnachricht auf …</string>
+    <string name="home_typing">schreibt</string>
+    <string name="home_someone_typing">jemand schreibt</string>
+    <string name="home_recording">nimmt Sprachnachricht auf</string>
+    <string name="home_someone_recording">jemand nimmt eine Sprachnachricht auf</string>
     <string name="home_group">Gruppe</string>
     <string name="home_search_hint">Suchen …</string>
     <string name="home_clear">Leeren</string>

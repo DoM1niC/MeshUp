@@ -1,17 +1,24 @@
 package eu.threedns.meshup.ui.components
 
 import android.text.format.DateFormat
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -33,6 +40,30 @@ import java.util.Locale
 import java.util.Optional
 import java.util.TimeZone
 import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Rotes Mikrofon, das sanft pulsiert: Das Gegenüber nimmt gerade eine Sprachnachricht auf (Chatliste und Tipp-Blase im Chat,
+ * wie das Mikro in der Blase am Computer). Der Puls wird erst beim Zeichnen gelesen – nichts setzt sich je Bild neu zusammen.
+ */
+@Composable
+fun RecordingMic(modifier: Modifier = Modifier, size: Dp = 16.dp) {
+    val pulse = rememberInfiniteTransition(label = "recordingMic")
+    val t = pulse.animateFloat(0f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "pulse")
+    Icon(
+        Icons.Filled.Mic,
+        null,
+        // Rot wie der Aufnahme-Punkt bzw. --danger am Computer: im dunklen Design heller (#F15C6D), im hellen #EA0038.
+        tint = MeshTheme.chat.missed,
+        modifier = modifier
+            .size(size)
+            .graphicsLayer {
+                val s = 0.85f + 0.2f * t.value
+                scaleX = s
+                scaleY = s
+                alpha = 0.45f + 0.55f * t.value
+            },
+    )
+}
 
 /**
  * Häkchen wie bei WhatsApp:

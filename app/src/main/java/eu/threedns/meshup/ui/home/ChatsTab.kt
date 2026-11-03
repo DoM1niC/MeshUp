@@ -303,6 +303,7 @@ fun ChatsTab(
             item(key = "empty") { EmptyChats { nav.open(AddContact(scan = true)) } }
         }
         items(visible, key = { it.conversation.id }) { row ->
+            val typingRes = typingText(row, typing, netTyping)
             val id = row.conversation.id
             val unread = row.conversation.unreadCount > 0
             // Wischen: nach rechts gelesen/ungelesen (Broadcast-Listen nur gelesen), nach links archivieren bzw. zurückholen.
@@ -323,7 +324,8 @@ fun ChatsTab(
                     // Online-Status laut Bridge, mit denselben Regeln wie im Chat (NetPresenceRules).
                     online = eu.threedns.meshup.ui.components.PresenceText.isOnline(row.conversation.peerKey, presence, settings) ||
                         eu.threedns.meshup.networks.NetPresenceRules.isOnline(row.conversation.peerKey?.let { netPresence[it] }, settings),
-                    typing = typingText(row, typing, netTyping)?.let { stringResource(it) },
+                    typing = typingRes?.let { stringResource(it) },
+                    recording = typingRes == R.string.home_recording || typingRes == R.string.home_someone_recording,
                     network = row.conversation.network?.takeIf { row.conversation.type == ConversationType.NETWORK }?.let { n -> networkNames[n] ?: n.replaceFirstChar { it.titlecase() } },
                     voiceHeard = row.conversation.lastMessageId in voiceHeard,
                     selected = id in selection,
@@ -372,7 +374,7 @@ fun ChatsTab(
     }
 }
 
-/** Text-Ressource für „schreibt …“ bzw. „nimmt Sprachnachricht auf …“ in der Chatliste oder null. */
+/** Text-Ressource für „schreibt“ bzw. „nimmt Sprachnachricht auf“ in der Chatliste (ohne „…“ – davor hüpfen die Punkte) oder null. */
 @StringRes
 private fun typingText(row: ChatListRow, typing: Map<String, TypingState>, netTyping: Map<String, eu.threedns.meshup.networks.Networks.Typing>): Int? {
     val c = row.conversation
@@ -455,6 +457,8 @@ internal fun ChatRow(
     onStory: () -> Unit,
     online: Boolean,
     typing: String?,
+    /** Das Gegenüber nimmt auf (statt zu tippen): pulsierendes Mikro vor den Punkten. */
+    recording: Boolean = false,
     /** Netz-Chat über eine Bridge: Name des Netzes für die Plakette „über …“; sonst null. */
     network: String? = null,
     /** Letzte Nachricht ist eine eigene Sprachnachricht, die alle abgespielt haben – das Mikrofon davor blau. */
@@ -549,6 +553,7 @@ internal fun ChatRow(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                     if (typing != null) {
+                        if (recording) eu.threedns.meshup.ui.components.RecordingMic(Modifier.padding(end = 4.dp))
                         TypingDots(colors.unreadBadge)
                         Text(typing, color = colors.unreadBadge, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
                     } else {
