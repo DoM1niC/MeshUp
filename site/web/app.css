@@ -2633,33 +2633,7 @@ button.reaction.mine:hover {
   height: 16px;
 }
 
-/* Das Gegenüber tippt (app.js typingRow): kleine Blase mit drei springenden Punkten unten im Verlauf wie in der App. */
-.typing-row {
-  display: flex;
-  margin: 8px 0 2px;
-}
-
-.typing-row.grouped {
-  padding-left: 40px;
-}
-
-.typing-bubble {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 36px;
-  padding: 0 16px;
-  border-radius: var(--bubble-radius);
-  background: var(--bubble-in);
-  color: var(--meta);
-}
-
-.typing-bubble .typing-mic {
-  width: 16px;
-  height: 16px;
-  color: var(--danger);
-}
-
+/* Das Gegenüber tippt: drei springende Punkte vor „schreibt …“ in der Chatliste (app.js chatRowEl). */
 .typing-dots {
   display: inline-flex;
   align-items: center;
