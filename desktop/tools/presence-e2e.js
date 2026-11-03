@@ -214,6 +214,10 @@ async function main() {
     await page.shot(shots, 'computer-01-kopf-online');
     await push({ typing: true });
     check('„schreibt …“ geht vor', (await subtitle()) === 'schreibt …', await subtitle());
+    // Tippen zeigen nur Kopf und Chatliste (Punkte vor „schreibt …“) – keine Blase mit Punkten unten im Verlauf.
+    check('Chatliste: Punkte vor „schreibt …“', !!(await waitFor('Punkte in der Chatliste', () => page.eval("!!document.querySelector('.chat-row .preview .typing .typing-dots')"))));
+    check('Im Verlauf keine Punkte-Blase', await page.eval("!document.querySelector('#messages .typing-dots, #messages .typing-row')"));
+    await page.shot(shots, 'computer-01b-tippt');
     await push({ typing: false, status: 'zuletzt online heute um 14:03' });
     check('Kopf: „zuletzt online heute um 14:03“', (await subtitle()) === 'zuletzt online heute um 14:03', await subtitle());
     await page.shot(shots, 'computer-02-kopf-zuletzt-online');
