@@ -113,6 +113,9 @@
     no_chats_yet: 'No chats yet',
     chats_when_connected: 'Your chats will appear once your phone is connected',
     typing: 'typing…',
+    // Chatliste: ohne „…“ – davor hüpfen die Punkte (wie in der App).
+    list_typing: 'typing',
+    list_recording: 'recording audio',
     online: 'online',
     today: 'Today',
     yesterday: 'Yesterday',
@@ -1222,6 +1225,9 @@
     no_chats_yet: 'Noch keine Chats',
     chats_when_connected: 'Chats erscheinen, sobald das Handy verbunden ist',
     typing: 'schreibt …',
+    // Chatliste: ohne „…“ – davor hüpfen die Punkte (wie in der App).
+    list_typing: 'schreibt',
+    list_recording: 'nimmt Sprachnachricht auf',
     online: 'online',
     today: 'Heute',
     yesterday: 'Gestern',
