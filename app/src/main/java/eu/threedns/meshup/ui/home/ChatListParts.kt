@@ -54,9 +54,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxState
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -112,8 +112,11 @@ internal fun SwipeChatRow(
     onArchive: () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    // Schon ab gut einem Drittel der Breite (wie bei WhatsApp), nicht erst ab der Hälfte.
-    val state = rememberSwipeToDismissBoxState(positionalThreshold = { distance -> distance * 0.35f })
+    // Schon ab gut einem Drittel der Breite (wie bei WhatsApp), nicht erst ab der Hälfte. Bewusst remember statt
+    // rememberSwipeToDismissBoxState (rememberSaveable): Die Liste hebt gespeicherten Zustand je Chat auf. Verschwindet die Zeile
+    // beim Archivieren noch weggewischt und kommt per „Rückgängig“ zurück, meldete SwipeToDismissBox das Wischen erneut – der Chat
+    // landete wieder im Archiv.
+    val state = remember { SwipeToDismissBoxState(SwipeToDismissBoxValue.Settled, positionalThreshold = { distance -> distance * 0.35f }) }
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     LaunchedEffect(state) {
