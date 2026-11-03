@@ -90,7 +90,7 @@ import eu.threedns.meshup.data.db.MessageKind
 import eu.threedns.meshup.data.db.MessageRow
 import eu.threedns.meshup.ui.components.Avatar
 import eu.threedns.meshup.ui.components.AvatarList
-import eu.threedns.meshup.ui.components.MeshDropdownMenu
+import eu.threedns.meshup.ui.components.MeshToolbarMenu
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.theme.MeshTheme
 import kotlinx.coroutines.flow.drop
@@ -300,7 +300,7 @@ internal fun ChatSelectionToolbar(
         if (menu != null) {
             Box {
                 IconButton(onClick = { more = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.home_menu)) }
-                MeshDropdownMenu(expanded = more, onDismissRequest = { more = false }) { menu { more = false } }
+                MeshToolbarMenu(expanded = more, onDismissRequest = { more = false }) { menu { more = false } }
             }
         }
     }

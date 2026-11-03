@@ -171,6 +171,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.material.icons.outlined.Timer
 import eu.threedns.meshup.ui.components.MeshDropdownMenu
+import eu.threedns.meshup.ui.components.MeshToolbarMenu
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import eu.threedns.meshup.R
@@ -1037,7 +1038,7 @@ fun ChatScreen(
         if (threadTarget != null || savable.isNotEmpty() || info || starInMenu || pinnable || shareable || storyMedia != null || closable || audioFile != null || stickerItems.any) {
             Box {
                 IconButton(onClick = { selectionMenu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.chat_more)) }
-                MeshDropdownMenu(expanded = selectionMenu, onDismissRequest = { selectionMenu = false }) {
+                MeshToolbarMenu(expanded = selectionMenu, onDismissRequest = { selectionMenu = false }) {
                     threadTarget?.let { (root, exists) ->
                         DropdownMenuItem(
                             text = { Text(stringResource(if (exists) R.string.thread_open else R.string.thread_reply_in)) },
