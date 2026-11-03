@@ -261,6 +261,9 @@ fun ChatInputBar(
                             IconButton(onClick = onCamera) {
                                 Icon(Icons.Outlined.CameraAlt, stringResource(R.string.chat_camera), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
+                        } else {
+                            // Ohne Kamera (Text im Feld, Bearbeiten): Abstand zum Rand der Pille, sonst klebt der Text daran.
+                            Spacer(Modifier.width(16.dp))
                         }
                     }
                     RecordMode.HOLDING -> {
