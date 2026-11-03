@@ -2633,7 +2633,50 @@ button.reaction.mine:hover {
   height: 16px;
 }
 
-/* Das Gegenüber tippt: drei springende Punkte vor „schreibt …“ in der Chatliste (app.js chatRowEl). */
+/* Das Gegenüber tippt (app.js typingRow): kleine Blase mit drei springenden Punkten unten im Verlauf wie in der App. */
+.typing-row {
+  display: flex;
+  margin: 8px 0 2px;
+}
+
+.typing-row.grouped {
+  padding-left: 40px;
+}
+
+.typing-bubble {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 16px;
+  border-radius: var(--bubble-radius);
+  background: var(--bubble-in);
+  color: var(--meta);
+}
+
+/* Das Gegenüber nimmt auf: rotes Mikro, das sanft pulsiert (Blase im Verlauf und Chatliste, wie RecordingMic in der App). */
+.typing-mic {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--danger);
+}
+
+:root:not(.no-motion) .typing-mic {
+  animation: typing-mic-pulse 0.7s ease-in-out infinite alternate;
+}
+
+@keyframes typing-mic-pulse {
+  from {
+    transform: scale(0.85);
+    opacity: 0.45;
+  }
+  to {
+    transform: scale(1.05);
+    opacity: 1;
+  }
+}
+
 .typing-dots {
   display: inline-flex;
   align-items: center;
@@ -2674,7 +2717,8 @@ button.reaction.mine:hover {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .typing-dots i {
+  .typing-dots i,
+  .typing-mic {
     animation: none !important;
   }
 }

@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+9a101727 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+6398e303 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -5957,7 +5957,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+9a101727" : "dev";
+  var VERSION = true ? "0.1.0+6398e303" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -6200,6 +6200,9 @@
     no_chats_yet: 'No chats yet',
     chats_when_connected: 'Your chats will appear once your phone is connected',
     typing: 'typing…',
+    // Chatliste: ohne „…“ – davor hüpfen die Punkte (wie in der App).
+    list_typing: 'typing',
+    list_recording: 'recording audio',
     online: 'online',
     today: 'Today',
     yesterday: 'Yesterday',
@@ -7309,6 +7312,9 @@
     no_chats_yet: 'Noch keine Chats',
     chats_when_connected: 'Chats erscheinen, sobald das Handy verbunden ist',
     typing: 'schreibt …',
+    // Chatliste: ohne „…“ – davor hüpfen die Punkte (wie in der App).
+    list_typing: 'schreibt',
+    list_recording: 'nimmt Sprachnachricht auf',
     online: 'online',
     today: 'Heute',
     yesterday: 'Gestern',
@@ -30397,9 +30403,16 @@ const CL = { rows: new Map() };
 
 /** Eine Zeile der Chatliste; _av beschreibt das Profilbild (gleich → das alte Element bleibt, nichts blitzt). */
 function chatRowEl(c) {
-  // „schreibt …“ mit drei hüpfenden Punkten davor (style.css .typing-dots) – im Chat selbst nur oben im Kopf, keine Blase im Verlauf.
+  // „schreibt“ mit drei hüpfenden Punkten davor wie die Tipp-Blase im Chat (style.css .typing-dots), ohne „…“ wie in der App;
+  // beim Aufnehmen davor das pulsierende rote Mikro.
   const preview = c.typing
-    ? h('span', { class: 'typing' }, h('span', { class: 'typing-dots small', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')), c.recording ? t('recording_audio') : t('typing'))
+    ? h(
+        'span',
+        { class: 'typing' },
+        c.recording ? icon('mic', 'typing-mic') : null,
+        h('span', { class: 'typing-dots small', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')),
+        c.recording ? t('list_recording') : t('list_typing'),
+      )
     : [c.lastOutgoing && c.lastKind !== KIND.SYSTEM ? tickIcon(c.lastStatus) : null, h('span', {}, previewNodes(c.lastText, c.lastKind))];
   // Laufende Status: Ring um das Bild wie in der App – ein Klick darauf öffnet sie (panels.js storyAvatar).
   const ring = storyRingOf(storyKeyOf(c));
@@ -32467,6 +32480,19 @@ function toggleRevealed(row) {
   if (on && meta && !row.classList.contains('last')) MeshMotion.enter(meta, [{ opacity: 0, transform: 'translateY(-4px)' }, { opacity: 1, transform: 'none' }], MeshMotion.DUR.fast);
 }
 
+/**
+ * Unten im Verlauf, solange das Gegenüber tippt bzw. aufnimmt (chat.typing vom Handy): eine kleine Blase mit drei
+ * springenden Punkten wie in der App – nicht im Thread (wer dort tippt, weiß der Computer nicht).
+ */
+function typingRow(chat) {
+  const label = chat.recording ? t('recording_audio') : t('typing');
+  return h(
+    'div',
+    { class: `typing-row${chat.group ? ' grouped' : ''}`, role: 'status', 'aria-label': label, title: label },
+    h('div', { class: 'typing-bubble' }, chat.recording ? icon('mic', 'typing-mic') : null, h('span', { class: 'typing-dots', 'aria-hidden': 'true' }, h('i'), h('i'), h('i'))),
+  );
+}
+
 /** Was eine Zeile außer der Nachricht selbst zeigt (Chat, eigenes Profil, Design, Stufe des Handys) – ändert es sich, wird jede neu gezeichnet. */
 function rowContext(chat) {
   return JSON.stringify([
@@ -32612,6 +32638,8 @@ function messageItems() {
     // Matrix-Gruppen: wer bis hier gelesen hat, darunter rechts wie bei Element (readmarks.js).
     if (readers.length) items.push({ key: `rm:${m.id}`, sig: JSON.stringify([ctx, readers]), build: () => readMarksRow(readers, last) });
   });
+  // Das Gegenüber tippt bzw. nimmt auf: kleine Blase mit Punkten ganz unten (nicht im Thread).
+  if (!th && chat?.typing && S.msgs.length) items.push({ key: 'typing', sig: JSON.stringify([ctx, !!chat.recording]), build: () => typingRow(chat) });
   return items;
 }
 
@@ -32716,6 +32744,9 @@ function renderMessages(toBottom = false, { animate = false, restore = null, tri
     REVEALED.clear();
     S.newBelow = 0;
   }
+  // Stand der Tipp-Anzeige, mit dem gezeichnet wird (onChats zeichnet neu, wenn er sich ändert).
+  const typingNow = !S.thread && currentChat()?.typing ? (currentChat().recording ? 'rec' : 'typing') : null;
+  box._typing = typingNow;
   // Leere Liste (gerade aufgebaut): nichts zu messen – das erspart ein Layout des ganzen Gesprächs.
   const empty = !box.firstChild;
   // Folgt der Verlauf dem Ende, bleibt er dort – auch wenn darunter gerade etwas gewachsen ist (followsEnd).
@@ -32768,7 +32799,8 @@ function renderMessages(toBottom = false, { animate = false, restore = null, tri
     el._base = it.base;
     el._text = it.text;
     el._time = it.time;
-    if (!fresh.has(el) && el.parentNode === box) lastKept = out.length;
+    // Die Tipp-Anzeige steht immer unten – was darüber neu dazukommt, ist trotzdem „unten angekommen“.
+    if (!fresh.has(el) && el.parentNode === box && it.key !== 'typing') lastKept = out.length;
     out.push(el);
   }
   const keep = new Set(out);
@@ -33609,6 +33641,10 @@ function onChats(chats, lockedHint) {
     renderChatList();
     refreshRail();
     updateConversationHead();
+    // Tippt bzw. nimmt das Gegenüber jetzt auf (oder nicht mehr): die Blase mit den Punkten unten im Verlauf.
+    const now = currentChat();
+    const typing = now?.typing ? (now.recording ? 'rec' : 'typing') : null;
+    if (S.open && !S.thread && document.getElementById('messages')?._typing !== typing) renderMessages();
   });
   MeshBoot.done();
   syncNetWatch();
