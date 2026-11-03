@@ -61,7 +61,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.material3.FloatingActionButtonMenuItem
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInVertically
@@ -152,8 +151,7 @@ fun HomeScreen() {
     val scope = rememberCoroutineScope()
     val colors = MeshTheme.chat
 
-    // Titel in einer Zeile mit den Symbolen; beim Scrollen der Liste färbt sich die Leiste leicht ein. Das FAB-Menü der Chatliste.
-    val barScroll = TopAppBarDefaults.pinnedScrollBehavior()
+    // Das FAB-Menü der Chatliste.
     var fabMenu by rememberSaveable { mutableStateOf(false) }
     // Archivieren bzw. zurückholen mit „Rückgängig“ (Chatliste: Wischen und Auswahl-Leiste).
     fun archive(ids: Set<String>, archived: Boolean) {
@@ -175,7 +173,6 @@ fun HomeScreen() {
     BackHandler(enabled = selection.isEmpty() && callSelection.isEmpty() && tab != Tab.CHATS) { tab = Tab.CHATS }
 
     Scaffold(
-        modifier = Modifier.nestedScroll(barScroll.nestedScrollConnection),
         topBar = {
             if (selection.isNotEmpty()) {
                 // Auswahl: oben nur Zahl und Schließen, die Aktionen schweben unten (ChatSelectionToolbar). Gleich hoch wie sonst –
@@ -187,11 +184,7 @@ fun HomeScreen() {
                             Icon(Icons.Filled.Close, stringResource(R.string.home_cancel))
                         }
                     },
-                    scrollBehavior = barScroll,
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    ),
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
                 )
             } else if (callSelection.isNotEmpty()) {
                 TopAppBar(
@@ -213,7 +206,8 @@ fun HomeScreen() {
                 )
             } else {
                 var menu by remember { mutableStateOf(false) }
-                // Titel in einer Zeile mit den Symbolen (wie bisher), die Leiste färbt sich beim Scrollen ein.
+                // Titel in einer Zeile mit den Symbolen (wie bisher). Die Leiste bleibt beim Scrollen in der Farbe der Liste und der
+                // Filter darunter – eingefärbt (surfaceContainer) stand sie grau über allem.
                 TopAppBar(
                     title = {
                         Text(
@@ -223,7 +217,6 @@ fun HomeScreen() {
                             color = if (tab == Tab.CHATS) colors.title else MaterialTheme.colorScheme.onSurface,
                         )
                     },
-                    scrollBehavior = barScroll,
                     actions = {
                         // Notruf griffbereit, wenn eingeschaltet: öffnet den Auslöser (dort 3 Sekunden halten).
                         if (sosEnabled) {
@@ -271,10 +264,7 @@ fun HomeScreen() {
                             }
                         }
                     },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    ),
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
                 )
             }
         },
