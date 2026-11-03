@@ -63,6 +63,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -122,19 +123,28 @@ internal fun SwipeChatRow(
     LaunchedEffect(state) {
         snapshotFlow { state.targetValue }.drop(1).collect { if (it != SwipeToDismissBoxValue.Settled) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick) }
     }
+    // Gleich bleibende Lambda: SwipeToDismissBox meldet das Wischen aus LaunchedEffect(settledValue, onDismiss). Eine neue
+    // Lambda (onToggleRead hängt an „ungelesen“, das sich durchs Wischen ändert) startete den Effekt neu, solange die Zeile
+    // noch weggewischt dastand – gelesen/ungelesen sprang dann im Takt hin und her, und das Zurückgleiten begann jedes Mal neu.
+    val toggleRead by rememberUpdatedState(onToggleRead)
+    val archive by rememberUpdatedState(onArchive)
+    val onDismiss = remember(state, scope) {
+        { value: SwipeToDismissBoxValue ->
+            when (value) {
+                SwipeToDismissBoxValue.StartToEnd -> toggleRead()
+                SwipeToDismissBoxValue.EndToStart -> archive()
+                SwipeToDismissBoxValue.Settled -> Unit
+            }
+            scope.launch { state.reset() }
+            Unit
+        }
+    }
     SwipeToDismissBox(
         state = state,
         enableDismissFromStartToEnd = enabled && canToggleRead,
         enableDismissFromEndToStart = enabled,
         gesturesEnabled = enabled,
-        onDismiss = { value ->
-            when (value) {
-                SwipeToDismissBoxValue.StartToEnd -> onToggleRead()
-                SwipeToDismissBoxValue.EndToStart -> onArchive()
-                SwipeToDismissBoxValue.Settled -> Unit
-            }
-            scope.launch { state.reset() }
-        },
+        onDismiss = onDismiss,
         backgroundContent = { SwipeBackground(state.dismissDirection, state.targetValue != SwipeToDismissBoxValue.Settled, unread, archived) },
     ) { content() }
 }
