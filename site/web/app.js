@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+357845f1 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+d5d7689d – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -5957,7 +5957,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+357845f1" : "dev";
+  var VERSION = true ? "0.1.0+d5d7689d" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -32773,15 +32773,24 @@ function messageItems() {
     !!a && !!b && groupable(a.last) && groupable(b.m) && a.last.outgoing === b.m.outgoing && (b.m.outgoing || a.last.senderKey === b.m.senderKey) &&
     sameDay(a.last.time, b.m.time) && b.m.time - a.last.time <= CLUSTER_GAP_MS && !a.root && !a.readers.length;
   let prev = null;
+  // Schlüssel der Zeilen: in Netz-Chats die ursprüngliche Kennung der eigenen Sendung (txn) – benennt die Bridge die Nachricht
+  // nach der Bestätigung um, bleibt die Zeile dieselbe (sonst verschwände sie kurz und käme neu). Jeder nur einmal.
+  const usedKeys = new Set();
+  const rowKey = (x) => {
+    const k = x.txn && !usedKeys.has(x.txn) ? x.txn : usedKeys.has(x.id) ? `#${x.id}` : x.id;
+    usedKeys.add(k);
+    return k;
+  };
   entries.forEach((e, i) => {
     const { m, album, list, last, root, readers } = e;
+    const key = rowKey(m);
     const older = entries[i - 1];
     const newDay = prev ? !sameDay(prev.time, m.time) : rootDay == null || !sameDay(rootDay, m.time);
     // Trenner als Überschrift: Mit dem Bildschirmleser springt man von Tag zu Tag (statt der schwebenden Pille).
     if (newDay) items.push(dayItem(m.time));
     prev = last;
     if (m.system) {
-      items.push({ key: m.id, sig: JSON.stringify([m.text || '', m.time]), build: () => h('div', { class: 'system', 'data-time': m.time }, h('span', {}, m.text || '')) });
+      items.push({ key, sig: JSON.stringify([m.text || '', m.time]), build: () => h('div', { class: 'system', 'data-time': m.time }, h('span', {}, m.text || '')) });
       return;
     }
     const first = !joins(older, e);
@@ -32791,11 +32800,11 @@ function messageItems() {
     // Zitat mit Vorschaubild: hängt an der zitierten Nachricht, sofern geladen.
     const target = m.reply?.id ? msgById(m.reply.id) : null;
     const base = JSON.stringify([ctx, first, lastInGroup, showSender, gutter, list.map(statusless), target && statusless(target), volatileSig(m, now)]);
-    items.push({ key: m.id, base, sig: `${base}|${last.status}`, msg: last, out: !!m.outgoing, text: m.text || '', time: m.time, build: () => messageRow(m, album, first, lastInGroup, showSender, group, directAvatars) });
+    items.push({ key, base, sig: `${base}|${last.status}`, msg: last, out: !!m.outgoing, text: m.text || '', time: m.time, build: () => messageRow(m, album, first, lastInGroup, showSender, group, directAvatars) });
     // Wurzel eines Threads in der Haupt-Timeline: die Zusammenfassung darunter (Stufe 36, threadview.js).
-    if (root) items.push({ key: `ts:${root.id}`, sig: JSON.stringify([ctx, root.threadInfo, root.outgoing, group]), build: () => threadSummaryRow(root, group) });
+    if (root) items.push({ key: `ts:${key}`, sig: JSON.stringify([ctx, root.threadInfo, root.outgoing, group]), build: () => threadSummaryRow(root, group) });
     // Matrix-Gruppen: wer bis hier gelesen hat, darunter rechts wie bei Element (readmarks.js).
-    if (readers.length) items.push({ key: `rm:${m.id}`, sig: JSON.stringify([ctx, readers]), build: () => readMarksRow(readers, last) });
+    if (readers.length) items.push({ key: `rm:${key}`, sig: JSON.stringify([ctx, readers]), build: () => readMarksRow(readers, last) });
   });
   // Das Gegenüber tippt bzw. nimmt auf: kleine Blase mit Punkten ganz unten (nicht im Thread).
   if (!th && chat?.typing && S.msgs.length) items.push({ key: 'typing', sig: JSON.stringify([ctx, !!chat.recording]), build: () => typingRow(chat) });

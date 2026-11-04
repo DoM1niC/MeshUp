@@ -4662,6 +4662,14 @@ body:has(.compose-row.recording) .toast {
   padding: 0 14px;
 }
 
+/*
+ * Zuschneiden (Video bzw. Foto) im Status: ✕, Titel bzw. Werkzeuge, „Fertig“ – drei Spalten wie im Chat. Mit zwei rutschte
+ * „Fertig“ in eine zweite Zeile links unter das ✕, hinter die Vorschau.
+ */
+.sd-status .sd-head:has(> .sd-done) {
+  grid-template-columns: auto 1fr auto;
+}
+
 .sd-status .ste-tools {
   justify-content: flex-end;
   gap: 8px;
