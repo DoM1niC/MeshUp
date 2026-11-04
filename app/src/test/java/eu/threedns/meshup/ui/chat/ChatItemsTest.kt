@@ -109,6 +109,21 @@ class ChatItemsTest {
         assertSame(first[1], soon[2])
     }
 
+    @Test
+    fun aNetworkMessageKeepsItsRowWhenTheBridgeConfirmsIt() {
+        // Netz-Chat: eigene Sendung erst unter ihrer Kennung, nach der Bestätigung unter der Ereignis-ID der Bridge (rekey).
+        fun sent(id: String) = msg(id, noon + 3 * hour, outgoing = true).let { it.copy(message = it.message.copy(netTxn = "txn1")) }
+        val pending = build(listOf(sent("txn1")) + rows())
+        val confirmed = build(listOf(sent("ev1")) + rows(), previous = pending)
+        assertEquals("txn1", pending[0].key)
+        assertEquals("dieselbe Zeile in der Liste", pending[0].key, confirmed[0].key)
+        assertEquals("ev1", (confirmed[0] as ChatItem.Msg).row.message.id)
+        // Zweimal dieselbe Kennung (darf nicht vorkommen): die zweite fällt auf ihre ID zurück – keine doppelten Schlüssel.
+        val twice = build(listOf(sent("ev1"), sent("txn1")) + rows())
+        assertEquals(listOf("txn1", "txn1"), twice.take(2).map { (it as ChatItem.Msg).row.message.netTxn })
+        assertEquals(twice.size, twice.map { it.key }.toSet().size)
+    }
+
     private fun summary(root: String, count: Int = 2, unread: Int = 0) = eu.threedns.meshup.data.db.ThreadSummaryRow(
         root = root, count = count, lastAt = noon, lastId = "r", lastSenderKey = "ben", lastOutgoing = false, lastKind = MessageKind.TEXT,
         lastText = "Antwort", lastDeleted = false, lastSticker = null, lastViewOnce = false, lastVideoNote = false, lastRadio = false,

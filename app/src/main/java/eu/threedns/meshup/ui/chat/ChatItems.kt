@@ -28,8 +28,14 @@ internal sealed interface ChatItem {
         val album: List<MessageRow>? = null,
         val thread: ThreadSummaryRow? = null,
         val last: Boolean = true,
+        /**
+         * Schlüssel in der Liste: in Netz-Chats die Kennung der Sendung (netTxn, die ursprüngliche ID) – bestätigt die Bridge,
+         * bekommt die Nachricht eine neue ID (Networks.rekey), die Zeile bleibt aber dieselbe (sonst blendete sie kurz aus und
+         * wieder ein). Sonst die ID. Eindeutig macht ihn [ChatItems.build].
+         */
+        val listKey: String = row.message.id,
     ) : ChatItem {
-        override val key get() = row.message.id
+        override val key get() = listKey
 
         /**
          * Alle Nachrichten des Eintrags – ein Album wird als Ganzes ausgewählt, weitergeleitet und gelöscht. Einmal angelegt
@@ -125,8 +131,10 @@ internal object ChatItems {
         threadRoot: String? = null,
     ): List<ChatItem> {
         val reuse = if (previous.isEmpty()) emptyMap() else HashMap<String, ChatItem.Msg>(previous.size * 2).also { map ->
-            for (item in previous) if (item is ChatItem.Msg) map[item.key] = item
+            for (item in previous) if (item is ChatItem.Msg) map[item.row.message.id] = item
         }
+        // Schlüssel der Liste, jeder nur einmal (eine Kennung, die zweimal vorkäme, fiele auf die eindeutige ID zurück).
+        val usedKeys = HashSet<String>(rows.size * 2)
         val out = ArrayList<ChatItem>(rows.size + 16)
         // Tag je Zeile nur einmal ausrechnen (jede Zeile ist einmal „diese“ und einmal „die ältere“).
         val days = LongArray(rows.size) { Format.epochDay(rows[it].message.timestamp, zone) }
@@ -165,14 +173,21 @@ internal object ChatItems {
             // Zusammenfassung (nur in der Haupt-Timeline): beim Album die des Teils, der Wurzel ist.
             val thread = if (threadRoot != null || threads.isEmpty()) null else (album?.firstNotNullOfOrNull { threads[it.message.id] } ?: threads[row.message.id])
             val before = reuse[row.message.id]
+            val txn = row.message.netTxn
+            val listKey = when {
+                txn != null && usedKeys.add(txn) -> txn
+                usedKeys.add(row.message.id) -> row.message.id
+                // Die ID ist schon die Kennung einer anderen Zeile (Sendung und Bestätigung zugleich in der Liste).
+                else -> ("#" + row.message.id).also { usedKeys.add(it) }
+            }
             // Noch ohne Antworten (gerade „Im Thread antworten“): kein „0 Antworten“.
             if (row.message.id == threadRoot && rows.size > 1) out += ChatItem.ThreadHeader(rows.size - 1)
             out += if (before != null && before.first == first && before.last == last && before.showSender == showSender && before.row == row &&
-                before.album == album && before.thread == thread
+                before.album == album && before.thread == thread && before.listKey == listKey
             ) {
                 before
             } else {
-                ChatItem.Msg(row, first = first, showSender = showSender, album = album, thread = thread, last = last)
+                ChatItem.Msg(row, first = first, showSender = showSender, album = album, thread = thread, last = last, listKey = listKey)
             }
             if (unreadHere) out += ChatItem.Unread(unreadAtOpen)
             if (newDay && (older != null || complete)) out += ChatItem.Day(m.timestamp)

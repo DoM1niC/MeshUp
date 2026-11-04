@@ -281,6 +281,22 @@ async function main() {
     const inOps = swap.seen.slice(firstDeleted).map((x) => x[1]);
     check('„Für alle gelöscht“: alte Blase blendet aus, dann „gelöscht“ ein – dieselbe Zeile',
       swap.same && firstDeleted > 0 && between(outOps, 0.05, 0.95) && between(inOps, 0.05, 0.95) && inOps.at(-1) === 1, `aus ${brief(outOps)} · ein ${brief(inOps)}`);
+    // Netz-Chat: Die Bridge bestätigt eine eigene Sendung und benennt sie um (txn = alte ID) – dieselbe Zeile, kein Geist.
+    await page.eval(SETTLE);
+    state.long.push({ ...real, id: 'TX1', text: 'Über die Bridge', time: Date.now(), status: 0 });
+    pushMessages(latest());
+    await waitFor('TX1', () => page.eval("!!document.querySelector('.msg[data-id=\"TX1\"]')"));
+    await page.eval(SETTLE);
+    await page.eval(`window.__tx = document.querySelector('.msg[data-id="TX1"]')`);
+    Object.assign(state.long.find((m) => m.id === 'TX1'), { id: 'EV1', txn: 'TX1', status: 1 });
+    pushMessages(latest());
+    await waitFor('EV1', () => page.eval("!!document.querySelector('.msg[data-id=\"EV1\"]')"));
+    const renamed = await page.eval(`(() => {
+      const el = document.querySelector('.msg[data-id="EV1"]');
+      const fades = el.getAnimations().filter((a) => a.effect?.getKeyframes?.().some((k) => k.opacity !== undefined)).length;
+      return { same: el === window.__tx, ghosts: document.querySelectorAll('#messages > .vanishing').length, fades };
+    })()`);
+    check('Netz-Chat: umbenannt nach der Bestätigung – dieselbe Zeile, ohne Aus- und Einblenden', renamed.same && renamed.ghosts === 0 && renamed.fades === 0, JSON.stringify(renamed));
     await frames(page, shots, 'neue-nachricht', `(() => { const m = { ...S.msgs.at(-1), kind: 0, image: null, voice: null, reply: null, id: 'BILD1', outgoing: false, sender: 'Lucas Brandt', senderKey: 'aa11', text: 'Super, bis gleich 👋', time: Date.now(), reactions: [], status: 3 }; S.msgs = [...S.msgs, m]; renderMessages(false, { animate: true }); })()`, RECT('#conversation'));
 
     // ------------------------------------------------------------ Fotos reservieren ihren Platz

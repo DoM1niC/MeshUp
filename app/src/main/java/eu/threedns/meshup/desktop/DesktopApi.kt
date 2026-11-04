@@ -1701,6 +1701,9 @@ internal class DesktopApi(
         val file = m.fileId?.let { files[it] }?.takeIf { viewOnce == null }
         return obj(
             "id" to m.id,
+            // Netz-Chat: ursprüngliche Kennung der eigenen Sendung, solange die Bridge sie umbenannt hat (Networks.rekey) – die
+            // Zeile im Verlauf bleibt so dieselbe. Ältere Computer überlesen es.
+            "txn" to m.netTxn?.takeIf { it != m.id },
             "outgoing" to m.outgoing,
             "sender" to sender,
             "senderKey" to m.senderKey,
