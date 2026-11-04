@@ -261,6 +261,11 @@ sealed class Payload {
      * Eigene Nachricht nachträglich geändert („Bearbeitet“). [editedAt] in der Uhr des Absenders. [mentions] wie bei
      * [Message.mentions], bezogen auf den neuen [text]; die bisherigen gelten nicht mehr. [emojis] ebenso wie
      * [Message.emojis] (nur vom Gateway): Eine Bearbeitung ersetzt die eigenen Emoji der Nachricht, leer = keine mehr.
+     *
+     * Neues Medium (nur vom Gateway, Netz-Chats; Bridge-Link 1.22, editmedia.v1): [image] mit Maßen bzw. [file] ersetzen das
+     * Foto, Video bzw. die Datei der Nachricht – so reicht WhatsApp die HD-Fassung nach, so wird ein Platzhalter zur später
+     * entschlüsselten Nachricht. [hideEdited]: nicht „bearbeitet“ zeigen (das Netz reicht nur etwas nach). Ältere Versionen
+     * überlesen die Felder.
      */
     @Serializable
     @SerialName("edit")
@@ -270,7 +275,15 @@ sealed class Payload {
         val editedAt: Long,
         val mentions: List<Mention> = emptyList(),
         val emojis: List<CustomEmoji> = emptyList(),
-    ) : Payload()
+        @ByteString @Serializable(with = MediaBytesSerializer::class) val image: ByteArray? = null,
+        val imageWidth: Int = 0,
+        val imageHeight: Int = 0,
+        val file: FileOffer? = null,
+        val hideEdited: Boolean = false,
+    ) : Payload() {
+        /** Bringt die Bearbeitung ein neues Medium mit? */
+        val hasMedia: Boolean get() = image != null || file != null
+    }
 
     /**
      * Linkvorschau, die erst nach dem Senden fertig wurde, für die eigene Textnachricht [id] – gilt nur,

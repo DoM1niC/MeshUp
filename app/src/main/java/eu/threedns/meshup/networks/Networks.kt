@@ -1127,10 +1127,39 @@ class Networks(
         val editedAt = e.editedAt.takeIf { it > 0 } ?: ev.at
         if (editedAt <= m.editedAt) return
         val text = e.text.take(ChatRepository.MAX_TEXT)
+        // Neues Medium (Bridge-Link 1.22, editmedia.v1): etwa die HD-Fassung, die WhatsApp nach dem Foto schickt.
+        val current = if (e.hasMedia && replaceMedia(m, e)) find(m.id) ?: return else m
         // Eigene Emoji des Netzes: Die Bearbeitung ersetzt sie (an Karten, Umfragen und Standorten gibt es keine).
-        val emojis = if (m.kind == MessageKind.TEXT || m.kind == MessageKind.IMAGE || m.kind == MessageKind.FILE) customEmojis(e.emojis, text) else null
-        repo.applyEdit(m, text, editedAt, mentions, emojis)
-        if (!m.outgoing) notifier.onMessagesEdited(conv.id, listOf(m.id))
+        val emojis = if (current.kind == MessageKind.TEXT || current.kind == MessageKind.IMAGE || current.kind == MessageKind.FILE) customEmojis(e.emojis, text) else null
+        // Nur nachgereicht (hideEdited – HD-Fassung, später entschlüsselt): der neue Text, aber nicht „bearbeitet“.
+        repo.applyEdit(current, text, if (e.hideEdited) m.editedAt else editedAt, mentions, emojis)
+        if (!m.outgoing && !e.hideEdited) notifier.onMessagesEdited(conv.id, listOf(m.id))
+    }
+
+    /**
+     * Neues Medium einer Bearbeitung (Payload.Edit mit image bzw. file, Bridge-Link 1.22 editmedia.v1 – etwa die HD-Fassung eines
+     * WhatsApp-Fotos; was daraus wird, sagt [NetMediaEdit]). true = ersetzt.
+     */
+    private suspend fun replaceMedia(m: MessageEntity, e: Payload.Edit): Boolean {
+        val offer = e.file
+        val plan = NetMediaEdit.plan(m, e, thumbnailOk = offer?.thumbnail?.let { it.size <= MAX_THUMBNAIL } == true) ?: return false
+        val fileId = offer?.let {
+            val auto = settings.settings.value.netMediaAuto && it.size <= IncomingHandler.AUTO_DOWNLOAD_BYTES
+            transfers().registerIncoming(it, m.id, auto, verifyByKey = it.hashes.isEmpty()) ?: return false
+        }
+        val mediaPath = when (plan.preview) {
+            NetMediaEdit.Preview.IMAGE -> media.saveMessageImage(m.id, e.image!!)
+            NetMediaEdit.Preview.KEEP -> m.mediaPath
+            NetMediaEdit.Preview.THUMBNAIL -> media.saveThumbnail(m.id, offer!!.thumbnail!!)
+            NetMediaEdit.Preview.NONE -> null
+        }
+        if (!repo.applyMediaEdit(m, plan.kind, mediaPath, plan.width, plan.height, plan.durationMs, fileId, plan.gif)) {
+            if (mediaPath != m.mediaPath) media.delete(mediaPath)
+            fileId?.let { transfers().delete(it) }
+            return false
+        }
+        Log.d(TAG, "Netz: neues Medium für ${m.id.take(10)} (${offer?.let { "Angebot ${it.size} Byte" } ?: "Foto"}${if (e.hideEdited) ", nachgereicht" else ""})")
+        return true
     }
 
     /**
@@ -2365,13 +2394,16 @@ class Networks(
 
     /**
      * Datei ganz da: Ein Bild aus einem Netz-Chat ohne Vorschaubild (etwa aus dem Verlauf) bekommt eine Vorschau aus der
-     * Datei – dann zeigt die Blase es als Bild statt als Dokument.
+     * Datei – dann zeigt die Blase es als Bild statt als Dokument. Ebenso eins mit dem kleinen Vorschaubild des Netzes (bei
+     * WhatsApp gut 100 Pixel breit, in der Blase verschwommen): Die Vorschau aus der Datei ersetzt es.
      */
     suspend fun onFileComplete(fileId: String) {
         // Foto eines Status aus dem Netz (Angebot): ersetzt die Vorschau im Betrachter.
         runCatching { stories.onFileComplete(fileId) }.onFailure { Log.w(TAG, "Status-Foto aus dem Netz", it) }
         val f = db.files().get(fileId)?.takeIf { it.mime.startsWith("image/") } ?: return
-        val m = messages.get(f.messageId ?: return)?.takeIf { it.kind == MessageKind.FILE && it.mediaPath == null && !it.deleted && !it.viewOnce } ?: return
+        val m = messages.get(f.messageId ?: return)?.takeIf { it.kind == MessageKind.FILE && it.fileId == fileId && !it.deleted && !it.viewOnce } ?: return
+        val old = m.mediaPath
+        if (old != null && !smallPreview(old)) return
         if (conversations.get(m.conversationId)?.type != ConversationType.NETWORK) return
         // Entschlüsselt nur für die Dauer der Vorschau – keine dauerhafte Klartextkopie im Cache.
         val bytes = transfers().withDecrypted(fileId) { file ->
@@ -2379,7 +2411,15 @@ class Networks(
             java.io.ByteArrayOutputStream().also { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, it) }.toByteArray()
         } ?: return
         val path = media.saveThumbnail(m.id, bytes)
-        if (net.setPreviewPath(m.id, path) == 0) media.delete(path)
+        val set = if (old == null) net.setPreviewPath(m.id, path) else net.replacePreviewPath(m.id, old, path)
+        if (set == 0) media.delete(path) else media.delete(old)
+    }
+
+    /** Ist die Vorschau nur das kleine Vorschaubild des Netzes (kürzer als [SMALL_PREVIEW] Pixel an der langen Seite)? */
+    private fun smallPreview(path: String): Boolean {
+        val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeFile(path, o)
+        return o.outWidth > 0 && o.outHeight > 0 && maxOf(o.outWidth, o.outHeight) < SMALL_PREVIEW
     }
 
     /** Medium, das der Server des Netzes nicht mehr hat, beim Handy nachfordern (NetCommand „media_request“). */
@@ -3058,6 +3098,8 @@ class Networks(
         private const val MAX_THUMBNAIL = 200 * 1024
         private const val WAVEFORM_MAX = 128
         private const val PREVIEW_SIDE = 1280
+        /** Kleiner ist nur das Vorschaubild des Netzes – nach dem Laden ersetzt es die Vorschau aus der Datei (onFileComplete). */
+        private const val SMALL_PREVIEW = 480
 
         /** Album aus dem Netz (Bridge-Link 1.8): Form der ID und höchste Zahl der Teile wie in MeshUp-Chats. */
         private val ALBUM_ID = Regex("^[A-Za-z0-9-]{1,64}$")

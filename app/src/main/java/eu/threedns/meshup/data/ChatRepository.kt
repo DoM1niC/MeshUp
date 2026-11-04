@@ -2856,6 +2856,19 @@ class ChatRepository(
         refreshLast(m.conversationId)
     }
 
+    /**
+     * Neues Medium einer Netz-Nachricht (Payload.Edit mit Medium, Bridge-Link 1.22 editmedia.v1 – etwa die HD-Fassung eines
+     * WhatsApp-Fotos): trägt es ein und räumt das bisherige weg (Foto bzw. Vorschau und Datei, sofern nichts anderes mehr darauf
+     * verweist). false = die Nachricht gibt es nicht mehr; das neue Medium räumt dann der Aufrufer weg.
+     */
+    suspend fun applyMediaEdit(m: MessageEntity, kind: Int, mediaPath: String?, width: Int, height: Int, duration: Int, fileId: String?, gif: Boolean): Boolean {
+        if (messages.replaceMedia(m.id, kind, mediaPath, width, height, duration, fileId, gif) == 0) return false
+        if (m.mediaPath != null && m.mediaPath != mediaPath) deleteUnreferencedMedia(listOf(m.mediaPath), listOfNotNull(m.broadcastId))
+        if (m.fileId != null && m.fileId != fileId) deleteUnreferencedFiles(listOf(m.fileId))
+        refreshLast(m.conversationId)
+        return true
+    }
+
     /** Chat leeren; [sync] = auch auf den anderen eigenen Geräten (bis zur letzten Nachricht, die es hier gab). */
     suspend fun clearChat(conversationId: String, sync: Boolean = true) {
         val conv = if (sync) conversations.get(conversationId) else null

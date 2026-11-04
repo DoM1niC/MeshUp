@@ -216,6 +216,19 @@ einem Tablet oder am Computer zeigen. Verlassen der Seite bricht den Vorgang ab
   (`registerIncoming(verifyByKey)`) und rechnet die Prüfsummen nach, sobald die Datei da ist (weiterleitbar).
   Bilder ohne Vorschaubild (etwa aus dem Verlauf, wenn die Bridge keins hatte) bekommen eine, sobald sie geladen
   sind. Sticker – auch animierte und Lottie – kommen als Sticker, siehe [Sticker](#sticker).
+- **HD-Fassung und neues Medium per Bearbeitung** (Bridge-Link 1.22, `editmedia.v1`): WhatsApp schickt ein HD-Foto bzw.
+  -Video zweimal – erst die normale Fassung, Sekunden später die HD-Fassung, die die Bridge als Bearbeitung weitergibt; danach
+  gilt nur noch deren Medien-URI (ein Angebot auf die alte scheiterte mit „Version mismatch, media was likely replaced“).
+  Das Gateway bereitet das neue Medium wie an einer Nachricht vor und schickt `Payload.Edit` mit `image` bzw. `file` und
+  `hideEdited`; die App tauscht das Medium aus (`networks/NetMediaEdit.kt`, `Networks.replaceMedia`) und zeigt kein
+  „Bearbeitet“. Kommt die HD-Fassung als Angebot, bleibt das normale Foto die Vorschau, bis sie geladen ist. Ebenso wird
+  ein Platzhalter zur später entschlüsselten Nachricht, und Telegram kann das Medium einer Nachricht tauschen (sichtbar
+  bearbeitet). Eine geänderte Bildunterschrift trägt kein Medium (dieselbe URI).
+- **Inline-Abruf gleich nach dem Eintreffen:** Die Bridge schickt ein Ereignis, bevor bridgev2 die Nachricht speichert – ein
+  sofortiger Abruf scheitert dann mit `no_such_event` („message not found“). Das Gateway versucht es nach 0,4 und 1,2 s erneut,
+  bevor es ein Datei-Angebot macht.
+- **Vorschau großer Fotos:** Ein Foto, das als Angebot kam, zeigt bis zum Laden das Vorschaubild des Netzes (bei WhatsApp gut
+  100 Pixel, verschwommen); ist es geladen, ersetzt eine Vorschau aus der Datei es (`Networks.onFileComplete`).
 - **Sofort oder auf Abruf:** Einstellung „Medien sofort laden“ unter Verbundene Netze, Standard wie in
   MeshUp-Chats (bis 50 MB von selbst). Aus: erst auf Antippen – bis dahin holt auch die Bridge nichts von WhatsApp.
   Der Verlauf lädt nie von selbst.

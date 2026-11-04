@@ -548,6 +548,27 @@ class GatewayVectorsTest {
         )
         add(payload("edit-net-emojis", Payload.Edit("\$emo:bridge.meshup.invalid", ":steamsad: schade", t0 + 62_000, emojis = listOf(CustomEmoji(0, 10, ":steamsad:", emojiPng)))))
         add(payload("react-net-emoji", Payload.Reaction("\$emo:bridge.meshup.invalid", ":steamhappy:", at = t0 + 4, emojiImage = emojiPng)))
+        // Bridge-Link 1.22 (editmedia.v1): die HD-Fassung eines WhatsApp-Fotos als Bearbeitung – klein in der Nachricht, groß als
+        // Angebot auf Abruf (ohne Prüfsummen, mit Vorschaubild); nachgereicht, also nicht „bearbeitet“.
+        add(
+            payload(
+                "edit-net-hd-image",
+                Payload.Edit("\$hd:bridge.meshup.invalid", "👌👌👌", t0 + 63_000, image = byteArrayOf(-1, -40, -1, -32, 0, 16, -1, -39), imageWidth = 1600, imageHeight = 1200, hideEdited = true),
+            ),
+        )
+        val hdOffer = FileOffer(
+            fileId = ByteArray(16) { (it * 5).toByte() },
+            name = "image.jpg",
+            mime = "image/jpeg",
+            size = 1_843_276,
+            chunkSize = 262_144,
+            key = ByteArray(32) { (it * 13).toByte() },
+            hashes = ByteArray(0),
+            thumbnail = byteArrayOf(-1, -40, -1, -39),
+            width = 4000,
+            height = 3000,
+        )
+        add(payload("edit-net-hd-file", Payload.Edit("\$hd:bridge.meshup.invalid", "", t0 + 64_000, file = hdOffer, hideEdited = true)))
     }
 
     private fun hellos(): JsonArray = buildJsonArray {

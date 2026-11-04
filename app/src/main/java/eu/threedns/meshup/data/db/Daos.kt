@@ -835,6 +835,16 @@ interface MessageDao {
     @Query("UPDATE messages SET linkUrl = NULL, linkTitle = NULL, linkDescription = NULL, linkImagePath = NULL WHERE id = :id")
     suspend fun clearLink(id: String)
 
+    /**
+     * Neues Medium einer Nachricht aus einem Netz-Chat (Payload.Edit mit Medium, Bridge-Link 1.22 editmedia.v1): Art, Foto bzw.
+     * Vorschau, Maße, Dauer, Datei-Angebot und GIF – nur, solange sie nicht gelöscht ist. Liefert die Anzahl geänderter Zeilen.
+     */
+    @Query(
+        "UPDATE messages SET kind = :kind, mediaPath = :mediaPath, mediaWidth = :width, mediaHeight = :height, mediaDuration = :duration, " +
+            "fileId = :fileId, gif = :gif WHERE id = :id AND deleted = 0",
+    )
+    suspend fun replaceMedia(id: String, kind: Int, mediaPath: String?, width: Int, height: Int, duration: Int, fileId: String?, gif: Boolean): Int
+
     @Query("UPDATE messages SET linkUrl = :url, linkTitle = :title, linkDescription = :description, linkImagePath = :imagePath WHERE id = :id")
     suspend fun setLink(id: String, url: String, title: String?, description: String?, imagePath: String?)
 
@@ -2535,6 +2545,10 @@ interface NetDao {
     /** Vorschau eines Bildes, das ohne Vorschaubild kam und jetzt ganz da ist (Datei-Angebot aus einem Netz-Chat). */
     @Query("UPDATE messages SET mediaPath = :path WHERE id = :id AND mediaPath IS NULL AND deleted = 0")
     suspend fun setPreviewPath(id: String, path: String): Int
+
+    /** Bessere Vorschau statt des kleinen Vorschaubilds des Netzes ([old]) – nur, solange es noch dasteht. */
+    @Query("UPDATE messages SET mediaPath = :path WHERE id = :id AND mediaPath = :old AND deleted = 0")
+    suspend fun replacePreviewPath(id: String, old: String, path: String): Int
 
     /** Einzelchat mit einem Kontakt im Netz (x:-ID), falls es ihn gibt. */
     @Query("SELECT * FROM conversations WHERE type = 3 AND peerKey = :peer LIMIT 1")
