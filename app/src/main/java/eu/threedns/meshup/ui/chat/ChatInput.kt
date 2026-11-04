@@ -110,6 +110,9 @@ import eu.threedns.meshup.audio.LiveLevels
 
 enum class RecordMode { IDLE, HOLDING, LOCKED }
 
+/** Zeilenhöhe im Eingabefeld – für Text und Hinweis gleich. */
+private val InputLineHeight = 22.sp
+
 class RecordCallbacks(
     /** false = Aufnahme nicht möglich (z. B. Berechtigung fehlt). */
     val onStart: () -> Boolean,
@@ -232,14 +235,27 @@ fun ChatInputBar(
                                 .weight(1f)
                                 .padding(vertical = 12.dp),
                         ) {
-                            if (text.isEmpty()) Text(hint ?: stringResource(R.string.chat_input_hint), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 17.sp)
+                            // Hinweis und Text mit derselben Zeilenhöhe: Sonst änderte die Leiste beim Senden (Text weg, Hinweis da)
+                            // ihre Höhe um ein paar Pixel, und der ganze Verlauf zuckte mit.
+                            if (text.isEmpty()) {
+                                Text(
+                                    hint ?: stringResource(R.string.chat_input_hint),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 17.sp,
+                                    lineHeight = InputLineHeight,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    // Bestimmt die Höhe nicht mit – die kommt allein vom Textfeld, das immer da ist.
+                                    modifier = Modifier.matchParentSize(),
+                                )
+                            }
                             // TextFieldState statt TextFieldValue: Emoticons ersetzt die InputTransformation im selben
                             // Schritt wie die Eingabe – die Tastatur startet nicht neu, schnell Getipptes geht nicht verloren.
                             BasicTextField(
                                 state = input.state,
                                 inputTransformation = input.inputTransformation,
                                 interactionSource = interaction,
-                                textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 17.sp),
+                                textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 17.sp, lineHeight = InputLineHeight),
                                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                                 lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 6),
                                 keyboardOptions = KeyboardOptions(

@@ -1,6 +1,20 @@
 package eu.threedns.meshup.ui.chat
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -559,6 +573,8 @@ fun MessageItem(
     /** Matrix-Gruppe: wer bis zu dieser Nachricht gelesen hat, zuletzt gelesen zuerst – rechts darunter wie bei Element. */
     readMarks: List<ReadMarkFace> = emptyList(),
     last: Boolean = true,
+    /** „Für mich gelöscht“: Die Blase schrumpft und blendet aus ([VANISH_MS]), danach verschwindet sie aus der Liste. */
+    vanishing: Boolean = false,
 ) {
     val m = row.message
     // Erwähnungen: Text mit den Namen, unter denen ich die Personen kenne, samt Bereichen; null = wie gesendet.
@@ -582,11 +598,19 @@ fun MessageItem(
     val maxSwipe = with(density) { 90.dp.toPx() }
     // Zeit einer Blase mitten in der Gruppe: Antippen zeigt sie (wie bei Google Messages), erneutes Antippen blendet sie aus.
     var revealed by remember(m.id) { mutableStateOf(false) }
-    val showMeta = last || revealed || (!m.deleted && (m.editedAt > 0 || m.starredAt > 0))
+    val showMetaAlways = last || (!m.deleted && (m.editedAt > 0 || m.starredAt > 0))
 
+    val vanish by animateFloatAsState(if (vanishing) 0f else 1f, tween(VANISH_MS, easing = FastOutLinearInEasing), label = "vanish")
     Column(
         Modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                alpha = vanish
+                val scale = 0.8f + 0.2f * vanish
+                scaleX = scale
+                scaleY = scale
+                transformOrigin = TransformOrigin(if (m.outgoing) 1f else 0f, 0.5f)
+            }
             .background(if (selected) colors.selection else flashColor)
             // Langes Drücken markiert die Nachricht — auch auf Links und Fotos, die den Druck sonst
             // selbst als Antippen werten würden. Deshalb hier vorab (Initial-Pass) erkennen und
@@ -735,19 +759,37 @@ fun MessageItem(
                         )
                     }
                     CompositionLocalProvider(LocalPendingTap provides actions.onPending, LocalMetaInside provides false) {
-                        if (emojis > 0) {
-                            BigEmoji(row, emojis, bigSpans)
-                        } else if (isSticker(m)) {
-                            // Sticker: ohne Blase, durchsichtig auf dem Hintergrund (StickerViews).
-                            StickerBubble(row, myKey, actions, file)
-                        } else if (isVideoNote(row)) {
-                            // Videonotiz: runder Kreis ohne Blase (VideoNoteBubble).
-                            VideoNoteBubble(row, myKey, actions, file, transfer, videoNotes)
-                        } else {
-                            // Mit Weiterleiten-Knopf etwas schmaler, damit er neben großen Fotos Platz hat.
-                            val maxWidth = (LocalConfiguration.current.screenWidthDp * 0.8f).dp.coerceAtMost(440.dp) -
-                                (if (forward != null) 50.dp else 0.dp)
-                            Bubble(row, first, last, myKey, myAvatar, myName, senderAvatar, playback, actions, file, transfer, highlight, maxWidth, extras, mentioned, emojiSpans)
+                        // „Für alle gelöscht“, während der Chat offen ist: Die Blase blendet zu „Diese Nachricht wurde gelöscht“
+                        // über und passt ihre Größe fließend an. Die alte Fassung zeichnet sich dabei aus ihrem eigenen Stand.
+                        AnimatedContent(
+                            targetState = row,
+                            contentKey = { it.message.deleted },
+                            transitionSpec = { deletedTransition(m.outgoing) },
+                            // An der Seite des Absenders: Wächst der Rahmen, bleibt die Blase am Rand statt darüber hinaus zu ragen.
+                            contentAlignment = if (m.outgoing) Alignment.TopEnd else Alignment.TopStart,
+                            label = "deleted",
+                        ) { r ->
+                            val rm = r.message
+                            val same = rm.deleted == m.deleted
+                            // Werte zum gezeigten Stand: der aktuelle bzw. (beim Ausblenden) der alte.
+                            val rMentioned = if (same) mentioned else remember(rm.text, rm.mentions) { mentions?.shown(rm.text, rm.mentions, rm.outgoing) }
+                            val rSpans = if (same) emojiSpans else CustomEmojiFailures.usable(remember(rm.emojis, rm.text) { customEmojiSpans(rm, rMentioned) })
+                            val rBig = if (same) bigSpans else if (bigEmojiAllowed(r) && rMentioned == null) rSpans else emptyList()
+                            val rEmojis = if (same) emojis else if (bigEmojiAllowed(r)) EmojiOnly.count(rm.text, rBig) else 0
+                            if (rEmojis > 0) {
+                                BigEmoji(r, rEmojis, rBig)
+                            } else if (isSticker(rm)) {
+                                // Sticker: ohne Blase, durchsichtig auf dem Hintergrund (StickerViews).
+                                StickerBubble(r, myKey, actions, file)
+                            } else if (isVideoNote(r)) {
+                                // Videonotiz: runder Kreis ohne Blase (VideoNoteBubble).
+                                VideoNoteBubble(r, myKey, actions, file, transfer, videoNotes)
+                            } else {
+                                // Mit Weiterleiten-Knopf etwas schmaler, damit er neben großen Fotos Platz hat.
+                                val maxWidth = (LocalConfiguration.current.screenWidthDp * 0.8f).dp.coerceAtMost(440.dp) -
+                                    (if (forward != null) 50.dp else 0.dp)
+                                Bubble(r, first, last, myKey, myAvatar, myName, senderAvatar, playback, actions, file, transfer, highlight, maxWidth, extras, rMentioned, rSpans)
+                            }
                         }
                     }
                     if (netProblem != null && file?.complete != true) NetMediaProblem(netProblem, onNetRequest)
@@ -777,11 +819,14 @@ fun MessageItem(
                 if (forward != null && !m.outgoing) ForwardShortcut(forward, Modifier.align(Alignment.CenterVertically))
             }
         }
-        // Zeit und Häkchen unter der untersten Blase der Gruppe; wandert mit, wenn eine neue Nachricht die Gruppe verlängert.
+        // Zeit und Häkchen unter der untersten Blase der Gruppe (bzw. bei bearbeiteten und markierten, angetippt bei allen).
+        // Kommt eine neue Nachricht in die Gruppe, klappt die Zeit hier mit derselben Feder zu, mit der die Liste die Einträge
+        // nach oben schiebt (ChatScreen, animateItem): Beide Bewegungen heben sich auf, die Blase gleitet nur nach oben. Sofort
+        // weg rutschte sie erst ein Stück nach unten.
         AnimatedVisibility(
-            visible = showMeta,
-            enter = expandVertically(MaterialTheme.motionScheme.fastSpatialSpec()) + fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()),
-            exit = shrinkVertically(MaterialTheme.motionScheme.fastSpatialSpec()) + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
+            visible = showMetaAlways || revealed,
+            enter = expandVertically(MetaSpring) + fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()),
+            exit = shrinkVertically(MetaSpring) + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
             modifier = Modifier
                 .align(if (m.outgoing) Alignment.End else Alignment.Start)
                 .offset { IntOffset(swipe.value.roundToInt(), 0) },
@@ -810,6 +855,24 @@ fun MessageItem(
 }
 
 private val AvatarGutter = 40.dp
+
+/** So lange schrumpft und verblasst eine „für mich“ gelöschte Blase, bevor sie aus der Liste geht (ChatScreen wartet so lange). */
+const val VANISH_MS = 220
+
+/** „Für alle gelöscht“: alte Blase schrumpft und verblasst, „Diese Nachricht wurde gelöscht“ blendet ein, die Größe folgt weich. */
+private fun AnimatedContentTransitionScope<MessageRow>.deletedTransition(outgoing: Boolean): ContentTransform {
+    val origin = TransformOrigin(if (outgoing) 1f else 0f, 0.5f)
+    return (fadeIn(tween(200, delayMillis = 120)) + scaleIn(tween(260, delayMillis = 120), initialScale = 0.9f, transformOrigin = origin))
+        .togetherWith(fadeOut(tween(140)) + scaleOut(tween(180), targetScale = 0.85f, transformOrigin = origin))
+        .using(SizeTransform(clip = false) { _, _ -> spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow) })
+}
+
+/** Auf- und Zuklappen der Zeit unter der Blase – dieselbe Feder wie das Gleiten der Einträge in der Liste (ChatScreen). */
+internal val MetaSpring = spring(
+    dampingRatio = Spring.DampingRatioNoBouncy,
+    stiffness = Spring.StiffnessMedium,
+    visibilityThreshold = IntSize.VisibilityThreshold,
+)
 
 /** Netz-Chat: Medium beim Gateway nicht zu holen – Hinweis unter der Blase, ggf. „Beim Handy nachfordern“. */
 @Composable
