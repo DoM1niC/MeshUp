@@ -895,7 +895,7 @@ class CallManager(
     private fun syncSystemCall(s: CallState?) {
         val current = systemCall
         val live = s != null && s.phase != CallPhase.ENDED
-        if (current != null && (!live || s?.callId != current)) {
+        if (current != null && (!live || s.callId != current)) {
             platform.endSystemCall(current, missed = systemIncoming && !systemActive)
             systemCall = null
             systemActive = false
