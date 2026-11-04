@@ -640,6 +640,18 @@ function describeContent(c, fromMe = false, network = '') {
   }
 }
 
+/**
+ * Medienfelder einer Bearbeitung mit neuem Medium (editmedia.v1): Foto in der Nachricht (image, imageWidth, imageHeight) bzw.
+ * Datei-Angebot (file, bei GIF als Video mit gif) aus den vorbereiteten Feldern; {} ohne. Sticker, Sprachnachrichten und
+ * Einmal-Ansicht ersetzt eine Bearbeitung nicht (die App könnte sie nicht umstellen).
+ */
+function editMediaFields(c, prepared) {
+  if (!prepared || !c.media || c.sticker || c.viewOnce) return {};
+  if (prepared.image) return { image: prepared.image, imageWidth: prepared.imageWidth || 0, imageHeight: prepared.imageHeight || 0 };
+  if (!prepared.file || prepared.audio) return {};
+  return { file: c.media.gif && c.media.kind === 'video' ? { ...prepared.file, gif: true } : prepared.file };
+}
+
 /** NetLocation → LocationInfo der App (Name, Adresse, Genauigkeit; Live = nur die Startposition, Rest im Netz). */
 function locationInfo(l) {
   const info = { lat: l.lat, lon: l.lon };
@@ -734,6 +746,10 @@ function contentToPayload(ev, prepared = null, opts = {}) {
       if (mentions.length) edit.mentions = mentions;
       const emojis = customEmojis(c.emojiSpans, edit.text, opts.emojiImages);
       if (emojis.length) edit.emojis = emojis;
+      // editmedia.v1 (Bridge-Link 1.22): neues Medium der Nachricht – vorbereitet wie an msg (gateway.js mediaPlan nimmt es nur von
+      // einer Bridge, die das Feature nennt). Konnte es nicht vorbereitet werden, bleibt es eine Bearbeitung des Texts.
+      Object.assign(edit, editMediaFields(c, prepared));
+      if (c.hideEdited) edit.hideEdited = true;
       return { inner: edit, notice: null };
     }
     case 'delete':

@@ -239,7 +239,20 @@ const PAYLOADS = {
     f('viaDirectory', 'bool', false),
   ],
   delete: [f('ids', 'list:string')],
-  edit: [f('id', 'string'), f('text', 'string'), f('editedAt', 'long'), f('mentions', 'list:Mention', []), f('emojis', 'list:CustomEmoji', [])],
+  // Seit editmedia.v1 (Bridge-Link 1.22, nur vom Gateway): neues Medium der Nachricht (image bzw. file, wie an msg) und hideEdited
+  // (nicht „bearbeitet“, etwa die HD-Fassung eines WhatsApp-Fotos). Ältere Apps überlesen die Felder.
+  edit: [
+    f('id', 'string'),
+    f('text', 'string'),
+    f('editedAt', 'long'),
+    f('mentions', 'list:Mention', []),
+    f('emojis', 'list:CustomEmoji', []),
+    f('image', 'media', null),
+    f('imageWidth', 'int', 0),
+    f('imageHeight', 'int', 0),
+    f('file', 'FileOffer', null),
+    f('hideEdited', 'bool', false),
+  ],
   // emojiImage (emoji.v1): Die Reaktion ist ein eigenes Emoji eines Netzes – emoji ist sein Kurzname, das das Bild.
   react: [f('messageId', 'string'), f('emoji', 'string'), f('groupId', 'string', null), f('at', 'long'), f('emojiImage', 'media', null)],
   vote: [f('pollId', 'string'), f('choices', 'list:int'), f('groupId', 'string', null), f('at', 'long')],

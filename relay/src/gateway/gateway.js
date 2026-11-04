@@ -92,6 +92,12 @@ const BACKFILL_BUDGET = 512 * 1024;
 const REWAKE_MS = [60 * 1000, 5 * 60 * 1000, 15 * 60 * 1000, 60 * 60 * 1000];
 /** Kleine Medien holt das Gateway sofort (Inline); so lange wartet es darauf, sonst wird es ein Datei-Angebot. */
 const INLINE_FETCH_MS = 25000;
+/**
+ * Inline-Abruf erneut nach no_such_event: Die Bridge schickt ein Ereignis, bevor bridgev2 die Nachricht speichert – ein sofortiger
+ * Abruf über Direct Media scheitert dann mit „message not found“ (seit 2026-10-28 54-mal; das Bild kam als Datei-Angebot). So lange
+ * nach dem 1., 2. Versuch.
+ */
+const INLINE_RETRY_MS = [400, 1200];
 const THUMB_FETCH_MS = 10000;
 /** Vorschaubilder im Verlauf (net.backfill): so viele gleichzeitig bei der Bridge holen. */
 const BACKFILL_THUMBS = 4;
@@ -2034,7 +2040,7 @@ class Gateway {
    */
   mediaPlan(conn, ev, { backfill = false } = {}) {
     const c = ev.inner;
-    const m = c && (c.type === 'msg' || c.type === 'story') ? c.media : null;
+    const m = c && (c.type === 'msg' || c.type === 'story' || editWithMedia(conn, c)) ? c.media : null;
     if (!m?.uri) return null;
     // Echo einer eigenen Sendung: die Nachricht so, wie das Gerät sie geschickt hat – dieselbe Datei für alle Geräte.
     const sent = ev.fromMe && ev.txn ? this.sentMedia.get(ev.txn) : null;
@@ -2049,6 +2055,8 @@ class Gateway {
     // Sprachnachricht: was die Bridge so nennt; bei WhatsApp auch jedes Ogg-Audio (dort immer eine Sprachnachricht).
     const network = ev.network || this.networkOf(ev.chatId, conn);
     const voice = kind === 'audio' && (!!m.voice || (OGG_VOICE_NETWORKS.has(network) && mime.startsWith('audio/ogg')));
+    // Bearbeitung (editmedia.v1): Fotos, Videos und Dateien – keine Sprachnachricht (translate.editMediaFields).
+    if (c.type === 'edit' && (voice || kind === 'sticker')) return null;
     const from = conn?.name || null;
     // Sticker-Bilder auch als PNG/APNG bzw. GIF (Discord) in die Nachricht; Lottie nie.
     const picture = !lottie && (kind === 'image' || kind === 'sticker') && (/^image\/(jpeg|png|webp)/.test(mime) || (!!sticker && /^image\/(gif|apng)/.test(mime)));
@@ -2061,7 +2069,8 @@ class Gateway {
       height: m.h || 0,
       durationMs: m.durationMs || 0,
       chatId: ev.chatId,
-      eventId: ev.eventId,
+      // Bei einer Bearbeitung (editmedia.v1) die Nachricht, deren Medium es ist.
+      eventId: c.type === 'edit' ? c.id : ev.eventId,
       bridge: from,
       // Status: Das Medium lebt beim Gateway nicht länger als im Netz (media.expire).
       expiresAt: c.type === 'story' ? (ev.at || this.now()) + translate.STORY_TTL_MS : null,
@@ -2170,8 +2179,19 @@ class Gateway {
     return (ev.at || this.now()) + translate.STORY_TTL_MS - this.now();
   }
 
-  fetchInline(plan) {
-    return this.media.fetchBytes(plan.m.uri, { max: INLINE_MAX, timeoutMs: INLINE_FETCH_MS, totalMs: INLINE_FETCH_MS, bridge: plan.from });
+  async fetchInline(plan) {
+    const delays = this.o.inlineRetryMs ?? INLINE_RETRY_MS;
+    const until = this.now() + INLINE_FETCH_MS;
+    for (let i = 0; ; i++) {
+      const left = Math.max(1000, until - this.now());
+      try {
+        return await this.media.fetchBytes(plan.m.uri, { max: INLINE_MAX, timeoutMs: left, totalMs: left, bridge: plan.from });
+      } catch (err) {
+        // Nur „unbekannt“ (die Nachricht ist bei der Bridge vielleicht noch nicht gespeichert) – sonst gleich als Datei-Angebot.
+        if (err?.code !== 'no_such_event' || i >= delays.length) throw err;
+        await new Promise((resolve) => setTimeout(resolve, delays[i]));
+      }
+    }
   }
 
   /** Medium ohne Größe ganz holen – blockweise auf die Platte, bis UNKNOWN_SIZE_MAX bzw. plan.max (media.fetchToStore). */
@@ -2709,6 +2729,14 @@ function defaultMime(kind) {
 function defaultMediaName(kind, mime) {
   const ext = extOf(mime) || extOf(defaultMime(kind));
   return { image: 'Bild', sticker: 'Sticker', video: 'Video', audio: 'Audio' }[kind] ? `${{ image: 'Bild', sticker: 'Sticker', video: 'Video', audio: 'Audio' }[kind]}${ext}` : `Datei${ext}`;
+}
+
+/**
+ * Bearbeitung mit neuem Medium (Bridge-Link 1.22, editmedia.v1): etwa die HD-Fassung, die WhatsApp nach einem Foto schickt. Nur von
+ * einer Bridge, die das Feature nennt – vorher trug jede Bearbeitung eines Mediums dessen URI, auch ohne neues Medium.
+ */
+function editWithMedia(conn, c) {
+  return c.type === 'edit' && !!c.id && !!c.media && !c.sticker && !c.viewOnce && !!conn?.knows?.('editmedia.v1');
 }
 
 /** Medienfelder der Nachricht, wie das eigene Gerät sie geschickt hat (für das Echo an die anderen eigenen Geräte). */
