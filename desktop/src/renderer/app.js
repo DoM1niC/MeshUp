@@ -3762,6 +3762,10 @@ function renderMessages(toBottom = false, { animate = false, restore = null, tri
   const hadRows = !!box.querySelector(':scope > .msg');
   // Ein laufendes Video wird dabei nur umgehängt (videoBox) – den Fokus nimmt es mit (Leertaste).
   const focused = document.activeElement;
+  // Bewegung wie in der App (rowmotion.js): vor dem Umbau die Lage der sichtbaren Zeilen – danach gleiten verschobene an
+  // ihren Platz, weggefallene verschwinden sichtbar. Nur bei neuen Ständen vom Handy bzw. eigenem Senden (animate).
+  const motion = animate && hadRows && MeshRowMotion.enabled();
+  const before = motion ? MeshRowMotion.measure(box) : new Map();
   const items = messageItems();
   // Eigene Nachricht, die gleich nach dem Senden schon dastand: Die echte vom Handy (gleicher Text, etwa gleiche Zeit)
   // übernimmt ihre Zeile.
@@ -3789,9 +3793,16 @@ function renderMessages(toBottom = false, { animate = false, restore = null, tri
       MR.rows.set(it.key, el);
       fresh.add(el);
     } else if (el._sig !== it.sig) {
-      if (it.base && el._base === it.base) patchStatus(el, it.msg);
-      else morph(el, MeshMediaLoad.withRoot(box, it.build));
+      if (motion && it.msg?.deleted && el._deleted === false && before.has(el)) {
+        // „Für alle gelöscht“, solange die Blase zu sehen ist: erst ausblenden, dann der Hinweis (deletedSwap).
+        deletedSwap(el, it, box);
+      } else {
+        el._swap?.cancel();
+        if (it.base && el._base === it.base) patchStatus(el, it.msg);
+        else morph(el, MeshMediaLoad.withRoot(box, it.build));
+      }
     }
+    if (it.msg) el._deleted = !!it.msg.deleted;
     el._sig = it.sig;
     el._base = it.base;
     el._text = it.text;
@@ -3806,7 +3817,10 @@ function renderMessages(toBottom = false, { animate = false, restore = null, tri
     MR.rows.delete(key);
     stickToBottom.unobserve(el);
   }
-  placeChildren(box, out);
+  // Sichtbare, die wegfallen („für mich gelöscht“, abgelaufen …), bleiben kurz als Geist stehen und verschwinden sichtbar.
+  const { list: placed, fresh: dying } = MeshRowMotion.ghosts(box, out, keep, before);
+  placeChildren(box, placed);
+  for (const el of dying) MeshRowMotion.vanish(el);
   // Jede Zeile in der Liste beobachten (stickToBottom): Wächst sie nachträglich, bleibt das Ende im Bild.
   for (const el of out) {
     if (el._watch === stickToBottom.gen) continue;
@@ -3824,6 +3838,8 @@ function renderMessages(toBottom = false, { animate = false, restore = null, tri
   else if (restore) restoreAnchor(box, restore);
   else if (anchor?.key && MR.rows.get(anchor.key)?.parentNode === box) restoreAnchor(box, anchor);
   else box.scrollTop = box.scrollHeight - fromBottom;
+  // Verschobene Zeilen gleiten von ihrem alten Platz an den neuen (neue Blase unten, Zeit darüber weg, Lücke geschlossen).
+  if (motion) MeshRowMotion.glide(box, before);
   // Am Ende folgt der Verlauf ihm, auch wenn darunter noch etwas wächst (Bilder, Karten, Schrift); sonst nur ganz unten.
   S.atBottom = end || endGap(box) < 2;
   box._top = box.scrollTop;
@@ -3835,8 +3851,26 @@ function renderMessages(toBottom = false, { animate = false, restore = null, tri
   // Neu unten angekommen, solange man unten ist: gleitet kurz herein. Ein ganzer Schwung (nach dem Verbinden) kommt
   // ohne – das wäre nur Unruhe.
   if (animate && hadRows && S.atBottom && arrived.length <= 6) {
-    arrived.forEach((el, i) => MeshMotion.enter(el, [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], MeshMotion.DUR.base, i * 40));
+    // Kurz nach dem Gleiten der übrigen – sonst läge die neue Blase anfangs über der Zeit darüber.
+    arrived.forEach((el, i) => MeshMotion.enter(el, [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], MeshMotion.DUR.base, 70 + i * 40));
   }
+}
+
+/**
+ * „Für alle gelöscht“ an einer sichtbaren Blase (wie in der App): erst verblasst und schrumpft die bisherige, dann kommt
+ * „Diese Nachricht wurde gelöscht“, die Nachbarn gleiten an die neue Höhe. Kommt inzwischen ein neuerer Stand, gilt der.
+ */
+function deletedSwap(el, it, box) {
+  const sig = it.sig;
+  el._swap?.cancel();
+  MeshRowMotion.swapOut(el, (ok) => {
+    if (!ok || el._sig !== sig || !el.isConnected) return;
+    el._swap = null;
+    const tops = MeshRowMotion.measure(box);
+    morph(el, MeshMediaLoad.withRoot(box, it.build));
+    MeshRowMotion.swapIn(el);
+    MeshRowMotion.glide(box, tops);
+  });
 }
 
 /**

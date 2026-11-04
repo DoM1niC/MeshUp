@@ -4,8 +4,9 @@
  * Ende-zu-Ende-Test der Bewegung am Computer (motion.js, app.js): Startet MeshUp unsichtbar mit dem simulierten Handy und
  * den Testdaten aus perf-bench.js (60 Chats, ein langer Verlauf mit Fotos) und prüft über das DevTools-Protokoll:
  *
- *  - Chatwechsel blendet den Verlauf ein (Zwischenwerte), ohne sichtbares Scrollen; zurück steht er sofort an der
- *    gemerkten Stelle; beim ersten Öffnen mit langsamem Handy erscheinen Platzhalter statt leerer Fläche,
+ *  - Chatwechsel blendet den Verlauf ein (Zwischenwerte), ohne sichtbares Scrollen; zurück steht er sofort wieder bei der
+ *    neuesten Nachricht (die Stelle wird bewusst nicht gemerkt, rememberChat); beim ersten Öffnen mit langsamem Handy
+ *    erscheinen Platzhalter statt leerer Fläche,
  *  - neue Nachrichten (fremde und eigene) gleiten herein – nicht beim ersten Laden, beim Nachladen älterer (die Stelle
  *    hält genau) oder wenn eine Blase nur neu gezeichnet wird; Haken und Reaktion ändern dasselbe DOM-Element, die eigene
  *    Nachricht vom Handy übernimmt die Zeile der sofort gezeigten,
@@ -141,18 +142,20 @@ async function main() {
     await page.eval("openChat('long1')");
     await page.eval(SETTLE);
 
-    // Gemerkte Stelle: im langen Verlauf hochscrollen, wechseln, zurück.
+    // Im langen Verlauf hochscrollen, wechseln, zurück: steht wieder bei der neuesten Nachricht – die Stelle wird bewusst
+    // nicht gemerkt (rememberChat, „Chatwechsel steht immer bei der neuesten Nachricht“).
+    const gapOf = "(() => { const b = document.getElementById('messages'); return Math.round(b.scrollHeight - b.scrollTop - b.clientHeight); })()";
     await page.eval("document.getElementById('messages').scrollTop = 900");
     await sleep(150);
-    const spot = await page.eval("scrollAnchor(document.getElementById('messages'))");
+    const up = await page.eval(gapOf);
     await page.eval("openChat('g1')");
     await page.eval(SETTLE);
-    const back = await page.eval(`(() => { openChat('long1'); return scrollAnchor(document.getElementById('messages')); })()`);
-    check('Zurück: an der gemerkten Stelle (gleiche Nachricht, gleicher Abstand)', spot.key && back.key === spot.key && Math.abs(back.offset - spot.offset) < 1.5, `${JSON.stringify(spot)} → ${JSON.stringify(back)}`);
+    const back = await page.eval(`(() => { openChat('long1'); return ${gapOf}; })()`);
+    check('Zurück: wieder bei der neuesten Nachricht (keine gemerkte Stelle)', up > 200 && back < 2, `vorher ${up} px über dem Ende, zurück ${back} px`);
     await page.eval(SETTLE);
     await sleep(300);
-    const afterRpc = await page.eval("scrollAnchor(document.getElementById('messages'))");
-    check('… bleibt dort, wenn die Antwort des Handys kommt', afterRpc.key === spot.key && Math.abs(afterRpc.offset - spot.offset) < 1.5, JSON.stringify(afterRpc));
+    const afterRpc = await page.eval(gapOf);
+    check('… bleibt unten, wenn die Antwort des Handys kommt', afterRpc < 2, `${afterRpc} px über dem Ende`);
 
     // Ältere nachladen: Stelle hält genau, ohne Einblenden.
     await page.eval("document.getElementById('messages').scrollTop = document.getElementById('messages').scrollHeight");
@@ -183,8 +186,13 @@ async function main() {
     out.reactions = [{ emoji: '❤️', count: 1, mine: false }];
     pushMessages(latest());
     await waitFor('Reaktion', () => page.eval(`!!document.querySelector('.msg[data-id="${out.id}"] .reactions')`));
-    const react = await page.eval(`(() => { const el = document.querySelector('.msg[data-id="${out.id}"]'); return { same: el === window.__out, anim: el.getAnimations().length }; })()`);
-    check('Reaktion: dieselbe Zeile, ohne Einblenden', react.same && react.anim === 0, JSON.stringify(react));
+    // Die Zeile wird höher und darf dabei an ihren Platz gleiten (rowmotion.js, nur transform) – eingeblendet wird sie nicht.
+    const react = await page.eval(`(() => {
+      const el = document.querySelector('.msg[data-id="${out.id}"]');
+      const fades = el.getAnimations().filter((a) => a.effect?.getKeyframes?.().some((k) => k.opacity !== undefined)).length;
+      return { same: el === window.__out, fades };
+    })()`);
+    check('Reaktion: dieselbe Zeile, ohne Einblenden', react.same && react.fades === 0, JSON.stringify(react));
 
     // Fremde neue Nachricht: gleitet herein.
     const incoming = { ...state.long.at(-1), id: 'NEU1', outgoing: false, sender: 'Tom Kälkert', senderKey: 'dd44', kind: 0, text: 'Bin gleich da!', time: Date.now(), reply: null, reactions: [], image: null, voice: null };
@@ -220,6 +228,59 @@ async function main() {
     await waitFor('echte Nachricht', () => page.eval("!!document.querySelector('.msg[data-id=\"ECHT1\"]')"));
     const takeover = await page.eval("(() => { const el = document.querySelector('.msg[data-id=\"ECHT1\"]'); return { same: el === window.__pending, anim: el.getAnimations().length, pending: !!document.querySelector('.msg[data-id^=\"pending-\"]') }; })()");
     check('… die echte vom Handy übernimmt dieselbe Zeile, ohne zweites Einblenden', takeover.same && takeover.anim === 0 && !takeover.pending, JSON.stringify(takeover));
+    await page.eval(SETTLE);
+
+    // ------------------------------------------------------------ Gleiten, Löschen (rowmotion.js, wie in der App)
+    // Neue Nachricht unten: die bisherigen Zeilen gleiten nach oben (transform), statt zu springen.
+    state.long.push({ ...incoming, id: 'NEU2', text: 'Und noch was', time: Date.now() });
+    pushMessages(latest());
+    await waitFor('NEU2', () => page.eval("!!document.querySelector('.msg[data-id=\"NEU2\"]')"));
+    const glided = await page.eval(`(() => {
+      const el = document.querySelector('.msg[data-id="ECHT1"]');
+      return el.getAnimations().some((a) => a.effect?.getKeyframes?.().some((k) => String(k.transform || '').includes('translateY')));
+    })()`);
+    check('Neue Nachricht: die übrigen gleiten an ihren Platz', glided);
+    await page.eval(SETTLE);
+    // „Für mich gelöscht“: die Zeile bleibt kurz, schrumpft und verblasst, dann ist sie weg.
+    state.long.splice(state.long.findIndex((m) => m.id === 'ECHT1'), 1);
+    pushMessages(latest());
+    const vanish = await page.eval(`new Promise((resolve) => {
+      const seen = [];
+      const t0 = performance.now();
+      const step = () => {
+        const el = document.querySelector('.msg[data-id="ECHT1"]');
+        seen.push(el ? [el.classList.contains('vanishing'), Number(getComputedStyle(el).opacity)] : null);
+        if (el && performance.now() - t0 < 2000) requestAnimationFrame(step);
+        else resolve({ seen: seen.slice(0, 40), ms: Math.round(performance.now() - t0) });
+      };
+      requestAnimationFrame(step);
+    })`);
+    const fadeOps = vanish.seen.filter(Boolean).map((x) => x[1]);
+    check('„Für mich gelöscht“: Zeile verblasst sichtbar (Zwischenwerte) und ist danach weg',
+      vanish.seen[0]?.[0] === true && between(fadeOps, 0.05, 0.95) && vanish.seen.at(-1) === null && vanish.ms < 1200, `${vanish.ms} ms, ${brief(fadeOps)}`);
+    // „Für alle gelöscht“: Blase blendet aus, dann „gelöscht“ ein – dieselbe Zeile.
+    await page.eval(SETTLE);
+    await page.eval(`window.__neu2 = document.querySelector('.msg[data-id="NEU2"]')`);
+    const neu2 = state.long.find((m) => m.id === 'NEU2');
+    Object.assign(neu2, { deleted: true, text: null });
+    pushMessages(latest());
+    const swap = await page.eval(`new Promise((resolve) => {
+      const seen = [];
+      const t0 = performance.now();
+      const step = () => {
+        const el = document.querySelector('.msg[data-id="NEU2"]');
+        const body = el?.querySelector('.msg-body');
+        seen.push([!!el?.querySelector('.text.deleted'), body ? Number(getComputedStyle(body).opacity) : -1]);
+        if (performance.now() - t0 < 900) requestAnimationFrame(step);
+        else resolve({ seen, same: el === window.__neu2 });
+      };
+      requestAnimationFrame(step);
+    })`);
+    const firstDeleted = swap.seen.findIndex((x) => x[0]);
+    const outOps = swap.seen.slice(0, firstDeleted).map((x) => x[1]);
+    const inOps = swap.seen.slice(firstDeleted).map((x) => x[1]);
+    check('„Für alle gelöscht“: alte Blase blendet aus, dann „gelöscht“ ein – dieselbe Zeile',
+      swap.same && firstDeleted > 0 && between(outOps, 0.05, 0.95) && between(inOps, 0.05, 0.95) && inOps.at(-1) === 1, `aus ${brief(outOps)} · ein ${brief(inOps)}`);
     await frames(page, shots, 'neue-nachricht', `(() => { const m = { ...S.msgs.at(-1), kind: 0, image: null, voice: null, reply: null, id: 'BILD1', outgoing: false, sender: 'Lucas Brandt', senderKey: 'aa11', text: 'Super, bis gleich 👋', time: Date.now(), reactions: [], status: 3 }; S.msgs = [...S.msgs, m]; renderMessages(false, { animate: true }); })()`, RECT('#conversation'));
 
     // ------------------------------------------------------------ Fotos reservieren ihren Platz
