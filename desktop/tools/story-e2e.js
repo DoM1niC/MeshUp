@@ -574,6 +574,15 @@ async function main() {
     await page.eval("(() => { const s = document.querySelector('.trim-handle.start'); s.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', shiftKey: true, bubbles: true })); const e = document.querySelector('.trim-handle.end'); e.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })); })()");
     const trimText = await page.eval("document.querySelector('.trim-info').textContent");
     check('Editor: Anfang 0:05, Ende 0:11,5, Länge 0:06,5 (auf Zehntel)', /^0:05 – 0:11,5 · 0:06,5/.test(trimText), trimText);
+    // „Fertig“ oben rechts in der Kopfzeile, nicht in einer zweiten Zeile hinter der Vorschau.
+    const doneSpot = await page.eval(`(() => {
+      const head = document.querySelector('.send-dialog .sd-head').getBoundingClientRect();
+      const done = document.querySelector('.send-dialog .sd-done').getBoundingClientRect();
+      const view = document.querySelector('.trim-view').getBoundingClientRect();
+      return { inHead: done.top >= head.top && done.bottom <= head.bottom, right: done.right > head.right - 80, aboveView: done.bottom <= view.top + 1 };
+    })()`);
+    check('… „Fertig“ oben rechts in der Kopfzeile, über der Vorschau', doneSpot.inHead && doneSpot.right && doneSpot.aboveView, JSON.stringify(doneSpot));
+    await page.shot(shots, 'zuschneiden');
     await page.shot(shots, 'video-zuschneiden');
     await page.eval("document.querySelector('.send-dialog .sd-done').click()");
     check('… übernommen: Vorschaubild als bearbeitet markiert', await page.eval("!!document.querySelector('.send-dialog .sd-thumb.edited')"));
