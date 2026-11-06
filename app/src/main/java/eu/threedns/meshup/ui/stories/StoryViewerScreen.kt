@@ -67,7 +67,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
+import eu.threedns.meshup.ui.components.MeshDropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -619,7 +619,7 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
                 }
                 Box {
                     IconButton(onClick = { menu = true }) { ChromeIcon(Icons.Filled.MoreVert, stringResource(R.string.story_menu), chrome) }
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    MeshDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         // Speichern und als Foto bzw. Video weiterleiten: eigene immer, fremde nur, wenn der Verfasser es erlaubt.
                         if (Stories.canCopy(current, vm.myKey)) {
                             DropdownMenuItem(text = { Text(stringResource(R.string.story_save)) }, onClick = { save(current) })
