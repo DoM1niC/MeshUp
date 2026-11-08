@@ -2963,8 +2963,19 @@ function openStoryViewer(authorKey, storyId = null) {
     setPaused(true);
     try {
       const r = await api.rpc('storyViews', { story: s.id });
-      // Oben die Aufrufe und daneben die Likes, bei jedem, dem es gefällt, ein rotes Herz.
-      const label = h('div', { class: 'list-label sv-count' }, t('viewed_by', { count: r.views.length }), likeCount(r.views.filter((v) => v.liked).length));
+      // Oben die Aufrufe und daneben die Likes, bei jedem, dem es gefällt, ein rotes Herz; rechts oben in der Karte ✕ zum
+      // Schließen (die Kopfzeile bleibt stehen, nur die Liste darunter blättert).
+      const shut = () => {
+        setPaused(false);
+        show();
+      };
+      const label = h(
+        'div',
+        { class: 'list-label sv-count' },
+        t('viewed_by', { count: r.views.length }),
+        likeCount(r.views.filter((v) => v.liked).length),
+        h('button', { class: 'icon-btn sv-viewers-close', type: 'button', title: t('close'), 'aria-label': t('close'), onclick: shut }, icon('close')),
+      );
       const rows = r.views.map((v) => {
         const parts = [
           avatar(v.avatarId || null, 32, v.name, v.key),
@@ -2978,8 +2989,8 @@ function openStoryViewer(authorKey, storyId = null) {
           ? h('button', { class: 'info-row sv-viewer', title: t('status_open_chat'), onclick: (e) => openViewerChat(s, v, way, e.currentTarget) }, ...parts)
           : h('div', { class: 'info-row' }, ...parts);
       });
-      const box = h('div', { class: 'sv-viewers' }, label, rows);
-      foot.replaceChildren(box, h('button', { class: 'link-btn', onclick: () => { setPaused(false); show(); } }, t('close')));
+      const box = h('div', { class: 'sv-viewers' }, label, h('div', { class: 'sv-viewers-list' }, rows));
+      foot.replaceChildren(box);
     } catch (e) {
       toast(errorText(e));
     }

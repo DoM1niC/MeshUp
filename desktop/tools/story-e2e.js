@@ -361,6 +361,20 @@ async function main() {
     await page.eval(`${quote('r2')}.click()`);
     v = await waitFor('Betrachter offen', viewer);
     check('Fremde Antwort: öffnet meinen Status mit Aufrufen und Likes', v.who === 'Mein Status' && v.text === 'Sonntag am See 🌊' && /2 Aufrufe/.test(v.views || '') && /1/.test((v.views || '').replace('2 Aufrufe', '')), JSON.stringify(v));
+    // „Von … angesehen“: ✕ rechts oben in der Karte statt „Schließen“ darunter.
+    await page.eval("document.querySelector('.story-viewer .sv-views').click()");
+    const sheet = await waitFor('Betrachterliste', () => page.eval(`(() => {
+      const card = document.querySelector('.story-viewer .sv-viewers');
+      const x = card?.querySelector('.sv-count .sv-viewers-close');
+      if (!card || !x) return null;
+      const c = card.getBoundingClientRect();
+      const b = x.getBoundingClientRect();
+      return { right: c.right - b.right, top: b.top - c.top, label: x.getAttribute('aria-label'), rows: card.querySelectorAll('.info-row').length, linkBtn: !!document.querySelector('.story-viewer .sv-foot .link-btn') };
+    })()`), 5000).catch(() => null);
+    check('„Von 2 angesehen“: ✕ oben rechts in der Karte, kein „Schließen“ mehr darunter', !!sheet && sheet.right >= 0 && sheet.right <= 12 && sheet.top >= 0 && sheet.top <= 12 && sheet.label === 'Schließen' && sheet.rows === 2 && !sheet.linkBtn, JSON.stringify(sheet));
+    await page.shot(shots, 'gesehen-von');
+    await page.eval("document.querySelector('.story-viewer .sv-viewers-close').click()");
+    check('… ✕ schließt die Liste, der Status bleibt offen', await page.eval("!!document.querySelector('.story-viewer .sv-views') && !document.querySelector('.story-viewer .sv-viewers')"));
     await page.eval("document.querySelector('.sv-stage').dispatchEvent(new PointerEvent('pointerdown'))");
     await page.shot(shots, 'mein-status');
     await page.key('Escape');

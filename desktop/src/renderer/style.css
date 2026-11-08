@@ -8945,8 +8945,9 @@ button.sv-author[aria-busy='true'] {
 }
 
 .sv-viewers {
+  display: flex;
+  flex-direction: column;
   max-height: 260px;
-  overflow-y: auto;
   background: rgba(0, 0, 0, 0.6);
   border-radius: 12px;
   padding: 0 12px;
@@ -8955,9 +8956,30 @@ button.sv-author[aria-busy='true'] {
   text-shadow: none;
 }
 
+/* Kopf der Karte: „Von … angesehen“, Likes, rechts oben ✕ – bleibt stehen, nur die Liste darunter blättert. */
 .sv-viewers .list-label {
+  flex: none;
   color: #fff;
-  padding-left: 0;
+  padding: 6px 0 2px;
+  margin-right: -8px;
+}
+
+/* Wie zuvor die ganze Karte: Rand innen, damit die Zeilen beim Überfahren bis 4 px an den Rand reichen (margin -8px). */
+.sv-viewers-list {
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0 -12px;
+  padding: 0 12px 8px;
+}
+
+.sv-viewers .sv-viewers-close {
+  margin-left: auto;
+  color: #fff;
+}
+
+.sv-viewers .sv-viewers-close:hover,
+.sv-viewers .sv-viewers-close:focus-visible {
+  background: rgba(255, 255, 255, 0.14);
 }
 
 /* Betrachter anklickbar: zum Chat mit ihm (panels.js openViewerChat). */
