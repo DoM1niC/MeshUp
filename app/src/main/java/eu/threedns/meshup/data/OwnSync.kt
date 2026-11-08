@@ -83,6 +83,10 @@ class OwnSync(
     private val stickers: suspend (String, Payload.OwnStickers) -> Unit = { _, _ -> },
     /** Eigene Listen der Chatliste (data.ChatLists, Payload.OwnChatList). */
     private val chatList: suspend (Payload.OwnChatList) -> Unit = {},
+    /** MeshUp-Communitys: Stand einer Community von einem eigenen Gerät (data.MeshCommunities.onUpdate). */
+    private val community: suspend (Payload.CommunityUpdate) -> Unit = {},
+    /** Ein eigenes Gerät hat Gruppe [String] verlassen – war es die Ankündigungsgruppe einer Community, ist die hier auch weg. */
+    private val groupLeft: suspend (String) -> Unit = {},
 ) {
     private val messages = db.messages()
     private val conversations = db.conversations()
@@ -182,6 +186,8 @@ class OwnSync(
             is Payload.OwnBroadcast -> applyBroadcast(inner)
             // Eigene Listen der Chatliste – nur mit dem Konto, nie unter einem Pseudonym.
             is Payload.OwnChatList -> if (self == myKey) chatList(inner)
+            // MeshUp-Communitys – nur mit dem Konto.
+            is Payload.CommunityUpdate -> if (self == myKey) community(inner)
             else -> Unit
         }
     }
@@ -666,6 +672,7 @@ class OwnSync(
         db.groups().delete(conv.id, self)
         conversations.upsert(conv.copy(active = false, inviteSecret = null))
         repo.addSystemMessage(conv.id, Strings.get(R.string.data_sys_group_left_you))
+        if (self == myKey) groupLeft(conv.id)
     }
 
     /**

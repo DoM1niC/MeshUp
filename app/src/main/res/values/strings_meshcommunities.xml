@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- MeshUp-Communitys (docs/communities-meshup.md, data.MeshCommunities) -->
+    <string name="community_invitation">Join my MeshUp community “%1$s”:\n%2$s</string>
+
+    <!-- Hinweise im Verlauf (Format 2 des Gruppenstands, Communitys) -->
+    <string name="data_sys_group_description_you">You changed the group description</string>
+    <string name="data_sys_group_description_removed_you">You removed the group description</string>
+    <string name="data_sys_group_description">%1$s changed the group description</string>
+    <string name="data_sys_group_description_removed">%1$s removed the group description</string>
+    <string name="data_sys_group_announce_on_you">You changed this group so only admins can send messages</string>
+    <string name="data_sys_group_announce_off_you">You changed this group so all members can send messages</string>
+    <string name="data_sys_group_announce_on">%1$s changed this group so only admins can send messages</string>
+    <string name="data_sys_group_announce_off">%1$s changed this group so all members can send messages</string>
+    <string name="data_sys_community_created_you">You created the community “%1$s”</string>
+    <string name="data_sys_community_join_requested">Joining the community “%1$s” — waiting for an admin.</string>
+    <string name="data_sys_join_rejected_full">Request to join declined — this community is full.</string>
+    <string name="data_sys_join_rejected_community">Request to join declined — the admin couldn\'t confirm you\'re in the community.</string>
+    <string name="data_sys_member_joined_community">%1$s joined via the community</string>
+</resources>

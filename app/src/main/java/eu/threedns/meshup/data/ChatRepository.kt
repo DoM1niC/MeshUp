@@ -32,6 +32,7 @@ import eu.threedns.meshup.data.db.GroupMemberEntity
 import eu.threedns.meshup.data.db.GroupTrustEntity
 import eu.threedns.meshup.groups.GroupAuth
 import eu.threedns.meshup.groups.GroupTrust
+import eu.threedns.meshup.mesh.protocol.Codec
 import eu.threedns.meshup.mesh.protocol.GroupStateCodec
 import eu.threedns.meshup.data.db.MessageEntity
 import eu.threedns.meshup.data.db.MessageKind
@@ -144,6 +145,13 @@ class ChatRepository(
      * Aufbau dazu (AppContainer); ohne bleibt ein Netz-Chat stumm.
      */
     var networks: eu.threedns.meshup.networks.Networks? = null
+
+    /**
+     * MeshUp-Communitys (docs/communities-meshup.md): beigelegter Community-Stand für neue Mitglieder einer Gruppe der Community
+     * und Abgleich nach eigenen Admin-Aktionen (Admins der Ankündigungsgruppe = Admins der Community, Mitglieder neuer Gruppen in
+     * die Ankündigungsgruppe). Kommt nach dem Aufbau dazu (AppContainer).
+     */
+    var communities: MeshCommunities? = null
 
     // ---------------------------------------------------------------- Lesen
 
@@ -520,6 +528,8 @@ class ChatRepository(
         ConversationType.BROADCAST -> emptyList()
         // Netz-Chat: Die Teilnehmer (x:…) bekommen nie direkt etwas – alles geht als NetSend an die Bridge (networks.Networks).
         ConversationType.NETWORK -> emptyList()
+        // Eine MeshUp-Community ist kein Chat – geschrieben wird in ihrer Ankündigungsgruppe.
+        ConversationType.COMMUNITY -> emptyList()
         else -> if (conv.active) groups.members(conv.id).map { it.memberKey }.filter { !identities.isMine(it) } else emptyList()
     }
 
@@ -1584,6 +1594,7 @@ class ChatRepository(
         /** Im Thread mit dieser Wurzel (data.Threads). */
         thread: String? = null,
     ): String {
+        if (!mayPost(conv)) throw IllegalStateException(Strings.get(R.string.community_admins_only_notice))
         val now = System.currentTimeMillis()
         val recipients = recipientsOf(conv)
         val broadcast = conv.type == ConversationType.BROADCAST
@@ -1952,6 +1963,16 @@ class ChatRepository(
     fun mentionsMe(conv: ConversationEntity, mentions: List<Mention>): Boolean =
         Mentions.mentionsMe(mentions, selfOf(conv), myKey, identities.local::isOwnKey)
 
+    /**
+     * Darf man in [conv] schreiben? In einer MeshUp-Gruppe mit „nur Admins senden“ (Ankündigungsgruppe einer Community bzw.
+     * eingeschaltet) nur als Admin; sonst überall.
+     */
+    suspend fun mayPost(conv: ConversationEntity): Boolean =
+        conv.type != ConversationType.GROUP || !conv.announce || isAdmin(conv.id)
+
+    /** Wie [mayPost] für den Chat [conversationId] (Computer, Oberfläche); unbekannt = ja. */
+    suspend fun canPost(conversationId: String): Boolean = conversations.get(conversationId)?.let { mayPost(it) } ?: true
+
     private suspend fun sendMessage(
         conversationId: String,
         kind: Int,
@@ -1962,6 +1983,8 @@ class ChatRepository(
     ): String? {
         val conv = conversations.get(conversationId) ?: return null
         if (conv.type == ConversationType.GROUP && !conv.active) return null
+        // „Nur Admins senden“ (Format 2): Mitglieder ohne Admin-Rechte schreiben hier nicht – die anderen verwürfen es ohnehin.
+        if (!mayPost(conv)) return null
         if (conv.type == ConversationType.DIRECT && contacts.get(conv.peerKey!!)?.blocked == true) return null
         // Thread (data.Threads): Wurzel, Antwortziel und ob es nur der Rückfall für Geräte ohne Threads ist – nie an Status-Antworten.
         val thread = extras.thread.takeIf { extras.storyId == null }
@@ -3240,7 +3263,17 @@ class ChatRepository(
 
     fun groupBans(groupId: String): Flow<List<GroupBanEntity>> = groups.observeBans(groupId)
 
-    suspend fun createGroup(name: String, memberKeys: List<String>): String {
+    /**
+     * Neue Gruppe [name] mit [memberKeys]. MeshUp-Communitys: [communityId] = gehört gleich zu dieser Community (parentId, im
+     * signierten Stand), [announce] = nur Admins senden (Ankündigungsgruppe), [description] = Beschreibung.
+     */
+    suspend fun createGroup(
+        name: String,
+        memberKeys: List<String>,
+        communityId: String? = null,
+        announce: Boolean = false,
+        description: String? = null,
+    ): String {
         // Signierte Gruppe (groups.GroupAuth): Die ID bindet das Konto als Gründer – jeder Stand braucht dann die Signatur eines
         // Admins mit Ernennung bis zum Gründer.
         val nonce = Crypto.randomBytes(GroupStateCodec.NONCE_SIZE)
@@ -3263,6 +3296,9 @@ class ChatRepository(
                     lastActivity = now,
                     groupVersion = now,
                     inviteSecret = Crypto.randomBytes(16).toHex(),
+                    parentId = communityId,
+                    announce = announce,
+                    description = description?.trim()?.take(GroupStateCodec.MAX_DESCRIPTION)?.ifBlank { null },
                 ),
             )
             groups.upsertAll(members)
@@ -3272,6 +3308,45 @@ class ChatRepository(
         broadcastGroup(groupId, touch = true)
         applyDefaultTimer(groupId)
         return groupId
+    }
+
+    /** Beschreibung der Gruppe ändern (nur Admins, Format 2); leer = keine. */
+    suspend fun setGroupDescription(groupId: String, description: String) {
+        val conv = conversations.get(groupId)?.takeIf { it.type == ConversationType.GROUP && it.active } ?: return
+        val text = description.trim().take(GroupStateCodec.MAX_DESCRIPTION).ifBlank { null }
+        if (text == conv.description || !isAdmin(groupId)) return
+        val before = groupSyncState(groupId)
+        conversations.upsert(conv.copy(description = text, groupVersion = nextVersion(conv)))
+        addSystemMessage(groupId, Strings.get(if (text != null) R.string.data_sys_group_description_you else R.string.data_sys_group_description_removed_you))
+        broadcastGroup(groupId, before = before, touch = true)
+    }
+
+    /**
+     * „Nur Admins senden“ ein- bzw. ausschalten (nur Admins, Format 2). In der Ankündigungsgruppe einer Community bleibt es immer
+     * an ([MeshCommunities.isAnnouncement]).
+     */
+    suspend fun setAnnounce(groupId: String, announce: Boolean) {
+        val conv = conversations.get(groupId)?.takeIf { it.type == ConversationType.GROUP && it.active } ?: return
+        if (conv.announce == announce || !isAdmin(groupId)) return
+        if (!announce && communities?.isAnnouncement(groupId) == true) return
+        val before = groupSyncState(groupId)
+        conversations.upsert(conv.copy(announce = announce, groupVersion = nextVersion(conv)))
+        addSystemMessage(groupId, Strings.get(if (announce) R.string.data_sys_group_announce_on_you else R.string.data_sys_group_announce_off_you))
+        broadcastGroup(groupId, before = before, touch = true)
+    }
+
+    /**
+     * Community der Gruppe setzen bzw. lösen (null) – als Admin der Gruppe, nur signierte Gruppen (MeshCommunities.link/unlink).
+     * Liefert false, wenn es nicht geht.
+     */
+    suspend fun setGroupCommunity(groupId: String, communityId: String?): Boolean {
+        val conv = conversations.get(groupId)?.takeIf { it.type == ConversationType.GROUP && it.active && it.selfKey == null } ?: return false
+        if (!GroupStateCodec.isSignedId(groupId) || !isAdmin(groupId)) return false
+        if (conv.parentId == communityId) return true
+        val before = groupSyncState(groupId)
+        conversations.upsert(conv.copy(parentId = communityId, groupVersion = nextVersion(conv)))
+        broadcastGroup(groupId, before = before, touch = true)
+        return true
     }
 
     suspend fun renameGroup(groupId: String, name: String) {
@@ -3409,6 +3484,8 @@ class ChatRepository(
         conversations.upsert(conv.copy(active = false, inviteSecret = null))
         addSystemMessage(groupId, Strings.get(R.string.data_sys_group_left_you))
         outbox.announce(ids)
+        // Ankündigungsgruppe verlassen = Community verlassen (MeshCommunities): hier vergessen, wie auf den eigenen Geräten.
+        if (conv.selfKey == null) communities?.ownLeft(groupId)
     }
 
     /**
@@ -3418,6 +3495,8 @@ class ChatRepository(
      */
     private suspend fun handOverAdmin(conv: ConversationEntity, me: String): ConversationEntity? {
         if (!GroupStateCodec.isSignedId(conv.id)) return null
+        // Nur Admins senden (Ankündigungen): nie alle zu Admins – den Nachfolger bestimmt MeshCommunities.leave.
+        if (conv.announce) return null
         val members = groups.members(conv.id)
         val others = members.filter { it.memberKey != me }
         if (others.isEmpty() || others.any { it.admin } || members.none { it.memberKey == me && it.admin }) return null
@@ -3427,6 +3506,9 @@ class ChatRepository(
         broadcastGroup(conv.id, before = before, touch = true)
         return conversations.get(conv.id)
     }
+
+    /** Gruppen, in denen man selbst (Hauptidentität) Admin ist – nach Namen. */
+    suspend fun adminGroupList(): List<ConversationEntity> = conversations.adminGroups(myKey)
 
     suspend fun isAdmin(groupId: String): Boolean {
         val conv = conversations.get(groupId) ?: return false
@@ -3535,6 +3617,8 @@ class ChatRepository(
         val avatarBytes = media.read(conv.avatarPath)
         val bannerBytes = media.read(conv.bannerPath)
         val sender = senderOf(conv) ?: return
+        // MeshUp-Communitys: Neue Mitglieder bekommen den Stand der Community beigelegt (so kennen sie sie gleich).
+        val community = if (imagesFor.isNotEmpty() && conv.parentId != null && conv.selfKey == null) communities?.attachmentFor(conv) else null
         val all = mutableListOf<String>()
         (members.map { it.memberKey } + extraRecipients).distinct().filter { !identities.isMine(it) }.forEach { r ->
             val member = members.firstOrNull { it.memberKey == r }
@@ -3542,6 +3626,7 @@ class ChatRepository(
             var update = base
             if (r in adminKeys) conv.inviteSecret?.let { update = update.copy(invite = it.hexToBytes()) }
             if (imagesChanged || r in imagesFor) update = update.copy(avatar = avatarBytes, banner = bannerBytes)
+            if (community != null && r in imagesFor) update = update.copy(community = community)
             all += outbox.sealWithProfile(r, update, sender = sender).all
         }
         // Die eigenen anderen Geräte sind als dasselbe Konto (bzw. Pseudonym) Mitglied – sie bekommen den Stand wie ein
@@ -3556,6 +3641,9 @@ class ChatRepository(
             pseudonyms?.mirror(p, groupId, own)
         }
         outbox.announce(all)
+        // Eigene Admin-Aktion in einer Gruppe einer Community: Community-Stand nachziehen (MeshCommunities.groupChanged).
+        if (touch && conv.parentId != null && p == null) runCatching { communities?.groupChanged(groupId) }
+            .onFailure { android.util.Log.w("ChatRepository", "Community zu Gruppe ${groupId.take(8)} nicht nachgezogen", it) }
     }
 
     /**
@@ -3578,6 +3666,10 @@ class ChatRepository(
         avatarHash = conv.avatarHash?.hexToBytes(),
         bannerHash = conv.bannerHash?.hexToBytes(),
         pinAdminsOnly = conv.pinAdminsOnly,
+        // Format 2: immer mit „nur Admins senden“ (so erkennen Empfänger eine neue Version); Community nur bei signierten Gruppen.
+        description = conv.description,
+        announce = conv.announce,
+        communityId = conv.parentId?.takeIf { GroupStateCodec.isSignedId(conv.id) },
     )
 
     /** Vertrauensdaten der Gruppe [groupId] (groups.GroupTrust); null = keine gespeichert. */
@@ -3620,7 +3712,9 @@ class ChatRepository(
             android.util.Log.w("ChatRepository", "Gruppe ${conv.id.take(8)}: ${signed.unchained.size} Admins ohne Ernennung bis zum Gründer")
         }
         val admins = u.admins.map { it.toHex() }.toSet()
-        saveGroupTrust(conv.id, trust.copy(certs = signed.certs, lists = signed.lists, lastBy = self).pruned(admins))
+        // Gruppe einer Community: der eigene Stand ist auch der Nachweis für Beitrittsanfragen über die Community.
+        val state = if (u.communityId != null) Codec.encodePayload(eu.threedns.meshup.groups.CommunityRules.proofOf(signed.update)) else trust.state
+        saveGroupTrust(conv.id, trust.copy(certs = signed.certs, lists = signed.lists, lastBy = self, state = state).pruned(admins))
         return signed.update
     }
 
@@ -3659,6 +3753,9 @@ class ChatRepository(
             invite = conv.inviteSecret,
             members = groups.members(groupId).associate { it.memberKey to GroupSync.Member(it.name, it.admin, it.anonymous) },
             bans = groups.bans(groupId).associate { it.memberKey to it.name },
+            description = conv.description,
+            announce = conv.announce,
+            communityId = conv.parentId,
         )
     }
 

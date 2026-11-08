@@ -26,6 +26,7 @@ import eu.threedns.meshup.devices.DeviceEnvelopes
 import eu.threedns.meshup.devices.DeviceLists
 import eu.threedns.meshup.devices.GroupSync
 import eu.threedns.meshup.files.FileTransfers
+import eu.threedns.meshup.groups.CommunityRules
 import eu.threedns.meshup.groups.GroupStateRules
 import eu.threedns.meshup.groups.GroupTrust
 import eu.threedns.meshup.delivery.DeliveryPath
@@ -36,6 +37,8 @@ import eu.threedns.meshup.mesh.MeshCallbacks
 import eu.threedns.meshup.mesh.TransportKind
 import eu.threedns.meshup.mesh.protocol.AboutSignal
 import eu.threedns.meshup.mesh.protocol.Codec
+import eu.threedns.meshup.mesh.protocol.CommunityCodec
+import eu.threedns.meshup.mesh.protocol.GroupStateCodec
 import eu.threedns.meshup.mesh.protocol.Hello
 import eu.threedns.meshup.mesh.protocol.LinkPreviewInfo
 import eu.threedns.meshup.mesh.protocol.LinkProfile
@@ -92,6 +95,9 @@ class IncomingHandler(
     /** Eigene Listen der Chatliste (Payload.OwnChatList); kommen nach dem Aufbau dazu (AppContainer). */
     var chatLists: ChatLists? = null
 
+    /** MeshUp-Communitys (Payload.CommunityUpdate, Beitritt über die Community); kommen nach dem Aufbau dazu (AppContainer). */
+    var communities: MeshCommunities? = null
+
     /**
      * Postfach (mesh.Mailbox): Quittungen, die ein Empfänger im Zustellweg mitschickt, weil er unsere Umschläge aus dem Postfach
      * eines Mesh-Nodes abgeholt hat – an die Engine (MeshEngine.confirmAcks). Setzt der AppContainer.
@@ -118,6 +124,8 @@ class IncomingHandler(
         netStory = { stories.receiveNetFromOwn(it) },
         stickers = { from, p -> stickerSync?.apply(from, p) },
         chatList = { chatLists?.apply(it) },
+        community = { communities?.onUpdate(myKey, it, own = true) },
+        groupLeft = { communities?.ownLeft(it) },
     )
 
     /** Zustellweg an Absender, wenn ihr Umschlag weitergereicht ankam (Nachrichteninfo). */
@@ -518,6 +526,8 @@ class IncomingHandler(
             is Payload.LastSeen -> if (!pseudonym) onLastSeenNote(senderKey, content)
             is Payload.GroupUpdate -> onGroupUpdate(senderKey, content, recipientKey)
             is Payload.GroupLeave -> onGroupLeave(senderKey, content, recipientKey)
+            // MeshUp-Communitys: nur mit der Hauptidentität (anonym gibt es keine Community).
+            is Payload.CommunityUpdate -> if (!pseudonym) communities?.onUpdate(senderKey, content)
             is Payload.Delete -> onDelete(senderKey, content)
             is Payload.Edit -> onEdit(senderKey, content)
             is Payload.AddLinkPreview -> onAddLinkPreview(senderKey, content)
@@ -709,13 +719,17 @@ class IncomingHandler(
         // schreibt sofort, man ist selbst gerade erst dazugekommen), wartet die Nachricht ohne Benachrichtigung darauf.
         val group = m.groupId?.let { conversations.get(it) }
         if (m.groupId != null) {
+            val sender = group?.let { g -> groups.members(g.id).firstOrNull { it.memberKey == senderKey } }
             val action = GroupArrival.decide(
                 known = group != null,
                 ours = group != null && group.type == ConversationType.GROUP && repo.selfOf(group) == self,
                 banned = group != null && groups.bans(group.id).any { it.memberKey == senderKey },
-                member = group != null && groups.members(group.id).any { it.memberKey == senderKey },
+                member = sender != null,
                 version = group?.groupVersion ?: 0L,
                 main = self == myKey,
+                // MeshUp-Communitys: In Gruppen mit „nur Admins senden“ gelten Nachrichten nur von Admins (Reaktionen, Stimmen weiter).
+                announce = group?.type == ConversationType.GROUP && group.announce,
+                admin = sender?.admin == true,
             )
             when (action) {
                 GroupArrival.Action.STORE -> Unit
@@ -1341,6 +1355,10 @@ class IncomingHandler(
             bannerHash = bannerHash,
             // Ältere Admins kennen die Einstellung nicht (null): dann bleibt sie, wie sie ist.
             pinAdminsOnly = u.pinAdminsOnly ?: existing?.pinAdminsOnly ?: false,
+            // Format 2 (MeshUp-Communitys): nur von neuen Versionen (announce gesetzt) – sonst bleibt alles, wie es ist.
+            description = if (u.announce != null) u.description?.trim()?.take(GroupStateCodec.MAX_DESCRIPTION)?.ifBlank { null } else existing?.description,
+            announce = u.announce ?: existing?.announce ?: false,
+            parentId = if (u.announce != null) communityOf(u) else existing?.parentId,
         )
         conversations.upsert(conv)
         groups.deleteAll(u.groupId)
@@ -1363,6 +1381,10 @@ class IncomingHandler(
         // die noch unterwegs ist, überholt es dann nicht.
         if (clockKeeper != null) {
             repo.groupSyncState(u.groupId)?.let { after -> clockKeeper.raiseItemClocks(u.groupId, GroupSync.changedItems(stateBefore, after), u.version) }
+        }
+        // MeshUp-Communitys: Nachweis merken, beigelegten Community-Stand übernehmen, ggf. der Ankündigungsgruppe beitreten.
+        if (!own && conv.parentId != null && iAmMember) {
+            runCatching { communities?.afterGroupState(senderKey, u, self) }.onFailure { Log.w(TAG, "Community zu Gruppe ${u.groupId.take(8)} nicht übernommen", it) }
         }
 
         val by = memberLabel(senderKey, newMembers, anonymous)
@@ -1402,6 +1424,13 @@ class IncomingHandler(
         if (existing.pinAdminsOnly != conv.pinAdminsOnly) {
             repo.addSystemMessage(u.groupId, Pins.policyText(by, conv.pinAdminsOnly), senderKey)
         }
+        if (existing.description != conv.description) {
+            val text = if (conv.description != null) R.string.data_sys_group_description else R.string.data_sys_group_description_removed
+            repo.addSystemMessage(u.groupId, Strings.get(text, by), senderKey)
+        }
+        if (existing.announce != conv.announce) {
+            repo.addSystemMessage(u.groupId, Strings.get(if (conv.announce) R.string.data_sys_group_announce_on else R.string.data_sys_group_announce_off, by), senderKey)
+        }
         val added = newMembers.keys - oldKeys
         val removed = oldKeys - newMembers.keys
         if (added.isNotEmpty()) {
@@ -1419,6 +1448,10 @@ class IncomingHandler(
         // Nachrichten neuer Mitglieder, die vor diesem Stand ankamen: jetzt hinter „… hat … hinzugefügt“.
         notifyAdopted(u.groupId, self)
     }
+
+    /** Community laut Stand [u] (Format 2): nur in Gruppen mit signierter ID – dort hat GroupAuth die zweite Signatur geprüft. */
+    private fun communityOf(u: Payload.GroupUpdate): String? =
+        u.communityId?.takeIf { GroupStateCodec.isSignedId(u.groupId) && CommunityCodec.isValidId(it) && it != u.groupId }
 
     /**
      * Widersprüchlicher Gruppenstand (groups.GroupStateRules): [senderKey] ist laut eigenem Stand kein Admin, laut seinem schon,
@@ -1467,6 +1500,12 @@ class IncomingHandler(
             repo.addSystemMessage(groupId, Strings.get(if (conv.avatarHash != null) R.string.data_sys_group_icon_changed_you else R.string.data_sys_group_icon_removed_you))
         }
         if (existing.pinAdminsOnly != conv.pinAdminsOnly) repo.addSystemMessage(groupId, Pins.policyText(null, conv.pinAdminsOnly))
+        if (existing.description != conv.description) {
+            repo.addSystemMessage(groupId, Strings.get(if (conv.description != null) R.string.data_sys_group_description_you else R.string.data_sys_group_description_removed_you))
+        }
+        if (existing.announce != conv.announce) {
+            repo.addSystemMessage(groupId, Strings.get(if (conv.announce) R.string.data_sys_group_announce_on_you else R.string.data_sys_group_announce_off_you))
+        }
         val oldKeys = oldMembers.map { it.memberKey }.toSet()
         val added = newMembers.keys - oldKeys
         val removed = oldKeys - newMembers.keys
@@ -1500,13 +1539,15 @@ class IncomingHandler(
 
     private suspend fun onGroupLeave(senderKey: String, l: Payload.GroupLeave, self: String) {
         if (!GroupInvite.isValidGroupId(l.groupId)) return
-        groupFor(l.groupId, self) ?: return
+        val conv = groupFor(l.groupId, self) ?: return
         val members = groups.members(l.groupId)
         val leaving = members.firstOrNull { it.memberKey == senderKey } ?: return
         groups.delete(l.groupId, senderKey)
         val rest = members.filter { it.memberKey != senderKey }
-        // Ohne Admin wird die Gruppe sonst unveränderlich: dann sind alle Admin.
-        if (rest.isNotEmpty() && rest.none { it.admin }) groups.upsertAll(rest.map { it.copy(admin = true) })
+        // Ohne Admin wird die Gruppe sonst unveränderlich: dann sind alle Admin – nur nicht, wo nur Admins senden (Ankündigungen):
+        // Dort dürften sonst alle schreiben; der letzte Admin ernennt vor dem Gehen selbst einen Nachfolger (MeshCommunities.leave).
+        if (rest.isNotEmpty() && rest.none { it.admin } && !conv.announce) groups.upsertAll(rest.map { it.copy(admin = true) })
+        if (leaving.admin && self == myKey) communities?.memberLeft(l.groupId, senderKey)
         val name = if (leaving.anonymous) anonymousLabel(leaving.name) else repo.displayName(senderKey)
         repo.addSystemMessage(l.groupId, Strings.get(R.string.data_sys_member_left, name), senderKey)
     }
@@ -1569,11 +1610,21 @@ class IncomingHandler(
             Log.i(TAG, "Beitrittsanfrage von ${senderKey.take(8)} für ${conv.id.take(8)} hat ein anderes eigenes Gerät schon entschieden")
             return
         }
-        val secret = conv.inviteSecret?.hexToBytes() ?: return
-        if (!Crypto.constantTimeEquals(secret, r.secret)) {
-            Log.i(TAG, "Beitrittsanfrage mit ungültigem Link für ${conv.id}")
-            reject(conv, senderKey, Payload.JoinRejected.INVALID_LINK)
-            return
+        if (r.secret.isEmpty() && r.community != null && self == myKey) {
+            // MeshUp-Communitys: ohne Link, mit Nachweis der Mitgliedschaft in einer anderen Gruppe der Community.
+            val check = communities?.checkJoin(conv, senderKey, r) ?: return
+            if (check is CommunityRules.Join.Reject) {
+                Log.i(TAG, "Beitrittsanfrage über die Community für ${conv.id.take(8)} von ${senderKey.take(8)} abgelehnt: ${check.why}")
+                if (!check.silent && !isMember) reject(conv, senderKey, check.reason)
+                if (!isMember) return
+            }
+        } else {
+            val secret = conv.inviteSecret?.hexToBytes() ?: return
+            if (!Crypto.constantTimeEquals(secret, r.secret)) {
+                Log.i(TAG, "Beitrittsanfrage mit ungültigem Link für ${conv.id}")
+                reject(conv, senderKey, Payload.JoinRejected.INVALID_LINK)
+                return
+            }
         }
         if (groups.bans(conv.id).any { it.memberKey == senderKey }) {
             Log.i(TAG, "Gesperrter Schlüssel ${senderKey.take(8)} wollte ${conv.id} beitreten")
@@ -1587,12 +1638,19 @@ class IncomingHandler(
             repo.sendGroupStateTo(conv.id, senderKey)
             return
         }
+        // Ankündigungsgruppe einer Community: höchstens CommunityRules.MAX_MEMBERS (Fan-out je Ankündigung).
+        if (communities?.announcementFull(conv.id) == true) {
+            Log.i(TAG, "Beitrittsanfrage von ${senderKey.take(8)}: Ankündigungsgruppe ${conv.id.take(8)} ist voll")
+            reject(conv, senderKey, Payload.JoinRejected.FULL)
+            return
+        }
         val name = r.name.trim().take(ChatRepository.MAX_NAME).ifBlank { Strings.get(R.string.data_anonymous) }
         val before = repo.groupSyncState(conv.id)
         groups.upsertAll(listOf(GroupMemberEntity(conv.id, senderKey, name, admin = false, anonymous = r.anonymous)))
         conversations.upsert(conv.copy(groupVersion = maxOf(System.currentTimeMillis(), conv.groupVersion + 1)))
         val label = if (r.anonymous) anonymousLabel(name) else contacts.get(senderKey)?.displayName() ?: name
-        repo.addSystemMessage(conv.id, Strings.get(R.string.data_sys_member_joined_link, label), senderKey)
+        val via = if (r.secret.isEmpty() && r.community != null) R.string.data_sys_member_joined_community else R.string.data_sys_member_joined_link
+        repo.addSystemMessage(conv.id, Strings.get(via, label), senderKey)
         // Mehrgeräte: Was der Umschlag über den Anfragenden verriet, gleich merken – ein Zweitgerät erreicht neuere Versionen
         // dann direkt statt über das Hauptgerät.
         if (!r.anonymous && self == myKey) {
@@ -1634,12 +1692,17 @@ class IncomingHandler(
         if (existing != null && (existing.type != ConversationType.GROUP || existing.selfKey != null)) return
         val admins = u.admins.filter { it.size == 32 }.map { it.toHex() }.toSet()
         val anonymousKeys = u.anonymous.filter { it.size == 32 }.map { it.toHex() }.toSet()
+        val format2 = u.announce != null
         val remote = GroupSync.State(
             name = u.name.take(ChatRepository.MAX_NAME),
             avatarHash = u.avatarHash?.toHex(),
             bannerHash = u.bannerHash?.toHex(),
             pinAdminsOnly = u.pinAdminsOnly,
             invite = u.invite?.takeIf { it.size == 16 }?.toHex(),
+            // Format 2; von einer älteren eigenen Version (announce null) bleibt es hier, wie es ist.
+            description = if (format2) u.description?.take(GroupStateCodec.MAX_DESCRIPTION) else existing?.description,
+            announce = u.announce ?: existing?.announce,
+            communityId = if (format2) communityOf(u) else existing?.parentId,
             members = u.members.filter { it.key.size == 32 }.associate {
                 val key = it.key.toHex()
                 key to GroupSync.Member(it.name.take(ChatRepository.MAX_NAME), key in admins, key in anonymousKeys)
@@ -1668,6 +1731,9 @@ class IncomingHandler(
             bannerPath = bannerPath,
             bannerHash = bannerHash,
             pinAdminsOnly = m.pinAdminsOnly ?: existing?.pinAdminsOnly ?: false,
+            description = m.description?.ifBlank { null },
+            announce = m.announce ?: existing?.announce ?: false,
+            parentId = m.communityId,
         )
         conversations.upsert(conv)
         groups.deleteAll(u.groupId)
@@ -1714,6 +1780,8 @@ class IncomingHandler(
         val text = Strings.get(
             when (r.reason) {
                 Payload.JoinRejected.BANNED -> R.string.data_sys_join_rejected_banned
+                Payload.JoinRejected.FULL -> R.string.data_sys_join_rejected_full
+                Payload.JoinRejected.NOT_IN_COMMUNITY -> R.string.data_sys_join_rejected_community
                 else -> R.string.data_sys_join_rejected_invalid_link
             },
         )

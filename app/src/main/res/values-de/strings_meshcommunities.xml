@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- MeshUp-Communitys (docs/communities-meshup.md, data.MeshCommunities) -->
+    <string name="community_invitation">Tritt meiner MeshUp-Community „%1$s“ bei:\n%2$s</string>
+
+    <!-- Hinweise im Verlauf (Format 2 des Gruppenstands, Communitys) -->
+    <string name="data_sys_group_description_you">Du hast die Gruppenbeschreibung geändert</string>
+    <string name="data_sys_group_description_removed_you">Du hast die Gruppenbeschreibung entfernt</string>
+    <string name="data_sys_group_description">%1$s hat die Gruppenbeschreibung geändert</string>
+    <string name="data_sys_group_description_removed">%1$s hat die Gruppenbeschreibung entfernt</string>
+    <string name="data_sys_group_announce_on_you">Du hast eingestellt, dass nur Admins Nachrichten senden können</string>
+    <string name="data_sys_group_announce_off_you">Du hast eingestellt, dass alle Mitglieder Nachrichten senden können</string>
+    <string name="data_sys_group_announce_on">%1$s hat eingestellt, dass nur Admins Nachrichten senden können</string>
+    <string name="data_sys_group_announce_off">%1$s hat eingestellt, dass alle Mitglieder Nachrichten senden können</string>
+    <string name="data_sys_community_created_you">Du hast die Community „%1$s“ erstellt</string>
+    <string name="data_sys_community_join_requested">Beitritt zur Community „%1$s“ – wartet auf einen Admin.</string>
+    <string name="data_sys_join_rejected_full">Beitritt abgelehnt — diese Community ist voll.</string>
+    <string name="data_sys_join_rejected_community">Beitritt abgelehnt — der Admin konnte nicht bestätigen, dass du in der Community bist.</string>
+    <string name="data_sys_member_joined_community">%1$s ist über die Community beigetreten</string>
+</resources>

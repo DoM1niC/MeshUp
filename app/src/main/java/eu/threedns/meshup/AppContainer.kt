@@ -277,6 +277,12 @@ class AppContainer(val app: Application) {
     /** Eigene Listen der Chatliste (data.ChatLists) – auf allen eigenen Handys und am Computer gleich. */
     val chatLists = eu.threedns.meshup.data.ChatLists(db, outbox, deviceLists).also { incoming.chatLists = it }
 
+    /** MeshUp-Communitys ohne Server (docs/communities-meshup.md) – Ankündigungsgruppe, Gruppen, Einladen, Mehrgeräte. */
+    val meshCommunities = eu.threedns.meshup.data.MeshCommunities(db, repository, outbox, media, settings).also {
+        incoming.communities = it
+        repository.communities = it
+    }
+
     /**
      * Netze über eine Bridge (Plan „MeshUp-Bridges“): Kopplung, Logins, Netz-Chats. Unauffällig – ohne gekoppelte Bridge
      * zeigt die App davon nichts.
