@@ -65,8 +65,9 @@ einem Tablet oder am Computer zeigen. Verlassen der Seite bricht den Vorgang ab
 ## Netz-Chats
 
 - **Chatliste:** gemischt mit den MeshUp-Chats, mit Plakette; Filter je Netz. Status-Sammelchat und
-  Communities stehen nicht in der Liste (die Status stehen im Tab „Aktuelles“, siehe [Status](#status); Communities
-  kommen später).
+  Communities stehen nicht in der Liste (die Status stehen im Tab „Aktuelles“, siehe [Status](#status)). WhatsApp-Communities
+  verwalten (anlegen, Gruppen hinzufügen und lösen, „nur Admins senden“, Gruppeninfo, Admins): Bridge-Link 1.23
+  `community.v1`, Vertrag in [communities.md](communities.md).
 - **Senden:** Text, Antworten, Reaktionen, Bearbeiten und Löschen gehen als `NetSend` an die Bridge
   (`inner` = der gewohnte Payload). Zeitfenster für Bearbeiten und Löschen kommen aus den Fähigkeiten
   des Chats (`NetChat.caps`, bei WhatsApp 15 Minuten bzw. 48 Stunden; fehlen sie im Raumzustand, fragt die
@@ -573,6 +574,7 @@ dauert, antwortet mit `pending`. Mit älterem Handy ist die Leiste gesperrt. Pr�
 
 ## Was noch fehlt
 
-Kontakte zusammenführen, Optionen der Bridge und QR-Login am Computer (P8); bei Communitys Beitreten über die Bridge,
-Community löschen bzw. verlassen, Einladungslinks und Beitrittsanfragen (nicht Teil von `community.v1`). Nicht möglich: eigenen Live-Standort senden, laufende Positionen eines Live-Standorts empfangen
+Kontakte zusammenführen, Optionen der Bridge und QR-Login am Computer (P8); bei Communitys Beitreten über die Bridge
+(whatsmeow kann einer Gruppe einer WhatsApp-Community nur per Einladungslink beitreten), Community löschen bzw. verlassen,
+Einladungslinks und Beitrittsanfragen (nicht Teil von `community.v1`, siehe [communities.md](communities.md)). Nicht möglich: eigenen Live-Standort senden, laufende Positionen eines Live-Standorts empfangen
 (WhatsApp schickt sie nicht an verknüpfte Geräte), Umfragen mit Laufzeit.

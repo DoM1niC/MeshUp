@@ -319,7 +319,7 @@ test('Zwei Bridges: nach chatId bzw. parent an die zuständige, Chat-IDs in grou
 });
 
 /** Vektoren der Bridge (Bridge-Link 1.23, test/vectors/bridge-link.json): genau das, was sie schickt bzw. erwartet. */
-const BRIDGE = require('./vectors/bridge-link.json').filter((v) => v.name.includes('community') || v.name.includes('group-'));
+const BRIDGE = require('./vectors/bridge-link.json').filter((v) => /community|group-|member-(promote|demote)/.test(v.name));
 
 test('Vektoren der Bridge: net.chat mit den Feldern von community.v1 kommt 1:1 als NetChat an', () => {
   const chats = BRIDGE.filter((v) => v.type === 'net.chat');
