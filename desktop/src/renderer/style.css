@@ -13870,3 +13870,190 @@ label.set-row {
 .toast .toast-action:hover {
   background: rgba(255, 255, 255, 0.1);
 }
+
+/* ------------------------------------------------------------ Eigene Listen der Chatliste (Stufe 45, chatlists.js) */
+
+/* Chip einer Liste wie die übrigen, dezent in ihrer Farbe: Punkt davor (ohne Emoji), gewählt eine Fläche darin. */
+.list-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--list-color, var(--accent));
+}
+
+.list-dot.big {
+  width: 22px;
+  height: 22px;
+}
+
+.filters button.chip.list-chip:has(.list-dot) {
+  padding-left: 12px;
+}
+
+.filters button.chip.list-chip.on {
+  background: color-mix(in srgb, var(--list-color) 28%, var(--nav-pill));
+}
+
+.filters button.chip.list-chip.on .chip-icon {
+  color: color-mix(in srgb, var(--list-color) 65%, var(--on-nav-pill));
+}
+
+/* „+“ am Ende: „Neue Liste“ (gesperrt, solange das Handy keine Listen kennt). */
+.filters button.chip.chip-add {
+  padding: 0 10px;
+}
+
+.filters button.chip.chip-add .chip-icon {
+  width: 20px;
+  height: 20px;
+}
+
+.filters button.chip.chip-add:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* Seite „Neue Liste erstellen“ bzw. „Liste bearbeiten“ (Gruppenstil der Einstellungen). */
+.settings-list .set-row.list-name-row {
+  gap: 6px;
+  padding: 8px;
+}
+
+.list-name-input {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 15.5px;
+}
+
+.list-name-input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+  border-color: transparent;
+}
+
+.list-emoji-char {
+  font-size: 22px;
+  line-height: 1;
+}
+
+.icon-btn.list-emoji-clear .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.list-color-btn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+}
+
+.list-color-btn:hover {
+  background: var(--hover);
+}
+
+.settings-list .set-row.list-swatches {
+  flex-wrap: wrap;
+  gap: 10px;
+  min-height: 0;
+  padding: 12px 16px;
+}
+
+.list-swatch {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--list-color);
+  color: #fff;
+}
+
+.list-swatch.on {
+  box-shadow:
+    0 0 0 2px var(--group-bg),
+    0 0 0 4px var(--text);
+}
+
+.list-swatch .icon {
+  width: 18px;
+  height: 18px;
+}
+
+.settings-list .set-row.list-sugg .list-dot {
+  width: 14px;
+  height: 14px;
+  margin: 0 5px;
+}
+
+.settings-list .set-row.list-add-chats,
+.settings-list .set-row.list-add-chats .set-icon {
+  color: var(--accent);
+}
+
+.settings-list .set-row.list-member {
+  gap: 14px;
+  padding: 8px 6px 8px 16px;
+}
+
+.settings-list .set-row.list-member .set-sub {
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.list-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding: 16px 0 4px;
+}
+
+.list-actions .pill.list-save {
+  padding: 10px 22px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 14.5px;
+}
+
+.list-actions .pill.list-save:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* Leere Liste: Hinweis und „Personen oder Gruppen hinzufügen“. */
+.empty-list.list-empty {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+}
+
+/* „Zu Liste hinzufügen“: Kästchen, Farbpunkt bzw. Emoji, Name. */
+.menu.add-to-list-menu {
+  min-width: 220px;
+  max-width: min(320px, calc(100vw - 16px));
+}
+
+.menu.add-to-list-menu button[aria-checked="true"] .icon {
+  color: var(--accent);
+}
+
+.menu.add-to-list-menu .list-dot {
+  width: 10px;
+  height: 10px;
+  margin: 0 -4px 0 -2px;
+}
+
+.menu.add-to-list-menu .menu-note {
+  padding: 10px 20px;
+  color: var(--text-2);
+  font-size: 13.5px;
+}

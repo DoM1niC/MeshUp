@@ -23,7 +23,8 @@
  * Kontaktanfragen aus der Gruppe heraus (request an den Mitgliedern, „contactRequest“); mit --strangers ist Jana Weber in
  * „Schweden 2026“, aber kein Kontakt – Tom erwähnt sie, sie schreibt selbst. Mit --api 35 Sticker; mit --stickers schickt
  * Lucas Sticker (Foto, großes animiertes, das erst aufs Handy muss, Lottie), dazu Favoriten, „Zuletzt benutzt“ und das Paket
- * „Tiere“. Beantwortet werden die Anfragen auf jeder Stufe.
+ * „Tiere“. Mit --api 45 eigene Listen der Chatliste (chatLists, chatListSet, chatListDelete, chatListAdd, Ereignis „chatLists“);
+ * mit --lists gibt es „👪 Familie“ (Mama, Schweden 2026) und „Arbeit“. Beantwortet werden die Anfragen auf jeder Stufe.
  *
  * Mit --videos hat der Chat „Mama“ Videos (mit ffmpeg erzeugt, H.264 + AAC, in desktop/build-test/
  * phone-sim): ein kurzes, ein hohes, ein GIF-artiges ohne Ton, ein langes, das langsam kommt, und
@@ -935,6 +936,27 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
     return id;
   };
   const storiesChanged = () => emit?.({ ...storiesJson(), t: 'event', e: 'stories' });
+  // Eigene Listen der Chatliste (Stufe 45) wie DesktopChatLists.kt: Listen in der Reihenfolge der Chips, an den Chats lists.
+  const chatLists = [];
+  const LIST_COLORS = ['green', 'teal', 'blue', 'indigo', 'purple', 'pink', 'red', 'orange', 'amber', 'brown'];
+  const listsJson = () =>
+    chatLists.map((l) => ({ id: l.id, name: l.name, emoji: l.emoji, color: l.color, chats: chats.filter((c) => (c.lists || []).includes(l.id)).map((c) => c.id).sort() }));
+  const setInList = (c, id, on) => {
+    const ids = new Set(c.lists || []);
+    if (on) ids.add(id);
+    else ids.delete(id);
+    if (ids.size) c.lists = [...ids].sort();
+    else delete c.lists;
+  };
+  const listsChanged = () => {
+    emit?.({ t: 'event', e: 'chatLists', lists: listsJson() });
+    emit?.({ t: 'event', e: 'chats', chats });
+  };
+  const listOf = (id) => {
+    const l = chatLists.find((x) => x.id === id);
+    if (!l) throw coded('Diese Liste gibt es nicht mehr', 'LIST_NOT_FOUND');
+    return l;
+  };
   /** Eigener Status wie storyJson in DesktopApi.kt. */
   const ownStory = (kind, o) => {
     const created = Date.now();
@@ -1649,6 +1671,33 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
           ],
         };
       }
+      case 'chatLists':
+        return { lists: listsJson() };
+      case 'chatListSet': {
+        const name = String(req.name ?? '').trim().slice(0, 40);
+        if (!name) throw coded('Der Name darf nicht leer sein', 'NAME_EMPTY');
+        const l = req.id ? listOf(req.id) : { id: crypto.randomUUID() };
+        if (!req.id) chatLists.push(l);
+        Object.assign(l, { name, emoji: req.emoji || null, color: LIST_COLORS.includes(req.color) ? req.color : l.color || 'green' });
+        if (Array.isArray(req.chats)) for (const c of chats) setInList(c, l.id, req.chats.includes(c.id));
+        listsChanged();
+        return { id: l.id };
+      }
+      case 'chatListDelete': {
+        const l = listOf(req.id);
+        chatLists.splice(chatLists.indexOf(l), 1);
+        for (const c of chats) setInList(c, l.id, false);
+        listsChanged();
+        return {};
+      }
+      case 'chatListAdd': {
+        const l = listOf(req.id);
+        const c = chats.find((x) => x.id === req.chat);
+        if (!c) throw coded('Chat nicht gefunden', 'CHAT_NOT_FOUND');
+        setInList(c, l.id, req.on !== false);
+        listsChanged();
+        return {};
+      }
       case 'broadcast': {
         // Broadcast-Listen: anlegen, umbenennen, Empfänger ändern, löschen (vereinfacht).
         const list = chats.find((c) => c.id === (req.chat || 'bl11'));
@@ -1669,6 +1718,13 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
     }
   });
   handler.storyPosts = storyPosts;
+  // Stufe 45: eigene Listen – „Familie“ mit Mama und der Gruppe (für Bildschirmfotos, --lists).
+  handler.chatLists = chatLists;
+  handler.addListDemo = () => {
+    const l = { id: '0b8a9c1e-1111-4222-8333-944445555666', name: 'Familie', emoji: '👪', color: 'pink' };
+    chatLists.push(l, { id: '1b8a9c1e-1111-4222-8333-944445555666', name: 'Arbeit', emoji: null, color: 'indigo' });
+    for (const c of chats) if (c.id === 'bb22' || c.id === 'g1') setInList(c, l.id, true);
+  };
   // Foto bzw. Vorschaubild je eigenem Status (Story-ID → {mime, data}) – Werkzeuge können es ersetzen (story-editor-e2e.js).
   handler.storyImages = storyImages;
   handler.mediaSends = mediaSends;
@@ -1860,6 +1916,7 @@ if (require.main === module) {
     if (process.argv.includes('--strangers')) handler.addStrangerDemo();
     if (process.argv.includes('--stickers')) handler.addStickerDemo();
     if (process.argv.includes('--emoji')) handler.addCustomEmojiDemo();
+    if (process.argv.includes('--lists')) handler.addListDemo();
     phone = await connectPhone({
       address: pairing.addresses.find((a) => a.startsWith('127.')) || pairing.addresses[0],
       desktopKey: pairing.key,
@@ -1888,6 +1945,8 @@ if (require.main === module) {
     phone.send({ t: 'event', e: 'chats', chats });
     phone.send({ t: 'event', e: 'call', call: null });
     if (callLogEvents()) phone.send({ t: 'event', e: 'calls', calls: (await handler({ t: 'calls' })).calls });
+    // Eigene Listen (Stufe 45) schickt das Handy beim Verbinden selbst.
+    if (api >= 45) phone.send({ t: 'event', e: 'chatLists', lists: (await handler({ t: 'chatLists' })).lists });
     if (process.argv.includes('--incoming')) setTimeout(() => calls.ring(process.argv.includes('--group') ? 'g1' : 'aa11', process.argv.includes('--video')), 3000);
     if (process.argv.includes('--sos')) {
       setTimeout(() => sos.raise(), 2000);

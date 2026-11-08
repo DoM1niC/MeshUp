@@ -10,7 +10,8 @@
    MeshThreads, threadActionFor, threadParams, threadRootNow, threadHeadEl, updateThreadHead, threadSummaryRow, threadSepEl, threadReplyCount,
    leaveThread, closeThread, loadThread, loadMoreThread, openThread, onThreadMessagesEvent, onMainMessagesInThread, markThreadRead,
    scheduleThreadList, refreshThreadBadge, threadListNow, threadsSupported, storyRingOf, storyKeyOf, storyAvatar, refreshStoryRings, loadStories,
-   MeshReadMarks, infoTime, MeshChatList, openChatListMenu, newGroup, newBroadcast */
+   MeshReadMarks, infoTime, MeshChatList, openChatListMenu, newGroup, newBroadcast,
+   chatListChips, newChatListChip, chatListEditSidebar, loadChatLists, onChatListsEvent, closeChatListEditor, openChatListEditor */
 
 /*
  * Oberfläche von MeshUp am Computer. Alle Daten kommen per RPC vom Handy (window.meshup.rpc);
@@ -225,7 +226,8 @@ function storedNetFilter() {
 function storedChatFilter() {
   try {
     const v = localStorage.getItem('chatFilter');
-    return MeshChatList.FILTERS.includes(v) ? v : 'all';
+    // Auch eine eigene Liste („list:<ID>“, Stufe 45) – gilt nur, solange es sie gibt (chatFilterNow).
+    return MeshChatList.isFilter(v) ? v : 'all';
   } catch {
     return 'all';
   }
@@ -239,6 +241,10 @@ const S = {
   filter: storedChatFilter(),
   /** Gewählter Netz-Chip über der Chatliste (Netz-ID, chatlist.js) – gilt statt des Filters; null = keiner. */
   netFilter: storedNetFilter(),
+  /** Eigene Listen vom Handy (Stufe 45, chatlists.js): [{id, name, emoji, color, chats}]; null = noch nicht geladen. */
+  chatLists: null,
+  /** Entwurf der Seite „Neue Liste erstellen“ bzw. „Liste bearbeiten“ (S.sideMode 'listEdit', chatlists.js). */
+  listDraft: null,
   query: '',
   open: null,
   msgs: [],
@@ -925,6 +931,7 @@ function renderSidebar() {
   if (S.sideMode === 'status') return side.replaceChildren(...statusSidebar());
   if (S.sideMode === 'starred') return side.replaceChildren(...starredSidebar());
   if (S.sideMode === 'archived') return renderArchivedSidebar(side);
+  if (S.sideMode === 'listEdit') return side.replaceChildren(...chatListEditSidebar());
   const st = S.app;
   // Wer gerade im Suchfeld tippt, tippt nach dem Neuzeichnen (neuer Stand vom Handy) dort weiter.
   const typing = document.activeElement?.id === 'search' ? document.activeElement : null;
@@ -985,6 +992,7 @@ function renderSidebar() {
 function filterChips() {
   const net = MeshChatList.activeNet(S.chats, S.netFilter);
   const unread = MeshChatList.unreadCount(S.chats);
+  const filter = chatFilterNow();
   const chip = (on, label, count, onclick, iconName = null) =>
     h(
       'button',
@@ -995,17 +1003,37 @@ function filterChips() {
     );
   return [
     ...[['all', t('filter_all')], ['unread', t('filter_unread')], ['favorites', t('filter_favorites')], ['groups', t('filter_groups')]].map(([key, label]) =>
-      chip(S.filter === key && !net, label, key === 'unread' ? unread : 0, () => setChatFilter(key)),
+      chip(filter === key && !net, label, key === 'unread' ? unread : 0, () => setChatFilter(key)),
     ),
-    ...MeshChatList.networks(S.chats).map((n) => chip(net === n.network, n.label, n.unread, () => setChatFilter(S.filter, net === n.network ? null : n.network), 'bridge')),
+    // Stufe 45: eigene Listen nach „Gruppen“ (chatlists.js), am Ende „+“ („Neue Liste“).
+    ...chatListChips(net ? null : filter),
+    ...MeshChatList.networks(S.chats).map((n) => chip(net === n.network, n.label, n.unread, () => setChatFilter(MeshChatList.listOf(filter) ? 'all' : filter, net === n.network ? null : n.network), 'bridge')),
+    newChatListChip(),
   ];
+}
+
+/**
+ * Filter, der gerade gilt (chatlist.js activeFilter): eine eigene Liste nur, solange es sie gibt – sonst „Alle“. Ältere Handys
+ * (vor Stufe 45) kennen keine Listen.
+ */
+function chatFilterNow() {
+  return MeshChatList.activeFilter(S.filter, canUse('chatLists') ? S.chatLists : []);
 }
 
 /** Chips nur neu bauen, wenn sich ihr Stand ändert (Zahlen, Netze) – die Chatliste kommt bei jedem Ereignis. */
 function refreshFilterChips() {
   const box = document.getElementById('chat-filters');
   if (!box) return;
-  const sig = JSON.stringify([S.filter, MeshChatList.activeNet(S.chats, S.netFilter), MeshChatList.unreadCount(S.chats), MeshChatList.networks(S.chats)]);
+  const sig = JSON.stringify([
+    chatFilterNow(),
+    MeshChatList.activeNet(S.chats, S.netFilter),
+    MeshChatList.unreadCount(S.chats),
+    MeshChatList.networks(S.chats),
+    // Stufe 45: die eigenen Listen, ob das Handy sie kann und ob es verbunden ist („+“).
+    canUse('chatLists') ? S.chatLists : null,
+    !!S.app?.connected,
+    S.app?.phoneApi ?? null,
+  ]);
   if (box._sig === sig) return;
   box._sig = sig;
   setChildren(box, filterChips());
@@ -1105,7 +1133,7 @@ function leaveArchive() {
  * ungelesenen in der Akzentfarbe, sonst alle. Nur ohne Suche und Filter und wenn es Archiviertes gibt.
  */
 function archivedEntryEl() {
-  if (S.query.trim() || S.filter !== 'all' || MeshChatList.activeNet(S.chats, S.netFilter)) return null;
+  if (S.query.trim() || chatFilterNow() !== 'all' || MeshChatList.activeNet(S.chats, S.netFilter)) return null;
   const n = MeshChatList.archiveCount(MeshChatList.archiveSummary(S.chats));
   if (!n) return null;
   const label = n.unread ? t('archived_unread', { count: n.count }) : t('archived_count', { count: n.count });
@@ -1351,7 +1379,7 @@ function confirmUnlink() {
 /** Filter über der Chatliste wählen; ein gewählter Netz-Chip geht dabei weg (wie in der App). net: Netz-Chip statt Filter. */
 function setChatFilter(key, net = null) {
   const active = MeshChatList.activeNet(S.chats, S.netFilter);
-  if (S.filter === key && active === net) return;
+  if (chatFilterNow() === key && S.filter === key && active === net) return;
   S.filter = key;
   S.netFilter = net;
   try {
@@ -1369,7 +1397,7 @@ function setChatFilter(key, net = null) {
 function visibleChats() {
   return MeshChatList.visible(S.chats, {
     query: S.sideMode === 'archived' ? '' : S.query,
-    filter: S.filter,
+    filter: chatFilterNow(),
     net: MeshChatList.activeNet(S.chats, S.netFilter),
     archive: S.sideMode === 'archived',
     // Die Vorschau zählt auch ohne Markierungen („fett“ findet „*fett*“).
@@ -1619,7 +1647,7 @@ function chatSkeleton() {
  * das Handy ihn schickt (es gibt gesperrte, nicht ausgeblendete Chats).
  */
 function lockedHintEl() {
-  if (!S.lockedHint || !canUse('lockedChats') || S.query.trim() || S.filter !== 'all') return null;
+  if (!S.lockedHint || !canUse('lockedChats') || S.query.trim() || chatFilterNow() !== 'all') return null;
   if (!CL.lockedHint) CL.lockedHint = h('div', { class: 'locked-hint' }, icon('lock'), h('span', {}, t('locked_chats_hint')));
   return CL.lockedHint;
 }
@@ -1645,7 +1673,12 @@ function renderChatList() {
       return;
     }
     const text = S.chats.length ? t('no_chats_found') : S.app.connected ? t('no_chats_yet') : t('chats_when_connected');
-    list.replaceChildren(...[archivedEntry, lockedHint, hits || archive ? null : h('div', { class: 'empty-list' }, text), hits].filter(Boolean));
+    // Eigene Liste ohne Chats (Stufe 45): gleich zum Hinzufügen wie in der App.
+    const listId = !archive && !S.query.trim() && S.chats.length ? MeshChatList.listOf(chatFilterNow()) : null;
+    const empty = listId
+      ? h('div', { class: 'empty-list list-empty' }, h('div', {}, t('list_empty')), h('button', { class: 'pill', disabled: !S.app.connected, onclick: () => openChatListEditor(listId) }, t('list_add_chats')))
+      : h('div', { class: 'empty-list' }, text);
+    list.replaceChildren(...[archivedEntry, lockedHint, hits || archive ? null : empty, hits].filter(Boolean));
     return;
   }
   // Wo standen die Zeilen bisher? Rückt ein Chat nach oben, gleiten die anderen an ihren neuen Platz (FLIP). Gemessen
@@ -4718,6 +4751,8 @@ async function loadAll() {
   MeshSessionPush.need('chats', since, () => loadChats());
   // Anrufliste (Stufe 16) im Hintergrund – für den Zähler verpasster Anrufe an der Leiste.
   MeshSessionPush.need('calls', since, () => loadCalls(true));
+  // Eigene Listen (Stufe 45): das Handy schickt sie beim Verbinden selbst.
+  if (canUse('chatLists')) MeshSessionPush.need('chatLists', since, () => loadChatLists());
   // Status gleich beim Verbinden: Ringe an Chatliste und Chat-Kopf wie in der App (das Handy schickt sie erst bei Änderungen).
   if (canUse('status')) loadStories({ quiet: true });
   try {
@@ -4766,6 +4801,9 @@ function onEvent(m) {
     onStoryUploadEvent(m.progress);
   } else if (m.e === 'stickers') {
     stickersChanged();
+  } else if (m.e === 'chatLists') {
+    // Stufe 45: eigene Listen (chatlists.js) – Chips, Filter und die offene Seite.
+    onChatListsEvent(m.lists);
   } else if (m.e === 'liveMap') {
     // Laufende Live-Standorte (Stufe 24, map.js): offene Karte und „Live-Standorte“ im Menü.
     onLiveMapEvent(m.live);
@@ -4947,6 +4985,9 @@ document.addEventListener('keydown', (e) => {
     } else if (S.sideMode === 'settings' && S.settingsPage) {
       S.settingsPage = null;
       renderSidebar();
+    } else if (S.sideMode === 'listEdit') {
+      // „Neue Liste erstellen“ bzw. „Liste bearbeiten“ (chatlists.js): ohne Speichern zurück.
+      closeChatListEditor();
     } else if (S.sideMode === 'contacts' || S.sideMode === 'starred' || S.sideMode === 'archived') {
       // Unteransichten der Chats; Bereiche der Leiste (Status, Anrufe …) bleiben offen.
       S.sideMode = 'chats';

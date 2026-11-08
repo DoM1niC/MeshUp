@@ -7,6 +7,7 @@ const assert = require('node:assert/strict');
 const L = require('../src/renderer/chatlist');
 const C = require('../src/renderer/phonecompat');
 const M = require('../src/renderer/chatmenu');
+const LS = require('../src/renderer/chatlists');
 
 const chat = (id, fields = {}) => ({ id, title: id, unread: 0, muted: false, archived: false, group: false, favorite: false, network: null, ...fields });
 const ids = (list) => list.map((c) => c.id);
@@ -88,4 +89,87 @@ test('Menü zum Chat: „Archivieren“ bzw. „Aus dem Archiv holen“ nur, wen
   assert.deepEqual(net.slice(0, 3), ['info', 'archiveChat', 'archive']);
   // Auch Broadcast-Listen lassen sich archivieren (wie in der App).
   assert.ok(entries(chat('b', { broadcast: true }), { archive: true }).includes('archiveChat'));
+});
+
+// ------------------------------------------------------------ Stufe 45: eigene Listen (chatlists.js, ChatListsUi.kt)
+
+const FAMILY = '0b8a9c1e-1111-4222-8333-944445555666';
+const WORK = '1b8a9c1e-1111-4222-8333-944445555666';
+const LISTS = [
+  { id: FAMILY, name: 'Familie', emoji: '👪', color: 'pink', chats: ['lena', 'wandern'] },
+  { id: WORK, name: 'Arbeit', emoji: null, color: 'indigo', chats: [] },
+];
+const WITH_LISTS = CHATS.map((c) => (c.id === 'lena' || c.id === 'wandern' || c.id === 'paul' ? { ...c, lists: [FAMILY] } : c));
+
+test('Stufe 45: Listen vom Handy – ältere Handys haben keine', () => {
+  assert.ok(C.API_LEVEL >= 45);
+  assert.equal(C.FEATURE_LEVEL.chatLists, 45);
+  assert.ok(!C.supports(44, 'chatLists'));
+  assert.ok(C.supports(45, 'chatLists'));
+  for (const r of ['chatLists', 'chatListSet', 'chatListDelete', 'chatListAdd']) assert.equal(C.requiredLevel(r), 45, r);
+});
+
+test('Listen-Filter „list:<ID>“: die Chats der Liste, ohne archivierte; gemerkt wie die übrigen', () => {
+  assert.equal(L.listOf(`list:${FAMILY}`), FAMILY);
+  assert.equal(L.listOf('all'), null);
+  assert.equal(L.listOf('list:'), null);
+  assert.ok(L.isFilter(`list:${FAMILY}`) && L.isFilter('groups') && !L.isFilter('irgendwas') && !L.isFilter(null));
+  assert.deepEqual(ids(L.visible(WITH_LISTS, { filter: `list:${FAMILY}` })), ['lena', 'wandern'], 'paul ist archiviert');
+  assert.deepEqual(ids(L.visible(WITH_LISTS, { filter: `list:${WORK}` })), []);
+  // Die Suche findet auch archivierte der Liste.
+  assert.deepEqual(ids(L.visible(WITH_LISTS, { filter: `list:${FAMILY}`, query: 'pa', matches: byTitle })), ['paul']);
+  // Ein Netz-Chip gilt statt der Liste.
+  assert.deepEqual(ids(L.visible(WITH_LISTS, { filter: `list:${FAMILY}`, net: 'telegram' })), ['eva']);
+});
+
+test('Gelöschte Liste: der Filter fällt auf „Alle“ zurück; solange die Listen fehlen, bleibt er', () => {
+  assert.equal(L.activeFilter(`list:${FAMILY}`, LISTS), `list:${FAMILY}`);
+  assert.equal(L.activeFilter(`list:${FAMILY}`, LISTS.slice(1)), 'all');
+  assert.equal(L.activeFilter(`list:${FAMILY}`, []), 'all', 'ältere Handys: keine Listen');
+  assert.equal(L.activeFilter(`list:${FAMILY}`, null), `list:${FAMILY}`, 'noch nicht geladen');
+  assert.equal(L.activeFilter('unread', LISTS), 'unread');
+  assert.equal(L.activeFilter('kaputt', LISTS), 'all');
+});
+
+test('Chips und Seite: Farben wie in der App, Emoji davor, Vorschläge ohne vorhandene Listen', () => {
+  assert.equal(LS.COLOR_NAMES.length, 10);
+  assert.equal(LS.colorOf('pink'), '#d9508e');
+  assert.equal(LS.colorOf('ultraviolett'), LS.colorOf(LS.DEFAULT_COLOR));
+  assert.equal(LS.label(LISTS[0]), '👪 Familie');
+  assert.equal(LS.label(LISTS[1]), 'Arbeit');
+  assert.equal(LS.cleanName('  Später\nlesen  '), 'Später lesen');
+  assert.equal(LS.cleanName('x'.repeat(80)).length, LS.MAX_NAME);
+  const sugg = LS.suggestions(LISTS, (k) => ({ family: 'Familie', work: 'Arbeit' })[k] || k);
+  assert.ok(!sugg.some((s) => s.name === 'Familie' || s.name === 'Arbeit'), 'vorhandene Listen fallen weg');
+  assert.equal(sugg.length, LS.SUGGESTIONS.length - 2);
+  assert.equal(LS.nextColor(LISTS), LS.COLOR_NAMES[2]);
+  // Keine WhatsApp-Business-Begriffe.
+  assert.ok(!LS.SUGGESTIONS.some(([k]) => /customer|order|lead|paid|kund|bestell/i.test(k)));
+});
+
+test('Entwurf und Anfrage „chatListSet“: Name nicht leer, nur Chats, die der Computer kennt', () => {
+  const fresh = LS.draftOf(null, ['lena', 'lena', 'tom'], LISTS);
+  assert.equal(fresh.id, null);
+  assert.deepEqual(fresh.chats, ['lena', 'tom']);
+  assert.ok(!LS.canSave(fresh), 'ohne Namen aus');
+  fresh.name = '   ';
+  assert.ok(!LS.canSave(fresh));
+  fresh.name = ' Freunde ';
+  assert.ok(LS.canSave(fresh));
+  assert.deepEqual(LS.request(fresh, new Set(['lena'])), { name: 'Freunde', emoji: null, color: LS.COLOR_NAMES[2], chats: ['lena'] });
+  const edit = LS.draftOf(LISTS[0]);
+  assert.deepEqual(LS.request(edit, new Set(['lena', 'wandern'])), { id: FAMILY, name: 'Familie', emoji: '👪', color: 'pink', chats: ['lena', 'wandern'] });
+  assert.ok(LS.inList(WITH_LISTS[0], FAMILY) && !LS.inList(WITH_LISTS[1], FAMILY));
+});
+
+test('Menü zum Chat: „Zu Liste hinzufügen“ nach dem Favoriten, nur wenn das Handy Listen kennt', () => {
+  const entries = (c, opts) => M.entries(c, opts).map((e) => e.id);
+  assert.ok(!entries(chat('a', { peerKey: 'k' }), { archive: true }).includes('addToList'), 'ältere Handys: kein Eintrag');
+  const list = entries(chat('a', { peerKey: 'k' }), { archive: true, lists: true });
+  assert.equal(list[list.indexOf('favorite') + 1], 'addToList');
+  const en = M.entries(chat('a'), { lists: true }).find((e) => e.id === 'addToList');
+  assert.deepEqual([en.label, en.icon, en.feature], ['list_add_to', 'listAdd', 'chatLists']);
+  // Auch Netz-Chats und Broadcast-Listen.
+  assert.ok(entries(chat('n', { network: 'whatsapp' }), { lists: true }).includes('addToList'));
+  assert.ok(entries(chat('b', { broadcast: true }), { lists: true }).includes('addToList'));
 });

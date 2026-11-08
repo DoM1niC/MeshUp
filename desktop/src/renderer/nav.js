@@ -18,7 +18,7 @@
  */
 
 /** Zu welchem Bereich der Leiste eine Ansicht der Seitenleiste gehört. */
-const SECTION_OF = { chats: 'chats', contacts: 'chats', starred: 'chats', archived: 'chats', status: 'status', calls: 'calls', settings: 'settings', profile: 'profile' };
+const SECTION_OF = { chats: 'chats', contacts: 'chats', starred: 'chats', archived: 'chats', listEdit: 'chats', status: 'status', calls: 'calls', settings: 'settings', profile: 'profile' };
 
 function currentSection() {
   return SECTION_OF[S.sideMode] || 'chats';

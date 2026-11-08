@@ -9,6 +9,8 @@
  *    zu den Ungelesenen am Chats-Symbol der Leiste links und nicht in den Zahlen an den Filtern.
  *  - Filter: Alle, Ungelesen (mit der Zahl ungelesener Chats), Favoriten, Gruppen und je Netz mit Chats ein Chip (mit seiner
  *    Ungelesen-Zahl). Ein gewählter Netz-Chip gilt statt des Filters; ein zweiter Klick nimmt ihn zurück.
+ *  - Eigene Listen (Stufe 45, chatlists.js): nach „Gruppen“ ein Chip je Liste; gewählt ist der Filter „list:<ID>“ (gemerkt wie
+ *    die übrigen) – er zeigt die Chats, deren lists die ID nennt. Gibt es die Liste nicht (mehr), gilt „Alle“ ([activeFilter]).
  */
 (function (root, factory) {
   const rules = factory();
@@ -17,6 +19,29 @@
 })(globalThis, () => {
   /** Filter über der Liste (gemerkt im localStorage). */
   const FILTERS = Object.freeze(['all', 'unread', 'favorites', 'groups']);
+  /** Filter einer eigenen Liste: „list:“ und ihre ID. */
+  const LIST_PREFIX = 'list:';
+
+  /** ID der Liste im Filter (oder null). */
+  function listOf(filter) {
+    return typeof filter === 'string' && filter.startsWith(LIST_PREFIX) && filter.length > LIST_PREFIX.length ? filter.slice(LIST_PREFIX.length) : null;
+  }
+
+  /** Taugt v als gemerkter Filter? */
+  function isFilter(v) {
+    return FILTERS.includes(v) || !!listOf(v);
+  }
+
+  /**
+   * Filter, der wirklich gilt: Eine Liste nur, solange es sie gibt (lists = Listen vom Handy; null = noch nicht geladen – dann
+   * bleibt sie, die Chats tragen ihre Listen ohnehin), sonst „Alle“.
+   */
+  function activeFilter(filter, lists) {
+    const id = listOf(filter);
+    if (!id) return FILTERS.includes(filter) ? filter : 'all';
+    if (lists == null) return filter;
+    return (Array.isArray(lists) ? lists : []).some((l) => l?.id === id) ? filter : 'all';
+  }
 
   const unreadOf = (c) => Number(c?.unread) > 0;
 
@@ -34,6 +59,8 @@
       if (q && !matches(c, q)) return false;
       if (c.archived && !q) return false;
       if (net) return c.network === net;
+      const list = listOf(filter);
+      if (list) return Array.isArray(c.lists) && c.lists.includes(list);
       if (filter === 'unread') return unreadOf(c);
       if (filter === 'favorites') return !!c.favorite;
       if (filter === 'groups') return !!c.group;
@@ -84,5 +111,5 @@
     return net && networks(chats).some((n) => n.network === net) ? net : null;
   }
 
-  return Object.freeze({ FILTERS, visible, archiveSummary, archiveCount, unreadCount, railUnread, networks, activeNet });
+  return Object.freeze({ FILTERS, LIST_PREFIX, listOf, isFilter, activeFilter, visible, archiveSummary, archiveCount, unreadCount, railUnread, networks, activeNet });
 });
