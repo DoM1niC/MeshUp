@@ -542,6 +542,8 @@ internal class DesktopApi(
         // Stufe 42: Kontakte im Netz blockieren, Nutzer im Netz suchen (DesktopNetBlock, Bridge-Link 1.21).
         DesktopNetBlock.BLOCK -> netBlock(request)
         DesktopNetBlock.SEARCH -> netSearch(session, request)
+        // Stufe 46: Communitys (DesktopCommunities, community.v1).
+        DesktopCommunities.REQUEST -> community(session, request)
         "callStart", "callAccept", "callDecline", "callHangUp", "callJoin", "callTake", "callTransfer", "callMute", "callCamera", "callSignal",
         "callVideoRequest", "callVideoAnswer" ->
             calls.handle(session, request)
@@ -973,8 +975,11 @@ internal class DesktopApi(
         var lastHint: Boolean? = null
         val lockPrefs = eu.threedns.meshup.lock.ChatLockPrefs.get(context).state
         // Die geteilte, gedrosselte Chatliste (ChatRepository.sharedChatList) – keine eigene Abfrage je Computer.
+        // Stufe 45: Name, Bild und Beschreibung der Communitys (nicht in der Chatliste) – nur für Computer, die sie bekommen.
+        val spaces = if (DesktopCommunities.wanted(session.remoteApiLevel)) db.net().observeSpaces() else flowOf(emptyList())
         combine(repo.sharedChatList, engine.presence, engine.typing, settings.settings, ongoingGroupCalls) { _, _, _, _, _ -> Unit }
             .combine(netLive) { _, _ -> Unit }
+            .combine(spaces) { _, _ -> Unit }
             .combine(lockPrefs) { _, _ -> Unit }
             .paced()
             .collect {
@@ -1151,7 +1156,9 @@ internal class DesktopApi(
      */
     private suspend fun chatsJson(session: Session): Pair<JsonArray, Boolean> {
         val all = repo.chatList().first()
-        val rows = all.filter { !it.conversation.locked }
+        // Stufe 45: auch die Communitys selbst (DesktopCommunities) – die Chatliste des Computers blendet sie aus.
+        val spaces = if (DesktopCommunities.wanted(session.remoteApiLevel)) db.net().spaces().filter { !it.locked }.map(DesktopCommunities::spaceRow) else emptyList()
+        val rows = all.filter { !it.conversation.locked } + spaces
         val hint = eu.threedns.meshup.data.ChatLocks.desktopHint(all.size - rows.size, eu.threedns.meshup.lock.ChatLockPrefs.get(context).state.value.hidden)
         val typing = engine.typing.value
         val keys = rows.mapNotNull { it.conversation.peerKey }
@@ -1210,6 +1217,8 @@ internal class DesktopApi(
             flags["thread"] = repo.threadsAllowed(c)
             // Stufe 42: Blockieren im Netz (block, blockSpam, noUnblock – DesktopNetBlock.capsFields).
             flags += DesktopNetBlock.capsFields(networks.blockOptions(c, c.bridgeKey?.let { bridges[it] }), chatCaps)
+            // Stufe 46: Die Bridge kann Communitys verwalten (community.v1) – sonst bietet der Computer nur die Anzeige.
+            flags["community"] = networks.supportsCommunities(c.bridgeKey?.let { bridges[it] }, c.network)
             c.id to JsonObject(flags.mapValues { JsonPrimitive(it.value) })
         }
     }
@@ -1322,6 +1331,8 @@ internal class DesktopApi(
             "netArchived" to (if (network) c.netArchived else null),
             // Stufe 42: Kontakt des Netz-Einzelchats im Netz blockiert (DesktopNetBlock); an anderen Chats null.
             "netBlocked" to (if (network && !group) c.netBlocked else null),
+            // Stufe 46: Communitys – Community der Gruppe, nur Admins senden bzw. ändern, Ankündigungen, Admin, Beschreibung.
+            *DesktopCommunities.chatFields(c, network),
             // Ohne neue Stufe: was das Netz kann (Antworten, Reaktionen, Medien, Umfragen …; desktop/src/renderer/netcaps.js).
             "netCaps" to netCaps,
             // Stufe 25: aus MeshUp anrufbar (WhatsApp-Einzelchat über eine Bridge mit Anrufen, nur Sprache).
@@ -2912,6 +2923,8 @@ internal class DesktopApi(
             // Stufe 42: blockiert im Netz und was dazu geht (wie an der Chatliste, DesktopNetBlock).
             "netBlocked" to (if (group) null else conv.netBlocked),
             "netCaps" to netCapsJson(listOf(conv))[conv.id],
+            // Stufe 46: Beschreibung, Community der Gruppe und – für Admins – „nur Admins senden“ bzw. „… die Info ändern“.
+            *communityInfoFields(conv, group),
             *memberFields,
             "members" to JsonArray(
                 members.map { mm ->
@@ -3422,6 +3435,159 @@ internal class DesktopApi(
             "byId" to (bridge != null && networks.idLookup(bridge, network)),
             "idHint" to bridge?.let { networks.idHint(it, network) },
         )
+    }
+
+    // ---------------------------------------------------------------- Communitys (Stufe 46, DesktopCommunities)
+
+    /** Felder für „chatInfo“ eines Netz-Chats: Beschreibung, Community der Gruppe, Gruppeneinstellungen (Stufe 46). */
+    private suspend fun communityInfoFields(conv: ConversationEntity, group: Boolean): Array<Pair<String, Any?>> {
+        val networks = repo.networks
+        val parent = conv.parentId?.let { repo.getConversation(it) }?.takeIf { eu.threedns.meshup.networks.NetCommunity.isSpace(it) && !it.locked }
+        val supported = networks?.supportsCommunities(conv.bridgeKey?.let { db.net().bridge(it) }, conv.network) == true
+        return arrayOf(
+            "topic" to conv.netTopic,
+            "community" to parent?.let { obj("id" to it.id, "title" to it.title) },
+            // canAnnounce: Die Ankündigungsgruppe ist immer „nur Admins“ (die Bridge lehnt es dort ab).
+            "groupSettings" to (
+                if (group && conv.netKind != eu.threedns.meshup.networks.NetCommunity.KIND_SPACE) {
+                    obj("announce" to conv.netAnnounce, "locked" to conv.netLocked, "canChange" to (supported && conv.active && conv.netSelfAdmin), "canAnnounce" to !eu.threedns.meshup.networks.NetCommunity.isAnnouncement(conv))
+                } else {
+                    null
+                }
+                ),
+        )
+    }
+
+    /**
+     * Ein Community-Befehl, der auf die Bridge wartet (bis 60 s): läuft im Hintergrund weiter, wenn er länger als
+     * [DesktopCommunities.WAIT_MS] braucht – dann `{pending: true}` (der neue Stand kommt mit „chats“), sonst [done] mit dem
+     * Ergebnis.
+     */
+    private suspend fun <T> communityWait(work: suspend () -> Result<T>, done: (T) -> JsonObject): JsonObject {
+        val job = scope.async { work() }
+        val result = withTimeoutOrNull(DesktopCommunities.WAIT_MS) { job.await() } ?: return obj("pending" to true)
+        return done(result.getOrElse { communityFailed(it) })
+    }
+
+    /** Fehlschlag eines Community-Befehls als Fehler für den Computer (mit der Meldung der Bridge). */
+    private fun communityFailed(e: Throwable): Nothing =
+        throw DesktopError(ERROR_CODES.getValue(R.string.desktop_error_net_setting), e.message?.takeIf { it.isNotBlank() } ?: Strings.get(R.string.desktop_error_net_setting))
+
+    /** Community der Anfrage (`chat`, App-ID eines Space einer gekoppelten Bridge). */
+    private suspend fun spaceOf(request: JsonObject): ConversationEntity =
+        db.net().spaces().firstOrNull { it.id == chatOf(request) && !it.locked } ?: fail(R.string.desktop_error_chat_not_found)
+
+    /**
+     * Stufe 46 ([DesktopCommunities.REQUEST]): Communitys wie im Reiter „Communitys“ der App – dieselben Wege über
+     * networks.NetCommunities, verwalten nur als Admin der Community bzw. Gruppe und mit community.v1 der Bridge (NOT_ALLOWED).
+     */
+    private suspend fun community(session: Session, request: JsonObject): JsonObject {
+        val networks = repo.networks ?: fail(R.string.desktop_error_chat_not_allowed)
+        val communities = networks.communities
+        suspend fun bridgeOf(c: ConversationEntity) = c.bridgeKey?.let { db.net().bridge(it) }
+        suspend fun manageable(space: ConversationEntity) {
+            if (!space.netSelfAdmin || !networks.supportsCommunities(bridgeOf(space), space.network)) fail(R.string.desktop_error_not_allowed)
+        }
+        return when (DesktopCommunities.action(request) ?: fail(R.string.desktop_error_bad_request)) {
+            DesktopCommunities.NETWORKS -> {
+                val targets = communities.targets(db.net().bridges(), db.net().observeLogins().first(), networks.networkNames.value)
+                obj(
+                    "networks" to JsonArray(
+                        targets.map {
+                            obj("bridge" to it.bridgeKey, "network" to it.network, "login" to it.login, "label" to it.label, "account" to it.account, "maxName" to eu.threedns.meshup.networks.NetCommunity.maxName(it.network))
+                        },
+                    ),
+                )
+            }
+            DesktopCommunities.CREATE -> {
+                val targets = communities.targets(db.net().bridges(), db.net().observeLogins().first(), networks.networkNames.value)
+                val target = targets.firstOrNull { it.bridgeKey == request.str("bridge") && it.network == request.str("network") && (request.str("login") == null || it.login == request.str("login")) }
+                    ?: fail(R.string.desktop_error_not_allowed)
+                if (eu.threedns.meshup.networks.NetCommunity.cleanName(request.str("name"), target.network) == null) fail(R.string.desktop_error_name_empty)
+                communityWait({ communities.create(target, request.str("name").orEmpty(), request.str("description")) }) { obj("chat" to it) }
+            }
+            DesktopCommunities.GROUPS -> {
+                val space = spaceOf(request)
+                if (!networks.supportsCommunities(bridgeOf(space), space.network)) return obj("groups" to JsonArray(emptyList()), "canJoin" to false)
+                val groups = communities.groups(space).getOrElse { communityFailed(it) }
+                obj(
+                    "groups" to JsonArray(groups.map { g -> obj("id" to g.id, "chat" to g.chatId, "name" to g.name, "defaultSub" to g.defaultSub, "joined" to g.joined) }),
+                    "canJoin" to communities.canJoin(space),
+                )
+            }
+            DesktopCommunities.JOIN -> {
+                val space = spaceOf(request)
+                if (!networks.supportsCommunities(bridgeOf(space), space.network)) fail(R.string.desktop_error_not_allowed)
+                val remote = request.str("remote")?.takeIf { it.isNotBlank() } ?: fail(R.string.desktop_error_bad_request)
+                communityWait({ communities.join(space, eu.threedns.meshup.networks.NetCommunity.RemoteGroup(remote, null, request.str("name").orEmpty(), false, false)) }) { obj("chat" to it) }
+            }
+            DesktopCommunities.LINK, DesktopCommunities.UNLINK -> {
+                val space = spaceOf(request)
+                manageable(space)
+                val group = request.str("group")?.let { repo.getConversation(it) }?.takeIf { it.type == ConversationType.NETWORK && !it.locked } ?: fail(R.string.desktop_error_chat_not_found)
+                if (request.str("action") == DesktopCommunities.LINK) {
+                    val chats = repo.chatList().first().map { it.conversation }
+                    if (eu.threedns.meshup.networks.NetCommunity.linkable(space, chats).none { it.id == group.id }) fail(R.string.desktop_error_not_allowed)
+                    communityWait({ communities.link(space, group) }) { obj() }
+                } else {
+                    if (group.parentId != space.id) fail(R.string.desktop_error_not_allowed)
+                    communityWait({ communities.unlink(space, group) }) { obj() }
+                }
+            }
+            DesktopCommunities.LINKABLE -> {
+                val space = spaceOf(request)
+                val chats = repo.chatList().first().map { it.conversation }
+                val list = if (space.netSelfAdmin) eu.threedns.meshup.networks.NetCommunity.linkable(space, chats) else emptyList()
+                obj("groups" to JsonArray(list.map { obj("id" to it.id, "title" to (it.title?.takeIf { t -> t.isNotBlank() } ?: Strings.get(R.string.data_group)), "avatarId" to it.avatarPath?.let(session::register)) }))
+            }
+            DesktopCommunities.CONTACTS -> {
+                val space = spaceOf(request)
+                manageable(space)
+                val bridgeKey = space.bridgeKey ?: fail(R.string.desktop_error_chat_not_allowed)
+                val network = space.network.orEmpty()
+                val contacts = withTimeoutOrNull(DesktopNetMembers.WAIT_MS) { networks.contacts(bridgeKey, network) }
+                    ?: Result.failure(IllegalStateException(Strings.get(R.string.net_error_bridge_silent, networks.displayName(network))))
+                val list = contacts.getOrElse { communityFailed(it) }
+                val pictures = db.net().observeExtContacts(bridgeKey).first().associateBy { it.id }
+                obj(
+                    "contacts" to JsonArray(
+                        list.map { c ->
+                            obj(
+                                "key" to c.id,
+                                "name" to c.name,
+                                "about" to (c.identifiers.firstOrNull { it.startsWith("tel:") }?.removePrefix("tel:") ?: c.identifiers.firstOrNull()),
+                                "avatarId" to pictures[c.id]?.avatarPath?.let(session::register),
+                            )
+                        },
+                    ),
+                )
+            }
+            DesktopCommunities.CREATE_GROUP -> {
+                val space = spaceOf(request)
+                manageable(space)
+                if (eu.threedns.meshup.networks.NetCommunity.cleanName(request.str("name"), space.network) == null) fail(R.string.desktop_error_name_empty)
+                val members = DesktopCommunities.members(request) ?: fail(R.string.desktop_error_bad_request)
+                val ghosts = members.mapNotNull { key -> db.net().extContact(key)?.remoteUserId?.takeIf { it.isNotBlank() } ?: NetIds.ghostIdOf(key) }
+                if (ghosts.isEmpty()) fail(R.string.desktop_error_bad_request)
+                communityWait({ communities.createGroup(space, request.str("name").orEmpty(), ghosts) }) { obj("chat" to it) }
+            }
+            DesktopCommunities.SETTINGS, DesktopCommunities.INFO -> {
+                val conv = repo.getConversation(chatOf(request))?.takeIf { it.type == ConversationType.NETWORK && it.peerKey == null && !it.locked }
+                    ?: fail(R.string.desktop_error_chat_not_found)
+                if (!conv.netSelfAdmin || !conv.active || !networks.supportsCommunities(bridgeOf(conv), conv.network)) fail(R.string.desktop_error_not_allowed)
+                if (request.str("action") == DesktopCommunities.SETTINGS) {
+                    communityWait({ communities.setSettings(conv, DesktopCommunities.flag(request, "announce"), DesktopCommunities.flag(request, "locked")) }) { obj() }
+                } else {
+                    val name = request.str("name")
+                    if (name != null && eu.threedns.meshup.networks.NetCommunity.cleanName(name, conv.network) == null) fail(R.string.desktop_error_name_empty)
+                    // Bild: Base64 eines JPEG/PNG bis 512 KiB (der Computer verkleinert vorher), "" entfernt es.
+                    val avatar = request.str("avatar")
+                    if (avatar != null && !eu.threedns.meshup.networks.NetCommunity.avatarOk(avatar)) fail(R.string.desktop_error_image)
+                    communityWait({ communities.setInfo(conv, name, request.str("description"), avatar) }) { obj() }
+                }
+            }
+            else -> fail(R.string.desktop_error_bad_request)
+        }
     }
 
     /** Wen man in [conv] erwähnen kann bzw. wer erwähnt ist (data.MentionPeople) – nur Gruppen und Netz-Gruppen. */

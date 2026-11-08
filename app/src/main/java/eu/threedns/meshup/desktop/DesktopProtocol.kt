@@ -318,13 +318,20 @@ import kotlinx.serialization.json.JsonPrimitive
  *     chat, on}` → `{}` („Zu Liste hinzufügen“ im Menü zum Chat). Fehler NAME_EMPTY, LIST_NOT_FOUND, BAD_REQUEST,
  *     CHAT_NOT_FOUND. Ältere Handys kennen die Anfragen nicht – der Computer zeigt Listen erst ab dieser Stufe und sperrt „+“
  *     (phonecompat.js, Funktion `chatLists`).
+ * 46. Communitys wie der Reiter „Communitys“ der App ([DesktopCommunities], networks.NetCommunity, community.v1): Ein Computer ab
+ *     dieser Stufe bekommt in „chats“ auch die Communitys selbst (netKind „space“, ohne letzte Nachricht – seine Chatliste
+ *     blendet sie aus); Netz-Chats tragen `parent`, `announce`, `locked`, `defaultSub`, `selfAdmin`, `topic`, netCaps
+ *     `community`. „chatInfo“ einer Netz-Gruppe nennt `topic`, `community` {id, title} und `groupSettings` {announce, locked,
+ *     canChange, canAnnounce}, memberActions dazu `promote`/`demote` („netMember“). `{t: "community", action, …}` mit networks, create,
+ *     groups, join, link, unlink, linkable, contacts, createGroup, settings, info (Felder in [DesktopCommunities], länger als 15 s mit `pending`). Ältere
+ *     Handys kennen nichts davon – der Computer zeigt die Leiste „Communitys“ dann gesperrt (phonecompat.js, `communities`).
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 45
+    const val API_LEVEL = 46
     const val VERSION = 1
     const val CALLS = 1
 

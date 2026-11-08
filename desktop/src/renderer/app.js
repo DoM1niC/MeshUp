@@ -6,7 +6,7 @@
    MeshNotify, MeshMotion, pollEnded, pollStatus, schedulePollRender, locreqState, locreqUntil, scheduleLocreqRender, locreqConfirm,
    MeshEmoticons, chatRowMenuButton, onChatRowContextMenu, onChatRowMenuKey, MeshImageFile, callDuration, MeshNetCaps,
    videoNoteEl, sweepVideoNotes, MeshVideoNoteState, MeshMentions, attachMentionSuggest, setFieldMentions, fieldMentions, openMention, openSenderInfo, MeshAudioDevices,
-   MeshMediaLoad, MeshLocalCap, MeshSessionPush, MeshPartial, MeshDelivery, MeshCustomEmoji, isSticker, stickerEl, stickerPreview, stickersChanged, stickerPackEl,
+   MeshMediaLoad, MeshLocalCap, MeshSessionPush, MeshPartial, MeshDelivery, MeshCustomEmoji, MeshCommunities, newCommunityDialog, communityPageOpen, closeCommunityPage, onCommunitiesChanged, communityLockedBar, isSticker, stickerEl, stickerPreview, stickersChanged, stickerPackEl,
    MeshThreads, threadActionFor, threadParams, threadRootNow, threadHeadEl, updateThreadHead, threadSummaryRow, threadSepEl, threadReplyCount,
    leaveThread, closeThread, loadThread, loadMoreThread, openThread, onThreadMessagesEvent, onMainMessagesInThread, markThreadRead,
    scheduleThreadList, refreshThreadBadge, threadListNow, threadsSupported, storyRingOf, storyKeyOf, storyAvatar, refreshStoryRings, loadStories,
@@ -105,6 +105,8 @@ const ICONS = {
   broadcast: 'M18 11v2h4v-2h-4zm-2 6.61c.96.71 2.21 1.65 3.2 2.39.4-.53.8-1.07 1.2-1.6-.99-.74-2.24-1.68-3.2-2.4-.4.54-.8 1.08-1.2 1.61zM20.4 5.6c-.4-.53-.8-1.07-1.2-1.6-.99.74-2.24 1.68-3.2 2.4.4.53.8 1.07 1.2 1.6.96-.72 2.21-1.65 3.2-2.4zM4 9c-1.1 0-2 .9-2 2v2c0 1.1.9 2 2 2h1v4h2v-4h1l5 3V6L8 9H4zm11.5 3c0-1.33-.58-2.53-1.5-3.35v6.69c.92-.81 1.5-2.01 1.5-3.34z',
   // Netze über eine Bridge: neutrales Verbindungssymbol für die Plakette „über …“ (kein Logo des Netzes).
   bridge: 'M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1zM8 13h8v-2H8v2zm9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1s-1.39 3.1-3.1 3.1h-4V17h4c2.76 0 5-2.24 5-5s-2.24-5-5-5z',
+  // Communitys (communities.js): Material „groups“.
+  community: 'M12 12.75c1.63 0 3.07.39 4.24.9 1.08.48 1.76 1.56 1.76 2.73V18H6v-1.61c0-1.18.68-2.26 1.76-2.73 1.17-.52 2.61-.91 4.24-.91zM4 13c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm1.13 1.1c-.37-.06-.74-.1-1.13-.1-.99 0-1.93.21-2.78.58A2.01 2.01 0 0 0 0 16.43V18h4.5v-1.61c0-.83.23-1.61.63-2.29zM20 13c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm4 3.43c0-.81-.48-1.53-1.22-1.85A6.95 6.95 0 0 0 20 14c-.39 0-.76.04-1.13.1.4.68.63 1.46.63 2.29V18H24v-1.57zM12 6c1.66 0 3 1.34 3 3s-1.34 3-3 3-3-1.34-3-3 1.34-3 3-3z',
   group: 'M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z',
   person: 'M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z',
   personAdd: 'M15 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm-9-2V7H4v3H1v2h3v3h2v-3h3v-2H6zm9 4c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z',
@@ -238,6 +240,8 @@ const S = {
   app: null,
   profile: null,
   chats: [],
+  /** Stufe 45: die Communitys selbst (netKind „space“) – kommen mit „chats“, stehen aber nicht in der Liste (communities.js). */
+  spaces: [],
   filter: storedChatFilter(),
   /** Gewählter Netz-Chip über der Chatliste (Netz-ID, chatlist.js) – gilt statt des Filters; null = keiner. */
   netFilter: storedNetFilter(),
@@ -926,7 +930,7 @@ function renderSidebar() {
     });
   }
   refreshRail();
-  if (S.sideMode === 'calls' || S.sideMode === 'settings' || S.sideMode === 'profile') return side.replaceChildren(...navSidebar());
+  if (S.sideMode === 'calls' || S.sideMode === 'communities' || S.sideMode === 'settings' || S.sideMode === 'profile') return side.replaceChildren(...navSidebar());
   if (S.sideMode === 'contacts') return side.replaceChildren(...contactsSidebar());
   if (S.sideMode === 'status') return side.replaceChildren(...statusSidebar());
   if (S.sideMode === 'starred') return side.replaceChildren(...starredSidebar());
@@ -1350,6 +1354,8 @@ function openMainMenu(anchor) {
     st.connected ? mainItem('chatAdd', t('new_chat'), () => showContacts(), 'contacts') : null,
     st.connected ? mainItem('group', t('new_group'), () => newGroup(), 'groups') : null,
     st.connected ? mainItem('broadcast', t('new_broadcast'), () => newBroadcast(), 'broadcast') : null,
+    // Stufe 46: „Neue Community“ (communities.js) – ohne Netz, das es kann, sagt der Dialog es.
+    st.connected ? mainItem('community', t('community_new'), () => newCommunityDialog(), 'communities') : null,
     st.connected ? mainItem('star', t('starred_messages'), () => showStarred()) : null,
     // Wie in der App nur, solange jemand (auch ich) seinen Live-Standort teilt: die Karte mit allen (map.js).
     st.connected && liveRunning() ? mainItem('place', t('live_locations'), () => openLiveMap()) : null,
@@ -4342,6 +4348,16 @@ function renderComposer() {
     box.replaceChildren(netBlockedBar(chat));
     return;
   }
+  // Stufe 46: In Gruppen, in denen nur Admins senden (auch jede Ankündigungsgruppe), für alle anderen der Hinweis (communities.js).
+  if (chat && !recording && MeshCommunities.sendLocked(chat)) {
+    const old = document.getElementById('input');
+    if (old && !S.editing) saveDraftOf(draftKey(), old);
+    box._row = null;
+    box._top = null;
+    hideEmojiSuggest();
+    box.replaceChildren(communityLockedBar());
+    return;
+  }
   const mediaFeature = chat?.network ? 'netMedia' : 'media';
   const voiceFeature = chat?.network ? 'netMedia' : 'voice';
   // Was die Eingabezeile bestimmt. Bleibt es gleich (neuer Stand vom Handy, Antworten, Abbrechen …), bleibt das Feld
@@ -4689,7 +4705,10 @@ async function send() {
 
 // ------------------------------------------------------------------ Daten vom Handy
 
-function onChats(chats, lockedHint) {
+function onChats(all, lockedHint) {
+  // Stufe 45: Die Communitys selbst gehören nicht in die Chatliste (communities.js) – ihre Gruppen schon.
+  const { chats, spaces } = MeshCommunities.split(all);
+  S.spaces = spaces;
   // Stufe 34: Hinweis auf gesperrte Chats (fehlt er, bleibt der bisherige – ältere Handys schicken ihn nie).
   if (typeof lockedHint === 'boolean') S.lockedHint = lockedHint;
   // Nicht melden, was das Fenster gerade zeigt, während es vorn ist.
@@ -4719,7 +4738,7 @@ function onChats(chats, lockedHint) {
   const openNow = currentChat();
   if (S.panel === 'info' && openNow?.network && !openNow.group && openBefore && openBefore.status !== openNow.status) reloadInfo(S.open);
   // Stufe 42: im Netz blockiert bzw. freigegeben (auch am Handy des Netzes) – Eingabe bzw. Hinweis und offene Info nachziehen.
-  if (openBefore && openNow && MeshNetBlock.signature(openBefore) !== MeshNetBlock.signature(openNow)) {
+  if (openBefore && openNow && (MeshNetBlock.signature(openBefore) !== MeshNetBlock.signature(openNow) || MeshCommunities.sendLocked(openBefore) !== MeshCommunities.sendLocked(openNow))) {
     renderComposer();
     if (S.panel === 'info') reloadInfo(S.open);
   }
@@ -4729,6 +4748,8 @@ function onChats(chats, lockedHint) {
   whenShown('chats', () => {
     renderChatList();
     refreshRail();
+    // Stufe 46: Leiste „Communitys“ nachziehen, wenn sich dort etwas geändert hat.
+    onCommunitiesChanged();
     updateConversationHead();
     // Tippt bzw. nimmt das Gegenüber jetzt auf (oder nicht mehr): die Blase mit den Punkten unten im Verlauf.
     const now = currentChat();
@@ -4809,7 +4830,8 @@ function onEvent(m) {
     onLiveMapEvent(m.live);
   } else if (m.e === 'chats') {
     // Stufe 28: nur Geändertes samt Reihenfolge (partial.js); passt es nicht zum Stand hier, die ganze Liste anfragen.
-    const chats = m.partial ? MeshPartial.chats(S.chats, m.chats, m.order) : m.chats;
+    // Stufe 46: Die Reihenfolge nennt auch die Communitys (S.spaces, communities.js).
+    const chats = m.partial ? MeshPartial.chats(MeshCommunities.withSpaces(S.chats, S.spaces), m.chats, m.order) : m.chats;
     if (!chats) {
       loadChats();
       return;
@@ -4914,6 +4936,7 @@ function onState(st) {
   if (!st.paired) {
     S.profile = null;
     S.chats = [];
+    S.spaces = [];
     S.lockedHint = false;
     S.chatsLoaded = false;
     S.open = null;
@@ -4988,6 +5011,9 @@ document.addEventListener('keydown', (e) => {
     } else if (S.sideMode === 'listEdit') {
       // „Neue Liste erstellen“ bzw. „Liste bearbeiten“ (chatlists.js): ohne Speichern zurück.
       closeChatListEditor();
+    } else if (communityPageOpen()) {
+      // Seite einer Community: zurück zur Übersicht (communities.js).
+      closeCommunityPage();
     } else if (S.sideMode === 'contacts' || S.sideMode === 'starred' || S.sideMode === 'archived') {
       // Unteransichten der Chats; Bereiche der Leiste (Status, Anrufe …) bleiben offen.
       S.sideMode = 'chats';

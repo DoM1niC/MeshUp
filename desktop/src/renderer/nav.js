@@ -1,10 +1,11 @@
 'use strict';
 /* global S, h, icon, t, api, avatar, toast, errorText, canUse, lockTitle, isDark, closeFloating, renderSidebar, renderConversation, openChat,
    chatTime, shortIdText, placeNear, menuButton, openAvatarViewer, openRelinkDialog, confirmUnlink, themeChoice, setTheme, netBadge,
-   startCall, groupCallDialog, callBusy, callsAvailable, toggledShut, dialog, MeshEmoticons, MeshAudioDevices, MeshChatList */
+   startCall, groupCallDialog, callBusy, callsAvailable, toggledShut, dialog, MeshEmoticons, MeshAudioDevices, MeshChatList,
+   COMM, showCommunities, communitiesSidebar */
 
 /*
- * Leiste links wie die Navigationsleiste der App bzw. von WhatsApp Web: Chats, Status und Anrufe, unten Einstellungen
+ * Leiste links wie die Navigationsleiste der App bzw. von WhatsApp Web: Chats, Status, Anrufe und Communitys (communities.js), unten Einstellungen
  * und das eigene Profil. Jeder Bereich zeigt seine Liste in der Seitenleiste (S.sideMode); „Neuer Chat“ und „Markierte“
  * gehören zu den Chats. Unter 720 px Breite wird die Leiste zur Leiste unten (style.css), solange kein Chat offen ist.
  *
@@ -18,7 +19,7 @@
  */
 
 /** Zu welchem Bereich der Leiste eine Ansicht der Seitenleiste gehört. */
-const SECTION_OF = { chats: 'chats', contacts: 'chats', starred: 'chats', archived: 'chats', listEdit: 'chats', status: 'status', calls: 'calls', settings: 'settings', profile: 'profile' };
+const SECTION_OF = { chats: 'chats', contacts: 'chats', starred: 'chats', archived: 'chats', listEdit: 'chats', status: 'status', calls: 'calls', communities: 'communities', settings: 'settings', profile: 'profile' };
 
 function currentSection() {
   return SECTION_OF[S.sideMode] || 'chats';
@@ -39,8 +40,10 @@ function refreshRail() {
     !!st.connected,
     lockTitle('status', t('status')),
     lockTitle('callLog', t('calls')),
+    lockTitle('communities', t('communities')),
     canUse('status'),
     canUse('callLog'),
+    canUse('communities'),
     missedCalls(),
     me?.avatarId ?? null,
     me?.name ?? null,
@@ -80,6 +83,8 @@ function railItems() {
     btn('chats', 'chat', t('chats'), { badge: unread }),
     btn('status', 'status', t('status'), { dot: newStatus, disabled: !st.connected || !canUse('status'), title: lockTitle('status', t('status')) }),
     btn('calls', 'call', t('calls'), { badge: missedCalls(), disabled: !st.connected || !canUse('callLog'), title: lockTitle('callLog', t('calls')) }),
+    // Stufe 46: Communitys (communities.js) – zuerst die der Netze über die Bridge.
+    btn('communities', 'community', t('communities'), { disabled: !st.connected || !canUse('communities'), title: lockTitle('communities', t('communities')) }),
     h('div', { class: 'rail-space' }),
     btn('settings', 'settings', t('settings')),
     btn('profile', 'person', t('profile'), { face: avatar(me?.avatarId, 30, me?.name || st.phone?.name, me?.key) }),
@@ -94,6 +99,10 @@ function showSection(key) {
     showStatus();
   } else if (key === 'calls') {
     showCalls();
+  } else if (key === 'communities') {
+    // Aus der Leiste immer erst die Übersicht (communities.js).
+    COMM.page = null;
+    showCommunities();
   } else {
     if (key === 'settings') S.settingsPage = null;
     if (key === 'profile') S.profileEdit = null;
@@ -116,6 +125,7 @@ function subHead(title, onBack) {
 /** Seitenleiste der Bereiche aus dieser Datei (renderSidebar in app.js). */
 function navSidebar() {
   if (S.sideMode === 'calls') return callsSidebar();
+  if (S.sideMode === 'communities') return communitiesSidebar();
   if (S.sideMode === 'profile') return profileSidebar();
   return settingsSidebar();
 }
@@ -126,6 +136,7 @@ function sectionWelcome() {
   const card = (iconName, title, text, lock) =>
     h('div', { class: 'welcome section-welcome' }, h('div', {}, h('span', { class: 'welcome-icon' }, icon(iconName)), h('h1', {}, title), text ? h('p', {}, text) : null, lock ? h('div', { class: 'lock' }, icon('lock'), lock) : null));
   if (section === 'calls') return card('call', t('calls_welcome_title'), canUse('calls') ? t('calls_welcome_text') : t('calls_web_off'), t('calls_lock'));
+  if (section === 'communities') return card('community', t('communities_welcome_title'), t('communities_welcome_text'), null);
   if (section === 'settings') return card('settings', t('settings'), t('settings_welcome_text'), null);
   if (section === 'profile') return card('person', t('profile'), t('profile_name_hint'), t('welcome_lock'));
   return null;

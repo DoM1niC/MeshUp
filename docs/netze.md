@@ -397,6 +397,38 @@ Bridge-Link 1.3 (Feature `rich.v1`, P7). Was die App aus einem Netz bekommt, sie
   WhatsApp höchstens alle drei Stunden je Kontakt, prüft dabei aber das Profilbild); die Info kommt als `NetGhost` an
   alle eigenen Geräte. Mit dem Online-Status (siehe oben) steht dort live „online“ bzw. „zuletzt online …“.
 
+## Communitys
+
+WhatsApp-Communities über die Bridge (Vertrag `community.v1`, Bridge-Link 1.23, `docs/communities.md` des Gateways;
+App: `networks/NetCommunity.kt` für die Regeln, `NetCommunities.kt` für die Befehle, Oberfläche in `ui/communities/`).
+MeshUp-eigene Communitys kommen später dazu – die Übersicht hängt nur an `NetCommunity.Block`, nicht am Netz.
+
+- **Anzeige** (auch ohne `community.v1`): Eine Community ist ein `NetChat` mit `kind: space` (Name, `topic` =
+  Beschreibung, Bild), ihre Gruppen tragen `parent`. Die Chatliste zeigt die Gruppen und die Ankündigungen normal (wie bei
+  WhatsApp), nur den Space nicht. Die Ankündigungsgruppe erkennt die App an `defaultSub`, ältere Bridges an der Kennung
+  „…+cag“ ihrer Fähigkeiten.
+- **Reiter „Communitys“** unten zwischen „Aktuelles“ und „Anrufe“: je Community eine Gruppe im Stil der Einstellungen –
+  Kopf mit Bild (abgerundetes Quadrat), Name und „Community · N Gruppen“, „Ankündigungen“ (Megafon auf getönter Fläche,
+  letzte Nachricht, Zeit, Ungelesene), bis zu drei beigetretene Gruppen, „Alle ansehen“. Antippen öffnet den Chat; ohne
+  Communitys eine kurze Erklärung.
+- **Seite einer Community**: Bild, Name, Beschreibung, „Community · N Gruppen“ und „Gruppen in dieser Community“ –
+  beigetretene und (über `community_groups`) die übrigen. Beitreten geht bei WhatsApp über die Bridge nicht (whatsmeow nur
+  per Einladungslink, `community_join` antwortet `unsupported`): Solche Gruppen stehen mit „am Handy in WhatsApp
+  beitreten“ da; „Beitreten“ erscheint nur, wo ein Netz `caps.communityJoin` meldet.
+- **Verwalten** – nur mit `community.v1` im NetHello und `caps.community` des Netzes, als Admin (`selfAdmin`): „Neue
+  Community“ (FAB bzw. ⋮; Name, bei WhatsApp höchstens 25 Zeichen laut whatsmeow, Beschreibung, bei mehreren Netzen bzw.
+  Nummern mit `network`/`login`), „Gruppen hinzufügen“ (neue Gruppe mit mindestens einem Kontakt aus dem Netz:
+  `create_group` mit `parent`; vorhandene eigene Gruppe desselben Logins, in der ich Admin bin und die zu keiner Community
+  gehört: `community_link`), „Aus der Community entfernen“ (Rückfrage, `community_unlink`), „Community bearbeiten“ (Name,
+  Beschreibung, Bild – `group_info`, das Bild mittig quadratisch auf 640 px als JPEG, Base64, höchstens 512 KiB). Die
+  Bridge antwortet bis 60 s, die App wartet 70 s.
+- **Nur Admins**: In Gruppen mit `announce` (jede Ankündigungsgruppe) steht für Nicht-Admins statt der Eingabe „Nur Admins
+  können Nachrichten senden“. Die Netz-Info zeigt die Beschreibung, die Community der Gruppe und für Admins die Schalter
+  „Nur Admins dürfen senden“ (nicht an der Ankündigungsgruppe) und „Nur Admins dürfen die Gruppeninfo ändern“
+  (`group_settings`); am Mitglied „Zum Admin machen“ bzw. „Als Admin entfernen“ (`member` mit `promote`/`demote`).
+- Fehler: `not_admin` („Das dürfen nur Admins“), `rate_limited` (WhatsApp bremst), `too_large` (Bild), sonst die Meldung
+  der Bridge.
+
 ## Status
 
 Die Status der Kontakte im Netz (bei WhatsApp das Sammel-Portal „WhatsApp Status Broadcast“ der Bridge, `NetChat` mit
@@ -471,6 +503,8 @@ mit. DB 28 (`MIGRATION_STORY_LINKS`): `stories.linkUrl`, `linkTitle`, `linkDescr
 Linkvorschau eines Status (aus MeshUp wie aus dem Netz). DB 44 (`MIGRATION_CUSTOM_EMOJI`): `messages.emojis` und
 `reactions.emojiImage` – eigene Emoji der Netze (siehe [Eigene Emoji](#eigene-emoji-custom-emoji)). DB 46
 (`MIGRATION_NET_BLOCKED`): `conversations.netBlocked` – Kontakt eines Netz-Einzelchats im Netz blockiert (Bridge-Link 1.21).
+DB 49 (`MIGRATION_COMMUNITIES`): `conversations.netAnnounce`, `netLocked`, `netDefaultSub`, `netSelfAdmin`, `netTopic` –
+Communitys (siehe oben).
 Chat-IDs
 `x:<b8>:<raum>`, Kontakte `x:<b8>:<netz>:<id>` (`networks/NetIds.kt`), Teilnehmer in
 `group_members` mit `x:`-IDs bzw. dem eigenen Konto.
@@ -530,8 +564,15 @@ je Antwort `count` ohne Wählende. Der Computer fragt beim Anzeigen mit `{t: "po
 je Umfrage, `desktop/src/renderer/netpolls.js`) und zeigt „Anonym · N Stimmen“ und „Beendet“. Einmal-Ansichten aus Signal und
 Telegram brauchen am Computer nichts Neues (`viewOnce` wie bisher, geöffnet wird am Handy).
 
+Stufe 46: Communitys (`desktop/DesktopCommunities.kt`, `renderer/communities.js`) – Leiste „Communitys“ nach „Anrufe“ mit
+Übersicht und Seite wie in der App. Ein Computer ab dieser Stufe bekommt in „chats“ auch die Spaces (seine Chatliste trennt
+sie ab), Netz-Chats tragen `parent`, `announce`, `locked`, `defaultSub`, `selfAdmin`, `topic` und `netCaps.community`;
+„chatInfo“ nennt `topic`, `community` und `groupSettings`, memberActions `promote`/`demote`. `{t: "community", action, …}`
+mit networks, create, groups, join, link, unlink, linkable, contacts, createGroup, settings, info; was länger als 15 s
+dauert, antwortet mit `pending`. Mit älterem Handy ist die Leiste gesperrt. Prüfung: `tools/community-e2e.js`.
+
 ## Was noch fehlt
 
-Communities, Gruppenverwaltung, Kontakte zusammenführen, Optionen der Bridge und QR-Login am
-Computer (P8). Nicht möglich: eigenen Live-Standort senden, laufende Positionen eines Live-Standorts empfangen
+Kontakte zusammenführen, Optionen der Bridge und QR-Login am Computer (P8); bei Communitys Beitreten über die Bridge,
+Community löschen bzw. verlassen, Einladungslinks und Beitrittsanfragen (nicht Teil von `community.v1`). Nicht möglich: eigenen Live-Standort senden, laufende Positionen eines Live-Standorts empfangen
 (WhatsApp schickt sie nicht an verknüpfte Geräte), Umfragen mit Laufzeit.

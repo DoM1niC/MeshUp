@@ -197,6 +197,12 @@
  *      {list?, name, emoji, color, chats?} → {list}, „chatListDelete“ {list}, „chatListAdd“ {list, chat, on} (list = ID der
  *      Liste – id ist die der Anfrage). Ältere Handys: keine
  *      Listen-Chips, „+“ gesperrt mit Hinweis, kein „Zu Liste hinzufügen“ im Menü zum Chat
+ *  46  Communitys wie der Reiter „Communitys“ der App (communities.js, community.v1 der Bridge): „chats“ trägt für Computer
+ *      ab dieser Stufe auch die Communitys selbst (netKind space – nicht in der Chatliste), Netz-Chats parent, announce,
+ *      locked, defaultSub, selfAdmin, topic und netCaps.community; „chatInfo“ einer Netz-Gruppe topic, community {id,
+ *      title} und groupSettings {announce, locked, canChange}, memberActions dazu promote/demote („netMember“). Anfrage
+ *      „community“ {action: networks|create|groups|join|link|unlink|linkable|contacts|createGroup|settings|info, …}
+ *      (DesktopCommunities.kt). Ältere Handys: Leiste „Communitys“ gesperrt, kein Hinweis „Nur Admins …“
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -206,7 +212,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 45;
+  const API_LEVEL = 46;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -244,6 +250,7 @@
   const LEVEL_42 = 'netBlock netSearch';
   const LEVEL_43 = 'pollResults';
   const LEVEL_45 = 'chatLists chatListSet chatListDelete chatListAdd';
+  const LEVEL_46 = 'community';
 
   /** Anfrage → nötige Stufe; was hier fehlt, gibt es seit Stufe 1. */
   const REQUEST_LEVEL = Object.freeze(
@@ -277,6 +284,7 @@
       ...LEVEL_42.split(' ').map((t) => [t, 42]),
       ...LEVEL_43.split(' ').map((t) => [t, 43]),
       ...LEVEL_45.split(' ').map((t) => [t, 45]),
+      ...LEVEL_46.split(' ').map((t) => [t, 46]),
     ]),
   );
 
@@ -367,6 +375,8 @@
     archive: 44,
     // Eigene Listen der Chatliste: Chips, „Neue Liste erstellen“, „Zu Liste hinzufügen“ im Menü zum Chat.
     chatLists: 45,
+    // Communitys: Leiste „Communitys“, Seite einer Community, Verwaltung („community“), Admins ernennen (promote/demote).
+    communities: 46,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

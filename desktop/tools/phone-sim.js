@@ -24,7 +24,10 @@
  * „Schweden 2026“, aber kein Kontakt – Tom erwähnt sie, sie schreibt selbst. Mit --api 35 Sticker; mit --stickers schickt
  * Lucas Sticker (Foto, großes animiertes, das erst aufs Handy muss, Lottie), dazu Favoriten, „Zuletzt benutzt“ und das Paket
  * „Tiere“. Mit --api 45 eigene Listen der Chatliste (chatLists, chatListSet, chatListDelete, chatListAdd, Ereignis „chatLists“);
- * mit --lists gibt es „👪 Familie“ (Mama, Schweden 2026) und „Arbeit“. Beantwortet werden die Anfragen auf jeder Stufe.
+ * mit --lists gibt es „👪 Familie“ (Mama, Schweden 2026) und „Arbeit“. Mit --api 46 --communities
+ * eine WhatsApp-Community („Sportverein Nord“ mit Ankündigungen, „Vorstand“, „Training“
+ * – nur Admins senden – und der nicht beigetretenen „Zeltlager 2027“) samt „community“ und promote/demote (DemoCommunities).
+ * Beantwortet werden die Anfragen auf jeder Stufe.
  *
  * Mit --videos hat der Chat „Mama“ Videos (mit ffmpeg erzeugt, H.264 + AAC, in desktop/build-test/
  * phone-sim): ein kurzes, ein hohes, ein GIF-artiges ohne Ton, ein langes, das langsam kommt, und
@@ -1106,8 +1109,18 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
   };
   const members = () => [...GROUP_MEMBERS, ...strangers];
   const saved = (key) => contactList.some((c) => c.key === key);
+  // Stufe 46 (--communities): Beispiel-Community (DemoCommunities), erst mit addCommunityDemo.
+  let communities = null;
   const handler = (req) => fileOrDemo(req, () => {
     switch (req.t) {
+      case 'community':
+        if (!communities) throw new Error('Nur auf dem Handy verfügbar');
+        return communities.handle(req);
+      case 'netMember': {
+        const r = communities?.member(req);
+        if (r) return r;
+        throw new Error('Nur auf dem Handy verfügbar');
+      }
       case 'profile':
         return { ...profile };
       case 'avatar': {
@@ -1611,6 +1624,7 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
         return { sent: true };
       }
       case 'chatInfo':
+        if (communities?.info(req.chat)) return communities.info(req.chat);
         if (req.chat === 'bl11') {
           return { group: false, broadcast: true, title: chats.find((c) => c.id === 'bl11').title, name: null, autoName: `${recipients.length} Empfänger`, max: 256, recipients };
         }
@@ -1820,6 +1834,11 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
     messages.g1.push(msg('st1', { sender: 'Tom Kälkert', senderKey: 'dd44', text, time: Date.now() - 2000, mentions: mentionsJson([{ id: STRANGER.key, start: 0, length: 11 }], me, false, strangers) }));
     messages.g1.push(msg('st2', { sender: STRANGER.mentionName, senderKey: STRANGER.key, text: 'Hallo zusammen!', time: Date.now() - 1500 }));
   };
+  /** Stufe 45: Beispiel-Community (DemoCommunities) in der Chatliste und für „community“. */
+  handler.addCommunityDemo = () => {
+    communities ??= new DemoCommunities(chats, emit);
+    return communities;
+  };
   /** Tom erwähnt mich, Steven und alle in „Schweden 2026“ (ungelesen: „@“ in der Chatliste). */
   handler.addMentionDemo = () => {
     const text = '@Anna kannst du @Steven Burghardt fragen? @alle bitte bis Freitag';
@@ -1849,6 +1868,179 @@ function demoStoryAuthors() {
   ];
 }
 
+/**
+ * Stufe 46 (--communities): eine WhatsApp-Community wie DesktopApi sie liefert – „Sportverein Nord“ (ich Admin, Bridge mit
+ * community.v1) mit Ankündigungen, „Vorstand“ (ich Admin), „Training“ (nur Admins senden, ich nicht) und laut Bridge
+ * „Zeltlager 2027“ (nicht beigetreten); dazu die eigene Gruppe „Grillclub“ (Admin, ohne Community) zum Hinzufügen. Die
+ * Befehle („community“, „netMember“ promote/demote) stehen in commands und ändern den Stand wie die Bridge.
+ */
+class DemoCommunities {
+  static SPACE = 'x:ac8bed5d:verein';
+
+  constructor(chats, emit) {
+    this.chats = chats;
+    this.emit = emit;
+    this.commands = [];
+    this.members = [];
+    // Beitreten kann WhatsApp über die Bridge nicht (whatsmeow nur per Einladungslink) – für Tests einschaltbar.
+    this.joinable = false;
+    this.feature = true;
+    const now = Date.now();
+    const min = 60000;
+    const S = DemoCommunities.SPACE;
+    const net = () => ({ network: 'whatsapp', netLabel: 'WhatsApp', netCaps: { reply: true, react: true, community: this.feature } });
+    const base = { group: true, avatarId: null, lastOutgoing: false, lastStatus: 3, muted: false, pinned: false, favorite: false, online: false, status: null, typing: false, peerKey: null };
+    this.make = (id, title, o) => ({ ...base, ...net(), id, title, netKind: 'group', lastText: null, lastKind: null, lastTime: 0, unread: 0, parent: null, announce: false, locked: false, defaultSub: false, selfAdmin: false, topic: null, ...o });
+    this.space = this.make(S, 'Sportverein Nord', { netKind: 'space', selfAdmin: true, topic: 'Alles rund um den Verein – Training, Termine und Fahrten.' });
+    this.groups = [
+      this.make('x:ac8bed5d:verein-ann', 'Sportverein Nord', { parent: S, defaultSub: true, announce: true, locked: true, selfAdmin: true, lastText: 'Jahreshauptversammlung am Freitag 19 Uhr', lastKind: 0, lastTime: now - 20 * min, unread: 1, lastId: 'cm1' }),
+      this.make('x:ac8bed5d:verein-vorstand', 'Vorstand', { parent: S, selfAdmin: true, lastText: 'Lea: Haushalt ist fertig', lastKind: 0, lastTime: now - 45 * min, lastId: 'cm2' }),
+      this.make('x:ac8bed5d:verein-training', 'Training', { parent: S, announce: true, lastText: 'Trainer: Heute fällt das Training aus', lastKind: 0, lastTime: now - 3 * 60 * min, lastId: 'cm3' }),
+    ];
+    this.grill = this.make('x:ac8bed5d:grillclub', 'Grillclub', { selfAdmin: true, lastText: 'Wer bringt Kohle?', lastKind: 0, lastTime: now - 26 * 60 * min, lastId: 'cm4' });
+    this.remote = [
+      { id: '120363001@g.us', chat: this.groups[0].id, name: 'Sportverein Nord', defaultSub: true, joined: true },
+      { id: '120363002@g.us', chat: this.groups[1].id, name: 'Vorstand', defaultSub: false, joined: true },
+      { id: '120363003@g.us', chat: this.groups[2].id, name: 'Training', defaultSub: false, joined: true },
+      { id: '120363004@g.us', chat: null, name: 'Zeltlager 2027', defaultSub: false, joined: false },
+    ];
+    this.contacts = [
+      { key: 'x:ac8bed5d:whatsapp:lid-1', name: 'Lea Vogt', about: '+49 170 1111111', avatarId: null },
+      { key: 'x:ac8bed5d:whatsapp:lid-2', name: 'Paul Kern', about: '+49 170 2222222', avatarId: null },
+    ];
+    this.people = new Map([
+      ['x:ac8bed5d:verein-vorstand', [
+        { key: 'ab'.repeat(32), name: 'Anna', me: true, admin: true },
+        { key: 'x:ac8bed5d:whatsapp:lid-1', name: 'Lea Vogt', me: false, admin: false },
+        { key: 'x:ac8bed5d:whatsapp:lid-2', name: 'Paul Kern', me: false, admin: true },
+      ]],
+    ]);
+    chats.unshift(this.space, ...this.groups, this.grill);
+  }
+
+  changed() {
+    this.emit?.({ t: 'event', e: 'chats', chats: this.chats });
+  }
+
+  /** Ohne community.v1 der Bridge: nur die Anzeige. */
+  setFeature(on) {
+    this.feature = !!on;
+    for (const c of this.chats) if (c.network === 'whatsapp' && c.netCaps) c.netCaps = { ...c.netCaps, community: this.feature };
+    this.changed();
+  }
+
+  chatOf(id) {
+    return this.chats.find((c) => c.id === id) || null;
+  }
+
+  /** „chatInfo“ einer Gruppe der Demo wie DesktopApi.netChatInfo (Stufe 46: topic, community, groupSettings, promote/demote). */
+  info(id) {
+    const c = this.chatOf(id);
+    if (!c || c.netKind === 'space' || !(c.parent === DemoCommunities.SPACE || c.id === this.grill.id)) return null;
+    const members = (this.people.get(id) || [{ key: 'ab'.repeat(32), name: 'Anna', me: true, admin: c.selfAdmin }]).map((m) => ({ ...m, avatarId: null, mentionName: m.name, detail: null }));
+    return {
+      group: true, network: 'whatsapp', netLabel: 'WhatsApp', netKind: 'group', title: c.title, avatarId: null, active: true, disappearing: 0, phones: [], identifiers: [],
+      security: 'Nachrichten in WhatsApp-Chats sind nur auf dem Weg zwischen MeshUp und der Bridge verschlüsselt.',
+      memberCount: members.length, memberActions: c.selfAdmin ? ['kick', 'invite', 'revoke', 'promote', 'demote'] : ['invite'], reason: false, banned: [], invited: [],
+      topic: c.topic, community: c.parent ? { id: this.space.id, title: this.space.title } : null,
+      groupSettings: { announce: !!c.announce, locked: !!c.locked, canChange: !!c.selfAdmin && this.feature, canAnnounce: !c.defaultSub },
+      netCaps: c.netCaps,
+      members,
+    };
+  }
+
+  /** „netMember“ promote/demote in der Demo (andere Aktionen: null = nicht zuständig). */
+  member(req) {
+    const list = this.people.get(req.chat);
+    if (!list || !['promote', 'demote'].includes(req.action)) return null;
+    this.members.push({ chat: req.chat, member: req.member, action: req.action });
+    const m = list.find((x) => x.key === req.member);
+    if (m) m.admin = req.action === 'promote';
+    return {};
+  }
+
+  fail(message, code = 'NET_SETTING') {
+    throw Object.assign(new Error(message), { code });
+  }
+
+  /** „community“ {action, …} wie DesktopApi.community. */
+  async handle(req) {
+    const { action } = req;
+    this.commands.push(JSON.parse(JSON.stringify({ ...req, t: undefined, id: undefined })));
+    const now = Date.now();
+    if (action === 'networks') return { networks: this.feature ? [{ bridge: 'ac8bed5d'.repeat(8), network: 'whatsapp', login: 'l1', label: 'WhatsApp', account: null, maxName: 25 }] : [] };
+    if (action === 'create') {
+      const id = `x:ac8bed5d:neu${this.commands.length}`;
+      this.chats.unshift(this.make(id, req.name, { netKind: 'space', selfAdmin: true, topic: req.description || null }));
+      this.changed();
+      return { chat: id };
+    }
+    if (req.chat !== DemoCommunities.SPACE && !['settings', 'info'].includes(action)) this.fail('Chat nicht gefunden', 'CHAT_NOT_FOUND');
+    switch (action) {
+      case 'groups':
+        await new Promise((r) => setTimeout(r, 150));
+        return { groups: this.remote.map((g) => ({ ...g })), canJoin: this.joinable };
+      case 'join': {
+        if (!this.joinable) this.fail('Einer Gruppe der Community kannst du nur am Handy beitreten.');
+        const g = this.remote.find((x) => x.id === req.remote);
+        if (!g) this.fail('Ungültige Anfrage', 'BAD_REQUEST');
+        const id = `x:ac8bed5d:join-${g.id.split('@')[0]}`;
+        g.joined = true;
+        g.chat = id;
+        this.chats.push(this.make(id, g.name, { parent: DemoCommunities.SPACE, lastTime: now }));
+        this.changed();
+        return { chat: id };
+      }
+      case 'linkable':
+        return { groups: this.grill.parent ? [] : [{ id: this.grill.id, title: this.grill.title, avatarId: null }] };
+      case 'link': {
+        const c = this.chatOf(req.group);
+        if (!c) this.fail('Chat nicht gefunden', 'CHAT_NOT_FOUND');
+        c.parent = DemoCommunities.SPACE;
+        this.remote.push({ id: '120363005@g.us', chat: c.id, name: c.title, defaultSub: false, joined: true });
+        this.changed();
+        return {};
+      }
+      case 'unlink': {
+        const c = this.chatOf(req.group);
+        if (!c) this.fail('Chat nicht gefunden', 'CHAT_NOT_FOUND');
+        c.parent = null;
+        this.remote = this.remote.filter((g) => g.chat !== c.id);
+        this.changed();
+        return {};
+      }
+      case 'contacts':
+        return { contacts: this.contacts.map((c) => ({ ...c })) };
+      case 'createGroup': {
+        const id = `x:ac8bed5d:gruppe${this.commands.length}`;
+        this.chats.push(this.make(id, req.name, { parent: DemoCommunities.SPACE, selfAdmin: true, lastTime: now }));
+        this.remote.push({ id: `12036301${this.commands.length}@g.us`, chat: id, name: req.name, defaultSub: false, joined: true });
+        this.changed();
+        return { chat: id };
+      }
+      case 'settings': {
+        const c = this.chatOf(req.chat);
+        if (!c?.selfAdmin) this.fail('Nicht erlaubt', 'NOT_ALLOWED');
+        if (typeof req.announce === 'boolean') c.announce = req.announce;
+        if (typeof req.locked === 'boolean') c.locked = req.locked;
+        this.changed();
+        return {};
+      }
+      case 'info': {
+        const c = this.chatOf(req.chat);
+        if (!c?.selfAdmin) this.fail('Nicht erlaubt', 'NOT_ALLOWED');
+        if (typeof req.name === 'string') c.title = req.name;
+        if (typeof req.description === 'string') c.topic = req.description || null;
+        this.changed();
+        return {};
+      }
+      default:
+        this.fail('Ungültige Anfrage', 'BAD_REQUEST');
+    }
+    return {};
+  }
+}
+
 /** Videos für den Chat „Mama“ (--videos): kurz, hoch, GIF-artig, langsam, erst aufs Handy zu laden. */
 function demoFiles(dir, onChange) {
   const v = makeDemoVideos(dir);
@@ -1862,7 +2054,7 @@ function demoFiles(dir, onChange) {
   return files;
 }
 
-module.exports = { connectPhone, phoneAtRelay, parsePairing, demoHandler, demoStoryAuthors, storyLayersOf, DemoCalls, DemoSos, DemoFiles, demoFiles, makeDemoVideos, chunkSizeFor, demoPng, demoStickerPng, demoLottie };
+module.exports = { connectPhone, phoneAtRelay, parsePairing, demoHandler, demoStoryAuthors, storyLayersOf, DemoCalls, DemoSos, DemoFiles, DemoCommunities, demoFiles, makeDemoVideos, chunkSizeFor, demoPng, demoStickerPng, demoLottie };
 
 /** Was die erste Desktop-Version der App konnte (Stufe 1); alles andere: „Unbekannte Anfrage“. */
 const STAGE_1 = new Set(['profile', 'chats', 'avatar', 'open', 'close', 'more', 'send', 'react', 'read', 'media']);
@@ -1914,6 +2106,7 @@ if (require.main === module) {
     const handler = demoHandler(calls, sos, files, (m) => (m.e !== 'calls' || callLogEvents()) && phone?.send(m));
     if (process.argv.includes('--stories')) handler.storyAuthors.push(...demoStoryAuthors());
     if (process.argv.includes('--mentions')) handler.addMentionDemo();
+    if (process.argv.includes('--communities')) handler.addCommunityDemo();
     if (process.argv.includes('--strangers')) handler.addStrangerDemo();
     if (process.argv.includes('--stickers')) handler.addStickerDemo();
     if (process.argv.includes('--emoji')) handler.addCustomEmojiDemo();

@@ -340,6 +340,8 @@ function networkInfoEl(info) {
       info.group ? h('div', { class: 'info-sub' }, t('group_members', { count: total })) : null,
     ),
     info.about ? infoGroup(null, infoLine('info', info.about, aboutSub(info))) : null,
+    // Stufe 46: Beschreibung, Community der Gruppe und – für Admins – die Gruppeneinstellungen (communities.js).
+    c ? communityInfoParts(c, info) : null,
     galleryCard(c?.id),
     infoGroup(null, infoLine('lock', t('net_security_title'), info.security || null), starredAction()),
     info.group && (members.length || actions.includes('invite')) ? netMembersCard(c, info, members, total, actions) : null,
@@ -442,7 +444,7 @@ function netMemberRow(c, info, mm, actions) {
     mm.admin ? h('span', { class: 'chip' }, t('admin')) : null,
   );
   const canMessage = !!mm.key && canUse('mentions');
-  const manage = actions.includes('kick') || actions.includes('ban');
+  const manage = actions.includes('kick') || actions.includes('ban') || actions.includes('promote') || actions.includes('demote');
   if (mm.me || !(canMessage || manage)) return row;
   row.classList.add('clickable');
   row.tabIndex = 0;
@@ -484,6 +486,9 @@ function netMemberMenu(c, info, mm, actions, anchor) {
       { class: 'menu' },
       mm.key && canUse('mentions') ? item(t('message_to', { name: mm.name }), () => openMemberChat(c, mm)) : null,
       mm.key && canUse('memberInfo') ? item(t('view_info'), () => openMemberInfo(c.id, mm)) : null,
+      // Stufe 46 (community.v1): Admins ernennen bzw. absetzen wie bei WhatsApp – ohne Rückfrage.
+      actions.includes('promote') && !mm.admin ? item(t('net_member_promote'), () => runNetMember(c, mm, 'promote')) : null,
+      actions.includes('demote') && mm.admin ? item(t('net_member_demote'), () => runNetMember(c, mm, 'demote')) : null,
       actions.includes('kick') ? item(t('remove_member'), () => netMemberConfirm(c, info, mm, 'kick')) : null,
       actions.includes('ban') ? item(t('net_member_ban'), () => netMemberConfirm(c, info, mm, 'ban'), 'danger') : null,
     ),

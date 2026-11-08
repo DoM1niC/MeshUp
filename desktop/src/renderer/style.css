@@ -14056,4 +14056,183 @@ label.set-row {
   padding: 10px 20px;
   color: var(--text-2);
   font-size: 13.5px;
+/* ------------------------------------------------------------ Communitys (communities.js, Stufe 46) */
+
+/* Bild einer Community als abgerundetes Quadrat wie in der App (Gruppen bleiben rund). */
+.avatar.square {
+  border-radius: 28%;
+}
+
+/* „Ankündigungen“: Megafon auf getönter Fläche in derselben Form. */
+.announce-icon {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 28%;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.announce-icon .icon {
+  width: 55%;
+  height: 55%;
+}
+
+.community-list > .community-card,
+.community-page > .info-card {
+  margin-top: 14px;
+}
+
+.community-card > .community-head,
+.community-card > .community-all {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.community-head .set-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.community-head .community-name {
+  font-size: 16px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.community-card > .community-all {
+  gap: 16px;
+  min-height: 52px;
+  color: var(--accent);
+}
+
+.community-card > .community-all .icon {
+  margin-left: 8px;
+}
+
+/* Chats in der Gruppe: wie Zeilen der Chatliste, aber flach auf der Fläche der Gruppe. */
+.info-card > .chat-row.community-chat {
+  height: auto;
+  min-height: 64px;
+  margin: 0;
+  padding: 10px 12px 10px 16px;
+  border-radius: 4px;
+}
+
+.info-card > .chat-row.community-chat.active {
+  background: var(--selected);
+}
+
+.info-card > .chat-row.community-chat.remote {
+  cursor: default;
+}
+
+.community-chat.remote .preview {
+  color: var(--text-2);
+}
+
+.community-join {
+  flex: none;
+}
+
+.community-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 24px 16px 20px;
+  border-radius: 24px;
+  background: var(--group-bg);
+  text-align: center;
+}
+
+.community-hero h2 {
+  margin: 8px 0 0;
+  font-size: 20px;
+}
+
+.community-topic {
+  margin: 8px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.community-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 32px 16px;
+  text-align: center;
+}
+
+.community-empty h3 {
+  margin: 8px 0 0;
+}
+
+.community-empty p {
+  margin: 0;
+}
+
+.community-loading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Dialoge „Neue Community“, „Community bearbeiten“, „Neue Gruppe“: Name mit Zähler, Beschreibung, Netz. */
+.community-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.community-field .field {
+  flex: 1;
+  min-width: 0;
+}
+
+.field-counter {
+  min-width: 44px;
+  color: var(--text-2);
+  font-size: 12px;
+  text-align: right;
+}
+
+.community-dialog textarea.field,
+.community-dialog select.field {
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 8px;
+  resize: vertical;
+}
+
+.community-link .info-body {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+}
+
+.community-picture {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.community-picture-face .avatar,
+.community-picture-face img {
+  border-radius: 28%;
+  object-fit: cover;
 }
