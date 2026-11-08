@@ -175,7 +175,9 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   Medium bei ihm gelöscht; der Absender sieht „Geöffnet“ (wie bei WhatsApp nur mit
   Lesebestätigungen) und kann es selbst nicht mehr öffnen. Weiterleiten, Speichern, Kopieren,
   Markieren und Anpinnen gehen nicht, in Galerie, Chatliste und Benachrichtigung erscheint nur die
-  Art. Ältere Versionen bekommen statt des Mediums nur den Hinweis, MeshUp zu aktualisieren
+  Art. Ältere Versionen bekommen statt des Mediums nur den Hinweis, MeshUp zu aktualisieren. In Netz-Chats
+  (WhatsApp, Signal, Telegram über die eigene Bridge) geht es ebenso, wo Bridge und Netz es können
+  (`viewoncesend.v1`, siehe [netze.md](netze.md)) – sonst fehlt der Schalter
 - **Geplante Nachrichten:** langer Druck auf Senden → „Senden planen“, Tag und Uhrzeit im
   Material-3-Wähler; über dem Eingabefeld die geplanten des Chats (bearbeiten, löschen, sofort
   senden). Zum Zeitpunkt geht die Nachricht ganz normal raus – ist niemand erreichbar, wartet sie
@@ -965,7 +967,8 @@ Download, Starten, Updates und das Protokoll zwischen Handy und Computer beschre
   ansehen, liken, speichern und posten,
   Nachrichten markieren (Stern) und die markierten ansehen (Hauptmenü bzw. Chatinfo),
   Nachrichten anpinnen und lösen (Leiste oben im Chat); „Einmal ansehen“ erscheint nur als
-  Platzhalter „Auf dem Handy öffnen“ – das Medium verlässt das Handy nicht; Nachrichten planen
+  Platzhalter „Auf dem Handy öffnen“ – das Medium verlässt das Handy nicht; senden lässt es sich aus der
+  Sendeansicht (die Eins in der Bildunterschrift, ab Funktionsstufe 48 des Handys); Nachrichten planen
   (Rechtsklick auf Senden) und die geplanten bearbeiten, löschen oder sofort senden – auch Fotos,
   Videos und Dateien (Rechtsklick auf Senden im Sendedialog, ab Funktionsstufe 30 des Handys; in
   der Liste mit Vorschaubild, bearbeiten lassen sich Zeitpunkt und Bildunterschriften)

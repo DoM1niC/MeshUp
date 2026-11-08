@@ -127,7 +127,10 @@ Was geht:
 - **Angepinnte Nachrichten:** Leiste oben im Chat (Klick springt hin, × löst), anpinnen für
   24 Stunden, 7 oder 30 Tage und lösen im Nachrichtenmenü – erlaubt ist, was das Handy erlaubt
 - **Einmal ansehen:** nur ein Platzhalter („Foto“ mit der Eins, „Auf dem Handy öffnen“ bzw.
-  „Geöffnet“); das Handy liefert solche Medien gar nicht erst an den Computer aus
+  „Geöffnet“); das Handy liefert solche Medien gar nicht erst an den Computer aus. Senden geht ab
+  Funktionsstufe 48 des Handys aus der Sendeansicht: die Eins rechts in der Bildunterschrift (ein
+  einzelnes Foto bzw. Video, ohne Bildunterschrift, nie im Original) – in Netz-Chats nur, wo `netCaps.viewOnce`
+  es erlaubt (`viewOnceKinds`, Bridge-Link 1.24 `viewoncesend.v1`); `viewOnce: true` an „sendMedia“/„scheduleMedia“
 - **Geplante Nachrichten:** Rechtsklick auf Senden → „Senden planen“ (Datum und Uhrzeit); über dem
   Eingabefeld „Geplant: n“, rechts die Liste zum Bearbeiten, Löschen und sofort Senden. Gesendet
   wird vom Handy zum Zeitpunkt – auch wenn der Computer dann aus ist

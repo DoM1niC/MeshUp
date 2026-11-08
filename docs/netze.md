@@ -237,15 +237,28 @@ einem Tablet oder am Computer zeigen. Verlassen der Seite bricht den Vorgang ab
   Blase „Nicht mehr auf dem Server des Netzes“ mit „Beim Handy nachfordern“ (`NetCommand media_request`).
 - **Senden:** wie in MeshUp-Chats vorbereitet (Qualität aus dem Sendedialog, Videos umkodiert, lange
   Sprachnachrichten als Datei) und als `NetSend` mit dem gewohnten `Message`-Payload; Datei-Angebote holt sich das
-  Gateway mit dem Datei-Protokoll von diesem Gerät.
+  Gateway mit dem Datei-Protokoll von diesem Gerät. „Einmal ansehen“ siehe nächster Punkt.
 - **Einmal ansehen senden** (Bridge-Link 1.24, `viewoncesend.v1`, Vertrag: [viewonce-send.md](viewonce-send.md)): WhatsApp
-  (Foto, Video, Sprachnachricht), Signal (Foto, Video) und Telegram (Foto, Video, Sprachnachricht, nur Einzelchats). Die App
-  bietet es an, wenn `NetHello.features` `viewoncesend.v1` nennt, das Netz `caps.viewOnceSend` (Arten in `caps.viewOnceKinds`,
-  fehlt = Foto und Video) und der Chat nicht `caps.viewOnceSend: false`. Sie schickt die `Payload.Message` wie an
-  MeshUp-Kontakte (Medium nur in `viewOnce`, ohne Text); das Gateway lädt das Medium hoch und schickt `net.send` mit
-  `viewOnce: true`. Das Echo kommt als eigene Einmal-Ansicht (`Message.viewOnce`), „geöffnet“ vom Kontakt als `NetReceipt`
-  mit `opened` (WhatsApp, Signal; Telegram nicht). Wo es nicht geht, antwortet das Gateway selbst `unsupported` mit deutschem
-  Grund.
+  direkt (Foto, Video, Sprachnachricht), Signal (Foto, Video) und Telegram (Foto, Video, Sprachnachricht, nur Einzelchats);
+  „geöffnet“ vom Kontakt kommt bei WhatsApp und Signal, nicht bei Telegram. Der Schalter mit der
+  Eins im Sendedialog (ein einzelnes Foto bzw. Video) und bei der eingerasteten Sprachaufnahme erscheint in Netz-Chats nur,
+  wenn die Bridge `viewoncesend.v1` in `NetHello.features` nennt und das Netz `caps.viewOnceSend: true` hat – und nur für
+  die Arten aus `caps.viewOnceKinds` (`"image"`, `"video"`, `"voice"`; fehlt = Fotos und Videos); nicht, wenn der Chat
+  `caps.viewOnceSend: false` meldet (Telegram-Gruppen, Kanäle, eigener Chat); nie im Status-Chat, in
+  Kanälen und Communitys (`networks/NetViewOnce.sendKinds`). Gesendet wird wie an einen MeshUp-Kontakt: `NetSend.inner` ist
+  ein `Payload.Message` mit `id` = `txn`, ohne `groupId`, das Medium nur in `viewOnce` (`ViewOnceMedia`: Foto als JPEG in
+  `image` mit `width`/`height`; kurze Sprachnachricht als Ogg/Opus in `audio` mit `audioDurationMs`; Video als `file` –
+  `FileOffer` mit `video/mp4`, ohne Vorschaubild, die Blöcke holt das Gateway wie sonst per Datei-Protokoll; lange
+  Sprachnachricht als `file` mit `audio/ogg` und `audioDurationMs` in `ViewOnceMedia`; `limitCount`/`limitMs` 0). Anders als
+  an MeshUp-Kontakte **ohne `text`** (kein Hinweis für ältere Versionen, keine Bildunterschrift) und ohne `mentions`,
+  `image`/`audio`/`file`/`album`/`link` oben leer; `replyTo`, `thread`/`replyFallback` und `expiresInMs` bleiben
+  (`NetViewOnce.forNet`). Das Gateway macht daraus `net.send` mit `viewOnce: true`. Kann das Netz bzw. der Chat es nicht
+  (App-seitig vorab geprüft in `Networks.sendMessage`, oder `net.ack` mit `unsupported`), steht die Nachricht als
+  fehlgeschlagen da – Grund „WhatsApp nimmt „Einmal ansehen“ in diesem Chat nicht an“ (Antippen → „Erneut senden“ bzw.
+  löschen). Das Echo der Bridge (`fromMe` mit `txn`) trifft die eigene Sendung (`Networks.ownEcho`): Sie bekommt die
+  Ereignis-ID, es entsteht keine zweite; sie bleibt eine gesendete Einmal-Ansicht, die man selbst nicht öffnen kann. Andere
+  eigene Geräte bekommen das Echo als eigene Einmal-Ansicht (nicht von selbst geladen). `net.receipt` mit `opened` eines
+  Kontakts → im Einzelchat „Geöffnet“ und das eigene Medium ist weg (wie bei MeshUp-Kontakten; in Gruppen nach 14 Tagen).
 - **Einmal ansehen empfangen** (Bridge-Link 1.21, `viewonce.v1` – Signal und Telegram, WhatsApp schon vorher mit
   `NetContent.viewOnce`): Das Gateway legt das vorbereitete Medium wie bei MeshUp-Kontakten in `Message.viewOnce`
   (`ViewOnceMedia`, ohne Vorschaubild und Bildunterschrift; im Text nur der Hinweis für ältere Apps, die das Medium so nie zu
@@ -579,6 +592,13 @@ sie ab), Netz-Chats tragen `parent`, `announce`, `locked`, `defaultSub`, `selfAd
 „chatInfo“ nennt `topic`, `community` und `groupSettings`, memberActions `promote`/`demote`. `{t: "community", action, …}`
 mit networks, create, groups, join, link, unlink, linkable, contacts, createGroup, settings, info; was länger als 15 s
 dauert, antwortet mit `pending`. Mit älterem Handy ist die Leiste gesperrt. Prüfung: `tools/community-e2e.js`.
+
+Stufe 48: „Einmal ansehen“ vom Computer senden (`desktop/DesktopViewOnce.kt`, `renderer/sendview.js`, `renderer/netcaps.js`) –
+die Eins rechts in der Bildunterschrift der Sendeansicht, nur für ein einzelnes Foto bzw. Video; in MeshUp-Chats immer, in
+Netz-Chats nur, wenn deren `netCaps` `viewOnce: true` nennen (`viewOnceKinds` = welche Arten, wie `caps.viewOnceKinds`). An:
+Bildunterschrift gesperrt, Hinweis darüber, „Original“ gesperrt. „sendMedia“ und „scheduleMedia“ tragen dann `viewOnce:
+true`; das Handy sendet ohne Bildunterschrift, Fotos in „Hoch“, und lehnt ab, was nicht geht (Fehler VIEW_ONCE). Mit älterem
+Handy fehlt der Schalter. Prüfung: `tools/viewonce-e2e.js`.
 
 ## Was noch fehlt
 
