@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+302a9f3d – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+6ab49e03 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -3218,7 +3218,7 @@
         if (typeof module === "object" && module.exports) module.exports = api;
         else root.MeshPhoneCompat = api;
       })(globalThis, () => {
-        const API_LEVEL = 47;
+        const API_LEVEL = 48;
         const NEEDED = 3;
         const UPDATE_URL = "https://git.3dns.eu/dom1nic/meshup/releases/tag/nightly";
         const LEVEL_2 = "around upload sendMedia sendVoice poll vote edit delete forward retry info votes reactors typing chatSet clearChat deleteChat chatInfo contacts startChat block createGroup group fileInfo fileChunk download search stories storyMedia storySeen storyReply storyPost storyDelete storyViews";
@@ -3374,7 +3374,9 @@
           // Communitys: Leiste „Communitys“, Seite einer Community, Verwaltung („community“), Admins ernennen (promote/demote).
           communities: 46,
           // MeshUp-Communitys ohne Bridge: anlegen, Gruppen, Beitreten per Anfrage, einladen, verlassen; „nur Admins senden“ in MeshUp-Gruppen.
-          meshCommunities: 47
+          meshCommunities: 47,
+          // „Einmal ansehen“ im Sendedialog: viewOnce an „sendMedia“/„scheduleMedia“ (nur ein Feld), netCaps.viewOnce der Netz-Chats.
+          viewOnceSend: 48
         });
         function levelOf(hello) {
           const api = Number(hello?.api);
@@ -5730,7 +5732,8 @@
             }),
             copyText: call((text) => navigator.clipboard.writeText(String(text ?? ""))),
             // at (Stufe 30): planen statt gleich senden – dieselben Uploads, dann „scheduleMedia“. thread (Stufe 36): im Thread.
-            sendMedia: call(async ({ chat, items, quality, replyTo, at, thread }) => {
+            // viewOnce (Stufe 48): „Einmal ansehen“.
+            sendMedia: call(async ({ chat, items, quality, replyTo, at, thread, viewOnce }) => {
               const session = c.phone();
               const list = (Array.isArray(items) ? items : []).slice(0, 30);
               const total = list.reduce((n, it) => n + (Number(it.size) || 0), 0);
@@ -5744,8 +5747,9 @@
               }
               c.emit("transfer", { chat, kind: "upload", done: true });
               const inThread = thread ? { thread: String(thread) } : {};
-              if (at) return session.request("scheduleMedia", { chat, quality, replyTo: replyTo || null, ...inThread, items: uploaded, at });
-              return session.request("sendMedia", { chat, quality, replyTo: replyTo || null, ...inThread, items: uploaded });
+              const once = viewOnce === true ? { viewOnce: true } : {};
+              if (at) return session.request("scheduleMedia", { chat, quality, replyTo: replyTo || null, ...inThread, ...once, items: uploaded, at });
+              return session.request("sendMedia", { chat, quality, replyTo: replyTo || null, ...inThread, ...once, items: uploaded });
             }),
             sendVoice: call(async ({ chat, bytes: data, durationMs, waveform, replyTo, thread }) => {
               const session = c.phone();
@@ -5967,7 +5971,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+302a9f3d" : "dev";
+  var VERSION = true ? "0.1.0+6ab49e03" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -6937,6 +6941,11 @@
     vo_voice: 'Voice message',
     vo_opened: 'Opened',
     vo_open_on_phone: 'Open on your phone',
+    // Sendeansicht (Stufe 48): „Einmal ansehen“ wie im Sendedialog der App.
+    vo_toggle_on: 'View once is on',
+    vo_toggle_off: 'Send as view once',
+    vo_caption_off: 'No caption with view once',
+    vo_send_hint: 'The recipient can open it only once – no screenshots, no saving, no forwarding.',
 
     // Geplante Nachrichten
     schedule_send: 'Schedule message',
@@ -8173,6 +8182,11 @@
     vo_voice: 'Sprachnachricht',
     vo_opened: 'Geöffnet',
     vo_open_on_phone: 'Auf dem Handy öffnen',
+    // Sendeansicht (Stufe 48): „Einmal ansehen“ wie im Sendedialog der App.
+    vo_toggle_on: '„Einmal ansehen“ ist an',
+    vo_toggle_off: 'Als „Einmal ansehen“ senden',
+    vo_caption_off: 'Bei „Einmal ansehen“ ohne Bildunterschrift',
+    vo_send_hint: 'Der Empfänger kann es nur einmal öffnen – ohne Bildschirmfoto, Speichern oder Weiterleiten.',
 
     // Geplante Nachrichten
     schedule_send: 'Senden planen',
@@ -9451,6 +9465,10 @@
  *      Netz an Community-Befehlen kann). „community“ mit einer MeshUp-Community bzw. create mit mesh: true, neu invite,
  *      inviteReset (→ {link, text}) und leave {chat, groups}; networks nennt MeshUp zuerst (mesh: true). Ältere Handys:
  *      nur Netz-Communitys, MeshUp unter „Neue Community“ fehlt
+ *  48  „Einmal ansehen“ senden wie in der App (sendview.js): „sendMedia“ und „scheduleMedia“ mit viewOnce: true für genau ein
+ *      Foto bzw. Video (ohne Bildunterschrift, Fotos nie im Original; sonst Fehler VIEW_ONCE) – in MeshUp-Chats und in
+ *      Netz-Chats, deren netCaps viewOnce: true nennen (Bridge-Link 1.24, viewoncesend.v1; viewOnceKinds = welche Arten).
+ *      Ältere Handys überlesen viewOnce – der Schalter fehlt dann
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -9460,7 +9478,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 47;
+  const API_LEVEL = 48;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -9627,6 +9645,8 @@
     communities: 46,
     // MeshUp-Communitys ohne Bridge: anlegen, Gruppen, Beitreten per Anfrage, einladen, verlassen; „nur Admins senden“ in MeshUp-Gruppen.
     meshCommunities: 47,
+    // „Einmal ansehen“ im Sendedialog: viewOnce an „sendMedia“/„scheduleMedia“ (nur ein Feld), netCaps.viewOnce der Netz-Chats.
+    viewOnceSend: 48,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */
@@ -9837,7 +9857,8 @@ const MeshLazy = (() => {
  * ({reply, react, edit, delete, poll, location, cards, images, videos, audio, voice, files, typing}, je true/false; aus den
  * Fähigkeiten der Bridge, networks.NetCaps in der App). Ohne neue Stufe: Ältere Handys schicken netCaps nicht – dann gilt
  * wie bisher alles; MeshUp-Chats ohnehin. Bearbeiten und Löschen für alle rechnet das Handy je Nachricht aus (canEdit,
- * canRevoke). Ab Stufe 36 dazu thread (Threads, Bridge-Link thread.v1, caps.thread ≥ 1) – siehe thread().
+ * canRevoke). Ab Stufe 36 dazu thread (Threads, Bridge-Link thread.v1, caps.thread ≥ 1) – siehe thread(). Ab Stufe 48 dazu
+ * viewOnce und viewOnceKinds („Einmal ansehen“ senden, Bridge-Link 1.24 viewoncesend.v1) – siehe viewOnce().
  *
  * Läuft in der Oberfläche (window.MeshNetCaps) und unter Node (Tests).
  */
@@ -9894,12 +9915,31 @@ const MeshLazy = (() => {
     return chat.network ? caps?.thread === true : true;
   }
 
+  /** Ohne viewOnceKinds: Fotos und Videos (wie die Bridge es meint). */
+  const VIEW_ONCE_DEFAULT = Object.freeze(['image', 'video']);
+
+  /**
+   * „Einmal ansehen“ für ein Teil der Art [as] (image, video, voice wie im Sendedialog) anbieten? MeshUp-Chats ja (auch
+   * Broadcast-Listen, wie in der App), der Status-Chat nie; Netz-Chats nur mit ausdrücklichem viewOnce: true
+   * (Bridge und Netz können es, Stufe 48) und nur für die Arten in viewOnceKinds (fehlt = Fotos und Videos). Ob das Handy es
+   * kann (Stufe 48), prüft der Aufrufer.
+   */
+  function viewOnce(chat, as) {
+    if (!chat || chat.netKind === 'status') return false;
+    if (!['image', 'video', 'voice'].includes(as)) return false;
+    if (!chat.network) return true;
+    const caps = chat.netCaps && typeof chat.netCaps === 'object' ? chat.netCaps : null;
+    if (caps?.viewOnce !== true) return false;
+    const kinds = Array.isArray(caps.viewOnceKinds) ? caps.viewOnceKinds : VIEW_ONCE_DEFAULT;
+    return kinds.includes(as);
+  }
+
   /** Kennung des Stands – ändert er sich, zeichnet die Eingabezeile neu. */
   function signature(chat) {
     return chat?.network ? KEYS.map((k) => (allows(chat, k) ? '1' : '0')).join('') : '';
   }
 
-  return Object.freeze({ KEYS, allows, media, anyFile, attach, file, thread, signature });
+  return Object.freeze({ KEYS, allows, media, anyFile, attach, file, thread, viewOnce, signature });
 });
 
 
@@ -25722,7 +25762,7 @@ const MeshStoryEditor = (() => {
    setSending, previewEl, attachment, MeshEmoticons, MeshImageFile, openEmojiPanel, insertIntoField, loadStories,
    storyPrivacyDialog, storyPrivacyLabel, QUALITIES, MAX_ATTACH, setToggle, MeshMentions, attachMentionSuggest,
    setFieldMentions, fieldMentions, mentionChatOf, placeNear, scheduleDialog, scheduledLabel, scheduledMediaLabel, threadParams, threadRootNow,
-   MeshStoryEditor, fromFileList, copiedFilePaths */
+   MeshStoryEditor, fromFileList, copiedFilePaths, MeshNetCaps */
 
 /*
  * Fotos, Videos und Dateien vor dem Senden – bzw. Fotos und Videos für einen Status – wie bei WhatsApp Web: oben die
@@ -25741,6 +25781,9 @@ const MeshStoryEditor = (() => {
  * Bildunterschrift an „sendMedia“ – erst ab Stufe 29 des Handys (captionMentions), ältere senden nur den Text.
  * Rechtsklick auf Senden (wie im Eingabefeld): „Senden planen“ – dieselben Teile samt Bildunterschriften, Qualität und
  * Zuschnitt gehen zum gewählten Zeitpunkt vom Handy raus („scheduleMedia“, ab Stufe 30 des Handys; ältere: kein Menü).
+ * „Einmal ansehen“ wie in der App (ab Stufe 48 des Handys): die Eins rechts in der Bildunterschrift, nur für ein einzelnes
+ * Foto oder Video und nur, wo der Chat es annimmt (MeshNetCaps.viewOnce – Netz-Chats laut netCaps.viewOnce). An ist sie
+ * ohne Bildunterschrift, mit Hinweis darüber, Fotos nie im Original; „sendMedia“/„scheduleMedia“ bekommen viewOnce: true.
  *
  * Für einen Status sieht die Ansicht aus wie der Status-Editor der App (ui/stories/StoryEditorScreen.kt): schwarz, das Teil
  * groß in der Mitte, oben links Schließen und rechts runde Werkzeuge (Zuschneiden bzw. Video zuschneiden, Emojis und Sticker,
@@ -25783,6 +25826,7 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
   let trimInfo = null; // Auswahl und Länge für den Kopf des Video-Editors
   let player = null; // eigener Player der Vorschau (videotrim.js)
   let editor = null; // Status-Editor auf dem gezeigten Teil (storyeditor.js)
+  let viewOnce = false; // „Einmal ansehen“ gewählt (gilt nur, solange es geht – siehe viewOnceOn)
   // Längste Status-Videos: aus dem Profil (Stufe 18: 30 s, ab Stufe 19 90 s wie in der App).
   const storyMax = () => S.profile?.storyVideoMaxMs || 30000;
   const replyTo = status ? null : S.replyTo?.id || null;
@@ -25824,6 +25868,17 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
     if (document.querySelector('.emoji-panel:not(.leaving)')) return closeFloating();
     openEmojiPanel({ anchor: emojiBtn, keepOpen: true, onPick: (emoji) => insertIntoField(caption, emoji), onClose: () => caption.focus() });
   };
+  // „Einmal ansehen“ (Stufe 48): die Eins wie im Sendedialog der App, an = gefüllt in der Akzentfarbe.
+  const voBtn = h('button', { class: 'icon-btn sd-vo', type: 'button', role: 'switch', 'aria-checked': 'false', hidden: true }, h('span', { class: 'vo-icon' }, '1'));
+  voBtn.onclick = (e) => {
+    e.stopPropagation();
+    if (!viewOnceOffered()) return;
+    leave();
+    viewOnce = !viewOnce;
+    // Wie in der App: „Einmal ansehen“-Fotos nie im Original.
+    if (viewOnceOn() && quality === 'original' && isImage(items[0])) quality = 'high';
+    render();
+  };
   const head = h('div', { class: 'sd-head' });
   const strip = h('div', { class: 'sd-strip' });
   const sendBtn = h(
@@ -25839,7 +25894,7 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
     'div',
     { class: 'sd-bottom' },
     note,
-    h('div', { class: 'sd-capbox' }, caption, emojiBtn),
+    h('div', { class: 'sd-capbox' }, caption, emojiBtn, voBtn),
     h('div', { class: 'sd-row' }, audience, strip, h('div', { class: 'sd-send' }, counter, sendBtn)),
   );
   const overlay = h('div', { class: `send-dialog${status ? ' sd-status' : ''}`, role: 'dialog', 'aria-label': t(status ? 'status' : 'send') }, head, stage, bottom);
@@ -25862,6 +25917,8 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
   /** Bildunterschrift des gezeigten Teils abschließen (Emoticons am Ende ersetzen), bevor ein anderer Teil kommt. */
   function leave() {
     if (!items[index]) return;
+    // „Einmal ansehen“: Das Feld ist leer und gesperrt – die Bildunterschrift bleibt für „aus“ gemerkt.
+    if (viewOnceOn()) return;
     items[index].caption = MeshEmoticons.finishField(caption);
     items[index].mentions = fieldMentions(caption);
   }
@@ -25909,6 +25966,25 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
 
   const isImage = (it) => it.as === 'image' && !!it.url;
   const isVideo = (it) => it.as === 'video' && !!it.url;
+  /** „Einmal ansehen“ anbieten: Chat (nicht Status), Handy ab Stufe 48, genau ein Foto bzw. Video, das der Chat so annimmt. */
+  const viewOnceOffered = () => !status && canUse('viewOnceSend') && items.length === 1 && MeshNetCaps.viewOnce(chatObj(), items[0].as);
+  const viewOnceOn = () => viewOnce && viewOnceOffered();
+
+  /** Schalter und Bildunterschrift je nach „Einmal ansehen“: an = ohne Bildunterschrift (wie in der App). */
+  function renderViewOnce() {
+    const offered = viewOnceOffered();
+    const on = offered && viewOnce;
+    voBtn.hidden = !offered;
+    voBtn.classList.toggle('on', on);
+    voBtn.setAttribute('aria-checked', String(on));
+    const label = t(on ? 'vo_toggle_on' : 'vo_toggle_off');
+    voBtn.title = label;
+    voBtn.setAttribute('aria-label', label);
+    caption.disabled = on;
+    caption.placeholder = on ? t('vo_caption_off') : t('add_caption');
+    if (on) caption.value = '';
+    emojiBtn.hidden = on;
+  }
 
   /** Werkzeugleiste oben – beim Zuschneiden die des Editors. */
   function renderHead() {
@@ -25975,7 +26051,8 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
         'div',
         { class: 'sd-right' },
         // Qualität wie in der App (vier Stufen; Fotos in „Original“ gehen als Datei).
-        visual ? h('div', { class: 'sd-quality', role: 'radiogroup', 'aria-label': t('quality') }, QUALITIES.map((q) => h('button', { class: q === quality ? 'on' : '', role: 'radio', 'aria-checked': String(q === quality), title: t(`quality_${q}`), onclick: () => { quality = q; renderHead(); } }, t(`quality_${q}`)))) : null,
+        // „Einmal ansehen“-Fotos nie im Original (wie in der App) – die Stufe ist dann gesperrt.
+        visual ? h('div', { class: 'sd-quality', role: 'radiogroup', 'aria-label': t('quality') }, QUALITIES.map((q) => h('button', { class: q === quality ? 'on' : '', role: 'radio', 'aria-checked': String(q === quality), title: t(`quality_${q}`), disabled: q === 'original' && viewOnceOn() && isImage(item), onclick: () => { quality = q; renderHead(); } }, t(`quality_${q}`)))) : null,
         h('button', { class: 'icon-btn', title: t('remove'), 'aria-label': t('remove'), onclick: () => removeItem(index) }, icon('delete')),
       ),
     );
@@ -26034,6 +26111,7 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
     }
     caption.value = item.caption || '';
     setFieldMentions(caption, item.mentions);
+    renderViewOnce();
     counter.textContent = items.length > 1 ? String(items.length) : '';
     paintNote(item, null);
     renderAudience();
@@ -26067,8 +26145,10 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
   function paintNote(item, lengthMs) {
     const long = status && isVideo(item) && !item.trim && (lengthMs == null ? item.durationMs : lengthMs) > storyMax();
     if (lengthMs != null) item.durationMs = lengthMs;
-    note.hidden = !long;
-    note.textContent = long ? t(canUse('videoTrim') ? 'status_video_trim_pick' : 'status_video_trim', { count: Math.round(storyMax() / 1000) }) : '';
+    // „Einmal ansehen“ (Stufe 48): der Hinweis der App über der Bildunterschrift.
+    const once = !long && viewOnceOn();
+    note.hidden = !long && !once;
+    note.textContent = long ? t(canUse('videoTrim') ? 'status_video_trim_pick' : 'status_video_trim', { count: Math.round(storyMax() / 1000) }) : once ? t('vo_send_hint') : '';
   }
 
   function removeItem(i) {
@@ -26195,6 +26275,8 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
     // trimStartMs/trimEndMs (Stufe 19): den Abschnitt schneidet das Handy beim Umrechnen heraus; mentions (Stufe 29) nur, wo
     // man jemanden erwähnen kann.
     const mentions = !status && !!mentionChatOf(chatObj()) && canUse('captionMentions');
+    // „Einmal ansehen“ (Stufe 48): ohne Bildunterschrift, das Handy sendet Fotos dann nie im Original.
+    const once = viewOnceOn();
     const list = items.map((it) => ({
       token: it.token,
       bytes: it.bytes,
@@ -26202,7 +26284,7 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
       size: it.size,
       mime: it.mime,
       as: it.as,
-      ...MeshMentions.captionFields(it.caption, mentions ? it.mentions : null),
+      ...(once ? {} : MeshMentions.captionFields(it.caption, mentions ? it.mentions : null)),
       ...(it.trim ? { trimStartMs: it.trim.startMs, trimEndMs: it.trim.endMs } : {}),
       // Stufe 40: Text, Emojis, Sticker und Zeichnungen vom Status-Editor – eingebrannt auf dem Handy.
       ...(status ? MeshStoryEditor.requestOf(it) : {}),
@@ -26213,7 +26295,7 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
     renderComposer();
     setSending(chat, { label: t('uploading'), progress: 0 });
     try {
-      await api.sendMedia({ chat, items: list, quality, replyTo, ...threadParams(thread), ...(at ? { at } : {}) });
+      await api.sendMedia({ chat, items: list, quality, replyTo, ...threadParams(thread), ...(at ? { at } : {}), ...(once ? { viewOnce: true } : {}) });
       // Geplant: Fortschritt gibt es vom Handy keinen mehr – das Hochladen ist fertig.
       if (at) {
         setSending(chat, null);
@@ -26241,7 +26323,7 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
             leave();
             scheduleDialog({
               title: t('schedule_send'),
-              text: scheduledMediaLabel(items.map((it) => ({ kind: it.as, name: it.name }))),
+              text: scheduledMediaLabel(items.map((it) => ({ kind: it.as, name: it.name })), viewOnceOn()),
               confirm: t('sched_confirm'),
               onConfirm: (at) => submit(at),
             });
