@@ -203,6 +203,12 @@
  *      title} und groupSettings {announce, locked, canChange}, memberActions dazu promote/demote („netMember“). Anfrage
  *      „community“ {action: networks|create|groups|join|link|unlink|linkable|contacts|createGroup|settings|info, …}
  *      (DesktopCommunities.kt). Ältere Handys: Leiste „Communitys“ gesperrt, kein Hinweis „Nur Admins …“
+ *  47  MeshUp-Communitys ohne Bridge (communities.js, docs/communities-meshup.md): „chats“ trägt auch MeshUp-Communitys
+ *      (community: true, selfAdmin, topic) und an MeshUp-Gruppen parent, announce, defaultSub, selfAdmin, topic; „chatInfo“
+ *      einer MeshUp-Gruppe topic, community und groupSettings (canLock: false); netCaps.communityCmds an Netz-Chats (was das
+ *      Netz an Community-Befehlen kann). „community“ mit einer MeshUp-Community bzw. create mit mesh: true, neu invite,
+ *      inviteReset (→ {link, text}) und leave {chat, groups}; networks nennt MeshUp zuerst (mesh: true). Ältere Handys:
+ *      nur Netz-Communitys, MeshUp unter „Neue Community“ fehlt
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -212,7 +218,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 46;
+  const API_LEVEL = 47;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -377,6 +383,8 @@
     chatLists: 45,
     // Communitys: Leiste „Communitys“, Seite einer Community, Verwaltung („community“), Admins ernennen (promote/demote).
     communities: 46,
+    // MeshUp-Communitys ohne Bridge: anlegen, Gruppen, Beitreten per Anfrage, einladen, verlassen; „nur Admins senden“ in MeshUp-Gruppen.
+    meshCommunities: 47,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

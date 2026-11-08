@@ -113,6 +113,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
@@ -977,9 +978,13 @@ internal class DesktopApi(
         // Die geteilte, gedrosselte Chatliste (ChatRepository.sharedChatList) – keine eigene Abfrage je Computer.
         // Stufe 45: Name, Bild und Beschreibung der Communitys (nicht in der Chatliste) – nur für Computer, die sie bekommen.
         val spaces = if (DesktopCommunities.wanted(session.remoteApiLevel)) db.net().observeSpaces() else flowOf(emptyList())
+        // Stufe 47: MeshUp-Communitys samt ihren Gruppen und Admins.
+        val meshCommunities = repo.communities?.takeIf { DesktopCommunities.wantedMesh(session.remoteApiLevel) }
+            ?.let { m -> combine(m.observeCommunities(), m.observeGroups()) { _, _ -> Unit } } ?: flowOf(Unit)
         combine(repo.sharedChatList, engine.presence, engine.typing, settings.settings, ongoingGroupCalls) { _, _, _, _, _ -> Unit }
             .combine(netLive) { _, _ -> Unit }
             .combine(spaces) { _, _ -> Unit }
+            .combine(meshCommunities) { _, _ -> Unit }
             .combine(lockPrefs) { _, _ -> Unit }
             .paced()
             .collect {
@@ -1158,8 +1163,11 @@ internal class DesktopApi(
         val all = repo.chatList().first()
         // Stufe 45: auch die Communitys selbst (DesktopCommunities) – die Chatliste des Computers blendet sie aus.
         val spaces = if (DesktopCommunities.wanted(session.remoteApiLevel)) db.net().spaces().filter { !it.locked }.map(DesktopCommunities::spaceRow) else emptyList()
-        val rows = all.filter { !it.conversation.locked } + spaces
-        val hint = eu.threedns.meshup.data.ChatLocks.desktopHint(all.size - rows.size, eu.threedns.meshup.lock.ChatLockPrefs.get(context).state.value.hidden)
+        // Stufe 47: auch die MeshUp-Communitys (DesktopCommunities.meshCommunityFields) – nicht in der Chatliste des Computers.
+        val meshCommunities = if (DesktopCommunities.wantedMesh(session.remoteApiLevel)) repo.communities?.observeCommunities()?.first().orEmpty().filter { !it.locked } else emptyList()
+        val meshInfo = if (DesktopCommunities.wantedMesh(session.remoteApiLevel)) meshInfoOf(meshCommunities) else DesktopCommunities.MeshInfo.NONE
+        val rows = all.filter { !it.conversation.locked } + spaces + meshCommunities.map(DesktopCommunities::spaceRow)
+        val hint = eu.threedns.meshup.data.ChatLocks.desktopHint(all.size - (rows.size - meshCommunities.size), eu.threedns.meshup.lock.ChatLockPrefs.get(context).state.value.hidden)
         val typing = engine.typing.value
         val keys = rows.mapNotNull { it.conversation.peerKey }
         // Broadcast-Listen: Empfänger für den Untertitel („Anna, Ben, Carl“).
@@ -1193,9 +1201,21 @@ internal class DesktopApi(
         val netCaps = netCapsJson(rows.map { it.conversation })
         return JsonArray(
             rows.map {
-                chatJson(session, it, contacts, status + recipientLines + netStatus, online, typingPeers, typingGroups, recording, admin, fileLines[it.conversation.id], netTyping, netCaps[it.conversation.id])
+                chatJson(session, it, contacts, status + recipientLines + netStatus, online, typingPeers, typingGroups, recording, admin, fileLines[it.conversation.id], netTyping, netCaps[it.conversation.id], meshInfo)
             },
         ) to hint
+    }
+
+    /** Stufe 47: Gruppen der MeshUp-Communitys [communities] (DesktopCommunities.MeshInfo). */
+    private suspend fun meshInfoOf(communities: List<ConversationEntity>): DesktopCommunities.MeshInfo {
+        val mesh = repo.communities ?: return DesktopCommunities.MeshInfo.NONE
+        val ids = communities.map { it.id }.toSet()
+        val entries = db.communities().allGroups().filter { it.communityId in ids }
+        return DesktopCommunities.MeshInfo(
+            communityOf = entries.associate { it.groupId to it.communityId },
+            announcements = entries.filter { it.announcement }.map { it.groupId }.toSet(),
+            adminOf = ids.filter { mesh.isAdmin(it) }.toSet(),
+        )
     }
 
     /**
@@ -1219,7 +1239,11 @@ internal class DesktopApi(
             flags += DesktopNetBlock.capsFields(networks.blockOptions(c, c.bridgeKey?.let { bridges[it] }), chatCaps)
             // Stufe 46: Die Bridge kann Communitys verwalten (community.v1) – sonst bietet der Computer nur die Anzeige.
             flags["community"] = networks.supportsCommunities(c.bridgeKey?.let { bridges[it] }, c.network)
-            c.id to JsonObject(flags.mapValues { JsonPrimitive(it.value) })
+            // Stufe 47: was das Netz dabei kann (caps.communityCmds); fehlt = alles außer community_join.
+            val cmds = networks.communityCommands(c.bridgeKey?.let { bridges[it] }, c.network)
+            val json = flags.mapValues<String, Boolean, kotlinx.serialization.json.JsonElement> { JsonPrimitive(it.value) } +
+                listOfNotNull(cmds?.let { "communityCmds" to JsonArray(it.sorted().map { cmd -> JsonPrimitive(cmd) }) })
+            c.id to JsonObject(json)
         }
     }
 
@@ -1272,13 +1296,18 @@ internal class DesktopApi(
         netTyping: Map<String, eu.threedns.meshup.networks.Networks.Typing> = emptyMap(),
         /** Netz-Chat: was das Netz kann ([netCapsJson]); null = MeshUp-Chat. */
         netCaps: JsonObject? = null,
+        /** Stufe 47: MeshUp-Communitys (Gruppen, Ankündigungen, Admins). */
+        meshInfo: DesktopCommunities.MeshInfo = DesktopCommunities.MeshInfo.NONE,
     ): JsonObject {
         val c = row.conversation
         // Netz-Chat über eine Bridge (Stufe 10): Gruppen wie Gruppen, Einzelchats ohne MeshUp-Kontakt dahinter.
         val network = c.type == ConversationType.NETWORK
         val group = c.type == ConversationType.GROUP || (network && c.peerKey == null)
         val broadcast = c.type == ConversationType.BROADCAST
+        // Stufe 47: MeshUp-Community (kein Chat – die Leiste „Communitys“ zeigt sie).
+        val meshCommunity = c.type == ConversationType.COMMUNITY
         val title = when {
+            meshCommunity -> c.title?.takeIf { it.isNotBlank() } ?: Strings.get(R.string.community_title)
             network -> c.title?.takeIf { it.isNotBlank() } ?: row.peerName?.takeIf { it.isNotBlank() && !group }
                 ?: Strings.get(if (group) R.string.data_group else R.string.net_unknown_contact)
             group -> c.title ?: Strings.get(R.string.data_group)
@@ -1292,7 +1321,7 @@ internal class DesktopApi(
             "group" to group,
             // Broadcast-Liste: Megafon, Untertitel = Empfänger (in „status“), keine Anrufe und Reaktionen.
             "broadcast" to broadcast,
-            "avatarId" to (if (group) c.avatarPath else row.peerAvatar)?.let(session::register),
+            "avatarId" to (if (group || meshCommunity) c.avatarPath else row.peerAvatar)?.let(session::register),
             "lastText" to previewText(row, fileLine),
             "lastKind" to row.lastKind,
             "lastOutgoing" to row.lastOutgoing,
@@ -1333,6 +1362,12 @@ internal class DesktopApi(
             "netBlocked" to (if (network && !group) c.netBlocked else null),
             // Stufe 46: Communitys – Community der Gruppe, nur Admins senden bzw. ändern, Ankündigungen, Admin, Beschreibung.
             *DesktopCommunities.chatFields(c, network),
+            // Stufe 47: MeshUp-Communitys und ihre Gruppen (an Netz-Chats nichts davon).
+            *when {
+                meshCommunity -> DesktopCommunities.meshCommunityFields(c, meshInfo)
+                c.type == ConversationType.GROUP && DesktopCommunities.wantedMesh(session.remoteApiLevel) -> DesktopCommunities.meshGroupFields(c, meshInfo, c.id in admin)
+                else -> emptyArray()
+            },
             // Ohne neue Stufe: was das Netz kann (Antworten, Reaktionen, Medien, Umfragen …; desktop/src/renderer/netcaps.js).
             "netCaps" to netCaps,
             // Stufe 25: aus MeshUp anrufbar (WhatsApp-Einzelchat über eine Bridge mit Anrufen, nur Sprache).
@@ -2816,6 +2851,8 @@ internal class DesktopApi(
                 "admin" to repo.isAdmin(conv.id),
                 "anonymous" to (conv.selfKey != null),
                 "disappearing" to conv.disappearingMs,
+                // Stufe 47: Beschreibung, Community der Gruppe und „nur Admins senden“ (MeshUp-Communitys).
+                *meshGroupInfoFields(conv),
                 "members" to JsonArray(
                     members.map { mm ->
                         val c = contacts[mm.memberKey]
@@ -3482,6 +3519,8 @@ internal class DesktopApi(
      * networks.NetCommunities, verwalten nur als Admin der Community bzw. Gruppe und mit community.v1 der Bridge (NOT_ALLOWED).
      */
     private suspend fun community(session: Session, request: JsonObject): JsonObject {
+        // Stufe 47: MeshUp-Communitys ohne Bridge (data.MeshCommunities) – auch ohne gekoppelte Bridge.
+        meshCommunity(session, request)?.let { return it }
         val networks = repo.networks ?: fail(R.string.desktop_error_chat_not_allowed)
         val communities = networks.communities
         suspend fun bridgeOf(c: ConversationEntity) = c.bridgeKey?.let { db.net().bridge(it) }
@@ -3491,9 +3530,11 @@ internal class DesktopApi(
         return when (DesktopCommunities.action(request) ?: fail(R.string.desktop_error_bad_request)) {
             DesktopCommunities.NETWORKS -> {
                 val targets = communities.targets(db.net().bridges(), db.net().observeLogins().first(), networks.networkNames.value)
+                // Stufe 47: MeshUp zuerst (ohne Bridge).
+                val mesh = if (DesktopCommunities.wantedMesh(session.remoteApiLevel) && repo.communities != null) listOf(meshTarget()) else emptyList()
                 obj(
                     "networks" to JsonArray(
-                        targets.map {
+                        mesh + targets.map {
                             obj("bridge" to it.bridgeKey, "network" to it.network, "login" to it.login, "label" to it.label, "account" to it.account, "maxName" to eu.threedns.meshup.networks.NetCommunity.maxName(it.network))
                         },
                     ),
@@ -3574,6 +3615,9 @@ internal class DesktopApi(
             DesktopCommunities.SETTINGS, DesktopCommunities.INFO -> {
                 val conv = repo.getConversation(chatOf(request))?.takeIf { it.type == ConversationType.NETWORK && it.peerKey == null && !it.locked }
                     ?: fail(R.string.desktop_error_chat_not_found)
+                // Was das Netz nicht kann (caps.communityCmds), gar nicht erst schicken.
+                val cmd = if (request.str("action") == DesktopCommunities.SETTINGS) eu.threedns.meshup.networks.NetCommunity.SETTINGS else eu.threedns.meshup.networks.NetCommunity.INFO
+                if (!communities.can(conv, cmd)) fail(R.string.desktop_error_not_allowed)
                 if (!conv.netSelfAdmin || !conv.active || !networks.supportsCommunities(bridgeOf(conv), conv.network)) fail(R.string.desktop_error_not_allowed)
                 if (request.str("action") == DesktopCommunities.SETTINGS) {
                     communityWait({ communities.setSettings(conv, DesktopCommunities.flag(request, "announce"), DesktopCommunities.flag(request, "locked")) }) { obj() }
@@ -3586,6 +3630,131 @@ internal class DesktopApi(
                     communityWait({ communities.setInfo(conv, name, request.str("description"), avatar) }) { obj() }
                 }
             }
+            else -> fail(R.string.desktop_error_bad_request)
+        }
+    }
+
+    // ---------------------------------------------------------------- MeshUp-Communitys (Stufe 47, data.MeshCommunities)
+
+    private fun meshTarget(): JsonObject =
+        obj("mesh" to true, "bridge" to null, "network" to null, "login" to null, "label" to Strings.get(R.string.community_new_meshup), "account" to null, "maxName" to eu.threedns.meshup.data.MeshCommunities.MAX_NAME)
+
+    /** Stufe 47: „chatInfo“ einer MeshUp-Gruppe – Beschreibung, Community (nur, wenn sie die Gruppe nennt), „nur Admins senden“. */
+    private suspend fun meshGroupInfoFields(conv: ConversationEntity): Array<Pair<String, Any?>> {
+        val mesh = repo.communities
+        val community = conv.parentId?.let { mesh?.get(it) }?.takeIf { c -> !c.locked && mesh?.groupsOf(c.id)?.any { it.groupId == conv.id } == true }
+        val announcement = mesh?.isAnnouncement(conv.id) == true
+        val admin = repo.isAdmin(conv.id)
+        return arrayOf(
+            "topic" to conv.description,
+            "community" to community?.let { obj("id" to it.id, "title" to it.title) },
+            "groupSettings" to obj("announce" to conv.announce, "locked" to false, "canChange" to (conv.active && admin), "canAnnounce" to !announcement, "canLock" to false),
+        )
+    }
+
+    /** Bild für eine MeshUp-Community aus Base64 (JPEG/PNG, wie „info“ der Netze); "" = entfernen, null = so lassen. */
+    private fun meshPicture(base64: String?): ImageEdit {
+        if (base64 == null) return ImageEdit.Keep
+        if (base64.isEmpty()) return ImageEdit.Remove
+        if (!eu.threedns.meshup.networks.NetCommunity.avatarOk(base64)) fail(R.string.desktop_error_image)
+        val bytes = java.util.Base64.getDecoder().decode(base64)
+        val bitmap = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: fail(R.string.desktop_error_image)
+        return ImageEdit.Set(bitmap)
+    }
+
+    /**
+     * Stufe 47: Anfrage „community“ für eine MeshUp-Community (`chat`) bzw. „create“ mit `mesh: true`, „settings“ einer MeshUp-Gruppe;
+     * null = keine MeshUp-Anfrage (dann die der Netze). Verwalten nur als Admin der Community (NOT_ALLOWED).
+     */
+    private suspend fun meshCommunity(session: Session, request: JsonObject): JsonObject? {
+        if (!DesktopCommunities.wantedMesh(session.remoteApiLevel)) return null
+        val mesh = repo.communities ?: return null
+        val action = DesktopCommunities.action(request) ?: return null
+        if (action == DesktopCommunities.CREATE) {
+            if ((request["mesh"] as? JsonPrimitive)?.booleanOrNull != true) return null
+            if (eu.threedns.meshup.data.MeshCommunities.cleanName(request.str("name")) == null) fail(R.string.desktop_error_name_empty)
+            val id = mesh.create(request.str("name").orEmpty(), request.str("description")) ?: fail(R.string.desktop_error_bad_request)
+            return obj("chat" to id)
+        }
+        if (action == DesktopCommunities.NETWORKS) return null
+        val target = request.str("chat")?.let { repo.getConversation(it) } ?: return null
+        if (action == DesktopCommunities.SETTINGS && target.type == ConversationType.GROUP) {
+            // „Nur Admins senden“ für MeshUp-Gruppen (auch ohne Community); die Ankündigungsgruppe bleibt immer an.
+            if (target.locked) fail(R.string.desktop_error_chat_not_found)
+            if (!target.active || !repo.isAdmin(target.id)) fail(R.string.desktop_error_not_allowed)
+            val announce = DesktopCommunities.flag(request, "announce") ?: fail(R.string.desktop_error_bad_request)
+            if (!announce && mesh.isAnnouncement(target.id)) fail(R.string.desktop_error_not_allowed)
+            repo.setAnnounce(target.id, announce)
+            return obj()
+        }
+        if (target.type != ConversationType.COMMUNITY) return null
+        if (target.locked) fail(R.string.desktop_error_chat_not_found)
+        val id = target.id
+        suspend fun manageable() {
+            if (!mesh.isAdmin(id)) fail(R.string.desktop_error_not_allowed)
+        }
+        return when (action) {
+            DesktopCommunities.GROUPS -> {
+                val chats = mesh.groupsOf(id).mapNotNull { e -> repo.getConversation(e.groupId)?.let { e.groupId to it } }.toMap()
+                val groups = eu.threedns.meshup.networks.NetCommunity.meshGroups(mesh.groupsOf(id), chats)
+                obj(
+                    "groups" to JsonArray(groups.map { g -> obj("id" to g.id, "chat" to g.chatId, "name" to g.name, "defaultSub" to g.defaultSub, "joined" to g.joined, "members" to g.members, "pending" to g.pending) }),
+                    "canJoin" to mesh.isMember(id),
+                )
+            }
+            DesktopCommunities.JOIN -> {
+                val remote = request.str("remote")?.takeIf { it.isNotBlank() } ?: fail(R.string.desktop_error_bad_request)
+                if (!mesh.joinGroup(id, remote)) fail(R.string.desktop_error_not_allowed)
+                // Die Gruppe kommt, sobald ein Admin annimmt (dann mit „chats“).
+                obj("pending" to true)
+            }
+            DesktopCommunities.LINKABLE -> {
+                val list = if (mesh.isAdmin(id)) mesh.linkable(id) else emptyList()
+                obj("groups" to JsonArray(list.map { obj("id" to it.id, "title" to (it.title?.takeIf { t -> t.isNotBlank() } ?: Strings.get(R.string.data_group)), "avatarId" to it.avatarPath?.let(session::register)) }))
+            }
+            DesktopCommunities.LINK, DesktopCommunities.UNLINK -> {
+                manageable()
+                val group = request.str("group")?.takeIf { it.isNotBlank() } ?: fail(R.string.desktop_error_bad_request)
+                val ok = if (action == DesktopCommunities.LINK) mesh.link(id, group) else mesh.unlink(id, group)
+                if (!ok) fail(R.string.desktop_error_not_allowed)
+                obj()
+            }
+            DesktopCommunities.CONTACTS -> {
+                manageable()
+                val saved = repo.savedContacts().first().filter { !it.blocked }
+                obj(
+                    "contacts" to JsonArray(
+                        saved.map { c -> obj("key" to c.key, "name" to c.displayName(), "about" to c.about, "avatarId" to c.avatarPath?.let(session::register)) },
+                    ),
+                )
+            }
+            DesktopCommunities.CREATE_GROUP -> {
+                manageable()
+                if (eu.threedns.meshup.data.MeshCommunities.cleanName(request.str("name")) == null) fail(R.string.desktop_error_name_empty)
+                val list = request["members"] as? JsonArray
+                val members = list?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.takeIf { k -> NetIds.isKey(k) } }.orEmpty().distinct().take(DesktopCommunities.MAX_MEMBERS)
+                val group = mesh.createGroup(id, request.str("name").orEmpty(), members) ?: fail(R.string.desktop_error_not_allowed)
+                obj("chat" to group)
+            }
+            DesktopCommunities.INFO -> {
+                manageable()
+                val name = request.str("name")
+                if (name != null && eu.threedns.meshup.data.MeshCommunities.cleanName(name) == null) fail(R.string.desktop_error_name_empty)
+                if (!mesh.update(id, name, request.str("description"), meshPicture(request.str("avatar")))) fail(R.string.desktop_error_not_allowed)
+                obj()
+            }
+            DesktopCommunities.INVITE, DesktopCommunities.INVITE_RESET -> {
+                manageable()
+                if (action == DesktopCommunities.INVITE_RESET) mesh.resetInvite(id)
+                val link = mesh.invite(id) ?: fail(R.string.desktop_error_not_allowed)
+                obj("link" to link.toUri(), "text" to link.toInvitation())
+            }
+            DesktopCommunities.LEAVE -> {
+                val groups = (request["groups"] as? JsonPrimitive)?.booleanOrNull == true
+                mesh.leave(id, groups)
+                obj()
+            }
+            DesktopCommunities.SETTINGS -> fail(R.string.desktop_error_bad_request)
             else -> fail(R.string.desktop_error_bad_request)
         }
     }

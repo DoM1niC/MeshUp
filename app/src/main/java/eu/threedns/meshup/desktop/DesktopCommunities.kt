@@ -32,10 +32,26 @@ import kotlinx.serialization.json.contentOrNull
  *    Stand kommt mit „chats“). „Beitreten“ meldet GROUPS mit `canJoin` – bei WhatsApp nie. Fehler BAD_REQUEST,
  *    CHAT_NOT_FOUND, NOT_ALLOWED (kein Admin, Netz ohne community.v1), NAME_EMPTY, IMAGE und NET_SETTING mit der Meldung der
  *    Bridge.
+ *
+ * Stufe 47 – MeshUp-Communitys ohne Bridge (data.MeshCommunities, docs/communities-meshup.md):
+ *  - „chats“ trägt auch die MeshUp-Communitys selbst ([meshCommunityFields]: `community: true`, `selfAdmin`, `topic`, ohne
+ *    letzte Nachricht) und an MeshUp-Gruppen [meshGroupFields]: `parent` (nur, wenn die Community die Gruppe nennt),
+ *    `announce`, `defaultSub` (Ankündigungsgruppe), `selfAdmin`, `topic` (Beschreibung). „chatInfo“ einer MeshUp-Gruppe nennt
+ *    `topic`, `community` {id, title} und `groupSettings` {announce, canChange, canAnnounce, canLock: false}. Netz-Chats tragen
+ *    in netCaps `communityCmds` (was das Netz kann, null = alles außer community_join).
+ *  - [REQUEST] mit einer MeshUp-Community als `chat` (bzw. [CREATE] mit `mesh: true`) geht an data.MeshCommunities: [NETWORKS]
+ *    nennt zuerst `{mesh: true, label: "MeshUp", maxName: 64}`, [GROUPS] → `{groups: [{id, chat, name, defaultSub, joined,
+ *    members, pending}], canJoin}`, [JOIN] `{chat, remote}` (Beitrittsanfrage, `{pending: true}`), [LINK]/[UNLINK]/[LINKABLE],
+ *    [CONTACTS] (gespeicherte MeshUp-Kontakte), [CREATE_GROUP] `{chat, name, members}` (Schlüssel, auch leer), [INFO] `{chat,
+ *    name?, description?, avatar?}` (Base64 wie oben), [SETTINGS] `{chat, announce}` auch für gewöhnliche MeshUp-Gruppen, neu
+ *    [INVITE] `{chat}` → `{link}`, [INVITE_RESET] `{chat}` → `{link}` und [LEAVE] `{chat, groups}` → `{}`.
  */
 internal object DesktopCommunities {
     /** Ab dieser Stufe (DesktopProtocol.API_LEVEL, phonecompat.js „communities“). */
     const val API = 46
+
+    /** MeshUp-Communitys ab dieser Stufe (phonecompat.js „meshCommunities“). */
+    const val API_MESH = 47
 
     const val REQUEST = "community"
 
@@ -51,7 +67,12 @@ internal object DesktopCommunities {
     const val SETTINGS = "settings"
     const val INFO = "info"
 
-    private val ACTIONS = setOf(NETWORKS, CREATE, GROUPS, JOIN, LINK, UNLINK, LINKABLE, CONTACTS, CREATE_GROUP, SETTINGS, INFO)
+    /** Stufe 47 (nur MeshUp-Communitys): Community-Link, neuer Link, verlassen. */
+    const val INVITE = "invite"
+    const val INVITE_RESET = "inviteReset"
+    const val LEAVE = "leave"
+
+    private val ACTIONS = setOf(NETWORKS, CREATE, GROUPS, JOIN, LINK, UNLINK, LINKABLE, CONTACTS, CREATE_GROUP, SETTINGS, INFO, INVITE, INVITE_RESET, LEAVE)
 
     /** So lange wartet eine Antwort höchstens auf die Bridge (der Computer gibt nach 20 s auf), danach `pending`. */
     const val WAIT_MS = 15_000L
@@ -64,6 +85,35 @@ internal object DesktopCommunities {
 
     /** Bekommt dieser Computer die Communitys in „chats“? Erst ab [API] – ältere zeigten sie als Chat. */
     fun wanted(remoteApi: Int?): Boolean = remoteApi != null && remoteApi >= API
+
+    /** Bekommt dieser Computer MeshUp-Communitys und ihre Felder an Gruppen? Erst ab [API_MESH]. */
+    fun wantedMesh(remoteApi: Int?): Boolean = remoteApi != null && remoteApi >= API_MESH
+
+    /**
+     * Was „chats“ über MeshUp-Communitys braucht: [communityOf] = Gruppe → Community (nur Gruppen, die eine bekannte Community
+     * nennt), [announcements] = Ankündigungsgruppen, [adminOf] = Communitys, in denen ich Admin bin.
+     */
+    data class MeshInfo(val communityOf: Map<String, String>, val announcements: Set<String>, val adminOf: Set<String>) {
+        companion object {
+            val NONE = MeshInfo(emptyMap(), emptySet(), emptySet())
+        }
+    }
+
+    /** Felder einer MeshUp-Community in „chats“ (Stufe 47). */
+    fun meshCommunityFields(c: ConversationEntity, info: MeshInfo): Array<Pair<String, Any?>> = arrayOf(
+        "community" to true,
+        "selfAdmin" to (c.id in info.adminOf),
+        "topic" to c.description,
+    )
+
+    /** Felder einer MeshUp-Gruppe in „chats“ (Stufe 47); [admin] = ich bin dort Admin. */
+    fun meshGroupFields(c: ConversationEntity, info: MeshInfo, admin: Boolean): Array<Pair<String, Any?>> = arrayOf(
+        "parent" to info.communityOf[c.id]?.takeIf { it == c.parentId },
+        "announce" to c.announce,
+        "defaultSub" to (c.id in info.announcements),
+        "selfAdmin" to admin,
+        "topic" to c.description,
+    )
 
     /** Eine Community als Zeile von „chats“ (ohne letzte Nachricht). */
     fun spaceRow(c: ConversationEntity): ChatListRow = ChatListRow(

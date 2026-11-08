@@ -75,7 +75,11 @@ test('„Nur Admins können Nachrichten senden“ statt der Eingabe', () => {
   assert.ok(M.sendLocked(chat('g', 'a', 0, 'G', { defaultSub: true })), 'jede Ankündigungsgruppe');
   assert.ok(!M.sendLocked(chat('g', 'a', 0, 'G', { announce: true, selfAdmin: true })), 'Admins dürfen');
   assert.ok(!M.sendLocked(chat('g', 'a', 0, 'G')));
-  assert.ok(!M.sendLocked({ id: 'm', group: true, announce: true }), 'MeshUp-Gruppen nicht');
+  // Stufe 47: auch MeshUp-Gruppen (dann mit announce und selfAdmin); ältere Handys schicken announce nicht.
+  assert.ok(M.sendLocked({ id: 'm', group: true, announce: true }), 'MeshUp-Gruppe mit „nur Admins senden“');
+  assert.ok(!M.sendLocked({ id: 'm', group: true, announce: true, selfAdmin: true }));
+  assert.ok(!M.sendLocked({ id: 'm', group: true }), 'ältere Handys: kein Feld, keine Sperre');
+  assert.ok(!M.sendLocked({ id: 'c', community: true, group: false, announce: true }), 'nie an der Community selbst');
   assert.ok(!M.sendLocked(null));
 });
 
@@ -103,4 +107,59 @@ test('Kennung des Stands ändert sich nur mit den Communitys', () => {
   assert.equal(M.signature([a], [g, { ...other, lastTime: 20 }]), sig, 'andere Chats ändern nichts');
   assert.notEqual(M.signature([a], [{ ...g, unread: 1 }, other]), sig);
   assert.notEqual(M.signature([{ ...a, title: 'Neu' }], [g, other]), sig);
+});
+
+/** Stufe 47: MeshUp-Communitys wie DesktopCommunities.meshCommunityFields bzw. meshGroupFields. */
+const mesh = (id, title, o = {}) => ({ id, title, group: false, community: true, lastKind: null, lastTime: 0, unread: 0, selfAdmin: false, topic: null, ...o });
+const meshGroup = (id, parent, lastTime, title, o = {}) => ({ id, title, group: true, parent, lastKind: 0, lastTime, unread: 0, announce: false, defaultSub: false, selfAdmin: false, ...o });
+
+test('Stufe 47: MeshUp-Communitys', () => {
+  assert.ok(C.API_LEVEL >= 47);
+  assert.ok(!C.supports(46, 'meshCommunities'));
+  assert.ok(C.supports(47, 'meshCommunities'));
+  const c = mesh('c1', 'Sportverein');
+  assert.ok(M.isSpace(c) && M.isMesh(c));
+  assert.ok(!M.isMesh(space('s', 'Netz')));
+  const ann = meshGroup('a1', 'c1', 30, 'Sportverein', { defaultSub: true, announce: true });
+  const g = meshGroup('g1', 'c1', 20, 'Fußball');
+  const plain = meshGroup('p1', null, 99, 'Ohne Community');
+  const { chats, spaces } = M.split([g, c, ann, plain]);
+  assert.deepEqual(spaces.map((x) => x.id), ['c1']);
+  assert.deepEqual(chats.map((x) => x.id), ['g1', 'a1', 'p1']);
+  const [b] = M.overview(spaces, chats);
+  assert.equal(b.announcements.id, 'a1');
+  assert.deepEqual(b.groups.map((x) => x.id), ['g1']);
+  assert.equal(b.count, 2);
+  // Seite: was der Community-Stand kennt, mit Mitgliederzahl und „angefragt“.
+  const remote = [
+    { id: 'a1', chat: 'a1', name: 'Sportverein', defaultSub: true, joined: true, members: 12, pending: false },
+    { id: 'g1', chat: 'g1', name: 'Fußball', defaultSub: false, joined: true, members: 5, pending: false },
+    { id: 'g2', chat: null, name: 'Tennis', defaultSub: false, joined: false, members: 7, pending: false },
+    { id: 'g3', chat: null, name: 'Laufen', defaultSub: false, joined: false, members: 0, pending: true },
+  ];
+  const e = M.entries(b, remote);
+  assert.deepEqual(e.map((x) => x.key), ['a1', 'g1', 'r:g3', 'r:g2']);
+  assert.equal(e[3].remote.members, 7);
+  assert.equal(e[2].remote.pending, true);
+  assert.equal(M.maxNameOf(c), 64);
+  assert.equal(M.maxNameOf(space('s', 'Netz')), 25);
+  assert.ok(M.canManage(mesh('c', 'C', { selfAdmin: true })), 'MeshUp: als Admin, ohne Bridge');
+  assert.ok(!M.canManage(mesh('c', 'C')));
+  assert.notEqual(M.signature([c], chats), M.signature([{ ...c, community: false }], chats));
+});
+
+test('Netz-Befehle nach netCaps.communityCmds (ohne Liste alles außer community_join)', () => {
+  const wa = space('s', 'Verein', { selfAdmin: true });
+  assert.ok(M.can(wa, 'community_link'));
+  assert.ok(M.can(wa, 'group_info'));
+  assert.ok(!M.can(wa, 'community_join'));
+  const matrix = space('m', 'Space', { network: 'matrix', netCaps: { community: true, communityCmds: ['community_groups', 'community_join', 'group_info'] } });
+  assert.ok(M.can(matrix, 'community_join'));
+  assert.ok(M.can(matrix, 'group_info'));
+  assert.ok(!M.can(matrix, 'community_link'));
+  assert.ok(!M.can(matrix, 'create_group'));
+  assert.ok(!M.can(space('x', 'X', { netCaps: { community: false, communityCmds: ['group_info'] } }), 'group_info'), 'ohne community.v1 nie');
+  assert.ok(M.can(mesh('c', 'C'), 'community_link'), 'MeshUp kann alles');
+  assert.ok(M.can({ id: 'g', group: true }, 'group_settings'), 'MeshUp-Gruppe');
+  assert.ok(!M.can(null, 'group_info'));
 });

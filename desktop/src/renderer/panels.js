@@ -928,6 +928,8 @@ function groupInfoEl(info) {
     ),
     galleryCard(c?.id),
     infoGroup(null, timerAction(c, info, !(info.admin && info.active)), starredAction()),
+    // Stufe 47 (MeshUp-Communitys): Beschreibung, Community der Gruppe, „Nur Admins dürfen senden“ (communities.js).
+    c ? communityInfoParts(c, info) : null,
     // Wie in der App: Titel mit der Zahl, „Mitglieder hinzufügen“ als eigene Gruppe, darunter die Mitglieder.
     h('div', { class: 'list-label' }, t('group_members', { count: info.members.length })),
     info.admin && info.active

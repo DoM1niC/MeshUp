@@ -22,6 +22,11 @@
  * Anfrage „community“ {action, …} (DesktopCommunities.kt). Ältere Handys: Leiste gesperrt (phonecompat.js „communities“).
  * Die Regeln sind reine Logik (window.MeshCommunities, unter Node getestet: test/communities.test.js), die Oberfläche steht
  * darunter.
+ *
+ * Stufe 47 – MeshUp-Communitys ohne Bridge (docs/communities-meshup.md): Sie kommen mit „chats“ als community: true, ihre
+ * Gruppen tragen parent, announce, defaultSub und selfAdmin wie Netz-Gruppen. Dieselben Bausteine; dazu „Zur Community
+ * einladen“ (Link kopieren) und „Community verlassen“. Netz-Communitys bieten nur an, was netCaps.communityCmds nennt (fehlt
+ * die Liste: alles außer community_join). Ältere Handys: MeshUp gesperrt (phonecompat.js „meshCommunities“).
  */
 (function (root, factory) {
   const api = factory();
@@ -31,12 +36,31 @@
   const SPACE = 'space';
   /** In der Übersicht je Community höchstens so viele Gruppen unter den Ankündigungen (wie WhatsApp Web). */
   const PREVIEW = 3;
+  /** Längster Name einer MeshUp-Community (MeshCommunities.MAX_NAME). */
+  const MESH_MAX_NAME = 64;
 
   const list = (x) => (Array.isArray(x) ? x : []);
 
-  /** Ist der Chat eine Community (netKind „space“ eines Netzes)? */
+  /** Ist der Chat eine Community (netKind „space“ eines Netzes bzw. ab Stufe 47 eine MeshUp-Community)? */
   function isSpace(c) {
-    return !!c && !!c.network && c.netKind === SPACE;
+    return !!c && ((!!c.network && c.netKind === SPACE) || isMesh(c));
+  }
+
+  /** MeshUp-Community ohne Bridge (Stufe 47)? */
+  function isMesh(c) {
+    return !!c && c.community === true && !c.network;
+  }
+
+  /**
+   * Kann ich den Befehl cmd (Name wie in caps.communityCmds: community_link, group_info …) an der Community bzw. Gruppe c
+   * anbieten? MeshUp immer; Netze mit community.v1 der Bridge und laut netCaps.communityCmds (fehlt: alles außer community_join).
+   */
+  function can(c, cmd) {
+    if (!c) return false;
+    if (isMesh(c) || (!c.network && c.group)) return true;
+    if (c.netCaps?.community !== true) return false;
+    const cmds = c.netCaps?.communityCmds;
+    return Array.isArray(cmds) ? cmds.includes(cmd) : cmd !== 'community_join';
   }
 
   /** Chatliste vom Handy → {chats ohne Communitys, spaces}. */
@@ -57,14 +81,17 @@
     return !!c && c.defaultSub === true;
   }
 
-  /** Statt der Eingabe „Nur Admins können Nachrichten senden“: Netz-Gruppe mit announce bzw. Ankündigungen, ich kein Admin. */
+  /**
+   * Statt der Eingabe „Nur Admins können Nachrichten senden“: Gruppe mit announce bzw. Ankündigungen, ich kein Admin – Netz-Gruppen
+   * und (ab Stufe 47, dann mit announce und selfAdmin) MeshUp-Gruppen.
+   */
   function sendLocked(c) {
-    return !!c && !!c.network && !!c.group && c.netKind !== SPACE && (c.announce === true || c.defaultSub === true) && c.selfAdmin !== true;
+    return !!c && !!c.group && c.netKind !== SPACE && c.community !== true && (c.announce === true || c.defaultSub === true) && c.selfAdmin !== true;
   }
 
-  /** Kann ich die Community verwalten? Als ihr Admin und mit community.v1 der Bridge (netCaps.community). */
+  /** Kann ich die Community verwalten? Als ihr Admin – bei Netzen mit community.v1 der Bridge (netCaps.community). */
   function canManage(space) {
-    return !!space && space.selfAdmin === true && space.netCaps?.community === true;
+    return !!space && space.selfAdmin === true && (isMesh(space) || space.netCaps?.community === true);
   }
 
   /** Zeit der letzten Nachricht (0 = keine). */
@@ -77,7 +104,8 @@
   function overview(spaces, chats) {
     const byParent = new Map();
     for (const c of list(chats)) {
-      if (!c?.parent || !c.network || isSpace(c)) continue;
+      // Netz-Gruppen und (Stufe 47) MeshUp-Gruppen mit ihrer Community.
+      if (!c?.parent || isSpace(c)) continue;
       if (!byParent.has(c.parent)) byParent.set(c.parent, []);
       byParent.get(c.parent).push(c);
     }
@@ -131,6 +159,11 @@
     return network === 'whatsapp' ? 25 : 100;
   }
 
+  /** Längster Name für die Community space: MeshUp 64, sonst nach Netz. */
+  function maxNameOf(space) {
+    return isMesh(space) ? MESH_MAX_NAME : maxName(space?.network);
+  }
+
   /** Zeichen wie das Handy sie zählt (Codepoints – ein Emoji ist eins). */
   function length(text) {
     return [...String(text ?? '')].length;
@@ -143,7 +176,7 @@
 
   /** Kennung des Stands der Leiste – ändert er sich, zeichnet sie neu (sonst bei jedem Online-Wechsel). */
   function signature(spaces, chats) {
-    const parts = list(spaces).map((s) => [s.id, s.title, s.avatarId, s.topic, s.selfAdmin, s.netCaps?.community]);
+    const parts = list(spaces).map((s) => [s.id, s.title, s.avatarId, s.topic, s.selfAdmin, s.netCaps?.community, s.netCaps?.communityCmds, s.community]);
     const ids = new Set(list(spaces).map((s) => s.id));
     for (const c of list(chats)) {
       if (c?.parent && ids.has(c.parent)) parts.push([c.id, c.parent, c.title, c.avatarId, c.lastId, c.lastText, c.lastTime, c.lastStatus, c.unread, c.defaultSub]);
@@ -151,7 +184,7 @@
     return JSON.stringify(parts);
   }
 
-  return Object.freeze({ SPACE, PREVIEW, isSpace, split, withSpaces, isAnnouncement, sendLocked, canManage, overview, block, entries, maxName, length, cleanName, signature });
+  return Object.freeze({ SPACE, PREVIEW, MESH_MAX_NAME, isSpace, isMesh, can, split, withSpaces, isAnnouncement, sendLocked, canManage, overview, block, entries, maxName, maxNameOf, length, cleanName, signature });
 });
 
 // ------------------------------------------------------------------ Oberfläche (nur im Fenster)
@@ -203,10 +236,10 @@ function closeCommunityPage() {
   renderSidebar();
 }
 
-/** Gruppen der Community laut Bridge (auch nicht beigetretene) – nur mit community.v1. */
+/** Gruppen der Community laut Bridge bzw. MeshUp-Stand (auch nicht beigetretene) – bei Netzen nur mit community.v1. */
 async function loadCommunityGroups(id) {
   const space = S.spaces.find((s) => s.id === id);
-  if (!space || space.netCaps?.community !== true || !canUse('communities')) return;
+  if (!space || !MeshCommunities.can(space, 'community_groups') || !canUse('communities')) return;
   const old = COMM.groups.get(id);
   COMM.groups.set(id, { list: old?.list ?? null, canJoin: old?.canJoin ?? false, loading: true, error: null });
   if (COMM.page === id) renderSidebar();
@@ -331,15 +364,18 @@ function communityChatRow(c, { announcement = false, extra = null } = {}) {
   );
 }
 
-/** Seite einer Community in der Leiste: Kopf, Verwaltung (Admins), „Gruppen in dieser Community“. */
+/** Seite einer Community in der Leiste: Kopf, Verwaltung (Admins), „Gruppen in dieser Community“; MeshUp: einladen, verlassen. */
 function communityPageEls(id) {
   const space = S.spaces.find((s) => s.id === id);
   const b = MeshCommunities.block(S.spaces, S.chats, id);
   const g = COMM.groups.get(id);
   const list = MeshCommunities.entries(b, g?.list ?? null);
-  const manage = MeshCommunities.canManage(space) && canUse('communities');
+  const mesh = MeshCommunities.isMesh(space);
+  const manage = MeshCommunities.canManage(space) && canUse('communities') && (!mesh || canUse('meshCommunities'));
   const count = Math.max(list.length, b?.count ?? 0);
-  const action = (iconName, label, onClick, disabled = false) => h('button', { class: 'info-action', disabled, onclick: onClick }, icon(iconName), h('span', {}, label));
+  const action = (iconName, label, onClick, disabled = false, cls = '') => h('button', { class: `info-action${cls}`, disabled, onclick: onClick }, icon(iconName), h('span', {}, label));
+  const canAdd = MeshCommunities.can(space, 'create_group') || MeshCommunities.can(space, 'community_link');
+  const canEdit = MeshCommunities.can(space, 'group_info');
   return [
     subHead(t('community'), () => closeCommunityPage()),
     h(
@@ -358,8 +394,9 @@ function communityPageEls(id) {
         ? h(
             'div',
             { class: 'info-card community-manage' },
-            action('add', t('community_add_groups'), (e) => { e.stopPropagation(); communityAddMenu(space, e.currentTarget); }, !manage),
-            action('edit', t('community_edit'), () => communityEditDialog(space), !manage),
+            canAdd || !manage ? action('add', t('community_add_groups'), (e) => { e.stopPropagation(); communityAddMenu(space, e.currentTarget); }, !manage) : null,
+            canEdit || !manage ? action('edit', t('community_edit'), () => communityEditDialog(space), !manage) : null,
+            mesh ? action('link', t('community_invite'), () => communityInviteDialog(space), !manage, ' community-invite') : null,
           )
         : null,
       space.selfAdmin && !manage ? h('p', { class: 'profile-hint' }, canUse('communities') ? t('community_manage_unavailable') : t('needs_update')) : null,
@@ -367,13 +404,14 @@ function communityPageEls(id) {
       h('div', { class: 'info-card community-groups' }, list.map((e) => communityEntryRow(space, e, g, manage))),
       g?.loading ? h('p', { class: 'profile-hint community-loading' }, h('span', { class: 'spinner small' }), t('community_groups_loading')) : null,
       g?.error ? h('p', { class: 'profile-hint' }, t('community_groups_failed', { reason: g.error })) : null,
+      mesh ? h('div', { class: 'info-card community-leave-card' }, action('back', t('community_leave'), () => communityLeaveDialog(space, b), !canUse('meshCommunities'), ' danger community-leave')) : null,
     ),
   ];
 }
 
 function communityEntryRow(space, e, g, manage) {
   if (e.chat) {
-    const menu = manage && !e.announcement
+    const menu = manage && !e.announcement && MeshCommunities.can(space, 'community_unlink')
       ? h(
           'button',
           { class: 'row-menu community-row-menu', title: t('menu'), 'aria-label': t('menu'), 'aria-haspopup': 'menu', onclick: (ev) => { ev.stopPropagation(); communityGroupMenu(space, e.chat, ev.currentTarget); } },
@@ -383,8 +421,17 @@ function communityEntryRow(space, e, g, manage) {
     return communityChatRow(e.chat, { announcement: e.announcement, extra: menu });
   }
   const r = e.remote;
-  const joinable = !r.joined && g?.canJoin === true && canUse('communities') && space.netCaps?.community === true;
-  const sub = r.joined ? t('community_joined_elsewhere') : joinable ? t('community_not_joined') : t('community_not_joined_hint', { network: space.netLabel || space.network });
+  const mesh = MeshCommunities.isMesh(space);
+  const joinable = !r.joined && !r.pending && g?.canJoin === true && canUse('communities') && (mesh ? canUse('meshCommunities') : space.netCaps?.community === true);
+  const sub = r.pending
+    ? t('community_join_pending')
+    : r.joined
+      ? t('community_joined_elsewhere')
+      : mesh && r.members > 0
+        ? t('community_group_members', { count: r.members })
+        : joinable
+          ? t('community_not_joined')
+          : t('community_not_joined_hint', { network: space.netLabel || space.network });
   const busy = COMM.busy.has(r.id);
   return h(
     'div',
@@ -405,8 +452,12 @@ async function joinCommunityGroup(space, r) {
   COMM.busy.add(r.id);
   renderSidebar();
   try {
-    const res = await communityRpc({ action: 'join', chat: space.id, remote: r.id, name: r.name || '' });
+    // MeshUp: Beitrittsanfrage an einen Admin der Gruppe – die Gruppe kommt, sobald er annimmt.
+    const res = MeshCommunities.isMesh(space)
+      ? await api.rpc('community', { action: 'join', chat: space.id, remote: r.id, name: r.name || '' })
+      : await communityRpc({ action: 'join', chat: space.id, remote: r.id, name: r.name || '' });
     if (res?.chat) openChat(res.chat);
+    else if (MeshCommunities.isMesh(space)) toast(t('community_join_requested', { name: r.name || t('group') }));
   } catch (e) {
     toast(t('community_join_failed', { name: r.name || t('group'), reason: errorText(e) }));
   } finally {
@@ -443,8 +494,8 @@ function communityAddMenu(space, anchor) {
     h(
       'div',
       { class: 'menu with-icons community-add-menu' },
-      menuButton(t('community_create_group'), 'group', () => communityNewGroupDialog(space)),
-      menuButton(t('community_add_existing'), 'add', () => communityLinkDialog(space)),
+      MeshCommunities.can(space, 'create_group') ? menuButton(t('community_create_group'), 'group', () => communityNewGroupDialog(space)) : null,
+      MeshCommunities.can(space, 'community_link') ? menuButton(t('community_add_existing'), 'add', () => communityLinkDialog(space)) : null,
     ),
     anchor,
     false,
@@ -500,7 +551,8 @@ async function newCommunityDialog() {
   const select = h(
     'select',
     { class: 'field community-network', 'aria-label': t('community_network') },
-    nets.map((n, i) => h('option', { value: String(i) }, n.account ? `${n.label} · ${n.account}` : n.label)),
+    // Stufe 47: MeshUp zuerst (mesh: true), darunter die Netze.
+    nets.map((n, i) => h('option', { value: String(i) }, n.mesh ? t('community_meshup') : n.account ? `${n.label} · ${n.account}` : n.label)),
   );
   const net = () => nets[Number(select.value) || 0];
   const name = communityNameField('', net().maxName || MeshCommunities.maxName(net().network), t('community_name'));
@@ -508,16 +560,21 @@ async function newCommunityDialog() {
     const max = net().maxName || MeshCommunities.maxName(net().network);
     name.input.value = MeshCommunities.cleanName(name.input.value, max);
     name.input.dispatchEvent(new Event('input'));
+    const hint = document.querySelector('.overlay:not(.leaving) .community-new-hint');
+    if (hint) hint.textContent = t(net().mesh ? 'community_new_hint_mesh' : 'community_new_hint');
   };
   const description = h('textarea', { class: 'field', rows: 3, maxlength: '2048', placeholder: t('community_description_hint'), 'aria-label': t('community_description') });
   communityFormDialog(
     t('community_new'),
-    [nets.length > 1 ? select : null, name.el, description, h('p', { class: 'info-sub' }, t('community_new_hint'))].filter(Boolean),
+    [nets.length > 1 ? select : null, name.el, description, h('p', { class: 'info-sub community-new-hint' }, t(net().mesh ? 'community_new_hint_mesh' : 'community_new_hint'))].filter(Boolean),
     t('community_create'),
     async () => {
       const n = net();
       try {
-        const r = await communityRpc({ action: 'create', bridge: n.bridge, network: n.network, login: n.login ?? null, name: MeshCommunities.cleanName(name.input.value, n.maxName || 100), description: description.value.trim() });
+        const clean = MeshCommunities.cleanName(name.input.value, n.maxName || 100);
+        const r = n.mesh
+          ? await api.rpc('community', { action: 'create', mesh: true, name: clean, description: description.value.trim() })
+          : await communityRpc({ action: 'create', bridge: n.bridge, network: n.network, login: n.login ?? null, name: clean, description: description.value.trim() });
         if (r?.chat) {
           S.sideMode = 'communities';
           COMM.page = r.chat;
@@ -558,7 +615,7 @@ async function communityPictureBase64(file) {
 
 /** „Community bearbeiten“: Bild (ändern bzw. entfernen), Name und Beschreibung. */
 function communityEditDialog(space) {
-  const max = MeshCommunities.maxName(space.network);
+  const max = MeshCommunities.maxNameOf(space);
   const name = communityNameField(space.title || '', max, t('community_name'));
   const description = h('textarea', { class: 'field', rows: 4, maxlength: '2048', placeholder: t('community_description_hint'), 'aria-label': t('community_description') });
   description.value = space.topic || '';
@@ -612,7 +669,8 @@ function communityEditDialog(space) {
 
 /** „Neue Gruppe erstellen“: Name, dann Mitglieder aus der Kontaktliste des Netzes (create_group mit parent). */
 function communityNewGroupDialog(space) {
-  const max = MeshCommunities.maxName(space.network);
+  const max = MeshCommunities.maxNameOf(space);
+  const networkName = space.netLabel || (MeshCommunities.isMesh(space) ? t('community_meshup') : space.network);
   const name = communityNameField('', max, t('community_group_name'));
   communityFormDialog(
     t('community_new_group'),
@@ -629,7 +687,7 @@ function communityNewGroupDialog(space) {
       }
       setTimeout(() =>
         pickContacts(
-          t('community_new_group_members', { network: space.netLabel || space.network }),
+          t('community_new_group_members', { network: networkName }),
           contacts,
           async (keys) => {
             try {
@@ -677,8 +735,58 @@ async function communityLinkDialog(space) {
       loadCommunityGroups(space.id);
     },
     t('community_link_confirm'),
-    { hint: t('community_add_existing_hint', { network: space.netLabel || space.network }) },
+    { hint: t('community_add_existing_hint', { network: space.netLabel || (MeshCommunities.isMesh(space) ? t('community_meshup') : space.network) }) },
   );
+}
+
+/** Stufe 47: „Zur Community einladen“ – Link kopieren bzw. zurücksetzen (QR-Code gibt es am Handy). */
+async function communityInviteDialog(space) {
+  let link;
+  try {
+    link = await api.rpc('community', { action: 'invite', chat: space.id });
+  } catch (e) {
+    toast(errorText(e));
+    return;
+  }
+  const field = h('input', { type: 'text', class: 'field community-invite-link', readonly: true, value: link.link || '', 'aria-label': t('community_invite') });
+  const copy = h('button', { type: 'button', class: 'pill community-invite-copy', onclick: () => api.copyText(link.text || link.link).then(() => toast(t('community_invite_copied'))).catch((e) => toast(errorText(e))) }, t('copy'));
+  const reset = h(
+    'button',
+    {
+      type: 'button',
+      class: 'pill community-invite-reset',
+      onclick: async () => {
+        try {
+          link = await api.rpc('community', { action: 'inviteReset', chat: space.id });
+          field.value = link.link || '';
+          toast(t('community_invite_reset'));
+        } catch (e) {
+          toast(errorText(e));
+        }
+      },
+    },
+    t('community_invite_reset_button'),
+  );
+  communityFormDialog(t('community_invite'), [h('p', { class: 'info-sub' }, t('community_invite_text')), field, h('div', { class: 'community-picture' }, copy, reset)], t('done'), async () => true);
+}
+
+/** Stufe 47: „Community verlassen“ – auf Wunsch auch ihre Gruppen (wie in der App). */
+function communityLeaveDialog(space, b) {
+  const joined = b?.groups?.length || 0;
+  const box = h('input', { type: 'checkbox', class: 'community-leave-groups' });
+  const body = [h('p', { class: 'info-sub' }, t(space.selfAdmin ? 'community_leave_text_admin' : 'community_leave_text'))];
+  if (joined > 0) body.push(h('label', { class: 'set-check' }, box, h('span', {}, t('community_leave_groups', { count: joined }))));
+  communityFormDialog(t('community_leave_title', { name: communityName(space) }), body, t('community_leave_confirm'), async () => {
+    try {
+      await api.rpc('community', { action: 'leave', chat: space.id, groups: box.checked === true });
+      COMM.page = null;
+      renderSidebar();
+      return true;
+    } catch (e) {
+      toast(errorText(e));
+      return false;
+    }
+  });
 }
 
 /** Statt der Eingabe (app.js renderComposer): „Nur Admins können Nachrichten senden“. */
@@ -703,7 +811,8 @@ function communityInfoParts(c, info) {
     );
   }
   const gs = info.groupSettings;
-  if (gs?.canChange && canUse('communities')) {
+  // Ankündigungen einer MeshUp-Community: weder „nur Admins senden“ (immer an) noch die Info-Sperre – dann gar keine Gruppe.
+  if (gs?.canChange && canUse('communities') && (gs.canAnnounce !== false || gs.canLock !== false)) {
     const set = async (key, value) => {
       try {
         await communityRpc({ action: 'settings', chat: c.id, [key]: value });
@@ -717,7 +826,8 @@ function communityInfoParts(c, info) {
         t('community_settings'),
         // Die Ankündigungsgruppe ist immer „nur Admins“ (canAnnounce false).
         gs.canAnnounce !== false ? setToggle({ title: t('community_setting_announce'), sub: t('community_setting_announce_sub'), checked: !!gs.announce, cls: 'community-announce', onChange: (v) => set('announce', v) }) : null,
-        setToggle({ title: t('community_setting_locked'), sub: t('community_setting_locked_sub'), checked: !!gs.locked, cls: 'community-locked', onChange: (v) => set('locked', v) }),
+        // MeshUp-Gruppen kennen „nur Admins ändern die Info“ nicht (canLock: false).
+        gs.canLock !== false ? setToggle({ title: t('community_setting_locked'), sub: t('community_setting_locked_sub'), checked: !!gs.locked, cls: 'community-locked', onChange: (v) => set('locked', v) }) : null,
       ),
     );
   }

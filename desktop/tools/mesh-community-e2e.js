@@ -1,0 +1,329 @@
+'use strict';
+
+/**
+ * Ende-zu-Ende-Test: MeshUp-Communitys ohne Bridge am Computer (Funktionsstufe 47, communities.js, docs/communities-meshup.md),
+ * ohne echtes Handy. Startet MeshUp unsichtbar und koppelt ein simuliertes Handy (phone-sim.js, Stufe 47) mit der
+ * MeshUp-Community „Lauftreff Süd“ (DemoMeshCommunities). Geprüft wird über das DevTools-Protokoll:
+ *
+ *  - die Community selbst steht nicht in der Chatliste, ihre Gruppen schon; Übersicht ohne Netz-Plakette,
+ *  - Seite: Beschreibung, Gruppen laut Community-Stand mit Mitgliederzahl, „Beitreten“ per Beitrittsanfrage (join → pending,
+ *    danach „Angefragt“),
+ *  - Admin: vorhandene MeshUp-Gruppe hinzufügen (link), neue Gruppe mit MeshUp-Kontakten (contacts, createGroup), Gruppe
+ *    entfernen (unlink), bearbeiten (info, Name bis 64 Zeichen), „Zur Community einladen“ (invite, inviteReset),
+ *  - „Nur Admins können Nachrichten senden“ statt der Eingabe in einer MeshUp-Gruppe; Schalter in der Gruppeninfo einer
+ *    gewöhnlichen MeshUp-Gruppe (settings), in den Ankündigungen keiner,
+ *  - „Neue Community“ bietet MeshUp zuerst an (create mit mesh: true), „Community verlassen“ (leave),
+ *  - mit älterer Handy-App (Stufe 46) ist MeshUp gesperrt.
+ *
+ *   node tools/mesh-community-e2e.js [--dir <absoluter Datenordner>] [--port 47557] [--debug-port 9557] [--shots <Ordner>]
+ */
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawn } = require('node:child_process');
+const { KeyPair } = require('../src/main/noise');
+const { connectPhone, parsePairing, demoHandler, DemoMeshCommunities } = require('./phone-sim');
+
+const ROOT = path.join(__dirname, '..');
+const arg = (name, fallback) => {
+  const i = process.argv.indexOf(`--${name}`);
+  return i >= 0 ? process.argv[i + 1] : fallback;
+};
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const results = [];
+function check(name, ok, detail = '') {
+  results.push({ name, ok: !!ok, detail });
+  console.log(`${ok ? '✔' : '✘'} ${name}${detail ? ` – ${detail}` : ''}`);
+  return !!ok;
+}
+
+async function waitFor(what, fn, timeout = 8000, interval = 50) {
+  const until = Date.now() + timeout;
+  let last;
+  for (;;) {
+    try {
+      last = await fn();
+      if (last) return last;
+    } catch (e) {
+      last = e;
+    }
+    if (Date.now() > until) throw new Error(`Zeitüberschreitung: ${what}${last instanceof Error ? ` (${last.message})` : ''}`);
+    await sleep(interval);
+  }
+}
+
+/** Seite der Oberfläche über das DevTools-Protokoll (wie in community-e2e.js). */
+class Page {
+  static async open(port) {
+    const target = await waitFor(
+      'Seite der Oberfläche',
+      async () => (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((t) => t.type === 'page' && /index\.html$/.test(t.url)),
+      30000,
+      250,
+    );
+    const ws = new WebSocket(target.webSocketDebuggerUrl);
+    await new Promise((resolve, reject) => {
+      ws.onopen = resolve;
+      ws.onerror = reject;
+    });
+    return new Page(ws);
+  }
+
+  constructor(ws) {
+    this.ws = ws;
+    this.next = 1;
+    this.pending = new Map();
+    this.problems = [];
+    ws.onmessage = (e) => {
+      const m = JSON.parse(e.data);
+      if (m.method === 'Runtime.consoleAPICalled' && (m.params.type === 'error' || m.params.type === 'warning')) {
+        this.problems.push(`${m.params.type}: ${m.params.args.map((a) => a.value ?? a.description ?? '').join(' ')}`);
+      } else if (m.method === 'Runtime.exceptionThrown') {
+        this.problems.push(`exception: ${m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text}`);
+      }
+      const p = this.pending.get(m.id);
+      if (!p) return;
+      this.pending.delete(m.id);
+      if (m.error) p.reject(new Error(m.error.message));
+      else p.resolve(m.result);
+    };
+  }
+
+  send(method, params = {}) {
+    const id = this.next++;
+    this.ws.send(JSON.stringify({ id, method, params }));
+    return new Promise((resolve, reject) => this.pending.set(id, { resolve, reject }));
+  }
+
+  async eval(expression) {
+    const r = await this.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
+    return r.result.value;
+  }
+
+  async shot(dir, name) {
+    if (!dir) return;
+    await sleep(250);
+    const r = await this.send('Page.captureScreenshot', { format: 'png' });
+    fs.writeFileSync(path.join(dir, `${name}.png`), Buffer.from(r.data, 'base64'));
+  }
+
+  close() {
+    this.ws.close();
+  }
+}
+
+const COMMUNITY = DemoMeshCommunities.COMMUNITY;
+const ANN = DemoMeshCommunities.ANN;
+const SONNTAG = DemoMeshCommunities.SONNTAG;
+const INTERVALL = DemoMeshCommunities.INTERVALL;
+const BERG = DemoMeshCommunities.BERG;
+const KAI = 'c1'.repeat(32);
+
+async function main() {
+  const dir = arg('dir', null) || fs.mkdtempSync(path.join(os.tmpdir(), 'meshup-meshcommunity-e2e-'));
+  fs.mkdirSync(dir, { recursive: true });
+  const port = Number(arg('port', 47557));
+  const debugPort = Number(arg('debug-port', 9557));
+  const shots = arg('shots', null);
+  if (shots) fs.mkdirSync(shots, { recursive: true });
+  const log = fs.createWriteStream(path.join(dir, 'electron.log'));
+  const env = { ...process.env, MESHUP_HIDDEN: '1', MESHUP_NO_TRAY: '1', MESHUP_NO_UPDATE: '1', MESHUP_PRINT_PAIRING: '1', MESHUP_DATA_DIR: path.join(dir, 'data'), MESHUP_PORT: String(port) };
+  delete env.ELECTRON_RUN_AS_NODE;
+  const child = spawn(require('electron'), [ROOT, `--remote-debugging-port=${debugPort}`, '--lang=de'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  child.stderr.pipe(log);
+  const exited = new Promise((resolve) => child.once('exit', resolve));
+  const pairing = new Promise((resolve, reject) => {
+    let text = '';
+    child.stdout.on('data', (d) => {
+      log.write(d);
+      text += d;
+      const m = /PAIRING (\S+)/.exec(text);
+      if (m) resolve(m[1]);
+    });
+    child.once('exit', (code) => reject(new Error(`Electron beendet (${code})`)));
+  });
+  let page = null;
+  let phone = null;
+  try {
+    const link = parsePairing(await pairing);
+    const demo = demoHandler(null, null, null, (m) => phone?.send(m));
+    const cm = demo.addMeshCommunityDemo();
+    const last = (action) => cm.commands.filter((c) => !action || c.action === action).at(-1) || null;
+    phone = await connectPhone({
+      address: `127.0.0.1:${port}`,
+      desktopKey: link.key,
+      identity: KeyPair.generate(),
+      secret: link.secret,
+      name: 'Simuliertes Handy',
+      handler: demo,
+      features: { calls: 1, api: 47, appVersion: '0.1.sim' },
+    });
+    page = await Page.open(debugPort);
+    await page.send('Runtime.enable');
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+    await waitFor('verbunden', () => page.eval('S.app?.connected === true'), 15000);
+    check('Handy meldet Stufe 47', (await page.eval('S.app?.phoneApi')) === 47, String(await page.eval('S.app?.phoneApi')));
+    await waitFor('Chatliste', () => page.eval(`!!document.querySelector('#chat-list [data-chat="${SONNTAG}"]')`), 8000);
+
+    // Chatliste: die Community nicht, ihre Gruppen schon.
+    check('Die MeshUp-Community steht nicht in der Chatliste', !(await page.eval(`!!document.querySelector('#chat-list [data-chat="${COMMUNITY}"]')`)) && (await page.eval(`S.spaces.some((s) => s.id === '${COMMUNITY}')`)));
+    check('Ankündigungen und Gruppen schon', await page.eval(`!!document.querySelector('#chat-list [data-chat="${ANN}"]') && !!document.querySelector('#chat-list [data-chat="${SONNTAG}"]')`));
+
+    // Übersicht.
+    await page.eval("document.querySelector('.rail-btn[data-section=communities]').click()");
+    await waitFor('Übersicht', () => page.eval(`!!document.querySelector('#community-list [data-community="${COMMUNITY}"]')`), 4000);
+    const card = await page.eval(`document.querySelector('#community-list [data-community="${COMMUNITY}"]')?.textContent || ''`);
+    check('Übersicht: Name und „Community · 2 Gruppen“', /Lauftreff Süd/.test(card) && /Community · 2 Gruppen/.test(card), card.slice(0, 80));
+    const titles = await page.eval(`[...document.querySelectorAll('#community-list [data-community="${COMMUNITY}"] .community-chat .title')].map((e) => e.textContent)`);
+    check('Übersicht: Ankündigungen zuerst, dann die Gruppe', titles.join('|') === 'Ankündigungen|Sonntagslauf', titles.join('|'));
+    check('Übersicht: ungelesen an den Ankündigungen', (await page.eval(`document.querySelector('#community-list [data-chat="${ANN}"] .badge')?.textContent`)) === '2');
+    await waitFor('Netze für „Neue Community“', () => last('networks'), 4000).catch(() => false);
+    check('„Neue Community“ aktiv (MeshUp geht immer)', await page.eval("document.querySelector('.community-new')?.disabled === false"));
+    await page.shot(shots, 'meshcommunity-01-uebersicht');
+
+    // Seite der Community.
+    await page.eval(`openCommunity('${COMMUNITY}')`);
+    await waitFor('Seite', () => page.eval("!!document.querySelector('.community-page')"), 3000);
+    await waitFor('Gruppen laut Community-Stand', () => page.eval(`!!document.querySelector('.community-page [data-remote="${INTERVALL}"]')`), 4000).catch(() => false);
+    const pageText = await page.eval("document.querySelector('.community-page')?.textContent || ''");
+    check('Seite: Beschreibung, keine Netz-Plakette', /drei Strecken, jede Woche/.test(pageText) && !(await page.eval("!!document.querySelector('.community-page .info-badges')")));
+    check('Seite: fragt die Gruppen ab (groups)', last('groups')?.chat === COMMUNITY);
+    check('Seite: nicht beigetretene Gruppe mit Mitgliederzahl', /Intervalltraining/.test(pageText) && /9 Mitglieder · nicht beigetreten/.test(pageText), pageText.slice(0, 200));
+    check('Seite: „Beitreten“ an der nicht beigetretenen Gruppe', await page.eval(`!!document.querySelector('.community-page [data-remote="${INTERVALL}"] .community-join')`));
+    check('Seite: Admin sieht hinzufügen, bearbeiten, einladen, verlassen', /Gruppen hinzufügen/.test(pageText) && /Community bearbeiten/.test(pageText) && /Zur Community einladen/.test(pageText) && /Community verlassen/.test(pageText));
+    await page.shot(shots, 'meshcommunity-02-seite');
+    await page.eval(`document.querySelector('.community-page [data-remote="${INTERVALL}"] .community-join').click()`);
+    await waitFor('Beitritt', () => last('join'), 4000).catch(() => false);
+    check('Beitreten: join mit Gruppe', last('join')?.chat === COMMUNITY && last('join')?.remote === INTERVALL, JSON.stringify(last('join')));
+    check('… danach „Angefragt“ statt „Beitreten“', await waitFor('angefragt', () => page.eval(`/Angefragt/.test(document.querySelector('.community-page [data-remote="${INTERVALL}"]')?.textContent || '') && !document.querySelector('.community-page [data-remote="${INTERVALL}"] .community-join')`), 4000).catch(() => false));
+
+    // Vorhandene Gruppe hinzufügen.
+    const openAdd = (label) =>
+      page.eval(`(() => { document.querySelector('.community-manage .info-action').click(); const b = [...document.querySelectorAll('.menu.community-add-menu button')].find((x) => x.textContent.includes(${JSON.stringify(label)})); b.click(); return true; })()`);
+    await openAdd('Vorhandene Gruppe hinzufügen');
+    const pick = await waitFor('Auswahl', () => page.eval("document.querySelector('.overlay:not(.leaving) .dialog.pick') ? [...document.querySelectorAll('.overlay:not(.leaving) .dialog.pick .pick-title')].map((e) => e.firstChild.textContent) : null"), 4000);
+    check('Vorhandene Gruppe: eigene MeshUp-Gruppe ohne Community', pick.join(',') === 'Bergtour', pick.join(','));
+    await page.eval("(() => { document.querySelector('.overlay:not(.leaving) .dialog.pick .pick-row input').click(); document.querySelector('.overlay:not(.leaving) .dialog.pick .pick-footer button').click(); return true; })()");
+    await waitFor('verknüpft', () => last('link'), 4000).catch(() => false);
+    check('Hinzufügen: link', last('link')?.chat === COMMUNITY && last('link')?.group === BERG, JSON.stringify(last('link')));
+    check('… Bergtour steht in der Community', await waitFor('Bergtour drin', () => page.eval(`!!document.querySelector('.community-page .community-groups [data-chat="${BERG}"]')`), 4000).catch(() => false));
+
+    // Neue Gruppe mit MeshUp-Kontakten.
+    await openAdd('Neue Gruppe erstellen');
+    await waitFor('Name der Gruppe', () => page.eval("!!document.querySelector('.overlay:not(.leaving) .community-dialog .community-field input')"), 3000);
+    await page.eval("(() => { const i = document.querySelector('.overlay:not(.leaving) .community-dialog .community-field input'); i.value = 'Frühstückslauf'; i.dispatchEvent(new Event('input', { bubbles: true })); [...document.querySelectorAll('.overlay:not(.leaving) .community-dialog .buttons button')].at(-1).click(); return true; })()");
+    const people = await waitFor('Kontakte', () => page.eval("document.querySelector('.overlay:not(.leaving) .dialog.pick') ? [...document.querySelectorAll('.overlay:not(.leaving) .dialog.pick .pick-title')].map((e) => e.firstChild.textContent) : null"), 4000);
+    check('Neue Gruppe: MeshUp-Kontakte (contacts)', people.join(',') === 'Kai Brunner,Mia Hofer' && last('contacts')?.chat === COMMUNITY, people.join(','));
+    await page.eval("(() => { const row = [...document.querySelectorAll('.overlay:not(.leaving) .dialog.pick .pick-row')].find((r) => r.textContent.includes('Kai Brunner')); row.querySelector('input').click(); document.querySelector('.overlay:not(.leaving) .dialog.pick .pick-footer button').click(); return true; })()");
+    await waitFor('Gruppe erstellt', () => last('createGroup'), 4000).catch(() => false);
+    check('Neue Gruppe: createGroup mit Name und Schlüsseln', JSON.stringify(last('createGroup')) === JSON.stringify({ action: 'createGroup', chat: COMMUNITY, name: 'Frühstückslauf', members: [KAI] }), JSON.stringify(last('createGroup')));
+    check('… steht in der Community', await waitFor('neu drin', () => page.eval("[...document.querySelectorAll('.community-page .community-groups .title')].some((e) => e.textContent === 'Frühstückslauf')"), 4000).catch(() => false));
+
+    // Gruppe entfernen.
+    await page.eval(`(() => { document.querySelector('.community-page [data-chat="${BERG}"] .community-row-menu').click(); [...document.querySelectorAll('.menu.community-group-menu button')][0].click(); return true; })()`);
+    await waitFor('Rückfrage', () => page.eval("document.querySelector('.overlay:not(.leaving) .dialog h3')?.textContent"), 3000);
+    await page.eval("[...document.querySelectorAll('.overlay:not(.leaving) .dialog .buttons button')].at(-1).click()");
+    await waitFor('entfernt', () => last('unlink'), 4000).catch(() => false);
+    check('Entfernen: unlink', last('unlink')?.group === BERG && last('unlink')?.chat === COMMUNITY);
+    check('… Bergtour nicht mehr in der Community', await waitFor('Bergtour raus', () => page.eval(`!document.querySelector('.community-page [data-chat="${BERG}"]')`), 4000).catch(() => false));
+
+    // Bearbeiten: Name bis 64 Zeichen.
+    await page.eval("[...document.querySelectorAll('.community-manage .info-action')].find((b) => b.textContent.includes('Community bearbeiten')).click()");
+    await waitFor('Bearbeiten', () => page.eval("document.querySelector('.overlay:not(.leaving) .community-dialog h3')?.textContent === 'Community bearbeiten'"), 3000);
+    const counted = await page.eval("(() => { const i = document.querySelector('.overlay:not(.leaving) .community-dialog .community-field input'); i.value = 'x'.repeat(80); i.dispatchEvent(new Event('input', { bubbles: true })); return [i.value.length, document.querySelector('.overlay:not(.leaving) .community-dialog .field-counter').textContent]; })()");
+    check('Name: höchstens 64 Zeichen', counted[0] === 64 && counted[1] === '64/64', counted.join(' '));
+    await page.eval("(() => { const i = document.querySelector('.overlay:not(.leaving) .community-dialog .community-field input'); i.value = 'Lauftreff Süd e. V.'; i.dispatchEvent(new Event('input', { bubbles: true })); [...document.querySelectorAll('.overlay:not(.leaving) .community-dialog .buttons button')].at(-1).click(); return true; })()");
+    await waitFor('gespeichert', () => last('info'), 4000).catch(() => false);
+    check('Bearbeiten: info mit neuem Namen', last('info')?.chat === COMMUNITY && last('info')?.name === 'Lauftreff Süd e. V.', JSON.stringify(last('info')));
+    check('… neuer Name auf der Seite', await waitFor('Name neu', () => page.eval("document.querySelector('.community-page h2')?.textContent === 'Lauftreff Süd e. V.'"), 4000).catch(() => false));
+
+    // Einladen.
+    await page.eval("document.querySelector('.community-manage .community-invite').click()");
+    const linkValue = await waitFor('Einladung', () => page.eval("document.querySelector('.overlay:not(.leaving) .community-invite-link')?.value"), 4000).catch(() => null);
+    check('Einladen: Community-Link (invite)', last('invite')?.chat === COMMUNITY && /^meshup:\/\/community\?c=/.test(String(linkValue)), String(linkValue));
+    await page.shot(shots, 'meshcommunity-03-einladen');
+    await page.eval("document.querySelector('.overlay:not(.leaving) .community-invite-reset').click()");
+    await waitFor('neuer Link', () => last('inviteReset'), 4000).catch(() => false);
+    check('Link zurücksetzen: inviteReset, neuer Link im Feld', !!last('inviteReset') && (await waitFor('Feld neu', () => page.eval("/BBBB/.test(document.querySelector('.overlay:not(.leaving) .community-invite-link')?.value || '')"), 3000).catch(() => false)));
+    await page.eval("[...document.querySelectorAll('.overlay:not(.leaving) .community-dialog .buttons button')].at(-1).click()");
+
+    // Nur Admins senden – MeshUp-Gruppe.
+    await page.eval(`openChat('${SONNTAG}')`);
+    const bar = await waitFor('Hinweis statt Eingabe', () => page.eval("document.querySelector('#composer .community-locked-bar')?.textContent"), 3000).catch(() => null);
+    check('Sonntagslauf (nur Admins, ich nicht): Hinweis statt Eingabe', bar === 'Nur Admins können Nachrichten senden' && !(await page.eval("!!document.getElementById('input')")), String(bar));
+    await page.eval(`openChat('${ANN}')`);
+    check('Ankündigungen als Admin: Eingabe da', await waitFor('Eingabe', () => page.eval("!!document.getElementById('input') && !document.querySelector('#composer .community-locked-bar')"), 3000).catch(() => false));
+    await page.eval("openPanel('info')");
+    await waitFor('Info der Ankündigungen', () => page.eval("/Gruppeneinstellungen/.test(document.getElementById('panel')?.textContent || '') || !!document.querySelector('#panel .info-list')"), 6000).catch(() => false);
+    await sleep(300);
+    check('Ankündigungen: kein Schalter (immer nur Admins, keine Info-Sperre)', !(await page.eval("!!document.querySelector('#panel .community-announce')")) && !(await page.eval("!!document.querySelector('#panel .community-locked')")));
+    await page.eval('closePanel()');
+    // Gewöhnliche MeshUp-Gruppe: Schalter „Nur Admins dürfen senden“.
+    await page.eval(`openChat('${BERG}')`);
+    await page.eval("openPanel('info')");
+    await waitFor('Info Bergtour', () => page.eval("!!document.querySelector('#panel .community-announce input')"), 6000).catch(() => false);
+    check('MeshUp-Gruppe: Schalter „Nur Admins dürfen senden“, ohne Info-Sperre', (await page.eval("!!document.querySelector('#panel .community-announce input')")) && !(await page.eval("!!document.querySelector('#panel .community-locked')")));
+    await page.eval("document.querySelector('#panel .community-announce input')?.click()");
+    await waitFor('Einstellung', () => last('settings'), 4000).catch(() => false);
+    check('Schalter: settings mit announce', JSON.stringify(last('settings')) === JSON.stringify({ action: 'settings', chat: BERG, announce: true }), JSON.stringify(last('settings')));
+    await page.shot(shots, 'meshcommunity-04-gruppeninfo');
+    await page.eval('closePanel()');
+
+    // Neue Community: MeshUp zuerst.
+    await page.eval("document.querySelector('.rail-btn[data-section=communities]').click()");
+    await waitFor('Übersicht', () => page.eval("!!document.querySelector('.community-new')"), 3000);
+    await page.eval('closeCommunityPage?.(); true').catch(() => false);
+    await waitFor('Knopf', () => page.eval("!!document.querySelector('.community-new')"), 3000);
+    await page.eval("document.querySelector('.community-new').click()");
+    await waitFor('Dialog', () => page.eval("document.querySelector('.overlay:not(.leaving) .community-dialog h3')?.textContent === 'Neue Community'"), 3000);
+    const hint = await page.eval("document.querySelector('.overlay:not(.leaving) .community-new-hint')?.textContent || ''");
+    check('Neue Community: MeshUp vorgewählt (Hinweis ohne Server)', /Ohne Server/.test(hint), hint);
+    await page.eval("(() => { const i = document.querySelector('.overlay:not(.leaving) .community-dialog .community-field input'); i.value = 'Radgruppe'; i.dispatchEvent(new Event('input', { bubbles: true })); const d = document.querySelector('.overlay:not(.leaving) .community-dialog textarea'); d.value = 'Touren am Wochenende'; d.dispatchEvent(new Event('input', { bubbles: true })); [...document.querySelectorAll('.overlay:not(.leaving) .community-dialog .buttons button')].at(-1).click(); return true; })()");
+    await waitFor('erstellt', () => last('create'), 4000).catch(() => false);
+    check('Neue Community: create mit mesh, Name und Beschreibung', JSON.stringify(last('create')) === JSON.stringify({ action: 'create', mesh: true, name: 'Radgruppe', description: 'Touren am Wochenende' }), JSON.stringify(last('create')));
+    check('… ihre Seite öffnet sich', await waitFor('Seite der neuen', () => page.eval("document.querySelector('.community-page h2')?.textContent === 'Radgruppe'"), 4000).catch(() => false));
+
+    // Verlassen.
+    await page.eval(`openCommunity('${COMMUNITY}')`);
+    await waitFor('Seite', () => page.eval("!!document.querySelector('.community-page .community-leave')"), 3000);
+    await page.eval("document.querySelector('.community-page .community-leave').click()");
+    const leaveTitle = await waitFor('Rückfrage', () => page.eval("document.querySelector('.overlay:not(.leaving) .community-dialog h3')?.textContent"), 3000);
+    check('Verlassen: Rückfrage mit Gruppen', /verlassen\?/.test(leaveTitle) && (await page.eval("!!document.querySelector('.overlay:not(.leaving) .community-leave-groups')")), leaveTitle);
+    await page.eval("[...document.querySelectorAll('.overlay:not(.leaving) .community-dialog .buttons button')].at(-1).click()");
+    await waitFor('verlassen', () => last('leave'), 4000).catch(() => false);
+    check('Verlassen: leave ohne Gruppen', JSON.stringify(last('leave')) === JSON.stringify({ action: 'leave', chat: COMMUNITY, groups: false }), JSON.stringify(last('leave')));
+    check('… die Community ist weg', await waitFor('weg', () => page.eval(`!S.spaces.some((s) => s.id === '${COMMUNITY}') && !document.querySelector('.community-page')`), 4000).catch(() => false));
+
+    // Ältere Handy-App (Stufe 46): MeshUp gesperrt.
+    await page.eval('S.app.phoneApi = 46; refreshRail(); true');
+    check('Ältere Handy-App: MeshUp-Communitys gesperrt', (await page.eval("canUse('meshCommunities')")) === false && (await page.eval("canUse('communities')")) === true);
+    await page.eval('S.app.phoneApi = 47; refreshRail(); true');
+
+    const problems = page.problems.filter((p) => !/Electron Security Warning/.test(p));
+    check('Keine Fehler oder Warnungen in der Oberfläche', problems.length === 0, problems.slice(0, 5).join(' | '));
+  } catch (e) {
+    if (page?.problems.length) console.error(page.problems.slice(0, 5).join('\n'));
+    throw e;
+  } finally {
+    phone?.close();
+    page?.close();
+    child.kill('SIGTERM');
+    const done = await Promise.race([exited.then(() => true), sleep(5000).then(() => false)]);
+    if (!done) child.kill('SIGKILL');
+    log.end();
+    if (!process.argv.includes('--keep') && !arg('dir', null)) fs.rmSync(dir, { recursive: true, force: true });
+  }
+  const failed = results.filter((r) => !r.ok);
+  console.log(`\n${results.length - failed.length}/${results.length} Prüfungen bestanden`);
+  return failed.length ? 1 : 0;
+}
+
+main().then(
+  (code) => process.exit(code),
+  (e) => {
+    console.error('Abbruch:', e.message);
+    process.exit(2);
+  },
+);

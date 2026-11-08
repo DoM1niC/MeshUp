@@ -1111,9 +1111,12 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
   const saved = (key) => contactList.some((c) => c.key === key);
   // Stufe 46 (--communities): Beispiel-Community (DemoCommunities), erst mit addCommunityDemo.
   let communities = null;
+  // Stufe 47: MeshUp-Community ohne Bridge (DemoMeshCommunities), erst mit addMeshCommunityDemo.
+  let meshCommunities = null;
   const handler = (req) => fileOrDemo(req, () => {
     switch (req.t) {
       case 'community':
+        if (meshCommunities?.handles(req)) return meshCommunities.handle(req, communities);
         if (!communities) throw new Error('Nur auf dem Handy verfügbar');
         return communities.handle(req);
       case 'netMember': {
@@ -1624,6 +1627,7 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
         return { sent: true };
       }
       case 'chatInfo':
+        if (meshCommunities?.info(req.chat)) return meshCommunities.info(req.chat);
         if (communities?.info(req.chat)) return communities.info(req.chat);
         if (req.chat === 'bl11') {
           return { group: false, broadcast: true, title: chats.find((c) => c.id === 'bl11').title, name: null, autoName: `${recipients.length} Empfänger`, max: 256, recipients };
@@ -1839,6 +1843,11 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
     communities ??= new DemoCommunities(chats, emit);
     return communities;
   };
+  /** Stufe 47: MeshUp-Community (DemoMeshCommunities) in der Chatliste und für „community“. */
+  handler.addMeshCommunityDemo = () => {
+    meshCommunities ??= new DemoMeshCommunities(chats, emit);
+    return meshCommunities;
+  };
   /** Tom erwähnt mich, Steven und alle in „Schweden 2026“ (ungelesen: „@“ in der Chatliste). */
   handler.addMentionDemo = () => {
     const text = '@Anna kannst du @Steven Burghardt fragen? @alle bitte bis Freitag';
@@ -2041,6 +2050,170 @@ class DemoCommunities {
   }
 }
 
+/**
+ * Stufe 47: eine MeshUp-Community wie DesktopApi sie liefert (data.MeshCommunities, ohne Bridge) – „Lauftreff Süd“ (ich Admin)
+ * mit Ankündigungen (nur Admins senden, ich Admin), „Sonntagslauf“ (nur Admins senden, ich nicht) und laut Community-Stand
+ * „Intervalltraining“ (nicht beigetreten, 9 Mitglieder); dazu die eigene MeshUp-Gruppe „Bergtour“ (Admin, ohne Community) zum
+ * Hinzufügen. Befehle („community“) stehen in commands und ändern den Stand wie das Handy.
+ */
+class DemoMeshCommunities {
+  static COMMUNITY = 'c0ffee00-0000-8000-8000-00000000c001';
+  static ANN = 'a0000000-0000-8000-8000-00000000a001';
+  static SONNTAG = 'a0000000-0000-8000-8000-00000000a002';
+  static INTERVALL = 'a0000000-0000-8000-8000-00000000a003';
+  static BERG = 'a0000000-0000-8000-8000-00000000a004';
+
+  constructor(chats, emit) {
+    this.chats = chats;
+    this.emit = emit;
+    this.commands = [];
+    const now = Date.now();
+    const min = 60000;
+    const C = DemoMeshCommunities.COMMUNITY;
+    const base = { avatarId: null, lastOutgoing: false, lastStatus: 3, muted: false, pinned: false, favorite: false, online: false, status: null, typing: false, peerKey: null, network: null, active: true };
+    this.group = (id, title, o) => ({ ...base, group: true, id, title, lastText: null, lastKind: null, lastTime: 0, unread: 0, parent: null, announce: false, defaultSub: false, selfAdmin: false, topic: null, admin: false, ...o });
+    this.community = { ...base, group: false, id: C, title: 'Lauftreff Süd', community: true, selfAdmin: true, topic: 'Laufen in der Gruppe – drei Strecken, jede Woche.', lastText: null, lastKind: null, lastTime: 0, unread: 0 };
+    this.groups = [
+      this.group(DemoMeshCommunities.ANN, 'Lauftreff Süd', { parent: C, defaultSub: true, announce: true, selfAdmin: true, admin: true, lastText: 'Samstag 9 Uhr am Stadion', lastKind: 0, lastTime: now - 10 * min, unread: 2, lastId: 'mc1' }),
+      this.group(DemoMeshCommunities.SONNTAG, 'Sonntagslauf', { parent: C, announce: true, lastText: 'Kai: Strecke B heute', lastKind: 0, lastTime: now - 90 * min, lastId: 'mc2' }),
+    ];
+    this.berg = this.group(DemoMeshCommunities.BERG, 'Bergtour', { selfAdmin: true, admin: true, lastText: 'Wer fährt mit?', lastKind: 0, lastTime: now - 30 * 60 * min, lastId: 'mc3' });
+    this.state = [
+      { id: DemoMeshCommunities.ANN, name: 'Lauftreff Süd', defaultSub: true, members: 14 },
+      { id: DemoMeshCommunities.SONNTAG, name: 'Sonntagslauf', defaultSub: false, members: 6 },
+      { id: DemoMeshCommunities.INTERVALL, name: 'Intervalltraining', defaultSub: false, members: 9 },
+    ];
+    this.pending = new Set();
+    this.link = 'meshup://community?c=c0ffee00-0000-8000-8000-00000000c001&g=a0000000-0000-8000-8000-00000000a001&s=AAAAAAAAAAAAAAAAAAAAAA&a=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&n=Lauftreff%20S%C3%BCd';
+    this.contacts = [
+      { key: 'c1'.repeat(32), name: 'Kai Brunner', about: 'Läuft gern', avatarId: null },
+      { key: 'c2'.repeat(32), name: 'Mia Hofer', about: null, avatarId: null },
+    ];
+    chats.unshift(this.community, ...this.groups, this.berg);
+  }
+
+  changed() {
+    this.emit?.({ t: 'event', e: 'chats', chats: this.chats });
+  }
+
+  chatOf(id) {
+    return this.chats.find((c) => c.id === id) || null;
+  }
+
+  /** Geht die Anfrage an eine MeshUp-Community (bzw. „create“ mit mesh, „settings“ einer MeshUp-Gruppe, „networks“)? */
+  handles(req) {
+    if (req.action === 'networks') return true;
+    if (req.action === 'create') return req.mesh === true;
+    const c = this.chatOf(req.chat);
+    return !!c && !c.network && (c.community === true || req.action === 'settings');
+  }
+
+  /** „chatInfo“ einer MeshUp-Gruppe der Demo (Stufe 47: topic, community, groupSettings mit canLock: false). */
+  info(id) {
+    const c = this.chatOf(id);
+    if (!c || c.community || c.network || !this.groups.concat(this.berg).includes(c)) return null;
+    const community = c.parent ? { id: this.community.id, title: this.community.title } : null;
+    return {
+      group: true, title: c.title, avatarId: null, bannerId: null, active: true, admin: !!c.selfAdmin, anonymous: false, disappearing: 0,
+      topic: c.topic, community,
+      groupSettings: { announce: !!c.announce, locked: false, canChange: !!c.selfAdmin, canAnnounce: !c.defaultSub, canLock: false },
+      members: [{ key: 'ab'.repeat(32), name: 'Anna', mentionName: 'Anna', detail: null, me: true, admin: !!c.selfAdmin, anonymous: false, avatarId: null }],
+    };
+  }
+
+  fail(message, code = 'NOT_ALLOWED') {
+    throw Object.assign(new Error(message), { code });
+  }
+
+  /** „community“ {action, …} wie DesktopApi.meshCommunity; [net] = die Netz-Demo für „networks“. */
+  async handle(req, net) {
+    const { action } = req;
+    this.commands.push(JSON.parse(JSON.stringify({ ...req, t: undefined, id: undefined })));
+    const C = DemoMeshCommunities.COMMUNITY;
+    if (action === 'networks') {
+      const mesh = { mesh: true, bridge: null, network: null, login: null, label: 'MeshUp', account: null, maxName: 64 };
+      const rest = net ? (await net.handle(req)).networks : [];
+      return { networks: [mesh, ...rest] };
+    }
+    if (action === 'create') {
+      const id = `c0ffee00-0000-8000-8000-0000000${String(this.commands.length).padStart(5, '0')}`;
+      this.chats.unshift({ ...this.community, id, title: req.name, topic: req.description || null });
+      this.changed();
+      return { chat: id };
+    }
+    if (action === 'settings') {
+      const c = this.chatOf(req.chat);
+      if (!c?.selfAdmin) this.fail('Nicht erlaubt');
+      if (req.announce === false && c.defaultSub) this.fail('Nicht erlaubt');
+      c.announce = req.announce === true;
+      this.changed();
+      return {};
+    }
+    if (req.chat !== C) this.fail('Chat nicht gefunden', 'CHAT_NOT_FOUND');
+    switch (action) {
+      case 'groups':
+        return {
+          groups: this.state.map((g) => {
+            const chat = this.chatOf(g.id);
+            return { id: g.id, chat: chat ? chat.id : null, name: g.name, defaultSub: g.defaultSub, joined: !!chat, members: g.members, pending: this.pending.has(g.id) };
+          }),
+          canJoin: true,
+        };
+      case 'join':
+        if (!this.state.some((g) => g.id === req.remote)) this.fail('Ungültige Anfrage', 'BAD_REQUEST');
+        this.pending.add(req.remote);
+        return { pending: true };
+      case 'linkable':
+        return { groups: this.berg.parent ? [] : [{ id: this.berg.id, title: this.berg.title, avatarId: null }] };
+      case 'link': {
+        const c = this.chatOf(req.group);
+        if (!c) this.fail('Chat nicht gefunden', 'CHAT_NOT_FOUND');
+        c.parent = C;
+        this.state.push({ id: c.id, name: c.title, defaultSub: false, members: 4 });
+        this.changed();
+        return {};
+      }
+      case 'unlink': {
+        const c = this.chatOf(req.group);
+        if (!c) this.fail('Chat nicht gefunden', 'CHAT_NOT_FOUND');
+        c.parent = null;
+        this.state = this.state.filter((g) => g.id !== c.id);
+        this.changed();
+        return {};
+      }
+      case 'contacts':
+        return { contacts: this.contacts.map((c) => ({ ...c })) };
+      case 'createGroup': {
+        const id = `a0000000-0000-8000-8000-0000000${String(this.commands.length).padStart(5, '0')}`;
+        this.chats.push(this.group(id, req.name, { parent: C, selfAdmin: true, admin: true, lastTime: Date.now() }));
+        this.state.push({ id, name: req.name, defaultSub: false, members: 1 + (req.members || []).length });
+        this.changed();
+        return { chat: id };
+      }
+      case 'info': {
+        if (typeof req.name === 'string') this.community.title = req.name;
+        if (typeof req.description === 'string') this.community.topic = req.description || null;
+        this.changed();
+        return {};
+      }
+      case 'invite':
+        return { link: this.link, text: `Tritt meiner MeshUp-Community „${this.community.title}“ bei:\n${this.link}` };
+      case 'inviteReset':
+        this.link = this.link.replace('AAAAAAAAAAAAAAAAAAAAAA', 'BBBBBBBBBBBBBBBBBBBBBB');
+        return { link: this.link, text: this.link };
+      case 'leave': {
+        const leave = new Set([C, DemoMeshCommunities.ANN, ...(req.groups ? this.state.map((g) => g.id) : [])]);
+        for (let i = this.chats.length - 1; i >= 0; i--) if (leave.has(this.chats[i].id)) this.chats.splice(i, 1);
+        this.changed();
+        return {};
+      }
+      default:
+        this.fail('Ungültige Anfrage', 'BAD_REQUEST');
+    }
+    return {};
+  }
+}
+
 /** Videos für den Chat „Mama“ (--videos): kurz, hoch, GIF-artig, langsam, erst aufs Handy zu laden. */
 function demoFiles(dir, onChange) {
   const v = makeDemoVideos(dir);
@@ -2054,7 +2227,7 @@ function demoFiles(dir, onChange) {
   return files;
 }
 
-module.exports = { connectPhone, phoneAtRelay, parsePairing, demoHandler, demoStoryAuthors, storyLayersOf, DemoCalls, DemoSos, DemoFiles, DemoCommunities, demoFiles, makeDemoVideos, chunkSizeFor, demoPng, demoStickerPng, demoLottie };
+module.exports = { connectPhone, phoneAtRelay, parsePairing, demoHandler, demoStoryAuthors, storyLayersOf, DemoCalls, DemoSos, DemoFiles, DemoCommunities, DemoMeshCommunities, demoFiles, makeDemoVideos, chunkSizeFor, demoPng, demoStickerPng, demoLottie };
 
 /** Was die erste Desktop-Version der App konnte (Stufe 1); alles andere: „Unbekannte Anfrage“. */
 const STAGE_1 = new Set(['profile', 'chats', 'avatar', 'open', 'close', 'more', 'send', 'react', 'read', 'media']);

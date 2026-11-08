@@ -325,13 +325,21 @@ import kotlinx.serialization.json.JsonPrimitive
  *     canChange, canAnnounce}, memberActions dazu `promote`/`demote` („netMember“). `{t: "community", action, …}` mit networks, create,
  *     groups, join, link, unlink, linkable, contacts, createGroup, settings, info (Felder in [DesktopCommunities], länger als 15 s mit `pending`). Ältere
  *     Handys kennen nichts davon – der Computer zeigt die Leiste „Communitys“ dann gesperrt (phonecompat.js, `communities`).
+ * 47. MeshUp-Communitys ohne Bridge ([DesktopCommunities], data.MeshCommunities, docs/communities-meshup.md): „chats“ trägt
+ *     für Computer ab dieser Stufe auch die MeshUp-Communitys (`community: true`, `selfAdmin`, `topic`) und an MeshUp-Gruppen
+ *     `parent`, `announce` (nur Admins senden), `defaultSub` (Ankündigungsgruppe), `selfAdmin`, `topic`; „chatInfo“ einer
+ *     MeshUp-Gruppe `topic`, `community` und `groupSettings` (`canLock: false`); netCaps der Netz-Chats `communityCmds`
+ *     (was das Netz an Community-Befehlen kann; fehlt = alles außer community_join). „community“ mit einer MeshUp-Community
+ *     als `chat` bzw. `create` mit `mesh: true` geht ohne Bridge; neu `invite`, `inviteReset` (→ {link, text}) und `leave`
+ *     {chat, groups}; `networks` nennt MeshUp zuerst (`mesh: true`); `settings` auch für gewöhnliche MeshUp-Gruppen. Ältere
+ *     Handys: nur Netz-Communitys, MeshUp gesperrt (phonecompat.js, `meshCommunities`).
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 46
+    const val API_LEVEL = 47
     const val VERSION = 1
     const val CALLS = 1
 
