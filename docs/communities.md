@@ -1,0 +1,173 @@
+# WhatsApp-Communities (`community.v1`)
+
+Vertrag zwischen App (Android und Computer), Gateway und Bridge für Communities in Netz-Chats. Stand 2026-11-08,
+Bridge-Link 1.23. Bisher zeigt die App eine Community nur als `NetChat` mit `kind: "space"`; ab `community.v1` lässt sie
+sich anlegen und verwalten, und Gruppen tragen, was die App für die Verwaltung braucht.
+
+Code: Gateway `relay/src/gateway/bridges.js` (Feature je Befehl, Fristen, Chat-IDs), `relay/src/gateway/gateway.js`
+(`group_info` mit Bild), `relay/src/gateway/translate.js` (`netChat`), `relay/src/mesh/payload.js` (`net-chat`); Bridge
+(Repo `meshup-bridge`) `pkg/link/community.go`, `internal/linkbridge/community.go`, `internal/wahybrid/community.go`,
+Bridge-Link `docs/bridge-link.md` §5.19.
+
+**Inhalt:** [Feature](#feature) · [Anzeige](#anzeige-netchat) · [Befehle](#befehle) · [Fehler](#fehler) ·
+[Bild der Gruppe](#bild-der-gruppe-group_info-avatar) · [Beispiele](#beispiele) · [Grenzen](#grenzen)
+
+## Feature
+
+- `community.v1` steht in `NetHello.features`, sobald mindestens eine verbundene Bridge es nennt – heute nur die
+  WhatsApp-Bridge. Zusätzlich trägt das Netz in `NetHello.networks[].caps` `"community": true`; daran erkennt die App,
+  **welches** Netz es kann (die Features im NetHello gelten für alle Bridges zusammen).
+- Das Gateway prüft je Bridge: Gehört der Chat zu einer Bridge ohne `community.v1`, antwortet es selbst mit
+  `unsupported` („Das kann die Bridge für … nicht (community.v1)“), der Befehl erreicht die Bridge nie.
+- Ohne `community.v1` bleibt alles wie bisher: `space` und `parent` kommen weiter, die neuen Felder fehlen (= false).
+
+## Anzeige (`NetChat`)
+
+Wie bisher:
+
+- **Community** = `NetChat` mit `kind: "space"`: `name`, `topic` = Beschreibung, `avatar` (Medien-URI, Bild per
+  `NetCommand avatar`). Eine Community hat keine eigenen Nachrichten.
+- **Gruppe einer Community** = `kind: "group"` mit `parent` = `chatId` der Community.
+
+Neu in `Payload.NetChat` (alle `Boolean = false`, in dieser Reihenfolge **nach** `blocked` angehängt – Kodierung wie
+kotlinx: ein Feld mit `false` fehlt, ältere Versionen sehen dieselben Bytes):
+
+| Feld | Bedeutung |
+|---|---|
+| `announce` | Nur Admins dürfen Nachrichten schicken („Nur Admins können Nachrichten senden“). Die Ankündigungsgruppe einer Community ist immer `announce`. Bei `space` immer false. |
+| `locked` | Nur Admins dürfen Name, Beschreibung und Bild ändern („Gruppeninfo bearbeiten: nur Admins“). |
+| `defaultSub` | Der Chat ist die **Ankündigungsgruppe** seiner Community (`parent`). Nur bei `kind: "group"` mit `parent`. |
+| `selfAdmin` | Ich (der Besitzer des Logins) bin Admin dieses Chats; beim `space`: Admin der Community. Auch bei Gruppen ohne Community. |
+
+Die Felder kommen bei jeder Änderung neu – wie immer als vollständiger `NetChat`: Nur-Admins an/aus, Gruppeninfo
+gesperrt/frei, Gruppe der Community hinzugefügt bzw. aus ihr entfernt (`parent` neu bzw. weg), ich zum Admin gemacht bzw.
+nicht mehr Admin (`selfAdmin`, dazu `members[].role`) – egal ob am Handy, von anderen oder aus MeshUp.
+
+`members[].role` bleibt `admin`/`member` (Admin = Stufe ≥ 50; der Ersteller einer WhatsApp-Gruppe ist auch `admin`).
+
+## Befehle
+
+Alle als `NetCommand {id, cmd, args}` (args = JSON-Text) → `NetResult {id, ok, error, data}` (data = JSON-Text).
+`chatId` und `parent` sind immer `chatId`s aus `NetChat`. Das Gateway wartet auf diese Befehle bis 60 s; die Bridge
+antwortet vorher (sonst `timeout`). Der neue Stand kommt **danach** als `NetChat` – die Antwort selbst trägt ihn nicht.
+
+| `cmd` | `args` | `data` bei Erfolg |
+|---|---|---|
+| `community_create` | `{name, description?}` | `{chatId}` – der neue `space`. Die Ankündigungsgruppe legt WhatsApp selbst an; sie kommt danach als `NetChat` mit `parent` und `defaultSub`. |
+| `create_group` (vorhanden) | `{name, participants[], parent?}` – neu `parent` = `chatId` eines `space` | `{chatId, remoteId}` – die neue Gruppe; mit `parent` in dieser Community |
+| `community_link` | `{parent, chatId}` | `{}` – die vorhandene Gruppe `chatId` gehört jetzt zur Community `parent` |
+| `community_unlink` | `{parent, chatId}` | `{}` – die Gruppe gehört nicht mehr zur Community (sie bleibt als Gruppe) |
+| `community_groups` | `{chatId}` (`space`) | `{groups: [{id, chatId?, name, defaultSub, joined}]}` |
+| `community_join` | `{parent, id}` (`id` aus `community_groups`) | `{chatId}` – bei WhatsApp **immer `unsupported`** (siehe [Grenzen](#grenzen)) |
+| `group_settings` | `{chatId, announce?, locked?}` (mindestens eins, je bool) | `{}` |
+| `group_info` | `{chatId, name?, description?, avatar?}` (mindestens eins) | `{}` |
+| `member` (vorhanden) | `{chatId, member, action}` – neu `action` `promote` (zum Admin machen) bzw. `demote` (Admin entziehen) | `{chatId}` |
+
+Einzelheiten:
+
+- **`community_create`**: `name` nicht leer, höchstens 100 Zeichen; `description` optional („“ bzw. fehlt = keine).
+  Der Ersteller ist Admin der Community (`selfAdmin`).
+- **`create_group` mit `parent`**: wie bisher mindestens ein Teilnehmer (`participants[]`, Ghost-IDs bzw. Nummern).
+  Bei WhatsApp dürfen das meist nur Admins der Community (`not_admin`). Ohne `community.v1` antwortet das Gateway auf
+  `create_group` **mit** `parent` mit `unsupported` (eine ältere Bridge legte sonst eine Gruppe ohne Community an).
+- **`community_link`**: nur Admins der Community (die Bridge prüft vorher `selfAdmin` des `space`); WhatsApp verlangt
+  meist auch Admin der Gruppe. Gehört die Gruppe schon zu dieser Community: Erfolg ohne Netz. Gehört sie zu einer
+  anderen: `bad_request`. Einzelchats, Status, Communities: `bad_request`.
+- **`community_unlink`**: nur Admins der Community. Gehört die Gruppe nicht zu `parent`: `not_found`. Die
+  Ankündigungsgruppe lässt sich nicht lösen: `bad_request`.
+- **`community_groups`**: alle Gruppen der Community laut WhatsApp, auch die, in denen ich nicht bin. `id` ist eine
+  undurchsichtige Kennung der Bridge (bei WhatsApp die Gruppen-JID, etwa `120363…@g.us`) – nur für `community_join`.
+  `chatId` steht nur da, wenn es den Chat bei uns gibt (dann kennt die App ihn aus `NetChat`); `joined` = ich bin
+  Mitglied. `defaultSub` = Ankündigungsgruppe. Reihenfolge: Ankündigungsgruppe zuerst, dann nach Name. Fragt das Netz
+  ab – nicht bei jedem Anzeigen, sondern beim Öffnen der Community und nach „Aktualisieren“.
+- **`group_settings`**: nur Admins (`selfAdmin`, sonst `not_admin` ohne Netz). Was schon so ist, geht nicht ans Netz.
+  `announce` an der Ankündigungsgruppe bzw. an einem `space`: `bad_request`. Gilt für Gruppen mit und ohne Community.
+- **`group_info`**: `name` nicht leer (höchstens 100 Zeichen), `description` („“ = entfernen), `avatar` siehe unten.
+  Ist der Chat `locked` und ich nicht `selfAdmin`: `not_admin` ohne Netz. Mehrere Angaben gehen nacheinander ans Netz
+  (Name, Beschreibung, Bild); scheitert eine, kommt ihr Fehler, die davor gelten. Auch für `space` (Community-Info).
+- **`member` `promote`/`demote`**: nur Admins; `member` = Ghost-ID aus `NetChat.members` (beigetreten). Schon Admin bzw.
+  schon kein Admin: Erfolg ohne Netz. Das eigene Konto: `bad_request`. Auch am `space` (Admins der Community).
+  Ohne `community.v1` antwortet das Gateway auf diese beiden Aktionen mit `unsupported`; `kick`, `ban`, `unban`,
+  `invite` bleiben bei `member.v1` (und ihrem Fehlercode `not_allowed`).
+
+## Fehler
+
+`NetResult.error = {code, message, retryable}`; `message` ist ein deutscher Satz für die Anzeige (wörtlich von der Bridge).
+
+| `code` | Wann |
+|---|---|
+| `bad_request` | Argumente fehlen oder passen nicht (leerer Name, kein `space` als `parent`, Einzelchat, Ankündigungsgruppe lösen, `announce` an der Ankündigungsgruppe, Gruppe gehört zu einer anderen Community, Name zu lang, Bild kein JPEG/PNG …) |
+| `not_found` | Chat, Community, Gruppe oder Mitglied unbekannt bzw. nicht (mehr) da; Gruppe gehört nicht zu dieser Community |
+| `not_admin` | Dafür fehlen die Admin-Rechte – vorher geprüft (`selfAdmin`) oder von WhatsApp abgelehnt |
+| `unsupported` | Die Bridge des Chats kann es nicht (ohne `community.v1`, anderes Netz) bzw. das Netz kann es nicht (`community_join` bei WhatsApp) |
+| `no_such_chat` | (Gateway, mehrere Bridges) keine Bridge kennt den Chat |
+| `not_logged_in` | Login nicht verbunden (`retryable`) |
+| `rate_limited` | WhatsApp bremst (`retryable`) |
+| `network_error`, `timeout` | keine Verbindung zum Netz bzw. keine Antwort rechtzeitig (`timeout`: der neue Stand kommt trotzdem als `NetChat`, wenn es noch klappt) |
+| `too_large` | (`group_info`) Bild größer als 600 KiB |
+| `internal` | sonst |
+
+## Bild der Gruppe (`group_info` `avatar`)
+
+**App → Gateway:** `avatar` in `args` ist
+
+- **Base64** (RFC 4648 §4, mit Auffüllung `=`, ohne Zeilenumbrüche) der Bytes eines **JPEG oder PNG**, höchstens
+  **600 KiB** (wie ein Foto in der Nachricht; größer: `too_large`, anderes Format: `bad_request`). Am besten quadratisch,
+  640 × 640, JPEG – die Bridge schneidet nicht quadratische Bilder mittig zu und rechnet sie für WhatsApp auf
+  190…720 Pixel um.
+- `""` (leerer Text): Bild entfernen.
+- fehlt bzw. `null`: Bild bleibt.
+
+**Gateway → Bridge:** Das Gateway lädt das Bild per `media.put`/`media.chunk` zur Bridge des Chats hoch (Name
+`gruppenbild.jpg` bzw. `.png`) und schickt `net.cmd group_info` mit `avatar` = der Medien-URI der Bridge (`mxc://…`)
+bzw. `""`. Der neue Stand kommt als `NetChat.avatar` (neue URI, das Bild wie immer per `NetCommand avatar`).
+
+## Beispiele
+
+Community anlegen, dann eine Gruppe darin:
+
+```text
+App → NetCommand {id: "c1", cmd: "community_create", args: "{\"name\":\"Sportverein\",\"description\":\"Alles rund um den Verein\"}"}
+App ← NetResult  {id: "c1", ok: true, data: "{\"chatId\":\"!space1:meshup.local\"}"}
+App ← NetChat    {chatId: "!space1:…", kind: "space", name: "Sportverein", topic: "Alles rund um den Verein", selfAdmin: true, …}
+App ← NetChat    {chatId: "!ann1:…", kind: "group", name: "Sportverein", parent: "!space1:…", defaultSub: true, announce: true, selfAdmin: true, …}
+
+App → NetCommand {id: "c2", cmd: "create_group", args: "{\"name\":\"Jugend\",\"participants\":[\"@whatsapp_lid-111:meshup.local\"],\"parent\":\"!space1:meshup.local\"}"}
+App ← NetResult  {id: "c2", ok: true, data: "{\"chatId\":\"!grp2:meshup.local\",\"remoteId\":\"120363…@g.us\"}"}
+```
+
+Gruppen der Community:
+
+```text
+App → NetCommand {id: "c3", cmd: "community_groups", args: "{\"chatId\":\"!space1:meshup.local\"}"}
+App ← NetResult  {id: "c3", ok: true, data: "{\"groups\":[
+        {\"id\":\"120363000000000001@g.us\",\"chatId\":\"!ann1:meshup.local\",\"name\":\"Sportverein\",\"defaultSub\":true,\"joined\":true},
+        {\"id\":\"120363000000000003@g.us\",\"name\":\"Fußball\",\"defaultSub\":false,\"joined\":false},
+        {\"id\":\"120363000000000002@g.us\",\"chatId\":\"!grp2:meshup.local\",\"name\":\"Jugend\",\"defaultSub\":false,\"joined\":true}]}"}
+```
+
+Einstellungen, Info, Rollen:
+
+```text
+App → NetCommand {id: "c4", cmd: "group_settings", args: "{\"chatId\":\"!grp2:meshup.local\",\"announce\":true}"}
+App ← NetResult  {id: "c4", ok: true, data: "{}"}
+App ← NetChat    {chatId: "!grp2:…", announce: true, …}
+
+App → NetCommand {id: "c5", cmd: "group_info", args: "{\"chatId\":\"!grp2:meshup.local\",\"name\":\"Jugend 2026\",\"avatar\":\"/9j/4AAQSkZJRg…\"}"}
+App ← NetResult  {id: "c5", ok: true, data: "{}"}
+
+App → NetCommand {id: "c6", cmd: "member", args: "{\"chatId\":\"!grp2:meshup.local\",\"member\":\"@whatsapp_lid-111:meshup.local\",\"action\":\"promote\"}"}
+App ← NetResult  {id: "c6", ok: true, data: "{\"chatId\":\"!grp2:meshup.local\"}"}
+
+App → NetCommand {id: "c7", cmd: "group_settings", args: "{\"chatId\":\"!grp9:meshup.local\",\"locked\":true}"}
+App ← NetResult  {id: "c7", ok: false, error: {code: "not_admin", message: "Nur Admins dürfen die Einstellungen dieser Gruppe ändern.", retryable: false}}
+```
+
+## Grenzen
+
+- **Einer Gruppe der Community beitreten** (`community_join`) kann whatsmeow nicht (es gibt dort keinen Aufruf dafür;
+  nur Beitritt per Einladungslink). Die Bridge antwortet `unsupported` („… am Handy beitreten“); die App zeigt solche
+  Gruppen (`joined: false`) nur an.
+- Community **löschen** bzw. verlassen: nicht Teil von `community.v1` (Verlassen einer Gruppe weiter mit `leave`).
+- Beitrittsanfragen, Einladungslinks, „Mitglieder dürfen Gruppen hinzufügen“: nicht Teil von `community.v1`.
+- Nur WhatsApp. Andere Netze (Matrix-Spaces, Discord-Server) zeigen ihre `space`s weiter nur an.
