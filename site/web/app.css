@@ -3965,6 +3965,16 @@ body:has(.compose-row.recording) .toast {
   height: 48px;
 }
 
+/* Status-Übersicht: derselbe Hinweis beim Ziehen von Fotos und Videos auf die Liste (panels.js statusDropZone). */
+.sidebar[data-mode='status'] {
+  position: relative;
+}
+
+.status-drop-hint div {
+  padding: 0 24px;
+  text-align: center;
+}
+
 /* Fortschritt beim Senden (wie die Karte in der App) und wellige Balken */
 .sending-card {
   margin: 0 12px 6px;
@@ -8945,8 +8955,9 @@ button.sv-author[aria-busy='true'] {
 }
 
 .sv-viewers {
+  display: flex;
+  flex-direction: column;
   max-height: 260px;
-  overflow-y: auto;
   background: rgba(0, 0, 0, 0.6);
   border-radius: 12px;
   padding: 0 12px;
@@ -8955,9 +8966,30 @@ button.sv-author[aria-busy='true'] {
   text-shadow: none;
 }
 
+/* Kopf der Karte: „Von … angesehen“, Likes, rechts oben ✕ – bleibt stehen, nur die Liste darunter blättert. */
 .sv-viewers .list-label {
+  flex: none;
   color: #fff;
-  padding-left: 0;
+  padding: 6px 0 2px;
+  margin-right: -8px;
+}
+
+/* Wie zuvor die ganze Karte: Rand innen, damit die Zeilen beim Überfahren bis 4 px an den Rand reichen (margin -8px). */
+.sv-viewers-list {
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0 -12px;
+  padding: 0 12px 8px;
+}
+
+.sv-viewers .sv-viewers-close {
+  margin-left: auto;
+  color: #fff;
+}
+
+.sv-viewers .sv-viewers-close:hover,
+.sv-viewers .sv-viewers-close:focus-visible {
+  background: rgba(255, 255, 255, 0.14);
 }
 
 /* Betrachter anklickbar: zum Chat mit ihm (panels.js openViewerChat). */
@@ -13837,6 +13869,372 @@ label.set-row {
 
 .toast .toast-action:hover {
   background: rgba(255, 255, 255, 0.1);
+}
+
+/* ------------------------------------------------------------ Eigene Listen der Chatliste (Stufe 45, chatlists.js) */
+
+/* Chip einer Liste wie die übrigen, dezent in ihrer Farbe: Punkt davor (ohne Emoji), gewählt eine Fläche darin. */
+.list-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--list-color, var(--accent));
+}
+
+.list-dot.big {
+  width: 22px;
+  height: 22px;
+}
+
+.filters button.chip.list-chip:has(.list-dot) {
+  padding-left: 12px;
+}
+
+.filters button.chip.list-chip.on {
+  background: color-mix(in srgb, var(--list-color) 28%, var(--nav-pill));
+}
+
+.filters button.chip.list-chip.on .chip-icon {
+  color: color-mix(in srgb, var(--list-color) 65%, var(--on-nav-pill));
+}
+
+/* „+“ am Ende: „Neue Liste“ (gesperrt, solange das Handy keine Listen kennt). */
+.filters button.chip.chip-add {
+  padding: 0 10px;
+}
+
+.filters button.chip.chip-add .chip-icon {
+  width: 20px;
+  height: 20px;
+}
+
+.filters button.chip.chip-add:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* Seite „Neue Liste erstellen“ bzw. „Liste bearbeiten“ (Gruppenstil der Einstellungen). */
+.settings-list .set-row.list-name-row {
+  gap: 6px;
+  padding: 8px;
+}
+
+.list-name-input {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 15.5px;
+}
+
+.list-name-input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+  border-color: transparent;
+}
+
+.list-emoji-char {
+  font-size: 22px;
+  line-height: 1;
+}
+
+.icon-btn.list-emoji-clear .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.list-color-btn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+}
+
+.list-color-btn:hover {
+  background: var(--hover);
+}
+
+.settings-list .set-row.list-swatches {
+  flex-wrap: wrap;
+  gap: 10px;
+  min-height: 0;
+  padding: 12px 16px;
+}
+
+.list-swatch {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--list-color);
+  color: #fff;
+}
+
+.list-swatch.on {
+  box-shadow:
+    0 0 0 2px var(--group-bg),
+    0 0 0 4px var(--text);
+}
+
+.list-swatch .icon {
+  width: 18px;
+  height: 18px;
+}
+
+.settings-list .set-row.list-sugg .list-dot {
+  width: 14px;
+  height: 14px;
+  margin: 0 5px;
+}
+
+.settings-list .set-row.list-add-chats,
+.settings-list .set-row.list-add-chats .set-icon {
+  color: var(--accent);
+}
+
+.settings-list .set-row.list-member {
+  gap: 14px;
+  padding: 8px 6px 8px 16px;
+}
+
+.settings-list .set-row.list-member .set-sub {
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.list-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding: 16px 0 4px;
+}
+
+.list-actions .pill.list-save {
+  padding: 10px 22px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 14.5px;
+}
+
+.list-actions .pill.list-save:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* Leere Liste: Hinweis und „Personen oder Gruppen hinzufügen“. */
+.empty-list.list-empty {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+}
+
+/* „Zu Liste hinzufügen“: Kästchen, Farbpunkt bzw. Emoji, Name. */
+.menu.add-to-list-menu {
+  min-width: 220px;
+  max-width: min(320px, calc(100vw - 16px));
+}
+
+.menu.add-to-list-menu button[aria-checked="true"] .icon {
+  color: var(--accent);
+}
+
+.menu.add-to-list-menu .list-dot {
+  width: 10px;
+  height: 10px;
+  margin: 0 -4px 0 -2px;
+}
+
+.menu.add-to-list-menu .menu-note {
+  padding: 10px 20px;
+  color: var(--text-2);
+  font-size: 13.5px;
+/* ------------------------------------------------------------ Communitys (communities.js, Stufe 46) */
+
+/* Bild einer Community als abgerundetes Quadrat wie in der App (Gruppen bleiben rund). */
+.avatar.square {
+  border-radius: 28%;
+}
+
+/* „Ankündigungen“: Megafon auf getönter Fläche in derselben Form. */
+.announce-icon {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 28%;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.announce-icon .icon {
+  width: 55%;
+  height: 55%;
+}
+
+.community-list > .community-card,
+.community-page > .info-card {
+  margin-top: 14px;
+}
+
+.community-card > .community-head,
+.community-card > .community-all {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.community-head .set-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.community-head .community-name {
+  font-size: 16px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.community-card > .community-all {
+  gap: 16px;
+  min-height: 52px;
+  color: var(--accent);
+}
+
+.community-card > .community-all .icon {
+  margin-left: 8px;
+}
+
+/* Chats in der Gruppe: wie Zeilen der Chatliste, aber flach auf der Fläche der Gruppe. */
+.info-card > .chat-row.community-chat {
+  height: auto;
+  min-height: 64px;
+  margin: 0;
+  padding: 10px 12px 10px 16px;
+  border-radius: 4px;
+}
+
+.info-card > .chat-row.community-chat.active {
+  background: var(--selected);
+}
+
+.info-card > .chat-row.community-chat.remote {
+  cursor: default;
+}
+
+.community-chat.remote .preview {
+  color: var(--text-2);
+}
+
+.community-join {
+  flex: none;
+}
+
+.community-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 24px 16px 20px;
+  border-radius: 24px;
+  background: var(--group-bg);
+  text-align: center;
+}
+
+.community-hero h2 {
+  margin: 8px 0 0;
+  font-size: 20px;
+}
+
+.community-topic {
+  margin: 8px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.community-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 32px 16px;
+  text-align: center;
+}
+
+.community-empty h3 {
+  margin: 8px 0 0;
+}
+
+.community-empty p {
+  margin: 0;
+}
+
+.community-loading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Dialoge „Neue Community“, „Community bearbeiten“, „Neue Gruppe“: Name mit Zähler, Beschreibung, Netz. */
+.community-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.community-field .field {
+  flex: 1;
+  min-width: 0;
+}
+
+.field-counter {
+  min-width: 44px;
+  color: var(--text-2);
+  font-size: 12px;
+  text-align: right;
+}
+
+.community-dialog textarea.field,
+.community-dialog select.field {
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 8px;
+  resize: vertical;
+}
+
+.community-link .info-body {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+}
+
+.community-picture {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.community-picture-face .avatar,
+.community-picture-face img {
+  border-radius: 28%;
+  object-fit: cover;
 }
 
 

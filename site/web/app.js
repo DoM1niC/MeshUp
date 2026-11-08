@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+d5d7689d – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+302a9f3d – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -3218,7 +3218,7 @@
         if (typeof module === "object" && module.exports) module.exports = api;
         else root.MeshPhoneCompat = api;
       })(globalThis, () => {
-        const API_LEVEL = 44;
+        const API_LEVEL = 47;
         const NEEDED = 3;
         const UPDATE_URL = "https://git.3dns.eu/dom1nic/meshup/releases/tag/nightly";
         const LEVEL_2 = "around upload sendMedia sendVoice poll vote edit delete forward retry info votes reactors typing chatSet clearChat deleteChat chatInfo contacts startChat block createGroup group fileInfo fileChunk download search stories storyMedia storySeen storyReply storyPost storyDelete storyViews";
@@ -3249,6 +3249,8 @@
         const LEVEL_41 = "customEmoji";
         const LEVEL_42 = "netBlock netSearch";
         const LEVEL_43 = "pollResults";
+        const LEVEL_45 = "chatLists chatListSet chatListDelete chatListAdd";
+        const LEVEL_46 = "community";
         const REQUEST_LEVEL = Object.freeze(
           Object.fromEntries([
             ...LEVEL_2.split(" ").map((t2) => [t2, 2]),
@@ -3278,7 +3280,9 @@
             ...LEVEL_39.split(" ").map((t2) => [t2, 39]),
             ...LEVEL_41.split(" ").map((t2) => [t2, 41]),
             ...LEVEL_42.split(" ").map((t2) => [t2, 42]),
-            ...LEVEL_43.split(" ").map((t2) => [t2, 43])
+            ...LEVEL_43.split(" ").map((t2) => [t2, 43]),
+            ...LEVEL_45.split(" ").map((t2) => [t2, 45]),
+            ...LEVEL_46.split(" ").map((t2) => [t2, 46])
           ])
         );
         const FEATURE_LEVEL = Object.freeze({
@@ -3364,7 +3368,13 @@
           // Umfrageergebnisse über die Bridge (Telegram): Zahlen ohne Wählende, „pollResults“ beim Anzeigen.
           netPollResults: 43,
           // Chats archivieren: archived an „chats“ und „chatSet“ (nur ein Feld) – „Archiviert“ oben in der Liste, Menü „Archivieren“.
-          archive: 44
+          archive: 44,
+          // Eigene Listen der Chatliste: Chips, „Neue Liste erstellen“, „Zu Liste hinzufügen“ im Menü zum Chat.
+          chatLists: 45,
+          // Communitys: Leiste „Communitys“, Seite einer Community, Verwaltung („community“), Admins ernennen (promote/demote).
+          communities: 46,
+          // MeshUp-Communitys ohne Bridge: anlegen, Gruppen, Beitreten per Anfrage, einladen, verlassen; „nur Admins senden“ in MeshUp-Gruppen.
+          meshCommunities: 47
         });
         function levelOf(hello) {
           const api = Number(hello?.api);
@@ -5957,7 +5967,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+d5d7689d" : "dev";
+  var VERSION = true ? "0.1.0+302a9f3d" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -6365,6 +6375,87 @@
     net_member_invited: 'Invited ({count})',
     net_member_revoke: 'Revoke',
     net_member_pending: 'Still in progress on the phone …',
+    // Communitys (Stufe 46, communities.js)
+    communities: 'Communities',
+    community: 'Community',
+    communities_welcome_title: 'Communities',
+    communities_welcome_text: 'Communities bring related groups together. Open one on the left to see its groups and announcements.',
+    community_new: 'New community',
+    community_new_locked: 'New communities need a connected network that supports them',
+    community_empty_title: 'Stay connected with your communities',
+    community_empty_text: 'Communities bring related groups together, with an announcement group for everyone.',
+    community_empty_networks: 'Communities from your connected networks show up here.',
+    community_subtitle: { one: 'Community · {count} group', other: 'Community · {count} groups' },
+    community_announcements: 'Announcements',
+    community_view_all: 'View all',
+    community_no_messages: 'No messages yet',
+    community_add_groups: 'Add groups',
+    community_edit: 'Edit community',
+    community_manage_unavailable: 'Your bridge can’t manage communities yet.',
+    community_groups_section: 'Groups in this community',
+    community_groups_loading: 'Loading groups …',
+    community_groups_failed: 'Other groups couldn’t be loaded: {reason}',
+    community_joined_elsewhere: 'Joined · not on your phone yet',
+    community_not_joined: 'Not joined',
+    community_join: 'Join',
+    community_join_failed: 'Couldn’t join “{name}”: {reason}',
+    community_remove_group: 'Remove from community',
+    community_remove_group_title: 'Remove “{group}” from “{community}”?',
+    community_remove_group_text: 'The group stays, but it’s no longer part of the community. Its members stay in the group.',
+    community_remove: 'Remove',
+    community_remove_failed: '“{name}” couldn’t be removed: {reason}',
+    community_create_group: 'Create new group',
+    community_add_existing: 'Add existing groups',
+    community_add_existing_none: 'No groups to add',
+    community_add_existing_hint: 'Groups on {network} where you’re an admin and that don’t belong to a community yet.',
+    community_link_confirm: 'Add',
+    community_link_failed: '“{name}” couldn’t be added: {reason}',
+    community_network: 'Network',
+    community_name: 'Community name',
+    community_description: 'Description',
+    community_description_hint: 'What is this community about?',
+    community_new_hint: 'An announcement group for all members is created automatically. You can add groups afterwards.',
+    community_create: 'Create community',
+    community_create_failed: 'Community couldn’t be created: {reason}',
+    community_edit_failed: 'Not saved: {reason}',
+    community_group_name: 'Group name',
+    community_new_group: 'New group',
+    community_new_group_in: 'In “{name}”',
+    community_new_group_members: 'Members from {network}',
+    community_new_group_create: 'Create group',
+    community_new_group_failed: 'Group couldn’t be created: {reason}',
+    community_admins_only: 'Only admins can send messages',
+    // Stufe 47: MeshUp-Communitys ohne Bridge.
+    community_meshup: 'MeshUp',
+    community_new_hint_mesh: 'Without a server: an announcement group for all members is created automatically – only admins post there. You can add groups afterwards.',
+    community_invite: 'Invite to community',
+    community_invite_text: 'Anyone with this link can join the community (its announcements). The QR code is on your phone.',
+    community_invite_copied: 'Invite copied',
+    community_invite_reset: 'New link created – the old one no longer works',
+    community_invite_reset_button: 'Reset link',
+    community_leave: 'Leave community',
+    community_leave_title: 'Leave “{name}”?',
+    community_leave_text: 'You leave the announcements and won’t see the community any more.',
+    community_leave_text_admin: 'You leave the announcements and won’t see the community any more. If you are the last admin, another member becomes admin.',
+    community_leave_groups: { one: 'Also leave its {count} group', other: 'Also leave its {count} groups' },
+    community_leave_confirm: 'Leave',
+    community_join_requested: 'Request to join “{name}” sent',
+    community_join_pending: 'Request sent · waiting for an admin',
+    community_group_members: { one: '{count} member · not joined', other: '{count} members · not joined' },
+    community_settings: 'Group settings',
+    community_setting_announce: 'Only admins can send messages',
+    community_setting_announce_sub: 'Members can read, but not write',
+    community_setting_locked: 'Only admins can edit group info',
+    community_setting_locked_sub: 'Name, description and picture',
+    community_setting_failed: 'Setting not changed: {reason}',
+    community_not_joined_hint: 'Not joined · join on your phone in {network}',
+    community_picture_change: 'Change picture',
+    community_picture_remove: 'Remove picture',
+    community_picture_bad: 'This picture can’t be used',
+    net_member_promote: 'Make group admin',
+    net_member_demote: 'Dismiss as admin',
+    net_member_promote_failed: '{name} couldn’t be made admin: {reason}',
+    net_member_demote_failed: '{name} couldn’t be dismissed as admin: {reason}',
     you: 'You',
     cancel_reply: 'Cancel reply',
     send: 'Send',
@@ -6415,6 +6506,51 @@
     archived_unread: { one: '{count} unread chat', other: '{count} unread chats' },
     archived_done: 'Chat archived',
     unarchived_done: 'Chat unarchived',
+    // Eigene Listen der Chatliste (Stufe 45, chatlists.js)
+    list_new: 'New list',
+    list_new_title: 'Create new list',
+    list_edit: 'Edit list',
+    list_edit_title: 'Edit list',
+    list_name: 'List name',
+    list_emoji: 'Choose emoji',
+    list_emoji_remove: 'Remove emoji',
+    list_color: 'Color',
+    list_color_green: 'Green',
+    list_color_teal: 'Teal',
+    list_color_blue: 'Blue',
+    list_color_indigo: 'Indigo',
+    list_color_purple: 'Purple',
+    list_color_pink: 'Pink',
+    list_color_red: 'Red',
+    list_color_orange: 'Orange',
+    list_color_amber: 'Amber',
+    list_color_brown: 'Brown',
+    list_suggestions: 'Suggestions',
+    list_sugg_family: 'Family',
+    list_sugg_friends: 'Friends',
+    list_sugg_work: 'Work',
+    list_sugg_important: 'Important',
+    list_sugg_later: 'Read later',
+    list_sugg_club: 'Club',
+    list_sugg_neighbors: 'Neighbors',
+    list_sugg_school: 'School',
+    list_included: 'Included',
+    list_add_chats: 'Add people or groups',
+    list_remove_chat: 'Remove {name}',
+    list_create: 'Create list',
+    list_save: 'Save',
+    list_delete: 'Delete list',
+    list_delete_title: 'Delete “{name}”?',
+    list_delete_text: 'The chats stay – only the list goes, on all your phones and computers.',
+    list_hint: 'Lists only exist in MeshUp – on all your phones and computers, never in other networks.',
+    list_add_to: 'Add to list',
+    list_none: 'No lists yet',
+    list_pick_done: 'Done',
+    list_empty: 'No chats in this list yet',
+    list_kind_group: 'Group',
+    list_kind_broadcast: 'Broadcast list',
+    list_kind_net: 'via {name}',
+    list_kind_net_group: 'Group via {name}',
     undo: 'Undo',
     filter_label: 'Filter chats',
     new_menu: 'New',
@@ -6466,6 +6602,10 @@
     download_to_phone: 'Download to phone',
     downloading_on_phone: 'Your phone is downloading the file …',
     drop_here: 'Drop files here to send them',
+    drop_status: 'Drop photos or videos here for a new status',
+    drop_status_photo: 'Drop photos here for a new status',
+    drop_status_none: 'Only photos and videos can become a status',
+    drop_status_none_photo: 'Only photos can become a status',
     edit: 'Edit',
     editing: 'Edit message',
     font: 'Font',
@@ -7474,6 +7614,87 @@
     net_member_invited: 'Eingeladen ({count})',
     net_member_revoke: 'Zurückziehen',
     net_member_pending: 'Läuft noch auf dem Handy …',
+    // Communitys (Stufe 46, communities.js)
+    communities: 'Communitys',
+    community: 'Community',
+    communities_welcome_title: 'Communitys',
+    communities_welcome_text: 'Communitys fassen Gruppen zu einem Thema zusammen. Öffne links eine, um ihre Gruppen und Ankündigungen zu sehen.',
+    community_new: 'Neue Community',
+    community_new_locked: 'Neue Communitys gehen nur in einem verbundenen Netz, das sie unterstützt',
+    community_empty_title: 'Bleib mit deinen Communitys in Verbindung',
+    community_empty_text: 'Communitys fassen Gruppen zu einem Thema zusammen – mit einer Ankündigungsgruppe für alle.',
+    community_empty_networks: 'Communitys aus deinen verbundenen Netzen erscheinen hier.',
+    community_subtitle: { one: 'Community · {count} Gruppe', other: 'Community · {count} Gruppen' },
+    community_announcements: 'Ankündigungen',
+    community_view_all: 'Alle ansehen',
+    community_no_messages: 'Noch keine Nachrichten',
+    community_add_groups: 'Gruppen hinzufügen',
+    community_edit: 'Community bearbeiten',
+    community_manage_unavailable: 'Deine Bridge kann Communitys noch nicht verwalten.',
+    community_groups_section: 'Gruppen in dieser Community',
+    community_groups_loading: 'Gruppen werden geladen …',
+    community_groups_failed: 'Weitere Gruppen ließen sich nicht laden: {reason}',
+    community_joined_elsewhere: 'Beigetreten · noch nicht auf dem Handy',
+    community_not_joined: 'Nicht beigetreten',
+    community_join: 'Beitreten',
+    community_join_failed: 'Beitritt zu „{name}“ hat nicht geklappt: {reason}',
+    community_remove_group: 'Aus der Community entfernen',
+    community_remove_group_title: '„{group}“ aus „{community}“ entfernen?',
+    community_remove_group_text: 'Die Gruppe bleibt bestehen, gehört aber nicht mehr zur Community. Ihre Mitglieder bleiben in der Gruppe.',
+    community_remove: 'Entfernen',
+    community_remove_failed: '„{name}“ ließ sich nicht entfernen: {reason}',
+    community_create_group: 'Neue Gruppe erstellen',
+    community_add_existing: 'Vorhandene Gruppe hinzufügen',
+    community_add_existing_none: 'Keine Gruppen zum Hinzufügen',
+    community_add_existing_hint: 'Gruppen bei {network}, in denen du Admin bist und die noch zu keiner Community gehören.',
+    community_link_confirm: 'Hinzufügen',
+    community_link_failed: '„{name}“ ließ sich nicht hinzufügen: {reason}',
+    community_network: 'Netz',
+    community_name: 'Name der Community',
+    community_description: 'Beschreibung',
+    community_description_hint: 'Worum geht es in dieser Community?',
+    community_new_hint: 'Eine Ankündigungsgruppe für alle Mitglieder entsteht von selbst. Gruppen fügst du danach hinzu.',
+    community_create: 'Community erstellen',
+    community_create_failed: 'Community ließ sich nicht erstellen: {reason}',
+    community_edit_failed: 'Nicht gespeichert: {reason}',
+    community_group_name: 'Name der Gruppe',
+    community_new_group: 'Neue Gruppe',
+    community_new_group_in: 'In „{name}“',
+    community_new_group_members: 'Mitglieder aus {network}',
+    community_new_group_create: 'Gruppe erstellen',
+    community_new_group_failed: 'Gruppe ließ sich nicht erstellen: {reason}',
+    community_admins_only: 'Nur Admins können Nachrichten senden',
+    // Stufe 47: MeshUp-Communitys ohne Bridge.
+    community_meshup: 'MeshUp',
+    community_new_hint_mesh: 'Ohne Server: Eine Ankündigungsgruppe für alle Mitglieder entsteht von selbst – dort schreiben nur Admins. Gruppen fügst du danach hinzu.',
+    community_invite: 'Zur Community einladen',
+    community_invite_text: 'Wer diesen Link hat, kann der Community (ihren Ankündigungen) beitreten. Den QR-Code gibt es am Handy.',
+    community_invite_copied: 'Einladung kopiert',
+    community_invite_reset: 'Neuer Link – der alte gilt nicht mehr',
+    community_invite_reset_button: 'Link zurücksetzen',
+    community_leave: 'Community verlassen',
+    community_leave_title: '„{name}“ verlassen?',
+    community_leave_text: 'Du verlässt die Ankündigungen und siehst die Community nicht mehr.',
+    community_leave_text_admin: 'Du verlässt die Ankündigungen und siehst die Community nicht mehr. Bist du der letzte Admin, wird ein anderes Mitglied Admin.',
+    community_leave_groups: { one: 'Auch ihre {count} Gruppe verlassen', other: 'Auch ihre {count} Gruppen verlassen' },
+    community_leave_confirm: 'Verlassen',
+    community_join_requested: 'Beitrittsanfrage für „{name}“ gesendet',
+    community_join_pending: 'Angefragt · wartet auf einen Admin',
+    community_group_members: { one: '{count} Mitglied · nicht beigetreten', other: '{count} Mitglieder · nicht beigetreten' },
+    community_settings: 'Gruppeneinstellungen',
+    community_setting_announce: 'Nur Admins dürfen senden',
+    community_setting_announce_sub: 'Mitglieder können lesen, aber nicht schreiben',
+    community_setting_locked: 'Nur Admins dürfen die Gruppeninfo ändern',
+    community_setting_locked_sub: 'Name, Beschreibung und Bild',
+    community_setting_failed: 'Einstellung nicht geändert: {reason}',
+    community_not_joined_hint: 'Nicht beigetreten · am Handy in {network} beitreten',
+    community_picture_change: 'Bild ändern',
+    community_picture_remove: 'Bild entfernen',
+    community_picture_bad: 'Dieses Bild lässt sich nicht verwenden',
+    net_member_promote: 'Zum Admin machen',
+    net_member_demote: 'Als Admin entfernen',
+    net_member_promote_failed: '{name} konnte nicht zum Admin gemacht werden: {reason}',
+    net_member_demote_failed: '{name} konnte nicht als Admin entfernt werden: {reason}',
     you: 'Du',
     cancel_reply: 'Antwort verwerfen',
     send: 'Senden',
@@ -7524,6 +7745,51 @@
     archived_unread: { one: '{count} ungelesener Chat', other: '{count} ungelesene Chats' },
     archived_done: 'Chat archiviert',
     unarchived_done: 'Chat aus dem Archiv geholt',
+    // Eigene Listen der Chatliste (Stufe 45, chatlists.js)
+    list_new: 'Neue Liste',
+    list_new_title: 'Neue Liste erstellen',
+    list_edit: 'Liste bearbeiten',
+    list_edit_title: 'Liste bearbeiten',
+    list_name: 'Listenname',
+    list_emoji: 'Emoji wählen',
+    list_emoji_remove: 'Emoji entfernen',
+    list_color: 'Farbe',
+    list_color_green: 'Grün',
+    list_color_teal: 'Petrol',
+    list_color_blue: 'Blau',
+    list_color_indigo: 'Indigo',
+    list_color_purple: 'Lila',
+    list_color_pink: 'Rosa',
+    list_color_red: 'Rot',
+    list_color_orange: 'Orange',
+    list_color_amber: 'Bernstein',
+    list_color_brown: 'Braun',
+    list_suggestions: 'Vorschläge',
+    list_sugg_family: 'Familie',
+    list_sugg_friends: 'Freunde',
+    list_sugg_work: 'Arbeit',
+    list_sugg_important: 'Wichtig',
+    list_sugg_later: 'Später lesen',
+    list_sugg_club: 'Verein',
+    list_sugg_neighbors: 'Nachbarn',
+    list_sugg_school: 'Schule',
+    list_included: 'Enthalten',
+    list_add_chats: 'Personen oder Gruppen hinzufügen',
+    list_remove_chat: '{name} entfernen',
+    list_create: 'Liste erstellen',
+    list_save: 'Speichern',
+    list_delete: 'Liste löschen',
+    list_delete_title: '„{name}“ löschen?',
+    list_delete_text: 'Die Chats bleiben – nur die Liste verschwindet, auf all deinen Handys und am Computer.',
+    list_hint: 'Listen gibt es nur in MeshUp – auf all deinen Handys und am Computer, nie in anderen Netzen.',
+    list_add_to: 'Zu Liste hinzufügen',
+    list_none: 'Noch keine Listen',
+    list_pick_done: 'Fertig',
+    list_empty: 'Noch keine Chats in dieser Liste',
+    list_kind_group: 'Gruppe',
+    list_kind_broadcast: 'Broadcast-Liste',
+    list_kind_net: 'über {name}',
+    list_kind_net_group: 'Gruppe über {name}',
     undo: 'Rückgängig',
     filter_label: 'Chats filtern',
     new_menu: 'Neu',
@@ -7575,6 +7841,10 @@
     download_to_phone: 'Aufs Handy laden',
     downloading_on_phone: 'Das Handy lädt die Datei …',
     drop_here: 'Dateien hier ablegen, um sie zu senden',
+    drop_status: 'Fotos oder Videos hier ablegen für einen neuen Status',
+    drop_status_photo: 'Fotos hier ablegen für einen neuen Status',
+    drop_status_none: 'Nur Fotos und Videos können ein Status werden',
+    drop_status_none_photo: 'Nur Fotos können ein Status werden',
     edit: 'Bearbeiten',
     editing: 'Nachricht bearbeiten',
     font: 'Schrift',
@@ -9164,6 +9434,23 @@
  *      archived (true/false) wie pinned, muted und favorite – keine neue Anfrage. Archivierte stehen nicht in der Liste, sondern
  *      unter „Archiviert“ oben, bleiben archiviert, wenn Neues kommt, und zählen nicht zu den Ungelesenen am Chats-Symbol.
  *      Ältere Handys schicken kein archived und überlesen es an „chatSet“ – „Archivieren“ im Menü erst ab dieser Stufe
+ *  45  Eigene Listen der Chatliste wie „Neue Liste“ bei WhatsApp (chatlists.js, chatlist.js): Chats in „chats“ tragen lists
+ *      (IDs der Listen), „chatLists“ → {lists: [{id, name, emoji, color, chats}]} und Ereignis „chatLists“, „chatListSet“
+ *      {list?, name, emoji, color, chats?} → {list}, „chatListDelete“ {list}, „chatListAdd“ {list, chat, on} (list = ID der
+ *      Liste – id ist die der Anfrage). Ältere Handys: keine
+ *      Listen-Chips, „+“ gesperrt mit Hinweis, kein „Zu Liste hinzufügen“ im Menü zum Chat
+ *  46  Communitys wie der Reiter „Communitys“ der App (communities.js, community.v1 der Bridge): „chats“ trägt für Computer
+ *      ab dieser Stufe auch die Communitys selbst (netKind space – nicht in der Chatliste), Netz-Chats parent, announce,
+ *      locked, defaultSub, selfAdmin, topic und netCaps.community; „chatInfo“ einer Netz-Gruppe topic, community {id,
+ *      title} und groupSettings {announce, locked, canChange}, memberActions dazu promote/demote („netMember“). Anfrage
+ *      „community“ {action: networks|create|groups|join|link|unlink|linkable|contacts|createGroup|settings|info, …}
+ *      (DesktopCommunities.kt). Ältere Handys: Leiste „Communitys“ gesperrt, kein Hinweis „Nur Admins …“
+ *  47  MeshUp-Communitys ohne Bridge (communities.js, docs/communities-meshup.md): „chats“ trägt auch MeshUp-Communitys
+ *      (community: true, selfAdmin, topic) und an MeshUp-Gruppen parent, announce, defaultSub, selfAdmin, topic; „chatInfo“
+ *      einer MeshUp-Gruppe topic, community und groupSettings (canLock: false); netCaps.communityCmds an Netz-Chats (was das
+ *      Netz an Community-Befehlen kann). „community“ mit einer MeshUp-Community bzw. create mit mesh: true, neu invite,
+ *      inviteReset (→ {link, text}) und leave {chat, groups}; networks nennt MeshUp zuerst (mesh: true). Ältere Handys:
+ *      nur Netz-Communitys, MeshUp unter „Neue Community“ fehlt
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -9173,7 +9460,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 44;
+  const API_LEVEL = 47;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -9210,6 +9497,8 @@
   const LEVEL_41 = 'customEmoji';
   const LEVEL_42 = 'netBlock netSearch';
   const LEVEL_43 = 'pollResults';
+  const LEVEL_45 = 'chatLists chatListSet chatListDelete chatListAdd';
+  const LEVEL_46 = 'community';
 
   /** Anfrage → nötige Stufe; was hier fehlt, gibt es seit Stufe 1. */
   const REQUEST_LEVEL = Object.freeze(
@@ -9242,6 +9531,8 @@
       ...LEVEL_41.split(' ').map((t) => [t, 41]),
       ...LEVEL_42.split(' ').map((t) => [t, 42]),
       ...LEVEL_43.split(' ').map((t) => [t, 43]),
+      ...LEVEL_45.split(' ').map((t) => [t, 45]),
+      ...LEVEL_46.split(' ').map((t) => [t, 46]),
     ]),
   );
 
@@ -9330,6 +9621,12 @@
     netPollResults: 43,
     // Chats archivieren: archived an „chats“ und „chatSet“ (nur ein Feld) – „Archiviert“ oben in der Liste, Menü „Archivieren“.
     archive: 44,
+    // Eigene Listen der Chatliste: Chips, „Neue Liste erstellen“, „Zu Liste hinzufügen“ im Menü zum Chat.
+    chatLists: 45,
+    // Communitys: Leiste „Communitys“, Seite einer Community, Verwaltung („community“), Admins ernennen (promote/demote).
+    communities: 46,
+    // MeshUp-Communitys ohne Bridge: anlegen, Gruppen, Beitreten per Anfrage, einladen, verlassen; „nur Admins senden“ in MeshUp-Gruppen.
+    meshCommunities: 47,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */
@@ -9458,7 +9755,7 @@ const MeshLazy = (() => {
 
 /*
  * Was das Handy nach dem Verbinden von selbst schickt (DesktopBridge.run: Chatliste, Anrufliste ab Stufe 16, Live-Standorte
- * ab 24, Notrufe, Anmeldungen in Netzen ab 27), muss die Oberfläche nicht noch einmal anfragen – bisher tat sie es für
+ * ab 24, Notrufe, Anmeldungen in Netzen ab 27, eigene Listen ab 45), muss die Oberfläche nicht noch einmal anfragen – bisher tat sie es für
  * jedes davon zusätzlich, Notrufe und Anmeldungen sogar bei jeder Änderung des Zustands.
  *
  * Angefragt wird nur noch, wenn das Ereignis ausbleibt: Hat die Oberfläche den Beginn der Sitzung selbst gesehen
@@ -9476,7 +9773,7 @@ const MeshLazy = (() => {
   /** So lange auf ein Ereignis des Handys warten, bevor doch angefragt wird. */
   const WAIT_MS = 2500;
   /** Ereignisse, die das Handy beim Verbinden selbst schickt. */
-  const PUSHED = new Set(['chats', 'calls', 'liveMap', 'sos', 'netLogins']);
+  const PUSHED = new Set(['chats', 'calls', 'liveMap', 'sos', 'netLogins', 'chatLists']);
 
   class SessionPush {
     constructor({ waitMs = WAIT_MS, timers = globalThis } = {}) {
@@ -9835,6 +10132,845 @@ function netSearchRows(label, known, rowOf) {
   if (targets.length) return [...rows, ...targets.map(rowOf)];
   if (!res || res.loading) return [...rows, h('div', { class: 'pick-loading' }, h('div', { class: 'spinner small' }), h('span', {}, t('net_search_loading', { name: label })))];
   return [...rows, h('div', { class: 'empty-list small' }, res.error || t('net_search_none', { name: label }))];
+}
+
+
+// ---- src/renderer/communities.js ----
+'use strict';
+/* global S, api, h, t, icon, avatar, toast, errorText, dialog, canUse, lockTitle, renderSidebar, renderConversation, openChat,
+   chatTime, tickIcon, previewNodes, KIND, sectionHead, subHead, setToggle, placeNear, closeFloating, toggledShut, menuButton,
+   pickContacts, overlayRoot, reloadInfo, infoGroup, infoLine, MeshCommunities */
+
+/*
+ * Communitys am Computer (Funktionsstufe 46 des Handys, DesktopCommunities.kt) – wie der Reiter „Communitys“ der App
+ * (networks.NetCommunity, community.v1), zuerst die WhatsApp-Communities über die Bridge; MeshUp-eigene kommen später dazu.
+ *
+ *  - Ab Stufe 46 trägt „chats“ auch die Communitys selbst (netKind „space“) – app.js trennt sie beim Empfang ab (split): Sie
+ *    stehen in S.spaces, die Chatliste sieht sie nie. Ihre Gruppen stehen normal in der Chatliste (parent = die Community),
+ *    die Ankündigungsgruppe trägt defaultSub.
+ *  - Leiste „Communitys“ (nav.js): je Community eine Gruppe – Kopf (Bild als abgerundetes Quadrat, Name, „Community · N
+ *    Gruppen“), „Ankündigungen“, bis zu drei beigetretene Gruppen, „Alle ansehen“; ein Klick öffnet den Chat rechts. Die
+ *    Seite einer Community (Unterseite der Leiste) zeigt Beschreibung und alle Gruppen (beigetretene und laut Bridge weitere –
+ *    „Beitreten“ nur, wo das Netz es kann, bei WhatsApp „am Handy beitreten“); Admins der Community fügen Gruppen hinzu (neu
+ *    bzw. vorhanden), nehmen sie heraus und bearbeiten Bild, Name und Beschreibung. „Neue Community“ oben bzw. im Menü ⋮.
+ *  - In Gruppen, in denen nur Admins senden (announce, jede Ankündigungsgruppe), steht für alle anderen statt der Eingabe
+ *    „Nur Admins können Nachrichten senden“ (app.js renderComposer). Admins schalten das in der Gruppeninfo (panels.js) um;
+ *    dort auch „Nur Admins dürfen die Gruppeninfo ändern“ und am Mitglied „Zum Admin machen“/„Als Admin entfernen“.
+ *
+ * Anfrage „community“ {action, …} (DesktopCommunities.kt). Ältere Handys: Leiste gesperrt (phonecompat.js „communities“).
+ * Die Regeln sind reine Logik (window.MeshCommunities, unter Node getestet: test/communities.test.js), die Oberfläche steht
+ * darunter.
+ *
+ * Stufe 47 – MeshUp-Communitys ohne Bridge (docs/communities-meshup.md): Sie kommen mit „chats“ als community: true, ihre
+ * Gruppen tragen parent, announce, defaultSub und selfAdmin wie Netz-Gruppen. Dieselben Bausteine; dazu „Zur Community
+ * einladen“ (Link kopieren) und „Community verlassen“. Netz-Communitys bieten nur an, was netCaps.communityCmds nennt (fehlt
+ * die Liste: alles außer community_join). Ältere Handys: MeshUp gesperrt (phonecompat.js „meshCommunities“).
+ */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.MeshCommunities = api;
+})(globalThis, () => {
+  const SPACE = 'space';
+  /** In der Übersicht je Community höchstens so viele Gruppen unter den Ankündigungen (wie WhatsApp Web). */
+  const PREVIEW = 3;
+  /** Längster Name einer MeshUp-Community (MeshCommunities.MAX_NAME). */
+  const MESH_MAX_NAME = 64;
+
+  const list = (x) => (Array.isArray(x) ? x : []);
+
+  /** Ist der Chat eine Community (netKind „space“ eines Netzes bzw. ab Stufe 47 eine MeshUp-Community)? */
+  function isSpace(c) {
+    return !!c && ((!!c.network && c.netKind === SPACE) || isMesh(c));
+  }
+
+  /** MeshUp-Community ohne Bridge (Stufe 47)? */
+  function isMesh(c) {
+    return !!c && c.community === true && !c.network;
+  }
+
+  /**
+   * Kann ich den Befehl cmd (Name wie in caps.communityCmds: community_link, group_info …) an der Community bzw. Gruppe c
+   * anbieten? MeshUp immer; Netze mit community.v1 der Bridge und laut netCaps.communityCmds (fehlt: alles außer community_join).
+   */
+  function can(c, cmd) {
+    if (!c) return false;
+    if (isMesh(c) || (!c.network && c.group)) return true;
+    if (c.netCaps?.community !== true) return false;
+    const cmds = c.netCaps?.communityCmds;
+    return Array.isArray(cmds) ? cmds.includes(cmd) : cmd !== 'community_join';
+  }
+
+  /** Chatliste vom Handy → {chats ohne Communitys, spaces}. */
+  function split(chats) {
+    const spaces = [];
+    const rest = [];
+    for (const c of list(chats)) (isSpace(c) ? spaces : rest).push(c);
+    return { chats: rest, spaces };
+  }
+
+  /** Für Teil-Updates (partial.js): die ganze Liste, wie das Handy sie kennt. */
+  function withSpaces(chats, spaces) {
+    return [...list(chats), ...list(spaces)];
+  }
+
+  /** Ankündigungsgruppe ihrer Community (defaultSub vom Handy). */
+  function isAnnouncement(c) {
+    return !!c && c.defaultSub === true;
+  }
+
+  /**
+   * Statt der Eingabe „Nur Admins können Nachrichten senden“: Gruppe mit announce bzw. Ankündigungen, ich kein Admin – Netz-Gruppen
+   * und (ab Stufe 47, dann mit announce und selfAdmin) MeshUp-Gruppen.
+   */
+  function sendLocked(c) {
+    return !!c && !!c.group && c.netKind !== SPACE && c.community !== true && (c.announce === true || c.defaultSub === true) && c.selfAdmin !== true;
+  }
+
+  /** Kann ich die Community verwalten? Als ihr Admin – bei Netzen mit community.v1 der Bridge (netCaps.community). */
+  function canManage(space) {
+    return !!space && space.selfAdmin === true && (isMesh(space) || space.netCaps?.community === true);
+  }
+
+  /** Zeit der letzten Nachricht (0 = keine). */
+  const timeOf = (c) => (c && c.lastKind != null ? Number(c.lastTime) || 0 : 0);
+
+  /**
+   * Übersicht: je Community ihre Ankündigungen und Gruppen (aus der Chatliste, neueste zuerst), Communitys mit Neuem zuerst,
+   * dann nach Namen. {space, announcements, groups, preview, count, lastTime, unread}.
+   */
+  function overview(spaces, chats) {
+    const byParent = new Map();
+    for (const c of list(chats)) {
+      // Netz-Gruppen und (Stufe 47) MeshUp-Gruppen mit ihrer Community.
+      if (!c?.parent || isSpace(c)) continue;
+      if (!byParent.has(c.parent)) byParent.set(c.parent, []);
+      byParent.get(c.parent).push(c);
+    }
+    return list(spaces)
+      .filter(isSpace)
+      .map((space) => {
+        const children = [...(byParent.get(space.id) || [])].sort((a, b) => timeOf(b) - timeOf(a));
+        const announcements = children.find(isAnnouncement) || null;
+        const groups = children.filter((c) => c !== announcements);
+        const all = announcements ? [announcements, ...groups] : groups;
+        return {
+          space,
+          announcements,
+          groups,
+          preview: groups.slice(0, PREVIEW),
+          count: all.length,
+          lastTime: Math.max(0, ...all.map(timeOf)),
+          unread: all.filter((c) => Number(c.unread) > 0).length,
+        };
+      })
+      .sort((a, b) => b.lastTime - a.lastTime || String(a.space.title || '').localeCompare(String(b.space.title || '')));
+  }
+
+  /** Die Community id der Übersicht; null = gibt es (noch) nicht. */
+  function block(spaces, chats, id) {
+    return overview(
+      list(spaces).filter((s) => s.id === id),
+      chats,
+    )[0] || null;
+  }
+
+  /**
+   * Gruppen für die Seite der Community: Ankündigungen, beigetretene (neueste zuerst), danach, was nur die Bridge kennt (remote
+   * aus „community groups“; null = nicht gefragt) – Ankündigungen zuerst, sonst nach Namen. {key, title, chat, remote,
+   * announcement, joined}.
+   */
+  function entries(b, remote) {
+    if (!b) return [];
+    const local = b.announcements ? [b.announcements, ...b.groups] : b.groups;
+    const known = new Set(local.map((c) => c.id));
+    const out = local.map((c) => ({ key: c.id, title: c.title || '', chat: c, remote: list(remote).find((g) => g.chat === c.id) || null, announcement: isAnnouncement(c), joined: true }));
+    const rest = list(remote)
+      .filter((g) => g && g.id && !(g.chat && known.has(g.chat)))
+      .sort((a, b) => Number(!!b.defaultSub) - Number(!!a.defaultSub) || String(a.name || '').localeCompare(String(b.name || '')));
+    for (const g of rest) out.push({ key: `r:${g.id}`, title: g.name || '', chat: null, remote: g, announcement: !!g.defaultSub, joined: !!g.joined });
+    return out;
+  }
+
+  /** Längster Name einer Community bzw. Gruppe: WhatsApp lehnt mehr als 25 Zeichen ab (whatsmeow), sonst 100. */
+  function maxName(network) {
+    return network === 'whatsapp' ? 25 : 100;
+  }
+
+  /** Längster Name für die Community space: MeshUp 64, sonst nach Netz. */
+  function maxNameOf(space) {
+    return isMesh(space) ? MESH_MAX_NAME : maxName(space?.network);
+  }
+
+  /** Zeichen wie das Handy sie zählt (Codepoints – ein Emoji ist eins). */
+  function length(text) {
+    return [...String(text ?? '')].length;
+  }
+
+  /** Name ohne Zeilenumbrüche und Leerraum außen, höchstens max Zeichen; '' = leer. */
+  function cleanName(text, max) {
+    return [...String(text ?? '').replace(/\s+/g, ' ').trim()].slice(0, max).join('').trim();
+  }
+
+  /** Kennung des Stands der Leiste – ändert er sich, zeichnet sie neu (sonst bei jedem Online-Wechsel). */
+  function signature(spaces, chats) {
+    const parts = list(spaces).map((s) => [s.id, s.title, s.avatarId, s.topic, s.selfAdmin, s.netCaps?.community, s.netCaps?.communityCmds, s.community]);
+    const ids = new Set(list(spaces).map((s) => s.id));
+    for (const c of list(chats)) {
+      if (c?.parent && ids.has(c.parent)) parts.push([c.id, c.parent, c.title, c.avatarId, c.lastId, c.lastText, c.lastTime, c.lastStatus, c.unread, c.defaultSub]);
+    }
+    return JSON.stringify(parts);
+  }
+
+  return Object.freeze({ SPACE, PREVIEW, MESH_MAX_NAME, isSpace, isMesh, can, split, withSpaces, isAnnouncement, sendLocked, canManage, overview, block, entries, maxName, maxNameOf, length, cleanName, signature });
+});
+
+// ------------------------------------------------------------------ Oberfläche (nur im Fenster)
+
+/** Stand der Leiste: offene Seite (page), Gruppen laut Bridge je Community, laufende Aktionen, Netze für „Neue Community“. */
+const COMM = { page: null, groups: new Map(), busy: new Set(), networks: null, sig: '' };
+
+/** Bereich „Communitys“ öffnen (nav.js showSection) – die Netze für „Neue Community“ fragt er im Hintergrund nach. */
+function showCommunities() {
+  S.sideMode = 'communities';
+  renderSidebar();
+  loadCommunityNetworks();
+}
+
+async function loadCommunityNetworks() {
+  if (!S.app?.connected || !canUse('communities')) return;
+  try {
+    COMM.networks = (await api.rpc('community', { action: 'networks' })).networks || [];
+  } catch {
+    COMM.networks = [];
+  }
+  if (S.sideMode === 'communities') renderSidebar();
+}
+
+/** Neuer Stand vom Handy (app.js onChats): nur neu zeichnen, wenn sich an den Communitys etwas geändert hat. */
+function onCommunitiesChanged() {
+  const sig = MeshCommunities.signature(S.spaces, S.chats);
+  if (sig === COMM.sig) return;
+  COMM.sig = sig;
+  if (COMM.page && !S.spaces.some((s) => s.id === COMM.page)) COMM.page = null;
+  if (S.sideMode === 'communities') renderSidebar();
+}
+
+/** Offen ist die Seite einer Community (Esc führt zurück zur Übersicht, app.js). */
+function communityPageOpen() {
+  return S.sideMode === 'communities' && !!COMM.page;
+}
+
+function openCommunity(id) {
+  closeFloating();
+  COMM.page = id;
+  S.sideMode = 'communities';
+  renderSidebar();
+  loadCommunityGroups(id);
+}
+
+function closeCommunityPage() {
+  COMM.page = null;
+  renderSidebar();
+}
+
+/** Gruppen der Community laut Bridge bzw. MeshUp-Stand (auch nicht beigetretene) – bei Netzen nur mit community.v1. */
+async function loadCommunityGroups(id) {
+  const space = S.spaces.find((s) => s.id === id);
+  if (!space || !MeshCommunities.can(space, 'community_groups') || !canUse('communities')) return;
+  const old = COMM.groups.get(id);
+  COMM.groups.set(id, { list: old?.list ?? null, canJoin: old?.canJoin ?? false, loading: true, error: null });
+  if (COMM.page === id) renderSidebar();
+  try {
+    const r = await api.rpc('community', { action: 'groups', chat: id });
+    // „Beitreten“ nur, wo das Netz es kann (canJoin – bei WhatsApp nie, dort „am Handy beitreten“).
+    COMM.groups.set(id, { list: r.groups || [], canJoin: r.canJoin === true, loading: false, error: null });
+  } catch (e) {
+    COMM.groups.set(id, { list: old?.list ?? null, canJoin: old?.canJoin ?? false, loading: false, error: errorText(e) });
+  }
+  if (COMM.page === id && S.sideMode === 'communities') renderSidebar();
+}
+
+/**
+ * Anfrage „community“: Die Bridge antwortet bis 60 s – dauert es länger als ~15 s, sagt das Handy pending (es läuft dort
+ * weiter, der neue Stand kommt mit „chats“).
+ */
+async function communityRpc(args) {
+  const r = await api.rpc('community', args);
+  if (r?.pending) toast(t('net_member_pending'));
+  return r;
+}
+
+/** Bild einer Community: abgerundetes Quadrat (style.css .avatar.square), ohne Bild das Gruppen-Symbol. */
+function communityAvatar(space, size) {
+  const el = avatar(space?.avatarId ?? null, size, space?.title, space?.id, true);
+  el.classList.add('square');
+  return el;
+}
+
+/** „Ankündigungen“: Megafon auf getönter Fläche in der Form des Community-Bilds. */
+function announcementIcon(size = 40) {
+  const i = icon('broadcast');
+  return h('span', { class: 'announce-icon', style: { width: `${size}px`, height: `${size}px` }, 'aria-hidden': 'true' }, i);
+}
+
+/** Name einer Community bzw. Gruppe für die Anzeige. */
+function communityName(c) {
+  return c?.title || t('community');
+}
+
+function communityNewButton() {
+  const able = canUse('communities') && Array.isArray(COMM.networks) && COMM.networks.length > 0;
+  const title = !canUse('communities') ? lockTitle('communities', t('community_new')) : able ? t('community_new') : t('community_new_locked');
+  return h(
+    'button',
+    { class: 'icon-btn community-new', title, 'aria-label': t('community_new'), disabled: !able || !S.app?.connected, onclick: () => newCommunityDialog() },
+    icon('addCircle'),
+  );
+}
+
+/** Seitenleiste des Bereichs: Übersicht bzw. die offene Community. */
+function communitiesSidebar() {
+  COMM.sig = MeshCommunities.signature(S.spaces, S.chats);
+  if (COMM.page && S.spaces.some((s) => s.id === COMM.page)) return communityPageEls(COMM.page);
+  COMM.page = null;
+  const blocks = MeshCommunities.overview(S.spaces, S.chats);
+  return [
+    sectionHead(t('communities'), communityNewButton()),
+    h('div', { class: 'chat-list settings-list community-list', id: 'community-list' }, blocks.length ? blocks.map(communityBlockEl) : communitiesEmptyEl()),
+  ];
+}
+
+function communitiesEmptyEl() {
+  const able = Array.isArray(COMM.networks) && COMM.networks.length > 0;
+  return h(
+    'div',
+    { class: 'empty-list community-empty' },
+    h('span', { class: 'welcome-icon' }, icon('community')),
+    h('h3', {}, t('community_empty_title')),
+    h('p', {}, t('community_empty_text')),
+    S.chats.some((c) => c.network) ? h('p', {}, t('community_empty_networks')) : null,
+    able ? h('button', { class: 'pill', onclick: () => newCommunityDialog() }, t('community_new')) : null,
+  );
+}
+
+/** Eine Community der Übersicht als Gruppe (.info-card): Kopf, Ankündigungen, bis zu drei Gruppen, „Alle ansehen“. */
+function communityBlockEl(b) {
+  const open = () => openCommunity(b.space.id);
+  return h(
+    'div',
+    { class: 'info-card community-card', 'data-community': b.space.id },
+    h(
+      'button',
+      { class: 'community-head', onclick: open },
+      communityAvatar(b.space, 48),
+      h('span', { class: 'set-text' }, h('span', { class: 'set-title community-name' }, communityName(b.space)), h('span', { class: 'set-sub' }, t('community_subtitle', { count: b.count }))),
+    ),
+    b.announcements ? communityChatRow(b.announcements, { announcement: true }) : null,
+    b.preview.map((c) => communityChatRow(c)),
+    h('button', { class: 'community-all', onclick: open }, icon('right'), h('span', {}, t('community_view_all'))),
+  );
+}
+
+/** Ein Chat der Community als Zeile: Megafon bzw. Gruppenbild, Name, letzte Nachricht, Zeit, Ungelesene; extra rechts. */
+function communityChatRow(c, { announcement = false, extra = null } = {}) {
+  const title = announcement ? t('community_announcements') : c.title;
+  const preview = c.lastKind == null ? t('community_no_messages') : [c.lastOutgoing && c.lastKind !== KIND.SYSTEM ? tickIcon(c.lastStatus) : null, h('span', {}, previewNodes(c.lastText, c.lastKind))];
+  const open = () => openChat(c.id);
+  return h(
+    'div',
+    {
+      class: `chat-row community-chat${c.id === S.open ? ' active' : ''}${c.unread > 0 ? ' unread' : ''}`,
+      tabindex: '0',
+      role: 'button',
+      'data-chat': c.id,
+      onclick: open,
+      onkeydown: (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          open();
+        }
+      },
+    },
+    announcement ? announcementIcon(40) : avatar(c.avatarId, 40, c.title, c.id, true),
+    h(
+      'div',
+      { class: 'body' },
+      h('div', { class: 'line' }, h('span', { class: 'title', title }, title), h('span', { class: 'time' }, c.lastKind != null ? chatTime(c.lastTime) : '')),
+      h('div', { class: 'line' }, h('span', { class: 'preview' }, preview), c.unread > 0 ? h('span', { class: 'badge' }, c.unread > 99 ? '99+' : String(c.unread)) : null, extra),
+    ),
+  );
+}
+
+/** Seite einer Community in der Leiste: Kopf, Verwaltung (Admins), „Gruppen in dieser Community“; MeshUp: einladen, verlassen. */
+function communityPageEls(id) {
+  const space = S.spaces.find((s) => s.id === id);
+  const b = MeshCommunities.block(S.spaces, S.chats, id);
+  const g = COMM.groups.get(id);
+  const list = MeshCommunities.entries(b, g?.list ?? null);
+  const mesh = MeshCommunities.isMesh(space);
+  const manage = MeshCommunities.canManage(space) && canUse('communities') && (!mesh || canUse('meshCommunities'));
+  const count = Math.max(list.length, b?.count ?? 0);
+  const action = (iconName, label, onClick, disabled = false, cls = '') => h('button', { class: `info-action${cls}`, disabled, onclick: onClick }, icon(iconName), h('span', {}, label));
+  const canAdd = MeshCommunities.can(space, 'create_group') || MeshCommunities.can(space, 'community_link');
+  const canEdit = MeshCommunities.can(space, 'group_info');
+  return [
+    subHead(t('community'), () => closeCommunityPage()),
+    h(
+      'div',
+      { class: 'chat-list settings-list community-page', 'data-community': id },
+      h(
+        'div',
+        { class: 'community-hero' },
+        communityAvatar(space, 120),
+        h('h2', {}, communityName(space)),
+        h('div', { class: 'set-sub' }, t('community_subtitle', { count })),
+        space.netLabel ? h('div', { class: 'info-badges' }, h('span', { class: 'chip' }, icon('bridge'), t('via_network', { name: space.netLabel }))) : null,
+        space.topic ? h('p', { class: 'community-topic' }, space.topic) : null,
+      ),
+      space.selfAdmin
+        ? h(
+            'div',
+            { class: 'info-card community-manage' },
+            canAdd || !manage ? action('add', t('community_add_groups'), (e) => { e.stopPropagation(); communityAddMenu(space, e.currentTarget); }, !manage) : null,
+            canEdit || !manage ? action('edit', t('community_edit'), () => communityEditDialog(space), !manage) : null,
+            mesh ? action('link', t('community_invite'), () => communityInviteDialog(space), !manage, ' community-invite') : null,
+          )
+        : null,
+      space.selfAdmin && !manage ? h('p', { class: 'profile-hint' }, canUse('communities') ? t('community_manage_unavailable') : t('needs_update')) : null,
+      h('div', { class: 'list-label' }, t('community_groups_section')),
+      h('div', { class: 'info-card community-groups' }, list.map((e) => communityEntryRow(space, e, g, manage))),
+      g?.loading ? h('p', { class: 'profile-hint community-loading' }, h('span', { class: 'spinner small' }), t('community_groups_loading')) : null,
+      g?.error ? h('p', { class: 'profile-hint' }, t('community_groups_failed', { reason: g.error })) : null,
+      mesh ? h('div', { class: 'info-card community-leave-card' }, action('back', t('community_leave'), () => communityLeaveDialog(space, b), !canUse('meshCommunities'), ' danger community-leave')) : null,
+    ),
+  ];
+}
+
+function communityEntryRow(space, e, g, manage) {
+  if (e.chat) {
+    const menu = manage && !e.announcement && MeshCommunities.can(space, 'community_unlink')
+      ? h(
+          'button',
+          { class: 'row-menu community-row-menu', title: t('menu'), 'aria-label': t('menu'), 'aria-haspopup': 'menu', onclick: (ev) => { ev.stopPropagation(); communityGroupMenu(space, e.chat, ev.currentTarget); } },
+          icon('down'),
+        )
+      : null;
+    return communityChatRow(e.chat, { announcement: e.announcement, extra: menu });
+  }
+  const r = e.remote;
+  const mesh = MeshCommunities.isMesh(space);
+  const joinable = !r.joined && !r.pending && g?.canJoin === true && canUse('communities') && (mesh ? canUse('meshCommunities') : space.netCaps?.community === true);
+  const sub = r.pending
+    ? t('community_join_pending')
+    : r.joined
+      ? t('community_joined_elsewhere')
+      : mesh && r.members > 0
+        ? t('community_group_members', { count: r.members })
+        : joinable
+          ? t('community_not_joined')
+          : t('community_not_joined_hint', { network: space.netLabel || space.network });
+  const busy = COMM.busy.has(r.id);
+  return h(
+    'div',
+    { class: 'chat-row community-chat remote', 'data-remote': r.id },
+    e.announcement ? announcementIcon(40) : avatar(null, 40, e.title, e.key, true),
+    h(
+      'div',
+      { class: 'body' },
+      h('div', { class: 'line' }, h('span', { class: 'title' }, e.announcement ? t('community_announcements') : e.title || t('group'))),
+      h('div', { class: 'line' }, h('span', { class: 'preview' }, sub)),
+    ),
+    joinable ? (busy ? h('span', { class: 'spinner small' }) : h('button', { class: 'pill community-join', onclick: (ev) => { ev.stopPropagation(); joinCommunityGroup(space, r); } }, t('community_join'))) : null,
+  );
+}
+
+async function joinCommunityGroup(space, r) {
+  if (COMM.busy.has(r.id)) return;
+  COMM.busy.add(r.id);
+  renderSidebar();
+  try {
+    // MeshUp: Beitrittsanfrage an einen Admin der Gruppe – die Gruppe kommt, sobald er annimmt.
+    const res = MeshCommunities.isMesh(space)
+      ? await api.rpc('community', { action: 'join', chat: space.id, remote: r.id, name: r.name || '' })
+      : await communityRpc({ action: 'join', chat: space.id, remote: r.id, name: r.name || '' });
+    if (res?.chat) openChat(res.chat);
+    else if (MeshCommunities.isMesh(space)) toast(t('community_join_requested', { name: r.name || t('group') }));
+  } catch (e) {
+    toast(t('community_join_failed', { name: r.name || t('group'), reason: errorText(e) }));
+  } finally {
+    COMM.busy.delete(r.id);
+    loadCommunityGroups(space.id);
+  }
+}
+
+/** ⌄ an einer Gruppe (Admins): „Aus der Community entfernen“ mit Rückfrage. */
+function communityGroupMenu(space, c, anchor) {
+  if (toggledShut('.menu.community-group-menu')) return;
+  const remove = () =>
+    dialog({
+      title: t('community_remove_group_title', { group: c.title, community: communityName(space) }),
+      text: t('community_remove_group_text'),
+      confirm: t('community_remove'),
+      danger: true,
+      onConfirm: async () => {
+        try {
+          await communityRpc({ action: 'unlink', chat: space.id, group: c.id });
+          loadCommunityGroups(space.id);
+        } catch (e) {
+          toast(t('community_remove_failed', { name: c.title, reason: errorText(e) }));
+        }
+      },
+    });
+  placeNear(h('div', { class: 'menu with-icons community-group-menu' }, menuButton(t('community_remove_group'), 'remove', remove, true)), anchor, false);
+}
+
+/** „Gruppen hinzufügen“: neue Gruppe erstellen bzw. eine vorhandene hinzufügen. */
+function communityAddMenu(space, anchor) {
+  if (toggledShut('.menu.community-add-menu')) return;
+  placeNear(
+    h(
+      'div',
+      { class: 'menu with-icons community-add-menu' },
+      MeshCommunities.can(space, 'create_group') ? menuButton(t('community_create_group'), 'group', () => communityNewGroupDialog(space)) : null,
+      MeshCommunities.can(space, 'community_link') ? menuButton(t('community_add_existing'), 'add', () => communityLinkDialog(space)) : null,
+    ),
+    anchor,
+    false,
+  );
+}
+
+/** Namensfeld mit Zähler „12/25“ (mehr nimmt es nicht an). */
+function communityNameField(value, max, placeholder) {
+  const input = h('input', { type: 'text', class: 'field', value: value || '', placeholder, 'aria-label': placeholder });
+  const counter = h('span', { class: 'field-counter' });
+  const update = () => {
+    const chars = [...input.value.replace(/\n/g, ' ')];
+    if (chars.length > max) input.value = chars.slice(0, max).join('');
+    counter.textContent = `${MeshCommunities.length(input.value)}/${max}`;
+  };
+  input.addEventListener('input', update);
+  update();
+  return { input, el: h('label', { class: 'community-field' }, input, counter) };
+}
+
+/** Kleiner Dialog mit eigenem Inhalt; onOk bekommt die Felder, liefert true zum Schließen. */
+function communityFormDialog(title, body, okLabel, onOk, okEnabled = () => true) {
+  const ok = h('button', {}, okLabel);
+  const overlay = h(
+    'div',
+    { class: 'overlay', onclick: (e) => e.target === overlay && overlay.remove() },
+    h('div', { class: 'dialog community-dialog', role: 'dialog' }, h('h3', {}, title), ...body, h('div', { class: 'buttons' }, h('button', { onclick: () => overlay.remove() }, t('cancel')), ok)),
+  );
+  const refresh = () => {
+    ok.disabled = !okEnabled();
+  };
+  overlay.addEventListener('input', refresh);
+  overlay.addEventListener('change', refresh);
+  ok.onclick = async () => {
+    if (ok.disabled) return;
+    ok.disabled = true;
+    if (await onOk()) overlay.remove();
+    else refresh();
+  };
+  overlayRoot().append(overlay);
+  refresh();
+  overlay.querySelector('input, textarea')?.focus();
+  return overlay;
+}
+
+/** „Neue Community“: Netz (bei mehreren), Name (Grenze des Netzes), Beschreibung – danach ihre Seite. */
+async function newCommunityDialog() {
+  closeFloating();
+  if (!canUse('communities')) return toast(lockTitle('communities', t('community_new')));
+  if (!Array.isArray(COMM.networks) || !COMM.networks.length) await loadCommunityNetworks();
+  const nets = COMM.networks || [];
+  if (!nets.length) return toast(t('community_new_locked'));
+  const select = h(
+    'select',
+    { class: 'field community-network', 'aria-label': t('community_network') },
+    // Stufe 47: MeshUp zuerst (mesh: true), darunter die Netze.
+    nets.map((n, i) => h('option', { value: String(i) }, n.mesh ? t('community_meshup') : n.account ? `${n.label} · ${n.account}` : n.label)),
+  );
+  const net = () => nets[Number(select.value) || 0];
+  const name = communityNameField('', net().maxName || MeshCommunities.maxName(net().network), t('community_name'));
+  select.onchange = () => {
+    const max = net().maxName || MeshCommunities.maxName(net().network);
+    name.input.value = MeshCommunities.cleanName(name.input.value, max);
+    name.input.dispatchEvent(new Event('input'));
+    const hint = document.querySelector('.overlay:not(.leaving) .community-new-hint');
+    if (hint) hint.textContent = t(net().mesh ? 'community_new_hint_mesh' : 'community_new_hint');
+  };
+  const description = h('textarea', { class: 'field', rows: 3, maxlength: '2048', placeholder: t('community_description_hint'), 'aria-label': t('community_description') });
+  communityFormDialog(
+    t('community_new'),
+    [nets.length > 1 ? select : null, name.el, description, h('p', { class: 'info-sub community-new-hint' }, t(net().mesh ? 'community_new_hint_mesh' : 'community_new_hint'))].filter(Boolean),
+    t('community_create'),
+    async () => {
+      const n = net();
+      try {
+        const clean = MeshCommunities.cleanName(name.input.value, n.maxName || 100);
+        const r = n.mesh
+          ? await api.rpc('community', { action: 'create', mesh: true, name: clean, description: description.value.trim() })
+          : await communityRpc({ action: 'create', bridge: n.bridge, network: n.network, login: n.login ?? null, name: clean, description: description.value.trim() });
+        if (r?.chat) {
+          S.sideMode = 'communities';
+          COMM.page = r.chat;
+          renderSidebar();
+        }
+        return true;
+      } catch (e) {
+        toast(t('community_create_failed', { reason: errorText(e) }));
+        return false;
+      }
+    },
+    () => !!MeshCommunities.cleanName(name.input.value, 100),
+  );
+}
+
+/**
+ * Bild für „group_info“: mittig quadratisch, höchstens 640 px, JPEG – als Base64 ohne Kopf (Vertrag: JPEG/PNG bis 512 KiB);
+ * null = ließ sich nicht lesen bzw. bleibt zu groß.
+ */
+async function communityPictureBase64(file) {
+  try {
+    const bitmap = await createImageBitmap(file);
+    const side = Math.min(bitmap.width, bitmap.height);
+    const target = Math.min(side, 640);
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = target;
+    canvas.getContext('2d').drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, target, target);
+    bitmap.close?.();
+    for (const quality of [0.88, 0.76, 0.64, 0.5]) {
+      const data = canvas.toDataURL('image/jpeg', quality).split(',')[1] || '';
+      if ((data.length * 3) / 4 <= 512 * 1024) return data;
+    }
+  } catch {
+    // unten: null
+  }
+  return null;
+}
+
+/** „Community bearbeiten“: Bild (ändern bzw. entfernen), Name und Beschreibung. */
+function communityEditDialog(space) {
+  const max = MeshCommunities.maxNameOf(space);
+  const name = communityNameField(space.title || '', max, t('community_name'));
+  const description = h('textarea', { class: 'field', rows: 4, maxlength: '2048', placeholder: t('community_description_hint'), 'aria-label': t('community_description') });
+  description.value = space.topic || '';
+  // null = Bild bleibt, '' = entfernen, sonst Base64 des neuen.
+  let picture = null;
+  const face = h('div', { class: 'community-picture-face' }, communityAvatar(space, 72));
+  const file = h('input', { type: 'file', accept: 'image/jpeg,image/png,image/webp', hidden: true, class: 'community-picture-file' });
+  const remove = space.avatarId
+    ? h('button', { type: 'button', class: 'pill community-picture-remove', onclick: () => { picture = ''; face.replaceChildren(communityAvatar({ ...space, avatarId: null }, 72)); remove.disabled = true; } }, t('community_picture_remove'))
+    : null;
+  file.onchange = async () => {
+    const f = file.files?.[0];
+    if (!f) return;
+    const data = await communityPictureBase64(f);
+    if (!data) return toast(t('community_picture_bad'));
+    picture = data;
+    face.replaceChildren(h('img', { alt: '', src: `data:image/jpeg;base64,${data}`, class: 'avatar square', style: { width: '72px', height: '72px' } }));
+    if (remove) remove.disabled = false;
+  };
+  const pictureRow = h(
+    'div',
+    { class: 'community-picture' },
+    face,
+    h('button', { type: 'button', class: 'pill community-picture-change', onclick: () => file.click() }, t('community_picture_change')),
+    remove,
+    file,
+  );
+  communityFormDialog(
+    t('community_edit'),
+    [pictureRow, name.el, description],
+    t('save'),
+    async () => {
+      const newName = MeshCommunities.cleanName(name.input.value, max);
+      const newText = description.value.trim();
+      const args = { action: 'info', chat: space.id };
+      if (newName !== (space.title || '')) args.name = newName;
+      if (newText !== (space.topic || '')) args.description = newText;
+      if (picture != null) args.avatar = picture;
+      if (args.name == null && args.description == null && args.avatar == null) return true;
+      try {
+        await communityRpc(args);
+        return true;
+      } catch (e) {
+        toast(t('community_edit_failed', { reason: errorText(e) }));
+        return false;
+      }
+    },
+    () => !!MeshCommunities.cleanName(name.input.value, max),
+  );
+}
+
+/** „Neue Gruppe erstellen“: Name, dann Mitglieder aus der Kontaktliste des Netzes (create_group mit parent). */
+function communityNewGroupDialog(space) {
+  const max = MeshCommunities.maxNameOf(space);
+  const networkName = space.netLabel || (MeshCommunities.isMesh(space) ? t('community_meshup') : space.network);
+  const name = communityNameField('', max, t('community_group_name'));
+  communityFormDialog(
+    t('community_new_group'),
+    [h('p', { class: 'info-sub' }, t('community_new_group_in', { name: communityName(space) })), name.el],
+    t('next'),
+    async () => {
+      const groupName = MeshCommunities.cleanName(name.input.value, max);
+      let contacts;
+      try {
+        contacts = (await api.rpc('community', { action: 'contacts', chat: space.id })).contacts || [];
+      } catch (e) {
+        toast(errorText(e));
+        return false;
+      }
+      setTimeout(() =>
+        pickContacts(
+          t('community_new_group_members', { network: networkName }),
+          contacts,
+          async (keys) => {
+            try {
+              await communityRpc({ action: 'createGroup', chat: space.id, name: groupName, members: keys });
+              loadCommunityGroups(space.id);
+            } catch (e) {
+              toast(t('community_new_group_failed', { reason: errorText(e) }));
+            }
+          },
+          t('community_new_group_create'),
+          // WhatsApp legt keine Gruppe ohne Teilnehmer an (mindestens einer).
+          { hint: t('community_new_group_in', { name: groupName }) },
+        ),
+      );
+      return true;
+    },
+    () => !!MeshCommunities.cleanName(name.input.value, max),
+  );
+}
+
+/** „Vorhandene Gruppe hinzufügen“: eigene Gruppen desselben Kontos, in denen ich Admin bin, ohne Community. */
+async function communityLinkDialog(space) {
+  let groups;
+  try {
+    groups = (await api.rpc('community', { action: 'linkable', chat: space.id })).groups || [];
+  } catch (e) {
+    toast(errorText(e));
+    return;
+  }
+  if (!groups.length) return toast(t('community_add_existing_none'));
+  const names = new Map(groups.map((g) => [g.id, g.title]));
+  pickContacts(
+    t('community_add_existing'),
+    groups.map((g) => ({ key: g.id, name: g.title, avatarId: g.avatarId ?? null })),
+    async (keys) => {
+      let failed = null;
+      for (const key of keys) {
+        try {
+          await communityRpc({ action: 'link', chat: space.id, group: key });
+        } catch (e) {
+          failed ??= t('community_link_failed', { name: names.get(key) || key, reason: errorText(e) });
+        }
+      }
+      if (failed) toast(failed);
+      loadCommunityGroups(space.id);
+    },
+    t('community_link_confirm'),
+    { hint: t('community_add_existing_hint', { network: space.netLabel || (MeshCommunities.isMesh(space) ? t('community_meshup') : space.network) }) },
+  );
+}
+
+/** Stufe 47: „Zur Community einladen“ – Link kopieren bzw. zurücksetzen (QR-Code gibt es am Handy). */
+async function communityInviteDialog(space) {
+  let link;
+  try {
+    link = await api.rpc('community', { action: 'invite', chat: space.id });
+  } catch (e) {
+    toast(errorText(e));
+    return;
+  }
+  const field = h('input', { type: 'text', class: 'field community-invite-link', readonly: true, value: link.link || '', 'aria-label': t('community_invite') });
+  const copy = h('button', { type: 'button', class: 'pill community-invite-copy', onclick: () => api.copyText(link.text || link.link).then(() => toast(t('community_invite_copied'))).catch((e) => toast(errorText(e))) }, t('copy'));
+  const reset = h(
+    'button',
+    {
+      type: 'button',
+      class: 'pill community-invite-reset',
+      onclick: async () => {
+        try {
+          link = await api.rpc('community', { action: 'inviteReset', chat: space.id });
+          field.value = link.link || '';
+          toast(t('community_invite_reset'));
+        } catch (e) {
+          toast(errorText(e));
+        }
+      },
+    },
+    t('community_invite_reset_button'),
+  );
+  communityFormDialog(t('community_invite'), [h('p', { class: 'info-sub' }, t('community_invite_text')), field, h('div', { class: 'community-picture' }, copy, reset)], t('done'), async () => true);
+}
+
+/** Stufe 47: „Community verlassen“ – auf Wunsch auch ihre Gruppen (wie in der App). */
+function communityLeaveDialog(space, b) {
+  const joined = b?.groups?.length || 0;
+  const box = h('input', { type: 'checkbox', class: 'community-leave-groups' });
+  const body = [h('p', { class: 'info-sub' }, t(space.selfAdmin ? 'community_leave_text_admin' : 'community_leave_text'))];
+  if (joined > 0) body.push(h('label', { class: 'set-check' }, box, h('span', {}, t('community_leave_groups', { count: joined }))));
+  communityFormDialog(t('community_leave_title', { name: communityName(space) }), body, t('community_leave_confirm'), async () => {
+    try {
+      await api.rpc('community', { action: 'leave', chat: space.id, groups: box.checked === true });
+      COMM.page = null;
+      renderSidebar();
+      return true;
+    } catch (e) {
+      toast(errorText(e));
+      return false;
+    }
+  });
+}
+
+/** Statt der Eingabe (app.js renderComposer): „Nur Admins können Nachrichten senden“. */
+function communityLockedBar() {
+  return h('div', { class: 'net-blocked-bar static community-locked-bar', role: 'note' }, t('community_admins_only'));
+}
+
+/**
+ * Teile der Netz-Info einer Gruppe (panels.js networkInfoEl): Beschreibung, ihre Community (öffnet deren Seite) und – für Admins
+ * mit community.v1 – „Nur Admins dürfen senden“ bzw. „… die Gruppeninfo ändern“.
+ */
+function communityInfoParts(c, info) {
+  if (!info.group) return [];
+  const out = [];
+  if (info.topic) out.push(infoGroup(null, infoLine('info', info.topic, t('community_description'))));
+  if (info.community?.id && canUse('communities')) {
+    out.push(
+      infoGroup(
+        null,
+        h('button', { class: 'info-action community-link', onclick: () => openCommunity(info.community.id) }, icon('community'), h('span', { class: 'info-body' }, h('span', { class: 'info-text' }, info.community.title || t('community')), h('span', { class: 'info-sub' }, t('community')))),
+      ),
+    );
+  }
+  const gs = info.groupSettings;
+  // Ankündigungen einer MeshUp-Community: weder „nur Admins senden“ (immer an) noch die Info-Sperre – dann gar keine Gruppe.
+  if (gs?.canChange && canUse('communities') && (gs.canAnnounce !== false || gs.canLock !== false)) {
+    const set = async (key, value) => {
+      try {
+        await communityRpc({ action: 'settings', chat: c.id, [key]: value });
+      } catch (e) {
+        toast(t('community_setting_failed', { reason: errorText(e) }));
+      }
+      reloadInfo(c.id);
+    };
+    out.push(
+      infoGroup(
+        t('community_settings'),
+        // Die Ankündigungsgruppe ist immer „nur Admins“ (canAnnounce false).
+        gs.canAnnounce !== false ? setToggle({ title: t('community_setting_announce'), sub: t('community_setting_announce_sub'), checked: !!gs.announce, cls: 'community-announce', onChange: (v) => set('announce', v) }) : null,
+        // MeshUp-Gruppen kennen „nur Admins ändern die Info“ nicht (canLock: false).
+        gs.canLock !== false ? setToggle({ title: t('community_setting_locked'), sub: t('community_setting_locked_sub'), checked: !!gs.locked, cls: 'community-locked', onChange: (v) => set('locked', v) }) : null,
+      ),
+    );
+  }
+  // infoGroup liefert je Gruppe [Titel, Karte] – h() macht nur eine Ebene flach.
+  return out.flat();
 }
 
 
@@ -18607,6 +19743,8 @@ function networkInfoEl(info) {
       info.group ? h('div', { class: 'info-sub' }, t('group_members', { count: total })) : null,
     ),
     info.about ? infoGroup(null, infoLine('info', info.about, aboutSub(info))) : null,
+    // Stufe 46: Beschreibung, Community der Gruppe und – für Admins – die Gruppeneinstellungen (communities.js).
+    c ? communityInfoParts(c, info) : null,
     galleryCard(c?.id),
     infoGroup(null, infoLine('lock', t('net_security_title'), info.security || null), starredAction()),
     info.group && (members.length || actions.includes('invite')) ? netMembersCard(c, info, members, total, actions) : null,
@@ -18709,7 +19847,7 @@ function netMemberRow(c, info, mm, actions) {
     mm.admin ? h('span', { class: 'chip' }, t('admin')) : null,
   );
   const canMessage = !!mm.key && canUse('mentions');
-  const manage = actions.includes('kick') || actions.includes('ban');
+  const manage = actions.includes('kick') || actions.includes('ban') || actions.includes('promote') || actions.includes('demote');
   if (mm.me || !(canMessage || manage)) return row;
   row.classList.add('clickable');
   row.tabIndex = 0;
@@ -18751,6 +19889,9 @@ function netMemberMenu(c, info, mm, actions, anchor) {
       { class: 'menu' },
       mm.key && canUse('mentions') ? item(t('message_to', { name: mm.name }), () => openMemberChat(c, mm)) : null,
       mm.key && canUse('memberInfo') ? item(t('view_info'), () => openMemberInfo(c.id, mm)) : null,
+      // Stufe 46 (community.v1): Admins ernennen bzw. absetzen wie bei WhatsApp – ohne Rückfrage.
+      actions.includes('promote') && !mm.admin ? item(t('net_member_promote'), () => runNetMember(c, mm, 'promote')) : null,
+      actions.includes('demote') && mm.admin ? item(t('net_member_demote'), () => runNetMember(c, mm, 'demote')) : null,
       actions.includes('kick') ? item(t('remove_member'), () => netMemberConfirm(c, info, mm, 'kick')) : null,
       actions.includes('ban') ? item(t('net_member_ban'), () => netMemberConfirm(c, info, mm, 'ban'), 'danger') : null,
     ),
@@ -19190,6 +20331,8 @@ function groupInfoEl(info) {
     ),
     galleryCard(c?.id),
     infoGroup(null, timerAction(c, info, !(info.admin && info.active)), starredAction()),
+    // Stufe 47 (MeshUp-Communitys): Beschreibung, Community der Gruppe, „Nur Admins dürfen senden“ (communities.js).
+    c ? communityInfoParts(c, info) : null,
     // Wie in der App: Titel mit der Zahl, „Mitglieder hinzufügen“ als eigene Gruppe, darunter die Mitglieder.
     h('div', { class: 'list-label' }, t('group_members', { count: info.members.length })),
     info.admin && info.active
@@ -20466,6 +21609,56 @@ document.addEventListener('paste', (e) => {
 });
 
 /**
+ * Ziehen & Ablegen in der Status-Übersicht (wie Strg+V): Fotos bzw. Videos auf die Liste ziehen – oder auf die leere Seite
+ * daneben, solange dort kein Chat offen ist (der nimmt Dateien weiter selbst, media.js wireDrop) – öffnet die Ansicht
+ * „neuer Status“ wie „Fotos & Videos“, mehrere werden je ein eigener Status. Ohne das öffnete der Browser die Datei
+ * an Stelle von MeshUp.
+ */
+function statusDropZone(target) {
+  if (S.sideMode !== 'status' || !S.app?.connected || !(target instanceof Element)) return null;
+  if (document.querySelector('.overlay:not(.leaving), .story-viewer')) return null;
+  return target.closest('#sidebar') || (!S.open && target.closest('#conversation')) || null;
+}
+
+function statusDropHint(zone) {
+  for (const el of document.querySelectorAll('.status-drop-hint')) if (el.parentElement !== zone) el.remove();
+  if (zone && !zone.querySelector(':scope > .status-drop-hint')) {
+    zone.append(h('div', { class: 'drop-hint status-drop-hint' }, h('div', {}, icon('gallery'), t(canUse('storyVideo') ? 'drop_status' : 'drop_status_photo'))));
+  }
+}
+
+document.addEventListener('dragover', (e) => {
+  if (!e.dataTransfer?.types?.includes('Files')) return;
+  const zone = statusDropZone(e.target);
+  statusDropHint(zone);
+  if (!zone) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'copy';
+});
+// Aus dem Fenster hinaus gezogen (kein Element mehr darunter): Hinweis weg.
+document.addEventListener('dragleave', (e) => {
+  if (!e.relatedTarget) statusDropHint(null);
+});
+document.addEventListener('drop', (e) => {
+  statusDropHint(null);
+  const zone = statusDropZone(e.target);
+  if (!zone || !e.dataTransfer?.files?.length) return;
+  e.preventDefault();
+  // Ab Stufe 18 auch Videos (wie photoStatus).
+  const kinds = canUse('storyVideo') ? /^(image|video)\// : /^image\//;
+  const media = Array.from(e.dataTransfer.files).filter((f) => kinds.test(f.type));
+  if (!media.length) {
+    toast(t(canUse('storyVideo') ? 'drop_status_none' : 'drop_status_none_photo'));
+    return;
+  }
+  fromFileList(media)
+    .then((files) => {
+      if (files.length) openSendView({ items: files.map((f) => attachment(f)), status: true });
+    })
+    .catch((err) => toast(errorText(err)));
+});
+
+/**
  * Foto- bzw. Video-Status für die gewählte Datei f (getrennt von der Auswahl – so auch im Test ohne Dateidialog) in der
  * Ansicht wie bei WhatsApp Web (sendview.js): zuschneiden, Bildunterschrift, weitere hinzufügen, wer ihn sieht. Ein
  * eingefügtes Bild (Strg+V) ersetzt das gezeigte; Bildunterschrift und Schalter bleiben.
@@ -21230,8 +22423,19 @@ function openStoryViewer(authorKey, storyId = null) {
     setPaused(true);
     try {
       const r = await api.rpc('storyViews', { story: s.id });
-      // Oben die Aufrufe und daneben die Likes, bei jedem, dem es gefällt, ein rotes Herz.
-      const label = h('div', { class: 'list-label sv-count' }, t('viewed_by', { count: r.views.length }), likeCount(r.views.filter((v) => v.liked).length));
+      // Oben die Aufrufe und daneben die Likes, bei jedem, dem es gefällt, ein rotes Herz; rechts oben in der Karte ✕ zum
+      // Schließen (die Kopfzeile bleibt stehen, nur die Liste darunter blättert).
+      const shut = () => {
+        setPaused(false);
+        show();
+      };
+      const label = h(
+        'div',
+        { class: 'list-label sv-count' },
+        t('viewed_by', { count: r.views.length }),
+        likeCount(r.views.filter((v) => v.liked).length),
+        h('button', { class: 'icon-btn sv-viewers-close', type: 'button', title: t('close'), 'aria-label': t('close'), onclick: shut }, icon('close')),
+      );
       const rows = r.views.map((v) => {
         const parts = [
           avatar(v.avatarId || null, 32, v.name, v.key),
@@ -21245,8 +22449,8 @@ function openStoryViewer(authorKey, storyId = null) {
           ? h('button', { class: 'info-row sv-viewer', title: t('status_open_chat'), onclick: (e) => openViewerChat(s, v, way, e.currentTarget) }, ...parts)
           : h('div', { class: 'info-row' }, ...parts);
       });
-      const box = h('div', { class: 'sv-viewers' }, label, rows);
-      foot.replaceChildren(box, h('button', { class: 'link-btn', onclick: () => { setPaused(false); show(); } }, t('close')));
+      const box = h('div', { class: 'sv-viewers' }, label, h('div', { class: 'sv-viewers-list' }, rows));
+      foot.replaceChildren(box);
     } catch (e) {
       toast(errorText(e));
     }
@@ -21412,10 +22616,11 @@ function loadStoryMedia(s) {
 'use strict';
 /* global S, h, icon, t, api, avatar, toast, errorText, canUse, lockTitle, isDark, closeFloating, renderSidebar, renderConversation, openChat,
    chatTime, shortIdText, placeNear, menuButton, openAvatarViewer, openRelinkDialog, confirmUnlink, themeChoice, setTheme, netBadge,
-   startCall, groupCallDialog, callBusy, callsAvailable, toggledShut, dialog, MeshEmoticons, MeshAudioDevices, MeshChatList */
+   startCall, groupCallDialog, callBusy, callsAvailable, toggledShut, dialog, MeshEmoticons, MeshAudioDevices, MeshChatList,
+   COMM, showCommunities, communitiesSidebar */
 
 /*
- * Leiste links wie die Navigationsleiste der App bzw. von WhatsApp Web: Chats, Status und Anrufe, unten Einstellungen
+ * Leiste links wie die Navigationsleiste der App bzw. von WhatsApp Web: Chats, Status, Anrufe und Communitys (communities.js), unten Einstellungen
  * und das eigene Profil. Jeder Bereich zeigt seine Liste in der Seitenleiste (S.sideMode); „Neuer Chat“ und „Markierte“
  * gehören zu den Chats. Unter 720 px Breite wird die Leiste zur Leiste unten (style.css), solange kein Chat offen ist.
  *
@@ -21429,7 +22634,7 @@ function loadStoryMedia(s) {
  */
 
 /** Zu welchem Bereich der Leiste eine Ansicht der Seitenleiste gehört. */
-const SECTION_OF = { chats: 'chats', contacts: 'chats', starred: 'chats', archived: 'chats', status: 'status', calls: 'calls', settings: 'settings', profile: 'profile' };
+const SECTION_OF = { chats: 'chats', contacts: 'chats', starred: 'chats', archived: 'chats', listEdit: 'chats', status: 'status', calls: 'calls', communities: 'communities', settings: 'settings', profile: 'profile' };
 
 function currentSection() {
   return SECTION_OF[S.sideMode] || 'chats';
@@ -21450,8 +22655,10 @@ function refreshRail() {
     !!st.connected,
     lockTitle('status', t('status')),
     lockTitle('callLog', t('calls')),
+    lockTitle('communities', t('communities')),
     canUse('status'),
     canUse('callLog'),
+    canUse('communities'),
     missedCalls(),
     me?.avatarId ?? null,
     me?.name ?? null,
@@ -21491,6 +22698,8 @@ function railItems() {
     btn('chats', 'chat', t('chats'), { badge: unread }),
     btn('status', 'status', t('status'), { dot: newStatus, disabled: !st.connected || !canUse('status'), title: lockTitle('status', t('status')) }),
     btn('calls', 'call', t('calls'), { badge: missedCalls(), disabled: !st.connected || !canUse('callLog'), title: lockTitle('callLog', t('calls')) }),
+    // Stufe 46: Communitys (communities.js) – zuerst die der Netze über die Bridge.
+    btn('communities', 'community', t('communities'), { disabled: !st.connected || !canUse('communities'), title: lockTitle('communities', t('communities')) }),
     h('div', { class: 'rail-space' }),
     btn('settings', 'settings', t('settings')),
     btn('profile', 'person', t('profile'), { face: avatar(me?.avatarId, 30, me?.name || st.phone?.name, me?.key) }),
@@ -21505,6 +22714,10 @@ function showSection(key) {
     showStatus();
   } else if (key === 'calls') {
     showCalls();
+  } else if (key === 'communities') {
+    // Aus der Leiste immer erst die Übersicht (communities.js).
+    COMM.page = null;
+    showCommunities();
   } else {
     if (key === 'settings') S.settingsPage = null;
     if (key === 'profile') S.profileEdit = null;
@@ -21527,6 +22740,7 @@ function subHead(title, onBack) {
 /** Seitenleiste der Bereiche aus dieser Datei (renderSidebar in app.js). */
 function navSidebar() {
   if (S.sideMode === 'calls') return callsSidebar();
+  if (S.sideMode === 'communities') return communitiesSidebar();
   if (S.sideMode === 'profile') return profileSidebar();
   return settingsSidebar();
 }
@@ -21537,6 +22751,7 @@ function sectionWelcome() {
   const card = (iconName, title, text, lock) =>
     h('div', { class: 'welcome section-welcome' }, h('div', {}, h('span', { class: 'welcome-icon' }, icon(iconName)), h('h1', {}, title), text ? h('p', {}, text) : null, lock ? h('div', { class: 'lock' }, icon('lock'), lock) : null));
   if (section === 'calls') return card('call', t('calls_welcome_title'), canUse('calls') ? t('calls_welcome_text') : t('calls_web_off'), t('calls_lock'));
+  if (section === 'communities') return card('community', t('communities_welcome_title'), t('communities_welcome_text'), null);
   if (section === 'settings') return card('settings', t('settings'), t('settings_welcome_text'), null);
   if (section === 'profile') return card('person', t('profile'), t('profile_name_hint'), t('welcome_lock'));
   return null;
@@ -25491,6 +26706,8 @@ async function storyPrivacyDialog(onChange = () => {}) {
  *    zu den Ungelesenen am Chats-Symbol der Leiste links und nicht in den Zahlen an den Filtern.
  *  - Filter: Alle, Ungelesen (mit der Zahl ungelesener Chats), Favoriten, Gruppen und je Netz mit Chats ein Chip (mit seiner
  *    Ungelesen-Zahl). Ein gewählter Netz-Chip gilt statt des Filters; ein zweiter Klick nimmt ihn zurück.
+ *  - Eigene Listen (Stufe 45, chatlists.js): nach „Gruppen“ ein Chip je Liste; gewählt ist der Filter „list:<ID>“ (gemerkt wie
+ *    die übrigen) – er zeigt die Chats, deren lists die ID nennt. Gibt es die Liste nicht (mehr), gilt „Alle“ ([activeFilter]).
  */
 (function (root, factory) {
   const rules = factory();
@@ -25499,6 +26716,29 @@ async function storyPrivacyDialog(onChange = () => {}) {
 })(globalThis, () => {
   /** Filter über der Liste (gemerkt im localStorage). */
   const FILTERS = Object.freeze(['all', 'unread', 'favorites', 'groups']);
+  /** Filter einer eigenen Liste: „list:“ und ihre ID. */
+  const LIST_PREFIX = 'list:';
+
+  /** ID der Liste im Filter (oder null). */
+  function listOf(filter) {
+    return typeof filter === 'string' && filter.startsWith(LIST_PREFIX) && filter.length > LIST_PREFIX.length ? filter.slice(LIST_PREFIX.length) : null;
+  }
+
+  /** Taugt v als gemerkter Filter? */
+  function isFilter(v) {
+    return FILTERS.includes(v) || !!listOf(v);
+  }
+
+  /**
+   * Filter, der wirklich gilt: Eine Liste nur, solange es sie gibt (lists = Listen vom Handy; null = noch nicht geladen – dann
+   * bleibt sie, die Chats tragen ihre Listen ohnehin), sonst „Alle“.
+   */
+  function activeFilter(filter, lists) {
+    const id = listOf(filter);
+    if (!id) return FILTERS.includes(filter) ? filter : 'all';
+    if (lists == null) return filter;
+    return (Array.isArray(lists) ? lists : []).some((l) => l?.id === id) ? filter : 'all';
+  }
 
   const unreadOf = (c) => Number(c?.unread) > 0;
 
@@ -25516,6 +26756,8 @@ async function storyPrivacyDialog(onChange = () => {}) {
       if (q && !matches(c, q)) return false;
       if (c.archived && !q) return false;
       if (net) return c.network === net;
+      const list = listOf(filter);
+      if (list) return Array.isArray(c.lists) && c.lists.includes(list);
       if (filter === 'unread') return unreadOf(c);
       if (filter === 'favorites') return !!c.favorite;
       if (filter === 'groups') return !!c.group;
@@ -25566,7 +26808,7 @@ async function storyPrivacyDialog(onChange = () => {}) {
     return net && networks(chats).some((n) => n.network === net) ? net : null;
   }
 
-  return Object.freeze({ FILTERS, visible, archiveSummary, archiveCount, unreadCount, railUnread, networks, activeNet });
+  return Object.freeze({ FILTERS, LIST_PREFIX, listOf, isFilter, activeFilter, visible, archiveSummary, archiveCount, unreadCount, railUnread, networks, activeNet });
 });
 
 
@@ -25574,7 +26816,7 @@ async function storyPrivacyDialog(onChange = () => {}) {
 'use strict';
 /* global floatTop, api, S, CL, ICONS, h, icon, t, toast, errorText, closeFloating, placeNear, canUse, lockTitle, dialog, openChat, closeChat,
    openPanel, blockDialog, renderChatList, renderMessages, updateConversationHead, MeshPhoneCompat, MeshChatMenu, MeshThreads, closeThread,
-   netBlockDialog */
+   netBlockDialog, openAddToListMenu, addChatListIcons */
 
 /*
  * Menü zu einem Chat in der Chatliste – wie bei WhatsApp am Computer: Rechtsklick auf die Zeile (an der Maus), der Pfeil
@@ -25589,7 +26831,8 @@ async function storyPrivacyDialog(onChange = () => {}) {
  *  - Netz-Chats (Plakette „über …“): nur, was über die Bridge geht – stumm, anheften, ungelesen und archivieren gehen ins
  *    Netz (archiviert ist der Chat nur dort, MeshUp zeigt ihn weiter), leeren und löschen nur in MeshUp; Verlassen kann die
  *    App dort nicht. Netz-Einzelchats lassen sich ab Stufe 42 im Netz blockieren bzw. freigeben, wo die Bridge es anbietet
- *    (netCaps.block; Freigeben nicht mit netCaps.noUnblock – netblock.js).
+ *    (netCaps.block; Freigeben nicht mit netCaps.noUnblock – netblock.js),
+ *  - ab Stufe 45 bei jeder Art Chat „Zu Liste hinzufügen“ (eigene Listen, chatlists.js): die Listen mit Häkchen und „Neue Liste“.
  *
  * Was eine neuere App auf dem Handy braucht (Stufe 14: ungelesen, archivieren), steht ausgegraut mit Hinweis da; „Als
  * gelesen markieren“ geht auf älteren Handys über „read“. Nach einer Aktion wird nur die Zeile auf den neuen Stand
@@ -25614,8 +26857,9 @@ async function storyPrivacyDialog(onChange = () => {}) {
    * Einträge für Chat c (wie aus der Chatliste vom Handy), in dieser Reihenfolge – je {id, label (Schlüssel in i18n.js),
    * params, icon, feature (nötige Funktion der App auf dem Handy, phonecompat.js; null = jede), danger, confirm (mit
    * Rückfrage), sep (Trennlinie davor)}. archive: Das Handy kann Chats archivieren (Stufe 44) – sonst fehlt der Eintrag.
+   * lists: Das Handy kennt eigene Listen (Stufe 45) – dann „Zu Liste hinzufügen“ nach dem Favoriten.
    */
-  function entries(c, { archive = false } = {}) {
+  function entries(c, { archive = false, lists = false } = {}) {
     const kind = kindOf(c);
     const net = kind === 'netDirect' || kind === 'netGroup';
     const out = [];
@@ -25632,6 +26876,7 @@ async function storyPrivacyDialog(onChange = () => {}) {
       else add('unread', 'cm_mark_unread', 'markUnread', 'markUnread');
     }
     add(c.favorite ? 'unfavorite' : 'favorite', c.favorite ? 'remove_favorite' : 'add_favorite', c.favorite ? 'star' : 'starOutline', 'manage');
+    if (lists) add('addToList', 'list_add_to', 'listAdd', 'chatLists');
     // Gefährliches unten, abgesetzt.
     const first = out.length;
     const danger = { danger: true, confirm: true };
@@ -25743,9 +26988,12 @@ function openChatListMenu(id, { anchor = null, point = null, keyboard = false, t
   const c = S.chats.find((x) => x.id === id);
   if (!c) return;
   addChatMenuIcons();
+  addChatListIcons();
   const connected = !!S.app?.connected;
   const items = [];
-  for (const en of MeshChatMenu.entries(c, { archive: canUse('archive') && (S.app?.phoneApi ?? 0) >= MeshPhoneCompat.FEATURE_LEVEL.archive })) {
+  const level = S.app?.phoneApi ?? 0;
+  const options = { archive: canUse('archive') && level >= MeshPhoneCompat.FEATURE_LEVEL.archive, lists: canUse('chatLists') && level >= MeshPhoneCompat.FEATURE_LEVEL.chatLists };
+  for (const en of MeshChatMenu.entries(c, options)) {
     if (en.sep) items.push(h('div', { class: 'menu-sep', role: 'separator' }));
     items.push(chatMenuItem(c, en, connected));
   }
@@ -25790,9 +27038,11 @@ function chatMenuItem(c, en, connected) {
       'data-action': en.id,
       disabled: !connected || locked,
       title,
-      onclick: () => {
+      onclick: (e) => {
+        // „Zu Liste hinzufügen“ öffnet an derselben Stelle ein zweites Menü.
+        const r = e.currentTarget.closest('.menu')?.getBoundingClientRect();
         closeFloating();
-        runChatAction(c.id, en);
+        runChatAction(c.id, en, r ? { x: r.left, y: r.top } : null);
       },
     },
     icon(en.icon),
@@ -25866,7 +27116,7 @@ function chatRemoved(id) {
 }
 
 /** Was ein Eintrag tut – über dieselben Anfragen wie das ⋮-Menü im Chat bzw. (Stufe 14) chatUnread und netArchive. */
-function runChatAction(id, en) {
+function runChatAction(id, en, at = null) {
   const c = S.chats.find((x) => x.id === id);
   if (!c) return;
   const name = c.netLabel || c.network;
@@ -25905,6 +27155,9 @@ function runChatAction(id, en) {
     case 'archiveChat':
     case 'unarchiveChat':
       return setChatArchived(id, en.id === 'archiveChat');
+    case 'addToList':
+      // Stufe 45 (chatlists.js): die Listen mit Häkchen, dazu „Neue Liste“.
+      return openAddToListMenu(id, at);
     case 'read':
       // Die Benachrichtigung zum Chat ist damit erledigt.
       S.notifier.opened(id);
@@ -25953,6 +27206,542 @@ function runChatAction(id, en) {
     default:
       return undefined;
   }
+}
+
+
+// ---- src/renderer/chatlists.js ----
+'use strict';
+/* global S, CL, ICONS, h, icon, t, api, avatar, toast, errorText, canUse, lockTitle, closeFloating, renderSidebar, renderChatList, placeNear,
+   placeAtPoint, dialog, subHead, setRow, pickContacts, openEmojiPanel, setChatFilter, MeshChatList */
+
+/*
+ * Eigene Listen der Chatliste (Stufe 45, phonecompat.js „chatLists“) wie in der App (ui/home/ChatListsUi.kt,
+ * ChatListEditScreen.kt; data.ChatLists auf dem Handy – nur in MeshUp, auf allen eigenen Handys gleich):
+ *
+ *  - Chips nach „Gruppen“: je Liste Name (Emoji davor) und dezent ihre Farbe (Punkt, gewählt eine Fläche darin); am Ende „+“
+ *    („Neue Liste“). Rechtsklick bzw. langes Drücken auf eine Liste: „Liste bearbeiten“ und „Liste löschen“ (mit Rückfrage).
+ *    Gewählt ist der Filter „list:<ID>“ (chatlist.js), gemerkt wie die übrigen in localStorage chatFilter.
+ *  - „Neue Liste erstellen“ bzw. „Liste bearbeiten“ in der Seitenleiste (S.sideMode 'listEdit', Gruppenstil der
+ *    Einstellungen): Listenname mit Emoji-Knopf und Farbpunkt (zehn feste Farben), „Vorschläge“ (nur beim Erstellen),
+ *    „Enthalten“ mit „Personen oder Gruppen hinzufügen“ (alle Chats der Liste) und den gewählten Chats; unten „Liste erstellen“
+ *    bzw. „Speichern“ (aus, solange der Name leer ist).
+ *  - Im Menü zum Chat (chatmenu.js) „Zu Liste hinzufügen“: die Listen mit Häkchen, dazu „Neue Liste“.
+ *
+ * Ohne Stufe 45 am Handy gibt es keine Listen-Chips; „+“ ist gesperrt mit Hinweis. Die Regeln sind reine Logik (MeshChatLists),
+ * auch unter Node getestet (test/chatlist.test.js).
+ */
+(function (root, factory) {
+  const rules = factory();
+  if (typeof module === 'object' && module.exports) module.exports = rules;
+  else root.MeshChatLists = rules;
+})(globalThis, () => {
+  /** Die festen Farben – dieselben Töne wie in der App (ChatListsUi.kt chatListColor, devices.ChatListSync.COLORS). */
+  const COLORS = Object.freeze({
+    green: '#3a9d5d',
+    teal: '#0f9d93',
+    blue: '#3478f6',
+    indigo: '#5563de',
+    purple: '#8e57d4',
+    pink: '#d9508e',
+    red: '#d9483b',
+    orange: '#e8772e',
+    amber: '#d9a21b',
+    brown: '#8d6e63',
+  });
+  const COLOR_NAMES = Object.freeze(Object.keys(COLORS));
+  const DEFAULT_COLOR = 'green';
+  /** Länge des Namens wie auf dem Handy (ChatListSync.MAX_NAME). */
+  const MAX_NAME = 40;
+  /** Eigene Vorschläge (Schlüssel in i18n.js list_sugg_…) mit ihrer Farbe – wie in der App. */
+  const SUGGESTIONS = Object.freeze([
+    ['family', 'pink'],
+    ['friends', 'blue'],
+    ['work', 'indigo'],
+    ['important', 'red'],
+    ['later', 'amber'],
+    ['club', 'green'],
+    ['neighbors', 'teal'],
+    ['school', 'orange'],
+  ]);
+
+  const colorName = (name) => (Object.hasOwn(COLORS, name) ? name : DEFAULT_COLOR);
+  const colorOf = (name) => COLORS[colorName(name)];
+
+  /** Name, wie das Handy ihn speichert: eine Zeile, ohne Steuerzeichen, gekürzt. */
+  function cleanName(raw) {
+    // eslint-disable-next-line no-control-regex
+    const s = String(raw ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').trim();
+    return s.length > MAX_NAME ? s.slice(0, MAX_NAME).trimEnd() : s;
+  }
+
+  /** Text des Chips: Emoji davor, falls gesetzt. */
+  const label = (list) => (list?.emoji ? `${list.emoji} ${list.name}` : String(list?.name ?? ''));
+
+  /** Farbe einer neuen Liste: die nächste der Reihe. */
+  const nextColor = (lists) => COLOR_NAMES[(Array.isArray(lists) ? lists.length : 0) % COLOR_NAMES.length];
+
+  /** Vorschläge, die es noch nicht als Liste gibt: [{key, name, color}]; nameOf(key) = übersetzter Name. */
+  function suggestions(lists, nameOf) {
+    const taken = new Set((Array.isArray(lists) ? lists : []).map((l) => String(l?.name ?? '').toLowerCase()));
+    return SUGGESTIONS.map(([key, color]) => ({ key, name: nameOf(key), color })).filter((s) => !taken.has(s.name.toLowerCase()));
+  }
+
+  /** Entwurf für die Seite: aus einer Liste (Bearbeiten) bzw. neu mit preselect (Chat-IDs). */
+  function draftOf(list, preselect = [], lists = []) {
+    if (list) return { id: list.id, name: list.name, emoji: list.emoji || null, color: colorName(list.color), chats: [...(list.chats || [])], colorChosen: true };
+    return { id: null, name: '', emoji: null, color: nextColor(lists), chats: [...new Set(preselect || [])], colorChosen: false };
+  }
+
+  const canSave = (draft) => !!draft && cleanName(draft.name).length > 0 && !draft.busy;
+
+  /** Steht chat (aus der Chatliste, mit lists) in Liste id? */
+  const inList = (chat, id) => Array.isArray(chat?.lists) && chat.lists.includes(id);
+
+  /** Was die Anfrage „chatListSet“ trägt (chats: nur die, die der Computer kennt – das Handy behält die übrigen). */
+  function request(draft, known) {
+    const chats = draft.chats.filter((id) => known.has(id));
+    // Die Liste heißt „list“ – „id“ ist die Kennung der Anfrage selbst.
+    return { ...(draft.id ? { list: draft.id } : {}), name: cleanName(draft.name), emoji: draft.emoji || null, color: colorName(draft.color), chats };
+  }
+
+  return Object.freeze({ COLORS, COLOR_NAMES, DEFAULT_COLOR, MAX_NAME, SUGGESTIONS, colorOf, colorName, cleanName, label, nextColor, suggestions, draftOf, canSave, inList, request });
+});
+
+// ------------------------------------------------------------------ Oberfläche (nur im Fenster)
+
+/** Symbole – erst beim ersten Gebrauch zu ICONS (app.js lädt nach dieser Datei). */
+function addChatListIcons() {
+  if (ICONS.listAdd) return;
+  Object.assign(ICONS, {
+    listAdd: 'M14 10H3v2h11v-2zm0-4H3v2h11V6zm4 8v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zM3 16h7v-2H3v2z',
+    boxOn: 'M19 3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.11 0 2-.9 2-2V5c0-1.1-.89-2-2-2zm-9 14-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z',
+    boxOff: 'M19 5v14H5V5h14m0-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2z',
+  });
+}
+
+/** h() mit der Listenfarbe als CSS-Variable --list-color (h setzt style per Object.assign – das kennt keine Variablen). */
+function hTint(color, tag, attrs, ...children) {
+  const el = h(tag, attrs, ...children);
+  el.style.setProperty('--list-color', color);
+  return el;
+}
+
+/** Listen vom Handy holen (nur ab Stufe 45; sonst gibt es keine). */
+async function loadChatLists() {
+  if (!canUse('chatLists')) return;
+  try {
+    onChatListsEvent((await api.rpc('chatLists')).lists);
+  } catch {
+    // Beim nächsten Ereignis „chatLists“ bzw. Verbinden noch einmal.
+  }
+}
+
+/** Listen vom Handy (Antwort bzw. Ereignis „chatLists“): Chips und Liste nachziehen; die offene Seite einer gelöschten schließt. */
+function onChatListsEvent(lists) {
+  S.chatLists = Array.isArray(lists) ? lists : [];
+  if (S.sideMode === 'listEdit' && S.listDraft?.id && !S.chatLists.some((l) => l.id === S.listDraft.id)) {
+    closeChatListEditor();
+    return;
+  }
+  if (S.sideMode === 'chats') renderChatList();
+}
+
+/** Listen, die die Chips zeigen (ältere Handys: keine). */
+function shownChatLists() {
+  return canUse('chatLists') && Array.isArray(S.chatLists) ? S.chatLists : [];
+}
+
+/** Chips der eigenen Listen; on = gewählt (Filter „list:<ID>“). */
+function chatListChips(active) {
+  return shownChatLists().map((l) => {
+    const on = active === MeshChatList.LIST_PREFIX + l.id;
+    return hTint(
+      MeshChatLists.colorOf(l.color),
+      'button',
+      {
+        class: `chip list-chip${on ? ' on' : ''}`,
+        'aria-pressed': String(on),
+        'data-list': l.id,
+        onclick: () => setChatFilter(on ? 'all' : MeshChatList.LIST_PREFIX + l.id),
+        oncontextmenu: (e) => {
+          e.preventDefault();
+          openChatListChipMenu(l, e);
+        },
+      },
+      on ? icon('check', 'chip-icon') : l.emoji ? null : h('span', { class: 'list-dot' }),
+      h('span', {}, MeshChatLists.label(l)),
+    );
+  });
+}
+
+/** „+“ am Ende der Chips: „Neue Liste“ (gesperrt mit Hinweis, solange das Handy keine Listen kennt). */
+function newChatListChip() {
+  const ok = canUse('chatLists');
+  const title = lockTitle('chatLists', t('list_new'));
+  return h('button', { class: 'chip chip-add', id: 'chip-new-list', title, 'aria-label': title, disabled: !ok || !S.app?.connected, onclick: () => openChatListEditor() }, icon('add', 'chip-icon'));
+}
+
+/** Rechtsklick bzw. langes Drücken auf einen Listen-Chip: bearbeiten, löschen. */
+function openChatListChipMenu(list, e) {
+  closeFloating();
+  const item = (iconName, label, run, danger = false) =>
+    h(
+      'button',
+      {
+        role: 'menuitem',
+        class: danger ? 'danger' : null,
+        disabled: !S.app?.connected,
+        onclick: () => {
+          closeFloating();
+          run();
+        },
+      },
+      icon(iconName),
+      h('span', {}, label),
+    );
+  const menu = h(
+    'div',
+    { class: 'menu with-icons list-chip-menu', role: 'menu', tabindex: '-1', 'aria-label': list.name, 'data-list': list.id },
+    item('edit', t('list_edit'), () => openChatListEditor(list.id)),
+    item('delete', t('list_delete'), () => confirmDeleteChatList(list), true),
+  );
+  menu.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape') {
+      ev.preventDefault();
+      closeFloating();
+    }
+  });
+  if (e && e.button === 2) placeAtPoint(menu, { x: e.clientX, y: e.clientY });
+  else placeNear(menu, e?.currentTarget || document.querySelector(`.list-chip[data-list="${list.id}"]`), false);
+  menu.focus({ preventScroll: true });
+}
+
+/** „„Familie“ löschen?“ – die Chats bleiben, nur die Liste geht (auch auf den Handys). */
+function confirmDeleteChatList(list) {
+  dialog({
+    title: t('list_delete_title', { name: list.name }),
+    text: t('list_delete_text'),
+    confirm: t('list_delete'),
+    danger: true,
+    onConfirm: async () => {
+      try {
+        await api.rpc('chatListDelete', { list: list.id });
+        S.chatLists = (S.chatLists || []).filter((l) => l.id !== list.id);
+        if (S.sideMode === 'listEdit' && S.listDraft?.id === list.id) closeChatListEditor();
+        else renderChatList();
+      } catch (e) {
+        toast(errorText(e));
+      }
+    },
+  });
+}
+
+// ------------------------------------------------------------------ Seite „Neue Liste erstellen“ / „Liste bearbeiten“
+
+/** Seite öffnen: id = Liste bearbeiten, sonst neu (preselect = Chats, die sie gleich enthält). */
+function openChatListEditor(id = null, preselect = []) {
+  if (!canUse('chatLists')) {
+    toast(lockTitle('chatLists', t('list_new')));
+    return;
+  }
+  closeFloating();
+  const list = id ? (S.chatLists || []).find((l) => l.id === id) : null;
+  if (id && !list) return;
+  S.listDraft = MeshChatLists.draftOf(list, preselect, S.chatLists);
+  S.sideMode = 'listEdit';
+  renderSidebar();
+  requestAnimationFrame(() => document.getElementById('list-name')?.focus({ preventScroll: true }));
+}
+
+function closeChatListEditor() {
+  S.listDraft = null;
+  S.sideMode = 'chats';
+  renderSidebar();
+}
+
+/** Unterzeile eines Chats: Gruppe, Broadcast-Liste bzw. „über WhatsApp“. */
+function chatKindText(c) {
+  if (c.broadcast) return t('list_kind_broadcast');
+  if (c.network) return t(c.group ? 'list_kind_net_group' : 'list_kind_net', { name: c.netLabel || c.network });
+  return c.group ? t('list_kind_group') : '';
+}
+
+/** Seite neu zeichnen und den Fokus behalten (etwa nach der Farbwahl). */
+function redrawChatListEditor(focusSel = null) {
+  renderSidebar();
+  if (focusSel) document.querySelector(focusSel)?.focus({ preventScroll: true });
+}
+
+function chatListEditSidebar() {
+  const d = S.listDraft;
+  if (!d) return [subHead(t('list_new_title'), () => closeChatListEditor())];
+  addChatListIcons();
+  const editing = !!d.id;
+  const save = h('button', { class: 'pill list-save', id: 'list-save', disabled: !MeshChatLists.canSave(d) || !S.app?.connected, onclick: () => saveChatList() }, t(editing ? 'list_save' : 'list_create'));
+  const name = h('input', {
+    id: 'list-name',
+    class: 'list-name-input',
+    type: 'text',
+    maxlength: String(MeshChatLists.MAX_NAME),
+    placeholder: t('list_name'),
+    'aria-label': t('list_name'),
+    value: d.name,
+    autocomplete: 'off',
+    oninput: (e) => {
+      d.name = e.target.value;
+      save.disabled = !MeshChatLists.canSave(d) || !S.app?.connected;
+    },
+    onkeydown: (e) => {
+      if (e.key === 'Enter' && MeshChatLists.canSave(d)) {
+        e.preventDefault();
+        saveChatList();
+      }
+    },
+  });
+  const emojiBtn = h(
+    'button',
+    {
+      class: 'icon-btn list-emoji',
+      id: 'list-emoji',
+      title: t('list_emoji'),
+      'aria-label': t('list_emoji'),
+      onclick: (e) => {
+        // Sonst schlösse derselbe Klick die Auswahl gleich wieder (document: Klick daneben schließt).
+        e.stopPropagation();
+        openEmojiPanel({
+          anchor: e.currentTarget,
+          onPick: (x) => {
+            d.emoji = x;
+            redrawChatListEditor('#list-name');
+          },
+        });
+      },
+    },
+    d.emoji ? h('span', { class: 'list-emoji-char' }, d.emoji) : icon('addReaction'),
+  );
+  const clearEmoji = d.emoji
+    ? h('button', { class: 'icon-btn list-emoji-clear', title: t('list_emoji_remove'), 'aria-label': t('list_emoji_remove'), onclick: () => { d.emoji = null; redrawChatListEditor('#list-emoji'); } }, icon('close'))
+    : null;
+  const colorTitle = `${t('list_color')}: ${t(`list_color_${d.color}`)}`;
+  const dot = hTint(
+    MeshChatLists.colorOf(d.color),
+    'button',
+    { class: 'list-color-btn', id: 'list-color', title: colorTitle, 'aria-label': colorTitle, 'aria-expanded': String(!!d.swatches), onclick: () => { d.swatches = !d.swatches; redrawChatListEditor('#list-color'); } },
+    h('span', { class: 'list-dot big' }),
+  );
+  const rows = [h('div', { class: 'set-row list-name-row' }, emojiBtn, clearEmoji, name, dot)];
+  if (d.swatches) {
+    rows.push(
+      h(
+        'div',
+        { class: 'set-row list-swatches', role: 'radiogroup', 'aria-label': t('list_color') },
+        MeshChatLists.COLOR_NAMES.map((c) =>
+          hTint(
+            MeshChatLists.colorOf(c),
+            'button',
+            {
+              class: `list-swatch${c === d.color ? ' on' : ''}`,
+              role: 'radio',
+              'aria-checked': String(c === d.color),
+              'data-color': c,
+              title: t(`list_color_${c}`),
+              'aria-label': t(`list_color_${c}`),
+              onclick: () => {
+                d.color = c;
+                d.colorChosen = true;
+                redrawChatListEditor(`.list-swatch[data-color="${c}"]`);
+              },
+            },
+            c === d.color ? icon('check') : null,
+          ),
+        ),
+      ),
+    );
+  }
+  if (!editing) {
+    const sugg = MeshChatLists.suggestions(S.chatLists, (k) => t(`list_sugg_${k}`));
+    if (sugg.length) {
+      rows.push(h('div', { class: 'list-label' }, t('list_suggestions')));
+      for (const s of sugg) {
+        rows.push(
+          hTint(
+            MeshChatLists.colorOf(s.color),
+            'button',
+            {
+              class: 'set-row list-sugg',
+              'data-sugg': s.key,
+              onclick: () => {
+                d.name = s.name;
+                d.color = s.color;
+                d.colorChosen = true;
+                redrawChatListEditor('#list-name');
+              },
+            },
+            h('span', { class: 'list-dot' }),
+            h('span', { class: 'set-text' }, h('span', { class: 'set-title' }, s.name)),
+          ),
+        );
+      }
+    }
+  }
+  rows.push(h('div', { class: 'list-label' }, t('list_included')));
+  rows.push(setRow({ iconName: 'add', title: t('list_add_chats'), chevron: false, onClick: () => pickChatListChats() }));
+  rows[rows.length - 1].classList.add('list-add-chats');
+  const byId = new Map((S.chats || []).map((c) => [c.id, c]));
+  for (const id of d.chats) {
+    const c = byId.get(id);
+    if (!c) continue;
+    const kind = chatKindText(c);
+    rows.push(
+      h(
+        'div',
+        { class: 'set-row list-member', 'data-chat': id },
+        avatar(c.avatarId, 40, c.title, c.storyKey || c.id, c.broadcast ? 'broadcast' : !!c.group),
+        h('span', { class: 'set-text' }, h('span', { class: 'set-title' }, c.title), kind ? h('span', { class: 'set-sub' }, kind) : null),
+        h(
+          'button',
+          {
+            class: 'icon-btn list-member-remove',
+            title: t('list_remove_chat', { name: c.title }),
+            'aria-label': t('list_remove_chat', { name: c.title }),
+            onclick: () => {
+              d.chats = d.chats.filter((x) => x !== id);
+              redrawChatListEditor('.list-add-chats');
+            },
+          },
+          icon('close'),
+        ),
+      ),
+    );
+  }
+  rows.push(h('p', { class: 'profile-hint list-hint' }, t('list_hint')));
+  rows.push(h('div', { class: 'list-actions' }, save));
+  if (editing) rows.push(setRow({ iconName: 'delete', title: t('list_delete'), danger: true, chevron: false, disabled: !S.app?.connected, onClick: () => confirmDeleteChatList({ id: d.id, name: d.name }) }));
+  return [subHead(t(editing ? 'list_edit_title' : 'list_new_title'), () => closeChatListEditor()), h('div', { class: 'chat-list settings-list list-edit', id: 'list-edit' }, rows)];
+}
+
+/** „Personen oder Gruppen hinzufügen“: alle Chats der Liste zum Ankreuzen (die schon gewählten vorgewählt). */
+function pickChatListChats() {
+  const d = S.listDraft;
+  if (!d) return;
+  const chats = (S.chats || []).map((c) => ({ key: c.id, name: c.title, avatarId: c.avatarId, about: chatKindText(c) || null }));
+  pickContacts(
+    t('list_add_chats'),
+    chats,
+    (keys) => {
+      // Reihenfolge: die bisherigen (sofern noch gewählt), dann die neuen.
+      const chosen = new Set(keys);
+      d.chats = [...d.chats.filter((id) => chosen.has(id)), ...keys.filter((id) => !d.chats.includes(id))];
+      redrawChatListEditor('.list-add-chats');
+    },
+    t('list_pick_done'),
+    { selected: d.chats, allowEmpty: true },
+  );
+}
+
+/** Anlegen bzw. speichern – danach zurück zur Chatliste (eine neue Liste gleich gewählt). */
+async function saveChatList() {
+  const d = S.listDraft;
+  if (!MeshChatLists.canSave(d)) return;
+  d.busy = true;
+  document.getElementById('list-save')?.setAttribute('disabled', '');
+  try {
+    const r = await api.rpc('chatListSet', MeshChatLists.request(d, new Set((S.chats || []).map((c) => c.id))));
+    const created = !d.id;
+    S.listDraft = null;
+    S.sideMode = 'chats';
+    // Gleich anzeigen, was gespeichert ist – das Ereignis „chatLists“ vom Handy folgt.
+    await loadChatLists();
+    if (created && r?.list) setChatFilter(MeshChatList.LIST_PREFIX + r.list);
+    else renderSidebar();
+  } catch (e) {
+    d.busy = false;
+    toast(errorText(e));
+    document.getElementById('list-save')?.removeAttribute('disabled');
+  }
+}
+
+// ------------------------------------------------------------------ „Zu Liste hinzufügen“ (Menü zum Chat)
+
+/** Die Listen mit Häkchen; ein Klick nimmt den Chat auf bzw. heraus, das Menü bleibt offen. Darunter „Neue Liste“. */
+function openAddToListMenu(chatId, point) {
+  addChatListIcons();
+  closeFloating();
+  const c = (S.chats || []).find((x) => x.id === chatId);
+  if (!c) return;
+  const lists = shownChatLists();
+  const items = lists.map((l) => {
+    const on = MeshChatLists.inList(c, l.id);
+    const btn = hTint(
+      MeshChatLists.colorOf(l.color),
+      'button',
+      {
+        role: 'menuitemcheckbox',
+        'aria-checked': String(on),
+        'data-list': l.id,
+        onclick: async () => {
+          const next = btn.getAttribute('aria-checked') !== 'true';
+          btn.setAttribute('aria-checked', String(next));
+          btn.querySelector('.icon')?.replaceWith(icon(next ? 'boxOn' : 'boxOff'));
+          try {
+            await api.rpc('chatListAdd', { list: l.id, chat: chatId, on: next });
+            const chat = S.chats.find((x) => x.id === chatId);
+            if (chat) {
+              const ids = new Set(chat.lists || []);
+              if (next) ids.add(l.id);
+              else ids.delete(l.id);
+              chat.lists = [...ids];
+              renderChatList();
+            }
+          } catch (e) {
+            btn.setAttribute('aria-checked', String(!next));
+            btn.querySelector('.icon')?.replaceWith(icon(!next ? 'boxOn' : 'boxOff'));
+            toast(errorText(e));
+          }
+        },
+      },
+      icon(on ? 'boxOn' : 'boxOff'),
+      l.emoji ? null : h('span', { class: 'list-dot' }),
+      h('span', {}, MeshChatLists.label(l)),
+    );
+    return btn;
+  });
+  const menu = h(
+    'div',
+    { class: 'menu with-icons add-to-list-menu', role: 'menu', tabindex: '-1', 'aria-label': t('list_add_to'), 'data-chat': chatId },
+    lists.length ? null : h('div', { class: 'menu-note' }, t('list_none')),
+    ...items,
+    lists.length ? h('div', { class: 'menu-sep', role: 'separator' }) : null,
+    h(
+      'button',
+      {
+        role: 'menuitem',
+        'data-action': 'newList',
+        onclick: () => {
+          closeFloating();
+          openChatListEditor(null, [chatId]);
+        },
+      },
+      icon('add'),
+      h('span', {}, t('list_new')),
+    ),
+  );
+  menu.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      closeFloating();
+      return;
+    }
+    const all = [...menu.querySelectorAll('button')];
+    const i = all.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      all[(i + (e.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length]?.focus();
+    }
+  });
+  if (point) placeAtPoint(menu, point);
+  else placeNear(menu, CL.rows.get(chatId) || document.body, false);
+  (menu.querySelector('button') || menu).focus({ preventScroll: true });
 }
 
 
@@ -29168,11 +30957,12 @@ callMediaReady();
    MeshNotify, MeshMotion, pollEnded, pollStatus, schedulePollRender, locreqState, locreqUntil, scheduleLocreqRender, locreqConfirm,
    MeshEmoticons, chatRowMenuButton, onChatRowContextMenu, onChatRowMenuKey, MeshImageFile, callDuration, MeshNetCaps,
    videoNoteEl, sweepVideoNotes, MeshVideoNoteState, MeshMentions, attachMentionSuggest, setFieldMentions, fieldMentions, openMention, openSenderInfo, MeshAudioDevices,
-   MeshMediaLoad, MeshLocalCap, MeshSessionPush, MeshPartial, MeshDelivery, MeshCustomEmoji, isSticker, stickerEl, stickerPreview, stickersChanged, stickerPackEl,
+   MeshMediaLoad, MeshLocalCap, MeshSessionPush, MeshPartial, MeshDelivery, MeshCustomEmoji, MeshCommunities, newCommunityDialog, communityPageOpen, closeCommunityPage, onCommunitiesChanged, communityLockedBar, isSticker, stickerEl, stickerPreview, stickersChanged, stickerPackEl,
    MeshThreads, threadActionFor, threadParams, threadRootNow, threadHeadEl, updateThreadHead, threadSummaryRow, threadSepEl, threadReplyCount,
    leaveThread, closeThread, loadThread, loadMoreThread, openThread, onThreadMessagesEvent, onMainMessagesInThread, markThreadRead,
    scheduleThreadList, refreshThreadBadge, threadListNow, threadsSupported, storyRingOf, storyKeyOf, storyAvatar, refreshStoryRings, loadStories,
-   MeshReadMarks, infoTime, MeshChatList, openChatListMenu, newGroup, newBroadcast */
+   MeshReadMarks, infoTime, MeshChatList, openChatListMenu, newGroup, newBroadcast,
+   chatListChips, newChatListChip, chatListEditSidebar, loadChatLists, onChatListsEvent, closeChatListEditor, openChatListEditor */
 
 /*
  * Oberfläche von MeshUp am Computer. Alle Daten kommen per RPC vom Handy (window.meshup.rpc);
@@ -29266,6 +31056,8 @@ const ICONS = {
   broadcast: 'M18 11v2h4v-2h-4zm-2 6.61c.96.71 2.21 1.65 3.2 2.39.4-.53.8-1.07 1.2-1.6-.99-.74-2.24-1.68-3.2-2.4-.4.54-.8 1.08-1.2 1.61zM20.4 5.6c-.4-.53-.8-1.07-1.2-1.6-.99.74-2.24 1.68-3.2 2.4.4.53.8 1.07 1.2 1.6.96-.72 2.21-1.65 3.2-2.4zM4 9c-1.1 0-2 .9-2 2v2c0 1.1.9 2 2 2h1v4h2v-4h1l5 3V6L8 9H4zm11.5 3c0-1.33-.58-2.53-1.5-3.35v6.69c.92-.81 1.5-2.01 1.5-3.34z',
   // Netze über eine Bridge: neutrales Verbindungssymbol für die Plakette „über …“ (kein Logo des Netzes).
   bridge: 'M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1zM8 13h8v-2H8v2zm9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1s-1.39 3.1-3.1 3.1h-4V17h4c2.76 0 5-2.24 5-5s-2.24-5-5-5z',
+  // Communitys (communities.js): Material „groups“.
+  community: 'M12 12.75c1.63 0 3.07.39 4.24.9 1.08.48 1.76 1.56 1.76 2.73V18H6v-1.61c0-1.18.68-2.26 1.76-2.73 1.17-.52 2.61-.91 4.24-.91zM4 13c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm1.13 1.1c-.37-.06-.74-.1-1.13-.1-.99 0-1.93.21-2.78.58A2.01 2.01 0 0 0 0 16.43V18h4.5v-1.61c0-.83.23-1.61.63-2.29zM20 13c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm4 3.43c0-.81-.48-1.53-1.22-1.85A6.95 6.95 0 0 0 20 14c-.39 0-.76.04-1.13.1.4.68.63 1.46.63 2.29V18H24v-1.57zM12 6c1.66 0 3 1.34 3 3s-1.34 3-3 3-3-1.34-3-3 1.34-3 3-3z',
   group: 'M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z',
   person: 'M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z',
   personAdd: 'M15 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm-9-2V7H4v3H1v2h3v3h2v-3h3v-2H6zm9 4c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z',
@@ -29387,7 +31179,8 @@ function storedNetFilter() {
 function storedChatFilter() {
   try {
     const v = localStorage.getItem('chatFilter');
-    return MeshChatList.FILTERS.includes(v) ? v : 'all';
+    // Auch eine eigene Liste („list:<ID>“, Stufe 45) – gilt nur, solange es sie gibt (chatFilterNow).
+    return MeshChatList.isFilter(v) ? v : 'all';
   } catch {
     return 'all';
   }
@@ -29398,9 +31191,15 @@ const S = {
   app: null,
   profile: null,
   chats: [],
+  /** Stufe 45: die Communitys selbst (netKind „space“) – kommen mit „chats“, stehen aber nicht in der Liste (communities.js). */
+  spaces: [],
   filter: storedChatFilter(),
   /** Gewählter Netz-Chip über der Chatliste (Netz-ID, chatlist.js) – gilt statt des Filters; null = keiner. */
   netFilter: storedNetFilter(),
+  /** Eigene Listen vom Handy (Stufe 45, chatlists.js): [{id, name, emoji, color, chats}]; null = noch nicht geladen. */
+  chatLists: null,
+  /** Entwurf der Seite „Neue Liste erstellen“ bzw. „Liste bearbeiten“ (S.sideMode 'listEdit', chatlists.js). */
+  listDraft: null,
   query: '',
   open: null,
   msgs: [],
@@ -30082,11 +31881,12 @@ function renderSidebar() {
     });
   }
   refreshRail();
-  if (S.sideMode === 'calls' || S.sideMode === 'settings' || S.sideMode === 'profile') return side.replaceChildren(...navSidebar());
+  if (S.sideMode === 'calls' || S.sideMode === 'communities' || S.sideMode === 'settings' || S.sideMode === 'profile') return side.replaceChildren(...navSidebar());
   if (S.sideMode === 'contacts') return side.replaceChildren(...contactsSidebar());
   if (S.sideMode === 'status') return side.replaceChildren(...statusSidebar());
   if (S.sideMode === 'starred') return side.replaceChildren(...starredSidebar());
   if (S.sideMode === 'archived') return renderArchivedSidebar(side);
+  if (S.sideMode === 'listEdit') return side.replaceChildren(...chatListEditSidebar());
   const st = S.app;
   // Wer gerade im Suchfeld tippt, tippt nach dem Neuzeichnen (neuer Stand vom Handy) dort weiter.
   const typing = document.activeElement?.id === 'search' ? document.activeElement : null;
@@ -30147,6 +31947,7 @@ function renderSidebar() {
 function filterChips() {
   const net = MeshChatList.activeNet(S.chats, S.netFilter);
   const unread = MeshChatList.unreadCount(S.chats);
+  const filter = chatFilterNow();
   const chip = (on, label, count, onclick, iconName = null) =>
     h(
       'button',
@@ -30157,17 +31958,37 @@ function filterChips() {
     );
   return [
     ...[['all', t('filter_all')], ['unread', t('filter_unread')], ['favorites', t('filter_favorites')], ['groups', t('filter_groups')]].map(([key, label]) =>
-      chip(S.filter === key && !net, label, key === 'unread' ? unread : 0, () => setChatFilter(key)),
+      chip(filter === key && !net, label, key === 'unread' ? unread : 0, () => setChatFilter(key)),
     ),
-    ...MeshChatList.networks(S.chats).map((n) => chip(net === n.network, n.label, n.unread, () => setChatFilter(S.filter, net === n.network ? null : n.network), 'bridge')),
+    // Stufe 45: eigene Listen nach „Gruppen“ (chatlists.js), am Ende „+“ („Neue Liste“).
+    ...chatListChips(net ? null : filter),
+    ...MeshChatList.networks(S.chats).map((n) => chip(net === n.network, n.label, n.unread, () => setChatFilter(MeshChatList.listOf(filter) ? 'all' : filter, net === n.network ? null : n.network), 'bridge')),
+    newChatListChip(),
   ];
+}
+
+/**
+ * Filter, der gerade gilt (chatlist.js activeFilter): eine eigene Liste nur, solange es sie gibt – sonst „Alle“. Ältere Handys
+ * (vor Stufe 45) kennen keine Listen.
+ */
+function chatFilterNow() {
+  return MeshChatList.activeFilter(S.filter, canUse('chatLists') ? S.chatLists : []);
 }
 
 /** Chips nur neu bauen, wenn sich ihr Stand ändert (Zahlen, Netze) – die Chatliste kommt bei jedem Ereignis. */
 function refreshFilterChips() {
   const box = document.getElementById('chat-filters');
   if (!box) return;
-  const sig = JSON.stringify([S.filter, MeshChatList.activeNet(S.chats, S.netFilter), MeshChatList.unreadCount(S.chats), MeshChatList.networks(S.chats)]);
+  const sig = JSON.stringify([
+    chatFilterNow(),
+    MeshChatList.activeNet(S.chats, S.netFilter),
+    MeshChatList.unreadCount(S.chats),
+    MeshChatList.networks(S.chats),
+    // Stufe 45: die eigenen Listen, ob das Handy sie kann und ob es verbunden ist („+“).
+    canUse('chatLists') ? S.chatLists : null,
+    !!S.app?.connected,
+    S.app?.phoneApi ?? null,
+  ]);
   if (box._sig === sig) return;
   box._sig = sig;
   setChildren(box, filterChips());
@@ -30267,7 +32088,7 @@ function leaveArchive() {
  * ungelesenen in der Akzentfarbe, sonst alle. Nur ohne Suche und Filter und wenn es Archiviertes gibt.
  */
 function archivedEntryEl() {
-  if (S.query.trim() || S.filter !== 'all' || MeshChatList.activeNet(S.chats, S.netFilter)) return null;
+  if (S.query.trim() || chatFilterNow() !== 'all' || MeshChatList.activeNet(S.chats, S.netFilter)) return null;
   const n = MeshChatList.archiveCount(MeshChatList.archiveSummary(S.chats));
   if (!n) return null;
   const label = n.unread ? t('archived_unread', { count: n.count }) : t('archived_count', { count: n.count });
@@ -30484,6 +32305,8 @@ function openMainMenu(anchor) {
     st.connected ? mainItem('chatAdd', t('new_chat'), () => showContacts(), 'contacts') : null,
     st.connected ? mainItem('group', t('new_group'), () => newGroup(), 'groups') : null,
     st.connected ? mainItem('broadcast', t('new_broadcast'), () => newBroadcast(), 'broadcast') : null,
+    // Stufe 46: „Neue Community“ (communities.js) – ohne Netz, das es kann, sagt der Dialog es.
+    st.connected ? mainItem('community', t('community_new'), () => newCommunityDialog(), 'communities') : null,
     st.connected ? mainItem('star', t('starred_messages'), () => showStarred()) : null,
     // Wie in der App nur, solange jemand (auch ich) seinen Live-Standort teilt: die Karte mit allen (map.js).
     st.connected && liveRunning() ? mainItem('place', t('live_locations'), () => openLiveMap()) : null,
@@ -30513,7 +32336,7 @@ function confirmUnlink() {
 /** Filter über der Chatliste wählen; ein gewählter Netz-Chip geht dabei weg (wie in der App). net: Netz-Chip statt Filter. */
 function setChatFilter(key, net = null) {
   const active = MeshChatList.activeNet(S.chats, S.netFilter);
-  if (S.filter === key && active === net) return;
+  if (chatFilterNow() === key && S.filter === key && active === net) return;
   S.filter = key;
   S.netFilter = net;
   try {
@@ -30531,7 +32354,7 @@ function setChatFilter(key, net = null) {
 function visibleChats() {
   return MeshChatList.visible(S.chats, {
     query: S.sideMode === 'archived' ? '' : S.query,
-    filter: S.filter,
+    filter: chatFilterNow(),
     net: MeshChatList.activeNet(S.chats, S.netFilter),
     archive: S.sideMode === 'archived',
     // Die Vorschau zählt auch ohne Markierungen („fett“ findet „*fett*“).
@@ -30608,11 +32431,11 @@ function chatRowEl(c) {
     h(
       'div',
       { class: 'body' },
-      h('div', { class: 'line' }, h('span', { class: 'title', title: c.title }, c.title), h('span', { class: 'time' }, chatTime(c.lastTime))),
+      h('div', { class: 'line' }, peekText(h('span', { class: 'title', title: c.title }, c.title), c.id), h('span', { class: 'time' }, chatTime(c.lastTime))),
       h(
         'div',
         { class: 'line' },
-        h('span', { class: 'preview' }, preview),
+        peekText(h('span', { class: 'preview' }, preview), c.id),
         c.groupCall ? h('span', { class: 'call-live', title: t('call_group_running') }, icon('call')) : null,
         c.muted ? icon('muted', 'muted-icon') : null,
         c.pinned ? icon('pin', 'muted-icon') : null,
@@ -30628,29 +32451,39 @@ function chatRowEl(c) {
 }
 
 /**
- * Vorschau eines Chats wie in der App (ChatPeekDialog): Mit der Maus kurz auf dem Profilbild verweilen (am Touchscreen lange
- * drücken) zeigt die letzten Nachrichten als kleine Blasen, ohne den Chat zu öffnen – „more“ liest nur, markiert nichts als
- * gelesen und lässt den offenen Chat am Handy, wie er ist. Darunter „Chat öffnen“.
+ * Vorschau eines Chats wie in der App (ChatPeekDialog): Mit der Maus kurz auf dem Profilbild, dem Namen oder der letzten
+ * Nachricht verweilen (am Touchscreen lange aufs Bild drücken) zeigt die letzten Nachrichten als kleine Blasen, ohne den Chat
+ * zu öffnen – „more“ liest nur, markiert nichts als gelesen und lässt den offenen Chat am Handy, wie er ist. Darunter
+ * „Chat öffnen“.
  */
 const PEEK = { timer: 0, close: 0 };
 const PEEK_DWELL_MS = 700;
 const PEEK_MESSAGES = 12;
 
-function wirePeek(av, id) {
-  av.addEventListener('pointerenter', (e) => {
+/**
+ * Verweilen mit der Maus auf el öffnet die Vorschau neben anchor() – beim Bild neben dem Bild, bei Name und letzter Nachricht
+ * neben der ganzen Zeile (sonst ginge sie unter dem Zeiger über dem Text auf). anchor wird erst beim Öffnen bestimmt: morph
+ * hängt die Teile einer neu gezeichneten Zeile in die stehende Zeile um.
+ */
+function wirePeekHover(el, id, anchor = () => el) {
+  el.addEventListener('pointerenter', (e) => {
     if (e.pointerType !== 'mouse') return;
     clearTimeout(PEEK.timer);
     clearTimeout(PEEK.close);
     if (document.querySelector(`.chat-peek[data-chat="${CSS.escape(id)}"]:not(.leaving)`)) return;
     // Nicht über ein offenes Menü, einen Dialog oder eine andere Auswahl hinweg (die schlösse sonst einfach).
     PEEK.timer = setTimeout(() => {
-      if (!document.querySelector('.menu:not(.leaving), .popover:not(.chat-peek):not(.leaving), .emoji-panel:not(.leaving), .overlay')) openPeek(id, av);
+      if (!document.querySelector('.menu:not(.leaving), .popover:not(.chat-peek):not(.leaving), .emoji-panel:not(.leaving), .overlay')) openPeek(id, anchor());
     }, PEEK_DWELL_MS);
   });
-  av.addEventListener('pointerleave', () => {
+  el.addEventListener('pointerleave', () => {
     clearTimeout(PEEK.timer);
     closePeekSoon();
   });
+}
+
+function wirePeek(av, id) {
+  wirePeekHover(av, id);
   // Langes Drücken am Touchscreen (kein Rechtsklick – der öffnet weiter das Menü zum Chat).
   av.addEventListener('contextmenu', (e) => {
     if (e.button === 2) return;
@@ -30658,6 +32491,12 @@ function wirePeek(av, id) {
     e.stopPropagation();
     openPeek(id, av);
   });
+}
+
+/** Name bzw. letzte Nachricht einer Zeile: Verweilen öffnet die Vorschau neben der Zeile. */
+function peekText(el, id) {
+  wirePeekHover(el, id, () => el.closest('.chat-row') || el);
+  return el;
 }
 
 function closePeekSoon() {
@@ -30765,7 +32604,7 @@ function chatSkeleton() {
  * das Handy ihn schickt (es gibt gesperrte, nicht ausgeblendete Chats).
  */
 function lockedHintEl() {
-  if (!S.lockedHint || !canUse('lockedChats') || S.query.trim() || S.filter !== 'all') return null;
+  if (!S.lockedHint || !canUse('lockedChats') || S.query.trim() || chatFilterNow() !== 'all') return null;
   if (!CL.lockedHint) CL.lockedHint = h('div', { class: 'locked-hint' }, icon('lock'), h('span', {}, t('locked_chats_hint')));
   return CL.lockedHint;
 }
@@ -30791,7 +32630,12 @@ function renderChatList() {
       return;
     }
     const text = S.chats.length ? t('no_chats_found') : S.app.connected ? t('no_chats_yet') : t('chats_when_connected');
-    list.replaceChildren(...[archivedEntry, lockedHint, hits || archive ? null : h('div', { class: 'empty-list' }, text), hits].filter(Boolean));
+    // Eigene Liste ohne Chats (Stufe 45): gleich zum Hinzufügen wie in der App.
+    const listId = !archive && !S.query.trim() && S.chats.length ? MeshChatList.listOf(chatFilterNow()) : null;
+    const empty = listId
+      ? h('div', { class: 'empty-list list-empty' }, h('div', {}, t('list_empty')), h('button', { class: 'pill', disabled: !S.app.connected, onclick: () => openChatListEditor(listId) }, t('list_add_chats')))
+      : h('div', { class: 'empty-list' }, text);
+    list.replaceChildren(...[archivedEntry, lockedHint, hits || archive ? null : empty, hits].filter(Boolean));
     return;
   }
   // Wo standen die Zeilen bisher? Rückt ein Chat nach oben, gleiten die anderen an ihren neuen Platz (FLIP). Gemessen
@@ -33455,6 +35299,16 @@ function renderComposer() {
     box.replaceChildren(netBlockedBar(chat));
     return;
   }
+  // Stufe 46: In Gruppen, in denen nur Admins senden (auch jede Ankündigungsgruppe), für alle anderen der Hinweis (communities.js).
+  if (chat && !recording && MeshCommunities.sendLocked(chat)) {
+    const old = document.getElementById('input');
+    if (old && !S.editing) saveDraftOf(draftKey(), old);
+    box._row = null;
+    box._top = null;
+    hideEmojiSuggest();
+    box.replaceChildren(communityLockedBar());
+    return;
+  }
   const mediaFeature = chat?.network ? 'netMedia' : 'media';
   const voiceFeature = chat?.network ? 'netMedia' : 'voice';
   // Was die Eingabezeile bestimmt. Bleibt es gleich (neuer Stand vom Handy, Antworten, Abbrechen …), bleibt das Feld
@@ -33802,7 +35656,10 @@ async function send() {
 
 // ------------------------------------------------------------------ Daten vom Handy
 
-function onChats(chats, lockedHint) {
+function onChats(all, lockedHint) {
+  // Stufe 45: Die Communitys selbst gehören nicht in die Chatliste (communities.js) – ihre Gruppen schon.
+  const { chats, spaces } = MeshCommunities.split(all);
+  S.spaces = spaces;
   // Stufe 34: Hinweis auf gesperrte Chats (fehlt er, bleibt der bisherige – ältere Handys schicken ihn nie).
   if (typeof lockedHint === 'boolean') S.lockedHint = lockedHint;
   // Nicht melden, was das Fenster gerade zeigt, während es vorn ist.
@@ -33832,7 +35689,7 @@ function onChats(chats, lockedHint) {
   const openNow = currentChat();
   if (S.panel === 'info' && openNow?.network && !openNow.group && openBefore && openBefore.status !== openNow.status) reloadInfo(S.open);
   // Stufe 42: im Netz blockiert bzw. freigegeben (auch am Handy des Netzes) – Eingabe bzw. Hinweis und offene Info nachziehen.
-  if (openBefore && openNow && MeshNetBlock.signature(openBefore) !== MeshNetBlock.signature(openNow)) {
+  if (openBefore && openNow && (MeshNetBlock.signature(openBefore) !== MeshNetBlock.signature(openNow) || MeshCommunities.sendLocked(openBefore) !== MeshCommunities.sendLocked(openNow))) {
     renderComposer();
     if (S.panel === 'info') reloadInfo(S.open);
   }
@@ -33842,6 +35699,8 @@ function onChats(chats, lockedHint) {
   whenShown('chats', () => {
     renderChatList();
     refreshRail();
+    // Stufe 46: Leiste „Communitys“ nachziehen, wenn sich dort etwas geändert hat.
+    onCommunitiesChanged();
     updateConversationHead();
     // Tippt bzw. nimmt das Gegenüber jetzt auf (oder nicht mehr): die Blase mit den Punkten unten im Verlauf.
     const now = currentChat();
@@ -33864,6 +35723,8 @@ async function loadAll() {
   MeshSessionPush.need('chats', since, () => loadChats());
   // Anrufliste (Stufe 16) im Hintergrund – für den Zähler verpasster Anrufe an der Leiste.
   MeshSessionPush.need('calls', since, () => loadCalls(true));
+  // Eigene Listen (Stufe 45): das Handy schickt sie beim Verbinden selbst.
+  if (canUse('chatLists')) MeshSessionPush.need('chatLists', since, () => loadChatLists());
   // Status gleich beim Verbinden: Ringe an Chatliste und Chat-Kopf wie in der App (das Handy schickt sie erst bei Änderungen).
   if (canUse('status')) loadStories({ quiet: true });
   try {
@@ -33912,12 +35773,16 @@ function onEvent(m) {
     onStoryUploadEvent(m.progress);
   } else if (m.e === 'stickers') {
     stickersChanged();
+  } else if (m.e === 'chatLists') {
+    // Stufe 45: eigene Listen (chatlists.js) – Chips, Filter und die offene Seite.
+    onChatListsEvent(m.lists);
   } else if (m.e === 'liveMap') {
     // Laufende Live-Standorte (Stufe 24, map.js): offene Karte und „Live-Standorte“ im Menü.
     onLiveMapEvent(m.live);
   } else if (m.e === 'chats') {
     // Stufe 28: nur Geändertes samt Reihenfolge (partial.js); passt es nicht zum Stand hier, die ganze Liste anfragen.
-    const chats = m.partial ? MeshPartial.chats(S.chats, m.chats, m.order) : m.chats;
+    // Stufe 46: Die Reihenfolge nennt auch die Communitys (S.spaces, communities.js).
+    const chats = m.partial ? MeshPartial.chats(MeshCommunities.withSpaces(S.chats, S.spaces), m.chats, m.order) : m.chats;
     if (!chats) {
       loadChats();
       return;
@@ -34022,6 +35887,7 @@ function onState(st) {
   if (!st.paired) {
     S.profile = null;
     S.chats = [];
+    S.spaces = [];
     S.lockedHint = false;
     S.chatsLoaded = false;
     S.open = null;
@@ -34093,6 +35959,12 @@ document.addEventListener('keydown', (e) => {
     } else if (S.sideMode === 'settings' && S.settingsPage) {
       S.settingsPage = null;
       renderSidebar();
+    } else if (S.sideMode === 'listEdit') {
+      // „Neue Liste erstellen“ bzw. „Liste bearbeiten“ (chatlists.js): ohne Speichern zurück.
+      closeChatListEditor();
+    } else if (communityPageOpen()) {
+      // Seite einer Community: zurück zur Übersicht (communities.js).
+      closeCommunityPage();
     } else if (S.sideMode === 'contacts' || S.sideMode === 'starred' || S.sideMode === 'archived') {
       // Unteransichten der Chats; Bereiche der Leiste (Status, Anrufe …) bleiben offen.
       S.sideMode = 'chats';
