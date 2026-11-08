@@ -83,10 +83,16 @@ object NetViewOnce {
      * Was sich als Einmal-Ansicht ins Netz senden lässt: Die Bridge nennt [SEND_FEATURE] in [features], das Netz hat
      * `caps.viewOnceSend: true` ([networkCaps], NetHello networks[].caps), dazu `viewOnceKinds` ("image", "video", "voice";
      * fehlt = Fotos und Videos, Unbekanntes zählt nicht). Nie im Status-Chat, in Kanälen und Communitys ([netKind]).
-     * Leer = gar nicht – dann bietet die App den Schalter nicht an.
+     * Leer = gar nicht – dann bietet die App den Schalter nicht an. [chatCaps]: Fähigkeiten des Chats (NetChat.caps) – meldet
+     * die Bridge dort `viewOnceSend: false` (Telegram-Gruppen, Kanäle, eigener Chat …), geht es in diesem Chat nicht.
      */
-    fun sendKinds(features: List<String>, networkCaps: String?, netKind: String? = null): Set<ViewOnce.Kind> {
+    fun sendKinds(features: List<String>, networkCaps: String?, netKind: String? = null, chatCaps: String? = null): Set<ViewOnce.Kind> {
         if (SEND_FEATURE !in features || netKind in NO_SEND_KINDS || networkCaps.isNullOrBlank()) return emptySet()
+        if (chatCaps?.takeIf { it.isNotBlank() }?.let { c -> runCatching { json.parseToJsonElement(c) as? JsonObject }.getOrNull() }
+                ?.get("viewOnceSend")?.let { (it as? JsonPrimitive)?.takeIf { p -> !p.isString }?.booleanOrNull } == false
+        ) {
+            return emptySet()
+        }
         val caps = runCatching { json.parseToJsonElement(networkCaps) as? JsonObject }.getOrNull() ?: return emptySet()
         // Nur ein echter Wahrheitswert (nicht der Text "true").
         if ((caps["viewOnceSend"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull != true) return emptySet()

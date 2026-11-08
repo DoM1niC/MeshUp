@@ -37,6 +37,19 @@ class NetViewOnceSendTest {
         FileOffer(ByteArray(16) { 1 }, "f", mime, 1000, 65536, ByteArray(32) { 2 }, ByteArray(32) { 3 }, thumbnail = thumb)
 
     @Test
+    fun chatCapsCanForbidIt() {
+        val all = """{"viewOnceSend":true,"viewOnceKinds":["image","video","voice"]}"""
+        // Die Bridge meldet je Chat viewOnceSend: false (Telegram-Gruppen, Kanäle, eigener Chat): dort nicht.
+        assertTrue(NetViewOnce.sendKinds(features, all, "group", """{"edit":2,"viewOnceSend":false}""").isEmpty())
+        // Ohne Angabe bzw. true im Chat: wie das Netz; kaputtes JSON und Text "false" verbieten nichts.
+        assertEquals(ViewOnce.Kind.entries.toSet(), NetViewOnce.sendKinds(features, all, "dm", """{"edit":2}"""))
+        assertEquals(ViewOnce.Kind.entries.toSet(), NetViewOnce.sendKinds(features, all, "dm", """{"viewOnceSend":true}"""))
+        assertEquals(ViewOnce.Kind.entries.toSet(), NetViewOnce.sendKinds(features, all, "dm", "{kaputt"))
+        assertEquals(ViewOnce.Kind.entries.toSet(), NetViewOnce.sendKinds(features, all, "dm", """{"viewOnceSend":"false"}"""))
+        assertEquals(ViewOnce.Kind.entries.toSet(), NetViewOnce.sendKinds(features, all, "dm", null))
+    }
+
+    @Test
     fun releasedOnlyWithFeatureAndNetworkCaps() {
         val all = """{"viewOnceSend":true,"viewOnceKinds":["image","video","voice"]}"""
         assertEquals("viewoncesend.v1", NetViewOnce.SEND_FEATURE)

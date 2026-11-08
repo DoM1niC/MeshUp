@@ -1815,10 +1815,10 @@ class Networks(
 
     /**
      * Was sich im Netz-Chat [conv] als Einmal-Ansicht senden lässt (Bridge-Link 1.24, [NetViewOnce.sendKinds]: viewoncesend.v1
-     * der Bridge [b], caps.viewOnceSend/viewOnceKinds des Netzes); leer = nichts, auch für MeshUp-Chats.
+     * der Bridge [b], caps.viewOnceSend/viewOnceKinds des Netzes, caps.viewOnceSend des Chats); leer = nichts, auch für MeshUp-Chats.
      */
     fun viewOnceKinds(b: BridgeEntity?, conv: ConversationEntity): Set<eu.threedns.meshup.data.ViewOnce.Kind> =
-        if (b == null || conv.type != ConversationType.NETWORK) emptySet() else NetViewOnce.sendKinds(featuresOf(b), networkCaps(b, conv.network), conv.netKind)
+        if (b == null || conv.type != ConversationType.NETWORK) emptySet() else NetViewOnce.sendKinds(featuresOf(b), networkCaps(b, conv.network), conv.netKind, conv.capabilities)
 
     /** [viewOnceKinds] mit der gespeicherten Bridge des Chats. */
     suspend fun viewOnceKinds(conv: ConversationEntity): Set<eu.threedns.meshup.data.ViewOnce.Kind> = viewOnceKinds(conv.bridgeKey?.let { net.bridge(it) }, conv)
