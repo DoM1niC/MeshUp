@@ -178,6 +178,24 @@ data class NetInfo(val id: String) : NavKey
 @Serializable
 data class NetAddMembers(val chatId: String) : NavKey
 
+// ---- Communitys (ui.communities, networks.NetCommunity)
+
+/** Seite einer Community ([id] = App-ID ihres Space): Bild, Name, Beschreibung, ihre Gruppen; für Admins die Verwaltung. */
+@Serializable
+data class Community(val id: String) : NavKey
+
+/** „Neue Community“: Netz, Name und Beschreibung (community_create). */
+@Serializable
+data object NewCommunity : NavKey
+
+/** „Gruppen hinzufügen“ in der Community [id]: neue Gruppe erstellen bzw. eine vorhandene hinzufügen. */
+@Serializable
+data class CommunityAddGroups(val id: String) : NavKey
+
+/** „Neue Gruppe“ in der Community [id]: Name und Mitglieder aus dem Netz (create_group mit parent). */
+@Serializable
+data class NewCommunityGroup(val id: String) : NavKey
+
 /** Unterseite der Einstellungen (siehe SettingsPages). */
 @Serializable
 data class SettingsPage(val page: String) : NavKey

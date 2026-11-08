@@ -25,6 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Chat
+import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.AlternateEmail
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Check
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Dialpad
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PersonRemove
+import androidx.compose.material.icons.filled.RemoveModerator
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.MailOutline
@@ -148,6 +150,13 @@ fun NetMemberRow(
                 actions = buildList {
                     add(MemberSheetAction(stringResource(R.string.net_member_message, name), Icons.AutoMirrored.Outlined.Chat) { onMessage() })
                     add(MemberSheetAction(stringResource(R.string.group_view_info), Icons.Outlined.Info) { onInfo() })
+                    // community.v1: Admins ernennen bzw. absetzen wie bei WhatsApp.
+                    if (NetMembers.PROMOTE in actions) {
+                        add(MemberSheetAction(stringResource(R.string.net_member_promote), Icons.Filled.AdminPanelSettings, enabled = !busy) { onAction(NetMembers.PROMOTE) })
+                    }
+                    if (NetMembers.DEMOTE in actions) {
+                        add(MemberSheetAction(stringResource(R.string.net_member_demote), Icons.Filled.RemoveModerator, enabled = !busy) { onAction(NetMembers.DEMOTE) })
+                    }
                     if (NetMembers.KICK in actions) {
                         add(MemberSheetAction(stringResource(R.string.net_member_kick), Icons.Filled.PersonRemove, enabled = !busy) { onAction(NetMembers.KICK) })
                     }

@@ -1,0 +1,150 @@
+package eu.threedns.meshup.ui.communities
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import eu.threedns.meshup.R
+import eu.threedns.meshup.networks.NetCommunity
+import eu.threedns.meshup.ui.components.SettingsGroup
+import eu.threedns.meshup.ui.components.rememberToday
+import eu.threedns.meshup.ui.components.settingsItemSurface
+import eu.threedns.meshup.ui.home.title
+import eu.threedns.meshup.ui.nav.Chat
+import eu.threedns.meshup.ui.nav.Community
+import eu.threedns.meshup.ui.nav.LocalNavigator
+import eu.threedns.meshup.ui.theme.MeshTheme
+
+/**
+ * Reiter „Communitys“ (Vorbild WhatsApp Web, im Gruppenstil der Einstellungen): je Community eine Gruppe – Kopf mit Bild (als
+ * abgerundetes Quadrat) und Name, „Ankündigungen“ mit der letzten Nachricht, bis zu drei beigetretene Gruppen und „Alle
+ * ansehen“ (die Seite der Community). Antippen einer Zeile öffnet den Chat. Ohne Communitys eine kurze Erklärung.
+ *
+ * Später kommen hier auch MeshUp-eigene Communitys dazu – die Übersicht hängt nur an [NetCommunity.Block], nicht am Netz.
+ */
+@Composable
+fun CommunitiesTab(vm: CommunitiesViewModel, canCreate: Boolean, onNew: () -> Unit) {
+    val nav = LocalNavigator.current
+    val blocks by vm.overview.collectAsStateWithLifecycle()
+    val paired by vm.anyPaired.collectAsStateWithLifecycle()
+    val today = rememberToday()
+    if (blocks.isEmpty()) {
+        EmptyCommunities(paired, canCreate, onNew)
+        return
+    }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
+        items(blocks, key = { it.space.id }) { block ->
+            CommunityBlock(block, today, onOpen = { nav.open(Community(block.space.id)) }, onChat = { nav.open(Chat(it)) })
+        }
+    }
+}
+
+@Composable
+private fun CommunityBlock(block: NetCommunity.Block, today: Long, onOpen: () -> Unit, onChat: (String) -> Unit) {
+    val space = block.space
+    val name = space.title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.community_title)
+    val count = block.groups.size + if (block.announcements != null) 1 else 0
+    SettingsGroup {
+        // Kopf: Bild, Name und „Community · 3 Gruppen“ – öffnet die Seite der Community.
+        Row(
+            settingsItemSurface()
+                .clickable(onClick = onOpen)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CommunityAvatar(space.avatarPath, 48.dp, name, space.id)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    stringResource(R.string.community_subtitle, pluralStringResource(R.plurals.community_groups_count, count, count)),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        block.announcements?.let { a ->
+            CommunityChatRow(
+                title = stringResource(R.string.community_announcements),
+                row = a,
+                today = today,
+                leading = { AnnouncementIcon() },
+                onClick = { onChat(a.conversation.id) },
+            )
+        }
+        block.preview.forEach { r ->
+            val title = r.title()
+            CommunityChatRow(title = title, row = r, today = today, leading = { CommunityGroupAvatar(r, title, r.conversation.id) }, onClick = { onChat(r.conversation.id) })
+        }
+        Row(
+            settingsItemSurface()
+                .clickable(onClick = onOpen)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Spacer(Modifier.width(8.dp))
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(22.dp))
+            Text(stringResource(R.string.community_view_all), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
+        }
+    }
+}
+
+/**
+ * Noch keine Communitys: kurze Erklärung; mit gekoppelter Bridge der Hinweis, dass ihre hier erscheinen, und – wenn ein Netz
+ * es kann – „Neue Community“.
+ */
+@Composable
+private fun EmptyCommunities(paired: Boolean, canCreate: Boolean, onNew: () -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Spacer(Modifier.height(48.dp))
+        Icon(Icons.Outlined.Groups, null, Modifier.size(72.dp), tint = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.height(16.dp))
+        Text(stringResource(R.string.community_empty_title), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(8.dp))
+        Text(stringResource(R.string.community_empty_text), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (paired) {
+            Spacer(Modifier.height(4.dp))
+            Text(stringResource(R.string.community_empty_networks), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (canCreate) {
+            Spacer(Modifier.height(20.dp))
+            Button(onClick = onNew, colors = ButtonDefaults.buttonColors(containerColor = MeshTheme.chat.fab, contentColor = MeshTheme.chat.onFab)) {
+                Text(stringResource(R.string.community_new))
+            }
+        }
+    }
+}

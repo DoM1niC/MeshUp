@@ -26,6 +26,7 @@ import androidx.compose.material.icons.outlined.IosShare
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -230,9 +231,25 @@ fun NetInfoScreen(id: String) {
     val shownList = remember(sorted, searchTexts, memberQuery, searching) {
         if (!searching) sorted else MemberSearch.filter(sorted, memberQuery) { searchTexts[it.memberKey].orEmpty() }
     }
-    // Beim Suchen das Suchfeld nach oben (vor ihm: Kopf, Einstellungen, „Teilnehmer“, ggf. „Mitglieder hinzufügen“).
+    // Communitys (community.v1): die Community der Gruppe und – für Admins – „nur Admins senden“ bzw. „… die Info ändern“.
+    val parentFlow = remember(conv?.parentId) { conv?.parentId?.let { repo.conversation(it) } ?: flowOf(null) }
+    val parent by parentFlow.collectAsStateWithLifecycle(null)
+    val community = parent?.takeIf { eu.threedns.meshup.networks.NetCommunity.isSpace(it) }
+    val groupSettings = group && conv.active && conv.netSelfAdmin && networks.supportsCommunities(bridge)
+    var settingBusy by remember { mutableStateOf(false) }
+    fun setGroupSetting(announce: Boolean? = null, locked: Boolean? = null) {
+        val c = conv ?: return
+        if (settingBusy) return
+        settingBusy = true
+        scope.launch {
+            networks.communities.setSettings(c, announce, locked)
+                .onFailure { snackbar.showSnackbar(Strings.get(R.string.community_setting_failed, it.message.orEmpty())) }
+            settingBusy = false
+        }
+    }
+    // Beim Suchen das Suchfeld nach oben (vor ihm: Kopf, Einstellungen, „Teilnehmer“, ggf. Community, Gruppeneinstellungen und „Mitglieder hinzufügen“).
     val listState = rememberLazyListState()
-    val searchIndex = 3 + if (options.invite && conv != null) 1 else 0
+    val searchIndex = 3 + (if (options.invite && conv != null) 1 else 0) + (if (community != null) 1 else 0) + (if (groupSettings) 1 else 0)
     LaunchedEffect(memberQuery) {
         if (memberQuery.isNotEmpty() && searching) listState.scrollToItem(searchIndex)
     }
@@ -328,6 +345,14 @@ fun NetInfoScreen(id: String) {
                     conv?.netKind?.takeIf { it == "channel" }?.let {
                         Text(stringResource(R.string.net_channel_read_only), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                    // Beschreibung der Gruppe laut Netz (NetChat.topic).
+                    conv?.netTopic?.takeIf { group }?.let { topic ->
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
+                            Text(stringResource(R.string.net_info_description), style = MaterialTheme.typography.titleSmall)
+                            Spacer(Modifier.height(4.dp))
+                            Text(topic, style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
                     // Info-Text im Netz („About“) samt Datum – bei Steam nur, solange der Kontakt online ist (das Spiel).
                     val aboutText = contactId?.let { eu.threedns.meshup.networks.NetPresenceRules.about(network, contact?.about, presence[it], settings) }
                     aboutText?.takeIf { !group }?.let { about ->
@@ -396,6 +421,37 @@ fun NetInfoScreen(id: String) {
                     }
                 }
             }
+            // Gehört die Gruppe zu einer Community: Zeile zu ihrer Seite.
+            community?.let { cm ->
+                item(key = "community") {
+                    SettingsGroup {
+                        SettingsRow(
+                            cm.title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.community_title),
+                            subtitle = stringResource(R.string.community_of_group),
+                            icon = Icons.Outlined.Groups,
+                            onClick = { nav.open(eu.threedns.meshup.ui.nav.Community(cm.id)) },
+                        )
+                    }
+                }
+            }
+            if (groupSettings) {
+                item(key = "group-settings") {
+                    SettingsGroup(title = stringResource(R.string.community_settings_section)) {
+                        SettingsSwitch(
+                            stringResource(R.string.community_setting_announce),
+                            stringResource(R.string.community_setting_announce_sub),
+                            conv.netAnnounce,
+                            enabled = !settingBusy,
+                        ) { setGroupSetting(announce = it) }
+                        SettingsSwitch(
+                            stringResource(R.string.community_setting_locked),
+                            stringResource(R.string.community_setting_locked_sub),
+                            conv.netLocked,
+                            enabled = !settingBusy,
+                        ) { setGroupSetting(locked = it) }
+                    }
+                }
+            }
             if (netBlock.options.action) {
                 item(key = "block") {
                     SettingsGroup {
@@ -433,14 +489,17 @@ fun NetInfoScreen(id: String) {
                         admin = m.admin,
                         mine = mine,
                         busy = m.memberKey in running || opening == m.memberKey,
-                        actions = NetMembers.actionsFor(options, mine, banned = false),
+                        actions = NetMembers.actionsFor(options, mine, banned = false, admin = m.admin),
                         // Erst nach kurzem Hinsehen: Wer schnell durch eine große Gruppe wischt, holt nicht alle Bilder.
                         modifier = Modifier.onVisibilityChanged(minDurationMs = MEMBER_SEEN_MS, viewportBounds = viewport) { visible ->
                             shownMembers.update { if (visible) it + m.memberKey else it - m.memberKey }
                         },
                         onInfo = { nav.open(NetInfo(m.memberKey)) },
                         onMessage = { openChatWith(m.memberKey, name) },
-                        onAction = { action -> confirm = NetMemberConfirm(action, m.memberKey, name) },
+                        // Zum Admin machen bzw. absetzen ohne Rückfrage (wie bei WhatsApp), Entfernen und Bannen mit.
+                        onAction = { action ->
+                            if (action == NetMembers.PROMOTE || action == NetMembers.DEMOTE) runAction(action, m.memberKey, name) else confirm = NetMemberConfirm(action, m.memberKey, name)
+                        },
                     )
                 }
                 // Nur ein Teil der Liste ist da (große Matrix-Räume): wie viele fehlen – nicht während einer Suche.

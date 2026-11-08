@@ -68,6 +68,8 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.material.icons.outlined.GroupAdd
+import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.ui.graphics.graphicsLayer
@@ -107,6 +109,8 @@ internal object HomeRequests {
 private enum class Tab(@StringRes val label: Int, val icon: ImageVector, val selectedIcon: ImageVector) {
     CHATS(R.string.home_tab_chats, Icons.AutoMirrored.Outlined.Chat, Icons.AutoMirrored.Filled.Chat),
     UPDATES(R.string.story_tab, Icons.Outlined.DonutLarge, Icons.Filled.DonutLarge),
+    // Communitys (ui.communities): zuerst die der Netze über die Bridge, später auch eigene von MeshUp.
+    COMMUNITIES(R.string.home_tab_communities, Icons.Outlined.Groups, Icons.Filled.Groups),
     CALLS(R.string.home_tab_calls, Icons.Outlined.Call, Icons.Filled.Call),
     NEARBY(R.string.home_tab_nearby, Icons.Outlined.Hub, Icons.Filled.Hub),
 }
@@ -123,6 +127,7 @@ fun HomeScreen() {
     val unread by vm.unreadChats.collectAsStateWithLifecycle()
     val storiesVm: StoriesViewModel = viewModel { StoriesViewModel(container) }
     val storySections by storiesVm.sections.collectAsStateWithLifecycle()
+    val communitiesVm: eu.threedns.meshup.ui.communities.CommunitiesViewModel = viewModel { eu.threedns.meshup.ui.communities.CommunitiesViewModel(container) }
     val liveLocations by vm.liveLocations.collectAsStateWithLifecycle()
     // Das eigene Profilbild steht im Status, im Menü und in Chats: gleich in den Speicher, dann ist es dort sofort da.
     val ownAvatar by remember { container.settings.profile.map { it.avatarPath }.distinctUntilChanged() }
@@ -276,7 +281,7 @@ fun HomeScreen() {
                     val badge = when (t) {
                         Tab.CHATS -> unread.takeIf { it > 0 }
                         Tab.NEARBY -> peers.size.takeIf { it > 0 }
-                        Tab.UPDATES, Tab.CALLS -> null
+                        Tab.UPDATES, Tab.CALLS, Tab.COMMUNITIES -> null
                     }
                     // Neue Status: nur ein Punkt, wie bei WhatsApp – stummgeschaltete zählen nicht.
                     val dot = t == Tab.UPDATES && storySections.hasNew
@@ -321,11 +326,20 @@ fun HomeScreen() {
                     onNewBroadcast = { fabMenu = false; nav.open(eu.threedns.meshup.ui.nav.NewBroadcast()) },
                     onAddContact = { fabMenu = false; nav.open(AddContact(scan = true)) },
                 )
+            } else if (selection.isEmpty() && tab == Tab.COMMUNITIES) {
+                // „Neue Community“: nur mit einem Netz, das es kann (community.v1) – sonst gedämpft mit Hinweis.
+                val targets by communitiesVm.targets.collectAsStateWithLifecycle()
+                val locked = stringResource(R.string.community_new_locked)
+                FloatingActionButton(
+                    onClick = { if (targets.isNotEmpty()) nav.open(eu.threedns.meshup.ui.nav.NewCommunity) else scope.launch { snackbar.showSnackbar(locked) } },
+                    containerColor = if (targets.isNotEmpty()) colors.fab else MaterialTheme.colorScheme.surfaceContainerHighest,
+                    contentColor = if (targets.isNotEmpty()) colors.onFab else MaterialTheme.colorScheme.onSurfaceVariant,
+                ) { Icon(Icons.Outlined.GroupAdd, stringResource(R.string.community_new)) }
             } else if (selection.isEmpty() && callSelection.isEmpty()) {
                 FloatingActionButton(
                     onClick = {
                         when (tab) {
-                            Tab.CHATS, Tab.UPDATES -> nav.open(NewChat())
+                            Tab.CHATS, Tab.UPDATES, Tab.COMMUNITIES -> nav.open(NewChat())
                             Tab.NEARBY -> nav.open(AddContact(scan = true))
                             Tab.CALLS -> nav.open(NewChat(forCall = true))
                         }
@@ -335,13 +349,13 @@ fun HomeScreen() {
                 ) {
                     Icon(
                         when (tab) {
-                            Tab.CHATS, Tab.UPDATES -> Icons.Outlined.AddComment
+                            Tab.CHATS, Tab.UPDATES, Tab.COMMUNITIES -> Icons.Outlined.AddComment
                             Tab.NEARBY -> Icons.Outlined.PersonAddAlt
                             Tab.CALLS -> Icons.Filled.AddIcCall
                         },
                         contentDescription = stringResource(
                             when (tab) {
-                                Tab.CHATS, Tab.UPDATES -> R.string.home_new_chat
+                                Tab.CHATS, Tab.UPDATES, Tab.COMMUNITIES -> R.string.home_new_chat
                                 Tab.NEARBY -> R.string.home_add_contact
                                 Tab.CALLS -> R.string.home_new_call
                             },
@@ -370,6 +384,14 @@ fun HomeScreen() {
                             onArchive = ::archive,
                         )
                         Tab.UPDATES -> UpdatesTab(vm = storiesVm, onAdd = { storySheet = true })
+                        Tab.COMMUNITIES -> {
+                            val targets by communitiesVm.targets.collectAsStateWithLifecycle()
+                            eu.threedns.meshup.ui.communities.CommunitiesTab(
+                                vm = communitiesVm,
+                                canCreate = targets.isNotEmpty(),
+                                onNew = { nav.open(eu.threedns.meshup.ui.nav.NewCommunity) },
+                            )
+                        }
                         Tab.NEARBY -> NearbyTab(vm = vm, onMessage = { scope.launch { snackbar.showSnackbar(it) } }, onRelayInfo = { relaySheet = true })
                         Tab.CALLS -> CallsTab(
                             vm = vm,

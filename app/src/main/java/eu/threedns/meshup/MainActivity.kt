@@ -477,6 +477,11 @@ private fun AppRoot(
                     entry<eu.threedns.meshup.ui.nav.NetLogin> { eu.threedns.meshup.ui.networks.NetLoginScreen(it.bridgeKey, it.network, it.flow, it.override) }
                     entry<eu.threedns.meshup.ui.nav.NetInfo> { eu.threedns.meshup.ui.chatlock.ChatLockGate(it.id) { eu.threedns.meshup.ui.networks.NetInfoScreen(it.id) } }
                     entry<eu.threedns.meshup.ui.nav.NetAddMembers> { eu.threedns.meshup.ui.chatlock.ChatLockGate(it.chatId) { eu.threedns.meshup.ui.networks.NetAddMembersScreen(it.chatId) } }
+                    // Communitys (ui.communities): Seite, neue Community, Gruppen hinzufügen bzw. neu erstellen.
+                    entry<eu.threedns.meshup.ui.nav.Community> { eu.threedns.meshup.ui.communities.CommunityScreen(it.id) }
+                    entry<eu.threedns.meshup.ui.nav.NewCommunity> { eu.threedns.meshup.ui.communities.NewCommunityScreen() }
+                    entry<eu.threedns.meshup.ui.nav.CommunityAddGroups> { eu.threedns.meshup.ui.communities.CommunityAddGroupsScreen(it.id) }
+                    entry<eu.threedns.meshup.ui.nav.NewCommunityGroup> { eu.threedns.meshup.ui.communities.NewCommunityGroupScreen(it.id) }
                     entry<eu.threedns.meshup.ui.nav.LinkAccount> { eu.threedns.meshup.ui.onboarding.LinkAccountScreen(it.start) }
                     entry<eu.threedns.meshup.ui.nav.AccountTransfer> { eu.threedns.meshup.ui.settings.AccountTransferScreen(it.restoreOnly) }
                     entry<eu.threedns.meshup.ui.nav.Backup> { eu.threedns.meshup.ui.settings.BackupScreen(it.restoreOnly) }

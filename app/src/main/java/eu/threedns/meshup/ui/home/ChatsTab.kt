@@ -655,6 +655,10 @@ internal fun ChatRow(
     }
 }
 
+/** Vorschau der letzten Nachricht wie in der Chatliste – auch für den Reiter „Communitys“ (ui.communities). */
+@Composable
+internal fun ChatListPreview(row: ChatListRow, voiceHeard: Boolean = false) = Preview(row, voiceHeard)
+
 @Composable
 private fun Preview(row: ChatListRow, voiceHeard: Boolean) {
     val variant = MaterialTheme.colorScheme.onSurfaceVariant

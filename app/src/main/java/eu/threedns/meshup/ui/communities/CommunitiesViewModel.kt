@@ -1,0 +1,38 @@
+package eu.threedns.meshup.ui.communities
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import eu.threedns.meshup.AppContainer
+import eu.threedns.meshup.networks.NetCommunities
+import eu.threedns.meshup.networks.NetCommunity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.stateIn
+
+/**
+ * Stand des Reiters „Communitys“ (networks.NetCommunity): die Übersicht aus den Communitys gekoppelter Bridges und ihren Gruppen
+ * in der geteilten Chatliste, dazu die Netze, in denen sich eine neue Community anlegen lässt.
+ */
+class CommunitiesViewModel(c: AppContainer) : ViewModel() {
+    private fun <T> stateOf(flow: Flow<T>, initial: T): StateFlow<T> = flow.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), initial)
+
+    val overview: StateFlow<List<NetCommunity.Block>> = stateOf(
+        combine(c.db.net().observeSpaces(), c.repository.sharedChatList) { spaces, rows -> NetCommunity.overview(spaces, rows) }.flowOn(Dispatchers.Default),
+        emptyList(),
+    )
+
+    /** Netze mit community.v1 und verbundenem Login – nur dann ist „Neue Community“ aktiv. */
+    val targets: StateFlow<List<NetCommunities.Target>> = stateOf(
+        combine(c.db.net().observeBridges(), c.db.net().observeLogins(), c.networks.networkNames) { b, l, names -> c.networks.communities.targets(b, l, names) },
+        emptyList(),
+    )
+
+    /** Ist überhaupt eine Bridge gekoppelt? (Erst dann erwähnt der leere Zustand Netze.) */
+    val anyPaired: StateFlow<Boolean> = stateOf(c.db.net().observeAnyPaired(), false)
+
+    val networkNames = c.networks.networkNames
+}
