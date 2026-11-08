@@ -1,5 +1,6 @@
 package eu.threedns.meshup.ui.chat
 
+import eu.threedns.meshup.data.ViewOnce
 import eu.threedns.meshup.ui.components.rememberWindowShape
 import eu.threedns.meshup.ui.components.safeTop
 import eu.threedns.meshup.ui.components.safeBottom
@@ -158,6 +159,8 @@ fun MediaSendDialog(
     onSend: (items: List<PendingMedia>, quality: MediaQuality, viewOnce: Boolean) -> Unit,
     /** „Einmal ansehen“ anbieten (nicht beim Teilen an mehrere Chats). */
     allowViewOnce: Boolean = true,
+    /** Für welche Arten (Foto, Video) – in Netz-Chats nur, was Bridge und Netz annehmen (networks.NetViewOnce.sendKinds). */
+    viewOnceKinds: Set<ViewOnce.Kind> = ViewOnce.Kind.entries.toSet(),
     onQualityChange: (MediaQuality) -> Unit = {},
     initialViewOnce: Boolean = false,
     onViewOnceChange: (Boolean) -> Unit = {},
@@ -172,7 +175,9 @@ fun MediaSendDialog(
     var viewOnceChosen by remember { mutableStateOf(initialViewOnce) }
     val currentOnQualityChange by rememberUpdatedState(onQualityChange)
     LaunchedEffect(Unit) { snapshotFlow { quality }.collect { currentOnQualityChange(it) } }
-    val viewOnce = viewOnceChosen && items.size == 1 && allowViewOnce
+    // „Einmal ansehen“ nur für ein einzelnes Foto oder Video (wie bei WhatsApp) – und nur, wo der Chat diese Art annimmt.
+    val viewOnceOffered = items.size == 1 && allowViewOnce && (if (items[0].video) ViewOnce.Kind.VIDEO else ViewOnce.Kind.PHOTO) in viewOnceKinds
+    val viewOnce = viewOnceChosen && viewOnceOffered
     val pager = rememberPagerState { items.size }
     val scope = rememberCoroutineScope()
     val page = pager.currentPage.coerceIn(0, (items.size - 1).coerceAtLeast(0))
@@ -428,8 +433,8 @@ fun MediaSendDialog(
                                 }
                             }
                         }
-                        // „Einmal ansehen“ nur für ein einzelnes Foto oder Video (wie bei WhatsApp).
-                        if (items.size == 1 && allowViewOnce) {
+                        // „Einmal ansehen“ nur für ein einzelnes Foto oder Video (wie bei WhatsApp), siehe viewOnceOffered.
+                        if (viewOnceOffered) {
                             val description = stringResource(if (viewOnce) R.string.vo_toggle_on else R.string.vo_toggle_off)
                             IconButton(
                                 onClick = {

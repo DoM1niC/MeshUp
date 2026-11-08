@@ -1991,8 +1991,10 @@ class ChatRepository(
         val inThread = threadLink(conv, thread, replyTo)
         val reply = inThread?.replyTo ?: replyWithoutThread(conv, thread, replyTo)
         // Netz-Chat: über die Bridge. Text direkt; Fotos, Sprachnachrichten, Standort, Umfragen und Karten wie hier
-        // vorbereitet, dann als NetSend (deliver). Live-Standort, Umfragen mit Laufzeit und „einmal ansehen“ nimmt das Netz
-        // nicht an; Kontakte und Termine nur, wenn die Bridge sie kann (rich.v1).
+        // vorbereitet, dann als NetSend (deliver). Live-Standort, Umfragen mit Laufzeit und Funksprüche nimmt das Netz nicht
+        // an; Kontakte und Termine nur, wenn die Bridge sie kann (rich.v1). „Einmal ansehen“ (Foto, Sprachnachricht) geht wie
+        // an MeshUp-Kontakte – ob Bridge und Netz es können (viewoncesend.v1), prüft Networks.sendMessage und lässt die
+        // Nachricht sonst mit Hinweis fehlschlagen.
         if (conv.type == ConversationType.NETWORK) {
             if (kind == MessageKind.TEXT && attachment == null) {
                 return networks?.sendText(
@@ -2004,7 +2006,7 @@ class ChatRepository(
                 kind == MessageKind.LOCATION && (extras.location?.liveUntil ?: 0L) == 0L ||
                 kind == MessageKind.POLL && extras.poll != null && extras.poll.endsAt == null ||
                 (kind == MessageKind.CONTACT || kind == MessageKind.EVENT) && attachment != null && networks?.canSendCards(conv) == true
-            if (!supported || extras.viewOnce || extras.radio) return null
+            if (!supported || extras.radio) return null
         }
         // Broadcast-Liste: nur, wenn jemand sie bekommt – Umfragen und Live-Standorte gibt es dort nicht.
         val broadcast = conv.type == ConversationType.BROADCAST

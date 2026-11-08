@@ -61,6 +61,8 @@
     <string name="vo_preview_video">Video zum einmaligen Ansehen</string>
     <string name="vo_preview_voice">Sprachnachricht zum einmaligen Anhören</string>
     <string name="vo_desktop_phone_only">„Einmal ansehen“-Medien lassen sich nur auf dem Handy öffnen.</string>
+    <!-- Netz-Chats (Bridge-Link 1.24, viewoncesend.v1): %1$s = Name des Netzes. -->
+    <string name="vo_net_unsupported">%1$s nimmt „Einmal ansehen“ in diesem Chat nicht an</string>
     <!-- Nur für ältere Versionen, die „Einmal ansehen“ nicht kennen (steht dort als Text). -->
     <string name="vo_fallback_photo">📷 Foto zum einmaligen Ansehen – zum Öffnen MeshUp aktualisieren.</string>
     <string name="vo_fallback_video">🎬 Video zum einmaligen Ansehen – zum Öffnen MeshUp aktualisieren.</string>

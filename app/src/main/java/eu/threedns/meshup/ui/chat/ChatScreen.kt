@@ -520,6 +520,9 @@ fun ChatScreen(
     // Netz-Chat: Kann die Bridge Kontakte und Termine senden (Bridge-Link 1.3, rich.v1, und das Netz laut Fähigkeiten)?
     // Name des Netzes für die Blasen.
     val netCards by vm.netCards.collectAsStateWithLifecycle()
+    // „Einmal ansehen“ in Netz-Chats (viewoncesend.v1): nur die Arten, die Bridge und Netz annehmen; MeshUp-Chats alle.
+    val netViewOnce by vm.netViewOnce.collectAsStateWithLifecycle()
+    val viewOnceKinds = if (isNetwork) netViewOnce else eu.threedns.meshup.data.ViewOnce.Kind.entries.toSet()
     // Irgendein Anhang laut Fähigkeiten des Netzes – sonst keine Büroklammer.
     val netAttach = netCaps.anyFile || netCaps.location || netCaps.poll || netCards
     // Antworten (Wischen, Leiste): im Netz-Chat nur, wenn das Netz Antworten kennt.
@@ -1965,7 +1968,7 @@ fun ChatScreen(
                         editing = editing != null,
                         focusRequester = inputFocus,
                         voiceViewOnce = voiceViewOnce,
-                        onVoiceViewOnce = if (isNetwork) null else { v: Boolean -> voiceViewOnce = v },
+                        onVoiceViewOnce = if (eu.threedns.meshup.data.ViewOnce.Kind.VOICE !in viewOnceKinds) null else { v: Boolean -> voiceViewOnce = v },
                         onSchedule = { scheduleDraft = Triple(finishText(), replyTo?.message?.id, input.mentions) },
                         // Bild bzw. GIF von der Tastatur: gleich senden (GIFs unverändert, siehe ChatViewModel.sendMedia).
                         onKeyboardMedia = if (isNetwork && !netCaps.visualMedia) null else { uri ->
@@ -1973,7 +1976,8 @@ fun ChatScreen(
                             replyTo = null
                         },
                         // Netz-Chats: Anhänge, Kamera und Sprachnachrichten, soweit das Netz sie laut Fähigkeiten annimmt
-                        // (ohne „einmal ansehen“, siehe voiceViewOnce); ein Netz nur für Text (etwa Snapchat) zeigt nur Senden.
+                        // („einmal anhören“ nur mit viewoncesend.v1 und „voice“ in viewOnceKinds, siehe voiceViewOnce); ein
+                        // Netz nur für Text (etwa Snapchat) zeigt nur Senden.
                         textOnly = false,
                         allowAttach = !isNetwork || netAttach,
                         allowCamera = !isNetwork || netCaps.visualMedia,
@@ -2170,8 +2174,9 @@ fun ChatScreen(
             initialViewOnce = sendDialogs.viewOnce.value,
             onViewOnceChange = { sendDialogs.viewOnce.value = it },
             source = vm,
-            // Netz-Chats: „einmal ansehen“ nimmt die Bridge nicht an.
-            allowViewOnce = !isNetwork,
+            // Netz-Chats: „einmal ansehen“ nur, wo Bridge und Netz es annehmen (viewoncesend.v1), und nur für diese Arten.
+            allowViewOnce = viewOnceKinds.isNotEmpty(),
+            viewOnceKinds = viewOnceKinds,
             // Erwähnungen in der Bildunterschrift wie im Eingabefeld – nur in Gruppen und Netz-Gruppen, in denen man schreibt.
             mentionPeople = mentionPeople.takeIf { canMention },
             onItemsChange = { pendingMedia = it },

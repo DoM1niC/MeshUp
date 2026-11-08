@@ -959,9 +959,9 @@ class Networks(
     ) {
         val now = System.currentTimeMillis()
         val viewOnce = once != null
-        // Echo einer eigenen Sendung (von hier oder einem anderen eigenen Gerät): Ereignis-ID übernehmen, „gesendet“.
+        // Echo einer eigenen Sendung (von hier oder einem anderen eigenen Gerät): Ereignis-ID übernehmen, „gesendet“ (ownEcho).
         if (ev.fromMe && ev.txn != null) {
-            net.byTxn(ev.txn)?.let { mine ->
+            ownEcho(ev, net.byTxn(ev.txn))?.let { mine ->
                 rekey(mine.id, ev.eventId)
                 net.advance(ev.eventId, MessageStatus.SENT)
                 return
@@ -1456,7 +1456,9 @@ class Networks(
             receipts.insertAll(listOf(ReceiptEntity(m.id, reader, envelopeId = null)))
             receipts.markOpened(m.id, reader, at)
         }
-        if (m.viewOnce && conv.peerKey != null) messages.markViewed(m.id, at)
+        // Eigene Einmal-Ansicht (viewoncesend.v1) im Einzelchat geöffnet: „Geöffnet“ – und wie bei MeshUp-Kontakten ist das
+        // Medium dann auch hier weg (in Gruppen erst nach ViewOnce.KEEP_OWN_MS, wer alles öffnet, weiß nur das Netz).
+        if (m.viewOnce && conv.peerKey != null && messages.markViewed(m.id, at) > 0) repo.purgeViewOnce(m.id)
     }
 
     /**
@@ -1622,7 +1624,9 @@ class Networks(
                     confirm(listOf(id), readers.distinct(), NetReceipts.timeOf(a.at, System.currentTimeMillis()), delivered = true)
                 }
             } else {
-                net.fail(m.id, errorText(a.error))
+                // Einmal-Ansicht, die das Netz bzw. der Chat nicht annimmt (viewoncesend.v1): sagen, woran es lag.
+                val reason = if (m.viewOnce && a.error?.code == UNSUPPORTED) viewOnceUnsupportedText(conversations.get(m.conversationId)?.network) else errorText(a.error)
+                net.fail(m.id, reason)
                 Log.w(TAG, "Sendung ${m.id.take(8)} von der Bridge ${b.key.take(8)} abgelehnt: ${a.error?.code}")
             }
         }
@@ -1797,11 +1801,30 @@ class Networks(
         val existing = messages.get(id)
         val txn = existing?.netTxn ?: id
         net.prepareSend(id, txn)
-        // Netz-Chats haben keine Gruppen-ID und kein „einmal ansehen“ (die Bridge lehnt es ab); Erwähnungen mit den IDs der Bridge.
-        val ok = sendNet(bridge, chat, txn, payload.copy(groupId = null, id = txn, mentions = toNet(conv, payload.mentions)))
+        // Einmal-Ansicht (Bridge-Link 1.24, viewoncesend.v1): nur, wo Bridge und Netz sie können (NetViewOnce.sendKinds) – sonst
+        // gleich fehlgeschlagen mit Hinweis, wie wenn die Bridge `unsupported` antwortet; nie stattdessen dauerhaft sichtbar.
+        if (!NetViewOnce.allowed(payload, viewOnceKinds(conv))) {
+            net.fail(id, viewOnceUnsupportedText(conv.network))
+            return false
+        }
+        // Netz-Chats haben keine Gruppen-ID; Erwähnungen mit den IDs der Bridge. Einmal-Ansichten ohne Text (NetViewOnce.forNet).
+        val ok = sendNet(bridge, chat, txn, NetViewOnce.forNet(payload.copy(groupId = null, id = txn, mentions = toNet(conv, payload.mentions))))
         if (!ok) messages.setStatus(id, MessageStatus.FAILED)
         return ok
     }
+
+    /**
+     * Was sich im Netz-Chat [conv] als Einmal-Ansicht senden lässt (Bridge-Link 1.24, [NetViewOnce.sendKinds]: viewoncesend.v1
+     * der Bridge [b], caps.viewOnceSend/viewOnceKinds des Netzes); leer = nichts, auch für MeshUp-Chats.
+     */
+    fun viewOnceKinds(b: BridgeEntity?, conv: ConversationEntity): Set<eu.threedns.meshup.data.ViewOnce.Kind> =
+        if (b == null || conv.type != ConversationType.NETWORK) emptySet() else NetViewOnce.sendKinds(featuresOf(b), networkCaps(b, conv.network), conv.netKind)
+
+    /** [viewOnceKinds] mit der gespeicherten Bridge des Chats. */
+    suspend fun viewOnceKinds(conv: ConversationEntity): Set<eu.threedns.meshup.data.ViewOnce.Kind> = viewOnceKinds(conv.bridgeKey?.let { net.bridge(it) }, conv)
+
+    /** „WhatsApp nimmt „Einmal ansehen“ hier nicht an“ – an der fehlgeschlagenen Nachricht. */
+    fun viewOnceUnsupportedText(network: String?): String = Strings.get(R.string.vo_net_unsupported, displayName(network))
 
     /** Eigene Stimme (schon gespeichert, siehe ChatRepository.vote) an die Bridge; [at] wie gespeichert. */
     suspend fun vote(conv: ConversationEntity, m: MessageEntity, choices: List<Int>, at: Long): Boolean {
@@ -3143,5 +3166,14 @@ class Networks(
         /** Taugt die Album-Angabe einer Netz-Nachricht (Foto bzw. Video mit gültiger ID und Position)? */
         internal fun albumOk(album: eu.threedns.meshup.mesh.protocol.AlbumInfo?): Boolean =
             album != null && ALBUM_ID.matches(album.id) && album.index in 0 until MAX_ALBUM
+
+        /**
+         * Echo der Bridge zu einer eigenen Sendung: [mine] = die Nachricht mit der Kennung des Ereignisses (net.byTxn). Sie
+         * bekommt die Ereignis-ID (rekey), statt dass eine zweite entsteht – so bleibt auch eine eigene Einmal-Ansicht
+         * (viewoncesend.v1) die eine gesendete, die man selbst nicht öffnen kann, gleich ob das Echo das Medium trägt. null =
+         * kein Echo hiervon (fremde Nachricht bzw. eigene von einem anderen Gerät oder vom Handy im Netz – die kommt neu dazu).
+         */
+        internal fun ownEcho(ev: Payload.NetEvent, mine: MessageEntity?): MessageEntity? =
+            mine?.takeIf { ev.fromMe && ev.txn != null && it.netTxn == ev.txn && it.outgoing }
     }
 }

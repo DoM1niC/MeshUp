@@ -550,6 +550,15 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String, val
         bridges.firstOrNull { it.key == chat.bridgeKey }?.let { c.networks.cardsAllowed(it, chat) } == true
     }.state(false)
 
+    /**
+     * Was sich in diesem Netz-Chat als „Einmal ansehen“ senden lässt (Bridge-Link 1.24, viewoncesend.v1 und caps.viewOnceSend
+     * des Netzes, networks.NetViewOnce.sendKinds); leer = nichts – auch in MeshUp-Chats, dort geht ohnehin alles.
+     */
+    val netViewOnce: StateFlow<Set<eu.threedns.meshup.data.ViewOnce.Kind>> = combine(conversation, c.db.net().observeBridges()) { conv, bridges ->
+        val chat = conv?.takeIf { it.type == ConversationType.NETWORK } ?: return@combine emptySet()
+        c.networks.viewOnceKinds(bridges.firstOrNull { it.key == chat.bridgeKey }, chat)
+    }.state(emptySet())
+
     /** Probleme mit Medien laut Gateway (Datei-ID → Hinweis), etwa „nicht mehr auf dem Server“. */
     val mediaProblems: StateFlow<Map<String, eu.threedns.meshup.networks.Networks.MediaProblem>> = c.networks.mediaProblems
 
