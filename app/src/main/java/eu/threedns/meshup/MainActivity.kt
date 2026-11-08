@@ -430,6 +430,7 @@ private fun AppRoot(
                     entry<ContactInfo> { eu.threedns.meshup.ui.chatlock.ChatLockGate(it.key) { ContactInfoScreen(it.key) } }
                     entry<GroupInfo> { eu.threedns.meshup.ui.chatlock.ChatLockGate(it.groupId) { GroupInfoScreen(it.groupId) } }
                     entry<eu.threedns.meshup.ui.nav.ArchivedChats> { eu.threedns.meshup.ui.home.ArchivedChatsScreen() }
+                    entry<eu.threedns.meshup.ui.nav.ChatListEdit> { eu.threedns.meshup.ui.home.ChatListEditScreen(it.listId, it.preselect) }
                     entry<eu.threedns.meshup.ui.nav.LockedChats> { eu.threedns.meshup.ui.chatlock.ChatLockGate(null) { eu.threedns.meshup.ui.chatlock.LockedChatsScreen() } }
                     entry<eu.threedns.meshup.ui.nav.ChatWallpaper> { eu.threedns.meshup.ui.chatlock.ChatLockGate(it.conversationId) { eu.threedns.meshup.ui.chat.ChatWallpaperScreen(it.conversationId, it.title) } }
                     entry<NewChat> { NewChatScreen(it.forCall) }

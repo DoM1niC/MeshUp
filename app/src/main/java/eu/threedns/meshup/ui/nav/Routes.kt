@@ -68,6 +68,13 @@ data object LockedChats : NavKey
 @Serializable
 data object ArchivedChats : NavKey
 
+/**
+ * „Neue Liste erstellen“ bzw. mit [listId] „Liste bearbeiten“ (ui.home.ChatListEditScreen) – eigene Listen der Chatliste;
+ * [preselect] = Chats, die eine neue Liste gleich enthält (aus „Zu Liste hinzufügen“ der Auswahl).
+ */
+@Serializable
+data class ChatListEdit(val listId: String? = null, val preselect: List<String> = emptyList()) : NavKey
+
 /** „Hintergrund“ eines Chats (ui.chat.ChatWallpaperScreen) – eigener Hintergrund nur für [conversationId]. */
 @Serializable
 data class ChatWallpaper(val conversationId: String, val title: String) : NavKey

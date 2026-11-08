@@ -116,11 +116,16 @@ private class ChatFilterPrefs(context: android.content.Context) {
     val filter: ChatFilter get() = ChatFilter.entries.firstOrNull { it.name == prefs.getString(FILTER, null) } ?: ChatFilter.ALL
     val network: String? get() = prefs.getString(NETWORK, null)
 
-    fun save(filter: ChatFilter, network: String?) = prefs.edit().putString(FILTER, filter.name).putString(NETWORK, network).apply()
+    /** Gewählte eigene Liste (data.ChatLists) – gilt statt des Filters, solange es sie gibt. */
+    val list: String? get() = prefs.getString(LIST, null)
+
+    fun save(filter: ChatFilter, network: String?, list: String? = null) =
+        prefs.edit().putString(FILTER, filter.name).putString(NETWORK, network).putString(LIST, list).apply()
 
     private companion object {
         const val FILTER = "filter"
         const val NETWORK = "network"
+        const val LIST = "list"
     }
 }
 
@@ -145,15 +150,23 @@ fun ChatsTab(
     var filter by rememberSaveable { mutableStateOf(ChatFilter.ALL) }
     // Netze über eine Bridge: Filter je Netz (nur wenn eine Bridge gekoppelt ist und es Netz-Chats gibt).
     var netFilter by rememberSaveable { mutableStateOf<String?>(null) }
+    // Eigene Listen (data.ChatLists): ein Chip je Liste nach „Gruppen“; die gewählte gilt statt des Filters.
+    var listFilter by rememberSaveable { mutableStateOf<String?>(null) }
     // Gemerkter Filter: einmal im Hintergrund gelesen; bis dahin bleibt die Liste leer (sie lädt beim Start ohnehin noch).
     var filterLoaded by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         if (filterLoaded) return@LaunchedEffect
-        val (f, n) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { filterPrefs.filter to filterPrefs.network }
+        val (f, n, l) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Triple(filterPrefs.filter, filterPrefs.network, filterPrefs.list) }
         filter = f
         netFilter = n
+        listFilter = l
         filterLoaded = true
     }
+    val listsSource = eu.threedns.meshup.ui.nav.LocalContainer.current.chatLists
+    val chatLists by remember(listsSource) { listsSource.lists }.collectAsStateWithLifecycle(null)
+    // Gemerkte Liste gilt nur, solange es sie gibt – gelöscht (auch anderswo) fällt die Auswahl auf „Alle“ zurück.
+    val activeList = listFilter?.takeIf { id -> chatLists?.any { it.id == id } == true }
+    var deleteList by remember { mutableStateOf<eu.threedns.meshup.data.db.ChatListEntity?>(null) }
     // Heutiger Tag: Um Mitternacht wird aus der Uhrzeit „Gestern“.
     val today = eu.threedns.meshup.ui.components.rememberToday()
     val chatNetworks by vm.chatNetworks.collectAsStateWithLifecycle()
@@ -162,12 +175,28 @@ fun ChatsTab(
     val netPresence by vm.netPresence.collectAsStateWithLifecycle()
     // Gemerkter Netz-Filter gilt erst, wenn das Netz (wieder) Chats hat – die Liste ist beim Start kurz leer, deshalb nicht
     // vergessen, nur nicht anwenden.
-    val activeNet = netFilter?.takeIf { it in chatNetworks }
+    val activeNet = netFilter?.takeIf { it in chatNetworks }.takeIf { activeList == null }
     fun choose(f: ChatFilter, network: String?) {
         filter = f
         netFilter = network
+        listFilter = null
         filterLoaded = true
         filterPrefs.save(f, network)
+    }
+    /** Liste wählen (ein zweites Antippen nimmt sie zurück); darunter gilt dann „Alle“. */
+    fun chooseList(id: String?) {
+        filter = ChatFilter.ALL
+        netFilter = null
+        listFilter = id
+        filterLoaded = true
+        filterPrefs.save(ChatFilter.ALL, null, id)
+    }
+    // Eben erstellte Liste (ChatListEditScreen) gleich wählen.
+    val requested by ChatListRequests.select.collectAsStateWithLifecycle()
+    LaunchedEffect(requested) {
+        val id = requested ?: return@LaunchedEffect
+        ChatListRequests.select.value = null
+        chooseList(id)
     }
     val hits by vm.messageHits.collectAsStateWithLifecycle()
     LaunchedEffect(query) { vm.messageQuery.value = query }
@@ -199,15 +228,16 @@ fun ChatsTab(
     LaunchedEffect(imeVisible) { if (!imeVisible && searchFocused && query.isEmpty()) focusManager.clearFocus() }
 
     // Nur neu filtern, wenn sich Liste, Filter oder Suche ändern – nicht bei jeder Neuzusammensetzung (etwa „schreibt …“).
-    val visible = remember(chats, filter, activeNet, query, filterLoaded) {
+    val visible = remember(chats, filter, activeNet, activeList, chatLists == null, query, filterLoaded) {
         val q = query.trim()
-        if (!filterLoaded) {
+        // Gemerkte Liste, aber die Listen sind noch nicht geladen: kurz nichts statt aller Chats.
+        if (!filterLoaded || (listFilter != null && chatLists == null)) {
             emptyList()
         } else {
             chats.filter { row ->
                 if (row.conversation.locked) return@filter false
                 if (row.conversation.archived && q.isEmpty()) return@filter false
-                val matchesFilter = activeNet?.let { n -> row.conversation.type == ConversationType.NETWORK && row.conversation.network == n } ?: when (filter) {
+                val matchesFilter = if (activeList != null) activeList in row.lists() else activeNet?.let { n -> row.conversation.type == ConversationType.NETWORK && row.conversation.network == n } ?: when (filter) {
                     ChatFilter.ALL -> true
                     ChatFilter.UNREAD -> row.conversation.unreadCount > 0
                     ChatFilter.FAVORITES -> row.conversation.favorite
@@ -229,7 +259,7 @@ fun ChatsTab(
                 modifier = Modifier.padding(bottom = 4.dp),
             ) {
                 items(ChatFilter.entries) { f ->
-                    val on = filter == f && activeNet == null
+                    val on = filter == f && activeNet == null && activeList == null
                     // M3 Expressive: gewählt mit Haken, „Ungelesen“ mit der Zahl.
                     val count = if (f == ChatFilter.UNREAD) unreadCounts.first else 0
                     FilterChip(
@@ -250,6 +280,16 @@ fun ChatsTab(
                         ),
                     )
                 }
+                // Eigene Listen nach „Gruppen“ (Emoji davor, dezent in der Listenfarbe); langes Drücken: bearbeiten, löschen.
+                items(chatLists.orEmpty(), key = { "list-" + it.id }) { l ->
+                    ChatListChip(
+                        l,
+                        selected = activeList == l.id,
+                        onClick = { chooseList(if (activeList == l.id) null else l.id) },
+                        onEdit = { nav.open(eu.threedns.meshup.ui.nav.ChatListEdit(l.id)) },
+                        onDelete = { deleteList = l },
+                    )
+                }
                 items(chatNetworks) { n ->
                     val count = unreadCounts.second[n] ?: 0
                     val name = networkNames[n] ?: n.replaceFirstChar { it.titlecase() }
@@ -267,6 +307,8 @@ fun ChatsTab(
                         ),
                     )
                 }
+                // „+“: „Neue Liste erstellen“.
+                item(key = "new-list") { NewChatListChip { nav.open(eu.threedns.meshup.ui.nav.ChatListEdit()) } }
             }
         }
         if (query.isBlank()) item(key = "update") { eu.threedns.meshup.ui.update.UpdateBanner() }
@@ -285,14 +327,14 @@ fun ChatsTab(
                     nav.open(eu.threedns.meshup.ui.nav.LockedChats)
                 }
             }
-        } else if (query.isBlank() && lockedRows.isNotEmpty() && !lockState.hidden && activeNet == null && filter == ChatFilter.ALL) {
+        } else if (query.isBlank() && lockedRows.isNotEmpty() && !lockState.hidden && activeNet == null && activeList == null && filter == ChatFilter.ALL) {
             item(key = "locked") {
                 eu.threedns.meshup.ui.chatlock.LockedChatsEntry(lockedRows.count { it.conversation.unreadCount > 0 }) {
                     lockActions.unlock { nav.open(eu.threedns.meshup.ui.nav.LockedChats) }
                 }
             }
         }
-        if (query.isBlank() && archivedRows.isNotEmpty() && activeNet == null && filter == ChatFilter.ALL) {
+        if (query.isBlank() && archivedRows.isNotEmpty() && activeNet == null && activeList == null && filter == ChatFilter.ALL) {
             item(key = "archived") {
                 ArchivedEntry(archivedRows.size, archivedRows.count { it.conversation.unreadCount > 0 }) {
                     nav.open(eu.threedns.meshup.ui.nav.ArchivedChats)
@@ -301,6 +343,17 @@ fun ChatsTab(
         }
         if (chats.size == lockedRows.size) {
             item(key = "empty") { EmptyChats { nav.open(AddContact(scan = true)) } }
+        } else if (activeList != null && query.isBlank() && visible.isEmpty()) {
+            // Gewählte Liste ohne Chats: gleich zum Hinzufügen.
+            item(key = "list-empty") {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(stringResource(R.string.chatlists_empty), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                    Spacer(Modifier.height(12.dp))
+                    androidx.compose.material3.FilledTonalButton(onClick = { nav.open(eu.threedns.meshup.ui.nav.ChatListEdit(activeList)) }) {
+                        Text(stringResource(R.string.chatlists_add_chats))
+                    }
+                }
+            }
         }
         items(visible, key = { it.conversation.id }) { row ->
             val typingRes = typingText(row, typing, netTyping)
@@ -372,6 +425,7 @@ fun ChatsTab(
     peek?.let { row ->
         ChatPeekDialog(row, onOpen = { peek = null; nav.open(Chat(row.conversation.id)) }, onDismiss = { peek = null })
     }
+    deleteList?.let { l -> DeleteChatListDialog(l, onDismiss = { deleteList = null }) }
 }
 
 /** Text-Ressource für „schreibt“ bzw. „nimmt Sprachnachricht auf“ in der Chatliste (ohne „…“ – davor hüpfen die Punkte) oder null. */

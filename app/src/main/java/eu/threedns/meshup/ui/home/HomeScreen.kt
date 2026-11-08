@@ -142,6 +142,8 @@ fun HomeScreen() {
     }
     var selection by remember { mutableStateOf(setOf<String>()) }
     var confirmDelete by remember { mutableStateOf(false) }
+    // „Zu Liste hinzufügen“ (eigene Listen, ChatListsUi): die gewählten Chats, solange das Blatt offen ist.
+    var addToList by remember { mutableStateOf<Set<String>?>(null) }
     // Anrufliste: gewählte Zeilen (ID ihres ersten Anrufs, CallsTab) und „Anrufliste löschen?“.
     val calls by vm.calls.collectAsStateWithLifecycle()
     var callSelection by remember { mutableStateOf(setOf<String>()) }
@@ -420,6 +422,10 @@ fun HomeScreen() {
                                 vm.setFavorite(selection, !allFavorite)
                                 selection = emptySet()
                             }
+                            SelectionMenuItem(stringResource(R.string.chatlists_add_to_list)) {
+                                close()
+                                addToList = selection
+                            }
                             // Wie bei WhatsApp: „Chat sperren“ – erst nach Fingerabdruck bzw. PIN (data.ChatLocks).
                             SelectionMenuItem(pluralStringResource(R.plurals.chatlock_lock_chats, selection.size)) {
                                 close()
@@ -450,6 +456,8 @@ fun HomeScreen() {
     if (relaySheet) eu.threedns.meshup.ui.delivery.RelayInfoSheet(onDismiss = { relaySheet = false })
     // Bei jedem Öffnen: Update verfügbar? (bis „Später“ für 6 Stunden)
     eu.threedns.meshup.ui.update.UpdatePrompt()
+
+    addToList?.let { ids -> AddToChatListSheet(ids, onDismiss = { addToList = null; selection = emptySet() }) }
 
     if (confirmClearCalls) {
         AlertDialog(
