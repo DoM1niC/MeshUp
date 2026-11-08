@@ -315,3 +315,37 @@ test('Stufe 40: „storyPost“ mit Ebenen vom Status-Editor – gelesen wie Des
   await ask(h, { t: 'storyPost', upload: 'up-layers-2', size: size2 });
   assert.deepEqual(Object.keys(h.storyPosts.at(-1)).sort(), ['alsoNet', 'caption', 'kind', 'mime', 'name', 'size']);
 });
+
+test('Stufe 48: „Einmal ansehen“ an „sendMedia“ wie DesktopViewOnce.choice – ein Foto bzw. Video, im Netz-Chat laut netCaps', async () => {
+  const h = demoHandler();
+  h.extraChats.push(
+    { id: 'x:ac8bed5d:wa', title: 'Oma Gerda', network: 'whatsapp', netCaps: { reply: true, viewOnce: true } },
+    { id: 'x:ac8bed5d:sc', title: 'Lucas', network: 'snapchat', netCaps: { reply: true, viewOnce: false } },
+    { id: 'x:ac8bed5d:sg', title: 'Mia', network: 'signal', netCaps: { reply: true, viewOnce: true, viewOnceKinds: ['image'] } },
+  );
+  // MeshUp-Chat: ein Foto mit Bildunterschrift – die fällt weg.
+  const p = await upload(h, 'vo-1', PNG, 'bild.png');
+  await ask(h, { t: 'sendMedia', chat: 'aa11', viewOnce: true, items: [{ upload: 'vo-1', size: p, name: 'bild.png', mime: 'image/png', as: 'image', caption: 'geheim', mentions: [] }] });
+  const sent = h.mediaSends.at(-1);
+  assert.equal(sent.viewOnce, true);
+  assert.equal(sent.items[0].caption, null);
+  // WhatsApp mit viewOnce: Video geht.
+  const v = await upload(h, 'vo-2', mp4(10), 'clip.mp4');
+  await ask(h, { t: 'sendMedia', chat: 'x:ac8bed5d:wa', viewOnce: true, items: [{ upload: 'vo-2', size: v, as: 'video' }] });
+  assert.equal(h.mediaSends.at(-1).chat, 'x:ac8bed5d:wa');
+  assert.equal(h.mediaSends.at(-1).viewOnce, true);
+  // Abgelehnt (VIEW_ONCE, nichts gesendet, Upload bleibt): Netz ohne viewOnce, Art nicht in viewOnceKinds, zwei Teile, Datei.
+  const count = h.mediaSends.length;
+  const w = await upload(h, 'vo-3', mp4(10), 'clip.mp4');
+  const q = await upload(h, 'vo-4', PNG, 'b.png');
+  await assert.rejects(ask(h, { t: 'sendMedia', chat: 'x:ac8bed5d:sc', viewOnce: true, items: [{ upload: 'vo-4', size: q, as: 'image' }] }), { code: 'VIEW_ONCE' });
+  await assert.rejects(ask(h, { t: 'sendMedia', chat: 'x:ac8bed5d:sg', viewOnce: true, items: [{ upload: 'vo-3', size: w, as: 'video' }] }), { code: 'VIEW_ONCE' });
+  await assert.rejects(ask(h, { t: 'sendMedia', chat: 'aa11', viewOnce: true, items: [{ upload: 'vo-3', size: w, as: 'video' }, { upload: 'vo-4', size: q, as: 'image' }] }), { code: 'VIEW_ONCE' });
+  await assert.rejects(ask(h, { t: 'sendMedia', chat: 'aa11', viewOnce: true, items: [{ upload: 'vo-4', size: q, as: 'file' }] }), { code: 'VIEW_ONCE' });
+  assert.equal(h.mediaSends.length, count);
+  // Signal: Foto geht; ohne viewOnce wie bisher (false).
+  await ask(h, { t: 'sendMedia', chat: 'x:ac8bed5d:sg', viewOnce: true, items: [{ upload: 'vo-4', size: q, as: 'image' }] });
+  assert.equal(h.mediaSends.at(-1).viewOnce, true);
+  await ask(h, { t: 'sendMedia', chat: 'x:ac8bed5d:sc', items: [{ upload: 'vo-3', size: w, as: 'video' }] });
+  assert.equal(h.mediaSends.at(-1).viewOnce, false);
+});

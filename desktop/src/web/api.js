@@ -813,7 +813,8 @@ class WebClient {
       }),
       copyText: call((text) => navigator.clipboard.writeText(String(text ?? ''))),
       // at (Stufe 30): planen statt gleich senden – dieselben Uploads, dann „scheduleMedia“. thread (Stufe 36): im Thread.
-      sendMedia: call(async ({ chat, items, quality, replyTo, at, thread }) => {
+      // viewOnce (Stufe 48): „Einmal ansehen“.
+      sendMedia: call(async ({ chat, items, quality, replyTo, at, thread, viewOnce }) => {
         const session = c.phone();
         const list = (Array.isArray(items) ? items : []).slice(0, 30);
         const total = list.reduce((n, it) => n + (Number(it.size) || 0), 0);
@@ -828,8 +829,10 @@ class WebClient {
         }
         c.emit('transfer', { chat, kind: 'upload', done: true });
         const inThread = thread ? { thread: String(thread) } : {};
-        if (at) return session.request('scheduleMedia', { chat, quality, replyTo: replyTo || null, ...inThread, items: uploaded, at });
-        return session.request('sendMedia', { chat, quality, replyTo: replyTo || null, ...inThread, items: uploaded });
+        // viewOnce (Stufe 48): „Einmal ansehen“ für genau ein Foto bzw. Video – ältere Handys überlesen es.
+        const once = viewOnce === true ? { viewOnce: true } : {};
+        if (at) return session.request('scheduleMedia', { chat, quality, replyTo: replyTo || null, ...inThread, ...once, items: uploaded, at });
+        return session.request('sendMedia', { chat, quality, replyTo: replyTo || null, ...inThread, ...once, items: uploaded });
       }),
       sendVoice: call(async ({ chat, bytes: data, durationMs, waveform, replyTo, thread }) => {
         const session = c.phone();

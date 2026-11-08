@@ -601,7 +601,8 @@ function wireFiles() {
   handle('copy-text', (_e, text) => clipboard.writeText(String(text ?? '')));
 
   // at (Stufe 30): planen statt gleich senden – dieselben Uploads, dann „scheduleMedia“. thread (Stufe 36): im Thread.
-  handle('send-media', async (_e, { chat, items, quality, replyTo, at, thread }) => {
+  // viewOnce (Stufe 48): „Einmal ansehen“.
+  handle('send-media', async (_e, { chat, items, quality, replyTo, at, thread, viewOnce }) => {
     const session = phone();
     const list = (Array.isArray(items) ? items : []).slice(0, 30);
     const total = list.reduce((n, it) => n + (Number(it.size) || 0), 0);
@@ -619,8 +620,10 @@ function wireFiles() {
     }
     transferEvent({ chat, kind: 'upload', done: true });
     const inThread = thread ? { thread: String(thread) } : {};
-    if (at) return session.request('scheduleMedia', { chat, quality, replyTo: replyTo || null, ...inThread, items: uploaded, at });
-    return session.request('sendMedia', { chat, quality, replyTo: replyTo || null, ...inThread, items: uploaded });
+    // viewOnce (Stufe 48): „Einmal ansehen“ für genau ein Foto bzw. Video – ältere Handys überlesen es.
+    const once = viewOnce === true ? { viewOnce: true } : {};
+    if (at) return session.request('scheduleMedia', { chat, quality, replyTo: replyTo || null, ...inThread, ...once, items: uploaded, at });
+    return session.request('sendMedia', { chat, quality, replyTo: replyTo || null, ...inThread, ...once, items: uploaded });
   });
   handle('send-voice', async (_e, { chat, bytes, durationMs, waveform, replyTo, thread }) => {
     const session = phone();

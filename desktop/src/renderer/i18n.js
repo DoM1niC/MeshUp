@@ -840,6 +840,11 @@
     vo_voice: 'Voice message',
     vo_opened: 'Opened',
     vo_open_on_phone: 'Open on your phone',
+    // Sendeansicht (Stufe 48): „Einmal ansehen“ wie im Sendedialog der App.
+    vo_toggle_on: 'View once is on',
+    vo_toggle_off: 'Send as view once',
+    vo_caption_off: 'No caption with view once',
+    vo_send_hint: 'The recipient can open it only once – no screenshots, no saving, no forwarding.',
 
     // Geplante Nachrichten
     schedule_send: 'Schedule message',
@@ -2076,6 +2081,11 @@
     vo_voice: 'Sprachnachricht',
     vo_opened: 'Geöffnet',
     vo_open_on_phone: 'Auf dem Handy öffnen',
+    // Sendeansicht (Stufe 48): „Einmal ansehen“ wie im Sendedialog der App.
+    vo_toggle_on: '„Einmal ansehen“ ist an',
+    vo_toggle_off: 'Als „Einmal ansehen“ senden',
+    vo_caption_off: 'Bei „Einmal ansehen“ ohne Bildunterschrift',
+    vo_send_hint: 'Der Empfänger kann es nur einmal öffnen – ohne Bildschirmfoto, Speichern oder Weiterleiten.',
 
     // Geplante Nachrichten
     schedule_send: 'Senden planen',

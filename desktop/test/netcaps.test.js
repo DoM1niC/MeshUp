@@ -71,9 +71,35 @@ test('Kennung ändert sich mit den Fähigkeiten (Eingabezeile neu zeichnen)', ()
   assert.equal(N.signature(chat({ netCaps: WHATSAPP })), '1'.repeat(N.KEYS.length));
 });
 
+test('Stufe 48: „Einmal ansehen“ – MeshUp-Chats immer, Netz-Chats nur mit viewOnce: true und nur die genannten Arten', () => {
+  // MeshUp-Chats (auch Broadcast-Listen): Fotos, Videos, Sprachnachrichten wie in der App; Dateien nie.
+  assert.equal(N.viewOnce({ id: 'm', title: 'Anna' }, 'image'), true);
+  assert.equal(N.viewOnce({ id: 'm', title: 'Anna' }, 'video'), true);
+  assert.equal(N.viewOnce({ id: 'b', broadcast: true }, 'image'), true);
+  assert.equal(N.viewOnce({ id: 'm' }, 'file'), false);
+  assert.equal(N.viewOnce(null, 'image'), false);
+  // Netz-Chat ohne Angabe (älteres Handy bzw. Bridge ohne viewoncesend.v1): anders als sonst nicht erlaubt.
+  assert.equal(N.viewOnce(chat({ network: 'whatsapp', netCaps: WHATSAPP }), 'image'), false);
+  assert.equal(N.viewOnce(chat({ network: 'whatsapp', netCaps: null }), 'image'), false);
+  assert.equal(N.viewOnce(chat({ network: 'whatsapp', netCaps: { ...WHATSAPP, viewOnce: false } }), 'video'), false);
+  // viewOnce: true ohne Liste = Fotos und Videos.
+  const wa = chat({ network: 'whatsapp', netCaps: { ...WHATSAPP, viewOnce: true } });
+  assert.equal(N.viewOnce(wa, 'image'), true);
+  assert.equal(N.viewOnce(wa, 'video'), true);
+  assert.equal(N.viewOnce(wa, 'voice'), false);
+  assert.equal(N.viewOnce(wa, 'file'), false);
+  // Mit Liste genau die.
+  const signal = chat({ network: 'signal', netCaps: { ...WHATSAPP, viewOnce: true, viewOnceKinds: ['image', 'voice'] } });
+  assert.equal(N.viewOnce(signal, 'image'), true);
+  assert.equal(N.viewOnce(signal, 'video'), false);
+  assert.equal(N.viewOnce(signal, 'voice'), true);
+  // Status-Chat nie.
+  assert.equal(N.viewOnce(chat({ netKind: 'status', netCaps: { viewOnce: true } }), 'image'), false);
+});
+
 test('netcaps.js steht in index.html vor den Skripten, die es brauchen', () => {
   const html = fs.readFileSync(path.join(__dirname, '../src/renderer/index.html'), 'utf8');
   const pos = (f) => html.indexOf(`<script src="${f}"></script>`);
   assert.ok(pos('netcaps.js') > 0);
-  for (const f of ['media.js', 'actions.js', 'app.js']) assert.ok(pos('netcaps.js') < pos(f), f);
+  for (const f of ['media.js', 'actions.js', 'app.js', 'sendview.js']) assert.ok(pos('netcaps.js') < pos(f), f);
 });

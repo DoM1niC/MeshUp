@@ -764,7 +764,8 @@ class DemoSos {
  * Stufe 19: Zuschnitt (trimStartMs/trimEndMs) an „storyPost“ und an den Videos in „sendMedia“ wie das Handy geprüft
  * ([trimOf]); „sendMedia“ nimmt die Dateien aus „upload“ an, antwortet mit {job} und meldet gleich darauf das Ereignis
  * „progress“ mit done – gesendet wird nichts, was ankam, steht zum Prüfen in handler.mediaSends (je Teil trim; ab Stufe 29
- * auch mentions der Bildunterschrift, um den Leerraum davor verschoben wie DesktopMentions.caption).
+ * auch mentions der Bildunterschrift, um den Leerraum davor verschoben wie DesktopMentions.caption; ab Stufe 48 viewOnce –
+ * geprüft wie DesktopViewOnce.choice, Netz-Chats laut netCaps, auch die eines Tests in handler.extraChats).
  * Stufe 20: fremde Status stehen in handler.storyAuthors (leer; Verfasser wie in „stories“, dazu bridgeDown: Die Bridge
  * antwortet nicht) – „storyChat“ liefert den Chat mit dem Verfasser wie DesktopApi.storyChat, „startChat“ (ältere Handys)
  * den Einzelchat eines MeshUp-Kontakts, beide legen ihn bei Bedarf an (Ereignis „chats“); „storyMute“ schaltet stumm.
@@ -1315,9 +1316,20 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
           return { name: it.name ?? up.name, mime: it.mime ?? 'application/octet-stream', as, size: up.bytes.length, caption, mentions: caption ? shown.mentions : [], trim };
         });
         if (!items.length) throw coded(UPLOAD_ERROR, 'UPLOAD');
+        // Stufe 48: „Einmal ansehen“ wie DesktopViewOnce.choice – genau ein Foto bzw. Video, im Netz-Chat nur laut
+        // netCaps.viewOnce/viewOnceKinds (Chats der Demo und handler.extraChats); ohne Bildunterschrift.
+        const viewOnce = req.viewOnce === true;
+        if (viewOnce) {
+          const c = [...chats, ...handler.extraChats].find((x) => x.id === req.chat);
+          const kind = items.length === 1 ? items[0].as : null;
+          const kinds = Array.isArray(c?.netCaps?.viewOnceKinds) ? c.netCaps.viewOnceKinds : ['image', 'video'];
+          const ok = (kind === 'image' || kind === 'video') && (!c?.network || (c.netCaps?.viewOnce === true && kinds.includes(kind)));
+          if (!ok) throw coded('„Einmal ansehen“ geht hier nicht – nur für ein einzelnes Foto oder Video, in Chats anderer Netze nur, wo das Netz es kann', 'VIEW_ONCE');
+          items[0] = { ...items[0], caption: null, mentions: [] };
+        }
         for (const it of list) uploads.delete(String(it.upload));
         const job = `job${Date.now()}${mediaSends.length}`;
-        mediaSends.push({ chat: req.chat, quality: req.quality ?? null, replyTo: req.replyTo ?? null, job, items });
+        mediaSends.push({ chat: req.chat, quality: req.quality ?? null, replyTo: req.replyTo ?? null, job, items, viewOnce });
         setTimeout(() => emit?.({ t: 'event', e: 'progress', chat: req.chat, job, done: true, error: null }), 0);
         return { job };
       }
@@ -1747,6 +1759,8 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
   // Foto bzw. Vorschaubild je eigenem Status (Story-ID → {mime, data}) – Werkzeuge können es ersetzen (story-editor-e2e.js).
   handler.storyImages = storyImages;
   handler.mediaSends = mediaSends;
+  // Stufe 48: Netz-Chats eines Tests (mit netCaps), die „sendMedia“ mit viewOnce prüft wie das Handy.
+  handler.extraChats = [];
   handler.storyAuthors = storyAuthors;
   handler.storyChats = storyChats;
   handler.storyViewers = storyViewers;
