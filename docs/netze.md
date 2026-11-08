@@ -237,7 +237,15 @@ einem Tablet oder am Computer zeigen. Verlassen der Seite bricht den Vorgang ab
   Blase „Nicht mehr auf dem Server des Netzes“ mit „Beim Handy nachfordern“ (`NetCommand media_request`).
 - **Senden:** wie in MeshUp-Chats vorbereitet (Qualität aus dem Sendedialog, Videos umkodiert, lange
   Sprachnachrichten als Datei) und als `NetSend` mit dem gewohnten `Message`-Payload; Datei-Angebote holt sich das
-  Gateway mit dem Datei-Protokoll von diesem Gerät. „Einmal ansehen“ lässt sich in Netz-Chats nicht senden.
+  Gateway mit dem Datei-Protokoll von diesem Gerät.
+- **Einmal ansehen senden** (Bridge-Link 1.24, `viewoncesend.v1`, Vertrag: [viewonce-send.md](viewonce-send.md)): WhatsApp
+  (Foto, Video, Sprachnachricht), Signal (Foto, Video) und Telegram (Foto, Video, Sprachnachricht, nur Einzelchats). Die App
+  bietet es an, wenn `NetHello.features` `viewoncesend.v1` nennt, das Netz `caps.viewOnceSend` (Arten in `caps.viewOnceKinds`,
+  fehlt = Foto und Video) und der Chat nicht `caps.viewOnceSend: false`. Sie schickt die `Payload.Message` wie an
+  MeshUp-Kontakte (Medium nur in `viewOnce`, ohne Text); das Gateway lädt das Medium hoch und schickt `net.send` mit
+  `viewOnce: true`. Das Echo kommt als eigene Einmal-Ansicht (`Message.viewOnce`), „geöffnet“ vom Kontakt als `NetReceipt`
+  mit `opened` (WhatsApp, Signal; Telegram nicht). Wo es nicht geht, antwortet das Gateway selbst `unsupported` mit deutschem
+  Grund.
 - **Einmal ansehen empfangen** (Bridge-Link 1.21, `viewonce.v1` – Signal und Telegram, WhatsApp schon vorher mit
   `NetContent.viewOnce`): Das Gateway legt das vorbereitete Medium wie bei MeshUp-Kontakten in `Message.viewOnce`
   (`ViewOnceMedia`, ohne Vorschaubild und Bildunterschrift; im Text nur der Hinweis für ältere Apps, die das Medium so nie zu

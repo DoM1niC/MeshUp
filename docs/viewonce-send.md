@@ -7,7 +7,8 @@ schon seit Bridge-Link 1.21 (`viewonce.v1`, [netze.md](netze.md#medien) „Einma
 Code: Gateway `relay/src/gateway/gateway.js` (`netSend`, `uploadMedia`, `viewOnceSendProblem`, `sentMediaFields`),
 `relay/src/gateway/translate.js` (`viewOnceKind`, `viewOnceSource`, `viewOnceToContent`), `relay/src/gateway/bridgelink.js`
 (Feature); Bridge (Repo `meshup-bridge`) `pkg/link/viewoncesend.go`, `internal/linkbridge/viewoncesend.go`,
-`internal/wahybrid/viewonce.go`, `pkg/meshupconn/netcontent.go` (`InboundEvent`), Bridge-Link `docs/bridge-link.md` §5.20.
+`internal/wahybrid/viewonce.go`, `pkg/meshupconn/netcontent.go` (`InboundEvent`), `pkg/signalconn/connector.go` (Quittung
+VIEWED), Bridge-Link `docs/bridge-link.md` §5.20.
 
 **Inhalt:** [Feature](#feature) · [Netze](#netze) · [Senden](#senden) · [Ergebnis und Echo](#ergebnis-und-echo) ·
 [Geöffnet](#geöffnet) · [Fehler](#fehler) · [Ältere Gegenseiten](#ältere-gegenseiten) · [Grenzen](#grenzen)
@@ -51,11 +52,13 @@ Empfangen bei WhatsApp bleibt unmöglich: WhatsApp liefert Einmal-Ansichten nie 
     (großes Foto).
   - **Video:** `viewOnce.file` mit `mime` `video/…`, ohne `thumbnail`. Das Gateway holt die Datei wie jedes Datei-Angebot
     mit dem Datei-Protokoll von diesem Gerät.
-  - **Sprachnachricht:** `viewOnce.audio` (Opus in Ogg) mit `viewOnce.audioDurationMs` – oder `viewOnce.file` mit `mime`
-    `audio/…` und `viewOnce.audioDurationMs > 0`.
-- `text` ist nur der Hinweis für ältere Apps („📷 Foto zum einmaligen Ansehen …“) – das Gateway **verwirft** ihn. Eine
-  Bildunterschrift gibt es nicht (WhatsApp und Signal zeigen sie bei Einmal-Ansichten nicht). Ebenso ohne Wirkung:
-  `mentions`, `link`, `album`, `forwarded`, `waveform`, `sticker`.
+  - **Sprachnachricht:** kurz `viewOnce.audio` (Opus in Ogg) mit `viewOnce.audioDurationMs` – lang `viewOnce.file` mit
+    `mime` `audio/ogg` und `viewOnce.audioDurationMs > 0`.
+  - `limitCount`/`limitMs` bleiben 0; oben in der Nachricht (`image`, `audio`, `file`, `album`, `link`) steht nichts,
+    `id` = `txn`, kein `groupId`.
+- **Kein `text`:** Die App schickt an Netz-Chats weder Bildunterschrift noch Hinweis für ältere Versionen; steht doch einer
+  da, verwirft das Gateway ihn (WhatsApp und Signal zeigen bei Einmal-Ansichten keine Bildunterschrift). Ebenso ohne
+  Wirkung: `mentions`, `link`, `album`, `forwarded`, `waveform`, `sticker`.
 - `replyTo` (und `thread`) gehen mit – außer bei **Signal**: Signal nimmt keine Einmal-Ansicht als Antwort; die Bridge lässt
   den Bezug dort weg, das Echo zeigt die Nachricht ohne Zitat. `expiresInMs` (verschwindende Nachrichten) geht mit.
 - GIFs und Sticker gehen nicht als Einmal-Ansicht.
@@ -85,9 +88,12 @@ und ohne Vorschaubild. Andere Netze: `unsupported`.
 `upTo` = genau diese Nachricht (wie bisher bei `viewonce.v1`; die App zeigt „Geöffnet“). Je Netz:
 
 - **WhatsApp:** ja. WhatsApp meldet eine geöffnete Einmal-Ansicht mit der Quittung „played“; die Bridge erkennt ihre
-  eigenen Einmal-Ansichten und macht daraus `opened` (statt `played`). In Gruppen kommt es je Mitglied.
-- **Signal, Telegram:** noch nicht – die Connectoren (mautrix-signal: Quittung VIEWED, mautrix-telegram:
-  `UpdateReadMessagesContents` an eigenen Nachrichten) verwerfen die Meldung. Die App zeigt dort nur „gelesen“.
+  eigenen Einmal-Ansichten (sie merkt sich jede gesendete dauerhaft) und macht daraus `opened` (statt `played`). In Gruppen
+  kommt es je Mitglied.
+- **Signal:** ja. Signal meldet es mit der Quittung VIEWED (nur, wenn der Kontakt Lesebestätigungen an hat); mautrix-signal
+  verwirft sie, die Bridge greift sie vorher ab. Ebenso je Mitglied in Gruppen.
+- **Telegram:** noch nicht – mautrix-telegram übergeht `UpdateReadMessagesContents` an eigenen Nachrichten. Die App zeigt
+  dort nur „gelesen“.
 
 Die eigene, gesendete Einmal-Ansicht öffnet die App nicht (`NetRead` mit `opened` nur für empfangene).
 
@@ -98,14 +104,16 @@ irgendetwas hochgeladen wird:
 
 | Fall | Meldung |
 |---|---|
-| Bridge des Chats ohne `viewoncesend.v1` (etwa eine ältere) | „„Einmal ansehen“ kann die Bridge für … nicht senden“ |
-| Netz ohne `caps.viewOnceSend` | „„Einmal ansehen“ gibt es bei … nicht“ |
+| Bridge des Chats ohne `viewoncesend.v1` (etwa eine ältere) | „„Einmal ansehen“ kann die Bridge für WhatsApp nicht senden“ |
+| Netz ohne `caps.viewOnceSend` | „„Einmal ansehen“ gibt es bei Matrix nicht“ (Name des Netzes aus dem hello) |
 | Chat mit `caps.viewOnceSend: false` bzw. Status-Chat | „„Einmal ansehen“ geht in diesem Chat nicht“ |
 | Art nicht in `viewOnceKinds` | etwa „Sprachnachrichten zum einmaligen Anhören gibt es bei Signal nicht“ |
 | kein bzw. kein passendes Medium (Datei, GIF, Sticker) | „Als „Einmal ansehen“ gehen nur Fotos, Videos und Sprachnachrichten“ |
 
-Lehnt die Bridge oder das Netz trotzdem ab (etwa Telegram bei einem zu großen Foto, das nur als Dokument ginge), kommt
-`unsupported` von der Bridge. Sonst die üblichen Fehler (`too_large`, `network_error`, `not_logged_in`, …).
+Dieselben Prüfungen macht die Bridge noch einmal (Meldungen mit Punkt am Ende); bei Signal und Telegram prüft sie dazu die
+Fähigkeiten des Chats so, wie bridgev2 es täte. Lehnt das Netz trotzdem ab (etwa Telegram bei einem zu großen Foto, das nur
+als Dokument ginge), kommt `unsupported` von der Bridge. Sonst die üblichen Fehler (`too_large`, `network_error`,
+`not_logged_in`, …). Die App zeigt die Nachricht als nicht gesendet mit dem Grund.
 
 ## Ältere Gegenseiten
 
@@ -121,4 +129,6 @@ Lehnt die Bridge oder das Netz trotzdem ab (etwa Telegram bei einem zu großen F
   (`viewOnceMessageV2` bzw. für Sprachnachrichten `viewOnceMessageV2Extension`) folgt den offiziellen Apps und ist live zu
   prüfen.
 - Ein großes WhatsApp-Video (ab 16 MiB) geht gestreamt wie andere große Videos, ebenfalls als Einmal-Ansicht.
-- „Geöffnet“ bei Signal und Telegram fehlt, solange die Connectoren die Meldung verwerfen.
+- „Geöffnet“ bei Telegram fehlt, solange mautrix-telegram die Meldung an eigenen Nachrichten übergeht.
+- Signal nimmt keine Einmal-Ansicht als Antwort: Die Bridge schickt sie dort ohne Zitat (statt sie abzulehnen); das Echo zeigt
+  sie ohne `replyTo`.
