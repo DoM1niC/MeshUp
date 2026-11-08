@@ -102,9 +102,10 @@ zuerst MeshUp an, darunter Netze mit `caps.community` (WhatsApp über die Bridge
   Ich setze als Gruppen-Admin `communityId` = C, als Community-Admin kommt sie in C, ihre (nicht anonymen) Mitglieder in A.
 - **Entfernen** (Admins von C): C nennt die Gruppe nicht mehr; bin ich auch ihr Admin, löscht ihr Stand `communityId`. Die
   Gruppe bleibt als gewöhnliche Gruppe bestehen, ihre Mitglieder bleiben in A.
-- Ändert sich eine Gruppe (Name, Admins, Mitgliederzahl) durch eine eigene Aktion als Community-Admin, geht ein neuer Stand von
-  C mit. Was andere Gruppen-Admins ändern, zeigt C erst beim nächsten Stand („soweit bekannt“); Mitglieder der Gruppe sehen
-  ohnehin ihren eigenen Gruppenstand.
+- Ändert sich Name oder Admins einer Gruppe durch eine eigene Aktion als Community-Admin, geht ein neuer Stand von C mit; die
+  Mitgliederzahl merkt sich das Gerät nur und schickt sie mit dem nächsten Stand (sonst ginge je Beitritt ein Stand an alle).
+  Was andere Gruppen-Admins ändern, zeigt C erst beim nächsten Stand („soweit bekannt“); Mitglieder der Gruppe sehen ohnehin
+  ihren eigenen Gruppenstand.
 
 ### Einladen
 
@@ -130,9 +131,11 @@ nur für Admins von C. Er nutzt das Einladungsgeheimnis von A: Wer ihn öffnet, 
 
 ### Verlassen und Bearbeiten
 
-- **Community verlassen**: Wer Admin von C ist, trägt sich vorher aus den Admins von C (und A) aus; ist er der letzte, macht er
-  vorher ein anderes Mitglied von A zum Admin von C und A (nie alle – sonst dürften alle in A senden). Dann verlässt er A
-  (`GroupLeave`, auch an die eigenen Geräte). Auf Rückfrage („Auch die N Gruppen verlassen“) verlässt er dazu alle Gruppen von
+- **Community verlassen**: Ist man der letzte Admin von C, macht man vorher ein anderes Mitglied von A zum Admin von A und
+  damit von C (signiert, solange man selbst noch Admin ist; nie alle – sonst dürften alle in A senden). Dann verlässt man A
+  (`GroupLeave`, auch an die eigenen Geräte); wer das `GroupLeave` eines Admins von C bekommt, führt ihn dort nicht mehr als
+  Admin (wie bei Gruppen ohne neuen Stand – den eigenen Weggang kann man nicht selbst signieren). Ankündigungen in der
+  Gruppeninfo verlassen heißt ebenso Community verlassen. Auf Rückfrage („Auch die N Gruppen verlassen“) verlässt er dazu alle Gruppen von
   C, in denen er ist. Die Community verschwindet aus dem Reiter; Gruppen, die er behält, bleiben normale Chats.
 - **Bearbeiten** (Admins von C): Name, Beschreibung, Bild – neuer Stand von C. Der Name von A folgt dem Namen von C nicht
   (A heißt in der Oberfläche ohnehin „Ankündigungen“).
@@ -188,7 +191,8 @@ Mitgliedern (ältere verwerfen sie still).
 - Anfrage „community“ wie in Stufe 46, für MeshUp-Communitys ohne Bridge: `networks` nennt zuerst `{mesh: true}`, `create`
   mit `mesh: true`, `groups` (alle Gruppen laut Community-Stand, `canJoin` true), `join` (Beitrittsanfrage), `link`/`unlink`/
   `linkable`, `contacts` (MeshUp-Kontakte), `createGroup` (Schlüssel), `settings` (`announce` auch für gewöhnliche
-  MeshUp-Gruppen), `info` (Name, Beschreibung, Bild) und neu `invite` (→ `{link}`) und `leave` (`{chat, groups}`).
+  MeshUp-Gruppen), `info` (Name, Beschreibung, Bild) und neu `invite`/`inviteReset` (→ `{link, text}`; den QR-Code zeigt nur
+  das Handy) und `leave` (`{chat, groups}`). Verlassen der Ankündigungen über „group“ `leave` heißt Community verlassen.
 - Ältere Handys: Die Leiste zeigt nur Netz-Communitys, MeshUp ist bei „Neue Community“ gesperrt (phonecompat.js
   `meshCommunities: 47`).
 

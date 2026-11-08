@@ -3626,7 +3626,11 @@ class ChatRepository(
             var update = base
             if (r in adminKeys) conv.inviteSecret?.let { update = update.copy(invite = it.hexToBytes()) }
             if (imagesChanged || r in imagesFor) update = update.copy(avatar = avatarBytes, banner = bannerBytes)
-            if (community != null && r in imagesFor) update = update.copy(community = community)
+            if (community != null && r in imagesFor) {
+                // Passt der Stand samt Bildern nicht mehr in einen Umschlag: erst ohne Bild der Community, dann ganz ohne.
+                update = listOf(update.copy(community = community), update.copy(community = community.copy(avatar = null)))
+                    .firstOrNull { PayloadBudget.fits(it) } ?: update
+            }
             all += outbox.sealWithProfile(r, update, sender = sender).all
         }
         // Die eigenen anderen Geräte sind als dasselbe Konto (bzw. Pseudonym) Mitglied – sie bekommen den Stand wie ein
