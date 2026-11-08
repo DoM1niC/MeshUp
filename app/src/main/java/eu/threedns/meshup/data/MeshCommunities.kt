@@ -77,7 +77,11 @@ class MeshCommunities(
     suspend fun isAdmin(id: String): Boolean = groups.members(id).any { it.memberKey == myKey && it.admin }
 
     /** Ist [groupId] die Ankündigungsgruppe einer Community (dann bleibt „nur Admins senden“ an)? */
-    suspend fun isAnnouncement(groupId: String): Boolean = dao.entriesOf(groupId).any { it.announcement && get(it.communityId) != null }
+    suspend fun isAnnouncement(groupId: String): Boolean = communityOfAnnouncement(groupId) != null
+
+    /** Die Community, deren Ankündigungsgruppe [groupId] ist; null = keine (hier bekannte). */
+    suspend fun communityOfAnnouncement(groupId: String): String? =
+        dao.entriesOf(groupId).firstOrNull { it.announcement && get(it.communityId) != null }?.communityId
 
     /** Mitglied der Ankündigungsgruppe (= der Community)? */
     suspend fun isMember(id: String): Boolean {
@@ -304,10 +308,10 @@ class MeshCommunities(
         return true
     }
 
-    /** Ein Admin, an den eine Anfrage geht: gespeicherte Kontakte zuerst, nie ich. */
-    private suspend fun pickAdmin(keys: List<String>): String? {
+    /** Ein Admin, an den eine Anfrage geht: [preferred] (etwa wer einen eben aufgenommen hat), gespeicherte Kontakte, nie ich. */
+    private suspend fun pickAdmin(keys: List<String>, preferred: String? = null): String? {
         val candidates = keys.filter { !repo.identities.isMine(it) }
-        return candidates.firstOrNull { contacts.get(it)?.saved == true } ?: candidates.firstOrNull()
+        return preferred?.takeIf { it in candidates } ?: candidates.firstOrNull { contacts.get(it)?.saved == true } ?: candidates.firstOrNull()
     }
 
     private fun myName(): String = settings.profile.value.name.trim().take(ChatRepository.MAX_NAME)
@@ -529,11 +533,12 @@ class MeshCommunities(
         if (!GroupStateCodec.isSignedId(u.groupId) || u.auth?.sig2 == null) return
         repo.groupTrust(u.groupId)?.let { repo.saveGroupTrust(u.groupId, it.copy(state = Codec.encodePayload(CommunityRules.proofOf(u)))) }
         u.community?.takeIf { it.communityId == id }?.let { onUpdate(senderKey, it, intro = u.groupId) }
-        maybeJoinAnnouncement(id, u.groupId)
+        // Wer einen eben aufgenommen hat, ist als Community-Admin der beste Adressat (er fügt einen meist gleich selbst hinzu).
+        maybeJoinAnnouncement(id, u.groupId, preferred = senderKey)
     }
 
     /** Mitglied der Gruppe [groupId] der Community [id], aber nicht ihrer Ankündigungsgruppe: dort beitreten (einmal). */
-    private suspend fun maybeJoinAnnouncement(id: String, groupId: String) {
+    private suspend fun maybeJoinAnnouncement(id: String, groupId: String, preferred: String? = null) {
         val conv = get(id) ?: return
         val entries = dao.groups(id)
         val a = entries.firstOrNull { it.announcement }?.groupId ?: return
@@ -541,7 +546,7 @@ class MeshCommunities(
         if (conversations.get(groupId)?.active != true) return
         // Schon drin, Anfrage unterwegs, abgelehnt oder selbst gegangen: nichts.
         if (conversations.get(a) != null) return
-        val admin = pickAdmin(groups.members(id).filter { it.admin }.map { it.memberKey }) ?: return
+        val admin = pickAdmin(groups.members(id).filter { it.admin }.map { it.memberKey }, preferred) ?: return
         val proof = proofFor(groupId) ?: return
         val now = System.currentTimeMillis()
         conversations.upsert(

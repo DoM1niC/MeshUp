@@ -3068,7 +3068,8 @@ internal class DesktopApi(
             "add" -> repo.addMembers(chat, request.array("keys").mapNotNull { (it as? JsonPrimitive)?.contentOrNull })
             "remove" -> repo.removeMember(chat, keyOf(request))
             "admin" -> repo.setAdmin(chat, keyOf(request), request.bool("admin") == true)
-            "leave" -> repo.leaveGroup(chat)
+            // Ankündigungsgruppe einer MeshUp-Community: wie „Community verlassen“ (als letzter Admin vorher ein Nachfolger).
+            "leave" -> repo.communities?.communityOfAnnouncement(chat)?.let { repo.communities?.leave(it, alsoGroups = false) } ?: repo.leaveGroup(chat)
             else -> fail(R.string.desktop_error_unknown_request)
         }
         return obj()
@@ -3480,7 +3481,8 @@ internal class DesktopApi(
     private suspend fun communityInfoFields(conv: ConversationEntity, group: Boolean): Array<Pair<String, Any?>> {
         val networks = repo.networks
         val parent = conv.parentId?.let { repo.getConversation(it) }?.takeIf { eu.threedns.meshup.networks.NetCommunity.isSpace(it) && !it.locked }
-        val supported = networks?.supportsCommunities(conv.bridgeKey?.let { db.net().bridge(it) }, conv.network) == true
+        // Nur, wo das Netz group_settings kann (caps.communityCmds, ohne Liste immer).
+        val supported = networks?.canCommunity(conv.bridgeKey?.let { db.net().bridge(it) }, conv.network, eu.threedns.meshup.networks.NetCommunity.SETTINGS) == true
         return arrayOf(
             "topic" to conv.netTopic,
             "community" to parent?.let { obj("id" to it.id, "title" to it.title) },

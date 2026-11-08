@@ -28,6 +28,12 @@ Bridge-Link `docs/bridge-link.md` §5.19.
 - Das Gateway prüft je Bridge: Gehört der Chat zu einer Bridge ohne `community.v1`, antwortet es selbst mit
   `unsupported` („Das kann die Bridge für … nicht (community.v1)“), der Befehl erreicht die Bridge nie.
 - Ohne `community.v1` bleibt alles wie bisher: `space` und `parent` kommen weiter, die neuen Felder fehlen (= false).
+- Optional nennt die Bridge in `NetHello.networks[].caps` `communityCmds: [...]` – die Befehle, die das Netz grundsätzlich
+  kann (`community_create`, `create_group` mit `parent`, `community_link`, `community_unlink`, `community_groups`,
+  `community_join`, `group_settings`, `group_info`, `promote`, `demote`). Die App bietet nur an, was dort steht; **fehlt die
+  Liste, gilt alles außer `community_join`** (WhatsApp heute). `community_join` bietet sie nur an, wenn es dort steht (das
+  ersetzt das frühere `caps.communityJoin`). Antwortet ein einzelner Chat trotzdem mit `unsupported`, bietet die App den Befehl
+  dort nicht mehr an. MeshUp-eigene Communitys ohne Bridge: [communities-meshup.md](communities-meshup.md).
 
 ## Anzeige (`NetChat`)
 

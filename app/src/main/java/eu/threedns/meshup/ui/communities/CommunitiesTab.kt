@@ -48,7 +48,8 @@ import eu.threedns.meshup.ui.theme.MeshTheme
  * abgerundetes Quadrat) und Name, „Ankündigungen“ mit der letzten Nachricht, bis zu drei beigetretene Gruppen und „Alle
  * ansehen“ (die Seite der Community). Antippen einer Zeile öffnet den Chat. Ohne Communitys eine kurze Erklärung.
  *
- * Später kommen hier auch MeshUp-eigene Communitys dazu – die Übersicht hängt nur an [NetCommunity.Block], nicht am Netz.
+ * Netz-Communitys und MeshUp-eigene (data.MeshCommunities) stehen hier mit denselben Bausteinen – die Übersicht hängt nur an
+ * [NetCommunity.Block], nicht am Netz.
  */
 @Composable
 fun CommunitiesTab(vm: CommunitiesViewModel, canCreate: Boolean, onNew: () -> Unit) {

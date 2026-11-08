@@ -77,6 +77,13 @@ zurück zur [README](../README.md).
 - **Vorwärtsgeheimnis:** Umschläge nutzen pro Nachricht einen neuen ephemeren Schlüssel,
   aber keinen Double Ratchet; wird ein privater Schlüssel kompromittiert, sind
   mitgeschnittene Umschläge an ihn lesbar.
+- **MeshUp-Communitys:** höchstens 256 Mitglieder in der Ankündigungsgruppe und 50 Gruppen je Community – jede Ankündigung
+  geht einzeln verschlüsselt an jedes Mitglied. Ohne Server prüft jedes Gerät nur, was es selbst weiß: Ein Gruppen-Admin, der
+  die Community nicht kennt, lehnt Beitritte über sie ab; Namen und Mitgliederzahlen nicht beigetretener Gruppen sind so alt
+  wie der letzte Stand der Community, ihre Bilder zeigt die App nicht. Ältere Versionen sehen Ankündigungen und Gruppen als
+  gewöhnliche Gruppen (dort können sie in den Ankündigungen schreiben – neuere verwerfen das), Community-Links öffnen sie
+  nicht. Anonym einer Community beitreten geht nicht; eine Community löschen auch nicht – verlassen alle, ist sie weg.
+  Einzelheiten: [MeshUp-Communitys](communities-meshup.md#grenzen)
 - **Gruppenstand:** Neue Gruppen haben eine ID, die ihren Gründer bindet; jeden Stand signiert
   ein Admin, und Ernennungen belegen bis zum Gründer, dass er Admin ist (siehe
   [So funktioniert es](so-funktioniert-es.md#gruppenstand)). Ein Mitglied ohne Admin-Rechte kann

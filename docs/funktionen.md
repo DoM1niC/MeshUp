@@ -793,6 +793,16 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   [So funktioniert es](so-funktioniert-es.md#gruppenstand)). Geht der letzte Admin, macht er vorher
   alle übrigen zu Admins
 - **Gruppenbild und -banner** mit Zuschneide-Editor (Admins)
+- **Beschreibung** und **„Nur Admins dürfen senden“** (Admins, Gruppeninfo): Mitglieder sehen dann statt der Eingabe „Nur
+  Admins können Nachrichten senden“; Nachrichten anderer verwerfen neuere Versionen auch beim Empfang (Reaktionen und
+  Umfrage-Stimmen bleiben erlaubt)
+- **MeshUp-Communitys** ohne Server, im Reiter „Communitys“ neben den WhatsApp-Communities und mit denselben Bausteinen:
+  „Neue Community“ (zuerst MeshUp, darunter Netze) legt eine Ankündigungsgruppe an, in der nur Admins schreiben; Admins
+  erstellen Gruppen darin bzw. fügen eigene hinzu, bearbeiten Name, Beschreibung und Bild, laden per Link bzw. QR-Code ein.
+  Mitglieder sehen alle Gruppen der Community (auch nicht beigetretene mit Mitgliederzahl) und treten per Anfrage bei; wer
+  neu in eine Gruppe der Community kommt, kommt von selbst in die Ankündigungen. „Community verlassen“ (auf Wunsch samt
+  Gruppen); auf allen eigenen Geräten und am Computer ab Funktionsstufe 47. Vertrag und Grenzen:
+  [MeshUp-Communitys](communities-meshup.md)
 - **Einladungslink/QR-Code** für die Gruppe, zurücksetzbar
 - **Anonym beitreten:** eigenes Pseudonym-Schlüsselpaar nur für diese Gruppe — kein
   Profilbild, kein Banner, keine Tipp-Signale, nicht mit der echten Identität verknüpfbar

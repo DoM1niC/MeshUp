@@ -820,7 +820,11 @@ fun GroupInfoScreen(groupId: String) {
             title = { Text(stringResource(R.string.group_leave_title, conversation?.title.toString())) },
             confirmButton = {
                 TextButton(onClick = {
-                    scope.launch { repo.leaveGroup(groupId) }
+                    scope.launch {
+                        // Ankündigungsgruppe einer MeshUp-Community: wie „Community verlassen“ (als letzter Admin mit Nachfolger).
+                        val c = container.meshCommunities.communityOfAnnouncement(groupId)
+                        if (c != null) container.meshCommunities.leave(c, alsoGroups = false) else repo.leaveGroup(groupId)
+                    }
                     confirmLeave = false
                 }) { Text(stringResource(R.string.group_leave_confirm), color = MaterialTheme.colorScheme.error) }
             },
