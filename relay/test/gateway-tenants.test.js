@@ -213,7 +213,7 @@ test('Ohne tenant.v1 bei den Bridges: alles wie bisher – keine tenant.*-Anfrag
   const ctx = await setup(t, { tenants: null, signal: null });
   const { wa, sig, gw, tm } = ctx;
   const hello = wa.hellos.at(-1);
-  assert.equal(hello.minor, 22);
+  assert.equal(hello.minor, 23);
   assert.ok(hello.features.includes('tenant.v1'), 'das Gateway nennt es immer');
   assert.equal(gw.bridges.get('main').link.tenants, null);
   assert.deepEqual(tm.capacity(), { open: true, free: 0, max: 15, networks: [] });

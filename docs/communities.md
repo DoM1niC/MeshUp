@@ -104,7 +104,7 @@ Einzelheiten:
 | `not_logged_in` | Login nicht verbunden (`retryable`) |
 | `rate_limited` | WhatsApp bremst (`retryable`) |
 | `network_error`, `timeout` | keine Verbindung zum Netz bzw. keine Antwort rechtzeitig (`timeout`: der neue Stand kommt trotzdem als `NetChat`, wenn es noch klappt) |
-| `too_large` | (`group_info`) Bild größer als 600 KiB |
+| `too_large` | (`group_info`) Bild größer als 512 KiB |
 | `internal` | sonst |
 
 ## Bild der Gruppe (`group_info` `avatar`)
@@ -112,9 +112,9 @@ Einzelheiten:
 **App → Gateway:** `avatar` in `args` ist
 
 - **Base64** (RFC 4648 §4, mit Auffüllung `=`, ohne Zeilenumbrüche) der Bytes eines **JPEG oder PNG**, höchstens
-  **600 KiB** (wie ein Foto in der Nachricht; größer: `too_large`, anderes Format: `bad_request`). Am besten quadratisch,
-  640 × 640, JPEG – die Bridge schneidet nicht quadratische Bilder mittig zu und rechnet sie für WhatsApp auf
-  190…720 Pixel um.
+  **512 KiB** (größer: `too_large`, anderes Format bzw. kein Base64: `bad_request`). Die Grenze kommt vom Umschlag: Base64
+  im JSON der `args` braucht ⅓ mehr, ein Umschlag trägt höchstens 768 KiB. Am besten quadratisch, 640 × 640, JPEG (meist
+  unter 150 KiB) – die Bridge schneidet nicht quadratische Bilder mittig zu und rechnet sie für WhatsApp auf 190…720 Pixel um.
 - `""` (leerer Text): Bild entfernen.
 - fehlt bzw. `null`: Bild bleibt.
 

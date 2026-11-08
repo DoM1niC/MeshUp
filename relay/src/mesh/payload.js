@@ -356,6 +356,12 @@ const PAYLOADS = {
     f('memberCount', 'int', 0),
     // Seit Bridge-Link 1.21 (block.v1): Kontakt des Einzelchats im Netz blockiert.
     f('blocked', 'bool', false),
+    // Seit Bridge-Link 1.23 (community.v1, docs/communities.md): nur Admins senden, Info nur für Admins, Ankündigungsgruppe,
+    // ich bin Admin.
+    f('announce', 'bool', false),
+    f('locked', 'bool', false),
+    f('defaultSub', 'bool', false),
+    f('selfAdmin', 'bool', false),
   ],
   'net-chat-gone': [f('chatId', 'string'), f('reason', 'string', null)],
   'net-ghost': [

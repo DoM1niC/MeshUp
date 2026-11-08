@@ -172,6 +172,11 @@ const newId = () => crypto.randomUUID();
 
 /** Größer lädt das Gateway eine Sprachnachricht nicht zum Umpacken in den Speicher (sie geht dann unverändert). */
 const VOICE_REMUX_MAX = 32 * 1024 * 1024;
+/**
+ * Gruppenbild aus NetCommand „group_info“ (community.v1): höchstens so groß (Bytes nach Base64). Als Base64 im JSON der
+ * args (+⅓) passt es so noch in einen Umschlag (768 KiB, mesh/envelope.js).
+ */
+const GROUP_AVATAR_MAX = 512 * 1024;
 /** media.put: so große Stücke je media.chunk (jedes wartet auf die Antwort der Bridge). */
 const PUT_CHUNK = 256 * 1024;
 
@@ -1251,6 +1256,8 @@ class Gateway {
         else if (p.cmd === 'contacts' && this.bridges.multi && !args.network && !args.login) this.cmdContacts(sender, p.id, args);
         // Umfrageergebnisse (pollresults.v1): je Antwort dazu der Index der Option, wie die App sie kennt (gemerkte IDs).
         else if (p.cmd === 'poll_results') this.bridgeRequest('net.cmd', { cmd: p.cmd, args }, sender, p.id, (data) => translate.pollResults(data, this.pollIds(args.eventId)));
+        // Gruppenbild (community.v1): Das Gateway lädt es selbst zur Bridge hoch (Base64 → media.put → mxc-URI).
+        else if (p.cmd === 'group_info' && typeof args.avatar === 'string' && args.avatar !== '') this.cmdGroupInfo(sender, p.id, args);
         else this.bridgeRequest('net.cmd', { cmd: p.cmd, args }, sender, p.id);
         return 'ack';
       }
@@ -1555,6 +1562,39 @@ class Gateway {
     } catch (err) {
       reply(false, { uri }, { code: err.code || 'internal', message: err.message, retryable: !!err.retryable });
     }
+  }
+
+  /**
+   * NetCommand „group_info“ mit neuem Bild (community.v1, docs/communities.md): avatar = Base64 eines JPEG bzw. PNG bis
+   * 512 KiB (GROUP_AVATAR_MAX). Das Gateway lädt es per media.put zur Bridge des Chats hoch und
+   * schickt net.cmd group_info mit der Medien-URI der Bridge statt der Bytes – nur an eine Bridge mit community.v1 (sonst
+   * unsupported, ohne Upload). Fehler: bad_request (kein Base64, kein JPEG/PNG), too_large, die des Uploads bzw. der Bridge.
+   */
+  async cmdGroupInfo(device, replyId, args) {
+    const reply = (error) =>
+      this.deliver({ forNet: { $type: 'net-result', id: replyId, ok: false, data: null, error: translate.netError({ retryable: false, ...error }) }, forCompat: null, only: [device] });
+    const body = { cmd: 'group_info', args };
+    const conn = this.bridges.route('net.cmd', body);
+    if (!conn) return reply(this.bridges.noRoute('net.cmd', body));
+    const problem = conn.check('community.v1');
+    if (problem) return reply(problem);
+    const clean = args.avatar.replace(/\s+/g, '');
+    if (clean.length > Math.ceil(GROUP_AVATAR_MAX / 3) * 4 + 4) return reply({ code: 'too_large', message: 'Das Bild ist zu groß (höchstens 512 KiB).' });
+    if (!/^[A-Za-z0-9+/_-]+={0,2}$/.test(clean)) return reply({ code: 'bad_request', message: 'Das Bild (avatar) ist kein gültiges Base64.' });
+    const bytes = Buffer.from(clean, 'base64');
+    if (bytes.length > GROUP_AVATAR_MAX) return reply({ code: 'too_large', message: 'Das Bild ist zu groß (höchstens 512 KiB).' });
+    const mime = sniffImage(bytes);
+    const isPng = mime === 'image/png';
+    const isJpeg = bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+    if (!isPng && !isJpeg) return reply({ code: 'bad_request', message: 'Das Bild muss ein JPEG oder PNG sein.' });
+    let uri;
+    try {
+      uri = (await this.putMedia(bytes, { name: `gruppenbild${extOf(mime)}`, mime, kind: 'image' }, conn)).uri;
+    } catch (err) {
+      this.log(`Gruppenbild für ${String(args.chatId).slice(0, 12)} nicht hochgeladen: ${err.message}`);
+      return reply({ code: err.code || 'internal', message: err.detail ?? err.message, retryable: !!err.retryable });
+    }
+    return this.bridgeRequest('net.cmd', { cmd: 'group_info', args: { ...args, avatar: uri } }, device, replyId);
   }
 
   /** NetCommand „media_request“: Medium, das der Netz-Server nicht mehr hat, beim Handy nachfordern. */

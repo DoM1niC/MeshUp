@@ -71,7 +71,19 @@ const COMMAND_FEATURES = {
   search_users: 'search.v1',
   // Seit Bridge-Link 1.21: Ergebnis einer Umfrage, deren Stimmen das Netz nicht einzeln liefert ({chatId, eventId}).
   poll_results: 'pollresults.v1',
+  // Seit Bridge-Link 1.23: WhatsApp-Communities verwalten (docs/communities.md). Dazu brauchen create_group mit parent und
+  // member mit promote/demote community.v1 (requiredFeature) – eine ältere Bridge legte sonst eine Gruppe ohne Community an.
+  community_create: 'community.v1',
+  community_link: 'community.v1',
+  community_unlink: 'community.v1',
+  community_groups: 'community.v1',
+  community_join: 'community.v1',
+  group_settings: 'community.v1',
+  group_info: 'community.v1',
 };
+
+/** Aktionen von member, die community.v1 brauchen (Bridge-Link 1.23). */
+const COMMUNITY_MEMBER_ACTIONS = new Set(['promote', 'demote']);
 
 /**
  * Befehle, deren Antwort länger dauern darf als REQUEST_TIMEOUT_MS (30 s): Die Bridge wartet dafür auf das Netz und
@@ -81,17 +93,35 @@ const COMMAND_TIMEOUTS = {
   block: 60000,
   search_users: 60000,
   poll_results: 60000,
+  // Seit Bridge-Link 1.23 (community.v1): Die Bridge wartet bis 50 s auf WhatsApp.
+  community_create: 60000,
+  community_link: 60000,
+  community_unlink: 60000,
+  community_groups: 60000,
+  community_join: 60000,
+  group_settings: 60000,
+  group_info: 60000,
 };
 
 /** Feature, das die Bridge für diese Anfrage angekündigt haben muss (null = keins). */
 function requiredFeature(t, body = {}) {
-  if (t === 'net.cmd') return COMMAND_FEATURES[body?.cmd] || null;
+  if (t === 'net.cmd') {
+    if (communityVariant(body)) return 'community.v1';
+    return COMMAND_FEATURES[body?.cmd] || null;
+  }
   return REQUEST_FEATURES[t] || null;
+}
+
+/** create_group mit parent bzw. member mit promote/demote (Bridge-Link 1.23): braucht community.v1, wartet bis 60 s. */
+function communityVariant(body = {}) {
+  const args = body?.args && typeof body.args === 'object' ? body.args : {};
+  return (body?.cmd === 'create_group' && args.parent != null) || (body?.cmd === 'member' && COMMUNITY_MEMBER_ACTIONS.has(args.action));
 }
 
 /** Frist für diese Anfrage in ms, wenn sie von der üblichen abweicht (COMMAND_TIMEOUTS); sonst null. */
 function requestTimeout(t, body = {}) {
-  return (t === 'net.cmd' && COMMAND_TIMEOUTS[body?.cmd]) || null;
+  if (t !== 'net.cmd') return null;
+  return COMMAND_TIMEOUTS[body?.cmd] || (communityVariant(body) ? 60000 : null);
 }
 
 /**
@@ -363,7 +393,8 @@ class Bridges {
   route(t, body = {}) {
     if (!this.multi) return this.primary;
     const args = body.args && typeof body.args === 'object' ? body.args : {};
-    const chatId = body.chatId ?? args.chatId;
+    // parent: Community bei community_join und create_group (Bridge-Link 1.23) – ihre Bridge ist zuständig.
+    const chatId = body.chatId ?? args.chatId ?? (typeof args.parent === 'string' ? args.parent : undefined);
     if (chatId) {
       const c = this.forChat(chatId);
       if (c) return c;
@@ -393,7 +424,7 @@ class Bridges {
   noRoute(t, body = {}) {
     const args = body.args && typeof body.args === 'object' ? body.args : {};
     const network = body.network ?? args.network;
-    if (body.chatId ?? args.chatId) return { code: 'no_such_chat', message: 'Chat unbekannt – keine Bridge zuständig', retryable: false };
+    if (body.chatId ?? args.chatId ?? (typeof args.parent === 'string' ? args.parent : undefined)) return { code: 'no_such_chat', message: 'Chat unbekannt – keine Bridge zuständig', retryable: false };
     if (network) return { code: 'bad_request', message: `Kein Netz „${network}“ an diesem Gateway`, retryable: false };
     if (body.process != null) return { code: 'bad_request', message: 'Login-Vorgang unbekannt', retryable: false };
     return { code: 'network_error', message: 'Keine Bridge eingerichtet', retryable: false };
@@ -522,24 +553,33 @@ class Bridges {
     return msg;
   }
 
-  /** Anfrage an conn: Chat-IDs auf die der Bridge (neues Objekt). */
+  /** Anfrage an conn: Chat-IDs auf die der Bridge (neues Objekt); seit Bridge-Link 1.23 auch args.parent (Community). */
   mapOut(conn, body) {
     if (!this.reverse.get(conn.name)?.size || !body || typeof body !== 'object') return body;
     const out = { ...body };
     if (typeof out.chatId === 'string') out.chatId = this.outChat(conn, out.chatId);
-    if (out.args && typeof out.args === 'object' && typeof out.args.chatId === 'string') out.args = { ...out.args, chatId: this.outChat(conn, out.args.chatId) };
+    if (out.args && typeof out.args === 'object') {
+      const args = { ...out.args };
+      if (typeof args.chatId === 'string') args.chatId = this.outChat(conn, args.chatId);
+      if (typeof args.parent === 'string') args.parent = this.outChat(conn, args.parent);
+      out.args = args;
+    }
     return out;
   }
 
   /**
    * Ergebnis einer Anfrage: Chat-ID auf die des Gateways, Login-Vorgang merken. Treffer der Nutzersuche (search.v1,
-   * results[].chatId = schon bestehender Einzelchat) ebenso.
+   * results[].chatId = schon bestehender Einzelchat) und Gruppen einer Community (community.v1, groups[].chatId) ebenso.
    */
   mapResult(conn, t, data) {
     if (!data || typeof data !== 'object') return data;
     if (typeof data.chatId === 'string') data.chatId = this.inChat(conn, data.chatId);
     if (Array.isArray(data.results)) {
       for (const r of data.results) if (r && typeof r === 'object' && typeof r.chatId === 'string') r.chatId = this.inChat(conn, r.chatId);
+    }
+    // Gruppen einer Community (community_groups, Bridge-Link 1.23): chatId nur bei Chats, die es gibt.
+    if (Array.isArray(data.groups)) {
+      for (const g of data.groups) if (g && typeof g === 'object' && typeof g.chatId === 'string') g.chatId = this.inChat(conn, g.chatId);
     }
     if (t === 'net.login.start' && data.process != null) this.noteProcess(conn, data.process);
     return data;

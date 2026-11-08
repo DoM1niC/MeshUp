@@ -1037,6 +1037,12 @@ function netChat(c) {
     memberCount: memberCount(c.memberCount),
     // Seit Bridge-Link 1.21 (block.v1): Kontakt des Einzelchats im Netz blockiert; fehlt = nicht blockiert bzw. unbekannt.
     blocked: c.blocked === true,
+    // Seit Bridge-Link 1.23 (community.v1, docs/communities.md): nur Admins senden, Info nur für Admins, Ankündigungsgruppe
+    // der Community (parent), ich bin Admin – je fehlt = false (die Bridge schickt sie nur an ein Gateway mit community.v1).
+    announce: c.announce === true,
+    locked: c.locked === true,
+    defaultSub: c.defaultSub === true,
+    selfAdmin: c.selfAdmin === true,
   };
 }
 
