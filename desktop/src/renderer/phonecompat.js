@@ -192,6 +192,10 @@
  *      archived (true/false) wie pinned, muted und favorite – keine neue Anfrage. Archivierte stehen nicht in der Liste, sondern
  *      unter „Archiviert“ oben, bleiben archiviert, wenn Neues kommt, und zählen nicht zu den Ungelesenen am Chats-Symbol.
  *      Ältere Handys schicken kein archived und überlesen es an „chatSet“ – „Archivieren“ im Menü erst ab dieser Stufe
+ *  45  Eigene Listen der Chatliste wie „Neue Liste“ bei WhatsApp (chatlists.js, chatlist.js): Chats in „chats“ tragen lists
+ *      (IDs der Listen), „chatLists“ → {lists: [{id, name, emoji, color, chats}]} und Ereignis „chatLists“, „chatListSet“
+ *      {id?, name, emoji, color, chats?} → {id}, „chatListDelete“ {id}, „chatListAdd“ {id, chat, on}. Ältere Handys: keine
+ *      Listen-Chips, „+“ gesperrt mit Hinweis, kein „Zu Liste hinzufügen“ im Menü zum Chat
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -201,7 +205,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 44;
+  const API_LEVEL = 45;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -238,6 +242,7 @@
   const LEVEL_41 = 'customEmoji';
   const LEVEL_42 = 'netBlock netSearch';
   const LEVEL_43 = 'pollResults';
+  const LEVEL_45 = 'chatLists chatListSet chatListDelete chatListAdd';
 
   /** Anfrage → nötige Stufe; was hier fehlt, gibt es seit Stufe 1. */
   const REQUEST_LEVEL = Object.freeze(
@@ -270,6 +275,7 @@
       ...LEVEL_41.split(' ').map((t) => [t, 41]),
       ...LEVEL_42.split(' ').map((t) => [t, 42]),
       ...LEVEL_43.split(' ').map((t) => [t, 43]),
+      ...LEVEL_45.split(' ').map((t) => [t, 45]),
     ]),
   );
 
@@ -358,6 +364,8 @@
     netPollResults: 43,
     // Chats archivieren: archived an „chats“ und „chatSet“ (nur ein Feld) – „Archiviert“ oben in der Liste, Menü „Archivieren“.
     archive: 44,
+    // Eigene Listen der Chatliste: Chips, „Neue Liste erstellen“, „Zu Liste hinzufügen“ im Menü zum Chat.
+    chatLists: 45,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

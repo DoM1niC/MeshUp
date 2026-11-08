@@ -124,11 +124,13 @@ class DesktopBridge(
     netBook: eu.threedns.meshup.networks.NetContactBook? = null,
     /** Sticker-Sammlung des Handys (Stufe 35). */
     stickers: eu.threedns.meshup.data.StickerStore? = null,
+    /** Eigene Listen der Chatliste (Stufe 45). */
+    chatLists: eu.threedns.meshup.data.ChatLists? = null,
 ) {
     val store = LinkedDesktopStore(settings)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val sessions: MutableSet<DesktopSession> = ConcurrentHashMap.newKeySet()
-    private val api = DesktopApi(context, accountKey, myShortId, settings, repo, db, engine, transfers, stories, calls, scheduler, sos, scope, notifier, delivery, netBook, stickers) { message ->
+    private val api = DesktopApi(context, accountKey, myShortId, settings, repo, db, engine, transfers, stories, calls, scheduler, sos, scope, notifier, delivery, netBook, stickers, chatLists) { message ->
         sessions.forEach { runCatching { it.send(message) } }
     }
     private val jobs = ConcurrentHashMap<String, Job>()
@@ -829,6 +831,8 @@ class DesktopBridge(
                 if (DesktopNetLogin.eventWanted(remoteApi)) launch { api.pushNetLogins(this@DesktopSession) }
                 // Sticker-Sammlung (Stufe 35) ebenso.
                 if (DesktopStickers.eventWanted(remoteApi)) launch { api.pushStickers(this@DesktopSession) }
+                // Eigene Listen der Chatliste (Stufe 45) ebenso.
+                if (DesktopChatLists.eventWanted(remoteApi)) launch { api.pushChatLists(this@DesktopSession) }
                 launch { pushUpdates() }
                 launch { heartbeat() }
                 // „Zuletzt aktiv“ auch während langer Verbindungen aktuell halten (falls die App beendet wird).

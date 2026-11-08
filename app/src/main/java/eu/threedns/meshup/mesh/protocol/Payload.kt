@@ -790,6 +790,27 @@ sealed class Payload {
     ) : Payload()
 
     /**
+     * Nur in [Own]: eigene Liste der Chatliste [id] („Eigene Listen“, data.ChatLists) auf einem anderen eigenen Gerät angelegt,
+     * geändert bzw. gelöscht – vollständig: [name], [emoji] ("" = keins), [color] (devices.ChatListSync.COLORS), [position]
+     * (Reihenfolge der Chips), [chats] (Chat-IDs wie auf allen eigenen Geräten: Konto, Gruppen- bzw. Listen-UUID, `x:`-ID eines
+     * Netz-Chats) und die logische Uhr je Eintrag ([clocks], siehe devices.ChatListSync). [deleted] = gelöscht (dann ohne
+     * Chats). Listen gelten nur in MeshUp, nie in einem Netz. Ältere eigene Geräte kennen den Typ nicht und verwerfen ihn still.
+     */
+    @Serializable
+    @SerialName("own-chat-list")
+    data class OwnChatList(
+        val id: String,
+        val name: String = "",
+        val emoji: String = "",
+        val color: String = "",
+        val position: Long = 0,
+        val chats: List<String> = emptyList(),
+        val deleted: Boolean = false,
+        val clocks: List<OwnClockInfo> = emptyList(),
+        val createdAt: Long = 0,
+    ) : Payload()
+
+    /**
      * Mehrgeräte Phase 7: Abgleich eines Pseudonyms P zwischen den eigenen Geräten, die es haben (anonyme Gruppen auf
      * allen Geräten). Absender des Umschlags ist P selbst, Empfänger der Zustellschlüssel Q eines anderen eigenen Geräts
      * für P – frisch je Gerät und Pseudonym, nur den eigenen Geräten bekannt. Kein Kontoschlüssel, kein Geräteschlüssel und

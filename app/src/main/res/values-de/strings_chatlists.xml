@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Eigene Listen der Chatliste (data.ChatLists) – Chips wie „Neue Liste“ bei WhatsApp, nur in MeshUp. -->
+<resources>
+    <string name="chatlists_new">Neue Liste</string>
+    <string name="chatlists_create_title">Neue Liste erstellen</string>
+    <string name="chatlists_edit_title">Liste bearbeiten</string>
+    <string name="chatlists_name">Listenname</string>
+    <string name="chatlists_emoji">Emoji wählen</string>
+    <string name="chatlists_emoji_remove">Emoji entfernen</string>
+    <string name="chatlists_color">Farbe</string>
+    <string name="chatlists_color_green">Grün</string>
+    <string name="chatlists_color_teal">Petrol</string>
+    <string name="chatlists_color_blue">Blau</string>
+    <string name="chatlists_color_indigo">Indigo</string>
+    <string name="chatlists_color_purple">Lila</string>
+    <string name="chatlists_color_pink">Rosa</string>
+    <string name="chatlists_color_red">Rot</string>
+    <string name="chatlists_color_orange">Orange</string>
+    <string name="chatlists_color_amber">Bernstein</string>
+    <string name="chatlists_color_brown">Braun</string>
+    <string name="chatlists_suggestions">Vorschläge</string>
+    <string name="chatlists_sugg_family">Familie</string>
+    <string name="chatlists_sugg_friends">Freunde</string>
+    <string name="chatlists_sugg_work">Arbeit</string>
+    <string name="chatlists_sugg_important">Wichtig</string>
+    <string name="chatlists_sugg_later">Später lesen</string>
+    <string name="chatlists_sugg_club">Verein</string>
+    <string name="chatlists_sugg_neighbors">Nachbarn</string>
+    <string name="chatlists_sugg_school">Schule</string>
+    <string name="chatlists_included">Enthalten</string>
+    <string name="chatlists_add_chats">Personen oder Gruppen hinzufügen</string>
+    <string name="chatlists_remove_chat">%1$s entfernen</string>
+    <string name="chatlists_create">Liste erstellen</string>
+    <string name="chatlists_save">Speichern</string>
+    <string name="chatlists_delete">Liste löschen</string>
+    <string name="chatlists_delete_title">„%1$s“ löschen?</string>
+    <string name="chatlists_delete_text">Die Chats bleiben – nur die Liste verschwindet, auf all deinen Handys und am Computer.</string>
+    <string name="chatlists_deleted">Liste gelöscht</string>
+    <string name="chatlists_cancel">Abbrechen</string>
+    <string name="chatlists_hint">Listen gibt es nur in MeshUp – auf all deinen Handys und am Computer, nie in anderen Netzen.</string>
+    <string name="chatlists_add_to_list">Zu Liste hinzufügen</string>
+    <string name="chatlists_no_lists">Noch keine Listen</string>
+    <string name="chatlists_pick_search">Chats suchen</string>
+    <string name="chatlists_pick_done">Fertig</string>
+    <plurals name="chatlists_pick_selected">
+        <item quantity="one">%d ausgewählt</item>
+        <item quantity="other">%d ausgewählt</item>
+    </plurals>
+    <string name="chatlists_pick_none">Keine Chats gefunden</string>
+    <string name="chatlists_kind_group">Gruppe</string>
+    <string name="chatlists_kind_broadcast">Broadcast-Liste</string>
+    <string name="chatlists_kind_net">über %1$s</string>
+    <string name="chatlists_kind_net_group">Gruppe über %1$s</string>
+    <string name="chatlists_empty">Noch keine Chats in dieser Liste</string>
+    <string name="chatlists_added">Zu „%1$s“ hinzugefügt</string>
+    <string name="chatlists_removed">Aus „%1$s“ entfernt</string>
+    <string name="desktop_error_list_not_found">Diese Liste gibt es nicht mehr</string>
+</resources>

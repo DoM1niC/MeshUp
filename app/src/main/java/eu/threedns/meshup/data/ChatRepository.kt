@@ -2957,6 +2957,8 @@ class ChatRepository(
             db.net().deleteReadMarks(conversationId)
         }
         conversations.delete(conversationId)
+        // Eigene Listen (data.ChatLists): Ein gelöschter Chat fällt aus allen – auch, wenn er später wieder entsteht.
+        db.chatLists().removeChat(conversationId)
         // Gruppenbild und Banner (bzw. das Bild einer Netz-Gruppe) gehören nur diesem Chat.
         media.delete(conv.avatarPath)
         media.delete(conv.bannerPath)

@@ -155,6 +155,8 @@ internal class DesktopApi(
     private val netBook: eu.threedns.meshup.networks.NetContactBook?,
     /** Sticker-Sammlung des Handys (Stufe 35, [DesktopStickers]); null = keine (Tests). */
     private val stickers: eu.threedns.meshup.data.StickerStore? = null,
+    /** Eigene Listen der Chatliste (Stufe 45, [DesktopChatLists]); null = keine (Tests). */
+    private val chatLists: eu.threedns.meshup.data.ChatLists? = null,
     /** Ereignis an alle verbundenen Computer. */
     private val broadcast: suspend (JsonObject) -> Unit,
 ) {
@@ -429,6 +431,14 @@ internal class DesktopApi(
             obj()
         }
         "chatSet" -> chatSet(request)
+        // Stufe 45: eigene Listen der Chatliste (DesktopChatLists, data.ChatLists) – wie die Chips über der Chatliste der App.
+        DesktopChatLists.REQUEST -> obj("lists" to chatListsJson())
+        DesktopChatLists.SET -> chatListSet(request)
+        DesktopChatLists.DELETE -> {
+            if (!chatListsOrFail().delete(request.str("id") ?: fail(R.string.desktop_error_bad_request))) fail(R.string.desktop_error_list_not_found)
+            obj()
+        }
+        DesktopChatLists.ADD -> chatListAdd(request)
         // Stufe 14: Menü zum Chat in der Chatliste (DesktopChatActions).
         DesktopChatActions.UNREAD -> markUnread(request)
         DesktopChatActions.NET_ARCHIVE -> netArchive(request)
@@ -899,6 +909,57 @@ internal class DesktopApi(
         return obj("sticker" to s.id)
     }
 
+    // ---------------------------------------------------------------- Eigene Listen (Stufe 45)
+
+    private fun chatListsOrFail(): eu.threedns.meshup.data.ChatLists = chatLists ?: fail(R.string.desktop_error_unknown_request)
+
+    /** Chats, die der Computer sieht: die Chatliste ohne gesperrte ([DesktopChatLocks]). */
+    private suspend fun desktopChatIds(): Set<String> = repo.chatList().first().filter { !it.conversation.locked }.mapTo(HashSet()) { it.conversation.id }
+
+    private suspend fun chatListsJson(): JsonArray {
+        val lists = chatListsOrFail()
+        return DesktopChatLists.json(lists.all(), db.chatLists().members(), desktopChatIds())
+    }
+
+    /**
+     * Stufe 45: Liste anlegen (ohne `id`) bzw. ändern – Name, Emoji, Farbe und auf Wunsch genau diese Chats. Was der Computer
+     * nicht sieht (gesperrte Chats, solche, die es hier noch nicht gibt), bleibt in der Liste (devices.ChatListSync.keepHidden).
+     */
+    private suspend fun chatListSet(request: JsonObject): JsonObject {
+        val lists = chatListsOrFail()
+        val wish = DesktopChatLists.wish(request) ?: fail(R.string.desktop_error_bad_request)
+        if (eu.threedns.meshup.devices.ChatListSync.cleanName(wish.name).isEmpty()) fail(R.string.desktop_error_name_empty)
+        val shown = desktopChatIds()
+        val chats = wish.chats?.filter { it in shown }
+        if (wish.id == null) {
+            val id = lists.create(wish.name, wish.emoji, wish.color, chats.orEmpty()) ?: fail(R.string.desktop_error_not_allowed)
+            return obj("id" to id)
+        }
+        val current = lists.get(wish.id) ?: fail(R.string.desktop_error_list_not_found)
+        val ok = lists.update(wish.id, wish.name, wish.emoji, wish.color ?: current.color, chats ?: lists.chats(wish.id), shown = shown.takeIf { chats != null })
+        if (!ok) fail(R.string.desktop_error_list_not_found)
+        return obj("id" to wish.id)
+    }
+
+    /** Stufe 45: „Zu Liste hinzufügen“ im Menü zum Chat – einen Chat aufnehmen bzw. herausnehmen. */
+    private suspend fun chatListAdd(request: JsonObject): JsonObject {
+        val lists = chatListsOrFail()
+        val (id, chat, on) = DesktopChatLists.add(request) ?: fail(R.string.desktop_error_bad_request)
+        if (chat !in desktopChatIds()) fail(R.string.desktop_error_chat_not_found)
+        if (!lists.setChats(id, listOf(chat), on)) fail(R.string.desktop_error_list_not_found)
+        return obj()
+    }
+
+    /** Stufe 45: Listen an den Computer – gleich beim Verbinden und bei jeder Änderung (auch wenn ein Chat dazukommt oder geht). */
+    suspend fun pushChatLists(session: Session) {
+        val lists = chatLists ?: return
+        combine(lists.lists, lists.members, repo.sharedChatList) { l, m, rows -> Triple(l, m, rows) }
+            .paced()
+            .map { (l, m, rows) -> DesktopChatLists.json(l, m, rows.filter { !it.conversation.locked }.mapTo(HashSet()) { it.conversation.id }) }
+            .distinctUntilChanged()
+            .collect { session.send(event(DesktopChatLists.EVENT, "lists" to it)) }
+    }
+
     // ---------------------------------------------------------------- Ereignisse
 
     suspend fun pushChats(session: Session) {
@@ -1238,6 +1299,8 @@ internal class DesktopApi(
             "favorite" to c.favorite,
             // Stufe 44: archiviert (steht am Computer unter „Archiviert“ statt in der Liste).
             "archived" to c.archived,
+            // Stufe 45: eigene Listen, in denen der Chat steht (DesktopChatLists) – fehlt, wenn in keiner.
+            "lists" to row.lists().takeIf { it.isNotEmpty() }?.let { ids -> JsonArray(ids.sorted().map { JsonPrimitive(it) }) },
             "online" to (!group && c.peerKey in online),
             "status" to when {
                 group -> null
@@ -3629,6 +3692,7 @@ internal class DesktopApi(
                 R.string.desktop_error_file_missing to "FILE_MISSING",
                 R.string.desktop_error_file_too_large to "FILE_TOO_LARGE",
                 R.string.desktop_error_image to "IMAGE",
+                R.string.desktop_error_list_not_found to "LIST_NOT_FOUND",
                 R.string.desktop_error_locreq_closed to "LOCREQ_CLOSED",
                 R.string.desktop_error_locreq_direct to "LOCREQ_DIRECT",
                 R.string.desktop_error_locreq_open to "LOCREQ_OPEN",

@@ -81,6 +81,8 @@ class OwnSync(
     private val netStory: suspend (Payload.OwnNetStory) -> Unit = {},
     /** Eigene Sticker-Sammlung von einem anderen eigenen Gerät (data.StickerSync.apply; [String] = dessen Geräteschlüssel). */
     private val stickers: suspend (String, Payload.OwnStickers) -> Unit = { _, _ -> },
+    /** Eigene Listen der Chatliste (data.ChatLists, Payload.OwnChatList). */
+    private val chatList: suspend (Payload.OwnChatList) -> Unit = {},
 ) {
     private val messages = db.messages()
     private val conversations = db.conversations()
@@ -178,6 +180,8 @@ class OwnSync(
             // Phase 7
             is Payload.OwnGroup -> ownGroup(inner)
             is Payload.OwnBroadcast -> applyBroadcast(inner)
+            // Eigene Listen der Chatliste – nur mit dem Konto, nie unter einem Pseudonym.
+            is Payload.OwnChatList -> if (self == myKey) chatList(inner)
             else -> Unit
         }
     }

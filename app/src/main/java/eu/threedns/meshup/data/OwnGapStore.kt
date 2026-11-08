@@ -58,6 +58,8 @@ class OwnGapStore(
     private val peer: String,
     /** Eigene Sticker-Sammlung (Pakete, Favoriten) – ihre Uhren stehen wie die übrigen in own_clocks. */
     private val stickers: StickerSync? = null,
+    /** Eigene Listen der Chatliste (data.ChatLists) – ihre Uhren ebenso („list:<ID>:…“). */
+    private val chatLists: ChatLists? = null,
 ) : GapStore {
     private val messages = db.messages()
     private val conversations = db.conversations()
@@ -400,11 +402,13 @@ class OwnGapStore(
         val broadcasts = LinkedHashSet<String>()
         val current = settings.settings.value
         val stickerItems = mutableListOf<String>()
+        val listItems = mutableListOf<String>()
         for (item in items) {
             val at = clocks[item] ?: continue
             runCatching {
                 when {
                     eu.threedns.meshup.devices.StickerSyncRules.isItem(item) -> stickerItems += item
+                    item.startsWith(eu.threedns.meshup.devices.ChatListSync.CLOCK_PREFIX) -> listItems += item
                     item == OwnStateRules.PROFILE -> out += own(null, profile(at))
                     item.startsWith(CONTACT) -> contactEvent(item, at)?.let { out += own(null, it) }
                     item.startsWith(CHAT) -> {
@@ -429,6 +433,10 @@ class OwnGapStore(
         val sync = stickers
         if (stickerItems.isNotEmpty() && sync != null) {
             runCatching { sync.events(stickerItems).forEach { out += own(null, it) } }.onFailure { Log.w(TAG, "Sticker-Abgleich nicht gebaut", it) }
+        }
+        val lists = chatLists
+        if (listItems.isNotEmpty() && lists != null) {
+            runCatching { lists.events(listItems).forEach { out += own(null, it) } }.onFailure { Log.w(TAG, "Eigene Listen nicht gebaut", it) }
         }
         return out
     }

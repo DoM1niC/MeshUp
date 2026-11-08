@@ -308,13 +308,23 @@ import kotlinx.serialization.json.JsonPrimitive
  *     `archived` (true/false) an wie `pinned`, `muted` und `favorite`. Archivierte stehen nicht in der Liste, sondern unter
  *     „Archiviert“ oben; sie bleiben archiviert, auch wenn Neues kommt, und zählen nicht zu den Ungelesenen am Reiter. Ältere
  *     Handys schicken kein `archived` – der Computer bietet Archivieren erst ab dieser Stufe an (phonecompat.js, `archive`).
+ * 45. Eigene Listen der Chatliste wie „Neue Liste“ bei WhatsApp ([DesktopChatLists], data.ChatLists – nur in MeshUp, auf allen
+ *     eigenen Handys gleich): Chats in „chats“ tragen `lists` (IDs der Listen, in denen sie stehen; fehlt = in keiner).
+ *     `{t: "chatLists"}` → `{lists: [{id, name, emoji, color, chats}]}` in der Reihenfolge der Chips (`emoji` null = keins,
+ *     `color` einer der festen Namen aus devices.ChatListSync.COLORS, `chats` ohne gesperrte), Ereignis „chatLists“ mit
+ *     `lists` gleich beim Verbinden und bei jeder Änderung (nur an Computer ab dieser Stufe). `{t: "chatListSet", id?, name,
+ *     emoji?, color?, chats?}` → `{id}` legt an (ohne `id`) bzw. ändert – `chats` = genau diese Chats, fehlt = unverändert; was
+ *     der Computer nicht sieht (gesperrte Chats), bleibt darin. `{t: "chatListDelete", id}` → `{}`, `{t: "chatListAdd", id,
+ *     chat, on}` → `{}` („Zu Liste hinzufügen“ im Menü zum Chat). Fehler NAME_EMPTY, LIST_NOT_FOUND, BAD_REQUEST,
+ *     CHAT_NOT_FOUND. Ältere Handys kennen die Anfragen nicht – der Computer zeigt Listen erst ab dieser Stufe und sperrt „+“
+ *     (phonecompat.js, Funktion `chatLists`).
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 44
+    const val API_LEVEL = 45
     const val VERSION = 1
     const val CALLS = 1
 

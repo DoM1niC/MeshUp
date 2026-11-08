@@ -1,0 +1,254 @@
+package eu.threedns.meshup.data
+
+import android.util.Log
+import androidx.room3.withWriteTransaction
+import eu.threedns.meshup.data.db.AppDatabase
+import eu.threedns.meshup.data.db.ChatListEntity
+import eu.threedns.meshup.data.db.ChatListMemberEntity
+import eu.threedns.meshup.data.db.OwnClockEntity
+import eu.threedns.meshup.devices.ChatListSync
+import eu.threedns.meshup.devices.DeviceLists
+import eu.threedns.meshup.devices.ItemMerge
+import eu.threedns.meshup.devices.LogicalClock
+import eu.threedns.meshup.mesh.protocol.OwnClockInfo
+import eu.threedns.meshup.mesh.protocol.Payload
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.util.UUID
+
+/**
+ * „Eigene Listen“ der Chatliste wie „Neue Liste“ bei WhatsApp – nur in MeshUp (nie in einem Netz), aber auf allen eigenen
+ * Handys und am Computer gleich: Name, Emoji, Farbe und die Chats darin (Einzelchats, Gruppen, Broadcast-Listen, Netz-Chats).
+ * Ein Chat kann in mehreren Listen sein; ein gelöschter Chat fällt aus allen (ChatRepository.deleteChat). Die Chatliste trägt
+ * die Listen je Chat (ChatListRow.listIds), die Chips kommen aus [lists].
+ *
+ * Abgleich: Jede Änderung geht vollständig an die anderen eigenen Geräte ([Payload.OwnChatList] im Abgleich-Kanal), die Uhren je
+ * Eintrag stehen in own_clocks (`list:<ID>:…`, Regeln in devices.ChatListSync) – so bringt auch der Lückenfüller (Phase 5b,
+ * data.OwnGapStore) nach, was ein Gerät verpasst hat. Beim Koppeln kommen Tabellen und Uhren mit dem Schnappschuss. Ohne weitere
+ * eigene Geräte entsteht nichts – kein Umschlag, keine Uhr.
+ */
+class ChatLists(
+    private val db: AppDatabase,
+    private val outbox: Outbox,
+    private val devices: DeviceLists,
+) {
+    private val dao = db.chatLists()
+    private val own = db.ownState()
+    private val lock = Mutex()
+
+    /** Die Listen der Chips (ohne gelöschte), in ihrer Reihenfolge. */
+    val lists: Flow<List<ChatListEntity>> = dao.observe()
+
+    /** Alle Zuordnungen Liste → Chat der nicht gelöschten Listen. */
+    val members: Flow<List<ChatListMemberEntity>> = dao.observeMembers()
+
+    /** Gibt es weitere eigene Geräte (ohne Computer)? Sonst gleicht nichts ab. */
+    private fun hasOthers(): Boolean = devices.syncDevices().isNotEmpty()
+
+    /** Liste [id] (null = gibt es nicht bzw. gelöscht). */
+    suspend fun get(id: String): ChatListEntity? = dao.get(id)?.takeIf { !it.deleted }
+
+    suspend fun all(): List<ChatListEntity> = dao.all()
+
+    /** Chats in Liste [id] – auch solche, die es hier (noch) nicht gibt. */
+    suspend fun chats(id: String): Set<String> = dao.chats(id).toSet()
+
+    /** Neue Liste; null = Name leer bzw. schon [ChatListSync.MAX_LISTS] Listen. */
+    suspend fun create(name: String, emoji: String?, color: String?, chats: Collection<String>): String? {
+        val clean = ChatListSync.cleanName(name).takeIf { it.isNotEmpty() } ?: return null
+        val id = UUID.randomUUID().toString()
+        val payload = lock.withLock {
+            if (dao.countAll() >= ChatListSync.MAX_LISTS) return null
+            val now = System.currentTimeMillis()
+            val position = maxOf(now, (dao.all().maxOfOrNull { it.position } ?: 0) + 1)
+            val state = ChatListSync.State(
+                name = clean,
+                emoji = ChatListSync.cleanEmoji(emoji).orEmpty(),
+                color = ChatListSync.cleanColor(color),
+                position = position,
+                chats = chats.filter { ChatListSync.validChat(it) }.take(ChatListSync.MAX_CHATS).toCollection(LinkedHashSet()),
+            )
+            write(id, null, state, now)
+            stamp(id, null, state, now)
+        }
+        Log.i(TAG, "Liste ${id.take(8)} angelegt (${chats.size} Chats)")
+        payload?.let { send(it) }
+        return id
+    }
+
+    /**
+     * Liste [id] ändern: Name, Emoji ("" bzw. null = keins), Farbe und genau diese Chats. Mit [shown] kannte der Bildschirm nur
+     * diese Chats (Computer ohne gesperrte, Chats, die es hier noch nicht gibt) – die übrigen bleiben darin. false = gibt es
+     * nicht (mehr) bzw. Name leer.
+     */
+    suspend fun update(id: String, name: String, emoji: String?, color: String?, chats: Collection<String>, shown: Set<String>? = null): Boolean {
+        val clean = ChatListSync.cleanName(name).takeIf { it.isNotEmpty() } ?: return false
+        val payload = lock.withLock {
+            val (entity, before) = current(id) ?: return false
+            val wanted = if (shown != null) ChatListSync.keepHidden(before.chats, shown, chats) else chats.filter { ChatListSync.validChat(it) }.toSet()
+            val state = before.copy(
+                name = clean,
+                emoji = ChatListSync.cleanEmoji(emoji).orEmpty(),
+                color = ChatListSync.cleanColor(color),
+                chats = wanted.take(ChatListSync.MAX_CHATS).toCollection(LinkedHashSet()),
+            )
+            if (state == before) return true
+            write(id, before, state, entity.createdAt)
+            stamp(id, before, state, entity.createdAt)
+        }
+        payload?.let { send(it) }
+        return true
+    }
+
+    /** Chats [chats] in Liste [id] aufnehmen ([on]) bzw. herausnehmen. false = Liste gibt es nicht (mehr). */
+    suspend fun setChats(id: String, chats: Collection<String>, on: Boolean): Boolean {
+        val payload = lock.withLock {
+            val (entity, before) = current(id) ?: return false
+            val valid = chats.filter { ChatListSync.validChat(it) }
+            val next = if (on) (before.chats + valid).take(ChatListSync.MAX_CHATS).toSet() else before.chats - valid.toSet()
+            if (next == before.chats) return true
+            val state = before.copy(chats = next)
+            write(id, before, state, entity.createdAt)
+            stamp(id, before, state, entity.createdAt)
+        }
+        payload?.let { send(it) }
+        return true
+    }
+
+    /** Liste löschen (bleibt als Grabstein ohne Chats). false = gibt es nicht (mehr). */
+    suspend fun delete(id: String): Boolean {
+        val payload = lock.withLock {
+            val (entity, before) = current(id) ?: return false
+            val state = before.copy(deleted = true, chats = emptySet())
+            write(id, before, state, entity.createdAt)
+            stamp(id, before, state, entity.createdAt)
+        }
+        Log.i(TAG, "Liste ${id.take(8)} gelöscht")
+        payload?.let { send(it) }
+        return true
+    }
+
+    // ---------------------------------------------------------------- Von einem anderen eigenen Gerät
+
+    /** Liste von einem anderen eigenen Gerät (schon geprüft: steht in der eigenen aktuellen Liste). */
+    suspend fun apply(p: Payload.OwnChatList) {
+        if (!ChatListSync.validId(p.id)) return
+        val result = lock.withLock {
+            val existing = dao.get(p.id)
+            if (existing == null && dao.countAll() >= ChatListSync.MAX_LISTS) return
+            val local = existing?.let { stateOf(it, dao.chats(it.id).toSet()) }
+            val name = ChatListSync.cleanName(p.name).ifEmpty { local?.name.orEmpty() }
+            if (name.isEmpty() && !p.deleted) return
+            val remote = ChatListSync.State(
+                name = name,
+                emoji = ChatListSync.cleanEmoji(p.emoji).orEmpty(),
+                color = ChatListSync.cleanColor(p.color),
+                position = p.position,
+                deleted = p.deleted,
+                chats = if (p.deleted) emptySet() else p.chats.asSequence().filter { ChatListSync.validChat(it) }.take(ChatListSync.MAX_CHATS).toCollection(LinkedHashSet()),
+            )
+            val remoteClocks = ItemMerge.clocksOf(p.clocks, ChatListSync::validItem, ChatListSync.MAX_CLOCKS)
+            val merge = ChatListSync.merge(local, clocksOf(p.id), remote, remoteClocks)
+            if (local != null && merge.changed.isEmpty() && merge.state == local) {
+                saveClocks(p.id, merge.clocks)
+                return
+            }
+            val now = System.currentTimeMillis()
+            write(p.id, local, merge.state, existing?.createdAt ?: p.createdAt.takeIf { it in 1..now } ?: now)
+            saveClocks(p.id, merge.clocks)
+            merge
+        }
+        Log.i(TAG, "Liste ${p.id.take(8)} von einem anderen Gerät: ${if (result.state.deleted) "gelöscht" else "${result.changed.size} Änderung(en), ${result.state.chats.size} Chats"}")
+    }
+
+    /** Phase 5b: Abgleich-Ereignisse zu den Uhren [items] (Lückenfüller) – die Listen, wie sie hier stehen. */
+    suspend fun events(items: Collection<String>): List<Payload.OwnChatList> = lock.withLock {
+        items.mapNotNull { ChatListSync.parseClock(it)?.first }.distinct().mapNotNull { id ->
+            val entity = dao.get(id) ?: return@mapNotNull null
+            payloadOf(entity, stateOf(entity, dao.chats(id).toSet()), clocksOf(id))
+        }
+    }
+
+    // ---------------------------------------------------------------- Bausteine
+
+    private suspend fun current(id: String): Pair<ChatListEntity, ChatListSync.State>? {
+        val entity = dao.get(id)?.takeIf { !it.deleted } ?: return null
+        return entity to stateOf(entity, dao.chats(id).toSet())
+    }
+
+    private fun stateOf(e: ChatListEntity, chats: Set<String>) = ChatListSync.State(
+        name = e.name,
+        emoji = e.emoji.orEmpty(),
+        color = e.color,
+        position = e.position,
+        deleted = e.deleted,
+        chats = if (e.deleted) emptySet() else chats,
+    )
+
+    /** Stand [after] (vorher [before]) in die Datenbank – Liste und die geänderten Zuordnungen in einem Zug. */
+    private suspend fun write(id: String, before: ChatListSync.State?, after: ChatListSync.State, createdAt: Long) {
+        val now = System.currentTimeMillis()
+        val old = before?.chats.orEmpty()
+        db.withWriteTransaction {
+            dao.upsert(ChatListEntity(id, after.name, after.emoji.ifEmpty { null }, after.color, after.position, createdAt, after.deleted))
+            if (after.deleted) {
+                dao.clearMembers(id)
+            } else {
+                (old - after.chats).chunked(SQL_CHUNK).forEach { dao.removeMembers(id, it) }
+                dao.addMembers((after.chats - old).map { ChatListMemberEntity(id, it, now) })
+            }
+        }
+    }
+
+    /**
+     * Hier geändert: neue Uhr für die geänderten Einträge (nie früher als die letzte bekannte), dann der ganze Stand für die
+     * anderen eigenen Geräte. Ohne weitere eigene Geräte nichts (null).
+     */
+    private suspend fun stamp(id: String, before: ChatListSync.State?, after: ChatListSync.State, createdAt: Long): Payload.OwnChatList? {
+        if (!hasOthers()) return null
+        val changed = ChatListSync.changedItems(before, after)
+        val known = clocksOf(id)
+        if (changed.isNotEmpty()) {
+            val at = LogicalClock.next(System.currentTimeMillis(), changed.mapNotNull { known[it] }.maxOrNull())
+            saveClocks(id, changed.associateWith { at })
+        }
+        val entity = ChatListEntity(id, after.name, after.emoji.ifEmpty { null }, after.color, after.position, createdAt, after.deleted)
+        return payloadOf(entity, after, clocksOf(id))
+    }
+
+    private fun payloadOf(e: ChatListEntity, state: ChatListSync.State, clocks: Map<String, Long>) = Payload.OwnChatList(
+        id = e.id,
+        name = state.name,
+        emoji = state.emoji,
+        color = state.color,
+        position = state.position,
+        chats = state.chats.toList(),
+        deleted = state.deleted,
+        clocks = ChatListSync.ordered(state, clocks).map { (item, at) -> OwnClockInfo(item, at) },
+        createdAt = e.createdAt,
+    )
+
+    /** Uhren der Liste [id] (Einträge ohne Präfix). */
+    private suspend fun clocksOf(id: String): Map<String, Long> {
+        val prefix = ChatListSync.clockPrefix(id)
+        return own.clocksWithPrefix(prefix).mapNotNull { row -> row.item.removePrefix(prefix).takeIf { ChatListSync.validItem(it) }?.let { it to row.at } }.toMap()
+    }
+
+    private suspend fun saveClocks(id: String, clocks: Map<String, Long>) {
+        if (clocks.isEmpty()) return
+        own.setClocks(clocks.map { (item, at) -> OwnClockEntity(ChatListSync.clockItem(id, item), at) })
+    }
+
+    private suspend fun send(payload: Payload.OwnChatList) {
+        val ids = runCatching { outbox.syncOwn(null, payload) }
+            .onFailure { Log.w(TAG, "Liste ${payload.id.take(8)} nicht versiegelt: ${it.message}") }
+            .getOrDefault(emptyList())
+        outbox.announce(ids)
+    }
+
+    private companion object {
+        const val TAG = "ChatLists"
+        const val SQL_CHUNK = 500
+    }
+}

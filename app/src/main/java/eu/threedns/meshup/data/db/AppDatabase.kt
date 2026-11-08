@@ -10,7 +10,7 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 
 /** Aktuelle Schemaversion – auch für die Kontoübertragung (neuere Backups ablehnen). */
-const val DB_VERSION = 47
+const val DB_VERSION = 48
 
 /**
  * 11 → 12: Likes für Status (story_views.liked und likedAt). Von Hand statt als AutoMigration: nur zwei
@@ -507,6 +507,23 @@ val MIGRATION_ARCHIVED = Migration(46, 47) { connection ->
     connection.execSQL("ALTER TABLE `conversations` ADD COLUMN `archived` INTEGER NOT NULL DEFAULT 0")
 }
 
+/**
+ * 47 → 48: Eigene Listen der Chatliste (chat_lists, chat_list_members – data.ChatLists, wie „Neue Liste“ bei WhatsApp). Nur zwei
+ * neue Tabellen und ein Index; in sich geschlossen, damit sie sich beim Zusammenführen umnummerieren lässt (ChatListsMigrationTest
+ * vergleicht mit den Schema-Dateien).
+ */
+val MIGRATION_CHAT_LISTS = Migration(47, 48) { connection ->
+    connection.execSQL(
+        "CREATE TABLE IF NOT EXISTS `chat_lists` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `emoji` TEXT, `color` TEXT NOT NULL, " +
+            "`position` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `deleted` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`))",
+    )
+    connection.execSQL(
+        "CREATE TABLE IF NOT EXISTS `chat_list_members` (`listId` TEXT NOT NULL, `conversationId` TEXT NOT NULL, `addedAt` INTEGER NOT NULL, " +
+            "PRIMARY KEY(`listId`, `conversationId`))",
+    )
+    connection.execSQL("CREATE INDEX IF NOT EXISTS `index_chat_list_members_conversationId` ON `chat_list_members` (`conversationId`)")
+}
+
 @Database(
     entities = [
         ContactEntity::class,
@@ -551,6 +568,8 @@ val MIGRATION_ARCHIVED = Migration(46, 47) { connection ->
         StickerPackItemEntity::class,
         CallDeletionEntity::class,
         NetReadMarkEntity::class,
+        ChatListEntity::class,
+        ChatListMemberEntity::class,
     ],
     version = DB_VERSION,
     exportSchema = true,
@@ -586,6 +605,9 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun storage(): StorageDao
     abstract fun stickers(): StickerDao
 
+    /** Eigene Listen der Chatliste (data.ChatLists). */
+    abstract fun chatLists(): ChatListDao
+
     companion object {
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "meshup.db")
@@ -606,6 +628,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_NET_READ_MARKS,
                     MIGRATION_NET_BLOCKED,
                     MIGRATION_ARCHIVED,
+                    MIGRATION_CHAT_LISTS,
                 )
                 .build()
     }

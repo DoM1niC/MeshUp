@@ -89,6 +89,9 @@ class IncomingHandler(
     /** Abgleich der eigenen Sticker-Sammlung (Payload.OwnStickers); kommt nach dem Aufbau dazu (AppContainer). */
     var stickerSync: StickerSync? = null
 
+    /** Eigene Listen der Chatliste (Payload.OwnChatList); kommen nach dem Aufbau dazu (AppContainer). */
+    var chatLists: ChatLists? = null
+
     /**
      * Postfach (mesh.Mailbox): Quittungen, die ein Empfänger im Zustellweg mitschickt, weil er unsere Umschläge aus dem Postfach
      * eines Mesh-Nodes abgeholt hat – an die Engine (MeshEngine.confirmAcks). Setzt der AppContainer.
@@ -114,6 +117,7 @@ class IncomingHandler(
         ownGroup = { onOwnGroup(it) },
         netStory = { stories.receiveNetFromOwn(it) },
         stickers = { from, p -> stickerSync?.apply(from, p) },
+        chatList = { chatLists?.apply(it) },
     )
 
     /** Zustellweg an Absender, wenn ihr Umschlag weitergereicht ankam (Nachrichteninfo). */
@@ -545,7 +549,7 @@ class IncomingHandler(
             is Payload.MultiDevice, is Payload.FromDevice, is Payload.DeviceLeave,
             is Payload.Own, is Payload.Bridged, is Payload.DeleteForMe, is Payload.OwnReceipt,
             is Payload.OwnContact, is Payload.OwnChat, is Payload.OwnSettings, is Payload.OwnCall, is Payload.OwnCallDelete, is Payload.OwnNetStory, is Payload.OwnReceipts,
-            is Payload.OwnStickers, is Payload.OwnGroup, is Payload.OwnBroadcast, is Payload.PseudonymSync -> Unit
+            is Payload.OwnStickers, is Payload.OwnGroup, is Payload.OwnBroadcast, is Payload.OwnChatList, is Payload.PseudonymSync -> Unit
             is Payload.Route -> if (!pseudonym) onRoute(senderKey, content)
             // Netze über eine Bridge: nur von einer selbst gekoppelten Bridge (networks.Networks), nie unter einem Pseudonym.
             is Payload.NetHello, is Payload.NetState, is Payload.NetLoginStep, is Payload.NetChat, is Payload.NetChatGone,

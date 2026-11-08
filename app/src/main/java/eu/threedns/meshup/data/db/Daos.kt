@@ -47,7 +47,12 @@ data class ChatListRow(
     val unreadMention: Boolean = false,
     /** Letzte Nachricht steht in einem Thread: die Wurzel (data.Threads) – der Computer öffnet dann den Thread. */
     val lastThread: String? = null,
-)
+    /** Eigene Listen, in denen der Chat steht (IDs, durch Komma getrennt; data.ChatLists) – null = in keiner. */
+    val listIds: String? = null,
+) {
+    /** Die IDs aus [listIds]. */
+    fun lists(): List<String> = listIds?.split(',')?.filter { it.isNotEmpty() }.orEmpty()
+}
 
 /** Chat für App-Shortcuts und Direct Share ([ConversationDao.observeShortcutRows]) – ohne letzte Nachricht. */
 data class ShortcutRow(
@@ -307,7 +312,8 @@ internal const val CHAT_LIST =
           f.name AS lastFileName, f.mime AS lastFileMime, f.fileId AS lastFileId, (f.complete OR f.own) AS lastFileReady, f.size AS lastFileSize,
           m.viewOnce AS lastViewOnce, m.radio AS lastRadio, m.videoNote AS lastVideoNote, m.sticker AS lastSticker, m.threadRootId AS lastThread,
           (SELECT COUNT(*) FROM group_members bm WHERE bm.groupId = c.id) AS memberCount,
-          EXISTS (SELECT 1 FROM messages um WHERE um.conversationId = c.id AND um.mentionsMe = 1 AND um.read = 0 AND um.outgoing = 0 AND um.deleted = 0) AS unreadMention
+          EXISTS (SELECT 1 FROM messages um WHERE um.conversationId = c.id AND um.mentionsMe = 1 AND um.read = 0 AND um.outgoing = 0 AND um.deleted = 0) AS unreadMention,
+          (SELECT group_concat(lm.listId) FROM chat_list_members lm JOIN chat_lists cl ON cl.id = lm.listId WHERE lm.conversationId = c.id AND cl.deleted = 0) AS listIds
         FROM conversations c
         LEFT JOIN messages m ON m.id = c.lastMessageId
         LEFT JOIN files f ON f.fileId = m.fileId
