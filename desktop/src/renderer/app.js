@@ -1446,11 +1446,11 @@ function chatRowEl(c) {
     h(
       'div',
       { class: 'body' },
-      h('div', { class: 'line' }, h('span', { class: 'title', title: c.title }, c.title), h('span', { class: 'time' }, chatTime(c.lastTime))),
+      h('div', { class: 'line' }, peekText(h('span', { class: 'title', title: c.title }, c.title), c.id), h('span', { class: 'time' }, chatTime(c.lastTime))),
       h(
         'div',
         { class: 'line' },
-        h('span', { class: 'preview' }, preview),
+        peekText(h('span', { class: 'preview' }, preview), c.id),
         c.groupCall ? h('span', { class: 'call-live', title: t('call_group_running') }, icon('call')) : null,
         c.muted ? icon('muted', 'muted-icon') : null,
         c.pinned ? icon('pin', 'muted-icon') : null,
@@ -1466,29 +1466,39 @@ function chatRowEl(c) {
 }
 
 /**
- * Vorschau eines Chats wie in der App (ChatPeekDialog): Mit der Maus kurz auf dem Profilbild verweilen (am Touchscreen lange
- * drücken) zeigt die letzten Nachrichten als kleine Blasen, ohne den Chat zu öffnen – „more“ liest nur, markiert nichts als
- * gelesen und lässt den offenen Chat am Handy, wie er ist. Darunter „Chat öffnen“.
+ * Vorschau eines Chats wie in der App (ChatPeekDialog): Mit der Maus kurz auf dem Profilbild, dem Namen oder der letzten
+ * Nachricht verweilen (am Touchscreen lange aufs Bild drücken) zeigt die letzten Nachrichten als kleine Blasen, ohne den Chat
+ * zu öffnen – „more“ liest nur, markiert nichts als gelesen und lässt den offenen Chat am Handy, wie er ist. Darunter
+ * „Chat öffnen“.
  */
 const PEEK = { timer: 0, close: 0 };
 const PEEK_DWELL_MS = 700;
 const PEEK_MESSAGES = 12;
 
-function wirePeek(av, id) {
-  av.addEventListener('pointerenter', (e) => {
+/**
+ * Verweilen mit der Maus auf el öffnet die Vorschau neben anchor() – beim Bild neben dem Bild, bei Name und letzter Nachricht
+ * neben der ganzen Zeile (sonst ginge sie unter dem Zeiger über dem Text auf). anchor wird erst beim Öffnen bestimmt: morph
+ * hängt die Teile einer neu gezeichneten Zeile in die stehende Zeile um.
+ */
+function wirePeekHover(el, id, anchor = () => el) {
+  el.addEventListener('pointerenter', (e) => {
     if (e.pointerType !== 'mouse') return;
     clearTimeout(PEEK.timer);
     clearTimeout(PEEK.close);
     if (document.querySelector(`.chat-peek[data-chat="${CSS.escape(id)}"]:not(.leaving)`)) return;
     // Nicht über ein offenes Menü, einen Dialog oder eine andere Auswahl hinweg (die schlösse sonst einfach).
     PEEK.timer = setTimeout(() => {
-      if (!document.querySelector('.menu:not(.leaving), .popover:not(.chat-peek):not(.leaving), .emoji-panel:not(.leaving), .overlay')) openPeek(id, av);
+      if (!document.querySelector('.menu:not(.leaving), .popover:not(.chat-peek):not(.leaving), .emoji-panel:not(.leaving), .overlay')) openPeek(id, anchor());
     }, PEEK_DWELL_MS);
   });
-  av.addEventListener('pointerleave', () => {
+  el.addEventListener('pointerleave', () => {
     clearTimeout(PEEK.timer);
     closePeekSoon();
   });
+}
+
+function wirePeek(av, id) {
+  wirePeekHover(av, id);
   // Langes Drücken am Touchscreen (kein Rechtsklick – der öffnet weiter das Menü zum Chat).
   av.addEventListener('contextmenu', (e) => {
     if (e.button === 2) return;
@@ -1496,6 +1506,12 @@ function wirePeek(av, id) {
     e.stopPropagation();
     openPeek(id, av);
   });
+}
+
+/** Name bzw. letzte Nachricht einer Zeile: Verweilen öffnet die Vorschau neben der Zeile. */
+function peekText(el, id) {
+  wirePeekHover(el, id, () => el.closest('.chat-row') || el);
+  return el;
 }
 
 function closePeekSoon() {
