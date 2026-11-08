@@ -1242,7 +1242,9 @@ internal class DesktopApi(
             // Stufe 47: was das Netz dabei kann (caps.communityCmds); fehlt = alles außer community_join.
             val cmds = networks.communityCommands(c.bridgeKey?.let { bridges[it] }, c.network)
             val json = flags.mapValues<String, Boolean, kotlinx.serialization.json.JsonElement> { JsonPrimitive(it.value) } +
-                listOfNotNull(cmds?.let { "communityCmds" to JsonArray(it.sorted().map { cmd -> JsonPrimitive(cmd) }) })
+                listOfNotNull(cmds?.let { "communityCmds" to JsonArray(it.sorted().map { cmd -> JsonPrimitive(cmd) }) }) +
+                // Stufe 48: „Einmal ansehen“ senden (viewoncesend.v1) – viewOnce und viewOnceKinds (DesktopViewOnce.capsFields).
+                DesktopViewOnce.capsFields(networks.viewOnceKinds(c.bridgeKey?.let { bridges[it] }, c))
             c.id to JsonObject(json)
         }
     }
@@ -2381,6 +2383,7 @@ internal class DesktopApi(
         }
         if (items.isEmpty()) fail(R.string.desktop_error_upload)
         val quality = MediaQuality.entries[DesktopProtocol.qualityOrdinal(request.str("quality"))]
+        val viewOnce = viewOnceOf(request, chat, items.map { it.kind })
         val job = UUID.randomUUID().toString()
         scope.launch {
             var error: String? = null
@@ -2391,10 +2394,10 @@ internal class DesktopApi(
                 // hier oft aus dem Hintergrund, ob Android den Dienst dann zulässt, siehe MediaPreparation.
                 if (quality == MediaQuality.ORIGINAL || items.any { it.kind != "image" }) {
                     repo.preparation.batch(PreparationProgress.Kind.MEDIA, chat, items.size) { batch ->
-                        sendItems(chat, job, items, quality, request.str("replyTo"), keep, batch, threadOf(request))
+                        sendItems(chat, job, items, quality, request.str("replyTo"), keep, batch, threadOf(request), viewOnce)
                     }
                 } else {
-                    sendItems(chat, job, items, quality, request.str("replyTo"), keep, null, threadOf(request))
+                    sendItems(chat, job, items, quality, request.str("replyTo"), keep, null, threadOf(request), viewOnce)
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -2424,6 +2427,8 @@ internal class DesktopApi(
         batch: PreparationJobs.Batch?,
         /** Im Thread mit dieser Wurzel (Stufe 36) – alle Teile. */
         thread: String? = null,
+        /** „Einmal ansehen“ (Stufe 48, [DesktopViewOnce]): genau ein Foto bzw. Video, ohne Bildunterschrift, Fotos nie im Original. */
+        viewOnce: Boolean = false,
     ) {
         val visual = items.filter { it.kind == "image" || it.kind == "video" }
         val docs = items.filter { it !in visual }
@@ -2450,6 +2455,14 @@ internal class DesktopApi(
                 val messageId = UUID.randomUUID().toString()
                 val id = try {
                     when {
+                        viewOnce && item.kind == "video" -> repo.sendVideo(
+                            chat, uri, quality, null, reply, null, null, viewOnce = true, messageId = messageId, clip = item.clip, thread = thread,
+                        ) { label, p ->
+                            progress(chat, job, "$step · $label", (index + p) / total)
+                        }
+                        viewOnce && item.kind == "image" -> repo.sendImage(
+                            chat, uri, null, reply, if (quality == MediaQuality.ORIGINAL) MediaQuality.HIGH else quality, viewOnce = true, messageId = messageId, thread = thread,
+                        )
                         item.kind == "video" -> repo.sendVideo(
                             chat, uri, quality, item.caption, reply, album, time, messageId = messageId, clip = item.clip, mentions = item.mentions, thread = thread,
                         ) { label, p ->
@@ -2531,8 +2544,11 @@ internal class DesktopApi(
         }
         if (items.isEmpty() || items.size > ScheduledMedia.MAX_PARTS) fail(R.string.desktop_error_upload)
         val quality = MediaQuality.entries[DesktopProtocol.qualityOrdinal(request.str("quality"))]
+        // Stufe 48: „Einmal ansehen“ wie bei „sendMedia“ – gespeichert ohne Bildunterschrift (ScheduledMedia.steps).
+        val viewOnce = viewOnceOf(request, chat, items.map { (_, src) -> src.kind })
+        val parts = if (viewOnce) items.map { (file, src) -> file to src.copy(caption = null, mentions = null) } else items
         val id = try {
-            scheduler.scheduleFiles(chat, items, quality, request.str("replyTo"), at, threadOf(request))
+            scheduler.scheduleFiles(chat, parts, quality, request.str("replyTo"), at, threadOf(request), viewOnce = viewOnce)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -2542,6 +2558,22 @@ internal class DesktopApi(
         if (id == null) fail(R.string.sched_error_time)
         items.forEach { (file, _) -> file.parentFile?.takeIf { it.exists() && it.list().isNullOrEmpty() }?.delete() }
         return obj("scheduled" to id)
+    }
+
+    /**
+     * „Einmal ansehen“ an „sendMedia“/„scheduleMedia“ (Stufe 48, [DesktopViewOnce.choice]): [kinds] = `as` der Teile. Im
+     * Netz-Chat nur, was Bridge und Netz annehmen (Networks.viewOnceKinds) – sonst VIEW_ONCE, gesendet wird nichts.
+     */
+    private suspend fun viewOnceOf(request: JsonObject, chat: String, kinds: List<String>): Boolean {
+        val wanted = request.bool("viewOnce") == true
+        if (!wanted) return false
+        val conv = repo.getConversation(chat) ?: fail(R.string.desktop_error_chat_not_found)
+        val chatKinds = if (conv.type == ConversationType.NETWORK) repo.networks?.viewOnceKinds(conv).orEmpty() else null
+        return when (DesktopViewOnce.choice(wanted, kinds, chatKinds)) {
+            DesktopViewOnce.Choice.OFF -> false
+            DesktopViewOnce.Choice.ON -> true
+            DesktopViewOnce.Choice.REFUSED -> fail(R.string.desktop_error_view_once)
+        }
     }
 
     /** Fortschritt an die Computer – höchstens alle 300 ms je Auftrag. */
@@ -4021,6 +4053,7 @@ internal class DesktopApi(
             mapOf(
                 R.string.desktop_error_unknown_request to "UNKNOWN_REQUEST",
                 R.string.desktop_error_bad_request to "BAD_REQUEST",
+                R.string.desktop_error_view_once to "VIEW_ONCE",
                 R.string.desktop_error_chat_missing to "CHAT_MISSING",
                 R.string.desktop_error_chat_not_allowed to "CHAT_NOT_ALLOWED",
                 R.string.desktop_error_chat_not_found to "CHAT_NOT_FOUND",

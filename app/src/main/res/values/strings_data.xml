@@ -205,6 +205,7 @@
     <string name="desktop_error_net_setting">Not applied in the network – please try again later</string>
     <!-- Medien eines Chats, Anrufliste und Profil am Computer (Funktionsstufe 16) -->
     <string name="desktop_error_bad_request">Invalid request</string>
+    <string name="desktop_error_view_once">View once doesn’t work here – only for a single photo or video, and in chats in other networks only where the network supports it</string>
     <string name="desktop_error_name_empty">The name can\'t be empty</string>
     <string name="desktop_error_start_failed">Couldn\'t start the chat</string>
     <!-- Mitglieder einer Netz-Gruppe am Computer verwalten (Funktionsstufe 22) -->

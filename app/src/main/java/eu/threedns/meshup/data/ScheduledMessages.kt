@@ -125,7 +125,8 @@ class ScheduledMessages(
 
     /**
      * Wie [scheduleMedia] für Dateien, die schon auf dem Handy liegen (Uploads vom Computer): Sie werden verschoben statt
-     * kopiert. null = Zeitpunkt ungültig oder Chat unbekannt (die Uploads bleiben dann, wo sie sind).
+     * kopiert. null = Zeitpunkt ungültig oder Chat unbekannt (die Uploads bleiben dann, wo sie sind). [viewOnce] (Computer ab
+     * Stufe 48) nur für einen einzelnen Teil.
      */
     suspend fun scheduleFiles(
         conversationId: String,
@@ -134,12 +135,13 @@ class ScheduledMessages(
         replyTo: String?,
         at: Long,
         thread: String? = null,
+        viewOnce: Boolean = false,
     ): String? {
         if (uploads.isEmpty() || uploads.size > ScheduledMedia.MAX_PARTS) return null
         if (!Scheduling.isValid(at, System.currentTimeMillis()) || repo.getConversation(conversationId) == null) return null
         val id = UUID.randomUUID().toString()
         val parts = files.adopt(id, uploads)
-        return keep(id, conversationId, parts, quality, false, replyTo, at, thread)
+        return keep(id, conversationId, parts, quality, viewOnce && uploads.size == 1, replyTo, at, thread)
     }
 
     private suspend fun keep(

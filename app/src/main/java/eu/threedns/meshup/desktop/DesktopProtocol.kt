@@ -333,13 +333,19 @@ import kotlinx.serialization.json.JsonPrimitive
  *     als `chat` bzw. `create` mit `mesh: true` geht ohne Bridge; neu `invite`, `inviteReset` (→ {link, text}) und `leave`
  *     {chat, groups}; `networks` nennt MeshUp zuerst (`mesh: true`); `settings` auch für gewöhnliche MeshUp-Gruppen. Ältere
  *     Handys: nur Netz-Communitys, MeshUp gesperrt (phonecompat.js, `meshCommunities`).
+ * 48. „Einmal ansehen“ vom Computer senden ([DesktopViewOnce], sendview.js) – in MeshUp-Chats und, wo Bridge und Netz es
+ *     annehmen (Bridge-Link 1.24, viewoncesend.v1), in Netz-Chats: „sendMedia“ und „scheduleMedia“ nehmen `viewOnce: true` für
+ *     genau ein Foto bzw. Video (ohne Bildunterschrift, Fotos nie im Original); sonst Fehler VIEW_ONCE, gesendet wird nichts.
+ *     netCaps der Netz-Chats tragen `viewOnce` (true/false) und, wenn es geht, `viewOnceKinds` (["image", "video", "voice"]).
+ *     Die eigene Einmal-Ansicht kommt wie bisher mit `viewOnce` {kind, opened, ms}. Ältere Handys überlesen `viewOnce` – der
+ *     Computer bietet den Schalter erst ab dieser Stufe an (phonecompat.js, `viewOnceSend`).
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 47
+    const val API_LEVEL = 48
     const val VERSION = 1
     const val CALLS = 1
 

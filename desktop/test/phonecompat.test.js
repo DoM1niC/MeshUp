@@ -265,6 +265,16 @@ test('Stufe 29: Erwähnungen in Bildunterschriften – nur ein Feld an „sendMe
   assert.ok(!Object.values(C.REQUEST_LEVEL).includes(29), 'keine neue Anfrage');
 });
 
+test('Stufe 48: „Einmal ansehen“ senden – nur ein Feld an „sendMedia“/„scheduleMedia“, keine neue Anfrage', () => {
+  assert.ok(C.API_LEVEL >= 48);
+  assert.equal(C.FEATURE_LEVEL.viewOnceSend, 48);
+  assert.ok(!C.supports(47, 'viewOnceSend'), 'ältere Handys überlesen viewOnce – kein Schalter');
+  assert.ok(C.supports(48, 'viewOnceSend'));
+  assert.equal(C.requiredLevel('sendMedia'), 2);
+  assert.equal(C.requiredLevel('scheduleMedia'), 30);
+  assert.ok(!Object.values(C.REQUEST_LEVEL).includes(48), 'keine neue Anfrage');
+});
+
 test('Veraltet ist, was eine Funktion dieses Computers nicht kann', () => {
   assert.equal(C.NEEDED, 3);
   assert.ok(C.isOutdated(1));
