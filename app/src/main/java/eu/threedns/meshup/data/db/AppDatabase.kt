@@ -10,7 +10,7 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 
 /** Aktuelle Schemaversion – auch für die Kontoübertragung (neuere Backups ablehnen). */
-const val DB_VERSION = 49
+const val DB_VERSION = 50
 
 /**
  * 11 → 12: Likes für Status (story_views.liked und likedAt). Von Hand statt als AutoMigration: nur zwei
@@ -538,6 +538,23 @@ val MIGRATION_COMMUNITIES = Migration(48, 49) { connection ->
     connection.execSQL("ALTER TABLE `conversations` ADD COLUMN `netTopic` TEXT")
 }
 
+/**
+ * 49 → 50: MeshUp-Communitys (docs/communities-meshup.md) – conversations.description (Beschreibung von MeshUp-Gruppen und
+ * -Communitys), conversations.announce (nur Admins senden) und die Tabelle community_groups (Gruppen laut Community-Stand). Eine
+ * Community ist ein Eintrag in conversations mit type 4 – dafür braucht es keine Spalte. In sich geschlossen, damit sie sich beim
+ * Zusammenführen umnummerieren lässt (MeshCommunitiesMigrationTest vergleicht mit den Schema-Dateien).
+ */
+val MIGRATION_MESH_COMMUNITIES = Migration(49, 50) { connection ->
+    connection.execSQL("ALTER TABLE `conversations` ADD COLUMN `description` TEXT")
+    connection.execSQL("ALTER TABLE `conversations` ADD COLUMN `announce` INTEGER NOT NULL DEFAULT 0")
+    connection.execSQL(
+        "CREATE TABLE IF NOT EXISTS `community_groups` (`communityId` TEXT NOT NULL, `groupId` TEXT NOT NULL, `name` TEXT NOT NULL, " +
+            "`admins` TEXT NOT NULL, `members` INTEGER NOT NULL, `announcement` INTEGER NOT NULL, `position` INTEGER NOT NULL, " +
+            "PRIMARY KEY(`communityId`, `groupId`))",
+    )
+    connection.execSQL("CREATE INDEX IF NOT EXISTS `index_community_groups_groupId` ON `community_groups` (`groupId`)")
+}
+
 @Database(
     entities = [
         ContactEntity::class,
@@ -584,6 +601,7 @@ val MIGRATION_COMMUNITIES = Migration(48, 49) { connection ->
         NetReadMarkEntity::class,
         ChatListEntity::class,
         ChatListMemberEntity::class,
+        CommunityGroupEntity::class,
     ],
     version = DB_VERSION,
     exportSchema = true,
@@ -622,6 +640,9 @@ abstract class AppDatabase : RoomDatabase() {
     /** Eigene Listen der Chatliste (data.ChatLists). */
     abstract fun chatLists(): ChatListDao
 
+    /** MeshUp-Communitys (data.MeshCommunities). */
+    abstract fun communities(): CommunityDao
+
     companion object {
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "meshup.db")
@@ -644,6 +665,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_ARCHIVED,
                     MIGRATION_CHAT_LISTS,
                     MIGRATION_COMMUNITIES,
+                    MIGRATION_MESH_COMMUNITIES,
                 )
                 .build()
     }

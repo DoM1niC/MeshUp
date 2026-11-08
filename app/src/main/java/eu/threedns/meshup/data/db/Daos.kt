@@ -296,10 +296,10 @@ interface ContactDao {
 
 /**
  * Chats, die die Chatliste zeigt (Alias c): alle außer Netz-Chats, deren Bridge nicht (mehr) gekoppelt ist, sowie Status und
- * Spaces aus dem Netz.
+ * Spaces aus dem Netz – und außer MeshUp-Communitys (type 4, nur im Reiter „Communitys“).
  */
 private const val LISTED_CHAT =
-    "c.type != 3 OR (c.bridgeKey IN (SELECT `key` FROM bridges WHERE pairedAt > 0) AND (c.netKind IS NULL OR c.netKind NOT IN ('status', 'space')))"
+    "c.type NOT IN (3, 4) OR (c.type = 3 AND c.bridgeKey IN (SELECT `key` FROM bridges WHERE pairedAt > 0) AND (c.netKind IS NULL OR c.netKind NOT IN ('status', 'space')))"
 
 /** Abfrage der Chatliste ([ConversationDao.observeList], [ConversationDao.list]). */
 internal const val CHAT_LIST =
@@ -469,6 +469,10 @@ interface ConversationDao {
     /** Gruppen, in denen man selbst (Hauptidentität) Admin ist. */
     @Query("SELECT c.* FROM conversations c INNER JOIN group_members m ON m.groupId = c.id WHERE m.memberKey = :me AND m.admin = 1 AND c.type = 1 AND c.active = 1 AND c.selfKey IS NULL ORDER BY c.title")
     fun observeAdminGroups(me: String): Flow<List<ConversationEntity>>
+
+    /** Wie [observeAdminGroups], einmal (MeshUp-Communitys: „Vorhandene Gruppe hinzufügen“). */
+    @Query("SELECT c.* FROM conversations c INNER JOIN group_members m ON m.groupId = c.id WHERE m.memberKey = :me AND m.admin = 1 AND c.type = 1 AND c.active = 1 AND c.selfKey IS NULL ORDER BY c.title")
+    suspend fun adminGroups(me: String): List<ConversationEntity>
 
     @Query("DELETE FROM conversations WHERE id = :id")
     suspend fun delete(id: String)

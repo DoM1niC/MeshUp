@@ -56,6 +56,13 @@ object ConversationType {
      * nie an sie, sondern als Payload.NetSend an die Bridge ([ConversationEntity.bridgeKey]).
      */
     const val NETWORK = 3
+
+    /**
+     * MeshUp-Community (docs/communities-meshup.md, data.MeshCommunities): ID = Community-ID, [ConversationEntity.groupVersion] =
+     * Version ihres Stands, [ConversationEntity.active] = Mitglied ihrer Ankündigungsgruppe. Admins in [GroupMemberEntity], ihre
+     * Gruppen in [CommunityGroupEntity]. Kein Chat – die Chatliste zeigt sie nie, nur der Reiter „Communitys“.
+     */
+    const val COMMUNITY = 4
 }
 
 @Entity(tableName = "conversations", indices = [Index("lastActivity")])
@@ -145,6 +152,11 @@ data class ConversationEntity(
     @ColumnInfo(defaultValue = "0") val netSelfAdmin: Boolean = false,
     /** Netz-Chat: Beschreibung laut Netz (NetChat.topic) – bei Communitys ihre Beschreibung. */
     val netTopic: String? = null,
+    // ---- MeshUp-Communitys (Format 2 des Gruppenstands, data.MeshCommunities; MIGRATION_MESH_COMMUNITIES)
+    /** MeshUp-Gruppe bzw. -Community: Beschreibung (Payload.GroupUpdate.description); null = keine. */
+    val description: String? = null,
+    /** MeshUp-Gruppe: Nur Admins dürfen senden (Payload.GroupUpdate.announce) – in Ankündigungsgruppen immer. */
+    @ColumnInfo(defaultValue = "0") val announce: Boolean = false,
 )
 
 /**
