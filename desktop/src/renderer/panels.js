@@ -2199,6 +2199,56 @@ document.addEventListener('paste', (e) => {
 });
 
 /**
+ * Ziehen & Ablegen in der Status-Übersicht (wie Strg+V): Fotos bzw. Videos auf die Liste ziehen – oder auf die leere Seite
+ * daneben, solange dort kein Chat offen ist (der nimmt Dateien weiter selbst, media.js wireDrop) – öffnet die Ansicht
+ * „neuer Status“ wie „Fotos & Videos“, mehrere werden je ein eigener Status. Ohne das öffnete der Browser die Datei
+ * an Stelle von MeshUp.
+ */
+function statusDropZone(target) {
+  if (S.sideMode !== 'status' || !S.app?.connected || !(target instanceof Element)) return null;
+  if (document.querySelector('.overlay:not(.leaving), .story-viewer')) return null;
+  return target.closest('#sidebar') || (!S.open && target.closest('#conversation')) || null;
+}
+
+function statusDropHint(zone) {
+  for (const el of document.querySelectorAll('.status-drop-hint')) if (el.parentElement !== zone) el.remove();
+  if (zone && !zone.querySelector(':scope > .status-drop-hint')) {
+    zone.append(h('div', { class: 'drop-hint status-drop-hint' }, h('div', {}, icon('gallery'), t(canUse('storyVideo') ? 'drop_status' : 'drop_status_photo'))));
+  }
+}
+
+document.addEventListener('dragover', (e) => {
+  if (!e.dataTransfer?.types?.includes('Files')) return;
+  const zone = statusDropZone(e.target);
+  statusDropHint(zone);
+  if (!zone) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'copy';
+});
+// Aus dem Fenster hinaus gezogen (kein Element mehr darunter): Hinweis weg.
+document.addEventListener('dragleave', (e) => {
+  if (!e.relatedTarget) statusDropHint(null);
+});
+document.addEventListener('drop', (e) => {
+  statusDropHint(null);
+  const zone = statusDropZone(e.target);
+  if (!zone || !e.dataTransfer?.files?.length) return;
+  e.preventDefault();
+  // Ab Stufe 18 auch Videos (wie photoStatus).
+  const kinds = canUse('storyVideo') ? /^(image|video)\// : /^image\//;
+  const media = Array.from(e.dataTransfer.files).filter((f) => kinds.test(f.type));
+  if (!media.length) {
+    toast(t(canUse('storyVideo') ? 'drop_status_none' : 'drop_status_none_photo'));
+    return;
+  }
+  fromFileList(media)
+    .then((files) => {
+      if (files.length) openSendView({ items: files.map((f) => attachment(f)), status: true });
+    })
+    .catch((err) => toast(errorText(err)));
+});
+
+/**
  * Foto- bzw. Video-Status für die gewählte Datei f (getrennt von der Auswahl – so auch im Test ohne Dateidialog) in der
  * Ansicht wie bei WhatsApp Web (sendview.js): zuschneiden, Bildunterschrift, weitere hinzufügen, wer ihn sieht. Ein
  * eingefügtes Bild (Strg+V) ersetzt das gezeigte; Bildunterschrift und Schalter bleiben.

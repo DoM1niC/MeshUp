@@ -555,6 +555,41 @@ async function main() {
     await page.eval("document.querySelector('.send-dialog .sd-head .icon-btn').click()");
     check('Abbrechen: nichts weiter gepostet', sim.rpcs.filter((r) => r.t === 'storyPost').length === 1);
 
+    // ------------------------------------------------------------ Ziehen & Ablegen in der Status-Übersicht
+    const dragFiles = (target, type, files) => page.eval(`(async () => {
+      const dt = new DataTransfer();
+      for (const [name, mime, w, h] of ${JSON.stringify(files)}) {
+        let blob = new Blob(['Hallo'], { type: mime });
+        if (mime === 'image/png') {
+          const c = document.createElement('canvas'); c.width = w; c.height = h;
+          c.getContext('2d').fillRect(0, 0, w, h);
+          blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+        }
+        dt.items.add(new File([blob], name, { type: mime }));
+      }
+      ${target}.dispatchEvent(new DragEvent('${type}', { dataTransfer: dt, bubbles: true, cancelable: true }));
+      return !!document.querySelector('.status-drop-hint');
+    })()`);
+    await page.eval("showSection('status')");
+    await waitFor('Status-Übersicht', () => page.eval("!!document.querySelector('#sidebar .my-status')"));
+    const hinted = await dragFiles("document.querySelector('#sidebar .chat-list')", 'dragover', [['foto.png', 'image/png', 56, 42]]);
+    check('Datei über die Status-Liste gezogen: Hinweis „… hier ablegen für einen neuen Status“', hinted && /hier ablegen für einen neuen Status/.test(await page.eval("document.querySelector('#sidebar .status-drop-hint')?.textContent || ''")));
+    await page.shot(shots, 'status-ablegen');
+    await dragFiles("document.querySelector('#sidebar .chat-list')", 'drop', [['foto.png', 'image/png', 56, 42]]);
+    pd = await photoDialog(56);
+    check('… abgelegt: Foto-Dialog mit dem Bild, der Hinweis ist weg', !!pd && !(await page.eval("!!document.querySelector('.status-drop-hint')")), JSON.stringify(pd));
+    await page.eval("document.querySelector('.send-dialog .sd-head .icon-btn').click()");
+    await waitFor('Dialog zu', () => page.eval("!document.querySelector('.send-dialog')"), 3000).catch(() => null);
+    await dragFiles("document.querySelector('#sidebar .chat-list')", 'drop', [['notiz.txt', 'text/plain']]);
+    await sleep(300);
+    check('… eine Textdatei: kein Dialog, nur der Hinweis „Nur Fotos …“', !(await page.eval("!!document.querySelector('.send-dialog')")) && /Nur Fotos/.test(await page.eval("document.getElementById('toast')?.textContent || ''")), await page.eval("document.getElementById('toast')?.textContent || ''"));
+    const chatOpen = await page.eval('S.open');
+    const convHint = chatOpen ? await dragFiles("document.querySelector('#conversation')", 'dragover', [['foto.png', 'image/png', 8, 8]]) : false;
+    check('… über einem offenen Chat daneben kein Status-Hinweis (der Chat nimmt die Datei selbst)', !convHint, String(chatOpen));
+    await dragFiles("document.querySelector('#sidebar .chat-list')", 'dragleave', []);
+    await page.eval("document.querySelectorAll('.status-drop-hint').forEach((el) => el.remove())");
+    check('Ablegen: nichts gepostet', sim.rpcs.filter((r) => r.t === 'storyPost').length === 1);
+
     // ------------------------------------------------------------ Status-Datenschutz (Stufe 18)
     await page.eval("showSection('status')");
     await waitFor('Status-Übersicht', () => page.eval("!!document.querySelector('#sidebar .my-status')"));

@@ -3965,6 +3965,16 @@ body:has(.compose-row.recording) .toast {
   height: 48px;
 }
 
+/* Status-Übersicht: derselbe Hinweis beim Ziehen von Fotos und Videos auf die Liste (panels.js statusDropZone). */
+.sidebar[data-mode='status'] {
+  position: relative;
+}
+
+.status-drop-hint div {
+  padding: 0 24px;
+  text-align: center;
+}
+
 /* Fortschritt beim Senden (wie die Karte in der App) und wellige Balken */
 .sending-card {
   margin: 0 12px 6px;
